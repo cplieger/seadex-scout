@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	github.com/cplieger/animap/mapread v0.3.3
-	github.com/cplieger/arrapi/v3 v3.2.0-dev.20
+	github.com/cplieger/arrapi/v3 v3.2.0-dev.22
 	github.com/cplieger/go/filesafe v1.2.0
 	github.com/cplieger/go/health v1.1.0
 	github.com/cplieger/go/httpclient v1.2.0
@@ -21,3 +21,5 @@ require (
 	golang.org/x/text v0.44.0
 	pgregory.net/rapid v1.3.0
 )
+
+require github.com/cplieger/go/masked v1.0.0 // indirect
