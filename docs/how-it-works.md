@@ -126,7 +126,7 @@ When your newest revision is older than SeaDex's for every SeaDex best group you
 - `filters.exclude_remux`, `false` by default, stops releases classified as `remux` from counting as a recommendation. The default keeps them, because on SeaDex a remux is often the best release.
 - `filters.require_dual_audio`, `false` by default, drops releases that are not dual audio.
 - `filters.exclude_specials`, `false` by default, drops OVA, ONA and special entries from the findings and the report.
-- `animebytes`, `false` by default, is the one tracker switch. The public trackers SeaDex lists, Nyaa, AnimeTosho and RuTracker, always count. The private tracker AnimeBytes counts only when you turn this on. Then a finding carries every source, so a release on both Nyaa and AnimeBytes shows both links. An AnimeBytes link is the torrent page you open as a member, so seadex-scout needs no tracker credentials for it.
+- `animebytes`, `false` by default, is the one tracker switch. The public trackers SeaDex lists, Nyaa, AnimeTosho and RuTracker, always count. The private tracker AnimeBytes is announced only when you turn this on. A release you already hold counts whatever its tracker, so a copy holding a SeaDex best that is only on AnimeBytes, or on a tracker seadex-scout does not know, is at best with the switch off and gets no finding. With the switch on, a finding carries every source, so a release on both Nyaa and AnimeBytes shows both links. An AnimeBytes link is the torrent page you open as a member, so seadex-scout needs no tracker credentials for it.
 - `arr_tags.include` and `arr_tags.exclude` check only items carrying an include tag, and never items carrying an exclude tag. An exclude wins when an item has both.
 
 ## The indexer

@@ -112,7 +112,7 @@ The settings most people change:
 | --- | --- | --- |
 | `mode` | `daemon` | `daemon` runs on a schedule. `report` writes one report and exits. |
 | `poll_interval` | `15m` | How often to check SeaDex for changes. Minimum `15m`. `off` hands scheduling to an outside tool. |
-| `animebytes` | `false` | Set `true` when you have an AnimeBytes account, to include its releases and links. |
+| `animebytes` | `false` | Set `true` when you have an AnimeBytes account, to include its releases and links. A release you already hold counts either way. |
 | `filters.exclude_remux` | `false` | Leave out releases classified as remux. |
 | `filters.require_dual_audio` | `false` | Leave out releases that are not dual audio. |
 | `filters.exclude_specials` | `false` | Leave out OVA, ONA and special entries. |

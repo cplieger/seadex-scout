@@ -444,7 +444,7 @@ func releaseNotes(rel *rowRelease) []string {
 // operator's tag policy. It READS releaseNotes rather than restating its class
 // list, which is what stops a new annotation class from rendering a note while
 // still being offered as a grab link. DISPLAY only: verdict eligibility is
-// audit.go's forfeitsBest.
+// audit.go's listedSets.
 func annotated(rel *rowRelease) bool {
 	return len(releaseNotes(rel)) > 0
 }
