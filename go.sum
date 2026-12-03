@@ -1,7 +1,7 @@
 github.com/cplieger/animap/mapread v0.3.3 h1:XnS20I/ixfByqGAIOkIutobnSCEviKlafOE8QRwN1Vk=
 github.com/cplieger/animap/mapread v0.3.3/go.mod h1:5MCQ30ymux0zORYhhfbNOgfKEZiqv8VX7f8sfWPppaI=
-github.com/cplieger/arrapi/v3 v3.2.0-dev.20 h1:gOy+HhaiWh8jI1PvA3zn/riu9WokYpvHEELnuc+RMUg=
-github.com/cplieger/arrapi/v3 v3.2.0-dev.20/go.mod h1:48eoSNuIblVN7HHvUQSfoJrkNk1xaHzsk0lN63+Tlwk=
+github.com/cplieger/arrapi/v3 v3.2.0-dev.22 h1:Jbie8fnBW+8DJdFWNEalvyhKjdWbaaxEHzXkhfxkA2w=
+github.com/cplieger/arrapi/v3 v3.2.0-dev.22/go.mod h1:g2HMmj6e/7jGmUf0o4SMNOVbIB/m4IJnDdqlrFivqt8=
 github.com/cplieger/go/filesafe v1.2.0 h1:gSl9nLKDhrWee2SvBX2CD8CJKVlrpG1OJ4Sz0veLN2c=
 github.com/cplieger/go/filesafe v1.2.0/go.mod h1:ji4TnJD8S8kgKelJlCQxlHyX0UXQGTW1ylSBqH5xqhI=
 github.com/cplieger/go/health v1.1.0 h1:vG4wM0JVBXvDXxGm9fnhyn8yA0BuiyB99LE3CPulA4s=
@@ -14,6 +14,8 @@ github.com/cplieger/go/jsonx v1.2.0-dev.1 h1:NZ1p0qpnwq8FibSv8znTjmiJbXFNQ+MDfqI
 github.com/cplieger/go/jsonx v1.2.0-dev.1/go.mod h1:ry6co0JYAadIhjHtkktBSK3to4YdtEak1P7mdmQlr7U=
 github.com/cplieger/go/keyenc v1.3.0 h1:v0zvHSY4ZOZapGNYGAkghEXPz1SeifT/Trg0b9A8IBU=
 github.com/cplieger/go/keyenc v1.3.0/go.mod h1:EI1v4Q6FU1Y9hUWTE6kp1n3Mozrm0ws5GOT+Vt/x1+w=
+github.com/cplieger/go/masked v1.0.0 h1:CwTyrN8Vwak5nrHPAT65WNVOZw/PwrwT8VPFlclOgoA=
+github.com/cplieger/go/masked v1.0.0/go.mod h1:jRx6ZGlfjrDaAQ5n8MTd023wl5rLuacKmtDbnJgrD+g=
 github.com/cplieger/go/scheduler v1.1.0 h1:AzmRDvZ/wEEwK7Ab5Uz0Pa5Xx67oWndalpVknoWsGDQ=
 github.com/cplieger/go/scheduler v1.1.0/go.mod h1:PEVHRl8YalcfFnicvMQdoWQKM16Ddrby9GPlG1oxyQI=
 github.com/cplieger/go/slogx v1.1.0 h1:whWmZcNmLuWGFM33SYFR+alUTfEodzBjKju44DHNgPY=
