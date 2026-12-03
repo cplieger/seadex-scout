@@ -10,14 +10,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/slogx"
+	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/tagfilter"
-	"github.com/cplieger/slogx"
-	"github.com/cplieger/slogx/capture"
 )
 
 // The string-level expansion mechanics (braced-only matching, keep-literal on
 // unknown/unset, bare-dollar safety) are yamlenv's contract, tested in
-// github.com/cplieger/envx/yamlenv/v2. Here the app tests its own allowlist
+// github.com/cplieger/go/yamlenv. Here the app tests its own allowlist
 // policy plus the Load-level wiring (expansion, the unresolved-refs warning,
 // keys-stay-literal, and the secret-redaction posture).
 
@@ -324,12 +324,10 @@ func TestValidateHTTPURLErrorOmitsCredentials(t *testing.T) {
 	}
 }
 
-// TestLoadTypeErrorOmitsScalarExcerpt pins the field-name-only posture of
-// Load's strict pre-decode rejection: a literal scalar placed in a bool field
-// is rejected by the raw-document check before expansion, and yaml.v3's
-// type-mismatch error embeds a quoted excerpt of that scalar — which can be a
-// pasted secret. The error must keep line/type info but never any fragment of
-// the rejected value.
+// TestLoadTypeErrorOmitsScalarExcerpt pins the field-name-only posture of Load's
+// wrong-type rejection: go-yaml's type-mismatch error embeds a quoted excerpt of
+// the scalar, which can be a pasted secret. The error keeps line, column and type
+// but no fragment of the value.
 func TestLoadTypeErrorOmitsScalarExcerpt(t *testing.T) {
 	const scalar = "super-secret-api-key-sentinel"
 	path := filepath.Join(t.TempDir(), "config.yaml")
@@ -345,13 +343,13 @@ func TestLoadTypeErrorOmitsScalarExcerpt(t *testing.T) {
 	if strings.Contains(err.Error(), scalar) || strings.Contains(err.Error(), "super-s") {
 		t.Errorf("Load() error = %q, leaks the rejected scalar", err)
 	}
-	if !strings.Contains(err.Error(), "cannot unmarshal !!str <redacted> into bool") {
+	if !strings.Contains(err.Error(), "line 2, column 12: cannot construct !!str <redacted> into bool") {
 		t.Errorf("Load() error = %q, want the redacted wrong-type entry shape", err)
 	}
 }
 
 // TestLoadTypeErrorOmitsBacktickScalar pins the value-independent redaction:
-// yaml.v3 embeds the scalar excerpt with any backtick in the value unchanged,
+// go-yaml embeds the scalar excerpt with any backtick in the value unchanged,
 // so a rejected scalar containing a backtick defeats backtick-pair matching
 // and would leak a prefix. No fragment of the rejected value may survive
 // yamlenv.SanitizeDecodeError.
@@ -372,7 +370,7 @@ func TestLoadTypeErrorOmitsBacktickScalar(t *testing.T) {
 			t.Errorf("Load() error leaks scalar fragment %q: %q", fragment, err)
 		}
 	}
-	if !strings.Contains(err.Error(), "cannot unmarshal !!str <redacted> into bool") {
+	if !strings.Contains(err.Error(), "line 2, column 12: cannot construct !!str <redacted> into bool") {
 		t.Errorf("Load() error = %q, want the redacted wrong-type entry shape", err)
 	}
 }
@@ -1327,12 +1325,12 @@ func TestLoadRejectsUnknownKeys(t *testing.T) {
 		{
 			name:    "misspelled top-level key",
 			content: arr + "anime_bytes: true\n",
-			wants:   []string{`line 5: unknown configuration key "anime_bytes"`},
+			wants:   []string{`line 5, column 1: unknown configuration key "anime_bytes"`},
 		},
 		{
 			name:    "misplaced nested key",
 			content: arr + "filters:\n  animebytes: true\n",
-			wants:   []string{`line 6: unknown configuration key "animebytes"`},
+			wants:   []string{`line 6, column 3: unknown configuration key "animebytes"`},
 		},
 		{
 			name:    "reproduced double miss reports both keys",
@@ -1389,8 +1387,8 @@ func TestLoadRejectsMistypedKeys(t *testing.T) {
 }
 
 // TestLoadRejectsMultiDocumentConfig pins the single-document contract of Load:
-// yaml.Unmarshal and the strict unknown-key pre-decode both consume only the first YAML
-// document, so a stray "---" separator would silently drop every section below it. Load
+// a single-document decode and the strict unknown-key pre-decode both read only the first
+// YAML document, so a stray "---" separator would silently drop every section below it. Load
 // rejects a multi-document file loudly, the empty trailing document a stray end-of-file
 // separator produces included, while trailing whitespace/comments and a leading
 // document-start marker keep loading. The check is yamlenv.CheckSingleDocument; this pins
@@ -1560,8 +1558,8 @@ func TestLoadExpandsEnvInSequenceValues(t *testing.T) {
 }
 
 // TestLoadParseErrorOmitsSecretAlias pins the fail-closed posture of Load's
-// FIRST yaml.Unmarshal error: a literal secret pasted unquoted where a
-// string was expected can be read as a YAML alias, and yaml.v3's parse error
+// parse error: a literal secret pasted unquoted where a
+// string was expected can be read as a YAML alias, and go-yaml's parse error
 // ("unknown anchor 'X' referenced") embeds it verbatim. main logs Load's error
 // at startup, so neither the returned error nor the captured log corpus may
 // carry any fragment of the secret; the parse error must route through
@@ -1588,7 +1586,7 @@ func TestLoadParseErrorOmitsSecretAlias(t *testing.T) {
 }
 
 // TestSanitizeYAMLErrorFallbacks and TestIsLinePrefix moved with the
-// sanitizer to github.com/cplieger/envx/yamlenv/v2 (SanitizeDecodeError's
+// sanitizer to github.com/cplieger/go/yamlenv (SanitizeDecodeError's
 // fallback, collision-guard, and line-prefix tables live there); the
 // Load-level tests above and below pin the app-visible posture end to end,
 // including the WithUnknownKeyEcho policy (TestLoadRejectsUnknownKeys).
@@ -1611,7 +1609,7 @@ func TestLoadDuplicateKeyErrorKeepsLineNumbers(t *testing.T) {
 		t.Fatal("Load() = nil error, want duplicate-key error")
 	}
 	msg := err.Error()
-	if !strings.Contains(msg, "line 3: mapping key <redacted> already defined at line 1") {
+	if !strings.Contains(msg, "line 3, column 1: mapping key <redacted> already defined at line 1") {
 		t.Errorf("Load() error = %q, want redacted duplicate-key entry keeping both line numbers", msg)
 	}
 	if strings.Contains(msg, "sonarr") {
@@ -1619,7 +1617,7 @@ func TestLoadDuplicateKeyErrorKeepsLineNumbers(t *testing.T) {
 	}
 }
 
-// TestLoadLeavesMappingKeysLiteral pins the documented yamlenv.Expand contract
+// TestLoadLeavesMappingKeysLiteral pins the documented yamlenv.ExpandWith contract
 // that ${VAR} expansion touches only string VALUES: a mapping key carrying an
 // allowlisted reference stays byte-for-byte literal, so an environment value
 // can never rewrite the document structure the operator wrote. With strict
@@ -1743,8 +1741,8 @@ func TestValidateWarnsOnCredentialBearingTorznabURL(t *testing.T) {
 // TestValidateArrURLCredentialPosture pins Validate's arr URL posture: a
 // query-bearing url (where pasted credentials land) is rejected naming ONLY the
 // field, since the arr client refuses a base URL with a query; a userinfo url
-// loads (the arr client sends it as HTTP basic auth). Neither path echoes the
-// credential.
+// is rejected the same way, since the arr client refuses a base URL with a
+// user name or password. Neither path echoes the credential.
 func TestValidateArrURLCredentialPosture(t *testing.T) {
 	t.Run("apikey query param is rejected naming only the sonarr field", func(t *testing.T) {
 		const cred = "leaked-arr-cred-sentinel"
@@ -1765,12 +1763,19 @@ func TestValidateArrURLCredentialPosture(t *testing.T) {
 			t.Errorf("Validate() log leaks the credential value: %v", rec.Messages())
 		}
 	})
-	t.Run("userinfo url loads without echoing the credential", func(t *testing.T) {
+	t.Run("userinfo url is rejected naming only the radarr field", func(t *testing.T) {
 		const cred = "arr-userinfo-pw-sentinel"
 		rec := capture.Default(t)
 		c := Config{RunMode: RunModeDaemon, RadarrURL: "http://user:" + cred + "@radarr:7878", RadarrAPIKey: "k"}
-		if err := c.Validate(); err != nil {
-			t.Fatalf("Validate: %v", err)
+		err := c.Validate()
+		if err == nil {
+			t.Fatal("Validate() = nil, want the no-userinfo rejection")
+		}
+		if !strings.Contains(err.Error(), "radarr.url must not contain a user name or password") {
+			t.Errorf("Validate() error = %q, want the field-name-only no-userinfo rejection", err)
+		}
+		if strings.Contains(err.Error(), cred) || strings.Contains(err.Error(), "user:") {
+			t.Errorf("Validate() error leaks the credential value: %v", err)
 		}
 		corpus := strings.Join(rec.Messages(), "\n")
 		if strings.Contains(corpus, cred) || rec.AttrContains("", "", cred) {
@@ -1783,13 +1788,13 @@ func TestValidateArrURLCredentialPosture(t *testing.T) {
 // carries no YAML document (empty, or comments only): the load succeeds on the pure defaults
 // baseline and the failure surfaces at Validate with the no-arr error, so a touched but
 // never-filled config fails loudly with an actionable message instead of a parse error or a
-// silent half-boot. It is the one Load path where the yaml document node is the zero Node
-// (Decoder.Decode returns io.EOF), exercising yamlenv.CheckSingleDocument's
-// first-decode-error branch.
+// silent half-boot. Such a file is zero documents, which yamlenv loads as "keep the
+// defaults".
 func TestLoadEmptyOrCommentOnlyConfig(t *testing.T) {
 	tests := map[string]string{
-		"empty file":        "",
-		"comment-only file": "# fill me in\n\n# see config.example.yaml\n",
+		"empty file":               "",
+		"comment-only file":        "# fill me in\n\n# see config.example.yaml\n",
+		"document-end marker only": "...\n",
 	}
 	for name, content := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -2020,7 +2025,7 @@ func TestValidateIndexerEmptyABPasskeyWarning(t *testing.T) {
 }
 
 // TestValidateWarnsOnRelativeReportDir pins the relative-report.dir
-// diagnostic: atomicfile's path gate rejects a non-absolute path, so a
+// diagnostic: filesafe's path gate rejects a non-absolute path, so a
 // relative report.dir validates cleanly and then loses both halves of the
 // report pair at the end of a report run. Warn-only at config time (a daemon
 // that never reports is unaffected), and the warning is field-name-only -
@@ -2580,6 +2585,14 @@ func TestLoadIgnoreFromFile(t *testing.T) {
 	t.Run("string ignore rejected", func(t *testing.T) {
 		if _, err := Load(write(t, "typed.yaml", arrs+"filters:\n  ignore: \"154587\"\n")); err == nil {
 			t.Error("Load() of a string filters.ignore = nil error, want the strict decode rejection")
+		}
+	})
+
+	// A fractional ID is refused rather than truncated to a show the operator never named.
+	t.Run("fractional ignore rejected", func(t *testing.T) {
+		_, err := Load(write(t, "fraction.yaml", arrs+"filters:\n  ignore: [154587.9]\n"))
+		if err == nil || !strings.Contains(err.Error(), "cannot construct !!float <redacted> into int") || strings.Contains(err.Error(), "154587") {
+			t.Errorf("Load() of a fractional filters.ignore = %v, want the redacted float-into-int refusal", err)
 		}
 	})
 }

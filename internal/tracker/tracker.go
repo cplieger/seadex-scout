@@ -12,7 +12,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/cplieger/urlform"
+	"github.com/cplieger/go/urlform"
 )
 
 // Canonical tracker names: the Tracker.Name values of the table entries.
@@ -224,7 +224,7 @@ func LookupByHost(host string) (Tracker, bool) {
 	var best Tracker
 	bestLen := 0
 	for canonical, t := range byHost {
-		if len(canonical) > bestLen && urlform.HostMatchesDomain(host, canonical) {
+		if len(canonical) > bestLen && urlform.Domain(canonical).Matches(host) {
 			best, bestLen = t, len(canonical)
 		}
 	}

@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/atomicfile/v4"
+	"github.com/cplieger/go/filesafe"
+	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/seadex"
-	"github.com/cplieger/slogx/capture"
 )
 
 // TestReloadWarnsOnceOnMissingSnapshotAndRecovers pins the disappeared-snapshot
@@ -1144,7 +1144,7 @@ func TestReloadInstallsOlderMtimeSnapshot(t *testing.T) {
 			{Title: "stale", GUID: "stale", DownloadURL: "stale"},
 		},
 	}
-	ix.cache.snapID = atomicfile.Identify(newerInfo)
+	ix.cache.snapID = filesafe.Identify(newerInfo)
 	ix.cache.mu.Unlock()
 
 	// Reloading against the older-mtime on-disk file must install it: the
@@ -1155,11 +1155,15 @@ func TestReloadInstallsOlderMtimeSnapshot(t *testing.T) {
 	if len(got) != 1 || got[0].Title != "restored" {
 		t.Errorf("feed after reloading an older-mtime snapshot = %#v, want the restored on-disk snapshot", got)
 	}
+	diskInfo, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat restored snapshot: %v", err)
+	}
 	ix.cache.mu.RLock()
-	reloadedMod := ix.cache.snapID.ModTime()
+	recorded := ix.cache.snapID
 	ix.cache.mu.RUnlock()
-	if reloadedMod.Equal(newerTime) {
-		t.Fatalf("recorded mtime after reloading an older-mtime snapshot = %v, want the on-disk mtime, not the stale %v", reloadedMod, newerTime)
+	if !recorded.Matches(diskInfo) || recorded.Matches(newerInfo) {
+		t.Errorf("recorded identity after reloading an older-mtime snapshot does not describe the on-disk file (mtime %v), want it recorded in place of the stale %v", diskInfo.ModTime(), newerTime)
 	}
 }
 
