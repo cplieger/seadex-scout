@@ -1534,11 +1534,15 @@ func TestAuditWithholdsAnAniListExcludedEntry(t *testing.T) {
 func TestAuditVerdictReadsEveryTracker(t *testing.T) {
 	row := func(t *testing.T, held string, torrents ...seadex.Torrent) reportRow {
 		t.Helper()
-		item := &library.Item{Arr: library.ArrSonarr, ArrID: 1, Title: "Frieren", TvdbID: 100,
-			SeasonGroups: map[int][]string{1: {held}}, Groups: []string{held}, HasFile: true}
-		rep := New(Config{}).Audit([]match.Match{{Item: item, Arr: library.ArrSonarr, Source: match.SourceID,
+		item := &library.Item{
+			Arr: library.ArrSonarr, ArrID: 1, Title: "Frieren", TvdbID: 100,
+			SeasonGroups: map[int][]string{1: {held}}, Groups: []string{held}, HasFile: true,
+		}
+		rep := New(Config{}).Audit([]match.Match{{
+			Item: item, Arr: library.ArrSonarr, Source: match.SourceID,
 			Entry:  seadex.Entry{AniListID: 10, Torrents: torrents},
-			Record: mapping.Record{Type: "TV", TvdbID: 100, SeasonTvdb: 1}}}, nil, nil, nil)
+			Record: mapping.Record{Type: "TV", TvdbID: 100, SeasonTvdb: 1},
+		}}, nil, nil, nil)
 		if len(rep.Rows) != 1 {
 			t.Fatalf("rows = %d, want 1", len(rep.Rows))
 		}
@@ -1564,13 +1568,17 @@ func TestAuditVerdictReadsEveryTracker(t *testing.T) {
 		}
 	})
 	t.Run("held older revision of an AnimeBytes best", func(t *testing.T) {
-		item := &library.Item{Arr: library.ArrSonarr, ArrID: 1, Title: "91 Days", TvdbID: 100, HasFile: true,
+		item := &library.Item{
+			Arr: library.ArrSonarr, ArrID: 1, Title: "91 Days", TvdbID: 100, HasFile: true,
 			Groups: []string{"udf"}, SeasonGroups: map[int][]string{1: {"udf"}},
-			SeasonRevisions: map[int]map[string]release.Revision{1: {"udf": {Version: 1, Marker: release.RevisionNone}}}}
+			SeasonRevisions: map[int]map[string]release.Revision{1: {"udf": {Version: 1, Marker: release.RevisionNone}}},
+		}
 		files := []seadex.File{{Name: "[UDF] 91 Days - 04v2 (BDRip 1080p x264 FLACx2).mkv", Length: 1 << 30}}
-		rep := New(Config{}).Audit([]match.Match{{Item: item, Arr: library.ArrSonarr, Source: match.SourceID,
+		rep := New(Config{}).Audit([]match.Match{{
+			Item: item, Arr: library.ArrSonarr, Source: match.SourceID,
 			Entry:  seadex.Entry{AniListID: 21711, Torrents: []seadex.Torrent{{IsBest: true, ReleaseGroup: "UDF", Tracker: "AB", URL: "/torrents.php?id=1&torrentid=6", Files: files}}},
-			Record: mapping.Record{Type: "TV", TvdbID: 100, SeasonTvdb: 1}}}, nil, nil, nil)
+			Record: mapping.Record{Type: "TV", TvdbID: 100, SeasonTvdb: 1},
+		}}, nil, nil, nil)
 		if len(rep.Rows) != 1 || rep.Rows[0].Verdict != VerdictOlderRevision {
 			t.Errorf("rows = %+v, want one %q row", rep.Rows, VerdictOlderRevision)
 		}

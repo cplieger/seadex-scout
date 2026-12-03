@@ -228,24 +228,8 @@ func (c *Comparer) compareOne(m *match.Match) *Finding {
 	if d.Outcome == align.OutcomeNoFile || d.Outcome == align.OutcomeWithheld || d.Outcome == align.OutcomeAligned {
 		return nil
 	}
-	// A held best counts whatever its tracker: the AnimeBytes switch and a
-	// missing link decide only what is announced, so the copy is judged again
-	// against every best the tag and content filters keep.
-	holdable := align.Listing{Best: groupSet(c.holdable(entry)), BestRevisions: listing.BestRevisions}
-	held := align.Decide(m.Item, m.AlignEntry(), &holdable)
-	switch {
-	case held.Outcome == align.OutcomeAligned:
-		return nil
-	case held.Outcome == align.OutcomeUnverifiable && d.Outcome != align.OutcomeUnverifiable:
-		if len(recommended) == 0 {
-			return nil
-		}
-		base := baseFinding(m, &d)
-		_, base.AltGroups = c.listedGroups(entry)
-		fillBest(&base, recommended, recGroups)
-		return finalize(&base, StatusUnverifiable)
-	case held.Outcome == align.OutcomeSuperseded && len(recommended) == 0:
-		return nil
+	if f, decided := c.judgeHeld(m, &d, &listing, recommended); decided {
+		return f
 	}
 	base := baseFinding(m, &d)
 	listed, alt := c.listedGroups(entry)
@@ -312,6 +296,30 @@ func (c *Comparer) recommended(entry *seadex.Entry) []candidate {
 		out = append(out, candidate{rel: rel, torrent: *t})
 	}
 	return out
+}
+
+// judgeHeld judges the copy a second time against every best the tag and
+// content filters keep, because a held best counts whatever its tracker: the
+// AnimeBytes switch and a missing link decide only what is announced. decided
+// is false when the announceable decision d stands.
+func (c *Comparer) judgeHeld(m *match.Match, d *align.Decision, listing *align.Listing, recommended []candidate) (f *Finding, decided bool) {
+	holdable := align.Listing{Best: groupSet(c.holdable(&m.Entry)), BestRevisions: listing.BestRevisions}
+	held := align.Decide(m.Item, m.AlignEntry(), &holdable)
+	switch {
+	case held.Outcome == align.OutcomeAligned:
+		return nil, true
+	case held.Outcome == align.OutcomeUnverifiable && d.Outcome != align.OutcomeUnverifiable:
+		if len(recommended) == 0 {
+			return nil, true
+		}
+		base := baseFinding(m, d)
+		_, base.AltGroups = c.listedGroups(&m.Entry)
+		fillBest(&base, recommended, groupSet(recommended))
+		return finalize(&base, StatusUnverifiable), true
+	case held.Outcome == align.OutcomeSuperseded && len(recommended) == 0:
+		return nil, true
+	}
+	return nil, false
 }
 
 // holdable is every SeaDex best the tag and content filters keep, whatever

@@ -61,20 +61,25 @@ func TestCompareTrackerRule(t *testing.T) {
 		},
 		{
 			name: "copy that may hold an untagged AnimeBytes best is unverifiable against the Nyaa best", held: "erai-raws",
-			entry: seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{nyaaBestTorrent,
-				{IsBest: true, Tracker: "AB", URL: "/torrents.php?id=1&torrentid=4"}}},
+			entry: seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{
+				nyaaBestTorrent,
+				{IsBest: true, Tracker: "AB", URL: "/torrents.php?id=1&torrentid=4"},
+			}},
 			wantStatus: StatusUnverifiable, wantGroup: "SubsPlease",
 		},
 		{
 			name: "copy that may hold an untagged unknown-tracker best is unverifiable against the Nyaa best", held: "erai-raws",
-			entry: seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{nyaaBestTorrent,
-				{IsBest: true, Tracker: "SomePrivateTracker", URL: "https://private.example/t/5"}}},
+			entry: seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{
+				nyaaBestTorrent,
+				{IsBest: true, Tracker: "SomePrivateTracker", URL: "https://private.example/t/5"},
+			}},
 			wantStatus: StatusUnverifiable, wantGroup: "SubsPlease",
 		},
 		{
 			name: "copy that may hold only an untagged AnimeBytes best takes no finding with AnimeBytes off", held: "erai-raws",
 			entry: seadex.Entry{AniListID: 1, TheoreticalBest: "a stated remux", Torrents: []seadex.Torrent{
-				{IsBest: true, Tracker: "AB", URL: "/torrents.php?id=1&torrentid=4"}}},
+				{IsBest: true, Tracker: "AB", URL: "/torrents.php?id=1&torrentid=4"},
+			}},
 		},
 	}
 	for _, tt := range tests {
