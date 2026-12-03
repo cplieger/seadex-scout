@@ -90,12 +90,11 @@ type rowRelease struct {
 	Best     bool     `json:"best"`
 	// Filtered marks a release the operator's filters.exclude_tags policy excludes
 	// from the REPORT surface. Such a release stays listed and annotated but
-	// forfeits the verdict's BEST group set (see groupSets).
+	// forfeits the verdict's BEST group set (see listedSets).
 	Filtered bool `json:"filtered,omitempty"`
 	// Unobtainable marks a release the obtainability rule rejects as verdict
 	// evidence: no usable link, or a tracker the operator cannot use. It stays
-	// listed, drives neither the BEST group set nor the grab links, and does still
-	// count on the descriptive ALT rung.
+	// listed and is never a grab link, but a copy holding it is at best.
 	Unobtainable bool `json:"unobtainable,omitempty"`
 	// URLError marks a release whose SeaDex record carries a NON-EMPTY url that the
 	// publisher refused. Reported separately from Unobtainable because this is an
@@ -362,7 +361,7 @@ func uncoveredRows(snap *library.Snapshot, idx *mapping.Index, covered map[strin
 // comparison decision (align.Decide), and render it as verdict and qualifier.
 func (a *Auditor) assess(m *match.Match) reportRow {
 	releases := a.classifyReleases(&m.Entry)
-	best, alt := groupSets(releases)
+	best, alt := a.listedSets(&m.Entry)
 
 	row := reportRow{
 		Releases:    releases,
@@ -392,7 +391,7 @@ func (a *Auditor) assess(m *match.Match) reportRow {
 	// align.Decision.Groups is caller-owned, so the row can take it without cloning.
 	row.CurrentGroups, row.Approx = d.Groups, d.Approx
 	row.Verdict = verdictFor(&d, row.GroupsUnknown)
-	row.Qualifier = rowQualifier(&m.Entry, &d)
+	row.Qualifier = rowQualifier(&m.Entry, &d, announceable(releases))
 	row.Withheld = d.Withheld
 	switch d.Withheld {
 	case align.WithheldOrder:
@@ -440,15 +439,17 @@ func verdictFor(d *align.Decision, groupsUnknown bool) Verdict {
 }
 
 // rowQualifier derives the daemon-vocabulary qualifier for a row from the shared
-// decision. With no best release listed at all (d.NoBest, read independently of
-// the outcome), the classify.Fallback precedence picks theoretical or incomplete;
-// an aligned or withheld row is never qualified, and neither is an
-// unverifiable row of an entry that still lists a best.
-func rowQualifier(entry *seadex.Entry, d *align.Decision) Qualifier {
+// decision. With no best release that can be announced, and a copy that neither
+// holds nor may hold one, the classify.Fallback precedence picks theoretical or
+// incomplete, as compare's emptyResult does; an aligned or withheld row is never
+// qualified, and neither is an unverifiable row of an entry that still lists a
+// best.
+func rowQualifier(entry *seadex.Entry, d *align.Decision, announceable bool) Qualifier {
 	if d.Outcome == align.OutcomeWithheld {
 		return ""
 	}
-	if d.NoBest {
+	held := d.Standing == align.StandingBest || d.Standing == align.StandingBestSuperseded || d.Standing == align.StandingUnverified
+	if d.NoBest || (!announceable && !held) {
 		switch classify.Fallback(entry) {
 		case classify.FallbackTheoretical:
 			return QualifierTheoretical
@@ -460,7 +461,7 @@ func rowQualifier(entry *seadex.Entry, d *align.Decision) Qualifier {
 	switch {
 	case d.Outcome == align.OutcomeMixed:
 		return QualifierMixed
-	case (d.Outcome == align.OutcomeDiverged || d.Outcome == align.OutcomeSuperseded) && entry.Incomplete:
+	case (d.Outcome == align.OutcomeDiverged || d.Outcome == align.OutcomeSuperseded) && entry.Incomplete && announceable:
 		return QualifierIncomplete
 	default:
 		return ""
@@ -508,34 +509,30 @@ func (a *Auditor) hiddenByABToggle(t *seadex.Torrent) bool {
 	return !a.includeAnimeBytes && classify.ABEvidence(t) == tracker.ABDefinite
 }
 
-// groupSets returns the distinct normalized groups among the best and the alt
-// releases. The two rungs answer DIFFERENT questions: BEST is prescriptive, so a
-// release that forfeits best evidence (forfeitsBest) contributes nothing, while
-// ALT is descriptive - "is what I already have something SeaDex lists?" - and
-// gates nothing. Both classes stay visible in the row's release list, annotated.
-func groupSets(releases []rowRelease) (best, alt []string) {
+// listedSets returns the distinct normalized groups of the entry's best and
+// non-best torrents for the verdict. A held best counts whatever its tracker or
+// link, so the best set leaves out only a release the report's tag policy
+// excludes; the AnimeBytes switch and a missing link decide what is announced,
+// never whether a copy is at best.
+func (a *Auditor) listedSets(entry *seadex.Entry) (best, alt []string) {
 	bestSeen, altSeen := map[string]struct{}{}, map[string]struct{}{}
-	for i := range releases {
-		rel := &releases[i]
-		g := release.NormalizeGroup(rel.Group)
-		if rel.Best {
-			if forfeitsBest(rel) {
-				continue
-			}
-			addUnique(bestSeen, &best, g)
-		} else {
+	for i := range entry.Torrents {
+		t := &entry.Torrents[i]
+		g := release.NormalizeGroup(classify.Torrent(entry, t).Group)
+		switch {
+		case !t.IsBest:
 			addUnique(altSeen, &alt, g)
+		case !a.tags.Excludes(t.Tags, tagfilter.SurfaceReport):
+			addUnique(bestSeen, &best, g)
 		}
 	}
 	return best, alt
 }
 
-// forfeitsBest reports whether a best release contributes no BEST evidence to
-// the verdict: the operator's tag policy excludes it from the report surface, or
-// it is unreachable. Deliberately NARROWER than the render layer's annotated():
-// a curation warning is display, this is policy.
-func forfeitsBest(rel *rowRelease) bool {
-	return rel.Filtered || rel.Unobtainable
+// announceable reports whether any listed best could be announced: kept by
+// the tag policy and obtainable.
+func announceable(releases []rowRelease) bool {
+	return slices.ContainsFunc(releases, func(r rowRelease) bool { return r.Best && !r.Filtered && !r.Unobtainable })
 }
 
 // addUnique appends g to out if not already seen.

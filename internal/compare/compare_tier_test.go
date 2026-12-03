@@ -102,11 +102,11 @@ func TestCompareTierOnlyOnBetterRelease(t *testing.T) {
 	}
 }
 
-// TestCompareTierHidesAnimeBytesWhenOff pins the one source the tier skips: a
-// definite AnimeBytes release is invisible with the toggle off, as in the
-// report, so holding its group reads as unlisted there and as listed with the
-// toggle on.
-func TestCompareTierHidesAnimeBytesWhenOff(t *testing.T) {
+// TestCompareTierCountsAnimeBytesWhenOff pins that a held release counts
+// whatever its tracker: holding a group SeaDex lists only on AnimeBytes reads
+// as an alt with the toggle off as well as on, because the toggle decides only
+// what is announced.
+func TestCompareTierCountsAnimeBytesWhenOff(t *testing.T) {
 	item := &library.Item{Title: "Frieren", Groups: []string{"pmr"}, SeasonGroups: map[int][]string{1: {"pmr"}}}
 	entry := seadex.Entry{AniListID: 154587, Torrents: []seadex.Torrent{
 		{IsBest: true, ReleaseGroup: "SubsPlease", Tracker: "Nyaa", URL: "https://nyaa.si/view/1"},
@@ -117,7 +117,7 @@ func TestCompareTierHidesAnimeBytesWhenOff(t *testing.T) {
 		c    *Comparer
 		want findingTier
 	}{
-		{c: comparer(filter.Options{}, false), want: tierUnlisted},
+		{c: comparer(filter.Options{}, false), want: TierAlt},
 		{c: abComparer(), want: TierAlt},
 	} {
 		got := tc.c.Compare([]match.Match{m})

@@ -41,7 +41,7 @@ Defaults are the values the starter file ships.
 | `radarr.*` | `${RADARR_URL}`, `${RADARR_API_KEY}` | The same four keys as `sonarr`. seadex-scout reads one Sonarr and one Radarr. For more instances, run one seadex-scout per instance, each with its own config folder (and so its own state and reports) and, with the indexer on, its own published Torznab port. |
 | `mode` | `daemon` | `daemon` runs on a schedule. `report` writes one report and exits. |
 | `poll_interval` | `15m` | How often to check SeaDex for changes. Minimum `15m`. `off` hands scheduling to an outside tool. |
-| `animebytes` | `false` | Set `true` when you have an AnimeBytes account, to include its releases and links. |
+| `animebytes` | `false` | Set `true` when you have an AnimeBytes account, to include its releases and links. A release you already hold counts either way. |
 | `filters.exclude_remux` | `false` | Leave out releases classified as remux. |
 | `filters.require_dual_audio` | `false` | Leave out releases that are not dual audio. |
 | `filters.exclude_specials` | `false` | Leave out OVA, ONA and special entries. |

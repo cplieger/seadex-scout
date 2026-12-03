@@ -10,6 +10,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/match"
+	"github.com/cplieger/seadex-scout/internal/release"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/tagfilter"
 )
@@ -547,7 +548,7 @@ func TestRowQualifier(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			item := &library.Item{Arr: library.ArrSonarr, SeasonGroups: tt.seasons, HasFile: true}
 			d := align.Decide(item, &align.Entry{Record: &rec}, &align.Listing{Best: tt.best, Alt: tt.alt})
-			if got := rowQualifier(&tt.entry, &d); got != tt.want {
+			if got := rowQualifier(&tt.entry, &d, len(tt.best) > 0); got != tt.want {
 				t.Errorf("rowQualifier() = %q, want %q", got, tt.want)
 			}
 		})
@@ -693,13 +694,12 @@ func auditRowFixture(a *Auditor) func(*testing.T, []seadex.Torrent) reportRow {
 	}
 }
 
-// TestAuditUnobtainableBestAnnotatedNotCounted pins the report-path obtainability
+// TestAuditUnobtainableBestAnnotatedAndCounted pins the report-path obtainability
 // contract: a SeaDex best the daemon's filter.Obtainable rule rejects (here: no usable
-// URL) stays LISTED carrying an explicit Unobtainable marker, but counts as no best for
-// the verdict - an on-disk group matching only an unobtainable best reads have_unlisted,
-// never have_best, mirroring the daemon's exclusion. An obtainable best on the same
-// entry still classifies as usual and carries no marker.
-func TestAuditUnobtainableBestAnnotatedNotCounted(t *testing.T) {
+// URL) stays LISTED carrying an explicit Unobtainable marker, and a copy holding it is
+// at best, as the daemon stays silent for it. An obtainable best on the same entry
+// still classifies as usual and carries no marker.
+func TestAuditUnobtainableBestAnnotatedAndCounted(t *testing.T) {
 	a := New(Config{})
 	rowFor := func(t *testing.T, torrents []seadex.Torrent) reportRow {
 		t.Helper()
@@ -721,12 +721,12 @@ func TestAuditUnobtainableBestAnnotatedNotCounted(t *testing.T) {
 		return rep.Rows[0]
 	}
 
-	t.Run("unobtainable best neither aligns nor recommends", func(t *testing.T) {
+	t.Run("held unobtainable best is at best", func(t *testing.T) {
 		row := rowFor(t, []seadex.Torrent{{
 			Tracker: "Nyaa", ReleaseGroup: "PMR", IsBest: true,
 		}})
-		if row.Verdict != VerdictUnlisted {
-			t.Errorf("verdict = %q, want %q (an unobtainable best must not count as best)", row.Verdict, VerdictUnlisted)
+		if row.Verdict != VerdictBest {
+			t.Errorf("verdict = %q, want %q (a held best counts whatever its link)", row.Verdict, VerdictBest)
 		}
 		if len(row.Releases) != 1 {
 			t.Fatalf("releases = %d, want 1 (an unobtainable release stays listed)", len(row.Releases))
@@ -1175,25 +1175,27 @@ func TestAssessCarriesEntryStateFlags(t *testing.T) {
 	}
 }
 
-func TestGroupSets(t *testing.T) {
-	rels := []rowRelease{
-		{Group: "SubsPlease", Best: true, URL: "https://nyaa.si/view/1"},
-		{Group: "subsplease", Best: true, URL: "https://nyaa.si/view/2"},
-		{Group: "Erai", Best: false, URL: "https://nyaa.si/view/3"},
-		// An Unobtainable release (the daemon's filter.Obtainable rule
-		// rejected it: no usable link, or a tracker the operator cannot use)
-		// forfeits the PRESCRIPTIVE best rung - the eligibility there IS the
-		// daemon's obtainability rule - but still counts on the DESCRIPTIVE
-		// alt rung, which only asks whether SeaDex lists what is on disk.
-		{Group: "LinklessBest", Best: true, Unobtainable: true},
-		{Group: "LinklessAlt", Best: false, Unobtainable: true},
+// TestListedSets pins the verdict's rungs: a held best counts whatever its
+// tracker or link, so the best set keeps an AnimeBytes best with the switch
+// off and a linkless best, and leaves out only a release the report's tag
+// policy excludes; the alt set is every non-best torrent.
+func TestListedSets(t *testing.T) {
+	entry := seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{
+		{IsBest: true, ReleaseGroup: "SubsPlease", Tracker: "Nyaa", URL: "https://nyaa.si/view/1"},
+		{IsBest: true, ReleaseGroup: "subsplease", Tracker: "Nyaa", URL: "https://nyaa.si/view/2"},
+		{IsBest: true, ReleaseGroup: "PMR", Tracker: "AB", URL: "/torrents.php?id=1&torrentid=2"},
+		{IsBest: true, ReleaseGroup: "LinklessBest", Tracker: "beyondhd"},
+		{IsBest: true, ReleaseGroup: "Broken", Tracker: "Nyaa", URL: "https://nyaa.si/view/4", Tags: []string{"Broken"}},
+		{ReleaseGroup: "Erai", Tracker: "Nyaa", URL: "https://nyaa.si/view/3"},
+		{ReleaseGroup: "LinklessAlt", Tracker: "beyondhd"},
+	}}
+	a := New(Config{TagFilter: tagfilter.New(map[string][]tagfilter.Surface{"broken": {tagfilter.SurfaceReport}})})
+	best, alt := a.listedSets(&entry)
+	if want := []string{"subsplease", "pmr", "linklessbest"}; !reflect.DeepEqual(best, want) {
+		t.Errorf("best = %v, want %v", best, want)
 	}
-	best, alt := groupSets(rels)
-	if !reflect.DeepEqual(best, []string{"subsplease"}) {
-		t.Errorf("best = %v, want [subsplease]", best)
-	}
-	if !reflect.DeepEqual(alt, []string{"erai", "linklessalt"}) {
-		t.Errorf("alt = %v, want [erai linklessalt]", alt)
+	if want := []string{"erai", "linklessalt"}; !reflect.DeepEqual(alt, want) {
+		t.Errorf("alt = %v, want %v", alt, want)
 	}
 }
 
@@ -1338,12 +1340,11 @@ func TestAuditGroupsUnknownMarksPlaceholders(t *testing.T) {
 
 // TestClassifyReleasesMapsPublisherRefusalToItsOwnMarker pins the two report
 // diagnostics classifyReleases derives from the publisher's refusal REASON, and the
-// implication forfeitsBest rests on. A refused url value and a tracker this build does
+// verdict reads. A refused url value and a tracker this build does
 // not carry get their OWN marker because the remedies differ (an upstream SeaDex record
 // to fix vs an internal/tracker table entry to ship), and BOTH leave the release
-// Unobtainable, which is the only thing keeping a refused best out of the verdict's
-// BEST set now that forfeitsBest names neither flag. The groupSets assertion is what
-// makes that implication falsifiable rather than assumed.
+// Unobtainable, so the release is never a grab link; a copy holding it is still at
+// best, which the listedSets assertion pins.
 func TestClassifyReleasesMapsPublisherRefusalToItsOwnMarker(t *testing.T) {
 	tests := map[string]struct {
 		tracker            string
@@ -1385,10 +1386,10 @@ func TestClassifyReleasesMapsPublisherRefusalToItsOwnMarker(t *testing.T) {
 				t.Errorf("URL = %q, want empty: the publisher refused the value", rel.URL)
 			}
 			if !rel.Unobtainable {
-				t.Error("Unobtainable = false: forfeitsBest names neither refusal flag, so a refused best would count as BEST evidence")
+				t.Error("Unobtainable = false, want true: the publisher refused the release, so it is no grab link")
 			}
-			if best, _ := groupSets(rels); len(best) != 0 {
-				t.Errorf("groupSets best = %v, want none for a release the publisher refused", best)
+			if best, _ := a.listedSets(&entry); !reflect.DeepEqual(best, []string{"pmr"}) {
+				t.Errorf("listedSets best = %v, want [pmr]: a copy holding a refused best is at best", best)
 			}
 		})
 	}
@@ -1525,4 +1526,53 @@ func TestAuditWithholdsAnAniListExcludedEntry(t *testing.T) {
 	if member := audit(2904); len(member.Rows) != 1 || member.Rows[0].Verdict != VerdictUnlisted || member.Rows[0].SeriesAniListIDs != nil {
 		t.Errorf("member rows = %+v, want one have_unlisted row with no series ids", member.Rows)
 	}
+}
+
+// TestAuditVerdictReadsEveryTracker pins that the verdict counts a held best
+// whatever its tracker, while the AnimeBytes switch still hides an AnimeBytes
+// release from the row's list.
+func TestAuditVerdictReadsEveryTracker(t *testing.T) {
+	row := func(t *testing.T, held string, torrents ...seadex.Torrent) reportRow {
+		t.Helper()
+		item := &library.Item{Arr: library.ArrSonarr, ArrID: 1, Title: "Frieren", TvdbID: 100,
+			SeasonGroups: map[int][]string{1: {held}}, Groups: []string{held}, HasFile: true}
+		rep := New(Config{}).Audit([]match.Match{{Item: item, Arr: library.ArrSonarr, Source: match.SourceID,
+			Entry:  seadex.Entry{AniListID: 10, Torrents: torrents},
+			Record: mapping.Record{Type: "TV", TvdbID: 100, SeasonTvdb: 1}}}, nil, nil, nil)
+		if len(rep.Rows) != 1 {
+			t.Fatalf("rows = %d, want 1", len(rep.Rows))
+		}
+		return rep.Rows[0]
+	}
+	nyaa := seadex.Torrent{IsBest: true, ReleaseGroup: "SubsPlease", Tracker: "Nyaa", URL: "https://nyaa.si/view/1"}
+	t.Run("held AnimeBytes best with AnimeBytes off", func(t *testing.T) {
+		r := row(t, "pmr", nyaa, seadex.Torrent{IsBest: true, ReleaseGroup: "PMR", Tracker: "AB", URL: "/torrents.php?id=1&torrentid=2"})
+		if r.Verdict != VerdictBest {
+			t.Errorf("verdict = %q, want %q", r.Verdict, VerdictBest)
+		}
+		if r.HiddenAnimeBytesBest != 1 || len(r.Releases) != 1 {
+			t.Errorf("HiddenAnimeBytesBest = %d, releases = %d, want 1 and 1: the switch still hides the release", r.HiddenAnimeBytesBest, len(r.Releases))
+		}
+	})
+	t.Run("held unknown-tracker best", func(t *testing.T) {
+		r := row(t, "pmr", seadex.Torrent{IsBest: true, ReleaseGroup: "PMR", Tracker: "beyondhd", URL: "https://beyondhd.co/t/1"})
+		if r.Verdict != VerdictBest || r.Qualifier != "" {
+			t.Errorf("verdict, qualifier = %q, %q, want %q unqualified", r.Verdict, r.Qualifier, VerdictBest)
+		}
+		if len(r.Releases) != 1 || !r.Releases[0].UnknownTracker || !r.Releases[0].Unobtainable {
+			t.Errorf("releases = %+v, want the release listed UnknownTracker and Unobtainable", r.Releases)
+		}
+	})
+	t.Run("held older revision of an AnimeBytes best", func(t *testing.T) {
+		item := &library.Item{Arr: library.ArrSonarr, ArrID: 1, Title: "91 Days", TvdbID: 100, HasFile: true,
+			Groups: []string{"udf"}, SeasonGroups: map[int][]string{1: {"udf"}},
+			SeasonRevisions: map[int]map[string]release.Revision{1: {"udf": {Version: 1, Marker: release.RevisionNone}}}}
+		files := []seadex.File{{Name: "[UDF] 91 Days - 04v2 (BDRip 1080p x264 FLACx2).mkv", Length: 1 << 30}}
+		rep := New(Config{}).Audit([]match.Match{{Item: item, Arr: library.ArrSonarr, Source: match.SourceID,
+			Entry:  seadex.Entry{AniListID: 21711, Torrents: []seadex.Torrent{{IsBest: true, ReleaseGroup: "UDF", Tracker: "AB", URL: "/torrents.php?id=1&torrentid=6", Files: files}}},
+			Record: mapping.Record{Type: "TV", TvdbID: 100, SeasonTvdb: 1}}}, nil, nil, nil)
+		if len(rep.Rows) != 1 || rep.Rows[0].Verdict != VerdictOlderRevision {
+			t.Errorf("rows = %+v, want one %q row", rep.Rows, VerdictOlderRevision)
+		}
+	})
 }

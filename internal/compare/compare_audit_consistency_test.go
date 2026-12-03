@@ -25,6 +25,17 @@ func TestCompareAuditConsistency(t *testing.T) {
 	nogrpBest := seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{
 		{IsBest: true, Tracker: "Nyaa", URL: "https://nyaa.si/view/2"},
 	}}
+	abBest := seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{
+		{IsBest: true, ReleaseGroup: "SubsPlease", Tracker: "Nyaa", URL: "https://nyaa.si/view/1"},
+		{IsBest: true, ReleaseGroup: "PMR", Tracker: "AB", URL: "/torrents.php?id=1&torrentid=2"},
+	}}
+	unknownTheoretical := seadex.Entry{AniListID: 1, TheoreticalBest: "a stated remux", Torrents: []seadex.Torrent{
+		{IsBest: true, ReleaseGroup: "PMR", Tracker: "SomePrivateTracker", URL: "https://private.example/t/3"},
+	}}
+	untaggedAB := seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{
+		{IsBest: true, ReleaseGroup: "SubsPlease", Tracker: "Nyaa", URL: "https://nyaa.si/view/1"},
+		{IsBest: true, Tracker: "AB", URL: "/torrents.php?id=1&torrentid=4"},
+	}}
 	seasonRec := mapping.Record{Type: "TV", SeasonTvdb: 1}
 	wholeRec := mapping.Record{Type: "TV"}
 
@@ -152,6 +163,28 @@ func TestCompareAuditConsistency(t *testing.T) {
 			record:      seasonRec,
 			entry:       nogrpBest,
 			wantVerdict: audit.VerdictBest,
+		},
+		{
+			name:        "held AnimeBytes best with AnimeBytes off: daemon silent, audit have_best",
+			seasons:     map[int][]string{1: {"pmr"}},
+			record:      seasonRec,
+			entry:       abBest,
+			wantVerdict: audit.VerdictBest,
+		},
+		{
+			name:        "held unknown-tracker best on a theoretical entry: daemon silent, audit have_best unqualified",
+			seasons:     map[int][]string{1: {"pmr"}},
+			record:      seasonRec,
+			entry:       unknownTheoretical,
+			wantVerdict: audit.VerdictBest,
+		},
+		{
+			name:        "copy that may hold an untagged AnimeBytes best: daemon unverifiable, audit unverified",
+			seasons:     map[int][]string{1: {"erai-raws"}},
+			record:      seasonRec,
+			entry:       untaggedAB,
+			wantStatus:  StatusUnverifiable,
+			wantVerdict: audit.VerdictUnverified,
 		},
 		{
 			name:        "whole-series unknown season blocks have_best: daemon unverifiable, audit unverified",

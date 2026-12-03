@@ -228,6 +228,25 @@ func (c *Comparer) compareOne(m *match.Match) *Finding {
 	if d.Outcome == align.OutcomeNoFile || d.Outcome == align.OutcomeWithheld || d.Outcome == align.OutcomeAligned {
 		return nil
 	}
+	// A held best counts whatever its tracker: the AnimeBytes switch and a
+	// missing link decide only what is announced, so the copy is judged again
+	// against every best the tag and content filters keep.
+	holdable := align.Listing{Best: groupSet(c.holdable(entry)), BestRevisions: listing.BestRevisions}
+	held := align.Decide(m.Item, m.AlignEntry(), &holdable)
+	switch {
+	case held.Outcome == align.OutcomeAligned:
+		return nil
+	case held.Outcome == align.OutcomeUnverifiable && d.Outcome != align.OutcomeUnverifiable:
+		if len(recommended) == 0 {
+			return nil
+		}
+		base := baseFinding(m, &d)
+		_, base.AltGroups = c.listedGroups(entry)
+		fillBest(&base, recommended, recGroups)
+		return finalize(&base, StatusUnverifiable)
+	case held.Outcome == align.OutcomeSuperseded && len(recommended) == 0:
+		return nil
+	}
 	base := baseFinding(m, &d)
 	listed, alt := c.listedGroups(entry)
 	base.AltGroups = alt
@@ -295,6 +314,24 @@ func (c *Comparer) recommended(entry *seadex.Entry) []candidate {
 	return out
 }
 
+// holdable is every SeaDex best the tag and content filters keep, whatever
+// its tracker or link: the set a copy may already hold.
+func (c *Comparer) holdable(entry *seadex.Entry) []candidate {
+	var out []candidate
+	for i := range entry.Torrents {
+		t := &entry.Torrents[i]
+		if !t.IsBest || c.tags.Excludes(t.Tags, tagfilter.SurfaceFindings) {
+			continue
+		}
+		rel := classify.Torrent(entry, t)
+		if !filter.KeepNonTracker(&rel, c.opts) {
+			continue
+		}
+		out = append(out, candidate{rel: rel, torrent: *t})
+	}
+	return out
+}
+
 // tierOf decides Finding.Tier by judging the unit a second time, with every
 // group the entry lists as the alt rung (the recommended ones among them change
 // nothing, since the best rung is judged first). It is a separate decision
@@ -316,15 +353,15 @@ func tierOf(m *match.Match, recGroups, listed []string) findingTier {
 // listedGroups returns the distinct normalized groups of the entry's torrents
 // (listed) and, sorted, those listed only by non-best torrents (alt). It
 // applies no content, tag or obtainability filter, since it describes what
-// SeaDex lists rather than what to get; only a definite AnimeBytes torrent is
-// skipped with the toggle off, as the report does.
+// SeaDex lists rather than what to get. listed counts every tracker, so the
+// tier sees a held AnimeBytes release; alt leaves a group out while the
+// toggle is off and only a definite AnimeBytes torrent lists it, as the
+// report does.
 func (c *Comparer) listedGroups(entry *seadex.Entry) (listed, alt []string) {
 	best := make(map[string]bool, len(entry.Torrents))
+	shown := make(map[string]bool, len(entry.Torrents))
 	for i := range entry.Torrents {
 		t := &entry.Torrents[i]
-		if !c.animeBytes && classify.ABEvidence(t) == tracker.ABDefinite {
-			continue
-		}
 		rel := classify.Torrent(entry, t)
 		g := release.NormalizeGroup(rel.Group)
 		isBest, seen := best[g]
@@ -332,9 +369,10 @@ func (c *Comparer) listedGroups(entry *seadex.Entry) (listed, alt []string) {
 			listed = append(listed, g)
 		}
 		best[g] = isBest || t.IsBest
+		shown[g] = shown[g] || c.animeBytes || classify.ABEvidence(t) != tracker.ABDefinite
 	}
 	for _, g := range listed {
-		if !best[g] {
+		if !best[g] && shown[g] {
 			alt = append(alt, g)
 		}
 	}
