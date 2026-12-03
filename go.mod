@@ -3,8 +3,8 @@ module github.com/cplieger/seadex-scout
 go 1.27.4
 
 require (
-	github.com/cplieger/animap/mapread v0.2.0
-	github.com/cplieger/arrapi/v3 v3.1.2
+	github.com/cplieger/animap/mapread v0.3.3
+	github.com/cplieger/arrapi/v3 v3.2.0-dev.23
 	github.com/cplieger/atomicfile/v4 v4.2.0
 	github.com/cplieger/envx/yamlenv/v2 v2.3.0
 	github.com/cplieger/health v1.10.0
@@ -20,4 +20,11 @@ require (
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/text v0.44.0
 	pgregory.net/rapid v1.3.0
+)
+
+require (
+	github.com/cplieger/go/httpclient v1.2.0 // indirect
+	github.com/cplieger/go/jsonx v1.1.0 // indirect
+	github.com/cplieger/go/masked v1.0.0 // indirect
+	github.com/cplieger/go/textsafe v1.1.0 // indirect
 )
