@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/cplieger/arrapi/v3/sonarr"
+	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/anilist"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/compare"
@@ -20,7 +21,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/seadexapi"
 	"github.com/cplieger/seadex-scout/internal/state"
-	"github.com/cplieger/slogx/capture"
 )
 
 // The standing-condition contract the alert rules read: every ERROR naming a
@@ -94,7 +94,7 @@ func partialWalkScout(logger *slog.Logger) (*Scout, *flakySonarr) {
 		Library:      arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
 		Mapping:      fakeMapping{},
 		SeaDex:       &fakeSeaDex{entries: append(seadexFrierenEntry(), secondSeaDexEntry()), countFn: emptyProbe},
-		Matcher:      match.New(notFoundAniList{}, scoutTestLogger()),
+		Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: scoutTestLogger()}),
 		Comparer:     compare.New(compare.Config{}),
 		Notifier:     notify.NewNotifier(scoutTestLogger(), nil),
 		AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(scoutTestLogger()))),
@@ -166,7 +166,7 @@ func TestStandingShrinkConditionIsKeyedPerArr(t *testing.T) {
 		Library:      arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{f.sonarr}, Radarr: f.radarr, Logger: scoutTestLogger()}),
 		Mapping:      fakeMapping{},
 		SeaDex:       &fakeSeaDex{entries: shrinkSeaDexEntries(), countFn: emptyProbe},
-		Matcher:      match.New(notFoundAniList{}, scoutTestLogger()),
+		Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: scoutTestLogger()}),
 		Comparer:     compare.New(compare.Config{}),
 		Notifier:     notify.NewNotifier(scoutTestLogger(), nil),
 		PollInterval: pollIntervalForEvery(2),
@@ -217,7 +217,7 @@ func TestShrinkConditionClearsWhenTheSmallerLibraryIsAccepted(t *testing.T) {
 		Library:      arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{f.sonarr}, Radarr: f.radarr, Logger: scoutTestLogger()}),
 		Mapping:      fakeMapping{},
 		SeaDex:       &fakeSeaDex{entries: shrinkSeaDexEntries(), countFn: emptyProbe},
-		Matcher:      match.New(notFoundAniList{}, scoutTestLogger()),
+		Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: scoutTestLogger()}),
 		Comparer:     compare.New(compare.Config{}),
 		Notifier:     notify.NewNotifier(scoutTestLogger(), nil),
 		PollInterval: pollIntervalForEvery(2),
@@ -498,12 +498,12 @@ func TestAniListConditionClearsOnAnUndegradedReconcile(t *testing.T) {
 	s := New(&Deps{
 		Logger: logger,
 		Store: &fakeStore{st: state.State{
-			Mapping: mapping.Cache{FetchedAt: time.Now(), Records: []mapping.Record{{AniListID: 222, Type: "TV"}}},
+			Mapping: mapping.Cache{FetchedAt: time.Now(), Records: []mapping.Record{{AniListID: 222}}},
 		}},
 		Library:      arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
 		Mapping:      fakeMapping{},
 		SeaDex:       &fakeSeaDex{entries: []seadex.Entry{secondSeaDexEntry()}, countFn: emptyProbe},
-		Matcher:      match.New(ani, scoutTestLogger()),
+		Matcher:      match.New(match.Config{AniList: ani, Logger: scoutTestLogger()}),
 		Comparer:     compare.New(compare.Config{}),
 		Notifier:     notify.NewNotifier(scoutTestLogger(), nil),
 		PollInterval: pollIntervalForEvery(2),
