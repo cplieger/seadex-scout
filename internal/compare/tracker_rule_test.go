@@ -84,7 +84,7 @@ func TestCompareTrackerRule(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			c := comparer(filter.Options{}, false)
+			c := comparer(filter.Options{})
 			if tt.animeBytes {
 				c = abComparer()
 			}
@@ -116,7 +116,7 @@ func TestCompareTrackerRuleOlderRevision(t *testing.T) {
 			{IsBest: true, ReleaseGroup: "UDF", Tracker: "AB", URL: "/torrents.php?id=1&torrentid=6", Files: udfFiles("v2")},
 		}}
 	}
-	if got := comparer(filter.Options{}, false).Compare([]match.Match{udfSeasonMatch(revOriginal, abUDF("a stated remux"))}); len(got) != 0 {
+	if got := comparer(filter.Options{}).Compare([]match.Match{udfSeasonMatch(revOriginal, abUDF("a stated remux"))}); len(got) != 0 {
 		t.Errorf("older revision of an AnimeBytes-only best on a theoretical entry, AnimeBytes off = %+v, want no finding", got)
 	}
 	got := abComparer().Compare([]match.Match{udfSeasonMatch(revOriginal, abUDF(""))})
@@ -125,7 +125,7 @@ func TestCompareTrackerRuleOlderRevision(t *testing.T) {
 	}
 	withNyaa := abUDF("")
 	withNyaa.Torrents = append(withNyaa.Torrents, nyaaBestTorrent)
-	got = comparer(filter.Options{}, false).Compare([]match.Match{udfSeasonMatch(revOriginal, withNyaa)})
+	got = comparer(filter.Options{}).Compare([]match.Match{udfSeasonMatch(revOriginal, withNyaa)})
 	if len(got) != 1 || got[0].Status != StatusBetter || got[0].RecommendedGroup != "SubsPlease" {
 		t.Errorf("held older revision of an AnimeBytes best beside a Nyaa best = %+v, want better_release recommending SubsPlease", got)
 	}

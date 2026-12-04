@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/cplieger/arrapi/v3/sonarr"
+	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/anilist"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/compare"
@@ -19,7 +20,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/notify"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/state"
-	"github.com/cplieger/slogx/capture"
 )
 
 // twoRecordMappingCache returns a fresh mapping cache holding the Frieren
@@ -27,8 +27,8 @@ import (
 // degradation tests that need a second comparable series.
 func twoRecordMappingCache() mapping.Cache {
 	return mapping.Cache{FetchedAt: time.Now(), Records: []mapping.Record{
-		{AniListID: 154587, Type: "TV", TvdbID: 123, SeasonTvdb: 1},
-		{AniListID: 222, Type: "TV", TvdbID: 124, SeasonTvdb: 1},
+		{AniListID: 154587, TvdbID: 123, SeasonTvdb: 1},
+		{AniListID: 222, TvdbID: 124, SeasonTvdb: 1},
 	}}
 }
 
@@ -89,7 +89,7 @@ func TestCyclePartialWalkEscalatesAfterRepeatedPartialWalks(t *testing.T) {
 				Library:      arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
 				Mapping:      fakeMapping{},
 				SeaDex:       &fakeSeaDex{entries: append(seadexFrierenEntry(), secondSeaDexEntry())},
-				Matcher:      match.New(notFoundAniList{}, scoutTestLogger()),
+				Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: scoutTestLogger()}),
 				Comparer:     compare.New(compare.Config{}),
 				Notifier:     notify.NewNotifier(scoutTestLogger(), nil),
 				AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(scoutTestLogger()))),
@@ -170,7 +170,7 @@ func TestCycleSeaDexFailureSanitizesLoggedErrorAtBothSites(t *testing.T) {
 		{msgSub: "cycle degraded", what: "the degraded completion line"},
 	}
 	for _, site := range sites {
-		got, ok := recorder.AttrValue(site.msgSub, attrError)
+		got, ok := recorder.AttrValue(capture.Message(site.msgSub), attrError)
 		if !ok {
 			t.Errorf("%s carries no %q attr, want the sanitized upstream error", site.what, attrError)
 			continue
@@ -207,7 +207,7 @@ func TestCycleTagFilterEmptiedSideClosesDegraded(t *testing.T) {
 			}),
 			Mapping:      fakeMapping{},
 			SeaDex:       &fakeSeaDex{entries: seadexFrierenEntry()},
-			Matcher:      match.New(notFoundAniList{}, scoutTestLogger()),
+			Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: scoutTestLogger()}),
 			Comparer:     compare.New(compare.Config{}),
 			Notifier:     notify.NewNotifier(scoutTestLogger(), nil),
 			AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(scoutTestLogger()))),

@@ -34,7 +34,7 @@ Defaults are the values the starter file ships.
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `sonarr.url` | `${SONARR_URL}` | Where seadex-scout reaches Sonarr. Sonarr is on when this is set. At least one of Sonarr and Radarr must be on. A `user:password@` in the url is sent as HTTP basic auth; the API key belongs in `api_key`. |
+| `sonarr.url` | `${SONARR_URL}` | Where seadex-scout reaches Sonarr. Sonarr is on when this is set. At least one of Sonarr and Radarr must be on. The url must not carry a `user:password@`, because the API key in `api_key` is all the arr needs; an arr behind a proxy that asks for a password needs a route that lets seadex-scout through on the key alone. |
 | `sonarr.api_key` | `${SONARR_API_KEY}` | Required when Sonarr is on. |
 | `sonarr.enabled` | _(unset)_ | `false` turns Sonarr off whatever `url` says. `true` requires `url` and `api_key`. Absent follows `url`. |
 | `sonarr.public_url` | _(unset)_ | The Sonarr address your browser uses, for links in the report. Empty reuses `sonarr.url`. |
@@ -44,9 +44,9 @@ Defaults are the values the starter file ships.
 | `animebytes` | `false` | Set `true` when you have an AnimeBytes account, to include its releases and links. A release you already hold counts either way. |
 | `filters.exclude_remux` | `false` | Leave out releases classified as remux. |
 | `filters.require_dual_audio` | `false` | Leave out releases that are not dual audio. |
-| `filters.exclude_specials` | `false` | Leave out OVA, ONA and special entries. |
+| `filters.exclude_specials` | `false` | Leave out the Sonarr copy of entries that land only in a series' season 0, such as specials and films TVDB lists there. Their Radarr copy stays. |
 | `filters.exclude_tags` | `{}` | SeaDex tags to drop, each listing the places to drop it from, out of `findings`, `report` and `feed`. |
-| `filters.ignore` | `[]` | AniList IDs of shows to stop warning about. They still appear in the report and the indexer. |
+| `filters.ignore` | `[]` | AniList IDs of shows to stop warning about, as whole numbers. They still appear in the report and the indexer. |
 | `arr_tags.include` | `[]` | Check only items with one of these Sonarr or Radarr tags. `[]` checks everything. |
 | `arr_tags.exclude` | `[]` | Never check items with one of these tags. An exclude wins over an include. |
 | `report.dir` | `/config/reports` | Where each report pair is written. |
