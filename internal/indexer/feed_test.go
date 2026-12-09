@@ -454,13 +454,13 @@ func TestSynthesizeTitle(t *testing.T) {
 			name: "season pack labels the mapped season with flags",
 			t:    seadex.Torrent{Files: packFiles, ReleaseGroup: "PMR", DualAudio: true},
 			meta: EntryInfo{Title: "Frieren: Beyond Journey's End", Season: 1, SeasonKnown: true},
-			want: "Frieren: Beyond Journey's End S01 1080p Dual Audio [PMR]",
+			want: "Frieren: Beyond Journey's End S01 1080p BluRay Remux Dual Audio [PMR]",
 		},
 		{
 			name: "pack without a mapped season labels the file-derived season",
 			t:    seadex.Torrent{Files: packFiles, ReleaseGroup: "PMR"},
 			meta: EntryInfo{Title: "Frieren"},
-			want: "Frieren S01 1080p [PMR]",
+			want: "Frieren S01 1080p BluRay Remux [PMR]",
 		},
 		{
 			name: "mixed S00+S01 pack labels the dominant real season",
@@ -478,7 +478,7 @@ func TestSynthesizeTitle(t *testing.T) {
 				{Name: "Scum.of.the.Brave.S01E05.1080p.CR.WEB-DL-VARYG.mkv"},
 			}, ReleaseGroup: "VARYG"},
 			meta: EntryInfo{Title: "Scum of the Brave", Season: 1, SeasonKnown: true},
-			want: "Scum of the Brave S01E05 1080p [VARYG]",
+			want: "Scum of the Brave S01E05 1080p WEB-DL [VARYG]",
 		},
 		{
 			name: "single absolute episode keeps its number",
@@ -494,7 +494,7 @@ func TestSynthesizeTitle(t *testing.T) {
 				{Name: "A Silent Voice (2016) (BD 1080p x264 FLAC) [Group].mkv"},
 			}, ReleaseGroup: "Group"},
 			meta: EntryInfo{Title: "A Silent Voice", Year: 2016, Kind: KindMovie},
-			want: "A Silent Voice (2016) 1080p [Group]",
+			want: "A Silent Voice (2016) 1080p BluRay [Group]",
 		},
 		{
 			name: "movie without a year stays a bare title",

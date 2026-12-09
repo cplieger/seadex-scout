@@ -104,13 +104,38 @@ func BestRevisions(entry *seadex.Entry) map[string]release.Revision {
 	return out
 }
 
-// FileResolution classifies a torrent's resolution from its file names
-// alone, over the shared payload.Names eligibility rule. The entry notes are
-// deliberately excluded: they are entry-wide and routinely describe sibling
-// releases, so they must not stamp a per-torrent title (the indexer's RSS
-// title synthesis is the consumer).
-func FileResolution(files []seadex.File) string {
-	return release.Classify(&release.Input{Names: payload.Names(files)}).Resolution
+// Quality is what a torrent's own file names state about its quality; a
+// zero field is a fact the names do not state.
+type Quality struct {
+	Resolution string
+	Source     release.Source
+	Remux      bool
+}
+
+// FileQuality classifies a torrent's resolution, source and Remux marking from
+// its file names alone, over the shared payload.Names eligibility rule. The
+// entry notes are excluded: they are entry-wide and routinely describe sibling
+// releases. Source is set only when every name stating one states the same
+// family, so disagreeing names leave it unset rather than guessed.
+func FileQuality(files []seadex.File) Quality {
+	names := payload.Names(files)
+	rel := release.Classify(&release.Input{Names: names})
+	return Quality{Resolution: rel.Resolution, Source: agreedSource(names), Remux: rel.Kind == release.KindRemux}
+}
+
+// agreedSource is the one source family the names that state one agree on.
+func agreedSource(names []string) release.Source {
+	var agreed release.Source
+	for _, name := range names {
+		switch src := release.ParseSource(name); {
+		case src == "":
+		case agreed == "":
+			agreed = src
+		case src != agreed:
+			return ""
+		}
+	}
+	return agreed
 }
 
 // --- Shared entry-state verdict rules ---

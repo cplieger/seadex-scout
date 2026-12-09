@@ -366,20 +366,23 @@ func singleEpisodeMarker(files []seadex.File) string {
 }
 
 // releaseFlags returns the real, verifiable release flags in an arr-parseable
-// suffix shape: the resolution when classifiable from the torrent's own file
-// names, "Dual Audio" when SeaDex's structured per-torrent flag is set, and
-// the release group bracketed. Flags this app does not hold are omitted, never
-// guessed - prior art proves parseable boilerplate works (seadexerr ships a
-// hardcoded "{title} S01 Bluray 1080p remux"), and real values beat invented
-// ones.
+// suffix shape: the resolution, source and Remux the torrent's own file names
+// state, "Dual Audio" from SeaDex's structured flag, and the bracketed release
+// group. A flag this app does not hold is omitted, never guessed. SeaDex's tags
+// name no source or Remux, so the file names are the only evidence for them.
 func releaseFlags(t *seadex.Torrent) []string {
 	var flags []string
-	// The resolution flag comes from the shared classify.FileResolution (the ONE place
-	// a release.Input is built from SeaDex data, over the shared payload.Names
-	// eligibility rule), so the RSS title's resolution and the daemon finding's
-	// classification can never disagree about which files vote.
-	if res := classify.FileResolution(t.Files); res != "" {
-		flags = append(flags, res)
+	// classify.FileQuality is the one place a release.Input is built from SeaDex
+	// data, so the title and the daemon's classification read the same files.
+	q := classify.FileQuality(t.Files)
+	if q.Resolution != "" {
+		flags = append(flags, q.Resolution)
+	}
+	if tok := sonarrSourceTokens[q.Source]; tok != "" {
+		flags = append(flags, tok)
+	}
+	if q.Remux {
+		flags = append(flags, "Remux")
 	}
 	if t.DualAudio {
 		flags = append(flags, "Dual Audio")
@@ -388,6 +391,19 @@ func releaseFlags(t *seadex.Torrent) []string {
 		flags = append(flags, "["+g+"]")
 	}
 	return flags
+}
+
+// sonarrSourceTokens spells each source as Sonarr's SourceRegex reads it
+// (https://github.com/Sonarr/Sonarr/blob/5c6c271fdabaf3f6dda17511672f1f2ad7596ec5/src/NzbDrone.Core/Parser/QualityParser.cs#L17-L30).
+// The flags follow the title head because Sonarr keeps the LAST source match
+// (L114-L115), and a show name can hold a source word; " Remux" satisfies
+// RemuxRegex's leading delimiter (L66).
+var sonarrSourceTokens = map[release.Source]string{
+	release.SourceBluray: "BluRay",
+	release.SourceWebDL:  "WEB-DL",
+	release.SourceWebRip: "WEBRip",
+	release.SourceTV:     "HDTV",
+	release.SourceDVD:    "DVD",
 }
 
 // multiSpace collapses runs of whitespace left after removing a token.

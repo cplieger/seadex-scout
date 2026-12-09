@@ -48,7 +48,7 @@ func TestTwinTitle(t *testing.T) {
 		want      string
 		dualAudio bool
 	}{
-		{name: "a film with BD extras", files: film, info: geass, dualAudio: true, want: "Code Geass S00E04 1080p Dual Audio [G]"},
+		{name: "a film with BD extras", files: film, info: geass, dualAudio: true, want: "Code Geass S00E04 1080p BluRay Dual Audio [G]"},
 		{
 			name: "a whole-season pack holding the OVA", files: twinFiles(hyoukaPack),
 			info: EntryInfo{SpecialEpisodes: []int{1}, SpecialsEpisodes: 1, SeriesTitle: "Hyouka"},
@@ -79,12 +79,12 @@ func TestTwinTitle(t *testing.T) {
 		{
 			name: "a two-part special in two files", files: twinFiles(numberedFiles("[sam] Kuroshitsuji - Book of Murder - %02d [BD 1080p FLAC].mkv", 1, 2, 3<<30)),
 			info: EntryInfo{SpecialEpisodes: []int{9, 10}, SpecialsEpisodes: 2, SeriesTitle: "Black Butler"},
-			want: "Black Butler S00E09-E10 1080p [G]",
+			want: "Black Butler S00E09-E10 1080p BluRay [G]",
 		},
 		{
 			name: "one file answering one AniDB episode over three TVDB specials", files: twinFiles(map[string]int64{"[G] Film (BD 1080p).mkv": 6 << 30}),
 			info: EntryInfo{Kind: KindMovie, SpecialEpisodes: []int{4, 5, 6}, SpecialsEpisodes: 1, SeriesTitle: "Series"},
-			want: "Series S00E04-E06 1080p [G]",
+			want: "Series S00E04-E06 1080p BluRay [G]",
 		},
 		{
 			name: "one film of a three-film entry", files: twinFiles(map[string]int64{"Mononoke The Movie The Phantom in the Rain (2024) (1080p).mkv": 6 << 30}),
@@ -104,15 +104,15 @@ func TestTwinTitle(t *testing.T) {
 		{
 			name: "two files of a special answering three AniDB episodes", files: twinFiles(numberedFiles("[G] Saiki Kusuo no Psi Nan - Kanketsu-hen - %02d (WEB 1080p).mkv", 1, 2, 1<<30)),
 			info: EntryInfo{SpecialEpisodes: []int{2}, SpecialsEpisodes: 3, SeriesTitle: "The Disastrous Life of Saiki K."},
-			want: "The Disastrous Life of Saiki K. S00E02 1080p [G]",
+			want: "The Disastrous Life of Saiki K. S00E02 1080p WEB-DL [G]",
 		},
 		{
 			name: "a gapped placement", files: twinFiles(numberedFiles("[G] Overlord Movie - %02d (BD 1080p).mkv", 1, 3, 4<<30)),
 			info: EntryInfo{Kind: KindMovie, SpecialEpisodes: []int{9, 12, 13}, SpecialsEpisodes: 3, SeriesTitle: "Overlord"},
 		},
-		{name: "episode 999", files: film, info: EntryInfo{Kind: KindMovie, SpecialEpisodes: []int{999}, SpecialsEpisodes: 1, SeriesTitle: "S"}, dualAudio: true, want: "S S00E999 1080p Dual Audio [G]"},
+		{name: "episode 999", files: film, info: EntryInfo{Kind: KindMovie, SpecialEpisodes: []int{999}, SpecialsEpisodes: 1, SeriesTitle: "S"}, dualAudio: true, want: "S S00E999 1080p BluRay Dual Audio [G]"},
 		{name: "episode 1000", files: film, info: EntryInfo{Kind: KindMovie, SpecialEpisodes: []int{1000}, SpecialsEpisodes: 1, SeriesTitle: "S"}},
-		{name: "the single-special fallback on one file", files: film, info: fallback, dualAudio: true, want: "Code Geass S00E04 1080p Dual Audio [G]"},
+		{name: "the single-special fallback on one file", files: film, info: fallback, dualAudio: true, want: "Code Geass S00E04 1080p BluRay Dual Audio [G]"},
 		{name: "the single-special fallback for an OVA on one file", files: film, info: ovaFallback},
 		{name: "the single-special fallback on two files", files: twinFiles(numberedFiles("[G] Code Geass Akito - %02d (BD 1080p).mkv", 1, 2, 3<<30)), info: fallback},
 		{name: "no episode", files: film, info: EntryInfo{Kind: KindMovie, SeriesTitle: "Code Geass"}},
