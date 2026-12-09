@@ -372,7 +372,7 @@ func singleEpisodeMarker(files []seadex.File) string {
 // name no source or Remux, so the file names are the only evidence for them.
 func releaseFlags(t *seadex.Torrent) []string {
 	var flags []string
-	// classify.FileQuality owns which files vote, shared with the daemon.
+	// payload.Names owns which files vote, shared with the daemon.
 	q := classify.FileQuality(t.Files)
 	if q.Resolution != "" {
 		flags = append(flags, q.Resolution)

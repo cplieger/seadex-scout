@@ -54,9 +54,8 @@ func ABEvidence(t *seadex.Torrent) tracker.ABEvidence {
 // --- Torrent classification ---
 
 // Torrent classifies one SeaDex torrent, in the context of its entry (for the
-// shared notes), into a normalized release.Release. This is the one place the
-// release.Input for a SeaDex torrent is built, so compare and audit classify
-// the same release identically.
+// shared notes), into a normalized release.Release over payload.Names, so
+// compare and audit classify the same release identically.
 func Torrent(entry *seadex.Entry, t *seadex.Torrent) release.Release {
 	rel := release.Classify(&release.Input{
 		Names:     payload.Names(t.Files),

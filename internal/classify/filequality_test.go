@@ -9,7 +9,7 @@ import (
 
 // TestFileQuality pins the shared per-torrent quality classifier the
 // indexer's RSS title synthesis consumes: every field comes from the file
-// names alone over the payloadNames eligibility rule (a small sidecar-sized
+// names alone over the payload.Names eligibility rule (a small sidecar-sized
 // extra or a creditless clip does not vote), an empty or nameless file list
 // yields nothing rather than a fabricated value, and the source is read only
 // when the names stating one agree.

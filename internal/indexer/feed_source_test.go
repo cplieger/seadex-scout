@@ -203,6 +203,13 @@ func TestSynthesizedTitlesCarrySource(t *testing.T) {
 			reads:    "Unknown",
 		},
 		{
+			name: "saberlion Remux with no resolution", fixture: "saberlion-bishounen-tanteidan", group: "saberlion",
+			title: "Bishounen Tanteidan", season: 1,
+			want:     "Bishounen Tanteidan S01 [saberlion]",
+			wantTwin: "Bishounen Tanteidan S00E01-E12 [saberlion]",
+			reads:    "Unknown",
+		},
+		{
 			name: "MTBB BD pack with a WEB OVA", fixture: "mtbb-kaguya-s2", group: "MTBB",
 			title: "Kaguya-sama: Love Is War", season: 2,
 			want:  "Kaguya-sama: Love Is War S02 1080p [MTBB]",
@@ -222,7 +229,7 @@ func TestSynthesizedTitlesCarrySource(t *testing.T) {
 			if tt.wantTwin == "" {
 				return
 			}
-			// Synthetic special run: this base's twin is season 0 only.
+			// twinTitle labels season-0 runs only, so the twin is built from a synthetic 12-episode special run.
 			twin := twinTitle(&tor, &EntryInfo{SeriesTitle: tt.title, SpecialEpisodes: specials, SpecialsEpisodes: 12})
 			if twin != tt.wantTwin {
 				t.Errorf("twinTitle = %q, want %q", twin, tt.wantTwin)
