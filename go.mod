@@ -18,7 +18,7 @@ require (
 	github.com/cplieger/go/xmlx v1.2.0-dev.1
 	github.com/cplieger/go/yamlenv v1.2.0-dev.1
 	go.yaml.in/yaml/v4 v4.0.0
-	golang.org/x/text v0.44.0
+	golang.org/x/text v0.45.0
 	pgregory.net/rapid v1.3.0
 )
 
