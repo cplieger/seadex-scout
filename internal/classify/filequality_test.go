@@ -25,8 +25,8 @@ func TestFileQuality(t *testing.T) {
 			{Name: "Show - 01 [1080p][HEVC].mkv", Length: 1_400_000_000},
 		}, Quality{Resolution: "1080p"}},
 		// The excluded file is listed FIRST in every eligibility case:
-		// release.Classify keeps the first observed resolution and the source
-		// fold the first family, so a regression that lets every raw name vote
+		// release.Classify keeps the first observed resolution and a disagreeing
+		// family drops the source, so a regression that lets every raw name vote
 		// would classify from the excluded file and fail the case.
 		{"small extra does not vote", []seadex.File{
 			{Name: "Special - 01 [WEB 480p].mkv", Length: 200_000_000},

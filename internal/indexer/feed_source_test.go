@@ -32,7 +32,7 @@ func sourceFixture(t *testing.T, name string) []seadex.File {
 // ResolutionRegex L49, RemuxRegex L66).
 var (
 	sonarrSource     = regexp.MustCompile(`(?i)\b(?:(BluRay|Blu-Ray|HD-?DVD|BDMux|BD)|(WEB[-_. ]DL(?:mux)?|WEBDL)|(WebRip|Web-Rip|WEBMux)|(HDTV)|(BDRip|BDLight|BRRip)|(DVD|DVDRip))(?:\b|$|[ .])`)
-	sonarrResolution = regexp.MustCompile(`(?i)\b(?:(480p)|(576p)|(720p)|(1080p)|(2160p))\b`)
+	sonarrResolution = regexp.MustCompile(`(?i)\b(?:(480p|480i|640x480|848x480)|(576p)|(720p|1280x720|960p)|(1080p|1920x1080|1440p|FHD|1080i)|(2160p|3840x2160))\b`)
 	sonarrRemux      = regexp.MustCompile(`(?i)(?:[_. ]|\d{4}p-)(?:(?:BD|UHD)[-_. ]?)?Remux\b|(?:(?:BD|UHD)[-_. ]?)?Remux[_. ]\d{4}p`)
 )
 
@@ -44,9 +44,9 @@ func sonarrReads(title string) string {
 	name := strings.TrimSpace(strings.ReplaceAll(title, "_", " "))
 	res := ""
 	if m := sonarrResolution.FindStringSubmatch(name); m != nil {
-		for _, r := range m[1:] {
+		for i, r := range m[1:] {
 			if r != "" {
-				res = strings.ToLower(r)
+				res = [...]string{"480p", "576p", "720p", "1080p", "2160p"}[i]
 			}
 		}
 	}
@@ -194,6 +194,15 @@ func TestSynthesizedTitlesCarrySource(t *testing.T) {
 			reads: "HDTV-1080p",
 		},
 		{
+			// release.Classify reads no 1920x1080, and Sonarr would pick a
+			// resolution for a bare source (L163-L172), so the source is left out.
+			name: "Tsundere BDRip with a WxH resolution", fixture: "tsundere-11-eyes", group: "Tsundere",
+			title: "11 Eyes", season: 1,
+			want:     "11 Eyes S01 [Tsundere]",
+			wantTwin: "11 Eyes S00E01-E12 [Tsundere]",
+			reads:    "Unknown",
+		},
+		{
 			name: "MTBB BD pack with a WEB OVA", fixture: "mtbb-kaguya-s2", group: "MTBB",
 			title: "Kaguya-sama: Love Is War", season: 2,
 			want:  "Kaguya-sama: Love Is War S02 1080p [MTBB]",
@@ -213,6 +222,7 @@ func TestSynthesizedTitlesCarrySource(t *testing.T) {
 			if tt.wantTwin == "" {
 				return
 			}
+			// Synthetic special run: this base's twin is season 0 only.
 			twin := twinTitle(&tor, &EntryInfo{SeriesTitle: tt.title, SpecialEpisodes: specials, SpecialsEpisodes: 12})
 			if twin != tt.wantTwin {
 				t.Errorf("twinTitle = %q, want %q", twin, tt.wantTwin)

@@ -372,17 +372,21 @@ func singleEpisodeMarker(files []seadex.File) string {
 // name no source or Remux, so the file names are the only evidence for them.
 func releaseFlags(t *seadex.Torrent) []string {
 	var flags []string
-	// classify.FileQuality is the one place a release.Input is built from SeaDex
-	// data, so the title and the daemon's classification read the same files.
+	// classify.FileQuality owns which files vote, shared with the daemon.
 	q := classify.FileQuality(t.Files)
 	if q.Resolution != "" {
 		flags = append(flags, q.Resolution)
 	}
-	if tok := sonarrSourceTokens[q.Source]; tok != "" {
-		flags = append(flags, tok)
-	}
-	if q.Remux {
-		flags = append(flags, "Remux")
+	// Sonarr picks a resolution for a source it reads without one (QualityParser.cs
+	// L129-L283 at 5c6c271) and reads DVD at any resolution (L285-L289), so any
+	// other source with no resolution is left out.
+	if q.Resolution != "" || q.Source == release.SourceDVD {
+		if tok := sonarrSourceTokens[q.Source]; tok != "" {
+			flags = append(flags, tok)
+		}
+		if q.Remux {
+			flags = append(flags, "Remux")
+		}
 	}
 	if t.DualAudio {
 		flags = append(flags, "Dual Audio")
