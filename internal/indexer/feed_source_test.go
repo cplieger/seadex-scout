@@ -127,7 +127,7 @@ func byResolution(res, prefix, low string) string {
 
 // TestSynthesizedTitlesCarrySource pins that a synthesized title names the
 // release's source and Remux when its real SeaDex file names show them, so
-// Sonarr reads the release's own quality, and keeps today's title otherwise.
+// Sonarr reads the release's own quality, and names neither when they do not.
 func TestSynthesizedTitlesCarrySource(t *testing.T) {
 	run := make([]int, 12)
 	for i := range run {
@@ -236,7 +236,12 @@ func TestSynthesizedTitlesCarrySource(t *testing.T) {
 				return
 			}
 			for season, want := range map[int]string{0: tt.wantTwin, tt.season: tt.wantSeasonTwin} {
-				twin := twinTitle(&tor, &EntryInfo{SeriesTitle: tt.title, TwinSeason: season, TwinEpisodes: run, TwinEntryEpisodes: 12})
+				info := EntryInfo{SeriesTitle: tt.title, TwinSeason: season, TwinEpisodes: run, TwinEntryEpisodes: 12}
+				if season > 0 {
+					// The scout stamps a regular-season twin only for a film, with no entry count.
+					info.Kind, info.TwinEntryEpisodes = KindMovie, 0
+				}
+				twin := twinTitle(&tor, &info)
 				if twin != want {
 					t.Errorf("twinTitle(season %d) = %q, want %q", season, twin, want)
 				}
