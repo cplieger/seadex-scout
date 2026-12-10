@@ -15,6 +15,7 @@ type revisionMarker uint8
 const (
 	// RevisionUnknown means no revision evidence was read at all. It is the zero
 	// value, so a reading nobody took never compares as an original release.
+	//deadset:ignore DS1501 -- A member of release.revisionMarker, a closed enum: a package holding a Revision names any of its markers, so the set is exported whole.
 	RevisionUnknown revisionMarker = iota
 	// RevisionNone means evidence was read and carries no revision token: an
 	// original release, Version 1 in the arrs' numbering.
@@ -26,6 +27,7 @@ const (
 	RevisionRepack
 	// RevisionProper means a PROPER word, with or without a vN token, and no
 	// repack word.
+	//deadset:ignore DS1501 -- A member of release.revisionMarker, a closed enum: a package holding a Revision names any of its markers, so the set is exported whole.
 	RevisionProper
 )
 
