@@ -2,6 +2,8 @@ github.com/cplieger/animap/mapread v0.3.3 h1:XnS20I/ixfByqGAIOkIutobnSCEviKlafOE
 github.com/cplieger/animap/mapread v0.3.3/go.mod h1:5MCQ30ymux0zORYhhfbNOgfKEZiqv8VX7f8sfWPppaI=
 github.com/cplieger/arrapi/v3 v3.2.0-dev.27 h1:yZZEUbX0IHo4+Xl0wtj/bQrY9NDJKslot3zo4Rfkb5o=
 github.com/cplieger/arrapi/v3 v3.2.0-dev.27/go.mod h1:vD27xaJ30iq7xhmh4v5nE+b0qnLjDQAs7pUPGo5vF4I=
+github.com/cplieger/go/errcode v1.0.0-dev.4 h1:jVnRQNBCfokIFNt8tQpWKdJ60vzw3+r6bR49mTEd3ZE=
+github.com/cplieger/go/errcode v1.0.0-dev.4/go.mod h1:kyOTv+X5E9WRY3yS184oHZSnwU0g2m83IScx8a1mqMw=
 github.com/cplieger/go/filesafe v1.3.0-dev.3 h1:f9FlaM+haJGPsuY/9AkonNx7TibmtazUk1yKtOg4NQo=
 github.com/cplieger/go/filesafe v1.3.0-dev.3/go.mod h1:mBUmKnS8ppoHjE3nfEz2GW7AGfbzG0j9dombWfLbaZU=
 github.com/cplieger/go/health v1.1.0 h1:vG4wM0JVBXvDXxGm9fnhyn8yA0BuiyB99LE3CPulA4s=
@@ -10,8 +12,8 @@ github.com/cplieger/go/httpclient v1.2.0 h1:E+lbIpiNkUkcq3fxdMDYn116cwx6tU1XWmn4
 github.com/cplieger/go/httpclient v1.2.0/go.mod h1:couTQSCNdgNwOotbaQREGcM4CjUKZJ4Bdb7FSkNwL8U=
 github.com/cplieger/go/httpclient/v2 v2.0.0-dev.4 h1:V6z6ZbB+5sCTNLrMyDxtgnmW1HdDLdviBX29e+h+YhM=
 github.com/cplieger/go/httpclient/v2 v2.0.0-dev.4/go.mod h1:u5OU6VgaHyrd1x5oxPoZLglqZ4HzGpg845Vz+Xbaxac=
-github.com/cplieger/go/httpserver v1.5.0 h1:z4ji5vpyd6mhR+FnFtzFBe9Mv6nOuVPWhcFv33YJL/o=
-github.com/cplieger/go/httpserver v1.5.0/go.mod h1:MuZxKRRjQG6DAJBO88cTGhVdhSCmBu2PMeA/DWRbiTQ=
+github.com/cplieger/go/httpserver/v3 v3.0.0-dev.14 h1:QPt6x5dmMKhJvGrNAQn7jDYHC17zl3r0xhUz4UUDA1c=
+github.com/cplieger/go/httpserver/v3 v3.0.0-dev.14/go.mod h1:IpxEO/3gzVw8hcCei/DZ1IcLrEJqim2xl4DXBilCKag=
 github.com/cplieger/go/jsonx v1.2.0-dev.3 h1:qSJFRkcIzopIBTIZNPCsTJS1EKC7fojfCRbLLd4bZGs=
 github.com/cplieger/go/jsonx v1.2.0-dev.3/go.mod h1:5+WTZAvX44GBtyJNydDCw28Jh7D8DzBBlVMgIeuYty4=
 github.com/cplieger/go/keyenc v1.4.0-dev.2 h1:LWaXJk/8fBH6Kf7fQtttydpIwkFquaJXX/FyGjbJ1wQ=
@@ -22,6 +24,8 @@ github.com/cplieger/go/scheduler v1.1.0 h1:AzmRDvZ/wEEwK7Ab5Uz0Pa5Xx67oWndalpVkn
 github.com/cplieger/go/scheduler v1.1.0/go.mod h1:PEVHRl8YalcfFnicvMQdoWQKM16Ddrby9GPlG1oxyQI=
 github.com/cplieger/go/slogx v1.2.0-dev.3 h1:EI8Yxsgj42eKPZpND9XAGUgs4lVHpSDPUU7vpyt0enw=
 github.com/cplieger/go/slogx v1.2.0-dev.3/go.mod h1:r0VpGqAAjjlX2zGtTlXxeA5LAku/UX0sKonsSUmTlYs=
+github.com/cplieger/go/ssrf/v2 v2.0.0-dev.4 h1:mVNPmvd+MU73qXCrszQqoHCnH/GRFhwnRWb2ttZoAnY=
+github.com/cplieger/go/ssrf/v2 v2.0.0-dev.4/go.mod h1:yKZAbLb8PM77KZSQyX6ut6em5TWv7FAEJWLDbx71X5c=
 github.com/cplieger/go/textsafe v1.2.0-dev.2 h1:FikQwsu/ZiLL0h2xUoFFkE9r+hG3QDxxWGJR6Tl5tzI=
 github.com/cplieger/go/textsafe v1.2.0-dev.2/go.mod h1:Rtaf+NDDYytxacLjtKbcyyf1BByRHr89W4Dr0FZ6dfI=
 github.com/cplieger/go/urlform v1.3.0-dev.2 h1:vy/2eO26zrubrD7hsyBPfuKcHQ5jImocvkBm5UPO1ug=
