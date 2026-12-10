@@ -1081,7 +1081,7 @@ func TestRebuildJournalItemShape(t *testing.T) {
 	}
 
 	pmrNyaa := snap.NyaaFeed[0]
-	if want := "Frieren: Beyond Journey's End S01 1080p Dual Audio [PMR]"; pmrNyaa.Title != want {
+	if want := "Frieren: Beyond Journey's End S01 1080p BluRay Remux Dual Audio [PMR]"; pmrNyaa.Title != want {
 		t.Errorf("PMR nyaa title = %q, want %q", pmrNyaa.Title, want)
 	}
 	if pmrNyaa.DownloadURL != "" {

@@ -67,6 +67,8 @@ Open Settings, Profiles, your anime profile, Custom Formats. Give `SeaDex (best)
 
 An RSS item whose newest file carries a newer revision of the release, a `v2`, `PROPER` or `REPACK`, has that revision in its title. That holds even when only one reissued episode of a pack carries it. Sonarr or Radarr can then upgrade a v1 it already holds from the same group. Whether it does depends on the **Propers and Repacks** setting under Settings, Media Management. `Prefer and Upgrade` upgrades automatically. The other two choices leave the upgrade to you.
 
+The titles seadex-scout writes, for RSS items and the series-titled `S00Exx` items, name each release's source and Remux whenever its file names show them with a resolution, or show a DVD. The qualities your profile leaves out then hold for SeaDex's releases too. A release whose names show a resolution and no source or Remux reads to Sonarr as HDTV at that resolution.
+
 ## Series in another episode order
 
 Sonarr 5 lets you number a series in another episode order than TheTVDB's aired one, such as a DVD or book order. Sonarr then reads a release's season and episode numbers in that order. The feed's own labels come from TheTVDB's aired seasons, so for such a series it writes none. Each RSS item keeps the season token in the release's own file names or name, and the feed adds no season label from the map. It serves no second `S00Exx` item for a film or special filed under the series either, and does not answer a Sonarr search for one of its specials from SeaDex's own list, because that special number is TheTVDB's and could name another episode in Sonarr's order. Sonarr can still grab the series' episodes and specials when it parses their own names; a film filed under the series reaches only Radarr.
