@@ -20,9 +20,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/arrapi/v3"
-	"github.com/cplieger/arrapi/v3/radarr"
-	"github.com/cplieger/arrapi/v3/sonarr"
+	"github.com/cplieger/arrapi/v4"
+	"github.com/cplieger/arrapi/v4/radarr"
+	"github.com/cplieger/arrapi/v4/sonarr"
 	"github.com/cplieger/atomicfile/v4"
 	"github.com/cplieger/httpx/v5"
 	"github.com/cplieger/seadex-scout/internal/config"
