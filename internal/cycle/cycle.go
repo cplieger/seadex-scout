@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/health"
-	"github.com/cplieger/go/scheduler"
+	"github.com/cplieger/go/scheduler/v3"
 	"github.com/cplieger/seadex-scout/internal/shutdown"
 )
 
