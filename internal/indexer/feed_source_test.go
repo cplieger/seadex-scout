@@ -127,33 +127,35 @@ func byResolution(res, prefix, low string) string {
 
 // TestSynthesizedTitlesCarrySource pins that a synthesized title names the
 // release's source and Remux when its real SeaDex file names show them, so
-// Sonarr reads the release's own quality, and keeps today's title otherwise.
+// Sonarr reads the release's own quality, and names neither when they do not.
 func TestSynthesizedTitlesCarrySource(t *testing.T) {
-	specials := make([]int, 12)
-	for i := range specials {
-		specials[i] = i + 1
+	run := make([]int, 12)
+	for i := range run {
+		run[i] = i + 1
 	}
 	tests := []struct {
-		name, fixture, group, title string
-		tags                        []string
-		season                      int
-		want, wantTwin, reads       string
+		name, fixture, group, title           string
+		tags                                  []string
+		season                                int
+		want, wantTwin, wantSeasonTwin, reads string
 	}{
 		{
 			name: "ZR Blu-ray Remux", fixture: "zr-1115428-files", group: "-ZR-",
 			title: "Legend of the Galactic Heroes: Die Neue These", season: 4,
-			want:     "Legend of the Galactic Heroes: Die Neue These S04 1080p BluRay Remux [-ZR-]",
-			wantTwin: "Legend of the Galactic Heroes: Die Neue These S00E01-E12 1080p BluRay Remux [-ZR-]",
-			reads:    "Bluray-1080p Remux",
+			want:           "Legend of the Galactic Heroes: Die Neue These S04 1080p BluRay Remux [-ZR-]",
+			wantTwin:       "Legend of the Galactic Heroes: Die Neue These S00E01-E12 1080p BluRay Remux [-ZR-]",
+			wantSeasonTwin: "Legend of the Galactic Heroes: Die Neue These S04E01-E12 1080p BluRay Remux [-ZR-]",
+			reads:          "Bluray-1080p Remux",
 		},
 		{
 			// SeaDex's whole tag vocabulary names no source or Remux.
 			name: "ZR with SeaDex tags", fixture: "zr-1115428-files", group: "-ZR-",
 			title: "Legend of the Galactic Heroes: Die Neue These", season: 4,
-			tags:     []string{"Broken", "HDR", "Dolby Vision", "Deband Recommended", "VFR"},
-			want:     "Legend of the Galactic Heroes: Die Neue These S04 1080p BluRay Remux [-ZR-]",
-			wantTwin: "Legend of the Galactic Heroes: Die Neue These S00E01-E12 1080p BluRay Remux [-ZR-]",
-			reads:    "Bluray-1080p Remux",
+			tags:           []string{"Broken", "HDR", "Dolby Vision", "Deband Recommended", "VFR"},
+			want:           "Legend of the Galactic Heroes: Die Neue These S04 1080p BluRay Remux [-ZR-]",
+			wantTwin:       "Legend of the Galactic Heroes: Die Neue These S00E01-E12 1080p BluRay Remux [-ZR-]",
+			wantSeasonTwin: "Legend of the Galactic Heroes: Die Neue These S04E01-E12 1080p BluRay Remux [-ZR-]",
+			reads:          "Bluray-1080p Remux",
 		},
 		{
 			name: "LostYears WEB", fixture: "lostyears-railgun-t", group: "LostYears",
@@ -164,16 +166,18 @@ func TestSynthesizedTitlesCarrySource(t *testing.T) {
 		{
 			name: "ZeroBuild WEBRip", fixture: "zerobuild-trigun", group: "ZeroBuild",
 			title: "TRIGUN STAMPEDE", season: 1,
-			want:     "TRIGUN STAMPEDE S01 1080p WEBRip [ZeroBuild]",
-			wantTwin: "TRIGUN STAMPEDE S00E01-E12 1080p WEBRip [ZeroBuild]",
-			reads:    "WEBRip-1080p",
+			want:           "TRIGUN STAMPEDE S01 1080p WEBRip [ZeroBuild]",
+			wantTwin:       "TRIGUN STAMPEDE S00E01-E12 1080p WEBRip [ZeroBuild]",
+			wantSeasonTwin: "TRIGUN STAMPEDE S01E01-E12 1080p WEBRip [ZeroBuild]",
+			reads:          "WEBRip-1080p",
 		},
 		{
 			name: "smol Blu-ray encode", fixture: "smol-monogatari-s08", group: "smol",
 			title: "Monogatari", season: 8,
-			want:     "Monogatari S08 1080p BluRay [smol]",
-			wantTwin: "Monogatari S00E01-E12 1080p BluRay [smol]",
-			reads:    "Bluray-1080p",
+			want:           "Monogatari S08 1080p BluRay [smol]",
+			wantTwin:       "Monogatari S00E01-E12 1080p BluRay [smol]",
+			wantSeasonTwin: "Monogatari S08E01-E12 1080p BluRay [smol]",
+			reads:          "Bluray-1080p",
 		},
 		{
 			name: "xDTK HDTV", fixture: "xdtk-divine-gate", group: "xDTK",
@@ -198,16 +202,18 @@ func TestSynthesizedTitlesCarrySource(t *testing.T) {
 			// resolution for a bare source (L163-L172), so the source is left out.
 			name: "Tsundere BDRip with a WxH resolution", fixture: "tsundere-11-eyes", group: "Tsundere",
 			title: "11 Eyes", season: 1,
-			want:     "11 Eyes S01 [Tsundere]",
-			wantTwin: "11 Eyes S00E01-E12 [Tsundere]",
-			reads:    "Unknown",
+			want:           "11 Eyes S01 [Tsundere]",
+			wantTwin:       "11 Eyes S00E01-E12 [Tsundere]",
+			wantSeasonTwin: "11 Eyes S01E01-E12 [Tsundere]",
+			reads:          "Unknown",
 		},
 		{
 			name: "saberlion Remux with no resolution", fixture: "saberlion-bishounen-tanteidan", group: "saberlion",
 			title: "Bishounen Tanteidan", season: 1,
-			want:     "Bishounen Tanteidan S01 [saberlion]",
-			wantTwin: "Bishounen Tanteidan S00E01-E12 [saberlion]",
-			reads:    "Unknown",
+			want:           "Bishounen Tanteidan S01 [saberlion]",
+			wantTwin:       "Bishounen Tanteidan S00E01-E12 [saberlion]",
+			wantSeasonTwin: "Bishounen Tanteidan S01E01-E12 [saberlion]",
+			reads:          "Unknown",
 		},
 		{
 			name: "MTBB BD pack with a WEB OVA", fixture: "mtbb-kaguya-s2", group: "MTBB",
@@ -229,13 +235,19 @@ func TestSynthesizedTitlesCarrySource(t *testing.T) {
 			if tt.wantTwin == "" {
 				return
 			}
-			// twinTitle labels season-0 runs only, so the twin is built from a synthetic 12-episode special run.
-			twin := twinTitle(&tor, &EntryInfo{SeriesTitle: tt.title, SpecialEpisodes: specials, SpecialsEpisodes: 12})
-			if twin != tt.wantTwin {
-				t.Errorf("twinTitle = %q, want %q", twin, tt.wantTwin)
-			}
-			if r := sonarrReads(twin); r != tt.reads {
-				t.Errorf("Sonarr reads twin %q as %q, want %q", twin, r, tt.reads)
+			for season, want := range map[int]string{0: tt.wantTwin, tt.season: tt.wantSeasonTwin} {
+				info := EntryInfo{SeriesTitle: tt.title, TwinSeason: season, TwinEpisodes: run, TwinEntryEpisodes: 12}
+				if season > 0 {
+					// The scout stamps a regular-season twin only for a film, with no entry count.
+					info.Kind, info.TwinEntryEpisodes = KindMovie, 0
+				}
+				twin := twinTitle(&tor, &info)
+				if twin != want {
+					t.Errorf("twinTitle(season %d) = %q, want %q", season, twin, want)
+				}
+				if r := sonarrReads(twin); r != tt.reads {
+					t.Errorf("Sonarr reads twin %q as %q, want %q", twin, r, tt.reads)
+				}
 			}
 		})
 	}

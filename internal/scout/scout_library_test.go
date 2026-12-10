@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/cplieger/arrapi/v3/sonarr"
+	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/audit"
 	"github.com/cplieger/seadex-scout/internal/compare"
@@ -14,7 +15,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/notify"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/state"
-	"github.com/cplieger/slogx/capture"
 )
 
 // librarySeasonTwoEntry is a season-2 SeaDex entry for the Frieren series,
@@ -32,8 +32,8 @@ func libraryScout(t *testing.T, sonarr arrwalk.SonarrPass, st *state.State) (*Sc
 	t.Helper()
 	logger, recorder := capture.New()
 	st.Mapping = mapping.Cache{FetchedAt: time.Now(), Records: []mapping.Record{
-		{AniListID: 154587, Type: "TV", TvdbID: 123, SeasonTvdb: 1},
-		{AniListID: 333, Type: "TV", TvdbID: 123, SeasonTvdb: 2},
+		{AniListID: 154587, TvdbID: 123, SeasonTvdb: 1},
+		{AniListID: 333, TvdbID: 123, SeasonTvdb: 2},
 	}}
 	return New(&Deps{
 		Logger:   logger,
@@ -41,7 +41,7 @@ func libraryScout(t *testing.T, sonarr arrwalk.SonarrPass, st *state.State) (*Sc
 		Library:  arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
 		Mapping:  fakeMapping{},
 		SeaDex:   &fakeSeaDex{entries: append(seadexFrierenEntry(), librarySeasonTwoEntry())},
-		Matcher:  match.New(notFoundAniList{}, scoutTestLogger()),
+		Matcher:  match.New(match.Config{AniList: notFoundAniList{}, Logger: scoutTestLogger()}),
 		Comparer: compare.New(compare.Config{}),
 		Notifier: notify.NewNotifier(logger, nil),
 		Auditor:  audit.New(audit.Config{}),
@@ -67,7 +67,7 @@ func TestReconcileLogsTheLibraryOnACleanWalk(t *testing.T) {
 		"rows": "2", "have_unlisted": "1", "no_file": "1", "anime_items": "1",
 		"items_with_entry": "1", "items_all_best": "0", "items_all_best_or_alt": "0",
 	} {
-		if got, _ := rec.AttrValue("library summary", key); got != want {
+		if got, _ := rec.AttrValue("library summary", capture.AttrName(key)); got != want {
 			t.Errorf("library summary %s = %q, want %q", key, got, want)
 		}
 	}

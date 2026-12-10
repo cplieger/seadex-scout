@@ -13,12 +13,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/align"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/logattr"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/match"
-	"github.com/cplieger/slogx/capture"
 )
 
 func TestScopeLabel(t *testing.T) {
@@ -243,13 +243,13 @@ func TestRenderMarkdownScopePrecedence(t *testing.T) {
 			a.assess(&match.Match{
 				Item:   movie,
 				Arr:    library.ArrRadarr,
-				Record: mapping.Record{Type: "OVA", SeasonTvdb: 2},
+				Record: mapping.Record{SeasonTvdb: 2},
 			}),
 			// A positive mapped TVDB season wins over the record being a special.
 			a.assess(&match.Match{
 				Item:   series,
 				Arr:    library.ArrSonarr,
-				Record: mapping.Record{Type: "OVA", SeasonTvdb: 2},
+				Record: mapping.Record{SeasonTvdb: 2},
 			}),
 		},
 	}
