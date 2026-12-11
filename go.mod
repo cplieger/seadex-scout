@@ -9,7 +9,7 @@ require (
 	github.com/cplieger/go/health v1.1.0
 	github.com/cplieger/go/httpclient v1.2.0
 	github.com/cplieger/go/httpserver v1.5.0
-	github.com/cplieger/go/jsonx v1.2.0-dev.3
+	github.com/cplieger/go/jsonx v1.2.0-dev.4
 	github.com/cplieger/go/keyenc v1.4.0-dev.2
 	github.com/cplieger/go/scheduler v1.1.0
 	github.com/cplieger/go/slogx v1.2.0-dev.4
