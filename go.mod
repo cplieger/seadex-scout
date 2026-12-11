@@ -1,6 +1,6 @@
 module github.com/cplieger/seadex-scout
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/cplieger/animap/mapread v0.2.0
@@ -18,6 +18,6 @@ require (
 	github.com/cplieger/webhttp/v3 v3.0.3
 	github.com/cplieger/xmlx v1.1.0
 	go.yaml.in/yaml/v3 v3.0.6
-	golang.org/x/text v0.44.0
+	golang.org/x/text v0.45.0
 	pgregory.net/rapid v1.3.0
 )
