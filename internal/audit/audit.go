@@ -390,6 +390,8 @@ func (a *Auditor) assess(m *match.Match) reportRow {
 		row.Order = *m.Item.Order
 	case align.WithheldAniList:
 		row.SeriesAniListIDs = slices.Clone(m.Item.AniListIDs)
+	case align.WithheldNone:
+		// Nothing was withheld, so the row carries no withhold detail.
 	}
 	if d.Standing == align.StandingBestSuperseded {
 		row.CurrentRevision, row.BestRevision = d.HeldRevision, d.ListedRevision

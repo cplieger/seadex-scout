@@ -711,8 +711,9 @@ func (r requester) twinsFor(hasTwin, sonarrOriginal bool) (original, twin bool) 
 		return !hasTwin && sonarrOriginal, hasTwin
 	case requesterMovies:
 		return true, false
+	default:
+		return true, hasTwin
 	}
-	return true, hasTwin
 }
 
 // parseCats parses a comma-separated torznab category list into a set.

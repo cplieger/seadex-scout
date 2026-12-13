@@ -90,7 +90,7 @@ func checkMarkerAge(marker *health.Marker, path string, lease time.Duration, war
 		}
 		marker.Set(false)
 		return true
-	case health.MarkerAbsent, health.MarkerUnreadable, health.MarkerDirUnavailable:
+	case health.MarkerAbsent, health.MarkerUnreadable, health.MarkerDirUnavailable, health.MarkerUnknown:
 		return warned
 	}
 	return warned
