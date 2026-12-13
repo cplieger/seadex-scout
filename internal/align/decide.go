@@ -182,6 +182,8 @@ func Decide(item *library.Item, e *Entry, listing *Listing) Decision {
 		d.Season = rec.SeasonTvdb
 	case ScopeEpisodes:
 		d.Season, d.Episodes, d.MissingEpisodes = scoped.Season, slices.Clone(scoped.Episodes), scoped.Missing
+	case ScopeWholeSeries, ScopeMovie, ScopeOffered:
+		// No season label: these scopes are not one TVDB season.
 	}
 	switch {
 	case !item.Comparable():
@@ -245,6 +247,8 @@ func Withholding(item *library.Item, e *Entry) WithholdReason {
 		if item.Comparable() || len(e.Episodes) == 0 {
 			return WithheldAniList
 		}
+	case ScopeMovie, ScopeOffered, ScopeEpisodes:
+		// Sonarr's AniList links decide only a whole-series or season scope.
 	}
 	return WithheldNone
 }

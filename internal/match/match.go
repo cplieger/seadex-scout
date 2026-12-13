@@ -315,6 +315,8 @@ func (r *matchRun) mapped(m *Match) Match {
 			m.Specials = facts.Specials
 		case align.ScopeSeason:
 			m.Episodes = facts.Episodes
+		case align.ScopeWholeSeries, align.ScopeMovie, align.ScopeEpisodes:
+			// These scopes read no per-scope mapping facts.
 		}
 	}
 	return *m
