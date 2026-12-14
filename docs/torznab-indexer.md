@@ -43,7 +43,7 @@ You can add the feed to Prowlarr instead and let Prowlarr sync it to Sonarr and 
 
 ## 3. Create two Custom Formats
 
-Every item the feed marks carries two signals. Its `downloadvolumefactor` names the tier, and a `scene` tag sits beside it. Sonarr and Radarr record both as Indexer Flags:
+Every item the feed marks carries two signals. Its `downloadvolumefactor` names the tier, and a `scene` tag sits beside it. The factor is the share of a download a tracker counts, so Sonarr and Radarr name it by the share that is free. A factor of `0.75` is 25% freeleech, recorded as `Freeleech25`, and `0.25` is 75% freeleech, recorded as `Freeleech75`. Sonarr and Radarr record both signals as Indexer Flags:
 
 | Marked as | `downloadvolumefactor` | Sonarr flags | Radarr flags |
 | --- | --- | --- | --- |
