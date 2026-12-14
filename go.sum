@@ -2,8 +2,8 @@ github.com/cplieger/animap/mapread v0.3.4-dev.1 h1:8CtEdxpCDrD9fh5vMKQPo04EtKvd7
 github.com/cplieger/animap/mapread v0.3.4-dev.1/go.mod h1:WhxIhdMbiDgHy1oK5kOvW9yB4Qn9wxTaCZEMLSbFKhw=
 github.com/cplieger/arrapi/v3 v3.2.0-dev.27 h1:yZZEUbX0IHo4+Xl0wtj/bQrY9NDJKslot3zo4Rfkb5o=
 github.com/cplieger/arrapi/v3 v3.2.0-dev.27/go.mod h1:vD27xaJ30iq7xhmh4v5nE+b0qnLjDQAs7pUPGo5vF4I=
-github.com/cplieger/go/filesafe v1.3.0-dev.4 h1:bz46exX3Iy9bcv77y1YtjBA7NUM5wqyL4/w2FRJiX+8=
-github.com/cplieger/go/filesafe v1.3.0-dev.4/go.mod h1:mBUmKnS8ppoHjE3nfEz2GW7AGfbzG0j9dombWfLbaZU=
+github.com/cplieger/go/filesafe v1.3.0-dev.5 h1:QbaG1BTH7+CpITbz/fHmRzRzR/qBxdHjlWYlhnVlMQE=
+github.com/cplieger/go/filesafe v1.3.0-dev.5/go.mod h1:mBUmKnS8ppoHjE3nfEz2GW7AGfbzG0j9dombWfLbaZU=
 github.com/cplieger/go/health v1.1.0 h1:vG4wM0JVBXvDXxGm9fnhyn8yA0BuiyB99LE3CPulA4s=
 github.com/cplieger/go/health v1.1.0/go.mod h1:7eOprE7L510iSRZBJabPD4V06TftKymjdtLnLTZPTiY=
 github.com/cplieger/go/httpclient v1.2.1 h1:cquF46vwyaA/Q2Q+mrSoVzekcDSmD040kOdo+kLaS8I=
