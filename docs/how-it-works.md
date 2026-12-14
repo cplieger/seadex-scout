@@ -149,7 +149,7 @@ A Sonarr search for a special episode is also answered from SeaDex's own list. A
 
 ### Markers
 
-Every item, from a search or from RSS, carries a marker. That is a download volume factor for the tier plus a `scene` tag. SeaDex's best release gets the factor `0.75`, which with the `scene` tag Sonarr and Radarr record as the Indexer Flags Freeleech25 and Scene. An alternative gets `0.25`, recorded as Freeleech75 and Scene. Map that pair to a Custom Format with both flags required, and Sonarr and Radarr prefer SeaDex's pick.
+Every item, from a search or from RSS, carries a marker, a download volume factor for the tier plus a `scene` tag. The factor is the share of a download a tracker counts, and Sonarr and Radarr name it by the share that is free. SeaDex's best release gets the factor `0.75`, so 25% is free, which with the `scene` tag Sonarr and Radarr record as the Indexer Flags Freeleech25 and Scene. An alternative gets `0.25`, so 75% is free, recorded as Freeleech75 and Scene. Map that pair to a Custom Format with both flags required, and Sonarr and Radarr prefer SeaDex's pick.
 
 Requiring both flags matters because some trackers use real 25% and 75% freeleech, OldToonsWorld among them, and their indexer definitions cannot set Scene. A Custom Format on the tier flag alone keeps matching the feed.
 
