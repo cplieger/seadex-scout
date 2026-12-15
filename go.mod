@@ -13,7 +13,7 @@ require (
 	github.com/cplieger/go/keyenc v1.4.0-dev.2
 	github.com/cplieger/go/scheduler v1.1.0
 	github.com/cplieger/go/slogx v1.2.0-dev.6
-	github.com/cplieger/go/textsafe v1.2.0-dev.2
+	github.com/cplieger/go/textsafe v1.2.0-dev.3
 	github.com/cplieger/go/urlform v1.3.0-dev.2
 	github.com/cplieger/go/xmlx v1.2.0-dev.1
 	github.com/cplieger/go/yamlenv v1.2.0-dev.3
