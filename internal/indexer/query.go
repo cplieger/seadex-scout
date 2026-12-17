@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/cplieger/keyenc"
@@ -323,7 +324,19 @@ func (ix *Indexer) search(ctx context.Context, q url.Values, scope string, class
 	// A special search servesQuery skips, and a search with no query text, which
 	// no tracker query can answer, are answered from the curation alone.
 	if servesQuery(q) && strings.TrimSpace(q.Get("q")) != "" {
+		// The broad query runs beside the season query, so both fit the one retry
+		// budget writeTimeout covers; its failure only costs its own results.
+		var (
+			more []item
+			n    int
+			wg   sync.WaitGroup
+		)
+		if broad := broadParams(q); broad != nil {
+			wg.Go(func() { more, n, _ = ix.fetchRaw(ctx, broad, scope) })
+		}
 		raw, fetched, failed = ix.fetchRaw(ctx, upstreamParams(q), scope)
+		wg.Wait()
+		raw, fetched = append(raw, more...), fetched+n
 	}
 	set := ix.cache.curation()
 	items, conflicts := markAndDedupe(raw, &set, scope, class)
@@ -518,7 +531,7 @@ func (ix *Indexer) fetchRaw(ctx context.Context, params url.Values, scope string
 // dropped by an identity CONTRADICTION rather than by not being curated, so that
 // class is visible in the per-request line instead of reading as no-match. A
 // result whose tracker title names no season or episode takes the search title
-// its holders agree on, so the arr can place it.
+// its holders agree on, so Sonarr can place it; Radarr keeps the tracker title.
 func markAndDedupe(raw []item, set *curation, scope string, class requester) (out []item, conflicts int) {
 	seen := make(map[string]struct{}, len(raw))
 	out = make([]item, 0, len(raw))
@@ -539,10 +552,8 @@ func markAndDedupe(raw []item, set *curation, scope string, class requester) (ou
 		// reaches a curation older than the 14-day journal, which is exactly what a
 		// Wanted -> Cutoff Unmet search walks.
 		it.TvdbID = verdict.tvdbID
-		if verdict.title != "" {
-			if _, token := packFromTitle(it.Title); !token {
-				it.Title = verdict.title
-			}
+		if verdict.title != "" && class != requesterMovies && namesNoSeasonOrEpisode(it.Title) {
+			it.Title = verdict.title
 		}
 		id := it.guid()
 		if _, dup := seen[id]; dup {
@@ -560,15 +571,12 @@ func markAndDedupe(raw []item, set *curation, scope string, class requester) (ou
 	return out, conflicts
 }
 
-// upstreamParams selects the Torznab query params to forward to Prowlarr,
-// dropping our own apikey, the season and the episode: a tracker query carrying
-// them finds only titles that spell them, which a SeaDex pick's often does not,
-// and the arr filters the results by title. It defaults the search type to a
-// basic search and always asks the upstream for the FULL window the decoder
-// accepts (maxItems).
+// upstreamParams selects the Torznab query params to forward to Prowlarr, dropping
+// our own apikey. It defaults the search type to a basic search and always asks the
+// upstream for the FULL window the decoder accepts (maxItems).
 func upstreamParams(q url.Values) url.Values {
 	out := url.Values{}
-	for _, k := range []string{"t", "q", "cat", "offset"} {
+	for _, k := range []string{"t", "q", "cat", "season", "ep", "offset"} {
 		if v := q.Get(k); v != "" {
 			out.Set(k, v)
 		}
@@ -578,6 +586,21 @@ func upstreamParams(q url.Values) url.Values {
 	}
 	out.Set("limit", strconv.Itoa(maxItems))
 	return out
+}
+
+// broadParams is the second tracker query a season search sends: the same query
+// without its season, which finds a pack whose tracker title names none (a query
+// with the season finds only titles that spell it). nil for any other request:
+// a special search, an episode, a later page (the curation has no pages to merge
+// two queries' across). The arr filters the merged results by title.
+func broadParams(q url.Values) url.Values {
+	season, err := strconv.Atoi(strings.TrimSpace(q.Get("season")))
+	if err != nil || season < 1 || strings.TrimSpace(q.Get("ep")) != "" || !firstPage(q) {
+		return nil
+	}
+	p := upstreamParams(q)
+	p.Del("season")
+	return p
 }
 
 // firstPage reports whether a search asks for its first page, the only one

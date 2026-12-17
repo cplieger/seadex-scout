@@ -138,8 +138,7 @@ func TestTorznabErrorResponder(t *testing.T) {
 }
 
 // TestUpstreamParams pins the search-proxy parameter gate: only the known
-// Torznab params are forwarded to Prowlarr, season and ep are not (the arr
-// filters by title), the feed's own apikey (the
+// Torznab params are forwarded to Prowlarr, the feed's own apikey (the
 // operator's feed secret) is NEVER forwarded upstream, a missing t defaults to
 // a basic search, and the forwarded limit is always the decoder's own window
 // (maxItems) rather than the client's - the client's limit counts CURATED
@@ -157,8 +156,8 @@ func TestUpstreamParams(t *testing.T) {
 	if got := out.Get("extended"); got != "" {
 		t.Errorf("unknown param forwarded upstream = %q, want it dropped", got)
 	}
-	if out.Get("t") != "tvsearch" || out.Get("q") != "Frieren" || out.Get("season") != "" {
-		t.Errorf("forwarded params = %v, want t/q passed through and season dropped", out)
+	if out.Get("t") != "tvsearch" || out.Get("q") != "Frieren" || out.Get("season") != "1" {
+		t.Errorf("forwarded params = %v, want t/q/season passed through", out)
 	}
 	if got := out.Get("limit"); got != strconv.Itoa(maxItems) {
 		t.Errorf("forwarded limit = %q, want the full decoder window %d", got, maxItems)
