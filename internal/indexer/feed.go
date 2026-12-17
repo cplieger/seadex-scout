@@ -165,6 +165,17 @@ func synthesizeTitle(t *seadex.Torrent, meta *EntryInfo) string {
 	return joinWithRevision(parts, t)
 }
 
+// searchTitle is the title a proxied search serves for t in place of a
+// tracker title naming no season or episode: the feed's synthesized title,
+// "" when that names none either.
+func searchTitle(t *seadex.Torrent, meta *EntryInfo) string {
+	title := synthesizeTitle(t, meta)
+	if _, token := packFromTitle(title); !token {
+		return ""
+	}
+	return title
+}
+
 // joinWithRevision joins a synthesized title's head (the show and its season or
 // episode marker) to the release flags, with the payload's revision token
 // between the two when the title would otherwise read an older revision than

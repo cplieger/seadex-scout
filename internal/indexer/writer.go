@@ -258,6 +258,9 @@ func decodeOwnedRelease(d *jsoncap.Decoder, r *ownedRelease, perMap, entries *in
 		return err
 	}
 	r.dropUnservableTwin()
+	if len(r.Title) > maxPersistedFieldBytes {
+		r.Title = ""
+	}
 	return nil
 }
 

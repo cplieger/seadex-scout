@@ -136,6 +136,11 @@ type ownedRelease struct {
 	// polarity is the fail-safe one: a record written without the field reads
 	// as a film. Re-derived every pass, so nothing accumulates.
 	NonFilm bool `json:"non_film,omitempty"`
+	// Title is the title the search render serves in place of a tracker title
+	// naming no season or episode (searchTitle), "" when THIS owner's
+	// synthesized title names none either. Re-derived every pass, so nothing
+	// accumulates.
+	Title string `json:"title,omitempty"`
 }
 
 // dropUnservableTwin clears the catalogue fields of a persisted record that
@@ -220,14 +225,15 @@ func ownerAniListID(owner string) int {
 
 // foldOwnerIntoSignal folds one owner's stored contribution into the accumulated
 // verdict for one identity signal: best-wins on the vote and on not being a
-// film, holders-agree on the tvdb id and unanimity on the film twin title,
-// through the same folds the RSS render uses (tvdbVote, twinVote), so the two
+// film, holders-agree on the tvdb id and unanimity on the film twin and search titles,
+// through the same folds the RSS render uses (tvdbVote, titleVote), so the two
 // render paths cannot disagree about a contested id or title.
 func foldOwnerIntoSignal(acc curatedSignal, r *ownedRelease) curatedSignal {
 	acc.isBest = acc.isBest || r.IsBest
 	acc.nonFilm = acc.nonFilm || r.NonFilm
 	acc.vote.add(r.TvdbID)
 	acc.twin.add(r.SonarrTitle)
+	acc.title.add(r.Title)
 	return acc
 }
 
