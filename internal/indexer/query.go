@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/keyenc"
+	"github.com/cplieger/seadex-scout/internal/payload"
 )
 
 const (
@@ -238,7 +239,8 @@ type queryStats struct {
 	placeholder bool
 	// upstreamFetched is the RAW parsed-item count of the upstream page, BEFORE
 	// filterDownloadURLs' origin gate; upstream is the post-gate survivor count. A
-	// gap between them is that filter dropping items, otherwise invisible.
+	// gap between them is that filter dropping items, otherwise invisible. Both
+	// sum a season search's two queries (broadParams).
 	upstreamFetched int
 	upstream        int
 	curated         int
@@ -353,10 +355,11 @@ func (ix *Indexer) search(ctx context.Context, q url.Values, scope string, class
 	if !failed || len(items) > 0 {
 		return items, stats, nil
 	}
-	// A total upstream failure is reported as a Torznab <error>, not an empty 200
-	// feed: an empty feed reads as a clean no-match, which would record a Prowlarr
-	// outage as a successful search. A partial failure, or one the catalogue still
-	// answered, keeps the degraded-but-successful feed.
+	// A failed query as asked that leaves nothing to serve is reported as a
+	// Torznab <error>, not an empty 200 feed: an empty feed reads as a clean
+	// no-match, which would record a Prowlarr outage as a successful search. A
+	// failure the other query or the catalogue still answered keeps the
+	// degraded-but-successful feed.
 	return items, stats, &torznabFault{
 		summary: "upstream query failed",
 		code:    errCodeUnknown,
@@ -475,10 +478,12 @@ func (ix *Indexer) feedFor(scope string, class requester) []item {
 // fetchRaw queries the scope's upstream and returns the raw results before any
 // curation filtering, the RAW parsed-item count of the upstream page (counted
 // BEFORE the download-URL origin filter, so a gap is that filter dropping items),
-// plus whether the query was a total upstream failure. On failed=true query builds
-// a torznabFault so serve renders a Torznab <error> instead of a fake-empty 200
-// feed. Returns nil,0,false when no upstream is configured for the scope (a
-// standing misconfiguration) or when the caller cancelled the request.
+// plus whether the query failed upstream; search turns a failure into a
+// torznabFault when nothing else answered, so serve renders a Torznab <error>
+// instead of a fake-empty 200 feed. Its log lines carry the query's season,
+// which tells a season search's two queries apart. Returns nil,0,false when no
+// upstream is configured for the scope (a standing misconfiguration) or when
+// the caller cancelled the request.
 func (ix *Indexer) fetchRaw(ctx context.Context, params url.Values, scope string) (items []item, fetched int, failed bool) {
 	// upstreams is wired once in New, before any request can arrive, and never
 	// mutated, so it needs no synchronization; the snapshot lives behind its cache.
@@ -503,7 +508,7 @@ func (ix *Indexer) fetchRaw(ctx context.Context, params url.Values, scope string
 			// Caller (the arr) went away or its request deadline fired; not an upstream
 			// fault - a Prowlarr client timeout leaves ctx.Err() nil and should warn.
 			ix.log.Debug("upstream query abandoned by the caller; returning empty",
-				"upstream", u.name, "scope", scope)
+				"upstream", u.name, "scope", scope, "season", params.Get("season"))
 			return nil, 0, false
 		}
 		// The credentials class is ERROR here for the same reason as on the harvest
@@ -514,10 +519,10 @@ func (ix *Indexer) fetchRaw(ctx context.Context, params url.Values, scope string
 			ix.log.Error("upstream rejected the credentials; searches will keep failing until an operator fixes it, "+
 				"and an arr counts these failures toward disabling this indexer (RSS included) - "+
 				"check indexer.prowlarr_api_key and the per-tracker Torznab URL",
-				"upstream", u.name, "error", err)
+				"upstream", u.name, "season", params.Get("season"), "error", err)
 			return nil, 0, true
 		}
-		ix.log.Warn("upstream query failed", "upstream", u.name, "error", err)
+		ix.log.Warn("upstream query failed", "upstream", u.name, "season", params.Get("season"), "error", err)
 		return nil, 0, true
 	}
 	return items, fetched, false
@@ -530,8 +535,7 @@ func (ix *Indexer) fetchRaw(ctx context.Context, params url.Values, scope string
 // its search twin, per requester (twinsFor). It also reports how many items were
 // dropped by an identity CONTRADICTION rather than by not being curated, so that
 // class is visible in the per-request line instead of reading as no-match. A
-// result whose tracker title names no season or episode takes the search title
-// its holders agree on, so Sonarr can place it; Radarr keeps the tracker title.
+// result's title is the one searchResultTitle picks.
 func markAndDedupe(raw []item, set *curation, scope string, class requester) (out []item, conflicts int) {
 	seen := make(map[string]struct{}, len(raw))
 	out = make([]item, 0, len(raw))
@@ -552,9 +556,7 @@ func markAndDedupe(raw []item, set *curation, scope string, class requester) (ou
 		// reaches a curation older than the 14-day journal, which is exactly what a
 		// Wanted -> Cutoff Unmet search walks.
 		it.TvdbID = verdict.tvdbID
-		if verdict.title != "" && class != requesterMovies && namesNoSeasonOrEpisode(it.Title) {
-			it.Title = verdict.title
-		}
+		it.Title = searchResultTitle(it.Title, verdict.title, class)
 		id := it.guid()
 		if _, dup := seen[id]; dup {
 			continue
@@ -569,6 +571,17 @@ func markAndDedupe(raw []item, set *curation, scope string, class requester) (ou
 		}
 	}
 	return out, conflicts
+}
+
+// searchResultTitle is the title a curated search result is served under: its
+// tracker title, unless Sonarr cannot place that title and the result's
+// holders agree on a search title (searchTitle), which Sonarr can. Radarr
+// keeps the tracker title.
+func searchResultTitle(tracker, agreed string, class requester) string {
+	if agreed != "" && class != requesterMovies && payload.ReadTitle(tracker).Kind == payload.TitleUnparsed {
+		return agreed
+	}
+	return tracker
 }
 
 // upstreamParams selects the Torznab query params to forward to Prowlarr, dropping

@@ -986,90 +986,6 @@ func TestCoveredEpisodesTreatsAbsoluteVersionRevisionAsOneEpisode(t *testing.T) 
 	}
 }
 
-// TestPackFromTitle pins the title-based season-pack verdict against the rule
-// Sonarr's own parser applies to whatever title this app serves: a season-only
-// match reads as a pack, an episode token reads as a single episode, and
-// anything else - including Sonarr's own EXTRAS/SUBPACK extras group and a
-// special marker, both of which cancel FullSeason there - answers UNKNOWN so
-// packVerdict falls back to the file census.
-func TestPackFromTitle(t *testing.T) {
-	tests := map[string]struct {
-		title     string
-		wantPack  bool
-		wantKnown bool
-	}{
-		"season only":               {"Show - S01 [1080p]", true, true},
-		"season word":               {"Show Season 2", true, true},
-		"bracketed anime season":    {"[Grp] Show [S01][1080p]", true, true},
-		"french season word":        {"Show Saison 1", true, true},
-		"series season word":        {"Show Series 3", true, true},
-		"italian season word":       {"Show Stagione 2", true, true},
-		"season plus episode":       {"Show - S01E07", false, true},
-		"absolute episode":          {"[Grp] Show - 07 [1080p]", false, true},
-		"episode range":             {"Show S01E01-E12", false, true},
-		"empty":                     {"", false, false},
-		"bare show name":            {"Show", false, false},
-		"unparseable":               {"random text", false, false},
-		"season extras":             {"Show - S01 EXTRAS", false, false},
-		"season subpack":            {"Show - S01 SUBPACK", false, false},
-		"special-marked season":     {"Show - S01 [OVA]", false, false},
-		"season then episode digit": {"Show - S01 05", false, false},
-	}
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			pack, known := packFromTitle(tt.title)
-			if pack != tt.wantPack || known != tt.wantKnown {
-				t.Errorf("packFromTitle(%q) = (%v, %v), want (%v, %v)", tt.title, pack, known, tt.wantPack, tt.wantKnown)
-			}
-		})
-	}
-}
-
-// TestTitleNamesSeveralEpisodes pins which titles name more than one episode,
-// read as Sonarr reads them: an SxxExx range (with or without the second E) and
-// the tilde anime batch form "- 01 ~ 12" do, a single episode, a
-// season-only title and a backwards or one-episode range do not. The first two
-// cases are recorded Nyaa titles.
-func TestTitleNamesSeveralEpisodes(t *testing.T) {
-	tests := map[string]struct {
-		title string
-		want  bool
-	}{
-		"recorded SxxExx range":   {"[Moxie] We Never Learn: BOKUBEN S00E01-E02 (BD Remux 1080p x264 8-bit FLAC) | We Never Learn OVAs | Bokutachi wa Benkyou ga Dekinai OVAs", true},
-		"recorded absolute range": {"[Erai-raws] Ginga Eiyuu Densetsu - Die Neue These - Gekitotsu - 01 ~ 12 [1080p][BATCH][Multiple Subtitle] [ENG][POR-BR][SPA-LA]", true},
-		"range":                   {"Show S01E01-E12", true},
-		"range without second E":  {"Show - S01E03-04 [1080p]", true},
-		"absolute range no space": {"[Grp] Show - 01~13 [1080p]", true},
-		"one episode":             {"Show - S01E07 [1080p]", false},
-		"one absolute episode":    {"[Grp] Show - 07 [1080p]", false},
-		"season only":             {"Show - S01 [1080p]", false},
-		"backwards range":         {"Show - S01E09-E03", false},
-		"backwards absolute":      {"[Grp] Show - 12 ~ 01 [1080p]", false},
-		"one-episode absolute":    {"[Grp] Show - 05 ~ 05 [1080p]", false},
-	}
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			if got := titleNamesSeveralEpisodes(tt.title); got != tt.want {
-				t.Errorf("titleNamesSeveralEpisodes(%q) = %v, want %v", tt.title, got, tt.want)
-			}
-		})
-	}
-}
-
-// TestPackFromTitleRefusesSeasonFollowedByEpisodeNumber pins the load-bearing
-// half of Sonarr's season-only regex separately, because it is the one
-// condition RE2 cannot express and this app therefore reimplements: the
-// negative lookahead after the season number. "Show - S01 05" names episode 5
-// of season 1, so the title must NOT claim a whole season - it answers unknown
-// and the file census decides.
-func TestPackFromTitleRefusesSeasonFollowedByEpisodeNumber(t *testing.T) {
-	for _, title := range []string{"Show - S01 05", "Show S01 5", "Show Season 1 05", "Show.S01.05"} {
-		if pack, _ := packFromTitle(title); pack {
-			t.Errorf("packFromTitle(%q) read as a season pack; the season number is followed by an episode number", title)
-		}
-	}
-}
-
 // packEvidenceName renders a census grade for a failure message (the production
 // type carries no String method - nothing in the app formats one).
 func packEvidenceName(e packEvidence) string {
@@ -1132,39 +1048,37 @@ func TestPackEvidenceOf(t *testing.T) {
 	}
 }
 
-// TestCorrectSeasonOnlyTitle pins the surgical rewrite: only the title's season
-// token changes, so the group, resolution and codec text Sonarr reads for its
-// quality and custom-format decisions survives byte for byte. The season number
-// stays the TRACKER's claim (the title says which season) while the episode half
-// comes from the file census (the files say which episode), and a marker the
-// rewrite cannot read refuses rather than guessing.
-func TestCorrectSeasonOnlyTitle(t *testing.T) {
+// TestCorrectedTitle pins the surgical rewrite: only the season token Sonarr
+// reads changes, so the group, resolution and codec text Sonarr reads for its
+// quality and custom-format decisions survives byte for byte, multibyte text
+// and the quality noise Sonarr deletes before reading included. The season
+// stays the TRACKER's claim while the episode half comes from the file census,
+// and a marker or a reading the rewrite cannot use refuses rather than guessing.
+func TestCorrectedTitle(t *testing.T) {
 	tests := map[string]struct {
 		title, marker, want string
 		wantOK              bool
 	}{
-		"season token gains the census episode": {"Show - S01 [1080p][x265]-GRP", "S01E07", "Show - S01E07 [1080p][x265]-GRP", true},
-		"season word form":                      {"Show Season 2", "- 07", "Show S02E07", true},
-		"bracketed anime season":                {"[Grp] Show [S01][1080p]", "S01E07", "[Grp] Show [S01E07][1080p]", true},
-		"versioned absolute marker":             {"Show Season 2", "- 07v2", "Show S02E07", true},
-		"range marker keeps its range":          {"Show - S01 [1080p]", "S01E01-E13", "Show - S01E01-E13 [1080p]", true},
-		"empty marker refuses":                  {"Show - S01 [1080p]", "", "Show - S01 [1080p]", false},
-		"unreadable marker refuses":             {"Show - S01 [1080p]", "07", "Show - S01 [1080p]", false},
-		"title without a season token refuses":  {"Show [1080p]", "S01E07", "Show [1080p]", false},
+		"season token gains the census episode":    {"Show - S01 [1080p][x265]-GRP", "S01E07", "Show - S01E07 [1080p][x265]-GRP", true},
+		"season word form":                         {"Show Season 2", "- 07", "Show S02E07", true},
+		"bracketed anime season":                   {"[Grp] Show [S01][1080p]", "S01E07", "[Grp] Show [S01E07][1080p]", true},
+		"versioned absolute marker":                {"Show Season 2", "- 07v2", "Show S02E07", true},
+		"range marker keeps its range":             {"Show - S01 [1080p]", "S01E01-E13", "Show - S01E01-E13 [1080p]", true},
+		"multibyte title, noise before the season": {"\u3010Grp\u3011 \u9032\u6483\u306e\u5de8\u4eba 1080p x265 S01 [FLAC]", "S01E07", "\u3010Grp\u3011 \u9032\u6483\u306e\u5de8\u4eba 1080p x265 S01E07 [FLAC]", true},
+		"special word Sonarr does not read":        {"Show - S01 [OVA]", "S01E07", "Show - S01E07 [OVA]", true},
+		"resolution before an episode number":      {"Show S01 1080p 05", "S01E05", "Show S01E05 1080p 05", true},
+		"empty marker refuses":                     {"Show - S01 [1080p]", "", "Show - S01 [1080p]", false},
+		"marker Sonarr cannot read refuses":        {"[Grp] Show [S1] [1080p]", "S01E0000", "[Grp] Show [S1] [1080p]", false},
+		"unreadable marker refuses":                {"Show - S01 [1080p]", "07", "Show - S01 [1080p]", false},
+		"title without a season token refuses":     {"Show [1080p]", "S01E07", "Show [1080p]", false},
+		"partial season refuses":                   {"Show S01 Part 2 [1080p]", "S01E07", "Show S01 Part 2 [1080p]", false},
+		"season extras refuse":                     {"Show - S01 EXTRAS", "S01E07", "Show - S01 EXTRAS", false},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			got, ok := correctSeasonOnlyTitle(tt.title, tt.marker)
+			got, ok := correctedTitle(tt.title, payload.ReadTitle(tt.title), tt.marker)
 			if got != tt.want || ok != tt.wantOK {
-				t.Errorf("correctSeasonOnlyTitle(%q, %q) = (%q, %v), want (%q, %v)", tt.title, tt.marker, got, ok, tt.want, tt.wantOK)
-			}
-			if !ok {
-				return
-			}
-			// The corrected title must no longer claim a whole season to the
-			// parser this app serves - that is the entire point of the rewrite.
-			if pack, known := packFromTitle(got); pack || !known {
-				t.Errorf("packFromTitle(%q) = (%v, %v), want the corrected title to read as one episode", got, pack, known)
+				t.Errorf("correctedTitle(%q, %q) = (%q, %v), want (%q, %v)", tt.title, tt.marker, got, ok, tt.want, tt.wantOK)
 			}
 		})
 	}
@@ -1252,37 +1166,6 @@ func TestHomographVocabularyAgreesWithTheReleaseClassifier(t *testing.T) {
 			}
 			if got := release.Classify(&release.Input{Names: []string{tc.file}}); got.Kind != tc.wantKind {
 				t.Errorf("release.Classify(%+q).Kind = %q (%s), want %q", tc.file, got.Kind, got.Reason, tc.wantKind)
-			}
-		})
-	}
-}
-
-// TestPackFromTitleReadsSonarrCleanedTitles pins the quality-token strip
-// (sonarrSimpleNoise) that makes the season-only reading answer for a REAL tracker
-// title. Sonarr deletes those tokens (SimpleTitleRegex) before its season/episode
-// patterns run, so the lookahead must be applied to the CLEANED tail: on a raw title the
-// digits after the season number are the RESOLUTION's, the title answers UNKNOWN and no
-// correction is made - while Sonarr, reading "Show S01", sets FullSeason and suppresses
-// that season's real episodes. TestPackFromTitle's shapes all bracket-separate the two;
-// the last row pins that the strip still refuses a real episode number.
-func TestPackFromTitleReadsSonarrCleanedTitles(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		title     string
-		wantPack  bool
-		wantKnown bool
-	}{
-		{"unbracketed resolution after the season", "Show S01 1080p BluRay [G]", true, true},
-		{"720p tail", "Show - S01 720p", true, true},
-		{"resolution plus DD5.1", "Show - S01 2160p DD5.1", true, true},
-		{"WxH dimensions", "Show - S01 1920x1080", true, true},
-		{"bit-depth marker", "Show - S01 10-bit", true, true},
-		{"episode number after the quality tokens", "Show S01 1080p 05", false, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			pack, known := packFromTitle(tc.title)
-			if pack != tc.wantPack || known != tc.wantKnown {
-				t.Errorf("packFromTitle(%q) = (%v, %v), want (%v, %v)", tc.title, pack, known, tc.wantPack, tc.wantKnown)
 			}
 		})
 	}

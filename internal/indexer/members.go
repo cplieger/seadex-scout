@@ -116,6 +116,10 @@ type ownedRelease struct {
 	// reason TvdbID is: the search render and a tick's unevaluated-owner carry
 	// both read it here. Re-derived every pass, so nothing accumulates.
 	SonarrTitle string `json:"sonarr_title,omitempty"`
+	// Title is the title the search render serves in place of a tracker title
+	// Sonarr cannot place (searchTitle), "" when THIS owner has none to give.
+	// Re-derived every pass, so nothing accumulates.
+	Title string `json:"title,omitempty"`
 	// TwinSeries, URL, Size, TwinFirst and TwinLast are set beside a special's
 	// SonarrTitle: the Sonarr series, the published page URL, the payload size
 	// and the season-0 run, which is what a special search is answered with
@@ -136,11 +140,6 @@ type ownedRelease struct {
 	// polarity is the fail-safe one: a record written without the field reads
 	// as a film. Re-derived every pass, so nothing accumulates.
 	NonFilm bool `json:"non_film,omitempty"`
-	// Title is the title the search render serves in place of a tracker title
-	// naming no season or episode (searchTitle), "" when THIS owner's
-	// synthesized title names none either. Re-derived every pass, so nothing
-	// accumulates.
-	Title string `json:"title,omitempty"`
 }
 
 // dropUnservableTwin clears the catalogue fields of a persisted record that

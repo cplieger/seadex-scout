@@ -790,11 +790,11 @@ func (p *journalPass) carryOwnerVote(it *journalItem, owner string, releases []o
 	if len(owned) == 0 {
 		return false
 	}
-	for _, r := range owned {
-		if r.IsBest {
+	for i := range owned {
+		if owned[i].IsBest {
 			it.DownloadVolumeFactor = dvfBest
 		}
-		twin.add(r.SonarrTitle)
+		twin.add(owned[i].SonarrTitle)
 	}
 	alID, err := strconv.Atoi(owner)
 	if err != nil {
@@ -829,11 +829,11 @@ func (p *journalPass) evaluatedOwners() map[string]bool {
 // or the item's canonical info hash. Empty when the owner does not own it.
 func priorOwnerVote(releases []ownedRelease, key, hash string) []ownedRelease {
 	var owned []ownedRelease
-	for _, r := range releases {
-		if r.Key != key && (hash == "" || r.Hash != hash) {
+	for i := range releases {
+		if releases[i].Key != key && (hash == "" || releases[i].Hash != hash) {
 			continue
 		}
-		owned = append(owned, r)
+		owned = append(owned, releases[i])
 	}
 	return owned
 }
@@ -850,9 +850,9 @@ func applyTitles(items []journalItem, titles map[string]string, audit titleAudit
 		}
 		served := audit.served(items[i].Key, t)
 		items[i].Title = served
-		// Re-applying an already-corrected title is a no-op: packFromTitle reads
-		// its SxxExx token as episode evidence, so served returns it verbatim and
-		// reports nothing.
+		// Re-applying an already-corrected title is a no-op: its SxxEyy token
+		// reads as the one episode the census names, so served returns it
+		// verbatim and reports nothing.
 		titles[items[i].Key] = served
 	}
 }
@@ -892,18 +892,20 @@ func (a titleAudit) served(key, title string) string {
 	return revisedTitle(a.seasonServed(key, title, &c), c.revision)
 }
 
-// seasonServed is served's season-pack cross-check over one key's census.
+// seasonServed is served's season-pack cross-check over one key's census: a
+// title Sonarr reads as one whole season over a single-episode file list is
+// corrected, and a title naming one episode over a pack is reported. Every
+// other reading, a partial or multi-season pack and a season's extras among
+// them, is served as it stands.
 func (a titleAudit) seasonServed(key, title string, c *packCensus) string {
-	titlePack, known := packFromTitle(title)
-	if !known {
-		return title
-	}
+	read := payload.ReadTitle(title)
+	oneEpisode := (read.Kind == payload.TitleEpisodes || read.Kind == payload.TitleAbsolute) && read.First == read.Last
 	switch {
-	case titlePack && c.evidence == packEvidenceSingle:
-		corrected, done := correctedTitle(title, c.marker)
+	case read.Kind == payload.TitleFullSeason && c.evidence == packEvidenceSingle:
+		corrected, done := correctedTitle(title, read, c.marker)
 		a.warn(key, true, false, done)
 		return corrected
-	case !titlePack && c.evidence == packEvidencePack && !titleNamesSeveralEpisodes(title):
+	case oneEpisode && c.evidence == packEvidencePack:
 		a.warn(key, false, true, false)
 		return title
 	default:
@@ -911,41 +913,28 @@ func (a titleAudit) seasonServed(key, title string, c *packCensus) string {
 	}
 }
 
-// revisedTitle adds the payload's revision token right after a harvested
-// title's season or episode token when the title reads an older revision than
-// the newest payload file carries. It refuses when no token is followed by
-// more text (the trailing-token rule on joinWithRevision), when the
-// season-pack reading or the read version would come out different, or past
-// the persisted-field cap (an over-limit title is dropped on reload).
+// revisedTitle adds the payload's revision token right after the token Sonarr
+// places a harvested title by when the title reads an older revision than the
+// newest payload file carries. It refuses when no token is followed by more
+// text (the trailing-token rule on joinWithRevision), when Sonarr would place
+// the revised title differently or read another version, or past the
+// persisted-field cap (an over-limit title is dropped on reload).
 func revisedTitle(title string, payloadRev release.Revision) string {
 	token := payloadRev.Token()
 	if token == "" || release.ParseTitleRevision(title).Version >= payloadRev.Version {
 		return title
 	}
-	at, ok := seasonTokenEnd(title)
-	if !ok || !strings.HasPrefix(title[at:], " ") || strings.TrimSpace(title[at:]) == "" {
+	read := payload.ReadTitle(title)
+	at := read.End
+	if read.Kind == payload.TitleUnparsed || !strings.HasPrefix(title[at:], " ") || strings.TrimSpace(title[at:]) == "" {
 		return title
 	}
 	revised := title[:at] + " " + token + title[at:]
-	wasPack, wasKnown := packFromTitle(title)
-	isPack, isKnown := packFromTitle(revised)
-	if isPack != wasPack || isKnown != wasKnown || release.ParseTitleRevision(revised).Version != payloadRev.Version ||
+	if payload.ReadTitle(revised).Placement != read.Placement || release.ParseTitleRevision(revised).Version != payloadRev.Version ||
 		len(revised) > maxPersistedFieldBytes {
 		return title
 	}
 	return revised
-}
-
-// seasonTokenEnd returns the offset right after a title's LAST season+episode
-// token, else right after its season-only token, and whether either exists.
-func seasonTokenEnd(title string) (int, bool) {
-	if l := payload.LastSubmatchIndex(payload.EpisodeToken, title); l != nil {
-		return l[3], true
-	}
-	if m := seasonOnlyTitle.FindStringSubmatchIndex(title); m != nil {
-		return m[3], true
-	}
-	return 0, false
 }
 
 // warn reports one disagreement through the audit's sink, if it has one.
@@ -956,15 +945,25 @@ func (a titleAudit) warn(key string, titlePack, filesPack, corrected bool) {
 	a.report(key, titlePack, filesPack, corrected)
 }
 
-// correctedTitle applies the season-token rewrite, refusing it when the marker
-// is unreadable - defensively, since packEvidenceSingle guarantees a recognized
-// token - or when the rewritten title would exceed the persisted-field cap: an
-// over-limit title is dropped by the shared decode gate on reload
-// (validPersistedItem), and losing the item entirely is far worse than serving
-// its wrong season claim with a diagnostic that explains it.
-func correctedTitle(title, marker string) (string, bool) {
-	corrected, ok := correctSeasonOnlyTitle(title, marker)
-	if !ok || len(corrected) > maxPersistedFieldBytes {
+// correctedTitle rewrites the season token of a title read as one whole
+// season into the season+episode token the file census's own marker names:
+// the season stays the title's claim, the episode half comes from the files,
+// and the rest of the title survives byte for byte. It refuses a read that is
+// not one whole season, a marker it cannot read, a token Sonarr does not read
+// as episodes of that season, a result Sonarr reads otherwise than the token,
+// and a result over the persisted-field cap: an over-limit title is dropped by
+// the shared decode gate on reload (validPersistedItem), and losing the item
+// is far worse than serving its wrong season claim.
+func correctedTitle(title string, read payload.Title, marker string) (string, bool) {
+	episode, ok := episodeSuffix(marker)
+	if read.Kind != payload.TitleFullSeason || !ok {
+		return title, false
+	}
+	token := seasonLabel(read.Season) + episode
+	want := tokenPlacement(token)
+	corrected := title[:read.Start] + token + title[read.End:]
+	if want.Kind != payload.TitleEpisodes || want.Season != read.Season ||
+		payload.ReadTitle(corrected).Placement != want || len(corrected) > maxPersistedFieldBytes {
 		return title, false
 	}
 	return corrected, true

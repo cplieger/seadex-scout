@@ -116,6 +116,8 @@ func TestRevisedTitleInsertsTokenAfterSeasonToken(t *testing.T) {
 	}{
 		{"season pack", "Show S01 [Blu-ray / MKV / 1080p]", v2, "Show S01 [v2] [Blu-ray / MKV / 1080p]"},
 		{"episode", "Show - S01E05 [1080p][Grp]", repack, "Show - S01E05 REPACK [1080p][Grp]"},
+		{"absolute episode", "[Grp] Show - 07 [1080p]", v2, "[Grp] Show - 07 [v2] [1080p]"},
+		{"season extras would read as the season", "Show - S01 EXTRAS [1080p]", v2, "Show - S01 EXTRAS [1080p]"},
 		{"already v2", "Show S01 [v2] [Blu-ray / MKV / 1080p]", v2, "Show S01 [v2] [Blu-ray / MKV / 1080p]"},
 		{"no season token", "Show [Blu-ray / MKV / 1080p]", v2, "Show [Blu-ray / MKV / 1080p]"},
 		{"token would end the title", "Show S01", v2, "Show S01"},

@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/cplieger/seadex-scout/internal/classify"
 	"github.com/cplieger/seadex-scout/internal/payload"
@@ -169,13 +168,21 @@ func synthesizeTitle(t *seadex.Torrent, meta *EntryInfo) string {
 }
 
 // searchTitle is the title a proxied search serves for t in place of a
-// tracker title naming no season or episode: the feed's synthesized title,
-// "" when that names none either.
-// It is never over the persisted field cap, so the search serves what a reload
-// would.
+// tracker title Sonarr cannot place: the feed's synthesized title when the
+// entry's own title heads it and Sonarr reads it as exactly the season or
+// episode its marker names, "" otherwise. It is never over the persisted
+// field cap, so the search serves what a reload would.
 func searchTitle(t *seadex.Torrent, meta *EntryInfo) string {
+	if strings.TrimSpace(meta.Title) == "" || meta.Kind == KindMovie {
+		return ""
+	}
+	marker := episodeMarker(t, meta)
+	if marker == "" {
+		return ""
+	}
+	want := tokenPlacement(marker)
 	title := synthesizeTitle(t, meta)
-	if namesNoSeasonOrEpisode(title) || len(title) > maxPersistedFieldBytes {
+	if want.Kind == payload.TitleUnparsed || len(title) > maxPersistedFieldBytes || payload.ReadTitle(title).Placement != want {
 		return ""
 	}
 	return title
@@ -248,6 +255,12 @@ func specialsEpisodeMarker(marker string, meta *EntryInfo) string {
 // seasonLabel renders a season number as the SNN token the arrs parse
 // (the one wire format every season marker in this file must agree on).
 func seasonLabel(s int) string { return fmt.Sprintf("S%02d", s) }
+
+// tokenPlacement is the placement Sonarr reads off a season or episode token
+// standing after a title, which every one of its rules needs before the token.
+func tokenPlacement(token string) payload.Placement {
+	return payload.ReadTitle("x " + token).Placement
+}
 
 // absoluteEpisodeNumber reads the episode number out of a census
 // single-episode marker in the absolute "- NN" form, stripping a version
@@ -600,144 +613,6 @@ func packEvidenceOf(t *seadex.Torrent) packEvidence {
 // in the SeaDex record, so this needs no torrent fetch.
 func isPack(t *seadex.Torrent) bool {
 	return packEvidenceOf(t) == packEvidencePack
-}
-
-// seasonOnlyTitle matches what Sonarr calls a "season only release"
-// (Sonarr/src/NzbDrone.Core/Parser/Parser.cs:325), with the anime bracketed variant
-// (Parser.cs:113) folded in as the optional "[" or "(" before the season word: a title,
-// a separator, a season word (Season / Saison / Series / Stagione / S), and the season
-// number.
-var seasonOnlyTitle = regexp.MustCompile(`(?i)^.+?[-_. ]+[\[(]?((?:Season|Saison|Series|Stagione|S)[-_. ]?(\d{1,2}))`)
-
-// seasonPackDisqualifier matches the tokens that cancel a season-pack reading
-// even when the season-only shape matched: EXTRAS and SUBPACK are Sonarr's own
-// extras group in the season-only regex (Parser.cs:325 - they set IsSeasonExtra,
-// which Sonarr filters out rather than grabbing as a season), and a special
-// marker cancels FullSeason outright (Parser.cs:753-755). The vocabulary is
-// deliberately minimal; a match only ever moves the verdict to UNKNOWN, which
-// falls back to the file census, so a token this list misses costs nothing that
-// the census does not already answer.
-var seasonPackDisqualifier = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}])(?:EXTRAS|SUBPACK|SPECIALS?|OVA|ONA)(?:[^\p{L}\p{N}]|$)`)
-
-// sonarrSimpleNoise mirrors the quality tokens Sonarr DELETES from a release name
-// before its season/episode patterns ever run (Parser.cs SimpleTitleRegex, applied in
-// ParseTitle to build simpleTitle): the resolution, the codec, DD5.1, the WxH
-// dimensions and the bit-depth markers. It belongs beside seasonOnlyTitle and
-// seasonPackDisqualifier for the same reason they keep their own (?i) and delimiter
-// classes - the vocabulary being mirrored is .NET's, and the job is to answer what
-// SONARR will make of a title, not what this app believes a name says.
-var sonarrSimpleNoise = regexp.MustCompile(
-	`(?i)(?:(?:480|540|576|720|1080|2160)[ip]|[xh][\W_]?26[45]|DD\W?5\W1` +
-		`|848x480|1280x720|1920x1080|3840x2160|4096x2160|10-bit)\s*`,
-)
-
-// packFromTitle reports the season-pack verdict a release TITLE carries, and
-// whether the title answered at all. It is the title half of the harvest's
-// title-vs-census cross-check (journal.go's titleAudit.served); the file
-// census (isPack) is the other half and the fallback.
-func packFromTitle(title string) (pack, known bool) {
-	s := strings.TrimSpace(title)
-	if s == "" {
-		return false, false
-	}
-	if payload.HasEpisodeEvidence(s) {
-		return false, true
-	}
-	if seasonPackDisqualifier.MatchString(s) {
-		return false, false
-	}
-	m := seasonOnlyTitle.FindStringSubmatchIndex(s)
-	if m == nil {
-		return false, false
-	}
-	// Sonarr applies its lookahead to the CLEANED title (SimpleTitleRegex runs before
-	// ReportTitleRegex), so strip the same quality tokens from the tail before reading
-	// it. Only the tail is normalized, never the string the offsets index, so
-	// correctSeasonOnlyTitle's own match on the raw title still lines up.
-	if !seasonNumberEnds(sonarrSimpleNoise.ReplaceAllString(s[m[3]:], "")) {
-		return false, false
-	}
-	return true, true
-}
-
-// titleAbsoluteRange matches an absolute episode range "- 01 ~ 12", Sonarr's
-// tilde-separated anime batch regex
-// (https://github.com/Sonarr/Sonarr/blob/7ccafd3a13b737aca0619d4eb0d985c89c00df73/src/NzbDrone.Core/Parser/Parser.cs#L85).
-var titleAbsoluteRange = regexp.MustCompile(`[\s_]-[\s_](\d{2,4})\s?~\s?(\d{2,4})(?:\D|$)`)
-
-// namesNoSeasonOrEpisode reports whether a title carries nothing Sonarr places a
-// release by: no season or episode token packFromTitle reads, no episode range,
-// no season word at all ("Show - S01 05" names one), and no NxNN token.
-func namesNoSeasonOrEpisode(title string) bool {
-	if _, known := packFromTitle(title); known {
-		return false
-	}
-	return !titleNamesSeveralEpisodes(title) && !seasonOnlyTitle.MatchString(title) && !seasonByEpisode.MatchString(title)
-}
-
-// seasonByEpisode matches the NxNN token Sonarr reads as season N, episode NN
-// ("Show 2x05").
-var seasonByEpisode = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}])\d{1,2}x\d{2,3}(?:[^\p{L}\p{N}]|$)`)
-
-// titleNamesSeveralEpisodes reports whether a title's episode token names more
-// than one episode: an SxxExx range such as S00E01-E02, or an absolute range.
-// Such a title agrees with a multi-episode file census although packFromTitle
-// reads it as no season pack.
-func titleNamesSeveralEpisodes(title string) bool {
-	if span, ok := payload.Span(title); ok && span.Last > span.First {
-		return true
-	}
-	m := titleAbsoluteRange.FindStringSubmatch(title)
-	if m == nil {
-		return false
-	}
-	first, _ := strconv.Atoi(m[1])
-	last, _ := strconv.Atoi(m[2])
-	return last > first
-}
-
-// seasonNumberEnds applies the two boundary conditions Sonarr's season-only
-// regex expresses in its tail, against the text following the season number:
-// the number must end at a non-alphanumeric boundary or the end of the string
-// (Sonarr's "(?:[-_. ]|$)+", widened to the closing bracket the anime variant
-// needs), and it must NOT be followed by another number, optionally separated
-// (Sonarr's "(?![-_. ]?\d+)" negative lookahead). The lookahead is the
-// load-bearing half: without it "Show - S01 05" reads as a whole season when it
-// names episode 5 of it.
-func seasonNumberEnds(rest string) bool {
-	if rest == "" {
-		return true
-	}
-	r, size := utf8.DecodeRuneInString(rest)
-	if unicode.IsLetter(r) || unicode.IsDigit(r) {
-		return false
-	}
-	if strings.ContainsRune("-_. ", r) {
-		rest = rest[size:]
-	}
-	next, _ := utf8.DecodeRuneInString(rest)
-	return !unicode.IsDigit(next)
-}
-
-// correctSeasonOnlyTitle rewrites the season-only token inside a harvested
-// tracker title into the season+episode form the file census's own marker names,
-// returning the corrected title and whether the rewrite applied.
-func correctSeasonOnlyTitle(title, marker string) (string, bool) {
-	m := seasonOnlyTitle.FindStringSubmatchIndex(title)
-	if m == nil {
-		return title, false
-	}
-	season, err := strconv.Atoi(title[m[4]:m[5]])
-	if err != nil {
-		return title, false
-	}
-	episode, ok := episodeSuffix(marker)
-	if !ok {
-		return title, false
-	}
-	// Group 1 is the whole season token; splicing over it leaves the optional
-	// bracket that precedes it (and everything after the number) in place.
-	return title[:m[2]] + seasonLabel(season) + episode + title[m[3]:], true
 }
 
 // episodeSuffix renders the E-half a corrected season token carries, from the

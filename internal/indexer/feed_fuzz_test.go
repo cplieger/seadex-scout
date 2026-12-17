@@ -141,15 +141,12 @@ func FuzzSynthesizeTitle_titledAndTrimmed(f *testing.F) {
 	})
 }
 
-// FuzzCorrectSeasonOnlyTitle_everySeasonClaimIsCorrectable pins the pairing
-// journal.go's titleAudit.served depends on, over arbitrary tracker-supplied titles:
-// when packFromTitle reads a whole-season claim, correctSeasonOnlyTitle must be able to
-// rewrite it away and the result must no longer read as a pack, or served() serves the
-// false FullSeason claim and Sonarr suppresses that season's real episodes. A refusal
-// must return the title byte-for-byte. The domain is the TRIMMED title production
-// supplies. The corrected title is asserted only NOT to read as a pack: a corrected
-// token can land in text the parser declines to read at all, which carries no claim.
-func FuzzCorrectSeasonOnlyTitle_everySeasonClaimIsCorrectable(f *testing.F) {
+// FuzzCorrectedTitle_neverServesAWholeSeasonClaim pins what journal.go's
+// titleAudit.served relies on, over arbitrary tracker-supplied titles: a
+// correction reads as an episode of the title's own season, never as a whole
+// season, and a refusal returns the title byte for byte (served then serves the
+// claim with a diagnostic). The domain is the TRIMMED title production supplies.
+func FuzzCorrectedTitle_neverServesAWholeSeasonClaim(f *testing.F) {
 	f.Add("Show - S01 [1080p][x265]-GRP", "S01E07")
 	f.Add("Show Season 2", "- 07")
 	f.Add("[Grp] Show [S01][1080p]", "S01E01-E13")
@@ -158,21 +155,26 @@ func FuzzCorrectSeasonOnlyTitle_everySeasonClaimIsCorrectable(f *testing.F) {
 	f.Add("Show - S01E07 [1080p]", "S01E07")
 	f.Add("Show - S01v2 [1080p]", "- 07v2")
 	f.Add("Show Stagione 2", "07")
+	f.Add("Show S01 1080p 05", "S01E05")
+	// The splice lets an earlier rule read 0X00, so the correction refuses.
+	f.Add("[0]0X00 (S0", "S01E07")
+	// Sonarr reads no episode in S01E0000, so the correction refuses.
+	f.Add("[000] Ax00 [S1]A1010\x80]", "S0E0000")
 	f.Add("", "")
 	f.Fuzz(func(t *testing.T, rawTitle, marker string) {
 		title := strings.TrimSpace(rawTitle)
-		if got, ok := correctSeasonOnlyTitle(title, marker); !ok && got != title {
-			t.Fatalf("correctSeasonOnlyTitle(%q, %q) refused but returned %q, want the title unchanged", title, marker, got)
-		}
-		if pack, _ := packFromTitle(title); !pack {
-			return
-		}
-		corrected, ok := correctSeasonOnlyTitle(title, "S01E07")
-		if !ok {
-			t.Fatalf("packFromTitle(%q) claims a whole season, but correctSeasonOnlyTitle cannot rewrite that claim", title)
-		}
-		if pack, _ := packFromTitle(corrected); pack {
-			t.Fatalf("correctSeasonOnlyTitle(%q) = %q, which still reads as a whole-season claim", title, corrected)
+		read := payload.ReadTitle(title)
+		for _, m := range []string{marker, "S01E07"} {
+			got, ok := correctedTitle(title, read, m)
+			if !ok {
+				if got != title {
+					t.Fatalf("correctedTitle(%q, %q) refused but returned %q, want the title unchanged", title, m, got)
+				}
+				continue
+			}
+			if after := payload.ReadTitle(got); after.Kind != payload.TitleEpisodes || after.Season != read.Season {
+				t.Fatalf("correctedTitle(%q, %q) = %q, read as %+v, want an episode of season %d", title, m, got, after.Placement, read.Season)
+			}
 		}
 	})
 }

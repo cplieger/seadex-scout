@@ -2584,9 +2584,8 @@ func TestApplyTitlesCorrectsProvablyWrongSeasonClaim(t *testing.T) {
 // Serving the wrong claim with a diagnostic is the lesser loss, so a correction
 // that would not fit is refused and the harvested title is served verbatim.
 func TestTitleAuditRefusesACorrectionThatOverflowsThePersistedCap(t *testing.T) {
-	// A season-only title (no SxxExx token, so packFromTitle reads a whole
-	// season) sized to exactly the persisted cap: splicing "E05" over its "S01"
-	// token would push it three bytes past.
+	// A title Sonarr reads as one whole season, sized to exactly the persisted
+	// cap: splicing "E05" over its "S01" token would push it three bytes past.
 	const tail = " - S01"
 	title := strings.Repeat("A", maxPersistedFieldBytes-len(tail)) + tail
 	if len(title) != maxPersistedFieldBytes {
@@ -2659,6 +2658,50 @@ func TestApplyTitlesLeavesUnknownCensusEvidenceAlone(t *testing.T) {
 	}
 	if rec.Contains("disagree about a season pack") {
 		t.Errorf("absent episode evidence reported as a disagreement; log output:\n%s", strings.Join(rec.Messages(), "\n"))
+	}
+}
+
+// TestApplyTitlesServesSeparatedEpisodeFormsVerbatim pins the titles that name
+// a season and an episode apart (S01.E02, S01 - E02, S01.Ep.02,
+// Season.1.Episode.2): Sonarr reads each as that one episode, so over a file
+// list proving the episode they are served verbatim and nothing is reported.
+// Sonarr's grouped rule reads "[Grp] Show S01 - E02" as the whole season, so
+// that title alone is corrected.
+func TestApplyTitlesServesSeparatedEpisodeFormsVerbatim(t *testing.T) {
+	log, rec := capture.New()
+	w := newLoggedTestWriter(filepath.Join(t.TempDir(), "feed.json"), log)
+	want := map[string]string{
+		"nyaa:1": "Show.S01.E02.1080p.WEB-DL-GRP",
+		"nyaa:2": "Show - S01 - E02 [1080p]",
+		"nyaa:3": "Show S01.Ep.02 [1080p]",
+		"nyaa:4": "Show.Season.1.Episode.2.1080p",
+		"nyaa:5": "[Grp] Show S01E02 - E02 [1080p]",
+	}
+	titles := map[string]string{
+		"nyaa:1": "Show.S01.E02.1080p.WEB-DL-GRP",
+		"nyaa:2": "Show - S01 - E02 [1080p]",
+		"nyaa:3": "Show S01.Ep.02 [1080p]",
+		"nyaa:4": "Show.Season.1.Episode.2.1080p",
+		"nyaa:5": "[Grp] Show S01 - E02 [1080p]",
+	}
+	items := make([]journalItem, 0, len(titles))
+	census := make(map[string]packCensus, len(titles))
+	for key := range titles {
+		items = append(items, journalItem{Title: "Synth", Key: key})
+		census[key] = packCensus{evidence: packEvidenceSingle, marker: "S01E02"}
+	}
+	applyTitles(items, titles, titleAudit{census: census, report: w.packDisagreementReporter()})
+	for i := range items {
+		if got := items[i].Title; got != want[items[i].Key] {
+			t.Errorf("served title for %s = %q, want %q", items[i].Key, got, want[items[i].Key])
+		}
+	}
+	const msg = "indexer feed title and file list disagree about a season pack"
+	if got := rec.CountLevel(slog.LevelInfo, msg); got != 1 {
+		t.Errorf("corrections reported = %d, want 1 (the grouped full-season title); log output:\n%s", got, strings.Join(rec.Messages(), "\n"))
+	}
+	if got, ok := rec.AttrValue(msg, capture.AttrName("key")); !ok || got != "nyaa:5" {
+		t.Errorf("corrected key = %q (found=%v), want nyaa:5", got, ok)
 	}
 }
 
