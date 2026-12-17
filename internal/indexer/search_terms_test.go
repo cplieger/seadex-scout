@@ -2,8 +2,10 @@ package indexer
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -93,28 +95,75 @@ func TestSearchTermsWithoutQueryTextAreNotTheFeed(t *testing.T) {
 	}
 }
 
-// TestSearchDoesNotForwardSeasonOrEpisode: a season search queries the
-// tracker with the query text alone, since a pack's tracker title often
-// carries no season token; the arr filters the results by their titles.
-func TestSearchDoesNotForwardSeasonOrEpisode(t *testing.T) {
+// TestSeasonSearchAlsoQueriesWithoutTheSeason: a season search sends the
+// tracker query with its season, as before, and the same query without it,
+// which finds a pack whose tracker title names no season; the arr filters the
+// merged results by title. A special search (season 0 with an episode) sends
+// its one query unchanged.
+func TestSeasonSearchAlsoQueriesWithoutTheSeason(t *testing.T) {
 	var calls atomic.Int64
-	queries := make(chan url.Values, 1)
+	queries := make(chan url.Values, 8)
 	ix := twinIndexer(t, searchPackEntries(3080), searchPackInfo, searchPackUpstream(searchPackTitle, &calls, queries), Config{NyaaTorznabURL: "set"})
 	got, _ := serveTitles(t, ix, "/nyaa?t=tvsearch&q=Michiko+and+Hatchin&season=1&cat=5070&apikey=k")
 	if len(got) != 1 {
-		t.Fatalf("season search = %q, want the curated pack", got)
+		t.Fatalf("season search = %q, want the curated pack once", got)
 	}
-	q := <-queries
-	if q.Get("season") != "" || q.Get("ep") != "" || q.Get("q") != "Michiko and Hatchin" {
-		t.Errorf("tracker query = %v, want q alone, no season or ep", q)
+	sent := drainQueries(queries)
+	slices.SortFunc(sent, func(a, b url.Values) int { return strings.Compare(b.Get("season"), a.Get("season")) })
+	if len(sent) != 2 || sent[0].Get("season") != "1" || sent[1].Has("season") || sent[1].Get("q") != "Michiko and Hatchin" {
+		t.Errorf("tracker queries = %v, want the season query and q alone", sent)
+	}
+	for _, target := range []string{
+		"/nyaa?t=tvsearch&q=Michiko+and+Hatchin&season=1&offset=100&cat=5070&apikey=k",
+		"/nyaa?t=tvsearch&q=Michiko+and+Hatchin&season=abc&cat=5070&apikey=k",
+	} {
+		serveTitles(t, ix, target)
+		if sent := drainQueries(queries); len(sent) != 1 {
+			t.Errorf("serve(%s) sent %d tracker queries, want only its own", target, len(sent))
+		}
+	}
+	serveTitles(t, ix, "/nyaa?t=tvsearch&q=Michiko+and+Hatchin&season=0&ep=5&cat=5070&apikey=k")
+	if sent := drainQueries(queries); len(sent) != 1 || sent[0].Get("season") != "0" || sent[0].Get("ep") != "5" {
+		t.Errorf("special search queries = %v, want one query with season 0 and ep 5", sent)
+	}
+}
+
+func drainQueries(c <-chan url.Values) []url.Values {
+	var out []url.Values
+	for {
+		select {
+		case q := <-c:
+			out = append(out, q)
+		default:
+			return out
+		}
+	}
+}
+
+// TestSeasonSearchReportsTheSeasonQueryFailure: when the season query fails
+// and the broad one finds nothing curated, the search answers the upstream
+// fault the released code gave, not an empty no-match.
+func TestSeasonSearchReportsTheSeasonQueryFailure(t *testing.T) {
+	ix := twinIndexer(t, searchPackEntries(3080), searchPackInfo, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Has("season") {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/rss+xml")
+		_, _ = io.WriteString(w, emptyUpstreamFeed)
+	}, Config{NyaaTorznabURL: "set"})
+	body, _ := serveRaw(ix, "/nyaa", "t=tvsearch&q=Michiko+and+Hatchin&season=1&cat=5070")
+	if !strings.Contains(body, "<error") {
+		t.Errorf("season search with a failed season query = %s, want a Torznab error", body)
 	}
 }
 
 // TestSearchServesTheFeedTitleForATokenlessTrackerTitle: a curated result
 // whose tracker title names no season or episode is served under the title
 // the feed synthesizes for it, which carries the mapping's season; a tracker
-// title with a token keeps its own, and holders that disagree on the
-// synthesized title leave the tracker title.
+// title naming a season or episodes keeps its own, as does every Radarr
+// search, and holders that disagree on the synthesized title leave the
+// tracker title.
 func TestSearchServesTheFeedTitleForATokenlessTrackerTitle(t *testing.T) {
 	torrent, info := searchPackTorrent(), searchPackInfo(0)
 	want := synthesizeTitle(&torrent, &info)
@@ -129,9 +178,21 @@ func TestSearchServesTheFeedTitleForATokenlessTrackerTitle(t *testing.T) {
 		t.Errorf("tokenless tracker title served as %q, want [%q]", got, want)
 	}
 
-	ix = twinIndexer(t, searchPackEntries(3080), searchPackInfo, searchPackUpstream(searchSeasonPick, &calls, nil), Config{NyaaTorznabURL: "set"})
-	if got, _ := serveTitles(t, ix, target); len(got) != 1 || got[0] != searchSeasonPick {
-		t.Errorf("tracker title with a season token served as %q, want [%q]", got, searchSeasonPick)
+	if got, _ := serveTitles(t, ix, "/nyaa?t=search&q=Michiko+and+Hatchin&cat=2000&apikey=k"); len(got) != 1 || got[0] != searchPackTitle {
+		t.Errorf("Radarr search served %q, want the tracker title [%q]", got, searchPackTitle)
+	}
+
+	for _, kept := range []string{
+		searchSeasonPick,
+		"[Group] Michiko and Hatchin - 01~13 [1080p]",
+		"[Group] Michiko and Hatchin - S01 05 [1080p]",
+		"[Group] Michiko and Hatchin Season 1 [1080p]",
+		"[Group] Michiko and Hatchin 1x05 [1080p]",
+	} {
+		ix = twinIndexer(t, searchPackEntries(3080), searchPackInfo, searchPackUpstream(kept, &calls, nil), Config{NyaaTorznabURL: "set"})
+		if got, _ := serveTitles(t, ix, target); len(got) != 1 || got[0] != kept {
+			t.Errorf("tracker title naming a season or episodes served as %q, want [%q]", got, kept)
+		}
 	}
 
 	disagree := func(alID int) EntryInfo {
@@ -144,5 +205,15 @@ func TestSearchServesTheFeedTitleForATokenlessTrackerTitle(t *testing.T) {
 	ix = twinIndexer(t, searchPackEntries(3080, 3081), disagree, searchPackUpstream(searchPackTitle, &calls, nil), Config{NyaaTorznabURL: "set"})
 	if got, _ := serveTitles(t, ix, target); len(got) != 1 || got[0] != searchPackTitle {
 		t.Errorf("contested synthesized title served as %q, want the tracker title [%q]", got, searchPackTitle)
+	}
+}
+
+// TestSearchTitleIsBounded: a synthesized title over the persisted field cap
+// is never stored, so the search render serves what a reload would.
+func TestSearchTitleIsBounded(t *testing.T) {
+	torrent, info := searchPackTorrent(), searchPackInfo(0)
+	info.Title = strings.Repeat("a", maxPersistedFieldBytes)
+	if got := searchTitle(&torrent, &info); got != "" {
+		t.Errorf("searchTitle over the cap = %d bytes, want none", len(got))
 	}
 }
