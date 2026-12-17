@@ -70,20 +70,30 @@ func newUpstream(client *http.Client, log *slog.Logger, name, feed, apiKey strin
 }
 
 // search queries the Torznab endpoint with the forwarded params and returns the
-// parsed items. The Prowlarr API key is sent as the X-Api-Key header (not a
-// query param), so it never appears in a logged request URL. It returns the
 // filtered items plus the RAW parsed-item count of the response (before
 // filterDownloadURLs), so the request log line's upstream_fetched reports what
 // the upstream actually returned, not what survived the origin
 // filter.
 func (u *upstream) search(ctx context.Context, params url.Values) ([]item, int, error) {
+	items, feedURL, err := u.fetch(ctx, params, upstreamMaxAttempts)
+	if err != nil {
+		return nil, 0, err
+	}
+	return u.filterDownloadURLs(items, feedURL), len(items), nil
+}
+
+// fetch sends one Torznab query, in up to attempts tries, and returns the parsed
+// items BEFORE filterDownloadURLs, with the request URL whose origin that filter
+// checks them against. The Prowlarr API key is sent as the X-Api-Key header (not
+// a query param), so it never appears in a logged request URL.
+func (u *upstream) fetch(ctx context.Context, params url.Values, attempts int) ([]item, *url.URL, error) {
 	parsed, err := url.Parse(u.feed)
 	if err != nil {
 		// Deliberately NOT wrapped: a *url.Error echoes the raw configured URL, which
 		// may carry a username-only userinfo token (validateHTTPURL accepts one), and
 		// this error reaches httpx.Do's retry logger - the same redaction stance the
 		// StatusError path below applies (CWE-532).
-		return nil, 0, errors.New("invalid upstream feed URL")
+		return nil, nil, errors.New("invalid upstream feed URL")
 	}
 	// Merge the Torznab params into RawQuery component-wise: appending to the
 	// raw string would land them after any fragment on the configured
@@ -100,21 +110,21 @@ func (u *upstream) search(ctx context.Context, params url.Values) ([]item, int, 
 		func(ctx context.Context) ([]item, error) {
 			return u.fetchAndParse(ctx, reqURL)
 		},
-		httpx.WithMaxAttempts(upstreamMaxAttempts),
+		httpx.WithMaxAttempts(attempts),
 		httpx.WithBaseDelay(upstreamBaseDelay),
 		httpx.WithLabel("torznab "+u.name),
 		// Route the retry loop's own Debug lines through the upstream's
 		// component logger so they carry component=indexer instead of
 		// falling through to slog.Default().
 		httpx.WithLogger(u.log),
-		// Demote httpx's terminal "retries exhausted" line to Debug. BOTH callers of
-		// search publish their own WARN for the same failed query with strictly more
+		// Demote httpx's terminal "retries exhausted" line to Debug. EVERY caller of
+		// search or fetch publishes its own WARN for the same failed query with strictly more
 		// context - the harvest names the show, the query shape and the page and drives
 		// its latch state (classifyHarvestError), the request path names the upstream
-		// (query.go's fetchRaw) - so leaving httpx's verdict at Warn produced two
-		// terminal WARNs per failure, six per three-show homogeneous malformed run, and
-		// doubled the Loki volume of exactly the incident the once-per-onset cadence
-		// exists to keep readable.
+		// (query.go's fetchRaw and broadResults) - so leaving httpx's verdict at Warn
+		// produced two terminal WARNs per failure, six per three-show homogeneous
+		// malformed run, and doubled the Loki volume of exactly the incident the
+		// once-per-onset cadence exists to keep readable.
 		httpx.WithExhaustedLevel(slog.LevelDebug),
 		// The per-attempt bound is the loop's, not a context this callback derives:
 		// WithAttemptTimeout installs it AND marks its expiry retryable
@@ -122,9 +132,9 @@ func (u *upstream) search(ctx context.Context, params url.Values) ([]item, int, 
 		// caller-context rejection.
 		httpx.WithAttemptTimeout(upstreamAttemptTimeout))
 	if err != nil {
-		return nil, 0, err
+		return nil, nil, err
 	}
-	return u.filterDownloadURLs(items, parsed), len(items), nil
+	return items, parsed, nil
 }
 
 // fetchAndParse performs ONE search attempt: a single bounded HTTP fetch followed by

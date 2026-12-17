@@ -62,7 +62,6 @@ func twinIndexer(t *testing.T, entries []seadex.Entry, info EntryInfoFunc, upstr
 	return loggedTwinIndexer(t, entries, info, upstream, cfg, nil)
 }
 
-// loggedTwinIndexer is twinIndexer logging to log.
 func loggedTwinIndexer(t *testing.T, entries []seadex.Entry, info EntryInfoFunc, upstream http.HandlerFunc, cfg Config, log *slog.Logger) *Indexer {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "feed.json")
