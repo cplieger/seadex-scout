@@ -508,26 +508,48 @@ func (ix *Indexer) fetchRaw(ctx context.Context, q url.Values, scope string) (it
 		return nil, 0, true
 	}
 	if broad := broadParams(q); broad != nil {
-		raw = append(raw, ix.broadResults(ctx, u, broad, time.Since(start))...)
+		raw = append(raw, ix.broadResults(ctx, u, broad, start)...)
 	}
 	// One origin check over both pages, so the upstream's onset and recovery
 	// diagnostics see one observation per search.
 	return u.filterDownloadURLs(raw, feedURL), len(raw), false
 }
 
+// searchReplyBudget bounds a season search's second query from the search's
+// start, so the reply reaches the arr before it gives up: Sonarr and Prowlarr
+// wait 100 s for an indexer request, the .NET HttpClient default their
+// dispatcher applies to a request that sets no timeout
+// (https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Common/Http/Dispatchers/ManagedHttpDispatcher.cs#L70-L79,
+// https://github.com/Prowlarr/Prowlarr/blob/26a605e41f6156b959bc8f3ae5db4bec252106c5/src/NzbDrone.Common/Http/Dispatchers/ManagedHttpDispatcher.cs#L64-L73),
+// and their indexer searches set none. The other 10 s are left for rendering
+// and the Prowlarr hop. minBroadTime is the least of the budget a second query
+// is sent with: Prowlarr spaces Nyaa queries 2 s apart (harvestQueryInterval),
+// so with less left it could spend the time queued. With today's numbers it
+// does not bind (the query runs only after a season query of at most
+// upstreamAttemptTimeout, which leaves 30 s); it keeps a shorter budget from
+// sending queries that cannot finish. Vars so a test can shorten them.
+var (
+	searchReplyBudget = 90 * time.Second
+	minBroadTime      = 5 * time.Second
+)
+
 // broadResults sends a season search's query without the season (broadParams)
 // after the season query answered, and returns its raw results. The query is
 // optional work, so it never delays or crowds the season query: it gets one
-// attempt, and it is skipped when the season query took longer than one attempt
-// may, which leaves a busy tracker alone and keeps the two queries well inside
-// writeTimeout. Its failure costs only its own results.
-func (ix *Indexer) broadResults(ctx context.Context, u *upstream, params url.Values, seasonTook time.Duration) []item {
-	if seasonTook > upstreamAttemptTimeout {
-		ix.log.Debug("season query was slow; skipping the query without the season",
-			"upstream", u.name, "elapsed", seasonTook)
+// attempt, cut at searchReplyBudget from the search's start, and it is skipped
+// when the season query took longer than one attempt may, which leaves a busy
+// tracker alone, or when less than minBroadTime of the budget is left. Its
+// failure costs only its own results.
+func (ix *Indexer) broadResults(ctx context.Context, u *upstream, params url.Values, start time.Time) []item {
+	took := time.Since(start)
+	if took > upstreamAttemptTimeout || searchReplyBudget-took < minBroadTime {
+		ix.log.Debug("the season query left too little time; skipping the query without the season",
+			"upstream", u.name, "elapsed", took)
 		return nil
 	}
-	items, _, err := u.fetch(ctx, params, 1)
+	legCtx, cancel := context.WithDeadline(ctx, start.Add(searchReplyBudget))
+	defer cancel()
+	items, _, err := u.fetch(legCtx, params, 1)
 	if err != nil {
 		if ctx.Err() == nil {
 			ix.log.Warn("upstream query without the season failed; serving the season query's results",

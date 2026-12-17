@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/slogx/capture"
@@ -294,18 +295,58 @@ func TestSeasonSearchMergesBothQueries(t *testing.T) {
 	}
 }
 
-// TestBroadQuerySkippedAfterASlowSeasonQuery: the query without the season is
-// optional work, so it is not sent when the season query took longer than one
-// attempt may, and is sent when it took no longer.
-func TestBroadQuerySkippedAfterASlowSeasonQuery(t *testing.T) {
+// TestBroadQuerySkippedWithoutTime: the query without the season is optional
+// work, so it is not sent when the season query took longer than one attempt
+// may, nor when less than minBroadTime of the reply budget is left, and is
+// sent otherwise.
+func TestBroadQuerySkippedWithoutTime(t *testing.T) {
 	var calls atomic.Int64
 	ix := twinIndexer(t, searchPackEntries(3080), searchPackInfo, searchPackUpstream(searchPackTitle, &calls, nil), Config{NyaaTorznabURL: "set"})
 	u := upstreamForScope(ix.upstreams, upstreamNyaa)
 	broad := broadParams(mustQuery(t, "t=tvsearch&q=Michiko+and+Hatchin&season=1"))
-	if got := ix.broadResults(t.Context(), u, broad, upstreamAttemptTimeout+1); got != nil || calls.Load() != 0 {
+	if got := ix.broadResults(t.Context(), u, broad, time.Now().Add(-upstreamAttemptTimeout-time.Second)); got != nil || calls.Load() != 0 {
 		t.Errorf("after a slow season query got %d items from %d queries, want none sent", len(got), calls.Load())
 	}
-	if got := ix.broadResults(t.Context(), u, broad, upstreamAttemptTimeout); len(got) != 1 || calls.Load() != 1 {
-		t.Errorf("after a season query within one attempt got %d items from %d queries, want 1 from 1", len(got), calls.Load())
+	if got := ix.broadResults(t.Context(), u, broad, time.Now()); len(got) != 1 || calls.Load() != 1 {
+		t.Errorf("after a quick season query got %d items from %d queries, want 1 from 1", len(got), calls.Load())
+	}
+	restore := searchReplyBudget
+	searchReplyBudget = minBroadTime
+	t.Cleanup(func() { searchReplyBudget = restore })
+	if got := ix.broadResults(t.Context(), u, broad, time.Now()); got != nil || calls.Load() != 1 {
+		t.Errorf("with less than minBroadTime left got %d items from %d queries, want none sent", len(got), calls.Load()-1)
+	}
+}
+
+// TestSeasonSearchCutsTheSecondQueryAtTheReplyBudget: a second query that
+// stalls is cut when the reply budget runs out, so the season query's results
+// still reach the arr in time, and the cut is warned once.
+func TestSeasonSearchCutsTheSecondQueryAtTheReplyBudget(t *testing.T) {
+	restoreBudget, restoreMin := searchReplyBudget, minBroadTime
+	searchReplyBudget, minBroadTime = 300*time.Millisecond, 50*time.Millisecond
+	t.Cleanup(func() { searchReplyBudget, minBroadTime = restoreBudget, restoreMin })
+	stall := func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-time.After(5 * time.Second):
+		}
+		emptyFeed(w, r)
+	}
+	var broadCalls atomic.Int64
+	log, rec := capture.New()
+	ix := loggedTwinIndexer(t, searchPackEntries(3080), searchPackInfo, seasonLegUpstream(packUnder(searchSeasonPick, searchPackURL), stall, &broadCalls), Config{NyaaTorznabURL: "set"}, log)
+	began := time.Now()
+	got, body := serveTitles(t, ix, searchSeason)
+	if took := time.Since(began); took > 3*time.Second {
+		t.Errorf("season search took %v with a stalled second query, want it cut at the 300ms budget", took)
+	}
+	if !slices.Equal(got, []string{searchSeasonPick}) || strings.Contains(body, "<error") {
+		t.Errorf("season search = %q, want the season query's result and no error\n%s", got, body)
+	}
+	if n := broadCalls.Load(); n != 1 {
+		t.Errorf("query without the season sent %d times, want 1", n)
+	}
+	if n := rec.CountExact(broadFailedMsg); n != 1 {
+		t.Errorf("warned %d times that the query without the season was cut, want 1", n)
 	}
 }
