@@ -457,14 +457,12 @@ func (ix *Indexer) feedFor(scope string, class requester) []item {
 }
 
 // fetchRaw queries the scope's upstream with the request's params and returns
-// the raw results before any curation filtering, the RAW parsed-item count of the
-// upstream pages (counted BEFORE the download-URL origin filter, so a gap is that
-// filter dropping items), plus whether the query was a total upstream failure. On
-// failed=true search builds a torznabFault so serve renders a Torznab <error>
-// instead of a fake-empty 200 feed. A first-page season search adds the results
-// of its query without the season (broadResults). Returns nil,0,false when no
-// upstream is configured for the scope (a standing misconfiguration) or when the
-// caller cancelled the request.
+// the origin-checked results before any curation filtering, the parsed-item
+// count of the upstream pages before that check, and whether the query failed
+// outright, which search answers with a torznabFault rather than an empty feed.
+// A first-page season search adds its query without the season (broadResults).
+// It returns nil, 0, false when the scope has no upstream or the caller
+// cancelled the request.
 func (ix *Indexer) fetchRaw(ctx context.Context, q url.Values, scope string) (items []item, fetched int, failed bool) {
 	// upstreams is wired once in New, before any request can arrive, and never
 	// mutated, so it needs no synchronization; the snapshot lives behind its cache.
@@ -515,19 +513,14 @@ func (ix *Indexer) fetchRaw(ctx context.Context, q url.Values, scope string) (it
 	return u.filterDownloadURLs(raw, feedURL), len(raw), false
 }
 
-// searchReplyBudget bounds a season search's second query from the search's
-// start, so the reply reaches the arr before it gives up: Sonarr and Prowlarr
-// wait 100 s for an indexer request, the .NET HttpClient default their
-// dispatcher applies to a request that sets no timeout
-// (https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Common/Http/Dispatchers/ManagedHttpDispatcher.cs#L70-L79,
+// searchReplyBudget is the deadline of a season search's second query, from the
+// start of its first. Sonarr and Prowlarr give an indexer request that sets no
+// timeout 100 s (https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Common/Http/Dispatchers/ManagedHttpDispatcher.cs#L70-L79,
 // https://github.com/Prowlarr/Prowlarr/blob/26a605e41f6156b959bc8f3ae5db4bec252106c5/src/NzbDrone.Common/Http/Dispatchers/ManagedHttpDispatcher.cs#L64-L73),
-// and their indexer searches set none. The other 10 s are left for rendering
-// and the Prowlarr hop. minBroadTime is the least of the budget a second query
-// is sent with: Prowlarr spaces Nyaa queries 2 s apart (harvestQueryInterval),
-// so with less left it could spend the time queued. With today's numbers it
-// does not bind (the query runs only after a season query of at most
-// upstreamAttemptTimeout, which leaves 30 s); it keeps a shorter budget from
-// sending queries that cannot finish. Vars so a test can shorten them.
+// and their indexer searches set none; 10 s are left for rendering and the
+// Prowlarr hop. minBroadTime is the least time left a second query is sent
+// with, since Prowlarr spaces Nyaa queries 2 s apart (harvestQueryInterval).
+// Vars so a test can shorten them.
 var (
 	searchReplyBudget = 90 * time.Second
 	minBroadTime      = 5 * time.Second
@@ -543,7 +536,7 @@ var (
 func (ix *Indexer) broadResults(ctx context.Context, u *upstream, params url.Values, start time.Time) []item {
 	took := time.Since(start)
 	if took > upstreamAttemptTimeout || searchReplyBudget-took < minBroadTime {
-		ix.log.Debug("the season query left too little time; skipping the query without the season",
+		ix.log.Debug("skipping the query without the season after a slow season query",
 			"upstream", u.name, "elapsed", took)
 		return nil
 	}

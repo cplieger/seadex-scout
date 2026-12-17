@@ -420,14 +420,14 @@ func TestServePlaceholderRearmsAfterTheJournalExpires(t *testing.T) {
 	}
 }
 
-// TestServePlaceholderUnderConcurrentReload races feed requests against a reload
-// clock that flips the journal between empty and populated. Every response must
-// come from ONE generation of the snapshot: the lone placeholder, or real items
-// with no placeholder. An empty response or a mixed one means the decision read
-// the journal twice. Each generation is first served on its own, so the race
-// runs between two snapshots the feed is known to answer; the requests then run
-// for as long as a fixed number of reloads does, so the two overlap on any
-// scheduler, one CPU included.
+// TestServePlaceholderUnderConcurrentReload is a stress test: feed requests run
+// against a reload clock that flips the journal between empty and populated.
+// Every response must come from ONE generation of the snapshot: the lone
+// placeholder, or real items with no placeholder. An empty response or a mixed
+// one means the decision read the journal twice. Each generation is first
+// served on its own; the stress phase then checks every response it observes
+// while a fixed number of reloads run, and how much they overlap is up to the
+// scheduler.
 func TestServePlaceholderUnderConcurrentReload(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "feed.json")

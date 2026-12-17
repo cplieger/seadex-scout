@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -112,15 +111,17 @@ func emptyFeed(w http.ResponseWriter, _ *http.Request) {
 }
 
 // TestSearchTermsWithoutQueryTextAreNotTheFeed: a request carrying an id,
-// a season, an episode or a year but no query text is a search the caps do
-// not offer, so it gets no feed items and queries no tracker; the RSS check
-// itself still gets the feed.
+// a season, an episode or a year but no query text, a special asked by id and
+// episode included, is a search the caps do not offer, so it gets no feed
+// items and queries no tracker; the RSS check itself still gets the journaled
+// release.
 func TestSearchTermsWithoutQueryTextAreNotTheFeed(t *testing.T) {
 	var calls atomic.Int64
 	ix := twinIndexer(t, searchPackEntries(3080), searchPackInfo, searchPackUpstream(searchPackTitle, &calls, nil), Config{NyaaTorznabURL: "set"})
 	for _, target := range []string{
 		"/nyaa?t=tvsearch&tvdbid=83475&apikey=k",
 		"/nyaa?t=tvsearch&tvdbid=83475&season=1&apikey=k",
+		"/nyaa?t=tvsearch&tvdbid=83475&season=00&ep=4&apikey=k",
 		"/nyaa?t=tvsearch&season=1&apikey=k",
 		"/nyaa?t=search&ep=5&apikey=k",
 		"/nyaa?t=movie&imdbid=tt0000001&apikey=k",
@@ -133,8 +134,10 @@ func TestSearchTermsWithoutQueryTextAreNotTheFeed(t *testing.T) {
 	if n := calls.Load(); n != 0 {
 		t.Errorf("tracker queried %d times, want 0", n)
 	}
-	if got, _ := serveTitles(t, ix, "/nyaa?t=tvsearch&cat=5070&apikey=k"); len(got) != 1 {
-		t.Errorf("RSS check = %q, want the one journaled release", got)
+	_, body := serveTitles(t, ix, "/nyaa?t=tvsearch&cat=5070&apikey=k")
+	items, err := parseTorznab([]byte(body))
+	if err != nil || len(items) != 1 || items[0].GUID != searchPackURL {
+		t.Errorf("RSS check = %d items (%v), want the journaled release %s:\n%s", len(items), err, searchPackURL, body)
 	}
 }
 
@@ -168,7 +171,7 @@ func TestSeasonSearchAlsoQueriesWithoutTheSeason(t *testing.T) {
 	queries := make(chan url.Values, 8)
 	ix := twinIndexer(t, searchPackEntries(3080), searchPackInfo, searchPackUpstream(searchPackTitle, &calls, queries), Config{NyaaTorznabURL: "set"})
 	forwarded := func(pairs ...string) url.Values {
-		v := url.Values{"t": {"tvsearch"}, "q": {"Michiko and Hatchin"}, "cat": {"5070"}, "limit": {strconv.Itoa(maxItems)}}
+		v := url.Values{"t": {"tvsearch"}, "q": {"Michiko and Hatchin"}, "cat": {"5070"}, "limit": {"1000"}}
 		for i := 0; i+1 < len(pairs); i += 2 {
 			v.Set(pairs[i], pairs[i+1])
 		}

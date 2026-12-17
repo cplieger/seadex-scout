@@ -70,16 +70,13 @@ func newUpstream(client *http.Client, log *slog.Logger, name, feed, apiKey strin
 }
 
 // search queries the Torznab endpoint with the forwarded params and returns the
-// filtered items plus the RAW parsed-item count of the response (before
-// filterDownloadURLs), so the request log line's upstream_fetched reports what
-// the upstream actually returned, not what survived the origin
-// filter.
-func (u *upstream) search(ctx context.Context, params url.Values) ([]item, int, error) {
+// items that pass filterDownloadURLs' origin check.
+func (u *upstream) search(ctx context.Context, params url.Values) ([]item, error) {
 	items, feedURL, err := u.fetch(ctx, params, upstreamMaxAttempts)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
-	return u.filterDownloadURLs(items, feedURL), len(items), nil
+	return u.filterDownloadURLs(items, feedURL), nil
 }
 
 // fetch sends one Torznab query, in up to attempts tries, and returns the parsed
@@ -117,14 +114,10 @@ func (u *upstream) fetch(ctx context.Context, params url.Values, attempts int) (
 		// component logger so they carry component=indexer instead of
 		// falling through to slog.Default().
 		httpx.WithLogger(u.log),
-		// Demote httpx's terminal "retries exhausted" line to Debug. EVERY caller of
-		// search or fetch publishes its own WARN for the same failed query with strictly more
-		// context - the harvest names the show, the query shape and the page and drives
-		// its latch state (classifyHarvestError), the request path names the upstream
-		// (query.go's fetchRaw and broadResults) - so leaving httpx's verdict at Warn
-		// produced two terminal WARNs per failure, six per three-show homogeneous
-		// malformed run, and doubled the Loki volume of exactly the incident the
-		// once-per-onset cadence exists to keep readable.
+		// Demote httpx's terminal "retries exhausted" line to Debug: the callers
+		// (classifyHarvestError, fetchRaw, broadResults) report a failed query with
+		// more context, at the level its cause takes, so httpx's own WARN doubled
+		// the terminal lines of every failure.
 		httpx.WithExhaustedLevel(slog.LevelDebug),
 		// The per-attempt bound is the loop's, not a context this callback derives:
 		// WithAttemptTimeout installs it AND marks its expiry retryable
