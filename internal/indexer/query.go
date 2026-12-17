@@ -508,7 +508,7 @@ func (ix *Indexer) fetchRaw(ctx context.Context, params url.Values, scope string
 			// Caller (the arr) went away or its request deadline fired; not an upstream
 			// fault - a Prowlarr client timeout leaves ctx.Err() nil and should warn.
 			ix.log.Debug("upstream query abandoned by the caller; returning empty",
-				"upstream", u.name, "scope", scope, "season", params.Get("season"))
+				"upstream", u.name, "scope", scope, "season", logParam(params.Get("season")))
 			return nil, 0, false
 		}
 		// The credentials class is ERROR here for the same reason as on the harvest
@@ -519,10 +519,10 @@ func (ix *Indexer) fetchRaw(ctx context.Context, params url.Values, scope string
 			ix.log.Error("upstream rejected the credentials; searches will keep failing until an operator fixes it, "+
 				"and an arr counts these failures toward disabling this indexer (RSS included) - "+
 				"check indexer.prowlarr_api_key and the per-tracker Torznab URL",
-				"upstream", u.name, "season", params.Get("season"), "error", err)
+				"upstream", u.name, "season", logParam(params.Get("season")), "error", err)
 			return nil, 0, true
 		}
-		ix.log.Warn("upstream query failed", "upstream", u.name, "season", params.Get("season"), "error", err)
+		ix.log.Warn("upstream query failed", "upstream", u.name, "season", logParam(params.Get("season")), "error", err)
 		return nil, 0, true
 	}
 	return items, fetched, false

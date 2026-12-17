@@ -46,3 +46,37 @@ func TestDerivedTitle_preservesSingleEpisodesAndCollapsesPacksProperty(t *testin
 		}
 	})
 }
+
+// TestCorrectedTitle_splicesTheEpisodeIntoAWholeSeasonTitleProperty pins the
+// success side of correctedTitle with expectations built apart from the
+// reader: every generated title is one Sonarr's parser at 7ccafd3a reads as a
+// whole season, and every corrected title one it reads as exactly the marker's
+// episode (both domains checked against that parser for seasons 1 and 12 and
+// episodes 7 and 123). A single-episode marker of the title's season must turn
+// the season token into that episode token and leave every other byte as it was.
+func TestCorrectedTitle_splicesTheEpisodeIntoAWholeSeasonTitleProperty(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		season := rapid.IntRange(1, 99).Draw(t, "season")
+		episode := rapid.IntRange(1, 999).Draw(t, "episode")
+		var head, tail string
+		if rapid.Bool().Draw(t, "dotted") {
+			head = "Show.Name."
+			tail = rapid.SampledFrom([]string{"", ".1080p.BluRay.x264-GRP", ".1080p.WEB-DL.AAC2.0.H.264-VARYG"}).Draw(t, "tail")
+		} else {
+			head = rapid.SampledFrom([]string{"", "[Grp] "}).Draw(t, "group") +
+				rapid.SampledFrom([]string{"Show", "Michiko and Hatchin", "Attack on Titan", "\u9032\u6483\u306e\u5de8\u4eba", "Re:Zero kara Hajimeru Isekai Seikatsu"}).Draw(t, "show") +
+				rapid.SampledFrom([]string{" ", " - "}).Draw(t, "separator")
+			tail = rapid.SampledFrom([]string{"", " [1080p]", " 1080p BluRay Dual Audio [hchcsen]", " (BD 1080p x265 FLAC)", " [1080p][x265]-GRP"}).Draw(t, "tail")
+		}
+		title := fmt.Sprintf("%sS%02d%s", head, season, tail)
+		marker := fmt.Sprintf("S%02dE%02d", season, episode)
+		got, ok := correctedTitle(title, payload.ReadTitle(title), marker)
+		if want := head + marker + tail; !ok || got != want {
+			t.Fatalf("correctedTitle(%q, %q) = (%q, %v), want (%q, true)", title, marker, got, ok, want)
+		}
+		want := payload.Placement{Kind: payload.TitleEpisodes, Season: season, LastSeason: season, First: episode, Last: episode}
+		if read := payload.ReadTitle(got).Placement; read != want {
+			t.Fatalf("ReadTitle(%q) = %+v, want %+v", got, read, want)
+		}
+	})
+}
