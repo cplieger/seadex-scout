@@ -137,9 +137,11 @@ When a Prowlarr Torznab URL is configured, the daemon serves a [Torznab](https:/
 
 The feed handles its two kinds of request in two ways. A search, the automatic or interactive kind that carries a query, is passed to Prowlarr's Nyaa and AnimeBytes Torznab endpoints and filtered to what SeaDex lists. Its download links are Prowlarr's own, so no tracker passkey is needed for it.
 
-The periodic RSS check carries no query. For it, the feed builds the SeaDex list itself. It titles each item from SeaDex's own file names, with a public Nyaa `.torrent` link or an AnimeBytes link built from your `ab_passkey`.
+The periodic RSS check carries no query. For it, the feed builds the SeaDex list itself. It titles each item from SeaDex's own file names, with a public Nyaa `.torrent` link or an AnimeBytes link built from your `ab_passkey`. A request with no query text but with a season, an episode or an id such as `tvdbid` is not the RSS check. The feed offers no id search, so it answers such a request with no items.
 
-If every upstream query fails, a search answers with a Torznab error rather than an empty result. Sonarr and Radarr then record a failed search instead of concluding there were no results.
+A search for a whole season goes to Prowlarr twice at once: as asked, and without the season. That is a search for the first result page with query text, a season of 1 or more and no episode. A tracker query with a season finds only titles that spell it, and many SeaDex packs name none. Sonarr keeps the results whose titles match. Any other search that reaches Prowlarr, such as a later result page, sends its one query as asked.
+
+If the upstream query fails and the search has nothing else to return, it answers with a Torznab error rather than an empty result. For a season search, that is the query with the season. Sonarr and Radarr then record a failed search instead of concluding there were no results.
 
 ### Season searches only
 

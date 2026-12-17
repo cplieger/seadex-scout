@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -58,6 +59,12 @@ func twinFixtureIndexer(t *testing.T, entries []seadex.Entry, body string, cfg C
 
 func twinIndexer(t *testing.T, entries []seadex.Entry, info EntryInfoFunc, upstream http.HandlerFunc, cfg Config) *Indexer {
 	t.Helper()
+	return loggedTwinIndexer(t, entries, info, upstream, cfg, nil)
+}
+
+// loggedTwinIndexer is twinIndexer logging to log.
+func loggedTwinIndexer(t *testing.T, entries []seadex.Entry, info EntryInfoFunc, upstream http.HandlerFunc, cfg Config, log *slog.Logger) *Indexer {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
 	if err := newTestWriter(path, cfg.ABPasskey, cfg.ABTorznabURL != "").Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
@@ -72,7 +79,7 @@ func twinIndexer(t *testing.T, entries []seadex.Entry, info EntryInfoFunc, upstr
 	if cfg.ABTorznabURL != "" {
 		cfg.ABTorznabURL = srv.URL
 	}
-	return warmedIndexer(&cfg, nil, srv.Client())
+	return warmedIndexer(&cfg, log, srv.Client())
 }
 
 const emptyUpstreamFeed = `<?xml version="1.0" encoding="UTF-8"?>

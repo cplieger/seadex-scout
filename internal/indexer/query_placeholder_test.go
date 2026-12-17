@@ -424,7 +424,9 @@ func TestServePlaceholderRearmsAfterTheJournalExpires(t *testing.T) {
 // clock that flips the journal between empty and populated. Every response must
 // come from ONE generation of the snapshot: the lone placeholder, or real items
 // with no placeholder. An empty response or a mixed one means the decision read
-// the journal twice.
+// the journal twice. Requests go on until both generations were served (at
+// least 200 each), because the scheduler can leave the reload goroutine idle
+// through a fixed batch, as on one CPU.
 func TestServePlaceholderUnderConcurrentReload(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "feed.json")
@@ -474,9 +476,10 @@ func TestServePlaceholderUnderConcurrentReload(t *testing.T) {
 
 	var requests sync.WaitGroup
 	var placeholders, reals atomic.Bool
+	const minRequests, maxRequests = 200, 20000
 	for g := range 8 {
 		requests.Go(func() {
-			for r := range 200 {
+			for r := 0; r < maxRequests && (r < minRequests || !placeholders.Load() || !reals.Load()); r++ {
 				body, code := serveRaw(ix, "/nyaa", sonarrTestQuery)
 				var feed servarrFeed
 				if code != http.StatusOK || xml.Unmarshal([]byte(body), &feed) != nil {
