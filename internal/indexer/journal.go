@@ -214,7 +214,7 @@ func (v tvdbVote) resolve() int {
 // accumulator on a persisted item would make a carried-verbatim item and a
 // re-rendered one compare unequal over state the wire does not carry.
 type renderedItem struct {
-	twin      twinVote
+	twin      titleVote
 	item      journalItem
 	vote      tvdbVote
 	noPasskey bool
@@ -349,9 +349,9 @@ type hashLookup func(hash string) []curatedRef
 // All of them see the union of the KEY's occurrences and those sharing only its
 // bare HASH. Without it each fold oscillates between pass kinds, since a
 // reconcile's evidence is key-grouped while a tick adds hash-or-key priors.
-func foldRefs(it *journalItem, refs []curatedRef, hashRefs hashLookup, infoFor EntryInfoFunc) (tvdbVote, twinVote) {
+func foldRefs(it *journalItem, refs []curatedRef, hashRefs hashLookup, infoFor EntryInfoFunc) (tvdbVote, titleVote) {
 	var vote tvdbVote
-	var twin twinVote
+	var twin titleVote
 	for _, ref := range holdersOf(it, refs, hashRefs) {
 		if ref.torrent.IsBest {
 			it.DownloadVolumeFactor = dvfBest
@@ -380,7 +380,7 @@ func foldHolderCategories(it *journalItem, info *EntryInfo) {
 // stampTwin collapses the Sonarr item vote onto the item, once, after every holder
 // - the pass's own and the carried unevaluated owners - has been seen, and after
 // the item's GUID is final (the twin GUID derives from it).
-func stampTwin(it *journalItem, twin twinVote) {
+func stampTwin(it *journalItem, twin titleVote) {
 	if title := twin.resolve(); title != "" {
 		it.SonarrTitle = title
 		it.SonarrGUID = twinGUID(it.GUID)
@@ -555,7 +555,7 @@ func (p *journalPass) carryStoredItem(it *journalItem) (journalItem, bool) {
 // applyStoredOrder judges a stored render under a non-aired order: that of the
 // series the current EntryInfo of the entry whose title it carries names, or
 // that of the series its stored TvdbID names, since the entry's mapping may
-// have moved since the render. Every holder twins identically (twinVote), so
+// have moved since the render. Every holder twins identically (titleVote), so
 // that series is the twin's too. The twin goes; so does an item whose title is
 // not a film's by its stored NonFilm or the entry's current KindSeries, since
 // the title may hold a TheTVDB season and cannot be re-rendered. KindUnknown
@@ -756,7 +756,7 @@ func (p *journalPass) newJournalItem(key string) (journalItem, bool) {
 // carryUnevaluatedVotes completes a partially-authorized render by carrying the
 // votes of the owners this pass did NOT evaluate, read from the previous
 // snapshot's ownership fact.
-func (p *journalPass) carryUnevaluatedVotes(it *journalItem, vote *tvdbVote, twin *twinVote) {
+func (p *journalPass) carryUnevaluatedVotes(it *journalItem, vote *tvdbVote, twin *titleVote) {
 	if len(p.prior) == 0 {
 		return
 	}
@@ -785,7 +785,7 @@ func (p *journalPass) carryUnevaluatedVotes(it *journalItem, vote *tvdbVote, twi
 // the same folds foldRefs applies across the occurrences the pass does hold. An
 // unevaluated owner has no torrent in hand, so its twin title is the one its
 // ownership record stored (ownedRelease.SonarrTitle).
-func (p *journalPass) carryOwnerVote(it *journalItem, owner string, releases []ownedRelease, vote *tvdbVote, twin *twinVote) bool {
+func (p *journalPass) carryOwnerVote(it *journalItem, owner string, releases []ownedRelease, vote *tvdbVote, twin *titleVote) bool {
 	owned := priorOwnerVote(releases, it.Key, it.InfoHash)
 	if len(owned) == 0 {
 		return false
