@@ -59,10 +59,10 @@ func TestSynthesizeTitleCarriesPayloadRevision(t *testing.T) {
 			"Show S01 1080p BluRay [Grp]",
 		},
 		{
-			"single v2 episode already reads v2",
+			"single v2 episode: the token is written without the version, which the revision token carries",
 			seadex.Torrent{ReleaseGroup: "Grp", Files: []seadex.File{{Name: "[Grp] Show - S01E05v2 (BD 1080p).mkv", Length: 1 << 30}}},
 			EntryInfo{Title: "Show", Season: 1, SeasonKnown: true},
-			"Show S01E05V2 1080p BluRay [Grp]",
+			"Show S01E05 [v2] 1080p BluRay [Grp]",
 		},
 		{
 			"repack film",

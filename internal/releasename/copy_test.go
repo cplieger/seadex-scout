@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"testing"
 )
@@ -25,9 +26,12 @@ type copyFile struct {
 	SHA256 string `json:"sha256"`
 }
 
+// fullCommit is a full git commit id.
+var fullCommit = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
 // TestTheReaderIsAnUnchangedCopy: episode/ holds exactly the files
-// COPY.json lists, each byte-identical to the arrapi commit it names, so an
-// edit, a missing file or an unlisted one fails here.
+// COPY.json lists, each with the sha256 it lists, so an edit, a missing
+// file or an unlisted one fails here.
 func TestTheReaderIsAnUnchangedCopy(t *testing.T) {
 	raw, err := os.ReadFile("COPY.json")
 	if err != nil {
@@ -39,7 +43,7 @@ func TestTheReaderIsAnUnchangedCopy(t *testing.T) {
 	if err := dec.Decode(&m); err != nil {
 		t.Fatalf("COPY.json: %v", err)
 	}
-	if m.Module != "github.com/cplieger/arrapi/v4" || m.From != "releasename/upstream/episode" || len(m.Commit) != 40 {
+	if m.Module != "github.com/cplieger/arrapi/v4" || m.From != "releasename/upstream/episode" || !fullCommit.MatchString(m.Commit) {
 		t.Errorf("COPY.json names %s %s at %q, want arrapi/v4 releasename/upstream/episode at a full commit", m.Module, m.From, m.Commit)
 	}
 	entries, err := os.ReadDir("episode")

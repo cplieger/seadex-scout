@@ -1,83 +1,296 @@
 package indexer
 
-import "testing"
+import (
+	"testing"
 
-// TestWantedOf: the census markers name their placement, and renderToken
-// writes it back in the one canonical form; a form it cannot write names
-// none.
-func TestWantedOf(t *testing.T) {
+	"github.com/cplieger/seadex-scout/internal/seadex"
+)
+
+// tokenFor is the token a series title for t carries: renderToken of
+// wantedPlacement, or "" when it pins none.
+func tokenFor(t *seadex.Torrent, meta *EntryInfo) string {
+	w, ok := wantedPlacement(t, meta)
+	if !ok {
+		return ""
+	}
+	return renderToken(w)
+}
+
+// TestRenderToken: the one token writer's forms, and no token for a
+// placement Sonarr's rules do not read back as written.
+func TestRenderToken(t *testing.T) {
 	tests := []struct {
-		marker string
-		token  string
-		want   wanted
-		ok     bool
+		name string
+		want string
+		w    wanted
 	}{
-		{"S01", "S01", wanted{kind: wantSeason, season: 1}, true},
-		{"S1", "S01", wanted{kind: wantSeason, season: 1}, true},
-		{"S01E05", "S01E05", wanted{kind: wantEpisodes, season: 1, first: 5, last: 5}, true},
-		{"S00E07", "S00E07", wanted{kind: wantEpisodes, season: 0, first: 7, last: 7}, true},
-		{"S01E05V2", "S01E05", wanted{kind: wantEpisodes, season: 1, first: 5, last: 5}, true},
-		{"S01E05-E06", "S01E05-E06", wanted{kind: wantEpisodes, season: 1, first: 5, last: 6}, true},
-		{"S01E05-06", "S01E05-E06", wanted{kind: wantEpisodes, season: 1, first: 5, last: 6}, true},
-		{"- 05", "- 05", wanted{kind: wantAbsolute, first: 5, last: 5}, true},
-		{"- 123v2", "- 123", wanted{kind: wantAbsolute, first: 123, last: 123}, true},
-		{"- 1234", "", wanted{}, false},
-		{"S01E06-E05", "", wanted{}, false},
-		{"", "", wanted{}, false},
-		{"S01 extra", "", wanted{}, false},
+		{"a season", "S01", wanted{kind: wantSeason, season: 1}},
+		{"the specials", "S00", wanted{kind: wantSeason}},
+		{"a year season", "S2024", wanted{kind: wantSeason, season: 2024}},
+		{"one episode", "S01E05", wanted{kind: wantEpisodes, season: 1, first: 5, last: 5}},
+		{"an episode range", "S01E05-E06", wanted{kind: wantEpisodes, season: 1, first: 5, last: 6}},
+		{"a specials episode", "S00E07", wanted{kind: wantEpisodes, first: 7, last: 7}},
+		{"an absolute number", "- 05", wanted{kind: wantAbsolute, first: 5, last: 5}},
+		{"a three-digit absolute number", "- 123", wanted{kind: wantAbsolute, first: 123, last: 123}},
+		{"an absolute number from 1000", "", wanted{kind: wantAbsolute, first: 1000, last: 1000}},
+		{"an absolute range", "", wanted{kind: wantAbsolute, first: 5, last: 6}},
+		{"a backwards range", "", wanted{kind: wantEpisodes, season: 1, first: 6, last: 5}},
+		{"episode 0", "", wanted{kind: wantEpisodes, season: 1}},
+		{"a negative season", "", wanted{kind: wantSeason, season: -1}},
+		{"no kind", "", wanted{season: 1, first: 5, last: 5}},
 	}
 	for _, tt := range tests {
-		t.Run(tt.marker, func(t *testing.T) {
-			got, ok := wantedOf(tt.marker)
-			if got != tt.want || ok != tt.ok {
-				t.Errorf("wantedOf(%q) = %+v, %v, want %+v, %v", tt.marker, got, ok, tt.want, tt.ok)
+		t.Run(tt.name, func(t *testing.T) {
+			if got := renderToken(tt.w); got != tt.want {
+				t.Errorf("renderToken(%+v) = %q, want %q", tt.w, got, tt.want)
 			}
-			if tok := renderToken(got); ok && tok != tt.token {
-				t.Errorf("renderToken(%+v) = %q, want %q", got, tok, tt.token)
+		})
+	}
+}
+
+// TestWantedPlacement: the placement comes from the census's numbers and the
+// entry's resolved season, a year season included, never from a token read
+// back.
+func TestWantedPlacement(t *testing.T) {
+	single := func(name string) *seadex.Torrent { return &seadex.Torrent{Files: []seadex.File{{Name: name}}} }
+	pack := &seadex.Torrent{Files: []seadex.File{{Name: "Show - S01E01 [G].mkv"}, {Name: "Show - S01E02 [G].mkv"}}}
+	tests := []struct {
+		t    *seadex.Torrent
+		meta EntryInfo
+		name string
+		want wanted
+		ok   bool
+	}{
+		{
+			name: "a pack under a resolved year season", t: pack, meta: EntryInfo{Season: 2024, SeasonKnown: true},
+			want: wanted{kind: wantSeason, season: 2024}, ok: true,
+		},
+		{
+			name: "an episode under a resolved year season", t: single("Show - S01E05 [G].mkv"), meta: EntryInfo{Season: 2024, SeasonKnown: true},
+			want: wanted{kind: wantEpisodes, season: 2024, first: 5, last: 5}, ok: true,
+		},
+		{name: "a pack by its files' season", t: pack, want: wanted{kind: wantSeason, season: 1}, ok: true},
+		{
+			name: "an episode's version suffix", t: single("Show - S01E05v2 [G].mkv"),
+			want: wanted{kind: wantEpisodes, season: 1, first: 5, last: 5}, ok: true,
+		},
+		{
+			name: "an E-less range", t: single("Show - S01E05-06 [G].mkv"),
+			want: wanted{kind: wantEpisodes, season: 1, first: 5, last: 6}, ok: true,
+		},
+		{name: "an absolute number", t: single("Show - 05 [G].mkv"), want: wanted{kind: wantAbsolute, first: 5, last: 5}, ok: true},
+		{
+			name: "an absolute number under resolved season 0", t: single("Show - 05 [G].mkv"), meta: EntryInfo{SeasonKnown: true},
+			want: wanted{kind: wantEpisodes, first: 5, last: 5}, ok: true,
+		},
+		{name: "an absolute number from 1000", t: single("Show - 1234 [G].mkv")},
+		{name: "episode 0", t: single("Show - S01E00 [G].mkv")},
+		{name: "a backwards range", t: single("Show - S01E06-05 [G].mkv")},
+		{name: "no episode token", t: single("Show Movie [G].mkv")},
+		{name: "no files", t: &seadex.Torrent{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := wantedPlacement(tt.t, &tt.meta)
+			if got != tt.want || ok != tt.ok {
+				t.Errorf("wantedPlacement = %+v, %v, want %+v, %v", got, ok, tt.want, tt.ok)
 			}
 		})
 	}
 }
 
 // TestPlacedAs: a written title passes only when both Sonarr lines read
-// exactly the placement it was built for, its token where it was written,
-// after the series it names.
+// exactly what its writer expects: the placement it was built for, its
+// numbers where the writer put them, after the series it names. Each
+// writer's shape is a case: a title headed by the show (the synthesized
+// title and the twin), and an edit of a name whose series stays where the
+// name has it (a derived title, a corrected or revised one).
 func TestPlacedAs(t *testing.T) {
-	keys := func(show string) [2]string {
-		t.Helper()
-		k, ok := showKeys(show)
-		if !ok {
-			t.Fatalf("showKeys(%q) refused", show)
+	headed := func(show string, w wanted, at int) func(*testing.T) (expect, bool) {
+		return func(t *testing.T) (expect, bool) {
+			keys, ok := showKeys(show)
+			if !ok {
+				t.Fatalf("showKeys(%q) refused", show)
+			}
+			return headedBy(keys, w, at), true
 		}
-		return k
+	}
+	edited := func(orig string, w wanted, start, end int) func(*testing.T) (expect, bool) {
+		return func(t *testing.T) (expect, bool) {
+			r := readTitle(t.Context(), orig)
+			return editOf(&r, w, start, end)
+		}
 	}
 	season1 := wanted{kind: wantSeason, season: 1}
+	episode5 := wanted{kind: wantEpisodes, season: 1, first: 5, last: 5}
 	tests := []struct {
-		name, title, show string
-		w                 wanted
-		at                int
-		want              bool
+		expect      func(*testing.T) (expect, bool)
+		name, title string
+		want        bool
 	}{
-		{"a whole season", "Show S01 1080p BluRay [Grp]", "Show", season1, 5, true},
-		{"another series", "Show S01 1080p BluRay [Grp]", "Other Show", season1, 5, false},
-		{"another season", "Show S01 1080p BluRay [Grp]", "Show", wanted{kind: wantSeason, season: 2}, 5, false},
-		{"the token elsewhere", "Show S01 1080p BluRay [Grp]", "Show", season1, 6, false},
-		{"a number in the show title", "Mob Psycho 100 S01 1080p [Grp]", "Mob Psycho 100", season1, 15, true},
-		{"one episode", "Show S01E05 1080p [Grp]", "Show", wanted{kind: wantEpisodes, season: 1, first: 5, last: 5}, 5, true},
-		{"an absolute number", "Show - 05 1080p [Grp]", "Show", wanted{kind: wantAbsolute, first: 5, last: 5}, 5, true},
-		{"rows 1917 and 2478: the series key drops the period", "The Disastrous Life of Saiki K. S00E02 1080p WEB-DL [G]",
-			"The Disastrous Life of Saiki K.", wanted{kind: wantEpisodes, season: 0, first: 2, last: 2}, 32, true},
-		{"row 2041: a possible special", "Show S02E00 Cut - S01 (1080p)", "Show", wanted{kind: wantEpisodes, season: 2}, 5, false},
-		{"a season's extras", "Show S01 1080p EXTRAS", "Show", season1, 5, false},
-		{"a second token after the first", "Show S01 x] S02E05 [y 1080p", "Show", season1, 5, false},
+		{headed("Show", season1, 5), "a whole season", "Show S01 1080p BluRay [Grp]", true},
+		{headed("Show", wanted{kind: wantSeason, season: 2024}, 5), "a year season", "Show S2024 1080p [Grp]", true},
+		{headed("Show", wanted{kind: wantEpisodes, season: 2024, first: 5, last: 5}, 5), "a year season's episode", "Show S2024E05 1080p [Grp]", true},
+		{headed("Other Show", season1, 5), "another series", "Show S01 1080p BluRay [Grp]", false},
+		{headed("Show", wanted{kind: wantSeason, season: 2}, 5), "another season", "Show S01 1080p BluRay [Grp]", false},
+		{headed("Show", season1, 6), "the token elsewhere", "Show S01 1080p BluRay [Grp]", false},
+		{headed("Mob Psycho 100", season1, 15), "a number in the show title", "Mob Psycho 100 S01 1080p [Grp]", true},
+		{headed("Show", episode5, 5), "one episode", "Show S01E05 1080p [Grp]", true},
+		{headed("Show", wanted{kind: wantEpisodes, season: 1, first: 5, last: 6}, 5), "an episode range", "Show S01E05-E06 1080p [Grp]", true},
+		{headed("Show", wanted{kind: wantAbsolute, first: 5, last: 5}, 5), "an absolute number", "Show - 05 1080p [Grp]", true},
+		{headed("Show", episode5, 5), "the revision token after the token", "Show S01E05 [v2] 1080p [Grp]", true},
+		{headed("Show", wanted{kind: wantEpisodes, season: 2}, 5), "row 2041: a possible special", "Show S02E00 Cut - S01 (1080p)", false},
+		{headed("Show", season1, 5), "a season's extras", "Show S01 1080p EXTRAS", false},
+		{headed("Show", episode5, 5), "a split episode", "Show S01E05a 1080p [Grp]", false},
+		{headed("Show", season1, 5), "a second token after the first", "Show S01 x] S02E05 [y 1080p", false},
+		{headed("Show", episode5, 5), "a second token another rule reads", "Show S01E05 1080p [S02E05]", false},
+		{headed("Show", season1, 5), "read by one line only", "Show S01 1440p [Grp]", false},
+		{
+			headed("The Disastrous Life of Saiki K.", wanted{kind: wantEpisodes, first: 2, last: 2}, 32),
+			"a twin, rows 1917 and 2478: the series key drops the period", "The Disastrous Life of Saiki K. S00E02 1080p WEB-DL [G]", true,
+		},
+		{edited("[Grp] Show - S01E05 [1080p]", season1, 13, 16), "a derived pack's season after a group prefix", "[Grp] Show - S01 [1080p]", true},
+		{edited("[Grp] Show - S01E05v2 [1080p]", episode5, 13, 19), "a derived episode with its version suffix", "[Grp] Show - S01E05v2 [1080p]", true},
+		{
+			edited("[Grp] Show - S01E05-06 [1080p]", wanted{kind: wantEpisodes, season: 1, first: 5, last: 6}, 13, 22),
+			"a derived E-less range, which v4 reads as an episode and an absolute number", "[Grp] Show - S01E05-06 [1080p]", false,
+		},
+		{edited("[Grp] Show S01 1080p", episode5, 11, 17), "a corrected season after a group prefix", "[Grp] Show S01E05 1080p", true},
+		{edited("[Grp] Show S01E05 1080p", episode5, 11, 17), "a revised title", "[Grp] Show S01E05 [v2] 1080p", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			e, ok := tt.expect(t)
+			if !ok {
+				t.Fatalf("no expectation for %q", tt.title)
+			}
 			r := readTitle(t.Context(), tt.title)
-			if got := r.placedAs(tt.w, tt.at, keys(tt.show)); got != tt.want {
-				t.Errorf("placedAs(%q, %+v at %d, %q) = %v, want %v: %+v", tt.title, tt.w, tt.at, tt.show, got, tt.want, r)
+			if got := r.placedAs(&e); got != tt.want {
+				t.Errorf("placedAs(%q, %+v) = %v, want %v: %+v", tt.title, e, got, tt.want, r)
 			}
 		})
+	}
+}
+
+// TestEditOf: an edit's expectation keeps the series each line reads in the
+// original, and there is none for an original a line does not read, or
+// whose series runs past the edit.
+func TestEditOf(t *testing.T) {
+	episode5 := wanted{kind: wantEpisodes, season: 1, first: 5, last: 5}
+	t.Run("the original's series on each line", func(t *testing.T) {
+		r := readTitle(t.Context(), "[Grp] Show S01 1080p")
+		e, ok := editOf(&r, episode5, 11, 17)
+		want := expect{keys: [2]string{"show", "show"}, seriesStart: [2]int{6, 6}, w: episode5, tokenStart: 11, tokenEnd: 17}
+		if !ok || e != want {
+			t.Errorf("editOf = %+v, %v, want %+v, true", e, ok, want)
+		}
+	})
+	tests := []struct {
+		name, orig string
+		start      int
+	}{
+		{"an original v4 does not read", "[Grp] Show [1080p]", 11},
+		{"an edit inside the series", "[Grp] Show S01 1080p", 8},
+		{"an original the reader refuses", "[Grp] Show \xff S01 1080p", 11},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := readTitle(t.Context(), tt.orig)
+			if e, ok := editOf(&r, episode5, tt.start, tt.start+6); ok {
+				t.Errorf("editOf(%q) = %+v, want none", tt.orig, e)
+			}
+		})
+	}
+}
+
+// TestReadsAsGuards: each fact readsAs checks refuses on its own.
+func TestReadsAsGuards(t *testing.T) {
+	keys := [2]string{"show", "show"}
+	episode := lineRead{key: "show", read: true, kind: placeEpisodes, season: 1, first: 5, last: 5, tokenStart: 5, tokenEnd: 11, seriesEnd: 4}
+	absolute := lineRead{key: "show", read: true, kind: placeAbsolute, first: 5, last: 5, tokenStart: 7, tokenEnd: 9, seriesEnd: 4}
+	season := lineRead{key: "show", read: true, kind: placeSeason, season: 1, tokenStart: 5, tokenEnd: 8, seriesEnd: 4}
+	episodeE := headedBy(keys, wanted{kind: wantEpisodes, season: 1, first: 5, last: 5}, 5)
+	absoluteE := headedBy(keys, wanted{kind: wantAbsolute, first: 5, last: 5}, 5)
+	seasonE := headedBy(keys, wanted{kind: wantSeason, season: 1}, 5)
+	with := func(l lineRead, edit func(*lineRead)) lineRead { edit(&l); return l }
+	tests := []struct {
+		e    *expect
+		name string
+		l    lineRead
+		want bool
+	}{
+		{&episodeE, "an episode, as expected", episode, true},
+		{&absoluteE, "an absolute number, as expected", absolute, true},
+		{&seasonE, "a season, as expected", season, true},
+		{&episodeE, "no reading", with(episode, func(l *lineRead) { l.read = false }), false},
+		{&episodeE, "a marker", with(episode, func(l *lineRead) { l.marker = true }), false},
+		{&episodeE, "a stray number", with(episode, func(l *lineRead) { l.strayNumber = true }), false},
+		{&episodeE, "a rewritten span", with(episode, func(l *lineRead) { l.rewritten = true }), false},
+		{&episodeE, "the token starting elsewhere", with(episode, func(l *lineRead) { l.tokenStart = 6 }), false},
+		{&episodeE, "the token ending elsewhere", with(episode, func(l *lineRead) { l.tokenEnd = 12 }), false},
+		{&episodeE, "the series starting elsewhere", with(episode, func(l *lineRead) { l.seriesStart = 1 }), false},
+		{&episodeE, "the series running into the token", with(episode, func(l *lineRead) { l.seriesEnd = 6 }), false},
+		{&episodeE, "another series key", with(episode, func(l *lineRead) { l.key = "other" }), false},
+		{&episodeE, "another kind", with(episode, func(l *lineRead) { l.kind = placeAbsolute }), false},
+		{&episodeE, "another season", with(episode, func(l *lineRead) { l.season = 2 }), false},
+		{&episodeE, "another first episode", with(episode, func(l *lineRead) { l.first = 4 }), false},
+		{&episodeE, "another last episode", with(episode, func(l *lineRead) { l.last = 6 }), false},
+		{&absoluteE, "an absolute number under a stated season", with(absolute, func(l *lineRead) { l.season = 1 }), false},
+		{&absoluteE, "another absolute kind", with(absolute, func(l *lineRead) { l.kind = placeEpisodes }), false},
+		{&absoluteE, "another absolute number", with(absolute, func(l *lineRead) { l.first, l.last = 6, 6 }), false},
+		{&seasonE, "another season kind", with(season, func(l *lineRead) { l.kind = placeEpisodes }), false},
+		{&seasonE, "another season number", with(season, func(l *lineRead) { l.season = 2 }), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.l.readsAs(tt.e, 0); got != tt.want {
+				t.Errorf("readsAs(%+v) = %v, want %v", tt.l, got, tt.want)
+			}
+		})
+	}
+	t.Run("each line against its own key and series start", func(t *testing.T) {
+		e := episodeE
+		e.keys, e.seriesStart = [2]string{"v4key", "v5key"}, [2]int{0, 1}
+		v4 := with(episode, func(l *lineRead) { l.key = "v4key" })
+		v5 := with(episode, func(l *lineRead) { l.key, l.seriesStart = "v5key", 1 })
+		if r := (titleRead{lines: [2]lineRead{v4, v5}, ok: true}); !r.placedAs(&e) {
+			t.Errorf("placedAs refused each line's own key and start")
+		}
+		if r := (titleRead{lines: [2]lineRead{v5, v4}, ok: true}); r.placedAs(&e) {
+			t.Errorf("placedAs took one line's key and start for the other's")
+		}
+		if r := (titleRead{lines: [2]lineRead{v4, v5}}); r.placedAs(&e) {
+			t.Errorf("placedAs approved a title the reader could not read")
+		}
+	})
+}
+
+// TestPlacesNothingGuards: a placement, a marker or a stray number on either
+// line places the title, on a line with no reading too.
+func TestPlacesNothingGuards(t *testing.T) {
+	seasonTitle := lineRead{key: "show", read: true, seriesEnd: 4}
+	tests := []struct {
+		name  string
+		lines [2]lineRead
+		want  bool
+	}{
+		{"no reading on v4, a season title on v5", [2]lineRead{{}, seasonTitle}, true},
+		{"a stray number on the line with no reading", [2]lineRead{{strayNumber: true}, seasonTitle}, false},
+		{"a marker on the line with no reading", [2]lineRead{{marker: true}, seasonTitle}, false},
+		{"a placement on the reading line", [2]lineRead{{}, {key: "show", read: true, kind: placeSeason, season: 1}}, false},
+		{"a stray number on the reading line", [2]lineRead{{}, {key: "show", read: true, strayNumber: true}}, false},
+		{"a marker on the reading line", [2]lineRead{{}, {key: "show", read: true, marker: true}}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := titleRead{lines: tt.lines, ok: true}
+			if got := r.placesNothing(); got != tt.want {
+				t.Errorf("placesNothing(%+v) = %v, want %v", tt.lines, got, tt.want)
+			}
+		})
+	}
+	if r := (titleRead{lines: [2]lineRead{{}, seasonTitle}}); r.placesNothing() {
+		t.Errorf("placesNothing approved a title the reader could not read")
 	}
 }
 
@@ -89,10 +302,12 @@ func TestUnplaced(t *testing.T) {
 		want              bool
 	}{
 		{"read by neither line as a placement", "Show [Grp]", "Show", true},
+		{"a tokenless tracker title", "[SubsPlease] Show (1080p) [ABCD1234]", "Show", true},
 		{"row 2024: v5 reads another series", "Show 1080p [Grp]", "Show", false},
 		{"row 3149: an absolute number", "Mob Psycho 100 1080p [Grp]", "Mob Psycho 100", false},
 		{"row 2227: S20E16", "Kizumonogatari 2016 1080p [G]", "Kizumonogatari", false},
 		{"row 3208: a special on v5", "[Grp] Show Ovation [1080p]", "Show", false},
+		{"a date the rules read on a line with no reading", "Show 01.02.2024 1080p [Grp]", "Show", false},
 		{"invalid UTF-8", "Show \xff [Grp]", "Show", false},
 	}
 	for _, tt := range tests {

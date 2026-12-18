@@ -339,12 +339,12 @@ var onePieceSeasons = []SeasonRange{
 	{Season: 23, First: 1156, Last: 1168},
 }
 
-// TestPackSeasonLabelRangeBranch pins the third source of a pack's season token
+// TestPackSeasonNumberRangeBranch pins the third source of a pack's season token
 // and both write rules over it. Rule one: a pack whose files carry BOTH a
 // season token and an absolute number a range contains keeps the token. Rule
 // two: a tokenless pack gains a season only when exactly one range contains its
 // WHOLE span. The resolved season still outvotes both files and ranges.
-func TestPackSeasonLabelRangeBranch(t *testing.T) {
+func TestPackSeasonNumberRangeBranch(t *testing.T) {
 	tests := []struct {
 		name   string
 		t      *seadex.Torrent
@@ -378,9 +378,13 @@ func TestPackSeasonLabelRangeBranch(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, ok := packSeasonLabel(tc.t, &tc.meta)
+			s, ok := packSeasonNumber(tc.t, &tc.meta)
+			got := ""
+			if ok {
+				got = renderToken(wanted{kind: wantSeason, season: s})
+			}
 			if got != tc.want || ok != tc.wantOK {
-				t.Errorf("packSeasonLabel = (%q, %v), want (%q, %v)", got, ok, tc.want, tc.wantOK)
+				t.Errorf("packSeasonNumber labels %q (%v), want %q (%v)", got, ok, tc.want, tc.wantOK)
 			}
 		})
 	}
@@ -712,7 +716,7 @@ func TestPackSeasonKeysOnLastToken(t *testing.T) {
 	}
 }
 
-// TestEpisodeMarkerRelabelsCourLocalSeason pins the single-release half of the season
+// TestWantedPlacementRelabelsCourLocalSeason pins the single-release half of the season
 // correction (the pack arm already labels by the resolved season): a single-episode
 // torrent whose file uses cour-local numbering (S01E07) under an entry resolved to
 // season 3 must synthesize S03E07 - the arr's own numbering - never the file's S01E07,
@@ -720,7 +724,7 @@ func TestPackSeasonKeysOnLastToken(t *testing.T) {
 // under a POSITIVE season and an entry with no resolved season pass through unchanged.
 // A resolved season 0 is a real season here, so it relabels to S00, and it is the one
 // season an absolute marker IS rewritten under: "- 07" reads as the parent's episode 7.
-func TestEpisodeMarkerRelabelsCourLocalSeason(t *testing.T) {
+func TestWantedPlacementRelabelsCourLocalSeason(t *testing.T) {
 	tests := []struct {
 		name string
 		file string
@@ -740,8 +744,8 @@ func TestEpisodeMarkerRelabelsCourLocalSeason(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			tor := seadex.Torrent{Files: []seadex.File{{Name: tc.file}}}
-			if got := episodeMarker(&tor, &tc.meta); got != tc.want {
-				t.Errorf("episodeMarker(%q, season %d known %v) = %q, want %q", tc.file, tc.meta.Season, tc.meta.SeasonKnown, got, tc.want)
+			if got := tokenFor(&tor, &tc.meta); got != tc.want {
+				t.Errorf("the token for %q, season %d known %v, = %q, want %q", tc.file, tc.meta.Season, tc.meta.SeasonKnown, got, tc.want)
 			}
 		})
 	}
@@ -755,7 +759,7 @@ func TestEpisodeMarkerRelabelsCourLocalSeason(t *testing.T) {
 // alphanumerics) and underscore-delimited names keep matching.
 func TestEpisodeTokenIgnoresDashJoinedResolution(t *testing.T) {
 	single := seadex.Torrent{Files: []seadex.File{{Name: "Show - S01E07-1080p [G].mkv"}}}
-	if got, want := episodeMarker(&single, &EntryInfo{}), "S01E07"; got != want {
+	if got, want := tokenFor(&single, &EntryInfo{}), "S01E07"; got != want {
 		t.Errorf("single marker = %q, want %q (resolution not swallowed)", got, want)
 	}
 	pack := seadex.Torrent{Files: []seadex.File{
@@ -766,11 +770,11 @@ func TestEpisodeTokenIgnoresDashJoinedResolution(t *testing.T) {
 		t.Errorf("pack collapse = %q, want %q (no stray residue)", got, want)
 	}
 	trueRange := seadex.Torrent{Files: []seadex.File{{Name: "Show - S01E01-13 [G].mkv"}}}
-	if got, want := episodeMarker(&trueRange, &EntryInfo{}), "S01E01-13"; got != want {
-		t.Errorf("range marker = %q, want %q (genuine E-less range kept)", got, want)
+	if got, want := tokenFor(&trueRange, &EntryInfo{}), "S01E01-E13"; got != want {
+		t.Errorf("range token = %q, want %q (genuine E-less range kept)", got, want)
 	}
 	underscore := seadex.Torrent{Files: []seadex.File{{Name: "_Show_S02E05_1080p_.mkv"}}}
-	if got, want := episodeMarker(&underscore, &EntryInfo{}), "S02E05"; got != want {
+	if got, want := tokenFor(&underscore, &EntryInfo{}), "S02E05"; got != want {
 		t.Errorf("underscore marker = %q, want %q (underscore-delimited names keep matching)", got, want)
 	}
 }
@@ -789,7 +793,7 @@ func TestSingleEpisodeMarkerAbsoluteArmUsesLastToken(t *testing.T) {
 }
 
 // TestDerivedTitleRelabelsCourLocalSeason pins the fallback half of the
-// season correction (episodeMarker's relabel already covers the assembled
+// season correction (wantedPlacement's relabel already covers the assembled
 // path): a title-less entry the mapping places in season 3 whose files use
 // cour-local S01 numbering must serve S03 titles - single episodes and the
 // pack collapse alike - while an unmapped entry keeps the file's own season.
@@ -809,14 +813,14 @@ func TestDerivedTitleRelabelsCourLocalSeason(t *testing.T) {
 		t.Errorf("unmapped fallback = %q, want %q (file's own season kept)", got, want)
 	}
 	if got, want := synthesizeTitle(pack, &EntryInfo{SeasonKnown: true}), "Show - S00 (1080p) [G]"; got != want {
-		t.Errorf("fallback special pack = %q, want %q (the special typing outvotes cour-local file seasons, mirroring episodeMarker's pack arm)", got, want)
+		t.Errorf("fallback special pack = %q, want %q (the special typing outvotes cour-local file seasons, mirroring wantedPlacement's pack arm)", got, want)
 	}
 }
 
 // TestDerivedTitleAbsolutePackLabelsResolvedSeason pins the absolute-episode
 // PACK arm of the derived path: collapsing the "- NN" token already claims the
 // whole season, so a pack whose entry resolves a season must SAY which season -
-// the same label the SxxExx arm and episodeMarker's pack arm emit for the same
+// the same label the SxxExx arm and wantedPlacement's pack arm emit for the same
 // entry. Without a resolved season (and with no SxxExx evidence in the file
 // list) the token still just drops, leaving a bare title.
 func TestDerivedTitleAbsolutePackLabelsResolvedSeason(t *testing.T) {
