@@ -1,0 +1,63 @@
+{
+  "module": "github.com/cplieger/arrapi/v4",
+  "commit": "bcbc8ea19ceb9db572df538468326b5ea213e016",
+  "from": "releasename/upstream/episode",
+  "files": [
+    {
+      "name": "culture_table.go",
+      "sha256": "bba1571cd2fd92fa336ba39cb4d64c47759e0aa617a47a839ddeb7876f794d15"
+    },
+    {
+      "name": "doc.go",
+      "sha256": "cce22e0abad06f826440b117ab45e28beb1fd3d83b282993e06c4865ed13e578"
+    },
+    {
+      "name": "dotnet.go",
+      "sha256": "2298fda44b3a9b9717860b6b6aa171adee731c0df47a8b9d47061167189d0afd"
+    },
+    {
+      "name": "episode.go",
+      "sha256": "0313c0b467510dccfc6b92760ca94f7c07d10ae67ecc5105e1002c2050c8b0c0"
+    },
+    {
+      "name": "origin.go",
+      "sha256": "31d07cb20107d07a7af5b720ced7f59eef562abd0caac68096ef5c9b84f4e818"
+    },
+    {
+      "name": "refuse.go",
+      "sha256": "e9a4b202e9625a879d7f95d278b320981e1dfd309ca4b9b274a4c291f418d005"
+    },
+    {
+      "name": "refuse_table.go",
+      "sha256": "4a6ed46281d19810a402a16331b7b089fa367653162ae4f1c3f95a40dee7aa27"
+    },
+    {
+      "name": "rules.go",
+      "sha256": "21b6e6791c681d51b6b5862e1c85a4e17116d45b5f42e336080d77977edc1f09"
+    },
+    {
+      "name": "sonarr_parse.go",
+      "sha256": "339c311d5c37b51d892f0d1956f8ce363b3504b332e9ddfc2773cee62454488a"
+    },
+    {
+      "name": "sonarr_quality.go",
+      "sha256": "cb825fffeb961ef9f30c4170cf84bf207769da891285b29aaa9be477d3063def"
+    },
+    {
+      "name": "sonarr_season_title.go",
+      "sha256": "e4d6f6e902ef2a959c64d6e2d45dff73c2d317d06c0a8fb1607acdf480c65f41"
+    },
+    {
+      "name": "sonarr_v4_rules.go",
+      "sha256": "1a025b5c8860f666705ee7c3858a8f470f8bf4c907a13ae4c35945be96d88fbd"
+    },
+    {
+      "name": "sonarr_v5_rules.go",
+      "sha256": "2442ae2efc3cb6e19e241680acc5f960ee47d123050c72ca3c1577fb55e59822"
+    },
+    {
+      "name": "tokens.go",
+      "sha256": "07fc02928659c8ca6c1f6bb4e1f5cd7d6dd9cca09b77a2fb437b4e6c9eff626b"
+    }
+  ]
+}
