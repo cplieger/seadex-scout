@@ -432,7 +432,7 @@ func TestPackSeasonLabelIsPerTorrentNotPerEntry(t *testing.T) {
 			pack := absolutePack(r.First+10, r.First+20)
 			assembled := synthesizeTitle(pack, &meta)
 			derived := derivedTitle(pack, &meta)
-			want := seasonLabel(r.Season)
+			want := renderToken(wanted{kind: wantSeason, season: r.Season})
 			if !strings.Contains(assembled, " "+want+" ") || !strings.Contains(derived, " "+want+" ") {
 				t.Errorf("%d seasons, pack in S%02d: synthesizeTitle = %q, derivedTitle = %q, want both to carry %s", seasons, r.Season, assembled, derived, want)
 			}
@@ -781,16 +781,15 @@ func TestEpisodeTokenIgnoresDashJoinedResolution(t *testing.T) {
 	}
 }
 
-// TestSingleEpisodeMarkerAbsoluteArmUsesLastToken pins the LAST-token pick
-// of singleEpisodeMarker's ABSOLUTE arm (the SxxExx arm has its own
-// last-token test): a single file whose title segment is itself " - NN"-
-// shaped ("Show - 07 (WEB) - 01") must yield the trailing "- 01" marker,
-// never the title's "- 07" - a limit regression in the FindAll call serves
-// the wrong episode identity to the arr.
-func TestSingleEpisodeMarkerAbsoluteArmUsesLastToken(t *testing.T) {
+// TestWantedPlacementAbsoluteArmUsesLastToken pins the LAST-token pick of
+// the file span's ABSOLUTE arm (the SxxExx arm has its own last-token test):
+// a single file whose title segment is itself " - NN"-shaped ("Show - 07
+// (WEB) - 01") must place episode 1, never the title's 7 - a limit
+// regression in the FindAll call serves the wrong episode identity to the arr.
+func TestWantedPlacementAbsoluteArmUsesLastToken(t *testing.T) {
 	files := []seadex.File{{Name: "Show - 07 (WEB) - 01.mkv"}}
-	if got, want := singleEpisodeMarker(files), "- 01"; got != want {
-		t.Errorf("singleEpisodeMarker = %q, want %q (the marker is the LAST absolute token, not the title's ' - NN'-shaped segment)", got, want)
+	if got, want := tokenFor(&seadex.Torrent{Files: files}, &EntryInfo{}), "- 01"; got != want {
+		t.Errorf("token = %q, want %q (the placement is the LAST absolute token, not the title's ' - NN'-shaped segment)", got, want)
 	}
 }
 
@@ -1054,37 +1053,47 @@ func TestPackEvidenceOf(t *testing.T) {
 	}
 }
 
-// TestCorrectedTitle pins the surgical rewrite: only the season token Sonarr
-// reads changes, so the group, resolution and codec text Sonarr reads for its
-// quality and custom-format decisions survives byte for byte, multibyte text
-// and the quality noise Sonarr deletes before reading included. The season
-// stays the TRACKER's claim while the episode half comes from the file census,
-// and a marker or a reading the rewrite cannot use refuses rather than guessing.
-func TestCorrectedTitle(t *testing.T) {
+// TestTitleAuditCorrectsAWholeSeasonOverOneEpisode pins the surgical rewrite
+// (POLICY 5 rule 2): a harvested title both lines read as one whole season,
+// over a file list naming one episode, gets that episode of the title's own
+// season, and every other byte survives, so the group, resolution and codec
+// text Sonarr reads for its quality and custom-format decisions stays. A
+// reading that is not plain on both lines, a resolved season that disagrees,
+// or an episode the census cannot name leaves the title as harvested.
+func TestTitleAuditCorrectsAWholeSeasonOverOneEpisode(t *testing.T) {
 	tests := map[string]struct {
-		title, marker, want string
-		wantOK              bool
+		title, file, want string
+		resolved          int // the holder's resolved season; 0 for none
 	}{
-		"season token gains the census episode":    {"Show - S01 [1080p][x265]-GRP", "S01E07", "Show - S01E07 [1080p][x265]-GRP", true},
-		"season word form":                         {"Show Season 2", "- 07", "Show S02E07", true},
-		"bracketed anime season":                   {"[Grp] Show [S01][1080p]", "S01E07", "[Grp] Show [S01E07][1080p]", true},
-		"versioned absolute marker":                {"Show Season 2", "- 07v2", "Show S02E07", true},
-		"range marker keeps its range":             {"Show - S01 [1080p]", "S01E01-E13", "Show - S01E01-E13 [1080p]", true},
-		"multibyte title, noise before the season": {"\u3010Grp\u3011 \u9032\u6483\u306e\u5de8\u4eba 1080p x265 S01 [FLAC]", "S01E07", "\u3010Grp\u3011 \u9032\u6483\u306e\u5de8\u4eba 1080p x265 S01E07 [FLAC]", true},
-		"special word Sonarr does not read":        {"Show - S01 [OVA]", "S01E07", "Show - S01E07 [OVA]", true},
-		"resolution before an episode number":      {"Show S01 1080p 05", "S01E05", "Show S01E05 1080p 05", true},
-		"empty marker refuses":                     {"Show - S01 [1080p]", "", "Show - S01 [1080p]", false},
-		"marker Sonarr cannot read refuses":        {"[Grp] Show [S1] [1080p]", "S01E0000", "[Grp] Show [S1] [1080p]", false},
-		"unreadable marker refuses":                {"Show - S01 [1080p]", "07", "Show - S01 [1080p]", false},
-		"title without a season token refuses":     {"Show [1080p]", "S01E07", "Show [1080p]", false},
-		"partial season refuses":                   {"Show S01 Part 2 [1080p]", "S01E07", "Show S01 Part 2 [1080p]", false},
-		"season extras refuse":                     {"Show - S01 EXTRAS", "S01E07", "Show - S01 EXTRAS", false},
+		"season token gains the census episode": {title: "Show - S01 [1080p][x265]-GRP", file: "Show - S01E07.mkv", want: "Show - S01E07 [1080p][x265]-GRP"},
+		"season word form":                      {title: "Show Season 2", file: "Show - 07.mkv", want: "Show S02E07"},
+		"bracketed anime season":                {title: "[Grp] Show [S01][1080p]", file: "Show - S01E07.mkv", want: "[Grp] Show [S01E07][1080p]"},
+		"versioned absolute file":               {title: "Show Season 2", file: "Show - 07v2.mkv", want: "Show S02E07"},
+		"range file keeps its range":            {title: "Show - S01 [1080p]", file: "Show - S01E01-E13.mkv", want: "Show - S01E01-E13 [1080p]"},
+		"multibyte title, noise before the season": {
+			title: "\u3010Grp\u3011 \u9032\u6483\u306e\u5de8\u4eba 1080p x265 S01 [FLAC]", file: "Show - S01E07.mkv",
+			want: "\u3010Grp\u3011 \u9032\u6483\u306e\u5de8\u4eba 1080p x265 S01E07 [FLAC]",
+		},
+		"special word no rule reads":             {title: "Show - S01 [OVA]", file: "Show - S01E07.mkv", want: "Show - S01E07 [OVA]"},
+		"a number another rule reads refuses":    {title: "Show S01 1080p 05", file: "Show - S01E05.mkv", want: "Show S01 1080p 05"},
+		"a resolved season that agrees":          {title: "Show - S02 [1080p]", file: "Show - S01E07.mkv", resolved: 2, want: "Show - S02E07 [1080p]"},
+		"a resolved season that differs refuses": {title: "Show - S01 [1080p]", file: "Show - S01E07.mkv", resolved: 2, want: "Show - S01 [1080p]"},
+		"a file with no episode refuses":         {title: "Show - S01 [1080p]", file: "Show.mkv", want: "Show - S01 [1080p]"},
+		"an episode the census cannot name":      {title: "[Grp] Show [S1] [1080p]", file: "Show S01E0000.mkv", want: "[Grp] Show [S1] [1080p]"},
+		"a bare number file refuses":             {title: "Show - S01 [1080p]", file: "07.mkv", want: "Show - S01 [1080p]"},
+		"title without a season token refuses":   {title: "Show [1080p]", file: "Show - S01E07.mkv", want: "Show [1080p]"},
+		"partial season refuses":                 {title: "Show S01 Part 2 [1080p]", file: "Show - S01E07.mkv", want: "Show S01 Part 2 [1080p]"},
+		"season extras refuse":                   {title: "Show - S01 EXTRAS", file: "Show - S01E07.mkv", want: "Show - S01 EXTRAS"},
+		"a title one line does not read":         {title: "Show S01 1440p", file: "Show - S01E07.mkv", want: "Show S01 1440p"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			got, ok := correctedTitle(tt.title, payload.ReadTitle(tt.title), tt.marker)
-			if got != tt.want || ok != tt.wantOK {
-				t.Errorf("correctedTitle(%q, %q) = (%q, %v), want (%q, %v)", tt.title, tt.marker, got, ok, tt.want, tt.wantOK)
+			e := &seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{{Files: []seadex.File{{Name: tt.file, Length: 1 << 30}}}}}
+			info := func(int) EntryInfo { return EntryInfo{Season: tt.resolved, SeasonKnown: tt.resolved > 0} }
+			census := censusPacks(map[string][]curatedRef{"k": {{entry: e, torrent: &e.Torrents[0]}}}, info)
+			audit := titleAudit{census: census, check: testCheck(t)}
+			if got := audit.served("k", tt.title); got != tt.want {
+				t.Errorf("served(%q) over %q = %q, want %q", tt.title, tt.file, got, tt.want)
 			}
 		})
 	}
@@ -1111,7 +1120,7 @@ func TestEpisodeTokenBoundary(t *testing.T) {
 		{"end of name ends the token", "Show S01E01.mkv", "S01E01"},
 		{"bracket ends the token", "Show [S01E01][1080p].mkv", "S01E01"},
 		{"a letter does not end the token", "Show S01E01p.mkv", ""},
-		{"a digit does not end the token", "Show - S01E01-13 [G].mkv", "S01E01-13"},
+		{"a digit does not end the token", "Show - S01E01-13 [G].mkv", "S01E01-E13"},
 		// The absolute "- NN" form: space and underscore only, by policy.
 		{"space-delimited absolute episode", "Show - 07.mkv", "- 07"},
 		{"underscore-delimited absolute episode", "[Grp]_Show_-_07_(1080p).mkv", "- 07"},
@@ -1119,8 +1128,8 @@ func TestEpisodeTokenBoundary(t *testing.T) {
 		{"hyphen-delimited absolute episode is not one", "Show---07.mkv", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := singleEpisodeMarker([]seadex.File{{Name: tc.file}}); got != tc.want {
-				t.Errorf("singleEpisodeMarker(%q) = %q, want %q", tc.file, got, tc.want)
+			if got := tokenFor(&seadex.Torrent{Files: []seadex.File{{Name: tc.file}}}, &EntryInfo{}); got != tc.want {
+				t.Errorf("token of %q = %q, want %q", tc.file, got, tc.want)
 			}
 		})
 	}
@@ -1167,8 +1176,8 @@ func TestHomographVocabularyAgreesWithTheReleaseClassifier(t *testing.T) {
 		},
 	} {
 		t.Run(tc.rule, func(t *testing.T) {
-			if got := singleEpisodeMarker([]seadex.File{{Name: tc.file}}); got != tc.wantMarker {
-				t.Errorf("singleEpisodeMarker(%+q) = %q, want %q", tc.file, got, tc.wantMarker)
+			if got := tokenFor(&seadex.Torrent{Files: []seadex.File{{Name: tc.file}}}, &EntryInfo{}); got != tc.wantMarker {
+				t.Errorf("token of %+q = %q, want %q", tc.file, got, tc.wantMarker)
 			}
 			if got := release.Classify(&release.Input{Names: []string{tc.file}}); got.Kind != tc.wantKind {
 				t.Errorf("release.Classify(%+q).Kind = %q (%s), want %q", tc.file, got.Kind, got.Reason, tc.wantKind)

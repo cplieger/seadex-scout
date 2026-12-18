@@ -47,14 +47,15 @@ func TestDerivedTitle_preservesSingleEpisodesAndCollapsesPacksProperty(t *testin
 	})
 }
 
-// TestCorrectedTitle_splicesTheEpisodeIntoAWholeSeasonTitleProperty pins the
-// success side of correctedTitle with expectations built apart from the
-// reader: every generated title is one Sonarr's parser at 7ccafd3a reads as a
-// whole season, and every corrected title one it reads as exactly the marker's
-// episode (both domains checked against that parser for seasons 1 and 12 and
-// episodes 7 and 123). A single-episode marker of the title's season must turn
-// the season token into that episode token and leave every other byte as it was.
-func TestCorrectedTitle_splicesTheEpisodeIntoAWholeSeasonTitleProperty(t *testing.T) {
+// TestTitleAuditServed_splicesTheEpisodeIntoAWholeSeasonTitleProperty pins the
+// success side of the journal's season correction with expectations built
+// apart from the reader: every generated title is one Sonarr's v4 and v5
+// parsers read as a whole season, and every corrected title one they read as
+// exactly the census's episode. A one-episode file list of any episode must
+// turn the season token into that episode of the title's season and leave
+// every other byte as it was.
+func TestTitleAuditServed_splicesTheEpisodeIntoAWholeSeasonTitleProperty(t *testing.T) {
+	check := testCheck(t)
 	rapid.Check(t, func(t *rapid.T) {
 		season := rapid.IntRange(1, 99).Draw(t, "season")
 		episode := rapid.IntRange(1, 999).Draw(t, "episode")
@@ -69,14 +70,16 @@ func TestCorrectedTitle_splicesTheEpisodeIntoAWholeSeasonTitleProperty(t *testin
 			tail = rapid.SampledFrom([]string{"", " [1080p]", " 1080p BluRay Dual Audio [hchcsen]", " (BD 1080p x265 FLAC)", " [1080p][x265]-GRP"}).Draw(t, "tail")
 		}
 		title := fmt.Sprintf("%sS%02d%s", head, season, tail)
-		marker := fmt.Sprintf("S%02dE%02d", season, episode)
-		got, ok := correctedTitle(title, payload.ReadTitle(title), marker)
-		if want := head + marker + tail; !ok || got != want {
-			t.Fatalf("correctedTitle(%q, %q) = (%q, %v), want (%q, true)", title, marker, got, ok, want)
+		file := fmt.Sprintf("Show - S01E%02d.mkv", episode)
+		e := &seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{{Files: []seadex.File{{Name: file, Length: 1 << 30}}}}}
+		audit := titleAudit{census: censusPacks(map[string][]curatedRef{"k": {{entry: e, torrent: &e.Torrents[0]}}}, entryInfoFunc(nil)), check: check}
+		got := audit.served("k", title)
+		if want := fmt.Sprintf("%sS%02dE%02d%s", head, season, episode, tail); got != want {
+			t.Fatalf("served(%q) over %q = %q, want %q", title, file, got, want)
 		}
-		want := payload.Placement{Kind: payload.TitleEpisodes, Season: season, LastSeason: season, First: episode, Last: episode}
-		if read := payload.ReadTitle(got).Placement; read != want {
-			t.Fatalf("ReadTitle(%q) = %+v, want %+v", got, read, want)
+		r := check.read(got)
+		if p, ok := r.plain(); !ok || p.kind != placeEpisodes || p.season != season || p.first != episode || p.last != episode {
+			t.Fatalf("read(%q) = %+v (plain %v), want episode %d of season %d", got, p, ok, episode, season)
 		}
 	})
 }

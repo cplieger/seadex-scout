@@ -250,16 +250,11 @@ func journalIdentityMatches(it *journalItem) bool {
 // order, then best-wins on the marker and category union across all of them (a torrent
 // attached to several entries must not render conflicting duplicates).
 func (w *FeedWriter) renderJournalItem(c *titleCheck, key string, refs []curatedRef, hashRefs hashLookup, infoFor EntryInfoFunc) (rendered renderedItem, ok bool) {
-	// Deterministic synthesis order: a torrent attached to several entries
-	// must render the same item regardless of catalogue order (marker and
-	// categories are already order-independent folds below).
+	// A torrent attached to several entries renders the same item whatever the
+	// catalogue order, so the order is TOTAL: two occurrences of one key can share
+	// an AniList id (a duplicated trs relation row on one record), and a stable
+	// sort would leave catalogue order choosing the one synthesized.
 	ordered := slices.Clone(refs)
-	// The order must be TOTAL, not just AniList-ascending: two occurrences of one
-	// journal key can share an AniList id (a duplicated trs relation row on one record
-	// - NOT two catalogue records sharing an alID, which
-	// seadexapi.validatePageIdentities refuses outright at either scope), and a stable
-	// sort then leaves catalogue order deciding which one is synthesized - the exact
-	// dependency this sort exists to remove.
 	slices.SortStableFunc(ordered, func(a, b curatedRef) int {
 		return cmp.Or(
 			cmp.Compare(a.entry.AniListID, b.entry.AniListID),
@@ -310,11 +305,9 @@ func (w *FeedWriter) renderJournalItem(c *titleCheck, key string, refs []curated
 			NonFilm:              info.Kind != KindMovie,
 		}
 		if !journalIdentityMatches(&it) {
-			// Creation-time enforcement of the journal's GUID-to-Key invariant (the
-			// carry gates and the reader's rebuild already enforce it): an occurrence
-			// whose page URL is unpublishable (the publisher dropped it - e.g. a
-			// bad-port-bearing URL that still passes trackerKey) would journal an item
-			// every reader load then drops as undecodable.
+			// The GUID-to-Key invariant at creation: an occurrence whose page URL is
+			// unpublishable (a bad-port-bearing URL that still passes trackerKey)
+			// would journal an item every reader load drops as undecodable.
 			continue
 		}
 		rendered.vote, rendered.twin = foldRefs(c, &it, refs, hashRefs, infoFor)
@@ -505,11 +498,7 @@ func carryUnevaluatedItem(it *journalItem) (journalItem, bool) {
 // reporting whether the item is still carryable: a future FirstSeen is rebased,
 // and an item older than feedJournalMaxAge is pruned.
 func (p *journalPass) prepareCarriedItem(it *journalItem) bool {
-	// The persisted InfoHash this phase hands to warnedSet.retracts is already
-	// canonical: decodeSnapshot runs normalizeSnapshotItems (validInfoHash) on both
-	// feeds for BOTH consumers before loadPrevious returns them, which is where that
-	// invariant is documented and pinned
-	// (TestRebuildCanonicalizesStoredHashBeforeWarningRetraction).
+	// normalizeSnapshotItems owns the canonical InfoHash warnedSet.retracts reads.
 
 	// A FirstSeen ahead of the wall clock (a clock rollback, or a snapshot
 	// restored from a future-skewed host) would make the max-age check below
@@ -555,13 +544,9 @@ func rebaseFutureFeed(feed []journalItem, now time.Time) int {
 // - keeps its stored render, subject to the GUID-identity gate and to
 // applyStoredOrder.
 func (p *journalPass) carryStoredItem(it *journalItem) (journalItem, bool) {
-	// The journal's GUID-to-Key invariant, applied by the one arm that has both the
-	// standing to refuse and no fresh render to self-heal from: a stored GUID that no
-	// longer proves this item's journal identity (a cross-key, foreign-host, or empty
-	// GUID from a hand-edited snapshot) must not be carried, because reload derives the
-	// SERVED download link from that GUID, so a cross-key GUID would plant a fetch
-	// target for a different torrent id on the same tracker for the item's whole
-	// journal window.
+	// This arm has no fresh render to self-heal from, so it enforces the GUID-to-Key
+	// invariant: reload derives the served download link from the stored GUID, and a
+	// cross-key one would fetch another torrent for the item's whole journal window.
 	if !journalIdentityMatches(it) {
 		p.w.log.Debug("indexer journal item refused: stored GUID no longer proves its journal identity",
 			"key", it.Key, "cause", "guid-identity")
@@ -699,12 +684,9 @@ func (p *journalPass) journalIfNew(t *seadex.Torrent) (it journalItem, scope str
 	scope = trackerScope(t.Tracker)
 	key := journalKey(t)
 	if key == "" {
-		// No journal key: this torrent can never be journaled. Either its
-		// tracker is unsupported - a tail tracker (AnimeTosho, RuTracker),
-		// which trackerKey refuses outright - or the reason is an upstream
-		// DATA defect on a supported tracker (a URL that fails the
-		// tracker-ownership gate, or no stable identity at all - a configured
-		// AnimeBytes record whose hash SeaDex redacts lands exactly here).
+		// No journal key: a tail tracker trackerKey refuses (AnimeTosho), or an
+		// upstream DATA defect on a supported one (a URL failing the ownership gate,
+		// an AnimeBytes record whose hash SeaDex redacts).
 		if p.w.enablement.enabled(scope) && p.countOnce("url:"+t.URL) {
 			p.js.unresolvable++
 		}
@@ -890,37 +872,44 @@ func applyTitles(items []journalItem, titles map[string]string, audit titleAudit
 		}
 		served := audit.served(items[i].Key, t)
 		items[i].Title = served
-		// Re-applying an already-corrected title is a no-op: its SxxEyy token
-		// reads as the one episode the census names, so served returns it
-		// verbatim and reports nothing.
+		// Re-applying an already-edited title is a no-op: it reads as the one
+		// episode the census names, at the payload's revision, so served returns
+		// it verbatim and reports nothing.
 		titles[items[i].Key] = served
 	}
 }
 
-// packCensus is what ONE journal key's file list proves about its episode count
-// (packEvidenceOf), plus the census's own single-episode marker - the token a
-// correction splices into a title that wrongly claims a whole season - and the
-// newest revision its payload files carry (classify.PayloadRevision). The marker
-// is meaningful only for packEvidenceSingle.
+// packCensus is what ONE journal key's file list proves: its episode count
+// (packEvidenceOf), the one episode a single-episode list names (first..last
+// of its file's span, meaningful only for packEvidenceSingle), the newest
+// revision its payload files carry (classify.PayloadRevision), and the
+// resolved seasons its holders' entries know.
 type packCensus struct {
-	marker   string
-	revision release.Revision
-	evidence packEvidence
+	resolved    []int
+	revision    release.Revision
+	first, last int
+	evidence    packEvidence
 }
 
 // titleAudit is applyTitles' title-vs-file-list cross-check, and the one place a
-// provably-wrong season-pack claim is corrected: census holds the three-valued
-// file evidence per journal key (censusPacks) and report is the per-rebuild
-// diagnostic sink (FeedWriter.packDisagreementReporter). The zero value disables
-// both - what a caller with no census to compare against passes (a baselined
-// rebuild, whose journal is empty anyway).
+// harvested title is edited: census holds the file evidence per journal key
+// (censusPacks), check reads the titles, and report is the per-rebuild
+// diagnostic sink (FeedWriter.packDisagreementReporter). The zero value
+// disables all three - what a caller with no census to compare against passes
+// (a baselined rebuild, whose journal is empty anyway).
 type titleAudit struct {
 	census map[string]packCensus
+	check  *titleCheck
 	report func(key string, titlePack, filesPack, corrected bool)
 }
 
 // served returns the title to serve for one upgraded item, reporting a
 // disagreement between the harvested title and the release's own file list.
+// It edits a title only when both lines give it the same plain reading
+// (titleRead.plain): a whole season over a single-episode list becomes that
+// episode of the title's season (packCensus.correct), and a title reading an
+// older revision than the payload gets the payload's (withRevision); the
+// edit is served only once it reads as made (editOf), else the title is.
 func (a titleAudit) served(key, title string) string {
 	c, ok := a.census[key]
 	if !ok {
@@ -929,52 +918,55 @@ func (a titleAudit) served(key, title string) string {
 		// for it (applyTitles writes the served value back).
 		return title
 	}
-	return revisedTitle(a.seasonServed(key, title, &c), c.revision)
-}
-
-// seasonServed is served's season-pack cross-check over one key's census: a
-// title Sonarr reads as one whole season over a single-episode file list is
-// corrected, and a title naming one episode over a pack is reported. Every
-// other reading, a partial or multi-season pack and a season's extras among
-// them, is served as it stands.
-func (a titleAudit) seasonServed(key, title string, c *packCensus) string {
-	read := payload.ReadTitle(title)
-	oneEpisode := (read.Kind == payload.TitleEpisodes || read.Kind == payload.TitleAbsolute) && read.First == read.Last
+	r := a.check.read(title)
+	p, plain := r.plain()
+	if !plain {
+		return title
+	}
+	ed := titleEdit{title: title, w: p.wanted(), start: p.tokenStart, end: p.tokenEnd}
+	seasonClaim := p.kind == placeSeason && c.evidence == packEvidenceSingle
+	corrected := seasonClaim && c.correct(&ed)
+	rev := release.ParseTitleRevision(title)
+	if revised := withRevision(ed.title, ed.end, c.revision); revised != ed.title {
+		ed.title, rev = revised, c.revision
+	}
+	served := title
+	if e, ok := editOf(&r, ed.w, ed.start, ed.end); ok && ed.title != title && a.check.approved(ed.title, &e, rev) {
+		served = ed.title
+	}
 	switch {
-	case read.Kind == payload.TitleFullSeason && c.evidence == packEvidenceSingle:
-		corrected, done := correctedTitle(title, read, c.marker)
-		a.warn(key, true, false, done)
-		return corrected
-	case oneEpisode && c.evidence == packEvidencePack:
+	case seasonClaim:
+		a.warn(key, true, false, corrected && served != title)
+	case p.kind != placeSeason && p.first == p.last && c.evidence == packEvidencePack:
 		a.warn(key, false, true, false)
-		return title
-	default:
-		return title
 	}
+	return served
 }
 
-// revisedTitle adds the payload's revision token right after the token Sonarr
-// places a harvested title by when the title reads an older revision than the
-// newest payload file carries. It refuses when no token is followed by more
-// text (the trailing-token rule on joinWithRevision), when Sonarr would place
-// the revised title differently or read another version, or past the
-// persisted-field cap (an over-limit title is dropped on reload).
-func revisedTitle(title string, payloadRev release.Revision) string {
-	token := payloadRev.Token()
-	if token == "" || release.ParseTitleRevision(title).Version >= payloadRev.Version {
-		return title
+// titleEdit is a journal edit of a harvested title: the edited title and the
+// placement it must read as, its numbers at bytes [start, end).
+type titleEdit struct {
+	title      string
+	w          wanted
+	start, end int
+}
+
+// correct turns ed, a whole season over c's single-episode list, into that
+// episode of the title's season, keeping every other byte, and reports
+// whether it did. It refuses when a holder's resolved season is another
+// season: the title and the map then disagree.
+func (c *packCensus) correct(ed *titleEdit) bool {
+	if slices.ContainsFunc(c.resolved, func(s int) bool { return s != ed.w.season }) {
+		return false
 	}
-	read := payload.ReadTitle(title)
-	at := read.End
-	if read.Kind == payload.TitleUnparsed || !strings.HasPrefix(title[at:], " ") || strings.TrimSpace(title[at:]) == "" {
-		return title
+	w := wanted{kind: wantEpisodes, season: ed.w.season, first: c.first, last: c.last}
+	token := renderToken(w)
+	if token == "" {
+		return false
 	}
-	revised := title[:at] + " " + token + title[at:]
-	if payload.ReadTitle(revised).Placement != read.Placement || release.ParseTitleRevision(revised).Version != payloadRev.Version ||
-		len(revised) > maxPersistedFieldBytes {
-		return title
-	}
-	return revised
+	ed.title = ed.title[:ed.start] + token + ed.title[ed.end:]
+	ed.w, ed.end = w, ed.start+len(token)
+	return true
 }
 
 // warn reports one disagreement through the audit's sink, if it has one.
@@ -985,36 +977,12 @@ func (a titleAudit) warn(key string, titlePack, filesPack, corrected bool) {
 	a.report(key, titlePack, filesPack, corrected)
 }
 
-// correctedTitle rewrites the season token of a title read as one whole
-// season into the season+episode token the file census's own marker names:
-// the season stays the title's claim, the episode half comes from the files,
-// and the rest of the title survives byte for byte. It refuses a read that is
-// not one whole season, a marker it cannot read, a token Sonarr does not read
-// as episodes of that season, a result Sonarr reads otherwise than the token,
-// and a result over the persisted-field cap: an over-limit title is dropped by
-// the shared decode gate on reload (validPersistedItem), and losing the item
-// is far worse than serving its wrong season claim.
-func correctedTitle(title string, read payload.Title, marker string) (string, bool) {
-	episode, ok := episodeSuffix(marker)
-	if read.Kind != payload.TitleFullSeason || !ok {
-		return title, false
-	}
-	token := seasonLabel(read.Season) + episode
-	want := tokenPlacement(token)
-	corrected := title[:read.Start] + token + title[read.End:]
-	if want.Kind != payload.TitleEpisodes || want.Season != read.Season ||
-		payload.ReadTitle(corrected).Placement != want || len(corrected) > maxPersistedFieldBytes {
-		return title, false
-	}
-	return corrected, true
-}
-
-// censusPacks reads the three-valued file-list evidence (packEvidenceOf) for
-// every journal key the PASS EVALUATED, so applyTitles can tell what a harvested
-// title claims from what the release actually ships. It is reached through
+// censusPacks reads the file-list evidence (packCensus) for every journal key
+// the PASS EVALUATED, so applyTitles can tell what a harvested title claims
+// from what the release actually ships. It is reached through
 // curationEvidence.census, whose scope decides which keys are judged at all: a
 // key the pass did not evaluate is absent here and its title is carried instead.
-func censusPacks(cur map[string][]curatedRef) map[string]packCensus {
+func censusPacks(cur map[string][]curatedRef, infoFor EntryInfoFunc) map[string]packCensus {
 	packs := make(map[string]packCensus, len(cur))
 	for key, refs := range cur {
 		var c packCensus
@@ -1024,32 +992,32 @@ func censusPacks(cur map[string][]curatedRef) map[string]packCensus {
 				c.evidence = e
 			}
 			revs = append(revs, classify.PayloadRevision(ref.torrent.Files))
+			if info := infoFor(ref.entry.AniListID); info.SeasonKnown {
+				c.resolved = append(c.resolved, info.Season)
+			}
 		}
 		c.revision = release.NewestRevision(revs...)
 		if c.evidence == packEvidenceSingle {
-			c.marker = censusMarker(refs)
+			c.first, c.last = censusEpisode(refs)
 		}
 		packs[key] = c
 	}
 	return packs
 }
 
-// censusMarker returns the single-episode marker a corrected title is built
-// from: the smallest non-empty marker across the key's occurrences, so the
-// choice cannot depend on catalogue order either (the occurrences are the same
-// tracker torrent, so in practice they all name the same episode).
-func censusMarker(refs []curatedRef) string {
-	best := ""
+// censusEpisode is the one episode a single-episode key's occurrences name:
+// the lowest span across them (episodeSpan), so the choice cannot depend on
+// catalogue order (the occurrences are the same tracker torrent, so in
+// practice they all name the same episode). It is 0, 0 when none names one,
+// which renderToken refuses.
+func censusEpisode(refs []curatedRef) (first, last int) {
 	for _, ref := range refs {
-		m := singleEpisodeMarker(ref.torrent.Files)
-		if m == "" {
-			continue
-		}
-		if best == "" || m < best {
-			best = m
+		span, ok := episodeSpan(ref.torrent.Files)
+		if ok && (first == 0 || span.First < first || span.First == first && span.Last < last) {
+			first, last = span.First, span.Last
 		}
 	}
-	return best
+	return first, last
 }
 
 // retainTitles prunes the harvested-title cache to the keys still present in

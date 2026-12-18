@@ -43,7 +43,7 @@ func wantedPlacement(t *seadex.Torrent, meta *EntryInfo) (wanted, bool) {
 		}
 		w = wanted{kind: wantSeason, season: s}
 	} else {
-		span, ok := payload.Span(payload.EpisodeKeyBase(representativeFile(t.Files)))
+		span, ok := episodeSpan(t.Files)
 		if !ok {
 			return wanted{}, false
 		}
@@ -171,6 +171,51 @@ func (t *titleRead) placedAs(e *expect) bool {
 		}
 	}
 	return true
+}
+
+// plain is the reading both lines give t when it is plain: the same season,
+// episodes or absolute placement, with the same numbers and token bytes, and
+// no marker, stray number or rewritten span on either line. ok is false
+// otherwise, and the journal then edits nothing (POLICY 5).
+func (t *titleRead) plain() (lineRead, bool) {
+	if !t.ok {
+		return lineRead{}, false
+	}
+	p := t.lines[0]
+	for i := range t.lines {
+		if l := &t.lines[i]; !l.placedPlainly() || !l.placesAs(&p) {
+			return lineRead{}, false
+		}
+	}
+	return p, true
+}
+
+// placedPlainly reports whether l reads a season, episodes or an absolute
+// number and nothing else: no marker, stray number or rewritten span.
+func (l *lineRead) placedPlainly() bool {
+	return l.read && !l.marker && !l.strayNumber && !l.rewritten &&
+		(l.kind == placeSeason || l.kind == placeEpisodes || l.kind == placeAbsolute)
+}
+
+// placesAs reports whether l places a title as p does: the same kind,
+// numbers and token bytes.
+func (l *lineRead) placesAs(p *lineRead) bool {
+	return l.kind == p.kind && l.season == p.season && l.first == p.first && l.last == p.last &&
+		l.tokenStart == p.tokenStart && l.tokenEnd == p.tokenEnd
+}
+
+// wanted is the placement l reads, as a writer would build it.
+func (l *lineRead) wanted() wanted {
+	switch l.kind {
+	case placeSeason:
+		return wanted{kind: wantSeason, season: l.season}
+	case placeEpisodes:
+		return wanted{kind: wantEpisodes, season: l.season, first: l.first, last: l.last}
+	case placeAbsolute:
+		return wanted{kind: wantAbsolute, first: l.first, last: l.last}
+	default:
+		return wanted{}
+	}
 }
 
 // placesNothing reports whether neither line places t: no season, episode,

@@ -297,6 +297,57 @@ func TestPlacesNothingGuards(t *testing.T) {
 	}
 }
 
+// TestPlainGuards: a title has a plain reading only when both lines read it
+// the same way, as a season, episodes or an absolute number, with nothing
+// else on either line, one fact at a time (POLICY 5).
+func TestPlainGuards(t *testing.T) {
+	season := lineRead{key: "show", read: true, seriesEnd: 4, tokenStart: 5, tokenEnd: 8, kind: placeSeason, season: 1}
+	with := func(f func(*lineRead)) lineRead {
+		l := season
+		f(&l)
+		return l
+	}
+	tests := []struct {
+		name  string
+		other lineRead
+		want  bool
+	}{
+		{"both lines read the season", season, true},
+		{"a series read apart on one line", with(func(l *lineRead) { l.seriesStart, l.key = 1, "how" }), true},
+		{"no reading on one line", lineRead{}, false},
+		{"another kind on one line", with(func(l *lineRead) { l.kind, l.first, l.last = placeEpisodes, 1, 1 }), false},
+		{"another season on one line", with(func(l *lineRead) { l.season = 2 }), false},
+		{"another token on one line", with(func(l *lineRead) { l.tokenEnd = 9 }), false},
+		{"a token starting elsewhere on one line", with(func(l *lineRead) { l.tokenStart = 6 }), false},
+		{"a marker on one line", with(func(l *lineRead) { l.marker = true }), false},
+		{"a stray number on one line", with(func(l *lineRead) { l.strayNumber = true }), false},
+		{"a rewritten span on one line", with(func(l *lineRead) { l.rewritten = true }), false},
+		{"another reading on both", with(func(l *lineRead) { l.kind = placeOther }), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := titleRead{lines: [2]lineRead{season, tt.other}, ok: true}
+			if _, got := r.plain(); got != tt.want {
+				t.Errorf("plain(%+v) = %v, want %v", tt.other, got, tt.want)
+			}
+		})
+	}
+	other := with(func(l *lineRead) { l.kind = placeOther })
+	if _, ok := (&titleRead{lines: [2]lineRead{other, other}, ok: true}).plain(); ok {
+		t.Errorf("plain approved a reading other than a season, episodes or an absolute number on both lines")
+	}
+	if _, ok := (&titleRead{lines: [2]lineRead{season, season}}).plain(); ok {
+		t.Errorf("plain approved a title the reader could not read")
+	}
+	episodes := with(func(l *lineRead) { l.kind, l.first, l.last = placeEpisodes, 3, 4 })
+	if _, ok := (&titleRead{lines: [2]lineRead{episodes, with(func(l *lineRead) { l.kind, l.first, l.last = placeEpisodes, 3, 5 })}, ok: true}).plain(); ok {
+		t.Errorf("plain approved two lines reading other episodes")
+	}
+	if _, ok := (&titleRead{lines: [2]lineRead{episodes, with(func(l *lineRead) { l.kind, l.first, l.last = placeEpisodes, 2, 4 })}, ok: true}).plain(); ok {
+		t.Errorf("plain approved two lines reading another first episode")
+	}
+}
+
 // TestUnplaced: a bare title is approved only when neither Sonarr line
 // places it and each line that reads it names the show.
 func TestUnplaced(t *testing.T) {

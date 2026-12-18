@@ -70,7 +70,7 @@ type curationEvidence interface {
 	// census is the file-census verdict for the keys this pass EVALUATED. A key it
 	// did not evaluate is ABSENT rather than present-and-empty, and that absence IS
 	// the authorization: this pass may not judge that key's title (applyTitles).
-	census() map[string]packCensus
+	census(infoFor EntryInfoFunc) map[string]packCensus
 	// retracts reports whether a carried item shares a warned identity. Sound at
 	// BOTH scopes, because retraction acts on positive evidence, never on absence.
 	retracts(it *journalItem) bool
@@ -141,7 +141,9 @@ func (e *catalogueEvidence) renderPolicy(key string) (renderPolicy, []curatedRef
 
 // census: the catalogue pass's file evidence covers every curated key, so every
 // key it can journal is judged and only a de-curated key is carried.
-func (e *catalogueEvidence) census() map[string]packCensus { return censusPacks(e.cur) }
+func (e *catalogueEvidence) census(infoFor EntryInfoFunc) map[string]packCensus {
+	return censusPacks(e.cur, infoFor)
+}
 
 // carryPolicy: a catalogue pass holds every occurrence of every key, so it may
 // re-render what it evaluated - and because its input IS the catalogue, a key
@@ -183,7 +185,9 @@ func (e *windowEvidence) renderPolicy(key string) (renderPolicy, []curatedRef) {
 // load-bearing: every journal key outside the window is unjudged here (the journal
 // holds feedJournalMaxAge of items against a 48h window), so applyTitles must have
 // a served value to carry rather than a raw harvested claim to re-judge blind.
-func (e *windowEvidence) census() map[string]packCensus { return censusPacks(e.cur) }
+func (e *windowEvidence) census(infoFor EntryInfoFunc) map[string]packCensus {
+	return censusPacks(e.cur, infoFor)
+}
 
 // carryPolicy is ALWAYS carryVerbatim for a window. It cannot conclude de-curation,
 // because an empty window is legitimate.
@@ -301,7 +305,7 @@ func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedI
 		// pass holds, so applyTitles can tell when a harvested title contradicts the
 		// payload it names. A key this pass did not evaluate has no census entry and
 		// keeps the title the app already SERVES for it.
-		census := ev.census()
+		census := ev.census(infoFor)
 		// Carry BOTH journals regardless of configuration: a tracker's off switch must
 		// be reversible.
 		carriedNyaa := pass.carryJournal(prev.nyaaFeed, upstreamNyaa)
@@ -325,7 +329,7 @@ func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedI
 			js.harvest.pending = syntheticCount(feeds, writes.titles)
 		}
 		// ONE audit value across both feeds, so its onset latch is per PASS.
-		audit := titleAudit{census: census, report: w.packDisagreementReporter()}
+		audit := titleAudit{census: census, check: check, report: w.packDisagreementReporter()}
 		applyTitles(writes.nyaa, writes.titles, audit)
 		applyTitles(writes.ab, writes.titles, audit)
 	}

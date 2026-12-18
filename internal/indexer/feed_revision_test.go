@@ -104,7 +104,11 @@ func TestTwinTitleCarriesPayloadRevision(t *testing.T) {
 	}
 }
 
-func TestRevisedTitleInsertsTokenAfterSeasonToken(t *testing.T) {
+// TestTitleAuditRevisesAfterThePlacementToken: a harvested title reading an
+// older revision than the payload gets the payload's token right after its
+// placement token, when both lines read it plainly and the result reads as
+// the same placement at the payload's revision (POLICY 5 rule 3).
+func TestTitleAuditRevisesAfterThePlacementToken(t *testing.T) {
 	v2 := release.Revision{Version: 2, Marker: release.RevisionVersion}
 	repack := release.Revision{Version: 2, Marker: release.RevisionRepack}
 	long := "Show S01 " + strings.Repeat("x", maxPersistedFieldBytes) + " [Blu-ray / MKV / 1080p]"
@@ -126,8 +130,9 @@ func TestRevisedTitleInsertsTokenAfterSeasonToken(t *testing.T) {
 		{"over the persisted cap", long, v2, long},
 	}
 	for _, tc := range tests {
-		if got := revisedTitle(tc.title, tc.rev); got != tc.want {
-			t.Errorf("revisedTitle(%s, %+v) = %q, want %q", tc.desc, tc.rev, got, tc.want)
+		audit := titleAudit{census: map[string]packCensus{"k": {revision: tc.rev}}, check: testCheck(t)}
+		if got := audit.served("k", tc.title); got != tc.want {
+			t.Errorf("served(%s, %+v) = %q, want %q", tc.desc, tc.rev, got, tc.want)
 		}
 	}
 }
@@ -135,10 +140,10 @@ func TestRevisedTitleInsertsTokenAfterSeasonToken(t *testing.T) {
 func TestApplyTitlesRevisesHarvestedTitleIdempotently(t *testing.T) {
 	census := censusPacks(map[string][]curatedRef{
 		"ab:1": {{entry: &seadex.Entry{AniListID: 1}, torrent: &seadex.Torrent{Files: episodeFiles("[Grp] Show - S01E%02dv2 (BD 1080p).mkv", 3)}}},
-	})
+	}, entryInfoFunc(nil))
 	titles := map[string]string{"ab:1": "Show S01 [Blu-ray / MKV / 1080p]"}
 	items := []journalItem{{Key: "ab:1"}}
-	audit := titleAudit{census: census}
+	audit := titleAudit{census: census, check: testCheck(t)}
 	want := "Show S01 [v2] [Blu-ray / MKV / 1080p]"
 	applyTitles(items, titles, audit)
 	if items[0].Title != want || titles["ab:1"] != want {
@@ -151,10 +156,10 @@ func TestApplyTitlesRevisesHarvestedTitleIdempotently(t *testing.T) {
 	}
 	mixed := censusPacks(map[string][]curatedRef{
 		"ab:2": {{entry: &seadex.Entry{AniListID: 2}, torrent: &seadex.Torrent{Files: mixedPackFiles()}}},
-	})
+	}, entryInfoFunc(nil))
 	mixedTitles := map[string]string{"ab:2": "Show S01 [Blu-ray / MKV / 1080p]"}
 	mixedItems := []journalItem{{Key: "ab:2"}}
-	applyTitles(mixedItems, mixedTitles, titleAudit{census: mixed})
+	applyTitles(mixedItems, mixedTitles, titleAudit{census: mixed, check: testCheck(t)})
 	if mixedItems[0].Title != "Show S01 [v2] [Blu-ray / MKV / 1080p]" {
 		t.Errorf("applyTitles(pack whose one reissued episode is v2) = %q, want the harvested title carrying [v2]", mixedItems[0].Title)
 	}

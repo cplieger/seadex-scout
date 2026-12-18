@@ -213,37 +213,6 @@ func withRevision(title string, at int, rev release.Revision) string {
 	return revised
 }
 
-// seasonLabel renders a season number as the SNN token the arrs parse
-// (the one wire format every season marker in this file must agree on).
-func seasonLabel(s int) string { return fmt.Sprintf("S%02d", s) }
-
-// tokenPlacement is the placement Sonarr reads off a season or episode token
-// standing after a title, which every one of its rules needs before the token.
-func tokenPlacement(token string) payload.Placement {
-	return payload.ReadTitle("x " + token).Placement
-}
-
-// absoluteEpisodeNumber reads the episode number out of a census
-// single-episode marker in the absolute "- NN" form, stripping a version
-// suffix exactly as the census keys it (payload.EpisodeVersion). ok is false for a
-// marker in any other form - an SxxExx token, or the empty marker.
-func absoluteEpisodeNumber(marker string) (int, bool) {
-	number, found := strings.CutPrefix(marker, "- ")
-	if !found {
-		return 0, false
-	}
-	n, err := strconv.Atoi(payload.EpisodeVersion.ReplaceAllString(number, ""))
-	if err != nil {
-		return 0, false
-	}
-	return n, true
-}
-
-// episodeLabel renders an episode number as the ENN token the arrs parse -
-// the episode twin of seasonLabel, so both halves of the marker wire format
-// are single-homed together.
-func episodeLabel(e int) string { return fmt.Sprintf("E%02d", e) }
-
 // packSeasonNumber resolves the season a PACK is labeled with, in the one
 // precedence both title paths share: the entry's resolved season outvotes the
 // pack's own file-season evidence (fansub numbering is cour-local), which
@@ -312,28 +281,6 @@ func absoluteEpisodeSpan(files []seadex.File) (first, last int, ok bool) {
 		ok = true
 	}
 	return first, last, ok
-}
-
-// singleEpisodeMarker returns a single-episode torrent's own episode token:
-// the last SxxExx token of the representative file (uppercased), or the
-// absolute-episode number in the fansub "- NN" form, or "" when the file
-// carries neither (a movie/single-OVA file).
-func singleEpisodeMarker(files []seadex.File) string {
-	name := representativeFile(files)
-	if name == "" {
-		return ""
-	}
-	// Read the episode identity from the same base-then-full-path rule the census
-	// uses (payload.EpisodeKeyBase), so a token that lives only in a directory component
-	// still names the episode instead of being lost.
-	base := payload.EpisodeKeyBase(name)
-	if l := payload.LastSubmatchIndex(payload.EpisodeToken, base); l != nil {
-		return strings.ToUpper(base[l[2]:l[3]])
-	}
-	if l := payload.LastSubmatchIndex(payload.AbsoluteEpisode, base); l != nil {
-		return "- " + base[l[2]:l[3]]
-	}
-	return ""
 }
 
 // releaseFlags returns the real, verifiable release flags in an arr-parseable
@@ -599,25 +546,11 @@ func isPack(t *seadex.Torrent) bool {
 	return packEvidenceOf(t) == packEvidencePack
 }
 
-// episodeSuffix renders the E-half a corrected season token carries, from the
-// census's own single-episode marker: an SxxExx marker's episode text verbatim
-// (so a range token "S01E01-E13" keeps its range rather than naming one
-// episode of it), or the absolute "- NN" form as E%02d. A version suffix is
-// stripped exactly as the census keys it (payload.EpisodeVersion), so a "v2" marker
-// cannot emit an unparseable token. ok is false for a marker in neither form -
-// including the empty marker, which packEvidenceSingle cannot produce but the
-// caller must still handle rather than assume away.
-func episodeSuffix(marker string) (string, bool) {
-	if l := payload.LastSubmatchIndex(payload.EpisodeToken, marker); l != nil {
-		// Group 1 is the whole token and group 2 its season half, so the text
-		// between the season half's end and the token's end is the episode half.
-		return payload.EpisodeVersion.ReplaceAllString(strings.ToUpper(marker[l[5]:l[3]]), ""), true
-	}
-	n, ok := absoluteEpisodeNumber(marker)
-	if !ok {
-		return "", false
-	}
-	return episodeLabel(n), true
+// episodeSpan is the episode span the representative file's name states
+// (payload.Span): a series title's placement and a single-episode census's
+// episode.
+func episodeSpan(files []seadex.File) (payload.EpisodeSpan, bool) {
+	return payload.Span(payload.EpisodeKeyBase(representativeFile(files)))
 }
 
 // representativeFile picks the file name a title is derived from: the first file

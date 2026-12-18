@@ -141,40 +141,52 @@ func FuzzSynthesizeTitle_titledAndTrimmed(f *testing.F) {
 	})
 }
 
-// FuzzCorrectedTitle_neverServesAWholeSeasonClaim pins what journal.go's
-// titleAudit.served relies on, over arbitrary tracker-supplied titles: a
-// correction reads as an episode of the title's own season, never as a whole
-// season, and a refusal returns the title byte for byte (served then serves the
-// claim with a diagnostic). The domain is the TRIMMED title production supplies.
-func FuzzCorrectedTitle_neverServesAWholeSeasonClaim(f *testing.F) {
-	f.Add("Show - S01 [1080p][x265]-GRP", "S01E07")
-	f.Add("Show Season 2", "- 07")
-	f.Add("[Grp] Show [S01][1080p]", "S01E01-E13")
-	f.Add("Show - S01 05", "S01E07")
-	f.Add("Show - S01 EXTRAS", "S01E15v2")
-	f.Add("Show - S01E07 [1080p]", "S01E07")
-	f.Add("Show - S01v2 [1080p]", "- 07v2")
-	f.Add("Show Stagione 2", "07")
-	f.Add("Show S01 1080p 05", "S01E05")
-	// The splice lets an earlier rule read 0X00, so the correction refuses.
-	f.Add("[0]0X00 (S0", "S01E07")
-	// Sonarr reads no episode in S01E0000, so the correction refuses.
-	f.Add("[000] Ax00 [S1]A1010\x80]", "S0E0000")
+// FuzzTitleAuditServed_editsOnlyToTheCensusEpisode pins what applyTitles
+// serves over arbitrary tracker-supplied titles and one-file censuses: a title
+// is either served as harvested or edited only in its season token, into the
+// one episode the file names, of the title's own season, and the edit reads
+// as exactly that episode on both lines. The census payload carries no
+// revision, so no other edit can apply. The domain is the TRIMMED title
+// production supplies.
+func FuzzTitleAuditServed_editsOnlyToTheCensusEpisode(f *testing.F) {
+	f.Add("Show - S01 [1080p][x265]-GRP", "Show - S01E07.mkv")
+	f.Add("Show Season 2", "Show - 07.mkv")
+	f.Add("[Grp] Show [S01][1080p]", "Show - S01E01-E13.mkv")
+	f.Add("Show - S01 05", "Show - S01E07.mkv")
+	f.Add("Show - S01 EXTRAS", "Show - S01E15.mkv")
+	f.Add("Show - S01E07 [1080p]", "Show - S01E07.mkv")
+	f.Add("Show Stagione 2", "07.mkv")
+	f.Add("Show S01 1080p 05", "Show - S01E05.mkv")
+	f.Add("[0]0X00 (S0", "Show - S01E07.mkv")
+	f.Add("[000] Ax00 [S1]A1010\x80]", "Show S0E0000.mkv")
 	f.Add("", "")
-	f.Fuzz(func(t *testing.T, rawTitle, marker string) {
+	f.Fuzz(func(t *testing.T, rawTitle, file string) {
 		title := strings.TrimSpace(rawTitle)
-		read := payload.ReadTitle(title)
-		for _, m := range []string{marker, "S01E07"} {
-			got, ok := correctedTitle(title, read, m)
-			if !ok {
-				if got != title {
-					t.Fatalf("correctedTitle(%q, %q) refused but returned %q, want the title unchanged", title, m, got)
-				}
-				continue
-			}
-			if after := payload.ReadTitle(got); after.Kind != payload.TitleEpisodes || after.Season != read.Season {
-				t.Fatalf("correctedTitle(%q, %q) = %q, read as %+v, want an episode of season %d", title, m, got, after.Placement, read.Season)
-			}
+		e := &seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{{Files: []seadex.File{{Name: file, Length: 1 << 30}}}}}
+		census := censusPacks(map[string][]curatedRef{"k": {{entry: e, torrent: &e.Torrents[0]}}}, entryInfoFunc(nil))
+		c := census["k"]
+		if c.revision.Explicit() {
+			// A revisioned file name adds the revision edit, pinned elsewhere.
+			return
+		}
+		check := testCheck(t)
+		got := titleAudit{census: census, check: check}.served("k", title)
+		if got == title {
+			return
+		}
+		before := check.read(title)
+		p, plain := before.plain()
+		if !plain || p.kind != placeSeason || c.evidence != packEvidenceSingle {
+			t.Fatalf("served(%q) = %q, but the title is no plain whole season over one episode", title, got)
+		}
+		w := wanted{kind: wantEpisodes, season: p.season, first: c.first, last: c.last}
+		token := renderToken(w)
+		if want := title[:p.tokenStart] + token + title[p.tokenEnd:]; got != want {
+			t.Fatalf("served(%q) = %q, want only the season token edited: %q", title, got, want)
+		}
+		after := check.read(got)
+		if q, ok := after.plain(); !ok || q.kind != placeEpisodes || q.season != w.season || q.first != w.first || q.last != w.last {
+			t.Fatalf("served(%q) = %q, read as %+v (plain %v), want episodes %+v", title, got, q, ok, w)
 		}
 	})
 }
