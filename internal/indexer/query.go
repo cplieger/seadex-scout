@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/cplieger/go/keyenc"
@@ -47,13 +48,14 @@ type curation struct {
 
 // curatedSignal is what one identity signal's owners agreed on, folded at build
 // time: whether any of them marks the release best or is not a film, and the
-// tvdb id and Sonarr item title they agree on, each as a vote keeping
+// tvdb id, Sonarr item title and search title they agree on, each as a vote keeping
 // contradiction apart. A vote must carry
 // "contradicted" as its own state, because a bare zero conflates it with "no
 // owner supplied one" and then reads as abstention at the cross-signal fold,
 // where an agreeing sibling signal would override the contradiction.
 type curatedSignal struct {
-	twin    twinVote
+	twin    titleVote
+	title   titleVote
 	vote    tvdbVote
 	isBest  bool
 	nonFilm bool
@@ -70,9 +72,10 @@ func pairKey(hash, key string) string { return keyenc.Join(hash, key) }
 // curationMatch accumulates the agreement state across an item's identity
 // signals: accept admits a signal only when it resolves to a curated entry that
 // agrees with every previously accepted one, and folds that signal's tvdb and
-// twin votes into the item's. Bookkeeping only; lookup owns policy.
+// title votes into the item's. Bookkeeping only; lookup owns policy.
 type curationMatch struct {
-	twin    twinVote
+	twin    titleVote
+	title   titleVote
 	vote    tvdbVote
 	isBest  bool
 	nonFilm bool
@@ -83,7 +86,7 @@ type curationMatch struct {
 // signal keeps the item alive: a signal that missed the curation set or
 // contradicts an earlier signal's best/alt value rejects it.
 //
-// Both votes are MERGED, conflict bit included, so a signal whose own holders
+// Every vote is MERGED, conflict bit included, so a signal whose own holders
 // disagreed vetoes the attribute instead of abstaining beside an agreeing sibling.
 func (m *curationMatch) accept(sig curatedSignal, ok bool) bool {
 	if !ok || (m.matched && sig.isBest != m.isBest) {
@@ -93,17 +96,19 @@ func (m *curationMatch) accept(sig curatedSignal, ok bool) bool {
 	m.nonFilm = m.nonFilm || sig.nonFilm
 	m.vote.merge(sig.vote)
 	m.twin.merge(sig.twin)
+	m.title.merge(sig.title)
 	return true
 }
 
 // curationVerdict is lookup's answer for one search result: whether the release
 // is curated at all, whether it is the best one, whether it was rejected by an
 // identity CONTRADICTION rather than by not being curated, whether any holder is
-// not a film, and the two facts every holder of every accepted signal agrees on -
-// the TVDB id (0 when none supplied one or they disagreed) and the Sonarr
-// item title ("" likewise).
+// not a film, and the three facts every holder of every accepted signal agrees
+// on - the TVDB id (0 when none supplied one or they disagreed), the Sonarr
+// item title and the search title ("" likewise).
 type curationVerdict struct {
 	sonarrTitle string
+	title       string
 	tvdbID      int
 	isBest      bool
 	nonFilm     bool
@@ -148,7 +153,7 @@ func (c *curation) lookup(scope, hash, infoURL, guid string) curationVerdict {
 	}
 	return curationVerdict{
 		isBest: match.isBest, matched: match.matched, nonFilm: match.nonFilm,
-		tvdbID: match.vote.resolve(), sonarrTitle: match.twin.resolve(),
+		tvdbID: match.vote.resolve(), sonarrTitle: match.twin.resolve(), title: match.title.resolve(),
 	}
 }
 
@@ -316,9 +321,22 @@ func (ix *Indexer) search(ctx context.Context, q url.Values, scope string, class
 		fetched int
 		failed  bool
 	)
-	// A special search servesQuery skips is answered from the curation alone.
-	if servesQuery(q) {
+	// A special search servesQuery skips, and a search with no query text, which
+	// no tracker query can answer, are answered from the curation alone.
+	if servesQuery(q) && strings.TrimSpace(q.Get("q")) != "" {
+		// The broad query runs beside the season query, so both fit the one retry
+		// budget writeTimeout covers; its failure only costs its own results.
+		var (
+			more []item
+			n    int
+			wg   sync.WaitGroup
+		)
+		if broad := broadParams(q); broad != nil {
+			wg.Go(func() { more, n, _ = ix.fetchRaw(ctx, broad, scope) })
+		}
 		raw, fetched, failed = ix.fetchRaw(ctx, upstreamParams(q), scope)
+		wg.Wait()
+		raw, fetched = append(raw, more...), fetched+n
 	}
 	set := ix.cache.curation()
 	items, conflicts := markAndDedupe(raw, &set, scope, class)
@@ -346,11 +364,25 @@ func (ix *Indexer) search(ctx context.Context, q url.Values, scope string, class
 	}
 }
 
-// isFeedRequest reports whether a request is the empty-query periodic RSS check
-// served from the synthesized journal rather than a proxied search. The ONE home of
-// that reading: query dispatches on it and rejectMissingABPasskey selects the same
-// requests through it, so the passkey error covers exactly those requests.
-func isFeedRequest(q url.Values) bool { return strings.TrimSpace(q.Get("q")) == "" }
+// isFeedRequest reports whether a request is the periodic RSS check served from
+// the synthesized journal rather than a search: it carries no search term. The ONE
+// home of that reading: query dispatches on it and rejectMissingABPasskey selects
+// the same requests through it, so the passkey error covers exactly those requests.
+func isFeedRequest(q url.Values) bool {
+	for _, k := range searchTerms {
+		if strings.TrimSpace(q.Get(k)) != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// searchTerms are the Torznab params that make a request a search: the query
+// text, the season and episode, and the ids a client may send although the caps
+// offer no id search.
+var searchTerms = []string{
+	"q", "season", "ep", "tvdbid", "tvmazeid", "rid", "imdbid", "tmdbid", "traktid", "doubanid", "year", "genre",
+}
 
 // bootstrapItem is an ungrabbable placeholder: the arrs' and Prowlarr's add/test
 // fail a zero-item feed, and a fresh journal is empty by design. Grab safety is
@@ -497,7 +529,9 @@ func (ix *Indexer) fetchRaw(ctx context.Context, params url.Values, scope string
 // deliberately kept), and pairs a release whose owners agree on a twin title with
 // its search twin, per requester (twinsFor). It also reports how many items were
 // dropped by an identity CONTRADICTION rather than by not being curated, so that
-// class is visible in the per-request line instead of reading as no-match.
+// class is visible in the per-request line instead of reading as no-match. A
+// result whose tracker title names no season or episode takes the search title
+// its holders agree on, so Sonarr can place it; Radarr keeps the tracker title.
 func markAndDedupe(raw []item, set *curation, scope string, class requester) (out []item, conflicts int) {
 	seen := make(map[string]struct{}, len(raw))
 	out = make([]item, 0, len(raw))
@@ -518,6 +552,9 @@ func markAndDedupe(raw []item, set *curation, scope string, class requester) (ou
 		// reaches a curation older than the 14-day journal, which is exactly what a
 		// Wanted -> Cutoff Unmet search walks.
 		it.TvdbID = verdict.tvdbID
+		if verdict.title != "" && class != requesterMovies && namesNoSeasonOrEpisode(it.Title) {
+			it.Title = verdict.title
+		}
 		id := it.guid()
 		if _, dup := seen[id]; dup {
 			continue
@@ -549,6 +586,21 @@ func upstreamParams(q url.Values) url.Values {
 	}
 	out.Set("limit", strconv.Itoa(maxItems))
 	return out
+}
+
+// broadParams is the second tracker query a season search sends: the same query
+// without its season, which finds a pack whose tracker title names none (a query
+// with the season finds only titles that spell it). nil for any other request:
+// a special search, an episode, a later page (the curation has no pages to merge
+// two queries' across). The arr filters the merged results by title.
+func broadParams(q url.Values) url.Values {
+	season, err := strconv.Atoi(strings.TrimSpace(q.Get("season")))
+	if err != nil || season < 1 || strings.TrimSpace(q.Get("ep")) != "" || !firstPage(q) {
+		return nil
+	}
+	p := upstreamParams(q)
+	p.Del("season")
+	return p
 }
 
 // firstPage reports whether a search asks for its first page, the only one

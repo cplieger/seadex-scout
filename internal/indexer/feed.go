@@ -168,6 +168,19 @@ func synthesizeTitle(t *seadex.Torrent, meta *EntryInfo) string {
 	return joinWithRevision(parts, t)
 }
 
+// searchTitle is the title a proxied search serves for t in place of a
+// tracker title naming no season or episode: the feed's synthesized title,
+// "" when that names none either.
+// It is never over the persisted field cap, so the search serves what a reload
+// would.
+func searchTitle(t *seadex.Torrent, meta *EntryInfo) string {
+	title := synthesizeTitle(t, meta)
+	if namesNoSeasonOrEpisode(title) || len(title) > maxPersistedFieldBytes {
+		return ""
+	}
+	return title
+}
+
 // joinWithRevision joins a synthesized title's head (the show and its season or
 // episode marker) to the release flags, with the payload's revision token
 // between the two when the title would otherwise read an older revision than
@@ -651,6 +664,20 @@ func packFromTitle(title string) (pack, known bool) {
 // tilde-separated anime batch regex
 // (https://github.com/Sonarr/Sonarr/blob/7ccafd3a13b737aca0619d4eb0d985c89c00df73/src/NzbDrone.Core/Parser/Parser.cs#L85).
 var titleAbsoluteRange = regexp.MustCompile(`[\s_]-[\s_](\d{2,4})\s?~\s?(\d{2,4})(?:\D|$)`)
+
+// namesNoSeasonOrEpisode reports whether a title carries nothing Sonarr places a
+// release by: no season or episode token packFromTitle reads, no episode range,
+// no season word at all ("Show - S01 05" names one), and no NxNN token.
+func namesNoSeasonOrEpisode(title string) bool {
+	if _, known := packFromTitle(title); known {
+		return false
+	}
+	return !titleNamesSeveralEpisodes(title) && !seasonOnlyTitle.MatchString(title) && !seasonByEpisode.MatchString(title)
+}
+
+// seasonByEpisode matches the NxNN token Sonarr reads as season N, episode NN
+// ("Show 2x05").
+var seasonByEpisode = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}])\d{1,2}x\d{2,3}(?:[^\p{L}\p{N}]|$)`)
 
 // titleNamesSeveralEpisodes reports whether a title's episode token names more
 // than one episode: an SxxExx range such as S00E01-E02, or an absolute range.

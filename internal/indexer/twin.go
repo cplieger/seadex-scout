@@ -142,18 +142,18 @@ func searchTwin(orig *item, title string) item {
 	return twin
 }
 
-// twinVote is the unanimous fold over the twin title of one identity: every
-// holder must name the same title. A holder with no title on this torrent
+// titleVote is the unanimous fold over one title of an identity, the twin's or
+// the search title: every holder must name the same title. A holder with no title on this torrent
 // vetoes, because another entry listing the torrent means it holds that
 // entry's content too; two different titles veto. The fold is in memory at
 // every site, so a contested title can never read as agreement.
-type twinVote struct {
+type titleVote struct {
 	title     string
 	conflict  bool
 	abstained bool
 }
 
-func (v *twinVote) add(title string) {
+func (v *titleVote) add(title string) {
 	switch {
 	case title == "":
 		v.abstained = true
@@ -164,7 +164,7 @@ func (v *twinVote) add(title string) {
 	}
 }
 
-func (v *twinVote) merge(other twinVote) {
+func (v *titleVote) merge(other titleVote) {
 	v.abstained = v.abstained || other.abstained
 	v.conflict = v.conflict || other.conflict
 	if other.title == "" {
@@ -178,7 +178,7 @@ func (v *twinVote) merge(other twinVote) {
 	}
 }
 
-func (v twinVote) resolve() string {
+func (v titleVote) resolve() string {
 	if v.conflict || v.abstained {
 		return ""
 	}

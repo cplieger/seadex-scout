@@ -167,23 +167,23 @@ func TestTwinVote(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			var v twinVote
+			var v titleVote
 			for _, title := range tc.titles {
 				v.add(title)
 			}
 			if got := v.resolve(); got != tc.want {
-				t.Errorf("twinVote over %q resolve() = %q, want %q", tc.titles, got, tc.want)
+				t.Errorf("titleVote over %q resolve() = %q, want %q", tc.titles, got, tc.want)
 			}
 		})
 	}
-	var a, b twinVote
+	var a, b titleVote
 	a.add("Series S00E02 [G]")
 	b.add("Series S00E03 [G]")
 	a.merge(b)
 	if a.resolve() != "" {
 		t.Errorf("merge of two different titles resolve() = %q, want a veto", a.resolve())
 	}
-	var c, d, abstain twinVote
+	var c, d, abstain titleVote
 	c.add("Series S00E02 [G]")
 	d.merge(c)
 	if d.resolve() != "Series S00E02 [G]" {

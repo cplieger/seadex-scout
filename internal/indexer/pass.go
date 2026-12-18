@@ -237,6 +237,7 @@ func ownershipOf(entries []seadex.Entry, infoFor EntryInfoFunc) map[string][]own
 				r.TwinFirst, r.TwinLast = first, last
 				r.TwinSeries, r.URL, r.Size = strings.TrimSpace(info.SeriesTitle), classify.PublishURL(t), payload.TotalSize(t.Files)
 			}
+			r.Title = searchTitle(t, &info)
 			if r.Key == "" && r.Hash == "" {
 				// Nothing a search can match on, so nothing to own.
 				continue
