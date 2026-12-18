@@ -528,7 +528,7 @@ func (h *harvester) harvestCandidate(ctx context.Context, u *upstream, g harvest
 // scope-wide exhaustion rather than an upstream fault, so it never warns; any
 // other error rides classifyHarvestError's show-local vs scope-wide split.
 func (h *harvester) searchHarvest(ctx context.Context, u *upstream, g harvestGroup, params url.Values) ([]item, harvestOutcome, bool) {
-	results, _, err := u.search(ctx, params)
+	results, err := u.search(ctx, params)
 	if err == nil {
 		return results, harvestOK, true
 	}

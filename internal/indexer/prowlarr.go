@@ -31,7 +31,7 @@ const (
 	minEmbeddedSecretLen = 16
 )
 
-// upstreamAttemptTimeout bounds ONE Prowlarr Torznab attempt: search passes it to the
+// upstreamAttemptTimeout bounds ONE Prowlarr Torznab attempt: fetch passes it to the
 // retry loop (httpclient.WithAttemptTimeout), so the package enforces its own retry
 // arithmetic instead of relying on the composition root to wire an http.Client.Timeout
 // that matches.
@@ -77,20 +77,26 @@ func newUpstream(client *http.Client, log *slog.Logger, name, feed, apiKey strin
 }
 
 // search queries the Torznab endpoint with the forwarded params and returns the
-// parsed items. The Prowlarr API key is sent as the X-Api-Key header (not a
-// query param), so it never appears in a logged request URL. It returns the
-// filtered items plus the RAW parsed-item count of the response (before
-// filterDownloadURLs), so the request log line's upstream_fetched reports what
-// the upstream actually returned, not what survived the origin
-// filter.
-func (u *upstream) search(ctx context.Context, params url.Values) ([]item, int, error) {
+// items that pass filterDownloadURLs' origin check.
+func (u *upstream) search(ctx context.Context, params url.Values) ([]item, error) {
+	items, feedURL, err := u.fetch(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+	return u.filterDownloadURLs(items, feedURL), nil
+}
+
+// requestURL returns the Torznab request URL for params on the configured feed.
+// The Prowlarr API key is sent as the X-Api-Key header (not a query param), so
+// it never appears in a logged request URL.
+func (u *upstream) requestURL(params url.Values) (*url.URL, error) {
 	parsed, err := url.Parse(u.feed)
 	if err != nil {
 		// Deliberately NOT wrapped: a *url.Error echoes the raw configured URL, which
 		// may carry a username-only userinfo token (validateHTTPURL accepts one), and
-		// this error reaches httpclient.Do's retry logger - the same redaction stance the
+		// this error reaches the callers' warnings - the same redaction stance the
 		// StatusError path below applies (CWE-532).
-		return nil, 0, errors.New("invalid upstream feed URL")
+		return nil, errors.New("invalid upstream feed URL")
 	}
 	// Merge the Torznab params into RawQuery component-wise: appending to the
 	// raw string would land them after any fragment on the configured
@@ -101,6 +107,17 @@ func (u *upstream) search(ctx context.Context, params url.Values) ([]item, int, 
 		}
 		parsed.RawQuery += enc
 	}
+	return parsed, nil
+}
+
+// fetch sends one Torznab query with the retry policy and returns the parsed
+// items BEFORE filterDownloadURLs, with the request URL whose origin that filter
+// checks them against.
+func (u *upstream) fetch(ctx context.Context, params url.Values) ([]item, *url.URL, error) {
+	parsed, err := u.requestURL(params)
+	if err != nil {
+		return nil, nil, err
+	}
 	reqURL := parsed.String()
 
 	items, err := httpclient.Do(ctx,
@@ -110,32 +127,32 @@ func (u *upstream) search(ctx context.Context, params url.Values) ([]item, int, 
 		httpclient.WithMaxAttempts(upstreamMaxAttempts),
 		httpclient.WithBaseDelay(upstreamBaseDelay),
 		httpclient.WithLabel("torznab "+u.name),
-		// Route the retry loop's own Debug lines through the upstream's
-		// component logger so they carry component=indexer instead of
-		// falling through to slog.Default().
+		// Without it the loop's Debug lines miss component=indexer.
 		httpclient.WithLogger(u.log),
-		// Demote httpclient's terminal "retries exhausted" line to Debug. BOTH callers of
-		// search publish their own WARN for the same failed query with strictly more
-		// context - the harvest names the show, the query shape and the page and drives
-		// its latch state (classifyHarvestError), the request path names the upstream
-		// (query.go's fetchRaw) - so leaving httpclient's verdict at Warn produced two
-		// terminal WARNs per failure, six per three-show homogeneous malformed run, and
-		// doubled the Loki volume of exactly the incident the once-per-onset cadence
-		// exists to keep readable.
+		// The callers (classifyHarvestError, fetchRaw) log a failed query with more
+		// context, so the loop's own terminal WARN would double it.
 		httpclient.WithExhaustedLevel(slog.LevelDebug),
-		// The per-attempt bound is the loop's, not a context this callback derives:
-		// WithAttemptTimeout installs it AND marks its expiry retryable
-		// (httpclient.AttemptTimeout), which IsTransient consults ahead of its
-		// caller-context rejection.
+		// The loop's bound, not a callback context: only the loop marks the expiry
+		// of its own bound retryable.
 		httpclient.WithAttemptTimeout(upstreamAttemptTimeout),
 		// httpclient.IsTransient never retries a 429, whatever wraps it, so a
 		// rate limit is retried here. The wait is capped well below
 		// RetryAfterCap because an arr's Torznab search is waiting on this call.
 		httpclient.WithRateLimitRetry(upstreamRateLimitWait))
 	if err != nil {
-		return nil, 0, err
+		return nil, nil, err
 	}
-	return u.filterDownloadURLs(items, parsed), len(items), nil
+	return items, parsed, nil
+}
+
+// fetchOnce sends one Torznab query in a single attempt with no retry, bounded
+// by ctx, and returns the parsed items before filterDownloadURLs.
+func (u *upstream) fetchOnce(ctx context.Context, params url.Values) ([]item, error) {
+	parsed, err := u.requestURL(params)
+	if err != nil {
+		return nil, err
+	}
+	return u.fetchAndParse(ctx, parsed.String())
 }
 
 // fetchAndParse performs ONE search attempt: a single bounded HTTP fetch followed by
@@ -151,6 +168,11 @@ func (u *upstream) fetchAndParse(ctx context.Context, reqURL string) ([]item, er
 		httpclient.WithLogger(u.log))
 	if err != nil {
 		return nil, attemptError(err)
+	}
+	if ctx.Err() != nil {
+		// A body that arrived as ctx ended is not decoded: decoding up to
+		// upstreamMaxBytes would outlast the caller's deadline.
+		return nil, ctx.Err()
 	}
 	items, err := parseTorznab(body)
 	if err != nil {
@@ -293,12 +315,9 @@ func (u *upstream) classifyParseError(err error) error {
 		// App-controlled message; keep it verbatim.
 		return &transientUpstreamError{err: limitErr, malformedBody: true}
 	}
-	// A generic decode failure can echo attacker-controlled body text verbatim
-	// (encoding/xml returns raw strconv errors quoting the full unparsed <size>/length
-	// value, up to the wire cap upstreamMaxBytes), and the request carried the Prowlarr
-	// API key: redact any reflection of the key before the error reaches httpclient.Do's
-	// retry logger or fetchRaw's WARN - the same emit-boundary policy the
-	// upstreamDocError path applies.
+	// A generic decode failure can quote body text verbatim (encoding/xml's strconv
+	// errors), and the request carried the Prowlarr API key: redact any reflection of
+	// it before the error reaches a log line, as the upstreamDocError path does.
 	msg, _ := textsafe.RedactSingleLineCapped(err.Error(), upstreamTextMaxBytes, "...", secrets...)
 	return &transientUpstreamError{err: errors.New(msg), malformedBody: true}
 }
@@ -362,33 +381,45 @@ func malformedUpstreamBody(err error) bool {
 // otherwise pair a curated id with an internal or attacker-controlled URL the
 // arr then fetches as a curated release (SSRF / arbitrary download, CWE-918).
 func (u *upstream) filterDownloadURLs(items []item, feedURL *url.URL) []item {
-	out := make([]item, 0, len(items))
-	dropped := 0
+	return u.filterPages(feedURL, items)[0]
+}
+
+// filterPages is filterDownloadURLs over the pages one search fetched, returning
+// each page's survivors in order. The pages are one observation, so the onset
+// diagnostics move once per search, however many queries it sent.
+func (u *upstream) filterPages(feedURL *url.URL, pages ...[]item) [][]item {
+	out := make([][]item, len(pages))
+	fetched, kept, dropped := 0, 0, 0
 	blankedDisplay := 0
 	// observedDisplay counts the display-URL fields actually INSPECTED on the surviving
 	// items.
 	observedDisplay := 0
-	for i := range items {
-		if !sameHTTPOrigin(items[i].DownloadURL, feedURL) {
-			dropped++
-			continue
+	for p, items := range pages {
+		out[p] = make([]item, 0, len(items))
+		for i := range items {
+			if !sameHTTPOrigin(items[i].DownloadURL, feedURL) {
+				dropped++
+				continue
+			}
+			observed, blanked := u.sanitizeItemDisplayURLs(&items[i])
+			observedDisplay += observed
+			blankedDisplay += blanked
+			out[p] = append(out[p], items[i])
 		}
-		observed, blanked := u.sanitizeItemDisplayURLs(&items[i])
-		observedDisplay += observed
-		blankedDisplay += blanked
-		out = append(out, items[i])
+		fetched += len(items)
+		kept += len(out[p])
 	}
-	if len(items) == 0 {
+	if fetched == 0 {
 		// An empty page observes nothing: neither an onset nor a recovery.
 		return out
 	}
-	u.reportDroppedDownloadURLs(dropped, len(out), feedURL)
+	u.reportDroppedDownloadURLs(dropped, kept, feedURL)
 	if observedDisplay > 0 {
 		// The display gate's observation set is the display-URL FIELDS actually
 		// inspected, not the input page and not the surviving item count: when every
 		// item is dropped for an off-origin download URL, or when the survivors carry
 		// neither an InfoURL nor a GUID, no display URL was inspected at all.
-		u.reportBlankedDisplayURLs(blankedDisplay, len(out))
+		u.reportBlankedDisplayURLs(blankedDisplay, kept)
 	}
 	return out
 }

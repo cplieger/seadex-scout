@@ -2188,7 +2188,7 @@ func TestUpstreamFailureWarnsOnce(t *testing.T) {
 	if u == nil {
 		t.Fatal("no nyaa upstream wired")
 	}
-	if _, _, err := u.search(t.Context(), url.Values{"t": {"search"}}); err == nil {
+	if _, err := u.search(t.Context(), url.Values{"t": {"search"}}); err == nil {
 		t.Fatal("search against a 503 upstream = nil error")
 	}
 

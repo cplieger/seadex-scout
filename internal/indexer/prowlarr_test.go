@@ -46,7 +46,7 @@ func TestUpstreamSearchPreservesExistingQuery(t *testing.T) {
 		http: srv.Client(), log: slog.Default(), name: upstreamNyaa,
 		feed: srv.URL + "/api?indexer=1#client-fragment", apiKey: "prowlarr-key",
 	}
-	items, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
+	items, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
 	if err != nil {
 		t.Fatalf("search: %v", err)
 	}
@@ -94,7 +94,7 @@ func TestUpstreamSearchDropsForeignDownloadURLs(t *testing.T) {
 	defer srv.Close()
 
 	u := &upstream{http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL + "/api"}
-	items, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
+	items, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 	if err != nil {
 		t.Fatalf("search: %v", err)
 	}
@@ -188,7 +188,7 @@ func TestUpstreamSearchRetriesMalformedResponse(t *testing.T) {
 	defer srv.Close()
 
 	u := &upstream{http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
-	items, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
+	items, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
 	if err != nil {
 		t.Fatalf("search after one malformed response: %v (a parse failure must be retried)", err)
 	}
@@ -296,7 +296,7 @@ func TestUpstreamSearchTorznabErrorDocAttempts(t *testing.T) {
 		defer srv.Close()
 
 		u := &upstream{http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
-		_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
+		_, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
 		if err == nil {
 			t.Fatal("search against a code-100 error document returned nil error")
 		}
@@ -330,7 +330,7 @@ func TestUpstreamSearchTorznabErrorDocAttempts(t *testing.T) {
 		defer srv.Close()
 
 		u := &upstream{http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
-		items, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
+		items, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
 		if err != nil {
 			t.Fatalf("search after one code-900 error document: %v (a generic upstream error must be retried)", err)
 		}
@@ -421,7 +421,7 @@ func TestUpstreamSearchRedactsAPIKeyInTorznabErrorDoc(t *testing.T) {
 
 			log, rec := capture.New()
 			u := &upstream{http: srv.Client(), log: log, name: upstreamNyaa, feed: feed, apiKey: key}
-			_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
+			_, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 			if err == nil {
 				t.Fatal("search against an error document returned nil error")
 			}
@@ -473,7 +473,7 @@ func TestUpstreamSearchRedactsReflectedBasicAuthorization(t *testing.T) {
 
 			log, rec := capture.New()
 			u := &upstream{http: srv.Client(), log: log, name: upstreamNyaa, feed: parsed.String()}
-			if _, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}}); err == nil {
+			if _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}}); err == nil {
 				t.Fatal("search against an error document returned nil error")
 			} else if strings.Contains(err.Error(), token[:8]) {
 				t.Errorf("returned error leaks the transmitted Basic token (or a prefix): %v", err)
@@ -529,7 +529,7 @@ func TestUpstreamSearchRedactsAndBoundsGenericDecodeError(t *testing.T) {
 
 			log, rec := capture.New()
 			u := &upstream{http: srv.Client(), log: log, name: upstreamNyaa, feed: feed, apiKey: key}
-			_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
+			_, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 			if err == nil {
 				t.Fatal("search against a garbled <size> body returned nil error")
 			}
@@ -639,7 +639,7 @@ func TestUpstreamSearchRedactsAcrossTheSanitizer(t *testing.T) {
 
 			log, rec := capture.New()
 			u := &upstream{http: srv.Client(), log: log, name: upstreamNyaa, feed: parsed.String()}
-			_, _, err = u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
+			_, err = u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 			if err == nil {
 				t.Fatal("search against an error document returned nil error")
 			}
@@ -685,7 +685,7 @@ func TestUpstreamSearchRedactsQuotedCredential(t *testing.T) {
 
 	log, rec := capture.New()
 	u := &upstream{http: srv.Client(), log: log, name: upstreamNyaa, feed: srv.URL, apiKey: apiKey}
-	_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
+	_, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 	if err == nil {
 		t.Fatal("search against a garbled <size> body returned nil error")
 	}
@@ -776,7 +776,7 @@ func TestUpstreamSearchRetriesRetryableStatuses(t *testing.T) {
 	} {
 		t.Run("retried/"+http.StatusText(status), func(t *testing.T) {
 			u, calls := newUpstream(t, status)
-			items, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
+			items, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
 			if err != nil {
 				t.Fatalf("search after one HTTP %d: %v (a self-healing status must be retried)", status, err)
 			}
@@ -798,7 +798,7 @@ func TestUpstreamSearchRetriesRetryableStatuses(t *testing.T) {
 	} {
 		t.Run("terminal/"+http.StatusText(status), func(t *testing.T) {
 			u, calls := newUpstream(t, status)
-			_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
+			_, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
 			if err == nil {
 				t.Fatalf("search against an HTTP %d returned nil error", status)
 			}
@@ -837,7 +837,7 @@ func TestUpstreamSearchRedactsUserinfoAcrossRetryLogging(t *testing.T) {
 	feed := strings.Replace(srv.URL, "http://", "http://secret-token@", 1) + "/1/api?apikey=secret-value"
 	log, rec := capture.New()
 	u := &upstream{http: srv.Client(), log: log, name: upstreamNyaa, feed: feed}
-	_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
+	_, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
 	if err == nil {
 		t.Fatal("search against a permanently 503 endpoint returned nil error")
 	}
@@ -878,7 +878,7 @@ func TestUpstreamSearchRejectsOversizedResponse(t *testing.T) {
 	defer srv.Close()
 
 	u := &upstream{http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
-	_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
+	_, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 	if err == nil {
 		t.Fatal("search with an oversized upstream body returned nil, want *httpclient.ResponseTooLargeError")
 	}
@@ -912,7 +912,7 @@ func TestUpstreamSearchRejectsOversizedResponse(t *testing.T) {
 func TestSearchRejectsUnparseableUpstreamURLs(t *testing.T) {
 	t.Run("unparseable configured feed URL", func(t *testing.T) {
 		u := &upstream{log: slog.Default(), name: upstreamNyaa, feed: "http://prowlarr:9696/api%zz"}
-		_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
+		_, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 		if err == nil || !strings.Contains(err.Error(), "invalid upstream feed URL") {
 			t.Errorf("search error = %v, want the invalid-feed-URL error before any HTTP call", err)
 		}
@@ -942,7 +942,7 @@ func TestUpstreamSearchStatusErrorOmitsUserinfoAndQuery(t *testing.T) {
 	feed := strings.Replace(srv.URL, "http://", "http://secret-token@", 1) + "/1/api?apikey=secret-value"
 	log, rec := capture.New()
 	u := &upstream{http: srv.Client(), log: log, name: upstreamNyaa, feed: feed}
-	_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
+	_, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 	if err == nil {
 		t.Fatal("search against a 404 endpoint returned nil error")
 	}
@@ -1037,7 +1037,7 @@ func TestFilterDownloadURLsWarnsOnDroppedItems(t *testing.T) {
 
 	log, rec := capture.New()
 	u := &upstream{http: srv.Client(), log: log, name: upstreamNyaa, feed: srv.URL + "/api"}
-	items, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
+	items, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 	if err != nil {
 		t.Fatalf("search: %v", err)
 	}
@@ -1079,42 +1079,11 @@ func TestFilterDownloadURLsWarnsOnDroppedItems(t *testing.T) {
 	}))
 	defer cleanSrv.Close()
 	cu := &upstream{http: cleanSrv.Client(), log: cleanLog, name: upstreamNyaa, feed: cleanSrv.URL + "/api"}
-	if _, _, err := cu.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}}); err != nil {
+	if _, err := cu.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}}); err != nil {
 		t.Fatalf("clean search: %v", err)
 	}
 	if got := cleanRec.CountExact(msg); got != 0 {
 		t.Errorf("clean response WARN count = %d, want 0; log output:\n%s", got, strings.Join(cleanRec.Messages(), "\n"))
-	}
-}
-
-// TestUpstreamSearchReportsRawPageCount pins search's second return value: the
-// RAW parsed-item count of the response, taken BEFORE the download-URL origin
-// filter. It is what the request log line's upstream_fetched reports, so an
-// operator can tell a small tracker answer from a large one whose
-// foreign-origin items were all dropped; reporting the filtered count instead
-// would silently merge the two.
-func TestUpstreamSearchReportsRawPageCount(t *testing.T) {
-	const feedTmpl = `<rss xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel>
-<item><title>same origin</title><enclosure url="http://HOST/1/download?link=abc" length="1" type="application/x-bittorrent"/></item>
-<item><title>foreign host</title><enclosure url="http://evil.internal/steal" length="1" type="application/x-bittorrent"/></item>
-<item><title>no link</title></item>
-</channel></rss>`
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/rss+xml")
-		_, _ = io.WriteString(w, strings.ReplaceAll(feedTmpl, "HOST", r.Host))
-	}))
-	defer srv.Close()
-
-	u := &upstream{http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL + "/api"}
-	items, raw, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
-	if err != nil {
-		t.Fatalf("search: %v", err)
-	}
-	if len(items) != 1 {
-		t.Errorf("filtered items = %d, want 1 (only the same-origin item survives)", len(items))
-	}
-	if raw != 3 {
-		t.Errorf("raw page count = %d, want 3 (the parsed-item count BEFORE the origin filter)", raw)
 	}
 }
 
@@ -1202,7 +1171,7 @@ func TestUpstreamSearchKeepsRecordedNyaaPageLinks(t *testing.T) {
 	u := serveRecordedNyaaPage(t, func(s string) string { return s })
 	u.log = log
 
-	items, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"BOKUBEN Moxie"}})
+	items, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"BOKUBEN Moxie"}})
 	if err != nil {
 		t.Fatalf("search: %v", err)
 	}
@@ -1241,7 +1210,7 @@ func TestUpstreamSearchWarnsOnOffTrackerNyaaComments(t *testing.T) {
 	})
 	u.log = log
 
-	items, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"BOKUBEN Moxie"}})
+	items, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"BOKUBEN Moxie"}})
 	if err != nil {
 		t.Fatalf("search: %v", err)
 	}
@@ -1304,14 +1273,28 @@ func timeoutOnFirstCall(t *testing.T, stallBody bool) (*httptest.Server, func() 
 	}
 }
 
+// TestFetchOnceSkipsADecodeAfterItsContext: a body that arrives as the caller's
+// context ends is not decoded, since decoding up to upstreamMaxBytes would
+// outlast the caller's deadline.
+func TestFetchOnceSkipsADecodeAfterItsContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		cancel()
+		return answer(r, packUnder(searchPackTitle, searchPackURL)), nil
+	})
+	u := &upstream{http: &http.Client{Transport: rt}, log: slog.Default(), name: upstreamNyaa, feed: "http://prowlarr.test/1/api"}
+	items, err := u.fetchOnce(ctx, url.Values{"t": {"search"}, "q": {"x"}})
+	if !errors.Is(err, context.Canceled) || items != nil {
+		t.Errorf("fetchOnce after its context ended = %d items, %v; want none and context.Canceled", len(items), err)
+	}
+}
+
 // TestSearchBoundsAttemptWithoutClientTimeout pins that the per-attempt bound
 // is this package's own, not an obligation on whoever built the client: with a
 // client carrying NO http.Client.Timeout at all, a stalled upstream still ends
 // the attempt (fetchAndParse's attempt context) and the search still spends its
-// remaining budget and succeeds. Before the deadline moved in here, the number
-// lived only in an exported constant the composition root had to wire into
-// http.Client.Timeout, so a client built without it made the retry tree - and
-// server.go's writeTimeout, which is sized against it - unbounded in practice.
+// remaining budget and succeeds.
 func TestSearchBoundsAttemptWithoutClientTimeout(t *testing.T) {
 	srv, calls := timeoutOnFirstCall(t, false)
 	defer srv.Close()
@@ -1323,7 +1306,7 @@ func TestSearchBoundsAttemptWithoutClientTimeout(t *testing.T) {
 	client := srv.Client()
 	client.Timeout = 0 // no transport backstop: the package must bound the attempt
 	u := &upstream{http: client, log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
-	if _, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}}); err != nil {
+	if _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}}); err != nil {
 		t.Fatalf("search with a package-bounded attempt = %v, want the retry to succeed", err)
 	}
 	if got := calls(); got != 2 {
@@ -1345,7 +1328,7 @@ func TestSearchRetriesAttemptTimeoutAwaitingHeaders(t *testing.T) {
 	client := srv.Client()
 	client.Timeout = 150 * time.Millisecond
 	u := &upstream{http: client, log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
-	items, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
+	items, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 	if err != nil {
 		t.Fatalf("search after one header-phase attempt timeout = %v, want the retry to succeed", err)
 	}
@@ -1369,7 +1352,7 @@ func TestSearchRetriesAttemptTimeoutReadingBody(t *testing.T) {
 	client := srv.Client()
 	client.Timeout = 150 * time.Millisecond
 	u := &upstream{http: client, log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
-	if _, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}}); err != nil {
+	if _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}}); err != nil {
 		t.Fatalf("search after one body-read attempt timeout = %v, want the retry to succeed", err)
 	}
 	if got := calls(); got != 2 {
@@ -1390,7 +1373,7 @@ func TestSearchDoesNotRetryExpiredCallerContext(t *testing.T) {
 	u := &upstream{http: client, log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
 	ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
 	defer cancel()
-	_, _, err := u.search(ctx, url.Values{"t": {"search"}, "q": {"x"}})
+	_, err := u.search(ctx, url.Values{"t": {"search"}, "q": {"x"}})
 	if err == nil {
 		t.Fatal("search with an expired caller context = nil error, want the deadline surfaced")
 	}
@@ -1657,7 +1640,7 @@ func TestUpstreamSearchCapsTheRateLimitWait(t *testing.T) {
 			}))
 			t.Cleanup(srv.Close)
 			u := &upstream{http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
-			if _, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}}); err != nil {
+			if _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}}); err != nil {
 				t.Fatalf("search after one 429: %v", err)
 			}
 			mu.Lock()

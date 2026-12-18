@@ -233,7 +233,8 @@ type queryStats struct {
 	placeholder bool
 	// upstreamFetched is the RAW parsed-item count of the upstream page, BEFORE
 	// filterDownloadURLs' origin gate; upstream is the post-gate survivor count. A
-	// gap between them is that filter dropping items, otherwise invisible.
+	// gap between them is that filter dropping items, otherwise invisible. Both
+	// sum a season search's two queries (broadParams).
 	upstreamFetched int
 	upstream        int
 	curated         int
@@ -312,16 +313,25 @@ func (ix *Indexer) query(ctx context.Context, q url.Values, scope string) ([]ite
 
 func (ix *Indexer) search(ctx context.Context, q url.Values, scope string, class requester, enabled bool) ([]item, queryStats, *torznabFault) {
 	var (
-		raw     []item
-		fetched int
-		failed  bool
+		raw            []item
+		first, fetched int
+		failed         bool
 	)
-	// A special search servesQuery skips is answered from the curation alone.
-	if servesQuery(q) {
-		raw, fetched, failed = ix.fetchRaw(ctx, upstreamParams(q), scope)
+	// A special search servesQuery skips, and a search with no query text, which
+	// this proxy sends no tracker query for, are answered from the curation alone.
+	if servesQuery(q) && strings.TrimSpace(q.Get("q")) != "" {
+		raw, first, fetched, failed = ix.fetchRaw(ctx, q, scope)
 	}
 	set := ix.cache.curation()
 	items, conflicts := markAndDedupe(raw, &set, scope, class)
+	if limit := pageLimit(q); limit > 0 && len(items) >= limit {
+		// A client pages on a full page, and the second query is not sent for a
+		// later page, so its results never fill a page the request's own query
+		// left short. That query's results are items' prefix.
+		if own, _ := markAndDedupe(raw[:first], &set, scope, class); len(own) < limit {
+			items = items[:limit-1]
+		}
+	}
 	curated, added := len(items), 0
 	if enabled && class != requesterMovies && firstPage(q) {
 		items, added = set.answerSpecial(q, scope, ix.enablement.ABPasskey, items)
@@ -346,11 +356,25 @@ func (ix *Indexer) search(ctx context.Context, q url.Values, scope string, class
 	}
 }
 
-// isFeedRequest reports whether a request is the empty-query periodic RSS check
-// served from the synthesized journal rather than a proxied search. The ONE home of
-// that reading: query dispatches on it and rejectMissingABPasskey selects the same
-// requests through it, so the passkey error covers exactly those requests.
-func isFeedRequest(q url.Values) bool { return strings.TrimSpace(q.Get("q")) == "" }
+// isFeedRequest reports whether a request is the periodic RSS check served from
+// the synthesized journal rather than a search: it carries no search term. The ONE
+// home of that reading: query dispatches on it and rejectMissingABPasskey selects
+// the same requests through it, so the passkey error covers exactly those requests.
+func isFeedRequest(q url.Values) bool {
+	for _, k := range searchTerms {
+		if strings.TrimSpace(q.Get(k)) != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// searchTerms are the Torznab params that make a request a search: the query
+// text, season and episode the caps offer, and the ids, year and genre a client
+// may send although the caps offer none of them.
+var searchTerms = []string{
+	"q", "season", "ep", "tvdbid", "tvmazeid", "rid", "imdbid", "tmdbid", "traktid", "doubanid", "year", "genre",
+}
 
 // bootstrapItem is an ungrabbable placeholder: the arrs' and Prowlarr's add/test
 // fail a zero-item feed, and a fresh journal is empty by design. Grab safety is
@@ -440,14 +464,15 @@ func (ix *Indexer) feedFor(scope string, class requester) []item {
 	return items
 }
 
-// fetchRaw queries the scope's upstream and returns the raw results before any
-// curation filtering, the RAW parsed-item count of the upstream page (counted
-// BEFORE the download-URL origin filter, so a gap is that filter dropping items),
-// plus whether the query was a total upstream failure. On failed=true query builds
-// a torznabFault so serve renders a Torznab <error> instead of a fake-empty 200
-// feed. Returns nil,0,false when no upstream is configured for the scope (a
-// standing misconfiguration) or when the caller cancelled the request.
-func (ix *Indexer) fetchRaw(ctx context.Context, params url.Values, scope string) (items []item, fetched int, failed bool) {
+// fetchRaw queries the scope's upstream with the request's params and returns
+// the origin-checked results before any curation filtering, how many of them
+// the request's own query returned, the parsed-item count of the upstream pages
+// before that check, and whether the query failed outright, which search
+// answers with a torznabFault rather than an empty feed. A first-page season
+// search adds its query without the season (broadResults), whose results come
+// after the first query's. It returns no items and not failed when the scope
+// has no upstream or the caller cancelled the request.
+func (ix *Indexer) fetchRaw(ctx context.Context, q url.Values, scope string) (items []item, first, fetched int, failed bool) {
 	// upstreams is wired once in New, before any request can arrive, and never
 	// mutated, so it needs no synchronization; the snapshot lives behind its cache.
 	u := upstreamForScope(ix.upstreams, scope)
@@ -462,17 +487,23 @@ func (ix *Indexer) fetchRaw(ctx context.Context, params url.Values, scope string
 		}
 		log("search for tracker scope with no configured upstream; returning empty",
 			"scope", scope)
-		return nil, 0, false
+		return nil, 0, 0, false
 	}
 
-	items, fetched, err := u.search(ctx, params)
+	start := time.Now()
+	raw, feedURL, err := u.fetch(ctx, upstreamParams(q))
 	if err != nil {
+		if errors.Is(context.Cause(ctx), errReplyBudget) {
+			ix.log.Warn("upstream query cut at the search reply budget",
+				"upstream", u.name, "budget", searchReplyBudget)
+			return nil, 0, 0, true
+		}
 		if ctx.Err() != nil && (errors.Is(err, context.Canceled) || errors.Is(err, ctx.Err())) {
 			// Caller (the arr) went away or its request deadline fired; not an upstream
 			// fault - a Prowlarr client timeout leaves ctx.Err() nil and should warn.
 			ix.log.Debug("upstream query abandoned by the caller; returning empty",
 				"upstream", u.name, "scope", scope)
-			return nil, 0, false
+			return nil, 0, 0, false
 		}
 		// The credentials class is ERROR here for the same reason as on the harvest
 		// path: it cannot clear without the operator, and this is the site whose
@@ -483,12 +514,80 @@ func (ix *Indexer) fetchRaw(ctx context.Context, params url.Values, scope string
 				"and an arr counts these failures toward disabling this indexer (RSS included) - "+
 				"check indexer.prowlarr_api_key and the per-tracker Torznab URL",
 				"upstream", u.name, "error", err)
-			return nil, 0, true
+			return nil, 0, 0, true
 		}
 		ix.log.Warn("upstream query failed", "upstream", u.name, "error", err)
-		return nil, 0, true
+		return nil, 0, 0, true
 	}
-	return items, fetched, false
+	var more []item
+	if broad := broadParams(q); broad != nil {
+		more = ix.broadResults(ctx, u, broad, start)
+	}
+	pages := u.filterPages(feedURL, raw, more)
+	return append(pages[0], pages[1]...), len(pages[0]), len(raw) + len(more), false
+}
+
+// searchReplyBudget is the deadline of every request, from the handler's entry
+// (serve). Sonarr and Prowlarr give an indexer request that sets no timeout
+// 100 s (https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Common/Http/Dispatchers/ManagedHttpDispatcher.cs#L70-L79,
+// https://github.com/Prowlarr/Prowlarr/blob/26a605e41f6156b959bc8f3ae5db4bec252106c5/src/NzbDrone.Common/Http/Dispatchers/ManagedHttpDispatcher.cs#L64-L73),
+// and their indexer searches set none; 10 s are left for rendering and the
+// Prowlarr hop. minBroadTime is the least time left a second query is sent
+// with, since Prowlarr spaces Nyaa queries 2 s apart (harvestQueryInterval).
+// Vars so a test can shorten them.
+var (
+	searchReplyBudget = 90 * time.Second
+	minBroadTime      = 5 * time.Second
+)
+
+// errReplyBudget is the cause of a request context that searchReplyBudget
+// ended, which tells it apart from a caller that went away.
+var errReplyBudget = errors.New("search reply budget spent")
+
+// broadResults sends a season search's query without the season (broadParams)
+// after the season query, which started at start, answered, and returns its raw
+// results. The query is optional work, so it never delays or crowds the season
+// query: it gets one attempt within ctx's reply budget, and it is skipped when
+// the season query took longer than one attempt may, which leaves a busy
+// tracker alone, or when less than minBroadTime of the budget is left. Its
+// failure costs only its own results.
+func (ix *Indexer) broadResults(ctx context.Context, u *upstream, params url.Values, start time.Time) []item {
+	took := time.Since(start)
+	deadline, bounded := ctx.Deadline()
+	if took > upstreamAttemptTimeout || bounded && time.Until(deadline) < minBroadTime {
+		ix.log.Debug("skipping the query without the season after a slow season query",
+			"upstream", u.name, "elapsed", took)
+		return nil
+	}
+	items, err := u.fetchOnce(ctx, params)
+	if err != nil {
+		if reason, detail, ok := queryFailure(ctx, err); ok {
+			ix.log.Warn("upstream query without the season failed; serving the season query's results",
+				append([]any{"upstream", u.name, "reason", reason}, detail...)...)
+		}
+		return nil
+	}
+	return items
+}
+
+// queryFailure names a failed upstream query for a log line: its class, plus a
+// Torznab error's code or the HTTP client's own redacted error, never text the
+// upstream wrote, which can echo the search. It reports false when the caller
+// went away, which is no upstream failure.
+func queryFailure(ctx context.Context, err error) (reason string, detail []any, ok bool) {
+	if docErr, isDoc := errors.AsType[*upstreamDocError](err); isDoc {
+		return "torznab error", []any{"code", docErr.codeNum}, true
+	}
+	switch {
+	case errors.Is(context.Cause(ctx), errReplyBudget):
+		return "reply budget", nil, true
+	case ctx.Err() != nil:
+		return "", nil, false
+	case malformedUpstreamBody(err):
+		return "malformed response", nil, true
+	default:
+		return "request failed", []any{"error", err}, true
+	}
 }
 
 // markAndDedupe keeps the curated releases, stamps each with the best/alt marker
@@ -534,6 +633,15 @@ func markAndDedupe(raw []item, set *curation, scope string, class requester) (ou
 	return out, conflicts
 }
 
+// pageLimit is the page size a request asks for, at which its client asks for
+// the next page; 0 when it names none.
+func pageLimit(q url.Values) int {
+	if limit, err := strconv.Atoi(strings.TrimSpace(q.Get("limit"))); err == nil && limit > 0 {
+		return limit
+	}
+	return 0
+}
+
 // upstreamParams selects the Torznab query params to forward to Prowlarr, dropping
 // our own apikey. It defaults the search type to a basic search and always asks the
 // upstream for the FULL window the decoder accepts (maxItems).
@@ -549,6 +657,21 @@ func upstreamParams(q url.Values) url.Values {
 	}
 	out.Set("limit", strconv.Itoa(maxItems))
 	return out
+}
+
+// broadParams is the second tracker query a season search sends: the same query
+// without its season, since a query with the season finds only titles that spell
+// it. nil unless the request names a season of 1 or more, no episode, and the
+// first page: a later page sends its one query, because two queries' results
+// cannot be paged together.
+func broadParams(q url.Values) url.Values {
+	season, err := strconv.Atoi(strings.TrimSpace(q.Get("season")))
+	if err != nil || season < 1 || strings.TrimSpace(q.Get("ep")) != "" || !firstPage(q) {
+		return nil
+	}
+	p := upstreamParams(q)
+	p.Del("season")
+	return p
 }
 
 // firstPage reports whether a search asks for its first page, the only one
