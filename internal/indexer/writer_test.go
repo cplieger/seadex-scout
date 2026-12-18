@@ -107,7 +107,8 @@ func TestApplyTitlesLeavesTheTwinTitleAlone(t *testing.T) {
 		Title: "Lelouch of the Resurrection 1080p [G]", Key: "nyaa:2133634",
 		SonarrTitle: "Code Geass S00E04 1080p [G]", SonarrGUID: "https://nyaa.si/view/2133634#sonarr",
 	}}
-	applyTitles(items, map[string]string{"nyaa:2133634": "[G] Code Geass Lelouch of the Re;surrection [1080p]"}, titleAudit{})
+	judged := map[string]packCensus{"nyaa:2133634": {complete: true}}
+	applyTitles(items, map[string]string{"nyaa:2133634": "[G] Code Geass Lelouch of the Re;surrection [1080p]"}, titleAudit{census: judged, check: testCheck(t)})
 	if items[0].Title != "[G] Code Geass Lelouch of the Re;surrection [1080p]" {
 		t.Errorf("Title = %q, want the harvested title applied", items[0].Title)
 	}
@@ -1935,7 +1936,7 @@ func TestDecodeSnapshotBoundsAggregateMapEntries(t *testing.T) {
 	// per owner so each owner costs exactly one charged entry).
 	for _, m := range []struct{ name, value string }{
 		{"published", `:true`},
-		{"titles", `:"t"`},
+		{"harvested_titles", `:"t"`},
 		{"owners", `:[]`},
 	} {
 		b.WriteString(`,"`)
@@ -1989,7 +1990,7 @@ func TestChargeSnapshotEntryAggregateBudgetBoundary(t *testing.T) {
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
 			perMap, entries := 0, tc.before
-			err := chargeSnapshotEntry("titles", &perMap, &entries)
+			err := chargeSnapshotEntry("harvested_titles", &perMap, &entries)
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("chargeSnapshotEntry(entries=%d) = %v, want error %v (budget %d)",
 					tc.before, err, tc.wantErr, maxSnapshotMapEntriesTotal)

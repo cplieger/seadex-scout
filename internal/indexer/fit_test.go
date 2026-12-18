@@ -9,6 +9,19 @@ import (
 // testCheck is the title check of one test, under its context.
 func testCheck(t testing.TB) *titleCheck { return newTitleCheck(t.Context()) }
 
+// censusOver is the census a catalogue pass takes of each key in cur over its
+// key occurrences (censusFor, with no hash holders).
+func censusOver(cur map[string][]curatedRef, infoFor EntryInfoFunc) map[string]packCensus {
+	out := make(map[string]packCensus, len(cur))
+	for key, refs := range cur {
+		holders, hashes := holdersOf(key, refs, nil)
+		c := censusOf(holders, hashes, infoFor)
+		c.complete = true
+		out[key] = c
+	}
+	return out
+}
+
 // tokenFor is the token a series title for t carries: renderToken of
 // wantedPlacement, or "" when it pins none.
 func tokenFor(t *seadex.Torrent, meta *EntryInfo) string {
@@ -437,6 +450,15 @@ func TestRSSTitle(t *testing.T) {
 			want: "Show", approved: true,
 		},
 		{
+			t:    &seadex.Torrent{Files: []seadex.File{{Name: "Show - S01E12.mkv", Length: 1 << 30}, {Name: "Show - S02E01.mkv", Length: 1 << 30}}},
+			meta: series("Show"), name: "a batch of two seasons gets no season token under a resolved season either",
+			want: "Show", approved: true,
+		},
+		{
+			t:    &seadex.Torrent{Files: []seadex.File{{Name: "Show - S01E12.mkv", Length: 1 << 30}, {Name: "Show - S02E01.mkv", Length: 1 << 30}}},
+			meta: EntryInfo{Season: 1, SeasonKnown: true}, name: "a derived batch of two seasons is held under a resolved season",
+		},
+		{
 			t:    file("[Grp]  Show - 05 (1080p).mkv", "[Grp]  Show - 06 (1080p).mkv"),
 			meta: EntryInfo{Season: 1, SeasonKnown: true}, name: "a derived absolute pack keeps the file name's spacing",
 			want: "[Grp]  Show S01 (1080p)", approved: true,
@@ -477,6 +499,11 @@ func TestSwapTitle(t *testing.T) {
 			&seadex.Torrent{Files: []seadex.File{{Name: "Show - S01E01.mkv", Length: 1 << 30}, {Name: "Show - S02E01.mkv", Length: 1 << 30}}},
 			EntryInfo{Title: "Show", Kind: KindSeries},
 			"a pack of two seasons", "",
+		},
+		{
+			&seadex.Torrent{Files: []seadex.File{{Name: "Show - S01E12.mkv", Length: 1 << 30}, {Name: "Show - S02E01.mkv", Length: 1 << 30}}},
+			EntryInfo{Title: "Show", Kind: KindSeries, Season: 1, SeasonKnown: true},
+			"a batch of two seasons under a resolved season", "",
 		},
 	}
 	for _, tt := range tests {

@@ -392,9 +392,11 @@ func TestPackSeasonNumberRangeBranch(t *testing.T) {
 		{name: "two file seasons outvote a containing range", t: &seadex.Torrent{Files: []seadex.File{
 			{Name: "Show - S01E12 - 12.mkv"}, {Name: "Show - S02E01 - 13.mkv"},
 		}}, meta: EntryInfo{Seasons: []SeasonRange{{Season: 1, First: 1, Last: 200}}}},
-		{name: "resolved season outvotes two file seasons", t: &seadex.Torrent{Files: []seadex.File{
+		// Nor does a resolved season (lead 7337): Sonarr would take the whole
+		// batch as the season the token names.
+		{name: "two file seasons outvote a resolved season", t: &seadex.Torrent{Files: []seadex.File{
 			{Name: "Show - S01E12.mkv"}, {Name: "Show - S02E01.mkv"},
-		}}, meta: EntryInfo{Season: 1, SeasonKnown: true}, want: "S01", wantOK: true},
+		}}, meta: EntryInfo{Season: 1, SeasonKnown: true}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -446,8 +448,8 @@ func TestPackSeasonLabelIsPerTorrentNotPerEntry(t *testing.T) {
 
 // TestDerivedTitleMixedSeasonPackLabelsRealSeason pins the S00+S01 fix on the
 // file-name-derived path: a pack bundling an S00 special with S01 episodes
-// must label S01 (the dominant REAL season across the whole file list), not
-// the S00 its representative (first) file happens to carry.
+// must label S01 (the one REAL season its whole file list names), not the
+// S00 its representative (first) file happens to carry.
 func TestDerivedTitleMixedSeasonPackLabelsRealSeason(t *testing.T) {
 	files := []seadex.File{
 		{Name: "Show - S00E01 (1080p) [Grp].mkv"},
@@ -455,7 +457,7 @@ func TestDerivedTitleMixedSeasonPackLabelsRealSeason(t *testing.T) {
 		{Name: "Show - S01E02 (1080p) [Grp].mkv"},
 	}
 	if got, want := derivedTitle(&seadex.Torrent{Files: files}, &EntryInfo{}), "Show - S01 (1080p) [Grp]"; got != want {
-		t.Errorf("derivedTitle(S00+S01 pack) = %q, want %q (labeled by the dominant real season)", got, want)
+		t.Errorf("derivedTitle(S00+S01 pack) = %q, want %q (labeled by its one real season)", got, want)
 	}
 }
 
@@ -487,7 +489,7 @@ func TestSynthesizeTitle(t *testing.T) {
 			want: "Frieren S01 1080p BluRay Remux [PMR]",
 		},
 		{
-			name: "mixed S00+S01 pack labels the dominant real season",
+			name: "mixed S00+S01 pack labels its one real season",
 			t: seadex.Torrent{Files: []seadex.File{
 				{Name: "Show - S00E01 (1080p).mkv"},
 				{Name: "Show - S01E01 (1080p).mkv"},
@@ -689,12 +691,12 @@ func TestDerivedTitleCollapsesOnlyLastAbsoluteEpisodeToken(t *testing.T) {
 	}
 }
 
-// TestSingleEpisodeMarkerUsesLastToken pins singleEpisodeMarker's LAST-token
-// pick on the assembled-title path: a single episode whose title segment is
+// TestSingleEpisodeSpanUsesLastToken pins episodeSpan's LAST-token pick on
+// the assembled-title path (payload.Span): a single episode whose title segment is
 // itself SxxExx-shaped must synthesize with the real trailing marker, not the
 // title's substring - a first-token regression serves the wrong episode
 // identity to the arr.
-func TestSingleEpisodeMarkerUsesLastToken(t *testing.T) {
+func TestSingleEpisodeSpanUsesLastToken(t *testing.T) {
 	got := synthesizeTitle(&seadex.Torrent{Files: []seadex.File{
 		{Name: "Show S02E00 Cut - S01E05 (1080p).mkv"},
 	}}, &EntryInfo{Title: "Show", Season: 1, SeasonKnown: true})
@@ -866,7 +868,7 @@ func TestTitleBasePromotesReleaseNameDirectory(t *testing.T) {
 }
 
 // TestDerivedTitleMappedSeasonNeverRelabelsAbsoluteOrMarkerlessNames pins the
-// no-token guard of relabelEpisodeSeason (the branch both title paths share): a
+// no-token guard of deriveEpisode (the derived title's single-release arm): a
 // MAPPED season over a single release whose base name carries no
 // SxxExx token - an absolute "- NN" name or a marker-less movie-shaped file -
 // must pass through unchanged, never gain an invented season label.
@@ -1090,9 +1092,9 @@ func TestTitleAuditCorrectsAWholeSeasonOverOneEpisode(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			e := &seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{{Files: []seadex.File{{Name: tt.file, Length: 1 << 30}}}}}
 			info := func(int) EntryInfo { return EntryInfo{Season: tt.resolved, SeasonKnown: tt.resolved > 0} }
-			census := censusPacks(map[string][]curatedRef{"k": {{entry: e, torrent: &e.Torrents[0]}}}, info)
+			census := censusOver(map[string][]curatedRef{"k": {{entry: e, torrent: &e.Torrents[0]}}}, info)
 			audit := titleAudit{census: census, check: testCheck(t)}
-			if got := audit.served("k", tt.title); got != tt.want {
+			if got, _ := audit.served("k", tt.title); got != tt.want {
 				t.Errorf("served(%q) over %q = %q, want %q", tt.title, tt.file, got, tt.want)
 			}
 		})

@@ -163,14 +163,14 @@ func FuzzTitleAuditServed_editsOnlyToTheCensusEpisode(f *testing.F) {
 	f.Fuzz(func(t *testing.T, rawTitle, file string) {
 		title := strings.TrimSpace(rawTitle)
 		e := &seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{{Files: []seadex.File{{Name: file, Length: 1 << 30}}}}}
-		census := censusPacks(map[string][]curatedRef{"k": {{entry: e, torrent: &e.Torrents[0]}}}, entryInfoFunc(nil))
+		census := censusOver(map[string][]curatedRef{"k": {{entry: e, torrent: &e.Torrents[0]}}}, entryInfoFunc(nil))
 		c := census["k"]
 		if c.revision.Explicit() {
 			// A revisioned file name adds the revision edit, pinned elsewhere.
 			return
 		}
 		check := testCheck(t)
-		got := titleAudit{census: census, check: check}.served("k", title)
+		got, _ := titleAudit{census: census, check: check}.served("k", title)
 		if got == title {
 			return
 		}

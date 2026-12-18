@@ -199,7 +199,7 @@ func TestAdvancePreservesTitlesAndHarvestCursorVerbatim(t *testing.T) {
 	}
 
 	after := rawSnapshotMembers(t, path)
-	for _, member := range []string{"titles", "harvest_cursor"} {
+	for _, member := range []string{"harvested_titles", "harvest_cursor"} {
 		if len(after[member]) == 0 {
 			t.Errorf("%s missing from the advanced snapshot; Advance must carry it through", member)
 		}
@@ -563,7 +563,7 @@ func TestAdvanceEmptyWindowIsANoOpWrite(t *testing.T) {
 	}
 
 	after := rawSnapshotMembers(t, path)
-	for _, member := range []string{"owners", "published", "titles", "harvest_cursor", "nyaa_feed"} {
+	for _, member := range []string{"owners", "published", "harvested_titles", "harvest_cursor", "nyaa_feed"} {
 		if string(after[member]) != string(before[member]) {
 			t.Errorf("%s changed across an empty Advance:\n before %s\n  after %s", member, before[member], after[member])
 		}

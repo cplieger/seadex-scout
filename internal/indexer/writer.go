@@ -158,8 +158,8 @@ func unmarshalSnapshot(data []byte) (snapshot, error) {
 			set, err := decodeSnapshotMap(d, snap.Published, &mapEntries, string(memberPublished))
 			snap.Published = set
 			return err
-		case memberTitles:
-			titles, err := decodeSnapshotMap(d, snap.Titles, &mapEntries, string(memberTitles))
+		case memberHarvestedTitles:
+			titles, err := decodeSnapshotMap(d, snap.Titles, &mapEntries, string(memberHarvestedTitles))
 			snap.Titles = titles
 			return err
 		case memberHarvestCursor:
@@ -258,6 +258,7 @@ func decodeOwnedRelease(d *jsonx.Decoder, r *ownedRelease, perMap, entries *int)
 		return err
 	}
 	r.dropUnservableTwin()
+	r.dropUnapprovedTitles()
 	if len(r.Title) > maxPersistedFieldBytes {
 		r.Title = ""
 	}
@@ -436,8 +437,10 @@ type snapshot struct {
 	Owners map[string][]ownedRelease `json:"owners"`
 	// Published is FACT 2, the PAST: the append-only publication log, recorded at the
 	// moment an item ENTERS a feed and never on refusal.
-	Published map[string]bool   `json:"published"`
-	Titles    map[string]string `json:"titles,omitempty"`
+	Published map[string]bool `json:"published"`
+	// Titles is the harvested tracker title per journal key
+	// (memberHarvestedTitles).
+	Titles map[string]string `json:"harvested_titles,omitempty"`
 	// HarvestCursor is the title harvest's persisted resumption state: the bare
 	// "<scope>:<alID>" rotation cursor (see decodeHarvestCursor).
 	HarvestCursor string        `json:"harvest_cursor,omitempty"`

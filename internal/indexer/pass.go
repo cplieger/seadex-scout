@@ -67,10 +67,12 @@ type curationEvidence interface {
 	// SECOND identity signal, and the half a key-grouped index cannot see. Sound at
 	// both scopes: it reports occurrences the pass HOLDS, never absence.
 	hashRefs(hash string) []curatedRef
-	// census is the file-census verdict for the keys this pass EVALUATED. A key it
-	// did not evaluate is ABSENT rather than present-and-empty, and that absence IS
-	// the authorization: this pass may not judge that key's title (applyTitles).
-	census(infoFor EntryInfoFunc) map[string]packCensus
+	// census is the file census of each journal item in feeds this pass holds
+	// occurrences of, marked complete only where they are the item's WHOLE
+	// holder set. An item it holds none of is ABSENT, and that absence IS the
+	// authorization: this pass may not judge that item's harvested title, which
+	// keeps the one it was last served (applyTitles).
+	census(infoFor EntryInfoFunc, feeds ...[]journalItem) map[string]packCensus
 	// retracts reports whether a carried item shares a warned identity. Sound at
 	// BOTH scopes, because retraction acts on positive evidence, never on absence.
 	retracts(it *journalItem) bool
@@ -139,10 +141,31 @@ func (e *catalogueEvidence) renderPolicy(key string) (renderPolicy, []curatedRef
 	return renderUnevaluated, nil
 }
 
-// census: the catalogue pass's file evidence covers every curated key, so every
-// key it can journal is judged and only a de-curated key is carried.
-func (e *catalogueEvidence) census(infoFor EntryInfoFunc) map[string]packCensus {
-	return censusPacks(e.cur, infoFor)
+// census: the catalogue pass holds every occurrence of every curated key and
+// every occurrence sharing its hash (holdersOf, the set foldRefs reads), so
+// every curated item is judged on its whole holder set and only a de-curated
+// one keeps its title.
+func (e *catalogueEvidence) census(infoFor EntryInfoFunc, feeds ...[]journalItem) map[string]packCensus {
+	return censusFor(e.cur, e.hashRefs, true, infoFor, feeds)
+}
+
+// censusFor is the census of each journal item in feeds whose key cur holds,
+// over the holders cur and hashRefs give it.
+func censusFor(cur map[string][]curatedRef, hashRefs hashLookup, complete bool, infoFor EntryInfoFunc, feeds [][]journalItem) map[string]packCensus {
+	census := make(map[string]packCensus)
+	for _, feed := range feeds {
+		for i := range feed {
+			refs, held := cur[feed[i].Key]
+			if !held {
+				continue
+			}
+			holders, hashes := holdersOf(feed[i].Key, refs, hashRefs)
+			c := censusOf(holders, hashes, infoFor)
+			c.complete = complete
+			census[feed[i].Key] = c
+		}
+	}
+	return census
 }
 
 // carryPolicy: a catalogue pass holds every occurrence of every key, so it may
@@ -181,12 +204,13 @@ func (e *windowEvidence) renderPolicy(key string) (renderPolicy, []curatedRef) {
 	return renderPartial, refs
 }
 
-// census covers only the WINDOW's keys, which is what makes the CARRIED title
-// load-bearing: every journal key outside the window is unjudged here (the journal
-// holds feedJournalMaxAge of items against a 48h window), so applyTitles must have
-// a served value to carry rather than a raw harvested claim to re-judge blind.
-func (e *windowEvidence) census(infoFor EntryInfoFunc) map[string]packCensus {
-	return censusPacks(e.cur, infoFor)
+// census is never complete for a window: it holds the occurrences of the
+// entries a curator touched, not an item's whole holder set (see
+// renderPolicy). So it decides no harvested title; it only takes back an edit
+// its own holders dispute, and every other item keeps the title the last
+// catalogue pass decided.
+func (e *windowEvidence) census(infoFor EntryInfoFunc, feeds ...[]journalItem) map[string]packCensus {
+	return censusFor(e.cur, e.hashRefs, false, infoFor, feeds)
 }
 
 // carryPolicy is ALWAYS carryVerbatim for a window. It cannot conclude de-curation,
@@ -227,11 +251,12 @@ func ownershipOf(c *titleCheck, entries []seadex.Entry, infoFor EntryInfoFunc) m
 		for j := range torrents {
 			t := &torrents[j]
 			r := ownedRelease{
-				Key:     trackerKey(t.Tracker, t.URL),
-				Hash:    validInfoHash(t.InfoHash),
-				TvdbID:  info.TvdbID,
-				IsBest:  t.IsBest,
-				NonFilm: info.Kind != KindMovie,
+				Key:         trackerKey(t.Tracker, t.URL),
+				Hash:        validInfoHash(t.InfoHash),
+				TvdbID:      info.TvdbID,
+				IsBest:      t.IsBest,
+				TitlePolicy: titlePolicyVersion,
+				NonFilm:     info.Kind != KindMovie,
 			}
 			var first, last int
 			r.SonarrTitle, first, last = twinFor(c, t, &info)
@@ -301,11 +326,6 @@ func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedI
 			prior:   prev.owners,
 			infoFor: infoFor, nonAired: info.nonAiredOrder, js: &js, now: now,
 		}
-		// The file-census pack verdict per journal key, judged by the evidence this
-		// pass holds, so applyTitles can tell when a harvested title contradicts the
-		// payload it names. A key this pass did not evaluate has no census entry and
-		// keeps the title the app already SERVES for it.
-		census := ev.census(infoFor)
 		// Carry BOTH journals regardless of configuration: a tracker's off switch must
 		// be reversible.
 		carriedNyaa := pass.carryJournal(prev.nyaaFeed, upstreamNyaa)
@@ -328,8 +348,10 @@ func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedI
 			// The other three harvest counters are ACTIONS, so a tick's zeros are true.
 			js.harvest.pending = syntheticCount(feeds, writes.titles)
 		}
-		// ONE audit value across both feeds, so its onset latch is per PASS.
-		audit := titleAudit{census: census, check: check, report: w.packDisagreementReporter()}
+		// ONE audit value across both feeds, so its onset latch is per PASS. The
+		// census is taken over the final journal items, whose hashes name their
+		// holders.
+		audit := titleAudit{census: ev.census(infoFor, writes.nyaa, writes.ab), check: check, report: w.packDisagreementReporter()}
 		applyTitles(writes.nyaa, writes.titles, audit)
 		applyTitles(writes.ab, writes.titles, audit)
 	}
@@ -390,6 +412,7 @@ func (w *FeedWriter) logPass(snap *snapshot, ev curationEvidence, js *journalSta
 		"journal_warned_dropped", js.warned,
 		"journal_stored_decurated", js.storedDecurated,
 		"journal_stored_unrenderable", js.storedUnrenderable,
+		"journal_withheld", withheldItems(snap.NyaaFeed, snap.ABFeed),
 		"journal_clock_rebased", js.rebased,
 		"skipped_unresolvable", js.unresolvable,
 		"releases_held", js.held,

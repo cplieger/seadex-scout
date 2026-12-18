@@ -42,13 +42,15 @@ const (
 	// when the fact occurs, never rewritten and never deleted at any scope. You
 	// cannot un-serve something (see appendPublished).
 	memberPublished snapshotMember = "published"
-	// memberTitles CARRIES VALIDATED, measured per JOURNAL KEY: the form the
+	// memberHarvestedTitles CARRIES VALIDATED, measured per JOURNAL KEY: the
+	// tracker titles the harvest fetched, never an app edit, in the form the
 	// loader already VOUCHED rather than the raw decoded one, which is what stops
 	// a value the ingress gate refused being re-persisted by every pass that does
-	// not own it.
-	memberTitles snapshotMember = "titles"
+	// not own it. Older builds kept edited titles under "titles", which this
+	// build reads as an unknown key, so those items are harvested again.
+	memberHarvestedTitles snapshotMember = "harvested_titles"
 	// memberHarvestCursor CARRIES VALIDATED, measured per snapshot: the vouched
-	// harvest rotation position, for the same reason as memberTitles.
+	// harvest rotation position, for the same reason as memberHarvestedTitles.
 	memberHarvestCursor snapshotMember = "harvest_cursor"
 	// memberNyaaFeed is the MATERIALIZED PAST, measured per ITEM: append plus an
 	// age-out whose criterion is the item's OWN FirstSeen rather than membership
@@ -66,7 +68,7 @@ const (
 // closed set the totality test compares the snapshot struct against.
 var allSnapshotMembers = [...]snapshotMember{
 	memberVersion, memberOwners, memberPublished,
-	memberTitles, memberHarvestCursor, memberNyaaFeed, memberABFeed,
+	memberHarvestedTitles, memberHarvestCursor, memberNyaaFeed, memberABFeed,
 }
 
 // passScope is the INPUT a pass holds, and it is the only difference between the
@@ -117,7 +119,7 @@ type ownedRelease struct {
 	// both read it here. Re-derived every pass, so nothing accumulates.
 	SonarrTitle string `json:"sonarr_title,omitempty"`
 	// Title is the title the search render serves in place of a tracker title
-	// Sonarr cannot place (searchTitle), "" when THIS owner has none to give.
+	// Sonarr cannot place (titleCheck.swapTitle), "" when THIS owner has none to give.
 	// Re-derived every pass, so nothing accumulates.
 	Title string `json:"title,omitempty"`
 	// TwinSeries, URL, Size, TwinFirst and TwinLast are set beside a special's
@@ -133,8 +135,12 @@ type ownedRelease struct {
 	// TvdbID is the owning entry's TVDB id, 0 when it has none. It is the SEARCH
 	// render's carrier and has to be at rest: the server is a pure snapshot reader
 	// with no mapping access. Re-derived every pass, so nothing accumulates.
-	TvdbID int  `json:"tvdb_id,omitempty"`
-	IsBest bool `json:"best,omitempty"`
+	TvdbID int `json:"tvdb_id,omitempty"`
+	// TitlePolicy is the title policy version (titlePolicyVersion) that
+	// approved Title and SonarrTitle. A record under another version, or under
+	// none (an older build's), has both cleared at load (dropUnapprovedTitles).
+	TitlePolicy int  `json:"title_policy,omitempty"`
+	IsBest      bool `json:"best,omitempty"`
 	// NonFilm is whether the owning entry is not a film; only then may a
 	// Sonarr search be served the release under its own title (twinsFor). The
 	// polarity is the fail-safe one: a record written without the field reads
@@ -152,6 +158,18 @@ func (r *ownedRelease) dropUnservableTwin() {
 	if runOK && textOK && r.Size >= 0 && r.Key != "" && trackerKeyFromURL(r.URL) == r.Key {
 		return
 	}
+	r.TwinSeries, r.URL, r.Size, r.TwinFirst, r.TwinLast = "", "", 0, 0, 0
+}
+
+// dropUnapprovedTitles clears the app-written titles of a persisted record the
+// current title checks did not approve (TitlePolicy), with the catalogue
+// fields beside its SonarrTitle, so neither a search nor a window's carried
+// vote serves them; the next pass that evaluates the owner writes them again.
+func (r *ownedRelease) dropUnapprovedTitles() {
+	if r.TitlePolicy == titlePolicyVersion {
+		return
+	}
+	r.Title, r.SonarrTitle = "", ""
 	r.TwinSeries, r.URL, r.Size, r.TwinFirst, r.TwinLast = "", "", 0, 0, 0
 }
 

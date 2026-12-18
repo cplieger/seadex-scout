@@ -214,19 +214,22 @@ func withRevision(title string, at int, rev release.Revision) string {
 }
 
 // packSeasonNumber resolves the season a PACK is labeled with, in the one
-// precedence both title paths share: the entry's resolved season outvotes the
-// pack's own file-season evidence (fansub numbering is cour-local), which
-// outvotes the map's season ranges - so a token a release name already
-// carries is never rewritten by a range. ok is false when no source pins a
-// season, and when the files name several real seasons, so each caller
-// supplies its own fallback (no token on the assembled path, the file's own
-// season half on the derived one).
+// precedence both title paths share: none when its files name several real
+// seasons (Sonarr would take the whole batch as that one season), else the
+// entry's resolved season (fansub numbering is cour-local), else the pack's
+// own file season, else the map's season ranges, so a range never rewrites a
+// token a release name carries. ok is false when no source pins a season;
+// each caller then supplies its own fallback (no token on the assembled path,
+// the file's own season half on the derived one).
 func packSeasonNumber(t *seadex.Torrent, meta *EntryInfo) (int, bool) {
-	if meta.SeasonKnown {
+	s, ok, named := packSeason(t.Files)
+	switch {
+	case named && !ok:
+		return 0, false
+	case meta.SeasonKnown:
 		return meta.Season, true
-	}
-	if s, ok, named := packSeason(t.Files); named {
-		return s, ok
+	case named:
+		return s, true
 	}
 	return rangeSeason(meta.Seasons, t.Files)
 }
@@ -347,12 +350,12 @@ type derived struct {
 
 // derive is the file-name derivation with the entry's known mapping
 // applied: a pack's last episode token collapses to its season label
-// (packSeasonNumber), followed by the payload's revision token when the
-// collapse dropped it (withRevision), and a single release keeps its file
-// name with the season half of its last SxxExx token relabeled to the
-// entry's resolved season - the cour-local correction wantedPlacement
-// applies on the assembled path. A single release's absolute "- NN" or
-// marker-less name is never relabeled.
+// (packSeasonNumber) and, when the collapse dropped it, the payload's revision
+// token (withRevision); a single release's last SxxExx token gets the entry's
+// resolved season (the cour-local correction wantedPlacement applies on the
+// assembled path). A single release's absolute "- NN" or marker-less name is
+// never relabeled, and a pack whose files name several real seasons keeps its
+// name whole.
 func derive(t *seadex.Torrent, meta *EntryInfo) derived {
 	name := representativeFile(t.Files)
 	if name == "" {
@@ -361,6 +364,9 @@ func derive(t *seadex.Torrent, meta *EntryInfo) derived {
 	base := strings.TrimSpace(titleBase(name))
 	if !isPack(t) {
 		return deriveEpisode(base, meta)
+	}
+	if _, ok, named := packSeason(t.Files); named && !ok {
+		return derived{title: base, base: base}
 	}
 	s, labeled := packSeasonNumber(t, meta)
 	label := renderToken(wanted{kind: wantSeason, season: s})
@@ -444,8 +450,10 @@ func packSeason(files []seadex.File) (season int, ok, named bool) {
 }
 
 // seasonCounts tallies episode files per SxxExx season across the torrent's
-// media files, keying each file on its LAST token (scene naming puts the real
-// marker after the title).
+// media files, keying each file on the LAST token of its episode key base
+// (payload.EpisodeKeyBase: the file's own name when it carries an episode
+// token, so a batch directory's SxxExx range never speaks for absolute-numbered
+// files; scene naming puts the real marker after the title).
 func seasonCounts(files []seadex.File) map[int]int {
 	counts := make(map[int]int)
 	// The census population, not the raw list: payload.Census is the one home
@@ -453,7 +461,7 @@ func seasonCounts(files []seadex.File) map[int]int {
 	// season tally and the pack verdict read the same file set by construction.
 	files = payload.Census(files)
 	for i := range files {
-		name := payload.StripExt(files[i].Name)
+		name := payload.EpisodeKeyBase(files[i].Name)
 		l := payload.LastSubmatchIndex(payload.EpisodeToken, name)
 		if l == nil {
 			continue

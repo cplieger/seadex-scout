@@ -437,6 +437,7 @@ func TestRebuildPersistsTheTwinCatalogue(t *testing.T) {
 	want := ownedRelease{
 		Key: "nyaa:1234567", Hash: twinFilmHash, SonarrTitle: twinFilmTitle, TwinSeries: twinSeries,
 		URL: "https://nyaa.si/view/1234567", Size: 100, TwinFirst: 4, TwinLast: 4, TvdbID: 79525, IsBest: true,
+		TitlePolicy: titlePolicyVersion,
 	}
 	if got := snap.Owners[ownerKey(21519)]; len(got) != 1 || got[0] != want {
 		t.Errorf("decoded owners[21519] = %+v, want [%+v]", got, want)
@@ -468,6 +469,7 @@ func TestDecodeSnapshotDropsAnUnservableTwin(t *testing.T) {
 			r := valid
 			tc.mutate(&r)
 			want := r
+			want.TitlePolicy = titlePolicyVersion
 			if !tc.keep {
 				want.TwinSeries, want.URL, want.Size, want.TwinFirst, want.TwinLast = "", "", 0, 0, 0
 			}

@@ -12,6 +12,12 @@ import (
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
+// titlePolicyVersion names the title checks this build applies (POLICY v2.2).
+// A stored title approved under another version, or under none, is not served
+// until these checks approve it again (journalItem.TitlePolicy,
+// ownedRelease.TitlePolicy): bump it with any change to what they approve.
+const titlePolicyVersion = 1
+
 // wantKind is the kind of placement a title seadex-scout writes is built for.
 type wantKind uint8
 
@@ -188,6 +194,20 @@ func (t *titleRead) plain() (lineRead, bool) {
 		}
 	}
 	return p, true
+}
+
+// readsSeason reports whether a line reads t as a whole season, plainly or
+// not: what Sonarr may take a release of one episode for.
+func (t *titleRead) readsSeason() bool {
+	if !t.ok {
+		return false
+	}
+	for i := range t.lines {
+		if t.lines[i].read && t.lines[i].kind == placeSeason {
+			return true
+		}
+	}
+	return false
 }
 
 // placedPlainly reports whether l reads a season, episodes or an absolute

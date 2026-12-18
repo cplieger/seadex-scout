@@ -129,8 +129,8 @@ func TestHarvestMatchesABByTorrentID(t *testing.T) {
 	if got, want := snap.ABFeed[0].Title, "[PMR] Frieren S01E01 [BD Remux 1080p]"; got != want {
 		t.Errorf("served title = %q, want the harvested real title with its provably-wrong season token corrected %q", got, want)
 	}
-	if snap.Titles["ab:1167293"] != "[PMR] Frieren S01E01 [BD Remux 1080p]" {
-		t.Errorf("title cache = %v, want the SERVED (season-corrected) title under ab:1167293 so a pass holding no file census carries it instead of re-serving the whole-season claim", snap.Titles)
+	if snap.Titles["ab:1167293"] != "[PMR] Frieren S01 [BD Remux 1080p]" {
+		t.Errorf("title cache = %v, want the RAW harvested title under ab:1167293, so every later decision starts from what the tracker wrote", snap.Titles)
 	}
 	if snap.ABFeed[0].GUID != "https://animebytes.tv/torrents.php?id=86576&torrentid=1167293" {
 		t.Errorf("GUID = %q, want the tracker page URL unchanged by the title upgrade", snap.ABFeed[0].GUID)
