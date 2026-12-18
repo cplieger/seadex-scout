@@ -1558,6 +1558,64 @@ func TestRebuildSkipsTitlelessTorrentAsUnresolvable(t *testing.T) {
 	}
 }
 
+// TestRebuildCountsEachSkippedReleaseOnce: a release two entries list is one
+// release on the pass line's skip counters, whichever counter holds it: an
+// in-scope release with no key, one with no title, one held because no
+// title for it reads as built, and an AnimeBytes one with no passkey.
+func TestRebuildCountsEachSkippedReleaseOnce(t *testing.T) {
+	media := []seadex.File{{Length: 1 << 30, Name: "Show - S01E01 (1080p) [G].mkv"}}
+	held := func(int) EntryInfo {
+		return EntryInfo{Title: "Mob Psycho 100", Kind: KindSeries, Season: 1, SeasonKnown: true}
+	}
+	tests := map[string]struct {
+		info    EntryInfoFunc
+		cfg     FeedWriterConfig
+		attr    capture.AttrName
+		torrent seadex.Torrent
+	}{
+		"no key": {
+			torrent: seadex.Torrent{Tracker: "AB", URL: "/details.php?torrent=1167293", InfoHash: "<redacted>", Files: media},
+			cfg:     FeedWriterConfig{UpstreamConfig: UpstreamConfig{ABPasskey: "PK", ABTorznabURL: "http://prowlarr/2/api"}},
+			attr:    "skipped_unresolvable",
+		},
+		"no title": {
+			torrent: seadex.Torrent{Tracker: "Nyaa", URL: "https://nyaa.si/view/7"},
+			cfg:     FeedWriterConfig{NyaaTorznabURL: "http://prowlarr/1/api"},
+			attr:    "skipped_unresolvable",
+		},
+		"held": {
+			torrent: seadex.Torrent{
+				Tracker: "Nyaa", URL: "https://nyaa.si/view/8", ReleaseGroup: "G",
+				Files: []seadex.File{{Length: 1 << 30, Name: "Mob Psycho 100 (1080p) [G].mkv"}},
+			},
+			info: held,
+			cfg:  FeedWriterConfig{NyaaTorznabURL: "http://prowlarr/1/api"},
+			attr: "releases_held",
+		},
+		"no passkey": {
+			torrent: seadex.Torrent{Tracker: "AB", URL: "/torrents.php?id=86576&torrentid=1167293", InfoHash: "<redacted>", Files: media},
+			cfg:     FeedWriterConfig{ABTorznabURL: "http://prowlarr/2/api"},
+			attr:    "ab_releases_skipped",
+		},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "feed.json")
+			seedEmptyFeed(t, path)
+			entries := []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{tc.torrent}}, {AniListID: 2, Torrents: []seadex.Torrent{tc.torrent}}}
+			log, rec := capture.New()
+			cfg := tc.cfg
+			cfg.Path = path
+			if err := NewFeedWriter(&cfg, log, nil).Rebuild(t.Context(), entries, FeedInfo{Entry: tc.info}); err != nil {
+				t.Fatalf("Rebuild: %v", err)
+			}
+			if got, ok := rec.AttrValue("indexer feed snapshot written", tc.attr); !ok || got != "1" {
+				t.Errorf("%s = %q (found=%v), want 1; log:\n%s", tc.attr, got, ok, strings.Join(rec.Messages(), "\n"))
+			}
+		})
+	}
+}
+
 // TestRebuildCountsIdentitylessABTorrentAsUnresolvable pins journalIfNew's
 // no-identity accounting: an enabled AnimeBytes torrent whose info hash is
 // redacted (AB always redacts) and whose URL shape is unrecognized carries no

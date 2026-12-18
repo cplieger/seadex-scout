@@ -261,8 +261,9 @@ func (c *titleCheck) headed(show string, w wanted, t *seadex.Torrent) (string, b
 // release is held because no title for it reads as built: the synthesized
 // title, else the same title with no token when it places nothing; an
 // entry with no show title has only its derived title. A film keeps its
-// title unchecked, since it is listed only under the film category
-// (categoriesFor).
+// title unchecked: an item under a film's title is listed under Movies
+// alone (foldHolderCategories), and a TV request gets it only as its twin
+// (twinsFor).
 func (c *titleCheck) rssTitle(t *seadex.Torrent, meta *EntryInfo) (string, bool) {
 	show := strings.TrimSpace(meta.Title)
 	switch {
@@ -270,7 +271,7 @@ func (c *titleCheck) rssTitle(t *seadex.Torrent, meta *EntryInfo) (string, bool)
 		title := synthesizeTitle(t, meta)
 		return title, title != ""
 	case show == "":
-		return c.derivedTitle(t, meta)
+		return c.derivedRSSTitle(t, meta)
 	}
 	if w, placed := wantedPlacement(t, meta); placed {
 		if title, ok := c.headed(show, w, t); ok {
@@ -285,10 +286,10 @@ func (c *titleCheck) rssTitle(t *seadex.Torrent, meta *EntryInfo) (string, bool)
 	return bare, true
 }
 
-// derivedTitle is the derived title for t when it reads as built: the
+// derivedRSSTitle is the derived title for t when it reads as built: the
 // placement wantedPlacement pins, at the token derive kept or wrote, after
 // the series the file name reads.
-func (c *titleCheck) derivedTitle(t *seadex.Torrent, meta *EntryInfo) (string, bool) {
+func (c *titleCheck) derivedRSSTitle(t *seadex.Torrent, meta *EntryInfo) (string, bool) {
 	d := derive(t, meta)
 	w, placed := wantedPlacement(t, meta)
 	if !placed || !d.placed {
@@ -319,9 +320,9 @@ func (c *titleCheck) swapTitle(t *seadex.Torrent, meta *EntryInfo) string {
 }
 
 // searchResultTitle is the title a curated search result is served under:
-// its tracker title, unless both lines read it and place nothing in it and
-// the result's holders agree on a swap title (swapTitle). Radarr keeps the
-// tracker title.
+// its tracker title, unless the result's holders agree on a swap title
+// (swapTitle) and neither line finds a placement or marker in the tracker
+// title (placesNothing). Radarr keeps the tracker title.
 func (c *titleCheck) searchResultTitle(tracker, agreed string, class requester) string {
 	if agreed == "" || class == requesterMovies {
 		return tracker

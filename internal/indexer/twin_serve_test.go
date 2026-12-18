@@ -367,17 +367,19 @@ func TestServeNeverOffersSonarrAFilmWithoutItsTwin(t *testing.T) {
 // for a release a film and an OVA both hold, their twins vetoing each other:
 // the original carries the lowest AniList id's title, and Sonarr gets it only
 // when that title is the OVA's, never the film's, which Sonarr could attribute
-// only by guessing an episode from it.
+// only by guessing an episode from it. Under the film's title the item is
+// listed under Movies alone, so no poll naming a TV category gets it.
 func TestServeGivesSonarrACoHeldReleaseOnlyUnderANonFilmTitle(t *testing.T) {
 	const filmTitle, ovaTitle = "Lelouch of the Resurrection (2019) 1080p [PMR]", "Code Geass OVA 1080p [PMR]"
 	held := twinFixtureEntries()[0].Torrents
 	for name, tc := range map[string]struct {
-		ovaID      int
 		title      string
 		sonarrWant []string
+		cats       []int
+		ovaID      int
 	}{
-		"the film holds the lowest id": {ovaID: 30000, title: filmTitle, sonarrWant: []string{bootstrapItem().Title}},
-		"the OVA holds the lowest id":  {ovaID: 3000, title: ovaTitle, sonarrWant: []string{ovaTitle}},
+		"the film holds the lowest id": {ovaID: 30000, title: filmTitle, sonarrWant: []string{bootstrapItem().Title}, cats: []int{catMovies}},
+		"the OVA holds the lowest id":  {ovaID: 3000, title: ovaTitle, sonarrWant: []string{ovaTitle}, cats: []int{catMovies, catAnime}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			entries := []seadex.Entry{{AniListID: 21519, Torrents: held}, {AniListID: tc.ovaID, Torrents: held}}
@@ -389,10 +391,20 @@ func TestServeGivesSonarrACoHeldReleaseOnlyUnderANonFilmTitle(t *testing.T) {
 				"/nyaa?t=tvsearch&apikey=k":             tc.sonarrWant,
 				"/nyaa?t=search&cat=2000&apikey=k":      {tc.title},
 				"/nyaa?t=search&extended=1&apikey=k":    {tc.title},
+				"/nyaa?t=search&cat=2000,5070&apikey=k": {tc.title},
 			} {
 				if got, body := serveTitles(t, ix, target); !slices.Equal(got, want) {
 					t.Errorf("serve(%s) = %q, want %q:\n%s", target, got, want, body)
 				}
+			}
+			rec := httptest.NewRecorder()
+			ix.serve(rec, httptest.NewRequest(http.MethodGet, "/nyaa?t=search&extended=1&apikey=k", nil))
+			items, err := parseTorznab(rec.Body.Bytes())
+			if err != nil || len(items) != 1 {
+				t.Fatalf("parseTorznab = %d items, %v", len(items), err)
+			}
+			if !slices.Equal(items[0].Categories, tc.cats) {
+				t.Errorf("categories of %q = %v, want %v", items[0].Title, items[0].Categories, tc.cats)
 			}
 		})
 	}

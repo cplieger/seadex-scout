@@ -187,10 +187,9 @@ func (c *curation) acceptScopedKeys(scope string, urls []string, m *curationMatc
 		}
 		if scopeOfKey(k) != scope {
 			// A key naming ANOTHER tracker is an untrusted-response shape, not an
-			// uncurated release, and must be reported as one WITHOUT depending on a
-			// curated hash having been accepted first: the likeliest producer is an
-			// upstream wired to the wrong Prowlarr indexer, where every result is out
-			// of scope - which used to read as a clean no-match on every search.
+			// uncurated release, reported as one WITHOUT depending on a curated hash
+			// having been accepted first: the likeliest producer is an upstream wired
+			// to the wrong Prowlarr indexer, where every result is out of scope.
 			return identity, false, true
 		}
 		if identity != "" && k != identity {
@@ -268,9 +267,9 @@ func (ix *Indexer) query(ctx context.Context, q url.Values, scope string) ([]ite
 	if isFeedRequest(q) && !enabled {
 		return nil, queryStats{answered: true, feed: true}, nil
 	}
-	// Nothing here LOADS. The served snapshot is installed off the request path, so a
-	// request is one atomic read of whatever is current: no syscall, no gate, no
-	// wait. That is why a wedged /config mount can no longer strand a handler.
+	// Nothing here LOADS: the served snapshot is installed off the request path, so a
+	// request is one atomic read of whatever is current, and a wedged /config mount
+	// cannot strand a handler.
 	if enabled && ix.cache.unavailable() {
 		return nil, queryStats{answered: true}, snapshotUnavailableFault()
 	}
@@ -477,11 +476,9 @@ func (ix *Indexer) feedFor(scope string, class requester) []item {
 // fetchRaw queries the scope's upstream and returns the raw results before any
 // curation filtering, the RAW parsed-item count of the upstream page (counted
 // BEFORE the download-URL origin filter, so a gap is that filter dropping items),
-// plus whether the query failed upstream; search turns a failure into a
-// torznabFault when nothing else answered, so serve renders a Torznab <error>
-// instead of a fake-empty 200 feed. Its log lines carry the query's season,
-// which tells a season search's two queries apart. Returns nil,0,false when no
-// upstream is configured for the scope (a standing misconfiguration) or when
+// and whether the query failed upstream. Its log lines carry the query's season,
+// which tells a season search's two queries apart. It returns nil, 0, false when
+// no upstream is configured for the scope (a standing misconfiguration) or when
 // the caller cancelled the request.
 func (ix *Indexer) fetchRaw(ctx context.Context, params url.Values, scope string) (items []item, fetched int, failed bool) {
 	// upstreams is wired once in New, before any request can arrive, and never
@@ -531,11 +528,9 @@ func (ix *Indexer) fetchRaw(ctx context.Context, params url.Values, scope string
 // and the TVDB id its owners agree on, drops intra-upstream duplicates by guid (a
 // torrent listed under several title aliases carries distinct guids and is
 // deliberately kept), and pairs a release whose owners agree on a twin title with
-// its search twin, per requester (twinsFor). It also reports how many items were
-// dropped by an identity CONTRADICTION rather than by not being curated, so that
-// class is visible in the per-request line instead of reading as no-match. A
-// result's title is the one searchResultTitle picks, read only once the result
-// is known to be no duplicate.
+// its search twin, per requester (twinsFor). It counts the items an identity
+// CONTRADICTION dropped, so that class shows on the request line, not as
+// no-match. searchResultTitle reads a title only for a result served as itself.
 func markAndDedupe(c *titleCheck, raw []item, set *curation, scope string, class requester) (out []item, conflicts int) {
 	seen := make(map[string]struct{}, len(raw))
 	out = make([]item, 0, len(raw))
@@ -561,9 +556,9 @@ func markAndDedupe(c *titleCheck, raw []item, set *curation, scope string, class
 			continue
 		}
 		seen[id] = struct{}{}
-		it.Title = c.searchResultTitle(it.Title, verdict.title, class)
 		original, twin := class.twinsFor(verdict.sonarrTitle != "", verdict.nonFilm)
 		if original {
+			it.Title = c.searchResultTitle(it.Title, verdict.title, class)
 			out = append(out, it)
 		}
 		if twin {

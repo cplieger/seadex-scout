@@ -1266,12 +1266,12 @@ func TestDerivedTitle(t *testing.T) {
 			want:  "Scum.of.the.Brave.S01E05.A.Brave.Sensei.1080p.CR.WEB-DL.AAC2.0.H.264-VARYG",
 		},
 		{
-			name: "versioned episode in a pack still collapses to the season",
+			name: "versioned episode in a pack collapses to the season and keeps the payload's revision",
 			files: []seadex.File{
 				{Name: "[LostYears] Frieren Beyond Journey's End - S01E15v2 (WEB 1080p x265 10-bit AAC Opus) [3564C0AD].mkv"},
 				{Name: "[LostYears] Frieren Beyond Journey's End - S01E16 (WEB 1080p x265 10-bit AAC Opus) [06E8039D].mkv"},
 			},
-			want: "[LostYears] Frieren Beyond Journey's End - S01 (WEB 1080p x265 10-bit AAC Opus) [3564C0AD]",
+			want: "[LostYears] Frieren Beyond Journey's End - S01 [v2] (WEB 1080p x265 10-bit AAC Opus) [3564C0AD]",
 		},
 		{
 			name: "a v2 revision of the same episode is one episode, not a pack",

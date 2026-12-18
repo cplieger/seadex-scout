@@ -259,31 +259,44 @@ func TestRepresentativeFileSkipsEpisodeNamedSidecar(t *testing.T) {
 }
 
 // TestPackSeason pins the pack season resolution from the FULL file-list span:
-// the dominant real season wins, ties break to the lowest, a specials-only
-// pack is S00, and an absolute-numbered pack has no season evidence.
+// the one real season, over a leading special too; a specials-only pack is
+// S00; files naming several real seasons name none (POLICY 3: a multi-season
+// pack has no token); and an absolute-numbered pack has no season evidence.
 func TestPackSeason(t *testing.T) {
 	tests := []struct {
-		name   string
-		files  []seadex.File
-		want   int
-		wantOK bool
+		name      string
+		files     []seadex.File
+		want      int
+		wantOK    bool
+		wantNamed bool
 	}{
 		{
-			name: "dominant real season wins over a leading special",
+			name: "the real season wins over a leading special",
 			files: []seadex.File{
 				{Name: "Show - S00E01 (1080p).mkv"},
 				{Name: "Show - S01E01 (1080p).mkv"},
 				{Name: "Show - S01E02 (1080p).mkv"},
 			},
-			want: 1, wantOK: true,
+			want: 1, wantOK: true, wantNamed: true,
 		},
 		{
-			name: "tie breaks to the lowest real season",
+			name: "two real seasons name no season",
 			files: []seadex.File{
 				{Name: "Show - S02E01.mkv"},
 				{Name: "Show - S01E01.mkv"},
+				{Name: "Show - S01E02.mkv"},
 			},
-			want: 1, wantOK: true,
+			wantNamed: true,
+		},
+		{
+			name: "three real seasons and a special name no season",
+			files: []seadex.File{
+				{Name: "Show - S00E01.mkv"},
+				{Name: "Show - S03E01.mkv"},
+				{Name: "Show - S01E01.mkv"},
+				{Name: "Show - S02E01.mkv"},
+			},
+			wantNamed: true,
 		},
 		{
 			name: "specials-only pack is S00",
@@ -291,7 +304,7 @@ func TestPackSeason(t *testing.T) {
 				{Name: "Show - S00E01.mkv"},
 				{Name: "Show - S00E02.mkv"},
 			},
-			want: 0, wantOK: true,
+			want: 0, wantOK: true, wantNamed: true,
 		},
 		{
 			name: "absolute-numbered pack carries no season evidence",
@@ -299,14 +312,13 @@ func TestPackSeason(t *testing.T) {
 				{Name: "[Grp] Show - 07 (1080p).mkv"},
 				{Name: "[Grp] Show - 08 (1080p).mkv"},
 			},
-			want: 0, wantOK: false,
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, ok := packSeason(tc.files)
-			if got != tc.want || ok != tc.wantOK {
-				t.Errorf("packSeason = (%d, %v), want (%d, %v)", got, ok, tc.want, tc.wantOK)
+			got, ok, named := packSeason(tc.files)
+			if got != tc.want || ok != tc.wantOK || named != tc.wantNamed {
+				t.Errorf("packSeason = (%d, %v, %v), want (%d, %v, %v)", got, ok, named, tc.want, tc.wantOK, tc.wantNamed)
 			}
 		})
 	}
@@ -375,6 +387,14 @@ func TestPackSeasonNumberRangeBranch(t *testing.T) {
 			{Name: "Show - S08E01.mkv"}, {Name: "Show - S08E02.mkv"},
 		}}, meta: EntryInfo{Season: 3, SeasonKnown: true, Seasons: onePieceSeasons}, want: "S03", wantOK: true},
 		{name: "resolved season outvotes ranges on a tokenless pack", t: absolutePack(1090, 1100), meta: EntryInfo{Season: 3, SeasonKnown: true, Seasons: onePieceSeasons}, want: "S03", wantOK: true},
+		// Files naming two real seasons are a multi-season pack: no range labels
+		// it, even one that contains its absolute numbers.
+		{name: "two file seasons outvote a containing range", t: &seadex.Torrent{Files: []seadex.File{
+			{Name: "Show - S01E12 - 12.mkv"}, {Name: "Show - S02E01 - 13.mkv"},
+		}}, meta: EntryInfo{Seasons: []SeasonRange{{Season: 1, First: 1, Last: 200}}}},
+		{name: "resolved season outvotes two file seasons", t: &seadex.Torrent{Files: []seadex.File{
+			{Name: "Show - S01E12.mkv"}, {Name: "Show - S02E01.mkv"},
+		}}, meta: EntryInfo{Season: 1, SeasonKnown: true}, want: "S01", wantOK: true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -580,9 +600,9 @@ func TestPackSeasonIgnoresEpisodeNamedSidecars(t *testing.T) {
 		{Name: "Show - S02E02 (1080p).ass"},
 		{Name: "Show - S02E03 (1080p).ass"},
 	}
-	season, ok := packSeason(files)
+	season, ok, _ := packSeason(files)
 	if season != 1 || !ok {
-		t.Errorf("packSeason = (%d, %v), want (1, true) (sidecar tokens must not outvote media files)", season, ok)
+		t.Errorf("packSeason = (%d, %v), want (1, true) (sidecar tokens must not name a second season)", season, ok)
 	}
 }
 
@@ -629,24 +649,6 @@ func TestDerivedTitleAbsolutePackUnderSharedEpisodeTokenDirectory(t *testing.T) 
 	}
 	if got := derivedTitle(tor, &EntryInfo{}); strings.Contains(got, " - 01") {
 		t.Errorf("derivedTitle = %q, want the episode number collapsed out of the pack title", got)
-	}
-}
-
-// TestPackSeasonTieBreakIsOrderIndependent hardens the tie-break contract
-// against map iteration order: seasonCounts hands packSeason a map, so a
-// single-shot tie assertion could pass by iteration luck even if the
-// lowest-season tie-break regressed (e.g. a c >= bestCount boundary slip).
-// Repeating the evaluation makes the kill deterministic in practice.
-func TestPackSeasonTieBreakIsOrderIndependent(t *testing.T) {
-	files := []seadex.File{
-		{Name: "Show - S02E01.mkv"},
-		{Name: "Show - S01E01.mkv"},
-		{Name: "Show - S03E01.mkv"},
-	}
-	for range 100 {
-		if got, ok := packSeason(files); got != 1 || !ok {
-			t.Fatalf("packSeason = (%d, %v), want (1, true) on every evaluation (tie must break to the lowest real season regardless of map iteration order)", got, ok)
-		}
 	}
 }
 
@@ -710,7 +712,7 @@ func TestPackSeasonKeysOnLastToken(t *testing.T) {
 		{Name: "Show S02E00 Cut - S01E01.mkv"},
 		{Name: "Show S02E00 Cut - S01E02.mkv"},
 	}
-	season, ok := packSeason(files)
+	season, ok, _ := packSeason(files)
 	if season != 1 || !ok {
 		t.Errorf("packSeason = (%d, %v), want (1, true) (the season tally keys each file on its LAST token, not the title's S02-shaped substring)", season, ok)
 	}

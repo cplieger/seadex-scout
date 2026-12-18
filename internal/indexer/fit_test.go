@@ -380,6 +380,21 @@ func TestRSSTitle(t *testing.T) {
 			t: file("[Grp] Show - 07 [1080p].mkv"), meta: EntryInfo{SeasonKnown: true},
 			name: "a derived absolute number under resolved season 0, which Sonarr reads as the series' episode 7",
 		},
+		{
+			t:    &seadex.Torrent{Files: []seadex.File{{Name: "Show - S01E01.mkv", Length: 1 << 30}, {Name: "Show - S02E01.mkv", Length: 1 << 30}}},
+			meta: EntryInfo{Title: "Show", Kind: KindSeries}, name: "a pack of two seasons gets no season token",
+			want: "Show", approved: true,
+		},
+		{
+			t:    file("[Grp]  Show - 05 (1080p).mkv", "[Grp]  Show - 06 (1080p).mkv"),
+			meta: EntryInfo{Season: 1, SeasonKnown: true}, name: "a derived absolute pack keeps the file name's spacing",
+			want: "[Grp]  Show S01 (1080p)", approved: true,
+		},
+		{
+			t:    file("Show S01E01v2 (1080p).mkv", "Show S01E02 (1080p).mkv"),
+			meta: EntryInfo{Season: 1, SeasonKnown: true}, name: "a derived pack keeps the payload's revision",
+			want: "Show S01 [v2] (1080p)", approved: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -407,6 +422,11 @@ func TestSwapTitle(t *testing.T) {
 		{bare, EntryInfo{Title: "Show"}, "a bare title, which adds nothing", ""},
 		{single, EntryInfo{Title: "Film", Kind: KindMovie}, "a film", ""},
 		{single, EntryInfo{}, "no show title", ""},
+		{
+			&seadex.Torrent{Files: []seadex.File{{Name: "Show - S01E01.mkv", Length: 1 << 30}, {Name: "Show - S02E01.mkv", Length: 1 << 30}}},
+			EntryInfo{Title: "Show", Kind: KindSeries},
+			"a pack of two seasons", "",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

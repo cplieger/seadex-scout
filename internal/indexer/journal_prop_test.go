@@ -20,7 +20,8 @@ import (
 // union compared as a set), the marker is best-wins (dvfBest iff ANY
 // occurrence is best), the synthesis source is the lowest AniList id, and the
 // category union contains Movies iff any occurrence is a movie and Anime iff
-// any is a series.
+// the item's title is a series' (an item under a film's title is listed
+// under Movies alone).
 func TestRenderJournalItemOrderInvariantFoldProperty(t *testing.T) {
 	w := newTestWriter(filepath.Join(t.TempDir(), "feed.json"), "", false)
 	rapid.Check(t, func(rt *rapid.T) {
@@ -56,19 +57,15 @@ func TestRenderJournalItemOrderInvariantFoldProperty(t *testing.T) {
 		if want := slices.Min(ids); it.AniListID != want {
 			rt.Errorf("AniListID = %d, want the lowest id %d (deterministic synthesis source)", it.AniListID, want)
 		}
-		anyMovie, anySeries := false, false
+		anyMovie := false
 		for _, id := range ids {
-			if movie[id] {
-				anyMovie = true
-			} else {
-				anySeries = true
-			}
+			anyMovie = anyMovie || movie[id]
 		}
 		if got := slices.Contains(it.Categories, catMovies); got != anyMovie {
 			rt.Errorf("Categories %v contains Movies = %v, want %v", it.Categories, got, anyMovie)
 		}
-		if got := slices.Contains(it.Categories, catAnime); got != anySeries {
-			rt.Errorf("Categories %v contains Anime = %v, want %v", it.Categories, got, anySeries)
+		if got, want := slices.Contains(it.Categories, catAnime), !movie[slices.Min(ids)]; got != want {
+			rt.Errorf("Categories %v contains Anime = %v, want %v", it.Categories, got, want)
 		}
 
 		perm := rapid.Permutation(refs).Draw(rt, "perm")

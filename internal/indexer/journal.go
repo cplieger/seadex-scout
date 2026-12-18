@@ -61,7 +61,10 @@ type journalPass struct {
 	// has already replaced is never carried on top of its own fresh evidence.
 	// Built on first use by evaluatedOwners; one pass runs on one goroutine.
 	evaluated map[string]bool
-	infoFor   EntryInfoFunc
+	// counted is every release this pass's skip counters counted, so a
+	// release two entries list counts once (journalIfNew).
+	counted map[string]bool
+	infoFor EntryInfoFunc
 	// nonAired is the pass's FeedInfo.nonAiredOrder, never nil.
 	nonAired func(tvdbID int) bool
 	js       *journalStats
@@ -378,8 +381,11 @@ func foldRefs(c *titleCheck, it *journalItem, refs []curatedRef, hashRefs hashLo
 	return vote, twin
 }
 
+// foldHolderCategories adds one holder's categories (categoriesFor) to it. An
+// item under a film's title is listed under Movies alone, whoever else holds
+// it: Sonarr is offered a film only as its twin.
 func foldHolderCategories(it *journalItem, info *EntryInfo) {
-	for _, c := range categoriesFor(info.Kind == KindMovie) {
+	for _, c := range categoriesFor(info.Kind == KindMovie || !it.NonFilm) {
 		if !slices.Contains(it.Categories, c) {
 			it.Categories = append(it.Categories, c)
 		}
@@ -699,7 +705,7 @@ func (p *journalPass) journalIfNew(t *seadex.Torrent) (it journalItem, scope str
 		// DATA defect on a supported tracker (a URL that fails the
 		// tracker-ownership gate, or no stable identity at all - a configured
 		// AnimeBytes record whose hash SeaDex redacts lands exactly here).
-		if p.w.enablement.enabled(scope) {
+		if p.w.enablement.enabled(scope) && p.countOnce("url:"+t.URL) {
 			p.js.unresolvable++
 		}
 		return journalItem{}, "", false
@@ -721,6 +727,11 @@ func (p *journalPass) journalIfNew(t *seadex.Torrent) (it journalItem, scope str
 		p.record(ids)
 		return journalItem{}, "", false
 	}
+	if !p.countOnce(key) {
+		// Every occurrence of the key rendered together on its first listing
+		// (renderPolicy), and that render failed.
+		return journalItem{}, "", false
+	}
 	it, ok = p.newJournalItem(key)
 	if !ok {
 		// The render failed for an upstream DATA reason on a tracker the operator has
@@ -730,6 +741,19 @@ func (p *journalPass) journalIfNew(t *seadex.Torrent) (it journalItem, scope str
 	}
 	p.record(ids)
 	return it, scope, true
+}
+
+// countOnce reports whether release id is new to this pass's skip counters,
+// and remembers it.
+func (p *journalPass) countOnce(id string) bool {
+	if p.counted[id] {
+		return false
+	}
+	if p.counted == nil {
+		p.counted = make(map[string]bool)
+	}
+	p.counted[id] = true
+	return true
 }
 
 // newJournalItem renders one newly curated torrent into its journal item,
