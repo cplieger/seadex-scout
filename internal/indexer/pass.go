@@ -19,8 +19,9 @@ import (
 type carryPolicy int
 
 const (
-	// carryVerbatim: this pass holds no evidence about the key. Keep the stored
-	// item exactly as persisted and let the catalogue pass decide.
+	// carryVerbatim: this pass holds no evidence it may decide the key on. Keep
+	// the stored item as persisted (a window then applies its holders'
+	// vetoes, vetoCarried) and let the catalogue pass decide.
 	carryVerbatim carryPolicy = iota + 1
 	// carryRefreshed: the pass evaluated the key and holds EVERY occurrence of
 	// it, so a fresh render is sound.
@@ -67,15 +68,14 @@ type curationEvidence interface {
 	// SECOND identity signal, and the half a key-grouped index cannot see. Sound at
 	// both scopes: it reports occurrences the pass HOLDS, never absence.
 	hashRefs(hash string) []curatedRef
-	// census is the file census of each journal item in feeds this pass holds
-	// occurrences of, marked complete only where they are the item's WHOLE
-	// holder set. An item it holds none of is ABSENT, and that absence IS the
-	// authorization: this pass may not judge that item's harvested title, which
-	// keeps the one it was last served (applyTitles).
-	census(infoFor EntryInfoFunc, feeds ...[]journalItem) map[string]packCensus
-	// retracts reports whether a carried item shares a warned identity. Sound at
-	// BOTH scopes, because retraction acts on positive evidence, never on absence.
-	retracts(it *journalItem) bool
+	// occurrences returns the evaluated occurrences grouped under one journal
+	// key. Sound at both scopes for the same reason as hashRefs; only a
+	// catalogue pass's are the key's whole set.
+	occurrences(key string) []curatedRef
+	// retracts reports whether a carried item, known by hashes beside its key
+	// (carriedIdentity), shares a warned identity. Sound at BOTH scopes, because
+	// retraction acts on positive evidence, never on absence.
+	retracts(it *journalItem, hashes []string) bool
 	// ownership is the per-entry curation contribution this pass may write, or nil
 	// when the pass cannot vouch for its own evidence. It takes the entry-info
 	// lookup because each contribution carries its entry's TVDB id: the search
@@ -141,33 +141,6 @@ func (e *catalogueEvidence) renderPolicy(key string) (renderPolicy, []curatedRef
 	return renderUnevaluated, nil
 }
 
-// census: the catalogue pass holds every occurrence of every curated key and
-// every occurrence sharing its hash (holdersOf, the set foldRefs reads), so
-// every curated item is judged on its whole holder set and only a de-curated
-// one keeps its title.
-func (e *catalogueEvidence) census(infoFor EntryInfoFunc, feeds ...[]journalItem) map[string]packCensus {
-	return censusFor(e.cur, e.hashRefs, true, infoFor, feeds)
-}
-
-// censusFor is the census of each journal item in feeds whose key cur holds,
-// over the holders cur and hashRefs give it.
-func censusFor(cur map[string][]curatedRef, hashRefs hashLookup, complete bool, infoFor EntryInfoFunc, feeds [][]journalItem) map[string]packCensus {
-	census := make(map[string]packCensus)
-	for _, feed := range feeds {
-		for i := range feed {
-			refs, held := cur[feed[i].Key]
-			if !held {
-				continue
-			}
-			holders, hashes := holdersOf(feed[i].Key, refs, hashRefs)
-			c := censusOf(holders, hashes, infoFor)
-			c.complete = complete
-			census[feed[i].Key] = c
-		}
-	}
-	return census
-}
-
 // carryPolicy: a catalogue pass holds every occurrence of every key, so it may
 // re-render what it evaluated - and because its input IS the catalogue, a key
 // absent from it is absent from SeaDex, so it may conclude de-curation.
@@ -178,10 +151,14 @@ func (e *catalogueEvidence) carryPolicy(key string) (carryPolicy, []curatedRef) 
 	return carryDeCurated, nil
 }
 
-func (e *catalogueEvidence) retracts(it *journalItem) bool { return e.warned.retracts(it) }
+func (e *catalogueEvidence) retracts(it *journalItem, hashes []string) bool {
+	return e.warned.retracts(it, hashes)
+}
 
 // hashRefs: the occurrences this pass evaluated that carry the hash.
 func (e *catalogueEvidence) hashRefs(hash string) []curatedRef { return e.byHash[hash] }
+
+func (e *catalogueEvidence) occurrences(key string) []curatedRef { return e.cur[key] }
 
 // ownership: the catalogue pass vouches for everything, because its warned
 // closure is complete.
@@ -204,22 +181,17 @@ func (e *windowEvidence) renderPolicy(key string) (renderPolicy, []curatedRef) {
 	return renderPartial, refs
 }
 
-// census is never complete for a window: it holds the occurrences of the
-// entries a curator touched, not an item's whole holder set (see
-// renderPolicy). So it decides no harvested title; it only takes back an edit
-// its own holders dispute, and every other item keeps the title the last
-// catalogue pass decided.
-func (e *windowEvidence) census(infoFor EntryInfoFunc, feeds ...[]journalItem) map[string]packCensus {
-	return censusFor(e.cur, e.hashRefs, false, infoFor, feeds)
-}
-
 // carryPolicy is ALWAYS carryVerbatim for a window. It cannot conclude de-curation,
 // because an empty window is legitimate.
 func (*windowEvidence) carryPolicy(string) (carryPolicy, []curatedRef) {
 	return carryVerbatim, nil
 }
 
-func (e *windowEvidence) retracts(it *journalItem) bool { return e.warned.retracts(it) }
+func (e *windowEvidence) retracts(it *journalItem, hashes []string) bool {
+	return e.warned.retracts(it, hashes)
+}
+
+func (e *windowEvidence) occurrences(key string) []curatedRef { return e.cur[key] }
 
 // hashRefs: the window's own occurrences carrying the hash. A window holds fewer
 // of them than the catalogue does, which is exactly why the votes of the owners it
@@ -326,10 +298,18 @@ func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedI
 			prior:   prev.owners,
 			infoFor: infoFor, nonAired: info.nonAiredOrder, js: &js, now: now,
 		}
+		// ONE audit value across both feeds, so its onset latch is per PASS.
+		audit := titleAudit{check: check, report: w.packDisagreementReporter()}
 		// Carry BOTH journals regardless of configuration: a tracker's off switch must
 		// be reversible.
 		carriedNyaa := pass.carryJournal(prev.nyaaFeed, upstreamNyaa)
 		carriedAB := pass.carryJournal(prev.abFeed, upstreamAB)
+		if scope == scopeWindow {
+			// WINDOW-ONLY STEP: a window holds part of each item's holders, so it
+			// only applies their vetoes to the carried items.
+			pass.vetoCarried(carriedNyaa, writes.titles, audit)
+			pass.vetoCarried(carriedAB, writes.titles, audit)
+		}
 		// Growth stays gated per scope: newJournalItem returns early for an
 		// unconfigured tracker, so an off tracker's journal shrinks but never grows.
 		newNyaa, newAB := pass.growJournal(ev.entries())
@@ -344,16 +324,15 @@ func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedI
 			hs, cursor := w.harvest.harvestTitles(ctx, feeds, writes.titles, infoFor, prev.cursor)
 			writes.cursor = cursor
 			js.harvest = hs
+			// CATALOGUE-ONLY STEP: the harvested titles are decided on each
+			// item's whole holder set.
+			audit.census = pass.census(writes.nyaa, writes.ab)
+			applyTitles(writes.nyaa, writes.titles, audit)
+			applyTitles(writes.ab, writes.titles, audit)
 		} else {
 			// The other three harvest counters are ACTIONS, so a tick's zeros are true.
 			js.harvest.pending = syntheticCount(feeds, writes.titles)
 		}
-		// ONE audit value across both feeds, so its onset latch is per PASS. The
-		// census is taken over the final journal items, whose hashes name their
-		// holders.
-		audit := titleAudit{census: ev.census(infoFor, writes.nyaa, writes.ab), check: check, report: w.packDisagreementReporter()}
-		applyTitles(writes.nyaa, writes.titles, audit)
-		applyTitles(writes.ab, writes.titles, audit)
 	}
 
 	// sortFeed is NOT optional at either scope. The reader serves the persisted

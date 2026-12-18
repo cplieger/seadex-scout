@@ -666,6 +666,27 @@ func normalizeSnapshotItems(feed []journalItem) {
 		feed[i].InfoHash = validInfoHash(feed[i].InfoHash)
 		feed[i].DownloadVolumeFactor = validMarker(feed[i].DownloadVolumeFactor)
 		feed[i].Categories = validCategories(feed[i].Categories)
+		feed[i].Hashes = identityHashes(nil, feed[i].Hashes...)
+	}
+}
+
+// normalizeSnapshotEdits keeps each item's edited title and its basis
+// together: an item whose basis this build does not write, or whose raw
+// harvested title is not cached, serves the raw title again with no basis,
+// or is withheld (stamp 0) when there is no raw title to serve.
+func normalizeSnapshotEdits(feed []journalItem, titles map[string]string) {
+	for i := range feed {
+		it := &feed[i]
+		raw := titles[it.Key]
+		if it.Edit == nil || it.Edit.valid() && raw != "" {
+			continue
+		}
+		it.Edit = nil
+		if raw != "" {
+			it.Title = raw
+		} else {
+			it.TitlePolicy = 0
+		}
 	}
 }
 

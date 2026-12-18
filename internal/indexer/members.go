@@ -158,6 +158,11 @@ func (r *ownedRelease) dropUnservableTwin() {
 	if runOK && textOK && r.Size >= 0 && r.Key != "" && trackerKeyFromURL(r.URL) == r.Key {
 		return
 	}
+	r.clearTwinSet()
+}
+
+// clearTwinSet clears the catalogue fields set beside a special's SonarrTitle.
+func (r *ownedRelease) clearTwinSet() {
 	r.TwinSeries, r.URL, r.Size, r.TwinFirst, r.TwinLast = "", "", 0, 0, 0
 }
 
@@ -170,7 +175,7 @@ func (r *ownedRelease) dropUnapprovedTitles() {
 		return
 	}
 	r.Title, r.SonarrTitle = "", ""
-	r.TwinSeries, r.URL, r.Size, r.TwinFirst, r.TwinLast = "", "", 0, 0, 0
+	r.clearTwinSet()
 }
 
 // ownerKey is an AniList entry id in its persisted map-key form: JSON object keys

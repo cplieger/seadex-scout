@@ -73,7 +73,7 @@ func TestTitleAuditServed_splicesTheEpisodeIntoAWholeSeasonTitleProperty(t *test
 		file := fmt.Sprintf("Show - S01E%02d.mkv", episode)
 		e := &seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{{Files: []seadex.File{{Name: file, Length: 1 << 30}}}}}
 		audit := titleAudit{census: censusOver(map[string][]curatedRef{"k": {{entry: e, torrent: &e.Torrents[0]}}}, entryInfoFunc(nil)), check: check}
-		got, _ := audit.served("k", title)
+		got, _, _ := audit.served("k", title)
 		if want := fmt.Sprintf("%sS%02dE%02d%s", head, season, episode, tail); got != want {
 			t.Fatalf("served(%q) over %q = %q, want %q", title, file, got, want)
 		}

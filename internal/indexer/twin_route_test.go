@@ -279,7 +279,7 @@ func feedRouteCases() []feedRouteCase {
 		any: []want{film("Welcome to Pia Carrot!! Sayaka's Love Story (2002) 1080p [GrpA]", 0)},
 	}, 216, factsPia, routeTorrent(216, "Pia Carrot (1080p) [GrpA].mkv"))
 	add(feedRouteCase{
-		// A refused twin is no twin (lead 7309): Sonarr gets the release's own
+		// A refused twin is no twin: Sonarr gets the release's own
 		// item, routed as when the map states no run.
 		name:   "a refused twin",
 		sonarr: []want{{title: "Show S01E05 1080p [GrpA]", cats: []int{catAnime}, tvdb: 1234}}, radarr: []want{placeholder},

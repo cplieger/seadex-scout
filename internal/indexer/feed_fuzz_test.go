@@ -164,22 +164,22 @@ func FuzzTitleAuditServed_editsOnlyToTheCensusEpisode(f *testing.F) {
 		title := strings.TrimSpace(rawTitle)
 		e := &seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{{Files: []seadex.File{{Name: file, Length: 1 << 30}}}}}
 		census := censusOver(map[string][]curatedRef{"k": {{entry: e, torrent: &e.Torrents[0]}}}, entryInfoFunc(nil))
-		c := census["k"]
-		if c.revision.Explicit() {
+		h := census["k"].holders[0].files
+		if h.Revision.Explicit() {
 			// A revisioned file name adds the revision edit, pinned elsewhere.
 			return
 		}
 		check := testCheck(t)
-		got, _ := titleAudit{census: census, check: check}.served("k", title)
+		got, _, _ := titleAudit{census: census, check: check}.served("k", title)
 		if got == title {
 			return
 		}
 		before := check.read(title)
 		p, plain := before.plain()
-		if !plain || p.kind != placeSeason || c.evidence != packEvidenceSingle {
+		if !plain || p.kind != placeSeason || h.Grade != packEvidenceSingle {
 			t.Fatalf("served(%q) = %q, but the title is no plain whole season over one episode", title, got)
 		}
-		w := wanted{kind: wantEpisodes, season: p.season, first: c.first, last: c.last}
+		w := wanted{kind: wantEpisodes, season: p.season, first: h.First, last: h.Last}
 		token := renderToken(w)
 		if want := title[:p.tokenStart] + token + title[p.tokenEnd:]; got != want {
 			t.Fatalf("served(%q) = %q, want only the season token edited: %q", title, got, want)

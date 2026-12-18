@@ -2,6 +2,8 @@ package indexer
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +20,14 @@ import (
 type journalItem struct {
 	FirstSeen time.Time `json:"FirstSeen,omitzero"`
 	Key       string    `json:"Key,omitempty"`
+	// Hashes is the sorted distinct info hashes the occurrences of Key carried
+	// when the item was rendered (identityHashes); InfoHash is only the hash of
+	// the occurrence its title came from. A window links a carried item's
+	// holders by both (carriedIdentity).
+	Hashes []string `json:"Hashes,omitempty"`
+	// Edit is what the served Title, an edit of the item's harvested title,
+	// rests on; nil when the served title is no edit (applyTitles).
+	Edit *titleBasis `json:"Edit,omitempty"`
 	item
 	AniListID int `json:"AniListID,omitempty"`
 	// TitlePolicy is the title policy version (titlePolicyVersion) whose checks
@@ -310,6 +320,7 @@ func (w *FeedWriter) renderJournalItem(c *titleCheck, key string, refs []curated
 			Key:                  key,
 			AniListID:            occ.entry.AniListID,
 			TitlePolicy:          titlePolicyVersion,
+			Hashes:               identityHashes(refs),
 			NonFilm:              info.Kind != KindMovie,
 		}
 		if !journalIdentityMatches(&it) {
@@ -359,14 +370,13 @@ type hashLookup func(hash string) []curatedRef
 // category union, and the two votes it returns for the caller to collapse once
 // every holder has been seen - the tvdb id and the Sonarr item title.
 //
-// All of them see the union of the KEY's occurrences and those sharing only its
-// bare HASH. Without it each fold oscillates between pass kinds, since a
-// reconcile's evidence is key-grouped while a tick adds hash-or-key priors.
+// All of them see the KEY's occurrences and those sharing only a HASH they
+// carry (it.Hashes): a reconcile's evidence is key-grouped while a tick adds
+// hash-or-key priors, so without the union each fold oscillates.
 func foldRefs(c *titleCheck, it *journalItem, refs []curatedRef, hashRefs hashLookup, infoFor EntryInfoFunc) (tvdbVote, titleVote) {
 	var vote tvdbVote
 	var twin titleVote
-	holders, _ := holdersOf(it.Key, refs, hashRefs)
-	for _, ref := range holders {
+	for _, ref := range holdersOf(it.Key, refs, it.Hashes, hashRefs) {
 		if ref.torrent.IsBest {
 			it.DownloadVolumeFactor = dvfBest
 		}
@@ -404,23 +414,45 @@ func stampTwin(it *journalItem, twin titleVote) {
 	}
 }
 
-// holdersOf returns one identity's whole holder set: the occurrences the pass
-// grouped under its journal KEY, plus those sharing a bare info HASH any of
-// them carries (one SeaDex record can redact the hash another carries). hashes
-// is how many distinct hashes the key's occurrences carry; more than one
-// means their records disagree about the payload.
-func holdersOf(key string, refs []curatedRef, hashRefs hashLookup) (holders []curatedRef, hashes int) {
-	var seen []string
-	for _, ref := range refs {
-		if h := validInfoHash(ref.torrent.InfoHash); h != "" && !slices.Contains(seen, h) {
-			seen = append(seen, h)
+// maxItemHashes bounds a journal item's stored Hashes: two already name two
+// payloads, which disputes every edit.
+const maxItemHashes = 8
+
+// identityHashes returns the sorted distinct valid info hashes a journal
+// identity is known by: those its occurrences refs carry, plus known (a
+// carried item's stored Hashes and InfoHash), at most maxItemHashes.
+func identityHashes(refs []curatedRef, known ...string) []string {
+	var hashes []string
+	add := func(h string) {
+		if h = validInfoHash(h); h != "" && !slices.Contains(hashes, h) {
+			hashes = append(hashes, h)
 		}
 	}
+	for _, ref := range refs {
+		add(ref.torrent.InfoHash)
+	}
+	for _, h := range known {
+		add(h)
+	}
+	slices.Sort(hashes)
+	return hashes[:min(len(hashes), maxItemHashes)]
+}
+
+// carriedIdentity returns the hashes a pass knows a carried item by: those of
+// the key occurrences it holds, the item's stored Hashes and its InfoHash.
+func carriedIdentity(it *journalItem, refs []curatedRef) []string {
+	return identityHashes(refs, append(slices.Clone(it.Hashes), it.InfoHash)...)
+}
+
+// holdersOf returns the holders of one journal identity a pass holds: the
+// occurrences grouped under its key, plus every other occurrence carrying one
+// of its hashes (one SeaDex record can redact the hash another carries).
+func holdersOf(key string, refs []curatedRef, hashes []string, hashRefs hashLookup) []curatedRef {
 	if hashRefs == nil {
-		return refs, len(seen)
+		return refs
 	}
 	var extra []curatedRef
-	for _, h := range seen {
+	for _, h := range hashes {
 		for _, ref := range hashRefs(h) {
 			if journalKey(ref.torrent) == key {
 				// Already one of the key occurrences above.
@@ -430,11 +462,11 @@ func holdersOf(key string, refs []curatedRef, hashRefs hashLookup) (holders []cu
 		}
 	}
 	if len(extra) == 0 {
-		return refs, len(seen)
+		return refs
 	}
 	// Clone rather than append into the evidence's own slice: refs is the pass's
 	// index entry and every other reader of that key sees it.
-	return append(slices.Clone(refs), extra...), len(seen)
+	return append(slices.Clone(refs), extra...)
 }
 
 // journalStats counts one pass's journal transitions for the pass log
@@ -489,7 +521,7 @@ func (p *journalPass) carryItem(it *journalItem, scope string) (journalItem, boo
 		p.js.dropped++
 		return journalItem{}, false
 	}
-	if p.ev.retracts(it) {
+	if p.ev.retracts(it, carriedIdentity(it, p.ev.occurrences(it.Key))) {
 		p.js.warned++
 		return journalItem{}, false
 	}
@@ -508,8 +540,9 @@ func (p *journalPass) carryItem(it *journalItem, scope string) (journalItem, boo
 }
 
 // carryUnevaluatedItem is the WINDOW's arm, and its ONLY arm: this pass holds no
-// evidence it may act on for this item, so the stored item is carried VERBATIM -
-// no de-curation verdict, no re-render, and deliberately no GUID gate.
+// evidence it may decide this item on, so the stored item is carried VERBATIM -
+// no de-curation verdict, no re-render, and deliberately no GUID gate. The
+// vetoes of the holders it does hold follow (vetoCarried).
 func carryUnevaluatedItem(it *journalItem) (journalItem, bool) {
 	return *it, true
 }
@@ -610,26 +643,27 @@ func (p *journalPass) refreshCarriedItem(it *journalItem, refs []curatedRef) (jo
 	rendered, ok := p.w.renderJournalItem(p.check, it.Key, refs, p.ev.hashRefs, p.infoFor)
 	if !ok {
 		kept, keptOK := p.carryStoredItem(it)
-		switch {
-		case !keptOK:
-		case rendered.held:
+		if !keptOK {
+			return kept, false
+		}
+		if rendered.held {
 			// The current checks refuse every title the release renders under, so
-			// the stored ones are not served either (the twin with the original,
-			// lead 7315 A) until a render approves the release again.
+			// the stored ones are not served either, the twin with the original,
+			// until a render approves the release again.
 			p.w.log.Debug("indexer journal item withheld: no title for it reads as built",
 				"key", it.Key, "cause", "render-held")
 			kept.TitlePolicy = 0
-		default:
-			if !rendered.noPasskey {
-				// The fresh render failed for an upstream DATA reason on every occurrence
-				// (a title that no longer synthesizes, an unpublishable page URL, an
-				// over-limit field).
-				p.w.log.Debug("indexer journal item kept on its stored render: still curated but no longer renderable",
-					"key", it.Key, "cause", "render-unresolvable")
-			}
-			p.js.storedUnrenderable++
+			return kept, true
 		}
-		return kept, keptOK
+		if !rendered.noPasskey {
+			// The fresh render failed for an upstream DATA reason on every occurrence
+			// (a title that no longer synthesizes, an unpublishable page URL, an
+			// over-limit field).
+			p.w.log.Debug("indexer journal item kept on its stored render: still curated but no longer renderable",
+				"key", it.Key, "cause", "render-unresolvable")
+		}
+		p.js.storedUnrenderable++
+		return kept, true
 	}
 	fresh := rendered.item
 	// The votes are collapsed HERE, once, after every holder the render folded has
@@ -660,6 +694,74 @@ func (p *journalPass) carryJournal(prevFeed []journalItem, scope string) []journ
 		}
 	}
 	return kept
+}
+
+// vetoCarried applies to a window's carried items the vetoes the holders it
+// holds cast against their stored holders-agree decisions: an edit of the
+// harvested title its census contradicts (packCensus.vetoes) is served raw
+// again, a twin a holder does not vote for is cleared, and so is a tvdb id a
+// holder names another positive id against. A window never makes, keeps
+// against a veto, or restores a decision; the catalogue pass does. An item
+// whose stamp is not current stays as it is until a catalogue render
+// approves it.
+func (p *journalPass) vetoCarried(items []journalItem, titles map[string]string, audit titleAudit) {
+	for i := range items {
+		it := &items[i]
+		if it.TitlePolicy != titlePolicyVersion {
+			continue
+		}
+		refs := p.ev.occurrences(it.Key)
+		hashes := carriedIdentity(it, refs)
+		if holders := holdersOf(it.Key, refs, hashes, p.ev.hashRefs); len(holders) > 0 {
+			p.vetoEdit(it, holders, len(hashes), titles[it.Key], audit)
+			p.vetoVotes(it, holders)
+		}
+	}
+}
+
+// vetoEdit serves item it under raw, its harvested title, with no basis
+// again when the census of holders (an identity known by hashes) vetoes
+// its edit.
+func (p *journalPass) vetoEdit(it *journalItem, holders []curatedRef, hashes int, raw string, audit titleAudit) {
+	if raw == "" || it.Edit == nil {
+		return
+	}
+	if c := censusOf(holders, hashes, p.infoFor); c.vetoes(it.Edit) {
+		it.Title, it.Edit = raw, nil
+		audit.retracted(it.Key, raw, &c)
+	}
+}
+
+// vetoVotes clears the twin of item it when a holder does not vote for it, and
+// its tvdb id when a holder names another positive id.
+func (p *journalPass) vetoVotes(it *journalItem, holders []curatedRef) {
+	for _, ref := range holders {
+		info := p.infoFor(ref.entry.AniListID)
+		if twinTitle(p.check, ref.torrent, &info) != it.SonarrTitle {
+			it.SonarrTitle, it.SonarrGUID = "", ""
+		}
+		if info.TvdbID > 0 && info.TvdbID != it.TvdbID {
+			it.TvdbID = 0
+		}
+	}
+}
+
+// census is a catalogue pass's evidence (packCensus) for each journal item in
+// feeds whose key it holds: every curated item is judged on its whole holder
+// set, and a de-curated one keeps its title.
+func (p *journalPass) census(feeds ...[]journalItem) map[string]packCensus {
+	census := make(map[string]packCensus)
+	for _, feed := range feeds {
+		for i := range feed {
+			refs := p.ev.occurrences(feed[i].Key)
+			if len(refs) == 0 {
+				continue
+			}
+			hashes := identityHashes(refs)
+			census[feed[i].Key] = censusOf(holdersOf(feed[i].Key, refs, hashes, p.ev.hashRefs), len(hashes), p.infoFor)
+		}
+	}
+	return census
 }
 
 // growJournal adds the newly published torrents to the per-scope journals.
@@ -836,7 +938,7 @@ func (p *journalPass) carryUnevaluatedVotes(it *journalItem, vote *tvdbVote, twi
 // unevaluated owner has no torrent in hand, so its twin title is the one its
 // ownership record stored (ownedRelease.SonarrTitle).
 func (p *journalPass) carryOwnerVote(it *journalItem, owner string, releases []ownedRelease, vote *tvdbVote, twin *titleVote) bool {
-	owned := priorOwnerVote(releases, it.Key, it.InfoHash)
+	owned := priorOwnerVote(releases, it.Key, it.Hashes)
 	if len(owned) == 0 {
 		return false
 	}
@@ -876,11 +978,12 @@ func (p *journalPass) evaluatedOwners() map[string]bool {
 // priorOwnerVote returns the stored contributions of one owner that name this
 // journal identity - the releases whose votes (best, twin title) the caller
 // folds. The identity test is the snapshot's own (ownedRelease): the journal key,
-// or the item's canonical info hash. Empty when the owner does not own it.
-func priorOwnerVote(releases []ownedRelease, key, hash string) []ownedRelease {
+// or any info hash the identity is known by (identityHashes). Empty when the
+// owner does not own it.
+func priorOwnerVote(releases []ownedRelease, key string, hashes []string) []ownedRelease {
 	var owned []ownedRelease
 	for i := range releases {
-		if releases[i].Key != key && (hash == "" || releases[i].Hash != hash) {
+		if releases[i].Key != key && (releases[i].Hash == "" || !slices.Contains(hashes, releases[i].Hash)) {
 			continue
 		}
 		owned = append(owned, releases[i])
@@ -888,87 +991,195 @@ func priorOwnerVote(releases []ownedRelease, key, hash string) []ownedRelease {
 	return owned
 }
 
-// applyTitles serves each journal item's harvested tracker title as the audit
-// decides it (titleAudit.served), when the cache holds one and the pass holds
-// the item's whole holder set (curationEvidence.census). Any other item keeps
-// the title it carries: its fresh render's, or the one it was last served.
-// The cache holds the raw title only, so every decision starts from what the
-// tracker wrote, and a decision whose evidence changed is undone by the next
-// pass that holds the new evidence. GUIDs never change with the title, so a
-// new title cannot re-trigger a grab.
+// applyTitles serves each journal item's harvested tracker title as a
+// catalogue pass's audit decides it (titleAudit.served), with what an edit
+// rests on (Edit). An item the audit holds no census for, a de-curated one,
+// keeps its title and Edit. The cache holds the raw title only, so every
+// decision starts from what the tracker wrote. GUIDs never change with the
+// title, so a new title cannot re-trigger a grab.
 func applyTitles(items []journalItem, titles map[string]string, audit titleAudit) {
 	for i := range items {
 		raw := titles[items[i].Key]
 		if raw == "" {
 			continue
 		}
-		if title, judged := audit.served(items[i].Key, raw); judged {
-			items[i].Title = title
+		if title, basis, judged := audit.served(items[i].Key, raw); judged {
+			items[i].Title, items[i].Edit = title, basis
 		}
 	}
 }
 
-// packCensus is what the holders of ONE journal item a pass holds agree on:
-// the episode count (packEvidenceOf), the one episode a single-episode list
-// names (first..last of its file's span), the revision its payload files
-// carry (classify.PayloadRevision), and the resolved seasons their entries
-// know.
+// titleBasis is what a served harvested-title edit rests on: the file facts
+// its holders agreed on and the season the raw title states. Only a catalogue
+// pass writes one (applyTitles); a holder that contradicts it vetoes the edit
+// (contradicts).
+type titleBasis struct {
+	Files  fileFacts `json:"Files"`
+	Season int       `json:"Season,omitempty"`
+	// Seasoned is whether the raw title states Season: a season or
+	// episodes reading, where an absolute one states none.
+	Seasoned bool `json:"Seasoned,omitempty"`
+}
+
+// valid reports whether b is a basis this build writes: the files of a
+// single or a pack, a coverage digest (coverageOf) or none, numbers in order
+// and a season.
+func (b *titleBasis) valid() bool {
+	f := &b.Files
+	digest := f.Coverage == "" || len(f.Coverage) == 32 && strings.Trim(f.Coverage, "0123456789abcdef") == ""
+	return (f.Grade == packEvidenceSingle || f.Grade == packEvidencePack) && digest &&
+		0 <= f.First && f.First <= f.Last && b.Season >= 0
+}
+
+// fileFacts is what one holder's files state about its payload
+// (holderWordOf).
+type fileFacts struct {
+	// Coverage digests the census spans sorted and merged into runs
+	// (coverageOf), "" when a file names no episode of its own.
+	Coverage string           `json:"Coverage,omitempty"`
+	Revision release.Revision `json:"Revision,omitzero"`
+	// First and Last are a single episode's numbers, 0 when its
+	// representative file states none, which renderToken refuses.
+	First int          `json:"First,omitempty"`
+	Last  int          `json:"Last,omitempty"`
+	Grade packEvidence `json:"Grade,omitempty"`
+}
+
+// agrees reports whether two holders' files state the same grade, revision
+// and single-episode numbers; their coverage is folded apart
+// (packCensus.vetoes).
+func (f *fileFacts) agrees(g *fileFacts) bool {
+	return f.Grade == g.Grade && f.Revision == g.Revision && f.First == g.First && f.Last == g.Last
+}
+
+// holderWord is one holder's evidence on a harvested title.
+type holderWord struct {
+	files       fileFacts
+	season      int
+	seasonKnown bool
+	// twoSeasons: its files name two real seasons (packSeason).
+	twoSeasons bool
+}
+
+// contradicts reports whether holder h vetoes an edit resting on b: its
+// entry's known resolved season is not the season the title states, its files
+// name two real seasons under a stated season, or they state another grade,
+// revision or episode.
+func (b *titleBasis) contradicts(h *holderWord) bool {
+	if b.Seasoned && (h.seasonKnown && h.season != b.Season || h.twoSeasons) {
+		return true
+	}
+	return h.files.Grade != packEvidenceUnknown && !h.files.agrees(&b.Files)
+}
+
+// packCensus is the evidence a pass holds about one journal item's harvested
+// title: each holder's word and how many info hashes the item's identity is
+// known by (two or more name two payloads).
 type packCensus struct {
-	resolved    []int
-	revision    release.Revision
-	first, last int
-	evidence    packEvidence
-	// disputed: the holders disagree on those facts or name two hashes, which
-	// is Unknown (POLICY 1 rule 4).
-	disputed bool
-	// complete: the holders are the item's whole holder set. A part can show
-	// a dispute but never rule one out.
-	complete bool
+	holders []holderWord
+	hashes  int
+}
+
+// vetoes reports whether the census contradicts an edit resting on b: its
+// identity names two payloads, a holder contradicts b, or two readable
+// coverages differ, b's own first (a coverage one side cannot read abstains).
+// The catalogue pass asks it of the whole holder set before it edits, a window
+// of the holders it holds before it keeps a stored edit (vetoCarried): one
+// rule.
+func (c *packCensus) vetoes(b *titleBasis) bool {
+	if c.hashes > 1 {
+		return true
+	}
+	coverage := b.Files.Coverage
+	for i := range c.holders {
+		h := &c.holders[i]
+		if b.contradicts(h) {
+			return true
+		}
+		switch {
+		case h.files.Coverage == "":
+		case coverage == "":
+			coverage = h.files.Coverage
+		case h.files.Coverage != coverage:
+			return true
+		}
+	}
+	return false
+}
+
+// basis is the basis an edit of a title read as p would rest on: the files of
+// the first holder that states facts, and p's season.
+func (c *packCensus) basis(p *lineRead) titleBasis {
+	b := titleBasis{Season: p.season, Seasoned: p.kind != placeAbsolute}
+	if i := slices.IndexFunc(c.holders, func(h holderWord) bool { return h.files.Grade != packEvidenceUnknown }); i >= 0 {
+		b.Files = c.holders[i].files
+	}
+	return b
+}
+
+// saw reports whether a holder's files have grade g, which the warnings read
+// whatever the other holders say.
+func (c *packCensus) saw(g packEvidence) bool {
+	return slices.ContainsFunc(c.holders, func(h holderWord) bool { return h.files.Grade == g })
 }
 
 // titleAudit is applyTitles' title-vs-file-list cross-check, and the one place a
-// harvested title is edited: census holds the file evidence per journal key
-// the pass may judge (curationEvidence.census), check reads the titles, and
-// report is the per-rebuild diagnostic sink (FeedWriter.packDisagreementReporter).
-// The zero value judges nothing.
+// harvested title is edited: census holds a catalogue pass's evidence per journal
+// key (journalPass.census), check reads the titles, and report is the per-pass
+// diagnostic sink (FeedWriter.packDisagreementReporter). The zero value judges
+// nothing.
 type titleAudit struct {
 	census map[string]packCensus
 	check  *titleCheck
 	report func(key string, titlePack, filesPack, corrected bool)
 }
 
-// served returns the title to serve for one item's harvested title raw, and
-// whether the audit judged it (false when it holds no census for the key, or
-// only part of the holder set and no dispute in it). On the whole holder set
-// it edits the title only on a reading both lines give plainly
-// (titleRead.plain) that the holders do not dispute (packCensus.edit), and
-// reports a disagreement between the title and the file list; any other
-// reading is Unknown and served as written. A dispute among part of the
-// holders is the whole set's too, so it serves raw at once.
-func (a titleAudit) served(key, raw string) (string, bool) {
+// served returns the title to serve for one item's harvested title raw, with
+// the basis of an edit (nil when it serves raw), and whether the audit judged
+// it (false when it holds no census for the key). It edits the title only on
+// a reading both lines give plainly (titleRead.plain) that no holder vetoes
+// (packCensus.vetoes, titleBasis.edit), and reports a disagreement between the
+// title and the file list; any other reading is Unknown and served as written.
+func (a titleAudit) served(key, raw string) (string, *titleBasis, bool) {
 	c, ok := a.census[key]
 	if !ok {
-		return "", false
+		return "", nil, false
 	}
 	r := a.check.read(raw)
 	p, plain := r.plain()
-	disputed := c.disputed || plain && c.disputes(&p)
-	if !c.complete {
-		return raw, disputed
-	}
 	title, corrected := raw, false
-	if plain && !disputed {
-		title, corrected = c.edit(a.check, &r, &p, raw)
+	var b titleBasis
+	if plain {
+		b = c.basis(&p)
+		if !c.vetoes(&b) {
+			title, corrected = b.edit(a.check, &r, &p, raw)
+		}
 	}
+	a.disagreement(key, &r, &p, plain, &c, corrected)
+	if title == raw {
+		return raw, nil, true
+	}
+	return title, &b, true
+}
+
+// retracted reports, after a window served raw again in place of an edit its
+// holders c veto, the disagreement the raw title has with their files.
+func (a titleAudit) retracted(key, raw string, c *packCensus) {
+	r := a.check.read(raw)
+	p, plain := r.plain()
+	a.disagreement(key, &r, &p, plain, c, false)
+}
+
+// disagreement reports how title reading r (p when plain) disagrees with the
+// holders' files: a whole-season reading over one episode, plain or not, since
+// Sonarr may take the episode as a season; or one plain episode over a pack.
+func (a titleAudit) disagreement(key string, r *titleRead, p *lineRead, plain bool, c *packCensus, corrected bool) {
 	switch {
-	case c.evidence == packEvidenceSingle && r.readsSeason():
-		// Plain or not: the operator learns that Sonarr may take one episode as
-		// a season (lead 7337).
+	case c.saw(packEvidenceSingle) && r.readsSeason():
 		a.warn(key, true, false, corrected)
-	case plain && p.kind != placeSeason && p.first == p.last && c.evidence == packEvidencePack:
+	case plain && p.kind != placeSeason && p.first == p.last && c.saw(packEvidencePack):
 		a.warn(key, false, true, false)
 	}
-	return title, true
 }
 
 // titleEdit is a journal edit of a harvested title: the edited title and the
@@ -979,27 +1190,20 @@ type titleEdit struct {
 	start, end int
 }
 
-// disputes reports whether a holder's resolved season differs from the
-// season p states (a season or episodes reading; an absolute one states
-// none): the title and the map disagree, which is Unknown (POLICY 1 rule 4).
-func (c *packCensus) disputes(p *lineRead) bool {
-	return p.kind != placeAbsolute && slices.ContainsFunc(c.resolved, func(s int) bool { return s != p.season })
-}
-
-// edit decides one plain, undisputed reading p of raw: a whole season over a
+// edit decides one plain, unvetoed reading p of raw: a whole season over a
 // single-episode list becomes that episode of the title's season (correct),
 // and a title reading an older revision than the payload gets the payload's
 // after its token (withRevision). The edit is served only once it reads as
 // made (editOf, approved), else raw is; corrected reports a served
 // correction.
-func (c *packCensus) edit(check *titleCheck, r *titleRead, p *lineRead, raw string) (title string, corrected bool) {
+func (b *titleBasis) edit(check *titleCheck, r *titleRead, p *lineRead, raw string) (title string, corrected bool) {
 	ed := titleEdit{title: raw, w: p.wanted(), start: p.tokenStart, end: p.tokenEnd}
-	if p.kind == placeSeason && c.evidence == packEvidenceSingle {
-		corrected = c.correct(&ed)
+	if p.kind == placeSeason && b.Files.Grade == packEvidenceSingle {
+		corrected = b.correct(&ed)
 	}
 	rev := release.ParseTitleRevision(raw)
-	if revised := withRevision(ed.title, ed.end, c.revision); revised != ed.title {
-		ed.title, rev = revised, c.revision
+	if revised := withRevision(ed.title, ed.end, b.Files.Revision); revised != ed.title {
+		ed.title, rev = revised, b.Files.Revision
 	}
 	if ed.title == raw {
 		return raw, false
@@ -1010,11 +1214,11 @@ func (c *packCensus) edit(check *titleCheck, r *titleRead, p *lineRead, raw stri
 	return raw, false
 }
 
-// correct turns ed, a whole season over c's single-episode list, into that
+// correct turns ed, a whole season over b's single-episode list, into that
 // episode of the title's season, keeping every other byte, and reports
-// whether it did: not when the census names no one episode.
-func (c *packCensus) correct(ed *titleEdit) bool {
-	w := wanted{kind: wantEpisodes, season: ed.w.season, first: c.first, last: c.last}
+// whether it did: not when the list names no one episode.
+func (b *titleBasis) correct(ed *titleEdit) bool {
+	w := wanted{kind: wantEpisodes, season: ed.w.season, first: b.Files.First, last: b.Files.Last}
 	token := renderToken(w)
 	if token == "" {
 		return false
@@ -1032,39 +1236,71 @@ func (a titleAudit) warn(key string, titlePack, filesPack, corrected bool) {
 	a.report(key, titlePack, filesPack, corrected)
 }
 
-// censusOf reads the file-list evidence (packCensus) of one journal item's
-// holders (holdersOf), so applyTitles can tell what a harvested title claims
-// from what the release actually ships. A holder whose files name no episode
-// abstains from the file facts; its entry's resolved season still counts.
+// censusOf reads the evidence (packCensus) of one journal item's holders
+// (holdersOf), with the count of hashes its identity is known by, so the
+// audit can tell what a harvested title claims from what the release ships.
 func censusOf(holders []curatedRef, hashes int, infoFor EntryInfoFunc) packCensus {
-	c := packCensus{disputed: hashes > 1}
+	c := packCensus{holders: make([]holderWord, 0, len(holders)), hashes: hashes}
 	for _, ref := range holders {
-		if info := infoFor(ref.entry.AniListID); info.SeasonKnown {
-			c.resolved = append(c.resolved, info.Season)
-		}
-		h := holderFacts(ref.torrent)
-		switch {
-		case h.evidence == packEvidenceUnknown:
-		case c.evidence == packEvidenceUnknown:
-			c.evidence, c.revision, c.first, c.last = h.evidence, h.revision, h.first, h.last
-		case h.evidence != c.evidence || h.revision != c.revision || h.first != c.first || h.last != c.last:
-			c.disputed = true
-		}
+		c.holders = append(c.holders, holderWordOf(ref, infoFor))
 	}
 	return c
 }
 
-// holderFacts is what one holder's files state: its episode count, its
-// revision and, for a single episode, that episode's span (0, 0 when its
-// representative file states none, which renderToken refuses).
-func holderFacts(t *seadex.Torrent) packCensus {
-	c := packCensus{evidence: packEvidenceOf(t), revision: classify.PayloadRevision(t.Files)}
-	if c.evidence == packEvidenceSingle {
+// holderWordOf is what one holder states: its files' facts, whether they name
+// two real seasons, and its entry's resolved season. A holder whose files name
+// no episode states no file facts.
+func holderWordOf(ref curatedRef, infoFor EntryInfoFunc) holderWord {
+	t := ref.torrent
+	info := infoFor(ref.entry.AniListID)
+	_, oneSeason, named := packSeason(t.Files)
+	h := holderWord{season: info.Season, seasonKnown: info.SeasonKnown, twoSeasons: named && !oneSeason}
+	grade := packEvidenceOf(t)
+	if grade == packEvidenceUnknown {
+		return h
+	}
+	h.files = fileFacts{Grade: grade, Revision: classify.PayloadRevision(t.Files), Coverage: coverageOf(t.Files)}
+	if grade == packEvidenceSingle {
 		if span, ok := episodeSpan(t.Files); ok {
-			c.first, c.last = span.First, span.Last
+			h.files.First, h.files.Last = span.First, span.Last
 		}
 	}
-	return c
+	return h
+}
+
+// coverageOf digests a census's episode coverage: its spans sorted and merged
+// into runs, so it keeps each file's season, absolute numbering and gaps; ""
+// when a file names no episode of its own (payload.Spans).
+func coverageOf(files []seadex.File) string {
+	spans, ok := payload.Spans(payload.Census(files))
+	if !ok || len(spans) == 0 {
+		return ""
+	}
+	slices.SortFunc(spans, func(a, b payload.EpisodeSpan) int {
+		return cmp.Or(cmp.Compare(a.Season, b.Season), cmp.Compare(a.First, b.First), cmp.Compare(a.Last, b.Last))
+	})
+	var text []byte
+	run := spans[0]
+	for _, s := range spans[1:] {
+		if s.Season == run.Season && s.First <= run.Last+1 {
+			run.Last = max(run.Last, s.Last)
+			continue
+		}
+		text = appendRun(text, run)
+		run = s
+	}
+	sum := sha256.Sum256(appendRun(text, run))
+	return hex.EncodeToString(sum[:16])
+}
+
+// appendRun appends one coverage run's text, "season:first-last;".
+func appendRun(text []byte, s payload.EpisodeSpan) []byte {
+	text = strconv.AppendInt(text, int64(s.Season), 10)
+	text = append(text, ':')
+	text = strconv.AppendInt(text, int64(s.First), 10)
+	text = append(text, '-')
+	text = strconv.AppendInt(text, int64(s.Last), 10)
+	return append(text, ';')
 }
 
 // retainTitles prunes the harvested-title cache to the keys still present in

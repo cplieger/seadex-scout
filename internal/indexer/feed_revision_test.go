@@ -107,7 +107,7 @@ func TestTwinTitleCarriesPayloadRevision(t *testing.T) {
 // TestTitleAuditRevisesAfterThePlacementToken: a harvested title reading an
 // older revision than the payload gets the payload's token right after its
 // placement token, when both lines read it plainly and the result reads as
-// the same placement at the payload's revision (POLICY 5 rule 3).
+// the same placement at the payload's revision.
 func TestTitleAuditRevisesAfterThePlacementToken(t *testing.T) {
 	v2 := release.Revision{Version: 2, Marker: release.RevisionVersion}
 	repack := release.Revision{Version: 2, Marker: release.RevisionRepack}
@@ -130,8 +130,8 @@ func TestTitleAuditRevisesAfterThePlacementToken(t *testing.T) {
 		{"over the persisted cap", long, v2, long},
 	}
 	for _, tc := range tests {
-		audit := titleAudit{census: map[string]packCensus{"k": {revision: tc.rev, complete: true}}, check: testCheck(t)}
-		if got, _ := audit.served("k", tc.title); got != tc.want {
+		audit := titleAudit{census: map[string]packCensus{"k": factsCensus(fileFacts{Grade: packEvidencePack, Revision: tc.rev})}, check: testCheck(t)}
+		if got, _, _ := audit.served("k", tc.title); got != tc.want {
 			t.Errorf("served(%s, %+v) = %q, want %q", tc.desc, tc.rev, got, tc.want)
 		}
 	}

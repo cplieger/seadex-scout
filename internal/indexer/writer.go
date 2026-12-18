@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -389,6 +390,8 @@ func decodeSnapshot(data []byte) (snap snapshot, scrub snapshotScrub, reason str
 	snap.ABFeed, abDropped = pruneJournalFeed(snap.ABFeed)
 	normalizeSnapshotItems(snap.NyaaFeed)
 	normalizeSnapshotItems(snap.ABFeed)
+	normalizeSnapshotEdits(snap.NyaaFeed, snap.Titles)
+	normalizeSnapshotEdits(snap.ABFeed, snap.Titles)
 	normalizeSnapshotPubDates(snap.NyaaFeed)
 	normalizeSnapshotPubDates(snap.ABFeed)
 	scrub = snapshotScrub{
@@ -819,25 +822,24 @@ func (s *keySet) retain(feeds ...[]journalItem) {
 // warned_excluded operator count), and ids holds the excluded identity-signal set
 // (journal key AND info hash), transitively closed over shared identities by
 // collectWarnedIdentities' graph traversal, which retracts uses to drop a previously
-// journaled item whose stored info hash is excluded under a DIFFERENT tracker key.
+// journaled item known by a hash excluded under a DIFFERENT tracker key.
 type warnedSet struct {
 	keys map[string]struct{}
 	ids  map[string]struct{}
 }
 
 // retracts reports whether a carried journal item shares a warned identity:
-// its key is excluded, or its stored info hash is warned under any tracker
-// key (RSS must never keep serving bytes search suppresses).
-func (ws *warnedSet) retracts(it *journalItem) bool {
+// its key is excluded, or a hash it is known by (carriedIdentity, which holds
+// its stored info hash) is warned under any tracker key (RSS must never keep
+// serving bytes search suppresses).
+func (ws *warnedSet) retracts(it *journalItem, hashes []string) bool {
 	if _, bad := ws.keys[it.Key]; bad {
 		return true
 	}
-	if it.InfoHash != "" {
-		if _, bad := ws.ids[it.InfoHash]; bad {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(hashes, func(h string) bool {
+		_, bad := ws.ids[h]
+		return bad
+	})
 }
 
 // splitCurationWarned partitions the catalogue for the feed: it returns a copy of

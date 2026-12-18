@@ -12,7 +12,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
-// titlePolicyVersion names the title checks this build applies (POLICY v2.2).
+// titlePolicyVersion names the title checks this build applies.
 // A stored title approved under another version, or under none, is not served
 // until these checks approve it again (journalItem.TitlePolicy,
 // ownedRelease.TitlePolicy): bump it with any change to what they approve.
@@ -182,7 +182,7 @@ func (t *titleRead) placedAs(e *expect) bool {
 // plain is the reading both lines give t when it is plain: the same season,
 // episodes or absolute placement, with the same numbers and token bytes, and
 // no marker, stray number or rewritten span on either line. ok is false
-// otherwise, and the journal then edits nothing (POLICY 5).
+// otherwise, and the journal then edits nothing.
 func (t *titleRead) plain() (lineRead, bool) {
 	if !t.ok {
 		return lineRead{}, false

@@ -575,13 +575,16 @@ func representativeFile(files []seadex.File) string {
 		return ""
 	}
 	// Prefer a real episode file (skipping creditless extras/sidecars): first an SxxExx
-	// token, then an absolute-numbered episode, so the title derives from a real
-	// episode rather than an extra.
-	if name := firstEpisodeFile(files, payload.EpisodeToken.MatchString); name != "" {
+	// token, then an absolute-numbered episode, each read where the file's episode
+	// key is (payload.EpisodeKeyBase), so a batch directory's token never speaks for
+	// a file naming its own number.
+	if name := firstEpisodeFile(files, func(n string) bool {
+		return payload.EpisodeToken.MatchString(payload.EpisodeKeyBase(n))
+	}); name != "" {
 		return name
 	}
 	if name := firstEpisodeFile(files, func(n string) bool {
-		return payload.AbsoluteEpisode.MatchString(payload.StripExt(n))
+		return payload.AbsoluteEpisode.MatchString(payload.EpisodeKeyBase(n))
 	}); name != "" {
 		return name
 	}

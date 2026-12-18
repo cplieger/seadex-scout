@@ -48,7 +48,7 @@ func twinTitle(c *titleCheck, t *seadex.Torrent, info *EntryInfo) string {
 // first..last (its multi-episode regexes take the first and last capture,
 // https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Parser/Parser.cs#L1048-L1057).
 // It is empty when the mapping states no run t can carry, or when the title
-// does not read as built: a refused twin is no twin (lead 7309). Without a
+// does not read as built: a refused twin is no twin. Without a
 // stated token there is no Sonarr item: a series title alone names no
 // episode, and Sonarr would read it as a whole-series pack.
 func twinFor(c *titleCheck, t *seadex.Torrent, info *EntryInfo) (title string, first, last int) {
@@ -67,11 +67,15 @@ func twinFor(c *titleCheck, t *seadex.Torrent, info *EntryInfo) (title string, f
 // twinRun is the run of TwinSeason episodes torrent t may be labeled as, ok false
 // when the entry's episodes are not one consecutive run Sonarr can parse or t
 // does not hold exactly that entry: a token claims the whole torrent is those
-// episodes, so a season pack carrying the special, or one file of a
-// multi-episode special, must not get it.
+// episodes, so a season pack carrying the special, one file of a
+// multi-episode special, or files naming two real seasons (packSeason) must
+// not get it.
 func twinRun(t *seadex.Torrent, info *EntryInfo) (first, last int, ok bool) {
 	run := info.TwinEpisodes
 	if len(run) == 0 || run[0] < 1 || run[len(run)-1] > maxTwinEpisode {
+		return 0, 0, false
+	}
+	if _, oneSeason, named := packSeason(t.Files); named && !oneSeason {
 		return 0, 0, false
 	}
 	for i := 1; i < len(run); i++ {

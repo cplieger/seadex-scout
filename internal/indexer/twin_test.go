@@ -107,6 +107,17 @@ func TestTwinTitle(t *testing.T) {
 			want: "The Disastrous Life of Saiki K. S00E02 1080p WEB-DL [G]",
 		},
 		{
+			name:  "a batch naming two real seasons over a two-episode special",
+			files: twinFiles(map[string]int64{"[G] Show - S01E12 (BD 1080p).mkv": 1 << 30, "[G] Show - S02E01 (BD 1080p).mkv": 1 << 30}),
+			info:  EntryInfo{TwinEpisodes: []int{9, 10}, TwinEntryEpisodes: 2, SeriesTitle: "Show"},
+		},
+		{
+			name:  "a special beside one real season over a two-episode special",
+			files: twinFiles(map[string]int64{"[G] Show - S00E09 (BD 1080p).mkv": 1 << 30, "[G] Show - S01E01 (BD 1080p).mkv": 1 << 30}),
+			info:  EntryInfo{TwinEpisodes: []int{9, 10}, TwinEntryEpisodes: 2, SeriesTitle: "Show"},
+			want:  "Show S00E09-E10 1080p BluRay [G]",
+		},
+		{
 			name: "a gapped placement", files: twinFiles(numberedFiles("[G] Overlord Movie - %02d (BD 1080p).mkv", 1, 3, 4<<30)),
 			info: EntryInfo{Kind: KindMovie, TwinEpisodes: []int{9, 12, 13}, TwinEntryEpisodes: 3, SeriesTitle: "Overlord"},
 		},

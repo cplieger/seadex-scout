@@ -10,16 +10,27 @@ import (
 func testCheck(t testing.TB) *titleCheck { return newTitleCheck(t.Context()) }
 
 // censusOver is the census a catalogue pass takes of each key in cur over its
-// key occurrences (censusFor, with no hash holders).
+// key occurrences (journalPass.census, with no hash holders).
 func censusOver(cur map[string][]curatedRef, infoFor EntryInfoFunc) map[string]packCensus {
-	out := make(map[string]packCensus, len(cur))
-	for key, refs := range cur {
-		holders, hashes := holdersOf(key, refs, nil)
-		c := censusOf(holders, hashes, infoFor)
-		c.complete = true
-		out[key] = c
+	items := make([]journalItem, 0, len(cur))
+	for key := range cur {
+		items = append(items, journalItem{Key: key})
 	}
-	return out
+	p := &journalPass{ev: &catalogueEvidence{cur: cur}, infoFor: infoFor}
+	return p.census(items)
+}
+
+// factsCensus is a census of one holder whose files state f, or of one such
+// holder per known resolved season in seasons.
+func factsCensus(f fileFacts, seasons ...int) packCensus {
+	if len(seasons) == 0 {
+		return packCensus{holders: []holderWord{{files: f}}}
+	}
+	var c packCensus
+	for _, s := range seasons {
+		c.holders = append(c.holders, holderWord{files: f, season: s, seasonKnown: true})
+	}
+	return c
 }
 
 // tokenFor is the token a series title for t carries: renderToken of
@@ -312,7 +323,7 @@ func TestPlacesNothingGuards(t *testing.T) {
 
 // TestPlainGuards: a title has a plain reading only when both lines read it
 // the same way, as a season, episodes or an absolute number, with nothing
-// else on either line, one fact at a time (POLICY 5).
+// else on either line, one fact at a time.
 func TestPlainGuards(t *testing.T) {
 	season := lineRead{key: "show", read: true, seriesEnd: 4, tokenStart: 5, tokenEnd: 8, kind: placeSeason, season: 1}
 	with := func(f func(*lineRead)) lineRead {
@@ -392,7 +403,7 @@ func TestUnplaced(t *testing.T) {
 }
 
 // TestRSSTitle: an RSS item serves a title seadex-scout wrote only once it
-// reads as built; a release with no such title is held (POLICY 3a).
+// reads as built; a release with no such title is held.
 func TestRSSTitle(t *testing.T) {
 	file := func(names ...string) *seadex.Torrent {
 		tor := &seadex.Torrent{ReleaseGroup: "G"}
@@ -516,7 +527,7 @@ func TestSwapTitle(t *testing.T) {
 }
 
 // TestSearchResultTitle: a tracker title is swapped only when both lines
-// read it and it places nothing (POLICY 4, R0 and R2 to R4).
+// read it and it places nothing.
 func TestSearchResultTitle(t *testing.T) {
 	const swap = "Show S01E05 1080p [G]"
 	tests := []struct {

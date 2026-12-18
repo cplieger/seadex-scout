@@ -260,8 +260,8 @@ func TestRepresentativeFileSkipsEpisodeNamedSidecar(t *testing.T) {
 
 // TestPackSeason pins the pack season resolution from the FULL file-list span:
 // the one real season, over a leading special too; a specials-only pack is
-// S00; files naming several real seasons name none (POLICY 3: a multi-season
-// pack has no token); and an absolute-numbered pack has no season evidence.
+// S00; files naming several real seasons name none (a multi-season pack has
+// no token); and an absolute-numbered pack has no season evidence.
 func TestPackSeason(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -392,7 +392,7 @@ func TestPackSeasonNumberRangeBranch(t *testing.T) {
 		{name: "two file seasons outvote a containing range", t: &seadex.Torrent{Files: []seadex.File{
 			{Name: "Show - S01E12 - 12.mkv"}, {Name: "Show - S02E01 - 13.mkv"},
 		}}, meta: EntryInfo{Seasons: []SeasonRange{{Season: 1, First: 1, Last: 200}}}},
-		// Nor does a resolved season (lead 7337): Sonarr would take the whole
+		// Nor does a resolved season: Sonarr would take the whole
 		// batch as the season the token names.
 		{name: "two file seasons outvote a resolved season", t: &seadex.Torrent{Files: []seadex.File{
 			{Name: "Show - S01E12.mkv"}, {Name: "Show - S02E01.mkv"},
@@ -1055,8 +1055,8 @@ func TestPackEvidenceOf(t *testing.T) {
 	}
 }
 
-// TestTitleAuditCorrectsAWholeSeasonOverOneEpisode pins the surgical rewrite
-// (POLICY 5 rule 2): a harvested title both lines read as one whole season,
+// TestTitleAuditCorrectsAWholeSeasonOverOneEpisode pins the surgical
+// rewrite: a harvested title both lines read as one whole season,
 // over a file list naming one episode, gets that episode of the title's own
 // season, and every other byte survives, so the group, resolution and codec
 // text Sonarr reads for its quality and custom-format decisions stays. A
@@ -1094,7 +1094,7 @@ func TestTitleAuditCorrectsAWholeSeasonOverOneEpisode(t *testing.T) {
 			info := func(int) EntryInfo { return EntryInfo{Season: tt.resolved, SeasonKnown: tt.resolved > 0} }
 			census := censusOver(map[string][]curatedRef{"k": {{entry: e, torrent: &e.Torrents[0]}}}, info)
 			audit := titleAudit{census: census, check: testCheck(t)}
-			if got, _ := audit.served("k", tt.title); got != tt.want {
+			if got, _, _ := audit.served("k", tt.title); got != tt.want {
 				t.Errorf("served(%q) over %q = %q, want %q", tt.title, tt.file, got, tt.want)
 			}
 		})
