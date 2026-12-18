@@ -22,7 +22,7 @@ const (
 	searchPackTitle  = "[hchcsen] Michiko and Hatchin [BDRip 1080p x264 Hi10P 2xFLAC] (Dual Audio) (Michiko to Hatchin)"
 	searchSeasonPick = "[Group] Michiko and Hatchin S01 [1080p]"
 	searchSeason     = "/nyaa?t=tvsearch&q=Michiko+and+Hatchin&season=1&cat=5070&apikey=k"
-	broadFailedMsg   = "upstream query without the season failed; serving the season query's results"
+	broadFailedMsg   = "upstream query without the season failed"
 )
 
 // searchPackTorrent is a one-season pack whose tracker title carries no
@@ -112,12 +112,10 @@ func seasonLegUpstream(season, broad http.HandlerFunc, broadCalls *atomic.Int64)
 	}
 }
 
-// packUnder answers with the pack under title and guid.
 func packUnder(title, guid string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) { writeSearchPack(w, r, title, guid) }
 }
 
-// emptyFeed answers with an empty result list.
 func emptyFeed(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/rss+xml")
 	_, _ = io.WriteString(w, emptyUpstreamFeed)
@@ -132,13 +130,22 @@ func TestSearchTermsWithoutQueryTextAreNotTheFeed(t *testing.T) {
 	var calls atomic.Int64
 	ix := twinIndexer(t, searchPackEntries(3080), searchPackInfo, searchPackUpstream(searchPackTitle, &calls, nil), Config{NyaaTorznabURL: "set"})
 	for _, target := range []string{
-		"/nyaa?t=tvsearch&tvdbid=83475&apikey=k",
 		"/nyaa?t=tvsearch&tvdbid=83475&season=1&apikey=k",
 		"/nyaa?t=tvsearch&tvdbid=83475&season=00&ep=4&apikey=k",
+		"/nyaa?t=tvsearch&tvdbid=&tvdbid=83475&apikey=k",
+		"/nyaa?t=movie&year=2008&cat=2000&apikey=k",
+		// Each term of the Torznab and Newznab search params on its own.
 		"/nyaa?t=tvsearch&season=1&apikey=k",
 		"/nyaa?t=search&ep=5&apikey=k",
+		"/nyaa?t=tvsearch&tvdbid=83475&apikey=k",
+		"/nyaa?t=tvsearch&tvmazeid=1&apikey=k",
+		"/nyaa?t=tvsearch&rid=1&apikey=k",
 		"/nyaa?t=movie&imdbid=tt0000001&apikey=k",
-		"/nyaa?t=movie&year=2008&cat=2000&apikey=k",
+		"/nyaa?t=movie&tmdbid=1&apikey=k",
+		"/nyaa?t=movie&traktid=1&apikey=k",
+		"/nyaa?t=movie&doubanid=1&apikey=k",
+		"/nyaa?t=movie&year=2008&apikey=k",
+		"/nyaa?t=search&genre=Anime&apikey=k",
 	} {
 		if got, _ := serveTitles(t, ix, target); len(got) != 0 {
 			t.Errorf("serve(%s) = %q, want no items", target, got)
@@ -207,6 +214,10 @@ func TestSeasonSearchAlsoQueriesWithoutTheSeason(t *testing.T) {
 		{
 			"/nyaa?t=tvsearch&q=Michiko+and+Hatchin&season=0&ep=5&cat=5070&apikey=k",
 			[]url.Values{forwarded("season", "0", "ep", "5")},
+		},
+		{
+			"/nyaa?t=search&q=Michiko+and+Hatchin&season=1&ep=5&cat=5070&apikey=k",
+			[]url.Values{forwarded("t", "search", "season", "1", "ep", "5")},
 		},
 	}
 	for _, tt := range tests {

@@ -1410,7 +1410,6 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-// answer runs h for r and returns what it wrote as a response.
 func answer(r *http.Request, h http.HandlerFunc) *http.Response {
 	rec := httptest.NewRecorder()
 	h(rec, r)
@@ -1419,7 +1418,6 @@ func answer(r *http.Request, h http.HandlerFunc) *http.Response {
 	return resp
 }
 
-// stalled answers when r is cancelled, with the cancellation.
 func stalled(r *http.Request) (*http.Response, error) {
 	<-r.Context().Done()
 	return nil, r.Context().Err()
@@ -1509,32 +1507,68 @@ func TestSearchReplyBudget(t *testing.T) {
 }
 
 // TestWriteTimeoutCoversTheReplyBudget: net/http arms writeTimeout when the
-// headers are read, so a reply sent at the end of the budget must still fit.
+// headers are read, so a reply sent at the end of the budget keeps its minute
+// for rendering and writing.
 func TestWriteTimeoutCoversTheReplyBudget(t *testing.T) {
-	if writeTimeout <= searchReplyBudget {
-		t.Errorf("writeTimeout %v does not cover the %v reply budget", writeTimeout, searchReplyBudget)
+	if writeTimeout-searchReplyBudget < time.Minute {
+		t.Errorf("writeTimeout %v leaves under a minute after the %v reply budget", writeTimeout, searchReplyBudget)
 	}
 }
 
 // TestBroadQueryWarnsWithoutUpstreamText: the warning for a failed query
-// without the season names the Torznab error by its code, never by the text the
-// upstream wrote, which can echo the search.
+// without the season names a Torznab error by its three-digit protocol code,
+// never by text the upstream wrote, which can echo the search or a credential.
 func TestBroadQueryWarnsWithoutUpstreamText(t *testing.T) {
 	const echo = "Incorrect parameter: Michiko and Hatchin"
+	tests := map[string]struct{ code, want string }{
+		"a protocol code":     {code: "201", want: "201"},
+		"a code of 16 digits": {code: "1234567890123456"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			refused := func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/xml")
+				_, _ = fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><error code="%s" description="%s"/>`, tt.code, echo)
+			}
+			var broadCalls atomic.Int64
+			log, rec := capture.New()
+			ix := loggedTwinIndexer(t, searchPackEntries(3080), searchPackInfo, seasonLegUpstream(packUnder(searchSeasonPick, searchPackURL), refused, &broadCalls), Config{NyaaTorznabURL: "set"}, log)
+			if got, _ := serveTitles(t, ix, searchSeason); !slices.Equal(got, []string{searchSeasonPick}) {
+				t.Errorf("season search = %q, want the season query's result", got)
+			}
+			reason, _ := rec.AttrValueExact(broadFailedMsg, "reason")
+			code, _ := rec.AttrValueExact(broadFailedMsg, "code")
+			if rec.CountExact(broadFailedMsg) != 1 || reason != "torznab error" || code != tt.want {
+				t.Errorf("warned %d times with reason %q and code %q, want once for a Torznab error with code %q", rec.CountExact(broadFailedMsg), reason, code, tt.want)
+			}
+			for _, r := range rec.Records() {
+				r.Attrs(func(a slog.Attr) bool {
+					if v := a.Value.String(); strings.Contains(v, "Incorrect parameter") || strings.Contains(v, "1234567890123456") {
+						t.Errorf("%q logged the upstream's text in %s=%q", r.Message, a.Key, v)
+					}
+					return true
+				})
+			}
+		})
+	}
+}
+
+// TestSeasonQueryWarnsWithoutUpstreamText: a failed season query is warned
+// about by its failure class too, never by text the upstream wrote.
+func TestSeasonQueryWarnsWithoutUpstreamText(t *testing.T) {
 	refused := func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/xml")
-		_, _ = fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><error code="201" description="%s"/>`, echo)
+		_, _ = io.WriteString(w, `<?xml version="1.0" encoding="UTF-8"?><error code="201" description="Incorrect parameter: Michiko and Hatchin"/>`)
 	}
 	var broadCalls atomic.Int64
 	log, rec := capture.New()
-	ix := loggedTwinIndexer(t, searchPackEntries(3080), searchPackInfo, seasonLegUpstream(packUnder(searchSeasonPick, searchPackURL), refused, &broadCalls), Config{NyaaTorznabURL: "set"}, log)
-	if got, _ := serveTitles(t, ix, searchSeason); !slices.Equal(got, []string{searchSeasonPick}) {
-		t.Errorf("season search = %q, want the season query's result", got)
+	ix := loggedTwinIndexer(t, searchPackEntries(3080), searchPackInfo, seasonLegUpstream(refused, emptyFeed, &broadCalls), Config{NyaaTorznabURL: "set"}, log)
+	if body, _ := serveRaw(ix, "/nyaa", "t=tvsearch&q=Michiko+and+Hatchin&season=1&cat=5070"); !strings.Contains(body, "<error") {
+		t.Errorf("season search with a refused season query = %s, want a Torznab error", body)
 	}
-	reason, _ := rec.AttrValueExact(broadFailedMsg, "reason")
-	code, _ := rec.AttrValueExact(broadFailedMsg, "code")
-	if rec.CountExact(broadFailedMsg) != 1 || reason != "torznab error" || code != "201" {
-		t.Errorf("warned %d times with reason %q and code %q, want once with the Torznab error code 201", rec.CountExact(broadFailedMsg), reason, code)
+	reason, _ := rec.AttrValueExact("upstream query failed", "reason")
+	if rec.CountExact("upstream query failed") != 1 || reason != "torznab error" {
+		t.Errorf("warned %d times with reason %q, want once for a Torznab error", rec.CountExact("upstream query failed"), reason)
 	}
 	for _, r := range rec.Records() {
 		r.Attrs(func(a slog.Attr) bool {
@@ -1616,7 +1650,7 @@ func TestSecondQueryKeepsThePagingDecision(t *testing.T) {
 		season, broad []packResult
 		want          []string
 	}{
-		"a short season page stays short": {
+		"a short season page stays short, its curated count untrimmed": {
 			limit: "2", season: []packResult{result(1)}, broad: []packResult{result(2), result(3)},
 			want: titles(result(1)),
 		},
@@ -1632,10 +1666,14 @@ func TestSecondQueryKeepsThePagingDecision(t *testing.T) {
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			var broadCalls atomic.Int64
-			ix := twinIndexer(t, searchPackEntries(3080), searchPackInfo, seasonLegUpstream(page(tt.season...), page(tt.broad...), &broadCalls), Config{NyaaTorznabURL: "set"})
+			log, rec := capture.New()
+			ix := loggedTwinIndexer(t, searchPackEntries(3080), searchPackInfo, seasonLegUpstream(page(tt.season...), page(tt.broad...), &broadCalls), Config{NyaaTorznabURL: "set"}, log)
 			got, _ := serveTitles(t, ix, searchSeason+"&limit="+tt.limit)
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("season search with limit %s = %q, want %q", tt.limit, got, tt.want)
+			}
+			if curated, _ := rec.AttrValueExact("indexer request", "curated"); curated != strconv.Itoa(len(tt.season)+len(tt.broad)) {
+				t.Errorf("request line curated = %q, want every curated result before paging, %d", curated, len(tt.season)+len(tt.broad))
 			}
 		})
 	}

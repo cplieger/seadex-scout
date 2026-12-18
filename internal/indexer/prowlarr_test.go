@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/go/httpclient"
@@ -1616,38 +1617,33 @@ func TestSearchCredentialRejectionLogsAtErrorNamingTheRemedy(t *testing.T) {
 // TestUpstreamSearchCapsTheRateLimitWait pins upstreamRateLimitWait: a 429 is
 // retried after the cap, whether its Retry-After is longer or absent.
 func TestUpstreamSearchCapsTheRateLimitWait(t *testing.T) {
-	prev := upstreamRateLimitWait
-	upstreamRateLimitWait = 50 * time.Millisecond
-	t.Cleanup(func() { upstreamRateLimitWait = prev })
 	for _, retryAfter := range []string{"3600", ""} {
 		t.Run("Retry-After="+retryAfter, func(t *testing.T) {
-			var mu sync.Mutex
-			var calls []time.Time
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				mu.Lock()
-				calls = append(calls, time.Now())
-				n := len(calls)
-				mu.Unlock()
-				if n == 1 {
-					if retryAfter != "" {
-						w.Header().Set("Retry-After", retryAfter)
+			synctest.Test(t, func(t *testing.T) {
+				var calls []time.Time
+				rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					calls = append(calls, time.Now())
+					if len(calls) == 1 {
+						return answer(r, func(w http.ResponseWriter, _ *http.Request) {
+							if retryAfter != "" {
+								w.Header().Set("Retry-After", retryAfter)
+							}
+							w.WriteHeader(http.StatusTooManyRequests)
+						}), nil
 					}
-					w.WriteHeader(http.StatusTooManyRequests)
-					return
+					return answer(r, func(w http.ResponseWriter, r *http.Request) {
+						w.Header().Set("Content-Type", "application/rss+xml")
+						_, _ = io.WriteString(w, strings.ReplaceAll(sampleFeed, "http://prowlarr:9696", "http://"+r.Host))
+					}), nil
+				})
+				u := &upstream{http: &http.Client{Transport: rt}, log: slog.Default(), name: upstreamNyaa, feed: "http://prowlarr.test/1/api"}
+				if _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}}); err != nil {
+					t.Fatalf("search after one 429: %v", err)
 				}
-				w.Header().Set("Content-Type", "application/rss+xml")
-				_, _ = io.WriteString(w, strings.ReplaceAll(sampleFeed, "http://prowlarr:9696", "http://"+r.Host))
-			}))
-			t.Cleanup(srv.Close)
-			u := &upstream{http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
-			if _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}}); err != nil {
-				t.Fatalf("search after one 429: %v", err)
-			}
-			mu.Lock()
-			defer mu.Unlock()
-			if len(calls) != 2 || calls[1].Sub(calls[0]) > time.Second {
-				t.Errorf("%d calls, the retry after %v, want two within 1s", len(calls), calls[len(calls)-1].Sub(calls[0]))
-			}
+				if len(calls) != 2 || calls[1].Sub(calls[0]) != upstreamRateLimitWait {
+					t.Errorf("%d calls, the retry after %v, want two, %v apart", len(calls), calls[len(calls)-1].Sub(calls[0]), upstreamRateLimitWait)
+				}
+			})
 		})
 	}
 }

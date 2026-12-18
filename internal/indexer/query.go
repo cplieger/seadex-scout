@@ -324,7 +324,8 @@ func (ix *Indexer) search(ctx context.Context, q url.Values, scope string, class
 	}
 	set := ix.cache.curation()
 	items, conflicts := markAndDedupe(raw, &set, scope, class)
-	if limit := pageLimit(q); limit > 0 && len(items) >= limit {
+	curated, added := len(items), 0
+	if limit := pageLimit(q); first < len(raw) && limit > 0 && len(items) >= limit {
 		// A client pages on a full page, and the second query is not sent for a
 		// later page, so its results never fill a page the request's own query
 		// left short. That query's results are items' prefix.
@@ -332,7 +333,6 @@ func (ix *Indexer) search(ctx context.Context, q url.Values, scope string, class
 			items = items[:limit-1]
 		}
 	}
-	curated, added := len(items), 0
 	if enabled && class != requesterMovies && firstPage(q) {
 		items, added = set.answerSpecial(q, scope, ix.enablement.ABPasskey, items)
 	}
@@ -362,8 +362,10 @@ func (ix *Indexer) search(ctx context.Context, q url.Values, scope string, class
 // the same requests through it, so the passkey error covers exactly those requests.
 func isFeedRequest(q url.Values) bool {
 	for _, k := range searchTerms {
-		if strings.TrimSpace(q.Get(k)) != "" {
-			return false
+		for _, v := range q[k] {
+			if strings.TrimSpace(v) != "" {
+				return false
+			}
 		}
 	}
 	return true
@@ -416,15 +418,15 @@ func applyPaging(log *slog.Logger, items []item, q url.Values) []item {
 		log.Debug("unusable Torznab offset param; using the first page",
 			"offset", logParam(rawOffset), "default", 0)
 	}
-	limit := defaultCapsLimit
-	raw := strings.TrimSpace(q.Get("limit"))
-	if lim, err := strconv.Atoi(raw); err == nil && lim > 0 {
-		limit = lim
-	} else if raw != "" {
-		// A present-but-unusable limit silently becomes the advertised
-		// default; name it so a misconfigured client is diagnosable.
-		log.Debug("unusable Torznab limit param; using the advertised default",
-			"limit", logParam(raw), "default", defaultCapsLimit)
+	limit := pageLimit(q)
+	if limit == 0 {
+		limit = defaultCapsLimit
+		if raw := strings.TrimSpace(q.Get("limit")); raw != "" {
+			// A present-but-unusable limit silently becomes the advertised
+			// default; name it so a misconfigured client is diagnosable.
+			log.Debug("unusable Torznab limit param; using the advertised default",
+				"limit", logParam(raw), "default", defaultCapsLimit)
+		}
 	}
 	if limit < len(items) {
 		items = items[:limit]
@@ -516,7 +518,8 @@ func (ix *Indexer) fetchRaw(ctx context.Context, q url.Values, scope string) (it
 				"upstream", u.name, "error", err)
 			return nil, 0, 0, true
 		}
-		ix.log.Warn("upstream query failed", "upstream", u.name, "error", err)
+		reason, detail, _ := queryFailure(ctx, err)
+		ix.log.Warn("upstream query failed", append([]any{"upstream", u.name, "reason", reason}, detail...)...)
 		return nil, 0, 0, true
 	}
 	var more []item
@@ -534,8 +537,7 @@ func (ix *Indexer) fetchRaw(ctx context.Context, q url.Values, scope string) (it
 // and their indexer searches set none; 10 s are left for rendering and the
 // Prowlarr hop. minBroadTime is the least time left a second query is sent
 // with, since Prowlarr spaces Nyaa queries 2 s apart (harvestQueryInterval).
-// Vars so a test can shorten them.
-var (
+const (
 	searchReplyBudget = 90 * time.Second
 	minBroadTime      = 5 * time.Second
 )
@@ -546,23 +548,29 @@ var errReplyBudget = errors.New("search reply budget spent")
 
 // broadResults sends a season search's query without the season (broadParams)
 // after the season query, which started at start, answered, and returns its raw
-// results. The query is optional work, so it never delays or crowds the season
-// query: it gets one attempt within ctx's reply budget, and it is skipped when
-// the season query took longer than one attempt may, which leaves a busy
-// tracker alone, or when less than minBroadTime of the budget is left. Its
-// failure costs only its own results.
+// results. The query is optional work, so it never crowds the season query: it
+// gets one attempt within ctx's reply budget, and it is skipped when the season
+// query took longer than one attempt may, which leaves a busy tracker alone, or
+// when less than minBroadTime of the budget is left. Its failure costs only its
+// own results.
 func (ix *Indexer) broadResults(ctx context.Context, u *upstream, params url.Values, start time.Time) []item {
 	took := time.Since(start)
 	deadline, bounded := ctx.Deadline()
-	if took > upstreamAttemptTimeout || bounded && time.Until(deadline) < minBroadTime {
-		ix.log.Debug("skipping the query without the season after a slow season query",
-			"upstream", u.name, "elapsed", took)
+	skip := ""
+	switch {
+	case took > upstreamAttemptTimeout:
+		skip = "slow season query"
+	case bounded && time.Until(deadline) < minBroadTime:
+		skip = "reply budget"
+	}
+	if skip != "" {
+		ix.log.Debug("upstream query without the season skipped", "upstream", u.name, "reason", skip, "elapsed", took)
 		return nil
 	}
 	items, err := u.fetchOnce(ctx, params)
 	if err != nil {
 		if reason, detail, ok := queryFailure(ctx, err); ok {
-			ix.log.Warn("upstream query without the season failed; serving the season query's results",
+			ix.log.Warn("upstream query without the season failed",
 				append([]any{"upstream", u.name, "reason", reason}, detail...)...)
 		}
 		return nil
@@ -571,23 +579,28 @@ func (ix *Indexer) broadResults(ctx context.Context, u *upstream, params url.Val
 }
 
 // queryFailure names a failed upstream query for a log line: its class, plus a
-// Torznab error's code or the HTTP client's own redacted error, never text the
-// upstream wrote, which can echo the search. It reports false when the caller
-// went away, which is no upstream failure.
+// Torznab error's protocol code or the HTTP client's own redacted error, never
+// text the upstream wrote, which can echo the search or a credential. It reports
+// false when the caller went away, which is no upstream failure.
 func queryFailure(ctx context.Context, err error) (reason string, detail []any, ok bool) {
-	if docErr, isDoc := errors.AsType[*upstreamDocError](err); isDoc {
-		return "torznab error", []any{"code", docErr.codeNum}, true
-	}
 	switch {
 	case errors.Is(context.Cause(ctx), errReplyBudget):
 		return "reply budget", nil, true
 	case ctx.Err() != nil:
 		return "", nil, false
-	case malformedUpstreamBody(err):
-		return "malformed response", nil, true
-	default:
-		return "request failed", []any{"error", err}, true
 	}
+	if docErr, isDoc := errors.AsType[*upstreamDocError](err); isDoc {
+		// Newznab codes have three digits; anything else is upstream text,
+		// redacted only in its string form.
+		if docErr.codeNum < 100 || docErr.codeNum > 999 {
+			return "torznab error", nil, true
+		}
+		return "torznab error", []any{"code", docErr.codeNum}, true
+	}
+	if malformedUpstreamBody(err) {
+		return "malformed response", nil, true
+	}
+	return "request failed", []any{"error", err}, true
 }
 
 // markAndDedupe keeps the curated releases, stamps each with the best/alt marker
@@ -634,7 +647,7 @@ func markAndDedupe(raw []item, set *curation, scope string, class requester) (ou
 }
 
 // pageLimit is the page size a request asks for, at which its client asks for
-// the next page; 0 when it names none.
+// the next page; 0 when it names none or an unusable one.
 func pageLimit(q url.Values) int {
 	if limit, err := strconv.Atoi(strings.TrimSpace(q.Get("limit"))); err == nil && limit > 0 {
 		return limit

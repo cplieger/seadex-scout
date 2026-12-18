@@ -47,9 +47,8 @@ var upstreamBaseDelay = time.Second
 // upstreamRateLimitWait bounds the wait before a 429 is retried, a Retry-After
 // included: on the request path an arr's search timeout is running, and the
 // harvest shares the cap because Prowlarr answers its 429s itself and an
-// exhausted one latches the scope. A var for the same reason upstreamBaseDelay
-// is one.
-var upstreamRateLimitWait = 5 * time.Second
+// exhausted one latches the scope.
+const upstreamRateLimitWait = 5 * time.Second
 
 // upstream is one Prowlarr per-indexer Torznab endpoint (Nyaa or AnimeBytes).
 // The feed proxies these to source real release data (title, seeders, size,
@@ -145,8 +144,7 @@ func (u *upstream) fetch(ctx context.Context, params url.Values) ([]item, *url.U
 	return items, parsed, nil
 }
 
-// fetchOnce sends one Torznab query in a single attempt with no retry, bounded
-// by ctx, and returns the parsed items before filterDownloadURLs.
+// fetchOnce is fetch with no retry: one attempt, bounded by ctx alone.
 func (u *upstream) fetchOnce(ctx context.Context, params url.Values) ([]item, error) {
 	parsed, err := u.requestURL(params)
 	if err != nil {
