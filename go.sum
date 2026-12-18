@@ -1,5 +1,5 @@
-github.com/cplieger/animap/mapread v0.3.4-dev.1 h1:8CtEdxpCDrD9fh5vMKQPo04EtKvd7qxoZcbSbNRCEhE=
-github.com/cplieger/animap/mapread v0.3.4-dev.1/go.mod h1:WhxIhdMbiDgHy1oK5kOvW9yB4Qn9wxTaCZEMLSbFKhw=
+github.com/cplieger/animap/mapread v0.4.0-dev.3 h1:MUOniGAk/1WXC7bQ/eGlZtWsI44T35T1Na0+VnYAsiE=
+github.com/cplieger/animap/mapread v0.4.0-dev.3/go.mod h1:r2Kg+WK1tgOagT9CbVmkcTGTBbqODmGrUQVxodohbKQ=
 github.com/cplieger/arrapi/v3 v3.2.0-dev.27 h1:yZZEUbX0IHo4+Xl0wtj/bQrY9NDJKslot3zo4Rfkb5o=
 github.com/cplieger/arrapi/v3 v3.2.0-dev.27/go.mod h1:vD27xaJ30iq7xhmh4v5nE+b0qnLjDQAs7pUPGo5vF4I=
 github.com/cplieger/go/filesafe v1.3.0-dev.10 h1:mGP9LRIt2ila6YWpW7OZloT5V5qv6cg2h+YewmlakTQ=
