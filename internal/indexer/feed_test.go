@@ -1199,7 +1199,7 @@ func TestSynthesizeTitleKeepsOwnSeasonWithoutSeasonFacts(t *testing.T) {
 			if got := synthesizeTitle(torrent, &meta); got != tc.want {
 				t.Errorf("synthesizeTitle = %q, want %q", got, tc.want)
 			}
-			if twin := twinTitle(torrent, &meta); twin != "" {
+			if twin := twinTitle(testCheck(t), torrent, &meta); twin != "" {
 				t.Errorf("twinTitle = %q, want none", twin)
 			}
 		})

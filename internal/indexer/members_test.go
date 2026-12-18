@@ -228,7 +228,7 @@ func TestProjectCurationFoldsTheTvdbIDPerSignal(t *testing.T) {
 				{AniListID: 10, Torrents: []seadex.Torrent{torrent}},
 				{AniListID: 20, Torrents: []seadex.Torrent{torrent}},
 			}
-			set := projectCuration(ownershipOf(entries, func(alID int) EntryInfo {
+			set := projectCuration(ownershipOf(testCheck(t), entries, func(alID int) EntryInfo {
 				return EntryInfo{TvdbID: tc.ids[alID]}
 			}))
 			if got := set.byKey[key].vote.resolve(); got != tc.want {
@@ -283,7 +283,7 @@ func TestProjectCurationFoldsTheTwinTitlePerSignal(t *testing.T) {
 				{AniListID: 10, Torrents: []seadex.Torrent{torrent}},
 				{AniListID: 20, Torrents: []seadex.Torrent{torrent}},
 			}
-			set := projectCuration(ownershipOf(entries, func(alID int) EntryInfo {
+			set := projectCuration(ownershipOf(testCheck(t), entries, func(alID int) EntryInfo {
 				return EntryInfo{Title: "Minami-ke Special", Kind: KindMovie, TwinEpisodes: []int{tc.episodes[alID]}, SeriesTitle: "Minami-ke"}
 			}))
 			if got := set.byKey[key].twin.resolve(); got != tc.want {
@@ -488,7 +488,7 @@ func TestOwnershipOfUnionsDuplicateRelationRows(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			got := ownershipOf(entries, noInfo)
+			got := ownershipOf(testCheck(t), entries, noInfo)
 			if len(got[ownerKey(5)]) != 2 {
 				t.Errorf("entry 5 owns %d releases, want 2 (both occurrences unioned): %v",
 					len(got[ownerKey(5)]), got)
@@ -525,7 +525,7 @@ func TestOwnershipOfNeedsAKeyOrAHashToOwnARelease(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := ownershipOf([]seadex.Entry{{AniListID: 9, Torrents: []seadex.Torrent{tc.torrent}}}, noInfo)
+			got := ownershipOf(testCheck(t), []seadex.Entry{{AniListID: 9, Torrents: []seadex.Torrent{tc.torrent}}}, noInfo)
 			owned, present := got[ownerKey(9)]
 			if !present {
 				t.Fatalf("ownershipOf(%+v): entry 9 vanished from the evaluated set", tc.torrent)
@@ -541,7 +541,7 @@ func TestOwnershipOfNeedsAKeyOrAHashToOwnARelease(t *testing.T) {
 // nothing must still APPEAR in the evaluated set, or upsertOwners cannot clear a
 // stored contribution that is no longer curated.
 func TestOwnershipOfKeepsAnEvaluatedEntryWithNoReleases(t *testing.T) {
-	got := ownershipOf([]seadex.Entry{{AniListID: 9}}, noInfo)
+	got := ownershipOf(testCheck(t), []seadex.Entry{{AniListID: 9}}, noInfo)
 	if _, present := got[ownerKey(9)]; !present {
 		t.Fatal("an entry with no curated releases vanished from the evaluated set")
 	}

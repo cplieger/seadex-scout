@@ -1,9 +1,14 @@
 package indexer
 
 import (
+	"context"
 	"fmt"
+	"strings"
 
+	"github.com/cplieger/go/textsafe"
+	"github.com/cplieger/seadex-scout/internal/classify"
 	"github.com/cplieger/seadex-scout/internal/payload"
+	"github.com/cplieger/seadex-scout/internal/release"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
@@ -198,4 +203,132 @@ func (t *titleRead) unplaced(keys [len(sonarrLines)]string) bool {
 		}
 	}
 	return true
+}
+
+// titleCheck reads the titles one unit of work checks (a search reply, a
+// feed rebuild), under its context.
+type titleCheck struct {
+	ctx context.Context
+}
+
+func newTitleCheck(ctx context.Context) *titleCheck { return &titleCheck{ctx: ctx} }
+
+func (c *titleCheck) read(title string) titleRead { return readTitle(c.ctx, title) }
+
+// approved reports whether title, written to read as e, may be served: it
+// is its own wire text (onWire), it reads revision rev, and both lines read
+// it as e.
+func (c *titleCheck) approved(title string, e *expect, rev release.Revision) bool {
+	if !onWire(title) || release.ParseTitleRevision(title).Version != rev.Version {
+		return false
+	}
+	r := c.read(title)
+	return r.placedAs(e)
+}
+
+// approvedBare reports whether title, written with no placement after a
+// series title whose keys are keys, may be served: it is its own wire text
+// and it is unplaced.
+func (c *titleCheck) approvedBare(title string, keys [len(sonarrLines)]string) bool {
+	if !onWire(title) {
+		return false
+	}
+	r := c.read(title)
+	return r.unplaced(keys)
+}
+
+// onWire reports whether title is served byte for byte as written: the
+// feed render's sanitizing (escTo) leaves it unchanged and it fits the
+// persisted field cap, so the offsets a check reads are those of the title
+// an arr receives.
+func onWire(title string) bool {
+	return title != "" && len(title) <= maxPersistedFieldBytes && textsafe.Sanitize(title) == title
+}
+
+// headed returns show's title for t placed as w (headedTitle), and whether
+// it reads as built.
+func (c *titleCheck) headed(show string, w wanted, t *seadex.Torrent) (string, bool) {
+	keys, ok := showKeys(show)
+	if !ok {
+		return "", false
+	}
+	title := headedTitle(show, w, t)
+	e := headedBy(keys, w, len(show)+1)
+	return title, c.approved(title, &e, classify.PayloadRevision(t.Files))
+}
+
+// rssTitle is the title t's RSS item is served under, and false when the
+// release is held because no title for it reads as built: the synthesized
+// title, else the same title with no token when it places nothing; an
+// entry with no show title has only its derived title. A film keeps its
+// title unchecked, since it is listed only under the film category
+// (categoriesFor).
+func (c *titleCheck) rssTitle(t *seadex.Torrent, meta *EntryInfo) (string, bool) {
+	show := strings.TrimSpace(meta.Title)
+	switch {
+	case meta.Kind == KindMovie:
+		title := synthesizeTitle(t, meta)
+		return title, title != ""
+	case show == "":
+		return c.derivedTitle(t, meta)
+	}
+	if w, placed := wantedPlacement(t, meta); placed {
+		if title, ok := c.headed(show, w, t); ok {
+			return title, true
+		}
+	}
+	keys, ok := showKeys(show)
+	bare := joinWithRevision([]string{show}, t)
+	if !ok || !c.approvedBare(bare, keys) {
+		return "", false
+	}
+	return bare, true
+}
+
+// derivedTitle is the derived title for t when it reads as built: the
+// placement wantedPlacement pins, at the token derive kept or wrote, after
+// the series the file name reads.
+func (c *titleCheck) derivedTitle(t *seadex.Torrent, meta *EntryInfo) (string, bool) {
+	d := derive(t, meta)
+	w, placed := wantedPlacement(t, meta)
+	if !placed || !d.placed {
+		return "", false
+	}
+	orig := c.read(d.base)
+	e, ok := editOf(&orig, w, d.start, d.end)
+	if !ok || !c.approved(d.title, &e, classify.PayloadRevision(t.Files)) {
+		return "", false
+	}
+	return d.title, true
+}
+
+// swapTitle is the title a search may serve for t in place of a tracker
+// title Sonarr cannot place: the synthesized title when it carries a
+// placement and reads as built, "" otherwise.
+func (c *titleCheck) swapTitle(t *seadex.Torrent, meta *EntryInfo) string {
+	show := strings.TrimSpace(meta.Title)
+	w, placed := wantedPlacement(t, meta)
+	if show == "" || meta.Kind == KindMovie || !placed {
+		return ""
+	}
+	title, ok := c.headed(show, w, t)
+	if !ok {
+		return ""
+	}
+	return title
+}
+
+// searchResultTitle is the title a curated search result is served under:
+// its tracker title, unless both lines read it and place nothing in it and
+// the result's holders agree on a swap title (swapTitle). Radarr keeps the
+// tracker title.
+func (c *titleCheck) searchResultTitle(tracker, agreed string, class requester) string {
+	if agreed == "" || class == requesterMovies {
+		return tracker
+	}
+	r := c.read(tracker)
+	if !r.placesNothing() {
+		return tracker
+	}
+	return agreed
 }

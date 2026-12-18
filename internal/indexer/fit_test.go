@@ -6,6 +6,9 @@ import (
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
+// testCheck is the title check of one test, under its context.
+func testCheck(t testing.TB) *titleCheck { return newTitleCheck(t.Context()) }
+
 // tokenFor is the token a series title for t carries: renderToken of
 // wantedPlacement, or "" when it pins none.
 func tokenFor(t *seadex.Torrent, meta *EntryInfo) string {
@@ -319,6 +322,122 @@ func TestUnplaced(t *testing.T) {
 			r := readTitle(t.Context(), tt.title)
 			if got := r.unplaced(keys); got != tt.want {
 				t.Errorf("unplaced(%q, %q) = %v, want %v: %+v", tt.title, tt.show, got, tt.want, r)
+			}
+		})
+	}
+}
+
+// TestRSSTitle: an RSS item serves a title seadex-scout wrote only once it
+// reads as built; a release with no such title is held (POLICY 3a).
+func TestRSSTitle(t *testing.T) {
+	file := func(names ...string) *seadex.Torrent {
+		tor := &seadex.Torrent{ReleaseGroup: "G"}
+		for _, n := range names {
+			tor.Files = append(tor.Files, seadex.File{Name: n, Length: 1 << 30})
+		}
+		return tor
+	}
+	series := func(title string) EntryInfo {
+		return EntryInfo{Title: title, Kind: KindSeries, Season: 1, SeasonKnown: true}
+	}
+	tests := []struct {
+		t        *seadex.Torrent
+		meta     EntryInfo
+		name     string
+		want     string
+		approved bool
+	}{
+		{
+			t: file("Show - S01E05 (1080p) [G].mkv"), meta: series("Show"), name: "the synthesized title",
+			want: "Show S01E05 1080p [G]", approved: true,
+		},
+		{
+			t: file("Show - S01E05 (1080p) [G].mkv"), meta: series("The Proper Show"),
+			name: "a title reading revision 2 over a version-1 payload, its bare form v5 reads as another series",
+		},
+		{
+			t: file("Mob Psycho 100 (1080p) [G].mkv"), meta: series("Mob Psycho 100"),
+			name: "row 3149: a bare title Sonarr reads an absolute number in",
+		},
+		{
+			t: &seadex.Torrent{Files: []seadex.File{{Name: "Show.mkv", Length: 1 << 30}}}, meta: series("Show"),
+			name: "a bare title no line places", want: "Show", approved: true,
+		},
+		{t: file("Sh\x1bow - S01E05 (1080p) [G].mkv"), meta: series("Sh\x1bow"), name: "a title the wire would rewrite"},
+		{
+			t: file("Film (1080p) [G].mkv"), meta: EntryInfo{Title: "Film", Year: 2020, Kind: KindMovie},
+			name: "a film, listed only under the film category", want: "Film (2020) 1080p [G]", approved: true,
+		},
+		{
+			t: file("[Grp] Show - S01E05 [1080p].mkv"), meta: EntryInfo{}, name: "a derived title",
+			want: "[Grp] Show - S01E05 [1080p]", approved: true,
+		},
+		{
+			t: file("Show S02E00 Cut - S01E01 (1080p).mkv", "Show S02E00 Cut - S01E02 (1080p).mkv"), meta: EntryInfo{},
+			name: "row 2041: a derived pack title reading a possible special",
+		},
+		{
+			t: file("[Grp] Show - 07 [1080p].mkv"), meta: EntryInfo{SeasonKnown: true},
+			name: "a derived absolute number under resolved season 0, which Sonarr reads as the series' episode 7",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := testCheck(t).rssTitle(tt.t, &tt.meta)
+			if got != tt.want || ok != tt.approved {
+				t.Errorf("rssTitle = %q, %v, want %q, %v", got, ok, tt.want, tt.approved)
+			}
+		})
+	}
+}
+
+// TestSwapTitle: a search swaps in only a synthesized title that carries a
+// placement and reads as built.
+func TestSwapTitle(t *testing.T) {
+	single := &seadex.Torrent{ReleaseGroup: "G", Files: []seadex.File{{Name: "Show - S01E05 (1080p) [G].mkv", Length: 1 << 30}}}
+	bare := &seadex.Torrent{Files: []seadex.File{{Name: "Show.mkv", Length: 1 << 30}}}
+	tests := []struct {
+		t    *seadex.Torrent
+		meta EntryInfo
+		name string
+		want string
+	}{
+		{single, EntryInfo{Title: "Show", Season: 1, SeasonKnown: true}, "a placed title", "Show S01E05 1080p [G]"},
+		{single, EntryInfo{Title: "The Proper Show", Season: 1, SeasonKnown: true}, "a title reading another revision", ""},
+		{bare, EntryInfo{Title: "Show"}, "a bare title, which adds nothing", ""},
+		{single, EntryInfo{Title: "Film", Kind: KindMovie}, "a film", ""},
+		{single, EntryInfo{}, "no show title", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := testCheck(t).swapTitle(tt.t, &tt.meta); got != tt.want {
+				t.Errorf("swapTitle = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestSearchResultTitle: a tracker title is swapped only when both lines
+// read it and it places nothing (POLICY 4, R0 and R2 to R4).
+func TestSearchResultTitle(t *testing.T) {
+	const swap = "Show S01E05 1080p [G]"
+	tests := []struct {
+		name, tracker, agreed string
+		class                 requester
+		want                  string
+	}{
+		{"a tokenless tracker title", "[SubsPlease] Show (1080p) [ABCD1234]", swap, requesterTV, swap},
+		{"R0: Radarr keeps its title", "[SubsPlease] Show (1080p) [ABCD1234]", swap, requesterMovies, "[SubsPlease] Show (1080p) [ABCD1234]"},
+		{"R0: no agreed swap", "[SubsPlease] Show (1080p) [ABCD1234]", "", requesterTV, "[SubsPlease] Show (1080p) [ABCD1234]"},
+		{"R2: a title the reader refuses", "[SubsPlease] Show \xff (1080p)", swap, requesterTV, "[SubsPlease] Show \xff (1080p)"},
+		{"R3: a placement token", "[Grp] Show - 05 (1080p)", swap, requesterTV, "[Grp] Show - 05 (1080p)"},
+		{"R3: an OVA marker", "[Grp] Show OVA [1080p]", swap, requesterAny, "[Grp] Show OVA [1080p]"},
+		{"R3: a date a line with no reading reads", "Show 01.02.2024 1080p [Grp]", swap, requesterTV, "Show 01.02.2024 1080p [Grp]"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := testCheck(t).searchResultTitle(tt.tracker, tt.agreed, tt.class); got != tt.want {
+				t.Errorf("searchResultTitle(%q) = %q, want %q", tt.tracker, got, tt.want)
 			}
 		})
 	}

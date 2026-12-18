@@ -241,7 +241,7 @@ func TestSynthesizedTitlesCarrySource(t *testing.T) {
 					// The scout stamps a regular-season twin only for a film, with no entry count.
 					info.Kind, info.TwinEntryEpisodes = KindMovie, 0
 				}
-				twin := twinTitle(&tor, &info)
+				twin := twinTitle(testCheck(t), &tor, &info)
 				if twin != want {
 					t.Errorf("twinTitle(season %d) = %q, want %q", season, twin, want)
 				}

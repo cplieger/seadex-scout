@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/cplieger/go/keyenc"
-	"github.com/cplieger/seadex-scout/internal/payload"
 )
 
 const (
@@ -341,7 +340,7 @@ func (ix *Indexer) search(ctx context.Context, q url.Values, scope string, class
 		raw, fetched = append(raw, more...), fetched+n
 	}
 	set := ix.cache.curation()
-	items, conflicts := markAndDedupe(raw, &set, scope, class)
+	items, conflicts := markAndDedupe(newTitleCheck(ctx), raw, &set, scope, class)
 	curated, added := len(items), 0
 	if enabled && class != requesterMovies && firstPage(q) {
 		items, added = set.answerSpecial(q, scope, ix.enablement.ABPasskey, items)
@@ -535,8 +534,9 @@ func (ix *Indexer) fetchRaw(ctx context.Context, params url.Values, scope string
 // its search twin, per requester (twinsFor). It also reports how many items were
 // dropped by an identity CONTRADICTION rather than by not being curated, so that
 // class is visible in the per-request line instead of reading as no-match. A
-// result's title is the one searchResultTitle picks.
-func markAndDedupe(raw []item, set *curation, scope string, class requester) (out []item, conflicts int) {
+// result's title is the one searchResultTitle picks, read only once the result
+// is known to be no duplicate.
+func markAndDedupe(c *titleCheck, raw []item, set *curation, scope string, class requester) (out []item, conflicts int) {
 	seen := make(map[string]struct{}, len(raw))
 	out = make([]item, 0, len(raw))
 	for i := range raw {
@@ -556,12 +556,12 @@ func markAndDedupe(raw []item, set *curation, scope string, class requester) (ou
 		// reaches a curation older than the 14-day journal, which is exactly what a
 		// Wanted -> Cutoff Unmet search walks.
 		it.TvdbID = verdict.tvdbID
-		it.Title = searchResultTitle(it.Title, verdict.title, class)
 		id := it.guid()
 		if _, dup := seen[id]; dup {
 			continue
 		}
 		seen[id] = struct{}{}
+		it.Title = c.searchResultTitle(it.Title, verdict.title, class)
 		original, twin := class.twinsFor(verdict.sonarrTitle != "", verdict.nonFilm)
 		if original {
 			out = append(out, it)
@@ -571,17 +571,6 @@ func markAndDedupe(raw []item, set *curation, scope string, class requester) (ou
 		}
 	}
 	return out, conflicts
-}
-
-// searchResultTitle is the title a curated search result is served under: its
-// tracker title, unless Sonarr cannot place that title and the result's
-// holders agree on a search title (searchTitle), which Sonarr can. Radarr
-// keeps the tracker title.
-func searchResultTitle(tracker, agreed string, class requester) string {
-	if agreed != "" && class != requesterMovies && payload.ReadTitle(tracker).Kind == payload.TitleUnparsed {
-		return agreed
-	}
-	return tracker
 }
 
 // upstreamParams selects the Torznab query params to forward to Prowlarr, dropping

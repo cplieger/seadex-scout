@@ -121,7 +121,7 @@ func TestTwinTitle(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			tor := &seadex.Torrent{ReleaseGroup: "G", Files: tc.files, DualAudio: tc.dualAudio}
-			if got := twinTitle(tor, &tc.info); got != tc.want {
+			if got := twinTitle(testCheck(t), tor, &tc.info); got != tc.want {
 				t.Errorf("twinTitle(%s, %+v) = %q, want %q", tc.name, tc.info, got, tc.want)
 			}
 		})
@@ -201,8 +201,9 @@ func TestTwinVote(t *testing.T) {
 func TestTwinTokenSpellsTheRunAsTheReportDoes(t *testing.T) {
 	for _, season := range []int{0, 3, 12} {
 		for _, run := range [][]int{{1}, {4}, {9, 10}, {4, 5, 6}, {21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32}, {999}} {
-			if got, want := twinToken(season, run[0], run[len(run)-1]), align.EpisodeLabel(season, run); got != want {
-				t.Errorf("twinToken(%d, %d, %d) = %q, want align.EpisodeLabel(%d, %v) = %q", season, run[0], run[len(run)-1], got, season, run, want)
+			w := wanted{kind: wantEpisodes, season: season, first: run[0], last: run[len(run)-1]}
+			if got, want := renderToken(w), align.EpisodeLabel(season, run); got != want {
+				t.Errorf("renderToken(%+v) = %q, want align.EpisodeLabel(%d, %v) = %q", w, got, season, run, want)
 			}
 		}
 	}

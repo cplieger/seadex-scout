@@ -78,7 +78,7 @@ type curationEvidence interface {
 	// when the pass cannot vouch for its own evidence. It takes the entry-info
 	// lookup because each contribution carries its entry's TVDB id: the search
 	// render has no mapping access of its own, so that id has to be at rest.
-	ownership(infoFor EntryInfoFunc) map[string][]ownedRelease
+	ownership(c *titleCheck, infoFor EntryInfoFunc) map[string][]ownedRelease
 	// warnedKeys is how many journal keys the tag policy excluded, for the log
 	// line.
 	warnedKeys() int
@@ -160,8 +160,8 @@ func (e *catalogueEvidence) hashRefs(hash string) []curatedRef { return e.byHash
 
 // ownership: the catalogue pass vouches for everything, because its warned
 // closure is complete.
-func (e *catalogueEvidence) ownership(infoFor EntryInfoFunc) map[string][]ownedRelease {
-	return ownershipOf(e.kept, infoFor)
+func (e *catalogueEvidence) ownership(c *titleCheck, infoFor EntryInfoFunc) map[string][]ownedRelease {
+	return ownershipOf(c, e.kept, infoFor)
 }
 
 func (e *windowEvidence) entries() []seadex.Entry { return e.kept }
@@ -202,11 +202,11 @@ func (e *windowEvidence) hashRefs(hash string) []curatedRef { return e.byHash[ha
 // window's own warned closure is COMPLETE, which is exactly when the operator has
 // configured no tag exclusions at all: with an empty policy nothing is warned
 // anywhere, so there is no reachable-only-from-outside exclusion to miss.
-func (e *windowEvidence) ownership(infoFor EntryInfoFunc) map[string][]ownedRelease {
+func (e *windowEvidence) ownership(c *titleCheck, infoFor EntryInfoFunc) map[string][]ownedRelease {
 	if e.tagPolicySet {
 		return nil
 	}
-	return ownershipOf(e.kept, infoFor)
+	return ownershipOf(c, e.kept, infoFor)
 }
 
 // ownershipOf reads the PRESENT fact off the entries a pass evaluated: for each
@@ -214,7 +214,7 @@ func (e *windowEvidence) ownership(infoFor EntryInfoFunc) map[string][]ownedRele
 // its OWN TVDB id. Two entries listing the same torrent produce two owner records,
 // which is what makes the cross-owner fold recomputable, a demotion representable,
 // and a contested id detectable at the projection's fold.
-func ownershipOf(entries []seadex.Entry, infoFor EntryInfoFunc) map[string][]ownedRelease {
+func ownershipOf(c *titleCheck, entries []seadex.Entry, infoFor EntryInfoFunc) map[string][]ownedRelease {
 	out := make(map[string][]ownedRelease, len(entries))
 	for i := range entries {
 		id := ownerKey(entries[i].AniListID)
@@ -230,14 +230,14 @@ func ownershipOf(entries []seadex.Entry, infoFor EntryInfoFunc) map[string][]own
 				NonFilm: info.Kind != KindMovie,
 			}
 			var first, last int
-			r.SonarrTitle, first, last = twinFor(t, &info)
+			r.SonarrTitle, first, last = twinFor(c, t, &info)
 			// Only a special is catalogued: answerSpecial serves season-0
 			// searches, and a positive-season item answers none.
 			if r.SonarrTitle != "" && info.TwinSeason == 0 {
 				r.TwinFirst, r.TwinLast = first, last
 				r.TwinSeries, r.URL, r.Size = strings.TrimSpace(info.SeriesTitle), classify.PublishURL(t), payload.TotalSize(t.Files)
 			}
-			r.Title = searchTitle(t, &info)
+			r.Title = c.swapTitle(t, &info)
 			if r.Key == "" && r.Hash == "" {
 				// Nothing a search can match on, so nothing to own.
 				continue
@@ -271,11 +271,12 @@ func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedI
 	}
 
 	ev := newEvidence(entries, w.tags, scope)
+	check := newTitleCheck(ctx)
 	now := w.now()
 	var js journalStats
 	writes := passWrites{
 		scope:     scope,
-		evaluated: ev.ownership(infoFor),
+		evaluated: ev.ownership(check, infoFor),
 		titles:    prev.titles,
 		cursor:    prev.cursor,
 		published: map[string]bool{},
@@ -291,7 +292,7 @@ func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedI
 			"reason", prev.reason, "published", len(writes.published))
 	} else {
 		pass := &journalPass{
-			w: w, ev: ev, published: prev.published, publish: writes.published,
+			w: w, ev: ev, check: check, published: prev.published, publish: writes.published,
 			// prior: see journalPass.prior.
 			prior:   prev.owners,
 			infoFor: infoFor, nonAired: info.nonAiredOrder, js: &js, now: now,
@@ -387,6 +388,7 @@ func (w *FeedWriter) logPass(snap *snapshot, ev curationEvidence, js *journalSta
 		"journal_stored_unrenderable", js.storedUnrenderable,
 		"journal_clock_rebased", js.rebased,
 		"skipped_unresolvable", js.unresolvable,
+		"releases_held", js.held,
 		"ab_releases_skipped", js.abSkippedNoPasskey,
 		"published", len(snap.Published),
 		"harvest_queries", js.harvest.queries, "harvest_matched", js.harvest.matched,

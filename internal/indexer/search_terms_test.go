@@ -299,13 +299,13 @@ func TestSearchServesTheFeedTitleForATokenlessTrackerTitle(t *testing.T) {
 	}
 }
 
-// TestSearchTitleIsBounded: a synthesized title over the persisted field cap
+// TestSwapTitleIsBounded: a synthesized title over the persisted field cap
 // is never stored, so the search render serves what a reload would.
-func TestSearchTitleIsBounded(t *testing.T) {
+func TestSwapTitleIsBounded(t *testing.T) {
 	torrent, info := searchPackTorrent(), searchPackInfo(0)
 	info.Title = strings.Repeat("a", maxPersistedFieldBytes)
-	if got := searchTitle(&torrent, &info); got != "" {
-		t.Errorf("searchTitle over the cap = %d bytes, want none", len(got))
+	if got := testCheck(t).swapTitle(&torrent, &info); got != "" {
+		t.Errorf("swapTitle over the cap = %d bytes, want none", len(got))
 	}
 }
 

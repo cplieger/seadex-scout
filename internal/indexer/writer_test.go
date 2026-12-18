@@ -1594,7 +1594,7 @@ func TestCurationProjectionBestWinsAcrossDuplicateOccurrences(t *testing.T) {
 	}
 	for _, order := range []string{"alt first", "best first"} {
 		t.Run(order, func(t *testing.T) {
-			set := projectCuration(ownershipOf(entries, noInfo))
+			set := projectCuration(ownershipOf(testCheck(t), entries, noInfo))
 			if !set.byHash[hash].isBest {
 				t.Errorf("by_hash[%s] = false, want true (best-wins across occurrences)", hash)
 			}

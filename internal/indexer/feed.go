@@ -147,45 +147,29 @@ func categoriesFor(isMovie bool) []int {
 	return []int{catAnime}
 }
 
-// synthesizeTitle builds the served release title for one curated torrent.
+// synthesizeTitle builds the release title for one curated torrent, before
+// any check (rssTitle and swapTitle check what they serve).
 func synthesizeTitle(t *seadex.Torrent, meta *EntryInfo) string {
 	title := strings.TrimSpace(meta.Title)
-	if title == "" {
+	switch {
+	case title == "":
 		return derivedTitle(t, meta)
+	case meta.Kind == KindMovie && meta.Year > 0:
+		return joinWithRevision([]string{fmt.Sprintf("%s (%d)", title, meta.Year)}, t)
+	case meta.Kind == KindMovie:
+		return joinWithRevision([]string{title}, t)
 	}
-	parts := []string{title}
-	switch meta.Kind {
-	case KindMovie:
-		if meta.Year > 0 {
-			parts[0] = fmt.Sprintf("%s (%d)", title, meta.Year)
-		}
-	default:
-		if w, ok := wantedPlacement(t, meta); ok {
-			parts = append(parts, renderToken(w))
-		}
+	if w, ok := wantedPlacement(t, meta); ok {
+		return headedTitle(title, w, t)
 	}
-	return joinWithRevision(parts, t)
+	return joinWithRevision([]string{title}, t)
 }
 
-// searchTitle is the title a proxied search serves for t in place of a
-// tracker title Sonarr cannot place: the feed's synthesized title when the
-// entry's own title heads it and Sonarr reads it as exactly the season or
-// episode its marker names, "" otherwise. It is never over the persisted
-// field cap, so the search serves what a reload would.
-func searchTitle(t *seadex.Torrent, meta *EntryInfo) string {
-	if strings.TrimSpace(meta.Title) == "" || meta.Kind == KindMovie {
-		return ""
-	}
-	w, ok := wantedPlacement(t, meta)
-	if !ok {
-		return ""
-	}
-	want := tokenPlacement(renderToken(w))
-	title := synthesizeTitle(t, meta)
-	if want.Kind == payload.TitleUnparsed || len(title) > maxPersistedFieldBytes || payload.ReadTitle(title).Placement != want {
-		return ""
-	}
-	return title
+// headedTitle is the series title show, renderToken(w) and t's flags, with
+// the payload's revision token where joinWithRevision puts it. The token
+// starts at byte len(show)+1.
+func headedTitle(show string, w wanted, t *seadex.Torrent) string {
+	return joinWithRevision([]string{show, renderToken(w)}, t)
 }
 
 // joinWithRevision joins a synthesized title's head (the show and its season or
@@ -311,23 +295,6 @@ func absoluteEpisodeSpan(files []seadex.File) (first, last int, ok bool) {
 	return first, last, ok
 }
 
-// relabelEpisodeSeason rewrites the season half of the LAST SxxExx token in a
-// single-release title (or in the episode marker assembled beside a known show
-// title) to the entry's resolved season - the one implementation of that
-// cour-local correction both title paths share. A no-op without a resolved
-// season or when the value carries no SxxExx token (an absolute "- NN" or
-// marker-less name - nothing to relabel).
-func relabelEpisodeSeason(value string, meta *EntryInfo) string {
-	if !meta.SeasonKnown {
-		return value
-	}
-	l := payload.LastSubmatchIndex(payload.EpisodeToken, value)
-	if l == nil {
-		return value
-	}
-	return value[:l[4]] + seasonLabel(meta.Season) + value[l[5]:]
-}
-
 // singleEpisodeMarker returns a single-episode torrent's own episode token:
 // the last SxxExx token of the representative file (uppercased), or the
 // absolute-episode number in the fansub "- NN" form, or "" when the file
@@ -398,47 +365,88 @@ var sonarrSourceTokens = map[release.Source]string{
 // multiSpace collapses runs of whitespace left after removing a token.
 var multiSpace = regexp.MustCompile(`\s{2,}`)
 
-// derivedTitle is the file-name derivation with the entry's known mapping
-// applied: when the entry pins a season (a positive mapped TVDB season, or a
-// season-0 placement), the pack's collapsed season label
-// (SxxExx and absolute arms alike) and a single release's LAST SxxExx season
-// half are relabeled to it - the same cour-local correction wantedPlacement
-// applies on the assembled path, with the same precedence (the mapped season
-// beats file evidence; a SINGLE release's absolute "- NN" or marker-less name
-// is never relabeled).
-func derivedTitle(t *seadex.Torrent, meta *EntryInfo) string {
+// derivedTitle is the title of an entry with no show title: derive's.
+func derivedTitle(t *seadex.Torrent, meta *EntryInfo) string { return derive(t, meta).title }
+
+// derived is a title made from a file name, with where its placement
+// token's numbers sit when it has one.
+type derived struct {
+	title string
+	// base is the file name part the title was made from.
+	base       string
+	start, end int
+	placed     bool
+}
+
+// derive is the file-name derivation with the entry's known mapping
+// applied: a pack's last episode token collapses to its season label
+// (packSeasonNumber), and a single release keeps its file name with the
+// season half of its last SxxExx token relabeled to the entry's resolved
+// season - the cour-local correction wantedPlacement applies on the
+// assembled path. A single release's absolute "- NN" or marker-less name is
+// never relabeled.
+func derive(t *seadex.Torrent, meta *EntryInfo) derived {
 	name := representativeFile(t.Files)
 	if name == "" {
-		return strings.TrimSpace(t.ReleaseGroup)
+		return derived{title: strings.TrimSpace(t.ReleaseGroup)}
 	}
-	base := titleBase(name)
+	base := strings.TrimSpace(titleBase(name))
 	if !isPack(t) {
-		// A single episode, movie, or single OVA: the file name is already the
-		// release title the arr should parse (do not collapse its episode) -
-		// with its cour-local season half relabeled when the entry maps one.
-		return strings.TrimSpace(relabelEpisodeSeason(base, meta))
+		return deriveEpisode(base, meta)
 	}
+	s, labeled := packSeasonNumber(t, meta)
+	label := renderToken(wanted{kind: wantSeason, season: s})
 	if l := payload.LastSubmatchIndex(payload.EpisodeToken, base); l != nil {
-		// Collapse only the LAST episode token: scene naming puts the marker after the
-		// title, so a title that itself contains an SxxExx-shaped substring is
-		// preserved verbatim.
-		label := base[l[4]:l[5]]
-		if s, ok := packSeasonNumber(t, meta); ok {
-			label = renderToken(wanted{kind: wantSeason, season: s})
+		// Only the LAST episode token collapses: scene naming puts the marker after
+		// the title, so an SxxExx-shaped substring of the title is kept verbatim.
+		if !labeled {
+			return derived{title: base[:l[2]] + base[l[4]:l[5]] + base[l[3]:], base: base}
 		}
-		return strings.TrimSpace(base[:l[2]] + label + base[l[3]:])
+		return derived{title: base[:l[2]] + label + base[l[3]:], base: base, start: l[2], end: l[2] + len(label), placed: true}
 	}
-	if last := payload.LastSubmatchIndex(payload.AbsoluteEpisode, base); last != nil {
-		// Collapse only the LAST absolute episode token (mirroring the SxxExx
-		// arm above): a title segment that is itself " - NN"-shaped (e.g.
-		label := " "
-		if s, ok := packSeasonNumber(t, meta); ok {
-			label = " " + renderToken(wanted{kind: wantSeason, season: s}) + " "
+	if l := payload.LastSubmatchIndex(payload.AbsoluteEpisode, base); l != nil {
+		// Only the LAST absolute token collapses, as above: a " - NN"-shaped title
+		// segment is kept.
+		head := strings.TrimSpace(multiSpace.ReplaceAllString(base[:l[0]], " "))
+		tail := strings.TrimSpace(multiSpace.ReplaceAllString(base[l[1]:], " "))
+		if !labeled {
+			return derived{title: strings.TrimSpace(head + " " + tail), base: base}
 		}
-		collapsed := base[:last[0]] + label + base[last[1]:]
-		return strings.TrimSpace(multiSpace.ReplaceAllString(collapsed, " "))
+		start := len(head) + 1
+		if head == "" {
+			start = 0
+		}
+		title := strings.TrimSpace(head + " " + label + " " + tail)
+		return derived{title: title, base: base, start: start, end: start + len(label), placed: true}
 	}
-	return strings.TrimSpace(base)
+	return derived{title: base, base: base}
+}
+
+// deriveEpisode is derive for a single release: its file name base, the
+// season half of its last SxxExx token relabeled to the entry's resolved
+// season, its token's numbers ending before a version suffix.
+func deriveEpisode(base string, meta *EntryInfo) derived {
+	if l := payload.LastSubmatchIndex(payload.EpisodeToken, base); l != nil {
+		d := derived{title: base, base: base, start: l[2], end: l[3] - versionLen(base[l[2]:l[3]]), placed: true}
+		if meta.SeasonKnown {
+			half := renderToken(wanted{kind: wantSeason, season: meta.Season})
+			d.title = base[:l[4]] + half + base[l[5]:]
+			d.end += len(half) - (l[5] - l[4])
+		}
+		return d
+	}
+	if l := payload.LastSubmatchIndex(payload.AbsoluteEpisode, base); l != nil {
+		return derived{title: base, base: base, start: l[2], end: l[3] - versionLen(base[l[2]:l[3]]), placed: true}
+	}
+	return derived{title: base, base: base}
+}
+
+// versionLen is the length of token's trailing vN revision, 0 with none.
+func versionLen(token string) int {
+	if m := payload.EpisodeVersion.FindStringIndex(token); m != nil {
+		return len(token) - m[0]
+	}
+	return 0
 }
 
 // packSeason resolves the season a multi-episode pack is labeled with from the

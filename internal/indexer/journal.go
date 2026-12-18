@@ -51,6 +51,7 @@ type curatedRef struct {
 type journalPass struct {
 	w         *FeedWriter
 	ev        curationEvidence
+	check     *titleCheck
 	published map[string]bool
 	publish   map[string]bool
 	// prior is the ownership fact the PREVIOUS snapshot holds (feedState.owners): the
@@ -218,6 +219,9 @@ type renderedItem struct {
 	item      journalItem
 	vote      tvdbVote
 	noPasskey bool
+	// held is an occurrence the render skipped because no title for it reads
+	// as built (titleCheck.rssTitle).
+	held bool
 }
 
 // scopeOfKey returns the tracker scope a journal key belongs to (the prefix of
@@ -242,7 +246,7 @@ func journalIdentityMatches(it *journalItem) bool {
 // occurrences: synthesis from the first RENDERABLE occurrence in ascending AniList-ID
 // order, then best-wins on the marker and category union across all of them (a torrent
 // attached to several entries must not render conflicting duplicates).
-func (w *FeedWriter) renderJournalItem(key string, refs []curatedRef, hashRefs hashLookup, infoFor EntryInfoFunc) (rendered renderedItem, ok bool) {
+func (w *FeedWriter) renderJournalItem(c *titleCheck, key string, refs []curatedRef, hashRefs hashLookup, infoFor EntryInfoFunc) (rendered renderedItem, ok bool) {
 	// Deterministic synthesis order: a torrent attached to several entries
 	// must render the same item regardless of catalogue order (marker and
 	// categories are already order-independent folds below).
@@ -279,8 +283,19 @@ func (w *FeedWriter) renderJournalItem(key string, refs []curatedRef, hashRefs h
 			continue
 		}
 		info := infoFor.ref(occ.entry.AniListID)
+		if synthesizeTitle(occ.torrent, info) == "" {
+			// No episode files and no release group on this occurrence: an
+			// arr cannot parse or match a title-less item, so try the next
+			// occurrence (counted as unresolvable only when all fail).
+			continue
+		}
+		title, approved := c.rssTitle(occ.torrent, info)
+		if !approved {
+			rendered.held = true
+			continue
+		}
 		it := journalItem{
-			Title:                synthesizeTitle(occ.torrent, info),
+			Title:                title,
 			GUID:                 classify.PublishURL(occ.torrent),
 			InfoURL:              entryURL(occ.entry.AniListID),
 			DownloadURL:          dl,
@@ -291,12 +306,6 @@ func (w *FeedWriter) renderJournalItem(key string, refs []curatedRef, hashRefs h
 			AniListID:            occ.entry.AniListID,
 			NonFilm:              info.Kind != KindMovie,
 		}
-		if it.Title == "" {
-			// No episode files and no release group on this occurrence: an
-			// arr cannot parse or match a title-less item, so try the next
-			// occurrence (counted as unresolvable only when all fail).
-			continue
-		}
 		if !journalIdentityMatches(&it) {
 			// Creation-time enforcement of the journal's GUID-to-Key invariant (the
 			// carry gates and the reader's rebuild already enforce it): an occurrence
@@ -305,7 +314,7 @@ func (w *FeedWriter) renderJournalItem(key string, refs []curatedRef, hashRefs h
 			// every reader load then drops as undecodable.
 			continue
 		}
-		rendered.vote, rendered.twin = foldRefs(&it, refs, hashRefs, infoFor)
+		rendered.vote, rendered.twin = foldRefs(c, &it, refs, hashRefs, infoFor)
 		if !validPersistedItem(&it) {
 			// An oversized external value (a SeaDex filename synthesized into the
 			// title, an over-long URL) is unservable: renderFeed's XML escaping could
@@ -349,7 +358,7 @@ type hashLookup func(hash string) []curatedRef
 // All of them see the union of the KEY's occurrences and those sharing only its
 // bare HASH. Without it each fold oscillates between pass kinds, since a
 // reconcile's evidence is key-grouped while a tick adds hash-or-key priors.
-func foldRefs(it *journalItem, refs []curatedRef, hashRefs hashLookup, infoFor EntryInfoFunc) (tvdbVote, titleVote) {
+func foldRefs(c *titleCheck, it *journalItem, refs []curatedRef, hashRefs hashLookup, infoFor EntryInfoFunc) (tvdbVote, titleVote) {
 	var vote tvdbVote
 	var twin titleVote
 	for _, ref := range holdersOf(it, refs, hashRefs) {
@@ -358,7 +367,7 @@ func foldRefs(it *journalItem, refs []curatedRef, hashRefs hashLookup, infoFor E
 		}
 		info := infoFor(ref.entry.AniListID)
 		vote.add(info.TvdbID)
-		twin.add(twinTitle(ref.torrent, &info))
+		twin.add(twinTitle(c, ref.torrent, &info))
 		foldHolderCategories(it, &info)
 	}
 	// The union above appends in catalogue order, which is the one input
@@ -425,6 +434,10 @@ type journalStats struct {
 	rebased            int
 	unresolvable       int
 	abSkippedNoPasskey int
+	// held counts the new releases left unpublished, and unseen, because no
+	// title for them reads as built: a later rebuild that builds one publishes
+	// the release then.
+	held int
 	// storedDecurated counts the items kept on their stored render because the
 	// torrent has left SeaDex's curation set - the state this app's runbook
 	// calls an expected steady state for up to feedJournalMaxAge, and the one
@@ -582,7 +595,7 @@ func (p *journalPass) applyStoredOrder(it *journalItem) (journalItem, bool) {
 // reason - the item keeps its STORED render (carryStoredItem) rather than being
 // dropped, since the never-pruned publication log makes a drop permanent.
 func (p *journalPass) refreshCarriedItem(it *journalItem, refs []curatedRef) (journalItem, bool) {
-	rendered, ok := p.w.renderJournalItem(it.Key, refs, p.ev.hashRefs, p.infoFor)
+	rendered, ok := p.w.renderJournalItem(p.check, it.Key, refs, p.ev.hashRefs, p.infoFor)
 	if !ok {
 		if !rendered.noPasskey {
 			// The fresh render failed for an upstream DATA reason on every occurrence
@@ -728,7 +741,7 @@ func (p *journalPass) journalIfNew(t *seadex.Torrent) (it journalItem, scope str
 // change surfaces on the pass log line instead of silently shrinking the feed.
 func (p *journalPass) newJournalItem(key string) (journalItem, bool) {
 	policy, refs := p.ev.renderPolicy(key)
-	rendered, ok := p.w.renderJournalItem(key, refs, p.ev.hashRefs, p.infoFor)
+	rendered, ok := p.w.renderJournalItem(p.check, key, refs, p.ev.hashRefs, p.infoFor)
 	if rendered.noPasskey {
 		p.js.abSkippedNoPasskey++
 	}
@@ -736,7 +749,10 @@ func (p *journalPass) newJournalItem(key string) (journalItem, bool) {
 		// Includes renderUnevaluated, which hands the render no occurrence at
 		// all: there is nothing to serve, so the general failure path applies
 		// and nothing is published.
-		if !rendered.noPasskey {
+		switch {
+		case rendered.held:
+			p.js.held++
+		case !rendered.noPasskey:
 			p.js.unresolvable++
 		}
 		return journalItem{}, false

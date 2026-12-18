@@ -38,34 +38,30 @@ func isTwinGUID(guid string) bool { return strings.HasSuffix(guid, "#"+twinFragm
 // (https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Parser/Parser.cs#L175).
 const maxTwinEpisode = 999
 
-func twinTitle(t *seadex.Torrent, info *EntryInfo) string {
-	title, _, _ := twinFor(t, info)
+func twinTitle(c *titleCheck, t *seadex.Torrent, info *EntryInfo) string {
+	title, _, _ := twinFor(c, t, info)
 	return title
 }
 
-// twinFor is the release's Sonarr item title and its run, empty when the
-// mapping states no run t can carry. Without a stated token there is no
-// Sonarr item: a series title alone names no episode, and Sonarr would
-// read it as a whole-series pack.
-func twinFor(t *seadex.Torrent, info *EntryInfo) (title string, first, last int) {
+// twinFor is the release's Sonarr item title and its run: SeriesTitle with
+// the run's SxxEaa or SxxEaa-Ebb token, which Sonarr parses as exactly
+// first..last (its multi-episode regexes take the first and last capture,
+// https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Parser/Parser.cs#L1048-L1057).
+// It is empty when the mapping states no run t can carry, or when the title
+// does not read as built: a refused twin is no twin (lead 7309). Without a
+// stated token there is no Sonarr item: a series title alone names no
+// episode, and Sonarr would read it as a whole-series pack.
+func twinFor(c *titleCheck, t *seadex.Torrent, info *EntryInfo) (title string, first, last int) {
 	series := strings.TrimSpace(info.SeriesTitle)
 	first, last, ok := twinRun(t, info)
 	if !ok || series == "" {
 		return "", 0, 0
 	}
-	return joinWithRevision([]string{series, twinToken(info.TwinSeason, first, last)}, t), first, last
-}
-
-// twinToken is the token for one consecutive run of a season: SxxEaa, or
-// SxxEaa-Ebb, which Sonarr parses as exactly first..last: its multi-episode
-// regexes take the first and last capture and expand the range between them
-// (https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Parser/Parser.cs#L1048-L1057).
-func twinToken(season, first, last int) string {
-	token := seasonLabel(season) + episodeLabel(first)
-	if last > first {
-		token += "-" + episodeLabel(last)
+	title, ok = c.headed(series, wanted{kind: wantEpisodes, season: info.TwinSeason, first: first, last: last}, t)
+	if !ok {
+		return "", 0, 0
 	}
-	return token
+	return title, first, last
 }
 
 // twinRun is the run of TwinSeason episodes torrent t may be labeled as, ok false
