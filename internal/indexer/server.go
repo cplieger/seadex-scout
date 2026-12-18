@@ -29,8 +29,8 @@ const (
 // writeTimeout bounds a stalled response consumer. net/http arms it when
 // request headers are read, so it must cover everything the handler can spend
 // before writing the body: the reply budget serve gives every request, plus a
-// one-minute render margin. A var so a test can shorten it.
-var writeTimeout = searchReplyBudget + time.Minute
+// one-minute render margin.
+const writeTimeout = searchReplyBudget + time.Minute
 
 // listenAddr is the fixed LAN bind address for the Torznab feed server. The port
 // is an internal detail (the compose port mapping publishes it), not an
@@ -93,12 +93,7 @@ func (ix *Indexer) run(ctx context.Context) error {
 
 	// The HTTP surface rides the shared httpserver plumbing: bootstrap plus graceful
 	// shutdown here, the middleware stack in chain.
-	srv := httpserver.New(ix.chain())
-	srv.ReadHeaderTimeout = readHeaderTimeout
-	srv.ReadTimeout = readTimeout
-	srv.IdleTimeout = idleTimeout
-	srv.WriteTimeout = writeTimeout
-	srv.MaxHeaderBytes = maxHeaderBytes
+	srv := ix.httpServer()
 
 	ix.log.Info("seadex-scout indexer listening",
 		"addr", listenAddr, "upstreams", len(ix.upstreams))
@@ -145,6 +140,17 @@ func (ix *Indexer) rejectTorznab(w http.ResponseWriter, scope, reason string, co
 // rune boundary. maxHeaderBytes already refuses the megabyte shape, so this is the
 // SECOND bound: it cuts a param that is legal at 16 KiB down to a legible field.
 func logParam(s string) string { return capLogText(s, 256) }
+
+// httpServer is the feed's HTTP server with the limits run serves it under.
+func (ix *Indexer) httpServer() *http.Server {
+	srv := httpserver.New(ix.chain())
+	srv.ReadHeaderTimeout = readHeaderTimeout
+	srv.ReadTimeout = readTimeout
+	srv.IdleTimeout = idleTimeout
+	srv.WriteTimeout = writeTimeout
+	srv.MaxHeaderBytes = maxHeaderBytes
+	return srv
+}
 
 // handler builds the HTTP mux (a single Torznab endpoint).
 func (ix *Indexer) handler() http.Handler {

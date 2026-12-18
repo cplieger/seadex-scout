@@ -552,12 +552,12 @@ func (h *harvester) searchHarvest(ctx context.Context, u *upstream, g harvestGro
 func (h *harvester) classifyHarvestError(err error, u *upstream, alID int, queryType string) harvestOutcome {
 	if malformedUpstreamBody(err) {
 		h.log.Warn("indexer title harvest response malformed; show keeps its synthesized title this rebuild",
-			"upstream", u.name, "al_id", alID, "query_type", queryType, "error", err)
+			"upstream", u.name, "al_id", alID, "query_type", queryType, "reason", failureClass(err))
 		return harvestShowMalformed
 	}
 	if requestScopedHarvestError(err) {
 		h.log.Warn("indexer title harvest request rejected; show keeps its synthesized title this rebuild",
-			"upstream", u.name, "al_id", alID, "query_type", queryType, "error", err)
+			"upstream", u.name, "al_id", alID, "query_type", queryType, "reason", failureClass(err))
 		return harvestShowFailed
 	}
 	// The credentials class is ERROR, not WARN: it cannot clear without the operator,
@@ -567,11 +567,11 @@ func (h *harvester) classifyHarvestError(err error, u *upstream, alID int, query
 		h.log.Error("indexer title harvest rejected the credentials; this upstream is unusable until an operator fixes it, "+
 			"and the same rejection on the search path makes every query answer an error the arr counts toward disabling this indexer - "+
 			"check indexer.prowlarr_api_key and the per-tracker Torznab URL",
-			"upstream", u.name, "al_id", alID, "query_type", queryType, "error", err)
+			"upstream", u.name, "al_id", alID, "query_type", queryType, "reason", failureClass(err))
 		return harvestScopeFailed
 	}
 	h.log.Warn("indexer title harvest query failed; skipping this upstream's remaining shows this rebuild",
-		"upstream", u.name, "al_id", alID, "query_type", queryType, "error", err)
+		"upstream", u.name, "al_id", alID, "query_type", queryType, "reason", failureClass(err))
 	return harvestScopeFailed
 }
 

@@ -1440,6 +1440,22 @@ func memIndexer(path string, log *slog.Logger, rt roundTripFunc) *Indexer {
 	return warmedIndexer(&cfg, log, &http.Client{Transport: rt})
 }
 
+// slowHeaders is a response writer whose first Header call takes delay, which
+// puts time between the handler's entry and its first upstream query.
+type slowHeaders struct {
+	*httptest.ResponseRecorder
+	delay time.Duration
+	slept bool
+}
+
+func (w *slowHeaders) Header() http.Header {
+	if !w.slept {
+		w.slept = true
+		time.Sleep(w.delay)
+	}
+	return w.ResponseRecorder.Header()
+}
+
 // TestSearchReplyBudget: the reply budget runs from the handler's entry. The
 // query without the season gets only the budget the season query left it, and a
 // stalled one is cut when the budget ends, so the season query's result still
@@ -1447,7 +1463,7 @@ func memIndexer(path string, log *slog.Logger, rt roundTripFunc) *Indexer {
 // and the search answers the upstream fault.
 func TestSearchReplyBudget(t *testing.T) {
 	path := searchPackFeed(t)
-	const seasonTook = 20 * time.Second
+	const seasonTook, beforeQuery = 20 * time.Second, 3 * time.Second
 	t.Run("the second query gets the time left", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			var left time.Duration
@@ -1464,15 +1480,18 @@ func TestSearchReplyBudget(t *testing.T) {
 				return stalled(r)
 			})
 			began := time.Now()
-			got, body := serveTitles(t, ix, searchSeason)
+			w := &slowHeaders{ResponseRecorder: httptest.NewRecorder(), delay: beforeQuery}
+			ix.serve(w, httptest.NewRequest(http.MethodGet, searchSeason, nil))
 			if took := time.Since(began); took != searchReplyBudget {
-				t.Errorf("season search replied after %v, want at the %v budget", took, searchReplyBudget)
+				t.Errorf("season search replied after %v, want at the %v budget from the handler's entry", took, searchReplyBudget)
 			}
-			if want := searchReplyBudget - seasonTook; broadCalls.Load() != 1 || left != want {
+			if want := searchReplyBudget - beforeQuery - seasonTook; broadCalls.Load() != 1 || left != want {
 				t.Errorf("query without the season sent %d times with %v left, want once with %v", broadCalls.Load(), left, want)
 			}
-			if !slices.Equal(got, []string{searchSeasonPick}) || strings.Contains(body, "<error") {
-				t.Errorf("season search = %q, want the season query's result and no error\n%s", got, body)
+			body := w.Body.String()
+			items, err := parseTorznab([]byte(body))
+			if err != nil || len(items) != 1 || items[0].Title != searchSeasonPick {
+				t.Errorf("season search = %d items (%v), want the season query's result and no error\n%s", len(items), err, body)
 			}
 			if reason, _ := rec.AttrValueExact(broadFailedMsg, "reason"); rec.CountExact(broadFailedMsg) != 1 || reason != "reply budget" {
 				t.Errorf("warned %d times (reason %q) that the query without the season failed, want once for the reply budget", rec.CountExact(broadFailedMsg), reason)
@@ -1499,8 +1518,8 @@ func TestSearchReplyBudget(t *testing.T) {
 			if seasonCalls.Load() != 2 || broadCalls.Load() != 0 {
 				t.Errorf("sent %d season and %d other queries, want the timed-out attempt retried once and no other query", seasonCalls.Load(), broadCalls.Load())
 			}
-			if n := rec.CountExact("upstream query cut at the search reply budget"); n != 1 {
-				t.Errorf("warned %d times that the season query was cut, want 1", n)
+			if reason, _ := rec.AttrValueExact("upstream query failed", "reason"); rec.CountExact("upstream query failed") != 1 || reason != "reply budget" {
+				t.Errorf("warned %d times (reason %q) that the season query failed, want once for the reply budget", rec.CountExact("upstream query failed"), reason)
 			}
 		})
 	})
@@ -1510,72 +1529,71 @@ func TestSearchReplyBudget(t *testing.T) {
 // headers are read, so a reply sent at the end of the budget keeps its minute
 // for rendering and writing.
 func TestWriteTimeoutCoversTheReplyBudget(t *testing.T) {
-	if writeTimeout-searchReplyBudget < time.Minute {
-		t.Errorf("writeTimeout %v leaves under a minute after the %v reply budget", writeTimeout, searchReplyBudget)
+	srv := New(&Config{APIKey: "k"}, nil, nil).httpServer()
+	if srv.WriteTimeout-searchReplyBudget < time.Minute {
+		t.Errorf("the server's WriteTimeout %v leaves under a minute after the %v reply budget", srv.WriteTimeout, searchReplyBudget)
 	}
 }
 
-// TestBroadQueryWarnsWithoutUpstreamText: the warning for a failed query
-// without the season names a Torznab error by its three-digit protocol code,
-// never by text the upstream wrote, which can echo the search or a credential.
-func TestBroadQueryWarnsWithoutUpstreamText(t *testing.T) {
-	const echo = "Incorrect parameter: Michiko and Hatchin"
-	tests := map[string]struct{ code, want string }{
-		"a protocol code":     {code: "201", want: "201"},
-		"a code of 16 digits": {code: "1234567890123456"},
+// TestQueryWarningsCarryNoUpstreamText: a failed query, with or without the
+// season, is warned about by a fixed failure class, never by anything the
+// upstream sent, which can echo the search or a credential: here the
+// configured Prowlarr key is numeric and the error document repeats it as its
+// code and its description.
+func TestQueryWarningsCarryNoUpstreamText(t *testing.T) {
+	const key = "201"
+	refusal := func(code string) roundTripFunc {
+		return func(r *http.Request) (*http.Response, error) {
+			return answer(r, func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/xml")
+				_, _ = fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><error code="%s" description="%s Michiko and Hatchin"/>`, code, key)
+			}), nil
+		}
 	}
+	refused := refusal(key)
+	tests := map[string]struct {
+		rt          roundTripFunc
+		msg, reason string
+	}{
+		"the season query": {rt: refused, msg: "upstream query failed", reason: "request rejected"},
+		"the season query's credentials": {
+			rt: refusal("100"),
+			msg: "upstream rejected the credentials; searches will keep failing until an operator fixes it, " +
+				"and an arr counts these failures toward disabling this indexer (RSS included) - " +
+				"check indexer.prowlarr_api_key and the per-tracker Torznab URL",
+			reason: "credentials rejected",
+		},
+		"the query without the season": {
+			rt: func(r *http.Request) (*http.Response, error) {
+				if r.URL.Query().Has("season") {
+					return answer(r, packUnder(searchSeasonPick, searchPackURL)), nil
+				}
+				return refused(r)
+			},
+			msg: broadFailedMsg, reason: "request rejected",
+		},
+	}
+	path := searchPackFeed(t)
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			refused := func(w http.ResponseWriter, _ *http.Request) {
-				w.Header().Set("Content-Type", "application/xml")
-				_, _ = fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><error code="%s" description="%s"/>`, tt.code, echo)
-			}
-			var broadCalls atomic.Int64
 			log, rec := capture.New()
-			ix := loggedTwinIndexer(t, searchPackEntries(3080), searchPackInfo, seasonLegUpstream(packUnder(searchSeasonPick, searchPackURL), refused, &broadCalls), Config{NyaaTorznabURL: "set"}, log)
-			if got, _ := serveTitles(t, ix, searchSeason); !slices.Equal(got, []string{searchSeasonPick}) {
-				t.Errorf("season search = %q, want the season query's result", got)
-			}
-			reason, _ := rec.AttrValueExact(broadFailedMsg, "reason")
-			code, _ := rec.AttrValueExact(broadFailedMsg, "code")
-			if rec.CountExact(broadFailedMsg) != 1 || reason != "torznab error" || code != tt.want {
-				t.Errorf("warned %d times with reason %q and code %q, want once for a Torznab error with code %q", rec.CountExact(broadFailedMsg), reason, code, tt.want)
+			cfg := Config{APIKey: "k", SnapshotPath: path, ProwlarrAPIKey: key, NyaaTorznabURL: "http://prowlarr.test/1/api"}
+			ix := warmedIndexer(&cfg, log, &http.Client{Transport: tt.rt})
+			serveRaw(ix, "/nyaa", "t=tvsearch&q=Michiko+and+Hatchin&season=1&cat=5070")
+			if reason, _ := rec.AttrValueExact(capture.Message(tt.msg), "reason"); rec.CountExact(tt.msg) != 1 || reason != tt.reason {
+				t.Errorf("%q logged %d times with reason %q, want once with %q", tt.msg, rec.CountExact(tt.msg), reason, tt.reason)
 			}
 			for _, r := range rec.Records() {
+				if r.Level < slog.LevelWarn {
+					continue
+				}
 				r.Attrs(func(a slog.Attr) bool {
-					if v := a.Value.String(); strings.Contains(v, "Incorrect parameter") || strings.Contains(v, "1234567890123456") {
+					if v := a.Value.String(); strings.Contains(v, key) || strings.Contains(v, "Michiko") {
 						t.Errorf("%q logged the upstream's text in %s=%q", r.Message, a.Key, v)
 					}
 					return true
 				})
 			}
-		})
-	}
-}
-
-// TestSeasonQueryWarnsWithoutUpstreamText: a failed season query is warned
-// about by its failure class too, never by text the upstream wrote.
-func TestSeasonQueryWarnsWithoutUpstreamText(t *testing.T) {
-	refused := func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/xml")
-		_, _ = io.WriteString(w, `<?xml version="1.0" encoding="UTF-8"?><error code="201" description="Incorrect parameter: Michiko and Hatchin"/>`)
-	}
-	var broadCalls atomic.Int64
-	log, rec := capture.New()
-	ix := loggedTwinIndexer(t, searchPackEntries(3080), searchPackInfo, seasonLegUpstream(refused, emptyFeed, &broadCalls), Config{NyaaTorznabURL: "set"}, log)
-	if body, _ := serveRaw(ix, "/nyaa", "t=tvsearch&q=Michiko+and+Hatchin&season=1&cat=5070"); !strings.Contains(body, "<error") {
-		t.Errorf("season search with a refused season query = %s, want a Torznab error", body)
-	}
-	reason, _ := rec.AttrValueExact("upstream query failed", "reason")
-	if rec.CountExact("upstream query failed") != 1 || reason != "torznab error" {
-		t.Errorf("warned %d times with reason %q, want once for a Torznab error", rec.CountExact("upstream query failed"), reason)
-	}
-	for _, r := range rec.Records() {
-		r.Attrs(func(a slog.Attr) bool {
-			if strings.Contains(a.Value.String(), "Incorrect parameter") {
-				t.Errorf("%q logged the upstream's text in %s=%q", r.Message, a.Key, a.Value.String())
-			}
-			return true
 		})
 	}
 }

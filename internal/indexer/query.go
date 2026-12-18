@@ -495,12 +495,8 @@ func (ix *Indexer) fetchRaw(ctx context.Context, q url.Values, scope string) (it
 	start := time.Now()
 	raw, feedURL, err := u.fetch(ctx, upstreamParams(q))
 	if err != nil {
-		if errors.Is(context.Cause(ctx), errReplyBudget) {
-			ix.log.Warn("upstream query cut at the search reply budget",
-				"upstream", u.name, "budget", searchReplyBudget)
-			return nil, 0, 0, true
-		}
-		if ctx.Err() != nil && (errors.Is(err, context.Canceled) || errors.Is(err, ctx.Err())) {
+		reason, ok := queryFailure(ctx, err)
+		if !ok {
 			// Caller (the arr) went away or its request deadline fired; not an upstream
 			// fault - a Prowlarr client timeout leaves ctx.Err() nil and should warn.
 			ix.log.Debug("upstream query abandoned by the caller; returning empty",
@@ -515,11 +511,10 @@ func (ix *Indexer) fetchRaw(ctx context.Context, q url.Values, scope string) (it
 			ix.log.Error("upstream rejected the credentials; searches will keep failing until an operator fixes it, "+
 				"and an arr counts these failures toward disabling this indexer (RSS included) - "+
 				"check indexer.prowlarr_api_key and the per-tracker Torznab URL",
-				"upstream", u.name, "error", err)
+				"upstream", u.name, "reason", reason)
 			return nil, 0, 0, true
 		}
-		reason, detail, _ := queryFailure(ctx, err)
-		ix.log.Warn("upstream query failed", append([]any{"upstream", u.name, "reason", reason}, detail...)...)
+		ix.log.Warn("upstream query failed", "upstream", u.name, "reason", reason)
 		return nil, 0, 0, true
 	}
 	var more []item
@@ -548,11 +543,8 @@ var errReplyBudget = errors.New("search reply budget spent")
 
 // broadResults sends a season search's query without the season (broadParams)
 // after the season query, which started at start, answered, and returns its raw
-// results. The query is optional work, so it never crowds the season query: it
-// gets one attempt within ctx's reply budget, and it is skipped when the season
-// query took longer than one attempt may, which leaves a busy tracker alone, or
-// when less than minBroadTime of the budget is left. Its failure costs only its
-// own results.
+// results. It is optional work: one attempt, never sent to a tracker the season
+// query found slow, and its failure costs only its own results.
 func (ix *Indexer) broadResults(ctx context.Context, u *upstream, params url.Values, start time.Time) []item {
 	took := time.Since(start)
 	deadline, bounded := ctx.Deadline()
@@ -564,43 +556,54 @@ func (ix *Indexer) broadResults(ctx context.Context, u *upstream, params url.Val
 		skip = "reply budget"
 	}
 	if skip != "" {
-		ix.log.Debug("upstream query without the season skipped", "upstream", u.name, "reason", skip, "elapsed", took)
+		ix.log.Debug("indexer.second_query.skipped", "upstream", u.name, "reason", skip, "elapsed", took)
 		return nil
 	}
 	items, err := u.fetchOnce(ctx, params)
 	if err != nil {
-		if reason, detail, ok := queryFailure(ctx, err); ok {
-			ix.log.Warn("upstream query without the season failed",
-				append([]any{"upstream", u.name, "reason", reason}, detail...)...)
+		if reason, ok := queryFailure(ctx, err); ok {
+			ix.log.Warn("indexer.second_query.failed", "upstream", u.name, "reason", reason)
 		}
 		return nil
 	}
 	return items
 }
 
-// queryFailure names a failed upstream query for a log line: its class, plus a
-// Torznab error's protocol code or the HTTP client's own redacted error, never
-// text the upstream wrote, which can echo the search or a credential. It reports
-// false when the caller went away, which is no upstream failure.
-func queryFailure(ctx context.Context, err error) (reason string, detail []any, ok bool) {
+// queryFailure names a failed search query by failureClass, or the reply budget
+// that cut it. It reports false when the caller went away, which is no upstream
+// failure.
+func queryFailure(ctx context.Context, err error) (reason string, ok bool) {
 	switch {
 	case errors.Is(context.Cause(ctx), errReplyBudget):
-		return "reply budget", nil, true
+		return "reply budget", true
 	case ctx.Err() != nil:
-		return "", nil, false
+		return "", false
 	}
-	if docErr, isDoc := errors.AsType[*upstreamDocError](err); isDoc {
-		// Newznab codes have three digits; anything else is upstream text,
-		// redacted only in its string form.
-		if docErr.codeNum < 100 || docErr.codeNum > 999 {
-			return "torznab error", nil, true
-		}
-		return "torznab error", []any{"code", docErr.codeNum}, true
+	return failureClass(err), true
+}
+
+// failureClass names a failed upstream query from a fixed vocabulary for a log
+// line. Nothing the upstream sent is logged, its numbers included: an error
+// document, a body or a status line can echo the search or a credential.
+func failureClass(err error) string {
+	switch {
+	case permanentUpstreamCredentialError(err):
+		return "credentials rejected"
+	case requestScopedHarvestError(err):
+		return "request rejected"
+	case malformedUpstreamBody(err):
+		return "malformed response"
 	}
-	if malformedUpstreamBody(err) {
-		return "malformed response", nil, true
+	if _, isDoc := errors.AsType[*upstreamDocError](err); isDoc {
+		return "torznab error"
 	}
-	return "request failed", []any{"error", err}, true
+	if _, retryable := errors.AsType[*transientUpstreamError](err); retryable {
+		return "upstream unavailable"
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "timeout"
+	}
+	return "failed"
 }
 
 // markAndDedupe keeps the curated releases, stamps each with the best/alt marker

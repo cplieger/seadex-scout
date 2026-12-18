@@ -1640,8 +1640,11 @@ func TestUpstreamSearchCapsTheRateLimitWait(t *testing.T) {
 				if _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}}); err != nil {
 					t.Fatalf("search after one 429: %v", err)
 				}
-				if len(calls) != 2 || calls[1].Sub(calls[0]) != upstreamRateLimitWait {
-					t.Errorf("%d calls, the retry after %v, want two, %v apart", len(calls), calls[len(calls)-1].Sub(calls[0]), upstreamRateLimitWait)
+				if len(calls) != 2 {
+					t.Fatalf("%d calls, want the 429 and one retry", len(calls))
+				}
+				if wait := calls[1].Sub(calls[0]); wait != upstreamRateLimitWait {
+					t.Errorf("retried after %v, want %v", wait, upstreamRateLimitWait)
 				}
 			})
 		})

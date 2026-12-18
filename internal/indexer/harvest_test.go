@@ -453,6 +453,17 @@ func TestHarvestRequestErrorSkipsOnlyThatShow(t *testing.T) {
 	if !rec.Contains("indexer title harvest request rejected; show keeps its synthesized title this rebuild") {
 		t.Errorf("request-scoped rejection not warned as such; log output:\n%s", strings.Join(rec.Messages(), "\n"))
 	}
+	if reason, _ := rec.AttrValueExact("indexer title harvest request rejected; show keeps its synthesized title this rebuild", "reason"); reason != "request rejected" {
+		t.Errorf("rejection warned with reason %q, want the fixed class %q", reason, "request rejected")
+	}
+	for _, r := range rec.Records() {
+		r.Attrs(func(a slog.Attr) bool {
+			if strings.Contains(a.Value.String(), "Incorrect parameter") {
+				t.Errorf("%q logged the upstream's text in %s=%q", r.Message, a.Key, a.Value.String())
+			}
+			return true
+		})
+	}
 	mu.Lock()
 	gotQueries := slices.Clone(queries)
 	mu.Unlock()

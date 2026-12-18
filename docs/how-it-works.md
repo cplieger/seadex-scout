@@ -141,11 +141,11 @@ The periodic RSS check carries no search term at all: no query text, season, epi
 
 A search for a whole season can send Prowlarr one more query, without the season. That applies to a search for the first result page with query text, a season of 1 or more and no episode. With the season, a tracker query can miss a pack whose tracker title names no season, and many SeaDex packs name none. The feed passes that pack's tracker title through, and Sonarr judges it as any other result, so it can still reject a title that names neither a season nor episodes.
 
-The feed sends the query with the season first, and the second query only after the first one succeeded within 60 seconds. The second query gets one try, and it is not sent with less than 5 seconds of the reply budget left. Its results never fill a result page the first query left short, because Sonarr then asks for the next page, which sends only the query with the season. Any other search that reaches Prowlarr, such as a later result page, sends one query.
+The feed sends the query with the season first, and the second query only after the first one succeeded within 60 seconds. The second query gets one try, and it is not sent with less than 5 seconds of the reply budget left. Sonarr asks for another page after a full one, and a later page sends only the query with the season, so the second query's results never fill a page the first query left short. Any other search that reaches Prowlarr, such as a later result page, sends one query.
 
 If the upstream query fails and the search has nothing else to return, it answers with a Torznab error rather than an empty result. Sonarr and Radarr then record a failed search instead of concluding there were no results. For a season search, that is the query with the season: the second query is not sent after it fails, and a failed second query only costs its own results.
 
-Every search stops waiting on Prowlarr 90 seconds after its request arrived, which keeps the last 10 of the 100 seconds Sonarr and Prowlarr wait for writing the reply. A query still running then is cut, its retries included. A cut second query costs its own results, and a cut query with the season answers with the Torznab error.
+A search's Prowlarr queries get up to 90 seconds from the moment its request arrives, retries included, which leaves the rest of the 100 seconds Sonarr and Prowlarr wait for processing and writing the reply. A query still running then is cut, its retries included. A cut second query costs its own results, and a cut query with the season answers with the Torznab error.
 
 ### Season searches only
 

@@ -22,7 +22,7 @@ const (
 	searchPackTitle  = "[hchcsen] Michiko and Hatchin [BDRip 1080p x264 Hi10P 2xFLAC] (Dual Audio) (Michiko to Hatchin)"
 	searchSeasonPick = "[Group] Michiko and Hatchin S01 [1080p]"
 	searchSeason     = "/nyaa?t=tvsearch&q=Michiko+and+Hatchin&season=1&cat=5070&apikey=k"
-	broadFailedMsg   = "upstream query without the season failed"
+	broadFailedMsg   = "indexer.second_query.failed"
 )
 
 // searchPackTorrent is a one-season pack whose tracker title carries no

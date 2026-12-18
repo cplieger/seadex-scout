@@ -144,7 +144,8 @@ func (u *upstream) fetch(ctx context.Context, params url.Values) ([]item, *url.U
 	return items, parsed, nil
 }
 
-// fetchOnce is fetch with no retry: one attempt, bounded by ctx alone.
+// fetchOnce is fetch with no retry and no per-attempt timeout of its own: one
+// attempt, bounded by ctx and the client.
 func (u *upstream) fetchOnce(ctx context.Context, params url.Values) ([]item, error) {
 	parsed, err := u.requestURL(params)
 	if err != nil {
