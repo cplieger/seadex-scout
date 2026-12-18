@@ -40,10 +40,10 @@ type lineRead struct {
 	kind                   placeKind
 	read                   bool // the line chose a reading
 	// marker is a special, OVA, extras or possible-special reading, or such a
-	// word anywhere a rule matched.
+	// word a matching rule read outside the series.
 	marker bool
 	// strayNumber is a season, episode, absolute or date number a matching
-	// rule read outside the placement token.
+	// rule read outside the series and the placement token.
 	strayNumber bool
 	// rewritten is a span the checks need that has no offsets in the title,
 	// because the line read rewritten text there.
@@ -112,16 +112,21 @@ func lineOf(r *episode.SetReading) lineRead {
 	}
 	for i := range r.Readings {
 		for _, t := range r.Readings[i].Captures {
+			inSeries := l.within(t.Span, l.seriesStart, l.seriesEnd)
 			switch {
 			case t.Capture == episode.CaptureSpecial || t.Capture == episode.CaptureExtras:
-				l.marker = true
-			case isNumber(t.Capture) && (!numbered || t.Span.Origin != episode.OriginGiven ||
-				t.Span.Start < l.tokenStart || t.Span.End > l.tokenEnd):
-				l.strayNumber = true
+				l.marker = l.marker || !inSeries
+			case isNumber(t.Capture):
+				l.strayNumber = l.strayNumber || !inSeries && !(numbered && l.within(t.Span, l.tokenStart, l.tokenEnd))
 			}
 		}
 	}
 	return l
+}
+
+// within reports whether s holds offsets inside [start, end) of the title.
+func (*lineRead) within(s episode.Span, start, end int) bool {
+	return s.Origin == episode.OriginGiven && s.Start >= start && s.End <= end
 }
 
 // placementOf is what info places a title as. An absolute reading also
