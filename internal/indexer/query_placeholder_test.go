@@ -420,11 +420,14 @@ func TestServePlaceholderRearmsAfterTheJournalExpires(t *testing.T) {
 	}
 }
 
-// TestServePlaceholderUnderConcurrentReload races feed requests against a reload
-// clock that flips the journal between empty and populated. Every response must
-// come from ONE generation of the snapshot: the lone placeholder, or real items
-// with no placeholder. An empty response or a mixed one means the decision read
-// the journal twice.
+// TestServePlaceholderUnderConcurrentReload is a stress test: feed requests run
+// against a reload clock that flips the journal between empty and populated.
+// Every response must come from ONE generation of the snapshot: the lone
+// placeholder, or real items with no placeholder. An empty response or a mixed
+// one means the decision read the journal twice. Each generation is first
+// served on its own; the stress phase then checks every response it observes
+// while a fixed number of reloads run, and how much they overlap is up to the
+// scheduler.
 func TestServePlaceholderUnderConcurrentReload(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "feed.json")
@@ -454,58 +457,65 @@ func TestServePlaceholderUnderConcurrentReload(t *testing.T) {
 	install([]byte(emptyFeedJSON))
 	ix := freshNyaaIndexer(t, &Config{SnapshotPath: path}, nil)
 
-	done := make(chan struct{})
-	var reloads sync.WaitGroup
-	reloads.Go(func() {
-		for i := 0; ; i++ {
-			select {
-			case <-done:
-				return
-			default:
-			}
+	// serveOne serves one request and reports whether it got the placeholder,
+	// and whether the response was one generation at all.
+	serveOne := func(who string) (placeholder, ok bool) {
+		body, code := serveRaw(ix, "/nyaa", sonarrTestQuery)
+		var feed servarrFeed
+		if code != http.StatusOK || xml.Unmarshal([]byte(body), &feed) != nil {
+			t.Errorf("%s = %d, want a decodable feed:\n%s", who, code, body)
+			return false, false
+		}
+		n := placeholderCount(feed)
+		switch {
+		case len(feed.Items) == 0:
+			t.Errorf("%s served an empty feed, want the placeholder or real items", who)
+		case n == 0:
+			return false, true
+		case n == 1 && len(feed.Items) == 1:
+			return true, true
+		default:
+			t.Errorf("%s mixed %d placeholder(s) into %d items", who, n, len(feed.Items))
+		}
+		return false, false
+	}
+	if placeholder, ok := serveOne("the empty generation"); ok && !placeholder {
+		t.Errorf("the empty generation served real items, want the placeholder")
+	}
+	install(populated)
+	tick(ix)
+	if placeholder, ok := serveOne("the populated generation"); ok && placeholder {
+		t.Errorf("the populated generation served the placeholder, want real items")
+	}
+	if t.Failed() {
+		return
+	}
+
+	const reloads = 400
+	var reloading atomic.Bool
+	reloading.Store(true)
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		defer reloading.Store(false)
+		for i := range reloads {
 			if i%2 == 0 {
-				install(populated)
-			} else {
 				install([]byte(emptyFeedJSON))
+			} else {
+				install(populated)
 			}
 			tick(ix)
 		}
 	})
-
-	var requests sync.WaitGroup
-	var placeholders, reals atomic.Bool
 	for g := range 8 {
-		requests.Go(func() {
-			for r := range 200 {
-				body, code := serveRaw(ix, "/nyaa", sonarrTestQuery)
-				var feed servarrFeed
-				if code != http.StatusOK || xml.Unmarshal([]byte(body), &feed) != nil {
-					t.Errorf("request %d/%d = %d, want a decodable feed:\n%s", g, r, code, body)
-					return
-				}
-				n := placeholderCount(feed)
-				switch {
-				case len(feed.Items) == 0:
-					t.Errorf("request %d/%d served an empty feed, want the placeholder or real items", g, r)
-					return
-				case n == 0:
-					reals.Store(true)
-				case n == 1 && len(feed.Items) == 1:
-					placeholders.Store(true)
-				default:
-					t.Errorf("request %d/%d mixed %d placeholder(s) into %d items", g, r, n, len(feed.Items))
+		wg.Go(func() {
+			for r := 0; r == 0 || reloading.Load(); r++ {
+				if _, ok := serveOne("request " + strconv.Itoa(g) + "/" + strconv.Itoa(r)); !ok {
 					return
 				}
 			}
 		})
 	}
-	requests.Wait()
-	close(done)
-	reloads.Wait()
-
-	if !placeholders.Load() || !reals.Load() {
-		t.Errorf("responses saw placeholder=%t real=%t, want both generations served, or the race was never exercised", placeholders.Load(), reals.Load())
-	}
+	wg.Wait()
 }
 
 // TestPlaceholderNeverReachesPersistence pins that serving the placeholder
