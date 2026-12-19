@@ -88,8 +88,9 @@ func ownershipOf(c *titleCheck, entries []seadex.Entry, infoFor EntryInfoFunc) m
 			// undecided for the pass, its candidate kept for the fold's
 			// agreement alone: the record casts an unresolved vote in the twin
 			// vote of each identity it holds (TwinUndecided). A swap title
-			// whose check did not finish is left empty, as a refused one is:
-			// search serves the tracker title, which decides no routing.
+			// whose check did not finish is left empty, as a refused one is: a
+			// search that serves this owner's original serves it under the
+			// tracker title. The swap title decides no routing.
 			var first, last int
 			var twinO titleOutcome
 			r.SonarrTitle, first, last, twinO = twinFor(c, t, &info)

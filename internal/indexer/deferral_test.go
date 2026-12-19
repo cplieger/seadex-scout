@@ -529,6 +529,9 @@ func TestATwinIsWrittenOnlyWhereItsGUIDFits(t *testing.T) {
 				if len(feed) != 0 || !slices.Equal(unresolvable, []string{"1"}) || !slices.Equal(deferred, []string{"0"}) {
 					t.Fatalf("feed %d items, (unresolvable, deferred) = (%v, %v), want none published, counted unresolvable", len(feed), unresolvable, deferred)
 				}
+				if published := readSnapshotFile(t, path).Published; published[key] {
+					t.Errorf("the rejected release is in the publication log %v, want it unseen so a later pass publishes it", published)
+				}
 				return
 			}
 			it := journalItemForKey(t, feed, key)
@@ -536,8 +539,9 @@ func TestATwinIsWrittenOnlyWhereItsGUIDFits(t *testing.T) {
 				t.Fatalf("journaled (GUID bytes, twin GUID bytes, twin title, policy) = (%d, %d, %q, %d), want (%d, %d, a twin, %d)",
 					len(it.GUID), len(it.SonarrGUID), it.SonarrTitle, it.TitlePolicy, len(tc.guid), len(twinGUID(tc.guid)), titlePolicyVersion)
 			}
-			if got := titlesOf(served(t, path, requesterTV)); !slices.Equal(got, []string{it.SonarrTitle}) {
-				t.Errorf("reloaded feed serves Sonarr %q, want the twin %q", got, it.SonarrTitle)
+			got := served(t, path, requesterTV)
+			if len(got) != 1 || got[0].Title != it.SonarrTitle || got[0].GUID != twinGUID(tc.guid) {
+				t.Errorf("reloaded feed serves Sonarr %+v, want the twin %q under %d GUID bytes", got, it.SonarrTitle, len(twinGUID(tc.guid)))
 			}
 		})
 	}
@@ -566,6 +570,167 @@ func TestATwinIsWrittenOnlyWhereItsGUIDFits(t *testing.T) {
 	full := journalItem{Key: key, GUID: page + strings.Repeat("a", maxPersistedFieldBytes-len(page)), FirstSeen: start}
 	if kept, _ := pruneJournalFeed([]journalItem{full}); len(kept) != 1 {
 		t.Error("the decode dropped a row whose GUID fills the cap and has no twin")
+	}
+}
+
+// TestARenderAdmitsAnOccurrenceOnlyOnceItsFieldsFit: a render reports one
+// outcome by one precedence rule. An occurrence whose page URL is over the
+// cap spends no read, and its release is unresolvable, never deferred, even
+// with no reads to spend; an occurrence whose title is approved but over the
+// cap makes the release unresolvable even beside a sibling whose title is
+// refused, on the new path and the carry path.
+func TestARenderAdmitsAnOccurrenceOnlyOnceItsFieldsFit(t *testing.T) {
+	const key = "nyaa:9"
+	page := "https://nyaa.si/view/9"
+	refused := seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{{
+		Tracker: "Nyaa", URL: page, Files: []seadex.File{{Length: 1 << 30, Name: "Show - S01E01v2.mkv"}},
+	}}}
+	film := seadex.Entry{AniListID: 2, Torrents: []seadex.Torrent{{
+		Tracker: "Nyaa", URL: page, ReleaseGroup: "G", Files: []seadex.File{{Length: 1 << 30, Name: "Film (1080p) [G].mkv"}},
+	}}}
+	info := func(alID int) EntryInfo {
+		if alID == film.AniListID {
+			return EntryInfo{Title: strings.Repeat("F", maxPersistedFieldBytes), Kind: KindMovie}
+		}
+		return deferralInfo(alID)
+	}
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	const written = "indexer feed snapshot written"
+	passLine := func(rec *capture.Recorder) []string {
+		var out []string
+		for _, attr := range []capture.AttrName{"skipped_unresolvable", "releases_held", "releases_deferred"} {
+			out = append(out, strings.Join(rec.AttrValuesExact(written, attr), ","))
+		}
+		return out
+	}
+	t.Run("an over-cap page URL spends no read", func(t *testing.T) {
+		tor := deferralTorrent()
+		tor.URL = "https://nyaa.si/view/11?" + strings.Repeat("a", maxPersistedFieldBytes)
+		entries := []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{tor}}}
+		c := newTitleCheck(t.Context(), testReads)
+		w := newTestWriter(filepath.Join(t.TempDir(), "feed.json"), "", false)
+		refs := []curatedRef{{entry: &entries[0], torrent: &entries[0].Torrents[0]}}
+		if rendered := w.renderJournalItem(c, "nyaa:11", refs, nil, deferralInfo, nil); rendered.outcome != renderUnresolvable || c.reads+c.skipped != 0 {
+			t.Errorf("render outcome %v after %d reads and %d skipped, want unresolvable after none", rendered.outcome, c.reads, c.skipped)
+		}
+		path := filepath.Join(t.TempDir(), "feed.json")
+		seedEmptyFeed(t, path)
+		log, rec := capture.New()
+		rebuildWith(t, newLoggedTestWriter(path, log), noReads, start, entries, deferralInfo, QuickPass)
+		if got, want := passLine(rec), []string{"1", "0", "0"}; !slices.Equal(got, want) {
+			t.Errorf("with no reads, (unresolvable, held, deferred) = %v, want %v", got, want)
+		}
+	})
+	t.Run("a new release", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "feed.json")
+		seedEmptyFeed(t, path)
+		log, rec := capture.New()
+		rebuildWith(t, newLoggedTestWriter(path, log), testReads, start, []seadex.Entry{refused, film}, info, QuickPass)
+		if got, want := passLine(rec), []string{"1", "0", "0"}; !slices.Equal(got, want) {
+			t.Errorf("(unresolvable, held, deferred) = %v, want %v", got, want)
+		}
+		if snap := readSnapshotFile(t, path); len(snap.NyaaFeed) != 0 || snap.Published[key] {
+			t.Errorf("feed %d items, published %v, want none and the release unseen", len(snap.NyaaFeed), snap.Published)
+		}
+	})
+	t.Run("a carried release", func(t *testing.T) {
+		log, rec := capture.New()
+		entries := []seadex.Entry{refused, film}
+		pass := &journalPass{
+			w: newLoggedTestWriter(filepath.Join(t.TempDir(), "feed.json"), log), check: testCheck(t),
+			ev: newEvidence(entries, tagfilter.New(nil)), publish: map[string]bool{}, infoFor: info,
+			nonAired: func(int) bool { return false }, js: &journalStats{}, now: start,
+		}
+		old := journalItem{Key: key, GUID: page, Title: "Stored title", FirstSeen: start.Add(-time.Hour), TitlePolicy: titlePolicyVersion}
+		it, kept := pass.refreshCarriedItem(&old, pass.ev.cur[key])
+		causes := rec.AttrValuesExact("indexer journal item withheld: still curated but no longer renderable", "cause")
+		if !kept || it.TitlePolicy != 0 || it.Title != old.Title || pass.js.storedUnrenderable != 1 || !slices.Equal(causes, []string{"render-unresolvable"}) {
+			t.Errorf("(kept, policy, title, unrenderable, causes) = (%v, %d, %q, %d, %v), want withheld on its stored render, counted unrenderable",
+				kept, it.TitlePolicy, it.Title, pass.js.storedUnrenderable, causes)
+		}
+	})
+}
+
+// TestAStoredTwinGUIDMustDerive: the twin's GUID is never a fact of its
+// own. A snapshot whose stored twin GUID does not derive from the item's
+// GUID, or that stores a twin GUID with no twin title, loads with no twin,
+// and the feed serves the original alone; a derived pair loads unchanged.
+func TestAStoredTwinGUIDMustDerive(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "feed.json")
+	seedEmptyFeed(t, path)
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	rebuildWith(t, newTestWriter(path, "", false), testReads, start, []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{twinTorrent()}}}, twinInfo, QuickPass)
+	written, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read snapshot: %v", err)
+	}
+	it := journalItemForKey(t, decodedSnapshot(t, path).NyaaFeed, "nyaa:2133634")
+	if it.SonarrTitle == "" || it.SonarrGUID != twinGUID(it.GUID) {
+		t.Fatalf("decoded twin (%q, %q), want a twin with its derived GUID", it.SonarrTitle, it.SonarrGUID)
+	}
+	if got := len(served(t, path, requesterAny)); got != 2 {
+		t.Fatalf("a derived pair serves %d items, want the original and its twin", got)
+	}
+	for name, edit := range map[string]func(item map[string]any){
+		"another release's GUID": func(item map[string]any) { item["SonarrGUID"] = "https://nyaa.si/view/1#sonarr" },
+		"no twin title":          func(item map[string]any) { delete(item, "SonarrTitle") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := os.WriteFile(path, written, 0o600); err != nil {
+				t.Fatalf("restore snapshot: %v", err)
+			}
+			editFeedItems(t, path, edit)
+			loaded := journalItemForKey(t, decodedSnapshot(t, path).NyaaFeed, "nyaa:2133634")
+			if loaded.SonarrTitle != "" || loaded.SonarrGUID != "" {
+				t.Errorf("loaded twin (%q, %q), want none", loaded.SonarrTitle, loaded.SonarrGUID)
+			}
+			got := served(t, path, requesterAny)
+			if len(got) != 1 || got[0].GUID != it.GUID {
+				t.Errorf("serves %+v, want the original alone", got)
+			}
+		})
+	}
+}
+
+// decodedSnapshot is the snapshot at path as the decode both the writer and
+// the reader run reads it (decodeSnapshot).
+func decodedSnapshot(t *testing.T, path string) snapshot {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read snapshot: %v", err)
+	}
+	snap, _, reason, err := decodeSnapshot(raw)
+	if err != nil {
+		t.Fatalf("decodeSnapshot: %v (%s)", err, reason)
+	}
+	return snap
+}
+
+// editFeedItems rewrites every journal item of the snapshot at path with
+// edit, as a hand edit would.
+func editFeedItems(t *testing.T, path string, edit func(item map[string]any)) {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read snapshot: %v", err)
+	}
+	var snap map[string]any
+	if err := json.Unmarshal(raw, &snap); err != nil {
+		t.Fatalf("decode snapshot: %v", err)
+	}
+	for _, feed := range []string{"nyaa_feed", "ab_feed"} {
+		items, _ := snap[feed].([]any)
+		for _, it := range items {
+			edit(it.(map[string]any))
+		}
+	}
+	out, err := json.Marshal(snap)
+	if err != nil {
+		t.Fatalf("encode snapshot: %v", err)
+	}
+	if err := os.WriteFile(path, out, 0o600); err != nil {
+		t.Fatalf("write snapshot: %v", err)
 	}
 }
 

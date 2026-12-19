@@ -44,13 +44,14 @@ type item struct {
 	DownloadURL          string    `json:"DownloadURL"`
 	InfoHash             string    `json:"InfoHash"`
 	DownloadVolumeFactor string    `json:"DownloadVolumeFactor"`
-	// SonarrTitle and SonarrGUID are the twin's two facts, set on a release every
-	// holder twins identically (titleVote): the "<Series> SxxEyy <flags>" title
-	// Sonarr's parser can match, and the original GUID with a fragment. The
-	// render expands a stored item carrying them into a second wire item
-	// (sonarrTwin); nothing is journaled twice. Additive and omitempty,
-	// re-derived every pass, so an older binary drops them and nothing
-	// accumulates.
+	// SonarrTitle is the twin's title, set on a release every holder twins
+	// identically (titleVote): the "<Series> SxxEyy <flags>" title Sonarr's
+	// parser can match. SonarrGUID is not a fact of its own: setTwin writes it
+	// as the original GUID with a fragment (twinGUID), decode drops a twin
+	// whose stored GUID does not derive (twinDerived), and the render derives
+	// it again (twinItem). The render expands a stored item carrying a twin
+	// into a second wire item; nothing is journaled twice. Additive and
+	// omitempty, re-derived every pass, so nothing accumulates.
 	SonarrTitle string `json:"SonarrTitle,omitempty"`
 	SonarrGUID  string `json:"SonarrGUID,omitempty"`
 	Categories  []int  `json:"Categories"`

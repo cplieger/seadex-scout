@@ -75,8 +75,9 @@ const (
 )
 
 // validPersistedItem reports whether one feed item respects the shared persisted-item
-// limits: every string field under maxPersistedFieldBytes (a pass adds a twin only
-// where its GUID fits, settleItem), the category list under
+// limits: every string field under maxPersistedFieldBytes (a render admits an
+// occurrence only once every field it stores fits, its twin's included:
+// renderJournalItem), the category list under
 // maxPersistedCategories, and the non-negative numeric domain both producers guarantee
 // (toItem clamps size/seeders/leechers to >= 0; payload.TotalSize returns 0 on
 // negative/overflowing sums), so a hand-edited or corrupted snapshot with a negative

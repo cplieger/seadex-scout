@@ -22,13 +22,34 @@ import (
 const twinFragment = "sonarr"
 
 // twinGUID derives the Sonarr item's GUID from the original's: the one home of the
-// fragment rule, used by the journal write and derived again at search render
-// time from the Prowlarr GUID. Empty for an empty GUID.
+// fragment rule, used by the journal write (setTwin), its decode
+// (normalizeSnapshotItems) and both twin renders (twinItem). Empty for an
+// empty GUID.
 func twinGUID(guid string) string {
 	if guid == "" {
 		return ""
 	}
 	return guid + "#" + twinFragment
+}
+
+// setTwin gives it the twin titled name, none for "", with the twin's GUID
+// derived from its own: the one writer of the pair, so the stored twin GUID
+// is never a fact of its own.
+func (it *item) setTwin(name string) {
+	it.SonarrTitle, it.SonarrGUID = name, ""
+	if name != "" {
+		it.SonarrGUID = twinGUID(it.GUID)
+	}
+}
+
+// twinDerived reports whether it's twin is one setTwin wrote: none, or a
+// title with the GUID derived from the item's own. A stored pair that does
+// not derive is one no producer wrote, and decode drops the twin.
+func (it *item) twinDerived() bool {
+	if it.SonarrTitle == "" {
+		return it.SonarrGUID == ""
+	}
+	return it.GUID != "" && it.SonarrGUID == twinGUID(it.GUID)
 }
 
 func isTwinGUID(guid string) bool { return strings.HasSuffix(guid, "#"+twinFragment) }
@@ -121,32 +142,22 @@ func holdsOnlyTheEntry(t *seadex.Torrent, info *EntryInfo, runLen int) bool {
 	return files == entry || files == runLen
 }
 
-// sonarrTwin expands a stored item carrying a Sonarr title into the second wire
-// item the RSS render serves: a copy under the twin's title and GUID, Anime only
-// (the category the series' Sonarr subscribes to), with the two twin fields
-// blank so the copy is not itself expandable. Everything else - the tvdb id (the
-// same series id), size, download URL, info hash, marker, peers, dates - is
-// inherited, which is what lets Sonarr's quality parser read it.
-func sonarrTwin(orig *item) item {
-	twin := *orig
-	twin.Title = orig.SonarrTitle
-	twin.GUID = orig.SonarrGUID
-	twin.Categories = []int{catAnime}
-	twin.SonarrTitle, twin.SonarrGUID = "", ""
-	return twin
-}
-
-// searchTwin is sonarrTwin's search-side counterpart for a proxied Prowlarr
-// result whose owners agree on a twin title: a copy under that title, Anime only,
-// with the twin GUID derived from the result's own identity at render time (a
-// Prowlarr GUID is Prowlarr's, so nothing stored can carry it). The original
-// keeps Prowlarr's own categories; the Movies-only fold is the app's and does not
-// apply to a tracker's.
-func searchTwin(orig *item, title string) item {
+// twinItem is the second wire item both renders serve beside an original
+// titled title: the RSS feed's for a stored item carrying a Sonarr title, and
+// search's for a proxied Prowlarr result whose owners agree on one. It is a
+// copy under the twin's title and a GUID derived from the original's identity
+// at render time, Anime only (the category the series' Sonarr subscribes to),
+// with the two twin fields blank so the copy is not itself expandable.
+// Everything else - the tvdb id (the same series id), size, download URL,
+// info hash, marker, peers, dates - is inherited, which is what lets Sonarr's
+// quality parser read it. A search original keeps Prowlarr's own categories;
+// the Movies-only fold is the app's and does not apply to a tracker's.
+func twinItem(orig *item, title string) item {
 	twin := *orig
 	twin.Title = title
 	twin.GUID = twinGUID(orig.guid())
 	twin.Categories = []int{catAnime}
+	twin.SonarrTitle, twin.SonarrGUID = "", ""
 	return twin
 }
 

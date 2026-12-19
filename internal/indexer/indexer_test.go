@@ -286,9 +286,8 @@ func TestMarkAndDedupeRejectsConflictingIdentity(t *testing.T) {
 // curated tracker key must be rejected even when both signals carry the same
 // best/alt marker, because byPair records only same-torrent hash/key
 // combinations. A hash-only Nyaa item still matches without a pair, and a
-// legacy snapshot (nil byPair, persisted before the relation existed) fails
-// closed for dual-signal items - the relation cannot be proven - while
-// single-signal matching keeps working until the next snapshot rebuild.
+// nil byPair (no observed pair to prove one with) fails closed for
+// dual-signal items while single-signal matching keeps working.
 func TestMarkAndDedupeRejectsCrossTorrentPair(t *testing.T) {
 	hashA := "abcdef1234567890abcdef1234567890abcdef12"
 	hashB := "0123456789012345678901234567890123456789"
@@ -300,12 +299,10 @@ func TestMarkAndDedupeRejectsCrossTorrentPair(t *testing.T) {
 			pairKey(hashB, "nyaa:200"): true,
 		},
 	}
-	// A legacy snapshot (nil byPair, persisted before the relation existed)
-	// cannot PROVE any hash/key co-membership, so a dual-signal item fails
-	// closed - even a genuinely same-torrent pair - until the next cycle
-	// rewrites the snapshot with the relation; single-signal matching keeps
-	// working through the upgrade window.
-	legacy := &curation{byHash: set.byHash, byKey: set.byKey}
+	// A nil byPair cannot PROVE any hash/key co-membership, so a dual-signal
+	// item fails closed - even a genuinely same-torrent pair - while
+	// single-signal matching keeps working.
+	noPairs := &curation{byHash: set.byHash, byKey: set.byKey}
 
 	matching := []item{{
 		Title: "hash and key from one torrent", InfoHash: hashA,
@@ -337,16 +334,16 @@ func TestMarkAndDedupeRejectsCrossTorrentPair(t *testing.T) {
 			"a hash-only Nyaa item needs no pair",
 		},
 		{
-			"legacy snapshot rejects cross-torrent pair", crossWired, legacy, 0,
-			"a legacy nil-byPair snapshot must reject an unprovable dual-signal pair",
+			"nil byPair rejects cross-torrent pair", crossWired, noPairs, 0,
+			"a nil byPair must reject an unprovable dual-signal pair",
 		},
 		{
-			"legacy snapshot rejects same-torrent pair", matching, legacy, 0,
+			"nil byPair rejects same-torrent pair", matching, noPairs, 0,
 			"even a same-torrent pair is unprovable against a nil byPair",
 		},
 		{
-			"legacy snapshot keeps single-signal matching", hashOnly, legacy, 1,
-			"single-signal matching survives a legacy nil-byPair snapshot",
+			"nil byPair keeps single-signal matching", hashOnly, noPairs, 1,
+			"single-signal matching survives a nil byPair",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

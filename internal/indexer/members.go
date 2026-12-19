@@ -79,8 +79,9 @@ type ownedRelease struct {
 	// for agreement alone. At rest for the same reason TvdbID is: the search
 	// render reads it here. Re-derived every pass, so nothing accumulates.
 	SonarrTitle string `json:"sonarr_title,omitempty"`
-	// Title is the title the search render serves in place of a tracker title
-	// Sonarr cannot place (titleCheck.swapTitle), "" when THIS owner has none to give.
+	// Title is the title a search serves, if it serves this owner's original,
+	// in place of a tracker title Sonarr cannot place (titleCheck.swapTitle),
+	// "" when THIS owner has none to give.
 	// Re-derived every pass, so nothing accumulates.
 	Title string `json:"title,omitempty"`
 	// TwinSeries, URL, Size, TwinFirst and TwinLast are set beside a special's
@@ -112,9 +113,10 @@ type ownedRelease struct {
 	// not finish on the pass that wrote the record, or no check of this build
 	// decided it (dropUnapprovedTitles). The record then casts an unresolved
 	// vote in the twin vote of each identity signal it holds
-	// (titleVote.addUndecided); how the whole vote settles, and so what Sonarr
-	// is offered, is curationVerdict's (a veto by another holder still settles
-	// it). Re-derived every pass, so nothing accumulates.
+	// (titleVote.addUndecided). The vote settles over every holder
+	// (titleVote.settle: a veto by another holder still settles it), and
+	// lookup routes on what it settled to. Re-derived every pass, so nothing
+	// accumulates.
 	TwinUndecided bool `json:"twin_undecided,omitempty"`
 }
 
@@ -165,7 +167,8 @@ func ownerKey(alID int) string { return strconv.Itoa(alID) }
 // owner-keyed ownership fact, so they can never drift from it or be tampered
 // with independently. Every fold is recomputed from every owner's vote rather
 // than accumulated, which makes a best-to-alt demotion expressible and puts
-// holders-agree on the tvdb id here. byPair is always allocated, never absent.
+// holders-agree on the tvdb id here. byPair is always allocated and derived
+// from the owner records, never persisted.
 // A catalogue row takes its info hash from every record of its tracker key,
 // catalogued or not (keyHash), and its other fields from the record of the
 // lowest AniList id (addTwin), so neither follows map order.
@@ -209,9 +212,9 @@ func (c *curation) settleTwinRows(hashes map[string]keyHash) {
 	}
 }
 
-// keyHash is the info hash the records of one tracker key carry: the one
-// hash they all name, or split when they name two, since one lookup cannot
-// reach both hashes' holders.
+// keyHash is the info hash the records of one tracker key carry: the only
+// non-empty hash they report (a record with no hash names none), or split
+// when they report two, since one lookup cannot reach both hashes' holders.
 type keyHash struct {
 	hash  string
 	split bool

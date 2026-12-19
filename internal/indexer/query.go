@@ -34,10 +34,11 @@ const (
 // curation is the set of SeaDex-tracked releases, keyed by info hash and by
 // tracker key, each mapping to what every owner of that signal agreed on. byPair
 // records which hash/key combinations were observed on the SAME SeaDex torrent, so
-// lookup can prove an item's two identity signals name one release. A nil byPair
-// is a legacy snapshot; lookup then FAILS CLOSED for items carrying both signals
-// while single-signal matching keeps working. twins is the twin catalogue a
-// special search is answered from, keyed by seriesQueryKey.
+// lookup can prove an item's two identity signals name one release; it is derived
+// from the owner records (projectCuration), never persisted. A pair it does not
+// hold, a nil byPair included, is missing proof: lookup FAILS CLOSED for an item
+// carrying both signals, while an item with one signal needs no pair. twins is the
+// twin catalogue a special search is answered from, keyed by seriesQueryKey.
 type curation struct {
 	byHash map[string]curatedSignal
 	byKey  map[string]curatedSignal
@@ -145,7 +146,7 @@ func (c *curation) lookup(scope, hash, infoURL, guid string) curationVerdict {
 	if scope == upstreamAB && key == "" {
 		return curationVerdict{conflict: match.matched}
 	}
-	// Both signals present and individually curated: the persisted pair
+	// Both signals present and individually curated: the observed pair
 	// relation must prove they belong to one release.
 	if !c.acceptsObservedPair(curatedHash, key) {
 		return curationVerdict{conflict: match.matched}
@@ -462,7 +463,7 @@ func (ix *Indexer) feedFor(scope string, class requester) []item {
 			items = append(items, feed[i].item)
 		}
 		if twin {
-			items = append(items, sonarrTwin(&feed[i].item))
+			items = append(items, twinItem(&feed[i].item, feed[i].SonarrTitle))
 		}
 	}
 	return items
@@ -677,7 +678,7 @@ func (m *marking) mark(r *item) {
 		m.out = append(m.out, it)
 	}
 	if twin {
-		m.out = append(m.out, searchTwin(&it, verdict.sonarrTitle))
+		m.out = append(m.out, twinItem(&it, verdict.sonarrTitle))
 	}
 }
 
