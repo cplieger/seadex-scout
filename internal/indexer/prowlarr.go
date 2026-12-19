@@ -2,20 +2,16 @@ package indexer
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
 
-	"github.com/cplieger/httpx/v5"
-	"github.com/cplieger/runesafe/v3"
+	"github.com/cplieger/go/httpclient"
 	"github.com/cplieger/seadex-scout/internal/appinfo"
-	"github.com/cplieger/seadex-scout/internal/credname"
 	"github.com/cplieger/seadex-scout/internal/displaylink"
 	"github.com/cplieger/urlform"
 )
@@ -25,14 +21,13 @@ const (
 	upstreamMaxAttempts = 3
 	// upstreamMaxBytes bounds a single Torznab response before decode.
 	upstreamMaxBytes = 8 << 20
-	// minEmbeddedSecretLen is the length from which a query VALUE on the configured
-	// feed URL is treated as a credential by upstreamSecrets even though its parameter
-	// NAME says nothing about credentials.
-	minEmbeddedSecretLen = 16
+	// slowUpstreamResponse is how long a successful attempt may take before it
+	// is logged as slow.
+	slowUpstreamResponse = 10 * time.Second
 )
 
-// upstreamAttemptTimeout bounds ONE Prowlarr Torznab attempt: search passes it to the
-// retry loop (httpx.WithAttemptTimeout), so the package enforces its own retry
+// upstreamAttemptTimeout bounds ONE Prowlarr Torznab attempt: fetch passes it to the
+// retry loop (httpclient.WithAttemptTimeout), so the package enforces its own retry
 // arithmetic instead of relying on the composition root to wire an http.Client.Timeout
 // that matches.
 var upstreamAttemptTimeout = 60 * time.Second
@@ -43,6 +38,12 @@ var upstreamAttemptTimeout = 60 * time.Second
 // (TestMain shortens it, exactly as it does the harvest's politeness gap).
 // Production reads the unchanged one-second value.
 var upstreamBaseDelay = time.Second
+
+// upstreamRateLimitWait bounds the wait before a 429 is retried, a Retry-After
+// included: on the request path an arr's search timeout is running, and the
+// harvest shares the cap because Prowlarr answers its 429s itself and an
+// exhausted one latches the scope.
+const upstreamRateLimitWait = 5 * time.Second
 
 // upstream is one Prowlarr per-indexer Torznab endpoint (Nyaa or AnimeBytes).
 // The feed proxies these to source real release data (title, seeders, size,
@@ -70,20 +71,26 @@ func newUpstream(client *http.Client, log *slog.Logger, name, feed, apiKey strin
 }
 
 // search queries the Torznab endpoint with the forwarded params and returns the
-// parsed items. The Prowlarr API key is sent as the X-Api-Key header (not a
-// query param), so it never appears in a logged request URL. It returns the
-// filtered items plus the RAW parsed-item count of the response (before
-// filterDownloadURLs), so the request log line's upstream_fetched reports what
-// the upstream actually returned, not what survived the origin
-// filter.
-func (u *upstream) search(ctx context.Context, params url.Values) ([]item, int, error) {
+// items that pass filterDownloadURLs' origin check.
+func (u *upstream) search(ctx context.Context, params url.Values) ([]item, error) {
+	items, feedURL, err := u.fetch(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+	return u.filterDownloadURLs(items, feedURL), nil
+}
+
+// requestURL returns the Torznab request URL for params on the configured feed.
+// The Prowlarr API key is sent as the X-Api-Key header (not a query param), so
+// it never appears in a logged request URL.
+func (u *upstream) requestURL(params url.Values) (*url.URL, error) {
 	parsed, err := url.Parse(u.feed)
 	if err != nil {
 		// Deliberately NOT wrapped: a *url.Error echoes the raw configured URL, which
 		// may carry a username-only userinfo token (validateHTTPURL accepts one), and
-		// this error reaches httpx.Do's retry logger - the same redaction stance the
+		// this error reaches the callers' warnings - the same redaction stance the
 		// StatusError path below applies (CWE-532).
-		return nil, 0, errors.New("invalid upstream feed URL")
+		return nil, errors.New("invalid upstream feed URL")
 	}
 	// Merge the Torznab params into RawQuery component-wise: appending to the
 	// raw string would land them after any fragment on the configured
@@ -94,256 +101,211 @@ func (u *upstream) search(ctx context.Context, params url.Values) ([]item, int, 
 		}
 		parsed.RawQuery += enc
 	}
+	return parsed, nil
+}
+
+// fetch sends one Torznab query with the retry policy and returns the parsed
+// items BEFORE filterDownloadURLs, with the request URL whose origin that filter
+// checks them against.
+func (u *upstream) fetch(ctx context.Context, params url.Values) ([]item, *url.URL, error) {
+	parsed, err := u.requestURL(params)
+	if err != nil {
+		return nil, nil, err
+	}
 	reqURL := parsed.String()
 
-	items, err := httpx.Do(ctx,
+	items, err := httpclient.Do(ctx,
 		func(ctx context.Context) ([]item, error) {
 			return u.fetchAndParse(ctx, reqURL)
 		},
-		httpx.WithMaxAttempts(upstreamMaxAttempts),
-		httpx.WithBaseDelay(upstreamBaseDelay),
-		httpx.WithLabel("torznab "+u.name),
-		// Route the retry loop's own Debug lines through the upstream's
-		// component logger so they carry component=indexer instead of
-		// falling through to slog.Default().
-		httpx.WithLogger(u.log),
-		// Demote httpx's terminal "retries exhausted" line to Debug. BOTH callers of
-		// search publish their own WARN for the same failed query with strictly more
-		// context - the harvest names the show, the query shape and the page and drives
-		// its latch state (classifyHarvestError), the request path names the upstream
-		// (query.go's fetchRaw) - so leaving httpx's verdict at Warn produced two
-		// terminal WARNs per failure, six per three-show homogeneous malformed run, and
-		// doubled the Loki volume of exactly the incident the once-per-onset cadence
-		// exists to keep readable.
-		httpx.WithExhaustedLevel(slog.LevelDebug),
-		// The per-attempt bound is the loop's, not a context this callback derives:
-		// WithAttemptTimeout installs it AND marks its expiry retryable
-		// (httpx.AttemptTimeout), which IsTransient consults ahead of its
-		// caller-context rejection.
-		httpx.WithAttemptTimeout(upstreamAttemptTimeout))
+		httpclient.WithMaxAttempts(upstreamMaxAttempts),
+		httpclient.WithBaseDelay(upstreamBaseDelay),
+		httpclient.WithLabel("torznab "+u.name),
+		// Without it the loop's Debug lines miss component=indexer.
+		httpclient.WithLogger(u.log),
+		// The callers (classifyHarvestError, fetchRaw) log a failed query with more
+		// context, so the loop's own terminal WARN would double it.
+		httpclient.WithExhaustedLevel(slog.LevelDebug),
+		// The loop's bound, not a callback context: only the loop marks the expiry
+		// of its own bound retryable.
+		httpclient.WithAttemptTimeout(upstreamAttemptTimeout),
+		// httpclient.IsTransient never retries a 429, whatever wraps it, so a
+		// rate limit is retried here. The wait is capped well below
+		// RetryAfterCap because an arr's Torznab search is waiting on this call.
+		httpclient.WithRateLimitRetry(upstreamRateLimitWait))
 	if err != nil {
-		return nil, 0, err
+		return nil, nil, err
 	}
-	return u.filterDownloadURLs(items, parsed), len(items), nil
+	return items, parsed, nil
+}
+
+// fetchOnce is fetch with no retry and no per-attempt timeout of its own: one
+// attempt, bounded by ctx and the client.
+func (u *upstream) fetchOnce(ctx context.Context, params url.Values) ([]item, error) {
+	parsed, err := u.requestURL(params)
+	if err != nil {
+		return nil, err
+	}
+	return u.fetchAndParse(ctx, parsed.String())
 }
 
 // fetchAndParse performs ONE search attempt: a single bounded HTTP fetch followed by
 // the Torznab decode.
 func (u *upstream) fetchAndParse(ctx context.Context, reqURL string) ([]item, error) {
+	sent := time.Now()
 	// GetBytes owns the one-attempt HTTP mechanics: request construction, header
 	// injection, transport-error reduction, non-2xx drain + *StatusError, the
 	// Retry-After parse, and the bounded body read.
-	body, err := httpx.GetBytes(ctx, u.http, reqURL,
-		httpx.WithMaxAttempts(1),
-		httpx.WithHeaders(u.setHeaders),
-		httpx.WithMaxBodyBytes(upstreamMaxBytes),
-		httpx.WithLogger(u.log))
+	body, err := httpclient.GetBytes(ctx, u.http, reqURL,
+		httpclient.WithMaxAttempts(1),
+		httpclient.WithHeaders(u.setHeaders),
+		httpclient.WithMaxBodyBytes(upstreamMaxBytes),
+		// Its lines print the request URL with the query's parameter names, and a
+		// credential can ride the configured feed URL as one. The slow-response
+		// line below and the callers' failure lines take their place.
+		httpclient.WithLogger(discardLogger))
 	if err != nil {
 		return nil, attemptError(err)
 	}
+	if took := time.Since(sent); took > slowUpstreamResponse {
+		u.log.Warn("slow upstream response", "upstream", u.name, "duration", took.Round(time.Millisecond))
+	}
+	if ctx.Err() != nil {
+		// A body that arrived as ctx ended is not decoded: decoding up to
+		// upstreamMaxBytes would outlast the caller's deadline.
+		return nil, ctx.Err()
+	}
 	items, err := parseTorznab(body)
 	if err != nil {
-		return nil, u.classifyParseError(err)
+		return nil, parseFailure(err)
 	}
 	return items, nil
 }
 
-// attemptError maps a GetBytes failure onto the retry taxonomy the enclosing
-// Do reads. GetBytes runs with WithMaxAttempts(1), so its every failure exit
-// arrives here and this function alone decides whether the search spends
-// another of its upstreamMaxAttempts.
+// discardLogger is given to a library call whose own log lines could carry a
+// credential.
+var discardLogger = slog.New(slog.DiscardHandler)
+
+// attemptError is the HTTP boundary: a GetBytes failure becomes an
+// upstreamError here, with the library's retry verdict and Retry-After hint.
+// GetBytes runs with WithMaxAttempts(1), so the enclosing Do decides from them
+// whether the search spends another of its upstreamMaxAttempts, and a 429 is
+// left to search's rate-limit option. Of the failure itself the cause keeps only
+// what the retry loop and the callers match: the status rebuilt from its code and
+// Retry-After (the library's renders the request URL), the size error, or the
+// context error. A transport error's own text can quote the response, so it is
+// dropped.
 func attemptError(err error) error {
-	if statusErr, ok := errors.AsType[*httpx.StatusError](err); ok {
-		// httpx.IsRetryableStatus is the SAME rule GetBytes's own attempt
-		// function applies, not a restatement of it, so this caller's verdict
-		// and the door's cannot disagree - which is why the library exports it
-		// for exactly this WithMaxAttempts(1)-under-an-outer-Do composition.
-		if !httpx.IsRetryableStatus(statusErr.Code) {
-			return statusErr
-		}
-		// Unwrap to the status itself: GetBytes's "retries exhausted after 0s"
-		// prefix is noise for a budget the app deliberately set to one attempt.
-		return &transientUpstreamError{err: statusErr, retryAfter: retryAfterHint(err)}
+	f := &upstreamError{transient: httpclient.IsTransient(err), retryAfter: retryAfterHint(err)}
+	if statusErr, ok := errors.AsType[*httpclient.StatusError](err); ok {
+		f.reason = statusReason(statusErr.Code, f.transient)
+		f.cause = &httpclient.StatusError{Code: statusErr.Code, RetryAfter: statusErr.RetryAfter}
+		return f
 	}
-	// A per-attempt deadline is NOT classified here: the enclosing Do installed the
-	// bound (WithAttemptTimeout) and marks its expiry, which is the only place that can
-	// tell the attempt's deadline from the caller's.
-	return httpx.LogSafeError(err)
+	tooLarge, isTooLarge := errors.AsType[*httpclient.ResponseTooLargeError](err)
+	switch {
+	case isTooLarge:
+		// GetBytes reads the body only after its status check admitted a 2xx, so an
+		// over-cap body is the read failure of a SUCCESSFUL response, scoped to the
+		// one result set that came back too large like a garbled one.
+		f.reason, f.cause = failureMalformed, tooLarge
+	case errors.Is(err, context.Canceled):
+		f.reason, f.cause = failureOther, context.Canceled
+	case errors.Is(err, context.DeadlineExceeded):
+		// The enclosing Do marks the expiry of its own per-attempt bound by this
+		// match, and stops on the caller's own deadline itself.
+		f.reason, f.cause = failureTimeout, deadlineError{}
+	case httpclient.CauseOf(err) == httpclient.CauseTimeout:
+		f.reason = failureTimeout
+	case f.transient:
+		f.reason = failureUnavailable
+	default:
+		f.reason = failureOther
+	}
+	return f
+}
+
+// deadlineError is the cause of an attempt a deadline ended. It matches
+// context.DeadlineExceeded without being it, as net/http's own timeouts do, so the
+// retry loop reads it as no caller's deadline and the boundary's verdict decides.
+type deadlineError struct{}
+
+func (deadlineError) Error() string        { return "deadline exceeded" }
+func (deadlineError) Is(target error) bool { return target == context.DeadlineExceeded }
+
+// statusReason names an upstream HTTP status. 401 and 403 are a Prowlarr key or
+// tracker account the operator must fix; 400, 414 and 422 refuse one query, not
+// the upstream; the rest are named by whether the library retries them.
+func statusReason(code int, transient bool) string {
+	switch code {
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return failureCredentials
+	case http.StatusBadRequest, http.StatusRequestURITooLong, http.StatusUnprocessableEntity:
+		return failureRequest
+	case http.StatusTooManyRequests:
+		return failureRateLimited
+	}
+	if transient {
+		return failureUnavailable
+	}
+	return failureStatus
 }
 
 // retryAfterHint returns the capped Retry-After an upstream asked for, or zero
 // when it named none. The hint rides the error chain as an
-// httpx.RetryAfterHint implementer (GetBytes attaches it to the exhaustion
-// error), and it is already bounded by httpx.RetryAfterCap at the parse, so it
+// httpclient.RetryAfterHint implementer (GetBytes attaches it to the exhaustion
+// error), and it is already bounded by httpclient.RetryAfterCap at the parse, so it
 // satisfies the interface's pre-capped contract on the way back out.
 func retryAfterHint(err error) time.Duration {
-	if h, ok := errors.AsType[httpx.RetryAfterHint](err); ok {
+	if h, ok := errors.AsType[httpclient.RetryAfterHint](err); ok {
 		return h.RetryAfterHint()
 	}
 	return 0
 }
 
-// upstreamSecrets returns every credential the app TRANSMITS to this upstream and must
-// therefore keep out of an error message or log line (CWE-532): the X-Api-Key header
-// value, plus any credential embedded in the CONFIGURED feed URL.
-func (u *upstream) upstreamSecrets() []string {
-	secrets := []string{u.apiKey}
-	parsed, err := url.Parse(u.feed)
-	if err != nil {
-		return withQuotedForms(secrets)
+// parseFailure is the decode boundary: a parseTorznab failure becomes an
+// upstreamError here. A Torznab <error> document is a deliberate upstream
+// answer, decided by its code: the Newznab bands 100-199 (credentials, account)
+// and 200-299 (missing or invalid parameters) stay wrong on every attempt until
+// the operator or the request changes, so they are not retried, and any other
+// code is. Any other failure is a malformed successful body, retried, and scoped
+// to the one result set that would not parse.
+func parseFailure(err error) error {
+	doc, ok := errors.AsType[*upstreamDocError](err)
+	switch {
+	case !ok:
+		return &upstreamError{reason: failureMalformed, transient: true}
+	case doc.code >= 100 && doc.code < 200:
+		return &upstreamError{reason: failureCredentials}
+	case doc.code >= 200 && doc.code < 300:
+		return &upstreamError{reason: failureRequest}
 	}
-	if parsed.User != nil {
-		secrets = append(secrets, userinfoSecrets(parsed.User)...)
-	}
-	for _, pair := range strings.FieldsFunc(parsed.RawQuery, isRawQuerySeparator) {
-		name, value, hasValue := strings.Cut(pair, "=")
-		if !hasValue {
-			// A pair with no '=' carries no name/value split at all: the whole
-			// token is what rides the outgoing request, so treat it as an
-			// UNLABELLED value (credentialParamName has no name to judge, so the
-			// minEmbeddedSecretLen floor alone decides - a structural flag like
-			// "?rss" stays out, a bare token does not).
-			name, value = "", name
-		}
-		if value == "" {
-			continue
-		}
-		if !credentialParamName(name) && len(value) < minEmbeddedSecretLen {
-			continue
-		}
-		secrets = append(secrets, value)
-		if decoded, err := url.QueryUnescape(value); err == nil && decoded != value {
-			secrets = append(secrets, decoded)
-		}
-	}
-	return withQuotedForms(secrets)
+	return &upstreamError{reason: failureTorznab, transient: true}
 }
 
-// withQuotedForms adds each secret's strconv.Quote escaping where it differs from
-// the secret: a generic decode error quotes the reflected value (strconv.NumError).
-func withQuotedForms(secrets []string) []string {
-	for _, secret := range secrets {
-		if q := strconv.Quote(secret); q[1:len(q)-1] != secret {
-			secrets = append(secrets, q[1:len(q)-1])
-		}
-	}
-	return secrets
+// upstreamError is a failed upstream attempt, built only at the HTTP boundary
+// (attemptError) and the decode boundary (parseFailure). It renders its reason
+// alone, from failureClass's vocabulary, and nothing the upstream sent, its
+// numbers included: an error document, a body, a status line or a transport
+// error can echo the search or a credential. The retry loop reads transient and
+// retryAfter (IsTransient, RetryAfterHint); cause is what errors.Is and errors.As
+// match (attemptError names it).
+type upstreamError struct {
+	cause      error
+	reason     string
+	retryAfter time.Duration
+	transient  bool
 }
 
-// userinfoSecrets returns every wire representation of a credential embedded in the
-// configured feed URL's userinfo.
-func userinfoSecrets(user *url.Userinfo) []string {
-	username := user.Username()
-	password, _ := user.Password()
-	token := base64.StdEncoding.EncodeToString([]byte(username + ":" + password))
-	return []string{username, password, "Basic " + token, token}
-}
-
-// isRawQuerySeparator reports whether r separates two raw query pairs. ';' is
-// included because config's own credential scan treats it as a separator
-// (urlform.RawQueryNames): net/url discards such a pair wholesale while the raw
-// query - credential and all - still rides the outgoing request.
-func isRawQuerySeparator(r rune) bool {
-	return r == '&' || r == ';'
-}
-
-// credentialParamName reports whether a query-parameter name (possibly
-// percent-encoded) names a credential, so its value is a secret regardless of
-// length. The name vocabulary is internal/credname's - the same leaf
-// internal/config's operator warning reads its exact-match list from - and this
-// consumer takes the deliberately BROADER ContainsWord policy over it: a name
-// config adds later is already covered here rather than silently unredacted.
-func credentialParamName(name string) bool {
-	decoded, err := url.QueryUnescape(name)
-	if err != nil {
-		decoded = name
-	}
-	return credname.ContainsWord(decoded)
-}
-
-// classifyParseError maps a parseTorznab failure onto the retry taxonomy. Every
-// redaction caps at upstreamTextMaxBytes with the marker counted inside it, so
-// upstreamDocError.Error()'s own sanitize pass is a no-op on its output.
-func (u *upstream) classifyParseError(err error) error {
-	secrets := u.upstreamSecrets()
-	if docErr, ok := errors.AsType[*upstreamDocError](err); ok {
-		// The document's code/description are attacker-influenced text and the request
-		// carried the Prowlarr API key: a compromised upstream could reflect the key
-		// into the error message, which httpx.Do's retry logger and the harvest WARN
-		// would then expand into the log stream (CWE-532).
-		terminal := terminalTorznabCode(docErr.codeNum)
-		docErr.code, _ = runesafe.RedactSingleLineCapped(docErr.code, upstreamTextMaxBytes, "...", secrets...)
-		docErr.description, _ = runesafe.RedactSingleLineCapped(docErr.description, upstreamTextMaxBytes, "...", secrets...)
-		if terminal {
-			return docErr
-		}
-		return &transientUpstreamError{err: err}
-	}
-	if limitErr, ok := errors.AsType[*torznabLimitError](err); ok {
-		// App-controlled message; keep it verbatim.
-		return &transientUpstreamError{err: limitErr, malformedBody: true}
-	}
-	// A generic decode failure can echo attacker-controlled body text verbatim
-	// (encoding/xml returns raw strconv errors quoting the full unparsed <size>/length
-	// value, up to the wire cap upstreamMaxBytes), and the request carried the Prowlarr
-	// API key: redact any reflection of the key before the error reaches httpx.Do's
-	// retry logger or fetchRaw's WARN - the same emit-boundary policy the
-	// upstreamDocError path applies.
-	msg, _ := runesafe.RedactSingleLineCapped(err.Error(), upstreamTextMaxBytes, "...", secrets...)
-	return &transientUpstreamError{err: errors.New(msg), malformedBody: true}
-}
-
-// terminalTorznabCode reports whether a Torznab <error> document's parsed code
-// (upstreamDocError.codeNum, -1 for non-numeric) names a deterministic failure a retry
-// cannot recover: the Newznab error ranges 100-199 (incorrect credentials, account
-// problems) and 200-299 (missing or invalid request parameters) stay wrong on every
-// attempt until the operator fixes configuration, so retrying only multiplies upstream
-// load and warning noise while delaying the error.
-func terminalTorznabCode(n int) bool {
-	return n >= 100 && n < 300
-}
-
-// transientUpstreamError marks an upstream failure retryable for
-// httpx.Do (via the httpx.Transient interface): a retryable
-// status or a malformed successful body, neither of which IsTransient
-// classifies on its own. retryAfter, when positive, is the upstream's parsed
-// and capped Retry-After (httpx parses it, so it can never exceed
-// httpx.RetryAfterCap), exposed through RetryAfterHint so Do
-// waits the upstream-requested delay instead of its jittered backoff.
-type transientUpstreamError struct {
-	err           error
-	retryAfter    time.Duration
-	malformedBody bool
-}
-
-func (e *transientUpstreamError) Error() string                 { return e.err.Error() }
-func (e *transientUpstreamError) Unwrap() error                 { return e.err }
-func (*transientUpstreamError) IsTransient() bool               { return true }
-func (e *transientUpstreamError) RetryAfterHint() time.Duration { return e.retryAfter }
+func (e *upstreamError) Error() string                 { return "upstream: " + e.reason }
+func (e *upstreamError) Unwrap() error                 { return e.cause }
+func (e *upstreamError) IsTransient() bool             { return e.transient }
+func (e *upstreamError) RetryAfterHint() time.Duration { return e.retryAfter }
 
 var (
-	_ httpx.Transient      = (*transientUpstreamError)(nil)
-	_ httpx.RetryAfterHint = (*transientUpstreamError)(nil)
+	_ httpclient.Transient      = (*upstreamError)(nil)
+	_ httpclient.RetryAfterHint = (*upstreamError)(nil)
 )
-
-// malformedUpstreamBody reports whether err is (or wraps) the decode failure
-// of a successful upstream response: the query reached the upstream and it
-// answered 2xx, so the failure is scoped to the one result set that would not
-// parse, not to the upstream's availability. Status failures (429/5xx,
-// auth/config 4xx), transport errors, and a valid Torznab <error> document
-// delivered with HTTP 200 (an upstream-scoped answer - see upstreamDocError)
-// never carry the marker.
-func malformedUpstreamBody(err error) bool {
-	if tue, ok := errors.AsType[*transientUpstreamError](err); ok {
-		return tue.malformedBody
-	}
-	// GetBytes reads the body only after its status check admitted a 2xx, so an
-	// over-cap body is by construction the read failure of a SUCCESSFUL response - the
-	// same class as a garbled or over-cardinality one, and scoped to the one result set
-	// that came back too large rather than to the upstream's availability.
-	_, tooLarge := errors.AsType[*httpx.ResponseTooLargeError](err)
-	return tooLarge
-}
 
 // filterDownloadURLs drops items whose download URL is not an absolute http(s)
 // URL on the same origin as the configured Prowlarr Torznab endpoint. The
@@ -352,33 +314,45 @@ func malformedUpstreamBody(err error) bool {
 // otherwise pair a curated id with an internal or attacker-controlled URL the
 // arr then fetches as a curated release (SSRF / arbitrary download, CWE-918).
 func (u *upstream) filterDownloadURLs(items []item, feedURL *url.URL) []item {
-	out := make([]item, 0, len(items))
-	dropped := 0
+	return u.filterPages(feedURL, items)[0]
+}
+
+// filterPages is filterDownloadURLs over the pages one search fetched, returning
+// each page's survivors in order. The pages are one observation, so the onset
+// diagnostics move once per search, however many queries it sent.
+func (u *upstream) filterPages(feedURL *url.URL, pages ...[]item) [][]item {
+	out := make([][]item, len(pages))
+	fetched, kept, dropped := 0, 0, 0
 	blankedDisplay := 0
 	// observedDisplay counts the display-URL fields actually INSPECTED on the surviving
 	// items.
 	observedDisplay := 0
-	for i := range items {
-		if !sameHTTPOrigin(items[i].DownloadURL, feedURL) {
-			dropped++
-			continue
+	for p, items := range pages {
+		out[p] = make([]item, 0, len(items))
+		for i := range items {
+			if !sameHTTPOrigin(items[i].DownloadURL, feedURL) {
+				dropped++
+				continue
+			}
+			observed, blanked := u.sanitizeItemDisplayURLs(&items[i])
+			observedDisplay += observed
+			blankedDisplay += blanked
+			out[p] = append(out[p], items[i])
 		}
-		observed, blanked := u.sanitizeItemDisplayURLs(&items[i])
-		observedDisplay += observed
-		blankedDisplay += blanked
-		out = append(out, items[i])
+		fetched += len(items)
+		kept += len(out[p])
 	}
-	if len(items) == 0 {
+	if fetched == 0 {
 		// An empty page observes nothing: neither an onset nor a recovery.
 		return out
 	}
-	u.reportDroppedDownloadURLs(dropped, len(out), feedURL)
+	u.reportDroppedDownloadURLs(dropped, kept, feedURL)
 	if observedDisplay > 0 {
 		// The display gate's observation set is the display-URL FIELDS actually
 		// inspected, not the input page and not the surviving item count: when every
 		// item is dropped for an off-origin download URL, or when the survivors carry
 		// neither an InfoURL nor a GUID, no display URL was inspected at all.
-		u.reportBlankedDisplayURLs(blankedDisplay, len(out))
+		u.reportBlankedDisplayURLs(blankedDisplay, kept)
 	}
 	return out
 }

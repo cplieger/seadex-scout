@@ -577,7 +577,7 @@ func (l *snapshotLoader) readSnapshot(ctx context.Context, f *os.File) (snapshot
 		// Bounded through the shared emit-boundary policy: a decoder error can
 		// embed the offending document text (encoding/json quotes an over-range
 		// numeric literal verbatim), and feed.json is a tamperable boundary.
-		l.log.Warn("indexer feed snapshot malformed; keeping current feed", "path", l.path, "error", capLogText(decodeErr.Error(), 256))
+		l.log.Warn("indexer feed snapshot malformed; keeping current feed", "path", l.path, "error", logParam(decodeErr.Error()))
 		return snapshot{}, false, true
 	}
 	// `null` or `{}` decodes cleanly into a zero value; nil curation maps identify a
@@ -705,7 +705,7 @@ func rebuildDownloadURLs(feed []journalItem, scope, passkey string) (out []journ
 	drop := func(guid string) {
 		dropped++
 		if len(samples) < 3 {
-			samples = append(samples, capLogText(guid, 256))
+			samples = append(samples, logParam(guid))
 		}
 	}
 	for i := range feed {
