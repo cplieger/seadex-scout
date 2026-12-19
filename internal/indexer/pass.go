@@ -88,7 +88,7 @@ func ownershipOf(c *titleCheck, entries []seadex.Entry, infoFor EntryInfoFunc) m
 			// swap title for the pass, as a refusal does: search then serves the
 			// tracker title, and no twin.
 			var first, last int
-			r.SonarrTitle, first, last, _ = twinFor(c, t, &info)
+			r.SonarrTitle, first, last = twinFor(c, t, &info)
 			// Only a special is catalogued: answerSpecial serves season-0
 			// searches, and a positive-season item answers none.
 			if r.SonarrTitle != "" && info.TwinSeason == 0 {
@@ -115,7 +115,10 @@ func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedI
 	}
 
 	ev := newEvidence(entries, w.tags)
+	// The ownership and the journal read under budgets of their own, so cold
+	// ownership work never spends the journal's reads or its time.
 	owned := newTitleCheck(ctx, w.reads)
+	journaled := newTitleCheck(ctx, w.reads)
 	now := w.now()
 	var js journalStats
 	writes := passWrites{
@@ -124,11 +127,6 @@ func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedI
 		cursor:    prev.cursor,
 		published: map[string]bool{},
 	}
-	// The journal reads under a budget of its own, started once the ownership
-	// is done, so cold ownership work never spends the journal's reads or its
-	// time.
-	journaled := newTitleCheck(ctx, w.reads)
-
 	if prev.baseline {
 		// The whole current curation set is FORFEITED into the publication log and
 		// the journal starts empty, growing only from genuinely new curation:
@@ -142,12 +140,8 @@ func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedI
 			w: w, ev: ev, check: journaled, published: prev.published, publish: writes.published,
 			infoFor: infoFor, nonAired: info.nonAiredOrder, titles: prev.titles, js: &js, now: now,
 		}
-		// ONE audit value across both feeds, so its onset latch is per PASS. Its
-		// prior decisions are taken before the harvest adds to the title cache.
-		audit := titleAudit{
-			check: journaled, report: w.packDisagreementReporter(),
-			prior: priorTitles(prev.titles, prev.nyaaFeed, prev.abFeed),
-		}
+		// ONE audit value across both feeds, so its onset latch is per PASS.
+		audit := titleAudit{check: journaled, report: w.packDisagreementReporter()}
 		// Carry BOTH journals regardless of configuration: a tracker's off switch must
 		// be reversible.
 		carriedNyaa := pass.carryJournal(prev.nyaaFeed, upstreamNyaa)
@@ -161,9 +155,7 @@ func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedI
 
 		feeds := map[string][]journalItem{upstreamNyaa: writes.nyaa, upstreamAB: writes.ab}
 		if kind == FullPass {
-			hs, cursor := w.harvest.harvestTitles(ctx, feeds, writes.titles, infoFor, prev.cursor)
-			writes.cursor = cursor
-			js.harvest = hs
+			js.harvest, writes.cursor = w.harvest.harvestTitles(ctx, feeds, writes.titles, infoFor, prev.cursor)
 		} else {
 			// The other three harvest counters are ACTIONS, so a quick pass's zeros are true.
 			js.harvest.pending = syntheticCount(feeds, writes.titles)

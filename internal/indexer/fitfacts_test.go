@@ -102,7 +102,7 @@ func TestReadTitleFacts(t *testing.T) {
 		}
 	})
 	t.Run("a show title's key on each line", func(t *testing.T) {
-		keys, o := showKeys("The Disastrous Life of Saiki K.")
+		keys, o, _ := showKeys(t.Context(), "The Disastrous Life of Saiki K.")
 		if o != titleOK || keys != [2]string{"thedisastrouslifesaikik", "thedisastrouslifesaikik"} {
 			t.Errorf("showKeys = %q, %v, want thedisastrouslifesaikik on both lines", keys, o)
 		}

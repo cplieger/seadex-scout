@@ -72,10 +72,13 @@ const (
 )
 
 // titleRead is both lines' readings of one title. The policy edits and
-// approves nothing unless outcome is titleOK.
+// approves nothing unless outcome is titleOK. cut reports a line the reader
+// cut short, whatever the outcome: a refusal on the other line still counts
+// the interruption.
 type titleRead struct {
 	lines   [len(sonarrLines)]lineRead
 	outcome titleOutcome
+	cut     bool
 }
 
 // readTitle reads title on both lines.
@@ -97,21 +100,24 @@ func cutShort(r episode.ReadReason) bool {
 // that refused the title for what it is wins over a line that only ran out
 // of time: the title is refused, not deferred.
 func titleOf(rs *[len(sonarrLines)]episode.SetReading) titleRead {
-	out := titleRead{outcome: titleOK}
+	var out titleRead
+	refused := false
 	for i := range rs {
 		if rs[i].Outcome == episode.OutcomeRefused && cutShort(rs[i].Refusal) {
-			out.outcome = titleDeferred
+			out.cut = true
 			continue
 		}
 		l, ok := lineOf(&rs[i])
-		if !ok {
-			return titleRead{outcome: titleRefused}
-		}
+		refused = refused || !ok
 		out.lines[i] = l
 	}
-	if out.outcome == titleDeferred {
-		return titleRead{outcome: titleDeferred}
+	switch {
+	case refused:
+		return titleRead{outcome: titleRefused, cut: out.cut}
+	case out.cut:
+		return titleRead{outcome: titleDeferred, cut: true}
 	}
+	out.outcome = titleOK
 	return out
 }
 
@@ -253,18 +259,33 @@ func isDate(c episode.Capture) bool {
 }
 
 // showKeys are each line's TitleKey of show, the series title seadex-scout
-// writes, to compare with a reading's key on the same line. A line that
-// refuses show refuses it for good, unless it ran out of time (cutShort).
-func showKeys(show string) (keys [len(sonarrLines)]string, out titleOutcome) {
+// writes, to compare with a reading's key on the same line, under titleOf's
+// rule: a line that refuses show for what it is refuses it whatever the other
+// line does, and one that ran out of time (cutShort) defers it; cut reports
+// such a line, whatever the outcome. TitleKey takes no context, so a line
+// is not keyed once ctx is done, and is cut.
+func showKeys(ctx context.Context, show string) (keys [len(sonarrLines)]string, out titleOutcome, cut bool) {
+	refused := false
 	for i, set := range sonarrLines {
-		k, err := episode.TitleKey(set, show)
-		if err != nil {
-			if refusal, ok := errors.AsType[*episode.RefusalError](err); ok && cutShort(refusal.Reason) {
-				return keys, titleDeferred
-			}
-			return keys, titleRefused
+		if ctx.Err() != nil {
+			cut = true
+			continue
 		}
-		keys[i] = k
+		k, err := episode.TitleKey(set, show)
+		switch refusal, ok := errors.AsType[*episode.RefusalError](err); {
+		case err == nil:
+			keys[i] = k
+		case ok && cutShort(refusal.Reason):
+			cut = true
+		default:
+			refused = true
+		}
 	}
-	return keys, titleOK
+	switch {
+	case refused:
+		return [len(sonarrLines)]string{}, titleRefused, cut
+	case cut:
+		return [len(sonarrLines)]string{}, titleDeferred, true
+	}
+	return keys, titleOK, false
 }

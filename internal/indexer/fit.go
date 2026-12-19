@@ -273,8 +273,10 @@ func (t *titleRead) unplaced(keys [len(sonarrLines)]string) bool {
 
 // readBudget bounds the title reads one unit of work makes: at most reads
 // of them, and no reader call, a show title's keys included, started once
-// the time left of within no longer covers titleReadWorstCase. A call past
-// either bound is not made: its title is deferred.
+// the time the unit's reader calls took leaves less of within than
+// titleReadWorstCase. Only the reader calls spend within: the unit's other
+// work, a harvest's network wait included, never does. A call past either
+// bound is not made: its title is deferred.
 type readBudget struct {
 	reads  int
 	within time.Duration
@@ -295,25 +297,26 @@ var (
 
 // titleCheck reads the titles one unit of work checks (a search reply, a
 // pass's ownership, a pass's journal), under its context and its budget.
-// skipped counts the reader calls the budget left unmade, interrupted those
-// the reader's own time budget or the context cut.
+// spent is the time its reader calls took; skipped counts the calls the
+// budget left unmade, interrupted those the reader's own time budget or the
+// context cut.
 type titleCheck struct {
 	ctx         context.Context
-	start       time.Time
 	budget      readBudget
+	spent       time.Duration
 	reads       int
 	skipped     int
 	interrupted int
 }
 
 func newTitleCheck(ctx context.Context, budget readBudget) *titleCheck {
-	return &titleCheck{ctx: ctx, budget: budget, start: time.Now()}
+	return &titleCheck{ctx: ctx, budget: budget}
 }
 
 // spend reports whether the budget allows one more reader call, a title
 // read when read, and counts the call as made or skipped.
 func (c *titleCheck) spend(read bool) bool {
-	if (read && c.reads >= c.budget.reads) || c.budget.within-time.Since(c.start) < titleReadWorstCase {
+	if (read && c.reads >= c.budget.reads) || c.budget.within-c.spent < titleReadWorstCase {
 		c.skipped++
 		return false
 	}
@@ -323,20 +326,22 @@ func (c *titleCheck) spend(read bool) bool {
 	return true
 }
 
-// count records a reader call's outcome: a deferred one was cut short.
-func (c *titleCheck) count(o titleOutcome) titleOutcome {
-	if o == titleDeferred {
+// took charges a reader call that began at began, and counts it as
+// interrupted when a line was cut short.
+func (c *titleCheck) took(began time.Time, cut bool) {
+	c.spent += time.Since(began)
+	if cut {
 		c.interrupted++
 	}
-	return o
 }
 
 func (c *titleCheck) read(title string) titleRead {
 	if !c.spend(true) {
 		return titleRead{outcome: titleDeferred}
 	}
+	began := time.Now()
 	r := readTitle(c.ctx, title)
-	c.count(r.outcome)
+	c.took(began, r.cut)
 	return r
 }
 
@@ -344,8 +349,10 @@ func (c *titleCheck) showKeys(show string) ([len(sonarrLines)]string, titleOutco
 	if !c.spend(false) {
 		return [len(sonarrLines)]string{}, titleDeferred
 	}
-	keys, o := showKeys(show)
-	return keys, c.count(o)
+	began := time.Now()
+	keys, o, cut := showKeys(c.ctx, show)
+	c.took(began, cut)
+	return keys, o
 }
 
 // outcomeOf is a check's outcome from read r: titleOK when ok holds of it,
@@ -365,7 +372,7 @@ func outcomeOf(r *titleRead, ok bool) titleOutcome {
 // own wire text (onWire), it reads revision rev, and both lines read it as
 // e.
 func (c *titleCheck) approved(title string, e *expect, rev release.Revision) titleOutcome {
-	if !onWire(title) || release.ParseTitleRevision(title).Version != rev.Version {
+	if !wireReady(title, rev) {
 		return titleRefused
 	}
 	r := c.read(title)
@@ -383,6 +390,12 @@ func (c *titleCheck) approvedBare(title string, keys [len(sonarrLines)]string) t
 	return outcomeOf(&r, r.unplaced(keys))
 }
 
+// wireReady reports what approved checks of title with no read: it is its
+// own wire text (onWire) and reads revision rev.
+func wireReady(title string, rev release.Revision) bool {
+	return onWire(title) && release.ParseTitleRevision(title).Version == rev.Version
+}
+
 // onWire reports whether title is served byte for byte as written: the
 // feed render's sanitizing (escTo) leaves it unchanged and it fits the
 // persisted field cap, so the offsets a check reads are those of the title
@@ -392,25 +405,38 @@ func onWire(title string) bool {
 }
 
 // headed returns show's title for t placed as w (headedTitle) when it reads
-// as built, with the check's outcome; "" unless titleOK.
+// as built, with the check's outcome; "" unless titleOK. What needs no read
+// is checked before the show's keys are.
 func (c *titleCheck) headed(show string, w wanted, t *seadex.Torrent) (string, titleOutcome) {
+	title, rev := headedTitle(show, w, t), classify.PayloadRevision(t.Files)
+	if !wireReady(title, rev) {
+		return "", titleRefused
+	}
 	keys, o := c.showKeys(show)
 	if o != titleOK {
 		return "", o
 	}
-	title := headedTitle(show, w, t)
 	e := headedBy(keys, w, len(show)+1)
-	if o = c.approved(title, &e, classify.PayloadRevision(t.Files)); o != titleOK {
+	if o = c.approved(title, &e, rev); o != titleOK {
 		return "", o
 	}
 	return title, titleOK
 }
 
-// rssCandidate is one title a release's RSS item may be served under, with
+// candidate is one title seadex-scout may serve, built with no read, with
 // the check that approves it.
-type rssCandidate struct {
+type candidate struct {
 	check func(c *titleCheck) titleOutcome
 	title string
+}
+
+// headedCandidate is show's title for t placed as w (headedTitle), checked
+// by headed.
+func headedCandidate(show string, w wanted, t *seadex.Torrent) candidate {
+	return candidate{title: headedTitle(show, w, t), check: func(c *titleCheck) titleOutcome {
+		_, o := c.headed(show, w, t)
+		return o
+	}}
 }
 
 // rssCandidates are the titles t's RSS item may be served under, in the
@@ -420,9 +446,8 @@ type rssCandidate struct {
 // token, approved only when it places nothing. A film keeps its title
 // unchecked because an item under a film's title is listed under Movies
 // alone (foldHolderCategories), and a TV request gets it only as its twin
-// (twinsFor). Built with no read, so a stored title can be bound to the
-// release it was approved for.
-func rssCandidates(t *seadex.Torrent, meta *EntryInfo) []rssCandidate {
+// (twinsFor).
+func rssCandidates(t *seadex.Torrent, meta *EntryInfo) []candidate {
 	show := strings.TrimSpace(meta.Title)
 	switch {
 	case meta.Kind == KindMovie:
@@ -430,40 +455,30 @@ func rssCandidates(t *seadex.Torrent, meta *EntryInfo) []rssCandidate {
 		if title == "" {
 			return nil
 		}
-		return []rssCandidate{{title: title, check: func(*titleCheck) titleOutcome { return titleOK }}}
+		return []candidate{{title: title, check: func(*titleCheck) titleOutcome { return titleOK }}}
 	case show == "":
 		d := derive(t, meta)
 		w, placed := wantedPlacement(t, meta)
 		if !placed || !d.placed {
 			return nil
 		}
-		return []rssCandidate{{title: d.title, check: func(c *titleCheck) titleOutcome { return c.derivedApproved(&d, w, t) }}}
+		return []candidate{{title: d.title, check: func(c *titleCheck) titleOutcome { return c.derivedApproved(&d, w, t) }}}
 	}
-	var out []rssCandidate
+	var out []candidate
 	if w, placed := wantedPlacement(t, meta); placed {
-		out = append(out, rssCandidate{title: headedTitle(show, w, t), check: func(c *titleCheck) titleOutcome {
-			_, o := c.headed(show, w, t)
-			return o
-		}})
+		out = append(out, headedCandidate(show, w, t))
 	}
 	bare := joinWithRevision([]string{show}, t)
-	return append(out, rssCandidate{title: bare, check: func(c *titleCheck) titleOutcome {
+	return append(out, candidate{title: bare, check: func(c *titleCheck) titleOutcome {
+		if !onWire(bare) {
+			return titleRefused
+		}
 		keys, o := c.showKeys(show)
 		if o != titleOK {
 			return o
 		}
 		return c.approvedBare(bare, keys)
 	}})
-}
-
-// candidateTitles are the titles of t's candidates (rssCandidates), in order.
-func candidateTitles(t *seadex.Torrent, meta *EntryInfo) []string {
-	cands := rssCandidates(t, meta)
-	titles := make([]string, 0, len(cands))
-	for _, cand := range cands {
-		titles = append(titles, cand.title)
-	}
-	return titles
 }
 
 // rssTitle is the title t's RSS item is served under: the first of its
@@ -487,12 +502,16 @@ func (c *titleCheck) rssTitle(t *seadex.Torrent, meta *EntryInfo) (string, title
 // placement w the census pins, at the token derive kept or wrote, after the
 // series the file name reads.
 func (c *titleCheck) derivedApproved(d *derived, w wanted, t *seadex.Torrent) titleOutcome {
+	rev := classify.PayloadRevision(t.Files)
+	if !wireReady(d.title, rev) {
+		return titleRefused
+	}
 	orig := c.read(d.base)
 	e, ok := editOf(&orig, w, d.start, d.end)
 	if o := outcomeOf(&orig, ok); o != titleOK {
 		return o
 	}
-	return c.approved(d.title, &e, classify.PayloadRevision(t.Files))
+	return c.approved(d.title, &e, rev)
 }
 
 // swapTitle is the title a search may serve for t in place of a tracker

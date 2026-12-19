@@ -15,7 +15,7 @@ func testCheck(t testing.TB) *titleCheck { return newTitleCheck(t.Context(), tes
 
 // twinTitle is the twin title twinFor gives t, "" unless its check approves.
 func twinTitle(c *titleCheck, t *seadex.Torrent, info *EntryInfo) string {
-	title, _, _, _ := twinFor(c, t, info)
+	title, _, _ := twinFor(c, t, info)
 	return title
 }
 
@@ -145,7 +145,7 @@ func TestWantedPlacement(t *testing.T) {
 func TestPlacedAs(t *testing.T) {
 	headed := func(show string, w wanted, at int) func(*testing.T) (expect, bool) {
 		return func(t *testing.T) (expect, bool) {
-			keys, o := showKeys(show)
+			keys, o, _ := showKeys(t.Context(), show)
 			if o != titleOK {
 				t.Fatalf("showKeys(%q) = %v, want titleOK", show, o)
 			}
@@ -400,7 +400,7 @@ func TestUnplaced(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			keys, o := showKeys(tt.show)
+			keys, o, _ := showKeys(t.Context(), tt.show)
 			if o != titleOK {
 				t.Fatalf("showKeys(%q) = %v, want titleOK", tt.show, o)
 			}

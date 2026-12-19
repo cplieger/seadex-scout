@@ -327,15 +327,13 @@ func (ix *Indexer) search(ctx context.Context, q url.Values, scope string, class
 	}
 	set := ix.cache.curation()
 	c := newTitleCheck(ctx, searchReadBudget)
-	items, conflicts := markAndDedupe(c, raw, &set, scope, class)
+	items, own, conflicts := markAndDedupe(c, raw, first, &set, scope, class)
 	curated, added := len(items), 0
-	if limit := pageLimit(q); first < len(raw) && limit > 0 && len(items) >= limit {
+	if limit := pageLimit(q); first < len(raw) && limit > 0 && len(items) >= limit && own < limit {
 		// A client pages on a full page and later pages send no second query, so
 		// its results never fill a page the request's own query (items' prefix)
 		// left short; a page of one keeps one result rather than none.
-		if own, _ := markAndDedupe(c, raw[:first], &set, scope, class); len(own) < limit {
-			items = items[:max(limit-1, 1)]
-		}
+		items = items[:max(limit-1, 1)]
 	}
 	if enabled && class != requesterMovies && firstPage(q) {
 		items, added = set.answerSpecial(q, scope, ix.enablement.ABPasskey, items)
@@ -621,42 +619,66 @@ func failureClass(err error) string {
 // deliberately kept), and pairs a release whose owners agree on a twin title with
 // its search twin, per requester (twinsFor). It counts the items an identity
 // CONTRADICTION dropped, so that class shows on the request line, not as
-// no-match. searchResultTitle reads a title only for a result served as itself.
-func markAndDedupe(c *titleCheck, raw []item, set *curation, scope string, class requester) (out []item, conflicts int) {
-	seen := make(map[string]struct{}, len(raw))
-	out = make([]item, 0, len(raw))
-	for i := range raw {
-		it := raw[i]
-		verdict := set.lookup(scope, it.InfoHash, it.InfoURL, it.GUID)
-		if !verdict.matched {
-			if verdict.conflict {
-				conflicts++
-			}
-			continue
-		}
-		it.DownloadVolumeFactor = dvfAlt
-		if verdict.isBest {
-			it.DownloadVolumeFactor = dvfBest
-		}
-		// The id rides beside the marker: a proxied result is the only path that
-		// reaches a curation older than the 14-day journal, which is exactly what a
-		// Wanted -> Cutoff Unmet search walks.
-		it.TvdbID = verdict.tvdbID
-		id := it.guid()
-		if _, dup := seen[id]; dup {
-			continue
-		}
-		seen[id] = struct{}{}
-		original, twin := class.twinsFor(verdict.sonarrTitle != "", verdict.nonFilm)
-		if original {
-			it.Title = c.searchResultTitle(it.Title, verdict.title, class)
-			out = append(out, it)
-		}
-		if twin {
-			out = append(out, searchTwin(&it, verdict.sonarrTitle))
-		}
+// no-match, and how many of out come from raw's first prefix items (own: the
+// request query's own results, which search pages on). searchResultTitle
+// reads a title only for a result served as itself.
+func markAndDedupe(c *titleCheck, raw []item, prefix int, set *curation, scope string, class requester) (out []item, own, conflicts int) {
+	m := marking{c: c, set: set, seen: make(map[string]struct{}, len(raw)), scope: scope, out: make([]item, 0, len(raw)), class: class}
+	head, tail := raw[:min(prefix, len(raw))], raw[min(prefix, len(raw)):]
+	for i := range head {
+		m.mark(&head[i])
 	}
-	return out, conflicts
+	own = len(m.out)
+	for i := range tail {
+		m.mark(&tail[i])
+	}
+	return m.out, own, m.conflicts
+}
+
+// marking is one markAndDedupe traversal: what it kept so far, the GUIDs it
+// has seen, and the identity conflicts it counted.
+type marking struct {
+	c         *titleCheck
+	set       *curation
+	seen      map[string]struct{}
+	scope     string
+	out       []item
+	conflicts int
+	class     requester
+}
+
+// mark keeps a copy of the raw result r when the curation holds it
+// (markAndDedupe).
+func (m *marking) mark(r *item) {
+	it := *r
+	verdict := m.set.lookup(m.scope, it.InfoHash, it.InfoURL, it.GUID)
+	if !verdict.matched {
+		if verdict.conflict {
+			m.conflicts++
+		}
+		return
+	}
+	it.DownloadVolumeFactor = dvfAlt
+	if verdict.isBest {
+		it.DownloadVolumeFactor = dvfBest
+	}
+	// The id rides beside the marker: a proxied result is the only path that
+	// reaches a curation older than the 14-day journal, which is exactly what a
+	// Wanted -> Cutoff Unmet search walks.
+	it.TvdbID = verdict.tvdbID
+	id := it.guid()
+	if _, dup := m.seen[id]; dup {
+		return
+	}
+	m.seen[id] = struct{}{}
+	original, twin := m.class.twinsFor(verdict.sonarrTitle != "", verdict.nonFilm)
+	if original {
+		it.Title = m.c.searchResultTitle(it.Title, verdict.title, m.class)
+		m.out = append(m.out, it)
+	}
+	if twin {
+		m.out = append(m.out, searchTwin(&it, verdict.sonarrTitle))
+	}
 }
 
 // pageLimit is the page size a request asks for, at which its client asks for

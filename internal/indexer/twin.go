@@ -42,22 +42,29 @@ const maxTwinEpisode = 999
 // the run's SxxEaa or SxxEaa-Ebb token, which Sonarr parses as exactly
 // first..last (its multi-episode regexes take the first and last capture,
 // https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Parser/Parser.cs#L1048-L1057).
-// It is empty unless the outcome is titleOK: titleRefused when the mapping
-// states no run t can carry, which takes no read, or when the title does not
-// read as built (a refused twin is no twin), titleDeferred when its check did
-// not finish. Without a stated token there is no Sonarr item: a series title
-// alone names no episode, and Sonarr would read it as a whole-series pack.
-func twinFor(c *titleCheck, t *seadex.Torrent, info *EntryInfo) (title string, first, last int, o titleOutcome) {
+// It is empty when the mapping states no run t can carry, which takes no
+// read, and when its check does not approve it: a refused twin is no twin,
+// and neither is one whose check did not finish. Without a stated token there
+// is no Sonarr item: a series title alone names no episode, and Sonarr would
+// read it as a whole-series pack.
+func twinFor(c *titleCheck, t *seadex.Torrent, info *EntryInfo) (title string, first, last int) {
+	cand, first, last, ok := twinCandidate(t, info)
+	if !ok || cand.check(c) != titleOK {
+		return "", 0, 0
+	}
+	return cand.title, first, last
+}
+
+// twinCandidate is twinFor's title for t, built with no read, with its run
+// and its check; ok is false when the mapping states no run t can carry or
+// no series to head it.
+func twinCandidate(t *seadex.Torrent, info *EntryInfo) (cand candidate, first, last int, ok bool) {
 	series := strings.TrimSpace(info.SeriesTitle)
-	first, last, ok := twinRun(t, info)
+	first, last, ok = twinRun(t, info)
 	if !ok || series == "" {
-		return "", 0, 0, titleRefused
+		return candidate{}, 0, 0, false
 	}
-	title, o = c.headed(series, wanted{kind: wantEpisodes, season: info.TwinSeason, first: first, last: last}, t)
-	if o != titleOK {
-		return "", 0, 0, o
-	}
-	return title, first, last, titleOK
+	return headedCandidate(series, wanted{kind: wantEpisodes, season: info.TwinSeason, first: first, last: last}, t), first, last, true
 }
 
 // twinRun is the run of TwinSeason episodes torrent t may be labeled as, ok false
@@ -140,26 +147,16 @@ func searchTwin(orig *item, title string) item {
 
 // titleVote is the unanimous fold over one title of an identity, the twin's or
 // the search title: every holder must name the same title. A holder with no
-// title on this torrent vetoes, because another entry listing the torrent
-// means it holds that entry's content too; two different titles veto. A
-// holder whose title check did not finish (unresolved) cannot make the vote
-// unanimous, and does not stop a later holder's veto. The fold is in memory
-// at every site, so a contested title can never read as agreement.
+// title on this torrent (abstained) vetoes, because another entry listing the
+// torrent means it holds that entry's content too; two different titles veto.
+// The journal's twin vote can also be unresolved: a holder's check did not
+// finish, so the vote cannot be unanimous this pass (twinVote). The fold is
+// in memory at every site, so a contested title can never read as agreement.
 type titleVote struct {
 	title      string
 	conflict   bool
 	abstained  bool
 	unresolved bool
-}
-
-// addChecked adds one holder's checked title: a deferred check leaves the
-// holder unresolved, a refused one abstains.
-func (v *titleVote) addChecked(title string, o titleOutcome) {
-	if o == titleDeferred {
-		v.unresolved = true
-		return
-	}
-	v.add(title)
 }
 
 // vetoed reports whether a holder already vetoed the vote, so no other
@@ -180,7 +177,6 @@ func (v *titleVote) add(title string) {
 func (v *titleVote) merge(other titleVote) {
 	v.abstained = v.abstained || other.abstained
 	v.conflict = v.conflict || other.conflict
-	v.unresolved = v.unresolved || other.unresolved
 	if other.title == "" {
 		return
 	}
