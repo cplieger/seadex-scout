@@ -131,9 +131,8 @@ func (c *curation) lookup(scope, hash, infoURL, guid string) curationVerdict {
 	var curatedHash string
 	if h := validInfoHash(hash); h != "" {
 		if sig, ok := c.byHash[h]; ok {
-			if !match.accept(sig, true) {
-				return curationVerdict{conflict: match.matched}
-			}
+			// The first signal: nothing accepted before it can contradict it.
+			match.accept(sig, true)
 			curatedHash = h
 		}
 	}
@@ -876,11 +875,12 @@ func requesterOf(q url.Values) requester {
 
 // twinsFor reports which of a release's two items this requester is served,
 // given whether it has a twin and whether its original is offered to Sonarr at
-// all: a film's is not, nor one whose twin its holders did not decide, since
-// the twin may number the episode differently. Radarr never gets a twin.
-// Sonarr gets the twin in place of the original, and never a film's own
-// title: Sonarr can attribute one only by guessing an episode from it, one
-// part of a multi-part special
+// all (curationVerdict.sonarrOriginal): not when every holder is a film, nor
+// when the holders did not decide its twin, since the twin may number the
+// episode differently. Radarr never gets a twin. Sonarr gets the twin in
+// place of the original, and never the title of a release only films hold:
+// Sonarr can attribute one only by guessing an episode from it, one part of a
+// multi-part special
 // (https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Parser/ParsingService.cs#L259).
 func (r requester) twinsFor(hasTwin, sonarrOriginal bool) (original, twin bool) {
 	switch r {

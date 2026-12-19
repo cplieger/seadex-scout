@@ -110,24 +110,33 @@ type ownedRelease struct {
 	NonFilm bool `json:"non_film,omitempty"`
 	// TwinUndecided is whether this owner's twin is undecided: its check did
 	// not finish on the pass that wrote the record, or no check of this build
-	// decided it (dropUnapprovedTitles). The owner then leaves the twin vote
-	// unresolved (titleVote.addUndecided), and a Sonarr search is offered
-	// neither the twin nor the original in its place until a pass decides it
-	// (twinsFor). Re-derived every pass, so nothing accumulates.
+	// decided it (dropUnapprovedTitles). The record then leaves the twin vote
+	// of each identity signal it holds unresolved (titleVote.addUndecided), so
+	// a search result that signal reaches offers Sonarr neither the twin nor
+	// the original until a pass decides it (curationVerdict.sonarrOriginal).
+	// Re-derived every pass, so nothing accumulates.
 	TwinUndecided bool `json:"twin_undecided,omitempty"`
 }
 
-// dropUnservableTwin clears the catalogue fields of a persisted record that
-// cannot be served from: a run outside 1..maxTwinEpisode, a blank or oversized
-// series or URL, a URL that is not the record's own tracker identity, or a
-// negative size. SonarrTitle stays, since the proxied search folds it apart.
-func (r *ownedRelease) dropUnservableTwin() {
+// servableTwinSet reports whether a record's catalogue fields can be served
+// from: a decided twin title, a run within 1..maxTwinEpisode, a non-blank
+// series and a URL within the persisted cap, the URL the record's own tracker
+// identity, and a non-negative size. It is the one rule for both the pass
+// that writes the fields (ownershipOf) and the decode (dropUnservableTwin),
+// so the in-process install and a reload serve the same catalogue.
+func (r *ownedRelease) servableTwinSet() bool {
 	runOK := r.TwinFirst >= 1 && r.TwinFirst <= r.TwinLast && r.TwinLast <= maxTwinEpisode
 	textOK := strings.TrimSpace(r.TwinSeries) != "" && len(r.TwinSeries) <= maxPersistedFieldBytes && len(r.URL) <= maxPersistedFieldBytes
-	if runOK && textOK && r.Size >= 0 && r.Key != "" && trackerKeyFromURL(r.URL) == r.Key {
-		return
+	return !r.TwinUndecided && r.SonarrTitle != "" && runOK && textOK && r.Size >= 0 && r.Key != "" && trackerKeyFromURL(r.URL) == r.Key
+}
+
+// dropUnservableTwin clears the catalogue fields of a record that cannot be
+// served from (servableTwinSet). SonarrTitle stays, since the proxied search
+// folds it apart.
+func (r *ownedRelease) dropUnservableTwin() {
+	if !r.servableTwinSet() {
+		r.clearTwinSet()
 	}
-	r.clearTwinSet()
 }
 
 // clearTwinSet clears the catalogue fields set beside a special's SonarrTitle.
@@ -137,9 +146,9 @@ func (r *ownedRelease) clearTwinSet() {
 
 // dropUnapprovedTitles reads a persisted record the current title checks did
 // not decide (TitlePolicy) as one with no swap title and an undecided twin,
-// with no candidate and no catalogue fields: a search serves the tracker
-// title and offers Sonarr neither the twin nor the original, until the next
-// pass decides them.
+// with no candidate and no catalogue fields: a search result its signals
+// reach serves the tracker title, and its unresolved twin vote offers Sonarr
+// neither the twin nor the original, until the next pass decides them.
 func (r *ownedRelease) dropUnapprovedTitles() {
 	if r.TitlePolicy == titlePolicyVersion {
 		return
@@ -188,23 +197,40 @@ func projectCuration(owners map[string][]ownedRelease) curation {
 	return set
 }
 
+// addTwin files r's twin in the catalogue under its series, one row per
+// tracker key whatever order the owners come in: the row's run, URL and size
+// are those of the record of the lowest AniList id, the entry it links to,
+// and its info hash is the one any of the key's records carries. A key whose
+// records name two hashes is split, with no hash: its row is never rendered,
+// since one lookup cannot reach both hashes' holders.
 func (c *curation) addTwin(alID int, r *ownedRelease) {
 	series := seriesQueryKey(r.TwinSeries)
 	if r.SonarrTitle == "" || r.TwinFirst < 1 || series == "" {
 		return
 	}
+	row := catalogueTwin{
+		key: r.Key, hash: r.Hash, url: r.URL, size: r.Size, alID: alID, first: r.TwinFirst, last: r.TwinLast,
+	}
 	for i := range c.twins[series] {
 		have := &c.twins[series][i]
-		if have.key == r.Key {
-			if alID > 0 && (have.alID == 0 || alID < have.alID) {
-				have.alID = alID
-			}
-			return
+		if have.key != r.Key {
+			continue
 		}
+		hash, split := have.hash, have.split
+		switch {
+		case split || r.Hash == "" || r.Hash == hash:
+		case hash == "":
+			hash = r.Hash
+		default:
+			hash, split = "", true
+		}
+		if alID > 0 && (have.alID == 0 || alID < have.alID) {
+			*have = row
+		}
+		have.hash, have.split = hash, split
+		return
 	}
-	c.twins[series] = append(c.twins[series], catalogueTwin{
-		key: r.Key, hash: r.Hash, url: r.URL, size: r.Size, alID: alID, first: r.TwinFirst, last: r.TwinLast,
-	})
+	c.twins[series] = append(c.twins[series], row)
 }
 
 func ownerAniListID(owner string) int {
@@ -217,11 +243,14 @@ func ownerAniListID(owner string) int {
 
 // foldOwnerIntoSignal folds one owner's stored contribution into the accumulated
 // verdict for one identity signal: best-wins on the vote and on not being a
-// film, holders-agree on the tvdb id and unanimity on the Sonarr item and search titles,
-// through the same folds the RSS render uses (tvdbVote, titleVote), so the two
-// render paths cannot disagree about a contested id or title. An owner whose
-// twin is undecided leaves the twin vote unresolved, as an unfinished check
-// does in the journal's twin vote (twinVote).
+// film, holders-agree on the tvdb id and unanimity on the Sonarr item and search
+// titles, through the folds the RSS render uses (tvdbVote, titleVote), so over
+// one holder set the two paths decide alike. A signal holds only the records of
+// its own key or hash, while RSS folds every holder its key's occurrences and
+// their hashes reach (holdersOf): a search result that carries one signal only
+// cannot see a holder the other would reach. An owner whose twin is undecided
+// leaves the twin vote unresolved, as an unfinished check does in the
+// journal's twin vote (twinVote).
 func foldOwnerIntoSignal(acc curatedSignal, r *ownedRelease) curatedSignal {
 	acc.isBest = acc.isBest || r.IsBest
 	acc.nonFilm = acc.nonFilm || r.NonFilm

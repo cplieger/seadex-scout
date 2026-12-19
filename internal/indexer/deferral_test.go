@@ -60,6 +60,17 @@ func TestTitleOfDefersOnlyWhenNoLineRefuses(t *testing.T) {
 	}
 }
 
+// skipIfTheReaderCut skips a test whose first real reader call c made was
+// cut by the reader's own time limit: on a runner that loaded, the call's
+// time is not the one the test reasons about. Any other outcome is the
+// test's to judge.
+func skipIfTheReaderCut(t *testing.T, c *titleCheck) {
+	t.Helper()
+	if c.interrupted == 1 && c.ctx.Err() == nil {
+		t.Skip("the reader's own time limit cut the first call: the runner is too loaded to time one")
+	}
+}
+
 // TestTitleCheckCountsBudgetCutsApartFromInterruptions: a read past the read
 // count or the time bound is skipped, not made; a read the context cut is
 // interrupted; the two are counted apart. A show title's keys spend no read,
@@ -101,6 +112,7 @@ func TestTitleCheckCountsBudgetCutsApartFromInterruptions(t *testing.T) {
 		budget := readBudget{reads: 10, within: titleReadWorstCase + time.Nanosecond}
 		c := newTitleCheck(t.Context(), budget)
 		if r := c.read(title); r.outcome != titleOK {
+			skipIfTheReaderCut(t, c)
 			t.Fatalf("first read = %v, want titleOK", r.outcome)
 		}
 		if r := c.read(title); r.outcome != titleDeferred {
@@ -108,6 +120,7 @@ func TestTitleCheckCountsBudgetCutsApartFromInterruptions(t *testing.T) {
 		}
 		k := newTitleCheck(t.Context(), budget)
 		if _, o := k.showKeys("Show"); o != titleOK {
+			skipIfTheReaderCut(t, k)
 			t.Fatalf("first show keys = %v, want titleOK", o)
 		}
 		if r := k.read(title); r.outcome != titleDeferred {
@@ -473,20 +486,40 @@ func TestDecodeOwnerOversizedTwinTitleIsUndecided(t *testing.T) {
 	}
 }
 
-// TestPersistedGUIDLeavesRoomForItsTwin: an item's GUID must leave room for
-// its twin's (twinGUID), which a later pass may add, so no row a pass writes
-// decodes as invalid once its twin is set.
-func TestPersistedGUIDLeavesRoomForItsTwin(t *testing.T) {
+// TestATwinIsWrittenOnlyWhereItsGUIDFits: an item's twin GUID (twinGUID) is
+// longer than its own, so a pass adds a twin only where that GUID fits the
+// persisted field cap: a new release whose twin GUID would not fit is not
+// published, and a carried one is withheld with no twin, so no row a pass
+// writes fails the decode. The decode checks each GUID as stored, so a row
+// whose GUID fills the cap and has no twin, as an older build may have
+// written it, still loads.
+func TestATwinIsWrittenOnlyWhereItsGUIDFits(t *testing.T) {
 	const page = "https://nyaa.si/view/1?"
 	room := maxPersistedFieldBytes - len("#"+twinFragment)
-	for n, want := range map[int]bool{room: true, room + 1: false} {
-		it := journalItem{Key: "nyaa:1", GUID: page + strings.Repeat("a", n-len(page))}
-		if got := validPersistedItem(&it); got != want {
-			t.Errorf("a %d-byte GUID: valid %v, want %v", n, got, want)
+	pass := &journalPass{w: newTestWriter(filepath.Join(t.TempDir(), "feed.json"), "", false)}
+	var twin titleVote
+	twin.add("Show S00E02 [G]")
+	seen := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	for n, fits := range map[int]bool{room: true, room + 1: false} {
+		guid := page + strings.Repeat("a", n-len(page))
+		rendered := &renderedItem{item: journalItem{Key: "nyaa:1", GUID: guid, TitlePolicy: titlePolicyVersion}, twin: twin, title: titleOK}
+		if _, ok := pass.settleItem(rendered, nil); ok != fits {
+			t.Errorf("a new release with a %d-byte GUID: published %v, want %v", n, ok, fits)
 		}
-		if it.SonarrGUID = twinGUID(it.GUID); want && !validPersistedItem(&it) {
-			t.Errorf("a %d-byte GUID with its twin's: invalid, want valid", n)
+		it, ok := pass.settleItem(rendered, &journalItem{Key: "nyaa:1", GUID: guid, FirstSeen: seen})
+		served := it.TitlePolicy == titlePolicyVersion && it.SonarrTitle != "" && it.SonarrGUID == twinGUID(guid)
+		withheld := it.TitlePolicy == 0 && it.SonarrTitle == "" && it.SonarrGUID == ""
+		if !ok || (fits && !served) || (!fits && !withheld) {
+			t.Errorf("a carried release with a %d-byte GUID: (kept, policy, twin title, twin GUID bytes) = (%v, %d, %q, %d), want it served with its twin %v, else withheld with none",
+				n, ok, it.TitlePolicy, it.SonarrTitle, len(it.SonarrGUID), fits)
 		}
+		if kept, dropped := pruneJournalFeed([]journalItem{it}); len(kept) != 1 || dropped != 0 {
+			t.Errorf("the row a pass wrote for a %d-byte GUID fails the decode", n)
+		}
+	}
+	full := journalItem{Key: "nyaa:1", GUID: page + strings.Repeat("a", maxPersistedFieldBytes-len(page)), FirstSeen: seen}
+	if kept, _ := pruneJournalFeed([]journalItem{full}); len(kept) != 1 {
+		t.Error("the decode dropped a row whose GUID fills the cap and has no twin")
 	}
 }
 

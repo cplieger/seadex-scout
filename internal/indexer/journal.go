@@ -718,10 +718,22 @@ func (p *journalPass) settleItem(rendered *renderedItem, stored *journalItem) (j
 			return it, true
 		}
 	}
-	// After the GUID is final: the twin GUID derives from it.
-	if twin != "" {
-		it.SonarrTitle, it.SonarrGUID = twin, twinGUID(it.GUID)
+	// After the GUID is final: the twin GUID derives from it. A twin whose
+	// GUID would pass the persisted field cap cannot be stored, so the item
+	// is published whole or not at all, as an unfinished check leaves it.
+	if twin == "" {
+		return it, true
 	}
+	if g := twinGUID(it.GUID); len(g) <= maxPersistedFieldBytes {
+		it.SonarrTitle, it.SonarrGUID = twin, g
+		return it, true
+	}
+	if stored == nil {
+		return journalItem{}, false
+	}
+	p.w.log.Debug("indexer journal item withheld: its twin's GUID does not fit",
+		"key", it.Key, "cause", "twin-guid-cap")
+	it.TitlePolicy = 0
 	return it, true
 }
 

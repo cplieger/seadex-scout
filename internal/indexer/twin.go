@@ -229,6 +229,7 @@ type catalogueTwin struct {
 	size           int64
 	alID           int
 	first, last    int
+	split          bool
 }
 
 // seriesQueryKey is Sonarr's clean title, case-folded, of a series title or a
@@ -364,6 +365,9 @@ func frontLoad(proxied []item, promoted []bool, rendered []item) []item {
 }
 
 func (c *curation) renderCatalogueTwin(ct *catalogueTwin, scope, abPasskey string) (item, bool) {
+	if ct.split {
+		return item{}, false
+	}
 	verdict := c.lookup(scope, ct.hash, ct.url, ct.url)
 	dl, resolved := downloadURLForScope(scope, ct.url, abPasskey)
 	if !verdict.matched || verdict.sonarrTitle == "" || !resolved {

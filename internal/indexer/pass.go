@@ -86,20 +86,23 @@ func ownershipOf(c *titleCheck, entries []seadex.Entry, infoFor EntryInfoFunc) m
 			}
 			// A twin check that did not finish leaves this owner's twin
 			// undecided for the pass, its candidate kept for the fold's
-			// agreement alone: a Sonarr search is then offered neither the twin
-			// nor the original in its place (twinsFor). A swap title whose
-			// check did not finish is left empty, as a refused one is: search
-			// serves the tracker title, which decides no routing.
+			// agreement alone: the twin vote of each identity the record holds
+			// stays unresolved, so a Sonarr search is offered neither the twin
+			// nor the original of a result it reaches. A swap title whose check
+			// did not finish is left empty, as a refused one is: search serves
+			// the tracker title, which decides no routing.
 			var first, last int
 			var twinO titleOutcome
 			r.SonarrTitle, first, last, twinO = twinFor(c, t, &info)
 			r.TwinUndecided = twinO == titleDeferred
 			// Only a special whose twin this pass approved is catalogued:
 			// answerSpecial serves season-0 searches, and a positive-season item
-			// answers none.
+			// answers none. The decode's rule (servableTwinSet) decides what
+			// is kept, so a reload serves the catalogue this pass installs.
 			if twinO == titleOK && info.TwinSeason == 0 {
 				r.TwinFirst, r.TwinLast = first, last
 				r.TwinSeries, r.URL, r.Size = strings.TrimSpace(info.SeriesTitle), classify.PublishURL(t), payload.TotalSize(t.Files)
+				r.dropUnservableTwin()
 			}
 			r.Title = c.swapTitle(t, &info)
 			if r.Key == "" && r.Hash == "" {
@@ -164,7 +167,7 @@ func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedI
 			js.harvest, writes.cursor = w.harvest.harvestTitles(ctx, feeds, writes.titles, infoFor, prev.cursor)
 		} else {
 			// The other three harvest counters are ACTIONS, so a quick pass's zeros are true.
-			js.harvest.pending = syntheticCount(feeds, writes.titles)
+			js.harvest.pending = unharvestedCount(feeds, writes.titles)
 		}
 		// The harvested titles are decided on each item's whole holder set.
 		audit.census = pass.census(writes.nyaa, writes.ab)

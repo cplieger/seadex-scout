@@ -75,8 +75,8 @@ const (
 )
 
 // validPersistedItem reports whether one feed item respects the shared persisted-item
-// limits: every string field under maxPersistedFieldBytes, the GUID with room for its
-// twin's (twinGUID, which a later pass may add), the category list under
+// limits: every string field under maxPersistedFieldBytes (a pass adds a twin only
+// where its GUID fits, settleItem), the category list under
 // maxPersistedCategories, and the non-negative numeric domain both producers guarantee
 // (toItem clamps size/seeders/leechers to >= 0; payload.TotalSize returns 0 on
 // negative/overflowing sums), so a hand-edited or corrupted snapshot with a negative
@@ -85,7 +85,7 @@ func validPersistedItem(it *journalItem) bool {
 	if it.Size < 0 || it.Seeders < 0 || it.Leechers < 0 || it.TvdbID < 0 {
 		return false
 	}
-	for _, f := range []string{it.Title, twinGUID(it.GUID), it.InfoURL, it.DownloadURL, it.InfoHash, it.DownloadVolumeFactor, it.Key, it.SonarrTitle, it.SonarrGUID} {
+	for _, f := range []string{it.Title, it.GUID, it.InfoURL, it.DownloadURL, it.InfoHash, it.DownloadVolumeFactor, it.Key, it.SonarrTitle, it.SonarrGUID} {
 		if len(f) > maxPersistedFieldBytes {
 			return false
 		}
@@ -604,7 +604,6 @@ func stripDownloadURLs(feed []journalItem) {
 type feedState struct {
 	reason    string
 	cursor    string
-	owners    map[string][]ownedRelease
 	published map[string]bool
 	titles    map[string]string
 	nyaaFeed  []journalItem
@@ -670,7 +669,6 @@ func (w *FeedWriter) loadPrevious(ctx context.Context) (feedState, error) {
 		cursor = ""
 	}
 	return feedState{
-		owners:    snap.Owners,
 		published: snap.Published,
 		nyaaFeed:  snap.NyaaFeed,
 		abFeed:    snap.ABFeed,
