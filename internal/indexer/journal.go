@@ -1065,7 +1065,7 @@ func (c *packCensus) twoPayloads() bool { return c.hashes > 1 }
 // vetoes reports whether the holders contradict an edit resting on b: a
 // holder contradicts b, or two readable coverages differ, b's own first (a
 // coverage one side cannot read abstains). Two payloads veto every edit
-// before any basis is taken (titleAudit.served).
+// before any basis is taken (titleAudit.judge).
 func (c *packCensus) vetoes(b *titleBasis) bool {
 	coverage := b.Files.Coverage
 	for i := range c.holders {
@@ -1111,18 +1111,23 @@ type titleAudit struct {
 	report func(key string, titlePack, filesPack, corrected bool)
 }
 
-// served returns the title to serve for one item's harvested title raw, and
-// whether the audit judged it: not without a census for the key, nor when a
-// read the decision needs did not finish. raw is served as written unless it
-// reads plainly (titleRead.plain), no holder vetoes, and titleBasis.edit
-// serves an edit; with two payloads it is served as written whatever its
-// read gives. A disagreement with the file list goes to the report sink.
+// served is judge's answer for the harvested title raw of the item at key,
+// once raw is read; unjudged without a census for the key.
 func (a titleAudit) served(key, raw string) (string, bool) {
 	c, ok := a.census[key]
 	if !ok {
 		return "", false
 	}
 	r := a.check.read(raw)
+	return a.judge(key, raw, &r, &c)
+}
+
+// judge decides raw from its reading r over census c. With two payloads it
+// serves raw, judged even when r did not finish; otherwise nothing is judged
+// when r or the edit's check did not finish, and a judged raw is served as
+// titleBasis.edit decides when r reads plainly and no holder vetoes, as
+// written otherwise. A judged title goes to disagreement.
+func (a titleAudit) judge(key, raw string, r *titleRead, c *packCensus) (string, bool) {
 	p, plain := r.plain()
 	title, corrected := raw, false
 	switch {
@@ -1132,12 +1137,12 @@ func (a titleAudit) served(key, raw string) (string, bool) {
 	case plain:
 		if b := c.basis(&p); !c.vetoes(&b) {
 			var o titleOutcome
-			if title, corrected, o = b.edit(a.check, &r, &p, raw); o == titleDeferred {
+			if title, corrected, o = b.edit(a.check, r, &p, raw); o == titleDeferred {
 				return "", false
 			}
 		}
 	}
-	a.disagreement(key, &r, &p, plain, &c, corrected)
+	a.disagreement(key, r, &p, plain, c, corrected)
 	return title, true
 }
 

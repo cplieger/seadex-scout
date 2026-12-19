@@ -2770,11 +2770,12 @@ func TestApplyTitlesCorrectsProvablyWrongSeasonClaim(t *testing.T) {
 	}
 }
 
-// TestTitleAuditLeavesATitleTheReaderRefuses: a harvested title longer than
-// the reader reads (episode.MaxNameLen) is refused with no read, so it is
-// served as harvested, judged, and claims nothing the audit can report; one
-// of exactly that length costs a read, which a done context cuts, so the
-// audit judges nothing and reports nothing. A short claim is corrected.
+// TestTitleAuditLeavesATitleTheReaderRefuses: over a census whose files name
+// one episode, a whole-season claim past episode.MaxNameLen is refused with
+// no read, then served as harvested, judged, with no report; this claim at
+// exactly that length costs a read, which a done context cuts, so nothing is
+// judged or reported. A short claim with time to read is corrected and
+// reported.
 func TestTitleAuditLeavesATitleTheReaderRefuses(t *testing.T) {
 	const tail = " - S01"
 	show := strings.Repeat("The Long Show ", 40)
@@ -2791,14 +2792,14 @@ func TestTitleAuditLeavesATitleTheReaderRefuses(t *testing.T) {
 		}
 		served, judged := audit.served("nyaa:42", raw)
 		if c := audit.check; served != want || judged == fits || c.reads != reads || c.skipped != 0 || c.interrupted != reads || calls != 0 {
-			t.Errorf("a %d-byte claim under a done context: served %d bytes (judged %v) after %d reads, %d skipped, %d cut, %d reports; want %d bytes, judged %v, after %d reads, none skipped, %d cut, no report",
-				n, len(served), judged, c.reads, c.skipped, c.interrupted, calls, len(want), !fits, reads, reads)
+			t.Errorf("a %d-byte claim under a done context: served %q (judged %v) after %d reads, %d skipped, %d cut, %d reports; want %q, judged %v, after %d reads, none skipped, %d cut, no report",
+				n, served, judged, c.reads, c.skipped, c.interrupted, calls, want, !fits, reads, reads)
 		}
 	}
 	var calls int
 	audit := titleAudit{census: census, check: testCheck(t), report: func(string, bool, bool, bool) { calls++ }}
-	if served, _ := audit.served("nyaa:42", "Show - S01"); served != "Show - S01E05" || calls != 1 {
-		t.Errorf("served(Show - S01) = %q, %d reports; want Show - S01E05 and one report", served, calls)
+	if served, judged := audit.served("nyaa:42", "Show - S01"); served != "Show - S01E05" || !judged || calls != 1 {
+		t.Errorf("served(Show - S01) = %q (judged %v), %d reports; want Show - S01E05, judged, and one report", served, judged, calls)
 	}
 }
 

@@ -493,9 +493,9 @@ func TestDecodeOwnerOversizedTwinTitleIsUndecided(t *testing.T) {
 // TestATwinIsWrittenOnlyWhereItsGUIDFits: a render takes an occurrence only
 // where its approved twin's GUID (twinGUID, longer than its own) fits the cap
 // too, else the next one; a new release none fits is unresolvable, a carried
-// one is withheld. Where only the twin's GUID would pass the cap, a refused
-// vote serves the original and an unfinished one defers it; a row whose GUID
-// fills the cap with no twin passes the decode.
+// one is withheld. Where only the twin's GUID would exceed the cap, a refused
+// vote serves the original and an unfinished one defers it; a twinless row
+// whose GUID fills the cap survives the decode (pruneJournalFeed).
 func TestATwinIsWrittenOnlyWhereItsGUIDFits(t *testing.T) {
 	const page, key, twin = "https://nyaa.si/view/2133634?", "nyaa:2133634", "Code Geass S00E04 1080p [G]"
 	room := maxPersistedFieldBytes - len("#"+twinFragment)
@@ -533,12 +533,12 @@ func TestATwinIsWrittenOnlyWhereItsGUIDFits(t *testing.T) {
 			}
 			it := journalItemForKey(t, feed, key)
 			if it.GUID != tc.guid || it.SonarrGUID != tc.guid+"#sonarr" || it.SonarrTitle != twin || it.TitlePolicy != titlePolicyVersion {
-				t.Fatalf("journaled (GUID bytes, twin GUID bytes, twin title, policy) = (%d, %d, %q, %d), want (%d, %d, %q, %d)",
-					len(it.GUID), len(it.SonarrGUID), it.SonarrTitle, it.TitlePolicy, len(tc.guid), len(tc.guid+"#sonarr"), twin, titlePolicyVersion)
+				t.Fatalf("journaled (GUID, twin GUID, twin title, policy) = (%q, %q, %q, %d), want (%q, %q, %q, %d)",
+					it.GUID, it.SonarrGUID, it.SonarrTitle, it.TitlePolicy, tc.guid, tc.guid+"#sonarr", twin, titlePolicyVersion)
 			}
 			got := served(t, path, requesterTV)
 			if len(got) != 1 || got[0].Title != twin || got[0].GUID != tc.guid+"#sonarr" {
-				t.Errorf("reloaded feed serves Sonarr %+v, want the twin %q under %d GUID bytes", got, twin, len(tc.guid+"#sonarr"))
+				t.Errorf("reloaded feed serves Sonarr %+v, want the twin %q under GUID %q", got, twin, tc.guid+"#sonarr")
 			}
 		})
 	}
@@ -556,8 +556,8 @@ func TestATwinIsWrittenOnlyWhereItsGUIDFits(t *testing.T) {
 			served := it.TitlePolicy == titlePolicyVersion && it.SonarrGUID == stored+"#sonarr" && it.SonarrTitle == twin
 			withheld := it.TitlePolicy == 0 && it.Title == old.Title && it.SonarrGUID == "" && pass.js.storedUnrenderable == 1
 			if !kept || it.GUID != stored || !it.FirstSeen.Equal(seen) || (fits && !served) || (!fits && !withheld) {
-				t.Errorf("a %d-byte stored GUID: (kept, GUID bytes, policy, twin GUID bytes, unrenderable) = (%v, %d, %d, %d, %d), want its GUID kept and served with its twin %v, else withheld on its stored render",
-					len(stored), kept, len(it.GUID), it.TitlePolicy, len(it.SonarrGUID), pass.js.storedUnrenderable, fits)
+				t.Errorf("a %d-byte stored GUID: (kept, GUID, first seen, title, policy, twin title, twin GUID, unrenderable) = (%v, %q, %v, %q, %d, %q, %q, %d), want GUID %q and first seen %v kept, served with twin %q under %q when it fits (%v), else withheld on title %q",
+					len(stored), kept, it.GUID, it.FirstSeen, it.Title, it.TitlePolicy, it.SonarrTitle, it.SonarrGUID, pass.js.storedUnrenderable, stored, seen, twin, stored+"#sonarr", fits, old.Title)
 			}
 			if kept, dropped := pruneJournalFeed([]journalItem{it}); len(kept) != 1 || dropped != 0 {
 				t.Errorf("the row a pass wrote for a %d-byte stored GUID fails the decode", len(stored))
@@ -618,7 +618,7 @@ func TestATwinIsWrittenOnlyWhereItsGUIDFits(t *testing.T) {
 			}
 			if want.items == 1 {
 				if it := journalItemForKey(t, snap.NyaaFeed, key); it.GUID != sized(room+1) || it.SonarrTitle != "" || it.SonarrGUID != "" {
-					t.Errorf("published row (GUID %d bytes, twin %q, twin GUID %q), want the original alone under its %d-byte GUID", len(it.GUID), it.SonarrTitle, it.SonarrGUID, room+1)
+					t.Errorf("published row (GUID %q, twin %q, twin GUID %q), want the original alone under GUID %q", it.GUID, it.SonarrTitle, it.SonarrGUID, sized(room+1))
 				}
 			}
 		}
@@ -773,9 +773,9 @@ func TestNoReadIsSpentOnWhatCannotBeServed(t *testing.T) {
 // is refused with no reader call on every checked path (the titles
 // seadex-scout writes, a tracker title search keeps, a harvested title), as
 // is text that is not UTF-8 on a direct read and a tracker title. At the
-// limit the reader's own guard draws the same line, and every path takes a
-// title of exactly that length to a call, shown under a done context or with
-// no time, so no clock decides a row.
+// limit the reader's own guard draws the same line, and the limit rows admit
+// a title of exactly that length to its next call, shown under a done
+// context or with no time, so no clock decides a row.
 func TestTheReadersUpFrontRefusalsCostNoCall(t *testing.T) {
 	noTime := readBudget{reads: 1 << 30, within: 0}
 	long := strings.Repeat("x", episode.MaxNameLen)
@@ -847,12 +847,12 @@ func TestTheReadersUpFrontRefusalsCostNoCall(t *testing.T) {
 				}
 				c := newTitleCheck(done, testReads)
 				if r := c.read(title); r.outcome != want || c.reads != calls || c.skipped != 0 || c.interrupted != calls || !fits && c.spent != 0 {
-					t.Errorf("%d bytes of %q under a done context: %v after %d reads, %d skipped, %d cut, %v spent, want %v after %d reads, none skipped, %d cut",
+					t.Errorf("%d bytes of %q under a done context: %v after %d reads, %d skipped, %d cut, %v spent, want %v after %d reads, none skipped, %d cut, nothing spent when refused",
 						n, fill, r.outcome, c.reads, c.skipped, c.interrupted, c.spent, want, calls, calls)
 				}
 				c = newTitleCheck(t.Context(), noTime)
 				if r := c.read(title); r.outcome != want || c.reads != 0 || c.skipped != skipped {
-					t.Errorf("%d bytes of %q with no time: %v after %d reads, %d skipped, want %v after %d skipped", n, fill, r.outcome, c.reads, c.skipped, want, skipped)
+					t.Errorf("%d bytes of %q with no time: %v after %d reads, %d skipped, want %v after no reads, %d skipped", n, fill, r.outcome, c.reads, c.skipped, want, skipped)
 				}
 			}
 		}
@@ -898,18 +898,40 @@ func TestTheReadersUpFrontRefusalsCostNoCall(t *testing.T) {
 				}
 				continue
 			}
-			if len(snap.NyaaFeed) != 1 {
-				t.Fatalf("a %d-byte twin: feed %d items, want one row", n, len(snap.NyaaFeed))
-			}
 			if !snap.Published[key] {
 				t.Errorf("a %d-byte twin: publication log %v, want %q published", n, snap.Published, key)
 			}
 			if !slices.Equal(deferred, []string{"0"}) {
-				t.Errorf("a %d-byte twin: deferred %v, want none", n, deferred)
+				t.Errorf("a %d-byte twin: deferred %v, want [0]", n, deferred)
+			}
+			if len(snap.NyaaFeed) != 1 {
+				t.Fatalf("a %d-byte twin: feed %d items, want one row", n, len(snap.NyaaFeed))
 			}
 			if it := snap.NyaaFeed[0]; it.Key != key || it.GUID != special.URL || it.SonarrTitle != "" || it.SonarrGUID != "" {
-				t.Errorf("a %d-byte twin: row (key %q, GUID %q, twin title %d bytes, twin GUID %q), want the original alone under key %q, GUID %q",
-					n, it.Key, it.GUID, len(it.SonarrTitle), it.SonarrGUID, key, special.URL)
+				t.Errorf("a %d-byte twin: row (key %q, GUID %q, twin title %q, twin GUID %q), want the original alone under key %q, GUID %q",
+					n, it.Key, it.GUID, it.SonarrTitle, it.SonarrGUID, key, special.URL)
+			}
+		}
+		// Once the show's keys are read, a twin within the limit reaches its
+		// own read: a short series and a padded group put it at the limit, and
+		// a budget of no title reads skips that read.
+		for n, fits := range map[int]bool{episode.MaxNameLen: true, episode.MaxNameLen + 1: false} {
+			padded := twinTorrent()
+			padded.ReleaseGroup = "G" + strings.Repeat("x", n-len(series+token))
+			own := []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{padded}}}
+			want, skipped := titleRefused, 0
+			if fits {
+				want, skipped = titleDeferred, 1
+			}
+			c := newTitleCheck(t.Context(), readBudget{reads: 0, within: time.Hour})
+			info := twinInfo(0)
+			if cand, _, _, ok := twinCandidate(&padded, &info); !ok || len(cand.title) != n || cand.ready != fits {
+				t.Fatalf("a padded %d-byte twin candidate: (%q, ready %v, ok %v), want %d bytes, ready %v", n, cand.title, cand.ready, ok, n, fits)
+			}
+			vote := twinVote(c, []curatedRef{{entry: &own[0], torrent: &own[0].Torrents[0]}}, twinInfo)
+			if _, o := vote.settle(); o != want || c.reads != 0 || c.skipped != skipped || c.interrupted != 0 {
+				t.Errorf("a padded %d-byte twin with no title reads: %v after %d reads, %d skipped, %d cut, want %v after no reads, %d skipped, none cut",
+					n, o, c.reads, c.skipped, c.interrupted, want, skipped)
 			}
 		}
 	})
@@ -936,8 +958,12 @@ func TestTheReadersUpFrontRefusalsCostNoCall(t *testing.T) {
 		}
 		episode5, season1 := wanted{kind: wantEpisodes, season: 1, first: 5, last: 5}, wanted{kind: wantSeason, season: 1}
 		meta := EntryInfo{Season: 1, SeasonKnown: true}
-		// With no time a title within the limit whose base is within it too
-		// reaches its base's read, the check's first call, and skips it.
+		done, cancel := context.WithCancel(t.Context())
+		cancel()
+		// Each fixture is placed. With no time a wire-ready title whose base
+		// is within the limit reaches its base's read, the check's first
+		// call, and skips it. After a supplied base reading, a title within
+		// the limit reaches its own read, which a done context cuts.
 		for name, tc := range map[string]struct {
 			tor     seadex.Torrent
 			title   string
@@ -973,6 +999,17 @@ func TestTheReadersUpFrontRefusalsCostNoCall(t *testing.T) {
 			} else if !tc.reaches && (o != titleRefused || c.reads+c.skipped != 0) {
 				t.Errorf("%s: %v after %d reads asked, want titleRefused after none", name, o, c.reads+c.skipped)
 			}
+			base := lineRead{read: true, key: "grpshow", seriesEnd: d.start}
+			orig := titleRead{lines: [len(sonarrLines)]lineRead{base, base}, outcome: titleOK}
+			want, calls := titleRefused, 0
+			if len(d.title) <= episode.MaxNameLen {
+				want, calls = titleDeferred, 1
+			}
+			c = newTitleCheck(done, testReads)
+			if o := c.derivedAfter(&orig, &d, w); o != want || c.reads != calls || c.skipped != 0 || c.interrupted != calls {
+				t.Errorf("%s: the %d-byte title after its base's reading, under a done context: %v after %d reads, %d skipped, %d cut, want %v after %d reads, none skipped, %d cut",
+					name, len(d.title), o, c.reads, c.skipped, c.interrupted, want, calls, calls)
+			}
 		}
 		// A finished approval reads the base, then the title.
 		tor := seadex.Torrent{Files: []seadex.File{{Name: head + " - S1E05 [1080p].mkv", Length: 1 << 30}}}
@@ -983,25 +1020,33 @@ func TestTheReadersUpFrontRefusalsCostNoCall(t *testing.T) {
 		}
 	})
 	t.Run("a harvest edit at the limit", func(t *testing.T) {
-		// Both lines read raw as season 1 with its "S01" token last, and the
-		// files name episode 5, so the edit writes S01E05: a title 3 bytes
-		// longer, taken to its read at the limit and refused past it.
-		const tail = " - S01"
+		// raw's reading is supplied: season 1 on both lines, its "S01" token
+		// last. The files name episode 5, so the edit writes S01E05, 3 bytes
+		// longer. Within the limit the edit reaches its read, which a done
+		// context cuts, and nothing is judged; past it the edit is refused
+		// with no call, and raw is judged and reported uncorrected.
+		const key, tail = "nyaa:42", " - S01"
 		done, cancel := context.WithCancel(t.Context())
 		cancel()
-		b := titleBasis{Files: fileFacts{Grade: packEvidenceSingle, First: 5, Last: 5}, Season: 1, Seasoned: true}
+		census := factsCensus(fileFacts{Grade: packEvidenceSingle, First: 5, Last: 5})
+		type report struct {
+			key                             string
+			titlePack, filesPack, corrected bool
+		}
 		for n, fits := range map[int]bool{episode.MaxNameLen - 3: true, episode.MaxNameLen - 2: false} {
 			raw := strings.Repeat("The Long Show ", 40)[:n-len(tail)] + tail
 			p := lineRead{read: true, key: "thelongshow", seriesEnd: n - len(tail), tokenStart: n - len("S01"), tokenEnd: n, season: 1, kind: placeSeason}
 			r := titleRead{lines: [len(sonarrLines)]lineRead{p, p}, outcome: titleOK}
-			want, calls := titleRefused, 0
+			var reports []report
+			a := titleAudit{check: newTitleCheck(done, testReads), report: func(k string, tp, fp, corr bool) { reports = append(reports, report{k, tp, fp, corr}) }}
+			wantTitle, wantReports, calls := raw, []report{{key, true, false, false}}, 0
 			if fits {
-				want, calls = titleDeferred, 1
+				wantTitle, wantReports, calls = "", nil, 1
 			}
-			c := newTitleCheck(done, testReads)
-			if title, corrected, o := b.edit(c, &r, &p, raw); title != raw || corrected || o != want || c.reads != calls || c.skipped != 0 || c.interrupted != calls {
-				t.Errorf("a %d-byte claim under a done context: (%d bytes, corrected %v, %v) after %d reads, %d skipped, %d cut, want raw, uncorrected, %v after %d reads, none skipped, %d cut",
-					n, len(title), corrected, o, c.reads, c.skipped, c.interrupted, want, calls, calls)
+			title, judged := a.judge(key, raw, &r, &census)
+			if c := a.check; title != wantTitle || judged == fits || !slices.Equal(reports, wantReports) || c.reads != calls || c.skipped != 0 || c.interrupted != calls {
+				t.Errorf("a %d-byte claim under a done context: (%q, judged %v), reports %+v after %d reads, %d skipped, %d cut; want (%q, judged %v), reports %+v after %d reads, none skipped, %d cut",
+					n, title, judged, reports, c.reads, c.skipped, c.interrupted, wantTitle, !fits, wantReports, calls, calls)
 			}
 		}
 	})

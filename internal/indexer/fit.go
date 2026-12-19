@@ -491,12 +491,18 @@ func (c *titleCheck) rssTitle(t *seadex.Torrent, meta *EntryInfo) (string, title
 }
 
 // derivedApproved is whether d, a derived title ready for the wire, reads as
-// built: the placement w the census pins, at the token derive kept or
-// wrote, after the series the file name reads.
+// built once its base is read (derivedAfter).
 func (c *titleCheck) derivedApproved(d *derived, w wanted) titleOutcome {
 	orig := c.read(d.base)
-	e, ok := editOf(&orig, w, d.start, d.end)
-	if o := outcomeOf(&orig, ok); o != titleOK {
+	return c.derivedAfter(&orig, d, w)
+}
+
+// derivedAfter is whether d reads as built, given orig, its base's reading:
+// the placement w the census pins, at the token derive kept or wrote, after
+// the series orig reads.
+func (c *titleCheck) derivedAfter(orig *titleRead, d *derived, w wanted) titleOutcome {
+	e, ok := editOf(orig, w, d.start, d.end)
+	if o := outcomeOf(orig, ok); o != titleOK {
 		return o
 	}
 	return c.approved(d.title, &e)
