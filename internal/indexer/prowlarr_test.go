@@ -4,16 +4,19 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/go/httpclient"
@@ -46,7 +49,7 @@ func TestUpstreamSearchPreservesExistingQuery(t *testing.T) {
 		http: srv.Client(), log: slog.Default(), name: upstreamNyaa,
 		feed: srv.URL + "/api?indexer=1#client-fragment", apiKey: "prowlarr-key",
 	}
-	items, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
+	items, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
 	if err != nil {
 		t.Fatalf("search: %v", err)
 	}
@@ -94,7 +97,7 @@ func TestUpstreamSearchDropsForeignDownloadURLs(t *testing.T) {
 	defer srv.Close()
 
 	u := &upstream{http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL + "/api"}
-	items, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
+	items, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 	if err != nil {
 		t.Fatalf("search: %v", err)
 	}
@@ -188,7 +191,7 @@ func TestUpstreamSearchRetriesMalformedResponse(t *testing.T) {
 	defer srv.Close()
 
 	u := &upstream{http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
-	items, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
+	items, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
 	if err != nil {
 		t.Fatalf("search after one malformed response: %v (a parse failure must be retried)", err)
 	}
@@ -203,47 +206,46 @@ func TestUpstreamSearchRetriesMalformedResponse(t *testing.T) {
 }
 
 // TestFetchAndParseClassifiesTorznabErrorDoc pins the failure classification at the
-// parse boundary: a syntactically valid Torznab <error> document is an upstream-scoped
-// answer, so it NEVER carries the show-local malformedBody marker (after the search
-// fails, the harvest latches the failed scope), and its retryability splits on the
-// numeric code - a deterministic auth/account (100-199) or request/parameter (200-299)
-// error is terminal because retrying cannot recover bad credentials or a bad request,
-// while a generic/server-side (900) or unparseable code stays transient within the
-// bounded budget. A truncated/garbled RSS body remains show-local and transient.
+// parse boundary: a syntactically valid Torznab <error> document is a deliberate
+// upstream answer, never a malformed body (after the search fails, the harvest
+// latches the failed scope), and its code decides it - a deterministic
+// auth/account (100-199) or request/parameter (200-299) error is not retried,
+// because retrying cannot recover bad credentials or a bad request, while a
+// generic/server-side (900) or unparseable code stays transient within the bounded
+// budget. A truncated/garbled RSS body is malformed, show-local and transient.
 func TestFetchAndParseClassifiesTorznabErrorDoc(t *testing.T) {
 	tests := map[string]struct {
 		body          string
 		wantTransient bool
-		wantMalformed bool
-		wantDocErr    bool
+		wantReason    string
 	}{
 		"auth error code 100 is terminal": {
 			body:       `<?xml version="1.0" encoding="UTF-8"?><error code="100" description="Incorrect user credentials"/>`,
-			wantDocErr: true,
+			wantReason: failureCredentials,
 		},
 		"parameter error code 201 is terminal": {
 			body:       `<?xml version="1.0" encoding="UTF-8"?><error code="201" description="Incorrect parameter"/>`,
-			wantDocErr: true,
+			wantReason: failureRequest,
 		},
 		"generic error code 900 stays transient": {
 			body:          `<?xml version="1.0" encoding="UTF-8"?><error code="900" description="Unknown error"/>`,
 			wantTransient: true,
-			wantDocErr:    true,
+			wantReason:    failureTorznab,
 		},
 		"unparseable error code stays transient": {
 			body:          `<?xml version="1.0" encoding="UTF-8"?><error code="oops" description="weird upstream"/>`,
 			wantTransient: true,
-			wantDocErr:    true,
+			wantReason:    failureTorznab,
 		},
 		"truncated RSS stays show-local": {
 			body:          `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><item><title>trunc`,
 			wantTransient: true,
-			wantMalformed: true,
+			wantReason:    failureMalformed,
 		},
 		"decode-limit overflow stays show-local": {
 			body:          `<?xml version="1.0" encoding="UTF-8"?><rss><channel>` + strings.Repeat("<item/>", maxUpstreamItems+1) + `</channel></rss>`,
 			wantTransient: true,
-			wantMalformed: true,
+			wantReason:    failureMalformed,
 		},
 	}
 	for name, tc := range tests {
@@ -259,16 +261,11 @@ func TestFetchAndParseClassifiesTorznabErrorDoc(t *testing.T) {
 			if err == nil {
 				t.Fatal("fetchAndParse on an undecodable feed returned nil error")
 			}
-			var transient httpclient.Transient
-			gotTransient := errors.As(err, &transient) && transient.IsTransient()
-			if gotTransient != tc.wantTransient {
-				t.Errorf("transient = %v, want %v (err = %v)", gotTransient, tc.wantTransient, err)
+			if got := httpclient.IsTransient(err); got != tc.wantTransient {
+				t.Errorf("transient = %v, want %v (err = %v)", got, tc.wantTransient, err)
 			}
-			if got := malformedUpstreamBody(err); got != tc.wantMalformed {
-				t.Errorf("malformedUpstreamBody(err) = %v, want %v (err = %v)", got, tc.wantMalformed, err)
-			}
-			if _, ok := errors.AsType[*upstreamDocError](err); ok != tc.wantDocErr {
-				t.Errorf("upstreamDocError in chain = %v, want %v (err = %v)", ok, tc.wantDocErr, err)
+			if got := failureClass(err); got != tc.wantReason {
+				t.Errorf("failureClass(err) = %q, want %q", got, tc.wantReason)
 			}
 		})
 	}
@@ -296,12 +293,12 @@ func TestUpstreamSearchTorznabErrorDocAttempts(t *testing.T) {
 		defer srv.Close()
 
 		u := &upstream{http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
-		_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
+		_, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
 		if err == nil {
 			t.Fatal("search against a code-100 error document returned nil error")
 		}
-		if _, ok := errors.AsType[*upstreamDocError](err); !ok {
-			t.Errorf("error = %T (%v), want *upstreamDocError in the chain", err, err)
+		if got := failureClass(err); got != failureCredentials {
+			t.Errorf("failureClass(err) = %q, want %q", got, failureCredentials)
 		}
 		mu.Lock()
 		defer mu.Unlock()
@@ -330,7 +327,7 @@ func TestUpstreamSearchTorznabErrorDocAttempts(t *testing.T) {
 		defer srv.Close()
 
 		u := &upstream{http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
-		items, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
+		items, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
 		if err != nil {
 			t.Fatalf("search after one code-900 error document: %v (a generic upstream error must be retried)", err)
 		}
@@ -345,356 +342,186 @@ func TestUpstreamSearchTorznabErrorDocAttempts(t *testing.T) {
 	})
 }
 
-// TestUpstreamSearchRedactsAPIKeyInTorznabErrorDoc pins the credential redaction on
-// the parse boundary: a syntactically valid Torznab <error> document's
-// code/description are attacker-influenced text, and the request that produced them
-// carried the Prowlarr API key, so both the terminal and the retryable document paths
-// must scrub the key before the error reaches httpclient.Do's retry logger or a caller WARN
-// (CWE-532). "The key" is every credential the request TRANSMITS: config accepts (with
-// a WARN) one embedded in the feed URL, and there the header key is typically EMPTY,
-// so a header-key-only redaction was inert - hence the two feed-URL cases below.
-func TestUpstreamSearchRedactsAPIKeyInTorznabErrorDoc(t *testing.T) {
-	const apiKey = "test-prowlarr-key"
+// TestUpstreamFailuresRenderNoUpstreamText: a failed upstream query logs, at every
+// level, and returns its failure class and nothing the upstream sent, its numbers
+// included. Every answer here echoes the credentials the request carried (the
+// header key, numeric so a code can carry it; a feed-URL userinfo token; an apikey
+// value; a bare token with no '=') and a marker, in each place an upstream can put
+// text: an error document's code and description, split or whole, a reflected
+// Authorization header, a body the decoder quotes, a status response's body, and,
+// through the request URL a status error renders, the query's names.
+func TestUpstreamFailuresRenderNoUpstreamText(t *testing.T) {
 	const (
-		userinfoToken = "secret-userinfo-token"
-		queryToken    = "secret-apikey-value-32-chars-long"
-		// Shorter than minEmbeddedSecretLen: only its parameter NAME marks it
-		// a credential.
-		shortQueryToken = "secret-value"
-		semicolonToken  = "secret-semicolon-value"
+		apiKey     = "9182736450"
+		userToken  = "userinfo-token-7f3a"
+		queryValue = "apikey-value-c41d"
+		bareToken  = "baretoken0123456789abcdef"
+		marker     = "UPSTREAM-TEXT-5e2b"
 	)
+	echo := strings.Join([]string{apiKey, userToken, queryValue, bareToken, marker}, " ")
+	errorDoc := func(code, description string) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/rss+xml")
+			_, _ = io.WriteString(w, `<?xml version="1.0" encoding="UTF-8"?><error code="`+code+`" description="`+description+`"/>`)
+		}
+	}
+	status := func(code int) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Retry-After", "1")
+			w.WriteHeader(code)
+			_, _ = io.WriteString(w, echo)
+		}
+	}
 	tests := map[string]struct {
-		code    string
-		padding string
-		// embedded configures the credential in the feed URL (userinfo plus an
-		// ?apikey= value) and leaves the header key empty; secret is the value
-		// the upstream reflects back in its <error description>. rawQuery
-		// overrides the default single ?apikey= pair.
-		embedded bool
-		rawQuery string
-		secret   string
+		answer http.HandlerFunc
+		reason string
+		// sent is more upstream text, beyond the credentials and the marker.
+		sent []string
 	}{
-		"terminal request code 201":  {code: "201", secret: apiKey},
-		"retryable generic code 900": {code: "900", secret: apiKey},
-		// The reflected key straddles sanitizeUpstreamText's 200-byte cap:
-		// redaction must run on the untruncated text (Error() sanitizes at
-		// the emit boundary), or the exact-substring replacement misses the
-		// cap-truncated key and leaks its prefix (CWE-532).
-		"key straddling the sanitize cap": {code: "900", padding: strings.Repeat("x", 190), secret: apiKey},
-		"feed-URL userinfo reflected":     {code: "900", embedded: true, secret: userinfoToken},
-		"feed-URL apikey value reflected": {code: "900", embedded: true, secret: queryToken},
-		// A credential-NAMED parameter is a secret at any length: config
-		// accepts (and this package's own fixtures use) a short ?apikey=
-		// value, which a value-length floor would leave unredacted.
-		"feed-URL short apikey value reflected": {
-			code: "900", embedded: true, rawQuery: "apikey=" + shortQueryToken, secret: shortQueryToken,
+		"a credentials document":  {answer: errorDoc("100", echo), reason: failureCredentials},
+		"a request document":      {answer: errorDoc("201", echo), reason: failureRequest},
+		"a retryable document":    {answer: errorDoc("900", echo), reason: failureTorznab},
+		"the key as the code":     {answer: errorDoc(apiKey, marker), reason: failureTorznab},
+		"the key split in two":    {answer: errorDoc(apiKey[:5], apiKey[5:]), reason: failureTorznab, sent: []string{apiKey[:5], apiKey[5:]}},
+		"a control rune in a key": {answer: errorDoc("900", "user\x7ftoken-7f3a"), reason: failureTorznab, sent: []string{"token-7f3a"}},
+		"the Authorization header echoed": {
+			answer: func(w http.ResponseWriter, r *http.Request) {
+				errorDoc("900", r.Header.Get("Authorization"))(w, r)
+			},
+			reason: failureTorznab,
+			sent:   []string{base64.StdEncoding.EncodeToString([]byte(userToken + ":"))},
 		},
-		// net/url discards a semicolon-delimited pair wholesale, but the raw
-		// query - credential and all - still rides the outgoing request, so
-		// the collection must read the raw string.
-		"feed-URL semicolon-delimited credential reflected": {
-			code: "900", embedded: true, rawQuery: "apikey=" + semicolonToken + ";indexer=1", secret: semicolonToken,
-		},
-	}
-	for name, tc := range tests {
-		t.Run(name, func(t *testing.T) {
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		"a body the decoder quotes": {
+			answer: func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", "application/rss+xml")
-				_, _ = io.WriteString(w,
-					`<?xml version="1.0" encoding="UTF-8"?><error code="`+tc.code+`" description="`+tc.padding+tc.secret+`"/>`)
-			}))
-			defer srv.Close()
-
-			feed, key := srv.URL, apiKey
-			if tc.embedded {
-				parsed, err := url.Parse(srv.URL)
-				if err != nil {
-					t.Fatalf("parse test server URL: %v", err)
+				_, _ = io.WriteString(w, `<?xml version="1.0" encoding="UTF-8"?><rss xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel><item><title>x</title><size>GARBAGE-`+marker+`"`+apiKey+`</size></item></channel></rss>`)
+			},
+			reason: failureMalformed,
+		},
+		"a retryable status":   {answer: status(http.StatusServiceUnavailable), reason: failureUnavailable},
+		"a rate limit":         {answer: status(http.StatusTooManyRequests), reason: failureRateLimited},
+		"a credentials status": {answer: status(http.StatusUnauthorized), reason: failureCredentials},
+		"another status":       {answer: status(http.StatusNotFound), reason: failureStatus},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				log, rec := capture.New()
+				u := &upstream{
+					http: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+						return answer(r, tt.answer), nil
+					})},
+					log:    log,
+					name:   upstreamNyaa,
+					feed:   "http://" + userToken + "@prowlarr.test/1/api?apikey=" + queryValue + "&" + bareToken,
+					apiKey: apiKey,
 				}
-				parsed.User = url.User(userinfoToken)
-				parsed.RawQuery = "apikey=" + queryToken
-				if tc.rawQuery != "" {
-					parsed.RawQuery = tc.rawQuery
+				_, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
+				if err == nil {
+					t.Fatal("search = nil error, want the upstream failure")
 				}
-				feed, key = parsed.String(), ""
-			}
-
-			log, rec := capture.New()
-			u := &upstream{http: srv.Client(), log: log, name: upstreamNyaa, feed: feed, apiKey: key}
-			_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
-			if err == nil {
-				t.Fatal("search against an error document returned nil error")
-			}
-			// A leaked PREFIX is as bad as the full key (the attacker picks
-			// the truncation offset, so >=8 leaked chars are brute-forceable).
-			if strings.Contains(err.Error(), tc.secret[:8]) {
-				t.Errorf("returned error leaks the transmitted credential (or a prefix): %v", err)
-			}
-			if !strings.Contains(err.Error(), "[redacted]") {
-				t.Errorf("returned error = %v, want [redacted] in place of the credential", err)
-			}
-			if rec.Contains(tc.secret[:8]) || rec.AttrContains("", "", tc.secret[:8]) {
-				t.Errorf("log records leak the transmitted credential (or a prefix): %v", rec.Records())
-			}
-		})
-	}
-}
-
-// TestUpstreamSearchRedactsReflectedBasicAuthorization pins the WIRE
-// representation of a feed-URL userinfo credential: net/http never
-// transmits the plaintext username/password - it sends
-// "Authorization: Basic base64(user:pass)" - so an upstream reflecting that
-// header, or the bare token, back inside its <error> document would escape an
-// exact-substring scrub that only knew the plaintext components. Both the
-// username-only shape config permits and a full username:password pair must be
-// unreadable in the returned error and in every log record (CWE-532).
-func TestUpstreamSearchRedactsReflectedBasicAuthorization(t *testing.T) {
-	tests := map[string]*url.Userinfo{
-		"username only":         url.User("secret-userinfo-token"),
-		"username and password": url.UserPassword("secret-user", "secret-password"),
-	}
-	for name, userinfo := range tests {
-		t.Run(name, func(t *testing.T) {
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				auth := r.Header.Get("Authorization")
-				w.Header().Set("Content-Type", "application/rss+xml")
-				_, _ = io.WriteString(w,
-					`<?xml version="1.0" encoding="UTF-8"?><error code="900" description="`+auth+` / `+strings.TrimPrefix(auth, "Basic ")+`"/>`)
-			}))
-			defer srv.Close()
-
-			parsed, err := url.Parse(srv.URL)
-			if err != nil {
-				t.Fatalf("parse test server URL: %v", err)
-			}
-			parsed.User = userinfo
-			password, _ := userinfo.Password()
-			token := base64.StdEncoding.EncodeToString([]byte(userinfo.Username() + ":" + password))
-
-			log, rec := capture.New()
-			u := &upstream{http: srv.Client(), log: log, name: upstreamNyaa, feed: parsed.String()}
-			if _, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}}); err == nil {
-				t.Fatal("search against an error document returned nil error")
-			} else if strings.Contains(err.Error(), token[:8]) {
-				t.Errorf("returned error leaks the transmitted Basic token (or a prefix): %v", err)
-			}
-			if rec.Contains(token[:8]) || rec.AttrContains("", "", token[:8]) {
-				t.Errorf("log records leak the transmitted Basic token (or a prefix): %v", rec.Records())
-			}
-		})
-	}
-}
-
-// TestUpstreamSearchRedactsAndBoundsGenericDecodeError pins the emit-boundary policy
-// on the GENERIC 2xx decode-failure path (sibling of the <error>-document path above):
-// encoding/xml returns the raw strconv error quoting the FULL unparsed <size> value,
-// so a hostile 2xx body can pack a reflection of the Prowlarr API key into the search
-// error that httpclient.Do's retry logger and fetchRaw's WARN expand into the log stream.
-// The error must be redacted FIRST and then bounded (a 200-byte cap plus the marker,
-// under the 259-byte ceiling) and must keep the malformedBody marker. The second case
-// covers the feed-URL credential shape, where a header-key-only redaction is inert.
-func TestUpstreamSearchRedactsAndBoundsGenericDecodeError(t *testing.T) {
-	const apiKey = "test-prowlarr-key"
-	const (
-		userinfoToken = "secret-userinfo-token"
-		queryToken    = "secret-apikey-value-32-chars-long"
-	)
-	tests := map[string]struct {
-		embedded bool
-		secret   string
-	}{
-		"header api key":               {secret: apiKey},
-		"feed-URL embedded credential": {embedded: true, secret: queryToken},
-	}
-	for name, tc := range tests {
-		t.Run(name, func(t *testing.T) {
-			garbage := "GARBAGE-" + tc.secret + "-" + strings.Repeat("z", 4096)
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				w.Header().Set("Content-Type", "application/rss+xml")
-				_, _ = io.WriteString(w,
-					`<?xml version="1.0" encoding="UTF-8"?><rss xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel><item><title>x</title><size>`+garbage+`</size></item></channel></rss>`)
-			}))
-			defer srv.Close()
-
-			feed, key := srv.URL, apiKey
-			if tc.embedded {
-				parsed, err := url.Parse(srv.URL)
-				if err != nil {
-					t.Fatalf("parse test server URL: %v", err)
+				if got, want := err.Error(), "upstream: "+tt.reason; got != want {
+					t.Errorf("search error = %q, want %q", got, want)
 				}
-				parsed.User = url.User(userinfoToken)
-				parsed.RawQuery = "apikey=" + queryToken
-				feed, key = parsed.String(), ""
-			}
-
-			log, rec := capture.New()
-			u := &upstream{http: srv.Client(), log: log, name: upstreamNyaa, feed: feed, apiKey: key}
-			_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
-			if err == nil {
-				t.Fatal("search against a garbled <size> body returned nil error")
-			}
-			if !malformedUpstreamBody(err) {
-				t.Errorf("error = %T (%v), want the malformedBody marker preserved", err, err)
-			}
-			if got := len(err.Error()); got > 259 {
-				t.Errorf("error text is %d bytes, want <= 259 (redacted then bounded at the parse boundary)", got)
-			}
-			if strings.Contains(err.Error(), tc.secret[:8]) {
-				t.Errorf("returned error leaks the transmitted credential (or a prefix): %v", err)
-			}
-			if rec.Contains(tc.secret[:8]) || rec.AttrContains("", "", tc.secret[:8]) {
-				t.Errorf("log records leak the transmitted credential (or a prefix): %v", rec.Records())
-			}
+				canaries := append([]string{apiKey, userToken, queryValue, bareToken, marker, "prowlarr.test"}, tt.sent...)
+				for e := err; e != nil; e = errors.Unwrap(e) {
+					for _, s := range canaries {
+						if strings.Contains(e.Error(), s) {
+							t.Errorf("%T in the error's chain renders %q: %q", e, s, e.Error())
+						}
+					}
+				}
+				for _, s := range canaries {
+					if rec.Contains(s) || rec.AttrContains("", "", s) {
+						t.Errorf("a log record carries the upstream's %q: %v", s, rec.Records())
+					}
+				}
+				switch tt.reason {
+				case failureTorznab, failureMalformed, failureUnavailable, failureRateLimited:
+					// The retry loop's own lines name the failure by the same class.
+					const retrying = "torznab " + upstreamNyaa + " failed, retrying"
+					if got := rec.AttrValuesExact(retrying, "error"); len(got) != upstreamMaxAttempts-1 || got[0] != err.Error() {
+						t.Errorf("%q logged with errors %q, want %d records naming %q", retrying, got, upstreamMaxAttempts-1, err.Error())
+					}
+				}
+			})
 		})
 	}
 }
 
-// TestUpstreamSearchRedactsAcrossTheSanitizer pins that redaction matches the
-// credential in the sanitized text too, not only in the raw text.
-// textsafe normalizes every unsafe rune to U+0020, and four of this upstream's needles
-// carry a U+0020 (userinfo decoded from user%20name; a query credential whose '+'
-// decodes to a space, which base64 passkeys hit routinely), so an upstream that splits
-// the credential with an unsafe rune defeats the byte-exact needle and lets the
-// sanitizer REASSEMBLE it into the error text and the log stream (CWE-532). Every row
-// below fails when redaction matches only the raw text.
-func TestUpstreamSearchRedactsAcrossTheSanitizer(t *testing.T) {
-	tests := map[string]struct {
-		// username and password are the RAW userinfo credential (encoded into the feed
-		// URL by url.URL.String, decoded back by url.Userinfo); rawQuery is the feed
-		// URL's raw query. code and description are the <error> document's attribute
-		// values as they ride the wire, and secret is the credential that must not be
-		// readable in any sink.
-		username    string
-		password    string
-		rawQuery    string
-		code        string
-		description string
-		secret      string
-	}{
-		// A DEL is the cheapest unsafe rune the XML boundary carries verbatim. A C0 and
-		// a strconv.Quote-escaped shape are deliberately absent: encoding/xml rejects a
-		// C0 outright, and the generic <size> path escapes a control rune into a
-		// printable sequence the sanitizer never sees, so a row built on either would
-		// pass under both orders and prove nothing.
-		"userinfo password reassembled from DEL": {
-			username:    "alice",
-			password:    "correct horse battery",
-			code:        "100",
-			description: "auth rejected: correct\x7fhorse\x7fbattery",
-			secret:      "correct horse battery",
-		},
-		"userinfo username reassembled from DEL": {
-			username:    "svc account",
-			password:    "s3cret",
-			code:        "100",
-			description: "auth failed for user svc\x7faccount",
-			secret:      "svc account",
-		},
-		// CR and LF are unsafe only under the single-line policy (keepCRLF=false),
-		// which is the policy this site's sanitizer applies - so these two rows pin
-		// that the composition reads the strict preset and not textsafe.Sanitize.
-		"userinfo password reassembled from CR": {
-			username:    "alice",
-			password:    "correct horse battery",
-			code:        "100",
-			description: "auth rejected: correct&#13;horse&#13;battery",
-			secret:      "correct horse battery",
-		},
-		// The needle here is the DECODED query value: QueryUnescape maps the '+' a
-		// base64 credential routinely carries onto a space.
-		"decoded query value reassembled from DEL": {
-			username:    "alice",
-			password:    "s3cret",
-			rawQuery:    "passkey=Ab9+cd/efGH12345678==", // gitleaks:allow (synthetic fixture; the '+' is the needle)
-			code:        "100",
-			description: "decode: unexpected token in &quot;Ab9\x7fcd/efGH12345678==&quot;",
-			secret:      "Ab9 cd/efGH12345678==",
-		},
-		// The code attribute is redacted at the same site as the description, so it
-		// needs its own row; a non-numeric code is also the retryable arm, which
-		// re-runs the composition on every attempt.
-		"docErr code reassembled from LF": {
-			username:    "alice",
-			password:    "correct horse battery",
-			code:        "correct\nhorse\nbattery",
-			description: "Incorrect user credentials",
-			secret:      "correct horse battery",
-		},
-	}
-	for name, tc := range tests {
-		t.Run(name, func(t *testing.T) {
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				w.Header().Set("Content-Type", "application/rss+xml")
-				_, _ = io.WriteString(w,
-					`<?xml version="1.0" encoding="UTF-8"?><error code="`+tc.code+`" description="`+tc.description+`"/>`)
-			}))
-			defer srv.Close()
-
-			parsed, err := url.Parse(srv.URL)
-			if err != nil {
-				t.Fatalf("parse test server URL: %v", err)
-			}
-			parsed.User = url.UserPassword(tc.username, tc.password)
-			parsed.RawQuery = tc.rawQuery
-
-			log, rec := capture.New()
-			u := &upstream{http: srv.Client(), log: log, name: upstreamNyaa, feed: parsed.String()}
-			_, _, err = u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
-			if err == nil {
-				t.Fatal("search against an error document returned nil error")
-			}
-			if strings.Contains(err.Error(), tc.secret) {
-				t.Errorf("returned error leaks the credential the sanitizer reassembled: %v", err)
-			}
-			if !strings.Contains(err.Error(), "[redacted]") {
-				t.Errorf("returned error = %v, want [redacted] in place of the credential", err)
-			}
-			if rec.Contains(tc.secret) || rec.AttrContains("", "", tc.secret) {
-				t.Errorf("log records leak the credential the sanitizer reassembled: %v", rec.Records())
-			}
-		})
-	}
-}
-
-// TestClassifyParseErrorRedactsOverlappingOccurrences pins the overlap case: the
-// sanitized text "a a a" holds the key twice, sharing a rune, and redacting one
-// occurrence before finding the other leaves "a " readable.
-func TestClassifyParseErrorRedactsOverlappingOccurrences(t *testing.T) {
-	u := &upstream{name: upstreamNyaa, apiKey: "a a"}
-	err := u.classifyParseError(newUpstreamDocError("100", "a\ra a"))
-	docErr, ok := errors.AsType[*upstreamDocError](err)
-	if !ok {
-		t.Fatalf("classifyParseError = %T (%v), want the terminal *upstreamDocError", err, err)
-	}
-	if docErr.description != "[redacted]" {
-		t.Errorf("redacted description = %q, want %q", docErr.description, "[redacted]")
-	}
-}
-
-// TestUpstreamSearchRedactsQuotedCredential pins the strconv.Quote wire form: the
-// generic <size> decode error quotes the reflected value, so a credential carrying a
-// '"' reaches the error text escaped, where the raw needle no longer matches.
-func TestUpstreamSearchRedactsQuotedCredential(t *testing.T) {
-	const apiKey = `quoted"key-0123456789`
+// TestUpstreamTransportFailureRendersNoResponseText: a response the HTTP
+// client cannot parse fails the search under its class, never with the bytes
+// the client quotes from it.
+func TestUpstreamTransportFailureRendersNoResponseText(t *testing.T) {
+	const marker = "UPSTREAM-TEXT-5e2b"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/rss+xml")
-		_, _ = io.WriteString(w,
-			`<?xml version="1.0" encoding="UTF-8"?><rss xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel><item><title>x</title><size>GARBAGE-`+apiKey+`</size></item></channel></rss>`)
+		conn, buf, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_, _ = buf.WriteString("HTTP/1.1 " + marker + "\r\n\r\n")
+		_ = buf.Flush()
 	}))
 	defer srv.Close()
 
 	log, rec := capture.New()
-	u := &upstream{http: srv.Client(), log: log, name: upstreamNyaa, feed: srv.URL, apiKey: apiKey}
-	_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
+	u := &upstream{http: srv.Client(), log: log, name: upstreamNyaa, feed: srv.URL}
+	_, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 	if err == nil {
-		t.Fatal("search against a garbled <size> body returned nil error")
+		t.Fatal("search against an unparseable response = nil error")
 	}
-	const tail = "key-0123456789"
-	if strings.Contains(err.Error(), tail) {
-		t.Errorf("returned error leaks the quoted credential: %v", err)
+	if got, want := err.Error(), "upstream: "+failureOther; got != want {
+		t.Errorf("search error = %q, want %q", got, want)
 	}
-	if rec.Contains(tail) || rec.AttrContains("", "", tail) {
-		t.Errorf("log records leak the quoted credential: %v", rec.Records())
+	for e := err; e != nil; e = errors.Unwrap(e) {
+		if strings.Contains(e.Error(), marker) {
+			t.Errorf("%T in the error's chain renders the response's text: %q", e, e.Error())
+		}
+	}
+	if rec.Contains(marker) || rec.AttrContains("", "", marker) {
+		t.Errorf("a log record carries the response's text: %v", rec.Records())
+	}
+}
+
+// TestSlowUpstreamResponseWarnsWithoutTheURL: a successful attempt that took
+// longer than slowUpstreamResponse is warned about once, by upstream and
+// duration, never by the request URL, whose bare token is a credential.
+func TestSlowUpstreamResponseWarnsWithoutTheURL(t *testing.T) {
+	const (
+		slowMsg   = "slow upstream response"
+		bareToken = "baretoken0123456789abcdef"
+	)
+	for took, warned := range map[time.Duration]int{slowUpstreamResponse: 0, slowUpstreamResponse + time.Second: 1} {
+		t.Run(took.String(), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				log, rec := capture.New()
+				rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					time.Sleep(took)
+					return answer(r, func(w http.ResponseWriter, r *http.Request) {
+						w.Header().Set("Content-Type", "application/rss+xml")
+						_, _ = io.WriteString(w, strings.ReplaceAll(sampleFeed, "http://prowlarr:9696", "http://"+r.Host))
+					}), nil
+				})
+				u := &upstream{http: &http.Client{Transport: rt}, log: log, name: upstreamNyaa, feed: "http://prowlarr.test/1/api?" + bareToken}
+				if _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}}); err != nil {
+					t.Fatalf("search: %v", err)
+				}
+				if n := rec.CountExact(slowMsg); n != warned {
+					t.Errorf("%q logged %d times after %v, want %d", slowMsg, n, took, warned)
+				}
+				if warned == 1 {
+					upstreamName, _ := rec.AttrValueExact(slowMsg, "upstream")
+					duration, _ := rec.AttrValueExact(slowMsg, "duration")
+					if upstreamName != upstreamNyaa || duration != took.String() {
+						t.Errorf("%q names upstream %q after %q, want %q after %q", slowMsg, upstreamName, duration, upstreamNyaa, took)
+					}
+				}
+				if rec.Contains(bareToken) || rec.AttrContains("", "", bareToken) {
+					t.Errorf("a log record carries the feed URL's bare token: %v", rec.Records())
+				}
+			})
+		})
 	}
 }
 
@@ -724,16 +551,15 @@ func TestFetchAndParseRateLimitCarriesRetryAfterHint(t *testing.T) {
 	if !ok || statusErr.Code != http.StatusTooManyRequests || statusErr.RetryAfter != 7*time.Second {
 		t.Fatalf("429 error = %v, want a 429 *httpclient.StatusError with RetryAfter 7s", err)
 	}
+	if got := failureClass(err); got != failureRateLimited {
+		t.Errorf("failureClass(err) = %q, want %q", got, failureRateLimited)
+	}
 }
 
-// TestUpstreamSearchRetriesRetryableStatuses pins the retry taxonomy the app owns
-// while httpclient.GetBytes performs the single fetch under WithMaxAttempts(1). GetBytes
-// deliberately does NOT mark its exhaustion error Transient - after a one-attempt
-// budget the retry decision belongs to the caller - so without attemptError
-// re-classifying the *StatusError, every self-healing upstream status fails the search
-// on its first attempt: the three-attempt budget collapses to one, an interactive
-// search fails immediately, and the harvest latches the tracker scope for a whole
-// rebuild. Any other non-2xx must still fail fast, spending exactly one attempt.
+// TestUpstreamSearchRetriesRetryableStatuses pins the retry decisions on statuses,
+// while httpclient.GetBytes performs the single fetch under WithMaxAttempts(1): a
+// self-healing status is retried within the search's attempts, and any other
+// non-2xx fails fast, spending exactly one attempt.
 func TestUpstreamSearchRetriesRetryableStatuses(t *testing.T) {
 	newUpstream := func(t *testing.T, first int) (*upstream, func() int) {
 		t.Helper()
@@ -776,7 +602,7 @@ func TestUpstreamSearchRetriesRetryableStatuses(t *testing.T) {
 	} {
 		t.Run("retried/"+http.StatusText(status), func(t *testing.T) {
 			u, calls := newUpstream(t, status)
-			items, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
+			items, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
 			if err != nil {
 				t.Fatalf("search after one HTTP %d: %v (a self-healing status must be retried)", status, err)
 			}
@@ -798,7 +624,7 @@ func TestUpstreamSearchRetriesRetryableStatuses(t *testing.T) {
 	} {
 		t.Run("terminal/"+http.StatusText(status), func(t *testing.T) {
 			u, calls := newUpstream(t, status)
-			_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
+			_, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
 			if err == nil {
 				t.Fatalf("search against an HTTP %d returned nil error", status)
 			}
@@ -817,40 +643,6 @@ func TestUpstreamSearchRetriesRetryableStatuses(t *testing.T) {
 				t.Errorf("upstream called %d times, want 1 (a config fault is deterministic)", got)
 			}
 		})
-	}
-}
-
-// TestUpstreamSearchRedactsUserinfoAcrossRetryLogging is the retry-path half of
-// TestUpstreamSearchStatusErrorOmitsUserinfoAndQuery: a retryable status is logged
-// once per attempt by BOTH httpclient.GetBytes (which sees the raw request URL) and the
-// enclosing httpclient.Do, so an endpoint carrying a username-only userinfo token and an
-// apikey query value gets three chances per search to leak them (CWE-532). The app
-// passes the unscrubbed URL to GetBytes deliberately - only the actual request needs
-// the credentials - which makes httpclient's redaction the sole guard across the whole
-// retry tree.
-func TestUpstreamSearchRedactsUserinfoAcrossRetryLogging(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusServiceUnavailable)
-	}))
-	defer srv.Close()
-
-	feed := strings.Replace(srv.URL, "http://", "http://secret-token@", 1) + "/1/api?apikey=secret-value"
-	log, rec := capture.New()
-	u := &upstream{http: srv.Client(), log: log, name: upstreamNyaa, feed: feed}
-	_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
-	if err == nil {
-		t.Fatal("search against a permanently 503 endpoint returned nil error")
-	}
-	if rec.Len() == 0 {
-		t.Fatal("no log records captured; the retry tree must have logged the exhaustion")
-	}
-	for _, secret := range []string{"secret-token", "secret-value"} {
-		if strings.Contains(err.Error(), secret) {
-			t.Errorf("returned error leaks %q: %v", secret, err)
-		}
-		if rec.Contains(secret) || rec.AttrContains("", "", secret) {
-			t.Errorf("log records leak %q: %v", secret, rec.Records())
-		}
 	}
 }
 
@@ -878,7 +670,7 @@ func TestUpstreamSearchRejectsOversizedResponse(t *testing.T) {
 	defer srv.Close()
 
 	u := &upstream{http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
-	_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
+	_, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 	if err == nil {
 		t.Fatal("search with an oversized upstream body returned nil, want *httpclient.ResponseTooLargeError")
 	}
@@ -891,11 +683,11 @@ func TestUpstreamSearchRejectsOversizedResponse(t *testing.T) {
 	}
 	// GetBytes checks status BEFORE reading the body, so an over-cap read is by
 	// construction the read failure of a SUCCESSFUL (2xx) response: the harvest
-	// must scope it to this one show's result set (malformedUpstreamBody) rather
+	// must scope it to this one show's result set (a malformed response) rather
 	// than latching the whole tracker scope as failed and skipping every
 	// remaining show on it.
-	if !malformedUpstreamBody(err) {
-		t.Errorf("malformedUpstreamBody(%T) = false, want true: an over-cap 2xx body is show-scoped evidence, not upstream-down evidence", err)
+	if got := failureClass(err); got != failureMalformed {
+		t.Errorf("failureClass(%T) = %q, want %q: an over-cap 2xx body is show-scoped evidence, not upstream-down evidence", err, got, failureMalformed)
 	}
 	mu.Lock()
 	defer mu.Unlock()
@@ -912,7 +704,7 @@ func TestUpstreamSearchRejectsOversizedResponse(t *testing.T) {
 func TestSearchRejectsUnparseableUpstreamURLs(t *testing.T) {
 	t.Run("unparseable configured feed URL", func(t *testing.T) {
 		u := &upstream{log: slog.Default(), name: upstreamNyaa, feed: "http://prowlarr:9696/api%zz"}
-		_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
+		_, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 		if err == nil || !strings.Contains(err.Error(), "invalid upstream feed URL") {
 			t.Errorf("search error = %v, want the invalid-feed-URL error before any HTTP call", err)
 		}
@@ -923,44 +715,6 @@ func TestSearchRejectsUnparseableUpstreamURLs(t *testing.T) {
 			t.Error("fetchAndParse(\":\") = nil error, want a request-build failure")
 		}
 	})
-}
-
-// TestUpstreamSearchStatusErrorOmitsUserinfoAndQuery pins the status-error
-// sanitization of the Prowlarr proxy: a configured Torznab endpoint may carry a
-// username-only userinfo token (which validateHTTPURL accepts) and an apikey query
-// value, and both must be absent from the error the search returns and from every line
-// the retry logger emits (CWE-532). The scrub is httpclient's - redactURL drops the whole
-// userinfo component and REDACTs every query value, so *StatusError renders safely on
-// its own. This is the cross-library acceptance test: it fails if httpclient regresses to
-// url.Redacted() semantics, which mask only the password and keep the username.
-func TestUpstreamSearchStatusErrorOmitsUserinfoAndQuery(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		http.Error(w, "not found", http.StatusNotFound)
-	}))
-	defer srv.Close()
-
-	feed := strings.Replace(srv.URL, "http://", "http://secret-token@", 1) + "/1/api?apikey=secret-value"
-	log, rec := capture.New()
-	u := &upstream{http: srv.Client(), log: log, name: upstreamNyaa, feed: feed}
-	_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
-	if err == nil {
-		t.Fatal("search against a 404 endpoint returned nil error")
-	}
-	for _, secret := range []string{"secret-token", "secret-value"} {
-		if strings.Contains(err.Error(), secret) {
-			t.Errorf("returned status error leaks %q: %v", secret, err)
-		}
-		if rec.Contains(secret) || rec.AttrContains("", "", secret) {
-			t.Errorf("log records leak %q: %v", secret, rec.Records())
-		}
-	}
-	var statusErr *httpclient.StatusError
-	if !errors.As(err, &statusErr) {
-		t.Fatalf("error = %T (%v), want *httpclient.StatusError", err, err)
-	}
-	if statusErr.Code != http.StatusNotFound {
-		t.Errorf("StatusError.Code = %d, want 404", statusErr.Code)
-	}
 }
 
 // TestSameHTTPOrigin pins the accept side of the SSRF origin gate directly,
@@ -1037,7 +791,7 @@ func TestFilterDownloadURLsWarnsOnDroppedItems(t *testing.T) {
 
 	log, rec := capture.New()
 	u := &upstream{http: srv.Client(), log: log, name: upstreamNyaa, feed: srv.URL + "/api"}
-	items, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
+	items, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 	if err != nil {
 		t.Fatalf("search: %v", err)
 	}
@@ -1079,42 +833,11 @@ func TestFilterDownloadURLsWarnsOnDroppedItems(t *testing.T) {
 	}))
 	defer cleanSrv.Close()
 	cu := &upstream{http: cleanSrv.Client(), log: cleanLog, name: upstreamNyaa, feed: cleanSrv.URL + "/api"}
-	if _, _, err := cu.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}}); err != nil {
+	if _, err := cu.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}}); err != nil {
 		t.Fatalf("clean search: %v", err)
 	}
 	if got := cleanRec.CountExact(msg); got != 0 {
 		t.Errorf("clean response WARN count = %d, want 0; log output:\n%s", got, strings.Join(cleanRec.Messages(), "\n"))
-	}
-}
-
-// TestUpstreamSearchReportsRawPageCount pins search's second return value: the
-// RAW parsed-item count of the response, taken BEFORE the download-URL origin
-// filter. It is what the request log line's upstream_fetched reports, so an
-// operator can tell a small tracker answer from a large one whose
-// foreign-origin items were all dropped; reporting the filtered count instead
-// would silently merge the two.
-func TestUpstreamSearchReportsRawPageCount(t *testing.T) {
-	const feedTmpl = `<rss xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel>
-<item><title>same origin</title><enclosure url="http://HOST/1/download?link=abc" length="1" type="application/x-bittorrent"/></item>
-<item><title>foreign host</title><enclosure url="http://evil.internal/steal" length="1" type="application/x-bittorrent"/></item>
-<item><title>no link</title></item>
-</channel></rss>`
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/rss+xml")
-		_, _ = io.WriteString(w, strings.ReplaceAll(feedTmpl, "HOST", r.Host))
-	}))
-	defer srv.Close()
-
-	u := &upstream{http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL + "/api"}
-	items, raw, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
-	if err != nil {
-		t.Fatalf("search: %v", err)
-	}
-	if len(items) != 1 {
-		t.Errorf("filtered items = %d, want 1 (only the same-origin item survives)", len(items))
-	}
-	if raw != 3 {
-		t.Errorf("raw page count = %d, want 3 (the parsed-item count BEFORE the origin filter)", raw)
 	}
 }
 
@@ -1202,7 +925,7 @@ func TestUpstreamSearchKeepsRecordedNyaaPageLinks(t *testing.T) {
 	u := serveRecordedNyaaPage(t, func(s string) string { return s })
 	u.log = log
 
-	items, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"BOKUBEN Moxie"}})
+	items, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"BOKUBEN Moxie"}})
 	if err != nil {
 		t.Fatalf("search: %v", err)
 	}
@@ -1241,7 +964,7 @@ func TestUpstreamSearchWarnsOnOffTrackerNyaaComments(t *testing.T) {
 	})
 	u.log = log
 
-	items, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"BOKUBEN Moxie"}})
+	items, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"BOKUBEN Moxie"}})
 	if err != nil {
 		t.Fatalf("search: %v", err)
 	}
@@ -1304,14 +1027,28 @@ func timeoutOnFirstCall(t *testing.T, stallBody bool) (*httptest.Server, func() 
 	}
 }
 
+// TestFetchOnceSkipsADecodeAfterItsContext: a body that arrives as the caller's
+// context ends is not decoded, since decoding up to upstreamMaxBytes would
+// outlast the caller's deadline.
+func TestFetchOnceSkipsADecodeAfterItsContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		cancel()
+		return answer(r, packUnder(searchPackTitle, searchPackURL)), nil
+	})
+	u := &upstream{http: &http.Client{Transport: rt}, log: slog.Default(), name: upstreamNyaa, feed: "http://prowlarr.test/1/api"}
+	items, err := u.fetchOnce(ctx, url.Values{"t": {"search"}, "q": {"x"}})
+	if !errors.Is(err, context.Canceled) || items != nil {
+		t.Errorf("fetchOnce after its context ended = %d items, %v; want none and context.Canceled", len(items), err)
+	}
+}
+
 // TestSearchBoundsAttemptWithoutClientTimeout pins that the per-attempt bound
 // is this package's own, not an obligation on whoever built the client: with a
 // client carrying NO http.Client.Timeout at all, a stalled upstream still ends
 // the attempt (fetchAndParse's attempt context) and the search still spends its
-// remaining budget and succeeds. Before the deadline moved in here, the number
-// lived only in an exported constant the composition root had to wire into
-// http.Client.Timeout, so a client built without it made the retry tree - and
-// server.go's writeTimeout, which is sized against it - unbounded in practice.
+// remaining budget and succeeds.
 func TestSearchBoundsAttemptWithoutClientTimeout(t *testing.T) {
 	srv, calls := timeoutOnFirstCall(t, false)
 	defer srv.Close()
@@ -1323,7 +1060,7 @@ func TestSearchBoundsAttemptWithoutClientTimeout(t *testing.T) {
 	client := srv.Client()
 	client.Timeout = 0 // no transport backstop: the package must bound the attempt
 	u := &upstream{http: client, log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
-	if _, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}}); err != nil {
+	if _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}}); err != nil {
 		t.Fatalf("search with a package-bounded attempt = %v, want the retry to succeed", err)
 	}
 	if got := calls(); got != 2 {
@@ -1345,7 +1082,7 @@ func TestSearchRetriesAttemptTimeoutAwaitingHeaders(t *testing.T) {
 	client := srv.Client()
 	client.Timeout = 150 * time.Millisecond
 	u := &upstream{http: client, log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
-	items, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
+	items, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 	if err != nil {
 		t.Fatalf("search after one header-phase attempt timeout = %v, want the retry to succeed", err)
 	}
@@ -1369,7 +1106,7 @@ func TestSearchRetriesAttemptTimeoutReadingBody(t *testing.T) {
 	client := srv.Client()
 	client.Timeout = 150 * time.Millisecond
 	u := &upstream{http: client, log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
-	if _, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}}); err != nil {
+	if _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}}); err != nil {
 		t.Fatalf("search after one body-read attempt timeout = %v, want the retry to succeed", err)
 	}
 	if got := calls(); got != 2 {
@@ -1390,7 +1127,7 @@ func TestSearchDoesNotRetryExpiredCallerContext(t *testing.T) {
 	u := &upstream{http: client, log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
 	ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
 	defer cancel()
-	_, _, err := u.search(ctx, url.Values{"t": {"search"}, "q": {"x"}})
+	_, err := u.search(ctx, url.Values{"t": {"search"}, "q": {"x"}})
 	if err == nil {
 		t.Fatal("search with an expired caller context = nil error, want the deadline surfaced")
 	}
@@ -1490,100 +1227,58 @@ func TestFilterDownloadURLsKeepsDisplayOnsetWhenSurvivorsCarryNoDisplayURL(t *te
 	}
 }
 
-// TestTerminalTorznabCode pins both numeric boundaries of the retry-vs-fail-fast
-// split on a Torznab <error> document's code. Only 100-199 (credentials/account)
-// and 200-299 (request/parameter) are deterministic enough to fail the search on
-// its first attempt; a content/server-side code (300 "no such item", 500, 900
-// "unknown error") and a non-numeric code (-1) must stay inside the bounded retry
-// budget. TestFetchAndParseClassifiesTorznabErrorDoc exercises the classification
-// end-to-end but only at 100/201/900, so neither edge of the window is pinned.
-func TestTerminalTorznabCode(t *testing.T) {
-	tests := map[int]bool{
-		-1: false, 0: false, 99: false,
-		100: true, 101: true, 199: true, 200: true, 201: true, 299: true,
-		300: false, 301: false, 500: false, 900: false, 910: false,
+// TestFailureReasonsAtBothBoundaries pins each boundary's verdict: the reason a
+// failure is logged and latched by, and whether httpclient.Do retries it. A Torznab
+// <error> document is decided by its code band (100-199 credentials, 200-299 the
+// request, any other code or a non-number retried), any other decode failure is a
+// malformed body; an HTTP status is decided by its code, a transport failure by the
+// library's verdict. failureClass reads the reason through a wrap.
+func TestFailureReasonsAtBothBoundaries(t *testing.T) {
+	type verdict struct {
+		reason    string
+		transient bool
 	}
-	for code, want := range tests {
-		if got := terminalTorznabCode(code); got != want {
-			t.Errorf("terminalTorznabCode(%d) = %v, want %v", code, got, want)
+	check := func(t *testing.T, name string, err error, want verdict) {
+		t.Helper()
+		if got := (verdict{failureClass(err), httpclient.IsTransient(err)}); got != want {
+			t.Errorf("%s: (reason, transient) = %v, want %v", name, got, want)
 		}
 	}
-}
-
-// TestUpstreamSecretsRedactionScope pins WHICH values upstreamSecrets collects as
-// transmitted credentials, the set every log line and error on the upstream failure
-// path is scrubbed against (CWE-532). Four rules decide it and none is reachable from
-// the other redaction tests, which all use a credential-NAMED query parameter: a value
-// on a parameter whose NAME says nothing is a secret from minEmbeddedSecretLen bytes
-// up, a credential-named parameter is a secret at any length even percent-encoded,
-// both the raw and decoded forms are registered because a hostile upstream can reflect
-// either, and a raw-query pair with no '=' is graded whole against the length floor.
-func TestUpstreamSecretsRedactionScope(t *testing.T) {
-	const (
-		unlabelledAtFloor = "abcdefghijklmnop"    // exactly minEmbeddedSecretLen bytes
-		unlabelledBelow   = "abcdefghijklmno"     // one byte short of the floor
-		escapedParamValue = "abc%2Fdefghijklmnop" // percent-encoded form of abc/defghijklmnop
-	)
-	has := func(secrets []string, want string) bool {
-		return slices.Contains(secrets, want)
+	for code, want := range map[int]verdict{
+		-1: {failureTorznab, true}, 0: {failureTorznab, true}, 99: {failureTorznab, true},
+		100: {failureCredentials, false}, 199: {failureCredentials, false},
+		200: {failureRequest, false}, 299: {failureRequest, false},
+		300: {failureTorznab, true}, 900: {failureTorznab, true},
+	} {
+		check(t, fmt.Sprintf("document code %d", code), parseFailure(&upstreamDocError{code: code}), want)
 	}
-	tests := map[string]struct {
-		rawQuery string
-		want     []string
-		unwanted []string
-	}{
-		"non-credential-named value at the length floor is a secret": {
-			rawQuery: "indexer=" + unlabelledAtFloor,
-			want:     []string{unlabelledAtFloor},
-		},
-		"non-credential-named value below the floor stays readable in a diagnostic": {
-			rawQuery: "indexer=" + unlabelledBelow,
-			unwanted: []string{unlabelledBelow},
-		},
-		"percent-encoded credential name is a secret at any length": {
-			rawQuery: "%6Bey=short",
-			want:     []string{"short"},
-		},
-		"raw and decoded forms of a credential value are both secrets": {
-			rawQuery: "apikey=" + escapedParamValue,
-			want:     []string{escapedParamValue, "abc/defghijklmnop"},
-		},
-		// A pair with no '=' has no name to judge, so the length floor alone
-		// decides: the whole token is what rides the outgoing request.
-		"bare token with no '=' at the length floor is a secret": {
-			rawQuery: unlabelledAtFloor,
-			want:     []string{unlabelledAtFloor},
-		},
-		"bare structural flag with no '=' stays readable in a diagnostic": {
-			rawQuery: "rss",
-			unwanted: []string{"rss"},
-		},
+	check(t, "a body that is no document", parseFailure(errMalformedFeed), verdict{failureMalformed, true})
+	check(t, "a decode limit", parseFailure(&torznabLimitError{limit: "more than 1 items"}), verdict{failureMalformed, true})
+	for code, want := range map[int]verdict{
+		http.StatusBadRequest: {failureRequest, false}, http.StatusRequestURITooLong: {failureRequest, false},
+		http.StatusUnprocessableEntity: {failureRequest, false},
+		http.StatusUnauthorized:        {failureCredentials, false}, http.StatusForbidden: {failureCredentials, false},
+		http.StatusNotFound: {failureStatus, false}, http.StatusTooManyRequests: {failureRateLimited, false},
+		http.StatusRequestTimeout: {failureUnavailable, true}, http.StatusInternalServerError: {failureUnavailable, true},
+		http.StatusServiceUnavailable: {failureUnavailable, true},
+	} {
+		check(t, fmt.Sprintf("HTTP %d", code), attemptError(&httpclient.StatusError{Code: code}), want)
 	}
-	for name, tc := range tests {
-		t.Run(name, func(t *testing.T) {
-			u := &upstream{name: upstreamNyaa, feed: "http://prowlarr:9696/1/api?" + tc.rawQuery}
-			got := u.upstreamSecrets()
-			for _, want := range tc.want {
-				if !has(got, want) {
-					t.Errorf("upstreamSecrets() = %q, want it to carry the transmitted credential %q", got, want)
-				}
-			}
-			for _, unwanted := range tc.unwanted {
-				if has(got, unwanted) {
-					t.Errorf("upstreamSecrets() = %q, want it NOT to carry the structural value %q", got, unwanted)
-				}
-			}
-		})
-	}
+	check(t, "a refused connection", attemptError(&net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}), verdict{failureUnavailable, true})
+	check(t, "a deadline", attemptError(context.DeadlineExceeded), verdict{failureTimeout, false})
+	check(t, "an i/o timeout", attemptError(&net.OpError{Op: "read", Net: "tcp", Err: os.ErrDeadlineExceeded}), verdict{failureTimeout, true})
+	check(t, "an oversized body", attemptError(&httpclient.ResponseTooLargeError{Limit: upstreamMaxBytes}), verdict{failureMalformed, false})
+	check(t, "another transport failure", attemptError(errors.New("tls: handshake failure")), verdict{failureOther, false})
+	check(t, "a wrapped status", fmt.Errorf("search: %w", attemptError(&httpclient.StatusError{Code: http.StatusBadRequest})), verdict{failureRequest, false})
+	check(t, "an error from neither boundary", errors.New("invalid upstream feed URL"), verdict{failureOther, false})
 }
 
 // TestSearchCredentialRejectionLogsAtErrorNamingTheRemedy pins the SEARCH path's half
 // of the credential classification, the half whose consequence escalates: every
 // rejected search answers the arr a Torznab <error>, and an arr counts those toward
 // disabling the indexer - RSS included - so a wrong indexer.prowlarr_api_key takes the
-// whole feed down while the container stays healthy. fetchRaw's
-// permanentUpstreamCredentialError arm turns that into one ERROR line naming the
-// remedy, in both its shapes (a 401/403 status, or 200 + an auth-band <error>). The
+// whole feed down while the container stays healthy. fetchRaw's credentials
+// arm turns that into one ERROR line naming the remedy, in both its shapes (a 401/403 status, or 200 + an auth-band <error>). The
 // LEVEL is the assertion: alerts/logql.yaml keys SeadexScoutCycleError on level=ERROR.
 func TestSearchCredentialRejectionLogsAtErrorNamingTheRemedy(t *testing.T) {
 	const credentialsMsg = "upstream rejected the credentials"
@@ -1630,41 +1325,71 @@ func TestSearchCredentialRejectionLogsAtErrorNamingTheRemedy(t *testing.T) {
 	}
 }
 
-// TestUpstreamSearchCapsTheRateLimitWait pins upstreamRateLimitWait: a 429 is
-// retried after the cap, whether its Retry-After is longer or absent.
-func TestUpstreamSearchCapsTheRateLimitWait(t *testing.T) {
-	prev := upstreamRateLimitWait
-	upstreamRateLimitWait = 50 * time.Millisecond
-	t.Cleanup(func() { upstreamRateLimitWait = prev })
-	for _, retryAfter := range []string{"3600", ""} {
-		t.Run("Retry-After="+retryAfter, func(t *testing.T) {
-			var mu sync.Mutex
-			var calls []time.Time
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				mu.Lock()
-				calls = append(calls, time.Now())
-				n := len(calls)
-				mu.Unlock()
-				if n == 1 {
-					if retryAfter != "" {
-						w.Header().Set("Retry-After", retryAfter)
-					}
-					w.WriteHeader(http.StatusTooManyRequests)
-					return
-				}
+// TestUpstreamSearchHonorsAServerErrorsRetryAfter: a retryable status is retried
+// after the Retry-After it named, not the backoff.
+func TestUpstreamSearchHonorsAServerErrorsRetryAfter(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var calls []time.Time
+		rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			calls = append(calls, time.Now())
+			if len(calls) == 1 {
+				return answer(r, func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Retry-After", "3")
+					w.WriteHeader(http.StatusServiceUnavailable)
+				}), nil
+			}
+			return answer(r, func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/rss+xml")
 				_, _ = io.WriteString(w, strings.ReplaceAll(sampleFeed, "http://prowlarr:9696", "http://"+r.Host))
-			}))
-			t.Cleanup(srv.Close)
-			u := &upstream{http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
-			if _, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}}); err != nil {
-				t.Fatalf("search after one 429: %v", err)
-			}
-			mu.Lock()
-			defer mu.Unlock()
-			if len(calls) != 2 || calls[1].Sub(calls[0]) > time.Second {
-				t.Errorf("%d calls, the retry after %v, want two within 1s", len(calls), calls[len(calls)-1].Sub(calls[0]))
-			}
+			}), nil
+		})
+		u := &upstream{http: &http.Client{Transport: rt}, log: slog.Default(), name: upstreamNyaa, feed: "http://prowlarr.test/1/api"}
+		if _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}}); err != nil {
+			t.Fatalf("search after one 503: %v", err)
+		}
+		if len(calls) != 2 {
+			t.Fatalf("%d calls, want the 503 and one retry", len(calls))
+		}
+		if wait := calls[1].Sub(calls[0]); wait != 3*time.Second {
+			t.Errorf("retried after %v, want the 3s Retry-After", wait)
+		}
+	})
+}
+
+// TestUpstreamSearchCapsTheRateLimitWait pins upstreamRateLimitWait: a 429 is
+// retried after its Retry-After up to the cap, and after the cap when it names a
+// longer wait or none.
+func TestUpstreamSearchCapsTheRateLimitWait(t *testing.T) {
+	for retryAfter, want := range map[string]time.Duration{"3600": upstreamRateLimitWait, "": upstreamRateLimitWait, "2": 2 * time.Second} {
+		t.Run("Retry-After="+retryAfter, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var calls []time.Time
+				rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					calls = append(calls, time.Now())
+					if len(calls) == 1 {
+						return answer(r, func(w http.ResponseWriter, _ *http.Request) {
+							if retryAfter != "" {
+								w.Header().Set("Retry-After", retryAfter)
+							}
+							w.WriteHeader(http.StatusTooManyRequests)
+						}), nil
+					}
+					return answer(r, func(w http.ResponseWriter, r *http.Request) {
+						w.Header().Set("Content-Type", "application/rss+xml")
+						_, _ = io.WriteString(w, strings.ReplaceAll(sampleFeed, "http://prowlarr:9696", "http://"+r.Host))
+					}), nil
+				})
+				u := &upstream{http: &http.Client{Transport: rt}, log: slog.Default(), name: upstreamNyaa, feed: "http://prowlarr.test/1/api"}
+				if _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}}); err != nil {
+					t.Fatalf("search after one 429: %v", err)
+				}
+				if len(calls) != 2 {
+					t.Fatalf("%d calls, want the 429 and one retry", len(calls))
+				}
+				if wait := calls[1].Sub(calls[0]); wait != want {
+					t.Errorf("retried after %v, want %v", wait, want)
+				}
+			})
 		})
 	}
 }
