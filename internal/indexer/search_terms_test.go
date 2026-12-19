@@ -2,6 +2,7 @@ package indexer
 
 import (
 	"context"
+	"encoding/xml"
 	"fmt"
 	"io"
 	"maps"
@@ -17,9 +18,12 @@ import (
 )
 
 const (
-	searchPackHash   = "0123456789abcdef0123456789abcdef01234567"
-	searchPackURL    = "https://nyaa.si/view/1100100"
-	searchPackTitle  = "[hchcsen] Michiko and Hatchin [BDRip 1080p x264 Hi10P 2xFLAC] (Dual Audio) (Michiko to Hatchin)"
+	searchPackHash  = "0123456789abcdef0123456789abcdef01234567"
+	searchPackURL   = "https://nyaa.si/view/1100100"
+	searchPackTitle = "[hchcsen] Michiko and Hatchin [BDRip 1080p x264 Hi10P 2xFLAC] (Dual Audio) (Michiko to Hatchin)"
+)
+
+const (
 	searchSeasonPick = "[Group] Michiko and Hatchin S01 [1080p]"
 	searchSeason     = "/nyaa?t=tvsearch&q=Michiko+and+Hatchin&season=1&cat=5070&apikey=k"
 	broadFailedMsg   = "indexer.second_query.failed"
@@ -121,11 +125,12 @@ func emptyFeed(w http.ResponseWriter, _ *http.Request) {
 	_, _ = io.WriteString(w, emptyUpstreamFeed)
 }
 
-// TestSearchTermsWithoutQueryTextAreNotTheFeed: a request carrying an id,
-// a season, an episode or a year but no query text, a special asked by id and
-// episode included, is a search the caps do not offer, so it gets no feed
-// items and queries no tracker; the RSS check itself still gets the journaled
-// release.
+// TestSearchTermsWithoutQueryTextAreNotTheFeed: a request with a non-blank
+// search term (an id, a season, an episode, a year or a genre) is a search,
+// even with no query text, a special asked by id and episode included; with
+// no query text it queries no tracker, and this curation answers none of
+// them. A request whose search terms are all absent or blank is the RSS
+// check and gets the journaled release, also without a tracker query.
 func TestSearchTermsWithoutQueryTextAreNotTheFeed(t *testing.T) {
 	var calls atomic.Int64
 	ix := twinIndexer(t, searchPackEntries(3080), searchPackInfo, searchPackUpstream(searchPackTitle, &calls, nil), Config{NyaaTorznabURL: "set"})
@@ -151,13 +156,18 @@ func TestSearchTermsWithoutQueryTextAreNotTheFeed(t *testing.T) {
 			t.Errorf("serve(%s) = %q, want no items", target, got)
 		}
 	}
+	for _, query := range []string{
+		"t=tvsearch&cat=5070",
+		"t=tvsearch&cat=5070&q=&season=+&ep=%09&tvdbid=&tvmazeid=+&rid=&imdbid=&tmdbid=+&traktid=&doubanid=&year=%20&genre=",
+	} {
+		body, code := serveRaw(ix, "/nyaa", query)
+		items, err := parseTorznab([]byte(body))
+		if code != http.StatusOK || err != nil || len(items) != 1 || items[0].GUID != searchPackURL {
+			t.Errorf("RSS check %s = %d, %d items (%v), want the journaled release %s:\n%s", query, code, len(items), err, searchPackURL, body)
+		}
+	}
 	if n := calls.Load(); n != 0 {
 		t.Errorf("tracker queried %d times, want 0", n)
-	}
-	_, body := serveTitles(t, ix, "/nyaa?t=tvsearch&cat=5070&apikey=k")
-	items, err := parseTorznab([]byte(body))
-	if err != nil || len(items) != 1 || items[0].GUID != searchPackURL {
-		t.Errorf("RSS check = %d items (%v), want the journaled release %s:\n%s", len(items), err, searchPackURL, body)
 	}
 }
 
@@ -173,8 +183,15 @@ func TestABPasskeyErrorCoversOnlyTheFeed(t *testing.T) {
 		t.Errorf("/ab RSS check without a passkey = %d %s, want the Torznab passkey error", code, body)
 	}
 	body, code = serveRaw(ix, "/ab", "t=tvsearch&tvdbid=83475")
-	if code != http.StatusOK || strings.Contains(body, "<error") || strings.Contains(body, "<item>") {
-		t.Errorf("/ab id search without a passkey = %d %s, want an empty feed", code, body)
+	var feed struct {
+		XMLName xml.Name `xml:"rss"`
+		Channel *struct {
+			Items []struct{} `xml:"item"`
+		} `xml:"channel"`
+	}
+	err := xml.Unmarshal([]byte(body), &feed)
+	if code != http.StatusOK || err != nil || feed.Channel == nil || len(feed.Channel.Items) != 0 {
+		t.Errorf("/ab id search without a passkey = %d (%v) %s, want an RSS channel with no items", code, err, body)
 	}
 	if n := calls.Load(); n != 0 {
 		t.Errorf("tracker queried %d times, want 0", n)
