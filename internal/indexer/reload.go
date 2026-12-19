@@ -655,12 +655,13 @@ func reportUnsupportedVersion(log *slog.Logger, path string, snap *snapshot) {
 	*snap = snapshot{}
 }
 
-// normalizeSnapshotItems re-canonicalizes the persisted wire fields below, so
-// a hand-edited, tampered, or legacy snapshot cannot serve one of them in a
-// form no producer writes: InfoHash goes through validInfoHash (the writer's
-// own gate), blanking anything not a 40-char hex hash, since writeItem renders
-// it as the torznab infohash attr, a field consumers treat as torrent
-// identity; and a twin whose pair is not linked is dropped (twinDerived).
+// normalizeSnapshotItems re-canonicalizes a loaded snapshot's wire fields to
+// what the writer's own gates accept, so a hand-edited, tampered or legacy
+// snapshot cannot serve one in a form no producer writes: the info hash
+// (validInfoHash; the torznab infohash attr consumers treat as torrent
+// identity), the marker (validMarker), the categories (validCategories) and
+// the stored hashes (identityHashes); a twin whose pair is not linked is
+// dropped (twinDerived).
 func normalizeSnapshotItems(feed []journalItem) {
 	for i := range feed {
 		if !feed[i].twinDerived() {

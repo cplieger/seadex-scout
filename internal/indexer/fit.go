@@ -335,7 +335,12 @@ func (c *titleCheck) took(began time.Time, cut bool) {
 	}
 }
 
+// read is title's reading by a reader call the budget admits; text the
+// reader refuses up front (readable) is refused with no call.
 func (c *titleCheck) read(title string) titleRead {
+	if !readable(title) {
+		return titleRead{outcome: titleRefused}
+	}
 	if !c.spend(true) {
 		return titleRead{outcome: titleDeferred}
 	}
@@ -385,9 +390,9 @@ func (c *titleCheck) approvedBare(title string, keys [len(sonarrLines)]string) t
 }
 
 // wireReady reports what a title must be before any read checks it: its own
-// wire text (onWire), reading revision rev.
+// wire text (onWire), text the reader takes (readable), reading revision rev.
 func wireReady(title string, rev release.Revision) bool {
-	return onWire(title) && release.ParseTitleRevision(title).Version == rev.Version
+	return onWire(title) && readable(title) && release.ParseTitleRevision(title).Version == rev.Version
 }
 
 // onWire reports whether title is served byte for byte as written: the
@@ -398,9 +403,10 @@ func onWire(title string) bool {
 	return title != "" && len(title) <= maxPersistedFieldBytes && textsafe.Sanitize(title) == title
 }
 
-// candidate is one title seadex-scout may serve, built with no read: ready
-// is whether it is ready for the wire (wireReady), and reads is the check
-// that approves a ready one.
+// candidate is one title seadex-scout writes and approves before serving it,
+// built with no read: ready is whether it is ready for the wire
+// (wireReady), and reads the check that approves a ready one, run only
+// through verdict.
 type candidate struct {
 	reads func(c *titleCheck) titleOutcome
 	title string
@@ -429,24 +435,14 @@ func headedCandidate(show string, w wanted, t *seadex.Torrent) candidate {
 	}}
 }
 
-// rssCandidates are the titles t's RSS item may be served under, in the
-// order rssTitle tries them: a film's synthesized title, served unchecked;
-// for an entry with no show title, its derived title; else the synthesized
-// title when the census pins a placement, then the same title with no
-// token, approved only when it places nothing. A film keeps its title
-// unchecked because an item under a film's title is listed under Movies
-// alone (foldHolderCategories), and a TV request gets it only as its twin
-// (twinsFor).
+// rssCandidates are the titles a series or special's RSS item may be served
+// under, in the order rssTitle tries them: for an entry with no show title,
+// its derived title; else the synthesized title when the census pins a
+// placement, then the same title with no token, approved only when it
+// places nothing.
 func rssCandidates(t *seadex.Torrent, meta *EntryInfo) []candidate {
 	show, rev := strings.TrimSpace(meta.Title), classify.PayloadRevision(t.Files)
-	switch {
-	case meta.Kind == KindMovie:
-		title := synthesizeTitle(t, meta)
-		if title == "" {
-			return nil
-		}
-		return []candidate{{title: title, ready: true, reads: func(*titleCheck) titleOutcome { return titleOK }}}
-	case show == "":
+	if show == "" {
 		d := derive(t, meta)
 		w, placed := wantedPlacement(t, meta)
 		if !placed || !d.placed {
@@ -468,12 +464,20 @@ func rssCandidates(t *seadex.Torrent, meta *EntryInfo) []candidate {
 	}})
 }
 
-// rssTitle is the title t's RSS item is served under: the first of its
-// candidates (rssCandidates) a check approves, with the outcome.
-// titleRefused holds the release because no title for it reads as built; a
-// candidate whose check did not finish leaves the release undecided this
-// pass (titleDeferred), whatever a later candidate would read.
+// rssTitle is the title this occurrence of t offers its RSS item, with the
+// outcome. A film offers its synthesized title unchecked: an item under a
+// film's title is listed under Movies alone (foldHolderCategories), and a TV
+// request gets it only as its twin (twinsFor). Any other occurrence offers
+// the first of its candidates (rssCandidates) a check approves; titleRefused
+// when none reads as built, and titleDeferred when a check did not finish,
+// whatever a later candidate would read.
 func (c *titleCheck) rssTitle(t *seadex.Torrent, meta *EntryInfo) (string, titleOutcome) {
+	if meta.Kind == KindMovie {
+		if title := synthesizeTitle(t, meta); title != "" {
+			return title, titleOK
+		}
+		return "", titleRefused
+	}
 	for _, cand := range rssCandidates(t, meta) {
 		switch cand.verdict(c) {
 		case titleOK:

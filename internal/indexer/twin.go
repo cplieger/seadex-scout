@@ -40,7 +40,7 @@ func (it *item) setTwin(name string) {
 	}
 }
 
-// twinDerived reports whether it's twin pair is linked as setTwin links it:
+// twinDerived reports whether its twin pair is linked as setTwin links it:
 // none, or a title with the GUID derived from the item's own. It checks the
 // link only, not the title; decode drops a twin whose pair is not linked.
 func (it *item) twinDerived() bool {
@@ -143,9 +143,8 @@ func holdsOnlyTheEntry(t *seadex.Torrent, info *EntryInfo, runLen int) bool {
 // twinItem is orig's Sonarr item, titled title, for the RSS feed and a
 // proxied search result: a copy with the GUID derived from orig's at render
 // time, Anime only (the category the series' Sonarr subscribes to), and its
-// twin fields blank so it is not expandable. Every other field is orig's,
-// which is what lets Sonarr's quality parser read it; twinsFor decides which
-// requester gets it.
+// twin fields blank so it is not expandable; every other field is orig's.
+// twinsFor decides which requester gets it.
 func twinItem(orig *item, title string) item {
 	twin := *orig
 	twin.Title = title

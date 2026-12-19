@@ -81,7 +81,8 @@ type ownedRelease struct {
 	SonarrTitle string `json:"sonarr_title,omitempty"`
 	// Title is THIS owner's swap title (titleCheck.swapTitle), "" when it has
 	// none to give: a search serving the original may serve it in place of a
-	// tracker title Sonarr cannot place when every owner gives the same one.
+	// tracker title Sonarr cannot place when every owner its lookup reaches
+	// gives the same one.
 	// Re-derived every pass, so nothing accumulates.
 	Title string `json:"title,omitempty"`
 	// TwinSeries, URL, Size, TwinFirst and TwinLast are set beside a special's

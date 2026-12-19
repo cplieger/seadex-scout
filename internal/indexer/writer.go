@@ -74,14 +74,14 @@ const (
 	msgSnapshotMalformed = "previous feed snapshot malformed; re-baselining the feed journal"
 )
 
-// validPersistedItem reports whether one feed item respects the shared persisted-item
-// limits: every string field at most maxPersistedFieldBytes (a render admits an
-// occurrence only once every field it stores fits, its twin's included:
-// renderJournalItem), at most maxPersistedCategories categories, each positive, and
-// a non-negative Size, Seeders, Leechers and TvdbID (toItem clamps size/seeders/leechers
-// to >= 0; payload.TotalSize returns 0 on negative/overflowing sums), so a hand-edited
-// or corrupted snapshot with a negative value is rejected at load instead of rendering
-// an invalid enclosure length/size attr.
+// validPersistedItem reports whether one feed item respects the shared
+// persisted-item limits: each scalar string field at most
+// maxPersistedFieldBytes (a render admits an occurrence only once every
+// field it stores fits, its twin's included: renderJournalItem), at most
+// maxPersistedCategories categories, each positive, and no negative Size,
+// Seeders, Leechers or TvdbID, which no producer writes (toItem clamps the
+// counts; payload.TotalSize returns 0 on a negative or overflowing sum), so
+// a hand-edited or corrupted snapshot holding one is rejected at load.
 func validPersistedItem(it *journalItem) bool {
 	if it.Size < 0 || it.Seeders < 0 || it.Leechers < 0 || it.TvdbID < 0 {
 		return false

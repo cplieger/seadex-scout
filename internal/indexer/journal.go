@@ -216,9 +216,10 @@ func (v tvdbVote) resolve() int {
 }
 
 // renderOutcome is a render's one decision about a release
-// (renderJournalItem). The new-release path counts it (journalStats.unpublished)
-// and the carry path acts on it (refreshCarriedItem); the withheld DEBUG lines
-// name it.
+// (renderJournalItem). The new-release path counts each one it cannot
+// publish (journalStats.unpublished), and the carry path acts on it
+// (refreshCarriedItem), naming it as the cause on the DEBUG line of an item
+// it withholds, a missing passkey's excepted.
 type renderOutcome uint8
 
 const (
@@ -300,22 +301,19 @@ func journalIdentityMatches(it *journalItem) bool {
 	return it.Key != "" && trackerKeyFromURL(it.GUID) == it.Key
 }
 
-// renderJournalItem projects the journal item for key from its current curated
-// occurrences: synthesis from the first RENDERABLE occurrence in ascending AniList-ID
-// order, then best-wins on the marker and category union across all of them (a torrent
-// attached to several entries must not render conflicting duplicates). An
-// occurrence is admitted only once every field it would store fits: the
-// fields it holds before a read first, its approved title before the twin
-// vote reads, and the twin's GUID once the vote names a twin. An occurrence
-// whose title check did not finish is the one chosen, undecided. stored is
-// the carried item this render refreshes, nil for a new release: its GUID,
-// while it still proves the key, is the one the item keeps, and so the one
-// its twin's GUID derives from.
+// renderJournalItem projects the journal item for key from its current
+// curated occurrences: the first in the order below whose title is approved
+// and whose fields all fit renders the item, with the marker and category
+// folds over every holder (a torrent attached to several entries renders one
+// item). The first whose title check or twin vote did not finish is chosen
+// undecided. stored is the carried item this render refreshes, nil for a new
+// release: its GUID, while it still proves the key, is the one kept, and the
+// twin's GUID derives from it.
 func (w *FeedWriter) renderJournalItem(c *titleCheck, key string, refs []curatedRef, hashRefs hashLookup, infoFor EntryInfoFunc, stored *journalItem) renderedItem {
-	// A torrent attached to several entries renders the same item whatever the
-	// catalogue order, so the order is TOTAL: two occurrences of one key can share
-	// an AniList id (a duplicated trs relation row on one record), and a stable
-	// sort would leave catalogue order choosing the one synthesized.
+	// Catalogue order decides only between occurrences equal on every key
+	// below: two of one key can share an AniList id (a duplicated trs relation
+	// row on one record), so the later keys break that tie on what the render
+	// reads.
 	ordered := slices.Clone(refs)
 	slices.SortStableFunc(ordered, func(a, b curatedRef) int {
 		return cmp.Or(
@@ -379,9 +377,10 @@ func (w *FeedWriter) renderJournalItem(c *titleCheck, key string, refs []curated
 // occurrenceItem is occ's journal item, under its entry's info, before its
 // title is read: its link, its identity, the GUID it keeps (keptGUID), the
 // holders' folds and their tvdb-id vote. ok holds only when these fields fit
-// the persisted cap, so no read is spent on an occurrence that cannot be
-// stored, and false for an occurrence the render cannot use; linkless
-// reports an AnimeBytes one with no passkey to build its link (journalLink).
+// the persisted cap, so no read is spent on an occurrence whose fields known
+// before the read do not fit, and is false for any other occurrence the
+// render cannot use; linkless reports an AnimeBytes one with no passkey to
+// build its link (journalLink).
 func (w *FeedWriter) occurrenceItem(occ curatedRef, info *EntryInfo, key string, hashes []string, holders []curatedRef, infoFor EntryInfoFunc, stored *journalItem) (it journalItem, vote tvdbVote, linkless, ok bool) {
 	dl, resolved, linkless := w.journalLink(occ.torrent)
 	if !resolved {
@@ -389,8 +388,7 @@ func (w *FeedWriter) occurrenceItem(occ curatedRef, info *EntryInfo, key string,
 	}
 	if synthesizeTitle(occ.torrent, info) == "" {
 		// No title can be built for this occurrence: an arr cannot parse or
-		// match a title-less item, so try the next occurrence (counted as
-		// unresolvable only when all fail).
+		// match a title-less item, so the render tries the next one.
 		return it, vote, false, false
 	}
 	it = journalItem{
@@ -505,8 +503,8 @@ func foldHolders(it *journalItem, holders []curatedRef, infoFor EntryInfoFunc) t
 // renderTwin.stamp. Every holder's candidate (twinCandidate) is built and
 // judged first, with no read: a holder with no candidate, or one not ready
 // for the wire, vetoes, as do two different candidates. Then each
-// candidate's reads vote: a refusal vetoes, and a check that did not finish
-// leaves the vote unresolved, though a later refusal still vetoes.
+// candidate's check (verdict) votes: a refusal vetoes, and a check that did
+// not finish leaves the vote unresolved, though a later refusal still vetoes.
 func twinVote(c *titleCheck, holders []curatedRef, infoFor EntryInfoFunc) titleVote {
 	var twin titleVote
 	checks := make([]candidate, 0, len(holders))
@@ -523,7 +521,7 @@ func twinVote(c *titleCheck, holders []curatedRef, infoFor EntryInfoFunc) titleV
 		checks = append(checks, cand)
 	}
 	for _, cand := range checks {
-		switch cand.reads(c) {
+		switch cand.verdict(c) {
 		case titleRefused:
 			twin.add("")
 			return twin
@@ -976,13 +974,11 @@ func (p *journalPass) newJournalItem(key string) (journalItem, bool) {
 	return p.settleItem(&rendered, nil), true
 }
 
-// unpublished counts on the pass line, by its render's outcome, a new
-// release this pass cannot publish: one whose title or twin check did not
-// finish (deferred), one held for a refused title, an AnimeBytes release
-// with no passkey to build its link (the operator nudge: see journalLink),
-// and one with no key or no occurrence that renders, for want of a link, a
-// title or a field within the persisted cap (unresolvable), so an upstream
-// data change surfaces instead of silently shrinking the feed.
+// unpublished counts on the pass line a new release this pass cannot
+// publish, by its render's outcome (one with no journal key counts
+// unresolvable with no render): deferred, held, no passkey (the operator
+// nudge: see journalLink) or unresolvable, so an upstream data change
+// surfaces instead of silently shrinking the feed.
 func (js *journalStats) unpublished(o renderOutcome) {
 	switch o {
 	case renderDeferred:

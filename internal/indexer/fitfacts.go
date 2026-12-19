@@ -3,6 +3,7 @@ package indexer
 import (
 	"context"
 	"errors"
+	"unicode/utf8"
 
 	"github.com/cplieger/seadex-scout/internal/releasename/episode"
 )
@@ -79,6 +80,14 @@ type titleRead struct {
 	lines   [len(sonarrLines)]lineRead
 	outcome titleOutcome
 	cut     bool
+}
+
+// readable reports whether the reader takes text at all by the up-front
+// refusals its API states: at most episode.MaxNameLen bytes of valid UTF-8.
+// The reader exports no test for the runes it refuses up front, so text
+// holding one still costs a reader call.
+func readable(text string) bool {
+	return len(text) <= episode.MaxNameLen && utf8.ValidString(text)
 }
 
 // readTitle reads title on both lines.
