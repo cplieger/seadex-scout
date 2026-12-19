@@ -74,14 +74,10 @@ const (
 	msgSnapshotMalformed = "previous feed snapshot malformed; re-baselining the feed journal"
 )
 
-// validPersistedItem reports whether one feed item respects the shared
-// persisted-item limits: each scalar string field at most
-// maxPersistedFieldBytes (a render admits an occurrence only once every
-// field it stores fits, its twin's included: renderJournalItem), at most
-// maxPersistedCategories categories, each positive, and no negative Size,
-// Seeders, Leechers or TvdbID, which no producer writes (toItem clamps the
-// counts; payload.TotalSize returns 0 on a negative or overflowing sum), so
-// a hand-edited or corrupted snapshot holding one is rejected at load.
+// validPersistedItem reports whether one feed item respects the persisted-item
+// limits a render admits and a load checks: each scalar string field at most
+// maxPersistedFieldBytes, at most maxPersistedCategories categories, each
+// positive, and no negative Size, Seeders, Leechers or TvdbID.
 func validPersistedItem(it *journalItem) bool {
 	if it.Size < 0 || it.Seeders < 0 || it.Leechers < 0 || it.TvdbID < 0 {
 		return false
@@ -131,13 +127,8 @@ func unmarshalSnapshot(data []byte) (snapshot, error) {
 	var snap snapshot
 	var mapEntries int
 	claimed := make(map[snapshotMember]struct{}, len(allSnapshotMembers))
-	// The aggregate array budget covers both journal feeds AND every owned
-	// release, which decodeSnapshotOwners decodes through d.Array as well; each
-	// array also carries its own per-array cap, so neither one array nor the
-	// set can multiply past the bound. The owners' release dimension is
-	// therefore bounded at 2*maxSnapshotFeedItems by a budget named for the
-	// feeds rather than at maxSnapshotMapEntries, while the owner KEYS charge
-	// nothing against it and chargeSnapshotEntry is their only bound.
+	// One array budget covers both feeds and every owned release (decodeSnapshotOwners
+	// decodes through d.Array too); owner keys are bounded by chargeSnapshotEntry alone.
 	d := jsonx.NewDecoder(bytes.NewReader(data), 2*maxSnapshotFeedItems)
 	err := d.Object(func(key string) error {
 		member := snapshotField(key)
@@ -528,10 +519,7 @@ func NewFeedWriter(cfg *FeedWriterConfig, log *slog.Logger, client *http.Client)
 	if cfg.Server != nil {
 		w.cache = cfg.Server.cache
 	}
-	// The harvest reads the writer's clock through a closure over w rather than
-	// a copy of the func value: w.now is a live field the test suite replaces
-	// AFTER construction (the pacing/time-slice tests drive a fake clock), and
-	// the harvest's pacer read it directly before it became its own component.
+	// A closure over w, not a copy of w.now: tests replace w.now after construction.
 	w.harvest = newHarvester(log, func() time.Time { return w.now() },
 		wireUpstreams(client, log, cfg.UpstreamConfig))
 	return w
@@ -633,20 +621,13 @@ func (w *FeedWriter) loadPrevious(ctx context.Context) (feedState, error) {
 		return feedState{baseline: true, reason: reasonMalformed}, nil
 	}
 	if !snap.supportedVersion() {
-		// Not a fault: this app supports no migration, so a foreign version
-		// starts over rather than being read or converted. The version number
-		// IS safe to log - it is a small integer from our own schema field,
-		// not attacker-shaped text.
 		w.log.Info("previous feed snapshot has an unsupported schema version; re-baselining the feed",
 			"path", w.path, "version", snap.Version, "supported", currentFeedVersion)
 		return feedState{baseline: true, reason: reasonSchemaVersion}, nil
 	}
 	if !publicationLogWithinLimits(snap.Published) {
-		// The publication log is carried forward verbatim and never pruned, so an
-		// over-limit identity key from a hand-edited snapshot would otherwise persist
-		// in every future snapshot, and a false membership value (which the writer
-		// never emits) would make the novelty test re-broadcast an already-recorded
-		// release.
+		// The log is carried forward verbatim and never pruned: an over-limit key would
+		// persist forever, and a false member (never written) would re-broadcast a release.
 		w.log.Warn(msgSnapshotMalformed,
 			"path", w.path, "reason", "publication log is invalid or exceeds its size cap")
 		return feedState{baseline: true, reason: reasonMalformed}, nil
@@ -660,11 +641,8 @@ func (w *FeedWriter) loadPrevious(ctx context.Context) (feedState, error) {
 	}
 	cursor := snap.HarvestCursor
 	if len(cursor) > maxPersistedCursorBytes {
-		// The harvest cursor is the one persisted string carried forward VERBATIM:
-		// harvestTitles re-emits the loaded value unchanged whenever no group consumed
-		// a query this rebuild, so a hand-edited multi-MiB value rides in every future
-		// snapshot and can push the rebuilt snapshot past maxFeedBytes - wedging
-		// persist on every cycle with no self-heal.
+		// The cursor is carried forward verbatim while no group consumes a query, so an
+		// oversized one would push every snapshot past maxFeedBytes and wedge persist.
 		w.log.Warn("previous feed snapshot harvest cursor exceeds size cap; restarting the harvest rotation",
 			"path", w.path, "max_bytes", maxPersistedCursorBytes, "cursor_bytes", len(cursor))
 		cursor = ""
@@ -687,10 +665,8 @@ func publicationLogWithinLimits(published map[string]bool) bool {
 		if len(k) > maxPersistedFieldBytes || !wasPublished {
 			return false
 		}
-		// Charge the EXACT serialized cost, not the decoded key length: each entry
-		// serializes as `"<key>":true,`, and encoding/json escapes quotes, backslashes,
-		// control bytes and the HTML-sensitive set (every '<' becomes the six-byte
-		// \u003c).
+		// Charge the serialized cost `"<key>":true,`: encoding/json escapes quotes,
+		// backslashes, control bytes and the HTML set ('<' becomes \u003c).
 		encodedKey, _ := json.Marshal(k)
 		total += len(encodedKey) + len(`:true,`)
 		if total > maxPublicationLogBytes {
@@ -706,10 +682,8 @@ func (w *FeedWriter) readPrevious(ctx context.Context) ([]byte, error) {
 	dir := filepath.Dir(w.path)
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		// A parent that cannot hold a snapshot at all reads as ABSENT, which is what
-		// the unconfined read did: it returned ENOTDIR and classifyPreviousReadError
-		// mapped that to fresh-install, letting the real failure surface at the WRITE -
-		// the right place for a deployment error of that shape.
+		// A non-directory parent returns ENOTDIR, which classifyPreviousReadError reads
+		// as a fresh install, so the deployment error surfaces at the write.
 		if fi, statErr := os.Stat(dir); statErr == nil && !fi.IsDir() {
 			return nil, fmt.Errorf("%w: feed snapshot parent %s", syscall.ENOTDIR, dir)
 		}

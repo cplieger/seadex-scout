@@ -60,9 +60,9 @@ type lineRead struct {
 type titleOutcome uint8
 
 const (
-	// titleRefused is a definitive no: a line refused the title for what it
-	// is (its length, its UTF-8, a rune it reads differently) or broke the
-	// reader's contract, or a check's reading is not the one it needs.
+	// titleRefused is a definitive no: the text fails readable, a line refused
+	// it for what it is or broke the reader's contract, or a check's reading is
+	// not the one it needs.
 	titleRefused titleOutcome = iota
 	// titleOK is a read both lines finished, or a check that approves.
 	titleOK
@@ -82,10 +82,9 @@ type titleRead struct {
 	cut     bool
 }
 
-// readable reports whether the reader takes text at all by the up-front
-// refusals its API states: at most episode.MaxNameLen bytes of valid UTF-8.
-// The reader exports no test for the runes it refuses up front, so text
-// holding one still costs a reader call.
+// readable mirrors two of the reader's up-front refusals: at most
+// episode.MaxNameLen bytes, and valid UTF-8. It does not mirror a refused
+// rune (the reader exports no test for it), so such text still costs a call.
 func readable(text string) bool {
 	return len(text) <= episode.MaxNameLen && utf8.ValidString(text)
 }
