@@ -617,7 +617,7 @@ func (w *FeedWriter) loadPrevious(ctx context.Context) (feedState, error) {
 		// Bounded like the reader's sibling gate (reload.go): a decoder error
 		// can embed the offending document text, and feed.json is a
 		// tamperable boundary.
-		w.log.Warn(msgSnapshotMalformed, "path", w.path, "error", capLogText(decodeErr.Error(), 256))
+		w.log.Warn(msgSnapshotMalformed, "path", w.path, "error", logParam(decodeErr.Error()))
 		return feedState{baseline: true, reason: reasonMalformed}, nil
 	}
 	if structReason != "" {

@@ -340,8 +340,8 @@ func newUpstreamBudget() *xmlx.Budget {
 
 // asLimitError wraps an xmlx bound rejection in this package's *torznabLimitError,
 // so every decode-limit breach presents as one error type - which is what
-// fetchAndParse classifies on and what parseTorznab checks before re-parsing the
-// body as an <error> document. Any other error passes through untouched.
+// parseTorznab checks before re-parsing the body as an <error> document. Any other
+// error passes through untouched.
 func asLimitError(err error) error {
 	if le, ok := errors.AsType[*xmlx.LimitError](err); ok {
 		return &torznabLimitError{err: le}
@@ -355,9 +355,11 @@ func asLimitError(err error) error {
 // ~5x. Overshoot past the check is at most one item.
 const maxRenderedFeedBytes = 8 << 20
 
-// torznabLimitError is parseTorznab's fail-closed error for a syntactically valid
-// response that exceeds the decode limits above. fetchAndParse treats it like any
-// other 2xx decode failure: transient with the malformedBody marker.
+// torznabLimitError is parseTorznab's fail-closed error for a response that
+// exceeds the decode limits above, found by the lexical preflight before any
+// decode or during it. parseFailure names it a malformed
+// response, like any other 2xx decode failure. Its text is the bound and, from
+// xmlx, a byte offset: never an excerpt of the body.
 type torznabLimitError struct {
 	// err is the library's *xmlx.LimitError when the bound was xmlx's, nil for an
 	// app-side cap, so a consumer can also match errors.Is(err, xmlx.ErrLimit).
@@ -628,11 +630,11 @@ type attrXML struct {
 }
 
 // errorXML mirrors a Newznab/Torznab <error> document an upstream can return in
-// place of an RSS feed - the same shape renderError emits. Decoding is custom so
-// every attribute is bounded BEFORE assignment.
+// place of an RSS feed - the same shape renderError emits - keeping its code, the
+// one attribute this app reads. Decoding is custom so every attribute is bounded
+// BEFORE assignment.
 type errorXML struct {
-	Code        string
-	Description string
+	Code string
 }
 
 // UnmarshalXML decodes the <error> document under the same decode-time budget feed
@@ -641,7 +643,7 @@ type errorXML struct {
 // *torznabLimitError on breach.
 func (e *errorXML) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	if start.Name.Local != "error" {
-		return fmt.Errorf("expected torznab error element, got %s", start.Name.Local)
+		return errNotErrorDocument
 	}
 	// One allowance per document, scoped to this call: xml.Unmarshal decodes only a
 	// document's FIRST element, so unlike channelXML this decoder runs exactly once
@@ -652,40 +654,32 @@ func (e *errorXML) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 		if err := asLimitError(budget.Charge(attr.Value)); err != nil {
 			return err
 		}
-		switch attr.Name.Local {
-		case "code":
+		if attr.Name.Local == "code" {
 			e.Code = attr.Value
-		case "description":
-			e.Description = attr.Value
 		}
 	}
 	return d.Skip()
 }
 
 // upstreamDocError is parseTorznab's error for a syntactically VALID Torznab <error>
-// document delivered in place of an RSS feed. It is a deliberate upstream-scoped
-// answer, not a garbled body: fetchAndParse still wraps it transient but never marks
-// it malformedBody, so after retry exhaustion the harvest latches the failed scope
-// instead of treating an upstream-wide failure as one show's poison result set. The
-// string fields hold RAW upstream text, so the exact-substring API-key redaction
-// sees the untruncated key; Error() is the sanitizing emit boundary.
+// document delivered in place of an RSS feed: a deliberate upstream answer, not a
+// garbled body, which parseFailure decides by its code. It keeps the parsed code
+// alone (-1 when not a number) and renders nothing of the document.
 type upstreamDocError struct {
-	code        string
-	description string
-	// codeNum is the document code parsed ONCE at construction from the raw upstream
-	// text (-1 when non-numeric), before fetchAndParse's API-key redaction can rewrite
-	// the code string.
-	codeNum int
+	code int
 }
 
-// newUpstreamDocError builds the error from the document's raw code and description,
-// parsing codeNum from the untouched code text (see the field comment for why).
-func newUpstreamDocError(code, description string) *upstreamDocError {
-	return &upstreamDocError{code: code, description: description, codeNum: torznabCodeNum(code)}
-}
+func (*upstreamDocError) Error() string { return "torznab error document" }
+
+// errNotErrorDocument is the <error> decoder's refusal of any other root element.
+var errNotErrorDocument = errors.New("not a torznab error document")
+
+// errMalformedFeed is parseTorznab's error for a body that is neither a feed nor an
+// error document. The decoder's own error is dropped, since it can quote the body.
+var errMalformedFeed = errors.New("torznab response is neither a feed nor an error document")
 
 // torznabCodeNum parses a Torznab <error> document code, returning -1 for anything
-// non-numeric (an unknown shape classifies as neither terminal nor request-scoped).
+// non-numeric (an unknown shape is neither a credentials nor a request refusal).
 func torznabCodeNum(code string) int {
 	// TrimSpace like every other untrusted numeric parse in this file: XML preserves
 	// attribute whitespace, and a padded code must not degrade to unknown-shape.
@@ -696,44 +690,16 @@ func torznabCodeNum(code string) int {
 	return n
 }
 
-// parseErrorDocument strictly parses a Newznab/Torznab <error> document, bounding
-// its code and description AT DECODE TIME before an upstreamDocError retains them:
-// the previous unrestricted unmarshal let a compromised upstream park up to the
-// transport cap in the retained strings, which the retry loop then logged on every
-// attempt. The bound REJECTS an over-cap document rather than truncating it, which
-// keeps the retained fields raw so the API-key redaction sees the intact key.
+// parseErrorDocument decodes a body's first element as a Newznab/Torznab <error>
+// document. Every attribute is charged to the decode budget, so an over-cap
+// document is a limit error, never an answer.
 func parseErrorDocument(body []byte) (*upstreamDocError, error) {
 	var e errorXML
 	if err := xml.Unmarshal(body, &e); err != nil {
 		return nil, err
 	}
-	return newUpstreamDocError(e.Code, e.Description), nil
+	return &upstreamDocError{code: torznabCodeNum(e.Code)}, nil
 }
-
-func (e *upstreamDocError) Error() string {
-	return fmt.Sprintf("upstream torznab error code=%s: %s",
-		sanitizeUpstreamText(e.code), sanitizeUpstreamText(e.description))
-}
-
-// capLogText bounds and cleans an untrusted string before it reaches a log line,
-// delegating to textsafe.SanitizeSingleLineBounded. It is the shared emit-boundary
-// policy behind sanitizeUpstreamText and logParam.
-func capLogText(s string, maxLen int) string {
-	return textsafe.SanitizeSingleLineBounded(s, maxLen)
-}
-
-// upstreamTextMaxBytes bounds one untrusted upstream text value on its way to a log
-// line or an error message. It is named because TWO compositions must agree on it:
-// sanitizeUpstreamText below (upstreamDocError's emit boundary) and the upstream's
-// classifyParseError (prowlarr.go), which bounds the same text while redacting it. A
-// drift between the two would earn a second truncation marker at the emit boundary.
-const upstreamTextMaxBytes = 200
-
-// sanitizeUpstreamText bounds and cleans an untrusted Torznab <error>
-// code/description before it is carried into an error that reaches slog: single-line
-// rune safety, then an upstreamTextMaxBytes cap on a rune boundary, so a multi-MB or
-// control-laden <error> body can never spoof or flood a log line.
-func sanitizeUpstreamText(s string) string { return capLogText(s, upstreamTextMaxBytes) }
 
 // parseTorznab decodes a Prowlarr Torznab response into feed items. The lexical
 // preflight runs over the raw bytes BEFORE either xml.Unmarshal, so an
@@ -759,7 +725,7 @@ func parseTorznab(body []byte) ([]item, error) {
 		if limitErr, ok := errors.AsType[*torznabLimitError](docParseErr); ok {
 			return nil, limitErr
 		}
-		return nil, fmt.Errorf("parse torznab feed: %w", err)
+		return nil, errMalformedFeed
 	}
 	items := make([]item, 0, len(feed.Channel.Items))
 	for i := range feed.Channel.Items {
@@ -782,7 +748,7 @@ func (x *itemXML) toItem() item {
 	return item{
 		// Raw() by design: item rides journalItem into feed.json, and textsafe's
 		// machine-read persistence rule stores raw bytes in plain fields. The emit
-		// boundaries own the policy: escTo for the render, capLogText for logs.
+		// boundaries own the policy: escTo for the render, logParam for logs.
 		Title:       strings.TrimSpace(x.Title.Raw()),
 		GUID:        strings.TrimSpace(x.GUID),
 		InfoURL:     strings.TrimSpace(x.Comments),

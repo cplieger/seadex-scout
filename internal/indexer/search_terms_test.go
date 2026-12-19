@@ -1,16 +1,18 @@
 package indexer
 
 import (
+	"context"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
-	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
@@ -19,6 +21,8 @@ const (
 	searchPackURL    = "https://nyaa.si/view/1100100"
 	searchPackTitle  = "[hchcsen] Michiko and Hatchin [BDRip 1080p x264 Hi10P 2xFLAC] (Dual Audio) (Michiko to Hatchin)"
 	searchSeasonPick = "[Group] Michiko and Hatchin S01 [1080p]"
+	searchSeason     = "/nyaa?t=tvsearch&q=Michiko+and+Hatchin&season=1&cat=5070&apikey=k"
+	broadFailedMsg   = "indexer.second_query.failed"
 	// searchPackSynth is the title the feed synthesizes for the pack, the one
 	// a search serves in place of searchPackTitle.
 	searchPackSynth = "Michiko and Hatchin S01 1080p BluRay Dual Audio [hchcsen]"
@@ -79,55 +83,81 @@ func searchPackUpstream(title string, calls *atomic.Int64, queries chan<- url.Va
 // writeSearchPack answers one query with one result: the pack under title and
 // guid, carrying its hash and page URL.
 func writeSearchPack(w http.ResponseWriter, r *http.Request, title, guid string) {
+	writePackPage(w, packResult{title, guid, "http://" + r.Host + "/download/1100100.torrent"})
+}
+
+// packResult is one result listing the pack: its tracker title, its guid and
+// its download URL.
+type packResult struct{ title, guid, download string }
+
+// writePackPage answers one query with a page of results, each the pack with
+// its hash and page URL.
+func writePackPage(w http.ResponseWriter, results ...packResult) {
 	w.Header().Set("Content-Type", "application/rss+xml")
-	dl := "http://" + r.Host + "/download/1100100.torrent"
-	_, _ = fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0" xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel><title>nyaa</title>
-<item><title>%s</title><guid>%s</guid><comments>%s</comments><size>2200</size><link>%s</link>
+	var b strings.Builder
+	for _, r := range results {
+		fmt.Fprintf(&b, `<item><title>%s</title><guid>%s</guid><comments>%s</comments><size>2200</size><link>%s</link>
 <enclosure url="%s" length="2200" type="application/x-bittorrent"/>
 <torznab:attr name="category" value="5070"/><torznab:attr name="infohash" value="%s"/><torznab:attr name="seeders" value="3"/></item>
-</channel></rss>`, title, guid, searchPackURL, dl, dl, searchPackHash)
+`, r.title, r.guid, searchPackURL, r.download, r.download, searchPackHash)
+	}
+	_, _ = fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel><title>nyaa</title>
+%s</channel></rss>`, b.String())
 }
 
 // seasonLegUpstream answers the season query with season and the query
-// without the season with broad; a nil handler answers 400.
-func seasonLegUpstream(season, broad http.HandlerFunc) http.HandlerFunc {
+// without the season with broad, counting the latter in broadCalls; a nil
+// handler answers 503, a status the upstream retries.
+func seasonLegUpstream(season, broad http.HandlerFunc, broadCalls *atomic.Int64) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		leg := broad
-		if r.URL.Query().Has("season") {
-			leg = season
+		leg := season
+		if !r.URL.Query().Has("season") {
+			leg = broad
+			broadCalls.Add(1)
 		}
 		if leg == nil {
-			http.Error(w, "bad request", http.StatusBadRequest)
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
 			return
 		}
 		leg(w, r)
 	}
 }
 
-// packUnder answers with the pack under title and guid.
 func packUnder(title, guid string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) { writeSearchPack(w, r, title, guid) }
 }
 
-// emptyFeed answers with an empty result list.
 func emptyFeed(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/rss+xml")
 	_, _ = io.WriteString(w, emptyUpstreamFeed)
 }
 
 // TestSearchTermsWithoutQueryTextAreNotTheFeed: a request carrying an id,
-// a season or an episode but no query text is a search the caps do not
-// offer, so it gets no feed items and queries no tracker; the RSS check
-// itself still gets the feed.
+// a season, an episode or a year but no query text, a special asked by id and
+// episode included, is a search the caps do not offer, so it gets no feed
+// items and queries no tracker; the RSS check itself still gets the journaled
+// release.
 func TestSearchTermsWithoutQueryTextAreNotTheFeed(t *testing.T) {
 	var calls atomic.Int64
 	ix := twinIndexer(t, searchPackEntries(3080), searchPackInfo, searchPackUpstream(searchPackTitle, &calls, nil), Config{NyaaTorznabURL: "set"})
 	for _, target := range []string{
-		"/nyaa?t=tvsearch&tvdbid=83475&apikey=k",
 		"/nyaa?t=tvsearch&tvdbid=83475&season=1&apikey=k",
+		"/nyaa?t=tvsearch&tvdbid=83475&season=00&ep=4&apikey=k",
+		"/nyaa?t=tvsearch&tvdbid=&tvdbid=83475&apikey=k",
+		"/nyaa?t=movie&year=2008&cat=2000&apikey=k",
+		// Each term of the Torznab and Newznab search params on its own.
 		"/nyaa?t=tvsearch&season=1&apikey=k",
+		"/nyaa?t=search&ep=5&apikey=k",
+		"/nyaa?t=tvsearch&tvdbid=83475&apikey=k",
+		"/nyaa?t=tvsearch&tvmazeid=1&apikey=k",
+		"/nyaa?t=tvsearch&rid=1&apikey=k",
 		"/nyaa?t=movie&imdbid=tt0000001&apikey=k",
+		"/nyaa?t=movie&tmdbid=1&apikey=k",
+		"/nyaa?t=movie&traktid=1&apikey=k",
+		"/nyaa?t=movie&doubanid=1&apikey=k",
+		"/nyaa?t=movie&year=2008&apikey=k",
+		"/nyaa?t=search&genre=Anime&apikey=k",
 	} {
 		if got, _ := serveTitles(t, ix, target); len(got) != 0 {
 			t.Errorf("serve(%s) = %q, want no items", target, got)
@@ -136,41 +166,77 @@ func TestSearchTermsWithoutQueryTextAreNotTheFeed(t *testing.T) {
 	if n := calls.Load(); n != 0 {
 		t.Errorf("tracker queried %d times, want 0", n)
 	}
-	if got, _ := serveTitles(t, ix, "/nyaa?t=tvsearch&cat=5070&apikey=k"); len(got) != 1 {
-		t.Errorf("RSS check = %q, want the one journaled release", got)
+	_, body := serveTitles(t, ix, "/nyaa?t=tvsearch&cat=5070&apikey=k")
+	items, err := parseTorznab([]byte(body))
+	if err != nil || len(items) != 1 || items[0].GUID != searchPackURL {
+		t.Errorf("RSS check = %d items (%v), want the journaled release %s:\n%s", len(items), err, searchPackURL, body)
+	}
+}
+
+// TestABPasskeyErrorCoversOnlyTheFeed: on an AnimeBytes scope with no
+// passkey, the RSS check answers the passkey error, while an id search with
+// no query text is a search and answers an empty feed without a tracker
+// query.
+func TestABPasskeyErrorCoversOnlyTheFeed(t *testing.T) {
+	var calls atomic.Int64
+	ix := twinIndexer(t, searchPackEntries(3080), searchPackInfo, searchPackUpstream(searchPackTitle, &calls, nil), Config{ABTorznabURL: "set"})
+	body, code := serveRaw(ix, "/ab", "t=tvsearch&cat=5070")
+	if code != http.StatusOK || !strings.Contains(body, "<error") || !strings.Contains(body, "passkey") {
+		t.Errorf("/ab RSS check without a passkey = %d %s, want the Torznab passkey error", code, body)
+	}
+	body, code = serveRaw(ix, "/ab", "t=tvsearch&tvdbid=83475")
+	if code != http.StatusOK || strings.Contains(body, "<error") || strings.Contains(body, "<item>") {
+		t.Errorf("/ab id search without a passkey = %d %s, want an empty feed", code, body)
+	}
+	if n := calls.Load(); n != 0 {
+		t.Errorf("tracker queried %d times, want 0", n)
 	}
 }
 
 // TestSeasonSearchAlsoQueriesWithoutTheSeason: a season search sends the
-// tracker query with its season, as before, and the same query without it,
-// which finds a pack whose tracker title names no season; the arr filters the
-// merged results by title. A special search (season 0 with an episode) sends
-// its one query unchanged.
+// tracker query with its season, as before, and then the same query without
+// it, which finds a pack whose tracker title names no season. A later page, a
+// season that is not a number and a special search (season 0 with an
+// episode) send their one query unchanged.
 func TestSeasonSearchAlsoQueriesWithoutTheSeason(t *testing.T) {
 	var calls atomic.Int64
 	queries := make(chan url.Values, 8)
 	ix := twinIndexer(t, searchPackEntries(3080), searchPackInfo, searchPackUpstream(searchPackTitle, &calls, queries), Config{NyaaTorznabURL: "set"})
-	got, _ := serveTitles(t, ix, "/nyaa?t=tvsearch&q=Michiko+and+Hatchin&season=1&cat=5070&apikey=k")
-	if len(got) != 1 {
-		t.Fatalf("season search = %q, want the curated pack once", got)
-	}
-	sent := drainQueries(queries)
-	slices.SortFunc(sent, func(a, b url.Values) int { return strings.Compare(b.Get("season"), a.Get("season")) })
-	if len(sent) != 2 || sent[0].Get("season") != "1" || sent[1].Has("season") || sent[1].Get("q") != "Michiko and Hatchin" {
-		t.Errorf("tracker queries = %v, want the season query and q alone", sent)
-	}
-	for _, target := range []string{
-		"/nyaa?t=tvsearch&q=Michiko+and+Hatchin&season=1&offset=100&cat=5070&apikey=k",
-		"/nyaa?t=tvsearch&q=Michiko+and+Hatchin&season=abc&cat=5070&apikey=k",
-	} {
-		serveTitles(t, ix, target)
-		if sent := drainQueries(queries); len(sent) != 1 {
-			t.Errorf("serve(%s) sent %d tracker queries, want only its own", target, len(sent))
+	forwarded := func(pairs ...string) url.Values {
+		v := url.Values{"t": {"tvsearch"}, "q": {"Michiko and Hatchin"}, "cat": {"5070"}, "limit": {"1000"}}
+		for i := 0; i+1 < len(pairs); i += 2 {
+			v.Set(pairs[i], pairs[i+1])
 		}
+		return v
 	}
-	serveTitles(t, ix, "/nyaa?t=tvsearch&q=Michiko+and+Hatchin&season=0&ep=5&cat=5070&apikey=k")
-	if sent := drainQueries(queries); len(sent) != 1 || sent[0].Get("season") != "0" || sent[0].Get("ep") != "5" {
-		t.Errorf("special search queries = %v, want one query with season 0 and ep 5", sent)
+	sameQuery := func(a, b url.Values) bool { return maps.EqualFunc(a, b, slices.Equal[[]string]) }
+	tests := []struct {
+		target string
+		want   []url.Values
+	}{
+		{searchSeason, []url.Values{forwarded("season", "1"), forwarded()}},
+		{
+			"/nyaa?t=tvsearch&q=Michiko+and+Hatchin&season=1&offset=100&cat=5070&apikey=k",
+			[]url.Values{forwarded("season", "1", "offset", "100")},
+		},
+		{
+			"/nyaa?t=tvsearch&q=Michiko+and+Hatchin&season=abc&cat=5070&apikey=k",
+			[]url.Values{forwarded("season", "abc")},
+		},
+		{
+			"/nyaa?t=tvsearch&q=Michiko+and+Hatchin&season=0&ep=5&cat=5070&apikey=k",
+			[]url.Values{forwarded("season", "0", "ep", "5")},
+		},
+		{
+			"/nyaa?t=search&q=Michiko+and+Hatchin&season=1&ep=5&cat=5070&apikey=k",
+			[]url.Values{forwarded("t", "search", "season", "1", "ep", "5")},
+		},
+	}
+	for _, tt := range tests {
+		serveTitles(t, ix, tt.target)
+		if sent := drainQueries(queries); !slices.EqualFunc(sent, tt.want, sameQuery) {
+			t.Errorf("serve(%s) sent tracker queries %v, want %v in that order", tt.target, sent, tt.want)
+		}
 	}
 }
 
@@ -186,53 +252,40 @@ func drainQueries(c <-chan url.Values) []url.Values {
 	}
 }
 
-// TestSeasonSearchReportsTheSeasonQueryFailure: when the season query fails
-// and the broad one finds nothing curated, the search answers the upstream
-// fault the released code gave, not an empty no-match.
+// TestSeasonSearchReportsTheSeasonQueryFailure: when the season query fails,
+// the search answers the upstream fault it gave before, and the query without
+// the season is not sent to a tracker that is failing.
 func TestSeasonSearchReportsTheSeasonQueryFailure(t *testing.T) {
-	ix := twinIndexer(t, searchPackEntries(3080), searchPackInfo, seasonLegUpstream(nil, emptyFeed), Config{NyaaTorznabURL: "set"})
+	var broadCalls atomic.Int64
+	ix := twinIndexer(t, searchPackEntries(3080), searchPackInfo, seasonLegUpstream(nil, packUnder(searchPackTitle, searchPackURL), &broadCalls), Config{NyaaTorznabURL: "set"})
 	body, _ := serveRaw(ix, "/nyaa", "t=tvsearch&q=Michiko+and+Hatchin&season=1&cat=5070")
 	if !strings.Contains(body, "<error") {
 		t.Errorf("season search with a failed season query = %s, want a Torznab error", body)
 	}
+	if n := broadCalls.Load(); n != 0 {
+		t.Errorf("query without the season sent %d times after the season query failed, want 0", n)
+	}
 }
 
-// TestSeasonSearchMergesBothQueries pins how the two queries' results merge:
-// a pack only one query finds is served whichever query found it, when the
-// other finds nothing or fails; a result both return under one guid is served
-// once, with the season query's title; results under distinct guids are both
-// served, the season query's first. A failed query's warning names its season,
-// so the two can be told apart.
-func TestSeasonSearchMergesBothQueries(t *testing.T) {
-	const target = "/nyaa?t=tvsearch&q=Michiko+and+Hatchin&season=1&cat=5070&apikey=k"
-	tests := map[string]struct {
-		season, broad http.HandlerFunc
-		want          []string
-		failed        []string
-	}{
-		"only the broad query finds the pack": {season: emptyFeed, broad: packUnder(searchPackTitle, searchPackURL), want: []string{searchPackSynth}},
-		"the season query fails":              {broad: packUnder(searchPackTitle, searchPackURL), want: []string{searchPackSynth}, failed: []string{"1"}},
-		"the broad query fails":               {season: packUnder(searchSeasonPick, searchPackURL), want: []string{searchSeasonPick}, failed: []string{""}},
-		"one guid, two titles": {
-			season: packUnder(searchSeasonPick, searchPackURL), broad: packUnder(searchPackTitle, searchPackURL),
-			want: []string{searchSeasonPick},
-		},
-		"distinct guids": {
-			season: packUnder(searchSeasonPick, searchPackURL), broad: packUnder(searchPackTitle, "alias-1100100"),
-			want: []string{searchSeasonPick, searchPackSynth},
-		},
+// TestBroadQuerySkippedWithoutTime: the query without the season is optional
+// work, so it is not sent when the season query took longer than one attempt
+// may, nor when less than minBroadTime of the reply budget is left, and is
+// sent otherwise.
+func TestBroadQuerySkippedWithoutTime(t *testing.T) {
+	var calls atomic.Int64
+	ix := twinIndexer(t, searchPackEntries(3080), searchPackInfo, searchPackUpstream(searchPackTitle, &calls, nil), Config{NyaaTorznabURL: "set"})
+	u := upstreamForScope(ix.upstreams, upstreamNyaa)
+	broad := broadParams(mustQuery(t, "t=tvsearch&q=Michiko+and+Hatchin&season=1"))
+	if got := ix.broadResults(t.Context(), u, broad, time.Now().Add(-upstreamAttemptTimeout-time.Second)); got != nil || calls.Load() != 0 {
+		t.Errorf("after a slow season query got %d items from %d queries, want none sent", len(got), calls.Load())
 	}
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			log, rec := capture.New()
-			ix := loggedTwinIndexer(t, searchPackEntries(3080), searchPackInfo, seasonLegUpstream(tt.season, tt.broad), Config{NyaaTorznabURL: "set"}, log)
-			if got, body := serveTitles(t, ix, target); !slices.Equal(got, tt.want) {
-				t.Errorf("season search = %q, want %q\n%s", got, tt.want, body)
-			}
-			if got := rec.AttrValuesExact("upstream query failed", capture.AttrName("season")); !slices.Equal(got, tt.failed) {
-				t.Errorf("failed query seasons warned = %q, want %q", got, tt.failed)
-			}
-		})
+	if got := ix.broadResults(t.Context(), u, broad, time.Now()); len(got) != 1 || calls.Load() != 1 {
+		t.Errorf("after a quick season query got %d items from %d queries, want 1 from 1", len(got), calls.Load())
+	}
+	short, cancel := context.WithDeadline(t.Context(), time.Now().Add(minBroadTime-time.Second))
+	defer cancel()
+	if got := ix.broadResults(short, u, broad, time.Now()); got != nil || calls.Load() != 1 {
+		t.Errorf("with less than minBroadTime left got %d items from %d queries, want none sent", len(got), calls.Load()-1)
 	}
 }
 

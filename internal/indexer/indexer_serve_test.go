@@ -3,6 +3,7 @@ package indexer
 import (
 	"compress/gzip"
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -14,8 +15,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/go/slogx/capture"
@@ -200,8 +203,8 @@ func TestQueryTotalUpstreamFailureReturnsFault(t *testing.T) {
 	}
 	if fault == nil {
 		t.Errorf("fault = nil, want a torznabFault (a total upstream failure must render a Torznab <error>, not an empty feed)")
-	} else if fault.summary != "upstream query failed" {
-		t.Errorf("fault.summary = %q, want %q", fault.summary, "upstream query failed")
+	} else if want := "upstream query failed: " + failureMalformed; fault.summary != want {
+		t.Errorf("fault.summary = %q, want %q (the rejection line names the class)", fault.summary, want)
 	}
 	if !rec.Contains("upstream query failed") {
 		t.Errorf("upstream failure not warned; log output:\n%s", strings.Join(rec.Messages(), "\n"))
@@ -1329,6 +1332,418 @@ func TestServeLogsRSSPollAsFeed(t *testing.T) {
 			if !rec.HasAttr("indexer request", "feed", tc.wantFeed) {
 				got, _ := rec.AttrValue("indexer request", "feed")
 				t.Errorf("request log feed = %q, want %s", got, tc.wantFeed)
+			}
+		})
+	}
+}
+
+// TestSeasonSearchMergesBothQueries pins how the two queries' results merge:
+// a pack only the query without the season finds is served; that query's
+// failure costs only its own results, after one attempt, and is warned once; a
+// result both return under one guid is served once, with the season query's
+// title; results under distinct guids are both served, the season query's
+// first. The request line's raw count sums both pages.
+func TestSeasonSearchMergesBothQueries(t *testing.T) {
+	const aliasGUID = searchPackURL + "?alias=1"
+	tests := map[string]struct {
+		season, broad http.HandlerFunc
+		want, guids   []string
+		warned        int
+		fetched       string
+	}{
+		"only the query without the season finds the pack": {
+			season: emptyFeed, broad: packUnder(searchPackTitle, searchPackURL),
+			want: []string{searchPackSynth}, guids: []string{searchPackURL}, fetched: "1",
+		},
+		"the season query finds nothing and the other fails": {
+			season: emptyFeed, want: []string{}, guids: []string{}, warned: 1, fetched: "0",
+		},
+		"the query without the season fails": {
+			season: packUnder(searchSeasonPick, searchPackURL),
+			want:   []string{searchSeasonPick}, guids: []string{searchPackURL}, warned: 1, fetched: "1",
+		},
+		"one guid, two titles": {
+			season: packUnder(searchSeasonPick, searchPackURL), broad: packUnder(searchPackTitle, searchPackURL),
+			want: []string{searchSeasonPick}, guids: []string{searchPackURL}, fetched: "2",
+		},
+		"distinct guids": {
+			season: packUnder(searchSeasonPick, searchPackURL), broad: packUnder(searchPackTitle, aliasGUID),
+			want: []string{searchSeasonPick, searchPackSynth}, guids: []string{searchPackURL, aliasGUID}, fetched: "2",
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			var broadCalls atomic.Int64
+			log, rec := capture.New()
+			ix := loggedTwinIndexer(t, searchPackEntries(3080), searchPackInfo, seasonLegUpstream(tt.season, tt.broad, &broadCalls), Config{NyaaTorznabURL: "set"}, log)
+			got, body := serveTitles(t, ix, searchSeason)
+			if !slices.Equal(got, tt.want) || strings.Contains(body, "<error") {
+				t.Errorf("season search = %q, want %q and no error\n%s", got, tt.want, body)
+			}
+			items, err := parseTorznab([]byte(body))
+			if err != nil {
+				t.Fatalf("parseTorznab: %v", err)
+			}
+			guids := make([]string, 0, len(items))
+			for i := range items {
+				guids = append(guids, items[i].GUID)
+			}
+			if !slices.Equal(guids, tt.guids) {
+				t.Errorf("served guids = %q, want %q", guids, tt.guids)
+			}
+			if n := broadCalls.Load(); n != 1 {
+				t.Errorf("query without the season sent %d times, want 1", n)
+			}
+			if n := rec.CountExact(broadFailedMsg); n != tt.warned {
+				t.Errorf("warned %d times that the query without the season failed, want %d", n, tt.warned)
+			}
+			if got, _ := rec.AttrValueExact("indexer request", "upstream_fetched"); got != tt.fetched {
+				t.Errorf("request line upstream_fetched = %q, want %q", got, tt.fetched)
+			}
+		})
+	}
+}
+
+// roundTripFunc is an in-memory transport: every upstream request is answered
+// in the sending goroutine with no socket, which testing/synctest needs.
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func answer(r *http.Request, h http.HandlerFunc) *http.Response {
+	rec := httptest.NewRecorder()
+	h(rec, r)
+	resp := rec.Result()
+	resp.Request = r
+	return resp
+}
+
+func stalled(r *http.Request) (*http.Response, error) {
+	<-r.Context().Done()
+	return nil, r.Context().Err()
+}
+
+// searchPackFeed writes the snapshot of the search pack's curation.
+func searchPackFeed(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "feed.json")
+	seedEmptyFeed(t, path)
+	if err := newTestWriter(path, "", false).Rebuild(t.Context(), searchPackEntries(3080), FeedInfo{Entry: searchPackInfo}); err != nil {
+		t.Fatalf("Rebuild: %v", err)
+	}
+	return path
+}
+
+// memIndexer serves the snapshot at path and sends its Nyaa queries to rt.
+func memIndexer(path string, log *slog.Logger, rt roundTripFunc) *Indexer {
+	cfg := Config{APIKey: "k", SnapshotPath: path, ProwlarrAPIKey: "pk", NyaaTorznabURL: "http://prowlarr.test/1/api"}
+	return warmedIndexer(&cfg, log, &http.Client{Transport: rt})
+}
+
+// slowHeaders is a response writer whose first Header call takes delay, which
+// puts time between the handler's entry and its first upstream query.
+type slowHeaders struct {
+	*httptest.ResponseRecorder
+	delay time.Duration
+	slept bool
+}
+
+func (w *slowHeaders) Header() http.Header {
+	if !w.slept {
+		w.slept = true
+		time.Sleep(w.delay)
+	}
+	return w.ResponseRecorder.Header()
+}
+
+// TestSearchReplyBudget: the reply budget runs from the handler's entry. The
+// query without the season gets only the budget the season query left it, and a
+// stalled one is cut when the budget ends, so the season query's result still
+// reaches the arr. A stalled season query is cut there too, retries included,
+// and the search answers the upstream fault.
+func TestSearchReplyBudget(t *testing.T) {
+	path := searchPackFeed(t)
+	const seasonTook, beforeQuery = 20 * time.Second, 3 * time.Second
+	t.Run("the second query gets the time left", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			var left time.Duration
+			var broadCalls atomic.Int64
+			log, rec := capture.New()
+			ix := memIndexer(path, log, func(r *http.Request) (*http.Response, error) {
+				if r.URL.Query().Has("season") {
+					time.Sleep(seasonTook)
+					return answer(r, packUnder(searchSeasonPick, searchPackURL)), nil
+				}
+				broadCalls.Add(1)
+				deadline, _ := r.Context().Deadline()
+				left = time.Until(deadline)
+				return stalled(r)
+			})
+			began := time.Now()
+			w := &slowHeaders{ResponseRecorder: httptest.NewRecorder(), delay: beforeQuery}
+			ix.serve(w, httptest.NewRequest(http.MethodGet, searchSeason, nil))
+			if took := time.Since(began); took != searchReplyBudget {
+				t.Errorf("season search replied after %v, want at the %v budget from the handler's entry", took, searchReplyBudget)
+			}
+			if want := searchReplyBudget - beforeQuery - seasonTook; broadCalls.Load() != 1 || left != want {
+				t.Errorf("query without the season sent %d times with %v left, want once with %v", broadCalls.Load(), left, want)
+			}
+			body := w.Body.String()
+			items, err := parseTorznab([]byte(body))
+			if err != nil || len(items) != 1 || items[0].Title != searchSeasonPick {
+				t.Errorf("season search = %d items (%v), want the season query's result and no error\n%s", len(items), err, body)
+			}
+			if reason, _ := rec.AttrValueExact(broadFailedMsg, "reason"); rec.CountExact(broadFailedMsg) != 1 || reason != "reply budget" {
+				t.Errorf("warned %d times (reason %q) that the query without the season failed, want once for the reply budget", rec.CountExact(broadFailedMsg), reason)
+			}
+		})
+	})
+	t.Run("a stalled season query is cut", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			var seasonCalls, broadCalls atomic.Int64
+			log, rec := capture.New()
+			ix := memIndexer(path, log, func(r *http.Request) (*http.Response, error) {
+				if r.URL.Query().Has("season") {
+					seasonCalls.Add(1)
+				} else {
+					broadCalls.Add(1)
+				}
+				return stalled(r)
+			})
+			began := time.Now()
+			body, _ := serveRaw(ix, "/nyaa", "t=tvsearch&q=Michiko+and+Hatchin&season=1&cat=5070")
+			if took := time.Since(began); took != searchReplyBudget || !strings.Contains(body, "<error") {
+				t.Errorf("stalled season search answered after %v with %s, want a Torznab error at the %v budget", took, body, searchReplyBudget)
+			}
+			if seasonCalls.Load() != 2 || broadCalls.Load() != 0 {
+				t.Errorf("sent %d season and %d other queries, want the timed-out attempt retried once and no other query", seasonCalls.Load(), broadCalls.Load())
+			}
+			if reason, _ := rec.AttrValueExact("upstream query failed", "reason"); rec.CountExact("upstream query failed") != 1 || reason != "reply budget" {
+				t.Errorf("warned %d times (reason %q) that the season query failed, want once for the reply budget", rec.CountExact("upstream query failed"), reason)
+			}
+		})
+	})
+}
+
+// TestWriteTimeoutCoversTheReplyBudget: net/http arms writeTimeout when the
+// headers are read, so a reply sent at the end of the budget keeps its minute
+// for rendering and writing.
+func TestWriteTimeoutCoversTheReplyBudget(t *testing.T) {
+	srv := New(&Config{APIKey: "k"}, nil, nil).httpServer()
+	if srv.WriteTimeout-searchReplyBudget < time.Minute {
+		t.Errorf("the server's WriteTimeout %v leaves under a minute after the %v reply budget", srv.WriteTimeout, searchReplyBudget)
+	}
+}
+
+// TestQueryWarningsCarryNoUpstreamText: a failed query, with or without the
+// season, is logged at every level by a fixed failure class, never by anything
+// the upstream sent, which can echo the search or a credential: here the
+// configured Prowlarr key is numeric and the error document repeats it as its
+// code and its description.
+func TestQueryWarningsCarryNoUpstreamText(t *testing.T) {
+	const key = "201"
+	refusal := func(code string) roundTripFunc {
+		return func(r *http.Request) (*http.Response, error) {
+			return answer(r, func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/xml")
+				_, _ = fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><error code="%s" description="%s Michiko and Hatchin"/>`, code, key)
+			}), nil
+		}
+	}
+	refused := refusal(key)
+	tests := map[string]struct {
+		rt          roundTripFunc
+		msg, reason string
+		rejected    bool
+	}{
+		"the season query": {rt: refused, msg: "upstream query failed", reason: failureRequest, rejected: true},
+		"the season query's credentials": {
+			rt: refusal("100"),
+			msg: "upstream rejected the credentials; searches will keep failing until an operator fixes it, " +
+				"and an arr counts these failures toward disabling this indexer (RSS included) - " +
+				"check indexer.prowlarr_api_key and the per-tracker Torznab URL",
+			reason:   failureCredentials,
+			rejected: true,
+		},
+		"the query without the season": {
+			rt: func(r *http.Request) (*http.Response, error) {
+				if r.URL.Query().Has("season") {
+					return answer(r, packUnder(searchSeasonPick, searchPackURL)), nil
+				}
+				return refused(r)
+			},
+			msg: broadFailedMsg, reason: failureRequest,
+		},
+	}
+	path := searchPackFeed(t)
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				log, rec := capture.New()
+				cfg := Config{APIKey: "k", SnapshotPath: path, ProwlarrAPIKey: key, NyaaTorznabURL: "http://prowlarr.test/1/api"}
+				ix := warmedIndexer(&cfg, log, &http.Client{Transport: tt.rt})
+				serveRaw(ix, "/nyaa", "t=tvsearch&q=Michiko+and+Hatchin&season=1&cat=5070")
+				if reason, _ := rec.AttrValueExact(capture.Message(tt.msg), "reason"); rec.CountExact(tt.msg) != 1 || reason != tt.reason {
+					t.Errorf("%q logged %d times with reason %q, want once with %q", tt.msg, rec.CountExact(tt.msg), reason, tt.reason)
+				}
+				const rejectedMsg = "indexer request rejected"
+				if reason, _ := rec.AttrValueExact(rejectedMsg, "reason"); tt.rejected && reason != "upstream query failed: "+tt.reason {
+					t.Errorf("%q logged with reason %q, want the failure's class %q", rejectedMsg, reason, tt.reason)
+				}
+				for _, r := range rec.Records() {
+					if strings.Contains(r.Message, key) || strings.Contains(r.Message, "Hatchin") {
+						t.Errorf("the message %q carries the upstream's text", r.Message)
+					}
+					r.Attrs(func(a slog.Attr) bool {
+						// The request's own query and the configured snapshot path are
+						// no upstream text.
+						if a.Key == "q" || a.Key == "path" {
+							return true
+						}
+						if v := a.Value.String(); strings.Contains(v, key) || strings.Contains(v, "Hatchin") {
+							t.Errorf("%q logged the upstream's text in %s=%q", r.Message, a.Key, v)
+						}
+						return true
+					})
+				}
+			})
+		})
+	}
+}
+
+// TestSlowSeasonQuerySkipsTheSecondQuery: the season query's time runs from its
+// first attempt, retries included, so a season query whose answer took longer
+// than one attempt may is followed by no query without the season, though the
+// reply budget has time left.
+func TestSlowSeasonQuerySkipsTheSecondQuery(t *testing.T) {
+	path := searchPackFeed(t)
+	synctest.Test(t, func(t *testing.T) {
+		var seasonCalls, broadCalls atomic.Int64
+		log, rec := capture.New()
+		ix := memIndexer(path, log, func(r *http.Request) (*http.Response, error) {
+			if !r.URL.Query().Has("season") {
+				broadCalls.Add(1)
+				return answer(r, packUnder(searchPackTitle, searchPackURL)), nil
+			}
+			if seasonCalls.Add(1) == 1 {
+				time.Sleep(upstreamAttemptTimeout - time.Second)
+				return answer(r, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }), nil
+			}
+			time.Sleep(2 * time.Second)
+			return answer(r, packUnder(searchSeasonPick, searchPackURL)), nil
+		})
+		body, _ := serveRaw(ix, "/nyaa", "t=tvsearch&q=Michiko+and+Hatchin&season=1&cat=5070")
+		items, err := parseTorznab([]byte(body))
+		if err != nil || len(items) != 1 || items[0].Title != searchSeasonPick {
+			t.Errorf("season search = %d items (%v), want the season query's result\n%s", len(items), err, body)
+		}
+		if seasonCalls.Load() != 2 || broadCalls.Load() != 0 {
+			t.Errorf("sent %d season and %d other queries, want the season query retried once and no other query", seasonCalls.Load(), broadCalls.Load())
+		}
+		if reason, _ := rec.AttrValueExact("indexer.second_query.skipped", "reason"); reason != "slow season query" {
+			t.Errorf("the query without the season was skipped for %q, want the slow season query", reason)
+		}
+	})
+}
+
+// TestBroadQueryCallerGone: a caller that goes away during the query without
+// the season ends it with no warning, since no upstream failed.
+func TestBroadQueryCallerGone(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	log, rec := capture.New()
+	ix := memIndexer(searchPackFeed(t), log, func(r *http.Request) (*http.Response, error) {
+		cancel()
+		return stalled(r)
+	})
+	broad := broadParams(mustQuery(t, "t=tvsearch&q=Michiko+and+Hatchin&season=1"))
+	if got := ix.broadResults(ctx, upstreamForScope(ix.upstreams, upstreamNyaa), broad, time.Now()); got != nil {
+		t.Errorf("broadResults after the caller left = %d items, want none", len(got))
+	}
+	if n := rec.CountExact(broadFailedMsg); n != 0 {
+		t.Errorf("warned %d times after the caller left, want 0", n)
+	}
+}
+
+// TestSeasonSearchChecksBothPagesOnce: the download-URL origin check sees a
+// season search's two pages as one observation, so a dropped result on one
+// page and a clean other page warn once, counting both, with no recovery line
+// in between.
+func TestSeasonSearchChecksBothPagesOnce(t *testing.T) {
+	const recovered = "upstream download URLs back on the Prowlarr endpoint origin"
+	const dropped = "upstream items dropped: download URL not on the Prowlarr endpoint origin"
+	offOrigin := func(w http.ResponseWriter, _ *http.Request) {
+		writePackPage(w, packResult{searchSeasonPick, searchPackURL + "?alias=1", "http://elsewhere.test/download/1100100.torrent"})
+	}
+	var broadCalls atomic.Int64
+	log, rec := capture.New()
+	ix := loggedTwinIndexer(t, searchPackEntries(3080), searchPackInfo, seasonLegUpstream(offOrigin, packUnder(searchPackTitle, searchPackURL), &broadCalls), Config{NyaaTorznabURL: "set"}, log)
+	if got, _ := serveTitles(t, ix, searchSeason); !slices.Equal(got, []string{searchPackSynth}) {
+		t.Errorf("season search = %q, want only the on-origin result %q", got, searchPackSynth)
+	}
+	kept, _ := rec.AttrValueExact(dropped, "kept")
+	if rec.CountExact(dropped) != 1 || kept != "1" || rec.CountExact(recovered) != 0 {
+		t.Errorf("origin check logged %d drop warnings (kept %q) and %d recoveries, want one warning keeping 1 and no recovery",
+			rec.CountExact(dropped), kept, rec.CountExact(recovered))
+	}
+}
+
+// TestSecondQueryKeepsThePagingDecision: Sonarr asks for the next page when a
+// page holds as many results as its limit, and the query without the season
+// is sent for the first page only. So its results never fill a page the season
+// query left short; a page the season query filled is served whole.
+func TestSecondQueryKeepsThePagingDecision(t *testing.T) {
+	result := func(n int) packResult {
+		return packResult{fmt.Sprintf("%s v%d", searchSeasonPick, n), fmt.Sprintf("%s?alias=%d", searchPackURL, n), ""}
+	}
+	page := func(results ...packResult) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			for i := range results {
+				results[i].download = "http://" + r.Host + "/download/1100100.torrent"
+			}
+			writePackPage(w, results...)
+		}
+	}
+	titles := func(results ...packResult) []string {
+		out := make([]string, 0, len(results))
+		for _, r := range results {
+			out = append(out, r.title)
+		}
+		return out
+	}
+	tests := map[string]struct {
+		limit         string
+		season, broad []packResult
+		want          []string
+	}{
+		"a short season page stays short, its curated count untrimmed": {
+			limit: "2", season: []packResult{result(1)}, broad: []packResult{result(2), result(3)},
+			want: titles(result(1)),
+		},
+		"a full season page is served whole": {
+			limit: "2", season: []packResult{result(1), result(2)}, broad: []packResult{result(3)},
+			want: titles(result(1), result(2), result(3)),
+		},
+		"room under the limit": {
+			limit: "10", season: []packResult{result(1)}, broad: []packResult{result(2), result(3)},
+			want: titles(result(1), result(2), result(3)),
+		},
+		"a page of one keeps one of the other query's results": {
+			limit: "1", broad: []packResult{result(2), result(3)},
+			want: titles(result(2)),
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			var broadCalls atomic.Int64
+			log, rec := capture.New()
+			ix := loggedTwinIndexer(t, searchPackEntries(3080), searchPackInfo, seasonLegUpstream(page(tt.season...), page(tt.broad...), &broadCalls), Config{NyaaTorznabURL: "set"}, log)
+			got, _ := serveTitles(t, ix, searchSeason+"&limit="+tt.limit)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("season search with limit %s = %q, want %q", tt.limit, got, tt.want)
+			}
+			if curated, _ := rec.AttrValueExact("indexer request", "curated"); curated != strconv.Itoa(len(tt.season)+len(tt.broad)) {
+				t.Errorf("request line curated = %q, want every curated result before paging, %d", curated, len(tt.season)+len(tt.broad))
 			}
 		})
 	}

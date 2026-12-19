@@ -137,11 +137,15 @@ When a Prowlarr Torznab URL is configured, the daemon serves a [Torznab](https:/
 
 The feed handles its two kinds of request in two ways. A search, the automatic or interactive kind that carries a query, is passed to Prowlarr's Nyaa and AnimeBytes Torznab endpoints and filtered to what SeaDex lists. Its download links are Prowlarr's own, so no tracker passkey is needed for it.
 
-The periodic RSS check carries no query. For it, the feed builds the SeaDex list itself. It titles each item from SeaDex's own file names, with a public Nyaa `.torrent` link or an AnimeBytes link built from your `ab_passkey`. A request with no query text but with a season, an episode or an id such as `tvdbid` is not the RSS check. The feed offers no id search, so it answers such a request with no items.
+The periodic RSS check carries no search term at all: no query text, season, episode, id, year or genre. For it, the feed builds the SeaDex list itself. It titles each item from SeaDex's own file names, with a public Nyaa `.torrent` link or an AnimeBytes link built from your `ab_passkey`. A request with a search term but no query text, such as an id search by `tvdbid`, is not the RSS check. The feed offers no id search, so once its data is loaded it answers such a request with no items.
 
-A search for a whole season goes to Prowlarr twice at once: as asked, and without the season. That is a search for the first result page with query text, a season of 1 or more and no episode. A tracker query with a season finds only titles that spell it, and many SeaDex packs name none. Sonarr keeps the results whose titles match. Any other search that reaches Prowlarr, such as a later result page, sends its one query as asked.
+A search for a whole season can send Prowlarr one more query, without the season. That applies to a search for the first result page with query text, a season of 1 or more and no episode. With the season, a tracker query can miss a pack whose tracker title names no season, and many SeaDex packs name none. Which title such a result carries is described under the search titles below.
 
-If the upstream query fails and the search has nothing else to return, it answers with a Torznab error rather than an empty result. For a season search, that is the query with the season. Sonarr and Radarr then record a failed search instead of concluding there were no results.
+The feed sends the query with the season first, and the second query only after the first one succeeded within 60 seconds. The second query gets one try, and it is not sent with less than 5 seconds of the reply budget left. Sonarr asks for another page after a full one, and a later page sends only the query with the season, so the second query's results never fill a page the first query left short. A page of one result is the exception: it keeps one result from the second query. Any other search that reaches Prowlarr, such as a later result page, sends one query.
+
+If the upstream query fails and the search has nothing else to return, it answers with a Torznab error rather than an empty result. Sonarr and Radarr then record a failed search instead of concluding there were no results. For a season search, that is the query with the season: the second query is not sent after it fails, and a failed second query only costs its own results.
+
+A search's Prowlarr queries get up to 90 seconds from the moment its request arrives, retries included, which leaves the rest of the 100 seconds Sonarr and Prowlarr wait for processing and writing the reply. A query still running then is cut, its retries included. A cut second query costs its own results, and a cut query with the season answers with the Torznab error.
 
 ### Season searches only
 

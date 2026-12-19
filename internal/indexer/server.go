@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cplieger/go/httpclient"
 	"github.com/cplieger/go/httpserver"
+	"github.com/cplieger/go/textsafe"
 	"github.com/cplieger/seadex-scout/internal/secretref"
 )
 
@@ -29,11 +29,9 @@ const (
 
 // writeTimeout bounds a stalled response consumer. net/http arms it when
 // request headers are read, so it must cover everything the handler can spend
-// before writing the body: the full Prowlarr retry budget plus a one-minute
-// render margin, derived from the budget's own constants so it stays valid if
-// the retry policy changes. A var so a test can shorten it.
-var writeTimeout = upstreamMaxAttempts*upstreamAttemptTimeout +
-	(upstreamMaxAttempts-1)*httpclient.RetryAfterCap + time.Minute
+// before writing the body: the reply budget serve gives every request, plus a
+// one-minute render margin.
+const writeTimeout = searchReplyBudget + time.Minute
 
 // listenAddr is the fixed LAN bind address for the Torznab feed server. The port
 // is an internal detail (the compose port mapping publishes it), not an
@@ -96,12 +94,7 @@ func (ix *Indexer) run(ctx context.Context) error {
 
 	// The HTTP surface rides the shared httpserver plumbing: bootstrap plus graceful
 	// shutdown here, the middleware stack in chain.
-	srv := httpserver.New(ix.chain())
-	srv.ReadHeaderTimeout = readHeaderTimeout
-	srv.ReadTimeout = readTimeout
-	srv.IdleTimeout = idleTimeout
-	srv.WriteTimeout = writeTimeout
-	srv.MaxHeaderBytes = maxHeaderBytes
+	srv := ix.httpServer()
 
 	ix.log.Info("seadex-scout indexer listening",
 		"addr", listenAddr, "upstreams", len(ix.upstreams))
@@ -142,12 +135,22 @@ func (ix *Indexer) rejectTorznab(w http.ResponseWriter, scope, reason string, co
 	ix.log.Info("indexer request rejected", "scope", scope, "reason", reason)
 }
 
-// logParam bounds and cleans a request-controlled string (URL path, Host, Torznab
-// query params) before it reaches a log line - the same emit-boundary policy
-// sanitizeUpstreamText applies: single-line rune safety, then a 256-byte cap on a
-// rune boundary. maxHeaderBytes already refuses the megabyte shape, so this is the
+// logParam bounds and cleans an untrusted string (a request's path, Host or Torznab
+// params, a stored item's guid, a snapshot decode error) before it reaches a log
+// line: single-line rune safety, then a 256-byte cap on a rune boundary. maxHeaderBytes already refuses the megabyte shape, so this is the
 // SECOND bound: it cuts a param that is legal at 16 KiB down to a legible field.
-func logParam(s string) string { return capLogText(s, 256) }
+func logParam(s string) string { return textsafe.SanitizeSingleLineBounded(s, 256) }
+
+// httpServer is the feed's HTTP server with the limits run serves it under.
+func (ix *Indexer) httpServer() *http.Server {
+	srv := httpserver.New(ix.chain())
+	srv.ReadHeaderTimeout = readHeaderTimeout
+	srv.ReadTimeout = readTimeout
+	srv.IdleTimeout = idleTimeout
+	srv.WriteTimeout = writeTimeout
+	srv.MaxHeaderBytes = maxHeaderBytes
+	return srv
+}
 
 // handler builds the HTTP mux (a single Torznab endpoint).
 func (ix *Indexer) handler() http.Handler {
@@ -192,6 +195,9 @@ func (ix *Indexer) authFailureLimiter() httpserver.Middleware {
 // t=caps returns capabilities, everything else proxies that tracker's Prowlarr
 // endpoint filtered to SeaDex's curation. Each response policy lives in a helper.
 func (ix *Indexer) serve(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeoutCause(r.Context(), searchReplyBudget, errReplyBudget)
+	defer cancel()
+	r = r.WithContext(ctx)
 	q := r.URL.Query()
 	if !ix.authorizeRequest(w, r, q) {
 		return
