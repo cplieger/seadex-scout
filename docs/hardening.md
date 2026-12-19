@@ -12,6 +12,8 @@ Its links are Prowlarr proxy links for searches. For the AnimeBytes RSS feed, th
 
 seadex-scout sends the Prowlarr API key in a request header, never in a logged URL, and never writes it to the logs. Sonarr and Radarr keys are never logged either, only whether each is set.
 
+When a Prowlarr query fails, seadex-scout logs a reason such as `credentials rejected` or `unavailable`.
+
 The indexer saves its feed between checks as `/config/feed.json`. Each write stores the items without their download links, and the indexer rebuilds the AnimeBytes links from your current `ab_passkey` when it serves them. The file is readable only by its owner, with mode `0600`. A `feed.json` written by an earlier version can still hold passkey links until the next feed write replaces it. A backup of `/config` carries the passkey when `config.yaml` holds it directly rather than through `${SEADEX_SCOUT_AB_PASSKEY}`.
 
 ## Hardened compose setup

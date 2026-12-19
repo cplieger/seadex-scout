@@ -26,7 +26,6 @@ import (
 	"github.com/cplieger/atomicfile/v4"
 	"github.com/cplieger/envx/yamlenv/v2"
 	"github.com/cplieger/scheduler/v4"
-	"github.com/cplieger/seadex-scout/internal/credname"
 	"github.com/cplieger/seadex-scout/internal/displaylink"
 	"github.com/cplieger/seadex-scout/internal/secretref"
 	"github.com/cplieger/seadex-scout/internal/tagfilter"
@@ -946,15 +945,14 @@ func (c *Config) warnMissingProwlarrKey() {
 }
 
 // warnTorznabURLCredentials warns (field-name-only, never echoing the URL) when a
-// torznab url embeds a credential-like userinfo or query parameter. The header-based
-// Prowlarr key posture is defeated when the operator pastes a Jackett-style URL with
-// an embedded credential: upstream failures log the request URL.
+// torznab url embeds a credential-like userinfo or query parameter, as a Jackett-style
+// URL does: a reverse proxy, or Prowlarr itself, can log the request URL.
 func (c *Config) warnTorznabURLCredentials() {
 	for _, tu := range c.torznabEndpoints() {
 		if urlEmbedsCredential(tu.val) {
-			slog.Warn("torznab url embeds a credential-like query parameter or userinfo; "+
-				"move the key to indexer.prowlarr_api_key (sent as a header, never logged) "+
-				"or it will appear in upstream-failure logs",
+			slog.Warn("torznab url embeds a credential-like query parameter or userinfo, "+
+				"which a reverse proxy or Prowlarr can log with the request URL; "+
+				"a Prowlarr API key belongs in indexer.prowlarr_api_key, which is sent as a header",
 				"field", tu.name)
 		}
 	}
@@ -1038,11 +1036,11 @@ func validateHTTPURL(name, rawURL string) error {
 }
 
 // urlEmbedsCredential reports whether rawURL carries a credential in userinfo or a
-// credential-like query parameter (internal/credname owns the name set). Such a URL
-// survives validation but leaks the credential to upstream-failure logs, which wrap
-// the full request URL. The query is scanned on the raw string, a strict superset of
-// the parsed u.Query() view: that view drops a malformed pair wholesale while the
-// secret stays in RawQuery for outgoing requests and logs. Matches names, never values.
+// query parameter named in credentialParamNames. Such a URL survives validation, and
+// the two warnings that call this name the field. The query is scanned on the raw
+// string, a strict superset of the parsed u.Query() view: that view drops a malformed
+// pair wholesale while the secret stays in RawQuery for outgoing requests. Matches
+// names, never values.
 func urlEmbedsCredential(rawURL string) bool {
 	if rawURL == "" {
 		return false
@@ -1055,11 +1053,29 @@ func urlEmbedsCredential(rawURL string) bool {
 		return true
 	}
 	for name := range urlform.RawQueryNames(u.RawQuery) {
-		if credname.IsName(name) {
+		if isCredentialParamName(name) {
 			return true
 		}
 	}
 	return false
+}
+
+// credentialParamNames are the query parameter names a credential rides under:
+// apikey/api_key and the apitoken/api_token/access_token/auth_token variants, the
+// bare token, passkey/authkey/torrent_pass, and password/pass/secret/client_secret/rss_key.
+var credentialParamNames = map[string]struct{}{
+	"apikey": {}, "api_key": {}, "apitoken": {}, "api_token": {},
+	"access_token": {}, "auth_token": {}, "passkey": {}, "token": {},
+	"authkey": {}, "torrent_pass": {}, "password": {}, "pass": {},
+	"secret": {}, "client_secret": {}, "rss_key": {},
+}
+
+// isCredentialParamName reports whether name is one of credentialParamNames,
+// compared case-insensitively. The caller has percent-decoded it (net/url and
+// urlform.RawQueryNames both do).
+func isCredentialParamName(name string) bool {
+	_, ok := credentialParamNames[strings.ToLower(name)]
+	return ok
 }
 
 // --- Parse helpers and policies ---

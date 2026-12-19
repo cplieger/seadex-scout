@@ -1645,7 +1645,7 @@ func TestLoadLeavesMappingKeysLiteral(t *testing.T) {
 
 // TestURLEmbedsCredential pins the sole trigger of the credential-leak config
 // warning: userinfo (with or without a password), a credential-like query
-// parameter (the NAME SET is credname's own contract, pinned there), the
+// parameter (the NAME SET is pinned by TestIsCredentialParamName), the
 // case-insensitive fold, the raw-query scan that still flags a
 // credential in a malformed semicolon-delimited pair that net/url.Query drops, and the silent
 // parse-failure and clean-URL negatives.
@@ -1676,6 +1676,27 @@ func TestURLEmbedsCredential(t *testing.T) {
 				t.Errorf("urlEmbedsCredential(%q) = %v, want %v", tt.url, got, tt.want)
 			}
 		})
+	}
+}
+
+// TestIsCredentialParamName pins the name set: exact names, compared without
+// regard to case, and no compound spelling.
+func TestIsCredentialParamName(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		want bool
+	}{
+		{"apikey", true},
+		{"API_KEY", true},
+		{"torrent_pass", true},
+		{"rss_key", true},
+		{"prowlarr_apikey", false},
+		{"mode", false},
+		{"", false},
+	} {
+		if got := isCredentialParamName(tc.name); got != tc.want {
+			t.Errorf("isCredentialParamName(%q) = %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }
 

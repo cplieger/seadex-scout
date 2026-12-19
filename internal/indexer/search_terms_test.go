@@ -1,13 +1,18 @@
 package indexer
 
 import (
+	"context"
 	"encoding/xml"
 	"fmt"
+	"io"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
@@ -16,6 +21,12 @@ const (
 	searchPackHash  = "0123456789abcdef0123456789abcdef01234567"
 	searchPackURL   = "https://nyaa.si/view/1100100"
 	searchPackTitle = "[hchcsen] Michiko and Hatchin [BDRip 1080p x264 Hi10P 2xFLAC] (Dual Audio) (Michiko to Hatchin)"
+)
+
+const (
+	searchSeasonPick = "[Group] Michiko and Hatchin S01 [1080p]"
+	searchSeason     = "/nyaa?t=tvsearch&q=Michiko+and+Hatchin&season=1&cat=5070&apikey=k"
+	broadFailedMsg   = "indexer.second_query.failed"
 )
 
 // searchPackTorrent is a one-season pack whose tracker title carries no
@@ -85,6 +96,33 @@ func writePackPage(w http.ResponseWriter, results ...packResult) {
 	_, _ = fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel><title>nyaa</title>
 %s</channel></rss>`, b.String())
+}
+
+// seasonLegUpstream answers the season query with season and the query
+// without the season with broad, counting the latter in broadCalls; a nil
+// handler answers 503, a status the upstream retries.
+func seasonLegUpstream(season, broad http.HandlerFunc, broadCalls *atomic.Int64) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		leg := season
+		if !r.URL.Query().Has("season") {
+			leg = broad
+			broadCalls.Add(1)
+		}
+		if leg == nil {
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		leg(w, r)
+	}
+}
+
+func packUnder(title, guid string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) { writeSearchPack(w, r, title, guid) }
+}
+
+func emptyFeed(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/rss+xml")
+	_, _ = io.WriteString(w, emptyUpstreamFeed)
 }
 
 // TestSearchTermsWithoutQueryTextAreNotTheFeed: a request with a non-blank
@@ -157,5 +195,101 @@ func TestABPasskeyErrorCoversOnlyTheFeed(t *testing.T) {
 	}
 	if n := calls.Load(); n != 0 {
 		t.Errorf("tracker queried %d times, want 0", n)
+	}
+}
+
+// TestSeasonSearchAlsoQueriesWithoutTheSeason: a season search sends the
+// tracker query with its season, as before, and then the same query without
+// it, which finds a pack whose tracker title names no season. A later page, a
+// season that is not a number and a special search (season 0 with an
+// episode) send their one query unchanged.
+func TestSeasonSearchAlsoQueriesWithoutTheSeason(t *testing.T) {
+	var calls atomic.Int64
+	queries := make(chan url.Values, 8)
+	ix := twinIndexer(t, searchPackEntries(3080), searchPackInfo, searchPackUpstream(searchPackTitle, &calls, queries), Config{NyaaTorznabURL: "set"})
+	forwarded := func(pairs ...string) url.Values {
+		v := url.Values{"t": {"tvsearch"}, "q": {"Michiko and Hatchin"}, "cat": {"5070"}, "limit": {"1000"}}
+		for i := 0; i+1 < len(pairs); i += 2 {
+			v.Set(pairs[i], pairs[i+1])
+		}
+		return v
+	}
+	sameQuery := func(a, b url.Values) bool { return maps.EqualFunc(a, b, slices.Equal[[]string]) }
+	tests := []struct {
+		target string
+		want   []url.Values
+	}{
+		{searchSeason, []url.Values{forwarded("season", "1"), forwarded()}},
+		{
+			"/nyaa?t=tvsearch&q=Michiko+and+Hatchin&season=1&offset=100&cat=5070&apikey=k",
+			[]url.Values{forwarded("season", "1", "offset", "100")},
+		},
+		{
+			"/nyaa?t=tvsearch&q=Michiko+and+Hatchin&season=abc&cat=5070&apikey=k",
+			[]url.Values{forwarded("season", "abc")},
+		},
+		{
+			"/nyaa?t=tvsearch&q=Michiko+and+Hatchin&season=0&ep=5&cat=5070&apikey=k",
+			[]url.Values{forwarded("season", "0", "ep", "5")},
+		},
+		{
+			"/nyaa?t=search&q=Michiko+and+Hatchin&season=1&ep=5&cat=5070&apikey=k",
+			[]url.Values{forwarded("t", "search", "season", "1", "ep", "5")},
+		},
+	}
+	for _, tt := range tests {
+		serveTitles(t, ix, tt.target)
+		if sent := drainQueries(queries); !slices.EqualFunc(sent, tt.want, sameQuery) {
+			t.Errorf("serve(%s) sent tracker queries %v, want %v in that order", tt.target, sent, tt.want)
+		}
+	}
+}
+
+func drainQueries(c <-chan url.Values) []url.Values {
+	var out []url.Values
+	for {
+		select {
+		case q := <-c:
+			out = append(out, q)
+		default:
+			return out
+		}
+	}
+}
+
+// TestSeasonSearchReportsTheSeasonQueryFailure: when the season query fails,
+// the search answers the upstream fault it gave before, and the query without
+// the season is not sent to a tracker that is failing.
+func TestSeasonSearchReportsTheSeasonQueryFailure(t *testing.T) {
+	var broadCalls atomic.Int64
+	ix := twinIndexer(t, searchPackEntries(3080), searchPackInfo, seasonLegUpstream(nil, packUnder(searchPackTitle, searchPackURL), &broadCalls), Config{NyaaTorznabURL: "set"})
+	body, _ := serveRaw(ix, "/nyaa", "t=tvsearch&q=Michiko+and+Hatchin&season=1&cat=5070")
+	if !strings.Contains(body, "<error") {
+		t.Errorf("season search with a failed season query = %s, want a Torznab error", body)
+	}
+	if n := broadCalls.Load(); n != 0 {
+		t.Errorf("query without the season sent %d times after the season query failed, want 0", n)
+	}
+}
+
+// TestBroadQuerySkippedWithoutTime: the query without the season is optional
+// work, so it is not sent when the season query took longer than one attempt
+// may, nor when less than minBroadTime of the reply budget is left, and is
+// sent otherwise.
+func TestBroadQuerySkippedWithoutTime(t *testing.T) {
+	var calls atomic.Int64
+	ix := twinIndexer(t, searchPackEntries(3080), searchPackInfo, searchPackUpstream(searchPackTitle, &calls, nil), Config{NyaaTorznabURL: "set"})
+	u := upstreamForScope(ix.upstreams, upstreamNyaa)
+	broad := broadParams(mustQuery(t, "t=tvsearch&q=Michiko+and+Hatchin&season=1"))
+	if got := ix.broadResults(t.Context(), u, broad, time.Now().Add(-upstreamAttemptTimeout-time.Second)); got != nil || calls.Load() != 0 {
+		t.Errorf("after a slow season query got %d items from %d queries, want none sent", len(got), calls.Load())
+	}
+	if got := ix.broadResults(t.Context(), u, broad, time.Now()); len(got) != 1 || calls.Load() != 1 {
+		t.Errorf("after a quick season query got %d items from %d queries, want 1 from 1", len(got), calls.Load())
+	}
+	short, cancel := context.WithDeadline(t.Context(), time.Now().Add(minBroadTime-time.Second))
+	defer cancel()
+	if got := ix.broadResults(short, u, broad, time.Now()); got != nil || calls.Load() != 1 {
+		t.Errorf("with less than minBroadTime left got %d items from %d queries, want none sent", len(got), calls.Load()-1)
 	}
 }

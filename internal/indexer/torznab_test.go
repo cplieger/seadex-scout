@@ -121,33 +121,38 @@ func TestWriteItemSaturatesPeerCount(t *testing.T) {
 	}
 }
 
-// TestUpstreamErrorDocMessageNamesCodeAndDescription pins the operator-facing
-// message of the Torznab <error>-document failure: the error string carries
-// both the upstream code and its description, since it is what fetchRaw's
-// "upstream query failed" WARN renders for the operator diagnosing a bad
-// Prowlarr credential or a named indexer failure.
-func TestUpstreamErrorDocMessageNamesCodeAndDescription(t *testing.T) {
-	_, err := parseTorznab([]byte(`<?xml version="1.0"?><error code="100" description="Incorrect user credentials"/>`))
-	if err == nil {
-		t.Fatal("parseTorznab on an <error> document returned nil error")
+// TestParseErrorsRenderNoBodyText pins the decode boundary's messages: neither an
+// <error> document nor an undecodable body renders anything it carried, since
+// a code, a description or a quoted value can echo a credential.
+func TestParseErrorsRenderNoBodyText(t *testing.T) {
+	const marker = "UPSTREAM-TEXT-5e2b"
+	tests := map[string]struct {
+		body, want string
+	}{
+		"an error document": {
+			body: `<?xml version="1.0"?><error code="100" description="` + marker + `"/>`,
+			want: "torznab error document",
+		},
+		"an undecodable body": {
+			body: `<?xml version="1.0"?><rss><channel><item><title>x</title><size>` + marker + `</size></item></channel></rss>`,
+			want: errMalformedFeed.Error(),
+		},
 	}
-	if _, ok := errors.AsType[*upstreamDocError](err); !ok {
-		t.Fatalf("error = %T, want *upstreamDocError", err)
-	}
-	got := err.Error()
-	if !strings.Contains(got, "code=100") || !strings.Contains(got, "Incorrect user credentials") {
-		t.Errorf("Error() = %q, want it to carry the upstream code and description", got)
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			_, err := parseTorznab([]byte(tc.body))
+			if err == nil || err.Error() != tc.want {
+				t.Errorf("parseTorznab error = %v, want %q", err, tc.want)
+			}
+		})
 	}
 }
 
 // TestParseErrorDocumentBoundsFields pins the decode-time bound on the
-// fallback <error>-document parse: an over-cap code or description must NOT
-// be retained in an upstreamDocError (the previous unrestricted unmarshal
-// parked up to the transport cap (upstreamMaxBytes) in the error strings the retry loop
-// then redacted and logged on every attempt) - the breach surfaces as the
-// decoder's *torznabLimitError, which parseTorznab propagates so it
-// classifies like every other limit overflow. At-cap documents and the
-// <error>-root requirement keep working.
+// fallback <error>-document parse: an over-cap code or description never makes
+// an upstreamDocError - the breach surfaces as the decoder's *torznabLimitError,
+// which parseTorznab propagates so it classifies like every other limit
+// overflow. At-cap documents and the <error>-root requirement keep working.
 func TestParseErrorDocumentBoundsFields(t *testing.T) {
 	over := strings.Repeat("d", maxUpstreamFieldBytes+1)
 	tests := map[string]struct {
@@ -186,22 +191,6 @@ func TestParseErrorDocumentBoundsFields(t *testing.T) {
 				t.Errorf("errors.As(err, *torznabLimitError) = %v (err = %T), want %v", got, err, tc.wantLimit)
 			}
 		})
-	}
-}
-
-// TestSanitizeUpstreamText_cleansAndBounds pins the emit-boundary policy on
-// untrusted Torznab <error> text: control characters (a newline that could
-// spoof a level=ERROR log line) are replaced with spaces, and the output is
-// capped at exactly 200 bytes plus the "..." truncation marker, so a multi-MB
-// <error> body can never flood a log line.
-func TestSanitizeUpstreamText_cleansAndBounds(t *testing.T) {
-	if got, want := sanitizeUpstreamText("ok\nlevel=ERROR fake"), "ok level=ERROR fake"; got != want {
-		t.Errorf("sanitizeUpstreamText(control text) = %q, want %q", got, want)
-	}
-	input := strings.Repeat("x", 201)
-	want := strings.Repeat("x", 200) + "..."
-	if got := sanitizeUpstreamText(input); got != want {
-		t.Errorf("sanitizeUpstreamText(201 bytes) = %q, want %q", got, want)
 	}
 }
 
@@ -552,7 +541,7 @@ func TestRenderFeedTruncatesOversizedDocument(t *testing.T) {
 // an fmt.Errorf) is sanitized automatically, while toItem unwraps via Raw()
 // into the plain persisted/compute form — runesafe's machine-read
 // persistence rule (feed.json must round-trip raw bytes; the XML render's
-// escTo belt and capLogText own the emit-side policy there).
+// escTo belt and logParam own the emit-side policy there).
 func TestItemXMLTitleProvenance(t *testing.T) {
 	t.Parallel()
 	// The hostile runes are XML-legal on purpose: a raw C0 control (ESC)

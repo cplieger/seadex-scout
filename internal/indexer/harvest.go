@@ -3,16 +3,14 @@ package indexer
 import (
 	"cmp"
 	"context"
-	"errors"
 	"log/slog"
-	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/cplieger/httpx/v5"
+	"github.com/cplieger/go/httpclient"
 	"github.com/cplieger/seadex-scout/internal/titlekey"
 )
 
@@ -38,7 +36,7 @@ const harvestTimeBudget = 10 * time.Minute
 // harvestWait blocks between paced queries; a package var so the test suite
 // can replace the real sleep (pacing gaps are wall-clock politeness, not
 // logic under test) and the pacer tests can advance a fake clock instead.
-var harvestWait = httpx.SleepCtx
+var harvestWait = httpclient.SleepCtx
 
 // harvestPacer enforces the politeness rate and the per-rebuild time slice:
 // next gates every query, blocking for the pacing gap first (except before
@@ -331,7 +329,7 @@ func (h *harvester) updateHarvestScopeState(scope string, outcome harvestOutcome
 		l.malformed[scope]++
 		if l.malformed[scope] >= consecutiveMalformedLatch {
 			h.log.Warn("indexer title harvest: repeated malformed responses; skipping this upstream's remaining shows this rebuild",
-				"upstream", scope, "consecutive", l.malformed[scope])
+				"upstream", scope, "reason", failureMalformed, "consecutive", l.malformed[scope])
 			l.failed[scope] = true
 		}
 	case harvestShowFailed:
@@ -344,7 +342,7 @@ func (h *harvester) updateHarvestScopeState(scope string, outcome harvestOutcome
 		l.rejected[scope]++
 		if l.rejected[scope] >= consecutiveRejectedLatch {
 			h.log.Warn("indexer title harvest: repeated request rejections; skipping this upstream's remaining shows this rebuild",
-				"upstream", scope, "consecutive", l.rejected[scope])
+				"upstream", scope, "reason", failureRequest, "consecutive", l.rejected[scope])
 			l.failed[scope] = true
 		}
 	default:
@@ -397,38 +395,6 @@ const (
 	harvestShowMalformed
 	harvestShowFailed
 )
-
-func permanentUpstreamCredentialError(err error) bool {
-	if docErr, ok := errors.AsType[*upstreamDocError](err); ok {
-		return docErr.codeNum >= 100 && docErr.codeNum < 200
-	}
-	if statusErr, ok := errors.AsType[*httpx.StatusError](err); ok {
-		switch statusErr.Code {
-		case http.StatusUnauthorized, http.StatusForbidden:
-			return true
-		}
-	}
-	return false
-}
-
-// requestScopedHarvestError reports whether err names a failure the upstream scoped to
-// THIS show's query, so the failure is show-local - terminal for the show (retrying the
-// same invalid request cannot help, which is why terminalTorznabCode and fetchAndParse
-// already fail it fast) but never evidence the upstream itself is down, so one
-// rejection stays show-local (a consecutive run of them may still trip
-// consecutiveRejectedLatch and latch the scope).
-func requestScopedHarvestError(err error) bool {
-	if docErr, ok := errors.AsType[*upstreamDocError](err); ok {
-		return docErr.codeNum >= 200 && docErr.codeNum < 300
-	}
-	if statusErr, ok := errors.AsType[*httpx.StatusError](err); ok {
-		switch statusErr.Code {
-		case http.StatusBadRequest, http.StatusRequestURITooLong, http.StatusUnprocessableEntity:
-			return true
-		}
-	}
-	return false
-}
 
 // consecutiveMalformedLatch is how many CONSECUTIVE shows on one scope may fail with a
 // persistently malformed 2xx body before the scope is treated as upstream-wide broken
@@ -528,7 +494,7 @@ func (h *harvester) harvestCandidate(ctx context.Context, u *upstream, g harvest
 // scope-wide exhaustion rather than an upstream fault, so it never warns; any
 // other error rides classifyHarvestError's show-local vs scope-wide split.
 func (h *harvester) searchHarvest(ctx context.Context, u *upstream, g harvestGroup, params url.Values) ([]item, harvestOutcome, bool) {
-	results, _, err := u.search(ctx, params)
+	results, err := u.search(ctx, params)
 	if err == nil {
 		return results, harvestOK, true
 	}
@@ -542,36 +508,36 @@ func (h *harvester) searchHarvest(ctx context.Context, u *upstream, g harvestGro
 }
 
 // classifyHarvestError warns about one show's failed (non-cancelled) harvest query and
-// maps it to the outcome harvestTitles latches: a persistently malformed SUCCESSFUL
+// maps its failureClass to the outcome harvestTitles latches: a malformed SUCCESSFUL
 // body stays show-local (harvestShowMalformed, counted toward the consecutive-malformed
-// latch), a request-scoped rejection - a Torznab <error> document with a
-// request/parameter code (200-299) or a request-specific HTTP status (400/414/422) -
-// stays show-local and counts toward the consecutive-rejected latch
-// (harvestShowFailed), and anything else - an auth/config/availability status or a
-// transport failure - condemns the scope (harvestScopeFailed).
+// latch); a refused request - a Torznab <error> document with a request/parameter
+// code (200-299) or a request-specific HTTP status (400/414/422) - is final for the
+// show but no evidence the upstream is down, so it stays show-local and counts toward
+// the consecutive-rejected latch (harvestShowFailed); and anything else - credentials,
+// availability, a status or a transport failure - condemns the scope
+// (harvestScopeFailed).
 func (h *harvester) classifyHarvestError(err error, u *upstream, alID int, queryType string) harvestOutcome {
-	if malformedUpstreamBody(err) {
+	reason := failureClass(err)
+	switch reason {
+	case failureMalformed:
 		h.log.Warn("indexer title harvest response malformed; show keeps its synthesized title this rebuild",
-			"upstream", u.name, "al_id", alID, "query_type", queryType, "error", err)
+			"upstream", u.name, "al_id", alID, "query_type", queryType, "reason", reason)
 		return harvestShowMalformed
-	}
-	if requestScopedHarvestError(err) {
+	case failureRequest:
 		h.log.Warn("indexer title harvest request rejected; show keeps its synthesized title this rebuild",
-			"upstream", u.name, "al_id", alID, "query_type", queryType, "error", err)
+			"upstream", u.name, "al_id", alID, "query_type", queryType, "reason", reason)
 		return harvestShowFailed
-	}
-	// The credentials class is ERROR, not WARN: it cannot clear without the operator,
-	// and left at WARN it takes the whole feed down silently (see
-	// permanentUpstreamCredentialError).
-	if permanentUpstreamCredentialError(err) {
+	case failureCredentials:
+		// ERROR, not WARN: it cannot clear without the operator, and left at WARN it
+		// takes the whole feed down silently.
 		h.log.Error("indexer title harvest rejected the credentials; this upstream is unusable until an operator fixes it, "+
 			"and the same rejection on the search path makes every query answer an error the arr counts toward disabling this indexer - "+
 			"check indexer.prowlarr_api_key and the per-tracker Torznab URL",
-			"upstream", u.name, "al_id", alID, "query_type", queryType, "error", err)
+			"upstream", u.name, "al_id", alID, "query_type", queryType, "reason", reason)
 		return harvestScopeFailed
 	}
 	h.log.Warn("indexer title harvest query failed; skipping this upstream's remaining shows this rebuild",
-		"upstream", u.name, "al_id", alID, "query_type", queryType, "error", err)
+		"upstream", u.name, "al_id", alID, "query_type", queryType, "reason", reason)
 	return harvestScopeFailed
 }
 

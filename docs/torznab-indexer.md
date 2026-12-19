@@ -79,7 +79,7 @@ To swap an RSS item's title for the tracker's real release title, seadex-scout l
 
 ## Per-tracker search gating
 
-You can use a tracker for some search types only, for example public Nyaa for manual searches and AnimeBytes for everything. Do it with the per-indexer flags in Sonarr or Radarr. They already enforce **Enable RSS**, **Enable Automatic Search** and **Enable Interactive Search** per indexer, and they are the only component that can. A Torznab request never says which type of search sent it, and only RSS, the no-query recent-releases check, can be told apart. So the feed puts each tracker on its own path and lets Sonarr and Radarr decide when to use each one:
+You can use a tracker for some search types only, for example public Nyaa for manual searches and AnimeBytes for everything. Do it with the per-indexer flags in Sonarr or Radarr. They already enforce **Enable RSS**, **Enable Automatic Search** and **Enable Interactive Search** per indexer, and they are the only component that can. A Torznab request never says which type of search sent it, and only RSS, the recent-releases check with no search term, can be told apart. So the feed puts each tracker on its own path and lets Sonarr and Radarr decide when to use each one:
 
 | Feed | Path | Or subdomain |
 | --- | --- | --- |

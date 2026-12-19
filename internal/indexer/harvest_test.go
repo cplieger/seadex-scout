@@ -2,7 +2,6 @@ package indexer
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -18,7 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/httpx/v5"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/slogx/capture"
 )
@@ -452,6 +450,17 @@ func TestHarvestRequestErrorSkipsOnlyThatShow(t *testing.T) {
 	}
 	if !rec.Contains("indexer title harvest request rejected; show keeps its synthesized title this rebuild") {
 		t.Errorf("request-scoped rejection not warned as such; log output:\n%s", strings.Join(rec.Messages(), "\n"))
+	}
+	if reason, _ := rec.AttrValueExact("indexer title harvest request rejected; show keeps its synthesized title this rebuild", "reason"); reason != "request rejected" {
+		t.Errorf("rejection warned with reason %q, want the fixed class %q", reason, "request rejected")
+	}
+	for _, r := range rec.Records() {
+		r.Attrs(func(a slog.Attr) bool {
+			if strings.Contains(a.Value.String(), "Incorrect parameter") {
+				t.Errorf("%q logged the upstream's text in %s=%q", r.Message, a.Key, a.Value.String())
+			}
+			return true
+		})
 	}
 	mu.Lock()
 	gotQueries := slices.Clone(queries)
@@ -1104,8 +1113,9 @@ func TestHarvestMalformedResponsesLatchAtThreshold(t *testing.T) {
 	if len(titles) != 0 || stats.pending != 4 {
 		t.Errorf("titles = %v, pending = %d; want no titles and 4 pending after the latch", titles, stats.pending)
 	}
-	if !rec.Contains("indexer title harvest: repeated malformed responses; skipping this upstream's remaining shows this rebuild") {
-		t.Errorf("malformed-response latch not warned; log output:\n%s", strings.Join(rec.Messages(), "\n"))
+	const latchMsg = "indexer title harvest: repeated malformed responses; skipping this upstream's remaining shows this rebuild"
+	if reason, _ := rec.AttrValueExact(latchMsg, "reason"); reason != failureMalformed {
+		t.Errorf("malformed-response latch warned with reason %q, want %q; log output:\n%s", reason, failureMalformed, strings.Join(rec.Messages(), "\n"))
 	}
 }
 
@@ -1243,8 +1253,9 @@ func TestHarvestRejectedResponsesLatchAtThreshold(t *testing.T) {
 	if len(titles) != 0 || stats.pending != 4 {
 		t.Errorf("titles = %v, pending = %d; want no titles and 4 pending after the latch", titles, stats.pending)
 	}
-	if !rec.Contains("indexer title harvest: repeated request rejections; skipping this upstream's remaining shows this rebuild") {
-		t.Errorf("request-rejection latch not warned; log output:\n%s", strings.Join(rec.Messages(), "\n"))
+	const latchMsg = "indexer title harvest: repeated request rejections; skipping this upstream's remaining shows this rebuild"
+	if reason, _ := rec.AttrValueExact(latchMsg, "reason"); reason != failureRequest {
+		t.Errorf("request-rejection latch warned with reason %q, want %q; log output:\n%s", reason, failureRequest, strings.Join(rec.Messages(), "\n"))
 	}
 }
 
@@ -1475,79 +1486,11 @@ func TestUpdateHarvestScopeState_resetsRejectedRun(t *testing.T) {
 	}
 }
 
-// TestRequestScopedHarvestError pins the boundaries of the show-local
-// classification directly, across both failure shapes. Torznab documents:
-// 200-299 is request-scoped, 100-199 (auth) and anything else stays
-// scope-wide, a non-numeric code never classifies, and the document error is
-// found through a wrap. HTTP statuses: only the request-specific 400/414/422
-// are show-local; auth/config (401/403/404), timeout (408), rate-limit (429),
-// and server (5xx) statuses stay scope-wide.
-func TestRequestScopedHarvestError(t *testing.T) {
-	tests := []struct {
-		name string
-		err  error
-		want bool
-	}{
-		{"code 200 lower bound is request-scoped", newUpstreamDocError("200", ""), true},
-		{"code 299 upper bound is request-scoped", newUpstreamDocError("299", ""), true},
-		{"code 199 auth code stays scope-wide", newUpstreamDocError("199", ""), false},
-		{"code 300 stays scope-wide", newUpstreamDocError("300", ""), false},
-		{"non-numeric code stays scope-wide", newUpstreamDocError("20x", ""), false},
-		{"empty code stays scope-wide", newUpstreamDocError("", ""), false},
-		{"non-document error stays scope-wide", fmt.Errorf("connection refused"), false},
-		{"wrapped document error still classifies", fmt.Errorf("search %q: %w", "Show", newUpstreamDocError("201", "")), true},
-		{"HTTP 400 bad request is request-scoped", &httpx.StatusError{Code: http.StatusBadRequest}, true},
-		{"HTTP 414 URI too long is request-scoped", &httpx.StatusError{Code: http.StatusRequestURITooLong}, true},
-		{"HTTP 422 unprocessable entity is request-scoped", &httpx.StatusError{Code: http.StatusUnprocessableEntity}, true},
-		{"HTTP 401 unauthorized stays scope-wide", &httpx.StatusError{Code: http.StatusUnauthorized}, false},
-		{"HTTP 403 forbidden stays scope-wide", &httpx.StatusError{Code: http.StatusForbidden}, false},
-		{"HTTP 404 not found stays scope-wide", &httpx.StatusError{Code: http.StatusNotFound}, false},
-		{"HTTP 408 request timeout stays scope-wide", &httpx.StatusError{Code: http.StatusRequestTimeout}, false},
-		{"HTTP 429 rate limit stays scope-wide", &httpx.StatusError{Code: http.StatusTooManyRequests}, false},
-		{"HTTP 500 server error stays scope-wide", &httpx.StatusError{Code: http.StatusInternalServerError}, false},
-		{"HTTP 503 unavailable stays scope-wide", &httpx.StatusError{Code: http.StatusServiceUnavailable}, false},
-		{"wrapped status error still classifies", fmt.Errorf("search %q: %w", "Show", &httpx.StatusError{Code: http.StatusBadRequest}), true},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := requestScopedHarvestError(tc.err); got != tc.want {
-				t.Errorf("requestScopedHarvestError(%v) = %v, want %v", tc.err, got, tc.want)
-			}
-		})
-	}
-}
-
-// TestRequestScopedClassificationSurvivesKeyRedaction pins the parse-before-
-// redact contract: classifyParseError scrubs a reflected Prowlarr API key
-// from the document's DISPLAY strings, and with a short all-digit key ("2")
-// that scrub rewrites a valid request code ("201" -> "[redacted]01") - but the
-// show-vs-scope classification must still read the parse-time codeNum and
-// classify the rejection show-local, never re-parsing the redacted string
-// (the c2 audit regression: a one-show rejection wrongly condemned the whole
-// scope).
-func TestRequestScopedClassificationSurvivesKeyRedaction(t *testing.T) {
-	u := &upstream{name: upstreamNyaa, apiKey: "2"}
-	err := u.classifyParseError(newUpstreamDocError("201", "missing parameter (apikey=2)"))
-	docErr, ok := errors.AsType[*upstreamDocError](err)
-	if !ok {
-		t.Fatalf("classifyParseError = %T (%v), want the terminal *upstreamDocError", err, err)
-	}
-	if docErr.code != "[redacted]01" {
-		t.Errorf("redacted code string = %q, want %q (display text scrubbed)", docErr.code, "[redacted]01")
-	}
-	if !strings.Contains(docErr.description, "[redacted]") {
-		t.Errorf("redacted description = %q, want the key scrubbed", docErr.description)
-	}
-	if !requestScopedHarvestError(err) {
-		t.Error("requestScopedHarvestError = false after redaction rewrote the code string; classification must read the parse-time codeNum")
-	}
-}
-
 // TestHarvestHTTPStatusFailureScoping pins the HTTP-status sibling of the
 // Torznab-document classification end to end: a request-specific status
 // (400/414/422) consumes only that show's budget - the SAME upstream's next show
 // is still queried - while an auth/config status (401/403/404) latches the whole
-// scope. Without requestScopedHarvestError's status arm, one title whose query the
+// scope. Without statusReason's request arm, one title whose query the
 // upstream rejects with 400 condemns every later healthy show to a synthesized
 // title. The latching rows also pin the LEVEL split at equal scope: 401/403 log at
 // ERROR naming the remedy; a 404 may be a removed Prowlarr indexer, so it WARNs.
@@ -2166,12 +2109,12 @@ func TestUpdateHarvestScopeStateLatchesContradictedSuccesses(t *testing.T) {
 }
 
 // TestUpstreamFailureWarnsOnce pins the once-per-failure cadence on both callers
-// of upstream.search. httpx's retry loop publishes its own terminal "retries
+// of upstream.search. httpclient's retry loop publishes its own terminal "retries
 // exhausted" line, and this app publishes a WARN for the same failed query with
 // strictly more context (the show, the query shape and the page on the harvest
 // path; the scope on the request path). Leaving both at Warn doubles the log volume
 // of exactly the incident the once-per-onset latch exists to keep readable, so
-// httpx's verdict is demoted to Debug. The per-attempt retry diagnostics are
+// httpclient's verdict is demoted to Debug. The per-attempt retry diagnostics are
 // deliberately kept, which is why the logger is demoted rather than dropped.
 func TestUpstreamFailureWarnsOnce(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -2188,18 +2131,18 @@ func TestUpstreamFailureWarnsOnce(t *testing.T) {
 	if u == nil {
 		t.Fatal("no nyaa upstream wired")
 	}
-	if _, _, err := u.search(t.Context(), url.Values{"t": {"search"}}); err == nil {
+	if _, err := u.search(t.Context(), url.Values{"t": {"search"}}); err == nil {
 		t.Fatal("search against a 503 upstream = nil error")
 	}
 
 	// The library's terminal verdict must not be a WARN: exactly one layer
 	// warns, and it is the one with the app context.
 	if n := rec.CountLevel(slog.LevelWarn, "retries exhausted"); n != 0 {
-		t.Errorf("httpx terminal line logged at WARN %d times, want 0 (demoted to Debug): %v", n, rec.Messages())
+		t.Errorf("httpclient terminal line logged at WARN %d times, want 0 (demoted to Debug): %v", n, rec.Messages())
 	}
 	// It is demoted, not suppressed: the diagnosis is still available.
 	if !rec.Contains("retries exhausted") {
-		t.Errorf("httpx terminal line missing entirely, want it kept at Debug: %v", rec.Messages())
+		t.Errorf("httpclient terminal line missing entirely, want it kept at Debug: %v", rec.Messages())
 	}
 }
 
@@ -2652,32 +2595,11 @@ func TestHarvestCleanZeroMatchesNeverLatchTheScope(t *testing.T) {
 	}
 }
 
-// TestPermanentUpstreamCredentialErrorBandEdges pins both edges of the
-// credential band on a Torznab <error> document's code. The band is 100-199
-// (wrong or revoked API key, suspended account) and it latches the whole scope
-// at ERROR, while 200-299 is the request-scoped band that fails one show only.
-// Code 200 sits directly on the seam: classifying it as a credential failure
-// would condemn every remaining show on the tracker for what is really one
-// malformed query, and the end-to-end credential test only exercises 100.
-func TestPermanentUpstreamCredentialErrorBandEdges(t *testing.T) {
-	tests := map[int]bool{
-		-1: false, 0: false, 99: false,
-		100: true, 101: true, 199: true,
-		200: false, 201: false, 300: false, 900: false,
-	}
-	for code, want := range tests {
-		err := newUpstreamDocError(strconv.Itoa(code), "upstream said so")
-		if got := permanentUpstreamCredentialError(err); got != want {
-			t.Errorf("permanentUpstreamCredentialError(code=%d) = %v, want %v", code, got, want)
-		}
-	}
-}
-
 // TestHarvestCredentialErrorDocumentLatchesTheScopeAtError pins the harvest's
 // credential classification for the shape it arrives in over a healthy HTTP hop:
 // Prowlarr answers 200 with a Torznab <error> document, and codes 100-199 are its
 // auth/credential band (a wrong indexer.prowlarr_api_key, a suspended account).
-// That band is permanentUpstreamCredentialError's DOCUMENT arm, whose status twin
+// That band is parseFailure's credentials arm, whose status twin
 // TestHarvestHTTPStatusFailureScoping pins, so the document arm could be deleted and
 // the suite stay green. Only this shape reaches the LEVEL (the alert contract keys
 // SeadexScoutCycleError on level=ERROR) and the LATCH keeping show two unqueried.
