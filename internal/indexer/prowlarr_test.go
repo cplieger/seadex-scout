@@ -1266,10 +1266,10 @@ func TestFailureReasonsAtBothBoundaries(t *testing.T) {
 	}
 	check(t, "a refused connection", attemptError(&net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}), verdict{failureUnavailable, true})
 	check(t, "a deadline", attemptError(context.DeadlineExceeded), verdict{failureTimeout, false})
-	// A read deadline is a timeout of this connection, retried. A dial its deadline
-	// ended matches context.DeadlineExceeded, which the pin reads as the caller's, so
-	// it is terminal; the match must survive in the cause, because Do retries the
-	// expiry of its own attempt bound by it.
+	// A read deadline is a timeout of this connection, retried. A dial that its
+	// deadline ended matches context.DeadlineExceeded, which httpclient.IsTransient
+	// reads as the caller's deadline, so it is terminal; the match must survive in
+	// the cause, because Do retries the expiry of its own attempt bound by it.
 	check(t, "a read deadline", attemptError(readDeadlineError(t)), verdict{failureTimeout, true})
 	dialTimeout := attemptError(dialTimeoutError(t))
 	check(t, "a dial timeout", dialTimeout, verdict{failureTimeout, false})
@@ -1319,8 +1319,9 @@ func dialTimeoutError(t *testing.T) error {
 // rejected search answers the arr a Torznab <error>, and an arr counts those toward
 // disabling the indexer - RSS included - so a wrong indexer.prowlarr_api_key takes the
 // whole feed down while the container stays healthy. fetchRaw's credentials
-// arm turns that into one ERROR line naming the remedy, in both its shapes (a 401/403 status, or 200 + an auth-band <error>). The
-// LEVEL is the assertion: alerts/logql.yaml keys SeadexScoutCycleError on level=ERROR.
+// arm turns that into one ERROR line naming the remedy, in both its shapes (a
+// 401/403 status, or 200 + an auth-band <error>). The LEVEL is the assertion:
+// alerts/logql.yaml keys SeadexScoutCycleError on level=ERROR.
 func TestSearchCredentialRejectionLogsAtErrorNamingTheRemedy(t *testing.T) {
 	const credentialsMsg = "upstream rejected the credentials"
 	tests := map[string]http.HandlerFunc{
