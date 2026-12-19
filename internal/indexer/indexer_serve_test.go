@@ -203,8 +203,8 @@ func TestQueryTotalUpstreamFailureReturnsFault(t *testing.T) {
 	}
 	if fault == nil {
 		t.Errorf("fault = nil, want a torznabFault (a total upstream failure must render a Torznab <error>, not an empty feed)")
-	} else if fault.summary != "upstream query failed" {
-		t.Errorf("fault.summary = %q, want %q", fault.summary, "upstream query failed")
+	} else if want := "upstream query failed: " + failureMalformed; fault.summary != want {
+		t.Errorf("fault.summary = %q, want %q (the rejection line names the class)", fault.summary, want)
 	}
 	if !rec.Contains("upstream query failed") {
 		t.Errorf("upstream failure not warned; log output:\n%s", strings.Join(rec.Messages(), "\n"))
@@ -1536,8 +1536,8 @@ func TestWriteTimeoutCoversTheReplyBudget(t *testing.T) {
 }
 
 // TestQueryWarningsCarryNoUpstreamText: a failed query, with or without the
-// season, is warned about by a fixed failure class, never by anything the
-// upstream sent, which can echo the search or a credential: here the
+// season, is logged at every level by a fixed failure class, never by anything
+// the upstream sent, which can echo the search or a credential: here the
 // configured Prowlarr key is numeric and the error document repeats it as its
 // code and its description.
 func TestQueryWarningsCarryNoUpstreamText(t *testing.T) {
@@ -1554,14 +1554,16 @@ func TestQueryWarningsCarryNoUpstreamText(t *testing.T) {
 	tests := map[string]struct {
 		rt          roundTripFunc
 		msg, reason string
+		rejected    bool
 	}{
-		"the season query": {rt: refused, msg: "upstream query failed", reason: "request rejected"},
+		"the season query": {rt: refused, msg: "upstream query failed", reason: failureRequest, rejected: true},
 		"the season query's credentials": {
 			rt: refusal("100"),
 			msg: "upstream rejected the credentials; searches will keep failing until an operator fixes it, " +
 				"and an arr counts these failures toward disabling this indexer (RSS included) - " +
 				"check indexer.prowlarr_api_key and the per-tracker Torznab URL",
-			reason: "credentials rejected",
+			reason:   failureCredentials,
+			rejected: true,
 		},
 		"the query without the season": {
 			rt: func(r *http.Request) (*http.Response, error) {
@@ -1570,32 +1572,78 @@ func TestQueryWarningsCarryNoUpstreamText(t *testing.T) {
 				}
 				return refused(r)
 			},
-			msg: broadFailedMsg, reason: "request rejected",
+			msg: broadFailedMsg, reason: failureRequest,
 		},
 	}
 	path := searchPackFeed(t)
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			log, rec := capture.New()
-			cfg := Config{APIKey: "k", SnapshotPath: path, ProwlarrAPIKey: key, NyaaTorznabURL: "http://prowlarr.test/1/api"}
-			ix := warmedIndexer(&cfg, log, &http.Client{Transport: tt.rt})
-			serveRaw(ix, "/nyaa", "t=tvsearch&q=Michiko+and+Hatchin&season=1&cat=5070")
-			if reason, _ := rec.AttrValueExact(capture.Message(tt.msg), "reason"); rec.CountExact(tt.msg) != 1 || reason != tt.reason {
-				t.Errorf("%q logged %d times with reason %q, want once with %q", tt.msg, rec.CountExact(tt.msg), reason, tt.reason)
-			}
-			for _, r := range rec.Records() {
-				if r.Level < slog.LevelWarn {
-					continue
+			synctest.Test(t, func(t *testing.T) {
+				log, rec := capture.New()
+				cfg := Config{APIKey: "k", SnapshotPath: path, ProwlarrAPIKey: key, NyaaTorznabURL: "http://prowlarr.test/1/api"}
+				ix := warmedIndexer(&cfg, log, &http.Client{Transport: tt.rt})
+				serveRaw(ix, "/nyaa", "t=tvsearch&q=Michiko+and+Hatchin&season=1&cat=5070")
+				if reason, _ := rec.AttrValueExact(capture.Message(tt.msg), "reason"); rec.CountExact(tt.msg) != 1 || reason != tt.reason {
+					t.Errorf("%q logged %d times with reason %q, want once with %q", tt.msg, rec.CountExact(tt.msg), reason, tt.reason)
 				}
-				r.Attrs(func(a slog.Attr) bool {
-					if v := a.Value.String(); strings.Contains(v, key) || strings.Contains(v, "Michiko") {
-						t.Errorf("%q logged the upstream's text in %s=%q", r.Message, a.Key, v)
+				const rejectedMsg = "indexer request rejected"
+				if reason, _ := rec.AttrValueExact(rejectedMsg, "reason"); tt.rejected && reason != "upstream query failed: "+tt.reason {
+					t.Errorf("%q logged with reason %q, want the failure's class %q", rejectedMsg, reason, tt.reason)
+				}
+				for _, r := range rec.Records() {
+					if strings.Contains(r.Message, key) || strings.Contains(r.Message, "Hatchin") {
+						t.Errorf("the message %q carries the upstream's text", r.Message)
 					}
-					return true
-				})
-			}
+					r.Attrs(func(a slog.Attr) bool {
+						// The request's own query and the configured snapshot path are
+						// no upstream text.
+						if a.Key == "q" || a.Key == "path" {
+							return true
+						}
+						if v := a.Value.String(); strings.Contains(v, key) || strings.Contains(v, "Hatchin") {
+							t.Errorf("%q logged the upstream's text in %s=%q", r.Message, a.Key, v)
+						}
+						return true
+					})
+				}
+			})
 		})
 	}
+}
+
+// TestSlowSeasonQuerySkipsTheSecondQuery: the season query's time runs from its
+// first attempt, retries included, so a season query whose answer took longer
+// than one attempt may is followed by no query without the season, though the
+// reply budget has time left.
+func TestSlowSeasonQuerySkipsTheSecondQuery(t *testing.T) {
+	path := searchPackFeed(t)
+	synctest.Test(t, func(t *testing.T) {
+		var seasonCalls, broadCalls atomic.Int64
+		log, rec := capture.New()
+		ix := memIndexer(path, log, func(r *http.Request) (*http.Response, error) {
+			if !r.URL.Query().Has("season") {
+				broadCalls.Add(1)
+				return answer(r, packUnder(searchPackTitle, searchPackURL)), nil
+			}
+			if seasonCalls.Add(1) == 1 {
+				time.Sleep(upstreamAttemptTimeout - time.Second)
+				return answer(r, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }), nil
+			}
+			time.Sleep(2 * time.Second)
+			return answer(r, packUnder(searchSeasonPick, searchPackURL)), nil
+		})
+		body, _ := serveRaw(ix, "/nyaa", "t=tvsearch&q=Michiko+and+Hatchin&season=1&cat=5070")
+		items, err := parseTorznab([]byte(body))
+		if err != nil || len(items) != 1 || items[0].Title != searchSeasonPick {
+			t.Errorf("season search = %d items (%v), want the season query's result\n%s", len(items), err, body)
+		}
+		if seasonCalls.Load() != 2 || broadCalls.Load() != 0 {
+			t.Errorf("sent %d season and %d other queries, want the season query retried once and no other query", seasonCalls.Load(), broadCalls.Load())
+		}
+		if reason, _ := rec.AttrValueExact("indexer.second_query.skipped", "reason"); reason != "slow season query" {
+			t.Errorf("the query without the season was skipped for %q, want the slow season query", reason)
+		}
+	})
 }
 
 // TestBroadQueryCallerGone: a caller that goes away during the query without
@@ -1679,6 +1727,10 @@ func TestSecondQueryKeepsThePagingDecision(t *testing.T) {
 		"room under the limit": {
 			limit: "10", season: []packResult{result(1)}, broad: []packResult{result(2), result(3)},
 			want: titles(result(1), result(2), result(3)),
+		},
+		"a page of one keeps one of the other query's results": {
+			limit: "1", broad: []packResult{result(2), result(3)},
+			want: titles(result(2)),
 		},
 	}
 	for name, tt := range tests {

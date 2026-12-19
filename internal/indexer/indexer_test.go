@@ -869,9 +869,9 @@ func TestNilClientProxiesNothing(t *testing.T) {
 	if len(ix.upstreams) != 0 {
 		t.Errorf("a nil client wired %d upstreams, want 0", len(ix.upstreams))
 	}
-	items, first, fetched, failed := ix.fetchRaw(t.Context(), url.Values{"q": {"anything"}}, upstreamNyaa)
-	if items != nil || first != 0 || fetched != 0 || failed {
-		t.Errorf("fetchRaw with no wired upstream = (%v, %d, %d, %v), want (nil, 0, 0, false)", items, first, fetched, failed)
+	items, first, fetched, failure := ix.fetchRaw(t.Context(), url.Values{"q": {"anything"}}, upstreamNyaa)
+	if items != nil || first != 0 || fetched != 0 || failure != "" {
+		t.Errorf("fetchRaw with no wired upstream = (%v, %d, %d, %q), want (nil, 0, 0, \"\")", items, first, fetched, failure)
 	}
 }
 

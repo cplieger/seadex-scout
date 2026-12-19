@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/httpserver"
+	"github.com/cplieger/go/textsafe"
 	"github.com/cplieger/seadex-scout/internal/secretref"
 )
 
@@ -134,12 +135,11 @@ func (ix *Indexer) rejectTorznab(w http.ResponseWriter, scope, reason string, co
 	ix.log.Info("indexer request rejected", "scope", scope, "reason", reason)
 }
 
-// logParam bounds and cleans a request-controlled string (URL path, Host, Torznab
-// query params) before it reaches a log line - the same emit-boundary policy
-// sanitizeUpstreamText applies: single-line rune safety, then a 256-byte cap on a
-// rune boundary. maxHeaderBytes already refuses the megabyte shape, so this is the
+// logParam bounds and cleans an untrusted string (a request's path, Host or Torznab
+// params, a stored item's guid, a snapshot decode error) before it reaches a log
+// line: single-line rune safety, then a 256-byte cap on a rune boundary. maxHeaderBytes already refuses the megabyte shape, so this is the
 // SECOND bound: it cuts a param that is legal at 16 KiB down to a legible field.
-func logParam(s string) string { return capLogText(s, 256) }
+func logParam(s string) string { return textsafe.SanitizeSingleLineBounded(s, 256) }
 
 // httpServer is the feed's HTTP server with the limits run serves it under.
 func (ix *Indexer) httpServer() *http.Server {

@@ -315,22 +315,22 @@ func (ix *Indexer) search(ctx context.Context, q url.Values, scope string, class
 	var (
 		raw            []item
 		first, fetched int
-		failed         bool
+		failure        string
 	)
 	// A special search servesQuery skips, and a search with no query text, which
 	// this proxy sends no tracker query for, are answered from the curation alone.
 	if servesQuery(q) && strings.TrimSpace(q.Get("q")) != "" {
-		raw, first, fetched, failed = ix.fetchRaw(ctx, q, scope)
+		raw, first, fetched, failure = ix.fetchRaw(ctx, q, scope)
 	}
 	set := ix.cache.curation()
 	items, conflicts := markAndDedupe(raw, &set, scope, class)
 	curated, added := len(items), 0
 	if limit := pageLimit(q); first < len(raw) && limit > 0 && len(items) >= limit {
-		// A client pages on a full page, and the second query is not sent for a
-		// later page, so its results never fill a page the request's own query
-		// left short. That query's results are items' prefix.
+		// A client pages on a full page and later pages send no second query, so
+		// its results never fill a page the request's own query (items' prefix)
+		// left short; a page of one keeps one result rather than none.
 		if own, _ := markAndDedupe(raw[:first], &set, scope, class); len(own) < limit {
-			items = items[:limit-1]
+			items = items[:max(limit-1, 1)]
 		}
 	}
 	if enabled && class != requesterMovies && firstPage(q) {
@@ -342,7 +342,7 @@ func (ix *Indexer) search(ctx context.Context, q url.Values, scope string, class
 		catalogue:         added,
 		identityConflicts: conflicts,
 	}
-	if !failed || len(items) > 0 {
+	if failure == "" || len(items) > 0 {
 		return items, stats, nil
 	}
 	// A total upstream failure is reported as a Torznab <error>, not an empty 200
@@ -350,7 +350,7 @@ func (ix *Indexer) search(ctx context.Context, q url.Values, scope string, class
 	// outage as a successful search. A partial failure, or one the catalogue still
 	// answered, keeps the degraded-but-successful feed.
 	return items, stats, &torznabFault{
-		summary: "upstream query failed",
+		summary: "upstream query failed: " + failure,
 		code:    errCodeUnknown,
 		detail:  "upstream Prowlarr query failed; search results unavailable",
 	}
@@ -469,12 +469,12 @@ func (ix *Indexer) feedFor(scope string, class requester) []item {
 // fetchRaw queries the scope's upstream with the request's params and returns
 // the origin-checked results before any curation filtering, how many of them
 // the request's own query returned, the parsed-item count of the upstream pages
-// before that check, and whether the query failed outright, which search
-// answers with a torznabFault rather than an empty feed. A first-page season
-// search adds its query without the season (broadResults), whose results come
-// after the first query's. It returns no items and not failed when the scope
-// has no upstream or the caller cancelled the request.
-func (ix *Indexer) fetchRaw(ctx context.Context, q url.Values, scope string) (items []item, first, fetched int, failed bool) {
+// before that check, and, when the query failed outright, its failureClass,
+// which search answers with a torznabFault rather than an empty feed. A
+// first-page season search adds its query without the season (broadResults),
+// whose results come after the first query's. It returns no items and no
+// failure when the scope has no upstream or the caller cancelled the request.
+func (ix *Indexer) fetchRaw(ctx context.Context, q url.Values, scope string) (items []item, first, fetched int, failure string) {
 	// upstreams is wired once in New, before any request can arrive, and never
 	// mutated, so it needs no synchronization; the snapshot lives behind its cache.
 	u := upstreamForScope(ix.upstreams, scope)
@@ -489,7 +489,7 @@ func (ix *Indexer) fetchRaw(ctx context.Context, q url.Values, scope string) (it
 		}
 		log("search for tracker scope with no configured upstream; returning empty",
 			"scope", scope)
-		return nil, 0, 0, false
+		return nil, 0, 0, ""
 	}
 
 	start := time.Now()
@@ -501,28 +501,28 @@ func (ix *Indexer) fetchRaw(ctx context.Context, q url.Values, scope string) (it
 			// fault - a Prowlarr client timeout leaves ctx.Err() nil and should warn.
 			ix.log.Debug("upstream query abandoned by the caller; returning empty",
 				"upstream", u.name, "scope", scope)
-			return nil, 0, 0, false
+			return nil, 0, 0, ""
 		}
 		// The credentials class is ERROR here for the same reason as on the harvest
 		// path: it cannot clear without the operator, and this is the site whose
 		// consequence escalates - every rejected search answers a Torznab <error>,
 		// which counts toward the arr disabling this indexer, RSS included.
-		if permanentUpstreamCredentialError(err) {
+		if reason == failureCredentials {
 			ix.log.Error("upstream rejected the credentials; searches will keep failing until an operator fixes it, "+
 				"and an arr counts these failures toward disabling this indexer (RSS included) - "+
 				"check indexer.prowlarr_api_key and the per-tracker Torznab URL",
 				"upstream", u.name, "reason", reason)
-			return nil, 0, 0, true
+			return nil, 0, 0, reason
 		}
 		ix.log.Warn("upstream query failed", "upstream", u.name, "reason", reason)
-		return nil, 0, 0, true
+		return nil, 0, 0, reason
 	}
 	var more []item
 	if broad := broadParams(q); broad != nil {
 		more = ix.broadResults(ctx, u, broad, start)
 	}
 	pages := u.filterPages(feedURL, raw, more)
-	return append(pages[0], pages[1]...), len(pages[0]), len(raw) + len(more), false
+	return append(pages[0], pages[1]...), len(pages[0]), len(raw) + len(more), ""
 }
 
 // searchReplyBudget is the deadline of every request, from the handler's entry
@@ -553,7 +553,7 @@ func (ix *Indexer) broadResults(ctx context.Context, u *upstream, params url.Val
 	case took > upstreamAttemptTimeout:
 		skip = "slow season query"
 	case bounded && time.Until(deadline) < minBroadTime:
-		skip = "reply budget"
+		skip = failureBudget
 	}
 	if skip != "" {
 		ix.log.Debug("indexer.second_query.skipped", "upstream", u.name, "reason", skip, "elapsed", took)
@@ -575,35 +575,39 @@ func (ix *Indexer) broadResults(ctx context.Context, u *upstream, params url.Val
 func queryFailure(ctx context.Context, err error) (reason string, ok bool) {
 	switch {
 	case errors.Is(context.Cause(ctx), errReplyBudget):
-		return "reply budget", true
+		return failureBudget, true
 	case ctx.Err() != nil:
 		return "", false
 	}
 	return failureClass(err), true
 }
 
-// failureClass names a failed upstream query from a fixed vocabulary for a log
-// line. Nothing the upstream sent is logged, its numbers included: an error
-// document, a body or a status line can echo the search or a credential.
+// The vocabulary a failed upstream query is named by, in logs and in its
+// upstreamError. Nothing the upstream sent is logged, its numbers included: an
+// error document, a body or a status line can echo the search or a credential.
+const (
+	failureCredentials = "credentials rejected"
+	failureRequest     = "request rejected"
+	failureRateLimited = "rate limited"
+	failureUnavailable = "unavailable"
+	failureStatus      = "unexpected status"
+	failureMalformed   = "malformed response"
+	failureTorznab     = "torznab error"
+	failureTimeout     = "timeout"
+	failureOther       = "failed"
+	failureBudget      = "reply budget"
+)
+
+// failureClass names a failed upstream query from the vocabulary: the reason its
+// boundary gave it, else a timeout or a plain failure.
 func failureClass(err error) string {
-	switch {
-	case permanentUpstreamCredentialError(err):
-		return "credentials rejected"
-	case requestScopedHarvestError(err):
-		return "request rejected"
-	case malformedUpstreamBody(err):
-		return "malformed response"
-	}
-	if _, isDoc := errors.AsType[*upstreamDocError](err); isDoc {
-		return "torznab error"
-	}
-	if _, retryable := errors.AsType[*transientUpstreamError](err); retryable {
-		return "upstream unavailable"
+	if f, ok := errors.AsType[*upstreamError](err); ok {
+		return f.reason
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
-		return "timeout"
+		return failureTimeout
 	}
-	return "failed"
+	return failureOther
 }
 
 // markAndDedupe keeps the curated releases, stamps each with the best/alt marker
