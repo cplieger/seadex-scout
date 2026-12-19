@@ -13,13 +13,18 @@ var testReads = readBudget{reads: 1 << 30, within: 24 * time.Hour}
 // testCheck is the title check of one test, under its context.
 func testCheck(t testing.TB) *titleCheck { return newTitleCheck(t.Context(), testReads) }
 
-// twinTitle is the twin title twinFor gives t, "" unless its check approves.
+// twinTitle is t's twin title (twinCandidate) once its check approves it, ""
+// otherwise.
 func twinTitle(c *titleCheck, t *seadex.Torrent, info *EntryInfo) string {
-	title, _, _, o := twinFor(c, t, info)
-	if o != titleOK {
-		return ""
-	}
-	return title
+	cand, _, _, _ := twinCandidate(t, info)
+	return cand.approvedTitle(c)
+}
+
+// swapTitle is t's swap title (swapCandidate) once its check approves it, ""
+// otherwise.
+func swapTitle(c *titleCheck, t *seadex.Torrent, meta *EntryInfo) string {
+	cand := swapCandidate(t, meta)
+	return cand.approvedTitle(c)
 }
 
 // censusOver is the census a catalogue pass takes of each key in cur over its
@@ -532,7 +537,7 @@ func TestSwapTitle(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := testCheck(t).swapTitle(tt.t, &tt.meta); got != tt.want {
+			if got := swapTitle(testCheck(t), tt.t, &tt.meta); got != tt.want {
 				t.Errorf("swapTitle = %q, want %q", got, tt.want)
 			}
 		})

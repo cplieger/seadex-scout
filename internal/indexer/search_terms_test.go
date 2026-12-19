@@ -9,11 +9,13 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
@@ -369,12 +371,66 @@ func TestSearchServesTheFeedTitleForATokenlessTrackerTitle(t *testing.T) {
 	}
 }
 
+// TestSearchChecksOnlyTheTitlesItServes: a search reads a tracker title only
+// for a result its reply keeps, once the page trim and the cap have decided,
+// and never one already equal to its swap title. Under a budget of one read,
+// the request line counts no skipped read for a result the reply drops, and
+// the read a title equal to its swap would take goes to the next result.
+func TestSearchChecksOnlyTheTitlesItServes(t *testing.T) {
+	// Each result lists the pack under a GUID of its own, the pack's page with
+	// a query, so no two results are one result to the dedupe.
+	page := func(leg string, titles ...string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			results := make([]packResult, len(titles))
+			for i, title := range titles {
+				results[i] = packResult{title, fmt.Sprintf("%s?r=%s%d", searchPackURL, leg, i), "http://" + r.Host + "/download/1100100.torrent"}
+			}
+			writePackPage(w, results...)
+		}
+	}
+	search := func(t *testing.T, upstream http.HandlerFunc, target string) (titles, skipped []string) {
+		t.Helper()
+		log, rec := capture.New()
+		ix := loggedTwinIndexer(t, searchPackEntries(3080), searchPackInfo, upstream, Config{NyaaTorznabURL: "set"}, log)
+		ix.searchReads = oneRead
+		titles, _ = serveTitles(t, ix, target)
+		return titles, rec.AttrValuesExact("indexer request", "title_reads_skipped")
+	}
+	t.Run("a tracker title equal to its swap", func(t *testing.T) {
+		titles, skipped := search(t, page("g", searchPackSynth, searchPackTitle), "/nyaa?t=search&q=Michiko+and+Hatchin&cat=5070&apikey=k")
+		if want := []string{searchPackSynth, searchPackSynth}; !slices.Equal(titles, want) || !slices.Equal(skipped, []string{"0"}) {
+			t.Errorf("served %q with %v reads skipped, want %q with [0]: the equal title takes no read", titles, skipped, want)
+		}
+	})
+	t.Run("results the page trim drops", func(t *testing.T) {
+		var broad atomic.Int64
+		upstream := seasonLegUpstream(page("s", searchPackTitle), page("b", searchPackTitle, searchPackTitle), &broad)
+		titles, skipped := search(t, upstream, searchSeason+"&limit=2")
+		if !slices.Equal(titles, []string{searchPackSynth}) || !slices.Equal(skipped, []string{"0"}) || broad.Load() != 1 {
+			t.Errorf("served %q with %v reads skipped after %d broad queries, want [%q] with [0] after 1", titles, skipped, broad.Load(), searchPackSynth)
+		}
+	})
+	t.Run("results past the cap", func(t *testing.T) {
+		var broad atomic.Int64
+		upstream := seasonLegUpstream(page("s", slices.Repeat([]string{searchPackTitle}, maxItems-1)...), page("b", searchPackTitle, searchPackTitle), &broad)
+		titles, skipped := search(t, upstream, searchSeason)
+		first := ""
+		if len(titles) > 0 {
+			first = titles[0]
+		}
+		if len(titles) != maxItems || first != searchPackSynth || !slices.Equal(skipped, []string{strconv.Itoa(maxItems - 1)}) {
+			t.Errorf("served %d results (first %q) with %v reads skipped, want %d (first %q) with [%d]: the result past the cap is not asked",
+				len(titles), first, skipped, maxItems, searchPackSynth, maxItems-1)
+		}
+	})
+}
+
 // TestSwapTitleIsBounded: a synthesized title over the persisted field cap
 // is never stored, so the search render serves what a reload would.
 func TestSwapTitleIsBounded(t *testing.T) {
 	torrent, info := searchPackTorrent(), searchPackInfo(0)
 	info.Title = strings.Repeat("a", maxPersistedFieldBytes)
-	if got := testCheck(t).swapTitle(&torrent, &info); got != "" {
+	if got := swapTitle(testCheck(t), &torrent, &info); got != "" {
 		t.Errorf("swapTitle over the cap = %d bytes, want none", len(got))
 	}
 }

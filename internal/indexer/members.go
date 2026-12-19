@@ -74,13 +74,16 @@ type ownedRelease struct {
 	Key  string `json:"key,omitempty"`
 	Hash string `json:"hash,omitempty"`
 	// SonarrTitle is the title of the release's Sonarr item THIS owner gives
-	// it (twinFor), "" when the owner gives it none. While TwinUndecided it is
-	// only the owner's candidate, which no check approved, read by the fold
-	// for agreement alone. At rest for the same reason TvdbID is: the search
-	// render reads it here. Re-derived every pass, so nothing accumulates.
+	// it (twinCandidate, approved), "" when it gives none or every identity
+	// signal it holds vetoes a twin before any check (ownershipOf). While
+	// TwinUndecided it is only the owner's candidate, which no check approved,
+	// read by the fold for agreement alone. At rest for the same reason TvdbID
+	// is: the search render reads it here. Re-derived every pass, so nothing
+	// accumulates.
 	SonarrTitle string `json:"sonarr_title,omitempty"`
-	// Title is THIS owner's swap title vote (titleCheck.swapTitle), "" when it
-	// has none. Re-derived every pass, so nothing accumulates.
+	// Title is THIS owner's swap title vote (swapCandidate, approved), "" when
+	// it has none or every identity signal it holds vetoes a swap before any
+	// check. Re-derived every pass, so nothing accumulates.
 	Title string `json:"title,omitempty"`
 	// TwinSeries, URL, Size, TwinFirst and TwinLast are set beside a special's
 	// SonarrTitle: the Sonarr series, the published page URL, the payload size

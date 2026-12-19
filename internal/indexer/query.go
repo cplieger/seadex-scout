@@ -248,6 +248,10 @@ type queryStats struct {
 	// ordinary not-curated drop. Without it a tampered or misbehaving upstream reads
 	// exactly like a clean no-match.
 	identityConflicts int
+	// readsSkipped and readsInterrupted are a search's title reads its budget
+	// left unmade and those the reader or the context cut (titleCheck).
+	readsSkipped     int
+	readsInterrupted int
 }
 
 // query returns the feed items for a request (restricted to scope's tracker), a
@@ -304,15 +308,19 @@ func (ix *Indexer) query(ctx context.Context, q url.Values, scope string) ([]ite
 		}
 		items = applyPaging(ix.log, items, q)
 		stats.placeholder = substituted && len(items) > 0
-	}
-	if len(items) > maxItems {
-		// The rendered view is capped; say so, so a short feed is never mistaken for a
-		// short catalogue.
-		ix.log.Warn("feed trimmed to the rendered-item cap",
-			"available", len(items), "max_items", maxItems)
-		items = items[:maxItems]
+		items = items[:ix.servedCount(len(items))]
 	}
 	return items, stats, fault
+}
+
+// servedCount is how many of n items a reply renders: at most maxItems. A
+// trim is logged, so a short feed is never mistaken for a short catalogue.
+func (ix *Indexer) servedCount(n int) int {
+	if n <= maxItems {
+		return n
+	}
+	ix.log.Warn("feed trimmed to the rendered-item cap", "available", n, "max_items", maxItems)
+	return maxItems
 }
 
 func (ix *Indexer) search(ctx context.Context, q url.Values, scope string, class requester, enabled bool) ([]item, queryStats, *torznabFault) {
@@ -327,23 +335,25 @@ func (ix *Indexer) search(ctx context.Context, q url.Values, scope string, class
 		raw, first, fetched, failure = ix.fetchRaw(ctx, q, scope)
 	}
 	set := ix.cache.curation()
-	c := newTitleCheck(ctx, searchReadBudget)
-	items, own, conflicts := markAndDedupe(c, raw, first, &set, scope, class)
-	curated, added := len(items), 0
-	if limit := pageLimit(q); first < len(raw) && limit > 0 && len(items) >= limit && own < limit {
+	results, own, conflicts := markAndDedupe(raw, first, &set, scope, class)
+	curated, added := len(results), 0
+	if limit := pageLimit(q); first < len(raw) && limit > 0 && len(results) >= limit && own < limit {
 		// A client pages on a full page and later pages send no second query, so
-		// its results never fill a page the request's own query (items' prefix)
-		// left short; a page of one keeps one result rather than none.
-		items = items[:max(limit-1, 1)]
+		// its results never fill a page the request's own query (results'
+		// prefix) left short; a page of one keeps one result rather than none.
+		results = results[:max(limit-1, 1)]
 	}
 	if enabled && class != requesterMovies && firstPage(q) {
-		items, added = set.answerSpecial(q, scope, ix.enablement.ABPasskey, items)
+		results, added = set.answerSpecial(q, scope, ix.enablement.ABPasskey, results)
 	}
+	c := newTitleCheck(ctx, ix.searchReads)
+	items := servedResults(c, results[:ix.servedCount(len(results))], class)
 	stats := queryStats{
 		answered:        true,
 		upstreamFetched: fetched, upstream: len(raw), curated: curated,
 		catalogue:         added,
 		identityConflicts: conflicts,
+		readsSkipped:      c.skipped, readsInterrupted: c.interrupted,
 	}
 	if failure == "" || len(items) > 0 {
 		return items, stats, nil
@@ -616,11 +626,12 @@ func failureClass(err error) string {
 
 // markAndDedupe keeps the curated releases, stamps each with its marker and
 // agreed tvdb id, drops duplicates by identity (item.guid) and routes each
-// to its items per requester (twinsFor). own counts the items
-// from raw's first prefix results, which search pages on; conflicts counts the
-// results an identity contradiction dropped, shown on the request line.
-func markAndDedupe(c *titleCheck, raw []item, prefix int, set *curation, scope string, class requester) (out []item, own, conflicts int) {
-	m := marking{c: c, set: set, seen: make(map[string]struct{}, len(raw)), scope: scope, out: make([]item, 0, len(raw)), class: class}
+// to its results per requester (twinsFor), with no read. own counts the
+// results from raw's first prefix results, which search pages on; conflicts
+// counts the results an identity contradiction dropped, shown on the request
+// line.
+func markAndDedupe(raw []item, prefix int, set *curation, scope string, class requester) (out []searchResult, own, conflicts int) {
+	m := marking{set: set, seen: make(map[string]struct{}, len(raw)), scope: scope, out: make([]searchResult, 0, len(raw)), class: class}
 	head, tail := raw[:min(prefix, len(raw))], raw[min(prefix, len(raw)):]
 	for i := range head {
 		m.mark(&head[i])
@@ -635,13 +646,33 @@ func markAndDedupe(c *titleCheck, raw []item, prefix int, set *curation, scope s
 // marking is one markAndDedupe traversal: what it kept so far, the GUIDs it
 // has seen, and the identity conflicts it counted.
 type marking struct {
-	c         *titleCheck
 	set       *curation
 	seen      map[string]struct{}
 	scope     string
-	out       []item
+	out       []searchResult
 	conflicts int
 	class     requester
+}
+
+// searchResult is one result a search may serve, before its title is
+// decided: the item as marked and, on a curated original, the swap title its
+// holders agree on (curationVerdict.title), which servedResults checks only
+// once the reply keeps the result.
+type searchResult struct {
+	agreed string
+	item
+}
+
+// servedResults is the reply's items: each curated original under its search
+// title (searchResultTitle), its tracker title read only here, once the page
+// trim, the special answer and the cap have kept it.
+func servedResults(c *titleCheck, results []searchResult, class requester) []item {
+	items := make([]item, len(results))
+	for i := range results {
+		items[i] = results[i].item
+		items[i].Title = c.searchResultTitle(items[i].Title, results[i].agreed, class)
+	}
+	return items
 }
 
 // mark keeps a copy of the raw result r when the curation holds it
@@ -670,11 +701,10 @@ func (m *marking) mark(r *item) {
 	m.seen[id] = struct{}{}
 	original, twin := m.class.twinsFor(verdict.sonarrTitle != "", verdict.sonarrOriginal)
 	if original {
-		it.Title = m.c.searchResultTitle(it.Title, verdict.title, m.class)
-		m.out = append(m.out, it)
+		m.out = append(m.out, searchResult{item: it, agreed: verdict.title})
 	}
 	if twin {
-		m.out = append(m.out, twinItem(&it, verdict.sonarrTitle))
+		m.out = append(m.out, searchResult{item: twinItem(&it, verdict.sonarrTitle)})
 	}
 }
 

@@ -67,53 +67,128 @@ func (e *passEvidence) hashRefs(hash string) []curatedRef { return e.byHash[hash
 // contributes a release, the set of releases it contributes, with that entry's
 // OWN isBest vote and its OWN TVDB id. Two entries listing the same torrent
 // produce two owner records, which is what makes the cross-owner fold
-// recomputable and a contested id detectable at the projection's fold.
+// recomputable and a contested id detectable at the projection's fold. Every
+// record and its candidates are built before any read (planOwners), and a
+// check runs only where its result can reach a lookup (readFreeVotes.settled).
 func ownershipOf(c *titleCheck, entries []seadex.Entry, infoFor EntryInfoFunc) map[string][]ownedRelease {
+	planned := planOwners(entries, infoFor)
+	votes := newReadFreeVotes(planned)
 	out := make(map[string][]ownedRelease, len(entries))
+	for i := range planned {
+		p := &planned[i]
+		twinSettled, swapSettled := votes.settled(&p.r)
+		if !twinSettled {
+			p.decideTwin(c)
+		}
+		// A swap title whose check did not finish is left empty, as a refused
+		// one is: a search that serves this owner's original serves it under
+		// the tracker title. The swap title decides no routing.
+		if !swapSettled {
+			p.r.Title = p.swap.approvedTitle(c)
+		}
+		out[p.owner] = append(out[p.owner], p.r)
+	}
+	return out
+}
+
+// plannedOwner is one owner record before any read: the fields that need
+// none, its twin candidate with the run (twinCandidate), its swap candidate
+// (swapCandidate), and the torrent and entry they come from.
+type plannedOwner struct {
+	t           *seadex.Torrent
+	owner       string
+	twin, swap  candidate
+	r           ownedRelease
+	info        EntryInfo
+	first, last int
+}
+
+// planOwners builds every owner record of entries with its candidates, with no
+// read. A torrent with no tracker key and no hash gives no record: nothing a
+// search can match on, so nothing to own.
+func planOwners(entries []seadex.Entry, infoFor EntryInfoFunc) []plannedOwner {
+	var out []plannedOwner
 	for i := range entries {
-		id := ownerKey(entries[i].AniListID)
-		info := infoFor(entries[i].AniListID)
-		torrents := entries[i].Torrents
-		for j := range torrents {
-			t := &torrents[j]
-			r := ownedRelease{
-				Key:         trackerKey(t.Tracker, t.URL),
-				Hash:        validInfoHash(t.InfoHash),
-				TvdbID:      info.TvdbID,
-				IsBest:      t.IsBest,
-				TitlePolicy: titlePolicyVersion,
-				NonFilm:     info.Kind != KindMovie,
-			}
-			if r.Key == "" && r.Hash == "" {
-				// Nothing a search can match on, so nothing to own, and no
-				// read is spent on it.
+		owner, info := ownerKey(entries[i].AniListID), infoFor(entries[i].AniListID)
+		for j := range entries[i].Torrents {
+			t := &entries[i].Torrents[j]
+			p := plannedOwner{t: t, owner: owner, info: info, r: ownedRelease{
+				Key: trackerKey(t.Tracker, t.URL), Hash: validInfoHash(t.InfoHash), TvdbID: info.TvdbID,
+				IsBest: t.IsBest, TitlePolicy: titlePolicyVersion, NonFilm: info.Kind != KindMovie,
+			}}
+			if p.r.Key == "" && p.r.Hash == "" {
 				continue
 			}
-			// A twin check that did not finish leaves this owner's twin
-			// undecided for the pass, its candidate kept for the fold's
-			// agreement alone: the record casts an unresolved vote in the twin
-			// vote of each identity it holds (TwinUndecided). A swap title
-			// whose check did not finish is left empty, as a refused one is: a
-			// search that serves this owner's original serves it under the
-			// tracker title. The swap title decides no routing.
-			var first, last int
-			var twinO titleOutcome
-			r.SonarrTitle, first, last, twinO = twinFor(c, t, &info)
-			r.TwinUndecided = twinO == titleDeferred
-			// Only a special whose twin this pass approved is catalogued:
-			// answerSpecial serves season-0 searches, and a positive-season item
-			// answers none. The decode's rule (servableTwinSet) decides what
-			// is kept, so a reload serves the catalogue this pass installs.
-			if twinO == titleOK && info.TwinSeason == 0 {
-				r.TwinFirst, r.TwinLast = first, last
-				r.TwinSeries, r.URL, r.Size = strings.TrimSpace(info.SeriesTitle), classify.PublishURL(t), payload.TotalSize(t.Files)
-				r.dropUnservableTwin()
-			}
-			r.Title = c.swapTitle(t, &info)
-			out[id] = append(out[id], r)
+			p.twin, p.first, p.last, _ = twinCandidate(t, &info)
+			p.swap = swapCandidate(t, &info)
+			out = append(out, p)
 		}
 	}
 	return out
+}
+
+// decideTwin runs p's twin check. One that did not finish leaves this owner's
+// twin undecided for the pass, its candidate kept for the fold's agreement
+// alone: the record casts an unresolved vote in the twin vote of each
+// identity it holds (TwinUndecided).
+func (p *plannedOwner) decideTwin(c *titleCheck) {
+	switch p.twin.verdict(c) {
+	case titleDeferred:
+		p.r.SonarrTitle, p.r.TwinUndecided = p.twin.title, true
+	case titleOK:
+		p.r.SonarrTitle = p.twin.title
+		// Only a special whose twin this pass approved is catalogued:
+		// answerSpecial serves season-0 searches, and a positive-season item
+		// answers none. The decode's rule (servableTwinSet) decides what is
+		// kept, so a reload serves the catalogue this pass installs.
+		if p.info.TwinSeason == 0 {
+			r := &p.r
+			r.TwinFirst, r.TwinLast = p.first, p.last
+			r.TwinSeries, r.URL, r.Size = strings.TrimSpace(p.info.SeriesTitle), classify.PublishURL(p.t), payload.TotalSize(p.t.Files)
+			r.dropUnservableTwin()
+		}
+	}
+}
+
+// readFreeVotes is each identity signal's twin and swap vote over its
+// records' candidates before any read (titleVote.addCandidate), grouped as
+// projectCuration groups the records: by tracker key and by info hash.
+type readFreeVotes struct {
+	byKey, byHash map[string]candidateVotes
+}
+
+// candidateVotes is one identity signal's twin and swap votes.
+type candidateVotes struct{ twin, swap titleVote }
+
+func newReadFreeVotes(planned []plannedOwner) readFreeVotes {
+	v := readFreeVotes{byKey: make(map[string]candidateVotes, len(planned)), byHash: make(map[string]candidateVotes, len(planned))}
+	for i := range planned {
+		p := &planned[i]
+		if p.r.Key != "" {
+			v.byKey[p.r.Key] = v.byKey[p.r.Key].with(p)
+		}
+		if p.r.Hash != "" {
+			v.byHash[p.r.Hash] = v.byHash[p.r.Hash].with(p)
+		}
+	}
+	return v
+}
+
+func (cv candidateVotes) with(p *plannedOwner) candidateVotes {
+	cv.twin.addCandidate(&p.twin)
+	cv.swap.addCandidate(&p.swap)
+	return cv
+}
+
+// settled reports, for r's twin and for its swap title, whether the vote of
+// every identity signal r holds is already vetoed, so no check of r can change
+// what a lookup gives: lookup merges the signals a result carries, and a
+// result may carry one alone. A settled check is not made, its title left "".
+func (v readFreeVotes) settled(r *ownedRelease) (twin, swap bool) {
+	key, hash := v.byKey[r.Key], v.byHash[r.Hash]
+	twin = (r.Key == "" || key.twin.vetoed()) && (r.Hash == "" || hash.twin.vetoed())
+	swap = (r.Key == "" || key.swap.vetoed()) && (r.Hash == "" || hash.swap.vetoed())
+	return twin, swap
 }
 
 // run is the one pass. The harvest is the only step a quick pass skips.

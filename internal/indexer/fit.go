@@ -421,6 +421,14 @@ func (cand *candidate) verdict(c *titleCheck) titleOutcome {
 	return cand.reads(c)
 }
 
+// approvedTitle is cand's title once its check approves it, "" otherwise.
+func (cand *candidate) approvedTitle(c *titleCheck) string {
+	if cand.verdict(c) != titleOK {
+		return ""
+	}
+	return cand.title
+}
+
 // headedCandidate is show's title for t placed as w (headedTitle), approved
 // when both lines read it as built after the show's keys.
 func headedCandidate(show string, w wanted, t *seadex.Torrent) candidate {
@@ -508,29 +516,26 @@ func (c *titleCheck) derivedAfter(orig *titleRead, d *derived, w wanted) titleOu
 	return c.approved(d.title, &e)
 }
 
-// swapTitle is the title a search may serve for t in place of its tracker
-// title (searchResultTitle decides when): for a non-film with a show title
-// and a census placement, the headed title once a check approves it; ""
-// otherwise, a check that did not finish included.
-func (c *titleCheck) swapTitle(t *seadex.Torrent, meta *EntryInfo) string {
+// swapCandidate is the title a search may serve for t in place of its
+// tracker title (searchResultTitle decides when): for a non-film with a show
+// title and a census placement, the headed title; else no candidate, which
+// verdict refuses with no read.
+func swapCandidate(t *seadex.Torrent, meta *EntryInfo) candidate {
 	show := strings.TrimSpace(meta.Title)
 	w, placed := wantedPlacement(t, meta)
 	if show == "" || meta.Kind == KindMovie || !placed {
-		return ""
+		return candidate{}
 	}
-	if cand := headedCandidate(show, w, t); cand.verdict(c) == titleOK {
-		return cand.title
-	}
-	return ""
+	return headedCandidate(show, w, t)
 }
 
 // searchResultTitle is the title a curated search result is served under:
-// its tracker title, unless the result's holders agree on a swap title
-// (swapTitle) and a finished read of the tracker title places nothing on
+// its tracker title, unless the result's holders agree on another swap title
+// (swapCandidate) and a finished read of the tracker title places nothing on
 // either line (placesNothing). Radarr keeps the tracker title, as does a
 // result whose read was refused or did not finish.
 func (c *titleCheck) searchResultTitle(tracker, agreed string, class requester) string {
-	if agreed == "" || class == requesterMovies {
+	if agreed == "" || agreed == tracker || class == requesterMovies {
 		return tracker
 	}
 	r := c.read(tracker)

@@ -57,25 +57,11 @@ func isTwinGUID(guid string) bool { return strings.HasSuffix(guid, "#"+twinFragm
 // (https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Parser/Parser.cs#L175).
 const maxTwinEpisode = 999
 
-// twinFor is the release's Sonarr item title, SeriesTitle with its run's
-// SxxEaa or SxxEaa-Ebb token (Sonarr reads first..last:
+// twinCandidate is the release's Sonarr item title, SeriesTitle with its
+// run's SxxEaa or SxxEaa-Ebb token (Sonarr reads first..last:
 // https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Parser/Parser.cs#L1048-L1057),
-// its run and its check's outcome. A refusal returns "" and a zero run; a
-// deferral returns the candidate no check approved, for agreement alone.
-func twinFor(c *titleCheck, t *seadex.Torrent, info *EntryInfo) (title string, first, last int, o titleOutcome) {
-	cand, first, last, ok := twinCandidate(t, info)
-	if !ok {
-		return "", 0, 0, titleRefused
-	}
-	if o = cand.verdict(c); o == titleRefused {
-		return "", 0, 0, o
-	}
-	return cand.title, first, last, o
-}
-
-// twinCandidate is twinFor's title for t, built with no read, with its run;
-// ok is false when the mapping states no run t can carry or no series to
-// head it.
+// built with no read, with its run; ok is false, with no candidate, when the
+// mapping states no run t can carry or no series to head it.
 func twinCandidate(t *seadex.Torrent, info *EntryInfo) (cand candidate, first, last int, ok bool) {
 	series := strings.TrimSpace(info.SeriesTitle)
 	first, last, ok = twinRun(t, info)
@@ -186,6 +172,17 @@ func (v *titleVote) addUndecided(candidate string) {
 		v.add(candidate)
 	}
 	v.unresolved = true
+}
+
+// addCandidate is a holder whose candidate no check has decided yet, voted
+// as if approved: its title, and a veto when it is not ready (verdict refuses
+// it with no read). A check can only keep a title or refuse it, so a vote
+// this leaves vetoed stays vetoed whatever the checks give.
+func (v *titleVote) addCandidate(cand *candidate) {
+	v.add(cand.title)
+	if !cand.ready {
+		v.add("")
+	}
 }
 
 func (v *titleVote) merge(other titleVote) {
@@ -311,7 +308,7 @@ func specialsRequest(q url.Values) (series string, ep int, ok bool) {
 // curation holds, since a tracker query for "<Series> S00Exx" cannot find a
 // release named after its film. A catalogue twin is folded by lookup like a
 // proxied result and needs a link this scope can build. added counts those.
-func (c *curation) answerSpecial(q url.Values, scope, abPasskey string, proxied []item) (out []item, added int) {
+func (c *curation) answerSpecial(q url.Values, scope, abPasskey string, proxied []searchResult) (out []searchResult, added int) {
 	series, ep, ok := specialsRequest(q)
 	if !ok {
 		return proxied, 0
@@ -324,7 +321,7 @@ func (c *curation) answerSpecial(q url.Values, scope, abPasskey string, proxied 
 	return frontLoad(proxied, promoted, rendered), len(rendered)
 }
 
-func (c *curation) specialAnswer(candidates []catalogueTwin, ep int, scope, abPasskey string, proxied []item) (promoted []bool, rendered []item) {
+func (c *curation) specialAnswer(candidates []catalogueTwin, ep int, scope, abPasskey string, proxied []searchResult) (promoted []bool, rendered []item) {
 	byIdentity := proxiedIdentities(proxied)
 	promoted = make([]bool, len(proxied))
 	for i := range candidates {
@@ -346,14 +343,16 @@ func (c *curation) specialAnswer(candidates []catalogueTwin, ep int, scope, abPa
 	return promoted, rendered
 }
 
-func frontLoad(proxied []item, promoted []bool, rendered []item) []item {
-	out := make([]item, 0, len(proxied)+len(rendered))
+func frontLoad(proxied []searchResult, promoted []bool, rendered []item) []searchResult {
+	out := make([]searchResult, 0, len(proxied)+len(rendered))
 	for j := range proxied {
 		if promoted[j] {
 			out = append(out, proxied[j])
 		}
 	}
-	out = append(out, rendered...)
+	for j := range rendered {
+		out = append(out, searchResult{item: rendered[j]})
+	}
 	for j := range proxied {
 		if !promoted[j] {
 			out = append(out, proxied[j])
@@ -389,7 +388,7 @@ func (c *curation) renderCatalogueTwin(ct *catalogueTwin, scope, abPasskey strin
 
 // proxiedIdentities indexes items by tracker key and info hash; a twin keys to
 // its original's identity (twinFragment).
-func proxiedIdentities(items []item) map[string][]int {
+func proxiedIdentities(items []searchResult) map[string][]int {
 	ids := make(map[string][]int, 2*len(items))
 	for i := range items {
 		it := &items[i]

@@ -773,6 +773,94 @@ func TestNoReadIsSpentOnWhatCannotBeServed(t *testing.T) {
 	})
 }
 
+// TestOwnershipSkipsChecksTheVetoesDecide: ownershipOf makes no twin or swap
+// check whose result no lookup can use, because every identity signal its
+// record holds already votes a veto before any read; the record keeps no
+// title and no undecided twin, and the read it saves goes to the next owner.
+// A record whose own signal a lookup reaches alone still reads.
+func TestOwnershipSkipsChecksTheVetoesDecide(t *testing.T) {
+	const twin, swap = "Code Geass S00E04 1080p [G]", "Show S01E01 1080p [G]"
+	at := func(tor seadex.Torrent, page, hash string) seadex.Torrent {
+		tor.URL, tor.InfoHash = page, hash
+		return tor
+	}
+	record := func(t *testing.T, owners map[string][]ownedRelease, alID int) ownedRelease {
+		t.Helper()
+		rs := owners[ownerKey(alID)]
+		if len(rs) != 1 {
+			t.Fatalf("entry %d owns %+v, want one record", alID, rs)
+		}
+		return rs[0]
+	}
+	t.Run("a twin every signal vetoes", func(t *testing.T) {
+		shared, other := at(twinTorrent(), "https://nyaa.si/view/2133634", ""), at(twinTorrent(), "https://nyaa.si/view/2133635", "")
+		entries := []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{shared}}, {AniListID: 2, Torrents: []seadex.Torrent{shared}}, {AniListID: 3, Torrents: []seadex.Torrent{other}}}
+		info := func(alID int) EntryInfo {
+			in := twinInfo(alID)
+			if alID == 2 {
+				in.TwinEpisodes = nil
+			}
+			return in
+		}
+		c := newTitleCheck(t.Context(), oneRead)
+		owners := ownershipOf(c, entries, info)
+		if r := record(t, owners, 1); r.SonarrTitle != "" || r.TwinUndecided || r.TwinFirst != 0 || r.URL != "" {
+			t.Errorf("the vetoed owner's record %+v, want no twin, decided, no catalogue fields", r)
+		}
+		if r := record(t, owners, 3); r.SonarrTitle != twin || r.TwinUndecided || c.reads != 1 || c.skipped != 0 {
+			t.Errorf("the next owner's twin (%q, undecided %v) after %d reads, %d skipped, want (%q, false) after one read, none skipped",
+				r.SonarrTitle, r.TwinUndecided, c.reads, c.skipped, twin)
+		}
+		set := projectCuration(owners)
+		if v := set.lookup(upstreamNyaa, "", shared.URL, ""); !v.matched || v.sonarrTitle != "" || !v.sonarrOriginal {
+			t.Errorf("the vetoed release's verdict (matched %v, twin %q, original %v), want matched, no twin, its original offered", v.matched, v.sonarrTitle, v.sonarrOriginal)
+		}
+	})
+	t.Run("a swap every signal vetoes", func(t *testing.T) {
+		shared, other := deferralTorrent(), at(deferralTorrent(), "https://nyaa.si/view/12", "")
+		entries := []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{shared}}, {AniListID: 2, Torrents: []seadex.Torrent{shared}}, {AniListID: 3, Torrents: []seadex.Torrent{other}}}
+		info := func(alID int) EntryInfo {
+			in := deferralInfo(alID)
+			if alID == 2 {
+				in.Kind = KindMovie
+			}
+			return in
+		}
+		c := newTitleCheck(t.Context(), oneRead)
+		owners := ownershipOf(c, entries, info)
+		if r := record(t, owners, 1); r.Title != "" {
+			t.Errorf("the vetoed owner's swap title %q, want none", r.Title)
+		}
+		if r := record(t, owners, 3); r.Title != swap || c.reads != 1 || c.skipped != 0 {
+			t.Errorf("the next owner's swap title %q after %d reads, %d skipped, want %q after one read, none skipped", r.Title, c.reads, c.skipped, swap)
+		}
+	})
+	t.Run("a signal a lookup reaches alone", func(t *testing.T) {
+		hash := strings.Repeat("c", 40)
+		keyed, hashMate := at(twinTorrent(), "https://nyaa.si/view/2133634", hash), at(twinTorrent(), "https://nyaa.si/view/2133699", hash)
+		entries := []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{keyed}}, {AniListID: 2, Torrents: []seadex.Torrent{hashMate}}}
+		info := func(alID int) EntryInfo {
+			in := twinInfo(alID)
+			if alID == 2 {
+				in.TwinEpisodes = nil
+			}
+			return in
+		}
+		c := testCheck(t)
+		owners := ownershipOf(c, entries, info)
+		if r := record(t, owners, 1); r.SonarrTitle != twin || r.TwinUndecided || c.reads != 1 {
+			t.Errorf("the owner whose key holds no veto: twin (%q, undecided %v) after %d reads, want (%q, false) after one", r.SonarrTitle, r.TwinUndecided, c.reads, twin)
+		}
+		set := projectCuration(owners)
+		if v := set.lookup(upstreamNyaa, "", keyed.URL, ""); v.sonarrTitle != twin {
+			t.Errorf("a key-only result's twin %q, want %q", v.sonarrTitle, twin)
+		}
+		if v := set.lookup(upstreamNyaa, hash, "", ""); !v.matched || v.sonarrTitle != "" {
+			t.Errorf("a hash-only result (matched %v, twin %q), want matched, no twin: the hash's other holder vetoes", v.matched, v.sonarrTitle)
+		}
+	})
+}
+
 // TestTheReadersUpFrontRefusalsCostNoCall: text over episode.MaxNameLen bytes
 // is refused with no reader call on every checked path (the titles
 // seadex-scout writes, a tracker title search keeps, a harvested title), as
@@ -803,10 +891,10 @@ func TestTheReadersUpFrontRefusalsCostNoCall(t *testing.T) {
 		special, twin := twinTorrent(), twinInfo(0)
 		twin.SeriesTitle = "Code Geass " + long
 		c = newTitleCheck(t.Context(), noTime)
-		_, _, _, o = twinFor(c, &special, &twin)
-		refusedFree(t, "a twin", o, c)
+		cand, _, _, _ := twinCandidate(&special, &twin)
+		refusedFree(t, "a twin", cand.verdict(c), c)
 		c = newTitleCheck(t.Context(), noTime)
-		if got := c.swapTitle(&tor, &series); got != "" || c.reads+c.skipped != 0 {
+		if got := swapTitle(c, &tor, &series); got != "" || c.reads+c.skipped != 0 {
 			t.Errorf("swapTitle = %d bytes after %d reads asked, want none after none", len(got), c.reads+c.skipped)
 		}
 		// A refused rune costs no call either, the show title's keys included.

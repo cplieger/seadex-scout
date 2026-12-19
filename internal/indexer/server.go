@@ -348,6 +348,8 @@ func (ix *Indexer) serveQuery(w http.ResponseWriter, r *http.Request, q url.Valu
 		"catalogue", stats.catalogue,
 		"placeholder", stats.placeholder,
 		"identity_conflicts", stats.identityConflicts,
+		"title_reads_skipped", stats.readsSkipped,
+		"title_reads_interrupted", stats.readsInterrupted,
 		"returned", rendered)
 }
 

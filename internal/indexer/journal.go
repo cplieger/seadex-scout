@@ -506,10 +506,7 @@ func twinVote(c *titleCheck, holders []curatedRef, infoFor EntryInfoFunc) titleV
 	for _, ref := range holders {
 		info := infoFor(ref.entry.AniListID)
 		cand, _, _, _ := twinCandidate(ref.torrent, &info)
-		twin.add(cand.title)
-		if !cand.ready {
-			twin.add("")
-		}
+		twin.addCandidate(&cand)
 		if twin.vetoed() {
 			return twin
 		}
