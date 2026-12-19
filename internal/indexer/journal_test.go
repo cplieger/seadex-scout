@@ -1732,21 +1732,31 @@ func TestRebuildUnknownTrackerWithHashSilentlyIgnored(t *testing.T) {
 	}
 }
 
-// TestRebuildKeepsCarriedItemBecomingUnresolvable pins carryJournal's stored-render
-// fallback for a still-curated item that can no longer render: a journaled torrent
-// whose current SeaDex record has lost its files and release group synthesizes no
-// title, so the carried item keeps its STORED render rather than being dropped. A
-// drop would be permanent, since the never-pruned publication log stops growJournal
-// re-admitting the release once the upstream record is corrected. Nothing is counted
-// as journal_dropped, and nothing as an AB passkey skip either.
-func TestRebuildKeepsCarriedItemBecomingUnresolvable(t *testing.T) {
+// approvedThisPass stamps items with the current title policy, as a pass's
+// render does for each item it serves, so applyTitles judges them.
+func approvedThisPass(items []journalItem) []journalItem {
+	for i := range items {
+		items[i].TitlePolicy = titlePolicyVersion
+	}
+	return items
+}
+
+// TestRebuildWithholdsCarriedItemBecomingUnresolvable pins carryJournal's
+// withholding of a still-curated item that can no longer render: a journaled
+// torrent whose current SeaDex record has lost its files and release group
+// synthesizes no title, so the carried item is kept in the snapshot with its
+// stored render and withheld from the wire, rather than dropped. A drop would be
+// permanent, since the never-pruned publication log stops growJournal
+// re-admitting the release once the upstream record is corrected. Nothing is
+// counted as journal_dropped, and nothing as an AB passkey skip either.
+func TestRebuildWithholdsCarriedItemBecomingUnresolvable(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "feed.json")
 	first := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
 	writeSnapshotFile(t, path, &snapshot{
 		Owners:    owns(keyed("nyaa:42", true)),
 		Published: map[string]bool{"nyaa:42": true},
 		NyaaFeed: []journalItem{
-			{Title: "Show - S01 (1080p) [G]", GUID: "https://nyaa.si/view/42", DownloadURL: "https://nyaa.si/download/42.torrent", PubDate: first, Key: "nyaa:42", AniListID: 7, FirstSeen: first},
+			{Title: "Show - S01 (1080p) [G]", GUID: "https://nyaa.si/view/42", DownloadURL: "https://nyaa.si/download/42.torrent", PubDate: first, Key: "nyaa:42", AniListID: 7, FirstSeen: first, TitlePolicy: titlePolicyVersion},
 		},
 	})
 	entries := []seadex.Entry{{
@@ -1761,8 +1771,8 @@ func TestRebuildKeepsCarriedItemBecomingUnresolvable(t *testing.T) {
 	if len(snap.NyaaFeed) != 1 {
 		t.Fatalf("nyaa feed = %+v, want the carried item kept on its stored render", snap.NyaaFeed)
 	}
-	if got := snap.NyaaFeed[0].Title; got != "Show - S01 (1080p) [G]" {
-		t.Errorf("carried title = %q, want the STORED render preserved", got)
+	if got := snap.NyaaFeed[0]; got.Title != "Show - S01 (1080p) [G]" || got.TitlePolicy != 0 {
+		t.Errorf("carried item = (%q, policy %d), want the STORED render kept, withheld", got.Title, got.TitlePolicy)
 	}
 	if !snap.Published["nyaa:42"] {
 		t.Errorf("publication log lost the carried identity: %v", snap.Published)
@@ -1771,7 +1781,7 @@ func TestRebuildKeepsCarriedItemBecomingUnresolvable(t *testing.T) {
 		t.Errorf("journal_dropped = %q (found=%v), want 0; log:\n%s", got, ok, strings.Join(rec.Messages(), "\n"))
 	}
 	// The carry-path twin of skipped_unresolvable, and the only signal above Debug
-	// that a systematic upstream data change has frozen every carried render.
+	// that a systematic upstream data change withholds every carried item.
 	if got, ok := rec.AttrValue("indexer feed snapshot written", "journal_stored_unrenderable"); !ok || got != "1" {
 		t.Errorf("journal_stored_unrenderable = %q (found=%v), want 1; log:\n%s", got, ok, strings.Join(rec.Messages(), "\n"))
 	}
@@ -2133,7 +2143,7 @@ func TestApplyTitlesSkipsEmptyCachedTitle(t *testing.T) {
 		{Title: "Synth C", Key: "nyaa:3"},
 	}
 	judged := map[string]packCensus{"nyaa:1": {}, "nyaa:2": {}, "nyaa:3": {}}
-	applyTitles(items, map[string]string{"nyaa:1": "", "nyaa:2": "Harvested B"}, titleAudit{census: judged, check: testCheck(t)})
+	applyTitles(approvedThisPass(items), map[string]string{"nyaa:1": "", "nyaa:2": "Harvested B"}, titleAudit{census: judged, check: testCheck(t)})
 	if items[0].Title != "Synth A" {
 		t.Errorf("empty cached title overwrote the synthesized title: %q, want %q", items[0].Title, "Synth A")
 	}
@@ -2330,7 +2340,7 @@ func TestApplyTitlesReportsPackDisagreementOnce(t *testing.T) {
 		"nyaa:3": factsCensus(fileFacts{Grade: packEvidencePack}),
 		"nyaa:4": factsCensus(fileFacts{Grade: packEvidenceSingle, First: 1, Last: 1}),
 	}
-	applyTitles(items, titles, titleAudit{census: census, check: testCheck(t), report: w.packDisagreementReporter()})
+	applyTitles(approvedThisPass(items), titles, titleAudit{census: census, check: testCheck(t), report: w.packDisagreementReporter()})
 
 	const msg = "indexer feed title and file list disagree about a season pack"
 	if got := rec.CountLevel(slog.LevelWarn, msg); got != 1 {
@@ -2411,7 +2421,7 @@ func TestApplyTitlesAgreesWithRecordedEpisodeRangeTitles(t *testing.T) {
 	}
 	want := maps.Clone(titles)
 	items := []journalItem{{Title: "Synth 1", Key: "nyaa:2076059"}, {Title: "Synth 2", Key: "nyaa:1809834"}}
-	applyTitles(items, titles, titleAudit{census: censusOver(cur, entryInfoFunc(nil)), check: testCheck(t), report: w.packDisagreementReporter()})
+	applyTitles(approvedThisPass(items), titles, titleAudit{census: censusOver(cur, entryInfoFunc(nil)), check: testCheck(t), report: w.packDisagreementReporter()})
 
 	for i := range items {
 		if got := items[i].Title; got != want[items[i].Key] {
@@ -2442,7 +2452,7 @@ func TestPackDisagreementWarnsOncePerKey(t *testing.T) {
 			items = append(items, journalItem{Title: "Synth", Key: k})
 			titles[k] = "Show - S01E01 [1080p]"
 		}
-		applyTitles(items, titles, titleAudit{census: census, check: testCheck(t), report: w.packDisagreementReporter()})
+		applyTitles(approvedThisPass(items), titles, titleAudit{census: census, check: testCheck(t), report: w.packDisagreementReporter()})
 	}
 
 	rebuild("nyaa:1")
@@ -2548,7 +2558,7 @@ func TestApplyTitlesAuditSilentWithoutCensus(t *testing.T) {
 		{Title: "Other S01E01", Key: "nyaa:2"},
 	}
 	titles := map[string]string{"nyaa:1": "Show - S01", "nyaa:2": "some unparseable name"}
-	applyTitles(items, titles, titleAudit{
+	applyTitles(approvedThisPass(items), titles, titleAudit{
 		// nyaa:1 absent, nyaa:2's title says nothing about packs.
 		census: map[string]packCensus{"nyaa:2": factsCensus(fileFacts{Grade: packEvidencePack})},
 		check:  testCheck(t),
@@ -2658,7 +2668,7 @@ func TestCensusOfFoldsHolders(t *testing.T) {
 		"nyaa:5":  {files: fileFacts{Grade: packEvidencePack, Revision: v2}},
 		"nyaa:6":  {files: pack, disputed: true},
 		"nyaa:7":  {files: single7},
-		"nyaa:8":  {files: single7, disputed: true},
+		"nyaa:8":  {files: single7},
 		"nyaa:9":  {files: pack, disputed: true},
 		"nyaa:10": {files: fileFacts{Grade: packEvidenceSingle, First: 5, Last: 5, Revision: v2}, disputed: true},
 		"nyaa:11": {files: fileFacts{Grade: packEvidencePack, Revision: v2}, disputed: true},
@@ -2667,13 +2677,18 @@ func TestCensusOfFoldsHolders(t *testing.T) {
 	}
 	for key, want := range want {
 		g := got[key]
-		// An absolute reading states no season, so only the file facts and
-		// the hashes can veto its basis.
+		// An absolute reading states no season, so only the file facts can
+		// veto its basis; two payloads veto every edit apart (twoPayloads).
 		b := g.basis(&lineRead{kind: placeAbsolute})
 		files := b.Files
 		files.Coverage = ""
 		if files != want.files || g.vetoes(&b) != want.disputed {
 			t.Errorf("census[%s]: basis files %+v, vetoed %v; want %+v, %v", key, files, g.vetoes(&b), want.files, want.disputed)
+		}
+	}
+	for key, g := range got {
+		if g.twoPayloads() != (key == "nyaa:8") {
+			t.Errorf("census[%s] names two payloads %v, want it only for nyaa:8", key, g.twoPayloads())
 		}
 	}
 	for _, key := range []string{"nyaa:3", "nyaa:9"} {
@@ -2723,7 +2738,7 @@ func TestApplyTitlesCorrectsProvablyWrongSeasonClaim(t *testing.T) {
 		"nyaa:1": "Show - S01 [1080p][x265]-GRP",
 		"nyaa:2": "Show Season 2",
 	}
-	applyTitles(items, titles, titleAudit{census: censusOver(cur, entryInfoFunc(nil)), check: testCheck(t), report: w.packDisagreementReporter()})
+	applyTitles(approvedThisPass(items), titles, titleAudit{census: censusOver(cur, entryInfoFunc(nil)), check: testCheck(t), report: w.packDisagreementReporter()})
 
 	if got, want := items[0].Title, "Show - S01E07 [1080p][x265]-GRP"; got != want {
 		t.Errorf("served title = %q, want the season token corrected in place %q", got, want)
@@ -2808,7 +2823,7 @@ func TestApplyTitlesLeavesUnknownCensusEvidenceAlone(t *testing.T) {
 		{Title: "Synth 2", Key: "nyaa:2"},
 	}
 	titles := map[string]string{"nyaa:1": "Show - S01", "nyaa:2": "Show - S01"}
-	applyTitles(items, titles, titleAudit{census: censusOver(cur, entryInfoFunc(nil)), check: testCheck(t), report: w.packDisagreementReporter()})
+	applyTitles(approvedThisPass(items), titles, titleAudit{census: censusOver(cur, entryInfoFunc(nil)), check: testCheck(t), report: w.packDisagreementReporter()})
 
 	for i := range items {
 		if want := titles[items[i].Key]; items[i].Title != want {
@@ -2851,7 +2866,7 @@ func TestApplyTitlesServesSeparatedEpisodeFormsVerbatim(t *testing.T) {
 		items = append(items, journalItem{Title: "Synth", Key: key})
 		census[key] = factsCensus(fileFacts{Grade: packEvidenceSingle, First: 2, Last: 2})
 	}
-	applyTitles(items, titles, titleAudit{census: census, check: testCheck(t), report: w.packDisagreementReporter()})
+	applyTitles(approvedThisPass(items), titles, titleAudit{census: census, check: testCheck(t), report: w.packDisagreementReporter()})
 	for i := range items {
 		if got := items[i].Title; got != want[items[i].Key] {
 			t.Errorf("served title for %s = %q, want %q", items[i].Key, got, want[items[i].Key])

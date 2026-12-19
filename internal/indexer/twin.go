@@ -38,21 +38,26 @@ func isTwinGUID(guid string) bool { return strings.HasSuffix(guid, "#"+twinFragm
 // (https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Parser/Parser.cs#L175).
 const maxTwinEpisode = 999
 
-// twinFor is the release's Sonarr item title and its run: SeriesTitle with
-// the run's SxxEaa or SxxEaa-Ebb token, which Sonarr parses as exactly
-// first..last (its multi-episode regexes take the first and last capture,
+// twinFor is the release's Sonarr item title and its run, with its check's
+// outcome: SeriesTitle with the run's SxxEaa or SxxEaa-Ebb token, which
+// Sonarr parses as exactly first..last (its multi-episode regexes take the
+// first and last capture,
 // https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Parser/Parser.cs#L1048-L1057).
-// It is empty when the mapping states no run t can carry, which takes no
-// read, and when its check does not approve it: a refused twin is no twin,
-// and neither is one whose check did not finish. Without a stated token there
-// is no Sonarr item: a series title alone names no episode, and Sonarr would
-// read it as a whole-series pack.
-func twinFor(c *titleCheck, t *seadex.Torrent, info *EntryInfo) (title string, first, last int) {
+// The title is "" and the outcome titleRefused when the mapping states no run
+// t can carry, which takes no read, and when its check refuses it: a refused
+// twin is no twin. When the check did not finish, the title is the
+// candidate no check approved and the outcome titleDeferred. Without a
+// stated token there is no Sonarr item: a series title alone names no
+// episode, and Sonarr would read it as a whole-series pack.
+func twinFor(c *titleCheck, t *seadex.Torrent, info *EntryInfo) (title string, first, last int, o titleOutcome) {
 	cand, first, last, ok := twinCandidate(t, info)
-	if !ok || cand.check(c) != titleOK {
-		return "", 0, 0
+	if !ok {
+		return "", 0, 0, titleRefused
 	}
-	return cand.title, first, last
+	if o = cand.check(c); o == titleRefused {
+		return "", 0, 0, o
+	}
+	return cand.title, first, last, o
 }
 
 // twinCandidate is twinFor's title for t, built with no read, with its run
@@ -149,9 +154,10 @@ func searchTwin(orig *item, title string) item {
 // the search title: every holder must name the same title. A holder with no
 // title on this torrent (abstained) vetoes, because another entry listing the
 // torrent means it holds that entry's content too; two different titles veto.
-// The journal's twin vote can also be unresolved: a holder's check did not
-// finish, so the vote cannot be unanimous this pass (twinVote). The fold is
-// in memory at every site, so a contested title can never read as agreement.
+// A twin vote can also be unresolved: a holder's twin is undecided (addUndecided),
+// so the vote cannot be unanimous this pass, though a veto still settles it.
+// The fold is in memory at every site, so a contested title can never read as
+// agreement.
 type titleVote struct {
 	title      string
 	conflict   bool
@@ -174,9 +180,20 @@ func (v *titleVote) add(title string) {
 	}
 }
 
+// addUndecided is a holder whose twin is undecided: its check did not
+// finish, or no check of this build decided it (ownedRelease.TwinUndecided).
+// Its candidate, when known, still vetoes a different one.
+func (v *titleVote) addUndecided(candidate string) {
+	if candidate != "" {
+		v.add(candidate)
+	}
+	v.unresolved = true
+}
+
 func (v *titleVote) merge(other titleVote) {
 	v.abstained = v.abstained || other.abstained
 	v.conflict = v.conflict || other.conflict
+	v.unresolved = v.unresolved || other.unresolved
 	if other.title == "" {
 		return
 	}

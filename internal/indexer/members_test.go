@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
@@ -249,6 +250,49 @@ func TestProjectCurationFoldsTheTwinTitlePerSignal(t *testing.T) {
 	}
 }
 
+// TestProjectCurationKeepsAnUndecidedTwinUnresolved pins the search fold over
+// an owner whose twin check did not finish, by the journal's vote rules: it
+// is unresolved beside an agreeing owner or alone, and a different
+// candidate or an owner with none still vetoes it. Driven through
+// ownershipOf under a read budget that lets only the first owner's check
+// finish; both signals of one release fold the same owners.
+func TestProjectCurationKeepsAnUndecidedTwinUnresolved(t *testing.T) {
+	const key = "nyaa:42"
+	hash := strings.Repeat("a", 40)
+	torrent := seadex.Torrent{
+		Tracker: "Nyaa", URL: "https://nyaa.si/view/42", InfoHash: hash, ReleaseGroup: "G",
+		Files: []seadex.File{{Length: 1, Name: "Minami-ke Special (1080p) [G].mkv"}},
+	}
+	tests := map[string]struct {
+		episodes map[int]int
+		owners   []int
+		reads    int
+		want     titleOutcome
+	}{
+		"beside an owner that agrees": {episodes: map[int]int{10: 2, 20: 2}, owners: []int{10, 20}, reads: 1, want: titleDeferred},
+		"its only owner":              {episodes: map[int]int{20: 2}, owners: []int{20}, reads: 0, want: titleDeferred},
+		"beside another candidate":    {episodes: map[int]int{10: 2, 20: 3}, owners: []int{10, 20}, reads: 1, want: titleRefused},
+		"beside an owner with none":   {episodes: map[int]int{20: 2}, owners: []int{10, 20}, reads: 0, want: titleRefused},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			entries := make([]seadex.Entry, 0, len(tc.owners))
+			for _, id := range tc.owners {
+				entries = append(entries, seadex.Entry{AniListID: id, Torrents: []seadex.Torrent{torrent}})
+			}
+			c := newTitleCheck(t.Context(), readBudget{reads: tc.reads, within: time.Hour})
+			set := projectCuration(ownershipOf(c, entries, func(alID int) EntryInfo {
+				return EntryInfo{Title: "Minami-ke Special", Kind: KindMovie, TwinEpisodes: []int{tc.episodes[alID]}, SeriesTitle: "Minami-ke"}
+			}))
+			for signal, sig := range map[string]curatedSignal{"byKey": set.byKey[key], "byHash": set.byHash[hash]} {
+				if title, got := sig.twin.settle(); got != tc.want || title != "" {
+					t.Errorf("%s twin = (%q, %v), want (\"\", %v)", signal, title, got, tc.want)
+				}
+			}
+		})
+	}
+}
+
 // TestProjectCurationOwnsASharedTwinByTheLowestEntry pins the catalogue owner
 // of a twin several entries agree on: the lowest AniList id, whatever order
 // the owner map ranges in, so the rendered entry link is stable across reloads.
@@ -308,7 +352,7 @@ func TestBuildSnapshotNeverShrinksThePublicationLog(t *testing.T) {
 func TestSnapshotRoundTripsThroughTheBoundedDecoder(t *testing.T) {
 	in := snapshot{
 		Version:   currentFeedVersion,
-		Owners:    mergeOwners(ownsBy(7, hashed("nyaa:7", strings.Repeat("b", 40), true))),
+		Owners:    mergeOwners(ownsBy(7, stampedOwner(hashed("nyaa:7", strings.Repeat("b", 40), true)))),
 		Published: publishedSignals("nyaa:7"),
 		Titles:    map[string]string{"nyaa:7": "Show - S01"},
 	}

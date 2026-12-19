@@ -205,6 +205,18 @@ func TestTwinVote(t *testing.T) {
 	if d.resolve() != "" {
 		t.Errorf("merge of an abstention resolve() = %q, want a veto", d.resolve())
 	}
+	// An undecided holder stays unresolved across a merge, as lookup merges
+	// an item's signals; a veto merged beside it still settles the vote.
+	var undecided, merged titleVote
+	undecided.addUndecided("Series S00E02 [G]")
+	merged.merge(undecided)
+	if title, o := merged.settle(); title != "" || o != titleDeferred {
+		t.Errorf("merge of an undecided holder settle() = (%q, %v), want unresolved", title, o)
+	}
+	merged.merge(abstain)
+	if _, o := merged.settle(); o != titleRefused {
+		t.Errorf("merge of a veto beside an undecided holder settle() = %v, want refused", o)
+	}
 }
 
 // TestTwinTokenSpellsTheRunAsTheReportDoes pins one spelling for a run across

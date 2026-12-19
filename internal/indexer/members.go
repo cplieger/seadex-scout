@@ -74,9 +74,10 @@ type ownedRelease struct {
 	Key  string `json:"key,omitempty"`
 	Hash string `json:"hash,omitempty"`
 	// SonarrTitle is the title of the release's Sonarr item THIS owner gives
-	// it (twinTitle), "" when the owner gives it none. At rest for the same
-	// reason TvdbID is: the search render reads it here. Re-derived every
-	// pass, so nothing accumulates.
+	// it (twinFor), "" when the owner gives it none. While TwinUndecided it is
+	// only the owner's candidate, which no check approved, read by the fold
+	// for agreement alone. At rest for the same reason TvdbID is: the search
+	// render reads it here. Re-derived every pass, so nothing accumulates.
 	SonarrTitle string `json:"sonarr_title,omitempty"`
 	// Title is the title the search render serves in place of a tracker title
 	// Sonarr cannot place (titleCheck.swapTitle), "" when THIS owner has none to give.
@@ -96,9 +97,10 @@ type ownedRelease struct {
 	// render's carrier and has to be at rest: the server is a pure snapshot reader
 	// with no mapping access. Re-derived every pass, so nothing accumulates.
 	TvdbID int `json:"tvdb_id,omitempty"`
-	// TitlePolicy is the title policy version (titlePolicyVersion) that
-	// approved Title and SonarrTitle. A record under another version, or under
-	// none (an older build's), has both cleared at load (dropUnapprovedTitles).
+	// TitlePolicy is the title policy version (titlePolicyVersion) whose
+	// checks decided Title and the twin. A record under another version, or
+	// under none (an older build's), loads with no title and an undecided twin
+	// (dropUnapprovedTitles).
 	TitlePolicy int  `json:"title_policy,omitempty"`
 	IsBest      bool `json:"best,omitempty"`
 	// NonFilm is whether the owning entry is not a film; only then may a
@@ -106,6 +108,13 @@ type ownedRelease struct {
 	// polarity is the fail-safe one: a record written without the field reads
 	// as a film. Re-derived every pass, so nothing accumulates.
 	NonFilm bool `json:"non_film,omitempty"`
+	// TwinUndecided is whether this owner's twin is undecided: its check did
+	// not finish on the pass that wrote the record, or no check of this build
+	// decided it (dropUnapprovedTitles). The owner then leaves the twin vote
+	// unresolved (titleVote.addUndecided), and a Sonarr search is offered
+	// neither the twin nor the original in its place until a pass decides it
+	// (twinsFor). Re-derived every pass, so nothing accumulates.
+	TwinUndecided bool `json:"twin_undecided,omitempty"`
 }
 
 // dropUnservableTwin clears the catalogue fields of a persisted record that
@@ -126,15 +135,16 @@ func (r *ownedRelease) clearTwinSet() {
 	r.TwinSeries, r.URL, r.Size, r.TwinFirst, r.TwinLast = "", "", 0, 0, 0
 }
 
-// dropUnapprovedTitles clears the app-written titles of a persisted record the
-// current title checks did not approve (TitlePolicy), with the catalogue
-// fields beside its SonarrTitle, so a search does not serve them; the next
-// pass writes them again.
+// dropUnapprovedTitles reads a persisted record the current title checks did
+// not decide (TitlePolicy) as one with no swap title and an undecided twin,
+// with no candidate and no catalogue fields: a search serves the tracker
+// title and offers Sonarr neither the twin nor the original, until the next
+// pass decides them.
 func (r *ownedRelease) dropUnapprovedTitles() {
 	if r.TitlePolicy == titlePolicyVersion {
 		return
 	}
-	r.Title, r.SonarrTitle = "", ""
+	r.Title, r.SonarrTitle, r.TwinUndecided = "", "", true
 	r.clearTwinSet()
 }
 
@@ -209,12 +219,18 @@ func ownerAniListID(owner string) int {
 // verdict for one identity signal: best-wins on the vote and on not being a
 // film, holders-agree on the tvdb id and unanimity on the Sonarr item and search titles,
 // through the same folds the RSS render uses (tvdbVote, titleVote), so the two
-// render paths cannot disagree about a contested id or title.
+// render paths cannot disagree about a contested id or title. An owner whose
+// twin is undecided leaves the twin vote unresolved, as an unfinished check
+// does in the journal's twin vote (twinVote).
 func foldOwnerIntoSignal(acc curatedSignal, r *ownedRelease) curatedSignal {
 	acc.isBest = acc.isBest || r.IsBest
 	acc.nonFilm = acc.nonFilm || r.NonFilm
 	acc.vote.add(r.TvdbID)
-	acc.twin.add(r.SonarrTitle)
+	if r.TwinUndecided {
+		acc.twin.addUndecided(r.SonarrTitle)
+	} else {
+		acc.twin.add(r.SonarrTitle)
+	}
 	acc.title.add(r.Title)
 	return acc
 }

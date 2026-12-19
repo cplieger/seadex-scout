@@ -101,18 +101,19 @@ func (m *curationMatch) accept(sig curatedSignal, ok bool) bool {
 
 // curationVerdict is lookup's answer for one search result: whether the release
 // is curated at all, whether it is the best one, whether it was rejected by an
-// identity CONTRADICTION rather than by not being curated, whether any holder is
-// not a film, and the three facts every holder of every accepted signal agrees
-// on - the TVDB id (0 when none supplied one or they disagreed), the Sonarr
-// item title and the search title ("" likewise).
+// identity CONTRADICTION rather than by not being curated, whether Sonarr may
+// be offered its original (sonarrOriginal: a holder is not a film, and the
+// holders decided its twin), and the three facts every holder of every
+// accepted signal agrees on - the TVDB id (0 when none supplied one or they
+// disagreed), the Sonarr item title and the search title ("" likewise).
 type curationVerdict struct {
-	sonarrTitle string
-	title       string
-	tvdbID      int
-	isBest      bool
-	nonFilm     bool
-	matched     bool
-	conflict    bool
+	sonarrTitle    string
+	title          string
+	tvdbID         int
+	isBest         bool
+	sonarrOriginal bool
+	matched        bool
+	conflict       bool
 }
 
 // lookup reports whether a release (by its info hash and page URLs) is SeaDex-
@@ -150,9 +151,12 @@ func (c *curation) lookup(scope, hash, infoURL, guid string) curationVerdict {
 	if !c.acceptsObservedPair(curatedHash, key) {
 		return curationVerdict{conflict: match.matched}
 	}
+	// A twin the holders did not decide decides the Sonarr routing too: the
+	// original is not offered in its place.
+	twin, twinO := match.twin.settle()
 	return curationVerdict{
-		isBest: match.isBest, matched: match.matched, nonFilm: match.nonFilm,
-		tvdbID: match.vote.resolve(), sonarrTitle: match.twin.resolve(), title: match.title.resolve(),
+		isBest: match.isBest, matched: match.matched, sonarrOriginal: match.nonFilm && twinO != titleDeferred,
+		tvdbID: match.vote.resolve(), sonarrTitle: twin, title: match.title.resolve(),
 	}
 }
 
@@ -671,7 +675,7 @@ func (m *marking) mark(r *item) {
 		return
 	}
 	m.seen[id] = struct{}{}
-	original, twin := m.class.twinsFor(verdict.sonarrTitle != "", verdict.nonFilm)
+	original, twin := m.class.twinsFor(verdict.sonarrTitle != "", verdict.sonarrOriginal)
 	if original {
 		it.Title = m.c.searchResultTitle(it.Title, verdict.title, m.class)
 		m.out = append(m.out, it)
@@ -872,9 +876,11 @@ func requesterOf(q url.Values) requester {
 
 // twinsFor reports which of a release's two items this requester is served,
 // given whether it has a twin and whether its original is offered to Sonarr at
-// all (a film's is not). Radarr never gets a twin. Sonarr gets the twin in
-// place of the original, and never a film's own title: Sonarr can attribute
-// one only by guessing an episode from it, one part of a multi-part special
+// all: a film's is not, nor one whose twin its holders did not decide, since
+// the twin may number the episode differently. Radarr never gets a twin.
+// Sonarr gets the twin in place of the original, and never a film's own
+// title: Sonarr can attribute one only by guessing an episode from it, one
+// part of a multi-part special
 // (https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Parser/ParsingService.cs#L259).
 func (r requester) twinsFor(hasTwin, sonarrOriginal bool) (original, twin bool) {
 	switch r {

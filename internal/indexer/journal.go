@@ -28,8 +28,9 @@ type journalItem struct {
 	item
 	AniListID int `json:"AniListID,omitempty"`
 	// TitlePolicy is the title policy version (titlePolicyVersion) whose checks
-	// approved the item's titles on the last pass, 0 when they did not: an item
-	// an older build wrote, or one a pass withheld (settleItem,
+	// approved the item's titles on the last pass that rendered it (a
+	// de-curated item keeps its last render's stamp), 0 when they did not: an
+	// item an older build wrote, or one a pass withheld (settleItem,
 	// withholdUnrenderable). The reader serves only an item stamped with the
 	// current version (approvedItems); the writer keeps the others for their
 	// GUID and FirstSeen until a render approves them again or they age out.
@@ -72,12 +73,8 @@ type journalPass struct {
 	infoFor EntryInfoFunc
 	// nonAired is the pass's FeedInfo.nonAiredOrder, never nil.
 	nonAired func(tvdbID int) bool
-	// titles is the harvested-title cache as the pass loaded it: an item with
-	// a cached title is served the audit's decision (applyTitles), not its
-	// render's title.
-	titles map[string]string
-	js     *journalStats
-	now    time.Time
+	js       *journalStats
+	now      time.Time
 }
 
 // journalKey returns a torrent's journal identity - its tracker key
@@ -410,7 +407,7 @@ func twinVote(c *titleCheck, holders []curatedRef, infoFor EntryInfoFunc) titleV
 			twin.add("")
 			return twin
 		case titleDeferred:
-			twin.unresolved = true
+			twin.addUndecided(cand.title)
 		}
 	}
 	return twin
@@ -503,21 +500,25 @@ type journalStats struct {
 	// the release then.
 	held int
 	// deferred counts the new releases left unpublished, and unseen, because
-	// their title check did not finish: the next pass decides them.
+	// their title check or twin vote did not finish: the next pass decides
+	// them.
 	deferred int
 	// readsSkipped and readsInterrupted are the pass's reader calls its read
 	// budgets left unmade and those the reader's time budget or the context
 	// cut (titleCheck).
 	readsSkipped, readsInterrupted int
 	// storedDecurated counts the items kept on their stored render because the
-	// torrent has left SeaDex's curation set - the state this app's runbook
-	// calls an expected steady state for up to feedJournalMaxAge, and the one
-	// number an operator diagnosing "the feed lists it, the site does not" needs.
+	// torrent has left SeaDex's curation set, each served only if the last
+	// pass that rendered it approved it (its stamp) - the state this app's
+	// runbook calls an expected steady state for up to feedJournalMaxAge, and
+	// the one number an operator diagnosing "the feed lists it, the site does
+	// not" needs.
 	storedDecurated int
-	// storedUnrenderable counts the items kept on their stored render while
-	// STILL curated, because every current occurrence failed to render. It is the
-	// carry-path twin of unresolvable: without it a systematic upstream data
-	// change freezes every carried render with no signal above Debug.
+	// storedUnrenderable counts the STILL curated items withheld because no
+	// current occurrence renders (an AnimeBytes one for want of a passkey
+	// included); one whose every title is refused is not counted here. It is
+	// the carry-path twin of unresolvable: without it a systematic upstream
+	// data change withholds every carried item with no signal above Debug.
 	storedUnrenderable int
 }
 
@@ -889,14 +890,15 @@ func (p *journalPass) newJournalItem(key string) (journalItem, bool) {
 // pass's audit decides it (titleAudit.served). An item the audit does not
 // judge keeps its title: a de-curated one, which the audit holds no census
 // for, and one whose audit did not finish, which keeps the title its render
-// approved this pass. It sets titles only, never whether an item is served,
-// so an item this pass withholds stays withheld. The cache holds the raw
-// title only, so every decision starts from what the tracker wrote. GUIDs
-// never change with the title, so a new title cannot re-trigger a grab.
+// approved this pass. An item this pass withholds (TitlePolicy 0) is not
+// judged at all: no read is spent on it and nothing is reported for it, and
+// it stays withheld. The cache holds the raw title only, so every decision
+// starts from what the tracker wrote. GUIDs never change with the title, so
+// a new title cannot re-trigger a grab.
 func applyTitles(items []journalItem, titles map[string]string, audit titleAudit) {
 	for i := range items {
 		raw := titles[items[i].Key]
-		if raw == "" {
+		if raw == "" || items[i].TitlePolicy != titlePolicyVersion {
 			continue
 		}
 		if title, judged := audit.served(items[i].Key, raw); judged {
@@ -969,13 +971,11 @@ type packCensus struct {
 // vetoes every edit.
 func (c *packCensus) twoPayloads() bool { return c.hashes > 1 }
 
-// vetoes reports whether the census contradicts an edit resting on b: its
-// identity names two payloads, a holder contradicts b, or two readable
-// coverages differ, b's own first (a coverage one side cannot read abstains).
+// vetoes reports whether the holders contradict an edit resting on b: a
+// holder contradicts b, or two readable coverages differ, b's own first (a
+// coverage one side cannot read abstains). Two payloads veto every edit
+// before any basis is taken (titleAudit.served).
 func (c *packCensus) vetoes(b *titleBasis) bool {
-	if c.twoPayloads() {
-		return true
-	}
 	coverage := b.Files.Coverage
 	for i := range c.holders {
 		h := &c.holders[i]
@@ -1093,10 +1093,10 @@ func (b *titleBasis) edit(check *titleCheck, r *titleRead, p *lineRead, raw stri
 		return raw, false, titleOK
 	}
 	e, ok := editOf(r, ed.w, ed.start, ed.end)
-	if !ok {
+	if !ok || !wireReady(ed.title, rev) {
 		return raw, false, titleRefused
 	}
-	if o = check.approved(ed.title, &e, rev); o != titleOK {
+	if o = check.approved(ed.title, &e); o != titleOK {
 		return raw, false, o
 	}
 	return ed.title, corrected, o

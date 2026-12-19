@@ -75,7 +75,8 @@ const (
 )
 
 // validPersistedItem reports whether one feed item respects the shared persisted-item
-// limits: every string field under maxPersistedFieldBytes, the category list under
+// limits: every string field under maxPersistedFieldBytes, the GUID with room for its
+// twin's (twinGUID, which a later pass may add), the category list under
 // maxPersistedCategories, and the non-negative numeric domain both producers guarantee
 // (toItem clamps size/seeders/leechers to >= 0; payload.TotalSize returns 0 on
 // negative/overflowing sums), so a hand-edited or corrupted snapshot with a negative
@@ -84,7 +85,7 @@ func validPersistedItem(it *journalItem) bool {
 	if it.Size < 0 || it.Seeders < 0 || it.Leechers < 0 || it.TvdbID < 0 {
 		return false
 	}
-	for _, f := range []string{it.Title, it.GUID, it.InfoURL, it.DownloadURL, it.InfoHash, it.DownloadVolumeFactor, it.Key, it.SonarrTitle, it.SonarrGUID} {
+	for _, f := range []string{it.Title, twinGUID(it.GUID), it.InfoURL, it.DownloadURL, it.InfoHash, it.DownloadVolumeFactor, it.Key, it.SonarrTitle, it.SonarrGUID} {
 		if len(f) > maxPersistedFieldBytes {
 			return false
 		}
@@ -262,6 +263,11 @@ func decodeOwnedRelease(d *jsonx.Decoder, r *ownedRelease, perMap, entries *int)
 	r.dropUnapprovedTitles()
 	if len(r.Title) > maxPersistedFieldBytes {
 		r.Title = ""
+	}
+	if len(r.SonarrTitle) > maxPersistedFieldBytes {
+		// No pass writes one, so it is not a decision: the twin is undecided.
+		r.SonarrTitle, r.TwinUndecided = "", true
+		r.clearTwinSet()
 	}
 	return nil
 }

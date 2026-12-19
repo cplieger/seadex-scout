@@ -632,9 +632,9 @@ func pendingHarvest(feeds map[string][]journalItem, titles map[string]string, in
 	return groups, index, showTitles
 }
 
-// harvestable reports whether a journal item is due a harvest query: it still
-// serves a synthesized title, carries its journal bookkeeping, and its show
-// has a title source to query with.
+// harvestable reports whether a journal item is due a harvest query: no
+// tracker title is cached for it yet, it carries its journal bookkeeping,
+// and its show has a title source to query with.
 func harvestable(it *journalItem, titles map[string]string, infoFor EntryInfoFunc) bool {
 	// A journal item's Key is established before it can get here - the decode gate
 	// (pruneJournalFeed/validJournalRecord), the carry gate (prepareCarriedItem) and
@@ -783,8 +783,8 @@ func pendingHarvestRefusal(it *item, index, titles map[string]string, groupKeys 
 	return 0
 }
 
-// preferredHarvestTitle picks which of a torrent's alias titles is cached and
-// served for the item's whole journal window.
+// preferredHarvestTitle picks which of a torrent's alias titles is cached for
+// the item's whole journal window, as the audit's input (applyTitles).
 func preferredHarvestTitle(candidates []string, showTitle string) string {
 	if want := titlekey.Normalize(showTitle); want != "" {
 		for _, c := range candidates {

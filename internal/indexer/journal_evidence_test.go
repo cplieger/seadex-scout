@@ -277,13 +277,14 @@ func TestRefusedRefreshWithholdsTheItem(t *testing.T) {
 
 // TestOlderBuildSnapshotServesNothingUnapproved: a snapshot an older build
 // wrote holds no stamps and its edited titles under "titles". This build
-// serves none of its journal items, clears its owners' app-written titles
-// and reads none of the old cache as raw; "harvested_titles" is read.
+// serves none of its journal items, clears its owners' app-written titles,
+// leaves their twins undecided, so Sonarr is offered neither item, and
+// reads none of the old cache as raw; "harvested_titles" is read.
 func TestOlderBuildSnapshotServesNothingUnapproved(t *testing.T) {
 	const doc = `{"version":2,` +
 		`"owners":{"1":[{"key":"nyaa:500","title":"Show S02E05 1080p","sonarr_title":"Show S00E01 1080p",` +
-		`"twin_series":"Show","url":"https://nyaa.si/view/500","size":1,"twin_first":1,"twin_last":1}],` +
-		`"2":[{"key":"nyaa:501","title":"Other S01E01 1080p","title_policy":1}]},` +
+		`"twin_series":"Show","url":"https://nyaa.si/view/500","size":1,"twin_first":1,"twin_last":1,"non_film":true}],` +
+		`"2":[{"key":"nyaa:501","title":"Other S01E01 1080p","title_policy":1,"non_film":true}]},` +
 		`"published":{"nyaa:500":true},` +
 		`"titles":{"nyaa:500":"Show S02E05 1080p","nyaa:501":"old"},"harvested_titles":{"nyaa:501":"Other S01 1080p"},` +
 		`"nyaa_feed":[{"FirstSeen":"2026-12-18T00:00:00Z","Key":"nyaa:500","Title":"Show S02E05 1080p","GUID":"https://nyaa.si/view/500"},` +
@@ -297,11 +298,17 @@ func TestOlderBuildSnapshotServesNothingUnapproved(t *testing.T) {
 		t.Errorf("cache = %v, want only harvested_titles read", got)
 	}
 	old := snap.Owners["1"][0]
-	if old.Title != "" || old.SonarrTitle != "" || old.TwinSeries != "" || old.TwinFirst != 0 {
-		t.Errorf("unstamped owner record = %+v, want its titles and twin set cleared", old)
+	if old.Title != "" || old.SonarrTitle != "" || old.TwinSeries != "" || old.TwinFirst != 0 || !old.TwinUndecided {
+		t.Errorf("unstamped owner record = %+v, want its titles and twin set cleared and its twin undecided", old)
 	}
-	if got := snap.Owners["2"][0].Title; got != "Other S01E01 1080p" {
-		t.Errorf("stamped owner title = %q, want it kept", got)
+	if got := snap.Owners["2"][0]; got.Title != "Other S01E01 1080p" || got.TwinUndecided {
+		t.Errorf("stamped owner record = %+v, want its title kept and its twin decided", got)
+	}
+	set := projectCuration(snap.Owners)
+	for page, original := range map[string]bool{"https://nyaa.si/view/500": false, "https://nyaa.si/view/501": true} {
+		if v := set.lookup(upstreamNyaa, "", page, page); !v.matched || v.sonarrTitle != "" || v.sonarrOriginal != original {
+			t.Errorf("lookup(%s) = %+v, want a match with no twin, Sonarr offered the original %v", page, v, original)
+		}
 	}
 	served := approvedItems(snap.NyaaFeed)
 	if len(served) != 1 || served[0].Key != "nyaa:501" {

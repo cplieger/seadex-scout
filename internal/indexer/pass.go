@@ -84,14 +84,20 @@ func ownershipOf(c *titleCheck, entries []seadex.Entry, infoFor EntryInfoFunc) m
 				TitlePolicy: titlePolicyVersion,
 				NonFilm:     info.Kind != KindMovie,
 			}
-			// A check that did not finish leaves this owner without a twin or a
-			// swap title for the pass, as a refusal does: search then serves the
-			// tracker title, and no twin.
+			// A twin check that did not finish leaves this owner's twin
+			// undecided for the pass, its candidate kept for the fold's
+			// agreement alone: a Sonarr search is then offered neither the twin
+			// nor the original in its place (twinsFor). A swap title whose
+			// check did not finish is left empty, as a refused one is: search
+			// serves the tracker title, which decides no routing.
 			var first, last int
-			r.SonarrTitle, first, last = twinFor(c, t, &info)
-			// Only a special is catalogued: answerSpecial serves season-0
-			// searches, and a positive-season item answers none.
-			if r.SonarrTitle != "" && info.TwinSeason == 0 {
+			var twinO titleOutcome
+			r.SonarrTitle, first, last, twinO = twinFor(c, t, &info)
+			r.TwinUndecided = twinO == titleDeferred
+			// Only a special whose twin this pass approved is catalogued:
+			// answerSpecial serves season-0 searches, and a positive-season item
+			// answers none.
+			if twinO == titleOK && info.TwinSeason == 0 {
 				r.TwinFirst, r.TwinLast = first, last
 				r.TwinSeries, r.URL, r.Size = strings.TrimSpace(info.SeriesTitle), classify.PublishURL(t), payload.TotalSize(t.Files)
 			}
@@ -138,7 +144,7 @@ func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedI
 	} else {
 		pass := &journalPass{
 			w: w, ev: ev, check: journaled, published: prev.published, publish: writes.published,
-			infoFor: infoFor, nonAired: info.nonAiredOrder, titles: prev.titles, js: &js, now: now,
+			infoFor: infoFor, nonAired: info.nonAiredOrder, js: &js, now: now,
 		}
 		// ONE audit value across both feeds, so its onset latch is per PASS.
 		audit := titleAudit{check: journaled, report: w.packDisagreementReporter()}
@@ -146,8 +152,8 @@ func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedI
 		// be reversible.
 		carriedNyaa := pass.carryJournal(prev.nyaaFeed, upstreamNyaa)
 		carriedAB := pass.carryJournal(prev.abFeed, upstreamAB)
-		// newJournalItem returns early for an unconfigured tracker, so an off
-		// tracker's journal shrinks but never grows.
+		// journalIfNew baselines an unconfigured tracker's releases instead of
+		// journaling them, so an off tracker's journal shrinks but never grows.
 		newNyaa, newAB := pass.growJournal(ev.kept)
 		carriedNyaa = append(carriedNyaa, newNyaa...)
 		carriedAB = append(carriedAB, newAB...)

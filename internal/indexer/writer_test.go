@@ -108,7 +108,7 @@ func TestApplyTitlesLeavesTheTwinTitleAlone(t *testing.T) {
 		SonarrTitle: "Code Geass S00E04 1080p [G]", SonarrGUID: "https://nyaa.si/view/2133634#sonarr",
 	}}
 	judged := map[string]packCensus{"nyaa:2133634": {}}
-	applyTitles(items, map[string]string{"nyaa:2133634": "[G] Code Geass Lelouch of the Re;surrection [1080p]"}, titleAudit{census: judged, check: testCheck(t)})
+	applyTitles(approvedThisPass(items), map[string]string{"nyaa:2133634": "[G] Code Geass Lelouch of the Re;surrection [1080p]"}, titleAudit{census: judged, check: testCheck(t)})
 	if items[0].Title != "[G] Code Geass Lelouch of the Re;surrection [1080p]" {
 		t.Errorf("Title = %q, want the harvested title applied", items[0].Title)
 	}

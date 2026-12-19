@@ -15,7 +15,10 @@ func testCheck(t testing.TB) *titleCheck { return newTitleCheck(t.Context(), tes
 
 // twinTitle is the twin title twinFor gives t, "" unless its check approves.
 func twinTitle(c *titleCheck, t *seadex.Torrent, info *EntryInfo) string {
-	title, _, _ := twinFor(c, t, info)
+	title, _, _, o := twinFor(c, t, info)
+	if o != titleOK {
+		return ""
+	}
 	return title
 }
 

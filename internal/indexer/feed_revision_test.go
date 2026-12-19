@@ -150,12 +150,12 @@ func TestApplyTitlesRevisesHarvestedTitleIdempotently(t *testing.T) {
 	items := []journalItem{{Key: "ab:1"}}
 	audit := titleAudit{census: census, check: testCheck(t)}
 	want := "Show S01 [v2] [Blu-ray / MKV / 1080p]"
-	applyTitles(items, titles, audit)
+	applyTitles(approvedThisPass(items), titles, audit)
 	if items[0].Title != want || titles["ab:1"] != raw {
 		t.Fatalf("applyTitles first pass: item %q, cache %q; want item %q and the raw title cached", items[0].Title, titles["ab:1"], want)
 	}
 	again := []journalItem{{Key: "ab:1"}}
-	applyTitles(again, titles, audit)
+	applyTitles(approvedThisPass(again), titles, audit)
 	if again[0].Title != want {
 		t.Errorf("applyTitles second pass = %q, want the unchanged %q", again[0].Title, want)
 	}
@@ -164,12 +164,12 @@ func TestApplyTitlesRevisesHarvestedTitleIdempotently(t *testing.T) {
 	}, entryInfoFunc(nil))
 	mixedTitles := map[string]string{"ab:2": "Show S01 [Blu-ray / MKV / 1080p]"}
 	mixedItems := []journalItem{{Key: "ab:2"}}
-	applyTitles(mixedItems, mixedTitles, titleAudit{census: mixed, check: testCheck(t)})
+	applyTitles(approvedThisPass(mixedItems), mixedTitles, titleAudit{census: mixed, check: testCheck(t)})
 	if mixedItems[0].Title != "Show S01 [v2] [Blu-ray / MKV / 1080p]" {
 		t.Errorf("applyTitles(pack whose one reissued episode is v2) = %q, want the harvested title carrying [v2]", mixedItems[0].Title)
 	}
 	carried := []journalItem{{Key: "ab:1", Title: want}}
-	applyTitles(carried, map[string]string{"ab:1": raw}, titleAudit{})
+	applyTitles(approvedThisPass(carried), map[string]string{"ab:1": raw}, titleAudit{})
 	if carried[0].Title != want {
 		t.Errorf("applyTitles without census evidence = %q, want the title the item carries %q", carried[0].Title, want)
 	}

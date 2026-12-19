@@ -368,30 +368,24 @@ func outcomeOf(r *titleRead, ok bool) titleOutcome {
 	}
 }
 
-// approved is whether title, written to read as e, may be served: it is its
-// own wire text (onWire), it reads revision rev, and both lines read it as
-// e.
-func (c *titleCheck) approved(title string, e *expect, rev release.Revision) titleOutcome {
-	if !wireReady(title, rev) {
-		return titleRefused
-	}
+// approved is whether title, written to read as e, may be served: both
+// lines read it as e. Its caller checks it is ready for the wire
+// (wireReady) first, with no read.
+func (c *titleCheck) approved(title string, e *expect) titleOutcome {
 	r := c.read(title)
 	return outcomeOf(&r, r.placedAs(e))
 }
 
 // approvedBare is whether title, written with no placement after a series
-// title whose keys are keys, may be served: it is its own wire text and it
-// is unplaced.
+// title whose keys are keys, may be served: it is unplaced. Its caller
+// checks it is ready for the wire (wireReady) first, with no read.
 func (c *titleCheck) approvedBare(title string, keys [len(sonarrLines)]string) titleOutcome {
-	if !onWire(title) {
-		return titleRefused
-	}
 	r := c.read(title)
 	return outcomeOf(&r, r.unplaced(keys))
 }
 
-// wireReady reports what approved checks of title with no read: it is its
-// own wire text (onWire) and reads revision rev.
+// wireReady reports what a title must be before any read checks it: its own
+// wire text (onWire), reading revision rev.
 func wireReady(title string, rev release.Revision) bool {
 	return onWire(title) && release.ParseTitleRevision(title).Version == rev.Version
 }
@@ -417,7 +411,7 @@ func (c *titleCheck) headed(show string, w wanted, t *seadex.Torrent) (string, t
 		return "", o
 	}
 	e := headedBy(keys, w, len(show)+1)
-	if o = c.approved(title, &e, rev); o != titleOK {
+	if o = c.approved(title, &e); o != titleOK {
 		return "", o
 	}
 	return title, titleOK
@@ -470,7 +464,7 @@ func rssCandidates(t *seadex.Torrent, meta *EntryInfo) []candidate {
 	}
 	bare := joinWithRevision([]string{show}, t)
 	return append(out, candidate{title: bare, check: func(c *titleCheck) titleOutcome {
-		if !onWire(bare) {
+		if !wireReady(bare, classify.PayloadRevision(t.Files)) {
 			return titleRefused
 		}
 		keys, o := c.showKeys(show)
@@ -511,7 +505,7 @@ func (c *titleCheck) derivedApproved(d *derived, w wanted, t *seadex.Torrent) ti
 	if o := outcomeOf(&orig, ok); o != titleOK {
 		return o
 	}
-	return c.approved(d.title, &e, rev)
+	return c.approved(d.title, &e)
 }
 
 // swapTitle is the title a search may serve for t in place of a tracker
