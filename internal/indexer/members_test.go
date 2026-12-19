@@ -102,13 +102,31 @@ func TestPublicationLogCapRefusesTheWriteAndKeepsThePast(t *testing.T) {
 }
 
 // TestEveryPassReplacesTheOwners: every pass holds the whole catalogue, so the
-// snapshot's owners are the ones it built: the loaded state carries none to
-// merge, and an entry the pass does not list is gone.
+// snapshot's owners are the ones it built: an entry an earlier pass listed and
+// this one does not is gone, and so is the search match it gave.
 func TestEveryPassReplacesTheOwners(t *testing.T) {
-	built := ownsBy(20, keyed("nyaa:9", true))
-	got := buildSnapshot(&feedState{}, &passWrites{owners: built}).Owners
-	if !reflect.DeepEqual(got, built) {
-		t.Errorf("owners = %v, want exactly the pass's %v", got, built)
+	path := filepath.Join(t.TempDir(), "feed.json")
+	seedEmptyFeed(t, path)
+	w := newTestWriter(path, "", false)
+	kept, left := deferralTorrent(), deferralTorrent()
+	left.URL = "https://nyaa.si/view/12"
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	both := []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{kept}}, {AniListID: 2, Torrents: []seadex.Torrent{left}}}
+	rebuildWith(t, w, testReads, start, both, deferralInfo, QuickPass)
+	if owners := readSnapshotFile(t, path).Owners; len(owners) != 2 {
+		t.Fatalf("first pass owners = %v, want entries 1 and 2", owners)
+	}
+	rebuildWith(t, w, testReads, start.Add(time.Hour), both[:1], deferralInfo, QuickPass)
+	owners := readSnapshotFile(t, path).Owners
+	if _, ok := owners[ownerKey(2)]; len(owners) != 1 || ok {
+		t.Fatalf("second pass owners = %v, want entry 1 alone", owners)
+	}
+	set := projectCuration(owners)
+	if v := set.lookup(upstreamNyaa, "", left.URL, left.URL); v.matched {
+		t.Errorf("the entry the pass no longer lists still matches a search: %+v", v)
+	}
+	if v := set.lookup(upstreamNyaa, "", kept.URL, kept.URL); !v.matched {
+		t.Errorf("the listed entry no longer matches a search: %+v", v)
 	}
 }
 
@@ -357,59 +375,94 @@ func TestLookupFoldsEveryHolderOfASignal(t *testing.T) {
 }
 
 // TestCatalogueTwinRowIsTheSameInEveryOrder: a key's catalogue row does not
-// follow the owner map's order. It keeps the info hash any of its records
-// carries and the run, URL and size of the lowest AniList id's record, and a
-// key whose records name two hashes renders no catalogue twin. A row that
-// kept a hashless record's empty hash would miss a holder of the hash under
-// another key, whose different candidate the whole vote vetoes.
+// follow the owner map's order. It takes the run, URL and size of the record
+// that sorts first (the lowest AniList id, then the served fields), and its
+// info hash from every record of the key, one with no catalogue fields or
+// under another series included; a key whose records name two hashes
+// renders no catalogue twin. A row that kept a hashless record's empty hash
+// would miss a holder of the hash under another key, whose different
+// candidate the whole vote vetoes.
 func TestCatalogueTwinRowIsTheSameInEveryOrder(t *testing.T) {
-	hash := strings.Repeat("c", 40)
+	hash, other := strings.Repeat("c", 40), strings.Repeat("d", 40)
 	hashless := ownedRelease{
 		Key: "nyaa:42", SonarrTitle: "Show S00E02 [G]", TwinSeries: "Show", URL: "https://nyaa.si/view/42", Size: 7,
 		TwinFirst: 2, TwinLast: 2, NonFilm: true, IsBest: true, TitlePolicy: titlePolicyVersion,
 	}
 	hashed := hashless
 	hashed.Hash, hashed.URL, hashed.Size = hash, "https://nyaa.si/view/42?dl=1", 9
-	other := hashed
-	other.Hash = strings.Repeat("d", 40)
 	series := seriesQueryKey("Show")
-	for name, tc := range map[string]struct {
-		lower, higher ownedRelease
-		want          catalogueTwin
-	}{
-		"a hashless record below a hashed one": {hashless, hashed, catalogueTwin{key: "nyaa:42", hash: hash, url: hashless.URL, size: 7, alID: 10, first: 2, last: 2}},
-		"a hashed record below a hashless one": {hashed, hashless, catalogueTwin{key: "nyaa:42", hash: hash, url: hashed.URL, size: 9, alID: 10, first: 2, last: 2}},
-		"two hashes":                           {hashed, other, catalogueTwin{key: "nyaa:42", url: hashed.URL, size: 9, alID: 10, first: 2, last: 2, split: true}},
-	} {
-		t.Run(name, func(t *testing.T) {
+	t.Run("the row's source", func(t *testing.T) {
+		same := hashed
+		same.URL = "https://nyaa.si/view/42?dl=0"
+		for name, tc := range map[string]struct {
+			lowerID, higherID int
+			lower, higher     ownedRelease
+			want              catalogueTwin
+		}{
+			"the lower AniList id":         {10, 20, hashless, hashed, catalogueTwin{key: "nyaa:42", url: hashless.URL, size: 7, alID: 10, first: 2, last: 2}},
+			"an id before none":            {20, 0, hashed, hashless, catalogueTwin{key: "nyaa:42", url: hashed.URL, size: 9, alID: 20, first: 2, last: 2}},
+			"one id, the lower served URL": {10, 10, same, hashed, catalogueTwin{key: "nyaa:42", url: same.URL, size: 9, alID: 10, first: 2, last: 2}},
+		} {
 			for _, first := range []bool{true, false} {
 				set := curation{twins: map[string][]catalogueTwin{}}
 				if first {
-					set.addTwin(10, &tc.lower)
-					set.addTwin(20, &tc.higher)
+					set.addTwin(tc.lowerID, &tc.lower)
+					set.addTwin(tc.higherID, &tc.higher)
 				} else {
-					set.addTwin(20, &tc.higher)
-					set.addTwin(10, &tc.lower)
+					set.addTwin(tc.higherID, &tc.higher)
+					set.addTwin(tc.lowerID, &tc.lower)
 				}
 				if rows := set.twins[series]; len(rows) != 1 || rows[0] != tc.want {
-					t.Errorf("lower id added first %v: rows %+v, want %+v", first, rows, tc.want)
+					t.Errorf("%s, sorting one added first %v: rows %+v, want %+v", name, first, rows, tc.want)
 				}
 			}
-		})
-	}
-	mirror := ownedRelease{Key: "nyaa:43", Hash: hash, SonarrTitle: "Show S00E03 [G]", TwinUndecided: true, NonFilm: true, IsBest: true, TitlePolicy: titlePolicyVersion}
+		}
+	})
+	// The same release as hashed with its catalogue fields cleared, as a page
+	// URL over the persisted cap leaves them.
+	uncatalogued := hashed
+	uncatalogued.clearTwinSet()
+	elsewhere := hashed
+	elsewhere.TwinSeries = "Show Gaiden"
+	split := hashed
+	split.Hash = other
 	for name, tc := range map[string]struct {
-		owners map[string][]ownedRelease
-		want   int
+		owners   map[string][]ownedRelease
+		hash     string
+		split    bool
+		rendered int
 	}{
-		"its key's holders alone":                {owners: map[string][]ownedRelease{"10": {hashless}, "20": {hashed}}, want: 1},
-		"beside the hash's holder under another": {owners: map[string][]ownedRelease{"10": {hashless}, "20": {hashed}, "30": {mirror}}, want: 0},
-		"a split key":                            {owners: map[string][]ownedRelease{"10": {hashed}, "20": {other}}, want: 0},
+		"a hashed record beside a hashless one":         {map[string][]ownedRelease{"10": {hashless}, "20": {hashed}}, hash, false, 1},
+		"a hash from a record with no catalogue fields": {map[string][]ownedRelease{"10": {hashless}, "20": {uncatalogued}}, hash, false, 1},
+		"a hash from a record under another series":     {map[string][]ownedRelease{"10": {hashless}, "20": {elsewhere}}, hash, false, 1},
+		"two hashes": {map[string][]ownedRelease{"10": {hashed}, "20": {split}}, "", true, 0},
+		"two hashes, a third record naming the first": {map[string][]ownedRelease{"10": {hashed}, "20": {split}, "30": {uncatalogued}}, "", true, 0},
 	} {
 		set := projectCuration(tc.owners)
-		if _, rendered := set.specialAnswer(set.twins[series], 2, upstreamNyaa, "", nil); len(rendered) != tc.want {
-			t.Errorf("%s: %d catalogue twins rendered, want %d", name, len(rendered), tc.want)
+		rows := set.twins[series]
+		if len(rows) != 1 || rows[0].hash != tc.hash || rows[0].split != tc.split {
+			t.Errorf("%s: rows %+v, want one with hash %q, split %v", name, rows, tc.hash, tc.split)
+			continue
 		}
+		_, rendered := set.specialAnswer(rows, 2, upstreamNyaa, "", nil)
+		if len(rendered) != tc.rendered {
+			t.Errorf("%s: %d catalogue twins rendered, want %d", name, len(rendered), tc.rendered)
+			continue
+		}
+		if tc.rendered == 1 {
+			it := rendered[0]
+			if it.InfoHash != hash || it.Size != 7 || it.InfoURL != entryURL(10) || it.GUID != twinGUID(hashless.URL) || it.Title != hashless.SonarrTitle {
+				t.Errorf("%s: rendered %+v, want the lowest id's row with the key's hash", name, it)
+			}
+		}
+		if _, rendered := set.specialAnswer(rows, 3, upstreamNyaa, "", nil); len(rendered) != 0 {
+			t.Errorf("%s: episode 3 rendered %d catalogue twins, want none (the run is episode 2)", name, len(rendered))
+		}
+	}
+	mirror := ownedRelease{Key: "nyaa:43", Hash: hash, SonarrTitle: "Show S00E03 [G]", TwinUndecided: true, NonFilm: true, IsBest: true, TitlePolicy: titlePolicyVersion}
+	set := projectCuration(map[string][]ownedRelease{"10": {hashless}, "20": {hashed}, "30": {mirror}})
+	if _, rendered := set.specialAnswer(set.twins[series], 2, upstreamNyaa, "", nil); len(rendered) != 0 {
+		t.Errorf("beside the hash's holder under another key: %d catalogue twins rendered, want none", len(rendered))
 	}
 }
 
@@ -445,9 +498,8 @@ func TestOwnershipCataloguesOnlyWhatTheDecodeKeeps(t *testing.T) {
 // record of another title policy load with no swap title and an undecided
 // twin: Sonarr is offered neither item, and no catalogue twin is served.
 // This build's stamp-1 record means what its fields say (a twin, no twin, an
-// undecided twin), and an undecided one keeps no catalogue fields. A release
-// line that writes title_policy 1 gives it this meaning, or uses another
-// version number (BUILD-PLAN B8's main-port checklist).
+// undecided twin), and an undecided one keeps no catalogue fields. A change
+// of what a stamp-1 record means takes a new titlePolicyVersion.
 func TestStampedOwnerRecordShapes(t *testing.T) {
 	if titlePolicyVersion != 1 {
 		t.Fatalf("titlePolicyVersion = %d: record here what a stamp-1 record meant and what the new version means", titlePolicyVersion)

@@ -258,9 +258,12 @@ func journalIdentityMatches(it *journalItem) bool {
 // order, then best-wins on the marker and category union across all of them (a torrent
 // attached to several entries must not render conflicting duplicates). An
 // occurrence's identity veto comes before its title check, its size limits once
-// its title is known, and an occurrence whose title check did not finish is the
-// one chosen, undecided (rendered.title).
-func (w *FeedWriter) renderJournalItem(c *titleCheck, key string, refs []curatedRef, hashRefs hashLookup, infoFor EntryInfoFunc) (rendered renderedItem, ok bool) {
+// its title and twin are known, and an occurrence whose title check did not
+// finish is the one chosen, undecided (rendered.title). stored is the carried
+// item this render refreshes, nil for a new release: its GUID, while it still
+// proves the key, is the one the item keeps, and so the one its twin's GUID
+// derives from.
+func (w *FeedWriter) renderJournalItem(c *titleCheck, key string, refs []curatedRef, hashRefs hashLookup, infoFor EntryInfoFunc, stored *journalItem) (rendered renderedItem, ok bool) {
 	// A torrent attached to several entries renders the same item whatever the
 	// catalogue order, so the order is TOTAL: two occurrences of one key can share
 	// an AniList id (a duplicated trs relation row on one record), and a stable
@@ -279,6 +282,9 @@ func (w *FeedWriter) renderJournalItem(c *titleCheck, key string, refs []curated
 			cmp.Compare(payload.TotalSize(a.torrent.Files), payload.TotalSize(b.torrent.Files)),
 		)
 	})
+	hashes := identityHashes(refs)
+	holders := holdersOf(key, refs, hashes, hashRefs)
+	var twin renderTwin
 	for _, occ := range ordered {
 		dl, resolved, linkless := w.journalLink(occ.torrent)
 		if linkless {
@@ -308,7 +314,7 @@ func (w *FeedWriter) renderJournalItem(c *titleCheck, key string, refs []curated
 			Key:                  key,
 			AniListID:            occ.entry.AniListID,
 			TitlePolicy:          titlePolicyVersion,
-			Hashes:               identityHashes(refs),
+			Hashes:               hashes,
 			NonFilm:              info.Kind != KindMovie,
 		}
 		if !journalIdentityMatches(&it) {
@@ -317,7 +323,7 @@ func (w *FeedWriter) renderJournalItem(c *titleCheck, key string, refs []curated
 			// would journal an item every reader load drops as undecodable.
 			continue
 		}
-		holders := holdersOf(it.Key, refs, it.Hashes, hashRefs)
+		it.GUID = keptGUID(stored, it.GUID)
 		vote := foldHolders(&it, holders, infoFor)
 		title, o := c.rssTitle(occ.torrent, info)
 		if o == titleRefused {
@@ -325,18 +331,52 @@ func (w *FeedWriter) renderJournalItem(c *titleCheck, key string, refs []curated
 			continue
 		}
 		it.Title = title
+		twin.stamp(&it, o, c, holders, infoFor)
 		if !validPersistedItem(&it) {
 			// An oversized external value (a SeaDex filename synthesized into a
-			// film's title, which takes no check, an over-long URL) is unservable:
-			// renderFeed's XML escaping could amplify it well past the container
-			// memory budget (see maxPersistedFieldBytes).
+			// film's title, which takes no check, an over-long URL, or a twin GUID,
+			// which is longer than its original's) is unservable: renderFeed's XML
+			// escaping could amplify it well past the container memory budget
+			// (see maxPersistedFieldBytes).
 			continue
 		}
-		rendered.item, rendered.vote, rendered.title = it, vote, o
-		rendered.twin = twinVote(c, holders, infoFor)
+		rendered.item, rendered.vote, rendered.title, rendered.twin = it, vote, o, twin.vote
 		return rendered, true
 	}
 	return rendered, false
+}
+
+// keptGUID is the GUID a render keeps: a carried item's stored one while it
+// still proves the key, else the occurrence's own. GUID is journal identity,
+// not refreshable presentation: the arrs dedupe RSS releases by GUID, so a
+// SeaDex URL-text change on the same tracker identity (a query param
+// appended, scheme/casing normalized) must never mint a new GUID and
+// re-trigger a grab for an already-journaled torrent.
+func keptGUID(stored *journalItem, fresh string) string {
+	if stored != nil && journalIdentityMatches(stored) {
+		return stored.GUID
+	}
+	return fresh
+}
+
+// renderTwin is one render's twin vote over every holder. The holders do not
+// depend on the occurrence, so the vote is taken once, at the first
+// occurrence that needs it.
+type renderTwin struct {
+	vote  titleVote
+	taken bool
+}
+
+// stamp gives it the twin the vote names, with the twin's GUID, when its own
+// title check and the vote both finished; the render then holds the twin's
+// GUID to the persisted cap with every other field.
+func (t *renderTwin) stamp(it *journalItem, o titleOutcome, c *titleCheck, holders []curatedRef, infoFor EntryInfoFunc) {
+	if !t.taken {
+		t.vote, t.taken = twinVote(c, holders, infoFor), true
+	}
+	if name, twinO := t.vote.settle(); o == titleOK && twinO == titleOK && name != "" {
+		it.SonarrTitle, it.SonarrGUID = name, twinGUID(it.GUID)
+	}
 }
 
 // journalLink resolves the download link for one journal render, splitting the
@@ -647,7 +687,7 @@ func (p *journalPass) applyStoredOrder(it *journalItem) (journalItem, bool) {
 // identity still holds, its GUID. An item no occurrence renders is withheld
 // (withholdUnrenderable).
 func (p *journalPass) refreshCarriedItem(it *journalItem, refs []curatedRef) (journalItem, bool) {
-	rendered, ok := p.w.renderJournalItem(p.check, it.Key, refs, p.ev.hashRefs, p.infoFor)
+	rendered, ok := p.w.renderJournalItem(p.check, it.Key, refs, p.ev.hashRefs, p.infoFor, it)
 	if !ok {
 		return p.withholdUnrenderable(it, &rendered)
 	}
@@ -682,57 +722,33 @@ func (p *journalPass) withholdUnrenderable(it *journalItem, rendered *renderedIt
 
 // settleItem makes the journal item of rendered, this pass's projection of a
 // release, for a new release (stored nil) or a carried one. Every field is
-// this pass's, the tvdb id and twin votes collapsed here, once every holder
-// has been seen; a carried item keeps its FirstSeen and a GUID that still
-// proves its key. An item is served only when its title and twin checks both
-// finished: until then the twin vote decides whether Sonarr gets the original
-// at all. A carried item with either check unfinished is withheld
-// (TitlePolicy 0), its title the stored one when its own check did not
-// finish; ok is false for such a new release: it is published whole, or not
-// yet.
+// this pass's, the tvdb id vote collapsed here, once every holder has been
+// seen; a carried item keeps its FirstSeen, and the render gave it its GUID
+// and, when the twin vote named one, its twin. An item is served only when
+// its title and twin checks both finished: until then the twin vote decides
+// whether Sonarr gets the original at all. A carried item with either check
+// unfinished is withheld (TitlePolicy 0), its title the stored one when its
+// own check did not finish; ok is false for such a new release: it is
+// published whole, or not yet.
 func (p *journalPass) settleItem(rendered *renderedItem, stored *journalItem) (journalItem, bool) {
 	it := rendered.item
 	it.TvdbID = rendered.vote.resolve()
-	twin, twinO := rendered.twin.settle()
+	_, twinO := rendered.twin.settle()
 	unfinished := rendered.title == titleDeferred || twinO == titleDeferred
-	if stored == nil {
-		if unfinished {
-			return journalItem{}, false
-		}
-	} else {
+	if stored != nil {
 		it.FirstSeen, it.PubDate = stored.FirstSeen, stored.FirstSeen
-		// GUID is journal identity, not refreshable presentation: the arrs dedupe
-		// RSS releases by GUID, so a SeaDex URL-text change on the same tracker
-		// identity (a query param appended, scheme/casing normalized) must never
-		// mint a new GUID and re-trigger a grab for an already-journaled torrent.
-		if journalIdentityMatches(stored) {
-			it.GUID = stored.GUID
-		}
-		if unfinished {
-			p.w.log.Debug("indexer journal item withheld: its title checks did not finish",
-				"key", it.Key, "cause", "render-deferred")
-			if rendered.title == titleDeferred {
-				it.Title = stored.Title
-			}
-			it.TitlePolicy = 0
-			return it, true
-		}
 	}
-	// After the GUID is final: the twin GUID derives from it. A twin whose
-	// GUID would pass the persisted field cap cannot be stored, so the item
-	// is published whole or not at all, as an unfinished check leaves it.
-	if twin == "" {
-		return it, true
-	}
-	if g := twinGUID(it.GUID); len(g) <= maxPersistedFieldBytes {
-		it.SonarrTitle, it.SonarrGUID = twin, g
+	if !unfinished {
 		return it, true
 	}
 	if stored == nil {
 		return journalItem{}, false
 	}
-	p.w.log.Debug("indexer journal item withheld: its twin's GUID does not fit",
-		"key", it.Key, "cause", "twin-guid-cap")
+	p.w.log.Debug("indexer journal item withheld: its title checks did not finish",
+		"key", it.Key, "cause", "render-deferred")
+	if rendered.title == titleDeferred {
+		it.Title = stored.Title
+	}
 	it.TitlePolicy = 0
 	return it, true
 }
@@ -874,11 +890,12 @@ func (p *journalPass) countOnce(id string) bool {
 // (settleItem), counting on the pass line why one cannot be published this
 // pass: an AnimeBytes release with no passkey to build its link (the operator
 // nudge: see journalLink), one whose every title is refused (held), one whose
-// title or twin check did not finish (deferred), and one whose data renders
-// nothing (unresolvable), so an upstream data change surfaces instead of
-// silently shrinking the feed.
+// title or twin check did not finish (deferred), and one no occurrence
+// renders, for want of a link, a title or a field within the persisted cap,
+// its twin's GUID included (unresolvable), so an upstream data change
+// surfaces instead of silently shrinking the feed.
 func (p *journalPass) newJournalItem(key string) (journalItem, bool) {
-	rendered, ok := p.w.renderJournalItem(p.check, key, p.ev.cur[key], p.ev.hashRefs, p.infoFor)
+	rendered, ok := p.w.renderJournalItem(p.check, key, p.ev.cur[key], p.ev.hashRefs, p.infoFor, nil)
 	if rendered.noPasskey {
 		p.js.abSkippedNoPasskey++
 	}

@@ -110,11 +110,11 @@ type ownedRelease struct {
 	NonFilm bool `json:"non_film,omitempty"`
 	// TwinUndecided is whether this owner's twin is undecided: its check did
 	// not finish on the pass that wrote the record, or no check of this build
-	// decided it (dropUnapprovedTitles). The record then leaves the twin vote
-	// of each identity signal it holds unresolved (titleVote.addUndecided), so
-	// a search result that signal reaches offers Sonarr neither the twin nor
-	// the original until a pass decides it (curationVerdict.sonarrOriginal).
-	// Re-derived every pass, so nothing accumulates.
+	// decided it (dropUnapprovedTitles). The record then casts an unresolved
+	// vote in the twin vote of each identity signal it holds
+	// (titleVote.addUndecided); how the whole vote settles, and so what Sonarr
+	// is offered, is curationVerdict's (a veto by another holder still settles
+	// it). Re-derived every pass, so nothing accumulates.
 	TwinUndecided bool `json:"twin_undecided,omitempty"`
 }
 
@@ -145,10 +145,10 @@ func (r *ownedRelease) clearTwinSet() {
 }
 
 // dropUnapprovedTitles reads a persisted record the current title checks did
-// not decide (TitlePolicy) as one with no swap title and an undecided twin,
-// with no candidate and no catalogue fields: a search result its signals
-// reach serves the tracker title, and its unresolved twin vote offers Sonarr
-// neither the twin nor the original, until the next pass decides them.
+// not decide (TitlePolicy) as one with no swap title and an undecided twin
+// (TwinUndecided), with no candidate and no catalogue fields: a search result
+// its signals reach serves the tracker title, and the record casts an
+// unresolved twin vote, until the next pass decides them.
 func (r *ownedRelease) dropUnapprovedTitles() {
 	if r.TitlePolicy == titlePolicyVersion {
 		return
@@ -166,8 +166,9 @@ func ownerKey(alID int) string { return strconv.Itoa(alID) }
 // with independently. Every fold is recomputed from every owner's vote rather
 // than accumulated, which makes a best-to-alt demotion expressible and puts
 // holders-agree on the tvdb id here. byPair is always allocated, never absent.
-// A twin several entries share is owned by the lowest AniList id, so its entry
-// link does not follow map order.
+// A catalogue row takes its info hash from every record of its tracker key,
+// catalogued or not (keyHash), and its other fields from the record of the
+// lowest AniList id (addTwin), so neither follows map order.
 func projectCuration(owners map[string][]ownedRelease) curation {
 	set := curation{
 		byHash: make(map[string]curatedSignal, len(owners)),
@@ -175,6 +176,7 @@ func projectCuration(owners map[string][]ownedRelease) curation {
 		byPair: make(map[string]bool, len(owners)),
 		twins:  make(map[string][]catalogueTwin),
 	}
+	hashes := make(map[string]keyHash)
 	for owner, releases := range owners {
 		for i := range releases {
 			r := &releases[i]
@@ -186,51 +188,80 @@ func projectCuration(owners map[string][]ownedRelease) curation {
 			}
 			if r.Hash != "" && r.Key != "" {
 				set.byPair[pairKey(r.Hash, r.Key)] = true
+				hashes[r.Key] = hashes[r.Key].with(r.Hash)
 			}
 			set.addTwin(ownerAniListID(owner), r)
 		}
 	}
-	for series := range set.twins {
-		// Map iteration order must not reach the rendered order.
-		slices.SortFunc(set.twins[series], func(a, b catalogueTwin) int { return cmp.Compare(a.key, b.key) })
-	}
+	set.settleTwinRows(hashes)
 	return set
+}
+
+// settleTwinRows gives every catalogue row its tracker key's hash state and
+// sorts each series' rows by key, so map iteration order reaches neither.
+func (c *curation) settleTwinRows(hashes map[string]keyHash) {
+	for _, rows := range c.twins {
+		for i := range rows {
+			h := hashes[rows[i].key]
+			rows[i].hash, rows[i].split = h.hash, h.split
+		}
+		slices.SortFunc(rows, func(a, b catalogueTwin) int { return cmp.Compare(a.key, b.key) })
+	}
+}
+
+// keyHash is the info hash the records of one tracker key carry: the one
+// hash they all name, or split when they name two, since one lookup cannot
+// reach both hashes' holders.
+type keyHash struct {
+	hash  string
+	split bool
+}
+
+func (h keyHash) with(hash string) keyHash {
+	switch {
+	case h.split || hash == h.hash:
+		return h
+	case h.hash == "":
+		return keyHash{hash: hash}
+	}
+	return keyHash{split: true}
 }
 
 // addTwin files r's twin in the catalogue under its series, one row per
 // tracker key whatever order the owners come in: the row's run, URL and size
-// are those of the record of the lowest AniList id, the entry it links to,
-// and its info hash is the one any of the key's records carries. A key whose
-// records name two hashes is split, with no hash: its row is never rendered,
-// since one lookup cannot reach both hashes' holders.
+// are those of the record that sorts first (rowBefore), the lowest AniList
+// id's, the entry it links to. projectCuration sets the row's hash.
 func (c *curation) addTwin(alID int, r *ownedRelease) {
 	series := seriesQueryKey(r.TwinSeries)
 	if r.SonarrTitle == "" || r.TwinFirst < 1 || series == "" {
 		return
 	}
-	row := catalogueTwin{
-		key: r.Key, hash: r.Hash, url: r.URL, size: r.Size, alID: alID, first: r.TwinFirst, last: r.TwinLast,
-	}
+	row := catalogueTwin{key: r.Key, url: r.URL, size: r.Size, alID: alID, first: r.TwinFirst, last: r.TwinLast}
 	for i := range c.twins[series] {
 		have := &c.twins[series][i]
 		if have.key != r.Key {
 			continue
 		}
-		hash, split := have.hash, have.split
-		switch {
-		case split || r.Hash == "" || r.Hash == hash:
-		case hash == "":
-			hash = r.Hash
-		default:
-			hash, split = "", true
-		}
-		if alID > 0 && (have.alID == 0 || alID < have.alID) {
+		if rowBefore(&row, have) {
 			*have = row
 		}
-		have.hash, have.split = hash, split
 		return
 	}
 	c.twins[series] = append(c.twins[series], row)
+}
+
+// rowBefore orders two records' rows of one tracker key: a positive AniList
+// id before none, the lower id first, then the served fields, so records
+// that share an id (two spellings of one owner key, or one entry listing the
+// key twice) still give one row whatever their order.
+func rowBefore(a, b *catalogueTwin) bool {
+	if (a.alID > 0) != (b.alID > 0) {
+		return a.alID > 0
+	}
+	return cmp.Or(
+		cmp.Compare(a.alID, b.alID), cmp.Compare(a.url, b.url), cmp.Compare(a.size, b.size),
+		cmp.Compare(a.first, b.first), cmp.Compare(a.last, b.last),
+	) < 0
 }
 
 func ownerAniListID(owner string) int {
@@ -244,13 +275,12 @@ func ownerAniListID(owner string) int {
 // foldOwnerIntoSignal folds one owner's stored contribution into the accumulated
 // verdict for one identity signal: best-wins on the vote and on not being a
 // film, holders-agree on the tvdb id and unanimity on the Sonarr item and search
-// titles, through the folds the RSS render uses (tvdbVote, titleVote), so over
-// one holder set the two paths decide alike. A signal holds only the records of
-// its own key or hash, while RSS folds every holder its key's occurrences and
-// their hashes reach (holdersOf): a search result that carries one signal only
-// cannot see a holder the other would reach. An owner whose twin is undecided
-// leaves the twin vote unresolved, as an unfinished check does in the
-// journal's twin vote (twinVote).
+// titles, with the vote types the RSS render folds too (tvdbVote, titleVote). A
+// signal holds only the records of its own key or hash, while RSS folds every
+// holder its key's occurrences and their hashes reach (holdersOf): a search
+// result that carries one signal only cannot see a holder the other would
+// reach. An owner whose twin is undecided casts an unresolved twin vote, as an
+// unfinished check does in the journal's twin vote (twinVote).
 func foldOwnerIntoSignal(acc curatedSignal, r *ownedRelease) curatedSignal {
 	acc.isBest = acc.isBest || r.IsBest
 	acc.nonFilm = acc.nonFilm || r.NonFilm

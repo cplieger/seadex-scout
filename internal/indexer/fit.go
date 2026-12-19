@@ -282,9 +282,9 @@ type readBudget struct {
 	within time.Duration
 }
 
-// titleReadWorstCase is the longest one reader call can take: two lines,
-// each bounded by the reader's 250 ms set budget and checked on regexp2's
-// clock, which ticks about every 100 ms.
+// titleReadWorstCase is a unit's admission reserve: the longest one reader
+// call can take, two lines, each bounded by the reader's 250 ms set budget
+// and checked on regexp2's clock, which ticks about every 100 ms.
 const titleReadWorstCase = 2 * (250 + 100) * time.Millisecond
 
 // The read budgets of the units of work (POLICY 6's first cuts, to measure on

@@ -60,17 +60,6 @@ func TestTitleOfDefersOnlyWhenNoLineRefuses(t *testing.T) {
 	}
 }
 
-// skipIfTheReaderCut skips a test whose first real reader call c made was
-// cut by the reader's own time limit: on a runner that loaded, the call's
-// time is not the one the test reasons about. Any other outcome is the
-// test's to judge.
-func skipIfTheReaderCut(t *testing.T, c *titleCheck) {
-	t.Helper()
-	if c.interrupted == 1 && c.ctx.Err() == nil {
-		t.Skip("the reader's own time limit cut the first call: the runner is too loaded to time one")
-	}
-}
-
 // TestTitleCheckCountsBudgetCutsApartFromInterruptions: a read past the read
 // count or the time bound is skipped, not made; a read the context cut is
 // interrupted; the two are counted apart. A show title's keys spend no read,
@@ -106,23 +95,38 @@ func TestTitleCheckCountsBudgetCutsApartFromInterruptions(t *testing.T) {
 			t.Errorf("(skipped, interrupted) = (%d, %d), want (2, 0)", c.skipped, c.interrupted)
 		}
 	})
+	t.Run("the reserve", func(t *testing.T) {
+		// The admission reserve is titleReadWorstCase: a call is made while at
+		// least that much of the allowance is left, and its time, an
+		// interrupted call's included, is charged.
+		c := newTitleCheck(t.Context(), readBudget{reads: 10, within: titleReadWorstCase + time.Millisecond})
+		if !c.spend(true) {
+			t.Fatal("a call with the reserve and more left was refused")
+		}
+		c.took(time.Now().Add(-time.Millisecond), true)
+		if c.spent < time.Millisecond || c.interrupted != 1 {
+			t.Errorf("(spent, interrupted) = (%v, %d), want at least 1ms charged and one interruption", c.spent, c.interrupted)
+		}
+		if c.spend(false) || c.skipped != 1 {
+			t.Errorf("a call with less than the reserve left was made (skipped %d)", c.skipped)
+		}
+		at := newTitleCheck(t.Context(), readBudget{reads: 10, within: titleReadWorstCase})
+		if !at.spend(false) {
+			t.Error("a call with exactly the reserve left was refused")
+		}
+	})
 	t.Run("the time a call took", func(t *testing.T) {
 		// One nanosecond past the reserve admits one call, and any real call
-		// takes longer: a title read and a show title's keys each spend it.
+		// takes longer, whether the reader finished it or cut it: a title read
+		// and a show title's keys each spend it.
 		budget := readBudget{reads: 10, within: titleReadWorstCase + time.Nanosecond}
 		c := newTitleCheck(t.Context(), budget)
-		if r := c.read(title); r.outcome != titleOK {
-			skipIfTheReaderCut(t, c)
-			t.Fatalf("first read = %v, want titleOK", r.outcome)
-		}
+		c.read(title)
 		if r := c.read(title); r.outcome != titleDeferred {
 			t.Errorf("read after the first spent the allowance = %v, want titleDeferred", r.outcome)
 		}
 		k := newTitleCheck(t.Context(), budget)
-		if _, o := k.showKeys("Show"); o != titleOK {
-			skipIfTheReaderCut(t, k)
-			t.Fatalf("first show keys = %v, want titleOK", o)
-		}
+		k.showKeys("Show")
 		if r := k.read(title); r.outcome != titleDeferred {
 			t.Errorf("read after the show keys spent the allowance = %v, want titleDeferred", r.outcome)
 		}
@@ -487,37 +491,79 @@ func TestDecodeOwnerOversizedTwinTitleIsUndecided(t *testing.T) {
 }
 
 // TestATwinIsWrittenOnlyWhereItsGUIDFits: an item's twin GUID (twinGUID) is
-// longer than its own, so a pass adds a twin only where that GUID fits the
-// persisted field cap: a new release whose twin GUID would not fit is not
-// published, and a carried one is withheld with no twin, so no row a pass
-// writes fails the decode. The decode checks each GUID as stored, so a row
-// whose GUID fills the cap and has no twin, as an older build may have
-// written it, still loads.
+// longer than its own, so the render takes an occurrence only where every
+// field fits the persisted cap, the twin's GUID included: it tries the
+// next occurrence of the key, and a new release no occurrence fits is not
+// published and counts as unresolvable, never as deferred. What a pass
+// writes loads again and serves the twin. A carried item keeps its stored
+// GUID, so when its twin's GUID cannot fit it is withheld on its stored
+// render. A row whose GUID fills the cap and has no twin, as an older
+// build may have written it, still loads.
 func TestATwinIsWrittenOnlyWhereItsGUIDFits(t *testing.T) {
-	const page = "https://nyaa.si/view/1?"
+	const page, key = "https://nyaa.si/view/2133634?", "nyaa:2133634"
 	room := maxPersistedFieldBytes - len("#"+twinFragment)
-	pass := &journalPass{w: newTestWriter(filepath.Join(t.TempDir(), "feed.json"), "", false)}
-	var twin titleVote
-	twin.add("Show S00E02 [G]")
-	seen := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	for n, fits := range map[int]bool{room: true, room + 1: false} {
-		guid := page + strings.Repeat("a", n-len(page))
-		rendered := &renderedItem{item: journalItem{Key: "nyaa:1", GUID: guid, TitlePolicy: titlePolicyVersion}, twin: twin, title: titleOK}
-		if _, ok := pass.settleItem(rendered, nil); ok != fits {
-			t.Errorf("a new release with a %d-byte GUID: published %v, want %v", n, ok, fits)
-		}
-		it, ok := pass.settleItem(rendered, &journalItem{Key: "nyaa:1", GUID: guid, FirstSeen: seen})
-		served := it.TitlePolicy == titlePolicyVersion && it.SonarrTitle != "" && it.SonarrGUID == twinGUID(guid)
-		withheld := it.TitlePolicy == 0 && it.SonarrTitle == "" && it.SonarrGUID == ""
-		if !ok || (fits && !served) || (!fits && !withheld) {
-			t.Errorf("a carried release with a %d-byte GUID: (kept, policy, twin title, twin GUID bytes) = (%v, %d, %q, %d), want it served with its twin %v, else withheld with none",
-				n, ok, it.TitlePolicy, it.SonarrTitle, len(it.SonarrGUID), fits)
-		}
-		if kept, dropped := pruneJournalFeed([]journalItem{it}); len(kept) != 1 || dropped != 0 {
-			t.Errorf("the row a pass wrote for a %d-byte GUID fails the decode", n)
-		}
+	sized := func(n int) string { return page + strings.Repeat("a", n-len(page)) }
+	listing := func(alID, n int) seadex.Entry {
+		tr := twinTorrent()
+		tr.URL = sized(n)
+		return seadex.Entry{AniListID: alID, Torrents: []seadex.Torrent{tr}}
 	}
-	full := journalItem{Key: "nyaa:1", GUID: page + strings.Repeat("a", maxPersistedFieldBytes-len(page)), FirstSeen: seen}
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	for name, tc := range map[string]struct {
+		entries []seadex.Entry
+		guid    string
+	}{
+		"the one occurrence fits":     {[]seadex.Entry{listing(1, room)}, sized(room)},
+		"the one occurrence does not": {[]seadex.Entry{listing(1, room+1)}, ""},
+		"the next occurrence fits":    {[]seadex.Entry{listing(1, room+1), listing(2, room-1)}, sized(room - 1)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "feed.json")
+			seedEmptyFeed(t, path)
+			log, rec := capture.New()
+			rebuildWith(t, newLoggedTestWriter(path, log), testReads, start, tc.entries, twinInfo, QuickPass)
+			feed := readSnapshotFile(t, path).NyaaFeed
+			unresolvable := rec.AttrValuesExact("indexer feed snapshot written", "skipped_unresolvable")
+			deferred := rec.AttrValuesExact("indexer feed snapshot written", "releases_deferred")
+			if tc.guid == "" {
+				if len(feed) != 0 || !slices.Equal(unresolvable, []string{"1"}) || !slices.Equal(deferred, []string{"0"}) {
+					t.Fatalf("feed %d items, (unresolvable, deferred) = (%v, %v), want none published, counted unresolvable", len(feed), unresolvable, deferred)
+				}
+				return
+			}
+			it := journalItemForKey(t, feed, key)
+			if it.GUID != tc.guid || it.SonarrGUID != twinGUID(tc.guid) || it.SonarrTitle == "" || it.TitlePolicy != titlePolicyVersion {
+				t.Fatalf("journaled (GUID bytes, twin GUID bytes, twin title, policy) = (%d, %d, %q, %d), want (%d, %d, a twin, %d)",
+					len(it.GUID), len(it.SonarrGUID), it.SonarrTitle, it.TitlePolicy, len(tc.guid), len(twinGUID(tc.guid)), titlePolicyVersion)
+			}
+			if got := titlesOf(served(t, path, requesterTV)); !slices.Equal(got, []string{it.SonarrTitle}) {
+				t.Errorf("reloaded feed serves Sonarr %q, want the twin %q", got, it.SonarrTitle)
+			}
+		})
+	}
+	t.Run("a carried item keeps its GUID", func(t *testing.T) {
+		entries := []seadex.Entry{listing(1, room-1)}
+		seen := start.Add(-time.Hour)
+		for stored, fits := range map[string]bool{sized(room): true, sized(room + 1): false} {
+			pass := &journalPass{
+				w: newTestWriter(filepath.Join(t.TempDir(), "feed.json"), "", false), check: testCheck(t),
+				ev: newEvidence(entries, tagfilter.New(nil)), publish: map[string]bool{}, infoFor: twinInfo,
+				nonAired: func(int) bool { return false }, js: &journalStats{}, now: start,
+			}
+			old := journalItem{Key: key, GUID: stored, Title: "Stored title", FirstSeen: seen, TitlePolicy: titlePolicyVersion}
+			it, kept := pass.refreshCarriedItem(&old, pass.ev.cur[key])
+			served := it.TitlePolicy == titlePolicyVersion && it.SonarrGUID == twinGUID(stored) && it.SonarrTitle != ""
+			withheld := it.TitlePolicy == 0 && it.Title == old.Title && it.SonarrGUID == "" && pass.js.storedUnrenderable == 1
+			if !kept || it.GUID != stored || !it.FirstSeen.Equal(seen) || (fits && !served) || (!fits && !withheld) {
+				t.Errorf("a %d-byte stored GUID: (kept, GUID bytes, policy, twin GUID bytes, unrenderable) = (%v, %d, %d, %d, %d), want its GUID kept and served with its twin %v, else withheld on its stored render",
+					len(stored), kept, len(it.GUID), it.TitlePolicy, len(it.SonarrGUID), pass.js.storedUnrenderable, fits)
+			}
+			if kept, dropped := pruneJournalFeed([]journalItem{it}); len(kept) != 1 || dropped != 0 {
+				t.Errorf("the row a pass wrote for a %d-byte stored GUID fails the decode", len(stored))
+			}
+		}
+	})
+	full := journalItem{Key: key, GUID: page + strings.Repeat("a", maxPersistedFieldBytes-len(page)), FirstSeen: start}
 	if kept, _ := pruneJournalFeed([]journalItem{full}); len(kept) != 1 {
 		t.Error("the decode dropped a row whose GUID fills the cap and has no twin")
 	}

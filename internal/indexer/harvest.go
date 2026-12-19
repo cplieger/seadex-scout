@@ -869,10 +869,10 @@ func groupPending(g harvestGroup, titles map[string]string) bool {
 }
 
 // unharvestedCount totals the journal items across all feeds with no cached
-// harvested title, the harvest's pending work, for the snapshot log line
-// (harvest_pending), whatever the reason: over budget, unmatched, no query
-// source, or no configured upstream for their tracker. Such an item serves
-// its render's own title, or nothing while it is withheld.
+// harvested title, for the snapshot log line (harvest_pending): every cache
+// miss, whatever the reason (not yet reached, over budget, unmatched, no query
+// source, no configured upstream for its tracker, or an item the harvest
+// does not queue).
 func unharvestedCount(feeds map[string][]journalItem, titles map[string]string) int {
 	n := 0
 	for _, feed := range feeds {

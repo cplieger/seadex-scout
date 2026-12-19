@@ -470,7 +470,7 @@ func TestRenderJournalItemDeterministicSynthesisSource(t *testing.T) {
 	}
 	for name, refs := range orders {
 		t.Run(name, func(t *testing.T) {
-			rendered, ok := w.renderJournalItem(testCheck(t), "nyaa:1234567", refs, nil, info)
+			rendered, ok := w.renderJournalItem(testCheck(t), "nyaa:1234567", refs, nil, info, nil)
 			if !ok {
 				t.Fatal("renderJournalItem: item not rendered")
 			}
@@ -504,7 +504,7 @@ func TestRenderJournalItemUnionsCategoriesWithoutDuplicates(t *testing.T) {
 		{entry: e1, torrent: &e1.Torrents[0]},
 		{entry: e2, torrent: &e2.Torrents[0]},
 	}
-	rendered, ok := w.renderJournalItem(testCheck(t), "nyaa:1234567", refs, nil, func(int) EntryInfo { return EntryInfo{} })
+	rendered, ok := w.renderJournalItem(testCheck(t), "nyaa:1234567", refs, nil, func(int) EntryInfo { return EntryInfo{} }, nil)
 	if !ok {
 		t.Fatal("renderJournalItem: item not rendered")
 	}
@@ -536,7 +536,7 @@ func TestRenderJournalItemSortsCategoryUnion(t *testing.T) {
 	}
 	rendered, ok := w.renderJournalItem(testCheck(t), "nyaa:1234567", refs, nil, func(alID int) EntryInfo {
 		return EntryInfo{Kind: kindOf(alID == 2)}
-	})
+	}, nil)
 	if !ok {
 		t.Fatal("renderJournalItem: item not rendered")
 	}
@@ -567,7 +567,7 @@ func TestRenderJournalItemLabelsNoSeasonOnACoHeldTwoSeasonBatch(t *testing.T) {
 	}
 	rendered, ok := w.renderJournalItem(testCheck(t), "nyaa:1234567", refs, nil, func(alID int) EntryInfo {
 		return EntryInfo{Title: "Show", Kind: KindSeries, Season: alID, SeasonKnown: true}
-	})
+	}, nil)
 	if !ok {
 		t.Fatal("renderJournalItem: item not rendered")
 	}
@@ -589,7 +589,7 @@ func TestRenderJournalItemOffersATwinlessFilmToRadarrOnly(t *testing.T) {
 	refs := []curatedRef{{entry: film, torrent: &film.Torrents[0]}}
 	rendered, ok := w.renderJournalItem(testCheck(t), "nyaa:2133634", refs, nil, func(int) EntryInfo {
 		return EntryInfo{Title: "Lelouch of the Resurrection", Kind: KindMovie, TvdbID: 79525}
-	})
+	}, nil)
 	if !ok {
 		t.Fatal("renderJournalItem: item not rendered")
 	}
@@ -636,7 +636,7 @@ func TestRenderJournalItemFoldsTheTwinPerHolderType(t *testing.T) {
 			w := newTestWriter(filepath.Join(t.TempDir(), "feed.json"), "", false)
 			film := &seadex.Entry{AniListID: 21519, Torrents: []seadex.Torrent{torrent}}
 			refs := []curatedRef{{entry: film, torrent: &film.Torrents[0]}}
-			rendered, ok := w.renderJournalItem(testCheck(t), "nyaa:2133634", refs, nil, func(int) EntryInfo { return tc.info })
+			rendered, ok := w.renderJournalItem(testCheck(t), "nyaa:2133634", refs, nil, func(int) EntryInfo { return tc.info }, nil)
 			if !ok {
 				t.Fatal("renderJournalItem: item not rendered")
 			}
@@ -646,8 +646,10 @@ func TestRenderJournalItemFoldsTheTwinPerHolderType(t *testing.T) {
 			if got := rendered.twin.resolve(); got != tc.wantTitle {
 				t.Errorf("twin vote = %q, want %q", got, tc.wantTitle)
 			}
-			if rendered.item.SonarrTitle != "" {
-				t.Errorf("SonarrTitle stamped at the render = %q, want the vote collapsed by the caller only", rendered.item.SonarrTitle)
+			// The render settles the twin over every holder, so it can hold
+			// the twin's GUID to the persisted cap with the other fields.
+			if it := rendered.item; it.SonarrTitle != tc.wantTitle || (tc.wantTitle != "" && it.SonarrGUID != twinGUID(it.GUID)) {
+				t.Errorf("rendered twin = (%q, %q), want (%q, the twin GUID of %q)", it.SonarrTitle, it.SonarrGUID, tc.wantTitle, it.GUID)
 			}
 		})
 	}
@@ -792,7 +794,7 @@ func TestRenderJournalItemFoldsTheTvdbIDAcrossHolders(t *testing.T) {
 			ids := map[int]int{1: tc.first, 2: tc.second}
 			rendered, ok := w.renderJournalItem(testCheck(t), "nyaa:1234567", refs, nil, func(alID int) EntryInfo {
 				return EntryInfo{TvdbID: ids[alID]}
-			})
+			}, nil)
 			if !ok {
 				t.Fatal("renderJournalItem: item not rendered")
 			}
@@ -1811,7 +1813,7 @@ func TestRenderJournalItemFallsBackToRenderableOccurrence(t *testing.T) {
 		{entry: partial, torrent: &partial.Torrents[0]},
 		{entry: full, torrent: &full.Torrents[0]},
 	}
-	rendered, ok := w.renderJournalItem(testCheck(t), "nyaa:77", refs, nil, func(int) EntryInfo { return EntryInfo{} })
+	rendered, ok := w.renderJournalItem(testCheck(t), "nyaa:77", refs, nil, func(int) EntryInfo { return EntryInfo{} }, nil)
 	if !ok || rendered.noPasskey {
 		t.Fatalf("renderJournalItem = (ok=%v, noPasskey=%v), want (true, false): a renderable sibling must render", ok, rendered.noPasskey)
 	}
@@ -1856,7 +1858,7 @@ func TestRenderJournalItemOrderIndependentForDuplicateRelationRows(t *testing.T)
 	reversed := []curatedRef{forward[1], forward[0]}
 	infoFor := func(int) EntryInfo { return EntryInfo{} }
 
-	renderedForward, ok := w.renderJournalItem(testCheck(t), "nyaa:77", forward, nil, infoFor)
+	renderedForward, ok := w.renderJournalItem(testCheck(t), "nyaa:77", forward, nil, infoFor, nil)
 	if !ok || renderedForward.noPasskey {
 		t.Fatalf("renderJournalItem(forward) = (ok=%v, noPasskey=%v), want (true, false)", ok, renderedForward.noPasskey)
 	}
@@ -1864,7 +1866,7 @@ func TestRenderJournalItemOrderIndependentForDuplicateRelationRows(t *testing.T)
 	if first.Title == "" {
 		t.Fatal("renderJournalItem(forward) Title is empty, want a synthesized title")
 	}
-	renderedReversed, ok := w.renderJournalItem(testCheck(t), "nyaa:77", reversed, nil, infoFor)
+	renderedReversed, ok := w.renderJournalItem(testCheck(t), "nyaa:77", reversed, nil, infoFor, nil)
 	if !ok || renderedReversed.noPasskey {
 		t.Fatalf("renderJournalItem(reversed) = (ok=%v, noPasskey=%v), want (true, false)", ok, renderedReversed.noPasskey)
 	}

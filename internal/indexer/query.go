@@ -162,15 +162,12 @@ func (c *curation) lookup(scope, hash, infoURL, guid string) curationVerdict {
 // acceptsObservedPair applies lookup's dual-signal relation check: an item carrying
 // BOTH a curated info hash and a curated scoped tracker key must prove the exact
 // pair was observed on a single SeaDex torrent. With either signal absent there is
-// no pair to prove. A nil byPair (a legacy snapshot an upgraded resident server is
-// still serving) fails closed too: absence of the relation is not permission to
-// fall back to the weaker per-signal checks. Single-signal legacy matching is
-// unaffected, and the next cycle's rewrite restores dual-signal matching.
+// no pair to prove.
 func (c *curation) acceptsObservedPair(hash, key string) bool {
 	if hash == "" || key == "" {
 		return true
 	}
-	return c.byPair != nil && c.byPair[pairKey(hash, key)]
+	return c.byPair[pairKey(hash, key)]
 }
 
 // acceptScopedKeys applies lookup's tracker-key arm: every tracker key parsed from
@@ -874,10 +871,11 @@ func requesterOf(q url.Values) requester {
 }
 
 // twinsFor reports which of a release's two items this requester is served,
-// given whether it has a twin and whether its original is offered to Sonarr at
-// all (curationVerdict.sonarrOriginal): not when every holder is a film, nor
-// when the holders did not decide its twin, since the twin may number the
-// episode differently. Radarr never gets a twin. Sonarr gets the twin in
+// given whether it has a twin and whether its original may be offered to
+// Sonarr at all: the search passes curationVerdict.sonarrOriginal (not when
+// every holder is a film, nor when the holders did not decide its twin, since
+// the twin may number the episode differently), the RSS feed its item's
+// NonFilm. Radarr never gets a twin. Sonarr gets the twin in
 // place of the original, and never the title of a release only films hold:
 // Sonarr can attribute one only by guessing an episode from it, one part of a
 // multi-part special

@@ -41,7 +41,7 @@ func TestRenderJournalItemOrderInvariantFoldProperty(t *testing.T) {
 		}
 		infoFor := func(alID int) EntryInfo { return EntryInfo{Kind: kindOf(movie[alID])} }
 
-		rendered, ok := w.renderJournalItem(testCheck(t), "nyaa:77", refs, nil, infoFor)
+		rendered, ok := w.renderJournalItem(testCheck(t), "nyaa:77", refs, nil, infoFor, nil)
 		if !ok || rendered.noPasskey {
 			rt.Fatalf("renderJournalItem = (ok=%v, noPasskey=%v), want (true, false)", ok, rendered.noPasskey)
 		}
@@ -69,7 +69,7 @@ func TestRenderJournalItemOrderInvariantFoldProperty(t *testing.T) {
 		}
 
 		perm := rapid.Permutation(refs).Draw(rt, "perm")
-		permuted, ok2 := w.renderJournalItem(testCheck(t), "nyaa:77", perm, nil, infoFor)
+		permuted, ok2 := w.renderJournalItem(testCheck(t), "nyaa:77", perm, nil, infoFor, nil)
 		if !ok2 {
 			rt.Fatalf("permuted renderJournalItem not rendered")
 		}
