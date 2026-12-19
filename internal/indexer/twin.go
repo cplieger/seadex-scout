@@ -21,10 +21,8 @@ import (
 // string, and Sonarr, which groups by GUID, keep the two items apart.
 const twinFragment = "sonarr"
 
-// twinGUID derives the Sonarr item's GUID from the original's: the one home of the
-// fragment rule, used by the journal write (setTwin), its decode
-// (normalizeSnapshotItems) and both twin renders (twinItem). Empty for an
-// empty GUID.
+// twinGUID is the Sonarr item's GUID: the original's GUID, "#" and
+// twinFragment; empty for an empty GUID. It is the one home of that rule.
 func twinGUID(guid string) string {
 	if guid == "" {
 		return ""
@@ -42,9 +40,9 @@ func (it *item) setTwin(name string) {
 	}
 }
 
-// twinDerived reports whether it's twin is one setTwin wrote: none, or a
-// title with the GUID derived from the item's own. A stored pair that does
-// not derive is one no producer wrote, and decode drops the twin.
+// twinDerived reports whether it's twin pair is linked as setTwin links it:
+// none, or a title with the GUID derived from the item's own. It checks the
+// link only, not the title; decode drops a twin whose pair is not linked.
 func (it *item) twinDerived() bool {
 	if it.SonarrTitle == "" {
 		return it.SonarrGUID == ""
@@ -75,15 +73,15 @@ func twinFor(c *titleCheck, t *seadex.Torrent, info *EntryInfo) (title string, f
 	if !ok {
 		return "", 0, 0, titleRefused
 	}
-	if o = cand.check(c); o == titleRefused {
+	if o = cand.verdict(c); o == titleRefused {
 		return "", 0, 0, o
 	}
 	return cand.title, first, last, o
 }
 
-// twinCandidate is twinFor's title for t, built with no read, with its run
-// and its check; ok is false when the mapping states no run t can carry or
-// no series to head it.
+// twinCandidate is twinFor's title for t, built with no read, with its run;
+// ok is false when the mapping states no run t can carry or no series to
+// head it.
 func twinCandidate(t *seadex.Torrent, info *EntryInfo) (cand candidate, first, last int, ok bool) {
 	series := strings.TrimSpace(info.SeriesTitle)
 	first, last, ok = twinRun(t, info)
@@ -142,16 +140,12 @@ func holdsOnlyTheEntry(t *seadex.Torrent, info *EntryInfo, runLen int) bool {
 	return files == entry || files == runLen
 }
 
-// twinItem is the second wire item both renders serve beside an original
-// titled title: the RSS feed's for a stored item carrying a Sonarr title, and
-// search's for a proxied Prowlarr result whose owners agree on one. It is a
-// copy under the twin's title and a GUID derived from the original's identity
-// at render time, Anime only (the category the series' Sonarr subscribes to),
-// with the two twin fields blank so the copy is not itself expandable.
-// Everything else - the tvdb id (the same series id), size, download URL,
-// info hash, marker, peers, dates - is inherited, which is what lets Sonarr's
-// quality parser read it. A search original keeps Prowlarr's own categories;
-// the Movies-only fold is the app's and does not apply to a tracker's.
+// twinItem is orig's Sonarr item, titled title, for the RSS feed and a
+// proxied search result: a copy with the GUID derived from orig's at render
+// time, Anime only (the category the series' Sonarr subscribes to), and its
+// twin fields blank so it is not expandable. Every other field is orig's,
+// which is what lets Sonarr's quality parser read it; twinsFor decides which
+// requester gets it.
 func twinItem(orig *item, title string) item {
 	twin := *orig
 	twin.Title = title

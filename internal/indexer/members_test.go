@@ -562,8 +562,9 @@ func TestProjectCurationOwnsASharedTwinByTheLowestEntry(t *testing.T) {
 }
 
 // TestProjectionAlwaysAllocatesThePairRelation: a nil pair relation fails every
-// dual-signal match closed, so deriving it from the ownership fact rather than
-// persisting it is what makes it impossible to be absent.
+// dual-signal match closed, so the projection allocates it whatever the
+// ownership fact holds; it derives the relation from that fact, so the
+// relation is never stored.
 func TestProjectionAlwaysAllocatesThePairRelation(t *testing.T) {
 	set := projectCuration(nil)
 	if set.byHash == nil || set.byKey == nil || set.byPair == nil {

@@ -574,8 +574,8 @@ func TestATwinIsWrittenOnlyWhereItsGUIDFits(t *testing.T) {
 }
 
 // TestARenderAdmitsAnOccurrenceOnlyOnceItsFieldsFit: a render reports one
-// outcome by one precedence rule. An occurrence whose page URL is over the
-// cap spends no read, and its release is unresolvable, never deferred, even
+// outcome by one precedence rule. A release whose one occurrence has a page
+// URL over the cap spends no read and is unresolvable, not deferred, even
 // with no reads to spend; an occurrence whose title is approved but over the
 // cap makes the release unresolvable even beside a sibling whose title is
 // refused, on the new path and the carry path.
@@ -647,6 +647,58 @@ func TestARenderAdmitsAnOccurrenceOnlyOnceItsFieldsFit(t *testing.T) {
 		if !kept || it.TitlePolicy != 0 || it.Title != old.Title || pass.js.storedUnrenderable != 1 || !slices.Equal(causes, []string{"render-unresolvable"}) {
 			t.Errorf("(kept, policy, title, unrenderable, causes) = (%v, %d, %q, %d, %v), want withheld on its stored render, counted unrenderable",
 				kept, it.TitlePolicy, it.Title, pass.js.storedUnrenderable, causes)
+		}
+	})
+}
+
+// TestNoReadIsSpentOnWhatCannotBeServed: a read is spent only once what
+// needs no read has passed. A film whose approved title is over the cap
+// spends no twin read, so the next release gets the one read the pass
+// allows; an owner record with no tracker key and no hash spends no read
+// (the twin vote's case is TestTwinVoteVetoesBeforeAnyRead's).
+func TestNoReadIsSpentOnWhatCannotBeServed(t *testing.T) {
+	film := func(int) EntryInfo {
+		info := twinInfo(0)
+		info.Title, info.Kind = strings.Repeat("F", maxPersistedFieldBytes), KindMovie
+		return info
+	}
+	t.Run("an over-cap film title", func(t *testing.T) {
+		tor := twinTorrent()
+		entries := []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{tor}}}
+		refs := []curatedRef{{entry: &entries[0], torrent: &entries[0].Torrents[0]}}
+		c := testCheck(t)
+		w := newTestWriter(filepath.Join(t.TempDir(), "feed.json"), "", false)
+		if rendered := w.renderJournalItem(c, "nyaa:2133634", refs, nil, film, nil); rendered.outcome != renderUnresolvable || c.reads != 0 {
+			t.Errorf("render outcome %v after %d reads, want unresolvable after none", rendered.outcome, c.reads)
+		}
+		series := deferralTorrent()
+		entries = append(entries, seadex.Entry{AniListID: 2, Torrents: []seadex.Torrent{series}})
+		info := func(alID int) EntryInfo {
+			if alID == 1 {
+				return film(alID)
+			}
+			return deferralInfo(alID)
+		}
+		path := filepath.Join(t.TempDir(), "feed.json")
+		seedEmptyFeed(t, path)
+		log, rec := capture.New()
+		rebuildWith(t, newLoggedTestWriter(path, log), oneRead, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), entries, info, QuickPass)
+		const written = "indexer feed snapshot written"
+		var got []string
+		for _, attr := range []capture.AttrName{"journal_new", "skipped_unresolvable", "releases_deferred"} {
+			got = append(got, strings.Join(rec.AttrValuesExact(written, attr), ","))
+		}
+		if want := []string{"1", "1", "0"}; !slices.Equal(got, want) {
+			t.Errorf("under one read, (new, unresolvable, deferred) = %v, want %v: the series gets the read", got, want)
+		}
+	})
+	t.Run("an owner with no identity", func(t *testing.T) {
+		tor := twinTorrent()
+		tor.URL = "https://nyaa.si/user/someone"
+		c := testCheck(t)
+		owners := ownershipOf(c, []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{tor}}}, twinInfo)
+		if len(owners) != 0 || c.reads != 0 {
+			t.Errorf("owners %+v after %d reads, want none after none", owners, c.reads)
 		}
 	})
 }
@@ -910,9 +962,9 @@ func TestDeferredAuditKeepsTheRendersTitle(t *testing.T) {
 }
 
 // TestTwinVoteVetoesBeforeAnyRead: every holder's twin candidate is built
-// before any check runs, so a holder with no run, or two holders with
-// different candidates, veto with no read. A holder whose check did not
-// finish leaves the vote unresolved.
+// and judged before any read, so a holder with no run, a candidate not
+// ready for the wire, or two holders with different candidates, veto with
+// no read. A holder whose check did not finish leaves the vote unresolved.
 func TestTwinVoteVetoesBeforeAnyRead(t *testing.T) {
 	torrent := seadex.Torrent{
 		Tracker: "Nyaa", URL: "https://nyaa.si/view/1234567", ReleaseGroup: "G",
@@ -954,17 +1006,19 @@ func TestTwinVoteVetoesBeforeAnyRead(t *testing.T) {
 			}
 		})
 	}
-	// A refusal after an unresolved holder still vetoes: two holders of one
-	// candidate title with no flags, the second's payload a revision the
-	// title does not read, so its check refuses with no read.
+	// A candidate not ready for the wire vetoes before an earlier holder's
+	// read is asked: two holders of one candidate title with no flags, the
+	// second's payload a revision the title does not read.
 	plain := seadex.Torrent{Tracker: "Nyaa", URL: "https://nyaa.si/view/1234567", Files: []seadex.File{{Length: 7, Name: "Minami-ke Special.mkv"}}}
 	revised := plain
 	revised.Files = []seadex.File{{Length: 7, Name: "Minami-ke Special S00E01v2.mkv"}}
 	pair := []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{plain}}, {AniListID: 2, Torrents: []seadex.Torrent{revised}}}
 	refs := []curatedRef{{entry: &pair[0], torrent: &pair[0].Torrents[0]}, {entry: &pair[1], torrent: &pair[1].Torrents[0]}}
-	c := newTitleCheck(t.Context(), readBudget{reads: 0, within: time.Hour})
-	if _, got := twinVote(c, refs, infoOf(map[int]int{1: 2, 2: 2})).settle(); got != titleRefused || c.skipped != 1 || c.reads != 0 {
-		t.Errorf("a refusal after an unresolved holder: settle = %v after %d skipped, %d made, want titleRefused after 1 skipped", got, c.skipped, c.reads)
+	for name, reads := range map[string]int{"no reads to spend": 0, "reads to spend": 1 << 30} {
+		c := newTitleCheck(t.Context(), readBudget{reads: reads, within: time.Hour})
+		if _, got := twinVote(c, refs, infoOf(map[int]int{1: 2, 2: 2})).settle(); got != titleRefused || c.skipped != 0 || c.reads != 0 {
+			t.Errorf("a later holder not ready for the wire, %s: settle = %v after %d skipped, %d made, want titleRefused after none asked", name, got, c.skipped, c.reads)
+		}
 	}
 }
 

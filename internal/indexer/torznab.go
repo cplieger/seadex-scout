@@ -47,11 +47,10 @@ type item struct {
 	// SonarrTitle is the twin's title, set on a release every holder twins
 	// identically (titleVote): the "<Series> SxxEyy <flags>" title Sonarr's
 	// parser can match. SonarrGUID is not a fact of its own: setTwin writes it
-	// as the original GUID with a fragment (twinGUID), decode drops a twin
-	// whose stored GUID does not derive (twinDerived), and the render derives
-	// it again (twinItem). The render expands a stored item carrying a twin
-	// into a second wire item; nothing is journaled twice. Additive and
-	// omitempty, re-derived every pass, so nothing accumulates.
+	// as the original GUID with a fragment (twinGUID), decode drops a pair
+	// that is not linked (twinDerived), and the render derives it again
+	// (twinItem). Additive and omitempty; each render writes the pair afresh
+	// and a de-curated carry keeps it, so nothing accumulates.
 	SonarrTitle string `json:"SonarrTitle,omitempty"`
 	SonarrGUID  string `json:"SonarrGUID,omitempty"`
 	Categories  []int  `json:"Categories"`

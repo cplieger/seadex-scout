@@ -79,9 +79,9 @@ type ownedRelease struct {
 	// for agreement alone. At rest for the same reason TvdbID is: the search
 	// render reads it here. Re-derived every pass, so nothing accumulates.
 	SonarrTitle string `json:"sonarr_title,omitempty"`
-	// Title is the title a search serves, if it serves this owner's original,
-	// in place of a tracker title Sonarr cannot place (titleCheck.swapTitle),
-	// "" when THIS owner has none to give.
+	// Title is THIS owner's swap title (titleCheck.swapTitle), "" when it has
+	// none to give: a search serving the original may serve it in place of a
+	// tracker title Sonarr cannot place when every owner gives the same one.
 	// Re-derived every pass, so nothing accumulates.
 	Title string `json:"title,omitempty"`
 	// TwinSeries, URL, Size, TwinFirst and TwinLast are set beside a special's
@@ -115,8 +115,8 @@ type ownedRelease struct {
 	// vote in the twin vote of each identity signal it holds
 	// (titleVote.addUndecided). The vote settles over every holder
 	// (titleVote.settle: a veto by another holder still settles it), and
-	// lookup routes on what it settled to. Re-derived every pass, so nothing
-	// accumulates.
+	// twinsFor routes on the verdict lookup settles. Re-derived every pass,
+	// so nothing accumulates.
 	TwinUndecided bool `json:"twin_undecided,omitempty"`
 }
 
@@ -214,7 +214,8 @@ func (c *curation) settleTwinRows(hashes map[string]keyHash) {
 
 // keyHash is the info hash the records of one tracker key carry: the only
 // non-empty hash they report (a record with no hash names none), or split
-// when they report two, since one lookup cannot reach both hashes' holders.
+// when they report two distinct ones, since one lookup cannot reach the
+// holders of both hashes that hold only a hash.
 type keyHash struct {
 	hash  string
 	split bool

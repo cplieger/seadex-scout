@@ -84,6 +84,11 @@ func ownershipOf(c *titleCheck, entries []seadex.Entry, infoFor EntryInfoFunc) m
 				TitlePolicy: titlePolicyVersion,
 				NonFilm:     info.Kind != KindMovie,
 			}
+			if r.Key == "" && r.Hash == "" {
+				// Nothing a search can match on, so nothing to own, and no
+				// read is spent on it.
+				continue
+			}
 			// A twin check that did not finish leaves this owner's twin
 			// undecided for the pass, its candidate kept for the fold's
 			// agreement alone: the record casts an unresolved vote in the twin
@@ -105,10 +110,6 @@ func ownershipOf(c *titleCheck, entries []seadex.Entry, infoFor EntryInfoFunc) m
 				r.dropUnservableTwin()
 			}
 			r.Title = c.swapTitle(t, &info)
-			if r.Key == "" && r.Hash == "" {
-				// Nothing a search can match on, so nothing to own.
-				continue
-			}
 			out[id] = append(out[id], r)
 		}
 	}

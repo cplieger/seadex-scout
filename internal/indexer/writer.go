@@ -75,13 +75,13 @@ const (
 )
 
 // validPersistedItem reports whether one feed item respects the shared persisted-item
-// limits: every string field under maxPersistedFieldBytes (a render admits an
+// limits: every string field at most maxPersistedFieldBytes (a render admits an
 // occurrence only once every field it stores fits, its twin's included:
-// renderJournalItem), the category list under
-// maxPersistedCategories, and the non-negative numeric domain both producers guarantee
-// (toItem clamps size/seeders/leechers to >= 0; payload.TotalSize returns 0 on
-// negative/overflowing sums), so a hand-edited or corrupted snapshot with a negative
-// value is rejected at load instead of rendering an invalid enclosure length/size attr.
+// renderJournalItem), at most maxPersistedCategories categories, each positive, and
+// a non-negative Size, Seeders, Leechers and TvdbID (toItem clamps size/seeders/leechers
+// to >= 0; payload.TotalSize returns 0 on negative/overflowing sums), so a hand-edited
+// or corrupted snapshot with a negative value is rejected at load instead of rendering
+// an invalid enclosure length/size attr.
 func validPersistedItem(it *journalItem) bool {
 	if it.Size < 0 || it.Seeders < 0 || it.Leechers < 0 || it.TvdbID < 0 {
 		return false

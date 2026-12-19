@@ -398,38 +398,34 @@ func onWire(title string) bool {
 	return title != "" && len(title) <= maxPersistedFieldBytes && textsafe.Sanitize(title) == title
 }
 
-// headed returns show's title for t placed as w (headedTitle) when it reads
-// as built, with the check's outcome; "" unless titleOK. What needs no read
-// is checked before the show's keys are.
-func (c *titleCheck) headed(show string, w wanted, t *seadex.Torrent) (string, titleOutcome) {
-	title, rev := headedTitle(show, w, t), classify.PayloadRevision(t.Files)
-	if !wireReady(title, rev) {
-		return "", titleRefused
-	}
-	keys, o := c.showKeys(show)
-	if o != titleOK {
-		return "", o
-	}
-	e := headedBy(keys, w, len(show)+1)
-	if o = c.approved(title, &e); o != titleOK {
-		return "", o
-	}
-	return title, titleOK
-}
-
-// candidate is one title seadex-scout may serve, built with no read, with
-// the check that approves it.
+// candidate is one title seadex-scout may serve, built with no read: ready
+// is whether it is ready for the wire (wireReady), and reads is the check
+// that approves a ready one.
 type candidate struct {
-	check func(c *titleCheck) titleOutcome
+	reads func(c *titleCheck) titleOutcome
 	title string
+	ready bool
 }
 
-// headedCandidate is show's title for t placed as w (headedTitle), checked
-// by headed.
+// verdict is cand's check: a refusal with no read unless it is ready.
+func (cand *candidate) verdict(c *titleCheck) titleOutcome {
+	if !cand.ready {
+		return titleRefused
+	}
+	return cand.reads(c)
+}
+
+// headedCandidate is show's title for t placed as w (headedTitle), approved
+// when both lines read it as built after the show's keys.
 func headedCandidate(show string, w wanted, t *seadex.Torrent) candidate {
-	return candidate{title: headedTitle(show, w, t), check: func(c *titleCheck) titleOutcome {
-		_, o := c.headed(show, w, t)
-		return o
+	title := headedTitle(show, w, t)
+	return candidate{title: title, ready: wireReady(title, classify.PayloadRevision(t.Files)), reads: func(c *titleCheck) titleOutcome {
+		keys, o := c.showKeys(show)
+		if o != titleOK {
+			return o
+		}
+		e := headedBy(keys, w, len(show)+1)
+		return c.approved(title, &e)
 	}}
 }
 
@@ -442,31 +438,28 @@ func headedCandidate(show string, w wanted, t *seadex.Torrent) candidate {
 // alone (foldHolderCategories), and a TV request gets it only as its twin
 // (twinsFor).
 func rssCandidates(t *seadex.Torrent, meta *EntryInfo) []candidate {
-	show := strings.TrimSpace(meta.Title)
+	show, rev := strings.TrimSpace(meta.Title), classify.PayloadRevision(t.Files)
 	switch {
 	case meta.Kind == KindMovie:
 		title := synthesizeTitle(t, meta)
 		if title == "" {
 			return nil
 		}
-		return []candidate{{title: title, check: func(*titleCheck) titleOutcome { return titleOK }}}
+		return []candidate{{title: title, ready: true, reads: func(*titleCheck) titleOutcome { return titleOK }}}
 	case show == "":
 		d := derive(t, meta)
 		w, placed := wantedPlacement(t, meta)
 		if !placed || !d.placed {
 			return nil
 		}
-		return []candidate{{title: d.title, check: func(c *titleCheck) titleOutcome { return c.derivedApproved(&d, w, t) }}}
+		return []candidate{{title: d.title, ready: wireReady(d.title, rev), reads: func(c *titleCheck) titleOutcome { return c.derivedApproved(&d, w) }}}
 	}
 	var out []candidate
 	if w, placed := wantedPlacement(t, meta); placed {
 		out = append(out, headedCandidate(show, w, t))
 	}
 	bare := joinWithRevision([]string{show}, t)
-	return append(out, candidate{title: bare, check: func(c *titleCheck) titleOutcome {
-		if !wireReady(bare, classify.PayloadRevision(t.Files)) {
-			return titleRefused
-		}
+	return append(out, candidate{title: bare, ready: wireReady(bare, rev), reads: func(c *titleCheck) titleOutcome {
 		keys, o := c.showKeys(show)
 		if o != titleOK {
 			return o
@@ -482,7 +475,7 @@ func rssCandidates(t *seadex.Torrent, meta *EntryInfo) []candidate {
 // pass (titleDeferred), whatever a later candidate would read.
 func (c *titleCheck) rssTitle(t *seadex.Torrent, meta *EntryInfo) (string, titleOutcome) {
 	for _, cand := range rssCandidates(t, meta) {
-		switch cand.check(c) {
+		switch cand.verdict(c) {
 		case titleOK:
 			return cand.title, titleOK
 		case titleDeferred:
@@ -492,14 +485,10 @@ func (c *titleCheck) rssTitle(t *seadex.Torrent, meta *EntryInfo) (string, title
 	return "", titleRefused
 }
 
-// derivedApproved is whether d, the derived title for t, reads as built: the
-// placement w the census pins, at the token derive kept or wrote, after the
-// series the file name reads.
-func (c *titleCheck) derivedApproved(d *derived, w wanted, t *seadex.Torrent) titleOutcome {
-	rev := classify.PayloadRevision(t.Files)
-	if !wireReady(d.title, rev) {
-		return titleRefused
-	}
+// derivedApproved is whether d, a derived title ready for the wire, reads as
+// built: the placement w the census pins, at the token derive kept or
+// wrote, after the series the file name reads.
+func (c *titleCheck) derivedApproved(d *derived, w wanted) titleOutcome {
 	orig := c.read(d.base)
 	e, ok := editOf(&orig, w, d.start, d.end)
 	if o := outcomeOf(&orig, ok); o != titleOK {
@@ -518,8 +507,10 @@ func (c *titleCheck) swapTitle(t *seadex.Torrent, meta *EntryInfo) string {
 	if show == "" || meta.Kind == KindMovie || !placed {
 		return ""
 	}
-	title, _ := c.headed(show, w, t)
-	return title
+	if cand := headedCandidate(show, w, t); cand.verdict(c) == titleOK {
+		return cand.title
+	}
+	return ""
 }
 
 // searchResultTitle is the title a curated search result is served under:
