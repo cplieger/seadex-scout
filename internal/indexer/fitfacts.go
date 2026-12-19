@@ -2,6 +2,7 @@ package indexer
 
 import (
 	"context"
+	"errors"
 
 	"github.com/cplieger/seadex-scout/internal/releasename/episode"
 )
@@ -54,37 +55,63 @@ type lineRead struct {
 	rewritten bool
 }
 
-// titleRead is both lines' readings of one title. ok is false when either
-// line could not read it (a rune it reads differently, the length, its time
-// budget or ctx) or broke the reader's contract: the policy then edits and
-// approves nothing.
+// titleOutcome is what a title read, or a check made of reads, came to.
+type titleOutcome uint8
+
+const (
+	// titleRefused is a definitive no: a line refused the title for what it
+	// is (its length, its UTF-8, a rune it reads differently) or broke the
+	// reader's contract, or a check's reading is not the one it needs.
+	titleRefused titleOutcome = iota
+	// titleOK is a read both lines finished, or a check that approves.
+	titleOK
+	// titleDeferred is a read nobody finished: the unit's read budget left it
+	// unmade, or the reader's own time budget or the context cut it. It is no
+	// refusal: the title is decided on a later pass.
+	titleDeferred
+)
+
+// titleRead is both lines' readings of one title. The policy edits and
+// approves nothing unless outcome is titleOK.
 type titleRead struct {
-	lines [len(sonarrLines)]lineRead
-	ok    bool
+	lines   [len(sonarrLines)]lineRead
+	outcome titleOutcome
 }
 
+// readTitle reads title on both lines.
 func readTitle(ctx context.Context, title string) titleRead {
 	var rs [len(sonarrLines)]episode.SetReading
 	for i, set := range sonarrLines {
 		rs[i] = episode.Read(ctx, set, title)
-		if rs[i].Outcome != episode.OutcomeRead && rs[i].Outcome != episode.OutcomeNoReading {
-			return titleRead{}
-		}
 	}
 	return titleOf(&rs)
 }
 
-// titleOf is the policy's facts of both lines' readings of one title.
+// cutShort reports whether the reader refused a name for want of time, its
+// own budget or the caller's context, rather than for what the name is.
+func cutShort(r episode.ReadReason) bool {
+	return r == episode.ReasonBudget || r == episode.ReasonCanceled
+}
+
+// titleOf is the policy's facts of both lines' readings of one title. A line
+// that refused the title for what it is wins over a line that only ran out
+// of time: the title is refused, not deferred.
 func titleOf(rs *[len(sonarrLines)]episode.SetReading) titleRead {
-	var out titleRead
+	out := titleRead{outcome: titleOK}
 	for i := range rs {
+		if rs[i].Outcome == episode.OutcomeRefused && cutShort(rs[i].Refusal) {
+			out.outcome = titleDeferred
+			continue
+		}
 		l, ok := lineOf(&rs[i])
 		if !ok {
-			return titleRead{}
+			return titleRead{outcome: titleRefused}
 		}
 		out.lines[i] = l
 	}
-	out.ok = true
+	if out.outcome == titleDeferred {
+		return titleRead{outcome: titleDeferred}
+	}
 	return out
 }
 
@@ -226,15 +253,18 @@ func isDate(c episode.Capture) bool {
 }
 
 // showKeys are each line's TitleKey of show, the series title seadex-scout
-// writes, to compare with a reading's key on the same line; ok is false
-// when a line refuses show.
-func showKeys(show string) (keys [len(sonarrLines)]string, ok bool) {
+// writes, to compare with a reading's key on the same line. A line that
+// refuses show refuses it for good, unless it ran out of time (cutShort).
+func showKeys(show string) (keys [len(sonarrLines)]string, out titleOutcome) {
 	for i, set := range sonarrLines {
 		k, err := episode.TitleKey(set, show)
 		if err != nil {
-			return keys, false
+			if refusal, ok := errors.AsType[*episode.RefusalError](err); ok && cutShort(refusal.Reason) {
+				return keys, titleDeferred
+			}
+			return keys, titleRefused
 		}
 		keys[i] = k
 	}
-	return keys, true
+	return keys, titleOK
 }

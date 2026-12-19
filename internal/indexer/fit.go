@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/cplieger/go/textsafe"
 	"github.com/cplieger/seadex-scout/internal/classify"
@@ -122,7 +123,7 @@ func headedBy(keys [len(sonarrLines)]string, w wanted, at int) expect {
 // which the edit leaves where it was. ok is false unless both lines read
 // orig, with offsets, and its series ends by start.
 func editOf(orig *titleRead, w wanted, start, end int) (expect, bool) {
-	if !orig.ok {
+	if orig.outcome != titleOK {
 		return expect{}, false
 	}
 	e := expect{w: w, tokenStart: start, tokenEnd: end}
@@ -168,7 +169,7 @@ func (l *lineRead) places(w wanted) bool {
 
 // placedAs reports whether both lines read t as exactly e (readsAs).
 func (t *titleRead) placedAs(e *expect) bool {
-	if !t.ok {
+	if t.outcome != titleOK {
 		return false
 	}
 	for i := range t.lines {
@@ -184,7 +185,7 @@ func (t *titleRead) placedAs(e *expect) bool {
 // no marker, stray number or rewritten span on either line. ok is false
 // otherwise, and the journal then edits nothing.
 func (t *titleRead) plain() (lineRead, bool) {
-	if !t.ok {
+	if t.outcome != titleOK {
 		return lineRead{}, false
 	}
 	p := t.lines[0]
@@ -199,7 +200,7 @@ func (t *titleRead) plain() (lineRead, bool) {
 // readsSeason reports whether a line reads t as a whole season, plainly or
 // not: what Sonarr may take a release of one episode for.
 func (t *titleRead) readsSeason() bool {
-	if !t.ok {
+	if t.outcome != titleOK {
 		return false
 	}
 	for i := range t.lines {
@@ -242,7 +243,7 @@ func (l *lineRead) wanted() wanted {
 // absolute or date token in its reading, and no marker or stray number
 // (lineRead) on a line, whether or not it chose a reading.
 func (t *titleRead) placesNothing() bool {
-	if !t.ok {
+	if t.outcome != titleOK {
 		return false
 	}
 	for i := range t.lines {
@@ -270,36 +271,116 @@ func (t *titleRead) unplaced(keys [len(sonarrLines)]string) bool {
 	return true
 }
 
+// readBudget bounds the title reads one unit of work makes: at most reads
+// of them, and no reader call, a show title's keys included, started once
+// the time left of within no longer covers titleReadWorstCase. A call past
+// either bound is not made: its title is deferred.
+type readBudget struct {
+	reads  int
+	within time.Duration
+}
+
+// titleReadWorstCase is the longest one reader call can take: two lines,
+// each bounded by the reader's 250 ms set budget and checked on regexp2's
+// clock, which ticks about every 100 ms.
+const titleReadWorstCase = 2 * (250 + 100) * time.Millisecond
+
+// The read budgets of the units of work (POLICY 6's first cuts, to measure on
+// the published reader): one search reply, and each of a pass's ownership and
+// journal.
+var (
+	searchReadBudget = readBudget{reads: 256, within: time.Second}
+	passReadBudget   = readBudget{reads: 20_000, within: 30 * time.Second}
+)
+
 // titleCheck reads the titles one unit of work checks (a search reply, a
-// feed rebuild), under its context.
+// pass's ownership, a pass's journal), under its context and its budget.
+// skipped counts the reader calls the budget left unmade, interrupted those
+// the reader's own time budget or the context cut.
 type titleCheck struct {
-	ctx context.Context
+	ctx         context.Context
+	start       time.Time
+	budget      readBudget
+	reads       int
+	skipped     int
+	interrupted int
 }
 
-func newTitleCheck(ctx context.Context) *titleCheck { return &titleCheck{ctx: ctx} }
+func newTitleCheck(ctx context.Context, budget readBudget) *titleCheck {
+	return &titleCheck{ctx: ctx, budget: budget, start: time.Now()}
+}
 
-func (c *titleCheck) read(title string) titleRead { return readTitle(c.ctx, title) }
+// spend reports whether the budget allows one more reader call, a title
+// read when read, and counts the call as made or skipped.
+func (c *titleCheck) spend(read bool) bool {
+	if (read && c.reads >= c.budget.reads) || c.budget.within-time.Since(c.start) < titleReadWorstCase {
+		c.skipped++
+		return false
+	}
+	if read {
+		c.reads++
+	}
+	return true
+}
 
-// approved reports whether title, written to read as e, may be served: it
-// is its own wire text (onWire), it reads revision rev, and both lines read
-// it as e.
-func (c *titleCheck) approved(title string, e *expect, rev release.Revision) bool {
+// count records a reader call's outcome: a deferred one was cut short.
+func (c *titleCheck) count(o titleOutcome) titleOutcome {
+	if o == titleDeferred {
+		c.interrupted++
+	}
+	return o
+}
+
+func (c *titleCheck) read(title string) titleRead {
+	if !c.spend(true) {
+		return titleRead{outcome: titleDeferred}
+	}
+	r := readTitle(c.ctx, title)
+	c.count(r.outcome)
+	return r
+}
+
+func (c *titleCheck) showKeys(show string) ([len(sonarrLines)]string, titleOutcome) {
+	if !c.spend(false) {
+		return [len(sonarrLines)]string{}, titleDeferred
+	}
+	keys, o := showKeys(show)
+	return keys, c.count(o)
+}
+
+// outcomeOf is a check's outcome from read r: titleOK when ok holds of it,
+// the read's own outcome when the read did not finish.
+func outcomeOf(r *titleRead, ok bool) titleOutcome {
+	switch {
+	case r.outcome != titleOK:
+		return r.outcome
+	case ok:
+		return titleOK
+	default:
+		return titleRefused
+	}
+}
+
+// approved is whether title, written to read as e, may be served: it is its
+// own wire text (onWire), it reads revision rev, and both lines read it as
+// e.
+func (c *titleCheck) approved(title string, e *expect, rev release.Revision) titleOutcome {
 	if !onWire(title) || release.ParseTitleRevision(title).Version != rev.Version {
-		return false
+		return titleRefused
 	}
 	r := c.read(title)
-	return r.placedAs(e)
+	return outcomeOf(&r, r.placedAs(e))
 }
 
-// approvedBare reports whether title, written with no placement after a
-// series title whose keys are keys, may be served: it is its own wire text
-// and it is unplaced.
-func (c *titleCheck) approvedBare(title string, keys [len(sonarrLines)]string) bool {
+// approvedBare is whether title, written with no placement after a series
+// title whose keys are keys, may be served: it is its own wire text and it
+// is unplaced.
+func (c *titleCheck) approvedBare(title string, keys [len(sonarrLines)]string) titleOutcome {
 	if !onWire(title) {
-		return false
+		return titleRefused
 	}
 	r := c.read(title)
-	return r.unplaced(keys)
+	return outcomeOf(&r, r.unplaced(keys))
 }
 
 // onWire reports whether title is served byte for byte as written: the
@@ -310,84 +391,130 @@ func onWire(title string) bool {
 	return title != "" && len(title) <= maxPersistedFieldBytes && textsafe.Sanitize(title) == title
 }
 
-// headed returns show's title for t placed as w (headedTitle), and whether
-// it reads as built.
-func (c *titleCheck) headed(show string, w wanted, t *seadex.Torrent) (string, bool) {
-	keys, ok := showKeys(show)
-	if !ok {
-		return "", false
+// headed returns show's title for t placed as w (headedTitle) when it reads
+// as built, with the check's outcome; "" unless titleOK.
+func (c *titleCheck) headed(show string, w wanted, t *seadex.Torrent) (string, titleOutcome) {
+	keys, o := c.showKeys(show)
+	if o != titleOK {
+		return "", o
 	}
 	title := headedTitle(show, w, t)
 	e := headedBy(keys, w, len(show)+1)
-	return title, c.approved(title, &e, classify.PayloadRevision(t.Files))
+	if o = c.approved(title, &e, classify.PayloadRevision(t.Files)); o != titleOK {
+		return "", o
+	}
+	return title, titleOK
 }
 
-// rssTitle is the title t's RSS item is served under, and false when the
-// release is held because no title for it reads as built: the synthesized
-// title, else the same title with no token when it places nothing; an
-// entry with no show title has only its derived title. A film keeps its
-// title unchecked: an item under a film's title is listed under Movies
+// rssCandidate is one title a release's RSS item may be served under, with
+// the check that approves it.
+type rssCandidate struct {
+	check func(c *titleCheck) titleOutcome
+	title string
+}
+
+// rssCandidates are the titles t's RSS item may be served under, in the
+// order rssTitle tries them: a film's synthesized title, served unchecked;
+// for an entry with no show title, its derived title; else the synthesized
+// title when the census pins a placement, then the same title with no
+// token, approved only when it places nothing. A film keeps its title
+// unchecked because an item under a film's title is listed under Movies
 // alone (foldHolderCategories), and a TV request gets it only as its twin
-// (twinsFor).
-func (c *titleCheck) rssTitle(t *seadex.Torrent, meta *EntryInfo) (string, bool) {
+// (twinsFor). Built with no read, so a stored title can be bound to the
+// release it was approved for.
+func rssCandidates(t *seadex.Torrent, meta *EntryInfo) []rssCandidate {
 	show := strings.TrimSpace(meta.Title)
 	switch {
 	case meta.Kind == KindMovie:
 		title := synthesizeTitle(t, meta)
-		return title, title != ""
-	case show == "":
-		return c.derivedRSSTitle(t, meta)
-	}
-	if w, placed := wantedPlacement(t, meta); placed {
-		if title, ok := c.headed(show, w, t); ok {
-			return title, true
+		if title == "" {
+			return nil
 		}
+		return []rssCandidate{{title: title, check: func(*titleCheck) titleOutcome { return titleOK }}}
+	case show == "":
+		d := derive(t, meta)
+		w, placed := wantedPlacement(t, meta)
+		if !placed || !d.placed {
+			return nil
+		}
+		return []rssCandidate{{title: d.title, check: func(c *titleCheck) titleOutcome { return c.derivedApproved(&d, w, t) }}}
 	}
-	keys, ok := showKeys(show)
+	var out []rssCandidate
+	if w, placed := wantedPlacement(t, meta); placed {
+		out = append(out, rssCandidate{title: headedTitle(show, w, t), check: func(c *titleCheck) titleOutcome {
+			_, o := c.headed(show, w, t)
+			return o
+		}})
+	}
 	bare := joinWithRevision([]string{show}, t)
-	if !ok || !c.approvedBare(bare, keys) {
-		return "", false
-	}
-	return bare, true
+	return append(out, rssCandidate{title: bare, check: func(c *titleCheck) titleOutcome {
+		keys, o := c.showKeys(show)
+		if o != titleOK {
+			return o
+		}
+		return c.approvedBare(bare, keys)
+	}})
 }
 
-// derivedRSSTitle is the derived title for t when it reads as built: the
-// placement wantedPlacement pins, at the token derive kept or wrote, after
-// the series the file name reads.
-func (c *titleCheck) derivedRSSTitle(t *seadex.Torrent, meta *EntryInfo) (string, bool) {
-	d := derive(t, meta)
-	w, placed := wantedPlacement(t, meta)
-	if !placed || !d.placed {
-		return "", false
+// candidateTitles are the titles of t's candidates (rssCandidates), in order.
+func candidateTitles(t *seadex.Torrent, meta *EntryInfo) []string {
+	cands := rssCandidates(t, meta)
+	titles := make([]string, 0, len(cands))
+	for _, cand := range cands {
+		titles = append(titles, cand.title)
 	}
+	return titles
+}
+
+// rssTitle is the title t's RSS item is served under: the first of its
+// candidates (rssCandidates) a check approves, with the outcome.
+// titleRefused holds the release because no title for it reads as built; a
+// candidate whose check did not finish leaves the release undecided this
+// pass (titleDeferred), whatever a later candidate would read.
+func (c *titleCheck) rssTitle(t *seadex.Torrent, meta *EntryInfo) (string, titleOutcome) {
+	for _, cand := range rssCandidates(t, meta) {
+		switch cand.check(c) {
+		case titleOK:
+			return cand.title, titleOK
+		case titleDeferred:
+			return "", titleDeferred
+		}
+	}
+	return "", titleRefused
+}
+
+// derivedApproved is whether d, the derived title for t, reads as built: the
+// placement w the census pins, at the token derive kept or wrote, after the
+// series the file name reads.
+func (c *titleCheck) derivedApproved(d *derived, w wanted, t *seadex.Torrent) titleOutcome {
 	orig := c.read(d.base)
 	e, ok := editOf(&orig, w, d.start, d.end)
-	if !ok || !c.approved(d.title, &e, classify.PayloadRevision(t.Files)) {
-		return "", false
+	if o := outcomeOf(&orig, ok); o != titleOK {
+		return o
 	}
-	return d.title, true
+	return c.approved(d.title, &e, classify.PayloadRevision(t.Files))
 }
 
 // swapTitle is the title a search may serve for t in place of a tracker
 // title Sonarr cannot place: the synthesized title when it carries a
-// placement and reads as built, "" otherwise.
+// placement and reads as built, "" otherwise, a check that did not finish
+// included.
 func (c *titleCheck) swapTitle(t *seadex.Torrent, meta *EntryInfo) string {
 	show := strings.TrimSpace(meta.Title)
 	w, placed := wantedPlacement(t, meta)
 	if show == "" || meta.Kind == KindMovie || !placed {
 		return ""
 	}
-	title, ok := c.headed(show, w, t)
-	if !ok {
-		return ""
-	}
+	title, _ := c.headed(show, w, t)
 	return title
 }
 
 // searchResultTitle is the title a curated search result is served under:
 // its tracker title, unless the result's holders agree on a swap title
 // (swapTitle) and neither line finds a placement or marker in the tracker
-// title (placesNothing). Radarr keeps the tracker title.
+// title (placesNothing). Radarr keeps the tracker title, and so does a
+// tracker title whose read did not finish: a title passed through unchanged
+// adds no risk.
 func (c *titleCheck) searchResultTitle(tracker, agreed string, class requester) string {
 	if agreed == "" || class == requesterMovies {
 		return tracker

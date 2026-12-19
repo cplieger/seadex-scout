@@ -326,7 +326,7 @@ func (ix *Indexer) search(ctx context.Context, q url.Values, scope string, class
 		raw, first, fetched, failure = ix.fetchRaw(ctx, q, scope)
 	}
 	set := ix.cache.curation()
-	c := newTitleCheck(ctx)
+	c := newTitleCheck(ctx, searchReadBudget)
 	items, conflicts := markAndDedupe(c, raw, &set, scope, class)
 	curated, added := len(items), 0
 	if limit := pageLimit(q); first < len(raw) && limit > 0 && len(items) >= limit {

@@ -2,12 +2,22 @@ package indexer
 
 import (
 	"testing"
+	"time"
 
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
+// testReads is a read budget no test reaches by accident.
+var testReads = readBudget{reads: 1 << 30, within: 24 * time.Hour}
+
 // testCheck is the title check of one test, under its context.
-func testCheck(t testing.TB) *titleCheck { return newTitleCheck(t.Context()) }
+func testCheck(t testing.TB) *titleCheck { return newTitleCheck(t.Context(), testReads) }
+
+// twinTitle is the twin title twinFor gives t, "" unless its check approves.
+func twinTitle(c *titleCheck, t *seadex.Torrent, info *EntryInfo) string {
+	title, _, _, _ := twinFor(c, t, info)
+	return title
+}
 
 // censusOver is the census a catalogue pass takes of each key in cur over its
 // key occurrences (journalPass.census, with no hash holders).
@@ -135,9 +145,9 @@ func TestWantedPlacement(t *testing.T) {
 func TestPlacedAs(t *testing.T) {
 	headed := func(show string, w wanted, at int) func(*testing.T) (expect, bool) {
 		return func(t *testing.T) (expect, bool) {
-			keys, ok := showKeys(show)
-			if !ok {
-				t.Fatalf("showKeys(%q) refused", show)
+			keys, o := showKeys(show)
+			if o != titleOK {
+				t.Fatalf("showKeys(%q) = %v, want titleOK", show, o)
 			}
 			return headedBy(keys, w, at), true
 		}
@@ -280,10 +290,10 @@ func TestReadsAsGuards(t *testing.T) {
 		e.keys, e.seriesStart = [2]string{"v4key", "v5key"}, [2]int{0, 1}
 		v4 := with(episode, func(l *lineRead) { l.key = "v4key" })
 		v5 := with(episode, func(l *lineRead) { l.key, l.seriesStart = "v5key", 1 })
-		if r := (titleRead{lines: [2]lineRead{v4, v5}, ok: true}); !r.placedAs(&e) {
+		if r := (titleRead{lines: [2]lineRead{v4, v5}, outcome: titleOK}); !r.placedAs(&e) {
 			t.Errorf("placedAs refused each line's own key and start")
 		}
-		if r := (titleRead{lines: [2]lineRead{v5, v4}, ok: true}); r.placedAs(&e) {
+		if r := (titleRead{lines: [2]lineRead{v5, v4}, outcome: titleOK}); r.placedAs(&e) {
 			t.Errorf("placedAs took one line's key and start for the other's")
 		}
 		if r := (titleRead{lines: [2]lineRead{v4, v5}}); r.placedAs(&e) {
@@ -310,7 +320,7 @@ func TestPlacesNothingGuards(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := titleRead{lines: tt.lines, ok: true}
+			r := titleRead{lines: tt.lines, outcome: titleOK}
 			if got := r.placesNothing(); got != tt.want {
 				t.Errorf("placesNothing(%+v) = %v, want %v", tt.lines, got, tt.want)
 			}
@@ -350,24 +360,24 @@ func TestPlainGuards(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := titleRead{lines: [2]lineRead{season, tt.other}, ok: true}
+			r := titleRead{lines: [2]lineRead{season, tt.other}, outcome: titleOK}
 			if _, got := r.plain(); got != tt.want {
 				t.Errorf("plain(%+v) = %v, want %v", tt.other, got, tt.want)
 			}
 		})
 	}
 	other := with(func(l *lineRead) { l.kind = placeOther })
-	if _, ok := (&titleRead{lines: [2]lineRead{other, other}, ok: true}).plain(); ok {
+	if _, ok := (&titleRead{lines: [2]lineRead{other, other}, outcome: titleOK}).plain(); ok {
 		t.Errorf("plain approved a reading other than a season, episodes or an absolute number on both lines")
 	}
 	if _, ok := (&titleRead{lines: [2]lineRead{season, season}}).plain(); ok {
 		t.Errorf("plain approved a title the reader could not read")
 	}
 	episodes := with(func(l *lineRead) { l.kind, l.first, l.last = placeEpisodes, 3, 4 })
-	if _, ok := (&titleRead{lines: [2]lineRead{episodes, with(func(l *lineRead) { l.kind, l.first, l.last = placeEpisodes, 3, 5 })}, ok: true}).plain(); ok {
+	if _, ok := (&titleRead{lines: [2]lineRead{episodes, with(func(l *lineRead) { l.kind, l.first, l.last = placeEpisodes, 3, 5 })}, outcome: titleOK}).plain(); ok {
 		t.Errorf("plain approved two lines reading other episodes")
 	}
-	if _, ok := (&titleRead{lines: [2]lineRead{episodes, with(func(l *lineRead) { l.kind, l.first, l.last = placeEpisodes, 2, 4 })}, ok: true}).plain(); ok {
+	if _, ok := (&titleRead{lines: [2]lineRead{episodes, with(func(l *lineRead) { l.kind, l.first, l.last = placeEpisodes, 2, 4 })}, outcome: titleOK}).plain(); ok {
 		t.Errorf("plain approved two lines reading another first episode")
 	}
 }
@@ -390,9 +400,9 @@ func TestUnplaced(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			keys, ok := showKeys(tt.show)
-			if !ok {
-				t.Fatalf("showKeys(%q) refused", tt.show)
+			keys, o := showKeys(tt.show)
+			if o != titleOK {
+				t.Fatalf("showKeys(%q) = %v, want titleOK", tt.show, o)
 			}
 			r := readTitle(t.Context(), tt.title)
 			if got := r.unplaced(keys); got != tt.want {
@@ -482,9 +492,9 @@ func TestRSSTitle(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, ok := testCheck(t).rssTitle(tt.t, &tt.meta)
-			if got != tt.want || ok != tt.approved {
-				t.Errorf("rssTitle = %q, %v, want %q, %v", got, ok, tt.want, tt.approved)
+			got, o := testCheck(t).rssTitle(tt.t, &tt.meta)
+			if got != tt.want || (o == titleOK) != tt.approved {
+				t.Errorf("rssTitle = %q, %v, want %q, approved %v", got, o, tt.want, tt.approved)
 			}
 		})
 	}

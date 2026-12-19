@@ -84,8 +84,11 @@ func ownershipOf(c *titleCheck, entries []seadex.Entry, infoFor EntryInfoFunc) m
 				TitlePolicy: titlePolicyVersion,
 				NonFilm:     info.Kind != KindMovie,
 			}
+			// A check that did not finish leaves this owner without a twin or a
+			// swap title for the pass, as a refusal does: search then serves the
+			// tracker title, and no twin.
 			var first, last int
-			r.SonarrTitle, first, last = twinFor(c, t, &info)
+			r.SonarrTitle, first, last, _ = twinFor(c, t, &info)
 			// Only a special is catalogued: answerSpecial serves season-0
 			// searches, and a positive-season item answers none.
 			if r.SonarrTitle != "" && info.TwinSeason == 0 {
@@ -112,15 +115,19 @@ func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedI
 	}
 
 	ev := newEvidence(entries, w.tags)
-	check := newTitleCheck(ctx)
+	owned := newTitleCheck(ctx, w.reads)
 	now := w.now()
 	var js journalStats
 	writes := passWrites{
-		owners:    ownershipOf(check, ev.kept, infoFor),
+		owners:    ownershipOf(owned, ev.kept, infoFor),
 		titles:    prev.titles,
 		cursor:    prev.cursor,
 		published: map[string]bool{},
 	}
+	// The journal reads under a budget of its own, started once the ownership
+	// is done, so cold ownership work never spends the journal's reads or its
+	// time.
+	journaled := newTitleCheck(ctx, w.reads)
 
 	if prev.baseline {
 		// The whole current curation set is FORFEITED into the publication log and
@@ -132,11 +139,15 @@ func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedI
 			"reason", prev.reason, "published", len(writes.published))
 	} else {
 		pass := &journalPass{
-			w: w, ev: ev, check: check, published: prev.published, publish: writes.published,
-			infoFor: infoFor, nonAired: info.nonAiredOrder, js: &js, now: now,
+			w: w, ev: ev, check: journaled, published: prev.published, publish: writes.published,
+			infoFor: infoFor, nonAired: info.nonAiredOrder, titles: prev.titles, js: &js, now: now,
 		}
-		// ONE audit value across both feeds, so its onset latch is per PASS.
-		audit := titleAudit{check: check, report: w.packDisagreementReporter()}
+		// ONE audit value across both feeds, so its onset latch is per PASS. Its
+		// prior decisions are taken before the harvest adds to the title cache.
+		audit := titleAudit{
+			check: journaled, report: w.packDisagreementReporter(),
+			prior: priorTitles(prev.titles, prev.nyaaFeed, prev.abFeed),
+		}
 		// Carry BOTH journals regardless of configuration: a tracker's off switch must
 		// be reversible.
 		carriedNyaa := pass.carryJournal(prev.nyaaFeed, upstreamNyaa)
@@ -162,6 +173,9 @@ func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedI
 		applyTitles(writes.nyaa, writes.titles, audit)
 		applyTitles(writes.ab, writes.titles, audit)
 	}
+
+	js.readsSkipped = owned.skipped + journaled.skipped
+	js.readsInterrupted = owned.interrupted + journaled.interrupted
 
 	// The reader serves the persisted order with no sort of its own, and an arr
 	// walking an RSS feed stops at the first item older than its last sync, so a
@@ -214,7 +228,8 @@ func (w *FeedWriter) logPass(snap *snapshot, ev *passEvidence, js *journalStats,
 		"journal_withheld", withheldItems(snap.NyaaFeed, snap.ABFeed),
 		"journal_clock_rebased", js.rebased,
 		"skipped_unresolvable", js.unresolvable,
-		"releases_held", js.held,
+		"releases_held", js.held, "releases_deferred", js.deferred,
+		"title_reads_skipped", js.readsSkipped, "title_reads_interrupted", js.readsInterrupted,
 		"ab_releases_skipped", js.abSkippedNoPasskey,
 		"published", len(snap.Published),
 		"harvest_queries", js.harvest.queries, "harvest_matched", js.harvest.matched,

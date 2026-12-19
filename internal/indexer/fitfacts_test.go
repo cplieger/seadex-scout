@@ -78,8 +78,8 @@ func TestReadTitleFacts(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := readTitle(t.Context(), tt.title)
-			if !got.ok {
-				t.Fatalf("readTitle(%q) could not read it", tt.title)
+			if got.outcome != titleOK {
+				t.Fatalf("readTitle(%q) = %v, want titleOK", tt.title, got.outcome)
 			}
 			for i, set := range sonarrLines {
 				if got.lines[i] != tt.want[i] {
@@ -91,20 +91,20 @@ func TestReadTitleFacts(t *testing.T) {
 	t.Run("row 135: an episode list beside an absolute list places by neither", func(t *testing.T) {
 		got := readTitle(t.Context(), "[RlsGrp] Series Title (2010) - S01E01-02-03 - 001-002-003 - Episode Title HDTV-720p v2")
 		for i, set := range sonarrLines {
-			if !got.ok || got.lines[i].kind != placeOther {
+			if got.outcome != titleOK || got.lines[i].kind != placeOther {
 				t.Errorf("%s reads it as %+v, want placeOther", set, got.lines[i])
 			}
 		}
 	})
 	t.Run("invalid UTF-8 cannot be read", func(t *testing.T) {
-		if got := readTitle(t.Context(), "Show \xff S01 1080p"); got.ok {
+		if got := readTitle(t.Context(), "Show \xff S01 1080p"); got.outcome != titleRefused {
 			t.Errorf("readTitle read invalid UTF-8: %+v", got)
 		}
 	})
 	t.Run("a show title's key on each line", func(t *testing.T) {
-		keys, ok := showKeys("The Disastrous Life of Saiki K.")
-		if !ok || keys != [2]string{"thedisastrouslifesaikik", "thedisastrouslifesaikik"} {
-			t.Errorf("showKeys = %q, %v, want thedisastrouslifesaikik on both lines", keys, ok)
+		keys, o := showKeys("The Disastrous Life of Saiki K.")
+		if o != titleOK || keys != [2]string{"thedisastrouslifesaikik", "thedisastrouslifesaikik"} {
+			t.Errorf("showKeys = %q, %v, want thedisastrouslifesaikik on both lines", keys, o)
 		}
 	})
 }
@@ -143,8 +143,8 @@ func TestTitleOfContract(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := titleOf(&tt.rs); got.ok != tt.ok {
-				t.Errorf("titleOf ok = %v, want %v: %+v", got.ok, tt.ok, got)
+			if got := titleOf(&tt.rs); (got.outcome == titleOK) != tt.ok {
+				t.Errorf("titleOf outcome = %v, want titleOK %v: %+v", got.outcome, tt.ok, got)
 			}
 		})
 	}

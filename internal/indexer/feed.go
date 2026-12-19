@@ -335,7 +335,7 @@ var sonarrSourceTokens = map[release.Source]string{
 var multiSpace = regexp.MustCompile(`\s{2,}`)
 
 // derivedTitle is the unchecked title of an entry with no show title
-// (derive's); derivedRSSTitle checks it.
+// (derive's); derivedApproved checks it.
 func derivedTitle(t *seadex.Torrent, meta *EntryInfo) string { return derive(t, meta).title }
 
 // derived is a title made from a file name, with where its placement

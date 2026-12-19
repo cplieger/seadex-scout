@@ -498,6 +498,9 @@ type FeedWriter struct {
 	// packWarned holds the journal keys whose uncorrected pack disagreement has
 	// WARNed in this process (packDisagreementReporter).
 	packWarned keySet
+	// reads is the read budget of each of a pass's two title units, its
+	// ownership and its journal (passReadBudget).
+	reads readBudget
 }
 
 // NewFeedWriter returns a FeedWriter for cfg. client is the HTTP client the title
@@ -513,6 +516,7 @@ func NewFeedWriter(cfg *FeedWriterConfig, log *slog.Logger, client *http.Client)
 		tags:       cfg.TagFilter,
 		path:       cfg.Path,
 		enablement: cfg.enablementOnly(),
+		reads:      passReadBudget,
 	}
 	if cfg.Server != nil {
 		w.cache = cfg.Server.cache
