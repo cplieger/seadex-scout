@@ -735,6 +735,48 @@ func TestQueryCallerCancellationIsNotWarnedAsUpstreamFault(t *testing.T) {
 	}
 }
 
+// TestQueryCallerCancellationInFlightIsNotWarnedAsUpstreamFault is the same
+// contract for a cancel that lands while the request waits on the upstream, so the
+// failure comes back through the transport: one request is sent and none follows,
+// and the search is abandoned without a fault or the upstream WARN.
+func TestQueryCallerCancellationInFlightIsNotWarnedAsUpstreamFault(t *testing.T) {
+	var sends atomic.Int32
+	arrived := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		if sends.Add(1) == 1 {
+			close(arrived)
+		}
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+
+	log, rec := capture.New()
+	ix := New(&Config{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}, log, srv.Client())
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		select {
+		case <-arrived:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	items, stats, fault := ix.query(ctx, url.Values{"t": {"tvsearch"}, "q": {"Frieren"}}, "nyaa")
+	if got := sends.Load(); got != 1 {
+		t.Errorf("upstream requests = %d, want 1 (a cancelled caller is not retried)", got)
+	}
+	if len(items) != 0 || !stats.answered || stats.upstream != 0 {
+		t.Errorf("items = %d, stats = %+v, want an answered search with no upstream items", len(items), stats)
+	}
+	if fault != nil {
+		t.Errorf("fault = %+v on an in-flight caller cancellation, want nil", fault)
+	}
+	if rec.Contains("upstream query failed") || !rec.Contains("upstream query abandoned by the caller") {
+		t.Errorf("an in-flight cancellation was not logged as abandoned by the caller; log output:\n%s", strings.Join(rec.Messages(), "\n"))
+	}
+}
+
 // TestReloadWarnsOnStatFailure pins the open-error visibility leg of reload:
 // an open failure other than fs.ErrNotExist (here ENOTDIR via a
 // regular-file parent, root-safe in the same way as the bounded-read overflow
