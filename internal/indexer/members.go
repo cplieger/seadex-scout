@@ -2,7 +2,6 @@ package indexer
 
 import (
 	"cmp"
-	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -33,13 +32,11 @@ const (
 	// itself, stamped by the writer and never carried from the loaded file. It is
 	// not a fact about the catalogue.
 	memberVersion snapshotMember = "version"
-	// memberOwners is the PRESENT fact, measured per ENTRY: for every entry the
-	// pass EVALUATED, that entry's contribution is set to what the pass observed.
-	// Only a catalogue pass may DELETE an entry, because absence from a window
-	// proves nothing (see upsertOwners).
+	// memberOwners is the PRESENT fact, measured per ENTRY: every pass holds the
+	// whole catalogue, so it replaces the member as a whole with what it observed.
 	memberOwners snapshotMember = "owners"
 	// memberPublished is the PAST fact, measured per RELEASE IDENTITY: recorded
-	// when the fact occurs, never rewritten and never deleted at any scope. You
+	// when the fact occurs, never rewritten and never deleted by any pass. You
 	// cannot un-serve something (see appendPublished).
 	memberPublished snapshotMember = "published"
 	// memberHarvestedTitles CARRIES VALIDATED, measured per JOURNAL KEY: the
@@ -54,12 +51,10 @@ const (
 	memberHarvestCursor snapshotMember = "harvest_cursor"
 	// memberNyaaFeed is the MATERIALIZED PAST, measured per ITEM: append plus an
 	// age-out whose criterion is the item's OWN FirstSeen rather than membership
-	// of the pass's input, which is exactly why deleting from it is sound at ANY
-	// scope.
+	// of the pass's input.
 	memberNyaaFeed snapshotMember = "nyaa_feed"
 	// memberABFeed is the MATERIALIZED PAST, measured per ITEM: append plus an
-	// age-out on the item's own FirstSeen, sound at any scope for the same reason
-	// as memberNyaaFeed.
+	// age-out on the item's own FirstSeen, as memberNyaaFeed.
 	memberABFeed snapshotMember = "ab_feed"
 )
 
@@ -71,52 +66,17 @@ var allSnapshotMembers = [...]snapshotMember{
 	memberHarvestedTitles, memberHarvestCursor, memberNyaaFeed, memberABFeed,
 }
 
-// passScope is the INPUT a pass holds, and it is the only difference between the
-// reconcile and the tick: one pass, two scopes, the same member rules. scopeNever
-// and scopeAny are not passes - they are the deletion authority a member's rule
-// grants, in the same vocabulary.
-type passScope int
-
-const (
-	// scopeCatalogue is the reconcile: the input IS the whole SeaDex catalogue, so
-	// absence from it genuinely is absence from SeaDex and a DELETE is authorized.
-	scopeCatalogue passScope = iota + 1
-	// scopeWindow is the tick: the input is the recently-changed entries. An
-	// empty window is legitimate, so absence from it proves nothing.
-	scopeWindow
-	// scopeNever authorizes no deletion at all (the publication log).
-	scopeNever
-	// scopeAny authorizes deletion from either pass, because the criterion is the
-	// item's own fields rather than membership of the input (the journal age-out).
-	scopeAny
-)
-
-func (s passScope) name() string {
-	switch s {
-	case scopeCatalogue:
-		return "catalogue"
-	case scopeWindow:
-		return "window"
-	case scopeNever:
-		return "never"
-	case scopeAny:
-		return "any"
-	}
-	return "invalid"
-}
-
 // ownedRelease is one release an AniList entry contributes to the curation index:
 // its tracker key, its info hash, and whether that entry votes the release BEST.
-// Persisting the vote PER OWNER is what makes the isBest fold across owners
-// recomputable exactly, so a best-to-alt demotion is representable from a window
-// and the shared-torrent case (4.4% of torrents have several entries) is solved.
+// Keeping the vote PER OWNER is what makes the isBest fold across owners exact
+// for the shared-torrent case (4.4% of torrents have several entries).
 type ownedRelease struct {
 	Key  string `json:"key,omitempty"`
 	Hash string `json:"hash,omitempty"`
 	// SonarrTitle is the title of the release's Sonarr item THIS owner gives
 	// it (twinTitle), "" when the owner gives it none. At rest for the same
-	// reason TvdbID is: the search render and a tick's unevaluated-owner carry
-	// both read it here. Re-derived every pass, so nothing accumulates.
+	// reason TvdbID is: the search render reads it here. Re-derived every
+	// pass, so nothing accumulates.
 	SonarrTitle string `json:"sonarr_title,omitempty"`
 	// Title is the title the search render serves in place of a tracker title
 	// Sonarr cannot place (titleCheck.swapTitle), "" when THIS owner has none to give.
@@ -168,8 +128,8 @@ func (r *ownedRelease) clearTwinSet() {
 
 // dropUnapprovedTitles clears the app-written titles of a persisted record the
 // current title checks did not approve (TitlePolicy), with the catalogue
-// fields beside its SonarrTitle, so neither a search nor a window's carried
-// vote serves them; the next pass that evaluates the owner writes them again.
+// fields beside its SonarrTitle, so a search does not serve them; the next
+// pass writes them again.
 func (r *ownedRelease) dropUnapprovedTitles() {
 	if r.TitlePolicy == titlePolicyVersion {
 		return
@@ -259,37 +219,13 @@ func foldOwnerIntoSignal(acc curatedSignal, r *ownedRelease) curatedSignal {
 	return acc
 }
 
-// upsertOwners applies the PRESENT-fact rule to one pass's evaluation: every entry
-// the pass evaluated has its contribution set to what the pass observed, and an
-// entry it did NOT evaluate keeps its stored contribution unless the pass's scope
-// authorizes a delete. At catalogue scope the evaluated set IS the catalogue, so
-// that coincides with wholesale replacement; at window scope an out-of-window
-// entry is untouched, because absence from a window is not evidence.
-func upsertOwners(prev, evaluated map[string][]ownedRelease, scope passScope) map[string][]ownedRelease {
-	out := make(map[string][]ownedRelease, len(evaluated))
-	if scope != scopeCatalogue {
-		maps.Copy(out, prev)
-	}
-	for id, releases := range evaluated {
-		if len(releases) == 0 {
-			// An entry the pass evaluated down to nothing contributes nothing: an empty
-			// list would persist a member the projection cannot use.
-			delete(out, id)
-			continue
-		}
-		out[id] = releases
-	}
-	return out
-}
-
 // passWrites is what one pass PRODUCED, member by member: the persist path
 // walks each member applying its own rule instead of mutating a few and
-// implicitly carrying the rest, which is how the tick used to get five members
-// wrong by omission.
+// implicitly carrying the rest.
 type passWrites struct {
-	// evaluated is the ownership contribution of every entry this pass
-	// evaluated, keyed by ownerKey.
-	evaluated map[string][]ownedRelease
+	// owners is the ownership contribution of every entry this pass holds,
+	// keyed by ownerKey.
+	owners map[string][]ownedRelease
 	// published is the identities that ENTERED a feed on this pass, plus the two
 	// deliberate FORFEITURES that write it without publishing: the fresh-journal
 	// baseline (so a new install starts quiet instead of broadcasting everything
@@ -303,7 +239,6 @@ type passWrites struct {
 	cursor string
 	// nyaa and ab are the journals after carry, age-out and growth.
 	nyaa, ab []journalItem
-	scope    passScope
 }
 
 // buildSnapshot folds one pass's writes onto the previous state, member by member
@@ -312,7 +247,7 @@ type passWrites struct {
 func buildSnapshot(prev *feedState, w *passWrites) snapshot {
 	return snapshot{
 		Version:       currentFeedVersion,
-		Owners:        upsertOwners(prev.owners, w.evaluated, w.scope),
+		Owners:        w.owners,
 		Published:     appendPublished(prev.published, w.published),
 		Titles:        w.titles,
 		HarvestCursor: w.cursor,

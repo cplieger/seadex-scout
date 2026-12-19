@@ -1094,7 +1094,7 @@ func TestTitleAuditCorrectsAWholeSeasonOverOneEpisode(t *testing.T) {
 			info := func(int) EntryInfo { return EntryInfo{Season: tt.resolved, SeasonKnown: tt.resolved > 0} }
 			census := censusOver(map[string][]curatedRef{"k": {{entry: e, torrent: &e.Torrents[0]}}}, info)
 			audit := titleAudit{census: census, check: testCheck(t)}
-			if got, _, _ := audit.served("k", tt.title); got != tt.want {
+			if got, _ := audit.served("k", tt.title); got != tt.want {
 				t.Errorf("served(%q) over %q = %q, want %q", tt.title, tt.file, got, tt.want)
 			}
 		})

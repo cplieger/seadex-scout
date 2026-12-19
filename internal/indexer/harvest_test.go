@@ -110,7 +110,7 @@ func TestHarvestMatchesABByTorrentID(t *testing.T) {
 	seedEmptyFeed(t, path)
 	w := NewFeedWriter(&FeedWriterConfig{Path: path, ABPasskey: "PK", ABTorznabURL: srv.URL, ProwlarrAPIKey: "k"},
 		nil, srv.Client())
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	if mock.calls() != 1 {
@@ -160,7 +160,7 @@ func TestHarvestMatchesNyaaByViewID(t *testing.T) {
 	seedEmptyFeed(t, path)
 	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"},
 		nil, srv.Client())
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	if mock.calls() != 1 {
@@ -207,13 +207,13 @@ func TestHarvestCachePersistsAcrossRebuilds(t *testing.T) {
 	seedEmptyFeed(t, path)
 	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"},
 		nil, srv.Client())
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}, FullPass); err != nil {
 		t.Fatalf("first Rebuild: %v", err)
 	}
 	if mock.calls() != 1 {
 		t.Errorf("harvest queries after first rebuild = %d, want 1", mock.calls())
 	}
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}, FullPass); err != nil {
 		t.Fatalf("second Rebuild: %v", err)
 	}
 	if mock.calls() != 1 {
@@ -269,7 +269,7 @@ func TestHarvestTimeSliceEnforced(t *testing.T) {
 	}
 	t.Cleanup(func() { harvestWait = prevWait })
 
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	if mock.calls() != 5 {
@@ -307,7 +307,7 @@ func TestHarvestRotationResumesAfterCursor(t *testing.T) {
 	seedLedgerWithCursor(t, path, "nyaa:1500")
 	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"},
 		nil, srv.Client())
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	if mock.calls() != 2 {
@@ -340,7 +340,7 @@ func TestHarvestQueryFailureKeepsSynthetic(t *testing.T) {
 	log, rec := capture.New()
 	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"},
 		log, srv.Client())
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	if !rec.Contains("indexer title harvest query failed; skipping this upstream's remaining shows this rebuild") {
@@ -388,7 +388,7 @@ func TestHarvestMalformedResponseSkipsOnlyThatShow(t *testing.T) {
 	log, rec := capture.New()
 	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"},
 		log, srv.Client())
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	if !rec.Contains("indexer title harvest response malformed; show keeps its synthesized title this rebuild") {
@@ -445,7 +445,7 @@ func TestHarvestRequestErrorSkipsOnlyThatShow(t *testing.T) {
 	log, rec := capture.New()
 	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"},
 		log, srv.Client())
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	if !rec.Contains("indexer title harvest request rejected; show keeps its synthesized title this rebuild") {
@@ -494,7 +494,7 @@ func TestHarvestUnconfiguredTrackerNeverQueried(t *testing.T) {
 	seedEmptyFeed(t, path)
 	w := NewFeedWriter(&FeedWriterConfig{Path: path, ABPasskey: "PK", ABTorznabURL: srv.URL, ProwlarrAPIKey: "k"},
 		nil, srv.Client())
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	if mock.calls() != 0 {
@@ -647,7 +647,7 @@ func TestHarvestMatchesNyaaByInfoHash(t *testing.T) {
 	seedEmptyFeed(t, path)
 	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"},
 		nil, srv.Client())
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -944,7 +944,7 @@ func TestHarvestScopeWideFailureSkipsRemainingShows(t *testing.T) {
 	log, rec := capture.New()
 	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: countSrv.URL, ProwlarrAPIKey: "k"},
 		log, countSrv.Client())
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	mu.Lock()

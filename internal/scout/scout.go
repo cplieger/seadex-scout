@@ -41,12 +41,10 @@ import (
 // produced by one data engine. Deps.Feed is nil when no Torznab feed is
 // configured. info supplies the per-show metadata the writer synthesizes RSS
 // titles from, built with no arr call (feedInfo), keeping the rebuild
-// arr-independent.
+// arr-independent. entries is always the whole catalogue; kind names the loop
+// iteration that runs the pass.
 type FeedWriter interface {
-	Rebuild(ctx context.Context, entries []seadex.Entry, info indexer.FeedInfo) error
-	// Advance folds a bounded window of recently-changed entries into the
-	// persisted feed without re-deriving what a window cannot speak for.
-	Advance(ctx context.Context, window []seadex.Entry, info indexer.FeedInfo) error
+	Rebuild(ctx context.Context, entries []seadex.Entry, info indexer.FeedInfo, kind indexer.Pass) error
 }
 
 // SeaDexSource supplies the SeaDex entries snapshot a cycle compares and rebuilds
@@ -172,6 +170,9 @@ type Scout struct {
 	// feed rebuilds and persists the indexer's Torznab feed. Nil when no
 	// Torznab feed is configured (the cycle then skips all feed work).
 	feed FeedWriter
+	// cat is the SeaDex catalogue the quick checks fold their windows into, nil
+	// until a full fetch is held (holdCatalogue).
+	cat *catalogue
 	// persistedStanding is standing as state.json last held it.
 	persistedStanding []state.StandingCondition
 	// pollInterval is the loop's own interval, which decides how many ticks
@@ -344,8 +345,12 @@ func (s *Scout) reconcile(ctx context.Context) bool {
 	// The shared SeaDex + animap snapshot feeds BOTH halves: the Torznab feed and
 	// the compare pass, so a notification and what the arrs see stay on one fetch.
 	mapCache, idx, mapErr := s.loadMapping(ctx, &st)
+	fetchStart := time.Now()
 	entries, seaErr := s.seadex.FetchEntries(ctx, seadexapi.Options{Mode: seadexapi.FetchFull})
 	s.warnCatalogueLinkQuality(entries)
+	if seaErr == nil {
+		s.holdCatalogue(entries, fetchStart)
+	}
 
 	errs := cycleOutcomes{walk: walkErr, mapping: mapErr, seadex: seaErr}
 	s.rebuildFeed(ctx, entries, idx, &st, errs)
@@ -812,24 +817,69 @@ func (s *Scout) rebuildFeed(ctx context.Context, entries []seadex.Entry, idx *ma
 		return
 	}
 	info := feedInfo(idx, &st.Library, st.NonAiredOrderTvdbIDs, st.Memo)
-	if err := s.feed.Rebuild(ctx, entries, info); err != nil && ctx.Err() == nil {
+	if err := s.feed.Rebuild(ctx, entries, info, indexer.FullPass); err != nil && ctx.Err() == nil {
 		// A cancelled rebuild is the shutdown, not a feed fault; the pre-compare
 		// gate logs the interruption (the last-good feed is kept either way).
 		s.log.Warn("indexer feed rebuild failed; keeping previous feed", "error", err)
 	}
 }
 
-// advanceFeed is the tick's half of rebuildFeed: it folds the window into the
-// persisted journal instead of rebuilding it. No feed or nothing to fold means no
-// work, the caller owns the mapping-usability gate, and a failure keeps the
-// last-good feed rather than degrading the tick.
-func (s *Scout) advanceFeed(ctx context.Context, window []seadex.Entry, idx *mapping.Index, st *state.State) {
-	if s.feed == nil || len(window) == 0 {
+// holdCatalogue makes a full fetch that started at start the catalogue the
+// quick checks fold their windows into. It is held whatever the rest of the
+// pass does with the fetch, and the previous one is kept when the new one
+// cannot be encoded. A scout with no feed, or one that runs no quick check
+// (external mode), holds none.
+func (s *Scout) holdCatalogue(entries []seadex.Entry, start time.Time) {
+	if s.feed == nil || s.pollInterval <= 0 {
+		return
+	}
+	c, err := newCatalogue(entries, start)
+	if err != nil {
+		s.log.Warn("seadex catalogue could not be held for the quick checks; keeping the previous one",
+			"error", err)
+		return
+	}
+	s.cat = c
+}
+
+// quickCatalogue returns the held catalogue a tick whose window starts at since
+// may fold into its feed pass, or nil after saying why it may not: no feed,
+// no catalogue yet (the feed waits for the first full pass), or a catalogue
+// older than the window reaches.
+func (s *Scout) quickCatalogue(since time.Time) *catalogue {
+	switch {
+	case s.feed == nil:
+		return nil
+	case s.cat == nil:
+		s.log.Debug("no seadex catalogue held yet; the feed waits for the first full pass")
+		return nil
+	case !s.cat.covers(since):
+		s.log.Warn("held seadex catalogue is older than the quick check's window reaches; feed left as it is until a full pass succeeds",
+			"catalogue_age", s.cat.age(time.Now()).String(), "window", changeWindow.String())
+		return nil
+	}
+	return s.cat
+}
+
+// quickPass is the tick's feed pass: the catalogue with this tick's window
+// merged in, folded whole with no title harvest. A window whose entry count is
+// not the probe's count is incomplete and leaves the feed and the catalogue as
+// they are; a failure keeps the last-good feed rather than degrading the tick.
+func (s *Scout) quickPass(ctx context.Context, cat *catalogue, count int, window []seadex.Entry, idx *mapping.Index, st *state.State) {
+	if len(window) != count {
+		s.log.Warn("seadex change window incomplete; feed left as it is until a complete window",
+			"got", len(window), "want", count)
+		return
+	}
+	cat.accept(window)
+	entries, err := cat.entries()
+	if err != nil {
+		s.log.Warn("held seadex catalogue could not be read; feed left as it is until a full pass", "error", err)
 		return
 	}
 	info := feedInfo(idx, &st.Library, st.NonAiredOrderTvdbIDs, st.Memo)
-	if err := s.feed.Advance(ctx, window, info); err != nil && ctx.Err() == nil {
-		s.log.Warn("indexer feed advance failed; keeping previous feed", "error", err)
+	if err := s.feed.Rebuild(ctx, entries, info, indexer.QuickPass); err != nil && ctx.Err() == nil {
+		s.log.Warn("indexer feed quick pass failed; keeping previous feed", "error", err)
 	}
 }
 

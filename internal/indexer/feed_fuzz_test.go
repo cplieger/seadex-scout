@@ -170,7 +170,7 @@ func FuzzTitleAuditServed_editsOnlyToTheCensusEpisode(f *testing.F) {
 			return
 		}
 		check := testCheck(t)
-		got, _, _ := titleAudit{census: census, check: check}.served("k", title)
+		got, _ := titleAudit{census: census, check: check}.served("k", title)
 		if got == title {
 			return
 		}

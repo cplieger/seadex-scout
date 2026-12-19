@@ -54,8 +54,8 @@ func (s *Scout) latchTicks() int {
 // Every exit that RAN emits one completion line the loop deadman counts and
 // re-states the finding set; a tick a SHUTDOWN cancelled emits NEITHER, because
 // publishing its truncated match set would resolve entries it never evaluated.
-// It costs one ~88-byte probe plus one small window fetch, walks no arr, touches
-// no search curation index, and ADVANCES the feed rather than rebuilding it.
+// It costs one ~88-byte probe plus one small window fetch and walks no arr; its
+// feed pass folds the held catalogue with the window merged in (quickPass).
 func (s *Scout) tick(ctx context.Context) bool {
 	if !s.ready {
 		// No complete pass has established the finding set yet, so this tick's
@@ -85,6 +85,9 @@ func (s *Scout) tick(ctx context.Context) bool {
 		// A complete tick: the probe answered, and the answer was "nothing". Nothing
 		// was compared, so the standing set is re-stated rather than replaced.
 		s.notifier.Reemit()
+		if cat := s.quickCatalogue(since); cat != nil {
+			return s.tickQuiet(ctx, cat)
+		}
 		return s.tickComplete(ctx, 0, 0, nil, nil)
 	case count >= seadexapi.MaxWindowEntries:
 		// This EXIT's own evidence settles the other counter: the probe read the
@@ -139,7 +142,7 @@ func (s *Scout) tickOversizeWindow(ctx context.Context, count int) bool {
 // streak was already advanced by the load), the refreshed cache IS persisted so
 // that streak survives a restart, and the line carries reason=mapping-unusable.
 // Nothing can be matched without an index, so a compare would report an empty
-// finding set for entries that may well be misaligned. The feed advance is
+// finding set for entries that may well be misaligned. The feed pass is
 // skipped for the same reason rebuildFeed skips it, so the caller gates first.
 func (s *Scout) tickMappingUnusable(ctx context.Context, mapErr error, st *state.State, mapCache *mapping.Cache) bool {
 	s.log.Warn("mapping unusable; skipping tick comparison",
@@ -238,14 +241,15 @@ func (s *Scout) warnOversizeWindow(count int) {
 }
 
 // tickChanged runs the tick's work once the probe has said there is something to
-// do and that it fits: fetch the window, advance the RSS journal from it, and
-// report the findings its entries produce. It compares against the CACHED
+// do and that it fits: fetch the window, run the feed's quick pass with it
+// (quickPass), and report the findings its entries produce. It compares against the CACHED
 // library snapshot rather than walking the arrs - the whole reason a tick is
 // cheap, and the source of one accepted regression: an upgrade the operator
 // performs is noticed only by the next reconcile. A bulk upstream edit landing
 // between the two requests can make the window multi-page after all, and the
 // walk pages it rather than refusing evidence the upstream already sent.
 func (s *Scout) tickChanged(ctx context.Context, since time.Time, count int) bool {
+	cat := s.quickCatalogue(since)
 	st := s.loadState(ctx)
 	mapCache, idx, mapErr := s.loadMapping(ctx, &st)
 	entries, err := s.seadex.FetchEntries(ctx,
@@ -266,11 +270,13 @@ func (s *Scout) tickChanged(ctx context.Context, since time.Time, count int) boo
 	// ends - a reset at the probe would cancel this boundary's own increment.
 	s.resetUnreachable()
 	if !mapUsable(mapErr) {
-		// The gate runs BEFORE the feed advance deliberately; see
+		// The gate runs BEFORE the feed pass deliberately; see
 		// tickMappingUnusable for the rule and for all three of its effects.
 		return s.tickMappingUnusable(ctx, mapErr, &st, &mapCache)
 	}
-	s.advanceFeed(ctx, entries, idx, &st)
+	if cat != nil {
+		s.quickPass(ctx, cat, count, entries, idx, &st)
+	}
 	result := s.matcher.Match(ctx, entries, &st.Library, idx, st.Memo)
 	if ctx.Err() != nil {
 		// Match returns early on a cancellation, so the match set is truncated and
@@ -288,6 +294,19 @@ func (s *Scout) tickChanged(ctx context.Context, since time.Time, count int) boo
 		preserved(failedItems, &result))
 	st.Memo = result.Memo
 	return s.tickComplete(ctx, len(entries), len(findings), &st, &mapCache)
+}
+
+// tickQuiet runs the feed pass of a tick whose window is empty, so a quiet
+// SeaDex stretch still ages items out and applies a mapping or order change.
+// It needs the state and a usable mapping as a changed tick does.
+func (s *Scout) tickQuiet(ctx context.Context, cat *catalogue) bool {
+	st := s.loadState(ctx)
+	mapCache, idx, mapErr := s.loadMapping(ctx, &st)
+	if !mapUsable(mapErr) {
+		return s.tickMappingUnusable(ctx, mapErr, &st, &mapCache)
+	}
+	s.quickPass(ctx, cat, 0, nil, idx, &st)
+	return s.tickComplete(ctx, 0, 0, &st, &mapCache)
 }
 
 // saveTick persists what a tick legitimately learned - the refreshed mapping

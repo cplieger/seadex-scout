@@ -731,10 +731,10 @@ func TestStoredFilmWhoseTypingIsGoneKeepsItsTitleUnderNonAiredOrder(t *testing.T
 	}})
 	aired := &library.Snapshot{Items: []library.Item{geass}}
 	// A fresh install baselines what SeaDex lists, so the release journals on the pass after.
-	if err := writer.Rebuild(t.Context(), nil, feedInfo(mapped, aired, nil, match.Memo{})); err != nil {
+	if err := writer.Rebuild(t.Context(), nil, feedInfo(mapped, aired, nil, match.Memo{}), indexer.FullPass); err != nil {
 		t.Fatalf("baseline Rebuild: %v", err)
 	}
-	if err := writer.Rebuild(t.Context(), rendered, feedInfo(mapped, aired, nil, match.Memo{})); err != nil {
+	if err := writer.Rebuild(t.Context(), rendered, feedInfo(mapped, aired, nil, match.Memo{}), indexer.FullPass); err != nil {
 		t.Fatalf("first Rebuild: %v", err)
 	}
 	before := readNyaaFeed(t, path)
@@ -748,7 +748,7 @@ func TestStoredFilmWhoseTypingIsGoneKeepsItsTitleUnderNonAiredOrder(t *testing.T
 	ordered := geass
 	ordered.Order = &library.Order{Type: "alternate", Name: "Disney+ Order"}
 	nonAired := &library.Snapshot{Items: []library.Item{ordered}}
-	if err := writer.Rebuild(t.Context(), unrenderable, feedInfo(mapping.NewIndex(mapping.Source{}), nonAired, []int{79525}, match.Memo{})); err != nil {
+	if err := writer.Rebuild(t.Context(), unrenderable, feedInfo(mapping.NewIndex(mapping.Source{}), nonAired, []int{79525}, match.Memo{}), indexer.FullPass); err != nil {
 		t.Fatalf("second Rebuild: %v", err)
 	}
 	after := readNyaaFeed(t, path)

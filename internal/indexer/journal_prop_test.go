@@ -133,7 +133,7 @@ func TestRebuildNeverRebroadcastsProperty(t *testing.T) {
 				}
 			}
 
-			if err := w.Rebuild(t.Context(), catalogue, FeedInfo{}); err != nil {
+			if err := w.Rebuild(t.Context(), catalogue, FeedInfo{}, FullPass); err != nil {
 				rt.Fatalf("Rebuild round %d: %v", r, err)
 			}
 			data, err := os.ReadFile(path)

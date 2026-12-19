@@ -325,7 +325,7 @@ func TestServeStampsTheTvdbIDOnBothRenderPaths(t *testing.T) {
 	info := func(int) EntryInfo {
 		return EntryInfo{Title: "Some Anime", TvdbID: 79525}
 	}
-	if err := newTestWriter(path, "", false).Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := newTestWriter(path, "", false).Rebuild(t.Context(), entries, FeedInfo{Entry: info}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 
@@ -382,7 +382,7 @@ func TestServeEmitsTheFilmTwinOnBothRenderPaths(t *testing.T) {
 	info := func(int) EntryInfo {
 		return EntryInfo{Title: "Lelouch of the Resurrection", Kind: KindMovie, TvdbID: 79525, TwinEpisodes: []int{4}, SeriesTitle: "Code Geass"}
 	}
-	if err := newTestWriter(path, "", false).Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := newTestWriter(path, "", false).Rebuild(t.Context(), entries, FeedInfo{Entry: info}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	if snap := readSnapshotFile(t, path); len(snap.NyaaFeed) != 1 {
@@ -1428,7 +1428,7 @@ func searchPackFeed(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
-	if err := newTestWriter(path, "", false).Rebuild(t.Context(), searchPackEntries(3080), FeedInfo{Entry: searchPackInfo}); err != nil {
+	if err := newTestWriter(path, "", false).Rebuild(t.Context(), searchPackEntries(3080), FeedInfo{Entry: searchPackInfo}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	return path

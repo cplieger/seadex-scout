@@ -66,7 +66,7 @@ func loggedTwinIndexer(t *testing.T, entries []seadex.Entry, info EntryInfoFunc,
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
-	if err := newTestWriter(path, cfg.ABPasskey, cfg.ABTorznabURL != "").Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := newTestWriter(path, cfg.ABPasskey, cfg.ABTorznabURL != "").Rebuild(t.Context(), entries, FeedInfo{Entry: info}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	srv := httptest.NewServer(upstream)
@@ -414,7 +414,7 @@ func TestServeGivesSonarrACoHeldReleaseOnlyUnderANonFilmTitle(t *testing.T) {
 func TestRebuildPersistsTheTwinCatalogue(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
-	if err := newTestWriter(path, "", false).Rebuild(t.Context(), twinFixtureEntries()[:1], FeedInfo{Entry: twinFixtureInfo}); err != nil {
+	if err := newTestWriter(path, "", false).Rebuild(t.Context(), twinFixtureEntries()[:1], FeedInfo{Entry: twinFixtureInfo}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	data, err := os.ReadFile(path)
@@ -561,7 +561,7 @@ func TestServeALegacySnapshotGivesSonarrNoFilm(t *testing.T) {
 		info.TwinEpisodes = nil
 		return info
 	}
-	if err := newTestWriter(path, "", false).Rebuild(t.Context(), twinFixtureEntries()[:1], FeedInfo{Entry: twinless}); err != nil {
+	if err := newTestWriter(path, "", false).Rebuild(t.Context(), twinFixtureEntries()[:1], FeedInfo{Entry: twinless}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	legacyFeedFile(t, path, func(item map[string]any) { item["Categories"] = []int{catMovies, catAnime} })
@@ -622,7 +622,7 @@ func TestServeCatalogueTwinKeepsTheEpochAcrossSnapshots(t *testing.T) {
 	const epoch = "<pubDate>Thu, 01 Jan 1970 00:00:00 +0000</pubDate>"
 	for generation := range 2 {
 		if generation > 0 {
-			if err := newTestWriter(ix.cache.path, "", false).Rebuild(t.Context(), twinFixtureEntries(), FeedInfo{Entry: twinFixtureInfo}); err != nil {
+			if err := newTestWriter(ix.cache.path, "", false).Rebuild(t.Context(), twinFixtureEntries(), FeedInfo{Entry: twinFixtureInfo}, FullPass); err != nil {
 				t.Fatalf("Rebuild: %v", err)
 			}
 			later := time.Now().Add(time.Hour)

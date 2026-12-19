@@ -670,26 +670,6 @@ func normalizeSnapshotItems(feed []journalItem) {
 	}
 }
 
-// normalizeSnapshotEdits keeps each item's edited title and its basis
-// together: an item whose basis this build does not write, or whose raw
-// harvested title is not cached, serves the raw title again with no basis,
-// or is withheld (stamp 0) when there is no raw title to serve.
-func normalizeSnapshotEdits(feed []journalItem, titles map[string]string) {
-	for i := range feed {
-		it := &feed[i]
-		raw := titles[it.Key]
-		if it.Edit == nil || it.Edit.valid() && raw != "" {
-			continue
-		}
-		it.Edit = nil
-		if raw != "" {
-			it.Title = raw
-		} else {
-			it.TitlePolicy = 0
-		}
-	}
-}
-
 // validMarker returns m when it is one of the two download-volume-factor
 // markers the feed emits (dvfBest / dvfAlt), else "" - writeItem then omits
 // both factor attrs and the arr treats the item as a normal release.

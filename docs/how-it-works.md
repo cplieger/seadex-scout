@@ -13,7 +13,7 @@ seadex-scout runs one full pass when it starts and every 24 hours after that. A 
 
 Between two full passes, a quick check runs every `poll_interval`, 15 minutes by default. It asks SeaDex what changed in the last 48 hours and compares only those entries against the library the last full pass read. The load on SeaDex therefore follows how often SeaDex changes, not how often you check. Quick checks keep the findings and the indexer fresh within minutes. The full pass catches what a 48-hour window cannot see, such as a release SeaDex removed. The 24-hour cadence is fixed and is not a setting.
 
-When the indexer is configured, the same pass rebuilds it from the same SeaDex data. A log finding and what Sonarr and Radarr can grab from the indexer always come from the same refresh.
+When the indexer is configured, every pass rebuilds it from the whole SeaDex catalogue. A full pass uses the catalogue it downloaded. A quick check uses the catalogue the last full pass downloaded, with every entry the quick checks since then fetched in its place, so a SeaDex change reaches Sonarr and Radarr within one quick check. A release SeaDex removed leaves the indexer at the next full pass. A quick check leaves the indexer as it was, and logs a warning, when its download of the changes is incomplete or when the last full pass is more than 47 hours old. Only the full pass asks Prowlarr for tracker titles.
 
 ## The report
 

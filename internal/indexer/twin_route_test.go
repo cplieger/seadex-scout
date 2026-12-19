@@ -349,7 +349,7 @@ func TestFeedPersistsASonarrTitleOnlyBesideAStatedRun(t *testing.T) {
 				f := tc.facts[alID]
 				return entryInfoOf(&f)
 			}
-			if err := newTestWriter(path, "", false).Rebuild(t.Context(), tc.entries, FeedInfo{Entry: info}); err != nil {
+			if err := newTestWriter(path, "", false).Rebuild(t.Context(), tc.entries, FeedInfo{Entry: info}, FullPass); err != nil {
 				t.Fatalf("Rebuild: %v", err)
 			}
 			snap := readSnapshotFile(t, path)

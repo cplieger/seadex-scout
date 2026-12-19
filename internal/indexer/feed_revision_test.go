@@ -131,7 +131,7 @@ func TestTitleAuditRevisesAfterThePlacementToken(t *testing.T) {
 	}
 	for _, tc := range tests {
 		audit := titleAudit{census: map[string]packCensus{"k": factsCensus(fileFacts{Grade: packEvidencePack, Revision: tc.rev})}, check: testCheck(t)}
-		if got, _, _ := audit.served("k", tc.title); got != tc.want {
+		if got, _ := audit.served("k", tc.title); got != tc.want {
 			t.Errorf("served(%s, %+v) = %q, want %q", tc.desc, tc.rev, got, tc.want)
 		}
 	}

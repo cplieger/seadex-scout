@@ -46,7 +46,7 @@ func TestEverySnapshotMemberIsInTheDecoderVocabulary(t *testing.T) {
 
 // TestPublicationLogIsNeverDeletable is the one rule the app's correctness under
 // a permanent record depends on: you cannot un-serve something, so nothing may
-// ever delete from the publication log - at any scope. appendPublished is the
+// ever delete from the publication log, on any pass. appendPublished is the
 // log's only write, and it is a union.
 func TestPublicationLogIsNeverDeletable(t *testing.T) {
 	prev := publishedSignals("nyaa:1", "ab:2")
@@ -54,25 +54,21 @@ func TestPublicationLogIsNeverDeletable(t *testing.T) {
 	if got := appendPublished(prev, publishedSignals("nyaa:3")); !maps.Equal(got, want) {
 		t.Errorf("appendPublished(%v, {nyaa:3}) = %v, want %v", prev, got, want)
 	}
-	for _, scope := range []passScope{scopeCatalogue, scopeWindow} {
-		t.Run(scope.name(), func(t *testing.T) {
-			snap := buildSnapshot(&feedState{published: prev}, &passWrites{scope: scope})
-			for id := range prev {
-				if !snap.Published[id] {
-					t.Errorf("a %v pass deleted %q from the publication log; it must never be able to", scope, id)
-				}
-			}
-		})
+	snap := buildSnapshot(&feedState{published: prev}, &passWrites{owners: owns()})
+	for id := range prev {
+		if !snap.Published[id] {
+			t.Errorf("a pass deleted %q from the publication log; it must never be able to", id)
+		}
 	}
 }
 
 // TestPublicationLogCapRefusesTheWriteAndKeepsThePast pins the append-only rule where
 // TestPublicationLogIsNeverDeletable cannot reach it: the rule table declares the log
 // non-deletable, and a CAP path assigning baselinePublications(current catalogue) over
-// snap.Published at catalogue scope violates that directly - it deletes every publication
+// snap.Published violates that directly - it deletes every publication
 // whose release has since left SeaDex, so a release that later returns reads as new and
-// is broadcast to the arrs a second time. The contract: an over-cap log fails the pass at
-// BOTH scopes, the built snapshot is left untouched (run returns before persist, so the
+// is broadcast to the arrs a second time. The contract: an over-cap log fails the pass of
+// either kind, the built snapshot is left untouched (run returns before persist, so the
 // last-good feed.json survives), and recovery is an explicit operator re-baseline.
 func TestPublicationLogCapRefusesTheWriteAndKeepsThePast(t *testing.T) {
 	// One past publication that is NOT in any current catalogue, plus enough
@@ -87,11 +83,11 @@ func TestPublicationLogCapRefusesTheWriteAndKeepsThePast(t *testing.T) {
 	if publicationLogWithinLimits(published) {
 		t.Fatalf("fixture publication log of %d entries is still within its caps; the cap path is unreachable", len(published))
 	}
-	for _, scope := range []passScope{scopeCatalogue, scopeWindow} {
-		t.Run(scope.name(), func(t *testing.T) {
+	for _, kind := range []Pass{FullPass, QuickPass} {
+		t.Run(kind.name(), func(t *testing.T) {
 			snap := snapshot{Owners: owns(), Published: maps.Clone(published)}
 			w := NewFeedWriter(&FeedWriterConfig{Path: filepath.Join(t.TempDir(), "feed.json")}, nil, nil)
-			if err := w.publicationLogPersistable(&snap, scope); err == nil {
+			if err := w.publicationLogPersistable(&snap, kind); err == nil {
 				t.Fatal("publicationLogPersistable = nil, want an error: an over-cap log must fail the pass rather than be rewritten")
 			}
 			if !snap.Published[pastIdentity] {
@@ -104,57 +100,15 @@ func TestPublicationLogCapRefusesTheWriteAndKeepsThePast(t *testing.T) {
 	}
 }
 
-// TestOnlyCatalogueScopeDeletesAnOwner is the LAW, expressed on the member it
-// bites hardest: a window may upsert what it evaluated and may never delete on
-// absence from its own input.
-func TestOnlyCatalogueScopeDeletesAnOwner(t *testing.T) {
-	prev := ownsBy(10, keyed("nyaa:1", true))
-	evaluated := ownsBy(20, keyed("nyaa:2", false))
-	if _, still := upsertOwners(prev, evaluated, scopeCatalogue)[ownerKey(10)]; still {
-		t.Error("the catalogue pass cannot delete an owner; wholesale replacement depends on it")
-	}
-	if _, still := upsertOwners(prev, evaluated, scopeWindow)[ownerKey(10)]; !still {
-		t.Error("a window pass deleted an owner; absence from a window is not evidence")
-	}
-}
-
-// TestUpsertOwnersIsAppendForANewEntryAndReplaceForAChangedOne pins the
-// vocabulary correction the ratified note makes: add-a-new-anime and
-// change-an-existing-anime's-torrents are the SAME write, because the map is
-// keyed by OWNING ENTRY. An append is upsert with an empty prior.
-func TestUpsertOwnersIsAppendForANewEntryAndReplaceForAChangedOne(t *testing.T) {
-	prev := mergeOwners(
-		ownsBy(10, keyed("nyaa:1", true)),
-		ownsBy(20, keyed("nyaa:2", false)),
-	)
-	// A window evaluated entry 20 (its torrent changed) and entry 30 (brand new).
-	evaluated := mergeOwners(
-		ownsBy(20, keyed("nyaa:9", true)),
-		ownsBy(30, keyed("nyaa:3", false)),
-	)
-	got := upsertOwners(prev, evaluated, scopeWindow)
-	want := mergeOwners(
-		ownsBy(10, keyed("nyaa:1", true)),  // untouched: not evaluated
-		ownsBy(20, keyed("nyaa:9", true)),  // replaced wholesale
-		ownsBy(30, keyed("nyaa:3", false)), // appended
-	)
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("upsert at window scope = %v, want %v", got, want)
-	}
-}
-
-// TestCatalogueUpsertDeletesAnEntryMissingFromItsInput: wholesale replacement IS
-// upsert-everything-plus-delete-what-is-missing, so the reconcile needs no
-// special case and keeps identical behaviour in the tick's vocabulary.
-func TestCatalogueUpsertDeletesAnEntryMissingFromItsInput(t *testing.T) {
+// TestEveryPassReplacesTheOwners: every pass holds the whole catalogue, so the
+// owners it built replace the stored ones as a whole, and an entry it does not
+// list is gone.
+func TestEveryPassReplacesTheOwners(t *testing.T) {
 	prev := mergeOwners(ownsBy(10, keyed("nyaa:1", true)), ownsBy(20, keyed("nyaa:2", false)))
-	evaluated := ownsBy(20, keyed("nyaa:2", false))
-	got := upsertOwners(prev, evaluated, scopeCatalogue)
-	if _, still := got[ownerKey(10)]; still {
-		t.Error("entry 10 survived a catalogue pass that did not list it; the catalogue IS the evidence of absence")
-	}
-	if !reflect.DeepEqual(got, evaluated) {
-		t.Errorf("catalogue upsert = %v, want exactly the evaluated set %v", got, evaluated)
+	built := ownsBy(20, keyed("nyaa:9", true))
+	got := buildSnapshot(&feedState{owners: prev}, &passWrites{owners: built}).Owners
+	if !reflect.DeepEqual(got, built) {
+		t.Errorf("owners = %v, want exactly the pass's %v", got, built)
 	}
 }
 
@@ -173,10 +127,8 @@ func TestPerOwnerVotesMakeADemotionRepresentable(t *testing.T) {
 	if !projectCuration(owners).byKey[key].isBest {
 		t.Fatal("a best vote from ANY owner must project as best")
 	}
-	// Entry 10 demotes it. A window that evaluated entry 10 replaces exactly
-	// entry 10's contribution and leaves entry 20's alone.
-	demoted := upsertOwners(owners, ownsBy(10, hashed(key, hash, false)), scopeWindow)
-	set := projectCuration(demoted)
+	// Entry 10 demotes it, and entry 20 keeps its alt vote.
+	set := projectCuration(mergeOwners(ownsBy(10, hashed(key, hash, false)), ownsBy(20, hashed(key, hash, false))))
 	if set.byKey[key].isBest {
 		t.Error("the release still projects as best after its only best-voting owner demoted it")
 	}
@@ -330,7 +282,7 @@ func TestProjectionAlwaysAllocatesThePairRelation(t *testing.T) {
 // foreign version it happened to read.
 func TestBuildSnapshotStampsTheCurrentVersion(t *testing.T) {
 	prev := feedState{}
-	snap := buildSnapshot(&prev, &passWrites{scope: scopeCatalogue})
+	snap := buildSnapshot(&prev, &passWrites{owners: owns()})
 	if snap.Version != currentFeedVersion {
 		t.Errorf("version = %d, want %d", snap.Version, currentFeedVersion)
 	}
@@ -343,7 +295,7 @@ func TestBuildSnapshotStampsTheCurrentVersion(t *testing.T) {
 // so a pass that publishes nothing still carries every prior record.
 func TestBuildSnapshotNeverShrinksThePublicationLog(t *testing.T) {
 	prev := feedState{published: publishedSignals("nyaa:1", "ab:2")}
-	snap := buildSnapshot(&prev, &passWrites{scope: scopeWindow, published: publishedSignals("nyaa:3")})
+	snap := buildSnapshot(&prev, &passWrites{owners: owns(), published: publishedSignals("nyaa:3")})
 	want := publishedSignals("nyaa:1", "ab:2", "nyaa:3")
 	if !maps.Equal(snap.Published, want) {
 		t.Errorf("publication log = %v, want %v", snap.Published, want)
@@ -469,8 +421,8 @@ func assertStructural(t *testing.T, cases map[string]string) {
 // relation row on ONE record, which is upstream data this app does not control. Two
 // catalogue RECORDS sharing an alID is deliberately NOT the case under test, because it
 // cannot arrive: seadexapi.validatePageIdentities fails the whole fetch on a repeated
-// alID at window scope exactly as at catalogue scope. The union is still the safe fail
-// direction for a hand-fed Advance caller, which the second case below covers.
+// alID in a window fetch exactly as in a full one. The union is still the safe fail
+// direction for a hand-fed Rebuild caller, which the second case below covers.
 func TestOwnershipOfUnionsDuplicateRelationRows(t *testing.T) {
 	t.Parallel()
 	for name, entries := range map[string][]seadex.Entry{
@@ -508,7 +460,7 @@ func TestOwnershipOfUnionsDuplicateRelationRows(t *testing.T) {
 // or its info hash, so a torrent carrying EITHER is owned - including a hash-only
 // torrent, which is what an unrecognized tracker with a valid info hash produces
 // - while one carrying neither is nothing a search can ever match and drops out,
-// leaving the entry evaluated with no releases.
+// leaving the entry no owner member.
 func TestOwnershipOfNeedsAKeyOrAHashToOwnARelease(t *testing.T) {
 	const hash = "143ed15e5e3df072ae91adaeb149973a887590dd"
 	for name, tc := range map[string]struct {
@@ -527,8 +479,8 @@ func TestOwnershipOfNeedsAKeyOrAHashToOwnARelease(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			got := ownershipOf(testCheck(t), []seadex.Entry{{AniListID: 9, Torrents: []seadex.Torrent{tc.torrent}}}, noInfo)
 			owned, present := got[ownerKey(9)]
-			if !present {
-				t.Fatalf("ownershipOf(%+v): entry 9 vanished from the evaluated set", tc.torrent)
+			if present != (tc.want > 0) {
+				t.Fatalf("ownershipOf(%+v): entry 9 member present %v, want %v", tc.torrent, present, tc.want > 0)
 			}
 			if len(owned) != tc.want {
 				t.Errorf("ownershipOf(%+v) owns %d releases, want %d: %v", tc.torrent, len(owned), tc.want, owned)
@@ -537,16 +489,12 @@ func TestOwnershipOfNeedsAKeyOrAHashToOwnARelease(t *testing.T) {
 	}
 }
 
-// TestOwnershipOfKeepsAnEvaluatedEntryWithNoReleases: an entry evaluated down to
-// nothing must still APPEAR in the evaluated set, or upsertOwners cannot clear a
-// stored contribution that is no longer curated.
-func TestOwnershipOfKeepsAnEvaluatedEntryWithNoReleases(t *testing.T) {
+// TestOwnershipOfListsNoEntryWithoutReleases: an entry with no release a
+// search can match contributes no owner member, so a pass whose entry lost its
+// releases stores none for it.
+func TestOwnershipOfListsNoEntryWithoutReleases(t *testing.T) {
 	got := ownershipOf(testCheck(t), []seadex.Entry{{AniListID: 9}}, noInfo)
-	if _, present := got[ownerKey(9)]; !present {
-		t.Fatal("an entry with no curated releases vanished from the evaluated set")
-	}
-	cleared := upsertOwners(ownsBy(9, keyed("nyaa:1", true)), got, scopeWindow)
-	if _, still := cleared[ownerKey(9)]; still {
-		t.Error("entry 9's stored contribution survived a pass that evaluated it down to nothing")
+	if _, present := got[ownerKey(9)]; present {
+		t.Errorf("owners = %v, want no member for entry 9", got)
 	}
 }

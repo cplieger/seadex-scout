@@ -49,7 +49,7 @@ type item struct {
 	// Sonarr's parser can match, and the original GUID with a fragment. The
 	// render expands a stored item carrying them into a second wire item
 	// (sonarrTwin); nothing is journaled twice. Additive and omitempty,
-	// re-derived every reconcile, so an older binary drops them and nothing
+	// re-derived every pass, so an older binary drops them and nothing
 	// accumulates.
 	SonarrTitle string `json:"SonarrTitle,omitempty"`
 	SonarrGUID  string `json:"SonarrGUID,omitempty"`

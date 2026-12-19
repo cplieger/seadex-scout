@@ -126,38 +126,35 @@ func (f *fakeSeaDex) fetchModes() []seadexapi.FetchMode {
 	return modes
 }
 
-// fakeFeed records FeedWriter.Rebuild and FeedWriter.Advance calls SEPARATELY,
-// optionally failing either. Keeping the two counts apart is the point: a tick
-// must advance and never rebuild, and a reconcile the reverse, so a shared
-// counter could not tell a correct dispatch from an inverted one.
+// fakeFeed records the full and the quick FeedWriter.Rebuild calls APART,
+// optionally failing either. Keeping the two counts apart is the point: a
+// reconcile runs the full pass and a tick the quick one, so a shared counter
+// could not tell a correct dispatch from an inverted one.
 type fakeFeed struct {
-	err        error
-	advanceErr error
-	calls      int
-	entries    int
+	err      error
+	quickErr error
+	calls    int
+	entries  int
 
-	advanceCalls   int
-	advanceEntries int
-	// advanceWindows records each Advance window's AniList IDs, so a test can
-	// assert WHICH entries were folded in, not just how many.
-	advanceWindows [][]int
+	quickCalls int
+	// quickEntries records each quick pass's AniList ids, so a test can assert
+	// WHICH catalogue it folded, not just how many entries.
+	quickEntries [][]int
 }
 
-func (f *fakeFeed) Rebuild(_ context.Context, entries []seadex.Entry, _ indexer.FeedInfo) error {
+func (f *fakeFeed) Rebuild(_ context.Context, entries []seadex.Entry, _ indexer.FeedInfo, kind indexer.Pass) error {
+	if kind == indexer.QuickPass {
+		f.quickCalls++
+		ids := make([]int, 0, len(entries))
+		for i := range entries {
+			ids = append(ids, entries[i].AniListID)
+		}
+		f.quickEntries = append(f.quickEntries, ids)
+		return f.quickErr
+	}
 	f.calls++
 	f.entries = len(entries)
 	return f.err
-}
-
-func (f *fakeFeed) Advance(_ context.Context, window []seadex.Entry, _ indexer.FeedInfo) error {
-	f.advanceCalls++
-	f.advanceEntries = len(window)
-	ids := make([]int, 0, len(window))
-	for i := range window {
-		ids = append(ids, window[i].AniListID)
-	}
-	f.advanceWindows = append(f.advanceWindows, ids)
-	return f.advanceErr
 }
 
 // fakeStore is an in-package StateStore: it holds State in memory so

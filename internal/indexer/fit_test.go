@@ -16,7 +16,7 @@ func censusOver(cur map[string][]curatedRef, infoFor EntryInfoFunc) map[string]p
 	for key := range cur {
 		items = append(items, journalItem{Key: key})
 	}
-	p := &journalPass{ev: &catalogueEvidence{cur: cur}, infoFor: infoFor}
+	p := &journalPass{ev: &passEvidence{cur: cur}, infoFor: infoFor}
 	return p.census(items)
 }
 
