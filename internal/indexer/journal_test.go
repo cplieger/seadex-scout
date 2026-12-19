@@ -136,16 +136,11 @@ func journalItemForKey(t *testing.T, feed []journalItem, key string) journalItem
 	return journalItem{}
 }
 
-// writeSnapshotFile persists a hand-built snapshot for tests that seed feed state
-// directly (titles, first-seen times). It stamps the CURRENT schema version when a
-// fixture leaves it zero, so each test expresses only the property it is about; a
-// fixture testing the version envelope sets Version explicitly and is left alone.
-// It also allocates the two required facts a fixture omitted, since a document
-// naming neither is structurally invalid by design. Every feed item must satisfy
-// validJournalRecord (a Key and a nonzero FirstSeen) or it is dropped at decode, so
-// a timestamp is stamped here unless the fixture set one; a keyless item stays keyless.
-// Items and owner records get the current title policy, as this build writes them;
-// a fixture testing an unstamped record writes its own bytes.
+// writeSnapshotFile persists a hand-built snapshot. It fills an unset schema
+// version, the owners and publication maps (a snapshot missing either is
+// invalid) and an unset FirstSeen, and stamps the current title policy on
+// items and owner records. A fixture testing a missing version or an
+// unstamped record writes its own bytes.
 func writeSnapshotFile(t *testing.T, path string, snap *snapshot) {
 	t.Helper()
 	if snap.Version == 0 {

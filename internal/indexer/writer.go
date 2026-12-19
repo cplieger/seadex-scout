@@ -128,7 +128,7 @@ func unmarshalSnapshot(data []byte) (snapshot, error) {
 	var mapEntries int
 	claimed := make(map[snapshotMember]struct{}, len(allSnapshotMembers))
 	// One array budget covers both feeds and every owned release (decodeSnapshotOwners
-	// decodes through d.Array too); owner keys are bounded by chargeSnapshotEntry alone.
+	// decodes through d.Array too); owner keys charge the map-entry budget instead.
 	d := jsonx.NewDecoder(bytes.NewReader(data), 2*maxSnapshotFeedItems)
 	err := d.Object(func(key string) error {
 		member := snapshotField(key)
@@ -627,7 +627,7 @@ func (w *FeedWriter) loadPrevious(ctx context.Context) (feedState, error) {
 	}
 	if !publicationLogWithinLimits(snap.Published) {
 		// The log is carried forward verbatim and never pruned: an over-limit key would
-		// persist forever, and a false member (never written) would re-broadcast a release.
+		// persist, and a false member (never written) can let a published release pass as new.
 		w.log.Warn(msgSnapshotMalformed,
 			"path", w.path, "reason", "publication log is invalid or exceeds its size cap")
 		return feedState{baseline: true, reason: reasonMalformed}, nil
@@ -642,7 +642,7 @@ func (w *FeedWriter) loadPrevious(ctx context.Context) (feedState, error) {
 	cursor := snap.HarvestCursor
 	if len(cursor) > maxPersistedCursorBytes {
 		// The cursor is carried forward verbatim while no group consumes a query, so an
-		// oversized one would push every snapshot past maxFeedBytes and wedge persist.
+		// oversized one can exhaust every later snapshot's byte budget and wedge persist.
 		w.log.Warn("previous feed snapshot harvest cursor exceeds size cap; restarting the harvest rotation",
 			"path", w.path, "max_bytes", maxPersistedCursorBytes, "cursor_bytes", len(cursor))
 		cursor = ""
@@ -665,8 +665,8 @@ func publicationLogWithinLimits(published map[string]bool) bool {
 		if len(k) > maxPersistedFieldBytes || !wasPublished {
 			return false
 		}
-		// Charge the serialized cost `"<key>":true,`: encoding/json escapes quotes,
-		// backslashes, control bytes and the HTML set ('<' becomes \u003c).
+		// Charge each entry as its escaped key plus `:true,` (the last one's comma too):
+		// encoding/json escapes quotes, backslashes, control bytes and the HTML set ('<' becomes \u003c).
 		encodedKey, _ := json.Marshal(k)
 		total += len(encodedKey) + len(`:true,`)
 		if total > maxPublicationLogBytes {

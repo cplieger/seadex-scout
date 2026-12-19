@@ -257,8 +257,8 @@ func (c *snapshotCache) feed(scope string) []journalItem {
 // openSnapshot opens the snapshot file ONCE and applies refresh's missing/unreadable
 // policy, returning the open descriptor, its info, and whether reload should proceed.
 func (l *snapshotLoader) openSnapshot() (*os.File, os.FileInfo, bool) {
-	// filesafe.OpenRegularNoFollow refuses a symlink or a FIFO and stats the open
-	// handle, so info and its FileIdentity describe the bytes readSnapshot reads.
+	// filesafe.OpenRegularNoFollow refuses a final-component symlink or a FIFO and
+	// stats the open handle, so the reload decides on the identity of the bytes it reads.
 	f, info, err := filesafe.OpenRegularNoFollow(l.path)
 	if err != nil {
 		switch {
@@ -279,7 +279,7 @@ func (l *snapshotLoader) openSnapshot() (*os.File, os.FileInfo, bool) {
 	if l.snapMissing {
 		l.snapMissing = false
 		if l.matchesFailedFile(info) {
-			// skipMemoizedMalformed never rereads this generation, so this WARN is the only signal.
+			// skipMemoizedMalformed never decodes this generation again: say the feed stays frozen.
 			l.log.Warn("indexer feed snapshot reappeared but is the same malformed file; still serving the last loaded feed",
 				"path", l.path)
 		} else {
@@ -348,8 +348,8 @@ func (l *snapshotLoader) refresh(ctx context.Context) {
 	if l.skipMemoizedMalformed(info) {
 		return
 	}
-	// A degraded reload rereads an unchanged file: after a stat fault it may be the
-	// loaded inode, and skipping would leave reloadDegraded set for good.
+	// After a fault, reread an unchanged loaded snapshot: a successful read clears
+	// reloadDegraded and so re-arms the next onset's warning.
 	if l.cache.loadedSnapshotUnchanged(info) && !l.reloadDegraded {
 		return
 	}
@@ -491,8 +491,8 @@ func (c *snapshotCache) installPublished(info os.FileInfo, snap *snapshot) bool 
 // changed. The file write still happens (persist), and stays the only channel
 // for restart recovery and for a `poll` cycle in another process.
 func (c *snapshotCache) publish(snap *snapshot, info os.FileInfo) {
-	// Shared with snap, not deep-copied: the producer never mutates a snapshot it
-	// persisted (the next pass decodes the file into fresh values).
+	// A shallow copy: its maps and its items' nested slices stay shared with snap,
+	// which the producer never mutates once persisted (the next pass decodes the file).
 	pub := *snap
 	pub.ABFeed = c.rebuildABDownloadURLs(approvedItems(pub.ABFeed))
 	pub.NyaaFeed = c.rebuildNyaaDownloadURLs(approvedItems(pub.NyaaFeed))
@@ -544,7 +544,7 @@ func (l *snapshotLoader) readSnapshot(ctx context.Context, f *os.File) (snapshot
 				l.log.Warn("indexer feed snapshot unreadable; keeping current feed", "path", l.path, "error", err)
 			}
 		}
-		// An over-cap file fails the same way for an unchanged inode, so it memoizes like malformed JSON.
+		// An over-cap file fails alike until its file identity changes, so it memoizes like malformed JSON.
 		return snapshot{}, false, errors.Is(err, filesafe.ErrFileTooLarge)
 	}
 	snap, scrub, reason, decodeErr := decodeSnapshot(data)
@@ -564,8 +564,8 @@ func (l *snapshotLoader) readSnapshot(ctx context.Context, f *os.File) (snapshot
 		return snapshot{}, false, true
 	}
 	reportUnsupportedVersion(l.log, l.path, &snap)
-	// The reader installs the decoded feed directly, so it repeats the carry path's
-	// future-FirstSeen repair: a future <pubDate> is a negative release age to an arr.
+	// The load bypasses the writer's carry path, so it rebases a future FirstSeen
+	// itself: a future <pubDate> is a negative release age to an arr.
 	now := time.Now().UTC()
 	if rebased := rebaseFutureFeed(snap.NyaaFeed, now) + rebaseFutureFeed(snap.ABFeed, now); rebased > 0 {
 		// Counts only; the rejected timestamp comes from a tamperable file.
@@ -813,8 +813,8 @@ func snapshotInfoURLAllowed(raw, host string) (cleaned string, ok bool) {
 	if !displaylink.VouchForm(&f) {
 		return "", false
 	}
-	// IsASCIIHost keeps a homograph out of the allowlisted name; an ASCII f.Host
-	// never equals a non-ASCII expected host, so that side needs no check.
+	// The host must be ASCII and equal host byte for byte, so a non-ASCII
+	// expected host matches nothing.
 	if !urlform.IsASCIIHost(f.Host) || f.Host != host {
 		return "", false
 	}
@@ -846,8 +846,8 @@ func (c *snapshotCache) unavailable() bool {
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	// Re-check under the write lock: racing requests WARN once, and an install since
-	// the read-unlock answers this request from the fresh snapshot.
+	// Re-check under the write lock: racing requests WARN once per still-active
+	// onset, and an install or a cleared fault since the read-unlock answers false.
 	if c.installed || !c.snapFailed {
 		return false
 	}

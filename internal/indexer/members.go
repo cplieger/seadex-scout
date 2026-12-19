@@ -79,9 +79,8 @@ type ownedRelease struct {
 	// for agreement alone. At rest for the same reason TvdbID is: the search
 	// render reads it here. Re-derived every pass, so nothing accumulates.
 	SonarrTitle string `json:"sonarr_title,omitempty"`
-	// Title is THIS owner's swap title (titleCheck.swapTitle), "" when it has
-	// none; searchResultTitle decides when a search serves it in place of the
-	// tracker title. Re-derived every pass, so nothing accumulates.
+	// Title is THIS owner's swap title vote (titleCheck.swapTitle), "" when it
+	// has none. Re-derived every pass, so nothing accumulates.
 	Title string `json:"title,omitempty"`
 	// TwinSeries, URL, Size, TwinFirst and TwinLast are set beside a special's
 	// SonarrTitle: the Sonarr series, the published page URL, the payload size
@@ -163,14 +162,10 @@ func (r *ownedRelease) dropUnapprovedTitles() {
 func ownerKey(alID int) string { return strconv.Itoa(alID) }
 
 // projectCuration derives the search maps and the twin catalogue from the
-// owner-keyed ownership fact, so they can never drift from it or be tampered
-// with independently. Every fold is recomputed from every owner's vote rather
-// than accumulated, which makes a best-to-alt demotion expressible and puts
-// holders-agree on the tvdb id here. byPair is always allocated and derived
-// from the owner records, never persisted.
-// A catalogue row takes its info hash from every record of its tracker key,
-// catalogued or not (keyHash), and its other fields from the record of the
-// lowest AniList id (addTwin), so neither follows map order.
+// owner-keyed ownership fact, recomputing every fold from every owner's vote
+// (so a best release can be demoted to alt). The catalogue holds one row per
+// series and tracker key, chosen by rowBefore (addTwin), with its key's hash
+// state (keyHash). byPair is derived, never persisted.
 func projectCuration(owners map[string][]ownedRelease) curation {
 	set := curation{
 		byHash: make(map[string]curatedSignal, len(owners)),
@@ -275,15 +270,11 @@ func ownerAniListID(owner string) int {
 	return id
 }
 
-// foldOwnerIntoSignal folds one owner's stored contribution into the accumulated
-// verdict for one identity signal: best-wins on the vote and on not being a
-// film, holders-agree on the tvdb id and unanimity on the Sonarr item and search
-// titles, with the vote types the RSS render folds too (tvdbVote, titleVote). A
-// signal holds only the records of its own key or hash, while RSS folds every
-// holder its key's occurrences and their hashes reach (holdersOf): a search
-// result that carries one signal only cannot see a holder the other would
-// reach. An owner whose twin is undecided casts an unresolved twin vote, as an
-// unfinished check does in the journal's twin vote (twinVote).
+// foldOwnerIntoSignal folds one owner's stored votes into one key's or hash's
+// signal: best-wins on the vote and on not being a film, holders-agree on the
+// tvdb id, unanimity on the twin and swap titles (tvdbVote, titleVote). An
+// undecided twin keeps the vote unresolved, while its candidate can still
+// veto a different title.
 func foldOwnerIntoSignal(acc curatedSignal, r *ownedRelease) curatedSignal {
 	acc.isBest = acc.isBest || r.IsBest
 	acc.nonFilm = acc.nonFilm || r.NonFilm

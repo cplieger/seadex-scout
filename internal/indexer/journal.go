@@ -301,12 +301,12 @@ func journalIdentityMatches(it *journalItem) bool {
 }
 
 // renderJournalItem projects the journal item for key from its current
-// curated occurrences, tried in the order below. The first whose title is
-// approved and whose fields all fit renders it, undecided when the twin vote
-// did not finish; the first title check that did not finish stops the render
-// undecided, whatever a later occurrence would give. stored is the carried
-// item this render refreshes, nil for a new release: its GUID, while it still
-// proves the key, is the one kept.
+// curated occurrences, tried in the order below: it renders the first whose
+// fields fit (occurrenceItem) and whose title rssTitle gives within the cap,
+// takes the twin vote there, and tries the next when the twin's GUID does not
+// fit. The first title check that did not finish stops it deferred. stored
+// is the carried item this render refreshes, nil for a new release: its
+// GUID, while it still proves the key, is the one kept.
 func (w *FeedWriter) renderJournalItem(c *titleCheck, key string, refs []curatedRef, hashRefs hashLookup, infoFor EntryInfoFunc, stored *journalItem) renderedItem {
 	// Two occurrences of one key can share an AniList id (a duplicated trs
 	// relation row); catalogue order breaks a tie on every key below.
@@ -351,7 +351,7 @@ func (w *FeedWriter) renderJournalItem(c *titleCheck, key string, refs []curated
 		}
 		it.Title = title
 		if !validPersistedItem(&it) {
-			// The approved title: a film's takes no check.
+			// rssTitle's title (a film's takes no check).
 			misses.tooLong = true
 			continue
 		}
@@ -375,7 +375,8 @@ func (w *FeedWriter) renderJournalItem(c *titleCheck, key string, refs []curated
 // holders' folds and their tvdb-id vote. ok holds only when these fields fit
 // the persisted cap and the render can use occ, so its own title is never
 // read otherwise (it can still be a holder a sibling's twin vote reads);
-// linkless reports an AnimeBytes one with no passkey (journalLink).
+// linkless reports a resolvable AnimeBytes listing whose passkey is unusable
+// (journalLink).
 func (w *FeedWriter) occurrenceItem(occ curatedRef, info *EntryInfo, key string, hashes []string, holders []curatedRef, infoFor EntryInfoFunc, stored *journalItem) (it journalItem, vote tvdbVote, linkless, ok bool) {
 	dl, resolved, linkless := w.journalLink(occ.torrent)
 	if !resolved {
@@ -433,7 +434,7 @@ type renderTwin struct {
 	taken bool
 }
 
-// stamp gives it, whose title is approved, the twin the vote names when the
+// stamp gives it, whose title fits, the twin the vote names when the
 // vote finished (item.setTwin), and returns the vote's outcome; the render
 // then holds the twin's fields to the persisted cap with every other field.
 func (t *renderTwin) stamp(it *journalItem, c *titleCheck, holders []curatedRef, infoFor EntryInfoFunc) titleOutcome {
@@ -794,16 +795,11 @@ func (p *journalPass) withholdUnrenderable(it *journalItem, outcome renderOutcom
 	return kept, true
 }
 
-// settleItem makes the journal item of a served or deferred render of a
-// release, for a new release (stored nil) or a carried one. Every field is
-// this pass's, the tvdb id vote collapsed here, once every holder has been
-// seen; a carried item keeps its FirstSeen, and the render gave it its GUID
-// and, when the twin vote named one, its twin. An item is served only when
-// its title and twin checks both finished: until then the twin vote decides
-// whether Sonarr gets the original at all. A deferred carried item is
-// withheld (TitlePolicy 0), its title the stored one when its own check did
-// not finish. A deferred new release is not settled: it is published whole,
-// or not yet (newJournalItem).
+// settleItem makes the journal item of a served or deferred render: the tvdb
+// id vote resolves here, and a carried item (stored) keeps its FirstSeen as
+// its date. Only a carried item settles deferred (newJournalItem publishes a
+// new one whole or not yet): it is withheld (TitlePolicy 0), under its
+// stored title when its own title check did not finish.
 func (p *journalPass) settleItem(rendered *renderedItem, stored *journalItem) journalItem {
 	it := rendered.item
 	it.TvdbID = rendered.vote.resolve()
@@ -984,15 +980,11 @@ func (js *journalStats) unpublished(o renderOutcome) {
 	}
 }
 
-// applyTitles serves each journal item's harvested tracker title as the
-// pass's audit decides it (titleAudit.served). An item the audit does not
-// judge keeps its title: a de-curated one, which the audit holds no census
-// for, and one whose audit did not finish, which keeps the title its render
-// approved this pass. An item this pass withholds (TitlePolicy 0) is not
-// judged at all: no read is spent on it and nothing is reported for it, and
-// it stays withheld. The cache holds the raw title only, so every decision
-// starts from what the tracker wrote. GUIDs never change with the title, so
-// a new title cannot re-trigger a grab.
+// applyTitles serves each current-policy journal item's harvested tracker
+// title as the audit decides it (titleAudit.served); an item the audit does
+// not judge, or that this pass withholds, keeps its title. The cache holds
+// the raw title, so each decision starts from what the tracker wrote; the
+// GUID, the RSS dedupe identity, never changes with the title.
 func applyTitles(items []journalItem, titles map[string]string, audit titleAudit) {
 	for i := range items {
 		raw := titles[items[i].Key]
@@ -1119,14 +1111,12 @@ type titleAudit struct {
 }
 
 // served returns the title to serve for one item's harvested title raw, and
-// whether the audit judged it: not when it holds no census for the key, nor
-// when a read the decision needs (raw's, or its edit's approval) did not
-// finish. It edits the title only on a reading both lines give plainly
-// (titleRead.plain) that no holder vetoes (packCensus.vetoes,
-// titleBasis.edit), and reports a disagreement between the title and the file
-// list; any other reading is Unknown and served as written. Two payloads veto
-// every edit, so raw is then served as written whatever its read gives, and
-// that read only feeds the report.
+// whether the audit judged it: not without a census for the key, nor when a
+// read the decision needs did not finish. It edits raw only on a plain
+// reading (titleRead.plain) no holder vetoes (titleBasis.edit decides the
+// edit), else serves raw as written, and reports a disagreement between the
+// reading and the file list. With two payloads raw is served as written,
+// whatever its read gives.
 func (a titleAudit) served(key, raw string) (string, bool) {
 	c, ok := a.census[key]
 	if !ok {

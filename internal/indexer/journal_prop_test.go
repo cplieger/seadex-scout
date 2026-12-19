@@ -13,15 +13,10 @@ import (
 	"pgregory.net/rapid"
 )
 
-// TestRenderJournalItemOrderInvariantFoldProperty pins the documented
-// order-independent fold contract of renderJournalItem across arbitrary
-// occurrence counts and orders: for a torrent attached to N SeaDex entries,
-// the rendered item is identical under any permutation of the refs (category
-// union compared as a set), the marker is best-wins (dvfBest iff ANY
-// occurrence is best), the synthesis source is the lowest AniList id, and the
-// category union contains Movies iff any occurrence is a movie and Anime iff
-// the item's title is a series' (an item under a film's title is listed
-// under Movies alone).
+// TestRenderJournalItemOrderInvariantFoldProperty samples one to six eligible
+// occurrences with distinct AniList ids. It checks the lowest-id source, the
+// best-wins marker and category membership, then compares selected render
+// fields after permuting the occurrences.
 func TestRenderJournalItemOrderInvariantFoldProperty(t *testing.T) {
 	w := newTestWriter(filepath.Join(t.TempDir(), "feed.json"), "", false)
 	rapid.Check(t, func(rt *rapid.T) {

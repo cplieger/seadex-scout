@@ -614,15 +614,11 @@ func failureClass(err error) string {
 	return failureOther
 }
 
-// markAndDedupe keeps the curated releases, stamps each with the best/alt marker
-// and the TVDB id its owners agree on, drops intra-upstream duplicates by guid (a
-// torrent listed under several title aliases carries distinct guids and is
-// deliberately kept), and pairs a release whose owners agree on a twin title with
-// its search twin, per requester (twinsFor). It counts the items an identity
-// CONTRADICTION dropped, so that class shows on the request line, not as
-// no-match, and how many of out come from raw's first prefix items (own: the
-// request query's own results, which search pages on). searchResultTitle
-// reads a title only for a result served as itself.
+// markAndDedupe keeps the curated releases, stamps each with its marker and
+// agreed tvdb id, drops duplicates by GUID (aliases with distinct GUIDs stay)
+// and routes each to its items per requester (twinsFor). own counts the items
+// from raw's first prefix results, which search pages on; conflicts counts the
+// results an identity contradiction dropped, shown on the request line.
 func markAndDedupe(c *titleCheck, raw []item, prefix int, set *curation, scope string, class requester) (out []item, own, conflicts int) {
 	m := marking{c: c, set: set, seen: make(map[string]struct{}, len(raw)), scope: scope, out: make([]item, 0, len(raw)), class: class}
 	head, tail := raw[:min(prefix, len(raw))], raw[min(prefix, len(raw)):]
@@ -871,16 +867,10 @@ func requesterOf(q url.Values) requester {
 	return requesterAny
 }
 
-// twinsFor reports which of a release's two items this requester is served,
-// given whether it has a twin and whether its original may be offered to
-// Sonarr at all: the search passes curationVerdict.sonarrOriginal (not when
-// every holder is a film, nor when the holders did not decide its twin, since
-// the twin may number the episode differently), the RSS feed its item's
-// NonFilm. Radarr never gets a twin. Sonarr gets the twin in
-// place of the original, and never the title of a release only films hold:
-// Sonarr can attribute one only by guessing an episode from it, one part of a
-// multi-part special
-// (https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Parser/ParsingService.cs#L259).
+// twinsFor reports which of a release's items this requester is served:
+// Sonarr the twin when there is one, else the original only where
+// sonarrOriginal allows it (the search's curationVerdict.sonarrOriginal, the
+// RSS item's NonFilm); Radarr the original alone; any other requester both.
 func (r requester) twinsFor(hasTwin, sonarrOriginal bool) (original, twin bool) {
 	switch r {
 	case requesterTV:

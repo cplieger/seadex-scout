@@ -490,15 +490,11 @@ func TestDecodeOwnerOversizedTwinTitleIsUndecided(t *testing.T) {
 	}
 }
 
-// TestATwinIsWrittenOnlyWhereItsGUIDFits: an item's twin GUID (twinGUID) is
-// longer than its own, so the render takes an occurrence only where every
-// field fits the persisted cap, the twin's GUID included: it tries the
-// next occurrence of the key, and a new release no occurrence fits is not
-// published and counts as unresolvable, never as deferred. What a pass
-// writes loads again and serves the twin. A carried item keeps its stored
-// GUID, so when its twin's GUID cannot fit it is withheld on its stored
-// render. A row whose GUID fills the cap and has no twin, as an older
-// build may have written it, still loads.
+// TestATwinIsWrittenOnlyWhereItsGUIDFits: a render takes an occurrence only
+// where its approved twin's GUID (twinGUID, longer than its own) fits the cap
+// too, else the next one; a new release none fits is unresolvable, a carried
+// one is withheld. Over the cap a refused vote serves the original and an
+// unfinished one defers it; a cap-sized GUID with no twin still loads.
 func TestATwinIsWrittenOnlyWhereItsGUIDFits(t *testing.T) {
 	const page, key = "https://nyaa.si/view/2133634?", "nyaa:2133634"
 	room := maxPersistedFieldBytes - len("#"+twinFragment)
@@ -529,8 +525,8 @@ func TestATwinIsWrittenOnlyWhereItsGUIDFits(t *testing.T) {
 				if len(feed) != 0 || !slices.Equal(unresolvable, []string{"1"}) || !slices.Equal(deferred, []string{"0"}) {
 					t.Fatalf("feed %d items, (unresolvable, deferred) = (%v, %v), want none published, counted unresolvable", len(feed), unresolvable, deferred)
 				}
-				if published := readSnapshotFile(t, path).Published; published[key] {
-					t.Errorf("the rejected release is in the publication log %v, want it unseen so a later pass publishes it", published)
+				if _, marked := readSnapshotFile(t, path).Published[key]; marked {
+					t.Error("the rejected release is in the publication log, want it unseen so a later pass publishes it")
 				}
 				return
 			}
@@ -582,9 +578,12 @@ func TestATwinIsWrittenOnlyWhereItsGUIDFits(t *testing.T) {
 		seedEmptyFeed(t, path)
 		rebuildWith(t, newTestWriter(path, "", false), testReads, start, []seadex.Entry{listing(1, room+1), listing(2, room+1)}, info, QuickPass)
 		it := journalItemForKey(t, readSnapshotFile(t, path).NyaaFeed, key)
-		if it.GUID != sized(room+1) || it.SonarrTitle != "" || it.SonarrGUID != "" || it.TitlePolicy != titlePolicyVersion {
-			t.Errorf("journaled (GUID bytes, twin title, twin GUID, policy) = (%d, %q, %q, %d), want the original alone under its %d-byte GUID",
-				len(it.GUID), it.SonarrTitle, it.SonarrGUID, it.TitlePolicy, room+1)
+		if it.GUID != sized(room+1) {
+			t.Errorf("journaled GUID %q, want the original's %q", it.GUID, sized(room+1))
+		}
+		if it.SonarrTitle != "" || it.SonarrGUID != "" || it.TitlePolicy != titlePolicyVersion {
+			t.Errorf("journaled (twin title, twin GUID, policy) = (%q, %q, %d), want the original alone, policy %d",
+				it.SonarrTitle, it.SonarrGUID, it.TitlePolicy, titlePolicyVersion)
 		}
 	})
 	t.Run("the vote did not finish", func(t *testing.T) {
@@ -597,8 +596,9 @@ func TestATwinIsWrittenOnlyWhereItsGUIDFits(t *testing.T) {
 		if !slices.Equal(deferred, []string{"1"}) || !slices.Equal(unresolvable, []string{"0"}) {
 			t.Errorf("(deferred, unresolvable) = (%v, %v), want ([1], [0])", deferred, unresolvable)
 		}
-		if snap := readSnapshotFile(t, path); len(snap.NyaaFeed) != 0 || snap.Published[key] {
-			t.Errorf("snapshot holds %d items, published %v, want neither the release nor its publication mark", len(snap.NyaaFeed), snap.Published[key])
+		snap := readSnapshotFile(t, path)
+		if _, marked := snap.Published[key]; len(snap.NyaaFeed) != 0 || marked {
+			t.Errorf("snapshot holds %d items, publication mark %v, want neither", len(snap.NyaaFeed), marked)
 		}
 	})
 	full := journalItem{Key: key, GUID: page + strings.Repeat("a", maxPersistedFieldBytes-len(page)), FirstSeen: start}
@@ -747,12 +747,24 @@ func TestNoReadIsSpentOnWhatCannotBeServed(t *testing.T) {
 	})
 }
 
+// readerCut reports, and logs, whether the reader's own time limit cut one of
+// c's calls, as it can under -race: a row that needs a finished read then
+// accepts the deferral in its place.
+func readerCut(t *testing.T, c *titleCheck) bool {
+	t.Helper()
+	if c.interrupted == 0 {
+		return false
+	}
+	t.Logf("the reader's own time limit cut %d call(s); the deferral stands in for the finished read", c.interrupted)
+	return true
+}
+
 // TestTheReadersUpFrontRefusalsCostNoCall: text the reader refuses up front
 // (over episode.MaxNameLen bytes, or not UTF-8) is refused with no reader
-// call, so a check with no time for one refuses it rather than defers, and
-// text at the limit is read (deferred with no time): each title seadex-scout
-// writes (headed and bare, derived, twin, swap), a tracker title search
-// keeps, and a harvested title or its edit.
+// call on every checked path (the titles seadex-scout writes, a tracker
+// title search keeps, a harvested title), so a check with no time refuses
+// it rather than defers; exact-limit cases cover direct reads, the twin vote
+// and rebuild, derived titles and harvest edits.
 func TestTheReadersUpFrontRefusalsCostNoCall(t *testing.T) {
 	noTime := readBudget{reads: 1 << 30, within: 0}
 	long := strings.Repeat("x", episode.MaxNameLen)
@@ -811,8 +823,10 @@ func TestTheReadersUpFrontRefusalsCostNoCall(t *testing.T) {
 				title, fits := sized(fill, n), n <= episode.MaxNameLen
 				c := testCheck(t)
 				r := c.read(title)
-				if fits && (r.outcome == titleRefused || c.reads != 1 || c.skipped != 0) {
-					t.Errorf("%d bytes of %q with time to read: %v after %d reads, %d skipped, want a reader call", n, fill, r.outcome, c.reads, c.skipped)
+				switch {
+				case fits && r.outcome == titleDeferred && r.cut && readerCut(t, c):
+				case fits && (r.outcome != titleOK || c.reads != 1 || c.skipped+c.interrupted != 0):
+					t.Errorf("%d bytes of %q with time to read: %v after %d reads, %d skipped, %d cut, want titleOK after one read", n, fill, r.outcome, c.reads, c.skipped, c.interrupted)
 				}
 				if !fits && (r.outcome != titleRefused || c.reads+c.skipped+c.interrupted != 0) {
 					t.Errorf("%d bytes of %q with time to read: %v after %d reads, %d skipped, %d cut, want titleRefused after none", n, fill, r.outcome, c.reads, c.skipped, c.interrupted)
@@ -829,7 +843,7 @@ func TestTheReadersUpFrontRefusalsCostNoCall(t *testing.T) {
 		}
 		c := testCheck(t)
 		if r := c.read("Show \xff"); r.outcome != titleRefused || c.reads+c.skipped+c.interrupted != 0 {
-			t.Errorf("a short title not UTF-8 with time to read: %v after %d reads asked, want titleRefused after none", r.outcome, c.reads+c.skipped)
+			t.Errorf("a short title not UTF-8 with time to read: %v after %d reads, %d skipped, %d cut, want titleRefused after none", r.outcome, c.reads, c.skipped, c.interrupted)
 		}
 	})
 	t.Run("a twin at the limit", func(t *testing.T) {
@@ -857,6 +871,15 @@ func TestTheReadersUpFrontRefusalsCostNoCall(t *testing.T) {
 			if _, o := twinVote(c, holders, func(int) EntryInfo { return info }).settle(); o != want || c.reads != 0 || c.skipped != skipped {
 				t.Errorf("a %d-byte twin with no time: %v after %d reads, %d skipped, want %v after %d skipped", n, o, c.reads, c.skipped, want, skipped)
 			}
+			if fits {
+				c = testCheck(t)
+				name, o := twinVote(c, holders, func(int) EntryInfo { return info }).settle()
+				switch {
+				case o == titleDeferred && readerCut(t, c):
+				case o != titleOK || len(name) != n:
+					t.Errorf("a %d-byte twin with time: (%d bytes, %v), want it approved", n, len(name), o)
+				}
+			}
 			// A film's own title takes no check, so with no time the
 			// release is published with its original alone exactly when
 			// the vote refuses.
@@ -867,28 +890,31 @@ func TestTheReadersUpFrontRefusalsCostNoCall(t *testing.T) {
 			rebuildWith(t, newLoggedTestWriter(path, log), noTime, start, entries, func(int) EntryInfo { return info }, QuickPass)
 			snap := readSnapshotFile(t, path)
 			deferred := rec.AttrValuesExact("indexer feed snapshot written", "releases_deferred")
+			_, marked := snap.Published[key]
 			if fits {
-				if len(snap.NyaaFeed) != 0 || snap.Published[key] || !slices.Equal(deferred, []string{"1"}) {
-					t.Errorf("a %d-byte twin: feed %d items, published %v, deferred %v, want the release deferred and unseen", n, len(snap.NyaaFeed), snap.Published[key], deferred)
+				if len(snap.NyaaFeed) != 0 || marked || !slices.Equal(deferred, []string{"1"}) {
+					t.Errorf("a %d-byte twin: feed %d items, publication mark %v, deferred %v, want the release deferred and unseen", n, len(snap.NyaaFeed), marked, deferred)
 				}
 				continue
 			}
-			it := journalItemForKey(t, snap.NyaaFeed, key)
-			if it.SonarrTitle != "" || it.SonarrGUID != "" || !snap.Published[key] || !slices.Equal(deferred, []string{"0"}) {
-				t.Errorf("a %d-byte twin: (twin title %d bytes, twin GUID %q, published %v, deferred %v), want the original alone, published, none deferred",
-					n, len(it.SonarrTitle), it.SonarrGUID, snap.Published[key], deferred)
+			if len(snap.NyaaFeed) != 1 || !marked || !slices.Equal(deferred, []string{"0"}) {
+				t.Fatalf("a %d-byte twin: feed %d items, publication mark %v, deferred %v, want one row, published, none deferred", n, len(snap.NyaaFeed), marked, deferred)
+			}
+			if it := snap.NyaaFeed[0]; it.Key != key || it.GUID != special.URL || it.SonarrTitle != "" || it.SonarrGUID != "" {
+				t.Errorf("a %d-byte twin: row (key %q, GUID %q, twin title %d bytes, twin GUID %q), want the original alone under %q",
+					n, it.Key, it.GUID, len(it.SonarrTitle), it.SonarrGUID, special.URL)
 			}
 		}
 	})
 	t.Run("a film with no title of its own", func(t *testing.T) {
 		tor := twinTorrent()
 		film := EntryInfo{Kind: KindMovie}
-		want := synthesizeTitle(&tor, &film)
+		const want = "Lelouch of the Resurrection (1080p) [G]"
 		path := filepath.Join(t.TempDir(), "feed.json")
 		seedEmptyFeed(t, path)
 		rebuildWith(t, newTestWriter(path, "", false), noTime, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
 			[]seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{tor}}}, func(int) EntryInfo { return film }, QuickPass)
-		if got := journalItemForKey(t, readSnapshotFile(t, path).NyaaFeed, "nyaa:2133634").Title; want == "" || got != want {
+		if got := journalItemForKey(t, readSnapshotFile(t, path).NyaaFeed, "nyaa:2133634").Title; got != want {
 			t.Errorf("served %q with no time, want the file-derived title %q", got, want)
 		}
 	})
@@ -897,17 +923,37 @@ func TestTheReadersUpFrontRefusalsCostNoCall(t *testing.T) {
 			head, tail := "[Grp] Show", " - "+token+" [1080p]"
 			return seadex.File{Name: head + strings.Repeat("x", n-len(head)-len(tail)) + tail + ".mkv", Length: 1 << 30}
 		}
-		for name, tor := range map[string]seadex.Torrent{
-			"a relabel grows it past the limit":     {Files: []seadex.File{file(episode.MaxNameLen, "S1E05")}},
-			"a collapse shrinks it under the limit": {Files: []seadex.File{file(episode.MaxNameLen+2, "S01E01"), file(episode.MaxNameLen+2, "S01E02")}},
+		meta := EntryInfo{Season: 1, SeasonKnown: true}
+		for name, tc := range map[string]struct {
+			tor         seadex.Torrent
+			base, title int
+			kind        wantKind
+		}{
+			"a relabel grows it past the limit":     {seadex.Torrent{Files: []seadex.File{file(episode.MaxNameLen, "S1E05")}}, episode.MaxNameLen, episode.MaxNameLen + 1, wantEpisodes},
+			"a collapse shrinks it under the limit": {seadex.Torrent{Files: []seadex.File{file(episode.MaxNameLen+2, "S01E01"), file(episode.MaxNameLen+2, "S01E02")}}, episode.MaxNameLen + 2, episode.MaxNameLen - 1, wantSeason},
+			"a relabel reaches the limit":           {seadex.Torrent{Files: []seadex.File{file(episode.MaxNameLen-1, "S1E05")}}, episode.MaxNameLen - 1, episode.MaxNameLen, wantEpisodes},
 		} {
-			meta := EntryInfo{Season: 1, SeasonKnown: true}
-			if d := derive(&tor, &meta); !d.placed || (len(d.base) <= episode.MaxNameLen) == (len(d.title) <= episode.MaxNameLen) {
-				t.Fatalf("%s: derived %d bytes from %d (placed %v), want exactly one of them within the limit", name, len(d.title), len(d.base), d.placed)
+			d := derive(&tc.tor, &meta)
+			w, placed := wantedPlacement(&tc.tor, &meta)
+			if !d.placed || !placed || w.kind != tc.kind || len(d.base) != tc.base || len(d.title) != tc.title {
+				t.Fatalf("%s: derived %d bytes from %d (placed %v, census %v as %v), want %d from %d as %v", name, len(d.title), len(d.base), d.placed, placed, w.kind, tc.title, tc.base, tc.kind)
 			}
+			fits := tc.title <= episode.MaxNameLen && tc.base <= episode.MaxNameLen
 			c := newTitleCheck(t.Context(), noTime)
-			if _, o := c.rssTitle(&tor, &meta); o != titleRefused || c.reads+c.skipped != 0 {
+			if _, o := c.rssTitle(&tc.tor, &meta); fits && (o != titleDeferred || c.reads != 0 || c.skipped != 1) {
+				t.Errorf("%s: %v with no time after %d reads, %d skipped, want titleDeferred after one skip", name, o, c.reads, c.skipped)
+			} else if !fits && (o != titleRefused || c.reads+c.skipped != 0) {
 				t.Errorf("%s: %v after %d reads asked, want titleRefused after none", name, o, c.reads+c.skipped)
+			}
+			if !fits {
+				continue
+			}
+			c = testCheck(t)
+			got, o := c.rssTitle(&tc.tor, &meta)
+			switch {
+			case o == titleDeferred && readerCut(t, c):
+			case o != titleOK || got != d.title:
+				t.Errorf("%s: (%q, %v) with time, want the derived title approved", name, got, o)
 			}
 		}
 	})
@@ -926,21 +972,28 @@ func TestTheReadersUpFrontRefusalsCostNoCall(t *testing.T) {
 			{episode.MaxNameLen - 2, oneRead, raw(episode.MaxNameLen - 2), 1, false},
 			{episode.MaxNameLen - 3, testReads, raw(episode.MaxNameLen-3) + "E05", 2, true},
 		} {
-			var reports []bool
+			type harvestReport struct {
+				key                             string
+				titlePack, filesPack, corrected bool
+			}
+			var reports []harvestReport
 			a := titleAudit{
 				census: map[string]packCensus{"k": factsCensus(fileFacts{Grade: packEvidenceSingle, First: 5, Last: 5})},
 				check:  newTitleCheck(t.Context(), tc.reads),
-				report: func(_ string, titlePack, _, corrected bool) {
-					reports = append(reports, titlePack && corrected == tc.corrected)
+				report: func(key string, titlePack, filesPack, corrected bool) {
+					reports = append(reports, harvestReport{key, titlePack, filesPack, corrected})
 				},
 			}
 			got, judged := a.served("k", raw(tc.n))
-			if got != tc.want || !judged || a.check.reads != tc.made || a.check.skipped != 0 {
-				t.Errorf("a %d-byte title: served %d bytes (judged %v) after %d reads, %d skipped, want %d bytes after %d reads, none skipped",
-					tc.n, len(got), judged, a.check.reads, a.check.skipped, len(tc.want), tc.made)
+			if !judged && readerCut(t, a.check) {
+				continue
 			}
-			if len(reports) != 1 || !reports[0] {
-				t.Errorf("a %d-byte title: reports %v, want one whole-season report, corrected %v", tc.n, reports, tc.corrected)
+			if got != tc.want || !judged || a.check.reads != tc.made || a.check.skipped != 0 {
+				t.Errorf("a %d-byte title: served %q (judged %v) after %d reads, %d skipped, want %q, judged, after %d reads, none skipped",
+					tc.n, got, judged, a.check.reads, a.check.skipped, tc.want, tc.made)
+			}
+			if want := []harvestReport{{"k", true, false, tc.corrected}}; !slices.Equal(reports, want) {
+				t.Errorf("a %d-byte title: reports %+v, want %+v", tc.n, reports, want)
 			}
 		}
 	})

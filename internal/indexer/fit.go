@@ -390,8 +390,8 @@ func (c *titleCheck) approvedBare(title string, keys [len(sonarrLines)]string) t
 }
 
 // wireReady is the read-free precheck of a title seadex-scout writes (a
-// candidate or a harvest edit): its own wire text (onWire), within readable's
-// limits, reading revision rev.
+// candidate or a harvest edit): it is its own wire text (onWire), within
+// readable's limits, and its version number is rev's.
 func wireReady(title string, rev release.Revision) bool {
 	return onWire(title) && readable(title) && release.ParseTitleRevision(title).Version == rev.Version
 }
@@ -438,8 +438,9 @@ func headedCandidate(show string, w wanted, t *seadex.Torrent) candidate {
 // rssCandidates are the titles a non-film's RSS item may be served under, in
 // the order rssTitle tries them: with no show title, the derived title when
 // both the census and the file name place it; else the headed title when the
-// census pins a placement, then the show title with no placement, approved
-// only when it is unplaced under the show's keys (titleRead.unplaced).
+// census pins a placement, then the show title with the release's flags and
+// no placement token of its own, approved only when it reads unplaced under
+// the show's keys (titleRead.unplaced).
 func rssCandidates(t *seadex.Torrent, meta *EntryInfo) []candidate {
 	show, rev := strings.TrimSpace(meta.Title), classify.PayloadRevision(t.Files)
 	if show == "" {
@@ -502,9 +503,9 @@ func (c *titleCheck) derivedApproved(d *derived, w wanted) titleOutcome {
 }
 
 // swapTitle is the title a search may serve for t in place of its tracker
-// title (searchResultTitle decides when): the headed title when the census
-// pins a placement and both lines read it as built, "" otherwise, a check
-// that did not finish included.
+// title (searchResultTitle decides when): for a non-film with a show title
+// and a census placement, the headed title once a check approves it; ""
+// otherwise, a check that did not finish included.
 func (c *titleCheck) swapTitle(t *seadex.Torrent, meta *EntryInfo) string {
 	show := strings.TrimSpace(meta.Title)
 	w, placed := wantedPlacement(t, meta)
@@ -520,9 +521,8 @@ func (c *titleCheck) swapTitle(t *seadex.Torrent, meta *EntryInfo) string {
 // searchResultTitle is the title a curated search result is served under:
 // its tracker title, unless the result's holders agree on a swap title
 // (swapTitle) and a finished read of the tracker title places nothing on
-// either line (placesNothing). Radarr keeps the tracker title, as does one
-// whose read was refused or did not finish: a title passed through
-// unchanged adds no risk.
+// either line (placesNothing). Radarr keeps the tracker title, as does a
+// result whose read was refused or did not finish.
 func (c *titleCheck) searchResultTitle(tracker, agreed string, class requester) string {
 	if agreed == "" || class == requesterMovies {
 		return tracker

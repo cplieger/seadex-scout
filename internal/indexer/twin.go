@@ -57,17 +57,11 @@ func isTwinGUID(guid string) bool { return strings.HasSuffix(guid, "#"+twinFragm
 // (https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Parser/Parser.cs#L175).
 const maxTwinEpisode = 999
 
-// twinFor is the release's Sonarr item title and its run, with its check's
-// outcome: SeriesTitle with the run's SxxEaa or SxxEaa-Ebb token, which
-// Sonarr parses as exactly first..last (its multi-episode regexes take the
-// first and last capture,
-// https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Parser/Parser.cs#L1048-L1057).
-// The title is "" and the outcome titleRefused when the mapping states no run
-// t can carry, which takes no read, and when its check refuses it: a refused
-// twin is no twin. When the check did not finish, the title is the
-// candidate no check approved and the outcome titleDeferred. Without a
-// stated token there is no Sonarr item: a series title alone names no
-// episode, and Sonarr would read it as a whole-series pack.
+// twinFor is the release's Sonarr item title, SeriesTitle with its run's
+// SxxEaa or SxxEaa-Ebb token (Sonarr reads first..last:
+// https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Parser/Parser.cs#L1048-L1057),
+// its run and its check's outcome. A refusal returns "" and a zero run; a
+// deferral returns the candidate no check approved, for agreement alone.
 func twinFor(c *titleCheck, t *seadex.Torrent, info *EntryInfo) (title string, first, last int, o titleOutcome) {
 	cand, first, last, ok := twinCandidate(t, info)
 	if !ok {
