@@ -661,9 +661,9 @@ func (e *errorXML) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	return d.Skip()
 }
 
-// upstreamDocError is parseTorznab's error for a syntactically VALID Torznab <error>
-// document delivered in place of an RSS feed: a deliberate upstream answer, not a
-// garbled body, which parseFailure decides by its code. It keeps the parsed code
+// upstreamDocError is parseTorznab's error for a body whose first element decodes as
+// a Torznab <error> (errorXML) in place of an RSS feed: a deliberate upstream answer,
+// not a garbled body, which parseFailure decides by its code. It keeps the parsed code
 // alone (-1 when not a number) and renders nothing of the document.
 type upstreamDocError struct {
 	code int
@@ -711,8 +711,8 @@ func parseTorznab(body []byte) ([]item, error) {
 	}
 	var feed feedXML
 	if err := xml.Unmarshal(body, &feed); err != nil {
-		// A decode-limit overflow is already a definitive verdict on a well-formed
-		// feed document; skip the <error>-document re-parse it could never match.
+		// A decode-limit overflow comes from inside an <rss> root, so the body is no
+		// <error> document: skip the re-parse.
 		if limitErr, ok := errors.AsType[*torznabLimitError](err); ok {
 			return nil, limitErr
 		}

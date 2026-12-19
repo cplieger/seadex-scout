@@ -588,7 +588,8 @@ func queryFailure(ctx context.Context, err error) (reason string, ok bool) {
 
 // The vocabulary a failed upstream query is named by, in logs and in its
 // upstreamError. Nothing the upstream sent is logged, its numbers included: an
-// error document, a body or a status line can echo the search or a credential.
+// error document, a body or a status line can echo the search or a credential. The
+// cause keeps a status code for the retry loop only (attemptError).
 const (
 	failureCredentials = "credentials rejected"
 	failureRequest     = "request rejected"
