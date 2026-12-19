@@ -137,7 +137,7 @@ When a Prowlarr Torznab URL is configured, the daemon serves a [Torznab](https:/
 
 The feed handles its two kinds of request in two ways. A search, the automatic or interactive kind that carries a query, is passed to Prowlarr's Nyaa and AnimeBytes Torznab endpoints and filtered to what SeaDex lists. Its download links are Prowlarr's own, so no tracker passkey is needed for it.
 
-The periodic RSS check carries no query. For it, the feed builds the SeaDex list itself. It titles each item from SeaDex's own file names, with a public Nyaa `.torrent` link or an AnimeBytes link built from your `ab_passkey`.
+The periodic RSS check carries no search term at all: no query text, season, episode, id, year or genre. For it, the feed builds the SeaDex list itself. It titles each item from SeaDex's own file names, with a public Nyaa `.torrent` link or an AnimeBytes link built from your `ab_passkey`. A request with a search term but no query text, such as an id search by `tvdbid`, is not the RSS check. The feed offers no id search, so once its data is loaded it answers such a request with no items.
 
 If every upstream query fails, a search answers with a Torznab error rather than an empty result. Sonarr and Radarr then record a failed search instead of concluding there were no results.
 

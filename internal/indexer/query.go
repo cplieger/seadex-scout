@@ -316,8 +316,9 @@ func (ix *Indexer) search(ctx context.Context, q url.Values, scope string, class
 		fetched int
 		failed  bool
 	)
-	// A special search servesQuery skips is answered from the curation alone.
-	if servesQuery(q) {
+	// A special search servesQuery skips, and a search with no query text, which
+	// this proxy sends no tracker query for, are answered from the curation alone.
+	if servesQuery(q) && strings.TrimSpace(q.Get("q")) != "" {
 		raw, fetched, failed = ix.fetchRaw(ctx, upstreamParams(q), scope)
 	}
 	set := ix.cache.curation()
@@ -346,11 +347,27 @@ func (ix *Indexer) search(ctx context.Context, q url.Values, scope string, class
 	}
 }
 
-// isFeedRequest reports whether a request is the empty-query periodic RSS check
-// served from the synthesized journal rather than a proxied search. The ONE home of
-// that reading: query dispatches on it and rejectMissingABPasskey selects the same
-// requests through it, so the passkey error covers exactly those requests.
-func isFeedRequest(q url.Values) bool { return strings.TrimSpace(q.Get("q")) == "" }
+// isFeedRequest reports whether a request is the periodic RSS check served from
+// the synthesized journal rather than a search: it carries no search term. The ONE
+// home of that reading: query dispatches on it and rejectMissingABPasskey selects
+// the same requests through it, so the passkey error covers exactly those requests.
+func isFeedRequest(q url.Values) bool {
+	for _, k := range searchTerms {
+		for _, v := range q[k] {
+			if strings.TrimSpace(v) != "" {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// searchTerms are the Torznab params that make a request a search: the query
+// text, season and episode the caps offer, and the ids, year and genre a client
+// may send although the caps offer none of them.
+var searchTerms = []string{
+	"q", "season", "ep", "tvdbid", "tvmazeid", "rid", "imdbid", "tmdbid", "traktid", "doubanid", "year", "genre",
+}
 
 // bootstrapItem is an ungrabbable placeholder: the arrs' and Prowlarr's add/test
 // fail a zero-item feed, and a fresh journal is empty by design. Grab safety is
