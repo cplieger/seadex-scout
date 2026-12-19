@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -64,8 +65,8 @@ func TestTitleOfDefersOnlyWhenNoLineRefuses(t *testing.T) {
 // count or the time bound is skipped, not made; a read the context cut is
 // interrupted; the two are counted apart. A show title's keys spend no read,
 // so they are still read once the reads are spent, but not past the time
-// bound, and none is keyed under a cancelled context. A title refused for
-// what it is stays refused under a cancelled context.
+// bound, and none is keyed under a cancelled context. A title or a show
+// title refused for what it is stays refused under a cancelled context.
 func TestTitleCheckCountsBudgetCutsApartFromInterruptions(t *testing.T) {
 	const title = "Show S01E01 1080p [G]"
 	t.Run("the read count", func(t *testing.T) {
@@ -146,6 +147,9 @@ func TestTitleCheckCountsBudgetCutsApartFromInterruptions(t *testing.T) {
 		}
 		if _, o := c.showKeys("Show"); o != titleDeferred {
 			t.Errorf("show keys under a cancelled context = %v, want titleDeferred", o)
+		}
+		if _, o := c.showKeys("Show \u0130"); o != titleRefused {
+			t.Errorf("the keys of a show title with a refused rune under a cancelled context = %v, want titleRefused", o)
 		}
 		if c.skipped != 0 || c.interrupted != 2 {
 			t.Errorf("(skipped, interrupted) = (%d, %d), want (0, 2)", c.skipped, c.interrupted)
@@ -772,17 +776,18 @@ func TestNoReadIsSpentOnWhatCannotBeServed(t *testing.T) {
 // TestTheReadersUpFrontRefusalsCostNoCall: text over episode.MaxNameLen bytes
 // is refused with no reader call on every checked path (the titles
 // seadex-scout writes, a tracker title search keeps, a harvested title), as
-// is text that is not UTF-8 on a direct read and a tracker title. At the
-// limit the reader's own guard draws the same line, and the limit rows admit
-// a title of exactly that length to its next call, shown under a done
-// context or with no time, so no clock decides a row.
+// is text that is not UTF-8 (a direct read, a tracker title) or that holds a
+// rune the reader refuses (a direct read, a show title). At the limit the
+// reader's own guard draws the same line, and the limit rows admit a title
+// of exactly that length to its next call, shown under a done context or
+// with no time, so no clock decides a row.
 func TestTheReadersUpFrontRefusalsCostNoCall(t *testing.T) {
 	noTime := readBudget{reads: 1 << 30, within: 0}
 	long := strings.Repeat("x", episode.MaxNameLen)
 	refusedFree := func(t *testing.T, what string, o titleOutcome, c *titleCheck) {
 		t.Helper()
-		if o != titleRefused || c.reads+c.skipped != 0 {
-			t.Errorf("%s: %v after %d reads asked, want titleRefused after none", what, o, c.reads+c.skipped)
+		if o != titleRefused || c.reads+c.skipped != 0 || c.spent != 0 {
+			t.Errorf("%s: %v after %d reads asked, %v spent, want titleRefused after none, nothing spent", what, o, c.reads+c.skipped, c.spent)
 		}
 	}
 	tor := deferralTorrent()
@@ -804,6 +809,10 @@ func TestTheReadersUpFrontRefusalsCostNoCall(t *testing.T) {
 		if got := c.swapTitle(&tor, &series); got != "" || c.reads+c.skipped != 0 {
 			t.Errorf("swapTitle = %d bytes after %d reads asked, want none after none", len(got), c.reads+c.skipped)
 		}
+		// A refused rune costs no call either, the show title's keys included.
+		c = newTitleCheck(t.Context(), testReads)
+		_, o = c.rssTitle(&tor, &EntryInfo{Title: "Show \u0130", Kind: KindSeries, Season: 1, SeasonKnown: true})
+		refusedFree(t, "a show title with a refused rune", o, c)
 	})
 	t.Run("a tracker title", func(t *testing.T) {
 		for name, tracker := range map[string]string{"too long": "Show " + long, "not UTF-8": "Show \xff"} {
@@ -856,9 +865,16 @@ func TestTheReadersUpFrontRefusalsCostNoCall(t *testing.T) {
 				}
 			}
 		}
-		c := testCheck(t)
-		if r := c.read("Show \xff"); r.outcome != titleRefused || c.reads+c.skipped+c.interrupted != 0 {
-			t.Errorf("a short title not UTF-8 with time to read: %v after %d reads, %d skipped, %d cut, want titleRefused after none", r.outcome, c.reads, c.skipped, c.interrupted)
+		for _, short := range []string{"Show \xff", "Show \u0130 S01E02 720p"} {
+			c := testCheck(t)
+			if r := c.read(short); r.outcome != titleRefused || c.reads+c.skipped+c.interrupted != 0 || c.spent != 0 {
+				t.Errorf("%q with time to read: %v after %d reads, %d skipped, %d cut, %v spent, want titleRefused after none, nothing spent", short, r.outcome, c.reads, c.skipped, c.interrupted, c.spent)
+			}
+		}
+		for _, set := range sonarrLines {
+			if r := episode.Read(done, set, "Show \u0130 S01E02 720p"); r.Outcome != episode.OutcomeRefused || r.Refusal != episode.ReasonRune {
+				t.Errorf("%v on a refused rune under a done context: (%v, %v), want refused for %v", set, r.Outcome, r.Refusal, episode.ReasonRune)
+			}
 		}
 	})
 	t.Run("a twin at the limit", func(t *testing.T) {
@@ -1380,8 +1396,10 @@ func TestTwinVoteVetoesBeforeAnyRead(t *testing.T) {
 	// A refusal after a check that did not finish still vetoes: two holders
 	// build one twin title from different series and groups; the budget
 	// leaves the first one's title unread, and the reader refuses the
-	// second's series only once asked (a rune it reads differently).
-	early := seadex.Torrent{Tracker: "Nyaa", URL: "https://nyaa.si/view/1234567", ReleaseGroup: "\u0130 S00E03 [G", Files: []seadex.File{{Length: 7, Name: "Minami-ke Special.mkv"}}}
+	// second's series only once asked (spelling out its percent signs grows
+	// it past the reader's working cap).
+	percents := strings.Repeat("1%", 130)
+	early := seadex.Torrent{Tracker: "Nyaa", URL: "https://nyaa.si/view/1234567", ReleaseGroup: percents + " S00E03 [G", Files: []seadex.File{{Length: 7, Name: "Minami-ke Special.mkv"}}}
 	late := early
 	late.ReleaseGroup = "G"
 	split := []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{early}}, {AniListID: 2, Torrents: []seadex.Torrent{late}}}
@@ -1389,13 +1407,19 @@ func TestTwinVoteVetoesBeforeAnyRead(t *testing.T) {
 	splitInfo := func(id int) EntryInfo {
 		info := EntryInfo{Title: "Minami-ke Special", Kind: KindMovie, TwinEpisodes: []int{2}, SeriesTitle: "Show"}
 		if id == 2 {
-			info.TwinEpisodes, info.SeriesTitle = []int{3}, "Show S00E02 [\u0130"
+			info.TwinEpisodes, info.SeriesTitle = []int{3}, "Show S00E02 ["+percents
 		}
 		return info
 	}
+	for _, set := range sonarrLines {
+		_, err := episode.TitleKey(t.Context(), set, splitInfo(2).SeriesTitle)
+		if refusal, ok := errors.AsType[*episode.RefusalError](err); !ok || refusal.Reason != episode.ReasonLength {
+			t.Fatalf("%v keys the second holder's series with %v, want a refusal for its length once asked", set, err)
+		}
+	}
 	for _, ref := range splitRefs {
 		info := splitInfo(ref.entry.AniListID)
-		if cand, _, _, _ := twinCandidate(ref.torrent, &info); cand.title != "Show S00E02 [\u0130 S00E03 [G]" || !cand.ready {
+		if cand, _, _, _ := twinCandidate(ref.torrent, &info); cand.title != "Show S00E02 ["+percents+" S00E03 [G]" || !cand.ready {
 			t.Fatalf("holder %d's candidate = %q (ready %v), want the shared title ready for the wire", ref.entry.AniListID, cand.title, cand.ready)
 		}
 	}

@@ -1,6 +1,6 @@
 {
   "module": "github.com/cplieger/arrapi/v4",
-  "commit": "bcbc8ea19ceb9db572df538468326b5ea213e016",
+  "commit": "50c1a753f0ede55107bc38f5f468a3838fbaa1eb",
   "from": "releasename/upstream/episode",
   "files": [
     {
@@ -17,7 +17,7 @@
     },
     {
       "name": "episode.go",
-      "sha256": "0313c0b467510dccfc6b92760ca94f7c07d10ae67ecc5105e1002c2050c8b0c0"
+      "sha256": "115627e0e8f6fcdf8f01223d181364363ca0a87895c015a1a0c447fbdf32a9fb"
     },
     {
       "name": "origin.go",

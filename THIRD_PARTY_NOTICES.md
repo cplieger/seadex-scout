@@ -1,6 +1,6 @@
 # Third-party notices
 
-`internal/releasename/episode` holds code copied from Sonarr and ported from it, with a character map from Diacritical.Net, copied unchanged from [cplieger/arrapi](https://github.com/cplieger/arrapi) at commit bcbc8ea19ceb9db572df538468326b5ea213e016 (`releasename/upstream/episode`); `internal/releasename/COPY.json` lists each file with its sha256. The copy's own code is licensed GPL-3.0-or-later. The files that hold Sonarr's patterns or a port of its code also carry Sonarr's grant, GPL-3.0-only. Both texts are the GNU General Public License version 3, in [LICENSE](LICENSE). The v5 table also holds Diacritical.Net's character map, under the MIT License (its section below).
+`internal/releasename/episode` holds code copied from Sonarr and ported from it, with a character map from Diacritical.Net, copied unchanged from [cplieger/arrapi](https://github.com/cplieger/arrapi) at commit 50c1a753f0ede55107bc38f5f468a3838fbaa1eb (`releasename/upstream/episode`); `internal/releasename/COPY.json` lists each file with its sha256. The copy's own code is licensed GPL-3.0-or-later. The files that hold Sonarr's patterns or a port of its code also carry Sonarr's grant, GPL-3.0-only. Both texts are the GNU General Public License version 3, in [LICENSE](LICENSE). The v5 table also holds Diacritical.Net's character map, under the MIT License (its section below).
 
 Three more upstream projects are followed in design only, each named at the line of ours that follows it.
 

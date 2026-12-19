@@ -3,7 +3,6 @@ package indexer
 import (
 	"context"
 	"errors"
-	"unicode/utf8"
 
 	"github.com/cplieger/seadex-scout/internal/releasename/episode"
 )
@@ -83,11 +82,10 @@ type titleRead struct {
 	cut     bool
 }
 
-// readable mirrors two of the reader's up-front refusals: at most
-// episode.MaxNameLen bytes, and valid UTF-8. A refused rune stays the
-// reader's own check: it exports no test for one.
+// readable reports whether the reader takes text to a call (episode.Refuses).
 func readable(text string) bool {
-	return len(text) <= episode.MaxNameLen && utf8.ValidString(text)
+	_, refused := episode.Refuses(text)
+	return !refused
 }
 
 // readTitle reads title on both lines.
@@ -270,17 +268,12 @@ func isDate(c episode.Capture) bool {
 // showKeys are each line's TitleKey of show, the series title seadex-scout
 // writes, to compare with a reading's key on the same line, under titleOf's
 // rule: a line that refuses show for what it is refuses it whatever the other
-// line does, and one that ran out of time (cutShort) defers it; cut reports
-// such a line, whatever the outcome. TitleKey takes no context, so a line
-// is not keyed once ctx is done, and is cut.
+// line does, and one that ran out of time or ctx (cutShort) defers it; cut
+// reports such a line, whatever the outcome.
 func showKeys(ctx context.Context, show string) (keys [len(sonarrLines)]string, out titleOutcome, cut bool) {
 	refused := false
 	for i, set := range sonarrLines {
-		if ctx.Err() != nil {
-			cut = true
-			continue
-		}
-		k, err := episode.TitleKey(set, show)
+		k, err := episode.TitleKey(ctx, set, show)
 		switch refusal, ok := errors.AsType[*episode.RefusalError](err); {
 		case err == nil:
 			keys[i] = k
