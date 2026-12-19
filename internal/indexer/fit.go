@@ -438,9 +438,9 @@ func headedCandidate(show string, w wanted, t *seadex.Torrent) candidate {
 // rssCandidates are the titles a non-film's RSS item may be served under, in
 // the order rssTitle tries them: with no show title, the derived title when
 // both the census and the file name place it; else the headed title when the
-// census pins a placement, then the show title with the release's flags and
-// no placement token of its own, approved only when it reads unplaced under
-// the show's keys (titleRead.unplaced).
+// census pins a placement, then the bare title (joinWithRevision: the show
+// title, flags and revision, no placement token), approved only when it
+// reads unplaced (titleRead.unplaced).
 func rssCandidates(t *seadex.Torrent, meta *EntryInfo) []candidate {
 	show, rev := strings.TrimSpace(meta.Title), classify.PayloadRevision(t.Files)
 	if show == "" {

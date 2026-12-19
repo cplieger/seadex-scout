@@ -1,6 +1,7 @@
 package indexer
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -137,8 +138,8 @@ func journalItemForKey(t *testing.T, feed []journalItem, key string) journalItem
 }
 
 // writeSnapshotFile persists a hand-built snapshot. It fills an unset schema
-// version, the owners and publication maps (a snapshot missing either is
-// invalid) and an unset FirstSeen, and stamps the current title policy on
+// version, the owners and publication maps (the current schema requires
+// both) and an unset FirstSeen, and stamps the current title policy on
 // items and owner records. A fixture testing a missing version or an
 // unstamped record writes its own bytes.
 func writeSnapshotFile(t *testing.T, path string, snap *snapshot) {
@@ -2770,34 +2771,34 @@ func TestApplyTitlesCorrectsProvablyWrongSeasonClaim(t *testing.T) {
 }
 
 // TestTitleAuditLeavesATitleTheReaderRefuses: a harvested title longer than
-// the reader reads (episode.MaxNameLen) has no plain reading, so it is served
-// as harvested and claims nothing the audit can report, while the same claim
-// within the reader's length is corrected. The persisted-field cap sits above
-// the reader's, so it never binds a correction.
+// the reader reads (episode.MaxNameLen) is refused with no read, so it is
+// served as harvested, judged, and claims nothing the audit can report; one
+// of exactly that length costs a read, which a done context cuts, so the
+// audit judges nothing and reports nothing. A short claim is corrected.
 func TestTitleAuditLeavesATitleTheReaderRefuses(t *testing.T) {
 	const tail = " - S01"
 	show := strings.Repeat("The Long Show ", 40)
-	long := show[:episode.MaxNameLen+1-len(tail)] + tail
+	census := map[string]packCensus{"nyaa:42": factsCensus(fileFacts{Grade: packEvidenceSingle, First: 5, Last: 5})}
+	done, cancel := context.WithCancel(t.Context())
+	cancel()
+	for n, fits := range map[int]bool{episode.MaxNameLen: true, episode.MaxNameLen + 1: false} {
+		raw := show[:n-len(tail)] + tail
+		var calls int
+		audit := titleAudit{census: census, check: newTitleCheck(done, testReads), report: func(string, bool, bool, bool) { calls++ }}
+		want, reads := raw, 0
+		if fits {
+			want, reads = "", 1
+		}
+		served, judged := audit.served("nyaa:42", raw)
+		if c := audit.check; served != want || judged == fits || c.reads != reads || c.skipped != 0 || c.interrupted != reads || calls != 0 {
+			t.Errorf("a %d-byte claim under a done context: served %d bytes (judged %v) after %d reads, %d skipped, %d cut, %d reports; want %d bytes, judged %v, after %d reads, none skipped, %d cut, no report",
+				n, len(served), judged, c.reads, c.skipped, c.interrupted, calls, len(want), !fits, reads, reads)
+		}
+	}
 	var calls int
-	audit := titleAudit{
-		census: map[string]packCensus{"nyaa:42": factsCensus(fileFacts{Grade: packEvidenceSingle, First: 5, Last: 5})},
-		check:  testCheck(t),
-		report: func(string, bool, bool, bool) { calls++ },
-	}
-	if served, _ := audit.served("nyaa:42", long); served != long || calls != 0 {
-		t.Errorf("served(%d bytes) = %d bytes, %d reports; want the title unchanged and no report", len(long), len(served), calls)
-	}
+	audit := titleAudit{census: census, check: testCheck(t), report: func(string, bool, bool, bool) { calls++ }}
 	if served, _ := audit.served("nyaa:42", "Show - S01"); served != "Show - S01E05" || calls != 1 {
 		t.Errorf("served(Show - S01) = %q, %d reports; want Show - S01E05 and one report", served, calls)
-	}
-	// A claim the reader reads at its very length: the correction grows it past
-	// the reader's cap, so the edit never reads as made and is not served.
-	atCap := show[:episode.MaxNameLen-len(tail)] + tail
-	var corrected bool
-	audit.report = func(_ string, _, _, c bool) { calls, corrected = calls+1, c }
-	if served, _ := audit.served("nyaa:42", atCap); served != atCap || calls != 2 || corrected {
-		t.Errorf("served(%d bytes) = %d bytes, %d reports, corrected %v; want the title unchanged and one more report, not corrected",
-			len(atCap), len(served), calls, corrected)
 	}
 }
 

@@ -304,7 +304,8 @@ func journalIdentityMatches(it *journalItem) bool {
 // curated occurrences, tried in the order below: it renders the first whose
 // fields fit (occurrenceItem) and whose title rssTitle gives within the cap,
 // takes the twin vote there, and tries the next when the twin's GUID does not
-// fit. The first title check that did not finish stops it deferred. stored
+// fit. It stops deferred at an occurrence whose title check did not finish,
+// or when the twin vote settles unfinished (twinVote). stored
 // is the carried item this render refreshes, nil for a new release: its
 // GUID, while it still proves the key, is the one kept.
 func (w *FeedWriter) renderJournalItem(c *titleCheck, key string, refs []curatedRef, hashRefs hashLookup, infoFor EntryInfoFunc, stored *journalItem) renderedItem {
@@ -351,7 +352,7 @@ func (w *FeedWriter) renderJournalItem(c *titleCheck, key string, refs []curated
 		}
 		it.Title = title
 		if !validPersistedItem(&it) {
-			// rssTitle's title (a film's takes no check).
+			// rssTitle's title.
 			misses.tooLong = true
 			continue
 		}
@@ -1112,11 +1113,10 @@ type titleAudit struct {
 
 // served returns the title to serve for one item's harvested title raw, and
 // whether the audit judged it: not without a census for the key, nor when a
-// read the decision needs did not finish. It edits raw only on a plain
-// reading (titleRead.plain) no holder vetoes (titleBasis.edit decides the
-// edit), else serves raw as written, and reports a disagreement between the
-// reading and the file list. With two payloads raw is served as written,
-// whatever its read gives.
+// read the decision needs did not finish. raw is served as written unless it
+// reads plainly (titleRead.plain), no holder vetoes, and titleBasis.edit
+// serves an edit; with two payloads it is served as written whatever its
+// read gives. A disagreement with the file list goes to the report sink.
 func (a titleAudit) served(key, raw string) (string, bool) {
 	c, ok := a.census[key]
 	if !ok {

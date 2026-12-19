@@ -615,8 +615,8 @@ func failureClass(err error) string {
 }
 
 // markAndDedupe keeps the curated releases, stamps each with its marker and
-// agreed tvdb id, drops duplicates by GUID (aliases with distinct GUIDs stay)
-// and routes each to its items per requester (twinsFor). own counts the items
+// agreed tvdb id, drops duplicates by identity (item.guid) and routes each
+// to its items per requester (twinsFor). own counts the items
 // from raw's first prefix results, which search pages on; conflicts counts the
 // results an identity contradiction dropped, shown on the request line.
 func markAndDedupe(c *titleCheck, raw []item, prefix int, set *curation, scope string, class requester) (out []item, own, conflicts int) {
@@ -870,7 +870,8 @@ func requesterOf(q url.Values) requester {
 // twinsFor reports which of a release's items this requester is served:
 // Sonarr the twin when there is one, else the original only where
 // sonarrOriginal allows it (the search's curationVerdict.sonarrOriginal, the
-// RSS item's NonFilm); Radarr the original alone; any other requester both.
+// RSS item's NonFilm); Radarr the original alone; any other requester the
+// original and the twin when there is one.
 func (r requester) twinsFor(hasTwin, sonarrOriginal bool) (original, twin bool) {
 	switch r {
 	case requesterTV:

@@ -61,8 +61,9 @@ type titleOutcome uint8
 
 const (
 	// titleRefused is a definitive no: the text fails readable or a candidate's
-	// precheck, a line refused it or broke the reader's contract, a check's
-	// reading is not the one it needs, or a vote is vetoed with no read.
+	// precheck, a line refused it for what it is or broke the reader's
+	// contract, a check's reading is not the one it needs, or a vote is
+	// vetoed with no read.
 	titleRefused titleOutcome = iota
 	// titleOK is a read both lines finished, or a check that approves.
 	titleOK
@@ -83,8 +84,8 @@ type titleRead struct {
 }
 
 // readable mirrors two of the reader's up-front refusals: at most
-// episode.MaxNameLen bytes, and valid UTF-8. It cannot mirror a refused rune
-// (the reader exports no test for it), so only a call refuses such text.
+// episode.MaxNameLen bytes, and valid UTF-8. A refused rune stays the
+// reader's own check: it exports no test for one.
 func readable(text string) bool {
 	return len(text) <= episode.MaxNameLen && utf8.ValidString(text)
 }

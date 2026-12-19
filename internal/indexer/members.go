@@ -272,9 +272,8 @@ func ownerAniListID(owner string) int {
 
 // foldOwnerIntoSignal folds one owner's stored votes into one key's or hash's
 // signal: best-wins on the vote and on not being a film, holders-agree on the
-// tvdb id, unanimity on the twin and swap titles (tvdbVote, titleVote). An
-// undecided twin keeps the vote unresolved, while its candidate can still
-// veto a different title.
+// tvdb id, unanimity on the twin and swap titles (tvdbVote, titleVote); an
+// undecided twin adds an unresolved vote (titleVote.addUndecided).
 func foldOwnerIntoSignal(acc curatedSignal, r *ownedRelease) curatedSignal {
 	acc.isBest = acc.isBest || r.IsBest
 	acc.nonFilm = acc.nonFilm || r.NonFilm
