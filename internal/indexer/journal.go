@@ -1201,6 +1201,12 @@ func (b *titleBasis) contradicts(h *holderWord) bool {
 	return h.files.Grade != packEvidenceUnknown && !h.files.agrees(&b.Files)
 }
 
+// statesOtherSeason reports whether f's stated span names a season other than
+// season; an absolute number names none.
+func (f *fileFacts) statesOtherSeason(season int) bool {
+	return f.Spanned && f.Span.Season != payload.AbsoluteSeason && f.Span.Season != season
+}
+
 // packCensus is the evidence a pass holds about one journal item's harvested
 // title: each holder's word and how many info hashes the item's identity is
 // known by (two or more name two payloads).
@@ -1217,15 +1223,18 @@ type packCensus struct {
 func (c *packCensus) twoPayloads() bool { return c.hashes > 1 }
 
 // vetoes reports whether the holders contradict an edit resting on b: a
-// holder contradicts b, or two readable coverages differ, b's own first (a
-// coverage one side cannot read abstains).
+// holder contradicts b, two readable coverages differ, b's own first (a
+// coverage one side cannot read abstains), or, where no holder resolves a
+// season, b's files state a season other than the title's.
 func (c *packCensus) vetoes(b *titleBasis) bool {
 	coverage := b.Files.Coverage
+	resolved := false
 	for i := range c.holders {
 		h := &c.holders[i]
 		if b.contradicts(h) {
 			return true
 		}
+		resolved = resolved || h.seasonKnown
 		switch {
 		case h.files.Coverage == "":
 		case coverage == "":
@@ -1234,7 +1243,8 @@ func (c *packCensus) vetoes(b *titleBasis) bool {
 			return true
 		}
 	}
-	return false
+	// With no resolved season, the files' own season is the title's only check.
+	return b.Seasoned && !resolved && b.Files.statesOtherSeason(b.Season)
 }
 
 // basis is the basis an edit of a title read as p would rest on: the files of

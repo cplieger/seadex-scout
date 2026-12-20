@@ -428,6 +428,34 @@ func TestDirectoryOnlyEpisodesAgreeOnlyOnTheirSeason(t *testing.T) {
 	}
 }
 
+// TestAnEditNeverKeepsASeasonTheFilesContradict (AUDIT-50 finding 8): over
+// one episode whose files state season 2, with no resolved mapping season, a
+// season 1 title is served as written, never corrected to S01E07 (Sonarr would
+// take the episode for season 1's); files stating season 1, or an absolute
+// number (which states no season), are corrected.
+func TestAnEditNeverKeepsASeasonTheFilesContradict(t *testing.T) {
+	const raw = "Show - S01 (1080p) [G]"
+	for _, tc := range []struct {
+		name, file, want string
+	}{
+		{"the file's own token names season 2", "Show - S02E07 (1080p) [G].mkv", raw},
+		{"the directory names season 2", "Show - S02E07 (1080p) [G]/video.mkv", raw},
+		{"the file names season 1", "Show - S01E07 (1080p) [G].mkv", "Show - S01E07 (1080p) [G]"},
+		{"an absolute number names no season", "Show - 07 (1080p) [G].mkv", "Show - S01E07 (1080p) [G]"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := &seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{{
+				Tracker: "Nyaa", URL: "https://nyaa.si/view/7", ReleaseGroup: "G",
+				Files: []seadex.File{{Length: 1 << 30, Name: tc.file}},
+			}}}
+			census := censusOver(map[string][]curatedRef{"nyaa:7": {{entry: e, torrent: &e.Torrents[0]}}}, entryInfoFunc(nil))
+			if got, judged := (titleAudit{census: census, check: testCheck(t)}).served("nyaa:7", raw); !judged || got != tc.want {
+				t.Errorf("served = %q (judged %v), want %q", got, judged, tc.want)
+			}
+		})
+	}
+}
+
 // TestOneEpisodeAgreesOnlyOnAStatedSpan (6.5): two single-episode holders
 // whose files state no span do not agree, and one whose span is stated agrees
 // only with an equal one.

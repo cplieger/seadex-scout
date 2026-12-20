@@ -51,9 +51,10 @@ func TestDerivedTitle_preservesSingleEpisodesAndCollapsesPacksProperty(t *testin
 // success side of the journal's season correction with expectations built
 // apart from the reader: every generated title is one Sonarr's v4 and v5
 // parsers read as a whole season, and every corrected title one they read as
-// exactly the census's episode. A one-episode file list of any episode must
-// turn the season token into that episode of the title's season and leave
-// every other byte as it was.
+// exactly the census's episode. A one-episode file list of any episode of the
+// title's season (with no resolved season, the files' own season is the
+// title's check: TestAnEditNeverKeepsASeasonTheFilesContradict) must turn the
+// season token into that episode and leave every other byte as it was.
 func TestTitleAuditServed_splicesTheEpisodeIntoAWholeSeasonTitleProperty(t *testing.T) {
 	check := testCheck(t)
 	rapid.Check(t, func(t *rapid.T) {
@@ -70,7 +71,7 @@ func TestTitleAuditServed_splicesTheEpisodeIntoAWholeSeasonTitleProperty(t *test
 			tail = rapid.SampledFrom([]string{"", " [1080p]", " 1080p BluRay Dual Audio [hchcsen]", " (BD 1080p x265 FLAC)", " [1080p][x265]-GRP"}).Draw(t, "tail")
 		}
 		title := fmt.Sprintf("%sS%02d%s", head, season, tail)
-		file := fmt.Sprintf("Show - S01E%02d.mkv", episode)
+		file := fmt.Sprintf("Show - S%02dE%02d.mkv", season, episode)
 		e := &seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{{Files: []seadex.File{{Name: file, Length: 1 << 30}}}}}
 		audit := titleAudit{census: censusOver(map[string][]curatedRef{"k": {{entry: e, torrent: &e.Torrents[0]}}}, entryInfoFunc(nil)), check: check}
 		got, _ := audit.served("k", title)

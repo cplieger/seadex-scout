@@ -51,7 +51,10 @@ type FeedWriter interface {
 // the feed from. It is the consumer-side seam over *seadexapi.Client, so
 // orchestration tests can drive cycle outcomes with a fake.
 type SeaDexSource interface {
-	FetchEntries(ctx context.Context, opts seadexapi.Options) ([]seadex.Entry, error)
+	// FetchEntries fetches the whole catalogue (a reconcile and the report).
+	FetchEntries(ctx context.Context) ([]seadex.Entry, error)
+	// FetchWindow fetches the records changed since t (a changed tick).
+	FetchWindow(ctx context.Context, t time.Time) (seadexapi.Window, error)
 	// CountWindow reports how many records changed since t without downloading
 	// them. It is the tick's cost bound (see Scout.tick).
 	CountWindow(ctx context.Context, t time.Time) (int, error)
@@ -346,7 +349,7 @@ func (s *Scout) reconcile(ctx context.Context) bool {
 	// the compare pass, so a notification and what the arrs see stay on one fetch.
 	mapCache, idx, mapErr := s.loadMapping(ctx, &st)
 	fetchStart := time.Now()
-	entries, seaErr := s.seadex.FetchEntries(ctx, seadexapi.Options{Mode: seadexapi.FetchFull})
+	entries, seaErr := s.seadex.FetchEntries(ctx)
 	s.warnCatalogueLinkQuality(entries)
 	if seaErr == nil {
 		s.holdCatalogue(entries, fetchStart)
@@ -862,16 +865,16 @@ func (s *Scout) quickCatalogue(since time.Time) *catalogue {
 }
 
 // quickPass is the tick's feed pass: the catalogue with this tick's window
-// merged in, folded whole with no title harvest. A window whose entry count is
-// not the probe's count is incomplete and leaves the feed and the catalogue as
+// merged in, folded whole with no title harvest. A window the client did not
+// find complete (seadexapi.Window.Complete) leaves the feed and the catalogue as
 // they are; a failure keeps the last-good feed rather than degrading the tick.
-func (s *Scout) quickPass(ctx context.Context, cat *catalogue, count int, window []seadex.Entry, idx *mapping.Index, st *state.State) {
-	if len(window) != count {
+func (s *Scout) quickPass(ctx context.Context, cat *catalogue, window seadexapi.Window, idx *mapping.Index, st *state.State) {
+	if !window.Complete() {
 		s.log.Warn("seadex change window incomplete; feed left as it is until a complete window",
-			"got", len(window), "want", count)
+			"got", len(window.Entries), "want", window.Counted)
 		return
 	}
-	cat.accept(window)
+	cat.accept(window.Entries)
 	entries, err := cat.entries()
 	if err != nil {
 		s.log.Warn("held seadex catalogue could not be read; feed left as it is until a full pass", "error", err)

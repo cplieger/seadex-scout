@@ -840,9 +840,15 @@ func TestCycleShutdownDuringMatchingWarnsShutdownNotAniList(t *testing.T) {
 // is in flight.
 type cancellingSeaDex struct{ cancel context.CancelFunc }
 
-func (c *cancellingSeaDex) FetchEntries(context.Context, seadexapi.Options) ([]seadex.Entry, error) {
+func (c *cancellingSeaDex) FetchEntries(context.Context) ([]seadex.Entry, error) {
 	c.cancel()
 	return nil, context.Canceled
+}
+
+// FetchWindow is unreachable here for the reason CountWindow is.
+func (c *cancellingSeaDex) FetchWindow(context.Context, time.Time) (seadexapi.Window, error) {
+	c.cancel()
+	return seadexapi.Window{}, context.Canceled
 }
 
 // CountWindow is unreachable here: every test using this fake reconciles, and
@@ -860,9 +866,14 @@ func (c *cancellingSeaDex) CountWindow(context.Context, time.Time) (int, error) 
 // pre-emption (which requires one of them to be non-nil) cannot cover it.
 type cancellingEmptySeaDex struct{ cancel context.CancelFunc }
 
-func (c *cancellingEmptySeaDex) FetchEntries(context.Context, seadexapi.Options) ([]seadex.Entry, error) {
+func (c *cancellingEmptySeaDex) FetchEntries(context.Context) ([]seadex.Entry, error) {
 	c.cancel()
 	return nil, nil
+}
+
+func (c *cancellingEmptySeaDex) FetchWindow(context.Context, time.Time) (seadexapi.Window, error) {
+	c.cancel()
+	return seadexapi.Window{}, nil
 }
 
 func (c *cancellingEmptySeaDex) CountWindow(context.Context, time.Time) (int, error) {

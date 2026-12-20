@@ -236,34 +236,6 @@ func TestTickOnAStaleCatalogueLeavesTheFeedAndWarns(t *testing.T) {
 	})
 }
 
-// TestIncompleteWindowLeavesTheFeedAndTheCatalogue: a window that delivers
-// fewer entries than the probe counted leaves the feed and the catalogue as
-// they are, with a WARN, and the tick still compares what it fetched.
-func TestIncompleteWindowLeavesTheFeedAndTheCatalogue(t *testing.T) {
-	logger, recorder := capture.New()
-	sea := &fakeSeaDex{
-		entries:       seadexFrierenEntry(),
-		windowEntries: []seadex.Entry{windowEntry(1001, 501)},
-		countFn:       func(context.Context, time.Time) (int, error) { return 2, nil },
-	}
-	feed := &fakeFeed{}
-	s, _ := newTickScout(logger, sea, feed, nil, 96)
-	s.Cycle(t.Context())
-	s.Cycle(t.Context())
-	if feed.quickCalls != 0 {
-		t.Errorf("quick passes = %d, want 0 for an incomplete window", feed.quickCalls)
-	}
-	if got := catalogueIDs(t, s.cat); !slices.Equal(got, []int{frierenAniListID}) {
-		t.Errorf("catalogue = %v, want the full fetch alone", got)
-	}
-	if !recorder.Contains("seadex change window incomplete; feed left as it is until a complete window") {
-		t.Errorf("no incomplete-window WARN; messages: %v", recorder.Messages())
-	}
-	if n := recorder.CountExact("tick complete"); n != 1 {
-		t.Errorf("'tick complete' = %d, want 1", n)
-	}
-}
-
 // oneScopeTorrent is a curated Nyaa release with one file.
 func oneScopeTorrent(view int, hash string, tags ...string) seadex.Torrent {
 	return seadex.Torrent{

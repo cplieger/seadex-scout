@@ -2984,13 +2984,13 @@ func TestCensusIgnoresHoldersWithoutAnEpisode(t *testing.T) {
 	got := censusOver(cur, entryInfoFunc(nil))
 	for _, key := range []string{"nyaa:5", "nyaa:6"} {
 		g := got[key]
-		if b := g.basis(&lineRead{kind: placeSeason}); b.Files.Grade != packEvidenceSingle || b.Files.Span != (payload.EpisodeSpan{Season: 1, First: 7, Last: 7}) || !b.Files.Spanned || g.vetoes(&b) {
+		if b := g.basis(&lineRead{kind: placeSeason, season: 1}); b.Files.Grade != packEvidenceSingle || b.Files.Span != (payload.EpisodeSpan{Season: 1, First: 7, Last: 7}) || !b.Files.Spanned || g.vetoes(&b) {
 			t.Errorf("census[%s] basis %+v, vetoed %v; want the single episode 7, unvetoed (an episode-less holder abstains)", key, b.Files, g.vetoes(&b))
 		}
 	}
 	for _, key := range []string{"nyaa:7", "nyaa:8"} {
 		g := got[key]
-		if b := g.basis(&lineRead{kind: placeSeason}); !g.vetoes(&b) {
+		if b := g.basis(&lineRead{kind: placeSeason, season: 1}); !g.vetoes(&b) {
 			t.Errorf("census[%s] = %+v, want the edit vetoed (two holders name different episodes)", key, g)
 		}
 	}

@@ -252,8 +252,7 @@ func (s *Scout) tickChanged(ctx context.Context, since time.Time, count int) boo
 	cat := s.quickCatalogue(since)
 	st := s.loadState(ctx)
 	mapCache, idx, mapErr := s.loadMapping(ctx, &st)
-	entries, err := s.seadex.FetchEntries(ctx,
-		seadexapi.Options{Mode: seadexapi.FetchWindow, Since: since})
+	window, err := s.seadex.FetchWindow(ctx, since)
 	if err != nil {
 		if ctx.Err() != nil {
 			// A redeploy cancelled the fetch: the CAUSE is the shutdown, not
@@ -275,8 +274,11 @@ func (s *Scout) tickChanged(ctx context.Context, since time.Time, count int) boo
 		return s.tickMappingUnusable(ctx, mapErr, &st, &mapCache)
 	}
 	if cat != nil {
-		s.quickPass(ctx, cat, count, entries, idx, &st)
+		s.quickPass(ctx, cat, window, idx, &st)
 	}
+	// The scoped comparison takes even an incomplete window: it never treats an
+	// absent entry as evidence.
+	entries := window.Entries
 	result := s.matcher.Match(ctx, entries, &st.Library, idx, st.Memo)
 	if ctx.Err() != nil {
 		// Match returns early on a cancellation, so the match set is truncated and
@@ -305,7 +307,7 @@ func (s *Scout) tickQuiet(ctx context.Context, cat *catalogue) bool {
 	if !mapUsable(mapErr) {
 		return s.tickMappingUnusable(ctx, mapErr, &st, &mapCache)
 	}
-	s.quickPass(ctx, cat, 0, nil, idx, &st)
+	s.quickPass(ctx, cat, seadexapi.Window{}, idx, &st)
 	return s.tickComplete(ctx, 0, 0, &st, &mapCache)
 }
 

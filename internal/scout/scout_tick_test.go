@@ -93,18 +93,10 @@ func windowEntry(alID, viewID int) seadex.Entry {
 	}
 }
 
-// countWindowModes counts how many FetchEntries calls asked for each mode, so a
-// test can say "the reconcile fetched, the tick did not" without indexing into
-// the call log.
+// countWindowModes counts the full and the window fetches, so a test can say
+// "the reconcile fetched, the tick did not" without indexing into the call log.
 func countWindowModes(sea *fakeSeaDex) (full, window int) {
-	for _, mode := range sea.fetchModes() {
-		if mode == seadexapi.FetchWindow {
-			window++
-			continue
-		}
-		full++
-	}
-	return full, window
+	return sea.fullFetches, len(sea.windowSince)
 }
 
 // lastSummaryCounter reads one counter off the LAST "findings reported" line,

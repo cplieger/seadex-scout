@@ -232,7 +232,7 @@ func (r *pbEntry) toEntry() seadex.Entry {
 	}
 }
 
-// fetchTotals accumulates the cross-page counters of one FetchEntries run.
+// fetchTotals accumulates the cross-page counters of one walk.
 // reportedTotal and reportedPages retain the HIGHEST value any chunk promised, which is
 // load-bearing on EVERY chunk: only the FIRST is requested unfiltered, so every later
 // chunk reports the totals of the remaining suffix, which legitimately shrinks. A
@@ -245,9 +245,10 @@ type fetchTotals struct {
 	elements       int
 	reportedTotal  int
 	reportedPages  int
-	// chunks counts delivered chunks. A ONE-chunk walk is the only shape whose delivered
-	// count and the totalItems counting them arrive in the SAME response.
-	chunks int
+	// counted is the most entries any response counted for the walk: the entries
+	// delivered before it plus its totalItems, which counts only the records after
+	// the cursor (Window.Counted).
+	counted int
 }
 
 // cursor is the keyset position of the catalogue walk: the (created, id) pair of the
@@ -275,13 +276,13 @@ func (c cursor) filter() string {
 // joinFilters renders the page request's filter: the keyset cursor's
 // strictly-after clause, the window's changed-since clause, or both ANDed. An
 // empty result means an unfiltered first page of a full walk.
-func joinFilters(cur cursor, opts Options) string {
+func joinFilters(cur cursor, opts options) string {
 	parts := make([]string, 0, 2)
 	if cur.set() {
 		parts = append(parts, cur.filter())
 	}
-	if opts.Mode == FetchWindow {
-		parts = append(parts, windowFilter(opts.Since))
+	if opts.mode == fetchWindow {
+		parts = append(parts, windowFilter(opts.since))
 	}
 	return strings.Join(parts, "&&")
 }
@@ -370,30 +371,28 @@ func advanceCursor(items []pbEntry, prev cursor) (cursor, error) {
 	return pos, nil
 }
 
-// FetchMode selects a fetch's COMPLETENESS POLICY. The wire request is the same either
+// fetchMode selects a walk's COMPLETENESS POLICY. The wire request is the same either
 // way - one filter conjunct apart - but what counts as a valid result is not, and
 // conflating them is how a windowed fetch would inherit whole-catalogue guards.
-type FetchMode uint8
+type fetchMode uint8
 
 const (
-	// FetchFull walks the whole collection. Every completeness guard applies:
-	// SeaDex is never legitimately empty, a walk no reported total vouches for
-	// is refused, and a below-half shortfall is refused.
-	FetchFull FetchMode = iota
-	// FetchWindow walks only the records changed since Options.Since. It is legitimately
-	// EMPTY (measured: 6 of 90 days upstream had no change), so the empty-catalogue and
-	// no-reported-total guards must not apply; every STRUCTURAL guard still does.
-	FetchWindow
+	// fetchFull walks the whole collection (FetchEntries). Every completeness guard
+	// applies: SeaDex is never legitimately empty, a walk no reported total vouches
+	// for is refused, and a below-half shortfall is refused.
+	fetchFull fetchMode = iota
+	// fetchWindow walks only the records changed since options.since (FetchWindow).
+	// It is legitimately EMPTY (measured: 6 of 90 days upstream had no change), so the
+	// empty-catalogue and no-reported-total guards must not apply; every STRUCTURAL
+	// guard still does.
+	fetchWindow
 )
 
-// Options selects what a fetch retrieves and how its result is judged.
-// The zero value is a full-catalogue walk.
-type Options struct {
-	// Since bounds a FetchWindow to records whose `updated` is strictly after it.
-	// Ignored by FetchFull. A zero Since is an error rather than a silent full fetch: the
-	// zero time is also what a failed timestamp parse yields.
-	Since time.Time
-	Mode  FetchMode
+// options selects what a walk retrieves and how its result is judged.
+type options struct {
+	// since bounds a fetchWindow walk to records whose `updated` is strictly after it.
+	since time.Time
+	mode  fetchMode
 }
 
 // windowFilter renders the PocketBase filter conjunct selecting records changed since
@@ -450,10 +449,45 @@ func (c *Client) CountWindow(ctx context.Context, since time.Time) (int, error) 
 //
 // Zero entries is an error, as is retaining less than HALF the reported totalItems; a
 // smaller disagreement is logged and returned when the walk ended on a SHORT chunk.
-func (c *Client) FetchEntries(ctx context.Context, opts Options) ([]seadex.Entry, error) {
-	if opts.Mode == FetchWindow && opts.Since.IsZero() {
-		return nil, errors.New("seadex: FetchWindow needs a non-zero Since")
+func (c *Client) FetchEntries(ctx context.Context) ([]seadex.Entry, error) {
+	all, _, err := c.walk(ctx, options{mode: fetchFull})
+	return all, err
+}
+
+// Window is one change window's fetch (FetchWindow): the entries it delivered and the
+// most entries any of its responses counted.
+type Window struct {
+	Entries []seadex.Entry
+	// Counted is the most entries any response of the walk counted: the entries
+	// delivered before that response plus its totalItems, which counts only the
+	// records after the keyset cursor. An entry deleted from the unread part, or
+	// updated into the window ahead of the cursor, during the walk leaves a count the
+	// delivery does not meet.
+	Counted int
+}
+
+// Complete reports whether the window delivered every entry its responses counted.
+func (w Window) Complete() bool { return len(w.Entries) >= w.Counted }
+
+// FetchWindow walks the records changed since since, keyset-paged and budgeted as
+// FetchEntries is. A window is legitimately empty, so only the structural and
+// metadata guards refuse it; whether it holds every changed record is the result's
+// to say (Window.Complete). A zero since is an error rather than a silent full fetch:
+// the zero time is also what a failed timestamp parse yields.
+func (c *Client) FetchWindow(ctx context.Context, since time.Time) (Window, error) {
+	if since.IsZero() {
+		return Window{}, errors.New("seadex: FetchWindow needs a non-zero since")
 	}
+	all, tot, err := c.walk(ctx, options{mode: fetchWindow, since: since})
+	if err != nil {
+		return Window{}, err
+	}
+	return Window{Entries: all, Counted: tot.counted}, nil
+}
+
+// walk is the keyset walk both fetches run, judged by opts.mode's guards
+// (finishFetch).
+func (c *Client) walk(ctx context.Context, opts options) ([]seadex.Entry, fetchTotals, error) {
 	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, maxFetchDuration)
 	defer cancel()
@@ -463,7 +497,7 @@ func (c *Client) FetchEntries(ctx context.Context, opts Options) ([]seadex.Entry
 	for page := 1; page <= maxPages; page++ {
 		if page > 1 {
 			if err := httpclient.SleepCtx(ctx, c.pageDelay); err != nil {
-				return nil, walkBudgetError(parent, ctx,
+				return nil, tot, walkBudgetError(parent, ctx,
 					fmt.Errorf("seadex: interrupted between pages: %w", err), page, len(all))
 			}
 		}
@@ -471,16 +505,17 @@ func (c *Client) FetchEntries(ctx context.Context, opts Options) ([]seadex.Entry
 		var err error
 		all, done, err = c.fetchAndAppend(ctx, page, all, &tot, &cur, opts)
 		if err != nil {
-			return nil, walkBudgetError(parent, ctx, err, page, len(all))
+			return nil, tot, walkBudgetError(parent, ctx, err, page, len(all))
 		}
 		c.log.Debug("seadex chunk fetched", "page", page, "entries", len(all),
 			"reported_total", tot.reportedTotal, "done", done,
 			"bytes", tot.bytes, "elements", tot.elements)
 		if done {
-			return c.finishFetch(all, tot, opts.Mode)
+			all, err = c.finishFetch(all, tot, opts.mode)
+			return all, tot, err
 		}
 	}
-	return nil, fmt.Errorf("seadex: pagination exceeded max %d pages after %d entries fetched "+
+	return nil, tot, fmt.Errorf("seadex: pagination exceeded max %d pages after %d entries fetched "+
 		"(upstream still serving full pages; reported total %d); "+
 		"refusing to compare against a truncated view", maxPages, len(all), tot.reportedTotal)
 }
@@ -503,37 +538,19 @@ func walkBudgetError(parent, walk context.Context, err error, page, fetched int)
 // catalogue no response ever reported a totalItems for, so is a collected count below
 // HALF the reported total; a smaller disagreement logs the alert-stable count-mismatch
 // WARN and still returns the entries.
-func (c *Client) finishFetch(all []seadex.Entry, tot fetchTotals, mode FetchMode) ([]seadex.Entry, error) {
+func (c *Client) finishFetch(all []seadex.Entry, tot fetchTotals, mode fetchMode) ([]seadex.Entry, error) {
 	if err := validateFinishedFetch(len(all), tot, mode); err != nil {
 		return nil, err
 	}
-	if mode == FetchFull {
+	if mode == fetchFull {
 		// Both compare against a CATALOGUE-scale expectation, and a window is a legitimately
 		// varying subset: running either would poison the next full walk's comparison.
 		c.logFinishedFetchWarnings(len(all), tot)
 		c.warnCatalogueShrink(len(all))
-	} else {
-		c.warnWindowShortfall(len(all), tot)
 	}
 	c.log.Debug("seadex entries fetched", "entries", len(all),
 		"bytes", tot.bytes, "elements", tot.elements)
 	return all, nil
-}
-
-// warnWindowShortfall reports a ONE-CHUNK window that delivered fewer entries than the
-// same response claimed to be selecting, since the tick would otherwise log a count
-// indistinguishable from a complete pass. Gated on ONE chunk, the sound case: delivered
-// items and the totalItems counting them arrive in the same response. A WARN rather than
-// a refusal, because a short window cannot falsely resolve anything.
-func (c *Client) warnWindowShortfall(count int, tot fetchTotals) {
-	// A non-positive reported total needs no arm: count is a slice length, so
-	// count >= tot.reportedTotal already returns for it, the empty window included.
-	if tot.chunks != 1 || count >= tot.reportedTotal {
-		return
-	}
-	c.log.Warn("seadex change window delivered fewer entries than it reported selecting; "+
-		"this tick's freshness is incomplete and the next reconcile is the backstop",
-		"got", count, "want", tot.reportedTotal)
 }
 
 // reportedTotalFitsPages is the one catalogue-metadata guard BOTH fetch modes keep:
@@ -551,8 +568,8 @@ func reportedTotalFitsPages(tot fetchTotals, refusal string) error {
 // validateFinishedFetch holds finishFetch's completeness guards, in order: an empty
 // catalogue, a walk no reported total vouches for, a reported total that cannot fit the
 // reported pages, and a below-half shortfall. Every one refuses the catalogue outright.
-func validateFinishedFetch(count int, tot fetchTotals, mode FetchMode) error {
-	if mode == FetchWindow {
+func validateFinishedFetch(count int, tot fetchTotals, mode fetchMode) error {
+	if mode == fetchWindow {
 		// A window legitimately holds nothing and its reported total counts MATCHING
 		// records, so only the metadata-consistency arm describes anything real here.
 		if err := reportedTotalFitsPages(tot, "refusing a window it cannot vouch for"); err != nil {
@@ -621,7 +638,7 @@ func (c *Client) warnCatalogueShrink(count int) {
 // identities, advances the cursor, and reports whether pagination is complete. All caps
 // run BEFORE allocation scales with the hostile input: the byte budget caps the wire
 // read itself and the element budget caps the decode.
-func (c *Client) fetchAndAppend(ctx context.Context, page int, all []seadex.Entry, tot *fetchTotals, cur *cursor, opts Options) (out []seadex.Entry, done bool, err error) {
+func (c *Client) fetchAndAppend(ctx context.Context, page int, all []seadex.Entry, tot *fetchTotals, cur *cursor, opts options) (out []seadex.Entry, done bool, err error) {
 	pageBytes, pageElems, err := remainingFetchBudgets(*tot)
 	if err != nil {
 		return all, false, pageFetchError(err, page, len(all))
@@ -632,8 +649,8 @@ func (c *Client) fetchAndAppend(ctx context.Context, page int, all []seadex.Entr
 	}
 	tot.bytes += n
 	tot.elements += elems
-	tot.chunks++
 	tot.reportedTotal = max(tot.reportedTotal, list.TotalItems)
+	tot.counted = max(tot.counted, len(all)+list.TotalItems)
 	tot.reportedPages = max(tot.reportedPages, list.TotalPages)
 	if verr := validatePageIdentities(list.Items, page, tot); verr != nil {
 		return all, false, verr
@@ -748,7 +765,7 @@ func chunkComplete(page, itemCount, fetched, reportedTotal int) (done bool, err 
 // concurrent delete. wireLimit and elemLimit are THIS chunk's caps, already reduced to
 // the remaining cumulative budgets - so tripping a reduced limit is the cumulative cap
 // while tripping the full bound stays a per-page violation.
-func (c *Client) fetchPage(ctx context.Context, cur cursor, wireLimit int64, elemLimit int, opts Options) (list pbList, bodyBytes, elems int, err error) {
+func (c *Client) fetchPage(ctx context.Context, cur cursor, wireLimit int64, elemLimit int, opts options) (list pbList, bodyBytes, elems int, err error) {
 	q := url.Values{
 		"expand":  {"trs"},
 		"page":    {"1"},

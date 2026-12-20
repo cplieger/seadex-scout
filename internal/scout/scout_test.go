@@ -82,10 +82,11 @@ func (f *flakySonarr) EpisodeFiles(ctx context.Context, seriesID int) ([]sonarr.
 // fakeSeaDex is an in-package SeaDexSource: it returns fixed entries or an error so
 // orchestration tests drive cycle outcomes directly, without the PocketBase adapter
 // or an httptest server. It serves BOTH halves of the seam - a full fetch answers
-// entries/err, a windowed fetch windowEntries/windowErr - so one fake drives a
-// reconcile and a tick in the same test without either half's scripting leaking into
-// the other. Every call is recorded: opts carries each FetchEntries' Options in
-// order, and countSince each CountWindow's since.
+// entries/err, a window fetch windowEntries/windowCounted/windowErr (or windowFn) - so
+// one fake drives a reconcile and a tick in the same test without either half's
+// scripting leaking into the other. Every call is recorded: fullFetches counts the
+// FetchEntries calls, windowSince and countSince hold each FetchWindow's and each
+// CountWindow's since.
 type fakeSeaDex struct {
 	err     error
 	entries []seadex.Entry
@@ -94,18 +95,33 @@ type fakeSeaDex struct {
 	// consistent reading for a test that only sets a window.
 	countFn       func(ctx context.Context, since time.Time) (int, error)
 	windowEntries []seadex.Entry
+	// windowCounted is the window's seadexapi.Window.Counted; 0 makes the window
+	// complete whatever it holds.
+	windowCounted int
 	windowErr     error
+	// windowFn, when set, answers FetchWindow in place of the three fields above
+	// (a real client over a test server).
+	windowFn func(ctx context.Context, since time.Time) (seadexapi.Window, error)
 
-	opts       []seadexapi.Options
-	countSince []time.Time
+	fullFetches int
+	windowSince []time.Time
+	countSince  []time.Time
 }
 
-func (f *fakeSeaDex) FetchEntries(_ context.Context, opts seadexapi.Options) ([]seadex.Entry, error) {
-	f.opts = append(f.opts, opts)
-	if opts.Mode == seadexapi.FetchWindow {
-		return f.windowEntries, f.windowErr
-	}
+func (f *fakeSeaDex) FetchEntries(context.Context) ([]seadex.Entry, error) {
+	f.fullFetches++
 	return f.entries, f.err
+}
+
+func (f *fakeSeaDex) FetchWindow(ctx context.Context, since time.Time) (seadexapi.Window, error) {
+	f.windowSince = append(f.windowSince, since)
+	if f.windowFn != nil {
+		return f.windowFn(ctx, since)
+	}
+	if f.windowErr != nil {
+		return seadexapi.Window{}, f.windowErr
+	}
+	return seadexapi.Window{Entries: f.windowEntries, Counted: f.windowCounted}, nil
 }
 
 func (f *fakeSeaDex) CountWindow(ctx context.Context, since time.Time) (int, error) {
@@ -114,16 +130,6 @@ func (f *fakeSeaDex) CountWindow(ctx context.Context, since time.Time) (int, err
 		return f.countFn(ctx, since)
 	}
 	return len(f.windowEntries), nil
-}
-
-// fetchModes reports the mode of every FetchEntries call in order, which is
-// what a dispatcher test asserts against.
-func (f *fakeSeaDex) fetchModes() []seadexapi.FetchMode {
-	modes := make([]seadexapi.FetchMode, 0, len(f.opts))
-	for _, o := range f.opts {
-		modes = append(modes, o.Mode)
-	}
-	return modes
 }
 
 // fakeFeed records the full and the quick FeedWriter.Rebuild calls APART,
