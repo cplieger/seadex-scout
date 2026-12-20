@@ -261,20 +261,13 @@ type probingFeed struct {
 	nonAired map[int]bool
 }
 
-func (p *probingFeed) Rebuild(_ context.Context, _ []seadex.Entry, info indexer.FeedInfo) error {
+func (p *probingFeed) Rebuild(_ context.Context, _ []seadex.Entry, info indexer.FeedInfo, _ indexer.Pass) error {
 	p.got = map[int]indexer.EntryInfo{
 		100: info.Entry(100),
 		200: info.Entry(200),
 		999: info.Entry(999),
 	}
 	p.nonAired = map[int]bool{102261: info.NonAiredOrder(102261), 123: info.NonAiredOrder(123)}
-	return nil
-}
-
-// Advance is unreachable in this fake's tests (they all reconcile) but must
-// exist to satisfy the seam; it records nothing so a misrouted dispatch shows
-// up as an empty got map rather than a plausible-looking one.
-func (*probingFeed) Advance(context.Context, []seadex.Entry, indexer.FeedInfo) error {
 	return nil
 }
 
@@ -373,12 +366,7 @@ func TestCycleWalkFailShutdownDuringSeaDexFetchStaysSilent(t *testing.T) {
 // is writing.
 type cancellingFeed struct{ cancel context.CancelFunc }
 
-func (c *cancellingFeed) Rebuild(context.Context, []seadex.Entry, indexer.FeedInfo) error {
-	c.cancel()
-	return context.Canceled
-}
-
-func (c *cancellingFeed) Advance(context.Context, []seadex.Entry, indexer.FeedInfo) error {
+func (c *cancellingFeed) Rebuild(context.Context, []seadex.Entry, indexer.FeedInfo, indexer.Pass) error {
 	c.cancel()
 	return context.Canceled
 }
@@ -584,9 +572,9 @@ type judgedFeed struct {
 	verdicts []string
 }
 
-func (f *judgedFeed) Rebuild(ctx context.Context, entries []seadex.Entry, info indexer.FeedInfo) error {
+func (f *judgedFeed) Rebuild(ctx context.Context, entries []seadex.Entry, info indexer.FeedInfo, kind indexer.Pass) error {
 	f.verdicts = append(f.verdicts, f.judge(info))
-	return f.fakeFeed.Rebuild(ctx, entries, info)
+	return f.fakeFeed.Rebuild(ctx, entries, info, kind)
 }
 
 // lastVerdict is the verdict on the latest Rebuild, "no rebuild" before one.

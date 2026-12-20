@@ -400,7 +400,7 @@ func TestServePlaceholderRearmsAfterTheJournalExpires(t *testing.T) {
 	t0 := time.Now().UTC()
 	w.now = func() time.Time { return t0 }
 	entries := []seadex.Entry{nyaaEntry(7, 42, true, "Show - S01E01 (1080p) [G].mkv")}
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{}); err != nil {
+	if err := w.Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	tick(ix)
@@ -410,7 +410,7 @@ func TestServePlaceholderRearmsAfterTheJournalExpires(t *testing.T) {
 	}
 
 	w.now = func() time.Time { return t0.Add(feedJournalMaxAge + time.Hour) }
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{}); err != nil {
+	if err := w.Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("expiry Rebuild: %v", err)
 	}
 	tick(ix)
@@ -420,14 +420,14 @@ func TestServePlaceholderRearmsAfterTheJournalExpires(t *testing.T) {
 	}
 }
 
-// TestServePlaceholderUnderConcurrentReload is a stress test: feed requests run
-// against a reload clock that flips the journal between empty and populated.
-// Every response must come from ONE generation of the snapshot: the lone
-// placeholder, or real items with no placeholder. An empty response or a mixed
-// one means the decision read the journal twice. Each generation is first
-// served on its own; the stress phase then checks every response it observes
-// while a fixed number of reloads run, and how much they overlap is up to the
-// scheduler.
+// TestServePlaceholderUnderConcurrentReload: feed requests run against a
+// reload clock that flips the journal between empty and populated, and every
+// response must come from ONE generation (the lone placeholder, or real items
+// with no placeholder): an empty or mixed one means the decision read the
+// journal twice. Each generation is served alone first, then requests run
+// while reloads do. One request held at its first write (blockingWriter), so
+// after it rendered its items, across a real install and load, writes the
+// generation it began on; no seam holds it at the snapshot read.
 func TestServePlaceholderUnderConcurrentReload(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "feed.json")
@@ -437,7 +437,7 @@ func TestServePlaceholderUnderConcurrentReload(t *testing.T) {
 		nyaaEntry(7, 42, true, "Show - S01E01 (1080p) [G].mkv"),
 		nyaaEntry(8, 43, true, "Other - S01E01 (1080p) [G].mkv"),
 	}
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{}); err != nil {
+	if err := w.Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	populated, err := os.ReadFile(path)
@@ -457,10 +457,9 @@ func TestServePlaceholderUnderConcurrentReload(t *testing.T) {
 	install([]byte(emptyFeedJSON))
 	ix := freshNyaaIndexer(t, &Config{SnapshotPath: path}, nil)
 
-	// serveOne serves one request and reports whether it got the placeholder,
-	// and whether the response was one generation at all.
-	serveOne := func(who string) (placeholder, ok bool) {
-		body, code := serveRaw(ix, "/nyaa", sonarrTestQuery)
+	// judge reports whether a response is the placeholder, and whether it was
+	// one generation at all.
+	judge := func(who, body string, code int) (placeholder, ok bool) {
 		var feed servarrFeed
 		if code != http.StatusOK || xml.Unmarshal([]byte(body), &feed) != nil {
 			t.Errorf("%s = %d, want a decodable feed:\n%s", who, code, body)
@@ -479,6 +478,10 @@ func TestServePlaceholderUnderConcurrentReload(t *testing.T) {
 		}
 		return false, false
 	}
+	serveOne := func(who string) (placeholder, ok bool) {
+		body, code := serveRaw(ix, "/nyaa", sonarrTestQuery)
+		return judge(who, body, code)
+	}
 	if placeholder, ok := serveOne("the empty generation"); ok && !placeholder {
 		t.Errorf("the empty generation served real items, want the placeholder")
 	}
@@ -492,11 +495,15 @@ func TestServePlaceholderUnderConcurrentReload(t *testing.T) {
 	}
 
 	const reloads = 400
-	var reloading atomic.Bool
-	reloading.Store(true)
+	var reloading, done atomic.Bool
+	var during atomic.Int64
+	started := make(chan struct{})
+	var once sync.Once
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		defer reloading.Store(false)
+		defer done.Store(true)
+		<-started
+		reloading.Store(true)
 		for i := range reloads {
 			if i%2 == 0 {
 				install([]byte(emptyFeedJSON))
@@ -508,14 +515,69 @@ func TestServePlaceholderUnderConcurrentReload(t *testing.T) {
 	})
 	for g := range 8 {
 		wg.Go(func() {
-			for r := 0; r == 0 || reloading.Load(); r++ {
+			for r := 0; !done.Load(); r++ {
+				once.Do(func() { close(started) })
+				began := reloading.Load()
 				if _, ok := serveOne("request " + strconv.Itoa(g) + "/" + strconv.Itoa(r)); !ok {
 					return
+				}
+				if began && !done.Load() {
+					during.Add(1)
 				}
 			}
 		})
 	}
 	wg.Wait()
+	if during.Load() == 0 {
+		t.Errorf("no request ran while the %d reloads did: the stress phase checked nothing", reloads)
+	}
+
+	// The last reload installed the populated generation.
+	held := &blockingWriter{ResponseRecorder: httptest.NewRecorder(), reached: make(chan struct{}), release: make(chan struct{})}
+	var served sync.WaitGroup
+	served.Go(func() {
+		ix.handler().ServeHTTP(held, httptest.NewRequest(http.MethodGet, "/nyaa?apikey=k&"+sonarrTestQuery, nil))
+	})
+	<-held.reached
+	install([]byte(emptyFeedJSON))
+	tick(ix)
+	close(held.release)
+	served.Wait()
+	if placeholder, ok := judge("the held request", held.Body.String(), held.Code); ok && placeholder {
+		t.Errorf("the held request served the placeholder of the generation installed while it ran, want the populated one it began on")
+	}
+}
+
+// blockingWriter holds a request at its first header or body write until
+// release is closed, so the request spans what the test does meanwhile. It
+// overrides every write the recorder offers: io.WriteString takes
+// WriteString where the writer has one.
+type blockingWriter struct {
+	*httptest.ResponseRecorder
+	reached, release chan struct{}
+	once             sync.Once
+}
+
+func (b *blockingWriter) hold() {
+	b.once.Do(func() {
+		close(b.reached)
+		<-b.release
+	})
+}
+
+func (b *blockingWriter) WriteHeader(code int) {
+	b.hold()
+	b.ResponseRecorder.WriteHeader(code)
+}
+
+func (b *blockingWriter) Write(p []byte) (int, error) {
+	b.hold()
+	return b.ResponseRecorder.Write(p)
+}
+
+func (b *blockingWriter) WriteString(str string) (int, error) {
+	b.hold()
+	return b.ResponseRecorder.WriteString(str)
 }
 
 // TestPlaceholderNeverReachesPersistence pins that serving the placeholder
@@ -530,7 +592,7 @@ func TestPlaceholderNeverReachesPersistence(t *testing.T) {
 		t.Fatalf("served %d placeholders, want 1 before the rebuild", got)
 	}
 	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: "http://prowlarr/1/api", Server: ix}, nil, nil)
-	if err := w.Rebuild(t.Context(), []seadex.Entry{nyaaEntry(7, 42, true, "Show - S01E01 (1080p) [G].mkv")}, FeedInfo{}); err != nil {
+	if err := w.Rebuild(t.Context(), []seadex.Entry{nyaaEntry(7, 42, true, "Show - S01E01 (1080p) [G].mkv")}, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	raw, err := os.ReadFile(path)

@@ -219,7 +219,7 @@ func TestMarkAndDedupe(t *testing.T) {
 		{Title: "not curated", InfoURL: "https://nyaa.si/view/999", GUID: "g3"},
 		{Title: "dup of best", InfoHash: "abcdef1234567890abcdef1234567890abcdef12", GUID: "g1"},
 	}
-	out, _ := markAndDedupe(raw, set, upstreamNyaa, requesterAny)
+	out, _, _ := markAndDedupe(raw, len(raw), set, upstreamNyaa, requesterAny)
 	if len(out) != 2 {
 		t.Fatalf("got %d items, want 2 (best + alt, dup dropped, uncurated dropped)", len(out))
 	}
@@ -255,7 +255,7 @@ func TestMarkAndDedupeRejectsConflictingIdentity(t *testing.T) {
 				InfoURL:  "https://nyaa.si/view/999",
 			},
 		}
-		if out, _ := markAndDedupe(raw, set, upstreamNyaa, requesterAny); len(out) != 0 {
+		if out, _, _ := markAndDedupe(raw, len(raw), set, upstreamNyaa, requesterAny); len(out) != 0 {
 			t.Errorf("got %d items, want 0 (conflicting identity signals must drop the item)", len(out))
 		}
 	})
@@ -275,7 +275,7 @@ func TestMarkAndDedupeRejectsConflictingIdentity(t *testing.T) {
 			InfoURL: "https://nyaa.si/view/100",
 			GUID:    "https://nyaa.si/view/200",
 		}}
-		if out, _ := markAndDedupe(conflicting, bothBest, upstreamNyaa, requesterAny); len(out) != 0 {
+		if out, _, _ := markAndDedupe(conflicting, len(conflicting), bothBest, upstreamNyaa, requesterAny); len(out) != 0 {
 			t.Errorf("got %d items, want 0 (distinct tracker identities must drop the item even when both are best)", len(out))
 		}
 	})
@@ -286,9 +286,8 @@ func TestMarkAndDedupeRejectsConflictingIdentity(t *testing.T) {
 // curated tracker key must be rejected even when both signals carry the same
 // best/alt marker, because byPair records only same-torrent hash/key
 // combinations. A hash-only Nyaa item still matches without a pair, and a
-// legacy snapshot (nil byPair, persisted before the relation existed) fails
-// closed for dual-signal items - the relation cannot be proven - while
-// single-signal matching keeps working until the next snapshot rebuild.
+// nil byPair (no observed pair to prove one with) fails closed for
+// dual-signal items while single-signal matching keeps working.
 func TestMarkAndDedupeRejectsCrossTorrentPair(t *testing.T) {
 	hashA := "abcdef1234567890abcdef1234567890abcdef12"
 	hashB := "0123456789012345678901234567890123456789"
@@ -300,12 +299,10 @@ func TestMarkAndDedupeRejectsCrossTorrentPair(t *testing.T) {
 			pairKey(hashB, "nyaa:200"): true,
 		},
 	}
-	// A legacy snapshot (nil byPair, persisted before the relation existed)
-	// cannot PROVE any hash/key co-membership, so a dual-signal item fails
-	// closed - even a genuinely same-torrent pair - until the next cycle
-	// rewrites the snapshot with the relation; single-signal matching keeps
-	// working through the upgrade window.
-	legacy := &curation{byHash: set.byHash, byKey: set.byKey}
+	// A nil byPair cannot PROVE any hash/key co-membership, so a dual-signal
+	// item fails closed - even a genuinely same-torrent pair - while
+	// single-signal matching keeps working.
+	noPairs := &curation{byHash: set.byHash, byKey: set.byKey}
 
 	matching := []item{{
 		Title: "hash and key from one torrent", InfoHash: hashA,
@@ -337,20 +334,20 @@ func TestMarkAndDedupeRejectsCrossTorrentPair(t *testing.T) {
 			"a hash-only Nyaa item needs no pair",
 		},
 		{
-			"legacy snapshot rejects cross-torrent pair", crossWired, legacy, 0,
-			"a legacy nil-byPair snapshot must reject an unprovable dual-signal pair",
+			"nil byPair rejects cross-torrent pair", crossWired, noPairs, 0,
+			"a nil byPair must reject an unprovable dual-signal pair",
 		},
 		{
-			"legacy snapshot rejects same-torrent pair", matching, legacy, 0,
+			"nil byPair rejects same-torrent pair", matching, noPairs, 0,
 			"even a same-torrent pair is unprovable against a nil byPair",
 		},
 		{
-			"legacy snapshot keeps single-signal matching", hashOnly, legacy, 1,
-			"single-signal matching survives a legacy nil-byPair snapshot",
+			"nil byPair keeps single-signal matching", hashOnly, noPairs, 1,
+			"single-signal matching survives a nil byPair",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if out, _ := markAndDedupe(tc.items, tc.set, upstreamNyaa, requesterAny); len(out) != tc.want {
+			if out, _, _ := markAndDedupe(tc.items, len(tc.items), tc.set, upstreamNyaa, requesterAny); len(out) != tc.want {
 				t.Errorf("got %d items, want %d (%s)", len(out), tc.want, tc.why)
 			}
 		})
@@ -372,7 +369,7 @@ func TestMarkAndDedupeKeyOnlyABNeedsNoPair(t *testing.T) {
 		InfoURL: "https://animebytes.tv/torrent/300/group",
 		GUID:    "https://animebytes.tv/torrent/300/group",
 	}}
-	out, _ := markAndDedupe(raw, set, upstreamAB, requesterAny)
+	out, _, _ := markAndDedupe(raw, len(raw), set, upstreamAB, requesterAny)
 	if len(out) != 1 {
 		t.Fatalf("got %d items, want 1 (a key-only AB item needs no pair)", len(out))
 	}
@@ -397,11 +394,11 @@ func TestMarkAndDedupeRejectsCrossScopeKey(t *testing.T) {
 		{Title: "nyaa key under ab scope", InfoURL: "https://nyaa.si/view/1143533", GUID: "g1"},
 		{Title: "curated hash only under ab scope", InfoHash: "abcdef1234567890abcdef1234567890abcdef12", GUID: "g2"},
 	}
-	if out, _ := markAndDedupe(raw, set, upstreamAB, requesterAny); len(out) != 0 {
+	if out, _, _ := markAndDedupe(raw, len(raw), set, upstreamAB, requesterAny); len(out) != 0 {
 		t.Fatalf("got %d items, want 0 (cross-scope key and hash-only items must not match under /ab)", len(out))
 	}
 	abOnly := []item{{Title: "ab key under nyaa scope", InfoURL: "https://animebytes.tv/torrents.php?id=1&torrentid=1143533", GUID: "g3"}}
-	if out, _ := markAndDedupe(abOnly, set, upstreamNyaa, requesterAny); len(out) != 0 {
+	if out, _, _ := markAndDedupe(abOnly, len(abOnly), set, upstreamNyaa, requesterAny); len(out) != 0 {
 		t.Fatalf("got %d items, want 0 (an AnimeBytes key must not match under /nyaa)", len(out))
 	}
 }
@@ -417,7 +414,7 @@ func TestMarkAndDedupeRejectsUncuratedHash(t *testing.T) {
 		byKey:  bestVotes(map[string]bool{}),
 	}
 	raw := []item{{Title: "uncurated hash", InfoHash: "0123456789012345678901234567890123456789", GUID: "g1"}}
-	out, conflicts := markAndDedupe(raw, set, upstreamNyaa, requesterAny)
+	out, _, conflicts := markAndDedupe(raw, len(raw), set, upstreamNyaa, requesterAny)
 	if len(out) != 0 {
 		t.Errorf("got %d items, want 0 (a valid but uncurated info hash must not match)", len(out))
 	}
@@ -446,7 +443,7 @@ func TestMarkAndDedupeAdmitsUnknownHashBesideCuratedKey(t *testing.T) {
 		InfoURL:  "https://nyaa.si/view/1143533",
 		GUID:     "https://nyaa.si/view/1143533",
 	}}
-	out, conflicts := markAndDedupe(raw, set, upstreamNyaa, requesterAny)
+	out, _, conflicts := markAndDedupe(raw, len(raw), set, upstreamNyaa, requesterAny)
 	if len(out) != 1 {
 		t.Fatalf("got %d items, want 1 (an unknown hash must not veto a curated tracker key)", len(out))
 	}
@@ -478,7 +475,7 @@ func TestMarkAndDedupeCountsIdentityConflicts(t *testing.T) {
 		},
 		{Title: "nothing curated", InfoURL: "https://nyaa.si/view/999", GUID: "g2"},
 	}
-	out, conflicts := markAndDedupe(raw, set, upstreamNyaa, requesterAny)
+	out, _, conflicts := markAndDedupe(raw, len(raw), set, upstreamNyaa, requesterAny)
 	if len(out) != 0 {
 		t.Errorf("got %d items, want 0", len(out))
 	}
@@ -546,7 +543,7 @@ func TestMarkAndDedupeStampsTheAgreedTvdbID(t *testing.T) {
 				byKey:  map[string]curatedSignal{key: tc.keySig},
 				byPair: map[string]bool{pairKey(hash, key): true},
 			}
-			out, conflicts := markAndDedupe(dualSignal, set, upstreamNyaa, requesterAny)
+			out, _, conflicts := markAndDedupe(dualSignal, len(dualSignal), set, upstreamNyaa, requesterAny)
 			if len(out) != 1 {
 				t.Fatalf("got %d items, want the 1 curated result (%s): a contested id vetoes the ATTRIBUTE, never the match", len(out), tc.desc)
 			}
@@ -620,7 +617,7 @@ func TestMarkAndDedupeAppendsTheFilmTwin(t *testing.T) {
 				byKey:  map[string]curatedSignal{key: tc.keySig},
 				byPair: map[string]bool{pairKey(hash, key): true},
 			}
-			out, conflicts := markAndDedupe(dualSignal, set, upstreamNyaa, requesterAny)
+			out, _, conflicts := markAndDedupe(dualSignal, len(dualSignal), set, upstreamNyaa, requesterAny)
 			if conflicts != 0 {
 				t.Errorf("identity conflicts = %d, want 0: a contested twin vetoes the TWIN, never the match", conflicts)
 			}
@@ -679,7 +676,7 @@ func TestSearchRenderAgreesWithTheMirrorIdentityRSSRender(t *testing.T) {
 		Title: "Mirror Show S01", InfoHash: mirrorHash,
 		InfoURL: "https://nyaa.si/view/777", GUID: "https://nyaa.si/view/777",
 	}}
-	out, _ := markAndDedupe(raw, &set, upstreamNyaa, requesterAny)
+	out, _, _ := markAndDedupe(raw, len(raw), &set, upstreamNyaa, requesterAny)
 	if len(out) != 1 {
 		t.Fatalf("got %d items, want the 1 curated result: the holders agree on the best vote, so nothing drops the match", len(out))
 	}
@@ -718,7 +715,7 @@ func TestIndexerEndToEnd(t *testing.T) {
 	// baseline and serve an empty journal).
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
-	if err := newTestWriter(path, "", false).Rebuild(t.Context(), entries, FeedInfo{}); err != nil {
+	if err := newTestWriter(path, "", false).Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 
@@ -932,7 +929,7 @@ func TestConsumerWarningsStayIndependent(t *testing.T) {
 func TestUnresolvedFirstLoadFaultsInsteadOfServingEmpty(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
-	if err := newTestWriter(path, "", false).Rebuild(t.Context(), nyaaTestEntries(1), FeedInfo{}); err != nil {
+	if err := newTestWriter(path, "", false).Rebuild(t.Context(), nyaaTestEntries(1), routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	ix := New(&Config{SnapshotPath: path, NyaaTorznabURL: "http://prowlarr/1/api", ProwlarrAPIKey: "k"}, nil, nil)
@@ -1007,7 +1004,7 @@ func TestStartServesPublishedSnapshotWithoutRequestLoad(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
 	writer := newTestWriter(path, "", false)
-	if err := writer.Rebuild(t.Context(), nyaaTestEntries(1), FeedInfo{}); err != nil {
+	if err := writer.Rebuild(t.Context(), nyaaTestEntries(1), routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -1020,7 +1017,7 @@ func TestStartServesPublishedSnapshotWithoutRequestLoad(t *testing.T) {
 
 	// A second process rewrote the snapshot: no request triggers the load, so the
 	// tick is what must pick it up.
-	if err := writer.Rebuild(t.Context(), nyaaTestEntries(3), FeedInfo{}); err != nil {
+	if err := writer.Rebuild(t.Context(), nyaaTestEntries(3), routedFeed, FullPass); err != nil {
 		t.Fatalf("second Rebuild: %v", err)
 	}
 	deadline := time.Now().Add(5 * time.Second)
@@ -1066,7 +1063,7 @@ func TestFeedWriterReload(t *testing.T) {
 			Files: []seadex.File{{Length: 1, Name: "Show - S01E01 (1080p) [GRP].mkv"}},
 		}},
 	}}
-	if err := newTestWriter(path, "", false).Rebuild(t.Context(), entries, FeedInfo{}); err != nil {
+	if err := newTestWriter(path, "", false).Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	// The in-process cache has not reloaded yet, so the journal is still empty
@@ -1106,7 +1103,7 @@ func TestAnimeBytesMatching(t *testing.T) {
 	// End to end: an AB item (no info hash) matches the SeaDex set by tracker key.
 	set := &curation{byHash: bestVotes(map[string]bool{}), byKey: bestVotes(map[string]bool{"ab:1167293": true})}
 	raw := []item{{Title: "[Momonoki] Frieren S01", InfoURL: prowlarrComments, GUID: prowlarrGUID}}
-	out, _ := markAndDedupe(raw, set, upstreamAB, requesterAny)
+	out, _, _ := markAndDedupe(raw, len(raw), set, upstreamAB, requesterAny)
 	if len(out) != 1 || out[0].DownloadVolumeFactor != dvfBest {
 		t.Fatalf("AB item did not match/mark best: %+v", out)
 	}
@@ -1266,12 +1263,12 @@ func TestDerivedTitle(t *testing.T) {
 			want:  "Scum.of.the.Brave.S01E05.A.Brave.Sensei.1080p.CR.WEB-DL.AAC2.0.H.264-VARYG",
 		},
 		{
-			name: "versioned episode in a pack still collapses to the season",
+			name: "versioned episode in a pack collapses to the season and keeps the payload's revision",
 			files: []seadex.File{
 				{Name: "[LostYears] Frieren Beyond Journey's End - S01E15v2 (WEB 1080p x265 10-bit AAC Opus) [3564C0AD].mkv"},
 				{Name: "[LostYears] Frieren Beyond Journey's End - S01E16 (WEB 1080p x265 10-bit AAC Opus) [06E8039D].mkv"},
 			},
-			want: "[LostYears] Frieren Beyond Journey's End - S01 (WEB 1080p x265 10-bit AAC Opus) [3564C0AD]",
+			want: "[LostYears] Frieren Beyond Journey's End - S01 [v2] (WEB 1080p x265 10-bit AAC Opus) [3564C0AD]",
 		},
 		{
 			name: "a v2 revision of the same episode is one episode, not a pack",
@@ -1375,7 +1372,7 @@ func TestABFeedRequiresPasskey(t *testing.T) {
 func TestServeUnconfiguredABServesNoPasskeyItems(t *testing.T) {
 	// A stale snapshot written before the operator blanked ab_torznab_url: its
 	// AB feed carries a credential-bearing download link.
-	stale := `{"version":2,"owners":{},"published":{},"nyaa_feed":[],"ab_feed":[{"FirstSeen":"2026-07-01T00:00:00Z","Key":"ab:1167293","Title":"Frieren - S01 (BD Remux 1080p) [PMR]","GUID":"https://animebytes.tv/torrents.php?id=86576&torrentid=1167293","DownloadURL":"https://animebytes.tv/torrent/1167293/download/SECRETPASSKEY"}]}`
+	stale := `{"version":2,"owners":{},"published":{},"nyaa_feed":[],"ab_feed":[{"FirstSeen":"2026-07-01T00:00:00Z","TitlePolicy":1,"Key":"ab:1167293","Title":"Frieren - S01 (BD Remux 1080p) [PMR]","GUID":"https://animebytes.tv/torrents.php?id=86576&torrentid=1167293","DownloadURL":"https://animebytes.tv/torrent/1167293/download/SECRETPASSKEY"}]}`
 	path := filepath.Join(t.TempDir(), "feed.json")
 	if err := os.WriteFile(path, []byte(stale), 0o600); err != nil {
 		t.Fatalf("write stale snapshot: %v", err)
@@ -1577,7 +1574,7 @@ func seedRebuild(path string, entries []seadex.Entry) error {
 	if err := os.WriteFile(path, []byte(emptyFeedJSON), 0o600); err != nil {
 		return err
 	}
-	return newTestWriter(path, "", false).Rebuild(context.Background(), entries, FeedInfo{})
+	return newTestWriter(path, "", false).Rebuild(context.Background(), entries, routedFeed, FullPass)
 }
 
 // setMtime sets path's mtime to when, the trigger reload's freshness check reads.

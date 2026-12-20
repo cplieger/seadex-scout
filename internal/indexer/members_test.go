@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/url"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
@@ -46,7 +48,7 @@ func TestEverySnapshotMemberIsInTheDecoderVocabulary(t *testing.T) {
 
 // TestPublicationLogIsNeverDeletable is the one rule the app's correctness under
 // a permanent record depends on: you cannot un-serve something, so nothing may
-// ever delete from the publication log - at any scope. appendPublished is the
+// ever delete from the publication log, on any pass. appendPublished is the
 // log's only write, and it is a union.
 func TestPublicationLogIsNeverDeletable(t *testing.T) {
 	prev := publishedSignals("nyaa:1", "ab:2")
@@ -54,25 +56,21 @@ func TestPublicationLogIsNeverDeletable(t *testing.T) {
 	if got := appendPublished(prev, publishedSignals("nyaa:3")); !maps.Equal(got, want) {
 		t.Errorf("appendPublished(%v, {nyaa:3}) = %v, want %v", prev, got, want)
 	}
-	for _, scope := range []passScope{scopeCatalogue, scopeWindow} {
-		t.Run(scope.name(), func(t *testing.T) {
-			snap := buildSnapshot(&feedState{published: prev}, &passWrites{scope: scope})
-			for id := range prev {
-				if !snap.Published[id] {
-					t.Errorf("a %v pass deleted %q from the publication log; it must never be able to", scope, id)
-				}
-			}
-		})
+	snap := buildSnapshot(&feedState{published: prev}, &passWrites{owners: owns()})
+	for id := range prev {
+		if !snap.Published[id] {
+			t.Errorf("a pass deleted %q from the publication log; it must never be able to", id)
+		}
 	}
 }
 
 // TestPublicationLogCapRefusesTheWriteAndKeepsThePast pins the append-only rule where
 // TestPublicationLogIsNeverDeletable cannot reach it: the rule table declares the log
 // non-deletable, and a CAP path assigning baselinePublications(current catalogue) over
-// snap.Published at catalogue scope violates that directly - it deletes every publication
+// snap.Published violates that directly - it deletes every publication
 // whose release has since left SeaDex, so a release that later returns reads as new and
-// is broadcast to the arrs a second time. The contract: an over-cap log fails the pass at
-// BOTH scopes, the built snapshot is left untouched (run returns before persist, so the
+// is broadcast to the arrs a second time. The contract: an over-cap log fails the pass of
+// either kind, the built snapshot is left untouched (run returns before persist, so the
 // last-good feed.json survives), and recovery is an explicit operator re-baseline.
 func TestPublicationLogCapRefusesTheWriteAndKeepsThePast(t *testing.T) {
 	// One past publication that is NOT in any current catalogue, plus enough
@@ -87,11 +85,11 @@ func TestPublicationLogCapRefusesTheWriteAndKeepsThePast(t *testing.T) {
 	if publicationLogWithinLimits(published) {
 		t.Fatalf("fixture publication log of %d entries is still within its caps; the cap path is unreachable", len(published))
 	}
-	for _, scope := range []passScope{scopeCatalogue, scopeWindow} {
-		t.Run(scope.name(), func(t *testing.T) {
+	for _, kind := range []Pass{FullPass, QuickPass} {
+		t.Run(kind.name(), func(t *testing.T) {
 			snap := snapshot{Owners: owns(), Published: maps.Clone(published)}
 			w := NewFeedWriter(&FeedWriterConfig{Path: filepath.Join(t.TempDir(), "feed.json")}, nil, nil)
-			if err := w.publicationLogPersistable(&snap, scope); err == nil {
+			if err := w.publicationLogPersistable(&snap, kind); err == nil {
 				t.Fatal("publicationLogPersistable = nil, want an error: an over-cap log must fail the pass rather than be rewritten")
 			}
 			if !snap.Published[pastIdentity] {
@@ -104,57 +102,32 @@ func TestPublicationLogCapRefusesTheWriteAndKeepsThePast(t *testing.T) {
 	}
 }
 
-// TestOnlyCatalogueScopeDeletesAnOwner is the LAW, expressed on the member it
-// bites hardest: a window may upsert what it evaluated and may never delete on
-// absence from its own input.
-func TestOnlyCatalogueScopeDeletesAnOwner(t *testing.T) {
-	prev := ownsBy(10, keyed("nyaa:1", true))
-	evaluated := ownsBy(20, keyed("nyaa:2", false))
-	if _, still := upsertOwners(prev, evaluated, scopeCatalogue)[ownerKey(10)]; still {
-		t.Error("the catalogue pass cannot delete an owner; wholesale replacement depends on it")
+// TestEveryPassReplacesTheOwners: every pass holds the whole catalogue, so the
+// snapshot's owners are the ones it built: an entry an earlier pass listed and
+// this one does not is gone, and so is the search match it gave.
+func TestEveryPassReplacesTheOwners(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "feed.json")
+	seedEmptyFeed(t, path)
+	w := newTestWriter(path, "", false)
+	kept, left := deferralTorrent(), deferralTorrent()
+	left.URL = "https://nyaa.si/view/12"
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	both := []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{kept}}, {AniListID: 2, Torrents: []seadex.Torrent{left}}}
+	rebuildWith(t, w, testReads, start, both, deferralInfo, QuickPass)
+	if owners := readSnapshotFile(t, path).Owners; len(owners) != 2 {
+		t.Fatalf("first pass owners = %v, want entries 1 and 2", owners)
 	}
-	if _, still := upsertOwners(prev, evaluated, scopeWindow)[ownerKey(10)]; !still {
-		t.Error("a window pass deleted an owner; absence from a window is not evidence")
+	rebuildWith(t, w, testReads, start.Add(time.Hour), both[:1], deferralInfo, QuickPass)
+	owners := readSnapshotFile(t, path).Owners
+	if _, ok := owners[ownerKey(2)]; len(owners) != 1 || ok {
+		t.Fatalf("second pass owners = %v, want entry 1 alone", owners)
 	}
-}
-
-// TestUpsertOwnersIsAppendForANewEntryAndReplaceForAChangedOne pins the
-// vocabulary correction the ratified note makes: add-a-new-anime and
-// change-an-existing-anime's-torrents are the SAME write, because the map is
-// keyed by OWNING ENTRY. An append is upsert with an empty prior.
-func TestUpsertOwnersIsAppendForANewEntryAndReplaceForAChangedOne(t *testing.T) {
-	prev := mergeOwners(
-		ownsBy(10, keyed("nyaa:1", true)),
-		ownsBy(20, keyed("nyaa:2", false)),
-	)
-	// A window evaluated entry 20 (its torrent changed) and entry 30 (brand new).
-	evaluated := mergeOwners(
-		ownsBy(20, keyed("nyaa:9", true)),
-		ownsBy(30, keyed("nyaa:3", false)),
-	)
-	got := upsertOwners(prev, evaluated, scopeWindow)
-	want := mergeOwners(
-		ownsBy(10, keyed("nyaa:1", true)),  // untouched: not evaluated
-		ownsBy(20, keyed("nyaa:9", true)),  // replaced wholesale
-		ownsBy(30, keyed("nyaa:3", false)), // appended
-	)
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("upsert at window scope = %v, want %v", got, want)
+	set := projectCuration(owners)
+	if v := set.lookup(upstreamNyaa, "", left.URL, left.URL); v.matched {
+		t.Errorf("the entry the pass no longer lists still matches a search: %+v", v)
 	}
-}
-
-// TestCatalogueUpsertDeletesAnEntryMissingFromItsInput: wholesale replacement IS
-// upsert-everything-plus-delete-what-is-missing, so the reconcile needs no
-// special case and keeps identical behaviour in the tick's vocabulary.
-func TestCatalogueUpsertDeletesAnEntryMissingFromItsInput(t *testing.T) {
-	prev := mergeOwners(ownsBy(10, keyed("nyaa:1", true)), ownsBy(20, keyed("nyaa:2", false)))
-	evaluated := ownsBy(20, keyed("nyaa:2", false))
-	got := upsertOwners(prev, evaluated, scopeCatalogue)
-	if _, still := got[ownerKey(10)]; still {
-		t.Error("entry 10 survived a catalogue pass that did not list it; the catalogue IS the evidence of absence")
-	}
-	if !reflect.DeepEqual(got, evaluated) {
-		t.Errorf("catalogue upsert = %v, want exactly the evaluated set %v", got, evaluated)
+	if v := set.lookup(upstreamNyaa, "", kept.URL, kept.URL); !v.matched {
+		t.Errorf("the listed entry no longer matches a search: %+v", v)
 	}
 }
 
@@ -173,10 +146,8 @@ func TestPerOwnerVotesMakeADemotionRepresentable(t *testing.T) {
 	if !projectCuration(owners).byKey[key].isBest {
 		t.Fatal("a best vote from ANY owner must project as best")
 	}
-	// Entry 10 demotes it. A window that evaluated entry 10 replaces exactly
-	// entry 10's contribution and leaves entry 20's alone.
-	demoted := upsertOwners(owners, ownsBy(10, hashed(key, hash, false)), scopeWindow)
-	set := projectCuration(demoted)
+	// Entry 10 demotes it, and entry 20 keeps its alt vote.
+	set := projectCuration(mergeOwners(ownsBy(10, hashed(key, hash, false)), ownsBy(20, hashed(key, hash, false))))
 	if set.byKey[key].isBest {
 		t.Error("the release still projects as best after its only best-voting owner demoted it")
 	}
@@ -228,7 +199,7 @@ func TestProjectCurationFoldsTheTvdbIDPerSignal(t *testing.T) {
 				{AniListID: 10, Torrents: []seadex.Torrent{torrent}},
 				{AniListID: 20, Torrents: []seadex.Torrent{torrent}},
 			}
-			set := projectCuration(ownershipOf(entries, func(alID int) EntryInfo {
+			set := projectCuration(ownershipOf(testCheck(t), entries, func(alID int) EntryInfo {
 				return EntryInfo{TvdbID: tc.ids[alID]}
 			}))
 			if got := set.byKey[key].vote.resolve(); got != tc.want {
@@ -283,7 +254,7 @@ func TestProjectCurationFoldsTheTwinTitlePerSignal(t *testing.T) {
 				{AniListID: 10, Torrents: []seadex.Torrent{torrent}},
 				{AniListID: 20, Torrents: []seadex.Torrent{torrent}},
 			}
-			set := projectCuration(ownershipOf(entries, func(alID int) EntryInfo {
+			set := projectCuration(ownershipOf(testCheck(t), entries, func(alID int) EntryInfo {
 				return EntryInfo{Title: "Minami-ke Special", Kind: KindMovie, TwinEpisodes: []int{tc.episodes[alID]}, SeriesTitle: "Minami-ke"}
 			}))
 			if got := set.byKey[key].twin.resolve(); got != tc.want {
@@ -292,6 +263,384 @@ func TestProjectCurationFoldsTheTwinTitlePerSignal(t *testing.T) {
 			if got := set.byHash[hash].twin.resolve(); got != tc.want {
 				t.Errorf("byHash twin = %q, want %q (%s): both signals of one release fold the same owners",
 					got, tc.want, tc.desc)
+			}
+		})
+	}
+}
+
+// TestProjectCurationKeepsAnUndecidedTwinUnresolved pins the search fold over
+// an owner whose twin check did not finish, by the journal's vote rules: it
+// is unresolved beside an agreeing owner or alone, and a different
+// candidate or an owner with none still vetoes it. Driven through
+// ownershipOf under a read budget that lets only the first owner's check
+// finish (each owner's listing is its own, by its entry's year, since a
+// listing's check is made once a pass); both signals of one release fold
+// the same owners.
+func TestProjectCurationKeepsAnUndecidedTwinUnresolved(t *testing.T) {
+	const key = "nyaa:42"
+	hash := strings.Repeat("a", 40)
+	torrent := seadex.Torrent{
+		Tracker: "Nyaa", URL: "https://nyaa.si/view/42", InfoHash: hash, ReleaseGroup: "G",
+		Files: []seadex.File{{Length: 1, Name: "Minami-ke Special (1080p) [G].mkv"}},
+	}
+	tests := map[string]struct {
+		episodes map[int]int
+		owners   []int
+		reads    int
+		want     titleOutcome
+	}{
+		"beside an owner that agrees": {episodes: map[int]int{10: 2, 20: 2}, owners: []int{10, 20}, reads: 1, want: titleDeferred},
+		"its only owner":              {episodes: map[int]int{20: 2}, owners: []int{20}, reads: 0, want: titleDeferred},
+		"beside another candidate":    {episodes: map[int]int{10: 2, 20: 3}, owners: []int{10, 20}, reads: 1, want: titleRefused},
+		"beside an owner with none":   {episodes: map[int]int{20: 2}, owners: []int{10, 20}, reads: 0, want: titleRefused},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			entries := make([]seadex.Entry, 0, len(tc.owners))
+			for _, id := range tc.owners {
+				entries = append(entries, seadex.Entry{AniListID: id, Torrents: []seadex.Torrent{torrent}})
+			}
+			c := newTitleCheck(t.Context(), readBudget{reads: tc.reads, within: time.Hour})
+			set := projectCuration(ownershipOf(c, entries, func(alID int) EntryInfo {
+				return EntryInfo{Title: "Minami-ke Special", Kind: KindMovie, TwinEpisodes: []int{tc.episodes[alID]}, SeriesTitle: "Minami-ke", Year: 2000 + alID}
+			}))
+			for signal, sig := range map[string]curatedSignal{"byKey": set.byKey[key], "byHash": set.byHash[hash]} {
+				if title, got := sig.twin.settle(); got != tc.want || title != "" {
+					t.Errorf("%s twin = (%q, %v), want (\"\", %v)", signal, title, got, tc.want)
+				}
+			}
+		})
+	}
+}
+
+// TestLookupFoldsEveryHolderOfASignal: a search result's verdict folds
+// every holder of each identity signal it carries through the twin vote. An
+// undecided holder beside an approval of the same title, or a record no check
+// of this build decided, leaves the twin unresolved, so Sonarr is offered
+// neither item; a different candidate, a holder with no twin or a film holder
+// vetoes the twin, and the original then goes to Sonarr only when a holder is
+// not a film. A holder reached only through a signal the result does not
+// carry is not folded: the known limit of a hashless result (V3 TODO).
+func TestLookupFoldsEveryHolderOfASignal(t *testing.T) {
+	const (
+		page = "https://nyaa.si/view/42"
+		twin = "Show S00E02 [G]"
+	)
+	hash := strings.Repeat("b", 40)
+	approved := ownedRelease{Key: "nyaa:42", Hash: hash, SonarrTitle: twin, NonFilm: true, IsBest: true, TitlePolicy: titlePolicyVersion}
+	undecided := func(candidate string) ownedRelease {
+		r := approved
+		r.SonarrTitle, r.TwinUndecided = candidate, true
+		return r
+	}
+	none := approved
+	none.SonarrTitle = ""
+	film := none
+	film.NonFilm = false
+	unstamped := approved
+	unstamped.TitlePolicy = 0
+	unstamped.dropUnapprovedTitles()
+	mirror := undecided(twin)
+	mirror.Key = "nyaa:43"
+	type verdict struct {
+		title    string
+		original bool
+	}
+	tests := map[string]struct {
+		holders []ownedRelease
+		hash    string
+		want    verdict
+	}{
+		"an approval alone": {holders: []ownedRelease{approved}, hash: hash, want: verdict{twin, true}},
+		"undecided beside an approval of the same title": {holders: []ownedRelease{approved, undecided(twin)}, hash: hash, want: verdict{"", false}},
+		"undecided beside another candidate":             {holders: []ownedRelease{approved, undecided("Show S00E03 [G]")}, hash: hash, want: verdict{"", true}},
+		"undecided beside a holder with no twin":         {holders: []ownedRelease{none, undecided(twin)}, hash: hash, want: verdict{"", true}},
+		"a record of another policy beside an approval":  {holders: []ownedRelease{approved, unstamped}, hash: hash, want: verdict{"", false}},
+		"two undecided":                                {holders: []ownedRelease{undecided(twin), undecided(twin)}, hash: hash, want: verdict{"", false}},
+		"a film beside a holder that is not one":       {holders: []ownedRelease{film, approved}, hash: hash, want: verdict{"", true}},
+		"films only":                                   {holders: []ownedRelease{film}, hash: hash, want: verdict{"", false}},
+		"a hash holder under another key":              {holders: []ownedRelease{approved, mirror}, hash: hash, want: verdict{"", false}},
+		"a hash holder a hashless result cannot reach": {holders: []ownedRelease{approved, mirror}, hash: "", want: verdict{twin, true}},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			owners := make(map[string][]ownedRelease, len(tc.holders))
+			for i := range tc.holders {
+				owners[ownerKey(i+1)] = tc.holders[i : i+1]
+			}
+			set := projectCuration(owners)
+			v := set.lookup(upstreamNyaa, tc.hash, page, page)
+			if !v.matched || v.sonarrTitle != tc.want.title || v.sonarrOriginal != tc.want.original {
+				t.Errorf("lookup = %+v, want a match with Sonarr title %q and the original offered %v", v, tc.want.title, tc.want.original)
+			}
+		})
+	}
+}
+
+// TestCatalogueTwinRowIsTheSameInEveryOrder: a key's catalogue row does not
+// follow the owner map's order. It takes the URL and size of the record that
+// sorts first (the lowest AniList id, then the served fields), and its info
+// hash from every record of the key, one with no catalogue fields or under
+// another series included; a key whose records name two hashes renders no
+// catalogue twin, nor does one whose holders name two specials. A row that
+// kept a hashless record's empty hash would miss a holder of the hash under
+// another key, whose different candidate the whole vote vetoes.
+func TestCatalogueTwinRowIsTheSameInEveryOrder(t *testing.T) {
+	hash, other := strings.Repeat("c", 40), strings.Repeat("d", 40)
+	hashless := ownedRelease{
+		Key: "nyaa:42", SonarrTitle: "Show S00E02 [G]", TwinSeries: "Show", URL: "https://nyaa.si/view/42", Size: 7,
+		TwinFirst: 2, TwinLast: 2, NonFilm: true, IsBest: true, TitlePolicy: titlePolicyVersion,
+	}
+	hashed := hashless
+	hashed.Hash, hashed.URL, hashed.Size = hash, "https://nyaa.si/view/42?dl=1", 9
+	series := seriesQueryKey("Show")
+	t.Run("the row's source", func(t *testing.T) {
+		same := hashed
+		same.URL = "https://nyaa.si/view/42?dl=0"
+		for name, tc := range map[string]struct {
+			lowerID, higherID int
+			lower, higher     ownedRelease
+			want              catalogueTwin
+		}{
+			"the lower AniList id":         {10, 20, hashless, hashed, catalogueTwin{key: "nyaa:42", url: hashless.URL, size: 7, alID: 10}},
+			"an id before none":            {20, 0, hashed, hashless, catalogueTwin{key: "nyaa:42", url: hashed.URL, size: 9, alID: 20}},
+			"one id, the lower served URL": {10, 10, same, hashed, catalogueTwin{key: "nyaa:42", url: same.URL, size: 9, alID: 10}},
+		} {
+			for _, first := range []bool{true, false} {
+				set := curation{twins: map[string][]catalogueTwin{}}
+				if first {
+					set.addTwin(tc.lowerID, &tc.lower)
+					set.addTwin(tc.higherID, &tc.higher)
+				} else {
+					set.addTwin(tc.higherID, &tc.higher)
+					set.addTwin(tc.lowerID, &tc.lower)
+				}
+				if rows := set.twins[series]; len(rows) != 1 || rows[0] != tc.want {
+					t.Errorf("%s, sorting one added first %v: rows %+v, want %+v", name, first, rows, tc.want)
+				}
+			}
+		}
+	})
+	// The same release as hashed with its catalogue fields cleared, as a page
+	// URL over the persisted cap leaves them (dropUnservableTwin).
+	uncatalogued := hashed
+	uncatalogued.URL = "https://nyaa.si/view/42?" + strings.Repeat("a", maxPersistedFieldBytes)
+	uncatalogued.dropUnservableTwin()
+	elsewhere := hashed
+	elsewhere.TwinSeries = "Show Gaiden"
+	split := hashed
+	split.Hash = other
+	for name, tc := range map[string]struct {
+		owners   map[string][]ownedRelease
+		hash     string
+		split    bool
+		rendered int
+	}{
+		"a hashed record beside a hashless one":         {map[string][]ownedRelease{"10": {hashless}, "20": {hashed}}, hash, false, 1},
+		"a hash from a record with no catalogue fields": {map[string][]ownedRelease{"10": {hashless}, "20": {uncatalogued}}, hash, false, 1},
+		"a hash from a record under another series":     {map[string][]ownedRelease{"10": {hashless}, "20": {elsewhere}}, hash, false, 0},
+		"two hashes": {map[string][]ownedRelease{"10": {hashed}, "20": {split}}, "", true, 0},
+		"two hashes, a third record naming the first": {map[string][]ownedRelease{"10": {hashed}, "20": {split}, "30": {uncatalogued}}, "", true, 0},
+	} {
+		set := projectCuration(tc.owners)
+		rows := set.twins[series]
+		if len(rows) != 1 || rows[0].hash != tc.hash || rows[0].split != tc.split {
+			t.Errorf("%s: rows %+v, want one with hash %q, split %v", name, rows, tc.hash, tc.split)
+			continue
+		}
+		rendered := set.catalogueAnswer(series, 2, upstreamNyaa, "", nil)
+		if len(rendered) != tc.rendered {
+			t.Errorf("%s: %d catalogue twins rendered, want %d", name, len(rendered), tc.rendered)
+			continue
+		}
+		if tc.rendered == 1 {
+			it := rendered[0]
+			if it.InfoHash != hash || it.Size != 7 || it.InfoURL != entryURL(10) || it.GUID != twinGUID(hashless.URL) || it.Title != hashless.SonarrTitle {
+				t.Errorf("%s: rendered %+v, want the lowest id's row with the key's hash", name, it)
+			}
+		}
+		if rendered := set.catalogueAnswer(series, 3, upstreamNyaa, "", nil); len(rendered) != 0 {
+			t.Errorf("%s: episode 3 rendered %d catalogue twins, want none (the run is episode 2)", name, len(rendered))
+		}
+	}
+	mirror := ownedRelease{Key: "nyaa:43", Hash: hash, SonarrTitle: "Show S00E03 [G]", TwinUndecided: true, NonFilm: true, IsBest: true, TitlePolicy: titlePolicyVersion}
+	set := projectCuration(map[string][]ownedRelease{"10": {hashless}, "20": {hashed}, "30": {mirror}})
+	if rendered := set.catalogueAnswer(series, 2, upstreamNyaa, "", nil); len(rendered) != 0 {
+		t.Errorf("beside the hash's holder under another key: %d catalogue twins rendered, want none", len(rendered))
+	}
+}
+
+// TestSpecialAnswerFollowsTheLookup: a special search leads with the
+// proxied twins whose own special, as their holders agree it, answers the
+// request, then the catalogue twins a lookup gives such a special; every
+// other result keeps its place. No catalogue row promotes a result, and an
+// original is never promoted, whatever its GUID ends in.
+func TestSpecialAnswerFollowsTheLookup(t *testing.T) {
+	const page = "https://nyaa.si/view/"
+	special := func(id, title string, first, last int) ownedRelease {
+		return ownedRelease{
+			Key: "nyaa:" + id, SonarrTitle: title, TwinSeries: "Show", URL: page + id, Size: 1,
+			TwinFirst: first, TwinLast: last, NonFilm: true, TitlePolicy: titlePolicyVersion,
+		}
+	}
+	result := func(id string) item { return item{Title: "[G] Show " + id, GUID: page + id, InfoURL: page + id} }
+	hash := strings.Repeat("f", 40)
+	plain := ownedRelease{Key: "nyaa:9", NonFilm: true, TitlePolicy: titlePolicyVersion}
+	twin := special("1", "Show S00E02 [G]", 2, 2)
+	other := twin
+	other.TwinSeries = "Other"
+	positive := ownedRelease{Key: "nyaa:1", SonarrTitle: "Show S01E02 [G]", NonFilm: true, TitlePolicy: titlePolicyVersion}
+	longer := special("1", "Show S00E02 [G]", 2, 3)
+	retitled := special("1", "Show S00E02 [H]", 2, 2)
+	veto := ownedRelease{Key: "nyaa:1", NonFilm: true, TitlePolicy: titlePolicyVersion}
+	hashOnly := twin
+	hashOnly.Hash, hashOnly.URL, hashOnly.Size = hash, "", 0
+	sonarrGUID := result("5")
+	sonarrGUID.GUID += "#" + twinFragment
+	for name, tc := range map[string]struct {
+		owners map[string][]ownedRelease
+		raw    []item
+		query  string
+		want   []string
+	}{
+		"a twin that answers leads": {
+			owners: map[string][]ownedRelease{"1": {plain}, "2": {twin}}, raw: []item{result("9"), result("1")},
+			query: "q=Show&season=00&ep=2&cat=5070", want: []string{page + "1#sonarr", page + "9"},
+		},
+		"every special asked for": {
+			owners: map[string][]ownedRelease{"1": {plain}, "2": {twin}}, raw: []item{result("9"), result("1")},
+			query: "q=Show+00&cat=5070", want: []string{page + "1#sonarr", page + "9"},
+		},
+		"a twin of another episode keeps its place": {
+			owners: map[string][]ownedRelease{"1": {plain}, "2": {twin}}, raw: []item{result("9"), result("1")},
+			query: "q=Show&season=00&ep=3&cat=5070", want: []string{page + "9", page + "1#sonarr"},
+		},
+		"another series' twin keeps its place": {
+			owners: map[string][]ownedRelease{"1": {plain}, "2": {other}}, raw: []item{result("9"), result("1")},
+			query: "q=Show&season=00&ep=2&cat=5070", want: []string{page + "9", page + "1#sonarr"},
+		},
+		"a positive-season twin keeps its place": {
+			owners: map[string][]ownedRelease{"1": {plain}, "2": {positive}}, raw: []item{result("9"), result("1")},
+			query: "q=Show+00&cat=5070", want: []string{page + "9", page + "1#sonarr"},
+		},
+		"a twin its holders give two specials keeps its place": {
+			owners: map[string][]ownedRelease{"1": {plain}, "2": {twin}, "3": {longer}}, raw: []item{result("9"), result("1")},
+			query: "q=Show&season=00&ep=2&cat=5070", want: []string{page + "9", page + "1#sonarr"},
+		},
+		"a hash-only twin beside a vetoed key with no row": {
+			owners: map[string][]ownedRelease{"1": {plain}, "2": {veto}, "3": {hashOnly}}, raw: []item{result("9"), {Title: "[G] Show", InfoHash: hash}},
+			query: "q=Show&season=00&ep=2&cat=5070", want: []string{hash + "#sonarr", page + "9"},
+		},
+		"an original under a twin's GUID keeps its place": {
+			owners: map[string][]ownedRelease{"1": {plain}, "2": {special("5", "Show S00E02 [G]", 2, 2)}}, raw: []item{result("9"), sonarrGUID},
+			query: "q=Show&season=00&ep=2", want: []string{page + "5#sonarr#sonarr", page + "9", page + "5#sonarr"},
+		},
+		"a catalogue twin leads": {
+			owners: map[string][]ownedRelease{"1": {plain}, "2": {twin}}, raw: []item{result("9")},
+			query: "q=Show&season=00&ep=2&cat=5070", want: []string{page + "1#sonarr", page + "9"},
+		},
+		"holders naming two twins of one special give no catalogue twin": {
+			owners: map[string][]ownedRelease{"1": {plain}, "2": {twin}, "3": {retitled}}, raw: []item{result("9")},
+			query: "q=Show&season=00&ep=2&cat=5070", want: []string{page + "9"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			q, err := url.ParseQuery(tc.query)
+			if err != nil {
+				t.Fatal(err)
+			}
+			set := projectCuration(tc.owners)
+			results, _, _ := markAndDedupe(tc.raw, len(tc.raw), &set, upstreamNyaa, requesterOf(q))
+			out, _ := set.answerSpecial(q, upstreamNyaa, "", results)
+			got := make([]string, len(out))
+			for i := range out {
+				got[i] = out[i].guid()
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("answerSpecial(%s) = %q, want %q", tc.query, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestOwnershipCataloguesOnlyWhatTheDecodeKeeps: ownershipOf applies the
+// decode's rule (dropUnservableTwin), so the specials a pass installs in
+// process are the ones a reload serves: a special whose page URL is over the
+// persisted cap keeps its twin title and its special for the proxied search,
+// and no catalogue fields.
+func TestOwnershipCataloguesOnlyWhatTheDecodeKeeps(t *testing.T) {
+	long := twinTorrent()
+	long.URL += "?" + strings.Repeat("a", maxPersistedFieldBytes)
+	for name, tc := range map[string]struct {
+		torrent    seadex.Torrent
+		catalogued bool
+	}{
+		"a page URL within the cap": {torrent: twinTorrent(), catalogued: true},
+		"a page URL over the cap":   {torrent: long, catalogued: false},
+	} {
+		owners := ownershipOf(testCheck(t), []seadex.Entry{{AniListID: 21519, Torrents: []seadex.Torrent{tc.torrent}}}, twinInfo)
+		r := owners[ownerKey(21519)]
+		if len(r) != 1 {
+			t.Fatalf("%s: %d owner records, want 1", name, len(r))
+		}
+		if got := r[0]; got.SonarrTitle == "" || got.special() != (specialRun{series: seriesQueryKey(twinInfo(0).SeriesTitle), first: 4, last: 4}) ||
+			(got.URL != "") != tc.catalogued || got.servableRow() != tc.catalogued {
+			t.Errorf("%s: (twin title, special, URL bytes) = (%q, %+v, %d), want a twin title, the special S00E04, catalogued %v",
+				name, got.SonarrTitle, got.special(), len(got.URL), tc.catalogued)
+		}
+	}
+}
+
+// TestStampedOwnerRecordShapes pins what each owner record shape a build
+// writes means at load, from its literal JSON. Dev's unstamped record and a
+// record of another title policy load with no swap title and an undecided
+// twin: Sonarr is offered neither item, and no catalogue twin is served.
+// This build's stamp-1 record means what its fields say (a twin, with or
+// without its special and its catalogue fields, no twin, an undecided twin),
+// and an undecided one keeps no special fields. A change of what a stamp-1
+// record means takes a new titlePolicyVersion.
+func TestStampedOwnerRecordShapes(t *testing.T) {
+	if titlePolicyVersion != 1 {
+		t.Fatalf("titlePolicyVersion = %d: record here what a stamp-1 record meant and what the new version means", titlePolicyVersion)
+	}
+	const (
+		page    = "https://nyaa.si/view/42"
+		twin    = "Show S00E02 [G]"
+		special = `,"sonarr_title":"` + twin + `","twin_series":"Show","twin_first":2,"twin_last":2`
+		catalog = special + `,"url":"` + page + `","size":7`
+	)
+	hash := strings.Repeat("e", 40)
+	answers := specialRun{series: seriesQueryKey("Show"), first: 2, last: 2}
+	tests := map[string]struct {
+		fields    string
+		title     string
+		special   specialRun
+		original  bool
+		catalogue int
+	}{
+		"dev's unstamped record with a twin":               {fields: catalog, title: "", original: false, catalogue: 0},
+		"a record of another policy":                       {fields: catalog + `,"title_policy":2`, title: "", original: false, catalogue: 0},
+		"stamp 1 with a twin":                              {fields: catalog + `,"title_policy":1`, title: twin, special: answers, original: true, catalogue: 1},
+		"stamp 1 with a twin and no catalogue fields":      {fields: special + `,"title_policy":1`, title: twin, special: answers, original: true, catalogue: 0},
+		"stamp 1 with no twin":                             {fields: `,"title_policy":1`, title: "", original: true, catalogue: 0},
+		"stamp 1 with an undecided twin":                   {fields: `,"sonarr_title":"` + twin + `","twin_undecided":true,"title_policy":1`, title: "", original: false, catalogue: 0},
+		"stamp 1 with an undecided twin and its catalogue": {fields: catalog + `,"twin_undecided":true,"title_policy":1`, title: "", original: false, catalogue: 0},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			doc := `{"version":2,"owners":{"1":[{"key":"nyaa:42","hash":"` + hash + `","best":true,"non_film":true` + tc.fields +
+				`}]},"published":{},"nyaa_feed":[],"ab_feed":[]}`
+			snap, _, reason, err := decodeSnapshot([]byte(doc))
+			if err != nil || reason != "" {
+				t.Fatalf("decodeSnapshot: %v %q", err, reason)
+			}
+			set := projectCuration(snap.Owners)
+			if v := set.lookup(upstreamNyaa, hash, page, page); !v.matched || v.sonarrTitle != tc.title || v.special != tc.special || v.sonarrOriginal != tc.original {
+				t.Errorf("lookup = %+v, want a match with Sonarr title %q, special %+v and the original offered %v", v, tc.title, tc.special, tc.original)
+			}
+			rows := set.twins[seriesQueryKey("Show")]
+			if rendered := set.catalogueAnswer(seriesQueryKey("Show"), 2, upstreamNyaa, "", nil); len(rows) != tc.catalogue || len(rendered) != tc.catalogue {
+				t.Errorf("%d catalogue rows, %d rendered, want %d", len(rows), len(rendered), tc.catalogue)
 			}
 		})
 	}
@@ -316,8 +665,9 @@ func TestProjectCurationOwnsASharedTwinByTheLowestEntry(t *testing.T) {
 }
 
 // TestProjectionAlwaysAllocatesThePairRelation: a nil pair relation fails every
-// search closed, so deriving it from the ownership fact rather than persisting it
-// is what makes it impossible to be absent.
+// dual-signal match closed, so the projection allocates it whatever the
+// ownership fact holds; it derives the relation from that fact, so the
+// relation is never stored.
 func TestProjectionAlwaysAllocatesThePairRelation(t *testing.T) {
 	set := projectCuration(nil)
 	if set.byHash == nil || set.byKey == nil || set.byPair == nil {
@@ -330,7 +680,7 @@ func TestProjectionAlwaysAllocatesThePairRelation(t *testing.T) {
 // foreign version it happened to read.
 func TestBuildSnapshotStampsTheCurrentVersion(t *testing.T) {
 	prev := feedState{}
-	snap := buildSnapshot(&prev, &passWrites{scope: scopeCatalogue})
+	snap := buildSnapshot(&prev, &passWrites{owners: owns()})
 	if snap.Version != currentFeedVersion {
 		t.Errorf("version = %d, want %d", snap.Version, currentFeedVersion)
 	}
@@ -343,7 +693,7 @@ func TestBuildSnapshotStampsTheCurrentVersion(t *testing.T) {
 // so a pass that publishes nothing still carries every prior record.
 func TestBuildSnapshotNeverShrinksThePublicationLog(t *testing.T) {
 	prev := feedState{published: publishedSignals("nyaa:1", "ab:2")}
-	snap := buildSnapshot(&prev, &passWrites{scope: scopeWindow, published: publishedSignals("nyaa:3")})
+	snap := buildSnapshot(&prev, &passWrites{owners: owns(), published: publishedSignals("nyaa:3")})
 	want := publishedSignals("nyaa:1", "ab:2", "nyaa:3")
 	if !maps.Equal(snap.Published, want) {
 		t.Errorf("publication log = %v, want %v", snap.Published, want)
@@ -356,7 +706,7 @@ func TestBuildSnapshotNeverShrinksThePublicationLog(t *testing.T) {
 func TestSnapshotRoundTripsThroughTheBoundedDecoder(t *testing.T) {
 	in := snapshot{
 		Version:   currentFeedVersion,
-		Owners:    mergeOwners(ownsBy(7, hashed("nyaa:7", strings.Repeat("b", 40), true))),
+		Owners:    mergeOwners(ownsBy(7, stampedOwner(hashed("nyaa:7", strings.Repeat("b", 40), true)))),
 		Published: publishedSignals("nyaa:7"),
 		Titles:    map[string]string{"nyaa:7": "Show - S01"},
 	}
@@ -469,8 +819,8 @@ func assertStructural(t *testing.T, cases map[string]string) {
 // relation row on ONE record, which is upstream data this app does not control. Two
 // catalogue RECORDS sharing an alID is deliberately NOT the case under test, because it
 // cannot arrive: seadexapi.validatePageIdentities fails the whole fetch on a repeated
-// alID at window scope exactly as at catalogue scope. The union is still the safe fail
-// direction for a hand-fed Advance caller, which the second case below covers.
+// alID in a window fetch exactly as in a full one. The union is still the safe fail
+// direction for a hand-fed Rebuild caller, which the second case below covers.
 func TestOwnershipOfUnionsDuplicateRelationRows(t *testing.T) {
 	t.Parallel()
 	for name, entries := range map[string][]seadex.Entry{
@@ -488,7 +838,7 @@ func TestOwnershipOfUnionsDuplicateRelationRows(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			got := ownershipOf(entries, noInfo)
+			got := ownershipOf(testCheck(t), entries, noInfo)
 			if len(got[ownerKey(5)]) != 2 {
 				t.Errorf("entry 5 owns %d releases, want 2 (both occurrences unioned): %v",
 					len(got[ownerKey(5)]), got)
@@ -508,7 +858,7 @@ func TestOwnershipOfUnionsDuplicateRelationRows(t *testing.T) {
 // or its info hash, so a torrent carrying EITHER is owned - including a hash-only
 // torrent, which is what an unrecognized tracker with a valid info hash produces
 // - while one carrying neither is nothing a search can ever match and drops out,
-// leaving the entry evaluated with no releases.
+// leaving the entry no owner member.
 func TestOwnershipOfNeedsAKeyOrAHashToOwnARelease(t *testing.T) {
 	const hash = "143ed15e5e3df072ae91adaeb149973a887590dd"
 	for name, tc := range map[string]struct {
@@ -525,10 +875,10 @@ func TestOwnershipOfNeedsAKeyOrAHashToOwnARelease(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := ownershipOf([]seadex.Entry{{AniListID: 9, Torrents: []seadex.Torrent{tc.torrent}}}, noInfo)
+			got := ownershipOf(testCheck(t), []seadex.Entry{{AniListID: 9, Torrents: []seadex.Torrent{tc.torrent}}}, noInfo)
 			owned, present := got[ownerKey(9)]
-			if !present {
-				t.Fatalf("ownershipOf(%+v): entry 9 vanished from the evaluated set", tc.torrent)
+			if present != (tc.want > 0) {
+				t.Fatalf("ownershipOf(%+v): entry 9 member present %v, want %v", tc.torrent, present, tc.want > 0)
 			}
 			if len(owned) != tc.want {
 				t.Errorf("ownershipOf(%+v) owns %d releases, want %d: %v", tc.torrent, len(owned), tc.want, owned)
@@ -537,16 +887,12 @@ func TestOwnershipOfNeedsAKeyOrAHashToOwnARelease(t *testing.T) {
 	}
 }
 
-// TestOwnershipOfKeepsAnEvaluatedEntryWithNoReleases: an entry evaluated down to
-// nothing must still APPEAR in the evaluated set, or upsertOwners cannot clear a
-// stored contribution that is no longer curated.
-func TestOwnershipOfKeepsAnEvaluatedEntryWithNoReleases(t *testing.T) {
-	got := ownershipOf([]seadex.Entry{{AniListID: 9}}, noInfo)
-	if _, present := got[ownerKey(9)]; !present {
-		t.Fatal("an entry with no curated releases vanished from the evaluated set")
-	}
-	cleared := upsertOwners(ownsBy(9, keyed("nyaa:1", true)), got, scopeWindow)
-	if _, still := cleared[ownerKey(9)]; still {
-		t.Error("entry 9's stored contribution survived a pass that evaluated it down to nothing")
+// TestOwnershipOfListsNoEntryWithoutReleases: an entry with no release a
+// search can match contributes no owner member, so a pass whose entry lost its
+// releases stores none for it.
+func TestOwnershipOfListsNoEntryWithoutReleases(t *testing.T) {
+	got := ownershipOf(testCheck(t), []seadex.Entry{{AniListID: 9}}, noInfo)
+	if _, present := got[ownerKey(9)]; present {
+		t.Errorf("owners = %v, want no member for entry 9", got)
 	}
 }

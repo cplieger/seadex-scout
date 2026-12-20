@@ -126,7 +126,7 @@ func (h *harvester) harvestTitles(ctx context.Context, feeds map[string][]journa
 		h.log.Warn("indexer title harvest checkpoint degraded; the unusable part was dropped and restarts at its baseline (rotation at the head)",
 			"reason", degraded, "cursor_bytes", len(prevCursor))
 	}
-	defer func() { stats.pending = syntheticCount(feeds, titles) }()
+	defer func() { stats.pending = unharvestedCount(feeds, titles) }()
 	groups, index, showTitles := pendingHarvest(feeds, titles, infoFor)
 	if len(groups) == 0 || len(h.upstreams) == 0 {
 		// No group can consume a query, so the persisted rotation position is
@@ -632,9 +632,9 @@ func pendingHarvest(feeds map[string][]journalItem, titles map[string]string, in
 	return groups, index, showTitles
 }
 
-// harvestable reports whether a journal item is due a harvest query: it still
-// serves a synthesized title, carries its journal bookkeeping, and its show
-// has a title source to query with.
+// harvestable reports whether a journal item is due a harvest query: no
+// tracker title is cached for it yet, it carries its journal bookkeeping,
+// and its show has a title source to query with.
 func harvestable(it *journalItem, titles map[string]string, infoFor EntryInfoFunc) bool {
 	// A journal item's Key is established before it can get here - the decode gate
 	// (pruneJournalFeed/validJournalRecord), the carry gate (prepareCarriedItem) and
@@ -783,8 +783,8 @@ func pendingHarvestRefusal(it *item, index, titles map[string]string, groupKeys 
 	return 0
 }
 
-// preferredHarvestTitle picks which of a torrent's alias titles is cached and
-// served for the item's whole journal window.
+// preferredHarvestTitle picks which of a torrent's alias titles is cached for
+// the item's whole journal window, as the audit's input (applyTitles).
 func preferredHarvestTitle(candidates []string, showTitle string) string {
 	if want := titlekey.Normalize(showTitle); want != "" {
 		for _, c := range candidates {
@@ -868,11 +868,12 @@ func groupPending(g harvestGroup, titles map[string]string) bool {
 	return false
 }
 
-// syntheticCount totals the journal items across all feeds still serving a
-// synthesized title (no cached harvested title), for the snapshot log line -
-// whatever the reason: over budget, unmatched, no query source, or no
-// configured upstream for their tracker.
-func syntheticCount(feeds map[string][]journalItem, titles map[string]string) int {
+// unharvestedCount totals the journal items across all feeds with no cached
+// harvested title, for the snapshot log line (harvest_pending): every cache
+// miss, whatever the reason (not yet reached, over budget, unmatched, no query
+// source, no configured upstream for its tracker, or an item the harvest
+// does not queue).
+func unharvestedCount(feeds map[string][]journalItem, titles map[string]string) int {
 	n := 0
 	for _, feed := range feeds {
 		for i := range feed {

@@ -325,7 +325,7 @@ func TestServeStampsTheTvdbIDOnBothRenderPaths(t *testing.T) {
 	info := func(int) EntryInfo {
 		return EntryInfo{Title: "Some Anime", TvdbID: 79525}
 	}
-	if err := newTestWriter(path, "", false).Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := newTestWriter(path, "", false).Rebuild(t.Context(), entries, FeedInfo{Entry: info}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 
@@ -382,7 +382,7 @@ func TestServeEmitsTheFilmTwinOnBothRenderPaths(t *testing.T) {
 	info := func(int) EntryInfo {
 		return EntryInfo{Title: "Lelouch of the Resurrection", Kind: KindMovie, TvdbID: 79525, TwinEpisodes: []int{4}, SeriesTitle: "Code Geass"}
 	}
-	if err := newTestWriter(path, "", false).Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := newTestWriter(path, "", false).Rebuild(t.Context(), entries, FeedInfo{Entry: info}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	if snap := readSnapshotFile(t, path); len(snap.NyaaFeed) != 1 {
@@ -732,6 +732,48 @@ func TestQueryCallerCancellationIsNotWarnedAsUpstreamFault(t *testing.T) {
 	}
 	if rec.Contains("upstream query failed") {
 		t.Errorf("caller cancellation warned as an upstream fault; log output:\n%s", strings.Join(rec.Messages(), "\n"))
+	}
+}
+
+// TestQueryCallerCancellationInFlightIsNotWarnedAsUpstreamFault is the same
+// contract for a cancel that lands while the request waits on the upstream, so the
+// failure comes back through the transport: one request is sent and none follows,
+// and the search is abandoned without a fault or the upstream WARN.
+func TestQueryCallerCancellationInFlightIsNotWarnedAsUpstreamFault(t *testing.T) {
+	var sends atomic.Int32
+	arrived := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		if sends.Add(1) == 1 {
+			close(arrived)
+		}
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+
+	log, rec := capture.New()
+	ix := New(&Config{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}, log, srv.Client())
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		select {
+		case <-arrived:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	items, stats, fault := ix.query(ctx, url.Values{"t": {"tvsearch"}, "q": {"Frieren"}}, "nyaa")
+	if got := sends.Load(); got != 1 {
+		t.Errorf("upstream requests = %d, want 1 (a cancelled caller is not retried)", got)
+	}
+	if len(items) != 0 || !stats.answered || stats.upstream != 0 {
+		t.Errorf("items = %d, stats = %+v, want an answered search with no upstream items", len(items), stats)
+	}
+	if fault != nil {
+		t.Errorf("fault = %+v on an in-flight caller cancellation, want nil", fault)
+	}
+	if rec.Contains("upstream query failed") || !rec.Contains("upstream query abandoned by the caller") {
+		t.Errorf("an in-flight cancellation was not logged as abandoned by the caller; log output:\n%s", strings.Join(rec.Messages(), "\n"))
 	}
 }
 
@@ -1353,7 +1395,7 @@ func TestSeasonSearchMergesBothQueries(t *testing.T) {
 	}{
 		"only the query without the season finds the pack": {
 			season: emptyFeed, broad: packUnder(searchPackTitle, searchPackURL),
-			want: []string{searchPackTitle}, guids: []string{searchPackURL}, fetched: "1",
+			want: []string{searchPackSynth}, guids: []string{searchPackURL}, fetched: "1",
 		},
 		"the season query finds nothing and the other fails": {
 			season: emptyFeed, want: []string{}, guids: []string{}, warned: 1, fetched: "0",
@@ -1368,7 +1410,7 @@ func TestSeasonSearchMergesBothQueries(t *testing.T) {
 		},
 		"distinct guids": {
 			season: packUnder(searchSeasonPick, searchPackURL), broad: packUnder(searchPackTitle, aliasGUID),
-			want: []string{searchSeasonPick, searchPackTitle}, guids: []string{searchPackURL, aliasGUID}, fetched: "2",
+			want: []string{searchSeasonPick, searchPackSynth}, guids: []string{searchPackURL, aliasGUID}, fetched: "2",
 		},
 	}
 	for name, tt := range tests {
@@ -1428,7 +1470,7 @@ func searchPackFeed(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
-	if err := newTestWriter(path, "", false).Rebuild(t.Context(), searchPackEntries(3080), FeedInfo{Entry: searchPackInfo}); err != nil {
+	if err := newTestWriter(path, "", false).Rebuild(t.Context(), searchPackEntries(3080), FeedInfo{Entry: searchPackInfo}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	return path
@@ -1678,8 +1720,8 @@ func TestSeasonSearchChecksBothPagesOnce(t *testing.T) {
 	var broadCalls atomic.Int64
 	log, rec := capture.New()
 	ix := loggedTwinIndexer(t, searchPackEntries(3080), searchPackInfo, seasonLegUpstream(offOrigin, packUnder(searchPackTitle, searchPackURL), &broadCalls), Config{NyaaTorznabURL: "set"}, log)
-	if got, _ := serveTitles(t, ix, searchSeason); !slices.Equal(got, []string{searchPackTitle}) {
-		t.Errorf("season search = %q, want only the on-origin result %q", got, searchPackTitle)
+	if got, _ := serveTitles(t, ix, searchSeason); !slices.Equal(got, []string{searchPackSynth}) {
+		t.Errorf("season search = %q, want only the on-origin result %q", got, searchPackSynth)
 	}
 	kept, _ := rec.AttrValueExact(dropped, "kept")
 	if rec.CountExact(dropped) != 1 || kept != "1" || rec.CountExact(recovered) != 0 {

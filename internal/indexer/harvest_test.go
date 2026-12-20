@@ -104,13 +104,13 @@ func TestHarvestMatchesABByTorrentID(t *testing.T) {
 		}},
 	}}
 	info := func(int) EntryInfo {
-		return EntryInfo{Title: "Frieren: Beyond Journey's End", Season: 1, SeasonKnown: true}
+		return EntryInfo{TvdbID: routedTvdbID, Title: "Frieren: Beyond Journey's End", Season: 1, SeasonKnown: true}
 	}
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
 	w := NewFeedWriter(&FeedWriterConfig{Path: path, ABPasskey: "PK", ABTorznabURL: srv.URL, ProwlarrAPIKey: "k"},
 		nil, srv.Client())
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	if mock.calls() != 1 {
@@ -127,8 +127,8 @@ func TestHarvestMatchesABByTorrentID(t *testing.T) {
 	if got, want := snap.ABFeed[0].Title, "[PMR] Frieren S01E01 [BD Remux 1080p]"; got != want {
 		t.Errorf("served title = %q, want the harvested real title with its provably-wrong season token corrected %q", got, want)
 	}
-	if snap.Titles["ab:1167293"] != "[PMR] Frieren S01E01 [BD Remux 1080p]" {
-		t.Errorf("title cache = %v, want the SERVED (season-corrected) title under ab:1167293 so a pass holding no file census carries it instead of re-serving the whole-season claim", snap.Titles)
+	if snap.Titles["ab:1167293"] != "[PMR] Frieren S01 [BD Remux 1080p]" {
+		t.Errorf("title cache = %v, want the RAW harvested title under ab:1167293, so every later decision starts from what the tracker wrote", snap.Titles)
 	}
 	if snap.ABFeed[0].GUID != "https://animebytes.tv/torrents.php?id=86576&torrentid=1167293" {
 		t.Errorf("GUID = %q, want the tracker page URL unchanged by the title upgrade", snap.ABFeed[0].GUID)
@@ -155,12 +155,14 @@ func TestHarvestMatchesNyaaByViewID(t *testing.T) {
 			},
 		}},
 	}}
-	info := func(int) EntryInfo { return EntryInfo{Title: "Frieren", Season: 1, SeasonKnown: true} }
+	info := func(int) EntryInfo {
+		return EntryInfo{TvdbID: routedTvdbID, Title: "Frieren", Season: 1, SeasonKnown: true}
+	}
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
 	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"},
 		nil, srv.Client())
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	if mock.calls() != 1 {
@@ -202,18 +204,20 @@ func TestHarvestCachePersistsAcrossRebuilds(t *testing.T) {
 			},
 		}},
 	}}
-	info := func(int) EntryInfo { return EntryInfo{Title: "Frieren", Season: 1, SeasonKnown: true} }
+	info := func(int) EntryInfo {
+		return EntryInfo{TvdbID: routedTvdbID, Title: "Frieren", Season: 1, SeasonKnown: true}
+	}
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
 	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"},
 		nil, srv.Client())
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}, FullPass); err != nil {
 		t.Fatalf("first Rebuild: %v", err)
 	}
 	if mock.calls() != 1 {
 		t.Errorf("harvest queries after first rebuild = %d, want 1", mock.calls())
 	}
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}, FullPass); err != nil {
 		t.Fatalf("second Rebuild: %v", err)
 	}
 	if mock.calls() != 1 {
@@ -255,7 +259,7 @@ func TestHarvestTimeSliceEnforced(t *testing.T) {
 	for i := range shows {
 		entries = append(entries, nyaaEntry(1000+i, 500+i, true, fmt.Sprintf("Show %d - S01E01 (1080p) [G].mkv", i)))
 	}
-	info := func(alID int) EntryInfo { return EntryInfo{Title: fmt.Sprintf("Show %d", alID)} }
+	info := func(alID int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID, Title: fmt.Sprintf("Show %d", alID)} }
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
 	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"},
@@ -269,7 +273,7 @@ func TestHarvestTimeSliceEnforced(t *testing.T) {
 	}
 	t.Cleanup(func() { harvestWait = prevWait })
 
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	if mock.calls() != 5 {
@@ -299,15 +303,15 @@ func TestHarvestRotationResumesAfterCursor(t *testing.T) {
 	}
 	info := func(alID int) EntryInfo {
 		if alID == 1000 {
-			return EntryInfo{Title: "Show A"}
+			return EntryInfo{TvdbID: routedTvdbID, Title: "Show A"}
 		}
-		return EntryInfo{Title: "Show B"}
+		return EntryInfo{TvdbID: routedTvdbID, Title: "Show B"}
 	}
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedLedgerWithCursor(t, path, "nyaa:1500")
 	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"},
 		nil, srv.Client())
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	if mock.calls() != 2 {
@@ -334,13 +338,15 @@ func TestHarvestQueryFailureKeepsSynthetic(t *testing.T) {
 	defer srv.Close()
 
 	entries := []seadex.Entry{nyaaEntry(7, 42, true, "Show - S01E01 (1080p) [G].mkv", "Show - S01E02 (1080p) [G].mkv")}
-	info := func(int) EntryInfo { return EntryInfo{Title: "Show", Season: 1, SeasonKnown: true} }
+	info := func(int) EntryInfo {
+		return EntryInfo{TvdbID: routedTvdbID, Title: "Show", Season: 1, SeasonKnown: true}
+	}
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
 	log, rec := capture.New()
 	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"},
 		log, srv.Client())
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	if !rec.Contains("indexer title harvest query failed; skipping this upstream's remaining shows this rebuild") {
@@ -379,16 +385,16 @@ func TestHarvestMalformedResponseSkipsOnlyThatShow(t *testing.T) {
 	}
 	info := func(alID int) EntryInfo {
 		if alID == 7 {
-			return EntryInfo{Title: "Show A", Season: 1, SeasonKnown: true}
+			return EntryInfo{TvdbID: routedTvdbID, Title: "Show A", Season: 1, SeasonKnown: true}
 		}
-		return EntryInfo{Title: "Show B", Season: 1, SeasonKnown: true}
+		return EntryInfo{TvdbID: routedTvdbID, Title: "Show B", Season: 1, SeasonKnown: true}
 	}
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
 	log, rec := capture.New()
 	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"},
 		log, srv.Client())
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	if !rec.Contains("indexer title harvest response malformed; show keeps its synthesized title this rebuild") {
@@ -436,16 +442,16 @@ func TestHarvestRequestErrorSkipsOnlyThatShow(t *testing.T) {
 	}
 	info := func(alID int) EntryInfo {
 		if alID == 7 {
-			return EntryInfo{Title: "Show A", Season: 1, SeasonKnown: true}
+			return EntryInfo{TvdbID: routedTvdbID, Title: "Show A", Season: 1, SeasonKnown: true}
 		}
-		return EntryInfo{Title: "Show B", Season: 1, SeasonKnown: true}
+		return EntryInfo{TvdbID: routedTvdbID, Title: "Show B", Season: 1, SeasonKnown: true}
 	}
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
 	log, rec := capture.New()
 	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"},
 		log, srv.Client())
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	if !rec.Contains("indexer title harvest request rejected; show keeps its synthesized title this rebuild") {
@@ -489,12 +495,14 @@ func TestHarvestUnconfiguredTrackerNeverQueried(t *testing.T) {
 	// A Nyaa entry, but only the AB upstream is configured (pointing at
 	// the mock): the nyaa scope must journal nothing and trigger no HTTP call.
 	entries := []seadex.Entry{nyaaEntry(7, 42, true, "Show - S01E01 (1080p) [G].mkv")}
-	info := func(int) EntryInfo { return EntryInfo{Title: "Show", Season: 1, SeasonKnown: true} }
+	info := func(int) EntryInfo {
+		return EntryInfo{TvdbID: routedTvdbID, Title: "Show", Season: 1, SeasonKnown: true}
+	}
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
 	w := NewFeedWriter(&FeedWriterConfig{Path: path, ABPasskey: "PK", ABTorznabURL: srv.URL, ProwlarrAPIKey: "k"},
 		nil, srv.Client())
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	if mock.calls() != 0 {
@@ -556,7 +564,9 @@ func TestHarvestSpendsOneQueryPerTitleCandidate(t *testing.T) {
 			}, nil, srv.Client())
 			titles := map[string]string{}
 			w.harvest.harvestTitles(t.Context(), feeds, titles,
-				func(int) EntryInfo { return EntryInfo{Title: tc.title, Season: 1, SeasonKnown: true} }, "")
+				func(int) EntryInfo {
+					return EntryInfo{TvdbID: routedTvdbID, Title: tc.title, Season: 1, SeasonKnown: true}
+				}, "")
 
 			if got := mock.calls(); got != tc.wantCalls {
 				t.Errorf("harvest queries = %d, want %d (one per title candidate, never a second page)", got, tc.wantCalls)
@@ -606,7 +616,7 @@ func TestHarvestConsumesTheWholeSingleResponse(t *testing.T) {
 	}, nil, srv.Client())
 	titles := map[string]string{}
 	stats, _ := w.harvest.harvestTitles(t.Context(), feeds, titles,
-		func(int) EntryInfo { return EntryInfo{Title: "Sousou no Frieren"} }, "")
+		func(int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID, Title: "Sousou no Frieren"} }, "")
 
 	if mock.calls() != 1 || stats.matched != 1 {
 		t.Errorf("harvest queries = %d, matched = %d; want 1 and 1 (the whole set arrives in one response)", mock.calls(), stats.matched)
@@ -642,12 +652,14 @@ func TestHarvestMatchesNyaaByInfoHash(t *testing.T) {
 			},
 		}},
 	}}
-	info := func(int) EntryInfo { return EntryInfo{Title: "Show", Season: 1, SeasonKnown: true} }
+	info := func(int) EntryInfo {
+		return EntryInfo{TvdbID: routedTvdbID, Title: "Show", Season: 1, SeasonKnown: true}
+	}
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
 	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"},
 		nil, srv.Client())
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -826,7 +838,7 @@ func TestHarvestReportsStrandedReleases(t *testing.T) {
 	}
 	titles := map[string]string{}
 	w.harvest.harvestTitles(t.Context(), feeds, titles, func(int) EntryInfo {
-		return EntryInfo{Title: "Show (2023) (Remux)", Season: 1, SeasonKnown: true}
+		return EntryInfo{TvdbID: routedTvdbID, Title: "Show (2023) (Remux)", Season: 1, SeasonKnown: true}
 	}, "")
 	if got := mock.calls(); got != 3 {
 		t.Fatalf("harvest queries = %d, want 3 (one per title candidate); a shorter ladder cannot observe the once-per-show latch", got)
@@ -932,11 +944,11 @@ func TestHarvestScopeWideFailureSkipsRemainingShows(t *testing.T) {
 	info := func(alID int) EntryInfo {
 		switch alID {
 		case 7:
-			return EntryInfo{Title: "Show A", Season: 1, SeasonKnown: true}
+			return EntryInfo{TvdbID: routedTvdbID, Title: "Show A", Season: 1, SeasonKnown: true}
 		case 8:
-			return EntryInfo{Title: "Show B", Season: 1, SeasonKnown: true}
+			return EntryInfo{TvdbID: routedTvdbID, Title: "Show B", Season: 1, SeasonKnown: true}
 		default:
-			return EntryInfo{Title: "Show C", Season: 1, SeasonKnown: true}
+			return EntryInfo{TvdbID: routedTvdbID, Title: "Show C", Season: 1, SeasonKnown: true}
 		}
 	}
 	path := filepath.Join(t.TempDir(), "feed.json")
@@ -944,7 +956,7 @@ func TestHarvestScopeWideFailureSkipsRemainingShows(t *testing.T) {
 	log, rec := capture.New()
 	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: countSrv.URL, ProwlarrAPIKey: "k"},
 		log, countSrv.Client())
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	mu.Lock()
@@ -990,7 +1002,9 @@ func TestHarvestCancellationMidQueryIsNotWarnedAsUpstreamFault(t *testing.T) {
 		upstreamNyaa: {{Title: "Show S01", Key: "nyaa:42", AniListID: 7}},
 	}
 	titles := map[string]string{}
-	stats, _ := w.harvest.harvestTitles(ctx, feeds, titles, func(int) EntryInfo { return EntryInfo{Title: "Show", Season: 1, SeasonKnown: true} }, "")
+	stats, _ := w.harvest.harvestTitles(ctx, feeds, titles, func(int) EntryInfo {
+		return EntryInfo{TvdbID: routedTvdbID, Title: "Show", Season: 1, SeasonKnown: true}
+	}, "")
 	if len(titles) != 0 {
 		t.Errorf("titles = %v, want empty (cancelled harvest must cache nothing)", titles)
 	}
@@ -1008,7 +1022,7 @@ func TestHarvestCancellationMidQueryIsNotWarnedAsUpstreamFault(t *testing.T) {
 // no cached real title yet, and whose show has a non-blank synthesis title
 // source is due a harvest query.
 func TestHarvestableGuards(t *testing.T) {
-	title := func(int) EntryInfo { return EntryInfo{Title: "Show"} }
+	title := func(int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID, Title: "Show"} }
 	noTitle := func(int) EntryInfo { return EntryInfo{} }
 	tests := []struct {
 		name   string
@@ -1021,7 +1035,7 @@ func TestHarvestableGuards(t *testing.T) {
 		{"non-positive AniList id", journalItem{item: item{}, Key: "nyaa:42"}, map[string]string{}, title, false},
 		{"already-cached title", journalItem{item: item{}, Key: "nyaa:42", AniListID: 7}, map[string]string{"nyaa:42": "Real"}, title, false},
 		{"no synthesis title source", journalItem{item: item{}, Key: "nyaa:42", AniListID: 7}, map[string]string{}, noTitle, false},
-		{"whitespace-only title source", journalItem{item: item{}, Key: "nyaa:42", AniListID: 7}, map[string]string{}, func(int) EntryInfo { return EntryInfo{Title: "   "} }, false},
+		{"whitespace-only title source", journalItem{item: item{}, Key: "nyaa:42", AniListID: 7}, map[string]string{}, func(int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID, Title: "   "} }, false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1047,12 +1061,12 @@ func TestHarvestParams(t *testing.T) {
 		wantT      string
 		wantSeason string
 	}{
-		{"nyaa series with a mapped season uses the season form", EntryInfo{Title: "Frieren", Season: 1, SeasonKnown: true}, upstreamNyaa, "tvsearch", "1"},
-		{"nyaa seasonless series stays a plain search", EntryInfo{Title: "One Piece"}, upstreamNyaa, "search", ""},
-		{"nyaa specials bucket stays a plain search", EntryInfo{Title: "Frieren OVA", Season: 0, SeasonKnown: true}, upstreamNyaa, "search", ""},
+		{"nyaa series with a mapped season uses the season form", EntryInfo{TvdbID: routedTvdbID, Title: "Frieren", Season: 1, SeasonKnown: true}, upstreamNyaa, "tvsearch", "1"},
+		{"nyaa seasonless series stays a plain search", EntryInfo{TvdbID: routedTvdbID, Title: "One Piece"}, upstreamNyaa, "search", ""},
+		{"nyaa specials bucket stays a plain search", EntryInfo{TvdbID: routedTvdbID, Title: "Frieren OVA", Season: 0, SeasonKnown: true}, upstreamNyaa, "search", ""},
 		{"nyaa movie stays a plain search even with a mapped season", EntryInfo{Title: "A Silent Voice", Season: 1, SeasonKnown: true, Kind: KindMovie}, upstreamNyaa, "search", ""},
-		{"ab is always a plain series-level search", EntryInfo{Title: "Frieren", Season: 1, SeasonKnown: true}, upstreamAB, "search", ""},
-		{"q is the trimmed synthesis title", EntryInfo{Title: "  Frieren  ", Season: 2, SeasonKnown: true}, upstreamNyaa, "tvsearch", "2"},
+		{"ab is always a plain series-level search", EntryInfo{TvdbID: routedTvdbID, Title: "Frieren", Season: 1, SeasonKnown: true}, upstreamAB, "search", ""},
+		{"q is the trimmed synthesis title", EntryInfo{TvdbID: routedTvdbID, Title: "  Frieren  ", Season: 2, SeasonKnown: true}, upstreamNyaa, "tvsearch", "2"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1150,7 +1164,9 @@ func TestHarvestMatchesHashlessRecordAgainstHashBearingResult(t *testing.T) {
 	}, log, srv.Client())
 	titles := map[string]string{}
 	stats, _ := w.harvest.harvestTitles(t.Context(), feeds, titles,
-		func(int) EntryInfo { return EntryInfo{Title: "Show", Season: 1, SeasonKnown: true} }, "")
+		func(int) EntryInfo {
+			return EntryInfo{TvdbID: routedTvdbID, Title: "Show", Season: 1, SeasonKnown: true}
+		}, "")
 
 	if got, want := titles["nyaa:42"], "[SubsPlease] Show - S01 (1080p)"; got != want {
 		t.Errorf("harvested title = %q, want %q (an unknown hash must not veto the page URL's identity)", got, want)
@@ -1194,7 +1210,9 @@ func TestHarvestReportsContradictoryResults(t *testing.T) {
 	}, log, srv.Client())
 	titles := map[string]string{}
 	stats, _ := w.harvest.harvestTitles(t.Context(), feeds, titles,
-		func(int) EntryInfo { return EntryInfo{Title: "Show", Season: 1, SeasonKnown: true} }, "")
+		func(int) EntryInfo {
+			return EntryInfo{TvdbID: routedTvdbID, Title: "Show", Season: 1, SeasonKnown: true}
+		}, "")
 
 	if len(titles) != 0 {
 		t.Errorf("titles = %v, want none (contradictory identity must title nothing)", titles)
@@ -1769,7 +1787,7 @@ func TestHarvestCheckpointCodec(t *testing.T) {
 // time slice forever with no reachable outcome. The package's existing
 // cross-scope test pins the MATCH side only.
 func TestPendingHarvestSkipsCrossScopeJournalKey(t *testing.T) {
-	info := func(int) EntryInfo { return EntryInfo{Title: "Show"} }
+	info := func(int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID, Title: "Show"} }
 	feeds := map[string][]journalItem{
 		upstreamNyaa: {
 			{Title: "synthetic", Key: "ab:300", AniListID: 7},
@@ -1795,7 +1813,7 @@ func TestPendingHarvestSkipsCrossScopeJournalKey(t *testing.T) {
 // data. Map iteration picks the winner, so this asserts on BOTH results.
 func TestPendingHarvestRetiresAmbiguousInfoHash(t *testing.T) {
 	const hash = "143ed15e5e3df072ae91adaeb149973a887590dd"
-	info := func(int) EntryInfo { return EntryInfo{Title: "Show"} }
+	info := func(int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID, Title: "Show"} }
 	feeds := map[string][]journalItem{
 		upstreamNyaa: {
 			{Title: "synthetic", InfoHash: hash, Key: "nyaa:1", AniListID: 7},
@@ -1829,7 +1847,7 @@ func TestPendingHarvestRetiresAmbiguousInfoHash(t *testing.T) {
 // every rebuild.
 func TestPendingHarvestKeepsAnAmbiguousInfoHashRetired(t *testing.T) {
 	const hash = "143ed15e5e3df072ae91adaeb149973a887590dd"
-	info := func(int) EntryInfo { return EntryInfo{Title: "Show"} }
+	info := func(int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID, Title: "Show"} }
 	feeds := map[string][]journalItem{
 		upstreamNyaa: {
 			{Title: "synthetic", InfoHash: hash, Key: "nyaa:1", AniListID: 7},
@@ -2176,7 +2194,7 @@ func TestHarvestServesTheArrsVocabularyAlias(t *testing.T) {
 	}, nil, srv.Client())
 	titles := map[string]string{}
 	stats, _ := w.harvest.harvestTitles(t.Context(), feeds, titles,
-		func(int) EntryInfo { return EntryInfo{Title: "Sousou no Frieren"} }, "")
+		func(int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID, Title: "Sousou no Frieren"} }, "")
 
 	if mock.calls() != 1 || stats.matched != 1 {
 		t.Errorf("harvest queries = %d, matched = %d; want 1 and 1 (two aliases are ONE torrent)", mock.calls(), stats.matched)
@@ -2231,7 +2249,7 @@ func TestHarvestRefusalsThatAreNotThisShowsDoNotLatchTheScope(t *testing.T) {
 			for i, name := range names {
 				feeds[upstreamNyaa] = append(feeds[upstreamNyaa],
 					journalItem{Title: "synthetic", Key: "nyaa:" + strconv.Itoa(10+i), AniListID: 7 + i})
-				info[7+i] = EntryInfo{Title: name}
+				info[7+i] = EntryInfo{TvdbID: routedTvdbID, Title: name}
 			}
 			log, rec := capture.New()
 			w := NewFeedWriter(&FeedWriterConfig{
@@ -2311,7 +2329,7 @@ func TestHarvestConflictsNamingAlreadyTitledKeysDoNotLatchTheScope(t *testing.T)
 		feeds[upstreamNyaa] = append(feeds[upstreamNyaa],
 			journalItem{Title: "synthetic", Key: "nyaa:" + strconv.Itoa(10+i), AniListID: 7 + i},
 			journalItem{Title: "synthetic", Key: "nyaa:" + strconv.Itoa(20+i), AniListID: 7 + i})
-		info[7+i] = EntryInfo{Title: name}
+		info[7+i] = EntryInfo{TvdbID: routedTvdbID, Title: name}
 	}
 	log, rec := capture.New()
 	w := NewFeedWriter(&FeedWriterConfig{
@@ -2366,7 +2384,7 @@ func TestHarvestPartialProgressDoesNotLatchTheScope(t *testing.T) {
 		feeds[upstreamNyaa] = append(feeds[upstreamNyaa],
 			journalItem{Title: "Show S01", Key: "nyaa:10" + strconv.Itoa(i), AniListID: 7 + i},
 			journalItem{Title: "Show S01", Key: "nyaa:20" + strconv.Itoa(i), AniListID: 7 + i})
-		info[7+i] = EntryInfo{Title: "Show " + strconv.Itoa(i) + " (2020)"}
+		info[7+i] = EntryInfo{TvdbID: routedTvdbID, Title: "Show " + strconv.Itoa(i) + " (2020)"}
 	}
 	log, rec := capture.New()
 	w := NewFeedWriter(&FeedWriterConfig{
@@ -2446,7 +2464,9 @@ func TestHarvestLadderStopsAtTheFirstSatisfyingCandidate(t *testing.T) {
 	}, log, srv.Client())
 	titles := map[string]string{}
 	stats, _ := w.harvest.harvestTitles(t.Context(), feeds, titles,
-		func(int) EntryInfo { return EntryInfo{Title: "Hunter x Hunter (2011)", Season: 1, SeasonKnown: true} }, "")
+		func(int) EntryInfo {
+			return EntryInfo{TvdbID: routedTvdbID, Title: "Hunter x Hunter (2011)", Season: 1, SeasonKnown: true}
+		}, "")
 
 	if stats.queries != 1 {
 		t.Errorf("harvest queries = %d, want 1: a satisfied show must not walk the rest of its ladder", stats.queries)
@@ -2486,7 +2506,9 @@ func TestHarvestLadderAdvancesToTheStrippedTitle(t *testing.T) {
 	}, nil, srv.Client())
 	titles := map[string]string{}
 	stats, _ := w.harvest.harvestTitles(t.Context(), feeds, titles,
-		func(int) EntryInfo { return EntryInfo{Title: "Hunter x Hunter (2011)", Season: 1, SeasonKnown: true} }, "")
+		func(int) EntryInfo {
+			return EntryInfo{TvdbID: routedTvdbID, Title: "Hunter x Hunter (2011)", Season: 1, SeasonKnown: true}
+		}, "")
 
 	if stats.queries != 2 {
 		t.Fatalf("harvest queries = %d, want 2 (as-is, then the stripped title)", stats.queries)
@@ -2523,7 +2545,7 @@ func TestHarvestExhaustedLadderLogsOnceAtDebug(t *testing.T) {
 		NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k",
 	}, log, srv.Client())
 	stats, _ := w.harvest.harvestTitles(t.Context(), feeds, map[string]string{},
-		func(int) EntryInfo { return EntryInfo{Title: "A (B) (C)"} }, "")
+		func(int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID, Title: "A (B) (C)"} }, "")
 
 	if stats.queries != 3 {
 		t.Errorf("harvest queries = %d, want 3 (one per candidate of \"A (B) (C)\")", stats.queries)
@@ -2562,7 +2584,7 @@ func TestHarvestCleanZeroMatchesNeverLatchTheScope(t *testing.T) {
 			journalItem{Title: "Show S01", Key: "nyaa:" + strconv.Itoa(100+i), AniListID: 7 + i})
 		// Single-candidate titles, so one query per show: the assertion is
 		// about the latch, not about the ladder's length.
-		info[7+i] = EntryInfo{Title: "Show " + strconv.Itoa(i)}
+		info[7+i] = EntryInfo{TvdbID: routedTvdbID, Title: "Show " + strconv.Itoa(i)}
 	}
 	log, rec := capture.New()
 	w := NewFeedWriter(&FeedWriterConfig{
@@ -2678,7 +2700,7 @@ func TestHarvestFruitlessBackstopLatchesOnCleanlyRefusedShows(t *testing.T) {
 		feed = append(feed, journalItem{
 			Title: "Synthesized S01", Key: "nyaa:4" + strconv.Itoa(i), AniListID: 7 + i,
 		})
-		info[7+i] = EntryInfo{Title: "Show " + strconv.Itoa(i)}
+		info[7+i] = EntryInfo{TvdbID: routedTvdbID, Title: "Show " + strconv.Itoa(i)}
 	}
 	log, rec := capture.New()
 	w := NewFeedWriter(&FeedWriterConfig{
@@ -2737,7 +2759,7 @@ func TestHarvestShowThatTitledSomethingIsNotChargedForALaterRejection(t *testing
 			journalItem{Title: "Synthesized E01", Key: "nyaa:1" + show + "0", AniListID: 7 + i},
 			journalItem{Title: "Synthesized E02", Key: "nyaa:1" + show + "1", AniListID: 7 + i},
 		)
-		info[7+i] = EntryInfo{Title: "Show " + show + " (2023)"}
+		info[7+i] = EntryInfo{TvdbID: routedTvdbID, Title: "Show " + show + " (2023)"}
 	}
 	log, rec := capture.New()
 	w := NewFeedWriter(&FeedWriterConfig{

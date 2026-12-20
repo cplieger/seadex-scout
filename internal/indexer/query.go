@@ -34,10 +34,11 @@ const (
 // curation is the set of SeaDex-tracked releases, keyed by info hash and by
 // tracker key, each mapping to what every owner of that signal agreed on. byPair
 // records which hash/key combinations were observed on the SAME SeaDex torrent, so
-// lookup can prove an item's two identity signals name one release. A nil byPair
-// is a legacy snapshot; lookup then FAILS CLOSED for items carrying both signals
-// while single-signal matching keeps working. twins is the twin catalogue a
-// special search is answered from, keyed by seriesQueryKey.
+// lookup can prove an item's two identity signals name one release; it is derived
+// from the owner records (projectCuration), never persisted. A pair it does not
+// hold, a nil byPair included, is missing proof: lookup FAILS CLOSED for an item
+// carrying both signals, while an item with one signal needs no pair. twins is the
+// twin catalogue a special search is answered from, keyed by seriesQueryKey.
 type curation struct {
 	byHash map[string]curatedSignal
 	byKey  map[string]curatedSignal
@@ -47,13 +48,15 @@ type curation struct {
 
 // curatedSignal is what one identity signal's owners agreed on, folded at build
 // time: whether any of them marks the release best or is not a film, and the
-// tvdb id and Sonarr item title they agree on, each as a vote keeping
-// contradiction apart. A vote must carry
-// "contradicted" as its own state, because a bare zero conflates it with "no
-// owner supplied one" and then reads as abstention at the cross-signal fold,
-// where an agreeing sibling signal would override the contradiction.
+// tvdb id, Sonarr item title, search title and special they agree on, each as
+// a vote keeping contradiction apart. A vote must carry "contradicted" as its
+// own state, because a bare zero conflates it with "no owner supplied one" and
+// then reads as abstention at the cross-signal fold, where an agreeing sibling
+// signal would override the contradiction.
 type curatedSignal struct {
-	twin    twinVote
+	twin    titleVote
+	title   titleVote
+	special specialVote
 	vote    tvdbVote
 	isBest  bool
 	nonFilm bool
@@ -70,9 +73,11 @@ func pairKey(hash, key string) string { return keyenc.Join(hash, key) }
 // curationMatch accumulates the agreement state across an item's identity
 // signals: accept admits a signal only when it resolves to a curated entry that
 // agrees with every previously accepted one, and folds that signal's tvdb and
-// twin votes into the item's. Bookkeeping only; lookup owns policy.
+// title votes into the item's. Bookkeeping only; lookup owns policy.
 type curationMatch struct {
-	twin    twinVote
+	twin    titleVote
+	title   titleVote
+	special specialVote
 	vote    tvdbVote
 	isBest  bool
 	nonFilm bool
@@ -83,9 +88,9 @@ type curationMatch struct {
 // signal keeps the item alive: a signal that missed the curation set or
 // contradicts an earlier signal's best/alt value rejects it.
 //
-// Both votes are MERGED, conflict bit included, so a signal whose own holders
+// Every vote is MERGED, conflict bit included, so a signal whose own holders
 // disagreed vetoes the attribute instead of abstaining beside an agreeing sibling.
-func (m *curationMatch) accept(sig curatedSignal, ok bool) bool {
+func (m *curationMatch) accept(sig *curatedSignal, ok bool) bool {
 	if !ok || (m.matched && sig.isBest != m.isBest) {
 		return false
 	}
@@ -93,22 +98,28 @@ func (m *curationMatch) accept(sig curatedSignal, ok bool) bool {
 	m.nonFilm = m.nonFilm || sig.nonFilm
 	m.vote.merge(sig.vote)
 	m.twin.merge(sig.twin)
+	m.title.merge(sig.title)
+	m.special.merge(sig.special)
 	return true
 }
 
 // curationVerdict is lookup's answer for one search result: whether the release
 // is curated at all, whether it is the best one, whether it was rejected by an
-// identity CONTRADICTION rather than by not being curated, whether any holder is
-// not a film, and the two facts every holder of every accepted signal agrees on -
-// the TVDB id (0 when none supplied one or they disagreed) and the Sonarr
-// item title ("" likewise).
+// identity CONTRADICTION rather than by not being curated, whether Sonarr may
+// be offered its original (sonarrOriginal: a holder is not a film, and the
+// holders decided its twin), and the facts every holder of every accepted
+// signal agrees on - the TVDB id (0 when none supplied one or they
+// disagreed), the Sonarr item title and the search title ("" likewise), and
+// beside that twin the special it answers (none likewise).
 type curationVerdict struct {
-	sonarrTitle string
-	tvdbID      int
-	isBest      bool
-	nonFilm     bool
-	matched     bool
-	conflict    bool
+	sonarrTitle    string
+	title          string
+	special        specialRun
+	tvdbID         int
+	isBest         bool
+	sonarrOriginal bool
+	matched        bool
+	conflict       bool
 }
 
 // lookup reports whether a release (by its info hash and page URLs) is SeaDex-
@@ -126,9 +137,8 @@ func (c *curation) lookup(scope, hash, infoURL, guid string) curationVerdict {
 	var curatedHash string
 	if h := validInfoHash(hash); h != "" {
 		if sig, ok := c.byHash[h]; ok {
-			if !match.accept(sig, true) {
-				return curationVerdict{conflict: match.matched}
-			}
+			// The first signal: nothing accepted before it can contradict it.
+			match.accept(&sig, true)
 			curatedHash = h
 		}
 	}
@@ -141,29 +151,33 @@ func (c *curation) lookup(scope, hash, infoURL, guid string) curationVerdict {
 	if scope == upstreamAB && key == "" {
 		return curationVerdict{conflict: match.matched}
 	}
-	// Both signals present and individually curated: the persisted pair
+	// Both signals present and individually curated: the observed pair
 	// relation must prove they belong to one release.
 	if !c.acceptsObservedPair(curatedHash, key) {
 		return curationVerdict{conflict: match.matched}
 	}
-	return curationVerdict{
-		isBest: match.isBest, matched: match.matched, nonFilm: match.nonFilm,
-		tvdbID: match.vote.resolve(), sonarrTitle: match.twin.resolve(),
+	// A twin the holders did not decide decides the Sonarr routing too: the
+	// original is not offered in its place.
+	twin, twinO := match.twin.settle()
+	v := curationVerdict{
+		isBest: match.isBest, matched: match.matched, sonarrOriginal: match.nonFilm && twinO != titleDeferred,
+		tvdbID: match.vote.resolve(), sonarrTitle: twin, title: match.title.resolve(),
 	}
+	if twin != "" {
+		v.special = match.special.resolve()
+	}
+	return v
 }
 
 // acceptsObservedPair applies lookup's dual-signal relation check: an item carrying
 // BOTH a curated info hash and a curated scoped tracker key must prove the exact
 // pair was observed on a single SeaDex torrent. With either signal absent there is
-// no pair to prove. A nil byPair (a legacy snapshot an upgraded resident server is
-// still serving) fails closed too: absence of the relation is not permission to
-// fall back to the weaker per-signal checks. Single-signal legacy matching is
-// unaffected, and the next cycle's rewrite restores dual-signal matching.
+// no pair to prove.
 func (c *curation) acceptsObservedPair(hash, key string) bool {
 	if hash == "" || key == "" {
 		return true
 	}
-	return c.byPair != nil && c.byPair[pairKey(hash, key)]
+	return c.byPair[pairKey(hash, key)]
 }
 
 // acceptScopedKeys applies lookup's tracker-key arm: every tracker key parsed from
@@ -182,10 +196,9 @@ func (c *curation) acceptScopedKeys(scope string, urls []string, m *curationMatc
 		}
 		if scopeOfKey(k) != scope {
 			// A key naming ANOTHER tracker is an untrusted-response shape, not an
-			// uncurated release, and must be reported as one WITHOUT depending on a
-			// curated hash having been accepted first: the likeliest producer is an
-			// upstream wired to the wrong Prowlarr indexer, where every result is out
-			// of scope - which used to read as a clean no-match on every search.
+			// uncurated release, reported as one WITHOUT depending on a curated hash
+			// having been accepted first: the likeliest producer is an upstream wired
+			// to the wrong Prowlarr indexer, where every result is out of scope.
 			return identity, false, true
 		}
 		if identity != "" && k != identity {
@@ -193,7 +206,7 @@ func (c *curation) acceptScopedKeys(scope string, urls []string, m *curationMatc
 		}
 		identity = k
 		sig, curated := c.byKey[k]
-		if !m.accept(sig, curated) {
+		if !m.accept(&sig, curated) {
 			return identity, false, false
 		}
 	}
@@ -244,6 +257,10 @@ type queryStats struct {
 	// ordinary not-curated drop. Without it a tampered or misbehaving upstream reads
 	// exactly like a clean no-match.
 	identityConflicts int
+	// readsSkipped and readsInterrupted are a search's title reads its budget
+	// left unmade and those the reader or the context cut (titleCheck).
+	readsSkipped     int
+	readsInterrupted int
 }
 
 // query returns the feed items for a request (restricted to scope's tracker), a
@@ -263,9 +280,9 @@ func (ix *Indexer) query(ctx context.Context, q url.Values, scope string) ([]ite
 	if isFeedRequest(q) && !enabled {
 		return nil, queryStats{answered: true, feed: true}, nil
 	}
-	// Nothing here LOADS. The served snapshot is installed off the request path, so a
-	// request is one atomic read of whatever is current: no syscall, no gate, no
-	// wait. That is why a wedged /config mount can no longer strand a handler.
+	// Nothing here LOADS: the served snapshot is installed off the request path, so a
+	// request is one atomic read of whatever is current, and a wedged /config mount
+	// cannot strand a handler.
 	if enabled && ix.cache.unavailable() {
 		return nil, queryStats{answered: true}, snapshotUnavailableFault()
 	}
@@ -300,15 +317,20 @@ func (ix *Indexer) query(ctx context.Context, q url.Values, scope string) ([]ite
 		}
 		items = applyPaging(ix.log, items, q)
 		stats.placeholder = substituted && len(items) > 0
-	}
-	if len(items) > maxItems {
-		// The rendered view is capped; say so, so a short feed is never mistaken for a
-		// short catalogue.
-		ix.log.Warn("feed trimmed to the rendered-item cap",
-			"available", len(items), "max_items", maxItems)
-		items = items[:maxItems]
+		items = items[:ix.servedCount(len(items))]
 	}
 	return items, stats, fault
+}
+
+// servedCount is how many of n items a reply hands the render: at most
+// maxItems (renderFeed's byte guard may cut it shorter). A trim is logged,
+// so a short feed is never mistaken for a short catalogue.
+func (ix *Indexer) servedCount(n int) int {
+	if n <= maxItems {
+		return n
+	}
+	ix.log.Warn("feed trimmed to the rendered-item cap", "available", n, "max_items", maxItems)
+	return maxItems
 }
 
 func (ix *Indexer) search(ctx context.Context, q url.Values, scope string, class requester, enabled bool) ([]item, queryStats, *torznabFault) {
@@ -323,24 +345,25 @@ func (ix *Indexer) search(ctx context.Context, q url.Values, scope string, class
 		raw, first, fetched, failure = ix.fetchRaw(ctx, q, scope)
 	}
 	set := ix.cache.curation()
-	items, conflicts := markAndDedupe(raw, &set, scope, class)
-	curated, added := len(items), 0
-	if limit := pageLimit(q); first < len(raw) && limit > 0 && len(items) >= limit {
+	results, own, conflicts := markAndDedupe(raw, first, &set, scope, class)
+	curated, added := len(results), 0
+	if limit := pageLimit(q); first < len(raw) && limit > 0 && len(results) >= limit && own < limit {
 		// A client pages on a full page and later pages send no second query, so
-		// its results never fill a page the request's own query (items' prefix)
-		// left short; a page of one keeps one result rather than none.
-		if own, _ := markAndDedupe(raw[:first], &set, scope, class); len(own) < limit {
-			items = items[:max(limit-1, 1)]
-		}
+		// its results never fill a page the request's own query (results'
+		// prefix) left short; a page of one keeps one result rather than none.
+		results = results[:max(limit-1, 1)]
 	}
 	if enabled && class != requesterMovies && firstPage(q) {
-		items, added = set.answerSpecial(q, scope, ix.enablement.ABPasskey, items)
+		results, added = set.answerSpecial(q, scope, ix.enablement.ABPasskey, results)
 	}
+	c := newTitleCheck(ctx, ix.searchReads)
+	items := servedResults(c, results[:ix.servedCount(len(results))], class)
 	stats := queryStats{
 		answered:        true,
 		upstreamFetched: fetched, upstream: len(raw), curated: curated,
 		catalogue:         added,
 		identityConflicts: conflicts,
+		readsSkipped:      c.skipped, readsInterrupted: c.interrupted,
 	}
 	if failure == "" || len(items) > 0 {
 		return items, stats, nil
@@ -460,7 +483,7 @@ func (ix *Indexer) feedFor(scope string, class requester) []item {
 			items = append(items, feed[i].item)
 		}
 		if twin {
-			items = append(items, sonarrTwin(&feed[i].item))
+			items = append(items, twinItem(&feed[i].item, feed[i].SonarrTitle))
 		}
 	}
 	return items
@@ -584,7 +607,8 @@ func queryFailure(ctx context.Context, err error) (reason string, ok bool) {
 
 // The vocabulary a failed upstream query is named by, in logs and in its
 // upstreamError. Nothing the upstream sent is logged, its numbers included: an
-// error document, a body or a status line can echo the search or a credential.
+// error document, a body or a status line can echo the search or a credential. The
+// cause keeps a status code for the retry loop only (attemptError).
 const (
 	failureCredentials = "credentials rejected"
 	failureRequest     = "request rejected"
@@ -610,47 +634,91 @@ func failureClass(err error) string {
 	return failureOther
 }
 
-// markAndDedupe keeps the curated releases, stamps each with the best/alt marker
-// and the TVDB id its owners agree on, drops intra-upstream duplicates by guid (a
-// torrent listed under several title aliases carries distinct guids and is
-// deliberately kept), and pairs a release whose owners agree on a twin title with
-// its search twin, per requester (twinsFor). It also reports how many items were
-// dropped by an identity CONTRADICTION rather than by not being curated, so that
-// class is visible in the per-request line instead of reading as no-match.
-func markAndDedupe(raw []item, set *curation, scope string, class requester) (out []item, conflicts int) {
-	seen := make(map[string]struct{}, len(raw))
-	out = make([]item, 0, len(raw))
-	for i := range raw {
-		it := raw[i]
-		verdict := set.lookup(scope, it.InfoHash, it.InfoURL, it.GUID)
-		if !verdict.matched {
-			if verdict.conflict {
-				conflicts++
-			}
-			continue
-		}
-		it.DownloadVolumeFactor = dvfAlt
-		if verdict.isBest {
-			it.DownloadVolumeFactor = dvfBest
-		}
-		// The id rides beside the marker: a proxied result is the only path that
-		// reaches a curation older than the 14-day journal, which is exactly what a
-		// Wanted -> Cutoff Unmet search walks.
-		it.TvdbID = verdict.tvdbID
-		id := it.guid()
-		if _, dup := seen[id]; dup {
-			continue
-		}
-		seen[id] = struct{}{}
-		original, twin := class.twinsFor(verdict.sonarrTitle != "", verdict.nonFilm)
-		if original {
-			out = append(out, it)
-		}
-		if twin {
-			out = append(out, searchTwin(&it, verdict.sonarrTitle))
-		}
+// markAndDedupe keeps the curated releases, stamps each with its marker and
+// agreed tvdb id, drops duplicates by identity (item.guid) and routes each
+// to its results per requester (twinsFor), with no read. own counts the
+// results from raw's first prefix results, which search pages on; conflicts
+// counts the results an identity contradiction dropped, shown on the request
+// line.
+func markAndDedupe(raw []item, prefix int, set *curation, scope string, class requester) (out []searchResult, own, conflicts int) {
+	m := marking{set: set, seen: make(map[string]struct{}, len(raw)), scope: scope, out: make([]searchResult, 0, len(raw)), class: class}
+	head, tail := raw[:min(prefix, len(raw))], raw[min(prefix, len(raw)):]
+	for i := range head {
+		m.mark(&head[i])
 	}
-	return out, conflicts
+	own = len(m.out)
+	for i := range tail {
+		m.mark(&tail[i])
+	}
+	return m.out, own, m.conflicts
+}
+
+// marking is one markAndDedupe traversal: what it kept so far, the GUIDs it
+// has seen, and the identity conflicts it counted.
+type marking struct {
+	set       *curation
+	seen      map[string]struct{}
+	scope     string
+	out       []searchResult
+	conflicts int
+	class     requester
+}
+
+// searchResult is one result a search may serve, before its title is
+// decided: the item as marked and, on a curated original, the swap title its
+// holders agree on (curationVerdict.title), which servedResults checks only
+// once the reply keeps the result, or on a twin the special it answers
+// (curationVerdict.special), which answerSpecial orders by.
+type searchResult struct {
+	agreed  string
+	special specialRun
+	item
+}
+
+// servedResults is the reply's items: each curated original under its search
+// title (searchResultTitle), its tracker title read here, once the page
+// trim, the special answer and the item cap have kept it. renderFeed's byte
+// guard can still drop an item read here.
+func servedResults(c *titleCheck, results []searchResult, class requester) []item {
+	items := make([]item, len(results))
+	for i := range results {
+		items[i] = results[i].item
+		items[i].Title = c.searchResultTitle(items[i].Title, results[i].agreed, class)
+	}
+	return items
+}
+
+// mark keeps a copy of the raw result r when the curation holds it
+// (markAndDedupe).
+func (m *marking) mark(r *item) {
+	it := *r
+	verdict := m.set.lookup(m.scope, it.InfoHash, it.InfoURL, it.GUID)
+	if !verdict.matched {
+		if verdict.conflict {
+			m.conflicts++
+		}
+		return
+	}
+	it.DownloadVolumeFactor = dvfAlt
+	if verdict.isBest {
+		it.DownloadVolumeFactor = dvfBest
+	}
+	// The id rides beside the marker: a proxied result is the only path that
+	// reaches a curation older than the 14-day journal, which is exactly what a
+	// Wanted -> Cutoff Unmet search walks.
+	it.TvdbID = verdict.tvdbID
+	id := it.guid()
+	if _, dup := m.seen[id]; dup {
+		return
+	}
+	m.seen[id] = struct{}{}
+	original, twin := m.class.twinsFor(verdict.sonarrTitle != "", verdict.sonarrOriginal)
+	if original {
+		m.out = append(m.out, searchResult{item: it, agreed: verdict.title})
+	}
+	if twin {
+		m.out = append(m.out, searchResult{item: twinItem(&it, verdict.sonarrTitle), special: verdict.special})
+	}
 }
 
 // pageLimit is the page size a request asks for, at which its client asks for
@@ -842,12 +910,11 @@ func requesterOf(q url.Values) requester {
 	return requesterAny
 }
 
-// twinsFor reports which of a release's two items this requester is served,
-// given whether it has a twin and whether its original is offered to Sonarr at
-// all (a film's is not). Radarr never gets a twin. Sonarr gets the twin in
-// place of the original, and never a film's own title: Sonarr can attribute
-// one only by guessing an episode from it, one part of a multi-part special
-// (https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Parser/ParsingService.cs#L259).
+// twinsFor reports which of a release's items this requester is served:
+// Sonarr the twin when there is one, else the original only where
+// sonarrOriginal allows it (the search's curationVerdict.sonarrOriginal, the
+// RSS item's NonFilm); Radarr the original alone; any other requester the
+// original and the twin when there is one.
 func (r requester) twinsFor(hasTwin, sonarrOriginal bool) (original, twin bool) {
 	switch r {
 	case requesterTV:

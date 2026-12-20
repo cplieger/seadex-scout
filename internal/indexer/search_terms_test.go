@@ -9,11 +9,13 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
@@ -27,13 +29,25 @@ const (
 	searchSeasonPick = "[Group] Michiko and Hatchin S01 [1080p]"
 	searchSeason     = "/nyaa?t=tvsearch&q=Michiko+and+Hatchin&season=1&cat=5070&apikey=k"
 	broadFailedMsg   = "indexer.second_query.failed"
+	// searchPackSynth is the title the feed synthesizes for the pack, the one
+	// a search serves in place of searchPackTitle.
+	searchPackSynth = "Michiko and Hatchin S01 1080p BluRay Dual Audio [hchcsen]"
 )
 
 // searchPackTorrent is a one-season pack whose tracker title carries no
 // season or episode token, the shape of issue 1036.
 func searchPackTorrent() seadex.Torrent {
-	files := make([]seadex.File, 0, 22)
+	episodes := make([]int, 0, 22)
 	for ep := 1; ep <= 22; ep++ {
+		episodes = append(episodes, ep)
+	}
+	return searchPackTorrentOf(episodes)
+}
+
+// searchPackTorrentOf is searchPackTorrent holding only the given episodes.
+func searchPackTorrentOf(episodes []int) seadex.Torrent {
+	files := make([]seadex.File, 0, len(episodes))
+	for _, ep := range episodes {
 		files = append(files, seadex.File{Length: 100, Name: fmt.Sprintf("[hchcsen] Michiko and Hatchin - %02d [BDRip 1080p x264 Hi10P 2xFLAC].mkv", ep)})
 	}
 	return seadex.Torrent{
@@ -291,5 +305,165 @@ func TestBroadQuerySkippedWithoutTime(t *testing.T) {
 	defer cancel()
 	if got := ix.broadResults(short, u, broad, time.Now()); got != nil || calls.Load() != 1 {
 		t.Errorf("with less than minBroadTime left got %d items from %d queries, want none sent", len(got), calls.Load()-1)
+	}
+}
+
+// TestSearchServesTheFeedTitleForATokenlessTrackerTitle: a curated result
+// whose tracker title names no season or episode is served under the title
+// the feed synthesizes for it, which carries the mapping's season; a tracker
+// title naming a season or episodes keeps its own, as does every Radarr
+// search, and holders that disagree on the synthesized title leave the
+// tracker title.
+func TestSearchServesTheFeedTitleForATokenlessTrackerTitle(t *testing.T) {
+	torrent, info := searchPackTorrent(), searchPackInfo(0)
+	const want = searchPackSynth
+	if got := synthesizeTitle(&torrent, &info); got != want {
+		t.Fatalf("fixture: synthesized title = %q, want %q", got, want)
+	}
+	const target = "/nyaa?t=search&q=Michiko+and+Hatchin&cat=5070&apikey=k"
+	var calls atomic.Int64
+
+	ix := twinIndexer(t, searchPackEntries(3080), searchPackInfo, searchPackUpstream(searchPackTitle, &calls, nil), Config{NyaaTorznabURL: "set"})
+	if got, _ := serveTitles(t, ix, target); len(got) != 1 || got[0] != want {
+		t.Errorf("tokenless tracker title served as %q, want [%q]", got, want)
+	}
+
+	if got, _ := serveTitles(t, ix, "/nyaa?t=search&q=Michiko+and+Hatchin&cat=2000&apikey=k"); len(got) != 1 || got[0] != searchPackTitle {
+		t.Errorf("Radarr search served %q, want the tracker title [%q]", got, searchPackTitle)
+	}
+
+	for _, kept := range []string{
+		searchSeasonPick,
+		"[Group] Michiko and Hatchin - 01~13 [1080p]",
+		"[Group] Michiko and Hatchin - S01 05 [1080p]",
+		"[Group] Michiko and Hatchin Season 1 [1080p]",
+		"[Group] Michiko and Hatchin 1x05 [1080p]",
+		// Cour batches Sonarr reads as absolute episode runs.
+		"[Group] Michiko and Hatchin - 01-12 [1080p]",
+		"[Group] Michiko and Hatchin EP01-12 [1080p]",
+		"Michiko and Hatchin EP01-12 [1080p]",
+		"[Group] Michiko and Hatchin - 01 ~ 12 [1080p]",
+		// A season and an episode Sonarr reads apart.
+		"Michiko and Hatchin.S01.E02.1080p.WEB-DL-GRP",
+		"Michiko and Hatchin - S01 - E02 [1080p]",
+		"Michiko and Hatchin S01.Ep.02 [1080p]",
+		"Michiko and Hatchin.Season.1.Episode.2.1080p",
+		// One absolute episode, bare and bracketed.
+		"[Group] Michiko and Hatchin - 07 [1080p]",
+		"[Group] Michiko and Hatchin [07] [1080p]",
+	} {
+		ix = twinIndexer(t, searchPackEntries(3080), searchPackInfo, searchPackUpstream(kept, &calls, nil), Config{NyaaTorznabURL: "set"})
+		if got, _ := serveTitles(t, ix, target); len(got) != 1 || got[0] != kept {
+			t.Errorf("tracker title naming a season or episodes served as %q, want [%q]", got, kept)
+		}
+	}
+
+	disagree := func(alID int) EntryInfo {
+		e := searchPackInfo(alID)
+		if alID == 3081 {
+			e.Title = "Michiko to Hatchin"
+		}
+		return e
+	}
+	ix = twinIndexer(t, searchPackEntries(3080, 3081), disagree, searchPackUpstream(searchPackTitle, &calls, nil), Config{NyaaTorznabURL: "set"})
+	if got, _ := serveTitles(t, ix, target); len(got) != 1 || got[0] != searchPackTitle {
+		t.Errorf("contested synthesized title served as %q, want the tracker title [%q]", got, searchPackTitle)
+	}
+}
+
+// TestSearchChecksOnlyTheTitlesItServes: a search reads a tracker title only
+// for a result its reply keeps, once the page trim and the cap have decided,
+// and never one already equal to its swap title. Under a budget of one read,
+// the request line counts no skipped read for a result the reply drops, and
+// the read a title equal to its swap would take goes to the next result.
+func TestSearchChecksOnlyTheTitlesItServes(t *testing.T) {
+	// Each result lists the pack under a GUID of its own, the pack's page with
+	// a query, so no two results are one result to the dedupe.
+	page := func(leg string, titles ...string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			results := make([]packResult, len(titles))
+			for i, title := range titles {
+				results[i] = packResult{title, fmt.Sprintf("%s?r=%s%d", searchPackURL, leg, i), "http://" + r.Host + "/download/1100100.torrent"}
+			}
+			writePackPage(w, results...)
+		}
+	}
+	search := func(t *testing.T, upstream http.HandlerFunc, target string) (titles, skipped []string) {
+		t.Helper()
+		log, rec := capture.New()
+		ix := loggedTwinIndexer(t, searchPackEntries(3080), searchPackInfo, upstream, Config{NyaaTorznabURL: "set"}, log)
+		ix.searchReads = oneRead
+		titles, _ = serveTitles(t, ix, target)
+		return titles, rec.AttrValuesExact("indexer request", "title_reads_skipped")
+	}
+	t.Run("a tracker title equal to its swap", func(t *testing.T) {
+		titles, skipped := search(t, page("g", searchPackSynth, searchPackTitle), "/nyaa?t=search&q=Michiko+and+Hatchin&cat=5070&apikey=k")
+		if want := []string{searchPackSynth, searchPackSynth}; !slices.Equal(titles, want) || !slices.Equal(skipped, []string{"0"}) {
+			t.Errorf("served %q with %v reads skipped, want %q with [0]: the equal title takes no read", titles, skipped, want)
+		}
+	})
+	t.Run("results the page trim drops", func(t *testing.T) {
+		var broad atomic.Int64
+		upstream := seasonLegUpstream(page("s", searchPackTitle), page("b", searchPackTitle, searchPackTitle), &broad)
+		titles, skipped := search(t, upstream, searchSeason+"&limit=2")
+		if !slices.Equal(titles, []string{searchPackSynth}) || !slices.Equal(skipped, []string{"0"}) || broad.Load() != 1 {
+			t.Errorf("served %q with %v reads skipped after %d broad queries, want [%q] with [0] after 1", titles, skipped, broad.Load(), searchPackSynth)
+		}
+	})
+	t.Run("results past the cap", func(t *testing.T) {
+		var broad atomic.Int64
+		upstream := seasonLegUpstream(page("s", slices.Repeat([]string{searchPackTitle}, maxItems-1)...), page("b", searchPackTitle, searchPackTitle), &broad)
+		titles, skipped := search(t, upstream, searchSeason)
+		first := ""
+		if len(titles) > 0 {
+			first = titles[0]
+		}
+		if len(titles) != maxItems || first != searchPackSynth || !slices.Equal(skipped, []string{strconv.Itoa(maxItems - 1)}) {
+			t.Errorf("served %d results (first %q) with %v reads skipped, want %d (first %q) with [%d]: the result past the cap is not asked",
+				len(titles), first, skipped, maxItems, searchPackSynth, maxItems-1)
+		}
+	})
+}
+
+// TestSwapTitleIsBounded: a synthesized title over the persisted field cap
+// is never stored, so the search render serves what a reload would.
+func TestSwapTitleIsBounded(t *testing.T) {
+	torrent, info := searchPackTorrent(), searchPackInfo(0)
+	info.Title = strings.Repeat("a", maxPersistedFieldBytes)
+	if got := swapTitle(testCheck(t), &torrent, &info); got != "" {
+		t.Errorf("swapTitle over the cap = %d bytes, want none", len(got))
+	}
+}
+
+// TestPartialPackInsideOneMappedSeasonReadsAsTheSeason pins the known limit
+// decisions.md feed-synthesize-missing-season-token accepts, in RSS and search
+// alike: a tokenless pack the mapping places inside one season is labeled with
+// that season, which Sonarr reads as the whole season, though the pack holds
+// one cour of it or misses an episode inside its span.
+func TestPartialPackInsideOneMappedSeasonReadsAsTheSeason(t *testing.T) {
+	info := func(int) EntryInfo {
+		return EntryInfo{
+			Title: "Michiko and Hatchin", TvdbID: 83475, Kind: KindSeries,
+			Seasons: []SeasonRange{{Season: 1, First: 1, Last: 22}},
+		}
+	}
+	// The title the whole season's pack gets.
+	const want = searchPackSynth
+	for name, episodes := range map[string][]int{
+		"one cour of the season":       {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12},
+		"an episode missing inside it": {1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12},
+	} {
+		t.Run(name, func(t *testing.T) {
+			torrent, meta := searchPackTorrentOf(episodes), info(0)
+			if got := synthesizeTitle(&torrent, &meta); got != want {
+				t.Errorf("RSS title = %q, want %q", got, want)
+			}
+			entries := []seadex.Entry{{AniListID: 3080, Torrents: []seadex.Torrent{torrent}}}
+			var calls atomic.Int64
+			ix := twinIndexer(t, entries, info, searchPackUpstream(searchPackTitle, &calls, nil), Config{NyaaTorznabURL: "set"})
+			if got, _ := serveTitles(t, ix, "/nyaa?t=tvsearch&q=Michiko+and+Hatchin&season=1&cat=5070&apikey=k"); !slices.Equal(got, []string{want}) {
+				t.Errorf("season search = %q, want [%q]", got, want)
+			}
+		})
 	}
 }

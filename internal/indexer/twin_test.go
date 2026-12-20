@@ -51,7 +51,7 @@ func TestTwinTitle(t *testing.T) {
 		{name: "a film with BD extras", files: film, info: geass, dualAudio: true, want: "Code Geass S00E04 1080p BluRay Dual Audio [G]"},
 		{
 			name: "a whole-season pack holding the OVA", files: twinFiles(hyoukaPack),
-			info: EntryInfo{TwinEpisodes: []int{1}, TwinEntryEpisodes: 1, SeriesTitle: "Hyouka"},
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{1}, TwinEntryEpisodes: 1, SeriesTitle: "Hyouka"},
 		},
 		{
 			name: "a film shipped with the series it follows", files: twinFiles(filmWithSeries),
@@ -59,11 +59,11 @@ func TestTwinTitle(t *testing.T) {
 		},
 		{
 			name: "one episode of a four-episode ONA", files: twinFiles(map[string]int64{"[AtlasSubbed] Mini Yuri - 01 1080p.mkv": 1 << 28}),
-			info: EntryInfo{TwinEpisodes: []int{5, 6, 7, 8}, TwinEntryEpisodes: 4, SeriesTitle: "Mini Yuri"},
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{5, 6, 7, 8}, TwinEntryEpisodes: 4, SeriesTitle: "Mini Yuri"},
 		},
 		{
 			name: "two of five episodes of an OVA", files: twinFiles(numberedFiles("[G] Food Wars - S00E%02d (BD 1080p).mkv", 2, 3, 1<<30)),
-			info: EntryInfo{TwinEpisodes: []int{2, 3, 4, 5, 6}, TwinEntryEpisodes: 5, SeriesTitle: "Food Wars!"},
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{2, 3, 4, 5, 6}, TwinEntryEpisodes: 5, SeriesTitle: "Food Wars!"},
 		},
 		{
 			name: "two placed episodes beside three unrecognised videos",
@@ -74,11 +74,11 @@ func TestTwinTitle(t *testing.T) {
 				"[sam] Kuroshitsuji - Book of Circus [BD 1080p].mkv":       3 << 30,
 				"[sam] Kuroshitsuji - Lucifer [BD 1080p].mkv":              3 << 30,
 			}),
-			info: EntryInfo{TwinEpisodes: []int{9, 10}, TwinEntryEpisodes: 2, SeriesTitle: "Black Butler"},
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{9, 10}, TwinEntryEpisodes: 2, SeriesTitle: "Black Butler"},
 		},
 		{
 			name: "a two-part special in two files", files: twinFiles(numberedFiles("[sam] Kuroshitsuji - Book of Murder - %02d [BD 1080p FLAC].mkv", 1, 2, 3<<30)),
-			info: EntryInfo{TwinEpisodes: []int{9, 10}, TwinEntryEpisodes: 2, SeriesTitle: "Black Butler"},
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{9, 10}, TwinEntryEpisodes: 2, SeriesTitle: "Black Butler"},
 			want: "Black Butler S00E09-E10 1080p BluRay [G]",
 		},
 		{
@@ -99,12 +99,28 @@ func TestTwinTitle(t *testing.T) {
 				"[G] Food Wars - The Second Plate.mkv":   1 << 30,
 				"[G] Food Wars - Totsuki Autumn Fes.mkv": 1 << 30,
 			}),
-			info: EntryInfo{TwinEpisodes: []int{2, 3, 4, 5, 6}, TwinEntryEpisodes: 5, SeriesTitle: "Food Wars!"},
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{2, 3, 4, 5, 6}, TwinEntryEpisodes: 5, SeriesTitle: "Food Wars!"},
 		},
 		{
 			name: "two files of a special answering three AniDB episodes", files: twinFiles(numberedFiles("[G] Saiki Kusuo no Psi Nan - Kanketsu-hen - %02d (WEB 1080p).mkv", 1, 2, 1<<30)),
-			info: EntryInfo{TwinEpisodes: []int{2}, TwinEntryEpisodes: 3, SeriesTitle: "The Disastrous Life of Saiki K."},
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{2}, TwinEntryEpisodes: 3, SeriesTitle: "The Disastrous Life of Saiki K."},
 			want: "The Disastrous Life of Saiki K. S00E02 1080p WEB-DL [G]",
+		},
+		{
+			name:  "a batch naming two real seasons over a two-episode special",
+			files: twinFiles(map[string]int64{"[G] Show - S01E12 (BD 1080p).mkv": 1 << 30, "[G] Show - S02E01 (BD 1080p).mkv": 1 << 30}),
+			info:  EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{9, 10}, TwinEntryEpisodes: 2, SeriesTitle: "Show"},
+		},
+		{
+			name:  "a special beside one real season over a two-episode special",
+			files: twinFiles(map[string]int64{"[G] Show - S00E09 (BD 1080p).mkv": 1 << 30, "[G] Show - S01E01 (BD 1080p).mkv": 1 << 30}),
+			info:  EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{9, 10}, TwinEntryEpisodes: 2, SeriesTitle: "Show"},
+			want:  "Show S00E09-E10 1080p BluRay [G]",
+		},
+		{
+			name:  "a film and its making-of under the run's folder",
+			files: twinFiles(map[string]int64{"Film S01E07-E08/Movie (1080p).mkv": 1 << 30, "Film S01E07-E08/Making Of (1080p).mkv": 300 << 20}),
+			info:  EntryInfo{Kind: KindMovie, TwinSeason: 1, TwinEpisodes: []int{7, 8}, TwinEntryEpisodes: 1, SeriesTitle: "Initial D"},
 		},
 		{
 			name: "a gapped placement", files: twinFiles(numberedFiles("[G] Overlord Movie - %02d (BD 1080p).mkv", 1, 3, 4<<30)),
@@ -121,7 +137,7 @@ func TestTwinTitle(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			tor := &seadex.Torrent{ReleaseGroup: "G", Files: tc.files, DualAudio: tc.dualAudio}
-			if got := twinTitle(tor, &tc.info); got != tc.want {
+			if got := twinTitle(testCheck(t), tor, &tc.info); got != tc.want {
 				t.Errorf("twinTitle(%s, %+v) = %q, want %q", tc.name, tc.info, got, tc.want)
 			}
 		})
@@ -167,23 +183,23 @@ func TestTwinVote(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			var v twinVote
+			var v titleVote
 			for _, title := range tc.titles {
 				v.add(title)
 			}
 			if got := v.resolve(); got != tc.want {
-				t.Errorf("twinVote over %q resolve() = %q, want %q", tc.titles, got, tc.want)
+				t.Errorf("titleVote over %q resolve() = %q, want %q", tc.titles, got, tc.want)
 			}
 		})
 	}
-	var a, b twinVote
+	var a, b titleVote
 	a.add("Series S00E02 [G]")
 	b.add("Series S00E03 [G]")
 	a.merge(b)
 	if a.resolve() != "" {
 		t.Errorf("merge of two different titles resolve() = %q, want a veto", a.resolve())
 	}
-	var c, d, abstain twinVote
+	var c, d, abstain titleVote
 	c.add("Series S00E02 [G]")
 	d.merge(c)
 	if d.resolve() != "Series S00E02 [G]" {
@@ -194,6 +210,18 @@ func TestTwinVote(t *testing.T) {
 	if d.resolve() != "" {
 		t.Errorf("merge of an abstention resolve() = %q, want a veto", d.resolve())
 	}
+	// An undecided holder stays unresolved across a merge, as lookup merges
+	// an item's signals; a veto merged beside it still settles the vote.
+	var undecided, merged titleVote
+	undecided.addUndecided("Series S00E02 [G]")
+	merged.merge(undecided)
+	if title, o := merged.settle(); title != "" || o != titleDeferred {
+		t.Errorf("merge of an undecided holder settle() = (%q, %v), want unresolved", title, o)
+	}
+	merged.merge(abstain)
+	if _, o := merged.settle(); o != titleRefused {
+		t.Errorf("merge of a veto beside an undecided holder settle() = %v, want refused", o)
+	}
 }
 
 // TestTwinTokenSpellsTheRunAsTheReportDoes pins one spelling for a run across
@@ -201,8 +229,9 @@ func TestTwinVote(t *testing.T) {
 func TestTwinTokenSpellsTheRunAsTheReportDoes(t *testing.T) {
 	for _, season := range []int{0, 3, 12} {
 		for _, run := range [][]int{{1}, {4}, {9, 10}, {4, 5, 6}, {21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32}, {999}} {
-			if got, want := twinToken(season, run[0], run[len(run)-1]), align.EpisodeLabel(season, run); got != want {
-				t.Errorf("twinToken(%d, %d, %d) = %q, want align.EpisodeLabel(%d, %v) = %q", season, run[0], run[len(run)-1], got, season, run, want)
+			w := wanted{kind: wantEpisodes, season: season, first: run[0], last: run[len(run)-1]}
+			if got, want := renderToken(w), align.EpisodeLabel(season, run); got != want {
+				t.Errorf("renderToken(%+v) = %q, want align.EpisodeLabel(%d, %v) = %q", w, got, season, run, want)
 			}
 		}
 	}

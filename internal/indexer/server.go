@@ -137,8 +137,8 @@ func (ix *Indexer) rejectTorznab(w http.ResponseWriter, scope, reason string, co
 
 // logParam bounds and cleans an untrusted string (a request's path, Host or Torznab
 // params, a stored item's guid, a snapshot decode error) before it reaches a log
-// line: single-line rune safety, then a 256-byte cap on a rune boundary. maxHeaderBytes already refuses the megabyte shape, so this is the
-// SECOND bound: it cuts a param that is legal at 16 KiB down to a legible field.
+// line: single-line rune safety, then a 256-byte cap on a rune boundary, so a long
+// value logs as a legible field.
 func logParam(s string) string { return textsafe.SanitizeSingleLineBounded(s, 256) }
 
 // httpServer is the feed's HTTP server with the limits run serves it under.
@@ -348,6 +348,8 @@ func (ix *Indexer) serveQuery(w http.ResponseWriter, r *http.Request, q url.Valu
 		"catalogue", stats.catalogue,
 		"placeholder", stats.placeholder,
 		"identity_conflicts", stats.identityConflicts,
+		"title_reads_skipped", stats.readsSkipped,
+		"title_reads_interrupted", stats.readsInterrupted,
 		"returned", rendered)
 }
 

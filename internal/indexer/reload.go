@@ -135,10 +135,7 @@ var snapshotWatchInterval = time.Minute
 // binding, so the work begins under the explicit lifecycle boundary rather than
 // during construction.
 func (c *snapshotCache) start(ctx context.Context) {
-	// One-shot by construction: firstLoad may only be closed once, so a second
-	// run (a supervisor retrying after a bind failure) must not start a second
-	// loader - the close would panic in a goroutine outside the daemon's
-	// recover shield. The first loader is still the one serving.
+	// One-shot: a second loader would close firstLoad twice, a panic outside the recover shield.
 	if !c.watchStarted.CompareAndSwap(false, true) {
 		return
 	}
@@ -260,13 +257,8 @@ func (c *snapshotCache) feed(scope string) []journalItem {
 // openSnapshot opens the snapshot file ONCE and applies refresh's missing/unreadable
 // policy, returning the open descriptor, its info, and whether reload should proceed.
 func (l *snapshotLoader) openSnapshot() (*os.File, os.FileInfo, bool) {
-	// filesafe.OpenRegularNoFollow is the library's own form of this sequence and it owns the
-	// three non-obvious details its godoc says every hand-rolling consumer re-derives:
-	// O_NOFOLLOW so the KERNEL refuses a final-component symlink (reported as
-	// ErrSymlinkTarget, the writer's own vocabulary), O_NONBLOCK so a planted FIFO is
-	// an immediate rejection rather than an uninterruptible open, and a stat of the
-	// OPEN HANDLE so the returned FileInfo describes the very inode whose bytes
-	// readSnapshot reads and whose FileIdentity is recorded.
+	// filesafe.OpenRegularNoFollow refuses a final-component symlink or a FIFO and
+	// stats the open handle, so the identity the reload decides on is the descriptor's it reads.
 	f, info, err := filesafe.OpenRegularNoFollow(l.path)
 	if err != nil {
 		switch {
@@ -287,10 +279,7 @@ func (l *snapshotLoader) openSnapshot() (*os.File, os.FileInfo, bool) {
 	if l.snapMissing {
 		l.snapMissing = false
 		if l.matchesFailedFile(info) {
-			// The file is back but it is the same deterministically-bad generation
-			// refresh already memoized, so nothing will reload (skipMemoizedMalformed
-			// returns before the read) and the served feed stays frozen on the
-			// last-good snapshot with no further signal.
+			// While this identity stays memoized, skipMemoizedMalformed skips reloading it; in-process publication still updates the feed.
 			l.log.Warn("indexer feed snapshot reappeared but is the same malformed file; still serving the last loaded feed",
 				"path", l.path)
 		} else {
@@ -310,10 +299,8 @@ func (l *snapshotLoader) noteSnapshotAbsent() {
 	l.reloadDegraded = false
 	loaded := l.cache.hasInstalled()
 	if !loaded {
-		// A genuinely absent first snapshot IS the fresh-install state -
-		// serving the empty feed is intentional there - so an earlier load
-		// fault stops blocking requests once the bad file is gone (deleting it
-		// returns to fresh-install semantics).
+		// A missing first snapshot is the fresh-install state: once the bad file is
+		// gone, an earlier load fault stops blocking requests.
 		l.cache.clearSnapshotFailed()
 	}
 	if loaded && !l.snapMissing {
@@ -361,10 +348,8 @@ func (l *snapshotLoader) refresh(ctx context.Context) {
 	if l.skipMemoizedMalformed(info) {
 		return
 	}
-	// A degraded reload must not take the unchanged-loaded-snapshot fast path: after a
-	// stat fault recovers, the file may be the already-loaded inode at the same mtime,
-	// so skipping here would leave reloadDegraded set forever — the recovery INFO never
-	// emits and the next onset's warning is suppressed by the stale flag.
+	// After a fault, reread an unchanged loaded snapshot: a successful read clears
+	// reloadDegraded and so re-arms the next onset's warning.
 	if l.cache.loadedSnapshotUnchanged(info) && !l.reloadDegraded {
 		return
 	}
@@ -379,10 +364,6 @@ func (l *snapshotLoader) refresh(ctx context.Context) {
 		l.log.Info("indexer feed snapshot reload recovered", "path", l.path)
 	}
 	if !l.cache.installLoaded(info, &snap, readFrom) {
-		// Either the generation is already installed (the ordinary skip) or a
-		// newer snapshot was installed while this one was being read, in which
-		// case discarding it is the point (see installLoaded). Neither is a
-		// fault; the next tick reloads if the file's identity says to.
 		l.log.Debug("indexer feed snapshot reload discarded; nothing newer to install",
 			"path", l.path)
 		return
@@ -510,13 +491,11 @@ func (c *snapshotCache) installPublished(info os.FileInfo, snap *snapshot) bool 
 // changed. The file write still happens (persist), and stays the only channel
 // for restart recovery and for a `poll` cycle in another process.
 func (c *snapshotCache) publish(snap *snapshot, info os.FileInfo) {
-	// The maps and slices are shared with the caller's snapshot rather than
-	// deep-copied, which is sound because the producer never mutates a snapshot it has
-	// persisted: the next pass rebuilds from loadPrevious, which decodes the FILE into
-	// fresh values.
+	// A shallow copy: its maps and its items' nested slices stay shared with snap,
+	// which the producer never mutates once persisted (the next pass decodes the file).
 	pub := *snap
-	pub.ABFeed = c.rebuildABDownloadURLs(pub.ABFeed)
-	pub.NyaaFeed = c.rebuildNyaaDownloadURLs(pub.NyaaFeed)
+	pub.ABFeed = c.rebuildABDownloadURLs(approvedItems(pub.ABFeed))
+	pub.NyaaFeed = c.rebuildNyaaDownloadURLs(approvedItems(pub.NyaaFeed))
 	if !c.installPublished(info, &pub) {
 		return
 	}
@@ -565,10 +544,7 @@ func (l *snapshotLoader) readSnapshot(ctx context.Context, f *os.File) (snapshot
 				l.log.Warn("indexer feed snapshot unreadable; keeping current feed", "path", l.path, "error", err)
 			}
 		}
-		// An over-cap file is the one pre-decode failure that is deterministic
-		// for an unchanged inode, so it memoizes like malformed JSON: without
-		// that, sustained requests reopen and size-check the same oversized
-		// file on every reload attempt while it remains unchanged.
+		// Like malformed JSON, ErrFileTooLarge is memoized against the file's identity: no reload while it matches.
 		return snapshot{}, false, errors.Is(err, filesafe.ErrFileTooLarge)
 	}
 	snap, scrub, reason, decodeErr := decodeSnapshot(data)
@@ -588,20 +564,16 @@ func (l *snapshotLoader) readSnapshot(ctx context.Context, f *os.File) (snapshot
 		return snapshot{}, false, true
 	}
 	reportUnsupportedVersion(l.log, l.path, &snap)
-	// A persisted FirstSeen ahead of the wall clock is repaired on the writer's carry
-	// path (prepareCarriedItem), but the reader installs the decoded feed directly:
-	// without the same correction a restored future-skewed or hand-edited snapshot is
-	// served with a future <pubDate> until the next rebuild - indefinitely in
-	// resident-idle mode - where an arr's delay profile sees a negative release age and
-	// can hold the release instead of honoring the bounded journal window.
+	// The load bypasses the writer's carry path, so it rebases a future FirstSeen
+	// itself: a future <pubDate> is a negative release age to an arr.
 	now := time.Now().UTC()
 	if rebased := rebaseFutureFeed(snap.NyaaFeed, now) + rebaseFutureFeed(snap.ABFeed, now); rebased > 0 {
 		// Counts only; the rejected timestamp comes from a tamperable file.
 		l.log.Warn("indexer feed snapshot: future item timestamps rebased to load time",
 			"path", l.path, "rebased", rebased)
 	}
-	snap.ABFeed = l.cache.rebuildABDownloadURLs(snap.ABFeed)
-	snap.NyaaFeed = l.cache.rebuildNyaaDownloadURLs(snap.NyaaFeed)
+	snap.ABFeed = l.cache.rebuildABDownloadURLs(approvedItems(snap.ABFeed))
+	snap.NyaaFeed = l.cache.rebuildNyaaDownloadURLs(approvedItems(snap.NyaaFeed))
 	l.cache.warnBlankedInfoURLs(scrub)
 	l.cache.warnDroppedItems(scrub)
 	return snap, true, false
@@ -655,14 +627,15 @@ func reportUnsupportedVersion(log *slog.Logger, path string, snap *snapshot) {
 	*snap = snapshot{}
 }
 
-// normalizeSnapshotItems re-canonicalizes each persisted item's non-derived wire
-// fields, so a hand-edited, tampered, or legacy snapshot cannot put a value in the
-// served feed that no producer could have written: - InfoHash goes through
-// validInfoHash (the writer's own gate), blanking anything not a 40-char hex hash -
-// writeItem renders it as the torznab infohash attr, a field consumers treat as torrent
-// identity.
+// normalizeSnapshotItems re-canonicalizes a loaded snapshot's stored fields:
+// the info hash (validInfoHash), the marker (validMarker) and the category
+// ids (validCategories filters them, keeping order and repeats); a twin whose
+// pair is not linked is cleared (twinDerived).
 func normalizeSnapshotItems(feed []journalItem) {
 	for i := range feed {
+		if !feed[i].twinDerived() {
+			feed[i].setTwin("")
+		}
 		feed[i].InfoHash = validInfoHash(feed[i].InfoHash)
 		feed[i].DownloadVolumeFactor = validMarker(feed[i].DownloadVolumeFactor)
 		feed[i].Categories = validCategories(feed[i].Categories)
@@ -745,6 +718,34 @@ func (c *snapshotCache) rebuildABDownloadURLs(feed []journalItem) []journalItem 
 	return out
 }
 
+// approvedItems is the part of a persisted journal the reader serves: the items
+// stamped with the current title policy (journalItem.TitlePolicy). The writer
+// keeps the rest for their GUID and FirstSeen until a render approves them
+// again. It never writes into feed, which may be the writer's own (publish).
+func approvedItems(feed []journalItem) []journalItem {
+	out := feed[:0:0]
+	for i := range feed {
+		if feed[i].TitlePolicy == titlePolicyVersion {
+			out = append(out, feed[i])
+		}
+	}
+	return out
+}
+
+// withheldItems counts the items of the feeds the reader does not serve
+// (approvedItems), for the pass line.
+func withheldItems(feeds ...[]journalItem) int {
+	n := 0
+	for _, feed := range feeds {
+		for i := range feed {
+			if feed[i].TitlePolicy != titlePolicyVersion {
+				n++
+			}
+		}
+	}
+	return n
+}
+
 // rebuildNyaaDownloadURLs derives each persisted Nyaa feed item's download URL from its
 // non-secret tracker page URL (the GUID), mirroring rebuildABDownloadURLs.
 func (c *snapshotCache) rebuildNyaaDownloadURLs(feed []journalItem) []journalItem {
@@ -767,10 +768,8 @@ var seadexInfoHost = sync.OnceValue(func() string {
 	if err != nil {
 		return ""
 	}
-	// ASCII-only fold, like every other host comparison in this file: a
-	// strings.ToLower here is the full-Unicode fold snapshotInfoURLAllowed
-	// exists to keep out of the expected host, and IsASCIIHost is the only
-	// thing that currently stops a folded rune from reaching the allowlist.
+	// ASCII-only fold, as for every host compared here: a Unicode fold could carry
+	// a folded rune into the expected host.
 	return urlform.FoldHostASCII(u.Hostname())
 })
 
@@ -785,11 +784,8 @@ func sanitizeSnapshotInfoURLs(feed []journalItem) int {
 			continue
 		}
 		if cleaned, ok := snapshotInfoURLAllowed(feed[i].InfoURL, host); ok {
-			// Store the VOUCHED spelling, never the original. The gate reads urlform's
-			// WHATWG-preprocessed form, so an edge-padded persisted value
-			// ("\thttps://seadex.moe/123/") is vouched on the BROWSER's reading of it
-			// - and renderFeed would then hand the arr UI the padded original as its
-			// clickable <comments> link.
+			// Store the spelling the gate vouched (urlform's WHATWG-preprocessed form), so
+			// renderFeed never links a padded original such as "\thttps://seadex.moe/123/".
 			feed[i].InfoURL = cleaned
 			continue
 		}
@@ -804,10 +800,8 @@ func sanitizeSnapshotInfoURLs(feed []journalItem) int {
 // spelling of it for the caller to store: urlform's WHATWG-preprocessed reading
 // (Form.Trimmed), the string the gate actually judged.
 func snapshotInfoURLAllowed(raw, host string) (cleaned string, ok bool) {
-	// An unresolved expected host vouches NOTHING, and this is the leg that says so:
-	// displaylink.VouchForm has no non-empty-host requirement of its own (its package
-	// doc assigns that leg to httpDisplayForm), so an absolute "http:///path" would
-	// otherwise byte-equal an empty expectation.
+	// An empty expected host vouches nothing: displaylink.VouchForm requires no
+	// host, so "http:///path" would byte-equal an empty expectation.
 	if host == "" {
 		return "", false
 	}
@@ -817,10 +811,8 @@ func snapshotInfoURLAllowed(raw, host string) (cleaned string, ok bool) {
 	if !displaylink.VouchForm(&f) {
 		return "", false
 	}
-	// IsASCIIHost refuses a non-ASCII host, so no homograph can fold into the
-	// allowlisted name - and it is why the EXPECTED host needs no ASCII check of
-	// its own: an ASCII f.Host can never byte-equal a non-ASCII expectation, so a
-	// non-ASCII `host` refuses everything here rather than admitting anything.
+	// The host must be ASCII and equal host byte for byte, so a non-ASCII
+	// expected host matches nothing.
 	if !urlform.IsASCIIHost(f.Host) || f.Host != host {
 		return "", false
 	}
@@ -852,10 +844,8 @@ func (c *snapshotCache) unavailable() bool {
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	// Re-check under the write lock, authoritatively: concurrent requests racing the
-	// onset must still emit the WARN exactly once, and an install that landed between
-	// the read-unlock and here (a load returning, or an in-process publish) must make
-	// THIS request answer from the fresh snapshot rather than render a stale error.
+	// Re-check under the write lock: racing requests WARN once per still-active
+	// onset, and an install or a cleared fault since the read-unlock answers false.
 	if c.installed || !c.snapFailed {
 		return false
 	}

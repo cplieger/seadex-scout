@@ -1266,11 +1266,52 @@ func TestFailureReasonsAtBothBoundaries(t *testing.T) {
 	}
 	check(t, "a refused connection", attemptError(&net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}), verdict{failureUnavailable, true})
 	check(t, "a deadline", attemptError(context.DeadlineExceeded), verdict{failureTimeout, false})
-	check(t, "an i/o timeout", attemptError(&net.OpError{Op: "read", Net: "tcp", Err: os.ErrDeadlineExceeded}), verdict{failureTimeout, true})
+	// A read deadline is a timeout of this connection, retried. A dial that its
+	// deadline ended matches context.DeadlineExceeded, which httpclient.IsTransient
+	// reads as the caller's deadline, so it is terminal; the match must survive in
+	// the cause, because Do retries the expiry of its own attempt bound by it.
+	check(t, "a read deadline", attemptError(readDeadlineError(t)), verdict{failureTimeout, true})
+	dialTimeout := attemptError(dialTimeoutError(t))
+	check(t, "a dial timeout", dialTimeout, verdict{failureTimeout, false})
+	if !errors.Is(dialTimeout, context.DeadlineExceeded) {
+		t.Errorf("a dial timeout's cause = %v, want one matching context.DeadlineExceeded", errors.Unwrap(dialTimeout))
+	}
 	check(t, "an oversized body", attemptError(&httpclient.ResponseTooLargeError{Limit: upstreamMaxBytes}), verdict{failureMalformed, false})
 	check(t, "another transport failure", attemptError(errors.New("tls: handshake failure")), verdict{failureOther, false})
 	check(t, "a wrapped status", fmt.Errorf("search: %w", attemptError(&httpclient.StatusError{Code: http.StatusBadRequest})), verdict{failureRequest, false})
 	check(t, "an error from neither boundary", errors.New("invalid upstream feed URL"), verdict{failureOther, false})
+}
+
+// readDeadlineError returns the error net gives a read past its deadline.
+func readDeadlineError(t *testing.T) error {
+	t.Helper()
+	c1, c2 := net.Pipe()
+	defer func() { _ = c1.Close(); _ = c2.Close() }()
+	if err := c1.SetReadDeadline(time.Unix(1, 0)); err != nil {
+		t.Fatalf("set read deadline: %v", err)
+	}
+	_, err := c1.Read(make([]byte, 1))
+	if _, ok := errors.AsType[*net.OpError](err); !ok || !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("read past the deadline = %v, want a *net.OpError for os.ErrDeadlineExceeded", err)
+	}
+	return err
+}
+
+// dialTimeoutError returns the error net gives a dial whose deadline passed. No
+// packet is sent: the dialer checks the deadline before it connects.
+func dialTimeoutError(t *testing.T) error {
+	t.Helper()
+	ctx, cancel := context.WithDeadline(t.Context(), time.Unix(1, 0))
+	defer cancel()
+	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", "127.0.0.1:9")
+	if err == nil {
+		_ = conn.Close()
+		t.Fatal("dial past its deadline connected")
+	}
+	if op, ok := errors.AsType[*net.OpError](err); !ok || op.Op != "dial" || !op.Timeout() {
+		t.Fatalf("dial past its deadline = %v, want a dial *net.OpError that is a timeout", err)
+	}
+	return err
 }
 
 // TestSearchCredentialRejectionLogsAtErrorNamingTheRemedy pins the SEARCH path's half
@@ -1278,8 +1319,9 @@ func TestFailureReasonsAtBothBoundaries(t *testing.T) {
 // rejected search answers the arr a Torznab <error>, and an arr counts those toward
 // disabling the indexer - RSS included - so a wrong indexer.prowlarr_api_key takes the
 // whole feed down while the container stays healthy. fetchRaw's credentials
-// arm turns that into one ERROR line naming the remedy, in both its shapes (a 401/403 status, or 200 + an auth-band <error>). The
-// LEVEL is the assertion: alerts/logql.yaml keys SeadexScoutCycleError on level=ERROR.
+// arm turns that into one ERROR line naming the remedy, in both its shapes (a
+// 401/403 status, or 200 + an auth-band <error>). The LEVEL is the assertion:
+// alerts/logql.yaml keys SeadexScoutCycleError on level=ERROR.
 func TestSearchCredentialRejectionLogsAtErrorNamingTheRemedy(t *testing.T) {
 	const credentialsMsg = "upstream rejected the credentials"
 	tests := map[string]http.HandlerFunc{

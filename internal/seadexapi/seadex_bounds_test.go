@@ -69,7 +69,7 @@ func fetchHostilePage(t *testing.T, page, label string, want error) {
 	}))
 	defer server.Close()
 
-	entries, err := NewClient(server.Client(), server.URL).FetchEntries(t.Context(), Options{})
+	entries, err := NewClient(server.Client(), server.URL).FetchEntries(t.Context())
 	if err == nil {
 		t.Fatalf("FetchEntries returned nil error, want errors.Is %v", want)
 	}
@@ -181,7 +181,7 @@ func TestFetchEntriesCumulativeElementCapErrors(t *testing.T) {
 	}))
 	defer server.Close()
 
-	entries, err := NewClient(server.Client(), server.URL).FetchEntries(t.Context(), Options{})
+	entries, err := NewClient(server.Client(), server.URL).FetchEntries(t.Context())
 	if !errors.Is(err, errCumulativeElements) {
 		t.Fatalf("FetchEntries error = %v, want errCumulativeElements", err)
 	}
@@ -212,7 +212,7 @@ func TestFetchEntriesByteCapErrors(t *testing.T) {
 	}))
 	defer server.Close()
 
-	entries, err := NewClient(server.Client(), server.URL).FetchEntries(t.Context(), Options{})
+	entries, err := NewClient(server.Client(), server.URL).FetchEntries(t.Context())
 	if err == nil {
 		t.Fatal("FetchEntries returned nil error, want byte-cap error")
 	}
@@ -235,7 +235,7 @@ func TestFetchAndAppendExhaustedByteBudgetErrors(t *testing.T) {
 	all := []seadex.Entry{{AniListID: 1}}
 	var cur cursor
 
-	out, done, err := c.fetchAndAppend(t.Context(), 3, all, &tot, &cur, Options{})
+	out, done, err := c.fetchAndAppend(t.Context(), 3, all, &tot, &cur, options{})
 	if !errors.Is(err, errCumulativeBytes) {
 		t.Fatalf("fetchAndAppend error = %v, want errCumulativeBytes without any upstream request", err)
 	}
@@ -259,7 +259,7 @@ func TestFetchAndAppendExhaustedElementBudgetErrors(t *testing.T) {
 	all := []seadex.Entry{{AniListID: 1}}
 	var cur cursor
 
-	out, done, err := c.fetchAndAppend(t.Context(), 3, all, &tot, &cur, Options{})
+	out, done, err := c.fetchAndAppend(t.Context(), 3, all, &tot, &cur, options{})
 	if !errors.Is(err, errCumulativeElements) {
 		t.Fatalf("fetchAndAppend error = %v, want errCumulativeElements without any upstream request", err)
 	}
@@ -288,7 +288,7 @@ func TestFetchEntriesPerPageByteCapErrors(t *testing.T) {
 	}))
 	defer server.Close()
 
-	entries, err := NewClient(server.Client(), server.URL).FetchEntries(t.Context(), Options{})
+	entries, err := NewClient(server.Client(), server.URL).FetchEntries(t.Context())
 	if err == nil {
 		t.Fatal("FetchEntries returned nil error, want per-page byte-cap error")
 	}
@@ -322,7 +322,7 @@ func TestFetchEntriesPerPageElementCapErrors(t *testing.T) {
 	}))
 	defer server.Close()
 
-	entries, err := NewClient(server.Client(), server.URL).FetchEntries(t.Context(), Options{})
+	entries, err := NewClient(server.Client(), server.URL).FetchEntries(t.Context())
 	if err == nil {
 		t.Fatal("FetchEntries returned nil error, want per-page element-budget error")
 	}
@@ -373,7 +373,7 @@ func TestFetchEntriesBoundsDecodeFailureDiagnostic(t *testing.T) {
 	}))
 	defer server.Close()
 
-	entries, err := NewClient(server.Client(), server.URL).FetchEntries(t.Context(), Options{})
+	entries, err := NewClient(server.Client(), server.URL).FetchEntries(t.Context())
 	if err == nil {
 		t.Fatalf("FetchEntries = %d entries, want a page-decode error", len(entries))
 	}

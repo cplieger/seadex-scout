@@ -214,9 +214,14 @@ type cancelingSeaDex struct {
 	err    error
 }
 
-func (c *cancelingSeaDex) FetchEntries(context.Context, seadexapi.Options) ([]seadex.Entry, error) {
+func (c *cancelingSeaDex) FetchEntries(context.Context) ([]seadex.Entry, error) {
 	c.cancel()
 	return nil, c.err
+}
+
+func (c *cancelingSeaDex) FetchWindow(context.Context, time.Time) (seadexapi.Window, error) {
+	c.cancel()
+	return seadexapi.Window{}, c.err
 }
 
 func (c *cancelingSeaDex) CountWindow(context.Context, time.Time) (int, error) {

@@ -707,10 +707,11 @@ func TestFeedInfoNonAiredOrderReadsThePersistedSet(t *testing.T) {
 
 // TestStoredFilmWhoseTypingIsGoneKeepsItsTitleUnderNonAiredOrder runs the real
 // feedInfo into the real feed writer. A film journaled with its Sonarr twin,
-// whose mapping record is then gone with no memo to type it, is carried on its
-// stored render once its series uses a non-aired order: it keeps its title and
-// loses only the twin (docs/torznab-indexer.md "Series in another episode
-// order"), because nothing says it is not a film.
+// whose release then leaves SeaDex and whose mapping record is gone with no
+// memo to type it, is carried on its stored render once its series uses a
+// non-aired order: it keeps its title and loses only the twin
+// (docs/torznab-indexer.md "Series in another episode order"), because nothing
+// says it is not a film.
 func TestStoredFilmWhoseTypingIsGoneKeepsItsTitleUnderNonAiredOrder(t *testing.T) {
 	const (
 		alID = 21519
@@ -731,10 +732,10 @@ func TestStoredFilmWhoseTypingIsGoneKeepsItsTitleUnderNonAiredOrder(t *testing.T
 	}})
 	aired := &library.Snapshot{Items: []library.Item{geass}}
 	// A fresh install baselines what SeaDex lists, so the release journals on the pass after.
-	if err := writer.Rebuild(t.Context(), nil, feedInfo(mapped, aired, nil, match.Memo{})); err != nil {
+	if err := writer.Rebuild(t.Context(), nil, feedInfo(mapped, aired, nil, match.Memo{}), indexer.FullPass); err != nil {
 		t.Fatalf("baseline Rebuild: %v", err)
 	}
-	if err := writer.Rebuild(t.Context(), rendered, feedInfo(mapped, aired, nil, match.Memo{})); err != nil {
+	if err := writer.Rebuild(t.Context(), rendered, feedInfo(mapped, aired, nil, match.Memo{}), indexer.FullPass); err != nil {
 		t.Fatalf("first Rebuild: %v", err)
 	}
 	before := readNyaaFeed(t, path)
@@ -742,13 +743,12 @@ func TestStoredFilmWhoseTypingIsGoneKeepsItsTitleUnderNonAiredOrder(t *testing.T
 		t.Fatalf("first pass feed = %+v, want one film item with its twin (the fixture's premise)", before)
 	}
 
-	// No files and no release group, and with the record gone no title: the
-	// fresh render fails, so the item is carried on its stored render.
-	unrenderable := []seadex.Entry{{AniListID: alID, Torrents: []seadex.Torrent{{Tracker: "Nyaa", URL: url, IsBest: true}}}}
+	// SeaDex no longer lists the release, so the item is carried on its stored
+	// render, and with the record gone nothing types its entry.
 	ordered := geass
 	ordered.Order = &library.Order{Type: "alternate", Name: "Disney+ Order"}
 	nonAired := &library.Snapshot{Items: []library.Item{ordered}}
-	if err := writer.Rebuild(t.Context(), unrenderable, feedInfo(mapping.NewIndex(mapping.Source{}), nonAired, []int{79525}, match.Memo{})); err != nil {
+	if err := writer.Rebuild(t.Context(), nil, feedInfo(mapping.NewIndex(mapping.Source{}), nonAired, []int{79525}, match.Memo{}), indexer.FullPass); err != nil {
 		t.Fatalf("second Rebuild: %v", err)
 	}
 	after := readNyaaFeed(t, path)

@@ -45,6 +45,7 @@ func entryInfoOf(f *routeFacts) EntryInfo {
 // wireItem is what a requester sees of one served item.
 type wireItem struct {
 	title string
+	guid  string
 	cats  []int
 	tvdb  int
 	twin  bool
@@ -60,7 +61,8 @@ func serveWire(t *testing.T, ix *Indexer, target string) []wireItem {
 	out := make([]wireItem, 0, len(feed.Channel.Items))
 	for i := range feed.Channel.Items {
 		x := &feed.Channel.Items[i]
-		w := wireItem{title: strings.TrimSpace(x.Title.Raw()), twin: isTwinGUID(strings.TrimSpace(x.GUID))}
+		guid := strings.TrimSpace(x.GUID)
+		w := wireItem{title: strings.TrimSpace(x.Title.Raw()), guid: guid, twin: strings.HasSuffix(guid, "#"+twinFragment)}
 		for _, a := range x.Attrs {
 			switch a.Name {
 			case "category":
@@ -156,6 +158,9 @@ var (
 	factsGITS43   = routeFacts{title: routeGITS, kind: KindSeries, seasonKnown: true, tvdb: 73749, twinEpisodes: []int{1}, twinEntry: 6, series: routeGITS}
 	factsPia      = routeFacts{title: "Welcome to Pia Carrot!! Sayaka's Love Story", year: 2002, kind: KindMovie}
 	factsGhosts   = routeFacts{title: "Three Little Ghosts", year: 1988, kind: KindSeries}
+	// factsProper's twin, "The Proper Show S00E05 1080p [GrpA]", reads PROPER
+	// as revision 2 over a version-1 payload, so the twin is refused.
+	factsProper = routeFacts{title: "Show", kind: KindSeries, season: 1, seasonKnown: true, tvdb: 1234, twinEpisodes: []int{5}, twinEntry: 1, series: "The Proper Show"}
 )
 
 type feedRouteCase struct {
@@ -262,9 +267,12 @@ func feedRouteCases() []feedRouteCase {
 		sonarr: []want{placeholder}, radarr: []want{film(fmaFilmTitle, 85249)}, any: []want{film(fmaFilmTitle, 85249)},
 	}, 9135, factsFMAAlone, fmaFile)
 	add(feedRouteCase{
+		// The release's own title is bare with flags ("Ghost in the Shell (TVDB)
+		// 1080p [GrpA]"), which v5 reads as a season title of another series, so
+		// the release is held from RSS, its twin with it; the owner record keeps
+		// the twin for searches.
 		name:   "tvdb only, season 0 (43)",
-		sonarr: []want{sonarrItem(gitsTwin, 73749)}, radarr: []want{placeholder},
-		any:       []want{{title: routeGITS, cats: []int{catAnime}, tvdb: 73749}, sonarrItem(gitsTwin, 73749)},
+		sonarr: []want{placeholder}, radarr: []want{placeholder}, any: []want{placeholder},
 		persisted: gitsTwin,
 	}, 43, factsGITS43, routeTorrent(43, "Ghost in the Shell (1080p) [GrpA].mkv"))
 	add(feedRouteCase{
@@ -273,9 +281,17 @@ func feedRouteCases() []feedRouteCase {
 		any: []want{film("Welcome to Pia Carrot!! Sayaka's Love Story (2002) 1080p [GrpA]", 0)},
 	}, 216, factsPia, routeTorrent(216, "Pia Carrot (1080p) [GrpA].mkv"))
 	add(feedRouteCase{
+		// A refused twin is no twin: Sonarr gets the release's own
+		// item, routed as when the map states no run.
+		name:   "a refused twin",
+		sonarr: []want{{title: "Show S01E05 1080p [GrpA]", cats: []int{catAnime}, tvdb: 1234}}, radarr: []want{placeholder},
+		any: []want{{title: "Show S01E05 1080p [GrpA]", cats: []int{catAnime}, tvdb: 1234}},
+	}, 1234, factsProper, routeTorrent(1234, "Show - S01E05 (1080p) [GrpA].mkv"))
+	add(feedRouteCase{
+		// A tokenless pack with no mapped season gets the bare title with flags,
+		// which v5 reads as a season title of another series: held from RSS.
 		name:   "no route, memo TV (310)",
-		sonarr: []want{{title: "Three Little Ghosts", cats: []int{catAnime}}}, radarr: []want{placeholder},
-		any: []want{{title: "Three Little Ghosts", cats: []int{catAnime}}},
+		sonarr: []want{placeholder}, radarr: []want{placeholder}, any: []want{placeholder},
 	}, 310, factsGhosts, routeTorrent(310, "Three Little Ghosts - 01 (1080p) [GrpA].mkv", "Three Little Ghosts - 02 (1080p) [GrpA].mkv"))
 	shared := routeTorrent(9135, "Fullmetal Alchemist The Sacred Star of Milos (1080p) [GrpA].mkv")
 	cases = append(cases, feedRouteCase{
@@ -335,7 +351,7 @@ func TestFeedPersistsASonarrTitleOnlyBesideAStatedRun(t *testing.T) {
 				f := tc.facts[alID]
 				return entryInfoOf(&f)
 			}
-			if err := newTestWriter(path, "", false).Rebuild(t.Context(), tc.entries, FeedInfo{Entry: info}); err != nil {
+			if err := newTestWriter(path, "", false).Rebuild(t.Context(), tc.entries, FeedInfo{Entry: info}, FullPass); err != nil {
 				t.Fatalf("Rebuild: %v", err)
 			}
 			snap := readSnapshotFile(t, path)

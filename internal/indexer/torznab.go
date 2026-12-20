@@ -44,13 +44,13 @@ type item struct {
 	DownloadURL          string    `json:"DownloadURL"`
 	InfoHash             string    `json:"InfoHash"`
 	DownloadVolumeFactor string    `json:"DownloadVolumeFactor"`
-	// SonarrTitle and SonarrGUID are the twin's two facts, set on a release every
-	// holder twins identically (twinVote): the "<Series> SxxEyy <flags>" title
-	// Sonarr's parser can match, and the original GUID with a fragment. The
-	// render expands a stored item carrying them into a second wire item
-	// (sonarrTwin); nothing is journaled twice. Additive and omitempty,
-	// re-derived every reconcile, so an older binary drops them and nothing
-	// accumulates.
+	// SonarrTitle is the twin's title, set on a release every holder twins
+	// identically (titleVote): the "<Series> SxxEyy <flags>" title Sonarr's
+	// parser can match. SonarrGUID is not a fact of its own: setTwin writes it
+	// as the original GUID with a fragment (twinGUID), decode drops a pair
+	// that is not linked (twinDerived), and the render derives it again
+	// (twinItem). Additive and omitempty; each render writes the pair afresh
+	// and a de-curated carry keeps it, so nothing accumulates.
 	SonarrTitle string `json:"SonarrTitle,omitempty"`
 	SonarrGUID  string `json:"SonarrGUID,omitempty"`
 	Categories  []int  `json:"Categories"`
@@ -661,9 +661,9 @@ func (e *errorXML) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	return d.Skip()
 }
 
-// upstreamDocError is parseTorznab's error for a syntactically VALID Torznab <error>
-// document delivered in place of an RSS feed: a deliberate upstream answer, not a
-// garbled body, which parseFailure decides by its code. It keeps the parsed code
+// upstreamDocError is parseTorznab's error for a body whose first element decodes as
+// a Torznab <error> (errorXML) in place of an RSS feed: a deliberate upstream answer,
+// not a garbled body, which parseFailure decides by its code. It keeps the parsed code
 // alone (-1 when not a number) and renders nothing of the document.
 type upstreamDocError struct {
 	code int
@@ -711,8 +711,8 @@ func parseTorznab(body []byte) ([]item, error) {
 	}
 	var feed feedXML
 	if err := xml.Unmarshal(body, &feed); err != nil {
-		// A decode-limit overflow is already a definitive verdict on a well-formed
-		// feed document; skip the <error>-document re-parse it could never match.
+		// A decode-limit overflow comes from inside an <rss> root, so the body is no
+		// <error> document: skip the re-parse.
 		if limitErr, ok := errors.AsType[*torznabLimitError](err); ok {
 			return nil, limitErr
 		}

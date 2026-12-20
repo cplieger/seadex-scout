@@ -82,10 +82,11 @@ func (f *flakySonarr) EpisodeFiles(ctx context.Context, seriesID int) ([]sonarr.
 // fakeSeaDex is an in-package SeaDexSource: it returns fixed entries or an error so
 // orchestration tests drive cycle outcomes directly, without the PocketBase adapter
 // or an httptest server. It serves BOTH halves of the seam - a full fetch answers
-// entries/err, a windowed fetch windowEntries/windowErr - so one fake drives a
-// reconcile and a tick in the same test without either half's scripting leaking into
-// the other. Every call is recorded: opts carries each FetchEntries' Options in
-// order, and countSince each CountWindow's since.
+// entries/err, a window fetch windowEntries/windowSplit/windowErr (or windowFn) - so
+// one fake drives a reconcile and a tick in the same test without either half's
+// scripting leaking into the other. Every call is recorded: fullFetches counts the
+// FetchEntries calls, windowSince and countSince hold each FetchWindow's and each
+// CountWindow's since.
 type fakeSeaDex struct {
 	err     error
 	entries []seadex.Entry
@@ -94,18 +95,33 @@ type fakeSeaDex struct {
 	// consistent reading for a test that only sets a window.
 	countFn       func(ctx context.Context, since time.Time) (int, error)
 	windowEntries []seadex.Entry
-	windowErr     error
+	// windowSplit answers a window no single response delivered whole
+	// (seadexapi.Window.Whole false).
+	windowSplit bool
+	windowErr   error
+	// windowFn, when set, answers FetchWindow in place of the three fields above
+	// (a real client over a test server).
+	windowFn func(ctx context.Context, since time.Time) (seadexapi.Window, error)
 
-	opts       []seadexapi.Options
-	countSince []time.Time
+	fullFetches int
+	windowSince []time.Time
+	countSince  []time.Time
 }
 
-func (f *fakeSeaDex) FetchEntries(_ context.Context, opts seadexapi.Options) ([]seadex.Entry, error) {
-	f.opts = append(f.opts, opts)
-	if opts.Mode == seadexapi.FetchWindow {
-		return f.windowEntries, f.windowErr
-	}
+func (f *fakeSeaDex) FetchEntries(context.Context) ([]seadex.Entry, error) {
+	f.fullFetches++
 	return f.entries, f.err
+}
+
+func (f *fakeSeaDex) FetchWindow(ctx context.Context, since time.Time) (seadexapi.Window, error) {
+	f.windowSince = append(f.windowSince, since)
+	if f.windowFn != nil {
+		return f.windowFn(ctx, since)
+	}
+	if f.windowErr != nil {
+		return seadexapi.Window{}, f.windowErr
+	}
+	return seadexapi.Window{Entries: f.windowEntries, Whole: !f.windowSplit}, nil
 }
 
 func (f *fakeSeaDex) CountWindow(ctx context.Context, since time.Time) (int, error) {
@@ -116,48 +132,35 @@ func (f *fakeSeaDex) CountWindow(ctx context.Context, since time.Time) (int, err
 	return len(f.windowEntries), nil
 }
 
-// fetchModes reports the mode of every FetchEntries call in order, which is
-// what a dispatcher test asserts against.
-func (f *fakeSeaDex) fetchModes() []seadexapi.FetchMode {
-	modes := make([]seadexapi.FetchMode, 0, len(f.opts))
-	for _, o := range f.opts {
-		modes = append(modes, o.Mode)
-	}
-	return modes
-}
-
-// fakeFeed records FeedWriter.Rebuild and FeedWriter.Advance calls SEPARATELY,
-// optionally failing either. Keeping the two counts apart is the point: a tick
-// must advance and never rebuild, and a reconcile the reverse, so a shared
-// counter could not tell a correct dispatch from an inverted one.
+// fakeFeed records the full and the quick FeedWriter.Rebuild calls APART,
+// optionally failing either. Keeping the two counts apart is the point: a
+// reconcile runs the full pass and a tick the quick one, so a shared counter
+// could not tell a correct dispatch from an inverted one.
 type fakeFeed struct {
-	err        error
-	advanceErr error
-	calls      int
-	entries    int
+	err      error
+	quickErr error
+	calls    int
+	entries  int
 
-	advanceCalls   int
-	advanceEntries int
-	// advanceWindows records each Advance window's AniList IDs, so a test can
-	// assert WHICH entries were folded in, not just how many.
-	advanceWindows [][]int
+	quickCalls int
+	// quickEntries records each quick pass's AniList ids, so a test can assert
+	// WHICH catalogue it folded, not just how many entries.
+	quickEntries [][]int
 }
 
-func (f *fakeFeed) Rebuild(_ context.Context, entries []seadex.Entry, _ indexer.FeedInfo) error {
+func (f *fakeFeed) Rebuild(_ context.Context, entries []seadex.Entry, _ indexer.FeedInfo, kind indexer.Pass) error {
+	if kind == indexer.QuickPass {
+		f.quickCalls++
+		ids := make([]int, 0, len(entries))
+		for i := range entries {
+			ids = append(ids, entries[i].AniListID)
+		}
+		f.quickEntries = append(f.quickEntries, ids)
+		return f.quickErr
+	}
 	f.calls++
 	f.entries = len(entries)
 	return f.err
-}
-
-func (f *fakeFeed) Advance(_ context.Context, window []seadex.Entry, _ indexer.FeedInfo) error {
-	f.advanceCalls++
-	f.advanceEntries = len(window)
-	ids := make([]int, 0, len(window))
-	for i := range window {
-		ids = append(ids, window[i].AniListID)
-	}
-	f.advanceWindows = append(f.advanceWindows, ids)
-	return f.advanceErr
 }
 
 // fakeStore is an in-package StateStore: it holds State in memory so

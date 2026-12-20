@@ -530,7 +530,7 @@ func TestAniListConditionClearsOnAnUndegradedReconcile(t *testing.T) {
 // resolve: the first tick whose window is small enough ends it.
 func TestOversizeConditionClearsOnAnEmptyWindow(t *testing.T) {
 	logger, recorder := capture.New()
-	count := seadexapi.MaxWindowEntries
+	count := seadexapi.MaxWindowEntries + 1
 	sea := &fakeSeaDex{entries: seadexFrierenEntry(), countFn: func(context.Context, time.Time) (int, error) {
 		return count, nil
 	}}
@@ -656,8 +656,11 @@ func TestRestoredOversizeSettlesOnTheNotReadyProbe(t *testing.T) {
 		standing bool
 	}{
 		{name: "window fits", probe: emptyProbe},
-		{name: "window still too large", standing: true, probe: func(context.Context, time.Time) (int, error) {
+		{name: "a window of exactly one page fits", probe: func(context.Context, time.Time) (int, error) {
 			return seadexapi.MaxWindowEntries, nil
+		}},
+		{name: "window still too large", standing: true, probe: func(context.Context, time.Time) (int, error) {
+			return seadexapi.MaxWindowEntries + 1, nil
 		}},
 		{name: "probe fails", standing: true, probe: func(context.Context, time.Time) (int, error) {
 			return 0, errors.New("seadex.moe unreachable")
@@ -691,7 +694,7 @@ func TestRestoredOversizeSettlesOnTheNotReadyProbe(t *testing.T) {
 // resolve the alert while the window is still too large.
 func TestOversizeSurvivesARestartAtItsStreak(t *testing.T) {
 	logger, recorder := capture.New()
-	count := seadexapi.MaxWindowEntries
+	count := seadexapi.MaxWindowEntries + 1
 	sea := &fakeSeaDex{entries: seadexFrierenEntry(), countFn: func(context.Context, time.Time) (int, error) {
 		return count, nil
 	}}

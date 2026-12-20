@@ -225,7 +225,7 @@ func TestSynthesizedTitlesCarrySource(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tor := seadex.Torrent{Files: sourceFixture(t, tt.fixture), ReleaseGroup: tt.group, Tags: tt.tags}
-			got := synthesizeTitle(&tor, &EntryInfo{Title: tt.title, Season: tt.season, SeasonKnown: true})
+			got := synthesizeTitle(&tor, &EntryInfo{TvdbID: routedTvdbID, Title: tt.title, Season: tt.season, SeasonKnown: true})
 			if got != tt.want {
 				t.Errorf("synthesizeTitle = %q, want %q", got, tt.want)
 			}
@@ -236,12 +236,12 @@ func TestSynthesizedTitlesCarrySource(t *testing.T) {
 				return
 			}
 			for season, want := range map[int]string{0: tt.wantTwin, tt.season: tt.wantSeasonTwin} {
-				info := EntryInfo{SeriesTitle: tt.title, TwinSeason: season, TwinEpisodes: run, TwinEntryEpisodes: 12}
+				info := EntryInfo{TvdbID: routedTvdbID, SeriesTitle: tt.title, TwinSeason: season, TwinEpisodes: run, TwinEntryEpisodes: 12}
 				if season > 0 {
 					// The scout stamps a regular-season twin only for a film, with no entry count.
 					info.Kind, info.TwinEntryEpisodes = KindMovie, 0
 				}
-				twin := twinTitle(&tor, &info)
+				twin := twinTitle(testCheck(t), &tor, &info)
 				if twin != want {
 					t.Errorf("twinTitle(season %d) = %q, want %q", season, twin, want)
 				}

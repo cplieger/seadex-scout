@@ -130,7 +130,7 @@ func FuzzSynthesizeTitle_titledAndTrimmed(f *testing.F) {
 			DualAudio:    dual,
 			Files:        []seadex.File{{Name: name1}, {Name: name2}},
 		}
-		meta := EntryInfo{Title: title, Year: year, Season: season, SeasonKnown: seasonKnown, Kind: kindOf(isMovie)}
+		meta := EntryInfo{TvdbID: routedTvdbID, Title: title, Year: year, Season: season, SeasonKnown: seasonKnown, Kind: kindOf(isMovie)}
 		got := synthesizeTitle(tor, &meta)
 		if got != strings.TrimSpace(got) {
 			t.Errorf("synthesizeTitle(title %q) = %q, not trimmed", title, got)
@@ -141,38 +141,52 @@ func FuzzSynthesizeTitle_titledAndTrimmed(f *testing.F) {
 	})
 }
 
-// FuzzCorrectSeasonOnlyTitle_everySeasonClaimIsCorrectable pins the pairing
-// journal.go's titleAudit.served depends on, over arbitrary tracker-supplied titles:
-// when packFromTitle reads a whole-season claim, correctSeasonOnlyTitle must be able to
-// rewrite it away and the result must no longer read as a pack, or served() serves the
-// false FullSeason claim and Sonarr suppresses that season's real episodes. A refusal
-// must return the title byte-for-byte. The domain is the TRIMMED title production
-// supplies. The corrected title is asserted only NOT to read as a pack: a corrected
-// token can land in text the parser declines to read at all, which carries no claim.
-func FuzzCorrectSeasonOnlyTitle_everySeasonClaimIsCorrectable(f *testing.F) {
-	f.Add("Show - S01 [1080p][x265]-GRP", "S01E07")
-	f.Add("Show Season 2", "- 07")
-	f.Add("[Grp] Show [S01][1080p]", "S01E01-E13")
-	f.Add("Show - S01 05", "S01E07")
-	f.Add("Show - S01 EXTRAS", "S01E15v2")
-	f.Add("Show - S01E07 [1080p]", "S01E07")
-	f.Add("Show - S01v2 [1080p]", "- 07v2")
-	f.Add("Show Stagione 2", "07")
+// FuzzTitleAuditServed_editsOnlyToTheCensusEpisode pins what applyTitles
+// serves over arbitrary tracker-supplied titles and one-file censuses: a title
+// is either served as harvested or edited only in its season token, into the
+// one episode the file names, of the title's own season, and the edit reads
+// as exactly that episode on both lines. The census payload carries no
+// revision, so no other edit can apply. The domain is the TRIMMED title
+// production supplies.
+func FuzzTitleAuditServed_editsOnlyToTheCensusEpisode(f *testing.F) {
+	f.Add("Show - S01 [1080p][x265]-GRP", "Show - S01E07.mkv")
+	f.Add("Show Season 2", "Show - 07.mkv")
+	f.Add("[Grp] Show [S01][1080p]", "Show - S01E01-E13.mkv")
+	f.Add("Show - S01 05", "Show - S01E07.mkv")
+	f.Add("Show - S01 EXTRAS", "Show - S01E15.mkv")
+	f.Add("Show - S01E07 [1080p]", "Show - S01E07.mkv")
+	f.Add("Show Stagione 2", "07.mkv")
+	f.Add("Show S01 1080p 05", "Show - S01E05.mkv")
+	f.Add("[0]0X00 (S0", "Show - S01E07.mkv")
+	f.Add("[000] Ax00 [S1]A1010\x80]", "Show S0E0000.mkv")
 	f.Add("", "")
-	f.Fuzz(func(t *testing.T, rawTitle, marker string) {
+	f.Fuzz(func(t *testing.T, rawTitle, file string) {
 		title := strings.TrimSpace(rawTitle)
-		if got, ok := correctSeasonOnlyTitle(title, marker); !ok && got != title {
-			t.Fatalf("correctSeasonOnlyTitle(%q, %q) refused but returned %q, want the title unchanged", title, marker, got)
-		}
-		if pack, _ := packFromTitle(title); !pack {
+		e := &seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{{Files: []seadex.File{{Name: file, Length: 1 << 30}}}}}
+		census := censusOver(map[string][]curatedRef{"k": {{entry: e, torrent: &e.Torrents[0]}}}, routedInfo)
+		h := census["k"].holders[0].files
+		if h.Revision.Explicit() {
+			// A revisioned file name adds the revision edit, pinned elsewhere.
 			return
 		}
-		corrected, ok := correctSeasonOnlyTitle(title, "S01E07")
-		if !ok {
-			t.Fatalf("packFromTitle(%q) claims a whole season, but correctSeasonOnlyTitle cannot rewrite that claim", title)
+		check := testCheck(t)
+		got, _ := titleAudit{census: census, check: check}.served("k", title)
+		if got == title {
+			return
 		}
-		if pack, _ := packFromTitle(corrected); pack {
-			t.Fatalf("correctSeasonOnlyTitle(%q) = %q, which still reads as a whole-season claim", title, corrected)
+		before := check.read(title)
+		p, plain := before.plain()
+		if !plain || p.kind != placeSeason || h.Grade != packEvidenceSingle {
+			t.Fatalf("served(%q) = %q, but the title is no plain whole season over one episode", title, got)
+		}
+		w := wanted{kind: wantEpisodes, season: p.season, first: h.Span.First, last: h.Span.Last}
+		token := renderToken(w)
+		if want := title[:p.tokenStart] + token + title[p.tokenEnd:]; got != want {
+			t.Fatalf("served(%q) = %q, want only the season token edited: %q", title, got, want)
+		}
+		after := check.read(got)
+		if q, ok := after.plain(); !ok || q.kind != placeEpisodes || q.season != w.season || q.first != w.first || q.last != w.last {
+			t.Fatalf("served(%q) = %q, read as %+v (plain %v), want episodes %+v", title, got, q, ok, w)
 		}
 	})
 }

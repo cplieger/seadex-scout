@@ -82,22 +82,40 @@ func Census(files []seadex.File) []seadex.File {
 func DistinctEpisodes(files []seadex.File) int {
 	seen := make(map[string]struct{})
 	for i := range files {
-		base := EpisodeKeyBase(files[i].Name)
-		qualifier := sharedTokenQualifier(files[i].Name)
-		if l := LastSubmatchIndex(EpisodeToken, base); l != nil {
-			// Key on the LAST token: scene naming puts the episode marker
-			// after the title, so a title containing an SxxExx-shaped
-			// substring must not shadow the real episode marker.
-			tok := strings.ToUpper(base[l[2]:l[3]])
-			seen["e"+EpisodeVersion.ReplaceAllString(tok, "")+qualifier] = struct{}{}
-			continue
-		}
-		if l := LastSubmatchIndex(AbsoluteEpisode, base); l != nil {
-			tok := base[l[2]:l[3]]
-			seen["a"+EpisodeVersion.ReplaceAllString(tok, "")+qualifier] = struct{}{}
+		if key, ok := episodeKey(EpisodeKeyBase(files[i].Name)); ok {
+			seen[key+sharedTokenQualifier(files[i].Name)] = struct{}{}
 		}
 	}
 	return len(seen)
+}
+
+// OwnedEpisodes counts the distinct episodes a census population names by
+// tokens its files own (OwnEpisodeKeys): the count that may admit a pack's
+// label or a run of episodes, where DistinctEpisodes, which also counts each
+// file under a shared token, is the count that refuses one.
+func OwnedEpisodes(census []seadex.File) int {
+	own := OwnEpisodeKeys(census)
+	seen := make(map[string]struct{})
+	for i := range census {
+		if key, ok := episodeKey(own(census[i].Name)); ok {
+			seen[key] = struct{}{}
+		}
+	}
+	return len(seen)
+}
+
+// episodeKey is the episode identity base names: its LAST SxxExx token, upper
+// case, else its last absolute number, either without a vN revision, and
+// false with neither. Scene naming puts the marker after the title, so an
+// SxxExx-shaped substring of the title never shadows it.
+func episodeKey(base string) (string, bool) {
+	if l := LastSubmatchIndex(EpisodeToken, base); l != nil {
+		return "e" + EpisodeVersion.ReplaceAllString(strings.ToUpper(base[l[2]:l[3]]), ""), true
+	}
+	if l := LastSubmatchIndex(AbsoluteEpisode, base); l != nil {
+		return "a" + EpisodeVersion.ReplaceAllString(base[l[2]:l[3]], ""), true
+	}
+	return "", false
 }
 
 // EpisodeKeyBase picks the portion of a file's name its episode identity is
@@ -114,6 +132,56 @@ func EpisodeKeyBase(name string) string {
 		return base
 	}
 	return StripExt(name)
+}
+
+// OwnEpisodeKeys is, over a census population, a file name's episode key
+// base (EpisodeKeyBase) when the token a placement reads there, its last
+// SxxExx token else its last absolute number (Span), is the file's own: in its
+// base name, or in a directory no other census file sits under. A name whose
+// token only a shared directory carries gets "", since that token names the
+// files' batch, not the file.
+func OwnEpisodeKeys(census []seadex.File) func(name string) string {
+	under := make(map[string]int)
+	member := make(map[string]bool, len(census))
+	for i := range census {
+		name := path.Clean(census[i].Name)
+		member[name] = true
+		for dir := path.Dir(name); dir != "." && dir != "/"; dir = path.Dir(dir) {
+			under[dir]++
+		}
+	}
+	return func(name string) string {
+		name = path.Clean(name)
+		key := EpisodeKeyBase(name)
+		at := placedTokenStart(key)
+		if at < 0 {
+			return key
+		}
+		slash := strings.IndexByte(key[at:], '/')
+		if slash < 0 {
+			return key
+		}
+		others := under[key[:at+slash]]
+		if member[name] {
+			others--
+		}
+		if others > 0 {
+			return ""
+		}
+		return key
+	}
+}
+
+// placedTokenStart is the byte offset of the token Span reads in base, -1
+// when base has none.
+func placedTokenStart(base string) int {
+	if l := LastSubmatchIndex(EpisodeToken, base); l != nil {
+		return l[2]
+	}
+	if l := LastSubmatchIndex(AbsoluteEpisode, base); l != nil {
+		return l[2]
+	}
+	return -1
 }
 
 // sharedTokenQualifier returns the per-file suffix an episode key needs when
@@ -160,16 +228,30 @@ const maxSpanEpisodes = 2000
 var seasonEpisodeToken = regexp.MustCompile(`^S(\d{1,2})E(\d{1,4})(?:-E?(\d{1,4}))?$`)
 
 // Spans returns the episode span of every file in a census population, and
-// false when any file names no episode of its own: no token, a token only a
-// shared directory carries, or a range that runs backwards or past
+// false when any file names no episode in its base name: no token, a token
+// only a directory carries, or a range that runs backwards or past
 // maxSpanEpisodes.
 func Spans(files []seadex.File) ([]EpisodeSpan, bool) {
+	return spansOf(files, func(name string) string {
+		if sharedTokenQualifier(name) != "" {
+			return ""
+		}
+		return EpisodeKeyBase(name)
+	})
+}
+
+// OwnedSpans is Spans over the tokens the files own (OwnEpisodeKeys), so a
+// per-episode directory's token states its one file's episode.
+func OwnedSpans(census []seadex.File) ([]EpisodeSpan, bool) {
+	return spansOf(census, OwnEpisodeKeys(census))
+}
+
+// spansOf is the span each file's key base states (Span), false when one
+// states none.
+func spansOf(files []seadex.File, key func(name string) string) ([]EpisodeSpan, bool) {
 	spans := make([]EpisodeSpan, 0, len(files))
 	for i := range files {
-		if sharedTokenQualifier(files[i].Name) != "" {
-			return nil, false
-		}
-		span, ok := Span(EpisodeKeyBase(files[i].Name))
+		span, ok := Span(key(files[i].Name))
 		if !ok {
 			return nil, false
 		}

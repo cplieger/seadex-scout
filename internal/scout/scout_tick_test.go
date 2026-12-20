@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -19,6 +20,9 @@ import (
 	"github.com/cplieger/seadex-scout/internal/seadexapi"
 	"github.com/cplieger/seadex-scout/internal/state"
 )
+
+// frierenAniListID is seadexFrierenEntry's AniList id.
+const frierenAniListID = 154587
 
 // pollIntervalForEvery is the Deps.PollInterval that makes reconcileEvery()
 // report every. Tests state the RATIO they need (how many iterations between
@@ -89,18 +93,10 @@ func windowEntry(alID, viewID int) seadex.Entry {
 	}
 }
 
-// countWindowModes counts how many FetchEntries calls asked for each mode, so a
-// test can say "the reconcile fetched, the tick did not" without indexing into
-// the call log.
+// countWindowModes counts the full and the window fetches, so a test can say
+// "the reconcile fetched, the tick did not" without indexing into the call log.
 func countWindowModes(sea *fakeSeaDex) (full, window int) {
-	for _, mode := range sea.fetchModes() {
-		if mode == seadexapi.FetchWindow {
-			window++
-			continue
-		}
-		full++
-	}
-	return full, window
+	return sea.fullFetches, len(sea.windowSince)
 }
 
 // lastSummaryCounter reads one counter off the LAST "findings reported" line,
@@ -130,7 +126,7 @@ func lastSummaryCounter(t *testing.T, recorder *capture.Recorder, key string) (i
 // only a walk can populate and the notifier's finding set is empty until then;
 // the periodic reconcile is the backstop for what a window structurally cannot
 // see (a deletion, an in-place torrent edit, an outage longer than the window).
-// Counted through the SeaDex seam: a reconcile is exactly one FetchFull, a tick
+// Counted through the SeaDex seam: a reconcile is exactly one FetchEntries, a tick
 // exactly one CountWindow.
 func TestCycleDispatchesReconcileThenTicks(t *testing.T) {
 	logger, recorder := capture.New()
@@ -275,7 +271,7 @@ func TestReconcileCompleteIsNotEmittedByATick(t *testing.T) {
 		t.Fatalf("'reconcile complete' after the full pass = %d, want 1", n)
 	}
 
-	// A PRODUCTIVE tick: it fetches, advances and reports, and still must not
+	// A PRODUCTIVE tick: it fetches, runs the quick pass and reports, and still must not
 	// claim a reconcile happened.
 	if healthy := s.Cycle(t.Context()); !healthy {
 		t.Fatal("tick healthy=false, want true")
@@ -324,8 +320,10 @@ func TestTickEmptyWindowSkipsFetch(t *testing.T) {
 	if s.oversizeRun != 0 {
 		t.Errorf("oversizeRun = %d, want 0", s.oversizeRun)
 	}
-	if feed.advanceCalls != 0 {
-		t.Errorf("Advance calls = %d, want 0 (nothing changed)", feed.advanceCalls)
+	// A quiet tick still runs the quick pass over the held catalogue, so
+	// age-out and a mapping or order change apply on a quiet SeaDex stretch.
+	if got := feed.quickEntries; len(got) != 1 || !slices.Equal(got[0], []int{frierenAniListID}) {
+		t.Errorf("quick passes = %v, want one over the reconcile's catalogue [[%d]]", got, frierenAniListID)
 	}
 	if store.saves != savesAfterReconcile {
 		t.Errorf("saves = %d, want the reconcile's %d (an empty tick learned nothing to persist)",
@@ -357,7 +355,7 @@ func TestTickOversizeWindowSkipsFetchAndEscalates(t *testing.T) {
 		entries:       seadexFrierenEntry(),
 		windowEntries: []seadex.Entry{windowEntry(1001, 501)},
 		countFn: func(context.Context, time.Time) (int, error) {
-			return seadexapi.MaxWindowEntries, nil
+			return seadexapi.MaxWindowEntries + 1, nil
 		},
 	}
 	feed := &fakeFeed{}
@@ -398,25 +396,24 @@ func TestTickOversizeWindowSkipsFetchAndEscalates(t *testing.T) {
 	if _, window := countWindowModes(sea); window != 0 {
 		t.Errorf("window fetches = %d, want 0 (an oversized window defers to the reconcile, it does not fetch a prefix)", window)
 	}
-	if feed.advanceCalls != 0 {
-		t.Errorf("Advance calls = %d, want 0", feed.advanceCalls)
+	if feed.quickCalls != 0 {
+		t.Errorf("quick passes = %d, want 0", feed.quickCalls)
 	}
 }
 
-// TestTickOversizeBoundIsInclusive pins the boundary of the oversize test,
-// which is the one place an off-by-one silently changes behaviour: a window of
-// exactly MaxWindowEntries is still ONE request, but the count is what the
-// upstream reports for the FILTER, and the walk needs a short terminal chunk to
-// know it is done - so a window at the bound would take a second request. The
-// bound is therefore inclusive, and one below it fetches.
-func TestTickOversizeBoundIsInclusive(t *testing.T) {
+// TestTickOversizeBoundAdmitsOnePage pins the boundary of the oversize test,
+// the one place an off-by-one silently changes behaviour: a window the probe
+// counts at exactly MaxWindowEntries, one full page, is fetched, and one more
+// defers with its warning. That one response delivers a full page whole is
+// the client's (TestFetchWindowIsWholeOnlyWhenOneResponseDeliversIt).
+func TestTickOversizeBoundAdmitsOnePage(t *testing.T) {
 	tests := map[string]struct {
 		count      int
 		wantFetch  bool
 		wantWarned bool
 	}{
 		"one below the bound fetches": {seadexapi.MaxWindowEntries - 1, true, false},
-		"exactly the bound defers":    {seadexapi.MaxWindowEntries, false, true},
+		"exactly the bound fetches":   {seadexapi.MaxWindowEntries, true, false},
 		"above the bound defers":      {seadexapi.MaxWindowEntries + 1, false, true},
 	}
 	for name, tc := range tests {
@@ -484,14 +481,13 @@ func TestTickProductiveResetsTheOversizeRun(t *testing.T) {
 	}
 }
 
-// TestTickAdvancesTheFeedAndNeverRebuilds pins the feed dispatch in both
-// directions, because an inverted dispatch is silent. Rebuild REPLACES the search
-// curation index from its argument, so a Rebuild from a window shrinks it to the
-// window's handful and takes Prowlarr search down until the next full pass;
-// Advance never rewrites the index, so the must-not-Rebuild half is load-bearing.
-func TestTickAdvancesTheFeedAndNeverRebuilds(t *testing.T) {
+// TestTickRunsTheQuickPassOverTheMergedCatalogue pins the feed dispatch in
+// both directions, because an inverted dispatch is silent: a reconcile runs the
+// full pass over its fetch, and a tick runs the quick pass, never the full one,
+// over the reconcile's catalogue with the window merged in, in AniList id order.
+func TestTickRunsTheQuickPassOverTheMergedCatalogue(t *testing.T) {
 	logger := scoutTestLogger()
-	window := []seadex.Entry{windowEntry(1001, 501), windowEntry(1002, 502)}
+	window := []seadex.Entry{windowEntry(1002, 502), windowEntry(1001, 501)}
 	sea := &fakeSeaDex{entries: seadexFrierenEntry(), windowEntries: window}
 	feed := &fakeFeed{}
 	s, _ := newTickScout(logger, sea, feed, nil, 96)
@@ -499,38 +495,34 @@ func TestTickAdvancesTheFeedAndNeverRebuilds(t *testing.T) {
 	if healthy := s.Cycle(t.Context()); !healthy {
 		t.Fatal("reconcile healthy=false, want true")
 	}
-	if feed.calls != 1 {
-		t.Errorf("Rebuild calls after the reconcile = %d, want 1", feed.calls)
-	}
-	if feed.advanceCalls != 0 {
-		t.Errorf("Advance calls after the reconcile = %d, want 0 (a full pass rebuilds)", feed.advanceCalls)
+	if feed.calls != 1 || feed.quickCalls != 0 {
+		t.Errorf("after the reconcile: full passes %d, quick passes %d; want 1 and 0", feed.calls, feed.quickCalls)
 	}
 
 	if healthy := s.Cycle(t.Context()); !healthy {
 		t.Fatal("tick healthy=false, want true")
 	}
 	if feed.calls != 1 {
-		t.Errorf("Rebuild calls after the tick = %d, want the reconcile's 1 (a window must never rebuild the curation index)", feed.calls)
+		t.Errorf("full passes after the tick = %d, want the reconcile's 1 (a tick must never harvest)", feed.calls)
 	}
-	if feed.advanceCalls != 1 {
-		t.Errorf("Advance calls after the tick = %d, want 1", feed.advanceCalls)
-	}
-	if got := feed.advanceWindows; len(got) != 1 || len(got[0]) != 2 || got[0][0] != 1001 || got[0][1] != 1002 {
-		t.Errorf("Advance window = %v, want [[1001 1002]] (exactly the fetched window)", got)
+	want := []int{1001, 1002, frierenAniListID}
+	slices.Sort(want)
+	if got := feed.quickEntries; len(got) != 1 || !slices.Equal(got[0], want) {
+		t.Errorf("quick passes = %v, want one over %v (the catalogue with the window merged in)", got, want)
 	}
 }
 
-// TestTickFeedAdvanceFailureKeepsTheTickHealthy pins the feed's blast radius: it
-// is arr-independent and its own concern, so a failed Advance keeps the last
+// TestTickFeedPassFailureKeepsTheTickHealthy pins the feed's blast radius: it
+// is arr-independent and its own concern, so a failed quick pass keeps the last
 // good feed, warns, and leaves the tick healthy and still reporting - the same
 // contract rebuildFeed has on the full pass.
-func TestTickFeedAdvanceFailureKeepsTheTickHealthy(t *testing.T) {
+func TestTickFeedPassFailureKeepsTheTickHealthy(t *testing.T) {
 	logger, recorder := capture.New()
 	sea := &fakeSeaDex{
 		entries:       seadexFrierenEntry(),
 		windowEntries: []seadex.Entry{windowEntry(1001, 501)},
 	}
-	feed := &fakeFeed{advanceErr: errors.New("advance boom")}
+	feed := &fakeFeed{quickErr: errors.New("quick boom")}
 	s, _ := newTickScout(logger, sea, feed, nil, 96)
 
 	if healthy := s.Cycle(t.Context()); !healthy {
@@ -539,8 +531,8 @@ func TestTickFeedAdvanceFailureKeepsTheTickHealthy(t *testing.T) {
 	if healthy := s.Cycle(t.Context()); !healthy {
 		t.Fatal("tick healthy=false, want true (a feed failure must not fail the tick)")
 	}
-	if !recorder.Contains("indexer feed advance failed; keeping previous feed") {
-		t.Errorf("feed advance failure not warned; messages: %v", recorder.Messages())
+	if !recorder.Contains("indexer feed quick pass failed; keeping previous feed") {
+		t.Errorf("feed quick pass failure not warned; messages: %v", recorder.Messages())
 	}
 	if n := recorder.CountExact("tick complete"); n != 1 {
 		t.Errorf("'tick complete' count = %d, want 1 (the tick still finished its compare and report)", n)
@@ -848,8 +840,8 @@ func TestTickUpstreamFailuresAreHealthyAndReportNothing(t *testing.T) {
 			if carried, _ := lastSummaryCounter(t, recorder, "carried"); carried != 1 {
 				t.Errorf("carried = %d, want 1 (a re-statement compares nothing, so every row is carried)", carried)
 			}
-			if feed.advanceCalls != 0 {
-				t.Errorf("Advance calls = %d, want 0 (nothing was fetched)", feed.advanceCalls)
+			if feed.quickCalls != 0 {
+				t.Errorf("quick passes = %d, want 0 (nothing was fetched)", feed.quickCalls)
 			}
 			if s.oversizeRun != 0 {
 				t.Errorf("wedge counter = oversize %d, want 0 (it measures upstream state, not reachability)",
@@ -962,7 +954,7 @@ func TestEveryTickExitEmitsALineTheDeadmanCounts(t *testing.T) {
 				return &fakeSeaDex{
 					entries: seadexFrierenEntry(),
 					countFn: func(context.Context, time.Time) (int, error) {
-						return seadexapi.MaxWindowEntries, nil
+						return seadexapi.MaxWindowEntries + 1, nil
 					},
 				}
 			},
@@ -1324,6 +1316,38 @@ func TestTickWithAnUnusableMapSkipsComparisonAndKeepsEveryRow(t *testing.T) {
 	}
 }
 
+// TestAQuietTickWithAnUnusableMapReStatesTheFindingsOnce: a tick whose probe
+// says nothing changed, over a held catalogue, with no usable mapping index,
+// re-states the finding set once, at its degraded exit, and logs the degraded
+// line; a re-statement before the mapping load would emit the set twice.
+func TestAQuietTickWithAnUnusableMapReStatesTheFindingsOnce(t *testing.T) {
+	logger, recorder := capture.New()
+	sea := &fakeSeaDex{
+		entries: seadexFrierenEntry(),
+		countFn: func(context.Context, time.Time) (int, error) { return 0, nil },
+	}
+	feed := &fakeFeed{}
+	deps, _ := tickDeps(logger, sea, feed, nil, 96)
+	deps.Mapping = &rejectingAfterFirstMapping{}
+	s := New(deps)
+	if healthy := s.Cycle(t.Context()); !healthy {
+		t.Fatal("reconcile healthy=false, want true")
+	}
+	before := recorder.CountExact("findings reported")
+	if healthy := s.Cycle(t.Context()); !healthy {
+		t.Fatal("tick healthy=false, want true")
+	}
+	if reasons := tickDegradedReasons(recorder); len(reasons) != 1 || reasons[0] != "mapping-unusable" {
+		t.Fatalf("tick degraded reasons = %v, want [mapping-unusable] (the fixture's premise)", reasons)
+	}
+	if n := recorder.CountExact("findings reported") - before; n != 1 {
+		t.Errorf("'findings reported' lines from the quiet tick = %d, want 1", n)
+	}
+	if feed.quickCalls != 0 {
+		t.Errorf("quick passes = %d, want 0 with no usable mapping", feed.quickCalls)
+	}
+}
+
 // unchangedReleaseMapping is a mapping loader that behaves like the REAL one on an
 // unchanged release: same records, same tag, fresh FetchedAt (mapping.go's
 // reuseCachedRecords does exactly this). The default fake returns prev untouched,
@@ -1365,7 +1389,7 @@ func TestProductiveTickSkipsTheStateWriteWhenNothingChanged(t *testing.T) {
 	}{
 		// The default fake hands back the cached records unchanged, which is what
 		// an unchanged release looks like to the scout, and the window entry needs no AniList
-		// lookup - so this tick fetches, advances and reports while learning
+		// lookup - so this tick fetches, runs the quick pass and reports while learning
 		// nothing persistable.
 		"an unchanged release and no renewal writes nothing": {unchangedReleaseMapping{}, false},
 		"an accepted mapping refresh still writes":           {&refreshingMapping{}, true},

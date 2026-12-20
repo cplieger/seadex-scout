@@ -2,6 +2,8 @@ package indexer
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,6 +22,14 @@ type journalItem struct {
 	Key       string    `json:"Key,omitempty"`
 	item
 	AniListID int `json:"AniListID,omitempty"`
+	// TitlePolicy is the title policy version (titlePolicyVersion) whose checks
+	// approved the item's titles on the last pass that rendered it (a
+	// de-curated item keeps its last render's stamp), 0 when they did not: an
+	// item an older build wrote, or one a pass withheld (settleItem,
+	// withholdUnrenderable). The reader serves only an item stamped with the
+	// current version (approvedItems); the writer keeps the others for their
+	// GUID and FirstSeen until a render approves them again or they age out.
+	TitlePolicy int `json:"TitlePolicy,omitempty"`
 	// NonFilm is whether the entry whose title the item carries is not a film,
 	// the one case the original reaches Sonarr (twinsFor). A stored item without
 	// it reads as a film's title.
@@ -43,24 +53,19 @@ type curatedRef struct {
 	torrent *seadex.Torrent
 }
 
-// journalPass owns one pass's journal-scoped collaborators: the curation EVIDENCE this
-// pass holds (see curationEvidence - a catalogue pass and a windowed pass hold
-// different types, so the windowed one cannot be handed a catalogue-wide warned set),
-// the loaded publication log, this pass's own publications, the entry-info lookup, the
-// transition counters, and the pass clock.
+// journalPass owns one pass's journal-scoped collaborators: the curation evidence
+// this pass holds, the loaded publication log, this pass's own publications, the
+// entry-info lookup, the transition counters, and the pass clock.
 type journalPass struct {
 	w         *FeedWriter
-	ev        curationEvidence
+	ev        *passEvidence
+	check     *titleCheck
 	published map[string]bool
 	publish   map[string]bool
-	// prior is the ownership fact the PREVIOUS snapshot holds (feedState.owners): the
-	// only record of the votes of the owners this pass did NOT evaluate.
-	prior map[string][]ownedRelease
-	// evaluated memoizes the ownerKey set this pass evaluated, so a vote the pass
-	// has already replaced is never carried on top of its own fresh evidence.
-	// Built on first use by evaluatedOwners; one pass runs on one goroutine.
-	evaluated map[string]bool
-	infoFor   EntryInfoFunc
+	// counted is every key whose first listing this pass rendered, so a key
+	// two entries list is rendered and counted once (journalIfNew).
+	counted map[string]bool
+	infoFor EntryInfoFunc
 	// nonAired is the pass's FeedInfo.nonAiredOrder, never nil.
 	nonAired func(tvdbID int) bool
 	js       *journalStats
@@ -145,9 +150,7 @@ func indexCurated(entries []seadex.Entry) map[string][]curatedRef {
 // indexCuratedByHash indexes the same occurrences by their BARE info hash, the
 // second identity signal a curated release can carry. It exists because the
 // key-grouped index above skips a holder that carries no tracker key at all, and
-// the RSS folds must see the same owner set the search projection folds over -
-// otherwise a reconcile and a tick disagree about the item, and the rendered
-// marker, categories and tvdb id oscillate between pass kinds.
+// the RSS folds must see the same owner set the search projection folds over.
 func indexCuratedByHash(entries []seadex.Entry) map[string][]curatedRef {
 	byHash := make(map[string][]curatedRef)
 	for i := range entries {
@@ -207,17 +210,71 @@ func (v tvdbVote) resolve() int {
 	return v.id
 }
 
-// renderedItem is one journal render plus the two facts the persisted item cannot
-// carry: the three-state tvdb-id vote, collapsed by the caller once every holder
-// has been seen, and whether an AnimeBytes occurrence was skipped for want of a
-// passkey. The vote is deliberately NOT a field on journalItem - an unexported
+// renderOutcome is a render's one decision about a release
+// (renderJournalItem). The new-release path counts each one it cannot
+// publish (journalStats.unpublished), and the carry path acts on it
+// (refreshCarriedItem, withholdUnrenderable).
+type renderOutcome uint8
+
+const (
+	// renderUnresolvable: no occurrence renders, for want of a link, a title,
+	// or a field within the persisted cap.
+	renderUnresolvable renderOutcome = iota
+	// renderNoPasskey: an AnimeBytes release with no passkey to build its
+	// link (journalLink).
+	renderNoPasskey
+	// renderHeld: a title was refused (titleCheck.rssTitle), and no occurrence
+	// whose title was approved failed the cap.
+	renderHeld
+	// renderDeferred: the chosen occurrence's title check or the twin vote did
+	// not finish; the item is the chosen occurrence's render.
+	renderDeferred
+	// renderServed: the chosen occurrence's title and twin are decided and
+	// every field it stores fits.
+	renderServed
+)
+
+// renderedItem is this pass's projection of one release (renderJournalItem),
+// which settleItem makes the journal item of: outcome is the render's
+// decision; for a served or deferred one, item is the chosen occurrence's
+// render, with its title and twin when approved, title that title check's
+// outcome, and vote the holders' tvdb-id vote, collapsed once every holder
+// has been seen. The vote is not a journalItem field: an unexported
 // accumulator on a persisted item would make a carried-verbatim item and a
 // re-rendered one compare unequal over state the wire does not carry.
 type renderedItem struct {
-	twin      twinVote
-	item      journalItem
-	vote      tvdbVote
-	noPasskey bool
+	item    journalItem
+	vote    tvdbVote
+	title   titleOutcome
+	outcome renderOutcome
+}
+
+// renderMisses is what a render met on the occurrences it could not use.
+type renderMisses struct {
+	// tooLong: an occurrence whose title was approved has a field over the
+	// persisted cap: its title, or its twin's GUID.
+	tooLong bool
+	// refused: an occurrence's title was refused.
+	refused bool
+	// linkless: an AnimeBytes occurrence had no passkey to build its link.
+	linkless bool
+}
+
+// outcome is the decision of a render no occurrence of which rendered, by
+// one precedence rule: an approved occurrence over the cap makes the release
+// unresolvable whatever its siblings' titles, since its title would have
+// served it; else a refused title holds it; else a missing passkey is the
+// reason; else nothing renders.
+func (m renderMisses) outcome() renderOutcome {
+	switch {
+	case m.tooLong:
+		return renderUnresolvable
+	case m.refused:
+		return renderHeld
+	case m.linkless:
+		return renderNoPasskey
+	}
+	return renderUnresolvable
 }
 
 // scopeOfKey returns the tracker scope a journal key belongs to (the prefix of
@@ -238,21 +295,18 @@ func journalIdentityMatches(it *journalItem) bool {
 	return it.Key != "" && trackerKeyFromURL(it.GUID) == it.Key
 }
 
-// renderJournalItem materializes the journal item for key from its current curated
-// occurrences: synthesis from the first RENDERABLE occurrence in ascending AniList-ID
-// order, then best-wins on the marker and category union across all of them (a torrent
-// attached to several entries must not render conflicting duplicates).
-func (w *FeedWriter) renderJournalItem(key string, refs []curatedRef, hashRefs hashLookup, infoFor EntryInfoFunc) (rendered renderedItem, ok bool) {
-	// Deterministic synthesis order: a torrent attached to several entries
-	// must render the same item regardless of catalogue order (marker and
-	// categories are already order-independent folds below).
+// renderJournalItem projects the journal item for key from its current
+// curated occurrences, tried in the order below: it renders the first whose
+// fields fit (occurrenceItem) and whose title rssTitle gives within the cap,
+// takes the twin vote there, and tries the next when the twin's GUID does not
+// fit. It stops deferred at an occurrence whose title check did not finish,
+// or when the twin vote settles unfinished (renderTwin.stamp). stored
+// is the carried item this render refreshes, nil for a new release: its
+// GUID, while it still proves the key, is the one kept.
+func (w *FeedWriter) renderJournalItem(c *titleCheck, key string, refs []curatedRef, hashRefs hashLookup, infoFor EntryInfoFunc, stored *journalItem) renderedItem {
+	// Two occurrences of one key can share an AniList id (a duplicated trs
+	// relation row); catalogue order breaks a tie on every key below.
 	ordered := slices.Clone(refs)
-	// The order must be TOTAL, not just AniList-ascending: two occurrences of one
-	// journal key can share an AniList id (a duplicated trs relation row on one record
-	// - NOT two catalogue records sharing an alID, which
-	// seadexapi.validatePageIdentities refuses outright at either scope), and a stable
-	// sort then leaves catalogue order deciding which one is synthesized - the exact
-	// dependency this sort exists to remove.
 	slices.SortStableFunc(ordered, func(a, b curatedRef) int {
 		return cmp.Or(
 			cmp.Compare(a.entry.AniListID, b.entry.AniListID),
@@ -266,57 +320,125 @@ func (w *FeedWriter) renderJournalItem(key string, refs []curatedRef, hashRefs h
 			cmp.Compare(payload.TotalSize(a.torrent.Files), payload.TotalSize(b.torrent.Files)),
 		)
 	})
+	id := identityOf(key, refs, hashRefs)
+	var twin renderTwin
+	var misses renderMisses
 	for _, occ := range ordered {
-		dl, resolved, linkless := w.journalLink(occ.torrent)
+		info := infoFor.ref(occ.entry.AniListID)
+		it, vote, linkless, ok := w.occurrenceItem(occ, info, key, &id, infoFor, stored)
 		if linkless {
 			// Not journaled for want of a grabbable link (AnimeBytes, no
 			// passkey): report it so the caller can nudge the operator. Nothing
 			// is published, so the release journals as new once the passkey
 			// arrives (see journalLink).
-			rendered.noPasskey = true
+			misses.linkless = true
 		}
-		if !resolved {
+		if !ok {
 			continue
 		}
-		info := infoFor.ref(occ.entry.AniListID)
-		it := journalItem{
-			Title:                synthesizeTitle(occ.torrent, info),
-			GUID:                 classify.PublishURL(occ.torrent),
-			InfoURL:              entryURL(occ.entry.AniListID),
-			DownloadURL:          dl,
-			InfoHash:             validInfoHash(occ.torrent.InfoHash),
-			DownloadVolumeFactor: dvfAlt,
-			Size:                 payload.TotalSize(occ.torrent.Files),
-			Key:                  key,
-			AniListID:            occ.entry.AniListID,
-			NonFilm:              info.Kind != KindMovie,
-		}
-		if it.Title == "" {
-			// No episode files and no release group on this occurrence: an
-			// arr cannot parse or match a title-less item, so try the next
-			// occurrence (counted as unresolvable only when all fail).
+		title, o := c.rssTitle(occ.torrent, info)
+		switch o {
+		case titleRefused:
+			misses.refused = true
 			continue
+		case titleDeferred:
+			return renderedItem{item: it, vote: vote, title: o, outcome: renderDeferred}
 		}
-		if !journalIdentityMatches(&it) {
-			// Creation-time enforcement of the journal's GUID-to-Key invariant (the
-			// carry gates and the reader's rebuild already enforce it): an occurrence
-			// whose page URL is unpublishable (the publisher dropped it - e.g. a
-			// bad-port-bearing URL that still passes trackerKey) would journal an item
-			// every reader load then drops as undecodable.
-			continue
-		}
-		rendered.vote, rendered.twin = foldRefs(&it, refs, hashRefs, infoFor)
+		it.Title = title
 		if !validPersistedItem(&it) {
-			// An oversized external value (a SeaDex filename synthesized into the
-			// title, an over-long URL) is unservable: renderFeed's XML escaping could
-			// amplify it well past the container memory budget (see
-			// maxPersistedFieldBytes).
+			misses.tooLong = true
 			continue
 		}
-		rendered.item = it
-		return rendered, true
+		twinO := twin.stamp(&it, c, id.holders, infoFor)
+		if !validPersistedItem(&it) {
+			// The twin's GUID, which is longer than its original's.
+			misses.tooLong = true
+			continue
+		}
+		outcome := renderServed
+		if twinO == titleDeferred {
+			outcome = renderDeferred
+		}
+		return renderedItem{item: it, vote: vote, title: o, outcome: outcome}
 	}
-	return rendered, false
+	return renderedItem{outcome: misses.outcome()}
+}
+
+// occurrenceItem is occ's journal item, under its entry's info, before its
+// title is read: its link, its identity, the GUID it keeps (keptGUID), the
+// holders' folds and their tvdb-id vote. ok holds only when these fields fit
+// the persisted cap and the render can use occ, so its own title is never
+// read otherwise (it can still be a holder a sibling's twin vote reads);
+// linkless reports a resolvable AnimeBytes listing whose passkey is unusable
+// (journalLink).
+func (w *FeedWriter) occurrenceItem(occ curatedRef, info *EntryInfo, key string, id *itemIdentity, infoFor EntryInfoFunc, stored *journalItem) (it journalItem, vote tvdbVote, linkless, ok bool) {
+	dl, resolved, linkless := w.journalLink(occ.torrent)
+	if !resolved {
+		return it, vote, linkless, false
+	}
+	if synthesizeTitle(occ.torrent, info) == "" {
+		return it, vote, false, false
+	}
+	it = journalItem{
+		GUID:                 classify.PublishURL(occ.torrent),
+		InfoURL:              entryURL(occ.entry.AniListID),
+		DownloadURL:          dl,
+		InfoHash:             validInfoHash(occ.torrent.InfoHash),
+		DownloadVolumeFactor: dvfAlt,
+		Size:                 payload.TotalSize(occ.torrent.Files),
+		Key:                  key,
+		AniListID:            occ.entry.AniListID,
+		TitlePolicy:          titlePolicyVersion,
+		NonFilm:              info.Kind != KindMovie,
+	}
+	if !journalIdentityMatches(&it) {
+		// The GUID-to-Key invariant at creation: an occurrence whose page URL is
+		// unpublishable (a bad-port-bearing URL that still passes trackerKey)
+		// would journal an item every reader load drops as undecodable.
+		return journalItem{}, vote, false, false
+	}
+	it.GUID = keptGUID(stored, it.GUID)
+	vote = foldHolders(&it, id, infoFor)
+	// An oversized external value is unservable: renderFeed's XML escaping
+	// could amplify it well past the container memory budget (see
+	// maxPersistedFieldBytes).
+	ok = validPersistedItem(&it)
+	return it, vote, false, ok
+}
+
+// keptGUID is the GUID a render keeps: a carried item's stored one while it
+// still proves the key, else the occurrence's own. GUID is journal identity,
+// not refreshable presentation: the arrs dedupe RSS releases by GUID, so a
+// SeaDex URL-text change on the same tracker identity (a query param
+// appended, scheme/casing normalized) must never mint a new GUID and
+// re-trigger a grab for an already-journaled torrent.
+func keptGUID(stored *journalItem, fresh string) string {
+	if stored != nil && journalIdentityMatches(stored) {
+		return stored.GUID
+	}
+	return fresh
+}
+
+// renderTwin is one render's twin vote over every holder. The holders do not
+// depend on the occurrence, so the vote is taken once, at the first
+// occurrence whose title rssTitle gave and that fits the cap.
+type renderTwin struct {
+	vote  titleVote
+	taken bool
+}
+
+// stamp gives it, whose title fits, the twin the vote names when the
+// vote finished (item.setTwin), and returns the vote's outcome; the render
+// then holds the twin's fields to the persisted cap with every other field.
+func (t *renderTwin) stamp(it *journalItem, c *titleCheck, holders []curatedRef, infoFor EntryInfoFunc) titleOutcome {
+	if !t.taken {
+		t.vote, t.taken = twinVote(c, holders, infoFor), true
+	}
+	name, o := t.vote.settle()
+	if o == titleOK {
+		it.setTwin(name)
+	}
+	return o
 }
 
 // journalLink resolves the download link for one journal render, splitting the
@@ -341,24 +463,19 @@ func (w *FeedWriter) journalLink(t *seadex.Torrent) (dl string, ok, linkless boo
 // caller has no hash index (the folds then see the key occurrences alone).
 type hashLookup func(hash string) []curatedRef
 
-// foldRefs applies the order-independent folds across every HOLDER of this
-// torrent's identity: best-wins on the download-volume-factor marker, the
-// category union, and the two votes it returns for the caller to collapse once
-// every holder has been seen - the tvdb id and the Sonarr item title.
-//
-// All of them see the union of the KEY's occurrences and those sharing only its
-// bare HASH. Without it each fold oscillates between pass kinds, since a
-// reconcile's evidence is key-grouped while a tick adds hash-or-key priors.
-func foldRefs(it *journalItem, refs []curatedRef, hashRefs hashLookup, infoFor EntryInfoFunc) (tvdbVote, twinVote) {
+// foldHolders applies the read-free, order-independent folds across every
+// HOLDER of this torrent's identity (holdersOf: the KEY's occurrences and
+// those sharing only a HASH it carries): best-wins on the
+// download-volume-factor marker, the category union, and the tvdb id vote it
+// returns for the caller to collapse once every holder has been seen.
+func foldHolders(it *journalItem, id *itemIdentity, infoFor EntryInfoFunc) tvdbVote {
 	var vote tvdbVote
-	var twin twinVote
-	for _, ref := range holdersOf(it, refs, hashRefs) {
+	for _, ref := range id.holders {
 		if ref.torrent.IsBest {
 			it.DownloadVolumeFactor = dvfBest
 		}
 		info := infoFor(ref.entry.AniListID)
 		vote.add(info.TvdbID)
-		twin.add(twinTitle(ref.torrent, &info))
 		foldHolderCategories(it, &info)
 	}
 	// The union above appends in catalogue order, which is the one input
@@ -366,40 +483,102 @@ func foldRefs(it *journalItem, refs []curatedRef, hashRefs hashLookup, infoFor E
 	// torrent attached to both a movie and a series entry persists and serves its
 	// categories in whichever order PocketBase returned the relation in.
 	slices.Sort(it.Categories)
-	return vote, twin
+	return vote
 }
 
+// twinVote is the holders' vote on the Sonarr item title, for
+// renderTwin.stamp. It looks for a read-free veto before any reader call,
+// building each holder's candidate (twinCandidate): it stops at a holder
+// with none or with one not ready for the wire, or at a second different
+// title. Then each candidate's check (verdict) votes: a refusal vetoes,
+// even after a check that did not finish left the vote unresolved.
+func twinVote(c *titleCheck, holders []curatedRef, infoFor EntryInfoFunc) titleVote {
+	var twin titleVote
+	checks := make([]candidate, 0, len(holders))
+	for _, ref := range holders {
+		info := infoFor(ref.entry.AniListID)
+		cand, _, _, _ := twinCandidate(ref.torrent, &info)
+		twin.addCandidate(&cand)
+		if twin.vetoed() {
+			return twin
+		}
+		checks = append(checks, cand)
+	}
+	for _, cand := range checks {
+		switch cand.verdict(c) {
+		case titleRefused:
+			twin.add("")
+			return twin
+		case titleDeferred:
+			twin.addUndecided(cand.title)
+		}
+	}
+	return twin
+}
+
+// foldHolderCategories adds one holder's categories (categoriesFor) to it. An
+// item under a film's title is listed under Movies alone, whoever else holds
+// it: Sonarr is offered a film only as its twin.
 func foldHolderCategories(it *journalItem, info *EntryInfo) {
-	for _, c := range categoriesFor(info.Kind == KindMovie) {
+	for _, c := range categoriesFor(it.filmTitled(info)) {
 		if !slices.Contains(it.Categories, c) {
 			it.Categories = append(it.Categories, c)
 		}
 	}
 }
 
-// stampTwin collapses the Sonarr item vote onto the item, once, after every holder
-// - the pass's own and the carried unevaluated owners - has been seen, and after
-// the item's GUID is final (the twin GUID derives from it).
-func stampTwin(it *journalItem, twin twinVote) {
-	if title := twin.resolve(); title != "" {
-		it.SonarrTitle = title
-		it.SonarrGUID = twinGUID(it.GUID)
-	}
+// filmTitled reports whether it carries a film's title, by its stored NonFilm
+// or by info. With any holder's info the item is listed under Movies
+// (foldHolderCategories); with the info of its own entry no harvest edit
+// writes a placement into it (journalPass.census).
+func (it *journalItem) filmTitled(info *EntryInfo) bool {
+	return info.Kind == KindMovie || !it.NonFilm
 }
 
-// holdersOf returns the item's whole holder set: the occurrences the pass grouped
-// under its journal KEY, plus the ones that share only its bare info HASH.
-func holdersOf(it *journalItem, refs []curatedRef, hashRefs hashLookup) []curatedRef {
-	if hashRefs == nil || it.InfoHash == "" {
+// itemIdentity is a journal item's identity at one pass: the distinct valid
+// info hashes its key's current occurrences carry, and its holders, the key's
+// occurrences and every other occurrence carrying one of those hashes
+// (holdersOf), the evidence every fold reads.
+type itemIdentity struct {
+	hashes  []string
+	holders []curatedRef
+}
+
+// identityOf is the identity of the item for key whose current occurrences
+// are refs.
+func identityOf(key string, refs []curatedRef, hashRefs hashLookup) itemIdentity {
+	hashes := currentHashes(refs)
+	return itemIdentity{hashes: hashes, holders: holdersOf(key, refs, hashes, hashRefs)}
+}
+
+// currentHashes is the sorted distinct valid info hashes refs carry.
+func currentHashes(refs []curatedRef) []string {
+	var hashes []string
+	for _, ref := range refs {
+		if h := validInfoHash(ref.torrent.InfoHash); h != "" && !slices.Contains(hashes, h) {
+			hashes = append(hashes, h)
+		}
+	}
+	slices.Sort(hashes)
+	return hashes
+}
+
+// holdersOf returns the holders of one journal identity a pass holds: the
+// occurrences grouped under its key, plus every other occurrence carrying one
+// of its hashes (one SeaDex record can redact the hash another carries).
+func holdersOf(key string, refs []curatedRef, hashes []string, hashRefs hashLookup) []curatedRef {
+	if hashRefs == nil {
 		return refs
 	}
 	var extra []curatedRef
-	for _, ref := range hashRefs(it.InfoHash) {
-		if journalKey(ref.torrent) == it.Key {
-			// Already one of the key occurrences above.
-			continue
+	for _, h := range hashes {
+		for _, ref := range hashRefs(h) {
+			if journalKey(ref.torrent) == key {
+				// Already one of the key occurrences above.
+				continue
+			}
+			extra = append(extra, ref)
 		}
-		extra = append(extra, ref)
 	}
 	if len(extra) == 0 {
 		return refs
@@ -425,23 +604,39 @@ type journalStats struct {
 	rebased            int
 	unresolvable       int
 	abSkippedNoPasskey int
+	// held counts the new releases left unpublished, and unseen, because no
+	// title for them reads as built: a later rebuild that builds one publishes
+	// the release then.
+	held int
+	// deferred counts the new releases left unpublished, and unseen, because
+	// their title check or twin vote did not finish: a later pass that
+	// finishes them decides them.
+	deferred int
+	// readsSkipped and readsInterrupted are the pass's reader calls its read
+	// budgets left unmade and those the reader's time budget or the context
+	// cut (titleCheck).
+	readsSkipped, readsInterrupted int
 	// storedDecurated counts the items kept on their stored render because the
-	// torrent has left SeaDex's curation set - the state this app's runbook
-	// calls an expected steady state for up to feedJournalMaxAge, and the one
-	// number an operator diagnosing "the feed lists it, the site does not" needs.
+	// torrent has left SeaDex's curation set, each served only if the last
+	// pass that rendered it approved it (its stamp) - the state this app's
+	// runbook calls an expected steady state for up to feedJournalMaxAge, and
+	// the one number an operator diagnosing "the feed lists it, the site does
+	// not" needs.
 	storedDecurated int
-	// storedUnrenderable counts the items kept on their stored render while
-	// STILL curated, because every current occurrence failed to render. It is the
-	// carry-path twin of unresolvable: without it a systematic upstream data
-	// change freezes every carried render with no signal above Debug.
+	// storedUnrenderable counts the STILL curated items withheld because no
+	// current occurrence renders (an AnimeBytes one for want of a passkey
+	// included); one whose every title is refused is not counted here. It is
+	// the carry-path twin of unresolvable: without it a systematic upstream
+	// data change withholds every carried item with no signal above Debug.
 	storedUnrenderable int
 }
 
 // carryItem re-renders or prunes one carried journal item, updating js, and
 // reports whether it survives into the rebuilt journal: the top-down
 // dispatcher over the cohesive carry phases - validation/clock/expiry
-// (prepareCarriedItem), the warned retraction, and the carry policy
-// (refreshCarriedItem / carryStoredItem / carryUnevaluatedItem).
+// (prepareCarriedItem), the warned retraction, then a fresh render of a
+// still-curated item (refreshCarriedItem) or the stored render of a de-curated
+// one (carryStoredItem).
 func (p *journalPass) carryItem(it *journalItem, scope string) (journalItem, bool) {
 	if !p.prepareCarriedItem(it) {
 		return journalItem{}, false
@@ -457,40 +652,25 @@ func (p *journalPass) carryItem(it *journalItem, scope string) (journalItem, boo
 		p.js.dropped++
 		return journalItem{}, false
 	}
-	if p.ev.retracts(it) {
+	if p.ev.warned.retracts(it) {
 		p.js.warned++
 		return journalItem{}, false
 	}
-	switch policy, refs := p.ev.carryPolicy(it.Key); policy {
-	case carryRefreshed:
+	if refs, curated := p.ev.cur[it.Key]; curated {
 		return p.refreshCarriedItem(it, refs)
-	case carryDeCurated:
-		kept, keptOK := p.carryStoredItem(it)
-		if keptOK {
-			p.js.storedDecurated++
-		}
-		return kept, keptOK
-	default:
-		return carryUnevaluatedItem(it)
 	}
-}
-
-// carryUnevaluatedItem is the WINDOW's arm, and its ONLY arm: this pass holds no
-// evidence it may act on for this item, so the stored item is carried VERBATIM -
-// no de-curation verdict, no re-render, and deliberately no GUID gate.
-func carryUnevaluatedItem(it *journalItem) (journalItem, bool) {
-	return *it, true
+	kept, keptOK := p.carryStoredItem(it)
+	if keptOK {
+		p.js.storedDecurated++
+	}
+	return kept, keptOK
 }
 
 // prepareCarriedItem applies carryItem's clock-correction and expiry phase,
 // reporting whether the item is still carryable: a future FirstSeen is rebased,
 // and an item older than feedJournalMaxAge is pruned.
 func (p *journalPass) prepareCarriedItem(it *journalItem) bool {
-	// The persisted InfoHash this phase hands to warnedSet.retracts is already
-	// canonical: decodeSnapshot runs normalizeSnapshotItems (validInfoHash) on both
-	// feeds for BOTH consumers before loadPrevious returns them, which is where that
-	// invariant is documented and pinned
-	// (TestRebuildCanonicalizesStoredHashBeforeWarningRetraction).
+	// normalizeSnapshotItems owns the canonical InfoHash warnedSet.retracts reads.
 
 	// A FirstSeen ahead of the wall clock (a clock rollback, or a snapshot
 	// restored from a future-skewed host) would make the max-age check below
@@ -531,31 +711,34 @@ func rebaseFutureFeed(feed []journalItem, now time.Time) int {
 	return rebased
 }
 
-// carryStoredItem applies carryItem's DE-CURATED carry policy: an item whose
-// torrent has left the curation set - which only a CATALOGUE pass can establish
-// - keeps its stored render, subject to the GUID-identity gate and to
-// applyStoredOrder.
+// carryStoredItem applies carryItem's DE-CURATED carry: an item whose torrent
+// has left the curation set keeps its stored render, subject to the
+// GUID-identity gate (storedIdentityHolds) and to applyStoredOrder.
 func (p *journalPass) carryStoredItem(it *journalItem) (journalItem, bool) {
-	// The journal's GUID-to-Key invariant, applied by the one arm that has both the
-	// standing to refuse and no fresh render to self-heal from: a stored GUID that no
-	// longer proves this item's journal identity (a cross-key, foreign-host, or empty
-	// GUID from a hand-edited snapshot) must not be carried, because reload derives the
-	// SERVED download link from that GUID, so a cross-key GUID would plant a fetch
-	// target for a different torrent id on the same tracker for the item's whole
-	// journal window.
-	if !journalIdentityMatches(it) {
-		p.w.log.Debug("indexer journal item refused: stored GUID no longer proves its journal identity",
-			"key", it.Key, "cause", "guid-identity")
-		p.js.dropped++
+	if !p.storedIdentityHolds(it) {
 		return journalItem{}, false
 	}
 	return p.applyStoredOrder(it)
 }
 
-// applyStoredOrder judges a stored render under a non-aired order: that of the
-// series the current EntryInfo of the entry whose title it carries names, or
-// that of the series its stored TvdbID names, since the entry's mapping may
-// have moved since the render. Every holder twins identically (twinVote), so
+// storedIdentityHolds is the GUID-to-Key gate of an arm with no fresh render
+// to self-heal from: reload derives the served download link from the stored
+// GUID, and a cross-key one would fetch another torrent for the item's whole
+// journal window. It counts a refused item dropped.
+func (p *journalPass) storedIdentityHolds(it *journalItem) bool {
+	if journalIdentityMatches(it) {
+		return true
+	}
+	p.w.log.Debug("indexer journal item refused: stored GUID no longer proves its journal identity",
+		"key", it.Key, "cause", "guid-identity")
+	p.js.dropped++
+	return false
+}
+
+// applyStoredOrder judges a de-curated render under a non-aired order: that of
+// the series the current EntryInfo of the entry whose title it carries names,
+// or that of the series its stored TvdbID names, since the entry's mapping may
+// have moved since the render. Every holder twins identically (titleVote), so
 // that series is the twin's too. The twin goes; so does an item whose title is
 // not a film's by its stored NonFilm or the entry's current KindSeries, since
 // the title may hold a TheTVDB season and cannot be re-rendered. KindUnknown
@@ -572,50 +755,72 @@ func (p *journalPass) applyStoredOrder(it *journalItem) (journalItem, bool) {
 		return journalItem{}, false
 	}
 	kept := *it
-	kept.SonarrTitle, kept.SonarrGUID = "", ""
+	kept.setTwin("")
 	return kept, true
 }
 
-// refreshCarriedItem applies carryItem's still-curated carry policy: a fresh
-// render from current data with the item's FirstSeen (and, when identity
-// still holds, its GUID) preserved. When the fresh render fails - for either
-// reason - the item keeps its STORED render (carryStoredItem) rather than being
-// dropped, since the never-pruned publication log makes a drop permanent.
+// refreshCarriedItem applies carryItem's still-curated carry policy: this
+// pass's render of the item (settleItem), with its FirstSeen and, when
+// identity still holds, its GUID. An item no occurrence renders is withheld
+// (withholdUnrenderable).
 func (p *journalPass) refreshCarriedItem(it *journalItem, refs []curatedRef) (journalItem, bool) {
-	rendered, ok := p.w.renderJournalItem(it.Key, refs, p.ev.hashRefs, p.infoFor)
-	if !ok {
-		if !rendered.noPasskey {
-			// The fresh render failed for an upstream DATA reason on every occurrence
-			// (a title that no longer synthesizes, an unpublishable page URL, an
-			// over-limit field).
-			p.w.log.Debug("indexer journal item kept on its stored render: still curated but no longer renderable",
-				"key", it.Key, "cause", "render-unresolvable")
-		}
-		// Both failure reasons take the same stance: keep the stored render, subject
-		// to carryStoredItem's gates.
-		kept, keptOK := p.carryStoredItem(it)
-		if keptOK {
-			p.js.storedUnrenderable++
-		}
-		return kept, keptOK
+	rendered := p.w.renderJournalItem(p.check, it.Key, refs, p.ev.hashRefs, p.infoFor, it)
+	switch rendered.outcome {
+	case renderServed, renderDeferred:
+		return p.settleItem(&rendered, it), true
 	}
-	fresh := rendered.item
-	// The votes are collapsed HERE, once, after every holder the render folded has
-	// been seen. A refresh is authorized only by a catalogue pass, which holds every
-	// occurrence of the key, so there are no unevaluated owners left to carry.
-	fresh.TvdbID = rendered.vote.resolve()
-	fresh.FirstSeen = it.FirstSeen
-	fresh.PubDate = it.FirstSeen
-	// GUID is journal identity, not refreshable presentation: the arrs dedupe RSS
-	// releases by GUID, so a SeaDex URL-text change on the same tracker identity (a
-	// query param appended, scheme/casing normalized) must never mint a new GUID and
-	// re-trigger a grab for an already-journaled torrent.
-	if journalIdentityMatches(it) {
-		fresh.GUID = it.GUID
+	return p.withholdUnrenderable(it, rendered.outcome)
+}
+
+// withholdUnrenderable keeps a still-curated item no current occurrence
+// renders, subject only to the GUID gate (storedIdentityHolds), rather than
+// dropping it, since the never-pruned publication log makes a drop permanent.
+// It is withheld from the wire: its stored title, twin, tvdb id and marker
+// rest on evidence this pass does not hold, so no order rule applies to it
+// (applyStoredOrder's drop would lose it for good). A render that approves it
+// serves it again. outcome is the render's: a held item is counted only in
+// journal_withheld (withheldItems), the others in storedUnrenderable too.
+func (p *journalPass) withholdUnrenderable(it *journalItem, outcome renderOutcome) (journalItem, bool) {
+	if !p.storedIdentityHolds(it) {
+		return journalItem{}, false
 	}
-	// After the GUID is final: the twin GUID derives from it.
-	stampTwin(&fresh, rendered.twin)
-	return fresh, true
+	kept := *it
+	kept.TitlePolicy = 0
+	switch outcome {
+	case renderHeld:
+		p.w.log.Debug("indexer journal item withheld: no title for it reads as built",
+			"key", it.Key, "cause", "render-held")
+	case renderNoPasskey:
+		p.js.storedUnrenderable++
+	default:
+		p.w.log.Debug("indexer journal item withheld: still curated but no longer renderable",
+			"key", it.Key, "cause", "render-unresolvable")
+		p.js.storedUnrenderable++
+	}
+	return kept, true
+}
+
+// settleItem makes the journal item of a served or deferred render: the tvdb
+// id vote resolves here, and a carried item (stored) keeps its FirstSeen as
+// its date. Only a carried item settles deferred (newJournalItem publishes a
+// new one whole or not yet): it is withheld (TitlePolicy 0), under its
+// stored title when its own title check did not finish.
+func (p *journalPass) settleItem(rendered *renderedItem, stored *journalItem) journalItem {
+	it := rendered.item
+	it.TvdbID = rendered.vote.resolve()
+	if stored != nil {
+		it.FirstSeen, it.PubDate = stored.FirstSeen, stored.FirstSeen
+	}
+	if rendered.outcome == renderServed {
+		return it
+	}
+	p.w.log.Debug("indexer journal item withheld: its title checks did not finish",
+		"key", it.Key, "cause", "render-deferred")
+	if rendered.title == titleDeferred {
+		it.Title = stored.Title
+	}
+	it.TitlePolicy = 0
+	return it
 }
 
 // carryJournal re-renders or prunes one scope's previous journal items against this
@@ -628,6 +833,42 @@ func (p *journalPass) carryJournal(prevFeed []journalItem, scope string) []journ
 		}
 	}
 	return kept
+}
+
+// census is the pass's evidence (packCensus) for each journal item in feeds
+// whose key it holds: every curated item is judged on its whole identity
+// (identityOf), and a de-curated one keeps its title. A key two rows carry
+// is unplaceable when either row is, whichever comes first.
+func (p *journalPass) census(feeds ...[]journalItem) map[string]packCensus {
+	census := make(map[string]packCensus)
+	for _, feed := range feeds {
+		for i := range feed {
+			key := feed[i].Key
+			if !p.lists(key) {
+				continue
+			}
+			id := identityOf(key, p.ev.cur[key], p.ev.hashRefs)
+			c := censusOf(&id, p.infoFor)
+			own := p.infoFor(feed[i].AniListID)
+			c.unplaceable = census[key].unplaceable || !placeable(&own) || feed[i].filmTitled(&own)
+			census[key] = c
+		}
+	}
+	return census
+}
+
+// lists reports whether SeaDex lists key now (the pass's curated index).
+func (p *journalPass) lists(key string) bool { return len(p.ev.cur[key]) > 0 }
+
+// listed is the rows of feed whose key SeaDex lists now, in order.
+func (p *journalPass) listed(feed []journalItem) []journalItem {
+	out := make([]journalItem, 0, len(feed))
+	for i := range feed {
+		if p.lists(feed[i].Key) {
+			out = append(out, feed[i])
+		}
+	}
+	return out
 }
 
 // growJournal adds the newly published torrents to the per-scope journals.
@@ -647,6 +888,7 @@ func (p *journalPass) growJournal(entries []seadex.Entry) (nyaa, ab []journalIte
 			}
 		}
 	}
+	p.countKeyless(entries)
 	return nyaa, ab
 }
 
@@ -680,15 +922,9 @@ func (p *journalPass) journalIfNew(t *seadex.Torrent) (it journalItem, scope str
 	scope = trackerScope(t.Tracker)
 	key := journalKey(t)
 	if key == "" {
-		// No journal key: this torrent can never be journaled. Either its
-		// tracker is unsupported - a tail tracker (AnimeTosho, RuTracker),
-		// which trackerKey refuses outright - or the reason is an upstream
-		// DATA defect on a supported tracker (a URL that fails the
-		// tracker-ownership gate, or no stable identity at all - a configured
-		// AnimeBytes record whose hash SeaDex redacts lands exactly here).
-		if p.w.enablement.enabled(scope) {
-			p.js.unresolvable++
-		}
+		// No journal key: a tail tracker trackerKey refuses (AnimeTosho), or an
+		// upstream DATA defect on a supported one (a URL failing the ownership gate,
+		// an AnimeBytes record whose hash SeaDex redacts). countKeyless counts it.
 		return journalItem{}, "", false
 	}
 	ids := publicationSignals(scope, t)
@@ -701,251 +937,386 @@ func (p *journalPass) journalIfNew(t *seadex.Torrent) (it journalItem, scope str
 		return journalItem{}, "", false
 	}
 	if !p.w.enablement.enabled(scope) {
-		// BASELINING a disabled scope, not recording a refusal - see
-		// growJournal's doc for why this write is the one that keeps
-		// re-enabling a tracker from re-broadcasting its whole catalogue. The
-		// README's off switch: nothing is persisted for the release itself.
+		// BASELINING a disabled scope, not recording a refusal: this write is
+		// the one that keeps re-enabling a tracker from re-broadcasting its
+		// whole catalogue. The README's off switch: nothing is persisted for
+		// the release itself.
 		p.record(ids)
+		return journalItem{}, "", false
+	}
+	if !p.countOnce(key) {
+		// Every occurrence of the key rendered together on its first listing,
+		// and that render failed.
 		return journalItem{}, "", false
 	}
 	it, ok = p.newJournalItem(key)
 	if !ok {
-		// The render failed for an upstream DATA reason on a tracker the operator has
-		// ENABLED (no parseable title, an unpublishable page URL, a field over the
-		// persisted limits).
+		// Not publishable this pass, for the reason newJournalItem counted.
+		// Nothing is recorded, so a later pass that renders it publishes it then.
 		return journalItem{}, "", false
 	}
 	p.record(ids)
 	return it, scope, true
 }
 
-// newJournalItem renders one newly curated torrent into its journal item,
-// updating the skip counters when it cannot be served: an AnimeBytes release the
-// app cannot hand an arr for want of a passkey counts toward the operator nudge
-// (nothing is journaled and nothing published - see journalLink - so the nudge's
-// implied recovery actually happens when the passkey arrives), and an in-scope
-// torrent with no parseable title counts as unresolvable so an upstream data
-// change surfaces on the pass log line instead of silently shrinking the feed.
-func (p *journalPass) newJournalItem(key string) (journalItem, bool) {
-	policy, refs := p.ev.renderPolicy(key)
-	rendered, ok := p.w.renderJournalItem(key, refs, p.ev.hashRefs, p.infoFor)
-	if rendered.noPasskey {
-		p.js.abSkippedNoPasskey++
-	}
-	if !ok {
-		// Includes renderUnevaluated, which hands the render no occurrence at
-		// all: there is nothing to serve, so the general failure path applies
-		// and nothing is published.
-		if !rendered.noPasskey {
-			p.js.unresolvable++
-		}
-		return journalItem{}, false
-	}
-	it, vote, twin := rendered.item, rendered.vote, rendered.twin
-	if policy == renderPartial {
-		p.carryUnevaluatedVotes(&it, &vote, &twin)
-	}
-	// Collapsed once, after the carried owners too: a mid-fold int cannot hold a
-	// veto, so an owner disagreeing with the occurrences this pass holds would
-	// otherwise be masked. The twin is collapsed last, on the final GUID.
-	it.TvdbID = vote.resolve()
-	stampTwin(&it, twin)
-	return it, true
-}
-
-// carryUnevaluatedVotes completes a partially-authorized render by carrying the
-// votes of the owners this pass did NOT evaluate, read from the previous
-// snapshot's ownership fact.
-func (p *journalPass) carryUnevaluatedVotes(it *journalItem, vote *tvdbVote, twin *twinVote) {
-	if len(p.prior) == 0 {
-		return
-	}
-	evaluated := p.evaluatedOwners()
-	carried := false
-	for owner, releases := range p.prior {
-		if evaluated[owner] {
-			// This pass replaced that owner's contribution wholesale, so its
-			// fresh evidence is already in the render.
-			continue
-		}
-		if p.carryOwnerVote(it, owner, releases, vote, twin) {
-			carried = true
-		}
-	}
-	if carried {
-		// The same canonical order foldRefs leaves: the union appends in map
-		// iteration order, which must not reach the persisted item.
-		slices.Sort(it.Categories)
-	}
-}
-
-// carryOwnerVote applies ONE unevaluated owner's stored votes to the item and
-// reports whether that owner owns this release at all. Every vote is additive:
-// best-wins on the marker, the category union, the tvdb id and the twin title -
-// the same folds foldRefs applies across the occurrences the pass does hold. An
-// unevaluated owner has no torrent in hand, so its twin title is the one its
-// ownership record stored (ownedRelease.SonarrTitle).
-func (p *journalPass) carryOwnerVote(it *journalItem, owner string, releases []ownedRelease, vote *tvdbVote, twin *twinVote) bool {
-	owned := priorOwnerVote(releases, it.Key, it.InfoHash)
-	if len(owned) == 0 {
+// countOnce reports whether key is new to this pass's renders, and
+// remembers it.
+func (p *journalPass) countOnce(key string) bool {
+	if p.counted[key] {
 		return false
 	}
-	for _, r := range owned {
-		if r.IsBest {
-			it.DownloadVolumeFactor = dvfBest
-		}
-		twin.add(r.SonarrTitle)
+	if p.counted == nil {
+		p.counted = make(map[string]bool)
 	}
-	alID, err := strconv.Atoi(owner)
-	if err != nil {
-		// An owner key that is not an AniList id cannot be typed, so its
-		// category vote is unknowable; its best vote still counts.
-		return true
-	}
-	info := p.infoFor(alID)
-	vote.add(info.TvdbID)
-	foldHolderCategories(it, &info)
+	p.counted[key] = true
 	return true
 }
 
-// evaluatedOwners returns the ownerKey set this pass evaluated, memoized for the
-// pass. It is what separates a stored vote the pass has already replaced from one
-// it never saw.
-func (p *journalPass) evaluatedOwners() map[string]bool {
-	if p.evaluated != nil {
-		return p.evaluated
-	}
-	entries := p.ev.entries()
-	p.evaluated = make(map[string]bool, len(entries))
-	for i := range entries {
-		p.evaluated[ownerKey(entries[i].AniListID)] = true
-	}
-	return p.evaluated
-}
-
-// priorOwnerVote returns the stored contributions of one owner that name this
-// journal identity - the releases whose votes (best, twin title) the caller
-// folds. The identity test is the snapshot's own (ownedRelease): the journal key,
-// or the item's canonical info hash. Empty when the owner does not own it.
-func priorOwnerVote(releases []ownedRelease, key, hash string) []ownedRelease {
-	var owned []ownedRelease
-	for _, r := range releases {
-		if r.Key != key && (hash == "" || r.Hash != hash) {
-			continue
+// countKeyless counts on the pass line, as unresolvable, each release of an
+// enabled scope that no torrent with a journal key stands for (a tail tracker
+// trackerKey refuses, such as AnimeTosho, or an upstream DATA defect on a
+// supported one: a URL failing the ownership gate). A keyless torrent whose
+// hash a keyed occurrence of this pass or the publication log holds is that
+// release, so it is not counted again; the others count once per URL, or each
+// on its own when it has no URL.
+func (p *journalPass) countKeyless(entries []seadex.Entry) {
+	keyed := make(map[string]bool)
+	for _, refs := range p.ev.cur {
+		for _, ref := range refs {
+			for _, s := range publicationSignals(trackerScope(ref.torrent.Tracker), ref.torrent) {
+				keyed[s] = true
+			}
 		}
-		owned = append(owned, r)
 	}
-	return owned
+	counted := make(map[string]bool)
+	for i := range entries {
+		for j := range entries[i].Torrents {
+			if t := &entries[i].Torrents[j]; p.keylessRelease(t, keyed) && (t.URL == "" || !counted[t.URL]) {
+				counted[t.URL] = true
+				p.js.unpublished(renderUnresolvable)
+			}
+		}
+	}
 }
 
-// applyTitles upgrades each journal item's served title to its harvested real
-// title when the cache holds one; items without a cached title keep their
-// synthesized title (the permanent fallback). GUIDs never change with the
-// title, so an upgrade cannot re-trigger a grab.
+// keylessRelease reports whether t is a release of an enabled scope with no
+// journal key that neither a keyed occurrence of this pass (keyed) nor the
+// publication log stands for.
+func (p *journalPass) keylessRelease(t *seadex.Torrent, keyed map[string]bool) bool {
+	scope := trackerScope(t.Tracker)
+	if journalKey(t) != "" || !p.w.enablement.enabled(scope) {
+		return false
+	}
+	sig := publicationSignals(scope, t)
+	return !slices.ContainsFunc(sig, func(s string) bool { return keyed[s] }) && !p.alreadyPublished(sig)
+}
+
+// newJournalItem renders one newly curated torrent into its journal item
+// (settleItem), or counts why it cannot be published this pass
+// (journalStats.unpublished).
+func (p *journalPass) newJournalItem(key string) (journalItem, bool) {
+	rendered := p.w.renderJournalItem(p.check, key, p.ev.cur[key], p.ev.hashRefs, p.infoFor, nil)
+	if rendered.outcome != renderServed {
+		p.js.unpublished(rendered.outcome)
+		return journalItem{}, false
+	}
+	return p.settleItem(&rendered, nil), true
+}
+
+// unpublished counts on the pass line a new release this pass cannot
+// publish, by its render's outcome: deferred, held, no passkey (the operator
+// nudge: see journalLink) or unresolvable. countKeyless also counts a
+// keyless release unresolvable.
+func (js *journalStats) unpublished(o renderOutcome) {
+	switch o {
+	case renderDeferred:
+		js.deferred++
+	case renderHeld:
+		js.held++
+	case renderNoPasskey:
+		js.abSkippedNoPasskey++
+	case renderUnresolvable:
+		js.unresolvable++
+	}
+}
+
+// applyTitles serves each current-policy journal item's harvested tracker
+// title as the audit decides it (titleAudit.served); an item the audit does
+// not judge, or that this pass withholds, keeps its title. The cache holds
+// the raw title, so each decision starts from what the tracker wrote; the
+// GUID, the RSS dedupe identity, never changes with the title.
 func applyTitles(items []journalItem, titles map[string]string, audit titleAudit) {
 	for i := range items {
-		t, ok := titles[items[i].Key]
-		if !ok || t == "" {
+		raw := titles[items[i].Key]
+		if raw == "" || items[i].TitlePolicy != titlePolicyVersion {
 			continue
 		}
-		served := audit.served(items[i].Key, t)
-		items[i].Title = served
-		// Re-applying an already-corrected title is a no-op: packFromTitle reads
-		// its SxxExx token as episode evidence, so served returns it verbatim and
-		// reports nothing.
-		titles[items[i].Key] = served
+		if title, judged := audit.served(items[i].Key, raw); judged {
+			items[i].Title = title
+		}
 	}
 }
 
-// packCensus is what ONE journal key's file list proves about its episode count
-// (packEvidenceOf), plus the census's own single-episode marker - the token a
-// correction splices into a title that wrongly claims a whole season - and the
-// newest revision its payload files carry (classify.PayloadRevision). The marker
-// is meaningful only for packEvidenceSingle.
+// titleBasis is what an edit of a harvested title rests on: the file facts
+// its holders agreed on and the season the raw title states; a holder that
+// contradicts it vetoes the edit (contradicts).
+type titleBasis struct {
+	Files  fileFacts
+	Season int
+	// Seasoned is whether the raw title states Season: a season or
+	// episodes reading, where an absolute one states none.
+	Seasoned bool
+	// NoPlacement is whether the edit may write no placement (correct): the
+	// item carries a film's title, its own entry is not placeable, or a
+	// holder's series is numbered in a non-aired order.
+	NoPlacement bool
+}
+
+// fileFacts is what one holder's files state about its payload
+// (holderWordOf).
+type fileFacts struct {
+	// Coverage digests the census spans sorted and merged into runs
+	// (coverageOf), "" when a file names no episode of its own.
+	Coverage string
+	Revision release.Revision
+	// Span is a single episode's span as its representative file states it
+	// (episodeSpan): its season (payload.AbsoluteSeason for an absolute
+	// number) and its numbers; Spanned is whether the file states one.
+	Span payload.EpisodeSpan
+	// Season is the one season a pack's files name (packSeason), and Named
+	// whether they name one; an absolute-numbered pack names none. OwnedSeason
+	// and OwnedNamed are the same over the tokens the files own
+	// (ownedPackSeason), where a batch folder's token names no file's season.
+	Season      int
+	OwnedSeason int
+	Grade       packEvidence
+	Spanned     bool
+	Named       bool
+	OwnedNamed  bool
+}
+
+// agrees reports whether two holders' files state the same grade and
+// revision and, for one episode, the same span, which both must state; their
+// coverage is folded apart (packCensus.vetoes).
+func (f *fileFacts) agrees(g *fileFacts) bool {
+	if f.Grade != g.Grade || f.Revision != g.Revision {
+		return false
+	}
+	return f.Grade != packEvidenceSingle || f.Spanned && g.Spanned && f.Span == g.Span
+}
+
+// holderWord is one holder's evidence on a harvested title.
+type holderWord struct {
+	files       fileFacts
+	season      int
+	seasonKnown bool
+	// twoSeasons: its files name two real seasons (packSeason).
+	twoSeasons bool
+	// nonAired: Sonarr numbers the holder's entry's series in a non-aired
+	// order (EntryInfo.NonAiredOrder).
+	nonAired bool
+}
+
+// contradicts reports whether holder h vetoes an edit resting on b: its
+// entry's known resolved season is not the season the title states, its files
+// name two real seasons under a stated season, or they state another grade,
+// revision or episode.
+func (b *titleBasis) contradicts(h *holderWord) bool {
+	if b.Seasoned && (h.seasonKnown && h.season != b.Season || h.twoSeasons) {
+		return true
+	}
+	return h.files.Grade != packEvidenceUnknown && !h.files.agrees(&b.Files)
+}
+
+// statesOtherSeason reports whether f names a season other than season: a
+// single episode's stated span, or the one season a pack's files name, by
+// every token or by the tokens they own. An absolute number names none.
+func (f *fileFacts) statesOtherSeason(season int) bool {
+	if f.Spanned {
+		return f.Span.Season != payload.AbsoluteSeason && f.Span.Season != season
+	}
+	return f.Named && f.Season != season || f.OwnedNamed && f.OwnedSeason != season
+}
+
+// packCensus is the evidence a pass holds about one journal item's harvested
+// title: each holder's word and how many info hashes the item's identity is
+// known by (two or more name two payloads).
 type packCensus struct {
-	marker   string
-	revision release.Revision
-	evidence packEvidence
+	holders []holderWord
+	hashes  int
+	// unplaceable: the journal item gets no app-made placement: it carries a
+	// film's title (filmTitled), or its own entry is not placeable.
+	unplaceable bool
+}
+
+// twoPayloads reports whether the item's identity names two payloads, which
+// vetoes every edit.
+func (c *packCensus) twoPayloads() bool { return c.hashes > 1 }
+
+// vetoes reports whether the holders contradict an edit resting on b: a
+// holder contradicts b, two readable coverages differ, b's own first (a
+// coverage one side cannot read abstains), or, where no holder resolves a
+// season, a holder's files state a season other than the title's.
+func (c *packCensus) vetoes(b *titleBasis) bool {
+	coverage := b.Files.Coverage
+	resolved, otherSeason := false, false
+	for i := range c.holders {
+		h := &c.holders[i]
+		if b.contradicts(h) {
+			return true
+		}
+		resolved = resolved || h.seasonKnown
+		otherSeason = otherSeason || h.files.statesOtherSeason(b.Season)
+		switch {
+		case h.files.Coverage == "":
+		case coverage == "":
+			coverage = h.files.Coverage
+		case h.files.Coverage != coverage:
+			return true
+		}
+	}
+	// With no resolved season, the files' own seasons are the title's only check.
+	return b.Seasoned && !resolved && otherSeason
+}
+
+// basis is the basis an edit of a title read as p would rest on: the files of
+// the first holder that states facts, p's season, and whether the edit may
+// write no placement.
+func (c *packCensus) basis(p *lineRead) titleBasis {
+	b := titleBasis{Season: p.season, Seasoned: p.kind != placeAbsolute}
+	if i := slices.IndexFunc(c.holders, func(h holderWord) bool { return h.files.Grade != packEvidenceUnknown }); i >= 0 {
+		b.Files = c.holders[i].files
+	}
+	b.NoPlacement = c.unplaceable || slices.ContainsFunc(c.holders, func(h holderWord) bool { return h.nonAired })
+	return b
+}
+
+// readDecides reports whether a harvested title's reading can change what
+// judge serves or what disagreement reports. With two payloads judge serves
+// the title whatever it reads, and disagreement warns only where a holder's
+// files grade one episode or a pack.
+func (c *packCensus) readDecides() bool {
+	return !c.twoPayloads() || c.saw(packEvidenceSingle) || c.saw(packEvidencePack)
+}
+
+// saw reports whether a holder's files have grade g, which the warnings read
+// whatever the other holders say.
+func (c *packCensus) saw(g packEvidence) bool {
+	return slices.ContainsFunc(c.holders, func(h holderWord) bool { return h.files.Grade == g })
 }
 
 // titleAudit is applyTitles' title-vs-file-list cross-check, and the one place a
-// provably-wrong season-pack claim is corrected: census holds the three-valued
-// file evidence per journal key (censusPacks) and report is the per-rebuild
-// diagnostic sink (FeedWriter.packDisagreementReporter). The zero value disables
-// both - what a caller with no census to compare against passes (a baselined
-// rebuild, whose journal is empty anyway).
+// harvested title is edited: census holds the pass's evidence per journal key
+// (journalPass.census), check reads the titles, and report is the per-pass
+// diagnostic sink (FeedWriter.packDisagreementReporter). The zero value judges
+// nothing.
 type titleAudit struct {
 	census map[string]packCensus
+	check  *titleCheck
 	report func(key string, titlePack, filesPack, corrected bool)
 }
 
-// served returns the title to serve for one upgraded item, reporting a
-// disagreement between the harvested title and the release's own file list.
-func (a titleAudit) served(key, title string) string {
+// served is judge's answer for the harvested title raw of the item at key,
+// after raw's read where its reading can change that answer (readDecides);
+// unjudged without a census for the key.
+func (a titleAudit) served(key, raw string) (string, bool) {
 	c, ok := a.census[key]
 	if !ok {
-		// This pass holds no file evidence for the key, so it is not entitled to judge
-		// the title: serve what the cache holds, which is the title the app last SERVED
-		// for it (applyTitles writes the served value back).
-		return title
+		return "", false
 	}
-	return revisedTitle(a.seasonServed(key, title, &c), c.revision)
+	r := titleRead{outcome: titleDeferred}
+	if c.readDecides() {
+		r = a.check.read(raw)
+	}
+	return a.judge(key, raw, &r, &c)
 }
 
-// seasonServed is served's season-pack cross-check over one key's census.
-func (a titleAudit) seasonServed(key, title string, c *packCensus) string {
-	titlePack, known := packFromTitle(title)
-	if !known {
-		return title
-	}
+// judge decides raw from its reading r over census c. With two payloads it
+// serves raw, judged even when r is titleDeferred; otherwise nothing is
+// judged when r or the edit's check is titleDeferred, and a judged raw is
+// served as titleBasis.edit decides when r reads plainly and no holder
+// vetoes, as written otherwise. disagreement decides what a judged title
+// reports.
+func (a titleAudit) judge(key, raw string, r *titleRead, c *packCensus) (string, bool) {
+	p, plain := r.plain()
+	title, corrected := raw, false
 	switch {
-	case titlePack && c.evidence == packEvidenceSingle:
-		corrected, done := correctedTitle(title, c.marker)
-		a.warn(key, true, false, done)
-		return corrected
-	case !titlePack && c.evidence == packEvidencePack && !titleNamesSeveralEpisodes(title):
+	case c.twoPayloads():
+	case r.outcome == titleDeferred:
+		return "", false
+	case plain:
+		if b := c.basis(&p); !c.vetoes(&b) {
+			var o titleOutcome
+			if title, corrected, o = b.edit(a.check, r, &p, raw); o == titleDeferred {
+				return "", false
+			}
+		}
+	}
+	a.disagreement(key, r, &p, plain, c, corrected)
+	return title, true
+}
+
+// disagreement reports how title reading r (p when plain) disagrees with the
+// holders' files: a whole-season reading over one episode, plain or not, since
+// Sonarr may take the episode as a season; or one plain episode over a pack. A
+// read that did not finish reports nothing.
+func (a titleAudit) disagreement(key string, r *titleRead, p *lineRead, plain bool, c *packCensus, corrected bool) {
+	switch {
+	case c.saw(packEvidenceSingle) && r.readsSeason():
+		a.warn(key, true, false, corrected)
+	case plain && p.kind != placeSeason && p.first == p.last && c.saw(packEvidencePack):
 		a.warn(key, false, true, false)
-		return title
-	default:
-		return title
 	}
 }
 
-// revisedTitle adds the payload's revision token right after a harvested
-// title's season or episode token when the title reads an older revision than
-// the newest payload file carries. It refuses when no token is followed by
-// more text (the trailing-token rule on joinWithRevision), when the
-// season-pack reading or the read version would come out different, or past
-// the persisted-field cap (an over-limit title is dropped on reload).
-func revisedTitle(title string, payloadRev release.Revision) string {
-	token := payloadRev.Token()
-	if token == "" || release.ParseTitleRevision(title).Version >= payloadRev.Version {
-		return title
-	}
-	at, ok := seasonTokenEnd(title)
-	if !ok || !strings.HasPrefix(title[at:], " ") || strings.TrimSpace(title[at:]) == "" {
-		return title
-	}
-	revised := title[:at] + " " + token + title[at:]
-	wasPack, wasKnown := packFromTitle(title)
-	isPack, isKnown := packFromTitle(revised)
-	if isPack != wasPack || isKnown != wasKnown || release.ParseTitleRevision(revised).Version != payloadRev.Version ||
-		len(revised) > maxPersistedFieldBytes {
-		return title
-	}
-	return revised
+// titleEdit is a journal edit of a harvested title: the edited title and the
+// placement it must read as, its numbers at bytes [start, end).
+type titleEdit struct {
+	title      string
+	w          wanted
+	start, end int
 }
 
-// seasonTokenEnd returns the offset right after a title's LAST season+episode
-// token, else right after its season-only token, and whether either exists.
-func seasonTokenEnd(title string) (int, bool) {
-	if l := payload.LastSubmatchIndex(payload.EpisodeToken, title); l != nil {
-		return l[3], true
+// edit decides one plain, unvetoed reading p of raw: a whole season over a
+// single-episode list becomes that episode of the title's season (correct),
+// and a title reading an older revision than the payload gets the payload's
+// after its token (withRevision). The edit is served only once it reads as
+// made (editOf, approved), else raw is; corrected reports a served
+// correction, and o is titleDeferred when the edit's check did not finish.
+func (b *titleBasis) edit(check *titleCheck, r *titleRead, p *lineRead, raw string) (title string, corrected bool, o titleOutcome) {
+	ed := titleEdit{title: raw, w: p.wanted(), start: p.tokenStart, end: p.tokenEnd}
+	if p.kind == placeSeason && b.Files.Grade == packEvidenceSingle && !b.NoPlacement {
+		corrected = b.correct(&ed)
 	}
-	if m := seasonOnlyTitle.FindStringSubmatchIndex(title); m != nil {
-		return m[3], true
+	rev := release.ParseTitleRevision(raw)
+	if revised := withRevision(ed.title, ed.end, b.Files.Revision); revised != ed.title {
+		ed.title, rev = revised, b.Files.Revision
 	}
-	return 0, false
+	if ed.title == raw {
+		return raw, false, titleOK
+	}
+	e, ok := editOf(r, ed.w, ed.start, ed.end)
+	if !ok || !wireReady(ed.title, rev) {
+		return raw, false, titleRefused
+	}
+	if o = check.approved(ed.title, &e); o != titleOK {
+		return raw, false, o
+	}
+	return ed.title, corrected, o
+}
+
+// correct turns ed, a whole season over b's single-episode list, into that
+// episode of the title's season, keeping every other byte, and reports
+// whether it did: not when the list names no one episode.
+func (b *titleBasis) correct(ed *titleEdit) bool {
+	w := wanted{kind: wantEpisodes, season: ed.w.season, first: b.Files.Span.First, last: b.Files.Span.Last}
+	token := renderToken(w)
+	if token == "" {
+		return false
+	}
+	ed.title = ed.title[:ed.start] + token + ed.title[ed.end:]
+	ed.w, ed.end = w, ed.start+len(token)
+	return true
 }
 
 // warn reports one disagreement through the audit's sink, if it has one.
@@ -956,61 +1327,73 @@ func (a titleAudit) warn(key string, titlePack, filesPack, corrected bool) {
 	a.report(key, titlePack, filesPack, corrected)
 }
 
-// correctedTitle applies the season-token rewrite, refusing it when the marker
-// is unreadable - defensively, since packEvidenceSingle guarantees a recognized
-// token - or when the rewritten title would exceed the persisted-field cap: an
-// over-limit title is dropped by the shared decode gate on reload
-// (validPersistedItem), and losing the item entirely is far worse than serving
-// its wrong season claim with a diagnostic that explains it.
-func correctedTitle(title, marker string) (string, bool) {
-	corrected, ok := correctSeasonOnlyTitle(title, marker)
-	if !ok || len(corrected) > maxPersistedFieldBytes {
-		return title, false
+// censusOf reads the evidence (packCensus) of one journal item's identity:
+// its holders' words and the count of hashes it is known by, so the audit
+// can tell what a harvested title claims from what the release ships.
+func censusOf(id *itemIdentity, infoFor EntryInfoFunc) packCensus {
+	c := packCensus{holders: make([]holderWord, 0, len(id.holders)), hashes: len(id.hashes)}
+	for _, ref := range id.holders {
+		c.holders = append(c.holders, holderWordOf(ref, infoFor))
 	}
-	return corrected, true
+	return c
 }
 
-// censusPacks reads the three-valued file-list evidence (packEvidenceOf) for
-// every journal key the PASS EVALUATED, so applyTitles can tell what a harvested
-// title claims from what the release actually ships. It is reached through
-// curationEvidence.census, whose scope decides which keys are judged at all: a
-// key the pass did not evaluate is absent here and its title is carried instead.
-func censusPacks(cur map[string][]curatedRef) map[string]packCensus {
-	packs := make(map[string]packCensus, len(cur))
-	for key, refs := range cur {
-		var c packCensus
-		revs := make([]release.Revision, 0, len(refs))
-		for _, ref := range refs {
-			if e := packEvidenceOf(ref.torrent); e > c.evidence {
-				c.evidence = e
-			}
-			revs = append(revs, classify.PayloadRevision(ref.torrent.Files))
-		}
-		c.revision = release.NewestRevision(revs...)
-		if c.evidence == packEvidenceSingle {
-			c.marker = censusMarker(refs)
-		}
-		packs[key] = c
+// holderWordOf is what one holder states: its files' facts, whether they name
+// two real seasons, and its entry's resolved season. A holder whose files name
+// no episode states no file facts.
+func holderWordOf(ref curatedRef, infoFor EntryInfoFunc) holderWord {
+	t := ref.torrent
+	info := infoFor(ref.entry.AniListID)
+	season, oneSeason, named := packSeason(t.Files)
+	h := holderWord{season: info.Season, seasonKnown: info.SeasonKnown, twoSeasons: named && !oneSeason, nonAired: info.NonAiredOrder}
+	grade := packEvidenceOf(t)
+	if grade == packEvidenceUnknown {
+		return h
 	}
-	return packs
+	h.files = fileFacts{Grade: grade, Revision: classify.PayloadRevision(t.Files), Coverage: coverageOf(t.Files)}
+	switch grade {
+	case packEvidenceSingle:
+		h.files.Span, h.files.Spanned = episodeSpan(t.Files)
+	case packEvidencePack:
+		h.files.Season, h.files.Named = season, oneSeason
+		h.files.OwnedSeason, h.files.OwnedNamed = ownedPackSeason(t.Files)
+	}
+	return h
 }
 
-// censusMarker returns the single-episode marker a corrected title is built
-// from: the smallest non-empty marker across the key's occurrences, so the
-// choice cannot depend on catalogue order either (the occurrences are the same
-// tracker torrent, so in practice they all name the same episode).
-func censusMarker(refs []curatedRef) string {
-	best := ""
-	for _, ref := range refs {
-		m := singleEpisodeMarker(ref.torrent.Files)
-		if m == "" {
+// coverageOf digests a census's episode coverage: its spans sorted and merged
+// into runs, so it keeps each file's season, absolute numbering and gaps; ""
+// when a file names no episode of its own (payload.OwnedSpans).
+func coverageOf(files []seadex.File) string {
+	spans, ok := payload.OwnedSpans(payload.Census(files))
+	if !ok || len(spans) == 0 {
+		return ""
+	}
+	slices.SortFunc(spans, func(a, b payload.EpisodeSpan) int {
+		return cmp.Or(cmp.Compare(a.Season, b.Season), cmp.Compare(a.First, b.First), cmp.Compare(a.Last, b.Last))
+	})
+	var text []byte
+	run := spans[0]
+	for _, s := range spans[1:] {
+		if s.Season == run.Season && s.First <= run.Last+1 {
+			run.Last = max(run.Last, s.Last)
 			continue
 		}
-		if best == "" || m < best {
-			best = m
-		}
+		text = appendRun(text, run)
+		run = s
 	}
-	return best
+	sum := sha256.Sum256(appendRun(text, run))
+	return hex.EncodeToString(sum[:16])
+}
+
+// appendRun appends one coverage run's text, "season:first-last;".
+func appendRun(text []byte, s payload.EpisodeSpan) []byte {
+	text = strconv.AppendInt(text, int64(s.Season), 10)
+	text = append(text, ':')
+	text = strconv.AppendInt(text, int64(s.First), 10)
+	text = append(text, '-')
+	text = strconv.AppendInt(text, int64(s.Last), 10)
+	return append(text, ';')
 }
 
 // retainTitles prunes the harvested-title cache to the keys still present in

@@ -12,7 +12,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/degradation"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/mapping"
-	"github.com/cplieger/seadex-scout/internal/seadexapi"
 	"github.com/cplieger/seadex-scout/internal/shutdown"
 	"github.com/cplieger/seadex-scout/internal/state"
 )
@@ -109,7 +108,7 @@ func (r *Reporter) Report(ctx context.Context) (audit.Report, error) {
 		return audit.Report{}, err
 	}
 
-	entries, err := r.seadex.FetchEntries(ctx, seadexapi.Options{Mode: seadexapi.FetchFull})
+	entries, err := r.seadex.FetchEntries(ctx)
 	if err != nil {
 		// Every returned error is reduced first: the text can embed raw upstream
 		// bytes bounded only by the page wire cap. A cancelled fetch additionally

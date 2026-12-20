@@ -60,7 +60,7 @@ func TestRenderFeed_usesStableGUIDFallback(t *testing.T) {
 // title, both carrying the same tvdbid and infohash.
 func TestRenderFeedEmitsTheFilmTwinUnderItsOwnGUID(t *testing.T) {
 	stored := twinBearingStoredItem()
-	rendered, emitted := renderFeed([]item{stored.item, sonarrTwin(&stored.item)})
+	rendered, emitted := renderFeed([]item{stored.item, twinItem(&stored.item, stored.SonarrTitle)})
 	if emitted != 2 {
 		t.Fatalf("renderFeed emitted %d items, want 2", emitted)
 	}
