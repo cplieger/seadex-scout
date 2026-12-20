@@ -58,11 +58,12 @@ const maxTwinEpisode = 999
 // run's SxxEaa or SxxEaa-Ebb token (Sonarr reads first..last:
 // https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Parser/Parser.cs#L1048-L1057),
 // built with no read, with its run; ok is false, with no candidate, when the
-// mapping states no run t can carry or no series to head it.
+// mapping states no run t can carry or no series to head it, and when Sonarr
+// numbers the series in a non-aired order (no twin is written then).
 func twinCandidate(t *seadex.Torrent, info *EntryInfo) (cand candidate, first, last int, ok bool) {
 	series := strings.TrimSpace(info.SeriesTitle)
 	first, last, ok = twinRun(t, info)
-	if !ok || series == "" {
+	if !ok || series == "" || info.NonAiredOrder {
 		return candidate{}, 0, 0, false
 	}
 	return headedCandidate(series, wanted{kind: wantEpisodes, season: info.TwinSeason, first: first, last: last}, t), first, last, true

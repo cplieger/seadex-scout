@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/seadex-scout/internal/payload"
 	"github.com/cplieger/seadex-scout/internal/release"
 	"github.com/cplieger/seadex-scout/internal/releasename/episode"
 	"github.com/cplieger/seadex-scout/internal/seadex"
@@ -1879,15 +1880,14 @@ func TestRenderJournalItemOrderIndependentForDuplicateRelationRows(t *testing.T)
 	}
 }
 
-// TestRebuildDropsCarriedItemWarnedByStoredHashOnly pins carryItem's
-// stored-hash branch (warnedSet.retracts via ws.ids[it.InfoHash]) in isolation: the carried
-// nyaa:99 item has NO current occurrence in the catalogue (so its key never
-// enters the widened carry-drop key set), but its stored info hash matches a
-// Broken torrent journaled under a DIFFERENT key (nyaa:41). The carried item
-// must still be retracted through the stored hash - deleting the
-// warnedSet.retracts' stored-hash branch would leave it serving warned bytes on RSS -
-// and the drop is counted on the snapshot log line.
-func TestRebuildDropsCarriedItemWarnedByStoredHashOnly(t *testing.T) {
+// TestRebuildDropsCarriedItemWarnedByItsProofHashOnly pins the proof hash's
+// node in the warned closure (indexWarnedIdentities) in isolation: the carried
+// nyaa:99 item has NO current occurrence in the catalogue, but its proof hash
+// is a Broken torrent's under a DIFFERENT key (nyaa:41). The carried item must
+// still be retracted through the proof hash - without the node it would keep
+// serving warned bytes on RSS - and the drop is counted on the snapshot log
+// line.
+func TestRebuildDropsCarriedItemWarnedByItsProofHashOnly(t *testing.T) {
 	log, rec := capture.New()
 	path := filepath.Join(t.TempDir(), "feed.json")
 	hash := strings.Repeat("a", 40)
@@ -1895,7 +1895,7 @@ func TestRebuildDropsCarriedItemWarnedByStoredHashOnly(t *testing.T) {
 		Owners:    owns(keyed("nyaa:99", true)),
 		Published: map[string]bool{"nyaa:99": true},
 		NyaaFeed: []journalItem{
-			{Title: "Show - S01 (1080p) [W]", GUID: "https://nyaa.si/view/99", DownloadURL: "https://nyaa.si/download/99.torrent", InfoHash: hash, PubDate: time.Now().UTC(), Key: "nyaa:99", AniListID: 8, FirstSeen: time.Now().UTC()},
+			{Title: "Show - S01 (1080p) [W]", GUID: "https://nyaa.si/view/99", DownloadURL: "https://nyaa.si/download/99.torrent", InfoHash: hash, Proof: hash, PubDate: time.Now().UTC(), Key: "nyaa:99", AniListID: 8, FirstSeen: time.Now().UTC()},
 		},
 	})
 	entries := []seadex.Entry{{
@@ -1912,7 +1912,7 @@ func TestRebuildDropsCarriedItemWarnedByStoredHashOnly(t *testing.T) {
 	}
 	snap := readSnapshotFile(t, path)
 	if len(snap.NyaaFeed) != 0 {
-		t.Errorf("nyaa feed = %+v, want empty (the carried item's stored hash is warned under a different key)", snap.NyaaFeed)
+		t.Errorf("nyaa feed = %+v, want empty (the carried item's proof hash is warned under a different key)", snap.NyaaFeed)
 	}
 	if got, ok := rec.AttrValue("indexer feed snapshot written", "journal_warned_dropped"); !ok || got != "1" {
 		t.Errorf("snapshot log line journal_warned_dropped = %q (found=%v), want 1 (the hash-retracted carried item); log output:\n%s", got, ok, strings.Join(rec.Messages(), "\n"))
@@ -2339,7 +2339,7 @@ func TestApplyTitlesReportsPackDisagreementOnce(t *testing.T) {
 		"nyaa:1": factsCensus(fileFacts{Grade: packEvidencePack}),
 		"nyaa:2": factsCensus(fileFacts{Grade: packEvidencePack}),
 		"nyaa:3": factsCensus(fileFacts{Grade: packEvidencePack}),
-		"nyaa:4": factsCensus(fileFacts{Grade: packEvidenceSingle, First: 1, Last: 1}),
+		"nyaa:4": factsCensus(fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 1, Last: 1}, Spanned: true}),
 	}
 	applyTitles(approvedThisPass(items), titles, titleAudit{census: census, check: testCheck(t), report: w.packDisagreementReporter()})
 
@@ -2656,7 +2656,7 @@ func TestCensusOfFoldsHolders(t *testing.T) {
 	v2 := release.Revision{Version: 2, Marker: release.RevisionVersion}
 	info := func(alID int) EntryInfo { return EntryInfo{Season: 2, SeasonKnown: alID == 8} }
 	got := censusOver(cur, info)
-	single7 := fileFacts{Grade: packEvidenceSingle, First: 7, Last: 7, Revision: original}
+	single7 := fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 7, Last: 7}, Spanned: true, Revision: original}
 	pack := fileFacts{Grade: packEvidencePack, Revision: original}
 	want := map[string]struct {
 		files    fileFacts
@@ -2671,7 +2671,7 @@ func TestCensusOfFoldsHolders(t *testing.T) {
 		"nyaa:7":  {files: single7},
 		"nyaa:8":  {files: single7},
 		"nyaa:9":  {files: pack, disputed: true},
-		"nyaa:10": {files: fileFacts{Grade: packEvidenceSingle, First: 5, Last: 5, Revision: v2}, disputed: true},
+		"nyaa:10": {files: fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 2, First: 5, Last: 5}, Spanned: true, Revision: v2}, disputed: true},
 		"nyaa:11": {files: fileFacts{Grade: packEvidencePack, Revision: v2}, disputed: true},
 		"nyaa:12": {files: pack},
 		"nyaa:13": {files: pack, disputed: true},
@@ -2779,7 +2779,7 @@ func TestApplyTitlesCorrectsProvablyWrongSeasonClaim(t *testing.T) {
 func TestTitleAuditLeavesATitleTheReaderRefuses(t *testing.T) {
 	const tail = " - S01"
 	show := strings.Repeat("The Long Show ", 40)
-	census := map[string]packCensus{"nyaa:42": factsCensus(fileFacts{Grade: packEvidenceSingle, First: 5, Last: 5})}
+	census := map[string]packCensus{"nyaa:42": factsCensus(fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 5, Last: 5}, Spanned: true})}
 	done, cancel := context.WithCancel(t.Context())
 	cancel()
 	for n, fits := range map[int]bool{episode.MaxNameLen: true, episode.MaxNameLen + 1: false} {
@@ -2866,7 +2866,7 @@ func TestApplyTitlesServesSeparatedEpisodeFormsVerbatim(t *testing.T) {
 	census := make(map[string]packCensus, len(titles))
 	for key := range titles {
 		items = append(items, journalItem{Title: "Synth", Key: key})
-		census[key] = factsCensus(fileFacts{Grade: packEvidenceSingle, First: 2, Last: 2})
+		census[key] = factsCensus(fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 2, Last: 2}, Spanned: true})
 	}
 	applyTitles(approvedThisPass(items), titles, titleAudit{census: census, check: testCheck(t), report: w.packDisagreementReporter()})
 	for i := range items {
@@ -2984,7 +2984,7 @@ func TestCensusIgnoresHoldersWithoutAnEpisode(t *testing.T) {
 	got := censusOver(cur, entryInfoFunc(nil))
 	for _, key := range []string{"nyaa:5", "nyaa:6"} {
 		g := got[key]
-		if b := g.basis(&lineRead{kind: placeSeason}); b.Files.Grade != packEvidenceSingle || b.Files.First != 7 || b.Files.Last != 7 || g.vetoes(&b) {
+		if b := g.basis(&lineRead{kind: placeSeason}); b.Files.Grade != packEvidenceSingle || b.Files.Span != (payload.EpisodeSpan{Season: 1, First: 7, Last: 7}) || !b.Files.Spanned || g.vetoes(&b) {
 			t.Errorf("census[%s] basis %+v, vetoed %v; want the single episode 7, unvetoed (an episode-less holder abstains)", key, b.Files, g.vetoes(&b))
 		}
 	}
@@ -3077,13 +3077,14 @@ func TestRebuildDropsACarriedItemNamingAnotherTrackerScope(t *testing.T) {
 	}
 }
 
-// TestRebuildStoredRenderUnderNonAiredOrder pins the carry of a stored render
-// for a series in a non-aired order, whose TheTVDB season cannot be
-// re-rendered: a de-curated or unrenderable non-film item leaves the journal,
-// a film keeps its title and loses only its Sonarr item, and an aired-order
-// series keeps its render. An item with no NonFilm is a film unless the
-// entry's current kind is KindSeries (KindUnknown keeps it). The series is
-// the one the current EntryInfo names or the item's stored TVDB id names.
+// TestRebuildStoredRenderUnderNonAiredOrder (STORE-DESIGN 6.4; section 8 test
+// 9) pins the carry of a stored render for a series in a non-aired order,
+// whose TheTVDB numbers cannot be re-rendered: the render stays whole in the
+// snapshot (title, twin, stamp, GUID and FirstSeen) with NonAired derived,
+// and the reader serves neither the twin nor a series item, while a film
+// keeps its title. An aired-order item is served whole. The series is the
+// one the current EntryInfo names or the item's stored TVDB id names, so an
+// entry whose record is gone or moved stays withheld by its stored id.
 func TestRebuildStoredRenderUnderNonAiredOrder(t *testing.T) {
 	const (
 		guid      = "https://nyaa.si/view/42"
@@ -3095,109 +3096,82 @@ func TestRebuildStoredRenderUnderNonAiredOrder(t *testing.T) {
 		Torrents:  []seadex.Torrent{{Tracker: "Nyaa", URL: guid, IsBest: true}},
 	}}
 	for _, tc := range []struct {
-		name      string
-		entries   []seadex.Entry
-		stored    journalItem
-		info      EntryInfo
-		wantKept  bool
-		wantTwin  string
-		wantCount string
+		name         string
+		entries      []seadex.Entry
+		stored       journalItem
+		info         EntryInfo
+		wantNonAired bool
+		// wantServed is the titles the reader serves a requester of any kind.
+		wantServed []string
+		wantCount  string
 	}{
 		{
-			name:   "de-curated series item leaves",
-			stored: journalItem{Title: "Monogatari S02 1080p [G]", NonFilm: true},
-			info:   EntryInfo{Title: "Monogatari", TvdbID: 102261, NonAiredOrder: true},
+			name:         "de-curated series item is withheld",
+			stored:       journalItem{Title: "Monogatari S02 1080p [G]", NonFilm: true, SonarrTitle: twinTitle, SonarrGUID: guid + "#sonarr"},
+			info:         EntryInfo{Title: "Monogatari", TvdbID: 102261, NonAiredOrder: true},
+			wantNonAired: true,
+			wantCount:    "journal_stored_decurated",
 		},
 		{
-			name:    "unrenderable series item leaves",
-			entries: unrenderable,
-			stored:  journalItem{Title: "Monogatari S02 1080p [G]", NonFilm: true},
-			info:    EntryInfo{TvdbID: 102261, NonAiredOrder: true},
+			name:         "unrenderable series item is withheld",
+			entries:      unrenderable,
+			stored:       journalItem{Title: "Monogatari S02 1080p [G]", NonFilm: true},
+			info:         EntryInfo{TvdbID: 102261, NonAiredOrder: true},
+			wantNonAired: true,
+			wantCount:    "journal_stored_unrenderable",
 		},
 		{
-			name:   "item stored without NonFilm whose entry is now a series leaves",
-			stored: journalItem{Title: "Monogatari S02 1080p [G]"},
-			info:   EntryInfo{Title: "Monogatari", Kind: KindSeries, TvdbID: 102261, NonAiredOrder: true},
+			name:         "de-curated film keeps its title and is served without its twin",
+			stored:       journalItem{Title: "Kizumonogatari 2016 1080p [G]", SonarrTitle: twinTitle, SonarrGUID: guid + "#sonarr"},
+			info:         EntryInfo{Title: "Kizumonogatari", Kind: KindMovie, TvdbID: 102261, NonAiredOrder: true},
+			wantNonAired: true,
+			wantServed:   []string{"Kizumonogatari 2016 1080p [G]"},
+			wantCount:    "journal_stored_decurated",
 		},
 		{
-			name:      "de-curated film keeps its title and loses its twin",
-			stored:    journalItem{Title: "Kizumonogatari 2016 1080p [G]", SonarrTitle: twinTitle, SonarrGUID: guid + "#sonarr"},
-			info:      EntryInfo{Title: "Kizumonogatari", Kind: KindMovie, TvdbID: 102261, NonAiredOrder: true},
-			wantKept:  true,
-			wantCount: "journal_stored_decurated",
+			// Only a render of this build is served, and it records NonFilm, so
+			// an item without it carries a film's title whatever the entry is now.
+			name:         "film stored without NonFilm whose entry is now a series keeps its title and is served without its twin",
+			stored:       journalItem{Title: "Kizumonogatari 2016 1080p [G]", SonarrTitle: twinTitle, SonarrGUID: guid + "#sonarr"},
+			info:         EntryInfo{Title: "Monogatari", Kind: KindSeries, TvdbID: 102261, NonAiredOrder: true},
+			wantNonAired: true,
+			wantServed:   []string{"Kizumonogatari 2016 1080p [G]"},
+			wantCount:    "journal_stored_decurated",
 		},
 		{
-			name:      "unrenderable film keeps its title and loses its twin",
-			entries:   unrenderable,
-			stored:    journalItem{Title: "Kizumonogatari 2016 1080p [G]", SonarrTitle: twinTitle, SonarrGUID: guid + "#sonarr"},
-			info:      EntryInfo{Kind: KindMovie, TvdbID: 102261, NonAiredOrder: true},
-			wantKept:  true,
-			wantCount: "journal_stored_unrenderable",
-		},
-		{
-			name:      "de-curated aired-order item keeps its stored render",
-			stored:    journalItem{Title: "Code Geass OVA 1080p [G]", NonFilm: true, TvdbID: 79525, SonarrTitle: twinTitle, SonarrGUID: guid + "#sonarr"},
-			info:      EntryInfo{Title: "Code Geass", TvdbID: 79525},
-			wantKept:  true,
-			wantTwin:  twinTitle,
-			wantCount: "journal_stored_decurated",
+			name:       "de-curated aired-order item is served whole",
+			stored:     journalItem{Title: "Code Geass OVA 1080p [G]", NonFilm: true, TvdbID: 79525, SonarrTitle: twinTitle, SonarrGUID: guid + "#sonarr"},
+			info:       EntryInfo{Title: "Code Geass", TvdbID: 79525},
+			wantServed: []string{"Code Geass OVA 1080p [G]", twinTitle},
+			wantCount:  "journal_stored_decurated",
 		},
 		// The entry's mapping record is gone or names another series now; the
 		// TVDB id the item stores still names the non-aired series.
 		{
-			name:   "de-curated series item whose record is gone leaves by its stored TVDB id",
-			stored: journalItem{Title: "Monogatari S02 1080p [G]", NonFilm: true, TvdbID: 102261},
+			name:         "de-curated series item whose record is gone is withheld by its stored TVDB id",
+			stored:       journalItem{Title: "Monogatari S02 1080p [G]", NonFilm: true, TvdbID: 102261},
+			wantNonAired: true,
+			wantCount:    "journal_stored_decurated",
 		},
 		{
-			name:    "unrenderable series item whose record is gone leaves by its stored TVDB id",
-			entries: unrenderable,
-			stored:  journalItem{Title: "Monogatari S02 1080p [G]", NonFilm: true, TvdbID: 102261},
+			name:         "de-curated series item whose record moved to an aired series is withheld by its stored TVDB id",
+			stored:       journalItem{Title: "Monogatari S02 1080p [G]", NonFilm: true, TvdbID: 102261},
+			info:         EntryInfo{Title: "Code Geass", TvdbID: 79525},
+			wantNonAired: true,
+			wantCount:    "journal_stored_decurated",
 		},
 		{
-			name:   "de-curated series item whose record moved to an aired series leaves by its stored TVDB id",
-			stored: journalItem{Title: "Monogatari S02 1080p [G]", NonFilm: true, TvdbID: 102261},
-			info:   EntryInfo{Title: "Code Geass", TvdbID: 79525},
+			name:         "de-curated film whose record is gone keeps its title and is served without its twin",
+			stored:       journalItem{Title: "Kizumonogatari 2016 1080p [G]", TvdbID: 102261, SonarrTitle: twinTitle, SonarrGUID: guid + "#sonarr"},
+			wantNonAired: true,
+			wantServed:   []string{"Kizumonogatari 2016 1080p [G]"},
+			wantCount:    "journal_stored_decurated",
 		},
 		{
-			name:    "unrenderable series item whose record moved to an aired series leaves by its stored TVDB id",
-			entries: unrenderable,
-			stored:  journalItem{Title: "Monogatari S02 1080p [G]", NonFilm: true, TvdbID: 102261},
-			info:    EntryInfo{TvdbID: 79525},
-		},
-		{
-			name:      "de-curated film whose record is gone and whose memo types it keeps its title and loses its twin",
-			stored:    journalItem{Title: "Kizumonogatari 2016 1080p [G]", TvdbID: 102261, SonarrTitle: twinTitle, SonarrGUID: guid + "#sonarr"},
-			info:      EntryInfo{Title: "Kizumonogatari", Kind: KindMovie},
-			wantKept:  true,
-			wantCount: "journal_stored_decurated",
-		},
-		{
-			name:      "de-curated film whose record is gone with nothing typing it keeps its title and loses its twin",
-			stored:    journalItem{Title: "Kizumonogatari 2016 1080p [G]", TvdbID: 102261, SonarrTitle: twinTitle, SonarrGUID: guid + "#sonarr"},
-			wantKept:  true,
-			wantCount: "journal_stored_decurated",
-		},
-		{
-			name:      "unrenderable film whose record is gone with nothing typing it keeps its title and loses its twin",
-			entries:   unrenderable,
-			stored:    journalItem{Title: "Kizumonogatari 2016 1080p [G]", TvdbID: 102261, SonarrTitle: twinTitle, SonarrGUID: guid + "#sonarr"},
-			wantKept:  true,
-			wantCount: "journal_stored_unrenderable",
-		},
-		{
-			name:      "unrenderable film whose record moved keeps its title and loses its twin",
-			entries:   unrenderable,
-			stored:    journalItem{Title: "Kizumonogatari 2016 1080p [G]", TvdbID: 102261, SonarrTitle: twinTitle, SonarrGUID: guid + "#sonarr"},
-			info:      EntryInfo{Kind: KindMovie, TvdbID: 79525},
-			wantKept:  true,
-			wantCount: "journal_stored_unrenderable",
-		},
-		{
-			name:      "de-curated item stored under an aired series with no current record keeps its stored render",
-			stored:    journalItem{Title: "Code Geass S02 1080p [G]", NonFilm: true, TvdbID: 79525, SonarrTitle: twinTitle, SonarrGUID: guid + "#sonarr"},
-			wantKept:  true,
-			wantTwin:  twinTitle,
-			wantCount: "journal_stored_decurated",
+			name:       "de-curated item stored under an aired series with no current record is served whole",
+			stored:     journalItem{Title: "Code Geass S02 1080p [G]", NonFilm: true, TvdbID: 79525, SonarrTitle: twinTitle, SonarrGUID: guid + "#sonarr"},
+			wantServed: []string{"Code Geass S02 1080p [G]", twinTitle},
+			wantCount:  "journal_stored_decurated",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -3220,36 +3194,116 @@ func TestRebuildStoredRenderUnderNonAiredOrder(t *testing.T) {
 			// The recorded Sonarr 5 answer lists Monogatari (102261) in its Book
 			// Order and Code Geass (79525) in aired order.
 			orders := FeedInfo{Entry: info, NonAiredOrder: func(tvdbID int) bool { return tvdbID == 102261 }}
-			if err := newLoggedTestWriter(path, log).Rebuild(t.Context(), tc.entries, orders, FullPass); err != nil {
+			if err := newLoggedTestWriter(path, log).Rebuild(t.Context(), tc.entries, orders, QuickPass); err != nil {
 				t.Fatalf("Rebuild: %v", err)
 			}
 			snap := readSnapshotFile(t, path)
-			if !tc.wantKept {
-				if len(snap.NyaaFeed) != 0 {
-					t.Errorf("feed = %+v, want the stored item gone", snap.NyaaFeed)
-				}
-				if got, ok := rec.AttrValue("indexer feed snapshot written", "journal_dropped"); !ok || got != "1" {
-					t.Errorf("journal_dropped = %q (found=%v), want 1", got, ok)
-				}
-				return
-			}
 			if len(snap.NyaaFeed) != 1 {
 				t.Fatalf("feed = %+v, want the stored item kept", snap.NyaaFeed)
 			}
 			got := snap.NyaaFeed[0]
-			if got.Title != tc.stored.Title {
-				t.Errorf("Title = %q, want the stored %q", got.Title, tc.stored.Title)
+			if got.Title != stored.Title || got.SonarrTitle != stored.SonarrTitle || got.SonarrGUID != stored.SonarrGUID || !got.FirstSeen.Equal(first) || got.GUID != guid {
+				t.Errorf("stored item = %+v, want its render whole: %+v", got, stored)
 			}
-			wantGUID := ""
-			if tc.wantTwin != "" {
-				wantGUID = guid + "#sonarr"
-			}
-			if got.SonarrTitle != tc.wantTwin || got.SonarrGUID != wantGUID {
-				t.Errorf("twin = (%q, %q), want (%q, %q)", got.SonarrTitle, got.SonarrGUID, tc.wantTwin, wantGUID)
+			if got.NonAired != tc.wantNonAired {
+				t.Errorf("NonAired = %v, want %v", got.NonAired, tc.wantNonAired)
 			}
 			if v, ok := rec.AttrValue("indexer feed snapshot written", capture.AttrName(tc.wantCount)); !ok || v != "1" {
 				t.Errorf("%s = %q (found=%v), want 1", tc.wantCount, v, ok)
 			}
+			if v, ok := rec.AttrValue("indexer feed snapshot written", "journal_dropped"); !ok || v != "0" {
+				t.Errorf("journal_dropped = %q (found=%v), want 0", v, ok)
+			}
+			want := tc.wantServed
+			if tc.entries != nil {
+				// An unrenderable item is withheld whatever the order says.
+				want = nil
+			}
+			if got := titlesOf(served(t, path, requesterAny)); !slices.Equal(got, want) {
+				t.Errorf("file load serves %q, want %q", got, want)
+			}
+			ix := warmedIndexer(&Config{SnapshotPath: filepath.Join(t.TempDir(), "absent.json"), NyaaTorznabURL: "http://prowlarr/1/api"}, nil, nil)
+			ix.cache.publish(&snap, nil)
+			if got := titlesOf(ix.feedFor(upstreamNyaa, requesterAny)); !slices.Equal(got, want) {
+				t.Errorf("in-process publish serves %q, want %q", got, want)
+			}
 		})
+	}
+}
+
+// TestAWithheldOrderReturnsOnceAired (6.4; test 9): an item withheld for a
+// non-aired order is served again, under its old FirstSeen and GUID, by the
+// first pass whose order set lists the series in aired order, and ages out
+// on time either way.
+func TestAWithheldOrderReturnsOnceAired(t *testing.T) {
+	const guid = "https://nyaa.si/view/42"
+	path := filepath.Join(t.TempDir(), "feed.json")
+	first := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	writeSnapshotFile(t, path, &snapshot{
+		Published: map[string]bool{"nyaa:42": true},
+		NyaaFeed: []journalItem{{
+			Title: "Monogatari S02 1080p [G]", NonFilm: true, TvdbID: 102261, GUID: guid,
+			PubDate: first, Key: "nyaa:42", AniListID: 7, FirstSeen: first,
+		}},
+	})
+	pass := func(now time.Time, nonAired bool) {
+		t.Helper()
+		w := newTestWriter(path, "", false)
+		w.now = func() time.Time { return now }
+		orders := FeedInfo{Entry: noInfo, NonAiredOrder: func(id int) bool { return nonAired && id == 102261 }}
+		if err := w.Rebuild(t.Context(), nil, orders, QuickPass); err != nil {
+			t.Fatalf("Rebuild: %v", err)
+		}
+	}
+	pass(first.Add(time.Hour), true)
+	if got := titlesOf(served(t, path, requesterAny)); len(got) != 0 {
+		t.Fatalf("served %q under the non-aired order, want nothing", got)
+	}
+	pass(first.Add(2*time.Hour), false)
+	snap := readSnapshotFile(t, path)
+	if got := titlesOf(served(t, path, requesterAny)); !slices.Equal(got, []string{"Monogatari S02 1080p [G]"}) {
+		t.Errorf("served %q once aired, want the stored title", got)
+	}
+	if it := journalItemForKey(t, snap.NyaaFeed, "nyaa:42"); it.NonAired || !it.FirstSeen.Equal(first) || it.GUID != guid {
+		t.Errorf("item = %+v, want it served again under its FirstSeen and GUID", it)
+	}
+	pass(first.Add(feedJournalMaxAge+time.Minute), true)
+	if keys := feedKeys(readSnapshotFile(t, path).NyaaFeed); len(keys) != 0 {
+		t.Errorf("feed = %v, want the withheld item aged out on time", keys)
+	}
+}
+
+// TestALiveRenderUnderANonAiredOrderPlacesNothing (6.4 point 4; test 9): a
+// live numbered release of a series in a non-aired order gets no app-made
+// placement (RSS and the search swap) and no twin, though its files name an
+// episode.
+func TestALiveRenderUnderANonAiredOrderPlacesNothing(t *testing.T) {
+	tor := deferralTorrent()
+	aired := deferralInfo(7)
+	if _, placed := wantedPlacement(&tor, &aired); !placed {
+		t.Fatalf("the fixture places nothing in aired order: no gap to show")
+	}
+	nonAired := aired
+	nonAired.NonAiredOrder = true
+	nonAired.SeasonKnown = false
+	if w, placed := wantedPlacement(&tor, &nonAired); placed {
+		t.Errorf("wantedPlacement under a non-aired order = %+v, want no placement", w)
+	}
+	c := testCheck(t)
+	title, o := c.rssTitle(&tor, &nonAired)
+	if o == titleOK && strings.Contains(title, "S01E01") {
+		t.Errorf("rssTitle = %q, want no app-made placement", title)
+	}
+	if cand := swapCandidate(&tor, &nonAired); cand.title != "" {
+		t.Errorf("swap candidate = %q, want none", cand.title)
+	}
+	special := twinTorrent()
+	twin := twinInfo(7)
+	if _, _, _, ok := twinCandidate(&special, &twin); !ok {
+		t.Fatalf("the twin fixture has no candidate in aired order")
+	}
+	twin.NonAiredOrder = true
+	if cand, _, _, ok := twinCandidate(&special, &twin); ok {
+		t.Errorf("twin candidate under a non-aired order = %q, want none", cand.title)
 	}
 }

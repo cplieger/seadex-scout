@@ -176,21 +176,23 @@ func TestPassDropsForeignScopedCarriedItems(t *testing.T) {
 	}
 }
 
-// TestSnapshotDecodeIgnoresAnEditMember: an earlier build of this line stored
-// an edit's basis on a journal item as "Edit". This build decodes such an item
-// with the member ignored and serves it as stored.
-func TestSnapshotDecodeIgnoresAnEditMember(t *testing.T) {
+// TestSnapshotDecodeIgnoresTheEditAndHashesMembers: an earlier build of this
+// line stored an edit's basis on a journal item as "Edit" and its hashes as
+// "Hashes". This build decodes such an item with both members ignored and
+// serves it as stored.
+func TestSnapshotDecodeIgnoresTheEditAndHashesMembers(t *testing.T) {
 	doc := `{"version":2,"owners":{},"published":{"nyaa:1":true},` +
 		`"harvested_titles":{"nyaa:1":"Show S02 1080p"},"nyaa_feed":[` +
 		`{"FirstSeen":"2026-12-01T00:00:00Z","Key":"nyaa:1","Title":"Show S02E05 1080p","GUID":"https://nyaa.si/view/1",` +
 		`"PubDate":"2026-12-01T00:00:00Z","Categories":[5070],"TitlePolicy":` + strconv.Itoa(titlePolicyVersion) + `,` +
+		`"Hashes":["` + strings.Repeat("a", 40) + `"],` +
 		`"Edit":{"Files":{"First":5,"Last":5,"Grade":1},"Season":2,"Seasoned":true}}],"ab_feed":[]}`
 	snap, _, reason, err := decodeSnapshot([]byte(doc))
 	if err != nil || reason != "" {
 		t.Fatalf("decodeSnapshot: reason %q, err %v; want the snapshot kept", reason, err)
 	}
 	it := journalItemForKey(t, snap.NyaaFeed, "nyaa:1")
-	if it.Title != "Show S02E05 1080p" || len(approvedItems([]journalItem{it})) != 1 {
-		t.Errorf("item = %q, stamp %d; want the stored title, served", it.Title, it.TitlePolicy)
+	if it.Title != "Show S02E05 1080p" || len(approvedItems([]journalItem{it})) != 1 || it.Proof != "" {
+		t.Errorf("item = %q, stamp %d, proof %q; want the stored title, served, with no proof hash", it.Title, it.TitlePolicy, it.Proof)
 	}
 }

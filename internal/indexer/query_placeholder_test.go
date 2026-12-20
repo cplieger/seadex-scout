@@ -426,8 +426,8 @@ func TestServePlaceholderRearmsAfterTheJournalExpires(t *testing.T) {
 // placeholder, or real items with no placeholder. An empty response or a mixed
 // one means the decision read the journal twice. Each generation is first
 // served on its own; the stress phase then checks every response it observes
-// while a fixed number of reloads run, and how much they overlap is up to the
-// scheduler.
+// while a fixed number of reloads run, which start once a request is in
+// flight, and requires that some request ran while they did.
 func TestServePlaceholderUnderConcurrentReload(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "feed.json")
@@ -492,11 +492,15 @@ func TestServePlaceholderUnderConcurrentReload(t *testing.T) {
 	}
 
 	const reloads = 400
-	var reloading atomic.Bool
-	reloading.Store(true)
+	var reloading, done atomic.Bool
+	var during atomic.Int64
+	started := make(chan struct{})
+	var once sync.Once
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		defer reloading.Store(false)
+		defer done.Store(true)
+		<-started
+		reloading.Store(true)
 		for i := range reloads {
 			if i%2 == 0 {
 				install([]byte(emptyFeedJSON))
@@ -508,14 +512,22 @@ func TestServePlaceholderUnderConcurrentReload(t *testing.T) {
 	})
 	for g := range 8 {
 		wg.Go(func() {
-			for r := 0; r == 0 || reloading.Load(); r++ {
+			for r := 0; !done.Load(); r++ {
+				once.Do(func() { close(started) })
+				began := reloading.Load()
 				if _, ok := serveOne("request " + strconv.Itoa(g) + "/" + strconv.Itoa(r)); !ok {
 					return
+				}
+				if began && !done.Load() {
+					during.Add(1)
 				}
 			}
 		})
 	}
 	wg.Wait()
+	if during.Load() == 0 {
+		t.Errorf("no request ran while the %d reloads did: the stress phase checked nothing", reloads)
+	}
 }
 
 // TestPlaceholderNeverReachesPersistence pins that serving the placeholder

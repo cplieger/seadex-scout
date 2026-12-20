@@ -62,14 +62,14 @@ type EntryInfo struct {
 	Kind        MediaKind
 	// NonAiredOrder reports that Sonarr numbers the series TvdbID names in
 	// another order than TheTVDB's aired one. The producer then sets no season
-	// fact, and a stored render carried without a fresh one loses its twin, or
-	// leaves the journal when its title is not a film's (applyStoredOrder).
+	// fact, the entry's titles get no placement and no twin (wantedPlacement,
+	// twinCandidate), and a stored render carried without a fresh one is
+	// withheld from the reader (applyStoredOrder).
 	NonAiredOrder bool
 }
 
 // MediaKind is what the producer's typing says an entry is. KindUnknown means
-// nothing typed it: it renders as a series does, but is no evidence that a
-// stored title is not a film's (applyStoredOrder).
+// nothing typed it: it renders as a series does.
 type MediaKind uint8
 
 // The media kinds.

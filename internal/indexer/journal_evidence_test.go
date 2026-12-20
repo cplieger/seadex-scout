@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/seadex-scout/internal/payload"
 	"github.com/cplieger/seadex-scout/internal/release"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
@@ -123,9 +124,9 @@ func TestHashHoldersDisputeAnEdit(t *testing.T) {
 // written, and the warning still fires, uncorrected.
 func TestTitleAuditDisputeServesTheRawTitle(t *testing.T) {
 	v2 := release.Revision{Version: 2, Marker: release.RevisionVersion}
-	e5 := fileFacts{Grade: packEvidenceSingle, First: 5, Last: 5, Revision: v2}
+	e5 := fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 5, Last: 5}, Spanned: true, Revision: v2}
 	e6 := e5
-	e6.First, e6.Last = 6, 6
+	e6.Span.First, e6.Span.Last = 6, 6
 	tests := []struct {
 		name   string
 		census packCensus
@@ -188,7 +189,7 @@ func TestTitleAuditWarnsOnAWholeSeasonReadingThatIsNotPlain(t *testing.T) {
 	var reports []bool
 	audit := titleAudit{
 		census: map[string]packCensus{"k": factsCensus(fileFacts{
-			Grade: packEvidenceSingle, First: 2, Last: 2,
+			Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 2, Last: 2}, Spanned: true,
 			Revision: release.Revision{Version: 2, Marker: release.RevisionVersion},
 		})},
 		check:  testCheck(t),
@@ -383,5 +384,116 @@ func TestDerivedTitleKeepsATwoSeasonPackWhole(t *testing.T) {
 	tor := &seadex.Torrent{Files: []seadex.File{{Name: "Show - S01E12.mkv"}, {Name: "Show - S02E01.mkv"}}}
 	if got, want := derivedTitle(tor, &EntryInfo{Season: 1, SeasonKnown: true}), "Show - S01E12"; got != want {
 		t.Errorf("derivedTitle = %q, want %q (no one season speaks for the pack)", got, want)
+	}
+}
+
+// TestDirectoryOnlyEpisodesAgreeOnlyOnTheirSeason (STORE-DESIGN 6.5; section 8
+// test 10): two holders whose only episode token is a directory's, with
+// unreadable coverage, agree only when they name the same season too, so a
+// whole-season title over two seasons' files is served exactly as written,
+// and over one season's it is corrected.
+func TestDirectoryOnlyEpisodesAgreeOnlyOnTheirSeason(t *testing.T) {
+	const raw = "Show - S01 (1080p) [G]"
+	listing := func(alID int, dir string) curatedRef {
+		e := &seadex.Entry{AniListID: alID, Torrents: []seadex.Torrent{{
+			Tracker: "Nyaa", URL: "https://nyaa.si/view/7", ReleaseGroup: "G",
+			Files: []seadex.File{{Length: 1 << 30, Name: dir + "/video.mkv"}},
+		}}}
+		return curatedRef{entry: e, torrent: &e.Torrents[0]}
+	}
+	s1, s2 := listing(1, "Show - S01E07 (1080p) [G]"), listing(2, "Show - S02E07 (1080p) [G]")
+	for _, ref := range []curatedRef{s1, s2} {
+		if g, cov := packEvidenceOf(ref.torrent), coverageOf(ref.torrent.Files); g != packEvidenceSingle || cov != "" {
+			t.Fatalf("fixture %q: grade %v, coverage %q; want one episode with unreadable coverage", ref.torrent.Files[0].Name, packEvidenceName(g), cov)
+		}
+	}
+	w1, w2 := holderWordOf(s1, entryInfoFunc(nil)), holderWordOf(s2, entryInfoFunc(nil))
+	if w1.files.agrees(&w2.files) {
+		t.Errorf("files %+v and %+v agree, want the seasons to disagree", w1.files, w2.files)
+	}
+	for _, tc := range []struct {
+		name string
+		refs []curatedRef
+		want string
+	}{
+		{"two seasons serve the raw title", []curatedRef{s1, s2}, raw},
+		{"one season is corrected", []curatedRef{s1, listing(3, "Show - S01E07 (1080p) [G]")}, "Show - S01E07 (1080p) [G]"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			census := censusOver(map[string][]curatedRef{"nyaa:7": tc.refs}, entryInfoFunc(nil))
+			if got, judged := (titleAudit{census: census, check: testCheck(t)}).served("nyaa:7", raw); !judged || got != tc.want {
+				t.Errorf("served = %q (judged %v), want %q", got, judged, tc.want)
+			}
+		})
+	}
+}
+
+// TestOneEpisodeAgreesOnlyOnAStatedSpan (6.5): two single-episode holders
+// whose files state no span do not agree, and one whose span is stated agrees
+// only with an equal one.
+func TestOneEpisodeAgreesOnlyOnAStatedSpan(t *testing.T) {
+	stated := fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 5, Last: 5}, Spanned: true}
+	unstated := fileFacts{Grade: packEvidenceSingle}
+	if unstated.agrees(&unstated) || stated.agrees(&unstated) || unstated.agrees(&stated) {
+		t.Errorf("a single episode with no stated span agrees, want it to disagree with every holder")
+	}
+	if !stated.agrees(&stated) {
+		t.Errorf("two equal stated spans disagree, want them to agree")
+	}
+}
+
+// TestAnEditUnderANonAiredOrderPlacesNothing (6.4 point 4): over one
+// episode, a whole-season title of a series in a non-aired order is served
+// as written, since a correction writes a placement; one in aired order is
+// corrected.
+func TestAnEditUnderANonAiredOrderPlacesNothing(t *testing.T) {
+	const raw = "Show - S01 (1080p) [G]"
+	e := &seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{{
+		Tracker: "Nyaa", URL: "https://nyaa.si/view/7", ReleaseGroup: "G",
+		Files: []seadex.File{{Length: 1 << 30, Name: "Show - S01E05 (1080p) [G].mkv"}},
+	}}}
+	for _, nonAired := range []bool{false, true} {
+		info := func(int) EntryInfo { return EntryInfo{NonAiredOrder: nonAired} }
+		census := censusOver(map[string][]curatedRef{"nyaa:7": {{entry: e, torrent: &e.Torrents[0]}}}, info)
+		want := "Show - S01E05 (1080p) [G]"
+		if nonAired {
+			want = raw
+		}
+		if got, judged := (titleAudit{census: census, check: testCheck(t)}).served("nyaa:7", raw); !judged || got != want {
+			t.Errorf("non-aired %v: served = %q (judged %v), want %q", nonAired, got, judged, want)
+		}
+	}
+}
+
+// TestAProofHolderNeverBasesAnEdit (6.2): a holder that carries only a live
+// item's proof hash can veto its edit, and is never the basis of one: the
+// key's own holder states no file facts, so the whole-season title is served
+// as written.
+func TestAProofHolderNeverBasesAnEdit(t *testing.T) {
+	const raw = "Show - S01 (1080p) [G]"
+	h := strings.Repeat("a", 40)
+	own := &seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{{
+		Tracker: "Nyaa", URL: "https://nyaa.si/view/7", ReleaseGroup: "G",
+		Files: []seadex.File{{Length: 1 << 30, Name: "Show (1080p) [G].mkv"}},
+	}}}
+	other := &seadex.Entry{AniListID: 2, Torrents: []seadex.Torrent{{
+		Tracker: "Nyaa", URL: "https://nyaa.si/view/8", InfoHash: h, ReleaseGroup: "G",
+		Files: []seadex.File{{Length: 1 << 30, Name: "Show - S01E05 (1080p) [G].mkv"}},
+	}}}
+	ownRef, otherRef := curatedRef{entry: own, torrent: &own.Torrents[0]}, curatedRef{entry: other, torrent: &other.Torrents[0]}
+	p := &journalPass{
+		ev: &passEvidence{
+			cur:    map[string][]curatedRef{"nyaa:7": {ownRef}, "nyaa:8": {otherRef}},
+			byHash: map[string][]curatedRef{h: {otherRef}},
+		},
+		infoFor: entryInfoFunc(nil),
+	}
+	census := p.census([]journalItem{{Key: "nyaa:7", Proof: h}})
+	c := census["nyaa:7"]
+	if len(c.holders) != 2 || c.holders[0].vetoOnly || !c.holders[1].vetoOnly {
+		t.Fatalf("census = %+v, want the key's holder then the proof holder, veto only", c)
+	}
+	if got, judged := (titleAudit{census: census, check: testCheck(t)}).served("nyaa:7", raw); !judged || got != raw {
+		t.Errorf("served = %q (judged %v), want the raw title %q", got, judged, raw)
 	}
 }

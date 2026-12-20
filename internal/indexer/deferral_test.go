@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/seadex-scout/internal/payload"
 	"github.com/cplieger/seadex-scout/internal/releasename/episode"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/tagfilter"
@@ -1133,7 +1134,7 @@ func TestTheReadersUpFrontRefusalsCostNoCall(t *testing.T) {
 		const key, tail = "nyaa:42", " - S01"
 		done, cancel := context.WithCancel(t.Context())
 		cancel()
-		census := factsCensus(fileFacts{Grade: packEvidenceSingle, First: 5, Last: 5})
+		census := factsCensus(fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 5, Last: 5}, Spanned: true})
 		type report struct {
 			key                             string
 			titlePack, filesPack, corrected bool
@@ -1247,7 +1248,7 @@ func TestApplyTitlesLeavesAWithheldItemUnjudged(t *testing.T) {
 	c := testCheck(t)
 	reports := 0
 	audit := titleAudit{
-		census: map[string]packCensus{"k": factsCensus(fileFacts{Grade: packEvidenceSingle, First: 8, Last: 8})},
+		census: map[string]packCensus{"k": factsCensus(fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 8, Last: 8}, Spanned: true})},
 		check:  c,
 		report: func(string, bool, bool, bool) { reports++ },
 	}

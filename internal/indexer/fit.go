@@ -40,8 +40,12 @@ type wanted struct {
 // representative file's episode span under the entry's resolved season when
 // it has one, an absolute number under resolved season 0 naming that
 // specials episode. ok is false when the census pins no placement
-// renderToken can write.
+// renderToken can write, and when Sonarr numbers the series in a non-aired
+// order, where a file's numbers may name other episodes.
 func wantedPlacement(t *seadex.Torrent, meta *EntryInfo) (wanted, bool) {
+	if meta.NonAiredOrder {
+		return wanted{}, false
+	}
 	var w wanted
 	if isPack(t) {
 		s, ok := packSeasonNumber(t, meta)
@@ -103,10 +107,13 @@ func numberSpan(w wanted, at int) (start, end int) {
 
 // expect is the reading a writer expects of a title it wrote: w, its
 // numbers at bytes [tokenStart, tokenEnd), after a series that line i
-// starts at seriesStart[i] and keys keys[i].
+// starts at seriesStart[i] and keys keys[i]. An edit (editOf) also expects
+// each line's series to end at seriesEnd[i], where it ended in the original.
 type expect struct {
 	keys                 [len(sonarrLines)]string
 	seriesStart          [len(sonarrLines)]int
+	seriesEnd            [len(sonarrLines)]int
+	edit                 bool
 	w                    wanted
 	tokenStart, tokenEnd int
 }
@@ -126,20 +133,21 @@ func editOf(orig *titleRead, w wanted, start, end int) (expect, bool) {
 	if orig.outcome != titleOK {
 		return expect{}, false
 	}
-	e := expect{w: w, tokenStart: start, tokenEnd: end}
+	e := expect{w: w, tokenStart: start, tokenEnd: end, edit: true}
 	for i := range orig.lines {
 		l := &orig.lines[i]
 		if !l.read || l.rewritten || l.seriesEnd > start {
 			return expect{}, false
 		}
-		e.keys[i], e.seriesStart[i] = l.key, l.seriesStart
+		e.keys[i], e.seriesStart[i], e.seriesEnd[i] = l.key, l.seriesStart, l.seriesEnd
 	}
 	return e, true
 }
 
 // readsAs reports whether line i reads exactly e: its numbers at e's
-// token bytes, the series where e starts it, ending by the token and keyed
-// as e keys it, and no marker, rewritten span or stray number (lineRead).
+// token bytes, the series where e starts it (and, for an edit, ends it),
+// ending by the token and keyed as e keys it, and no marker, rewritten span
+// or stray number (lineRead).
 func (l *lineRead) readsAs(e *expect, i int) bool {
 	switch {
 	case !l.read || l.marker || l.strayNumber || l.rewritten:
@@ -147,6 +155,8 @@ func (l *lineRead) readsAs(e *expect, i int) bool {
 	case l.tokenStart != e.tokenStart || l.tokenEnd != e.tokenEnd:
 		return false
 	case l.seriesStart != e.seriesStart[i] || l.seriesEnd > e.tokenStart || l.key != e.keys[i]:
+		return false
+	case e.edit && l.seriesEnd != e.seriesEnd[i]:
 		return false
 	}
 	return l.places(e.w)

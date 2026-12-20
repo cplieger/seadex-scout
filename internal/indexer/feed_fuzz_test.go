@@ -179,7 +179,7 @@ func FuzzTitleAuditServed_editsOnlyToTheCensusEpisode(f *testing.F) {
 		if !plain || p.kind != placeSeason || h.Grade != packEvidenceSingle {
 			t.Fatalf("served(%q) = %q, but the title is no plain whole season over one episode", title, got)
 		}
-		w := wanted{kind: wantEpisodes, season: p.season, first: h.First, last: h.Last}
+		w := wanted{kind: wantEpisodes, season: p.season, first: h.Span.First, last: h.Span.Last}
 		token := renderToken(w)
 		if want := title[:p.tokenStart] + token + title[p.tokenEnd:]; got != want {
 			t.Fatalf("served(%q) = %q, want only the season token edited: %q", title, got, want)

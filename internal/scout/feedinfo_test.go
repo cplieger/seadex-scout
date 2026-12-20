@@ -705,13 +705,13 @@ func TestFeedInfoNonAiredOrderReadsThePersistedSet(t *testing.T) {
 	}
 }
 
-// TestStoredFilmWhoseTypingIsGoneKeepsItsTitleUnderNonAiredOrder runs the real
+// TestStoredFilmWhoseTypingIsGoneKeepsItsRenderUnderNonAiredOrder runs the real
 // feedInfo into the real feed writer. A film journaled with its Sonarr twin,
 // whose mapping record is then gone with no memo to type it, is carried on its
-// stored render once its series uses a non-aired order: it keeps its title and
-// loses only the twin (docs/torznab-indexer.md "Series in another episode
-// order"), because nothing says it is not a film.
-func TestStoredFilmWhoseTypingIsGoneKeepsItsTitleUnderNonAiredOrder(t *testing.T) {
+// stored render once its series uses a non-aired order: the render stays whole
+// (title and twin) and is marked NonAired, which keeps the twin from every
+// reader (docs/torznab-indexer.md "Series in another episode order").
+func TestStoredFilmWhoseTypingIsGoneKeepsItsRenderUnderNonAiredOrder(t *testing.T) {
 	const (
 		alID = 21519
 		url  = "https://nyaa.si/view/2133634"
@@ -758,20 +758,27 @@ func TestStoredFilmWhoseTypingIsGoneKeepsItsTitleUnderNonAiredOrder(t *testing.T
 	if after[0].Title != before[0].Title {
 		t.Errorf("Title = %q, want the stored %q", after[0].Title, before[0].Title)
 	}
-	if after[0].SonarrTitle != "" || after[0].SonarrGUID != "" {
-		t.Errorf("twin = %q / %q, want both cleared", after[0].SonarrTitle, after[0].SonarrGUID)
+	if after[0].SonarrTitle != before[0].SonarrTitle || after[0].SonarrGUID != before[0].SonarrGUID || !after[0].NonAired {
+		t.Errorf("twin = %q / %q, NonAired %v; want the stored twin kept and the item marked NonAired", after[0].SonarrTitle, after[0].SonarrGUID, after[0].NonAired)
 	}
 }
 
-// readNyaaFeed decodes the persisted Nyaa journal's title and twin fields.
-func readNyaaFeed(t *testing.T, path string) []struct{ Title, SonarrTitle, SonarrGUID string } {
+// storedItem is a persisted Nyaa journal item's title, twin and order fields.
+type storedItem struct {
+	Title, SonarrTitle, SonarrGUID string
+	NonAired                       bool
+}
+
+// readNyaaFeed decodes the persisted Nyaa journal's title, twin and order
+// fields.
+func readNyaaFeed(t *testing.T, path string) []storedItem {
 	t.Helper()
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read feed snapshot: %v", err)
 	}
 	var snap struct {
-		NyaaFeed []struct{ Title, SonarrTitle, SonarrGUID string } `json:"nyaa_feed"`
+		NyaaFeed []storedItem `json:"nyaa_feed"`
 	}
 	if err := json.Unmarshal(data, &snap); err != nil {
 		t.Fatalf("decode feed snapshot: %v", err)

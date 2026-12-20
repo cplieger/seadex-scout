@@ -225,7 +225,7 @@ func TestEditOf(t *testing.T) {
 	t.Run("the original's series on each line", func(t *testing.T) {
 		r := readTitle(t.Context(), "[Grp] Show S01 1080p")
 		e, ok := editOf(&r, episode5, 11, 17)
-		want := expect{keys: [2]string{"show", "show"}, seriesStart: [2]int{6, 6}, w: episode5, tokenStart: 11, tokenEnd: 17}
+		want := expect{keys: [2]string{"show", "show"}, seriesStart: [2]int{6, 6}, seriesEnd: [2]int{10, 10}, edit: true, w: episode5, tokenStart: 11, tokenEnd: 17}
 		if !ok || e != want {
 			t.Errorf("editOf = %+v, %v, want %+v, true", e, ok, want)
 		}
@@ -567,5 +567,32 @@ func TestSearchResultTitle(t *testing.T) {
 				t.Errorf("searchResultTitle(%q) = %q, want %q", tt.tracker, got, tt.want)
 			}
 		})
+	}
+}
+
+// TestAnEditKeepsBothSeriesEndpoints (STORE-DESIGN section 8's open B8 row,
+// AUDIT-20 low 7): an edited title reads as made only when each line's series
+// starts and ends where it did in the original; a series that ends earlier,
+// though still before the token, refuses the edit. The readings are supplied
+// as explicit facts: no recorded title moves the series' end.
+func TestAnEditKeepsBothSeriesEndpoints(t *testing.T) {
+	w := wanted{kind: wantEpisodes, season: 1, first: 5, last: 5}
+	line := lineRead{key: "show", seriesStart: 0, seriesEnd: 6, read: true, kind: placeSeason, season: 1, tokenStart: 7, tokenEnd: 10}
+	orig := titleRead{outcome: titleOK}
+	for i := range orig.lines {
+		orig.lines[i] = line
+	}
+	e, ok := editOf(&orig, w, 7, 13)
+	if !ok {
+		t.Fatalf("editOf refused the original reading")
+	}
+	edited := lineRead{key: "show", seriesStart: 0, seriesEnd: 6, read: true, kind: placeEpisodes, season: 1, first: 5, last: 5, tokenStart: 7, tokenEnd: 13}
+	if !edited.readsAs(&e, 0) {
+		t.Fatalf("the edited reading with both endpoints kept does not read as made")
+	}
+	shorter := edited
+	shorter.seriesEnd = 5
+	if shorter.readsAs(&e, 0) {
+		t.Errorf("an edited reading whose series ends at %d, not %d, reads as made", shorter.seriesEnd, edited.seriesEnd)
 	}
 }
