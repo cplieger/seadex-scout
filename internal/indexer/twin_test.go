@@ -123,6 +123,44 @@ func TestTwinTitle(t *testing.T) {
 			info:  EntryInfo{Kind: KindMovie, TwinSeason: 1, TwinEpisodes: []int{7, 8}, TwinEntryEpisodes: 1, SeriesTitle: "Initial D"},
 		},
 		{
+			name:  "a film and its making-of under the run's folder, the entry's count unknown",
+			files: twinFiles(map[string]int64{"Film S01E07-E09/Movie (1080p).mkv": 1 << 30, "Film S01E07-E09/Making Of (1080p).mkv": 300 << 20}),
+			info:  EntryInfo{Kind: KindMovie, TwinSeason: 1, TwinEpisodes: []int{7, 8, 9}, SeriesTitle: "Initial D"},
+		},
+		{
+			name: "a film in one folder per episode, the entry's count unknown",
+			files: twinFiles(map[string]int64{
+				"Film S01E07 (BD 1080p)/Film (BD 1080p).mkv": 1 << 30,
+				"Film S01E08 (BD 1080p)/Film (BD 1080p).mkv": 1 << 30,
+				"Film S01E09 (BD 1080p)/Film (BD 1080p).mkv": 1 << 30,
+			}),
+			info: EntryInfo{Kind: KindMovie, TwinSeason: 1, TwinEpisodes: []int{7, 8, 9}, SeriesTitle: "Initial D"},
+			want: "Initial D S01E07-E09 1080p BluRay [G]",
+		},
+		{
+			name: "one special split across folders that carry its number",
+			files: twinFiles(map[string]int64{
+				"[G] Show S00E05 Part A (BD 1080p)/[G] Show Part A (BD 1080p).mkv": 1 << 30,
+				"[G] Show S00E05 Part B (BD 1080p)/[G] Show Part B (BD 1080p).mkv": 1 << 30,
+			}),
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{5, 6}, TwinEntryEpisodes: 1, SeriesTitle: "Show"},
+			want: "Show S00E05-E06 1080p BluRay [G]",
+		},
+		{
+			name: "a two-episode special over four TVDB episodes", files: twinFiles(numberedFiles("[G] Show - %02d (BD 1080p).mkv", 1, 2, 1<<30)),
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{1, 2, 3, 4}, TwinEntryEpisodes: 2, SeriesTitle: "Show"},
+			want: "Show S00E01-E04 1080p BluRay [G]",
+		},
+		{
+			name: "two numbered parts beside an unnumbered film under the run's folder",
+			files: twinFiles(map[string]int64{
+				"Show S00E01-E04/Show - 01 (BD 1080p).mkv":  1 << 30,
+				"Show S00E01-E04/Show - 02 (BD 1080p).mkv":  1 << 30,
+				"Show S00E01-E04/Other Film (BD 1080p).mkv": 1 << 30,
+			}),
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{1, 2, 3, 4}, TwinEntryEpisodes: 2, SeriesTitle: "Show"},
+		},
+		{
 			name: "a gapped placement", files: twinFiles(numberedFiles("[G] Overlord Movie - %02d (BD 1080p).mkv", 1, 3, 4<<30)),
 			info: EntryInfo{Kind: KindMovie, TwinEpisodes: []int{9, 12, 13}, TwinEntryEpisodes: 3, SeriesTitle: "Overlord"},
 		},

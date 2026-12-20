@@ -1,6 +1,7 @@
 package payload
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -12,8 +13,9 @@ import (
 
 // TestOwnEpisodeKeys: a file's token is its own in its base name or in a
 // directory no other census file sits under; a token on a directory two
-// files share, at any depth, is no file's. A name outside the census, such
-// as a sidecar, is judged by the census files beside it.
+// files share, at any depth, is no file's and hides no token below it. A
+// name outside the census, such as a sidecar, is judged by the census files
+// beside it, and a census name spelled another way is the same file.
 func TestOwnEpisodeKeys(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -32,7 +34,12 @@ func TestOwnEpisodeKeys(t *testing.T) {
 		{
 			"a nearer episode directory under a shared batch folder",
 			[]string{"Show S01E01-E12/Show S01E03/video.mkv", "Show S01E01-E12/Show S01E04/video.mkv"},
-			[]string{"Show S01E01-E12/Show S01E03/video", "Show S01E01-E12/Show S01E04/video"},
+			[]string{"Show S01E03/video", "Show S01E04/video"},
+		},
+		{
+			"numbered folders under a shared batch folder",
+			[]string{"Show S01E01-E12/Show - 01 (1080p)/01.mkv", "Show S01E01-E12/Show - 02 (1080p)/02.mkv"},
+			[]string{"Show - 01 (1080p)/01", "Show - 02 (1080p)/02"},
 		},
 		{"an absolute number on a batch directory", []string{"Show - 01 (1080p)/A.mkv", "Show - 01 (1080p)/B.mkv"}, []string{"", ""}},
 		{"a path spelled two ways", []string{"./Show S01E05/A/video.mkv", "Show S01E05/B/video.mkv"}, []string{"", ""}},
@@ -63,11 +70,22 @@ func TestOwnEpisodeKeys(t *testing.T) {
 			}
 		}
 	})
+	for name, tc := range map[string][2]string{
+		"a census name spelled another way": {"./Show S01E05/video.mkv", "Show S01E05/video.mkv"},
+		"a name looked up another way":      {"Show S01E05/video.mkv", "./Show S01E05/video.mkv"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			census := []seadex.File{{Name: tc[0]}}
+			if got := OwnEpisodeKeys(census)(tc[1]); got != "Show S01E05/video" {
+				t.Errorf("OwnEpisodeKeys(%q) over %q = %q, want the folder's token", tc[1], tc[0], got)
+			}
+		})
+	}
 }
 
 // TestOwnedEpisodes: only the episodes files own tokens for count, so files
 // under one batch folder's token count none, where DistinctEpisodes counts
-// each of them.
+// each of them by its path; a revision is the same episode.
 func TestOwnedEpisodes(t *testing.T) {
 	for name, tc := range map[string]struct {
 		files          []string
@@ -77,6 +95,23 @@ func TestOwnedEpisodes(t *testing.T) {
 		"per-episode directories":    {[]string{"Show S01E01/video.mkv", "Show S01E02/video.mkv"}, 2, 2},
 		"a split episode's folder":   {[]string{"Show - S01E05 (1080p)/Part A.mkv", "Show - S01E05 (1080p)/Part B.mkv"}, 0, 2},
 		"a year beside a batch file": {[]string{"Film S01E01-E02/Film - 2001.mkv", "Film S01E01-E02/Bonus.mkv"}, 1, 2},
+		"numbered folders under a batch folder": {
+			[]string{"Show S01E01-E12/Show - 01 (1080p)/01.mkv", "Show S01E01-E12/Show - 02 (1080p)/02.mkv"}, 2, 2,
+		},
+		"one base name in numbered folders under a batch folder": {
+			[]string{"Show S01E01-E12/Show - 01 (1080p)/video.mkv", "Show S01E01-E12/Show - 02 (1080p)/video.mkv"}, 2, 2,
+		},
+		"one base name on two discs under a batch folder": {
+			[]string{"Show S01E01-E12/Disc 1/video.mkv", "Show S01E01-E12/Disc 2/video.mkv"}, 0, 2,
+		},
+		"a revised file":                      {[]string{"Show S01E01.mkv", "Show S01E01v2.mkv"}, 1, 1},
+		"a revised file under a batch folder": {[]string{"Show S01E01-E12/video.mkv", "Show S01E01-E12/videov2.mkv"}, 0, 1},
+		"one episode split across folders that carry its number": {
+			[]string{"Show S01E05 Part A/Part A.mkv", "Show S01E05 Part B/Part B.mkv"}, 1, 1,
+		},
+		"restarted numbering on two discs": {
+			[]string{"Disc 1/Show - 01 (1080p)/Episode One.mkv", "Disc 2/Show - 01 (1080p)/Episode Two.mkv"}, 1, 2,
+		},
 	} {
 		files := make([]seadex.File, 0, len(tc.files))
 		for _, n := range tc.files {
@@ -84,6 +119,60 @@ func TestOwnedEpisodes(t *testing.T) {
 		}
 		if got, counted := OwnedEpisodes(files), DistinctEpisodes(files); got != tc.owned || counted != tc.counted {
 			t.Errorf("%s: OwnedEpisodes = %d, DistinctEpisodes = %d, want %d and %d", name, got, counted, tc.owned, tc.counted)
+		}
+	}
+}
+
+// TestOwnedEpisodesNeverExceedTheCount: a twin admits only when every episode
+// the census counts is owned (holdsOnlyTheEntry), which needs the owned count
+// never to exceed DistinctEpisodes, nor a file with an owned token to have no
+// counted one, whatever the folders. Shared, nested and numbered folders, one
+// base name in several of them and a path spelled two ways are drawn.
+func TestOwnedEpisodesNeverExceedTheCount(t *testing.T) {
+	dir := rapid.SampledFrom([]string{"Show S01E01-E12", "Show - 01 (1080p)", "Show - 02", "S01E03", "Disc 1", "Extras", "Show S00E01-E02 [G]"})
+	base := rapid.SampledFrom([]string{"video.mkv", "01.mkv", "Show - 03 (1080p).mkv", "Show S01E04v2.mkv", "Making Of.mkv", "Show_-_05_.mkv"})
+	rapid.Check(t, func(t *rapid.T) {
+		n := rapid.IntRange(1, 6).Draw(t, "files")
+		files := make([]seadex.File, 0, n)
+		for i := range n {
+			parts := rapid.SliceOfN(dir, 0, 3).Draw(t, fmt.Sprintf("dirs%d", i))
+			name := strings.Join(append(parts, base.Draw(t, fmt.Sprintf("base%d", i))), "/")
+			if rapid.Bool().Draw(t, fmt.Sprintf("dotted%d", i)) {
+				name = "./" + name
+			}
+			files = append(files, seadex.File{Name: name})
+		}
+		if owned, counted := OwnedEpisodes(files), DistinctEpisodes(files); owned > counted {
+			t.Fatalf("OwnedEpisodes = %d > DistinctEpisodes = %d over %v", owned, counted, files)
+		}
+		own := OwnEpisodeKeys(files)
+		for _, f := range files {
+			_, owned := episodeKey(own(f.Name))
+			if _, counted := episodeKey(EpisodeKeyBase(f.Name)); owned && !counted {
+				t.Fatalf("%q owns a token %q that the count does not read", f.Name, own(f.Name))
+			}
+		}
+	})
+}
+
+// TestNamedEpisodes: only part numbers in the files' own names count; a
+// folder's number names none, and a revision is the same part.
+func TestNamedEpisodes(t *testing.T) {
+	for name, tc := range map[string]struct {
+		files []string
+		want  int
+	}{
+		"numbered names":         {[]string{"Film - 01.mkv", "Film S01E02v2.mkv"}, 2},
+		"a revised part":         {[]string{"Film - 01.mkv", "Film - 01v2.mkv"}, 1},
+		"numbered folders":       {[]string{"Film - 01 (1080p)/video.mkv", "Film S01E02/video.mkv"}, 0},
+		"a name beside a folder": {[]string{"Film - 2002.mkv", "Bonus - 02 (1080p)/Making Of.mkv"}, 1},
+	} {
+		files := make([]seadex.File, 0, len(tc.files))
+		for _, n := range tc.files {
+			files = append(files, seadex.File{Name: n})
+		}
+		if got := NamedEpisodes(files); got != tc.want {
+			t.Errorf("%s: NamedEpisodes = %d, want %d", name, got, tc.want)
 		}
 	}
 }

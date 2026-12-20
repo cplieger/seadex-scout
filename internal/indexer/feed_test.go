@@ -439,6 +439,31 @@ func TestPackSeasonNumberRangeBranch(t *testing.T) {
 			{Name: "Show - S01E05 (1080p) [G]/Part A.mkv", Length: 1 << 30},
 			{Name: "Show - S01E05 (1080p) [G]/Part B.mkv", Length: 1 << 30},
 		}}, meta: EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}},
+		{name: "numbered folders under a batch folder, under a resolved season", t: &seadex.Torrent{Files: []seadex.File{
+			{Name: "Show S01E01-E12/Show - 01 (1080p)/01.mkv", Length: 1 << 30},
+			{Name: "Show S01E01-E12/Show - 02 (1080p)/02.mkv", Length: 1 << 30},
+		}}, meta: EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}, want: "S01", wantOK: true},
+		{name: "numbered folders under a batch folder, placed by the ranges", t: &seadex.Torrent{Files: []seadex.File{
+			{Name: "Show S01E01-E12/Show - 01 (1080p)/01.mkv", Length: 1 << 30},
+			{Name: "Show S01E01-E12/Show - 02 (1080p)/02.mkv", Length: 1 << 30},
+		}}, meta: EntryInfo{TvdbID: routedTvdbID, Seasons: []SeasonRange{{Season: 1, First: 1, Last: 12}}}, want: "S01", wantOK: true},
+		{name: "numbered folders under a batch folder naming another season", t: &seadex.Torrent{Files: []seadex.File{
+			{Name: "Show S02E01-E12/Show - 01 (1080p)/video.mkv", Length: 1 << 30},
+			{Name: "Show S02E01-E12/Show - 02 (1080p)/video.mkv", Length: 1 << 30},
+		}}, meta: EntryInfo{TvdbID: routedTvdbID, Seasons: []SeasonRange{{Season: 1, First: 1, Last: 12}, {Season: 2, First: 13, Last: 24}}}},
+		{name: "a resolved season outvotes a shared folder's season", t: &seadex.Torrent{Files: []seadex.File{
+			{Name: "Show S02E01-E12/Show - 01 (1080p)/01.mkv", Length: 1 << 30},
+			{Name: "Show S02E01-E12/Show - 02 (1080p)/02.mkv", Length: 1 << 30},
+		}}, meta: EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}, want: "S01", wantOK: true},
+		{name: "a specials batch folder over numbered folders", t: &seadex.Torrent{Files: []seadex.File{
+			{Name: "Show S00E01-E02/Show - 01 (1080p)/video.mkv", Length: 1 << 30},
+			{Name: "Show S00E01-E02/Show - 02 (1080p)/video.mkv", Length: 1 << 30},
+		}}, meta: EntryInfo{TvdbID: routedTvdbID, Seasons: []SeasonRange{{Season: 1, First: 1, Last: 12}}}},
+		{name: "a special's own name beside absolute files the ranges place", t: &seadex.Torrent{Files: []seadex.File{
+			{Name: "Show - 13 (1080p).mkv", Length: 1 << 30},
+			{Name: "Show - 14 (1080p).mkv", Length: 1 << 30},
+			{Name: "Show S00E01 (1080p).mkv", Length: 1 << 30},
+		}}, meta: EntryInfo{TvdbID: routedTvdbID, Seasons: []SeasonRange{{Season: 1, First: 1, Last: 12}, {Season: 2, First: 13, Last: 24}}}, want: "S02", wantOK: true},
 		{name: "per-episode directories place their files", t: &seadex.Torrent{Files: []seadex.File{
 			{Name: "Show - S01E01 (1080p)/video.mkv", Length: 1 << 30},
 			{Name: "Show - S01E02 (1080p)/video.mkv", Length: 1 << 30},
@@ -1102,6 +1127,14 @@ func TestPackEvidenceOf(t *testing.T) {
 			{Name: "Show S01E00 Sample [480p].mkv", Length: 200 << 20},
 			{Name: "Show S01E07 [1080p].mkv", Length: gib},
 		}, packEvidenceSingle},
+		"one base name on two discs under a batch folder": {[]seadex.File{
+			{Name: "Show S01E01-E12/Disc 1/video.mkv", Length: gib},
+			{Name: "Show S01E01-E12/Disc 2/video.mkv", Length: gib},
+		}, packEvidencePack},
+		"one episode split across folders that carry its number": {[]seadex.File{
+			{Name: "Show S01E05 Part A/Part A.mkv", Length: gib},
+			{Name: "Show S01E05 Part B/Part B.mkv", Length: gib},
+		}, packEvidenceSingle},
 		"episode beside a token-less extra": {[]seadex.File{
 			{Name: "Show S01E07 [1080p].mkv", Length: gib},
 			{Name: "Show Cast Interview [1080p].mkv", Length: gib},
@@ -1164,6 +1197,28 @@ func TestTitleAuditCorrectsAWholeSeasonOverOneEpisode(t *testing.T) {
 			audit := titleAudit{census: census, check: testCheck(t)}
 			if got, _ := audit.served("k", tt.title); got != tt.want {
 				t.Errorf("served(%q) over %q = %q, want %q", tt.title, tt.file, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestTitleAuditCorrectsAWholeSeasonOverASplitEpisode: one episode split
+// across part folders that each carry its number is one episode, whatever the
+// files are named, so a whole-season title over it becomes that episode.
+func TestTitleAuditCorrectsAWholeSeasonOverASplitEpisode(t *testing.T) {
+	for name, files := range map[string][2]string{
+		"one file name":  {"Show S01E05 Part A/video.mkv", "Show S01E05 Part B/video.mkv"},
+		"two file names": {"Show S01E05 Part A/Part A.mkv", "Show S01E05 Part B/Part B.mkv"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := &seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{{Files: []seadex.File{
+				{Name: files[0], Length: 1 << 30}, {Name: files[1], Length: 1 << 30},
+			}}}}
+			info := func(int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID} }
+			census := censusOver(map[string][]curatedRef{"k": {{entry: e, torrent: &e.Torrents[0]}}}, info)
+			audit := titleAudit{census: census, check: testCheck(t)}
+			if got, _ := audit.served("k", "Show - S01 (1080p) [G]"); got != "Show - S01E05 (1080p) [G]" {
+				t.Errorf("served over %q = %q, want episode 5 of the title's season", files, got)
 			}
 		})
 	}

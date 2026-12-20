@@ -3,6 +3,7 @@ package indexer
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -276,20 +277,27 @@ func TestRefusedRefreshWithholdsTheItem(t *testing.T) {
 	}
 }
 
-// TestOlderBuildSnapshotServesNothingUnapproved: a snapshot an older build
-// wrote holds no stamps and its edited titles under "titles". This build
-// serves none of its journal items, clears its owners' app-written titles,
-// leaves their twins undecided, so Sonarr is offered neither item, and
-// reads none of the old cache as raw; "harvested_titles" is read.
+// TestOlderBuildSnapshotServesNothingUnapproved: a snapshot older builds
+// wrote: records with no stamp, their edited titles under "titles", and
+// records under the previous title policy, such as a film's Sonarr twin the
+// files and making-of under the episodes' folder no longer admit. This build
+// serves none of their journal items, clears their owners' app-written
+// titles, leaves their twins undecided, so Sonarr is offered neither item,
+// and reads none of the old cache as raw; "harvested_titles" is read, and a
+// record of the current policy keeps its title.
 func TestOlderBuildSnapshotServesNothingUnapproved(t *testing.T) {
-	const doc = `{"version":2,` +
+	previous := strconv.Itoa(titlePolicyVersion - 1)
+	doc := `{"version":2,` +
 		`"owners":{"1":[{"key":"nyaa:500","title":"Show S02E05 1080p","sonarr_title":"Show S00E01 1080p",` +
 		`"twin_series":"Show","url":"https://nyaa.si/view/500","size":1,"twin_first":1,"twin_last":1,"non_film":true}],` +
-		`"2":[{"key":"nyaa:501","title":"Other S01E01 1080p","title_policy":1,"non_film":true}]},` +
+		`"2":[{"key":"nyaa:501","title":"Other S01E01 1080p","title_policy":` + stampJSON + `,"non_film":true}],` +
+		`"3":[{"key":"nyaa:502","sonarr_title":"Initial D S03E01-E02 1080p [GrpA]","title_policy":` + previous + `}]},` +
 		`"published":{"nyaa:500":true},` +
 		`"titles":{"nyaa:500":"Show S02E05 1080p","nyaa:501":"old"},"harvested_titles":{"nyaa:501":"Other S01 1080p"},` +
 		`"nyaa_feed":[{"FirstSeen":"2026-12-18T00:00:00Z","Key":"nyaa:500","Title":"Show S02E05 1080p","GUID":"https://nyaa.si/view/500"},` +
-		`{"FirstSeen":"2026-12-18T00:00:00Z","TitlePolicy":1,"Key":"nyaa:501","Title":"Other","GUID":"https://nyaa.si/view/501"}],` +
+		`{"FirstSeen":"2026-12-18T00:00:00Z","TitlePolicy":` + stampJSON + `,"Key":"nyaa:501","Title":"Other","GUID":"https://nyaa.si/view/501"},` +
+		`{"FirstSeen":"2026-12-20T00:00:00Z","TitlePolicy":` + previous + `,"Key":"nyaa:502","Title":"Initial D Third Stage (2001) 1080p [GrpA]",` +
+		`"GUID":"https://nyaa.si/view/502","SonarrTitle":"Initial D S03E01-E02 1080p [GrpA]","SonarrGUID":"https://nyaa.si/view/502#sonarr"}],` +
 		`"ab_feed":[]}`
 	snap, _, reason, err := decodeSnapshot([]byte(doc))
 	if err != nil || reason != "" {
@@ -298,15 +306,16 @@ func TestOlderBuildSnapshotServesNothingUnapproved(t *testing.T) {
 	if got := snap.Titles; len(got) != 1 || got["nyaa:501"] != "Other S01 1080p" {
 		t.Errorf("cache = %v, want only harvested_titles read", got)
 	}
-	old := snap.Owners["1"][0]
-	if old.Title != "" || old.SonarrTitle != "" || old.TwinSeries != "" || old.TwinFirst != 0 || !old.TwinUndecided {
-		t.Errorf("unstamped owner record = %+v, want its titles and twin set cleared and its twin undecided", old)
+	for _, id := range []string{"1", "3"} {
+		if old := snap.Owners[id][0]; old.Title != "" || old.SonarrTitle != "" || old.TwinSeries != "" || old.TwinFirst != 0 || !old.TwinUndecided {
+			t.Errorf("owner record %s of an older policy = %+v, want its titles and twin set cleared and its twin undecided", id, old)
+		}
 	}
 	if got := snap.Owners["2"][0]; got.Title != "Other S01E01 1080p" || got.TwinUndecided {
 		t.Errorf("stamped owner record = %+v, want its title kept and its twin decided", got)
 	}
 	set := projectCuration(snap.Owners)
-	for page, original := range map[string]bool{"https://nyaa.si/view/500": false, "https://nyaa.si/view/501": true} {
+	for page, original := range map[string]bool{"https://nyaa.si/view/500": false, "https://nyaa.si/view/501": true, "https://nyaa.si/view/502": false} {
 		if v := set.lookup(upstreamNyaa, "", page, page); !v.matched || v.sonarrTitle != "" || v.sonarrOriginal != original {
 			t.Errorf("lookup(%s) = %+v, want a match with no twin, Sonarr offered the original %v", page, v, original)
 		}
@@ -315,8 +324,8 @@ func TestOlderBuildSnapshotServesNothingUnapproved(t *testing.T) {
 	if len(served) != 1 || served[0].Key != "nyaa:501" {
 		t.Errorf("served items = %v, want only the stamped nyaa:501", feedKeys(served))
 	}
-	if withheldItems(snap.NyaaFeed) != 1 {
-		t.Errorf("withheld = %d, want 1", withheldItems(snap.NyaaFeed))
+	if withheldItems(snap.NyaaFeed) != 2 {
+		t.Errorf("withheld = %d, want 2", withheldItems(snap.NyaaFeed))
 	}
 }
 
@@ -325,7 +334,7 @@ func TestOlderBuildSnapshotServesNothingUnapproved(t *testing.T) {
 func TestReaderWithholdsUnstampedItems(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "feed.json")
 	doc := `{"version":2,"owners":{},"published":{},"nyaa_feed":[` +
-		`{"FirstSeen":"2026-12-18T00:00:00Z","TitlePolicy":1,"Key":"nyaa:1","Title":"kept","GUID":"https://nyaa.si/view/1"},` +
+		`{"FirstSeen":"2026-12-18T00:00:00Z","TitlePolicy":` + stampJSON + `,"Key":"nyaa:1","Title":"kept","GUID":"https://nyaa.si/view/1"},` +
 		`{"FirstSeen":"2026-12-18T00:00:00Z","Key":"nyaa:2","Title":"withheld","GUID":"https://nyaa.si/view/2"}],"ab_feed":[]}`
 	if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
 		t.Fatalf("write snapshot: %v", err)

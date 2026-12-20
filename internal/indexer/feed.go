@@ -219,12 +219,12 @@ func withRevision(title string, at int, rev release.Revision) string {
 
 // packSeasonNumber resolves the season a PACK is labeled with, in the one
 // precedence both title paths share: none when its files name several real
-// seasons (Sonarr would take the whole batch as that one season), else the
-// entry's resolved season (fansub numbering is cour-local), else the one
-// season its files are placed in (packFilesSeason). None either when its
-// files own tokens for fewer than two episodes (ownedPack). ok is false when
-// no source pins a season; each caller then supplies its own fallback (no
-// token on the assembled path, the file's own season half on the derived one).
+// seasons (Sonarr would take the whole batch as that one season) or own fewer
+// than two episodes (ownedPack), else the entry's resolved season (fansub
+// numbering is cour-local), else the one season its files are placed in
+// (packFilesSeason) unless a shared folder names another. ok is false when no
+// source pins a season; each caller then supplies its own fallback (no token
+// on the assembled path, the file's own season half on the derived one).
 func packSeasonNumber(t *seadex.Torrent, meta *EntryInfo) (int, bool) {
 	switch _, ok, named := packSeason(t.Files); {
 	case named && !ok, !ownedPack(t):
@@ -232,7 +232,29 @@ func packSeasonNumber(t *seadex.Torrent, meta *EntryInfo) (int, bool) {
 	case meta.SeasonKnown:
 		return meta.Season, true
 	}
-	return packFilesSeason(t.Files, meta.Seasons)
+	s, ok := packFilesSeason(t.Files, meta.Seasons)
+	if !ok || sharedFolderNamesAnother(t.Files, s) {
+		return 0, false
+	}
+	return s, true
+}
+
+// sharedFolderNamesAnother reports whether a census file that owns no SxxExx
+// token sits under a folder other files share whose last SxxExx token names a
+// season other than season: the files' own placement contradicts a folder
+// over them, so neither is the pack's label.
+func sharedFolderNamesAnother(files []seadex.File, season int) bool {
+	census := payload.Census(files)
+	own := payload.OwnEpisodeKeys(census)
+	for i := range census {
+		if payload.EpisodeToken.MatchString(own(census[i].Name)) {
+			continue
+		}
+		if s, ok := fileSeason(payload.EpisodeKeyBase(census[i].Name), nil); ok && s != season {
+			return true
+		}
+	}
+	return false
 }
 
 // packFilesSeason is the one season every census file of a pack is placed
@@ -400,17 +422,17 @@ func derive(t *seadex.Torrent, meta *EntryInfo) derived {
 
 // filmFileTitle is the title of a film with no title: its representative
 // file's own base name, never a folder or a series derivation (derive). A
-// film whose files own two or more part numbers (ownedPack) drops the last
-// one, an SxxExx token or an absolute "- NN", and takes the payload's
-// revision token where it was, or before the name's first bracket when the
-// number led it (withRevision); with no file, the release group.
+// film in parts (filmParts) drops the base name's last part number, an SxxExx
+// token or an absolute "- NN", and takes the payload's revision token where
+// it was, or before the name's first bracket when the number led it
+// (withRevision); with no file, the release group.
 func filmFileTitle(t *seadex.Torrent) string {
 	name := representativeFile(t.Files)
 	if name == "" {
 		return strings.TrimSpace(t.ReleaseGroup)
 	}
 	base := strings.TrimSpace(payload.StripExt(path.Base(name)))
-	if !ownedPack(t) {
+	if !filmParts(t, base) {
 		return base
 	}
 	var head, tail string
@@ -431,6 +453,19 @@ func filmFileTitle(t *seadex.Torrent) string {
 		return title
 	}
 	return withRevision(title, at, classify.PayloadRevision(t.Files))
+}
+
+// filmParts reports whether a film's files number its parts: two or more
+// file names carry part numbers (payload.NamedEpisodes), or base, the
+// representative file's name, carries an SxxExx token and the files own two
+// or more (payload.OwnedEpisodes). A folder's absolute "- NN" alone never
+// numbers a part beside an absolute name, which a year such as "- 2002" can be.
+func filmParts(t *seadex.Torrent, base string) bool {
+	census := payload.Census(t.Files)
+	if payload.NamedEpisodes(census) > 1 {
+		return true
+	}
+	return payload.EpisodeToken.MatchString(base) && payload.OwnedEpisodes(census) > 1
 }
 
 // partSeparator reports whether r may border a dropped part number: a space,

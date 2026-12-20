@@ -18,6 +18,10 @@ import (
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
+// stampJSON is this build's title policy stamp as a snapshot writes it
+// (titlePolicyVersion), for fixtures this build serves.
+var stampJSON = strconv.Itoa(titlePolicyVersion)
+
 // TestReloadWarnsOnceOnMissingSnapshotAndRecovers pins the disappeared-snapshot
 // state machine: once a feed was loaded, a deleted snapshot file warns exactly
 // once (not per request) while the last loaded feed keeps serving, and the
@@ -1119,7 +1123,7 @@ func TestReloadInstallsOlderMtimeSnapshot(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "feed.json")
 	oldTime := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
 	newerTime := oldTime.Add(time.Hour)
-	restoredJSON := `{"version":2,"owners":{},"published":{},"nyaa_feed":[{"FirstSeen":"2026-07-01T00:00:00Z","TitlePolicy":1,"Key":"nyaa:7","Title":"restored","GUID":"https://nyaa.si/view/7","DownloadURL":"restored"}],"ab_feed":[]}`
+	restoredJSON := `{"version":2,"owners":{},"published":{},"nyaa_feed":[{"FirstSeen":"2026-07-01T00:00:00Z","TitlePolicy":` + stampJSON + `,"Key":"nyaa:7","Title":"restored","GUID":"https://nyaa.si/view/7","DownloadURL":"restored"}],"ab_feed":[]}`
 	if err := os.WriteFile(path, []byte(restoredJSON), 0o600); err != nil {
 		t.Fatalf("write restored snapshot: %v", err)
 	}
@@ -1174,7 +1178,7 @@ func TestReloadInstallsOlderMtimeSnapshot(t *testing.T) {
 func TestReloadSkipsUnchangedMtime(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "feed.json")
 	when := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
-	firstJSON := `{"version":2,"owners":{},"published":{},"nyaa_feed":[{"FirstSeen":"2026-07-01T00:00:00Z","TitlePolicy":1,"Key":"nyaa:1","Title":"first","GUID":"https://nyaa.si/view/1","DownloadURL":"first"}],"ab_feed":[]}`
+	firstJSON := `{"version":2,"owners":{},"published":{},"nyaa_feed":[{"FirstSeen":"2026-07-01T00:00:00Z","TitlePolicy":` + stampJSON + `,"Key":"nyaa:1","Title":"first","GUID":"https://nyaa.si/view/1","DownloadURL":"first"}],"ab_feed":[]}`
 	if err := os.WriteFile(path, []byte(firstJSON), 0o600); err != nil {
 		t.Fatalf("write first snapshot: %v", err)
 	}
@@ -1185,7 +1189,7 @@ func TestReloadSkipsUnchangedMtime(t *testing.T) {
 	}
 
 	// Rewrite the content but restore the identical mtime: reload must skip.
-	secondJSON := `{"version":2,"owners":{},"published":{},"nyaa_feed":[{"FirstSeen":"2026-07-01T00:00:00Z","TitlePolicy":1,"Key":"nyaa:2","Title":"second","GUID":"https://nyaa.si/view/2","DownloadURL":"second"}],"ab_feed":[]}`
+	secondJSON := `{"version":2,"owners":{},"published":{},"nyaa_feed":[{"FirstSeen":"2026-07-01T00:00:00Z","TitlePolicy":` + stampJSON + `,"Key":"nyaa:2","Title":"second","GUID":"https://nyaa.si/view/2","DownloadURL":"second"}],"ab_feed":[]}`
 	if err := os.WriteFile(path, []byte(secondJSON), 0o600); err != nil {
 		t.Fatalf("write second snapshot: %v", err)
 	}

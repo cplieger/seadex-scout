@@ -199,21 +199,26 @@ func rssItem(t *testing.T, path, target, guid string) wireItem {
 
 // TestAnUntitledFilmIsServedItsOwnFileName: Radarr's RSS item for a film with
 // no title is its representative file's own name, never a folder's or a
-// series placement. A film whose files own two or more part numbers, an
-// SxxExx token or an absolute "- NN", drops the last one and keeps the newest
-// file's revision.
+// series placement. A film whose files number two or more parts, an SxxExx
+// token or an absolute "- NN", drops the last one and keeps the newest file's
+// revision; a folder's number counts only beside an SxxExx in the name.
 func TestAnUntitledFilmIsServedItsOwnFileName(t *testing.T) {
 	for name, tc := range map[string]struct {
 		files []string
 		want  string
 	}{
-		"one file":                          {[]string{"Film S01E01 (1080p) [G].mkv"}, "Film S01E01 (1080p) [G]"},
-		"absolute parts":                    {[]string{"Film - 01 (1080p) [G].mkv", "Film - 02 (1080p) [G].mkv"}, "Film (1080p) [G]"},
-		"a reissued part":                   {[]string{"Film S01E01 (1080p) [G].mkv", "Film S01E02v2 (1080p) [G].mkv"}, "Film [v2] (1080p) [G]"},
-		"a reissued part led by its number": {[]string{"S01E01 Film (1080p) [G].mkv", "S01E02v2 Film (1080p) [G].mkv"}, "Film [v2] (1080p) [G]"},
-		"a batch folder":                    {[]string{"Film S02E01-E02/Film (2020) - Part 1.mkv", "Film S02E01-E02/Film (2020) - Part 2.mkv"}, "Film (2020) - Part 1"},
-		"a year beside a bonus":             {[]string{"Film S01E01-E02/Film - 2001 (1080p) [G].mkv", "Film S01E01-E02/Bonus (1080p) [G].mkv"}, "Film - 2001 (1080p) [G]"},
-		"dotted part names":                 {[]string{"Film.S01E01.1080p.mkv", "Film.S01E02.1080p.mkv"}, "Film 1080p"},
+		"one file":                                 {[]string{"Film S01E01 (1080p) [G].mkv"}, "Film S01E01 (1080p) [G]"},
+		"absolute parts":                           {[]string{"Film - 01 (1080p) [G].mkv", "Film - 02 (1080p) [G].mkv"}, "Film (1080p) [G]"},
+		"a reissued part":                          {[]string{"Film S01E01 (1080p) [G].mkv", "Film S01E02v2 (1080p) [G].mkv"}, "Film [v2] (1080p) [G]"},
+		"a reissued part led by its number":        {[]string{"S01E01 Film (1080p) [G].mkv", "S01E02v2 Film (1080p) [G].mkv"}, "Film [v2] (1080p) [G]"},
+		"a batch folder":                           {[]string{"Film S02E01-E02/Film (2020) - Part 1.mkv", "Film S02E01-E02/Film (2020) - Part 2.mkv"}, "Film (2020) - Part 1"},
+		"a year beside a bonus":                    {[]string{"Film S01E01-E02/Film - 2001 (1080p) [G].mkv", "Film S01E01-E02/Bonus (1080p) [G].mkv"}, "Film - 2001 (1080p) [G]"},
+		"a part number in one name and one folder": {[]string{"Film S01E01 (1080p) [G].mkv", "Film S01E02 (1080p) [G]/Film.mkv"}, "Film (1080p) [G]"},
+		"a year beside a bonus's numbered folder": {
+			[]string{"Solaris S01E01-E02/Solaris - 2002 (1080p) [G].mkv", "Solaris S01E01-E02/Bonus - 02 (1080p)/Making Of (1080p) [G].mkv"},
+			"Solaris - 2002 (1080p) [G]",
+		},
+		"dotted part names": {[]string{"Film.S01E01.1080p.mkv", "Film.S01E02.1080p.mkv"}, "Film 1080p"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "feed.json")
