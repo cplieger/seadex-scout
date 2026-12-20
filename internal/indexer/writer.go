@@ -486,13 +486,16 @@ type FeedWriter struct {
 	// in this process (the `poll` subcommand).
 	cache *snapshotCache
 	tags  tagfilter.Filter
-	path  string
+	// memo is the ownership's checks of the last pass, so a pass reads only
+	// the listings that changed (ownershipMemo).
+	memo ownershipMemo
 	// enablement is the operator's per-tracker input, held whole rather than flattened
 	// into derived booleans, mirroring Indexer.enablement: enabled(scope) is the
 	// package's one home for the scope-to-config dispatch (see
 	// UpstreamConfig.torznabURL), so the writer evaluates the same expression the
 	// server's gates do and a third tracker stays one case.
 	enablement UpstreamConfig
+	path       string
 	// packWarned holds the journal keys whose uncorrected pack disagreement has
 	// WARNed in this process (packDisagreementReporter).
 	packWarned keySet

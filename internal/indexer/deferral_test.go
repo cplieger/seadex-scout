@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1272,10 +1273,13 @@ func TestBareTitleReadsThePayloadsRevision(t *testing.T) {
 }
 
 // TestRestartDuringADeferralDecidesAsACleanStart: no state outside the
-// snapshot decides what a pass serves, so a fresh writer over the snapshot
-// a pass starts from writes and serves what the running writer does: over
-// the snapshot before a deferred pass, and over the one the deferred pass
-// wrote, which withholds a row, before the pass whose reads finish.
+// snapshot decides what RSS serves, and the in-process ownership memo only
+// spares the running writer checks a restart makes again. A fresh writer over
+// the snapshot a pass starts from writes the running writer's journal and
+// serves its feed, on a deferred pass and on one whose reads finish; its
+// owner records equal the running writer's once its reads finish, and on the
+// deferred pass each is the running record or that record's checks left
+// undecided (sameOrUndecided), never another value.
 func TestRestartDuringADeferralDecidesAsACleanStart(t *testing.T) {
 	dir := t.TempDir()
 	running := filepath.Join(dir, "running.json")
@@ -1289,6 +1293,7 @@ func TestRestartDuringADeferralDecidesAsACleanStart(t *testing.T) {
 	}
 	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	rebuildWith(t, w, testReads, start, entries, info, QuickPass)
+	decided := readSnapshotFile(t, running).Owners
 	for i, reads := range []readBudget{oneRead, testReads} {
 		restarted := filepath.Join(dir, "restarted-"+strconv.Itoa(i)+".json")
 		data, err := os.ReadFile(running)
@@ -1302,6 +1307,17 @@ func TestRestartDuringADeferralDecidesAsACleanStart(t *testing.T) {
 		rebuildWith(t, w, reads, at, entries, info, QuickPass)
 		rebuildWith(t, newTestWriter(restarted, "", false), reads, at, entries, info, QuickPass)
 		a, b := readSnapshotFile(t, running), readSnapshotFile(t, restarted)
+		if !maps.EqualFunc(a.Owners, decided, slices.Equal) {
+			t.Errorf("pass %d: the running writer's owners %+v, want its memo's decided %+v", i+1, a.Owners, decided)
+		}
+		same := slices.Equal[[]ownedRelease]
+		if reads == oneRead {
+			same = func(r, q []ownedRelease) bool { return slices.EqualFunc(r, q, sameOrUndecided) }
+		}
+		if !maps.EqualFunc(b.Owners, a.Owners, same) {
+			t.Errorf("pass %d: the restarted writer's owners %+v, want the running writer's %+v (or, deferred, their undecided form)", i+1, b.Owners, a.Owners)
+		}
+		a.Owners, b.Owners = nil, nil
 		ja, _ := json.Marshal(&a)
 		jb, _ := json.Marshal(&b)
 		if !bytes.Equal(ja, jb) {
@@ -1314,6 +1330,21 @@ func TestRestartDuringADeferralDecidesAsACleanStart(t *testing.T) {
 			t.Errorf("pass %d withheld %d rows, want some only on the deferred pass", i+1, withheld)
 		}
 	}
+}
+
+// sameOrUndecided reports whether r is q, or q with a check left undecided:
+// its twin undecided on the same candidate with no special fields, or no
+// swap title.
+func sameOrUndecided(r, q ownedRelease) bool {
+	if r.Title == "" {
+		r.Title = q.Title
+	}
+	if r == q {
+		return true
+	}
+	q.TwinUndecided = q.SonarrTitle != ""
+	q.clearTwinSet()
+	return r == q
 }
 
 // TestAuditThatDidNotFinishJudgesNothing: a harvested title is judged only

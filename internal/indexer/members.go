@@ -75,7 +75,7 @@ type ownedRelease struct {
 	Hash string `json:"hash,omitempty"`
 	// SonarrTitle is the title of the release's Sonarr item THIS owner gives
 	// it (twinCandidate, approved), "" when it gives none or every identity
-	// signal it holds vetoes a twin before any check (ownershipOf). While
+	// signal it holds vetoes a twin before any check (ownership). While
 	// TwinUndecided it is only the owner's candidate, which no check approved,
 	// read by the fold for agreement alone. At rest for the same reason TvdbID
 	// is: the search render reads it here. Re-derived every pass, so nothing
@@ -127,7 +127,7 @@ type ownedRelease struct {
 // series within the persisted cap. servableRow reports whether its catalogue
 // fields can be too: a page URL within the cap that is the record's own
 // tracker identity, and a non-negative size. They are the one rule for both
-// the pass that writes the fields (ownershipOf) and the decode
+// the pass that writes the fields (ownership) and the decode
 // (dropUnservableTwin), so the in-process install and a reload serve the
 // same specials.
 func (r *ownedRelease) servableSpecial() bool {
