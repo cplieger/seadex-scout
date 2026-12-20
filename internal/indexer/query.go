@@ -48,14 +48,15 @@ type curation struct {
 
 // curatedSignal is what one identity signal's owners agreed on, folded at build
 // time: whether any of them marks the release best or is not a film, and the
-// tvdb id, Sonarr item title and search title they agree on, each as a vote keeping
-// contradiction apart. A vote must carry
-// "contradicted" as its own state, because a bare zero conflates it with "no
-// owner supplied one" and then reads as abstention at the cross-signal fold,
-// where an agreeing sibling signal would override the contradiction.
+// tvdb id, Sonarr item title, search title and special they agree on, each as
+// a vote keeping contradiction apart. A vote must carry "contradicted" as its
+// own state, because a bare zero conflates it with "no owner supplied one" and
+// then reads as abstention at the cross-signal fold, where an agreeing sibling
+// signal would override the contradiction.
 type curatedSignal struct {
 	twin    titleVote
 	title   titleVote
+	special specialVote
 	vote    tvdbVote
 	isBest  bool
 	nonFilm bool
@@ -76,6 +77,7 @@ func pairKey(hash, key string) string { return keyenc.Join(hash, key) }
 type curationMatch struct {
 	twin    titleVote
 	title   titleVote
+	special specialVote
 	vote    tvdbVote
 	isBest  bool
 	nonFilm bool
@@ -88,7 +90,7 @@ type curationMatch struct {
 //
 // Every vote is MERGED, conflict bit included, so a signal whose own holders
 // disagreed vetoes the attribute instead of abstaining beside an agreeing sibling.
-func (m *curationMatch) accept(sig curatedSignal, ok bool) bool {
+func (m *curationMatch) accept(sig *curatedSignal, ok bool) bool {
 	if !ok || (m.matched && sig.isBest != m.isBest) {
 		return false
 	}
@@ -97,6 +99,7 @@ func (m *curationMatch) accept(sig curatedSignal, ok bool) bool {
 	m.vote.merge(sig.vote)
 	m.twin.merge(sig.twin)
 	m.title.merge(sig.title)
+	m.special.merge(sig.special)
 	return true
 }
 
@@ -104,12 +107,14 @@ func (m *curationMatch) accept(sig curatedSignal, ok bool) bool {
 // is curated at all, whether it is the best one, whether it was rejected by an
 // identity CONTRADICTION rather than by not being curated, whether Sonarr may
 // be offered its original (sonarrOriginal: a holder is not a film, and the
-// holders decided its twin), and the three facts every holder of every
-// accepted signal agrees on - the TVDB id (0 when none supplied one or they
-// disagreed), the Sonarr item title and the search title ("" likewise).
+// holders decided its twin), and the facts every holder of every accepted
+// signal agrees on - the TVDB id (0 when none supplied one or they
+// disagreed), the Sonarr item title and the search title ("" likewise), and
+// beside that twin the special it answers (none likewise).
 type curationVerdict struct {
 	sonarrTitle    string
 	title          string
+	special        specialRun
 	tvdbID         int
 	isBest         bool
 	sonarrOriginal bool
@@ -133,7 +138,7 @@ func (c *curation) lookup(scope, hash, infoURL, guid string) curationVerdict {
 	if h := validInfoHash(hash); h != "" {
 		if sig, ok := c.byHash[h]; ok {
 			// The first signal: nothing accepted before it can contradict it.
-			match.accept(sig, true)
+			match.accept(&sig, true)
 			curatedHash = h
 		}
 	}
@@ -154,10 +159,14 @@ func (c *curation) lookup(scope, hash, infoURL, guid string) curationVerdict {
 	// A twin the holders did not decide decides the Sonarr routing too: the
 	// original is not offered in its place.
 	twin, twinO := match.twin.settle()
-	return curationVerdict{
+	v := curationVerdict{
 		isBest: match.isBest, matched: match.matched, sonarrOriginal: match.nonFilm && twinO != titleDeferred,
 		tvdbID: match.vote.resolve(), sonarrTitle: twin, title: match.title.resolve(),
 	}
+	if twin != "" {
+		v.special = match.special.resolve()
+	}
+	return v
 }
 
 // acceptsObservedPair applies lookup's dual-signal relation check: an item carrying
@@ -197,7 +206,7 @@ func (c *curation) acceptScopedKeys(scope string, urls []string, m *curationMatc
 		}
 		identity = k
 		sig, curated := c.byKey[k]
-		if !m.accept(sig, curated) {
+		if !m.accept(&sig, curated) {
 			return identity, false, false
 		}
 	}
@@ -657,9 +666,11 @@ type marking struct {
 // searchResult is one result a search may serve, before its title is
 // decided: the item as marked and, on a curated original, the swap title its
 // holders agree on (curationVerdict.title), which servedResults checks only
-// once the reply keeps the result.
+// once the reply keeps the result, or on a twin the special it answers
+// (curationVerdict.special), which answerSpecial orders by.
 type searchResult struct {
-	agreed string
+	agreed  string
+	special specialRun
 	item
 }
 
@@ -704,7 +715,7 @@ func (m *marking) mark(r *item) {
 		m.out = append(m.out, searchResult{item: it, agreed: verdict.title})
 	}
 	if twin {
-		m.out = append(m.out, searchResult{item: twinItem(&it, verdict.sonarrTitle)})
+		m.out = append(m.out, searchResult{item: twinItem(&it, verdict.sonarrTitle), special: verdict.special})
 	}
 }
 

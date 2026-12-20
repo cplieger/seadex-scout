@@ -444,33 +444,43 @@ func TestRebuildPersistsTheTwinCatalogue(t *testing.T) {
 }
 
 // TestDecodeSnapshotDropsAnUnservableTwin pins the decode bounds on the
-// catalogue fields: a record failing one loses only those fields.
+// special fields: a record whose special fails one loses every special
+// field, and one whose catalogue fields alone fail one loses only those.
 func TestDecodeSnapshotDropsAnUnservableTwin(t *testing.T) {
 	valid := ownedRelease{
 		Key: "nyaa:1", SonarrTitle: "S S00E04 [G]", TwinSeries: "S", URL: "https://nyaa.si/view/1", Size: 1, TwinFirst: 4, TwinLast: 4,
 	}
+	const (
+		keepAll = iota
+		keepSpecial
+		keepNone
+	)
 	for name, tc := range map[string]struct {
 		mutate func(r *ownedRelease)
-		keep   bool
+		keep   int
 	}{
-		"a servable record":          {mutate: func(*ownedRelease) {}, keep: true},
-		"episode 0":                  {mutate: func(r *ownedRelease) { r.TwinFirst = 0 }},
-		"episode 1000":               {mutate: func(r *ownedRelease) { r.TwinLast = 1000 }},
-		"a run ending before it":     {mutate: func(r *ownedRelease) { r.TwinFirst, r.TwinLast = 5, 4 }},
-		"another torrent's URL":      {mutate: func(r *ownedRelease) { r.URL = "https://nyaa.si/view/2" }},
-		"a foreign host":             {mutate: func(r *ownedRelease) { r.URL = "https://evil.example/view/1" }},
-		"a negative size":            {mutate: func(r *ownedRelease) { r.Size = -1 }},
-		"a blank series":             {mutate: func(r *ownedRelease) { r.TwinSeries = " " }},
-		"an oversized series":        {mutate: func(r *ownedRelease) { r.TwinSeries = strings.Repeat("s", maxPersistedFieldBytes+1) }},
-		"no key to prove the URL by": {mutate: func(r *ownedRelease) { r.Key = "" }},
+		"a servable record":          {mutate: func(*ownedRelease) {}, keep: keepAll},
+		"episode 0":                  {mutate: func(r *ownedRelease) { r.TwinFirst = 0 }, keep: keepNone},
+		"episode 1000":               {mutate: func(r *ownedRelease) { r.TwinLast = 1000 }, keep: keepNone},
+		"a run ending before it":     {mutate: func(r *ownedRelease) { r.TwinFirst, r.TwinLast = 5, 4 }, keep: keepNone},
+		"a blank series":             {mutate: func(r *ownedRelease) { r.TwinSeries = " " }, keep: keepNone},
+		"an oversized series":        {mutate: func(r *ownedRelease) { r.TwinSeries = strings.Repeat("s", maxPersistedFieldBytes+1) }, keep: keepNone},
+		"another torrent's URL":      {mutate: func(r *ownedRelease) { r.URL = "https://nyaa.si/view/2" }, keep: keepSpecial},
+		"a foreign host":             {mutate: func(r *ownedRelease) { r.URL = "https://evil.example/view/1" }, keep: keepSpecial},
+		"an oversized URL":           {mutate: func(r *ownedRelease) { r.URL += "?" + strings.Repeat("a", maxPersistedFieldBytes) }, keep: keepSpecial},
+		"a negative size":            {mutate: func(r *ownedRelease) { r.Size = -1 }, keep: keepSpecial},
+		"no key to prove the URL by": {mutate: func(r *ownedRelease) { r.Key = "" }, keep: keepSpecial},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := valid
 			tc.mutate(&r)
 			want := r
 			want.TitlePolicy = titlePolicyVersion
-			if !tc.keep {
+			switch tc.keep {
+			case keepNone:
 				want.TwinSeries, want.URL, want.Size, want.TwinFirst, want.TwinLast = "", "", 0, 0, 0
+			case keepSpecial:
+				want.URL, want.Size = "", 0
 			}
 			path := filepath.Join(t.TempDir(), "feed.json")
 			writeSnapshotFile(t, path, &snapshot{Owners: ownsBy(1, r), NyaaFeed: []journalItem{}, ABFeed: []journalItem{}})
@@ -640,31 +650,68 @@ func TestServeCatalogueTwinKeepsTheEpochAcrossSnapshots(t *testing.T) {
 
 // TestServeSpecialAnswerSurvivesTheItemCap pins that a full page of unrelated
 // results cannot crowd the placed twin out of a special search, whether the
-// catalogue supplies it or the tracker returned it last.
+// catalogue supplies it or the tracker returned it last. A proxied twin is
+// ordered by its own special, so Sonarr keeps a hash-only twin past another
+// catalogue twin whatever row its release has: none (a page URL over the
+// cap), or another holder's row gone (its key's twin vetoed, so its check was
+// skipped). A season-0 search sends one tracker query (at most maxItems).
 func TestServeSpecialAnswerSurvivesTheItemCap(t *testing.T) {
 	series := seadex.Entry{AniListID: 4000, Torrents: []seadex.Torrent{{
 		Tracker: "Nyaa", URL: "https://nyaa.si/view/5555555", ReleaseGroup: "G",
 		Files: []seadex.File{{Length: 100, Name: "[G] Some Anime - 01 (1080p).mkv"}},
 	}}}
+	// The film's torrent listed by two more entries without its hash: 5000
+	// states no run, so the key's twin is vetoed, and 6000 the film's.
+	sharer := func(alID int) seadex.Entry {
+		e := twinFixtureEntries()[0]
+		e.AniListID, e.Torrents[0].InfoHash = alID, ""
+		return e
+	}
 	info := func(alID int) EntryInfo {
-		if alID == series.AniListID {
+		switch alID {
+		case series.AniListID:
 			return EntryInfo{Title: "Some Anime", TvdbID: 1}
+		case 5000:
+			return EntryInfo{Title: "Lelouch of the Resurrection", Year: 2019, Kind: KindMovie, TvdbID: 79525}
+		case 6000, 7000:
+			return twinFixtureInfo(21519)
 		}
 		return twinFixtureInfo(alID)
 	}
-	entries := append(twinFixtureEntries()[:1], series)
+	film := twinFixtureEntries()[0]
+	uncatalogued := twinFixtureEntries()[0]
+	uncatalogued.Torrents[0].URL += "?" + strings.Repeat("a", maxPersistedFieldBytes)
+	// Another release of the film the tracker does not return: the catalogue
+	// twin that takes a place ahead of every result it does not promote.
+	other := sharer(7000)
+	other.Torrents[0].URL = "https://nyaa.si/view/7777777"
+	const sonarr = "/nyaa?t=tvsearch&q=Code+Geass+Lelouch+of+the+Rebellion&season=00&ep=4&cat=5070&apikey=k"
 	for name, tc := range map[string]struct {
 		target    string
+		entries   []seadex.Entry
+		tail      func(host string) string
 		unrelated int
-		withFilm  bool
 	}{
-		"from the catalogue":      {target: "/nyaa?t=tvsearch&q=Code+Geass+Lelouch+of+the+Rebellion&season=00&ep=4&cat=5070&apikey=k", unrelated: maxItems},
-		"from the tracker's tail": {target: "/nyaa?t=search&q=Code+Geass+Lelouch+of+the+Rebellion&season=00&ep=4&apikey=k", unrelated: maxItems - 1, withFilm: true},
+		"from the catalogue": {target: sonarr, entries: []seadex.Entry{film, series}, unrelated: maxItems},
+		"from the tracker's tail": {
+			target:  "/nyaa?t=search&q=Code+Geass+Lelouch+of+the+Rebellion&season=00&ep=4&apikey=k",
+			entries: []seadex.Entry{film, series}, tail: sampleFeedItem, unrelated: maxItems - 1,
+		},
+		"a hash-only twin with no catalogue row": {
+			target: sonarr, entries: []seadex.Entry{uncatalogued, series, other}, tail: hashOnlyFilmItem, unrelated: maxItems - 1,
+		},
+		"a hash-only twin beside a vetoed key": {
+			target: sonarr, entries: []seadex.Entry{uncatalogued, series, sharer(5000), sharer(6000), other}, tail: hashOnlyFilmItem, unrelated: maxItems - 1,
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			ix := twinIndexer(t, entries, info, func(w http.ResponseWriter, r *http.Request) {
+			ix := twinIndexer(t, tc.entries, info, func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/rss+xml")
-				_, _ = io.WriteString(w, cappedUpstreamFeed("http://"+r.Host, tc.unrelated, tc.withFilm))
+				tail := ""
+				if tc.tail != nil {
+					tail = tc.tail("http://" + r.Host)
+				}
+				_, _ = io.WriteString(w, cappedUpstreamFeed("http://"+r.Host, tc.unrelated, tail))
 			}, Config{NyaaTorznabURL: "set"})
 			rec := httptest.NewRecorder()
 			ix.serve(rec, httptest.NewRequest(http.MethodGet, tc.target, nil))
@@ -675,18 +722,18 @@ func TestServeSpecialAnswerSurvivesTheItemCap(t *testing.T) {
 			if len(items) != maxItems {
 				t.Errorf("serve(%s) returned %d items, want the cap %d", tc.target, len(items), maxItems)
 			}
-			i := slices.IndexFunc(items, func(it item) bool { return it.Title == twinFilmTitle })
+			// The tracker copy carries 42 seeders; a catalogue twin carries none.
+			i := slices.IndexFunc(items, func(it item) bool { return it.Title == twinFilmTitle && (tc.tail == nil || it.Seeders == 42) })
 			if i < 0 {
 				t.Fatalf("serve(%s) dropped the placed twin %q", tc.target, twinFilmTitle)
-			}
-			if tc.withFilm && items[i].Seeders != 42 {
-				t.Errorf("serve(%s) twin seeders = %d, want the tracker copy's 42", tc.target, items[i].Seeders)
 			}
 		})
 	}
 }
 
-func cappedUpstreamFeed(host string, n int, film bool) string {
+// cappedUpstreamFeed is a Nyaa feed of n curated unrelated results, then
+// tail.
+func cappedUpstreamFeed(host string, n int, tail string) string {
 	var b strings.Builder
 	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel><title>Nyaa.si</title>`)
 	for i := range n {
@@ -695,12 +742,25 @@ func cappedUpstreamFeed(host string, n int, film bool) string {
 			`<enclosure url="%[2]s/1/download?link=%[1]d" length="100" type="application/x-bittorrent"/>`+
 			`<torznab:attr name="category" value="5070"/><torznab:attr name="seeders" value="1"/></item>`, i, host)
 	}
-	if film {
-		s := strings.ReplaceAll(sampleFeed, "http://prowlarr:9696", host)
-		b.WriteString(s[strings.Index(s, "<item>"):strings.Index(s, "</channel>")])
-	}
+	b.WriteString(tail)
 	b.WriteString(`</channel></rss>`)
 	return b.String()
+}
+
+// sampleFeedItem is sampleFeed's one item, the film by its page and its hash.
+func sampleFeedItem(host string) string {
+	s := strings.ReplaceAll(sampleFeed, "http://prowlarr:9696", host)
+	return s[strings.Index(s, "<item>"):strings.Index(s, "</channel>")]
+}
+
+// hashOnlyFilmItem is the film by its hash alone: Prowlarr's magnet GUID,
+// which the display gate clears, and no page.
+func hashOnlyFilmItem(host string) string {
+	return `<item><title>[PMR] Lelouch of the Resurrection (1080p)</title><guid>magnet:?xt=urn:btih:` + twinFilmHash + `</guid>` +
+		`<pubDate>Mon, 06 Jul 2026 12:00:00 +0000</pubDate><size>100</size>` +
+		`<enclosure url="` + host + `/1/download?link=film" length="100" type="application/x-bittorrent"/>` +
+		`<torznab:attr name="category" value="5070"/><torznab:attr name="seeders" value="42"/>` +
+		`<torznab:attr name="infohash" value="` + twinFilmHash + `"/></item>`
 }
 
 // TestServeAnswersASpecialSearchForANonLatinSeries pins a series titled with

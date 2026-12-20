@@ -85,11 +85,12 @@ type ownedRelease struct {
 	// it has none or every identity signal it holds vetoes a swap before any
 	// check. Re-derived every pass, so nothing accumulates.
 	Title string `json:"title,omitempty"`
-	// TwinSeries, URL, Size, TwinFirst and TwinLast are set beside a special's
-	// SonarrTitle: the Sonarr series, the published page URL, the payload size
-	// and the season-0 run, which is what a special search is answered with
-	// from the curation alone (answerSpecial). Re-derived every pass, so
-	// nothing accumulates; decodeSnapshotOwners drops a set that cannot be served.
+	// TwinSeries, TwinFirst and TwinLast are set beside a special's
+	// SonarrTitle: the Sonarr series and the season-0 run, which decide the
+	// special searches its twin answers (special). URL and Size are set beside
+	// them where the curation alone can serve the twin: the published page URL
+	// and the payload size (addTwin). Re-derived every pass, so nothing
+	// accumulates; the decode drops what cannot be served (dropUnservableTwin).
 	TwinSeries string `json:"twin_series,omitempty"`
 	URL        string `json:"url,omitempty"`
 	Size       int64  `json:"size,omitempty"`
@@ -121,35 +122,49 @@ type ownedRelease struct {
 	TwinUndecided bool `json:"twin_undecided,omitempty"`
 }
 
-// servableTwinSet reports whether a record's catalogue fields can be served
-// from: a decided twin title, a run within 1..maxTwinEpisode, a non-blank
-// series and a URL within the persisted cap, the URL the record's own tracker
-// identity, and a non-negative size. It is the one rule for both the pass
-// that writes the fields (ownershipOf) and the decode (dropUnservableTwin),
-// so the in-process install and a reload serve the same catalogue.
-func (r *ownedRelease) servableTwinSet() bool {
+// servableSpecial reports whether a record's special fields can be served
+// from: a decided twin title, a run within 1..maxTwinEpisode and a non-blank
+// series within the persisted cap. servableRow reports whether its catalogue
+// fields can be too: a page URL within the cap that is the record's own
+// tracker identity, and a non-negative size. They are the one rule for both
+// the pass that writes the fields (ownershipOf) and the decode
+// (dropUnservableTwin), so the in-process install and a reload serve the
+// same specials.
+func (r *ownedRelease) servableSpecial() bool {
 	runOK := r.TwinFirst >= 1 && r.TwinFirst <= r.TwinLast && r.TwinLast <= maxTwinEpisode
-	textOK := strings.TrimSpace(r.TwinSeries) != "" && len(r.TwinSeries) <= maxPersistedFieldBytes && len(r.URL) <= maxPersistedFieldBytes
-	return !r.TwinUndecided && r.SonarrTitle != "" && runOK && textOK && r.Size >= 0 && r.Key != "" && trackerKeyFromURL(r.URL) == r.Key
+	seriesOK := strings.TrimSpace(r.TwinSeries) != "" && len(r.TwinSeries) <= maxPersistedFieldBytes
+	return !r.TwinUndecided && r.SonarrTitle != "" && runOK && seriesOK
 }
 
-// dropUnservableTwin clears the catalogue fields of a record that cannot be
-// served from (servableTwinSet). SonarrTitle stays, since the proxied search
-// folds it apart.
+func (r *ownedRelease) servableRow() bool {
+	return r.servableSpecial() && len(r.URL) <= maxPersistedFieldBytes && r.Size >= 0 && r.Key != "" && trackerKeyFromURL(r.URL) == r.Key
+}
+
+// dropUnservableTwin clears every special field of a record whose special
+// cannot be served from, else its catalogue fields alone when only they
+// cannot be. SonarrTitle stays, since the proxied search folds it apart.
 func (r *ownedRelease) dropUnservableTwin() {
-	if !r.servableTwinSet() {
+	switch {
+	case !r.servableSpecial():
 		r.clearTwinSet()
+	case !r.servableRow():
+		r.URL, r.Size = "", 0
 	}
 }
 
-// clearTwinSet clears the catalogue fields set beside a special's SonarrTitle.
+// special is the special the record's twin answers, none without one.
+func (r *ownedRelease) special() specialRun {
+	return specialRun{series: seriesQueryKey(r.TwinSeries), first: r.TwinFirst, last: r.TwinLast}
+}
+
+// clearTwinSet clears the special fields set beside a special's SonarrTitle.
 func (r *ownedRelease) clearTwinSet() {
 	r.TwinSeries, r.URL, r.Size, r.TwinFirst, r.TwinLast = "", "", 0, 0, 0
 }
 
 // dropUnapprovedTitles reads a persisted record the current title checks did
 // not decide (TitlePolicy) as one with no swap title and an undecided twin
-// (TwinUndecided), with no candidate and no catalogue fields: a search result
+// (TwinUndecided), with no candidate and no special fields: a search result
 // its signals reach serves the tracker title, and the record casts an
 // unresolved twin vote, until the next pass decides them.
 func (r *ownedRelease) dropUnapprovedTitles() {
@@ -181,10 +196,10 @@ func projectCuration(owners map[string][]ownedRelease) curation {
 		for i := range releases {
 			r := &releases[i]
 			if r.Hash != "" {
-				set.byHash[r.Hash] = foldOwnerIntoSignal(set.byHash[r.Hash], r)
+				foldOwnerIntoSignal(set.byHash, r.Hash, r)
 			}
 			if r.Key != "" {
-				set.byKey[r.Key] = foldOwnerIntoSignal(set.byKey[r.Key], r)
+				foldOwnerIntoSignal(set.byKey, r.Key, r)
 			}
 			if r.Hash != "" && r.Key != "" {
 				set.byPair[pairKey(r.Hash, r.Key)] = true
@@ -228,16 +243,17 @@ func (h keyHash) with(hash string) keyHash {
 	return keyHash{split: true}
 }
 
-// addTwin files r's twin in the catalogue under its series, one row per
-// tracker key whatever order the owners come in: the row's run, URL and size
-// are those of the record that sorts first (rowBefore), the lowest AniList
-// id's, the entry it links to. projectCuration sets the row's hash.
+// addTwin files r's twin in the catalogue under its series when r has
+// catalogue fields (servableRow), one row per tracker key whatever order the
+// owners come in: the row's URL and size are those of the record that sorts
+// first (rowBefore), the lowest AniList id's, the entry it links to.
+// projectCuration sets the row's hash.
 func (c *curation) addTwin(alID int, r *ownedRelease) {
 	series := seriesQueryKey(r.TwinSeries)
-	if r.SonarrTitle == "" || r.TwinFirst < 1 || series == "" {
+	if r.URL == "" || series == "" {
 		return
 	}
-	row := catalogueTwin{key: r.Key, url: r.URL, size: r.Size, alID: alID, first: r.TwinFirst, last: r.TwinLast}
+	row := catalogueTwin{key: r.Key, url: r.URL, size: r.Size, alID: alID}
 	for i := range c.twins[series] {
 		have := &c.twins[series][i]
 		if have.key != r.Key {
@@ -259,10 +275,7 @@ func rowBefore(a, b *catalogueTwin) bool {
 	if (a.alID > 0) != (b.alID > 0) {
 		return a.alID > 0
 	}
-	return cmp.Or(
-		cmp.Compare(a.alID, b.alID), cmp.Compare(a.url, b.url), cmp.Compare(a.size, b.size),
-		cmp.Compare(a.first, b.first), cmp.Compare(a.last, b.last),
-	) < 0
+	return cmp.Or(cmp.Compare(a.alID, b.alID), cmp.Compare(a.url, b.url), cmp.Compare(a.size, b.size)) < 0
 }
 
 func ownerAniListID(owner string) int {
@@ -273,11 +286,13 @@ func ownerAniListID(owner string) int {
 	return id
 }
 
-// foldOwnerIntoSignal folds one owner's stored votes into one key's or hash's
-// signal: best-wins on the vote and on not being a film, holders-agree on the
-// tvdb id, unanimity on the twin and swap titles (tvdbVote, titleVote); an
-// undecided twin adds an unresolved vote (titleVote.addUndecided).
-func foldOwnerIntoSignal(acc curatedSignal, r *ownedRelease) curatedSignal {
+// foldOwnerIntoSignal folds one owner's stored votes into signals' entry for
+// one key or hash, id: best-wins on the vote and on not being a film,
+// holders-agree on the tvdb id, unanimity on the twin and swap titles and on
+// the special (tvdbVote, titleVote, specialVote); an undecided twin adds an
+// unresolved vote (titleVote.addUndecided).
+func foldOwnerIntoSignal(signals map[string]curatedSignal, id string, r *ownedRelease) {
+	acc := signals[id]
 	acc.isBest = acc.isBest || r.IsBest
 	acc.nonFilm = acc.nonFilm || r.NonFilm
 	acc.vote.add(r.TvdbID)
@@ -287,7 +302,8 @@ func foldOwnerIntoSignal(acc curatedSignal, r *ownedRelease) curatedSignal {
 		acc.twin.add(r.SonarrTitle)
 	}
 	acc.title.add(r.Title)
-	return acc
+	acc.special.add(r.special())
+	signals[id] = acc
 }
 
 // passWrites is what one pass PRODUCED, member by member: the persist path

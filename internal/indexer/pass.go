@@ -137,10 +137,10 @@ func (p *plannedOwner) decideTwin(c *titleCheck) {
 		p.r.SonarrTitle, p.r.TwinUndecided = p.twin.title, true
 	case titleOK:
 		p.r.SonarrTitle = p.twin.title
-		// Only a special whose twin this pass approved is catalogued:
+		// Only a special whose twin this pass approved gets special fields:
 		// answerSpecial serves season-0 searches, and a positive-season item
-		// answers none. The decode's rule (servableTwinSet) decides what is
-		// kept, so a reload serves the catalogue this pass installs.
+		// answers none. The decode's rule (dropUnservableTwin) decides what is
+		// kept, so a reload serves the specials this pass installs.
 		if p.info.TwinSeason == 0 {
 			r := &p.r
 			r.TwinFirst, r.TwinLast = p.first, p.last

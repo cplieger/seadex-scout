@@ -60,7 +60,7 @@ func serveWire(t *testing.T, ix *Indexer, target string) []wireItem {
 	out := make([]wireItem, 0, len(feed.Channel.Items))
 	for i := range feed.Channel.Items {
 		x := &feed.Channel.Items[i]
-		w := wireItem{title: strings.TrimSpace(x.Title.Raw()), twin: isTwinGUID(strings.TrimSpace(x.GUID))}
+		w := wireItem{title: strings.TrimSpace(x.Title.Raw()), twin: strings.HasSuffix(strings.TrimSpace(x.GUID), "#"+twinFragment)}
 		for _, a := range x.Attrs {
 			switch a.Name {
 			case "category":
