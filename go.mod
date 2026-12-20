@@ -7,7 +7,7 @@ require (
 	github.com/cplieger/arrapi/v3 v3.2.0-dev.27
 	github.com/cplieger/go/filesafe v1.3.0-dev.16
 	github.com/cplieger/go/health v1.1.0
-	github.com/cplieger/go/httpclient v1.2.1
+	github.com/cplieger/go/httpclient/v2 v2.0.0-dev.23
 	github.com/cplieger/go/httpserver v1.5.0
 	github.com/cplieger/go/jsonx v1.2.0-dev.10
 	github.com/cplieger/go/keyenc v1.4.0-dev.2
@@ -24,7 +24,6 @@ require (
 )
 
 require (
-	github.com/cplieger/go/httpclient/v2 v2.0.0-dev.23 // indirect
 	github.com/cplieger/go/masked v1.1.0-dev.3 // indirect
 	golang.org/x/net v0.65.0 // indirect
 )
