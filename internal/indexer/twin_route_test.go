@@ -45,6 +45,7 @@ func entryInfoOf(f *routeFacts) EntryInfo {
 // wireItem is what a requester sees of one served item.
 type wireItem struct {
 	title string
+	guid  string
 	cats  []int
 	tvdb  int
 	twin  bool
@@ -60,7 +61,8 @@ func serveWire(t *testing.T, ix *Indexer, target string) []wireItem {
 	out := make([]wireItem, 0, len(feed.Channel.Items))
 	for i := range feed.Channel.Items {
 		x := &feed.Channel.Items[i]
-		w := wireItem{title: strings.TrimSpace(x.Title.Raw()), twin: strings.HasSuffix(strings.TrimSpace(x.GUID), "#"+twinFragment)}
+		guid := strings.TrimSpace(x.GUID)
+		w := wireItem{title: strings.TrimSpace(x.Title.Raw()), guid: guid, twin: strings.HasSuffix(guid, "#"+twinFragment)}
 		for _, a := range x.Attrs {
 			switch a.Name {
 			case "category":

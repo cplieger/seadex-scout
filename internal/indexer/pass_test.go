@@ -2,6 +2,9 @@ package indexer
 
 import (
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -70,9 +73,10 @@ func feedKeys(feed []journalItem) []string {
 }
 
 // TestAFullPassHarvestsOnlyWhatSeaDexListsNow: a release that left SeaDex
-// before its first harvest keeps its journal row, but no pass counts it
-// pending and the full pass spends no query on it, since the census decides
-// no title for a row SeaDex no longer lists; a listed row is still harvested.
+// before its first harvest keeps its journal row, but the quick pass counts
+// one row pending, the listed one, and the full pass spends no query on the
+// left one, since the census decides no title for a row SeaDex no longer
+// lists; the listed row is harvested.
 func TestAFullPassHarvestsOnlyWhatSeaDexListsNow(t *testing.T) {
 	mock, srv := newHarvestMock(func(int) string {
 		return torznabBody(torznabItem("[G] Show A - S01E01 (1080p)", "https://nyaa.si/view/500"))
@@ -98,7 +102,7 @@ func TestAFullPassHarvestsOnlyWhatSeaDexListsNow(t *testing.T) {
 		t.Fatalf("quick pass: %v", err)
 	}
 	if got, _ := rec.AttrValue("indexer feed snapshot written", "harvest_pending"); got != "1" {
-		t.Errorf("harvest_pending after the quick pass = %q, want 1 (the listed row alone)", got)
+		t.Errorf("harvest_pending after the quick pass = %q, want 1 (the listed row; the left row counts none)", got)
 	}
 	log, rec = capture.New()
 	w.log = log
@@ -120,40 +124,105 @@ func TestAFullPassHarvestsOnlyWhatSeaDexListsNow(t *testing.T) {
 	}
 }
 
-// TestAHarvestEditWritesNoNumbersForAnUnroutedEntry: an entry with no Sonarr
-// route whose one file names S01E07 is served its approved bare title; once
-// the full pass harvests the tracker's whole-season title, RSS serves that
-// title as written, not edited to the file's episode, after the harvest and
-// after a quick pass. The routed case is the premise: the edit is made.
+// TestAHarvestEditWritesNoNumbersForAnUnroutedEntry: once the full pass
+// harvests a tracker's whole-season title over one file naming S01E07, RSS
+// serves it edited to that episode only for a series item whose entry has a
+// Sonarr route of its own: an unrouted entry's item and a film's item, whose
+// entry has both routes, are served the title as written, after the harvest
+// and after a quick pass. The routed series is the premise: the edit is made.
 func TestAHarvestEditWritesNoNumbersForAnUnroutedEntry(t *testing.T) {
-	const harvested = "Show - S01 [G]"
 	for name, tc := range map[string]struct {
-		route       int
-		first, want string
+		info               EntryInfo
+		rss                string
+		harvested          string
+		first, file, wants string
 	}{
-		"no route":           {first: "Show [G]", want: harvested},
-		"a route of its own": {route: routedTvdbID, first: "Show S01E07 [G]", want: "Show - S01E07 [G]"},
+		"no route": {
+			info: EntryInfo{Title: "Show", Kind: KindSeries}, rss: routeSonarrRSS,
+			harvested: "Show - S01 [G]", file: "Show - S01E07 [G].mkv", first: "Show [G]", wants: "Show - S01 [G]",
+		},
+		"a route of its own": {
+			info: EntryInfo{Title: "Show", Kind: KindSeries, TvdbID: routedTvdbID}, rss: routeSonarrRSS,
+			harvested: "Show - S01 [G]", file: "Show - S01E07 [G].mkv", first: "Show S01E07 [G]", wants: "Show - S01E07 [G]",
+		},
+		"a film with both routes": {
+			info: EntryInfo{Title: "Film", Kind: KindMovie, TvdbID: routedTvdbID}, rss: routeRadarrRSS,
+			harvested: "Film - S01 [G]", file: "Film - S01E07 [G].mkv", first: "Film [G]", wants: "Film - S01 [G]",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, srv := newHarvestMock(func(int) string {
-				return torznabBody(torznabItem(harvested, "https://nyaa.si/view/500"))
+				return torznabBody(torznabItem(tc.harvested, "https://nyaa.si/view/500"))
 			})
 			defer srv.Close()
-			entry := nyaaEntry(1000, 500, true, "Show - S01E07 [G].mkv")
+			entry := nyaaEntry(1000, 500, true, tc.file)
 			entry.Torrents[0].ReleaseGroup = "G"
 			entry.Torrents[0].Files[0].Length = 1 << 30
-			info := FeedInfo{Entry: func(int) EntryInfo { return EntryInfo{Title: "Show", Kind: KindSeries, TvdbID: tc.route} }}
+			info := FeedInfo{Entry: func(int) EntryInfo { return tc.info }}
 			path := filepath.Join(t.TempDir(), "feed.json")
 			seedLedgerWithCursor(t, path, "")
 			w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}, nil, srv.Client())
-			wants := []string{tc.first, tc.want, tc.want}
+			wants := []string{tc.first, tc.wants, tc.wants}
 			for i, kind := range []Pass{QuickPass, FullPass, QuickPass} {
 				if err := w.Rebuild(t.Context(), []seadex.Entry{entry}, info, kind); err != nil {
 					t.Fatalf("pass %d: %v", i, err)
 				}
 				if got := journalItemForKey(t, readSnapshotFile(t, path).NyaaFeed, "nyaa:500").Title; got != wants[i] {
-					t.Errorf("after pass %d RSS serves %q, want %q", i, got, wants[i])
+					t.Errorf("after pass %d the item's title is %q, want %q", i, got, wants[i])
 				}
+				if got := rssItem(t, path, tc.rss, "https://nyaa.si/view/500"); got.title != wants[i] {
+					t.Errorf("after pass %d RSS serves %+v, want %q", i, got, wants[i])
+				}
+			}
+		})
+	}
+}
+
+// rssItem is the item with guid in the RSS reply the feed at path gives the
+// request target, as that requester decodes it, with an upstream that adds
+// nothing; a reply without it fails.
+func rssItem(t *testing.T, path, target, guid string) wireItem {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/rss+xml")
+		_, _ = io.WriteString(w, emptyUpstreamFeed)
+	}))
+	defer srv.Close()
+	cfg := Config{APIKey: "k", SnapshotPath: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "pk"}
+	items := serveWire(t, warmedIndexer(&cfg, nil, srv.Client()), target)
+	if i := slices.IndexFunc(items, func(w wireItem) bool { return w.guid == guid }); i >= 0 {
+		return items[i]
+	}
+	t.Fatalf("serve(%s) = %+v, want an item %s", target, items, guid)
+	return wireItem{}
+}
+
+// TestAnUntitledFilmIsServedItsOwnFileName: Radarr's RSS item for a film with
+// no title is its representative file's own name, never a folder's or a
+// series placement. A film whose files own two or more part numbers, an
+// SxxExx token or an absolute "- NN", drops the last one and keeps the newest
+// file's revision.
+func TestAnUntitledFilmIsServedItsOwnFileName(t *testing.T) {
+	for name, tc := range map[string]struct {
+		files []string
+		want  string
+	}{
+		"one file":                          {[]string{"Film S01E01 (1080p) [G].mkv"}, "Film S01E01 (1080p) [G]"},
+		"absolute parts":                    {[]string{"Film - 01 (1080p) [G].mkv", "Film - 02 (1080p) [G].mkv"}, "Film (1080p) [G]"},
+		"a reissued part":                   {[]string{"Film S01E01 (1080p) [G].mkv", "Film S01E02v2 (1080p) [G].mkv"}, "Film [v2] (1080p) [G]"},
+		"a reissued part led by its number": {[]string{"S01E01 Film (1080p) [G].mkv", "S01E02v2 Film (1080p) [G].mkv"}, "Film [v2] (1080p) [G]"},
+		"a batch folder":                    {[]string{"Film S02E01-E02/Film (2020) - Part 1.mkv", "Film S02E01-E02/Film (2020) - Part 2.mkv"}, "Film (2020) - Part 1"},
+		"a year beside a bonus":             {[]string{"Film S01E01-E02/Film - 2001 (1080p) [G].mkv", "Film S01E01-E02/Bonus (1080p) [G].mkv"}, "Film - 2001 (1080p) [G]"},
+		"dotted part names":                 {[]string{"Film.S01E01.1080p.mkv", "Film.S01E02.1080p.mkv"}, "Film 1080p"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "feed.json")
+			seedEmptyFeed(t, path)
+			entries := []seadex.Entry{nyaaEntry(9, 900, true, tc.files...)}
+			info := func(int) EntryInfo { return EntryInfo{Kind: KindMovie} }
+			rebuildWith(t, newTestWriter(path, "", false), testReads, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), entries, info, QuickPass)
+			if got := rssItem(t, path, routeRadarrRSS, "https://nyaa.si/view/900"); got.title != tc.want || !slices.Contains(got.cats, catMovies) || got.twin {
+				t.Errorf("Radarr is served %+v, want %q under Movies", got, tc.want)
 			}
 		})
 	}

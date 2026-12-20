@@ -48,10 +48,11 @@ const (
 	// decode, guarding against an oversized or malicious payload.
 	maxPageBytes = 48 << 20
 
-	// MaxWindowEntries is the most entries a window may hold: one request carries a
-	// page of them, and a window walk ends at a first response that counted exactly
-	// what it carried (Window.Whole). Over it a caller defers to a full pass, since the
-	// walk sorts on `created` and page 1 holds the OLDEST.
+	// MaxWindowEntries is the most entries a window may hold for the quick feed: one
+	// request carries a page of them, and a window walk ends at a first response that
+	// counted exactly what it carried (Window.Whole). Over it the feed defers to a full
+	// pass, since the walk sorts on `created` and page 1 holds the OLDEST; a larger
+	// window can still be fetched, never Whole.
 	MaxWindowEntries = perPage
 
 	// maxProbeBytes bounds CountWindow's response. It carries one id and the

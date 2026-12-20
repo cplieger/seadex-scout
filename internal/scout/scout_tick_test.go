@@ -402,9 +402,10 @@ func TestTickOversizeWindowSkipsFetchAndEscalates(t *testing.T) {
 }
 
 // TestTickOversizeBoundAdmitsOnePage pins the boundary of the oversize test,
-// the one place an off-by-one silently changes behaviour: a window of exactly
-// MaxWindowEntries is one full page, which a first response that counted it
-// delivers whole with no second request, so it is fetched; one more defers.
+// the one place an off-by-one silently changes behaviour: a window the probe
+// counts at exactly MaxWindowEntries, one full page, is fetched, and one more
+// defers with its warning. That one response delivers a full page whole is
+// the client's (TestFetchWindowIsWholeOnlyWhenOneResponseDeliversIt).
 func TestTickOversizeBoundAdmitsOnePage(t *testing.T) {
 	tests := map[string]struct {
 		count      int

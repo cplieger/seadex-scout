@@ -111,6 +111,30 @@ func TestRepresentativeFileSkipsCreditlessForAbsolute(t *testing.T) {
 	}
 }
 
+// TestFilmFileTitleTrimsEverySeparator: a part number between tab-separated
+// words is dropped with its separators, and the revision is then placed in
+// the title that is returned, so no offset runs past it.
+func TestFilmFileTitleTrimsEverySeparator(t *testing.T) {
+	tor := &seadex.Torrent{Files: []seadex.File{{Name: "Film\tS01E01.mkv"}, {Name: "Film\tS01E02v2.mkv"}}}
+	if got := filmFileTitle(tor); got != "Film" {
+		t.Errorf("filmFileTitle = %q, want %q", got, "Film")
+	}
+}
+
+// TestRepresentativeFileSkipsABatchDirectorysToken: a file whose only token
+// is on a directory other files share is no episode file, so the first file
+// naming its own number represents the release.
+func TestRepresentativeFileSkipsABatchDirectorysToken(t *testing.T) {
+	files := []seadex.File{
+		{Name: "Show S01E01-E12/Extras/Part C (1080p).mkv", Length: 1 << 30},
+		{Name: "Show S01E01-E12/Show - 01 (1080p).mkv", Length: 1 << 30},
+		{Name: "Show S01E01-E12/Show - 02 (1080p).mkv", Length: 1 << 30},
+	}
+	if got := representativeFile(files); got != files[1].Name {
+		t.Errorf("representativeFile = %q, want %q", got, files[1].Name)
+	}
+}
+
 // TestFeedSynthesisIgnoresSubHalfSizeSample pins the census's sample guard: a
 // first-listed, episode-shaped sample clip must neither headline the title nor
 // count as an episode, so the feed cannot disagree with the same torrent's
@@ -191,7 +215,7 @@ func TestFeedSynthesisCollapsesMixedLengthPack(t *testing.T) {
 			if !isPack(tor) {
 				t.Error("isPack = false, want true (a multi-episode season pack)")
 			}
-			if got := seasonCounts(tt.files)[1]; got != tt.wantSeen {
+			if got := seasonCounts(tt.files, payload.EpisodeKeyBase)[1]; got != tt.wantSeen {
 				t.Errorf("seasonCounts[1] = %d, want %d", got, tt.wantSeen)
 			}
 			if got, want := derivedTitle(tor, &EntryInfo{TvdbID: routedTvdbID, Title: "Show", Season: 1, SeasonKnown: true}), "Show S01 [1080p]"; got != want {
@@ -351,8 +375,8 @@ var onePieceSeasons = []SeasonRange{
 	{Season: 23, First: 1156, Last: 1168},
 }
 
-// TestPackSeasonNumberRangeBranch pins the third source of a pack's season token
-// and both write rules over it. Rule one: a file carrying BOTH a season token
+// TestPackSeasonNumberRangeBranch pins, through packSeasonNumber, the third
+// source of a pack's season token and both rules over it. Rule one: a file carrying BOTH a season token
 // and an absolute number a range contains is placed by the token. Rule two: a
 // file with only an absolute number is placed by the one range holding it, and
 // a pack gains a season only when every census file is placed in that one
@@ -406,6 +430,15 @@ func TestPackSeasonNumberRangeBranch(t *testing.T) {
 			{Name: "Show S01E01-E12/Show - 02 (1080p).mkv", Length: 1 << 30},
 			{Name: "Show S01E01-E12/Part C (1080p).mkv", Length: 1 << 30},
 		}}, meta: EntryInfo{TvdbID: routedTvdbID, Seasons: []SeasonRange{{Season: 1, First: 1, Last: 12}}}},
+		{name: "a batch directory's token places no file two levels down", t: &seadex.Torrent{Files: []seadex.File{
+			{Name: "Show S01E01-E12/Disc 1/Show - 01 (1080p).mkv", Length: 1 << 30},
+			{Name: "Show S01E01-E12/Disc 1/Show - 02 (1080p).mkv", Length: 1 << 30},
+			{Name: "Show S01E01-E12/Disc 2/Encode/Part C (1080p).mkv", Length: 1 << 30},
+		}}, meta: EntryInfo{TvdbID: routedTvdbID, Seasons: []SeasonRange{{Season: 1, First: 1, Last: 12}}}},
+		{name: "a split episode's folder under a resolved season", t: &seadex.Torrent{Files: []seadex.File{
+			{Name: "Show - S01E05 (1080p) [G]/Part A.mkv", Length: 1 << 30},
+			{Name: "Show - S01E05 (1080p) [G]/Part B.mkv", Length: 1 << 30},
+		}}, meta: EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}},
 		{name: "per-episode directories place their files", t: &seadex.Torrent{Files: []seadex.File{
 			{Name: "Show - S01E01 (1080p)/video.mkv", Length: 1 << 30},
 			{Name: "Show - S01E02 (1080p)/video.mkv", Length: 1 << 30},

@@ -1394,7 +1394,10 @@ func TestAuditThatDidNotFinishJudgesNothing(t *testing.T) {
 				census: tc.census, check: newTitleCheck(t.Context(), readBudget{reads: tc.reads, within: time.Hour}),
 				report: func(string, bool, bool, bool) { reports++ },
 			}
-			got, judged := "", false
+			var (
+				got    string
+				judged bool
+			)
 			if tc.supplied {
 				r := testCheck(t).read(raw)
 				if r.outcome != titleOK {

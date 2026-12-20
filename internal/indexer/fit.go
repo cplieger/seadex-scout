@@ -457,14 +457,6 @@ func (cand *candidate) verdict(c *titleCheck) titleOutcome {
 	return cand.reads(c)
 }
 
-// approvedTitle is cand's title once its check approves it, "" otherwise.
-func (cand *candidate) approvedTitle(c *titleCheck) string {
-	if cand.verdict(c) != titleOK {
-		return ""
-	}
-	return cand.title
-}
-
 // headedCandidate is show's title for t placed as w (headedTitle), approved
 // when both lines read it as built after the show's keys.
 func headedCandidate(show string, w wanted, t *seadex.Torrent) candidate {

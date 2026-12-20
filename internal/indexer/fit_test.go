@@ -14,29 +14,65 @@ var testReads = readBudget{reads: 1 << 30, within: 24 * time.Hour}
 // testCheck is the title check of one test, under its context.
 func testCheck(t testing.TB) *titleCheck { return newTitleCheck(t.Context(), testReads) }
 
+// approvedTitle is cand's title once its check approves it, "" otherwise.
+func approvedTitle(c *titleCheck, cand *candidate) string {
+	if cand.verdict(c) != titleOK {
+		return ""
+	}
+	return cand.title
+}
+
 // twinTitle is t's twin title (twinCandidate) once its check approves it, ""
 // otherwise.
 func twinTitle(c *titleCheck, t *seadex.Torrent, info *EntryInfo) string {
 	cand, _, _, _ := twinCandidate(t, info)
-	return cand.approvedTitle(c)
+	return approvedTitle(c, &cand)
 }
 
 // swapTitle is t's swap title (swapCandidate) once its check approves it, ""
 // otherwise.
 func swapTitle(c *titleCheck, t *seadex.Torrent, meta *EntryInfo) string {
 	cand := swapCandidate(t, meta)
-	return cand.approvedTitle(c)
+	return approvedTitle(c, &cand)
 }
 
 // censusOver is the census a catalogue pass takes of each key in cur over its
 // key occurrences (journalPass.census, with no hash holders).
 func censusOver(cur map[string][]curatedRef, infoFor EntryInfoFunc) map[string]packCensus {
 	items := make([]journalItem, 0, len(cur))
-	for key := range cur {
-		items = append(items, journalItem{Key: key})
+	for key, refs := range cur {
+		it := journalItem{Key: key, NonFilm: true}
+		if len(refs) > 0 {
+			it.AniListID = refs[0].entry.AniListID
+		}
+		items = append(items, it)
 	}
 	p := &journalPass{ev: &passEvidence{cur: cur}, infoFor: infoFor}
 	return p.census(items)
+}
+
+// TestACensusKeyIsUnplaceableWhenEitherRowIs: the census of a key two journal
+// rows carry, whose own entries differ, is unplaceable when either entry is
+// not placeable, in either order; the routed row alone is the premise.
+func TestACensusKeyIsUnplaceableWhenEitherRowIs(t *testing.T) {
+	e := nyaaEntry(1, 500, true, "Show - S01E07 [G].mkv")
+	info := func(id int) EntryInfo {
+		if id == 1 {
+			return EntryInfo{Kind: KindSeries, TvdbID: routedTvdbID}
+		}
+		return EntryInfo{Kind: KindSeries}
+	}
+	p := &journalPass{ev: &passEvidence{cur: map[string][]curatedRef{"nyaa:500": {{entry: &e, torrent: &e.Torrents[0]}}}}, infoFor: info}
+	routed := journalItem{Key: "nyaa:500", AniListID: 1, NonFilm: true}
+	unrouted := journalItem{Key: "nyaa:500", AniListID: 2, NonFilm: true}
+	if p.census([]journalItem{routed})["nyaa:500"].unplaceable {
+		t.Fatal("the routed row alone is unplaceable, want it placeable (the premise)")
+	}
+	for name, feed := range map[string][]journalItem{"routed first": {routed, unrouted}, "unrouted first": {unrouted, routed}} {
+		if !p.census(feed)["nyaa:500"].unplaceable {
+			t.Errorf("%s: the key is placeable, want it unplaceable", name)
+		}
+	}
 }
 
 // factsCensus is a census of one holder whose files state f, or of one such
@@ -135,6 +171,12 @@ func TestWantedPlacement(t *testing.T) {
 		{name: "a backwards range", t: single("Show - S01E06-05 [G].mkv"), meta: routed},
 		{name: "no episode token", t: single("Show Movie [G].mkv"), meta: routed},
 		{name: "no files", t: &seadex.Torrent{}, meta: routed},
+		{name: "an episode directory over two folders", t: &seadex.Torrent{Files: []seadex.File{
+			{Name: "Show S01E05/A/video.mkv"}, {Name: "Show S01E05/B/video.mkv"},
+		}}, meta: routed},
+		{name: "a split episode's folder under a resolved season", t: &seadex.Torrent{Files: []seadex.File{
+			{Name: "Show - S01E05 (1080p) [G]/Part A.mkv"}, {Name: "Show - S01E05 (1080p) [G]/Part B.mkv"},
+		}}, meta: EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}},
 		{name: "a pack with no Sonarr route", t: pack, meta: EntryInfo{Season: 1, SeasonKnown: true}},
 		{name: "an episode with no Sonarr route", t: single("Show - S01E05 [G].mkv")},
 	}
@@ -424,8 +466,9 @@ func TestUnplaced(t *testing.T) {
 	}
 }
 
-// TestRSSTitle: an RSS item serves a title seadex-scout wrote only once it
-// reads as built; a release with no such title is held.
+// TestRSSTitle: a series' RSS item serves a title seadex-scout wrote only
+// once it reads as built, and a release with no such title is held; a film's
+// title is served unchecked (rssTitle).
 func TestRSSTitle(t *testing.T) {
 	file := func(names ...string) *seadex.Torrent {
 		tor := &seadex.Torrent{ReleaseGroup: "G"}
@@ -467,7 +510,7 @@ func TestRSSTitle(t *testing.T) {
 		},
 		{
 			t: file("Film S01E01 (1080p) [G].mkv", "Film S01E02 (1080p) [G].mkv"), meta: EntryInfo{Kind: KindMovie},
-			name: "a two-part film with no title keeps its file name", want: "Film S01E01 (1080p) [G]", approved: true,
+			name: "a two-part film with no title drops its part number", want: "Film (1080p) [G]", approved: true,
 		},
 		{
 			t: file("[Grp] Show - S01E05 [1080p].mkv"), meta: EntryInfo{TvdbID: routedTvdbID}, name: "a derived title",

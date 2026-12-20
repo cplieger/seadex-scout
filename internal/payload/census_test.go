@@ -10,6 +10,99 @@ import (
 	"pgregory.net/rapid"
 )
 
+// TestOwnEpisodeKeys: a file's token is its own in its base name or in a
+// directory no other census file sits under; a token on a directory two
+// files share, at any depth, is no file's. A name outside the census, such
+// as a sidecar, is judged by the census files beside it.
+func TestOwnEpisodeKeys(t *testing.T) {
+	tests := []struct {
+		name  string
+		files []string
+		want  []string
+	}{
+		{"tokens in the base names", []string{"Show S01E01.mkv", "Show - 02.mkv"}, []string{"Show S01E01", "Show - 02"}},
+		{"per-episode directories", []string{"Show S01E01/video.mkv", "Show S01E02/video.mkv"}, []string{"Show S01E01/video", "Show S01E02/video"}},
+		{"a batch directory's token", []string{"Show S01E01-E12/Part A.mkv", "Show S01E01-E12/Part B.mkv"}, []string{"", ""}},
+		{
+			"a batch directory's token two levels up",
+			[]string{"Show S01E01-E12/Disc 1/Show - 01.mkv", "Show S01E01-E12/Disc 2/Encode/Part C.mkv"},
+			[]string{"Show - 01", ""},
+		},
+		{"one episode's directory over two folders", []string{"Show S01E05/A/video.mkv", "Show S01E05/B/video.mkv"}, []string{"", ""}},
+		{
+			"a nearer episode directory under a shared batch folder",
+			[]string{"Show S01E01-E12/Show S01E03/video.mkv", "Show S01E01-E12/Show S01E04/video.mkv"},
+			[]string{"Show S01E01-E12/Show S01E03/video", "Show S01E01-E12/Show S01E04/video"},
+		},
+		{"an absolute number on a batch directory", []string{"Show - 01 (1080p)/A.mkv", "Show - 01 (1080p)/B.mkv"}, []string{"", ""}},
+		{"a path spelled two ways", []string{"./Show S01E05/A/video.mkv", "Show S01E05/B/video.mkv"}, []string{"", ""}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			files := make([]seadex.File, 0, len(tc.files))
+			for _, n := range tc.files {
+				files = append(files, seadex.File{Name: n})
+			}
+			own := OwnEpisodeKeys(files)
+			for i, n := range tc.files {
+				if got := own(n); got != tc.want[i] {
+					t.Errorf("OwnEpisodeKeys(%q) = %q, want %q", n, got, tc.want[i])
+				}
+			}
+		})
+	}
+	t.Run("names outside the census", func(t *testing.T) {
+		census := []seadex.File{{Name: "Show S01E01/video.mkv"}}
+		for name, want := range map[string]string{
+			"Show S01E01/subs.ass":   "",
+			"Show - S01E02.ass":      "Show - S01E02.ass",
+			"Other S01E03/notes.txt": "Other S01E03/notes.txt",
+		} {
+			if got := OwnEpisodeKeys(census)(name); got != want {
+				t.Errorf("OwnEpisodeKeys(%q) beside %q = %q, want %q", name, census[0].Name, got, want)
+			}
+		}
+	})
+}
+
+// TestOwnedEpisodes: only the episodes files own tokens for count, so files
+// under one batch folder's token count none, where DistinctEpisodes counts
+// each of them.
+func TestOwnedEpisodes(t *testing.T) {
+	for name, tc := range map[string]struct {
+		files          []string
+		owned, counted int
+	}{
+		"numbered files":             {[]string{"Show S01E01.mkv", "Show S01E02.mkv"}, 2, 2},
+		"per-episode directories":    {[]string{"Show S01E01/video.mkv", "Show S01E02/video.mkv"}, 2, 2},
+		"a split episode's folder":   {[]string{"Show - S01E05 (1080p)/Part A.mkv", "Show - S01E05 (1080p)/Part B.mkv"}, 0, 2},
+		"a year beside a batch file": {[]string{"Film S01E01-E02/Film - 2001.mkv", "Film S01E01-E02/Bonus.mkv"}, 1, 2},
+	} {
+		files := make([]seadex.File, 0, len(tc.files))
+		for _, n := range tc.files {
+			files = append(files, seadex.File{Name: n})
+		}
+		if got, counted := OwnedEpisodes(files), DistinctEpisodes(files); got != tc.owned || counted != tc.counted {
+			t.Errorf("%s: OwnedEpisodes = %d, DistinctEpisodes = %d, want %d and %d", name, got, counted, tc.owned, tc.counted)
+		}
+	}
+}
+
+// TestOwnedSpans: a per-episode directory states its one file's span, where
+// Spans reads base names only; a shared folder's token states none.
+func TestOwnedSpans(t *testing.T) {
+	dirs := []seadex.File{{Name: "Show S01E02/video.mkv"}, {Name: "Show S01E03/video.mkv"}}
+	if got, ok := OwnedSpans(dirs); !ok || !slices.Equal(got, []EpisodeSpan{{Season: 1, First: 2, Last: 2}, {Season: 1, First: 3, Last: 3}}) {
+		t.Errorf("OwnedSpans(per-episode directories) = %v, %v, want S01E02 and S01E03", got, ok)
+	}
+	if _, ok := Spans(dirs); ok {
+		t.Error("Spans(per-episode directories) states spans, want none (base names only)")
+	}
+	if got, ok := OwnedSpans([]seadex.File{{Name: "Show S01E01-E12/Part A.mkv"}, {Name: "Show S01E01-E12/Part B.mkv"}}); ok {
+		t.Errorf("OwnedSpans(a batch folder) = %v, want none", got)
+	}
+}
+
 // TestTotalSize pins the untrusted-arithmetic domain of the pack-size sum: the
 // lengths come from the SeaDex record with no length constraint, so a negative
 // file length and an int64 overflow across two large lengths both return 0

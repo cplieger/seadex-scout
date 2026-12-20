@@ -95,16 +95,18 @@ func twinRun(t *seadex.Torrent, info *EntryInfo) (first, last int, ok bool) {
 }
 
 // holdsOnlyTheEntry reports whether t's files are the entry's whole content and
-// nothing else, for a run of runLen TVDB episodes answering entry episodes
-// (0 when unknown). For a run, the episode census must count one episode per
-// entry or per TVDB episode, and only a census that recognised none falls back
-// to the primary payload count: unrecognised files must not pad a partial run
-// to its length. With the count unknown only a film can prove one file is the
-// whole entry: a row may name one episode of a several-episode OVA.
+// nothing else, for a run of runLen TVDB episodes answering entry episodes (0
+// when unknown). The census refuses by every file it counts and admits only by
+// the episodes the files own tokens for (payload.OwnedEpisodes), one per entry
+// or per TVDB episode; only a census that recognised none falls back to the
+// payload count, as unrecognised files must not pad a partial run. With the
+// count unknown only a film can prove one file is the whole entry: a row may
+// name one episode of a several-episode OVA.
 func holdsOnlyTheEntry(t *seadex.Torrent, info *EntryInfo, runLen int) bool {
 	entry := info.TwinEntryEpisodes
 	files := len(payload.Names(t.Files))
-	episodes := payload.DistinctEpisodes(payload.Census(t.Files))
+	census := payload.Census(t.Files)
+	episodes := payload.DistinctEpisodes(census)
 	switch {
 	case files < 1 || files > max(entry, runLen, 1) || episodes > max(entry, runLen):
 		return false
@@ -113,7 +115,8 @@ func holdsOnlyTheEntry(t *seadex.Torrent, info *EntryInfo, runLen int) bool {
 	case runLen == 1:
 		return true
 	case episodes > 0:
-		return episodes == entry || episodes == runLen
+		owned := payload.OwnedEpisodes(census)
+		return owned == entry || owned == runLen
 	}
 	return files == entry || files == runLen
 }

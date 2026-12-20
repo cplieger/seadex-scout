@@ -520,11 +520,19 @@ func twinVote(c *titleCheck, holders []curatedRef, infoFor EntryInfoFunc) titleV
 // item under a film's title is listed under Movies alone, whoever else holds
 // it: Sonarr is offered a film only as its twin.
 func foldHolderCategories(it *journalItem, info *EntryInfo) {
-	for _, c := range categoriesFor(info.Kind == KindMovie || !it.NonFilm) {
+	for _, c := range categoriesFor(it.filmTitled(info)) {
 		if !slices.Contains(it.Categories, c) {
 			it.Categories = append(it.Categories, c)
 		}
 	}
+}
+
+// filmTitled reports whether it carries a film's title, by its stored NonFilm
+// or by info. With any holder's info the item is listed under Movies
+// (foldHolderCategories); with the info of its own entry no harvest edit
+// writes a placement into it (journalPass.census).
+func (it *journalItem) filmTitled(info *EntryInfo) bool {
+	return info.Kind == KindMovie || !it.NonFilm
 }
 
 // itemIdentity is a journal item's identity at one pass: the distinct valid
@@ -829,7 +837,8 @@ func (p *journalPass) carryJournal(prevFeed []journalItem, scope string) []journ
 
 // census is the pass's evidence (packCensus) for each journal item in feeds
 // whose key it holds: every curated item is judged on its whole identity
-// (identityOf), and a de-curated one keeps its title.
+// (identityOf), and a de-curated one keeps its title. A key two rows carry
+// is unplaceable when either row is, whichever comes first.
 func (p *journalPass) census(feeds ...[]journalItem) map[string]packCensus {
 	census := make(map[string]packCensus)
 	for _, feed := range feeds {
@@ -841,7 +850,7 @@ func (p *journalPass) census(feeds ...[]journalItem) map[string]packCensus {
 			id := identityOf(key, p.ev.cur[key], p.ev.hashRefs)
 			c := censusOf(&id, p.infoFor)
 			own := p.infoFor(feed[i].AniListID)
-			c.unplaceable = !placeable(&own)
+			c.unplaceable = census[key].unplaceable || !placeable(&own) || feed[i].filmTitled(&own)
 			census[key] = c
 		}
 	}
@@ -1058,8 +1067,8 @@ type titleBasis struct {
 	// episodes reading, where an absolute one states none.
 	Seasoned bool
 	// NoPlacement is whether the edit may write no placement (correct): the
-	// item's own entry is not placeable, or a holder's series is numbered in
-	// a non-aired order.
+	// item carries a film's title, its own entry is not placeable, or a
+	// holder's series is numbered in a non-aired order.
 	NoPlacement bool
 }
 
@@ -1075,11 +1084,15 @@ type fileFacts struct {
 	// number) and its numbers; Spanned is whether the file states one.
 	Span payload.EpisodeSpan
 	// Season is the one season a pack's files name (packSeason), and Named
-	// whether they name one; an absolute-numbered pack names none.
-	Season  int
-	Spanned bool
-	Named   bool
-	Grade   packEvidence
+	// whether they name one; an absolute-numbered pack names none. OwnedSeason
+	// and OwnedNamed are the same over the tokens the files own
+	// (ownedPackSeason), where a batch folder's token names no file's season.
+	Season      int
+	OwnedSeason int
+	Grade       packEvidence
+	Spanned     bool
+	Named       bool
+	OwnedNamed  bool
 }
 
 // agrees reports whether two holders' files state the same grade and
@@ -1116,13 +1129,13 @@ func (b *titleBasis) contradicts(h *holderWord) bool {
 }
 
 // statesOtherSeason reports whether f names a season other than season: a
-// single episode's stated span, or the one season a pack's files name. An
-// absolute number names none.
+// single episode's stated span, or the one season a pack's files name, by
+// every token or by the tokens they own. An absolute number names none.
 func (f *fileFacts) statesOtherSeason(season int) bool {
 	if f.Spanned {
 		return f.Span.Season != payload.AbsoluteSeason && f.Span.Season != season
 	}
-	return f.Named && f.Season != season
+	return f.Named && f.Season != season || f.OwnedNamed && f.OwnedSeason != season
 }
 
 // packCensus is the evidence a pass holds about one journal item's harvested
@@ -1131,8 +1144,8 @@ func (f *fileFacts) statesOtherSeason(season int) bool {
 type packCensus struct {
 	holders []holderWord
 	hashes  int
-	// unplaceable: the journal item's own entry gets no app-made placement
-	// (placeable).
+	// unplaceable: the journal item gets no app-made placement: it carries a
+	// film's title (filmTitled), or its own entry is not placeable.
 	unplaceable bool
 }
 
@@ -1343,15 +1356,16 @@ func holderWordOf(ref curatedRef, infoFor EntryInfoFunc) holderWord {
 		h.files.Span, h.files.Spanned = episodeSpan(t.Files)
 	case packEvidencePack:
 		h.files.Season, h.files.Named = season, oneSeason
+		h.files.OwnedSeason, h.files.OwnedNamed = ownedPackSeason(t.Files)
 	}
 	return h
 }
 
 // coverageOf digests a census's episode coverage: its spans sorted and merged
 // into runs, so it keeps each file's season, absolute numbering and gaps; ""
-// when a file names no episode of its own (payload.Spans).
+// when a file names no episode of its own (payload.OwnedSpans).
 func coverageOf(files []seadex.File) string {
-	spans, ok := payload.Spans(payload.Census(files))
+	spans, ok := payload.OwnedSpans(payload.Census(files))
 	if !ok || len(spans) == 0 {
 		return ""
 	}

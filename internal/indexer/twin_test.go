@@ -118,6 +118,11 @@ func TestTwinTitle(t *testing.T) {
 			want:  "Show S00E09-E10 1080p BluRay [G]",
 		},
 		{
+			name:  "a film and its making-of under the run's folder",
+			files: twinFiles(map[string]int64{"Film S01E07-E08/Movie (1080p).mkv": 1 << 30, "Film S01E07-E08/Making Of (1080p).mkv": 300 << 20}),
+			info:  EntryInfo{Kind: KindMovie, TwinSeason: 1, TwinEpisodes: []int{7, 8}, TwinEntryEpisodes: 1, SeriesTitle: "Initial D"},
+		},
+		{
 			name: "a gapped placement", files: twinFiles(numberedFiles("[G] Overlord Movie - %02d (BD 1080p).mkv", 1, 3, 4<<30)),
 			info: EntryInfo{Kind: KindMovie, TwinEpisodes: []int{9, 12, 13}, TwinEntryEpisodes: 3, SeriesTitle: "Overlord"},
 		},

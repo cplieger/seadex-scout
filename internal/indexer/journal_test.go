@@ -2666,7 +2666,7 @@ func TestCensusOfFoldsHolders(t *testing.T) {
 	info := func(alID int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID, Season: 2, SeasonKnown: alID == 8} }
 	got := censusOver(cur, info)
 	single7 := fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 7, Last: 7}, Spanned: true, Revision: original}
-	pack := fileFacts{Grade: packEvidencePack, Season: 1, Named: true, Revision: original}
+	pack := fileFacts{Grade: packEvidencePack, Season: 1, OwnedSeason: 1, Named: true, OwnedNamed: true, Revision: original}
 	want := map[string]struct {
 		files    fileFacts
 		disputed bool
@@ -2675,13 +2675,13 @@ func TestCensusOfFoldsHolders(t *testing.T) {
 		"nyaa:2":  {files: single7},
 		"nyaa:3":  {files: single7, disputed: true},
 		"nyaa:4":  {},
-		"nyaa:5":  {files: fileFacts{Grade: packEvidencePack, Season: 1, Named: true, Revision: v2}},
+		"nyaa:5":  {files: fileFacts{Grade: packEvidencePack, Season: 1, OwnedSeason: 1, Named: true, OwnedNamed: true, Revision: v2}},
 		"nyaa:6":  {files: pack, disputed: true},
 		"nyaa:7":  {files: single7},
 		"nyaa:8":  {files: single7},
 		"nyaa:9":  {files: pack, disputed: true},
 		"nyaa:10": {files: fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 2, First: 5, Last: 5}, Spanned: true, Revision: v2}, disputed: true},
-		"nyaa:11": {files: fileFacts{Grade: packEvidencePack, Season: 1, Named: true, Revision: v2}, disputed: true},
+		"nyaa:11": {files: fileFacts{Grade: packEvidencePack, Season: 1, OwnedSeason: 1, Named: true, OwnedNamed: true, Revision: v2}, disputed: true},
 		"nyaa:12": {files: pack},
 		"nyaa:13": {files: pack, disputed: true},
 	}

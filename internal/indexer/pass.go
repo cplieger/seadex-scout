@@ -80,8 +80,9 @@ type ownershipMemo struct {
 // id, so two entries listing one torrent give two records and the fold across
 // owners can see a contested id. Records and candidates are planned before
 // any read (plan); a check runs only while its signals' votes can still
-// change a lookup (readFreeVotes.settled), and one that leaves its title
-// empty vetoes them (vetoEmpty). m keeps the checks, never the votes.
+// change a lookup (readFreeVotes.settled); a refused twin check, or a swap
+// check that did not approve, vetoes them (vetoEmpty), and a twin check that
+// did not finish leaves the twin undecided. m keeps the checks, never the votes.
 func (m *ownershipMemo) ownership(c *titleCheck, entries []seadex.Entry, infoFor EntryInfoFunc) map[string][]ownedRelease {
 	planned, listings := m.plan(entries, infoFor)
 	votes := newReadFreeVotes(planned)

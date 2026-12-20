@@ -388,9 +388,9 @@ func TestDerivedTitleKeepsATwoSeasonPackWhole(t *testing.T) {
 }
 
 // TestDirectoryOnlyEpisodesAgreeOnlyOnTheirSeason: two holders whose only
-// episode token is a directory's, with unreadable coverage, agree only when
-// they name the same season too, so a whole-season title over two seasons'
-// files is served exactly as written, and over one season's it is corrected.
+// episode token is their one file's directory agree only when they name the
+// same season too, so a whole-season title over two seasons' files is served
+// exactly as written, and over one season's it is corrected.
 func TestDirectoryOnlyEpisodesAgreeOnlyOnTheirSeason(t *testing.T) {
 	const raw = "Show - S01 (1080p) [G]"
 	listing := func(alID int, dir string) curatedRef {
@@ -402,8 +402,8 @@ func TestDirectoryOnlyEpisodesAgreeOnlyOnTheirSeason(t *testing.T) {
 	}
 	s1, s2 := listing(1, "Show - S01E07 (1080p) [G]"), listing(2, "Show - S02E07 (1080p) [G]")
 	for _, ref := range []curatedRef{s1, s2} {
-		if g, cov := packEvidenceOf(ref.torrent), coverageOf(ref.torrent.Files); g != packEvidenceSingle || cov != "" {
-			t.Fatalf("fixture %q: grade %v, coverage %q; want one episode with unreadable coverage", ref.torrent.Files[0].Name, packEvidenceName(g), cov)
+		if g, cov := packEvidenceOf(ref.torrent), coverageOf(ref.torrent.Files); g != packEvidenceSingle || cov == "" {
+			t.Fatalf("fixture %q: grade %v, coverage %q; want one episode its directory states", ref.torrent.Files[0].Name, packEvidenceName(g), cov)
 		}
 	}
 	w1, w2 := holderWordOf(s1, entryInfoFunc(nil)), holderWordOf(s2, entryInfoFunc(nil))
@@ -477,6 +477,11 @@ func TestAPackEditNeverKeepsASeasonTheFilesContradict(t *testing.T) {
 		{"the files name season 1", pack("Show - S01E01v2 (1080p) [G].mkv", "Show - S01E02 (1080p) [G].mkv"), EntryInfo{}, revised},
 		{"an absolute-numbered pack names no season", pack("Show - 01v2 (1080p) [G].mkv", "Show - 02 (1080p) [G].mkv"), EntryInfo{}, revised},
 		{"a resolved season 1 wins over the files", seasonTwo, EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}, revised},
+		{"a batch folder's season beside files naming season 0", []seadex.File{
+			{Length: 1 << 30, Name: "Show S01E01-E12/Show S00E01v2 (1080p) [G].mkv"},
+			{Length: 1 << 30, Name: "Show S01E01-E12/Show S00E02 (1080p) [G].mkv"},
+			{Length: 1 << 30, Name: "Show S01E01-E12/Part C (1080p) [G].mkv"},
+		}, EntryInfo{}, raw},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := &seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{{
@@ -518,6 +523,27 @@ func TestAPackEditVetoReadsEveryHolder(t *testing.T) {
 				t.Errorf("served = %q (judged %v), want %q", got, judged, raw)
 			}
 		})
+	}
+}
+
+// TestPerEpisodeDirectoriesStateTheirCoverage: two holders of one release
+// agree on a season 1 pack at revision 2 whose episodes sit in per-episode
+// directories, but cover different episodes, so an S01 title keeps no edit.
+func TestPerEpisodeDirectoriesStateTheirCoverage(t *testing.T) {
+	const raw = "Show - S01 (1080p) [G]"
+	holder := func(alID int, names ...string) curatedRef {
+		files := make([]seadex.File, 0, len(names))
+		for _, n := range names {
+			files = append(files, seadex.File{Length: 1 << 30, Name: n})
+		}
+		e := &seadex.Entry{AniListID: alID, Torrents: []seadex.Torrent{{Tracker: "Nyaa", URL: "https://nyaa.si/view/7", ReleaseGroup: "G", Files: files}}}
+		return curatedRef{entry: e, torrent: &e.Torrents[0]}
+	}
+	a := holder(1, "Show S01E01/video [v2].mkv", "Show S01E02/video.mkv")
+	b := holder(2, "Show S01E01/video [v2].mkv", "Show S01E03/video.mkv")
+	census := censusOver(map[string][]curatedRef{"nyaa:7": {a, b}}, func(int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID} })
+	if got, judged := (titleAudit{census: census, check: testCheck(t)}).served("nyaa:7", raw); !judged || got != raw {
+		t.Errorf("served = %q (judged %v), want %q", got, judged, raw)
 	}
 }
 
