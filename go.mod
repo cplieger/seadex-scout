@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/cplieger/animap/mapread v0.3.4-dev.1
-	github.com/cplieger/arrapi/v3 v3.2.0-dev.27
+	github.com/cplieger/arrapi/v4 v4.0.0-dev.61
 	github.com/cplieger/go/filesafe v1.3.0-dev.16
 	github.com/cplieger/go/health v1.1.0
 	github.com/cplieger/go/httpclient v1.2.1

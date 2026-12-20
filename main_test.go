@@ -20,9 +20,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/arrapi/v3"
-	"github.com/cplieger/arrapi/v3/radarr"
-	"github.com/cplieger/arrapi/v3/sonarr"
+	"github.com/cplieger/arrapi/v4"
+	"github.com/cplieger/arrapi/v4/radarr"
+	"github.com/cplieger/arrapi/v4/sonarr"
 	"github.com/cplieger/go/filesafe"
 	"github.com/cplieger/go/httpclient"
 	"github.com/cplieger/go/slogx"
