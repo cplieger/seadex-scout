@@ -82,7 +82,8 @@ type titleRead struct {
 	cut     bool
 }
 
-// readable reports whether the reader takes text to a call (episode.Refuses).
+// readable reports whether the reader's up-front guard passes text
+// (episode.Refuses); titleCheck.read decides whether a call is made.
 func readable(text string) bool {
 	_, refused := episode.Refuses(text)
 	return !refused
@@ -268,8 +269,9 @@ func isDate(c episode.Capture) bool {
 // showKeys are each line's TitleKey of show, the series title seadex-scout
 // writes, to compare with a reading's key on the same line, under titleOf's
 // rule: a line that refuses show for what it is refuses it whatever the other
-// line does, and one that ran out of time or ctx (cutShort) defers it; cut
-// reports such a line, whatever the outcome.
+// line gives, and a line that ran out of time or ctx (cutShort) defers it
+// unless the other refuses; cut reports any line cut short, whatever the
+// outcome.
 func showKeys(ctx context.Context, show string) (keys [len(sonarrLines)]string, out titleOutcome, cut bool) {
 	refused := false
 	for i, set := range sonarrLines {

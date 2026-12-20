@@ -279,7 +279,7 @@ func (l *snapshotLoader) openSnapshot() (*os.File, os.FileInfo, bool) {
 	if l.snapMissing {
 		l.snapMissing = false
 		if l.matchesFailedFile(info) {
-			// While this identity stays memoized, skipMemoizedMalformed skips its decode: say the feed stays frozen.
+			// While this identity stays memoized, skipMemoizedMalformed skips reloading it; in-process publication still updates the feed.
 			l.log.Warn("indexer feed snapshot reappeared but is the same malformed file; still serving the last loaded feed",
 				"path", l.path)
 		} else {
@@ -544,7 +544,7 @@ func (l *snapshotLoader) readSnapshot(ctx context.Context, f *os.File) (snapshot
 				l.log.Warn("indexer feed snapshot unreadable; keeping current feed", "path", l.path, "error", err)
 			}
 		}
-		// Like malformed JSON, ErrFileTooLarge is memoized against the file's identity: it fails alike until that changes.
+		// Like malformed JSON, ErrFileTooLarge is memoized against the file's identity: no reload while it matches.
 		return snapshot{}, false, errors.Is(err, filesafe.ErrFileTooLarge)
 	}
 	snap, scrub, reason, decodeErr := decodeSnapshot(data)

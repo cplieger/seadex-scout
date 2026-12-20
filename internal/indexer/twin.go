@@ -173,8 +173,9 @@ func (v *titleVote) addUndecided(candidate string) {
 
 // addCandidate is a holder whose candidate no check has decided yet, voted
 // as if approved: its title, and a veto when it is not ready (verdict refuses
-// it with no read). A check can only keep a title or refuse it, so a vote
-// this leaves vetoed stays vetoed whatever the checks give.
+// it with no read). A check keeps the title, refuses it or leaves it
+// undecided, and none of these lifts a veto, so a vote this leaves vetoed
+// stays vetoed whatever the checks give.
 func (v *titleVote) addCandidate(cand *candidate) {
 	v.add(cand.title)
 	if !cand.ready {

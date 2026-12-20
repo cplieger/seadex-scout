@@ -305,7 +305,7 @@ func journalIdentityMatches(it *journalItem) bool {
 // fields fit (occurrenceItem) and whose title rssTitle gives within the cap,
 // takes the twin vote there, and tries the next when the twin's GUID does not
 // fit. It stops deferred at an occurrence whose title check did not finish,
-// or when the twin vote settles unfinished (twinVote). stored
+// or when the twin vote settles unfinished (renderTwin.stamp). stored
 // is the carried item this render refreshes, nil for a new release: its
 // GUID, while it still proves the key, is the one kept.
 func (w *FeedWriter) renderJournalItem(c *titleCheck, key string, refs []curatedRef, hashRefs hashLookup, infoFor EntryInfoFunc, stored *journalItem) renderedItem {
@@ -352,7 +352,6 @@ func (w *FeedWriter) renderJournalItem(c *titleCheck, key string, refs []curated
 		}
 		it.Title = title
 		if !validPersistedItem(&it) {
-			// rssTitle's title.
 			misses.tooLong = true
 			continue
 		}
@@ -1061,8 +1060,7 @@ func (c *packCensus) twoPayloads() bool { return c.hashes > 1 }
 
 // vetoes reports whether the holders contradict an edit resting on b: a
 // holder contradicts b, or two readable coverages differ, b's own first (a
-// coverage one side cannot read abstains). Two payloads veto every edit
-// before any basis is taken (titleAudit.judge).
+// coverage one side cannot read abstains).
 func (c *packCensus) vetoes(b *titleBasis) bool {
 	coverage := b.Files.Coverage
 	for i := range c.holders {
@@ -1091,6 +1089,14 @@ func (c *packCensus) basis(p *lineRead) titleBasis {
 	return b
 }
 
+// readDecides reports whether a harvested title's reading can change what
+// judge serves or what disagreement reports. With two payloads judge serves
+// the title whatever it reads, and disagreement warns only where a holder's
+// files grade one episode or a pack.
+func (c *packCensus) readDecides() bool {
+	return !c.twoPayloads() || c.saw(packEvidenceSingle) || c.saw(packEvidencePack)
+}
+
 // saw reports whether a holder's files have grade g, which the warnings read
 // whatever the other holders say.
 func (c *packCensus) saw(g packEvidence) bool {
@@ -1109,21 +1115,26 @@ type titleAudit struct {
 }
 
 // served is judge's answer for the harvested title raw of the item at key,
-// once raw is read; unjudged without a census for the key.
+// after raw's read where its reading can change that answer (readDecides);
+// unjudged without a census for the key.
 func (a titleAudit) served(key, raw string) (string, bool) {
 	c, ok := a.census[key]
 	if !ok {
 		return "", false
 	}
-	r := a.check.read(raw)
+	r := titleRead{outcome: titleDeferred}
+	if c.readDecides() {
+		r = a.check.read(raw)
+	}
 	return a.judge(key, raw, &r, &c)
 }
 
 // judge decides raw from its reading r over census c. With two payloads it
-// serves raw, judged even when r did not finish; otherwise nothing is judged
-// when r or the edit's check did not finish, and a judged raw is served as
-// titleBasis.edit decides when r reads plainly and no holder vetoes, as
-// written otherwise. A judged title goes to disagreement.
+// serves raw, judged even when r is titleDeferred; otherwise nothing is
+// judged when r or the edit's check is titleDeferred, and a judged raw is
+// served as titleBasis.edit decides when r reads plainly and no holder
+// vetoes, as written otherwise. disagreement decides what a judged title
+// reports.
 func (a titleAudit) judge(key, raw string, r *titleRead, c *packCensus) (string, bool) {
 	p, plain := r.plain()
 	title, corrected := raw, false

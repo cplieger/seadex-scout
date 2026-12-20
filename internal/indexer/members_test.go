@@ -273,7 +273,9 @@ func TestProjectCurationFoldsTheTwinTitlePerSignal(t *testing.T) {
 // is unresolved beside an agreeing owner or alone, and a different
 // candidate or an owner with none still vetoes it. Driven through
 // ownershipOf under a read budget that lets only the first owner's check
-// finish; both signals of one release fold the same owners.
+// finish (each owner's listing is its own, by its entry's year, since a
+// listing's check is made once a pass); both signals of one release fold
+// the same owners.
 func TestProjectCurationKeepsAnUndecidedTwinUnresolved(t *testing.T) {
 	const key = "nyaa:42"
 	hash := strings.Repeat("a", 40)
@@ -300,7 +302,7 @@ func TestProjectCurationKeepsAnUndecidedTwinUnresolved(t *testing.T) {
 			}
 			c := newTitleCheck(t.Context(), readBudget{reads: tc.reads, within: time.Hour})
 			set := projectCuration(ownershipOf(c, entries, func(alID int) EntryInfo {
-				return EntryInfo{Title: "Minami-ke Special", Kind: KindMovie, TwinEpisodes: []int{tc.episodes[alID]}, SeriesTitle: "Minami-ke"}
+				return EntryInfo{Title: "Minami-ke Special", Kind: KindMovie, TwinEpisodes: []int{tc.episodes[alID]}, SeriesTitle: "Minami-ke", Year: 2000 + alID}
 			}))
 			for signal, sig := range map[string]curatedSignal{"byKey": set.byKey[key], "byHash": set.byHash[hash]} {
 				if title, got := sig.twin.settle(); got != tc.want || title != "" {

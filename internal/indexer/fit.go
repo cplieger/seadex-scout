@@ -299,14 +299,22 @@ var (
 // pass's ownership, a pass's journal), under its context and its budget.
 // spent is the time its reader calls took; skipped counts the calls the
 // budget left unmade, interrupted those the reader's own time budget or the
-// context cut.
+// context cut. keys holds each show title's keys the unit decided, so no
+// call is made twice for them.
 type titleCheck struct {
 	ctx         context.Context
+	keys        map[string]showKeyed
 	budget      readBudget
 	spent       time.Duration
 	reads       int
 	skipped     int
 	interrupted int
+}
+
+// showKeyed is a show title's keys and the outcome that decided them.
+type showKeyed struct {
+	keys    [len(sonarrLines)]string
+	outcome titleOutcome
 }
 
 func newTitleCheck(ctx context.Context, budget readBudget) *titleCheck {
@@ -350,13 +358,25 @@ func (c *titleCheck) read(title string) titleRead {
 	return r
 }
 
+// showKeys is show's keys on both lines, by a reader call the budget admits
+// once per show title a unit decides. show is the trimmed show text a
+// candidate starts with verbatim, which wireReady passed with it.
 func (c *titleCheck) showKeys(show string) ([len(sonarrLines)]string, titleOutcome) {
+	if k, ok := c.keys[show]; ok {
+		return k.keys, k.outcome
+	}
 	if !c.spend(false) {
 		return [len(sonarrLines)]string{}, titleDeferred
 	}
 	began := time.Now()
 	keys, o, cut := showKeys(c.ctx, show)
 	c.took(began, cut)
+	if o != titleDeferred {
+		if c.keys == nil {
+			c.keys = map[string]showKeyed{}
+		}
+		c.keys[show] = showKeyed{keys: keys, outcome: o}
+	}
 	return keys, o
 }
 
@@ -446,9 +466,9 @@ func headedCandidate(show string, w wanted, t *seadex.Torrent) candidate {
 // rssCandidates are the titles a non-film's RSS item may be served under, in
 // the order rssTitle tries them: with no show title, the derived title when
 // both the census and the file name place it; else the headed title when the
-// census pins a placement, then the bare title (joinWithRevision: the show
-// title, flags and revision, no placement token), approved only when it
-// reads unplaced (titleRead.unplaced).
+// census pins a placement, then the bare title (the show title and flags, no
+// placement token; joinWithRevision decides its revision), approved only
+// when it reads unplaced (titleRead.unplaced).
 func rssCandidates(t *seadex.Torrent, meta *EntryInfo) []candidate {
 	show, rev := strings.TrimSpace(meta.Title), classify.PayloadRevision(t.Files)
 	if show == "" {
@@ -499,7 +519,7 @@ func (c *titleCheck) rssTitle(t *seadex.Torrent, meta *EntryInfo) (string, title
 }
 
 // derivedApproved is whether d, a derived title ready for the wire, reads as
-// built once its base is read (derivedAfter).
+// built: its base is read, and derivedAfter decides on that reading.
 func (c *titleCheck) derivedApproved(d *derived, w wanted) titleOutcome {
 	orig := c.read(d.base)
 	return c.derivedAfter(&orig, d, w)
@@ -512,6 +532,9 @@ func (c *titleCheck) derivedAfter(orig *titleRead, d *derived, w wanted) titleOu
 	e, ok := editOf(orig, w, d.start, d.end)
 	if o := outcomeOf(orig, ok); o != titleOK {
 		return o
+	}
+	if d.title == d.base {
+		return outcomeOf(orig, orig.placedAs(&e))
 	}
 	return c.approved(d.title, &e)
 }

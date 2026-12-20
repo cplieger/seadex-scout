@@ -67,7 +67,7 @@ func (e *passEvidence) hashRefs(hash string) []curatedRef { return e.byHash[hash
 // ownershipMemo is the ownership's memo between passes: each listing's
 // planned candidates and the checks a pass finished on them, by the
 // listing's digest. The ownership pass is its one writer and reader, and
-// keeps the listings of the last pass only. It holds no pass's entries
+// keeps the listings of the last pass only. It holds no candidate's reader
 // (withoutReaders) and is never persisted: it lives in one process, so the
 // title policy and the reader copy cannot change under it, and a restart
 // starts it empty.
@@ -75,47 +75,52 @@ type ownershipMemo struct {
 	listings map[listingDigest]listingChecks
 }
 
-// ownership reads the PRESENT fact off a pass's entries: for each entry that
-// contributes a release, the set of releases it contributes, with that entry's
-// OWN isBest vote and its OWN TVDB id. Two entries listing the same torrent
-// produce two owner records, which is what makes the cross-owner fold
-// recomputable and a contested id detectable at the projection's fold. Every
-// record and its candidates are planned before any read (plan), and a check
-// runs only where its result can reach a lookup (readFreeVotes.settled). The
-// votes are this pass's: m keeps the checks, never what settles them.
+// ownership reads the PRESENT fact off a pass's entries: each entry's records,
+// one per release it contributes, with that entry's OWN isBest vote and TVDB
+// id, so two entries listing one torrent give two records and the fold across
+// owners can see a contested id. Records and candidates are planned before
+// any read (plan); a check runs only while its signals' votes can still
+// change a lookup (readFreeVotes.settled), and one that leaves its title
+// empty is folded into them (abstain). m keeps the checks, never the votes.
 func (m *ownershipMemo) ownership(c *titleCheck, entries []seadex.Entry, infoFor EntryInfoFunc) map[string][]ownedRelease {
-	planned := m.plan(entries, infoFor)
+	planned, listings := m.plan(entries, infoFor)
 	votes := newReadFreeVotes(planned)
 	out := make(map[string][]ownedRelease, len(entries))
-	kept := make(map[listingDigest]listingChecks, len(planned))
 	for i := range planned {
 		p := &planned[i]
 		twinSettled, swapSettled := votes.settled(&p.r)
-		if !twinSettled {
-			p.decideTwin(c)
-		}
+		twinLeft := !twinSettled && p.decideTwin(c) == titleRefused
 		// A swap title whose check did not finish is left empty, as a refused
 		// one is: a search that serves this owner's original serves it under
 		// the tracker title. The swap title decides no routing.
-		if !swapSettled && p.decide(c, &p.checks.swap) == titleOK {
-			p.r.Title = p.checks.swap.cand.title
+		swapLeft := false
+		if !swapSettled {
+			if p.decide(c, &p.l.checks.swap) == titleOK {
+				p.r.Title = p.l.checks.swap.cand.title
+			} else {
+				swapLeft = true
+			}
 		}
+		votes.abstain(&p.r, twinLeft, swapLeft)
 		out[p.owner] = append(out[p.owner], p.r)
-		kept[p.digest] = p.checks.withoutReaders()
 	}
-	m.listings = kept
+	m.listings = make(map[listingDigest]listingChecks, len(listings))
+	for d, l := range listings {
+		m.listings[d] = l.checks.withoutReaders()
+	}
 	return out
 }
 
 // listingDigest identifies a listing (one torrent as the pass kept it) with
-// its entry's EntryInfo: everything its owner record's plan and checks are
-// computed from.
+// its entry's EntryInfo: what its candidates and checks are computed from.
 type listingDigest [sha256.Size]byte
 
-// digestListing hashes both in Go syntax (%#v), which spells every field of
-// both types and quotes text byte for byte, so a field either type gains is
-// covered with no change here; a pointer field would print an address and
-// miss the memo, never share a result.
+// digestListing hashes both in Go syntax (%#v). For today's types, whose
+// fields are strings, integers, booleans and slices of those, that spells
+// every field and quotes text byte for byte, so a new field of those kinds is
+// covered with no change here. A pointer, map or interface field, or a
+// GoString or Format method, changes what the spelling holds: review this
+// encoding before adding one.
 func digestListing(t *seadex.Torrent, info *EntryInfo) listingDigest {
 	h := sha256.New()
 	fmt.Fprintf(h, "%#v\n%#v", *t, *info)
@@ -130,41 +135,58 @@ type listingChecks struct {
 	first, last int
 }
 
-// listingCheck is one candidate and, once a pass finished its check, the
-// outcome: titleOK or titleRefused, never titleDeferred, so a deferral is
-// retried.
+// listingCheck is one candidate and, once a check of it finished (this
+// pass or one before it), the outcome: titleOK or titleRefused, never
+// titleDeferred, so a deferral is retried.
 type listingCheck struct {
 	cand    candidate
 	done    bool
 	outcome titleOutcome
 }
 
-// withoutReaders is l as the memo keeps it: no candidate keeps its reads,
-// whose closure holds this pass's torrent.
+// withoutReaders is l as the memo keeps it: no candidate keeps its reader,
+// which is code bound to its own title and show text.
 func (l *listingChecks) withoutReaders() listingChecks {
 	k := *l
 	k.twin.cand.reads, k.swap.cand.reads = nil, nil
 	return k
 }
 
-// plannedOwner is one owner record before any read: the fields that need
-// none, its checks (built from its listing, or the memo's), and the torrent
-// and entry they come from.
-type plannedOwner struct {
-	t      *seadex.Torrent
-	owner  string
+// plannedListing is one listing's checks in a pass, shared by every owner
+// record that holds the listing, so a check one record finished decides it
+// for the others. built reports whether its candidates are this pass's, with
+// their readers; ones the memo kept have none.
+type plannedListing struct {
 	checks listingChecks
-	r      ownedRelease
-	info   EntryInfo
-	digest listingDigest
 	built  bool
 }
 
-// plan builds every owner record of entries with no read, its checks from
-// the memo where the listing is unchanged. A torrent with no tracker key and
-// no hash gives no record: nothing a search can match on, so nothing to own.
-func (m *ownershipMemo) plan(entries []seadex.Entry, infoFor EntryInfoFunc) []plannedOwner {
-	var out []plannedOwner
+// build makes l's candidates from its listing (twinCandidate,
+// swapCandidate), keeping any outcome its checks hold: a listing's
+// candidates are the same on every pass its digest is.
+func (l *plannedListing) build(t *seadex.Torrent, info *EntryInfo) {
+	k := &l.checks
+	k.twin.cand, k.first, k.last, _ = twinCandidate(t, info)
+	k.swap.cand = swapCandidate(t, info)
+	l.built = true
+}
+
+// plannedOwner is one owner record before any read: the fields that need
+// none, its listing's checks, and the torrent and entry they come from.
+type plannedOwner struct {
+	t     *seadex.Torrent
+	l     *plannedListing
+	owner string
+	r     ownedRelease
+	info  EntryInfo
+}
+
+// plan builds every owner record of entries with no read, and each listing's
+// checks once (from the memo where the listing is unchanged). A torrent with
+// no tracker key and no hash gives no record: nothing a search can match on,
+// so nothing to own.
+func (m *ownershipMemo) plan(entries []seadex.Entry, infoFor EntryInfoFunc) (planned []plannedOwner, listings map[listingDigest]*plannedListing) {
+	listings = map[listingDigest]*plannedListing{}
 	for i := range entries {
 		owner, info := ownerKey(entries[i].AniListID), infoFor(entries[i].AniListID)
 		for j := range entries[i].Torrents {
@@ -176,36 +198,30 @@ func (m *ownershipMemo) plan(entries []seadex.Entry, infoFor EntryInfoFunc) []pl
 			if p.r.Key == "" && p.r.Hash == "" {
 				continue
 			}
-			p.digest = digestListing(t, &info)
-			if prior, ok := m.listings[p.digest]; ok {
-				p.checks = prior
-			} else {
-				p.build()
+			d := digestListing(t, &info)
+			if p.l = listings[d]; p.l == nil {
+				p.l = &plannedListing{}
+				if prior, ok := m.listings[d]; ok {
+					p.l.checks = prior
+				} else {
+					p.l.build(t, &info)
+				}
+				listings[d] = p.l
 			}
-			out = append(out, p)
+			planned = append(planned, p)
 		}
 	}
-	return out
-}
-
-// build makes p's candidates from its listing (twinCandidate,
-// swapCandidate), keeping any outcome its checks hold: a listing's
-// candidates are the same on every pass its digest is.
-func (p *plannedOwner) build() {
-	l := &p.checks
-	l.twin.cand, l.first, l.last, _ = twinCandidate(p.t, &p.info)
-	l.swap.cand = swapCandidate(p.t, &p.info)
-	p.built = true
+	return planned, listings
 }
 
 // decide is k's outcome: the one a pass finished, else its candidate's
-// verdict, built first where p's checks came from the memo.
+// verdict, its candidates built first where the memo kept them.
 func (p *plannedOwner) decide(c *titleCheck, k *listingCheck) titleOutcome {
 	if k.done {
 		return k.outcome
 	}
-	if !p.built {
-		p.build()
+	if !p.l.built {
+		p.l.build(p.t, &p.info)
 	}
 	o := k.cand.verdict(c)
 	if o != titleDeferred {
@@ -214,33 +230,37 @@ func (p *plannedOwner) decide(c *titleCheck, k *listingCheck) titleOutcome {
 	return o
 }
 
-// decideTwin runs p's twin check. One that did not finish leaves this owner's
-// twin undecided for the pass, its candidate kept for the fold's agreement
-// alone: the record casts an unresolved vote in the twin vote of each
-// identity it holds (TwinUndecided).
-func (p *plannedOwner) decideTwin(c *titleCheck) {
-	title := p.checks.twin.cand.title
-	switch p.decide(c, &p.checks.twin) {
+// decideTwin sets p's twin from its check's outcome (decide) and returns
+// it. A check that did not finish leaves this owner's twin undecided for the
+// pass, its candidate kept for the fold's agreement alone: the record casts
+// an unresolved vote in the twin vote of each identity it holds
+// (TwinUndecided).
+func (p *plannedOwner) decideTwin(c *titleCheck) titleOutcome {
+	k := &p.l.checks
+	o := p.decide(c, &k.twin)
+	switch o {
 	case titleDeferred:
-		p.r.SonarrTitle, p.r.TwinUndecided = title, true
+		p.r.SonarrTitle, p.r.TwinUndecided = k.twin.cand.title, true
 	case titleOK:
-		p.r.SonarrTitle = title
-		// Only a special whose twin this pass approved gets special fields:
+		p.r.SonarrTitle = k.twin.cand.title
+		// Only a special whose twin is approved gets special fields:
 		// answerSpecial serves season-0 searches, and a positive-season item
 		// answers none. The decode's rule (dropUnservableTwin) decides what is
 		// kept, so a reload serves the specials this pass installs.
 		if p.info.TwinSeason == 0 {
 			r := &p.r
-			r.TwinFirst, r.TwinLast = p.checks.first, p.checks.last
+			r.TwinFirst, r.TwinLast = k.first, k.last
 			r.TwinSeries, r.URL, r.Size = strings.TrimSpace(p.info.SeriesTitle), classify.PublishURL(p.t), payload.TotalSize(p.t.Files)
 			r.dropUnservableTwin()
 		}
 	}
+	return o
 }
 
 // readFreeVotes is each identity signal's twin and swap vote over its
-// records' candidates before any read (titleVote.addCandidate), grouped as
-// projectCuration groups the records: by tracker key and by info hash.
+// records' candidates before any read (titleVote.addCandidate), and over the
+// checks that left a title empty since (abstain), grouped as projectCuration
+// groups the records: by tracker key and by info hash.
 type readFreeVotes struct {
 	byKey, byHash map[string]candidateVotes
 }
@@ -263,9 +283,35 @@ func newReadFreeVotes(planned []plannedOwner) readFreeVotes {
 }
 
 func (cv candidateVotes) with(p *plannedOwner) candidateVotes {
-	cv.twin.addCandidate(&p.checks.twin.cand)
-	cv.swap.addCandidate(&p.checks.swap.cand)
+	cv.twin.addCandidate(&p.l.checks.twin.cand)
+	cv.swap.addCandidate(&p.l.checks.swap.cand)
 	return cv
+}
+
+// abstain folds into the votes of r's signals the checks of r that left its
+// twin or its swap title empty, as lookup folds r (foldOwnerIntoSignal): an
+// empty title abstains, so a later holder of a signal it vetoes is settled.
+// A twin left undecided is not folded: its candidate is already in the vote,
+// and its unresolved flag vetoes nothing.
+func (v readFreeVotes) abstain(r *ownedRelease, twin, swap bool) {
+	if !twin && !swap {
+		return
+	}
+	fold := func(votes map[string]candidateVotes, id string) {
+		if id == "" {
+			return
+		}
+		cv := votes[id]
+		if twin {
+			cv.twin.add("")
+		}
+		if swap {
+			cv.swap.add("")
+		}
+		votes[id] = cv
+	}
+	fold(v.byKey, r.Key)
+	fold(v.byHash, r.Hash)
 }
 
 // settled reports, for r's twin and for its swap title, whether the vote of

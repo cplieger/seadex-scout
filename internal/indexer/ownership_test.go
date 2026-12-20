@@ -31,8 +31,7 @@ func atPage(tor seadex.Torrent, id int, hash string) seadex.Torrent {
 }
 
 // memoCatalogue is three entries whose records each need one read and share
-// no identity: a twin (entry 1), a swap (entry 2), and an entry with two
-// torrents, the second a swap (entry 3).
+// no identity: a twin (entry 1), a swap (entry 2), and two swaps (entry 3).
 func memoCatalogue() ([]seadex.Entry, EntryInfoFunc) {
 	entries := []seadex.Entry{
 		{AniListID: 1, Torrents: []seadex.Torrent{twinTorrent()}},
@@ -249,9 +248,8 @@ func TestOwnershipMemoChecksWhatAVetoNoLongerSettles(t *testing.T) {
 }
 
 // TestDigestListingSpellsEveryField: two listings built apart with the same
-// values share a digest, and a change to any one field of the torrent, a
-// file or the EntryInfo gives another, so no input a plan reads can be
-// missed.
+// values share a digest, and one change to each field of the torrent, a
+// file, the EntryInfo or a season range, found by reflection, gives another.
 func TestDigestListingSpellsEveryField(t *testing.T) {
 	base := func() (seadex.Torrent, EntryInfo) {
 		tor := twinTorrent()
@@ -313,5 +311,41 @@ func TestRebuildKeepsTheOwnershipMemo(t *testing.T) {
 	rebuildWith(t, w, testReads, now.Add(time.Minute), entries[:1], info, QuickPass)
 	if len(w.memo.listings) != 1 {
 		t.Errorf("after a pass over 1 listing the writer's memo keeps %d", len(w.memo.listings))
+	}
+}
+
+// TestOwnershipChecksAListingOncePerPass: two records of one listing (a
+// repeated trs row) share its checks, so a check one of them finished is not
+// asked again for the other, and the memo keeps it for the next pass.
+func TestOwnershipChecksAListingOncePerPass(t *testing.T) {
+	const swap = "Show S01E01 1080p [G]"
+	tor := atPage(deferralTorrent(), 21, "")
+	entries := []seadex.Entry{{AniListID: 2, Torrents: []seadex.Torrent{tor, tor}}}
+	var m ownershipMemo
+	c := newTitleCheck(t.Context(), oneRead)
+	got := m.ownership(c, entries, deferralInfo)
+	if rs := got[ownerKey(2)]; len(rs) != 2 || rs[0].Title != swap || rs[1].Title != swap || c.reads != 1 || c.skipped != 0 {
+		t.Fatalf("one listing held twice under one read gave %+v after %d reads, %d skipped, want both records swapped to %q after one read, none skipped", rs, c.reads, c.skipped, swap)
+	}
+	c = newTitleCheck(t.Context(), noCalls)
+	if again := m.ownership(c, entries, deferralInfo); !maps.EqualFunc(again, got, slices.Equal) || c.reads+c.skipped != 0 {
+		t.Errorf("the next pass with no call gave %+v after %d calls asked, want %+v after none", again, c.reads+c.skipped, got)
+	}
+}
+
+// TestOwnershipMemoReadsAListingWhoseFilesChanged: a torrent whose files
+// change under the same page and hash is another listing, so the next pass
+// makes its check again and gives the cold record.
+func TestOwnershipMemoReadsAListingWhoseFilesChanged(t *testing.T) {
+	tor := atPage(deferralTorrent(), 21, "")
+	var m ownershipMemo
+	m.ownership(testCheck(t), []seadex.Entry{{AniListID: 2, Torrents: []seadex.Torrent{tor}}}, deferralInfo)
+	tor.Files = []seadex.File{{Length: 1 << 30, Name: "Show - S01E02 (1080p) [G].mkv"}}
+	changed := []seadex.Entry{{AniListID: 2, Torrents: []seadex.Torrent{tor}}}
+	c := testCheck(t)
+	got := m.ownership(c, changed, deferralInfo)
+	want := ownershipOf(testCheck(t), changed, deferralInfo)
+	if rs := got[ownerKey(2)]; !maps.EqualFunc(got, want, slices.Equal) || len(rs) != 1 || rs[0].Title != "Show S01E02 1080p [G]" || c.reads != 1 {
+		t.Errorf("after the files changed the memo gave %+v after %d reads, want the cold %+v, swapped to episode 2, after one read", got, c.reads, want)
 	}
 }

@@ -322,8 +322,9 @@ func (ix *Indexer) query(ctx context.Context, q url.Values, scope string) ([]ite
 	return items, stats, fault
 }
 
-// servedCount is how many of n items a reply renders: at most maxItems. A
-// trim is logged, so a short feed is never mistaken for a short catalogue.
+// servedCount is how many of n items a reply hands the render: at most
+// maxItems (renderFeed's byte guard may cut it shorter). A trim is logged,
+// so a short feed is never mistaken for a short catalogue.
 func (ix *Indexer) servedCount(n int) int {
 	if n <= maxItems {
 		return n
@@ -675,8 +676,9 @@ type searchResult struct {
 }
 
 // servedResults is the reply's items: each curated original under its search
-// title (searchResultTitle), its tracker title read only here, once the page
-// trim, the special answer and the cap have kept it.
+// title (searchResultTitle), its tracker title read here, once the page
+// trim, the special answer and the item cap have kept it. renderFeed's byte
+// guard can still drop an item read here.
 func servedResults(c *titleCheck, results []searchResult, class requester) []item {
 	items := make([]item, len(results))
 	for i := range results {

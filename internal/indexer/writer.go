@@ -486,8 +486,7 @@ type FeedWriter struct {
 	// in this process (the `poll` subcommand).
 	cache *snapshotCache
 	tags  tagfilter.Filter
-	// memo is the ownership's checks of the last pass, so a pass reads only
-	// the listings that changed (ownershipMemo).
+	// memo is the ownership's checks of the last pass (ownershipMemo).
 	memo ownershipMemo
 	// enablement is the operator's per-tracker input, held whole rather than flattened
 	// into derived booleans, mirroring Indexer.enablement: enabled(scope) is the

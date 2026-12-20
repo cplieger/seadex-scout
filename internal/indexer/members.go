@@ -74,22 +74,25 @@ type ownedRelease struct {
 	Key  string `json:"key,omitempty"`
 	Hash string `json:"hash,omitempty"`
 	// SonarrTitle is the title of the release's Sonarr item THIS owner gives
-	// it (twinCandidate, approved), "" when it gives none or every identity
-	// signal it holds vetoes a twin before any check (ownership). While
+	// it (twinCandidate, approved), "" when it gives none or its check was not
+	// made because every identity signal it holds already vetoed a twin
+	// (ownership, readFreeVotes.settled). While
 	// TwinUndecided it is only the owner's candidate, which no check approved,
 	// read by the fold for agreement alone. At rest for the same reason TvdbID
 	// is: the search render reads it here. Re-derived every pass, so nothing
 	// accumulates.
 	SonarrTitle string `json:"sonarr_title,omitempty"`
 	// Title is THIS owner's swap title vote (swapCandidate, approved), "" when
-	// it has none or every identity signal it holds vetoes a swap before any
-	// check. Re-derived every pass, so nothing accumulates.
+	// it has none or its check was not made because every identity signal it
+	// holds already vetoed a swap. Re-derived every pass, so nothing
+	// accumulates.
 	Title string `json:"title,omitempty"`
 	// TwinSeries, TwinFirst and TwinLast are set beside a special's
 	// SonarrTitle: the Sonarr series and the season-0 run, which decide the
-	// special searches its twin answers (special). URL and Size are set beside
-	// them where the curation alone can serve the twin: the published page URL
-	// and the payload size (addTwin). Re-derived every pass, so nothing
+	// special searches its twin answers (special). URL and Size, the published
+	// page URL and the payload size, are set beside them where they qualify
+	// the record to supply a catalogue row (servableRow, addTwin); whether the
+	// row renders is the row's own lookup's. Re-derived every pass, so nothing
 	// accumulates; the decode drops what cannot be served (dropUnservableTwin).
 	TwinSeries string `json:"twin_series,omitempty"`
 	URL        string `json:"url,omitempty"`
