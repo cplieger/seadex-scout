@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
-	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,11 +20,6 @@ import (
 type journalItem struct {
 	FirstSeen time.Time `json:"FirstSeen,omitzero"`
 	Key       string    `json:"Key,omitempty"`
-	// Proof is the one info hash Key's occurrences named while SeaDex showed
-	// one (proofOf). It is never served, and a pass reads it only to take
-	// away: the warned closure (splitCurationWarned) and the holders that may
-	// veto (proofHolders).
-	Proof string `json:"Proof,omitempty"`
 	item
 	AniListID int `json:"AniListID,omitempty"`
 	// TitlePolicy is the title policy version (titlePolicyVersion) whose checks
@@ -40,10 +34,6 @@ type journalItem struct {
 	// the one case the original reaches Sonarr (twinsFor). A stored item without
 	// it reads as a film's title.
 	NonFilm bool `json:"NonFilm,omitempty"`
-	// NonAired is whether the series a stored render is placed in uses a
-	// non-aired episode order this pass (applyStoredOrder): the reader serves
-	// neither its twin nor, for a series render, the item (servedItems).
-	NonAired bool `json:"NonAired,omitempty"`
 }
 
 // feedJournalMaxAge bounds how long a newly curated release stays in the
@@ -72,7 +62,10 @@ type journalPass struct {
 	check     *titleCheck
 	published map[string]bool
 	publish   map[string]bool
-	infoFor   EntryInfoFunc
+	// counted is every key whose first listing this pass rendered, so a key
+	// two entries list is rendered and counted once (journalIfNew).
+	counted map[string]bool
+	infoFor EntryInfoFunc
 	// nonAired is the pass's FeedInfo.nonAiredOrder, never nil.
 	nonAired func(tvdbID int) bool
 	js       *journalStats
@@ -191,15 +184,6 @@ func (v *tvdbVote) add(id int) {
 	case v.id == 0:
 		v.id = id
 	case v.id != id:
-		v.conflict = true
-	}
-}
-
-// veto records a holder that may only take the id away (itemIdentity's
-// vetoers): a positive id other than the one the holders named sets the
-// conflict bit, and it never names one itself. It runs after every add.
-func (v *tvdbVote) veto(id int) {
-	if id > 0 && v.id > 0 && id != v.id {
 		v.conflict = true
 	}
 }
@@ -336,7 +320,7 @@ func (w *FeedWriter) renderJournalItem(c *titleCheck, key string, refs []curated
 			cmp.Compare(payload.TotalSize(a.torrent.Files), payload.TotalSize(b.torrent.Files)),
 		)
 	})
-	id := identityOf(key, refs, stored, hashRefs)
+	id := identityOf(key, refs, hashRefs)
 	var twin renderTwin
 	var misses renderMisses
 	for _, occ := range ordered {
@@ -365,7 +349,7 @@ func (w *FeedWriter) renderJournalItem(c *titleCheck, key string, refs []curated
 			misses.tooLong = true
 			continue
 		}
-		twinO := twin.stamp(&it, c, id.everyHolder(), infoFor)
+		twinO := twin.stamp(&it, c, id.holders, infoFor)
 		if !validPersistedItem(&it) {
 			// The twin's GUID, which is longer than its original's.
 			misses.tooLong = true
@@ -403,7 +387,6 @@ func (w *FeedWriter) occurrenceItem(occ curatedRef, info *EntryInfo, key string,
 		DownloadVolumeFactor: dvfAlt,
 		Size:                 payload.TotalSize(occ.torrent.Files),
 		Key:                  key,
-		Proof:                id.proof,
 		AniListID:            occ.entry.AniListID,
 		TitlePolicy:          titlePolicyVersion,
 		NonFilm:              info.Kind != KindMovie,
@@ -484,8 +467,7 @@ type hashLookup func(hash string) []curatedRef
 // HOLDER of this torrent's identity (holdersOf: the KEY's occurrences and
 // those sharing only a HASH it carries): best-wins on the
 // download-volume-factor marker, the category union, and the tvdb id vote it
-// returns for the caller to collapse once every holder has been seen. A
-// vetoer only takes the id away (tvdbVote.veto).
+// returns for the caller to collapse once every holder has been seen.
 func foldHolders(it *journalItem, id *itemIdentity, infoFor EntryInfoFunc) tvdbVote {
 	var vote tvdbVote
 	for _, ref := range id.holders {
@@ -495,9 +477,6 @@ func foldHolders(it *journalItem, id *itemIdentity, infoFor EntryInfoFunc) tvdbV
 		info := infoFor(ref.entry.AniListID)
 		vote.add(info.TvdbID)
 		foldHolderCategories(it, &info)
-	}
-	for _, ref := range id.vetoers {
-		vote.veto(infoFor(ref.entry.AniListID).TvdbID)
 	}
 	// The union above appends in catalogue order, which is the one input
 	// renderJournalItem's sort exists to neutralize: without a canonical order a
@@ -548,51 +527,20 @@ func foldHolderCategories(it *journalItem, info *EntryInfo) {
 	}
 }
 
-// itemIdentity is a journal item's identity at one pass: its key, the
-// distinct valid info hashes its key's current occurrences carry, and its
-// proof hash. holders are the key's occurrences and every other occurrence
-// carrying one of hashes (holdersOf), the evidence every fold reads; vetoers
-// are the occurrences that carry the proof hash alone, which may only take
-// away (a tvdb id, a twin, an edit), so the proof hash never makes the feed
-// say more.
+// itemIdentity is a journal item's identity at one pass: the distinct valid
+// info hashes its key's current occurrences carry, and its holders, the key's
+// occurrences and every other occurrence carrying one of those hashes
+// (holdersOf), the evidence every fold reads.
 type itemIdentity struct {
 	hashes  []string
-	proof   string
 	holders []curatedRef
-	vetoers []curatedRef
 }
 
 // identityOf is the identity of the item for key whose current occurrences
-// are refs; stored is the carried item, nil for a new release.
-func identityOf(key string, refs []curatedRef, stored *journalItem, hashRefs hashLookup) itemIdentity {
-	var prior string
-	if stored != nil {
-		prior = stored.Proof
-	}
-	id := itemIdentity{hashes: currentHashes(refs), proof: proofOf(prior, refs)}
-	id.holders = holdersOf(key, refs, id.hashes, hashRefs)
-	if hashRefs != nil && id.proof != "" && !slices.Contains(id.hashes, id.proof) {
-		id.vetoers = hashRefs(id.proof)
-	}
-	return id
-}
-
-// everyHolder is the holders, then the vetoers: the twin vote's electorate,
-// whose vote serves a twin only when every one of them names it.
-func (id *itemIdentity) everyHolder() []curatedRef {
-	if len(id.vetoers) == 0 {
-		return id.holders
-	}
-	return append(slices.Clone(id.holders), id.vetoers...)
-}
-
-// payloads is how many info hashes the identity is known by: two or more
-// name two payloads.
-func (id *itemIdentity) payloads() int {
-	if id.proof != "" && !slices.Contains(id.hashes, id.proof) {
-		return len(id.hashes) + 1
-	}
-	return len(id.hashes)
+// are refs.
+func identityOf(key string, refs []curatedRef, hashRefs hashLookup) itemIdentity {
+	hashes := currentHashes(refs)
+	return itemIdentity{hashes: hashes, holders: holdersOf(key, refs, hashes, hashRefs)}
 }
 
 // currentHashes is the sorted distinct valid info hashes refs carry.
@@ -605,20 +553,6 @@ func currentHashes(refs []curatedRef) []string {
 	}
 	slices.Sort(hashes)
 	return hashes
-}
-
-// proofOf is the proof hash of a key whose current occurrences are refs and
-// whose item stored prior: the one valid hash refs carry, none when they
-// carry two different ones, and prior when they carry none (SeaDex redacted
-// or withdrew the hash, or the key left the curation set).
-func proofOf(prior string, refs []curatedRef) string {
-	switch hashes := currentHashes(refs); len(hashes) {
-	case 0:
-		return prior
-	case 1:
-		return hashes[0]
-	}
-	return ""
 }
 
 // holdersOf returns the holders of one journal identity a pass holds: the
@@ -719,44 +653,9 @@ func (p *journalPass) carryItem(it *journalItem, scope string) (journalItem, boo
 	}
 	kept, keptOK := p.carryStoredItem(it)
 	if keptOK {
-		p.decuratedVotes(&kept)
 		p.js.storedDecurated++
 	}
 	return kept, keptOK
-}
-
-// decuratedVotes applies to a de-curated item the votes of the live
-// occurrences that carry its proof hash under other keys (the same bytes):
-// two different positive tvdb ids remove its id, and a twin vote that does
-// not settle on its stored twin removes the twin. A vote only removes, and
-// what it removed is stored, so it stays removed to the item's age-out. Its
-// edit is judged with its census (journalPass.census, titleAudit.title).
-func (p *journalPass) decuratedVotes(it *journalItem) {
-	holders := p.ev.proofHolders(it.Proof)
-	if len(holders) == 0 {
-		return
-	}
-	var vote tvdbVote
-	vote.add(it.TvdbID)
-	for _, ref := range holders {
-		vote.add(p.infoFor(ref.entry.AniListID).TvdbID)
-	}
-	if vote.conflict {
-		// The id is also the series applyStoredOrder checks: an item withheld
-		// for a non-aired order could not be checked again without it, so it
-		// stays withheld to its age-out.
-		if it.NonAired {
-			it.TitlePolicy = 0
-		}
-		it.TvdbID = 0
-	}
-	if it.SonarrTitle == "" {
-		return
-	}
-	switch name, o := twinVote(p.check, holders, p.infoFor).settle(); {
-	case o == titleRefused, o == titleOK && name != it.SonarrTitle:
-		it.setTwin("")
-	}
 }
 
 // prepareCarriedItem applies carryItem's clock-correction and expiry phase,
@@ -806,30 +705,50 @@ func rebaseFutureFeed(feed []journalItem, now time.Time) int {
 
 // carryStoredItem applies carryItem's DE-CURATED carry: an item whose torrent
 // has left the curation set keeps its stored render, subject to the
-// GUID-identity gate, with its order visibility derived (applyStoredOrder).
+// GUID-identity gate (storedIdentityHolds) and to applyStoredOrder.
 func (p *journalPass) carryStoredItem(it *journalItem) (journalItem, bool) {
-	// This arm has no fresh render to self-heal from, so it enforces the GUID-to-Key
-	// invariant: reload derives the served download link from the stored GUID, and a
-	// cross-key one would fetch another torrent for the item's whole journal window.
-	if !journalIdentityMatches(it) {
-		p.w.log.Debug("indexer journal item refused: stored GUID no longer proves its journal identity",
-			"key", it.Key, "cause", "guid-identity")
+	if !p.storedIdentityHolds(it) {
+		return journalItem{}, false
+	}
+	return p.applyStoredOrder(it)
+}
+
+// storedIdentityHolds is the GUID-to-Key gate of an arm with no fresh render
+// to self-heal from: reload derives the served download link from the stored
+// GUID, and a cross-key one would fetch another torrent for the item's whole
+// journal window. It counts a refused item dropped.
+func (p *journalPass) storedIdentityHolds(it *journalItem) bool {
+	if journalIdentityMatches(it) {
+		return true
+	}
+	p.w.log.Debug("indexer journal item refused: stored GUID no longer proves its journal identity",
+		"key", it.Key, "cause", "guid-identity")
+	p.js.dropped++
+	return false
+}
+
+// applyStoredOrder judges a de-curated render under a non-aired order: that of
+// the series the current EntryInfo of the entry whose title it carries names,
+// or that of the series its stored TvdbID names, since the entry's mapping may
+// have moved since the render. Every holder twins identically (titleVote), so
+// that series is the twin's too. The twin goes; so does an item whose title is
+// not a film's by its stored NonFilm or the entry's current KindSeries, since
+// the title may hold a TheTVDB season and cannot be re-rendered. KindUnknown
+// is no such evidence: a film whose typing is gone keeps its title.
+func (p *journalPass) applyStoredOrder(it *journalItem) (journalItem, bool) {
+	info := p.infoFor(it.AniListID)
+	if !info.NonAiredOrder && !p.nonAired(it.TvdbID) {
+		return *it, true
+	}
+	if it.NonFilm || info.Kind == KindSeries {
+		p.w.log.Debug("indexer journal item refused: its series uses a non-aired episode order and the stored title cannot be re-rendered",
+			"key", it.Key, "cause", "non-aired-order")
 		p.js.dropped++
 		return journalItem{}, false
 	}
 	kept := *it
-	p.applyStoredOrder(&kept)
+	kept.setTwin("")
 	return kept, true
-}
-
-// applyStoredOrder derives a stored render's NonAired this pass: whether
-// Sonarr numbers in a non-aired order the series the current EntryInfo of the
-// entry whose title it carries names, or the series its stored TvdbID names,
-// since the entry's mapping may have moved since the render. Every holder
-// twins identically (titleVote), so that series is the twin's too. The render
-// stays whole, so the item is served again once the series is in aired order.
-func (p *journalPass) applyStoredOrder(it *journalItem) {
-	it.NonAired = p.infoFor(it.AniListID).NonAiredOrder || p.nonAired(it.TvdbID)
 }
 
 // refreshCarriedItem applies carryItem's still-curated carry policy: this
@@ -846,19 +765,19 @@ func (p *journalPass) refreshCarriedItem(it *journalItem, refs []curatedRef) (jo
 }
 
 // withholdUnrenderable keeps a still-curated item no current occurrence
-// renders, subject to carryStoredItem's gates, rather than dropping it, since
-// the never-pruned publication log makes a drop permanent. It is withheld from
-// the wire: its stored title, twin, tvdb id and marker rest on evidence this
-// pass does not hold. A render that approves it serves it again. outcome is
-// the render's: a held item is counted only in journal_withheld
-// (withheldItems), the others in storedUnrenderable too.
+// renders, subject only to the GUID gate (storedIdentityHolds), rather than
+// dropping it, since the never-pruned publication log makes a drop permanent.
+// It is withheld from the wire: its stored title, twin, tvdb id and marker
+// rest on evidence this pass does not hold, so no order rule applies to it
+// (applyStoredOrder's drop would lose it for good). A render that approves it
+// serves it again. outcome is the render's: a held item is counted only in
+// journal_withheld (withheldItems), the others in storedUnrenderable too.
 func (p *journalPass) withholdUnrenderable(it *journalItem, outcome renderOutcome) (journalItem, bool) {
-	kept, keptOK := p.carryStoredItem(it)
-	if !keptOK {
-		return kept, false
+	if !p.storedIdentityHolds(it) {
+		return journalItem{}, false
 	}
+	kept := *it
 	kept.TitlePolicy = 0
-	kept.Proof = proofOf(it.Proof, p.ev.cur[it.Key])
 	switch outcome {
 	case renderHeld:
 		p.w.log.Debug("indexer journal item withheld: no title for it reads as built",
@@ -908,101 +827,48 @@ func (p *journalPass) carryJournal(prevFeed []journalItem, scope string) []journ
 	return kept
 }
 
-// census is the pass's evidence (packCensus) for each journal item in feeds:
-// a curated item is judged on its whole identity (identityOf), and a
-// de-curated one on the live occurrences that carry its proof hash, which
-// may only remove its edit (packCensus.removalOnly).
+// census is the pass's evidence (packCensus) for each journal item in feeds
+// whose key it holds: every curated item is judged on its whole identity
+// (identityOf), and a de-curated one keeps its title.
 func (p *journalPass) census(feeds ...[]journalItem) map[string]packCensus {
 	census := make(map[string]packCensus)
 	for _, feed := range feeds {
 		for i := range feed {
-			it := &feed[i]
-			if refs := p.ev.cur[it.Key]; len(refs) > 0 {
-				id := identityOf(it.Key, refs, it, p.ev.hashRefs)
-				census[it.Key] = censusOf(&id, p.infoFor)
+			refs := p.ev.cur[feed[i].Key]
+			if len(refs) == 0 {
 				continue
 			}
-			if holders := p.ev.proofHolders(it.Proof); len(holders) > 0 {
-				c := censusOf(&itemIdentity{proof: it.Proof, holders: holders}, p.infoFor)
-				c.removalOnly = true
-				census[it.Key] = c
-			}
+			id := identityOf(feed[i].Key, refs, p.ev.hashRefs)
+			census[feed[i].Key] = censusOf(&id, p.infoFor)
 		}
 	}
 	return census
 }
 
-// growJournal adds the newly published releases to the per-scope journals.
-// Novelty is decided per identity, a key with the publication signals of all
-// its current occurrences (publicationIdentities), in two phases, so neither
-// the catalogue's order nor which key an alias appears under decides how
-// many items one payload gets: every already-published identity records its
-// aliases first (recordAliases), then the other keys are judged in sorted
-// order (journalIfNew).
+// growJournal adds the newly published torrents to the per-scope journals.
 func (p *journalPass) growJournal(entries []seadex.Entry) (nyaa, ab []journalItem) {
-	ids := publicationIdentities(p.ev.cur)
-	keys := slices.Sorted(maps.Keys(ids))
-	aliased := p.recordAliases(keys, ids)
-	for _, key := range keys {
-		if aliased[key] {
-			continue
-		}
-		it, ok := p.journalIfNew(key, ids[key])
-		if !ok {
-			continue
-		}
-		it.FirstSeen, it.PubDate = p.now, p.now
-		p.js.added++
-		if scopeOfKey(key) == upstreamAB {
-			ab = append(ab, it)
-		} else {
-			nyaa = append(nyaa, it)
+	for i := range entries {
+		for j := range entries[i].Torrents {
+			it, scope, ok := p.journalIfNew(&entries[i].Torrents[j])
+			if !ok {
+				continue
+			}
+			it.FirstSeen, it.PubDate = p.now, p.now
+			p.js.added++
+			if scope == upstreamAB {
+				ab = append(ab, it)
+			} else {
+				nyaa = append(nyaa, it)
+			}
 		}
 	}
-	p.countKeyless(entries, ids)
+	p.countKeyless(entries)
 	return nyaa, ab
 }
 
-// publicationIdentities is each journal key's publication signals: its key
-// and the scope-namespaced valid info hash of each of its occurrences
-// (publicationSignals).
-func publicationIdentities(cur map[string][]curatedRef) map[string][]string {
-	ids := make(map[string][]string, len(cur))
-	for key, refs := range cur {
-		sig := []string{key}
-		for _, ref := range refs {
-			for _, s := range publicationSignals(trackerScope(ref.torrent.Tracker), ref.torrent) {
-				if !slices.Contains(sig, s) {
-					sig = append(sig, s)
-				}
-			}
-		}
-		ids[key] = sig
-	}
-	return ids
-}
-
-// recordAliases is growJournal's first phase: each key whose identity shares
-// a signal with the publication log, the previous passes' or one this phase
-// recorded, is already published, and records every signal of its identity,
-// until no key is left that shares one. It returns those keys.
-func (p *journalPass) recordAliases(keys []string, ids map[string][]string) map[string]bool {
-	aliased := make(map[string]bool)
-	for grew := true; grew; {
-		grew = false
-		for _, key := range keys {
-			if !aliased[key] && p.alreadyPublished(ids[key]) {
-				aliased[key], grew = true, true
-				p.record(ids[key])
-			}
-		}
-	}
-	return aliased
-}
-
-// alreadyPublished reports whether any of an identity's signals is already
-// in the publication log - either from a previous pass or from earlier in
-// THIS one, so two keys naming the same payload cannot both journal it.
+// alreadyPublished reports whether any of a torrent's identity signals is
+// already in the publication log - either from a previous pass or from earlier
+// in THIS one, so two ENTRIES naming the same release cannot both journal it.
 func (p *journalPass) alreadyPublished(ids []string) bool {
 	for _, id := range ids {
 		if p.published[id] || p.publish[id] {
@@ -1012,7 +878,7 @@ func (p *journalPass) alreadyPublished(ids []string) bool {
 	return false
 }
 
-// record appends an identity's signals to this pass's publication set.
+// record appends a torrent's identity signals to this pass's publication set.
 // APPEND is the log's only rule: nothing here ever removes an entry, because you
 // cannot un-serve something.
 func (p *journalPass) record(ids []string) {
@@ -1021,50 +887,79 @@ func (p *journalPass) record(ids []string) {
 	}
 }
 
-// journalIfNew is growJournal's second phase for one key not yet published,
-// whose identity is ids: it materializes the key's journal item when the
-// release is genuinely new and servable. It is the ONE site that decides what
-// enters the publication log for a new key, and every arm below says which of
-// the three things it is doing: publishing, baselining a disabled scope, or
-// recording nothing at all.
-func (p *journalPass) journalIfNew(key string, ids []string) (journalItem, bool) {
-	if p.alreadyPublished(ids) {
-		// An identity this phase published shares a signal: not new. Recording
-		// every signal is an APPEND like any other, and makes the next pass's
-		// first phase find this key by its own.
-		p.record(ids)
-		return journalItem{}, false
+// journalIfNew applies growJournal's novelty test to one torrent and
+// materializes its journal item when it is genuinely new and servable. It is
+// the ONE site that decides what enters the publication log, and every arm below
+// says which of the three things it is doing: publishing, baselining a
+// disabled scope, or recording nothing at all.
+func (p *journalPass) journalIfNew(t *seadex.Torrent) (it journalItem, scope string, ok bool) {
+	scope = trackerScope(t.Tracker)
+	key := journalKey(t)
+	if key == "" {
+		// No journal key: a tail tracker trackerKey refuses (AnimeTosho), or an
+		// upstream DATA defect on a supported one (a URL failing the ownership gate,
+		// an AnimeBytes record whose hash SeaDex redacts). countKeyless counts it.
+		return journalItem{}, "", false
 	}
-	if !p.w.enablement.enabled(scopeOfKey(key)) {
+	ids := publicationSignals(scope, t)
+	if p.alreadyPublished(ids) {
+		// Already served, so not new. Re-record every signal: a record that has
+		// since gained a second identity form (an info hash SeaDex used to
+		// redact) must be matched by either one next pass, and adding a signal
+		// to an existing record is an APPEND like any other.
+		p.record(ids)
+		return journalItem{}, "", false
+	}
+	if !p.w.enablement.enabled(scope) {
 		// BASELINING a disabled scope, not recording a refusal: this write is
 		// the one that keeps re-enabling a tracker from re-broadcasting its
 		// whole catalogue. The README's off switch: nothing is persisted for
 		// the release itself.
 		p.record(ids)
-		return journalItem{}, false
+		return journalItem{}, "", false
 	}
-	it, ok := p.newJournalItem(key)
+	if !p.countOnce(key) {
+		// Every occurrence of the key rendered together on its first listing,
+		// and that render failed.
+		return journalItem{}, "", false
+	}
+	it, ok = p.newJournalItem(key)
 	if !ok {
 		// Not publishable this pass, for the reason newJournalItem counted.
 		// Nothing is recorded, so a later pass that renders it publishes it then.
-		return journalItem{}, false
+		return journalItem{}, "", false
 	}
 	p.record(ids)
-	return it, true
+	return it, scope, true
+}
+
+// countOnce reports whether key is new to this pass's renders, and
+// remembers it.
+func (p *journalPass) countOnce(key string) bool {
+	if p.counted[key] {
+		return false
+	}
+	if p.counted == nil {
+		p.counted = make(map[string]bool)
+	}
+	p.counted[key] = true
+	return true
 }
 
 // countKeyless counts on the pass line, as unresolvable, each release of an
 // enabled scope that no torrent with a journal key stands for (a tail tracker
 // trackerKey refuses, such as AnimeTosho, or an upstream DATA defect on a
 // supported one: a URL failing the ownership gate). A keyless torrent whose
-// hash a key's identity or the publication log holds is that release, so it
-// is not counted again; the others count once per URL, or each on its own
-// when it has no URL.
-func (p *journalPass) countKeyless(entries []seadex.Entry, ids map[string][]string) {
+// hash a keyed occurrence of this pass or the publication log holds is that
+// release, so it is not counted again; the others count once per URL, or each
+// on its own when it has no URL.
+func (p *journalPass) countKeyless(entries []seadex.Entry) {
 	keyed := make(map[string]bool)
-	for _, sig := range ids {
-		for _, s := range sig {
-			keyed[s] = true
+	for _, refs := range p.ev.cur {
+		for _, ref := range refs {
+			for _, s := range publicationSignals(trackerScope(ref.torrent.Tracker), ref.torrent) {
+				keyed[s] = true
+			}
 		}
 	}
 	counted := make(map[string]bool)
@@ -1079,7 +974,7 @@ func (p *journalPass) countKeyless(entries []seadex.Entry, ids map[string][]stri
 }
 
 // keylessRelease reports whether t is a release of an enabled scope with no
-// journal key that neither a keyed identity of this pass (keyed) nor the
+// journal key that neither a keyed occurrence of this pass (keyed) nor the
 // publication log stands for.
 func (p *journalPass) keylessRelease(t *seadex.Torrent, keyed map[string]bool) bool {
 	scope := trackerScope(t.Tracker)
@@ -1130,7 +1025,7 @@ func applyTitles(items []journalItem, titles map[string]string, audit titleAudit
 		if raw == "" || items[i].TitlePolicy != titlePolicyVersion {
 			continue
 		}
-		if title, judged := audit.title(&items[i], raw); judged {
+		if title, judged := audit.served(items[i].Key, raw); judged {
 			items[i].Title = title
 		}
 	}
@@ -1182,9 +1077,6 @@ type holderWord struct {
 	seasonKnown bool
 	// twoSeasons: its files name two real seasons (packSeason).
 	twoSeasons bool
-	// vetoOnly: the holder carries only the item's proof hash
-	// (itemIdentity.vetoers), so it can veto an edit but never be its basis.
-	vetoOnly bool
 	// nonAired: Sonarr numbers the holder's entry's series in a non-aired
 	// order (EntryInfo.NonAiredOrder).
 	nonAired bool
@@ -1213,9 +1105,6 @@ func (f *fileFacts) statesOtherSeason(season int) bool {
 type packCensus struct {
 	holders []holderWord
 	hashes  int
-	// removalOnly: the item left the curation set, and its holders carry
-	// its proof hash; they may only take its stored edit away (removal).
-	removalOnly bool
 }
 
 // twoPayloads reports whether the item's identity names two payloads, which
@@ -1248,40 +1137,15 @@ func (c *packCensus) vetoes(b *titleBasis) bool {
 }
 
 // basis is the basis an edit of a title read as p would rest on: the files of
-// the first holder that states facts and may be a basis, p's season, and
-// whether a holder's series is in a non-aired order.
+// the first holder that states facts, p's season, and whether a holder's
+// series is in a non-aired order.
 func (c *packCensus) basis(p *lineRead) titleBasis {
 	b := titleBasis{Season: p.season, Seasoned: p.kind != placeAbsolute}
-	b.Files = c.baseFiles()
+	if i := slices.IndexFunc(c.holders, func(h holderWord) bool { return h.files.Grade != packEvidenceUnknown }); i >= 0 {
+		b.Files = c.holders[i].files
+	}
 	b.NonAired = slices.ContainsFunc(c.holders, func(h holderWord) bool { return h.nonAired })
 	return b
-}
-
-// baseFiles is the files of the first holder that states facts and is not
-// a vetoer.
-func (c *packCensus) baseFiles() fileFacts {
-	if i := slices.IndexFunc(c.holders, func(h holderWord) bool { return !h.vetoOnly && h.files.Grade != packEvidenceUnknown }); i >= 0 {
-		return c.holders[i].files
-	}
-	return fileFacts{}
-}
-
-// readFreeVeto reports whether the holders' files contradict each other,
-// which vetoes every edit whatever the title reads.
-func (c *packCensus) readFreeVeto() bool {
-	return c.vetoes(&titleBasis{Files: c.baseFiles()})
-}
-
-// removal is a de-curated item's answer, title and judged being judge's for
-// its raw title: its stored title current is kept unless the holders
-// contradict it, which serves raw: a judged title other than current, or,
-// when nothing was judged, holders whose files contradict each other. It
-// never serves an edit current does not hold.
-func (c *packCensus) removal(current, raw, title string, judged bool) (string, bool) {
-	if current != raw && (judged && title != current || !judged && c.readFreeVeto()) {
-		return raw, true
-	}
-	return "", false
 }
 
 // readDecides reports whether a harvested title's reading can change what
@@ -1307,16 +1171,6 @@ type titleAudit struct {
 	census map[string]packCensus
 	check  *titleCheck
 	report func(key string, titlePack, filesPack, corrected bool)
-}
-
-// title is the answer for it's harvested title raw: served's, and for a
-// de-curated item removal's.
-func (a titleAudit) title(it *journalItem, raw string) (string, bool) {
-	title, judged := a.served(it.Key, raw)
-	if c := a.census[it.Key]; c.removalOnly {
-		return c.removal(it.Title, raw, title, judged)
-	}
-	return title, judged
 }
 
 // served is judge's answer for the harvested title raw of the item at key,
@@ -1355,8 +1209,7 @@ func (a titleAudit) judge(key, raw string, r *titleRead, c *packCensus) (string,
 			}
 		}
 	}
-	// A de-curated item serves no correction this pass makes (removal).
-	a.disagreement(key, r, &p, plain, c, corrected && !c.removalOnly)
+	a.disagreement(key, r, &p, plain, c, corrected)
 	return title, true
 }
 
@@ -1432,18 +1285,12 @@ func (a titleAudit) warn(key string, titlePack, filesPack, corrected bool) {
 }
 
 // censusOf reads the evidence (packCensus) of one journal item's identity:
-// its holders' words, then its vetoers', and the count of hashes it is known
-// by, so the audit can tell what a harvested title claims from what the
-// release ships.
+// its holders' words and the count of hashes it is known by, so the audit
+// can tell what a harvested title claims from what the release ships.
 func censusOf(id *itemIdentity, infoFor EntryInfoFunc) packCensus {
-	c := packCensus{holders: make([]holderWord, 0, len(id.holders)+len(id.vetoers)), hashes: id.payloads()}
+	c := packCensus{holders: make([]holderWord, 0, len(id.holders)), hashes: len(id.hashes)}
 	for _, ref := range id.holders {
 		c.holders = append(c.holders, holderWordOf(ref, infoFor))
-	}
-	for _, ref := range id.vetoers {
-		h := holderWordOf(ref, infoFor)
-		h.vetoOnly = true
-		c.holders = append(c.holders, h)
 	}
 	return c
 }

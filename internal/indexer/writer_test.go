@@ -979,7 +979,7 @@ func TestValidPersistedItemAcceptsMaxFieldLength(t *testing.T) {
 // collectWarnedIdentities across MORE than one hop: A (Broken, nyaa:1+H1) links B
 // (nyaa:2+H1) by hash, and B links C (a nyaa:2 occurrence carrying H2) by key, so
 // H2 is only reachable through B, and the entries are ordered so C is scanned
-// before B. A previously journaled item whose proof hash is H2 must be
+// before B. A previously journaled item whose stored info hash is H2 must be
 // retracted through ws.ids; a single-hop regression (a traversal that stops
 // expanding after the directly warned nodes) leaves it serving warned bytes on RSS
 // while every existing warned-exclusion test still passes.
@@ -992,7 +992,7 @@ func TestRebuildWarnedIdentityPropagatesTransitively(t *testing.T) {
 		Owners:    owns(),
 		Published: map[string]bool{"nyaa:9": true, h2: true},
 		NyaaFeed: []journalItem{
-			{Title: "Show - S01 (1080p) [G]", GUID: "https://nyaa.si/view/9", InfoHash: h2, Proof: h2, PubDate: now, Key: "nyaa:9", AniListID: 5, FirstSeen: now},
+			{Title: "Show - S01 (1080p) [G]", GUID: "https://nyaa.si/view/9", InfoHash: h2, PubDate: now, Key: "nyaa:9", AniListID: 5, FirstSeen: now},
 		},
 	})
 	mkv := []seadex.File{{Length: 1, Name: "Show - S01E01 (1080p) [G].mkv"}}
@@ -1008,7 +1008,7 @@ func TestRebuildWarnedIdentityPropagatesTransitively(t *testing.T) {
 	}
 	snap := readSnapshotFile(t, path)
 	if len(snap.NyaaFeed) != 0 {
-		t.Errorf("nyaa feed = %+v, want empty (the carried nyaa:9 item's proof hash is %s, warned only through the key-then-hash chain)", snap.NyaaFeed, h2)
+		t.Errorf("nyaa feed = %+v, want empty (the carried nyaa:9 item stores hash %s, warned only through the key-then-hash chain)", snap.NyaaFeed, h2)
 	}
 	if _, ok := byHashOf(&snap)[h2]; ok {
 		t.Error("curation set marks the transitively warned hash (searches would serve it)")
@@ -1050,7 +1050,7 @@ func TestRebuildBaselinesOversizedSeenLedgerKey(t *testing.T) {
 
 // TestRebuildCanonicalizesStoredHashBeforeWarningRetraction pins that the
 // shared snapshot decode canonicalizes persisted identity fields BEFORE the
-// writer compares them: a carried item whose at-rest proof hash is uppercase
+// writer compares them: a carried item whose at-rest InfoHash is uppercase
 // must still match the current catalogue's canonical warned hash, so a
 // curator-warned release (Broken) cannot keep riding the RSS journal under a
 // stale tracker key while search suppresses it.
@@ -1062,7 +1062,7 @@ func TestRebuildCanonicalizesStoredHashBeforeWarningRetraction(t *testing.T) {
 		Owners:    owns(keyed("nyaa:99", true)),
 		Published: map[string]bool{"nyaa:99": true},
 		NyaaFeed: []journalItem{{
-			Title: "Show - S01 (1080p) [W]", GUID: "https://nyaa.si/view/99", InfoHash: strings.ToUpper(hash), Proof: strings.ToUpper(hash), PubDate: now,
+			Title: "Show - S01 (1080p) [W]", GUID: "https://nyaa.si/view/99", InfoHash: strings.ToUpper(hash), PubDate: now,
 			Key:       "nyaa:99",
 			AniListID: 8,
 			FirstSeen: now,
@@ -1101,7 +1101,6 @@ func TestValidPersistedItemRejectsOversizedFields(t *testing.T) {
 		"sonarr twin title":      {item: item{Title: "x", SonarrTitle: over}},
 		"sonarr twin guid":       {item: item{Title: "x", SonarrGUID: over}},
 		"journal key":            {item: item{Title: "x"}, Key: over},
-		"proof hash":             {item: item{Title: "x"}, Proof: over},
 	}
 	for name, it := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -1621,7 +1620,7 @@ func TestSplitCurationWarnedLeavesInputUnmutated(t *testing.T) {
 		{Tracker: "Nyaa", URL: "https://nyaa.si/view/41", IsBest: true, Tags: []string{"Broken"}, Files: mkv},
 		{Tracker: "Nyaa", URL: "https://nyaa.si/view/42", IsBest: true, Files: mkv},
 	}}}
-	kept, ws := splitCurationWarned(entries, feedExcludesWarnings(), nil)
+	kept, ws := splitCurationWarned(entries, feedExcludesWarnings())
 	if len(entries[0].Torrents) != 2 || entries[0].Torrents[0].URL != "https://nyaa.si/view/41" {
 		t.Errorf("splitCurationWarned mutated the shared input: %+v", entries[0].Torrents)
 	}
@@ -1885,7 +1884,7 @@ func TestCollectWarnedIdentitiesClosesReverseOrderedChain(t *testing.T) {
 		entries = append(entries, seadex.Entry{AniListID: i + 1, Torrents: torrents})
 	}
 
-	keys, all := collectWarnedIdentities(entries, feedExcludesWarnings(), nil)
+	keys, all := collectWarnedIdentities(entries, feedExcludesWarnings())
 	for i := range links {
 		key := "nyaa:" + strconv.Itoa(i)
 		if _, warned := keys[key]; !warned {

@@ -297,8 +297,8 @@ type readBudget struct {
 // and checked on regexp2's clock, which ticks about every 100 ms.
 const titleReadWorstCase = 2 * (250 + 100) * time.Millisecond
 
-// The read budgets of the units of work (POLICY 6's first cuts, to measure on
-// the published reader): one search reply, and each of a pass's ownership and
+// The read budgets of the units of work, first cuts to measure on the
+// published reader: one search reply, and each of a pass's ownership and
 // journal.
 var (
 	searchReadBudget = readBudget{reads: 256, within: time.Second}

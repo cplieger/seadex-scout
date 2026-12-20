@@ -47,25 +47,14 @@ type passEvidence struct {
 	kept   []seadex.Entry
 }
 
-// newEvidence builds the evidence for one pass over entries and the carried
-// journals. The warned closure spans every entry because warning identity is
-// transitive across occurrences: SeaDex lists one release on two trackers with
-// a shared info hash and the `broken` tag on one occurrence only, and
-// filtering each torrent alone would journal the untagged twin and record its
-// identity in the never-pruned publication log, after which it can never be
-// re-admitted. It also spans each carried item's proof hash as this pass's
-// listings leave it (proofOf), so RSS and search retract one identity.
-func newEvidence(entries []seadex.Entry, tags tagfilter.Filter, carried ...[]journalItem) *passEvidence {
-	listed := indexCurated(entries)
-	proofs := make(map[string]string)
-	for _, feed := range carried {
-		for i := range feed {
-			if proof := proofOf(feed[i].Proof, listed[feed[i].Key]); proof != "" {
-				proofs[feed[i].Key] = proof
-			}
-		}
-	}
-	kept, warned := splitCurationWarned(entries, tags, proofs)
+// newEvidence builds the evidence for one pass over entries. The warned closure
+// spans every entry because warning identity is transitive across occurrences:
+// SeaDex lists one release on two trackers with a shared info hash and the
+// `broken` tag on one occurrence only, and filtering each torrent alone would
+// journal the untagged twin and record its identity in the never-pruned
+// publication log, after which it can never be re-admitted.
+func newEvidence(entries []seadex.Entry, tags tagfilter.Filter) *passEvidence {
+	kept, warned := splitCurationWarned(entries, tags)
 	// The by-hash index is built over the SAME kept set as the key-grouped one,
 	// so the RSS folds and the search projection see one owner set per identity.
 	return &passEvidence{kept: kept, cur: indexCurated(kept), byHash: indexCuratedByHash(kept), warned: warned}
@@ -74,15 +63,6 @@ func newEvidence(entries []seadex.Entry, tags tagfilter.Filter, carried ...[]jou
 // hashRefs returns the occurrences carrying one bare info hash: the second
 // identity signal, the half a key-grouped index cannot see.
 func (e *passEvidence) hashRefs(hash string) []curatedRef { return e.byHash[hash] }
-
-// proofHolders returns the occurrences carrying proof, a journal item's proof
-// hash; none for an item with no proof hash.
-func (e *passEvidence) proofHolders(proof string) []curatedRef {
-	if proof == "" {
-		return nil
-	}
-	return e.byHash[proof]
-}
 
 // ownershipMemo is the ownership's memo between passes: each listing's
 // planned candidates and the checks a pass finished on them, by the
@@ -353,7 +333,7 @@ func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedI
 		return err
 	}
 
-	ev := newEvidence(entries, w.tags, prev.nyaaFeed, prev.abFeed)
+	ev := newEvidence(entries, w.tags)
 	// The ownership and the journal read under budgets of their own, so cold
 	// ownership work never spends the journal's reads or its time.
 	owned := newTitleCheck(ctx, w.reads)

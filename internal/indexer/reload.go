@@ -628,9 +628,9 @@ func reportUnsupportedVersion(log *slog.Logger, path string, snap *snapshot) {
 }
 
 // normalizeSnapshotItems re-canonicalizes a loaded snapshot's stored fields:
-// the info hash and the proof hash (validInfoHash), the marker (validMarker)
-// and the category ids (validCategories filters them, keeping order and
-// repeats); a twin whose pair is not linked is cleared (twinDerived).
+// the info hash (validInfoHash), the marker (validMarker) and the category
+// ids (validCategories filters them, keeping order and repeats); a twin whose
+// pair is not linked is cleared (twinDerived).
 func normalizeSnapshotItems(feed []journalItem) {
 	for i := range feed {
 		if !feed[i].twinDerived() {
@@ -639,7 +639,6 @@ func normalizeSnapshotItems(feed []journalItem) {
 		feed[i].InfoHash = validInfoHash(feed[i].InfoHash)
 		feed[i].DownloadVolumeFactor = validMarker(feed[i].DownloadVolumeFactor)
 		feed[i].Categories = validCategories(feed[i].Categories)
-		feed[i].Proof = validInfoHash(feed[i].Proof)
 	}
 }
 
@@ -719,41 +718,27 @@ func (c *snapshotCache) rebuildABDownloadURLs(feed []journalItem) []journalItem 
 	return out
 }
 
-// approvedItems is the part of a persisted journal the reader serves, on a
-// file load and on an in-process publish alike: the items servable admits,
-// each without its twin when its series is in a non-aired order
-// (journalItem.NonAired). The writer keeps the rest for their GUID and
-// FirstSeen until a render approves them again or the order is aired again.
-// It never writes into feed, which may be the writer's own (publish).
+// approvedItems is the part of a persisted journal the reader serves: the items
+// stamped with the current title policy (journalItem.TitlePolicy). The writer
+// keeps the rest for their GUID and FirstSeen until a render approves them
+// again. It never writes into feed, which may be the writer's own (publish).
 func approvedItems(feed []journalItem) []journalItem {
 	out := feed[:0:0]
 	for i := range feed {
-		if !servable(&feed[i]) {
-			continue
-		}
-		out = append(out, feed[i])
-		if feed[i].NonAired {
-			out[len(out)-1].setTwin("")
+		if feed[i].TitlePolicy == titlePolicyVersion {
+			out = append(out, feed[i])
 		}
 	}
 	return out
 }
 
-// servable reports whether the reader serves it: stamped with the current
-// title policy (journalItem.TitlePolicy), and not a series render whose
-// series is in a non-aired order, whose title may hold another order's
-// numbers. A film's title holds none.
-func servable(it *journalItem) bool {
-	return it.TitlePolicy == titlePolicyVersion && (!it.NonAired || !it.NonFilm)
-}
-
 // withheldItems counts the items of the feeds the reader does not serve
-// (servable), for the pass line.
+// (approvedItems), for the pass line.
 func withheldItems(feeds ...[]journalItem) int {
 	n := 0
 	for _, feed := range feeds {
 		for i := range feed {
-			if !servable(&feed[i]) {
+			if feed[i].TitlePolicy != titlePolicyVersion {
 				n++
 			}
 		}

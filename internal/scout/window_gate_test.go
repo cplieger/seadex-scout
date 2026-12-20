@@ -39,8 +39,8 @@ func TestTheFeedTakesOnlyAWindowTheClientFoundComplete(t *testing.T) {
 		totals, chunks []int
 		taken          bool
 	}{
-		// Round 2 finding 1: the delivered count equals the probe's, but the
-		// response that delivered it counted one more.
+		// The delivered count equals the probe's, but the response that
+		// delivered it counted one more.
 		"a shortfall the probe's count hides":    {probe: 2, totals: []int{3}, chunks: []int{2}},
 		"one more than the probe, all delivered": {probe: 1, totals: []int{2}, chunks: []int{2}, taken: true},
 		"two chunks, the last one counted":       {probe: page - 1, totals: []int{page + 1, 1}, chunks: []int{page, 1}, taken: true},

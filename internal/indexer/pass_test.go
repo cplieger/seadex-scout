@@ -178,8 +178,10 @@ func TestPassDropsForeignScopedCarriedItems(t *testing.T) {
 
 // TestSnapshotDecodeIgnoresTheEditAndHashesMembers: an earlier build of this
 // line stored an edit's basis on a journal item as "Edit" and its hashes as
-// "Hashes". This build decodes such an item with both members ignored and
-// serves it as stored.
+// "Hashes". This build decodes such an item with both members ignored, and
+// serves it as stored because its stamp names the current title policy: the
+// stamp identifies the policy, so an earlier build that stamped this policy
+// is accepted (approvedItems).
 func TestSnapshotDecodeIgnoresTheEditAndHashesMembers(t *testing.T) {
 	doc := `{"version":2,"owners":{},"published":{"nyaa:1":true},` +
 		`"harvested_titles":{"nyaa:1":"Show S02 1080p"},"nyaa_feed":[` +
@@ -192,7 +194,7 @@ func TestSnapshotDecodeIgnoresTheEditAndHashesMembers(t *testing.T) {
 		t.Fatalf("decodeSnapshot: reason %q, err %v; want the snapshot kept", reason, err)
 	}
 	it := journalItemForKey(t, snap.NyaaFeed, "nyaa:1")
-	if it.Title != "Show S02E05 1080p" || len(approvedItems([]journalItem{it})) != 1 || it.Proof != "" {
-		t.Errorf("item = %q, stamp %d, proof %q; want the stored title, served, with no proof hash", it.Title, it.TitlePolicy, it.Proof)
+	if it.Title != "Show S02E05 1080p" || len(approvedItems([]journalItem{it})) != 1 {
+		t.Errorf("item = %q, stamp %d; want the stored title, served", it.Title, it.TitlePolicy)
 	}
 }

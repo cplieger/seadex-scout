@@ -358,6 +358,54 @@ func TestTickWritesWhatAFullPassOverItsCatalogueWrites(t *testing.T) {
 	})
 }
 
+// TestAQuietTickAgesAnItemOutThroughTheRealWriter: a tick whose probe reports
+// an empty window fetches nothing and still runs the quick pass through the
+// real feed writer, so an item past its 14 days in the feed leaves it during
+// a quiet SeaDex stretch, though SeaDex still lists its release. A reconcile
+// every third cycle keeps the held catalogue within the window's reach.
+func TestAQuietTickAgesAnItemOutThroughTheRealWriter(t *testing.T) {
+	startRegexpClock(t)
+	synctest.Test(t, func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "feed.json")
+		writer := indexer.NewFeedWriter(&indexer.FeedWriterConfig{Path: path, NyaaTorznabURL: "http://prowlarr/1/api"}, nil, nil)
+		sea := &fakeSeaDex{entries: seadexFrierenEntry()}
+		s, store := newTickScout(scoutTestLogger(), sea, writer, nil, 3)
+		store.st.Mapping.Records = append(store.st.Mapping.Records, mapping.Record{AniListID: 105, TvdbID: 505, SeasonTvdb: 1})
+		listed := seadex.Entry{AniListID: 105, Torrents: []seadex.Torrent{oneScopeTorrent(305, strings.Repeat("e", 40))}}
+		// Cycle 0, the reconcile, baselines the fresh feed with what SeaDex lists.
+		if !s.Cycle(t.Context()) {
+			t.Fatal("reconcile unhealthy")
+		}
+		time.Sleep(15 * time.Minute)
+		sea.windowEntries = []seadex.Entry{listed}
+		s.Cycle(t.Context())
+		if journaled := readTickFeed(t, path); !slices.Contains(journaled.keys(), "nyaa:305") {
+			t.Fatalf("feed after the window tick = %v, want nyaa:305 journaled (the fixture's premise)", journaled.keys())
+		}
+		sea.entries = append(sea.entries, listed)
+		sea.countFn = func(context.Context, time.Time) (int, error) { return 0, nil }
+		// Cycle 2, a quiet tick on a catalogue the window no longer reaches, then
+		// cycle 3, the reconcile, half an hour before the item's 14 days end.
+		time.Sleep(14*24*time.Hour - 45*time.Minute)
+		s.Cycle(t.Context())
+		s.Cycle(t.Context())
+		if kept := readTickFeed(t, path); !slices.Contains(kept.keys(), "nyaa:305") {
+			t.Fatalf("feed after the reconcile = %v, want nyaa:305 kept within its 14 days (the fixture's premise)", kept.keys())
+		}
+		// Cycle 4, a quiet tick past the 14 days.
+		time.Sleep(time.Hour)
+		if !s.Cycle(t.Context()) {
+			t.Fatal("quiet tick unhealthy")
+		}
+		if _, window := countWindowModes(sea); window != 1 {
+			t.Errorf("window fetches = %d, want 1 (the quiet ticks fetch none)", window)
+		}
+		if after := readTickFeed(t, path); slices.Contains(after.keys(), "nyaa:305") {
+			t.Errorf("feed after the quiet tick = %v, want nyaa:305 aged out", after.keys())
+		}
+	})
+}
+
 // tickFeed is the part of feed.json the equivalence test reads.
 type tickFeed struct {
 	Owners    map[string]any  `json:"owners"`

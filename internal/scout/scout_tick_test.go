@@ -126,7 +126,7 @@ func lastSummaryCounter(t *testing.T, recorder *capture.Recorder, key string) (i
 // only a walk can populate and the notifier's finding set is empty until then;
 // the periodic reconcile is the backstop for what a window structurally cannot
 // see (a deletion, an in-place torrent edit, an outage longer than the window).
-// Counted through the SeaDex seam: a reconcile is exactly one FetchFull, a tick
+// Counted through the SeaDex seam: a reconcile is exactly one FetchEntries, a tick
 // exactly one CountWindow.
 func TestCycleDispatchesReconcileThenTicks(t *testing.T) {
 	logger, recorder := capture.New()

@@ -570,11 +570,11 @@ func TestSearchResultTitle(t *testing.T) {
 	}
 }
 
-// TestAnEditKeepsBothSeriesEndpoints (STORE-DESIGN section 8's open B8 row,
-// AUDIT-20 low 7): an edited title reads as made only when each line's series
-// starts and ends where it did in the original; a series that ends earlier,
-// though still before the token, refuses the edit. The readings are supplied
-// as explicit facts: no recorded title moves the series' end.
+// TestAnEditKeepsBothSeriesEndpoints: an edited title reads as made only when
+// each line's series starts and ends where it did in the original; a series
+// that ends earlier, though still before the token, refuses the edit. The
+// readings are supplied as explicit facts: no recorded title moves the
+// series' end.
 func TestAnEditKeepsBothSeriesEndpoints(t *testing.T) {
 	w := wanted{kind: wantEpisodes, season: 1, first: 5, last: 5}
 	line := lineRead{key: "show", seriesStart: 0, seriesEnd: 6, read: true, kind: placeSeason, season: 1, tokenStart: 7, tokenEnd: 10}
