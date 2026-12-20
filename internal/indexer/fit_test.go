@@ -177,6 +177,15 @@ func TestWantedPlacement(t *testing.T) {
 		{name: "a split episode's folder under a resolved season", t: &seadex.Torrent{Files: []seadex.File{
 			{Name: "Show - S01E05 (1080p) [G]/Part A.mkv"}, {Name: "Show - S01E05 (1080p) [G]/Part B.mkv"},
 		}}, meta: EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}},
+		{name: "one base name in numbered folders under a batch folder", t: &seadex.Torrent{Files: []seadex.File{
+			{Name: "Show S01E01-E12/Show - 01 (1080p)/video.mkv"}, {Name: "Show S01E01-E12/Show - 02 (1080p)/video.mkv"},
+		}}, meta: EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}, want: wanted{kind: wantSeason, season: 1}, ok: true},
+		{name: "restarted numbering on two discs", t: &seadex.Torrent{Files: []seadex.File{
+			{Name: "Disc 1/Show - 01 (1080p)/Episode One.mkv"}, {Name: "Disc 2/Show - 01 (1080p)/Episode Two.mkv"},
+		}}, meta: EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}},
+		{name: "one base name on two discs under a batch folder", t: &seadex.Torrent{Files: []seadex.File{
+			{Name: "Show S01E01-E12/Disc 1/video.mkv"}, {Name: "Show S01E01-E12/Disc 2/video.mkv"},
+		}}, meta: EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}},
 		{name: "a pack with no Sonarr route", t: pack, meta: EntryInfo{Season: 1, SeasonKnown: true}},
 		{name: "an episode with no Sonarr route", t: single("Show - S01E05 [G].mkv")},
 	}

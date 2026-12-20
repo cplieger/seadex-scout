@@ -204,6 +204,15 @@ func feedRouteCases() []feedRouteCase {
 		sonarr: []want{{title: "Blue Box", cats: []int{catAnime}, tvdb: 429934}}, radarr: []want{placeholder},
 		any: []want{{title: "Blue Box", cats: []int{catAnime}, tvdb: 429934}},
 	}, 170942, factsBlueBox, routeTorrent(170942, "Blue Box - 01 (1080p) [GrpA].mkv", "Blue Box - 02 (1080p) [GrpA].mkv"))
+	// The batch folder's token names no file, and the numbered folder below
+	// it that holds one file is that file's: the pack keeps its label.
+	add(feedRouteCase{
+		name:   "tvdb only, numbered folders under a batch folder (170942)",
+		sonarr: []want{{title: "Blue Box S01 1080p [GrpA]", cats: []int{catAnime}, tvdb: 429934}}, radarr: []want{placeholder},
+		any: []want{{title: "Blue Box S01 1080p [GrpA]", cats: []int{catAnime}, tvdb: 429934}},
+	}, 170942, factsBlueBox, routeTorrent(170942,
+		"Blue Box S01E01-E25 (1080p) [GrpA]/Blue Box - 01 (1080p) [GrpA]/video.mkv",
+		"Blue Box S01E01-E25 (1080p) [GrpA]/Blue Box - 02 (1080p) [GrpA]/video.mkv"))
 	add(feedRouteCase{
 		name:   "both, season 0 (9135)",
 		sonarr: []want{sonarrItem(fmaTwin, 85249)}, radarr: []want{film(fmaFilmTitle, 85249)},
@@ -247,6 +256,17 @@ func feedRouteCases() []feedRouteCase {
 		sonarr: []want{placeholder}, radarr: []want{film("Initial D Third Stage (2001) 1080p [GrpA]", 70900)},
 		any: []want{film("Initial D Third Stage (2001) 1080p [GrpA]", 70900)},
 	}, 187, factsInitialD, routeTorrent(187, "Initial D Third Stage (1080p) [GrpA].mkv", "Initial D Third Stage Extras (1080p) [GrpA].mkv"))
+	// A positive-season film's map states no entry count: the making-of in the
+	// episodes' folder owns no episode, so Sonarr gets nothing.
+	initialDRun := factsInitialD
+	initialDRun.twinEpisodes = []int{1, 2}
+	add(feedRouteCase{
+		name:   "both, positive season, a film and its making-of in the episodes' folder (187)",
+		sonarr: []want{placeholder}, radarr: []want{film("Initial D Third Stage (2001) 1080p [GrpA]", 70900)},
+		any: []want{film("Initial D Third Stage (2001) 1080p [GrpA]", 70900)},
+	}, 187, initialDRun, routeTorrent(187,
+		"Initial D Third Stage S03E01-E02 (1080p) [GrpA]/Initial D Third Stage (1080p) [GrpA].mkv",
+		"Initial D Third Stage S03E01-E02 (1080p) [GrpA]/Making Of (1080p) [GrpA].mkv"))
 	// 619's map names no season-1 episode, so Sonarr gets nothing until animap states them.
 	add(feedRouteCase{
 		name:   "both, positive season, ranges only (619)",

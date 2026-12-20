@@ -78,13 +78,28 @@ func Census(files []seadex.File) []seadex.File {
 // keying on the SxxExx token first and the "- NN" absolute-episode form (space-
 // or underscore-delimited) as a fallback. Creditless extras (NCED/NCOP) and
 // other sidecars carry neither token and are not counted, so an episode bundled
-// with its creditless files still reads as a single episode.
-func DistinctEpisodes(files []seadex.File) int {
+// with its creditless files still reads as a single episode. A file counts by
+// the token it owns (OwnEpisodeKeys), a folder's token once per directory that
+// holds that folder, as two discs may restart their numbering; one whose only
+// token a shared directory carries counts as an episode of its own, per path.
+func DistinctEpisodes(census []seadex.File) int {
+	own := OwnEpisodeKeys(census)
 	seen := make(map[string]struct{})
-	for i := range files {
-		if key, ok := episodeKey(EpisodeKeyBase(files[i].Name)); ok {
-			seen[key+sharedTokenQualifier(files[i].Name)] = struct{}{}
+	for i := range census {
+		name, owned := census[i].Name, own(census[i].Name)
+		key, ok := episodeKey(owned)
+		switch {
+		case ok && strings.Contains(owned, "/"):
+			full := StripExt(path.Clean(name))
+			at := len(full) - len(owned) + tokenStart(owned)
+			key += "|" + full[:strings.LastIndexByte(full[:at], '/')+1]
+		case !ok:
+			if key, ok = episodeKey(EpisodeKeyBase(name)); !ok {
+				continue
+			}
+			key += "|" + EpisodeVersion.ReplaceAllString(StripExt(path.Clean(name)), "")
 		}
+		seen[key] = struct{}{}
 	}
 	return len(seen)
 }
@@ -92,7 +107,9 @@ func DistinctEpisodes(files []seadex.File) int {
 // OwnedEpisodes counts the distinct episodes a census population names by
 // tokens its files own (OwnEpisodeKeys): the count that may admit a pack's
 // label or a run of episodes, where DistinctEpisodes, which also counts each
-// file under a shared token, is the count that refuses one.
+// file under a shared token, is the count that refuses one. Each of its keys
+// is a DistinctEpisodes key of an owning file less any directory, so it never
+// exceeds that count.
 func OwnedEpisodes(census []seadex.File) int {
 	own := OwnEpisodeKeys(census)
 	seen := make(map[string]struct{})
@@ -118,6 +135,15 @@ func episodeKey(base string) (string, bool) {
 	return "", false
 }
 
+// tokenStart is the byte offset in base of the token episodeKey reads, its
+// last SxxExx token else its last absolute number; base carries one.
+func tokenStart(base string) int {
+	if l := LastSubmatchIndex(EpisodeToken, base); l != nil {
+		return l[2]
+	}
+	return LastSubmatchIndex(AbsoluteEpisode, base)[2]
+}
+
 // EpisodeKeyBase picks the portion of a file's name its episode identity is
 // read from: the file's OWN base name when that carries episode evidence
 // (an SxxExx token or an absolute "- NN" number), else the full path - so a
@@ -134,12 +160,13 @@ func EpisodeKeyBase(name string) string {
 	return StripExt(name)
 }
 
-// OwnEpisodeKeys is, over a census population, a file name's episode key
-// base (EpisodeKeyBase) when the token a placement reads there, its last
-// SxxExx token else its last absolute number (Span), is the file's own: in its
-// base name, or in a directory no other census file sits under. A name whose
-// token only a shared directory carries gets "", since that token names the
-// files' batch, not the file.
+// OwnEpisodeKeys is, over a census population, the end of a file name its
+// own episode token is read from: its base name when that carries episode
+// evidence, else the path below the nearest directory another census file
+// sits under (EpisodeKeyBase of that end), and "" when that end carries no
+// token. Ownership is judged per directory before the token precedence, so a
+// batch directory's token names no file and never hides a token on a
+// directory below it that the file has to itself.
 func OwnEpisodeKeys(census []seadex.File) func(name string) string {
 	under := make(map[string]int)
 	member := make(map[string]bool, len(census))
@@ -152,46 +179,33 @@ func OwnEpisodeKeys(census []seadex.File) func(name string) string {
 	}
 	return func(name string) string {
 		name = path.Clean(name)
-		key := EpisodeKeyBase(name)
-		at := placedTokenStart(key)
-		if at < 0 {
-			return key
-		}
-		slash := strings.IndexByte(key[at:], '/')
-		if slash < 0 {
-			return key
-		}
-		others := under[key[:at+slash]]
+		self := 0
 		if member[name] {
-			others--
+			self = 1
 		}
-		if others > 0 {
-			return ""
+		// A directory another file sits under is shared, and so is every
+		// directory above it.
+		start := len(name) - len(path.Base(name))
+		for dir := path.Dir(name); dir != "." && dir != "/" && under[dir] == self; dir = path.Dir(dir) {
+			start = len(dir) - len(path.Base(dir))
 		}
-		return key
-	}
-}
-
-// placedTokenStart is the byte offset of the token Span reads in base, -1
-// when base has none.
-func placedTokenStart(base string) int {
-	if l := LastSubmatchIndex(EpisodeToken, base); l != nil {
-		return l[2]
-	}
-	if l := LastSubmatchIndex(AbsoluteEpisode, base); l != nil {
-		return l[2]
-	}
-	return -1
-}
-
-// sharedTokenQualifier returns the per-file suffix an episode key needs when
-// the token EpisodeKeyBase found does NOT come from the file's own base name.
-func sharedTokenQualifier(name string) string {
-	own := StripExt(path.Base(name))
-	if HasEpisodeEvidence(own) {
+		if key := EpisodeKeyBase(name[start:]); HasEpisodeEvidence(key) {
+			return key
+		}
 		return ""
 	}
-	return "|" + EpisodeVersion.ReplaceAllString(own, "")
+}
+
+// NamedEpisodes counts the distinct episodes a census population's files
+// name in their own base names, where a folder's token names none.
+func NamedEpisodes(census []seadex.File) int {
+	seen := make(map[string]struct{})
+	for i := range census {
+		if key, ok := episodeKey(StripExt(path.Base(census[i].Name))); ok {
+			seen[key] = struct{}{}
+		}
+	}
+	return len(seen)
 }
 
 // TotalSize sums the byte lengths of a torrent's files, every file counted
@@ -233,10 +247,10 @@ var seasonEpisodeToken = regexp.MustCompile(`^S(\d{1,2})E(\d{1,4})(?:-E?(\d{1,4}
 // maxSpanEpisodes.
 func Spans(files []seadex.File) ([]EpisodeSpan, bool) {
 	return spansOf(files, func(name string) string {
-		if sharedTokenQualifier(name) != "" {
-			return ""
+		if base := StripExt(path.Base(name)); HasEpisodeEvidence(base) {
+			return base
 		}
-		return EpisodeKeyBase(name)
+		return ""
 	})
 }
 
