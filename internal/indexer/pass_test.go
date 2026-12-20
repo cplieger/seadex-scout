@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
@@ -68,6 +69,96 @@ func feedKeys(feed []journalItem) []string {
 	return keys
 }
 
+// TestAFullPassHarvestsOnlyWhatSeaDexListsNow: a release that left SeaDex
+// before its first harvest keeps its journal row, but no pass counts it
+// pending and the full pass spends no query on it, since the census decides
+// no title for a row SeaDex no longer lists; a listed row is still harvested.
+func TestAFullPassHarvestsOnlyWhatSeaDexListsNow(t *testing.T) {
+	mock, srv := newHarvestMock(func(int) string {
+		return torznabBody(torznabItem("[G] Show A - S01E01 (1080p)", "https://nyaa.si/view/500"))
+	})
+	defer srv.Close()
+	listed := nyaaEntry(1000, 500, true, "Show A - S01E01 (1080p) [G].mkv")
+	left := nyaaEntry(1001, 501, true, "Show B - S01E01 (1080p) [G].mkv")
+	info := FeedInfo{Entry: func(alID int) EntryInfo {
+		return EntryInfo{TvdbID: routedTvdbID, Title: map[int]string{1000: "Show A", 1001: "Show B"}[alID]}
+	}}
+	path := filepath.Join(t.TempDir(), "feed.json")
+	seedLedgerWithCursor(t, path, "")
+	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}, nil, srv.Client())
+	if err := w.Rebuild(t.Context(), []seadex.Entry{listed, left}, info, QuickPass); err != nil {
+		t.Fatalf("quick pass: %v", err)
+	}
+	if keys := slices.Sorted(slices.Values(feedKeys(readSnapshotFile(t, path).NyaaFeed))); !slices.Equal(keys, []string{"nyaa:500", "nyaa:501"}) {
+		t.Fatalf("journal after the quick pass = %v, want both releases (the fixture's premise)", keys)
+	}
+	log, rec := capture.New()
+	w.log = log
+	if err := w.Rebuild(t.Context(), []seadex.Entry{listed}, info, QuickPass); err != nil {
+		t.Fatalf("quick pass: %v", err)
+	}
+	if got, _ := rec.AttrValue("indexer feed snapshot written", "harvest_pending"); got != "1" {
+		t.Errorf("harvest_pending after the quick pass = %q, want 1 (the listed row alone)", got)
+	}
+	log, rec = capture.New()
+	w.log = log
+	if err := w.Rebuild(t.Context(), []seadex.Entry{listed}, info, FullPass); err != nil {
+		t.Fatalf("full pass: %v", err)
+	}
+	if n := mock.calls(); n != 1 {
+		t.Errorf("full pass sent %d harvest queries, want 1 (Show A's alone)", n)
+	}
+	if got, _ := rec.AttrValue("indexer feed snapshot written", "harvest_pending"); got != "0" {
+		t.Errorf("harvest_pending = %q, want 0", got)
+	}
+	snap := readSnapshotFile(t, path)
+	if keys := feedKeys(snap.NyaaFeed); !slices.Contains(keys, "nyaa:501") {
+		t.Errorf("journal after the full pass = %v, want the de-curated nyaa:501 kept", keys)
+	}
+	if _, cached := snap.Titles["nyaa:501"]; cached {
+		t.Errorf("titles = %v, want none cached for the de-curated nyaa:501", snap.Titles)
+	}
+}
+
+// TestAHarvestEditWritesNoNumbersForAnUnroutedEntry: an entry with no Sonarr
+// route whose one file names S01E07 is served its approved bare title; once
+// the full pass harvests the tracker's whole-season title, RSS serves that
+// title as written, not edited to the file's episode, after the harvest and
+// after a quick pass. The routed case is the premise: the edit is made.
+func TestAHarvestEditWritesNoNumbersForAnUnroutedEntry(t *testing.T) {
+	const harvested = "Show - S01 [G]"
+	for name, tc := range map[string]struct {
+		route       int
+		first, want string
+	}{
+		"no route":           {first: "Show [G]", want: harvested},
+		"a route of its own": {route: routedTvdbID, first: "Show S01E07 [G]", want: "Show - S01E07 [G]"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, srv := newHarvestMock(func(int) string {
+				return torznabBody(torznabItem(harvested, "https://nyaa.si/view/500"))
+			})
+			defer srv.Close()
+			entry := nyaaEntry(1000, 500, true, "Show - S01E07 [G].mkv")
+			entry.Torrents[0].ReleaseGroup = "G"
+			entry.Torrents[0].Files[0].Length = 1 << 30
+			info := FeedInfo{Entry: func(int) EntryInfo { return EntryInfo{Title: "Show", Kind: KindSeries, TvdbID: tc.route} }}
+			path := filepath.Join(t.TempDir(), "feed.json")
+			seedLedgerWithCursor(t, path, "")
+			w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}, nil, srv.Client())
+			wants := []string{tc.first, tc.want, tc.want}
+			for i, kind := range []Pass{QuickPass, FullPass, QuickPass} {
+				if err := w.Rebuild(t.Context(), []seadex.Entry{entry}, info, kind); err != nil {
+					t.Fatalf("pass %d: %v", i, err)
+				}
+				if got := journalItemForKey(t, readSnapshotFile(t, path).NyaaFeed, "nyaa:500").Title; got != wants[i] {
+					t.Errorf("after pass %d RSS serves %q, want %q", i, got, wants[i])
+				}
+			}
+		})
+	}
+}
+
 // TestOnlyTheFullPassHarvests: a quick pass sends Prowlarr no query and keeps
 // the title cache and the harvest cursor byte for byte; a full pass over the
 // same catalogue queries, moves the cursor and serves the harvested title.
@@ -79,7 +170,7 @@ func TestOnlyTheFullPassHarvests(t *testing.T) {
 	defer srv.Close()
 
 	entries := []seadex.Entry{nyaaEntry(1000, 500, true, "Show A - S01E01 (1080p) [G].mkv")}
-	info := FeedInfo{Entry: func(int) EntryInfo { return EntryInfo{Title: "Show A"} }}
+	info := FeedInfo{Entry: func(int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID, Title: "Show A"} }}
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedLedgerWithCursor(t, path, "nyaa:1500")
 	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"},
@@ -132,7 +223,7 @@ func TestQuickPassPrunesTheTitleCache(t *testing.T) {
 	fixture.Titles = map[string]string{"nyaa:42": "Harvested Show S01 [Group]"}
 	writeSnapshotFile(t, path, fixture)
 
-	if err := clockedWriter(path, now).Rebuild(t.Context(), nil, FeedInfo{}, QuickPass); err != nil {
+	if err := clockedWriter(path, now).Rebuild(t.Context(), nil, routedFeed, QuickPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -163,7 +254,7 @@ func TestPassDropsForeignScopedCarriedItems(t *testing.T) {
 	writeSnapshotFile(t, path, fixture)
 
 	entries := []seadex.Entry{nyaaEntry(8, 77, true, "New Show - S01E01 (1080p) [G].mkv")}
-	if err := clockedWriter(path, now).Rebuild(t.Context(), entries, FeedInfo{}, QuickPass); err != nil {
+	if err := clockedWriter(path, now).Rebuild(t.Context(), entries, routedFeed, QuickPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 

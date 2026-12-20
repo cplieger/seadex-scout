@@ -58,11 +58,18 @@ func TestAFailedAdmissionRecordsNothing(t *testing.T) {
 // TestKeylessReleasesCountOncePerRelease: three keyless releases with no URL
 // count apart, one URL counts once, and a keyless listing of a keyed
 // release's hash is that release, counted with it, even when the keyed
-// release's check is deferred (no read budget), which records nothing.
+// release's check is deferred (no read budget), which records nothing. A
+// keyless listing of a hash only the publication log holds, its keyed
+// release published by an earlier pass and no longer listed, is that
+// release too.
 func TestKeylessReleasesCountOncePerRelease(t *testing.T) {
-	h := strings.Repeat("a", 40)
+	h, logged := strings.Repeat("a", 40), strings.Repeat("c", 40)
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
+	noveltyPass(t, path, time.Now(), []seadex.Entry{entryOf(12, nyaaEpisode(43, logged))})
+	if snap := readSnapshotFile(t, path); !snap.Published["nyaa:43"] {
+		t.Fatalf("publication log %v, want nyaa:43 published (the fixture's premise)", snap.Published)
+	}
 	keyless := func(url, hash string) seadex.Torrent {
 		tor := nyaaEpisode(0, hash)
 		tor.URL = url
@@ -74,6 +81,7 @@ func TestKeylessReleasesCountOncePerRelease(t *testing.T) {
 		entryOf(11, keyless("", "")),
 		entryOf(9, keyless("https://example.invalid/1", ""), keyless("https://example.invalid/1", "")),
 		entryOf(10, nyaaEpisode(42, h), keyless("https://example.invalid/2", h)),
+		entryOf(12, keyless("https://example.invalid/3", logged)),
 	}
 	log, rec := capture.New()
 	w := newLoggedTestWriter(path, log)

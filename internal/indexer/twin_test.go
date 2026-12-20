@@ -51,7 +51,7 @@ func TestTwinTitle(t *testing.T) {
 		{name: "a film with BD extras", files: film, info: geass, dualAudio: true, want: "Code Geass S00E04 1080p BluRay Dual Audio [G]"},
 		{
 			name: "a whole-season pack holding the OVA", files: twinFiles(hyoukaPack),
-			info: EntryInfo{TwinEpisodes: []int{1}, TwinEntryEpisodes: 1, SeriesTitle: "Hyouka"},
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{1}, TwinEntryEpisodes: 1, SeriesTitle: "Hyouka"},
 		},
 		{
 			name: "a film shipped with the series it follows", files: twinFiles(filmWithSeries),
@@ -59,11 +59,11 @@ func TestTwinTitle(t *testing.T) {
 		},
 		{
 			name: "one episode of a four-episode ONA", files: twinFiles(map[string]int64{"[AtlasSubbed] Mini Yuri - 01 1080p.mkv": 1 << 28}),
-			info: EntryInfo{TwinEpisodes: []int{5, 6, 7, 8}, TwinEntryEpisodes: 4, SeriesTitle: "Mini Yuri"},
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{5, 6, 7, 8}, TwinEntryEpisodes: 4, SeriesTitle: "Mini Yuri"},
 		},
 		{
 			name: "two of five episodes of an OVA", files: twinFiles(numberedFiles("[G] Food Wars - S00E%02d (BD 1080p).mkv", 2, 3, 1<<30)),
-			info: EntryInfo{TwinEpisodes: []int{2, 3, 4, 5, 6}, TwinEntryEpisodes: 5, SeriesTitle: "Food Wars!"},
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{2, 3, 4, 5, 6}, TwinEntryEpisodes: 5, SeriesTitle: "Food Wars!"},
 		},
 		{
 			name: "two placed episodes beside three unrecognised videos",
@@ -74,11 +74,11 @@ func TestTwinTitle(t *testing.T) {
 				"[sam] Kuroshitsuji - Book of Circus [BD 1080p].mkv":       3 << 30,
 				"[sam] Kuroshitsuji - Lucifer [BD 1080p].mkv":              3 << 30,
 			}),
-			info: EntryInfo{TwinEpisodes: []int{9, 10}, TwinEntryEpisodes: 2, SeriesTitle: "Black Butler"},
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{9, 10}, TwinEntryEpisodes: 2, SeriesTitle: "Black Butler"},
 		},
 		{
 			name: "a two-part special in two files", files: twinFiles(numberedFiles("[sam] Kuroshitsuji - Book of Murder - %02d [BD 1080p FLAC].mkv", 1, 2, 3<<30)),
-			info: EntryInfo{TwinEpisodes: []int{9, 10}, TwinEntryEpisodes: 2, SeriesTitle: "Black Butler"},
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{9, 10}, TwinEntryEpisodes: 2, SeriesTitle: "Black Butler"},
 			want: "Black Butler S00E09-E10 1080p BluRay [G]",
 		},
 		{
@@ -99,22 +99,22 @@ func TestTwinTitle(t *testing.T) {
 				"[G] Food Wars - The Second Plate.mkv":   1 << 30,
 				"[G] Food Wars - Totsuki Autumn Fes.mkv": 1 << 30,
 			}),
-			info: EntryInfo{TwinEpisodes: []int{2, 3, 4, 5, 6}, TwinEntryEpisodes: 5, SeriesTitle: "Food Wars!"},
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{2, 3, 4, 5, 6}, TwinEntryEpisodes: 5, SeriesTitle: "Food Wars!"},
 		},
 		{
 			name: "two files of a special answering three AniDB episodes", files: twinFiles(numberedFiles("[G] Saiki Kusuo no Psi Nan - Kanketsu-hen - %02d (WEB 1080p).mkv", 1, 2, 1<<30)),
-			info: EntryInfo{TwinEpisodes: []int{2}, TwinEntryEpisodes: 3, SeriesTitle: "The Disastrous Life of Saiki K."},
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{2}, TwinEntryEpisodes: 3, SeriesTitle: "The Disastrous Life of Saiki K."},
 			want: "The Disastrous Life of Saiki K. S00E02 1080p WEB-DL [G]",
 		},
 		{
 			name:  "a batch naming two real seasons over a two-episode special",
 			files: twinFiles(map[string]int64{"[G] Show - S01E12 (BD 1080p).mkv": 1 << 30, "[G] Show - S02E01 (BD 1080p).mkv": 1 << 30}),
-			info:  EntryInfo{TwinEpisodes: []int{9, 10}, TwinEntryEpisodes: 2, SeriesTitle: "Show"},
+			info:  EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{9, 10}, TwinEntryEpisodes: 2, SeriesTitle: "Show"},
 		},
 		{
 			name:  "a special beside one real season over a two-episode special",
 			files: twinFiles(map[string]int64{"[G] Show - S00E09 (BD 1080p).mkv": 1 << 30, "[G] Show - S01E01 (BD 1080p).mkv": 1 << 30}),
-			info:  EntryInfo{TwinEpisodes: []int{9, 10}, TwinEntryEpisodes: 2, SeriesTitle: "Show"},
+			info:  EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{9, 10}, TwinEntryEpisodes: 2, SeriesTitle: "Show"},
 			want:  "Show S00E09-E10 1080p BluRay [G]",
 		},
 		{

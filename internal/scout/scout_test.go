@@ -82,7 +82,7 @@ func (f *flakySonarr) EpisodeFiles(ctx context.Context, seriesID int) ([]sonarr.
 // fakeSeaDex is an in-package SeaDexSource: it returns fixed entries or an error so
 // orchestration tests drive cycle outcomes directly, without the PocketBase adapter
 // or an httptest server. It serves BOTH halves of the seam - a full fetch answers
-// entries/err, a window fetch windowEntries/windowCounted/windowErr (or windowFn) - so
+// entries/err, a window fetch windowEntries/windowSplit/windowErr (or windowFn) - so
 // one fake drives a reconcile and a tick in the same test without either half's
 // scripting leaking into the other. Every call is recorded: fullFetches counts the
 // FetchEntries calls, windowSince and countSince hold each FetchWindow's and each
@@ -95,10 +95,10 @@ type fakeSeaDex struct {
 	// consistent reading for a test that only sets a window.
 	countFn       func(ctx context.Context, since time.Time) (int, error)
 	windowEntries []seadex.Entry
-	// windowCounted is the window's seadexapi.Window.Counted; 0 makes the window
-	// complete whatever it holds.
-	windowCounted int
-	windowErr     error
+	// windowSplit answers a window no single response delivered whole
+	// (seadexapi.Window.Whole false).
+	windowSplit bool
+	windowErr   error
 	// windowFn, when set, answers FetchWindow in place of the three fields above
 	// (a real client over a test server).
 	windowFn func(ctx context.Context, since time.Time) (seadexapi.Window, error)
@@ -121,7 +121,7 @@ func (f *fakeSeaDex) FetchWindow(ctx context.Context, since time.Time) (seadexap
 	if f.windowErr != nil {
 		return seadexapi.Window{}, f.windowErr
 	}
-	return seadexapi.Window{Entries: f.windowEntries, Counted: f.windowCounted}, nil
+	return seadexapi.Window{Entries: f.windowEntries, Whole: !f.windowSplit}, nil
 }
 
 func (f *fakeSeaDex) CountWindow(ctx context.Context, since time.Time) (int, error) {

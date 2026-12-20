@@ -130,7 +130,7 @@ func FuzzSynthesizeTitle_titledAndTrimmed(f *testing.F) {
 			DualAudio:    dual,
 			Files:        []seadex.File{{Name: name1}, {Name: name2}},
 		}
-		meta := EntryInfo{Title: title, Year: year, Season: season, SeasonKnown: seasonKnown, Kind: kindOf(isMovie)}
+		meta := EntryInfo{TvdbID: routedTvdbID, Title: title, Year: year, Season: season, SeasonKnown: seasonKnown, Kind: kindOf(isMovie)}
 		got := synthesizeTitle(tor, &meta)
 		if got != strings.TrimSpace(got) {
 			t.Errorf("synthesizeTitle(title %q) = %q, not trimmed", title, got)
@@ -163,7 +163,7 @@ func FuzzTitleAuditServed_editsOnlyToTheCensusEpisode(f *testing.F) {
 	f.Fuzz(func(t *testing.T, rawTitle, file string) {
 		title := strings.TrimSpace(rawTitle)
 		e := &seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{{Files: []seadex.File{{Name: file, Length: 1 << 30}}}}}
-		census := censusOver(map[string][]curatedRef{"k": {{entry: e, torrent: &e.Torrents[0]}}}, entryInfoFunc(nil))
+		census := censusOver(map[string][]curatedRef{"k": {{entry: e, torrent: &e.Torrents[0]}}}, routedInfo)
 		h := census["k"].holders[0].files
 		if h.Revision.Explicit() {
 			// A revisioned file name adds the revision edit, pinned elsewhere.

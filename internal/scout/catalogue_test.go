@@ -173,7 +173,7 @@ func TestNoCatalogueIsHeldWithoutQuickChecks(t *testing.T) {
 
 // TestTickWithNoCatalogueLeavesTheFeed: until a full fetch is held, a tick
 // leaves the feed as it is, with a populated window and an empty one, and still
-// completes.
+// completes; the quiet one re-states the finding set once.
 func TestTickWithNoCatalogueLeavesTheFeed(t *testing.T) {
 	for _, count := range []int{0, 1} {
 		logger, recorder := capture.New()
@@ -190,6 +190,9 @@ func TestTickWithNoCatalogueLeavesTheFeed(t *testing.T) {
 		}
 		if n := recorder.CountExact("tick complete"); n != 1 {
 			t.Errorf("count %d: 'tick complete' = %d, want 1", count, n)
+		}
+		if n := recorder.CountExact("findings reported"); count == 0 && n != 1 {
+			t.Errorf("quiet tick: 'findings reported' = %d, want 1", n)
 		}
 	}
 }
@@ -261,7 +264,7 @@ func startRegexpClock(t *testing.T) {
 
 // TestTickWritesWhatAFullPassOverItsCatalogueWrites is the one-scope
 // equivalence, bounded to what it drives: the real scout tick over a held
-// catalogue and a complete window writes the same feed.json as a reference
+// catalogue and a whole window writes the same feed.json as a reference
 // quick pass over independently written merged rows, from the same prior
 // snapshot at the same clock. The window warns an identity that only entries
 // the window did not change link to the journaled item, which the item's own

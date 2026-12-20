@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -208,7 +209,7 @@ func nyaaEntry(alID, viewID int, best bool, names ...string) seadex.Entry {
 func TestRebuildBaselinesFreshInstall(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "feed.json")
 	entries := []seadex.Entry{nyaaEntry(7, 42, true, "Show - S01E01 (1080p) [G].mkv")}
-	if err := newTestWriter(path, "", false).Rebuild(t.Context(), entries, FeedInfo{}, FullPass); err != nil {
+	if err := newTestWriter(path, "", false).Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -223,7 +224,7 @@ func TestRebuildBaselinesFreshInstall(t *testing.T) {
 	}
 
 	// A second rebuild over the same catalogue stays empty: nothing is new.
-	if err := newTestWriter(path, "", false).Rebuild(t.Context(), entries, FeedInfo{}, FullPass); err != nil {
+	if err := newTestWriter(path, "", false).Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("second Rebuild: %v", err)
 	}
 	if snap := readSnapshotFile(t, path); len(snap.NyaaFeed) != 0 {
@@ -243,7 +244,7 @@ func TestRebuildBaselinesPreJournalSchema(t *testing.T) {
 	}
 	entries := []seadex.Entry{nyaaEntry(7, 42, true, "Show - S01E01 (1080p) [G].mkv")}
 	log, rec := capture.New()
-	if err := NewFeedWriter(&FeedWriterConfig{Path: path}, log, nil).Rebuild(t.Context(), entries, FeedInfo{}, FullPass); err != nil {
+	if err := NewFeedWriter(&FeedWriterConfig{Path: path}, log, nil).Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -269,7 +270,7 @@ func TestRebuildBaselinesMalformedSnapshot(t *testing.T) {
 	}
 	log, rec := capture.New()
 	entries := []seadex.Entry{nyaaEntry(7, 42, true, "Show - S01E01 (1080p) [G].mkv")}
-	if err := NewFeedWriter(&FeedWriterConfig{Path: path}, log, nil).Rebuild(t.Context(), entries, FeedInfo{}, FullPass); err != nil {
+	if err := NewFeedWriter(&FeedWriterConfig{Path: path}, log, nil).Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	if snap := readSnapshotFile(t, path); len(snap.NyaaFeed) != 0 || !snap.Published["nyaa:42"] {
@@ -293,7 +294,7 @@ func TestRebuildJournalsNewlyCurated(t *testing.T) {
 
 	// Baseline over catalogue A.
 	a := nyaaEntry(7, 42, true, "Show A - S01E01 (1080p) [G].mkv")
-	if err := w.Rebuild(t.Context(), []seadex.Entry{a}, FeedInfo{}, FullPass); err != nil {
+	if err := w.Rebuild(t.Context(), []seadex.Entry{a}, routedFeed, FullPass); err != nil {
 		t.Fatalf("baseline Rebuild: %v", err)
 	}
 
@@ -301,7 +302,7 @@ func TestRebuildJournalsNewlyCurated(t *testing.T) {
 	t1 := t0.Add(3 * time.Hour)
 	w.now = func() time.Time { return t1 }
 	b := nyaaEntry(8, 43, true, "Show B - S01E01 (1080p) [G].mkv")
-	if err := w.Rebuild(t.Context(), []seadex.Entry{a, b}, FeedInfo{}, FullPass); err != nil {
+	if err := w.Rebuild(t.Context(), []seadex.Entry{a, b}, routedFeed, FullPass); err != nil {
 		t.Fatalf("growth Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -323,7 +324,7 @@ func TestRebuildJournalsNewlyCurated(t *testing.T) {
 	// with its original FirstSeen, and adds nothing.
 	t2 := t1.Add(3 * time.Hour)
 	w.now = func() time.Time { return t2 }
-	if err := w.Rebuild(t.Context(), []seadex.Entry{a, b}, FeedInfo{}, FullPass); err != nil {
+	if err := w.Rebuild(t.Context(), []seadex.Entry{a, b}, routedFeed, FullPass); err != nil {
 		t.Fatalf("steady-state Rebuild: %v", err)
 	}
 	snap = readSnapshotFile(t, path)
@@ -346,7 +347,7 @@ func TestRebuildPrunesAgedItemsAndTitles(t *testing.T) {
 	w.now = func() time.Time { return t0 }
 	seedEmptyFeed(t, path)
 	entries := []seadex.Entry{nyaaEntry(7, 42, true, "Show - S01E01 (1080p) [G].mkv")}
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{}, FullPass); err != nil {
+	if err := w.Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	// Hand-cache a harvested title for the journaled item, as a harvest would.
@@ -364,7 +365,7 @@ func TestRebuildPrunesAgedItemsAndTitles(t *testing.T) {
 	// what distinguishes it from the synthesized "Show - S01E01 (1080p) [G]".
 	t1 := t0.Add(24 * time.Hour)
 	w.now = func() time.Time { return t1 }
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{}, FullPass); err != nil {
+	if err := w.Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("within-window Rebuild: %v", err)
 	}
 	snap = readSnapshotFile(t, path)
@@ -376,7 +377,7 @@ func TestRebuildPrunesAgedItemsAndTitles(t *testing.T) {
 	// and the publication log keeps the identity.
 	t2 := t0.Add(feedJournalMaxAge + time.Hour)
 	w.now = func() time.Time { return t2 }
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{}, FullPass); err != nil {
+	if err := w.Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("prune Rebuild: %v", err)
 	}
 	snap = readSnapshotFile(t, path)
@@ -393,7 +394,7 @@ func TestRebuildPrunesAgedItemsAndTitles(t *testing.T) {
 	// The torrent is still curated: it must never resurrect as new.
 	t3 := t2.Add(3 * time.Hour)
 	w.now = func() time.Time { return t3 }
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{}, FullPass); err != nil {
+	if err := w.Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("post-prune Rebuild: %v", err)
 	}
 	if snap := readSnapshotFile(t, path); len(snap.NyaaFeed) != 0 {
@@ -419,7 +420,7 @@ func TestRebuildSharedTorrentMergesBestWins(t *testing.T) {
 		{AniListID: 2, Torrents: []seadex.Torrent{best}},
 	}
 	info := func(alID int) EntryInfo {
-		return EntryInfo{Kind: kindOf(alID == 2)}
+		return EntryInfo{TvdbID: routedTvdbID, Kind: kindOf(alID == 2)}
 	}
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
@@ -454,7 +455,7 @@ func TestRenderJournalItemDeterministicSynthesisSource(t *testing.T) {
 	}
 	e1 := &seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{torrent}}
 	e2 := &seadex.Entry{AniListID: 2, Torrents: []seadex.Torrent{torrent}}
-	info := func(int) EntryInfo { return EntryInfo{} }
+	info := func(int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID} }
 	orders := map[string][]curatedRef{
 		"lowest id first": {
 			{entry: e1, torrent: &e1.Torrents[0]},
@@ -501,7 +502,7 @@ func TestRenderJournalItemUnionsCategoriesWithoutDuplicates(t *testing.T) {
 		{entry: e1, torrent: &e1.Torrents[0]},
 		{entry: e2, torrent: &e2.Torrents[0]},
 	}
-	rendered := w.renderJournalItem(testCheck(t), "nyaa:1234567", refs, nil, func(int) EntryInfo { return EntryInfo{} }, nil)
+	rendered := w.renderJournalItem(testCheck(t), "nyaa:1234567", refs, nil, func(int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID} }, nil)
 	if rendered.outcome != renderServed {
 		t.Fatal("renderJournalItem: item not rendered")
 	}
@@ -532,7 +533,7 @@ func TestRenderJournalItemSortsCategoryUnion(t *testing.T) {
 		{entry: movie, torrent: &movie.Torrents[0]},
 	}
 	rendered := w.renderJournalItem(testCheck(t), "nyaa:1234567", refs, nil, func(alID int) EntryInfo {
-		return EntryInfo{Kind: kindOf(alID == 2)}
+		return EntryInfo{TvdbID: routedTvdbID, Kind: kindOf(alID == 2)}
 	}, nil)
 	if rendered.outcome != renderServed {
 		t.Fatal("renderJournalItem: item not rendered")
@@ -563,7 +564,7 @@ func TestRenderJournalItemLabelsNoSeasonOnACoHeldTwoSeasonBatch(t *testing.T) {
 		{entry: second, torrent: &second.Torrents[0]},
 	}
 	rendered := w.renderJournalItem(testCheck(t), "nyaa:1234567", refs, nil, func(alID int) EntryInfo {
-		return EntryInfo{Title: "Show", Kind: KindSeries, Season: alID, SeasonKnown: true}
+		return EntryInfo{TvdbID: routedTvdbID, Title: "Show", Kind: KindSeries, Season: alID, SeasonKnown: true}
 	}, nil)
 	if rendered.outcome != renderServed {
 		t.Fatal("renderJournalItem: item not rendered")
@@ -774,16 +775,18 @@ func TestRenderJournalItemFoldsTheTvdbIDAcrossHolders(t *testing.T) {
 			first: 0, second: 79525, want: 79525,
 		},
 		"no holder carries one": {
-			desc: "nothing to render",
+			desc: "served under its bare title, with no id",
 			want: 0,
 		},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
 			w := newTestWriter(filepath.Join(t.TempDir(), "feed.json"), "", false)
+			// A bare title both lines read as the series alone, so a holder with
+			// no id still serves the release.
 			torrent := seadex.Torrent{
-				Tracker: "Nyaa", URL: "https://nyaa.si/view/1234567",
-				Files: []seadex.File{{Length: 7, Name: "Show - S01E01 (1080p) [G].mkv"}},
+				Tracker: "Nyaa", URL: "https://nyaa.si/view/1234567", ReleaseGroup: "G",
+				Files: []seadex.File{{Length: 7, Name: "Show - S01E01 [G].mkv"}},
 			}
 			e1 := &seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{torrent}}
 			e2 := &seadex.Entry{AniListID: 2, Torrents: []seadex.Torrent{torrent}}
@@ -793,10 +796,10 @@ func TestRenderJournalItemFoldsTheTvdbIDAcrossHolders(t *testing.T) {
 			}
 			ids := map[int]int{1: tc.first, 2: tc.second}
 			rendered := w.renderJournalItem(testCheck(t), "nyaa:1234567", refs, nil, func(alID int) EntryInfo {
-				return EntryInfo{TvdbID: ids[alID]}
+				return EntryInfo{Title: "Show", Kind: KindSeries, TvdbID: ids[alID]}
 			}, nil)
 			if rendered.outcome != renderServed {
-				t.Fatal("renderJournalItem: item not rendered")
+				t.Fatalf("renderJournalItem outcome = %v, want served (%s)", rendered.outcome, tc.desc)
 			}
 			if got := rendered.vote.resolve(); got != tc.want {
 				t.Errorf("vote over ids %d and %d = %d, want %d (%s)", tc.first, tc.second, got, tc.want, tc.desc)
@@ -878,7 +881,7 @@ func TestRebuildRejectsForeignHostTrackerURLs(t *testing.T) {
 	log, rec := capture.New()
 	w := newTestWriter(path, "", false)
 	w.log = log
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{}, FullPass); err != nil {
+	if err := w.Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -925,7 +928,7 @@ func TestRebuildKeepsHashedForeignHostTorrentOutOfLedger(t *testing.T) {
 	}}
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
-	if err := newTestWriter(path, "", false).Rebuild(t.Context(), entries, FeedInfo{}, FullPass); err != nil {
+	if err := newTestWriter(path, "", false).Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -961,10 +964,10 @@ func TestRebuildJournalsReleaseAfterTrackerURLCorrected(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
 	w := newTestWriter(path, "", false)
-	if err := w.Rebuild(t.Context(), gated, FeedInfo{}, FullPass); err != nil {
+	if err := w.Rebuild(t.Context(), gated, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild (gated URL): %v", err)
 	}
-	if err := w.Rebuild(t.Context(), corrected, FeedInfo{}, FullPass); err != nil {
+	if err := w.Rebuild(t.Context(), corrected, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild (corrected URL): %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -1001,10 +1004,10 @@ func TestRebuildBaselineKeylessTorrentDoesNotConsumeNovelty(t *testing.T) {
 	}}
 	path := filepath.Join(t.TempDir(), "feed.json")
 	w := newTestWriter(path, "", false)
-	if err := w.Rebuild(t.Context(), gated, FeedInfo{}, FullPass); err != nil {
+	if err := w.Rebuild(t.Context(), gated, routedFeed, FullPass); err != nil {
 		t.Fatalf("baseline Rebuild: %v", err)
 	}
-	if err := w.Rebuild(t.Context(), corrected, FeedInfo{}, FullPass); err != nil {
+	if err := w.Rebuild(t.Context(), corrected, routedFeed, FullPass); err != nil {
 		t.Fatalf("corrected Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -1030,7 +1033,7 @@ func TestRebuildIdlessABNotCountedAsPasskeySkip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
 	log, rec := capture.New()
-	if err := NewFeedWriter(&FeedWriterConfig{Path: path, ABTorznabURL: "http://prowlarr/2/api"}, log, nil).Rebuild(t.Context(), entries, FeedInfo{}, FullPass); err != nil {
+	if err := NewFeedWriter(&FeedWriterConfig{Path: path, ABTorznabURL: "http://prowlarr/2/api"}, log, nil).Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -1058,7 +1061,7 @@ func TestRebuildUnpackedSeasonListsPerEpisode(t *testing.T) {
 	}}
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
-	if err := newTestWriter(path, "", false).Rebuild(t.Context(), entries, FeedInfo{}, FullPass); err != nil {
+	if err := newTestWriter(path, "", false).Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -1106,7 +1109,7 @@ func TestRebuildJournalItemShape(t *testing.T) {
 		if alID != 154587 {
 			t.Errorf("info called with alID %d, want 154587", alID)
 		}
-		return EntryInfo{Title: "Frieren: Beyond Journey's End", Season: 1, SeasonKnown: true}
+		return EntryInfo{TvdbID: routedTvdbID, Title: "Frieren: Beyond Journey's End", Season: 1, SeasonKnown: true}
 	}
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
@@ -1206,7 +1209,7 @@ func TestRebuildCarriesUncuratedItemStoredRender(t *testing.T) {
 		},
 	})
 	log, rec := capture.New()
-	if err := newLoggedTestWriter(path, log).Rebuild(t.Context(), nil, FeedInfo{}, FullPass); err != nil {
+	if err := newLoggedTestWriter(path, log).Rebuild(t.Context(), nil, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -1259,7 +1262,7 @@ func TestRebuildCarriedGUIDKeptOnlyForSameIdentity(t *testing.T) {
 				},
 			})
 			entries := []seadex.Entry{nyaaEntry(7, 42, true, "Show - S01E01 (1080p) [G].mkv")}
-			if err := newTestWriter(path, "", false).Rebuild(t.Context(), entries, FeedInfo{}, FullPass); err != nil {
+			if err := newTestWriter(path, "", false).Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 				t.Fatalf("Rebuild: %v", err)
 			}
 			snap := readSnapshotFile(t, path)
@@ -1347,7 +1350,7 @@ func TestRebuildCarriesABItemWhenPasskeyRemoved(t *testing.T) {
 		}},
 	}}
 	w := NewFeedWriter(&FeedWriterConfig{Path: path, ABTorznabURL: "http://prowlarr/2/api"}, nil, nil)
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{}, FullPass); err != nil {
+	if err := w.Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	if snap := readSnapshotFile(t, path); len(snap.ABFeed) != 1 {
@@ -1372,7 +1375,7 @@ func TestRebuildCarriesNonCuratedABItemWhenPasskeyRemoved(t *testing.T) {
 	// No entries: the carried item's torrent is absent from the curation set,
 	// exercising the non-curated carry arm.
 	w := NewFeedWriter(&FeedWriterConfig{Path: path, ABTorznabURL: "http://prowlarr/2/api"}, nil, nil)
-	if err := w.Rebuild(t.Context(), nil, FeedInfo{}, FullPass); err != nil {
+	if err := w.Rebuild(t.Context(), nil, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	if snap := readSnapshotFile(t, path); len(snap.ABFeed) != 1 {
@@ -1412,7 +1415,7 @@ func TestRebuildCarriesCuratedABItemWhenRenderFailsWithoutPasskey(t *testing.T) 
 			Tracker: "AB", URL: "/torrents.php?id=86576&torrentid=1000", IsBest: true,
 		}},
 	}}
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{}, FullPass); err != nil {
+	if err := w.Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -1453,7 +1456,7 @@ func TestRebuildDefersNewABItemUntilPasskeyArrives(t *testing.T) {
 		}},
 	}}
 	w := NewFeedWriter(&FeedWriterConfig{Path: path, ABTorznabURL: "http://prowlarr/2/api"}, log, nil)
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{}, FullPass); err != nil {
+	if err := w.Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -1469,7 +1472,7 @@ func TestRebuildDefersNewABItemUntilPasskeyArrives(t *testing.T) {
 	// The nudge's promise, which only an unwritten log can keep: setting the
 	// passkey journals the release, with a grabbable link.
 	withKey := newTestWriter(path, strings.Repeat("a", 32), true)
-	if err := withKey.Rebuild(t.Context(), entries, FeedInfo{}, FullPass); err != nil {
+	if err := withKey.Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild with a passkey configured: %v", err)
 	}
 	snap = readSnapshotFile(t, path)
@@ -1505,7 +1508,7 @@ func TestRebuildRebasesFutureFirstSeenCarriedItem(t *testing.T) {
 			{Title: "Show - S01 (1080p) [G]", GUID: "https://nyaa.si/view/42", DownloadURL: "https://nyaa.si/download/42.torrent", PubDate: future, Key: "nyaa:42", AniListID: 7, FirstSeen: future},
 		},
 	})
-	if err := w.Rebuild(t.Context(), nil, FeedInfo{}, FullPass); err != nil {
+	if err := w.Rebuild(t.Context(), nil, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -1539,7 +1542,7 @@ func TestRebuildDropsKeylessSeededItem(t *testing.T) {
 	log, rec := capture.New()
 	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil)
 	w.now = func() time.Time { return time.Date(2026, time.July, 2, 0, 0, 0, 0, time.UTC) }
-	if err := w.Rebuild(t.Context(), nil, FeedInfo{}, FullPass); err != nil {
+	if err := w.Rebuild(t.Context(), nil, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -1583,7 +1586,7 @@ func TestRebuildSkipsTitlelessTorrentAsUnresolvable(t *testing.T) {
 		Torrents:  []seadex.Torrent{{Tracker: "Nyaa", URL: "https://nyaa.si/view/7", IsBest: true}},
 	}}
 	log, rec := capture.New()
-	if err := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil).Rebuild(t.Context(), entries, FeedInfo{}, FullPass); err != nil {
+	if err := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil).Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -1606,7 +1609,7 @@ func TestRebuildSkipsTitlelessTorrentAsUnresolvable(t *testing.T) {
 func TestRebuildCountsEachSkippedReleaseOnce(t *testing.T) {
 	media := []seadex.File{{Length: 1 << 30, Name: "Show - S01E01 (1080p) [G].mkv"}}
 	held := func(int) EntryInfo {
-		return EntryInfo{Title: "Mob Psycho 100", Kind: KindSeries, Season: 1, SeasonKnown: true}
+		return EntryInfo{TvdbID: routedTvdbID, Title: "Mob Psycho 100", Kind: KindSeries, Season: 1, SeasonKnown: true}
 	}
 	tests := map[string]struct {
 		info    EntryInfoFunc
@@ -1685,7 +1688,7 @@ func TestRebuildCountsIdentitylessABTorrentAsUnresolvable(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "feed.json")
 			seedEmptyFeed(t, path)
 			log, rec := capture.New()
-			if err := NewFeedWriter(&FeedWriterConfig{Path: path, UpstreamConfig: tc.cfg}, log, nil).Rebuild(t.Context(), entries, FeedInfo{}, FullPass); err != nil {
+			if err := NewFeedWriter(&FeedWriterConfig{Path: path, UpstreamConfig: tc.cfg}, log, nil).Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 				t.Fatalf("Rebuild: %v", err)
 			}
 			if snap := readSnapshotFile(t, path); len(snap.ABFeed) != 0 {
@@ -1719,7 +1722,7 @@ func TestRebuildUnknownTrackerWithHashSilentlyIgnored(t *testing.T) {
 		}},
 	}}
 	log, rec := capture.New()
-	if err := NewFeedWriter(&FeedWriterConfig{Path: path}, log, nil).Rebuild(t.Context(), entries, FeedInfo{}, FullPass); err != nil {
+	if err := NewFeedWriter(&FeedWriterConfig{Path: path}, log, nil).Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -1766,7 +1769,7 @@ func TestRebuildWithholdsCarriedItemBecomingUnresolvable(t *testing.T) {
 		Torrents:  []seadex.Torrent{{Tracker: "Nyaa", URL: "https://nyaa.si/view/42", IsBest: true}},
 	}}
 	log, rec := capture.New()
-	if err := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil).Rebuild(t.Context(), entries, FeedInfo{}, FullPass); err != nil {
+	if err := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil).Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -1813,7 +1816,7 @@ func TestRenderJournalItemFallsBackToRenderableOccurrence(t *testing.T) {
 		{entry: partial, torrent: &partial.Torrents[0]},
 		{entry: full, torrent: &full.Torrents[0]},
 	}
-	rendered := w.renderJournalItem(testCheck(t), "nyaa:77", refs, nil, func(int) EntryInfo { return EntryInfo{} }, nil)
+	rendered := w.renderJournalItem(testCheck(t), "nyaa:77", refs, nil, func(int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID} }, nil)
 	if rendered.outcome != renderServed {
 		t.Fatalf("renderJournalItem outcome = %v, want served: a renderable sibling must render", rendered.outcome)
 	}
@@ -1856,7 +1859,7 @@ func TestRenderJournalItemOrderIndependentForDuplicateRelationRows(t *testing.T)
 		{entry: entry, torrent: &entry.Torrents[1]},
 	}
 	reversed := []curatedRef{forward[1], forward[0]}
-	infoFor := func(int) EntryInfo { return EntryInfo{} }
+	infoFor := func(int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID} }
 
 	renderedForward := w.renderJournalItem(testCheck(t), "nyaa:77", forward, nil, infoFor, nil)
 	if renderedForward.outcome != renderServed {
@@ -1908,7 +1911,7 @@ func TestRebuildDropsCarriedItemWarnedByStoredHashOnly(t *testing.T) {
 			Files:    []seadex.File{{Length: 1, Name: "Show - S01E01 (1080p) [W].mkv"}},
 		}},
 	}}
-	if err := newLoggedExcludingTestWriter(path, log).Rebuild(t.Context(), entries, FeedInfo{}, FullPass); err != nil {
+	if err := newLoggedExcludingTestWriter(path, log).Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -1956,7 +1959,7 @@ func TestRebuildDropsCarriedItemWarnedAcrossTrackers(t *testing.T) {
 	log, rec := capture.New()
 	w := newExcludingTestWriter(path)
 	w.log = log
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{}, FullPass); err != nil {
+	if err := w.Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -1994,7 +1997,7 @@ func TestRebuildHashVetoesNoveltyAcrossKeyChange(t *testing.T) {
 			Files: []seadex.File{{Length: 1, Name: "Show - S01E01 (1080p) [G].mkv"}},
 		}},
 	}
-	if err := w.Rebuild(t.Context(), []seadex.Entry{orig}, FeedInfo{}, FullPass); err != nil {
+	if err := w.Rebuild(t.Context(), []seadex.Entry{orig}, routedFeed, FullPass); err != nil {
 		t.Fatalf("baseline Rebuild: %v", err)
 	}
 
@@ -2005,7 +2008,7 @@ func TestRebuildHashVetoesNoveltyAcrossKeyChange(t *testing.T) {
 	moved.Torrents[0].URL = "https://nyaa.si/view/9042"
 	t1 := t0.Add(3 * time.Hour)
 	w.now = func() time.Time { return t1 }
-	if err := w.Rebuild(t.Context(), []seadex.Entry{moved}, FeedInfo{}, FullPass); err != nil {
+	if err := w.Rebuild(t.Context(), []seadex.Entry{moved}, routedFeed, FullPass); err != nil {
 		t.Fatalf("moved Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -2038,14 +2041,14 @@ func TestRebuildKeyVetoesNoveltyAcrossHashChange(t *testing.T) {
 			Files: []seadex.File{{Length: 1, Name: "Show - S01E01 (1080p) [G].mkv"}},
 		}},
 	}
-	if err := w.Rebuild(t.Context(), []seadex.Entry{orig}, FeedInfo{}, FullPass); err != nil {
+	if err := w.Rebuild(t.Context(), []seadex.Entry{orig}, routedFeed, FullPass); err != nil {
 		t.Fatalf("baseline Rebuild: %v", err)
 	}
 	swapped := orig
 	swapped.Torrents = []seadex.Torrent{orig.Torrents[0]}
 	swapped.Torrents[0].InfoHash = hashB
 	w.now = func() time.Time { return t0.Add(3 * time.Hour) }
-	if err := w.Rebuild(t.Context(), []seadex.Entry{swapped}, FeedInfo{}, FullPass); err != nil {
+	if err := w.Rebuild(t.Context(), []seadex.Entry{swapped}, routedFeed, FullPass); err != nil {
 		t.Fatalf("swapped Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -2083,7 +2086,7 @@ func TestRebuildJournalsSameHashIndependentlyPerTracker(t *testing.T) {
 	}}
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
-	if err := newTestWriter(path, "PK", true).Rebuild(t.Context(), entries, FeedInfo{}, FullPass); err != nil {
+	if err := newTestWriter(path, "PK", true).Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -2113,7 +2116,7 @@ func TestRebuildKeepsItemAtExactMaxAgeBoundary(t *testing.T) {
 			{Title: "Show - S01 (1080p) [G]", GUID: "https://nyaa.si/view/42", DownloadURL: "https://nyaa.si/download/42.torrent", PubDate: first, Key: "nyaa:42", AniListID: 7, FirstSeen: first},
 		},
 	})
-	if err := w.Rebuild(t.Context(), nil, FeedInfo{}, FullPass); err != nil {
+	if err := w.Rebuild(t.Context(), nil, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -2125,7 +2128,7 @@ func TestRebuildKeepsItemAtExactMaxAgeBoundary(t *testing.T) {
 	}
 	// One second past the boundary the item prunes.
 	w.now = func() time.Time { return t0.Add(time.Second) }
-	if err := w.Rebuild(t.Context(), nil, FeedInfo{}, FullPass); err != nil {
+	if err := w.Rebuild(t.Context(), nil, routedFeed, FullPass); err != nil {
 		t.Fatalf("past-boundary Rebuild: %v", err)
 	}
 	if snap := readSnapshotFile(t, path); len(snap.NyaaFeed) != 0 {
@@ -2181,7 +2184,7 @@ func TestRebuildMirrorTrackerCannotSuppressNyaaJournal(t *testing.T) {
 	}}
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
-	if err := newTestWriter(path, "", false).Rebuild(t.Context(), entries, FeedInfo{}, FullPass); err != nil {
+	if err := newTestWriter(path, "", false).Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -2215,7 +2218,7 @@ func TestRebuildBaselineTailTrackerCannotSuppressLaterNyaa(t *testing.T) {
 			Files:    []seadex.File{{Length: 1, Name: "Show - S01E01 (1080p) [G].mkv"}},
 		}},
 	}
-	if err := w.Rebuild(t.Context(), []seadex.Entry{tail}, FeedInfo{}, FullPass); err != nil {
+	if err := w.Rebuild(t.Context(), []seadex.Entry{tail}, routedFeed, FullPass); err != nil {
 		t.Fatalf("baseline Rebuild: %v", err)
 	}
 	if snap := readSnapshotFile(t, path); snap.Published[hash] {
@@ -2226,7 +2229,7 @@ func TestRebuildBaselineTailTrackerCannotSuppressLaterNyaa(t *testing.T) {
 	nyaa.Torrents = []seadex.Torrent{tail.Torrents[0]}
 	nyaa.Torrents[0].Tracker = "Nyaa"
 	nyaa.Torrents[0].URL = "https://nyaa.si/view/42"
-	if err := w.Rebuild(t.Context(), []seadex.Entry{nyaa}, FeedInfo{}, FullPass); err != nil {
+	if err := w.Rebuild(t.Context(), []seadex.Entry{nyaa}, routedFeed, FullPass); err != nil {
 		t.Fatalf("Nyaa Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -2271,7 +2274,7 @@ func TestRebuildDropsStoredCarriedItemWithBadGUID(t *testing.T) {
 					},
 				})
 				log, rec := capture.New()
-				if err := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil).Rebuild(t.Context(), arm.entries, FeedInfo{}, FullPass); err != nil {
+				if err := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil).Rebuild(t.Context(), arm.entries, routedFeed, FullPass); err != nil {
 					t.Fatalf("Rebuild: %v", err)
 				}
 				if snap := readSnapshotFile(t, path); len(snap.NyaaFeed) != 0 {
@@ -2307,7 +2310,7 @@ func TestRebuildFallsBackFromUnpublishableOccurrence(t *testing.T) {
 		}}},
 	}
 
-	if err := newTestWriter(path, "", false).Rebuild(t.Context(), entries, FeedInfo{}, FullPass); err != nil {
+	if err := newTestWriter(path, "", false).Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -2428,7 +2431,7 @@ func TestApplyTitlesAgreesWithRecordedEpisodeRangeTitles(t *testing.T) {
 	}
 	want := maps.Clone(titles)
 	items := []journalItem{{Title: "Synth 1", Key: "nyaa:2076059"}, {Title: "Synth 2", Key: "nyaa:1809834"}}
-	applyTitles(approvedThisPass(items), titles, titleAudit{census: censusOver(cur, entryInfoFunc(nil)), check: testCheck(t), report: w.packDisagreementReporter()})
+	applyTitles(approvedThisPass(items), titles, titleAudit{census: censusOver(cur, routedInfo), check: testCheck(t), report: w.packDisagreementReporter()})
 
 	for i := range items {
 		if got := items[i].Title; got != want[items[i].Key] {
@@ -2530,7 +2533,7 @@ func TestRebuildForgetsWarnedPackKeysOnlyOnceCommitted(t *testing.T) {
 		t.Fatalf("WARN for a new key = %d, want 1", got)
 	}
 
-	if err := w.Rebuild(t.Context(), nil, FeedInfo{}, FullPass); err == nil {
+	if err := w.Rebuild(t.Context(), nil, routedFeed, FullPass); err == nil {
 		t.Fatal("Rebuild under a file parent returned nil, want the write error")
 	}
 	report()
@@ -2544,7 +2547,7 @@ func TestRebuildForgetsWarnedPackKeysOnlyOnceCommitted(t *testing.T) {
 	if err := os.Mkdir(parent, 0o750); err != nil {
 		t.Fatalf("mkdir state dir: %v", err)
 	}
-	if err := w.Rebuild(t.Context(), nil, FeedInfo{}, FullPass); err != nil {
+	if err := w.Rebuild(t.Context(), nil, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	report()
@@ -2660,10 +2663,10 @@ func TestCensusOfFoldsHolders(t *testing.T) {
 	}
 	original := release.Revision{Version: 1, Marker: release.RevisionNone}
 	v2 := release.Revision{Version: 2, Marker: release.RevisionVersion}
-	info := func(alID int) EntryInfo { return EntryInfo{Season: 2, SeasonKnown: alID == 8} }
+	info := func(alID int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID, Season: 2, SeasonKnown: alID == 8} }
 	got := censusOver(cur, info)
 	single7 := fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 7, Last: 7}, Spanned: true, Revision: original}
-	pack := fileFacts{Grade: packEvidencePack, Revision: original}
+	pack := fileFacts{Grade: packEvidencePack, Season: 1, Named: true, Revision: original}
 	want := map[string]struct {
 		files    fileFacts
 		disputed bool
@@ -2672,13 +2675,13 @@ func TestCensusOfFoldsHolders(t *testing.T) {
 		"nyaa:2":  {files: single7},
 		"nyaa:3":  {files: single7, disputed: true},
 		"nyaa:4":  {},
-		"nyaa:5":  {files: fileFacts{Grade: packEvidencePack, Revision: v2}},
+		"nyaa:5":  {files: fileFacts{Grade: packEvidencePack, Season: 1, Named: true, Revision: v2}},
 		"nyaa:6":  {files: pack, disputed: true},
 		"nyaa:7":  {files: single7},
 		"nyaa:8":  {files: single7},
 		"nyaa:9":  {files: pack, disputed: true},
 		"nyaa:10": {files: fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 2, First: 5, Last: 5}, Spanned: true, Revision: v2}, disputed: true},
-		"nyaa:11": {files: fileFacts{Grade: packEvidencePack, Revision: v2}, disputed: true},
+		"nyaa:11": {files: fileFacts{Grade: packEvidencePack, Season: 1, Named: true, Revision: v2}, disputed: true},
 		"nyaa:12": {files: pack},
 		"nyaa:13": {files: pack, disputed: true},
 	}
@@ -2745,7 +2748,7 @@ func TestApplyTitlesCorrectsProvablyWrongSeasonClaim(t *testing.T) {
 		"nyaa:1": "Show - S01 [1080p][x265]-GRP",
 		"nyaa:2": "Show Season 2",
 	}
-	applyTitles(approvedThisPass(items), titles, titleAudit{census: censusOver(cur, entryInfoFunc(nil)), check: testCheck(t), report: w.packDisagreementReporter()})
+	applyTitles(approvedThisPass(items), titles, titleAudit{census: censusOver(cur, routedInfo), check: testCheck(t), report: w.packDisagreementReporter()})
 
 	if got, want := items[0].Title, "Show - S01E07 [1080p][x265]-GRP"; got != want {
 		t.Errorf("served title = %q, want the season token corrected in place %q", got, want)
@@ -2831,7 +2834,7 @@ func TestApplyTitlesLeavesUnknownCensusEvidenceAlone(t *testing.T) {
 		{Title: "Synth 2", Key: "nyaa:2"},
 	}
 	titles := map[string]string{"nyaa:1": "Show - S01", "nyaa:2": "Show - S01"}
-	applyTitles(approvedThisPass(items), titles, titleAudit{census: censusOver(cur, entryInfoFunc(nil)), check: testCheck(t), report: w.packDisagreementReporter()})
+	applyTitles(approvedThisPass(items), titles, titleAudit{census: censusOver(cur, routedInfo), check: testCheck(t), report: w.packDisagreementReporter()})
 
 	for i := range items {
 		if want := titles[items[i].Key]; items[i].Title != want {
@@ -2907,7 +2910,7 @@ func TestCorrectedUpstreamRecordJournalsAsNew(t *testing.T) {
 		Torrents:  []seadex.Torrent{{Tracker: "Nyaa", URL: "https://nyaa.si/view/7", IsBest: true}},
 	}}
 	w := newTestWriter(path, "", false)
-	if err := w.Rebuild(t.Context(), defective, FeedInfo{}, FullPass); err != nil {
+	if err := w.Rebuild(t.Context(), defective, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild (defective record): %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -2921,7 +2924,7 @@ func TestCorrectedUpstreamRecordJournalsAsNew(t *testing.T) {
 	// Pass 2: the curator adds the file list. This is a legitimate later
 	// republish and must journal as new.
 	corrected := []seadex.Entry{nyaaEntry(7, 7, true, "Show - S01E01 (1080p) [G].mkv")}
-	if err := newTestWriter(path, "", false).Rebuild(t.Context(), corrected, FeedInfo{}, FullPass); err != nil {
+	if err := newTestWriter(path, "", false).Rebuild(t.Context(), corrected, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild (corrected record): %v", err)
 	}
 	snap = readSnapshotFile(t, path)
@@ -2944,7 +2947,7 @@ func TestPublishedReleaseIsNeverReadmitted(t *testing.T) {
 	entries := []seadex.Entry{nyaaEntry(7, 7, true, "Show - S01E01 (1080p) [G].mkv")}
 
 	for pass := 1; pass <= 3; pass++ {
-		if err := newTestWriter(path, "", false).Rebuild(t.Context(), entries, FeedInfo{}, FullPass); err != nil {
+		if err := newTestWriter(path, "", false).Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 			t.Fatalf("Rebuild (pass %d): %v", pass, err)
 		}
 		snap := readSnapshotFile(t, path)
@@ -2987,7 +2990,7 @@ func TestCensusIgnoresHoldersWithoutAnEpisode(t *testing.T) {
 			{entry: entry, torrent: single("Show S01E09 [1080p].mkv")},
 		},
 	}
-	got := censusOver(cur, entryInfoFunc(nil))
+	got := censusOver(cur, routedInfo)
 	for _, key := range []string{"nyaa:5", "nyaa:6"} {
 		g := got[key]
 		if b := g.basis(&lineRead{kind: placeSeason, season: 1}); b.Files.Grade != packEvidenceSingle || b.Files.Span != (payload.EpisodeSpan{Season: 1, First: 7, Last: 7}) || !b.Files.Spanned || g.vetoes(&b) {
@@ -3016,7 +3019,7 @@ func TestRebuildCountsNewlyJournaledItems(t *testing.T) {
 		nyaaEntry(7, 42, true, "Show - S01E01 (1080p) [G].mkv"),
 		nyaaEntry(8, 43, true, "Other - S01E01 (1080p) [G].mkv"),
 	}
-	if err := newLoggedTestWriter(path, log).Rebuild(t.Context(), entries, FeedInfo{}, FullPass); err != nil {
+	if err := newLoggedTestWriter(path, log).Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	if snap := readSnapshotFile(t, path); len(snap.NyaaFeed) != 2 {
@@ -3043,7 +3046,7 @@ func TestRebuildPrunesAndCountsAnAgedCarriedItem(t *testing.T) {
 		},
 	})
 	log, rec := capture.New()
-	if err := newLoggedTestWriter(path, log).Rebuild(t.Context(), nil, FeedInfo{}, FullPass); err != nil {
+	if err := newLoggedTestWriter(path, log).Rebuild(t.Context(), nil, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	if snap := readSnapshotFile(t, path); len(snap.NyaaFeed) != 0 {
@@ -3072,7 +3075,7 @@ func TestRebuildDropsACarriedItemNamingAnotherTrackerScope(t *testing.T) {
 		},
 	})
 	log, rec := capture.New()
-	if err := newLoggedTestWriter(path, log).Rebuild(t.Context(), nil, FeedInfo{}, FullPass); err != nil {
+	if err := newLoggedTestWriter(path, log).Rebuild(t.Context(), nil, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	if snap := readSnapshotFile(t, path); len(snap.NyaaFeed) != 0 {
@@ -3321,6 +3324,62 @@ func TestAHeldListedReleaseIsWithheldUntilItsOrderIsAired(t *testing.T) {
 	}
 	if back.TitlePolicy != titlePolicyVersion || back.GUID != held.GUID || !back.FirstSeen.Equal(first) {
 		t.Errorf("returned item = %+v, want it served under its GUID and FirstSeen", back)
+	}
+}
+
+// TestAnEntryWithNoSonarrRoutePlacesNothing: SeaDex lists one release, bytes
+// H, as nyaa:11 under an entry no mapping record names (titled Show from
+// AniList) and as nyaa:12 under a series Sonarr numbers in DVD order. With no
+// Sonarr route of its own, entry 11 gets no app-made numbers, though its files
+// name S01E07: a search answered with its page alone (no info hash) serves the
+// tracker title, and RSS the approved bare title, where the holders' fold
+// names the DVD-order series. The routed case is the fixture's premise: the
+// same entry with a route of its own in aired order is placed on both.
+func TestAnEntryWithNoSonarrRoutePlacesNothing(t *testing.T) {
+	hash := strings.Repeat("7", 40)
+	torrent := func(view string) seadex.Torrent {
+		return seadex.Torrent{
+			Tracker: "Nyaa", URL: "https://nyaa.si/view/" + view, InfoHash: hash, ReleaseGroup: "G", IsBest: true,
+			Files: []seadex.File{{Length: 1 << 30, Name: "Show - S01E07 [G].mkv"}},
+		}
+	}
+	entries := []seadex.Entry{
+		{AniListID: 11, Torrents: []seadex.Torrent{torrent("11")}},
+		{AniListID: 12, Torrents: []seadex.Torrent{torrent("12")}},
+	}
+	// The tracker lists the release under a title that places nothing, the
+	// one a search swaps, with no info hash: the key is its only signal.
+	upstream := func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/rss+xml")
+		_, _ = fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel><title>nyaa</title>
+<item><title>Show [G]</title><guid>https://nyaa.si/view/11</guid><comments>https://nyaa.si/view/11</comments><size>2200</size>
+<link>http://%[1]s/download/11.torrent</link><enclosure url="http://%[1]s/download/11.torrent" length="2200" type="application/x-bittorrent"/>
+<torznab:attr name="category" value="5070"/><torznab:attr name="seeders" value="3"/></item>
+</channel></rss>`, r.Host)
+	}
+	for name, tc := range map[string]struct {
+		route int
+		want  string
+	}{
+		"no route":           {want: "Show [G]"},
+		"a route of its own": {route: 502, want: "Show S01E07 [G]"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			info := func(alID int) EntryInfo {
+				if alID == 12 {
+					return EntryInfo{Title: "Show", Kind: KindSeries, TvdbID: 501, NonAiredOrder: true}
+				}
+				return EntryInfo{Title: "Show", Kind: KindSeries, TvdbID: tc.route}
+			}
+			ix := twinIndexer(t, entries, info, upstream, Config{NyaaTorznabURL: "set"})
+			if got, _ := serveTitles(t, ix, "/nyaa?t=search&q=Show&cat=5070&apikey=k"); !slices.Equal(got, []string{tc.want}) {
+				t.Errorf("search served %q, want [%q]", got, tc.want)
+			}
+			if got := titlesOf(ix.feedFor(upstreamNyaa, requesterAny)); !slices.Equal(got, []string{tc.want}) {
+				t.Errorf("RSS serves %q, want [%q]", got, tc.want)
+			}
+		})
 	}
 }
 

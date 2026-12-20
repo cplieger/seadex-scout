@@ -168,8 +168,18 @@ func deferralTorrent() seadex.Torrent {
 	}
 }
 
+// routedTvdbID is a fixture entry's Sonarr route, the TVDB series its
+// mapping record names: an entry with none gets no app-made placement.
+const routedTvdbID = 4242
+
+// routedInfo gives every entry routedTvdbID and nothing else, and routedFeed
+// is a pass's facts made of it.
+func routedInfo(int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID} }
+
+var routedFeed = FeedInfo{Entry: routedInfo}
+
 func deferralInfo(int) EntryInfo {
-	return EntryInfo{Title: "Show", Kind: KindSeries, Season: 1, SeasonKnown: true}
+	return EntryInfo{TvdbID: routedTvdbID, Title: "Show", Kind: KindSeries, Season: 1, SeasonKnown: true}
 }
 
 // twinTorrent is a special whose own title places nothing and whose twin
@@ -881,7 +891,7 @@ func TestTheReadersUpFrontRefusalsCostNoCall(t *testing.T) {
 		}
 	}
 	tor := deferralTorrent()
-	series := EntryInfo{Title: "Show " + long, Kind: KindSeries, Season: 1, SeasonKnown: true}
+	series := EntryInfo{TvdbID: routedTvdbID, Title: "Show " + long, Kind: KindSeries, Season: 1, SeasonKnown: true}
 	t.Run("titles seadex-scout writes", func(t *testing.T) {
 		c := newTitleCheck(t.Context(), noTime)
 		_, o := c.rssTitle(&tor, &series)
@@ -901,7 +911,7 @@ func TestTheReadersUpFrontRefusalsCostNoCall(t *testing.T) {
 		}
 		// A refused rune costs no call either, the show title's keys included.
 		c = newTitleCheck(t.Context(), testReads)
-		_, o = c.rssTitle(&tor, &EntryInfo{Title: "Show \u0130", Kind: KindSeries, Season: 1, SeasonKnown: true})
+		_, o = c.rssTitle(&tor, &EntryInfo{TvdbID: routedTvdbID, Title: "Show \u0130", Kind: KindSeries, Season: 1, SeasonKnown: true})
 		refusedFree(t, "a show title with a refused rune", o, c)
 	})
 	t.Run("a tracker title", func(t *testing.T) {
@@ -1063,7 +1073,7 @@ func TestTheReadersUpFrontRefusalsCostNoCall(t *testing.T) {
 			return seadex.Torrent{Files: []seadex.File{file(n, "S01E01"), file(n, "S01E02")}}
 		}
 		episode5, season1 := wanted{kind: wantEpisodes, season: 1, first: 5, last: 5}, wanted{kind: wantSeason, season: 1}
-		meta := EntryInfo{Season: 1, SeasonKnown: true}
+		meta := EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}
 		done, cancel := context.WithCancel(t.Context())
 		cancel()
 		// Each fixture is placed. With no time a wire-ready title whose base
@@ -1266,7 +1276,7 @@ func TestApplyTitlesLeavesAWithheldItemUnjudged(t *testing.T) {
 // an older revision.
 func TestBareTitleReadsThePayloadsRevision(t *testing.T) {
 	tor := seadex.Torrent{Tracker: "Nyaa", URL: "https://nyaa.si/view/9", Files: []seadex.File{{Length: 1 << 30, Name: "Show - S01E01v2.mkv"}}}
-	meta := EntryInfo{Title: "Show", Kind: KindSeries, Season: 1, SeasonKnown: true}
+	meta := EntryInfo{TvdbID: routedTvdbID, Title: "Show", Kind: KindSeries, Season: 1, SeasonKnown: true}
 	c := testCheck(t)
 	if title, o := c.rssTitle(&tor, &meta); o != titleRefused || c.reads != 0 {
 		t.Errorf("rssTitle = (%q, %v) after %d reads, want refused with none", title, o, c.reads)
@@ -1356,7 +1366,7 @@ func sameOrUndecided(r, q ownedRelease) bool {
 func TestAuditThatDidNotFinishJudgesNothing(t *testing.T) {
 	const raw, edit = "Show - S01 [1080p][x265]-GRP", "Show - S01E07 [1080p][x265]-GRP"
 	e := &seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{{Files: []seadex.File{{Name: "Show - S01E07.mkv", Length: 1 << 30}}}}}
-	census := censusOver(map[string][]curatedRef{"k": {{entry: e, torrent: &e.Torrents[0]}}}, entryInfoFunc(nil))
+	census := censusOver(map[string][]curatedRef{"k": {{entry: e, torrent: &e.Torrents[0]}}}, routedInfo)
 	twoPayloads := map[string]packCensus{"k": census["k"]}
 	c2 := twoPayloads["k"]
 	c2.hashes = 2
@@ -1776,7 +1786,7 @@ func TestAUnitKeysAShowTitleOnce(t *testing.T) {
 func TestADerivedTitleEqualToItsBaseIsReadOnce(t *testing.T) {
 	const want = "[Grp] Show - S01E05 [1080p]"
 	tor := seadex.Torrent{Files: []seadex.File{{Name: want + ".mkv", Length: 1 << 30}}}
-	var meta EntryInfo
+	meta := EntryInfo{TvdbID: routedTvdbID}
 	if d := derive(&tor, &meta); !d.placed || d.title != want || d.base != want {
 		t.Fatalf("derived (%q from %q, placed %v), want %q as its own base, placed", d.title, d.base, d.placed, want)
 	}

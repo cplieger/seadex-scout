@@ -83,7 +83,7 @@ func TestTitleAuditServed_splicesTheEpisodeIntoAWholeSeasonTitleProperty(t *test
 		var r titleRead
 		synctest.Test(t, func(t *testing.T) {
 			check := testCheck(t)
-			audit := titleAudit{census: censusOver(map[string][]curatedRef{"k": {{entry: e, torrent: &e.Torrents[0]}}}, entryInfoFunc(nil)), check: check}
+			audit := titleAudit{census: censusOver(map[string][]curatedRef{"k": {{entry: e, torrent: &e.Torrents[0]}}}, routedInfo), check: check}
 			got, _ = audit.served("k", title)
 			r = check.read(got)
 		})

@@ -834,15 +834,32 @@ func (p *journalPass) census(feeds ...[]journalItem) map[string]packCensus {
 	census := make(map[string]packCensus)
 	for _, feed := range feeds {
 		for i := range feed {
-			refs := p.ev.cur[feed[i].Key]
-			if len(refs) == 0 {
+			key := feed[i].Key
+			if !p.lists(key) {
 				continue
 			}
-			id := identityOf(feed[i].Key, refs, p.ev.hashRefs)
-			census[feed[i].Key] = censusOf(&id, p.infoFor)
+			id := identityOf(key, p.ev.cur[key], p.ev.hashRefs)
+			c := censusOf(&id, p.infoFor)
+			own := p.infoFor(feed[i].AniListID)
+			c.unplaceable = !placeable(&own)
+			census[key] = c
 		}
 	}
 	return census
+}
+
+// lists reports whether SeaDex lists key now (the pass's curated index).
+func (p *journalPass) lists(key string) bool { return len(p.ev.cur[key]) > 0 }
+
+// listed is the rows of feed whose key SeaDex lists now, in order.
+func (p *journalPass) listed(feed []journalItem) []journalItem {
+	out := make([]journalItem, 0, len(feed))
+	for i := range feed {
+		if p.lists(feed[i].Key) {
+			out = append(out, feed[i])
+		}
+	}
+	return out
 }
 
 // growJournal adds the newly published torrents to the per-scope journals.
@@ -1040,9 +1057,10 @@ type titleBasis struct {
 	// Seasoned is whether the raw title states Season: a season or
 	// episodes reading, where an absolute one states none.
 	Seasoned bool
-	// NonAired is whether a holder's series is numbered in a non-aired
-	// order, under which the edit writes no placement (correct).
-	NonAired bool
+	// NoPlacement is whether the edit may write no placement (correct): the
+	// item's own entry is not placeable, or a holder's series is numbered in
+	// a non-aired order.
+	NoPlacement bool
 }
 
 // fileFacts is what one holder's files state about its payload
@@ -1055,8 +1073,12 @@ type fileFacts struct {
 	// Span is a single episode's span as its representative file states it
 	// (episodeSpan): its season (payload.AbsoluteSeason for an absolute
 	// number) and its numbers; Spanned is whether the file states one.
-	Span    payload.EpisodeSpan
+	Span payload.EpisodeSpan
+	// Season is the one season a pack's files name (packSeason), and Named
+	// whether they name one; an absolute-numbered pack names none.
+	Season  int
 	Spanned bool
+	Named   bool
 	Grade   packEvidence
 }
 
@@ -1093,10 +1115,14 @@ func (b *titleBasis) contradicts(h *holderWord) bool {
 	return h.files.Grade != packEvidenceUnknown && !h.files.agrees(&b.Files)
 }
 
-// statesOtherSeason reports whether f's stated span names a season other than
-// season; an absolute number names none.
+// statesOtherSeason reports whether f names a season other than season: a
+// single episode's stated span, or the one season a pack's files name. An
+// absolute number names none.
 func (f *fileFacts) statesOtherSeason(season int) bool {
-	return f.Spanned && f.Span.Season != payload.AbsoluteSeason && f.Span.Season != season
+	if f.Spanned {
+		return f.Span.Season != payload.AbsoluteSeason && f.Span.Season != season
+	}
+	return f.Named && f.Season != season
 }
 
 // packCensus is the evidence a pass holds about one journal item's harvested
@@ -1105,6 +1131,9 @@ func (f *fileFacts) statesOtherSeason(season int) bool {
 type packCensus struct {
 	holders []holderWord
 	hashes  int
+	// unplaceable: the journal item's own entry gets no app-made placement
+	// (placeable).
+	unplaceable bool
 }
 
 // twoPayloads reports whether the item's identity names two payloads, which
@@ -1114,16 +1143,17 @@ func (c *packCensus) twoPayloads() bool { return c.hashes > 1 }
 // vetoes reports whether the holders contradict an edit resting on b: a
 // holder contradicts b, two readable coverages differ, b's own first (a
 // coverage one side cannot read abstains), or, where no holder resolves a
-// season, b's files state a season other than the title's.
+// season, a holder's files state a season other than the title's.
 func (c *packCensus) vetoes(b *titleBasis) bool {
 	coverage := b.Files.Coverage
-	resolved := false
+	resolved, otherSeason := false, false
 	for i := range c.holders {
 		h := &c.holders[i]
 		if b.contradicts(h) {
 			return true
 		}
 		resolved = resolved || h.seasonKnown
+		otherSeason = otherSeason || h.files.statesOtherSeason(b.Season)
 		switch {
 		case h.files.Coverage == "":
 		case coverage == "":
@@ -1132,19 +1162,19 @@ func (c *packCensus) vetoes(b *titleBasis) bool {
 			return true
 		}
 	}
-	// With no resolved season, the files' own season is the title's only check.
-	return b.Seasoned && !resolved && b.Files.statesOtherSeason(b.Season)
+	// With no resolved season, the files' own seasons are the title's only check.
+	return b.Seasoned && !resolved && otherSeason
 }
 
 // basis is the basis an edit of a title read as p would rest on: the files of
-// the first holder that states facts, p's season, and whether a holder's
-// series is in a non-aired order.
+// the first holder that states facts, p's season, and whether the edit may
+// write no placement.
 func (c *packCensus) basis(p *lineRead) titleBasis {
 	b := titleBasis{Season: p.season, Seasoned: p.kind != placeAbsolute}
 	if i := slices.IndexFunc(c.holders, func(h holderWord) bool { return h.files.Grade != packEvidenceUnknown }); i >= 0 {
 		b.Files = c.holders[i].files
 	}
-	b.NonAired = slices.ContainsFunc(c.holders, func(h holderWord) bool { return h.nonAired })
+	b.NoPlacement = c.unplaceable || slices.ContainsFunc(c.holders, func(h holderWord) bool { return h.nonAired })
 	return b
 }
 
@@ -1242,7 +1272,7 @@ type titleEdit struct {
 // correction, and o is titleDeferred when the edit's check did not finish.
 func (b *titleBasis) edit(check *titleCheck, r *titleRead, p *lineRead, raw string) (title string, corrected bool, o titleOutcome) {
 	ed := titleEdit{title: raw, w: p.wanted(), start: p.tokenStart, end: p.tokenEnd}
-	if p.kind == placeSeason && b.Files.Grade == packEvidenceSingle && !b.NonAired {
+	if p.kind == placeSeason && b.Files.Grade == packEvidenceSingle && !b.NoPlacement {
 		corrected = b.correct(&ed)
 	}
 	rev := release.ParseTitleRevision(raw)
@@ -1301,15 +1331,18 @@ func censusOf(id *itemIdentity, infoFor EntryInfoFunc) packCensus {
 func holderWordOf(ref curatedRef, infoFor EntryInfoFunc) holderWord {
 	t := ref.torrent
 	info := infoFor(ref.entry.AniListID)
-	_, oneSeason, named := packSeason(t.Files)
+	season, oneSeason, named := packSeason(t.Files)
 	h := holderWord{season: info.Season, seasonKnown: info.SeasonKnown, twoSeasons: named && !oneSeason, nonAired: info.NonAiredOrder}
 	grade := packEvidenceOf(t)
 	if grade == packEvidenceUnknown {
 		return h
 	}
 	h.files = fileFacts{Grade: grade, Revision: classify.PayloadRevision(t.Files), Coverage: coverageOf(t.Files)}
-	if grade == packEvidenceSingle {
+	switch grade {
+	case packEvidenceSingle:
 		h.files.Span, h.files.Spanned = episodeSpan(t.Files)
+	case packEvidencePack:
+		h.files.Season, h.files.Named = season, oneSeason
 	}
 	return h
 }

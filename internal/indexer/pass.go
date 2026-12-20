@@ -81,7 +81,7 @@ type ownershipMemo struct {
 // owners can see a contested id. Records and candidates are planned before
 // any read (plan); a check runs only while its signals' votes can still
 // change a lookup (readFreeVotes.settled), and one that leaves its title
-// empty is folded into them (abstain). m keeps the checks, never the votes.
+// empty vetoes them (vetoEmpty). m keeps the checks, never the votes.
 func (m *ownershipMemo) ownership(c *titleCheck, entries []seadex.Entry, infoFor EntryInfoFunc) map[string][]ownedRelease {
 	planned, listings := m.plan(entries, infoFor)
 	votes := newReadFreeVotes(planned)
@@ -101,7 +101,7 @@ func (m *ownershipMemo) ownership(c *titleCheck, entries []seadex.Entry, infoFor
 				swapLeft = true
 			}
 		}
-		votes.abstain(&p.r, twinLeft, swapLeft)
+		votes.vetoEmpty(&p.r, twinLeft, swapLeft)
 		out[p.owner] = append(out[p.owner], p.r)
 	}
 	m.listings = make(map[listingDigest]listingChecks, len(listings))
@@ -259,7 +259,7 @@ func (p *plannedOwner) decideTwin(c *titleCheck) titleOutcome {
 
 // readFreeVotes is each identity signal's twin and swap vote over its
 // records' candidates before any read (titleVote.addCandidate), and over the
-// checks that left a title empty since (abstain), grouped as projectCuration
+// checks that left a title empty since (vetoEmpty), grouped as projectCuration
 // groups the records: by tracker key and by info hash.
 type readFreeVotes struct {
 	byKey, byHash map[string]candidateVotes
@@ -288,12 +288,12 @@ func (cv candidateVotes) with(p *plannedOwner) candidateVotes {
 	return cv
 }
 
-// abstain folds into the votes of r's signals the checks of r that left its
-// twin or its swap title empty, as lookup folds r (foldOwnerIntoSignal): an
-// empty title abstains, so a later holder of a signal it vetoes is settled.
-// A twin left undecided is not folded: its candidate is already in the vote,
-// and its unresolved flag vetoes nothing.
-func (v readFreeVotes) abstain(r *ownedRelease, twin, swap bool) {
+// vetoEmpty folds into the votes of r's signals the checks of r that left
+// its twin or its swap title empty, as lookup folds r (foldOwnerIntoSignal):
+// an empty title vetoes the vote, so a later holder of that signal is
+// settled. A twin left undecided is not folded: its candidate is already in
+// the vote, and its unresolved flag vetoes nothing.
+func (v readFreeVotes) vetoEmpty(r *ownedRelease, twin, swap bool) {
 	if !twin && !swap {
 		return
 	}
@@ -372,7 +372,9 @@ func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedI
 		carriedAB = append(carriedAB, newAB...)
 		writes.nyaa, writes.ab = carriedNyaa, carriedAB
 
-		feeds := map[string][]journalItem{upstreamNyaa: writes.nyaa, upstreamAB: writes.ab}
+		// Only a row SeaDex lists now has a title the census decides, so only
+		// such rows are due a harvest query.
+		feeds := map[string][]journalItem{upstreamNyaa: pass.listed(writes.nyaa), upstreamAB: pass.listed(writes.ab)}
 		if kind == FullPass {
 			js.harvest, writes.cursor = w.harvest.harvestTitles(ctx, feeds, writes.titles, infoFor, prev.cursor)
 		} else {

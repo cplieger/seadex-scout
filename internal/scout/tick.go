@@ -82,14 +82,8 @@ func (s *Scout) tick(ctx context.Context) bool {
 	case count == 0:
 		s.resetOversize()
 		s.resetUnreachable()
-		// A complete tick: the probe answered, and the answer was "nothing". Nothing
-		// was compared, so the standing set is re-stated rather than replaced.
-		s.notifier.Reemit()
-		if cat := s.quickCatalogue(since); cat != nil {
-			return s.tickQuiet(ctx, cat)
-		}
-		return s.tickComplete(ctx, 0, 0, nil, nil)
-	case count >= seadexapi.MaxWindowEntries:
+		return s.tickQuiet(ctx, since)
+	case count > seadexapi.MaxWindowEntries:
 		// This EXIT's own evidence settles the other counter: the probe read the
 		// upstream, and the answer was not empty.
 		s.resetUnreachable()
@@ -223,7 +217,7 @@ func (s *Scout) settleRestoredTickConditions(ctx context.Context) {
 		return
 	}
 	s.resetUnreachable()
-	if count < seadexapi.MaxWindowEntries {
+	if count <= seadexapi.MaxWindowEntries {
 		s.resetOversize()
 	}
 }
@@ -241,13 +235,11 @@ func (s *Scout) warnOversizeWindow(count int) {
 }
 
 // tickChanged runs the tick's work once the probe has said there is something to
-// do and that it fits: fetch the window, run the feed's quick pass with it
-// (quickPass), and report the findings its entries produce. It compares against the CACHED
-// library snapshot rather than walking the arrs - the whole reason a tick is
-// cheap, and the source of one accepted regression: an upgrade the operator
-// performs is noticed only by the next reconcile. A bulk upstream edit landing
-// between the two requests can make the window multi-page after all, and the
-// walk pages it rather than refusing evidence the upstream already sent.
+// do and that it fits: fetch the window, run the feed's quick pass with it when
+// one response delivered it whole (seadexapi.Window.Whole), and report the
+// findings its entries produce. It compares against the CACHED library snapshot
+// rather than walking the arrs: an upgrade the operator performs is noticed
+// only by the next reconcile.
 func (s *Scout) tickChanged(ctx context.Context, since time.Time, count int) bool {
 	cat := s.quickCatalogue(since)
 	st := s.loadState(ctx)
@@ -274,10 +266,15 @@ func (s *Scout) tickChanged(ctx context.Context, since time.Time, count int) boo
 		return s.tickMappingUnusable(ctx, mapErr, &st, &mapCache)
 	}
 	if cat != nil {
-		s.quickPass(ctx, cat, window, idx, &st)
+		if window.Whole {
+			s.quickPass(ctx, cat, window.Entries, idx, &st)
+		} else {
+			s.log.Warn("seadex change window not delivered whole by one response; feed left as it is",
+				"entries", len(window.Entries))
+		}
 	}
-	// The scoped comparison takes even an incomplete window: it never treats an
-	// absent entry as evidence.
+	// The scoped comparison takes any window: it never treats an absent entry as
+	// evidence.
 	entries := window.Entries
 	result := s.matcher.Match(ctx, entries, &st.Library, idx, st.Memo)
 	if ctx.Err() != nil {
@@ -298,16 +295,24 @@ func (s *Scout) tickChanged(ctx context.Context, since time.Time, count int) boo
 	return s.tickComplete(ctx, len(entries), len(findings), &st, &mapCache)
 }
 
-// tickQuiet runs the feed pass of a tick whose window is empty, so a quiet
-// SeaDex stretch still ages items out and applies a mapping or order change.
-// It needs the state and a usable mapping as a changed tick does.
-func (s *Scout) tickQuiet(ctx context.Context, cat *catalogue) bool {
+// tickQuiet closes a tick whose probe answered that nothing changed. Nothing
+// was compared, so the standing set is re-stated rather than replaced, once, at
+// the exit the tick takes. With a held catalogue the feed pass still runs, so a
+// quiet SeaDex stretch ages items out and applies a mapping or order change; it
+// needs the state and a usable mapping as a changed tick does.
+func (s *Scout) tickQuiet(ctx context.Context, since time.Time) bool {
+	cat := s.quickCatalogue(since)
+	if cat == nil {
+		s.notifier.Reemit()
+		return s.tickComplete(ctx, 0, 0, nil, nil)
+	}
 	st := s.loadState(ctx)
 	mapCache, idx, mapErr := s.loadMapping(ctx, &st)
 	if !mapUsable(mapErr) {
 		return s.tickMappingUnusable(ctx, mapErr, &st, &mapCache)
 	}
-	s.quickPass(ctx, cat, seadexapi.Window{}, idx, &st)
+	s.quickPass(ctx, cat, nil, idx, &st)
+	s.notifier.Reemit()
 	return s.tickComplete(ctx, 0, 0, &st, &mapCache)
 }
 

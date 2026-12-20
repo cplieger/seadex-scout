@@ -48,9 +48,10 @@ const (
 	// decode, guarding against an oversized or malicious payload.
 	maxPageBytes = 48 << 20
 
-	// MaxWindowEntries is the window size a caller must NOT reach: the bound is exclusive,
-	// so a window strictly under it is always ONE request. At or over it a caller defers
-	// to a full pass, since the walk sorts on `created` and page 1 holds the OLDEST.
+	// MaxWindowEntries is the most entries a window may hold: one request carries a
+	// page of them, and a window walk ends at a first response that counted exactly
+	// what it carried (Window.Whole). Over it a caller defers to a full pass, since the
+	// walk sorts on `created` and page 1 holds the OLDEST.
 	MaxWindowEntries = perPage
 
 	// maxProbeBytes bounds CountWindow's response. It carries one id and the
@@ -198,9 +199,11 @@ func NewClient(httpClient *http.Client, baseURL string, opts ...Option) *Client 
 }
 
 // pbList is the PocketBase list-response envelope for the entries collection.
+// TotalItems is nil when the response carried no count (absent or null), which
+// is never a count of zero.
 type pbList struct {
+	TotalItems *int      `json:"totalItems"`
 	Items      []pbEntry `json:"items"`
-	TotalItems int       `json:"totalItems"`
 	TotalPages int       `json:"totalPages"`
 }
 
@@ -245,10 +248,8 @@ type fetchTotals struct {
 	elements       int
 	reportedTotal  int
 	reportedPages  int
-	// counted is the most entries any response counted for the walk: the entries
-	// delivered before it plus its totalItems, which counts only the records after
-	// the cursor (Window.Counted).
-	counted int
+	// whole is Window.Whole: set by the first response, cleared by any later one.
+	whole bool
 }
 
 // cursor is the keyset position of the catalogue walk: the (created, id) pair of the
@@ -407,8 +408,8 @@ func windowFilter(t time.Time) string {
 // them: one request of ~88 bytes (perPage=1, fields=id), read off totalItems. It is the
 // tick's cost bound - reading the count off a real page would download up to ~2.9 MiB
 // per tick, and a one-page cap cannot substitute because page 1 of an oversized window
-// holds the OLDEST records. A negative total is an error, not a zero: PocketBase
-// answers totalItems -1 when asked to skip the count.
+// holds the OLDEST records. An absent, null or negative total is an error, not a
+// zero: PocketBase answers totalItems -1 when asked to skip the count.
 func (c *Client) CountWindow(ctx context.Context, since time.Time) (int, error) {
 	if since.IsZero() {
 		return 0, errors.New("seadex: CountWindow needs a non-zero since")
@@ -434,11 +435,14 @@ func (c *Client) CountWindow(ctx context.Context, since time.Time) (int, error) 
 	if err := json.Unmarshal(body, &list); err != nil {
 		return 0, boundDecodeError("seadex: decode window count", err)
 	}
-	if list.TotalItems < 0 {
+	switch {
+	case list.TotalItems == nil:
+		return 0, errors.New("seadex: window count reported no total; upstream did not count")
+	case *list.TotalItems < 0:
 		return 0, fmt.Errorf("seadex: window count reported a negative total (%d); "+
-			"upstream refused to count", list.TotalItems)
+			"upstream refused to count", *list.TotalItems)
 	}
-	return list.TotalItems, nil
+	return *list.TotalItems, nil
 }
 
 // FetchEntries walks the entire entries collection with torrents expanded and returns
@@ -454,25 +458,21 @@ func (c *Client) FetchEntries(ctx context.Context) ([]seadex.Entry, error) {
 	return all, err
 }
 
-// Window is one change window's fetch (FetchWindow): the entries it delivered and the
-// most entries any of its responses counted.
+// Window is one change window's fetch (FetchWindow).
 type Window struct {
 	Entries []seadex.Entry
-	// Counted is the most entries any response of the walk counted: the entries
-	// delivered before that response plus its totalItems, which counts only the
-	// records after the keyset cursor. An entry deleted from the unread part, or
-	// updated into the window ahead of the cursor, during the walk leaves a count the
-	// delivery does not meet.
-	Counted int
+	// Whole reports that one response delivered the window: the walk made a single
+	// request, and its response counted exactly the records it carried. Each keyset
+	// response counts only the records after its own cursor, so the counts of several
+	// responses are not one view of the window: a record updated during the walk can
+	// fall between them unseen.
+	Whole bool
 }
-
-// Complete reports whether the window delivered every entry its responses counted.
-func (w Window) Complete() bool { return len(w.Entries) >= w.Counted }
 
 // FetchWindow walks the records changed since since, keyset-paged and budgeted as
 // FetchEntries is. A window is legitimately empty, so only the structural and
-// metadata guards refuse it; whether it holds every changed record is the result's
-// to say (Window.Complete). A zero since is an error rather than a silent full fetch:
+// metadata guards refuse it; whether one response delivered it whole is the result's
+// to say (Window.Whole). A zero since is an error rather than a silent full fetch:
 // the zero time is also what a failed timestamp parse yields.
 func (c *Client) FetchWindow(ctx context.Context, since time.Time) (Window, error) {
 	if since.IsZero() {
@@ -482,7 +482,7 @@ func (c *Client) FetchWindow(ctx context.Context, since time.Time) (Window, erro
 	if err != nil {
 		return Window{}, err
 	}
-	return Window{Entries: all, Counted: tot.counted}, nil
+	return Window{Entries: all, Whole: tot.whole}, nil
 }
 
 // walk is the keyset walk both fetches run, judged by opts.mode's guards
@@ -649,8 +649,10 @@ func (c *Client) fetchAndAppend(ctx context.Context, page int, all []seadex.Entr
 	}
 	tot.bytes += n
 	tot.elements += elems
-	tot.reportedTotal = max(tot.reportedTotal, list.TotalItems)
-	tot.counted = max(tot.counted, len(all)+list.TotalItems)
+	if list.TotalItems != nil {
+		tot.reportedTotal = max(tot.reportedTotal, *list.TotalItems)
+	}
+	tot.whole = page == 1 && list.TotalItems != nil && *list.TotalItems == len(list.Items)
 	tot.reportedPages = max(tot.reportedPages, list.TotalPages)
 	if verr := validatePageIdentities(list.Items, page, tot); verr != nil {
 		return all, false, verr
@@ -670,6 +672,8 @@ func (c *Client) fetchAndAppend(ctx context.Context, page int, all []seadex.Entr
 	if err != nil {
 		return all, false, err
 	}
+	// A whole window's count says nothing is left, a full page's too.
+	done = done || opts.mode == fetchWindow && tot.whole
 	if !done {
 		*cur = next
 	}
@@ -704,7 +708,7 @@ func pageFetchError(err error, page, fetched int) error {
 
 // validatePageIdentities enforces the catalogue's primary-key invariant across the
 // whole walk: every entry is keyed by ONE positive, unique AniList ID. The budgets
-// prove a chunk is well-shaped and the arithmetic proves the counts add up, but neither
+// prove a chunk is well-shaped and the count guards compare the totals, but neither
 // notices key loss - an omitted alID decodes as 0 and a repeated alID can stand in for
 // a dropped record. Failing the whole fetch is the fail-safe direction.
 func validatePageIdentities(items []pbEntry, page int, tot *fetchTotals) error {

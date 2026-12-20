@@ -39,7 +39,7 @@ func evidenceInfo(alID int) EntryInfo {
 	if alID == 1 || alID == 4 {
 		season = 2
 	}
-	return EntryInfo{Title: "Show", Kind: KindSeries, Season: season, SeasonKnown: true}
+	return EntryInfo{TvdbID: routedTvdbID, Title: "Show", Kind: KindSeries, Season: season, SeasonKnown: true}
 }
 
 // evidenceWriter seeds a snapshot whose cache holds the raw tracker title of
@@ -172,7 +172,7 @@ func TestTitleAuditRefusesAOneSeasonClaimOverTwoSeasons(t *testing.T) {
 				files = append(files, seadex.File{Name: n, Length: 1 << 30})
 			}
 			e := &seadex.Entry{AniListID: 1}
-			census := censusOver(map[string][]curatedRef{"k": {{entry: e, torrent: &seadex.Torrent{Files: files}}}}, entryInfoFunc(nil))
+			census := censusOver(map[string][]curatedRef{"k": {{entry: e, torrent: &seadex.Torrent{Files: files}}}}, routedInfo)
 			if got, _ := (titleAudit{census: census, check: testCheck(t)}).served("k", raw); got != tc.want {
 				t.Errorf("served = %q, want %q", got, tc.want)
 			}
@@ -239,7 +239,7 @@ func TestRefusedRefreshWithholdsTheItem(t *testing.T) {
 			if alID == 7 {
 				title = "Show"
 			}
-			return EntryInfo{Title: title, Kind: KindSeries, Season: 2, SeasonKnown: true}
+			return EntryInfo{TvdbID: routedTvdbID, Title: title, Kind: KindSeries, Season: 2, SeasonKnown: true}
 		}}
 	}
 	pass := func(name string, kind Pass, show int, entries ...seadex.Entry) journalItem {
@@ -359,7 +359,7 @@ func TestSeasonCountsReadsEachFileOwnKey(t *testing.T) {
 		{Name: "Show S01E01-E12 [Grp]/Show - 13 (1080p).mkv"},
 		{Name: "Show S01E01-E12 [Grp]/Show - 14 (1080p).mkv"},
 	}}
-	s, ok := packSeasonNumber(tor, &EntryInfo{Seasons: []SeasonRange{{Season: 2, First: 13, Last: 24}}})
+	s, ok := packSeasonNumber(tor, &EntryInfo{TvdbID: routedTvdbID, Seasons: []SeasonRange{{Season: 2, First: 13, Last: 24}}})
 	if !ok || s != 2 {
 		t.Errorf("packSeasonNumber = %d, %v, want 2, true (the range, not the directory's S01)", s, ok)
 	}
@@ -382,7 +382,7 @@ func TestRepresentativeFileReadsEachFileOwnKey(t *testing.T) {
 // entry resolves to.
 func TestDerivedTitleKeepsATwoSeasonPackWhole(t *testing.T) {
 	tor := &seadex.Torrent{Files: []seadex.File{{Name: "Show - S01E12.mkv"}, {Name: "Show - S02E01.mkv"}}}
-	if got, want := derivedTitle(tor, &EntryInfo{Season: 1, SeasonKnown: true}), "Show - S01E12"; got != want {
+	if got, want := derivedTitle(tor, &EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}), "Show - S01E12"; got != want {
 		t.Errorf("derivedTitle = %q, want %q (no one season speaks for the pack)", got, want)
 	}
 }
@@ -419,7 +419,7 @@ func TestDirectoryOnlyEpisodesAgreeOnlyOnTheirSeason(t *testing.T) {
 		{"one season is corrected", []curatedRef{s1, listing(3, "Show - S01E07 (1080p) [G]")}, "Show - S01E07 (1080p) [G]"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			census := censusOver(map[string][]curatedRef{"nyaa:7": tc.refs}, entryInfoFunc(nil))
+			census := censusOver(map[string][]curatedRef{"nyaa:7": tc.refs}, routedInfo)
 			if got, judged := (titleAudit{census: census, check: testCheck(t)}).served("nyaa:7", raw); !judged || got != tc.want {
 				t.Errorf("served = %q (judged %v), want %q", got, judged, tc.want)
 			}
@@ -447,9 +447,75 @@ func TestAnEditNeverKeepsASeasonTheFilesContradict(t *testing.T) {
 				Tracker: "Nyaa", URL: "https://nyaa.si/view/7", ReleaseGroup: "G",
 				Files: []seadex.File{{Length: 1 << 30, Name: tc.file}},
 			}}}
-			census := censusOver(map[string][]curatedRef{"nyaa:7": {{entry: e, torrent: &e.Torrents[0]}}}, entryInfoFunc(nil))
+			census := censusOver(map[string][]curatedRef{"nyaa:7": {{entry: e, torrent: &e.Torrents[0]}}}, routedInfo)
 			if got, judged := (titleAudit{census: census, check: testCheck(t)}).served("nyaa:7", raw); !judged || got != tc.want {
 				t.Errorf("served = %q (judged %v), want %q", got, judged, tc.want)
+			}
+		})
+	}
+}
+
+// TestAPackEditNeverKeepsASeasonTheFilesContradict: over a pack whose files
+// name season 2 at revision 2, with no resolved mapping season, a season 1
+// title is served as written, never given the payload's revision token;
+// files naming season 1, an absolute-numbered pack (which names no season)
+// and a resolved season 1 (cour-local numbering wins) take the token.
+func TestAPackEditNeverKeepsASeasonTheFilesContradict(t *testing.T) {
+	const raw = "Show - S01 (1080p) [G]"
+	const revised = "Show - S01 [v2] (1080p) [G]"
+	pack := func(first, second string) []seadex.File {
+		return []seadex.File{{Length: 1 << 30, Name: first}, {Length: 1 << 30, Name: second}}
+	}
+	seasonTwo := pack("Show - S02E01v2 (1080p) [G].mkv", "Show - S02E02 (1080p) [G].mkv")
+	for _, tc := range []struct {
+		name  string
+		files []seadex.File
+		info  EntryInfo
+		want  string
+	}{
+		{"the files name season 2", seasonTwo, EntryInfo{}, raw},
+		{"the files name season 1", pack("Show - S01E01v2 (1080p) [G].mkv", "Show - S01E02 (1080p) [G].mkv"), EntryInfo{}, revised},
+		{"an absolute-numbered pack names no season", pack("Show - 01v2 (1080p) [G].mkv", "Show - 02 (1080p) [G].mkv"), EntryInfo{}, revised},
+		{"a resolved season 1 wins over the files", seasonTwo, EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}, revised},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := &seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{{
+				Tracker: "Nyaa", URL: "https://nyaa.si/view/7", ReleaseGroup: "G", Files: tc.files,
+			}}}
+			if g := packEvidenceOf(&e.Torrents[0]); g != packEvidencePack {
+				t.Fatalf("fixture grade %v, want a pack", packEvidenceName(g))
+			}
+			info := func(int) EntryInfo { return tc.info }
+			census := censusOver(map[string][]curatedRef{"nyaa:7": {{entry: e, torrent: &e.Torrents[0]}}}, info)
+			if got, judged := (titleAudit{census: census, check: testCheck(t)}).served("nyaa:7", raw); !judged || got != tc.want {
+				t.Errorf("served = %q (judged %v), want %q", got, judged, tc.want)
+			}
+		})
+	}
+}
+
+// TestAPackEditVetoReadsEveryHolder: two holders of one release agree on a
+// v2 pack, one absolute-numbered and one whose files name season 2 beside a
+// full-size unnumbered file (its coverage unreadable). With no resolved
+// season the season 2 holder vetoes an S01 title's edit in either order.
+func TestAPackEditVetoReadsEveryHolder(t *testing.T) {
+	const raw = "Show - S01 (1080p) [G]"
+	holder := func(alID int, names ...string) curatedRef {
+		files := make([]seadex.File, 0, len(names))
+		for _, n := range names {
+			files = append(files, seadex.File{Length: 1 << 30, Name: n})
+		}
+		e := &seadex.Entry{AniListID: alID, Torrents: []seadex.Torrent{{Tracker: "Nyaa", URL: "https://nyaa.si/view/7", ReleaseGroup: "G", Files: files}}}
+		return curatedRef{entry: e, torrent: &e.Torrents[0]}
+	}
+	absolute := holder(1, "Show - 01v2 (1080p) [G].mkv", "Show - 02 (1080p) [G].mkv")
+	seasonTwo := holder(2, "Show - S02E01v2 (1080p) [G].mkv", "Show - S02E02 (1080p) [G].mkv", "Show Extras (1080p) [G].mkv")
+	info := func(int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID} }
+	for name, refs := range map[string][]curatedRef{"absolute first": {absolute, seasonTwo}, "season 2 first": {seasonTwo, absolute}} {
+		t.Run(name, func(t *testing.T) {
+			census := censusOver(map[string][]curatedRef{"nyaa:7": refs}, info)
+			if got, judged := (titleAudit{census: census, check: testCheck(t)}).served("nyaa:7", raw); !judged || got != raw {
+				t.Errorf("served = %q (judged %v), want %q", got, judged, raw)
 			}
 		})
 	}
@@ -479,7 +545,7 @@ func TestAnEditUnderANonAiredOrderPlacesNothing(t *testing.T) {
 		Files: []seadex.File{{Length: 1 << 30, Name: "Show - S01E05 (1080p) [G].mkv"}},
 	}}}
 	for _, nonAired := range []bool{false, true} {
-		info := func(int) EntryInfo { return EntryInfo{NonAiredOrder: nonAired} }
+		info := func(int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID, NonAiredOrder: nonAired} }
 		census := censusOver(map[string][]curatedRef{"nyaa:7": {{entry: e, torrent: &e.Torrents[0]}}}, info)
 		want := "Show - S01E05 (1080p) [G]"
 		if nonAired {

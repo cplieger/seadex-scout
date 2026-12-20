@@ -56,7 +56,8 @@ type EntryInfo struct {
 	Season int
 	// TvdbID is the series id the entry's mapping record carries, 0 when it has
 	// none. It feeds the rendered tvdbid attribute, which is what lets Sonarr
-	// resolve a series it could not parse out of the release title.
+	// resolve a series it could not parse out of the release title, and an
+	// entry with none gets no app-made placement (wantedPlacement).
 	TvdbID      int
 	SeasonKnown bool
 	Kind        MediaKind
@@ -154,6 +155,11 @@ func categoriesFor(isMovie bool) []int {
 func synthesizeTitle(t *seadex.Torrent, meta *EntryInfo) string {
 	title := strings.TrimSpace(meta.Title)
 	switch {
+	case title == "" && meta.Kind == KindMovie:
+		// The series rules (derive) are not a film's: its file name is served
+		// as it is.
+		base, _ := fileNameBase(t)
+		return base
 	case title == "":
 		return derivedTitle(t, meta)
 	case meta.Kind == KindMovie && meta.Year > 0:
@@ -217,74 +223,75 @@ func withRevision(title string, at int, rev release.Revision) string {
 // packSeasonNumber resolves the season a PACK is labeled with, in the one
 // precedence both title paths share: none when its files name several real
 // seasons (Sonarr would take the whole batch as that one season), else the
-// entry's resolved season (fansub numbering is cour-local), else the pack's
-// own file season, else the map's season ranges, so a range never rewrites a
-// token a release name carries. ok is false when no source pins a season;
-// each caller then supplies its own fallback (no token on the assembled path,
-// the file's own season half on the derived one).
+// entry's resolved season (fansub numbering is cour-local), else the one
+// season its files are placed in (packFilesSeason). ok is false when no source
+// pins a season; each caller then supplies its own fallback (no token on the
+// assembled path, the file's own season half on the derived one).
 func packSeasonNumber(t *seadex.Torrent, meta *EntryInfo) (int, bool) {
-	s, ok, named := packSeason(t.Files)
-	switch {
+	switch _, ok, named := packSeason(t.Files); {
 	case named && !ok:
 		return 0, false
 	case meta.SeasonKnown:
 		return meta.Season, true
-	case named:
-		return s, true
 	}
-	return rangeSeason(meta.Seasons, t.Files)
+	return packFilesSeason(t.Files, meta.Seasons)
 }
 
-// rangeSeason resolves the season a tokenless absolute-numbered pack is labeled
-// with from the entry's season ranges: the pack's absolute episode span, then
-// EXACTLY one range containing the whole span. Zero or several containing
-// ranges (a pack straddling a season boundary, or a span two ranges both
-// claim) yield no season: the label is written only where
-// the mapping places the WHOLE release inside one TVDB season.
-func rangeSeason(ranges []SeasonRange, files []seadex.File) (int, bool) {
-	if len(ranges) == 0 {
+// packFilesSeason is the one season every census file of a pack is placed
+// in: a file by its last SxxExx token, else by the one season range holding
+// its absolute "- NN" number, so a range never rewrites a token a file name
+// carries. A file keyed by its directory is placed only when no other census
+// file shares that directory, whose token then names a batch, not the file.
+// A file placed by none of these, or files in two real seasons, give no
+// season; a season 0 file abstains beside a real season, as in packSeason.
+func packFilesSeason(files []seadex.File, ranges []SeasonRange) (season int, ok bool) {
+	census := payload.Census(files)
+	inDir := make(map[string]int, len(census))
+	for i := range census {
+		inDir[path.Dir(census[i].Name)]++
+	}
+	for i := range census {
+		name, key := census[i].Name, payload.EpisodeKeyBase(census[i].Name)
+		s, placed := fileSeason(key, ranges)
+		if key != payload.StripExt(path.Base(name)) && inDir[path.Dir(name)] > 1 {
+			placed = false
+		}
+		switch {
+		case !placed:
+			return 0, false
+		case s == 0:
+			ok = true
+		case season != 0 && s != season:
+			return 0, false
+		default:
+			season, ok = s, true
+		}
+	}
+	return season, ok
+}
+
+// fileSeason places one file's episode key base: its last SxxExx token's
+// season, else the season of the one range holding its absolute number.
+func fileSeason(base string, ranges []SeasonRange) (int, bool) {
+	if l := payload.LastSubmatchIndex(payload.EpisodeToken, base); l != nil {
+		s, err := strconv.Atoi(base[l[4]+1 : l[5]])
+		return s, err == nil
+	}
+	l := payload.LastSubmatchIndex(payload.AbsoluteEpisode, base)
+	if l == nil {
 		return 0, false
 	}
-	first, last, ok := absoluteEpisodeSpan(files)
-	if !ok {
+	n, err := strconv.Atoi(payload.EpisodeVersion.ReplaceAllString(base[l[2]:l[3]], ""))
+	if err != nil {
 		return 0, false
 	}
 	season, hits := 0, 0
 	for _, r := range ranges {
-		if r.contains(first, last) {
+		if r.contains(n, n) {
 			season, hits = r.Season, hits+1
 		}
 	}
-	if hits != 1 {
-		return 0, false
-	}
-	return season, true
-}
-
-// absoluteEpisodeSpan reads the lowest and highest absolute "- NN" episode
-// number across a pack's census population, keyed exactly as payload.DistinctEpisodes'
-// absolute arm keys them (payload.EpisodeKeyBase, version suffix stripped). ok is false
-// when no file carries the absolute form.
-func absoluteEpisodeSpan(files []seadex.File) (first, last int, ok bool) {
-	for _, f := range payload.Census(files) {
-		base := payload.EpisodeKeyBase(f.Name)
-		l := payload.LastSubmatchIndex(payload.AbsoluteEpisode, base)
-		if l == nil {
-			continue
-		}
-		n, err := strconv.Atoi(payload.EpisodeVersion.ReplaceAllString(base[l[2]:l[3]], ""))
-		if err != nil {
-			continue
-		}
-		if !ok || n < first {
-			first = n
-		}
-		if !ok || n > last {
-			last = n
-		}
-		ok = true
-	}
-	return first, last, ok
+	return season, hits == 1
 }
 
 // releaseFlags returns the real, verifiable release flags in an arr-parseable
@@ -358,11 +365,10 @@ type derived struct {
 // never relabeled, and a pack whose files name several real seasons keeps its
 // name whole.
 func derive(t *seadex.Torrent, meta *EntryInfo) derived {
-	name := representativeFile(t.Files)
-	if name == "" {
-		return derived{title: strings.TrimSpace(t.ReleaseGroup)}
+	base, named := fileNameBase(t)
+	if !named {
+		return derived{title: base}
 	}
-	base := strings.TrimSpace(titleBase(name))
 	if !isPack(t) {
 		return deriveEpisode(base, meta)
 	}
@@ -400,6 +406,16 @@ func derive(t *seadex.Torrent, meta *EntryInfo) derived {
 		d.title = withRevision(d.title, d.end, classify.PayloadRevision(t.Files))
 	}
 	return d
+}
+
+// fileNameBase is the representative file's title base (titleBase), and
+// named true; with no such file, the release group and false.
+func fileNameBase(t *seadex.Torrent) (base string, named bool) {
+	name := representativeFile(t.Files)
+	if name == "" {
+		return strings.TrimSpace(t.ReleaseGroup), false
+	}
+	return strings.TrimSpace(titleBase(name)), true
 }
 
 // deriveEpisode is derive for a single release: its file name base, the

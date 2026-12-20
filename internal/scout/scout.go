@@ -865,16 +865,10 @@ func (s *Scout) quickCatalogue(since time.Time) *catalogue {
 }
 
 // quickPass is the tick's feed pass: the catalogue with this tick's window
-// merged in, folded whole with no title harvest. A window the client did not
-// find complete (seadexapi.Window.Complete) leaves the feed and the catalogue as
-// they are; a failure keeps the last-good feed rather than degrading the tick.
-func (s *Scout) quickPass(ctx context.Context, cat *catalogue, window seadexapi.Window, idx *mapping.Index, st *state.State) {
-	if !window.Complete() {
-		s.log.Warn("seadex change window incomplete; feed left as it is until a complete window",
-			"got", len(window.Entries), "want", window.Counted)
-		return
-	}
-	cat.accept(window.Entries)
+// entries merged in, folded whole with no title harvest. A failure keeps the
+// last-good feed rather than degrading the tick.
+func (s *Scout) quickPass(ctx context.Context, cat *catalogue, window []seadex.Entry, idx *mapping.Index, st *state.State) {
+	cat.accept(window)
 	entries, err := cat.entries()
 	if err != nil {
 		s.log.Warn("held seadex catalogue could not be read; feed left as it is until a full pass", "error", err)

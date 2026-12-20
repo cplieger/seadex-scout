@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -149,8 +150,9 @@ func TestFetchWindowEmptyResultSucceeds(t *testing.T) {
 // TestFetchWindowBelowHalfShortfallSucceeds pins the below-half guard as
 // full-mode-only. That guard refuses a walk that lost more than half of what
 // the API said the collection holds, which is a catalogue-scale judgment. A
-// window's shortfall is no error: the window comes back, and Window.Complete
-// says it is short, so the tick compares it and the feed does not take it.
+// window's shortfall is no error: the window comes back, and Window.Whole says
+// no response delivered it whole, so the tick compares it and the feed does not
+// take it.
 func TestFetchWindowBelowHalfShortfallSucceeds(t *testing.T) {
 	// One record delivered against a reported total of 1000: far below half,
 	// and terminal because the chunk is short.
@@ -165,9 +167,8 @@ func TestFetchWindowBelowHalfShortfallSucceeds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FetchWindow returned error: %v (the below-half shortfall is a full-mode guard)", err)
 	}
-	if len(window.Entries) != 1 || window.Counted != 1000 || window.Complete() {
-		t.Errorf("window = %d entries, counted %d, complete %v; want 1, 1000, false",
-			len(window.Entries), window.Counted, window.Complete())
+	if len(window.Entries) != 1 || window.Whole {
+		t.Errorf("window = %d entries, whole %v; want 1, false", len(window.Entries), window.Whole)
 	}
 	// The catalogue-scale diagnostics are skipped too, not merely downgraded: a
 	// count-mismatch WARN on every tick would poison the signal for the full
@@ -382,12 +383,12 @@ func TestCountWindowRequestAndTotal(t *testing.T) {
 	}
 }
 
-// TestCountWindowRejectsNegativeTotal pins the degenerate-response arm.
-// PocketBase answers totalItems: -1 when a caller asks it to skip the count, so
-// reading a negative as "nothing changed" would report a clean empty window
-// from a response that counted nothing at all - and the tick would go on
-// skipping work forever while looking healthy.
-func TestCountWindowRejectsNegativeTotal(t *testing.T) {
+// TestCountWindowRejectsAMissingOrNegativeTotal pins the degenerate-response
+// arms. PocketBase answers totalItems: -1 when a caller asks it to skip the
+// count, and a response with no count counted nothing, so reading either as
+// "nothing changed" would report a clean empty window - and the tick would go
+// on skipping work forever while looking healthy.
+func TestCountWindowRejectsAMissingOrNegativeTotal(t *testing.T) {
 	t.Parallel()
 	tests := map[string]struct {
 		body    string
@@ -395,6 +396,8 @@ func TestCountWindowRejectsNegativeTotal(t *testing.T) {
 	}{
 		"skip-count sentinel": {`{"totalItems":-1,"items":[]}`, "negative total"},
 		"arbitrary negative":  {`{"totalItems":-500,"items":[]}`, "negative total"},
+		"no count":            {`{"items":[]}`, "reported no total"},
+		"a null count":        {`{"totalItems":null,"items":[]}`, "reported no total"},
 		"undecodable body":    {`{"totalItems":`, "decode window count"},
 	}
 	for name, tc := range tests {
@@ -562,10 +565,13 @@ func TestCountWindowUpstreamFailureErrors(t *testing.T) {
 	}
 }
 
+// noCount in windowServer's totals sends a response with no totalItems.
+const noCount = math.MinInt
+
 // windowServer serves a window walk: response n (1-based) reports totals[n-1]
-// as its totalItems and delivers chunks[n-1] records numbered on from the
-// last, so totals[n-1] counts the records after that response's cursor, as
-// PocketBase counts a keyset filter's matches.
+// as its totalItems (none for noCount) and delivers chunks[n-1] records
+// numbered on from the last, so totals[n-1] counts the records after that
+// response's cursor, as PocketBase counts a keyset filter's matches.
 func windowServer(t *testing.T, totals, chunks []int) *httptest.Server {
 	t.Helper()
 	var reqs, next int
@@ -576,7 +582,11 @@ func windowServer(t *testing.T, totals, chunks []int) *httptest.Server {
 			return
 		}
 		n := chunks[reqs]
-		fmt.Fprintf(w, `{"totalItems":%d,"totalPages":%d,"items":[%s]}`, totals[reqs], len(chunks), keysetRecords(next+1, n))
+		count := fmt.Sprintf(`"totalItems":%d,`, totals[reqs])
+		if totals[reqs] == noCount {
+			count = ""
+		}
+		fmt.Fprintf(w, `{%s"totalPages":%d,"items":[%s]}`, count, len(chunks), keysetRecords(next+1, n))
 		reqs++
 		next += n
 	}))
@@ -584,32 +594,33 @@ func windowServer(t *testing.T, totals, chunks []int) *httptest.Server {
 	return server
 }
 
-// TestFetchWindowIsCompleteOnlyWhenItDeliversEveryCountedEntry pins
-// Window.Complete, the one completeness rule the feed reads: a window is
-// complete when it delivered at least the most entries any response counted,
-// each response counting the entries delivered before it plus its own
-// totalItems (the records after its cursor). A shortfall is no error and no
-// client WARN: the tick names got and want when it leaves the feed as it is.
-func TestFetchWindowIsCompleteOnlyWhenItDeliversEveryCountedEntry(t *testing.T) {
+// TestFetchWindowIsWholeOnlyWhenOneResponseDeliversIt pins Window.Whole, the
+// one rule the feed reads: a window is whole when the walk made one request and
+// its response counted exactly the records it delivered. Each keyset response
+// counts only the records after its own cursor, so no sum of several responses
+// makes a window whole, nor does a response with no count or a negative one. A
+// whole first response ends the walk, a full page too. A window that is not
+// whole is no error and no client WARN: the tick warns when it leaves the feed
+// as it is.
+func TestFetchWindowIsWholeOnlyWhenOneResponseDeliversIt(t *testing.T) {
 	t.Parallel()
 	tests := map[string]struct {
 		totals, chunks []int
-		counted        int
-		complete       bool
+		whole          bool
 	}{
-		"empty":                            {totals: []int{0}, chunks: []int{0}, counted: 0, complete: true},
-		"one chunk, every entry":           {totals: []int{2}, chunks: []int{2}, counted: 2, complete: true},
-		"one chunk, one short":             {totals: []int{3}, chunks: []int{2}, counted: 3, complete: false},
-		"one chunk, far short":             {totals: []int{300}, chunks: []int{3}, counted: 300, complete: false},
-		"two chunks, the last one counted": {totals: []int{perPage + 1, 1}, chunks: []int{perPage, 1}, counted: perPage + 1, complete: true},
-		"two chunks, one more counted after the cursor": {
-			totals: []int{perPage + 1, 2}, chunks: []int{perPage, 1}, counted: perPage + 2, complete: false,
-		},
-		"two chunks, one deleted from the unread part": {
-			totals: []int{perPage + 2, 1}, chunks: []int{perPage, 1}, counted: perPage + 2, complete: false,
-		},
-		"two chunks, one updated ahead of the cursor and delivered": {
-			totals: []int{perPage + 1, 2}, chunks: []int{perPage, 2}, counted: perPage + 2, complete: true,
+		"empty":                               {totals: []int{0}, chunks: []int{0}, whole: true},
+		"one response, every record":          {totals: []int{2}, chunks: []int{2}, whole: true},
+		"one response, one short":             {totals: []int{3}, chunks: []int{2}},
+		"one response, far short":             {totals: []int{300}, chunks: []int{3}},
+		"one response, one more than counted": {totals: []int{1}, chunks: []int{2}},
+		"one response with no count":          {totals: []int{noCount}, chunks: []int{2}},
+		"an empty response with no count":     {totals: []int{noCount}, chunks: []int{0}},
+		"one response, a negative count":      {totals: []int{-1}, chunks: []int{1}},
+		// One request: windowServer refuses a second.
+		"a full response that counted itself": {totals: []int{perPage}, chunks: []int{perPage}, whole: true},
+		"two responses whose counts add up":   {totals: []int{perPage + 1, 1}, chunks: []int{perPage, 1}},
+		"two responses, one more counted after the cursor": {
+			totals: []int{perPage + 1, 2}, chunks: []int{perPage, 1},
 		},
 	}
 	for name, tc := range tests {
@@ -626,9 +637,8 @@ func TestFetchWindowIsCompleteOnlyWhenItDeliversEveryCountedEntry(t *testing.T) 
 			for _, n := range tc.chunks {
 				delivered += n
 			}
-			if len(window.Entries) != delivered || window.Counted != tc.counted || window.Complete() != tc.complete {
-				t.Errorf("window = %d entries, counted %d, complete %v; want %d, %d, %v",
-					len(window.Entries), window.Counted, window.Complete(), delivered, tc.counted, tc.complete)
+			if len(window.Entries) != delivered || window.Whole != tc.whole {
+				t.Errorf("window = %d entries, whole %v; want %d, %v", len(window.Entries), window.Whole, delivered, tc.whole)
 			}
 			// A window is not a catalogue: the catalogue-scale WARN never fires on it.
 			if n := recorder.CountExact("seadex catalogue count mismatch"); n != 0 {

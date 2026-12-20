@@ -34,7 +34,7 @@ func TestRenderJournalItemOrderInvariantFoldProperty(t *testing.T) {
 			}}}
 			refs[i] = curatedRef{entry: e, torrent: &e.Torrents[0]}
 		}
-		infoFor := func(alID int) EntryInfo { return EntryInfo{Kind: kindOf(movie[alID])} }
+		infoFor := func(alID int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID, Kind: kindOf(movie[alID])} }
 
 		rendered := w.renderJournalItem(testCheck(t), "nyaa:77", refs, nil, infoFor, nil)
 		if rendered.outcome != renderServed {
@@ -128,7 +128,7 @@ func TestRebuildNeverRebroadcastsProperty(t *testing.T) {
 				}
 			}
 
-			if err := w.Rebuild(t.Context(), catalogue, FeedInfo{}, FullPass); err != nil {
+			if err := w.Rebuild(t.Context(), catalogue, routedFeed, FullPass); err != nil {
 				rt.Fatalf("Rebuild round %d: %v", r, err)
 			}
 			data, err := os.ReadFile(path)

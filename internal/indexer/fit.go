@@ -35,15 +35,20 @@ type wanted struct {
 	kind        wantKind
 }
 
+// placeable reports whether an entry's titles may carry a placement this app
+// writes, which a file's numbers can make name other episodes: only when the
+// entry has a Sonarr route of its own (TvdbID), whatever other holders map,
+// and Sonarr numbers that series in the aired order.
+func placeable(meta *EntryInfo) bool { return meta.TvdbID > 0 && !meta.NonAiredOrder }
+
 // wantedPlacement is the placement a series title for t is built for, from
 // the file census's numbers: a pack's season (packSeasonNumber), else the
 // representative file's episode span under the entry's resolved season when
 // it has one, an absolute number under resolved season 0 naming that
-// specials episode. ok is false when the census pins no placement
-// renderToken can write, and when Sonarr numbers the series in a non-aired
-// order, where a file's numbers may name other episodes.
+// specials episode. ok is false for an entry that is not placeable, and when
+// the census pins no placement renderToken can write.
 func wantedPlacement(t *seadex.Torrent, meta *EntryInfo) (wanted, bool) {
-	if meta.NonAiredOrder {
+	if !placeable(meta) {
 		return wanted{}, false
 	}
 	var w wanted
@@ -292,10 +297,11 @@ type readBudget struct {
 	within time.Duration
 }
 
-// titleReadWorstCase is a unit's admission reserve: the longest one reader
-// call can take, two lines, each bounded by the reader's 250 ms set budget
-// and checked on regexp2's clock, which ticks about every 100 ms.
-const titleReadWorstCase = 2 * (250 + 100) * time.Millisecond
+// titleReadWorstCase is a unit's admission reserve: the longest one warm
+// reader call can take, two lines, each bounded by the reader's 250 ms set
+// budget plus the about 200 ms a match in flight can run past it
+// (episode.Read); a set's first call also compiles its rules, unbounded.
+const titleReadWorstCase = 2 * (250 + 200) * time.Millisecond
 
 // The read budgets of the units of work, first cuts to measure on the
 // published reader: one search reply, and each of a pass's ownership and

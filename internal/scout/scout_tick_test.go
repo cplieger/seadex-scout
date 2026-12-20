@@ -355,7 +355,7 @@ func TestTickOversizeWindowSkipsFetchAndEscalates(t *testing.T) {
 		entries:       seadexFrierenEntry(),
 		windowEntries: []seadex.Entry{windowEntry(1001, 501)},
 		countFn: func(context.Context, time.Time) (int, error) {
-			return seadexapi.MaxWindowEntries, nil
+			return seadexapi.MaxWindowEntries + 1, nil
 		},
 	}
 	feed := &fakeFeed{}
@@ -401,20 +401,18 @@ func TestTickOversizeWindowSkipsFetchAndEscalates(t *testing.T) {
 	}
 }
 
-// TestTickOversizeBoundIsInclusive pins the boundary of the oversize test,
-// which is the one place an off-by-one silently changes behaviour: a window of
-// exactly MaxWindowEntries is still ONE request, but the count is what the
-// upstream reports for the FILTER, and the walk needs a short terminal chunk to
-// know it is done - so a window at the bound would take a second request. The
-// bound is therefore inclusive, and one below it fetches.
-func TestTickOversizeBoundIsInclusive(t *testing.T) {
+// TestTickOversizeBoundAdmitsOnePage pins the boundary of the oversize test,
+// the one place an off-by-one silently changes behaviour: a window of exactly
+// MaxWindowEntries is one full page, which a first response that counted it
+// delivers whole with no second request, so it is fetched; one more defers.
+func TestTickOversizeBoundAdmitsOnePage(t *testing.T) {
 	tests := map[string]struct {
 		count      int
 		wantFetch  bool
 		wantWarned bool
 	}{
 		"one below the bound fetches": {seadexapi.MaxWindowEntries - 1, true, false},
-		"exactly the bound defers":    {seadexapi.MaxWindowEntries, false, true},
+		"exactly the bound fetches":   {seadexapi.MaxWindowEntries, true, false},
 		"above the bound defers":      {seadexapi.MaxWindowEntries + 1, false, true},
 	}
 	for name, tc := range tests {
@@ -955,7 +953,7 @@ func TestEveryTickExitEmitsALineTheDeadmanCounts(t *testing.T) {
 				return &fakeSeaDex{
 					entries: seadexFrierenEntry(),
 					countFn: func(context.Context, time.Time) (int, error) {
-						return seadexapi.MaxWindowEntries, nil
+						return seadexapi.MaxWindowEntries + 1, nil
 					},
 				}
 			},
@@ -1314,6 +1312,38 @@ func TestTickWithAnUnusableMapSkipsComparisonAndKeepsEveryRow(t *testing.T) {
 	}
 	if got := store.st.Mapping.RejectedRefreshes; got != 1 {
 		t.Errorf("persisted RejectedRefreshes = %d, want 1", got)
+	}
+}
+
+// TestAQuietTickWithAnUnusableMapReStatesTheFindingsOnce: a tick whose probe
+// says nothing changed, over a held catalogue, with no usable mapping index,
+// re-states the finding set once, at its degraded exit, and logs the degraded
+// line; a re-statement before the mapping load would emit the set twice.
+func TestAQuietTickWithAnUnusableMapReStatesTheFindingsOnce(t *testing.T) {
+	logger, recorder := capture.New()
+	sea := &fakeSeaDex{
+		entries: seadexFrierenEntry(),
+		countFn: func(context.Context, time.Time) (int, error) { return 0, nil },
+	}
+	feed := &fakeFeed{}
+	deps, _ := tickDeps(logger, sea, feed, nil, 96)
+	deps.Mapping = &rejectingAfterFirstMapping{}
+	s := New(deps)
+	if healthy := s.Cycle(t.Context()); !healthy {
+		t.Fatal("reconcile healthy=false, want true")
+	}
+	before := recorder.CountExact("findings reported")
+	if healthy := s.Cycle(t.Context()); !healthy {
+		t.Fatal("tick healthy=false, want true")
+	}
+	if reasons := tickDegradedReasons(recorder); len(reasons) != 1 || reasons[0] != "mapping-unusable" {
+		t.Fatalf("tick degraded reasons = %v, want [mapping-unusable] (the fixture's premise)", reasons)
+	}
+	if n := recorder.CountExact("findings reported") - before; n != 1 {
+		t.Errorf("'findings reported' lines from the quiet tick = %d, want 1", n)
+	}
+	if feed.quickCalls != 0 {
+		t.Errorf("quick passes = %d, want 0 with no usable mapping", feed.quickCalls)
 	}
 }
 

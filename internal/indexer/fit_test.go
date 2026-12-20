@@ -1,6 +1,7 @@
 package indexer
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -99,6 +100,7 @@ func TestRenderToken(t *testing.T) {
 func TestWantedPlacement(t *testing.T) {
 	single := func(name string) *seadex.Torrent { return &seadex.Torrent{Files: []seadex.File{{Name: name}}} }
 	pack := &seadex.Torrent{Files: []seadex.File{{Name: "Show - S01E01 [G].mkv"}, {Name: "Show - S01E02 [G].mkv"}}}
+	routed := EntryInfo{TvdbID: routedTvdbID}
 	tests := []struct {
 		t    *seadex.Torrent
 		meta EntryInfo
@@ -107,32 +109,34 @@ func TestWantedPlacement(t *testing.T) {
 		ok   bool
 	}{
 		{
-			name: "a pack under a resolved year season", t: pack, meta: EntryInfo{Season: 2024, SeasonKnown: true},
+			name: "a pack under a resolved year season", t: pack, meta: EntryInfo{TvdbID: routedTvdbID, Season: 2024, SeasonKnown: true},
 			want: wanted{kind: wantSeason, season: 2024}, ok: true,
 		},
 		{
-			name: "an episode under a resolved year season", t: single("Show - S01E05 [G].mkv"), meta: EntryInfo{Season: 2024, SeasonKnown: true},
+			name: "an episode under a resolved year season", t: single("Show - S01E05 [G].mkv"), meta: EntryInfo{TvdbID: routedTvdbID, Season: 2024, SeasonKnown: true},
 			want: wanted{kind: wantEpisodes, season: 2024, first: 5, last: 5}, ok: true,
 		},
-		{name: "a pack by its files' season", t: pack, want: wanted{kind: wantSeason, season: 1}, ok: true},
+		{name: "a pack by its files' season", t: pack, meta: routed, want: wanted{kind: wantSeason, season: 1}, ok: true},
 		{
-			name: "an episode's version suffix", t: single("Show - S01E05v2 [G].mkv"),
+			name: "an episode's version suffix", t: single("Show - S01E05v2 [G].mkv"), meta: routed,
 			want: wanted{kind: wantEpisodes, season: 1, first: 5, last: 5}, ok: true,
 		},
 		{
-			name: "an E-less range", t: single("Show - S01E05-06 [G].mkv"),
+			name: "an E-less range", t: single("Show - S01E05-06 [G].mkv"), meta: routed,
 			want: wanted{kind: wantEpisodes, season: 1, first: 5, last: 6}, ok: true,
 		},
-		{name: "an absolute number", t: single("Show - 05 [G].mkv"), want: wanted{kind: wantAbsolute, first: 5, last: 5}, ok: true},
+		{name: "an absolute number", t: single("Show - 05 [G].mkv"), meta: routed, want: wanted{kind: wantAbsolute, first: 5, last: 5}, ok: true},
 		{
-			name: "an absolute number under resolved season 0", t: single("Show - 05 [G].mkv"), meta: EntryInfo{SeasonKnown: true},
+			name: "an absolute number under resolved season 0", t: single("Show - 05 [G].mkv"), meta: EntryInfo{TvdbID: routedTvdbID, SeasonKnown: true},
 			want: wanted{kind: wantEpisodes, first: 5, last: 5}, ok: true,
 		},
-		{name: "an absolute number from 1000", t: single("Show - 1234 [G].mkv")},
-		{name: "episode 0", t: single("Show - S01E00 [G].mkv")},
-		{name: "a backwards range", t: single("Show - S01E06-05 [G].mkv")},
-		{name: "no episode token", t: single("Show Movie [G].mkv")},
-		{name: "no files", t: &seadex.Torrent{}},
+		{name: "an absolute number from 1000", t: single("Show - 1234 [G].mkv"), meta: routed},
+		{name: "episode 0", t: single("Show - S01E00 [G].mkv"), meta: routed},
+		{name: "a backwards range", t: single("Show - S01E06-05 [G].mkv"), meta: routed},
+		{name: "no episode token", t: single("Show Movie [G].mkv"), meta: routed},
+		{name: "no files", t: &seadex.Torrent{}, meta: routed},
+		{name: "a pack with no Sonarr route", t: pack, meta: EntryInfo{Season: 1, SeasonKnown: true}},
+		{name: "an episode with no Sonarr route", t: single("Show - S01E05 [G].mkv")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -431,7 +435,7 @@ func TestRSSTitle(t *testing.T) {
 		return tor
 	}
 	series := func(title string) EntryInfo {
-		return EntryInfo{Title: title, Kind: KindSeries, Season: 1, SeasonKnown: true}
+		return EntryInfo{TvdbID: routedTvdbID, Title: title, Kind: KindSeries, Season: 1, SeasonKnown: true}
 	}
 	tests := []struct {
 		t        *seadex.Torrent
@@ -462,20 +466,25 @@ func TestRSSTitle(t *testing.T) {
 			name: "a film, listed only under the film category", want: "Film (2020) 1080p [G]", approved: true,
 		},
 		{
-			t: file("[Grp] Show - S01E05 [1080p].mkv"), meta: EntryInfo{}, name: "a derived title",
-			want: "[Grp] Show - S01E05 [1080p]", approved: true,
+			t: file("Film S01E01 (1080p) [G].mkv", "Film S01E02 (1080p) [G].mkv"), meta: EntryInfo{Kind: KindMovie},
+			name: "a two-part film with no title keeps its file name", want: "Film S01E01 (1080p) [G]", approved: true,
 		},
 		{
-			t: file("Show S02E00 Cut - S01E01 (1080p).mkv", "Show S02E00 Cut - S01E02 (1080p).mkv"), meta: EntryInfo{},
+			t: file("[Grp] Show - S01E05 [1080p].mkv"), meta: EntryInfo{TvdbID: routedTvdbID}, name: "a derived title",
+			want: "[Grp] Show - S01E05 [1080p]", approved: true,
+		},
+		{t: file("[Grp] Show - S01E05 [1080p].mkv"), meta: EntryInfo{}, name: "a derived title with no Sonarr route"},
+		{
+			t: file("Show S02E00 Cut - S01E01 (1080p).mkv", "Show S02E00 Cut - S01E02 (1080p).mkv"), meta: EntryInfo{TvdbID: routedTvdbID},
 			name: "row 2041: a derived pack title reading a possible special",
 		},
 		{
-			t: file("[Grp] Show - 07 [1080p].mkv"), meta: EntryInfo{SeasonKnown: true},
+			t: file("[Grp] Show - 07 [1080p].mkv"), meta: EntryInfo{TvdbID: routedTvdbID, SeasonKnown: true},
 			name: "a derived absolute number under resolved season 0, which Sonarr reads as the series' episode 7",
 		},
 		{
 			t:    &seadex.Torrent{Files: []seadex.File{{Name: "Show - S01E01.mkv", Length: 1 << 30}, {Name: "Show - S02E01.mkv", Length: 1 << 30}}},
-			meta: EntryInfo{Title: "Show", Kind: KindSeries}, name: "a pack of two seasons gets no season token",
+			meta: EntryInfo{TvdbID: routedTvdbID, Title: "Show", Kind: KindSeries}, name: "a pack of two seasons gets no season token",
 			want: "Show", approved: true,
 		},
 		{
@@ -485,16 +494,16 @@ func TestRSSTitle(t *testing.T) {
 		},
 		{
 			t:    &seadex.Torrent{Files: []seadex.File{{Name: "Show - S01E12.mkv", Length: 1 << 30}, {Name: "Show - S02E01.mkv", Length: 1 << 30}}},
-			meta: EntryInfo{Season: 1, SeasonKnown: true}, name: "a derived batch of two seasons is held under a resolved season",
+			meta: EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}, name: "a derived batch of two seasons is held under a resolved season",
 		},
 		{
 			t:    file("[Grp]  Show - 05 (1080p).mkv", "[Grp]  Show - 06 (1080p).mkv"),
-			meta: EntryInfo{Season: 1, SeasonKnown: true}, name: "a derived absolute pack keeps the file name's spacing",
+			meta: EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}, name: "a derived absolute pack keeps the file name's spacing",
 			want: "[Grp]  Show S01 (1080p)", approved: true,
 		},
 		{
 			t:    file("Show S01E01v2 (1080p).mkv", "Show S01E02 (1080p).mkv"),
-			meta: EntryInfo{Season: 1, SeasonKnown: true}, name: "a derived pack keeps the payload's revision",
+			meta: EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}, name: "a derived pack keeps the payload's revision",
 			want: "Show S01 [v2] (1080p)", approved: true,
 		},
 	}
@@ -505,6 +514,39 @@ func TestRSSTitle(t *testing.T) {
 				t.Errorf("rssTitle = %q, %v, want %q, approved %v", got, o, tt.want, tt.approved)
 			}
 		})
+	}
+}
+
+// TestAMixedNumberingBatchIsOfferedUnderNoSeason: a whole-series batch whose
+// absolute-numbered files sit in season 1's range and whose one SxxExx file
+// names season 2 gets no season label, so a search has no swap title and RSS
+// only the bare one; the same batch with the token file in season 1 is
+// offered as season 1 on both, the fixture's premise.
+func TestAMixedNumberingBatchIsOfferedUnderNoSeason(t *testing.T) {
+	info := EntryInfo{Title: "Show", Kind: KindSeries, TvdbID: routedTvdbID, Seasons: []SeasonRange{{Season: 1, First: 1, Last: 12}, {Season: 2, First: 13, Last: 24}}}
+	batch := func(token string) *seadex.Torrent {
+		return &seadex.Torrent{ReleaseGroup: "G", Files: []seadex.File{
+			{Length: 1 << 30, Name: "Show - 01 (1080p) [G].mkv"},
+			{Length: 1 << 30, Name: "Show - 02 (1080p) [G].mkv"},
+			{Length: 1 << 30, Name: "Show " + token + " (1080p) [G].mkv"},
+		}}
+	}
+	for _, tc := range []struct{ token, want string }{{"S02E01", ""}, {"S01E03", "Show S01 1080p [G]"}} {
+		tor := batch(tc.token)
+		if got := swapCandidate(tor, &info).title; got != tc.want {
+			t.Errorf("%s: swap candidate = %q, want %q", tc.token, got, tc.want)
+		}
+		titles := []string{}
+		for _, cand := range rssCandidates(tor, &info) {
+			titles = append(titles, cand.title)
+		}
+		want := []string{"Show 1080p [G]"}
+		if tc.want != "" {
+			want = append([]string{tc.want}, want...)
+		}
+		if !slices.Equal(titles, want) {
+			t.Errorf("%s: RSS candidates = %q, want %q", tc.token, titles, want)
+		}
 	}
 }
 
@@ -519,19 +561,19 @@ func TestSwapTitle(t *testing.T) {
 		name string
 		want string
 	}{
-		{single, EntryInfo{Title: "Show", Season: 1, SeasonKnown: true}, "a placed title", "Show S01E05 1080p [G]"},
-		{single, EntryInfo{Title: "The Proper Show", Season: 1, SeasonKnown: true}, "a title reading another revision", ""},
-		{bare, EntryInfo{Title: "Show"}, "a bare title, which adds nothing", ""},
+		{single, EntryInfo{TvdbID: routedTvdbID, Title: "Show", Season: 1, SeasonKnown: true}, "a placed title", "Show S01E05 1080p [G]"},
+		{single, EntryInfo{TvdbID: routedTvdbID, Title: "The Proper Show", Season: 1, SeasonKnown: true}, "a title reading another revision", ""},
+		{bare, EntryInfo{TvdbID: routedTvdbID, Title: "Show"}, "a bare title, which adds nothing", ""},
 		{single, EntryInfo{Title: "Film", Kind: KindMovie}, "a film", ""},
 		{single, EntryInfo{}, "no show title", ""},
 		{
 			&seadex.Torrent{Files: []seadex.File{{Name: "Show - S01E01.mkv", Length: 1 << 30}, {Name: "Show - S02E01.mkv", Length: 1 << 30}}},
-			EntryInfo{Title: "Show", Kind: KindSeries},
+			EntryInfo{TvdbID: routedTvdbID, Title: "Show", Kind: KindSeries},
 			"a pack of two seasons", "",
 		},
 		{
 			&seadex.Torrent{Files: []seadex.File{{Name: "Show - S01E12.mkv", Length: 1 << 30}, {Name: "Show - S02E01.mkv", Length: 1 << 30}}},
-			EntryInfo{Title: "Show", Kind: KindSeries, Season: 1, SeasonKnown: true},
+			EntryInfo{TvdbID: routedTvdbID, Title: "Show", Kind: KindSeries, Season: 1, SeasonKnown: true},
 			"a batch of two seasons under a resolved season", "",
 		},
 	}
