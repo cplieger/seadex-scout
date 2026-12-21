@@ -200,8 +200,8 @@ func rssItem(t *testing.T, path, target, guid string) wireItem {
 // TestAnUntitledFilmIsServedItsOwnFileName: Radarr's RSS item for a film with
 // no title is its representative file's own name, never a folder's or a
 // series placement. A film whose files number two or more parts in its
-// representative's form and under its name drops the last number and keeps the
-// newest file's revision; a folder's number counts only for an SxxExx form.
+// representative's form, folder and name drops the last number and takes the
+// payload's revision; a folder's number counts only for an SxxExx form.
 func TestAnUntitledFilmIsServedItsOwnFileName(t *testing.T) {
 	for name, tc := range map[string]struct {
 		files []string
@@ -231,6 +231,9 @@ func TestAnUntitledFilmIsServedItsOwnFileName(t *testing.T) {
 		"parts that name no title":            {[]string{"Solaris/S01E01.mkv", "Making Of/S01E02.mkv"}, "S01E01"},
 		"a bonus's revision beside the parts": {[]string{"S01E01 Film (1080p).mkv", "S01E02 Film (1080p).mkv", "Making Of [v2].mkv"}, "Film (1080p)"},
 		"an absolute part in a folder":        {[]string{"Film - 01 (1080p) [G].mkv", "Film - 02 (1080p) [G]/Film.mkv"}, "Film - 01 (1080p) [G]"},
+		"tags alike in two folders":           {[]string{"Solaris/[G] S01E01 (1080p).mkv", "Making Of/[G] S01E02v2 (1080p).mkv"}, "[G] S01E01 (1080p)"},
+		"parts in one folder":                 {[]string{"Film/Film S01E01 (1080p).mkv", "Film/Film S01E02v2 (1080p).mkv"}, "Film [v2] (1080p)"},
+		"parts named only by their folder":    {[]string{"Solaris/S01E01.mkv", "Solaris/S01E02.mkv"}, "S01E01"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "feed.json")

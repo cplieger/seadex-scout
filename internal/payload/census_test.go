@@ -218,10 +218,12 @@ func TestFileSeasons(t *testing.T) {
 	}
 }
 
-// TestFilmFrame: an owned token's frame is its path component with the token
-// and its revision cut out, so the parts of one film share it.
+// TestFilmFrame: an owned token's frame is its path up to the end of the
+// token's path component, with the token and its revision cut out, so the
+// parts of one film share it and files in two folders never do.
 func TestFilmFrame(t *testing.T) {
 	for name, want := range map[string]string{
+		"Solaris/[G] S01E01 (1080p).mkv":   "Solaris/[G] \x00 (1080p)",
 		"Film - 01 (1080p).mkv":            "Film - \x00 (1080p)",
 		"Film - 02v2 (1080p).mkv":          "Film - \x00 (1080p)",
 		"Film S01E02 (1080p) [G]/Film.mkv": "Film \x00 (1080p) [G]",

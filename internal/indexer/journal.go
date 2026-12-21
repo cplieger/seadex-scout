@@ -1158,7 +1158,7 @@ func (c *packCensus) twoPayloads() bool { return c.hashes > 1 }
 
 // vetoes reports whether the holders contradict an edit resting on b: a
 // holder contradicts b or its files are inexact (save a lone holder's proven
-// pack, whose edit can only add the payload's revision), two readable
+// pack, whose edit can only add its revision to a season title), two readable
 // coverages differ, b's own first (a coverage one side cannot read abstains),
 // or, where no holder resolves a season, a holder's files state another season.
 func (c *packCensus) vetoes(b *titleBasis) bool {
@@ -1284,16 +1284,18 @@ type titleEdit struct {
 // edit decides one plain, unvetoed reading p of raw: a whole season over a
 // single-episode list becomes that episode of the title's season (correct),
 // and a title reading an older revision than the payload gets the payload's
-// after its token (withRevision). The edit is served only once it reads as
-// made (editOf, approved), else raw is; corrected reports a served
-// correction, and o is titleDeferred when the edit's check did not finish.
+// after its token (withRevision), a pack's only when the title names a whole
+// season, since the pack's revision may be another episode's. The edit is
+// served only once it reads as made (editOf, approved), else raw is;
+// corrected reports a served correction, and o is titleDeferred when the
+// edit's check did not finish.
 func (b *titleBasis) edit(check *titleCheck, r *titleRead, p *lineRead, raw string) (title string, corrected bool, o titleOutcome) {
 	ed := titleEdit{title: raw, w: p.wanted(), start: p.tokenStart, end: p.tokenEnd}
 	if p.kind == placeSeason && b.Files.Grade == packEvidenceSingle && !b.NoPlacement {
 		corrected = b.correct(&ed)
 	}
 	rev := release.ParseTitleRevision(raw)
-	if revised := withRevision(ed.title, ed.end, b.Files.Revision); revised != ed.title {
+	if revised := withRevision(ed.title, ed.end, b.Files.Revision); revised != ed.title && (p.kind == placeSeason || b.Files.Grade != packEvidencePack) {
 		ed.title, rev = revised, b.Files.Revision
 	}
 	if ed.title == raw {
@@ -1349,20 +1351,15 @@ func holderWordOf(ref curatedRef, infoFor EntryInfoFunc) holderWord {
 	t := ref.torrent
 	info := infoFor(ref.entry.AniListID)
 	season, oneSeason, named := packSeason(t.Files)
-	episodes := payload.EpisodesOf(t.Files)
 	h := holderWord{
 		season: info.Season, seasonKnown: info.SeasonKnown, twoSeasons: named && !oneSeason,
-		nonAired: info.NonAiredOrder, inexact: episodes.Inexact(),
+		nonAired: info.NonAiredOrder, inexact: payload.EpisodesOf(t.Files).Inexact(),
 	}
 	grade := packEvidenceOf(t)
 	if grade == packEvidenceUnknown {
 		return h
 	}
-	rev := classify.PayloadRevision(t.Files)
-	if h.inexact {
-		rev = ownedRevision(episodes)
-	}
-	h.files = fileFacts{Grade: grade, Revision: rev, Coverage: coverageOf(t.Files)}
+	h.files = fileFacts{Grade: grade, Revision: classify.PayloadRevision(t.Files), Coverage: coverageOf(t.Files)}
 	switch grade {
 	case packEvidenceSingle:
 		h.files.Span, h.files.Spanned = episodeSpan(t.Files)
@@ -1371,18 +1368,6 @@ func holderWordOf(ref curatedRef, infoFor EntryInfoFunc) holderWord {
 		h.files.OwnedSeason, h.files.OwnedNamed = ownedPackSeason(t.Files)
 	}
 	return h
-}
-
-// ownedRevision is the newest revision among the census files that own an
-// episode token, so an inexact pack's revision never comes from a bonus.
-func ownedRevision(e payload.Episodes) release.Revision {
-	var revs []release.Revision
-	for _, f := range e.Files() {
-		if f.Owned {
-			revs = append(revs, release.ParseRevision(f.Name))
-		}
-	}
-	return release.NewestRevision(revs...)
 }
 
 // coverageOf digests a census's episode coverage: its spans sorted and merged

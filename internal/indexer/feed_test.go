@@ -1293,9 +1293,10 @@ func TestTitleAuditKeepsATitleOverOneNumberTwice(t *testing.T) {
 }
 
 // TestTitleAuditEditsNothingOnInexactFiles: a holder whose files cannot tell
-// one episode from several, or whose numbering restarts, vetoes every edit,
-// even beside a holder that states one episode or a pack; so does one cour-local
-// number, which the ranges cannot place.
+// one episode from several (two files under one folder's number), or whose
+// numbering restarts, vetoes every edit, even beside a holder that states one
+// episode or a pack; so does one cour-local number, which the ranges cannot
+// place.
 func TestTitleAuditEditsNothingOnInexactFiles(t *testing.T) {
 	const title = "Show - S01 (1080p) [G]"
 	for name, holders := range map[string][][]string{
@@ -1304,6 +1305,9 @@ func TestTitleAuditEditsNothingOnInexactFiles(t *testing.T) {
 			{"Show - 01v2 (1080p).mkv", "Show - 02 (1080p).mkv", "OVA - 01 (1080p).mkv"}, {"Show - 03v2 (1080p).mkv", "Show - 04 (1080p).mkv"},
 		},
 		"a lone cour-local number": {{"Show S02E01-E12/Show - 01 (1080p).mkv"}},
+		"two files under one shared episode folder beside one episode": {
+			{"Show S01E05/A/video.mkv", "Show S01E05/B/video.mkv"}, {"Show - 07 (1080p).mkv"},
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			refs := make([]curatedRef, 0, len(holders))
@@ -1325,17 +1329,23 @@ func TestTitleAuditEditsNothingOnInexactFiles(t *testing.T) {
 	}
 }
 
-// TestTitleAuditRevisesALoneRestartedPack: one holder's files that prove a
-// pack but restart their numbering (an extra numbered like an episode) still
-// support the one edit a pack gets, the revision of its numbered files, never
-// a bonus's.
-func TestTitleAuditRevisesALoneRestartedPack(t *testing.T) {
+// TestTitleAuditRevisesALonePack: one holder's files that prove a pack, even
+// one that restarts its numbering (an extra numbered like an episode), support
+// the one edit a pack gets, the revision of its numbered files, never a
+// bonus's, and only on a title that names the whole season.
+func TestTitleAuditRevisesALonePack(t *testing.T) {
+	restarted := []string{"Show S01E01 (1080p).mkv", "Show S01E02v2 (1080p).mkv", "OVA S01E01 (1080p).mkv"}
 	for name, tc := range map[string]struct {
-		files []string
-		want  string
+		files       []string
+		title, want string
 	}{
-		"an episode's revision": {[]string{"Show S01E01v2 (1080p).mkv", "Show S01E02 (1080p).mkv", "OVA S01E01 (1080p).mkv"}, "Show - S01 [v2] (1080p) [G]"},
-		"a bonus's revision":    {[]string{"Show S01E01-E02 (1080p).mkv", "Show S01E02 (1080p).mkv", "Making Of [v2].mkv"}, "Show - S01 (1080p) [G]"},
+		"an episode's revision":  {[]string{"Show S01E01v2 (1080p).mkv", "Show S01E02 (1080p).mkv", "OVA S01E01 (1080p).mkv"}, "Show - S01 (1080p) [G]", "Show - S01 [v2] (1080p) [G]"},
+		"a bonus's revision":     {[]string{"Show S01E01-E02 (1080p).mkv", "Show S01E02 (1080p).mkv", "Making Of [v2].mkv"}, "Show - S01 (1080p) [G]", "Show - S01 (1080p) [G]"},
+		"a season title":         {restarted, "Show - S01 [1080p]", "Show - S01 [v2] [1080p]"},
+		"a single-episode title": {restarted, "Show - S01E01 [1080p]", "Show - S01E01 [1080p]"},
+		"an exact pack beside a versioned bonus": {
+			[]string{"Show S01E01 (1080p).mkv", "Show S01E02 (1080p).mkv", "Making Of [v2].mkv"}, "Show - S01 (1080p) [G]", "Show - S01 (1080p) [G]",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := &seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{{}}}
@@ -1344,8 +1354,8 @@ func TestTitleAuditRevisesALoneRestartedPack(t *testing.T) {
 			}
 			info := func(int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID} }
 			audit := titleAudit{census: censusOver(map[string][]curatedRef{"k": {{entry: e, torrent: &e.Torrents[0]}}}, info), check: testCheck(t)}
-			if got, _ := audit.served("k", "Show - S01 (1080p) [G]"); got != tc.want {
-				t.Errorf("served = %q, want %q", got, tc.want)
+			if got, _ := audit.served("k", tc.title); got != tc.want {
+				t.Errorf("served(%q) = %q, want %q", tc.title, got, tc.want)
 			}
 		})
 	}

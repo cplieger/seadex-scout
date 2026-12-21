@@ -572,6 +572,10 @@ func TestRSSTitle(t *testing.T) {
 			meta: EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}, name: "a derived pack keeps the payload's revision",
 			want: "Show S01 [v2] (1080p)", approved: true,
 		},
+		{
+			t: file("Show S01E01 (1080p) [G].mkv", "Show S01E02 (1080p) [G].mkv", "Making Of [v2] (1080p) [G].mkv"), meta: series("Show"),
+			name: "a full-size bonus's revision is not the pack's", want: "Show S01 1080p [G]", approved: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

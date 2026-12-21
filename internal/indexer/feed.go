@@ -178,10 +178,10 @@ func headedTitle(show string, w wanted, t *seadex.Torrent) string {
 
 // joinWithRevision joins a synthesized title's head (the show and its season or
 // episode marker) to the release flags, with the payload's revision token
-// between the two when the title would otherwise read an older revision than
-// the newest payload file carries: without it Sonarr reads Version 1 off a pack
-// whose reissued episode is v2 and never sees the upgrade. The token is added
-// only before a non-empty flag list, because Sonarr reads a trailing bracketed
+// (classify.PayloadRevision) between the two when the title would otherwise
+// read an older one: without it Sonarr reads Version 1 off a pack whose
+// reissued episode is v2 and never sees the upgrade. The token is added only
+// before a non-empty flag list, because Sonarr reads a trailing bracketed
 // token as the release group, and only when the tokened title reads exactly
 // the payload's version.
 func joinWithRevision(head []string, t *seadex.Torrent) string {
@@ -411,8 +411,8 @@ func derive(t *seadex.Torrent, meta *EntryInfo) derived {
 // filmFileTitle is the title of a film with no title: its representative
 // file's own base name, never a folder or a series derivation (derive). A
 // film in parts (filmParts) drops the base name's last part number, an SxxExx
-// token or an absolute "- NN", and takes the parts' newest revision token
-// where it was, or before the name's first bracket when the number led it
+// token or an absolute "- NN", and takes the payload's revision token where it
+// was, or before the name's first bracket when the number led it
 // (withRevision); with no file, the release group.
 func filmFileTitle(t *seadex.Torrent) string {
 	name := representativeFile(t.Files)
@@ -420,8 +420,7 @@ func filmFileTitle(t *seadex.Torrent) string {
 		return strings.TrimSpace(t.ReleaseGroup)
 	}
 	base := strings.TrimSpace(payload.StripExt(path.Base(name)))
-	rev, parts := filmParts(t, name)
-	if !parts {
+	if !filmParts(t, name) {
 		return base
 	}
 	var head, tail string
@@ -441,31 +440,32 @@ func filmFileTitle(t *seadex.Torrent) string {
 	if at < 0 {
 		return title
 	}
-	return withRevision(title, at, rev)
+	return withRevision(title, at, classify.PayloadRevision(t.Files))
 }
 
-// filmParts is the newest revision of a film's parts, and whether its files
-// number two or more: distinct valid spans in the representative token's form
-// and frame, its path component with only the number changed
-// (payload.FileEpisode.Frame), which must name a title, so a bonus or another
-// title never corroborates a part; an absolute number counts only in a file
-// name, since a folder's "- NN" may be a year such as "- 2002".
-func filmParts(t *seadex.Torrent, name string) (release.Revision, bool) {
+// filmParts reports whether a film's files number two or more parts: distinct
+// valid spans in the representative token's form and frame, its path with
+// only the number changed (payload.FileEpisode.Frame), whose path component
+// must name a title, so a bonus, another folder or another title never
+// corroborates a part; an absolute number counts only in a file name, since a
+// folder's "- NN" may be a year such as "- 2002".
+func filmParts(t *seadex.Torrent, name string) bool {
 	files := payload.EpisodesOf(t.Files).Files()
 	at := slices.IndexFunc(files, func(f payload.FileEpisode) bool { return f.Name == name })
-	if at < 0 || !files[at].Owned || !strings.ContainsFunc(files[at].Frame, unicode.IsLetter) {
-		return release.Revision{}, false
+	if at < 0 || !files[at].Owned {
+		return false
 	}
 	rep := &files[at]
+	if !strings.ContainsFunc(rep.Frame[strings.LastIndexByte(rep.Frame, '/')+1:], unicode.IsLetter) {
+		return false
+	}
 	parts := make(map[payload.EpisodeSpan]bool)
-	var revs []release.Revision
 	for i := range files {
 		if f := &files[i]; f.Owned && f.SpanOK && f.Absolute == rep.Absolute && f.Frame == rep.Frame && (!f.Absolute || f.InName) {
 			parts[f.Span] = true
-			revs = append(revs, release.ParseRevision(f.Name))
 		}
 	}
-	return release.NewestRevision(revs...), len(parts) > 1
+	return len(parts) > 1
 }
 
 // partSeparator reports whether r may border a dropped part number: a space,

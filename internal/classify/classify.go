@@ -69,15 +69,26 @@ func Torrent(entry *seadex.Entry, t *seadex.Torrent) release.Release {
 }
 
 // PayloadRevision is the NEWEST revision among a torrent's episode files, or
-// unknown when the torrent lists none or any of them reads unknown. Newest,
-// because a group reissuing one fixed episode re-posts the whole pack with
-// only that file renamed vN. It reads payload.Population, the episode census,
-// so creditless extras and samples never vote.
+// unknown when it lists none or any of them reads unknown. When the census
+// files own two or more episodes (payload.Episodes.Owned), the episode files
+// are the ones that own a token, so an unnumbered bonus beside a pack never
+// votes; otherwise every census-population file votes (payload.Population),
+// since one numbered file beside an unnumbered one may be a film's extra.
+// Newest, because a group reissuing one fixed episode re-posts the whole pack
+// with only that file renamed vN.
 func PayloadRevision(files []seadex.File) release.Revision {
-	population := payload.Population(files)
-	revs := make([]release.Revision, len(population))
-	for i := range population {
-		revs[i] = release.ParseRevision(population[i].Name)
+	episodes := payload.EpisodesOf(files)
+	var revs []release.Revision
+	if episodes.Owned() >= 2 {
+		for _, f := range episodes.Files() {
+			if f.Owned {
+				revs = append(revs, release.ParseRevision(f.Name))
+			}
+		}
+		return release.NewestRevision(revs...)
+	}
+	for _, f := range payload.Population(files) {
+		revs = append(revs, release.ParseRevision(f.Name))
 	}
 	return release.NewestRevision(revs...)
 }

@@ -99,9 +99,9 @@ type identity struct {
 
 // FileEpisode is one census file's reading.
 type FileEpisode struct {
-	// Name is the census name, cleaned; Frame is its owned token's path
-	// component with the token and its revision cut out, which the parts of
-	// one film share.
+	// Name is the census name, cleaned; Frame is its path up to the end of
+	// its owned token's path component, with the token and its revision cut
+	// out, which the parts of one film share.
 	Name, Frame string
 	// key is the identity (identityKey); alike is the name with the
 	// extension and the token's revision cut.
@@ -216,7 +216,7 @@ func readFile(name string, under map[string]int) FileEpisode {
 	component := strings.LastIndexByte(full[:at], '/') + 1
 	token := EpisodeVersion.ReplaceAllString(full[at:end], "")
 	f.Owned, f.Absolute, f.InName = true, !sxx, at >= inName
-	f.Frame = full[component:at] + "\x00" + full[end:strings.IndexByte(full[end:]+"/", '/')+end]
+	f.Frame = full[:at] + "\x00" + full[end:strings.IndexByte(full[end:]+"/", '/')+end]
 	f.Span, f.SpanOK = spanOf(token, sxx)
 	f.key = identityKey(token, sxx, f.Span, f.SpanOK)
 	f.alike = full[:at] + token + full[end:]
