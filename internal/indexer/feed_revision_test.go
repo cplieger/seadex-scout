@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/seadex-scout/internal/classify"
+	"github.com/cplieger/seadex-scout/internal/payload"
 	"github.com/cplieger/seadex-scout/internal/release"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
@@ -71,6 +72,12 @@ func TestSynthesizeTitleCarriesPayloadRevision(t *testing.T) {
 			"Given (2020) REPACK 1080p BluRay Remux [PTP]",
 		},
 		{
+			"pack beside a full-size versioned bonus",
+			seadex.Torrent{ReleaseGroup: "Grp", Files: append(episodeFiles("[Grp] Show - S01E%02d (BD 1080p).mkv", 2), seadex.File{Name: "[Grp] Making Of [v2] (BD 1080p).mkv", Length: 1 << 30})},
+			EntryInfo{TvdbID: routedTvdbID, Title: "Show", Season: 1, SeasonKnown: true},
+			"Show S01 1080p BluRay [Grp]",
+		},
+		{
 			"no flag to sit before",
 			seadex.Torrent{Files: []seadex.File{{Name: "Show.S01E01.REPACK.mkv", Length: 1 << 30}, {Name: "Show.S01E02.REPACK.mkv", Length: 1 << 30}}},
 			EntryInfo{TvdbID: routedTvdbID, Title: "Show", Season: 1, SeasonKnown: true},
@@ -107,32 +114,39 @@ func TestTwinTitleCarriesPayloadRevision(t *testing.T) {
 // TestTitleAuditRevisesAfterThePlacementToken: a harvested title reading an
 // older revision than the payload gets the payload's token right after its
 // placement token, when both lines read it plainly and the result reads as
-// the same placement at the payload's revision.
+// the same placement at the payload's revision; a pack's revision goes only
+// onto a title that names the whole season, since it may be another episode's.
 func TestTitleAuditRevisesAfterThePlacementToken(t *testing.T) {
 	v2 := release.Revision{Version: 2, Marker: release.RevisionVersion}
 	repack := release.Revision{Version: 2, Marker: release.RevisionRepack}
 	long := "Show S01 " + strings.Repeat("x", maxPersistedFieldBytes) + " [Blu-ray / MKV / 1080p]"
+	pack := func(rev release.Revision) fileFacts { return fileFacts{Grade: packEvidencePack, Revision: rev} }
+	single := func(rev release.Revision, span payload.EpisodeSpan) fileFacts {
+		return fileFacts{Grade: packEvidenceSingle, Revision: rev, Span: span, Spanned: true}
+	}
 	tests := []struct {
 		desc  string
 		title string
-		rev   release.Revision
+		files fileFacts
 		want  string
 	}{
-		{"season pack", "Show S01 [Blu-ray / MKV / 1080p]", v2, "Show S01 [v2] [Blu-ray / MKV / 1080p]"},
-		{"episode", "Show - S01E05 [1080p][Grp]", repack, "Show - S01E05 REPACK [1080p][Grp]"},
-		{"absolute episode", "[Grp] Show - 07 [1080p]", v2, "[Grp] Show - 07 [v2] [1080p]"},
-		{"season extras would read as the season", "Show - S01 EXTRAS [1080p]", v2, "Show - S01 EXTRAS [1080p]"},
-		{"already v2", "Show S01 [v2] [Blu-ray / MKV / 1080p]", v2, "Show S01 [v2] [Blu-ray / MKV / 1080p]"},
-		{"no season token", "Show [Blu-ray / MKV / 1080p]", v2, "Show [Blu-ray / MKV / 1080p]"},
-		{"token would end the title", "Show S01", v2, "Show S01"},
-		{"original payload", "Show S01 [Blu-ray]", release.Revision{Version: 1, Marker: release.RevisionNone}, "Show S01 [Blu-ray]"},
-		{"unknown payload", "Show S01 [Blu-ray]", release.Revision{}, "Show S01 [Blu-ray]"},
-		{"over the persisted cap", long, v2, long},
+		{"season pack", "Show S01 [Blu-ray / MKV / 1080p]", pack(v2), "Show S01 [v2] [Blu-ray / MKV / 1080p]"},
+		{"episode", "Show - S01E05 [1080p][Grp]", single(repack, payload.EpisodeSpan{Season: 1, First: 5, Last: 5}), "Show - S01E05 REPACK [1080p][Grp]"},
+		{"absolute episode", "[Grp] Show - 07 [1080p]", single(v2, payload.EpisodeSpan{Season: payload.AbsoluteSeason, First: 7, Last: 7}), "[Grp] Show - 07 [v2] [1080p]"},
+		{"an episode over a pack", "Show - S01E05 [1080p][Grp]", pack(repack), "Show - S01E05 [1080p][Grp]"},
+		{"an absolute episode over a pack", "[Grp] Show - 07 [1080p]", pack(v2), "[Grp] Show - 07 [1080p]"},
+		{"season extras would read as the season", "Show - S01 EXTRAS [1080p]", pack(v2), "Show - S01 EXTRAS [1080p]"},
+		{"already v2", "Show S01 [v2] [Blu-ray / MKV / 1080p]", pack(v2), "Show S01 [v2] [Blu-ray / MKV / 1080p]"},
+		{"no season token", "Show [Blu-ray / MKV / 1080p]", pack(v2), "Show [Blu-ray / MKV / 1080p]"},
+		{"token would end the title", "Show S01", pack(v2), "Show S01"},
+		{"original payload", "Show S01 [Blu-ray]", pack(release.Revision{Version: 1, Marker: release.RevisionNone}), "Show S01 [Blu-ray]"},
+		{"unknown payload", "Show S01 [Blu-ray]", pack(release.Revision{}), "Show S01 [Blu-ray]"},
+		{"over the persisted cap", long, pack(v2), long},
 	}
 	for _, tc := range tests {
-		audit := titleAudit{census: map[string]packCensus{"k": factsCensus(fileFacts{Grade: packEvidencePack, Revision: tc.rev})}, check: testCheck(t)}
+		audit := titleAudit{census: map[string]packCensus{"k": factsCensus(tc.files)}, check: testCheck(t)}
 		if got, _ := audit.served("k", tc.title); got != tc.want {
-			t.Errorf("served(%s, %+v) = %q, want %q", tc.desc, tc.rev, got, tc.want)
+			t.Errorf("served(%s, %+v) = %q, want %q", tc.desc, tc.files, got, tc.want)
 		}
 	}
 }

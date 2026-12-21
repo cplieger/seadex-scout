@@ -186,6 +186,20 @@ func TestWantedPlacement(t *testing.T) {
 		{name: "one base name on two discs under a batch folder", t: &seadex.Torrent{Files: []seadex.File{
 			{Name: "Show S01E01-E12/Disc 1/video.mkv"}, {Name: "Show S01E01-E12/Disc 2/video.mkv"},
 		}}, meta: EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}},
+		{name: "restarted numbering in base names", t: &seadex.Torrent{Files: []seadex.File{
+			{Name: "Disc 1/Show - 01 (1080p).mkv"}, {Name: "Disc 2/Show - 01 (1080p).mkv"},
+		}}, meta: EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}},
+		{name: "restarted numbering with the disc in each folder", t: &seadex.Torrent{Files: []seadex.File{
+			{Name: "Show Disc 1 - 01 (1080p)/Episode One.mkv"}, {Name: "Show Disc 2 - 01 (1080p)/Episode Two.mkv"},
+		}}, meta: EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}},
+		{name: "a lone cour-local number", t: single("Show S02E01-E12/Show - 01 (1080p).mkv"), meta: EntryInfo{
+			TvdbID: routedTvdbID, Seasons: []SeasonRange{{Season: 1, First: 1, Last: 12}, {Season: 2, First: 13, Last: 24}},
+		}},
+		{name: "one number repeated by an extra", t: &seadex.Torrent{Files: []seadex.File{
+			{Name: "[G] 01 - 900 Seconds of School - First Part.mkv"},
+			{Name: "[G] 02 - 900 Seconds of School - Final Part.mkv"},
+			{Name: "[G] 03 - The Poolside.mkv"},
+		}}, meta: routed},
 		{name: "a pack with no Sonarr route", t: pack, meta: EntryInfo{Season: 1, SeasonKnown: true}},
 		{name: "an episode with no Sonarr route", t: single("Show - S01E05 [G].mkv")},
 	}
@@ -557,6 +571,10 @@ func TestRSSTitle(t *testing.T) {
 			t:    file("Show S01E01v2 (1080p).mkv", "Show S01E02 (1080p).mkv"),
 			meta: EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}, name: "a derived pack keeps the payload's revision",
 			want: "Show S01 [v2] (1080p)", approved: true,
+		},
+		{
+			t: file("Show S01E01 (1080p) [G].mkv", "Show S01E02 (1080p) [G].mkv", "Making Of [v2] (1080p) [G].mkv"), meta: series("Show"),
+			name: "a full-size bonus's revision is not the pack's", want: "Show S01 1080p [G]", approved: true,
 		},
 	}
 	for _, tt := range tests {

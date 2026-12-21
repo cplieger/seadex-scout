@@ -3,8 +3,8 @@
 // the SeaDex file model - the type gate (a video container that is neither a
 // creditless extra nor a sample clip), the primary-payload size rule the
 // quality classification votes on (Names), the episode-census size rule a
-// file COUNT runs over (Population), and the episode census itself (Census,
-// DistinctEpisodes) with the token patterns it keys on.
+// file COUNT runs over (Population), and the episode census itself
+// (EpisodesOf) with the token patterns it keys on.
 package payload
 
 import (
@@ -108,7 +108,7 @@ func medianLength(pool []seadex.File) int64 {
 func eligiblePool(files []seadex.File) []seadex.File {
 	pool := make([]seadex.File, 0, len(files))
 	for i := range files {
-		if files[i].Name != "" && ContentMediaFile(files[i].Name) {
+		if files[i].Name != "" && contentMediaFile(files[i].Name) {
 			pool = append(pool, files[i])
 		}
 	}
@@ -123,10 +123,10 @@ func eligiblePool(files []seadex.File) []seadex.File {
 	return pool
 }
 
-// ContentMediaFile reports whether name is eligible BY TYPE to identify
+// contentMediaFile reports whether name is eligible BY TYPE to identify
 // release content: a known video container that is neither a creditless extra
 // (IsCreditlessExtra) nor a sample clip.
-func ContentMediaFile(name string) bool {
+func contentMediaFile(name string) bool {
 	return isMediaFile(name) && !IsCreditlessExtra(name) && !isSampleExtra(name)
 }
 

@@ -268,6 +268,18 @@ func TestSizeDownloadSet(t *testing.T) {
 	for i := range sameSource {
 		sameSource[i].InfoHash, sameSource[i].URL = "", "https://nyaa.si/view/1"
 	}
+	filed := func(names ...string) seadex.Torrent {
+		t := pack(1, 2, 1)
+		t.Files = nil
+		for _, n := range names {
+			t.Files = append(t.Files, seadex.File{Name: n, Length: newBytes})
+		}
+		return t
+	}
+	restarted := filed("Disc 1/Show - 01 (1080p)/Episode One.mkv", "Disc 2/Show - 01 (1080p)/Episode Two.mkv")
+	extra := filed("Show - 01 (1080p).mkv", "Show - 02 (1080p).mkv", "OVA - 01 (1080p).mkv")
+	partFolders := filed("Part A/Show S01E05 (1080p)/video.mkv", "Part B/Show S01E05 (1080p)/video.mkv")
+	sharedFolder := filed("Show S01E05/A/video.mkv", "Show S01E05/B/video.mkv")
 	tests := []struct {
 		item     *library.Item
 		name     string
@@ -287,6 +299,10 @@ func TestSizeDownloadSet(t *testing.T) {
 		{name: "two episodes under one info hash", torrents: []seadex.Torrent{single(1, "x264"), sameHash}, want: 0},
 		{name: "two episodes under one info hash at different sizes", torrents: []seadex.Torrent{single(1, "x264"), sameHashLarger}, want: 0},
 		{name: "two episodes under one tracker and URL", torrents: sameSource, want: 0},
+		{name: "a headline whose numbering restarts on two discs", torrents: []seadex.Torrent{restarted}, want: 0},
+		{name: "a pack with an extra numbered like an episode", torrents: []seadex.Torrent{extra}, want: 0},
+		{name: "one number under two part folders", torrents: []seadex.Torrent{partFolders}, want: 0},
+		{name: "two files under one episode's folder", torrents: []seadex.Torrent{sharedFolder}, want: 0},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

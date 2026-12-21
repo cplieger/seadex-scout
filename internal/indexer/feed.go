@@ -5,7 +5,6 @@ import (
 	"path"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode"
 
@@ -179,10 +178,10 @@ func headedTitle(show string, w wanted, t *seadex.Torrent) string {
 
 // joinWithRevision joins a synthesized title's head (the show and its season or
 // episode marker) to the release flags, with the payload's revision token
-// between the two when the title would otherwise read an older revision than
-// the newest payload file carries: without it Sonarr reads Version 1 off a pack
-// whose reissued episode is v2 and never sees the upgrade. The token is added
-// only before a non-empty flag list, because Sonarr reads a trailing bracketed
+// (classify.PayloadRevision) between the two when the title would otherwise
+// read an older one: without it Sonarr reads Version 1 off a pack whose
+// reissued episode is v2 and never sees the upgrade. The token is added only
+// before a non-empty flag list, because Sonarr reads a trailing bracketed
 // token as the release group, and only when the tokened title reads exactly
 // the payload's version.
 func joinWithRevision(head []string, t *seadex.Torrent) string {
@@ -219,12 +218,12 @@ func withRevision(title string, at int, rev release.Revision) string {
 
 // packSeasonNumber resolves the season a PACK is labeled with, in the one
 // precedence both title paths share: none when its files name several real
-// seasons (Sonarr would take the whole batch as that one season) or own fewer
-// than two episodes (ownedPack), else the entry's resolved season (fansub
-// numbering is cour-local), else the one season its files are placed in
-// (packFilesSeason) unless a shared folder names another. ok is false when no
-// source pins a season; each caller then supplies its own fallback (no token
-// on the assembled path, the file's own season half on the derived one).
+// seasons (Sonarr would take the whole batch as that one season), or own
+// fewer than two episodes or restart their numbering (ownedPack), else the
+// entry's resolved season (fansub numbering is cour-local), else the one
+// season its files are placed in (packFilesSeason). ok is false when no source
+// pins a season; each caller then supplies its own fallback (no token on the
+// assembled path, the file's own season half on the derived one).
 func packSeasonNumber(t *seadex.Torrent, meta *EntryInfo) (int, bool) {
 	switch _, ok, named := packSeason(t.Files); {
 	case named && !ok, !ownedPack(t):
@@ -232,78 +231,64 @@ func packSeasonNumber(t *seadex.Torrent, meta *EntryInfo) (int, bool) {
 	case meta.SeasonKnown:
 		return meta.Season, true
 	}
-	s, ok := packFilesSeason(t.Files, meta.Seasons)
-	if !ok || sharedFolderNamesAnother(t.Files, s) {
-		return 0, false
-	}
-	return s, true
-}
-
-// sharedFolderNamesAnother reports whether a census file that owns no SxxExx
-// token sits under a folder other files share whose last SxxExx token names a
-// season other than season: the files' own placement contradicts a folder
-// over them, so neither is the pack's label.
-func sharedFolderNamesAnother(files []seadex.File, season int) bool {
-	census := payload.Census(files)
-	own := payload.OwnEpisodeKeys(census)
-	for i := range census {
-		if payload.EpisodeToken.MatchString(own(census[i].Name)) {
-			continue
-		}
-		if s, ok := fileSeason(payload.EpisodeKeyBase(census[i].Name), nil); ok && s != season {
-			return true
-		}
-	}
-	return false
+	return packFilesSeason(t.Files, meta.Seasons)
 }
 
 // packFilesSeason is the one season every census file of a pack is placed
-// in, read from the token the file owns (payload.OwnEpisodeKeys): its last
-// SxxExx token, else the one season range holding its absolute "- NN"
-// number, so a range never rewrites a token a file name carries. A file
-// placed by none of these, or files in two real seasons, give no season; a
-// season 0 file abstains beside a real season, as in packSeason.
+// in: its owned SxxExx season; else its folders' (payload.FileEpisode
+// Context), where S00 abstains and a real season places unless the one range
+// holding its absolute number names another, which places nothing; else that
+// range. A file placed by none, or two real seasons, give no season. Files
+// that only abstain give S00 when one owns an S00 token, as in packSeason.
 func packFilesSeason(files []seadex.File, ranges []SeasonRange) (season int, ok bool) {
-	census := payload.Census(files)
-	own := payload.OwnEpisodeKeys(census)
+	ownsS00 := false
+	census := payload.EpisodesOf(files).Files()
 	for i := range census {
-		s, placed := fileSeason(own(census[i].Name), ranges)
+		s, placed := filePlacement(&census[i], ranges)
 		switch {
 		case !placed:
 			return 0, false
 		case s == 0:
-			ok = true
+			ownsS00 = ownsS00 || census[i].Seasoned
 		case season != 0 && s != season:
 			return 0, false
 		default:
-			season, ok = s, true
+			season = s
 		}
 	}
-	return season, ok
+	return season, season != 0 || ownsS00
 }
 
-// fileSeason places one file's episode key base: its last SxxExx token's
-// season, else the season of the one range holding its absolute number.
-func fileSeason(base string, ranges []SeasonRange) (int, bool) {
-	if l := payload.LastSubmatchIndex(payload.EpisodeToken, base); l != nil {
-		s, err := strconv.Atoi(base[l[4]+1 : l[5]])
-		return s, err == nil
+// filePlacement is the season packFilesSeason places one census file in. A
+// number two ranges hold places nothing, a context season included.
+func filePlacement(f *payload.FileEpisode, ranges []SeasonRange) (int, bool) {
+	if f.Seasoned {
+		return f.Season, true
 	}
-	l := payload.LastSubmatchIndex(payload.AbsoluteEpisode, base)
-	if l == nil {
+	r, hits := 0, 0
+	if f.Absolute && f.SpanOK {
+		r, hits = rangeSeason(f.Span.First, ranges)
+	}
+	switch {
+	case !f.Contexted:
+		return r, hits == 1
+	case f.Context == 0:
+		return 0, true
+	case hits > 1 || hits == 1 && r != f.Context:
 		return 0, false
 	}
-	n, err := strconv.Atoi(payload.EpisodeVersion.ReplaceAllString(base[l[2]:l[3]], ""))
-	if err != nil {
-		return 0, false
-	}
-	season, hits := 0, 0
+	return f.Context, true
+}
+
+// rangeSeason is the season of a range holding absolute number n, with how
+// many ranges hold it.
+func rangeSeason(n int, ranges []SeasonRange) (season, hits int) {
 	for _, r := range ranges {
 		if r.contains(n, n) {
 			season, hits = r.Season, hits+1
 		}
 	}
-	return season, hits == 1
+	return season, hits
 }
 
 // releaseFlags returns the real, verifiable release flags in an arr-parseable
@@ -382,6 +367,9 @@ func derive(t *seadex.Torrent, meta *EntryInfo) derived {
 		return derived{title: base}
 	}
 	if !isPack(t) {
+		if _, ok := episodeSpan(t.Files); !ok {
+			return derived{title: base, base: base}
+		}
 		return deriveEpisode(base, meta)
 	}
 	if _, ok, named := packSeason(t.Files); named && !ok {
@@ -423,8 +411,8 @@ func derive(t *seadex.Torrent, meta *EntryInfo) derived {
 // filmFileTitle is the title of a film with no title: its representative
 // file's own base name, never a folder or a series derivation (derive). A
 // film in parts (filmParts) drops the base name's last part number, an SxxExx
-// token or an absolute "- NN", and takes the payload's revision token where
-// it was, or before the name's first bracket when the number led it
+// token or an absolute "- NN", and takes the payload's revision token where it
+// was, or before the name's first bracket when the number led it
 // (withRevision); with no file, the release group.
 func filmFileTitle(t *seadex.Torrent) string {
 	name := representativeFile(t.Files)
@@ -432,7 +420,7 @@ func filmFileTitle(t *seadex.Torrent) string {
 		return strings.TrimSpace(t.ReleaseGroup)
 	}
 	base := strings.TrimSpace(payload.StripExt(path.Base(name)))
-	if !filmParts(t, base) {
+	if !filmParts(t, name) {
 		return base
 	}
 	var head, tail string
@@ -455,17 +443,29 @@ func filmFileTitle(t *seadex.Torrent) string {
 	return withRevision(title, at, classify.PayloadRevision(t.Files))
 }
 
-// filmParts reports whether a film's files number its parts: two or more
-// file names carry part numbers (payload.NamedEpisodes), or base, the
-// representative file's name, carries an SxxExx token and the files own two
-// or more (payload.OwnedEpisodes). A folder's absolute "- NN" alone never
-// numbers a part beside an absolute name, which a year such as "- 2002" can be.
-func filmParts(t *seadex.Torrent, base string) bool {
-	census := payload.Census(t.Files)
-	if payload.NamedEpisodes(census) > 1 {
-		return true
+// filmParts reports whether a film's files number two or more parts: distinct
+// valid spans in the representative token's form and frame, its path with
+// only the number changed (payload.FileEpisode.Frame), whose path component
+// must name a title, so a bonus, another folder or another title never
+// corroborates a part; an absolute number counts only in a file name, since a
+// folder's "- NN" may be a year such as "- 2002".
+func filmParts(t *seadex.Torrent, name string) bool {
+	files := payload.EpisodesOf(t.Files).Files()
+	at := slices.IndexFunc(files, func(f payload.FileEpisode) bool { return f.Name == name })
+	if at < 0 || !files[at].Owned {
+		return false
 	}
-	return payload.EpisodeToken.MatchString(base) && payload.OwnedEpisodes(census) > 1
+	rep := &files[at]
+	if !strings.ContainsFunc(rep.Frame[strings.LastIndexByte(rep.Frame, '/')+1:], unicode.IsLetter) {
+		return false
+	}
+	parts := make(map[payload.EpisodeSpan]bool)
+	for i := range files {
+		if f := &files[i]; f.Owned && f.SpanOK && f.Absolute == rep.Absolute && f.Frame == rep.Frame && (!f.Absolute || f.InName) {
+			parts[f.Span] = true
+		}
+	}
+	return len(parts) > 1
 }
 
 // partSeparator reports whether r may border a dropped part number: a space,
@@ -512,60 +512,39 @@ func versionLen(token string) int {
 // packSeason is the season a multi-episode pack's FULL file list names: its
 // one REAL (non-zero) season, so a pack bundling S00 specials with an S01
 // season labels S01, never the specials bucket its first file happens to sit
-// in, and 0 for a pack whose files are all S00 (a specials pack). named is
-// false when no media file carries an SxxExx token (an absolute-numbered
-// pack); ok is false too when the files name several real seasons, since a
-// multi-season pack has no token (renderToken).
+// in, and 0 for a pack whose files are all S00 (a specials pack). Each census
+// file votes the season its path states (payload.FileEpisode.Stated), a
+// folder's included, so any season stated refuses another. named is false
+// when none states one; ok is false too when the files name several real
+// seasons, since a multi-season pack has no token (renderToken).
 func packSeason(files []seadex.File) (season int, ok, named bool) {
-	return oneSeason(seasonCounts(files, payload.EpisodeKeyBase))
+	return oneSeason(payload.EpisodesOf(files).Files(), (*payload.FileEpisode).Stated)
 }
 
-// ownedPackSeason is packSeason's one season over the tokens the files own
-// (payload.OwnEpisodeKeys): a batch folder's token names no file's season.
+// ownedPackSeason is packSeason over the seasons the files' own SxxExx tokens
+// state (payload.FileEpisode.Season), never a context season.
 func ownedPackSeason(files []seadex.File) (season int, ok bool) {
-	season, ok, _ = oneSeason(seasonCounts(files, payload.OwnEpisodeKeys(payload.Census(files))))
+	season, ok, _ = oneSeason(payload.EpisodesOf(files).Files(), func(f *payload.FileEpisode) (int, bool) { return f.Season, f.Seasoned })
 	return season, ok
 }
 
-// oneSeason is the one real season a tally names (packSeason's rule).
-func oneSeason(counts map[int]int) (season int, ok, named bool) {
-	for s := range counts {
-		named = true
-		switch {
-		case s == 0:
-		case season != 0:
-			return 0, false, true
-		default:
-			season = s
-		}
-	}
-	return season, named, named
-}
-
-// seasonCounts tallies episode files per SxxExx season across the torrent's
-// media files, keying each file on the LAST token of the key base key gives
-// it (payload.EpisodeKeyBase: the file's own name when it carries an episode
-// token, so a batch directory's SxxExx range never speaks for absolute-numbered
-// files; scene naming puts the real marker after the title).
-func seasonCounts(files []seadex.File, key func(name string) string) map[int]int {
-	counts := make(map[int]int)
-	// The census population, not the raw list: payload.Census is the one home
-	// of that rule (the episode pool, then content media files only), so the
-	// season tally and the pack verdict read the same file set by construction.
-	files = payload.Census(files)
+// oneSeason is the one real season the files' seasons name (packSeason's
+// rule), each read by season.
+func oneSeason(files []payload.FileEpisode, season func(*payload.FileEpisode) (int, bool)) (one int, ok, named bool) {
 	for i := range files {
-		name := key(files[i].Name)
-		l := payload.LastSubmatchIndex(payload.EpisodeToken, name)
-		if l == nil {
-			continue
+		s, stated := season(&files[i])
+		switch {
+		case !stated:
+		case !named:
+			one, named = s, true
+		case s == 0:
+		case one == 0:
+			one = s
+		case s != one:
+			return 0, false, true
 		}
-		s, err := strconv.Atoi(name[l[4]+1 : l[5]])
-		if err != nil {
-			continue
-		}
-		counts[s]++
 	}
-	return counts
+	return one, named, named
 }
 
 // titleBase picks the path fragment a DERIVED title headlines with: the file's
@@ -604,118 +583,80 @@ func hasNonTokenText(s string) bool {
 }
 
 // packEvidence is the three-valued statement a torrent's FILE LIST makes about
-// how many episodes it contains. It exists because a zero episode count is NOT
-// proof of a single episode: it equally covers an absent file list and file
-// naming outside the two recognized token forms. Any policy that acts on "the
-// files say this is not a pack" must be able to tell positive single-episode
-// evidence from no evidence at all, which a bool cannot express.
+// how many episodes it contains. It exists because a census that names no
+// single episode is NOT proof of a pack, nor the reverse: absent files, naming
+// outside the two recognized token forms, and one number on two names all
+// prove nothing. Any policy that acts on "the files say this is not a pack"
+// must tell positive evidence from none, which a bool cannot express.
 type packEvidence int
 
 const (
-	// packEvidenceUnknown is zero recognized episode tokens: absent files, or
-	// naming outside the recognized forms. It proves NOTHING. It is the zero
-	// value, so an absent census reads as no evidence rather than as a verdict.
+	// packEvidenceUnknown proves NOTHING: no recognized token, or files that
+	// may hold one episode or several (payload.Episodes). It is the zero value,
+	// so an absent census reads as no evidence rather than as a verdict.
 	packEvidenceUnknown packEvidence = iota
-	// packEvidenceSingle is EXACTLY one distinct recognized token over a
-	// non-empty content population - positive proof of one episode.
+	// packEvidenceSingle is a census that can hold only one episode: positive
+	// proof of one episode, whose span may still be unreadable (episode 0).
 	packEvidenceSingle
-	// packEvidencePack is more than one distinct recognized episode token.
+	// packEvidencePack is two or more episodes the files own.
 	packEvidencePack
 )
 
 // packEvidenceOf grades what a torrent's file list proves about its episode
-// count. The distinct-token count is read from payload.Census, the SAME
-// population coveredEpisodes counts, so one recognized token implies a
-// non-empty population.
+// count (payload.Episodes): a census that can hold only one, two or more
+// owned, else nothing, as when a split cannot be told from restarted numbering.
 func packEvidenceOf(t *seadex.Torrent) packEvidence {
-	switch n := payload.DistinctEpisodes(payload.Census(t.Files)); {
-	case n > 1:
-		return packEvidencePack
-	case n == 1:
+	switch e := payload.EpisodesOf(t.Files); {
+	case e.Bound() == 1 && e.Owned() == 1:
 		return packEvidenceSingle
-	default:
-		return packEvidenceUnknown
+	case e.Owned() > 1:
+		return packEvidencePack
 	}
+	return packEvidenceUnknown
 }
 
-// ownedPack reports whether t's files own tokens for two or more episodes
-// (payload.OwnedEpisodes): only then may a pack's label or a run of episodes
-// rest on its files, where isPack, which counts files under a batch folder's
-// token too, only refuses.
-func ownedPack(t *seadex.Torrent) bool { return payload.OwnedEpisodes(payload.Census(t.Files)) > 1 }
+// ownedPack reports whether t's files own two or more episodes and their
+// numbering never restarts (payload.Episodes): only then may a pack's label
+// or a run of episodes rest on its files, where isPack only refuses.
+func ownedPack(t *seadex.Torrent) bool {
+	e := payload.EpisodesOf(t.Files)
+	return e.Owned() > 1 && !e.Restarts()
+}
 
-// isPack reports whether a torrent bundles more than one episode (a real season
-// pack) rather than a single episode. SeaDex stores a complete season that was
-// never packed as one torrent per episode - each a single-file release - so the
-// file count is what separates a pack from a lone episode. The file list ships
-// in the SeaDex record, so this needs no torrent fetch.
+// isPack reports whether a torrent may bundle more than one episode rather
+// than hold a single one: its census can hold two or more
+// (payload.Episodes.Bound). SeaDex stores a complete season that was never
+// packed as one torrent per episode, so the file list separates the two.
 func isPack(t *seadex.Torrent) bool {
-	return packEvidenceOf(t) == packEvidencePack
+	return payload.EpisodesOf(t.Files).Bound() > 1
 }
 
-// episodeSpan is the episode span the representative file's own token states
-// (payload.OwnEpisodeKeys, payload.Span): a series title's placement and a
-// single-episode census's episode.
+// episodeSpan is the span of the one episode a census holds
+// (payload.Episodes.Single): a single release's placement and the harvest's.
 func episodeSpan(files []seadex.File) (payload.EpisodeSpan, bool) {
-	return payload.Span(payload.OwnEpisodeKeys(payload.Census(files))(representativeFile(files)))
+	return payload.EpisodesOf(files).Single()
 }
 
-// representativeFile picks the file name a title is derived from: the first file
-// carrying a season+episode token (so extras like NCED/NCOP/creditless files,
-// which lack one, are skipped in favour of a real episode), or the first file
-// when none match (a movie/single release).
+// representativeFile picks the file name a title is derived from, from the
+// episode population, so a first-listed sample or featurette never headlines
+// it while a shorter first episode still can: the first census file owning an
+// SxxExx token, then one owning an absolute number (a batch folder's token
+// speaks for no file), else the first census file (a film), else the first
+// file of the population (a sidecar-only list). A census name is cleaned.
 func representativeFile(files []seadex.File) string {
-	// Derive the title from the episode population, so a first-listed sample or
-	// featurette can never headline the synthesized title while a legitimately
-	// shorter first episode still can (a marked sample is dropped by name in
-	// payload's type gate, an unmarked bonus video by the census floor).
-	own := payload.OwnEpisodeKeys(payload.Census(files))
-	files = payload.Population(files)
-	if len(files) == 0 {
-		return ""
-	}
-	// Prefer a real episode file (skipping creditless extras/sidecars): first an SxxExx
-	// token, then an absolute-numbered episode, each a token the file owns
-	// (payload.OwnEpisodeKeys), so a batch directory's token never speaks for a file.
-	if name := firstEpisodeFile(files, func(n string) bool {
-		return payload.EpisodeToken.MatchString(own(n))
-	}); name != "" {
-		return name
-	}
-	if name := firstEpisodeFile(files, func(n string) bool {
-		return payload.AbsoluteEpisode.MatchString(own(n))
-	}); name != "" {
-		return name
-	}
-	// No episode-marked media file: fall back to the first media file (a movie/
-	// single release), then to the first file at all (a sidecar-only list).
-	for i := range files {
-		if isContentMediaFile(files[i].Name) {
-			return files[i].Name
+	census := payload.EpisodesOf(files).Files()
+	for _, absolute := range [...]bool{false, true} {
+		if i := slices.IndexFunc(census, func(f payload.FileEpisode) bool { return f.Owned && f.Absolute == absolute }); i >= 0 {
+			return census[i].Name
 		}
 	}
-	return files[0].Name
-}
-
-// firstEpisodeFile returns the name of the first real media file (not a creditless
-// extra or sidecar) whose name satisfies match, or "" when none match.
-func firstEpisodeFile(files []seadex.File, match func(string) bool) string {
-	for i := range files {
-		if !isContentMediaFile(files[i].Name) {
-			continue
-		}
-		if match(files[i].Name) {
-			return files[i].Name
-		}
+	if len(census) > 0 {
+		return census[0].Name
+	}
+	if pool := payload.Population(files); len(pool) > 0 {
+		return pool[0].Name
 	}
 	return ""
-}
-
-// isContentMediaFile reports whether name is eligible to identify the release
-// content, delegating to the shared type predicate in payload (one home for
-// "what counts as a content file").
-func isContentMediaFile(name string) bool {
-	return payload.ContentMediaFile(name)
 }
 
 // entryURL is the SeaDex entry page for an AniList id under the canonical

@@ -279,8 +279,8 @@ func TestRefusedRefreshWithholdsTheItem(t *testing.T) {
 
 // TestOlderBuildSnapshotServesNothingUnapproved: a snapshot older builds
 // wrote: records with no stamp, their edited titles under "titles", and
-// records under the previous title policy, such as a film's Sonarr twin the
-// files and making-of under the episodes' folder no longer admit. This build
+// records under the previous title policy, such as a Sonarr twin over files
+// this build's checks no longer admit. This build
 // serves none of their journal items, clears their owners' app-written
 // titles, leaves their twins undecided, so Sonarr is offered neither item,
 // and reads none of the old cache as raw; "harvested_titles" is read, and a

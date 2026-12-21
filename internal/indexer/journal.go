@@ -1076,7 +1076,7 @@ type titleBasis struct {
 // (holderWordOf).
 type fileFacts struct {
 	// Coverage digests the census spans sorted and merged into runs
-	// (coverageOf), "" when a file names no episode of its own.
+	// (coverageOf), "" when the census states no span for every file.
 	Coverage string
 	Revision release.Revision
 	// Span is a single episode's span as its representative file states it
@@ -1084,9 +1084,9 @@ type fileFacts struct {
 	// number) and its numbers; Spanned is whether the file states one.
 	Span payload.EpisodeSpan
 	// Season is the one season a pack's files name (packSeason), and Named
-	// whether they name one; an absolute-numbered pack names none. OwnedSeason
-	// and OwnedNamed are the same over the tokens the files own
-	// (ownedPackSeason), where a batch folder's token names no file's season.
+	// whether they name one; an absolute-numbered pack under no SxxExx folder
+	// names none. OwnedSeason and OwnedNamed are the same over the files' own
+	// SxxExx tokens (ownedPackSeason), never a context season.
 	Season      int
 	OwnedSeason int
 	Grade       packEvidence
@@ -1115,6 +1115,9 @@ type holderWord struct {
 	// nonAired: Sonarr numbers the holder's entry's series in a non-aired
 	// order (EntryInfo.NonAiredOrder).
 	nonAired bool
+	// inexact: its files cannot tell one episode from several, or their
+	// numbering restarts (payload.Episodes.Inexact).
+	inexact bool
 }
 
 // contradicts reports whether holder h vetoes an edit resting on b: its
@@ -1130,7 +1133,7 @@ func (b *titleBasis) contradicts(h *holderWord) bool {
 
 // statesOtherSeason reports whether f names a season other than season: a
 // single episode's stated span, or the one season a pack's files name, by
-// every token or by the tokens they own. An absolute number names none.
+// every stated season or by the files' own. An absolute number names none.
 func (f *fileFacts) statesOtherSeason(season int) bool {
 	if f.Spanned {
 		return f.Span.Season != payload.AbsoluteSeason && f.Span.Season != season
@@ -1154,15 +1157,16 @@ type packCensus struct {
 func (c *packCensus) twoPayloads() bool { return c.hashes > 1 }
 
 // vetoes reports whether the holders contradict an edit resting on b: a
-// holder contradicts b, two readable coverages differ, b's own first (a
-// coverage one side cannot read abstains), or, where no holder resolves a
-// season, a holder's files state a season other than the title's.
+// holder contradicts b or its files are inexact (save a lone holder's proven
+// pack, whose edit can only add its revision to a season title), two readable
+// coverages differ, b's own first (a coverage one side cannot read abstains),
+// or, where no holder resolves a season, a holder's files state another season.
 func (c *packCensus) vetoes(b *titleBasis) bool {
 	coverage := b.Files.Coverage
 	resolved, otherSeason := false, false
 	for i := range c.holders {
 		h := &c.holders[i]
-		if b.contradicts(h) {
+		if b.contradicts(h) || h.inexact && (len(c.holders) > 1 || h.files.Grade != packEvidencePack) {
 			return true
 		}
 		resolved = resolved || h.seasonKnown
@@ -1280,16 +1284,18 @@ type titleEdit struct {
 // edit decides one plain, unvetoed reading p of raw: a whole season over a
 // single-episode list becomes that episode of the title's season (correct),
 // and a title reading an older revision than the payload gets the payload's
-// after its token (withRevision). The edit is served only once it reads as
-// made (editOf, approved), else raw is; corrected reports a served
-// correction, and o is titleDeferred when the edit's check did not finish.
+// after its token (withRevision), a pack's only when the title names a whole
+// season, since the pack's revision may be another episode's. The edit is
+// served only once it reads as made (editOf, approved), else raw is;
+// corrected reports a served correction, and o is titleDeferred when the
+// edit's check did not finish.
 func (b *titleBasis) edit(check *titleCheck, r *titleRead, p *lineRead, raw string) (title string, corrected bool, o titleOutcome) {
 	ed := titleEdit{title: raw, w: p.wanted(), start: p.tokenStart, end: p.tokenEnd}
 	if p.kind == placeSeason && b.Files.Grade == packEvidenceSingle && !b.NoPlacement {
 		corrected = b.correct(&ed)
 	}
 	rev := release.ParseTitleRevision(raw)
-	if revised := withRevision(ed.title, ed.end, b.Files.Revision); revised != ed.title {
+	if revised := withRevision(ed.title, ed.end, b.Files.Revision); revised != ed.title && (p.kind == placeSeason || b.Files.Grade != packEvidencePack) {
 		ed.title, rev = revised, b.Files.Revision
 	}
 	if ed.title == raw {
@@ -1339,13 +1345,16 @@ func censusOf(id *itemIdentity, infoFor EntryInfoFunc) packCensus {
 }
 
 // holderWordOf is what one holder states: its files' facts, whether they name
-// two real seasons, and its entry's resolved season. A holder whose files name
-// no episode states no file facts.
+// two real seasons, and its entry's resolved season. A holder whose files
+// prove nothing (packEvidenceUnknown) states no file facts.
 func holderWordOf(ref curatedRef, infoFor EntryInfoFunc) holderWord {
 	t := ref.torrent
 	info := infoFor(ref.entry.AniListID)
 	season, oneSeason, named := packSeason(t.Files)
-	h := holderWord{season: info.Season, seasonKnown: info.SeasonKnown, twoSeasons: named && !oneSeason, nonAired: info.NonAiredOrder}
+	h := holderWord{
+		season: info.Season, seasonKnown: info.SeasonKnown, twoSeasons: named && !oneSeason,
+		nonAired: info.NonAiredOrder, inexact: payload.EpisodesOf(t.Files).Inexact(),
+	}
 	grade := packEvidenceOf(t)
 	if grade == packEvidenceUnknown {
 		return h
@@ -1363,9 +1372,9 @@ func holderWordOf(ref curatedRef, infoFor EntryInfoFunc) holderWord {
 
 // coverageOf digests a census's episode coverage: its spans sorted and merged
 // into runs, so it keeps each file's season, absolute numbering and gaps; ""
-// when a file names no episode of its own (payload.OwnedSpans).
+// when the census states no span for every file (payload.Episodes.Spans).
 func coverageOf(files []seadex.File) string {
-	spans, ok := payload.OwnedSpans(payload.Census(files))
+	spans, ok := payload.EpisodesOf(files).Spans()
 	if !ok || len(spans) == 0 {
 		return ""
 	}
