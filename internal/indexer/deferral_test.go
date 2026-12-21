@@ -1361,8 +1361,8 @@ func sameOrUndecided(r, q ownedRelease) bool {
 // TestAuditThatDidNotFinishJudgesNothing: a harvested title is judged only
 // when every read its decision needs finished; one that did not is not
 // judged and reports nothing, so the item keeps its render's title. Two
-// payloads veto every edit, so the raw title is served whatever its read
-// gives.
+// payloads veto every edit, but over one episode the read can still
+// withhold a whole-S00 title, so it is needed there too.
 func TestAuditThatDidNotFinishJudgesNothing(t *testing.T) {
 	const raw, edit = "Show - S01 [1080p][x265]-GRP", "Show - S01E07 [1080p][x265]-GRP"
 	e := &seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{{Files: []seadex.File{{Name: "Show - S01E07.mkv", Length: 1 << 30}}}}}
@@ -1385,7 +1385,7 @@ func TestAuditThatDidNotFinishJudgesNothing(t *testing.T) {
 		"every read made":                  {reads: 1 << 30, census: census, want: edit, judged: true, made: 2},
 		"the edit's approval did not run":  {reads: 0, census: census, skipped: 1, supplied: true},
 		"the raw title's read did not run": {reads: 0, census: census, skipped: 1},
-		"two payloads":                     {reads: 0, census: twoPayloads, want: raw, judged: true, skipped: 1},
+		"two payloads":                     {reads: 0, census: twoPayloads, skipped: 1},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -1800,24 +1800,31 @@ func TestADerivedTitleEqualToItsBaseIsReadOnce(t *testing.T) {
 }
 
 // TestHarvestAuditReadsOnlyWhatCanChangeItsAnswer: with two payloads a
-// harvested title is served as harvested whatever it reads, so with no
-// holder whose files grade one episode or a pack it is judged with no read;
-// where a holder grades one, the read a warning needs is asked.
+// harvested title is never edited, so with no holder whose files grade one
+// episode or a pack it is served with no read asked. Where a holder grades
+// one, the read a warning needs is asked; over one episode the reading can
+// also withhold the title, so its deferral (the budget's here) judges
+// nothing, and over a pack the title is served.
 func TestHarvestAuditReadsOnlyWhatCanChangeItsAnswer(t *testing.T) {
 	const raw = "Show - S01 [1080p][x265]-GRP"
 	for name, tc := range map[string]struct {
-		grade packEvidence
-		asked int
+		grade  packEvidence
+		asked  int
+		judged bool
 	}{
-		"no holder grades its files":  {packEvidenceUnknown, 0},
-		"a holder grades one episode": {packEvidenceSingle, 1},
-		"a holder grades a pack":      {packEvidencePack, 1},
+		"no holder grades its files":  {packEvidenceUnknown, 0, true},
+		"a holder grades one episode": {packEvidenceSingle, 1, false},
+		"a holder grades a pack":      {packEvidencePack, 1, true},
 	} {
 		c := newTitleCheck(t.Context(), noCalls)
 		census := packCensus{holders: []holderWord{{files: fileFacts{Grade: tc.grade}}}, hashes: 2}
 		a := titleAudit{census: map[string]packCensus{"k": census}, check: c, report: func(string, bool, bool, bool) {}}
-		if got, ok := a.served("k", raw); !ok || got != raw || c.reads+c.skipped != tc.asked {
-			t.Errorf("%s: served (%q, judged %v) after %d reads asked, want %q judged after %d", name, got, ok, c.reads+c.skipped, raw, tc.asked)
+		want := ""
+		if tc.judged {
+			want = raw
+		}
+		if got, ok := a.served("k", raw); ok != tc.judged || got != want || c.reads+c.skipped != tc.asked {
+			t.Errorf("%s: served (%q, judged %v) after %d reads asked, want (%q, judged %v) after %d", name, got, ok, c.reads+c.skipped, want, tc.judged, tc.asked)
 		}
 	}
 }
