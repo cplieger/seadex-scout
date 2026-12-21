@@ -17,7 +17,7 @@ import (
 // A stored title approved under another version, or under none, is not served
 // until these checks approve it again (journalItem.TitlePolicy,
 // ownedRelease.TitlePolicy): bump it with any change to what they approve.
-const titlePolicyVersion = 6
+const titlePolicyVersion = 7
 
 // wantKind is the kind of placement a title seadex-scout writes is built for.
 type wantKind uint8
@@ -41,32 +41,39 @@ type wanted struct {
 // and Sonarr numbers that series in the aired order.
 func placeable(meta *EntryInfo) bool { return meta.TvdbID > 0 && !meta.NonAiredOrder }
 
-// wantedPlacement is the placement a series title for t is built for, from
-// the file census's numbers: a pack's season (packSeasonNumber), else the
-// representative file's episode span under the entry's resolved season when
-// it has one, an absolute number under resolved season 0 naming that
-// specials episode. ok is false for an entry that is not placeable, and when
-// the census pins no placement renderToken can write.
+// wantedPlacement is the placement a series title for t is built for. Under
+// a resolved season 0 it is the mapped special run t is (twinRun), never the
+// files' own numbers, which count the entry's episodes, not the series'
+// specials. Otherwise it comes from the file census's numbers: a pack's
+// season (packSeasonNumber), else the representative file's episode span
+// under the entry's resolved season when it has one. ok is false for an entry
+// that is not placeable, and when no run or census pins a placement
+// renderToken can write.
 func wantedPlacement(t *seadex.Torrent, meta *EntryInfo) (wanted, bool) {
 	if !placeable(meta) {
 		return wanted{}, false
 	}
 	var w wanted
-	if isPack(t) {
+	switch {
+	case resolvesSpecials(meta):
+		first, last, ok := twinRun(t, meta)
+		if !ok {
+			return wanted{}, false
+		}
+		w = wanted{kind: wantEpisodes, season: 0, first: first, last: last}
+	case isPack(t):
 		s, ok := packSeasonNumber(t, meta)
 		if !ok {
 			return wanted{}, false
 		}
 		w = wanted{kind: wantSeason, season: s}
-	} else {
+	default:
 		span, ok := episodeSpan(t.Files)
 		if !ok {
 			return wanted{}, false
 		}
 		w = wanted{kind: wantEpisodes, season: span.Season, first: span.First, last: span.Last}
 		switch {
-		case span.Season == payload.AbsoluteSeason && meta.SeasonKnown && meta.Season == 0:
-			w.season = 0
 		case span.Season == payload.AbsoluteSeason:
 			w = wanted{kind: wantAbsolute, first: span.First, last: span.Last}
 		case meta.SeasonKnown:
@@ -78,6 +85,10 @@ func wantedPlacement(t *seadex.Torrent, meta *EntryInfo) (wanted, bool) {
 	}
 	return w, true
 }
+
+// resolvesSpecials reports whether the entry's resolved season is the
+// specials season 0, whose placements only the mapped run writes.
+func resolvesSpecials(meta *EntryInfo) bool { return meta.SeasonKnown && meta.Season == 0 }
 
 // renderToken is the one writer of a placement token: S01, S01E05,
 // S01E05-E06, or - 05 and - 123 for an absolute number below 1000. Any
@@ -476,19 +487,21 @@ func headedCandidate(show string, w wanted, t *seadex.Torrent) candidate {
 // both the census and the file name place it; else the headed title when the
 // census pins a placement, then the bare title (the show title and flags, no
 // placement token; joinWithRevision decides its revision), approved only
-// when it reads unplaced (titleRead.unplaced).
-func rssCandidates(t *seadex.Torrent, meta *EntryInfo) []candidate {
+// when it reads unplaced (titleRead.unplaced). A placed title needs
+// mayPlace: the release's special placement allows one (specialDecision).
+func rssCandidates(t *seadex.Torrent, meta *EntryInfo, mayPlace bool) []candidate {
 	show, rev := strings.TrimSpace(meta.Title), classify.PayloadRevision(t.Files)
+	w, placed := wantedPlacement(t, meta)
+	placed = placed && mayPlace
 	if show == "" {
 		d := derive(t, meta)
-		w, placed := wantedPlacement(t, meta)
 		if !placed || !d.placed {
 			return nil
 		}
 		return []candidate{{title: d.title, ready: wireReady(d.title, rev), reads: func(c *titleCheck) titleOutcome { return c.derivedApproved(&d, w) }}}
 	}
 	var out []candidate
-	if w, placed := wantedPlacement(t, meta); placed {
+	if placed {
 		out = append(out, headedCandidate(show, w, t))
 	}
 	bare := joinWithRevision([]string{show}, t)
@@ -505,17 +518,17 @@ func rssCandidates(t *seadex.Torrent, meta *EntryInfo) []candidate {
 // outcome. A film offers its synthesized title unchecked: an item under a
 // film's title is listed under Movies alone (foldHolderCategories), and a TV
 // request gets it only as its twin (twinsFor). Any other occurrence offers
-// the first of its candidates (rssCandidates) a check approves: titleRefused
-// when every one is refused, and titleDeferred at the first check that did
-// not finish, whatever a later candidate would read.
-func (c *titleCheck) rssTitle(t *seadex.Torrent, meta *EntryInfo) (string, titleOutcome) {
+// the first of its candidates (rssCandidates, with mayPlace) a check approves:
+// titleRefused when every one is refused, and titleDeferred at the first
+// check that did not finish, whatever a later candidate would read.
+func (c *titleCheck) rssTitle(t *seadex.Torrent, meta *EntryInfo, mayPlace bool) (string, titleOutcome) {
 	if meta.Kind == KindMovie {
 		if title := synthesizeTitle(t, meta); title != "" {
 			return title, titleOK
 		}
 		return "", titleRefused
 	}
-	for _, cand := range rssCandidates(t, meta) {
+	for _, cand := range rssCandidates(t, meta, mayPlace) {
 		switch cand.verdict(c) {
 		case titleOK:
 			return cand.title, titleOK

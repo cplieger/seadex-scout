@@ -596,8 +596,8 @@ func TestOwnershipCataloguesOnlyWhatTheDecodeKeeps(t *testing.T) {
 // twin. The stamps are literal, so moving titlePolicyVersion fails here until
 // the rows say what the old stamps mean.
 func TestStampedOwnerRecordShapes(t *testing.T) {
-	if titlePolicyVersion != 6 {
-		t.Fatalf("titlePolicyVersion = %d: record here what a stamp-6 record meant and what the new version means", titlePolicyVersion)
+	if titlePolicyVersion != 7 {
+		t.Fatalf("titlePolicyVersion = %d: record here what a stamp-7 record meant and what the new version means", titlePolicyVersion)
 	}
 	const (
 		page    = "https://nyaa.si/view/42"
@@ -621,14 +621,16 @@ func TestStampedOwnerRecordShapes(t *testing.T) {
 		"stamp 3 with a twin":                              {fields: catalog + `,"title_policy":3`, title: "", original: false, catalogue: 0},
 		"stamp 4 with a twin":                              {fields: catalog + `,"title_policy":4`, title: "", original: false, catalogue: 0},
 		"stamp 5 with a twin":                              {fields: catalog + `,"title_policy":5`, title: "", original: false, catalogue: 0},
-		"a record of another policy":                       {fields: catalog + `,"title_policy":7`, title: "", original: false, catalogue: 0},
-		"stamp 6 with a twin":                              {fields: catalog + `,"title_policy":6`, title: twin, special: answers, original: true, catalogue: 1},
-		"stamp 6 with a twin and no catalogue fields":      {fields: special + `,"title_policy":6`, title: twin, special: answers, original: true, catalogue: 0},
-		"stamp 6 with no twin":                             {fields: `,"title_policy":6`, title: "", original: true, catalogue: 0},
+		"stamp 6 with a twin":                              {fields: catalog + `,"title_policy":6`, title: "", original: false, catalogue: 0},
+		"a record of another policy":                       {fields: catalog + `,"title_policy":8`, title: "", original: false, catalogue: 0},
+		"stamp 7 with a twin":                              {fields: catalog + `,"title_policy":7`, title: twin, special: answers, original: true, catalogue: 1},
+		"stamp 7 with a twin and no catalogue fields":      {fields: special + `,"title_policy":7`, title: twin, special: answers, original: true, catalogue: 0},
+		"stamp 7 with no twin":                             {fields: `,"title_policy":7`, title: "", original: true, catalogue: 0},
 		"stamp 5 with a swap title":                        {fields: `,"title":"Show S01 [G]","title_policy":5`, title: "", original: false, catalogue: 0},
-		"stamp 6 with a swap title":                        {fields: `,"title":"Show S01 [G]","title_policy":6`, title: "", original: true, catalogue: 0, swap: "Show S01 [G]"},
-		"stamp 6 with an undecided twin":                   {fields: `,"sonarr_title":"` + twin + `","twin_undecided":true,"title_policy":6`, title: "", original: false, catalogue: 0},
-		"stamp 6 with an undecided twin and its catalogue": {fields: catalog + `,"twin_undecided":true,"title_policy":6`, title: "", original: false, catalogue: 0},
+		"stamp 6 with a swap title":                        {fields: `,"title":"Show S01 [G]","title_policy":6`, title: "", original: false, catalogue: 0},
+		"stamp 7 with a swap title":                        {fields: `,"title":"Show S01 [G]","title_policy":7`, title: "", original: true, catalogue: 0, swap: "Show S01 [G]"},
+		"stamp 7 with an undecided twin":                   {fields: `,"sonarr_title":"` + twin + `","twin_undecided":true,"title_policy":7`, title: "", original: false, catalogue: 0},
+		"stamp 7 with an undecided twin and its catalogue": {fields: catalog + `,"twin_undecided":true,"title_policy":7`, title: "", original: false, catalogue: 0},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {

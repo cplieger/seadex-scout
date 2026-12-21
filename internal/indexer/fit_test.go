@@ -162,9 +162,11 @@ func TestWantedPlacement(t *testing.T) {
 			want: wanted{kind: wantEpisodes, season: 1, first: 5, last: 6}, ok: true,
 		},
 		{name: "an absolute number", t: single("Show - 05 [G].mkv"), meta: routed, want: wanted{kind: wantAbsolute, first: 5, last: 5}, ok: true},
+		{name: "an absolute number under resolved season 0 with no mapped run", t: single("Show - 05 [G].mkv"), meta: EntryInfo{TvdbID: routedTvdbID, SeasonKnown: true}},
 		{
-			name: "an absolute number under resolved season 0", t: single("Show - 05 [G].mkv"), meta: EntryInfo{TvdbID: routedTvdbID, SeasonKnown: true},
-			want: wanted{kind: wantEpisodes, first: 5, last: 5}, ok: true,
+			name: "an absolute number under resolved season 0 takes the mapped run", t: single("Show - 05 [G].mkv"),
+			meta: EntryInfo{TvdbID: routedTvdbID, SeasonKnown: true, TwinEpisodes: []int{9}, TwinEntryEpisodes: 1},
+			want: wanted{kind: wantEpisodes, first: 9, last: 9}, ok: true,
 		},
 		{name: "an absolute number from 1000", t: single("Show - 1234 [G].mkv"), meta: routed},
 		{name: "episode 0", t: single("Show - S01E00 [G].mkv"), meta: routed},
@@ -579,7 +581,7 @@ func TestRSSTitle(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, o := testCheck(t).rssTitle(tt.t, &tt.meta)
+			got, o := testCheck(t).rssTitle(tt.t, &tt.meta, true)
 			if got != tt.want || (o == titleOK) != tt.approved {
 				t.Errorf("rssTitle = %q, %v, want %q, approved %v", got, o, tt.want, tt.approved)
 			}
@@ -607,7 +609,7 @@ func TestAMixedNumberingBatchIsOfferedUnderNoSeason(t *testing.T) {
 			t.Errorf("%s: swap candidate = %q, want %q", tc.token, got, tc.want)
 		}
 		titles := []string{}
-		for _, cand := range rssCandidates(tor, &info) {
+		for _, cand := range rssCandidates(tor, &info, true) {
 			titles = append(titles, cand.title)
 		}
 		want := []string{"Show 1080p [G]"}

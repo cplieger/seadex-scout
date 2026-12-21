@@ -292,7 +292,7 @@ func TestAGluedPackIsServedOnRSS(t *testing.T) {
 		{EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}, "[neko-raws]Show S01 [v2] [BD][1080p]"},
 		{EntryInfo{TvdbID: routedTvdbID, Title: "Show", Season: 1, SeasonKnown: true}, "Show S01 [v2] 1080p BluRay [neko-raws]"},
 	} {
-		if got, o := testCheck(t).rssTitle(&tor, &tc.meta); o != titleOK || got != tc.want {
+		if got, o := testCheck(t).rssTitle(&tor, &tc.meta, true); o != titleOK || got != tc.want {
 			t.Errorf("rssTitle(title %q) = %q, %v, want %q approved", tc.meta.Title, got, o, tc.want)
 		}
 	}
@@ -716,13 +716,13 @@ func TestSynthesizeTitle(t *testing.T) {
 			want: "Movie",
 		},
 		{
-			name: "specials pack without a season labels S00",
+			name: "specials pack with no mapped run gets no label",
 			t: seadex.Torrent{Files: []seadex.File{
 				{Name: "Show OVA - 01.mkv"},
 				{Name: "Show OVA - 02.mkv"},
 			}},
 			meta: EntryInfo{TvdbID: routedTvdbID, Title: "Show OVA", SeasonKnown: true},
-			want: "Show OVA S00",
+			want: "Show OVA",
 		},
 		{
 			name: "absolute pack with no season evidence stays a bare title",
@@ -913,8 +913,8 @@ func TestPackSeasonKeysOnLastToken(t *testing.T) {
 // season 3 must synthesize S03E07 - the arr's own numbering - never the file's S01E07,
 // which points at a DIFFERENT episode of the parent series. An absolute "- NN" marker
 // under a POSITIVE season and an entry with no resolved season pass through unchanged.
-// A resolved season 0 is a real season here, so it relabels to S00, and it is the one
-// season an absolute marker IS rewritten under: "- 07" reads as the parent's episode 7.
+// A resolved season 0 takes only the mapped special run, never these numbers
+// (TestSpecialPlacementWritesOnlyTheMappedRun).
 func TestWantedPlacementRelabelsCourLocalSeason(t *testing.T) {
 	tests := []struct {
 		name string
@@ -928,9 +928,8 @@ func TestWantedPlacementRelabelsCourLocalSeason(t *testing.T) {
 		{"an entry with no Sonarr route gets no token", "Show - S01E07 (1080p) [G].mkv", EntryInfo{}, ""},
 		{"episode range keeps its range half", "Show - S01E01-E03 [G].mkv", EntryInfo{TvdbID: routedTvdbID, Season: 2, SeasonKnown: true}, "S02E01-E03"},
 		{"absolute marker is never relabeled", "Show - 07 (1080p) [G].mkv", EntryInfo{TvdbID: routedTvdbID, Season: 3, SeasonKnown: true}, "- 07"},
-		{"special relabels cour-local season to S00", "Show - S01E01 (1080p) [G].mkv", EntryInfo{TvdbID: routedTvdbID, SeasonKnown: true}, "S00E01"},
-		{"absolute-marked special becomes a specials token", "Show - 07 (1080p) [G].mkv", EntryInfo{TvdbID: routedTvdbID, SeasonKnown: true}, "S00E07"},
-		{"absolute-marked special drops its version suffix", "Show - 07v2 (1080p) [G].mkv", EntryInfo{TvdbID: routedTvdbID, SeasonKnown: true}, "S00E07"},
+		{"a special with no mapped run keeps no cour-local number", "Show - S01E01 (1080p) [G].mkv", EntryInfo{TvdbID: routedTvdbID, SeasonKnown: true}, ""},
+		{"an absolute-marked special with no mapped run gets no token", "Show - 07 (1080p) [G].mkv", EntryInfo{TvdbID: routedTvdbID, SeasonKnown: true}, ""},
 		{"marker-less special gains no invented token", "Show Movie [G].mkv", EntryInfo{TvdbID: routedTvdbID, SeasonKnown: true}, ""},
 	}
 	for _, tc := range tests {
@@ -1003,8 +1002,8 @@ func TestDerivedTitleRelabelsCourLocalSeason(t *testing.T) {
 	if got, want := synthesizeTitle(single, &EntryInfo{}), "Show - S01E07 (1080p) [G]"; got != want {
 		t.Errorf("unmapped fallback = %q, want %q (file's own season kept)", got, want)
 	}
-	if got, want := synthesizeTitle(pack, &EntryInfo{TvdbID: routedTvdbID, SeasonKnown: true}), "Show - S00 (1080p) [G]"; got != want {
-		t.Errorf("fallback special pack = %q, want %q (the special typing outvotes cour-local file seasons, mirroring wantedPlacement's pack arm)", got, want)
+	if got, want := synthesizeTitle(pack, &EntryInfo{TvdbID: routedTvdbID, SeasonKnown: true}), "Show - S01E01 (1080p) [G]"; got != want {
+		t.Errorf("fallback special pack with no mapped run = %q, want %q (kept whole: no S00 label from the files)", got, want)
 	}
 }
 
@@ -1013,7 +1012,8 @@ func TestDerivedTitleRelabelsCourLocalSeason(t *testing.T) {
 // whole season, so a pack whose entry resolves a season must SAY which season -
 // the same label the SxxExx arm and wantedPlacement's pack arm emit for the same
 // entry. Without a resolved season (and with no SxxExx evidence in the file
-// list) the token still just drops, leaving a bare title.
+// list) the token still just drops, leaving a bare title. A resolved season 0
+// with no mapped run keeps the name whole.
 func TestDerivedTitleAbsolutePackLabelsResolvedSeason(t *testing.T) {
 	pack := &seadex.Torrent{Files: []seadex.File{
 		{Name: "[Grp] Frieren - 07 (1080p).mkv"},
@@ -1022,8 +1022,8 @@ func TestDerivedTitleAbsolutePackLabelsResolvedSeason(t *testing.T) {
 	if got, want := derivedTitle(pack, &EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}), "[Grp] Frieren S01 (1080p)"; got != want {
 		t.Errorf("derivedTitle(absolute pack, resolved season) = %q, want %q", got, want)
 	}
-	if got, want := derivedTitle(pack, &EntryInfo{TvdbID: routedTvdbID, SeasonKnown: true}), "[Grp] Frieren S00 (1080p)"; got != want {
-		t.Errorf("derivedTitle(absolute pack, specials bucket) = %q, want %q", got, want)
+	if got, want := derivedTitle(pack, &EntryInfo{TvdbID: routedTvdbID, SeasonKnown: true}), "[Grp] Frieren - 07 (1080p)"; got != want {
+		t.Errorf("derivedTitle(absolute pack, specials bucket, no mapped run) = %q, want %q", got, want)
 	}
 	if got, want := derivedTitle(pack, &EntryInfo{}), "[Grp] Frieren (1080p)"; got != want {
 		t.Errorf("derivedTitle(absolute pack, no season) = %q, want %q (nothing to label)", got, want)

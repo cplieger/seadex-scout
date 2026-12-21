@@ -353,18 +353,24 @@ type derived struct {
 	placed     bool
 }
 
-// derive is the file-name derivation with the entry's known mapping
-// applied: a pack's last episode token collapses to its season label
-// (packSeasonNumber) and, when the collapse dropped it, the payload's revision
-// token (withRevision); a single release's last SxxExx token gets the entry's
-// resolved season (the cour-local correction wantedPlacement applies on the
-// assembled path). A single release's absolute "- NN" or marker-less name is
-// never relabeled, and a pack whose files name several real seasons keeps its
-// name whole.
+// derive is the file-name derivation with the entry's placement
+// (wantedPlacement): under a resolved season 0 the last token becomes the
+// mapped run, or the name stays whole; else a pack's token collapses to its
+// season label (packSeasonNumber) with the payload's revision (withRevision),
+// a single SxxExx token takes the resolved season, and an absolute "- NN" or
+// marker-less single, or a two-season pack, keeps its name.
 func derive(t *seadex.Torrent, meta *EntryInfo) derived {
 	base, named := fileNameBase(t)
 	if !named {
 		return derived{title: base}
+	}
+	if resolvesSpecials(meta) {
+		w, placed := wantedPlacement(t, meta)
+		l, sxx := payload.FileToken(base)
+		if !placed || l == nil {
+			return derived{title: base, base: base}
+		}
+		return relabel(base, l, sxx, renderToken(w), t)
 	}
 	if !isPack(t) {
 		if _, ok := episodeSpan(t.Files); !ok {
@@ -376,38 +382,48 @@ func derive(t *seadex.Torrent, meta *EntryInfo) derived {
 		return derived{title: base, base: base}
 	}
 	s, labeled := packSeasonNumber(t, meta)
-	label := renderToken(wanted{kind: wantSeason, season: s})
-	d := derived{title: base, base: base}
-	switch l, sxx := payload.FileToken(base); {
+	l, sxx := payload.FileToken(base)
+	switch {
 	case l == nil:
+		return derived{title: base, base: base}
+	case labeled:
+		return relabel(base, l, sxx, renderToken(wanted{kind: wantSeason, season: s}), t)
 	case sxx:
 		// Only the LAST episode token collapses: scene naming puts the marker after
 		// the title, so an SxxExx-shaped substring of the title is kept verbatim.
-		if !labeled {
-			d.title = base[:l[2]] + base[l[4]:l[5]] + base[l[3]:]
-			return d
-		}
-		d.title, d.start, d.end, d.placed = base[:l[2]]+label+base[l[3]:], l[2], l[2]+len(label), true
-	default:
-		// Only the LAST absolute token collapses, as above: a " - NN"-shaped title
-		// segment is kept. The head keeps its bytes, so the series a reader finds
-		// in the file name sits at the same offsets in the title.
-		head := strings.TrimRightFunc(base[:l[0]], unicode.IsSpace)
-		tail := strings.TrimSpace(multiSpace.ReplaceAllString(base[l[1]:], " "))
-		if !labeled {
-			d.title = strings.TrimSpace(head + " " + tail)
-			return d
-		}
+		return derived{title: base[:l[2]] + base[l[4]:l[5]] + base[l[3]:], base: base}
+	}
+	head, tail := absoluteSides(base, l)
+	return derived{title: strings.TrimSpace(head + " " + tail), base: base}
+}
+
+// relabel is base with its last episode token, at FileToken's submatches l,
+// replaced by label, and the payload's revision token after it when the
+// label dropped it (withRevision).
+func relabel(base string, l []int, sxx bool, label string, t *seadex.Torrent) derived {
+	d := derived{base: base, placed: true}
+	if sxx {
+		d.title, d.start, d.end = base[:l[2]]+label+base[l[3]:], l[2], l[2]+len(label)
+	} else {
+		head, tail := absoluteSides(base, l)
 		d.start = len(head) + 1
 		if head == "" {
 			d.start = 0
 		}
-		d.title, d.end, d.placed = strings.TrimSpace(head+" "+label+" "+tail), d.start+len(label), true
+		d.title, d.end = strings.TrimSpace(head+" "+label+" "+tail), d.start+len(label)
 	}
-	if d.placed {
-		d.title = withRevision(d.title, d.end, classify.PayloadRevision(t.Files))
-	}
+	d.title = withRevision(d.title, d.end, classify.PayloadRevision(t.Files))
 	return d
+}
+
+// absoluteSides is base around its last absolute token, at FileToken's
+// submatches l. Only that token goes, as with an SxxExx token: a
+// " - NN"-shaped title segment is kept. The head keeps its bytes, so the
+// series a reader finds in the file name sits at the same offsets in the
+// title.
+func absoluteSides(base string, l []int) (head, tail string) {
+	head = strings.TrimRightFunc(base[:l[0]], unicode.IsSpace)
+	return head, strings.TrimSpace(multiSpace.ReplaceAllString(base[l[1]:], " "))
 }
 
 // filmFileTitle is the title of a film with no title: its representative

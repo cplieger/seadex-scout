@@ -3456,7 +3456,7 @@ func TestALiveRenderUnderANonAiredOrderPlacesNothing(t *testing.T) {
 		t.Errorf("wantedPlacement under a non-aired order = %+v, want no placement", w)
 	}
 	c := testCheck(t)
-	if title, o := c.rssTitle(&tor, &nonAired); o != titleOK || title != "Show [G]" {
+	if title, o := c.rssTitle(&tor, &nonAired, true); o != titleOK || title != "Show [G]" {
 		t.Errorf("rssTitle = %q (%v), want the approved bare show title %q", title, o, "Show [G]")
 	}
 	// A tracker title that places nothing, the one a search swaps.

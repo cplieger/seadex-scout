@@ -321,6 +321,8 @@ func (w *FeedWriter) renderJournalItem(c *titleCheck, key string, refs []curated
 		)
 	})
 	id := identityOf(key, refs, hashRefs)
+	specials, _, agreed := specialDecision(id.holders, infoFor)
+	mayPlace := !specials || agreed
 	var twin renderTwin
 	var misses renderMisses
 	for _, occ := range ordered {
@@ -336,7 +338,7 @@ func (w *FeedWriter) renderJournalItem(c *titleCheck, key string, refs []curated
 		if !ok {
 			continue
 		}
-		title, o := c.rssTitle(occ.torrent, info)
+		title, o := c.rssTitle(occ.torrent, info, mayPlace)
 		switch o {
 		case titleRefused:
 			misses.refused = true
@@ -1062,8 +1064,12 @@ func applyTitles(items []journalItem, titles map[string]string, audit titleAudit
 // its holders agreed on and the season the raw title states; a holder that
 // contradicts it vetoes the edit (contradicts).
 type titleBasis struct {
-	Files  fileFacts
-	Season int
+	Files fileFacts
+	// Special is the holders' agreed special run (specialDecision), the one
+	// placement a correction under S00 may write; SpecialRun is whether they
+	// agree on one.
+	Special wanted
+	Season  int
 	// Seasoned is whether the raw title states Season: a season or
 	// episodes reading, where an absolute one states none.
 	Seasoned bool
@@ -1071,6 +1077,7 @@ type titleBasis struct {
 	// item carries a film's title, its own entry is not placeable, or a
 	// holder's series is numbered in a non-aired order.
 	NoPlacement bool
+	SpecialRun  bool
 }
 
 // fileFacts is what one holder's files state about its payload
@@ -1147,10 +1154,16 @@ func (f *fileFacts) statesOtherSeason(season int) bool {
 // known by (two or more name two payloads).
 type packCensus struct {
 	holders []holderWord
+	// special is the holders' agreed special run when specialRun; specials:
+	// a holder's entry resolves season 0, so a served title may place only
+	// that run (specialDecision).
+	special wanted
 	hashes  int
 	// unplaceable: the journal item gets no app-made placement: it carries a
 	// film's title (filmTitled), or its own entry is not placeable.
 	unplaceable bool
+	specials    bool
+	specialRun  bool
 }
 
 // twoPayloads reports whether the item's identity names two payloads, which
@@ -1193,15 +1206,17 @@ func (c *packCensus) basis(p *lineRead) titleBasis {
 		b.Files = c.holders[i].files
 	}
 	b.NoPlacement = c.unplaceable || slices.ContainsFunc(c.holders, func(h holderWord) bool { return h.nonAired })
+	b.Special, b.SpecialRun = c.special, c.specialRun
 	return b
 }
 
 // readDecides reports whether a harvested title's reading can change what
-// judge serves or what disagreement reports. With two payloads judge serves
-// the title whatever it reads, and disagreement warns only where a holder's
-// files grade one episode or a pack.
+// judge serves or what disagreement reports. With two payloads judge edits
+// nothing and serves the title whatever it reads, unless a holder resolves
+// season 0 (placesAgreedSpecial), and disagreement warns only where a
+// holder's files grade one episode or a pack.
 func (c *packCensus) readDecides() bool {
-	return !c.twoPayloads() || c.saw(packEvidenceSingle) || c.saw(packEvidencePack)
+	return !c.twoPayloads() || c.specials || c.saw(packEvidenceSingle) || c.saw(packEvidencePack)
 }
 
 // saw reports whether a holder's files have grade g, which the warnings read
@@ -1240,8 +1255,9 @@ func (a titleAudit) served(key, raw string) (string, bool) {
 // serves raw, judged even when r is titleDeferred; otherwise nothing is
 // judged when r or the edit's check is titleDeferred, and a judged raw is
 // served as titleBasis.edit decides when r reads plainly and no holder
-// vetoes, as written otherwise. disagreement decides what a judged title
-// reports.
+// vetoes, as written otherwise. Over a specials census either title is
+// served only as placesAgreedSpecial allows. disagreement decides what a
+// judged title reports.
 func (a titleAudit) judge(key, raw string, r *titleRead, c *packCensus) (string, bool) {
 	p, plain := r.plain()
 	title, corrected := raw, false
@@ -1257,8 +1273,24 @@ func (a titleAudit) judge(key, raw string, r *titleRead, c *packCensus) (string,
 			}
 		}
 	}
+	if c.specials && !c.placesAgreedSpecial(r, &p, plain, corrected) {
+		return "", false
+	}
 	a.disagreement(key, r, &p, plain, c, corrected)
 	return title, true
+}
+
+// placesAgreedSpecial reports whether a title read r (p when plain), and
+// corrected or not, places nothing or exactly the holders' agreed special
+// run, the only titles a specials identity serves in place of its own.
+func (c *packCensus) placesAgreedSpecial(r *titleRead, p *lineRead, plain, corrected bool) bool {
+	switch {
+	case r.outcome == titleOK && r.placesNothing():
+		return true
+	case !c.specialRun || !plain:
+		return false
+	}
+	return corrected || p.wanted() == c.special
 }
 
 // disagreement reports how title reading r (p when plain) disagrees with the
@@ -1314,9 +1346,17 @@ func (b *titleBasis) edit(check *titleCheck, r *titleRead, p *lineRead, raw stri
 
 // correct turns ed, a whole season over b's single-episode list, into that
 // episode of the title's season, keeping every other byte, and reports
-// whether it did: not when the list names no one episode.
+// whether it did: not when the list names no one episode. Under S00 the
+// episode is the holders' agreed special run (b.Special), never the list's
+// own number, which counts the entry's episodes; with none it does not.
 func (b *titleBasis) correct(ed *titleEdit) bool {
 	w := wanted{kind: wantEpisodes, season: ed.w.season, first: b.Files.Span.First, last: b.Files.Span.Last}
+	if ed.w.season == 0 {
+		if !b.SpecialRun {
+			return false
+		}
+		w = b.Special
+	}
 	token := renderToken(w)
 	if token == "" {
 		return false
@@ -1342,7 +1382,29 @@ func censusOf(id *itemIdentity, infoFor EntryInfoFunc) packCensus {
 	for _, ref := range id.holders {
 		c.holders = append(c.holders, holderWordOf(ref, infoFor))
 	}
+	c.specials, c.special, c.specialRun = specialDecision(id.holders, infoFor)
 	return c
+}
+
+// specialDecision is the one decision on a release's special placement, which
+// its original title, a harvested title and its correction read: specials
+// when a holder's entry resolves season 0, and then agreed when every holder
+// resolves season 0 and places it on one mapped run (wantedPlacement), that
+// run. A holder on another season or none never agrees, even where its files'
+// own token reads the same.
+func specialDecision(holders []curatedRef, infoFor EntryInfoFunc) (specials bool, run wanted, agreed bool) {
+	agreed = len(holders) > 0
+	for i, ref := range holders {
+		info := infoFor.ref(ref.entry.AniListID)
+		w, placed := wantedPlacement(ref.torrent, info)
+		specials = specials || resolvesSpecials(info)
+		agreed = agreed && placed && resolvesSpecials(info) && (i == 0 || w == run)
+		run = w
+	}
+	if !specials || !agreed {
+		return specials, wanted{}, false
+	}
+	return true, run, true
 }
 
 // holderWordOf is what one holder states: its files' facts, whether they name
