@@ -199,9 +199,9 @@ func rssItem(t *testing.T, path, target, guid string) wireItem {
 
 // TestAnUntitledFilmIsServedItsOwnFileName: Radarr's RSS item for a film with
 // no title is its representative file's own name, never a folder's or a
-// series placement. A film whose files number two or more parts, an SxxExx
-// token or an absolute "- NN", drops the last one and keeps the newest file's
-// revision; a folder's number counts only beside an SxxExx in the name.
+// series placement. A film whose files number two or more parts in its
+// representative's form and under its name drops the last number and keeps the
+// newest file's revision; a folder's number counts only for an SxxExx form.
 func TestAnUntitledFilmIsServedItsOwnFileName(t *testing.T) {
 	for name, tc := range map[string]struct {
 		files []string
@@ -219,6 +219,18 @@ func TestAnUntitledFilmIsServedItsOwnFileName(t *testing.T) {
 			"Solaris - 2002 (1080p) [G]",
 		},
 		"dotted part names": {[]string{"Film.S01E01.1080p.mkv", "Film.S01E02.1080p.mkv"}, "Film 1080p"},
+		"a bonus folder's number beside an SxxExx film": {
+			[]string{"Film S01E01-E02/Film S01E01 (1080p) [G].mkv", "Film S01E01-E02/Bonus - 02 (1080p)/Making Of [v2].mkv"},
+			"Film S01E01 (1080p) [G]",
+		},
+		"a year beside a numbered bonus":      {[]string{"Solaris - 2002 (1080p) [G].mkv", "Making Of - 02v2 (1080p) [G].mkv"}, "Solaris - 2002 (1080p) [G]"},
+		"parts in two forms":                  {[]string{"Film - 01 (1080p) [G].mkv", "Film - S01E02v2 (1080p) [G].mkv"}, "Film - S01E02v2 (1080p) [G]"},
+		"a group tag names no film":           {[]string{"[G] S01E01 Solaris (2002).mkv", "[G] S01E02 Making Of (1080p) [v2].mkv"}, "[G] S01E01 Solaris (2002)"},
+		"a bonus label after the group tag":   {[]string{"[G] Film S01E01 (1080p).mkv", "[G] [Making Of] Film S01E02 (1080p) [v2].mkv"}, "[G] Film S01E01 (1080p)"},
+		"tags that differ between the parts":  {[]string{"[G] [1080p] S01E01 Solaris (2002).mkv", "[G] [1080p] S01E02 Making Of [v2].mkv"}, "[G] [1080p] S01E01 Solaris (2002)"},
+		"parts that name no title":            {[]string{"Solaris/S01E01.mkv", "Making Of/S01E02.mkv"}, "S01E01"},
+		"a bonus's revision beside the parts": {[]string{"S01E01 Film (1080p).mkv", "S01E02 Film (1080p).mkv", "Making Of [v2].mkv"}, "Film (1080p)"},
+		"an absolute part in a folder":        {[]string{"Film - 01 (1080p) [G].mkv", "Film - 02 (1080p) [G]/Film.mkv"}, "Film - 01 (1080p) [G]"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "feed.json")

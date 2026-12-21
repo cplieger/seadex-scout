@@ -46,16 +46,20 @@ func sized(m *match.Match, d *align.Decision, pool []candidate, f *Finding) *Fin
 	return f
 }
 
-// downloadSet is the one coherent download the headline h stands for. A pack,
-// or a torrent whose files name no episode, is h alone. A single episode is
-// every single-episode candidate of h's release family, one per episode. ok is
-// false when that family cannot be read as one download: a pack beside the
-// singles, a file naming no episode, two candidates naming one episode (which
-// also covers two torrents sharing a file name), or a mix of SxxExx and
-// absolute numbering.
+// downloadSet is the one coherent download the headline h stands for. A pack
+// (two or more episodes its files own), or a torrent whose files name no
+// episode, is h alone; a single episode is every single-episode candidate of
+// h's family, one per episode. ok is false when h's numbering restarts
+// (payload.Episodes), or the family is not one download: a member, h included,
+// that may hold several episodes, a file naming no episode, two candidates
+// naming one episode (as two torrents sharing a file name do), or a mix of
+// SxxExx and absolute numbering.
 func downloadSet(pool []candidate) ([]candidate, bool) {
 	h := representative(pool)
-	if payload.DistinctEpisodes(payload.Census(h.torrent.Files)) != 1 {
+	switch e := payload.EpisodesOf(h.torrent.Files); {
+	case e.Restarts():
+		return nil, false
+	case e.Bound() == 0 || e.Owned() > 1:
 		return []candidate{h}, true
 	}
 	family := releaseFamily(&h.rel)
@@ -66,11 +70,11 @@ func downloadSet(pool []candidate) ([]candidate, bool) {
 		if releaseFamily(&c.rel) != family {
 			continue
 		}
-		census := payload.Census(c.torrent.Files)
-		if payload.DistinctEpisodes(census) != 1 {
+		e := payload.EpisodesOf(c.torrent.Files)
+		if e.Bound() != 1 {
 			return nil, false
 		}
-		spans, ok := payload.Spans(census)
+		spans, ok := e.Spans()
 		if !ok || !claims.claim(spans) {
 			return nil, false
 		}
@@ -225,7 +229,7 @@ func coveredFiles(item *library.Item, season int, set []candidate) ([]int, bool)
 	}
 	cover := seasonCover{item: item, season: season, episodes: episodes, covered: map[[2]int]bool{}, touched: map[int]bool{}}
 	for i := range set {
-		spans, ok := payload.Spans(payload.Census(set[i].torrent.Files))
+		spans, ok := payload.EpisodesOf(set[i].torrent.Files).Spans()
 		if !ok {
 			return nil, false
 		}

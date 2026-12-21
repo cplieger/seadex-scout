@@ -138,13 +138,46 @@ func TestTwinTitle(t *testing.T) {
 			want: "Initial D S01E07-E09 1080p BluRay [G]",
 		},
 		{
-			name: "one special split across folders that carry its number",
+			// Two folders carrying one number may be one split special or two
+			// numbered alike: no count tells them apart, so no twin.
+			name: "one number on two folders",
 			files: twinFiles(map[string]int64{
 				"[G] Show S00E05 Part A (BD 1080p)/[G] Show Part A (BD 1080p).mkv": 1 << 30,
 				"[G] Show S00E05 Part B (BD 1080p)/[G] Show Part B (BD 1080p).mkv": 1 << 30,
 			}),
 			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{5, 6}, TwinEntryEpisodes: 1, SeriesTitle: "Show"},
-			want: "Show S00E05-E06 1080p BluRay [G]",
+		},
+		{
+			name: "one number on two discs, a run of one",
+			files: twinFiles(map[string]int64{
+				"Disc 1/[G] Show - 01 (BD 1080p).mkv": 1 << 30,
+				"Disc 2/[G] Show - 01 (BD 1080p).mkv": 1 << 30,
+			}),
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{5}, TwinEntryEpisodes: 2, SeriesTitle: "Show"},
+		},
+		{
+			name: "a disc's number in each folder, a run of two",
+			files: twinFiles(map[string]int64{
+				"[G] Show Disc 1 - 01 (BD 1080p)/Episode One.mkv": 1 << 30,
+				"[G] Show Disc 2 - 01 (BD 1080p)/Episode Two.mkv": 1 << 30,
+			}),
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{5, 6}, TwinEntryEpisodes: 2, SeriesTitle: "Show"},
+		},
+		{
+			name: "two overlapping spans",
+			files: twinFiles(map[string]int64{
+				"[G] Show S00E01-E03 (BD 1080p).mkv": 1 << 30,
+				"[G] Show S00E02 (BD 1080p).mkv":     1 << 30,
+			}),
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{1, 2}, TwinEntryEpisodes: 2, SeriesTitle: "Show"},
+		},
+		{
+			name: "an owned number beside a file under its folder",
+			files: twinFiles(map[string]int64{
+				"[G] Show S00E01/[G] Show S00E01/video.mkv": 1 << 30,
+				"[G] Show S00E01/v2.mkv":                    1 << 30,
+			}),
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{9, 10}, TwinEntryEpisodes: 1, SeriesTitle: "Show"},
 		},
 		{
 			name: "a two-episode special over four TVDB episodes", files: twinFiles(numberedFiles("[G] Show - %02d (BD 1080p).mkv", 1, 2, 1<<30)),

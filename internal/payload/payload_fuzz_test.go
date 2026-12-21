@@ -35,7 +35,7 @@ func FuzzPayloadNames(f *testing.F) {
 		// when any exist, every named file otherwise.
 		var pool []seadex.File
 		for i := range files {
-			if files[i].Name != "" && ContentMediaFile(files[i].Name) {
+			if files[i].Name != "" && contentMediaFile(files[i].Name) {
 				pool = append(pool, files[i])
 			}
 		}

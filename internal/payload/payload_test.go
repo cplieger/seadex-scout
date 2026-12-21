@@ -193,8 +193,8 @@ func TestIsSampleExtraMarkers(t *testing.T) {
 			if got := isSampleExtra(name); got != want {
 				t.Errorf("isSampleExtra(%q) = %t, want %t", name, got, want)
 			}
-			if want && ContentMediaFile(name) {
-				t.Errorf("ContentMediaFile(%q) = true, want false (a sample is not content evidence)", name)
+			if want && contentMediaFile(name) {
+				t.Errorf("contentMediaFile(%q) = true, want false (a sample is not content evidence)", name)
 			}
 		})
 	}

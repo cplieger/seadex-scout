@@ -96,27 +96,26 @@ func twinRun(t *seadex.Torrent, info *EntryInfo) (first, last int, ok bool) {
 
 // holdsOnlyTheEntry reports whether t's files are the entry's whole content and
 // nothing else, for a run of runLen TVDB episodes answering entry episodes (0
-// when unknown). The census refuses by every file it counts; past a run of one
-// it admits only when its files own a token for every episode it counts
-// (payload.OwnedEpisodes), and those number entry or runLen. A census that
-// recognised none falls back to the payload count, as unrecognised files must
-// not pad a partial run. With the count unknown only a film can prove one file
-// is the whole entry: a row may name one episode of a several-episode OVA.
+// when unknown). The census refuses past the most episodes it can hold and
+// unless its files own exactly that many (payload.Episodes Bound and Owned);
+// past a run of one those must number entry or runLen. A census that recognised
+// none falls back to the payload count, as unrecognised files must not pad a
+// partial run. With the count unknown only a film can prove one file is the
+// whole entry: a row may name one episode of a several-episode OVA.
 func holdsOnlyTheEntry(t *seadex.Torrent, info *EntryInfo, runLen int) bool {
 	entry := info.TwinEntryEpisodes
 	files := len(payload.Names(t.Files))
-	census := payload.Census(t.Files)
-	episodes := payload.DistinctEpisodes(census)
+	e := payload.EpisodesOf(t.Files)
+	episodes := e.Bound()
 	switch {
-	case files < 1 || files > max(entry, runLen, 1) || episodes > max(entry, runLen):
+	case files < 1 || files > max(entry, runLen, 1) || episodes > max(entry, runLen) || e.Owned() != episodes || e.Restarts():
 		return false
 	case entry == 0 && info.Kind != KindMovie:
 		return false
 	case runLen == 1:
 		return true
 	case episodes > 0:
-		owned := payload.OwnedEpisodes(census)
-		return owned == episodes && (owned == entry || owned == runLen)
+		return episodes == entry || episodes == runLen
 	}
 	return files == entry || files == runLen
 }
