@@ -24,13 +24,13 @@ var EpisodeToken = regexp.MustCompile(
 )
 
 // AbsoluteEpisode matches an absolute episode number in the fansub "- 07" form
-// (optional version suffix), with the episode number captured in group 1. The
-// delimiters accept underscores as well as spaces: underscore-named releases
-// ("_Show_-_01_") use "_" everywhere a space would sit, and matching only the
-// space-dash form made such packs read as a single episode. The match takes
-// the delimiter after the number, which keeps a title's number one separator
-// on ("Show - 07 - 3 ways") from matching.
-var AbsoluteEpisode = regexp.MustCompile(`[\s_]-[\s_](\d{1,4}(?:` + nametoken.Literal("v") + `\d+)?)(?:[\s_]|$)`)
+// (optional version suffix), captured in group 1. Spaces and underscores both
+// delimit it ("_Show_-_01_"). A match takes the delimiter after the number, so
+// after "Show - 07" the " - 3" of "Show - 07 - 3 ways" cannot match. An opening
+// bracket glued to the number ("- 01[BD]", "- 13(BD)") ends it too, captured
+// in group 2, which FileToken leaves after the token. A decimal ("- 21.5", a
+// recap) is no token, by design: it is not one of the season's episodes.
+var AbsoluteEpisode = regexp.MustCompile(`[\s_]-[\s_](\d{1,4}(?:` + nametoken.Literal("v") + `\d+)?)(?:[\s_]|$|([\[(]))`)
 
 // EpisodeVersion strips a trailing vN revision from an episode token so a v2
 // replacement of the same episode never counts as a second episode. The v is
@@ -245,12 +245,20 @@ func identityKey(token string, sxx bool, span EpisodeSpan, ok bool) string {
 
 // FileToken is the episode token a census identity reads in s, as the
 // submatch pairs of its last SxxExx token (EpisodeToken, sxx true), else of
-// its last absolute number (AbsoluteEpisode); nil with neither.
+// its last absolute number (AbsoluteEpisode), whose match ends before an
+// opening bracket glued to the number; nil with neither.
 func FileToken(s string) (l []int, sxx bool) {
 	if l := lastSubmatchIndex(EpisodeToken, s); l != nil {
 		return l, true
 	}
-	return lastSubmatchIndex(AbsoluteEpisode, s), false
+	abs := lastSubmatchIndex(AbsoluteEpisode, s)
+	if abs == nil {
+		return nil, false
+	}
+	if abs[4] >= 0 {
+		abs[1] = abs[4]
+	}
+	return abs[:4], false
 }
 
 // lastSeason is the season of s's last SxxExx token, false with none.
