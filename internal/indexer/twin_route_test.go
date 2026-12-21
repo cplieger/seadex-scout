@@ -315,7 +315,7 @@ func feedRouteCases() []feedRouteCase {
 		sonarr: []want{placeholder}, radarr: []want{placeholder}, any: []want{placeholder},
 	}, 310, factsGhosts, routeTorrent(310, "Three Little Ghosts - 01 (1080p) [GrpA].mkv", "Three Little Ghosts - 02 (1080p) [GrpA].mkv"))
 	// Two specials of one series hold the release on different runs: neither
-	// run is served, on its own title or as a twin (agreedSpecial).
+	// run is served, on its own title or as a twin (specialDecision).
 	gits := routeTorrent(43, "Ghost in the Shell (1080p) [GrpA].mkv")
 	cases = append(cases, feedRouteCase{
 		name:    "tvdb only, season 0, two holders on two runs (43 and 44)",

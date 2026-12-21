@@ -17,7 +17,7 @@ import (
 // A stored title approved under another version, or under none, is not served
 // until these checks approve it again (journalItem.TitlePolicy,
 // ownedRelease.TitlePolicy): bump it with any change to what they approve.
-const titlePolicyVersion = 7
+const titlePolicyVersion = 8
 
 // wantKind is the kind of placement a title seadex-scout writes is built for.
 type wantKind uint8
@@ -231,6 +231,20 @@ func (t *titleRead) readsSeason() bool {
 	}
 	for i := range t.lines {
 		if t.lines[i].read && t.lines[i].kind == placeSeason {
+			return true
+		}
+	}
+	return false
+}
+
+// readsSpecialsSeason reports whether a line reads t as the whole specials
+// season S00, plainly or not.
+func (t *titleRead) readsSpecialsSeason() bool {
+	if t.outcome != titleOK {
+		return false
+	}
+	for i := range t.lines {
+		if l := &t.lines[i]; l.read && l.kind == placeSeason && l.season == 0 {
 			return true
 		}
 	}

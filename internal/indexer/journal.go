@@ -1066,8 +1066,8 @@ func applyTitles(items []journalItem, titles map[string]string, audit titleAudit
 type titleBasis struct {
 	Files fileFacts
 	// Special is the holders' agreed special run (specialDecision), the one
-	// placement a correction under S00 may write; SpecialRun is whether they
-	// agree on one.
+	// placement a correction under S00 of a specials identity (Specials) may
+	// write; SpecialRun is whether they agree on one.
 	Special wanted
 	Season  int
 	// Seasoned is whether the raw title states Season: a season or
@@ -1077,6 +1077,7 @@ type titleBasis struct {
 	// item carries a film's title, its own entry is not placeable, or a
 	// holder's series is numbered in a non-aired order.
 	NoPlacement bool
+	Specials    bool
 	SpecialRun  bool
 }
 
@@ -1206,14 +1207,15 @@ func (c *packCensus) basis(p *lineRead) titleBasis {
 		b.Files = c.holders[i].files
 	}
 	b.NoPlacement = c.unplaceable || slices.ContainsFunc(c.holders, func(h holderWord) bool { return h.nonAired })
-	b.Special, b.SpecialRun = c.special, c.specialRun
+	b.Specials, b.Special, b.SpecialRun = c.specials, c.special, c.specialRun
 	return b
 }
 
 // readDecides reports whether a harvested title's reading can change what
 // judge serves or what disagreement reports. With two payloads judge edits
 // nothing and serves the title whatever it reads, unless a holder resolves
-// season 0 (placesAgreedSpecial), and disagreement warns only where a
+// season 0 (placesAgreedSpecial) or a holder's files grade one episode (a
+// whole-S00 reading withholds it), and disagreement warns only where a
 // holder's files grade one episode or a pack.
 func (c *packCensus) readDecides() bool {
 	return !c.twoPayloads() || c.specials || c.saw(packEvidenceSingle) || c.saw(packEvidencePack)
@@ -1251,20 +1253,21 @@ func (a titleAudit) served(key, raw string) (string, bool) {
 	return a.judge(key, raw, &r, &c)
 }
 
-// judge decides raw from its reading r over census c. With two payloads it
-// serves raw, judged even when r is titleDeferred; otherwise nothing is
-// judged when r or the edit's check is titleDeferred, and a judged raw is
-// served as titleBasis.edit decides when r reads plainly and no holder
-// vetoes, as written otherwise. Over a specials census either title is
-// served only as placesAgreedSpecial allows. disagreement decides what a
-// judged title reports.
+// judge decides raw from its reading r over census c. With two payloads raw
+// is never edited, and is judged even when r is titleDeferred unless a
+// holder's files grade one episode, where r's reading can withhold it.
+// Otherwise nothing is judged when r or the edit's check is titleDeferred,
+// and raw is served as titleBasis.edit decides when r reads plainly and no
+// holder vetoes, as written otherwise. Over a specials census either title
+// is served only as placesAgreedSpecial allows; then disagreement reports,
+// and an uncorrected whole-S00 title over a census of one episode is withheld.
 func (a titleAudit) judge(key, raw string, r *titleRead, c *packCensus) (string, bool) {
 	p, plain := r.plain()
 	title, corrected := raw, false
 	switch {
-	case c.twoPayloads():
-	case r.outcome == titleDeferred:
+	case r.outcome == titleDeferred && (!c.twoPayloads() || c.saw(packEvidenceSingle)):
 		return "", false
+	case c.twoPayloads():
 	case plain:
 		if b := c.basis(&p); !c.vetoes(&b) {
 			var o titleOutcome
@@ -1277,6 +1280,9 @@ func (a titleAudit) judge(key, raw string, r *titleRead, c *packCensus) (string,
 		return "", false
 	}
 	a.disagreement(key, r, &p, plain, c, corrected)
+	if !corrected && c.saw(packEvidenceSingle) && r.readsSpecialsSeason() {
+		return "", false
+	}
 	return title, true
 }
 
@@ -1347,15 +1353,20 @@ func (b *titleBasis) edit(check *titleCheck, r *titleRead, p *lineRead, raw stri
 // correct turns ed, a whole season over b's single-episode list, into that
 // episode of the title's season, keeping every other byte, and reports
 // whether it did: not when the list names no one episode. Under S00 the
-// episode is the holders' agreed special run (b.Special), never the list's
-// own number, which counts the entry's episodes; with none it does not.
+// episode is a specials identity's agreed run (b.Special), else the file's
+// own S00 span, never a number of another form, which counts the entry's
+// episodes; with neither it does not.
 func (b *titleBasis) correct(ed *titleEdit) bool {
 	w := wanted{kind: wantEpisodes, season: ed.w.season, first: b.Files.Span.First, last: b.Files.Span.Last}
-	if ed.w.season == 0 {
+	switch {
+	case ed.w.season != 0:
+	case b.Specials:
 		if !b.SpecialRun {
 			return false
 		}
 		w = b.Special
+	case b.Files.Span.Season != 0:
+		return false
 	}
 	token := renderToken(w)
 	if token == "" {

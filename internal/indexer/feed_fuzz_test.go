@@ -143,11 +143,11 @@ func FuzzSynthesizeTitle_titledAndTrimmed(f *testing.F) {
 
 // FuzzTitleAuditServed_editsOnlyToTheCensusEpisode pins what applyTitles
 // serves over arbitrary tracker-supplied titles and one-file censuses: a title
-// is either served as harvested or edited only in its season token, into the
-// one episode the file names, of the title's own season, and the edit reads
-// as exactly that episode on both lines. The census payload carries no
-// revision, so no other edit can apply. The domain is the TRIMMED title
-// production supplies.
+// is served as harvested, or edited only in its season token, into the one
+// episode the file names, of the title's own season, reading as exactly that
+// episode on both lines, or not served when a line reads it as the whole S00
+// over one episode. The payload carries no revision, so no other edit
+// applies. The domain is the TRIMMED title production supplies.
 func FuzzTitleAuditServed_editsOnlyToTheCensusEpisode(f *testing.F) {
 	f.Add("Show - S01 [1080p][x265]-GRP", "Show - S01E07.mkv")
 	f.Add("Show Season 2", "Show - 07.mkv")
@@ -170,11 +170,23 @@ func FuzzTitleAuditServed_editsOnlyToTheCensusEpisode(f *testing.F) {
 			return
 		}
 		check := testCheck(t)
-		got, _ := titleAudit{census: census, check: check}.served("k", title)
+		got, judged := titleAudit{census: census, check: check}.served("k", title)
+		// A read the reader cut or the budget skipped decides nothing, in the
+		// audit or in a read below: the case ends there.
+		cut := func() bool { return check.skipped+check.interrupted > 0 }
+		if !judged {
+			if r := check.read(title); !cut() && (!r.readsSpecialsSeason() || h.Grade != packEvidenceSingle) {
+				t.Fatalf("served(%q) is withheld, but no line reads it as the whole S00 over one episode", title)
+			}
+			return
+		}
 		if got == title {
 			return
 		}
 		before := check.read(title)
+		if cut() {
+			return
+		}
 		p, plain := before.plain()
 		if !plain || p.kind != placeSeason || h.Grade != packEvidenceSingle {
 			t.Fatalf("served(%q) = %q, but the title is no plain whole season over one episode", title, got)
@@ -185,6 +197,9 @@ func FuzzTitleAuditServed_editsOnlyToTheCensusEpisode(f *testing.F) {
 			t.Fatalf("served(%q) = %q, want only the season token edited: %q", title, got, want)
 		}
 		after := check.read(got)
+		if cut() {
+			return
+		}
 		if q, ok := after.plain(); !ok || q.kind != placeEpisodes || q.season != w.season || q.first != w.first || q.last != w.last {
 			t.Fatalf("served(%q) = %q, read as %+v (plain %v), want episodes %+v", title, got, q, ok, w)
 		}
