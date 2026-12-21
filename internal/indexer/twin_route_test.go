@@ -156,6 +156,8 @@ var (
 	factsFMAOrder = routeFacts{title: routeFMAFilm, year: 2011, kind: KindMovie, tvdb: 85249, nonAired: true}
 	factsFMAAlone = routeFacts{title: routeFMAFilm, year: 2011, kind: KindMovie, tvdb: 85249}
 	factsGITS43   = routeFacts{title: routeGITS, kind: KindSeries, seasonKnown: true, tvdb: 73749, twinEpisodes: []int{1}, twinEntry: 6, series: routeGITS}
+	factsGITS44   = routeFacts{title: routeGITS, kind: KindSeries, seasonKnown: true, tvdb: 73749, twinEpisodes: []int{2}, twinEntry: 6, series: routeGITS}
+	factsGITS42   = routeFacts{title: routeGITS, kind: KindSeries, season: 1, seasonKnown: true, tvdb: 73749}
 	factsPia      = routeFacts{title: "Welcome to Pia Carrot!! Sayaka's Love Story", year: 2002, kind: KindMovie}
 	factsGhosts   = routeFacts{title: "Three Little Ghosts", year: 1988, kind: KindSeries}
 	// factsProper's twin, "The Proper Show S00E05 1080p [GrpA]", reads PROPER
@@ -287,12 +289,11 @@ func feedRouteCases() []feedRouteCase {
 		sonarr: []want{placeholder}, radarr: []want{film(fmaFilmTitle, 85249)}, any: []want{film(fmaFilmTitle, 85249)},
 	}, 9135, factsFMAAlone, fmaFile)
 	add(feedRouteCase{
-		// The release's own title is bare with flags ("Ghost in the Shell (TVDB)
-		// 1080p [GrpA]"), which v5 reads as a season title of another series, so
-		// the release is held from RSS, its twin with it; the owner record keeps
-		// the twin for searches.
+		// Under season 0 the release's own title carries the mapped run, as its
+		// twin does (wantedPlacement), so both are served on RSS.
 		name:   "tvdb only, season 0 (43)",
-		sonarr: []want{placeholder}, radarr: []want{placeholder}, any: []want{placeholder},
+		sonarr: []want{sonarrItem(gitsTwin, 73749)}, radarr: []want{placeholder},
+		any:       []want{{title: gitsTwin, cats: []int{catAnime}, tvdb: 73749}, sonarrItem(gitsTwin, 73749)},
 		persisted: gitsTwin,
 	}, 43, factsGITS43, routeTorrent(43, "Ghost in the Shell (1080p) [GrpA].mkv"))
 	add(feedRouteCase{
@@ -313,6 +314,23 @@ func feedRouteCases() []feedRouteCase {
 		name:   "no route, memo TV (310)",
 		sonarr: []want{placeholder}, radarr: []want{placeholder}, any: []want{placeholder},
 	}, 310, factsGhosts, routeTorrent(310, "Three Little Ghosts - 01 (1080p) [GrpA].mkv", "Three Little Ghosts - 02 (1080p) [GrpA].mkv"))
+	// Two specials of one series hold the release on different runs: neither
+	// run is served, on its own title or as a twin (agreedSpecial).
+	gits := routeTorrent(43, "Ghost in the Shell (1080p) [GrpA].mkv")
+	cases = append(cases, feedRouteCase{
+		name:    "tvdb only, season 0, two holders on two runs (43 and 44)",
+		facts:   map[int]routeFacts{43: factsGITS43, 44: factsGITS44},
+		entries: []seadex.Entry{{AniListID: 43, Torrents: []seadex.Torrent{gits}}, {AniListID: 44, Torrents: []seadex.Torrent{gits}}},
+		sonarr:  []want{placeholder}, radarr: []want{placeholder}, any: []want{placeholder},
+	})
+	// A season holder sorting first places nothing either.
+	gits05 := routeTorrent(42, "Ghost in the Shell - 05 (1080p) [GrpA].mkv")
+	cases = append(cases, feedRouteCase{
+		name:    "tvdb only, a season and a special hold one release (42 and 43)",
+		facts:   map[int]routeFacts{42: factsGITS42, 43: factsGITS43},
+		entries: []seadex.Entry{{AniListID: 42, Torrents: []seadex.Torrent{gits05}}, {AniListID: 43, Torrents: []seadex.Torrent{gits05}}},
+		sonarr:  []want{placeholder}, radarr: []want{placeholder}, any: []want{placeholder},
+	})
 	shared := routeTorrent(9135, "Fullmetal Alchemist The Sacred Star of Milos (1080p) [GrpA].mkv")
 	cases = append(cases, feedRouteCase{
 		name:    "both, a torrent a Radarr-only entry also holds (9135 and 416)",

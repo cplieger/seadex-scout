@@ -894,11 +894,11 @@ func TestTheReadersUpFrontRefusalsCostNoCall(t *testing.T) {
 	series := EntryInfo{TvdbID: routedTvdbID, Title: "Show " + long, Kind: KindSeries, Season: 1, SeasonKnown: true}
 	t.Run("titles seadex-scout writes", func(t *testing.T) {
 		c := newTitleCheck(t.Context(), noTime)
-		_, o := c.rssTitle(&tor, &series)
+		_, o := c.rssTitle(&tor, &series, true)
 		refusedFree(t, "the headed and bare titles", o, c)
 		derived := seadex.Torrent{Files: []seadex.File{{Name: "[Grp] " + long + " - S01E05 [1080p].mkv", Length: 1 << 30}}}
 		c = newTitleCheck(t.Context(), noTime)
-		_, o = c.rssTitle(&derived, &EntryInfo{})
+		_, o = c.rssTitle(&derived, &EntryInfo{}, true)
 		refusedFree(t, "a derived title", o, c)
 		special, twin := twinTorrent(), twinInfo(0)
 		twin.SeriesTitle = "Code Geass " + long
@@ -911,7 +911,7 @@ func TestTheReadersUpFrontRefusalsCostNoCall(t *testing.T) {
 		}
 		// A refused rune costs no call either, the show title's keys included.
 		c = newTitleCheck(t.Context(), testReads)
-		_, o = c.rssTitle(&tor, &EntryInfo{TvdbID: routedTvdbID, Title: "Show \u0130", Kind: KindSeries, Season: 1, SeasonKnown: true})
+		_, o = c.rssTitle(&tor, &EntryInfo{TvdbID: routedTvdbID, Title: "Show \u0130", Kind: KindSeries, Season: 1, SeasonKnown: true}, true)
 		refusedFree(t, "a show title with a refused rune", o, c)
 	})
 	t.Run("a tracker title", func(t *testing.T) {
@@ -1110,7 +1110,7 @@ func TestTheReadersUpFrontRefusalsCostNoCall(t *testing.T) {
 				t.Fatalf("%s: derived %q from %d bytes (placed %v, census %v placed %+v), want %q from %d placed %+v", name, d.title, len(d.base), d.placed, placed, w, tc.title, tc.base, tc.place)
 			}
 			c := newTitleCheck(t.Context(), noTime)
-			if _, o := c.rssTitle(&tc.tor, &meta); tc.reaches && (o != titleDeferred || c.reads != 0 || c.skipped != 1) {
+			if _, o := c.rssTitle(&tc.tor, &meta, true); tc.reaches && (o != titleDeferred || c.reads != 0 || c.skipped != 1) {
 				t.Errorf("%s: %v with no time after %d reads, %d skipped, want titleDeferred after one skip", name, o, c.reads, c.skipped)
 			} else if !tc.reaches && (o != titleRefused || c.reads+c.skipped != 0) {
 				t.Errorf("%s: %v after %d reads asked, want titleRefused after none", name, o, c.reads+c.skipped)
@@ -1130,7 +1130,7 @@ func TestTheReadersUpFrontRefusalsCostNoCall(t *testing.T) {
 		// A finished approval reads the base, then the title.
 		tor := seadex.Torrent{Files: []seadex.File{{Name: head + " - S1E05 [1080p].mkv", Length: 1 << 30}}}
 		c := testCheck(t)
-		if got, o := c.rssTitle(&tor, &meta); o != titleOK || got != head+" - S01E05 [1080p]" || c.reads != 2 || c.skipped+c.interrupted != 0 {
+		if got, o := c.rssTitle(&tor, &meta, true); o != titleOK || got != head+" - S01E05 [1080p]" || c.reads != 2 || c.skipped+c.interrupted != 0 {
 			t.Errorf("a short relabel: (%q, %v) after %d reads, %d skipped, %d cut, want %q approved after two reads",
 				got, o, c.reads, c.skipped, c.interrupted, head+" - S01E05 [1080p]")
 		}
@@ -1278,7 +1278,7 @@ func TestBareTitleReadsThePayloadsRevision(t *testing.T) {
 	tor := seadex.Torrent{Tracker: "Nyaa", URL: "https://nyaa.si/view/9", Files: []seadex.File{{Length: 1 << 30, Name: "Show - S01E01v2.mkv"}}}
 	meta := EntryInfo{TvdbID: routedTvdbID, Title: "Show", Kind: KindSeries, Season: 1, SeasonKnown: true}
 	c := testCheck(t)
-	if title, o := c.rssTitle(&tor, &meta); o != titleRefused || c.reads != 0 {
+	if title, o := c.rssTitle(&tor, &meta, true); o != titleRefused || c.reads != 0 {
 		t.Errorf("rssTitle = (%q, %v) after %d reads, want refused with none", title, o, c.reads)
 	}
 }
@@ -1794,7 +1794,7 @@ func TestADerivedTitleEqualToItsBaseIsReadOnce(t *testing.T) {
 		t.Fatalf("derived (%q from %q, placed %v), want %q as its own base, placed", d.title, d.base, d.placed, want)
 	}
 	c := newTitleCheck(t.Context(), oneRead)
-	if got, o := c.rssTitle(&tor, &meta); o != titleOK || got != want || c.reads != 1 || c.skipped != 0 {
+	if got, o := c.rssTitle(&tor, &meta, true); o != titleOK || got != want || c.reads != 1 || c.skipped != 0 {
 		t.Errorf("rssTitle = (%q, %v) after %d reads, %d skipped, want %q approved after one read", got, o, c.reads, c.skipped, want)
 	}
 }
