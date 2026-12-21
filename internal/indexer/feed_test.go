@@ -1331,8 +1331,8 @@ func TestTitleAuditEditsNothingOnInexactFiles(t *testing.T) {
 
 // TestTitleAuditRevisesALonePack: one holder's files that prove a pack, even
 // one that restarts its numbering (an extra numbered like an episode), support
-// the one edit a pack gets, the revision of its numbered files, never a
-// bonus's, and only on a title that names the whole season.
+// the one edit a pack gets, the revision of its numbered files, never an
+// unnumbered bonus's, and only on a title that names the whole season.
 func TestTitleAuditRevisesALonePack(t *testing.T) {
 	restarted := []string{"Show S01E01 (1080p).mkv", "Show S01E02v2 (1080p).mkv", "OVA S01E01 (1080p).mkv"}
 	for name, tc := range map[string]struct {

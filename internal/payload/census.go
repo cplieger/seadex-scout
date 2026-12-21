@@ -28,7 +28,7 @@ var EpisodeToken = regexp.MustCompile(
 // delimiters accept underscores as well as spaces: underscore-named releases
 // ("_Show_-_01_") use "_" everywhere a space would sit, and matching only the
 // space-dash form made such packs read as a single episode.
-var AbsoluteEpisode = regexp.MustCompile(`[\s_]-[\s_](\d{1,4}(?:v\d+)?)(?:[\s_]|$)`)
+var AbsoluteEpisode = regexp.MustCompile(`[\s_]-[\s_](\d{1,4}(?:` + nametoken.Literal("v") + `\d+)?)(?:[\s_]|$)`)
 
 // EpisodeVersion strips a trailing vN revision from an episode token so a v2
 // replacement of the same episode never counts as a second episode. The v is
