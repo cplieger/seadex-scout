@@ -100,6 +100,12 @@ const (
 	// maxTagsPerTorrent bounds one torrent's tag list (honest data: a few
 	// short labels like "best" / "dual").
 	maxTagsPerTorrent = 64
+	// maxFileNameBytes and maxFileNameDepth bound one file's path (honest
+	// data: 224 bytes and 4 components at most). The file census keys every
+	// ancestor directory of every name (payload.EpisodesOf), so a name costs
+	// its depth times its length: these bounds keep that linear in page bytes.
+	maxFileNameBytes = 4096
+	maxFileNameDepth = 16
 	// maxPageElements bounds the TOTAL decoded array elements of one page: the per-parent
 	// caps compose multiplicatively. Kept at or below maxTotalElements so a first-page
 	// violation still classifies as per-page.
@@ -942,7 +948,7 @@ func decodeTorrentField(d *jsonx.Decoder, t *seadex.Torrent, key string) error {
 	case strings.EqualFold(key, "files"):
 		var err error
 		t.Files, err = d.Array(t.Files, maxFilesPerTorrent, "files per torrent",
-			func(f *seadex.File) error { return d.Decode(f) })
+			func(f *seadex.File) error { return decodeFile(d, f) })
 		return err
 	case strings.EqualFold(key, "tags"):
 		var err error
@@ -952,6 +958,29 @@ func decodeTorrentField(d *jsonx.Decoder, t *seadex.Torrent, key string) error {
 	default:
 		return d.Skip()
 	}
+}
+
+// decodeFile decodes one file record into f and refuses a name over the
+// file-name bounds (checkFileName).
+func decodeFile(d *jsonx.Decoder, f *seadex.File) error {
+	if err := d.Decode(f); err != nil {
+		return err
+	}
+	return checkFileName(f.Name)
+}
+
+// errFileNameBounds rejects a file name longer than maxFileNameBytes or with
+// more than maxFileNameDepth slash-separated components. The error never
+// quotes the name.
+var errFileNameBounds = errors.New("file name over its length or depth bound")
+
+// checkFileName refuses a name over the file-name bounds. It counts raw
+// slashes, so empty components count too.
+func checkFileName(name string) error {
+	if len(name) > maxFileNameBytes || strings.Count(name, "/") >= maxFileNameDepth {
+		return errFileNameBounds
+	}
+	return nil
 }
 
 func setHeaders(req *http.Request) {

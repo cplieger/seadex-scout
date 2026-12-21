@@ -105,6 +105,7 @@ func TestEpisodeCounts(t *testing.T) {
 		"one name in two containers":             {[]string{"Show - 01 (1080p).mkv", "Show - 01 (1080p).mp4"}, 1, 1, false},
 		"a revised file under a batch folder":    {[]string{"Show S01E01-E12/video.mkv", "Show S01E01-E12/videov2.mkv"}, 0, 2, false},
 		"two spellings of one episode":           {[]string{"Show S1E1.mkv", "Show S01E01v2.mkv"}, 1, 2, true},
+		"a revision of the second spelling":      {[]string{"Show S1E1.mkv", "Show S01E01.mkv", "Show S01E01v2.mkv"}, 1, 2, true},
 		"a range beside one of its episodes":     {[]string{"Show S01E01-E02.mkv", "Show S01E02 (1080p).mkv"}, 2, 2, true},
 		"one episode split across folders that carry its number": {
 			[]string{"Show S01E05 Part A/Part A.mkv", "Show S01E05 Part B/Part B.mkv"}, 1, 2, true,
