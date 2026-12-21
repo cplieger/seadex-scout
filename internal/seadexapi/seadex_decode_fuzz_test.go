@@ -10,14 +10,14 @@ import (
 	"github.com/cplieger/go/jsonx"
 )
 
-// FuzzDecodePage is a differential fuzz target for the schema-aware bounded page
-// decoder: for any body, decodePage must match the json.Unmarshal oracle it
-// documents parity with. An accepted body must decode to a deeply-equal pbList
-// or be rejected for a deliberate divergence from stdlib (a jsonx cardinality
-// cap, the element budget or a file-name bound); a body stdlib rejects must
-// be rejected too, and an accepted name stays within 4096 bytes and 15 slashes. That covers the whole parity surface at once: case-insensitive
-// keys, null-into-container no-ops, duplicate-key order, trailing data, scalar
-// type errors, and nil-vs-empty slice identity, so a plain DeepEqual suffices.
+// FuzzDecodePage checks decodePage against the json.Unmarshal oracle: an
+// accepted body decodes to a deeply-equal pbList (case-insensitive keys,
+// null-into-container no-ops, duplicate-key order, trailing data, scalar type
+// errors, nil-vs-empty slices), a body stdlib rejects is rejected, and the
+// only other refusals are the deliberate bounds: a jsonx cardinality cap, the
+// element budget, a file-name bound and the per-torrent name bound. Accepted
+// names stay within 4096 bytes and 15 slashes, and accepted torrents within
+// 2048 files and 128 KiB of names.
 func FuzzDecodePage(f *testing.F) {
 	seeds := []string{
 		`{"totalItems":1,"totalPages":1,"items":[{"alID":7,"notes":"n","theoreticalBest":"tb","updated":"2026-01-02 03:04:05.000Z","incomplete":true,"expand":{"trs":[{"releaseGroup":"PMR","tracker":"Nyaa","infoHash":"abc","url":"https://nyaa.si/view/1","isBest":true,"dualAudio":true,"files":[{"name":"a.mkv","length":1}],"tags":["best"]}]}}]}`,
@@ -70,23 +70,31 @@ func FuzzDecodePage(f *testing.F) {
 	}
 	f.Add([]byte(fileNamePage(strings.Repeat("d/", 15) + "x.mkv")))
 	f.Add([]byte(fileNamePage(strings.Repeat("d/", 16) + "x.mkv")))
+	f.Add([]byte(filesPage(named(namesOf(32, 4096, "n")...))))
+	f.Add([]byte(filesPage(named(append(namesOf(32, 4096, "n"), "x")...))))
 	f.Fuzz(func(t *testing.T, body []byte) {
 		got, elems, gotErr := decodePage(body, maxPageElements)
 		var want pbList
 		wantErr := json.Unmarshal(body, &want)
 		if gotErr != nil {
-			bound := errors.Is(gotErr, jsonx.ErrArrayCap) || errors.Is(gotErr, jsonx.ErrElementBudget) || errors.Is(gotErr, errFileNameBounds)
+			bound := errors.Is(gotErr, jsonx.ErrArrayCap) || errors.Is(gotErr, jsonx.ErrElementBudget) ||
+				errors.Is(gotErr, errFileNameBounds) || errors.Is(gotErr, errTorrentNameBytes)
 			if wantErr == nil && !bound {
-				t.Errorf("decodePage(%q) = error %v, but json.Unmarshal accepts it (only cardinality caps, the element budget and the file-name bounds may diverge)", body, gotErr)
+				t.Errorf("decodePage(%q) = error %v, but json.Unmarshal accepts it (only cardinality caps, the element budget and the file-name and per-torrent name bounds may diverge)", body, gotErr)
 			}
 			return
 		}
 		for _, e := range got.Items {
 			for _, tr := range e.Expand.Trs {
+				nameBytes := 0
 				for _, file := range tr.Files {
 					if len(file.Name) > 4096 || strings.Count(file.Name, "/") > 15 {
 						t.Errorf("decodePage accepted a %d-byte name with %d slashes", len(file.Name), strings.Count(file.Name, "/"))
 					}
+					nameBytes += len(file.Name)
+				}
+				if len(tr.Files) > 2048 || nameBytes > 128<<10 {
+					t.Errorf("decodePage accepted a torrent of %d files and %d name bytes", len(tr.Files), nameBytes)
 				}
 			}
 		}

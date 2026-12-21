@@ -94,16 +94,19 @@ const (
 	// maxTorrentsPerEntry bounds one entry's expanded trs relation (honest
 	// data: tens at most, one torrent per episode on unpacked seasons).
 	maxTorrentsPerEntry = 512
-	// maxFilesPerTorrent bounds one torrent's file list (honest data: a
-	// full-series pack tops out around ~1200 files).
-	maxFilesPerTorrent = 8192
+	// maxFilesPerTorrent and maxNameBytesPerTorrent bound one torrent's file
+	// list (honest data: 705 files and 30,716 name bytes at most). Every
+	// reading of a file list costs about its name bytes, so these bound the
+	// cost of one torrent.
+	maxFilesPerTorrent     = 2048
+	maxNameBytesPerTorrent = 128 << 10
 	// maxTagsPerTorrent bounds one torrent's tag list (honest data: a few
 	// short labels like "best" / "dual").
 	maxTagsPerTorrent = 64
 	// maxFileNameBytes and maxFileNameDepth bound one file's path (honest
 	// data: 224 bytes and 4 components at most). The file census keys every
 	// ancestor directory of every name (payload.EpisodesOf), so a name costs
-	// its depth times its length: these bounds keep that linear in page bytes.
+	// its depth times its length: these bounds keep that linear in name bytes.
 	maxFileNameBytes = 4096
 	maxFileNameDepth = 16
 	// maxPageElements bounds the TOTAL decoded array elements of one page: the per-parent
@@ -949,7 +952,10 @@ func decodeTorrentField(d *jsonx.Decoder, t *seadex.Torrent, key string) error {
 		var err error
 		t.Files, err = d.Array(t.Files, maxFilesPerTorrent, "files per torrent",
 			func(f *seadex.File) error { return decodeFile(d, f) })
-		return err
+		if err != nil {
+			return err
+		}
+		return checkNameBytes(t.Files)
 	case strings.EqualFold(key, "tags"):
 		var err error
 		t.Tags, err = d.Array(t.Tags, maxTagsPerTorrent, "tags per torrent",
@@ -979,6 +985,25 @@ var errFileNameBounds = errors.New("file name over its length or depth bound")
 func checkFileName(name string) error {
 	if len(name) > maxFileNameBytes || strings.Count(name, "/") >= maxFileNameDepth {
 		return errFileNameBounds
+	}
+	return nil
+}
+
+// errTorrentNameBytes rejects a torrent whose file names sum past
+// maxNameBytesPerTorrent. The error never quotes a name.
+var errTorrentNameBytes = fmt.Errorf("decoded file names per torrent exceed %d bytes", maxNameBytesPerTorrent)
+
+// checkNameBytes refuses a file list whose decoded names sum past
+// maxNameBytesPerTorrent. It runs after each "files" member, over the list
+// that member leaves: a later member decodes into the same slice, and its
+// objects without a name keep the names already there.
+func checkNameBytes(files []seadex.File) error {
+	n := 0
+	for i := range files {
+		n += len(files[i].Name)
+	}
+	if n > maxNameBytesPerTorrent {
+		return errTorrentNameBytes
 	}
 	return nil
 }
