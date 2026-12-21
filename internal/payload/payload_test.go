@@ -194,7 +194,9 @@ func TestIsSampleExtraMarkers(t *testing.T) {
 		"Show S08E01 Sample - 130.mkv":                true,
 		"Show - 130 S08E01 Sample.mkv":                true,
 		"Show - 130 Sample S08E01.mkv":                false,
-		"[G] Show - 01[1080p][Sample].mkv":            false,
+		"[G] Show - 01[1080p][Sample].mkv":            true,
+		"[G] Show - 13(BD) Sample.mkv":                true,
+		"[G] Show - 01[Sample Encode].mkv":            true,
 	}
 	for name, want := range cases {
 		t.Run(name, func(t *testing.T) {

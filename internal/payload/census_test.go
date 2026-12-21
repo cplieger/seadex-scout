@@ -131,6 +131,13 @@ func TestEpisodeCounts(t *testing.T) {
 			[]string{"Show - 01.mkv", "Show - 02.mkv", "PV - 02.mkv"}, 2, 3, true,
 		},
 		"an SxxExx token beside an absolute number": {[]string{"Show S01E01.mkv", "Show - 01.mkv"}, 2, 2, false},
+		"absolute numbers glued to a bracket": {
+			[]string{"[neko-raws]Show - 01[BD][1080p].mkv", "[neko-raws]Show - 02[BD][1080p].mkv"}, 2, 2, false,
+		},
+		"absolute numbers glued to a parenthesis": {
+			[]string{"[G]Show - 12(BD 1080p)[ABCD1234].mkv", "[G]Show - 13(BD 1080p)[ABCD1234].mkv"}, 2, 2, false,
+		},
+		"a recap numbered with a decimal": {[]string{"Show - 21 (DVD).mkv", "Show - 21.5 (DVD).mkv"}, 1, 1, false},
 		"a show named with the word sample": {
 			[]string{"[KH] Shomin Sample - 01 - The Tea Party.mkv", "[KH] Shomin Sample - 02 - Just Friends.mkv"}, 2, 2, false,
 		},
@@ -285,11 +292,13 @@ func TestLastSubmatchIndexFindsAMarkerAdjacentToThePrevious(t *testing.T) {
 	}{
 		// "Show - 07  - 1085 ": the first marker ends at 10 having consumed one
 		// space, and the second starts there on the other one.
-		"double-space separated markers": {"Show - 07  - 1085 ", []int{10, 18, 13, 17}},
+		"double-space separated markers": {"Show - 07  - 1085 ", []int{10, 18, 13, 17, -1, -1}},
 		// The underscore-named form of the same shape ("_Show_-_02__-_03_").
-		"double-underscore separated markers":         {"Show_-_02__-_03_", []int{10, 16, 13, 15}},
-		"a title number chained by one separator":     {"Mugen no Juunin - 07 - 3 ways [WIP]", []int{15, 21, 18, 20}},
-		"a capital revision chained by one separator": {"Show - 07V2 - 01", []int{4, 12, 7, 11}},
+		"double-underscore separated markers":         {"Show_-_02__-_03_", []int{10, 16, 13, 15, -1, -1}},
+		"a title number chained by one separator":     {"Mugen no Juunin - 07 - 3 ways [WIP]", []int{15, 21, 18, 20, -1, -1}},
+		"a capital revision chained by one separator": {"Show - 07V2 - 01", []int{4, 12, 7, 11, -1, -1}},
+		// Group 2 is the opener glued to the number, which FileToken leaves after the token.
+		"a number glued to a bracket": {"Show - 01[BD]", []int{4, 10, 7, 9, 9, 10}},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -303,6 +312,34 @@ func TestLastSubmatchIndexFindsAMarkerAdjacentToThePrevious(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestFileTokenEndsBeforeAGluedBracket(t *testing.T) {
+	for name, after := range map[string]string{
+		"Show - 01[BD][1080p]":          "[BD][1080p]",
+		"Show - 13(BD 1080p)[ABCD]":     "(BD 1080p)[ABCD]",
+		"Show - 07v2[BD]":               "[BD]",
+		"Show - 07 [BD]":                "[BD]",
+		"Show_-_07_(1080p)":             "(1080p)",
+		"Show - 07":                     "",
+		"Show - 01[BD] - 02[BD]":        "[BD]",
+		"Show_-_01[BD]":                 "[BD]",
+		"Show - 07 - 3[BD]":             "- 3[BD]",
+		"Mugen no Juunin - 07 - 3 ways": "- 3 ways",
+	} {
+		l, sxx := FileToken(name)
+		if l == nil || sxx {
+			t.Errorf("FileToken(%q) = %v, %t, want an absolute token", name, l, sxx)
+			continue
+		}
+		if got := name[l[1]:]; got != after {
+			t.Errorf("FileToken(%q): text after the token %q, want %q", name, got, after)
+		}
+	}
+	const mixed = "Show S01E05 - 01[BD]"
+	if l, sxx := FileToken(mixed); l == nil || !sxx || mixed[l[2]:l[3]] != "S01E05" {
+		t.Errorf("FileToken(%q) = %v, %t, want the SxxExx token S01E05", mixed, l, sxx)
 	}
 }
 

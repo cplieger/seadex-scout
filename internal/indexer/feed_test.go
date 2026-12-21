@@ -246,6 +246,65 @@ func TestCoveredEpisodesCountsExtensionAbuttingAbsoluteForm(t *testing.T) {
 	}
 }
 
+func TestDerivedTitleKeepsABracketGluedToTheNumber(t *testing.T) {
+	for _, tc := range []struct{ first, second, want string }{
+		{
+			first:  "[neko-raws]The Rolling Girls - 01[BD][1080p][Hi10p][FLAC].mkv",
+			second: "[neko-raws]The Rolling Girls - 02[BD][1080p][Hi10p][FLAC].mkv",
+			want:   "[neko-raws]The Rolling Girls S01 [BD][1080p][Hi10p][FLAC]",
+		},
+		{
+			first:  "[Final8]Isekai no Seikishi Monogatari - 12(BD 10-bit 1920x1080 x264 FLAC)[E99DF87E].mkv",
+			second: "[Final8]Isekai no Seikishi Monogatari - 13(BD 10-bit 1920x1080 x264 FLAC)[0F1E2D3C].mkv",
+			want:   "[Final8]Isekai no Seikishi Monogatari S01 (BD 10-bit 1920x1080 x264 FLAC)[E99DF87E]",
+		},
+	} {
+		files := []seadex.File{{Name: tc.first, Length: 1 << 30}, {Name: tc.second, Length: 1 << 30}}
+		if got := coveredEpisodes(files); got != 2 {
+			t.Errorf("coveredEpisodes(%q) = %d, want 2", tc.first, got)
+		}
+		if got := derivedTitle(&seadex.Torrent{Files: files}, &EntryInfo{Season: 1, SeasonKnown: true}); got != tc.want {
+			t.Errorf("derivedTitle = %q, want %q", got, tc.want)
+		}
+	}
+	files := []seadex.File{{Name: "[G]Show - 01[BD].mkv", Length: 1 << 30}, {Name: "[G]Show - 02[BD].mkv", Length: 1 << 30}}
+	if got := derivedTitle(&seadex.Torrent{Files: files}, &EntryInfo{}); got != "[G]Show [BD]" {
+		t.Errorf("derivedTitle with no season = %q, want %q", got, "[G]Show [BD]")
+	}
+	const single = "[G] Show - 05v2[BD]"
+	if d := deriveEpisode(single, &EntryInfo{}); !d.placed || single[d.start:d.end] != "05" {
+		t.Errorf("deriveEpisode(%q) = %+v, want the number 05 placed", single, d)
+	}
+}
+
+// A glued pack reaches RSS under a title both Sonarr lines read as its
+// season, its revision inserted after the label. The revision is spaced:
+// release.ParseRevision reads none glued to a bracket.
+func TestAGluedPackIsServedOnRSS(t *testing.T) {
+	tor := seadex.Torrent{ReleaseGroup: "neko-raws", Files: []seadex.File{
+		{Name: "[neko-raws]Show - 01[BD][1080p].mkv", Length: 1 << 30},
+		{Name: "[neko-raws]Show - 02v2 [BD][1080p].mkv", Length: 1 << 30},
+	}}
+	for _, tc := range []struct {
+		meta EntryInfo
+		want string
+	}{
+		{EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}, "[neko-raws]Show S01 [v2] [BD][1080p]"},
+		{EntryInfo{TvdbID: routedTvdbID, Title: "Show", Season: 1, SeasonKnown: true}, "Show S01 [v2] 1080p BluRay [neko-raws]"},
+	} {
+		if got, o := testCheck(t).rssTitle(&tor, &tc.meta); o != titleOK || got != tc.want {
+			t.Errorf("rssTitle(title %q) = %q, %v, want %q approved", tc.meta.Title, got, o, tc.want)
+		}
+	}
+}
+
+func TestFilmFileTitleKeepsABracketGluedToThePartNumber(t *testing.T) {
+	tor := &seadex.Torrent{Files: []seadex.File{{Name: "Movie - 01[BD].mkv", Length: 1 << 30}, {Name: "Movie - 02[BD].mkv", Length: 1 << 30}}}
+	if got := filmFileTitle(tor); got != "Movie [BD]" {
+		t.Errorf("filmFileTitle = %q, want %q", got, "Movie [BD]")
+	}
+}
+
 // TestCoveredEpisodesRecognizesUnderscoreAbsolutePacks pins the
 // underscore-delimited absolute-order form ("_Show_-_01_"): such packs were
 // previously unrecognized (the regex matched only the space-dash form), so a
@@ -1383,8 +1442,11 @@ func TestEpisodeTokenBoundary(t *testing.T) {
 		{"bracket ends the token", "Show [S01E01][1080p].mkv", "S01E01"},
 		{"a letter does not end the token", "Show S01E01p.mkv", ""},
 		{"a digit does not end the token", "Show - S01E01-13 [G].mkv", "S01E01-E13"},
-		// The absolute "- NN" form: space and underscore only, by policy.
+		// The absolute "- NN" form: a space or an underscore on both sides of
+		// the dash, by policy; an opening bracket may follow the number.
 		{"space-delimited absolute episode", "Show - 07.mkv", "- 07"},
+		{"a bracket glued to the absolute episode", "Show - 07[BD].mkv", "- 07"},
+		{"a parenthesis glued to the absolute episode", "Show - 07(BD).mkv", "- 07"},
 		{"underscore-delimited absolute episode", "[Grp]_Show_-_07_(1080p).mkv", "- 07"},
 		{"dot-delimited absolute episode is not one", "Show.-.07.mkv", ""},
 		{"hyphen-delimited absolute episode is not one", "Show---07.mkv", ""},
