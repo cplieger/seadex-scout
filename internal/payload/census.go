@@ -90,10 +90,8 @@ type Episodes struct {
 
 // identity is one episode the files own, read from its first owner.
 type identity struct {
-	// alike holds the names it is owned under (FileEpisode.alike).
-	alike []string
-	span  EpisodeSpan
-	ok    bool
+	span EpisodeSpan
+	ok   bool
 	// local: an owner's absolute number has a context season, so it may be
 	// cour-local rather than the series' number.
 	local bool
@@ -151,6 +149,9 @@ func EpisodesOf(files []seadex.File) Episodes {
 	}
 	e := Episodes{files: make([]FileEpisode, 0, len(census))}
 	index := make(map[string]int)
+	// named holds each identity's owning names (FileEpisode.alike), as a set:
+	// a file list can name one identity thousands of times.
+	named := make(map[alikeName]struct{})
 	for i := range census {
 		f := readFile(path.Clean(census[i].Name), under)
 		e.files = append(e.files, f)
@@ -161,10 +162,11 @@ func EpisodesOf(files []seadex.File) Episodes {
 		case !f.Owned:
 		case !known:
 			index[f.key] = len(e.ids)
-			e.ids = append(e.ids, identity{span: f.Span, ok: f.SpanOK, local: f.Absolute && f.Contexted, alike: []string{f.alike}})
+			named[alikeName{f.alike, len(e.ids)}] = struct{}{}
+			e.ids = append(e.ids, identity{span: f.Span, ok: f.SpanOK, local: f.Absolute && f.Contexted})
 			e.bound++
-		case !slices.Contains(e.ids[at].alike, f.alike):
-			e.ids[at].alike = append(e.ids[at].alike, f.alike)
+		case !hasName(named, alikeName{f.alike, at}):
+			named[alikeName{f.alike, at}] = struct{}{}
 			e.ids[at].local = e.ids[at].local || f.Absolute && f.Contexted
 			e.bound++
 			e.restarts = true
@@ -194,6 +196,18 @@ func overlaps(ids []identity) bool {
 		}
 	}
 	return false
+}
+
+// alikeName is one owning name of the identity at index id of Episodes.ids.
+type alikeName struct {
+	name string
+	id   int
+}
+
+// hasName reports whether named holds n.
+func hasName(named map[alikeName]struct{}, n alikeName) bool {
+	_, ok := named[n]
+	return ok
 }
 
 // readFile is one cleaned census name's reading; under counts the census

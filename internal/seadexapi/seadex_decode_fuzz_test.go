@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/cplieger/go/jsonx"
@@ -12,9 +13,9 @@ import (
 // FuzzDecodePage is a differential fuzz target for the schema-aware bounded page
 // decoder: for any body, decodePage must match the json.Unmarshal oracle it
 // documents parity with. An accepted body must decode to a deeply-equal pbList
-// or be rejected for exactly one reason, a jsonx cardinality cap or element
-// budget, the one deliberate divergence from stdlib; a body stdlib rejects must
-// be rejected too. That covers the whole parity surface at once: case-insensitive
+// or be rejected for a deliberate divergence from stdlib (a jsonx cardinality
+// cap, the element budget or a file-name bound); a body stdlib rejects must
+// be rejected too, and an accepted name stays within 4096 bytes and 15 slashes. That covers the whole parity surface at once: case-insensitive
 // keys, null-into-container no-ops, duplicate-key order, trailing data, scalar
 // type errors, and nil-vs-empty slice identity, so a plain DeepEqual suffices.
 func FuzzDecodePage(f *testing.F) {
@@ -67,16 +68,27 @@ func FuzzDecodePage(f *testing.F) {
 	for _, s := range seeds {
 		f.Add([]byte(s))
 	}
+	f.Add([]byte(fileNamePage(strings.Repeat("d/", 15) + "x.mkv")))
+	f.Add([]byte(fileNamePage(strings.Repeat("d/", 16) + "x.mkv")))
 	f.Fuzz(func(t *testing.T, body []byte) {
 		got, elems, gotErr := decodePage(body, maxPageElements)
 		var want pbList
 		wantErr := json.Unmarshal(body, &want)
 		if gotErr != nil {
-			boundsCap := errors.Is(gotErr, jsonx.ErrArrayCap) || errors.Is(gotErr, jsonx.ErrElementBudget)
-			if wantErr == nil && !boundsCap {
-				t.Errorf("decodePage(%q) = error %v, but json.Unmarshal accepts it (only cardinality caps and the element budget may diverge)", body, gotErr)
+			bound := errors.Is(gotErr, jsonx.ErrArrayCap) || errors.Is(gotErr, jsonx.ErrElementBudget) || errors.Is(gotErr, errFileNameBounds)
+			if wantErr == nil && !bound {
+				t.Errorf("decodePage(%q) = error %v, but json.Unmarshal accepts it (only cardinality caps, the element budget and the file-name bounds may diverge)", body, gotErr)
 			}
 			return
+		}
+		for _, e := range got.Items {
+			for _, tr := range e.Expand.Trs {
+				for _, file := range tr.Files {
+					if len(file.Name) > 4096 || strings.Count(file.Name, "/") > 15 {
+						t.Errorf("decodePage accepted a %d-byte name with %d slashes", len(file.Name), strings.Count(file.Name, "/"))
+					}
+				}
+			}
 		}
 		// Accounting invariants on the element count the fetch-wide budget
 		// (maxTotalElements, charged by fetchAndAppend) is billed from: an

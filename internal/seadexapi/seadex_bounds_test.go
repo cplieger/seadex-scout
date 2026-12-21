@@ -84,15 +84,12 @@ func fetchHostilePage(t *testing.T, page, label string, want error) {
 	}
 }
 
-// TestFetchEntriesDecodeCardinalityCapsError pins the decode-layer allocation
-// bounds json.Unmarshal could not provide: hostile array cardinality (a page
-// stuffing more than the requested perPage items, or one item amplifying
-// through its nested torrents/files/tags arrays) must be rejected DURING the
-// bounded decode - before allocation scales with the hostile input - with an
-// error and a nil slice. The "many tiny items" and "one item with an oversized
-// nested files array" cases are the two amplification shapes the wire-size cap
-// alone cannot stop.
-func TestFetchEntriesDecodeCardinalityCapsError(t *testing.T) {
+// TestFetchEntriesDecodeBoundsError pins the decode-layer bounds
+// json.Unmarshal could not provide: hostile array cardinality (more items than
+// perPage, or one item amplifying through its torrents, files or tags) and a
+// file name over its length or depth bound must refuse the page DURING the
+// bounded decode, with an error and a nil slice.
+func TestFetchEntriesDecodeBoundsError(t *testing.T) {
 	tests := []struct {
 		want  error
 		name  string
@@ -127,11 +124,75 @@ func TestFetchEntriesDecodeCardinalityCapsError(t *testing.T) {
 			label: "tags per torrent",
 			want:  jsonx.ErrArrayCap,
 		},
+		{
+			name:  "file name over the byte bound",
+			page:  fileNamePage(strings.Repeat("a", maxFileNameBytes+1)),
+			label: "file name",
+			want:  errFileNameBounds,
+		},
+		{
+			name:  "file name deeper than the depth bound",
+			page:  fileNamePage(strings.Repeat("a/", maxFileNameDepth) + "x.mkv"),
+			label: "file name",
+			want:  errFileNameBounds,
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			fetchHostilePage(t, tc.page, tc.label, tc.want)
 		})
+	}
+}
+
+// fileNamePage is a one-entry page whose one torrent lists one file, name.
+func fileNamePage(name string) string {
+	return fmt.Sprintf(`{"totalPages":1,"items":[{"alID":1,"expand":{"trs":[{"files":[{"name":%q,"length":1}]}]}}]}`, name)
+}
+
+// TestDecodePageFileNameBounds pins the file-name policy at its edges, in
+// the test's own numbers: 4096 bytes (not runes) and 16 components counted by
+// raw slashes (before any cleaning) decode; one byte or one slash more
+// refuses the page.
+func TestDecodePageFileNameBounds(t *testing.T) {
+	deepest := strings.Repeat("d/", 15) + "x.mkv"
+	longest := strings.Repeat("b", 4096)
+	wide := strings.Repeat("\u00e9", 2048)
+	for _, name := range []string{deepest, longest, wide} {
+		list, _, err := decodePage([]byte(fileNamePage(name)), maxPageElements)
+		if err != nil {
+			t.Fatalf("decodePage(%d bytes, %d slashes) = %v, want it decoded", len(name), strings.Count(name, "/"), err)
+		}
+		if got := list.Items[0].Expand.Trs[0].Files[0].Name; got != name {
+			t.Errorf("decoded name is %d bytes, want the %d-byte name", len(got), len(name))
+		}
+	}
+	doubled := strings.Repeat("d/", 14) + "d//x.mkv"
+	for _, name := range []string{"d/" + deepest, "/" + deepest, doubled, longest + "b", wide + "\u00e9"} {
+		_, _, err := decodePage([]byte(fileNamePage(name)), maxPageElements)
+		if !errors.Is(err, errFileNameBounds) {
+			t.Errorf("decodePage(%d bytes, %d slashes) = %v, want errFileNameBounds", len(name), strings.Count(name, "/"), err)
+		}
+	}
+}
+
+// TestFetchEntriesFileNameRefusalQuotesNoName pins that the error an operator
+// sees for a refused file name carries none of it: two different names of
+// one length and depth give the same text.
+func TestFetchEntriesFileNameRefusalQuotesNoName(t *testing.T) {
+	var texts []string
+	for _, name := range []string{strings.Repeat("p/", 16) + "secret-one.mkv", strings.Repeat("q/", 16) + "SECRET-TWO.mkv"} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprint(w, fileNamePage(name))
+		}))
+		entries, err := NewClient(server.Client(), server.URL).FetchEntries(t.Context())
+		server.Close()
+		if entries != nil || !errors.Is(err, errFileNameBounds) {
+			t.Fatalf("FetchEntries = %d entries, %v; want nil and errFileNameBounds", len(entries), err)
+		}
+		texts = append(texts, err.Error())
+	}
+	if texts[0] != texts[1] {
+		t.Errorf("the refusal text depends on the name: %q and %q", texts[0], texts[1])
 	}
 }
 
