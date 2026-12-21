@@ -21,6 +21,12 @@ func warmedIndexer(cfg *Config, log *slog.Logger, client *http.Client) *Indexer 
 	return ix
 }
 
+func TestNewSetsSearchReadBudget(t *testing.T) {
+	if got := New(&Config{}, slog.New(slog.DiscardHandler), nil).searchReads; got != searchReadBudget {
+		t.Errorf("New's search read budget = %+v, want searchReadBudget %+v", got, searchReadBudget)
+	}
+}
+
 // tick runs one iteration of the cache's own reload clock, which is what watch
 // does per snapshotWatchInterval. Requests never load (see snapshotCache), so a
 // test that changes the snapshot FILE and then asserts on the served feed says

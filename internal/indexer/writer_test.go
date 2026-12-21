@@ -1632,6 +1632,33 @@ func TestSplitCurationWarnedLeavesInputUnmutated(t *testing.T) {
 	}
 }
 
+// TestSplitCurationWarnedPreservesUnwarnedListingsPerEntry: entries of
+// unequal sizes, one with no listing, each keep exactly their unwarned
+// listings.
+func TestSplitCurationWarnedPreservesUnwarnedListingsPerEntry(t *testing.T) {
+	listing := func(id int, hash string, tags ...string) seadex.Torrent {
+		return seadex.Torrent{Tracker: "Nyaa", URL: "https://nyaa.si/view/" + strconv.Itoa(id), InfoHash: hash, IsBest: true, Tags: tags}
+	}
+	shared, other := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	entries := []seadex.Entry{
+		{AniListID: 1, Torrents: []seadex.Torrent{listing(11, ""), listing(12, shared, "Broken"), listing(13, "")}},
+		{AniListID: 2},
+		{AniListID: 3, Torrents: []seadex.Torrent{listing(31, other), listing(32, shared)}},
+		{AniListID: 4, Torrents: []seadex.Torrent{listing(41, other), listing(42, ""), listing(43, ""), listing(44, "", "Incomplete")}},
+	}
+	kept, _ := splitCurationWarned(entries, feedExcludesWarnings())
+	want := [][]string{{"nyaa:11", "nyaa:13"}, {}, {"nyaa:31"}, {"nyaa:41", "nyaa:42", "nyaa:43"}}
+	for i := range entries {
+		got := []string{}
+		for j := range kept[i].Torrents {
+			got = append(got, journalKey(&kept[i].Torrents[j]))
+		}
+		if !slices.Equal(got, want[i]) {
+			t.Errorf("entry %d keeps %q, want %q", entries[i].AniListID, got, want[i])
+		}
+	}
+}
+
 // TestDecodeSnapshotDropsJournalItemWithoutIdentity pins the shared decode gate's
 // journal-record invariant: in a post-journal snapshot (seen ledger present) every
 // feed item must carry a Key and a nonzero FirstSeen, or that ITEM is dropped and

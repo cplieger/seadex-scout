@@ -135,6 +135,9 @@ func TestEpisodeCounts(t *testing.T) {
 			[]string{"[KH] Shomin Sample - 01 - The Tea Party.mkv", "[KH] Shomin Sample - 02 - Just Friends.mkv"}, 2, 2, false,
 		},
 		"a sample clip beside its episodes": {[]string{"Show - 01.mkv", "Show - 02.mkv", "Sample/Show - 01.mkv"}, 2, 2, false},
+		"a sample clip named in both token forms": {
+			[]string{"Show S08E01 - 130 (1080p).mkv", "Show S08E01 Sample - 130 (1080p).mkv"}, 1, 1, false,
+		},
 		"an owned token beside a shared-only file": {
 			[]string{"Show S00E01/Show S00E01/video.mkv", "Show S00E01/v2.mkv"}, 1, 2, false,
 		},
@@ -270,7 +273,8 @@ func TestTotalSize(t *testing.T) {
 
 // TestLastSubmatchIndexFindsAMarkerAdjacentToThePrevious commits an absolute
 // marker that begins exactly where the previous match ended, which happens
-// whenever two delimiters sit between two markers. A scan resuming one byte past
+// whenever two delimiters sit between two markers, and none after a single
+// delimiter, which the previous match took. A scan resuming one byte past
 // the previous match still finds every well-separated marker, so only this shape
 // tells it apart. The randomized sibling reaches it only when its draw places two
 // markers adjacently, so the input is pinned here.
@@ -283,17 +287,19 @@ func TestLastSubmatchIndexFindsAMarkerAdjacentToThePrevious(t *testing.T) {
 		// space, and the second starts there on the other one.
 		"double-space separated markers": {"Show - 07  - 1085 ", []int{10, 18, 13, 17}},
 		// The underscore-named form of the same shape ("_Show_-_02__-_03_").
-		"double-underscore separated markers": {"Show_-_02__-_03_", []int{10, 16, 13, 15}},
+		"double-underscore separated markers":         {"Show_-_02__-_03_", []int{10, 16, 13, 15}},
+		"a title number chained by one separator":     {"Mugen no Juunin - 07 - 3 ways [WIP]", []int{15, 21, 18, 20}},
+		"a capital revision chained by one separator": {"Show - 07V2 - 01", []int{4, 12, 7, 11}},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			got := LastSubmatchIndex(AbsoluteEpisode, tc.name)
+			got := lastSubmatchIndex(AbsoluteEpisode, tc.name)
 			if len(got) != len(tc.want) {
-				t.Fatalf("LastSubmatchIndex(AbsoluteEpisode, %q) = %v, want %v", tc.name, got, tc.want)
+				t.Fatalf("lastSubmatchIndex(AbsoluteEpisode, %q) = %v, want %v", tc.name, got, tc.want)
 			}
 			for i := range tc.want {
 				if got[i] != tc.want[i] {
-					t.Fatalf("LastSubmatchIndex(AbsoluteEpisode, %q) = %v, want %v (index %d differs)", tc.name, got, tc.want, i)
+					t.Fatalf("lastSubmatchIndex(AbsoluteEpisode, %q) = %v, want %v (index %d differs)", tc.name, got, tc.want, i)
 				}
 			}
 		})
@@ -301,7 +307,7 @@ func TestLastSubmatchIndexFindsAMarkerAdjacentToThePrevious(t *testing.T) {
 }
 
 // TestLastSubmatchIndex_isFindAllsLastMatchProperty pins that, for the two episode
-// patterns, LastSubmatchIndex returns exactly FindAllStringSubmatchIndex's LAST
+// patterns, lastSubmatchIndex returns exactly FindAllStringSubmatchIndex's LAST
 // element, and nil when there is no match. Every season and episode reading takes its
 // span offsets from that return. A name assembled from repeated marker-shaped pieces
 // is what makes the property discriminating: with one match any scan agrees.
@@ -321,13 +327,13 @@ func TestLastSubmatchIndex_isFindAllsLastMatchProperty(t *testing.T) {
 		if len(all) > 0 {
 			want = all[len(all)-1]
 		}
-		got := LastSubmatchIndex(re, name)
+		got := lastSubmatchIndex(re, name)
 		if len(got) != len(want) {
-			t.Fatalf("LastSubmatchIndex(%v, %q) = %v, want %v (the last of %d matches)", re, name, got, want, len(all))
+			t.Fatalf("lastSubmatchIndex(%v, %q) = %v, want %v (the last of %d matches)", re, name, got, want, len(all))
 		}
 		for i := range want {
 			if got[i] != want[i] {
-				t.Fatalf("LastSubmatchIndex(%v, %q) = %v, want %v (index %d differs)", re, name, got, want, i)
+				t.Fatalf("lastSubmatchIndex(%v, %q) = %v, want %v (index %d differs)", re, name, got, want, i)
 			}
 		}
 	})
