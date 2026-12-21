@@ -1974,6 +1974,59 @@ func TestRebuildDropsCarriedItemWarnedAcrossTrackers(t *testing.T) {
 	}
 }
 
+// TestACarriedItemSeaDexStillListsIsJudgedByItsListing: a release SeaDex
+// still lists stays served under the hash it lists now when a tagged listing
+// names its old hash.
+func TestACarriedItemSeaDexStillListsIsJudgedByItsListing(t *testing.T) {
+	old, corrected := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	for _, tc := range []struct {
+		name, now string
+	}{
+		{"a corrected hash", corrected},
+		{"a removed hash", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "feed.json")
+			seedEmptyFeed(t, path)
+			w := newExcludingTestWriter(path)
+			start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+			listed := deferralTorrent()
+			listed.InfoHash = old
+			rebuildWith(t, w, testReads, start, []seadex.Entry{{AniListID: 5, Torrents: []seadex.Torrent{listed}}}, deferralInfo, FullPass)
+			if got := journalItemForKey(t, readSnapshotFile(t, path).NyaaFeed, "nyaa:11"); got.InfoHash != old {
+				t.Fatalf("first pass stored InfoHash %q, want %q (the fixture's premise)", got.InfoHash, old)
+			}
+			listed.InfoHash = tc.now
+			tagged := deferralTorrent()
+			tagged.URL, tagged.InfoHash, tagged.Tags = "https://nyaa.si/view/12", old, []string{"Broken"}
+			log, rec := capture.New()
+			w.log = log
+			rebuildWith(t, w, testReads, start.Add(time.Hour), []seadex.Entry{
+				{AniListID: 5, Torrents: []seadex.Torrent{listed}},
+				{AniListID: 6, Torrents: []seadex.Torrent{tagged}},
+			}, deferralInfo, FullPass)
+			items := served(t, path, requesterTV)
+			if len(items) != 1 {
+				t.Fatalf("served %d items %v, want the one listed release", len(items), titlesOf(items))
+			}
+			if got := items[0]; got.GUID != "https://nyaa.si/view/11" || got.InfoHash != tc.now || !got.PubDate.Equal(start) {
+				t.Errorf("served (GUID, InfoHash, PubDate) = (%q, %q, %v), want (%q, %q, %v)",
+					got.GUID, got.InfoHash, got.PubDate, "https://nyaa.si/view/11", tc.now, start)
+			}
+			if got, ok := rec.AttrValue("indexer feed snapshot written", "journal_warned_dropped"); !ok || got != "0" {
+				t.Errorf("journal_warned_dropped = %q (found=%v), want 0", got, ok)
+			}
+			snap := readSnapshotFile(t, path)
+			keys := byKeyOf(&snap)
+			_, listedKept := keys["nyaa:11"]
+			_, taggedKept := keys["nyaa:12"]
+			if !listedKept || taggedKept {
+				t.Errorf("curation keys = %v, want nyaa:11 and not the tagged nyaa:12", keys)
+			}
+		})
+	}
+}
+
 // TestRebuildHashVetoesNoveltyAcrossKeyChange pins the multi-signal novelty
 // contract publicationSignals documents ("novelty detection survives one signal
 // going missing - a URL-shape change upstream"): a torrent whose info hash is

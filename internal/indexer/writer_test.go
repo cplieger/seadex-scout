@@ -1884,7 +1884,7 @@ func TestCollectWarnedIdentitiesClosesReverseOrderedChain(t *testing.T) {
 		entries = append(entries, seadex.Entry{AniListID: i + 1, Torrents: torrents})
 	}
 
-	keys, all := collectWarnedIdentities(entries, feedExcludesWarnings())
+	keys, all, _ := collectWarnedIdentities(entries, feedExcludesWarnings())
 	for i := range links {
 		key := "nyaa:" + strconv.Itoa(i)
 		if _, warned := keys[key]; !warned {
