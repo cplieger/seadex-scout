@@ -17,7 +17,7 @@ import (
 // A stored title approved under another version, or under none, is not served
 // until these checks approve it again (journalItem.TitlePolicy,
 // ownedRelease.TitlePolicy): bump it with any change to what they approve.
-const titlePolicyVersion = 4
+const titlePolicyVersion = 5
 
 // wantKind is the kind of placement a title seadex-scout writes is built for.
 type wantKind uint8

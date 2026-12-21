@@ -378,7 +378,9 @@ func derive(t *seadex.Torrent, meta *EntryInfo) derived {
 	s, labeled := packSeasonNumber(t, meta)
 	label := renderToken(wanted{kind: wantSeason, season: s})
 	d := derived{title: base, base: base}
-	if l := payload.LastSubmatchIndex(payload.EpisodeToken, base); l != nil {
+	switch l, sxx := payload.FileToken(base); {
+	case l == nil:
+	case sxx:
 		// Only the LAST episode token collapses: scene naming puts the marker after
 		// the title, so an SxxExx-shaped substring of the title is kept verbatim.
 		if !labeled {
@@ -386,7 +388,7 @@ func derive(t *seadex.Torrent, meta *EntryInfo) derived {
 			return d
 		}
 		d.title, d.start, d.end, d.placed = base[:l[2]]+label+base[l[3]:], l[2], l[2]+len(label), true
-	} else if l := payload.LastSubmatchIndex(payload.AbsoluteEpisode, base); l != nil {
+	default:
 		// Only the LAST absolute token collapses, as above: a " - NN"-shaped title
 		// segment is kept. The head keeps its bytes, so the series a reader finds
 		// in the file name sits at the same offsets in the title.
@@ -424,12 +426,13 @@ func filmFileTitle(t *seadex.Torrent) string {
 		return base
 	}
 	var head, tail string
-	if l := payload.LastSubmatchIndex(payload.EpisodeToken, base); l != nil {
-		head, tail = base[:l[2]], base[l[3]:]
-	} else if l := payload.LastSubmatchIndex(payload.AbsoluteEpisode, base); l != nil {
-		head, tail = base[:l[0]], base[l[1]:]
-	} else {
+	switch l, sxx := payload.FileToken(base); {
+	case l == nil:
 		return base
+	case sxx:
+		head, tail = base[:l[2]], base[l[3]:]
+	default:
+		head, tail = base[:l[0]], base[l[1]:]
 	}
 	head = strings.TrimRightFunc(head, partSeparator)
 	tail = strings.TrimLeftFunc(multiSpace.ReplaceAllString(tail, " "), partSeparator)
@@ -486,19 +489,17 @@ func fileNameBase(t *seadex.Torrent) (base string, named bool) {
 // season half of its last SxxExx token relabeled to the entry's resolved
 // season, its token's numbers ending before a version suffix.
 func deriveEpisode(base string, meta *EntryInfo) derived {
-	if l := payload.LastSubmatchIndex(payload.EpisodeToken, base); l != nil {
-		d := derived{title: base, base: base, start: l[2], end: l[3] - versionLen(base[l[2]:l[3]]), placed: true}
-		if meta.SeasonKnown {
-			half := renderToken(wanted{kind: wantSeason, season: meta.Season})
-			d.title = base[:l[4]] + half + base[l[5]:]
-			d.end += len(half) - (l[5] - l[4])
-		}
-		return d
+	l, sxx := payload.FileToken(base)
+	if l == nil {
+		return derived{title: base, base: base}
 	}
-	if l := payload.LastSubmatchIndex(payload.AbsoluteEpisode, base); l != nil {
-		return derived{title: base, base: base, start: l[2], end: l[3] - versionLen(base[l[2]:l[3]]), placed: true}
+	d := derived{title: base, base: base, start: l[2], end: l[3] - versionLen(base[l[2]:l[3]]), placed: true}
+	if sxx && meta.SeasonKnown {
+		half := renderToken(wanted{kind: wantSeason, season: meta.Season})
+		d.title = base[:l[4]] + half + base[l[5]:]
+		d.end += len(half) - (l[5] - l[4])
 	}
-	return derived{title: base, base: base}
+	return d
 }
 
 // versionLen is the length of token's trailing vN revision, 0 with none.

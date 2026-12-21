@@ -168,11 +168,12 @@ func TestNamesLayeredRule(t *testing.T) {
 	}
 }
 
-// TestIsSampleExtraMarkers pins the sample marker's places (a folder or a
-// file named sample, the word after the file name's episode number) and its
-// ASCII case classes. A missed marker lets a sample clip count as an episode;
-// the word before the number, a series title such as "Shomin Sample", is no
-// marker, or every episode of that series would leave the census.
+// TestIsSampleExtraMarkers pins the sample marker's places and its ASCII case
+// classes; the word after the file name's episode token reads that token with
+// the census's selector (FileToken). A missed marker lets a sample clip count
+// as an episode; the word before the token, a series title such as "Shomin
+// Sample", is no marker, or every episode of that series would leave the
+// census.
 func TestIsSampleExtraMarkers(t *testing.T) {
 	cases := map[string]bool{
 		"Show S01E01 Sample.mkv":                      true,
@@ -190,6 +191,10 @@ func TestIsSampleExtraMarkers(t *testing.T) {
 		"Show - 01 (1080p) sample.mkv":                true,
 		"Shomin Sample/Shomin Sample - 01.mkv":        false,
 		"Show - 01V2 SAMPLE.mkv":                      true,
+		"Show S08E01 Sample - 130.mkv":                true,
+		"Show - 130 S08E01 Sample.mkv":                true,
+		"Show - 130 Sample S08E01.mkv":                false,
+		"[G] Show - 01[1080p][Sample].mkv":            false,
 	}
 	for name, want := range cases {
 		t.Run(name, func(t *testing.T) {

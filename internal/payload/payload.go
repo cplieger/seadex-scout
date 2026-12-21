@@ -151,12 +151,10 @@ var creditlessExtra = regexp.MustCompile(
 		`)\d*(?:` + nametoken.Literal("v") + `\d+)?(?:$|` + nametoken.NonWordEdge + `)`,
 )
 
-// isSampleExtra reports whether name marks a sample clip, a short excerpt
-// that carries the payload's own episode token and quality markers, so
-// nothing but its name tells it from a real episode: a folder or a file named
-// sample, or the word after the file name's episode number ("Show S01E01
-// Sample [480p].mkv"). Before the number it is a title's ("Shomin Sample -
-// 01.mkv").
+// isSampleExtra reports whether name marks a sample clip, which nothing but
+// its name tells from a real episode: a folder or a file named sample, or the
+// word anywhere after the file name's episode token (FileToken). Before the
+// token it is a title's ("Shomin Sample - 01.mkv").
 func isSampleExtra(name string) bool {
 	dir, base := path.Split(name)
 	if slices.ContainsFunc(strings.Split(dir, "/"), sampleName.MatchString) {
@@ -166,13 +164,10 @@ func isSampleExtra(name string) bool {
 	if sampleName.MatchString(stem) {
 		return true
 	}
-	end := -1
-	for _, token := range []*regexp.Regexp{EpisodeToken, AbsoluteEpisode} {
-		if l := LastSubmatchIndex(token, stem); l != nil {
-			end = max(end, l[3])
-		}
+	if l, _ := FileToken(stem); l != nil {
+		return sampleWord.MatchString(stem[l[3]:])
 	}
-	return end >= 0 && sampleWord.MatchString(stem[end:])
+	return false
 }
 
 var (

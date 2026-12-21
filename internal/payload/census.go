@@ -27,7 +27,9 @@ var EpisodeToken = regexp.MustCompile(
 // (optional version suffix), with the episode number captured in group 1. The
 // delimiters accept underscores as well as spaces: underscore-named releases
 // ("_Show_-_01_") use "_" everywhere a space would sit, and matching only the
-// space-dash form made such packs read as a single episode.
+// space-dash form made such packs read as a single episode. The match takes
+// the delimiter after the number, which keeps a title's number one separator
+// on ("Show - 07 - 3 ways") from matching.
 var AbsoluteEpisode = regexp.MustCompile(`[\s_]-[\s_](\d{1,4}(?:` + nametoken.Literal("v") + `\d+)?)(?:[\s_]|$)`)
 
 // EpisodeVersion strips a trailing vN revision from an episode token so a v2
@@ -37,9 +39,9 @@ var AbsoluteEpisode = regexp.MustCompile(`[\s_]-[\s_](\d{1,4}(?:` + nametoken.Li
 // than restating the rule.
 var EpisodeVersion = regexp.MustCompile(nametoken.Literal("v") + `\d+$`)
 
-// LastSubmatchIndex returns the submatch index pairs of the LAST non-overlapping match
+// lastSubmatchIndex returns the submatch index pairs of the LAST non-overlapping match
 // of re in s, or nil when there is none.
-func LastSubmatchIndex(re *regexp.Regexp, s string) []int {
+func lastSubmatchIndex(re *regexp.Regexp, s string) []int {
 	all := re.FindAllStringSubmatchIndex(s, -1)
 	if len(all) == 0 {
 		return nil
@@ -206,13 +208,13 @@ func readFile(name string, under map[string]int) FileEpisode {
 			start = len(dir) - len(path.Base(dir))
 		}
 	}
-	at, end, sxx := tokenAt(full[start:])
-	if at < 0 {
+	l, sxx := FileToken(full[start:])
+	if l == nil {
 		f.Shared = HasEpisodeEvidence(full)
 		f.Context, f.Contexted = lastSeason(full)
 		return f
 	}
-	at, end = start+at, start+end
+	at, end := start+l[2], start+l[3]
 	component := strings.LastIndexByte(full[:at], '/') + 1
 	token := EpisodeVersion.ReplaceAllString(full[at:end], "")
 	f.Owned, f.Absolute, f.InName = true, !sxx, at >= inName
@@ -241,21 +243,19 @@ func identityKey(token string, sxx bool, span EpisodeSpan, ok bool) string {
 	}
 }
 
-// tokenAt is where s's episode token sits, the one an identity reads: its
-// last SxxExx token, else its last absolute number; at is -1 with neither.
-func tokenAt(s string) (at, end int, sxx bool) {
-	if l := LastSubmatchIndex(EpisodeToken, s); l != nil {
-		return l[2], l[3], true
+// FileToken is the episode token a census identity reads in s, as the
+// submatch pairs of its last SxxExx token (EpisodeToken, sxx true), else of
+// its last absolute number (AbsoluteEpisode); nil with neither.
+func FileToken(s string) (l []int, sxx bool) {
+	if l := lastSubmatchIndex(EpisodeToken, s); l != nil {
+		return l, true
 	}
-	if l := LastSubmatchIndex(AbsoluteEpisode, s); l != nil {
-		return l[2], l[3], false
-	}
-	return -1, -1, false
+	return lastSubmatchIndex(AbsoluteEpisode, s), false
 }
 
 // lastSeason is the season of s's last SxxExx token, false with none.
 func lastSeason(s string) (int, bool) {
-	l := LastSubmatchIndex(EpisodeToken, s)
+	l := lastSubmatchIndex(EpisodeToken, s)
 	if l == nil {
 		return 0, false
 	}
@@ -270,7 +270,7 @@ func lastSeason(s string) (int, bool) {
 // lastSpan is the span of s's last SxxExx token, false with none or an
 // invalid one.
 func lastSpan(s string) (EpisodeSpan, bool) {
-	l := LastSubmatchIndex(EpisodeToken, s)
+	l := lastSubmatchIndex(EpisodeToken, s)
 	if l == nil {
 		return EpisodeSpan{}, false
 	}
