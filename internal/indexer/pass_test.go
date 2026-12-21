@@ -230,10 +230,13 @@ func TestAnUntitledFilmIsServedItsOwnFileName(t *testing.T) {
 		"tags that differ between the parts":  {[]string{"[G] [1080p] S01E01 Solaris (2002).mkv", "[G] [1080p] S01E02 Making Of [v2].mkv"}, "[G] [1080p] S01E01 Solaris (2002)"},
 		"parts that name no title":            {[]string{"Solaris/S01E01.mkv", "Making Of/S01E02.mkv"}, "S01E01"},
 		"a bonus's revision beside the parts": {[]string{"S01E01 Film (1080p).mkv", "S01E02 Film (1080p).mkv", "Making Of [v2].mkv"}, "Film (1080p)"},
-		"an absolute part in a folder":        {[]string{"Film - 01 (1080p) [G].mkv", "Film - 02 (1080p) [G]/Film.mkv"}, "Film - 01 (1080p) [G]"},
-		"tags alike in two folders":           {[]string{"Solaris/[G] S01E01 (1080p).mkv", "Making Of/[G] S01E02v2 (1080p).mkv"}, "[G] S01E01 (1080p)"},
-		"parts in one folder":                 {[]string{"Film/Film S01E01 (1080p).mkv", "Film/Film S01E02v2 (1080p).mkv"}, "Film [v2] (1080p)"},
-		"parts named only by their folder":    {[]string{"Solaris/S01E01.mkv", "Solaris/S01E02.mkv"}, "S01E01"},
+		"a numbered bonus's revision beside the parts": {
+			[]string{"S01E01 Film (1080p).mkv", "S01E02 Film (1080p).mkv", "S01E03 Making Of (1080p) [v2].mkv"}, "Film [v2] (1080p)",
+		},
+		"an absolute part in a folder":     {[]string{"Film - 01 (1080p) [G].mkv", "Film - 02 (1080p) [G]/Film.mkv"}, "Film - 01 (1080p) [G]"},
+		"tags alike in two folders":        {[]string{"Solaris/[G] S01E01 (1080p).mkv", "Making Of/[G] S01E02v2 (1080p).mkv"}, "[G] S01E01 (1080p)"},
+		"parts in one folder":              {[]string{"Film/Film S01E01 (1080p).mkv", "Film/Film S01E02v2 (1080p).mkv"}, "Film [v2] (1080p)"},
+		"parts named only by their folder": {[]string{"Solaris/S01E01.mkv", "Solaris/S01E02.mkv"}, "S01E01"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "feed.json")

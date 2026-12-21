@@ -99,12 +99,13 @@ func TestEpisodeCounts(t *testing.T) {
 		"one base name on two discs under a batch folder": {
 			[]string{"Show S01E01-E12/Disc 1/video.mkv", "Show S01E01-E12/Disc 2/video.mkv"}, 0, 2, false,
 		},
-		"a revised file":                      {[]string{"Show S01E01.mkv", "Show S01E01v2.mkv"}, 1, 1, false},
-		"a revised absolute file":             {[]string{"Show - 01 (1080p).mkv", "Show - 01v2 (1080p).mkv"}, 1, 1, false},
-		"one name in two containers":          {[]string{"Show - 01 (1080p).mkv", "Show - 01 (1080p).mp4"}, 1, 1, false},
-		"a revised file under a batch folder": {[]string{"Show S01E01-E12/video.mkv", "Show S01E01-E12/videov2.mkv"}, 0, 2, false},
-		"two spellings of one episode":        {[]string{"Show S1E1.mkv", "Show S01E01v2.mkv"}, 1, 2, true},
-		"a range beside one of its episodes":  {[]string{"Show S01E01-E02.mkv", "Show S01E02 (1080p).mkv"}, 2, 2, true},
+		"a revised file":                         {[]string{"Show S01E01.mkv", "Show S01E01v2.mkv"}, 1, 1, false},
+		"a revised absolute file":                {[]string{"Show - 01 (1080p).mkv", "Show - 01v2 (1080p).mkv"}, 1, 1, false},
+		"an absolute number revised in capitals": {[]string{"Show - 01V2 (1080p).mkv", "Show - 02 (1080p).mkv"}, 2, 2, false},
+		"one name in two containers":             {[]string{"Show - 01 (1080p).mkv", "Show - 01 (1080p).mp4"}, 1, 1, false},
+		"a revised file under a batch folder":    {[]string{"Show S01E01-E12/video.mkv", "Show S01E01-E12/videov2.mkv"}, 0, 2, false},
+		"two spellings of one episode":           {[]string{"Show S1E1.mkv", "Show S01E01v2.mkv"}, 1, 2, true},
+		"a range beside one of its episodes":     {[]string{"Show S01E01-E02.mkv", "Show S01E02 (1080p).mkv"}, 2, 2, true},
 		"one episode split across folders that carry its number": {
 			[]string{"Show S01E05 Part A/Part A.mkv", "Show S01E05 Part B/Part B.mkv"}, 1, 2, true,
 		},
@@ -130,6 +131,10 @@ func TestEpisodeCounts(t *testing.T) {
 			[]string{"Show - 01.mkv", "Show - 02.mkv", "PV - 02.mkv"}, 2, 3, true,
 		},
 		"an SxxExx token beside an absolute number": {[]string{"Show S01E01.mkv", "Show - 01.mkv"}, 2, 2, false},
+		"a show named with the word sample": {
+			[]string{"[KH] Shomin Sample - 01 - The Tea Party.mkv", "[KH] Shomin Sample - 02 - Just Friends.mkv"}, 2, 2, false,
+		},
+		"a sample clip beside its episodes": {[]string{"Show - 01.mkv", "Show - 02.mkv", "Sample/Show - 01.mkv"}, 2, 2, false},
 		"an owned token beside a shared-only file": {
 			[]string{"Show S00E01/Show S00E01/video.mkv", "Show S00E01/v2.mkv"}, 1, 2, false,
 		},
