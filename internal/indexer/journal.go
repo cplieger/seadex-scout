@@ -81,8 +81,8 @@ func journalKey(t *seadex.Torrent) string { return trackerKey(t.Tracker, t.URL) 
 
 // identitySignals returns the CROSS-SCOPE identity forms of a curated
 // torrent: its tracker key and its BARE info hash. This is the identity the
-// curation-warned exclusion graph is built over (splitCurationWarned /
-// sharesWarnedIdentity), where a warning against the bytes must retract every
+// curation-warned exclusion graph is built over (collectWarnedIdentities),
+// where a warning against the bytes must retract every
 // tracker listing of them - so the hash deliberately stays un-namespaced.
 func identitySignals(t *seadex.Torrent) []string {
 	var ids []string
@@ -632,11 +632,10 @@ type journalStats struct {
 }
 
 // carryItem re-renders or prunes one carried journal item, updating js, and
-// reports whether it survives into the rebuilt journal: the top-down
-// dispatcher over the cohesive carry phases - validation/clock/expiry
-// (prepareCarriedItem), the warned retraction, then a fresh render of a
-// still-curated item (refreshCarriedItem) or the stored render of a de-curated
-// one (carryStoredItem).
+// reports whether it survives into the rebuilt journal: an item whose key the
+// kept curation holds is re-rendered from those listings (refreshCarriedItem);
+// any other is retracted when warned, else keeps its stored render
+// (carryStoredItem).
 func (p *journalPass) carryItem(it *journalItem, scope string) (journalItem, bool) {
 	if !p.prepareCarriedItem(it) {
 		return journalItem{}, false
@@ -652,12 +651,14 @@ func (p *journalPass) carryItem(it *journalItem, scope string) (journalItem, boo
 		p.js.dropped++
 		return journalItem{}, false
 	}
+	if refs, curated := p.ev.cur[it.Key]; curated {
+		// The kept listings passed the warned filter; the stored hash is the
+		// last render's and may predate a correction.
+		return p.refreshCarriedItem(it, refs)
+	}
 	if p.ev.warned.retracts(it) {
 		p.js.warned++
 		return journalItem{}, false
-	}
-	if refs, curated := p.ev.cur[it.Key]; curated {
-		return p.refreshCarriedItem(it, refs)
 	}
 	kept, keptOK := p.carryStoredItem(it)
 	if keptOK {

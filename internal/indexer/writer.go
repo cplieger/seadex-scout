@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -797,20 +798,18 @@ func (s *keySet) retain(feeds ...[]journalItem) {
 }
 
 // warnedSet is the exclusion set splitCurationWarned builds and the carry side consumes
-// as one value: keys holds the excluded journal keys (every directly excluded
-// occurrence plus every duplicate removed through a shared identity - also the
-// warned_excluded operator count), and ids holds the excluded identity-signal set
-// (journal key AND info hash), transitively closed over shared identities by
-// collectWarnedIdentities' graph traversal, which retracts uses to drop a previously
-// journaled item whose stored info hash is excluded under a DIFFERENT tracker key.
+// as one value: keys holds the distinct tracker keys of the excluded listings
+// (also the warned_excluded operator count), and ids holds every excluded
+// identity signal (tracker key AND info hash), transitively closed over shared
+// identities by collectWarnedIdentities' graph traversal.
 type warnedSet struct {
 	keys map[string]struct{}
 	ids  map[string]struct{}
 }
 
-// retracts reports whether a carried journal item shares a warned identity:
-// its key is excluded, or its stored info hash is warned under any tracker
-// key (RSS must never keep serving bytes search suppresses).
+// retracts reports whether a carried journal item whose key the kept curation
+// does not hold shares a warned identity: its key is excluded, or its stored
+// info hash is warned under any tracker key.
 func (ws *warnedSet) retracts(it *journalItem) bool {
 	if _, bad := ws.keys[it.Key]; bad {
 		return true
@@ -824,31 +823,37 @@ func (ws *warnedSet) retracts(it *journalItem) bool {
 }
 
 // splitCurationWarned partitions the catalogue for the feed: it returns a copy of
-// entries with every EXCLUDED torrent removed, plus the warnedSet the carry side
-// consumes (see warnedSet for the two sets it holds and warnedSet.retracts for the
-// retraction decision).
+// entries without every listing the warned traversal reached, plus the warnedSet
+// the carry side consumes.
 func splitCurationWarned(entries []seadex.Entry, tags tagfilter.Filter) (kept []seadex.Entry, ws warnedSet) {
-	ws.keys, ws.ids = collectWarnedIdentities(entries, tags)
+	var visited []bool
+	ws.keys, ws.ids, visited = collectWarnedIdentities(entries, tags)
 	kept = make([]seadex.Entry, len(entries))
+	// visited is in indexWarnedIdentities' node order: one node per torrent,
+	// entry by entry.
+	node := 0
 	for i := range entries {
 		kept[i] = entries[i]
-		if unwarned, changed := filterWarnedTorrents(entries[i].Torrents, ws.ids, tags); changed {
+		n := len(entries[i].Torrents)
+		if unwarned, changed := filterWarnedTorrents(entries[i].Torrents, visited[node:node+n]); changed {
 			kept[i].Torrents = unwarned
 		}
+		node += n
 	}
 	return kept, ws
 }
 
-// collectWarnedIdentities is splitCurationWarned's first pass: keys holds the
-// warned journal keys (carryJournal's drop set and the warned_excluded count),
-// all holds every warned identity signal (journal key AND info hash, the
-// package's identitySignals definition), so a duplicate occurrence sharing a
-// warned torrent's info hash under a different or unparseable URL is excluded
-// too.
-func collectWarnedIdentities(entries []seadex.Entry, tags tagfilter.Filter) (keys, all map[string]struct{}) {
+// collectWarnedIdentities walks the warned-identity graph from the listings the
+// operator's tag policy excludes from the feed surface: visited marks every node
+// the walk reached (the one decision which listings leave the feed), keys holds
+// their tracker keys, and all every identity signal they carry (tracker key AND
+// info hash, the package's identitySignals definition), so a duplicate occurrence
+// sharing a warned torrent's info hash under a different or unparseable URL is
+// excluded too.
+func collectWarnedIdentities(entries []seadex.Entry, tags tagfilter.Filter) (keys, all map[string]struct{}, visited []bool) {
 	keys, all = make(map[string]struct{}), make(map[string]struct{})
 	nodes, bySignal, pending := indexWarnedIdentities(entries, tags)
-	visited := make([]bool, len(nodes))
+	visited = make([]bool, len(nodes))
 	expanded := make(map[string]struct{}, len(bySignal))
 	for len(pending) > 0 {
 		idx := pending[len(pending)-1]
@@ -872,7 +877,7 @@ func collectWarnedIdentities(entries []seadex.Entry, tags tagfilter.Filter) (key
 			pending = append(pending, bySignal[signal]...)
 		}
 	}
-	return keys, all
+	return keys, all, visited
 }
 
 // warnedNode is one torrent's contribution to the warned-identity graph: its
@@ -913,32 +918,18 @@ func indexWarnedIdentities(entries []seadex.Entry, tags tagfilter.Filter) (nodes
 	return nodes, bySignal, seeds
 }
 
-// sharesWarnedIdentity reports whether any of t's identity signals is already
-// in the warned set.
-func sharesWarnedIdentity(t *seadex.Torrent, all map[string]struct{}) bool {
-	for _, id := range identitySignals(t) {
-		if _, warned := all[id]; warned {
-			return true
-		}
+// filterWarnedTorrents returns ts without the torrents the warned traversal
+// visited (visited holds ts's node marks) and reports whether it removed any,
+// leaving the shared input unmutated.
+func filterWarnedTorrents(ts []seadex.Torrent, visited []bool) ([]seadex.Torrent, bool) {
+	if !slices.Contains(visited, true) {
+		return ts, false
 	}
-	return false
-}
-
-// filterWarnedTorrents is splitCurationWarned's second pass for one entry's torrents:
-// it drops every occurrence the operator's tag policy excludes from the feed surface OR
-// that shares an excluded identity signal (journal key or info hash), reporting whether
-// anything was removed (the caller only swaps in the fresh slice then, keeping the
-// shared input unmutated).
-func filterWarnedTorrents(ts []seadex.Torrent, warnedIDs map[string]struct{}, tags tagfilter.Filter) ([]seadex.Torrent, bool) {
 	unwarned := make([]seadex.Torrent, 0, len(ts))
-	changed := false
 	for j := range ts {
-		t := &ts[j]
-		if tags.Excludes(t.Tags, tagfilter.SurfaceFeed) || sharesWarnedIdentity(t, warnedIDs) {
-			changed = true
-			continue
+		if !visited[j] {
+			unwarned = append(unwarned, ts[j])
 		}
-		unwarned = append(unwarned, *t)
 	}
-	return unwarned, changed
+	return unwarned, true
 }

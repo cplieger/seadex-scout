@@ -8,15 +8,15 @@ import (
 	"testing"
 )
 
-// warmedIndexer builds a server and warms its snapshot cache, the pairing run makes at
-// the lifecycle boundary (New itself is pure assembly and loads nothing). Tests that
-// assert on the served feed immediately after construction use it; tests that exercise
-// the pre-first-load paths call New directly. There is no wiring helper beside it: New
-// and NewFeedWriter wire their own upstreams from the cfg they are given, so a test that
-// exercises the Prowlarr proxy or the title harvest just passes its httptest client, and
-// one that does not passes nil.
+// warmedIndexer builds a server and warms its snapshot cache, as run does at
+// the lifecycle boundary (New loads nothing); tests of the pre-first-load paths
+// call New directly. A test passes its httptest client, or nil. Search replies
+// read titles under testReads, so no test runs out of a reply's read budget by
+// accident (under -race the reader's own time can pass searchReadBudget's
+// second); a test of that budget sets ix.searchReads itself.
 func warmedIndexer(cfg *Config, log *slog.Logger, client *http.Client) *Indexer {
 	ix := New(cfg, log, client)
+	ix.searchReads = testReads
 	ix.cache.loader.refresh(context.Background())
 	return ix
 }

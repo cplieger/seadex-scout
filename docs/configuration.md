@@ -75,6 +75,13 @@ filters:
 
 Tag matching is exact and ignores case. An unknown place name, or a tag with no places, stops the start with an error.
 
+A tag listed with `feed` removes the tagged listings from the indexer's search answers and RSS. It also removes every SeaDex listing linked to a removed one by a shared tracker torrent ID or info hash, however many links apart. A release already in RSS leaves it at the first feed update that sees the tag. In RSS, a release SeaDex still lists is judged by its tracker torrent ID and its current info hashes. Its old hash alone cannot remove it, so a release whose hash SeaDex corrects stays in RSS when a tagged listing still names the old hash.
+
+Two cases are not caught:
+
+- A listing without an info hash on SeaDex is linked to other listings by its tracker torrent ID only. So a release whose hash SeaDex removed stays in RSS, even when a tagged listing names the hash it had.
+- A search result can match SeaDex by its tracker torrent ID alone. Its own info hash cannot remove it when SeaDex lists another hash, or none, for that torrent. So a Nyaa result whose hash belongs to a tagged listing can still be served.
+
 ## Scheduling
 
 By default, seadex-scout runs its own schedule. `poll_interval` sets how often it checks SeaDex for changes, `15m` by default and at least `15m`. Once a day it also runs a full pass that rereads the whole SeaDex list and your library. That daily pass is fixed and is not a setting. [How seadex-scout works](how-it-works.md#checks-and-full-passes) explains the two kinds of pass.
