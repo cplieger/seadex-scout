@@ -468,29 +468,41 @@ func TestRebuildDropsOversizedCachedTitle(t *testing.T) {
 }
 
 // TestPersistRejectsOversizedSnapshot pins the write-side size bound: a
-// snapshot that marshals past maxFeedBytes (which Indexer.reload would refuse)
-// is rejected BEFORE the atomic write, returning a size error naming actual and
-// maximum bytes, and the previous last-good snapshot stays in place readable.
-// Exercised on persist directly: since renderJournalItem drops over-limit items
-// at creation (TestRebuildDropsOversizedItem), no single item can inflate a
-// rebuilt snapshot past the bound anymore - the bound now guards aggregate
-// growth (e.g. an enormous publication log or title cache).
+// snapshot that encodes past maxFeedBytes (which Indexer.reload would refuse)
+// is refused mid-stream before the commit, with a size error naming the
+// maximum and keeping filesafe's typed rejection; the size WARN fires, no temp
+// file is left, and the last-good snapshot stays readable. Many valid records
+// cross the bound: renderJournalItem drops over-limit items at creation
+// (TestRebuildDropsOversizedItem), so the bound guards aggregate growth.
 func TestPersistRejectsOversizedSnapshot(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "feed.json")
+	dir := t.TempDir()
+	path := filepath.Join(dir, "feed.json")
 	previous := []byte(`{"version":2,"owners":{},"published":{},"nyaa_feed":[],"ab_feed":[]}`)
 	if err := os.WriteFile(path, previous, 0o600); err != nil {
 		t.Fatalf("seed previous snapshot: %v", err)
 	}
-	snap := &snapshot{
-		Owners: owns(), Published: map[string]bool{},
-		Titles: map[string]string{"nyaa:42": strings.Repeat("a", maxFeedBytes+1)},
+	titles := make(map[string]string, maxFeedBytes/1024+1)
+	for i := range maxFeedBytes/1024 + 1 {
+		titles["nyaa:"+strconv.Itoa(i)] = strings.Repeat("a", 1024)
 	}
-	err := NewFeedWriter(&FeedWriterConfig{Path: path}, nil, nil).persist(t.Context(), snap)
+	snap := &snapshot{Owners: owns(), Published: map[string]bool{}, Titles: titles}
+	logger, recorder := capture.New()
+	err := NewFeedWriter(&FeedWriterConfig{Path: path}, logger, nil).persist(t.Context(), snap)
 	if err == nil {
 		t.Fatal("persist with an oversized snapshot returned nil, want size error")
 	}
 	if !strings.Contains(err.Error(), "exceeds max") {
 		t.Errorf("error = %q, want a size-cap error naming the max", err)
+	}
+	var tooLarge *filesafe.FileTooLargeError
+	if !errors.Is(err, filesafe.ErrFileTooLarge) || !errors.As(err, &tooLarge) || tooLarge.Size <= maxFeedBytes {
+		t.Errorf("error = %v, want filesafe's typed over-cap rejection past %d bytes", err, maxFeedBytes)
+	}
+	if got := recorder.CountExact("indexer feed snapshot approaching the size limit; a rebuild that exceeds it is refused and the served feed freezes"); got != 1 {
+		t.Errorf("size WARN count on the refusal = %d, want 1", got)
+	}
+	if names, readErr := os.ReadDir(dir); readErr != nil || len(names) != 1 {
+		t.Errorf("snapshot directory holds %v (read error %v), want only the live snapshot (no temp file left)", names, readErr)
 	}
 	got, readErr := os.ReadFile(path)
 	if readErr != nil {
@@ -2336,5 +2348,85 @@ func TestPassOverAHealthySnapshotEmitsNoDegradationDiagnostics(t *testing.T) {
 		if n := rec.Count(msg); n != 0 {
 			t.Errorf("a healthy pass logged %q %d times, want 0:\n%s", msg, n, strings.Join(rec.Messages(), "\n"))
 		}
+	}
+}
+
+// TestPersistStreamsTheSnapshot pins that persist streams the snapshot into
+// the temp file, in encoding/json's bytes: a snapshot of many small feed
+// items persists while allocating less than half its encoded size, which a
+// snapshot marshalled whole cannot, and the file is what json.Marshal gives.
+func TestPersistStreamsTheSnapshot(t *testing.T) {
+	feed := make([]journalItem, 20000)
+	for i := range feed {
+		n := strconv.Itoa(i)
+		feed[i] = journalItem{Key: "nyaa:" + n, Title: "Show & title <" + n + ">", GUID: "https://nyaa.si/view/" + n}
+	}
+	path := filepath.Join(t.TempDir(), "feed.json")
+	snap := &snapshot{Owners: owns(), Published: map[string]bool{}, NyaaFeed: feed}
+	var before, after runtime.MemStats
+	// Two cycles empty sync.Pool's victim cache too, so no encoder buffer an
+	// earlier test left behind can serve this persist.
+	runtime.GC()
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	if err := NewFeedWriter(&FeedWriterConfig{Path: path}, nil, nil).persist(t.Context(), snap); err != nil {
+		t.Fatalf("persist: %v", err)
+	}
+	runtime.ReadMemStats(&after)
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat persisted snapshot: %v", err)
+	}
+	if alloc := after.TotalAlloc - before.TotalAlloc; alloc >= uint64(info.Size())/2 {
+		t.Errorf("persist allocated %d bytes for a %d-byte snapshot, want under half of it (the snapshot must stream, not sit whole in memory)", alloc, info.Size())
+	}
+	want, err := json.Marshal(snap)
+	if err != nil {
+		t.Fatalf("marshal the snapshot: %v", err)
+	}
+	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, want) {
+		t.Errorf("persisted file (read error %v) is not json.Marshal's encoding of the snapshot", err)
+	}
+}
+
+// TestPersistWarnsApproachingSizeLimit pins persist's pre-cliff WARN on the
+// streamed byte count: a snapshot staged exactly at the threshold
+// (degradation.ApproachingLimit, 13421768 bytes for maxFeedBytes) warns once,
+// and one a byte under it stays quiet.
+func TestPersistWarnsApproachingSizeLimit(t *testing.T) {
+	const wantMsg = "indexer feed snapshot approaching the size limit; a rebuild that exceeds it is refused and the served feed freezes"
+	const threshold = 13_421_768
+	sized := func(t *testing.T, total int) *snapshot {
+		t.Helper()
+		snap := func(n int) *snapshot {
+			return &snapshot{Owners: owns(), Published: map[string]bool{}, Titles: map[string]string{"nyaa:1": strings.Repeat("a", n)}}
+		}
+		base, err := json.Marshal(snap(0))
+		if err != nil {
+			t.Fatalf("marshal size probe: %v", err)
+		}
+		return snap(total - len(base))
+	}
+	for _, tc := range []struct {
+		name  string
+		total int
+		warns int
+	}{
+		{"a snapshot exactly at the threshold warns", threshold, 1},
+		{"a snapshot a byte under it stays quiet", threshold - 1, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logger, recorder := capture.New()
+			path := filepath.Join(t.TempDir(), "feed.json")
+			if err := NewFeedWriter(&FeedWriterConfig{Path: path}, logger, nil).persist(t.Context(), sized(t, tc.total)); err != nil {
+				t.Fatalf("persist: %v", err)
+			}
+			if info, err := os.Stat(path); err != nil || info.Size() != int64(tc.total) {
+				t.Fatalf("persisted snapshot stat = %v, %v; want %d bytes", info, err, tc.total)
+			}
+			if got := recorder.CountExact(wantMsg); got != tc.warns {
+				t.Errorf("pre-cliff WARN count = %d, want %d", got, tc.warns)
+			}
+		})
 	}
 }
