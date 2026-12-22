@@ -74,18 +74,18 @@ type ownedRelease struct {
 	Key  string `json:"key,omitempty"`
 	Hash string `json:"hash,omitempty"`
 	// SonarrTitle is the title of the release's Sonarr item THIS owner gives
-	// it (twinCandidate, approved), "" when it gives none or its check was not
-	// made because every identity signal it holds already vetoed a twin
-	// (ownership, readFreeVotes.settled). While
-	// TwinUndecided it is only the owner's candidate, which no check approved,
-	// read by the fold for agreement alone. At rest for the same reason TvdbID
-	// is: the search render reads it here. Re-derived every pass, so nothing
-	// accumulates.
+	// it, approved: its identity's season-0 decision's twin for a special
+	// (s0Decision.twinOf), else its listing's (listingTwin); "" when it gives
+	// none or its identity's twin vote was vetoed before its check
+	// (readFreeVotes.settled). While TwinUndecided it is only the owner's
+	// candidate, read by the fold for agreement alone. At rest because the
+	// search render reads it here; re-derived every pass.
 	SonarrTitle string `json:"sonarr_title,omitempty"`
 	// Title is THIS owner's swap title vote (swapCandidate, approved), "" when
-	// it has none or its check was not made because every identity signal it
-	// holds already vetoed a swap. Re-derived every pass, so nothing
-	// accumulates.
+	// it has none, when its identity's season-0 decision lets it place nothing
+	// (s0Decision.mayPlace), or when its check was not made because its
+	// identity's swap vote was already vetoed. Re-derived every pass, so
+	// nothing accumulates.
 	Title string `json:"title,omitempty"`
 	// TwinSeries, TwinFirst and TwinLast are set beside a special's
 	// SonarrTitle: the Sonarr series and the season-0 run, which decide the
@@ -167,9 +167,8 @@ func (r *ownedRelease) clearTwinSet() {
 
 // dropUnapprovedTitles reads a persisted record the current title checks did
 // not decide (TitlePolicy) as one with no swap title and an undecided twin
-// (TwinUndecided), with no candidate and no special fields: a search result
-// its signals reach serves the tracker title, and the record casts an
-// unresolved twin vote, until the next pass decides them.
+// (TwinUndecided), with no candidate and no special fields, until the next
+// pass decides them.
 func (r *ownedRelease) dropUnapprovedTitles() {
 	if r.TitlePolicy == titlePolicyVersion {
 		return
@@ -184,9 +183,11 @@ func ownerKey(alID int) string { return strconv.Itoa(alID) }
 
 // projectCuration derives the search maps and the twin catalogue from the
 // owner-keyed ownership fact, recomputing every fold from every owner's vote
-// (so a best release can be demoted to alt). The catalogue holds one row per
-// series and tracker key, chosen by rowBefore (addTwin), with its key's hash
-// state (keyHash). byPair is derived, never persisted.
+// (so a best release can be demoted to alt). Every record is folded into its
+// release identity's signal (identities), and each key and hash of the
+// identity maps to that one signal, so a result carrying either, or both,
+// reads every holder of the release. The catalogue holds one row per series
+// and tracker key (addTwin). byPair is derived, never persisted.
 func projectCuration(owners map[string][]ownedRelease) curation {
 	set := curation{
 		byHash: make(map[string]curatedSignal, len(owners)),
@@ -194,56 +195,63 @@ func projectCuration(owners map[string][]ownedRelease) curation {
 		byPair: make(map[string]bool, len(owners)),
 		twins:  make(map[string][]catalogueTwin),
 	}
-	hashes := make(map[string]keyHash)
-	for owner, releases := range owners {
+	ids := newIdentities()
+	for _, releases := range owners {
+		for i := range releases {
+			ids.add(releases[i].Key, releases[i].Hash)
+		}
+	}
+	signals, hashes := set.foldOwners(owners, ids)
+	for _, releases := range owners {
 		for i := range releases {
 			r := &releases[i]
-			if r.Hash != "" {
-				foldOwnerIntoSignal(set.byHash, r.Hash, r)
-			}
 			if r.Key != "" {
-				foldOwnerIntoSignal(set.byKey, r.Key, r)
+				set.byKey[r.Key] = signals[ids.of(r.Key, "")]
 			}
-			if r.Hash != "" && r.Key != "" {
-				set.byPair[pairKey(r.Hash, r.Key)] = true
-				hashes[r.Key] = hashes[r.Key].with(r.Hash)
+			if r.Hash != "" {
+				set.byHash[r.Hash] = signals[ids.of("", r.Hash)]
 			}
-			set.addTwin(ownerAniListID(owner), r)
 		}
 	}
 	set.settleTwinRows(hashes)
 	return set
 }
 
-// settleTwinRows gives every catalogue row its tracker key's hash state and
-// sorts each series' rows by key, so map iteration order reaches neither.
-func (c *curation) settleTwinRows(hashes map[string]keyHash) {
+// foldOwners folds every record into its identity's signal, records each
+// key and hash pair a record carries (byPair) with each key's lowest hash,
+// and files each record's catalogue row (addTwin).
+func (c *curation) foldOwners(owners map[string][]ownedRelease, ids *identities) (signals map[string]curatedSignal, hashes map[string]string) {
+	signals, hashes = make(map[string]curatedSignal, len(owners)), make(map[string]string)
+	for owner, releases := range owners {
+		for i := range releases {
+			r := &releases[i]
+			if root := ids.of(r.Key, r.Hash); root != "" {
+				foldOwnerIntoSignal(signals, root, r)
+			}
+			if r.Hash != "" && r.Key != "" {
+				c.byPair[pairKey(r.Hash, r.Key)] = true
+				if h := hashes[r.Key]; h == "" || r.Hash < h {
+					hashes[r.Key] = r.Hash
+				}
+			}
+			c.addTwin(ownerAniListID(owner), r)
+		}
+	}
+	return signals, hashes
+}
+
+// settleTwinRows gives every catalogue row its tracker key's info hash and
+// release identity, and sorts each series' rows by key, so map iteration
+// order reaches neither. A key with two hashes is an identity no season-0
+// decision agrees, whose records carry no special fields; any other record
+// set gives the lowest, whatever the order.
+func (c *curation) settleTwinRows(hashes map[string]string) {
 	for _, rows := range c.twins {
 		for i := range rows {
-			h := hashes[rows[i].key]
-			rows[i].hash, rows[i].split = h.hash, h.split
+			rows[i].hash, rows[i].identity = hashes[rows[i].key], c.byKey[rows[i].key].identity
 		}
 		slices.SortFunc(rows, func(a, b catalogueTwin) int { return cmp.Compare(a.key, b.key) })
 	}
-}
-
-// keyHash is the info hash the records of one tracker key carry: the only
-// non-empty hash they report (a record with no hash names none), or split
-// when they report two distinct ones, since one lookup cannot reach the
-// holders of both hashes that hold only a hash.
-type keyHash struct {
-	hash  string
-	split bool
-}
-
-func (h keyHash) with(hash string) keyHash {
-	switch {
-	case h.split || hash == h.hash:
-		return h
-	case h.hash == "":
-		return keyHash{hash: hash}
-	}
-	return keyHash{split: true}
 }
 
 // addTwin files r's twin in the catalogue under its series when r has
@@ -296,6 +304,7 @@ func ownerAniListID(owner string) int {
 // unresolved vote (titleVote.addUndecided).
 func foldOwnerIntoSignal(signals map[string]curatedSignal, id string, r *ownedRelease) {
 	acc := signals[id]
+	acc.identity = id
 	acc.isBest = acc.isBest || r.IsBest
 	acc.nonFilm = acc.nonFilm || r.NonFilm
 	acc.vote.add(r.TvdbID)

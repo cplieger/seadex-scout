@@ -1,12 +1,43 @@
 package indexer
 
 import (
+	"maps"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
+
+// curEvidence is a pass's evidence that holds cur's listings under their
+// keys, each key's listings one release identity with the hashes they carry.
+func curEvidence(cur map[string][]curatedRef) *passEvidence {
+	ev := &passEvidence{cur: cur, ids: newIdentities(), groups: map[string][]curatedRef{}, hashes: map[string][]string{}, s0: map[string]*s0Decision{}}
+	keys := slices.Sorted(maps.Keys(cur))
+	for _, k := range keys {
+		for _, ref := range cur[k] {
+			ev.ids.add(k, validInfoHash(ref.torrent.InfoHash))
+		}
+	}
+	for _, k := range keys {
+		root := ev.ids.of(k, "")
+		ev.groups[root] = append(ev.groups[root], cur[k]...)
+	}
+	return ev
+}
+
+// askTwins asks every season-0 decision of ev's identities for its twin,
+// as the ownership does before the journal reads it (s0Decision.settledTwin).
+func askTwins(c *titleCheck, ev *passEvidence, infoFor EntryInfoFunc) {
+	for root := range ev.groups {
+		ev.seasonZero(root, infoFor).twinOf(c, nil)
+	}
+}
+
+// refsEvidence is curEvidence over refs alone, all under key.
+func refsEvidence(key string, refs []curatedRef) *passEvidence {
+	return curEvidence(map[string][]curatedRef{key: refs})
+}
 
 // testReads is a read budget no test reaches by accident.
 var testReads = readBudget{reads: 1 << 30, within: 24 * time.Hour}
@@ -25,7 +56,7 @@ func approvedTitle(c *titleCheck, cand *candidate) string {
 // twinTitle is t's twin title (twinCandidate) once its check approves it, ""
 // otherwise.
 func twinTitle(c *titleCheck, t *seadex.Torrent, info *EntryInfo) string {
-	cand, _, _, _ := twinCandidate(t, info)
+	cand, _ := twinCandidate(t, info)
 	return approvedTitle(c, &cand)
 }
 
@@ -47,7 +78,7 @@ func censusOver(cur map[string][]curatedRef, infoFor EntryInfoFunc) map[string]p
 		}
 		items = append(items, it)
 	}
-	p := &journalPass{ev: &passEvidence{cur: cur}, infoFor: infoFor}
+	p := &journalPass{ev: curEvidence(cur), infoFor: infoFor}
 	return p.census(items)
 }
 
@@ -62,7 +93,7 @@ func TestACensusKeyIsUnplaceableWhenEitherRowIs(t *testing.T) {
 		}
 		return EntryInfo{Kind: KindSeries}
 	}
-	p := &journalPass{ev: &passEvidence{cur: map[string][]curatedRef{"nyaa:500": {{entry: &e, torrent: &e.Torrents[0]}}}}, infoFor: info}
+	p := &journalPass{ev: curEvidence(map[string][]curatedRef{"nyaa:500": {{entry: &e, torrent: &e.Torrents[0]}}}), infoFor: info}
 	routed := journalItem{Key: "nyaa:500", AniListID: 1, NonFilm: true}
 	unrouted := journalItem{Key: "nyaa:500", AniListID: 2, NonFilm: true}
 	if p.census([]journalItem{routed})["nyaa:500"].unplaceable {
@@ -659,26 +690,39 @@ func TestSwapTitle(t *testing.T) {
 }
 
 // TestSearchResultTitle: a tracker title is swapped only when both lines
-// read it and it places nothing.
+// read it and it places nothing; one placed on season 0 passes only as the
+// identity's authorized run, else the swap stands in, else the original is
+// left out of a TV or unattributed reply, as it is when the reader refuses
+// it. Radarr keeps every tracker title.
 func TestSearchResultTitle(t *testing.T) {
-	const swap = "Show S01E05 1080p [G]"
+	const swap, special = "Show S01E05 1080p [G]", "Show S00E05 1080p [G]"
+	five := specialRun{series: "show", first: 5, last: 5}
 	tests := []struct {
 		name, tracker, agreed string
+		placed                specialRun
 		class                 requester
 		want                  string
+		served                bool
 	}{
-		{"a tokenless tracker title", "[SubsPlease] Show (1080p) [ABCD1234]", swap, requesterTV, swap},
-		{"R0: Radarr keeps its title", "[SubsPlease] Show (1080p) [ABCD1234]", swap, requesterMovies, "[SubsPlease] Show (1080p) [ABCD1234]"},
-		{"R0: no agreed swap", "[SubsPlease] Show (1080p) [ABCD1234]", "", requesterTV, "[SubsPlease] Show (1080p) [ABCD1234]"},
-		{"R2: a title the reader refuses", "[SubsPlease] Show \xff (1080p)", swap, requesterTV, "[SubsPlease] Show \xff (1080p)"},
-		{"R3: a placement token", "[Grp] Show - 05 (1080p)", swap, requesterTV, "[Grp] Show - 05 (1080p)"},
-		{"R3: an OVA marker", "[Grp] Show OVA [1080p]", swap, requesterAny, "[Grp] Show OVA [1080p]"},
-		{"R3: a date a line with no reading reads", "Show 01.02.2024 1080p [Grp]", swap, requesterTV, "Show 01.02.2024 1080p [Grp]"},
+		{"a tokenless tracker title", "[SubsPlease] Show (1080p) [ABCD1234]", swap, specialRun{}, requesterTV, swap, true},
+		{"R0: Radarr keeps its title", "[SubsPlease] Show (1080p) [ABCD1234]", swap, specialRun{}, requesterMovies, "[SubsPlease] Show (1080p) [ABCD1234]", true},
+		{"R0: no agreed swap", "[SubsPlease] Show (1080p) [ABCD1234]", "", specialRun{}, requesterTV, "[SubsPlease] Show (1080p) [ABCD1234]", true},
+		{"R2: a title the reader refuses", "[SubsPlease] Show \xff (1080p)", swap, specialRun{}, requesterTV, "", false},
+		{"R2: Radarr gets a title the reader refuses", "[SubsPlease] Show \xff (1080p)", swap, specialRun{}, requesterMovies, "[SubsPlease] Show \xff (1080p)", true},
+		{"R3: a placement token", "[Grp] Show - 05 (1080p)", swap, specialRun{}, requesterTV, "[Grp] Show - 05 (1080p)", true},
+		{"R3: an OVA marker", "[Grp] Show OVA [1080p]", swap, specialRun{}, requesterAny, "[Grp] Show OVA [1080p]", true},
+		{"R3: a date a line with no reading reads", "Show 01.02.2024 1080p [Grp]", swap, specialRun{}, requesterTV, "Show 01.02.2024 1080p [Grp]", true},
+		{"S0: the authorized run", special, "", five, requesterTV, special, true},
+		{"S0: another special run", "Show S00E01 1080p [G]", "", five, requesterTV, "", false},
+		{"S0: no authorized run", special, "", specialRun{}, requesterAny, "", false},
+		{"S0: the swap stands in", "Show S00E01 1080p [G]", swap, specialRun{}, requesterTV, swap, true},
+		{"S0: the whole specials season", "Show S00 1080p [G]", "", five, requesterTV, "", false},
+		{"S0: Radarr keeps its title", "Show S00E01 1080p [G]", "", specialRun{}, requesterMovies, "Show S00E01 1080p [G]", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := testCheck(t).searchResultTitle(tt.tracker, tt.agreed, tt.class); got != tt.want {
-				t.Errorf("searchResultTitle(%q) = %q, want %q", tt.tracker, got, tt.want)
+			if got, served := testCheck(t).searchResultTitle(tt.tracker, tt.agreed, tt.placed, tt.class); got != tt.want || served != tt.served {
+				t.Errorf("searchResultTitle(%q) = (%q, %v), want (%q, %v)", tt.tracker, got, served, tt.want, tt.served)
 			}
 		})
 	}

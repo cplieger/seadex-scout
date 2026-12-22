@@ -18,10 +18,14 @@ import (
 // pass holds each item's whole holder set and decides its title afresh; a
 // render the current checks refuse is withheld, never served.
 
+// evidenceRaw is the harvested title, evidenceEdit its correction to the
+// torrent's one episode, and evidenceRender the item's own title, which it
+// keeps where the harvested one is withheld (the torrent names no group).
 const (
-	evidenceHash = "0123456789abcdef0123456789abcdef01234567"
-	evidenceRaw  = "Show S02 1080p"
-	evidenceEdit = "Show S02E05 1080p"
+	evidenceHash   = "0123456789abcdef0123456789abcdef01234567"
+	evidenceRaw    = "Show S02 1080p [Grp]"
+	evidenceEdit   = "Show S02E05 1080p [Grp]"
+	evidenceRender = "Show S02E05 1080p"
 )
 
 // evidenceTorrent is one Nyaa view id's single-episode torrent, the release
@@ -73,7 +77,8 @@ func servedTitle(t *testing.T, w *FeedWriter, path string, kind Pass, entries ..
 // quick pass deciding it as the full pass does: made on one holder, taken back
 // when a holder that disputes the season joins, made again once that holder is
 // gone, kept beside an agreeing holder, and undone by a full pass that holds
-// the disputing holder.
+// the disputing holder. Taken back, the whole-season title over one episode
+// is withheld and the item keeps its own title.
 func TestHarvestedEditFollowsItsEvidence(t *testing.T) {
 	w, path := evidenceWriter(t)
 	tor := evidenceTorrent("500", evidenceHash)
@@ -84,10 +89,10 @@ func TestHarvestedEditFollowsItsEvidence(t *testing.T) {
 		want    string
 	}{
 		{"full, one holder", FullPass, []seadex.Entry{evidenceEntry(1, tor)}, evidenceEdit},
-		{"quick, a disputing holder joins", QuickPass, []seadex.Entry{evidenceEntry(1, tor), evidenceEntry(2, tor)}, evidenceRaw},
+		{"quick, a disputing holder joins", QuickPass, []seadex.Entry{evidenceEntry(1, tor), evidenceEntry(2, tor)}, evidenceRender},
 		{"quick, the disputing holder gone", QuickPass, []seadex.Entry{evidenceEntry(1, tor)}, evidenceEdit},
 		{"quick, an agreeing holder joins", QuickPass, []seadex.Entry{evidenceEntry(1, tor), evidenceEntry(4, tor)}, evidenceEdit},
-		{"full, both holders", FullPass, []seadex.Entry{evidenceEntry(1, tor), evidenceEntry(2, tor)}, evidenceRaw},
+		{"full, both holders", FullPass, []seadex.Entry{evidenceEntry(1, tor), evidenceEntry(2, tor)}, evidenceRender},
 	}
 	for _, s := range steps {
 		if got := servedTitle(t, w, path, s.kind, s.entries...).Title; got != s.want {
@@ -99,14 +104,14 @@ func TestHarvestedEditFollowsItsEvidence(t *testing.T) {
 // TestHashHoldersDisputeAnEdit: a holder that shares only the info hash
 // (another key) disputes the season as a key holder does, also when the
 // occurrence the item renders from carries no hash and a sibling under the
-// same key names it.
+// same key names it: the edit is vetoed, so an uncorrected whole-season title over one episode is withheld (judge), and the item keeps its own title.
 func TestHashHoldersDisputeAnEdit(t *testing.T) {
 	t.Run("the rendered occurrence carries the hash", func(t *testing.T) {
 		w, path := evidenceWriter(t)
 		item := servedTitle(t, w, path, FullPass,
 			evidenceEntry(1, evidenceTorrent("500", evidenceHash)), evidenceEntry(3, evidenceTorrent("501", evidenceHash)))
-		if item.Title != evidenceRaw {
-			t.Errorf("title = %q, want %q (the hash holder resolves to season 1)", item.Title, evidenceRaw)
+		if item.Title != evidenceRender {
+			t.Errorf("title = %q, want the item's own %q (the hash holder resolves to season 1)", item.Title, evidenceRender)
 		}
 	})
 	t.Run("only a sibling occurrence carries it", func(t *testing.T) {
@@ -114,16 +119,17 @@ func TestHashHoldersDisputeAnEdit(t *testing.T) {
 		item := servedTitle(t, w, path, FullPass,
 			evidenceEntry(1, evidenceTorrent("500", "")), evidenceEntry(4, evidenceTorrent("500", evidenceHash)),
 			evidenceEntry(3, evidenceTorrent("501", evidenceHash)))
-		if item.Title != evidenceRaw {
-			t.Errorf("title = %q, want %q (the sibling's hash names the disputing holder)", item.Title, evidenceRaw)
+		if item.Title != evidenceRender {
+			t.Errorf("title = %q, want the item's own %q (the sibling's hash names the disputing holder)", item.Title, evidenceRender)
 		}
 	})
 }
 
-// TestTitleAuditDisputeServesTheRawTitle: a vetoed edit makes the whole
-// decision Unknown, so neither the correction nor the payload's revision is
-// written, and the warning still fires, uncorrected.
-func TestTitleAuditDisputeServesTheRawTitle(t *testing.T) {
+// TestTitleAuditDisputeWithholdsTheSeasonTitle: a vetoed edit makes the
+// whole decision Unknown, so neither the correction nor the payload's
+// revision is written; the warning still fires, uncorrected, and the
+// whole-season title over one episode is withheld.
+func TestTitleAuditDisputeWithholdsTheSeasonTitle(t *testing.T) {
 	v2 := release.Revision{Version: 2, Marker: release.RevisionVersion}
 	e5 := fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 5, Last: 5}, Spanned: true, Revision: v2}
 	e6 := e5
@@ -144,9 +150,8 @@ func TestTitleAuditDisputeServesTheRawTitle(t *testing.T) {
 				check:  testCheck(t),
 				report: func(_ string, titlePack, _, corrected bool) { reports = append(reports, titlePack && !corrected) },
 			}
-			got, judged := audit.served("k", evidenceRaw)
-			if got != evidenceRaw || !judged {
-				t.Errorf("served = %q, %v, want %q unedited (no [v2] either), judged", got, judged, evidenceRaw)
+			if got, judged := audit.served("k", evidenceRaw); got != "" || judged {
+				t.Errorf("served = %q, %v, want nothing served: neither the edit nor %q", got, judged, evidenceRaw)
 			}
 			if len(reports) != 1 || !reports[0] {
 				t.Errorf("reports = %v, want one uncorrected whole-season report", reports)
@@ -182,9 +187,10 @@ func TestTitleAuditRefusesAOneSeasonClaimOverTwoSeasons(t *testing.T) {
 }
 
 // TestTitleAuditWarnsOnAWholeSeasonReadingThatIsNotPlain: a title
-// one rule reads as the whole season, and others as an episode, is served
-// byte for byte, even where the payload's revision could be written, and
-// reported once, uncorrected.
+// one rule reads as the whole season, and others as an episode, is never
+// edited, even where the payload's revision could be written; it is
+// reported once, uncorrected, and over one episode withheld, since Sonarr
+// may take the episode for the season.
 func TestTitleAuditWarnsOnAWholeSeasonReadingThatIsNotPlain(t *testing.T) {
 	const raw = "[Grp] Show S01 - E02 [1080p]"
 	var reports []bool
@@ -196,8 +202,8 @@ func TestTitleAuditWarnsOnAWholeSeasonReadingThatIsNotPlain(t *testing.T) {
 		check:  testCheck(t),
 		report: func(_ string, titlePack, _, corrected bool) { reports = append(reports, titlePack && !corrected) },
 	}
-	if got, _ := audit.served("k", raw); got != raw {
-		t.Errorf("served = %q, want %q byte for byte", got, raw)
+	if got, judged := audit.served("k", raw); got != "" || judged {
+		t.Errorf("served = %q (judged %v), want nothing served", got, judged)
 	}
 	if len(reports) != 1 || !reports[0] {
 		t.Errorf("reports = %v, want one uncorrected whole-season report", reports)
@@ -398,8 +404,9 @@ func TestDerivedTitleKeepsATwoSeasonPackWhole(t *testing.T) {
 
 // TestDirectoryOnlyEpisodesAgreeOnlyOnTheirSeason: two holders whose only
 // episode token is their one file's directory agree only when they name the
-// same season too, so a whole-season title over two seasons' files is served
-// exactly as written, and over one season's it is corrected.
+// same season too, so a whole-season title over two seasons' files is never
+// corrected (and, over one episode each, withheld), and over one season's it
+// is corrected.
 func TestDirectoryOnlyEpisodesAgreeOnlyOnTheirSeason(t *testing.T) {
 	const raw = "Show - S01 (1080p) [G]"
 	listing := func(alID int, dir string) curatedRef {
@@ -424,12 +431,12 @@ func TestDirectoryOnlyEpisodesAgreeOnlyOnTheirSeason(t *testing.T) {
 		refs []curatedRef
 		want string
 	}{
-		{"two seasons serve the raw title", []curatedRef{s1, s2}, raw},
+		{"two seasons withhold the raw title", []curatedRef{s1, s2}, ""},
 		{"one season is corrected", []curatedRef{s1, listing(3, "Show - S01E07 (1080p) [G]")}, "Show - S01E07 (1080p) [G]"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			census := censusOver(map[string][]curatedRef{"nyaa:7": tc.refs}, routedInfo)
-			if got, judged := (titleAudit{census: census, check: testCheck(t)}).served("nyaa:7", raw); !judged || got != tc.want {
+			if got, judged := (titleAudit{census: census, check: testCheck(t)}).served("nyaa:7", raw); judged != (tc.want != "") || got != tc.want {
 				t.Errorf("served = %q (judged %v), want %q", got, judged, tc.want)
 			}
 		})
@@ -438,16 +445,16 @@ func TestDirectoryOnlyEpisodesAgreeOnlyOnTheirSeason(t *testing.T) {
 
 // TestAnEditNeverKeepsASeasonTheFilesContradict: over one episode whose
 // files state season 2, with no resolved mapping season, a season 1 title is
-// served as written, never corrected to S01E07 (Sonarr would take the episode
-// for season 1's); files stating season 1, or an absolute number (which
-// states no season), are corrected.
+// never corrected to S01E07, and is withheld: Sonarr would take the episode
+// for season 1's, or for season 1; files stating season 1, or an absolute
+// number (which states no season), are corrected.
 func TestAnEditNeverKeepsASeasonTheFilesContradict(t *testing.T) {
 	const raw = "Show - S01 (1080p) [G]"
 	for _, tc := range []struct {
 		name, file, want string
 	}{
-		{"the file's own token names season 2", "Show - S02E07 (1080p) [G].mkv", raw},
-		{"the directory names season 2", "Show - S02E07 (1080p) [G]/video.mkv", raw},
+		{"the file's own token names season 2", "Show - S02E07 (1080p) [G].mkv", ""},
+		{"the directory names season 2", "Show - S02E07 (1080p) [G]/video.mkv", ""},
 		{"the file names season 1", "Show - S01E07 (1080p) [G].mkv", "Show - S01E07 (1080p) [G]"},
 		{"an absolute number names no season", "Show - 07 (1080p) [G].mkv", "Show - S01E07 (1080p) [G]"},
 	} {
@@ -457,7 +464,7 @@ func TestAnEditNeverKeepsASeasonTheFilesContradict(t *testing.T) {
 				Files: []seadex.File{{Length: 1 << 30, Name: tc.file}},
 			}}}
 			census := censusOver(map[string][]curatedRef{"nyaa:7": {{entry: e, torrent: &e.Torrents[0]}}}, routedInfo)
-			if got, judged := (titleAudit{census: census, check: testCheck(t)}).served("nyaa:7", raw); !judged || got != tc.want {
+			if got, judged := (titleAudit{census: census, check: testCheck(t)}).served("nyaa:7", raw); judged != (tc.want != "") || got != tc.want {
 				t.Errorf("served = %q (judged %v), want %q", got, judged, tc.want)
 			}
 		})
@@ -571,8 +578,9 @@ func TestOneEpisodeAgreesOnlyOnAStatedSpan(t *testing.T) {
 }
 
 // TestAnEditUnderANonAiredOrderPlacesNothing: over one episode, a
-// whole-season title of a series in a non-aired order is served as written,
-// since a correction writes a placement; one in aired order is corrected.
+// whole-season title of a series in a non-aired order is never corrected,
+// since a correction writes a placement, and is withheld; one in aired order
+// is corrected.
 func TestAnEditUnderANonAiredOrderPlacesNothing(t *testing.T) {
 	const raw = "Show - S01 (1080p) [G]"
 	e := &seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{{
@@ -584,9 +592,9 @@ func TestAnEditUnderANonAiredOrderPlacesNothing(t *testing.T) {
 		census := censusOver(map[string][]curatedRef{"nyaa:7": {{entry: e, torrent: &e.Torrents[0]}}}, info)
 		want := "Show - S01E05 (1080p) [G]"
 		if nonAired {
-			want = raw
+			want = ""
 		}
-		if got, judged := (titleAudit{census: census, check: testCheck(t)}).served("nyaa:7", raw); !judged || got != want {
+		if got, judged := (titleAudit{census: census, check: testCheck(t)}).served("nyaa:7", raw); judged != (want != "") || got != want {
 			t.Errorf("non-aired %v: served = %q (judged %v), want %q", nonAired, got, judged, want)
 		}
 	}

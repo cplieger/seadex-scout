@@ -17,7 +17,7 @@ import (
 // A stored title approved under another version, or under none, is not served
 // until these checks approve it again (journalItem.TitlePolicy,
 // ownedRelease.TitlePolicy): bump it with any change to what they approve.
-const titlePolicyVersion = 8
+const titlePolicyVersion = 9
 
 // wantKind is the kind of placement a title seadex-scout writes is built for.
 type wantKind uint8
@@ -42,13 +42,13 @@ type wanted struct {
 func placeable(meta *EntryInfo) bool { return meta.TvdbID > 0 && !meta.NonAiredOrder }
 
 // wantedPlacement is the placement a series title for t is built for. Under
-// a resolved season 0 it is the mapped special run t is (twinRun), never the
-// files' own numbers, which count the entry's episodes, not the series'
-// specials. Otherwise it comes from the file census's numbers: a pack's
-// season (packSeasonNumber), else the representative file's episode span
-// under the entry's resolved season when it has one. ok is false for an entry
-// that is not placeable, and when no run or census pins a placement
-// renderToken can write.
+// a resolved season 0 it is the mapped special run t is (twinRun), the one
+// season-0 placement this app writes, served only where the release's
+// season-0 decision agrees on it. Otherwise it comes from the file census: a
+// pack's season (packSeasonNumber), else the representative file's episode
+// span under the entry's resolved season when it has one, never season 0.
+// ok is false for an entry that is not placeable, and when nothing pins a
+// placement renderToken can write.
 func wantedPlacement(t *seadex.Torrent, meta *EntryInfo) (wanted, bool) {
 	if !placeable(meta) {
 		return wanted{}, false
@@ -80,7 +80,7 @@ func wantedPlacement(t *seadex.Torrent, meta *EntryInfo) (wanted, bool) {
 			w.season = meta.Season
 		}
 	}
-	if renderToken(w) == "" {
+	if renderToken(w) == "" || w.season == 0 && w.kind != wantAbsolute && !resolvesSpecials(meta) {
 		return wanted{}, false
 	}
 	return w, true
@@ -237,18 +237,33 @@ func (t *titleRead) readsSeason() bool {
 	return false
 }
 
-// readsSpecialsSeason reports whether a line reads t as the whole specials
-// season S00, plainly or not.
-func (t *titleRead) readsSpecialsSeason() bool {
+// placesSeasonZero reports whether a line places t on season 0, in any
+// form, plainly or not: a placement only a release identity's season-0
+// decision may authorize (seasonZeroAuthorized).
+func (t *titleRead) placesSeasonZero() bool {
 	if t.outcome != titleOK {
 		return false
 	}
 	for i := range t.lines {
-		if l := &t.lines[i]; l.read && l.kind == placeSeason && l.season == 0 {
+		if l := &t.lines[i]; l.read && l.seasonZero {
 			return true
 		}
 	}
 	return false
+}
+
+// seasonZeroAuthorized is the one rule for a title this app serves as
+// written: a finished read that places season 0 nowhere, or, where the
+// identity's season-0 decision agreed on run, that both lines read plainly
+// as exactly run.
+func (t *titleRead) seasonZeroAuthorized(run wanted, agreed bool) bool {
+	return t.outcome == titleOK && (!t.placesSeasonZero() || agreed && t.readsPlainly(run))
+}
+
+// readsPlainly reports whether both lines read t plainly as w.
+func (t *titleRead) readsPlainly(w wanted) bool {
+	p, plain := t.plain()
+	return plain && p.wanted() == w
 }
 
 // placedPlainly reports whether l reads a season, episodes or an absolute
@@ -328,11 +343,11 @@ type readBudget struct {
 // (episode.Read); a set's first call also compiles its rules, unbounded.
 const titleReadWorstCase = 2 * (250 + 200) * time.Millisecond
 
-// The read budgets of the units of work, first cuts to measure on the
-// published reader: one search reply, and each of a pass's ownership and
-// journal.
+// The read budgets of the units of work: one search reply, whose count
+// covers every item the reply can serve (maxItems), so only its time
+// decides, and each of a pass's ownership and journal.
 var (
-	searchReadBudget = readBudget{reads: 256, within: time.Second}
+	searchReadBudget = readBudget{reads: maxItems, within: time.Second}
 	passReadBudget   = readBudget{reads: 20_000, within: 30 * time.Second}
 )
 
@@ -502,7 +517,7 @@ func headedCandidate(show string, w wanted, t *seadex.Torrent) candidate {
 // census pins a placement, then the bare title (the show title and flags, no
 // placement token; joinWithRevision decides its revision), approved only
 // when it reads unplaced (titleRead.unplaced). A placed title needs
-// mayPlace: the release's special placement allows one (specialDecision).
+// mayPlace: the release's season-0 decision allows one (s0Decision.mayPlace).
 func rssCandidates(t *seadex.Torrent, meta *EntryInfo, mayPlace bool) []candidate {
 	show, rev := strings.TrimSpace(meta.Title), classify.PayloadRevision(t.Files)
 	w, placed := wantedPlacement(t, meta)
@@ -587,18 +602,25 @@ func swapCandidate(t *seadex.Torrent, meta *EntryInfo) candidate {
 	return headedCandidate(show, w, t)
 }
 
-// searchResultTitle is the title a curated search result is served under:
-// its tracker title, unless the result's holders agree on another swap title
-// (swapCandidate) and a finished read of the tracker title places nothing on
-// either line (placesNothing). Radarr keeps the tracker title, as does a
-// result whose read was refused or did not finish.
-func (c *titleCheck) searchResultTitle(tracker, agreed string, class requester) string {
-	if agreed == "" || agreed == tracker || class == requesterMovies {
-		return tracker
+// searchResultTitle is the title a curated original is served under, ok
+// false when the reply leaves it out. Radarr gets its tracker title, and so
+// does any request when it equals the agreed swap (the pass's own title).
+// Otherwise its read decides: unfinished, it is left out; with a season-0
+// placement the decision did not authorize (seasonZeroAuthorized, the run
+// placed), the agreed swap stands in, else it is left out; placing nothing
+// beside an agreed swap, the swap; else the tracker title.
+func (c *titleCheck) searchResultTitle(tracker, agreed string, placed specialRun, class requester) (string, bool) {
+	if class == requesterMovies || agreed != "" && tracker == agreed {
+		return tracker, true
 	}
 	r := c.read(tracker)
-	if !r.placesNothing() {
-		return tracker
+	switch {
+	case r.outcome != titleOK:
+		return "", false
+	case !r.seasonZeroAuthorized(wanted{kind: wantEpisodes, first: placed.first, last: placed.last}, placed.first > 0):
+		return agreed, agreed != ""
+	case agreed != "" && r.placesNothing():
+		return agreed, true
 	}
-	return agreed
+	return tracker, true
 }

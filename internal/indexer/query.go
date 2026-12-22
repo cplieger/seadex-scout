@@ -54,12 +54,14 @@ type curation struct {
 // then reads as abstention at the cross-signal fold, where an agreeing sibling
 // signal would override the contradiction.
 type curatedSignal struct {
-	twin    titleVote
-	title   titleVote
-	special specialVote
-	vote    tvdbVote
-	isBest  bool
-	nonFilm bool
+	// identity is the release identity the signal is folded under.
+	identity string
+	twin     titleVote
+	title    titleVote
+	special  specialVote
+	vote     tvdbVote
+	isBest   bool
+	nonFilm  bool
 }
 
 // pairKey joins a validated info hash and a tracker key into the byPair relation
@@ -75,13 +77,14 @@ func pairKey(hash, key string) string { return keyenc.Join(hash, key) }
 // agrees with every previously accepted one, and folds that signal's tvdb and
 // title votes into the item's. Bookkeeping only; lookup owns policy.
 type curationMatch struct {
-	twin    titleVote
-	title   titleVote
-	special specialVote
-	vote    tvdbVote
-	isBest  bool
-	nonFilm bool
-	matched bool
+	identity string
+	twin     titleVote
+	title    titleVote
+	special  specialVote
+	vote     tvdbVote
+	isBest   bool
+	nonFilm  bool
+	matched  bool
 }
 
 // accept records one identity signal's curation result, reporting whether the
@@ -94,7 +97,7 @@ func (m *curationMatch) accept(sig *curatedSignal, ok bool) bool {
 	if !ok || (m.matched && sig.isBest != m.isBest) {
 		return false
 	}
-	m.isBest, m.matched = sig.isBest, true
+	m.isBest, m.matched, m.identity = sig.isBest, true, sig.identity
 	m.nonFilm = m.nonFilm || sig.nonFilm
 	m.vote.merge(sig.vote)
 	m.twin.merge(sig.twin)
@@ -104,16 +107,17 @@ func (m *curationMatch) accept(sig *curatedSignal, ok bool) bool {
 }
 
 // curationVerdict is lookup's answer for one search result: whether the release
-// is curated at all, whether it is the best one, whether it was rejected by an
-// identity CONTRADICTION rather than by not being curated, whether Sonarr may
-// be offered its original (sonarrOriginal: a holder is not a film, and the
-// holders decided its twin), and the facts every holder of every accepted
-// signal agrees on - the TVDB id (0 when none supplied one or they
-// disagreed), the Sonarr item title and the search title ("" likewise), and
-// beside that twin the special it answers (none likewise).
+// is curated, best, or rejected by an identity CONTRADICTION rather than by
+// not being curated, whether Sonarr may be offered its original
+// (sonarrOriginal: a holder is not a film, and the holders decided its twin),
+// the release identity, and the facts every holder of every accepted signal
+// agrees on - the TVDB id (0 when none supplied one or they disagreed), the
+// Sonarr item title and the search title ("" likewise), and beside that twin
+// the special it answers (none likewise).
 type curationVerdict struct {
 	sonarrTitle    string
 	title          string
+	identity       string
 	special        specialRun
 	tvdbID         int
 	isBest         bool
@@ -161,7 +165,7 @@ func (c *curation) lookup(scope, hash, infoURL, guid string) curationVerdict {
 	twin, twinO := match.twin.settle()
 	v := curationVerdict{
 		isBest: match.isBest, matched: match.matched, sonarrOriginal: match.nonFilm && twinO != titleDeferred,
-		tvdbID: match.vote.resolve(), sonarrTitle: twin, title: match.title.resolve(),
+		tvdbID: match.vote.resolve(), sonarrTitle: twin, title: match.title.resolve(), identity: match.identity,
 	}
 	if twin != "" {
 		v.special = match.special.resolve()
@@ -356,7 +360,7 @@ func (ix *Indexer) search(ctx context.Context, q url.Values, scope string, class
 	if enabled && class != requesterMovies && firstPage(q) {
 		results, added = set.answerSpecial(q, scope, ix.enablement.ABPasskey, results)
 	}
-	c := newTitleCheck(ctx, ix.searchReads)
+	c := replyCheck(ctx, ix.searchReads)
 	items := servedResults(c, results[:ix.servedCount(len(results))], class)
 	stats := queryStats{
 		answered:        true,
@@ -377,6 +381,16 @@ func (ix *Indexer) search(ctx context.Context, q url.Values, scope string, class
 		code:    errCodeUnknown,
 		detail:  "upstream Prowlarr query failed; search results unavailable",
 	}
+}
+
+// replyCheck is the title check of a reply whose upstream answered: its
+// reads run past the request's deadline and its cancellation, under the
+// read budget alone. A reply whose upstream leg spent the whole reply budget
+// still decides its results, within the margin that budget leaves before
+// the arrs' timeout, where a read cut by the deadline would leave every
+// original out; a caller that leaves holds no read past the budget.
+func replyCheck(ctx context.Context, budget readBudget) *titleCheck {
+	return newTitleCheck(context.WithoutCancel(ctx), budget)
 }
 
 // isFeedRequest reports whether a request is the periodic RSS check served from
@@ -665,25 +679,37 @@ type marking struct {
 }
 
 // searchResult is one result a search may serve, before its title is
-// decided: the item as marked and, on a curated original, the swap title its
-// holders agree on (curationVerdict.title), which servedResults checks only
-// once the reply keeps the result, or on a twin the special it answers
-// (curationVerdict.special), which answerSpecial orders by.
+// decided: the item as marked, its release identity, and, on a curated
+// original (original), the swap title its holders agree on and the special
+// run its identity authorizes (placed), which servedResults checks once the
+// reply keeps it, or on a twin the special it answers, which answerSpecial
+// orders by.
 type searchResult struct {
-	agreed  string
-	special specialRun
+	agreed   string
+	identity string
+	special  specialRun
+	placed   specialRun
 	item
+	original bool
 }
 
 // servedResults is the reply's items: each curated original under its search
 // title (searchResultTitle), its tracker title read here, once the page
-// trim, the special answer and the item cap have kept it. renderFeed's byte
-// guard can still drop an item read here.
+// trim, the special answer and the item cap have kept it, and left out where
+// that title would carry a season-0 placement its identity does not
+// authorize; each twin as rendered. renderFeed's byte guard can still drop an
+// item read here.
 func servedResults(c *titleCheck, results []searchResult, class requester) []item {
-	items := make([]item, len(results))
+	items := make([]item, 0, len(results))
 	for i := range results {
-		items[i] = results[i].item
-		items[i].Title = c.searchResultTitle(items[i].Title, results[i].agreed, class)
+		it := results[i].item
+		if results[i].original {
+			var ok bool
+			if it.Title, ok = c.searchResultTitle(it.Title, results[i].agreed, results[i].placed, class); !ok {
+				continue
+			}
+		}
+		items = append(items, it)
 	}
 	return items
 }
@@ -714,10 +740,10 @@ func (m *marking) mark(r *item) {
 	m.seen[id] = struct{}{}
 	original, twin := m.class.twinsFor(verdict.sonarrTitle != "", verdict.sonarrOriginal)
 	if original {
-		m.out = append(m.out, searchResult{item: it, agreed: verdict.title})
+		m.out = append(m.out, searchResult{item: it, agreed: verdict.title, identity: verdict.identity, placed: verdict.special, original: true})
 	}
 	if twin {
-		m.out = append(m.out, searchResult{item: twinItem(&it, verdict.sonarrTitle), special: verdict.special})
+		m.out = append(m.out, searchResult{item: twinItem(&it, verdict.sonarrTitle), identity: verdict.identity, special: verdict.special})
 	}
 }
 

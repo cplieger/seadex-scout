@@ -43,10 +43,10 @@ func twinFixtureInfo(alID int) EntryInfo {
 	if alID == 21519 {
 		return EntryInfo{
 			Title: "Lelouch of the Resurrection", Year: 2019, Kind: KindMovie, TvdbID: 79525,
-			TwinEpisodes: []int{4}, TwinEntryEpisodes: 1, SeriesTitle: twinSeries,
+			TwinEpisodes: []int{4}, TwinEntryEpisodes: 1, SeriesTitle: twinSeries, SeasonKnown: true,
 		}
 	}
-	return EntryInfo{Title: "Code Geass OVA", TvdbID: 79525, TwinEpisodes: []int{5}, TwinEntryEpisodes: 1, SeriesTitle: twinSeries}
+	return EntryInfo{Title: "Code Geass OVA", TvdbID: 79525, TwinEpisodes: []int{5}, TwinEntryEpisodes: 1, SeriesTitle: twinSeries, SeasonKnown: true}
 }
 
 func twinFixtureIndexer(t *testing.T, entries []seadex.Entry, body string, cfg Config) *Indexer {
@@ -103,10 +103,11 @@ func serveTitles(t *testing.T, ix *Indexer, target string) ([]string, string) {
 // TestServeSplitsTheTwinByRequester: Sonarr gets the twins in place of the
 // originals they supersede, Radarr the film under its own title and never a
 // twin, and a request naming neither arr (Prowlarr's save test) gets both.
-// Every real item keeps the marker and the scene tag.
+// The OVA's own title carries the special run its release's season-0
+// decision agreed. Every real item keeps the marker and the scene tag.
 func TestServeSplitsTheTwinByRequester(t *testing.T) {
 	ix := twinFixtureIndexer(t, twinFixtureEntries(), sampleFeed, Config{NyaaTorznabURL: "set"})
-	const filmTitle, ovaTitle = "Lelouch of the Resurrection (2019) 1080p [PMR]", "Code Geass OVA 1080p [PMR]"
+	const filmTitle, ovaTitle = "Lelouch of the Resurrection (2019) 1080p [PMR]", "Code Geass OVA S00E05 1080p [PMR]"
 	const proxiedTitle = "[Group] Some Anime S01 [1080p]"
 	tests := map[string]struct {
 		target string
@@ -546,7 +547,7 @@ func TestServeSpecialSearchKeepsSeriesApartByTheirWordBoundary(t *testing.T) {
 		if alID == 3000 {
 			series = "Kon"
 		}
-		return EntryInfo{Title: "The Movie", Kind: KindMovie, TvdbID: 79525, TwinEpisodes: []int{4}, TwinEntryEpisodes: 1, SeriesTitle: series}
+		return EntryInfo{Title: "The Movie", Kind: KindMovie, TvdbID: 79525, TwinEpisodes: []int{4}, TwinEntryEpisodes: 1, SeriesTitle: series, SeasonKnown: true}
 	}
 	ix := twinIndexer(t, entries, info, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, emptyUpstreamFeed)
@@ -652,16 +653,14 @@ func TestServeCatalogueTwinKeepsTheEpochAcrossSnapshots(t *testing.T) {
 // results cannot crowd the placed twin out of a special search, whether the
 // catalogue supplies it or the tracker returned it last. A proxied twin is
 // ordered by its own special, so Sonarr keeps a hash-only twin past another
-// catalogue twin whatever row its release has: none (a page URL over the
-// cap), or another holder's row gone (its key's twin vetoed, so its check was
-// skipped). A season-0 search sends one tracker query (at most maxItems).
+// catalogue twin when its release has no row (a page URL over the cap). A
+// season-0 search sends one tracker query (at most maxItems).
 func TestServeSpecialAnswerSurvivesTheItemCap(t *testing.T) {
 	series := seadex.Entry{AniListID: 4000, Torrents: []seadex.Torrent{{
 		Tracker: "Nyaa", URL: "https://nyaa.si/view/5555555", ReleaseGroup: "G",
 		Files: []seadex.File{{Length: 100, Name: "[G] Some Anime - 01 (1080p).mkv"}},
 	}}}
-	// The film's torrent listed by two more entries without its hash: 5000
-	// states no run, so the key's twin is vetoed, and 6000 the film's.
+	// The film's torrent listed by another entry without its hash.
 	sharer := func(alID int) seadex.Entry {
 		e := twinFixtureEntries()[0]
 		e.AniListID, e.Torrents[0].InfoHash = alID, ""
@@ -671,9 +670,7 @@ func TestServeSpecialAnswerSurvivesTheItemCap(t *testing.T) {
 		switch alID {
 		case series.AniListID:
 			return EntryInfo{Title: "Some Anime", TvdbID: 1}
-		case 5000:
-			return EntryInfo{Title: "Lelouch of the Resurrection", Year: 2019, Kind: KindMovie, TvdbID: 79525}
-		case 6000, 7000:
+		case 7000:
 			return twinFixtureInfo(21519)
 		}
 		return twinFixtureInfo(alID)
@@ -699,9 +696,6 @@ func TestServeSpecialAnswerSurvivesTheItemCap(t *testing.T) {
 		},
 		"a hash-only twin with no catalogue row": {
 			target: sonarr, entries: []seadex.Entry{uncatalogued, series, other}, tail: hashOnlyFilmItem, unrelated: maxItems - 1,
-		},
-		"a hash-only twin beside a vetoed key": {
-			target: sonarr, entries: []seadex.Entry{uncatalogued, series, sharer(5000), sharer(6000), other}, tail: hashOnlyFilmItem, unrelated: maxItems - 1,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

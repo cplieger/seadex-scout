@@ -1276,12 +1276,13 @@ func TestPackEvidenceOf(t *testing.T) {
 }
 
 // TestTitleAuditCorrectsAWholeSeasonOverOneEpisode pins the surgical
-// rewrite: a harvested title both lines read as one whole season,
-// over a file list naming one episode, gets that episode of the title's own
-// season, and every other byte survives, so the group, resolution and codec
-// text Sonarr reads for its quality and custom-format decisions stays. A
-// reading that is not plain on both lines, a resolved season that disagrees,
-// or an episode the census cannot name leaves the title as harvested.
+// rewrite: a harvested whole season both lines read, over a file list naming
+// one episode, gets that episode of the title's own season, every other byte
+// kept for Sonarr's quality and custom-format reads. A reading that is not
+// plain, a resolved season that disagrees, or an episode the census cannot
+// name corrects nothing, and the whole season over the one episode is
+// withheld (""). A title that reads no season, or files that prove no
+// episode, keep the title as harvested.
 func TestTitleAuditCorrectsAWholeSeasonOverOneEpisode(t *testing.T) {
 	tests := map[string]struct {
 		title, file, want string
@@ -1297,16 +1298,16 @@ func TestTitleAuditCorrectsAWholeSeasonOverOneEpisode(t *testing.T) {
 			want: "\u3010Grp\u3011 \u9032\u6483\u306e\u5de8\u4eba 1080p x265 S01E07 [FLAC]",
 		},
 		"special word no rule reads":             {title: "Show - S01 [OVA]", file: "Show - S01E07.mkv", want: "Show - S01E07 [OVA]"},
-		"a number another rule reads refuses":    {title: "Show S01 1080p 05", file: "Show - S01E05.mkv", want: "Show S01 1080p 05"},
+		"a number another rule reads refuses":    {title: "Show S01 1080p 05", file: "Show - S01E05.mkv"},
 		"a resolved season that agrees":          {title: "Show - S02 [1080p]", file: "Show - S01E07.mkv", resolved: 2, want: "Show - S02E07 [1080p]"},
-		"a resolved season that differs refuses": {title: "Show - S01 [1080p]", file: "Show - S01E07.mkv", resolved: 2, want: "Show - S01 [1080p]"},
+		"a resolved season that differs refuses": {title: "Show - S01 [1080p]", file: "Show - S01E07.mkv", resolved: 2},
 		"a file with no episode refuses":         {title: "Show - S01 [1080p]", file: "Show.mkv", want: "Show - S01 [1080p]"},
-		"an episode the census cannot name":      {title: "[Grp] Show [S1] [1080p]", file: "Show S01E0000.mkv", want: "[Grp] Show [S1] [1080p]"},
+		"an episode the census cannot name":      {title: "[Grp] Show [S1] [1080p]", file: "Show S01E0000.mkv"},
 		"a bare number file refuses":             {title: "Show - S01 [1080p]", file: "07.mkv", want: "Show - S01 [1080p]"},
 		"title without a season token refuses":   {title: "Show [1080p]", file: "Show - S01E07.mkv", want: "Show [1080p]"},
 		"partial season refuses":                 {title: "Show S01 Part 2 [1080p]", file: "Show - S01E07.mkv", want: "Show S01 Part 2 [1080p]"},
-		"season extras refuse":                   {title: "Show - S01 EXTRAS", file: "Show - S01E07.mkv", want: "Show - S01 EXTRAS"},
-		"a title one line does not read":         {title: "Show S01 1440p", file: "Show - S01E07.mkv", want: "Show S01 1440p"},
+		"season extras refuse":                   {title: "Show - S01 EXTRAS", file: "Show - S01E07.mkv"},
+		"a title one line does not read":         {title: "Show S01 1440p", file: "Show - S01E07.mkv"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -1316,8 +1317,8 @@ func TestTitleAuditCorrectsAWholeSeasonOverOneEpisode(t *testing.T) {
 			}
 			census := censusOver(map[string][]curatedRef{"k": {{entry: e, torrent: &e.Torrents[0]}}}, info)
 			audit := titleAudit{census: census, check: testCheck(t)}
-			if got, _ := audit.served("k", tt.title); got != tt.want {
-				t.Errorf("served(%q) over %q = %q, want %q", tt.title, tt.file, got, tt.want)
+			if got, judged := audit.served("k", tt.title); got != tt.want || judged != (tt.want != "") {
+				t.Errorf("served(%q) over %q = %q (judged %v), want %q", tt.title, tt.file, got, judged, tt.want)
 			}
 		})
 	}
@@ -1355,19 +1356,24 @@ func TestTitleAuditKeepsATitleOverOneNumberTwice(t *testing.T) {
 // one episode from several (two files under one folder's number), or whose
 // numbering restarts, vetoes every edit, even beside a holder that states one
 // episode or a pack; so does one cour-local number, which the ranges cannot
-// place.
+// place. Where a holder's files state one episode, the whole-season title is
+// withheld (""); beside a pack it is served as harvested.
 func TestTitleAuditEditsNothingOnInexactFiles(t *testing.T) {
 	const title = "Show - S01 (1080p) [G]"
-	for name, holders := range map[string][][]string{
-		"a restart beside one episode": {{"Disc 1/Show - 05 (1080p).mkv", "Disc 2/Show - 05 (1080p).mkv"}, {"Show - 07 (1080p).mkv"}},
-		"an extra numbered like an episode beside a pack": {
+	for name, tc := range map[string]struct {
+		holders [][]string
+		want    string
+	}{
+		"a restart beside one episode": {holders: [][]string{{"Disc 1/Show - 05 (1080p).mkv", "Disc 2/Show - 05 (1080p).mkv"}, {"Show - 07 (1080p).mkv"}}},
+		"an extra numbered like an episode beside a pack": {holders: [][]string{
 			{"Show - 01v2 (1080p).mkv", "Show - 02 (1080p).mkv", "OVA - 01 (1080p).mkv"}, {"Show - 03v2 (1080p).mkv", "Show - 04 (1080p).mkv"},
-		},
-		"a lone cour-local number": {{"Show S02E01-E12/Show - 01 (1080p).mkv"}},
-		"two files under one shared episode folder beside one episode": {
+		}, want: title},
+		"a lone cour-local number": {holders: [][]string{{"Show S02E01-E12/Show - 01 (1080p).mkv"}}},
+		"two files under one shared episode folder beside one episode": {holders: [][]string{
 			{"Show S01E05/A/video.mkv", "Show S01E05/B/video.mkv"}, {"Show - 07 (1080p).mkv"},
-		},
+		}},
 	} {
+		holders := tc.holders
 		t.Run(name, func(t *testing.T) {
 			refs := make([]curatedRef, 0, len(holders))
 			for i, files := range holders {
@@ -1381,8 +1387,8 @@ func TestTitleAuditEditsNothingOnInexactFiles(t *testing.T) {
 				return EntryInfo{TvdbID: routedTvdbID, Seasons: []SeasonRange{{Season: 1, First: 1, Last: 12}, {Season: 2, First: 13, Last: 24}}}
 			}
 			audit := titleAudit{census: censusOver(map[string][]curatedRef{"k": refs}, info), check: testCheck(t)}
-			if got, _ := audit.served("k", title); got != title {
-				t.Errorf("served = %q, want the title as harvested", got)
+			if got, judged := audit.served("k", title); got != tc.want || judged != (tc.want != "") {
+				t.Errorf("served = %q (judged %v), want %q", got, judged, tc.want)
 			}
 		})
 	}

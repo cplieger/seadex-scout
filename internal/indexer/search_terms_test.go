@@ -7,6 +7,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strconv"
@@ -374,8 +375,10 @@ func TestSearchServesTheFeedTitleForATokenlessTrackerTitle(t *testing.T) {
 // TestSearchChecksOnlyTheTitlesItServes: a search reads a tracker title only
 // for a result its reply keeps, once the page trim and the cap have decided,
 // and never one already equal to its swap title. Under a budget of one read,
-// the request line counts no skipped read for a result the reply drops, and
-// the read a title equal to its swap would take goes to the next result.
+// the request line counts no skipped read for a result the reply drops, the
+// read a title equal to its swap would take goes to the next result, and an
+// original the budget leaves unread is left out: it may carry a season-0
+// placement no decision authorized (searchResultTitle).
 func TestSearchChecksOnlyTheTitlesItServes(t *testing.T) {
 	// Each result lists the pack under a GUID of its own, the pack's page with
 	// a query, so no two results are one result to the dedupe.
@@ -418,11 +421,79 @@ func TestSearchChecksOnlyTheTitlesItServes(t *testing.T) {
 		if len(titles) > 0 {
 			first = titles[0]
 		}
-		if len(titles) != maxItems || first != searchPackSynth || !slices.Equal(skipped, []string{strconv.Itoa(maxItems - 1)}) {
-			t.Errorf("served %d results (first %q) with %v reads skipped, want %d (first %q) with [%d]: the result past the cap is not asked",
-				len(titles), first, skipped, maxItems, searchPackSynth, maxItems-1)
+		if len(titles) != 1 || first != searchPackSynth || !slices.Equal(skipped, []string{strconv.Itoa(maxItems - 1)}) {
+			t.Errorf("served %d results (first %q) with %v reads skipped, want the one read (%q) with [%d]: the result past the cap is not asked",
+				len(titles), first, skipped, searchPackSynth, maxItems-1)
 		}
 	})
+}
+
+// cancelAtEOF is a response body that cancels the caller's context once the
+// whole body is read: the caller leaves the moment the upstream answered.
+type cancelAtEOF struct {
+	io.Reader
+	cancel context.CancelFunc
+}
+
+func (b *cancelAtEOF) Read(p []byte) (int, error) {
+	n, err := b.Reader.Read(p)
+	if err == io.EOF {
+		b.cancel()
+	}
+	return n, err
+}
+
+func (*cancelAtEOF) Close() error { return nil }
+
+// TestACancelledCallerHoldsNoReadPastTheReadBudget: a caller that leaves
+// during the upstream leg ends the search with no read made. Once the
+// upstream answered, the reply's reads run under the read budget alone
+// (replyCheck): under the caller's done context they stop at the budget's
+// count, none cut by the caller, and with no time for a reader call none is
+// made; each original left unread is left out.
+func TestACancelledCallerHoldsNoReadPastTheReadBudget(t *testing.T) {
+	const n = 6
+	page := make([]packResult, n)
+	results := make([]searchResult, n)
+	for i := range n {
+		title, guid := fmt.Sprintf("[G%d] Michiko and Hatchin [1080p]", i), fmt.Sprintf("%s?r=%d", searchPackURL, i)
+		page[i] = packResult{title, guid, "http://prowlarr.test/download/1100100.torrent"}
+		results[i] = searchResult{Title: title, GUID: guid, agreed: searchPackSynth, original: true}
+	}
+	t.Run("the caller leaves during the upstream leg", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		ix := memIndexer(searchPackFeed(t), nil, func(*http.Request) (*http.Response, error) {
+			rec := httptest.NewRecorder()
+			writePackPage(rec, page...)
+			resp := rec.Result()
+			resp.Body = &cancelAtEOF{Reader: rec.Body, cancel: cancel}
+			return resp, nil
+		})
+		ix.searchReads = testReads
+		items, stats, _ := ix.search(ctx, mustQuery(t, "t=search&q=Michiko+and+Hatchin&cat=5070"), upstreamNyaa, requesterTV, true)
+		if ctx.Err() == nil || len(items) != 0 || stats.upstream != 0 || stats.readsSkipped+stats.readsInterrupted != 0 {
+			t.Errorf("after the caller left during the upstream leg (%v): %d served from %d upstream results, %d reads skipped, %d cut, want nothing read",
+				ctx.Err(), len(items), stats.upstream, stats.readsSkipped, stats.readsInterrupted)
+		}
+	})
+	done, cancel := context.WithCancel(t.Context())
+	cancel()
+	for name, tc := range map[string]struct {
+		budget                 readBudget
+		served, reads, skipped int
+	}{
+		"two reads":    {budget: readBudget{reads: 2, within: time.Hour}, served: 2, reads: 2, skipped: n - 2},
+		"no read time": {budget: readBudget{reads: 1 << 30}, skipped: n},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := replyCheck(done, tc.budget)
+			if items := servedResults(c, results, requesterTV); len(items) != tc.served || c.reads != tc.reads || c.skipped != tc.skipped || c.interrupted != 0 {
+				t.Errorf("under the caller's done context: %d served after %d reads, %d skipped, %d cut, want %d after %d, %d skipped, none cut",
+					len(items), c.reads, c.skipped, c.interrupted, tc.served, tc.reads, tc.skipped)
+			}
+		})
+	}
 }
 
 // TestSwapTitleIsBounded: a synthesized title over the persisted field cap
@@ -465,5 +536,20 @@ func TestPartialPackInsideOneMappedSeasonReadsAsTheSeason(t *testing.T) {
 				t.Errorf("season search = %q, want [%q]", got, want)
 			}
 		})
+	}
+}
+
+// TestTheSearchReadCountNeverDecides: the search read budget's count covers
+// every item a reply can serve, so with time to read, every curated original
+// within the item cap is read and served.
+func TestTheSearchReadCountNeverDecides(t *testing.T) {
+	results := make([]searchResult, 300)
+	for i := range results {
+		results[i] = searchResult{Title: fmt.Sprintf("Show S01E%03d 1080p [G]", i+1), original: true}
+	}
+	c := newTitleCheck(t.Context(), readBudget{reads: searchReadBudget.reads, within: time.Hour})
+	if got := servedResults(c, results, requesterTV); len(got) != len(results) || searchReadBudget.reads < maxItems {
+		t.Errorf("served %d of %d originals (%d skipped) under a count of %d, want all, under a count of at least maxItems (%d)",
+			len(got), len(results), c.skipped, searchReadBudget.reads, maxItems)
 	}
 }

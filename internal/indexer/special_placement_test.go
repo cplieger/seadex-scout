@@ -110,7 +110,7 @@ func TestDerivedSpecialTitleWritesTheMappedRun(t *testing.T) {
 }
 
 // TestSpecialRSSTitleNeedsTheHoldersAgreement: a release a special holds is
-// placed only when every holder agrees on its run (specialDecision); one two
+// placed only when every holder agrees on its run (s0Decision); one two
 // specials hold on different runs, or a special and a season hold, gets the
 // show title alone on every holder's title, never one holder's placement.
 func TestSpecialRSSTitleNeedsTheHoldersAgreement(t *testing.T) {
@@ -139,9 +139,10 @@ func TestSpecialRSSTitleNeedsTheHoldersAgreement(t *testing.T) {
 				tc.tor = tor
 			}
 			cur, info := specialHolders(tc.tor, tc.holders...)
-			specials, _, agreed := specialDecision(cur["k"], info)
-			if !specials || agreed != tc.agreed {
-				t.Fatalf("specialDecision = (specials %v, agreed %v), want (true, %v)", specials, agreed, tc.agreed)
+			d := decideSeasonZero(cur["k"], false, info)
+			agreed := d.agreed
+			if !d.specials || agreed != tc.agreed {
+				t.Fatalf("decideSeasonZero = (specials %v, agreed %v), want (true, %v)", d.specials, agreed, tc.agreed)
 			}
 			for i := range tc.holders {
 				cands := rssCandidates(&tc.tor, &tc.holders[i], agreed)
@@ -216,25 +217,21 @@ func servedOver(t *testing.T, cur map[string][]curatedRef, info EntryInfoFunc, o
 	return items[0].Title
 }
 
-// TestHarvestedSpecialsTitleOutsideSpecialsTakesTheFilesOwnEpisode: over a
-// release held by one series with no resolved season, a whole-specials
-// title over one file is corrected to the file's own S00 episode or range;
-// over a file with an absolute number, which counts the entry's episodes,
-// it is not served and the item keeps its own title.
-func TestHarvestedSpecialsTitleOutsideSpecialsTakesTheFilesOwnEpisode(t *testing.T) {
+// TestHarvestedSpecialsTitleOutsideSpecialsIsWithheld: over a release held
+// by one series with no resolved season, no season-0 decision agrees on a
+// run, so a whole-specials title over one file is neither served nor
+// corrected, whatever the file's own number: the item keeps its own title.
+func TestHarvestedSpecialsTitleOutsideSpecialsIsWithheld(t *testing.T) {
 	unresolved := EntryInfo{Title: "Show", Kind: KindSeries, TvdbID: routedTvdbID}
-	tests := map[string]struct {
-		file, want string
-	}{
-		"the file's own S00 episode": {file: "Show S00E05 (1080p) [G].mkv", want: "Show S00E05 [1080p]"},
-		"the file's own S00 range":   {file: "Show S00E05-E06 (1080p) [G].mkv", want: "Show S00E05-E06 [1080p]"},
-		"an absolute number":         {file: "Show - 05 (1080p) [G].mkv", want: "Show 1080p [G]"},
-	}
-	for name, tc := range tests {
+	for name, file := range map[string]string{
+		"the file's own S00 episode": "Show S00E05 (1080p) [G].mkv",
+		"the file's own S00 range":   "Show S00E05-E06 (1080p) [G].mkv",
+		"an absolute number":         "Show - 05 (1080p) [G].mkv",
+	} {
 		t.Run(name, func(t *testing.T) {
-			cur, info := specialHolders(filesTorrent(tc.file), unresolved)
-			if got := servedOver(t, cur, info, "Show 1080p [G]", "Show S00 [1080p]"); got != tc.want {
-				t.Errorf("served title over %q = %q, want %q", "Show S00 [1080p]", got, tc.want)
+			cur, info := specialHolders(filesTorrent(file), unresolved)
+			if got := servedOver(t, cur, info, "Show 1080p [G]", "Show S00 [1080p]"); got != "Show 1080p [G]" {
+				t.Errorf("served title over %q = %q, want the item's own title", "Show S00 [1080p]", got)
 			}
 		})
 	}

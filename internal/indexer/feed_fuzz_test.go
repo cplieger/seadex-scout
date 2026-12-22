@@ -145,9 +145,10 @@ func FuzzSynthesizeTitle_titledAndTrimmed(f *testing.F) {
 // serves over arbitrary tracker-supplied titles and one-file censuses: a title
 // is served as harvested, or edited only in its season token, into the one
 // episode the file names, of the title's own season, reading as exactly that
-// episode on both lines, or not served when a line reads it as the whole S00
-// over one episode. The payload carries no revision, so no other edit
-// applies. The domain is the TRIMMED title production supplies.
+// episode on both lines, or not served when its read did not finish, when it
+// places season 0 (no decision authorizes it here), or when a line reads it as
+// a whole season over one episode. The payload carries no revision, so no
+// other edit applies. The domain is the TRIMMED title production supplies.
 func FuzzTitleAuditServed_editsOnlyToTheCensusEpisode(f *testing.F) {
 	f.Add("Show - S01 [1080p][x265]-GRP", "Show - S01E07.mkv")
 	f.Add("Show Season 2", "Show - 07.mkv")
@@ -159,6 +160,8 @@ func FuzzTitleAuditServed_editsOnlyToTheCensusEpisode(f *testing.F) {
 	f.Add("Show S01 1080p 05", "Show - S01E05.mkv")
 	f.Add("[0]0X00 (S0", "Show - S01E07.mkv")
 	f.Add("[000] Ax00 [S1]A1010\x80]", "Show S0E0000.mkv")
+	f.Add("Show S00E05 [1080p]", "Show - S00E05.mkv")
+	f.Add("Show S00 [1080p]", "Show S00E05 (1080p).mkv")
 	f.Add("", "")
 	f.Fuzz(func(t *testing.T, rawTitle, file string) {
 		title := strings.TrimSpace(rawTitle)
@@ -175,10 +178,15 @@ func FuzzTitleAuditServed_editsOnlyToTheCensusEpisode(f *testing.F) {
 		// audit or in a read below: the case ends there.
 		cut := func() bool { return check.skipped+check.interrupted > 0 }
 		if !judged {
-			if r := check.read(title); !cut() && (!r.readsSpecialsSeason() || h.Grade != packEvidenceSingle) {
-				t.Fatalf("served(%q) is withheld, but no line reads it as the whole S00 over one episode", title)
+			if r := check.read(title); !cut() && r.outcome == titleOK && !r.placesSeasonZero() && (!r.readsSeason() || h.Grade != packEvidenceSingle) {
+				t.Fatalf("served(%q) is withheld, but its read finished, places no season 0, and no line reads it as a whole season over one episode", title)
 			}
 			return
+		}
+		// No decision authorizes season 0 over this census: nothing served
+		// places it.
+		if r := check.read(got); !cut() && r.placesSeasonZero() {
+			t.Fatalf("served(%q) = %q, which places season 0", title, got)
 		}
 		if got == title {
 			return

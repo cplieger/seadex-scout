@@ -105,7 +105,7 @@ func TestSynthesizeTitleCarriesPayloadRevision(t *testing.T) {
 
 func TestTwinTitleCarriesPayloadRevision(t *testing.T) {
 	tor := seadex.Torrent{ReleaseGroup: "Grp", Files: []seadex.File{{Name: "[Grp] Show Movie 01v2 [BD 1080p].mkv", Length: 1 << 30}}}
-	info := EntryInfo{TvdbID: routedTvdbID, Title: "Show Movie", SeriesTitle: "Show", TwinEpisodes: []int{3}, TwinEntryEpisodes: 1}
+	info := EntryInfo{TvdbID: routedTvdbID, Title: "Show Movie", SeriesTitle: "Show", TwinEpisodes: []int{3}, TwinEntryEpisodes: 1, SeasonKnown: true}
 	if got, want := twinTitle(testCheck(t), &tor, &info), "Show S00E03 [v2] 1080p BluRay [Grp]"; got != want {
 		t.Errorf("twinTitle(v2 film) = %q, want %q", got, want)
 	}
@@ -141,7 +141,7 @@ func TestTitleAuditRevisesAfterThePlacementToken(t *testing.T) {
 		{"token would end the title", "Show S01", pack(v2), "Show S01"},
 		{"original payload", "Show S01 [Blu-ray]", pack(release.Revision{Version: 1, Marker: release.RevisionNone}), "Show S01 [Blu-ray]"},
 		{"unknown payload", "Show S01 [Blu-ray]", pack(release.Revision{}), "Show S01 [Blu-ray]"},
-		{"over the persisted cap", long, pack(v2), long},
+		{"over the persisted cap, which no read proves", long, pack(v2), ""},
 	}
 	for _, tc := range tests {
 		audit := titleAudit{census: map[string]packCensus{"k": factsCensus(tc.files)}, check: testCheck(t)}

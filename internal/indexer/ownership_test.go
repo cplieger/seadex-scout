@@ -11,14 +11,17 @@ import (
 	"time"
 
 	"github.com/cplieger/seadex-scout/internal/seadex"
+	"github.com/cplieger/seadex-scout/internal/tagfilter"
 	"pgregory.net/rapid"
 )
 
 // ownershipOf is a cold ownership: a pass with an empty memo.
 func ownershipOf(c *titleCheck, entries []seadex.Entry, infoFor EntryInfoFunc) map[string][]ownedRelease {
-	var m ownershipMemo
-	return m.ownership(c, entries, infoFor)
+	return (&ownershipMemo{}).ownership(c, evOf(entries), infoFor)
 }
+
+// evOf is a pass's evidence over entries, with no tag filter.
+func evOf(entries []seadex.Entry) *passEvidence { return newEvidence(entries, tagfilter.New(nil)) }
 
 // noCalls is a read budget that admits no reader call, a show key's
 // included (noReads admits those).
@@ -31,7 +34,9 @@ func atPage(tor seadex.Torrent, id int, hash string) seadex.Torrent {
 }
 
 // memoCatalogue is three entries whose records each need one read and share
-// no identity: a twin (entry 1), a swap (entry 2), and two swaps (entry 3).
+// no identity: a film's twin on the specials season (entry 1, its release's
+// season-0 decision's one check, kept in the memo's specials), a swap
+// (entry 2), and two swaps (entry 3).
 func memoCatalogue() ([]seadex.Entry, EntryInfoFunc) {
 	entries := []seadex.Entry{
 		{AniListID: 1, Torrents: []seadex.Torrent{twinTorrent()}},
@@ -40,7 +45,7 @@ func memoCatalogue() ([]seadex.Entry, EntryInfoFunc) {
 	}
 	return entries, func(alID int) EntryInfo {
 		if alID == 1 {
-			return twinInfo(alID)
+			return twinFilmInfo(alID)
 		}
 		return deferralInfo(alID)
 	}
@@ -84,7 +89,7 @@ func TestOwnershipMemoMatchesAColdPass(t *testing.T) {
 				entries = append(entries, e)
 			}
 			infoFor := func(alID int) EntryInfo { return info[alID] }
-			got, want := m.ownership(testCheck(t), entries, infoFor), ownershipOf(testCheck(t), entries, infoFor)
+			got, want := m.ownership(testCheck(t), evOf(entries), infoFor), ownershipOf(testCheck(t), entries, infoFor)
 			if !maps.EqualFunc(got, want, slices.Equal) {
 				rt.Fatalf("pass %d: memoized records %+v, want the cold pass's %+v", pass+1, got, want)
 			}
@@ -119,12 +124,12 @@ func TestOwnershipMemoReadsOnlyWhatChanged(t *testing.T) {
 	entries, info := memoCatalogue()
 	var m ownershipMemo
 	cold := testCheck(t)
-	first := m.ownership(cold, entries, info)
+	first := m.ownership(cold, evOf(entries), info)
 	if cold.reads != 4 {
 		t.Fatalf("a cold pass made %d reads, want 4, one per record", cold.reads)
 	}
 	warm := newTitleCheck(t.Context(), noCalls)
-	if got := m.ownership(warm, entries, info); !maps.EqualFunc(got, first, slices.Equal) || warm.reads+warm.skipped != 0 || warm.spent != 0 {
+	if got := m.ownership(warm, evOf(entries), info); !maps.EqualFunc(got, first, slices.Equal) || warm.reads+warm.skipped != 0 || warm.spent != 0 {
 		t.Errorf("an unchanged pass gave %+v after %d reads asked, %v spent, want %+v after none", got, warm.reads+warm.skipped, warm.spent, first)
 	}
 
@@ -141,7 +146,7 @@ func TestOwnershipMemoReadsOnlyWhatChanged(t *testing.T) {
 	touched := testCheck(t)
 	ownershipOf(touched, changed[:2], changedInfo)
 	c := testCheck(t)
-	got := m.ownership(c, changed, changedInfo)
+	got := m.ownership(c, evOf(changed), changedInfo)
 	if want := ownershipOf(testCheck(t), changed, changedInfo); !maps.EqualFunc(got, want, slices.Equal) {
 		t.Errorf("after the changes the memo gave %+v, want the cold records %+v", got, want)
 	}
@@ -162,16 +167,16 @@ func TestOwnershipMemoKeepsNoDeferral(t *testing.T) {
 	var m ownershipMemo
 	for pass := 1; pass <= 2; pass++ {
 		c := newTitleCheck(t.Context(), noCalls)
-		got := m.ownership(c, entries, info)
+		got := m.ownership(c, evOf(entries), info)
 		if r := got[ownerKey(1)]; len(r) != 1 || !r[0].TwinUndecided || c.skipped != 4 {
 			t.Fatalf("pass %d under no reads: entry 1 %+v, %d skipped, want an undecided twin and all 4 checks asked", pass, r, c.skipped)
 		}
 	}
-	if got := m.ownership(testCheck(t), entries, info); !maps.EqualFunc(got, want, slices.Equal) {
+	if got := m.ownership(testCheck(t), evOf(entries), info); !maps.EqualFunc(got, want, slices.Equal) {
 		t.Fatalf("a pass whose reads finish gave %+v, want %+v", got, want)
 	}
 	c := newTitleCheck(t.Context(), noCalls)
-	if got := m.ownership(c, entries, info); !maps.EqualFunc(got, want, slices.Equal) || c.skipped != 0 {
+	if got := m.ownership(c, evOf(entries), info); !maps.EqualFunc(got, want, slices.Equal) || c.skipped != 0 {
 		t.Errorf("the pass after gave %+v with %d skipped, want %+v with none", got, c.skipped, want)
 	}
 }
@@ -185,8 +190,8 @@ func TestOwnershipMemoMovesDeferredWorkForward(t *testing.T) {
 	var m ownershipMemo
 	for pass := 1; pass <= 5; pass++ {
 		c := newTitleCheck(t.Context(), oneRead)
-		got := m.ownership(c, entries, info)
-		done := 0
+		got := m.ownership(c, evOf(entries), info)
+		done := len(m.specials)
 		for _, l := range m.listings {
 			for _, k := range []listingCheck{l.twin, l.swap} {
 				if k.done {
@@ -208,27 +213,27 @@ func TestOwnershipMemoMovesDeferredWorkForward(t *testing.T) {
 func TestOwnershipMemoForgetsWhatLeft(t *testing.T) {
 	entries, info := memoCatalogue()
 	var m ownershipMemo
-	m.ownership(testCheck(t), entries, info)
-	m.ownership(testCheck(t), entries[:1], info)
+	m.ownership(testCheck(t), evOf(entries), info)
+	m.ownership(testCheck(t), evOf(entries[:1]), info)
 	if len(m.listings) != 1 {
 		t.Fatalf("after entry 1 alone the memo keeps %d listings, want 1", len(m.listings))
 	}
 	c := newTitleCheck(t.Context(), noCalls)
-	got := m.ownership(c, entries, info)
+	got := m.ownership(c, evOf(entries), info)
 	if rs := got[ownerKey(2)]; len(rs) != 1 || rs[0].Title != "" || c.skipped != 3 {
 		t.Errorf("entry 2 back under no reads: %+v, %d skipped, want no swap title and the 3 returning checks asked", rs, c.skipped)
 	}
 }
 
-// TestOwnershipMemoChecksWhatAVetoNoLongerSettles: a check every signal's
+// TestOwnershipMemoChecksWhatAVetoNoLongerSettles: a check its identity's
 // veto settled is never made, so the memo keeps it unchecked; once the
-// vetoing holder leaves, the next pass builds the unchanged listing's
-// candidate and makes the check.
+// vetoing holder leaves, the next pass decides the release again and makes
+// the check.
 func TestOwnershipMemoChecksWhatAVetoNoLongerSettles(t *testing.T) {
 	shared := twinTorrent()
 	entries := []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{shared}}, {AniListID: 2, Torrents: []seadex.Torrent{shared}}}
 	info := func(alID int) EntryInfo {
-		in := twinInfo(alID)
+		in := twinFilmInfo(alID)
 		if alID == 2 {
 			in.TwinEpisodes = nil
 		}
@@ -236,11 +241,11 @@ func TestOwnershipMemoChecksWhatAVetoNoLongerSettles(t *testing.T) {
 	}
 	var m ownershipMemo
 	c := testCheck(t)
-	if rs := m.ownership(c, entries, info)[ownerKey(1)]; len(rs) != 1 || rs[0].SonarrTitle != "" || c.reads != 0 {
+	if rs := m.ownership(c, evOf(entries), info)[ownerKey(1)]; len(rs) != 1 || rs[0].SonarrTitle != "" || c.reads != 0 {
 		t.Fatalf("under the veto entry 1 gave %+v after %d reads, want no twin after none", rs, c.reads)
 	}
 	c = testCheck(t)
-	got := m.ownership(c, entries[:1], info)
+	got := m.ownership(c, evOf(entries[:1]), info)
 	want := ownershipOf(testCheck(t), entries[:1], info)
 	if !maps.EqualFunc(got, want, slices.Equal) || got[ownerKey(1)][0].SonarrTitle != "Code Geass S00E04 1080p [G]" || c.reads != 1 {
 		t.Errorf("with the veto gone entry 1 gave %+v after %d reads, want %+v after one", got, c.reads, want)
@@ -323,12 +328,12 @@ func TestOwnershipChecksAListingOncePerPass(t *testing.T) {
 	entries := []seadex.Entry{{AniListID: 2, Torrents: []seadex.Torrent{tor, tor}}}
 	var m ownershipMemo
 	c := newTitleCheck(t.Context(), oneRead)
-	got := m.ownership(c, entries, deferralInfo)
+	got := m.ownership(c, evOf(entries), deferralInfo)
 	if rs := got[ownerKey(2)]; len(rs) != 2 || rs[0].Title != swap || rs[1].Title != swap || c.reads != 1 || c.skipped != 0 {
 		t.Fatalf("one listing held twice under one read gave %+v after %d reads, %d skipped, want both records swapped to %q after one read, none skipped", rs, c.reads, c.skipped, swap)
 	}
 	c = newTitleCheck(t.Context(), noCalls)
-	if again := m.ownership(c, entries, deferralInfo); !maps.EqualFunc(again, got, slices.Equal) || c.reads+c.skipped != 0 {
+	if again := m.ownership(c, evOf(entries), deferralInfo); !maps.EqualFunc(again, got, slices.Equal) || c.reads+c.skipped != 0 {
 		t.Errorf("the next pass with no call gave %+v after %d calls asked, want %+v after none", again, c.reads+c.skipped, got)
 	}
 }
@@ -339,11 +344,11 @@ func TestOwnershipChecksAListingOncePerPass(t *testing.T) {
 func TestOwnershipMemoReadsAListingWhoseFilesChanged(t *testing.T) {
 	tor := atPage(deferralTorrent(), 21, "")
 	var m ownershipMemo
-	m.ownership(testCheck(t), []seadex.Entry{{AniListID: 2, Torrents: []seadex.Torrent{tor}}}, deferralInfo)
+	m.ownership(testCheck(t), evOf([]seadex.Entry{{AniListID: 2, Torrents: []seadex.Torrent{tor}}}), deferralInfo)
 	tor.Files = []seadex.File{{Length: 1 << 30, Name: "Show - S01E02 (1080p) [G].mkv"}}
 	changed := []seadex.Entry{{AniListID: 2, Torrents: []seadex.Torrent{tor}}}
 	c := testCheck(t)
-	got := m.ownership(c, changed, deferralInfo)
+	got := m.ownership(c, evOf(changed), deferralInfo)
 	want := ownershipOf(testCheck(t), changed, deferralInfo)
 	if rs := got[ownerKey(2)]; !maps.EqualFunc(got, want, slices.Equal) || len(rs) != 1 || rs[0].Title != "Show S01E02 1080p [G]" || c.reads != 1 {
 		t.Errorf("after the files changed the memo gave %+v after %d reads, want the cold %+v, swapped to episode 2, after one read", got, c.reads, want)

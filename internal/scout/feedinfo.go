@@ -71,16 +71,17 @@ func nonAiredOrderSet(tvdbIDs []int) map[int]bool {
 
 // applyRecordFacts sets rec's routing facts on info and returns the library
 // copy whose title the original item carries: the Radarr film for an entry
-// with a Radarr route, else the Sonarr series.
+// with a Radarr route, else the Sonarr series. The resolved season is the
+// Sonarr scope of rec's TVDB route, a film's too: a film on the specials
+// season makes its release a special for every holder (the indexer's
+// season-0 decision), while its own titles never carry a season.
 func applyRecordFacts(idx *mapping.Index, rec *mapping.Record, li *match.LibIndex, nonAired map[int]bool, info *indexer.EntryInfo) *library.Item {
 	film := rec.RadarrRoute()
 	info.Kind = recordKind(rec)
 	info.TvdbID = rec.TvdbID
 	info.NonAiredOrder = rec.TvdbID > 0 && nonAired[rec.TvdbID]
 	if !info.NonAiredOrder {
-		if !film {
-			info.Season, info.SeasonKnown = resolvedSeason(rec)
-		}
+		info.Season, info.SeasonKnown = resolvedSeason(rec)
 		applyEpisodeFacts(idx, rec, film, li, info)
 	}
 	if film {
@@ -142,7 +143,7 @@ func applyEpisodeFacts(idx *mapping.Index, rec *mapping.Record, film bool, li *m
 // applyMemoTyping types an entry the mapping routes nothing for from the
 // persisted AniList memo's format: a stale MOVIE goes to Movies/2000, which
 // Radarr reads, and any other format to the series categories. Without a
-// route there is no placement, so it pins no season.
+// route there is no Sonarr scope, so a film typed here pins no season.
 func applyMemoTyping(memo match.Memo, alID int, info *indexer.EntryInfo) {
 	format, hasFormat := memo.StaleFormat(alID)
 	if !hasFormat || strings.TrimSpace(format) == "" {
@@ -150,7 +151,6 @@ func applyMemoTyping(memo match.Memo, alID int, info *indexer.EntryInfo) {
 	}
 	info.Kind = indexer.KindSeries
 	if mediatype.IsMovie(mediatype.Normalize(format)) {
-		// No consumer may see KindMovie with a season.
 		info.Kind = indexer.KindMovie
 		info.Season, info.SeasonKnown = 0, false
 	}
@@ -159,7 +159,8 @@ func applyMemoTyping(memo match.Memo, alID int, info *indexer.EntryInfo) {
 // resolvedSeason resolves the season a mapping record pins, once, for the feed:
 // its positive TVDB season, or the specials bucket for a MAPPED season zero.
 // The rule itself is align.RecordSeason, so the feed and the comparison scope
-// cannot drift; the caller withholds it from a film.
+// cannot drift. It is the Sonarr scope of the record's TVDB route, set for a
+// film too (applyRecordFacts).
 func resolvedSeason(rec *mapping.Record) (season int, known bool) {
 	kind, season := align.RecordSeason(rec)
 	return season, kind != align.ScopeWholeSeries
