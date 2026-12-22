@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"runtime/debug"
 	"time"
 
 	"github.com/cplieger/animap/mapread"
@@ -115,7 +116,7 @@ func buildCore(ctx context.Context, cfg *config.Config, readOnlyState bool) (sco
 		}),
 		mapping: mapping.NewLoader(mappingHTTP, mapread.Source{Repo: mapping.DefaultRepo},
 			mapping.WithOverridesPath(config.DefaultMappingOverrides),
-			mapping.WithRefresh(mapping.DefaultRefresh), mapping.WithLogger(log)),
+			mapping.WithRefresh(mapping.DefaultRefresh), mapping.WithLogger(log), mapping.WithBuild(buildName())),
 		seadex: seadexapi.NewClient(seadexHTTP, seadex.DefaultBaseURL,
 			seadexapi.WithPageDelay(seadexapi.DefaultPageDelay), seadexapi.WithLogger(log)),
 		matcher: match.New(match.Config{AniList: anilistClient, Logger: log, ExcludeSpecials: cfg.ExcludeSpecials}),
@@ -384,4 +385,20 @@ func radarrClient(r *radarr.Client) arrwalk.RadarrClient {
 		return nil
 	}
 	return r
+}
+
+// buildVersion is the release tag the image build stamps with -X; an image
+// built outside the release workflow carries the Dockerfile's "dev".
+var buildVersion string
+
+// buildName names this build for the mapping loader's refusals: the stamped
+// tag, else the module version Go records, "" when it records none.
+func buildName() string {
+	if buildVersion != "" {
+		return buildVersion
+	}
+	if bi, ok := debug.ReadBuildInfo(); ok {
+		return bi.Main.Version
+	}
+	return ""
 }

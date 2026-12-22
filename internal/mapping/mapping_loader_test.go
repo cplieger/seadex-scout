@@ -61,10 +61,10 @@ func TestLoader_refreshCache_downloadsANewTag(t *testing.T) {
 	if len(next.Records) != 1 || next.Records[0].AniListID != 42 || next.Records[0].SeasonTvdb != 1 {
 		t.Errorf("refresh records = %+v, want one record id 42 on season 1", next.Records)
 	}
-	if next.Tag != testTag || next.RefusedTag != "" || next.RejectedRefreshes != 0 {
-		t.Errorf("refresh tag %q, refused %q, streak %d, want %q, none, 0", next.Tag, next.RefusedTag, next.RejectedRefreshes, testTag)
+	if next.Tag != testTag || refusedTag(next) != "" || next.RejectedRefreshes != 0 {
+		t.Errorf("refresh tag %q, refused %q, streak %d, want %q, none, 0", next.Tag, refusedTag(next), next.RejectedRefreshes, testTag)
 	}
-	want := []string{"/" + DefaultRepo + "/releases/latest", assetPath(testTag, ".sha256"), assetPath(testTag, "")}
+	want := []string{"/" + DefaultRepo + "/releases/latest", recordPath(testTag), assetPath(testTag, ".sha256"), assetPath(testTag, "")}
 	if got := rel.paths(); !slices.Equal(got, want) {
 		t.Errorf("requests = %v, want %v", got, want)
 	}
@@ -99,8 +99,8 @@ func TestLoader_refreshCache_sendsTheUserAgent(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(agents) != 3 || slices.ContainsFunc(agents, func(a string) bool { return a != appinfo.UserAgent }) {
-		t.Errorf("User-Agents = %q, want %q on all three requests", agents, appinfo.UserAgent)
+	if len(agents) != 4 || slices.ContainsFunc(agents, func(a string) bool { return a != appinfo.UserAgent }) {
+		t.Errorf("User-Agents = %q, want %q on all four requests", agents, appinfo.UserAgent)
 	}
 }
 
@@ -169,8 +169,9 @@ func TestLoader_Load_factsTravelWithTheirRecords(t *testing.T) {
 func TestLoader_refreshCache_unchangedTagSkipsTheDownload(t *testing.T) {
 	rel := newRelease(t, testTag, entriesBody(t, seriesEntries(1)...))
 	prev := staleCache(testTag)
-	prev.RejectedRefreshes, prev.RefusedTag = 3, "v2026.10.01"
-	next, err := rel.loader(WithRefresh(time.Hour)).refreshCache(t.Context(), prev)
+	l := rel.loader(WithRefresh(time.Hour))
+	prev.RejectedRefreshes, prev.Refused = 3, refusedBy(l, "v2026.10.01")
+	next, err := l.refreshCache(t.Context(), prev)
 	if err != nil {
 		t.Fatalf("refreshCache error: %v", err)
 	}
@@ -180,8 +181,8 @@ func TestLoader_refreshCache_unchangedTagSkipsTheDownload(t *testing.T) {
 	if len(next.Records) != 1 || !next.FetchedAt.After(prev.FetchedAt) {
 		t.Errorf("kept cache = %+v, want the cached record with a bumped FetchedAt", next)
 	}
-	if next.RejectedRefreshes != 0 || next.RefusedTag != "" || next.Tag != testTag {
-		t.Errorf("streak %d, refused %q, tag %q, want 0, none, %q", next.RejectedRefreshes, next.RefusedTag, next.Tag, testTag)
+	if next.RejectedRefreshes != 0 || refusedTag(next) != "" || next.Tag != testTag {
+		t.Errorf("streak %d, refused %q, tag %q, want 0, none, %q", next.RejectedRefreshes, refusedTag(next), next.Tag, testTag)
 	}
 }
 
@@ -198,8 +199,9 @@ func TestLoader_refreshCache_unchangedTagOnAnUnusableCacheDownloads(t *testing.T
 	} {
 		t.Run(name, func(t *testing.T) {
 			rel := newRelease(t, testTag, entriesBody(t, entry{AniList: 42, Type: "tv", TVDB: 100, Lands: targets(at(1, 1))}))
-			prev := &Cache{FetchedAt: time.Now(), Tag: testTag, RefusedTag: testTag, Records: records}
-			next, idx, err := rel.loader(WithRefresh(time.Hour)).Load(t.Context(), prev)
+			l := rel.loader(WithRefresh(time.Hour))
+			prev := &Cache{FetchedAt: time.Now(), Tag: testTag, Refused: refusedBy(l, testTag), Records: records}
+			next, idx, err := l.Load(t.Context(), prev)
 			if err != nil {
 				t.Fatalf("Load error: %v", err)
 			}

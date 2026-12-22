@@ -2,9 +2,6 @@ package mapping
 
 import (
 	"bytes"
-	"cmp"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -15,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/animap/mapread"
+	"github.com/cplieger/seadex-scout/internal/mapping/maptest"
 )
 
 func discardLogger() *slog.Logger {
@@ -40,20 +38,9 @@ func regular(start, end int, ts *[]mapread.Target) mapread.Run {
 	return mapread.Run{Kind: mapread.Regular, Start: start, End: end, TVDB: ts}
 }
 
-// document wraps anime and entries in a valid version 2 document, each
-// table sorted as the format requires.
+// document is maptest.Document: a valid version 2 document.
 func document(anime []mapread.Anime, entries []mapread.Entry) *mapread.Document {
-	anime, entries = append([]mapread.Anime{}, anime...), append([]mapread.Entry{}, entries...)
-	slices.SortFunc(anime, func(a, b mapread.Anime) int { return cmp.Compare(a.AniDBID, b.AniDBID) })
-	slices.SortFunc(entries, func(a, b mapread.Entry) int { return cmp.Compare(a.AniListID, b.AniListID) })
-	return &mapread.Document{
-		Version:     mapread.Version,
-		GeneratedAt: "2026-10-17T00:00:00Z",
-		Sources:     mapread.Sources{Mapping: mapread.MappingSource{Revision: "r"}, AniDB: mapread.AniDBSource{TitlesDump: "2026-10-17"}},
-		Attribution: mapread.Attribution{License: "ODbL-1.0", LicenseURL: "u", ContentsLicense: "DbCL-1.0", ContentsLicenseURL: "u", Notice: "n"},
-		Anime:       anime,
-		Entries:     entries,
-	}
+	return maptest.Document(anime, entries)
 }
 
 func earlierShape(t testing.TB, body []byte) []byte {
@@ -71,11 +58,7 @@ func earlierShape(t testing.TB, body []byte) []byte {
 
 func encode(t testing.TB, doc *mapread.Document) []byte {
 	t.Helper()
-	b, err := mapread.Encode(doc)
-	if err != nil {
-		t.Fatalf("mapread.Encode: %v", err)
-	}
-	return b
+	return maptest.Encode(t, doc)
 }
 
 // entry is one AniList id that is all the regular episodes of an anime of
@@ -91,10 +74,15 @@ type entry struct {
 	TVDB    int
 }
 
-// entriesBody is a document holding one anime per entry, keyed by the
-// entry's AniList id.
+// entriesBody is entriesDocument encoded.
 func entriesBody(t testing.TB, es ...entry) []byte {
 	t.Helper()
+	return encode(t, entriesDocument(es...))
+}
+
+// entriesDocument is a document holding one anime per entry, keyed by the
+// entry's AniList id.
+func entriesDocument(es ...entry) *mapread.Document {
 	var anime []mapread.Anime
 	var entries []mapread.Entry
 	for _, e := range es {
@@ -109,7 +97,7 @@ func entriesBody(t testing.TB, es ...entry) []byte {
 		anime = append(anime, a)
 		entries = append(entries, mapread.Entry{AniListID: e.AniList, Type: strings.ToUpper(e.Type), Parts: []mapread.Part{{AniDBID: e.AniList, Kind: mapread.Regular}}})
 	}
-	return encode(t, document(anime, entries))
+	return document(anime, entries)
 }
 
 // seriesEntries is n entries, AniList 1 to n, each on its own TVDB series's
@@ -123,15 +111,16 @@ func seriesEntries(n int) []entry {
 }
 
 // release is a GitHub-shaped release host over TLS: releases/latest answers
-// a 302 to the current tag's page, and each tag serves animap.json and its
-// sidecar. Tests swap the answers through the hooks.
+// a 302 to the current tag's page, and each tag serves its release record,
+// animap.json and its sidecar. Tests swap the answers through the hooks.
 type release struct {
 	srv *httptest.Server
 	// latest, when set, answers releases/latest instead.
 	latest http.HandlerFunc
-	// asset, when set, answers an asset request instead, returning false to
-	// fall back to the stored assets.
+	// asset, when set, answers a request for the record or an asset instead,
+	// returning false to fall back to the stored answers.
 	asset    func(w http.ResponseWriter, r *http.Request) bool
+	record   []byte
 	sidecar  []byte
 	body     []byte
 	tag      string
@@ -155,8 +144,7 @@ func (r *release) set(tag string, body []byte) { r.edit(func(r *release) { r.pub
 
 // publish is set for a caller already inside edit.
 func (r *release) publish(tag string, body []byte) {
-	sum := sha256.Sum256(body)
-	r.tag, r.body, r.sidecar = tag, body, []byte(hex.EncodeToString(sum[:])+"  animap.json\n")
+	r.tag, r.body, r.record, r.sidecar = tag, body, maptest.Record(tag, body), maptest.Sidecar(body)
 }
 
 // edit changes the release's answers under its lock.
@@ -193,7 +181,7 @@ func (r *release) downloads() int {
 func (r *release) serve(w http.ResponseWriter, req *http.Request) {
 	r.mu.Lock()
 	r.requests = append(r.requests, req.URL.Path)
-	tag, body, sidecar, latest, asset := r.tag, r.body, r.sidecar, r.latest, r.asset
+	tag, body, record, sidecar, latest, asset := r.tag, r.body, r.record, r.sidecar, r.latest, r.asset
 	r.mu.Unlock()
 	prefix := "/" + DefaultRepo + "/releases/"
 	switch p := req.URL.Path; {
@@ -205,6 +193,8 @@ func (r *release) serve(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Location", r.srv.URL+prefix+"tag/"+tag)
 		w.WriteHeader(http.StatusFound)
 	case asset != nil && asset(w, req):
+	case p == maptest.RecordPath(DefaultRepo, tag):
+		_, _ = w.Write(record)
 	case p == prefix+"download/"+tag+"/animap.json.sha256":
 		_, _ = w.Write(sidecar)
 	case p == prefix+"download/"+tag+"/animap.json":
@@ -212,6 +202,22 @@ func (r *release) serve(w http.ResponseWriter, req *http.Request) {
 	default:
 		http.NotFound(w, req)
 	}
+}
+
+// recordPath is the request path of tag's release record.
+func recordPath(tag string) string { return maptest.RecordPath(DefaultRepo, tag) }
+
+// refusedTag is the release c holds as refused, "" for none.
+func refusedTag(c Cache) string {
+	if c.Refused == nil {
+		return ""
+	}
+	return c.Refused.Tag
+}
+
+// refusedBy is tag refused for an invalid document by l's reader.
+func refusedBy(l *Loader, tag string) *mapread.Refused {
+	return &mapread.Refused{Tag: tag, Reason: "invalid", Reader: l.refresher.Reader()}
 }
 
 // assetPath is the request path of tag's animap.json, plus suffix.

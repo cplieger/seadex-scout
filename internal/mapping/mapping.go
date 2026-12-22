@@ -24,7 +24,6 @@ import (
 
 	"github.com/cplieger/animap/mapread"
 	"github.com/cplieger/go/filesafe"
-	"github.com/cplieger/go/httpclient"
 	"github.com/cplieger/go/jsonx"
 	"github.com/cplieger/go/textsafe"
 	"github.com/cplieger/seadex-scout/internal/appinfo"
@@ -46,17 +45,20 @@ const (
 	maxMapBytes = 32 << 20
 	// maxOverrideBytes bounds the local overrides file.
 	maxOverrideBytes = 4 << 20
-	maxAttempts      = 3
-	baseDelay        = time.Second
 )
+
+// fetchLimits are the decode limits every download passes to mapread.
+var fetchLimits = mapread.Limits{MaxDocumentBytes: maxMapBytes}
 
 // Loader fetches and caches animap.json and overlays the overrides file.
 type Loader struct {
-	http          *http.Client
 	log           *slog.Logger
-	source        mapread.Source
 	overridesPath string
-	refresh       time.Duration
+	// refresher holds the client, source, build and limits; its Build is set
+	// per refresh, since acceptance judges a release against the cache it
+	// would replace.
+	refresher mapread.Refresher[projection]
+	refresh   time.Duration
 }
 
 // SeasonKind reports whether the entry's TVDB placement names a season at
@@ -176,12 +178,15 @@ type Cache struct {
 	// Tag is the release the records came from; a refresh downloads only
 	// another tag.
 	Tag string `json:"tag,omitempty"`
-	// RefusedTag is the release a refresh last REFUSED persistently. While the
-	// latest release is still that tag, a usable cache is kept without the
-	// download, so a persistent refusal costs one bodiless request per cycle.
-	// Cleared by any accepted refresh and by a check finding the accepted tag.
-	RefusedTag string   `json:"refused_tag,omitempty"`
-	Records    []Record `json:"records,omitempty"`
+	// Refused is the latest release a refresh REFUSED persistently, with the
+	// reader that judged it: mapread's format version and limits and this
+	// build. While the latest release is still that tag and the reader is the
+	// same, a usable cache is kept without the download, so a persistent
+	// refusal costs one bodiless request per cycle; another reader downloads
+	// it once more. Cleared by any accepted refresh and by a check finding the
+	// accepted tag.
+	Refused *mapread.Refused `json:"refused,omitempty"`
+	Records []Record         `json:"records,omitempty"`
 	// RejectedRefreshes is the persisted streak of consecutive persistent refresh
 	// refusals, reset by any accepted refresh or a check finding a USABLE
 	// cache's tag still the latest. It is the ONE carrier: escalation and the
@@ -436,6 +441,7 @@ func populationCollapsed(prevCount, count, previousMinimum int) bool {
 type cfg struct {
 	logger        *slog.Logger
 	overridesPath string
+	build         string
 	refresh       time.Duration
 }
 
@@ -461,6 +467,14 @@ func WithLogger(l *slog.Logger) Option {
 	return func(c *cfg) { c.logger = l }
 }
 
+// WithBuild names the app build whose rules judge each release, which a
+// refusal records, so a release another build refused is downloaded once
+// more. It names the app version and nothing that changes per run. Defaults
+// to "".
+func WithBuild(name string) Option {
+	return func(c *cfg) { c.build = name }
+}
+
 // NewLoader returns a mapping loader reading the latest release of src.
 // httpClient must be non-nil for any loader that will fetch; the loader sends
 // its requests through a copy carrying seadex-scout's User-Agent.
@@ -480,9 +494,8 @@ func NewLoader(httpClient *http.Client, src mapread.Source, opts ...Option) *Loa
 		httpClient = &agent
 	}
 	return &Loader{
-		http:          httpClient,
 		log:           c.logger,
-		source:        src,
+		refresher:     mapread.Refresher[projection]{Client: httpClient, Source: src, BuildID: c.build, Limits: fetchLimits},
 		overridesPath: c.overridesPath,
 		refresh:       c.refresh,
 	}
@@ -535,7 +548,8 @@ func (l *Loader) Load(ctx context.Context, prev *Cache) (Cache, *Index, error) {
 // Consumers discriminate a degraded-but-comparable load with errors.As rather
 // than probing the Cache's Records: the loader owns the usability judgment.
 type StaleMapError struct {
-	// cause is the underlying refresh failure; nil for the shrunk-refresh guard.
+	// cause is the underlying refresh failure; nil for the shrink guard and for
+	// a latest release this reader refused before.
 	cause error
 	// msg describes which refresh step failed (e.g. "refresh failed").
 	msg string
@@ -618,10 +632,12 @@ func rejectRefresh(prev *Cache, staleMsg string, cause, noCache error) (Cache, e
 type refreshFailureClass int
 
 const (
-	// failureFetch is a latest-release check, a release download or the
-	// projection that refused the release; the error value decides the
-	// disposition.
+	// failureFetch is a latest-release check or a release download the
+	// Refresher could not finish; the error value decides the disposition.
 	failureFetch refreshFailureClass = iota
+	// failureRefused is a release the Refresher refused: a mapread refusal of
+	// the release or its document, or the projection's episode cap.
+	failureRefused
 	// failureValidation is a decoded document the acceptance invariants
 	// refused (validateRefreshedRecords, validateFacts).
 	failureValidation
@@ -638,39 +654,50 @@ const (
 // isPersistentRefreshFailure is the ONE home of the transient-vs-persistent
 // refresh classification; every failure arm reaches the streak through it. A
 // PERSISTENT failure re-refuses identically on every load and advances
-// Cache.RejectedRefreshes: a mapread refusal (refusal names each), an
-// unchanged refused release, and an acceptance or shrink refusal. Everything
-// else - a transport failure, a truncated body, a come-back-later status - is
-// TRANSIENT.
+// Cache.RejectedRefreshes: a release the Refresher refused, an unchanged
+// refused release, an acceptance or shrink refusal, and a check or download
+// that failed on a mapread refusal or a status that repeats its answer.
+// Everything else - a transport failure, a truncated body, a come-back-later
+// status, a rate limit - is TRANSIENT.
 func isPersistentRefreshFailure(class refreshFailureClass, cause error) bool {
 	switch class {
-	case failureValidation, failureShrunk, failureRefusedUnchanged:
+	case failureRefused, failureValidation, failureShrunk, failureRefusedUnchanged:
 		return true
 	case failureFetch:
-		return refusal(cause) != ""
+		return refusal(cause) != "" || repeatsAnswer(cause)
 	}
 	return false
 }
 
+// repeatsAnswer reports a status only the operator can change, such as a 404
+// or 410 on the fixed release URLs: below 500, and neither retried by mapread
+// nor a rate limit. A server error may clear by itself. It judges no release,
+// so it records no refusal.
+func repeatsAnswer(err error) bool {
+	se, ok := errors.AsType[*mapread.StatusError](err)
+	return ok && se.Code < http.StatusInternalServerError && !se.IsTransient() && !se.RateLimited()
+}
+
 // refusal names the stale_reason class of a persistent mapread refusal, ""
-// for a transient failure. mapread returns a transient failure as a plain
-// error, so only its sentinels are refusals.
+// for a failure that judges no release (mapread.Refusal).
 func refusal(err error) string {
-	switch {
-	case errors.Is(err, mapread.ErrRelease):
-		return "refresh unexpected release answer"
-	case errors.Is(err, mapread.ErrRedirect):
+	switch mapread.Refusal(err) {
+	case mapread.ErrProvenance:
+		return "refresh provenance refused"
+	case mapread.ErrRedirect:
 		return "refresh redirect refused"
-	case errors.Is(err, mapread.ErrChecksum):
+	case mapread.ErrRelease:
+		return "refresh unexpected release answer"
+	case mapread.ErrChecksum:
 		return "refresh checksum mismatch"
-	case errors.Is(err, mapread.ErrVersion):
+	case mapread.ErrVersion:
 		return "refresh unsupported schema version"
-	case errors.Is(err, mapread.ErrNotDocument):
-		return "refresh not an animap document"
-	case errors.Is(err, mapread.ErrInvalid):
-		return "refresh invalid document"
-	case errors.Is(err, mapread.ErrTooLarge):
+	case mapread.ErrTooLarge:
 		return "refresh exceeded size cap"
+	case mapread.ErrNotDocument:
+		return "refresh not an animap document"
+	case mapread.ErrInvalid:
+		return "refresh invalid document"
 	}
 	return ""
 }
@@ -706,7 +733,9 @@ func (e *sanitizedError) Error() string { return e.text }
 func (e *sanitizedError) Unwrap() error { return e.err }
 
 // refreshCache decides whether to reuse the cache or download the latest
-// release, and returns the cache to persist.
+// release, and returns the cache to persist. mapread's Refresher checks the
+// latest release, downloads it with its tries and keeps the refusal; accept,
+// its Build, judges the release against prev.
 func (l *Loader) refreshCache(ctx context.Context, prev *Cache) (Cache, error) {
 	// Load(ctx, nil) is the natural representation of "no persisted cache"; an empty
 	// Cache makes it take the ordinary initial-fetch route.
@@ -720,26 +749,42 @@ func (l *Loader) refreshCache(ctx context.Context, prev *Cache) (Cache, error) {
 		l.log.Debug("mapping: cache fresh, skipping fetch", "records", indexedRecordCount(prev.Records), "age", age.Round(time.Second))
 		return *prev, nil
 	}
-	rel, err := retried(ctx, l, func(ctx context.Context) (mapread.Release, error) { return l.source.Latest(ctx, l.http) })
-	if err != nil {
-		return degradeFetch(prev, err)
-	}
-	// An unusable cache is never kept on its tag: comparing it would affirm a
-	// map the loader refuses to serve, so it downloads again.
-	if cacheUsable(prev.Records) {
-		switch rel.Tag {
-		case prev.Tag:
-			return l.reuseCachedRecords(prev), nil
-		case prev.RefusedTag:
-			return degradeRefresh(prev, failureRefusedUnchanged, "refused body unchanged", nil,
-				errors.New("mapping: refused body unchanged and no cache available"))
-		}
-	}
-	next, err := l.acceptRelease(ctx, prev, rel)
-	if err != nil && next.RejectedRefreshes > prev.RejectedRefreshes {
-		next.RefusedTag = rel.Tag
-	}
+	r := l.refresher
+	r.Build = func(f *mapread.Fetched) (projection, error) { return l.accept(prev, f) }
+	held, p, out, err := r.Refresh(ctx, heldOf(prev))
+	next, err := l.settle(prev, out, held.Tag, &p, err)
+	// The cache keeps the refusal the Refresher holds: the one it saved, none
+	// once the latest release is the cache's own, and otherwise what heldOf
+	// gave it, which is none for an unusable cache: heldOf never reads that.
+	next.Refused = held.Refused
 	return next, err
+}
+
+// settle is the cache one Refresh outcome leaves and its error; tag and p are
+// the release Loaded.
+func (l *Loader) settle(prev *Cache, out mapread.Outcome, tag string, p *projection, err error) (Cache, error) {
+	switch out {
+	case mapread.Unchanged:
+		return l.reuseCachedRecords(prev), nil
+	case mapread.Loaded:
+		return l.loaded(prev, tag, p), nil
+	case mapread.StillRefused:
+		return degradeRefresh(prev, failureRefusedUnchanged, "refused body unchanged", nil,
+			errors.New("mapping: refused body unchanged and no cache available"))
+	case mapread.Rejected:
+		return degradeRejected(prev, err)
+	}
+	return degradeFetch(prev, failureFetch, err)
+}
+
+// heldOf is what prev holds for the Refresher. An unusable cache holds
+// nothing, so the latest release is downloaded and judged again: keeping it
+// on its tag would affirm a map the loader refuses to serve.
+func heldOf(prev *Cache) mapread.Held {
+	if !cacheUsable(prev.Records) {
+		return mapread.Held{}
+	}
+	return mapread.Held{Tag: prev.Tag, Refused: prev.Refused}
 }
 
 // reuseCachedRecords keeps a usable cache whose tag is still the latest
@@ -753,102 +798,104 @@ func (l *Loader) reuseCachedRecords(prev *Cache) Cache {
 	refreshed := *prev
 	refreshed.FetchedAt = time.Now()
 	refreshed.RejectedRefreshes = 0
-	refreshed.RefusedTag = ""
 	return refreshed
 }
 
-// retried runs one mapread request under httpclient.Do's retry policy. mapread
-// returns a come-back-later status as a plain *mapread.StatusError, which
-// httpclient cannot classify, so one httpclient's StatusError would call
-// transient (its retry rule less 429) is marked transient; a 429 is left to the
-// next refresh, and a transport failure is httpclient's own call.
-func retried[T any](ctx context.Context, l *Loader, fn func(context.Context) (T, error)) (T, error) {
-	return httpclient.Do(ctx,
-		func(ctx context.Context) (T, error) {
-			v, err := fn(ctx)
-			if se, ok := errors.AsType[*mapread.StatusError](err); ok && refusal(err) == "" && se.Code != http.StatusTooManyRequests && httpclient.IsRetryableStatus(se.Code) {
-				err = httpclient.MarkTransient(err)
-			}
-			return v, err
-		},
-		httpclient.WithMaxAttempts(maxAttempts),
-		httpclient.WithBaseDelay(baseDelay),
-		httpclient.WithLabel("mapping"),
-		httpclient.WithLogger(l.log),
-		// Demoted to Debug: a refresh whose retries ran out surfaces again from the
-		// caller with more context, and demoting keeps the per-attempt diagnostics.
-		httpclient.WithExhaustedLevel(slog.LevelDebug))
-}
-
-// degradeFetch degrades a failed check, download or projection, naming its fixed
-// stale_reason class: a mapread refusal's own, else "refresh failed". The
-// cause carries text a server chose (a redirect target, a key), so it is
-// made log-safe first.
-func degradeFetch(prev *Cache, err error) (Cache, error) {
+// degradeFetch degrades a check, download or projection of class, naming its
+// fixed stale_reason: a mapread refusal's own, else "refresh failed". The
+// cause carries text a document chose, so it is made log-safe first.
+func degradeFetch(prev *Cache, class refreshFailureClass, err error) (Cache, error) {
 	err = logSafeCause(err)
 	reason := refusal(err)
 	if reason == "" {
 		reason = "refresh failed"
 	}
-	return degradeRefresh(prev, failureFetch, reason, err, fmt.Errorf("mapping: %s and no cache available: %w", reason, err))
+	return degradeRefresh(prev, class, reason, err, fmt.Errorf("mapping: %s and no cache available: %w", reason, err))
 }
 
-// acceptRelease downloads rel and runs the cache-acceptance
-// invariants (the validation floors and the shrink guard), degrading to
-// the stale map when any step rejects the refresh.
-func (l *Loader) acceptRelease(ctx context.Context, prev *Cache, rel mapread.Release) (Cache, error) {
-	fetched, err := retried(ctx, l, func(ctx context.Context) (mapread.Fetched, error) {
-		return rel.Fetch(ctx, l.http, mapread.Limits{MaxDocumentBytes: maxMapBytes})
-	})
-	if err != nil {
-		return degradeFetch(prev, err)
+// degradeRejected degrades a release the Refresher refused: by an acceptance
+// invariant of accept, with the class and stale_reason it names, else by a
+// mapread refusal or the projection's size cap, as degradeFetch names them.
+func degradeRejected(prev *Cache, err error) (Cache, error) {
+	ae, ok := errors.AsType[*acceptError](err)
+	if !ok {
+		return degradeFetch(prev, failureRefused, err)
 	}
+	next, err := degradeRefresh(prev, ae.class, ae.msg, ae.cause, fmt.Errorf("mapping: %w and no cache available", ae))
+	if stale, ok := errors.AsType[*StaleMapError](err); ok {
+		stale.shrunkReturned, stale.shrunkPrevious = ae.returned, ae.previous
+	}
+	return next, err
+}
+
+// acceptError is a release accept refused on an acceptance invariant: the
+// failure class and fixed stale_reason degradeRefresh reports, the cause
+// (nil for the shrink guard) and the shrink guard's counts.
+type acceptError struct {
+	cause    error
+	msg      string
+	class    refreshFailureClass
+	returned int
+	previous int
+}
+
+func (e *acceptError) Error() string {
+	if e.cause == nil {
+		return e.msg
+	}
+	return e.msg + ": " + e.cause.Error()
+}
+
+func (e *acceptError) Unwrap() error { return e.cause }
+
+// accept projects a downloaded release and runs the cache-acceptance
+// invariants against prev, the validation floors and the shrink guard. Its
+// error refuses the release for this reader: a projection past
+// maxAnimeEpisodes, or an *acceptError.
+func (l *Loader) accept(prev *Cache, f *mapread.Fetched) (projection, error) {
 	// A body past maxMapBytes is a PERSISTENT refresh refusal that never
 	// self-heals, so warn while refreshes still succeed.
-	if degradation.ApproachingLimit(fetched.Bytes, maxMapBytes) {
+	if degradation.ApproachingLimit(f.Bytes, maxMapBytes) {
 		l.log.Warn("mapping: animap body approaching the download size cap; a body past it refuses every refresh and freezes the map stale",
-			"bytes", fetched.Bytes, "cap", maxMapBytes)
+			"bytes", f.Bytes, "cap", maxMapBytes)
 	}
-	parsed, err := project(fetched.Document, maxAnimeEpisodes)
+	parsed, err := project(f.Document, maxAnimeEpisodes)
 	if err != nil {
-		return degradeFetch(prev, err)
+		return projection{}, err
 	}
 	if degradation.ApproachingLimit(int64(parsed.animeEpisodes), maxAnimeEpisodes) {
 		l.log.Warn("mapping: animap anime episodes approaching the projection cap; a document past it refuses every refresh and freezes the map stale",
 			"episodes", parsed.animeEpisodes, "cap", maxAnimeEpisodes)
 	}
 	// Already one record per AniList id: mapread.Decode refuses a repeated one.
-	records := parsed.records
-	if validationErr := validateRefreshedRecords(prev.Records, records); validationErr != nil {
-		return degradeRefresh(prev, failureValidation, "refresh validation failed", validationErr,
-			fmt.Errorf("mapping: %w and no cache available", validationErr))
+	if err := validateRefreshedRecords(prev.Records, parsed.records); err != nil {
+		return projection{}, &acceptError{class: failureValidation, msg: "refresh validation failed", cause: err}
 	}
 	// A syntactically valid but sharply truncated refresh (one record replacing
 	// ~21k) can pass the coverage floor above yet silently erase most mappings, so
-	// a below-half refresh (degradation.Shrunk) keeps the stale map.
-	if prevCount := indexedRecordCount(prev.Records); cacheUsable(prev.Records) && degradation.Shrunk(len(records), prevCount) {
-		// The noCache argument is unreachable here (cacheUsable guarantees the stale
-		// branch). The reason string stays FIXED so it is class-queryable.
-		next, err := degradeRefresh(prev, failureShrunk, "refresh shrank below half of previous",
-			nil, errors.New("mapping: refresh shrank unexpectedly and no cache available"))
-		if stale, ok := errors.AsType[*StaleMapError](err); ok {
-			stale.shrunkReturned, stale.shrunkPrevious = len(records), prevCount
-		}
-		return next, err
+	// a below-half refresh (degradation.Shrunk) keeps the stale map. The reason
+	// string stays FIXED so it is class-queryable.
+	if prevCount := indexedRecordCount(prev.Records); cacheUsable(prev.Records) && degradation.Shrunk(len(parsed.records), prevCount) {
+		return projection{}, &acceptError{class: failureShrunk, msg: "refresh shrank below half of previous", returned: len(parsed.records), previous: prevCount}
 	}
-	if factsErr := validateFacts(prev, &parsed); factsErr != nil {
-		return degradeRefresh(prev, failureValidation, "refresh validation failed", factsErr,
-			fmt.Errorf("mapping: %w and no cache available", factsErr))
+	if err := validateFacts(prev, &parsed); err != nil {
+		return projection{}, &acceptError{class: failureValidation, msg: "refresh validation failed", cause: err}
 	}
-	// previous_records is the baseline the absolute count needs: degradation.Shrunk
-	// rejects only BELOW half, so an accepted refresh may legitimately retain exactly
-	// half of the previous map and would otherwise read like any other success. The
-	// census attributes carry the same reasoning to each population the two guards are
-	// defined over, so a routing loss is one queryable line rather than an inference.
-	pop := censusOf(records)
+	return parsed, nil
+}
+
+// loaded is the cache of an accepted release tag, logged with the census of
+// what it routes. previous_records is the baseline the absolute count needs:
+// degradation.Shrunk rejects only BELOW half, so an accepted refresh may
+// legitimately retain exactly half of the previous map and would otherwise
+// read like any other success. The census attributes carry the same reasoning
+// to each population the two guards are defined over, so a routing loss is
+// one queryable line rather than an inference.
+func (l *Loader) loaded(prev *Cache, tag string, parsed *projection) Cache {
+	pop := censusOf(parsed.records)
 	attrs := []any{
-		"tag", rel.Tag,
-		"records", len(records),
+		"tag", tag,
+		"records", len(parsed.records),
 		"previous_records", indexedRecordCount(prev.Records),
 		"routed_identifiers", pop.routed,
 		"radarr_routed", pop.radarrRouted,
@@ -864,18 +911,18 @@ func (l *Loader) acceptRelease(ctx context.Context, prev *Cache, rel mapread.Rel
 		attrs = append(attrs, "ended_rejection_streak", prev.RejectedRefreshes)
 	}
 	l.log.Info("mapping: refreshed", attrs...)
-	// The zero RejectedRefreshes and RefusedTag are the accepted refresh's
-	// resets; the rules are on Cache.
+	// The zero RejectedRefreshes is the accepted refresh's reset; the rules
+	// are on Cache.
 	return Cache{
 		FetchedAt:       time.Now(),
-		Tag:             rel.Tag,
-		Records:         records,
+		Tag:             tag,
+		Records:         parsed.records,
 		Mappings:        parsed.mappings,
 		AniListMappings: parsed.aniListMappings,
-	}, nil
+	}
 }
 
-// validateRefreshedRecords is acceptRelease's acceptance invariant for a
+// validateRefreshedRecords is accept's acceptance invariant for a
 // fresh document: it rejects a refresh below the route coverage
 // floor, and one whose routing populations collapse below half of the
 // previously accepted cache's (populationCollapsed) or vanish entirely
@@ -1053,7 +1100,7 @@ func countFacts(has func(*Mapping) bool, fact ...map[int]Mapping) int {
 	return n
 }
 
-// routedCount returns how many records have a route. It backs acceptRelease's
+// routedCount returns how many records have a route. It backs accept's
 // acceptance guard: an entry with no id is still a record.
 func routedCount(records []Record) int {
 	n := 0

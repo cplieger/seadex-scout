@@ -1,11 +1,7 @@
 package match
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"log/slog"
-	"net/http"
-	"net/http/httptest"
 	"slices"
 	"testing"
 
@@ -13,6 +9,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/align"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/mapping"
+	"github.com/cplieger/seadex-scout/internal/mapping/maptest"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
@@ -29,7 +26,7 @@ func linksDocument() *mapread.Document {
 		return []mapread.Part{{AniDBID: aid, Kind: kind, Start: start, End: end}}
 	}
 	return &mapread.Document{
-		Version: mapread.Version, GeneratedAt: "2026-10-17T00:00:00Z",
+		Version: maptest.Version, GeneratedAt: "2026-10-17T00:00:00Z",
 		Sources:     mapread.Sources{Mapping: mapread.MappingSource{Revision: "r"}, AniDB: mapread.AniDBSource{TitlesDump: "2026-10-17"}},
 		Attribution: mapread.Attribution{License: "ODbL-1.0", LicenseURL: "u", ContentsLicense: "DbCL-1.0", ContentsLicenseURL: "u", Notice: "n"},
 		Anime: []mapread.Anime{
@@ -66,25 +63,8 @@ func linksIndex(t *testing.T) *mapping.Index {
 		t.Fatal(err)
 	}
 	const tag = "v2026.10.17"
-	sum := sha256.Sum256(body)
-	prefix := "/" + mapping.DefaultRepo + "/releases/"
-	var ts *httptest.Server
-	ts = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case prefix + "latest":
-			w.Header().Set("Location", ts.URL+prefix+"tag/"+tag)
-			w.WriteHeader(http.StatusFound)
-		case prefix + "download/" + tag + "/animap.json.sha256":
-			_, _ = w.Write([]byte(hex.EncodeToString(sum[:]) + "  animap.json\n"))
-		case prefix + "download/" + tag + "/animap.json":
-			_, _ = w.Write(body)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(ts.Close)
-	src := mapread.Source{Repo: mapping.DefaultRepo, Base: ts.URL}
-	_, idx, err := mapping.NewLoader(ts.Client(), src, mapping.WithLogger(slog.New(slog.DiscardHandler))).Load(t.Context(), nil)
+	client, src := maptest.Serve(t, mapping.DefaultRepo, tag, body)
+	_, idx, err := mapping.NewLoader(client, src, mapping.WithLogger(slog.New(slog.DiscardHandler))).Load(t.Context(), nil)
 	if err != nil {
 		t.Fatalf("load the links document: %v", err)
 	}

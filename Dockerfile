@@ -11,9 +11,12 @@ COPY *.go ./
 # embedded by main.go (//go:embed) as the first-boot starter config
 COPY config.example.yaml ./
 COPY internal/ internal/
+# The release workflow passes the tag it builds; the binary names it as its
+# build (buildName).
+ARG BUILD_VERSION=dev
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /seadex-scout .
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.buildVersion=${BUILD_VERSION}" -o /seadex-scout .
 COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md ./
 COPY scripts/collect-licenses.sh scripts/
 RUN --mount=type=cache,target=/go/pkg/mod \

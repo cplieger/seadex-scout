@@ -1899,9 +1899,9 @@ func TestCycleAniListEscalationFiresWhenPartialWalkWinsCompletionLine(t *testing
 // status whose only remedy is the operator (a 404 or 410 on the fixed mapping URL)
 // advances the persisted rejection streak, so a permanently refusing upstream
 // escalates the mapping log from WARN to ERROR once the streak reaches
-// degradation.TickEscalationThreshold consecutive cycles. The come-back-later row
-// is the other side: a 5xx neither advances the streak nor escalates, however long
-// it lasts, because this ERROR's remediation tells the operator to inspect the
+// degradation.TickEscalationThreshold consecutive cycles. The server-error rows
+// are the other side: a 5xx does not advance the streak, so however long it lasts
+// it never brings the streak to the threshold, because this ERROR's remediation tells the operator to inspect the
 // upstream or delete state.json and a self-clearing outage needs neither.
 func TestLoadMappingEscalatesOnTerminalNon2xxStreak(t *testing.T) {
 	for name, tc := range map[string]struct {
@@ -1910,10 +1910,11 @@ func TestLoadMappingEscalatesOnTerminalNon2xxStreak(t *testing.T) {
 		wantStreak  int
 		wantError   bool
 	}{
-		"404 below threshold stays WARN": {http.StatusNotFound, degradation.TickEscalationThreshold - 2, degradation.TickEscalationThreshold - 1, false},
-		"404 at threshold escalates":     {http.StatusNotFound, degradation.TickEscalationThreshold - 1, degradation.TickEscalationThreshold, true},
-		"410 at threshold escalates":     {http.StatusGone, degradation.TickEscalationThreshold - 1, degradation.TickEscalationThreshold, true},
-		"500 never escalates":            {http.StatusInternalServerError, degradation.TickEscalationThreshold - 1, degradation.TickEscalationThreshold - 1, false},
+		"404 below threshold stays WARN":  {http.StatusNotFound, degradation.TickEscalationThreshold - 2, degradation.TickEscalationThreshold - 1, false},
+		"404 at threshold escalates":      {http.StatusNotFound, degradation.TickEscalationThreshold - 1, degradation.TickEscalationThreshold, true},
+		"410 at threshold escalates":      {http.StatusGone, degradation.TickEscalationThreshold - 1, degradation.TickEscalationThreshold, true},
+		"500 does not advance the streak": {http.StatusInternalServerError, degradation.TickEscalationThreshold - 1, degradation.TickEscalationThreshold - 1, false},
+		"501 does not advance the streak": {http.StatusNotImplemented, degradation.TickEscalationThreshold - 1, degradation.TickEscalationThreshold - 1, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			client, src := animapRelease(t, tc.status, nil)

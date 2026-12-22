@@ -701,9 +701,10 @@ func TestRefresh_staleReasonClassVocabulary(t *testing.T) {
 		}
 	})
 	t.Run("refused release unchanged", func(t *testing.T) {
+		l := newRelease(t, testTag, nil).loader()
 		prev := staleCache("v2026.10.16")
-		prev.RefusedTag = testTag
-		_, err := newRelease(t, testTag, nil).loader().refreshCache(t.Context(), prev)
+		prev.Refused = refusedBy(l, testTag)
+		_, err := l.refreshCache(t.Context(), prev)
 		if stale, ok := errors.AsType[*StaleMapError](err); !ok || !attrsContain(stale.LogAttrs(), "stale_reason", "refused body unchanged") {
 			t.Errorf("refresh error = %v, want stale_reason \"refused body unchanged\"", err)
 		}
