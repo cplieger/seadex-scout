@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+	"weak"
 
 	"github.com/cplieger/arrapi/v3"
 	"github.com/cplieger/arrapi/v3/sonarr"
@@ -224,10 +227,11 @@ func TestCycleWalkAndSeaDexBothFailWarnsFeedKept(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			logger, recorder := capture.New()
 			feed := &fakeFeed{}
+			store := &fakeStore{}
 			s := New(&Deps{
 				Notifier: notify.NewNotifier(logger, nil),
 				Logger:   logger,
-				Store:    &fakeStore{},
+				Store:    store,
 				Library:  arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{&fakeSonarr{listErr: errors.New("sonarr down")}}, Logger: scoutTestLogger()}),
 				Mapping:  unreachableMapLoader(t, scoutTestLogger()),
 				SeaDex:   tc.seadex,
@@ -236,6 +240,9 @@ func TestCycleWalkAndSeaDexBothFailWarnsFeedKept(t *testing.T) {
 
 			if healthy := s.Cycle(t.Context()); healthy {
 				t.Fatal("Cycle healthy=true, want false when the library walk fails")
+			}
+			if store.saves == 0 || store.st.SeadexFailures != 1 {
+				t.Errorf("saves = %d, persisted SeadexFailures = %d; want the walk-failed save to carry the streak advanced once, to 1", store.saves, store.st.SeadexFailures)
 			}
 			if feed.calls != 0 {
 				t.Errorf("feed Rebuild calls = %d, want 0 (nothing to rebuild from)", feed.calls)
@@ -516,16 +523,18 @@ func TestSeaDexFailureLogCarriesFeedKept(t *testing.T) {
 }
 
 // TestCycleWalkFailureWithFeedPreservesPriorSnapshot pins the walk-failed arm's
-// persistence SCOPE: with a feed configured Cycle falls through to
-// handleLibraryGate, which saves the refreshed mapping cache beside the prior
-// snapshot's items. Persisting the failed walk's itemless snapshot would leave
-// st.Library empty, so the NEXT cycle's compare mass-resolves every finding
-// against an empty prior library - findings vanish with no error anywhere.
+// persistence SCOPE: with a feed configured Cycle falls through to the feed,
+// which reads the prior library, and then to handleLibraryGate, which saves the
+// refreshed mapping cache beside the prior snapshot's items, with no shrink
+// verdict on a walk that read nothing. Persisting the failed walk's itemless
+// snapshot would remove the shrink guard's baseline, so a later truncated walk
+// would be accepted and its side's findings resolved.
 func TestCycleWalkFailureWithFeedPreservesPriorSnapshot(t *testing.T) {
 	store := &fakeStore{st: state.State{
 		Mapping: frierenMappingCache(),
 		Library: library.Snapshot{Items: []library.Item{{Arr: library.ArrSonarr, ArrID: 7, Title: "Frieren", TvdbID: 123}}},
 	}}
+	feed := &judgedFeed{judge: entryTitles(frierenAniListID)}
 	s := New(&Deps{
 		Notifier: notify.NewNotifier(scoutTestLogger(), nil),
 		Logger:   scoutTestLogger(),
@@ -533,17 +542,230 @@ func TestCycleWalkFailureWithFeedPreservesPriorSnapshot(t *testing.T) {
 		Library:  arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{&fakeSonarr{listErr: errors.New("sonarr down")}}, Logger: scoutTestLogger()}),
 		Mapping:  fakeMapping{},
 		SeaDex:   &fakeSeaDex{entries: seadexFrierenEntry()},
-		Feed:     &fakeFeed{},
+		Feed:     feed,
 	})
 
 	if healthy := s.Cycle(t.Context()); healthy {
 		t.Fatal("Cycle healthy=true, want false when the library walk fails")
 	}
+	if want := []string{"Frieren"}; !slices.Equal(feed.verdicts, want) {
+		t.Errorf("feed titles per pass = %q, want %q (the fallback feed runs on the prior library)", feed.verdicts, want)
+	}
 	if store.saves != 1 {
 		t.Errorf("saves = %d, want 1 (the walk-failed arm persists the refreshed mapping cache)", store.saves)
 	}
 	if len(store.st.Library.Items) != 1 || store.st.Library.Items[0].Title != "Frieren" {
-		t.Errorf("persisted library = %+v, want the prior snapshot untouched (a failed walk must never replace it, or the next cycle mass-resolves every finding)", store.st.Library)
+		t.Errorf("persisted library = %+v, want the prior snapshot untouched (a failed walk must never replace the shrink guard's baseline)", store.st.Library)
+	}
+	if len(store.st.ShrunkWalksByArr) != 0 {
+		t.Errorf("persisted shrink streaks = %v, want none (a walk that failed is no shrink evidence)", store.st.ShrunkWalksByArr)
+	}
+}
+
+// TestCycleWalkFailureShutdownDuringFeedSavesSilently pins the walk-failed exit
+// when a shutdown lands inside the fallback feed: the prior library and the
+// refreshed mapping cache are still saved, while neither the walk-failed
+// completion line nor a feed-failure WARN is logged for the cut pass.
+func TestCycleWalkFailureShutdownDuringFeedSavesSilently(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	logger, recorder := capture.New()
+	store := &fakeStore{st: state.State{
+		Mapping: frierenMappingCache(),
+		Library: library.Snapshot{Items: []library.Item{{Arr: library.ArrSonarr, ArrID: 7, Title: "Frieren", TvdbID: 123}}},
+	}}
+	s := New(&Deps{
+		Notifier: notify.NewNotifier(logger, nil),
+		Logger:   logger,
+		Store:    store,
+		Library:  arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{&fakeSonarr{listErr: errors.New("sonarr down")}}, Logger: scoutTestLogger()}),
+		Mapping:  &refreshingMapping{},
+		SeaDex:   &fakeSeaDex{entries: seadexFrierenEntry()},
+		Feed:     &cancellingFeed{cancel: cancel},
+	})
+
+	if healthy := s.Cycle(ctx); healthy {
+		t.Fatal("Cycle healthy=true, want false (the walk failed before the shutdown)")
+	}
+	if store.saves != 1 || len(store.st.Library.Items) != 1 || store.st.Library.Items[0].Title != "Frieren" {
+		t.Errorf("saves = %d, persisted library = %+v; want one save of the prior library (the detached retry outlasts the shutdown)", store.saves, store.st.Library)
+	}
+	if got := store.st.Mapping.Tag; got != "v2026.10.11" {
+		t.Errorf("persisted mapping tag = %q, want the refreshed v2026.10.11", got)
+	}
+	for _, msg := range []string{"cycle degraded", "indexer feed rebuild failed; keeping previous feed"} {
+		if n := recorder.CountExact(msg); n != 0 {
+			t.Errorf("%q logged %d times, want 0 (a pass the shutdown cut emits no completion line and no feed fault)", msg, n)
+		}
+	}
+}
+
+// entryTitles is a judgedFeed judge: the titles a FeedInfo gives ids, in order.
+func entryTitles(ids ...int) func(indexer.FeedInfo) string {
+	return func(info indexer.FeedInfo) string {
+		titles := make([]string, len(ids))
+		for i, id := range ids {
+			titles[i] = info.Entry(id).Title
+		}
+		return strings.Join(titles, " | ")
+	}
+}
+
+// reconcileDeps is a reconciling Scout's dependencies over one Sonarr fake, the
+// curated Frieren entry and feed.
+func reconcileDeps(store StateStore, arr *fakeSonarr, feed FeedWriter) *Deps {
+	return &Deps{
+		Logger:       scoutTestLogger(),
+		Store:        store,
+		Library:      arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{arr}, Logger: scoutTestLogger()}),
+		Mapping:      fakeMapping{},
+		SeaDex:       &fakeSeaDex{entries: seadexFrierenEntry()},
+		Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: scoutTestLogger()}),
+		Comparer:     compare.New(compare.Config{}),
+		Notifier:     notify.NewNotifier(scoutTestLogger(), nil),
+		AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(scoutTestLogger()))),
+		Feed:         feed,
+	}
+}
+
+// TestCycleFeedReadsTheAcceptedWalk pins which library a reconcile's feed pass
+// reads after a successful walk: the walk the pass accepted, so a series Sonarr
+// added or renamed is titled from the arr in that same pass, a cold start
+// included, and the saved library is the one the feed read.
+func TestCycleFeedReadsTheAcceptedWalk(t *testing.T) {
+	const walked = "Frieren: Beyond Journey's End"
+	for name, prior := range map[string]library.Snapshot{
+		"cold start": {},
+		"rename":     {Items: []library.Item{{Arr: library.ArrSonarr, ArrID: 7, Title: "Sousou no Frieren", TvdbID: 123}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := &fakeStore{st: state.State{Mapping: frierenMappingCache(), Library: prior}}
+			arr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: walked, IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
+			feed := &judgedFeed{judge: entryTitles(frierenAniListID)}
+
+			if healthy := New(reconcileDeps(store, arr, feed)).Cycle(t.Context()); !healthy {
+				t.Fatal("Cycle healthy=false, want true")
+			}
+			if want := []string{walked}; !slices.Equal(feed.verdicts, want) {
+				t.Errorf("feed titles per pass = %q, want %q (the feed reads this pass's walk)", feed.verdicts, want)
+			}
+			if got := store.st.Library.Items; len(got) != 1 || got[0].Title != walked {
+				t.Errorf("persisted library = %+v, want the walk the feed read", got)
+			}
+		})
+	}
+}
+
+// TestCycleFeedTwinReadsTheAcceptedWalk pins the Sonarr twin half of the feed's
+// view of a successful walk: a film filed under a series' specials takes that
+// series' title and its season-0 run from the walk the pass accepted, so the
+// series appearing, being renamed or being removed changes the twin in the same
+// pass.
+func TestCycleFeedTwinReadsTheAcceptedWalk(t *testing.T) {
+	const filmID = 2
+	idx := mapping.NewIndex(mapping.Source{Records: []mapping.Record{
+		{AniListID: filmID, TvdbID: 79525, TmdbMovies: []int{5528}, AniDBID: 6008, SeasonKind: mapping.SeasonPresent},
+	}, Mappings: map[int]mapping.Mapping{6008: {Specials: []int{4}, SpecialsTvdb: 79525, SpecialsEpisodes: 1}}})
+	series := func(id, tvdb int, title string) sonarr.Series {
+		return sonarr.Series{ID: id, Title: title, IDs: sonarr.ExternalIDs{TVDB: tvdb}, Year: 2006}
+	}
+	item := func(id, tvdb int, title string) library.Item {
+		return library.Item{Arr: library.ArrSonarr, ArrID: id, TvdbID: tvdb, Title: title}
+	}
+	// Two other series keep a removal above half of the prior Sonarr count, so
+	// the shrink guard accepts the walk.
+	others := []sonarr.Series{series(20, 9001, "Other One"), series(21, 9002, "Other Two")}
+	priorOthers := []library.Item{item(20, 9001, "Other One"), item(21, 9002, "Other Two")}
+	for name, tc := range map[string]struct {
+		prior  []library.Item
+		walked []sonarr.Series
+		want   string
+	}{
+		"series added": {
+			prior: priorOthers, walked: append(slices.Clone(others), series(10, 79525, "Code Geass")),
+			want: "Code Geass [4]",
+		},
+		"series renamed": {
+			prior: append(slices.Clone(priorOthers), item(10, 79525, "Code Geass")), walked: append(slices.Clone(others), series(10, 79525, "Code Geass R2")),
+			want: "Code Geass R2 [4]",
+		},
+		"series removed": {
+			prior: append(slices.Clone(priorOthers), item(10, 79525, "Code Geass")), walked: others,
+			want: " []",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := &fakeStore{st: state.State{Library: library.Snapshot{Items: tc.prior}}}
+			feed := &judgedFeed{judge: func(info indexer.FeedInfo) string {
+				e := info.Entry(filmID)
+				return fmt.Sprintf("%s %v", e.SeriesTitle, e.TwinEpisodes)
+			}}
+			d := reconcileDeps(store, &fakeSonarr{series: tc.walked}, feed)
+			d.Mapping = fixedMapping{idx: idx}
+
+			if healthy := New(d).Cycle(t.Context()); !healthy {
+				t.Fatal("Cycle healthy=false, want true")
+			}
+			if want := []string{tc.want}; !slices.Equal(feed.verdicts, want) {
+				t.Errorf("twin facts per pass = %q, want %q (the twin reads this pass's walk)", feed.verdicts, want)
+			}
+		})
+	}
+}
+
+// weakStore loads a fresh copy of its prior library on every Load and keeps
+// only a weak pointer to that copy, so a test can see whether a reconcile still
+// holds the library it loaded.
+type weakStore struct {
+	prior weak.Pointer[library.Item]
+	fakeStore
+}
+
+func (w *weakStore) Load(ctx context.Context) (state.State, error) {
+	st, err := w.fakeStore.Load(ctx)
+	if err != nil || len(st.Library.Items) == 0 {
+		return st, err
+	}
+	st.Library.Items = slices.Clone(st.Library.Items)
+	w.prior = weak.Make(&st.Library.Items[0])
+	return st, nil
+}
+
+// gcFeed collects garbage inside each Rebuild and records whether the library
+// the store loaded survived it.
+type gcFeed struct {
+	store      *weakStore
+	priorAlive []bool
+}
+
+func (f *gcFeed) Rebuild(_ context.Context, _ []seadex.Entry, info indexer.FeedInfo, _ indexer.Pass) error {
+	runtime.GC()
+	f.priorAlive = append(f.priorAlive, f.store.prior.Value() != nil)
+	// The feed writer reads info for its whole pass, so it stays live here too.
+	runtime.KeepAlive(info)
+	return nil
+}
+
+// TestReconcileReleasesThePriorLibraryBeforeTheFeed pins the one-library rule
+// of a reconcile: once a walk is accepted nothing holds the library state.json
+// gave, so the feed pass and the compare after it run beside one library, not
+// two (the startup peak that met a 256 MiB container limit).
+func TestReconcileReleasesThePriorLibraryBeforeTheFeed(t *testing.T) {
+	store := &weakStore{st: state.State{
+		Mapping: frierenMappingCache(),
+		Library: library.Snapshot{Items: []library.Item{{Arr: library.ArrSonarr, ArrID: 7, Title: "Frieren", TvdbID: 123}}},
+	}}
+	feed := &gcFeed{store: store}
+	arr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
+
+	if healthy := New(reconcileDeps(store, arr, feed)).Cycle(t.Context()); !healthy {
+		t.Fatal("Cycle healthy=false, want true")
+	}
+	if store.prior == (weak.Pointer[library.Item]{}) {
+		t.Fatal("the store's Load never ran, so the check below is vacuous")
+	}
+	if !slices.Equal(feed.priorAlive, []bool{false}) {
+		t.Errorf("loaded library alive inside the feed pass = %v, want [false] (the accepted walk replaces it before the feed)", feed.priorAlive)
 	}
 }
 

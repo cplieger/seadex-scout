@@ -732,6 +732,7 @@ func TestRestoredStandingKeepsOnlyConditionsThisProcessObserves(t *testing.T) {
 	tests := []struct {
 		name      string
 		external  bool
+		every     int
 		persisted state.StandingCondition
 		want      []conditionLine
 	}{
@@ -744,6 +745,11 @@ func TestRestoredStandingKeepsOnlyConditionsThisProcessObserves(t *testing.T) {
 			name:      "tick condition in external mode",
 			external:  true,
 			persisted: state.StandingCondition{Condition: degradation.SeaDexUnreachable},
+		},
+		{
+			name:      "tick condition when every pass reconciles",
+			every:     1,
+			persisted: state.StandingCondition{Condition: degradation.SeaDexWindowOversize},
 		},
 		{
 			name:      "shrink on an enabled arr",
@@ -763,7 +769,11 @@ func TestRestoredStandingKeepsOnlyConditionsThisProcessObserves(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			logger, recorder := capture.New()
 			sea := &fakeSeaDex{entries: seadexFrierenEntry(), countFn: emptyProbe, err: errors.New("seadex.moe unreachable")}
-			deps, store := tickDeps(logger, sea, nil, nil, 96)
+			every := 96
+			if tc.every > 0 {
+				every = tc.every
+			}
+			deps, store := tickDeps(logger, sea, nil, nil, every)
 			if tc.external {
 				deps.PollInterval = 0
 			}

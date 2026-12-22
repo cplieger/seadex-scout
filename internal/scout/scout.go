@@ -344,10 +344,18 @@ func (s *Scout) reconcile(ctx context.Context) bool {
 	if s.stopAfterWalkFailure(ctx, &st, walkErr) {
 		return false
 	}
+	var shrunkArrs []string
+	var diff library.Diff
+	if walkErr == nil {
+		shrunkArrs, diff = s.acceptWalk(&st, &snap)
+	}
 
 	// The shared SeaDex + animap snapshot feeds BOTH halves: the Torznab feed and
 	// the compare pass, so a notification and what the arrs see stay on one fetch.
 	mapCache, idx, mapErr := s.loadMapping(ctx, &st)
+	// Every later save of the pass persists the refreshed cache, so the prior one
+	// is let go here rather than at the save.
+	st.Mapping = mapCache
 	fetchStart := time.Now()
 	entries, seaErr := s.seadex.FetchEntries(ctx)
 	s.warnCatalogueLinkQuality(entries)
@@ -358,15 +366,13 @@ func (s *Scout) reconcile(ctx context.Context) bool {
 	errs := cycleOutcomes{walk: walkErr, mapping: mapErr, seadex: seaErr}
 	s.rebuildFeed(ctx, entries, idx, &st, errs)
 
-	// From here the compare pass is gated on the arr walk (the health signal), and
-	// the gate also applies the per-arr shrink guard, which MERGES a suspect arr's
-	// prior items into snap rather than skipping the compare.
-	handled, healthy, shrunkArrs := s.handlePreCompareGate(ctx, &st, &snap, &mapCache, entries, errs)
-	if handled {
+	// From here the compare pass is gated on the arr walk (the health signal) and
+	// on the upstream fetches.
+	if handled, healthy := s.handlePreCompareGate(ctx, &st, entries, errs); handled {
 		return healthy
 	}
 
-	result := s.matcher.Match(ctx, entries, &snap, idx, st.Memo)
+	result := s.matcher.Match(ctx, entries, &st.Library, idx, st.Memo)
 	// The reconcile is the ONE pass holding a whole catalogue, so it is the one that
 	// may garbage-collect the memo: the tick's 48 hours would delete nearly every
 	// expired entry, including the ones the feed's stale-title tier reads.
@@ -375,12 +381,25 @@ func (s *Scout) reconcile(ctx context.Context) bool {
 		// A shutdown arrived during or right after matching. The match set may be
 		// truncated, so comparing it would falsely resolve those entries' findings.
 		// A transient AniList degradation instead flows into the compare below.
-		return s.finishInterruptedMatch(ctx, start, startStats, &st, &snap, &mapCache, &result)
+		return s.finishInterruptedMatch(ctx, start, startStats, &st, &result)
 	}
 	return s.finishCompletedCycle(ctx, &completedPass{
-		start: start, startStats: startStats, st: &st, snap: &snap, mapCache: &mapCache,
-		idx: idx, entries: entries, result: &result, mapErr: mapErr, shrunkArrs: shrunkArrs,
+		start: start, startStats: startStats, st: &st, idx: idx, entries: entries,
+		result: &result, mapErr: mapErr, shrunkArrs: shrunkArrs, diff: diff,
 	})
+}
+
+// acceptWalk makes a successful walk the library the rest of the pass reads and
+// saves, returning the arrs the shrink guard left suspect and the changes from
+// the prior library. The guard merges BEFORE the handoff, and that order is
+// load-bearing: every later save persists st.Library, so handing over first
+// would write a shrunken side through as the new baseline. Once replaced, the
+// prior library is unreachable but for the suspect sides' carried items.
+func (s *Scout) acceptWalk(st *state.State, snap *library.Snapshot) ([]string, library.Diff) {
+	shrunkArrs := s.mergeShrunkSides(st, snap)
+	diff := library.DiffSnapshots(&st.Library, snap)
+	st.Library = *snap
+	return shrunkArrs, diff
 }
 
 // warnCatalogueLinkQuality emits the catalogue-wide tracker-link diagnostics for
@@ -548,8 +567,8 @@ func (s *Scout) aniListCycleAttrs(startStats AniListStats) []any {
 // library/mapping/memo but leave the finding table untouched, log the
 // interruption as the shutdown rather than an AniList fault, and emit no
 // completion line. Always healthy: a redeploy is not an ingest fault.
-func (s *Scout) finishInterruptedMatch(ctx context.Context, start time.Time, startStats AniListStats, st *state.State, snap *library.Snapshot, mapCache *mapping.Cache, result *match.Result) bool {
-	st.Library, st.Mapping, st.Memo = *snap, *mapCache, result.Memo
+func (s *Scout) finishInterruptedMatch(ctx context.Context, start time.Time, startStats AniListStats, st *state.State, result *match.Result) bool {
+	st.Memo = result.Memo
 	s.save(ctx, st)
 	attrs := append(s.aniListCycleAttrs(startStats),
 		"duration", time.Since(start).Round(time.Millisecond).String())
@@ -564,12 +583,11 @@ type completedPass struct {
 	start      time.Time
 	mapErr     error
 	st         *state.State
-	snap       *library.Snapshot
-	mapCache   *mapping.Cache
 	idx        *mapping.Index
 	result     *match.Result
 	entries    []seadex.Entry
 	shrunkArrs []string
+	diff       library.Diff
 	startStats AniListStats
 }
 
@@ -579,10 +597,10 @@ type completedPass struct {
 // stale-but-usable map), and persists the refreshed state. On a partial walk the
 // compare runs on the items that walked cleanly only, and finding resolution is
 // scoped so degraded items' prior findings are preserved rather than resolved.
-// p.shrunkArrs are the arrs whose PRIOR items p.snap already carries; that needs
-// no authority narrowing and only decides the completion line's severity.
+// p.shrunkArrs (sides p.st.Library carries from before) need no authority
+// narrowing: they set the completion line's severity and skip logLibrary.
 func (s *Scout) finishCompletedCycle(ctx context.Context, p *completedPass) bool {
-	st, snap, result := p.st, p.snap, p.result
+	st, snap, result := p.st, &p.st.Library, p.result
 	cleanMatches, failedItems := splitFailedMatches(result.Matches)
 	findings := s.comparer.Compare(cleanMatches)
 	// Findings are reported as STATE: the whole set is re-emitted and a condition
@@ -595,7 +613,6 @@ func (s *Scout) finishCompletedCycle(ctx context.Context, p *completedPass) bool
 	s.ready = true
 	s.logLibrary(p)
 
-	diff := library.DiffSnapshots(&st.Library, snap)
 	attrs := make([]any, 0, 28)
 	attrs = append(attrs,
 		"seadex_entries", len(p.entries),
@@ -607,7 +624,7 @@ func (s *Scout) finishCompletedCycle(ctx context.Context, p *completedPass) bool
 	)
 	attrs = append(attrs, s.aniListCycleAttrs(p.startStats)...)
 	attrs = append(attrs,
-		"added", diff.Added, "removed", diff.Removed, "changed", diff.Changed,
+		"added", p.diff.Added, "removed", p.diff.Removed, "changed", p.diff.Changed,
 		"duration", time.Since(p.start).Round(time.Millisecond).String())
 	s.recordAniListDegradation(st, result)
 	s.recordPartialWalk(st, snap)
@@ -617,7 +634,7 @@ func (s *Scout) finishCompletedCycle(ctx context.Context, p *completedPass) bool
 	// "the backstop still runs". Emitted for every reconcile that ran end to end.
 	s.log.Info("reconcile complete", "interval", s.reconcileCadenceAttr())
 
-	st.Library, st.Mapping, st.Memo = *snap, *p.mapCache, result.Memo
+	st.Memo = result.Memo
 	s.save(ctx, st)
 	return true
 }
@@ -625,10 +642,11 @@ func (s *Scout) finishCompletedCycle(ctx context.Context, p *completedPass) bool
 // logLibrary logs only on a clean walk: a partial or shrink-merged snapshot is
 // the same refusal Reporter.reportSnapshot applies.
 func (s *Scout) logLibrary(p *completedPass) {
-	if s.auditor == nil || p.snap.Partial || len(p.shrunkArrs) > 0 {
+	snap := &p.st.Library
+	if s.auditor == nil || snap.Partial || len(p.shrunkArrs) > 0 {
 		return
 	}
-	rep := s.auditor.Audit(p.result.Matches, p.snap, p.idx, p.result.IncompleteIDs)
+	rep := s.auditor.Audit(p.result.Matches, snap, p.idx, p.result.IncompleteIDs)
 	rep.LogLibrary(s.log)
 }
 
@@ -809,12 +827,12 @@ func mapUsable(mapErr error) bool {
 }
 
 // rebuildFeed refreshes the indexer's Torznab feed from the cycle's shared SeaDex
-// snapshot, independent of the arr walk (the feed needs only SeaDex + animap +
-// st: the persisted items and memo and this walk's order set, with no arr call,
-// so an arr outage must not freeze it). It is a no-op when no feed is
-// configured, the SeaDex fetch failed, or the map is unusable - the
-// last-good feed is then kept, because rebuilding against an unusable map would
-// categorize every entry as anime and drop all SeaDex movies from Radarr's view.
+// snapshot and st's library, memo and order set, with no arr call: after a
+// failed walk st still holds the prior library, so an arr outage does not freeze
+// the feed. It is a no-op when no feed is configured, the SeaDex fetch failed or
+// returned no entries, or the map is unusable - the last-good feed is then kept,
+// because rebuilding against an unusable map would categorize every entry as
+// anime and drop all SeaDex movies from Radarr's view.
 func (s *Scout) rebuildFeed(ctx context.Context, entries []seadex.Entry, idx *mapping.Index, st *state.State, errs cycleOutcomes) {
 	if s.feed == nil || errs.seadex != nil || len(entries) == 0 || !mapUsable(errs.mapping) {
 		return
@@ -831,9 +849,9 @@ func (s *Scout) rebuildFeed(ctx context.Context, entries []seadex.Entry, idx *ma
 // quick checks fold their windows into. It is held whatever the rest of the
 // pass does with the fetch, and the previous one is kept when the new one
 // cannot be encoded. A scout with no feed, or one that runs no quick check
-// (external mode), holds none.
+// because every pass is a reconcile (reconcileEvery), holds none.
 func (s *Scout) holdCatalogue(entries []seadex.Entry, start time.Time) {
-	if s.feed == nil || s.pollInterval <= 0 {
+	if s.feed == nil || s.reconcileEvery() == 1 {
 		return
 	}
 	c, err := newCatalogue(entries, start)
@@ -890,27 +908,19 @@ type cycleOutcomes struct {
 }
 
 // handlePreCompareGate applies the pre-compare degradation gate: it reports
-// whether the cycle should stop before the compare pass, the health outcome to
-// return when it should, and the arrs the per-arr shrink guard left SUSPECT
-// (whose prior items the snapshot now carries), which is what makes the
-// completion line read degraded. The library gate runs first, then the shrink
-// guard, then the upstream gate. snap is taken by POINTER because the shrink
-// guard MERGES into it, so every later reader sees one complete library.
-func (s *Scout) handlePreCompareGate(ctx context.Context, st *state.State, snap *library.Snapshot, mapCache *mapping.Cache, entries []seadex.Entry, errs cycleOutcomes) (handled, healthy bool, shrunkArrs []string) {
+// whether the cycle should stop before the compare pass and the health outcome
+// to return when it should. The library gate runs first, then the upstream gate.
+func (s *Scout) handlePreCompareGate(ctx context.Context, st *state.State, entries []seadex.Entry, errs cycleOutcomes) (handled, healthy bool) {
 	// Record the SeaDex fetch outcome exactly once, before the mutually exclusive
 	// gates below pick a winner: gate precedence must not decide whether an
 	// observed SeaDex outage exists in persisted state.
 	s.recordSeaDexFetch(ctx, st, errs.seadex)
-	if walkHandled, walkHealthy := s.handleLibraryGate(ctx, st, mapCache, errs); walkHandled {
-		return true, walkHealthy, nil
+	if walkHandled, walkHealthy := s.handleLibraryGate(ctx, st, errs); walkHandled {
+		return true, walkHealthy
 	}
-	// The shrink guard runs BEFORE the upstream gate, and that order is
-	// load-bearing: the upstream arms persist this snapshot, so merging afterwards
-	// would write a shrunken side through as the new baseline.
-	shrunkArrs = s.mergeShrunkSides(st, snap)
 	// Every upstream arm is degraded but HEALTHY (a restart cannot fix an
 	// upstream outage), so only the library gate above can report unhealthy.
-	return s.handleUpstreamGate(ctx, st, snap, mapCache, entries, errs), true, shrunkArrs
+	return s.handleUpstreamGate(ctx, st, entries, errs), true
 }
 
 // recordSeaDexFetch records the cycle's SeaDex fetch outcome in the persisted
@@ -947,17 +957,13 @@ func (s *Scout) recordSeaDexFetch(ctx context.Context, st *state.State, seaErr e
 // handleLibraryGate gates the compare pass on the library ingest. A failed arr
 // walk is unhealthy: it saves st with the refreshed mapping cache, the order set
 // and the SeaDex streak recorded before it, and keeps the prior snapshot's
-// items, the findings and the memo. It is the ONLY arm that stops the cycle
-// here: a walk that shrank suspiciously still compares (mergeShrunkSides
-// carries that side's prior items instead), and a partial snapshot is not gated
-// either - the compare proceeds on the clean items with the Failed items' rows
-// carried forward.
-func (s *Scout) handleLibraryGate(ctx context.Context, st *state.State, mapCache *mapping.Cache, errs cycleOutcomes) (handled, healthy bool) {
+// items (a failed walk is never accepted), the findings and the memo. It is the
+// ONLY arm that stops the cycle here: a walk that shrank suspiciously still
+// compares (mergeShrunkSides carries that side's prior items instead), and a
+// partial snapshot is not gated either - the compare proceeds on the clean
+// items with the Failed items' rows carried forward.
+func (s *Scout) handleLibraryGate(ctx context.Context, st *state.State, errs cycleOutcomes) (handled, healthy bool) {
 	if errs.walk != nil {
-		// Keep the refreshed mapping cache (discarding it re-downloads an updated
-		// animap body next cycle); the failed walk's itemless snapshot must not
-		// replace the prior one.
-		st.Mapping = *mapCache
 		s.save(ctx, st)
 		// The cycle ran to its degraded end, so emit the completion line the deadman
 		// counts; the walk's ERROR already carries the fault. A shutdown that landed
@@ -1117,20 +1123,20 @@ func carryPriorItems(fresh, prior []library.Item, suspect []string) []library.It
 // owns that discrimination, so a handful of operator overrides on an empty index
 // cannot defeat the gate), a failed fetch, or a successful-but-empty fetch are
 // each degraded but healthy - which is why the health verdict is the CALLER's
-// constant. They preserve prior findings and save only the refreshed snapshot and
-// map (degradedSave). A shutdown during the load or fetch is the shutdown's.
-func (s *Scout) handleUpstreamGate(ctx context.Context, st *state.State, snap *library.Snapshot, mapCache *mapping.Cache, entries []seadex.Entry, errs cycleOutcomes) (handled bool) {
+// constant. Each arm saves st but leaves the memo and the finding table as they
+// were, so an upstream outage or a shutdown cannot falsely resolve findings.
+func (s *Scout) handleUpstreamGate(ctx context.Context, st *state.State, entries []seadex.Entry, errs cycleOutcomes) (handled bool) {
 	if ctx.Err() != nil && (errs.mapping != nil || errs.seadex != nil) {
 		// A shutdown cancelled the cycle during the mapping load or SeaDex fetch: the
 		// errors are the cancellation, not an upstream fault. Preserve findings like
 		// an outage but attribute the interruption to the shutdown; no streak moves.
-		s.degradedSave(ctx, st, snap, mapCache)
+		s.save(ctx, st)
 		s.log.Warn("cycle interrupted by shutdown before comparison; findings not re-reported this cycle",
 			"cause", context.Cause(ctx))
 		return true
 	}
 	if !mapUsable(errs.mapping) {
-		s.degradedSave(ctx, st, snap, mapCache)
+		s.save(ctx, st)
 		// Same feed_kept signal the other arms attach: an unusable map skips the feed
 		// rebuild too, so a configured feed is serving its previous snapshot.
 		s.log.Warn("mapping unusable; skipping comparison, findings re-stated unchanged this cycle",
@@ -1141,12 +1147,12 @@ func (s *Scout) handleUpstreamGate(ctx context.Context, st *state.State, snap *l
 	if errs.seadex != nil {
 		// The failure was already recorded and logged once by recordSeaDexFetch, so
 		// this arm only owns the degraded save, the completion line and the verdict.
-		s.degradedSave(ctx, st, snap, mapCache)
+		s.save(ctx, st)
 		s.cycleGateDegraded("seadex-fetch-failed", "error", logSafeUpstreamError(errs.seadex))
 		return true
 	}
 	if len(entries) == 0 {
-		s.degradedSave(ctx, st, snap, mapCache)
+		s.save(ctx, st)
 		// Same feed_kept signal: a zero-entries response skips the rebuild too, so a
 		// configured feed is serving its previous snapshot.
 		s.log.Warn("seadex returned zero entries; skipping comparison, findings re-stated unchanged this cycle",
@@ -1183,15 +1189,6 @@ func (c *core) loadState(ctx context.Context) state.State {
 		return state.State{}
 	}
 	return st
-}
-
-// degradedSave persists the caches refreshed before the compare pass was skipped
-// (library snapshot and map), leaving the AniList memo and finding table
-// untouched, so a degraded upstream or a shutdown cannot falsely resolve findings.
-func (s *Scout) degradedSave(ctx context.Context, st *state.State, snap *library.Snapshot, mapCache *mapping.Cache) {
-	st.Library = *snap
-	st.Mapping = *mapCache
-	s.save(ctx, st)
 }
 
 // saveGrace bounds the detached shutdown retry, measured from the cancellation
