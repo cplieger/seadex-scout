@@ -391,6 +391,23 @@ func TestFeedEntryInfoTitlesTheOriginalFromItsRoutedCopy(t *testing.T) {
 	}
 }
 
+// TestFeedEntryInfoAFilmOnSeasonZeroStatesItsSonarrScope: a film whose TVDB
+// route is the specials season states that scope, so the indexer's
+// season-0 decision counts it as a holder of a special.
+func TestFeedEntryInfoAFilmOnSeasonZeroStatesItsSonarrScope(t *testing.T) {
+	idx := mapping.NewIndex(mapping.Source{Records: []mapping.Record{
+		{AniListID: 2, TvdbID: 79525, TmdbMovies: []int{5528}, AniDBID: 6008, SeasonKind: mapping.SeasonPresent},
+	}, Mappings: map[int]mapping.Mapping{6008: {Specials: []int{4}, SpecialsTvdb: 79525, SpecialsEpisodes: 1}}})
+	lib := &library.Snapshot{Items: []library.Item{
+		{Arr: library.ArrSonarr, ArrID: 10, TvdbID: 79525, Title: "Code Geass", Year: 2006},
+		{Arr: library.ArrRadarr, ArrID: 11, TmdbID: 5528, Title: "Lelouch of the Resurrection", Year: 2019},
+	}}
+	got := feedInfo(idx, lib, nil, match.Memo{}).Entry(2)
+	if got.Kind != indexer.KindMovie || got.Season != 0 || !got.SeasonKnown {
+		t.Errorf("info(2) = kind %d, season (%d, %v), want a film on the specials season (0, true)", got.Kind, got.Season, got.SeasonKnown)
+	}
+}
+
 func TestFeedEntryInfoSeriesRecordResolvedToAFilmIsServedAsAFilm(t *testing.T) {
 	idx := mapping.NewIndex(mapping.Source{
 		Records: []mapping.Record{
@@ -409,8 +426,10 @@ func TestFeedEntryInfoSeriesRecordResolvedToAFilmIsServedAsAFilm(t *testing.T) {
 	if got.Kind != indexer.KindMovie {
 		t.Errorf("info(1).Kind = %d, want KindMovie: the entry resolved to a Radarr film", got.Kind)
 	}
-	if got.SeasonKnown || got.Season != 0 || got.Seasons != nil {
-		t.Errorf("info(1) = %+v, want no season and no season ranges for a film", got)
+	// A film's resolved season is its TVDB route's Sonarr scope: its own
+	// titles never carry it, and it states no season ranges.
+	if !got.SeasonKnown || got.Season != 6 || got.Seasons != nil {
+		t.Errorf("info(1) = %+v, want the route's season 6 and no season ranges for a film", got)
 	}
 	// Ranges state no episode of season 6, so no Sonarr item may be offered.
 	if got.SeriesTitle != "" || got.TwinEpisodes != nil {

@@ -32,11 +32,16 @@ func TestTwinTitle(t *testing.T) {
 		"[G] Lelouch of the Resurrection (BD 1080p).ass":         1 << 20,
 		"Extras/[G] Lelouch of the Resurrection - Menu (BD).mkv": 10 << 20,
 	})
+	// lone is the film alone, beside its subtitles: no other video.
+	lone := twinFiles(map[string]int64{
+		"[G] Lelouch of the Resurrection (BD 1080p).mkv": 8 << 30,
+		"[G] Lelouch of the Resurrection (BD 1080p).ass": 1 << 20,
+	})
 	filmWithSeries := numberedFiles("[Arid] Steins;Gate - %02d (BD 1080p).mkv", 1, 24, 3<<29)
 	filmWithSeries["[Arid] Steins;Gate - The Movie - Load Region of Deja Vu (BD 1080p).mkv"] = 8 << 30
 	hyoukaPack := numberedFiles("[MTBB] Hyouka - %02d (BD 1080p).mkv", 1, 22, 1<<30)
 	hyoukaPack["[MTBB] Hyouka - 11.5 (OVA) (BD 1080p).mkv"] = 1 << 30
-	geass := EntryInfo{Kind: KindMovie, TwinEpisodes: []int{4}, TwinEntryEpisodes: 1, SeriesTitle: "Code Geass"}
+	geass := EntryInfo{TvdbID: routedTvdbID, Kind: KindMovie, TwinEpisodes: []int{4}, TwinEntryEpisodes: 1, SeriesTitle: "Code Geass"}
 	fallback := geass
 	fallback.TwinEntryEpisodes = 0
 	ovaFallback := fallback
@@ -48,14 +53,17 @@ func TestTwinTitle(t *testing.T) {
 		want      string
 		dualAudio bool
 	}{
-		{name: "a film with BD extras", files: film, info: geass, dualAudio: true, want: "Code Geass S00E04 1080p BluRay Dual Audio [G]"},
+		{name: "a film alone", files: lone, info: geass, dualAudio: true, want: "Code Geass S00E04 1080p BluRay Dual Audio [G]"},
+		// The census counts every video: a creditless opening, a trailer and
+		// a menu beside the film are more files than the one-episode run.
+		{name: "a film with BD extras", files: film, info: geass, dualAudio: true},
 		{
 			name: "a whole-season pack holding the OVA", files: twinFiles(hyoukaPack),
 			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{1}, TwinEntryEpisodes: 1, SeriesTitle: "Hyouka"},
 		},
 		{
 			name: "a film shipped with the series it follows", files: twinFiles(filmWithSeries),
-			info: EntryInfo{Kind: KindMovie, TwinEpisodes: []int{2}, TwinEntryEpisodes: 1, SeriesTitle: "Steins;Gate"},
+			info: EntryInfo{TvdbID: routedTvdbID, Kind: KindMovie, TwinEpisodes: []int{2}, TwinEntryEpisodes: 1, SeriesTitle: "Steins;Gate"},
 		},
 		{
 			name: "one episode of a four-episode ONA", files: twinFiles(map[string]int64{"[AtlasSubbed] Mini Yuri - 01 1080p.mkv": 1 << 28}),
@@ -83,12 +91,12 @@ func TestTwinTitle(t *testing.T) {
 		},
 		{
 			name: "one file answering one AniDB episode over three TVDB specials", files: twinFiles(map[string]int64{"[G] Film (BD 1080p).mkv": 6 << 30}),
-			info: EntryInfo{Kind: KindMovie, TwinEpisodes: []int{4, 5, 6}, TwinEntryEpisodes: 1, SeriesTitle: "Series"},
+			info: EntryInfo{TvdbID: routedTvdbID, Kind: KindMovie, TwinEpisodes: []int{4, 5, 6}, TwinEntryEpisodes: 1, SeriesTitle: "Series"},
 			want: "Series S00E04-E06 1080p BluRay [G]",
 		},
 		{
 			name: "one film of a three-film entry", files: twinFiles(map[string]int64{"Mononoke The Movie The Phantom in the Rain (2024) (1080p).mkv": 6 << 30}),
-			info: EntryInfo{Kind: KindMovie, TwinEpisodes: []int{4, 5, 6}, TwinEntryEpisodes: 3, SeriesTitle: "Mononoke"},
+			info: EntryInfo{TvdbID: routedTvdbID, Kind: KindMovie, TwinEpisodes: []int{4, 5, 6}, TwinEntryEpisodes: 3, SeriesTitle: "Mononoke"},
 		},
 		{
 			name: "two placed episodes padded to the run by unrecognised videos",
@@ -102,7 +110,14 @@ func TestTwinTitle(t *testing.T) {
 			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{2, 3, 4, 5, 6}, TwinEntryEpisodes: 5, SeriesTitle: "Food Wars!"},
 		},
 		{
+			// A run of one stands for a known entry of several episodes only
+			// where the files number the whole entry: two of three may be
+			// two parts of it.
 			name: "two files of a special answering three AniDB episodes", files: twinFiles(numberedFiles("[G] Saiki Kusuo no Psi Nan - Kanketsu-hen - %02d (WEB 1080p).mkv", 1, 2, 1<<30)),
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{2}, TwinEntryEpisodes: 3, SeriesTitle: "The Disastrous Life of Saiki K."},
+		},
+		{
+			name: "three files of a special answering three AniDB episodes", files: twinFiles(numberedFiles("[G] Saiki Kusuo no Psi Nan - Kanketsu-hen - %02d (WEB 1080p).mkv", 1, 3, 1<<30)),
 			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{2}, TwinEntryEpisodes: 3, SeriesTitle: "The Disastrous Life of Saiki K."},
 			want: "The Disastrous Life of Saiki K. S00E02 1080p WEB-DL [G]",
 		},
@@ -120,12 +135,12 @@ func TestTwinTitle(t *testing.T) {
 		{
 			name:  "a film and its making-of under the run's folder",
 			files: twinFiles(map[string]int64{"Film S01E07-E08/Movie (1080p).mkv": 1 << 30, "Film S01E07-E08/Making Of (1080p).mkv": 300 << 20}),
-			info:  EntryInfo{Kind: KindMovie, TwinSeason: 1, TwinEpisodes: []int{7, 8}, TwinEntryEpisodes: 1, SeriesTitle: "Initial D"},
+			info:  EntryInfo{TvdbID: routedTvdbID, Kind: KindMovie, TwinSeason: 1, TwinEpisodes: []int{7, 8}, TwinEntryEpisodes: 1, SeriesTitle: "Initial D"},
 		},
 		{
 			name:  "a film and its making-of under the run's folder, the entry's count unknown",
 			files: twinFiles(map[string]int64{"Film S01E07-E09/Movie (1080p).mkv": 1 << 30, "Film S01E07-E09/Making Of (1080p).mkv": 300 << 20}),
-			info:  EntryInfo{Kind: KindMovie, TwinSeason: 1, TwinEpisodes: []int{7, 8, 9}, SeriesTitle: "Initial D"},
+			info:  EntryInfo{TvdbID: routedTvdbID, Kind: KindMovie, TwinSeason: 1, TwinEpisodes: []int{7, 8, 9}, SeriesTitle: "Initial D"},
 		},
 		{
 			name: "a film in one folder per episode, the entry's count unknown",
@@ -134,7 +149,7 @@ func TestTwinTitle(t *testing.T) {
 				"Film S01E08 (BD 1080p)/Film (BD 1080p).mkv": 1 << 30,
 				"Film S01E09 (BD 1080p)/Film (BD 1080p).mkv": 1 << 30,
 			}),
-			info: EntryInfo{Kind: KindMovie, TwinSeason: 1, TwinEpisodes: []int{7, 8, 9}, SeriesTitle: "Initial D"},
+			info: EntryInfo{TvdbID: routedTvdbID, Kind: KindMovie, TwinSeason: 1, TwinEpisodes: []int{7, 8, 9}, SeriesTitle: "Initial D"},
 			want: "Initial D S01E07-E09 1080p BluRay [G]",
 		},
 		{
@@ -195,15 +210,15 @@ func TestTwinTitle(t *testing.T) {
 		},
 		{
 			name: "a gapped placement", files: twinFiles(numberedFiles("[G] Overlord Movie - %02d (BD 1080p).mkv", 1, 3, 4<<30)),
-			info: EntryInfo{Kind: KindMovie, TwinEpisodes: []int{9, 12, 13}, TwinEntryEpisodes: 3, SeriesTitle: "Overlord"},
+			info: EntryInfo{TvdbID: routedTvdbID, Kind: KindMovie, TwinEpisodes: []int{9, 12, 13}, TwinEntryEpisodes: 3, SeriesTitle: "Overlord"},
 		},
-		{name: "episode 999", files: film, info: EntryInfo{Kind: KindMovie, TwinEpisodes: []int{999}, TwinEntryEpisodes: 1, SeriesTitle: "S"}, dualAudio: true, want: "S S00E999 1080p BluRay Dual Audio [G]"},
-		{name: "episode 1000", files: film, info: EntryInfo{Kind: KindMovie, TwinEpisodes: []int{1000}, TwinEntryEpisodes: 1, SeriesTitle: "S"}},
-		{name: "the single-special fallback on one file", files: film, info: fallback, dualAudio: true, want: "Code Geass S00E04 1080p BluRay Dual Audio [G]"},
-		{name: "the single-special fallback for an OVA on one file", files: film, info: ovaFallback},
+		{name: "episode 999", files: lone, info: EntryInfo{TvdbID: routedTvdbID, Kind: KindMovie, TwinEpisodes: []int{999}, TwinEntryEpisodes: 1, SeriesTitle: "S"}, dualAudio: true, want: "S S00E999 1080p BluRay Dual Audio [G]"},
+		{name: "episode 1000", files: lone, info: EntryInfo{TvdbID: routedTvdbID, Kind: KindMovie, TwinEpisodes: []int{1000}, TwinEntryEpisodes: 1, SeriesTitle: "S"}},
+		{name: "the single-special fallback on one file", files: lone, info: fallback, dualAudio: true, want: "Code Geass S00E04 1080p BluRay Dual Audio [G]"},
+		{name: "the single-special fallback for an OVA on one file", files: lone, info: ovaFallback},
 		{name: "the single-special fallback on two files", files: twinFiles(numberedFiles("[G] Code Geass Akito - %02d (BD 1080p).mkv", 1, 2, 3<<30)), info: fallback},
-		{name: "no episode", files: film, info: EntryInfo{Kind: KindMovie, SeriesTitle: "Code Geass"}},
-		{name: "blank series title", files: film, info: EntryInfo{Kind: KindMovie, TwinEpisodes: []int{4}, TwinEntryEpisodes: 1, SeriesTitle: "  "}},
+		{name: "no episode", files: film, info: EntryInfo{TvdbID: routedTvdbID, Kind: KindMovie, SeriesTitle: "Code Geass"}},
+		{name: "blank series title", files: film, info: EntryInfo{TvdbID: routedTvdbID, Kind: KindMovie, TwinEpisodes: []int{4}, TwinEntryEpisodes: 1, SeriesTitle: "  "}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

@@ -3,6 +3,7 @@ package indexer
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/cplieger/seadex-scout/internal/releasename/episode"
 )
@@ -53,6 +54,11 @@ type lineRead struct {
 	// rewritten is a span the checks need that has no offsets in the title,
 	// because the line read rewritten text there.
 	rewritten bool
+	// seasonZero is a reading that names season 0 by a season number it
+	// captured, whatever its kind: S00E05, S00, a part of S00, or S00-S01.
+	// No other reading is on season 0: an episode with no season number reads
+	// season 1, and an absolute number's season 0 is no season.
+	seasonZero bool
 }
 
 // titleOutcome is what a title read, or a check made of reads, came to.
@@ -166,6 +172,9 @@ func chosenFacts(c *episode.Reading) lineRead {
 	var numbered, rewritten bool
 	l.tokenStart, l.tokenEnd, numbered, rewritten = tokenOf(c.Captures)
 	l.rewritten = l.rewritten || rewritten
+	l.seasonZero = slices.ContainsFunc(c.Captures, func(t episode.Token) bool {
+		return t.Capture == episode.CaptureSeason && t.Number.OK && t.Number.Int == 0
+	})
 	if l.kind == placeNone && numbered {
 		l.kind = placeOther
 	}

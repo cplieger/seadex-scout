@@ -295,7 +295,7 @@ func routeCases() []routeCase {
 			{Item: sonarrSpecials(5, 85249, fmaSeries, map[int]bool{21: true})},
 		}
 	}
-	fmaFeed := feedView{kind: indexer.KindMovie, title: fmaFilm, year: 2011, tvdb: 85249, twinEpisodes: []int{21}, twinEntry: 3, seriesTitle: fmaSeries}
+	fmaFeed := feedView{kind: indexer.KindMovie, title: fmaFilm, year: 2011, tvdb: 85249, seasonKnown: true, twinEpisodes: []int{21}, twinEntry: 3, seriesTitle: fmaSeries}
 	porco := surfaces{
 		matches:  []matchView{m(library.ArrRadarr, "id", "")},
 		rows:     []rowView{movieRow(behind)},
@@ -330,7 +330,7 @@ func routeCases() []routeCase {
 		matches: []matchView{m(library.ArrSonarr, "unmapped", "")},
 		feed:    feedView{kind: indexer.KindSeries, title: "Three Little Ghosts", year: 1988},
 	}
-	initialDFeed := feedView{kind: indexer.KindMovie, title: "Initial D Third Stage", year: 2001, tvdb: 70900, twinSeason: 3, twinEpisodes: []int{1}, seriesTitle: initialD}
+	initialDFeed := feedView{kind: indexer.KindMovie, title: "Initial D Third Stage", year: 2001, tvdb: 70900, season: 3, seasonKnown: true, twinSeason: 3, twinEpisodes: []int{1}, seriesTitle: initialD}
 	initialDBoth := surfaces{
 		matches: []matchView{m(library.ArrRadarr, "id", ""), m(library.ArrSonarr, "id", "")},
 		rows: []rowView{
@@ -344,7 +344,7 @@ func routeCases() []routeCase {
 		matches:  []matchView{m(library.ArrRadarr, "id", ""), m(library.ArrSonarr, "id", "")},
 		rows:     []rowView{movieRow(behind), {arr: library.ArrSonarr, verdict: behind, scope: "season", season: 1}},
 		findings: []string{radarr, sonarr},
-		feed:     feedView{kind: indexer.KindMovie, title: "OVA 619", year: 1990, tvdb: 398170},
+		feed:     feedView{kind: indexer.KindMovie, title: "OVA 619", year: 1990, tvdb: 398170, season: 1, seasonKnown: true},
 	}
 	infinityFeed := feedView{kind: indexer.KindMovie, title: infinity, year: 2025, tvdb: 348545}
 	return []routeCase{
@@ -397,13 +397,13 @@ func routeCases() []routeCase {
 				rows:        []rowView{movieRow(behind), s0(behind, true, 3)},
 				findings:    []string{radarr, sonarr},
 				notOnSeaDex: []string{library.ArrSonarr + " Series 72025"},
-				feed:        feedView{kind: indexer.KindMovie, title: "Film 399", year: 1990, tvdb: 72025, twinEpisodes: []int{3}, twinEntry: 1, seriesTitle: "Series 72025"},
+				feed:        feedView{kind: indexer.KindMovie, title: "Film 399", year: 1990, tvdb: 72025, seasonKnown: true, twinEpisodes: []int{3}, twinEntry: 1, seriesTitle: "Series 72025"},
 			},
 			off: surfaces{
 				matches:  []matchView{m(library.ArrRadarr, "id", "")},
 				rows:     []rowView{movieRow(behind)},
 				findings: []string{radarr},
-				feed:     feedView{kind: indexer.KindMovie, title: "Film 399", year: 1990, tvdb: 72025, twinEpisodes: []int{3}, twinEntry: 1, seriesTitle: "Series 72025"},
+				feed:     feedView{kind: indexer.KindMovie, title: "Film 399", year: 1990, tvdb: 72025, seasonKnown: true, twinEpisodes: []int{3}, twinEntry: 1, seriesTitle: "Series 72025"},
 			},
 		},
 		{
@@ -417,13 +417,13 @@ func routeCases() []routeCase {
 				rows:        []rowView{movieRow(behind), s0(behind, true, 26, 28)},
 				findings:    []string{radarr, sonarr},
 				notOnSeaDex: []string{library.ArrSonarr + " Series 305089"},
-				feed:        feedView{kind: indexer.KindMovie, title: "Film 100049", year: 2018, tvdb: 305089, twinEpisodes: []int{26, 28}, twinEntry: 2, seriesTitle: "Series 305089"},
+				feed:        feedView{kind: indexer.KindMovie, title: "Film 100049", year: 2018, tvdb: 305089, seasonKnown: true, twinEpisodes: []int{26, 28}, twinEntry: 2, seriesTitle: "Series 305089"},
 			},
 			off: surfaces{
 				matches:  []matchView{m(library.ArrRadarr, "id", "")},
 				rows:     []rowView{movieRow(behind)},
 				findings: []string{radarr},
-				feed:     feedView{kind: indexer.KindMovie, title: "Film 100049", year: 2018, tvdb: 305089, twinEpisodes: []int{26, 28}, twinEntry: 2, seriesTitle: "Series 305089"},
+				feed:     feedView{kind: indexer.KindMovie, title: "Film 100049", year: 2018, tvdb: 305089, seasonKnown: true, twinEpisodes: []int{26, 28}, twinEntry: 2, seriesTitle: "Series 305089"},
 			},
 		},
 		{
@@ -437,13 +437,13 @@ func routeCases() []routeCase {
 				rows:        []rowView{movieRow(behind)},
 				findings:    []string{radarr},
 				notOnSeaDex: []string{library.ArrSonarr + " Dragon Ball"},
-				feed:        feedView{kind: indexer.KindMovie, title: "Dragon Ball: Curse of the Blood Rubies", year: 1986, tvdb: 76666},
+				feed:        feedView{kind: indexer.KindMovie, title: "Dragon Ball: Curse of the Blood Rubies", year: 1986, tvdb: 76666, seasonKnown: true},
 			},
 			off: surfaces{
 				matches:  []matchView{m(library.ArrRadarr, "id", "")},
 				rows:     []rowView{movieRow(behind)},
 				findings: []string{radarr},
-				feed:     feedView{kind: indexer.KindMovie, title: "Dragon Ball: Curse of the Blood Rubies", year: 1986, tvdb: 76666},
+				feed:     feedView{kind: indexer.KindMovie, title: "Dragon Ball: Curse of the Blood Rubies", year: 1986, tvdb: 76666, seasonKnown: true},
 			},
 		},
 		{
@@ -457,13 +457,13 @@ func routeCases() []routeCase {
 				rows:        []rowView{movieRow(behind)},
 				findings:    []string{radarr},
 				notOnSeaDex: []string{library.ArrSonarr + " Macross"},
-				feed:        feedView{kind: indexer.KindMovie, title: "Macross: Do You Remember Love?", year: 1984, tvdb: 73038, twinEpisodes: []int{1}, seriesTitle: "Macross"},
+				feed:        feedView{kind: indexer.KindMovie, title: "Macross: Do You Remember Love?", year: 1984, tvdb: 73038, seasonKnown: true, twinEpisodes: []int{1}, seriesTitle: "Macross"},
 			},
 			off: surfaces{
 				matches:  []matchView{m(library.ArrRadarr, "id", "")},
 				rows:     []rowView{movieRow(behind)},
 				findings: []string{radarr},
-				feed:     feedView{kind: indexer.KindMovie, title: "Macross: Do You Remember Love?", year: 1984, tvdb: 73038, twinEpisodes: []int{1}, seriesTitle: "Macross"},
+				feed:     feedView{kind: indexer.KindMovie, title: "Macross: Do You Remember Love?", year: 1984, tvdb: 73038, seasonKnown: true, twinEpisodes: []int{1}, seriesTitle: "Macross"},
 			},
 		},
 		{

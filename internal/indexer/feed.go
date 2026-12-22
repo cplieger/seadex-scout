@@ -50,8 +50,11 @@ type EntryInfo struct {
 	// a film placed on a regular season.
 	TwinSeason int
 	Year       int
-	// Season is the season number this entry's releases belong to, and SeasonKnown
-	// reports whether one was resolved at all.
+	// Season is the season of the Sonarr series the entry's TVDB route places
+	// its releases in (0 is the specials season), and SeasonKnown reports
+	// whether one was resolved at all. A film with a TVDB route has one too:
+	// its own titles never carry a season, but on the specials season it
+	// makes its release a special for every holder (s0Decision).
 	Season int
 	// TvdbID is the series id the entry's mapping record carries, 0 when it has
 	// none. It feeds the rendered tvdbid attribute, which is what lets Sonarr

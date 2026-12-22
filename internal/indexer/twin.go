@@ -57,16 +57,26 @@ const maxTwinEpisode = 999
 // twinCandidate is the release's Sonarr item title, SeriesTitle with its
 // run's SxxEaa or SxxEaa-Ebb token (Sonarr reads first..last:
 // https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Parser/Parser.cs#L1048-L1057),
-// built with no read, with its run; ok is false, with no candidate, when the
-// mapping states no run t can carry or no series to head it, and when Sonarr
-// numbers the series in a non-aired order (no twin is written then).
-func twinCandidate(t *seadex.Torrent, info *EntryInfo) (cand candidate, first, last int, ok bool) {
+// built with no read; ok is false, with no candidate, when the mapping
+// states no run t can carry or no series to head it, and when the entry has
+// no Sonarr route an app-made placement needs (placeable).
+func twinCandidate(t *seadex.Torrent, info *EntryInfo) (candidate, bool) {
 	series := strings.TrimSpace(info.SeriesTitle)
-	first, last, ok = twinRun(t, info)
-	if !ok || series == "" || info.NonAiredOrder {
-		return candidate{}, 0, 0, false
+	first, last, ok := twinRun(t, info)
+	if !ok || series == "" || !placeable(info) {
+		return candidate{}, false
 	}
-	return headedCandidate(series, wanted{kind: wantEpisodes, season: info.TwinSeason, first: first, last: last}, t), first, last, true
+	return headedCandidate(series, wanted{kind: wantEpisodes, season: info.TwinSeason, first: first, last: last}, t), true
+}
+
+// listingTwin is one listing's own twin candidate (twinCandidate) where its
+// identity is no special: a positive season's only, since a season-0 twin
+// is its identity's season-0 decision's (canonicalTwin).
+func listingTwin(t *seadex.Torrent, info *EntryInfo) (candidate, bool) {
+	if info.TwinSeason == 0 {
+		return candidate{}, false
+	}
+	return twinCandidate(t, info)
 }
 
 // twinRun is the run of TwinSeason episodes torrent t may be labeled as, ok false
@@ -94,24 +104,25 @@ func twinRun(t *seadex.Torrent, info *EntryInfo) (first, last int, ok bool) {
 	return run[0], run[len(run)-1], true
 }
 
-// holdsOnlyTheEntry reports whether t's files are the entry's whole content and
-// nothing else, for a run of runLen TVDB episodes answering entry episodes (0
-// when unknown). The census refuses past the most episodes it can hold and
-// unless its files own exactly that many (payload.Episodes Bound and Owned);
-// past a run of one those must number entry or runLen. A census that recognised
-// none falls back to the payload count, as unrecognised files must not pad a
-// partial run. With the count unknown only a film can prove one file is the
-// whole entry: a row may name one episode of a several-episode OVA.
+// holdsOnlyTheEntry reports whether t's files are the entry's whole content,
+// for a run of runLen TVDB episodes answering entry episodes (0: unknown),
+// counting the census's videos, unnumbered extras included, which must own
+// every episode they bound. A run of one stands for a known entry of several
+// episodes only when the files or the owned episodes number the entry; past
+// a run of one the episodes, else the files, must number entry or runLen.
+// With the count unknown only a film proves one file is the whole entry: a
+// row may name one episode of a several-episode OVA.
 func holdsOnlyTheEntry(t *seadex.Torrent, info *EntryInfo, runLen int) bool {
 	entry := info.TwinEntryEpisodes
-	files := len(payload.Names(t.Files))
 	e := payload.EpisodesOf(t.Files)
-	episodes := e.Bound()
+	files, episodes := len(e.Files()), e.Bound()
 	switch {
 	case files < 1 || files > max(entry, runLen, 1) || episodes > max(entry, runLen) || e.Owned() != episodes || e.Restarts():
 		return false
 	case entry == 0 && info.Kind != KindMovie:
 		return false
+	case runLen == 1 && entry > 1:
+		return files == entry || episodes == entry
 	case runLen == 1:
 		return true
 	case episodes > 0:
@@ -222,9 +233,11 @@ func (v titleVote) settle() (string, titleOutcome) {
 
 type catalogueTwin struct {
 	key, hash, url string
-	size           int64
-	alID           int
-	split          bool
+	// identity is the release identity of key (identities), which
+	// catalogueAnswer suppresses by.
+	identity string
+	size     int64
+	alID     int
 }
 
 // specialRun is the special a twin answers: its series' query key
@@ -378,14 +391,17 @@ func (c *curation) answerSpecial(q url.Values, scope, abPasskey string, proxied 
 
 // catalogueAnswer is the catalogue twins of series that answer its episode
 // ep: each row of this scope a lookup folds like a proxied result into a twin
-// that answers it (renderCatalogueTwin), unless a proxied result holds the
-// row's release.
+// that answers it (renderCatalogueTwin), unless a proxied result is of the
+// row's release identity (searchResult.identity).
 func (c *curation) catalogueAnswer(series string, ep int, scope, abPasskey string, proxied []searchResult) []item {
-	held := proxiedIdentities(proxied)
+	held := make(map[string]bool, len(proxied))
+	for j := range proxied {
+		held[proxied[j].identity] = true
+	}
 	var out []item
 	for i := range c.twins[series] {
 		ct := &c.twins[series][i]
-		if scopeOfKey(ct.key) != scope || held[ct.key] || held[ct.hash] {
+		if scopeOfKey(ct.key) != scope || held[ct.identity] {
 			continue
 		}
 		if it, ok := c.renderCatalogueTwin(ct, series, ep, scope, abPasskey); ok {
@@ -396,9 +412,6 @@ func (c *curation) catalogueAnswer(series string, ep int, scope, abPasskey strin
 }
 
 func (c *curation) renderCatalogueTwin(ct *catalogueTwin, series string, ep int, scope, abPasskey string) (item, bool) {
-	if ct.split {
-		return item{}, false
-	}
 	verdict := c.lookup(scope, ct.hash, ct.url, ct.url)
 	dl, resolved := downloadURLForScope(scope, ct.url, abPasskey)
 	if !verdict.special.answers(series, ep) || !resolved {
@@ -418,18 +431,4 @@ func (c *curation) renderCatalogueTwin(ct *catalogueTwin, series string, ep int,
 		it.InfoURL = entryURL(ct.alID)
 	}
 	return it, true
-}
-
-// proxiedIdentities is the tracker keys and info hashes items carry; a twin
-// keys to its original's identity (twinFragment).
-func proxiedIdentities(items []searchResult) map[string]bool {
-	ids := make(map[string]bool, 2*len(items))
-	for i := range items {
-		it := &items[i]
-		for _, id := range []string{trackerKeyFromURL(it.InfoURL), trackerKeyFromURL(it.GUID), validInfoHash(it.InfoHash)} {
-			ids[id] = true
-		}
-	}
-	delete(ids, "")
-	return ids
 }

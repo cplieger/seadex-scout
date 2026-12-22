@@ -120,6 +120,20 @@ func matchesWant(got []wireItem, wants []want) bool {
 	})
 }
 
+// fmaWholeFiles and gitsWholeFiles are the whole of the FMA film's entry and
+// of entry 43, whose mappings count three and six episodes on a run of one.
+var (
+	fmaWholeFiles = []string{
+		"Fullmetal Alchemist The Sacred Star of Milos (1080p) [GrpA].mkv",
+		"Fullmetal Alchemist The Sacred Star of Milos - Special 1 (1080p) [GrpA].mkv",
+		"Fullmetal Alchemist The Sacred Star of Milos - Special 2 (1080p) [GrpA].mkv",
+	}
+	gitsWholeFiles = []string{
+		"Ghost in the Shell - 01 (1080p) [GrpA].mkv", "Ghost in the Shell - 02 (1080p) [GrpA].mkv", "Ghost in the Shell - 03 (1080p) [GrpA].mkv",
+		"Ghost in the Shell - 04 (1080p) [GrpA].mkv", "Ghost in the Shell - 05 (1080p) [GrpA].mkv", "Ghost in the Shell - 06 (1080p) [GrpA].mkv",
+	}
+)
+
 func routeTorrent(id int, files ...string) seadex.Torrent {
 	t := seadex.Torrent{Tracker: "Nyaa", URL: fmt.Sprintf("https://nyaa.si/view/%d", id), IsBest: true, ReleaseGroup: "GrpA"}
 	for _, f := range files {
@@ -145,13 +159,13 @@ const (
 var (
 	factsPorco    = routeFacts{title: "Porco Rosso", year: 1992, kind: KindMovie}
 	factsBlueBox  = routeFacts{title: "Blue Box", year: 2024, kind: KindSeries, season: 1, seasonKnown: true, tvdb: 429934, seasons: []SeasonRange{{Season: 1, First: 1, Last: 25}}}
-	factsFMA      = routeFacts{title: routeFMAFilm, year: 2011, kind: KindMovie, tvdb: 85249, twinEpisodes: []int{21}, twinEntry: 3, series: routeFMASeries}
-	facts399      = routeFacts{title: "Film 399", year: 1990, kind: KindMovie, tvdb: 72025, twinEpisodes: []int{3}, twinEntry: 1, series: "Series 72025"}
-	factsMacross  = routeFacts{title: "Macross: Do You Remember Love?", year: 1984, kind: KindMovie, tvdb: 73038, twinEpisodes: []int{1}, series: "Macross"}
-	facts100049   = routeFacts{title: "Film 100049", year: 2018, kind: KindMovie, tvdb: 305089, twinEpisodes: []int{26, 28}, twinEntry: 2, series: "Series 305089"}
-	factsDB502    = routeFacts{title: "Dragon Ball: Curse of the Blood Rubies", year: 1986, kind: KindMovie, tvdb: 76666}
-	factsInitialD = routeFacts{title: "Initial D Third Stage", year: 2001, kind: KindMovie, tvdb: 70900, twinSeason: 3, twinEpisodes: []int{1}, series: "Initial D"}
-	facts619      = routeFacts{title: "OVA 619", year: 1990, kind: KindMovie, tvdb: 398170}
+	factsFMA      = routeFacts{title: routeFMAFilm, year: 2011, kind: KindMovie, tvdb: 85249, seasonKnown: true, twinEpisodes: []int{21}, twinEntry: 3, series: routeFMASeries}
+	facts399      = routeFacts{title: "Film 399", year: 1990, kind: KindMovie, tvdb: 72025, seasonKnown: true, twinEpisodes: []int{3}, twinEntry: 1, series: "Series 72025"}
+	factsMacross  = routeFacts{title: "Macross: Do You Remember Love?", year: 1984, kind: KindMovie, tvdb: 73038, seasonKnown: true, twinEpisodes: []int{1}, series: "Macross"}
+	facts100049   = routeFacts{title: "Film 100049", year: 2018, kind: KindMovie, tvdb: 305089, seasonKnown: true, twinEpisodes: []int{26, 28}, twinEntry: 2, series: "Series 305089"}
+	factsDB502    = routeFacts{title: "Dragon Ball: Curse of the Blood Rubies", year: 1986, kind: KindMovie, tvdb: 76666, seasonKnown: true}
+	factsInitialD = routeFacts{title: "Initial D Third Stage", year: 2001, kind: KindMovie, tvdb: 70900, season: 3, seasonKnown: true, twinSeason: 3, twinEpisodes: []int{1}, series: "Initial D"}
+	facts619      = routeFacts{title: "OVA 619", year: 1990, kind: KindMovie, tvdb: 398170, season: 1, seasonKnown: true}
 	factsInfinity = routeFacts{title: "Demon Slayer: Kimetsu no Yaiba Infinity Castle", year: 2025, kind: KindMovie, tvdb: 348545}
 	factsFMAOrder = routeFacts{title: routeFMAFilm, year: 2011, kind: KindMovie, tvdb: 85249, nonAired: true}
 	factsFMAAlone = routeFacts{title: routeFMAFilm, year: 2011, kind: KindMovie, tvdb: 85249}
@@ -189,6 +203,9 @@ func feedRouteCases() []feedRouteCase {
 		gitsTwin     = routeGITS + " S00E01 1080p [GrpA]"
 	)
 	fmaFile := routeTorrent(9135, "Fullmetal Alchemist The Sacred Star of Milos (1080p) [GrpA].mkv")
+	// The whole entry: its mapping counts three episodes, and a run of one
+	// stands for them only where the files number them all.
+	fmaWhole := routeTorrent(9135, fmaWholeFiles...)
 	single := func(alID int, f routeFacts, t seadex.Torrent) (map[int]routeFacts, []seadex.Entry) {
 		return map[int]routeFacts{alID: f}, oneEntry(alID, t)
 	}
@@ -219,6 +236,10 @@ func feedRouteCases() []feedRouteCase {
 		name:   "both, season 0 (9135)",
 		sonarr: []want{sonarrItem(fmaTwin, 85249)}, radarr: []want{film(fmaFilmTitle, 85249)},
 		any: []want{film(fmaFilmTitle, 85249), sonarrItem(fmaTwin, 85249)}, persisted: fmaTwin,
+	}, 9135, factsFMA, fmaWhole)
+	add(feedRouteCase{
+		name:   "both, season 0, one file of a three-episode entry (9135)",
+		sonarr: []want{placeholder}, radarr: []want{film(fmaFilmTitle, 85249)}, any: []want{film(fmaFilmTitle, 85249)},
 	}, 9135, factsFMA, fmaFile)
 	add(feedRouteCase{
 		name:   "both, season 0, typed special (399)",
@@ -295,7 +316,7 @@ func feedRouteCases() []feedRouteCase {
 		sonarr: []want{sonarrItem(gitsTwin, 73749)}, radarr: []want{placeholder},
 		any:       []want{{title: gitsTwin, cats: []int{catAnime}, tvdb: 73749}, sonarrItem(gitsTwin, 73749)},
 		persisted: gitsTwin,
-	}, 43, factsGITS43, routeTorrent(43, "Ghost in the Shell (1080p) [GrpA].mkv"))
+	}, 43, factsGITS43, routeTorrent(43, gitsWholeFiles...))
 	add(feedRouteCase{
 		name:   "no route, memo MOVIE (216)",
 		sonarr: []want{placeholder}, radarr: []want{film("Welcome to Pia Carrot!! Sayaka's Love Story (2002) 1080p [GrpA]", 0)},
@@ -315,7 +336,7 @@ func feedRouteCases() []feedRouteCase {
 		sonarr: []want{placeholder}, radarr: []want{placeholder}, any: []want{placeholder},
 	}, 310, factsGhosts, routeTorrent(310, "Three Little Ghosts - 01 (1080p) [GrpA].mkv", "Three Little Ghosts - 02 (1080p) [GrpA].mkv"))
 	// Two specials of one series hold the release on different runs: neither
-	// run is served, on its own title or as a twin (specialDecision).
+	// run is served, on its own title or as a twin (s0Decision).
 	gits := routeTorrent(43, "Ghost in the Shell (1080p) [GrpA].mkv")
 	cases = append(cases, feedRouteCase{
 		name:    "tvdb only, season 0, two holders on two runs (43 and 44)",
@@ -461,7 +482,7 @@ func TestFeedSearchPairsOnlyAStatedRun(t *testing.T) {
 // positive-season Sonarr item, whose episode is not a special.
 func TestFeedSpecialSearchAnswersOnlySeasonZeroRuns(t *testing.T) {
 	entries := []seadex.Entry{
-		{AniListID: 9135, Torrents: []seadex.Torrent{routeTorrent(9135, "Fullmetal Alchemist The Sacred Star of Milos (1080p) [GrpA].mkv")}},
+		{AniListID: 9135, Torrents: []seadex.Torrent{routeTorrent(9135, fmaWholeFiles...)}},
 		{AniListID: 187, Torrents: []seadex.Torrent{routeTorrent(187, "Initial D Third Stage (1080p) [GrpA].mkv")}},
 	}
 	ix := routeIndexer(t, entries, map[int]routeFacts{9135: factsFMA, 187: factsInitialD}, emptyUpstreamFeed)

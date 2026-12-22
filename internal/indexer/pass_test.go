@@ -128,8 +128,9 @@ func TestAFullPassHarvestsOnlyWhatSeaDexListsNow(t *testing.T) {
 // harvests a tracker's whole-season title over one file naming S01E07, RSS
 // serves it edited to that episode only for a series item whose entry has a
 // Sonarr route of its own: an unrouted entry's item and a film's item, whose
-// entry has both routes, are served the title as written, after the harvest
-// and after a quick pass. The routed series is the premise: the edit is made.
+// entry has both routes, get no edit, and the whole season over the one file
+// is withheld, so they keep their own titles, after the harvest and after a
+// quick pass. The routed series is the premise: the edit is made.
 func TestAHarvestEditWritesNoNumbersForAnUnroutedEntry(t *testing.T) {
 	for name, tc := range map[string]struct {
 		info               EntryInfo
@@ -139,7 +140,7 @@ func TestAHarvestEditWritesNoNumbersForAnUnroutedEntry(t *testing.T) {
 	}{
 		"no route": {
 			info: EntryInfo{Title: "Show", Kind: KindSeries}, rss: routeSonarrRSS,
-			harvested: "Show - S01 [G]", file: "Show - S01E07 [G].mkv", first: "Show [G]", wants: "Show - S01 [G]",
+			harvested: "Show - S01 [G]", file: "Show - S01E07 [G].mkv", first: "Show [G]", wants: "Show [G]",
 		},
 		"a route of its own": {
 			info: EntryInfo{Title: "Show", Kind: KindSeries, TvdbID: routedTvdbID}, rss: routeSonarrRSS,
@@ -147,7 +148,7 @@ func TestAHarvestEditWritesNoNumbersForAnUnroutedEntry(t *testing.T) {
 		},
 		"a film with both routes": {
 			info: EntryInfo{Title: "Film", Kind: KindMovie, TvdbID: routedTvdbID}, rss: routeRadarrRSS,
-			harvested: "Film - S01 [G]", file: "Film - S01E07 [G].mkv", first: "Film [G]", wants: "Film - S01 [G]",
+			harvested: "Film - S01 [G]", file: "Film - S01E07 [G].mkv", first: "Film [G]", wants: "Film [G]",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

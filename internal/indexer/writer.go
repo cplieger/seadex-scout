@@ -800,8 +800,8 @@ func (s *keySet) retain(feeds ...[]journalItem) {
 // warnedSet is the exclusion set splitCurationWarned builds and the carry side consumes
 // as one value: keys holds the distinct tracker keys of the excluded listings
 // (also the warned_excluded operator count), and ids holds every excluded
-// identity signal (tracker key AND info hash), transitively closed over shared
-// identities by collectWarnedIdentities' graph traversal.
+// identity signal (tracker key AND info hash), over whole release identities
+// (collectWarnedIdentities).
 type warnedSet struct {
 	keys map[string]struct{}
 	ids  map[string]struct{}
@@ -823,14 +823,13 @@ func (ws *warnedSet) retracts(it *journalItem) bool {
 }
 
 // splitCurationWarned partitions the catalogue for the feed: it returns a copy of
-// entries without every listing the warned traversal reached, plus the warnedSet
-// the carry side consumes.
-func splitCurationWarned(entries []seadex.Entry, tags tagfilter.Filter) (kept []seadex.Entry, ws warnedSet) {
+// entries without every listing of a warned release identity (ids, every
+// listing's), plus the warnedSet the carry side consumes.
+func splitCurationWarned(entries []seadex.Entry, tags tagfilter.Filter, ids *identities) (kept []seadex.Entry, ws warnedSet) {
 	var visited []bool
-	ws.keys, ws.ids, visited = collectWarnedIdentities(entries, tags)
+	ws.keys, ws.ids, visited = collectWarnedIdentities(entries, tags, ids)
 	kept = make([]seadex.Entry, len(entries))
-	// visited is in indexWarnedIdentities' node order: one node per torrent,
-	// entry by entry.
+	// visited holds one mark per torrent, entry by entry.
 	node := 0
 	for i := range entries {
 		kept[i] = entries[i]
@@ -843,79 +842,52 @@ func splitCurationWarned(entries []seadex.Entry, tags tagfilter.Filter) (kept []
 	return kept, ws
 }
 
-// collectWarnedIdentities walks the warned-identity graph from the listings the
-// operator's tag policy excludes from the feed surface: visited marks every node
-// the walk reached (the one decision which listings leave the feed), keys holds
-// their tracker keys, and all every identity signal they carry (tracker key AND
-// info hash, the package's identitySignals definition), so a duplicate occurrence
-// sharing a warned torrent's info hash under a different or unparseable URL is
-// excluded too.
-func collectWarnedIdentities(entries []seadex.Entry, tags tagfilter.Filter) (keys, all map[string]struct{}, visited []bool) {
+// collectWarnedIdentities marks, one mark per torrent in entry order, the
+// listings the operator's tag policy excludes from the feed surface and every
+// listing of their release identities (ids): visited is the one decision
+// which listings leave the feed, keys holds their tracker keys, and all every
+// identity signal they carry (identitySignals), so a listing sharing a
+// warned torrent's info hash under another or no tracker key leaves too.
+func collectWarnedIdentities(entries []seadex.Entry, tags tagfilter.Filter, ids *identities) (keys, all map[string]struct{}, visited []bool) {
 	keys, all = make(map[string]struct{}), make(map[string]struct{})
-	nodes, bySignal, pending := indexWarnedIdentities(entries, tags)
-	visited = make([]bool, len(nodes))
-	expanded := make(map[string]struct{}, len(bySignal))
-	for len(pending) > 0 {
-		idx := pending[len(pending)-1]
-		pending = pending[:len(pending)-1]
-		if visited[idx] {
-			continue
-		}
-		visited[idx] = true
-		node := &nodes[idx]
-		if node.key != "" {
-			keys[node.key] = struct{}{}
-		}
-		for _, signal := range node.signals {
-			all[signal] = struct{}{}
-			// Each signal expands once: every torrent carrying it is
-			// enqueued, and a later node sharing it needs no second sweep.
-			if _, done := expanded[signal]; done {
-				continue
+	visited, warned := warnedSeeds(entries, tags, ids)
+	node := 0
+	for i := range entries {
+		ts := entries[i].Torrents
+		for j := range ts {
+			t := &ts[j]
+			if visited[node] || warned[ids.of(journalKey(t), validInfoHash(t.InfoHash))] {
+				visited[node] = true
+				for _, signal := range identitySignals(t) {
+					all[signal] = struct{}{}
+				}
+				if k := journalKey(t); k != "" {
+					keys[k] = struct{}{}
+				}
 			}
-			expanded[signal] = struct{}{}
-			pending = append(pending, bySignal[signal]...)
+			node++
 		}
 	}
 	return keys, all, visited
 }
 
-// warnedNode is one torrent's contribution to the warned-identity graph: its
-// journal key (the carry-drop identity, empty when the URL carries no parseable
-// tracker id) and its identity signals (key + bare info hash), read once so the
-// traversal never re-parses a URL.
-type warnedNode struct {
-	key     string
-	signals []string
-}
-
-// indexWarnedIdentities builds the warned-identity graph in one catalogue pass:
-// one node per torrent, an index from each identity signal to the nodes carrying
-// it (the graph's edges, since two torrents are adjacent exactly when they share
-// a signal), and the traversal seeds - the nodes the operator's tag policy
-// excludes from the feed surface. With the default (empty) policy there are no
-// seeds, so the traversal is a no-op and the whole catalogue is kept.
-func indexWarnedIdentities(entries []seadex.Entry, tags tagfilter.Filter) (nodes []warnedNode, bySignal map[string][]int, seeds []int) {
-	total := 0
+// warnedSeeds marks, one mark per torrent in entry order, the listings the
+// tag policy excludes from the feed surface, and returns the release
+// identities they are of; a listing with no key and no hash is of none.
+func warnedSeeds(entries []seadex.Entry, tags tagfilter.Filter, ids *identities) (seeds []bool, warned map[string]bool) {
+	warned = make(map[string]bool)
 	for i := range entries {
-		total += len(entries[i].Torrents)
-	}
-	nodes = make([]warnedNode, 0, total)
-	bySignal = make(map[string][]int, total)
-	for i := range entries {
-		for j := range entries[i].Torrents {
-			t := &entries[i].Torrents[j]
-			idx := len(nodes)
-			nodes = append(nodes, warnedNode{key: journalKey(t), signals: identitySignals(t)})
-			for _, signal := range nodes[idx].signals {
-				bySignal[signal] = append(bySignal[signal], idx)
-			}
-			if tags.Excludes(t.Tags, tagfilter.SurfaceFeed) {
-				seeds = append(seeds, idx)
+		ts := entries[i].Torrents
+		for j := range ts {
+			t := &ts[j]
+			excluded := tags.Excludes(t.Tags, tagfilter.SurfaceFeed)
+			seeds = append(seeds, excluded)
+			if root := ids.of(journalKey(t), validInfoHash(t.InfoHash)); excluded && root != "" {
+				warned[root] = true
 			}
 		}
 	}
-	return nodes, bySignal, seeds
+	return seeds, warned
 }
 
 // filterWarnedTorrents returns ts without the torrents the warned traversal

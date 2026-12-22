@@ -56,18 +56,6 @@
       "reason": "internal/releasename/episode is an unchanged copy of arrapi's episode reader (internal/releasename/COPY.json, checked by copy_test.go) and is never edited here, so the parts of its API that seadex-scout does not use stay as arrapi wrote them. This entry goes when seadex-scout imports the reader from arrapi/v4 in place of the copy."
     },
     {
-      "code": "DS1301",
-      "symbol": "go://github.com/cplieger/seadex-scout/internal/releasename/episode#Number.Int",
-      "path": "internal/releasename/episode/episode.go",
-      "reason": "internal/releasename/episode is an unchanged copy of arrapi's episode reader (internal/releasename/COPY.json, checked by copy_test.go) and is never edited here, so the parts of its API that seadex-scout does not use stay as arrapi wrote them. This entry goes when seadex-scout imports the reader from arrapi/v4 in place of the copy."
-    },
-    {
-      "code": "DS1301",
-      "symbol": "go://github.com/cplieger/seadex-scout/internal/releasename/episode#Number.OK",
-      "path": "internal/releasename/episode/episode.go",
-      "reason": "internal/releasename/episode is an unchanged copy of arrapi's episode reader (internal/releasename/COPY.json, checked by copy_test.go) and is never edited here, so the parts of its API that seadex-scout does not use stay as arrapi wrote them. This entry goes when seadex-scout imports the reader from arrapi/v4 in place of the copy."
-    },
-    {
       "code": "DS1102",
       "symbol": "go://github.com/cplieger/seadex-scout/internal/releasename/episode#Outcome.String",
       "path": "internal/releasename/episode/episode.go",
@@ -124,12 +112,6 @@
     {
       "code": "DS1301",
       "symbol": "go://github.com/cplieger/seadex-scout/internal/releasename/episode#Token.Form",
-      "path": "internal/releasename/episode/episode.go",
-      "reason": "internal/releasename/episode is an unchanged copy of arrapi's episode reader (internal/releasename/COPY.json, checked by copy_test.go) and is never edited here, so the parts of its API that seadex-scout does not use stay as arrapi wrote them. This entry goes when seadex-scout imports the reader from arrapi/v4 in place of the copy."
-    },
-    {
-      "code": "DS1301",
-      "symbol": "go://github.com/cplieger/seadex-scout/internal/releasename/episode#Token.Number",
       "path": "internal/releasename/episode/episode.go",
       "reason": "internal/releasename/episode is an unchanged copy of arrapi's episode reader (internal/releasename/COPY.json, checked by copy_test.go) and is never edited here, so the parts of its API that seadex-scout does not use stay as arrapi wrote them. This entry goes when seadex-scout imports the reader from arrapi/v4 in place of the copy."
     }

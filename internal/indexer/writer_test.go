@@ -77,7 +77,7 @@ func TestRebuildJournalsAFilmTwinAsOneRecord(t *testing.T) {
 		}},
 	}}
 	info := func(int) EntryInfo {
-		return EntryInfo{Title: "Lelouch of the Resurrection", Kind: KindMovie, TvdbID: 79525, TwinEpisodes: []int{4}, SeriesTitle: "Code Geass"}
+		return EntryInfo{Title: "Lelouch of the Resurrection", Kind: KindMovie, TvdbID: 79525, TwinEpisodes: []int{4}, SeriesTitle: "Code Geass", SeasonKnown: true}
 	}
 	if err := newTestWriter(path, "", false).Rebuild(t.Context(), entries, FeedInfo{Entry: info}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
@@ -1620,7 +1620,7 @@ func TestSplitCurationWarnedLeavesInputUnmutated(t *testing.T) {
 		{Tracker: "Nyaa", URL: "https://nyaa.si/view/41", IsBest: true, Tags: []string{"Broken"}, Files: mkv},
 		{Tracker: "Nyaa", URL: "https://nyaa.si/view/42", IsBest: true, Files: mkv},
 	}}}
-	kept, ws := splitCurationWarned(entries, feedExcludesWarnings())
+	kept, ws := splitCurationWarned(entries, feedExcludesWarnings(), identitiesOf(entries))
 	if len(entries[0].Torrents) != 2 || entries[0].Torrents[0].URL != "https://nyaa.si/view/41" {
 		t.Errorf("splitCurationWarned mutated the shared input: %+v", entries[0].Torrents)
 	}
@@ -1646,7 +1646,7 @@ func TestSplitCurationWarnedPreservesUnwarnedListingsPerEntry(t *testing.T) {
 		{AniListID: 3, Torrents: []seadex.Torrent{listing(31, other), listing(32, shared)}},
 		{AniListID: 4, Torrents: []seadex.Torrent{listing(41, other), listing(42, ""), listing(43, ""), listing(44, "", "Incomplete")}},
 	}
-	kept, _ := splitCurationWarned(entries, feedExcludesWarnings())
+	kept, _ := splitCurationWarned(entries, feedExcludesWarnings(), identitiesOf(entries))
 	want := [][]string{{"nyaa:11", "nyaa:13"}, {}, {"nyaa:31"}, {"nyaa:41", "nyaa:42", "nyaa:43"}}
 	for i := range entries {
 		got := []string{}
@@ -1911,7 +1911,7 @@ func TestCollectWarnedIdentitiesClosesReverseOrderedChain(t *testing.T) {
 		entries = append(entries, seadex.Entry{AniListID: i + 1, Torrents: torrents})
 	}
 
-	keys, all, _ := collectWarnedIdentities(entries, feedExcludesWarnings())
+	keys, all, _ := collectWarnedIdentities(entries, feedExcludesWarnings(), identitiesOf(entries))
 	for i := range links {
 		key := "nyaa:" + strconv.Itoa(i)
 		if _, warned := keys[key]; !warned {

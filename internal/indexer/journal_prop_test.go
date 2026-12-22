@@ -36,7 +36,7 @@ func TestRenderJournalItemOrderInvariantFoldProperty(t *testing.T) {
 		}
 		infoFor := func(alID int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID, Kind: kindOf(movie[alID])} }
 
-		rendered := w.renderJournalItem(testCheck(t), "nyaa:77", refs, nil, infoFor, nil)
+		rendered := w.renderJournalItem(testCheck(t), "nyaa:77", refsEvidence("nyaa:77", refs), infoFor, nil)
 		if rendered.outcome != renderServed {
 			rt.Fatalf("renderJournalItem outcome = %v, want served", rendered.outcome)
 		}
@@ -64,7 +64,7 @@ func TestRenderJournalItemOrderInvariantFoldProperty(t *testing.T) {
 		}
 
 		perm := rapid.Permutation(refs).Draw(rt, "perm")
-		permuted := w.renderJournalItem(testCheck(t), "nyaa:77", perm, nil, infoFor, nil)
+		permuted := w.renderJournalItem(testCheck(t), "nyaa:77", refsEvidence("nyaa:77", perm), infoFor, nil)
 		if permuted.outcome != renderServed {
 			rt.Fatalf("permuted renderJournalItem not rendered")
 		}
