@@ -13,7 +13,9 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -513,10 +515,9 @@ func TestStoreSaveOverCapReturnsErrorAndKeepsPreviousFile(t *testing.T) {
 
 // TestStoreSaveExactCapBoundaryAccepted pins the accepted-size boundary of the
 // shared maxStateBytes invariant: a state whose json.Marshal encoding is
-// EXACTLY maxStateBytes must save (json.Encoder's appended trailing newline is
-// the encoder's artifact, not part of the persisted encoding, and must not tip
-// the boundary), the persisted file must be exactly maxStateBytes bytes (no
-// newline, so Load's bound reads it), and Load must round-trip it.
+// EXACTLY maxStateBytes must save, the persisted file must be exactly
+// maxStateBytes bytes (the streamed encode adds no trailing newline), and
+// Load must round-trip it.
 func TestStoreSaveExactCapBoundaryAccepted(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.json")
 	store := NewStore(path, testLogger())
@@ -543,7 +544,7 @@ func TestStoreSaveExactCapBoundaryAccepted(t *testing.T) {
 		t.Fatalf("stat saved state: %v", err)
 	}
 	if info.Size() != maxStateBytes {
-		t.Errorf("saved file is %d bytes, want exactly %d (encoder newline must be truncated away)", info.Size(), maxStateBytes)
+		t.Errorf("saved file is %d bytes, want exactly %d (no trailing newline)", info.Size(), maxStateBytes)
 	}
 	got, err := store.Load(t.Context())
 	if err != nil {
@@ -1401,11 +1402,10 @@ func TestStoreLoadRecoveryClearsNewerSchemaSaveBlock(t *testing.T) {
 }
 
 // TestStoreSaveOverCapErrorReportsSizes pins the over-cap error's numbers:
-// the app wrap names the limit Load actually enforces (maxStateBytes, NOT
-// the internal +1 the encoder's newline rides on), and the wrapped
-// filesafe rejection carries the staged size the encoder attempted (the
-// JSON size plus that trailing newline) against the writer's cap, so an
-// operator can read both the contract and the overshoot from one line.
+// the app wrap names the limit Load enforces, and the wrapped filesafe
+// rejection carries the same limit and the byte count the refused write
+// would have reached, so an operator can read both the contract and the
+// overshoot from one line.
 func TestStoreSaveOverCapErrorReportsSizes(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.json")
 	store := NewStore(path, testLogger())
@@ -1431,11 +1431,11 @@ func TestStoreSaveOverCapErrorReportsSizes(t *testing.T) {
 	if !errors.As(saveErr, &tooLarge) {
 		t.Fatalf("error = %v, want a *filesafe.FileTooLargeError carrying the sizes", saveErr)
 	}
-	if want := int64(len(encoded) + 1); tooLarge.Size != want {
-		t.Errorf("FileTooLargeError.Size = %d, want %d (the JSON size plus the encoder's trailing newline)", tooLarge.Size, want)
+	if tooLarge.Size <= maxStateBytes || tooLarge.Size > int64(len(encoded)) {
+		t.Errorf("FileTooLargeError.Size = %d, want past the %d-byte limit and at most the %d-byte encoding (the count the refused write would have reached)", tooLarge.Size, maxStateBytes, len(encoded))
 	}
-	if want := int64(maxStateBytes + 1); tooLarge.Limit != want {
-		t.Errorf("FileTooLargeError.Limit = %d, want %d (the load limit plus the newline's byte)", tooLarge.Limit, want)
+	if tooLarge.Limit != maxStateBytes {
+		t.Errorf("FileTooLargeError.Limit = %d, want %d (the load limit)", tooLarge.Limit, maxStateBytes)
 	}
 	if want := fmt.Sprint(tooLarge.Size); !strings.Contains(saveErr.Error(), want) {
 		t.Errorf("error = %q, want the attempted staged size %s in the line", saveErr.Error(), want)
@@ -1791,8 +1791,8 @@ func TestStoreSaveWarnsApproachingSizeLimit(t *testing.T) {
 	})
 
 	t.Run("a state exactly at the threshold warns", func(t *testing.T) {
-		// encodeState truncates the encoder's newline away and the staged count
-		// re-syncs with it, so the guard reads exactly the marshalled length.
+		// encodeState writes no trailing newline, so the guard reads exactly
+		// the marshalled length.
 		// The threshold is the point the warning STARTS, not the last silent byte, and only
 		// this row can say which side of it the equal case falls on. One shared predicate
 		// answers here and at the mapping loader's twin threshold, inclusively.
@@ -1937,5 +1937,45 @@ func TestStoreLoadTransientFailureKeepsInDirectorySymlink(t *testing.T) {
 	}
 	if saveErr := store.Save(t.Context(), &State{}); !errors.Is(saveErr, ErrSavePreserved) {
 		t.Errorf("Save after a transient read failure = %v, want ErrSavePreserved", saveErr)
+	}
+}
+
+// TestStoreSaveStreamsTheEncoding pins that Save streams the encoding into
+// the temp file, in encoding/json's bytes: a state of many small library
+// items saves while allocating less than half its encoded size, which an
+// encode buffered whole cannot, and the file is what json.Marshal gives.
+func TestStoreSaveStreamsTheEncoding(t *testing.T) {
+	items := make([]library.Item, 40000)
+	for i := range items {
+		items[i] = library.Item{Arr: library.ArrSonarr, ArrID: i + 1, Title: "Show & title <" + strconv.Itoa(i) + ">"}
+	}
+	path := filepath.Join(t.TempDir(), "state.json")
+	store := NewStore(path, testLogger())
+	st := &State{Library: library.Snapshot{Items: items}}
+	var before, after runtime.MemStats
+	// Two cycles empty sync.Pool's victim cache too, so no encoder buffer an
+	// earlier test left behind can serve this Save.
+	runtime.GC()
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	if err := store.Save(t.Context(), st); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	runtime.ReadMemStats(&after)
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat saved state: %v", err)
+	}
+	if alloc := after.TotalAlloc - before.TotalAlloc; alloc >= uint64(info.Size())/2 {
+		t.Errorf("Save allocated %d bytes for a %d-byte state, want under half of it (the encoding must stream, not sit whole in memory)", alloc, info.Size())
+	}
+	stamped := *st
+	stamped.Version = currentSchemaVersion
+	want, err := json.Marshal(&stamped)
+	if err != nil {
+		t.Fatalf("marshal the stamped state: %v", err)
+	}
+	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, want) {
+		t.Errorf("saved file (read error %v) is not json.Marshal's encoding of the stamped state", err)
 	}
 }

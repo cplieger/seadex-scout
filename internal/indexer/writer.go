@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -535,30 +536,47 @@ func (w *FeedWriter) Rebuild(ctx context.Context, entries []seadex.Entry, info F
 	return w.run(ctx, entries, info, kind)
 }
 
-// persist atomically writes the snapshot and hands it to the in-process feed server,
-// mirroring the reader's size bound before committing: a snapshot the reload would
-// reject must not replace the last-good file, or the next restart starts with an empty
-// feed.
+// persist atomically writes the snapshot and hands it to the in-process feed server.
+// The snapshot streams into the temp file in encoding/json's format (the encoder
+// flushes between values, so it never sits whole in memory), under the reader's size
+// bound: a snapshot the reload would reject must not replace the last-good file, or
+// the next restart starts with an empty feed.
 func (w *FeedWriter) persist(ctx context.Context, snap *snapshot) error {
 	stripDownloadURLs(snap.ABFeed)
 	stripDownloadURLs(snap.NyaaFeed)
-	data, err := json.Marshal(snap)
-	if err != nil {
-		return fmt.Errorf("indexer: encode feed snapshot: %w", err)
-	}
-	// Crossing maxFeedBytes refuses every subsequent persist and freezes the served
-	// RSS journal with no self-heal, so warn while there is still headroom to act.
-	if degradation.ApproachingLimit(int64(len(data)), maxFeedBytes) {
-		w.log.Warn("indexer feed snapshot approaching the size limit; a rebuild that exceeds it is refused and the served feed freezes",
-			"path", w.path, "bytes", len(data), "limit", maxFeedBytes)
-	}
-	if _, err := filesafe.WriteFile(ctx, w.path, data,
+	pf, err := filesafe.NewPendingFile(ctx, w.path,
 		filesafe.WithLogger(w.log),
 		filesafe.WithMkdirMode(feedDirMode), filesafe.WithMode(feedFileMode),
-		filesafe.WithMaxBytes(maxFeedBytes)); err != nil {
-		if errors.Is(err, filesafe.ErrFileTooLarge) {
-			return fmt.Errorf("indexer: feed snapshot %d bytes exceeds max %d; keeping previous feed: %w", len(data), maxFeedBytes, err)
+		filesafe.WithMaxBytes(maxFeedBytes))
+	if err != nil {
+		return fmt.Errorf("indexer: write feed snapshot %s: %w", w.path, err)
+	}
+	// Cleanup is a no-op after Commit, so deferring it covers every error path.
+	defer func() {
+		if clErr := pf.Cleanup(); clErr != nil {
+			w.log.Warn("could not remove pending feed snapshot temp file", "path", pf.Name(), "error", clErr)
 		}
+	}()
+	encErr := jsonv2.MarshalWrite(pf, snap, json.DefaultOptionsV1())
+	staged := pf.BytesWritten()
+	var tooLarge *filesafe.FileTooLargeError
+	if errors.As(encErr, &tooLarge) {
+		staged = tooLarge.Size
+	}
+	// Crossing maxFeedBytes refuses every subsequent persist and freezes the served
+	// RSS journal with no self-heal, so warn while there is still headroom to act,
+	// and on every refusal.
+	if degradation.ApproachingLimit(staged, maxFeedBytes) {
+		w.log.Warn("indexer feed snapshot approaching the size limit; a rebuild that exceeds it is refused and the served feed freezes",
+			"path", w.path, "bytes", staged, "limit", maxFeedBytes)
+	}
+	switch {
+	case tooLarge != nil:
+		return fmt.Errorf("indexer: feed snapshot exceeds max %d bytes; keeping previous feed: %w", maxFeedBytes, encErr)
+	case encErr != nil:
+		return fmt.Errorf("indexer: encode feed snapshot: %w", encErr)
+	}
+	if _, err := pf.Commit(ctx); err != nil {
 		return fmt.Errorf("indexer: write feed snapshot %s: %w", w.path, err)
 	}
 	w.publishSnapshot(snap)

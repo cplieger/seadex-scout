@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -438,9 +439,7 @@ func (s *Store) writeState(ctx context.Context, st *State) error {
 		filesafe.WithLogger(s.log),
 		filesafe.WithMkdirMode(dirMode),
 		filesafe.WithMode(fileMode),
-		// One byte beyond maxStateBytes for json.Encoder's trailing
-		// newline, truncated away in encodeState (see its doc).
-		filesafe.WithMaxBytes(maxStateBytes+1))
+		filesafe.WithMaxBytes(maxStateBytes))
 	if err != nil {
 		return fmt.Errorf("state: write %s: %w", s.path, err)
 	}
@@ -469,17 +468,15 @@ func (s *Store) writeState(ctx context.Context, st *State) error {
 	return nil
 }
 
-// encodeState serializes st into the pending temp file under Load's size
-// bound and drops the encoder's trailing newline.
+// encodeState streams st into the pending temp file under Load's size
+// bound, in encoding/json's format: the encoder flushes to the file between
+// values, so the encoded document never sits whole in memory.
 func encodeState(pf *filesafe.PendingFile, st *State, path string) error {
-	if encErr := json.NewEncoder(pf).Encode(st); encErr != nil {
+	if encErr := jsonv2.MarshalWrite(pf, st, json.DefaultOptionsV1()); encErr != nil {
 		if errors.Is(encErr, filesafe.ErrFileTooLarge) {
 			return fmt.Errorf("state: encode %s: encoded state exceeds the %d-byte load limit (%w); keeping previous state file", path, maxStateBytes, encErr)
 		}
 		return fmt.Errorf("state: encode %s: %w", path, encErr)
-	}
-	if truncErr := pf.Truncate(pf.BytesWritten() - 1); truncErr != nil {
-		return fmt.Errorf("state: write %s: %w", path, truncErr)
 	}
 	return nil
 }
