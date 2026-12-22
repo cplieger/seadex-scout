@@ -3,8 +3,6 @@ package state
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,7 +10,6 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -28,6 +25,7 @@ import (
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/mapping"
+	"github.com/cplieger/seadex-scout/internal/mapping/maptest"
 	"github.com/cplieger/seadex-scout/internal/match"
 	"github.com/cplieger/seadex-scout/internal/release"
 	"github.com/cplieger/seadex-scout/internal/tracker"
@@ -980,7 +978,7 @@ func TestStoreLoadIgnoresALegacyMappingCache(t *testing.T) {
 			if _, statErr := os.Stat(path + ".corrupt"); !errors.Is(statErr, os.ErrNotExist) {
 				t.Errorf("quarantine stat = %v, want not exist", statErr)
 			}
-			if m := got.Mapping; m.Tag != "" || m.RefusedTag != "" || m.RejectedRefreshes != 0 ||
+			if m := got.Mapping; m.Tag != "" || m.Refused != nil || m.RejectedRefreshes != 0 ||
 				len(m.Records) != 0 || len(m.Mappings) != 0 || !m.FetchedAt.IsZero() {
 				t.Errorf("Load(legacy state).Mapping = %+v, want the zero cache", m)
 			}
@@ -1050,18 +1048,12 @@ func TestStoreLoadedLegacyCacheServesNoMappingOnATransientRefreshFailure(t *test
 // build's rules.
 func TestStoreLoadedV5CacheIsReprojectedOnTheSameTag(t *testing.T) {
 	const tag = "v2026.10.21"
-	body, err := mapread.Encode(&mapread.Document{
-		Version: mapread.Version, GeneratedAt: "2026-10-21T00:00:00Z",
-		Sources:     mapread.Sources{Mapping: mapread.MappingSource{Revision: "r"}, AniDB: mapread.AniDBSource{TitlesDump: "2026-10-21"}},
-		Attribution: mapread.Attribution{License: "ODbL-1.0", LicenseURL: "u", ContentsLicense: "DbCL-1.0", ContentsLicenseURL: "u", Notice: "n"},
-		Anime: []mapread.Anime{{AniDBID: 1, TVDBID: 100, Last: mapread.Last{Regular: 1}, Episodes: []mapread.Run{
+	body := maptest.Encode(t, maptest.Document(
+		[]mapread.Anime{{AniDBID: 1, TVDBID: 100, Last: mapread.Last{Regular: 1}, Episodes: []mapread.Run{
 			{Kind: mapread.Regular, Start: 1, End: 1, TVDB: &[]mapread.Target{{Season: 0, Episode: 3}}, TMDBMovies: []int{42}},
 		}}},
-		Entries: []mapread.Entry{{AniListID: 7, Parts: []mapread.Part{{AniDBID: 1, Kind: mapread.Regular}}}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+		[]mapread.Entry{{AniListID: 7, Parts: []mapread.Part{{AniDBID: 1, Kind: mapread.Regular}}}},
+	))
 	v5 := `{"animap_v5":{"fetched_at":"` + time.Now().UTC().Format(time.RFC3339) + `","tag":"` + tag + `",` +
 		`"records":[{"type":"MOVIE","season_kind":"present","imdb_ids":["tt1"],"anilist_id":7,"tvdb_id":100,"anidb_id":1}]},` +
 		`"library":{"taken_at":"0001-01-01T00:00:00Z"},"anilist_memo":{}}`
@@ -1073,26 +1065,16 @@ func TestStoreLoadedV5CacheIsReprojectedOnTheSameTag(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load(animap_v5 state) error: %v", err)
 	}
-	sum := sha256.Sum256(body)
-	prefix := "/" + mapping.DefaultRepo + "/releases/"
+	client, src := maptest.Serve(t, mapping.DefaultRepo, tag, body)
 	var downloads atomic.Int32
-	var ts *httptest.Server
-	ts = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case prefix + "latest":
-			w.Header().Set("Location", ts.URL+prefix+"tag/"+tag)
-			w.WriteHeader(http.StatusFound)
-		case prefix + "download/" + tag + "/animap.json.sha256":
-			_, _ = w.Write([]byte(hex.EncodeToString(sum[:]) + "  animap.json\n"))
-		case prefix + "download/" + tag + "/animap.json":
+	base := client.Transport
+	client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(r.URL.Path, "/"+mapread.AssetName) {
 			downloads.Add(1)
-			_, _ = w.Write(body)
-		default:
-			http.NotFound(w, r)
 		}
-	}))
-	t.Cleanup(ts.Close)
-	l := mapping.NewLoader(ts.Client(), mapread.Source{Repo: mapping.DefaultRepo, Base: ts.URL}, mapping.WithLogger(testLogger()))
+		return base.RoundTrip(r)
+	})
+	l := mapping.NewLoader(client, src, mapping.WithLogger(testLogger()))
 	_, idx, err := l.Load(t.Context(), &got.Mapping)
 	if err != nil {
 		t.Fatalf("Load over the same tag: %v", err)
@@ -1338,7 +1320,7 @@ func TestStoreSaveCommitFailureReturnsError(t *testing.T) {
 
 func TestStoreLoadReadsPersistedTagAndPartialWalk(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.json")
-	body := `{"animap_v6":{"fetched_at":"2026-07-01T00:00:00Z","tag":"v2026.07.01","refused_tag":"v2026.07.02"},"library":{"taken_at":"0001-01-01T00:00:00Z","partial":true},"anilist_memo":{}}`
+	body := `{"animap_v6":{"fetched_at":"2026-07-01T00:00:00Z","tag":"v2026.07.01","refused":{"tag":"v2026.07.02","reason":"version","reader":{"build":"v3.0.0-dev.1","limits":{"max_document_bytes":33554432,"max_rows":131072,"max_row_bytes":262144,"max_episodes":2097152},"version":3}}},"library":{"taken_at":"0001-01-01T00:00:00Z","partial":true},"anilist_memo":{}}`
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatalf("write state fixture: %v", err)
 	}
@@ -1349,8 +1331,9 @@ func TestStoreLoadReadsPersistedTagAndPartialWalk(t *testing.T) {
 	if got.Mapping.Tag != "v2026.07.01" {
 		t.Errorf("Mapping.Tag from persisted envelope = %q, want v2026.07.01 (a json-tag drift silently re-downloads the release on restart)", got.Mapping.Tag)
 	}
-	if got.Mapping.RefusedTag != "v2026.07.02" {
-		t.Errorf("Mapping.RefusedTag from persisted envelope = %q, want the fixture's refused release", got.Mapping.RefusedTag)
+	if r := got.Mapping.Refused; r == nil || r.Tag != "v2026.07.02" || r.Reason != "version" || r.Reader.Build != "v3.0.0-dev.1" ||
+		r.Reader.Version != 3 || r.Reader.Limits.MaxDocumentBytes != 32<<20 {
+		t.Errorf("Mapping.Refused from persisted envelope = %+v, want the fixture's refused release and its reader (a drift downloads it again on restart)", r)
 	}
 	if !got.Library.Partial {
 		t.Error("Library.Partial from persisted envelope = false, want true (an incomplete walk must not read as complete after a restart)")

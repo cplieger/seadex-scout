@@ -157,9 +157,14 @@ func entryFacts(x *mapread.Index, e mapread.Entry) (rec Record, m Mapping, state
 	return rec, m, stated
 }
 
-// radarrRoute is the one home of an entry's Radarr route: the TMDB movies
-// every one of its episodes states, so the entry is wholly that film.
-func radarrRoute(routes mapread.Routes) []int { return routes.TMDBMovies }
+// radarrRoute is the one home of an entry's Radarr route: the TMDB movies of
+// the one film every one of its episodes is, so the entry is wholly that film.
+func radarrRoute(routes mapread.Routes) []int {
+	if len(routes.Films) != 1 || routes.NoFilm != 0 {
+		return nil
+	}
+	return routes.Films[0].TMDBMovies
+}
 
 // wholeAnime is the AniDB anime e is all the regular episodes of, 0 when its
 // parts say anything else.

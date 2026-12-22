@@ -1,6 +1,7 @@
 package mapping
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/cplieger/animap/mapread"
 	"github.com/cplieger/seadex-scout/internal/degradation"
+	"github.com/cplieger/seadex-scout/internal/mapping/maptest"
 )
 
 // fourSeries is a usable cache of four series records from tag
@@ -43,9 +45,9 @@ func TestLoader_refreshCache_rejectionStreakCountsAndResets(t *testing.T) {
 		if _, ok := errors.AsType[*StaleMapError](err); !ok {
 			t.Fatalf("rejection %d error = %v, want a *StaleMapError", i, err)
 		}
-		if next.RejectedRefreshes != i || next.RefusedTag != testTag || len(next.Records) != 4 || next.Tag != "v2026.10.16" {
+		if next.RejectedRefreshes != i || refusedTag(next) != testTag || len(next.Records) != 4 || next.Tag != "v2026.10.16" {
 			t.Fatalf("after %d rejections: streak %d, refused %q, %d records, tag %q, want %d, %q, the 4 stale records on their tag",
-				i, next.RejectedRefreshes, next.RefusedTag, len(next.Records), next.Tag, i, testTag)
+				i, next.RejectedRefreshes, refusedTag(next), len(next.Records), next.Tag, i, testTag)
 		}
 		if escalates := next.RejectedRefreshes >= degradation.TickEscalationThreshold; escalates != (i >= degradation.TickEscalationThreshold) {
 			t.Fatalf("after %d refusals the escalation gate = %v, want it only at the threshold", i, escalates)
@@ -61,9 +63,9 @@ func TestLoader_refreshCache_rejectionStreakCountsAndResets(t *testing.T) {
 	if err != nil {
 		t.Fatalf("accepted refresh after rejections returned error: %v", err)
 	}
-	if next.RejectedRefreshes != 0 || next.RefusedTag != "" || next.Tag != "v2026.10.18" || len(next.Records) != 4 {
+	if next.RejectedRefreshes != 0 || refusedTag(next) != "" || next.Tag != "v2026.10.18" || len(next.Records) != 4 {
 		t.Errorf("accepted refresh = streak %d, refused %q, tag %q, %d records, want 0, none, v2026.10.18, 4",
-			next.RejectedRefreshes, next.RefusedTag, next.Tag, len(next.Records))
+			next.RejectedRefreshes, refusedTag(next), next.Tag, len(next.Records))
 	}
 }
 
@@ -79,13 +81,9 @@ func TestLoader_refreshCache_refusalsKeepTheCacheAndAdvanceTheStreak(t *testing.
 		name       string
 		reason     string
 		refusedTag string
+		// saved is the Reason the remembered refusal carries.
+		saved mapread.Reason
 	}{
-		{
-			name: "latest answers 200", sentinel: mapread.ErrRelease, reason: "refresh unexpected release answer",
-			serve: func(r *release) {
-				r.latest = func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }
-			},
-		},
 		{
 			name: "latest names a tag that is not a dated release", sentinel: mapread.ErrRelease, reason: "refresh unexpected release answer",
 			serve: func(r *release) {
@@ -96,16 +94,19 @@ func TestLoader_refreshCache_refusalsKeepTheCacheAndAdvanceTheStreak(t *testing.
 			},
 		},
 		{
-			name: "the tag lacks the asset", sentinel: mapread.ErrRelease, reason: "refresh unexpected release answer", refusedTag: testTag,
+			name: "a record naming another tag", sentinel: mapread.ErrRelease, reason: "refresh unexpected release answer", refusedTag: testTag,
+			serve: func(r *release) { r.record = maptest.Record("v2026.10.18", good) },
+		},
+		{
+			name: "a release another account made", sentinel: mapread.ErrProvenance, reason: "refresh provenance refused", refusedTag: testTag,
+			saved: "provenance",
 			serve: func(r *release) {
-				r.asset = func(w http.ResponseWriter, req *http.Request) bool {
-					if req.URL.Path != assetPath(testTag, "") {
-						return false
-					}
-					http.NotFound(w, req)
-					return true
-				}
+				r.record = bytes.Replace(maptest.Record(testTag, good), []byte(`"author":{"login":"github-actions[bot]"}`), []byte(`"author":{"login":"someone"}`), 1)
 			},
+		},
+		{
+			name: "a record naming another body", sentinel: mapread.ErrProvenance, reason: "refresh provenance refused", refusedTag: testTag,
+			saved: "provenance", serve: func(r *release) { r.record = maptest.Record(testTag, []byte("another body")) },
 		},
 		{
 			name: "a redirect to a foreign host", sentinel: mapread.ErrRedirect, reason: "refresh redirect refused", refusedTag: testTag,
@@ -174,8 +175,11 @@ func TestLoader_refreshCache_refusalsKeepTheCacheAndAdvanceTheStreak(t *testing.
 			if !ok || !errors.Is(err, tc.sentinel) {
 				t.Fatalf("refresh error = %v, want a *StaleMapError wrapping %v", err, tc.sentinel)
 			}
-			if next.RejectedRefreshes != 3 || next.RefusedTag != tc.refusedTag {
-				t.Errorf("streak %d, refused tag %q, want 3 and %q", next.RejectedRefreshes, next.RefusedTag, tc.refusedTag)
+			if next.RejectedRefreshes != 3 || refusedTag(next) != tc.refusedTag {
+				t.Errorf("streak %d, refused tag %q, want 3 and %q", next.RejectedRefreshes, refusedTag(next), tc.refusedTag)
+			}
+			if tc.saved != "" && (next.Refused == nil || next.Refused.Reason != tc.saved) {
+				t.Errorf("refusal = %+v, want it saved with reason %q", next.Refused, tc.saved)
 			}
 			if len(next.Records) != 4 || next.Tag != "v2026.10.16" || !next.FetchedAt.Equal(prev.FetchedAt) {
 				t.Errorf("cache = %d records on %q fetched %v, want the stale cache unchanged", len(next.Records), next.Tag, next.FetchedAt)
@@ -206,9 +210,9 @@ func TestLoader_refreshCache_crossesToTheNewShape(t *testing.T) {
 	if !ok || !errors.Is(err, mapread.ErrVersion) || !attrsContain(stale.LogAttrs(), "stale_reason", "refresh unsupported schema version") {
 		t.Fatalf("refresh(earlier shape) error = %v, want the unsupported schema version refusal", err)
 	}
-	if next.Tag != "v2026.10.16" || len(next.Records) != 4 || next.RefusedTag != "v2026.10.17" || next.RejectedRefreshes != 1 {
+	if next.Tag != "v2026.10.16" || len(next.Records) != 4 || refusedTag(next) != "v2026.10.17" || next.RejectedRefreshes != 1 {
 		t.Fatalf("after the earlier shape: tag %q, %d records, refused %q, streak %d, want the 4 cached records on v2026.10.16, v2026.10.17 refused, streak 1",
-			next.Tag, len(next.Records), next.RefusedTag, next.RejectedRefreshes)
+			next.Tag, len(next.Records), refusedTag(next), next.RejectedRefreshes)
 	}
 
 	rel.set("v2026.10.18", entriesBody(t, entry{AniList: 9, Type: "tv", TVDB: 900}))
@@ -226,9 +230,9 @@ func TestLoader_refreshCache_crossesToTheNewShape(t *testing.T) {
 	if err != nil {
 		t.Fatalf("refresh(new shape keeping every series) error = %v, want acceptance", err)
 	}
-	if next.Tag != "v2026.10.19" || len(next.Records) != 4 || next.RefusedTag != "" || next.RejectedRefreshes != 0 {
+	if next.Tag != "v2026.10.19" || len(next.Records) != 4 || refusedTag(next) != "" || next.RejectedRefreshes != 0 {
 		t.Errorf("accepted new shape: tag %q, %d records, refused %q, streak %d, want v2026.10.19, 4, none, 0",
-			next.Tag, len(next.Records), next.RefusedTag, next.RejectedRefreshes)
+			next.Tag, len(next.Records), refusedTag(next), next.RejectedRefreshes)
 	}
 }
 
@@ -256,11 +260,11 @@ func TestLoader_refreshCache_sidecarMismatchKeepsTheCache(t *testing.T) {
 	if !errors.Is(err, mapread.ErrChecksum) {
 		t.Fatalf("refresh error = %v, want a checksum refusal", err)
 	}
-	want := []string{"/" + DefaultRepo + "/releases/latest", assetPath(testTag, ".sha256"), assetPath(testTag, "")}
+	want := []string{"/" + DefaultRepo + "/releases/latest", recordPath(testTag), assetPath(testTag, ".sha256"), assetPath(testTag, "")}
 	if got := rel.paths(); !slices.Equal(got, want) {
-		t.Errorf("requests = %v, want the latest check, then the sidecar and the body both at %s", got, testTag)
+		t.Errorf("requests = %v, want the latest check, then the record, the sidecar and the body all at %s", got, testTag)
 	}
-	next.RejectedRefreshes, next.RefusedTag = prev.RejectedRefreshes, prev.RefusedTag
+	next.RejectedRefreshes, next.Refused = prev.RejectedRefreshes, prev.Refused
 	if fmt.Sprint(next) != fmt.Sprint(*prev) {
 		t.Errorf("cache after a mismatch = %+v, want %+v apart from the streak and refused tag", next, *prev)
 	}
@@ -275,22 +279,21 @@ func TestLoader_refreshCache_transientFailuresKeepTheStreak(t *testing.T) {
 		return func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(code) }
 	}
 	onAsset := func(suffix string, h func(http.ResponseWriter, *http.Request)) func(*release) {
-		return func(r *release) {
-			r.asset = func(w http.ResponseWriter, req *http.Request) bool {
-				if req.URL.Path != assetPath(testTag, suffix) {
-					return false
-				}
-				h(w, req)
-				return true
-			}
-		}
+		return onPath(assetPath(testTag, suffix), h)
 	}
 	tests := map[string]func(*release){
-		"latest 408":  func(r *release) { r.latest = status(http.StatusRequestTimeout) },
-		"latest 425":  func(r *release) { r.latest = status(http.StatusTooEarly) },
-		"latest 429":  func(r *release) { r.latest = status(http.StatusTooManyRequests) },
-		"latest 500":  func(r *release) { r.latest = status(http.StatusInternalServerError) },
-		"latest 503":  func(r *release) { r.latest = status(http.StatusServiceUnavailable) },
+		"latest 408": func(r *release) { r.latest = status(http.StatusRequestTimeout) },
+		"latest 429": func(r *release) { r.latest = status(http.StatusTooManyRequests) },
+		"latest 500": func(r *release) { r.latest = status(http.StatusInternalServerError) },
+		"latest 503": func(r *release) { r.latest = status(http.StatusServiceUnavailable) },
+		"latest 501": func(r *release) { r.latest = status(http.StatusNotImplemented) },
+		"a rate-limited 403": func(r *release) {
+			r.latest = func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("X-RateLimit-Remaining", "0")
+				w.WriteHeader(http.StatusForbidden)
+			}
+		},
+		"record 503":  onPath(recordPath(testTag), status(http.StatusServiceUnavailable)),
 		"sidecar 502": onAsset(".sha256", status(http.StatusBadGateway)),
 		"body 429":    onAsset("", status(http.StatusTooManyRequests)),
 		"body 504":    onAsset("", status(http.StatusGatewayTimeout)),
@@ -315,14 +318,68 @@ func TestLoader_refreshCache_transientFailuresKeepTheStreak(t *testing.T) {
 			if !ok || refusal(err) != "" {
 				t.Fatalf("refresh error = %v, want a *StaleMapError carrying no refusal", err)
 			}
-			if next.RejectedRefreshes != 3 || next.RefusedTag != "" || len(next.Records) != 4 || next.Tag != "v2026.10.16" {
+			if next.RejectedRefreshes != 3 || refusedTag(next) != "" || len(next.Records) != 4 || next.Tag != "v2026.10.16" {
 				t.Errorf("cache = streak %d, refused %q, %d records on %q, want the stale cache with its streak of 3", next.RejectedRefreshes,
-					next.RefusedTag, len(next.Records), next.Tag)
+					refusedTag(next), len(next.Records), next.Tag)
 			}
 			if got := stale.LogAttrs(); !attrsContain(got, "stale_reason", "refresh failed") {
 				t.Errorf("stale attrs = %v, want stale_reason \"refresh failed\"", got)
 			}
 		})
+	}
+}
+
+// TestLoader_refreshCache_repeatedStatusesAdvanceTheStreak pins the operator
+// boundary on a status: one below 500 that mapread neither retries nor reads
+// as a rate limit repeats its answer until the operator acts, so it keeps the
+// cache and advances the streak like a refusal, but it judges no release, so
+// no tag is remembered and the next refresh asks again.
+func TestLoader_refreshCache_repeatedStatusesAdvanceTheStreak(t *testing.T) {
+	status := func(code int) func(http.ResponseWriter, *http.Request) {
+		return func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(code) }
+	}
+	tests := map[string]func(*release){
+		"latest 200":  func(r *release) { r.latest = status(http.StatusOK) },
+		"latest 404":  func(r *release) { r.latest = status(http.StatusNotFound) },
+		"latest 410":  func(r *release) { r.latest = status(http.StatusGone) },
+		"latest 425":  func(r *release) { r.latest = status(http.StatusTooEarly) },
+		"record 404":  onPath(recordPath(testTag), status(http.StatusNotFound)),
+		"sidecar 404": onPath(assetPath(testTag, ".sha256"), status(http.StatusNotFound)),
+		"body 404":    onPath(assetPath(testTag, ""), status(http.StatusNotFound)),
+	}
+	for name, serve := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			rel := newRelease(t, testTag, entriesBody(t, seriesEntries(4)...))
+			rel.edit(serve)
+			prev := fourSeries()
+			prev.RejectedRefreshes = 2
+			next, err := rel.loader().refreshCache(t.Context(), prev)
+			stale, ok := errors.AsType[*StaleMapError](err)
+			if _, status := errors.AsType[*mapread.StatusError](err); !ok || !status || refusal(err) != "" {
+				t.Fatalf("refresh error = %v, want a *StaleMapError carrying the status and no refusal", err)
+			}
+			if next.RejectedRefreshes != 3 || refusedTag(next) != "" || len(next.Records) != 4 || next.Tag != "v2026.10.16" {
+				t.Errorf("cache = streak %d, refused %q, %d records on %q, want the stale cache with its streak advanced to 3 and no refused tag",
+					next.RejectedRefreshes, refusedTag(next), len(next.Records), next.Tag)
+			}
+			if got := stale.LogAttrs(); !attrsContain(got, "stale_reason", "refresh failed") {
+				t.Errorf("stale attrs = %v, want stale_reason \"refresh failed\"", got)
+			}
+		})
+	}
+}
+
+// onPath answers the request for path with h.
+func onPath(path string, h func(http.ResponseWriter, *http.Request)) func(*release) {
+	return func(r *release) {
+		r.asset = func(w http.ResponseWriter, req *http.Request) bool {
+			if req.URL.Path != path {
+				return false
+			}
+			h(w, req)
+			return true
+		}
 	}
 }
 
@@ -363,19 +420,25 @@ func TestIsPersistentRefreshFailure(t *testing.T) {
 		class refreshFailureClass
 		want  bool
 	}{
-		"unexpected release answer": {fmt.Errorf("latest: %w", mapread.ErrRelease), failureFetch, true},
-		"refused redirect":          {logSafeCause(fmt.Errorf("get: %w", mapread.ErrRedirect)), failureFetch, true},
-		"checksum mismatch":         {fmt.Errorf("%w: v1", mapread.ErrChecksum), failureFetch, true},
-		"another version":           {&mapread.VersionError{Found: 3}, failureFetch, true},
-		"not an animap document":    {mapread.ErrNotDocument, failureFetch, true},
-		"invalid document":          {mapread.ErrInvalid, failureFetch, true},
-		"over a cap":                {mapread.ErrTooLarge, failureFetch, true},
-		"refused release unchanged": {nil, failureRefusedUnchanged, true},
-		"acceptance invariant":      {errors.New("arr identifier coverage 1/200 is below minimum 2"), failureValidation, true},
-		"whole-map shrink guard":    {nil, failureShrunk, true},
-		"transport error":           {errors.New("transport refused by test"), failureFetch, false},
-		"come-back-later status":    {errors.New("mapread: latest release answered HTTP 503"), failureFetch, false},
-		"truncated body":            {fmt.Errorf("mapread: body: %w", errors.New("unexpected EOF")), failureFetch, false},
+		"unexpected release answer":       {fmt.Errorf("latest: %w", mapread.ErrRelease), failureFetch, true},
+		"provenance refused":              {fmt.Errorf("record: %w", mapread.ErrProvenance), failureFetch, true},
+		"a status that repeats":           {fmt.Errorf("latest: %w", &mapread.StatusError{Code: http.StatusNotFound}), failureFetch, true},
+		"a rate limit":                    {&mapread.StatusError{Code: http.StatusTooManyRequests}, failureFetch, false},
+		"a come-back-later status":        {&mapread.StatusError{Code: http.StatusServiceUnavailable}, failureFetch, false},
+		"a server error that repeats":     {&mapread.StatusError{Code: http.StatusNotImplemented}, failureFetch, false},
+		"a release the Refresher refused": {errors.New("mapread: a refusal this build has no label for"), failureRefused, true},
+		"refused redirect":                {logSafeCause(fmt.Errorf("get: %w", mapread.ErrRedirect)), failureFetch, true},
+		"checksum mismatch":               {fmt.Errorf("%w: v1", mapread.ErrChecksum), failureFetch, true},
+		"another version":                 {&mapread.VersionError{Found: 4}, failureFetch, true},
+		"not an animap document":          {mapread.ErrNotDocument, failureFetch, true},
+		"invalid document":                {mapread.ErrInvalid, failureFetch, true},
+		"over a cap":                      {mapread.ErrTooLarge, failureFetch, true},
+		"refused release unchanged":       {nil, failureRefusedUnchanged, true},
+		"acceptance invariant":            {errors.New("arr identifier coverage 1/200 is below minimum 2"), failureValidation, true},
+		"whole-map shrink guard":          {nil, failureShrunk, true},
+		"transport error":                 {errors.New("transport refused by test"), failureFetch, false},
+		"a status in text only":           {errors.New("mapread: latest release answered HTTP 404"), failureFetch, false},
+		"truncated body":                  {fmt.Errorf("mapread: body: %w", errors.New("unexpected EOF")), failureFetch, false},
 	} {
 		if got := isPersistentRefreshFailure(tc.class, tc.cause); got != tc.want {
 			t.Errorf("isPersistentRefreshFailure(%v, %v) = %v, want %v (%s)", tc.class, tc.cause, got, tc.want, name)
