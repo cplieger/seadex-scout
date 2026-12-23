@@ -344,15 +344,12 @@ func logUnresolvedRefs(unresolved, blanked []string) {
 	}
 }
 
-// readConfigFile reads the config through an os.Root over its own directory, so the
-// read can neither be redirected out of the config directory nor block: the open is
-// O_NONBLOCK and refuses a directory, FIFO, device node or socket, where a plain
-// os.Open follows a symlink and blocks indefinitely on a writerless FIFO - and this
-// read runs at startup before any diagnostic, so a planted FIFO would wedge the
-// process silently.
-func readConfigFile(path string) (raw []byte, err error) {
-	dir := filepath.Dir(path)
-	root, err := os.OpenRoot(dir)
+// readConfigFile reads the config through an os.Root over its own directory, so
+// no symlink can lead the read out of it, and refuses anything but a regular
+// file: a plain os.Open waits forever on a writerless FIFO, and this read runs at
+// startup, before any diagnostic.
+func readConfigFile(path string) ([]byte, error) {
+	root, err := os.OpenRoot(filepath.Dir(path))
 	if err != nil {
 		return nil, err
 	}
@@ -362,18 +359,8 @@ func readConfigFile(path string) (raw []byte, err error) {
 				"field", "config dir", "error", clErr)
 		}
 	}()
-	f, _, err := filesafe.OpenRegularInRoot(root, filepath.Base(path))
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	// Config load is a synchronous startup step with no cancellation point,
-	// so it passes context.Background(), matching writeStarterConfig.
-	raw, err = filesafe.ReadBoundedFile(context.Background(), f, maxConfigBytes)
-	if err != nil {
-		return nil, err
-	}
-	return raw, nil
+	// The startup load has no context to cancel it.
+	return filesafe.ReadBoundedInRoot(context.Background(), root, filepath.Base(path), maxConfigBytes)
 }
 
 // --- Flattening to the runtime Config ---
