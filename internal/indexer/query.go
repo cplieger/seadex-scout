@@ -55,14 +55,14 @@ type curation struct {
 // signal would override the contradiction.
 type curatedSignal struct {
 	// identity is the release identity the signal is folded under.
-	identity      string
-	twin          titleVote
-	title         titleVote
-	special       specialVote
-	vote          tvdbVote
-	isBest        bool
-	nonFilm       bool
-	refutesSeason bool
+	identity string
+	twin     titleVote
+	title    titleVote
+	special  specialVote
+	vote     tvdbVote
+	isBest   bool
+	nonFilm  bool
+	veto     seasonVeto
 }
 
 // pairKey joins a validated info hash and a tracker key into the byPair relation
@@ -78,15 +78,15 @@ func pairKey(hash, key string) string { return keyenc.Join(hash, key) }
 // agrees with every previously accepted one, and folds that signal's tvdb and
 // title votes into the item's. Bookkeeping only; lookup owns policy.
 type curationMatch struct {
-	identity      string
-	twin          titleVote
-	title         titleVote
-	special       specialVote
-	vote          tvdbVote
-	isBest        bool
-	nonFilm       bool
-	refutesSeason bool
-	matched       bool
+	identity string
+	twin     titleVote
+	title    titleVote
+	special  specialVote
+	vote     tvdbVote
+	isBest   bool
+	nonFilm  bool
+	veto     seasonVeto
+	matched  bool
 }
 
 // accept records one identity signal's curation result, reporting whether the
@@ -101,7 +101,7 @@ func (m *curationMatch) accept(sig *curatedSignal, ok bool) bool {
 	}
 	m.isBest, m.matched, m.identity = sig.isBest, true, sig.identity
 	m.nonFilm = m.nonFilm || sig.nonFilm
-	m.refutesSeason = m.refutesSeason || sig.refutesSeason
+	m.veto = m.veto.or(sig.veto)
 	m.vote.merge(sig.vote)
 	m.twin.merge(sig.twin)
 	m.title.merge(sig.title)
@@ -113,7 +113,7 @@ func (m *curationMatch) accept(sig *curatedSignal, ok bool) bool {
 // is curated, best, or rejected by an identity CONTRADICTION rather than by
 // not being curated, whether Sonarr may be offered its original
 // (sonarrOriginal: a holder is not a film, and the holders decided its twin),
-// whether a holder's files refute a season (refutesSeason), the identity, and
+// what a holder's files refute of a whole-season title (veto), the identity, and
 // the facts every holder of every accepted signal agrees on: the TVDB id (0
 // when none or they disagree), the Sonarr item title and the search title
 // ("" likewise), and beside that twin the special it answers.
@@ -124,8 +124,8 @@ type curationVerdict struct {
 	special        specialRun
 	tvdbID         int
 	isBest         bool
+	veto           seasonVeto
 	sonarrOriginal bool
-	refutesSeason  bool
 	matched        bool
 	conflict       bool
 }
@@ -170,7 +170,7 @@ func (c *curation) lookup(scope, hash, infoURL, guid string) curationVerdict {
 	v := curationVerdict{
 		isBest: match.isBest, matched: match.matched, sonarrOriginal: match.nonFilm && twinO != titleDeferred,
 		tvdbID: match.vote.resolve(), sonarrTitle: twin, title: match.title.resolve(), identity: match.identity,
-		refutesSeason: match.refutesSeason,
+		veto: match.veto,
 	}
 	if twin != "" {
 		v.special = match.special.resolve()
@@ -686,8 +686,8 @@ type marking struct {
 // searchResult is one result a search may serve, before its title is
 // decided: the item as marked, its release identity, and, on a curated
 // original (original), the swap title its holders agree on, the special run
-// its identity authorizes (placed) and whether its files prove they are no
-// whole season (refutesSeason), which servedResults checks once the reply
+// its identity authorizes (placed) and what its files refute of a
+// whole-season title (veto), which servedResults checks once the reply
 // keeps it, or on a twin the special it answers, which answerSpecial orders
 // by.
 type searchResult struct {
@@ -696,8 +696,8 @@ type searchResult struct {
 	special  specialRun
 	placed   specialRun
 	item
-	original      bool
-	refutesSeason bool
+	veto     seasonVeto
+	original bool
 }
 
 // servedResults is the reply's items: each curated original under its search
@@ -748,7 +748,7 @@ func (m *marking) mark(r *item) {
 	original, twin := m.class.twinsFor(verdict.sonarrTitle != "", verdict.sonarrOriginal)
 	if original {
 		m.out = append(m.out, searchResult{
-			item: it, agreed: verdict.title, identity: verdict.identity, placed: verdict.special, original: true, refutesSeason: verdict.refutesSeason,
+			item: it, agreed: verdict.title, identity: verdict.identity, placed: verdict.special, original: true, veto: verdict.veto,
 		})
 	}
 	if twin {

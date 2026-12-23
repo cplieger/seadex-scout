@@ -60,7 +60,9 @@ type lineRead struct {
 	// season 1, and an absolute number's season 0 is no season.
 	seasonZero bool
 	// multiSeason is a reading of several whole seasons, such as S01-S02
-	// (episode.Info.MultiSeason), which placementOf places as placeOther.
+	// (episode.Info FullSeason and MultiSeason both; Sonarr 5 sets FullSeason
+	// alone on a title with no season), which placementOf places as
+	// placeOther.
 	multiSeason bool
 }
 

@@ -82,19 +82,30 @@ func censusOf(files []seadex.File) []seadex.File {
 // Episodes is a census population's one episode reading (EpisodesOf): every
 // count, span and season a reader takes from the files comes from it.
 type Episodes struct {
-	files    []FileEpisode
-	ids      []identity
-	bound    int
-	restarts bool
+	files []FileEpisode
+	ids   []identity
+	// unnumbered counts the census files with no token anywhere: each may be
+	// another episode, so it supplies no vote to any count. regularSlack
+	// counts the room Bound has beyond Owned that a regular episode could
+	// fill: a further owning name or a Shared file whose path does not state
+	// season 0. The counts are int32 so an Episodes stays a small value.
+	bound, unnumbered, regularSlack int32
+	restarts                        bool
 }
 
 // identity is one episode the files own, read from its first owner.
 type identity struct {
 	span EpisodeSpan
-	ok   bool
 	// local: an owner's absolute number has a context season, so it may be
-	// cour-local rather than the series' number.
-	local bool
+	// cour-local rather than the series' number. aliasable: every owner's is
+	// cour-local in one context season, context; alias: placed there, its
+	// numbers fall on an SxxExx identity's episodes, one episode in two
+	// numbering forms (markAliases), which a bare owner's number is not.
+	context                     int
+	ok, local, aliasable, alias bool
+	// special: its first owner's path states season 0 (FileEpisode.Stated),
+	// also an absolute number under an S00 folder whose span holds it.
+	special bool
 }
 
 // FileEpisode is one census file's reading.
@@ -133,6 +144,12 @@ func (f *FileEpisode) Stated() (int, bool) {
 	return f.Context, f.Contexted
 }
 
+// statesSpecials is whether Stated names season 0.
+func (f *FileEpisode) statesSpecials() bool {
+	s, ok := f.Stated()
+	return ok && s == 0
+}
+
 // SeasonUnproven reports whether the season Stated gives rests on a token
 // that states no episode, such as an S02E00 file or folder: that season may
 // refuse another, never place one.
@@ -166,27 +183,69 @@ func EpisodesOf(files []seadex.File) Episodes {
 	for i := range census {
 		f := readFile(path.Clean(census[i].Name), under)
 		e.files = append(e.files, f)
-		at, known := index[f.key]
-		switch {
-		case f.Shared:
-			e.bound++
-		case !f.Owned:
-		case !known:
-			index[f.key] = len(e.ids)
-			named[alikeName{f.alike, len(e.ids)}] = struct{}{}
-			e.ids = append(e.ids, identity{span: f.Span, ok: f.SpanOK, local: f.Absolute && f.Contexted})
-			e.bound++
-		case !hasName(named, alikeName{f.alike, at}):
-			named[alikeName{f.alike, at}] = struct{}{}
-			e.ids[at].local = e.ids[at].local || f.Absolute && f.Contexted
-			e.bound++
-			e.restarts = true
-		default:
-			e.ids[at].local = e.ids[at].local || f.Absolute && f.Contexted
-		}
+		e.count(&f, index, named)
 	}
 	e.restarts = e.restarts || overlaps(e.ids)
+	e.markAliases()
 	return e
+}
+
+// count adds census file f to e's counts.
+func (e *Episodes) count(f *FileEpisode, index map[string]int, named map[alikeName]struct{}) {
+	at, known := index[f.key]
+	switch {
+	case !f.Owned && !f.Shared:
+		e.unnumbered++
+		return
+	case f.Shared:
+		e.widen(f)
+		return
+	case !known:
+		at = len(e.ids)
+		index[f.key] = at
+		e.ids = append(e.ids, identity{span: f.Span, ok: f.SpanOK, special: f.statesSpecials(), context: f.Context, aliasable: f.Absolute && f.Contexted})
+		e.bound++
+	case !hasName(named, alikeName{f.alike, at}):
+		e.widen(f)
+		e.restarts = true
+	}
+	named[alikeName{f.alike, at}] = struct{}{}
+	id := &e.ids[at]
+	local := f.Absolute && f.Contexted
+	id.local = id.local || local
+	id.aliasable = id.aliasable && local && f.Context == id.context
+}
+
+// widen counts f as room for one more identity than the files own: Bound,
+// and the regular slack unless f's path states season 0.
+func (e *Episodes) widen(f *FileEpisode) {
+	e.bound++
+	if !f.statesSpecials() {
+		e.regularSlack++
+	}
+}
+
+// markAliases sets identity.alias, looking each aliasable identity up among
+// the SxxExx spans of its context season only.
+func (e *Episodes) markAliases() {
+	var bySeason map[int][]EpisodeSpan
+	for i := range e.ids {
+		a := &e.ids[i]
+		if !a.aliasable || !a.ok {
+			continue
+		}
+		if bySeason == nil {
+			bySeason = make(map[int][]EpisodeSpan)
+			for j := range e.ids {
+				if b := &e.ids[j]; b.ok && b.span.Season != AbsoluteSeason {
+					bySeason[b.span.Season] = append(bySeason[b.span.Season], b.span)
+				}
+			}
+		}
+		a.alias = slices.ContainsFunc(bySeason[a.context], func(b EpisodeSpan) bool {
+			return b.First <= a.span.Last && a.span.First <= b.Last
+		})
+	}
 }
 
 // overlaps reports whether two identities' valid spans share an episode of
@@ -316,38 +375,42 @@ func (e Episodes) Files() []FileEpisode { return e.files }
 
 // Owned is the number of distinct identities the files own, one per owned
 // token whether or not it states a valid span, so a range such as
-// S01E01-E12 is one: beside Bound, it tells whether the owned identities
-// account for everything the files can hold.
+// S01E01-E12 is one. Beside Bound it tells whether one name owns each
+// identity and no folder token is shared; a file with no token anywhere
+// counts in neither.
 func (e Episodes) Owned() int { return len(e.ids) }
 
-// Numbered is the number of owned identities whose token states a valid
-// span: the count that may admit a pack's label. An owned token that states
-// none, such as episode 0, counts in Owned and Bound only.
-func (e Episodes) Numbered() int {
+// Regular is the number of owned identities whose token states a valid
+// span outside season 0 (identity.special), an alias counting once: the
+// count a positive season's label rests on. An owned token that states
+// none, such as episode 0, or a numbered special counts in Owned and Bound
+// only.
+func (e Episodes) Regular() int {
 	n := 0
 	for i := range e.ids {
-		if e.ids[i].ok {
+		if id := &e.ids[i]; id.ok && !id.alias && !id.special {
 			n++
 		}
 	}
 	return n
 }
 
-// Bound is the most identities the files can hold, the count that refuses:
+// Bound is the most identities the tokens can hold, the count that refuses:
 // Owned, plus one for each further name an identity is owned under, plus one
-// for each Shared file. A file with no token anywhere counts in neither.
-func (e Episodes) Bound() int { return e.bound }
+// for each Shared file.
+func (e Episodes) Bound() int { return int(e.bound) }
 
 // Restarts reports whether an episode is owned under two names that differ by
 // more than its revision, or two owned spans overlap: a split, restarted
 // numbering or an extra numbered alike, which no count can tell apart.
 func (e Episodes) Restarts() bool { return e.restarts }
 
-// Single is the span of the one episode the files hold: Bound is 1 and its
-// token states a valid span that is not a cour-local absolute number (an
-// owner's context season may renumber it).
+// Single is the span of the one episode the files hold, the one reading of
+// "one episode": Bound is 1, no census file lacks a token (it could be
+// another episode), and the token states a valid span that is not a
+// cour-local absolute number (an owner's context season may renumber it).
 func (e Episodes) Single() (EpisodeSpan, bool) {
-	if e.bound != 1 || len(e.ids) != 1 || e.ids[0].local {
+	if e.bound != 1 || len(e.ids) != 1 || e.unnumbered != 0 || e.ids[0].local {
 		return EpisodeSpan{}, false
 	}
 	return e.ids[0].span, e.ids[0].ok
@@ -370,23 +433,32 @@ func (e Episodes) Spans() ([]EpisodeSpan, bool) {
 	return spans, true
 }
 
-// Inexact reports whether the numbering restarts (Restarts), or at most one
-// owned identity is numbered (Numbered) while the files can hold two or more
-// (Bound).
+// Inexact reports whether the numbering restarts (Restarts), or the files
+// hold at most one episode outside season 0 (Regular) without being one
+// readable episode (Single): an owned token states none or is cour-local, or
+// another file could be another episode. With no owned token, two or more
+// files that could be episodes are inexact.
 func (e Episodes) Inexact() bool {
-	return e.restarts || e.Numbered() <= 1 && e.bound > 1
+	switch {
+	case e.restarts:
+		return true
+	case e.Regular() > 1:
+		return false
+	case len(e.ids) > 0:
+		_, single := e.Single()
+		return !single
+	}
+	return e.bound+e.unnumbered > 1
 }
 
-// RefutesSeason reports whether the files prove they are no whole season:
-// every census file owns its token, none under a second name (Bound is
-// Owned), and at most one of those tokens states a valid span (Numbered), as
-// one episode, one S01E01-E02 file, or one episode beside an episode 0. A
-// file with no token could be another episode, so it proves nothing.
+// RefutesSeason reports whether the files prove they are no whole positive
+// season: they own a token, no further owning name or shared folder token
+// could hold a regular episode (regularSlack), and at most one owned token
+// states a valid span outside season 0 (Regular), as one episode, one
+// S01E01-E02 file, one episode beside an episode 0 or a numbered special. A
+// census file with no token supplies no episode a season could count.
 func (e Episodes) RefutesSeason() bool {
-	if len(e.ids) == 0 || e.bound != len(e.ids) || e.Numbered() > 1 {
-		return false
-	}
-	return !slices.ContainsFunc(e.files, func(f FileEpisode) bool { return !f.Owned })
+	return len(e.ids) > 0 && e.regularSlack == 0 && e.Regular() <= 1
 }
 
 // TotalSize sums the byte lengths of a torrent's files, every file counted

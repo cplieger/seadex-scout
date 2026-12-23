@@ -108,16 +108,16 @@ func TestACensusKeyIsUnplaceableWhenEitherRowIs(t *testing.T) {
 
 // factsCensus is a census of one holder whose files state f, or of one such
 // holder per known resolved season in seasons. A holder of one episode's
-// files refutes a whole season (holderWord.refutesSeason), as holderWordOf
-// reads files of one owned episode.
+// files refutes a whole season (holderWord.veto), as holderWordOf reads
+// files of one owned episode.
 func factsCensus(f fileFacts, seasons ...int) packCensus {
-	one := f.Grade == packEvidenceSingle
+	veto := seasonVeto{count: f.Grade == packEvidenceSingle}
 	if len(seasons) == 0 {
-		return packCensus{holders: []holderWord{{files: f, refutesSeason: one}}}
+		return packCensus{holders: []holderWord{{files: f, veto: veto}}}
 	}
 	var c packCensus
 	for _, s := range seasons {
-		c.holders = append(c.holders, holderWord{files: f, season: s, seasonKnown: true, refutesSeason: one})
+		c.holders = append(c.holders, holderWord{files: f, season: s, seasonKnown: true, veto: veto})
 	}
 	return c
 }
@@ -701,38 +701,45 @@ func TestSwapTitle(t *testing.T) {
 func TestSearchResultTitle(t *testing.T) {
 	const swap, special, season = "Show S01E05 1080p [G]", "Show S00E05 1080p [G]", "Show S01 1080p [G]"
 	five := specialRun{series: "show", first: 5, last: 5}
+	count, seasons := seasonVeto{count: true}, seasonVeto{seasons: true}
 	tests := []struct {
 		name, tracker, agreed string
 		placed                specialRun
 		class                 requester
 		want                  string
-		served, refutesSeason bool
+		served                bool
+		veto                  seasonVeto
 	}{
-		{"a tokenless tracker title", "[SubsPlease] Show (1080p) [ABCD1234]", swap, specialRun{}, requesterTV, swap, true, false},
-		{"R0: Radarr keeps its title", "[SubsPlease] Show (1080p) [ABCD1234]", swap, specialRun{}, requesterMovies, "[SubsPlease] Show (1080p) [ABCD1234]", true, false},
-		{"R0: no agreed swap", "[SubsPlease] Show (1080p) [ABCD1234]", "", specialRun{}, requesterTV, "[SubsPlease] Show (1080p) [ABCD1234]", true, false},
-		{"R2: a title the reader refuses", "[SubsPlease] Show \xff (1080p)", swap, specialRun{}, requesterTV, "", false, false},
-		{"R2: Radarr gets a title the reader refuses", "[SubsPlease] Show \xff (1080p)", swap, specialRun{}, requesterMovies, "[SubsPlease] Show \xff (1080p)", true, false},
-		{"R3: a placement token", "[Grp] Show - 05 (1080p)", swap, specialRun{}, requesterTV, "[Grp] Show - 05 (1080p)", true, false},
-		{"R3: an OVA marker", "[Grp] Show OVA [1080p]", swap, specialRun{}, requesterAny, "[Grp] Show OVA [1080p]", true, false},
-		{"R3: a date a line with no reading reads", "Show 01.02.2024 1080p [Grp]", swap, specialRun{}, requesterTV, "Show 01.02.2024 1080p [Grp]", true, false},
-		{"S0: the authorized run", special, "", five, requesterTV, special, true, false},
-		{"S0: another special run", "Show S00E01 1080p [G]", "", five, requesterTV, "", false, false},
-		{"S0: no authorized run", special, "", specialRun{}, requesterAny, "", false, false},
-		{"S0: the swap stands in", "Show S00E01 1080p [G]", swap, specialRun{}, requesterTV, swap, true, false},
-		{"S0: the whole specials season", "Show S00 1080p [G]", "", five, requesterTV, "", false, false},
-		{"S0: Radarr keeps its title", "Show S00E01 1080p [G]", "", specialRun{}, requesterMovies, "Show S00E01 1080p [G]", true, false},
-		{"S1: a whole season over files that may be one", season, swap, specialRun{}, requesterTV, season, true, false},
-		{"S1: a whole season over one episode, the swap stands in", season, swap, specialRun{}, requesterTV, swap, true, true},
-		{"S1: a whole season over one episode, no swap", season, "", specialRun{}, requesterAny, "", false, true},
-		{"S1: two whole seasons over one episode", "Show S01-S02 1080p [G]", "", specialRun{}, requesterTV, "", false, true},
-		{"S1: a tokenless title over one episode", "[SubsPlease] Show (1080p) [ABCD1234]", "", specialRun{}, requesterTV, "[SubsPlease] Show (1080p) [ABCD1234]", true, true},
-		{"S1: one episode over one episode", swap, "", specialRun{}, requesterTV, swap, true, true},
-		{"S1: Radarr keeps a whole season", season, "", specialRun{}, requesterMovies, season, true, true},
+		{"a tokenless tracker title", "[SubsPlease] Show (1080p) [ABCD1234]", swap, specialRun{}, requesterTV, swap, true, seasonVeto{}},
+		{"R0: Radarr keeps its title", "[SubsPlease] Show (1080p) [ABCD1234]", swap, specialRun{}, requesterMovies, "[SubsPlease] Show (1080p) [ABCD1234]", true, seasonVeto{}},
+		{"R0: no agreed swap", "[SubsPlease] Show (1080p) [ABCD1234]", "", specialRun{}, requesterTV, "[SubsPlease] Show (1080p) [ABCD1234]", true, seasonVeto{}},
+		{"R2: a title the reader refuses", "[SubsPlease] Show \xff (1080p)", swap, specialRun{}, requesterTV, "", false, seasonVeto{}},
+		{"R2: Radarr gets a title the reader refuses", "[SubsPlease] Show \xff (1080p)", swap, specialRun{}, requesterMovies, "[SubsPlease] Show \xff (1080p)", true, seasonVeto{}},
+		{"R3: a placement token", "[Grp] Show - 05 (1080p)", swap, specialRun{}, requesterTV, "[Grp] Show - 05 (1080p)", true, seasonVeto{}},
+		{"R3: an OVA marker", "[Grp] Show OVA [1080p]", swap, specialRun{}, requesterAny, "[Grp] Show OVA [1080p]", true, seasonVeto{}},
+		{"R3: a date a line with no reading reads", "Show 01.02.2024 1080p [Grp]", swap, specialRun{}, requesterTV, "Show 01.02.2024 1080p [Grp]", true, seasonVeto{}},
+		{"S0: the authorized run", special, "", five, requesterTV, special, true, seasonVeto{}},
+		{"S0: another special run", "Show S00E01 1080p [G]", "", five, requesterTV, "", false, seasonVeto{}},
+		{"S0: no authorized run", special, "", specialRun{}, requesterAny, "", false, seasonVeto{}},
+		{"S0: the swap stands in", "Show S00E01 1080p [G]", swap, specialRun{}, requesterTV, swap, true, seasonVeto{}},
+		{"S0: the whole specials season", "Show S00 1080p [G]", "", five, requesterTV, "", false, seasonVeto{}},
+		{"S0: Radarr keeps its title", "Show S00E01 1080p [G]", "", specialRun{}, requesterMovies, "Show S00E01 1080p [G]", true, seasonVeto{}},
+		{"S1: a whole season over files that may be one", season, swap, specialRun{}, requesterTV, season, true, seasonVeto{}},
+		{"S1: a whole season over one episode, the swap stands in", season, swap, specialRun{}, requesterTV, swap, true, count},
+		{"S1: a whole season over one episode, no swap", season, "", specialRun{}, requesterAny, "", false, count},
+		{"S1: two whole seasons over one episode", "Show S01-S02 1080p [G]", "", specialRun{}, requesterTV, "", false, count},
+		{"S1: a tokenless title over one episode", "[SubsPlease] Show (1080p) [ABCD1234]", "", specialRun{}, requesterTV, "[SubsPlease] Show (1080p) [ABCD1234]", true, count},
+		{"S1: one episode over one episode", swap, "", specialRun{}, requesterTV, swap, true, count},
+		{"S1: Radarr keeps a whole season", season, "", specialRun{}, requesterMovies, season, true, count},
+		{"S2: one season over files naming two, the swap stands in", season, swap, specialRun{}, requesterTV, swap, true, seasons},
+		{"S2: one season over files naming two, no swap", season, "", specialRun{}, requesterAny, "", false, seasons},
+		{"S2: two whole seasons over files naming two", "Show S01-S02 1080p [G]", "", specialRun{}, requesterTV, "Show S01-S02 1080p [G]", true, seasons},
+		{"S2: one episode over files naming two", swap, "", specialRun{}, requesterTV, swap, true, seasons},
+		{"S2: Radarr keeps one season", season, "", specialRun{}, requesterMovies, season, true, seasons},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			res := &searchResult{agreed: tt.agreed, placed: tt.placed, refutesSeason: tt.refutesSeason}
+			res := &searchResult{agreed: tt.agreed, placed: tt.placed, veto: tt.veto}
 			if got, served := testCheck(t).searchResultTitle(tt.tracker, res, tt.class); got != tt.want || served != tt.served {
 				t.Errorf("searchResultTitle(%q) = (%q, %v), want (%q, %v)", tt.tracker, got, served, tt.want, tt.served)
 			}

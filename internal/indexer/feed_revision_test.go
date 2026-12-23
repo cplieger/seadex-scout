@@ -122,7 +122,7 @@ func TestTitleAuditRevisesAfterThePlacementToken(t *testing.T) {
 	long := "Show S01 " + strings.Repeat("x", maxPersistedFieldBytes) + " [Blu-ray / MKV / 1080p]"
 	pack := func(rev release.Revision) fileFacts { return fileFacts{Grade: packEvidencePack, Revision: rev} }
 	single := func(rev release.Revision, span payload.EpisodeSpan) fileFacts {
-		return fileFacts{Grade: packEvidenceSingle, Revision: rev, Span: span, Spanned: true}
+		return fileFacts{Grade: packEvidenceSingle, Revision: rev, Span: span}
 	}
 	tests := []struct {
 		desc  string

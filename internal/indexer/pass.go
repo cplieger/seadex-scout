@@ -278,10 +278,11 @@ func (m *ownershipMemo) plan(ev *passEvidence, infoFor EntryInfoFunc) (planned [
 		owner, info := ownerKey(ev.kept[i].AniListID), infoFor(ev.kept[i].AniListID)
 		for j := range ev.kept[i].Torrents {
 			t := &ev.kept[i].Torrents[j]
+			veto := seasonVetoOf(t.Files)
 			p := plannedOwner{t: t, owner: owner, info: info, r: ownedRelease{
 				Key: trackerKey(t.Tracker, t.URL), Hash: validInfoHash(t.InfoHash), TvdbID: info.TvdbID,
 				IsBest: t.IsBest, TitlePolicy: titlePolicyVersion, NonFilm: info.Kind != KindMovie,
-				RefutesSeason: payload.EpisodesOf(t.Files).RefutesSeason(),
+				RefutesSeason: veto.count, SeveralSeasons: veto.seasons,
 			}}
 			if p.r.Key == "" && p.r.Hash == "" {
 				continue

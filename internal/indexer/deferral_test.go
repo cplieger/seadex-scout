@@ -1174,7 +1174,7 @@ func TestTheReadersUpFrontRefusalsCostNoCall(t *testing.T) {
 		const key, tail = "nyaa:42", " - S01"
 		done, cancel := context.WithCancel(t.Context())
 		cancel()
-		census := factsCensus(fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 5, Last: 5}, Spanned: true})
+		census := factsCensus(fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 5, Last: 5}})
 		type report struct {
 			key                             string
 			titlePack, filesPack, corrected bool
@@ -1288,7 +1288,7 @@ func TestApplyTitlesLeavesAWithheldItemUnjudged(t *testing.T) {
 	c := testCheck(t)
 	reports := 0
 	audit := titleAudit{
-		census: map[string]packCensus{"k": factsCensus(fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 8, Last: 8}, Spanned: true})},
+		census: map[string]packCensus{"k": factsCensus(fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 8, Last: 8}})},
 		check:  c,
 		report: func(string, bool, bool, bool) { reports++ },
 	}

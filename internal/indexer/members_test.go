@@ -594,13 +594,13 @@ func TestOwnershipCataloguesOnlyWhatTheDecodeKeeps(t *testing.T) {
 }
 
 // TestStampedOwnerRecordShapes: only this build's stamp means what its fields
-// say; any other stamp, and none, loads with no swap title and an undecided
-// twin. The stamps are literal, so moving titlePolicyVersion fails here until
-// the rows say what the old stamps mean. Stamp 8's twin and swap title were
-// its own listing's, stamp 9's its identity's one season-0 decision. Stamp 9
-// also labeled an episode 0 beside one episode as a pack; stamp 10 counts
-// only numbered episodes (payload.Episodes.Numbered) and records
-// RefutesSeason, so a stamp-9 record loads as any old stamp does.
+// say; any other stamp, and none, loads with no swap title, an undecided twin
+// and both season vetoes set. The stamps are literal, so moving
+// titlePolicyVersion fails here until the rows say what the old stamps mean.
+// Stamp 8's twin and swap title were its own listing's, stamp 9's its
+// identity's one season-0 decision; stamp 9 also labeled an episode 0 or a
+// special beside one episode as a pack, and stamp 10 records both season
+// facts, so a stamp-9 record loads as any old stamp does.
 func TestStampedOwnerRecordShapes(t *testing.T) {
 	if titlePolicyVersion != 10 {
 		t.Fatalf("titlePolicyVersion = %d: record here what a stamp-10 record meant and what the new version means", titlePolicyVersion)
@@ -613,38 +613,42 @@ func TestStampedOwnerRecordShapes(t *testing.T) {
 	)
 	hash := strings.Repeat("e", 40)
 	answers := specialRun{series: seriesQueryKey("Show"), first: 2, last: 2}
+	undecided := seasonVeto{count: true, seasons: true}
 	tests := map[string]struct {
-		fields        string
-		title         string
-		special       specialRun
-		original      bool
-		catalogue     int
-		swap          string
-		refutesSeason bool
+		fields    string
+		title     string
+		special   specialRun
+		original  bool
+		catalogue int
+		swap      string
+		veto      seasonVeto
 	}{
-		"dev's unstamped record with a twin":                {fields: catalog, title: "", original: false, catalogue: 0},
-		"stamp 1 with a twin":                               {fields: catalog + `,"title_policy":1`, title: "", original: false, catalogue: 0},
-		"stamp 2 with a twin":                               {fields: catalog + `,"title_policy":2`, title: "", original: false, catalogue: 0},
-		"stamp 3 with a twin":                               {fields: catalog + `,"title_policy":3`, title: "", original: false, catalogue: 0},
-		"stamp 4 with a twin":                               {fields: catalog + `,"title_policy":4`, title: "", original: false, catalogue: 0},
-		"stamp 5 with a twin":                               {fields: catalog + `,"title_policy":5`, title: "", original: false, catalogue: 0},
-		"stamp 6 with a twin":                               {fields: catalog + `,"title_policy":6`, title: "", original: false, catalogue: 0},
-		"stamp 7 with a twin":                               {fields: catalog + `,"title_policy":7`, title: "", original: false, catalogue: 0},
-		"stamp 7 with a swap title":                         {fields: `,"title":"Show S01 [G]","title_policy":7`, title: "", original: false, catalogue: 0},
-		"stamp 8 with a twin":                               {fields: catalog + `,"title_policy":8`, title: "", original: false, catalogue: 0},
-		"stamp 8 with a swap title":                         {fields: `,"title":"Show S01 [G]","title_policy":8`, title: "", original: false, catalogue: 0},
-		"stamp 9 with a twin":                               {fields: catalog + `,"title_policy":9`, title: "", original: false, catalogue: 0},
-		"stamp 9 with a swap title":                         {fields: `,"title":"Show S01 [G]","title_policy":9`, title: "", original: false, catalogue: 0},
-		"a record of another policy":                        {fields: catalog + `,"title_policy":11`, title: "", original: false, catalogue: 0},
+		"dev's unstamped record with a twin":                {fields: catalog, title: "", original: false, catalogue: 0, veto: undecided},
+		"stamp 1 with a twin":                               {fields: catalog + `,"title_policy":1`, title: "", original: false, catalogue: 0, veto: undecided},
+		"stamp 2 with a twin":                               {fields: catalog + `,"title_policy":2`, title: "", original: false, catalogue: 0, veto: undecided},
+		"stamp 3 with a twin":                               {fields: catalog + `,"title_policy":3`, title: "", original: false, catalogue: 0, veto: undecided},
+		"stamp 4 with a twin":                               {fields: catalog + `,"title_policy":4`, title: "", original: false, catalogue: 0, veto: undecided},
+		"stamp 5 with a twin":                               {fields: catalog + `,"title_policy":5`, title: "", original: false, catalogue: 0, veto: undecided},
+		"stamp 6 with a twin":                               {fields: catalog + `,"title_policy":6`, title: "", original: false, catalogue: 0, veto: undecided},
+		"stamp 7 with a twin":                               {fields: catalog + `,"title_policy":7`, title: "", original: false, catalogue: 0, veto: undecided},
+		"stamp 7 with a swap title":                         {fields: `,"title":"Show S01 [G]","title_policy":7`, title: "", original: false, catalogue: 0, veto: undecided},
+		"stamp 8 with a twin":                               {fields: catalog + `,"title_policy":8`, title: "", original: false, catalogue: 0, veto: undecided},
+		"stamp 8 with a swap title":                         {fields: `,"title":"Show S01 [G]","title_policy":8`, title: "", original: false, catalogue: 0, veto: undecided},
+		"stamp 9 with a twin":                               {fields: catalog + `,"title_policy":9`, title: "", original: false, catalogue: 0, veto: undecided},
+		"stamp 9 with a swap title":                         {fields: `,"title":"Show S01 [G]","title_policy":9`, title: "", original: false, catalogue: 0, veto: undecided},
+		"a record of another policy":                        {fields: catalog + `,"title_policy":11`, title: "", original: false, catalogue: 0, veto: undecided},
 		"stamp 10 with a twin":                              {fields: catalog + `,"title_policy":10`, title: twin, special: answers, original: true, catalogue: 1},
 		"stamp 10 with a twin and no catalogue fields":      {fields: special + `,"title_policy":10`, title: twin, special: answers, original: true, catalogue: 0},
 		"stamp 10 with no twin":                             {fields: `,"title_policy":10`, title: "", original: true, catalogue: 0},
-		"stamp 5 with a swap title":                         {fields: `,"title":"Show S01 [G]","title_policy":5`, title: "", original: false, catalogue: 0},
-		"stamp 6 with a swap title":                         {fields: `,"title":"Show S01 [G]","title_policy":6`, title: "", original: false, catalogue: 0},
+		"stamp 5 with a swap title":                         {fields: `,"title":"Show S01 [G]","title_policy":5`, title: "", original: false, catalogue: 0, veto: undecided},
+		"stamp 6 with a swap title":                         {fields: `,"title":"Show S01 [G]","title_policy":6`, title: "", original: false, catalogue: 0, veto: undecided},
 		"stamp 10 with a swap title":                        {fields: `,"title":"Show S01 [G]","title_policy":10`, title: "", original: true, catalogue: 0, swap: "Show S01 [G]"},
 		"stamp 10 with an undecided twin":                   {fields: `,"sonarr_title":"` + twin + `","twin_undecided":true,"title_policy":10`, title: "", original: false, catalogue: 0},
 		"stamp 10 with an undecided twin and its catalogue": {fields: catalog + `,"twin_undecided":true,"title_policy":10`, title: "", original: false, catalogue: 0},
-		"stamp 10 refuting a season":                        {fields: `,"refutes_season":true,"title_policy":10`, title: "", original: true, catalogue: 0, refutesSeason: true},
+		"stamp 10 refuting a season":                        {fields: `,"refutes_season":true,"title_policy":10`, title: "", original: true, catalogue: 0, veto: seasonVeto{count: true}},
+		"stamp 10 naming several seasons":                   {fields: `,"several_seasons":true,"title_policy":10`, title: "", original: true, catalogue: 0, veto: seasonVeto{seasons: true}},
+		"another policy with one season fact":               {fields: `,"refutes_season":true,"title_policy":11`, title: "", original: false, catalogue: 0, veto: undecided},
+		"another policy with season facts":                  {fields: `,"refutes_season":true,"several_seasons":true,"title_policy":11`, title: "", original: false, catalogue: 0, veto: undecided},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -656,15 +660,45 @@ func TestStampedOwnerRecordShapes(t *testing.T) {
 			}
 			set := projectCuration(snap.Owners)
 			if v := set.lookup(upstreamNyaa, hash, page, page); !v.matched || v.sonarrTitle != tc.title || v.special != tc.special || v.sonarrOriginal != tc.original ||
-				v.title != tc.swap || v.refutesSeason != tc.refutesSeason {
-				t.Errorf("lookup = %+v, want a match with Sonarr title %q, special %+v, the original offered %v, swap title %q and refuting a season %v",
-					v, tc.title, tc.special, tc.original, tc.swap, tc.refutesSeason)
+				v.title != tc.swap || v.veto != tc.veto {
+				t.Errorf("lookup = %+v, want a match with Sonarr title %q, special %+v, the original offered %v, swap title %q and season veto %+v",
+					v, tc.title, tc.special, tc.original, tc.swap, tc.veto)
 			}
 			rows := set.twins[seriesQueryKey("Show")]
 			if rendered := set.catalogueAnswer(seriesQueryKey("Show"), 2, upstreamNyaa, "", nil); len(rows) != tc.catalogue || len(rendered) != tc.catalogue {
 				t.Errorf("%d catalogue rows, %d rendered, want %d", len(rows), len(rendered), tc.catalogue)
 			}
 		})
+	}
+}
+
+// TestARecordBeforeTheSeasonFactsWithholdsAWholeSeason: a stamp-9 record,
+// written before the season facts existed, serves no whole-season claim to
+// a search until the next pass decides it, even to a requester that is
+// offered the original; a title naming one episode is served as before.
+func TestARecordBeforeTheSeasonFactsWithholdsAWholeSeason(t *testing.T) {
+	hash, page := strings.Repeat("e", 40), "https://nyaa.si/view/42"
+	doc := `{"version":2,"owners":{"1":[{"key":"nyaa:42","hash":"` + hash + `","best":true,"non_film":true,"title_policy":9}]},` +
+		`"published":{},"nyaa_feed":[],"ab_feed":[]}`
+	snap, _, reason, err := decodeSnapshot([]byte(doc))
+	if err != nil || reason != "" {
+		t.Fatalf("decodeSnapshot: %v %q", err, reason)
+	}
+	set := projectCuration(snap.Owners)
+	v := set.lookup(upstreamNyaa, hash, page, page)
+	original, _ := requesterAny.twinsFor(v.sonarrTitle != "", v.sonarrOriginal)
+	if !v.matched || !original {
+		t.Fatalf("lookup = %+v, offered the original %v, want a match offered to an unattributed request", v, original)
+	}
+	res := &searchResult{agreed: v.title, placed: v.special, original: true, veto: v.veto}
+	for tracker, want := range map[string]string{
+		"Show S01 1080p [G]":     "",
+		"Show S01-S02 1080p [G]": "",
+		"Show S01E05 1080p [G]":  "Show S01E05 1080p [G]",
+	} {
+		if got, served := testCheck(t).searchResultTitle(tracker, res, requesterAny); got != want || served != (want != "") {
+			t.Errorf("searchResultTitle(%q) = (%q, %v), want (%q, %v)", tracker, got, served, want, want != "")
+		}
 	}
 }
 

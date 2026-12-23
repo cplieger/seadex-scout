@@ -63,11 +63,13 @@ func TestAStamp9JournalIsWithheldBeforeAndAfterTheRebuild(t *testing.T) {
 }
 
 // TestSearchWithholdsAWholeSeasonOverOneEpisode: a season search's tracker
-// title that names a whole season is served only over files that do not
-// prove they are no whole season. Over one episode beside an episode 0 (in
-// either token form), a range that states none, or one range file beside an
-// episode 0, it is left out; over one episode the swap stands in; over a
-// pack, and over one episode beside a video with no number, it is served.
+// title that names one whole season is served only over files that do not
+// refute it. Over one episode beside an episode 0 (in either token form), a
+// range that states none, a numbered special (also an absolute number under
+// an S00 folder, a special in two parts) or a video with no number, over one
+// episode in two numbering forms, one range file beside an episode 0, two
+// specials, and files naming two real seasons, it is left out; over one episode the swap stands in; over a pack, also with a
+// special or an unnumbered video beside it, it is served.
 func TestSearchWithholdsAWholeSeasonOverOneEpisode(t *testing.T) {
 	file := func(name string) seadex.File { return seadex.File{Length: 1 << 30, Name: name} }
 	entry := func(id int, names ...string) seadex.Entry {
@@ -87,6 +89,15 @@ func TestSearchWithholdsAWholeSeasonOverOneEpisode(t *testing.T) {
 		entry(6, "Show - S01E0001-E2001 [G].mkv", "Show - S01E05 [G].mkv"),
 		entry(7, "Show - S01E01-E02 [G].mkv", "Show - S01E00 [G].mkv"),
 		entry(8, "Show - S01E05 [G].mkv", "Show Finale [G].mkv"),
+		entry(9, "Show - S01E05 [G].mkv", "Show - S00E02 [G].mkv"),
+		entry(10, "Show - S01E01 [G].mkv", "Show - S01E02 [G].mkv", "Show - S00E01 [G].mkv"),
+		entry(11, "Show S00E01-E05 [G]/[G] Show - 03.mkv", "[G] Show - 05.mkv"),
+		entry(12, "[G] Show - 05.mkv", "Show S00E01-E05 [G]/[G] Show - 03.mkv"),
+		entry(13, "Show - S00E01 [G].mkv", "Show - S00E02 [G].mkv"),
+		entry(14, "Show - S01E01 [G].mkv", "Show - S01E02 [G].mkv", "Show - S02E01 [G].mkv"),
+		entry(15, "Show - S01E01 [G].mkv", "Show - S01E02 [G].mkv", "Show Recap [G].mkv"),
+		entry(16, "Show - S01E05 [G].mkv", "Show S00E02 Part A [G].mkv", "Show S00E02 Part B [G].mkv"),
+		entry(17, "Show - S01E05 [G].mkv", "Show S01E01-E12 [G]/[G] Show - 05.mkv", "Show S01E01-E12 [G]/[G] Show - 05v2.mkv"),
 	}
 	info := func(int) EntryInfo {
 		return EntryInfo{TvdbID: routedTvdbID, Title: "Show", Kind: KindSeries, Season: 1, SeasonKnown: true}
@@ -108,11 +119,50 @@ func TestSearchWithholdsAWholeSeasonOverOneEpisode(t *testing.T) {
 		got[it.guid] = it.title
 	}
 	want := map[string]string{
-		"https://nyaa.si/view/3": "Show S01 [G]",
-		"https://nyaa.si/view/5": "Show S01E05 [G]",
-		"https://nyaa.si/view/8": "Show S01 [G]",
+		"https://nyaa.si/view/3":  "Show S01 [G]",
+		"https://nyaa.si/view/5":  "Show S01E05 [G]",
+		"https://nyaa.si/view/10": "Show S01 [G]",
+		"https://nyaa.si/view/15": "Show S01 [G]",
 	}
 	if !maps.Equal(got, want) {
+		t.Errorf("search served %v, want %v", got, want)
+	}
+}
+
+// TestSearchWithholdsAOneSeasonTitleOverTwoSeasons: over files naming two
+// real seasons, a season search's tracker title naming one season, either
+// one, is left out (no swap fits such files), while one naming both seasons
+// is served: a multi-season title is judged by its episode count alone.
+func TestSearchWithholdsAOneSeasonTitleOverTwoSeasons(t *testing.T) {
+	titles := map[int]string{1: "Show S01 [G]", 2: "Show S02 [G]", 3: "Show S01-S02 [G]"}
+	var entries []seadex.Entry
+	for id := 1; id <= len(titles); id++ {
+		url := "https://nyaa.si/view/" + strconv.Itoa(id)
+		files := []seadex.File{
+			{Length: 1 << 30, Name: "Show - S01E01 [G].mkv"}, {Length: 1 << 30, Name: "Show - S01E02 [G].mkv"}, {Length: 1 << 30, Name: "Show - S02E01 [G].mkv"},
+		}
+		entries = append(entries, seadex.Entry{AniListID: id, Torrents: []seadex.Torrent{{Tracker: "Nyaa", URL: url, IsBest: true, ReleaseGroup: "G", Files: files}}})
+	}
+	info := func(int) EntryInfo {
+		return EntryInfo{TvdbID: routedTvdbID, Title: "Show", Kind: KindSeries, Season: 1, SeasonKnown: true}
+	}
+	upstream := func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/rss+xml")
+		_, _ = fmt.Fprint(w, `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel><title>nyaa</title>`)
+		for id := 1; id <= len(titles); id++ {
+			_, _ = fmt.Fprintf(w, `<item><title>%[3]s</title><guid>https://nyaa.si/view/%[2]d</guid><comments>https://nyaa.si/view/%[2]d</comments><size>2200</size>
+<link>http://%[1]s/download/%[2]d.torrent</link><enclosure url="http://%[1]s/download/%[2]d.torrent" length="2200" type="application/x-bittorrent"/>
+<torznab:attr name="category" value="5070"/><torznab:attr name="seeders" value="3"/></item>`, r.Host, id, titles[id])
+		}
+		_, _ = fmt.Fprint(w, `</channel></rss>`)
+	}
+	ix := twinIndexer(t, entries, info, upstream, Config{NyaaTorznabURL: "set"})
+	got := map[string]string{}
+	for _, it := range serveWire(t, ix, "/nyaa?t=tvsearch&q=Show&season=1&cat=5070&apikey=k") {
+		got[it.guid] = it.title
+	}
+	if want := map[string]string{"https://nyaa.si/view/3": "Show S01-S02 [G]"}; !maps.Equal(got, want) {
 		t.Errorf("search served %v, want %v", got, want)
 	}
 }

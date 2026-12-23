@@ -157,39 +157,80 @@ func TestEpisodeCounts(t *testing.T) {
 	}
 }
 
-// TestNumberedAdmitsOnlyValidSpans: Numbered counts the owned identities
-// whose token states a valid span, so an owned episode 0 or an over-long
-// range beside one numbered episode admits no pack and leaves the files
-// Inexact, while it still counts in Owned and Bound. Such files refute a
-// whole season (RefutesSeason), as one episode, one range file or a lone
-// episode 0 does, unless a file owns no token (a shared folder's file, or one
-// with no number) or they number two.
+// TestNumberedAdmitsOnlyValidSpans: Regular counts the owned identities
+// whose token states a valid span outside season 0, an alias once, so an
+// owned episode 0, an over-long range or a special beside one numbered
+// episode admits no pack and leaves the files Inexact, while it still counts
+// in Owned and Bound. Such files refute a whole season (RefutesSeason)
+// unless a further name or shared folder could hold a regular episode or
+// they number two regular episodes; a file with no number supplies none.
 func TestNumberedAdmitsOnlyValidSpans(t *testing.T) {
+	eleven := []string{"Show - 01.mkv"}
+	for i := range 11 {
+		eleven = append(eleven, fmt.Sprintf("Show Episode Title %c.mkv", 'A'+i))
+	}
 	for name, tc := range map[string]struct {
-		files                  []string
-		owned, numbered, bound int
-		inexact, refutes       bool
+		files                 []string
+		owned, regular, bound int
+		inexact, refutes      bool
 	}{
 		"episode zero beside episode one":        {[]string{"Show - S01E00.mkv", "Show - S01E01.mkv"}, 2, 1, 2, true, true},
 		"absolute zero beside absolute one":      {[]string{"Show - 00 (1080p).mkv", "Show - 01 (1080p).mkv"}, 2, 1, 2, true, true},
 		"a range past the bound beside one":      {[]string{"Show - S01E0001-E2001.mkv", "Show - S01E05.mkv"}, 2, 1, 2, true, true},
 		"a reversed range beside one":            {[]string{"Show - S01E09-E03.mkv", "Show - S01E05.mkv"}, 2, 1, 2, true, true},
-		"a lone episode zero":                    {[]string{"Show - S01E00.mkv"}, 1, 0, 1, false, true},
+		"a lone episode zero":                    {[]string{"Show - S01E00.mkv"}, 1, 0, 1, true, true},
 		"one episode":                            {[]string{"Show - S01E05.mkv"}, 1, 1, 1, false, true},
 		"a season with its prologue":             {[]string{"Show - S01E00.mkv", "Show - S01E01.mkv", "Show - S01E02.mkv"}, 3, 2, 3, false, false},
 		"two numbered episodes":                  {[]string{"Show - S01E01.mkv", "Show - S01E02.mkv"}, 2, 2, 2, false, false},
 		"one episode beside a shared folder":     {[]string{"Show S01E07/A/video.mkv", "Show S01E07/B/video.mkv", "Show - S01E05.mkv"}, 1, 1, 3, true, false},
-		"one episode beside an unnumbered video": {[]string{"Show - S01E05.mkv", "Show Finale.mkv"}, 1, 1, 1, false, false},
+		"one episode beside an unnumbered video": {[]string{"Show - S01E05.mkv", "Show Finale.mkv"}, 1, 1, 1, true, true},
+		"one episode beside eleven unnumbered":   {eleven, 1, 1, 1, true, true},
+		"a pack beside an unnumbered video":      {[]string{"Show - S01E01.mkv", "Show - S01E02.mkv", "Show Recap.mkv"}, 2, 2, 2, false, false},
 		"a range file beside episode zero":       {[]string{"Show - S01E01-E02.mkv", "Show - S01E00.mkv"}, 2, 1, 2, true, true},
-		"no token":                               {[]string{"Show.mkv"}, 0, 0, 0, false, false},
-		"one number under two names":             {[]string{"Disc 1/Show - 05.mkv", "Disc 2/Show - 05.mkv"}, 1, 1, 2, true, false},
-		"no video":                               {[]string{"Show.nfo"}, 0, 0, 0, false, false},
+		"one episode beside a numbered special":  {[]string{"Show - S01E05.mkv", "Show - S00E02.mkv"}, 2, 1, 2, true, true},
+		"a numbered special beside one episode":  {[]string{"Show - S00E02.mkv", "Show - S01E05.mkv"}, 2, 1, 2, true, true},
+		"one episode beside a two-part special":  {[]string{"Show - S01E05.mkv", "Show S00E02 Part A.mkv", "Show S00E02 Part B.mkv"}, 2, 1, 3, true, true},
+		"one episode beside a shared specials folder": {
+			[]string{"Show - S01E05.mkv", "Show S00E01-E02/A.mkv", "Show S00E01-E02/B.mkv"}, 1, 1, 3, true, true,
+		},
+		"one episode beside a shared season folder": {
+			[]string{"Show - S01E05.mkv", "Show S01E01-E02/A.mkv", "Show S01E01-E02/B.mkv"}, 1, 1, 3, true, false,
+		},
+		"one episode in two numbering forms": {
+			[]string{"Show - S01E05.mkv", "Show S01E01-E12/Show - 05.mkv", "Show S01E01-E12/Show - 05v2.mkv"}, 2, 1, 2, true, true,
+		},
+		"two episodes, one in two numbering forms": {
+			[]string{"Show - S01E05.mkv", "Show S01E01-E12/Show - 05.mkv", "Show S01E01-E12/Show - 06.mkv"}, 3, 2, 3, false, false,
+		},
+		"two specials":                              {[]string{"Show - S00E01.mkv", "Show - S00E02.mkv"}, 2, 0, 2, true, true},
+		"a season with a special":                   {[]string{"Show - S01E01.mkv", "Show - S01E02.mkv", "Show - S00E01.mkv"}, 3, 2, 3, false, false},
+		"a special under an S00 folder, beside one": {[]string{"Show S00E01-E05/Show - 03.mkv", "Show - 05.mkv"}, 2, 1, 2, true, true},
+		"one beside a special under an S00 folder":  {[]string{"Show - 05.mkv", "Show S00E01-E05/Show - 03.mkv"}, 2, 1, 2, true, true},
+		"no token": {[]string{"Show.mkv"}, 0, 0, 0, false, false},
+		"a bare number beside its S00 alias, then another episode": {
+			[]string{"Show - 05.mkv", "Show S00E01-E12/Show - 05.mkv", "Show S00E01-E12/Show S00E05.mkv", "Show S01E06.mkv"}, 3, 2, 4, true, false,
+		},
+		"an S00 alias beside a bare number, then another episode": {
+			[]string{"Show S00E01-E12/Show - 05.mkv", "Show S00E01-E12/Show S00E05.mkv", "Show - 05.mkv", "Show S01E06.mkv"}, 3, 1, 4, true, false,
+		},
+		"a cour-local number beside its bare twin and an SxxExx copy": {
+			[]string{"Show S01E01-E12/Show - 05.mkv", "Show S01E01-E12/Show - 07.mkv", "Show - 05.mkv", "Show S01E05.mkv"}, 3, 3, 4, true, false,
+		},
+		"one number under two contexts beside an SxxExx copy": {
+			[]string{"Show S01E01-E12/Show - 05.mkv", "Show S01E01-E12/Show - 07.mkv", "Show S02E01-E12/Show - 05.mkv", "Show S02E01-E12/Show - 08.mkv", "Show S01E05.mkv"},
+			4, 4, 5, true, false,
+		},
+		"two videos with no number":  {[]string{"Show Part A.mkv", "Show Part B.mkv"}, 0, 0, 0, true, false},
+		"one number under two names": {[]string{"Disc 1/Show - 05.mkv", "Disc 2/Show - 05.mkv"}, 1, 1, 2, true, false},
+		"no video":                   {[]string{"Show.nfo"}, 0, 0, 0, false, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := EpisodesOf(filesNamed(tc.files...))
-			if e.Owned() != tc.owned || e.Numbered() != tc.numbered || e.Bound() != tc.bound || e.Inexact() != tc.inexact || e.RefutesSeason() != tc.refutes {
-				t.Errorf("Owned %d, Numbered %d, Bound %d, Inexact %v, RefutesSeason %v, want %d, %d, %d, %v, %v",
-					e.Owned(), e.Numbered(), e.Bound(), e.Inexact(), e.RefutesSeason(), tc.owned, tc.numbered, tc.bound, tc.inexact, tc.refutes)
+			if e.Owned() != tc.owned || e.Regular() != tc.regular || e.Bound() != tc.bound ||
+				e.Inexact() != tc.inexact || e.RefutesSeason() != tc.refutes {
+				t.Errorf("Owned %d, Regular %d, Bound %d, Inexact %v, RefutesSeason %v, want %d, %d, %d, %v, %v",
+					e.Owned(), e.Regular(), e.Bound(), e.Inexact(), e.RefutesSeason(),
+					tc.owned, tc.regular, tc.bound, tc.inexact, tc.refutes)
 			}
 		})
 	}
@@ -223,11 +264,11 @@ func TestSeasonUnprovenReadsTheTokenTheSeasonComesFrom(t *testing.T) {
 	}
 }
 
-// TestEpisodeCountsKeepTheirOrder: Numbered never exceeds Owned, nor Owned
+// TestEpisodeCountsKeepTheirOrder: Regular never exceeds Owned, nor Owned
 // Bound, a file that owns a token keeps it wherever the census puts other
-// files, and moving a file's token between its base name and a folder it has
-// to itself keeps its episode: the counts are the same, also when the run
-// starts at episode 0. Shared, nested and numbered folders, one base name in
+// files, and moving a file's token between its base name
+// and a folder it has to itself keeps its episode: the counts are the same,
+// also when the run starts at episode 0. Shared, nested and numbered folders, one base name in
 // several of them, an episode 0 and a path spelled two ways are drawn.
 func TestEpisodeCountsKeepTheirOrder(t *testing.T) {
 	dir := rapid.SampledFrom([]string{"Show S01E01-E12", "Show - 01 (1080p)", "Show - 02", "S01E03", "Disc 1", "Extras", "Show S00E01-E02 [G]"})
@@ -244,8 +285,8 @@ func TestEpisodeCountsKeepTheirOrder(t *testing.T) {
 			files = append(files, seadex.File{Name: name})
 		}
 		e := EpisodesOf(files)
-		if e.Numbered() > e.Owned() || e.Owned() > e.Bound() {
-			t.Fatalf("Numbered = %d, Owned = %d, Bound = %d over %v, want them in that order", e.Numbered(), e.Owned(), e.Bound(), files)
+		if e.Regular() > e.Owned() || e.Owned() > e.Bound() {
+			t.Fatalf("Regular = %d, Owned = %d, Bound = %d over %v, want them in that order", e.Regular(), e.Owned(), e.Bound(), files)
 		}
 		for i, f := range e.Files() {
 			if f.Owned == f.Shared && f.Owned {
@@ -267,9 +308,9 @@ func TestEpisodeCountsKeepTheirOrder(t *testing.T) {
 			inFolder = append(inFolder, seadex.File{Name: "Batch [G]/" + token + "/video.mkv"})
 		}
 		a, b := EpisodesOf(inName), EpisodesOf(inFolder)
-		if a.Owned() != b.Owned() || a.Numbered() != b.Numbered() || a.Bound() != b.Bound() || a.Restarts() != b.Restarts() {
+		if a.Owned() != b.Owned() || a.Regular() != b.Regular() || a.Bound() != b.Bound() || a.Restarts() != b.Restarts() {
 			t.Fatalf("base names %d/%d/%d/%v, folders %d/%d/%d/%v, want equal over %v",
-				a.Owned(), a.Numbered(), a.Bound(), a.Restarts(), b.Owned(), b.Numbered(), b.Bound(), b.Restarts(), inName)
+				a.Owned(), a.Regular(), a.Bound(), a.Restarts(), b.Owned(), b.Regular(), b.Bound(), b.Restarts(), inName)
 		}
 	})
 }
@@ -491,7 +532,7 @@ func TestSingle(t *testing.T) {
 		ok    bool
 	}{
 		"one episode":                     {[]string{"Show S01E07.mkv"}, EpisodeSpan{1, 7, 7}, true},
-		"one episode beside an untokened": {[]string{"Show S01E07.mkv", "Interview.mkv"}, EpisodeSpan{1, 7, 7}, true},
+		"one episode beside an untokened": {[]string{"Show S01E07.mkv", "Interview.mkv"}, EpisodeSpan{}, false},
 		"episode zero":                    {[]string{"Show S01E00.mkv"}, EpisodeSpan{}, false},
 		"two episodes":                    {[]string{"Show S01E07.mkv", "Show S01E08.mkv"}, EpisodeSpan{}, false},
 		"one number on two discs":         {[]string{"Disc 1/Show - 01.mkv", "Disc 2/Show - 01.mkv"}, EpisodeSpan{}, false},

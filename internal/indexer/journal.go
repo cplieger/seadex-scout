@@ -1090,9 +1090,9 @@ type fileFacts struct {
 	// (coverageOf), "" when the census states no span for every file.
 	Coverage string
 	Revision release.Revision
-	// Span is a single episode's span as its representative file states it
-	// (episodeSpan): its season (payload.AbsoluteSeason for an absolute
-	// number) and its numbers; Spanned is whether the file states one.
+	// Span is a single episode's span (episodeSpan), set with the Single
+	// grade: its season (payload.AbsoluteSeason for an absolute number) and
+	// its numbers.
 	Span payload.EpisodeSpan
 	// Season is the one season a pack's files name (packSeason), and Named
 	// whether they name one; an absolute-numbered pack under no SxxExx folder
@@ -1101,19 +1101,18 @@ type fileFacts struct {
 	Season      int
 	OwnedSeason int
 	Grade       packEvidence
-	Spanned     bool
 	Named       bool
 	OwnedNamed  bool
 }
 
 // agrees reports whether two holders' files state the same grade and
-// revision and, for one episode, the same span, which both must state; their
-// coverage is folded apart (packCensus.vetoes).
+// revision and, for one episode, the same span; their coverage is folded
+// apart (packCensus.vetoes).
 func (f *fileFacts) agrees(g *fileFacts) bool {
 	if f.Grade != g.Grade || f.Revision != g.Revision {
 		return false
 	}
-	return f.Grade != packEvidenceSingle || f.Spanned && g.Spanned && f.Span == g.Span
+	return f.Grade != packEvidenceSingle || f.Span == g.Span
 }
 
 // holderWord is one holder's evidence on a harvested title.
@@ -1121,25 +1120,23 @@ type holderWord struct {
 	files       fileFacts
 	season      int
 	seasonKnown bool
-	// twoSeasons: its files name two real seasons (packSeason).
-	twoSeasons bool
 	// nonAired: Sonarr numbers the holder's entry's series in a non-aired
 	// order (EntryInfo.NonAiredOrder).
 	nonAired bool
 	// inexact: its files cannot tell one episode from several, or their
 	// numbering restarts (payload.Episodes.Inexact).
 	inexact bool
-	// refutesSeason: its files prove they are no whole season
-	// (payload.Episodes.RefutesSeason).
-	refutesSeason bool
+	// veto is what its files refute of a whole-season title (seasonVetoOf).
+	veto seasonVeto
 }
 
 // contradicts reports whether holder h vetoes an edit resting on b: its
-// entry's known resolved season is not the season the title states, its files
-// name two real seasons under a stated season, or they state another grade,
-// revision or episode.
+// entry's known resolved season is not the season the title states, or its
+// files state another grade, revision or episode. Files naming two real
+// seasons grade a pack or inexact, which vetoes too (vetoes), and a
+// one-season title over them is withheld (seasonVeto).
 func (b *titleBasis) contradicts(h *holderWord) bool {
-	if b.Seasoned && (h.seasonKnown && h.season != b.Season || h.twoSeasons) {
+	if b.Seasoned && h.seasonKnown && h.season != b.Season {
 		return true
 	}
 	return h.files.Grade != packEvidenceUnknown && !h.files.agrees(&b.Files)
@@ -1149,7 +1146,7 @@ func (b *titleBasis) contradicts(h *holderWord) bool {
 // single episode's stated span, or the one season a pack's files name, by
 // every stated season or by the files' own. An absolute number names none.
 func (f *fileFacts) statesOtherSeason(season int) bool {
-	if f.Spanned {
+	if f.Grade == packEvidenceSingle {
 		return f.Span.Season != payload.AbsoluteSeason && f.Span.Season != season
 	}
 	return f.Named && f.Season != season || f.OwnedNamed && f.OwnedSeason != season
@@ -1222,11 +1219,15 @@ func (c *packCensus) saw(g packEvidence) bool {
 	return slices.ContainsFunc(c.holders, func(h holderWord) bool { return h.files.Grade == g })
 }
 
-// refutesSeason reports whether a holder's files prove they are no whole
-// season (holderWord.refutesSeason), whatever the other holders say: Sonarr
-// may take a whole-season title over them for the season.
-func (c *packCensus) refutesSeason() bool {
-	return slices.ContainsFunc(c.holders, func(h holderWord) bool { return h.refutesSeason })
+// veto is what any holder's files refute of a whole-season title
+// (holderWord.veto), whatever the other holders say: Sonarr may take such a
+// title over them for the season.
+func (c *packCensus) veto() seasonVeto {
+	var v seasonVeto
+	for i := range c.holders {
+		v = v.or(c.holders[i].veto)
+	}
+	return v
 }
 
 // titleAudit is applyTitles' title-vs-file-list cross-check, and the one place a
@@ -1255,8 +1256,8 @@ func (a titleAudit) served(key, raw string) (string, bool) {
 // keeps its own title. With one payload, a plain reading no holder vetoes is
 // served as titleBasis.edit decides. disagreement reports; then raw as
 // written is withheld unless admits passes it (never an unfinished read),
-// and an uncorrected whole-season title over files that prove they are no
-// whole season is withheld (packCensus.refutesSeason).
+// and an uncorrected whole-season claim a holder's files refute is withheld
+// (packCensus.veto).
 func (a titleAudit) judge(key, raw string, r *titleRead, c *packCensus) (string, bool) {
 	p, plain := r.plain()
 	title, corrected := raw, false
@@ -1268,8 +1269,9 @@ func (a titleAudit) judge(key, raw string, r *titleRead, c *packCensus) (string,
 			}
 		}
 	}
-	a.disagreement(key, r, &p, plain, c, corrected)
-	if !corrected && (!c.admits(r) || r.seasonRefuted(c.refutesSeason())) {
+	refuted := r.vetoedBy(c.veto())
+	a.disagreement(key, refuted, &p, plain, c, corrected)
+	if !corrected && (!c.admits(r) || refuted) {
 		return "", false
 	}
 	return title, true
@@ -1285,13 +1287,13 @@ func (c *packCensus) admits(r *titleRead) bool {
 	return r.seasonZeroAuthorized(c.special, c.specialRun)
 }
 
-// disagreement reports how title reading r (p when plain) disagrees with the
-// holders' files: a whole-season reading, plain or not, over files that prove
-// they are no whole season (packCensus.refutesSeason); or one plain episode
-// over a pack. A read that did not finish reports nothing.
-func (a titleAudit) disagreement(key string, r *titleRead, p *lineRead, plain bool, c *packCensus, corrected bool) {
+// disagreement reports how a title reading (p when plain) disagrees with the
+// holders' files: a whole-season claim they refute (refuted, judge's
+// titleRead.vetoedBy), plain or not; or one plain episode over a pack. A
+// read that did not finish reports nothing.
+func (a titleAudit) disagreement(key string, refuted bool, p *lineRead, plain bool, c *packCensus, corrected bool) {
 	switch {
-	case r.seasonRefuted(c.refutesSeason()):
+	case refuted:
 		a.warn(key, true, false, corrected)
 	case plain && p.kind != placeSeason && p.first == p.last && c.saw(packEvidencePack):
 		a.warn(key, false, true, false)
@@ -1388,11 +1390,10 @@ func censusOf(id *itemIdentity, s0 *s0Decision, infoFor EntryInfoFunc) packCensu
 func holderWordOf(ref curatedRef, infoFor EntryInfoFunc) holderWord {
 	t := ref.torrent
 	info := infoFor(ref.entry.AniListID)
-	season, oneSeason, named := packSeason(t.Files)
-	e := payload.EpisodesOf(t.Files)
+	season, oneSeason, _ := packSeason(t.Files)
 	h := holderWord{
-		season: info.Season, seasonKnown: info.SeasonKnown, twoSeasons: named && !oneSeason,
-		nonAired: info.NonAiredOrder, inexact: e.Inexact(), refutesSeason: e.RefutesSeason(),
+		season: info.Season, seasonKnown: info.SeasonKnown, nonAired: info.NonAiredOrder,
+		inexact: payload.EpisodesOf(t.Files).Inexact(), veto: seasonVetoOf(t.Files),
 	}
 	grade := packEvidenceOf(t)
 	if grade == packEvidenceUnknown {
@@ -1401,7 +1402,7 @@ func holderWordOf(ref curatedRef, infoFor EntryInfoFunc) holderWord {
 	h.files = fileFacts{Grade: grade, Revision: classify.PayloadRevision(t.Files), Coverage: coverageOf(t.Files)}
 	switch grade {
 	case packEvidenceSingle:
-		h.files.Span, h.files.Spanned = episodeSpan(t.Files)
+		h.files.Span, _ = episodeSpan(t.Files)
 	case packEvidencePack:
 		h.files.Season, h.files.Named = season, oneSeason
 		h.files.OwnedSeason, h.files.OwnedNamed = ownedPackSeason(t.Files)

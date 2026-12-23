@@ -131,7 +131,7 @@ func TestHashHoldersDisputeAnEdit(t *testing.T) {
 // whole-season title over one episode is withheld.
 func TestTitleAuditDisputeWithholdsTheSeasonTitle(t *testing.T) {
 	v2 := release.Revision{Version: 2, Marker: release.RevisionVersion}
-	e5 := fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 5, Last: 5}, Spanned: true, Revision: v2}
+	e5 := fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 5, Last: 5}, Revision: v2}
 	e6 := e5
 	e6.Span.First, e6.Span.Last = 6, 6
 	tests := []struct {
@@ -139,8 +139,8 @@ func TestTitleAuditDisputeWithholdsTheSeasonTitle(t *testing.T) {
 		census packCensus
 	}{
 		{"a holder resolved to another season", factsCensus(e5, 1)},
-		{"holders naming different episodes", packCensus{holders: []holderWord{{files: e5, refutesSeason: true}, {files: e6, refutesSeason: true}}}},
-		{"an identity known by two hashes", packCensus{holders: []holderWord{{files: e5, refutesSeason: true}}, hashes: 2}},
+		{"holders naming different episodes", packCensus{holders: []holderWord{{files: e5, veto: seasonVeto{count: true}}, {files: e6, veto: seasonVeto{count: true}}}}},
+		{"an identity known by two hashes", packCensus{holders: []holderWord{{files: e5, veto: seasonVeto{count: true}}}, hashes: 2}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -161,16 +161,20 @@ func TestTitleAuditDisputeWithholdsTheSeasonTitle(t *testing.T) {
 }
 
 // TestTitleAuditRefusesAOneSeasonClaimOverTwoSeasons: files naming two real
-// seasons veto every edit of a title stating one, the revision too; a special
-// beside one real season is no second season.
+// seasons withhold a title stating one, edited or not, and keep a title
+// stating several or one episode; a special beside one real season's pack
+// is no second season, so that pack's title gets its revision.
 func TestTitleAuditRefusesAOneSeasonClaimOverTwoSeasons(t *testing.T) {
-	const raw = "Show S01 [Blu-ray]"
+	const raw, several = "Show S01 [Blu-ray]", "Show S01-S02 [Blu-ray]"
 	for _, tc := range []struct {
-		name, want string
-		files      []string
+		name, raw, want string
+		files           []string
 	}{
-		{"two real seasons", raw, []string{"Show - S01E12v2.mkv", "Show - S02E01v2.mkv"}},
-		{"a special and one real season", "Show S01 [v2] [Blu-ray]", []string{"Show - S00E01v2.mkv", "Show - S01E01v2.mkv"}},
+		{"two real seasons", raw, "", []string{"Show - S01E12v2.mkv", "Show - S02E01v2.mkv"}},
+		{"two real seasons, one of them with two episodes", raw, "", []string{"Show - S01E01.mkv", "Show - S01E02.mkv", "Show - S02E01.mkv"}},
+		{"two real seasons under a title naming both", several, several, []string{"Show - S01E01.mkv", "Show - S01E02.mkv", "Show - S02E01.mkv"}},
+		{"two real seasons under a title naming one episode", "Show S01E12 [Blu-ray]", "Show S01E12 [Blu-ray]", []string{"Show - S01E12v2.mkv", "Show - S02E01v2.mkv"}},
+		{"a special and one real season", raw, "Show S01 [v2] [Blu-ray]", []string{"Show - S00E01v2.mkv", "Show - S01E01v2.mkv", "Show - S01E02v2.mkv"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			files := make([]seadex.File, 0, len(tc.files))
@@ -179,7 +183,7 @@ func TestTitleAuditRefusesAOneSeasonClaimOverTwoSeasons(t *testing.T) {
 			}
 			e := &seadex.Entry{AniListID: 1}
 			census := censusOver(map[string][]curatedRef{"k": {{entry: e, torrent: &seadex.Torrent{Files: files}}}}, routedInfo)
-			if got, _ := (titleAudit{census: census, check: testCheck(t)}).served("k", raw); got != tc.want {
+			if got, _ := (titleAudit{census: census, check: testCheck(t)}).served("k", tc.raw); got != tc.want {
 				t.Errorf("served = %q, want %q", got, tc.want)
 			}
 		})
@@ -196,7 +200,7 @@ func TestTitleAuditWarnsOnAWholeSeasonReadingThatIsNotPlain(t *testing.T) {
 	var reports []bool
 	audit := titleAudit{
 		census: map[string]packCensus{"k": factsCensus(fileFacts{
-			Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 2, Last: 2}, Spanned: true,
+			Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 2, Last: 2},
 			Revision: release.Revision{Version: 2, Marker: release.RevisionVersion},
 		})},
 		check:  testCheck(t),
@@ -218,7 +222,7 @@ func TestTitleAuditKeepsTheBuiltTitleOverSeveralSeasonsOfOneEpisode(t *testing.T
 	const built, raw = "Show S01E02 1080p [Grp]", "Show S01-S02 1080p [Grp]"
 	var reports []bool
 	audit := titleAudit{
-		census: map[string]packCensus{"k": factsCensus(fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 2, Last: 2}, Spanned: true})},
+		census: map[string]packCensus{"k": factsCensus(fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 2, Last: 2}})},
 		check:  testCheck(t),
 		report: func(_ string, titlePack, _, corrected bool) { reports = append(reports, titlePack && !corrected) },
 	}
@@ -497,7 +501,9 @@ func TestAnEditNeverKeepsASeasonTheFilesContradict(t *testing.T) {
 // name season 2 at revision 2, with no resolved mapping season, a season 1
 // title is served as written, never given the payload's revision token;
 // files naming season 1, an absolute-numbered pack (which names no season)
-// and a resolved season 1 (cour-local numbering wins) take the token.
+// and a resolved season 1 (cour-local numbering wins) take the token. Two
+// specials beside a batch folder are no pack (specials supply no season's
+// count), so they give no token either.
 func TestAPackEditNeverKeepsASeasonTheFilesContradict(t *testing.T) {
 	const raw = "Show - S01 (1080p) [G]"
 	const revised = "Show - S01 [v2] (1080p) [G]"
@@ -510,23 +516,24 @@ func TestAPackEditNeverKeepsASeasonTheFilesContradict(t *testing.T) {
 		files []seadex.File
 		info  EntryInfo
 		want  string
+		grade packEvidence
 	}{
-		{"the files name season 2", seasonTwo, EntryInfo{}, raw},
-		{"the files name season 1", pack("Show - S01E01v2 (1080p) [G].mkv", "Show - S01E02 (1080p) [G].mkv"), EntryInfo{}, revised},
-		{"an absolute-numbered pack names no season", pack("Show - 01v2 (1080p) [G].mkv", "Show - 02 (1080p) [G].mkv"), EntryInfo{}, revised},
-		{"a resolved season 1 wins over the files", seasonTwo, EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}, revised},
+		{"the files name season 2", seasonTwo, EntryInfo{}, raw, packEvidencePack},
+		{"the files name season 1", pack("Show - S01E01v2 (1080p) [G].mkv", "Show - S01E02 (1080p) [G].mkv"), EntryInfo{}, revised, packEvidencePack},
+		{"an absolute-numbered pack names no season", pack("Show - 01v2 (1080p) [G].mkv", "Show - 02 (1080p) [G].mkv"), EntryInfo{}, revised, packEvidencePack},
+		{"a resolved season 1 wins over the files", seasonTwo, EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}, revised, packEvidencePack},
 		{"a batch folder's season beside files naming season 0", []seadex.File{
 			{Length: 1 << 30, Name: "Show S01E01-E12/Show S00E01v2 (1080p) [G].mkv"},
 			{Length: 1 << 30, Name: "Show S01E01-E12/Show S00E02 (1080p) [G].mkv"},
 			{Length: 1 << 30, Name: "Show S01E01-E12/Part C (1080p) [G].mkv"},
-		}, EntryInfo{}, raw},
+		}, EntryInfo{}, raw, packEvidenceUnknown},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := &seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{{
 				Tracker: "Nyaa", URL: "https://nyaa.si/view/7", ReleaseGroup: "G", Files: tc.files,
 			}}}
-			if g := packEvidenceOf(&e.Torrents[0]); g != packEvidencePack {
-				t.Fatalf("fixture grade %v, want a pack", packEvidenceName(g))
+			if g := packEvidenceOf(&e.Torrents[0]); g != tc.grade {
+				t.Fatalf("fixture grade %v, want %v", packEvidenceName(g), packEvidenceName(tc.grade))
 			}
 			info := func(int) EntryInfo { return tc.info }
 			census := censusOver(map[string][]curatedRef{"nyaa:7": {{entry: e, torrent: &e.Torrents[0]}}}, info)
@@ -585,17 +592,20 @@ func TestPerEpisodeDirectoriesStateTheirCoverage(t *testing.T) {
 	}
 }
 
-// TestOneEpisodeAgreesOnlyOnAStatedSpan: two single-episode holders whose
-// files state no span do not agree, and one whose span is stated agrees only
-// with an equal one.
-func TestOneEpisodeAgreesOnlyOnAStatedSpan(t *testing.T) {
-	stated := fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 5, Last: 5}, Spanned: true}
-	unstated := fileFacts{Grade: packEvidenceSingle}
-	if unstated.agrees(&unstated) || stated.agrees(&unstated) || unstated.agrees(&stated) {
-		t.Errorf("a single episode with no stated span agrees, want it to disagree with every holder")
+// TestOneEpisodeAgreesOnlyOnItsSpan: two single-episode holders agree only
+// on an equal span; a file list of episode 0 alone states no single episode
+// (packEvidenceOf), so no holder agrees on an unreadable span.
+func TestOneEpisodeAgreesOnlyOnItsSpan(t *testing.T) {
+	five := fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 5, Last: 5}}
+	six := fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 6, Last: 6}}
+	if five.agrees(&six) || six.agrees(&five) {
+		t.Errorf("two single episodes of different spans agree, want them to disagree")
 	}
-	if !stated.agrees(&stated) {
-		t.Errorf("two equal stated spans disagree, want them to agree")
+	if !five.agrees(&five) {
+		t.Errorf("two equal spans disagree, want them to agree")
+	}
+	if g := packEvidenceOf(&seadex.Torrent{Files: []seadex.File{{Name: "Show - S01E00.mkv", Length: 1 << 30}}}); g != packEvidenceUnknown {
+		t.Errorf("packEvidenceOf(episode 0 alone) = %s, want unknown", packEvidenceName(g))
 	}
 }
 
