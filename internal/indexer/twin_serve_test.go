@@ -308,8 +308,9 @@ func TestServeCatalogueAnswersThroughAnUpstreamOutage(t *testing.T) {
 // TestServeNeverOffersSonarrAFilmWithoutItsTwin pins the wrong-grab guard for
 // a film whose twin was refused, a gapped placement or a torrent that is not
 // the film alone: Sonarr gets neither the film under its own title nor a twin,
-// on RSS and on a proxied search, while Radarr and an unattributed request
-// still get the film, and an OVA without a twin still reaches Sonarr.
+// on RSS and on a proxied search, while Radarr still gets the film, and an
+// unattributed request too unless its title names a whole season the files
+// refute; an OVA without a twin still reaches Sonarr.
 func TestServeNeverOffersSonarrAFilmWithoutItsTwin(t *testing.T) {
 	const filmTitle, ovaTitle = "Lelouch of the Resurrection (2019) 1080p [PMR]", "Code Geass OVA 1080p [PMR]"
 	const proxiedTitle = "[Group] Some Anime S01 [1080p]"
@@ -332,8 +333,13 @@ func TestServeNeverOffersSonarrAFilmWithoutItsTwin(t *testing.T) {
 	for name, tc := range map[string]struct {
 		entries []seadex.Entry
 		info    EntryInfoFunc
+		// unattributed is what a search with no category gets: the tracker
+		// title, unless it names a whole season the files refute (the film
+		// beside one numbered episode supplies one episode), as any request
+		// that may be Sonarr's.
+		unattributed []string
 	}{
-		"a gapped placement":        {entries: twinFixtureEntries(), info: gapped},
+		"a gapped placement":        {entries: twinFixtureEntries(), info: gapped, unattributed: []string{proxiedTitle}},
 		"a torrent beyond the film": {entries: pack, info: twinFixtureInfo},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -348,7 +354,7 @@ func TestServeNeverOffersSonarrAFilmWithoutItsTwin(t *testing.T) {
 				"/nyaa?t=tvsearch&q=Code+Geass&season=1&cat=5070&apikey=k":       nil,
 				"/nyaa?t=search&cat=2000&apikey=k":                               {filmTitle},
 				"/nyaa?t=search&extended=1&apikey=k":                             {filmTitle},
-				"/nyaa?t=search&q=Lelouch+of+the+Resurrection&apikey=k":          {proxiedTitle},
+				"/nyaa?t=search&q=Lelouch+of+the+Resurrection&apikey=k":          tc.unattributed,
 				"/nyaa?t=search&q=Lelouch+of+the+Resurrection&cat=2000&apikey=k": {proxiedTitle},
 			} {
 				if got, body := serveTitles(t, ix, target); !slices.Equal(got, want) {

@@ -90,7 +90,7 @@ func twinRun(t *seadex.Torrent, info *EntryInfo) (first, last int, ok bool) {
 	if len(run) == 0 || run[0] < 1 || run[len(run)-1] > maxTwinEpisode {
 		return 0, 0, false
 	}
-	if _, oneSeason, named := packSeason(t.Files); named && !oneSeason {
+	if namesSeasons(t.Files) {
 		return 0, 0, false
 	}
 	for i := 1; i < len(run); i++ {

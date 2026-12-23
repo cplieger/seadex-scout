@@ -946,7 +946,7 @@ func TestTheReadersUpFrontRefusalsCostNoCall(t *testing.T) {
 	t.Run("a tracker title", func(t *testing.T) {
 		for name, tracker := range map[string]string{"too long": "Show " + long, "not UTF-8": "Show \xff"} {
 			c := newTitleCheck(t.Context(), noTime)
-			if got, ok := c.searchResultTitle(tracker, "Show S01E01 1080p [G]", specialRun{}, requesterTV); ok || c.reads+c.skipped != 0 {
+			if got, ok := c.searchResultTitle(tracker, &searchResult{agreed: "Show S01E01 1080p [G]"}, requesterTV); ok || c.reads+c.skipped != 0 {
 				t.Errorf("%s: searchResultTitle = (%.40q, %v) after %d reads asked, want the original left out after none", name, got, ok, c.reads+c.skipped)
 			}
 		}
@@ -1174,7 +1174,7 @@ func TestTheReadersUpFrontRefusalsCostNoCall(t *testing.T) {
 		const key, tail = "nyaa:42", " - S01"
 		done, cancel := context.WithCancel(t.Context())
 		cancel()
-		census := factsCensus(fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 5, Last: 5}, Spanned: true})
+		census := factsCensus(fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 5, Last: 5}})
 		type report struct {
 			key                             string
 			titlePack, filesPack, corrected bool
@@ -1288,7 +1288,7 @@ func TestApplyTitlesLeavesAWithheldItemUnjudged(t *testing.T) {
 	c := testCheck(t)
 	reports := 0
 	audit := titleAudit{
-		census: map[string]packCensus{"k": factsCensus(fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 8, Last: 8}, Spanned: true})},
+		census: map[string]packCensus{"k": factsCensus(fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 8, Last: 8}})},
 		check:  c,
 		report: func(string, bool, bool, bool) { reports++ },
 	}

@@ -114,6 +114,13 @@ type ownedRelease struct {
 	// polarity is the fail-safe one: a record written without the field reads
 	// as a film. Re-derived every pass, so nothing accumulates.
 	NonFilm bool `json:"non_film,omitempty"`
+	// RefutesSeason is whether the release's files hold at most one episode
+	// outside season 0 (payload.Episodes.RefutesSeason), so no whole-season
+	// title fits it, and SeveralSeasons whether they name two or more real
+	// seasons (namesSeasons), so no one-season title does (seasonVeto,
+	// searchResultTitle). Re-derived every pass, so nothing accumulates.
+	RefutesSeason  bool `json:"refutes_season,omitempty"`
+	SeveralSeasons bool `json:"several_seasons,omitempty"`
 	// TwinUndecided is whether this owner's twin is undecided: its check did
 	// not finish on the pass that wrote the record, or no check of this build
 	// decided it (dropUnapprovedTitles). The record then casts an unresolved
@@ -166,15 +173,22 @@ func (r *ownedRelease) clearTwinSet() {
 }
 
 // dropUnapprovedTitles reads a persisted record the current title checks did
-// not decide (TitlePolicy) as one with no swap title and an undecided twin
-// (TwinUndecided), with no candidate and no special fields, until the next
-// pass decides them.
+// not decide (TitlePolicy) as one with no swap title, an undecided twin
+// (TwinUndecided) and both season vetoes set, with no candidate and no
+// special fields, until the next pass decides them: a whole-season claim is
+// withheld, never served on a fact the record may lack.
 func (r *ownedRelease) dropUnapprovedTitles() {
 	if r.TitlePolicy == titlePolicyVersion {
 		return
 	}
 	r.Title, r.SonarrTitle, r.TwinUndecided = "", "", true
+	r.RefutesSeason, r.SeveralSeasons = true, true
 	r.clearTwinSet()
+}
+
+// seasonVeto is the record's season veto (seasonVeto).
+func (r *ownedRelease) seasonVeto() seasonVeto {
+	return seasonVeto{count: r.RefutesSeason, seasons: r.SeveralSeasons}
 }
 
 // ownerKey is an AniList entry id in its persisted map-key form: JSON object keys
@@ -298,15 +312,16 @@ func ownerAniListID(owner string) int {
 }
 
 // foldOwnerIntoSignal folds one owner's stored votes into signals' entry for
-// one key or hash, id: best-wins on the vote and on not being a film,
-// holders-agree on the tvdb id, unanimity on the twin and swap titles and on
-// the special (tvdbVote, titleVote, specialVote); an undecided twin adds an
-// unresolved vote (titleVote.addUndecided).
+// one key or hash, id: best-wins on the vote, on not being a film and on
+// refuting a season, holders-agree on the tvdb id, unanimity on the twin
+// and swap titles and on the special (tvdbVote, titleVote, specialVote); an
+// undecided twin adds an unresolved vote (titleVote.addUndecided).
 func foldOwnerIntoSignal(signals map[string]curatedSignal, id string, r *ownedRelease) {
 	acc := signals[id]
 	acc.identity = id
 	acc.isBest = acc.isBest || r.IsBest
 	acc.nonFilm = acc.nonFilm || r.NonFilm
+	acc.veto = acc.veto.or(r.seasonVeto())
 	acc.vote.add(r.TvdbID)
 	if r.TwinUndecided {
 		acc.twin.addUndecided(r.SonarrTitle)

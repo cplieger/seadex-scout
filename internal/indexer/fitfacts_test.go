@@ -30,6 +30,10 @@ func TestReadTitleFacts(t *testing.T) {
 			"an absolute number, the dash form's marker the number alone", "Show - 05 1080p [Grp]",
 			both(lineRead{key: "show", read: true, kind: placeAbsolute, first: 5, last: 5, tokenStart: 7, tokenEnd: 9, seriesEnd: 4}),
 		},
+		{
+			"two whole seasons", "Show S01-S02 1080p [G]",
+			both(lineRead{key: "show", read: true, kind: placeOther, tokenStart: 5, tokenEnd: 12, seriesEnd: 4, multiSeason: true}),
+		},
 		{"a season's extras", "Show S01 1080p EXTRAS", both(lineRead{
 			key: "show", read: true, kind: placeSeason, season: 1, tokenStart: 5, tokenEnd: 8, seriesEnd: 4, marker: true,
 		})},

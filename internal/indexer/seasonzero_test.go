@@ -184,7 +184,7 @@ func TestAnExtraVideoTheCensusCountsIsNoPartOfTheRun(t *testing.T) {
 func TestAWholeSeasonOverOneEpisodeIsWithheldForEverySeason(t *testing.T) {
 	const own, raw = "Show 1080p [G]", "Show S01 1080p [G]"
 	check := testCheck(t)
-	if r := check.read(raw); r.outcome != titleOK || !r.readsSeason() {
+	if r := check.read(raw); r.outcome != titleOK || !r.readsSeason(true) {
 		t.Fatalf("%q reads %+v, want a whole season", raw, r)
 	}
 	cur, info := specialHolders(filesTorrent("Show - S01E05 (1080p) [G].mkv"), EntryInfo{Title: "Show", Kind: KindSeries})

@@ -17,7 +17,7 @@ import (
 // A stored title approved under another version, or under none, is not served
 // until these checks approve it again (journalItem.TitlePolicy,
 // ownedRelease.TitlePolicy): bump it with any change to what they approve.
-const titlePolicyVersion = 9
+const titlePolicyVersion = 10
 
 // wantKind is the kind of placement a title seadex-scout writes is built for.
 type wantKind uint8
@@ -223,14 +223,41 @@ func (t *titleRead) plain() (lineRead, bool) {
 	return p, true
 }
 
-// readsSeason reports whether a line reads t as a whole season, plainly or
-// not: what Sonarr may take a release of one episode for.
-func (t *titleRead) readsSeason() bool {
+// seasonVeto is what a release's files refute of a whole-season title:
+// count, any claim of one or several whole seasons, when they hold at most
+// one episode outside season 0 (payload.Episodes.RefutesSeason); seasons,
+// any one-season claim, when they name two or more real seasons
+// (namesSeasons). Which seasons a multi-season claim names is not checked.
+type seasonVeto struct{ count, seasons bool }
+
+// seasonVetoOf is the veto files make (seasonVeto).
+func seasonVetoOf(files []seadex.File) seasonVeto {
+	return seasonVeto{count: payload.EpisodesOf(files).RefutesSeason(), seasons: namesSeasons(files)}
+}
+
+// or is v with o folded in: a veto either holds.
+func (v seasonVeto) or(o seasonVeto) seasonVeto {
+	return seasonVeto{count: v.count || o.count, seasons: v.seasons || o.seasons}
+}
+
+// vetoedBy reports whether t makes a claim v refutes: one or several whole
+// seasons under the count veto, one under the seasons veto. No
+// harvested title, and no searched title but Radarr's, may serve such a
+// claim uncorrected.
+func (t *titleRead) vetoedBy(v seasonVeto) bool {
+	return v.count && t.readsSeason(true) || v.seasons && t.readsSeason(false)
+}
+
+// readsSeason reports whether a line reads t, plainly or not, as one whole
+// season, or, with several, as several (lineRead.multiSeason): what Sonarr
+// may take a release for. A whole S00 is withheld by the season-0 rule
+// (seasonZeroAuthorized) as well; the veto then only adds its report.
+func (t *titleRead) readsSeason(several bool) bool {
 	if t.outcome != titleOK {
 		return false
 	}
 	for i := range t.lines {
-		if t.lines[i].read && t.lines[i].kind == placeSeason {
+		if l := &t.lines[i]; l.read && (l.kind == placeSeason || several && l.multiSeason) {
 			return true
 		}
 	}
@@ -602,14 +629,16 @@ func swapCandidate(t *seadex.Torrent, meta *EntryInfo) candidate {
 	return headedCandidate(show, w, t)
 }
 
-// searchResultTitle is the title a curated original is served under, ok
+// searchResultTitle is the title curated original res is served under, ok
 // false when the reply leaves it out. Radarr gets its tracker title, and so
 // does any request when it equals the agreed swap (the pass's own title).
 // Otherwise its read decides: unfinished, it is left out; with a season-0
 // placement the decision did not authorize (seasonZeroAuthorized, the run
-// placed), the agreed swap stands in, else it is left out; placing nothing
-// beside an agreed swap, the swap; else the tracker title.
-func (c *titleCheck) searchResultTitle(tracker, agreed string, placed specialRun, class requester) (string, bool) {
+// placed), or a whole-season claim the files refute (vetoedBy), the agreed
+// swap stands in, else it is left out; placing
+// nothing beside an agreed swap, the swap; else the tracker title.
+func (c *titleCheck) searchResultTitle(tracker string, res *searchResult, class requester) (string, bool) {
+	agreed, placed := res.agreed, res.placed
 	if class == requesterMovies || agreed != "" && tracker == agreed {
 		return tracker, true
 	}
@@ -617,7 +646,8 @@ func (c *titleCheck) searchResultTitle(tracker, agreed string, placed specialRun
 	switch {
 	case r.outcome != titleOK:
 		return "", false
-	case !r.seasonZeroAuthorized(wanted{kind: wantEpisodes, first: placed.first, last: placed.last}, placed.first > 0):
+	case !r.seasonZeroAuthorized(wanted{kind: wantEpisodes, first: placed.first, last: placed.last}, placed.first > 0),
+		r.vetoedBy(res.veto):
 		return agreed, agreed != ""
 	case agreed != "" && r.placesNothing():
 		return agreed, true

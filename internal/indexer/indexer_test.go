@@ -1783,7 +1783,10 @@ func TestSearchUsesConfiguredABUpstream(t *testing.T) {
 		Torrents: []seadex.Torrent{{
 			Tracker: "AB", URL: "/torrents.php?id=86576&torrentid=1167293", InfoHash: "<redacted>",
 			IsBest: true, ReleaseGroup: "PMR",
-			Files: []seadex.File{{Length: 1, Name: "Frieren - S01E01 (BD Remux 1080p) [PMR].mkv"}},
+			Files: []seadex.File{
+				{Length: 1, Name: "Frieren - S01E01 (BD Remux 1080p) [PMR].mkv"},
+				{Length: 1, Name: "Frieren - S01E02 (BD Remux 1080p) [PMR].mkv"},
+			},
 		}},
 	}}
 	path := filepath.Join(t.TempDir(), "feed.json")

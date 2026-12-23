@@ -141,14 +141,13 @@ func FuzzSynthesizeTitle_titledAndTrimmed(f *testing.F) {
 	})
 }
 
-// FuzzTitleAuditServed_editsOnlyToTheCensusEpisode pins what applyTitles
-// serves over arbitrary tracker-supplied titles and one-file censuses: a title
-// is served as harvested, or edited only in its season token, into the one
-// episode the file names, of the title's own season, reading as exactly that
-// episode on both lines, or not served when its read did not finish, when it
-// places season 0 (no decision authorizes it here), or when a line reads it as
-// a whole season over one episode. The payload carries no revision, so no
-// other edit applies. The domain is the TRIMMED title production supplies.
+// FuzzTitleAuditServed_editsOnlyToTheCensusEpisode: over any trimmed
+// tracker title and one file name with no explicit revision,
+// titleAudit.served serves the title as harvested or edited only in its
+// season token into the file's one episode, read as exactly that episode on
+// both lines, and withholds it only when its read did not finish or refused
+// it, it places season 0, or a line reads it as a whole season the file
+// refutes.
 func FuzzTitleAuditServed_editsOnlyToTheCensusEpisode(f *testing.F) {
 	f.Add("Show - S01 [1080p][x265]-GRP", "Show - S01E07.mkv")
 	f.Add("Show Season 2", "Show - 07.mkv")
@@ -162,12 +161,14 @@ func FuzzTitleAuditServed_editsOnlyToTheCensusEpisode(f *testing.F) {
 	f.Add("[000] Ax00 [S1]A1010\x80]", "Show S0E0000.mkv")
 	f.Add("Show S00E05 [1080p]", "Show - S00E05.mkv")
 	f.Add("Show S00 [1080p]", "Show S00E05 (1080p).mkv")
+	f.Add("Show S01 [1080p]", "Show S01E00.mkv")
 	f.Add("", "")
 	f.Fuzz(func(t *testing.T, rawTitle, file string) {
 		title := strings.TrimSpace(rawTitle)
 		e := &seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{{Files: []seadex.File{{Name: file, Length: 1 << 30}}}}}
 		census := censusOver(map[string][]curatedRef{"k": {{entry: e, torrent: &e.Torrents[0]}}}, routedInfo)
-		h := census["k"].holders[0].files
+		c := census["k"]
+		h := c.holders[0].files
 		if h.Revision.Explicit() {
 			// A revisioned file name adds the revision edit, pinned elsewhere.
 			return
@@ -178,8 +179,8 @@ func FuzzTitleAuditServed_editsOnlyToTheCensusEpisode(f *testing.F) {
 		// audit or in a read below: the case ends there.
 		cut := func() bool { return check.skipped+check.interrupted > 0 }
 		if !judged {
-			if r := check.read(title); !cut() && r.outcome == titleOK && !r.placesSeasonZero() && (!r.readsSeason() || h.Grade != packEvidenceSingle) {
-				t.Fatalf("served(%q) is withheld, but its read finished, places no season 0, and no line reads it as a whole season over one episode", title)
+			if r := check.read(title); !cut() && r.outcome == titleOK && !r.placesSeasonZero() && !r.vetoedBy(c.veto()) {
+				t.Fatalf("served(%q) is withheld, but its read finished, places no season 0, and no line reads it as a whole season the file refutes", title)
 			}
 			return
 		}

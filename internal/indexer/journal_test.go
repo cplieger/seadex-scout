@@ -2405,7 +2405,7 @@ func TestApplyTitlesReportsPackDisagreementOnce(t *testing.T) {
 		"nyaa:1": factsCensus(fileFacts{Grade: packEvidencePack}),
 		"nyaa:2": factsCensus(fileFacts{Grade: packEvidencePack}),
 		"nyaa:3": factsCensus(fileFacts{Grade: packEvidencePack}),
-		"nyaa:4": factsCensus(fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 1, Last: 1}, Spanned: true}),
+		"nyaa:4": factsCensus(fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 1, Last: 1}}),
 	}
 	applyTitles(approvedThisPass(items), titles, titleAudit{census: census, check: testCheck(t), report: w.packDisagreementReporter()})
 
@@ -2734,7 +2734,7 @@ func TestCensusOfFoldsHolders(t *testing.T) {
 	v2 := release.Revision{Version: 2, Marker: release.RevisionVersion}
 	info := func(alID int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID, Season: 2, SeasonKnown: alID == 8} }
 	got := censusOver(cur, info)
-	single7 := fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 7, Last: 7}, Spanned: true, Revision: original}
+	single7 := fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 7, Last: 7}, Revision: original}
 	pack := fileFacts{Grade: packEvidencePack, Season: 1, OwnedSeason: 1, Named: true, OwnedNamed: true, Revision: original}
 	want := map[string]struct {
 		files    fileFacts
@@ -2749,7 +2749,7 @@ func TestCensusOfFoldsHolders(t *testing.T) {
 		"nyaa:7":  {files: single7},
 		"nyaa:8":  {files: single7},
 		"nyaa:9":  {files: pack, disputed: true},
-		"nyaa:10": {files: fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 2, First: 5, Last: 5}, Spanned: true, Revision: v2}, disputed: true},
+		"nyaa:10": {files: fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 2, First: 5, Last: 5}, Revision: v2}, disputed: true},
 		"nyaa:11": {files: fileFacts{Grade: packEvidencePack, Season: 1, OwnedSeason: 1, Named: true, OwnedNamed: true, Revision: v2}, disputed: true},
 		"nyaa:12": {files: pack},
 		"nyaa:13": {files: pack, disputed: true},
@@ -2856,7 +2856,7 @@ func TestApplyTitlesCorrectsProvablyWrongSeasonClaim(t *testing.T) {
 func TestTitleAuditLeavesATitleTheReaderRefuses(t *testing.T) {
 	const tail = " - S01"
 	show := strings.Repeat("The Long Show ", 40)
-	census := map[string]packCensus{"nyaa:42": factsCensus(fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 5, Last: 5}, Spanned: true})}
+	census := map[string]packCensus{"nyaa:42": factsCensus(fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 5, Last: 5}})}
 	done, cancel := context.WithCancel(t.Context())
 	cancel()
 	for n, fits := range map[int]bool{episode.MaxNameLen: true, episode.MaxNameLen + 1: false} {
@@ -2943,7 +2943,7 @@ func TestApplyTitlesServesSeparatedEpisodeFormsVerbatim(t *testing.T) {
 	census := make(map[string]packCensus, len(titles))
 	for key := range titles {
 		items = append(items, journalItem{Title: "Synth", Key: key})
-		census[key] = factsCensus(fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 2, Last: 2}, Spanned: true})
+		census[key] = factsCensus(fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 2, Last: 2}})
 	}
 	applyTitles(approvedThisPass(items), titles, titleAudit{census: census, check: testCheck(t), report: w.packDisagreementReporter()})
 	for i := range items {
@@ -3061,7 +3061,7 @@ func TestCensusIgnoresHoldersWithoutAnEpisode(t *testing.T) {
 	got := censusOver(cur, routedInfo)
 	for _, key := range []string{"nyaa:5", "nyaa:6"} {
 		g := got[key]
-		if b := g.basis(&lineRead{kind: placeSeason, season: 1}); b.Files.Grade != packEvidenceSingle || b.Files.Span != (payload.EpisodeSpan{Season: 1, First: 7, Last: 7}) || !b.Files.Spanned || g.vetoes(&b) {
+		if b := g.basis(&lineRead{kind: placeSeason, season: 1}); b.Files.Grade != packEvidenceSingle || b.Files.Span != (payload.EpisodeSpan{Season: 1, First: 7, Last: 7}) || g.vetoes(&b) {
 			t.Errorf("census[%s] basis %+v, vetoed %v; want the single episode 7, unvetoed (an episode-less holder abstains)", key, b.Files, g.vetoes(&b))
 		}
 	}
@@ -3479,7 +3479,7 @@ func TestALiveRenderUnderANonAiredOrderPlacesNothing(t *testing.T) {
 	// A tracker title that places nothing, the one a search swaps.
 	const tracker = "Show [G]"
 	searched := func(swap string) string {
-		title, _ := c.searchResultTitle(tracker, swap, specialRun{}, requesterTV)
+		title, _ := c.searchResultTitle(tracker, &searchResult{agreed: swap}, requesterTV)
 		return title
 	}
 	if swap := swapCandidate(&tor, &aired).title; swap == "" || searched(swap) != swap {

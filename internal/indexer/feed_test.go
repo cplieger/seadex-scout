@@ -2,6 +2,9 @@ package indexer
 
 import (
 	"fmt"
+	"maps"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -441,11 +444,13 @@ var onePieceSeasons = []SeasonRange{
 }
 
 // TestPackSeasonNumberRangeBranch pins, through packSeasonNumber, the third
-// source of a pack's season token and both rules over it. Rule one: a file carrying BOTH a season token
-// and an absolute number a range contains is placed by the token. Rule two: a
-// file with only an absolute number is placed by the one range holding it, and
-// a pack gains a season only when every census file is placed in that one
-// season. The resolved season still outvotes both files and ranges.
+// source of a pack's season token and both rules over it. Rule one: a file
+// carrying BOTH a season token and an absolute number a range contains is
+// placed by the token. Rule two: a file with only an absolute number is
+// placed by the one range holding it, and a pack gains a season only when
+// every census file is placed in that one season. The resolved season still
+// outvotes both files and ranges. A numbered special supplies no season's
+// count, so a specials pack, or one episode beside a special, gets none.
 func TestPackSeasonNumberRangeBranch(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -489,7 +494,13 @@ func TestPackSeasonNumberRangeBranch(t *testing.T) {
 		}}, meta: EntryInfo{TvdbID: routedTvdbID}, want: "S01", wantOK: true},
 		{name: "a specials pack", t: &seadex.Torrent{Files: []seadex.File{
 			{Name: "Show S00E01 (1080p).mkv"}, {Name: "Show S00E02 (1080p).mkv"},
-		}}, meta: EntryInfo{TvdbID: routedTvdbID}, want: "S00", wantOK: true},
+		}}, meta: EntryInfo{TvdbID: routedTvdbID}},
+		{name: "one episode beside a numbered special", t: &seadex.Torrent{Files: []seadex.File{
+			{Name: "Show S01E05 (1080p).mkv"}, {Name: "Show S00E02 (1080p).mkv"},
+		}}, meta: EntryInfo{TvdbID: routedTvdbID}},
+		{name: "one episode beside a numbered special, a resolved season", t: &seadex.Torrent{Files: []seadex.File{
+			{Name: "Show S01E05 (1080p).mkv"}, {Name: "Show S00E02 (1080p).mkv"},
+		}}, meta: EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}},
 		{name: "a batch directory's season places an unnumbered file", t: &seadex.Torrent{Files: []seadex.File{
 			{Name: "Show S01E01-E12/Show - 01 (1080p).mkv", Length: 1 << 30},
 			{Name: "Show S01E01-E12/Show - 02 (1080p).mkv", Length: 1 << 30},
@@ -1249,17 +1260,31 @@ func TestPackEvidenceOf(t *testing.T) {
 			{Name: "Show - 02 (1080p).mkv", Length: gib},
 			{Name: "PV - 02 (1080p).mkv", Length: gib},
 		}, packEvidencePack},
-		"episode zero": {[]seadex.File{{Name: "Show - S01E00 (1080p).mkv", Length: gib}}, packEvidenceSingle},
+		"episode zero": {[]seadex.File{{Name: "Show - S01E00 (1080p).mkv", Length: gib}}, packEvidenceUnknown},
+		"episode zero beside episode one": {[]seadex.File{
+			{Name: "Show - S01E00 (1080p).mkv", Length: gib},
+			{Name: "Show - S01E01 (1080p).mkv", Length: gib},
+		}, packEvidenceUnknown},
+		"a season with its prologue": {[]seadex.File{
+			{Name: "Show - S01E00 (1080p).mkv", Length: gib},
+			{Name: "Show - S01E01 (1080p).mkv", Length: gib},
+			{Name: "Show - S01E02 (1080p).mkv", Length: gib},
+		}, packEvidencePack},
 		"episode beside a token-less extra": {[]seadex.File{
 			{Name: "Show S01E07 [1080p].mkv", Length: gib},
 			{Name: "Show Cast Interview [1080p].mkv", Length: gib},
-		}, packEvidenceSingle},
+		}, packEvidenceUnknown},
+		"episode beside a numbered special": {[]seadex.File{
+			{Name: "Show - S01E05 (1080p).mkv", Length: gib},
+			{Name: "Show - S00E02 (1080p).mkv", Length: gib},
+		}, packEvidenceUnknown},
 	}
 	// Lists that prove nothing yet may hold several episodes: isPack refuses
 	// them as one.
 	refusedAsPack := map[string]bool{
 		"one base name on two discs under a batch folder": true, "one number on two folders": true,
 		"one number under two part folders": true, "one number on two discs": true,
+		"episode zero beside episode one": true, "episode beside a numbered special": true,
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -1270,6 +1295,129 @@ func TestPackEvidenceOf(t *testing.T) {
 			}
 			if want := tt.want == packEvidencePack || refusedAsPack[name]; isPack(tor) != want {
 				t.Errorf("isPack = %v, want %v", isPack(tor), want)
+			}
+		})
+	}
+}
+
+// TestRebuildNeverLabelsEpisodeZeroAndOneAsASeason pins, through the served
+// feed, that only tokens stating a valid span outside season 0 admit a pack:
+// one numbered episode beside an episode 0 (either token form), a reversed
+// range, a range past the episode bound or a numbered special gets no season
+// label, nor one beside a video with no number an episode placement, so on
+// either title path it is held; a season with its episode 0 or a special,
+// and a plain pack, keep their label. The absolute pair resolves its season
+// and lists its numbered file first, so a label could rest on that file.
+func TestRebuildNeverLabelsEpisodeZeroAndOneAsASeason(t *testing.T) {
+	sxx := func(episode int) seadex.File {
+		return seadex.File{Length: 1 << 30, Name: fmt.Sprintf("Show - S01E%02d (WEB 1080p) [G].mkv", episode)}
+	}
+	absolute := func(episode int) seadex.File {
+		return seadex.File{Length: 1 << 30, Name: fmt.Sprintf("[G] Show - %02d (WEB 1080p).mkv", episode)}
+	}
+	named := func(name string) seadex.File { return seadex.File{Length: 1 << 30, Name: name} }
+	entry := func(id int, files ...seadex.File) seadex.Entry {
+		url := "https://nyaa.si/view/" + strconv.Itoa(id)
+		return seadex.Entry{AniListID: id, Torrents: []seadex.Torrent{{Tracker: "Nyaa", URL: url, IsBest: true, ReleaseGroup: "G", Files: files}}}
+	}
+	entries := []seadex.Entry{
+		entry(1, sxx(0), sxx(1)),
+		entry(2, absolute(1), absolute(0)),
+		entry(3, sxx(0), sxx(1), sxx(2)),
+		entry(4, named("Show - S01E09-E03 (WEB 1080p) [G].mkv"), sxx(5)),
+		entry(5, named("Show - S01E0001-E2001 (WEB 1080p) [G].mkv"), sxx(5)),
+		entry(6, sxx(1), sxx(2)),
+		entry(7, sxx(5), named("Show - S00E02 (WEB 1080p) [G].mkv")),
+		entry(8, sxx(1), sxx(2), named("Show - S00E01 (WEB 1080p) [G].mkv")),
+		entry(9, sxx(5), named("Show Finale (WEB 1080p) [G].mkv")),
+	}
+	for name, tc := range map[string]struct {
+		info   EntryInfo
+		season string
+	}{
+		"derived title": {EntryInfo{TvdbID: routedTvdbID}, "Show - S01 (WEB 1080p) [G]"},
+		"headed title":  {EntryInfo{TvdbID: routedTvdbID, Title: "Show", Kind: KindSeries, Season: 1, SeasonKnown: true}, "Show S01 1080p WEB-DL [G]"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "feed.json")
+			seedEmptyFeed(t, path)
+			feed := FeedInfo{Entry: func(alID int) EntryInfo {
+				info := tc.info
+				if alID == 2 {
+					info.Season, info.SeasonKnown = 1, true
+				}
+				return info
+			}}
+			if err := newTestWriter(path, "", false).Rebuild(t.Context(), entries, feed, FullPass); err != nil {
+				t.Fatalf("Rebuild: %v", err)
+			}
+			served := map[string]string{}
+			for _, it := range approvedItems(readSnapshotFile(t, path).NyaaFeed) {
+				served[it.GUID] = it.Title
+			}
+			if want := map[string]string{"https://nyaa.si/view/3": tc.season, "https://nyaa.si/view/6": tc.season, "https://nyaa.si/view/8": tc.season}; !maps.Equal(served, want) {
+				t.Errorf("served %v, want %v", served, want)
+			}
+		})
+	}
+}
+
+// TestPackFilesSeasonTakesNoSeasonFromEpisodeZeroAlone: a real season that
+// only tokens stating no episode name, on the files or on a folder they
+// share, places nothing and refuses another, while one the numbered files
+// also state is the pack's.
+func TestPackFilesSeasonTakesNoSeasonFromEpisodeZeroAlone(t *testing.T) {
+	for name, tc := range map[string]struct {
+		files  []string
+		season int
+		ok     bool
+	}{
+		"specials beside a season's episode 0": {[]string{"Show - S02E00.mkv", "Show - S00E01.mkv", "Show - S00E02.mkv"}, 0, false},
+		"a season with its episode 0":          {[]string{"Show - S01E00.mkv", "Show - S01E01.mkv", "Show - S01E02.mkv"}, 1, true},
+		"another season's episode 0":           {[]string{"Show - S02E00.mkv", "Show - S01E01.mkv", "Show - S01E02.mkv"}, 0, false},
+		"specials beside an episode 0 folder": {
+			[]string{"Show S02E00/Part A.mkv", "Show S02E00/Part B.mkv", "Show - S00E01.mkv", "Show - S00E02.mkv"}, 0, false,
+		},
+		"a season beside its episode 0 folder": {
+			[]string{"Show S01E00/Part A.mkv", "Show S01E00/Part B.mkv", "Show - S01E01.mkv", "Show - S01E02.mkv"}, 1, true,
+		},
+		"a season beside another's episode 0 folder": {
+			[]string{"Show S02E00/Part A.mkv", "Show S02E00/Part B.mkv", "Show - S01E01.mkv", "Show - S01E02.mkv"}, 0, false,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			files := make([]seadex.File, 0, len(tc.files))
+			for _, n := range tc.files {
+				files = append(files, seadex.File{Name: n, Length: 1 << 30})
+			}
+			if s, ok := packFilesSeason(files, nil); s != tc.season || ok != tc.ok {
+				t.Errorf("packFilesSeason = %d, %v, want %d, %v", s, ok, tc.season, tc.ok)
+			}
+		})
+	}
+}
+
+// TestRepresentativeFilePrefersANumberedEpisode: an episode 0 listed first
+// never headlines a list that numbers an episode, in either token form, and
+// a list holding only an episode 0 still headlines with it.
+func TestRepresentativeFilePrefersANumberedEpisode(t *testing.T) {
+	for name, tc := range map[string]struct {
+		files []string
+		want  string
+	}{
+		"a prologue before its episodes": {
+			[]string{"Show Prologue - S01E00 (1080p).mkv", "Show - S01E01 (1080p).mkv", "Show - S01E02 (1080p).mkv"}, "Show - S01E01 (1080p).mkv",
+		},
+		"a prologue before an absolute episode": {[]string{"Show Prologue - S01E00 (1080p).mkv", "[G] Show - 01 (1080p).mkv"}, "[G] Show - 01 (1080p).mkv"},
+		"an episode 0 alone":                    {[]string{"Show - S01E00 (1080p).mkv"}, "Show - S01E00 (1080p).mkv"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			files := make([]seadex.File, 0, len(tc.files))
+			for _, n := range tc.files {
+				files = append(files, seadex.File{Name: n, Length: 1 << 30})
+			}
+			if got := representativeFile(files); got != tc.want {
+				t.Errorf("representativeFile = %q, want %q", got, tc.want)
 			}
 		})
 	}
@@ -1352,12 +1500,12 @@ func TestTitleAuditKeepsATitleOverOneNumberTwice(t *testing.T) {
 	}
 }
 
-// TestTitleAuditEditsNothingOnInexactFiles: a holder whose files cannot tell
-// one episode from several (two files under one folder's number), or whose
-// numbering restarts, vetoes every edit, even beside a holder that states one
-// episode or a pack; so does one cour-local number, which the ranges cannot
-// place. Where a holder's files state one episode, the whole-season title is
-// withheld (""); beside a pack it is served as harvested.
+// TestTitleAuditEditsNothingOnInexactFiles: a holder whose files are
+// inexact (payload.Episodes.Inexact) vetoes every edit beside another holder,
+// and so does a lone one whose files prove no pack. Over a holder's files
+// that refute a season, in any order, the whole-season title is withheld and
+// reported once, uncorrected, also beside a pack; else it is served as
+// harvested and not reported.
 func TestTitleAuditEditsNothingOnInexactFiles(t *testing.T) {
 	const title = "Show - S01 (1080p) [G]"
 	for name, tc := range map[string]struct {
@@ -1369,8 +1517,43 @@ func TestTitleAuditEditsNothingOnInexactFiles(t *testing.T) {
 			{"Show - 01v2 (1080p).mkv", "Show - 02 (1080p).mkv", "OVA - 01 (1080p).mkv"}, {"Show - 03v2 (1080p).mkv", "Show - 04 (1080p).mkv"},
 		}, want: title},
 		"a lone cour-local number": {holders: [][]string{{"Show S02E01-E12/Show - 01 (1080p).mkv"}}},
+		"episode 0 and one episode beside a pack": {holders: [][]string{
+			{"Show - S01E00 (1080p).mkv", "Show - S01E01 (1080p).mkv"}, {"Show - 03v2 (1080p).mkv", "Show - 04 (1080p).mkv"},
+		}},
+		"episode 0 and one episode": {holders: [][]string{{"Show - S01E00 (1080p).mkv", "Show - S01E01 (1080p).mkv"}}},
+		"absolute 0 and 1":          {holders: [][]string{{"Show - 01 (1080p).mkv", "Show - 00 (1080p).mkv"}}},
+		"one episode beside an unnumbered video, beside a pack": {holders: [][]string{
+			{"Show - S01E05 (1080p).mkv", "Show Finale (1080p).mkv"}, {"Show - 03v2 (1080p).mkv", "Show - 04 (1080p).mkv"},
+		}},
+		"one episode beside an unnumbered video": {holders: [][]string{{"Show - S01E05 (1080p).mkv", "Show Finale (1080p).mkv"}}},
+		"one episode beside a numbered special":  {holders: [][]string{{"Show - S01E05 (1080p).mkv", "Show - S00E02 (1080p).mkv"}}},
+		"one episode beside a numbered special, beside a pack": {holders: [][]string{
+			{"Show - S01E05 (1080p).mkv", "Show - S00E02 (1080p).mkv"}, {"Show - 03v2 (1080p).mkv", "Show - 04 (1080p).mkv"},
+		}},
+		"one episode beside a holder of episode 0 alone": {holders: [][]string{{"Show - S01E05 (1080p).mkv"}, {"Show - S01E00 (1080p).mkv"}}},
+		"a holder of episode 0 alone beside one episode": {holders: [][]string{{"Show - S01E00 (1080p).mkv"}, {"Show - S01E05 (1080p).mkv"}}},
+		"one episode beside a lone cour-local number":    {holders: [][]string{{"Show - S01E05 (1080p).mkv"}, {"Show S01E01-E12/Show - 05 (1080p).mkv"}}},
+		"a pack beside an unnumbered video": {holders: [][]string{
+			{"Show - S01E01 (1080p).mkv", "Show - S01E02 (1080p).mkv", "Show Recap (1080p).mkv"},
+		}, want: title},
 		"two files under one shared episode folder beside one episode": {holders: [][]string{
 			{"Show S01E05/A/video.mkv", "Show S01E05/B/video.mkv"}, {"Show - 07 (1080p).mkv"},
+		}},
+		"a bare number beside its S00 copies": {holders: [][]string{
+			{"Show - 05 (1080p).mkv", "Show S00E01-E12/Show - 05 (1080p).mkv", "Show S00E01-E12/Show S00E05 (1080p).mkv"},
+		}},
+		"S00 copies before a bare number": {holders: [][]string{
+			{"Show S00E01-E12/Show - 05 (1080p).mkv", "Show S00E01-E12/Show S00E05 (1080p).mkv", "Show - 05 (1080p).mkv"},
+		}},
+		"a cour-local number beside its SxxExx copy and an S00 twin": {holders: [][]string{
+			{"Show S01E01-E12/Show - 05 (1080p).mkv", "Show S00E01-E12/Show - 05 (1080p).mkv", "Show - S01E05 (1080p).mkv"},
+		}},
+		"a bare number beside its SxxExx copy": {holders: [][]string{{"Show - 05 (1080p).mkv", "Show - S01E05 (1080p).mkv"}}},
+		"one episode beside a two-part episode 0": {holders: [][]string{
+			{"Show - S01E05 (1080p).mkv", "Show S01E00 Part A (1080p).mkv", "Show S01E00 Part B (1080p).mkv"},
+		}},
+		"one episode beside a shared episode 0 folder": {holders: [][]string{
+			{"Show - S01E05 (1080p).mkv", "Show S01E00/A.mkv", "Show S01E00/B.mkv"},
 		}},
 	} {
 		holders := tc.holders
@@ -1386,16 +1569,31 @@ func TestTitleAuditEditsNothingOnInexactFiles(t *testing.T) {
 			info := func(int) EntryInfo {
 				return EntryInfo{TvdbID: routedTvdbID, Seasons: []SeasonRange{{Season: 1, First: 1, Last: 12}, {Season: 2, First: 13, Last: 24}}}
 			}
-			audit := titleAudit{census: censusOver(map[string][]curatedRef{"k": refs}, info), check: testCheck(t)}
+			type report struct{ titlePack, filesPack, corrected bool }
+			var reports []report
+			audit := titleAudit{
+				census: censusOver(map[string][]curatedRef{"k": refs}, info), check: testCheck(t),
+				report: func(_ string, titlePack, filesPack, corrected bool) {
+					reports = append(reports, report{titlePack, filesPack, corrected})
+				},
+			}
 			if got, judged := audit.served("k", title); got != tc.want || judged != (tc.want != "") {
 				t.Errorf("served = %q (judged %v), want %q", got, judged, tc.want)
+			}
+			var want []report
+			if tc.want == "" {
+				want = []report{{titlePack: true}}
+			}
+			if !slices.Equal(reports, want) {
+				t.Errorf("reports = %+v, want %+v", reports, want)
 			}
 		})
 	}
 }
 
 // TestTitleAuditRevisesALonePack: one holder's files that prove a pack, even
-// one that restarts its numbering (an extra numbered like an episode), support
+// one that restarts its numbering (an extra numbered like an episode, or a
+// bare number beside its S00 copies in either order), support
 // the one edit a pack gets, the revision of its numbered files, never an
 // unnumbered bonus's, and only on a title that names the whole season.
 func TestTitleAuditRevisesALonePack(t *testing.T) {
@@ -1411,6 +1609,14 @@ func TestTitleAuditRevisesALonePack(t *testing.T) {
 		"an exact pack beside a versioned bonus": {
 			[]string{"Show S01E01 (1080p).mkv", "Show S01E02 (1080p).mkv", "Making Of [v2].mkv"}, "Show - S01 (1080p) [G]", "Show - S01 (1080p) [G]",
 		},
+		"a bare number beside its S00 copies and a revised episode": {
+			[]string{"Show - 05 (1080p).mkv", "Show S00E01-E12/Show - 05 (1080p).mkv", "Show S00E01-E12/Show S00E05 (1080p).mkv", "Show S01E06v2 (1080p).mkv"},
+			"Show - S01 (1080p) [G]", "Show - S01 [v2] (1080p) [G]",
+		},
+		"S00 copies before a bare number and a revised episode": {
+			[]string{"Show S00E01-E12/Show - 05 (1080p).mkv", "Show S00E01-E12/Show S00E05 (1080p).mkv", "Show - 05 (1080p).mkv", "Show S01E06v2 (1080p).mkv"},
+			"Show - S01 (1080p) [G]", "Show - S01 [v2] (1080p) [G]",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := &seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{{}}}
@@ -1421,6 +1627,40 @@ func TestTitleAuditRevisesALonePack(t *testing.T) {
 			audit := titleAudit{census: censusOver(map[string][]curatedRef{"k": {{entry: e, torrent: &e.Torrents[0]}}}, info), check: testCheck(t)}
 			if got, _ := audit.served("k", tc.title); got != tc.want {
 				t.Errorf("served(%q) = %q, want %q", tc.title, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestTitleAuditReportsAnEpisodeTitleOverAPackInEitherOrder: over a bare
+// number, its two S00 copies and a revised episode, in either order, a
+// harvested one-episode title is served as written and reported once, as an
+// episode title over files that prove a pack.
+func TestTitleAuditReportsAnEpisodeTitleOverAPackInEitherOrder(t *testing.T) {
+	const title = "Show - S01E06 (1080p) [G]"
+	for name, files := range map[string][]string{
+		"the bare number first": {"Show - 05 (1080p).mkv", "Show S00E01-E12/Show - 05 (1080p).mkv", "Show S00E01-E12/Show S00E05 (1080p).mkv", "Show S01E06v2 (1080p).mkv"},
+		"the S00 copies first":  {"Show S00E01-E12/Show - 05 (1080p).mkv", "Show S00E01-E12/Show S00E05 (1080p).mkv", "Show - 05 (1080p).mkv", "Show S01E06v2 (1080p).mkv"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := &seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{{}}}
+			for _, f := range files {
+				e.Torrents[0].Files = append(e.Torrents[0].Files, seadex.File{Name: f, Length: 1 << 30})
+			}
+			info := func(int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID} }
+			type report struct{ titlePack, filesPack, corrected bool }
+			var reports []report
+			audit := titleAudit{
+				census: censusOver(map[string][]curatedRef{"k": {{entry: e, torrent: &e.Torrents[0]}}}, info), check: testCheck(t),
+				report: func(_ string, titlePack, filesPack, corrected bool) {
+					reports = append(reports, report{titlePack, filesPack, corrected})
+				},
+			}
+			if got, judged := audit.served("k", title); got != title || !judged {
+				t.Errorf("served = %q (judged %v), want %q as harvested", got, judged, title)
+			}
+			if want := []report{{filesPack: true}}; !slices.Equal(reports, want) {
+				t.Errorf("reports = %+v, want %+v", reports, want)
 			}
 		})
 	}

@@ -62,6 +62,7 @@ type curatedSignal struct {
 	vote     tvdbVote
 	isBest   bool
 	nonFilm  bool
+	veto     seasonVeto
 }
 
 // pairKey joins a validated info hash and a tracker key into the byPair relation
@@ -84,6 +85,7 @@ type curationMatch struct {
 	vote     tvdbVote
 	isBest   bool
 	nonFilm  bool
+	veto     seasonVeto
 	matched  bool
 }
 
@@ -99,6 +101,7 @@ func (m *curationMatch) accept(sig *curatedSignal, ok bool) bool {
 	}
 	m.isBest, m.matched, m.identity = sig.isBest, true, sig.identity
 	m.nonFilm = m.nonFilm || sig.nonFilm
+	m.veto = m.veto.or(sig.veto)
 	m.vote.merge(sig.vote)
 	m.twin.merge(sig.twin)
 	m.title.merge(sig.title)
@@ -110,10 +113,10 @@ func (m *curationMatch) accept(sig *curatedSignal, ok bool) bool {
 // is curated, best, or rejected by an identity CONTRADICTION rather than by
 // not being curated, whether Sonarr may be offered its original
 // (sonarrOriginal: a holder is not a film, and the holders decided its twin),
-// the release identity, and the facts every holder of every accepted signal
-// agrees on - the TVDB id (0 when none supplied one or they disagreed), the
-// Sonarr item title and the search title ("" likewise), and beside that twin
-// the special it answers (none likewise).
+// what a holder's files refute of a whole-season title (veto), the identity, and
+// the facts every holder of every accepted signal agrees on: the TVDB id (0
+// when none or they disagree), the Sonarr item title and the search title
+// ("" likewise), and beside that twin the special it answers.
 type curationVerdict struct {
 	sonarrTitle    string
 	title          string
@@ -121,6 +124,7 @@ type curationVerdict struct {
 	special        specialRun
 	tvdbID         int
 	isBest         bool
+	veto           seasonVeto
 	sonarrOriginal bool
 	matched        bool
 	conflict       bool
@@ -166,6 +170,7 @@ func (c *curation) lookup(scope, hash, infoURL, guid string) curationVerdict {
 	v := curationVerdict{
 		isBest: match.isBest, matched: match.matched, sonarrOriginal: match.nonFilm && twinO != titleDeferred,
 		tvdbID: match.vote.resolve(), sonarrTitle: twin, title: match.title.resolve(), identity: match.identity,
+		veto: match.veto,
 	}
 	if twin != "" {
 		v.special = match.special.resolve()
@@ -680,16 +685,18 @@ type marking struct {
 
 // searchResult is one result a search may serve, before its title is
 // decided: the item as marked, its release identity, and, on a curated
-// original (original), the swap title its holders agree on and the special
-// run its identity authorizes (placed), which servedResults checks once the
-// reply keeps it, or on a twin the special it answers, which answerSpecial
-// orders by.
+// original (original), the swap title its holders agree on, the special run
+// its identity authorizes (placed) and what its files refute of a
+// whole-season title (veto), which servedResults checks once the reply
+// keeps it, or on a twin the special it answers, which answerSpecial orders
+// by.
 type searchResult struct {
 	agreed   string
 	identity string
 	special  specialRun
 	placed   specialRun
 	item
+	veto     seasonVeto
 	original bool
 }
 
@@ -705,7 +712,7 @@ func servedResults(c *titleCheck, results []searchResult, class requester) []ite
 		it := results[i].item
 		if results[i].original {
 			var ok bool
-			if it.Title, ok = c.searchResultTitle(it.Title, results[i].agreed, results[i].placed, class); !ok {
+			if it.Title, ok = c.searchResultTitle(it.Title, &results[i], class); !ok {
 				continue
 			}
 		}
@@ -740,7 +747,9 @@ func (m *marking) mark(r *item) {
 	m.seen[id] = struct{}{}
 	original, twin := m.class.twinsFor(verdict.sonarrTitle != "", verdict.sonarrOriginal)
 	if original {
-		m.out = append(m.out, searchResult{item: it, agreed: verdict.title, identity: verdict.identity, placed: verdict.special, original: true})
+		m.out = append(m.out, searchResult{
+			item: it, agreed: verdict.title, identity: verdict.identity, placed: verdict.special, original: true, veto: verdict.veto,
+		})
 	}
 	if twin {
 		m.out = append(m.out, searchResult{item: twinItem(&it, verdict.sonarrTitle), identity: verdict.identity, special: verdict.special})
