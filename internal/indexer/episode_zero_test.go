@@ -62,14 +62,10 @@ func TestAStamp9JournalIsWithheldBeforeAndAfterTheRebuild(t *testing.T) {
 	}
 }
 
-// TestSearchWithholdsAWholeSeasonOverOneEpisode: a season search's tracker
-// title that names one whole season is served only over files that do not
-// refute it. Over one episode beside an episode 0 (in either token form), a
-// range that states none, a numbered special (also an absolute number under
-// an S00 folder, a special in two parts) or a video with no number, over one
-// episode in two numbering forms, one range file beside an episode 0, two
-// specials, and files naming two real seasons, it is left out; over one episode the swap stands in; over a pack, also with a
-// special or an unnumbered video beside it, it is served.
+// TestSearchWithholdsAWholeSeasonOverOneEpisode: a season search serves a
+// tracker title naming one whole season only over files that do not refute
+// it (payload.Episodes.RefutesSeason), whatever their order, nor over files
+// naming two real seasons; over one episode the swap stands in.
 func TestSearchWithholdsAWholeSeasonOverOneEpisode(t *testing.T) {
 	file := func(name string) seadex.File { return seadex.File{Length: 1 << 30, Name: name} }
 	entry := func(id int, names ...string) seadex.Entry {
@@ -98,6 +94,14 @@ func TestSearchWithholdsAWholeSeasonOverOneEpisode(t *testing.T) {
 		entry(15, "Show - S01E01 [G].mkv", "Show - S01E02 [G].mkv", "Show Recap [G].mkv"),
 		entry(16, "Show - S01E05 [G].mkv", "Show S00E02 Part A [G].mkv", "Show S00E02 Part B [G].mkv"),
 		entry(17, "Show - S01E05 [G].mkv", "Show S01E01-E12 [G]/[G] Show - 05.mkv", "Show S01E01-E12 [G]/[G] Show - 05v2.mkv"),
+		entry(18, "[G] Show - 05.mkv", "Show S00E01-E12 [G]/[G] Show - 05.mkv", "Show S00E01-E12 [G]/Show S00E05 [G].mkv", "Show - S01E06 [G].mkv"),
+		entry(19, "Show S00E01-E12 [G]/[G] Show - 05.mkv", "Show S00E01-E12 [G]/Show S00E05 [G].mkv", "[G] Show - 05.mkv", "Show - S01E06 [G].mkv"),
+		entry(20, "[G] Show - 05.mkv", "Show S00E01-E12 [G]/[G] Show - 05.mkv", "Show S00E01-E12 [G]/Show S00E05 [G].mkv"),
+		entry(21, "Show S00E01-E12 [G]/[G] Show - 05.mkv", "Show S00E01-E12 [G]/Show S00E05 [G].mkv", "[G] Show - 05.mkv"),
+		entry(22, "Show S01E01-E12 [G]/[G] Show - 05.mkv", "Show S00E01-E12 [G]/[G] Show - 05.mkv", "Show - S01E05 [G].mkv"),
+		entry(23, "[G] Show - 05.mkv", "Show - S01E05 [G].mkv"),
+		entry(24, "Show - S01E05 [G].mkv", "Show S01E00 Part A [G].mkv", "Show S01E00 Part B [G].mkv"),
+		entry(25, "Show - S01E05 [G].mkv", "Show S01E00 [G]/A.mkv", "Show S01E00 [G]/B.mkv"),
 	}
 	info := func(int) EntryInfo {
 		return EntryInfo{TvdbID: routedTvdbID, Title: "Show", Kind: KindSeries, Season: 1, SeasonKnown: true}
@@ -123,6 +127,8 @@ func TestSearchWithholdsAWholeSeasonOverOneEpisode(t *testing.T) {
 		"https://nyaa.si/view/5":  "Show S01E05 [G]",
 		"https://nyaa.si/view/10": "Show S01 [G]",
 		"https://nyaa.si/view/15": "Show S01 [G]",
+		"https://nyaa.si/view/18": "Show S01 [G]",
+		"https://nyaa.si/view/19": "Show S01 [G]",
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("search served %v, want %v", got, want)

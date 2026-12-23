@@ -548,7 +548,7 @@ func versionLen(token string) int {
 // when none states one; ok is false too when the files name several real
 // seasons, since a multi-season pack has no token (renderToken).
 func packSeason(files []seadex.File) (season int, ok, named bool) {
-	return oneSeason(payload.EpisodesOf(files).Files(), (*payload.FileEpisode).Stated)
+	return payload.EpisodesOf(files).StatedSeason()
 }
 
 // namesSeasons reports whether the files name two or more real seasons
@@ -561,27 +561,8 @@ func namesSeasons(files []seadex.File) bool {
 // ownedPackSeason is packSeason over the seasons the files' own SxxExx tokens
 // state (payload.FileEpisode.Season), never a context season.
 func ownedPackSeason(files []seadex.File) (season int, ok bool) {
-	season, ok, _ = oneSeason(payload.EpisodesOf(files).Files(), func(f *payload.FileEpisode) (int, bool) { return f.Season, f.Seasoned })
+	season, ok, _ = payload.OneSeason(payload.EpisodesOf(files).Files(), func(f *payload.FileEpisode) (int, bool) { return f.Season, f.Seasoned })
 	return season, ok
-}
-
-// oneSeason is the one real season the files' seasons name (packSeason's
-// rule), each read by season.
-func oneSeason(files []payload.FileEpisode, season func(*payload.FileEpisode) (int, bool)) (one int, ok, named bool) {
-	for i := range files {
-		s, stated := season(&files[i])
-		switch {
-		case !stated:
-		case !named:
-			one, named = s, true
-		case s == 0:
-		case one == 0:
-			one = s
-		case s != one:
-			return 0, false, true
-		}
-	}
-	return one, named, named
 }
 
 // titleBase picks the path fragment a DERIVED title headlines with: the file's
@@ -636,16 +617,16 @@ const (
 	// could be another (payload.Episodes.Single): positive proof of one
 	// episode, with its span.
 	packEvidenceSingle
-	// packEvidencePack is two or more episodes outside season 0 the files own
-	// under tokens that state a valid span (payload.Episodes.Regular).
+	// packEvidencePack is two or more episodes outside season 0 the owned
+	// tokens prove (payload.Episodes.Regular).
 	packEvidencePack
 )
 
 // packEvidenceOf grades what a torrent's file list proves about its episode
 // count (payload.Episodes): one episode (Single), two or more outside season
-// 0 (Regular), else nothing, as for one numbered episode beside a split that
-// cannot be told from restarted numbering, an owned token that states none,
-// a numbered special or a file with no token.
+// 0 (Regular, also where the numbering restarts), else nothing, as for one
+// episode beside its own split or its copy in another numbering form, an
+// owned token that states none, a numbered special or a file with no token.
 func packEvidenceOf(t *seadex.Torrent) packEvidence {
 	e := payload.EpisodesOf(t.Files)
 	if _, single := e.Single(); single {

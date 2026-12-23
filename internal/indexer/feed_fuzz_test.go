@@ -141,14 +141,13 @@ func FuzzSynthesizeTitle_titledAndTrimmed(f *testing.F) {
 	})
 }
 
-// FuzzTitleAuditServed_editsOnlyToTheCensusEpisode pins what applyTitles
-// serves over arbitrary tracker-supplied titles and one-file censuses: a title
-// is served as harvested, or edited only in its season token into the file's
-// one episode of the title's season, reading as exactly that episode on both
-// lines, or not served when its read did not finish, when it places season 0
-// (no decision authorizes it here), or when a line reads it as a whole season
-// the file refutes (titleRead.vetoedBy). The payload carries no revision, so
-// no other edit applies; the domain is the TRIMMED title production supplies.
+// FuzzTitleAuditServed_editsOnlyToTheCensusEpisode: over any trimmed
+// tracker title and one file name with no explicit revision,
+// titleAudit.served serves the title as harvested or edited only in its
+// season token into the file's one episode, read as exactly that episode on
+// both lines, and withholds it only when its read did not finish or refused
+// it, it places season 0, or a line reads it as a whole season the file
+// refutes.
 func FuzzTitleAuditServed_editsOnlyToTheCensusEpisode(f *testing.F) {
 	f.Add("Show - S01 [1080p][x265]-GRP", "Show - S01E07.mkv")
 	f.Add("Show Season 2", "Show - 07.mkv")
