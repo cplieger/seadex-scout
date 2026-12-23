@@ -154,8 +154,9 @@ func (failingMapping) Load(_ context.Context, prev *mapping.Cache) (mapping.Cach
 	return *prev, nil, errors.New("mapping down")
 }
 
-// TestNoCatalogueIsHeldWithoutQuickChecks: external mode runs no tick and a
-// scout without a feed has no feed pass, so neither holds a catalogue.
+// TestNoCatalogueIsHeldWithoutQuickChecks: external mode and a poll interval
+// that makes every pass a reconcile run no tick, and a scout without a feed has
+// no feed pass, so none of them holds a catalogue.
 func TestNoCatalogueIsHeldWithoutQuickChecks(t *testing.T) {
 	deps, _ := tickDeps(scoutTestLogger(), &fakeSeaDex{entries: seadexFrierenEntry()}, &fakeFeed{}, nil, 96)
 	deps.PollInterval = 0
@@ -163,6 +164,14 @@ func TestNoCatalogueIsHeldWithoutQuickChecks(t *testing.T) {
 	external.reconcile(t.Context())
 	if external.cat != nil {
 		t.Error("external mode holds a catalogue")
+	}
+	daily, _ := newTickScout(scoutTestLogger(), &fakeSeaDex{entries: seadexFrierenEntry()}, &fakeFeed{}, nil, 1)
+	if every := daily.reconcileEvery(); every != 1 {
+		t.Fatalf("reconcileEvery = %d, want 1 (every pass a reconcile)", every)
+	}
+	daily.reconcile(t.Context())
+	if daily.cat != nil {
+		t.Errorf("a scout that reconciles every pass (poll interval %v) holds a catalogue no tick reads", daily.pollInterval)
 	}
 	noFeed, _ := newTickScout(scoutTestLogger(), &fakeSeaDex{entries: seadexFrierenEntry()}, nil, nil, 96)
 	noFeed.reconcile(t.Context())

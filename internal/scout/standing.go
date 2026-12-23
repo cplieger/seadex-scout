@@ -114,7 +114,7 @@ func (s *Scout) restoreStanding(persisted []state.StandingCondition) {
 func (s *Scout) observes(key standingKey) bool {
 	switch key.cond {
 	case degradation.SeaDexUnreachable, degradation.SeaDexWindowOversize:
-		return key.arr == "" && s.pollInterval > 0
+		return key.arr == "" && s.reconcileEvery() > 1
 	case degradation.LibraryWalkShrunk:
 		return slices.Contains(s.library.EnabledArrs(), key.arr)
 	case degradation.SeaDexCatalogueFetchFailing, degradation.MappingRefreshRejected,

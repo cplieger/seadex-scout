@@ -59,6 +59,7 @@ func shrinkSeaDexEntries() []seadex.Entry {
 // comparison stays SILENT while an entire arr has vanished, which is the regression
 // these tests must be able to see.
 type twoArrShrinkFixture struct {
+	feed   FeedWriter
 	sonarr *fakeSonarr
 	radarr *fakeRadarr
 	store  *fakeStore
@@ -110,6 +111,7 @@ func (f *twoArrShrinkFixture) scout(logger *slog.Logger) *Scout {
 		Comparer:     compare.New(compare.Config{}),
 		Notifier:     notify.NewNotifier(logger, nil),
 		AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(scoutTestLogger()))),
+		Feed:         f.feed,
 	})
 }
 
@@ -204,6 +206,13 @@ func TestCycleOneArrEmptiedKeepsThatSidesFindings(t *testing.T) {
 	}
 	if got, ok := recorder.AttrValueExact("cycle degraded", "shrunk_arrs"); !ok || got != library.ArrRadarr {
 		t.Errorf("'cycle degraded' shrunk_arrs = %q (found=%t), want %q", got, ok, library.ArrRadarr)
+	}
+	// The change counts compare the merged library with the prior one: the
+	// fifth series is new and the carried films are not removals.
+	for key, want := range map[capture.AttrName]string{"added": "1", "removed": "0", "changed": "0"} {
+		if got, ok := recorder.AttrValueExact("cycle degraded", key); !ok || got != want {
+			t.Errorf("'cycle degraded' %s = %q (found=%t), want %q", key, got, ok, want)
+		}
 	}
 }
 
@@ -366,6 +375,28 @@ func TestCycleRecoveredSideResetsOnlyItsOwnStreak(t *testing.T) {
 	}
 	if got[library.ArrRadarr] != 2 {
 		t.Errorf("radarr streak = %d, want 2 (the still-shrunken side's evidence must survive the other's recovery)", got[library.ArrRadarr])
+	}
+}
+
+// TestCycleShrunkWalkFeedReadsTheMergedLibrary pins the feed's view of a
+// shrink-guarded pass: the feed reads the library the guard merged, so the
+// healthy side's fresh walk (a Sonarr rename here) reaches it in the same pass
+// while the suspect side's prior items (the emptied Radarr's film) still title
+// their entries.
+func TestCycleShrunkWalkFeedReadsTheMergedLibrary(t *testing.T) {
+	f := newTwoArrShrinkFixture()
+	f.seed(t, 2)
+	f.emptyRadarr()
+	const renamed = "Frieren: Beyond Journey's End"
+	f.sonarr.series[0].Title = renamed
+	feed := &judgedFeed{judge: entryTitles(frierenAniListID, 500)}
+	f.feed = feed
+
+	if healthy := f.scout(scoutTestLogger()).Cycle(t.Context()); !healthy {
+		t.Fatal("Cycle healthy=false, want true")
+	}
+	if want := []string{renamed + " | A Silent Voice"}; !slices.Equal(feed.verdicts, want) {
+		t.Errorf("feed titles per pass = %q, want %q (the fresh Sonarr side and the carried Radarr side)", feed.verdicts, want)
 	}
 }
 
