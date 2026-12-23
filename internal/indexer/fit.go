@@ -17,7 +17,7 @@ import (
 // A stored title approved under another version, or under none, is not served
 // until these checks approve it again (journalItem.TitlePolicy,
 // ownedRelease.TitlePolicy): bump it with any change to what they approve.
-const titlePolicyVersion = 9
+const titlePolicyVersion = 10
 
 // wantKind is the kind of placement a title seadex-scout writes is built for.
 type wantKind uint8
@@ -223,14 +223,21 @@ func (t *titleRead) plain() (lineRead, bool) {
 	return p, true
 }
 
-// readsSeason reports whether a line reads t as a whole season, plainly or
-// not: what Sonarr may take a release of one episode for.
+// seasonRefuted reports whether t reads as one whole season or several
+// (readsSeason) over files that prove they are no whole season (refutes,
+// payload.Episodes.RefutesSeason): the claim no harvested or searched title
+// may serve uncorrected.
+func (t *titleRead) seasonRefuted(refutes bool) bool { return refutes && t.readsSeason() }
+
+// readsSeason reports whether a line reads t as one whole season or several
+// (lineRead.multiSeason), plainly or not: what Sonarr may take a release of
+// one episode for.
 func (t *titleRead) readsSeason() bool {
 	if t.outcome != titleOK {
 		return false
 	}
 	for i := range t.lines {
-		if t.lines[i].read && t.lines[i].kind == placeSeason {
+		if l := &t.lines[i]; l.read && (l.kind == placeSeason || l.multiSeason) {
 			return true
 		}
 	}
@@ -602,14 +609,16 @@ func swapCandidate(t *seadex.Torrent, meta *EntryInfo) candidate {
 	return headedCandidate(show, w, t)
 }
 
-// searchResultTitle is the title a curated original is served under, ok
+// searchResultTitle is the title curated original res is served under, ok
 // false when the reply leaves it out. Radarr gets its tracker title, and so
 // does any request when it equals the agreed swap (the pass's own title).
 // Otherwise its read decides: unfinished, it is left out; with a season-0
 // placement the decision did not authorize (seasonZeroAuthorized, the run
-// placed), the agreed swap stands in, else it is left out; placing nothing
-// beside an agreed swap, the swap; else the tracker title.
-func (c *titleCheck) searchResultTitle(tracker, agreed string, placed specialRun, class requester) (string, bool) {
+// placed), or a whole season over files that prove they are no whole season
+// (refutesSeason), the agreed swap stands in, else it is left out; placing
+// nothing beside an agreed swap, the swap; else the tracker title.
+func (c *titleCheck) searchResultTitle(tracker string, res *searchResult, class requester) (string, bool) {
+	agreed, placed := res.agreed, res.placed
 	if class == requesterMovies || agreed != "" && tracker == agreed {
 		return tracker, true
 	}
@@ -617,7 +626,8 @@ func (c *titleCheck) searchResultTitle(tracker, agreed string, placed specialRun
 	switch {
 	case r.outcome != titleOK:
 		return "", false
-	case !r.seasonZeroAuthorized(wanted{kind: wantEpisodes, first: placed.first, last: placed.last}, placed.first > 0):
+	case !r.seasonZeroAuthorized(wanted{kind: wantEpisodes, first: placed.first, last: placed.last}, placed.first > 0),
+		r.seasonRefuted(res.refutesSeason):
 		return agreed, agreed != ""
 	case agreed != "" && r.placesNothing():
 		return agreed, true

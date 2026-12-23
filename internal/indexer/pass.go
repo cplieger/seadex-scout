@@ -281,6 +281,7 @@ func (m *ownershipMemo) plan(ev *passEvidence, infoFor EntryInfoFunc) (planned [
 			p := plannedOwner{t: t, owner: owner, info: info, r: ownedRelease{
 				Key: trackerKey(t.Tracker, t.URL), Hash: validInfoHash(t.InfoHash), TvdbID: info.TvdbID,
 				IsBest: t.IsBest, TitlePolicy: titlePolicyVersion, NonFilm: info.Kind != KindMovie,
+				RefutesSeason: payload.EpisodesOf(t.Files).RefutesSeason(),
 			}}
 			if p.r.Key == "" && p.r.Hash == "" {
 				continue

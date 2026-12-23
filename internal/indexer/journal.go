@@ -1129,6 +1129,9 @@ type holderWord struct {
 	// inexact: its files cannot tell one episode from several, or their
 	// numbering restarts (payload.Episodes.Inexact).
 	inexact bool
+	// refutesSeason: its files prove they are no whole season
+	// (payload.Episodes.RefutesSeason).
+	refutesSeason bool
 }
 
 // contradicts reports whether holder h vetoes an edit resting on b: its
@@ -1219,6 +1222,13 @@ func (c *packCensus) saw(g packEvidence) bool {
 	return slices.ContainsFunc(c.holders, func(h holderWord) bool { return h.files.Grade == g })
 }
 
+// refutesSeason reports whether a holder's files prove they are no whole
+// season (holderWord.refutesSeason), whatever the other holders say: Sonarr
+// may take a whole-season title over them for the season.
+func (c *packCensus) refutesSeason() bool {
+	return slices.ContainsFunc(c.holders, func(h holderWord) bool { return h.refutesSeason })
+}
+
 // titleAudit is applyTitles' title-vs-file-list cross-check, and the one place a
 // harvested title is edited: census holds the pass's evidence per journal key
 // (journalPass.census), check reads the titles, and report is the per-pass
@@ -1245,8 +1255,8 @@ func (a titleAudit) served(key, raw string) (string, bool) {
 // keeps its own title. With one payload, a plain reading no holder vetoes is
 // served as titleBasis.edit decides. disagreement reports; then raw as
 // written is withheld unless admits passes it (never an unfinished read),
-// and an uncorrected whole-season title over a census of one episode is
-// withheld: Sonarr may take the episode for the season.
+// and an uncorrected whole-season title over files that prove they are no
+// whole season is withheld (packCensus.refutesSeason).
 func (a titleAudit) judge(key, raw string, r *titleRead, c *packCensus) (string, bool) {
 	p, plain := r.plain()
 	title, corrected := raw, false
@@ -1259,7 +1269,7 @@ func (a titleAudit) judge(key, raw string, r *titleRead, c *packCensus) (string,
 		}
 	}
 	a.disagreement(key, r, &p, plain, c, corrected)
-	if !corrected && (!c.admits(r) || c.saw(packEvidenceSingle) && r.readsSeason()) {
+	if !corrected && (!c.admits(r) || r.seasonRefuted(c.refutesSeason())) {
 		return "", false
 	}
 	return title, true
@@ -1276,12 +1286,12 @@ func (c *packCensus) admits(r *titleRead) bool {
 }
 
 // disagreement reports how title reading r (p when plain) disagrees with the
-// holders' files: a whole-season reading over one episode, plain or not, since
-// Sonarr may take the episode as a season; or one plain episode over a pack. A
-// read that did not finish reports nothing.
+// holders' files: a whole-season reading, plain or not, over files that prove
+// they are no whole season (packCensus.refutesSeason); or one plain episode
+// over a pack. A read that did not finish reports nothing.
 func (a titleAudit) disagreement(key string, r *titleRead, p *lineRead, plain bool, c *packCensus, corrected bool) {
 	switch {
-	case c.saw(packEvidenceSingle) && r.readsSeason():
+	case r.seasonRefuted(c.refutesSeason()):
 		a.warn(key, true, false, corrected)
 	case plain && p.kind != placeSeason && p.first == p.last && c.saw(packEvidencePack):
 		a.warn(key, false, true, false)
@@ -1379,9 +1389,10 @@ func holderWordOf(ref curatedRef, infoFor EntryInfoFunc) holderWord {
 	t := ref.torrent
 	info := infoFor(ref.entry.AniListID)
 	season, oneSeason, named := packSeason(t.Files)
+	e := payload.EpisodesOf(t.Files)
 	h := holderWord{
 		season: info.Season, seasonKnown: info.SeasonKnown, twoSeasons: named && !oneSeason,
-		nonAired: info.NonAiredOrder, inexact: payload.EpisodesOf(t.Files).Inexact(),
+		nonAired: info.NonAiredOrder, inexact: e.Inexact(), refutesSeason: e.RefutesSeason(),
 	}
 	grade := packEvidenceOf(t)
 	if grade == packEvidenceUnknown {

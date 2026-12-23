@@ -59,6 +59,9 @@ type lineRead struct {
 	// No other reading is on season 0: an episode with no season number reads
 	// season 1, and an absolute number's season 0 is no season.
 	seasonZero bool
+	// multiSeason is a reading of several whole seasons, such as S01-S02
+	// (episode.Info.MultiSeason), which placementOf places as placeOther.
+	multiSeason bool
 }
 
 // titleOutcome is what a title read, or a check made of reads, came to.
@@ -168,6 +171,7 @@ func chosenFacts(c *episode.Reading) lineRead {
 	l.seriesStart, l.seriesEnd = c.Title.Span.Start, c.Title.Span.End
 	l.rewritten = c.Title.Span.Origin != episode.OriginGiven
 	l.kind, l.season, l.first, l.last = placementOf(&c.Info)
+	l.multiSeason = c.Info.FullSeason && c.Info.MultiSeason
 	l.marker = c.Info.Special || c.Info.PossibleSpecial || c.Info.SeasonExtra || len(c.Info.SpecialAbsolute) > 0
 	var numbered, rewritten bool
 	l.tokenStart, l.tokenEnd, numbered, rewritten = tokenOf(c.Captures)

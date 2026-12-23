@@ -157,30 +157,69 @@ func TestEpisodeCounts(t *testing.T) {
 	}
 }
 
-// TestNumberedAdmitsOnlyValidSpans: Numbered counts the owned episodes whose
-// token states a valid span, so an owned episode 0 or an over-long range
-// beside one numbered episode admits no pack and leaves the files Inexact,
-// while it still counts in Owned and Bound. A lone episode 0 is still one
-// episode.
+// TestNumberedAdmitsOnlyValidSpans: Numbered counts the owned identities
+// whose token states a valid span, so an owned episode 0 or an over-long
+// range beside one numbered episode admits no pack and leaves the files
+// Inexact, while it still counts in Owned and Bound. Such files refute a
+// whole season (RefutesSeason), as one episode, one range file or a lone
+// episode 0 does, unless a file owns no token (a shared folder's file, or one
+// with no number) or they number two.
 func TestNumberedAdmitsOnlyValidSpans(t *testing.T) {
 	for name, tc := range map[string]struct {
 		files                  []string
 		owned, numbered, bound int
-		inexact                bool
+		inexact, refutes       bool
 	}{
-		"episode zero beside episode one":   {[]string{"Show - S01E00.mkv", "Show - S01E01.mkv"}, 2, 1, 2, true},
-		"absolute zero beside absolute one": {[]string{"Show - 00 (1080p).mkv", "Show - 01 (1080p).mkv"}, 2, 1, 2, true},
-		"a range past the bound beside one": {[]string{"Show - S01E0001-E2001.mkv", "Show - S01E05.mkv"}, 2, 1, 2, true},
-		"a reversed range beside one":       {[]string{"Show - S01E09-E03.mkv", "Show - S01E05.mkv"}, 2, 1, 2, true},
-		"a lone episode zero":               {[]string{"Show - S01E00.mkv"}, 1, 0, 1, false},
-		"a season with its prologue":        {[]string{"Show - S01E00.mkv", "Show - S01E01.mkv", "Show - S01E02.mkv"}, 3, 2, 3, false},
-		"two numbered episodes":             {[]string{"Show - S01E01.mkv", "Show - S01E02.mkv"}, 2, 2, 2, false},
+		"episode zero beside episode one":        {[]string{"Show - S01E00.mkv", "Show - S01E01.mkv"}, 2, 1, 2, true, true},
+		"absolute zero beside absolute one":      {[]string{"Show - 00 (1080p).mkv", "Show - 01 (1080p).mkv"}, 2, 1, 2, true, true},
+		"a range past the bound beside one":      {[]string{"Show - S01E0001-E2001.mkv", "Show - S01E05.mkv"}, 2, 1, 2, true, true},
+		"a reversed range beside one":            {[]string{"Show - S01E09-E03.mkv", "Show - S01E05.mkv"}, 2, 1, 2, true, true},
+		"a lone episode zero":                    {[]string{"Show - S01E00.mkv"}, 1, 0, 1, false, true},
+		"one episode":                            {[]string{"Show - S01E05.mkv"}, 1, 1, 1, false, true},
+		"a season with its prologue":             {[]string{"Show - S01E00.mkv", "Show - S01E01.mkv", "Show - S01E02.mkv"}, 3, 2, 3, false, false},
+		"two numbered episodes":                  {[]string{"Show - S01E01.mkv", "Show - S01E02.mkv"}, 2, 2, 2, false, false},
+		"one episode beside a shared folder":     {[]string{"Show S01E07/A/video.mkv", "Show S01E07/B/video.mkv", "Show - S01E05.mkv"}, 1, 1, 3, true, false},
+		"one episode beside an unnumbered video": {[]string{"Show - S01E05.mkv", "Show Finale.mkv"}, 1, 1, 1, false, false},
+		"a range file beside episode zero":       {[]string{"Show - S01E01-E02.mkv", "Show - S01E00.mkv"}, 2, 1, 2, true, true},
+		"no token":                               {[]string{"Show.mkv"}, 0, 0, 0, false, false},
+		"one number under two names":             {[]string{"Disc 1/Show - 05.mkv", "Disc 2/Show - 05.mkv"}, 1, 1, 2, true, false},
+		"no video":                               {[]string{"Show.nfo"}, 0, 0, 0, false, false},
 	} {
-		e := EpisodesOf(filesNamed(tc.files...))
-		if e.Owned() != tc.owned || e.Numbered() != tc.numbered || e.Bound() != tc.bound || e.Inexact() != tc.inexact {
-			t.Errorf("%s: Owned %d, Numbered %d, Bound %d, Inexact %v, want %d, %d, %d, %v",
-				name, e.Owned(), e.Numbered(), e.Bound(), e.Inexact(), tc.owned, tc.numbered, tc.bound, tc.inexact)
-		}
+		t.Run(name, func(t *testing.T) {
+			e := EpisodesOf(filesNamed(tc.files...))
+			if e.Owned() != tc.owned || e.Numbered() != tc.numbered || e.Bound() != tc.bound || e.Inexact() != tc.inexact || e.RefutesSeason() != tc.refutes {
+				t.Errorf("Owned %d, Numbered %d, Bound %d, Inexact %v, RefutesSeason %v, want %d, %d, %d, %v, %v",
+					e.Owned(), e.Numbered(), e.Bound(), e.Inexact(), e.RefutesSeason(), tc.owned, tc.numbered, tc.bound, tc.inexact, tc.refutes)
+			}
+		})
+	}
+}
+
+// TestSeasonUnprovenReadsTheTokenTheSeasonComesFrom: a season stated by an
+// SxxE00 token, the file's own or a folder's above a file with none, is
+// unproven; one a token stating a valid span gives is not, and a file whose
+// path states no season has nothing to prove.
+func TestSeasonUnprovenReadsTheTokenTheSeasonComesFrom(t *testing.T) {
+	for name, tc := range map[string]struct {
+		files    []string
+		unproven []bool
+	}{
+		"an owned episode 0":           {[]string{"Show - S02E00.mkv", "Show - S02E01.mkv"}, []bool{true, false}},
+		"an episode 0 folder":          {[]string{"Show S02E00/Part A.mkv", "Show S02E00/Part B.mkv"}, []bool{true, true}},
+		"an episode folder":            {[]string{"Show S02E05/Part A.mkv", "Show S02E05/Part B.mkv"}, []bool{false, false}},
+		"an absolute number in a pack": {[]string{"Show S02E13-E24/Show - 13.mkv", "Show S02E13-E24/Show - 14.mkv"}, []bool{false, false}},
+		"no season":                    {[]string{"Show - 05.mkv"}, []bool{false}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			files := EpisodesOf(filesNamed(tc.files...)).Files()
+			got := make([]bool, 0, len(files))
+			for i := range files {
+				got = append(got, files[i].SeasonUnproven())
+			}
+			if !slices.Equal(got, tc.unproven) {
+				t.Errorf("SeasonUnproven = %v, want %v", got, tc.unproven)
+			}
+		})
 	}
 }
 

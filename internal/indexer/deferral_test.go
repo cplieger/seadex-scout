@@ -946,7 +946,7 @@ func TestTheReadersUpFrontRefusalsCostNoCall(t *testing.T) {
 	t.Run("a tracker title", func(t *testing.T) {
 		for name, tracker := range map[string]string{"too long": "Show " + long, "not UTF-8": "Show \xff"} {
 			c := newTitleCheck(t.Context(), noTime)
-			if got, ok := c.searchResultTitle(tracker, "Show S01E01 1080p [G]", specialRun{}, requesterTV); ok || c.reads+c.skipped != 0 {
+			if got, ok := c.searchResultTitle(tracker, &searchResult{agreed: "Show S01E01 1080p [G]"}, requesterTV); ok || c.reads+c.skipped != 0 {
 				t.Errorf("%s: searchResultTitle = (%.40q, %v) after %d reads asked, want the original left out after none", name, got, ok, c.reads+c.skipped)
 			}
 		}

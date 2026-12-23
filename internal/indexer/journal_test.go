@@ -3479,7 +3479,7 @@ func TestALiveRenderUnderANonAiredOrderPlacesNothing(t *testing.T) {
 	// A tracker title that places nothing, the one a search swaps.
 	const tracker = "Show [G]"
 	searched := func(swap string) string {
-		title, _ := c.searchResultTitle(tracker, swap, specialRun{}, requesterTV)
+		title, _ := c.searchResultTitle(tracker, &searchResult{agreed: swap}, requesterTV)
 		return title
 	}
 	if swap := swapCandidate(&tor, &aired).title; swap == "" || searched(swap) != swap {

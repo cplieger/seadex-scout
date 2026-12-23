@@ -139,8 +139,8 @@ func TestTitleAuditDisputeWithholdsTheSeasonTitle(t *testing.T) {
 		census packCensus
 	}{
 		{"a holder resolved to another season", factsCensus(e5, 1)},
-		{"holders naming different episodes", packCensus{holders: []holderWord{{files: e5}, {files: e6}}}},
-		{"an identity known by two hashes", packCensus{holders: []holderWord{{files: e5}}, hashes: 2}},
+		{"holders naming different episodes", packCensus{holders: []holderWord{{files: e5, refutesSeason: true}, {files: e6, refutesSeason: true}}}},
+		{"an identity known by two hashes", packCensus{holders: []holderWord{{files: e5, refutesSeason: true}}, hashes: 2}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -204,6 +204,28 @@ func TestTitleAuditWarnsOnAWholeSeasonReadingThatIsNotPlain(t *testing.T) {
 	}
 	if got, judged := audit.served("k", raw); got != "" || judged {
 		t.Errorf("served = %q (judged %v), want nothing served", got, judged)
+	}
+	if len(reports) != 1 || !reports[0] {
+		t.Errorf("reports = %v, want one uncorrected whole-season report", reports)
+	}
+}
+
+// TestTitleAuditKeepsTheBuiltTitleOverSeveralSeasonsOfOneEpisode: a harvested
+// title naming several whole seasons over files that prove they are no whole
+// season is not served and is reported once, uncorrected, so the item keeps
+// the title this app built.
+func TestTitleAuditKeepsTheBuiltTitleOverSeveralSeasonsOfOneEpisode(t *testing.T) {
+	const built, raw = "Show S01E02 1080p [Grp]", "Show S01-S02 1080p [Grp]"
+	var reports []bool
+	audit := titleAudit{
+		census: map[string]packCensus{"k": factsCensus(fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 2, Last: 2}, Spanned: true})},
+		check:  testCheck(t),
+		report: func(_ string, titlePack, _, corrected bool) { reports = append(reports, titlePack && !corrected) },
+	}
+	items := []journalItem{{Key: "k", Title: built, TitlePolicy: titlePolicyVersion}}
+	applyTitles(items, map[string]string{"k": raw}, audit)
+	if items[0].Title != built {
+		t.Errorf("served title = %q, want the built %q kept over %q", items[0].Title, built, raw)
 	}
 	if len(reports) != 1 || !reports[0] {
 		t.Errorf("reports = %v, want one uncorrected whole-season report", reports)

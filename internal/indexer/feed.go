@@ -243,8 +243,8 @@ func packSeasonNumber(t *seadex.Torrent, meta *EntryInfo) (int, bool) {
 // holding its absolute number names another, which places nothing; else that
 // range. A file placed by none, or two real seasons, give no season. Files
 // that only abstain give S00 when one owns an S00 token, as in packSeason. A
-// real season only a token stating no episode names (S02E00) places nothing
-// and refuses any other.
+// real season only tokens stating no episode name, on a file or on a folder
+// (payload.FileEpisode.SeasonUnproven), places nothing and refuses any other.
 func packFilesSeason(files []seadex.File, ranges []SeasonRange) (season int, ok bool) {
 	ownsS00 := false
 	unproven := 0
@@ -257,7 +257,7 @@ func packFilesSeason(files []seadex.File, ranges []SeasonRange) (season int, ok 
 			return 0, false
 		case s == 0:
 			ownsS00 = ownsS00 || f.Seasoned
-		case f.Owned && !f.SpanOK:
+		case f.SeasonUnproven():
 			if unproven != 0 && s != unproven {
 				return 0, false
 			}
@@ -651,8 +651,7 @@ func packEvidenceOf(t *seadex.Torrent) packEvidence {
 
 // ownedPack reports whether t's files number two or more episodes and their
 // numbering never restarts (payload.Episodes.Numbered): only then may a
-// pack's label or a run of episodes rest on its files, where isPack only
-// refuses.
+// pack's label rest on its files, where isPack only refuses.
 func ownedPack(t *seadex.Torrent) bool {
 	e := payload.EpisodesOf(t.Files)
 	return e.Numbered() > 1 && !e.Restarts()

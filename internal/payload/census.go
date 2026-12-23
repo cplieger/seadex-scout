@@ -112,7 +112,8 @@ type FileEpisode struct {
 	// the season of the deepest SxxExx token on a folder above its token, when
 	// Contexted: for an owned absolute number only when that token's episodes
 	// hold the number (a cour-local number); anywhere in its path when it owns
-	// no token.
+	// no token. ContextSpanOK is whether the token Context is read from states
+	// a valid span, which an S02E00 folder does not.
 	Season, Context int
 	// Owned: the file has a token of its own, in its base name or on a folder
 	// no other census file sits under. Shared: it has none, but a folder it
@@ -120,8 +121,8 @@ type FileEpisode struct {
 	Owned, Shared bool
 	// Absolute: the owned token is an absolute "- NN" number, not SxxExx.
 	// InName: it sits in the base name.
-	Absolute, InName            bool
-	SpanOK, Seasoned, Contexted bool
+	Absolute, InName                           bool
+	SpanOK, Seasoned, Contexted, ContextSpanOK bool
 }
 
 // Stated is the season f's path states: its owned season, else its context.
@@ -130,6 +131,16 @@ func (f *FileEpisode) Stated() (int, bool) {
 		return f.Season, true
 	}
 	return f.Context, f.Contexted
+}
+
+// SeasonUnproven reports whether the season Stated gives rests on a token
+// that states no episode, such as an S02E00 file or folder: that season may
+// refuse another, never place one.
+func (f *FileEpisode) SeasonUnproven() bool {
+	if f.Seasoned {
+		return !f.SpanOK
+	}
+	return f.Contexted && !f.ContextSpanOK
 }
 
 // EpisodesOf reads the census population of files (censusOf) once. A file's
@@ -226,6 +237,7 @@ func readFile(name string, under map[string]int) FileEpisode {
 	if l == nil {
 		f.Shared = HasEpisodeEvidence(full)
 		f.Context, f.Contexted = lastSeason(full)
+		_, f.ContextSpanOK = lastSpan(full)
 		return f
 	}
 	at, end := start+l[2], start+l[3]
@@ -239,7 +251,7 @@ func readFile(name string, under map[string]int) FileEpisode {
 	if sxx {
 		f.Season, f.Seasoned = lastSeason(token)
 	} else if folder, ok := lastSpan(full[:component]); ok && f.SpanOK && folder.First <= f.Span.First && f.Span.First <= folder.Last {
-		f.Context, f.Contexted = folder.Season, true
+		f.Context, f.Contexted, f.ContextSpanOK = folder.Season, true, true
 	}
 	return f
 }
@@ -302,15 +314,15 @@ func lastSpan(s string) (EpisodeSpan, bool) {
 // Files is each census file's reading, in census order.
 func (e Episodes) Files() []FileEpisode { return e.files }
 
-// Owned is the number of distinct episodes the files own, whether or not
-// their tokens state a valid span: beside Bound, it tells whether the owned
-// episodes account for every episode the files can hold.
+// Owned is the number of distinct identities the files own, one per owned
+// token whether or not it states a valid span, so a range such as
+// S01E01-E12 is one: beside Bound, it tells whether the owned identities
+// account for everything the files can hold.
 func (e Episodes) Owned() int { return len(e.ids) }
 
-// Numbered is the number of distinct owned episodes whose token states a
-// valid span: the count that may admit a pack's label or a run of episodes.
-// An owned token that states none, such as episode 0, counts in Owned and
-// Bound only.
+// Numbered is the number of owned identities whose token states a valid
+// span: the count that may admit a pack's label. An owned token that states
+// none, such as episode 0, counts in Owned and Bound only.
 func (e Episodes) Numbered() int {
 	n := 0
 	for i := range e.ids {
@@ -321,8 +333,8 @@ func (e Episodes) Numbered() int {
 	return n
 }
 
-// Bound is the most episodes the files can hold, the count that refuses:
-// Owned, plus one for each further name an episode is owned under, plus one
+// Bound is the most identities the files can hold, the count that refuses:
+// Owned, plus one for each further name an identity is owned under, plus one
 // for each Shared file. A file with no token anywhere counts in neither.
 func (e Episodes) Bound() int { return e.bound }
 
@@ -358,10 +370,23 @@ func (e Episodes) Spans() ([]EpisodeSpan, bool) {
 	return spans, true
 }
 
-// Inexact reports whether the numbering restarts, or the files number at
-// most one episode (Numbered) while they can hold several (Bound).
+// Inexact reports whether the numbering restarts (Restarts), or at most one
+// owned identity is numbered (Numbered) while the files can hold two or more
+// (Bound).
 func (e Episodes) Inexact() bool {
 	return e.restarts || e.Numbered() <= 1 && e.bound > 1
+}
+
+// RefutesSeason reports whether the files prove they are no whole season:
+// every census file owns its token, none under a second name (Bound is
+// Owned), and at most one of those tokens states a valid span (Numbered), as
+// one episode, one S01E01-E02 file, or one episode beside an episode 0. A
+// file with no token could be another episode, so it proves nothing.
+func (e Episodes) RefutesSeason() bool {
+	if len(e.ids) == 0 || e.bound != len(e.ids) || e.Numbered() > 1 {
+		return false
+	}
+	return !slices.ContainsFunc(e.files, func(f FileEpisode) bool { return !f.Owned })
 }
 
 // TotalSize sums the byte lengths of a torrent's files, every file counted
