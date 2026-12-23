@@ -157,14 +157,42 @@ func TestEpisodeCounts(t *testing.T) {
 	}
 }
 
-// TestEpisodeCountsKeepTheirOrder: Owned never exceeds Bound, a file that owns
-// a token keeps it wherever the census puts other files, and moving a file's
-// token between its base name and a folder it has to itself keeps its
-// episode: the counts are the same. Shared, nested and numbered folders, one
-// base name in several of them and a path spelled two ways are drawn.
+// TestNumberedAdmitsOnlyValidSpans: Numbered counts the owned episodes whose
+// token states a valid span, so an owned episode 0 or an over-long range
+// beside one numbered episode admits no pack and leaves the files Inexact,
+// while it still counts in Owned and Bound. A lone episode 0 is still one
+// episode.
+func TestNumberedAdmitsOnlyValidSpans(t *testing.T) {
+	for name, tc := range map[string]struct {
+		files                  []string
+		owned, numbered, bound int
+		inexact                bool
+	}{
+		"episode zero beside episode one":   {[]string{"Show - S01E00.mkv", "Show - S01E01.mkv"}, 2, 1, 2, true},
+		"absolute zero beside absolute one": {[]string{"Show - 00 (1080p).mkv", "Show - 01 (1080p).mkv"}, 2, 1, 2, true},
+		"a range past the bound beside one": {[]string{"Show - S01E0001-E2001.mkv", "Show - S01E05.mkv"}, 2, 1, 2, true},
+		"a reversed range beside one":       {[]string{"Show - S01E09-E03.mkv", "Show - S01E05.mkv"}, 2, 1, 2, true},
+		"a lone episode zero":               {[]string{"Show - S01E00.mkv"}, 1, 0, 1, false},
+		"a season with its prologue":        {[]string{"Show - S01E00.mkv", "Show - S01E01.mkv", "Show - S01E02.mkv"}, 3, 2, 3, false},
+		"two numbered episodes":             {[]string{"Show - S01E01.mkv", "Show - S01E02.mkv"}, 2, 2, 2, false},
+	} {
+		e := EpisodesOf(filesNamed(tc.files...))
+		if e.Owned() != tc.owned || e.Numbered() != tc.numbered || e.Bound() != tc.bound || e.Inexact() != tc.inexact {
+			t.Errorf("%s: Owned %d, Numbered %d, Bound %d, Inexact %v, want %d, %d, %d, %v",
+				name, e.Owned(), e.Numbered(), e.Bound(), e.Inexact(), tc.owned, tc.numbered, tc.bound, tc.inexact)
+		}
+	}
+}
+
+// TestEpisodeCountsKeepTheirOrder: Numbered never exceeds Owned, nor Owned
+// Bound, a file that owns a token keeps it wherever the census puts other
+// files, and moving a file's token between its base name and a folder it has
+// to itself keeps its episode: the counts are the same, also when the run
+// starts at episode 0. Shared, nested and numbered folders, one base name in
+// several of them, an episode 0 and a path spelled two ways are drawn.
 func TestEpisodeCountsKeepTheirOrder(t *testing.T) {
 	dir := rapid.SampledFrom([]string{"Show S01E01-E12", "Show - 01 (1080p)", "Show - 02", "S01E03", "Disc 1", "Extras", "Show S00E01-E02 [G]"})
-	base := rapid.SampledFrom([]string{"video.mkv", "01.mkv", "Show - 03 (1080p).mkv", "Show S01E04v2.mkv", "Making Of.mkv", "Show_-_05_.mkv"})
+	base := rapid.SampledFrom([]string{"video.mkv", "01.mkv", "Show - 03 (1080p).mkv", "Show S01E04v2.mkv", "Making Of.mkv", "Show_-_05_.mkv", "Show S01E00.mkv"})
 	rapid.Check(t, func(t *rapid.T) {
 		n := rapid.IntRange(1, 6).Draw(t, "files")
 		files := make([]seadex.File, 0, n)
@@ -177,8 +205,8 @@ func TestEpisodeCountsKeepTheirOrder(t *testing.T) {
 			files = append(files, seadex.File{Name: name})
 		}
 		e := EpisodesOf(files)
-		if e.Owned() > e.Bound() {
-			t.Fatalf("Owned = %d > Bound = %d over %v", e.Owned(), e.Bound(), files)
+		if e.Numbered() > e.Owned() || e.Owned() > e.Bound() {
+			t.Fatalf("Numbered = %d, Owned = %d, Bound = %d over %v, want them in that order", e.Numbered(), e.Owned(), e.Bound(), files)
 		}
 		for i, f := range e.Files() {
 			if f.Owned == f.Shared && f.Owned {
@@ -188,19 +216,21 @@ func TestEpisodeCountsKeepTheirOrder(t *testing.T) {
 	})
 	rapid.Check(t, func(t *rapid.T) {
 		n := rapid.IntRange(1, 5).Draw(t, "episodes")
+		first := rapid.IntRange(0, 1).Draw(t, "first")
 		inName := make([]seadex.File, 0, n)
 		inFolder := make([]seadex.File, 0, n)
 		for i := range n {
-			token := fmt.Sprintf("Show - %02d (1080p)", i+1)
+			token := fmt.Sprintf("Show - %02d (1080p)", first+i)
 			if rapid.Bool().Draw(t, fmt.Sprintf("sxx%d", i)) {
-				token = fmt.Sprintf("Show S01E%02d (1080p)", i+1)
+				token = fmt.Sprintf("Show S01E%02d (1080p)", first+i)
 			}
 			inName = append(inName, seadex.File{Name: "Batch [G]/" + token + ".mkv"})
 			inFolder = append(inFolder, seadex.File{Name: "Batch [G]/" + token + "/video.mkv"})
 		}
 		a, b := EpisodesOf(inName), EpisodesOf(inFolder)
-		if a.Owned() != b.Owned() || a.Bound() != b.Bound() || a.Restarts() != b.Restarts() {
-			t.Fatalf("base names %d/%d/%v, folders %d/%d/%v, want equal over %v", a.Owned(), a.Bound(), a.Restarts(), b.Owned(), b.Bound(), b.Restarts(), inName)
+		if a.Owned() != b.Owned() || a.Numbered() != b.Numbered() || a.Bound() != b.Bound() || a.Restarts() != b.Restarts() {
+			t.Fatalf("base names %d/%d/%d/%v, folders %d/%d/%d/%v, want equal over %v",
+				a.Owned(), a.Numbered(), a.Bound(), a.Restarts(), b.Owned(), b.Numbered(), b.Bound(), b.Restarts(), inName)
 		}
 	})
 }

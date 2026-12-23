@@ -302,9 +302,24 @@ func lastSpan(s string) (EpisodeSpan, bool) {
 // Files is each census file's reading, in census order.
 func (e Episodes) Files() []FileEpisode { return e.files }
 
-// Owned is the number of distinct episodes the files own: the count that may
-// admit a pack's label or a run of episodes.
+// Owned is the number of distinct episodes the files own, whether or not
+// their tokens state a valid span: beside Bound, it tells whether the owned
+// episodes account for every episode the files can hold.
 func (e Episodes) Owned() int { return len(e.ids) }
+
+// Numbered is the number of distinct owned episodes whose token states a
+// valid span: the count that may admit a pack's label or a run of episodes.
+// An owned token that states none, such as episode 0, counts in Owned and
+// Bound only.
+func (e Episodes) Numbered() int {
+	n := 0
+	for i := range e.ids {
+		if e.ids[i].ok {
+			n++
+		}
+	}
+	return n
+}
 
 // Bound is the most episodes the files can hold, the count that refuses:
 // Owned, plus one for each further name an episode is owned under, plus one
@@ -343,11 +358,10 @@ func (e Episodes) Spans() ([]EpisodeSpan, bool) {
 	return spans, true
 }
 
-// Inexact reports whether the files can hold a different number of episodes
-// than they own and that difference decides one from several, or their
-// numbering restarts: then no count of them may support an edit or a claim.
+// Inexact reports whether the numbering restarts, or the files number at
+// most one episode (Numbered) while they can hold several (Bound).
 func (e Episodes) Inexact() bool {
-	return e.restarts || len(e.ids) <= 1 && e.bound > 1
+	return e.restarts || e.Numbered() <= 1 && e.bound > 1
 }
 
 // TotalSize sums the byte lengths of a torrent's files, every file counted
