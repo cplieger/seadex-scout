@@ -11,11 +11,13 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
@@ -699,22 +701,30 @@ func TestServeSpecialAnswerSurvivesTheItemCap(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			ix := twinIndexer(t, tc.entries, info, func(w http.ResponseWriter, r *http.Request) {
+			log, recorder := capture.New()
+			ix := loggedTwinIndexer(t, tc.entries, info, func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/rss+xml")
 				tail := ""
 				if tc.tail != nil {
 					tail = tc.tail("http://" + r.Host)
 				}
 				_, _ = io.WriteString(w, cappedUpstreamFeed("http://"+r.Host, tc.unrelated, tail))
-			}, Config{NyaaTorznabURL: "set"})
+			}, Config{NyaaTorznabURL: "set"}, log)
 			rec := httptest.NewRecorder()
 			ix.serve(rec, httptest.NewRequest(http.MethodGet, tc.target, nil))
 			items, err := parseTorznab(rec.Body.Bytes())
 			if err != nil {
 				t.Fatalf("parseTorznab(%s): %v", tc.target, err)
 			}
-			if len(items) != maxItems {
-				t.Errorf("serve(%s) returned %d items, want the cap %d", tc.target, len(items), maxItems)
+			// The cap trims the candidates before their titles are read, and the
+			// title reader's own deadline can cut a read, which withholds its item.
+			cut, ok := recorder.AttrValueExact("indexer request", "title_reads_interrupted")
+			interrupted, convErr := strconv.Atoi(cut)
+			if !ok || convErr != nil {
+				t.Fatalf("request line title_reads_interrupted = %q (found=%t), want a count", cut, ok)
+			}
+			if len(items) != maxItems-interrupted {
+				t.Errorf("serve(%s) returned %d items with %d reads cut, want the cap %d less the cut reads", tc.target, len(items), interrupted, maxItems)
 			}
 			// The tracker copy carries 42 seeders; a catalogue twin carries none.
 			i := slices.IndexFunc(items, func(it item) bool { return it.Title == twinFilmTitle && (tc.tail == nil || it.Seeders == 42) })
