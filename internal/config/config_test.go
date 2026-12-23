@@ -1,15 +1,18 @@
 package config
 
 import (
+	"errors"
 	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/filesafe"
 	"github.com/cplieger/go/slogx"
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/tagfilter"
@@ -234,10 +237,6 @@ func TestLoadErrors(t *testing.T) {
 	if err := os.WriteFile(invalid, []byte("sonarr: {enabled: true\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	oversized := filepath.Join(dir, "oversized.yaml")
-	if err := os.WriteFile(oversized, make([]byte, maxConfigBytes+1), 0o644); err != nil {
-		t.Fatal(err)
-	}
 
 	tests := []struct {
 		name string
@@ -245,7 +244,6 @@ func TestLoadErrors(t *testing.T) {
 	}{
 		{"missing file", filepath.Join(dir, "does-not-exist.yaml")},
 		{"invalid yaml", invalid},
-		{"oversized file", oversized},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -253,6 +251,71 @@ func TestLoadErrors(t *testing.T) {
 				t.Errorf("Load(%s) = nil error, want error", tt.name)
 			}
 		})
+	}
+}
+
+// TestLoadRefusesWhatIsNotAConfigFile pins readConfigFile's refusals, and that a
+// symlink inside the config directory still loads.
+func TestLoadRefusesWhatIsNotAConfigFile(t *testing.T) {
+	base := t.TempDir()
+	dir, other := filepath.Join(base, "config"), filepath.Join(base, "other")
+	for _, d := range []string{dir, other} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	valid := []byte("sonarr:\n  enabled: true\n  url: http://sonarr:8989\n  api_key: sk-linked\n")
+	for _, p := range []string{filepath.Join(dir, "real.yaml"), filepath.Join(other, "elsewhere.yaml")} {
+		if err := os.WriteFile(p, valid, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("real.yaml", filepath.Join(dir, "inside.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../other/elsewhere.yaml", filepath.Join(dir, "outside.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "dir.yaml"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "oversized.yaml"), make([]byte, maxConfigBytes+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if c, err := Load(filepath.Join(dir, "inside.yaml")); err != nil || c.SonarrAPIKey != "sk-linked" {
+		t.Errorf("Load(a symlink inside the directory) = key %q, %v; want the linked file's sk-linked", c.SonarrAPIKey, err)
+	}
+	for name, tc := range map[string]struct {
+		file string
+		want error // nil: any error
+	}{
+		"a symlink out of the directory": {file: "outside.yaml"},
+		"a directory":                    {file: "dir.yaml", want: filesafe.ErrNotRegular},
+		"an oversized file":              {file: "oversized.yaml", want: filesafe.ErrFileTooLarge},
+	} {
+		if _, err := Load(filepath.Join(dir, tc.file)); err == nil || tc.want != nil && !errors.Is(err, tc.want) {
+			t.Errorf("Load(%s) = %v, want an error matching %v", name, err, tc.want)
+		}
+	}
+
+	// A plain open would wait for a writer; the guard only fires if it does.
+	fifo := filepath.Join(dir, "fifo.yaml")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := Load(fifo)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, filesafe.ErrNotRegular) {
+			t.Errorf("Load(a FIFO with no writer) = %v, want %v", err, filesafe.ErrNotRegular)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("Load(a FIFO with no writer) did not return within 30s, want a refusal")
 	}
 }
 
