@@ -139,7 +139,9 @@ func buildCore(ctx context.Context, cfg *config.Config, readOnlyState bool) (sco
 // runnable scout plus a cleanup func that releases the HTTP and arr clients.
 // server is the Torznab feed server running in this process, or nil when none does
 // (the `poll` subcommand); a completed cycle hands its snapshot straight to it.
-func buildScout(ctx context.Context, cfg *config.Config, server *indexer.Indexer) (built, error) {
+// retryWalks is scout.Deps.RetryWalks: true for the daemon's own loop, false
+// for `poll`, whose scheduler is outside the process.
+func buildScout(ctx context.Context, cfg *config.Config, server *indexer.Indexer, retryWalks bool) (built, error) {
 	c, err := buildCore(ctx, cfg, false)
 	if err != nil {
 		return built{}, err
@@ -168,6 +170,7 @@ func buildScout(ctx context.Context, cfg *config.Config, server *indexer.Indexer
 		},
 		Feed:         feed,
 		PollInterval: cfg.PollInterval,
+		RetryWalks:   retryWalks,
 	})
 
 	cleanup := func() {

@@ -323,7 +323,7 @@ func runPoll(cfg *config.Config) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	b, err := buildScout(ctx, cfg, nil)
+	b, err := buildScout(ctx, cfg, nil, false)
 	if err != nil {
 		if ctx.Err() != nil {
 			// Shutdown cancelled startup: wrap the cancellation cause so main
@@ -390,7 +390,7 @@ func run(cfg *config.Config) error {
 	// It starts only when a Prowlarr Torznab URL is configured.
 	bi := buildIndexer(cfg)
 
-	b, err := buildScout(ctx, cfg, bi.indexer)
+	b, err := buildScout(ctx, cfg, bi.indexer, true)
 	if err != nil {
 		bi.cleanup()
 		return err

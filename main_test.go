@@ -964,7 +964,7 @@ func TestWriteStarterConfigError(t *testing.T) {
 // propagates as a build error instead of being swallowed.
 func TestBuildScout(t *testing.T) {
 	t.Run("disabled arrs build hermetically", func(t *testing.T) {
-		b, err := buildScout(t.Context(), &config.Config{}, nil)
+		b, err := buildScout(t.Context(), &config.Config{}, nil, false)
 		if err != nil {
 			t.Fatalf("buildScout(zero config) = %v, want nil", err)
 		}
@@ -985,7 +985,7 @@ func TestBuildScout(t *testing.T) {
 	})
 	t.Run("invalid sonarr URL propagates", func(t *testing.T) {
 		cfg := &config.Config{SonarrURL: "not-a-url", SonarrAPIKey: "k"}
-		if _, err := buildScout(t.Context(), cfg, nil); err == nil {
+		if _, err := buildScout(t.Context(), cfg, nil, false); err == nil {
 			t.Fatal("buildScout(invalid sonarr URL) = nil, want error")
 		}
 		if _, err := buildReporter(t.Context(), cfg); err == nil {

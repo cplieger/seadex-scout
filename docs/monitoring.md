@@ -35,6 +35,12 @@ The image's Docker `HEALTHCHECK` runs the `seadex-scout health` subcommand. It r
 
 A failed library read marks the container unhealthy, because a restart or a config fix can recover it. A SeaDex, mapping or AniList outage keeps the container healthy, because a restart cannot fix an outage somewhere else, and the existing findings stay in place.
 
+A library read can fail on a cause that clears by itself, for example Sonarr or Radarr refusing connections while it starts, a request that timed out, a 503 answer, or Sonarr answering as another version after an upgrade. After such a failed read, the full check reads that app again after 15 seconds, then after 30 seconds, 1 minute, 2 minutes and 4 minutes. Sonarr and Radarr share these waits, so they add up to 7 minutes 45 seconds at most, plus the time the reads take.
+
+Each time the full check schedules another try, it logs `library walk failed; retrying` at `warn`, with the `arr` that failed and `retry_in`. The container keeps its health while the tries run. If the last try fails too, the full check ends and marks the container unhealthy. A read refused for another reason, such as a wrong `api_key`, marks it unhealthy at once.
+
+If only a few episode-file reads fail, the read does not fail and is not tried again. The pass keeps those series as they were, as the `partial-walk` reason describes. A pass that the `poll` subcommand runs reads the library once, because the scheduler that runs it decides when the next pass runs. The same holds with `poll_interval: off`.
+
 The container also turns unhealthy when no pass finishes within three poll intervals, and never sooner than 3 hours. The log then says `no cycle has completed within the health lease; marking unhealthy`. With `poll_interval: off` this check is off, because an outside scheduler runs the passes.
 
 ## Dashboard
@@ -176,7 +182,9 @@ Every other message and attribute seadex-scout logs is diagnostic. It may be rew
 
 #### `SeadexScoutCycleError`
 
-This rule covers every `ERROR` line without a `condition` attribute. The usual cause is a failed read of the Sonarr or Radarr library, logged as `library walk failed`. Findings stop updating, and the container is marked unhealthy until a read works again. A read also fails when Sonarr answers as another version partway through it, after an upgrade (a minor one included) or with the url pointed at another Sonarr; its `error` names both versions, and the next pass reads the library again. A single transient Sonarr error during a read, such as a 503, is retried and does not fail it. Check the arr `url` and `api_key`, that the arr is running, and that the `/config` volume is writable.
+This rule covers every `ERROR` line without a `condition` attribute. The usual cause is a failed read of the Sonarr or Radarr library, logged as `library walk failed`. Findings stop updating, and the container is marked unhealthy until a read works again. Check the arr `url` and `api_key`, that the arr is running, and that the `/config` volume is writable.
+
+A single transient Sonarr error during a read, such as a 503, is retried and does not fail it. A read that keeps failing on a cause that can clear by itself is tried again before the error, with the waits [Health](#health) describes. A read also fails when Sonarr answers as another version partway through it, after an upgrade (a minor one included) or with the url pointed at another Sonarr. Its `error` names both versions, and such a read is tried again the same way.
 
 The other causes are also fixed on your side. The Torznab feed may have failed to start or crashed, for example because port `9118` is in use. Prowlarr may have rejected `indexer.prowlarr_api_key` or a Torznab URL. `state.json`, `overrides.json` or the health marker in `/tmp` may not be readable or writable.
 
