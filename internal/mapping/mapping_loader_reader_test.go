@@ -161,22 +161,25 @@ func TestLoader_refreshCache_noCacheRefusalNamesItsGuard(t *testing.T) {
 	}
 }
 
-// TestRadarrRouteIsTheOneFilmEveryEpisodeIs pins the Radarr route on mapread's
-// film routes: the TMDB movies of the entry's one film, and none when an
-// episode states no film or the episodes are two films.
-func TestRadarrRouteIsTheOneFilmEveryEpisodeIs(t *testing.T) {
+// TestRadarrRouteIsTheOneFilmTheEntryIs pins the Radarr route on mapread's
+// film routes: the TMDB movies of the entry's one film, and none when the
+// episodes are two films or, outside a MOVIE, when one states no film.
+func TestRadarrRouteIsTheOneFilmTheEntryIs(t *testing.T) {
 	film := func(ids ...int) mapread.FilmRoute { return mapread.FilmRoute{TMDBMovies: ids} }
 	for name, tc := range map[string]struct {
+		typ    string
 		routes mapread.Routes
 		want   []int
 	}{
-		"one film":                             {mapread.Routes{Films: []mapread.FilmRoute{film(42)}}, []int{42}},
-		"one film under two TMDB ids":          {mapread.Routes{Films: []mapread.FilmRoute{film(42, 43)}}, []int{42, 43}},
-		"one film and an episode stating none": {mapread.Routes{Films: []mapread.FilmRoute{film(42)}, NoFilm: 1}, nil},
-		"two films":                            {mapread.Routes{Films: []mapread.FilmRoute{film(42), film(43)}}, nil},
-		"no film":                              {mapread.Routes{NoFilm: 2}, nil},
+		"one film":                                 {"OVA", mapread.Routes{Films: []mapread.FilmRoute{film(42)}}, []int{42}},
+		"one film under two TMDB ids":              {"MOVIE", mapread.Routes{Films: []mapread.FilmRoute{film(42, 43)}}, []int{42, 43}},
+		"a movie listed whole and as its parts":    {"MOVIE", mapread.Routes{Films: []mapread.FilmRoute{film(42)}, NoFilm: 5}, []int{42}},
+		"an OVA with an episode stating no film":   {"OVA", mapread.Routes{Films: []mapread.FilmRoute{film(42)}, NoFilm: 1}, nil},
+		"an entry of no type with such an episode": {"", mapread.Routes{Films: []mapread.FilmRoute{film(42)}, NoFilm: 1}, nil},
+		"a movie of two films":                     {"MOVIE", mapread.Routes{Films: []mapread.FilmRoute{film(42), film(43)}, NoFilm: 1}, nil},
+		"a movie of no film":                       {"MOVIE", mapread.Routes{NoFilm: 2}, nil},
 	} {
-		if got := radarrRoute(tc.routes); !slices.Equal(got, tc.want) {
+		if got := radarrRoute(tc.typ, tc.routes); !slices.Equal(got, tc.want) {
 			t.Errorf("radarrRoute(%s) = %v, want %v", name, got, tc.want)
 		}
 	}

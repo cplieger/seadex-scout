@@ -170,7 +170,7 @@ func assertPersistedFactKeys(t *testing.T, path string) {
 		t.Fatalf("reading the saved state: %v", err)
 	}
 	var wire struct {
-		Mapping map[string]json.RawMessage `json:"animap_v6"`
+		Mapping map[string]json.RawMessage `json:"animap_v7"`
 	}
 	if err := json.Unmarshal(raw, &wire); err != nil {
 		t.Fatalf("decoding the saved state: %v", err)
@@ -179,11 +179,11 @@ func assertPersistedFactKeys(t *testing.T, path string) {
 	for key, id := range map[string]string{"anidb_facts": "9", "anilist_facts": "154587"} {
 		var facts map[string]map[string]json.RawMessage
 		if err := json.Unmarshal(wire.Mapping[key], &facts); err != nil || facts[id] == nil {
-			t.Errorf("saved animap_v6.%s = %s, want the facts of %s (err %v)", key, wire.Mapping[key], id, err)
+			t.Errorf("saved animap_v7.%s = %s, want the facts of %s (err %v)", key, wire.Mapping[key], id, err)
 			continue
 		}
 		if got := slices.Sorted(maps.Keys(facts[id])); !slices.Equal(got, wantFields) {
-			t.Errorf("saved animap_v6.%s[%s] keys = %v, want %v", key, id, got, wantFields)
+			t.Errorf("saved animap_v7.%s[%s] keys = %v, want %v", key, id, got, wantFields)
 		}
 	}
 }
@@ -955,6 +955,7 @@ var (
 	legacyAnimapV3State = strings.Replace(legacyMappingState, `"mapping":{`, `"animap_v3":{`, 1)
 	legacyAnimapV4State = strings.Replace(legacyMappingState, `"mapping":{`, `"animap_v4":{`, 1)
 	legacyAnimapV5State = strings.Replace(legacyMappingState, `"mapping":{`, `"animap_v5":{`, 1)
+	legacyAnimapV6State = strings.Replace(legacyMappingState, `"mapping":{`, `"animap_v6":{`, 1)
 )
 
 func TestStoreLoadIgnoresALegacyMappingCache(t *testing.T) {
@@ -965,6 +966,7 @@ func TestStoreLoadIgnoresALegacyMappingCache(t *testing.T) {
 		{"animap_v3", legacyAnimapV3State},
 		{"animap_v4", legacyAnimapV4State},
 		{"animap_v5", legacyAnimapV5State},
+		{"animap_v6", legacyAnimapV6State},
 	} {
 		t.Run(tc.key, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "state.json")
@@ -1043,11 +1045,11 @@ func TestStoreLoadedLegacyCacheServesNoMappingOnATransientRefreshFailure(t *test
 	}
 }
 
-// TestStoreLoadedV5CacheIsReprojectedOnTheSameTag pins the upgrade: a state
-// file whose cache holds the latest release under animap_v5 is not reused,
+// TestStoreLoadedV6CacheIsReprojectedOnTheSameTag pins the upgrade: a state
+// file whose cache holds the latest release under animap_v6 is not reused,
 // so the loader downloads that release again and projects it with this
 // build's rules.
-func TestStoreLoadedV5CacheIsReprojectedOnTheSameTag(t *testing.T) {
+func TestStoreLoadedV6CacheIsReprojectedOnTheSameTag(t *testing.T) {
 	const tag = "v2026.10.21"
 	body := maptest.Encode(t, maptest.Document(
 		[]mapread.Anime{{AniDBID: 1, TVDBID: 100, Last: mapread.Last{Regular: 1}, Episodes: []mapread.Run{
@@ -1055,16 +1057,16 @@ func TestStoreLoadedV5CacheIsReprojectedOnTheSameTag(t *testing.T) {
 		}}},
 		[]mapread.Entry{{AniListID: 7, Parts: []mapread.Part{{AniDBID: 1, Kind: mapread.Regular}}}},
 	))
-	v5 := `{"animap_v5":{"fetched_at":"` + time.Now().UTC().Format(time.RFC3339) + `","tag":"` + tag + `",` +
-		`"records":[{"type":"MOVIE","season_kind":"present","imdb_ids":["tt1"],"anilist_id":7,"tvdb_id":100,"anidb_id":1}]},` +
+	v6 := `{"animap_v6":{"fetched_at":"` + time.Now().UTC().Format(time.RFC3339) + `","tag":"` + tag + `",` +
+		`"records":[{"season_kind":"present","anilist_id":7,"tvdb_id":100,"anidb_id":1}]},` +
 		`"library":{"taken_at":"0001-01-01T00:00:00Z"},"anilist_memo":{}}`
 	path := filepath.Join(t.TempDir(), "state.json")
-	if err := os.WriteFile(path, []byte(v5), 0o600); err != nil {
-		t.Fatalf("write v5 state: %v", err)
+	if err := os.WriteFile(path, []byte(v6), 0o600); err != nil {
+		t.Fatalf("write v6 state: %v", err)
 	}
 	got, err := NewStore(path, testLogger()).Load(t.Context())
 	if err != nil {
-		t.Fatalf("Load(animap_v5 state) error: %v", err)
+		t.Fatalf("Load(animap_v6 state) error: %v", err)
 	}
 	client, src := maptest.Serve(t, mapping.DefaultRepo, tag, body)
 	var downloads atomic.Int32
@@ -1081,7 +1083,7 @@ func TestStoreLoadedV5CacheIsReprojectedOnTheSameTag(t *testing.T) {
 		t.Fatalf("Load over the same tag: %v", err)
 	}
 	if n := downloads.Load(); n != 1 {
-		t.Errorf("animap.json downloads = %d, want 1: an animap_v5 cache is never reused", n)
+		t.Errorf("animap.json downloads = %d, want 1: an animap_v6 cache is never reused", n)
 	}
 	if rec, ok := idx.Lookup(7); !ok || !slices.Equal(rec.TmdbMovies, []int{42}) || rec.TvdbID != 100 {
 		t.Errorf("Lookup(7) = %+v ok=%v, want the release projected again with its TMDB movie", rec, ok)
@@ -1321,7 +1323,7 @@ func TestStoreSaveCommitFailureReturnsError(t *testing.T) {
 
 func TestStoreLoadReadsPersistedTagAndPartialWalk(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.json")
-	body := `{"animap_v6":{"fetched_at":"2026-07-01T00:00:00Z","tag":"v2026.07.01","refused":{"tag":"v2026.07.02","reason":"version","reader":{"build":"v3.0.0-dev.1","limits":{"max_document_bytes":33554432,"max_rows":131072,"max_row_bytes":262144,"max_episodes":2097152},"version":3}}},"library":{"taken_at":"0001-01-01T00:00:00Z","partial":true},"anilist_memo":{}}`
+	body := `{"animap_v7":{"fetched_at":"2026-07-01T00:00:00Z","tag":"v2026.07.01","refused":{"tag":"v2026.07.02","reason":"version","reader":{"build":"v3.0.0-dev.1","limits":{"max_document_bytes":33554432,"max_rows":131072,"max_row_bytes":262144,"max_episodes":2097152},"version":3}}},"library":{"taken_at":"0001-01-01T00:00:00Z","partial":true},"anilist_memo":{}}`
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatalf("write state fixture: %v", err)
 	}
