@@ -146,7 +146,7 @@ func (p *projection) addEntry(x *mapread.Index, al int) {
 // the arrs key a series by one id.
 func entryFacts(x *mapread.Index, e mapread.Entry) (rec Record, m Mapping, stated bool) {
 	routes := x.Routes(e)
-	rec = Record{SeasonKind: SeasonAbsent, AniListID: e.AniListID, AniDBID: wholeAnime(e), TmdbMovies: radarrRoute(routes)}
+	rec = Record{SeasonKind: SeasonAbsent, AniListID: e.AniListID, AniDBID: wholeAnime(e), TmdbMovies: radarrRoute(e.Type, routes)}
 	if len(routes.TVDB) == 1 {
 		rec.TvdbID = routes.TVDB[0]
 		v := readTVDB(x, e, rec.TvdbID)
@@ -158,9 +158,11 @@ func entryFacts(x *mapread.Index, e mapread.Entry) (rec Record, m Mapping, state
 }
 
 // radarrRoute is the one home of an entry's Radarr route: the TMDB movies of
-// the one film every one of its episodes is, so the entry is wholly that film.
-func radarrRoute(routes mapread.Routes) []int {
-	if len(routes.Films) != 1 || routes.NoFilm != 0 {
+// the one film it is wholly. An episode that states no film rules that out,
+// except in a MOVIE: AniDB lists a movie whole and again as its parts, and
+// the map links only the whole one.
+func radarrRoute(entryType string, routes mapread.Routes) []int {
+	if len(routes.Films) != 1 || (routes.NoFilm != 0 && entryType != "MOVIE") {
 		return nil
 	}
 	return routes.Films[0].TMDBMovies
