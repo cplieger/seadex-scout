@@ -113,6 +113,10 @@ type Deps struct {
 	// separate two reconciles (see reconcileEvery). Zero or negative means every
 	// iteration reconciles - the conservative reading.
 	PollInterval time.Duration
+	// RetryWalks reads a failed library walk again (arrwalk's
+	// WalkWithRetries). It is the daemon loop's: a pass an outside scheduler
+	// runs reads once, because that scheduler decides when the next pass runs.
+	RetryWalks bool
 }
 
 // ReportDeps are the assembled components a Reporter runs the read-only one-shot
@@ -199,6 +203,8 @@ type Scout struct {
 	ready bool
 	// restored reports whether this process has seeded standing from state.json.
 	restored bool
+	// retryWalks is Deps.RetryWalks.
+	retryWalks bool
 }
 
 // reconcileRetryLatch bounds the immediate retry of a reconcile that did not
@@ -308,6 +314,7 @@ func New(deps *Deps) *Scout {
 		aniListStats: deps.AniListStats,
 		feed:         deps.Feed,
 		pollInterval: deps.PollInterval,
+		retryWalks:   deps.RetryWalks,
 	}
 }
 
@@ -328,7 +335,7 @@ func (s *Scout) reconcile(ctx context.Context) bool {
 		s.restoreStanding(st.Standing)
 	}
 
-	snap, orders, walkErr := s.library.Walk(ctx)
+	snap, orders, walkErr := s.walk(ctx)
 	if ctx.Err() != nil {
 		// A shutdown cancelled the cycle during or right after the walk: not an arr
 		// fault, so neither the walk-failed ERROR (it would trip the cycle-error
@@ -387,6 +394,16 @@ func (s *Scout) reconcile(ctx context.Context) bool {
 		start: start, startStats: startStats, st: &st, idx: idx, entries: entries,
 		result: &result, mapErr: mapErr, shrunkArrs: shrunkArrs, diff: diff,
 	})
+}
+
+// walk reads the library, with retries when retryWalks is set: an arr started
+// with the host may answer after the first pass reads, and a failed walk
+// otherwise leaves the container unhealthy until the next pass.
+func (s *Scout) walk(ctx context.Context) (library.Snapshot, arrwalk.SonarrOrders, error) {
+	if s.retryWalks {
+		return s.library.WalkWithRetries(ctx)
+	}
+	return s.library.Walk(ctx)
 }
 
 // acceptWalk makes a successful walk the library the rest of the pass reads and
