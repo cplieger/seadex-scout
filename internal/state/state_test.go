@@ -1052,10 +1052,10 @@ func TestStoreLoadedLegacyCacheServesNoMappingOnATransientRefreshFailure(t *test
 func TestStoreLoadedV6CacheIsReprojectedOnTheSameTag(t *testing.T) {
 	const tag = "v2026.10.21"
 	body := maptest.Encode(t, maptest.Document(
-		[]mapread.Anime{{AniDBID: 1, TVDBID: 100, Last: mapread.Last{Regular: 1}, Episodes: []mapread.Run{
+		[]mapread.Anime{{AniDBID: 1, TVDBID: 100, Last: mapread.Last{Regular: 2}, Episodes: []mapread.Run{
 			{Kind: mapread.Regular, Start: 1, End: 1, TVDB: &[]mapread.Target{{Season: 0, Episode: 3}}, TMDBMovies: []int{42}},
 		}}},
-		[]mapread.Entry{{AniListID: 7, Parts: []mapread.Part{{AniDBID: 1, Kind: mapread.Regular}}}},
+		[]mapread.Entry{{AniListID: 7, Type: "MOVIE", Parts: []mapread.Part{{AniDBID: 1, Kind: mapread.Regular}}}},
 	))
 	v6 := `{"animap_v6":{"fetched_at":"` + time.Now().UTC().Format(time.RFC3339) + `","tag":"` + tag + `",` +
 		`"records":[{"season_kind":"present","anilist_id":7,"tvdb_id":100,"anidb_id":1}]},` +
@@ -1086,7 +1086,7 @@ func TestStoreLoadedV6CacheIsReprojectedOnTheSameTag(t *testing.T) {
 		t.Errorf("animap.json downloads = %d, want 1: an animap_v6 cache is never reused", n)
 	}
 	if rec, ok := idx.Lookup(7); !ok || !slices.Equal(rec.TmdbMovies, []int{42}) || rec.TvdbID != 100 {
-		t.Errorf("Lookup(7) = %+v ok=%v, want the release projected again with its TMDB movie", rec, ok)
+		t.Errorf("Lookup(7) = %+v ok=%v, want the release projected again with the TMDB movie its first of two episodes names", rec, ok)
 	}
 }
 
