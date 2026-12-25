@@ -71,6 +71,9 @@ func (ix *Indexer) Serve(ctx context.Context) (http.Handler, error) {
 	return ix.front(), ix.cache.load(ctx, ix.db, ix.memory)
 }
 
+// Empty reports whether there is no feed yet to answer from.
+func (ix *Indexer) Empty() bool { return ix.cache.unavailable() }
+
 // front is the feed's handler with what every answer passes through.
 func (ix *Indexer) front() http.Handler {
 	return httpserver.Chain(ix.handler(),

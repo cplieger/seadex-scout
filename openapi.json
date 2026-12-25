@@ -1414,7 +1414,7 @@
         "type": "object"
       },
       "NewAPIKey": {
-        "description": "NewAPIKey is a key to be made: one for each program.",
+        "description": "NewAPIKey is a key to be made: one for each program. It names at least one\npermission, in holds or in grave.",
         "properties": {
           "ends": {
             "description": "Left out, it does not end, or ends with the key that makes it.",
@@ -7754,6 +7754,7 @@
     "contains_forbidden_word": "The password is little more than the app's name.",
     "contains_username": "The password is little more than the name.",
     "fixed": "It is set where the app is started and cannot be changed here.",
+    "holds_nothing": "This key could do nothing. Name at least one permission: here, or under grave if it is a grave one.",
     "in_the_past": "This time is over.",
     "inherits_from_themself": "The keys would go to the person who is removed. Take them over for somebody else first.",
     "invalid": "It has characters or a form that cannot be used here.",

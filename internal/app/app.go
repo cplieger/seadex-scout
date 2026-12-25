@@ -149,7 +149,7 @@ func (a *App) build(ctx context.Context, changes *api.Changes) error {
 	set := &copies.Set{App: appName, Version: a.conf.Version, Folder: a.conf.copies(), Stores: []copies.Store{{DB: a.db, Name: "app.db"}, a.door.Store()}}
 	runner, jobCalls, err := jobs.New(ctx, job.Config{Store: jobRecords.In(a.db), Log: a.log, Kinds: []job.Kind{
 		{Name: jobFullCheck, Lane: func(string) string { return laneChecks }, Second: job.Wait, Limit: checkLimit, Work: a.fullCheck},
-		{Name: "copy", Cadence: job.Daily(3, 30, time.Local).Retry(time.Hour), Work: func(ctx context.Context, _ *job.Run) error {
+		{Name: "copy", Cadence: job.Daily(3, 30, time.Local).Retry(time.Hour), Limit: copyLimit, Work: func(ctx context.Context, _ *job.Run) error {
 			_, err := set.Make(ctx)
 			return err
 		}},
@@ -248,14 +248,14 @@ func (a *App) follow(ctx context.Context) error {
 }
 
 // checkNow starts a full check when the list goes by other settings than p,
-// and at the start of the app when there is no list: after a restore the
-// history of the jobs knows a check of today, but there is nothing in the list.
+// and at the start of the app when there is no list or no feed: after a
+// restore the history of the jobs knows a check of today, but nothing is there.
 func (a *App) checkNow(ctx context.Context, p *policy, first bool) error {
 	if len(p.conn.Servers) == 0 {
 		return nil
 	}
 	if first {
-		if there, err := a.compared(ctx); err != nil || there {
+		if there, err := a.compared(ctx); err != nil || there && !a.feed.empty() {
 			return err
 		}
 	}

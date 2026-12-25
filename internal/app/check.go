@@ -32,6 +32,7 @@ const (
 	// checkLimit ends a full check that hangs. A first one over a large
 	// library takes some minutes, most of them waiting for AniList.
 	checkLimit = 2 * time.Hour
+	copyLimit  = time.Hour
 	checkRetry = 15 * time.Minute
 )
 
@@ -133,12 +134,10 @@ func (a *App) fullCheck(ctx context.Context, run *job.Run) error {
 		return ctx.Err() // an unfinished comparison would call titles missing
 	}
 
-	var feed *indexer.Renewal
-	if w.fresh {
-		run.Phase("feed")
-		if feed, err = a.feed.renew(ctx, w.entries, feedInfo(index, &snap, w.ownOrder(), w.names)); err != nil {
-			return err
-		}
+	run.Phase("feed")
+	feed, err := a.feed.renew(ctx, w.entries, feedInfo(index, &snap, w.ownOrder(), w.names))
+	if err != nil {
+		return err
 	}
 	if err := a.keep(ctx, run, &p, &w, rows, feed); err != nil {
 		return err
@@ -150,8 +149,9 @@ func (a *App) fullCheck(ctx context.Context, run *job.Run) error {
 	return nil
 }
 
-// keep saves what a check found, the library list and the feed in one, unless the settings it went by were changed
-// meanwhile: then its result would be about servers or rules that are gone.
+// keep saves what a check found, the library list and the feed in one, unless
+// the settings it went by were changed meanwhile: then its result would be
+// about servers or rules that are gone.
 func (a *App) keep(ctx context.Context, run *job.Run, p *policy, w *world, rows map[string]Title, feed *indexer.Renewal) error {
 	ctx, err := run.Saving(ctx)
 	if err != nil {

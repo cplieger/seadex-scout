@@ -476,6 +476,21 @@ func TestACheckOfOldSettingsDoesNotCount(t *testing.T) {
 // check ran today, and still there must be one now.
 func TestAnEmptyListIsFilledAtOnce(t *testing.T) {
 	h := newHouse(t)
+	conf, err := h.policy(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn := func(address string) {
+		conf.conn.Prowlarr.NyaaURL = address
+		if _, err := connections.Save(t.Context(), h.db, settings.Save{By: "test"}, conf.conn); err != nil {
+			t.Fatal(err)
+		}
+	}
+	nyaa := conf.conn.Prowlarr.NyaaURL
+	turn("")
+	if err := h.follow(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	h.check(t, "")
 	started := func() (n int) {
 		for _, j := range h.runner.List() {
@@ -496,9 +511,17 @@ func TestAnEmptyListIsFilledAtOnce(t *testing.T) {
 	if n := started() - before; n != 0 {
 		t.Fatalf("with a list: %d checks started", n)
 	}
+	turn(nyaa)
+	before = started()
+	h.reopen(t)
+	if n := started() - before; n != 1 {
+		t.Errorf("with a list and an empty feed: %d checks started, want 1", n)
+	}
+	turn("")
 	if err := h.db.Update(t.Context(), func(tx *bolttable.Tx) error { return replace(tx, readings, nil) }); err != nil {
 		t.Fatal(err)
 	}
+	before = started()
 	h.reopen(t)
 	if n := started() - before; n != 1 {
 		t.Errorf("without a list: %d checks started, want 1", n)

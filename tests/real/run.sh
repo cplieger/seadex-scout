@@ -116,6 +116,7 @@ until_ok 60 sh -c 'docker inspect -f "{{.State.Health.Status}}" seadex-scout | g
 want "with the same feed secret" "$(scout call feed.show | jq -r '.items[]|select(.name=="nyaa").secret' | cmp -s - <(echo "$secret") && echo same)" same
 until_ok 120 season
 want "and the list is filled again" "$(season)" "Frieren: Beyond Journey's End no_file"
+want "Sonarr 5 finds the release again" "$(offers sonarr5 18985)" "$answer"
 want "no key and no secret in the log" "$(docker logs seadex-scout 2>&1 | grep -c -e "$secret" -e "${key[sonarr5]}" -e "${key[sonarr4]}")" 0
 if [ $failed = 1 ]; then docker logs seadex-scout 2>&1 | grep -v '"msg":"http"' | tail -40; fi
 exit $failed

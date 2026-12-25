@@ -3,8 +3,8 @@ name: Real Sonarr
 
 on:
   push:
-    branches: [feat/next]
-    paths: ["tests/real/**", ".github/workflows/real-sonarr.yaml", "Dockerfile", "compose.yaml", "main.go", "internal/app/**"]
+    branches: [feat/feed-in-the-store]
+    paths: ["tests/real/**", ".github/workflows/real-sonarr.yaml", "Dockerfile", "compose.yaml", "main.go", "internal/**"]
   workflow_dispatch:
 
 permissions: {}

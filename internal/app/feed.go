@@ -43,6 +43,7 @@ type feedDoor struct {
 	on     map[FeedName]bool
 	inner  http.Handler
 	key    string // between this door and the feed behind it
+	server *indexer.Indexer
 	writer *indexer.FeedWriter
 }
 
@@ -65,12 +66,19 @@ func (f *feedDoor) open(ctx context.Context, conf *Connections, tags *LibraryFil
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.on = map[FeedName]bool{FeedNyaa: upstream.NyaaTorznabURL != "", FeedAnimeBytes: upstream.ABTorznabURL != ""}
-	f.inner, f.key, f.writer = inner, key, writer
+	f.inner, f.key, f.server, f.writer = inner, key, server, writer
 	return nil
 }
 
-// renew works the feed out anew from a whole reading of SeaDex, to be saved
-// with the check that read it; nil when both feeds are off.
+// empty reports whether a feed is on that has nothing to answer from.
+func (f *feedDoor) empty() bool {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	return (f.on[FeedNyaa] || f.on[FeedAnimeBytes]) && f.server.Empty()
+}
+
+// renew works the feed out anew from the whole list of SeaDex, to be saved
+// with the check; nil when both feeds are off.
 func (f *feedDoor) renew(ctx context.Context, list []seadex.Entry, info indexer.FeedInfo) (*indexer.Renewal, error) {
 	f.mu.RLock()
 	writer, on := f.writer, f.on[FeedNyaa] || f.on[FeedAnimeBytes]
