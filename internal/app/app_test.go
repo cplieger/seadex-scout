@@ -118,7 +118,7 @@ type house struct {
 	*App
 	sonarr *sonarr4
 	seadex error          // what SeaDex answers instead of its list
-	newest []seadex.Entry // what SeaDex lists besides
+	newest []seadex.Entry // what SeaDex lists besides, or instead
 }
 
 func newHouse(t *testing.T) *house {
@@ -148,7 +148,10 @@ func newHouse(t *testing.T) *house {
 	a.outside = &sources{
 		log: a.log, anilist: noAniList{},
 		changed: func(context.Context, time.Time) ([]seadex.Entry, error) { return nil, nil },
-		seadex:  func(context.Context) ([]seadex.Entry, error) { return append(slices.Clip(list), h.newest...), h.seadex },
+		seadex: func(context.Context) ([]seadex.Entry, error) {
+			now, _ := overlay(slices.Clone(list), h.newest) // SeaDex lists an entry once
+			return now, h.seadex
+		},
 		idMap: func(context.Context, *mapping.Cache) (mapping.Cache, error) {
 			return mapping.Cache{FetchedAt: time.Now(), Records: records}, nil
 		},

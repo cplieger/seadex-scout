@@ -25,15 +25,20 @@ func newCounts(r *measure.Registry) counts {
 // tellState brings problems and numbers in line with the store: after each
 // check, at the start, and when the servers change.
 func (a *App) tellState(ctx context.Context, servers []LibraryServer) error {
-	known, by, fresh := map[string]Reading{}, map[string]int{}, 0
+	known, by, unseen, fresh := map[string]Reading{}, map[string]int{}, map[string]bool{}, 0
 	err := a.db.View(ctx, func(r *bolttable.ReadTx) error {
 		if err := each(r, readings, func(source string, v *Reading) { known[source] = *v }); err != nil {
 			return err
 		}
-		if err := each(r, newPicks, func(string, *newPick) { fresh++ }); err != nil {
+		if err := each(r, newPicks, func(id string, _ *newPick) { unseen[id] = true }); err != nil {
 			return err
 		}
-		return each(r, titles, func(_ string, t *Title) { by[string(t.Verdict)]++ })
+		return each(r, titles, func(id string, t *Title) {
+			by[string(t.Verdict)]++
+			if unseen[id] {
+				fresh++
+			}
+		})
 	})
 	if err != nil {
 		return err

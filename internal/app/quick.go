@@ -40,13 +40,16 @@ func (a *App) quickCheck(ctx context.Context, run *job.Run) error {
 		since = seen.Since
 	}
 	news, err := a.outside.changed(ctx, since.Add(-quickOverlap))
-	if errors.Is(err, errManyChanges) {
+	switch {
+	case errors.Is(err, errManyChanges):
 		return job.Miss(missMany, err)
+	case err != nil && ctx.Err() != nil:
+		return ctx.Err()
+	case err != nil:
+		seen.Missed = missedAway
+		return errors.Join(a.noteSeaDex(ctx, &seen, p.conn.Servers), job.Fail(failSeaDex, err))
 	}
-	if err != nil {
-		return job.Fail(failSeaDex, err)
-	}
-	seen.Since = at
+	seen.Since, seen.Missed = at, ""
 	w.readings[sourceSeaDex] = seen
 	if len(news) > 0 {
 		if w.entries, err = lastEntries(ctx, a.db); err != nil {
@@ -54,10 +57,18 @@ func (a *App) quickCheck(ctx context.Context, run *job.Run) error {
 		}
 	}
 	if w.entries, w.fresh = overlay(w.entries, news); !w.fresh {
-		return a.db.Update(ctx, func(tx *bolttable.Tx) error { return readings.Put(tx, sourceSeaDex, &seen) })
+		return a.noteSeaDex(ctx, &seen, p.conn.Servers)
 	}
 	delete(w.readings, sourceAniList) // the comparison says it anew
 	return a.finish(ctx, run, &p, &w, w.idMap.Index(p.corrections), indexer.QuickPass)
+}
+
+// noteSeaDex saves how SeaDex answered when nothing else is to be saved.
+func (a *App) noteSeaDex(ctx context.Context, r *Reading, servers []LibraryServer) error {
+	if err := a.db.Update(ctx, func(tx *bolttable.Tx) error { return readings.Put(tx, sourceSeaDex, r) }); err != nil {
+		return err
+	}
+	return a.tellState(ctx, servers)
 }
 
 // overlay puts news over list, and reports whether that changed anything.

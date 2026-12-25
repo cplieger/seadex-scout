@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -42,24 +43,18 @@ func (a *App) openMessages(ctx context.Context, changes *api.Changes, sealer *se
 
 // tell raises what a check found, in its own save. last are the readings of
 // the check before.
-func (a *App) tell(tx *bolttable.Tx, w *world, last map[string]Reading, servers []LibraryServer) error {
-	better := slices.DeleteFunc(slices.Clone(w.newLines), func(t Title) bool { return !t.better() })
-	other := slices.DeleteFunc(slices.Clone(w.newLines), func(t Title) bool { return t.better() })
-	if err := a.tellLines(tx, tellBetter, better); err != nil {
-		return err
-	}
-	if err := a.tellLines(tx, tellOther, other); err != nil {
+func (a *App) tell(tx *bolttable.Tx, w *world, rows map[string]Title, last map[string]Reading, servers []LibraryServer) error {
+	if err := a.tellNew(tx, w.newLines, rows); err != nil {
 		return err
 	}
 	for i := range servers {
 		s := &servers[i]
-		now, before := w.readings[s.ID].Missed == missedKey, last[s.ID].Missed == missedKey
 		var err error
 		switch {
-		case now && !before:
-			err = a.told.Raise(tx, messages.Message{Kind: tellRefused, Subject: s.ID, To: "/settings/connections", Values: map[string]any{"server": string(s.Kind)}})
-		case before && !now:
+		case w.readings[s.ID].Missed != missedKey:
 			err = a.told.Settle(tx, tellRefused, s.ID)
+		case last[s.ID].Missed != missedKey: // it begins now
+			err = a.told.Raise(tx, messages.Message{Kind: tellRefused, Subject: s.ID, To: "/settings/connections", Values: map[string]any{"server": string(s.Kind)}})
 		}
 		if err != nil {
 			return err
@@ -68,11 +63,44 @@ func (a *App) tell(tx *bolttable.Tx, w *world, last map[string]Reading, servers 
 	return nil
 }
 
-// tellLines says in one message how many lines are new and names the first.
-func (a *App) tellLines(tx *bolttable.Tx, kind string, lines []Title) error {
-	if len(lines) == 0 {
+// tellNew tells of fresh lines, together with those nobody has seen yet: the
+// message takes the place of the one before.
+func (a *App) tellNew(tx *bolttable.Tx, fresh []Title, rows map[string]Title) error {
+	if len(fresh) == 0 {
 		return nil
 	}
+	var better, other []Title
+	if err := each(tx.Read(), newPicks, func(id string, _ *newPick) {
+		if t, there := rows[id]; there && t.better() {
+			better = append(better, t)
+		} else if there {
+			other = append(other, t)
+		}
+	}); err != nil {
+		return err
+	}
+	if slices.ContainsFunc(fresh, func(t Title) bool { return t.better() }) {
+		if err := a.tellLines(tx, tellBetter, better); err != nil {
+			return err
+		}
+	}
+	if slices.ContainsFunc(fresh, func(t Title) bool { return !t.better() }) {
+		return a.tellLines(tx, tellOther, other)
+	}
+	return nil
+}
+
+// untell takes the messages about new lines back when none is left.
+func (a *App) untell(tx *bolttable.Tx) error {
+	left := 0
+	if err := each(tx.Read(), newPicks, func(string, *newPick) { left++ }); err != nil || left > 0 {
+		return err
+	}
+	return cmp.Or(a.told.Settle(tx, tellBetter, ""), a.told.Settle(tx, tellOther, ""))
+}
+
+// tellLines says in one message how many lines are new and names the first.
+func (a *App) tellLines(tx *bolttable.Tx, kind string, lines []Title) error {
 	slices.SortFunc(lines, func(a, b Title) int { return strings.Compare(a.sortKey(), b.sortKey()) })
 	names := []string{}
 	for i := range lines {

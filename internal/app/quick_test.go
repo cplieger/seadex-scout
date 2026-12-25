@@ -69,9 +69,17 @@ func TestAQuickCheckTellsWhatChanged(t *testing.T) {
 	before := known().Since
 	answer = errAway
 	quick(failSeaDex)
+	if got := h.troubles(); !slices.Contains(got, troubleSeaDex) {
+		t.Errorf("SeaDex is away, and open are %q", got)
+	}
 	answer = errManyChanges
 	quick(missMany)
 	if !known().Since.Equal(before) {
 		t.Error("what was not read counts as known")
+	}
+	answer = nil
+	quick("")
+	if got := h.troubles(); slices.Contains(got, troubleSeaDex) {
+		t.Errorf("SeaDex answers again, and open are %q", got)
 	}
 }

@@ -332,24 +332,29 @@ func (a *App) compared(ctx context.Context, tag string) (there bool, err error) 
 
 // forget takes the servers that are gone from the settings out of the list.
 func (a *App) forget(ctx context.Context, stay []string) error {
+	gone := func(line string) bool { // a line begins with its server
+		server, _, _ := strings.Cut(line, ":")
+		return !slices.Contains(stay, server)
+	}
 	return a.db.Update(ctx, func(tx *bolttable.Tx) error {
-		var gone []string
-		if err := each(tx.Read(), titles, func(id string, t *Title) {
-			if !slices.Contains(stay, t.Server) {
-				gone = append(gone, id)
-			}
-		}); err != nil {
+		if err := cmp.Or(
+			drop(tx, titles, func(id string, _ *Title) bool { return gone(id) }),
+			drop(tx, hidden, func(id string, _ *hide) bool { return gone(id) }),
+			drop(tx, newPicks, func(id string, _ *newPick) bool { return gone(id) }),
+			a.untell(tx),
+		); err != nil {
 			return err
 		}
-		for _, id := range gone {
-			_, listed := titles.Delete(tx, id)
-			_, hid := hidden.Delete(tx, id)
-			_, fresh := newPicks.Delete(tx, id)
-			if err := cmp.Or(listed, hid, fresh); err != nil {
-				return err
+		var left []string
+		err := each(tx.Read(), readings, func(source string, _ *Reading) {
+			if gone(source) {
+				left = append(left, source)
 			}
+		})
+		for _, source := range left {
+			err = cmp.Or(err, a.told.Settle(tx, tellRefused, source))
 		}
-		return nil
+		return err
 	})
 }
 

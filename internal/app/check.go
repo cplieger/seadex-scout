@@ -196,7 +196,7 @@ func (a *App) keep(ctx context.Context, run *job.Run, p *policy, w *world, rows 
 		if err := w.save(tx, rows); err != nil {
 			return err
 		}
-		if err := a.tell(tx, w, last, p.conn.Servers); err != nil || feed == nil {
+		if err := a.tell(tx, w, rows, last, p.conn.Servers); err != nil || feed == nil {
 			return err
 		}
 		return feed.Save(tx)

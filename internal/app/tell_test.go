@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/cplieger/bolttable/v2/settings"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
@@ -57,6 +58,19 @@ func TestAMessageSaysWhatIsBetter(t *testing.T) {
 	if got := h.messages(t); !slices.Equal(got, want) {
 		t.Errorf("after the same again: %q", got)
 	}
+	// Show 02 was seen. What the next check finds stands beside what was not.
+	var seen seenAnswer
+	h.call(t, "/api/library/seen", seenLines{IDs: []string{h.lineID(t, "Show 02")}}, &seen)
+	h.newest[0] = pick(1, "GroupE", "https://nyaa.si/view/12")
+	h.check(t, "")
+	want = []string{`better_release /library?new=yes {"count":2,"names":"Show 01, Show 04"}`}
+	if got := h.messages(t); !slices.Equal(got, want) {
+		t.Errorf("after another: %q, want %q", got, want)
+	}
+	h.call(t, "/api/library/seen", seenLines{}, &seen)
+	if got := h.messages(t); len(got) != 0 {
+		t.Errorf("all is seen, and there is %q", got)
+	}
 }
 
 // TestARefusedKeyIsToldOnce: when it begins, and taken back when it is over.
@@ -69,6 +83,20 @@ func TestARefusedKeyIsToldOnce(t *testing.T) {
 	if got := h.messages(t); len(got) != 1 || got[0] != `server_refuses /settings/connections {"server":"sonarr"}` {
 		t.Errorf("messages = %q", got)
 	}
+	if _, err := connections.Save(t.Context(), h.db, settings.Save{By: "test"}, Connections{Servers: []LibraryServer{}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.follow(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.messages(t); len(got) != 0 {
+		t.Errorf("the server is gone, and there is %q", got)
+	}
+
+	h = newHouse(t)
+	h.check(t, "")
+	h.sonarr.refuse(true)
+	h.check(t, missPart)
 	h.sonarr.refuse(false)
 	h.check(t, "")
 	if got := h.messages(t); len(got) != 0 {

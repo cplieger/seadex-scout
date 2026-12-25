@@ -41,14 +41,25 @@ func (a *App) pickCalls() []api.Call {
 		Handle: api.Do(func(ctx context.Context, in seenAsk) (seenAnswer, error) {
 			n := 0
 			err := a.db.Update(ctx, func(tx *bolttable.Tx) error {
-				return drop(tx, newPicks, func(id string, p *newPick) bool {
+				if err := drop(tx, newPicks, func(id string, p *newPick) bool {
 					seen := (len(in.Body.IDs) == 0 || slices.Contains(in.Body.IDs, id)) && (in.Body.Until.IsZero() || !p.At.After(in.Body.Until))
 					if seen {
 						n++
 					}
 					return seen
-				})
+				}); err != nil {
+					return err
+				}
+				return a.untell(tx)
 			})
+			if err != nil {
+				return seenAnswer{}, err
+			}
+			p, err := a.policy(ctx)
+			if err != nil {
+				return seenAnswer{}, err
+			}
+			err = a.tellState(ctx, p.conn.Servers)
 			return seenAnswer{Seen: n}, err
 		}),
 	}}
