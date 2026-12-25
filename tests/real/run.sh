@@ -169,8 +169,8 @@ servers() { # kind url key: a further server, or another of that kind in its pla
   local tag
   tag=$(scout call settings.get_connections 2>&1 >/dev/null | sed -n 's/.*"If-Match": //p')
   scout call settings.get_connections 2>/dev/null | jq -c --argjson tag "$tag" --arg kind "$1" --arg url "$2" --arg key "$3" '{"If-Match":$tag}+.value
-    | .servers=[.servers[]|select(.kind!=$kind)]+[{id:"",kind:$kind,url:$url,public_url:"",key:{value:$key},only_tags:[],skip_tags:[]}]' |
-    scout call settings.save_connections - 2>/dev/null | jq -r --arg kind "$1" '[.value.servers[]?|select(.kind==$kind)][0].key.set // .'
+    | .servers=[.servers[]|select(.kind!=$kind)]+[{id:"",kind:$kind,url:$url,public_url:"",key:{value:$key},only_tags:[],skip_tags:[]}]' \
+    | scout call settings.save_connections - 2>/dev/null | jq -r --arg kind "$1" '[.value.servers[]?|select(.kind==$kind)][0].key.set // .'
 }
 want "connected to Radarr through the line that gets cut" "$(servers radarr http://cut:7878 "${key[radarr]}")" true
 checked

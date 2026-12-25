@@ -7,7 +7,11 @@ import http.server
 import urllib.parse
 
 SERIES = [
-    ("[PMR] Frieren Beyond Journey's End (BD Remux 1080p AVC FLAC AAC) [Dual Audio]", 1961373, 5070),
+    (
+        "[PMR] Frieren Beyond Journey's End (BD Remux 1080p AVC FLAC AAC) [Dual Audio]",
+        1961373,
+        5070,
+    ),
     ("[Nobody] Frieren Beyond Journey's End S01 (1080p)", 1, 5070),
 ]
 FILM = [("A.Silent.Voice.2016.1080p.BluRay.Opus2.0.H.265-LYS1TH3A", 1686117, 2000)]
@@ -15,8 +19,12 @@ FILM = [("A.Silent.Voice.2016.1080p.BluRay.Opus2.0.H.265-LYS1TH3A", 1686117, 200
 
 def torrent(name):
     name = name.encode()
-    pieces = hashlib.sha1(name).digest()  # noqa: S324 # what a torrent file holds
-    info = b"d6:lengthi1e4:name%d:%s12:piece lengthi16384e6:pieces20:%se" % (len(name), name, pieces)
+    pieces = hashlib.sha1(name).digest()  # what a torrent file holds
+    info = b"d6:lengthi1e4:name%d:%s12:piece lengthi16384e6:pieces20:%se" % (
+        len(name),
+        name,
+        pieces,
+    )
     return b"d8:announce23:http://127.0.0.1:1/none4:info" + info + b"e"
 
 
@@ -32,7 +40,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path = urllib.parse.urlparse(self.path)
         ask = urllib.parse.parse_qs(path.query)
         if path.path.endswith("/download"):
-            self.answer(torrent("release-" + ask["link"][0]), "application/x-bittorrent")
+            self.answer(
+                torrent("release-" + ask["link"][0]), "application/x-bittorrent"
+            )
             return
         host = self.headers.get("Host")
         film = "voice" in ask.get("q", [""])[0].lower()

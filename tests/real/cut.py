@@ -1,39 +1,44 @@
-"""Stands in front of a library server and passes everything on. Only the
+"""Stands in front of a library server and passes every byte on. Only the
 answer to "fetch this release" never comes back: the line is cut after the
 server has done it."""
 
-import http.client
-import http.server
+import contextlib
+import socket
+import socketserver
 import sys
+import threading
 
-HOST, PORT = sys.argv[1], int(sys.argv[2])
-
-
-class Handler(http.server.BaseHTTPRequestHandler):
-    def do_GET(self):
-        self.pass_on(None)
-
-    def do_POST(self):
-        self.pass_on(self.rfile.read(int(self.headers.get("Content-Length", 0))))
-
-    def pass_on(self, body):
-        server = http.client.HTTPConnection(HOST, PORT, timeout=300)
-        kept = {k: v for k, v in self.headers.items() if k.lower() not in ("host", "accept-encoding", "connection")}
-        server.request(self.command, self.path, body, kept)
-        got = server.getresponse()
-        data = got.read()
-        if self.command == "POST" and self.path.split("?")[0].endswith("/release"):
-            print("cut", got.status, flush=True)
-            self.close_connection = True
-            self.connection.close()
-            return
-        self.send_response(got.status)
-        for name in ("Content-Type", "Location"):
-            if got.getheader(name):
-                self.send_header(name, got.getheader(name))
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
+SERVER = (sys.argv[1], int(sys.argv[2]))
 
 
-http.server.ThreadingHTTPServer(("", PORT), Handler).serve_forever()
+class Line(socketserver.BaseRequestHandler):
+    def handle(self):
+        self.cut = False
+        with (
+            contextlib.suppress(OSError),
+            socket.create_connection(SERVER, timeout=300) as server,
+        ):
+            threading.Thread(target=self.answers, args=(server,), daemon=True).start()
+            while said := self.request.recv(65536):
+                first = said.split(b"\r\n", 1)[0].split(b" ")
+                if first[0] == b"POST" and first[1].endswith(b"/release"):
+                    self.cut = True
+                server.sendall(said)
+
+    def answers(self, server):
+        with contextlib.suppress(OSError):
+            while said := server.recv(65536):
+                if self.cut:
+                    print("cut", said.split(b"\r\n", 1)[0].decode(), flush=True)
+                    break
+                self.request.sendall(said)
+        with contextlib.suppress(OSError):
+            self.request.shutdown(socket.SHUT_RDWR)
+
+
+class Lines(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+Lines(("", SERVER[1]), Line).serve_forever()
