@@ -78,7 +78,7 @@ func (h *house) send(t *testing.T) (sending, string) {
 // from the setup is done first, so that a test's own never meets it.
 func (h *house) run(t *testing.T) {
 	t.Helper()
-	if err := h.runner.SetCadence(jobFullCheck, job.Cadence{}); err != nil {
+	if err := errors.Join(h.runner.SetCadence(jobFullCheck, job.Cadence{}), h.runner.SetCadence(jobQuick, job.Cadence{})); err != nil {
 		t.Fatal(err)
 	}
 	ctx, stop := context.WithCancel(t.Context())

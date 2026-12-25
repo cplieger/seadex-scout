@@ -147,7 +147,8 @@ func newHouse(t *testing.T) *house {
 	}
 	a.outside = &sources{
 		log: a.log, anilist: noAniList{},
-		seadex: func(context.Context) ([]seadex.Entry, error) { return append(slices.Clip(list), h.newest...), h.seadex },
+		changed: func(context.Context, time.Time) ([]seadex.Entry, error) { return nil, nil },
+		seadex:  func(context.Context) ([]seadex.Entry, error) { return append(slices.Clip(list), h.newest...), h.seadex },
 		idMap: func(context.Context, *mapping.Cache) (mapping.Cache, error) {
 			return mapping.Cache{FetchedAt: time.Now(), Records: records}, nil
 		},
