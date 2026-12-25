@@ -75,7 +75,7 @@ func (f *feedDoor) open(ctx context.Context, p *policy) error {
 // renew works the feed out anew from the whole list of SeaDex, to be saved
 // with the check; nil when both feeds are off. tag names the settings of the
 // check: right after a change the feed may still go by the ones before.
-func (f *feedDoor) renew(ctx context.Context, tag string, list []seadex.Entry, info indexer.FeedInfo) (*indexer.Renewal, error) {
+func (f *feedDoor) renew(ctx context.Context, tag string, list []seadex.Entry, info indexer.FeedInfo, pass indexer.Pass) (*indexer.Renewal, error) {
 	f.mu.RLock()
 	writer, on, same := f.writer, f.on[FeedNyaa] || f.on[FeedAnimeBytes], f.tag == tag
 	f.mu.RUnlock()
@@ -85,7 +85,7 @@ func (f *feedDoor) renew(ctx context.Context, tag string, list []seadex.Entry, i
 	if !on {
 		return nil, nil //nolint:nilnil // a feed that is off is no error
 	}
-	return writer.Renew(ctx, list, info, indexer.FullPass)
+	return writer.Renew(ctx, list, info, pass)
 }
 
 // foreign are the feeds' addresses, outside the app's own calls.

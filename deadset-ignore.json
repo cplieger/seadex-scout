@@ -153,12 +153,6 @@
     },
     {
       "code": "DS1102",
-      "symbol": "go://github.com/cplieger/seadex-scout/internal/indexer#QuickPass",
-      "path": "internal/indexer/pass.go",
-      "reason": "The quick check between two full ones uses it (step after the feed is in the store); its tests hold it until then."
-    },
-    {
-      "code": "DS1102",
       "symbol": "go://github.com/cplieger/seadex-scout/internal/classify#classified",
       "path": "internal/classify/classify.go",
       "reason": "Messages use it (a later step of version 3): what a message leaves out, and what must not end one."
@@ -192,36 +186,6 @@
       "symbol": "go://github.com/cplieger/seadex-scout/internal/release#TestResolutionRank",
       "path": "internal/release/release_test.go",
       "reason": "Messages use it (a later step of version 3): what a message leaves out, and what must not end one."
-    },
-    {
-      "code": "DS1102",
-      "symbol": "go://github.com/cplieger/seadex-scout/internal/seadexapi#MaxWindowEntries",
-      "path": "internal/seadexapi/seadexapi.go",
-      "reason": "The quick check between two full ones uses it (step after the feed is in the store); its tests hold it until then."
-    },
-    {
-      "code": "DS1102",
-      "symbol": "go://github.com/cplieger/seadex-scout/internal/seadexapi#maxProbeBytes",
-      "path": "internal/seadexapi/seadexapi.go",
-      "reason": "The quick check between two full ones uses it (step after the feed is in the store); its tests hold it until then."
-    },
-    {
-      "code": "DS1102",
-      "symbol": "go://github.com/cplieger/seadex-scout/internal/seadexapi#Client.CountWindow",
-      "path": "internal/seadexapi/seadexapi.go",
-      "reason": "The quick check between two full ones uses it (step after the feed is in the store); its tests hold it until then."
-    },
-    {
-      "code": "DS1101",
-      "symbol": "go://github.com/cplieger/seadex-scout/internal/seadexapi#Window",
-      "path": "internal/seadexapi/seadexapi.go",
-      "reason": "The quick check between two full ones uses it (step after the feed is in the store); its tests hold it until then."
-    },
-    {
-      "code": "DS1102",
-      "symbol": "go://github.com/cplieger/seadex-scout/internal/seadexapi#Client.FetchWindow",
-      "path": "internal/seadexapi/seadexapi.go",
-      "reason": "The quick check between two full ones uses it (step after the feed is in the store); its tests hold it until then."
     },
     {
       "code": "DS1301",

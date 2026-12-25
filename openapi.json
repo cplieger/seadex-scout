@@ -306,10 +306,17 @@
             "maximum": 168,
             "minimum": 6,
             "type": "integer"
+          },
+          "quick_minutes": {
+            "description": "Minutes between two quick checks, 0 for none. A quick check asks SeaDex\nfor what changed and reads nothing else.",
+            "maximum": 1440,
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
-          "full_hours"
+          "full_hours",
+          "quick_minutes"
         ],
         "type": "object"
       },
@@ -3680,6 +3687,53 @@
         ],
         "tags": [
           "full_check"
+        ],
+        "x-codes": [
+          "two_credentials",
+          "sign_in_needed",
+          "not_set_up",
+          "key_too_strong_for_http",
+          "permission_needed",
+          "fresh_sign_in_needed",
+          "other_site",
+          "job_running",
+          "other_caller",
+          "too_many_jobs",
+          "stopping"
+        ],
+        "x-permission": "checks.run"
+      }
+    },
+    "/api/checks/quick": {
+      "post": {
+        "description": "Asks SeaDex for what changed and compares that with the library as it was last read.",
+        "operationId": "quick_check.start",
+        "parameters": [],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartedJob"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerKey": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "tags": [
+          "quick_check"
         ],
         "x-codes": [
           "two_credentials",
@@ -9014,6 +9068,7 @@
     "text_after_json": "Send one JSON value and nothing behind it.",
     "too_long": "It is too long.",
     "too_many_generations": "Too many keys stand above this one.",
+    "too_often": "Ask SeaDex every 15 minutes at most, or never with 0.",
     "too_old": "This version of the server is too old.",
     "too_short": "It is too short.",
     "unknown": "No such part is taken here.",

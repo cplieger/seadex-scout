@@ -171,6 +171,7 @@ func (a *App) build(ctx context.Context, changes *api.Changes) error {
 	set := &copies.Set{App: appName, Version: a.conf.Version, Folder: a.conf.copies(), Stores: []copies.Store{{DB: a.db, Name: "app.db"}, a.door.Store()}}
 	runner, jobCalls, err := jobs.New(ctx, job.Config{Store: jobRecords.In(a.db), Log: a.log, Kinds: []job.Kind{
 		{Name: jobFullCheck, Lane: func(string) string { return laneChecks }, Second: job.Wait, Limit: checkLimit, Work: a.fullCheck},
+		{Name: jobQuick, Lane: func(string) string { return laneChecks }, Limit: quickLimit, Work: a.quickCheck},
 		{Name: jobSend, Lane: func(line string) string { return "send " + line[:strings.IndexByte(line+":", ':')] }, Limit: sendLimit, Keep: 50, Work: a.sendRelease},
 		{Name: "copy", Cadence: job.Daily(3, 30, time.Local).Retry(time.Hour), Limit: copyLimit, Work: func(ctx context.Context, _ *job.Run) error {
 			_, err := set.Make(ctx)
@@ -202,6 +203,7 @@ func (a *App) build(ctx context.Context, changes *api.Changes) error {
 				settingcalls.Of(connections, "connections.edit"), settingcalls.Of(checkTimes, ""), settingcalls.Of(filters, "")),
 			[]api.Call{
 				jobs.Start(runner, jobFullCheck, "/api/checks/full", checksRun, "Compares the whole library with SeaDex now.", nothing),
+				jobs.Start(runner, jobQuick, "/api/checks/quick", checksRun, "Asks SeaDex for what changed and compares that with the library as it was last read.", nothing),
 				jobs.Start(runner, "copy", "/api/copies", copycalls.Make.Name, "Makes a copy of all data now.", nothing),
 			}),
 	})
@@ -268,11 +270,15 @@ func (a *App) follow(ctx context.Context) error {
 		}
 		a.followed = p.tag
 	}
-	cadence := job.Cadence{} // nothing to compare yet
+	var full, quick job.Cadence // nothing to compare yet
 	if len(p.conn.Servers) > 0 {
-		cadence = job.Every(time.Duration(when.Value.FullHours) * time.Hour).Retry(checkRetry)
+		full = job.Every(time.Duration(when.Value.FullHours) * time.Hour).Retry(checkRetry)
+		if m := when.Value.QuickMinutes; m > 0 {
+			quick = job.Every(time.Duration(m) * time.Minute)
+		}
 	}
-	return a.runner.SetCadence(jobFullCheck, cadence) // after checkNow, or the first check would run twice
+	// After checkNow, or the first check would run twice.
+	return errors.Join(a.runner.SetCadence(jobFullCheck, full), a.runner.SetCadence(jobQuick, quick))
 }
 
 // checkNow starts a full check when the list goes by other settings than p,

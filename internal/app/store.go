@@ -73,6 +73,8 @@ type Reading struct {
 	At time.Time `json:"at,omitzero"`
 	// How many entries it had.
 	Count int `json:"count"`
+	// SeaDex alone: up to when its changes are known, by quick checks.
+	Since time.Time `json:"since,omitzero"`
 	// Why the last try did not count, "" when it did.
 	Missed string `json:"missed,omitempty"`
 	// The settings a comparison went by.
