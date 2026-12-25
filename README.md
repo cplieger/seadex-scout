@@ -18,6 +18,8 @@ Save [`compose.yaml`](compose.yaml) and start it:
 docker compose up -d
 ```
 
+The container has a network of its own. To reach Sonarr, Radarr and Prowlarr by their names, put it into theirs: add their network to `compose.yaml` as an [external network](https://docs.docker.com/reference/compose-file/networks/#external). Otherwise use the machine's address and their published ports, such as `http://192.168.1.20:8989`.
+
 Every command below runs in the container. For less typing:
 
 ```sh
@@ -71,6 +73,14 @@ scout call feed.show
 
 In Sonarr: Settings, Indexers, add **Torznab**. URL `http://seadex-scout:9118/nyaa`, API path `/api`, and the `secret` of the feed `nyaa` as API key. When Sonarr is not in the same Docker network, use the address of the machine instead of the name. The feed starts empty and fills with what SeaDex adds from now on; a search finds everything SeaDex lists. Each feed has a secret of its own, and it opens nothing else.
 
+## For people
+
+```sh
+scout call people.first '{"name": "ann"}'
+```
+
+gives a one-time code for the first sign-in. Do this before you make a key for an agent: the first key makes an account of its own, `admin`, when there is none.
+
 ## For an agent
 
 An agent needs an address and a key:
@@ -83,14 +93,6 @@ It sends the `secret` as `Authorization: Bearer ...`, from the home network to `
 
 Permissions marked as grave, such as `connections.edit`, are never given by accident and never taken unencrypted.
 
-## For people
-
-```sh
-scout call people.first '{"name": "ann"}'
-```
-
-gives a one-time code for the first sign-in.
-
 ## Settings
 
 | Read and save with | What it holds |
@@ -99,7 +101,7 @@ gives a one-time code for the first sign-in.
 | `settings.get_checks`, `settings.save_checks` | hours between two full checks |
 | `settings.get_filters`, `settings.save_filters` | specials and SeaDex tags to leave out |
 
-A save sends the whole section, and with it as `If-Match` the tag of what was read, so that nobody overwrites somebody else's change. A secret that was read as `{"set": true}` is sent back like that and stays.
+A save sends the whole section, and with it as `If-Match` the tag of what was read, so that nobody overwrites somebody else's change. The command that reads a section says which tag to send. A secret that was read as `{"set": true}` is sent back like that and stays.
 
 ## Copies
 

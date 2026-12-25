@@ -94,13 +94,14 @@ type App struct {
 	outside *sources
 	// changed hears of every save of the settings, outside of the save.
 	changed chan struct{}
-	restart context.CancelFunc
+	// followed is the tag of the settings the feed and the list go by.
+	followed string
+	restart  context.CancelFunc
 }
 
 // Open opens the files and builds the calls. Nothing runs yet.
 func Open(ctx context.Context, conf Config) (*App, error) {
 	a := &App{conf: conf, log: conf.Log, changed: make(chan struct{}, 1), restart: func() {}, outside: newSources(conf.Log, conf.Version)}
-	a.feed = &feedDoor{log: conf.Log, path: conf.feed()}
 	key, err := openKey(conf.Files)
 	if err != nil {
 		return nil, err
@@ -118,6 +119,7 @@ func Open(ctx context.Context, conf Config) (*App, error) {
 	if err != nil {
 		return nil, errors.Join(err, a.door.Close())
 	}
+	a.feed = &feedDoor{log: conf.Log, db: a.db, path: conf.feed()}
 	if err := a.build(ctx, changes); err != nil {
 		return nil, errors.Join(err, a.Close())
 	}
@@ -154,7 +156,7 @@ func (a *App) heard(library *api.Kind, all []bolttable.Change) {
 func (a *App) build(ctx context.Context, changes *api.Changes) error {
 	set := &copies.Set{App: appName, Version: a.conf.Version, Folder: a.conf.copies(), Stores: []copies.Store{{DB: a.db, Name: "app.db"}, a.door.Store()}}
 	runner, jobCalls, err := jobs.New(ctx, job.Config{Store: jobRecords.In(a.db), Log: a.log, Kinds: []job.Kind{
-		{Name: jobFullCheck, Lane: func(string) string { return laneChecks }, Limit: checkLimit, Work: a.fullCheck},
+		{Name: jobFullCheck, Lane: func(string) string { return laneChecks }, Second: job.Wait, Limit: checkLimit, Work: a.fullCheck},
 		{Name: "copy", Cadence: job.Daily(3, 30, time.Local).Retry(time.Hour), Work: func(ctx context.Context, _ *job.Run) error {
 			_, err := set.Make(ctx)
 			return err
@@ -202,7 +204,7 @@ func (a *App) Commands() http.Handler { return a.calls.For(a.door.ServerGuard) }
 
 // Work runs the jobs and follows the settings until ctx ends.
 func (a *App) Work(ctx context.Context) error {
-	if err := errors.Join(a.feed.loadSecrets(ctx, a.db), a.follow(ctx)); err != nil {
+	if err := errors.Join(a.feed.makeSecrets(ctx), a.follow(ctx)); err != nil {
 		return err
 	}
 	var side sync.WaitGroup
@@ -223,9 +225,10 @@ func (a *App) Work(ctx context.Context) error {
 	return nil
 }
 
-// follow brings the timetable and the feed in line with the settings.
+// follow brings the timetable, the feed and the library list in line with the
+// settings.
 func (a *App) follow(ctx context.Context) error {
-	conf, err := connections.Read(ctx, a.db)
+	p, err := a.policy(ctx)
 	if err != nil {
 		return err
 	}
@@ -233,16 +236,42 @@ func (a *App) follow(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	out, err := filters.Read(ctx, a.db)
-	if err != nil {
-		return err
-	}
-	a.feed.open(ctx, &conf.Value, &out.Value)
+	first, same := a.followed == "", a.followed == p.tag
+	a.followed = p.tag
 	cadence := job.Cadence{} // nothing to compare yet
-	if len(conf.Value.Servers) > 0 {
+	if len(p.conn.Servers) > 0 {
 		cadence = job.Every(time.Duration(when.Value.FullHours) * time.Hour).Retry(checkRetry)
 	}
-	return a.runner.SetCadence(jobFullCheck, cadence)
+	if err = a.runner.SetCadence(jobFullCheck, cadence); err != nil || same {
+		return err
+	}
+	a.feed.open(ctx, &p.conn, &p.out)
+	if err = a.forget(ctx, p.conn.ids()); err != nil || first || len(p.conn.Servers) == 0 {
+		return err
+	}
+	// The list goes by the old settings until the next check.
+	_, _, err = a.runner.Start(ctx, jobFullCheck, "", "settings", nil)
+	return err
+}
+
+// forget takes the servers that are gone from the settings out of the list.
+func (a *App) forget(ctx context.Context, stay []string) error {
+	return a.db.Update(ctx, func(tx *bolttable.Tx) error {
+		var gone []string
+		if err := each(tx.Read(), titles, func(id string, t *Title) {
+			if !slices.Contains(stay, t.Server) {
+				gone = append(gone, id)
+			}
+		}); err != nil {
+			return err
+		}
+		for _, id := range gone {
+			if _, err := titles.Delete(tx, id); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // Serve is the whole running program: ports, commands, jobs. It returns when

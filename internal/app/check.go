@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -40,6 +41,7 @@ const (
 	failSeaDex   = "seadex_away"
 	failIDMap    = "id_map_away"
 	missPart     = "in_part"
+	missSettings = "settings_changed" // the next check goes by the new ones
 )
 
 // sources reads the world outside. The clients live as long as the app, so
@@ -65,15 +67,24 @@ func newSources(log *slog.Logger, version string) *sources {
 type policy struct {
 	conn Connections
 	out  LibraryFilters
+	tag  string // of both, as they were saved
 }
 
-func (a *App) policy(ctx context.Context) (policy, error) {
-	conn, err := connections.Read(ctx, a.db)
+func policyIn(r *bolttable.ReadTx) (policy, error) {
+	conn, err := connections.In(r)
 	if err != nil {
 		return policy{}, err
 	}
-	out, err := filters.Read(ctx, a.db)
-	return policy{conn: conn.Value, out: out.Value}, err
+	out, err := filters.In(r)
+	return policy{conn: conn.Value, out: out.Value, tag: conn.Tag + " " + out.Tag}, err
+}
+
+func (a *App) policy(ctx context.Context) (p policy, err error) {
+	err = a.db.View(ctx, func(r *bolttable.ReadTx) error {
+		p, err = policyIn(r)
+		return err
+	})
+	return p, err
 }
 
 // fullCheck reads the library, SeaDex and the ID map, compares them and puts
@@ -105,7 +116,8 @@ func (a *App) fullCheck(ctx context.Context, run *job.Run) error {
 		return ctx.Err()
 	}
 	if known := w.enough(servers); known != nil {
-		return known
+		// What was read is kept: the next try may miss another source.
+		return cmp.Or(a.keep(ctx, run, &p, &w, nil), known)
 	}
 
 	run.Phase("compare")
@@ -118,23 +130,38 @@ func (a *App) fullCheck(ctx context.Context, run *job.Run) error {
 		return ctx.Err() // an unfinished comparison would call titles missing
 	}
 
-	saving, err := run.Saving(ctx)
-	if err != nil {
-		return err
-	}
-	if err := a.db.Update(saving, func(tx *bolttable.Tx) error { return w.save(tx, rows) }); err != nil {
+	if err := a.keep(ctx, run, &p, &w, rows); err != nil {
 		return err
 	}
 	a.log.Info("full check done", "titles", len(rows), "seadex_entries", len(w.entries), "library_items", len(snap.Items), "names_unknown", unknown)
 	if fresh {
-		if err := a.feed.rebuild(saving, w.entries, feedInfo(index, &snap, w.ownOrder(), w.names)); err != nil {
+		if err := a.feed.rebuild(ctx, w.entries, feedInfo(index, &snap, w.ownOrder(), w.names)); err != nil {
 			a.log.Error("the feed was not renewed", "error", err)
 		}
 	}
-	if unknown > 0 || len(freshness(w.readings).Missing) > 0 {
+	if len(freshness(w.readings).Missing) > 0 {
 		return job.Miss(missPart, nil)
 	}
 	return nil
+}
+
+// keep saves what a check found, unless the settings it went by were changed
+// meanwhile: then its result would be about servers or rules that are gone.
+func (a *App) keep(ctx context.Context, run *job.Run, p *policy, w *world, rows map[string]Title) error {
+	ctx, err := run.Saving(ctx)
+	if err != nil {
+		return err
+	}
+	return a.db.Update(ctx, func(tx *bolttable.Tx) error {
+		now, err := policyIn(tx.Read())
+		if err != nil {
+			return err
+		}
+		if now.tag != p.tag {
+			return job.Miss(missSettings, nil)
+		}
+		return w.save(tx, rows)
+	})
 }
 
 // compare works out the library list and keeps the names AniList gave.
@@ -154,6 +181,11 @@ func (a *App) compare(ctx context.Context, w *world, snap *library.Snapshot, ind
 	for i := range report.Rows {
 		t := titleOf(p.conn.of(report.Rows[i].Arr), &report.Rows[i])
 		rows[t.ID] = t
+	}
+	at := time.Now().UTC()
+	w.readings[comparison] = Reading{At: at, Count: len(rows)}
+	if len(result.IncompleteIDs) > 0 {
+		w.readings[sourceAniList] = Reading{At: at, Missed: missedPart}
 	}
 	return rows, len(result.IncompleteIDs)
 }

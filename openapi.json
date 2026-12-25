@@ -4240,7 +4240,7 @@
     },
     "/api/library": {
       "get": {
-        "description": "Lists the library as the last full check left it, what asks for something first. as_of is the age of the oldest part; missing names what could not be read.",
+        "description": "Lists the library as the last full check left it, what asks for something first. as_of is the age of the oldest part; missing names what could not be read, a library server by its id, and comparison when there is no list yet.",
         "operationId": "library.list",
         "parameters": [
           {

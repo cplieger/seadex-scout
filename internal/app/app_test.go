@@ -144,7 +144,7 @@ func newHouse(t *testing.T) *house {
 	if _, err := connections.Save(t.Context(), a.db, settings.Save{By: "test"}, conf); err != nil {
 		t.Fatal(err)
 	}
-	if err := errors.Join(a.feed.loadSecrets(t.Context(), a.db), a.follow(t.Context())); err != nil {
+	if err := errors.Join(a.feed.makeSecrets(t.Context()), a.follow(t.Context())); err != nil {
 		t.Fatal(err)
 	}
 	return h
@@ -166,6 +166,18 @@ func (h *house) list(t *testing.T, limit int, next string, only ...Verdict) api.
 		t.Fatal(err)
 	}
 	return l
+}
+
+func (h *house) secret(t *testing.T, name FeedName) string {
+	t.Helper()
+	var k feedKey
+	if err := h.db.View(t.Context(), func(r *bolttable.ReadTx) (err error) {
+		k, _, err = feedKeys.Get(r, string(name))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return k.Secret
 }
 
 func TestAFullCheckFillsTheList(t *testing.T) {
@@ -211,13 +223,18 @@ func TestASourceThatIsAwayKeepsWhatItHad(t *testing.T) {
 	}()
 	h.sonarr.set(4, true)
 	h.check(t, failLibrary)
-	if l := h.list(t, 50, ""); l.AsOf != nil {
-		t.Errorf("before the first check as_of = %v", l.AsOf)
+	if l := h.list(t, 50, ""); l.AsOf != nil || l.Total != nil || l.Counts != nil || !slices.Equal(l.Missing, []string{comparison}) {
+		t.Errorf("before the first check: as_of %v, total %v, counts %v, missing %v", l.AsOf, l.Total, l.Counts, l.Missing)
 	}
-	h.sonarr.set(4, false)
+	// That check read SeaDex, and its reading counts though SeaDex is away now.
 	h.seadex = errors.New("away")
-	h.check(t, failSeaDex)
+	h.sonarr.set(4, false)
+	h.check(t, missPart)
+	if l := h.list(t, 50, ""); len(l.Items) != 4 {
+		t.Errorf("SeaDex first, Sonarr later: %d titles, want 4", len(l.Items))
+	}
 	h.seadex = nil
+	h.sonarr.set(4, false)
 	h.check(t, "")
 	first := h.list(t, 50, "")
 
@@ -312,7 +329,7 @@ func TestEachFeedHasASecretOfItsOwn(t *testing.T) {
 			return body
 		}
 	}
-	nyaa, ab := h.feed.secrets[FeedNyaa], h.feed.secrets[FeedAnimeBytes]
+	nyaa, ab := h.secret(t, FeedNyaa), h.secret(t, FeedAnimeBytes)
 	if nyaa == ab || len(nyaa) < 26 {
 		t.Fatalf("secrets of %d and %d signs, equal %v", len(nyaa), len(ab), nyaa == ab)
 	}
@@ -328,9 +345,6 @@ func TestEachFeedHasASecretOfItsOwn(t *testing.T) {
 	if err := h.db.Update(t.Context(), func(tx *bolttable.Tx) error { return feedKeys.Put(tx, string(FeedNyaa), &k) }); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.feed.loadSecrets(t.Context(), h.db); err != nil {
-		t.Fatal(err)
-	}
 	if a, b := ask(FeedNyaa, nyaa), ask(FeedNyaa, k.Secret); a != "wrong" || b != "caps" {
 		t.Errorf("after a new secret: the old one %q, the new one %q", a, b)
 	}
@@ -340,7 +354,7 @@ func TestEachFeedHasASecretOfItsOwn(t *testing.T) {
 func TestTheDataOutlivesARestart(t *testing.T) {
 	h := newHouse(t)
 	h.check(t, "")
-	secret := h.feed.secrets[FeedNyaa]
+	secret := h.secret(t, FeedNyaa)
 	if err := h.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -349,10 +363,31 @@ func TestTheDataOutlivesARestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.App = b
-	if err := errors.Join(b.feed.loadSecrets(t.Context(), b.db), b.follow(t.Context())); err != nil {
+	if err := errors.Join(b.feed.makeSecrets(t.Context()), b.follow(t.Context())); err != nil {
 		t.Fatal(err)
 	}
-	if l := h.list(t, 50, ""); len(l.Items) != 4 || b.feed.secrets[FeedNyaa] != secret {
-		t.Errorf("%d titles, the same secret %v", len(l.Items), b.feed.secrets[FeedNyaa] == secret)
+	if l := h.list(t, 50, ""); len(l.Items) != 4 || h.secret(t, FeedNyaa) != secret {
+		t.Errorf("%d titles, the same secret %v", len(l.Items), h.secret(t, FeedNyaa) == secret)
+	}
+}
+
+// TestACheckOfOldSettingsDoesNotCount: whoever changes the settings while a
+// check runs never sees a list about the old ones.
+func TestACheckOfOldSettingsDoesNotCount(t *testing.T) {
+	h := newHouse(t)
+	h.check(t, "")
+	real := h.outside.seadex
+	h.outside.seadex = func(ctx context.Context) ([]seadex.Entry, error) {
+		if _, err := connections.Save(ctx, h.db, settings.Save{By: "test"}, Connections{Servers: []LibraryServer{}}); err != nil {
+			t.Error(err)
+		}
+		return real(ctx)
+	}
+	h.check(t, missSettings)
+	if err := h.follow(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if l := h.list(t, 50, ""); len(l.Items) != 0 {
+		t.Errorf("%d titles of a server that is gone", len(l.Items))
 	}
 }

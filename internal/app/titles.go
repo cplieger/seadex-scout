@@ -124,7 +124,7 @@ func (a *App) titleCalls() []api.Call {
 	return []api.Call{
 		{
 			Name: "library.list", Method: http.MethodGet, Path: "/api/library", Needs: libraryRead, Shows: []string{kindLibrary},
-			About:  "Lists the library as the last full check left it, what asks for something first. as_of is the age of the oldest part; missing names what could not be read.",
+			About:  "Lists the library as the last full check left it, what asks for something first. as_of is the age of the oldest part; missing names what could not be read, a library server by its id, and comparison when there is no list yet.",
 			Handle: api.Do(a.listTitles),
 		},
 		{
@@ -169,6 +169,9 @@ func (a *App) listTitles(ctx context.Context, in titleQuery) (api.List[Title], e
 	slices.SortFunc(all, func(a, b Title) int { return strings.Compare(a.sortKey(), b.sortKey()) })
 	total := len(all)
 	out := api.List[Title]{Items: []Title{}, Total: &total, Counts: map[string]map[string]int{"verdict": counts}, Freshness: freshness(known)}
+	if known[comparison].At.IsZero() {
+		out.Total, out.Counts = nil, nil // no list yet is not an empty one
+	}
 	from, there := slices.BinarySearchFunc(all, in.Position, func(t Title, at string) int { return strings.Compare(t.sortKey(), at) })
 	if there {
 		from++
@@ -186,9 +189,13 @@ func (a *App) listTitles(ctx context.Context, in titleQuery) (api.List[Title], e
 }
 
 // freshness is how old the oldest part of the list is, and which sources did
-// not answer the last time.
+// not answer the last time. Before the first comparison that itself is
+// missing.
 func freshness(known map[string]Reading) api.Freshness {
 	var f api.Freshness
+	if known[comparison].At.IsZero() {
+		return api.Freshness{Missing: []string{comparison}}
+	}
 	var oldest time.Time
 	for name, r := range known {
 		if r.Missed != "" {

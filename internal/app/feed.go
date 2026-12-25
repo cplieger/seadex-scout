@@ -34,14 +34,16 @@ type feedKey struct {
 	Made   time.Time `json:"made"`
 }
 
-// feedDoor is the feed as it runs: built anew when the connections change,
-// with the secrets as they were saved last.
+// feedDoor is the feed as it runs, built anew when the settings change.
 type feedDoor struct {
 	log  *slog.Logger
+	db   *bolttable.DB
 	path string
 
+	// writing is held while the feed is written, so that a writer with old
+	// settings never writes over the work of a new one.
+	writing sync.Mutex
 	mu      sync.RWMutex
-	secrets map[FeedName]string
 	on      map[FeedName]bool
 	inner   http.Handler
 	key     string // between this door and the feed behind it
@@ -51,6 +53,8 @@ type feedDoor struct {
 
 // open builds the feed for conf in place of the one before.
 func (f *feedDoor) open(ctx context.Context, conf *Connections, tags *LibraryFilters) {
+	f.writing.Lock()
+	defer f.writing.Unlock()
 	ctx, stop := context.WithCancel(ctx)
 	upstream := indexer.UpstreamConfig{
 		NyaaTorznabURL: conf.Prowlarr.NyaaURL, ProwlarrAPIKey: conf.Prowlarr.Key.Text(), ABPasskey: conf.AnimeBytes.Passkey.Text(),
@@ -74,6 +78,8 @@ func (f *feedDoor) open(ctx context.Context, conf *Connections, tags *LibraryFil
 
 // rebuild writes the feed anew from a whole reading of SeaDex.
 func (f *feedDoor) rebuild(ctx context.Context, list []seadex.Entry, info indexer.FeedInfo) error {
+	f.writing.Lock()
+	defer f.writing.Unlock()
 	f.mu.RLock()
 	writer, on := f.writer, f.on[FeedNyaa] || f.on[FeedAnimeBytes]
 	f.mu.RUnlock()
@@ -99,17 +105,27 @@ func (f *feedDoor) foreign() []serve.Foreign {
 
 func (f *feedDoor) handler(name FeedName) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var saved feedKey
+		err := f.db.View(r.Context(), func(tx *bolttable.ReadTx) (err error) {
+			saved, _, err = feedKeys.Get(tx, string(name))
+			return err
+		})
+		if err != nil {
+			f.log.Error("the feed's secret could not be read", "error", err)
+			indexer.Refuse(w, "The feed is not ready.")
+			return
+		}
 		f.mu.RLock()
-		secret, on, inner, key := f.secrets[name], f.on[name], f.inner, f.key
+		on, inner, key := f.on[name], f.inner, f.key
 		f.mu.RUnlock()
 		q := r.URL.Query()
 		// A wrong secret is refused and never locks anybody out: behind Docker
 		// all callers look alike, and a lock would hit Sonarr.
-		if secret == "" || subtle.ConstantTimeCompare([]byte(q.Get("apikey")), []byte(secret)) != 1 {
+		if saved.Secret == "" || subtle.ConstantTimeCompare([]byte(q.Get("apikey")), []byte(saved.Secret)) != 1 {
 			indexer.Refuse(w, "Wrong API key. feed.show gives the right one.")
 			return
 		}
-		if !on {
+		if !on || inner == nil {
 			indexer.Refuse(w, "This feed is off. Enter its address in Prowlarr under the settings, connections.")
 			return
 		}
@@ -120,31 +136,22 @@ func (f *feedDoor) handler(name FeedName) http.Handler {
 	})
 }
 
-// loadSecrets reads the feeds' secrets and makes those that are missing.
-func (f *feedDoor) loadSecrets(ctx context.Context, db *bolttable.DB) error {
-	found := map[FeedName]string{}
-	err := db.Update(ctx, func(tx *bolttable.Tx) error {
+// makeSecrets gives each feed that has none its secret.
+func (f *feedDoor) makeSecrets(ctx context.Context) error {
+	return f.db.Update(ctx, func(tx *bolttable.Tx) error {
 		for _, name := range []FeedName{FeedNyaa, FeedAnimeBytes} {
-			k, there, err := feedKeys.Get(tx.Read(), string(name))
+			_, there, err := feedKeys.Get(tx.Read(), string(name))
 			if err != nil {
 				return err
 			}
-			if !there {
-				k = newFeedKey()
+			if k := newFeedKey(); !there {
 				if err := feedKeys.Put(tx, string(name), &k); err != nil {
 					return err
 				}
 			}
-			found[name] = k.Secret
 		}
 		return nil
 	})
-	if err == nil {
-		f.mu.Lock()
-		f.secrets = found
-		f.mu.Unlock()
-	}
-	return err
 }
 
 // newFeedKey makes a secret of at least 128 random bits.
@@ -190,10 +197,8 @@ func (a *App) feedCalls() []api.Call {
 			About: "Gives a feed a new API key. The old one ends at once: whoever reads the feed needs the new one.",
 			Handle: api.Do(func(ctx context.Context, in feedRef) (Feed, error) {
 				k := newFeedKey()
-				if err := a.db.Update(ctx, func(tx *bolttable.Tx) error { return feedKeys.Put(tx, string(in.Name), &k) }); err != nil {
-					return Feed{}, err
-				}
-				return a.feed.show(in.Name, &k), a.feed.loadSecrets(ctx, a.db)
+				err := a.db.Update(ctx, func(tx *bolttable.Tx) error { return feedKeys.Put(tx, string(in.Name), &k) })
+				return a.feed.show(in.Name, &k), err
 			}),
 		},
 	}

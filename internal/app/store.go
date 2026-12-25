@@ -46,8 +46,12 @@ func fetchedTable[K, V any](name string, key bolttable.KeyCodec[K]) *bolttable.T
 
 // The sources that are no connection of the user's, as readings name them.
 const (
-	sourceSeaDex = "seadex"
-	sourceIDMap  = "id_map"
+	sourceSeaDex  = "seadex"
+	sourceIDMap   = "id_map"
+	sourceAniList = "anilist"
+	// comparison is no source: its time is that of the library list, and
+	// without it there is no list yet.
+	comparison = "comparison"
 )
 
 // Reading is what is known about one source: a connection, by its id, SeaDex
@@ -112,7 +116,8 @@ func each[K, V any](r *bolttable.ReadTx, t *bolttable.Table[K, V], fn func(K, *V
 	})
 }
 
-// save puts the check's whole result in place of the last one.
+// save puts what was read in place of the last reading, and with it rows, the
+// comparison. Without one, rows nil, the last list stays.
 func (w *world) save(tx *bolttable.Tx, rows map[string]Title) error {
 	byKey := map[string]library.Item{}
 	for connection, list := range w.items {
@@ -128,14 +133,17 @@ func (w *world) save(tx *bolttable.Tx, rows map[string]Title) error {
 	for id, e := range w.names.Entries {
 		byName[int64(id)] = e
 	}
+	if rows != nil {
+		if err := cmp.Or(replace(tx, titles, rows), tx.Filled(fetched)); err != nil {
+			return err
+		}
+	}
 	return cmp.Or(
-		replace(tx, titles, rows),
 		replace(tx, readings, w.readings),
 		replace(tx, items, byKey),
 		replace(tx, entries, byEntry),
 		replace(tx, names, byName),
 		replace(tx, idMaps, map[string]mapping.Cache{sourceIDMap: w.idMap}),
-		tx.Filled(fetched),
 	)
 }
 
