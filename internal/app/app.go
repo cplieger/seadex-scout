@@ -267,9 +267,9 @@ func (a *App) checkNow(ctx context.Context, p *policy, first bool) error {
 // names.
 func (a *App) compared(ctx context.Context, tag string) (there bool, err error) {
 	err = a.db.View(ctx, func(r *bolttable.ReadTx) error {
-		last, _, err := readings.Get(r, comparison)
+		last, _, gone := readings.Get(r, comparison)
 		there = last.Settings == tag
-		return err
+		return gone
 	})
 	return there, err
 }
