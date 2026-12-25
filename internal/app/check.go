@@ -203,8 +203,7 @@ func (a *App) keep(ctx context.Context, run *job.Run, p *policy, w *world, rows 
 	}); err != nil {
 		return err
 	}
-	a.tellTroubles(w.readings, p.conn.Servers)
-	return nil
+	return a.tellState(ctx, p.conn.Servers)
 }
 
 // compare works out the library list and keeps the names AniList gave.

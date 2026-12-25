@@ -126,6 +126,8 @@ The app also tells you by itself, in one message per check: when SeaDex recommen
 
 `problems.list` says what is wrong right now, since when, and what helps: a library server that is away or refuses its key, SeaDex or the ID map that did not answer. A problem goes by itself at the first check that finds all well. While a source is away, the list and the feed keep what they had from it.
 
+For an alarm program the app has numbers in Prometheus' form at `/metrics`, on a port of its own that answers only inside the container; `SEADEX_SCOUT_OPS=:9090` opens it to the containers beside it. They hold no titles. [docs/alerts.yaml](docs/alerts.yaml) is a ready rule: nothing was checked for two days.
+
 ## When you do not want a release
 
 Hide the line. It comes back by itself when SeaDex recommends other releases for it.

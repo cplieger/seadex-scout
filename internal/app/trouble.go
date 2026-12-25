@@ -79,19 +79,6 @@ func (a *App) tellTroubles(known map[string]Reading, servers []LibraryServer) {
 	}
 }
 
-// troublesNow tells the problems from the store: at the start of the app, and
-// after a change of the servers.
-func (a *App) troublesNow(ctx context.Context, servers []LibraryServer) error {
-	known := map[string]Reading{}
-	err := a.db.View(ctx, func(r *bolttable.ReadTx) error {
-		return each(r, readings, func(source string, v *Reading) { known[source] = *v })
-	})
-	if err == nil {
-		a.tellTroubles(known, servers)
-	}
-	return err
-}
-
 // lastProblems are the problems as they stood when the app ended, so that an
 // old one does not look new after a restart.
 func (a *App) lastProblems(ctx context.Context) (last []problem.Problem, err error) {

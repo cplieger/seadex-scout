@@ -101,6 +101,7 @@ type App struct {
 	open    *problem.List
 	told    *messages.Messages
 	numbers *measure.Registry
+	counts  counts
 	calls   *api.API
 	feed    *feedDoor
 	outside *sources
@@ -197,6 +198,7 @@ func (a *App) build(ctx context.Context, changes *api.Changes, sealer *sealed.Se
 	}
 	a.numbers = measure.New("seadex_scout", a.conf.Version, a.log)
 	a.open.Numbers(a.numbers)
+	a.counts = newCounts(a.numbers)
 
 	copying := copycalls.Config{Set: set, DB: a.db, Restart: func() { a.restart() }, Log: a.log}
 	nothing := func(context.Context, struct{}) (string, any, error) { return "", nil, nil }
@@ -282,7 +284,7 @@ func (a *App) follow(ctx context.Context) error {
 		if err := a.forget(ctx, p.conn.ids()); err != nil {
 			return err
 		}
-		if err := a.troublesNow(ctx, p.conn.Servers); err != nil {
+		if err := a.tellState(ctx, p.conn.Servers); err != nil {
 			return err
 		}
 		if err := a.checkNow(ctx, &p, first); err != nil {
