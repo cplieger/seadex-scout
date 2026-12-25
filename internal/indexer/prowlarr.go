@@ -35,14 +35,13 @@ var upstreamAttemptTimeout = 60 * time.Second
 // upstreamBaseDelay bounds the per-query retry's backoff. A var, not a const,
 // for the same reason upstreamAttemptTimeout is one: the package's retry-
 // exhaustion tests would otherwise spend the real backoff in wall-clock time
-// (TestMain shortens it, exactly as it does the harvest's politeness gap).
+// (TestMain shortens it, exactly as it does askGap's wait).
 // Production reads the unchanged one-second value.
 var upstreamBaseDelay = time.Second
 
 // upstreamRateLimitWait bounds the wait before a 429 is retried, a Retry-After
 // included: on the request path an arr's search timeout is running, and the
-// harvest shares the cap because Prowlarr answers its 429s itself and an
-// exhausted one latches the scope.
+// pass shares the cap because Prowlarr answers its 429s itself.
 const upstreamRateLimitWait = 5 * time.Second
 
 // upstream is one Prowlarr per-indexer Torznab endpoint (Nyaa or AnimeBytes).
@@ -123,7 +122,7 @@ func (u *upstream) fetch(ctx context.Context, params url.Values) ([]item, *url.U
 		httpclient.WithLabel("torznab "+u.name),
 		// Without it the loop's Debug lines miss component=indexer.
 		httpclient.WithLogger(u.log),
-		// The callers (classifyHarvestError, fetchRaw) log a failed query with more
+		// The callers (asker.failed, fetchRaw) log a failed query with more
 		// context, so the loop's own terminal WARN would double it.
 		httpclient.WithExhaustedLevel(slog.LevelDebug),
 		// The loop's bound, not a callback context: only the loop marks the expiry

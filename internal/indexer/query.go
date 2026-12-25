@@ -545,8 +545,8 @@ func (ix *Indexer) fetchRaw(ctx context.Context, q url.Values, scope string) (it
 				"upstream", u.name, "scope", scope)
 			return nil, 0, 0, ""
 		}
-		// The credentials class is ERROR here for the same reason as on the harvest
-		// path: it cannot clear without the operator, and this is the site whose
+		// The credentials class is ERROR here for the same reason as in
+		// asker.failed: it cannot clear without the operator, and this is the site whose
 		// consequence escalates - every rejected search answers a Torznab <error>,
 		// which counts toward the arr disabling this indexer, RSS included.
 		if reason == failureCredentials {
@@ -573,7 +573,7 @@ func (ix *Indexer) fetchRaw(ctx context.Context, q url.Values, scope string) (it
 // https://github.com/Prowlarr/Prowlarr/blob/26a605e41f6156b959bc8f3ae5db4bec252106c5/src/NzbDrone.Common/Http/Dispatchers/ManagedHttpDispatcher.cs#L64-L73),
 // and their indexer searches set none; 10 s are left for rendering and the
 // Prowlarr hop. minBroadTime is the least time left a second query is sent
-// with, since Prowlarr spaces Nyaa queries 2 s apart (harvestQueryInterval).
+// with, since Prowlarr spaces Nyaa queries 2 s apart (askGap).
 const (
 	searchReplyBudget = 90 * time.Second
 	minBroadTime      = 5 * time.Second

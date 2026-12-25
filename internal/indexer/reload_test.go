@@ -1338,8 +1338,7 @@ func TestReloadMemoizesOversizedSnapshotFile(t *testing.T) {
 // read is re-baselined, not refused. Re-baselining is right because feed.json is a
 // materialized view - the cost is one empty-RSS window, the intended fresh-install
 // behaviour - while reading it would risk misinterpreting exactly the members that
-// cannot be re-derived (the permanent publication log, the journals' FirstSeen and
-// harvested titles). Refusing would be worse still: the cache would answer a Torznab
+// cannot be re-derived (the permanent publication log, the journals' FirstSeen). Refusing would be worse still: the cache would answer a Torznab
 // error for every request including a search.
 func TestReloadReBaselinesAnUnsupportedSchemaVersion(t *testing.T) {
 	const msg = "indexer feed snapshot has an unsupported schema version"

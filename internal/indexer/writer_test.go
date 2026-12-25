@@ -98,28 +98,6 @@ func TestRebuildJournalsAFilmTwinAsOneRecord(t *testing.T) {
 	}
 }
 
-// TestApplyTitlesLeavesTheTwinTitleAlone pins that the title harvest writes
-// Title only: a harvested real title upgrades the served title while the film
-// twin's SonarrTitle, which Sonarr's parser needs in its exact "<Series> S00Exx"
-// shape, is untouched.
-func TestApplyTitlesLeavesTheTwinTitleAlone(t *testing.T) {
-	items := []journalItem{{
-		Title: "Lelouch of the Resurrection 1080p [G]", Key: "nyaa:2133634",
-		SonarrTitle: "Code Geass S00E04 1080p [G]", SonarrGUID: "https://nyaa.si/view/2133634#sonarr",
-	}}
-	judged := map[string]packCensus{"nyaa:2133634": {}}
-	applyTitles(approvedThisPass(items), map[string]string{"nyaa:2133634": "[G] Code Geass Lelouch of the Re;surrection [1080p]"}, titleAudit{census: judged, check: testCheck(t)})
-	if items[0].Title != "[G] Code Geass Lelouch of the Re;surrection [1080p]" {
-		t.Errorf("Title = %q, want the harvested title applied", items[0].Title)
-	}
-	if items[0].SonarrTitle != "Code Geass S00E04 1080p [G]" {
-		t.Errorf("SonarrTitle = %q, want it unchanged by the harvest", items[0].SonarrTitle)
-	}
-	if items[0].SonarrGUID != "https://nyaa.si/view/2133634#sonarr" {
-		t.Errorf("SonarrGUID = %q, want it unchanged by the harvest", items[0].SonarrGUID)
-	}
-}
-
 // TestRebuildWarnsWhenABPasskeyMissing pins the operator nudge: a rebuild that
 // meets AnimeBytes releases with no configured passkey still writes the snapshot
 // (Nyaa unaffected) and logs ONE warning carrying the count of AB releases it
@@ -419,54 +397,6 @@ func TestRebuildDropsOversizedItem(t *testing.T) {
 	}
 }
 
-// TestRebuildDropsOversizedCachedTitle pins the titles-cache ingress of the shared
-// persisted-item limits: a previous snapshot whose feed items are all bounded but
-// whose harvested-title cache carries an over-limit value must DROP that entry,
-// warn, and keep the journal - the carried item stays in the feed under its
-// synthesized title. Accepting the cache would persist a snapshot the server's
-// reload prunes (applyTitles overwrites a carried title AFTER renderJournalItem's
-// creation-time check), but re-baselining costs the whole journal window: seen is
-// rebuilt from the current catalogue, so those releases can never reach RSS.
-func TestRebuildDropsOversizedCachedTitle(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "feed.json")
-	t0 := time.Date(2026, time.July, 1, 12, 0, 0, 0, time.UTC)
-	prev := snapshot{
-		Owners:    owns(keyed("nyaa:42", true)),
-		Published: map[string]bool{"nyaa:42": true},
-		Titles:    map[string]string{"nyaa:42": strings.Repeat("a", maxPersistedFieldBytes+1)},
-		NyaaFeed: []journalItem{
-			{PubDate: t0, Title: "Show - S01 (1080p) [G]", GUID: "https://nyaa.si/view/42", FirstSeen: t0, Key: "nyaa:42"},
-		},
-	}
-	writeSnapshotFile(t, path, &prev)
-	log, rec := capture.New()
-	w := newLoggedTestWriter(path, log)
-	w.now = func() time.Time { return t0.Add(time.Hour) }
-	entries := []seadex.Entry{nyaaEntry(7, 42, true, "Show - S01E01 (1080p) [G].mkv")}
-	if err := w.Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
-		t.Fatalf("Rebuild: %v", err)
-	}
-	snap := readSnapshotFile(t, path)
-	if len(snap.NyaaFeed) != 1 {
-		t.Fatalf("feed = %d items, want the carried item kept (an oversized cached title costs one re-harvest, not the journal window)", len(snap.NyaaFeed))
-	}
-	if got := snap.NyaaFeed[0].Title; got != "Show - S01E01 (1080p) [G]" {
-		t.Errorf("carried item title = %q, want the synthesized title (the over-limit cached title must not be applied)", got)
-	}
-	if len(snap.Titles) != 0 {
-		t.Errorf("titles after the drop = %v, want empty", snap.Titles)
-	}
-	if !snap.Published["nyaa:42"] {
-		t.Errorf("publication log missing the curated identity: %v", snap.Published)
-	}
-	if rec.Contains(msgSnapshotMalformed) {
-		t.Errorf("oversized cached title re-baselined the journal; log output:\n%s", strings.Join(rec.Messages(), "\n"))
-	}
-	if !rec.Contains("previous feed snapshot dropped over-limit cached titles; the harvest re-earns them") {
-		t.Errorf("oversized cached title not warned; log output:\n%s", strings.Join(rec.Messages(), "\n"))
-	}
-}
-
 // TestPersistRejectsOversizedSnapshot pins the write-side size bound: a
 // snapshot that encodes past maxFeedBytes (which Indexer.reload would refuse)
 // is refused mid-stream before the commit, with a size error naming the
@@ -481,11 +411,11 @@ func TestPersistRejectsOversizedSnapshot(t *testing.T) {
 	if err := os.WriteFile(path, previous, 0o600); err != nil {
 		t.Fatalf("seed previous snapshot: %v", err)
 	}
-	titles := make(map[string]string, maxFeedBytes/1024+1)
+	answers := make(map[string]trackerAnswer, maxFeedBytes/1024+1)
 	for i := range maxFeedBytes/1024 + 1 {
-		titles["nyaa:"+strconv.Itoa(i)] = strings.Repeat("a", 1024)
+		answers["nyaa:"+strconv.Itoa(i)] = trackerAnswer{Quality: strings.Repeat("a", 1024)}
 	}
-	snap := &snapshot{Owners: owns(), Published: map[string]bool{}, Titles: titles}
+	snap := &snapshot{Owners: owns(), Published: map[string]bool{}, Answers: answers}
 	logger, recorder := capture.New()
 	err := NewFeedWriter(&FeedWriterConfig{Path: path}, logger, nil).persist(t.Context(), snap)
 	if err == nil {
@@ -978,7 +908,7 @@ func TestValidPersistedItemRejectsOversizedCategoryList(t *testing.T) {
 // the persisted string-field cap: the documented contract rejects only values
 // PAST maxPersistedFieldBytes, so an exactly-at-limit field stays valid. The
 // oversized-field tests alone leave a boundary slip from `>` to `>=` undetected,
-// which would reject every at-limit title the harvest can legitimately produce.
+// which would reject every at-limit title a pass can legitimately write.
 func TestValidPersistedItemAcceptsMaxFieldLength(t *testing.T) {
 	atLimit := strings.Repeat("x", maxPersistedFieldBytes)
 	it := journalItem{Title: atLimit}
@@ -1173,54 +1103,6 @@ func TestRebuildDropsOversizedABFeedItem(t *testing.T) {
 	}
 }
 
-// TestRetainValidTitlesDropsOverLimitEntries pins BOTH arms of the
-// harvested-title cache ingress: the cached title (applied over a carried
-// item's title after the creation-time check) and its KEY, which is a journal
-// key carried forward across rebuilds. Each over-limit entry is dropped and
-// counted while the rest of the cache survives - the journal is never
-// re-baselined for a re-earnable derived value. The at-limit case pins
-// the inclusive endpoint: the documented contract refuses only values PAST
-// maxPersistedFieldBytes.
-func TestRetainValidTitlesDropsOverLimitEntries(t *testing.T) {
-	over := strings.Repeat("x", maxPersistedFieldBytes+1)
-	atLimit := strings.Repeat("x", maxPersistedFieldBytes)
-	tests := map[string]struct {
-		in      map[string]string
-		want    map[string]string
-		dropped int
-	}{
-		"over-limit key dropped, sibling kept": {
-			in:      map[string]string{over: "Show - S01 (1080p) [G]", "nyaa:7": "Show - S02 (1080p) [G]"},
-			want:    map[string]string{"nyaa:7": "Show - S02 (1080p) [G]"},
-			dropped: 1,
-		},
-		"over-limit title dropped, sibling kept": {
-			in:      map[string]string{"nyaa:42": over, "nyaa:7": "Show - S02 (1080p) [G]"},
-			want:    map[string]string{"nyaa:7": "Show - S02 (1080p) [G]"},
-			dropped: 1,
-		},
-		"at-limit key and title kept": {
-			in:   map[string]string{atLimit: atLimit},
-			want: map[string]string{atLimit: atLimit},
-		},
-		"empty title dropped without counting": {
-			in:   map[string]string{"nyaa:42": ""},
-			want: map[string]string{},
-		},
-	}
-	for name, tc := range tests {
-		t.Run(name, func(t *testing.T) {
-			got, dropped := retainValidTitles(tc.in)
-			if !maps.Equal(got, tc.want) {
-				t.Errorf("retainValidTitles kept %d entries, want %d", len(got), len(tc.want))
-			}
-			if dropped != tc.dropped {
-				t.Errorf("dropped = %d, want %d", dropped, tc.dropped)
-			}
-		})
-	}
-}
-
 // TestSeenLedgerWithinLimitsBoundary pins the inclusive endpoint of the
 // publication-log key cap: the documented contract rejects only keys PAST
 // maxPersistedFieldBytes, so an exactly-at-limit key must stay accepted. The
@@ -1395,68 +1277,6 @@ func TestRebuildNeverLogsABPasskey(t *testing.T) {
 			}
 			return true
 		})
-	}
-}
-
-// TestLoadPreviousDropsOversizedHarvestCheckpoint pins the cursor's size-cap
-// arm at the load boundary: a cursor past maxPersistedCursorBytes is
-// external corruption and must be reset. The cursor is the one persisted string
-// carried forward verbatim, so without the reset attacker-shaped text rides
-// every future snapshot until persist exceeds maxFeedBytes and wedges every
-// rebuild. Only the cursor is discarded - the valid journal stays usable.
-func TestLoadPreviousDropsOversizedHarvestCheckpoint(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "feed.json")
-	cursor := strings.Repeat("x", maxPersistedCursorBytes+1)
-	writeSnapshotFile(t, path, &snapshot{
-		Owners:        owns(),
-		Published:     map[string]bool{"nyaa:42": true},
-		HarvestCursor: cursor,
-	})
-	log, rec := capture.New()
-	w := NewFeedWriter(&FeedWriterConfig{Path: path}, log, nil)
-	prev, err := w.loadPrevious(t.Context())
-	if err != nil {
-		t.Fatalf("loadPrevious: %v", err)
-	}
-	if prev.baseline {
-		t.Error("oversized harvest cursor re-baselined the valid journal, want only the cursor reset")
-	}
-	if prev.cursor != "" {
-		t.Errorf("loadPrevious cursor = %d bytes, want empty after exceeding the %d-byte cap", len(prev.cursor), maxPersistedCursorBytes)
-	}
-	if !prev.published["nyaa:42"] {
-		t.Errorf("loadPrevious discarded the valid publication log while resetting the cursor: %v", prev.published)
-	}
-	if !rec.Contains("previous feed snapshot harvest cursor exceeds size cap; restarting the harvest rotation") {
-		t.Errorf("oversized harvest cursor warning not logged; log output:\n%s", strings.Join(rec.Messages(), "\n"))
-	}
-}
-
-// TestLoadPreviousKeepsAHarvestCheckpointExactlyAtTheCap pins the inclusive end
-// of the cursor's size cap: maxPersistedCursorBytes is a value the writer itself
-// may legitimately have persisted, so a cursor of exactly that length is not
-// corruption and must survive the load. Resetting it there would restart the
-// harvest rotation from the head on every cycle, re-querying shows the previous
-// rebuild had already passed.
-func TestLoadPreviousKeepsAHarvestCheckpointExactlyAtTheCap(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "feed.json")
-	cursor := strings.Repeat("x", maxPersistedCursorBytes)
-	writeSnapshotFile(t, path, &snapshot{
-		Owners:        owns(),
-		Published:     map[string]bool{"nyaa:42": true},
-		HarvestCursor: cursor,
-	})
-	log, rec := capture.New()
-	w := NewFeedWriter(&FeedWriterConfig{Path: path}, log, nil)
-	prev, err := w.loadPrevious(t.Context())
-	if err != nil {
-		t.Fatalf("loadPrevious: %v", err)
-	}
-	if prev.cursor != cursor {
-		t.Errorf("loadPrevious cursor = %d bytes, want the %d-byte cursor kept (the cap is inclusive)", len(prev.cursor), maxPersistedCursorBytes)
-	}
-	if rec.Contains("previous feed snapshot harvest cursor exceeds size cap") {
-		t.Errorf("a cursor exactly at the cap warned as oversized; log output:\n%s", strings.Join(rec.Messages(), "\n"))
 	}
 }
 
@@ -1970,12 +1790,12 @@ func TestDecodeSnapshotBoundsAggregateMapEntries(t *testing.T) {
 	var b strings.Builder
 	b.WriteString(`{"version":2,"nyaa_feed":[],"ab_feed":[]`)
 	// Three DIFFERENT members, each exactly at maxSnapshotMapEntries and each
-	// individually legal: the publication log (bool values), the harvested-title
-	// cache (string values) and the ownership fact (array values, one empty array
+	// individually legal: the publication log (bool values), the trackers'
+	// answers (object values) and the ownership fact (array values, one empty array
 	// per owner so each owner costs exactly one charged entry).
 	for _, m := range []struct{ name, value string }{
 		{"published", `:true`},
-		{"harvested_titles", `:"t"`},
+		{"tracker_answers", `:{}`},
 		{"owners", `:[]`},
 	} {
 		b.WriteString(`,"`)
@@ -2029,7 +1849,7 @@ func TestChargeSnapshotEntryAggregateBudgetBoundary(t *testing.T) {
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
 			perMap, entries := 0, tc.before
-			err := chargeSnapshotEntry("harvested_titles", &perMap, &entries)
+			err := chargeSnapshotEntry("tracker_answers", &perMap, &entries)
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("chargeSnapshotEntry(entries=%d) = %v, want error %v (budget %d)",
 					tc.before, err, tc.wantErr, maxSnapshotMapEntriesTotal)
@@ -2399,7 +2219,7 @@ func TestPersistWarnsApproachingSizeLimit(t *testing.T) {
 	sized := func(t *testing.T, total int) *snapshot {
 		t.Helper()
 		snap := func(n int) *snapshot {
-			return &snapshot{Owners: owns(), Published: map[string]bool{}, Titles: map[string]string{"nyaa:1": strings.Repeat("a", n)}}
+			return &snapshot{Owners: owns(), Published: map[string]bool{}, Answers: map[string]trackerAnswer{"nyaa:1": {Quality: "x" + strings.Repeat("a", n)}}}
 		}
 		base, err := json.Marshal(snap(0))
 		if err != nil {

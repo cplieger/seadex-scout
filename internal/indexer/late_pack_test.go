@@ -35,6 +35,10 @@ func TestAPackStartingLateIsLabeledWithItsEpisodes(t *testing.T) {
 		"outside the map's run":               {numbered(lulu, 64, 88), 4, 1, 25, "S04"},
 		"the map silent":                      {numbered(spy, 13, 25), 1, 0, 0, "S01"},
 		"an episode missing":                  {append(numbered(spy, 13, 15), numbered(spy, 17, 25)...), 1, 13, 25, "S01"},
+		"beside a specials folder":            {append(numbered(spy, 13, 14), "Specials S00E15-E16/Show - 15.mkv", "Specials S00E15-E16/Show - 16.mkv"), 1, 13, 16, "S01E13-E14"},
+		"numbers that fit both ways":          {numbered(lulu, 13, 14), 1, 13, 26, "S01"},
+		"two numberings":                      {append(numbered("Show.S02E%02d.1080p.BluRay-G.mkv", 13, 24), numbered(lulu, 25, 26)...), 2, 13, 26, "S02"},
+		"two episodes in one name":            {[]string{"Show.S01E13.S01E14.1080p.BluRay-G.mkv", "Show.S01E15.1080p.BluRay-G.mkv", "Show.S01E16.1080p.BluRay-G.mkv"}, 1, 13, 16, "S01"},
 		"another season's files":              {numbered(spy, 13, 25), 2, 13, 25, "S02"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -48,6 +52,9 @@ func TestAPackStartingLateIsLabeledWithItsEpisodes(t *testing.T) {
 				t.Errorf("label = %q (%v), want %q", got, ok, tc.want)
 			}
 			for show, m := range map[string]EntryInfo{"headed": meta, "derived": func() EntryInfo { m := meta; m.Title = ""; return m }()} {
+				if show == "derived" && name == "two episodes in one name" {
+					continue // one token is left standing, and the check refuses it
+				}
 				c := newTitleCheck(t.Context(), passReadBudget)
 				title, o := c.rssTitle(&tor, &m, true)
 				if o != titleOK {

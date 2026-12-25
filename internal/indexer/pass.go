@@ -14,11 +14,12 @@ import (
 
 // This file is THE pass. The reconcile and the tick run it over the same
 // input, the whole SeaDex catalogue (the tick's is the scout's held catalogue
-// with its window merged in); the only difference is the Prowlarr harvest.
+// with its window merged in); the only difference is that the
+// reconcile asks the trackers (ask.go).
 
 // Pass names which loop iteration runs a feed pass. Both fold every entry they
-// are handed; only the full pass harvests tracker titles, because the harvest
-// is rate-paced and rotates over the whole journal on the reconcile's cadence.
+// are handed; only the full pass asks the trackers for what file names leave
+// open, so a release's tries are spread over days.
 type Pass int
 
 const (
@@ -418,7 +419,7 @@ func (v readFreeVotes) settled(p *plannedOwner) (twin, swap bool) {
 	return cv.twin.vetoed(), cv.swap.vetoed()
 }
 
-// run is the one pass. The harvest is the only step a quick pass skips.
+// run is the one pass. Asking the trackers is the only step a quick pass skips.
 func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedInfo, kind Pass) error {
 	infoFor := entryInfoFunc(info.Entry)
 	prev, err := w.loadPrevious(ctx)
@@ -426,17 +427,20 @@ func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedI
 		return err
 	}
 
-	ev := newEvidence(entries, w.tags)
+	now := w.now()
+	var js journalStats
+	answers := prev.answers
+	if kind == FullPass && !prev.baseline {
+		js.asked = w.asker.ask(ctx, w.questions(entries, &prev, infoFor), answers, infoFor)
+	}
+	ev := newEvidence(withAnswers(entries, answers), w.tags)
 	// The ownership and the journal read under budgets of their own, so cold
 	// ownership work never spends the journal's reads or its time.
 	owned := newTitleCheck(ctx, w.reads)
 	journaled := newTitleCheck(ctx, w.reads)
-	now := w.now()
-	var js journalStats
 	writes := passWrites{
 		owners:    w.memo.ownership(owned, ev, infoFor),
-		titles:    prev.titles,
-		cursor:    prev.cursor,
+		answers:   keepAnswers(answers, ev),
 		published: map[string]bool{},
 	}
 	if prev.baseline {
@@ -444,7 +448,6 @@ func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedI
 		// the journal starts empty, growing only from genuinely new curation:
 		// backfill is search's job.
 		writes.published = baselinePublications(ev.kept)
-		writes.titles = map[string]string{}
 		w.log.Info("indexer feed journal baselined; RSS feed starts empty and grows from newly curated releases",
 			"reason", prev.reason, "published", len(writes.published))
 	} else {
@@ -452,8 +455,6 @@ func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedI
 			w: w, ev: ev, check: journaled, published: prev.published, publish: writes.published,
 			infoFor: infoFor, nonAired: info.nonAiredOrder, js: &js, now: now,
 		}
-		// ONE audit value across both feeds, so its onset latch is per PASS.
-		audit := titleAudit{check: journaled, report: w.packDisagreementReporter()}
 		// Carry BOTH journals regardless of configuration: a tracker's off switch must
 		// be reversible.
 		carriedNyaa := pass.carryJournal(prev.nyaaFeed, upstreamNyaa)
@@ -464,20 +465,6 @@ func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedI
 		carriedNyaa = append(carriedNyaa, newNyaa...)
 		carriedAB = append(carriedAB, newAB...)
 		writes.nyaa, writes.ab = carriedNyaa, carriedAB
-
-		// Only a row SeaDex lists now has a title the census decides, so only
-		// such rows are due a harvest query.
-		feeds := map[string][]journalItem{upstreamNyaa: pass.listed(writes.nyaa), upstreamAB: pass.listed(writes.ab)}
-		if kind == FullPass {
-			js.harvest, writes.cursor = w.harvest.harvestTitles(ctx, feeds, writes.titles, infoFor, prev.cursor)
-		} else {
-			// The other three harvest counters are ACTIONS, so a quick pass's zeros are true.
-			js.harvest.pending = unharvestedCount(feeds, writes.titles)
-		}
-		// The harvested titles are decided on each item's whole holder set.
-		audit.census = pass.census(writes.nyaa, writes.ab)
-		applyTitles(writes.nyaa, writes.titles, audit)
-		applyTitles(writes.ab, writes.titles, audit)
 	}
 
 	js.readsSkipped = owned.skipped + journaled.skipped
@@ -487,8 +474,6 @@ func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedI
 	// walking an RSS feed stops at the first item older than its last sync, so a
 	// new item appended at the tail would be unreachable.
 	writes.nyaa, writes.ab = sortFeed(writes.nyaa), sortFeed(writes.ab)
-	// The harvest cache keeps only the keys still journaled.
-	writes.titles = retainTitles(writes.titles, writes.nyaa, writes.ab)
 
 	snap := buildSnapshot(&prev, &writes)
 	if err := w.publicationLogPersistable(&snap, kind); err != nil {
@@ -497,9 +482,6 @@ func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedI
 	if err := w.persist(ctx, &snap); err != nil {
 		return err
 	}
-	// Only after persist: a refused snapshot leaves the previous journal served,
-	// and a key still in it must stay reported.
-	w.retainPackWarned(snap.NyaaFeed, snap.ABFeed)
 	w.logPass(&snap, ev, &js, len(entries), kind)
 	return nil
 }
@@ -538,8 +520,7 @@ func (w *FeedWriter) logPass(snap *snapshot, ev *passEvidence, js *journalStats,
 		"title_reads_skipped", js.readsSkipped, "title_reads_interrupted", js.readsInterrupted,
 		"ab_releases_skipped", js.abSkippedNoPasskey,
 		"published", len(snap.Published),
-		"harvest_queries", js.harvest.queries, "harvest_matched", js.harvest.matched,
-		"harvest_rejected", js.harvest.rejected, "harvest_pending", js.harvest.pending)
+		"tracker_queries", js.asked.queries, "tracker_open", js.asked.open)
 	if js.abSkippedNoPasskey > 0 && w.enablement.enabled(upstreamAB) {
 		// The nudge fires on BOTH paths so the operator learns why the AB feed is
 		// empty from the pass that met the releases. Nothing is published for a

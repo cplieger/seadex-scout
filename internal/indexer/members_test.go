@@ -767,7 +767,7 @@ func TestSnapshotRoundTripsThroughTheBoundedDecoder(t *testing.T) {
 		Version:   currentFeedVersion,
 		Owners:    mergeOwners(ownsBy(7, stampedOwner(hashed("nyaa:7", strings.Repeat("b", 40), true)))),
 		Published: publishedSignals("nyaa:7"),
-		Titles:    map[string]string{"nyaa:7": "Show - S01"},
+		Answers:   map[string]trackerAnswer{"nyaa:7": {Quality: "1080p BluRay", Asked: 3}},
 	}
 	data, err := json.Marshal(&in)
 	if err != nil {
@@ -782,6 +782,9 @@ func TestSnapshotRoundTripsThroughTheBoundedDecoder(t *testing.T) {
 	}
 	if !maps.Equal(got.Published, in.Published) {
 		t.Errorf("publication log round-trip = %v, want %v", got.Published, in.Published)
+	}
+	if !maps.Equal(got.Answers, in.Answers) {
+		t.Errorf("answers round-trip = %v, want %v", got.Answers, in.Answers)
 	}
 	if !strings.Contains(string(data), `"owners"`) {
 		t.Error("the persisted document does not name the owners member")

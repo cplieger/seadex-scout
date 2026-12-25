@@ -13,7 +13,7 @@ import (
 // currentFeedVersion is the persisted feed.json schema version. It exists because
 // the file carries members that ACCUMULATE state and cannot be re-derived from the
 // catalogue: the publication log is permanent by design, and the journal renders
-// carry FirstSeen plus harvested titles no SeaDex record holds. An older binary
+// carry a FirstSeen no SeaDex record holds. An older binary
 // silently drops unknown fields and rewrites the file, which for those members is
 // irreversible. A snapshot at any other version RE-BASELINES rather than being
 // refused: the cost is one empty-RSS window, against a permanently mis-recorded
@@ -39,16 +39,10 @@ const (
 	// when the fact occurs, never rewritten and never deleted by any pass. You
 	// cannot un-serve something (see appendPublished).
 	memberPublished snapshotMember = "published"
-	// memberHarvestedTitles CARRIES VALIDATED, measured per JOURNAL KEY: the
-	// tracker titles the harvest fetched, never an app edit, in the form the
-	// loader already VOUCHED rather than the raw decoded one, which is what stops
-	// a value the ingress gate refused being re-persisted by every pass that does
-	// not own it. Older builds kept edited titles under "titles", which this
-	// build reads as an unknown key, so those items are harvested again.
-	memberHarvestedTitles snapshotMember = "harvested_titles"
-	// memberHarvestCursor CARRIES VALIDATED, measured per snapshot: the vouched
-	// harvest rotation position, for the same reason as memberHarvestedTitles.
-	memberHarvestCursor snapshotMember = "harvest_cursor"
+	// memberAnswers CARRIES VALIDATED, measured per JOURNAL KEY: what the
+	// trackers said of releases whose file names are silent (ask.go), for as
+	// long as SeaDex lists them.
+	memberAnswers snapshotMember = "tracker_answers"
 	// memberNyaaFeed is the MATERIALIZED PAST, measured per ITEM: append plus an
 	// age-out whose criterion is the item's OWN FirstSeen rather than membership
 	// of the pass's input.
@@ -63,7 +57,7 @@ const (
 // closed set the totality test compares the snapshot struct against.
 var allSnapshotMembers = [...]snapshotMember{
 	memberVersion, memberOwners, memberPublished,
-	memberHarvestedTitles, memberHarvestCursor, memberNyaaFeed, memberABFeed,
+	memberAnswers, memberNyaaFeed, memberABFeed,
 }
 
 // ownedRelease is one release an AniList entry contributes to the curation index:
@@ -346,11 +340,8 @@ type passWrites struct {
 	// SeaDex already lists) and a DISABLED scope, whose curated releases are
 	// forfeited as they are seen so re-enabling cannot re-broadcast its catalogue.
 	published map[string]bool
-	// titles is the validated harvested-title cache, advanced by whatever this
-	// pass's harvest earned.
-	titles map[string]string
-	// cursor is the validated harvest rotation position.
-	cursor string
+	// answers is the trackers' answers, with what this pass asked for.
+	answers map[string]trackerAnswer
 	// nyaa and ab are the journals after carry, age-out and growth.
 	nyaa, ab []journalItem
 }
@@ -360,13 +351,12 @@ type passWrites struct {
 // Every member is a direct assignment, so there is nothing here that can fail.
 func buildSnapshot(prev *feedState, w *passWrites) snapshot {
 	return snapshot{
-		Version:       currentFeedVersion,
-		Owners:        w.owners,
-		Published:     appendPublished(prev.published, w.published),
-		Titles:        w.titles,
-		HarvestCursor: w.cursor,
-		NyaaFeed:      w.nyaa,
-		ABFeed:        w.ab,
+		Version:   currentFeedVersion,
+		Owners:    w.owners,
+		Published: appendPublished(prev.published, w.published),
+		Answers:   w.answers,
+		NyaaFeed:  w.nyaa,
+		ABFeed:    w.ab,
 	}
 }
 

@@ -888,14 +888,14 @@ func TestConsumerWarningsStayIndependent(t *testing.T) {
 	client := &http.Client{}
 	ix := New(&Config{UpstreamConfig: cfg}, log, client)
 	writer := NewFeedWriter(&FeedWriterConfig{UpstreamConfig: cfg}, log, client)
-	if len(ix.upstreams) != 1 || len(writer.harvest.upstreams) != 1 {
-		t.Fatalf("consumer upstream counts = (%d, %d), want (1, 1)", len(ix.upstreams), len(writer.harvest.upstreams))
+	if len(ix.upstreams) != 1 || len(writer.asker.upstreams) != 1 {
+		t.Fatalf("consumer upstream counts = (%d, %d), want (1, 1)", len(ix.upstreams), len(writer.asker.upstreams))
 	}
-	if ix.upstreams[0] == writer.harvest.upstreams[0] {
+	if ix.upstreams[0] == writer.asker.upstreams[0] {
 		t.Fatal("the two consumers share one upstream instance, so they share its WARN-onset latches")
 	}
 
-	for _, u := range []*upstream{ix.upstreams[0], writer.harvest.upstreams[0]} {
+	for _, u := range []*upstream{ix.upstreams[0], writer.asker.upstreams[0]} {
 		u.filterDownloadURLs([]item{
 			{Title: "foreign download", DownloadURL: "https://evil.example/steal"},
 			{

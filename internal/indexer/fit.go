@@ -241,8 +241,7 @@ func (v seasonVeto) or(o seasonVeto) seasonVeto {
 
 // vetoedBy reports whether t makes a claim v refutes: one or several whole
 // seasons under the count veto, one under the seasons veto. No
-// harvested title, and no searched title but Radarr's, may serve such a
-// claim uncorrected.
+// searched title but Radarr's may serve such a claim.
 func (t *titleRead) vetoedBy(v seasonVeto) bool {
 	return v.count && t.readsSeason(true) || v.seasons && t.readsSeason(false)
 }
@@ -356,7 +355,7 @@ func (t *titleRead) unplaced(keys [len(sonarrLines)]string) bool {
 // of them, and no reader call, a show title's keys included, started once
 // the time the unit's reader calls took leaves less of within than
 // titleReadWorstCase. Only the reader calls spend within: the unit's other
-// work, a harvest's network wait included, never does. A call past either
+// work never does. A call past either
 // bound is not made: its title is deferred.
 type readBudget struct {
 	reads  int
@@ -492,7 +491,7 @@ func (c *titleCheck) approvedBare(title string, keys [len(sonarrLines)]string) t
 }
 
 // wireReady is the read-free precheck of a title seadex-scout writes (a
-// candidate or a harvest edit): it is its own wire text (onWire), within
+// candidate): it is its own wire text (onWire), within
 // readable's limits, and its version number is rev's.
 func wireReady(title string, rev release.Revision) bool {
 	return onWire(title) && readable(title) && release.ParseTitleRevision(title).Version == rev.Version

@@ -22,27 +22,3 @@ var reStrip = regexp.MustCompile(`[^a-z0-9]+`)
 func Normalize(s string) string {
 	return reStrip.ReplaceAllString(strings.ToLower(s), "")
 }
-
-// ContainsKey reports whether candidate carries want - a key produced by
-// Normalize - as its own vocabulary: an EXACT match against a run of the
-// candidate's own alphanumeric tokens, split on the SAME character class
-// Normalize strips, which is why this comparison lives beside it.
-func ContainsKey(candidate, want string) bool {
-	tokens := strings.FieldsFunc(strings.ToLower(candidate), func(r rune) bool {
-		return (r < '0' || r > '9') && (r < 'a' || r > 'z')
-	})
-	var joined strings.Builder
-	for start := range tokens {
-		joined.Reset()
-		for _, token := range tokens[start:] {
-			joined.WriteString(token)
-			if joined.Len() >= len(want) {
-				if joined.String() == want {
-					return true
-				}
-				break
-			}
-		}
-	}
-	return false
-}

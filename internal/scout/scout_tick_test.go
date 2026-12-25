@@ -503,7 +503,7 @@ func TestTickRunsTheQuickPassOverTheMergedCatalogue(t *testing.T) {
 		t.Fatal("tick healthy=false, want true")
 	}
 	if feed.calls != 1 {
-		t.Errorf("full passes after the tick = %d, want the reconcile's 1 (a tick must never harvest)", feed.calls)
+		t.Errorf("full passes after the tick = %d, want the reconcile's 1 (a tick must never ask the trackers)", feed.calls)
 	}
 	want := []int{1001, 1002, frierenAniListID}
 	slices.Sort(want)

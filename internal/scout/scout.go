@@ -903,7 +903,7 @@ func (s *Scout) quickCatalogue(since time.Time) *catalogue {
 }
 
 // quickPass is the tick's feed pass: the catalogue with this tick's window
-// entries merged in, folded whole with no title harvest. A failure keeps the
+// entries merged in, folded whole with no tracker asked. A failure keeps the
 // last-good feed rather than degrading the tick.
 func (s *Scout) quickPass(ctx context.Context, cat *catalogue, window []seadex.Entry, idx *mapping.Index, st *state.State) {
 	cat.accept(window)

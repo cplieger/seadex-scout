@@ -8,6 +8,8 @@
 package classify
 
 import (
+	"cmp"
+
 	"github.com/cplieger/seadex-scout/internal/filter"
 	"github.com/cplieger/seadex-scout/internal/payload"
 	"github.com/cplieger/seadex-scout/internal/release"
@@ -114,12 +116,30 @@ func BestRevisions(entry *seadex.Entry) map[string]release.Revision {
 	return out
 }
 
-// Quality is what a torrent's own file names state about its quality; a
-// zero field is a fact the names do not state.
+// Quality is what a release's names state about its quality; a zero field is
+// a fact they do not state. Split is whether they state two sources.
 type Quality struct {
 	Resolution string
 	Source     release.Source
 	Remux      bool
+	Split      bool
+}
+
+// Silent reports whether a fact is missing that another name of the release
+// could state: its source, or the resolution of any source but a DVD, which
+// needs none. Names that state two sources are not silent.
+func (q Quality) Silent() bool {
+	return !q.Split && (q.Source == "" || q.Resolution == "" && q.Source != release.SourceDVD)
+}
+
+// With is q with the facts it is silent on taken from other, q itself where
+// the two contradict each other.
+func (q Quality) With(other Quality) Quality {
+	differ := func(a, b string) bool { return a != "" && b != "" && a != b }
+	if !q.Silent() || other.Split || differ(q.Resolution, other.Resolution) || differ(string(q.Source), string(other.Source)) {
+		return q
+	}
+	return Quality{Resolution: cmp.Or(q.Resolution, other.Resolution), Source: cmp.Or(q.Source, other.Source), Remux: q.Remux || other.Remux}
 }
 
 // FileQuality classifies a torrent's resolution, source and Remux marking from
@@ -127,25 +147,28 @@ type Quality struct {
 // entry notes are excluded: they are entry-wide and routinely describe sibling
 // releases. Source is set only when every name stating one states the same
 // family, so disagreeing names leave it unset rather than guessed.
-func FileQuality(files []seadex.File) Quality {
-	names := payload.Names(files)
+func FileQuality(files []seadex.File) Quality { return TitleQuality(payload.Names(files)) }
+
+// TitleQuality is FileQuality over the given names of one release.
+func TitleQuality(names []string) Quality {
 	rel := release.Classify(&release.Input{Names: names})
-	return Quality{Resolution: rel.Resolution, Source: agreedSource(names), Remux: rel.Kind == release.KindRemux}
+	source, split := agreedSource(names)
+	return Quality{Resolution: rel.Resolution, Source: source, Remux: rel.Kind == release.KindRemux, Split: split}
 }
 
-// agreedSource is the one source family the names that state one agree on.
-func agreedSource(names []string) release.Source {
-	var agreed release.Source
+// agreedSource is the one source family the names that state one agree on;
+// split is whether they do not.
+func agreedSource(names []string) (agreed release.Source, split bool) {
 	for _, name := range names {
 		switch src := release.ParseSource(name); {
 		case src == "":
 		case agreed == "":
 			agreed = src
 		case src != agreed:
-			return ""
+			return "", true
 		}
 	}
-	return agreed
+	return agreed, false
 }
 
 // --- Shared entry-state verdict rules ---

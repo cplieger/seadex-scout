@@ -65,11 +65,11 @@ A Custom Format with only the tier flag, `Freeleech25` or `Freeleech75` alone, s
 
 Open Settings, Profiles, your anime profile, Custom Formats. Give `SeaDex (best)` a high positive score, such as `100`, and `SeaDex (alt)` a lower one, such as `50`. Sonarr and Radarr now prefer, and upgrade to, SeaDex's pick over an equal non-SeaDex release.
 
-An RSS title takes the release's revision, a `v2`, `PROPER` or `REPACK`, by the rule [How seadex-scout works](how-it-works.md#revisions) describes, where the title has a place for it. That holds even when only one reissued episode of a pack carries it. A tracker's own title for a pack gets the revision only when it names the whole season, such as `S01`.
+An RSS title takes the release's revision, a `v2`, `PROPER` or `REPACK`, by the rule [How seadex-scout works](how-it-works.md#revisions) describes, where the title has a place for it. That holds even when only one reissued episode of a pack carries it.
 
 Sonarr or Radarr can then upgrade a v1 it already holds from the same group. Whether it does depends on the **Propers and Repacks** setting under Settings, Media Management. `Prefer and Upgrade` upgrades automatically. The other two choices leave the upgrade to you.
 
-The titles seadex-scout writes, for RSS items and the series-titled items such as `S00Exx`, name each release's source and Remux whenever its file names show them with a resolution, or show a DVD. The qualities your profile leaves out then hold for SeaDex's releases too. A release whose names show a resolution and no source or Remux reads to Sonarr as HDTV at that resolution.
+The titles seadex-scout writes, for RSS items and the series-titled items such as `S00Exx`, name each release's source and Remux whenever its file names, or else its tracker's title, show them with a resolution, or show a DVD. The qualities your profile leaves out then hold for SeaDex's releases too. A release that shows a resolution and no source or Remux reads to Sonarr as HDTV at that resolution.
 
 ## Series in another episode order
 
@@ -84,8 +84,6 @@ A clean pass is one in which every Sonarr and Radarr read succeeded and no arr's
 A Sonarr series list that a pass read in full still puts a series under the rule when a later read in that pass fails, such as the tags, an episode read or the Radarr library. It lifts the rule only on a clean pass, because a failure can mean that another Sonarr now answers the URL, and that Sonarr may number the series in another order. So a series that Sonarr moves back to the aired order stays under the rule until the next clean pass. A pass that could not read the Sonarr list changes nothing. A pass that a shutdown stopped after the Sonarr list still saves the series that list put under the rule, so they are under it from the first feed the restarted seadex-scout builds. Removing `state.json` clears what seadex-scout remembers. Until seadex-scout has read a Sonarr, it knows no order, and the feed labels every series in TheTVDB's aired seasons.
 
 An item already in the feed for such a series whose release left SeaDex keeps its title when it is a film and loses its second series-titled item. Any other such item leaves the feed for good, since its title may carry an aired season label and seadex-scout cannot write it again. An item whose release SeaDex still lists but that the feed cannot build again under the rule is held back instead. Once a pass builds it again, such as the first clean full pass that lists the series in the aired order, it is served again under its first-seen time, until its 14 days in the feed are over. Sonarr or Radarr may already have read past that time in its RSS sync and miss it; a search still finds it.
-
-To swap an RSS item's title for the tracker's real release title, seadex-scout looks the release up on Nyaa in the daily full pass. For such a series it searches by the series title alone, without a season, so the lookup returns more results to sort through. Once the lookup finds the release, its RSS item carries the tracker's title as the tracker wrote it, with any season or episode numbers it names. seadex-scout writes no numbers into that title under the rule. It can still add the release's revision, such as `v2`, after the tracker's numbers, and for a season pack only when that title names the whole season. The lookup never changes which releases the feed offers.
 
 ## Per-tracker search gating
 

@@ -26,6 +26,10 @@ type Torrent struct {
 	Tags         []string `json:"tags"`
 	IsBest       bool     `json:"isBest"`
 	DualAudio    bool     `json:"dualAudio"`
+	// TrackerQuality is the resolution, source and Remux its tracker's title
+	// states, "" when its file names state them or nobody asked. SeaDex does
+	// not send it: the feed fills it in.
+	TrackerQuality string `json:"-"`
 }
 
 // ValidInfoHash returns h lowercased when it is a 40-char SHA-1 hex info hash,
