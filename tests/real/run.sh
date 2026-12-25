@@ -54,7 +54,7 @@ connect() { # name tag url
     prowlarr:{nyaa_url:"http://prowlarr:9696/1/api",animebytes_url:""},animebytes:{account:false}}' | scout call settings.save_connections -
 }
 # shellcheck disable=SC2329 # called through until_ok
-idle() { scout call jobs.list | jq -e '[.items[]|select(.kind=="full_check" and .ended!=null)]|length>='"$1"' and all(.items[]; .ended!=null)'; }
+idle() { scout call jobs.list | jq -e '([.items[]|select(.kind=="full_check" and .ended!=null)]|length)>='"$1"' and all(.items[]; .ended!=null)'; }
 want "a wrong address is named" "$(connect sonarr5 '"default"' http://nobody:8989 | jq -r '.fields[0]|.path+" "+.code')" "servers[0].url no_answer"
 want "connected to Sonarr 5" "$(connect sonarr5 '"default"' http://sonarr5:8989 | jq -r '.value.servers[0].key.set')" true
 until_ok 120 idle 1
