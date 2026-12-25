@@ -11,11 +11,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cplieger/arrapi/v3"
-	"github.com/cplieger/arrapi/v3/radarr"
-	"github.com/cplieger/arrapi/v3/sonarr"
+	"github.com/cplieger/arrapi/v4/radarr"
+	"github.com/cplieger/arrapi/v4/sonarr"
 	"github.com/cplieger/bolttable/v2"
 	"github.com/cplieger/bolttable/v2/settings"
+	"github.com/cplieger/go/core/masked"
+	outbound "github.com/cplieger/go/outbound/httpclient"
+	"github.com/cplieger/go/outbound/rest"
 	"github.com/cplieger/seadex-scout/internal/tagfilter"
 )
 
@@ -228,14 +230,12 @@ func (s *LibraryServer) answers(ctx context.Context) (field, code string) {
 		if bad != nil {
 			return fieldURL, faultAddress
 		}
-		defer c.Close()
 		_, err = c.Info(ctx)
 	} else {
 		c, bad := s.radarr(1)
 		if bad != nil {
 			return fieldURL, faultAddress
 		}
-		defer c.Close()
 		_, err = c.Info(ctx)
 	}
 	switch missed(err) {
@@ -252,11 +252,11 @@ func (s *LibraryServer) answers(ctx context.Context) (field, code string) {
 }
 
 func (s *LibraryServer) sonarr(attempts int) (*sonarr.Client, error) {
-	return sonarr.New(s.URL, arrapi.APIKey(s.Key.Text()), sonarr.WithMaxAttempts(attempts), sonarr.WithBaseDelay(time.Second))
+	return sonarr.New(s.URL, masked.NewSecret(s.Key.Text()), outbound.New(serverPatience), outbound.WithMaxAttempts(attempts), outbound.WithBaseDelay(time.Second))
 }
 
 func (s *LibraryServer) radarr(attempts int) (*radarr.Client, error) {
-	return radarr.New(s.URL, arrapi.APIKey(s.Key.Text()), radarr.WithMaxAttempts(attempts), radarr.WithBaseDelay(time.Second))
+	return radarr.New(s.URL, masked.NewSecret(s.Key.Text()), outbound.New(serverPatience), outbound.WithMaxAttempts(attempts), outbound.WithBaseDelay(time.Second))
 }
 
 // linkBase is where links to the server lead.
@@ -278,14 +278,19 @@ func missed(err error) string {
 	if err == nil {
 		return ""
 	}
-	if other, ok := errors.AsType[*arrapi.UnsupportedAPIError](err); ok {
-		if other.Reason == arrapi.ReasonUnsupportedVersion {
+	if other, ok := errors.AsType[*rest.AnswerError](err); ok {
+		if other.Field == "/version" {
 			return missedOld
 		}
 		return missedOther
 	}
-	if status, ok := errors.AsType[*arrapi.StatusError](err); ok && (status.Code == http.StatusUnauthorized || status.Code == http.StatusForbidden) {
-		return missedKey
+	if status, ok := errors.AsType[*outbound.StatusError](err); ok {
+		switch status.Code {
+		case http.StatusUnauthorized, http.StatusForbidden:
+			return missedKey
+		case http.StatusNotFound: // a web server with another path
+			return missedOther
+		}
 	}
 	return missedAway
 }

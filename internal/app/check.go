@@ -300,14 +300,12 @@ func (a *App) walk(ctx context.Context, s *LibraryServer) (library.Snapshot, arr
 		if err != nil {
 			return library.Snapshot{}, arrwalk.SonarrOrders{}, err
 		}
-		defer c.Close()
-		conf.Sonarr, conf.SonarrURL = arrwalk.FromSonarr(c), s.linkBase()
+		conf.Sonarr, conf.SonarrURL = c, s.linkBase()
 	} else {
 		c, err := s.radarr(3)
 		if err != nil {
 			return library.Snapshot{}, arrwalk.SonarrOrders{}, err
 		}
-		defer c.Close()
 		conf.Radarr, conf.RadarrURL = c, s.linkBase()
 	}
 	return arrwalk.NewWalker(&conf).Walk(ctx)
