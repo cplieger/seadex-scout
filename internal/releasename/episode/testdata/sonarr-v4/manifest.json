@@ -1,0 +1,43 @@
+{
+  "commit": "cab419ade8ac7fcab5bf80394ee492abd35d5f5a",
+  "repository": "https://github.com/Sonarr/Sonarr",
+  "branch": "main",
+  "files": {
+    "LICENSE.md": {
+      "path": "LICENSE.md",
+      "sha256": "8951bda6e616df7418ff3f80d9699f96da704df64f3bc9f0d5bb75a103680456"
+    },
+    "MediaFileExtensions.cs": {
+      "path": "src/NzbDrone.Core/MediaFiles/MediaFileExtensions.cs",
+      "sha256": "e2cfd58dba39e421d4d0c5c6bd0119e4e7f17f10413b5d1cc9b9fd8ff10e9045"
+    },
+    "ParsedEpisodeInfo.cs": {
+      "path": "src/NzbDrone.Core/Parser/Model/ParsedEpisodeInfo.cs",
+      "sha256": "d890bc5468591c4ccf81785097a76e506f5666e2ce897a464066770508d62528"
+    },
+    "Parser.cs": {
+      "path": "src/NzbDrone.Core/Parser/Parser.cs",
+      "sha256": "75bf052cdb9beede3c1814c653a70a8d627c218c08cd30ca66bc91d2907d158e"
+    },
+    "Quality.cs": {
+      "path": "src/NzbDrone.Core/Qualities/Quality.cs",
+      "sha256": "8ee20b2e04bbb898621a4e7d6786d0fcecf557341b7937ab62c1f0c9896cf621"
+    },
+    "QualityFinder.cs": {
+      "path": "src/NzbDrone.Core/Qualities/QualityFinder.cs",
+      "sha256": "fd7ab7a2a6714c6d12026fbe3342694dffb4be368f209bb6ae2961cd93a82835"
+    },
+    "QualityParser.cs": {
+      "path": "src/NzbDrone.Core/Parser/QualityParser.cs",
+      "sha256": "f4dabd9ae1da15d0d2af9a92c04b504d2329f9cb029b884542193a8eb1a7e391"
+    },
+    "RegexReplace.cs": {
+      "path": "src/NzbDrone.Core/Parser/RegexReplace.cs",
+      "sha256": "a533b38e7ede66cbb2e8f17d5dc1c293f8becddb5757c2c5c9598eb69096e588"
+    },
+    "StringExtensions.cs": {
+      "path": "src/NzbDrone.Common/Extensions/StringExtensions.cs",
+      "sha256": "76ec66e5c301d64893c56f7d5ce9ba490dbe2acaa9f0ab23ff25924013c5891f"
+    }
+  }
+}

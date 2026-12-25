@@ -1,0 +1,22 @@
+# Sonarr 5.0.0.3119 GET /api/v5/parse, one row per title; parsed=false means ParseTitle returned null; seasonNumbers empty is v5's no-season value (the v3 endpoint shows it as season -1); Sonarr source commit 5c6c271fdabaf3f6dda17511672f1f2ad7596ec5 (the develop head; Sonarr.Core.pdb's SourceLink), built 2026-12-07T14:32:07Z, .NET 10.0.15, image ghcr.io/hotio/sonarr@sha256:870a7717 (id 00f73c6f); recorded 17 Dec 17:46-17:47Z, recorded in a throwaway container (--network none) with TZ=UTC, so its local time is UTC; LANG=en_US.UTF-8, LC_ALL=en_US.UTF-8, LANGUAGE=en_US:en; ICU 76 loaded and globalization not invariant, so .NET's culture is en-US (read 17 Dec 17:46Z from a container started with the same flags)
+title	parsed	seriesTitle	seasonNumbers	episodeNumbers	absoluteEpisodeNumbers	specialAbsoluteEpisodeNumbers	airDate	fullSeason	isPartialSeason	seasonPart	isMultiSeason	isSeasonExtra	isSeasonTitle	special	isMiniSeries	isDaily	isAbsoluteNumbering	isPossibleSpecialEpisode	isPossibleSceneSeasonSpecial	isSplitEpisode	releaseType	releaseGroup	releaseHash	quality	revision
+Show‍S01E05-06 1080p	true	Show	1	5,6				false	false	0	false	false	false	false	false	false	false	false	false	false	multiEpisode			HDTV-1080p	1
+Show ‍S01E05-06 1080p	true	Show	1	5,6				false	false	0	false	false	false	false	false	false	false	false	false	false	multiEpisode			HDTV-1080p	1
+Show‌S01E05-06 1080p	true	Show	1	5,6				false	false	0	false	false	false	false	false	false	false	false	false	false	multiEpisode			HDTV-1080p	1
+Show ‌ S01E05-06 1080p	true	Show	1	5,6				false	false	0	false	false	false	false	false	false	false	false	false	false	multiEpisode			HDTV-1080p	1
+[Grp] Show‍ - 05 [1080p]	true	Show‍	0		5			false	false	0	false	false	false	false	false	false	true	false	false	false	singleEpisode	Grp		HDTV-1080p	1
+Show ２０２４ S01E01 1080p	true	Show ２０２４ S01E01 1080p						true	false	0	false	false	true	false	false	false	false	false	false	false	seasonPack			HDTV-1080p	1
+Show (２０２４) S01E01 1080p	true	Show S01E01 1080p						true	false	0	false	false	true	false	false	false	false	false	false	false	seasonPack			HDTV-1080p	1
+Alias A / Alias B / S01E01-02 of 02 (WEB-DL)	true	Alias B	1					true	false	0	false	false	false	false	false	false	false	false	false	false	seasonPack			WEBDL-480p	1
+Show 2018.04.28 Part 2) WEB-DL	true	Show	0				2018-04-28	false	false	0	false	false	false	false	false	true	false	false	false	false	unknown			WEBDL-480p	1
+Show 2018.04.28 Part 2 [v2] WEB-DL	true	Show	0				2018-04-28	false	false	0	false	false	false	false	false	true	false	false	false	false	unknown			WEBDL-480p	2
+One Piece - 1234 WEB-DL [Grp]	true	One Piece	12	34				false	false	0	false	false	false	false	false	false	false	false	false	false	singleEpisode	Grp		WEBDL-480p	1
+x - 1234	true	x	12	34				false	false	0	false	false	false	false	false	false	false	false	false	false	singleEpisode			Unknown	1
+Show S01 1080p	true	Show	1					true	false	0	false	false	false	false	false	false	false	false	false	false	seasonPack			HDTV-1080p	1
+Show S01E05 1080p	true	Show	1	5				false	false	0	false	false	false	false	false	false	false	false	false	false	singleEpisode			HDTV-1080p	1
+[Grp] Show S01 [BD 1080p]	true	Show	1					true	false	0	false	false	false	false	false	false	false	false	false	false	seasonPack	Grp		Bluray-1080p	1
+[Grp] Show S01E05 [BD 1080p]	true	Show	1	5				false	false	0	false	false	false	false	false	false	false	false	false	false	singleEpisode	Grp		Bluray-1080p	1
+[hchcsen] Michiko and Hatchin [BDRip 1080p HEVC FLAC]	true	Michiko and Hatchin						true	false	0	false	false	true	false	false	false	false	false	false	false	seasonPack	hchcsen		Bluray-1080p	1
+[hchcsen] Michiko to Hatchin S01 [BDRip 1080p HEVC FLAC]	true	Michiko to Hatchin	1					true	false	0	false	false	false	false	false	false	false	false	false	false	seasonPack	hchcsen		Bluray-1080p	1
+Michiko to Hatchin S01 1080p BluRay [hchcsen]	true	Michiko to Hatchin	1					true	false	0	false	false	false	false	false	false	false	false	false	false	seasonPack	hchcsen		Bluray-1080p	1
+Michiko to Hatchin S01 1080p BluRay Dual Audio [hchcsen]	true	Michiko to Hatchin	1					true	false	0	false	false	false	false	false	false	false	false	false	false	seasonPack	hchcsen		Bluray-1080p	1
