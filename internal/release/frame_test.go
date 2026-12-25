@@ -15,6 +15,11 @@ func TestDetectResolutionReadsAFrameSize(t *testing.T) {
 		"[Group] Show - 01 [DVDRip 720x576 x264 AC3].mkv":                            "",
 		"[Group] Show - 01 [720p 1920x1080].mkv":                                     "720p",
 		"[Group] Show - 01 [BD 1080x264 FLAC].mkv":                                   "",
+		"[Group] Show - 01 [BD 1600x900].mkv":                                        "",
+		"[Group] Show - 01 [BD 3200x1800].mkv":                                       "",
+		"[Group] Show - 01 [540p from 1280x720].mkv":                                 "",
+		"[Group] Show - 01 [1080x264] [1920x1080].mkv":                               "1080p",
+		"[Group] Show - 01 [Source 720x480] [Output 1920x1080].mkv":                  "",
 		"[Group] Show 4x02 [WEB].mkv":                                                "",
 	} {
 		if got := detectResolution(name); got != want {
