@@ -41,6 +41,8 @@ var (
 
 	hidden = bolttable.Must(bolttable.DefineTable(kept, "hidden", bolttable.StringKey{}, bolttable.JSON[hide](), bolttable.TableOptions{ID: "scout.hidden"}))
 
+	sendings = bolttable.Must(bolttable.DefineTable(kept, "sendings", bolttable.StringKey{}, bolttable.JSON[sending](), bolttable.TableOptions{ID: "scout.sendings"}))
+
 	titles   = fetchedTable[string, Title]("titles", bolttable.StringKey{})
 	readings = fetchedTable[string, Reading]("readings", bolttable.StringKey{})
 	items    = fetchedTable[string, library.Item]("items", bolttable.StringKey{})

@@ -24,7 +24,7 @@ var verdicts = []string{
 }
 
 // The calls and the settings find a word list by its method.
-var _ = [...]interface{ Values() []string }{Verdict(""), ServerKind(""), FeedName(""), seasonKind(""), whether("")}
+var _ = [...]interface{ Values() []string }{Verdict(""), ServerKind(""), FeedName(""), seasonKind(""), whether(""), sendState("")}
 
 // Values lists the verdicts.
 func (Verdict) Values() []string { return verdicts }

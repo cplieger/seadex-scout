@@ -252,11 +252,20 @@ func (s *LibraryServer) answers(ctx context.Context) (field, code string) {
 }
 
 func (s *LibraryServer) sonarr(attempts int) (*sonarr.Client, error) {
-	return sonarr.New(s.URL, masked.NewSecret(s.Key.Text()), outbound.New(serverPatience), outbound.WithMaxAttempts(attempts), outbound.WithBaseDelay(time.Second))
+	return s.sonarrFor(serverPatience, attempts)
 }
 
 func (s *LibraryServer) radarr(attempts int) (*radarr.Client, error) {
-	return radarr.New(s.URL, masked.NewSecret(s.Key.Text()), outbound.New(serverPatience), outbound.WithMaxAttempts(attempts), outbound.WithBaseDelay(time.Second))
+	return s.radarrFor(serverPatience, attempts)
+}
+
+// sonarrFor is the server for requests that may take as long as patience.
+func (s *LibraryServer) sonarrFor(patience time.Duration, attempts int) (*sonarr.Client, error) {
+	return sonarr.New(s.URL, masked.NewSecret(s.Key.Text()), outbound.New(patience), outbound.WithMaxAttempts(attempts), outbound.WithBaseDelay(time.Second))
+}
+
+func (s *LibraryServer) radarrFor(patience time.Duration, attempts int) (*radarr.Client, error) {
+	return radarr.New(s.URL, masked.NewSecret(s.Key.Text()), outbound.New(patience), outbound.WithMaxAttempts(attempts), outbound.WithBaseDelay(time.Second))
 }
 
 // linkBase is where links to the server lead.
