@@ -29,6 +29,8 @@ const (
 	// rest waits for the next pass, the least asked first.
 	askQueries = 30
 	askBudget  = 3 * time.Minute
+	// askFailures is how many shows a tracker may fail on in one pass.
+	askFailures = 3
 	// askGap is the pause between two queries, the requestDelay of Prowlarr's
 	// own nyaasi definition.
 	askGap = 2 * time.Second
@@ -118,28 +120,36 @@ func byShow(qs []question) [][]question {
 }
 
 // ask puts qs to their trackers, one show at a time, and records what it
-// learns in answers. A tracker that fails is asked nothing more in this pass.
-func (a *asker) ask(ctx context.Context, qs []question, answers map[string]trackerAnswer, infoFor EntryInfoFunc) askStats {
-	ctx, cancel := context.WithTimeout(ctx, askBudget)
+// learns in answers. A tracker that is out of reach is asked nothing more in
+// this pass, nor is one that failed on askFailures shows.
+func (a *asker) ask(parent context.Context, qs []question, answers map[string]trackerAnswer, infoFor EntryInfoFunc) askStats {
+	ctx, cancel := context.WithTimeout(parent, askBudget)
 	defer cancel()
 	stats := askStats{open: len(qs)}
-	failed := map[string]bool{}
+	failures := map[string]int{}
 	for _, group := range byShow(qs) {
 		if ctx.Err() != nil || stats.queries >= askQueries {
 			break
 		}
 		scope, alID := group[0].scope, group[0].alID
 		u := upstreamForScope(a.upstreams, scope)
-		if u == nil || failed[scope] {
+		if u == nil || failures[scope] >= askFailures {
 			continue
 		}
 		titles, tried, err := a.search(ctx, u, group, infoFor.ref(alID), &stats)
-		if err != nil && ctx.Err() == nil {
-			failed[scope] = true
+		switch {
+		case err == nil || parent.Err() != nil:
+		case ctx.Err() != nil:
+			tried = true // this show used up the pass's time
+		default:
+			// What the tracker refuses or garbles may be this show's fault, and
+			// counts as a try, so it cannot stand first in line for good.
 			reason := a.failed(u, alID, err)
-			// A query the tracker itself refuses or garbles counts as a try, so
-			// one show cannot stand first in line for good.
 			tried = reason == failureMalformed || reason == failureRequest
+			failures[scope]++
+			if !tried {
+				failures[scope] = askFailures
+			}
 		}
 		stats.open -= record(answers, group, titles, tried)
 	}
@@ -178,7 +188,8 @@ func (a *asker) search(ctx context.Context, u *upstream, group []question, info 
 			}
 		}
 		stats.queries++
-		results, err := u.search(ctx, askParams(info, u.name, name))
+		// fetch, not search: a result needs no download link to name a quality.
+		results, _, err := u.fetch(ctx, askParams(info, u.name, name))
 		if err != nil {
 			return titles, false, err
 		}
@@ -273,8 +284,12 @@ func openingBracket(s string) int {
 	return -1
 }
 
-// qualityText spells q in the words the title reader reads back.
+// qualityText spells q in the words the title reader reads back, "" for
+// names that state two sources, which describe no one release.
 func qualityText(q classify.Quality) string {
+	if q.Split {
+		return ""
+	}
 	words := []string{q.Resolution, sonarrSourceTokens[q.Source]}
 	if q.Remux {
 		words = append(words, "Remux")

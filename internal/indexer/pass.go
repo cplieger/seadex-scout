@@ -431,7 +431,9 @@ func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedI
 	var js journalStats
 	answers := prev.answers
 	if kind == FullPass && !prev.baseline {
-		js.asked = w.asker.ask(ctx, w.questions(entries, &prev, infoFor), answers, infoFor)
+		// A release the tag policy keeps out of the feed is not asked for.
+		kept, _ := splitCurationWarned(entries, w.tags, identitiesOf(entries))
+		js.asked = w.asker.ask(ctx, w.questions(kept, &prev, infoFor), answers, infoFor)
 	}
 	ev := newEvidence(withAnswers(entries, answers), w.tags)
 	// The ownership and the journal read under budgets of their own, so cold

@@ -175,6 +175,40 @@ func TestAskingIsBounded(t *testing.T) {
 	}
 }
 
+// TestOneBadShowDoesNotStopTheOthers: a tracker is given up after
+// askFailures shows it fails on, not after the first.
+func TestOneBadShowDoesNotStopTheOthers(t *testing.T) {
+	good := replying(torznabItem("[G] Show (BD 1080p)", "https://nyaa.si/view/9"))
+	for bad, want := range map[int]string{askFailures - 1: "1080p BluRay", askFailures: ""} {
+		tracker := &askedTracker{}
+		tracker.reply = func(rw http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("q") == "Bad" {
+				rw.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			good(rw, r)
+		}
+		srv := httptest.NewServer(tracker)
+		t.Cleanup(srv.Close)
+		a := asker{log: slog.New(slog.DiscardHandler), upstreams: wireUpstreams(srv.Client(), nil, UpstreamConfig{NyaaTorznabURL: srv.URL})}
+		var qs []question
+		for id := range bad {
+			qs = append(qs, question{key: "nyaa:bad" + string(rune('a'+id)), scope: upstreamNyaa, alID: id + 1})
+		}
+		qs = append(qs, question{key: "nyaa:9", scope: upstreamNyaa, alID: 99})
+		answers := map[string]trackerAnswer{}
+		a.ask(t.Context(), qs, answers, func(id int) EntryInfo {
+			if id == 99 {
+				return EntryInfo{Title: "Show"}
+			}
+			return EntryInfo{Title: "Bad"}
+		})
+		if got := answers["nyaa:9"].Quality; got != want || answers["nyaa:bada"].Asked != 1 {
+			t.Errorf("after %d bad shows: quality %q, answers %+v, want %q and a try for each bad one", bad, got, answers, want)
+		}
+	}
+}
+
 func TestAResultNamesARelease(t *testing.T) {
 	const page, other = "https://nyaa.si/view/11", "https://nyaa.si/view/12"
 	hash, otherHash := strings.Repeat("a", 40), strings.Repeat("b", 40)
@@ -243,5 +277,8 @@ func TestQualityTextReadsBack(t *testing.T) {
 	}
 	if got := qualityText(classify.Quality{Source: release.SourceDVD}); got != "DVD" {
 		t.Errorf("a DVD without a resolution is spelled %q", got)
+	}
+	if got := qualityText(classify.TitleQuality([]string{"[G] Show (BD 1080p)", "[G] Show (WEB-DL 1080p)"})); got != "" {
+		t.Errorf("two sources are spelled %q, want nothing", got)
 	}
 }
