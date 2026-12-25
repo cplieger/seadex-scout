@@ -24,7 +24,7 @@ var verdicts = []string{
 }
 
 // The calls and the settings find a word list by its method.
-var _ = [...]interface{ Values() []string }{Verdict(""), ServerKind(""), FeedName(""), SeasonKind(""), Whether("")}
+var _ = [...]interface{ Values() []string }{Verdict(""), ServerKind(""), FeedName(""), seasonKind(""), whether("")}
 
 // Values lists the verdicts.
 func (Verdict) Values() []string { return verdicts }
@@ -62,7 +62,7 @@ type Title struct {
 	// The comparison is rough: the files belong to more than this entry.
 	Rough bool `json:"rough"`
 	// What SeaDex lists.
-	Releases []ListedRelease `json:"releases"`
+	Releases []listedRelease `json:"releases"`
 	// The entry's number at AniList, 0 when SeaDex has none.
 	AniListID int `json:"anilist_id"`
 	// Its page at SeaDex.
@@ -75,8 +75,8 @@ type Title struct {
 	Hidden *time.Time `json:"hidden"`
 }
 
-// ListedRelease is one release SeaDex lists.
-type ListedRelease struct {
+// listedRelease is one release SeaDex lists.
+type listedRelease struct {
 	Tracker string `json:"tracker"`
 	Group   string `json:"group"`
 	URL     string `json:"url"`
@@ -94,7 +94,7 @@ func titleOf(connection string, r *audit.Row) Title {
 		ID: fmt.Sprintf("%s:%d:%d", connection, r.ArrID, r.AniListID), Server: connection, Kind: ServerKind(r.Arr), Name: r.Title,
 		Season: r.Season, Episodes: r.Episodes, MissingEpisodes: r.MissingEpisodes, Special: r.Special, Verdict: Verdict(r.Verdict),
 		Note: string(r.Qualifier), Reason: r.Unplaced, Have: append([]string{}, r.CurrentGroups...), HaveUnknown: r.GroupsUnknown, Rough: r.Approx,
-		Releases: []ListedRelease{}, AniListID: r.AniListID, SeaDexURL: r.SeaDexURL, ServerURL: r.ArrURL, Order: cmp.Or(r.Order.Name, r.Order.Type),
+		Releases: []listedRelease{}, AniListID: r.AniListID, SeaDexURL: r.SeaDexURL, ServerURL: r.ArrURL, Order: cmp.Or(r.Order.Name, r.Order.Type),
 	}
 	if r.Verdict == audit.VerdictOlderRevision {
 		t.HaveVersion, t.BestVersion = r.CurrentRevision.String(), r.BestRevision.String()
@@ -104,7 +104,7 @@ func titleOf(connection string, r *audit.Row) Title {
 	}
 	for i := range r.Releases {
 		x := &r.Releases[i]
-		t.Releases = append(t.Releases, ListedRelease{
+		t.Releases = append(t.Releases, listedRelease{
 			Tracker: x.Tracker, Group: x.Group, URL: x.URL, Best: x.Best, Warnings: append([]string{}, x.Warnings...),
 			Skipped: x.Filtered, OutOfReach: x.Unobtainable,
 		})
@@ -123,7 +123,7 @@ type titleQuery struct {
 	Verdict []Verdict `query:"verdict,optional" max:"9"`
 	// Only hidden lines with yes, all with yes and no. By itself the list
 	// leaves them out.
-	Hidden []Whether `query:"hidden,optional" max:"2"`
+	Hidden []whether `query:"hidden,optional" max:"2"`
 	// Only titles whose name holds this text.
 	Name string `query:"name,optional" max:"200"`
 }
@@ -165,12 +165,12 @@ type tally struct {
 }
 
 func (n *tally) add(t *Title, in *titleQuery) {
-	is := No
+	is := no
 	if t.Hidden != nil {
-		is = Yes
+		is = yes
 	}
 	n.hidden[string(is)]++
-	if len(in.Hidden) == 0 && is == Yes || len(in.Hidden) > 0 && !slices.Contains(in.Hidden, is) {
+	if len(in.Hidden) == 0 && is == yes || len(in.Hidden) > 0 && !slices.Contains(in.Hidden, is) {
 		return
 	}
 	n.verdicts[string(t.Verdict)]++
@@ -180,7 +180,7 @@ func (n *tally) add(t *Title, in *titleQuery) {
 }
 
 func (a *App) find(ctx context.Context, in *titleQuery) (tally, error) {
-	n := tally{verdicts: map[string]int{}, hidden: map[string]int{string(Yes): 0, string(No): 0}, known: map[string]Reading{}}
+	n := tally{verdicts: map[string]int{}, hidden: map[string]int{string(yes): 0, string(no): 0}, known: map[string]Reading{}}
 	name, hides := strings.ToLower(in.Name), map[string]time.Time{}
 	err := a.db.View(ctx, func(r *bolttable.ReadTx) error {
 		return cmp.Or(

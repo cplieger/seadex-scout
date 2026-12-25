@@ -34,32 +34,32 @@ func pickOf(e *seadex.Entry) []string {
 	return slices.Compact(pick)
 }
 
-// Whether is an answer to a question with two of them.
-type Whether string
+// whether is an answer to a question with two of them.
+type whether string
 
 // The two answers.
 const (
-	Yes Whether = "yes"
-	No  Whether = "no"
+	yes whether = "yes"
+	no  whether = "no"
 )
 
 // Values lists both.
-func (Whether) Values() []string { return []string{string(Yes), string(No)} }
+func (whether) Values() []string { return []string{string(yes), string(no)} }
 
-type lines struct{ Body Lines }
+type lines struct{ Body lineIDs }
 
-// Lines names lines of the library list.
-type Lines struct {
+// lineIDs names lines of the library list.
+type lineIDs struct {
 	IDs []string `json:"ids" min:"1" max:"500"`
 }
 
-// NothingToHide refuses to hide a line that asks for nothing.
-var NothingToHide = api.Code{Name: "nothing_to_hide", Status: http.StatusConflict, About: "This line recommends nothing that is not there already."}
+// nothingToHide refuses to hide a line that asks for nothing.
+var nothingToHide = api.Code{Name: "nothing_to_hide", Status: http.StatusConflict, About: "This line recommends nothing that is not there already."}
 
 func (a *App) hideCalls() []api.Call {
 	return []api.Call{
 		{
-			Name: "library.hide", Method: http.MethodPost, Path: "/api/library/hide", Needs: libraryHide, Codes: []api.Code{NoTitle, NothingToHide},
+			Name: "library.hide", Method: http.MethodPost, Path: "/api/library/hide", Needs: libraryHide, Codes: []api.Code{NoTitle, nothingToHide},
 			About:  "Hides lines of the library list until SeaDex recommends other releases for them. The feed still offers those releases to Sonarr and Radarr.",
 			Handle: api.Do(a.eachLine(hideLine)),
 		},
@@ -92,7 +92,7 @@ func hideLine(tx *bolttable.Tx, id string) error {
 		return err
 	}
 	if !listed || t.Verdict == Verdict(audit.VerdictBest) {
-		return api.Refuse(NothingToHide, "")
+		return api.Refuse(nothingToHide, "")
 	}
 	return hidden.Put(tx, id, &hide{At: time.Now().UTC(), Pick: pickOf(&e)})
 }

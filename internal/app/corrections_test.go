@@ -12,7 +12,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
-func (h *house) save(t *testing.T, c Correction) Judged {
+func (h *house) save(t *testing.T, c correction) judged {
 	t.Helper()
 	j, err := h.changeCorrections(t.Context(), []mapping.Record{c.record()}, nil)
 	if err != nil {
@@ -41,10 +41,10 @@ func refusal(err error) string {
 // the line of the entry at once, and a full check and a restart keep it.
 func TestACorrectionCountsAtOnce(t *testing.T) {
 	h := newHouse(t)
-	fix := Correction{AniListID: 2, TvdbID: 1001, SeasonTvdb: 1, SeasonKind: "present"}
+	fix := correction{AniListID: 2, TvdbID: 1001, SeasonTvdb: 1, SeasonKind: "present"}
 	before, after := []string{"Show 02 have_unlisted"}, []string{"Show 01 have_unlisted"}
 
-	if _, err := h.tryCorrection(t.Context(), fix.record()); refusal(err) != NoEntry.Name {
+	if _, err := h.tryCorrection(t.Context(), fix.record()); refusal(err) != noEntry.Name {
 		t.Errorf("tried before the first check: %v", err)
 	}
 	h.check(t, "")
@@ -77,7 +77,7 @@ func TestACorrectionCountsAtOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	now("taken back", before)
-	if _, err := h.changeCorrections(t.Context(), nil, []int{2}); refusal(err) != NoCorrection.Name {
+	if _, err := h.changeCorrections(t.Context(), nil, []int{2}); refusal(err) != noCorrection.Name {
 		t.Errorf("taken back twice: %v", err)
 	}
 }
@@ -88,7 +88,7 @@ func TestACheckBeforeACorrectionDoesNotCount(t *testing.T) {
 	h.check(t, "")
 	real := h.outside.seadex
 	h.outside.seadex = func(ctx context.Context) ([]seadex.Entry, error) {
-		h.save(t, Correction{AniListID: 2, TvdbID: 1001, SeasonTvdb: 1})
+		h.save(t, correction{AniListID: 2, TvdbID: 1001, SeasonTvdb: 1})
 		return real(ctx)
 	}
 	h.check(t, missSettings)
@@ -102,11 +102,11 @@ func TestCorrectionsComeInAsTheyGoOut(t *testing.T) {
 	h := newHouse(t)
 	h.check(t, "")
 	old := `[{"anilist_id":2,"tvdb_id":1001,"season_tvdb":1,"season_kind":"present"},{"anilist_id":77,"tmdb_movies":[5]}]`
-	var in []Correction
+	var in []correction
 	if err := json.Unmarshal([]byte(old), &in); err != nil {
 		t.Fatal(err)
 	}
-	put := func(from []Correction) {
+	put := func(from []correction) {
 		t.Helper()
 		var records []mapping.Record
 		for i := range from {
@@ -124,15 +124,15 @@ func TestCorrectionsComeInAsTheyGoOut(t *testing.T) {
 	if m := out.Items[0].Map; m == nil || m.TvdbID != 1002 || out.Items[1].Map != nil {
 		t.Errorf("the map says %+v and %+v, want TVDB 1002 and nothing", m, out.Items[1].Map)
 	}
-	var again []Correction
+	var again []correction
 	for i := range out.Items {
-		again = append(again, out.Items[i].Correction)
+		again = append(again, out.Items[i].correction)
 	}
 	if a, _ := json.Marshal(again); string(a) != old {
 		t.Errorf("given out as %s, want %s", a, old)
 	}
 	put(again)
-	if err := (&Correction{AniListID: 3, SeasonTvdb: 1}).check(""); err == nil {
+	if err := (&correction{AniListID: 3, SeasonTvdb: 1}).check(""); err == nil {
 		t.Error("a correction that names no series and no film was taken")
 	}
 }

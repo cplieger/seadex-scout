@@ -19,7 +19,7 @@ import (
 
 // Names returns the file names eligible as classification evidence for a
 // torrent's release: the ONE layered eligibility rule shared by the
-// compare/audit classification (classify.Torrent) and the indexer's
+// compare/audit classification (internal/classify) and the indexer's
 // synthesized feed title (classify.FileQuality), so a daemon finding and the RSS
 // title can never disagree about which files vote.
 func Names(files []seadex.File) []string {

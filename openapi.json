@@ -541,7 +541,7 @@
         "type": "object"
       },
       "Correction": {
-        "description": "Correction is a place somebody gave an entry in place of the ID map's.",
+        "description": "correction is a place somebody gave an entry in place of the ID map's.",
         "properties": {
           "anidb_id": {
             "description": "The number at AniDB. With it the entry keeps what the ID map knows about\nthe episodes of that anime.",
@@ -587,8 +587,8 @@
         ],
         "type": "object"
       },
-      "Corrections": {
-        "description": "Corrections are many of them.",
+      "CorrectionList": {
+        "description": "correctionList are many of them.",
         "properties": {
           "items": {
             "description": "All of them are saved, or none. What is there for the same entry goes.",
@@ -805,7 +805,7 @@
         "type": "string"
       },
       "Imported": {
-        "description": "Imported says how many corrections came in.",
+        "description": "imported says how many corrections came in.",
         "properties": {
           "saved": {
             "maximum": 9007199254740991,
@@ -929,7 +929,7 @@
         "type": "string"
       },
       "Judged": {
-        "description": "Judged is what a correction does to the library list.",
+        "description": "judged is what a correction does to the library list.",
         "properties": {
           "after": {
             "description": "The same with the correction. An entry whose title is not in the library\nhas no line.",
@@ -1196,8 +1196,8 @@
         ],
         "type": "object"
       },
-      "Lines": {
-        "description": "Lines names lines of the library list.",
+      "LineIDs": {
+        "description": "lineIDs names lines of the library list.",
         "properties": {
           "ids": {
             "items": {
@@ -1214,7 +1214,7 @@
         "type": "object"
       },
       "ListedRelease": {
-        "description": "ListedRelease is one release SeaDex lists.",
+        "description": "listedRelease is one release SeaDex lists.",
         "properties": {
           "best": {
             "type": "boolean"
@@ -1996,7 +1996,7 @@
         "type": "object"
       },
       "Place": {
-        "description": "Place is where an entry of SeaDex stands in Sonarr and Radarr.",
+        "description": "place is where an entry of SeaDex stands in Sonarr and Radarr.",
         "properties": {
           "anidb_id": {
             "description": "The number at AniDB. With it the entry keeps what the ID map knows about\nthe episodes of that anime.",
@@ -2201,7 +2201,7 @@
         "type": "object"
       },
       "SavedCorrection": {
-        "description": "SavedCorrection is a correction beside what it corrects.",
+        "description": "savedCorrection is a correction beside what it corrects.",
         "properties": {
           "anidb_id": {
             "description": "The number at AniDB. With it the entry keeps what the ID map knows about\nthe episodes of that anime.",
@@ -3342,7 +3342,7 @@
         "type": "string"
       },
       "Whether": {
-        "description": "Whether is an answer to a question with two of them. In answers new words may come.",
+        "description": "whether is an answer to a question with two of them. In answers new words may come.",
         "enum": [
           "yes",
           "no"
@@ -3801,7 +3801,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Corrections"
+                "$ref": "#/components/schemas/CorrectionList"
               }
             }
           },
@@ -5016,7 +5016,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Lines"
+                "$ref": "#/components/schemas/LineIDs"
               }
             }
           },
@@ -5076,7 +5076,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Lines"
+                "$ref": "#/components/schemas/LineIDs"
               }
             }
           },

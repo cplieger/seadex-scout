@@ -7,7 +7,7 @@ require (
 	github.com/cplieger/animap/mapread v0.7.0-dev.1
 	github.com/cplieger/arrapi/v3 v3.2.0-dev.27
 	github.com/cplieger/bolttable/v2 v2.0.0-dev.34
-	github.com/cplieger/go/api v1.0.0-dev.7
+	github.com/cplieger/go/api v1.0.0-dev.9
 	github.com/cplieger/go/core v1.0.0-dev.3
 	github.com/cplieger/go/httpclient v1.2.1
 	github.com/cplieger/go/httpserver v1.5.0

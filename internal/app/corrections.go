@@ -18,27 +18,27 @@ import (
 	"github.com/cplieger/seadex-scout/internal/mapping"
 )
 
-// correction is what a person says an entry is, in place of the ID map.
-type correction struct {
+// savedFix is what a person says an entry is, in place of the ID map.
+type savedFix struct {
 	Record mapping.Record `json:"record"`
 	At     time.Time      `json:"at"`
 }
 
 // SeasonKind says whether an entry stands in a season of its series.
-type SeasonKind string
+type seasonKind string
 
 // Values lists the kinds.
-func (SeasonKind) Values() []string { return []string{"", "present", "absent"} }
+func (seasonKind) Values() []string { return []string{"", "present", "absent"} }
 
-// Place is where an entry of SeaDex stands in Sonarr and Radarr.
-type Place struct {
+// place is where an entry of SeaDex stands in Sonarr and Radarr.
+type place struct {
 	// The number of the series at TVDB.
 	TvdbID int `json:"tvdb_id,omitempty" min:"0" max:"999999999"`
 	// The season there. 0 with season_kind present is the specials.
 	SeasonTvdb int `json:"season_tvdb,omitempty" min:"0" max:"9999"`
 	// present when the entry is one season, absent when it is the whole
 	// series. Left out, a season above 0 counts.
-	SeasonKind SeasonKind `json:"season_kind,omitempty"`
+	SeasonKind seasonKind `json:"season_kind,omitempty"`
 	// The numbers of the films at TMDB, for Radarr.
 	TmdbMovies []int `json:"tmdb_movies,omitempty" max:"50"`
 	// The number at AniDB. With it the entry keeps what the ID map knows about
@@ -46,26 +46,26 @@ type Place struct {
 	AniDBID int `json:"anidb_id,omitempty" min:"0" max:"999999999"`
 }
 
-// Correction is a place somebody gave an entry in place of the ID map's.
-type Correction struct {
+// correction is a place somebody gave an entry in place of the ID map's.
+type correction struct {
 	// The entry's number at AniList, as in the address of its SeaDex page.
 	AniListID int `json:"anilist_id" min:"1" max:"999999999"`
-	Place
+	place
 }
 
-// SavedCorrection is a correction beside what it corrects.
-type SavedCorrection struct {
-	Correction
+// savedCorrection is a correction beside what it corrects.
+type savedCorrection struct {
+	correction
 	Saved time.Time `json:"saved"`
 	// What the ID map says by itself, null when it does not know the entry.
-	Map *Place `json:"map"`
+	Map *place `json:"map"`
 }
 
-func placeOf(r *mapping.Record) Place {
-	return Place{TvdbID: r.TvdbID, SeasonTvdb: r.SeasonTvdb, SeasonKind: SeasonKind(r.SeasonKind), TmdbMovies: r.TmdbMovies, AniDBID: r.AniDBID}
+func placeOf(r *mapping.Record) place {
+	return place{TvdbID: r.TvdbID, SeasonTvdb: r.SeasonTvdb, SeasonKind: seasonKind(r.SeasonKind), TmdbMovies: r.TmdbMovies, AniDBID: r.AniDBID}
 }
 
-func (c *Correction) record() mapping.Record {
+func (c *correction) record() mapping.Record {
 	return mapping.Record{
 		AniListID: c.AniListID, TvdbID: c.TvdbID, SeasonTvdb: c.SeasonTvdb, SeasonKind: mapping.SeasonKind(c.SeasonKind), TmdbMovies: c.TmdbMovies, AniDBID: c.AniDBID,
 	}
@@ -75,7 +75,7 @@ func (c *Correction) record() mapping.Record {
 const faultNowhere = "names_nothing"
 
 // check refuses a correction that would only make its entry disappear.
-func (c *Correction) check(path string) error {
+func (c *correction) check(path string) error {
 	if i := slices.IndexFunc(c.TmdbMovies, func(id int) bool { return id < 1 }); i >= 0 {
 		return api.Faulty(fmt.Sprintf("%stmdb_movies[%d]", path, i), "out_of_range")
 	}
@@ -85,8 +85,8 @@ func (c *Correction) check(path string) error {
 	return nil
 }
 
-// Judged is what a correction does to the library list.
-type Judged struct {
+// judged is what a correction does to the library list.
+type judged struct {
 	// The lines it touches as they stand in the list.
 	Before []Title `json:"before"`
 	// The same with the correction. An entry whose title is not in the library
@@ -100,29 +100,29 @@ type correctionRef struct {
 
 type correctionSave struct {
 	AniListID int `path:"anilist_id" min:"1" max:"999999999"`
-	Body      Place
+	Body      place
 }
 
-type correctionTry struct{ Body Correction }
+type correctionTry struct{ Body correction }
 
-type correctionImport struct{ Body Corrections }
+type correctionImport struct{ Body correctionList }
 
-// Corrections are many of them.
-type Corrections struct {
+// correctionList are many of them.
+type correctionList struct {
 	// All of them are saved, or none. What is there for the same entry goes.
-	Items []Correction `json:"items" min:"1" max:"2000"`
+	Items []correction `json:"items" min:"1" max:"2000"`
 }
 
-// Imported says how many corrections came in.
-type Imported struct {
+// imported says how many corrections came in.
+type imported struct {
 	Saved int `json:"saved"`
 }
 
 // The refusals of the corrections.
 var (
-	NoEntry      = api.Code{Name: "not_on_seadex", Status: http.StatusNotFound, About: "SeaDex has no entry with this AniList number, or it was not read yet."}
-	NoCorrection = api.Code{Name: "no_such_correction", Status: http.StatusNotFound, About: "This entry has no correction."}
-	ListMoved    = api.Code{Name: "list_changed", Status: http.StatusConflict, About: "A check changed the library list meanwhile. Nothing was saved; send it again."}
+	noEntry      = api.Code{Name: "not_on_seadex", Status: http.StatusNotFound, About: "SeaDex has no entry with this AniList number, or it was not read yet."}
+	noCorrection = api.Code{Name: "no_such_correction", Status: http.StatusNotFound, About: "This entry has no correction."}
+	listMoved    = api.Code{Name: "list_changed", Status: http.StatusConflict, About: "A check changed the library list meanwhile. Nothing was saved; send it again."}
 )
 
 func (a *App) correctionCalls() []api.Call {
@@ -133,51 +133,51 @@ func (a *App) correctionCalls() []api.Call {
 			Handle: api.Do(a.listCorrections),
 		},
 		{
-			Name: "corrections.try", Method: http.MethodPost, Path: "/api/corrections/try", Needs: correctionsEdit, MayNeed: []string{libraryRead}, Codes: []api.Code{NoEntry},
+			Name: "corrections.try", Method: http.MethodPost, Path: "/api/corrections/try", Needs: correctionsEdit, MayNeed: []string{libraryRead}, Codes: []api.Code{noEntry},
 			About: "Shows what a correction would do to the library list, and saves nothing.",
-			Handle: api.Do(showing(func(ctx context.Context, in correctionTry) (Judged, error) {
+			Handle: api.Do(showing(func(ctx context.Context, in correctionTry) (judged, error) {
 				if err := in.Body.check(""); err != nil {
-					return Judged{}, err
+					return judged{}, err
 				}
 				return a.tryCorrection(ctx, in.Body.record())
 			})),
 		},
 		{
-			Name: "corrections.save", Method: http.MethodPut, Path: "/api/corrections/{anilist_id}", Needs: correctionsEdit, MayNeed: []string{libraryRead}, Codes: []api.Code{ListMoved},
+			Name: "corrections.save", Method: http.MethodPut, Path: "/api/corrections/{anilist_id}", Needs: correctionsEdit, MayNeed: []string{libraryRead}, Codes: []api.Code{listMoved},
 			About: "Says where an entry of SeaDex stands in Sonarr and Radarr, in place of all the ID map says about it. The library list follows at once, the feed with the next full check.",
-			Handle: api.Do(showing(func(ctx context.Context, in correctionSave) (Judged, error) {
-				c := Correction{AniListID: in.AniListID, Place: in.Body}
+			Handle: api.Do(showing(func(ctx context.Context, in correctionSave) (judged, error) {
+				c := correction{AniListID: in.AniListID, place: in.Body}
 				if err := c.check(""); err != nil {
-					return Judged{}, err
+					return judged{}, err
 				}
 				return a.changeCorrections(ctx, []mapping.Record{c.record()}, nil)
 			})),
 		},
 		{
-			Name: "corrections.remove", Method: http.MethodDelete, Path: "/api/corrections/{anilist_id}", Needs: correctionsEdit, MayNeed: []string{libraryRead}, Codes: []api.Code{NoCorrection, ListMoved},
+			Name: "corrections.remove", Method: http.MethodDelete, Path: "/api/corrections/{anilist_id}", Needs: correctionsEdit, MayNeed: []string{libraryRead}, Codes: []api.Code{noCorrection, listMoved},
 			About: "Takes a correction back. The ID map counts again.",
-			Handle: api.Do(showing(func(ctx context.Context, in correctionRef) (Judged, error) {
+			Handle: api.Do(showing(func(ctx context.Context, in correctionRef) (judged, error) {
 				return a.changeCorrections(ctx, nil, []int{in.AniListID})
 			})),
 		},
 		{
-			Name: "corrections.import", Method: http.MethodPost, Path: "/api/corrections/import", Needs: correctionsEdit, Codes: []api.Code{ListMoved},
+			Name: "corrections.import", Method: http.MethodPost, Path: "/api/corrections/import", Needs: correctionsEdit, Codes: []api.Code{listMoved},
 			About: "Saves many corrections at once. The records of an overrides.json of version 2 fit as they are.",
-			Handle: api.Do(func(ctx context.Context, in correctionImport) (Imported, error) {
+			Handle: api.Do(func(ctx context.Context, in correctionImport) (imported, error) {
 				records, seen := make([]mapping.Record, len(in.Body.Items)), map[int]bool{}
 				for i := range in.Body.Items {
 					c := &in.Body.Items[i]
 					path := fmt.Sprintf("items[%d].", i)
 					if err := c.check(path); err != nil {
-						return Imported{}, err
+						return imported{}, err
 					}
 					if seen[c.AniListID] {
-						return Imported{}, api.Faulty(path+"anilist_id", "repeated")
+						return imported{}, api.Faulty(path+"anilist_id", "repeated")
 					}
 					seen[c.AniListID], records[i] = true, c.record()
 				}
 				_, err := a.changeCorrections(ctx, records, nil)
-				return Imported{Saved: len(records)}, err
+				return imported{Saved: len(records)}, err
 			}),
 		},
 	}
@@ -185,25 +185,25 @@ func (a *App) correctionCalls() []api.Call {
 
 // showing asks for the right to see the library before f answers with lines of
 // it.
-func showing[In any](f func(context.Context, In) (Judged, error)) func(context.Context, In) (Judged, error) {
-	return func(ctx context.Context, in In) (Judged, error) {
+func showing[In any](f func(context.Context, In) (judged, error)) func(context.Context, In) (judged, error) {
+	return func(ctx context.Context, in In) (judged, error) {
 		if err := api.May(ctx, libraryRead); err != nil {
-			return Judged{}, err
+			return judged{}, err
 		}
 		return f(ctx, in)
 	}
 }
 
-func (a *App) listCorrections(ctx context.Context, _ struct{}) (list api.List[SavedCorrection], err error) {
-	list.Items = []SavedCorrection{}
+func (a *App) listCorrections(ctx context.Context, _ struct{}) (list api.List[savedCorrection], err error) {
+	list.Items = []savedCorrection{}
 	var own mapping.Cache
 	err = a.db.View(ctx, func(r *bolttable.ReadTx) (err error) {
 		if own, _, err = idMaps.Get(r, sourceIDMap); err != nil {
 			return err
 		}
-		return each(r, corrections, func(_ int64, c *correction) {
-			fix := Correction{AniListID: c.Record.AniListID, Place: placeOf(&c.Record)}
-			list.Items = append(list.Items, SavedCorrection{Correction: fix, Saved: c.At})
+		return each(r, corrections, func(_ int64, c *savedFix) {
+			fix := correction{AniListID: c.Record.AniListID, place: placeOf(&c.Record)}
+			list.Items = append(list.Items, savedCorrection{correction: fix, Saved: c.At})
 		})
 	})
 	index := own.Index(nil)
@@ -218,7 +218,7 @@ func (a *App) listCorrections(ctx context.Context, _ struct{}) (list api.List[Sa
 
 // savedCorrections are all corrections by their entry.
 func savedCorrections(r *bolttable.ReadTx) (list []mapping.Record, err error) {
-	err = each(r, corrections, func(_ int64, c *correction) { list = append(list, c.Record) })
+	err = each(r, corrections, func(_ int64, c *savedFix) { list = append(list, c.Record) })
 	return list, err
 }
 
@@ -284,15 +284,15 @@ func (nobody) FetchMany(context.Context, []int) (anilist.BatchResult, error) {
 
 var errNotAsked = errors.New("AniList is asked in a full check only")
 
-func (a *App) tryCorrection(ctx context.Context, c mapping.Record) (Judged, error) {
+func (a *App) tryCorrection(ctx context.Context, c mapping.Record) (judged, error) {
 	n, err := a.judge(ctx, func(all []mapping.Record) []mapping.Record { return corrected(all, []mapping.Record{c}, nil) })
 	if err != nil {
-		return Judged{}, err
+		return judged{}, err
 	}
 	if !slices.Contains(n.listed, c.AniListID) {
-		return Judged{}, api.Refuse(NoEntry, "")
+		return judged{}, api.Refuse(noEntry, "")
 	}
-	var j Judged
+	var j judged
 	err = a.db.View(ctx, func(r *bolttable.ReadTx) (err error) {
 		j, err = n.beside(r, []int{c.AniListID})
 		return err
@@ -302,7 +302,7 @@ func (a *App) tryCorrection(ctx context.Context, c mapping.Record) (Judged, erro
 
 // changeCorrections saves put and removes gone, and with them the list they
 // make. When a check saved another list meanwhile, it is worked out again.
-func (a *App) changeCorrections(ctx context.Context, put []mapping.Record, gone []int) (Judged, error) {
+func (a *App) changeCorrections(ctx context.Context, put []mapping.Record, gone []int) (judged, error) {
 	ids := slices.Clone(gone)
 	for i := range put {
 		ids = append(ids, put[i].AniListID)
@@ -310,9 +310,9 @@ func (a *App) changeCorrections(ctx context.Context, put []mapping.Record, gone 
 	for range 3 {
 		n, err := a.judge(ctx, func(all []mapping.Record) []mapping.Record { return corrected(all, put, gone) })
 		if err != nil {
-			return Judged{}, err
+			return judged{}, err
 		}
-		var j Judged
+		var j judged
 		err = a.db.Update(ctx, func(tx *bolttable.Tx) (err error) {
 			j, err = n.save(tx, put, gone, ids)
 			return err
@@ -321,18 +321,18 @@ func (a *App) changeCorrections(ctx context.Context, put []mapping.Record, gone 
 			return j, err
 		}
 	}
-	return Judged{}, api.Refuse(ListMoved, "")
+	return judged{}, api.Refuse(listMoved, "")
 }
 
 // save writes the corrections and the list they make, and shows what changes
 // for the entries ids.
-func (n *anew) save(tx *bolttable.Tx, put []mapping.Record, gone, ids []int) (Judged, error) {
+func (n *anew) save(tx *bolttable.Tx, put []mapping.Record, gone, ids []int) (judged, error) {
 	if err := n.current(tx.Read()); err != nil {
-		return Judged{}, err
+		return judged{}, err
 	}
 	j, err := n.beside(tx.Read(), ids)
 	if err != nil {
-		return Judged{}, err
+		return judged{}, err
 	}
 	if err := saveCorrections(tx, put, gone); err != nil || n.at.IsZero() {
 		return j, err
@@ -358,7 +358,7 @@ var errOutOfStep = errors.New("the list changed meanwhile")
 func saveCorrections(tx *bolttable.Tx, put []mapping.Record, gone []int) error {
 	at := time.Now().UTC()
 	for i := range put {
-		if err := corrections.Put(tx, int64(put[i].AniListID), &correction{Record: put[i], At: at}); err != nil {
+		if err := corrections.Put(tx, int64(put[i].AniListID), &savedFix{Record: put[i], At: at}); err != nil {
 			return err
 		}
 	}
@@ -366,7 +366,7 @@ func saveCorrections(tx *bolttable.Tx, put []mapping.Record, gone []int) error {
 		if there, err := corrections.Delete(tx, int64(id)); err != nil {
 			return err
 		} else if !there {
-			return api.Refuse(NoCorrection, "")
+			return api.Refuse(noCorrection, "")
 		}
 	}
 	return nil
@@ -374,7 +374,7 @@ func saveCorrections(tx *bolttable.Tx, put []mapping.Record, gone []int) error {
 
 // beside puts the stored list and n side by side: the lines that differ, and
 // those of the entries ids in any case.
-func (n *anew) beside(r *bolttable.ReadTx, ids []int) (Judged, error) {
+func (n *anew) beside(r *bolttable.ReadTx, ids []int) (judged, error) {
 	before, after := map[string]Title{}, maps.Clone(n.rows)
 	err := each(r, titles, func(id string, t *Title) {
 		if now, stays := n.rows[id]; stays && reflect.DeepEqual(now, *t) && !slices.Contains(ids, t.AniListID) {
@@ -383,7 +383,7 @@ func (n *anew) beside(r *bolttable.ReadTx, ids []int) (Judged, error) {
 		}
 		before[id] = *t
 	})
-	return Judged{Before: inOrder(before), After: inOrder(after)}, err
+	return judged{Before: inOrder(before), After: inOrder(after)}, err
 }
 
 func inOrder(rows map[string]Title) []Title {

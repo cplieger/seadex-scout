@@ -30,9 +30,9 @@ import (
 	"github.com/cplieger/go/process/problem"
 )
 
-// APIVersion is the version of the calls: the first number changes when one
+// apiVersion is the version of the calls: the first number changes when one
 // is removed or means something else, the second when one is added.
-const APIVersion = "0.1"
+const apiVersion = "0.1"
 
 // The app's own permissions.
 const (
@@ -117,7 +117,7 @@ func Open(ctx context.Context, conf Config) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	changes := api.NewChanges(APIVersion)
+	changes := api.NewChanges(apiVersion)
 	if a.door, err = door.Open(ctx, door.Options{
 		Path: conf.accounts(), App: "seadexscout", Site: conf.URL, Sealer: key.Sealer(), Changes: changes, Permissions: permissions(), Log: conf.Log,
 	}); err != nil {
@@ -187,7 +187,7 @@ func (a *App) build(ctx context.Context, changes *api.Changes) error {
 	maps.Copy(words, door.FieldCodes())
 	maps.Copy(words, fieldCodes)
 	a.calls, err = api.New(api.Config{
-		Title: appName, Version: APIVersion, Description: a.conf.Description, Log: a.log, Changes: changes,
+		Title: appName, Version: apiVersion, Description: a.conf.Description, Log: a.log, Changes: changes,
 		Permissions: a.door.Permissions(), Guard: a.door.Guard, GuardCodes: door.GuardCodes(), FieldCodes: words,
 		Calls: slices.Concat(a.door.Calls(), a.titleCalls(), a.hideCalls(), a.correctionCalls(), a.feedCalls(), jobCalls, problemCalls, copycalls.Calls(copying),
 			settingcalls.Calls(settingcalls.Config{All: allSettings, DB: a.db, Changes: changes, Copies: &copying},

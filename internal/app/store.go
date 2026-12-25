@@ -37,7 +37,7 @@ var (
 	feedMemory  = bolttable.Must(indexer.Define(kept, fetched))
 	feedKeys    = bolttable.Must(bolttable.DefineTable(kept, "feed_keys", bolttable.StringKey{}, bolttable.JSON[feedKey](), bolttable.TableOptions{ID: "scout.feed_keys"}))
 
-	corrections = bolttable.Must(bolttable.DefineTable(kept, "corrections", bolttable.Int64Key{}, bolttable.JSON[correction](), bolttable.TableOptions{ID: "scout.corrections"}))
+	corrections = bolttable.Must(bolttable.DefineTable(kept, "corrections", bolttable.Int64Key{}, bolttable.JSON[savedFix](), bolttable.TableOptions{ID: "scout.corrections"}))
 
 	hidden = bolttable.Must(bolttable.DefineTable(kept, "hidden", bolttable.StringKey{}, bolttable.JSON[hide](), bolttable.TableOptions{ID: "scout.hidden"}))
 

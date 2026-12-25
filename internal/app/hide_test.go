@@ -16,7 +16,7 @@ import (
 
 func (h *house) hide(t *testing.T, ids ...string) (done api.Many[string]) {
 	t.Helper()
-	body, _ := json.Marshal(Lines{IDs: ids})
+	body, _ := json.Marshal(lineIDs{IDs: ids})
 	r := httptest.NewRequest(http.MethodPost, "/api/library/hide", bytes.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -27,7 +27,7 @@ func (h *house) hide(t *testing.T, ids ...string) (done api.Many[string]) {
 	return done
 }
 
-func (h *house) names(t *testing.T, which ...Whether) []string {
+func (h *house) names(t *testing.T, which ...whether) []string {
 	t.Helper()
 	l, err := h.listTitles(t.Context(), titleQuery{Limit: 50, Hidden: which})
 	if err != nil {
@@ -59,12 +59,12 @@ func TestAHideEndsWithANewPick(t *testing.T) {
 		}
 	}
 	done := h.hide(t, id, best, "nobody:1:1")
-	if done.Done != 1 || len(done.Refused) != 2 || done.Refused[0].Code != NothingToHide.Name || done.Refused[1].Code != NoTitle.Name {
+	if done.Done != 1 || len(done.Refused) != 2 || done.Refused[0].Code != nothingToHide.Name || done.Refused[1].Code != NoTitle.Name {
 		t.Errorf("hidden: %+v", done)
 	}
 	stays := func(when string) {
 		t.Helper()
-		if all, rest := h.names(t, Yes), h.names(t); !slices.Equal(all, []string{"Show 02"}) || slices.Contains(rest, "Show 02") || len(rest) != 3 {
+		if all, rest := h.names(t, yes), h.names(t); !slices.Equal(all, []string{"Show 02"}) || slices.Contains(rest, "Show 02") || len(rest) != 3 {
 			t.Errorf("%s: hidden %q, the list %q", when, all, rest)
 		}
 	}
@@ -95,7 +95,7 @@ func TestAHideEndsWithANewPick(t *testing.T) {
 	leaveOut()
 	h.check(t, "")
 	stays("after a filter left it out for a while")
-	if got := h.names(t, Yes, No); len(got) != 4 {
+	if got := h.names(t, yes, no); len(got) != 4 {
 		t.Errorf("both: %q", got)
 	}
 	h.newest = []seadex.Entry{{AniListID: 2, Torrents: []seadex.Torrent{{
