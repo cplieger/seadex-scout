@@ -80,6 +80,8 @@ var (
 	// before the first digit, which misses compact spellings such as
 	// "BD1080p" and "1920x1080p" that the live SeaDex catalogue uses.
 	reResolution = regexp.MustCompile(`(?:^|[^0-9])(` + nametoken.Alternation(resolutionHeights) + `)(?:$|` + nametoken.NonWordEdge + `)`)
+	// reFrame matches a frame size (frameResolution).
+	reFrame = regexp.MustCompile(`(?:^|\D)(\d{3,4})[xX×](\d{3,4})(?:$|\D)`)
 	// reBitrate / reCRF / reRemux / reEncode match the raw evidence text in
 	// place, with explicit edges instead of \b.
 	reBitrate = regexp.MustCompile(`(?:^|` + nametoken.NonWordEdge + `)\d+[\s._-]?(?:` + nametoken.Alternation([]string{"kbps", "mbps"}) + `)(?:$|` + nametoken.NonWordEdge + `)`)
@@ -203,14 +205,44 @@ func Classify(in *Input) Release {
 
 // detectResolution extracts the normalized resolution height from evidence
 // text via reResolution's capture group (the edge characters the pattern
-// consumes around it are not part of the value), or "" when no marker is
-// present.
+// consumes around it are not part of the value), else from a frame size, or "" when
+// neither is present.
 func detectResolution(text string) string {
 	match := reResolution.FindStringSubmatch(text)
 	if len(match) < 2 {
-		return ""
+		return frameResolution(text)
 	}
 	return strings.ToLower(match[1])
+}
+
+// frameResolution reads a frame size such as 1920x1080 as the resolution it is
+// sold as, "" when text states none. A cropped or 4:3 picture keeps one side
+// of the full frame, so either side decides: 1280x716 and 960x720 are 720p.
+// The shape keeps "1080x264", a resolution glued to a codec, from reading as
+// a frame.
+func frameResolution(text string) string {
+	m := reFrame.FindStringSubmatch(text)
+	if m == nil {
+		return ""
+	}
+	w, _ := strconv.Atoi(m[1]) // three or four digits
+	h, _ := strconv.Atoi(m[2])
+	if shape := float64(w) / float64(h); shape < 1.2 || shape > 2.5 {
+		return ""
+	}
+	switch {
+	case w >= 3200 || h >= 2000:
+		return "2160p"
+	case w >= 2500 || h >= 1400:
+		return "1440p"
+	case w >= 1800 || h >= 1000:
+		return "1080p"
+	case w >= 1200 || h >= 700:
+		return "720p"
+	case h >= 440 && h <= 500:
+		return "480p"
+	}
+	return "" // PAL and other sizes have no name here
 }
 
 // classifyKind applies per-file-evidence-first scoping to the remux -> encode
