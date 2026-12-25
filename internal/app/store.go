@@ -73,9 +73,10 @@ type Reading struct {
 type world struct {
 	readings map[string]Reading
 	items    map[string][]library.Item // by connection
-	entries  []seadex.Entry
+	entries  []seadex.Entry            // nil is as stored: loaded only when SeaDex is away
 	names    match.Memo
 	idMap    mapping.Cache
+	fresh    bool // entries are new and not yet stored
 }
 
 // itemKey is where a connection's item stands.
@@ -96,9 +97,6 @@ func loadWorld(ctx context.Context, db *bolttable.DB, connections []string) (wor
 		}); err != nil {
 			return err
 		}
-		if err := each(r, entries, func(_ int64, v *seadex.Entry) { w.entries = append(w.entries, *v) }); err != nil {
-			return err
-		}
 		if err := each(r, names, func(k int64, v *match.MemoEntry) { w.names.Entries[int(k)] = *v }); err != nil {
 			return err
 		}
@@ -107,6 +105,15 @@ func loadWorld(ctx context.Context, db *bolttable.DB, connections []string) (wor
 		return err
 	})
 	return w, err
+}
+
+// lastEntries reads the SeaDex list of the last check. It is the largest part
+// of the store, so nobody loads it for nothing.
+func lastEntries(ctx context.Context, db *bolttable.DB) (list []seadex.Entry, err error) {
+	err = db.View(ctx, func(r *bolttable.ReadTx) error {
+		return each(r, entries, func(_ int64, v *seadex.Entry) { list = append(list, *v) })
+	})
+	return list, err
 }
 
 func each[K, V any](r *bolttable.ReadTx, t *bolttable.Table[K, V], fn func(K, *V)) error {
@@ -125,13 +132,18 @@ func (w *world) save(tx *bolttable.Tx, rows map[string]Title) error {
 			byKey[itemKey(connection, list[i].ArrID)] = list[i]
 		}
 	}
-	byEntry := make(map[int64]seadex.Entry, len(w.entries))
-	for i := range w.entries {
-		byEntry[int64(w.entries[i].AniListID)] = w.entries[i]
-	}
 	byName := make(map[int64]match.MemoEntry, len(w.names.Entries))
 	for id, e := range w.names.Entries {
 		byName[int64(id)] = e
+	}
+	if w.fresh {
+		byEntry := make(map[int64]seadex.Entry, len(w.entries))
+		for i := range w.entries {
+			byEntry[int64(w.entries[i].AniListID)] = w.entries[i]
+		}
+		if err := replace(tx, entries, byEntry); err != nil {
+			return err
+		}
 	}
 	if rows != nil {
 		if err := cmp.Or(replace(tx, titles, rows), tx.Filled(fetched)); err != nil {
@@ -141,7 +153,6 @@ func (w *world) save(tx *bolttable.Tx, rows map[string]Title) error {
 	return cmp.Or(
 		replace(tx, readings, w.readings),
 		replace(tx, items, byKey),
-		replace(tx, entries, byEntry),
 		replace(tx, names, byName),
 		replace(tx, idMaps, map[string]mapping.Cache{sourceIDMap: w.idMap}),
 	)

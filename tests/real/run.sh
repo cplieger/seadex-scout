@@ -59,7 +59,7 @@ want "a wrong address is named" "$(connect sonarr5 '"default"' http://nobody:898
 want "connected to Sonarr 5" "$(connect sonarr5 '"default"' http://sonarr5:8989 | jq -r '.value.servers[0].key.set')" true
 until_ok 120 idle 1
 scout call jobs.list | jq -c '[.items[]|select(.kind=="full_check")][0]|{state,code,started,ended}'
-season() { scout call library.list '{"name":"frieren"}' | jq -er '[.items[]|select(.season==1)][0]|.name+" "+.verdict'; }
+season() { scout call library.list '{"name":"frieren"}' | jq -er '[.items[]|select(.season==1)][0]|select(.)|.name+" "+.verdict'; }
 want "Sonarr 5's season stands in the list" "$(season)" "Frieren: Beyond Journey's End no_file"
 want "nothing is missing" "$(scout call library.list | jq -c '.missing')" null
 

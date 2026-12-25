@@ -111,7 +111,9 @@ func (a *App) fullCheck(ctx context.Context, run *job.Run) error {
 	run.Phase("id_map")
 	index := a.readIDMap(ctx, &w, last[sourceIDMap])
 	run.Phase("seadex")
-	fresh := a.readSeaDex(ctx, &w, last[sourceSeaDex])
+	if err := a.readSeaDex(ctx, &w, last[sourceSeaDex]); err != nil {
+		return err
+	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -125,7 +127,7 @@ func (a *App) fullCheck(ctx context.Context, run *job.Run) error {
 	for i := range servers {
 		snap.Items = append(snap.Items, w.items[servers[i].ID]...)
 	}
-	rows, unknown := a.compare(ctx, &w, &snap, index, &p, fresh)
+	rows, unknown := a.compare(ctx, &w, &snap, index, &p)
 	if ctx.Err() != nil {
 		return ctx.Err() // an unfinished comparison would call titles missing
 	}
@@ -134,7 +136,7 @@ func (a *App) fullCheck(ctx context.Context, run *job.Run) error {
 		return err
 	}
 	a.log.Info("full check done", "titles", len(rows), "seadex_entries", len(w.entries), "library_items", len(snap.Items), "names_unknown", unknown)
-	if fresh {
+	if w.fresh {
 		if err := a.feed.rebuild(ctx, w.entries, feedInfo(index, &snap, w.ownOrder(), w.names)); err != nil {
 			a.log.Error("the feed was not renewed", "error", err)
 		}
@@ -166,12 +168,12 @@ func (a *App) keep(ctx context.Context, run *job.Run, p *policy, w *world, rows 
 
 // compare works out the library list and keeps the names AniList gave.
 // unknown counts the entries it could not ask AniList for.
-func (a *App) compare(ctx context.Context, w *world, snap *library.Snapshot, index *mapping.Index, p *policy, fresh bool) (rows map[string]Title, unknown int) {
+func (a *App) compare(ctx context.Context, w *world, snap *library.Snapshot, index *mapping.Index, p *policy) (rows map[string]Title, unknown int) {
 	result := match.New(match.Config{AniList: a.outside.anilist, Logger: a.log, ExcludeSpecials: p.out.NoSpecials}).Match(ctx, w.entries, snap, index, w.names)
 	if ctx.Err() != nil {
 		return nil, 0
 	}
-	if fresh {
+	if w.fresh {
 		match.PruneMemo(&result, w.entries)
 	}
 	w.names = result.Memo
@@ -312,20 +314,21 @@ func (a *App) readIDMap(ctx context.Context, w *world, last Reading) *mapping.In
 }
 
 // readSeaDex takes the whole of SeaDex or nothing of it.
-func (a *App) readSeaDex(ctx context.Context, w *world, last Reading) (fresh bool) {
+func (a *App) readSeaDex(ctx context.Context, w *world, last Reading) (err error) {
 	at := time.Now().UTC()
-	list, err := a.outside.seadex(ctx)
-	if err == nil && len(list) > 0 {
-		w.entries = list
+	list, away := a.outside.seadex(ctx)
+	if away == nil && len(list) > 0 {
+		w.entries, w.fresh = list, true
 		w.readings[sourceSeaDex] = Reading{At: at, Count: len(list)}
-		return true
+		return nil
+	}
+	if ctx.Err() == nil {
+		a.log.Warn("SeaDex was not read; its last list stays", "error", httpclient.LogSafeError(away))
 	}
 	last.Missed = missedAway
 	w.readings[sourceSeaDex] = last
-	if ctx.Err() == nil {
-		a.log.Warn("SeaDex was not read; its last list stays", "error", httpclient.LogSafeError(err))
-	}
-	return false
+	w.entries, err = lastEntries(ctx, a.db)
+	return err
 }
 
 func prowlarrClient() *http.Client {

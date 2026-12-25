@@ -252,9 +252,8 @@ func (a *App) follow(ctx context.Context) error {
 	if first {
 		// After a restore, and after an update that emptied it, there is no
 		// list, though the history of the jobs knows a check of today.
-		there, err := a.compared(ctx)
-		if err != nil || there {
-			return err
+		if there, bad := a.compared(ctx); bad != nil || there {
+			return bad
 		}
 	}
 	if next, due := a.runner.Next(jobFullCheck, ""); due && !next.After(time.Now()) {
