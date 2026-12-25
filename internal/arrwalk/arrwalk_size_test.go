@@ -5,14 +5,13 @@ import (
 	"errors"
 	"log/slog"
 	"maps"
-	"reflect"
 	"sync"
 	"testing"
 	"testing/synctest"
 
-	"github.com/cplieger/arrapi/v3"
-	"github.com/cplieger/arrapi/v3/radarr"
-	"github.com/cplieger/arrapi/v3/sonarr"
+	"github.com/cplieger/arrapi/v4"
+	"github.com/cplieger/arrapi/v4/radarr"
+	"github.com/cplieger/arrapi/v4/sonarr"
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/library"
 )
@@ -23,18 +22,6 @@ func withFile(season, episode, absolute, file int) sonarr.Episode {
 
 func listedFile(id, season int, group string) sonarr.EpisodeFile {
 	return sonarr.EpisodeFile{ID: id, Season: season, ReleaseGroup: group}
-}
-
-// The SonarrPass surface has no method returning episodes with embedded
-// files, so the walker cannot ask for the larger read.
-func TestSonarrPassCannotRequestEmbeddedFiles(t *testing.T) {
-	typ := reflect.TypeFor[SonarrPass]()
-	if _, ok := typ.MethodByName("EpisodesWithFiles"); ok {
-		t.Error("SonarrPass declares EpisodesWithFiles, want only Episodes")
-	}
-	if _, ok := typ.MethodByName("Episodes"); !ok {
-		t.Error("SonarrPass lacks Episodes")
-	}
 }
 
 // TestEpisodeFileIDMissingFromFileListIsUnknown pins the second

@@ -61,6 +61,9 @@ func (s *sonarr4) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	type obj = map[string]any
 	var answer any
 	switch path := r.URL.Path; {
+	case strings.HasPrefix(path, "/api/v5/"):
+		http.NotFound(w, r) // that is Sonarr 5
+		return
 	case strings.TrimSuffix(path, "/") == "/api":
 		answer = obj{"current": "v3", "deprecated": []string{}}
 	case strings.HasSuffix(path, "/system/status"):
@@ -81,8 +84,8 @@ func (s *sonarr4) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	case strings.HasSuffix(path, "/episodefile"):
 		answer = []obj{
-			{"id": 1, "seriesId": id, "seasonNumber": 1, "releaseGroup": "GroupA", "size": 10, "relativePath": "S01E01.mkv"},
-			{"id": 2, "seriesId": id, "seasonNumber": 1, "releaseGroup": "GroupA", "size": 10, "relativePath": "S01E02.mkv"},
+			{"id": 1, "seriesId": id, "seasonNumber": 1, "releaseGroup": "GroupA", "size": 10, "relativePath": "S01E01.mkv", "path": "/tv/S01E01.mkv"},
+			{"id": 2, "seriesId": id, "seasonNumber": 1, "releaseGroup": "GroupA", "size": 10, "relativePath": "S01E02.mkv", "path": "/tv/S01E02.mkv"},
 		}
 	default:
 		answer = []obj{}
