@@ -120,6 +120,10 @@ Sonarr or Radarr searches its own indexers, so it needs one that finds SeaDex's 
 
 `library.list '{"new": ["yes"]}'` lists the lines for which SeaDex recommends other releases than before, when they are not in your library yet. `library.seen '{}'` marks them all as seen, `{"ids": [...]}` only some.
 
+## When something does not work
+
+`problems.list` says what is wrong right now, since when, and what helps: a library server that is away or refuses its key, SeaDex or the ID map that did not answer. A problem goes by itself at the first check that finds all well. While a source is away, the list and the feed keep what they had from it.
+
 ## When you do not want a release
 
 Hide the line. It comes back by itself when SeaDex recommends other releases for it.

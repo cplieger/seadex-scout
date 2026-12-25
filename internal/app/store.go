@@ -18,6 +18,7 @@ import (
 	"github.com/cplieger/bolttable/v2"
 	"github.com/cplieger/bolttable/v2/settings"
 	"github.com/cplieger/go/parts/jobtable"
+	"github.com/cplieger/go/process/problem"
 	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/mapping"
@@ -44,12 +45,13 @@ var (
 	newPicks = bolttable.Must(bolttable.DefineTable(kept, "new_picks", bolttable.StringKey{}, bolttable.JSON[newPick](), bolttable.TableOptions{ID: "scout.new_picks"}))
 	sendings = bolttable.Must(bolttable.DefineTable(kept, "sendings", bolttable.StringKey{}, bolttable.JSON[sending](), bolttable.TableOptions{ID: "scout.sendings"}))
 
-	titles   = fetchedTable[string, Title]("titles", bolttable.StringKey{})
-	readings = fetchedTable[string, Reading]("readings", bolttable.StringKey{})
-	items    = fetchedTable[string, library.Item]("items", bolttable.StringKey{})
-	entries  = fetchedTable[int64, seadex.Entry]("entries", bolttable.Int64Key{})
-	names    = fetchedTable[int64, match.MemoEntry]("names", bolttable.Int64Key{})
-	idMaps   = fetchedTable[string, mapping.Cache]("id_maps", bolttable.StringKey{})
+	titles       = fetchedTable[string, Title]("titles", bolttable.StringKey{})
+	openProblems = fetchedTable[string, []problem.Problem]("open_problems", bolttable.StringKey{})
+	readings     = fetchedTable[string, Reading]("readings", bolttable.StringKey{})
+	items        = fetchedTable[string, library.Item]("items", bolttable.StringKey{})
+	entries      = fetchedTable[int64, seadex.Entry]("entries", bolttable.Int64Key{})
+	names        = fetchedTable[int64, match.MemoEntry]("names", bolttable.Int64Key{})
+	idMaps       = fetchedTable[string, mapping.Cache]("id_maps", bolttable.StringKey{})
 )
 
 func fetchedTable[K, V any](name string, key bolttable.KeyCodec[K]) *bolttable.Table[K, V] {

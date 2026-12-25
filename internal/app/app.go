@@ -182,9 +182,11 @@ func (a *App) build(ctx context.Context, changes *api.Changes) error {
 		return err
 	}
 	a.runner = runner
-	list, problemCalls := problems.New(problem.Config{Log: a.log, Kinds: []problem.ProblemKind{
-		{Code: serve.CallersUnseen, About: serve.CallersUnseenAbout},
-	}}, changes)
+	last, err := a.lastProblems(ctx)
+	if err != nil {
+		return err
+	}
+	list, problemCalls := problems.New(problem.Config{Log: a.log, Kinds: troubles(), State: last, Save: a.saveProblems}, changes)
 	a.open = list
 	a.numbers = measure.New("seadex_scout", a.conf.Version, a.log)
 	a.open.Numbers(a.numbers)
@@ -263,6 +265,9 @@ func (a *App) follow(ctx context.Context) error {
 			return err
 		}
 		if err := a.forget(ctx, p.conn.ids()); err != nil {
+			return err
+		}
+		if err := a.troublesNow(ctx, p.conn.Servers); err != nil {
 			return err
 		}
 		if err := a.checkNow(ctx, &p, first); err != nil {

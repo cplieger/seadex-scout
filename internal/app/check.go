@@ -181,7 +181,7 @@ func (a *App) keep(ctx context.Context, run *job.Run, p *policy, w *world, rows 
 	if err != nil {
 		return err
 	}
-	return a.db.Update(ctx, func(tx *bolttable.Tx) error {
+	if err := a.db.Update(ctx, func(tx *bolttable.Tx) error {
 		now, err := policyIn(tx.Read())
 		if err != nil {
 			return err
@@ -193,7 +193,11 @@ func (a *App) keep(ctx context.Context, run *job.Run, p *policy, w *world, rows 
 			return err
 		}
 		return feed.Save(tx)
-	})
+	}); err != nil {
+		return err
+	}
+	a.tellTroubles(w.readings, p.conn.Servers)
+	return nil
 }
 
 // compare works out the library list and keeps the names AniList gave.
