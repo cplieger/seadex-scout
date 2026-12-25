@@ -1,6 +1,6 @@
 # Third-party notices
 
-`internal/releasename/episode` holds code copied from Sonarr and ported from it, with a character map from Diacritical.Net, copied unchanged from [cplieger/arrapi](https://github.com/cplieger/arrapi) at commit 50c1a753f0ede55107bc38f5f468a3838fbaa1eb (`releasename/upstream/episode`); `internal/releasename/COPY.json` lists each file with its sha256. The copy's own code is licensed GPL-3.0-or-later. The files that hold Sonarr's patterns or a port of its code also carry Sonarr's grant, GPL-3.0-only. Both texts are the GNU General Public License version 3, in [LICENSE](LICENSE). The v5 table also holds Diacritical.Net's character map, under the MIT License (its section below).
+`internal/releasename/episode` holds code copied from Sonarr and ported from it, with a character map from Diacritical.Net. It was written in [cplieger/arrapi](https://github.com/cplieger/arrapi) and moved here in December 2026. Its own code is licensed GPL-3.0-or-later. The files that hold Sonarr's patterns or a port of its code also carry Sonarr's grant, GPL-3.0-only. Both texts are the GNU General Public License version 3, in [LICENSE](LICENSE). The v5 table also holds Diacritical.Net's character map, under the MIT License (its section below).
 
 Three more upstream projects are followed in design only, each named at the line of ours that follows it.
 
@@ -8,11 +8,14 @@ Three more upstream projects are followed in design only, each named at the line
 
 <https://github.com/Sonarr/Sonarr>, licensed under the GNU General Public License version 3 (Sonarr's `LICENSE.md`). Code included, in `internal/releasename/episode`, copied or ported to Go and modified by cplieger on 17 and 18 Dec 2026 in cplieger/arrapi, at two Sonarr commits: cab419ade8ac7fcab5bf80394ee492abd35d5f5a (v4.0.20.3014, the v4 set) and 5c6c271fdabaf3f6dda17511672f1f2ad7596ec5 (5.0.0.3119, the v5 set):
 
-- `sonarr_v4_rules.go`: the patterns, replacement templates and fixed arrays of the v4 commit's `src/NzbDrone.Core/Parser/Parser.cs`, `src/NzbDrone.Core/Parser/QualityParser.cs` and `src/NzbDrone.Core/MediaFiles/MediaFileExtensions.cs`, copied as written; each report pattern also as a marked copy, with the marker slots of arrapi's `releasename/upstream/episode/testdata/markers.txt` added as capture groups.
+- `sonarr_v4_rules.go`: the patterns, replacement templates and fixed arrays of the v4 commit's `src/NzbDrone.Core/Parser/Parser.cs`, `src/NzbDrone.Core/Parser/QualityParser.cs` and `src/NzbDrone.Core/MediaFiles/MediaFileExtensions.cs`, copied as written; each report pattern also as a marked copy, with the marker slots of `testdata/markers.txt` added as capture groups.
 - `sonarr_v5_rules.go`: the same from the v5 commit's `Parser.cs`, `src/NzbDrone.Core/Parser/ParserCommon.cs`, `src/NzbDrone.Core/MediaFiles/FileExtensions.cs`, `QualityParser.cs` and `MediaFileExtensions.cs`, with the character map of `src/NzbDrone.Common/Globalization/AdditionalDiacriticsProvider.cs`.
 - `sonarr_parse.go`: a port of `Parser.cs` at both commits (ParseTitle, ValidateBeforeParsing, RemoveFileExtension, ParseMatchCollection, GetSeriesTitleInfo, CleanSeriesTitle, GetSubGroup, GetReleaseHash, ParseNumber, ParseDecimal), `src/NzbDrone.Common/Extensions/StringExtensions.cs` (RemoveAccent on the v4 set, the diacritics provider its static constructor registers on the v5 set) and `src/NzbDrone.Core/Parser/Model/ParsedEpisodeInfo.cs` (IsPossibleSpecialEpisode). The port keeps each byte's origin in the name, decodes every rule that matches, and leaves out the language, release group and quality results.
 - `sonarr_season_title.go`: a port of the v5 commit's `Parser.cs` ParseSeasonTitle, which the v5 parse endpoint (`src/Sonarr.Api.V5/Parse/ParseController.cs`) falls back to.
 - `sonarr_quality.go`: a port of `QualityParser.cs` (ParseQuality and ParseQualityName) and `src/NzbDrone.Core/Qualities/QualityFinder.cs` (FindBySourceAndResolution), the same code at both commits, only as far as what a reading depends on: whether the quality is Unknown, and whether ParseQualityModifiers throws.
+- `testdata/sonarr-v4`: the v4 commit's files above, `RegexReplace.cs`, `src/NzbDrone.Core/Qualities/Quality.cs` and `LICENSE.md` unchanged (their sha256 in `manifest.json`), and Sonarr's own answers for the test names (`sonarr-v4.tsv`, `sonarr2-v4.tsv`) and for the culture probe names (`culture.tsv`).
+- `testdata/sonarr-v5`: the same for the v5 commit, with `src/NzbDrone.Common/Sonarr.Common.csproj`, whose Diacritical.Net version the v5 table's character map follows, and Sonarr 5.0.0.3119's own answers (`sonarr-v5.tsv`, `sonarr2-v5.tsv`, `culture.tsv`).
+- `testdata/markers.txt`: the report patterns of both commits' `Parser.cs`, each with its marker slots enclosed in « and ».
 - `dotnet.go` and `tokens.go`: written to the behaviour of `Parser.cs`'s ConvertToNumerals and `StringExtensions.cs`'s ContainsIgnoreCase, as the port calls them.
 
 Design followed, no code included:
@@ -705,6 +708,7 @@ Public License instead of this License.  But first, please read
 <https://github.com/anth12/diacritical-dotnet>, licensed under the MIT License. Code included, in `internal/releasename/episode`, at commit 476b8303a8e1dd110d2627e5bddd5b8a60111513 (1.0.5, the build Sonarr 5.0.0.3119 ships):
 
 - `sonarr_v5_rules.go`: the character map of `Diacritical/DefaultDiacriticProvider.cs`, copied as written.
+- `testdata/sonarr-v5/diacritical`: `DefaultDiacriticProvider.cs`, `DiacriticIndex.cs`, `DiacriticMap.cs`, `StringExtensions.cs` and `LICENSE` unchanged (their sha256 in `manifest.json`).
 
 Design followed, no code included: `sonarr_parse.go` builds the map in `DiacriticMap.cs`'s order (a later provider's entry wins) and folds a title as `StringExtensions.cs`'s RemoveDiacritics does.
 

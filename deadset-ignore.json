@@ -5,115 +5,115 @@
       "code": "DS1301",
       "symbol": "go://github.com/cplieger/seadex-scout/internal/releasename/episode#Info.AbsoluteNumbers",
       "path": "internal/releasename/episode/episode.go",
-      "reason": "internal/releasename/episode is an unchanged copy of arrapi's episode reader (internal/releasename/COPY.json, checked by copy_test.go) and is never edited here, so the parts of its API that seadex-scout does not use stay as arrapi wrote them. This entry goes when seadex-scout imports the reader from arrapi/v4 in place of the copy."
+      "reason": "The reader reports everything a Sonarr line reads, and its tests hold all of it against Sonarr's recorded answers; the feed uses a part."
     },
     {
       "code": "DS1301",
       "symbol": "go://github.com/cplieger/seadex-scout/internal/releasename/episode#Info.DailyPart",
       "path": "internal/releasename/episode/episode.go",
-      "reason": "internal/releasename/episode is an unchanged copy of arrapi's episode reader (internal/releasename/COPY.json, checked by copy_test.go) and is never edited here, so the parts of its API that seadex-scout does not use stay as arrapi wrote them. This entry goes when seadex-scout imports the reader from arrapi/v4 in place of the copy."
+      "reason": "The reader reports everything a Sonarr line reads, and its tests hold all of it against Sonarr's recorded answers; the feed uses a part."
     },
     {
       "code": "DS1301",
       "symbol": "go://github.com/cplieger/seadex-scout/internal/releasename/episode#Info.MiniSeries",
       "path": "internal/releasename/episode/episode.go",
-      "reason": "internal/releasename/episode is an unchanged copy of arrapi's episode reader (internal/releasename/COPY.json, checked by copy_test.go) and is never edited here, so the parts of its API that seadex-scout does not use stay as arrapi wrote them. This entry goes when seadex-scout imports the reader from arrapi/v4 in place of the copy."
+      "reason": "The reader reports everything a Sonarr line reads, and its tests hold all of it against Sonarr's recorded answers; the feed uses a part."
     },
     {
       "code": "DS1301",
       "symbol": "go://github.com/cplieger/seadex-scout/internal/releasename/episode#Info.ReleaseHash",
       "path": "internal/releasename/episode/episode.go",
-      "reason": "internal/releasename/episode is an unchanged copy of arrapi's episode reader (internal/releasename/COPY.json, checked by copy_test.go) and is never edited here, so the parts of its API that seadex-scout does not use stay as arrapi wrote them. This entry goes when seadex-scout imports the reader from arrapi/v4 in place of the copy."
+      "reason": "The reader reports everything a Sonarr line reads, and its tests hold all of it against Sonarr's recorded answers; the feed uses a part."
     },
     {
       "code": "DS1301",
       "symbol": "go://github.com/cplieger/seadex-scout/internal/releasename/episode#Info.SeasonPart",
       "path": "internal/releasename/episode/episode.go",
-      "reason": "internal/releasename/episode is an unchanged copy of arrapi's episode reader (internal/releasename/COPY.json, checked by copy_test.go) and is never edited here, so the parts of its API that seadex-scout does not use stay as arrapi wrote them. This entry goes when seadex-scout imports the reader from arrapi/v4 in place of the copy."
+      "reason": "The reader reports everything a Sonarr line reads, and its tests hold all of it against Sonarr's recorded answers; the feed uses a part."
     },
     {
       "code": "DS1301",
       "symbol": "go://github.com/cplieger/seadex-scout/internal/releasename/episode#Info.SeasonTitle",
       "path": "internal/releasename/episode/episode.go",
-      "reason": "internal/releasename/episode is an unchanged copy of arrapi's episode reader (internal/releasename/COPY.json, checked by copy_test.go) and is never edited here, so the parts of its API that seadex-scout does not use stay as arrapi wrote them. This entry goes when seadex-scout imports the reader from arrapi/v4 in place of the copy."
+      "reason": "The reader reports everything a Sonarr line reads, and its tests hold all of it against Sonarr's recorded answers; the feed uses a part."
     },
     {
       "code": "DS1301",
       "symbol": "go://github.com/cplieger/seadex-scout/internal/releasename/episode#Info.SplitEpisode",
       "path": "internal/releasename/episode/episode.go",
-      "reason": "internal/releasename/episode is an unchanged copy of arrapi's episode reader (internal/releasename/COPY.json, checked by copy_test.go) and is never edited here, so the parts of its API that seadex-scout does not use stay as arrapi wrote them. This entry goes when seadex-scout imports the reader from arrapi/v4 in place of the copy."
+      "reason": "The reader reports everything a Sonarr line reads, and its tests hold all of it against Sonarr's recorded answers; the feed uses a part."
     },
     {
       "code": "DS1301",
       "symbol": "go://github.com/cplieger/seadex-scout/internal/releasename/episode#Info.Subgroup",
       "path": "internal/releasename/episode/episode.go",
-      "reason": "internal/releasename/episode is an unchanged copy of arrapi's episode reader (internal/releasename/COPY.json, checked by copy_test.go) and is never edited here, so the parts of its API that seadex-scout does not use stay as arrapi wrote them. This entry goes when seadex-scout imports the reader from arrapi/v4 in place of the copy."
+      "reason": "The reader reports everything a Sonarr line reads, and its tests hold all of it against Sonarr's recorded answers; the feed uses a part."
     },
     {
       "code": "DS1301",
       "symbol": "go://github.com/cplieger/seadex-scout/internal/releasename/episode#Number.Decimal",
       "path": "internal/releasename/episode/episode.go",
-      "reason": "internal/releasename/episode is an unchanged copy of arrapi's episode reader (internal/releasename/COPY.json, checked by copy_test.go) and is never edited here, so the parts of its API that seadex-scout does not use stay as arrapi wrote them. This entry goes when seadex-scout imports the reader from arrapi/v4 in place of the copy."
+      "reason": "The reader reports everything a Sonarr line reads, and its tests hold all of it against Sonarr's recorded answers; the feed uses a part."
     },
     {
       "code": "DS1102",
       "symbol": "go://github.com/cplieger/seadex-scout/internal/releasename/episode#Outcome.String",
       "path": "internal/releasename/episode/episode.go",
-      "reason": "internal/releasename/episode is an unchanged copy of arrapi's episode reader (internal/releasename/COPY.json, checked by copy_test.go) and is never edited here, so the parts of its API that seadex-scout does not use stay as arrapi wrote them. This entry goes when seadex-scout imports the reader from arrapi/v4 in place of the copy."
+      "reason": "The reader reports everything a Sonarr line reads, and its tests hold all of it against Sonarr's recorded answers; the feed uses a part."
     },
     {
       "code": "DS1301",
       "symbol": "go://github.com/cplieger/seadex-scout/internal/releasename/episode#Reading.Accepted",
       "path": "internal/releasename/episode/episode.go",
-      "reason": "internal/releasename/episode is an unchanged copy of arrapi's episode reader (internal/releasename/COPY.json, checked by copy_test.go) and is never edited here, so the parts of its API that seadex-scout does not use stay as arrapi wrote them. This entry goes when seadex-scout imports the reader from arrapi/v4 in place of the copy."
+      "reason": "The reader reports everything a Sonarr line reads, and its tests hold all of it against Sonarr's recorded answers; the feed uses a part."
     },
     {
       "code": "DS1301",
       "symbol": "go://github.com/cplieger/seadex-scout/internal/releasename/episode#Reading.Line",
       "path": "internal/releasename/episode/episode.go",
-      "reason": "internal/releasename/episode is an unchanged copy of arrapi's episode reader (internal/releasename/COPY.json, checked by copy_test.go) and is never edited here, so the parts of its API that seadex-scout does not use stay as arrapi wrote them. This entry goes when seadex-scout imports the reader from arrapi/v4 in place of the copy."
+      "reason": "The reader reports everything a Sonarr line reads, and its tests hold all of it against Sonarr's recorded answers; the feed uses a part."
     },
     {
       "code": "DS1301",
       "symbol": "go://github.com/cplieger/seadex-scout/internal/releasename/episode#Reading.Rule",
       "path": "internal/releasename/episode/episode.go",
-      "reason": "internal/releasename/episode is an unchanged copy of arrapi's episode reader (internal/releasename/COPY.json, checked by copy_test.go) and is never edited here, so the parts of its API that seadex-scout does not use stay as arrapi wrote them. This entry goes when seadex-scout imports the reader from arrapi/v4 in place of the copy."
+      "reason": "The reader reports everything a Sonarr line reads, and its tests hold all of it against Sonarr's recorded answers; the feed uses a part."
     },
     {
       "code": "DS1102",
       "symbol": "go://github.com/cplieger/seadex-scout/internal/releasename/episode#Set.String",
       "path": "internal/releasename/episode/episode.go",
-      "reason": "internal/releasename/episode is an unchanged copy of arrapi's episode reader (internal/releasename/COPY.json, checked by copy_test.go) and is never edited here, so the parts of its API that seadex-scout does not use stay as arrapi wrote them. This entry goes when seadex-scout imports the reader from arrapi/v4 in place of the copy."
+      "reason": "The reader reports everything a Sonarr line reads, and its tests hold all of it against Sonarr's recorded answers; the feed uses a part."
     },
     {
       "code": "DS1301",
       "symbol": "go://github.com/cplieger/seadex-scout/internal/releasename/episode#SetReading.CRC",
       "path": "internal/releasename/episode/episode.go",
-      "reason": "internal/releasename/episode is an unchanged copy of arrapi's episode reader (internal/releasename/COPY.json, checked by copy_test.go) and is never edited here, so the parts of its API that seadex-scout does not use stay as arrapi wrote them. This entry goes when seadex-scout imports the reader from arrapi/v4 in place of the copy."
+      "reason": "The reader reports everything a Sonarr line reads, and its tests hold all of it against Sonarr's recorded answers; the feed uses a part."
     },
     {
       "code": "DS1301",
       "symbol": "go://github.com/cplieger/seadex-scout/internal/releasename/episode#SetReading.Commit",
       "path": "internal/releasename/episode/episode.go",
-      "reason": "internal/releasename/episode is an unchanged copy of arrapi's episode reader (internal/releasename/COPY.json, checked by copy_test.go) and is never edited here, so the parts of its API that seadex-scout does not use stay as arrapi wrote them. This entry goes when seadex-scout imports the reader from arrapi/v4 in place of the copy."
+      "reason": "The reader reports everything a Sonarr line reads, and its tests hold all of it against Sonarr's recorded answers; the feed uses a part."
     },
     {
       "code": "DS1301",
       "symbol": "go://github.com/cplieger/seadex-scout/internal/releasename/episode#SetReading.Set",
       "path": "internal/releasename/episode/episode.go",
-      "reason": "internal/releasename/episode is an unchanged copy of arrapi's episode reader (internal/releasename/COPY.json, checked by copy_test.go) and is never edited here, so the parts of its API that seadex-scout does not use stay as arrapi wrote them. This entry goes when seadex-scout imports the reader from arrapi/v4 in place of the copy."
+      "reason": "The reader reports everything a Sonarr line reads, and its tests hold all of it against Sonarr's recorded answers; the feed uses a part."
     },
     {
       "code": "DS1301",
       "symbol": "go://github.com/cplieger/seadex-scout/internal/releasename/episode#SetReading.Subgroup",
       "path": "internal/releasename/episode/episode.go",
-      "reason": "internal/releasename/episode is an unchanged copy of arrapi's episode reader (internal/releasename/COPY.json, checked by copy_test.go) and is never edited here, so the parts of its API that seadex-scout does not use stay as arrapi wrote them. This entry goes when seadex-scout imports the reader from arrapi/v4 in place of the copy."
+      "reason": "The reader reports everything a Sonarr line reads, and its tests hold all of it against Sonarr's recorded answers; the feed uses a part."
     },
     {
       "code": "DS1301",
       "symbol": "go://github.com/cplieger/seadex-scout/internal/releasename/episode#Token.Form",
       "path": "internal/releasename/episode/episode.go",
-      "reason": "internal/releasename/episode is an unchanged copy of arrapi's episode reader (internal/releasename/COPY.json, checked by copy_test.go) and is never edited here, so the parts of its API that seadex-scout does not use stay as arrapi wrote them. This entry goes when seadex-scout imports the reader from arrapi/v4 in place of the copy."
+      "reason": "The reader reports everything a Sonarr line reads, and its tests hold all of it against Sonarr's recorded answers; the feed uses a part."
     }
   ]
 }

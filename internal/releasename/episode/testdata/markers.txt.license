@@ -1,0 +1,5 @@
+SPDX-FileCopyrightText: 2026 cplieger
+SPDX-FileCopyrightText: Sonarr contributors
+SPDX-License-Identifier: GPL-3.0-or-later AND GPL-3.0-only
+
+Modified by cplieger on 18 Dec 2026: Sonarr's report patterns with their marker slots enclosed in « and ».
