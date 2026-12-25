@@ -101,6 +101,25 @@ It sends the `secret` as `Authorization: Bearer ...`, from the home network to `
 
 Grave permissions, such as `connections.edit`, are never given by accident and never taken unencrypted.
 
+## Let Sonarr or Radarr fetch a release
+
+```sh
+scout call send.start '{"id": "<id from library.list>", "url": "<url of one of its releases>"}'
+scout call releases.sent
+```
+
+Sonarr or Radarr searches its own indexers, so it needs one that finds SeaDex's releases, such as the feed above, and a download program. It fetches the release only when an indexer offers exactly this one, and only for this season or film. The search can take minutes: Sonarr 4 asks for every episode by itself. The job ends when the answer is known, and `releases.sent` keeps it:
+
+| State | Meaning |
+| --- | --- |
+| `sent` | the server fetches it; with `already_loading` it did so before |
+| `refused` | nothing was fetched, and `why` says why: `not_offered`, `read_otherwise` (the server takes it for another season or title), `server_refused`, `away`, `app_ended` |
+| `open` | the server was asked, and the answer got lost. The next check looks into its history. The app never asks a second time by itself |
+
+## What is new
+
+`library.list '{"new": ["yes"]}'` lists the lines for which SeaDex recommends other releases than before, when they are not in your library yet. `library.seen '{}'` marks them all as seen, `{"ids": [...]}` only some.
+
 ## When you do not want a release
 
 Hide the line. It comes back by itself when SeaDex recommends other releases for it.

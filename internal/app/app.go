@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -42,6 +43,7 @@ const (
 	feedManage  = "feed.manage"
 
 	correctionsEdit = "corrections.edit"
+	releasesSend    = "releases.send"
 )
 
 const (
@@ -49,14 +51,16 @@ const (
 	kindLibrary = "library"
 
 	kindCorrections = "corrections"
+	kindSent        = "sent"
 )
 
 func permissions() []rights.Permission {
 	all := []rights.Permission{
 		{Name: libraryRead, About: "See the library and how it stands against SeaDex."},
-		{Name: libraryHide, About: "Hide lines of the library until SeaDex recommends something else, and show them again."},
+		{Name: libraryHide, About: "Hide lines of the library until SeaDex recommends something else, show them again, and mark them as seen."},
 		{Name: checksRun, About: "Start a check."},
 		{Name: correctionsEdit, About: "Say where an entry of SeaDex stands in Sonarr and Radarr, in place of the ID map."},
+		{Name: releasesSend, About: "Let Sonarr and Radarr fetch a release."},
 		{Name: feedManage, About: "See the feeds' API keys and change them.", Grave: true},
 		{Name: "settings.read", About: "See the settings, never their secrets."},
 		{Name: "settings.edit", About: "Change when it checks and what is left out."},
@@ -123,9 +127,9 @@ func Open(ctx context.Context, conf Config) (*App, error) {
 	}); err != nil {
 		return nil, err
 	}
-	library, fixes := changes.Kind(kindLibrary, libraryRead), changes.Kind(kindCorrections, libraryRead)
+	heard := kinds{library: changes.Kind(kindLibrary, libraryRead), corrections: changes.Kind(kindCorrections, libraryRead), sent: changes.Kind(kindSent, libraryRead)}
 	a.db, err = bolttable.Open(ctx, conf.store(), schema, bolttable.Options{
-		Name: "app", App: conf.Version, Logger: conf.Log, OnCommit: func(_ context.Context, all []bolttable.Change) { a.heard(library, fixes, all) },
+		Name: "app", App: conf.Version, Logger: conf.Log, OnCommit: func(_ context.Context, all []bolttable.Change) { a.heard(&heard, all) },
 	})
 	if err != nil {
 		return nil, errors.Join(err, a.door.Close())
@@ -137,22 +141,25 @@ func Open(ctx context.Context, conf Config) (*App, error) {
 	return a, nil
 }
 
+// kinds are what a page or an agent can wait for.
+type kinds struct{ library, corrections, sent *api.Kind }
+
 // heard passes on what a save changed. It runs right after the save, so it
 // only leaves a note.
-func (a *App) heard(library, fixes *api.Kind, all []bolttable.Change) {
-	var list, corrected, set bool
-	for _, c := range all {
-		list = list || c.Table == titles.ID() || c.Table == hidden.ID()
-		corrected = corrected || c.Table == corrections.ID()
-		set = set || strings.HasPrefix(c.Table, "scout.settings.")
+func (a *App) heard(k *kinds, all []bolttable.Change) {
+	table := func(is func(string) bool) bool {
+		return slices.ContainsFunc(all, func(c bolttable.Change) bool { return is(c.Table) })
 	}
-	if list {
-		library.Changed()
+	if table(func(id string) bool { return id == titles.ID() || id == hidden.ID() || id == newPicks.ID() }) {
+		k.library.Changed()
 	}
-	if corrected {
-		fixes.Changed()
+	if table(func(id string) bool { return id == corrections.ID() }) {
+		k.corrections.Changed()
 	}
-	if set {
+	if table(func(id string) bool { return id == sendings.ID() }) {
+		k.sent.Changed()
+	}
+	if table(func(id string) bool { return strings.HasPrefix(id, "scout.settings.") }) {
 		select {
 		case a.changed <- struct{}{}:
 		default:
@@ -164,6 +171,7 @@ func (a *App) build(ctx context.Context, changes *api.Changes) error {
 	set := &copies.Set{App: appName, Version: a.conf.Version, Folder: a.conf.copies(), Stores: []copies.Store{{DB: a.db, Name: "app.db"}, a.door.Store()}}
 	runner, jobCalls, err := jobs.New(ctx, job.Config{Store: jobRecords.In(a.db), Log: a.log, Kinds: []job.Kind{
 		{Name: jobFullCheck, Lane: func(string) string { return laneChecks }, Second: job.Wait, Limit: checkLimit, Work: a.fullCheck},
+		{Name: jobSend, Lane: func(line string) string { return "send " + line[:strings.IndexByte(line+":", ':')] }, Limit: sendLimit, Keep: 50, Work: a.sendRelease},
 		{Name: "copy", Cadence: job.Daily(3, 30, time.Local).Retry(time.Hour), Limit: copyLimit, Work: func(ctx context.Context, _ *job.Run) error {
 			_, err := set.Make(ctx)
 			return err
@@ -189,7 +197,7 @@ func (a *App) build(ctx context.Context, changes *api.Changes) error {
 	a.calls, err = api.New(api.Config{
 		Title: appName, Version: apiVersion, Description: a.conf.Description, Log: a.log, Changes: changes,
 		Permissions: a.door.Permissions(), Guard: a.door.Guard, GuardCodes: door.GuardCodes(), FieldCodes: words,
-		Calls: slices.Concat(a.door.Calls(), a.titleCalls(), a.hideCalls(), a.correctionCalls(), a.feedCalls(), jobCalls, problemCalls, copycalls.Calls(copying),
+		Calls: slices.Concat(a.door.Calls(), a.titleCalls(), a.hideCalls(), a.pickCalls(), a.correctionCalls(), a.sendCalls(), a.feedCalls(), jobCalls, problemCalls, copycalls.Calls(copying),
 			settingcalls.Calls(settingcalls.Config{All: allSettings, DB: a.db, Changes: changes, Copies: &copying},
 				settingcalls.Of(connections, "connections.edit"), settingcalls.Of(checkTimes, ""), settingcalls.Of(filters, "")),
 			[]api.Call{
@@ -216,6 +224,11 @@ func (a *App) Work(ctx context.Context) error {
 	}
 	var side sync.WaitGroup
 	side.Go(func() { a.runner.Run(ctx) })
+	side.Go(func() {
+		if err := a.settleSendings(ctx); err != nil && ctx.Err() == nil {
+			a.log.Error("what was sent before the start could not be looked after", "error", err)
+		}
+	})
 	side.Go(func() {
 		for {
 			select {
@@ -301,10 +314,10 @@ func (a *App) forget(ctx context.Context, stay []string) error {
 			return err
 		}
 		for _, id := range gone {
-			if _, err := titles.Delete(tx, id); err != nil {
-				return err
-			}
-			if _, err := hidden.Delete(tx, id); err != nil {
+			_, listed := titles.Delete(tx, id)
+			_, hid := hidden.Delete(tx, id)
+			_, fresh := newPicks.Delete(tx, id)
+			if err := cmp.Or(listed, hid, fresh); err != nil {
 				return err
 			}
 		}

@@ -10,7 +10,6 @@ import (
 
 	"github.com/cplieger/bolttable/v2"
 	"github.com/cplieger/go/api"
-	"github.com/cplieger/seadex-scout/internal/audit"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
@@ -91,7 +90,7 @@ func hideLine(tx *bolttable.Tx, id string) error {
 	if err != nil {
 		return err
 	}
-	if !listed || t.Verdict == Verdict(audit.VerdictBest) {
+	if !listed || !t.asks() {
 		return api.Refuse(nothingToHide, "")
 	}
 	return hidden.Put(tx, id, &hide{At: time.Now().UTC(), Pick: pickOf(&e)})
@@ -117,6 +116,13 @@ func lineOf(r *bolttable.ReadTx, id string) (Title, error) {
 	h, is, err := hidden.Get(r, id)
 	if is {
 		t.Hidden = &h.At
+	}
+	if err != nil {
+		return t, err
+	}
+	n, is, err := newPicks.Get(r, id)
+	if is {
+		t.New = &n.At
 	}
 	return t, err
 }

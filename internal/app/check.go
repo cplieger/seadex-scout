@@ -28,11 +28,13 @@ import (
 
 const (
 	jobFullCheck = "full_check"
+	jobSend      = "send"
 	laneChecks   = "checks" // no two checks at once
 	// checkLimit ends a full check that hangs. A first one over a large
 	// library takes some minutes, most of them waiting for AniList.
 	checkLimit = 2 * time.Hour
 	copyLimit  = time.Hour
+	sendLimit  = searchPatience + 5*time.Minute
 	checkRetry = 15 * time.Minute
 )
 
@@ -53,6 +55,8 @@ type sources struct {
 	seadex  func(ctx context.Context) ([]seadex.Entry, error)
 	idMap   func(ctx context.Context, last *mapping.Cache) (mapping.Cache, error)
 	anilist match.AniListClient
+	// librarian is a library server for sending releases to it.
+	librarian func(*LibraryServer) (librarian, error)
 }
 
 func newSources(log *slog.Logger, version string) *sources {
@@ -61,7 +65,8 @@ func newSources(log *slog.Logger, version string) *sources {
 		mapping.WithRefresh(mapping.DefaultRefresh), mapping.WithLogger(log), mapping.WithBuild(version))
 	return &sources{
 		log: log, seadex: seaDex.FetchEntries, idMap: idMap.Load,
-		anilist: anilist.NewClient(httpclient.New(30*time.Second), anilist.DefaultURL, anilist.WithRate(anilist.DefaultRate), anilist.WithLogger(log)),
+		librarian: librarianOf,
+		anilist:   anilist.NewClient(httpclient.New(30*time.Second), anilist.DefaultURL, anilist.WithRate(anilist.DefaultRate), anilist.WithLogger(log)),
 	}
 }
 
@@ -119,6 +124,9 @@ func (a *App) fullCheck(ctx context.Context, run *job.Run) error {
 	last := w.readings
 	w.readings = map[string]Reading{}
 
+	if broken := a.settleSendings(ctx); broken != nil {
+		return broken
+	}
 	run.Phase("library")
 	a.readLibrary(ctx, &w, last, servers)
 	run.Phase("id_map")

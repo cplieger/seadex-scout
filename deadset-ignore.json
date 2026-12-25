@@ -246,6 +246,42 @@
       "symbol": "go://github.com/cplieger/seadex-scout/internal/app#savedCorrection.Saved",
       "path": "internal/app/corrections.go",
       "reason": "It is part of a call's answer; whoever sent the call reads it."
+    },
+    {
+      "code": "DS1301",
+      "symbol": "go://github.com/cplieger/seadex-scout/internal/app#sending.Name",
+      "path": "internal/app/send.go",
+      "reason": "It is part of a call's answer; whoever sent the call reads it."
+    },
+    {
+      "code": "DS1301",
+      "symbol": "go://github.com/cplieger/seadex-scout/internal/app#sending.Group",
+      "path": "internal/app/send.go",
+      "reason": "It is part of a call's answer; whoever sent the call reads it."
+    },
+    {
+      "code": "DS1301",
+      "symbol": "go://github.com/cplieger/seadex-scout/internal/app#sending.Tracker",
+      "path": "internal/app/send.go",
+      "reason": "It is part of a call's answer; whoever sent the call reads it."
+    },
+    {
+      "code": "DS1301",
+      "symbol": "go://github.com/cplieger/seadex-scout/internal/app#sending.Why",
+      "path": "internal/app/send.go",
+      "reason": "It is part of a call's answer; whoever sent the call reads it."
+    },
+    {
+      "code": "DS1301",
+      "symbol": "go://github.com/cplieger/seadex-scout/internal/app#sending.Indexer",
+      "path": "internal/app/send.go",
+      "reason": "It is part of a call's answer; whoever sent the call reads it."
+    },
+    {
+      "code": "DS1301",
+      "symbol": "go://github.com/cplieger/seadex-scout/internal/app#seenAnswer.Seen",
+      "path": "internal/app/picks.go",
+      "reason": "It is part of a call's answer; whoever sent the call reads it."
     }
   ]
 }

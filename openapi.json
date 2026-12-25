@@ -2351,6 +2351,199 @@
         "required": [],
         "type": "object"
       },
+      "SeenAnswer": {
+        "description": "seenAnswer says how many lines are no longer new.",
+        "properties": {
+          "seen": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seen"
+        ],
+        "type": "object"
+      },
+      "SeenLines": {
+        "description": "seenLines names lines somebody has seen.",
+        "properties": {
+          "ids": {
+            "description": "Without them all lines count as seen.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "type": "array"
+          },
+          "until": {
+            "description": "Only what was new by then, such as when the list was read. Without it\nall of it.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "SendOne": {
+        "description": "sendOne names a release of a line.",
+        "properties": {
+          "id": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "url": {
+            "description": "The url of one of its releases.",
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "url"
+        ],
+        "type": "object"
+      },
+      "SendState": {
+        "description": "sendState is how far a sending is. In answers new words may come.",
+        "enum": [
+          "asking",
+          "open",
+          "sent",
+          "refused"
+        ],
+        "type": "string"
+      },
+      "Sending": {
+        "description": "sending is one release somebody sent to a library server.",
+        "properties": {
+          "asked": {
+            "description": "When it was asked to fetch it.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "group": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "indexer": {
+            "description": "The indexer it came from, as the server names it.",
+            "type": "string"
+          },
+          "line": {
+            "description": "The line of the library list it was sent for.",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "season": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/SendState",
+            "description": "asking: the server is asked what it offers. open: it was asked to fetch\nthe release and nobody knows whether it does; the next check looks\nagain. sent: it has it. refused: nothing was fetched, and why says why."
+          },
+          "tracker": {
+            "type": "string"
+          },
+          "url": {
+            "description": "The release: its page, its group and its tracker.",
+            "type": "string"
+          },
+          "why": {
+            "description": "not_offered, read_otherwise, server_refused, app_ended or away; with\nsent already_loading, when the server had it before.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "line",
+          "name",
+          "season",
+          "url",
+          "group",
+          "tracker",
+          "state",
+          "why",
+          "indexer",
+          "at",
+          "asked"
+        ],
+        "type": "object"
+      },
+      "SendingList": {
+        "description": "List is the answer of a list call.",
+        "properties": {
+          "as_of": {
+            "description": "When all of it was last read from where it comes from. What comes from\nthe sources not in missing is newer.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "counts": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "description": "How many match per value of a filter, by filter and value, counted in\nthe same moment as the list.",
+            "type": "object"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Sending"
+            },
+            "type": "array"
+          },
+          "missing": {
+            "description": "The sources that could not be read since: something may be missing, and\nan empty list does not mean that there is nothing.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "next": {
+            "description": "Send it to get the next page; null on the last one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "total": {
+            "description": "All items that match, left out when they were not counted.",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "type": "object"
+      },
       "ServerKind": {
         "description": "ServerKind is which program a library server is. In answers new words may come.",
         "enum": [
@@ -3193,6 +3386,14 @@
           "name": {
             "type": "string"
           },
+          "new": {
+            "description": "Since when SeaDex recommends other releases here than before, null when\nit is not new, or library.seen marked it as seen.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "note": {
             "description": "More about the verdict: mixed, theoretical or incomplete.",
             "type": "string"
@@ -3263,6 +3464,7 @@
           "seadex_url",
           "server_url",
           "order",
+          "new",
           "hidden"
         ],
         "type": "object"
@@ -3398,7 +3600,7 @@
     },
     "/api/changes": {
       "get": {
-        "description": "Says what changed, so that you read it again. You hear only of what you may read. Kinds: people, keys, library, corrections, jobs, problems, settings.",
+        "description": "Says what changed, so that you read it again. You hear only of what you may read. Kinds: people, keys, library, corrections, sent, jobs, problems, settings.",
         "operationId": "changes.watch",
         "parameters": [],
         "responses": {
@@ -4942,6 +5144,19 @@
             }
           },
           {
+            "description": "Only new lines with yes, only the others with no.",
+            "in": "query",
+            "name": "new",
+            "required": false,
+            "schema": {
+              "items": {
+                "$ref": "#/components/schemas/Whether"
+              },
+              "maxItems": 2,
+              "type": "array"
+            }
+          },
+          {
             "description": "The next of the page before; left out for the first page.",
             "in": "query",
             "name": "next",
@@ -5059,6 +5274,64 @@
           "no_such_title",
           "too_slow",
           "nothing_to_hide",
+          "other_caller",
+          "too_large",
+          "wrong_content_type"
+        ],
+        "x-max-bytes": 65536,
+        "x-permission": "library.hide"
+      }
+    },
+    "/api/library/seen": {
+      "post": {
+        "description": "Marks lines as seen: they are no longer new. The list itself stays as it is.",
+        "operationId": "library.seen",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeenLines"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeenAnswer"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerKey": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "tags": [
+          "library"
+        ],
+        "x-codes": [
+          "two_credentials",
+          "sign_in_needed",
+          "not_set_up",
+          "key_too_strong_for_http",
+          "permission_needed",
+          "fresh_sign_in_needed",
+          "other_site",
+          "too_slow",
           "other_caller",
           "too_large",
           "wrong_content_type"
@@ -6932,6 +7205,117 @@
         "x-permission": "signed_in"
       }
     },
+    "/api/releases/send": {
+      "post": {
+        "description": "Lets Sonarr or Radarr fetch one release of a line. The server searches its indexers for it, which can take minutes, and fetches it when one offers exactly this release. The job ends when that is known.",
+        "operationId": "send.start",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendOne"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartedJob"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerKey": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "tags": [
+          "send"
+        ],
+        "x-codes": [
+          "two_credentials",
+          "sign_in_needed",
+          "not_set_up",
+          "key_too_strong_for_http",
+          "permission_needed",
+          "fresh_sign_in_needed",
+          "other_site",
+          "no_such_title",
+          "no_such_release",
+          "too_slow",
+          "job_running",
+          "no_single_season",
+          "already_sent",
+          "other_caller",
+          "too_large",
+          "wrong_content_type",
+          "too_many_jobs",
+          "stopping"
+        ],
+        "x-max-bytes": 65536,
+        "x-permission": "releases.send"
+      }
+    },
+    "/api/releases/sent": {
+      "get": {
+        "description": "Lists what was sent to Sonarr and Radarr, the newest first.",
+        "operationId": "releases.sent",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendingList"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerKey": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "tags": [
+          "releases"
+        ],
+        "x-codes": [
+          "two_credentials",
+          "sign_in_needed",
+          "not_set_up",
+          "key_too_strong_for_http",
+          "permission_needed",
+          "fresh_sign_in_needed",
+          "other_caller"
+        ],
+        "x-permission": "library.read",
+        "x-shows": [
+          "sent"
+        ]
+      }
+    },
     "/api/settings": {
       "get": {
         "description": "Lists the sections you may read, with every field, its limits and its default.",
@@ -8172,6 +8556,11 @@
       "about": "An admin must get in while the login service is down, so they need a password of their own first."
     },
     {
+      "code": "already_sent",
+      "status": 409,
+      "about": "This release was sent in the last day. releases.sent says how it stands."
+    },
+    {
       "code": "already_set_up",
       "status": 409,
       "about": "There are accounts already. people.add makes further ones, people.code lets somebody in who cannot sign in."
@@ -8335,6 +8724,11 @@
       "about": "A key is not signed in, so it cannot sign out. Withdraw it instead."
     },
     {
+      "code": "no_single_season",
+      "status": 409,
+      "about": "This entry is more than one season, so the server cannot be asked for it. Search in the server itself."
+    },
+    {
       "code": "no_space",
       "status": 507,
       "about": "The disk has not enough free space for this."
@@ -8368,6 +8762,11 @@
       "code": "no_such_person",
       "status": 404,
       "about": "No person has this number."
+    },
+    {
+      "code": "no_such_release",
+      "status": 404,
+      "about": "SeaDex lists no such release for this line."
     },
     {
       "code": "no_such_session",
@@ -8688,7 +9087,7 @@
       "people_only": false
     },
     "library.hide": {
-      "about": "Hide lines of the library until SeaDex recommends something else, and show them again.",
+      "about": "Hide lines of the library until SeaDex recommends something else, show them again, and mark them as seen.",
       "fresh": false,
       "grave": false,
       "people_only": false
@@ -8737,6 +9136,12 @@
     },
     "problems.read": {
       "about": "See what is wrong right now.",
+      "fresh": false,
+      "grave": false,
+      "people_only": false
+    },
+    "releases.send": {
+      "about": "Let Sonarr and Radarr fetch a release.",
       "fresh": false,
       "grave": false,
       "people_only": false

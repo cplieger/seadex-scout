@@ -14,17 +14,39 @@ import (
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
-func (h *house) hide(t *testing.T, ids ...string) (done api.Many[string]) {
+var errAway = errors.New("away")
+
+// call sends body to the app as its own commands do.
+func (h *house) call(t *testing.T, path string, body, answer any) {
 	t.Helper()
-	body, _ := json.Marshal(lineIDs{IDs: ids})
-	r := httptest.NewRequest(http.MethodPost, "/api/library/hide", bytes.NewReader(body))
+	sent, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(sent))
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	h.Commands().ServeHTTP(w, r)
-	if err := json.Unmarshal(w.Body.Bytes(), &done); err != nil || w.Code != http.StatusOK {
-		t.Fatalf("%d %s, %v", w.Code, w.Body, err)
+	if err := json.Unmarshal(w.Body.Bytes(), answer); err != nil || w.Code != http.StatusOK {
+		t.Fatalf("%s: %d %s, %v", path, w.Code, w.Body, err)
 	}
+}
+
+func (h *house) hide(t *testing.T, ids ...string) (done api.Many[string]) {
+	t.Helper()
+	h.call(t, "/api/library/hide", lineIDs{IDs: ids}, &done)
 	return done
+}
+
+// lineID is the id of the first line of a title.
+func (h *house) lineID(t *testing.T, name string) string {
+	t.Helper()
+	l := h.list(t, 50, "").Items
+	i := slices.IndexFunc(l, func(x Title) bool { return x.Name == name })
+	if i < 0 {
+		t.Fatalf("no line of %s", name)
+	}
+	return l[i].ID
 }
 
 func (h *house) names(t *testing.T, which ...whether) []string {
@@ -69,7 +91,7 @@ func TestAHideEndsWithANewPick(t *testing.T) {
 		}
 	}
 	stays("at once")
-	h.seadex = errors.New("away")
+	h.seadex = errAway
 	h.check(t, missPart)
 	stays("without SeaDex")
 	h.seadex = nil
