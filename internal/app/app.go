@@ -236,31 +236,36 @@ func (a *App) follow(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	first, same := a.followed == "", a.followed == p.tag
-	a.followed = p.tag
+	if first := a.followed == ""; a.followed != p.tag {
+		a.feed.open(ctx, &p.conn, &p.out)
+		if err := a.forget(ctx, p.conn.ids()); err != nil {
+			return err
+		}
+		if err := a.checkNow(ctx, &p, first); err != nil {
+			return err
+		}
+		a.followed = p.tag
+	}
 	cadence := job.Cadence{} // nothing to compare yet
 	if len(p.conn.Servers) > 0 {
 		cadence = job.Every(time.Duration(when.Value.FullHours) * time.Hour).Retry(checkRetry)
 	}
-	if err = a.runner.SetCadence(jobFullCheck, cadence); err != nil || same {
-		return err
-	}
-	a.feed.open(ctx, &p.conn, &p.out)
-	if err = a.forget(ctx, p.conn.ids()); err != nil || len(p.conn.Servers) == 0 {
-		return err
+	return a.runner.SetCadence(jobFullCheck, cadence) // after checkNow, or the first check would run twice
+}
+
+// checkNow starts a full check when the list goes by other settings than p,
+// and at the start of the app when there is no list: after a restore the
+// history of the jobs knows a check of today, but there is nothing in the list.
+func (a *App) checkNow(ctx context.Context, p *policy, first bool) error {
+	if len(p.conn.Servers) == 0 {
+		return nil
 	}
 	if first {
-		// After a restore, and after an update that emptied it, there is no
-		// list, though the history of the jobs knows a check of today.
-		if there, bad := a.compared(ctx); bad != nil || there {
-			return bad
+		if there, err := a.compared(ctx); err != nil || there {
+			return err
 		}
 	}
-	if next, due := a.runner.Next(jobFullCheck, ""); due && !next.After(time.Now()) {
-		return nil // the timetable starts it now
-	}
-	// Without a check now the list would go by the old settings until the next.
-	_, _, err = a.runner.Start(ctx, jobFullCheck, "", "settings", nil)
+	_, _, err := a.runner.Start(ctx, jobFullCheck, "", "settings", nil)
 	return err
 }
 

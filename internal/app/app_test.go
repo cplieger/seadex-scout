@@ -418,15 +418,61 @@ func TestAnEmptyListIsFilledAtOnce(t *testing.T) {
 	if err := h.db.Update(t.Context(), func(tx *bolttable.Tx) error { return jobRecords.Put(tx, past) }); err != nil {
 		t.Fatal(err)
 	}
+	before := started()
 	h.reopen(t)
-	if n := started(); n != 0 {
+	if n := started() - before; n != 0 {
 		t.Fatalf("with a list: %d checks started", n)
 	}
 	if err := h.db.Update(t.Context(), func(tx *bolttable.Tx) error { return replace(tx, readings, nil) }); err != nil {
 		t.Fatal(err)
 	}
 	h.reopen(t)
-	if n := started(); n != 1 {
+	if n := started() - before; n != 1 {
 		t.Errorf("without a list: %d checks started, want 1", n)
+	}
+}
+
+// TestTheFirstSetupChecksOnce: the timetable and the new settings both ask
+// for the first check, and it runs once.
+func TestTheFirstSetupChecksOnce(t *testing.T) {
+	h := newHouse(t)
+	conf, err := connections.Read(t.Context(), h.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := connections.Save(t.Context(), h.db, settings.Save{By: "test"}, Connections{Servers: []LibraryServer{}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Close(); err != nil {
+		t.Fatal(err)
+	}
+	h.conf.Data = t.TempDir()
+	a, err := Open(t.Context(), h.conf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.outside, h.App = h.outside, a
+	ctx, stop := context.WithCancel(t.Context())
+	ended := make(chan error, 1)
+	go func() { ended <- a.Work(ctx) }()
+	servers := conf.Value.Servers
+	servers[0].ID = ""
+	if _, err := connections.Save(ctx, a.db, settings.Save{By: "test"}, Connections{Servers: servers}); err != nil {
+		t.Fatal(err)
+	}
+	var checks []job.Job
+	for range 100 {
+		time.Sleep(50 * time.Millisecond)
+		checks = slices.DeleteFunc(a.runner.List(), func(j job.Job) bool { return j.Kind != jobFullCheck })
+		if len(checks) > 0 && !slices.ContainsFunc(checks, func(j job.Job) bool { return j.Ended.IsZero() }) {
+			break
+		}
+	}
+	stop()
+	if err := <-ended; err != nil {
+		t.Error(err)
+	}
+	if len(checks) != 1 || checks[0].State != job.Done {
+		t.Errorf("checks = %+v, want one that is done", checks)
 	}
 }

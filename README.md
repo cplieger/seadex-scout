@@ -28,7 +28,7 @@ scout() { docker exec -i seadex-scout /seadex-scout "$@"; }
 
 ### 1. Connect Sonarr and Radarr
 
-Leave out what you do not have. `key` is under Settings, General in each of them. The Prowlarr addresses are needed for the feeds alone: in Prowlarr, open the indexer's menu and copy its Torznab address.
+Leave out what you do not have. `key` is under Settings, General in each of them. The Prowlarr addresses are needed for the feeds alone: in Prowlarr, open the indexer's menu and copy its Torznab address. `key` there is Prowlarr's own API key; leave it out if Prowlarr asks for none.
 
 ```sh
 scout call settings.save_connections - <<'JSON'
@@ -49,11 +49,11 @@ It asks Sonarr and Radarr before it saves and names what is wrong, such as `key_
 ### 2. Read the result
 
 ```sh
-scout call jobs.list                                        # is the check done?
+scout call jobs.list                                        # done when "full_check" has the state "done" or "partly"
 scout call library.list '{"verdict": ["have_unlisted"]}'    # what SeaDex does not list
 ```
 
-`counts` says how many titles there are of each verdict, `as_of` how old the oldest part of the list is, and `missing` what could not be read the last time. An empty list with something in `missing` does not mean that all is well.
+`counts` says how many titles there are of each verdict, `as_of` how old the oldest part of the list is, and `missing` what could not be read the last time; when all was read it is not there. An empty list with something in `missing` does not mean that all is well: `comparison` means that there is no list yet.
 
 | Verdict | It means |
 | --- | --- |
@@ -71,7 +71,7 @@ scout call library.list '{"verdict": ["have_unlisted"]}'    # what SeaDex does n
 scout call feed.show
 ```
 
-In Sonarr: Settings, Indexers, add **Torznab**. URL `http://seadex-scout:9118/nyaa`, API path `/api`, and the `secret` of the feed `nyaa` as API key. Choose the category Anime under both Categories and Anime Categories, and switch on **Anime Standard Format Search**: without it Sonarr never asks for a whole season of an anime. When Sonarr is not in the same Docker network, use the address of the machine instead of the name. The feed starts empty and fills with what SeaDex adds from now on; a search finds everything SeaDex lists. Each feed has a secret of its own, and it opens nothing else.
+In Sonarr: Settings, Indexers, add **Torznab**. URL `http://seadex-scout:9118/nyaa`, API path `/api`, and the `secret` of the feed `nyaa` as API key. Choose the category Anime under both Categories and Anime Categories, and switch on **Anime Standard Format Search**: without it Sonarr never asks for a whole season of an anime. When Sonarr is not in the same Docker network, use the address of the machine instead of the name. The feed starts empty and fills with what SeaDex adds from now on; a search finds whatever SeaDex lists and Prowlarr finds at the tracker. Each feed has a secret of its own, and it opens nothing else.
 
 ## For people
 
@@ -79,33 +79,43 @@ In Sonarr: Settings, Indexers, add **Torznab**. URL `http://seadex-scout:9118/ny
 scout call people.first '{"name": "ann"}'
 ```
 
-gives a one-time code for the first sign-in. Do this before you make a key for an agent: the first key makes an account of its own, `admin`, when there is none.
+makes the first admin and gives a one-time code that lasts a day. Until there is a page the first sign-in goes over `POST /api/sign-in`: send `name` and the code as `password`, and the answer says in `needed` what is still missing, such as a password of her own and an authenticator app.
+
+Do this before you make a key for an agent. A key made by command belongs to the first admin, and when there is none it makes one called `admin`.
 
 ## For an agent
 
 An agent needs an address and a key:
 
 ```sh
-scout call keys.make '{"name": "agent", "holds": ["library.read", "checks.run", "jobs.read", "settings.read", "settings.edit"]}'
+scout call keys.make '{"name": "agent", "holds": ["library.read", "checks.run", "jobs.read"]}'
 ```
 
-It sends the `secret` as `Authorization: Bearer ...`, from the home network to `http://<machine>:9118`, from anywhere else to `https://<machine>:9443`. `GET /api/reference` describes every call, its fields, its permission and its refusals as text, `GET /api/openapi.json` the same for programs. On the server `scout calls` lists all calls, and `scout calls library.list` explains one.
+`scout call permissions.list` says what each permission allows and which are grave. Give a key only what its work needs.
 
-Permissions marked as grave, such as `connections.edit`, are never given by accident and never taken unencrypted.
+It sends the `secret` as `Authorization: Bearer ...`, from the home network to `http://<machine>:9118`, from anywhere else to `https://<machine>:9443`. It lists the library with `GET /api/library` and starts a full check with `POST /api/checks/full`. `GET /api/reference` describes every call, its fields, its permission and its refusals as text, `GET /api/openapi.json` the same for programs. On the server `scout calls` lists all calls, and `scout calls library.list` explains one.
+
+Grave permissions, such as `connections.edit`, are never given by accident and never taken unencrypted.
 
 ## Settings
 
 | Read and save with | What it holds |
 | --- | --- |
 | `settings.get_connections`, `settings.save_connections` | Sonarr, Radarr, Prowlarr, AnimeBytes |
-| `settings.get_checks`, `settings.save_checks` | hours between two full checks |
-| `settings.get_filters`, `settings.save_filters` | specials and SeaDex tags to leave out |
+| `settings.get_checks`, `settings.save_checks` | `full_hours`, the hours between two full checks: 6 to 168 |
+| `settings.get_filters`, `settings.save_filters` | what to leave out: specials, and releases with a tag of SeaDex, such as `{"tag": "broken", "library": true, "feed": true}` in `skipped_tags` |
 
-A save sends the whole section, and with it as `If-Match` the tag of what was read, so that nobody overwrites somebody else's change. The command that reads a section says which tag to send. A secret that was read as `{"set": true}` is sent back like that and stays.
+A save sends the whole section, and with it as `If-Match` the tag of what was read, so that nobody overwrites somebody else's change. The command that reads a section says which tag to send, and it goes into the JSON as in step 1:
+
+```sh
+scout call settings.save_checks '{"If-Match": "\"default\"", "full_hours": 48}'
+```
+
+A change of connections or filters starts a full check by itself. `scout calls settings.save_filters` shows every field of a section. A secret that was read as `{"set": true}` is sent back like that and stays.
 
 ## Copies
 
-A copy of all data is made every night at 3:30 and kept for seven days in `/data/copies`. It holds your keys in readable form. `scout call copies.list` lists them. To bring one back:
+A copy of all data is made after the first start and then every night at 3:30, in the time zone of the container (`TZ`), and stays for seven days in `/data/copies`. `scout call copy.start` makes one now; it ends after seven days too. It holds your keys in readable form. `scout call copies.list` lists them. To bring one back:
 
 ```sh
 docker compose stop
