@@ -14,7 +14,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/audit"
 )
 
-// verdict says how a title stands against SeaDex.
+// How a title stands against SeaDex.
 type verdict string
 
 // The verdicts.

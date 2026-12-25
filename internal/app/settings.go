@@ -21,7 +21,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/tagfilter"
 )
 
-// serverKind is which program a library server is.
+// Which program a library server is.
 type serverKind string
 
 // The library servers.

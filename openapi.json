@@ -2724,7 +2724,7 @@
         "type": "object"
       },
       "ServerKind": {
-        "description": "serverKind is which program a library server is. In answers new words may come.",
+        "description": "Which program a library server is. In answers new words may come.",
         "enum": [
           "sonarr",
           "radarr"
@@ -3711,7 +3711,7 @@
         "type": "object"
       },
       "Verdict": {
-        "description": "verdict says how a title stands against SeaDex. In answers new words may come.",
+        "description": "How a title stands against SeaDex. In answers new words may come.",
         "enum": [
           "have_unlisted",
           "have_alternative",
