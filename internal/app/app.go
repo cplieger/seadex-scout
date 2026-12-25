@@ -246,12 +246,32 @@ func (a *App) follow(ctx context.Context) error {
 		return err
 	}
 	a.feed.open(ctx, &p.conn, &p.out)
-	if err = a.forget(ctx, p.conn.ids()); err != nil || first || len(p.conn.Servers) == 0 {
+	if err = a.forget(ctx, p.conn.ids()); err != nil || len(p.conn.Servers) == 0 {
 		return err
 	}
-	// The list goes by the old settings until the next check.
+	if first {
+		// After a restore, and after an update that emptied it, there is no
+		// list, though the history of the jobs knows a check of today.
+		there, err := a.compared(ctx)
+		if err != nil || there {
+			return err
+		}
+	}
+	if next, due := a.runner.Next(jobFullCheck, ""); due && !next.After(time.Now()) {
+		return nil // the timetable starts it now
+	}
+	// Without a check now the list would go by the old settings until the next.
 	_, _, err = a.runner.Start(ctx, jobFullCheck, "", "settings", nil)
 	return err
+}
+
+// compared reports whether there is a library list.
+func (a *App) compared(ctx context.Context) (there bool, err error) {
+	err = a.db.View(ctx, func(r *bolttable.ReadTx) error {
+		_, there, err = readings.Get(r, comparison)
+		return err
+	})
+	return there, err
 }
 
 // forget takes the servers that are gone from the settings out of the list.

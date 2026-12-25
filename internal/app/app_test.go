@@ -115,8 +115,8 @@ func newHouse(t *testing.T) *house {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = a.Close() })
 	h.App = a
+	t.Cleanup(func() { _ = h.Close() })
 	var records []mapping.Record
 	var list []seadex.Entry
 	for i := 1; i <= 4; i++ {
@@ -166,6 +166,23 @@ func (h *house) list(t *testing.T, limit int, next string, only ...Verdict) api.
 		t.Fatal(err)
 	}
 	return l
+}
+
+// reopen ends the app and starts it again over the same files.
+func (h *house) reopen(t *testing.T) {
+	t.Helper()
+	if err := h.Close(); err != nil {
+		t.Fatal(err)
+	}
+	b, err := Open(t.Context(), h.conf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.outside = h.outside
+	h.App = b
+	if err := errors.Join(b.feed.makeSecrets(t.Context()), b.follow(t.Context())); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (h *house) secret(t *testing.T, name FeedName) string {
@@ -355,17 +372,7 @@ func TestTheDataOutlivesARestart(t *testing.T) {
 	h := newHouse(t)
 	h.check(t, "")
 	secret := h.secret(t, FeedNyaa)
-	if err := h.Close(); err != nil {
-		t.Fatal(err)
-	}
-	b, err := Open(t.Context(), h.conf)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.App = b
-	if err := errors.Join(b.feed.makeSecrets(t.Context()), b.follow(t.Context())); err != nil {
-		t.Fatal(err)
-	}
+	h.reopen(t)
 	if l := h.list(t, 50, ""); len(l.Items) != 4 || h.secret(t, FeedNyaa) != secret {
 		t.Errorf("%d titles, the same secret %v", len(l.Items), h.secret(t, FeedNyaa) == secret)
 	}
@@ -389,5 +396,37 @@ func TestACheckOfOldSettingsDoesNotCount(t *testing.T) {
 	}
 	if l := h.list(t, 50, ""); len(l.Items) != 0 {
 		t.Errorf("%d titles of a server that is gone", len(l.Items))
+	}
+}
+
+// TestAnEmptyListIsFilledAtOnce: after a restore the job history says that a
+// check ran today, and still there must be one now.
+func TestAnEmptyListIsFilledAtOnce(t *testing.T) {
+	h := newHouse(t)
+	h.check(t, "")
+	started := func() (n int) {
+		for _, j := range h.runner.List() {
+			if len(j.By) > 0 && j.By[0] == "settings" {
+				n++
+			}
+		}
+		return n
+	}
+	// As the store of a restarted app knows it: a check ended a moment ago.
+	ended := time.Now()
+	past := job.Job{ID: "X", Kind: jobFullCheck, State: job.Done, Asked: ended, Started: ended, Ended: ended}
+	if err := h.db.Update(t.Context(), func(tx *bolttable.Tx) error { return jobRecords.Put(tx, past) }); err != nil {
+		t.Fatal(err)
+	}
+	h.reopen(t)
+	if n := started(); n != 0 {
+		t.Fatalf("with a list: %d checks started", n)
+	}
+	if err := h.db.Update(t.Context(), func(tx *bolttable.Tx) error { return replace(tx, readings, nil) }); err != nil {
+		t.Fatal(err)
+	}
+	h.reopen(t)
+	if n := started(); n != 1 {
+		t.Errorf("without a list: %d checks started, want 1", n)
 	}
 }

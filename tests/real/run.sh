@@ -59,7 +59,7 @@ want "a wrong address is named" "$(connect sonarr5 '"default"' http://nobody:898
 want "connected to Sonarr 5" "$(connect sonarr5 '"default"' http://sonarr5:8989 | jq -r '.value.servers[0].key.set')" true
 until_ok 120 idle 1
 scout call jobs.list | jq -c '[.items[]|select(.kind=="full_check")][0]|{state,code,started,ended}'
-season() { scout call library.list '{"name":"frieren"}' | jq -r '[.items[]|select(.season==1)][0]|.name+" "+.verdict'; }
+season() { scout call library.list '{"name":"frieren"}' | jq -er '[.items[]|select(.season==1)][0]|.name+" "+.verdict'; }
 want "Sonarr 5's season stands in the list" "$(season)" "Frieren: Beyond Journey's End no_file"
 want "nothing is missing" "$(scout call library.list | jq -c '.missing')" null
 
@@ -70,7 +70,7 @@ add_feed() { # name port url
   form=$(sonarr "$1" "$2" v3 GET /indexer/schema | jq -c --arg url "$3" --arg key "$secret" '[.[]|select(.implementation=="Torznab")][0]
     | .name="SeaDex" | .enableRss=true | .enableAutomaticSearch=true | .enableInteractiveSearch=true
     | .fields |= map(if .name=="baseUrl" then .value=$url elif .name=="apiPath" then .value="/api" elif .name=="apiKey" then .value=$key
-        elif .name=="categories" or .name=="animeCategories" then .value=[5070] else . end) | del(.presets)')
+        elif .name=="animeStandardFormatSearch" then .value=true elif .name=="categories" or .name=="animeCategories" then .value=[5070] else . end) | del(.presets)')
   sonarr "$1" "$2" v3 POST /indexer "$form" | jq -r '.name // (.[0].errorMessage)'
 }
 here=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
@@ -94,7 +94,7 @@ want "a copy comes back" "$(docker compose -p house run --rm -T seadex-scout res
 docker compose -p house up -d 2> /dev/null
 until_ok 60 sh -c 'docker inspect -f "{{.State.Health.Status}}" seadex-scout | grep -q "^healthy"'
 want "with the same feed secret" "$(scout call feed.show | jq -r '.items[]|select(.name=="nyaa").secret' | cmp -s - <(echo "$secret") && echo same)" same
-until_ok 120 idle 1
+until_ok 120 season
 want "and the list is filled again" "$(season)" "Frieren: Beyond Journey's End no_file"
 want "no key and no secret in the log" "$(docker logs seadex-scout 2>&1 | grep -c -e "$secret" -e "${key[sonarr5]}" -e "${key[sonarr4]}")" 0
 if [ $failed = 1 ]; then docker logs seadex-scout 2>&1 | grep -v '"msg":"http"' | tail -40; fi
