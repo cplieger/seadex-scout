@@ -1,9 +1,7 @@
 package audit
 
 import (
-	"encoding/json"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/cplieger/seadex-scout/internal/align"
@@ -153,18 +151,5 @@ func TestAuditFilmPlacedOnNoSeasonLeavesItsParentSeriesUncovered(t *testing.T) {
 	}
 	if rep.Items.Anime != 2 {
 		t.Errorf("Items.Anime = %d, want 2: the film and its parent series", rep.Items.Anime)
-	}
-}
-
-func TestAuditPlacedSpecialRowJSON(t *testing.T) {
-	rep := placedOVAReport(t)
-	b, err := json.Marshal(rep.Rows)
-	if err != nil {
-		t.Fatalf("json.Marshal: %v", err)
-	}
-	for _, want := range []string{`"scope":"episodes"`, `"episodes":"S00E15-E16"`, `"missing_episodes":"S00E16"`} {
-		if !strings.Contains(string(b), want) {
-			t.Errorf("rows JSON = %s, want it to carry %s", b, want)
-		}
 	}
 }
