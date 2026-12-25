@@ -61,7 +61,7 @@ func main() {
 	out := flag.String("out", "", "folder for the proposal")
 	flag.Parse()
 	src := source{
-		client: &http.Client{Timeout: time.Minute}, token: os.Getenv("GITHUB_TOKEN"),
+		client: &http.Client{Timeout: time.Minute, CheckRedirect: stay}, token: os.Getenv("GITHUB_TOKEN"),
 		api: "https://api.github.com", raw: "https://raw.githubusercontent.com",
 	}
 	if err := run(context.Background(), src, *data, *out); err != nil {
@@ -69,26 +69,34 @@ func main() {
 	}
 }
 
+// stay follows no redirect, so the token goes to GitHub's API alone and a
+// moved repository is an error to look at.
+func stay(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
 func run(ctx context.Context, src source, data, out string) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	manifests, err := filepath.Glob(filepath.Join(data, "*", "manifest.json"))
+	entries, err := os.ReadDir(data)
 	if err != nil {
 		return err
 	}
-	if len(manifests) == 0 {
-		return fmt.Errorf("no set under %s", data)
-	}
-	notices := []notice{}
-	for _, m := range manifests {
-		name := filepath.Base(filepath.Dir(m))
-		n, behind, checkErr := src.check(ctx, name, m)
+	notices, sets := []notice{}, 0
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		sets++
+		name := e.Name()
+		n, behind, checkErr := src.check(ctx, name, filepath.Join(data, name, "manifest.json"))
 		if checkErr != nil {
 			return fmt.Errorf("%s: %w", name, checkErr)
 		}
 		if behind {
 			notices = append(notices, n)
 		}
+	}
+	if sets == 0 {
+		return fmt.Errorf("no set under %s", data)
 	}
 	list, err := json.MarshalIndent(notices, "", "  ")
 	if err != nil {
@@ -120,16 +128,18 @@ func (s source) check(ctx context.Context, name, manifest string) (notice, bool,
 		return notice{}, false, errors.New("manifest.json names no GitHub repository, no branch or no file")
 	}
 	var head struct {
-		SHA string `json:"sha"`
+		Commit struct {
+			SHA string `json:"sha"`
+		} `json:"commit"`
 	}
-	answer, found, err := s.get(ctx, s.api+"/repos/"+repo+"/commits/"+url.PathEscape(m.Branch))
+	answer, found, err := s.get(ctx, s.api+"/repos/"+repo+"/branches/"+url.PathEscape(m.Branch))
 	switch {
 	case err != nil:
 		return notice{}, false, err
 	case !found:
 		return notice{}, false, fmt.Errorf("%s has no branch %q any more: choose the one to follow in manifest.json", repo, m.Branch)
 	}
-	if err := json.Unmarshal(answer, &head); err != nil || len(head.SHA) != 40 {
+	if err := json.Unmarshal(answer, &head); err != nil || len(head.Commit.SHA) != 40 {
 		return notice{}, false, fmt.Errorf("the head of %s is unreadable: %w", m.Branch, err)
 	}
 	var changed []string
@@ -138,7 +148,7 @@ func (s source) check(ctx context.Context, name, manifest string) (notice, bool,
 		if err != nil {
 			return notice{}, false, err
 		}
-		now, found, err := s.get(ctx, s.raw+"/"+repo+"/"+head.SHA+"/"+m.Files[file].Path)
+		now, found, err := s.get(ctx, s.raw+"/"+repo+"/"+head.Commit.SHA+"/"+m.Files[file].Path)
 		if err != nil {
 			return notice{}, false, err
 		}
@@ -147,7 +157,7 @@ func (s source) check(ctx context.Context, name, manifest string) (notice, bool,
 		}
 	}
 	return notice{
-		ID: "title-reader-" + name, Upstream: "sonarr", From: m.Commit, To: head.SHA, Labels: []string{"sonarr"},
+		ID: "title-reader-" + name, Upstream: "sonarr", From: m.Commit, To: head.Commit.SHA, Labels: []string{"sonarr"},
 		Title: "Sonarr changed how it reads titles (" + name + ")",
 		Body: "The title reader was written from these files, and they are different now on the branch " + code(m.Branch) + ":\n\n" + list(changed) +
 			"\nLook whether a rule for titles changed. If so, bring the reader and its recorded answers up to date; if not, copy the files anew and record their commit and checksums in " + code("testdata/"+name+"/manifest.json") + ".\n",

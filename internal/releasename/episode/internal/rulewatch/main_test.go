@@ -18,8 +18,8 @@ func proposal(t *testing.T, name, old, now string, status int) ([]notice, error)
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case strings.Contains(r.URL.Path, "/commits/"):
-			_, _ = w.Write([]byte(`{"sha": "` + head + `"}`))
+		case strings.Contains(r.URL.Path, "/branches/"):
+			_, _ = w.Write([]byte(`{"commit": {"sha": "` + head + `"}}`))
 		case r.URL.Path == "/Sonarr/Sonarr/"+head+"/src/"+name:
 			w.WriteHeader(status)
 			_, _ = w.Write([]byte(now))
@@ -85,5 +85,16 @@ func TestNotices(t *testing.T) {
 func TestAFailedReadIsNoAnswer(t *testing.T) {
 	if ns, err := proposal(t, "Parser.cs", "one\n", "", http.StatusTooManyRequests); err == nil {
 		t.Errorf("a refused read passed as an answer: %+v", ns)
+	}
+}
+
+func TestARedirectIsNotFollowed(t *testing.T) {
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("the token's host was left") }))
+	defer other.Close()
+	srv := httptest.NewServer(http.RedirectHandler(other.URL, http.StatusFound))
+	defer srv.Close()
+	s := source{client: &http.Client{CheckRedirect: stay}, api: srv.URL, token: "t"}
+	if _, _, err := s.get(t.Context(), srv.URL+"/repos"); err == nil {
+		t.Error("a redirect passed as an answer")
 	}
 }
