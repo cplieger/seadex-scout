@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/cplieger/arrapi/v3"
@@ -133,7 +135,7 @@ var fieldCodes = map[string]string{
 	faultKey:      "The server refuses this key.",
 	faultTooOld:   "This version of the server is too old.",
 	faultOther:    "Something answers at this address, but it is not this program.",
-	faultAddress:  "This is no address; it begins with http:// or https://.",
+	faultAddress:  "This is no address: it begins with http:// or https:// and holds no name, password, key or anything else after a question mark. The key has a field of its own.",
 }
 
 var (
@@ -152,6 +154,15 @@ func define[T any](name, about, edit string, standard T, check func(context.Cont
 // tryConnections asks each server that is new or changed whether it answers
 // and takes the key.
 func tryConnections(ctx context.Context, old, next *Connections) (faults []settings.Fault) {
+	for path, address := range next.addresses() {
+		if address != "" && !plainAddress(address) {
+			faults = append(faults, settings.Fault{Path: path, Code: faultAddress})
+		}
+	}
+	if len(faults) > 0 {
+		slices.SortFunc(faults, func(a, b settings.Fault) int { return strings.Compare(a.Path, b.Path) })
+		return faults // nobody is asked at an address like that
+	}
 	seen := map[ServerKind]bool{}
 	for i := range next.Servers {
 		s := &next.Servers[i]
@@ -172,6 +183,23 @@ func tryConnections(ctx context.Context, old, next *Connections) (faults []setti
 		}
 	}
 	return faults
+}
+
+// addresses are all of them by their path.
+func (c *Connections) addresses() map[string]string {
+	out := map[string]string{"prowlarr.nyaa_url": c.Prowlarr.NyaaURL, "prowlarr.animebytes_url": c.Prowlarr.AnimeBytesURL}
+	for i := range c.Servers {
+		out[fmt.Sprintf("servers[%d].url", i)] = c.Servers[i].URL
+		out[fmt.Sprintf("servers[%d].public_url", i)] = c.Servers[i].PublicURL
+	}
+	return out
+}
+
+// plainAddress reports whether s is an address without a secret in it. An
+// address is shown, exported and written into the history; a key is not.
+func plainAddress(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != "" && u.User == nil && u.RawQuery == "" && !u.ForceQuery && u.Fragment == ""
 }
 
 // serverPatience is how long a server may take to answer one request.
@@ -231,6 +259,7 @@ const (
 	missedOther  = "other_program"
 	missedShrunk = "too_small"
 	missedPart   = "in_part"
+	missedTags   = "tags_leave_nothing"
 )
 
 // missed names err for a person, "" for nil.

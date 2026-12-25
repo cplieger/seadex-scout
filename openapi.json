@@ -2809,6 +2809,9 @@
             "minimum": -9007199254740991,
             "type": "integer"
           },
+          "best_version": {
+            "type": "string"
+          },
           "episodes": {
             "description": "The episodes the entry is, such as S00E09-E10, when it is not a whole\nseason.",
             "type": "string"
@@ -2823,6 +2826,10 @@
           "have_unknown": {
             "description": "The files could not be read, so have is not known rather than empty.",
             "type": "boolean"
+          },
+          "have_version": {
+            "description": "With have_older_revision: the version that is there, such as v1, and the\nnewest one SeaDex lists of the same group.",
+            "type": "string"
           },
           "id": {
             "description": "Names this line for as long as the title and the entry are there.",
@@ -2899,6 +2906,8 @@
           "note",
           "reason",
           "have",
+          "have_version",
+          "best_version",
           "have_unknown",
           "rough",
           "releases",
@@ -7754,7 +7763,7 @@
     "malformed": "It cannot be read.",
     "missing": "It must be sent.",
     "needs_site": "The app has to know its own https address first.",
-    "no_address": "This is no address; it begins with http:// or https://.",
+    "no_address": "This is no address: it begins with http:// or https:// and holds no name, password, key or anything else after a question mark. The key has a field of its own.",
     "no_answer": "Nothing that this app can use answers at this address.",
     "no_body_taken": "Send no body.",
     "no_login_service": "This cannot be a login service: an https address, a client and a name are needed.",

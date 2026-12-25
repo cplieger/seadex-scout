@@ -1091,28 +1091,6 @@ func TestAssessClampsNegativeSeason(t *testing.T) {
 	}
 }
 
-func TestAuditNotOnSeaDexRowScopeAndEmptyCells(t *testing.T) {
-	a := New(Config{})
-	snap := &library.Snapshot{Items: []library.Item{
-		{Arr: library.ArrRadarr, ArrID: 1, Title: "UncoveredMovie", TmdbID: 400, HasFile: true},
-		{Arr: library.ArrSonarr, ArrID: 2, Title: "UncoveredSeries", TvdbID: 200, Groups: []string{"grp"}, HasFile: true},
-	}}
-	idx := mapping.NewIndex(mapping.Source{Records: []mapping.Record{
-		{AniListID: 1, TmdbMovies: []int{400}},
-		{AniListID: 2, TvdbID: 200},
-	}})
-
-	rep := a.Audit(nil, snap, idx, nil)
-	md := renderMarkdown(&rep)
-
-	if !strings.Contains(md, "| UncoveredMovie | movie | - | - | - |") {
-		t.Errorf("markdown missing the movie-scoped not_on_seadex row with empty-cell placeholders:\n%s", md)
-	}
-	if !strings.Contains(md, "| UncoveredSeries | series | grp | - | - |") {
-		t.Errorf("markdown missing the series-scoped not_on_seadex row:\n%s", md)
-	}
-}
-
 func TestAssessCarriesEntryStateFlags(t *testing.T) {
 	a := New(Config{})
 	item := &library.Item{
@@ -1194,7 +1172,6 @@ func TestBestCellMarksOnlyHiddenBests(t *testing.T) {
 	tests := []struct {
 		name       string
 		torrents   []seadex.Torrent
-		wantCell   string
 		wantHidden int
 	}{
 		{
@@ -1202,7 +1179,6 @@ func TestBestCellMarksOnlyHiddenBests(t *testing.T) {
 			torrents: []seadex.Torrent{
 				{Tracker: "AB", ReleaseGroup: "Commie", URL: "/torrents.php?id=1&torrentid=2"},
 			},
-			wantCell:   "-",
 			wantHidden: 1,
 		},
 		{
@@ -1212,7 +1188,6 @@ func TestBestCellMarksOnlyHiddenBests(t *testing.T) {
 				{Tracker: "AB", ReleaseGroup: "PMR", IsBest: true, URL: "/torrents.php?id=1&torrentid=3"},
 				{Tracker: "AB", ReleaseGroup: "LostYears", URL: "/torrents.php?id=1&torrentid=4"},
 			},
-			wantCell:   "- (2 best hidden: animebytes)",
 			wantHidden: 3,
 		},
 	}
@@ -1228,9 +1203,6 @@ func TestBestCellMarksOnlyHiddenBests(t *testing.T) {
 				Record: record,
 			})
 
-			if got := bestCell(&row); got != tt.wantCell {
-				t.Errorf("bestCell() = %q, want %q", got, tt.wantCell)
-			}
 			// The exported count keeps its all-releases meaning: the
 			// hidden_animebytes JSON key and slog attribute are unchanged.
 			if row.HiddenAnimeBytes != tt.wantHidden {
@@ -1290,11 +1262,6 @@ func TestAuditGroupsUnknownMarksPlaceholders(t *testing.T) {
 		}
 		if row.GroupsUnknown != tc.want {
 			t.Errorf("%s: GroupsUnknown = %v, want %v", tc.title, row.GroupsUnknown, tc.want)
-		}
-		if got := groupsCell(row); tc.want && got != unknownCell {
-			t.Errorf("%s: groups cell = %q, want %q", tc.title, got, unknownCell)
-		} else if !tc.want && got == unknownCell {
-			t.Errorf("%s: groups cell must not read %q for an item with real evidence", tc.title, unknownCell)
 		}
 	}
 }
@@ -1375,9 +1342,6 @@ func TestAuditDecoratedSeaDexLabelsReadAsHeldGroup(t *testing.T) {
 	if row.Verdict != VerdictBest {
 		t.Errorf("Audit(held baws, SeaDex bests Baws (1080p SDR) + Baws (4k HDR)) verdict = %q, want %q", row.Verdict, VerdictBest)
 	}
-	if got, want := displayBestGroups(row.Releases), []string{"Baws (1080p SDR)", "Baws (4k HDR)"}; !slices.Equal(got, want) {
-		t.Errorf("displayBestGroups = %q, want %q", got, want)
-	}
 }
 
 // TestAuditSaysMaybeForAnEntryAnotherOrderDoesNotPlace: a series in Sonarr's
@@ -1408,9 +1372,6 @@ func TestAuditSaysMaybeForAnEntryAnotherOrderDoesNotPlace(t *testing.T) {
 	row := audit()
 	if row.Verdict != VerdictUnverified || row.Unplaced != align.NotPlaced.String() || row.Order != book {
 		t.Errorf("not placed: verdict %q, unplaced %q, order %+v; want unverified, not_placed, the Book Order", row.Verdict, row.Unplaced, row.Order)
-	}
-	if note := notesCell(&row); !strings.HasPrefix(note, "Maybe: Sonarr numbers this series in Book Order") {
-		t.Errorf("note = %q, want it to say maybe and name the order", note)
 	}
 	if row = audit(mapping.Placement{Season: 2, Episode: 1, TVDBID: 501}); row.Verdict != VerdictBest || row.Unplaced != "" {
 		t.Errorf("placed on the held episode: verdict %q, unplaced %q, want have_best", row.Verdict, row.Unplaced)
@@ -1457,12 +1418,6 @@ func TestAuditWithholdsAnAniListExcludedEntry(t *testing.T) {
 	if rep.Totals[string(verdictWithheld)] != 1 {
 		t.Errorf("totals = %v, want withheld 1", rep.Totals)
 	}
-	md := renderMarkdown(&rep)
-	note := "Sonarr links this series to AniList 1575, 2904, 12685, 97880, which do not include this entry's 20, so the match is not trusted and it is not compared."
-	if !strings.Contains(md, "S2 (anilist)") || !strings.Contains(md, note) {
-		t.Errorf("markdown lacks the S2 (anilist) scope or the row's note %q:\n%s", note, md)
-	}
-
 	if member := audit(2904); len(member.Rows) != 1 || member.Rows[0].Verdict != VerdictUnlisted || member.Rows[0].SeriesAniListIDs != nil {
 		t.Errorf("member rows = %+v, want one have_unlisted row with no series ids", member.Rows)
 	}

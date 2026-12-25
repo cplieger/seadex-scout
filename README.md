@@ -18,6 +18,8 @@ Save [`compose.yaml`](compose.yaml) and start it:
 docker compose up -d
 ```
 
+The data lies in a volume that Docker manages. If you mount a folder of your own at `/data` instead, or set another `user:`, the folder must belong to the user the container runs as; when it does not, the first start ends and its log says which command repairs it.
+
 The container has a network of its own. To reach Sonarr, Radarr and Prowlarr by their names, put it into theirs: add their network to `compose.yaml` as an [external network](https://docs.docker.com/reference/compose-file/networks/#external). Otherwise use the machine's address and their published ports, such as `http://192.168.1.20:8989`.
 
 Every command below runs in the container. For less typing:

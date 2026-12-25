@@ -101,6 +101,9 @@ type App struct {
 
 // Open opens the files and builds the calls. Nothing runs yet.
 func Open(ctx context.Context, conf Config) (*App, error) {
+	if err := conf.writable(); err != nil {
+		return nil, err
+	}
 	a := &App{conf: conf, log: conf.Log, changed: make(chan struct{}, 1), restart: func() {}, outside: newSources(conf.Log, conf.Version)}
 	key, err := openKey(conf.Files)
 	if err != nil {

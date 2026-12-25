@@ -268,8 +268,12 @@ func (a *App) readServer(ctx context.Context, s *LibraryServer, last Reading, ha
 	if orders.Clean {
 		read.OwnOrder = orders.Released(last.OwnOrder)
 	}
-	if snap.Partial {
+	switch {
+	case snap.Partial:
 		read.Missed = missedPart // single series; their lines say so
+	case len(snap.FilteredEmptyArrs) > 0:
+		read.Missed = missedTags
+		log.Warn("the tags in the settings leave no title of a library server", "only_tags", s.OnlyTags, "skip_tags", s.SkipTags)
 	}
 	return read, snap.Items
 }

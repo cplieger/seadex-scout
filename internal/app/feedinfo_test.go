@@ -1,4 +1,4 @@
-package scout
+package app
 
 import (
 	"encoding/json"

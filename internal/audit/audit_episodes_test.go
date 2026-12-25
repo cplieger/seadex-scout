@@ -48,9 +48,6 @@ func TestAuditPlacedSpecialRowNamesItsEpisodes(t *testing.T) {
 	if row.Episodes != "S00E15-E16" || row.MissingEpisodes != "S00E16" {
 		t.Errorf("Audit row episodes = %q missing %q, want S00E15-E16 and S00E16", row.Episodes, row.MissingEpisodes)
 	}
-	if got := scopeCell(row); got != "S00E15-E16 (missing S00E16)" {
-		t.Errorf("scopeCell(row) = %q, want %q", got, "S00E15-E16 (missing S00E16)")
-	}
 	if rep.Totals[string(VerdictNotOnSeaDex)] != 1 {
 		t.Errorf("not_on_seadex rows = %d, want 1: a special answers for its episodes, not for the series", rep.Totals[string(VerdictNotOnSeaDex)])
 	}

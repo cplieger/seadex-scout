@@ -1,5 +1,7 @@
 # Torznab feed setup
 
+> This page still describes version 2 where it names settings, log lines or files. How version 3 is set up stands in the [README](../README.md); the rules of comparing and of the feed's titles are the same unless said otherwise.
+
 This page shows how to turn on seadex-scout's optional indexer, a [Torznab feed](how-it-works.md#the-indexer), and connect it to Prowlarr, Sonarr and Radarr. There is no separate command or container. The daemon starts the feed as soon as you give it a Prowlarr Torznab URL. Leave both URLs empty and the daemon opens no network port at all.
 
 ## 1. Point the feed at Prowlarr

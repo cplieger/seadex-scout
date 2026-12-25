@@ -50,6 +50,10 @@ type Title struct {
 	Reason string `json:"reason"`
 	// The release groups of the files that are there.
 	Have []string `json:"have"`
+	// With have_older_revision: the version that is there, such as v1, and the
+	// newest one SeaDex lists of the same group.
+	HaveVersion string `json:"have_version"`
+	BestVersion string `json:"best_version"`
 	// The files could not be read, so have is not known rather than empty.
 	HaveUnknown bool `json:"have_unknown"`
 	// The comparison is rough: the files belong to more than this entry.
@@ -86,6 +90,9 @@ func titleOf(connection string, r *audit.Row) Title {
 		Season: r.Season, Episodes: r.Episodes, MissingEpisodes: r.MissingEpisodes, Special: r.Special, Verdict: Verdict(r.Verdict),
 		Note: string(r.Qualifier), Reason: r.Unplaced, Have: append([]string{}, r.CurrentGroups...), HaveUnknown: r.GroupsUnknown, Rough: r.Approx,
 		Releases: []ListedRelease{}, AniListID: r.AniListID, SeaDexURL: r.SeaDexURL, ServerURL: r.ArrURL, Order: cmp.Or(r.Order.Name, r.Order.Type),
+	}
+	if r.Verdict == audit.VerdictOlderRevision {
+		t.HaveVersion, t.BestVersion = r.CurrentRevision.String(), r.BestRevision.String()
 	}
 	if r.Verdict == "withheld" {
 		t.Reason = r.Withheld.String()

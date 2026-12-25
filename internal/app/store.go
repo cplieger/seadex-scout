@@ -5,8 +5,11 @@ package app
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -193,3 +196,18 @@ func (f Files) key() string      { return filepath.Join(f.Data, "keys", "app.key
 func (f Files) copies() string   { return filepath.Join(f.Data, "copies") }
 func (f Files) socket() string   { return filepath.Join(f.Data, "run", "app.sock") }
 func (f Files) feed() string     { return filepath.Join(f.Data, "feed.json") }
+
+// writable refuses a data folder the program cannot use, with the command
+// that repairs it. Docker makes a missing folder as root, and then every first
+// start fails with a path nobody typed.
+func (f Files) writable() error {
+	probe, err := os.CreateTemp(f.Data, ".writable-*")
+	if err == nil {
+		return errors.Join(probe.Close(), os.Remove(probe.Name()))
+	}
+	if errors.Is(err, fs.ErrPermission) {
+		return fmt.Errorf("the data folder belongs to somebody else: this program runs as user %d. On the machine, give it the folder that is mounted at %s: chown -R %d:%d <folder>",
+			os.Getuid(), f.Data, os.Getuid(), os.Getgid())
+	}
+	return fmt.Errorf("the data folder cannot be used: %w", err)
+}

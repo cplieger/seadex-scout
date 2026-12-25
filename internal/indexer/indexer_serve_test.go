@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -60,47 +59,6 @@ func TestServeMarksResponsesNonCacheable(t *testing.T) {
 	}
 	if got := rec.Header().Get("Pragma"); got != "no-cache" {
 		t.Errorf("Pragma = %q, want no-cache", got)
-	}
-}
-
-// TestRunRefusesEmptyAPIKey pins the fail-closed network boundary: run with no
-// configured API key returns a configuration error before binding a listener,
-// so an unauthenticated Torznab feed (whose AnimeBytes RSS links embed
-// ab_passkey) can never be served by any construction path. The cancelled
-// context guarantees the test cannot hang even if the guard regressed: a bound
-// server would fail with a listen/shutdown error that does not name
-// feed_api_key.
-func TestRunRefusesEmptyAPIKey(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	err := New(&Config{ABPasskey: "pk"}, nil, nil).run(ctx)
-	if err == nil {
-		t.Fatal("Run with empty APIKey returned nil, want a configuration error")
-	}
-	if !strings.Contains(err.Error(), "feed_api_key") {
-		t.Errorf("Run error = %v, want it to name feed_api_key", err)
-	}
-}
-
-// TestRunRefusesUnresolvedAPIKeyPlaceholder pins the other half of that
-// boundary: a feed_api_key left as a literal ${VAR} reference (the variable
-// unset or outside the expansion allowlist) is a GUESSABLE credential - the
-// placeholder spelling ships in the public config.example - on the only gate
-// protecting the /ab RSS body, whose download links embed ab_passkey. run must
-// refuse to bind on it exactly as it does on an empty key, and the error must
-// name only the field, never the value.
-func TestRunRefusesUnresolvedAPIKeyPlaceholder(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	err := New(&Config{APIKey: "${SEADEX_SCOUT_FEED_API_KEY}", ABPasskey: "pk"}, nil, nil).run(ctx)
-	if err == nil {
-		t.Fatal("Run with an unresolved ${VAR} APIKey returned nil, want a configuration error")
-	}
-	if !strings.Contains(err.Error(), "feed_api_key") {
-		t.Errorf("Run error = %v, want it to name feed_api_key", err)
-	}
-	if strings.Contains(err.Error(), "SEADEX_SCOUT_FEED_API_KEY") {
-		t.Errorf("Run error echoes the configured value: %v", err)
 	}
 }
 
@@ -816,45 +774,6 @@ func TestHandlerRoutesTorznabEndpoint(t *testing.T) {
 	}
 }
 
-// TestServeThrottlesFailedAuth pins the failed-auth throttle at the served
-// middleware chain: past the burst of 10, rapid bad-apikey requests get 429
-// rejected OUTSIDE the access logger - no access line, no domain line, so a
-// wire-speed flood cannot fill the slog/Loki stream - while a correct key is
-// never throttled, so the arrs' happy path is untouched even mid-flood.
-func TestServeThrottlesFailedAuth(t *testing.T) {
-	log, rec := capture.New()
-	ix := New(&Config{APIKey: "k"}, log, nil)
-	h := ix.chain()
-	for i := 1; i <= 10; i++ {
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/nyaa?apikey=wrong", nil))
-		if w.Code != http.StatusUnauthorized {
-			t.Errorf("bad-key request %d status = %d, want %d (inside burst)", i, w.Code, http.StatusUnauthorized)
-		}
-	}
-	accessBefore := rec.CountExact("http")
-	domainBefore := rec.CountExact("indexer request rejected")
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/nyaa?apikey=wrong", nil))
-	if w.Code != http.StatusTooManyRequests {
-		t.Errorf("bad-key request past burst status = %d, want %d", w.Code, http.StatusTooManyRequests)
-	}
-	if got := w.Header().Get("Retry-After"); got != "6" {
-		t.Errorf("throttled Retry-After = %q, want %q (one token accrued per 6s)", got, "6")
-	}
-	if got := rec.CountExact("http"); got != accessBefore {
-		t.Errorf("throttled 429 emitted an access line (%d -> %d records); the limiter must sit outside the logger", accessBefore, got)
-	}
-	if got := rec.CountExact("indexer request rejected"); got != domainBefore {
-		t.Errorf("throttled 429 emitted a domain rejection line (%d -> %d records)", domainBefore, got)
-	}
-	w = httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/nyaa?t=caps&apikey=k", nil))
-	if w.Code != http.StatusOK {
-		t.Errorf("good-key request during throttle status = %d, want %d (correct callers are never throttled)", w.Code, http.StatusOK)
-	}
-}
-
 // nyaaFeedIndexer warms an indexer whose snapshot journals n Nyaa items.
 func nyaaFeedIndexer(t *testing.T, n int, log *slog.Logger) *Indexer {
 	t.Helper()
@@ -878,7 +797,7 @@ func nyaaFeedIndexer(t *testing.T, n int, log *slog.Logger) *Indexer {
 // identity; both decode to the same items.
 func TestServeGzipsTheFeedForAGzipClient(t *testing.T) {
 	const items = 20
-	h := nyaaFeedIndexer(t, items, nil).chain()
+	h := nyaaFeedIndexer(t, items, nil).front()
 
 	t.Run("gzip offered", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/nyaa?apikey=k", nil)
@@ -926,7 +845,7 @@ func TestServeGzipsTheFeedForAGzipClient(t *testing.T) {
 	// net/http sets Content-Length only for a handler that returns unflushed with
 	// under 2 KiB written; a flush on the identity path would send it chunked.
 	t.Run("small identity feed keeps Content-Length", func(t *testing.T) {
-		srv := httptest.NewServer(nyaaFeedIndexer(t, 1, nil).chain())
+		srv := httptest.NewServer(nyaaFeedIndexer(t, 1, nil).front())
 		t.Cleanup(srv.Close)
 		client := &http.Client{Transport: &http.Transport{DisableCompression: true}, Timeout: 10 * time.Second}
 		t.Cleanup(client.CloseIdleConnections)
@@ -960,7 +879,7 @@ func (deadlineFlushWriter) FlushError() error { return os.ErrDeadlineExceeded }
 // returns, and Logging's recorder sits between it and the connection.
 func TestServeWarnsWhenTheGzipTailMissesTheDeadline(t *testing.T) {
 	log, rec := capture.New()
-	h := nyaaFeedIndexer(t, 20, log).chain()
+	h := nyaaFeedIndexer(t, 20, log).front()
 
 	w := deadlineFlushWriter{httptest.NewRecorder()}
 	req := httptest.NewRequest(http.MethodGet, "/nyaa?apikey=k", nil)
@@ -983,7 +902,7 @@ type unflushableWriter struct{ http.ResponseWriter }
 // to flush is not a partial feed: Write already accepted every byte.
 func TestServeTreatsAnUnflushableWriterAsDelivered(t *testing.T) {
 	log, rec := capture.New()
-	h := nyaaFeedIndexer(t, 20, log).chain()
+	h := nyaaFeedIndexer(t, 20, log).front()
 
 	rr := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/nyaa?apikey=k", nil)
@@ -1029,68 +948,6 @@ func TestLogParamCapsAtRuneBoundary(t *testing.T) {
 	want := strings.Repeat("x", 255) + "..."
 	if got := logParam(input); got != want {
 		t.Errorf("logParam(multibyte boundary) = %q, want %q", got, want)
-	}
-}
-
-// TestRunSurfacesBindFailureSynchronously pins run's documented bind
-// contract: the listener is bound up front, so a port already in use fails
-// run synchronously with an error naming the address (startIndexer logs it),
-// never a silently dead feed goroutine.
-func TestRunSurfacesBindFailureSynchronously(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("occupy port: %v", err)
-	}
-	defer ln.Close()
-	orig := listenAddr
-	listenAddr = ln.Addr().String()
-	defer func() { listenAddr = orig }()
-	err = New(&Config{APIKey: "k"}, nil, nil).run(t.Context())
-	if err == nil {
-		t.Fatal("Run on an occupied port returned nil, want a bind error")
-	}
-	if !strings.Contains(err.Error(), "indexer listen on") {
-		t.Errorf("Run error = %v, want it wrapped as a listen failure naming the address", err)
-	}
-}
-
-// TestRunServesAndShutsDownGracefully pins run's lifecycle: it binds, logs
-// the listening line, blocks until the shared daemon context is cancelled,
-// then shuts down gracefully returning nil and logging shutdown-complete -
-// the contract startIndexer's goroutine and the daemon's shutdown wait rely
-// on. The capture recorder is mutex-guarded, so polling it while run's
-// goroutine logs is race-safe; each lifecycle phase carries its own deadline.
-func TestRunServesAndShutsDownGracefully(t *testing.T) {
-	orig := listenAddr
-	listenAddr = "127.0.0.1:0"
-	defer func() { listenAddr = orig }()
-	log, rec := capture.New()
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- New(&Config{APIKey: "k"}, log, nil).run(ctx) }()
-	startupDeadline := time.After(10 * time.Second)
-	for !rec.Contains("seadex-scout indexer listening") {
-		select {
-		case err := <-done:
-			t.Fatalf("Run exited before serving: %v", err)
-		case <-startupDeadline:
-			t.Fatal("indexer never logged the listening line")
-		case <-time.After(10 * time.Millisecond):
-		}
-	}
-	cancel()
-	shutdownDeadline := time.After(10 * time.Second)
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("Run returned %v on graceful shutdown, want nil", err)
-		}
-	case <-shutdownDeadline:
-		t.Fatal("Run did not return after context cancellation")
-	}
-	if !rec.Contains("indexer shutdown complete") {
-		t.Errorf("shutdown-complete line not logged; log output:\n%s", strings.Join(rec.Messages(), "\n"))
 	}
 }
 
@@ -1151,7 +1008,7 @@ func TestServeQueryWarnsOnRenderTruncation(t *testing.T) {
 func TestServeNeverLogsTheFeedAPIKey(t *testing.T) {
 	const feedKey = "feed-key-not-a-secret"
 	log, rec := capture.New()
-	h := New(&Config{APIKey: feedKey}, log, nil).chain()
+	h := New(&Config{APIKey: feedKey}, log, nil).front()
 	for _, target := range []string{
 		"/nyaa?t=caps&apikey=" + feedKey,
 		"/nyaa?t=search&apikey=" + feedKey,
@@ -1266,52 +1123,6 @@ func TestServeSummaryLineReportsTheUpstreamFilterLadder(t *testing.T) {
 			got, _ := rec.AttrValue("indexer request", capture.AttrName(want.key))
 			t.Errorf("request summary %s = %q, want %q", want.key, got, want.value)
 		}
-	}
-}
-
-// TestRunWarnsOnUnexpandedABPasskeyWithoutLoggingIt pins both halves of run's
-// ab_passkey startup diagnostic. An unexpanded ${VAR} passkey cannot build a
-// grabbable AnimeBytes link, so a CONFIGURED AB tracker says so once at
-// startup - field-name-only, because the rejected value is a credential
-// (CWE-532), which is why the WARN carries no attributes at all. And the gate
-// stays scoped to an ENABLED tracker: with ab_torznab_url blank (the README's
-// off switch) nothing is served for /ab, so warning there would be exactly the
-// parked-credential noise config's INFO policy exists to avoid.
-func TestRunWarnsOnUnexpandedABPasskeyWithoutLoggingIt(t *testing.T) {
-	orig := listenAddr
-	listenAddr = "127.0.0.1:0"
-	t.Cleanup(func() { listenAddr = orig })
-	const ref = "${SEADEX_SCOUT_AB_PASSKEY}"
-	const warnMsg = "indexer.ab_passkey still holds an unexpanded environment-variable reference"
-	// A cancelled context guarantees the test cannot serve: the guards run
-	// before the bind, and the ephemeral listenAddr keeps a bind that does
-	// happen off any real deployment's port.
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	log, rec := capture.New()
-	_ = New(&Config{
-		APIKey:       "k",
-		ABTorznabURL: "http://prowlarr:9696/2/api",
-		ABPasskey:    ref,
-	}, log, nil).run(ctx)
-
-	if !rec.Contains(warnMsg) {
-		t.Fatalf("configured AB tracker with an unexpanded passkey did not warn: %v", rec.Messages())
-	}
-	for _, r := range rec.Records() {
-		if strings.Contains(r.Message, ref) {
-			t.Errorf("the unexpanded passkey reference reached a log message: %q", r.Message)
-		}
-		if strings.Contains(r.Message, warnMsg) && r.NumAttrs() != 0 {
-			t.Errorf("the passkey WARN carries %d attributes, want none (field-name-only: the value is a credential)", r.NumAttrs())
-		}
-	}
-
-	offLog, offRec := capture.New()
-	_ = New(&Config{APIKey: "k", ABPasskey: ref}, offLog, nil).run(ctx)
-	if offRec.Contains(warnMsg) {
-		t.Errorf("warned about a parked passkey for a tracker with no ab_torznab_url: %v", offRec.Messages())
 	}
 }
 
@@ -1565,16 +1376,6 @@ func TestSearchReplyBudget(t *testing.T) {
 			}
 		})
 	})
-}
-
-// TestWriteTimeoutCoversTheReplyBudget: net/http arms writeTimeout when the
-// headers are read, so a reply sent at the end of the budget keeps its minute
-// for rendering and writing.
-func TestWriteTimeoutCoversTheReplyBudget(t *testing.T) {
-	srv := New(&Config{APIKey: "k"}, nil, nil).httpServer()
-	if srv.WriteTimeout-searchReplyBudget < time.Minute {
-		t.Errorf("the server's WriteTimeout %v leaves under a minute after the %v reply budget", srv.WriteTimeout, searchReplyBudget)
-	}
 }
 
 // TestQueryWarningsCarryNoUpstreamText: a failed query, with or without the

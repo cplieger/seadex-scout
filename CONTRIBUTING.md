@@ -4,12 +4,13 @@ The [shared rules](https://github.com/cplieger/.github/blob/main/CONTRIBUTING.md
 
 ## Scope
 
-- A built-in notifier, a chat or webhook output, a web findings page and a direct push to a download client are out of scope. The daemon reports findings only as log lines, and alerting is the log stack's job.
-- A matching change is judged first by the false findings it adds. A mapping rule must hold for every title the sources describe. Code never special-cases one show, and an operator corrects a single title in `/config/overrides.json`.
+- A direct push to a download client is out of scope: Sonarr and Radarr decide what is fetched.
+- A matching change is judged first by the false findings it adds. A mapping rule must hold for every title the sources describe. Code never special-cases one show.
 
 ## Rules
 
-- When a field `state.json` persists changes type, give it a new JSON key and a test loading the old key. Retyped in place, the old key fails the decode, so the app moves the file aside and loses its state.
-- The messages and attributes in the [log contract](docs/monitoring.md#log-contract) table are a public contract. Add an attribute rather than rename one. Operators run copies of the rules and the dashboard, so a rename passes every test here and silences their alerts.
-- Save a `grafana-dashboard.json` change made in the Grafana UI with Export, then Export as code, choosing the V2 Resource model.
-- A new config key needs its default and check in `internal/config`, an entry in `config.example.yaml` and a row in `docs/configuration.md`. A first start writes the embedded example, so a key missing there stays hidden from a new install.
+- **Nothing known is never "nothing there".** A source that did not answer keeps its last list, and every answer built on it says so.
+- **What a person decided is kept, what a check can read again may be emptied.** A new table goes into the group it belongs to (`internal/app/store.go`). A stored field that is removed or changes its meaning needs a step, see [bolttable's guide](https://github.com/cplieger/bolttable/blob/main/docs/updates.md).
+- **A call, a field or a permission is a promise.** Add one rather than rename one, and raise `APIVersion` in `internal/app/app.go`.
+- **`openapi.json` is written, not edited:** `go generate` after a change to a call, its types or their comments. A test fails when it is out of date.
+- `tests/real/run.sh` follows the README beside a real Sonarr 4 and 5. It needs Docker; run it on a machine that is thrown away.

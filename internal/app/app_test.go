@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -20,7 +21,9 @@ import (
 	"github.com/cplieger/go/api"
 	"github.com/cplieger/go/process/job"
 	"github.com/cplieger/seadex-scout/internal/anilist"
+	"github.com/cplieger/seadex-scout/internal/audit"
 	"github.com/cplieger/seadex-scout/internal/mapping"
+	"github.com/cplieger/seadex-scout/internal/release"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
@@ -317,6 +320,10 @@ func TestConnectionsAreTriedBeforeTheyAreSaved(t *testing.T) {
 		"nothing answers": {func(c *Connections) {
 			c.Servers[0].URL, c.Servers[0].Key = "http://127.0.0.1:1", settings.NewSecret(sonarrKey)
 		}, "servers[0].url no_answer;"},
+		"a key in the address": {func(c *Connections) {
+			c.Servers[0].PublicURL, c.Prowlarr.NyaaURL = "https://ann:pw@sonarr.example", "http://prowlarr:9696/1/api?apikey=x"
+		}, "prowlarr.nyaa_url no_address;servers[0].public_url no_address;"},
+		"no address": {func(c *Connections) { c.Servers[0].URL = "sonarr:8989" }, "servers[0].url no_address;"},
 		"two of a kind": {func(c *Connections) {
 			c.Servers = append(c.Servers, LibraryServer{Kind: Sonarr, URL: "http://127.0.0.1:1", OnlyTags: []string{}, SkipTags: []string{}})
 		}, "servers[1].kind repeated;"},
@@ -474,5 +481,50 @@ func TestTheFirstSetupChecksOnce(t *testing.T) {
 	}
 	if len(checks) != 1 || checks[0].State != job.Done {
 		t.Errorf("checks = %+v, want one that is done", checks)
+	}
+}
+
+// TestAFolderOfSomebodyElseIsNamed: the first start in a folder Docker made
+// as root says what to do.
+func TestAFolderOfSomebodyElseIsNamed(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root may write everywhere")
+	}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o500); err != nil { //nolint:gosec // a folder that cannot be written is the point
+		t.Fatal(err)
+	}
+	_, err := Open(t.Context(), Config{Data: dir, Log: slog.New(slog.DiscardHandler)})
+	if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("chown -R %d:%d", os.Getuid(), os.Getgid())) {
+		t.Errorf("err = %v, want the command that repairs it", err)
+	}
+}
+
+// TestTagsThatLeaveNothingAreNamed: a mistyped tag is no empty library.
+func TestTagsThatLeaveNothingAreNamed(t *testing.T) {
+	h := newHouse(t)
+	conf, err := connections.Read(t.Context(), h.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conf.Value.Servers[0].OnlyTags = []string{"animee"}
+	if _, err := connections.Save(t.Context(), h.db, settings.Save{By: "test"}, conf.Value); err != nil {
+		t.Fatal(err)
+	}
+	h.check(t, missPart)
+	if l := h.list(t, 50, ""); len(l.Items) != 0 || !slices.Equal(l.Missing, []string{conf.Value.Servers[0].ID}) {
+		t.Errorf("%d titles, missing %v", len(l.Items), l.Missing)
+	}
+}
+
+// TestAnOlderVersionSaysWhich: "older" alone does not tell what to look for.
+func TestAnOlderVersionSaysWhich(t *testing.T) {
+	v2 := release.ParseRevision("Show - 01v2.mkv")
+	got := titleOf("c", &audit.Row{Verdict: audit.VerdictOlderRevision, CurrentRevision: release.ParseRevision("Show - 01.mkv"), BestRevision: v2})
+	if got.HaveVersion != "v1" || got.BestVersion != "v2" {
+		t.Errorf("versions %q and %q, want v1 and v2", got.HaveVersion, got.BestVersion)
+	}
+	if other := titleOf("c", &audit.Row{Verdict: audit.VerdictBest, BestRevision: v2}); other.BestVersion != "" {
+		t.Errorf("a best release names a newer version %q", other.BestVersion)
 	}
 }
