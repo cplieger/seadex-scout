@@ -17,7 +17,7 @@ import (
 // A stored title approved under another version, or under none, is not served
 // until these checks approve it again (journalItem.TitlePolicy,
 // ownedRelease.TitlePolicy): bump it with any change to what they approve.
-const titlePolicyVersion = 10
+const titlePolicyVersion = 11
 
 // wantKind is the kind of placement a title seadex-scout writes is built for.
 type wantKind uint8
@@ -45,7 +45,7 @@ func placeable(meta *EntryInfo) bool { return meta.TvdbID > 0 && !meta.NonAiredO
 // a resolved season 0 it is the mapped special run t is (twinRun), the one
 // season-0 placement this app writes, served only where the release's
 // season-0 decision agrees on it. Otherwise it comes from the file census: a
-// pack's season (packSeasonNumber), else the representative file's episode
+// pack's label (packPlacement), else the representative file's episode
 // span under the entry's resolved season when it has one, never season 0.
 // ok is false for an entry that is not placeable, and when nothing pins a
 // placement renderToken can write.
@@ -62,11 +62,10 @@ func wantedPlacement(t *seadex.Torrent, meta *EntryInfo) (wanted, bool) {
 		}
 		w = wanted{kind: wantEpisodes, season: 0, first: first, last: last}
 	case isPack(t):
-		s, ok := packSeasonNumber(t, meta)
-		if !ok {
+		var ok bool
+		if w, ok = packPlacement(t, meta); !ok {
 			return wanted{}, false
 		}
-		w = wanted{kind: wantSeason, season: s}
 	default:
 		span, ok := episodeSpan(t.Files)
 		if !ok {

@@ -1,6 +1,7 @@
 package indexer
 
 import (
+	"cmp"
 	"fmt"
 	"path"
 	"regexp"
@@ -56,6 +57,10 @@ type EntryInfo struct {
 	// its own titles never carry a season, but on the specials season it
 	// makes its release a special for every holder (s0Decision).
 	Season int
+	// SeasonFirst and SeasonLast are the unbroken run of season Season's
+	// episodes this entry is, both 0 when the map states none, for a film or
+	// under NonAiredOrder.
+	SeasonFirst, SeasonLast int
 	// TvdbID is the series id the entry's mapping record carries, 0 when it has
 	// none. It feeds the rendered tvdbid attribute, which is what lets Sonarr
 	// resolve a series it could not parse out of the release title, and an
@@ -219,6 +224,65 @@ func withRevision(title string, at int, rev release.Revision) string {
 	return revised
 }
 
+// packPlacement is the placement a pack is labeled with: its season
+// (packSeasonNumber), or its episodes there when they start late (lateRun).
+func packPlacement(t *seadex.Torrent, meta *EntryInfo) (wanted, bool) {
+	s, ok := packSeasonNumber(t, meta)
+	if !ok {
+		return wanted{}, false
+	}
+	if meta.SeasonKnown {
+		if first, last, late := lateRun(t.Files, meta); late {
+			return wanted{kind: wantEpisodes, season: s, first: first, last: last}, true
+		}
+	}
+	return wanted{kind: wantSeason, season: s}, true
+}
+
+// lateRun is the unbroken run of episodes a pack holds of the entry's season
+// when it starts after episode 1, such as a second cour, which a whole-season
+// label would overstate. The files and the map must agree on it, since file
+// numbers alone may be cour-local or count another season: every census file
+// outside season 0 numbers episodes of that season, or absolute ones, inside
+// the entry's own run. Absolute numbers count from the series' first episode
+// in a later season, so there they must also start where that run does.
+func lateRun(files []seadex.File, meta *EntryInfo) (first, last int, ok bool) {
+	var spans []payload.EpisodeSpan
+	absolute := false
+	for _, f := range payload.EpisodesOf(files).Files() {
+		switch {
+		case f.Seasoned && f.Season == 0:
+			continue
+		case !f.Owned || !f.SpanOK || f.Seasoned && f.Season != meta.Season:
+			return 0, 0, false
+		}
+		absolute = absolute || f.Absolute
+		spans = append(spans, f.Span)
+	}
+	first, last, ok = unbroken(spans)
+	if !ok || first < 2 || first < meta.SeasonFirst || last > meta.SeasonLast {
+		return 0, 0, false
+	}
+	return first, last, !absolute || meta.Season == 1 || first == meta.SeasonFirst
+}
+
+// unbroken is the run spans cover together, ok false with none or a gap. It
+// sorts spans.
+func unbroken(spans []payload.EpisodeSpan) (first, last int, ok bool) {
+	if len(spans) == 0 {
+		return 0, 0, false
+	}
+	slices.SortFunc(spans, func(a, b payload.EpisodeSpan) int { return cmp.Compare(a.First, b.First) })
+	first, last = spans[0].First, spans[0].Last
+	for _, s := range spans[1:] {
+		if s.First > last+1 {
+			return 0, 0, false
+		}
+		last = max(last, s.Last)
+	}
+	return first, last, true
+}
+
 // packSeasonNumber resolves the season a PACK is labeled with, in the one
 // precedence both title paths share: none when its files name several real
 // seasons (namesSeasons), number fewer than two episodes outside season 0 or
@@ -369,7 +433,7 @@ type derived struct {
 // derive is the file-name derivation with the entry's placement
 // (wantedPlacement): under a resolved season 0 the last token becomes the
 // mapped run, or the name stays whole; else a pack's token collapses to its
-// season label (packSeasonNumber) with the payload's revision (withRevision),
+// label (packPlacement) with the payload's revision (withRevision),
 // a single SxxExx token takes the resolved season, and an absolute "- NN" or
 // marker-less single, or a two-season pack, keeps its name.
 func derive(t *seadex.Torrent, meta *EntryInfo) derived {
@@ -394,13 +458,13 @@ func derive(t *seadex.Torrent, meta *EntryInfo) derived {
 	if namesSeasons(t.Files) {
 		return derived{title: base, base: base}
 	}
-	s, labeled := packSeasonNumber(t, meta)
+	w, labeled := packPlacement(t, meta)
 	l, sxx := payload.FileToken(base)
 	switch {
 	case l == nil:
 		return derived{title: base, base: base}
 	case labeled:
-		return relabel(base, l, sxx, renderToken(wanted{kind: wantSeason, season: s}), t)
+		return relabel(base, l, sxx, renderToken(w), t)
 	case sxx:
 		// Only the LAST episode token collapses: scene naming puts the marker after
 		// the title, so an SxxExx-shaped substring of the title is kept verbatim.

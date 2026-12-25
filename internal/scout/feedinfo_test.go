@@ -623,8 +623,8 @@ func TestFeedEntryInfoKeepsSeasonPlacementForOfficialSeries(t *testing.T) {
 		{AniListID: 2, TvdbID: 102261, AniDBID: 9002, SeasonKind: mapping.SeasonPresent},
 		{AniListID: 3, TvdbID: 79525, AniDBID: 9003, SeasonKind: mapping.SeasonPresent, SeasonTvdb: 2},
 	}, Mappings: map[int]mapping.Mapping{
-		9001: {Seasons: ranges, SeasonsTvdb: 102261},
-		9003: {Seasons: ranges, SeasonsTvdb: 79525},
+		9001: {Seasons: ranges, SeasonsTvdb: 102261, Episodes: []int{14, 15, 16}, EpisodesTvdb: 102261, EpisodesSeason: 2},
+		9003: {Seasons: ranges, SeasonsTvdb: 79525, Episodes: []int{14, 16}, EpisodesTvdb: 79525, EpisodesSeason: 2},
 	}})
 	lib := &library.Snapshot{
 		Items: []library.Item{
@@ -640,6 +640,10 @@ func TestFeedEntryInfoKeepsSeasonPlacementForOfficialSeries(t *testing.T) {
 		}
 		if got.NonAiredOrder {
 			t.Errorf("info(%d).NonAiredOrder = true, want false", alID)
+		}
+		want := map[int][2]int{1: {14, 16}}[alID] // an episode between is missing for the other
+		if run := [2]int{got.SeasonFirst, got.SeasonLast}; run != want {
+			t.Errorf("info(%d) run = %v, want %v", alID, run, want)
 		}
 	}
 	if special := info(2); special.Season != 0 || !special.SeasonKnown {

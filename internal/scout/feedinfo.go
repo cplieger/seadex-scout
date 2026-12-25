@@ -104,8 +104,8 @@ func recordKind(rec *mapping.Record) indexer.MediaKind {
 }
 
 // applyEpisodeFacts projects the map's episode facts onto the feed metadata.
-// The season ranges ride along for a series (the indexer picks each pack's
-// season token); a film pins no season. The Sonarr item's run is stamped,
+// The season ranges and the entry's run in its season ride along for a series
+// (the indexer picks each pack's label); a film pins no season. The Sonarr item's run is stamped,
 // with the titled Sonarr series it is filed under, only where the map states
 // one: an offered entry's season-0 run, or a film's episodes on its one
 // positive season. A Sonarr-only entry on a positive season needs none,
@@ -120,6 +120,9 @@ func applyEpisodeFacts(idx *mapping.Index, rec *mapping.Record, film bool, li *m
 		for i, r := range m.Seasons {
 			info.Seasons[i] = indexer.SeasonRange{Season: r.Season, First: r.First, Last: r.Last}
 		}
+	}
+	if n := len(m.Episodes); n > 0 && !film && m.Episodes[n-1]-m.Episodes[0] == n-1 {
+		info.SeasonFirst, info.SeasonLast = m.Episodes[0], m.Episodes[n-1]
 	}
 	series := li.Sonarr(rec)
 	if series == nil || strings.TrimSpace(series.Title) == "" {
