@@ -1,9 +1,11 @@
 package align
 
 import (
+	"encoding/json"
 	"slices"
 
 	"github.com/cplieger/seadex-scout/internal/library"
+	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/release"
 )
 
@@ -45,12 +47,12 @@ const (
 
 // Outcome is the linearized comparison decision shared by the daemon's
 // compare pass and the audit report, in the one branch order both flows
-// follow: a copy its series' order does not place first, then a withheld
-// comparison (both decided before files are read), then file presence
-// before the entry state (no file beats the no-best nudge), the no-best
-// fallback before any group comparison, proven alignment over everything
-// group-shaped, unverifiable evidence before the mixed and diverged claims,
-// and mixed over the single-group divergence.
+// follow: a withheld comparison first (decided before files are read), then
+// file presence before the entry state (no file beats the no-best nudge), the
+// no-best fallback before any group comparison, proven alignment over
+// everything group-shaped, unverifiable evidence before the mixed and
+// diverged claims (an unproven comparison must not surface as either), and
+// mixed over the single-group divergence.
 type Outcome int
 
 const (
@@ -62,10 +64,6 @@ const (
 	// Neither consumer reads a Standing or a group beside it: the daemon stays
 	// silent and the audit records withheld.
 	OutcomeWithheld
-	// OutcomeNotPlaced means the series' own episode order does not place the
-	// entry (Decision.Translated's Cause says why), so which files it is stays
-	// unknown: SeaDex lists something, and nobody can say whether it is held.
-	OutcomeNotPlaced
 	// OutcomeNoBest means the prepared best set is empty, so there is no
 	// group comparison to act on; the entry state (classify.Fallback) decides
 	// the nudge each consumer emits.
@@ -94,10 +92,30 @@ type WithholdReason int
 const (
 	// WithheldNone means the comparison was not withheld.
 	WithheldNone WithholdReason = iota
+	// WithheldOrder means Sonarr numbers the series in another order than
+	// TheTVDB's aired one, which SeaDex entries are placed in.
+	WithheldOrder
 	// WithheldAniList means Sonarr's AniList ids for the series exclude the
 	// entry.
 	WithheldAniList
 )
+
+// String names the reason for an operator: "order", "anilist", or "" for none.
+func (r WithholdReason) String() string {
+	switch r {
+	case WithheldOrder:
+		return "order"
+	case WithheldAniList:
+		return "anilist"
+	default:
+		return ""
+	}
+}
+
+// MarshalJSON encodes the reason as its String() name.
+func (r WithholdReason) MarshalJSON() ([]byte, error) {
+	return json.Marshal(r.String())
+}
 
 // Listing is the SeaDex side of one comparison.
 type Listing struct {
@@ -124,24 +142,18 @@ type Decision struct {
 	// revision, the NEWEST revision held across them, and the NEWEST revision
 	// SeaDex lists across them.
 	SupersededGroups []string
-	// Pairs and MissingPairs are set only for ScopeEpisodes: the placed
-	// episodes judged, sorted, and those of them with no file. Episodes and
-	// MissingEpisodes are their episode numbers when every pair is in Season.
-	Pairs           []Pair
-	MissingPairs    []Pair
+	// Episodes and MissingEpisodes are set only for ScopeEpisodes: the placed
+	// episodes of Season judged, and those of them with no file.
 	Episodes        []int
 	MissingEpisodes []int
-	// Translated is the entry's translation onto a series Sonarr numbers in
-	// another order (Translate), nil for a copy judged in aired order.
-	Translated     *Translation
-	HeldRevision   release.Revision
-	ListedRevision release.Revision
-	Kind           ScopeKind
-	Standing       Standing
-	Outcome        Outcome
+	HeldRevision    release.Revision
+	ListedRevision  release.Revision
+	Kind            ScopeKind
+	Standing        Standing
+	Outcome         Outcome
 	// Season is the shared non-negative TVDB season label both consumers stamp on
-	// their output: the season a ScopeSeason comparison judges, the placed
-	// episodes' one season for ScopeEpisodes, else 0.
+	// their output: Record.SeasonTvdb for a ScopeSeason comparison, the placed
+	// episodes' season for ScopeEpisodes, else 0.
 	Season int
 	// Withheld is set only on OutcomeWithheld.
 	Withheld WithholdReason
@@ -150,40 +162,34 @@ type Decision struct {
 }
 
 // Decide resolves the one comparison decision the daemon's compare pass and the
-// audit report both project their vocabulary from. A series Sonarr numbers in
-// another order is judged on the entry's translation (Translate), and is not
-// placed when that fails. Otherwise Seasons (the entry's TVDB ranges) bound a
-// whole-series comparison when present, else SiblingSeasons are dropped from
-// it; Specials or Episodes decide the episodes scope. A comparison
-// Withholding names a reason for is withheld with its scope kind and season,
-// whatever the item's files hold.
+// audit report both project their vocabulary from. Seasons (the entry's TVDB
+// ranges) bound a whole-series comparison when present, else SiblingSeasons
+// are dropped from it; Specials or Episodes decide the episodes scope. A
+// comparison Withholding names a reason for is withheld with the record's
+// scope kind and season, whatever the item's files hold.
 func Decide(item *library.Item, e *Entry, listing *Listing) Decision {
-	noBest := len(listing.Best) == 0
-	t := Translate(item, e)
-	reason := withholding(item, e, t)
-	if t != nil && t.Cause != Placed && reason == WithheldNone {
-		return notPlaced(item, t, noBest)
+	rec := e.Record
+	if reason := Withholding(item, e); reason != WithheldNone {
+		return withheld(rec, reason, len(listing.Best) == 0)
 	}
-	if reason != WithheldNone {
-		d := Decision{Outcome: OutcomeWithheld, Withheld: reason, NoBest: noBest, Translated: t}
-		d.Kind, d.Season = RecordSeason(e.Record)
-		if t != nil && t.Cause == Placed {
-			d.Kind, d.Season = t.Kind, t.Season
-		}
-		return d
+	scoped := scope(item, rec, e.Specials, e.Episodes)
+	d := Decision{Kind: scoped.Kind, NoBest: len(listing.Best) == 0}
+	switch scoped.Kind {
+	case ScopeSeason:
+		// scope only returns ScopeSeason for rec.HasMappedSeason(), which IS
+		// SeasonTvdb > 0, so the label is positive by construction; every
+		// other scope leaves it 0.
+		d.Season = rec.SeasonTvdb
+	case ScopeEpisodes:
+		d.Season, d.Episodes, d.MissingEpisodes = scoped.Season, slices.Clone(scoped.Episodes), scoped.Missing
+	case ScopeWholeSeries, ScopeMovie, ScopeOffered:
+		// No season label: these scopes are not one TVDB season.
 	}
-	scoped, known := scope(item, e.Record, e.Specials, e.Episodes), !OrderUnread(item)
-	if t != nil {
-		scoped, known = translatedScope(item, t)
-	}
-	d := Decision{Kind: scoped.Kind, NoBest: noBest, Translated: t}
-	d.setScope(&scoped)
 	switch {
-	case !item.Comparable() || !known:
+	case !item.Comparable():
 		// A placeholder's file state is MISSING, not empty (library.Item.Failed: a
 		// series whose episode fetch failed, or a movie Radarr reports a file for
-		// while sending no MovieFile payload), as is that of a series in another
-		// order whose episode list is unread or whose translated pairs' files are.
+		// while sending no MovieFile payload).
 		d.Standing = StandingUnverified
 	case scoped.Kind == ScopeOffered:
 		d.Groups, d.Approx = slices.Clone(scoped.Groups), scoped.Approx
@@ -200,13 +206,12 @@ func Decide(item *library.Item, e *Entry, listing *Listing) Decision {
 		// whole-series recommendation is judged against every real season on disk,
 		// conservatively: best only when every filed season provenly carries a best group.
 		s := summarizeWholeSeries(item, listing, e.SiblingSeasons, e.Seasons)
-		d.setSummary(&s, listing)
-	default:
-		if units, several := translatedUnits(item, t); several {
-			s := summarize(units, listing)
-			d.setSummary(&s, listing)
-			break
+		d.Groups, d.Approx = s.Groups, s.Approx
+		d.Standing = wholeSeriesStanding(&s)
+		if d.Standing == StandingBestSuperseded {
+			d.setSuperseded(s.superseded, s.held, listing)
 		}
+	default:
 		// Cloned at the edge: scope() takes the single-unit groups verbatim from
 		// the library snapshot a concurrent daemon cycle owns and rebuilds, so
 		// the exported Decision must not be a window into it.
@@ -214,21 +219,25 @@ func Decide(item *library.Item, e *Entry, listing *Listing) Decision {
 		var behind []string
 		d.Standing, behind = unitStanding(&scoped, listing)
 		if d.Standing == StandingBestSuperseded {
-			d.setSuperseded(behind, scoped.Revisions, listing)
+			d.setSuperseded(behind, heldReadings(behind, scoped.Revisions), listing)
 		}
 	}
 	d.Outcome = outcomeOf(d.Standing, len(d.Groups), d.NoBest)
 	return d
 }
 
-// withholding is Withholding over t, item's Translate.
-func withholding(item *library.Item, e *Entry, t *Translation) WithholdReason {
+// Withholding names why Decide withholds e's comparison on item, WithheldNone
+// when it makes it: a non-aired episode order (library.Item.Order) withholds
+// every comparison, and Sonarr's AniList ids excluding the entry withhold a
+// season or whole-series one. Both reasons come from series metadata a failed
+// placeholder keeps, so they hold there too, except that an entry placed on
+// episodes of its season is not withheld for AniList on a placeholder: the
+// listing it lacks could place it on part of the season, which is exempt.
+func Withholding(item *library.Item, e *Entry) WithholdReason {
 	switch {
+	case item.Order != nil:
+		return WithheldOrder
 	case !aniListExcludes(item, e.AniListID):
-		return WithheldNone
-	case t != nil && t.Cause == Placed && t.Kind == ScopeSeason:
-		return WithheldAniList
-	case t != nil && t.Cause == Placed:
 		return WithheldNone
 	}
 	switch scope(item, e.Record, e.Specials, e.Episodes).Kind {
@@ -239,6 +248,7 @@ func withholding(item *library.Item, e *Entry, t *Translation) WithholdReason {
 			return WithheldAniList
 		}
 	case ScopeMovie, ScopeOffered, ScopeEpisodes:
+		// Sonarr's AniList links decide only a whole-series or season scope.
 	}
 	return WithheldNone
 }
@@ -249,49 +259,31 @@ func aniListExcludes(item *library.Item, id int) bool {
 	return len(item.AniListIDs) > 0 && !slices.Contains(item.AniListIDs, id)
 }
 
-// setSuperseded records which groups are behind, each one's reading in held
-// (the map supersededGroups compared), and the two revisions the claim
-// compares.
-func (d *Decision) setSuperseded(groups []string, held map[string]release.Revision, listing *Listing) {
+// withheld is the decision for a comparison not made: no groups were judged,
+// so only the record's own scope kind and season label it.
+func withheld(rec *mapping.Record, reason WithholdReason, noBest bool) Decision {
+	d := Decision{Outcome: OutcomeWithheld, Withheld: reason, NoBest: noBest}
+	d.Kind, d.Season = RecordSeason(rec)
+	return d
+}
+
+// setSuperseded records which groups are behind and the two revisions the
+// claim compares.
+func (d *Decision) setSuperseded(groups []string, held []release.Revision, listing *Listing) {
 	d.SupersededGroups = slices.Sorted(slices.Values(groups))
-	heldRevs := make([]release.Revision, len(d.SupersededGroups))
+	d.HeldRevision = release.NewestRevision(held...)
 	listed := make([]release.Revision, len(d.SupersededGroups))
 	for i, group := range d.SupersededGroups {
-		heldRevs[i] = held[group]
 		listed[i] = listing.BestRevisions[group]
 	}
-	d.HeldRevision = release.NewestRevision(heldRevs...)
 	d.ListedRevision = release.NewestRevision(listed...)
 }
 
-func (d *Decision) setScope(scoped *scopeResult) {
-	switch scoped.Kind {
-	case ScopeSeason:
-		d.Season = scoped.Season
-	case ScopeEpisodes:
-		d.setPairs(scoped.Pairs, scoped.Missing)
-	case ScopeWholeSeries, ScopeMovie, ScopeOffered:
-	}
-}
-
-// setPairs records the judged pairs, labelled by their season and episode
-// numbers when they share one season.
-func (d *Decision) setPairs(pairs, missing []Pair) {
-	d.Pairs, d.MissingPairs = slices.Clone(pairs), slices.Clone(missing)
-	if season := pairs[0].Season; !slices.ContainsFunc(pairs, func(p Pair) bool { return p.Season != season }) {
-		d.Season = season
-		d.Episodes, d.MissingEpisodes = episodeNumbers(pairs), episodeNumbers(missing)
-	}
-}
-
-// episodeNumbers is the episode numbers of pairs, nil for none.
-func episodeNumbers(pairs []Pair) []int {
-	if len(pairs) == 0 {
-		return nil
-	}
-	out := make([]int, 0, len(pairs))
-	for _, p := range pairs {
-		out = append(out, p.Episode)
+// heldReadings returns the held reading of each normalized group.
+func heldReadings(groups []string, held map[string]release.Revision) []release.Revision {
+	out := make([]release.Revision, len(groups))
+	for i, group := range groups {
+		out[i] = held[group]
 	}
 	return out
 }
@@ -419,44 +411,4 @@ func outcomeOf(st Standing, groupCount int, noBest bool) Outcome {
 		// Every Standing the ladder produces is handled above.
 		return OutcomeUnverifiable
 	}
-}
-
-// notPlaced is the decision for an entry its series' order does not place: the
-// groups are the whole series', and without any file there is nothing to ask.
-func notPlaced(item *library.Item, t *Translation, noBest bool) Decision {
-	d := Decision{
-		Kind: ScopeWholeSeries, Standing: StandingUnverified, Outcome: OutcomeNotPlaced,
-		Groups: slices.Clone(item.Groups), Approx: true, Translated: t, NoBest: noBest,
-	}
-	if item.Comparable() && !item.HasFile {
-		d.Standing, d.Outcome, d.Approx = StandingNoFile, OutcomeNoFile, false
-	}
-	return d
-}
-
-// Unplaced says why the series' order does not place the entry, "" when it
-// does or the series is in the aired order.
-func (d *Decision) Unplaced() string {
-	if d.Translated == nil {
-		return ""
-	}
-	return d.Translated.Cause.String()
-}
-
-// setSummary records what the seasons of s hold together.
-func (d *Decision) setSummary(s *summary, listing *Listing) {
-	d.Groups, d.Approx = s.Groups, s.Approx
-	d.Standing = wholeSeriesStanding(s)
-	if d.Standing == StandingBestSuperseded {
-		d.setSuperseded(s.superseded, s.held, listing)
-	}
-}
-
-// translatedUnits is pairUnits of a translation onto episodes, several false
-// for any other copy.
-func translatedUnits(item *library.Item, t *Translation) (units []seasonUnit, several bool) {
-	if t == nil || t.Kind != ScopeEpisodes {
-		return nil, false
-	}
-	return pairUnits(item, t.Pairs)
 }

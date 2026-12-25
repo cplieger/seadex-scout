@@ -7,7 +7,6 @@ import (
 	"slices"
 	"sync/atomic"
 
-	"github.com/cplieger/bolttable/v2"
 	"github.com/cplieger/go/httpserver"
 )
 
@@ -48,7 +47,7 @@ func newScopeLatches() map[string]*atomic.Bool {
 }
 
 // UpstreamConfig is the Prowlarr upstream wiring shared by the feed server
-// (search proxying) and the feed writer (ask.go). ProwlarrAPIKey and
+// (search proxying) and the feed writer (title harvesting). ProwlarrAPIKey and
 // ABPasskey are secrets and are never logged. An empty Nyaa/AnimeBytes URL
 // disables that upstream. ABPasskey is appended to synthesized AB RSS download
 // links (search links go through Prowlarr); empty DROPS the AB RSS feed entirely
@@ -93,17 +92,17 @@ func (c UpstreamConfig) enablementOnly() UpstreamConfig {
 	return c
 }
 
-// Config is what the feed's server needs: the shared connections, APIKey (the
-// feed's own secret, never logged), and the store the checks save the feed in.
+// Config is the indexer server's runtime settings: the embedded shared upstream
+// wiring, APIKey (the feed's own gate - a secret, never logged), and
+// SnapshotPath, where the compare cycle persists the materialized feed.
 type Config struct {
-	APIKey string
-	DB     *bolttable.DB
-	Memory *Memory
+	APIKey       string
+	SnapshotPath string
 	UpstreamConfig
 }
 
 // wireUpstreams builds one upstream per configured Prowlarr per-indexer Torznab
-// URL, for the server (search proxying) or the feed writer (ask.go), so
+// URL, for the server (search proxying) or the feed writer (title harvesting), so
 // both query the exact tracker set the operator configured with the same client,
 // headers and retry discipline. It is called by New and NewFeedWriter from the
 // SAME UpstreamConfig those constructors read their enablement from, which is
@@ -126,14 +125,17 @@ func wireUpstreams(client *http.Client, log *slog.Logger, cfg UpstreamConfig) []
 	return ups
 }
 
-// Indexer answers searches with Prowlarr's results, filtered to what SeaDex
-// lists, and the periodic RSS requests from the two feeds the checks make. It
-// reads the store once, when it starts serving; after that each check hands
-// its feed over once it is saved. No request reads the store or SeaDex.
+// Indexer serves searches by proxying Prowlarr filtered to SeaDex's curation, and
+// periodic RSS checks from the two synthesized per-tracker feeds. Both come from
+// the snapshot the compare cycle builds, owned by cache, which takes it either
+// straight from a cycle in this process or from the persisted file on its own
+// reload clock. run starts that clock (New is pure assembly and loads nothing);
+// nothing on the request path loads, and the server never fetches SeaDex.
 type Indexer struct {
-	cache  *served
-	db     *bolttable.DB
-	memory *Memory
+	// cache owns the served snapshot's lifecycle and its locking (see
+	// snapshotCache). The serving path reaches it through three methods only, so
+	// no request names a lock primitive or a reload-only flag.
+	cache *snapshotCache
 	// log is set once in New and read per request without a lock, like enablement
 	// and keyUnusable below: none is ever written after construction.
 	log *slog.Logger
@@ -159,21 +161,23 @@ type Indexer struct {
 	keyUnusable bool
 }
 
-// New builds the feed's server and starts nothing: Serve reads the store. A nil
-// client serves the feeds without searches. The connections come from cfg's own
-// UpstreamConfig, so what is switched on and what is reached are one input.
+// New builds the Torznab feed server from cfg, log, and the HTTP client its
+// Prowlarr search proxy dials with. It is pure assembly and starts no work: the
+// snapshot is loaded by run, so all background work begins under the explicit
+// lifecycle method. A nil log falls back to slog.Default(); a nil client serves
+// the snapshot without proxying searches; a nil cfg panics. The upstreams are
+// wired HERE, from cfg's own UpstreamConfig, so the server's enablement gates and
+// its reachability can never describe different operator input.
 func New(cfg *Config, log *slog.Logger, client *http.Client) *Indexer {
 	if log == nil {
 		log = slog.Default()
 	}
 	ix := &Indexer{
 		log:              log,
-		db:               cfg.DB,
-		memory:           cfg.Memory,
 		enablement:       cfg.enablementOnly(),
 		verifyKey:        httpserver.NewStaticTokenVerifier(cfg.APIKey),
 		keyUnusable:      unusableFeedKey(cfg.APIKey),
-		cache:            &served{log: log, abPasskey: cfg.ABPasskey},
+		cache:            newSnapshotCache(cfg.SnapshotPath, cfg.ABPasskey, log),
 		upstreams:        wireUpstreams(client, log, cfg.UpstreamConfig),
 		noUpstreamWarned: newScopeLatches(),
 		searchReads:      searchReadBudget,

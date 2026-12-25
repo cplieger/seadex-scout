@@ -431,7 +431,7 @@ func TestParseTorznabRejectsSplitTextPastFieldCap(t *testing.T) {
 }
 
 // TestTorznabLimitErrorMessageNamesLimit pins the operator-facing message of a
-// decode-limit rejection (what fetchAndParse's retry logging + asker.failed
+// decode-limit rejection (what fetchAndParse's retry logging + the harvest WARN
 // render), so it must name the decode limit that fired.
 func TestTorznabLimitErrorMessageNamesLimit(t *testing.T) {
 	_, err := parseTorznab([]byte(`<?xml version="1.0"?><rss><channel>` +

@@ -378,6 +378,57 @@ func TestMemoDegradedPassRetainsExpiredEntries(t *testing.T) {
 	}
 }
 
+// TestMemoChangedTracksEveryWriteAndNothingElse pins the memo's dirty
+// contract, which scout.saveTick reads to decide whether a tick rewrites the
+// whole ~2.5 MB state.json: every write goes through put/remove and marks the
+// memo changed, a loaded memo starts clean (dirty is unexported, so it never
+// decodes), and a pass that only served live memo hits reports unchanged.
+// Nothing else asserts Changed() anywhere in the repo, so a put that forgot the
+// flag would silently drop a renewal - computed, not persisted, re-fetched from
+// a rate-limited upstream every pass - and PruneMemo's deletions with it.
+func TestMemoChangedTracksEveryWriteAndNothingElse(t *testing.T) {
+	live := MemoEntry{Titles: []string{"Frieren"}, Format: "TV", Year: 2023, Expiry: memoTestClock.Add(48 * time.Hour)}
+
+	var fresh Memo
+	if fresh.Changed() {
+		t.Error("a zero Memo reports Changed() = true, want false before any write")
+	}
+	fresh.put(11, &live)
+	if !fresh.Changed() {
+		t.Error("put on a nil-Entries memo reports Changed() = false, want true")
+	}
+	if got, ok := fresh.Entries[11]; !ok || len(got.Titles) != 1 || got.Titles[0] != "Frieren" {
+		t.Errorf("put on a nil-Entries memo stored %+v (present=%v), want the entry", got, ok)
+	}
+
+	loaded := Memo{Entries: map[int]MemoEntry{11: live}}
+	if loaded.Changed() {
+		t.Error("a loaded memo reports Changed() = true, want false (dirty is unexported and never decoded)")
+	}
+	loaded.remove(11)
+	if !loaded.Changed() {
+		t.Error("remove reports Changed() = false, want true")
+	}
+
+	fake := &countingAniList{}
+	m := expiryMatcher(fake, 0.5)
+	idx := mapping.NewIndex(mapping.Source{Records: []mapping.Record{{AniListID: 11}}})
+	served := m.Match(t.Context(), []seadex.Entry{{AniListID: 11}},
+		&library.Snapshot{}, idx, Memo{Entries: map[int]MemoEntry{11: live}})
+	if served.Memo.Changed() {
+		t.Error("a pass served entirely from live memo hits reports Changed() = true, want false")
+	}
+	if fake.calls != 0 {
+		t.Errorf("AniList calls = %d, want 0 (a live memo hit must not fetch)", fake.calls)
+	}
+
+	renewed := m.Match(t.Context(), []seadex.Entry{{AniListID: 11}},
+		&library.Snapshot{}, idx, Memo{Entries: map[int]MemoEntry{11: {NotFound: true, Expiry: memoTestClock.Add(-time.Hour)}}})
+	if !renewed.Memo.Changed() {
+		t.Error("a pass that renewed an expired entry reports Changed() = false, want true")
+	}
+}
+
 // TestMemoStaleTitleUsesExpiredPositiveEntry pins StaleTitle's deliberate
 // expiry-ignorance: the memo expiry governs re-fetch cadence only, so an
 // expired positive entry must still yield its title/year for the feed's

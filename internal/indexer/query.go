@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"net/url"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -16,7 +15,7 @@ import (
 
 const (
 	// maxItems caps a rendered feed as a safety bound. It evicts from the RENDERED
-	// view only: the stored feed is bounded by age alone, and Torznab paging
+	// view only: the persisted journal is bounded by age alone, and Torznab paging
 	// keeps every journaled item reachable across pages.
 	maxItems = 1000
 	// defaultCapsLimit is the default result count advertised in t=caps.
@@ -71,7 +70,7 @@ type curatedSignal struct {
 // can forge, and escaping is element-wise, so two distinct hash/key pairs cannot
 // collide whatever either component carries, where a bare-'|' join would be sound
 // only while both producers' alphabets held. The relation is derived in
-// memory on every load and never stored, so the encoding is free to change.
+// memory on every load and never persisted, so the encoding is free to change.
 func pairKey(hash, key string) string { return keyenc.Join(hash, key) }
 
 // curationMatch accumulates the agreement state across an item's identity
@@ -233,13 +232,15 @@ type torznabFault struct {
 	code    int
 }
 
-// notReadyFault is the answer while there is no feed: before the first full
-// check, and after an update or a restore until the next one is done.
-func notReadyFault() *torznabFault {
+// snapshotUnavailableFault is the one fault for "no snapshot to serve from", raised
+// both while the startup warm load is still running and after a load fault before
+// any successful install. Single-homed so the two conditions cannot drift into two
+// wire messages, which is why the detail names BOTH states.
+func snapshotUnavailableFault() *torznabFault {
 	return &torznabFault{
-		summary: "feed not ready",
+		summary: "feed snapshot unavailable",
 		code:    errCodeUnknown,
-		detail:  "The feed is not ready yet: seadex-scout has to finish a full check first.",
+		detail:  "feed snapshot unavailable: the persisted SeaDex feed has not finished loading, or failed to load; results unavailable until a snapshot loads",
 	}
 }
 
@@ -292,7 +293,7 @@ func (ix *Indexer) query(ctx context.Context, q url.Values, scope string) ([]ite
 	// request is one atomic read of whatever is current, and a wedged /config mount
 	// cannot strand a handler.
 	if enabled && ix.cache.unavailable() {
-		return nil, queryStats{answered: true}, notReadyFault()
+		return nil, queryStats{answered: true}, snapshotUnavailableFault()
 	}
 
 	var (
@@ -365,11 +366,7 @@ func (ix *Indexer) search(ctx context.Context, q url.Values, scope string, class
 		results, added = set.answerSpecial(q, scope, ix.enablement.ABPasskey, results)
 	}
 	c := replyCheck(ctx, ix.searchReads)
-	asked := q.Get("q")
-	if limit := pageLimit(q); limit > 0 && len(results) >= limit {
-		asked = "" // a full page stays full, or its client asks for no other
-	}
-	items := servedResults(c, results[:ix.servedCount(len(results))], class, asked)
+	items := servedResults(c, results[:ix.servedCount(len(results))], class)
 	stats := queryStats{
 		answered:        true,
 		upstreamFetched: fetched, upstream: len(raw), curated: curated,
@@ -485,7 +482,7 @@ func applyPaging(log *slog.Logger, items []item, q url.Values) []item {
 // an empty per-tracker URL is that tracker's documented off switch, and the /ab
 // feed embeds the operator's passkey, so an off tracker's response must be the same
 // shape as a tracker with no data. The returned slice is safe to use after the read
-// returns - a new feed comes in fresh backing arrays and never mutates the old ones -
+// returns - reload installs fresh backing arrays and never mutates the old ones -
 // but callers must only read it.
 func (ix *Indexer) feedFor(scope string, class requester) []item {
 	// The enablement gate is the SERVER's, not the cache's: whether a tracker's feed
@@ -497,7 +494,7 @@ func (ix *Indexer) feedFor(scope string, class requester) []item {
 	feed := ix.cache.feed(scope)
 	// The serve boundary speaks the WIRE vocabulary only: strip the journal
 	// bookkeeping by projecting each record onto its embedded item, so the render
-	// path cannot depend on them.
+	// path cannot depend on persisted-only fields.
 	items := make([]item, 0, len(feed))
 	for i := range feed {
 		original, twin := class.twinsFor(feed[i].SonarrTitle != "", feed[i].NonFilm)
@@ -548,8 +545,8 @@ func (ix *Indexer) fetchRaw(ctx context.Context, q url.Values, scope string) (it
 				"upstream", u.name, "scope", scope)
 			return nil, 0, 0, ""
 		}
-		// The credentials class is ERROR here for the same reason as in
-		// asker.failed: it cannot clear without the operator, and this is the site whose
+		// The credentials class is ERROR here for the same reason as on the harvest
+		// path: it cannot clear without the operator, and this is the site whose
 		// consequence escalates - every rejected search answers a Torznab <error>,
 		// which counts toward the arr disabling this indexer, RSS included.
 		if reason == failureCredentials {
@@ -576,7 +573,7 @@ func (ix *Indexer) fetchRaw(ctx context.Context, q url.Values, scope string) (it
 // https://github.com/Prowlarr/Prowlarr/blob/26a605e41f6156b959bc8f3ae5db4bec252106c5/src/NzbDrone.Common/Http/Dispatchers/ManagedHttpDispatcher.cs#L64-L73),
 // and their indexer searches set none; 10 s are left for rendering and the
 // Prowlarr hop. minBroadTime is the least time left a second query is sent
-// with, since Prowlarr spaces Nyaa queries 2 s apart (askGap).
+// with, since Prowlarr spaces Nyaa queries 2 s apart (harvestQueryInterval).
 const (
 	searchReplyBudget = 90 * time.Second
 	minBroadTime      = 5 * time.Second
@@ -707,64 +704,21 @@ type searchResult struct {
 // title (searchResultTitle), its tracker title read here, once the page
 // trim, the special answer and the item cap have kept it, and left out where
 // that title would carry a season-0 placement its identity does not
-// authorize; each twin as rendered. Of one release's lines only those that say
-// something new stay, where asked names the title asked for (withoutEchoes).
-// renderFeed's byte guard can still drop an
+// authorize; each twin as rendered. renderFeed's byte guard can still drop an
 // item read here.
-func servedResults(c *titleCheck, results []searchResult, class requester, asked string) []item {
-	kept := make([]searchResult, 0, len(results))
+func servedResults(c *titleCheck, results []searchResult, class requester) []item {
+	items := make([]item, 0, len(results))
 	for i := range results {
-		r := results[i]
-		if r.original {
+		it := results[i].item
+		if results[i].original {
 			var ok bool
-			if r.Title, ok = c.searchResultTitle(r.Title, &r, class); !ok {
+			if it.Title, ok = c.searchResultTitle(it.Title, &results[i], class); !ok {
 				continue
 			}
 		}
-		kept = append(kept, r)
-	}
-	if asked != "" {
-		kept = withoutEchoes(c, kept, asked)
-	}
-	items := make([]item, len(kept))
-	for i := range kept {
-		items[i] = kept[i].item
+		items = append(items, it)
 	}
 	return items
-}
-
-// withoutEchoes drops the lines that repeat a release. AnimeBytes, through
-// Prowlarr, lists each release once under every title of its series. The same
-// title twice says nothing new, and beside a line under the very title asked
-// for, which the asking Sonarr knows, neither do the others.
-func withoutEchoes(c *titleCheck, results []searchResult, asked string) []searchResult {
-	type line struct{ identity, title string }
-	seen, originals := map[line]bool{}, map[string]int{}
-	out := make([]searchResult, 0, len(results))
-	for i := range results {
-		r := &results[i]
-		if at := (line{r.identity, r.Title}); r.identity != "" {
-			if seen[at] {
-				continue
-			}
-			seen[at] = true
-		}
-		if r.original {
-			originals[r.identity]++
-		}
-		out = append(out, *r)
-	}
-	named := map[string]string{} // by identity, its title that is the asked one
-	for i := range out {
-		r := &out[i]
-		if _, done := named[r.identity]; r.identity != "" && r.original && !done && originals[r.identity] > 1 && c.names(r.Title, asked) {
-			named[r.identity] = r.Title
-		}
-	}
-	return slices.DeleteFunc(out, func(r searchResult) bool {
-		title, there := named[r.identity]
-		return there && r.original && r.Title != title
-	})
 }
 
 // mark keeps a copy of the raw result r when the curation holds it

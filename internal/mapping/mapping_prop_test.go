@@ -43,12 +43,12 @@ func TestDeduplicateRecordsIndexOracle(t *testing.T) {
 
 		out := deduplicateRecords(records)
 
-		if got, want := len(NewIndex(Source{Records: out}).byAniList), len(out); got != want {
+		if got, want := NewIndex(Source{Records: out}).Len(), len(out); got != want {
 			t.Fatalf("deduplicated set indexes to %d entries, want bijective %d", got, want)
 		}
 		outIdx := NewIndex(Source{Records: out})
-		if len(rawIdx.byAniList) != len(outIdx.byAniList) {
-			t.Fatalf("index size diverged: raw %d, deduplicated %d", len(rawIdx.byAniList), len(outIdx.byAniList))
+		if rawIdx.Len() != outIdx.Len() {
+			t.Fatalf("index size diverged: raw %d, deduplicated %d", rawIdx.Len(), outIdx.Len())
 		}
 		seen := make(map[int]struct{}, len(out))
 		for _, r := range out {

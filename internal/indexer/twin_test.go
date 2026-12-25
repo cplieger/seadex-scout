@@ -311,17 +311,13 @@ func TestTwinVote(t *testing.T) {
 }
 
 // TestTwinTokenSpellsTheRunAsTheReportDoes pins one spelling for a run across
-// the feed token and the report's Scope cell (align.PairLabel).
+// the feed token and the report's Scope cell (align.EpisodeLabel).
 func TestTwinTokenSpellsTheRunAsTheReportDoes(t *testing.T) {
 	for _, season := range []int{0, 3, 12} {
 		for _, run := range [][]int{{1}, {4}, {9, 10}, {4, 5, 6}, {21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32}, {999}} {
 			w := wanted{kind: wantEpisodes, season: season, first: run[0], last: run[len(run)-1]}
-			pairs := make([]align.Pair, len(run))
-			for i, ep := range run {
-				pairs[i] = align.Pair{Season: season, Episode: ep}
-			}
-			if got, want := renderToken(w), align.PairLabel(pairs); got != want {
-				t.Errorf("renderToken(%+v) = %q, want align.PairLabel(%v) = %q", w, got, pairs, want)
+			if got, want := renderToken(w), align.EpisodeLabel(season, run); got != want {
+				t.Errorf("renderToken(%+v) = %q, want align.EpisodeLabel(%d, %v) = %q", w, got, season, run, want)
 			}
 		}
 	}

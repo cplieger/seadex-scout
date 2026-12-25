@@ -1,6 +1,8 @@
 package indexer
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/cplieger/seadex-scout/internal/seadex"
@@ -149,5 +151,114 @@ func TestSpecialRSSTitleNeedsTheHoldersAgreement(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestSpecialHarvestedTitlePlacesOnlyTheAgreedRun: over a release a specials
+// entry holds, a harvested tracker title replaces the item's own only when it
+// places nothing or exactly the holders' agreed run: a whole-specials title
+// over a census of one episode is corrected to that run, and any other
+// placement (the whole S00 over a pack, a tracker's own episode number,
+// holders on two runs) leaves the item's title as it was.
+func TestSpecialHarvestedTitlePlacesOnlyTheAgreedRun(t *testing.T) {
+	const own = "Show S00E05 1080p [G]"
+	single := filesTorrent("Show OVA - 01.mkv")
+	pack := filesTorrent("Show OVA - 01.mkv", "Show OVA - 02.mkv")
+	tests := map[string]struct {
+		raw, want string
+		tor       seadex.Torrent
+		holders   []EntryInfo
+	}{
+		"a whole-specials title corrected to the run": {raw: "Show S00 [1080p]", tor: single, holders: []EntryInfo{offeredSpecial(true, 1, 5)}, want: "Show S00E05 [1080p]"},
+		"a title on the run":                          {raw: "Show S00E05 [1080p]", tor: single, holders: []EntryInfo{offeredSpecial(true, 1, 5)}, want: "Show S00E05 [1080p]"},
+		"a title placing nothing":                     {raw: "[Grp] Show [1080p]", tor: single, holders: []EntryInfo{offeredSpecial(true, 1, 5)}, want: "[Grp] Show [1080p]"},
+		"the tracker's own episode number":            {raw: "Show S00E01 [1080p]", tor: single, holders: []EntryInfo{offeredSpecial(true, 1, 5)}, want: own},
+		"the whole S00 over a pack":                   {raw: "Show S00 [1080p]", tor: pack, holders: []EntryInfo{offeredSpecial(true, 2, 7, 8)}, want: own},
+		"no run":                                      {raw: "Show S00 [1080p]", tor: single, holders: []EntryInfo{offeredSpecial(true, 1)}, want: own},
+		"a file's own S00 episode is not the run":     {raw: "Show S00 [1080p]", tor: filesTorrent("Show S00E01.mkv"), holders: []EntryInfo{offeredSpecial(true, 1, 5)}, want: "Show S00E05 [1080p]"},
+		"holders on two runs":                         {raw: "Show S00 [1080p]", tor: single, holders: []EntryInfo{offeredSpecial(true, 1, 5), offeredSpecial(true, 1, 6)}, want: own},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			cur, info := specialHolders(tc.tor, tc.holders...)
+			if got := servedOver(t, cur, info, own, tc.raw); got != tc.want {
+				t.Errorf("served title over %q = %q, want %q", tc.raw, got, tc.want)
+			}
+		})
+	}
+	// Two payloads edit nothing, but the title is still read, even over files
+	// with no episode evidence: one placing nothing is served, a whole S00 is
+	// not corrected and not served.
+	for raw, want := range map[string]string{"[Grp] Show [1080p]": "[Grp] Show [1080p]", "Show S00 [1080p]": own} {
+		for _, files := range []seadex.Torrent{single, filesTorrent("Show OVA.mkv")} {
+			if got := servedOver(t, twoPayloads(files), func(int) EntryInfo { return offeredSpecial(true, 1, 5) }, own, raw); got != want {
+				t.Errorf("two payloads of %q: served title over %q = %q, want %q", files.Files[0].Name, raw, got, want)
+			}
+		}
+	}
+}
+
+// twoPayloads is t held by two specials under two info hashes, keyed "k".
+func twoPayloads(t seadex.Torrent) map[string][]curatedRef {
+	a, b := t, t
+	a.InfoHash, b.InfoHash = strings.Repeat("a", 40), strings.Repeat("b", 40)
+	return map[string][]curatedRef{"k": {
+		{entry: &seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{a}}, torrent: &a},
+		{entry: &seadex.Entry{AniListID: 2, Torrents: []seadex.Torrent{b}}, torrent: &b},
+	}}
+}
+
+// servedOver is the title an item keyed "k", titled own, serves once
+// applyTitles judges the harvested raw over cur.
+func servedOver(t *testing.T, cur map[string][]curatedRef, info EntryInfoFunc, own, raw string) string {
+	t.Helper()
+	items := []journalItem{{Key: "k", Title: own, TitlePolicy: titlePolicyVersion}}
+	applyTitles(items, map[string]string{"k": raw}, titleAudit{census: censusOver(cur, info), check: testCheck(t)})
+	return items[0].Title
+}
+
+// TestHarvestedSpecialsTitleOutsideSpecialsIsWithheld: over a release held
+// by one series with no resolved season, no season-0 decision agrees on a
+// run, so a whole-specials title over one file is neither served nor
+// corrected, whatever the file's own number: the item keeps its own title.
+func TestHarvestedSpecialsTitleOutsideSpecialsIsWithheld(t *testing.T) {
+	unresolved := EntryInfo{Title: "Show", Kind: KindSeries, TvdbID: routedTvdbID}
+	for name, file := range map[string]string{
+		"the file's own S00 episode": "Show S00E05 (1080p) [G].mkv",
+		"the file's own S00 range":   "Show S00E05-E06 (1080p) [G].mkv",
+		"an absolute number":         "Show - 05 (1080p) [G].mkv",
+	} {
+		t.Run(name, func(t *testing.T) {
+			cur, info := specialHolders(filesTorrent(file), unresolved)
+			if got := servedOver(t, cur, info, "Show 1080p [G]", "Show S00 [1080p]"); got != "Show 1080p [G]" {
+				t.Errorf("served title over %q = %q, want the item's own title", "Show S00 [1080p]", got)
+			}
+		})
+	}
+}
+
+// TestHarvestedWholeSpecialsOnOneLineIsWithheld: one Sonarr line reading a
+// harvested title as the whole S00 withholds it over one episode. v5 reads
+// "Season 00 Part 2" as season 0 and v4 as S01E02, so no edit is made; the
+// item keeps its own title, and the title is reported as a whole season
+// over one episode, uncorrected.
+func TestHarvestedWholeSpecialsOnOneLineIsWithheld(t *testing.T) {
+	const own, raw = "Show 1080p [G]", "Show Season 00 Part 2"
+	check := testCheck(t)
+	r := check.read(raw)
+	if v4, v5 := &r.lines[0], &r.lines[1]; r.outcome != titleOK || v4.kind == placeSeason || !v5.read || v5.kind != placeSeason || v5.season != 0 {
+		t.Fatalf("%q reads %+v, want the whole S00 on v5 only", raw, r)
+	}
+	type report struct {
+		key                             string
+		titlePack, filesPack, corrected bool
+	}
+	var reports []report
+	cur, info := specialHolders(filesTorrent("Show - S01E05 (1080p) [G].mkv"), EntryInfo{Title: "Show", Kind: KindSeries, TvdbID: routedTvdbID})
+	audit := titleAudit{census: censusOver(cur, info), check: check, report: func(k string, tp, fp, c bool) { reports = append(reports, report{k, tp, fp, c}) }}
+	items := []journalItem{{Key: "k", Title: own, TitlePolicy: titlePolicyVersion}}
+	applyTitles(items, map[string]string{"k": raw}, audit)
+	if want := []report{{"k", true, false, false}}; items[0].Title != own || !slices.Equal(reports, want) {
+		t.Errorf("served %q with reports %+v, want %q kept with reports %+v", items[0].Title, reports, own, want)
 	}
 }

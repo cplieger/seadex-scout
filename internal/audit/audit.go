@@ -28,8 +28,8 @@ type Verdict string
 const (
 	// VerdictBest means the on-disk release matches a SeaDex isBest release.
 	VerdictBest Verdict = "have_best"
-	// VerdictAlt means the on-disk release matches a listed non-best (alt) release.
-	VerdictAlt Verdict = "have_alt"
+	// verdictAlt means the on-disk release matches a listed non-best (alt) release.
+	verdictAlt Verdict = "have_alt"
 	// VerdictOlderRevision means the on-disk release is a SeaDex best group, but
 	// only at an older revision than SeaDex lists for it (v1 against v2, an
 	// original against a REPACK): the same group's newer release is listed.
@@ -38,29 +38,29 @@ const (
 	VerdictUnlisted Verdict = "have_unlisted"
 	// VerdictNoFile means the item (or the mapped season) has no file on disk.
 	VerdictNoFile Verdict = "no_file"
-	// verdictUnverified means the item has files on disk but the comparison is
+	// VerdictUnverified means the item has files on disk but the comparison is
 	// unverifiable: the release-group evidence on exactly one side is unknown
 	// (an untagged release, NOGRP), or the library walk could not read this
 	// item's file data at all, so neither alignment nor a divergence can
 	// honestly be claimed.
-	verdictUnverified Verdict = "unverified"
-	// VerdictUnattributed means the item has files on disk but the app does not
+	VerdictUnverified Verdict = "unverified"
+	// verdictUnattributed means the item has files on disk but the app does not
 	// compare this entry: it is an OFFERED unit, a film or special filed in
 	// Sonarr's season-0 bucket that the map does not place on episodes the item
 	// lists. The bucket's groups are reported for what it holds; the feed still
 	// serves the entry.
-	VerdictUnattributed Verdict = "unattributed"
+	verdictUnattributed Verdict = "unattributed"
 	// VerdictNotOnSeaDex means the item is in the library and recognized as anime
 	// (present in the mapping) but SeaDex lists no entry for it.
 	VerdictNotOnSeaDex Verdict = "not_on_seadex"
-	// VerdictWithheld means the app does not compare this entry because it does
+	// verdictWithheld means the app does not compare this entry because it does
 	// not trust where the entry sits in the item; the row's reason says why.
-	VerdictWithheld Verdict = "withheld"
+	verdictWithheld Verdict = "withheld"
 )
 
 // verdictOrder is the report's most-actionable-first ordering. not_on_seadex is
 // last: it is informational (no SeaDex recommendation exists to act on).
-var verdictOrder = []Verdict{VerdictUnlisted, VerdictAlt, VerdictOlderRevision, verdictUnverified, VerdictUnattributed, VerdictWithheld, VerdictNoFile, VerdictBest, VerdictNotOnSeaDex}
+var verdictOrder = []Verdict{VerdictUnlisted, verdictAlt, VerdictOlderRevision, VerdictUnverified, verdictUnattributed, verdictWithheld, VerdictNoFile, VerdictBest, VerdictNotOnSeaDex}
 
 // Qualifier annotates a row's verdict with the daemon's finding vocabulary for
 // the same (item, entry). It annotates; it never forks the verdict enum.
@@ -78,8 +78,7 @@ const (
 	QualifierIncomplete Qualifier = "incomplete"
 )
 
-// Release is one release the row's entry lists.
-type Release struct {
+type rowRelease struct {
 	Tracker string `json:"tracker"`
 	Group   string `json:"group,omitempty"`
 	// URL is empty when the upstream link fails usable-link validation.
@@ -107,33 +106,27 @@ type Release struct {
 	UnknownTracker bool `json:"unknown_tracker,omitempty"`
 }
 
-// Row is one library item, or one season or special of it, against one entry.
-type Row struct {
-	Title string `json:"title"`
-	// ArrID is the item's number in its Sonarr or Radarr.
-	ArrID     int     `json:"-"`
+type reportRow struct {
+	Title     string  `json:"title"`
 	Arr       string  `json:"arr"`
 	ArrURL    string  `json:"arr_url,omitempty"`
 	SeaDexURL string  `json:"seadex_url"`
 	Verdict   Verdict `json:"verdict"`
 	// Qualifier is the daemon-vocabulary annotation for the row
 	// (mixed/theoretical/incomplete), empty when none applies.
-	Qualifier     Qualifier `json:"qualifier,omitempty"`
-	MatchSource   string    `json:"match_source"`
-	CurrentGroups []string  `json:"current_groups,omitempty"`
-	Releases      []Release `json:"releases,omitempty"`
-	// Order is set on a row of a series Sonarr numbers in another order.
+	Qualifier     Qualifier    `json:"qualifier,omitempty"`
+	MatchSource   string       `json:"match_source"`
+	CurrentGroups []string     `json:"current_groups,omitempty"`
+	Releases      []rowRelease `json:"releases,omitempty"`
+	// Order is set only on a row withheld for the series' episode order.
 	Order library.Order `json:"order,omitzero"`
 	// SeriesAniListIDs is set only on a row withheld for AniList: the ids
 	// Sonarr links the series to.
 	SeriesAniListIDs []int `json:"series_anilist_ids,omitempty"`
 	// Episodes and MissingEpisodes are set only on an "episodes" row: the
-	// episodes the entry is, such as "S00E09-E10", and those with no file.
-	Episodes        string `json:"episodes,omitempty"`
-	MissingEpisodes string `json:"missing_episodes,omitempty"`
-	// Unplaced is why an entry could not be placed on a series Sonarr numbers
-	// in another order (align.PlaceCause).
-	Unplaced string `json:"unplaced,omitempty"`
+	// episodes of Season, 0 or positive, the entry is, and those with no file.
+	Episodes        []int `json:"episodes,omitempty"`
+	MissingEpisodes []int `json:"missing_episodes,omitempty"`
 	// CurrentRevision and BestRevision are set only on a have_older_revision
 	// row: the newest revision held of the superseded best groups and the
 	// newest revision SeaDex lists for them.
@@ -141,6 +134,8 @@ type Row struct {
 	BestRevision    release.Revision `json:"best_revision,omitzero"`
 	AniListID       int              `json:"al_id"`
 	Season          int              `json:"season,omitempty"`
+	// Withheld is set only on a withheld row: why it was not compared.
+	Withheld align.WithholdReason `json:"reason,omitempty"`
 	// Scope is the comparison scope resolved for the row: the shared decision's
 	// kind on a matched row (align.Decide), align.ItemKind on an uncovered one.
 	// align.ScopeWholeSeries, the zero value, encodes and renders as "series".
@@ -165,10 +160,10 @@ type Row struct {
 	HiddenAnimeBytesBest int `json:"hidden_animebytes_best,omitempty"`
 }
 
-// IncompleteEntry is one SeaDex entry whose AniList lookup failed transiently
+// incompleteEntry is one SeaDex entry whose AniList lookup failed transiently
 // this run, so its library mapping is unconfirmed: left unmapped, or resolved
 // from an expired memo entry. It renders in the incomplete-mapping section.
-type IncompleteEntry struct {
+type incompleteEntry struct {
 	SeaDexURL string `json:"seadex_url"`
 	AniListID int    `json:"al_id"`
 }
@@ -193,11 +188,11 @@ type itemCounts struct {
 type Report struct {
 	GeneratedAt time.Time      `json:"generated_at"`
 	Totals      map[string]int `json:"totals"`
-	Rows        []Row          `json:"rows"`
+	Rows        []reportRow    `json:"rows"`
 	// Incomplete lists the SeaDex entries whose library mapping could not be
 	// resolved this run (a transient AniList failure), sorted by AniList id.
 	// Empty on a fully resolved run, and omitted from the JSON.
-	Incomplete []IncompleteEntry `json:"incomplete_mappings,omitempty"`
+	Incomplete []incompleteEntry `json:"incomplete_mappings,omitempty"`
 	Items      itemCounts        `json:"items"`
 }
 
@@ -234,7 +229,7 @@ func New(cfg Config) *Auditor {
 // section is empty. incompleteIDs carries the AniList ids whose needed lookup
 // failed transiently this run.
 func (a *Auditor) Audit(matches []match.Match, snap *library.Snapshot, idx *mapping.Index, incompleteIDs map[int]struct{}) Report {
-	rows := make([]Row, 0, len(matches))
+	rows := make([]reportRow, 0, len(matches))
 	covered := make(map[string]struct{})
 	matched := make(map[string]itemStanding)
 	for i := range matches {
@@ -278,11 +273,11 @@ func (s itemStanding) with(v Verdict) itemStanding {
 	switch v {
 	case VerdictBest:
 		s.best = true
-	case VerdictAlt:
+	case verdictAlt:
 		s.alt = true
-	case VerdictOlderRevision, VerdictUnlisted, verdictUnverified:
+	case VerdictOlderRevision, VerdictUnlisted, VerdictUnverified:
 		s.belowAlt = true
-	case VerdictNoFile, VerdictUnattributed, VerdictWithheld, VerdictNotOnSeaDex:
+	case VerdictNoFile, verdictUnattributed, verdictWithheld, VerdictNotOnSeaDex:
 	}
 	return s
 }
@@ -312,21 +307,21 @@ func itemTotals(matched map[string]itemStanding, uncoveredKeys []string) itemCou
 
 // incompleteEntries renders the transiently-unresolved AniList ids as the
 // report's incomplete-mapping section, sorted by id. Nil on a resolved run.
-func incompleteEntries(ids map[int]struct{}) []IncompleteEntry {
+func incompleteEntries(ids map[int]struct{}) []incompleteEntry {
 	if len(ids) == 0 {
 		return nil
 	}
-	out := make([]IncompleteEntry, 0, len(ids))
+	out := make([]incompleteEntry, 0, len(ids))
 	for id := range ids {
-		out = append(out, IncompleteEntry{AniListID: id, SeaDexURL: seadex.EntryURL(id)})
+		out = append(out, incompleteEntry{AniListID: id, SeaDexURL: seadex.EntryURL(id)})
 	}
-	slices.SortFunc(out, func(x, y IncompleteEntry) int { return cmp.Compare(x.AniListID, y.AniListID) })
+	slices.SortFunc(out, func(x, y incompleteEntry) int { return cmp.Compare(x.AniListID, y.AniListID) })
 	return out
 }
 
 // uncoveredRows lists library items that are recognized anime (present in the
 // mapping) but were not covered by any SeaDex match, plus each row's item key.
-func uncoveredRows(snap *library.Snapshot, idx *mapping.Index, covered map[string]struct{}, excludeSpecials bool) (rows []Row, keys []string) {
+func uncoveredRows(snap *library.Snapshot, idx *mapping.Index, covered map[string]struct{}, excludeSpecials bool) (rows []reportRow, keys []string) {
 	if snap == nil {
 		return nil, nil
 	}
@@ -340,9 +335,8 @@ func uncoveredRows(snap *library.Snapshot, idx *mapping.Index, covered map[strin
 			continue
 		}
 		// An uncovered item has no SeaDex-associated record to supply a scope.
-		rows = append(rows, Row{
+		rows = append(rows, reportRow{
 			Title:         it.Title,
-			ArrID:         it.ArrID,
 			Arr:           it.Arr,
 			ArrURL:        it.ArrURL,
 			Verdict:       VerdictNotOnSeaDex,
@@ -357,14 +351,13 @@ func uncoveredRows(snap *library.Snapshot, idx *mapping.Index, covered map[strin
 
 // assess builds one row: classify the entry's releases, resolve the shared
 // comparison decision (align.Decide), and render it as verdict and qualifier.
-func (a *Auditor) assess(m *match.Match) Row {
+func (a *Auditor) assess(m *match.Match) reportRow {
 	releases := a.classifyReleases(&m.Entry)
 	best, alt := a.listedSets(&m.Entry)
 
-	row := Row{
+	row := reportRow{
 		Releases:    releases,
 		Title:       m.Item.Title,
-		ArrID:       m.Item.ArrID,
 		Arr:         m.Arr,
 		ArrURL:      m.Item.ArrURL,
 		SeaDexURL:   seadex.EntryURL(m.Entry.AniListID),
@@ -385,17 +378,16 @@ func (a *Auditor) assess(m *match.Match) Row {
 	d := align.Decide(m.Item, m.AlignEntry(), &listing)
 	row.Scope = d.Kind
 	row.Season = d.Season
-	row.Episodes, row.MissingEpisodes = align.PairLabel(d.Pairs), align.PairLabel(d.MissingPairs)
-	row.Unplaced = d.Unplaced()
-	if m.Item.Order != nil {
-		row.Order = *m.Item.Order
-	}
+	row.Episodes, row.MissingEpisodes = d.Episodes, d.MissingEpisodes
 	row.GroupsUnknown = !m.Item.Comparable()
 	// align.Decision.Groups is caller-owned, so the row can take it without cloning.
 	row.CurrentGroups, row.Approx = d.Groups, d.Approx
 	row.Verdict = verdictFor(&d, row.GroupsUnknown)
 	row.Qualifier = rowQualifier(&m.Entry, &d, announceable(releases))
+	row.Withheld = d.Withheld
 	switch d.Withheld {
+	case align.WithheldOrder:
+		row.Order = *m.Item.Order
 	case align.WithheldAniList:
 		row.SeriesAniListIDs = slices.Clone(m.Item.AniListIDs)
 	case align.WithheldNone:
@@ -417,22 +409,22 @@ func (a *Auditor) assess(m *match.Match) Row {
 // stays unverified.
 func verdictFor(d *align.Decision, groupsUnknown bool) Verdict {
 	if d.Outcome == align.OutcomeWithheld {
-		return VerdictWithheld
+		return verdictWithheld
 	}
 	switch d.Standing {
 	case align.StandingNoFile:
 		return VerdictNoFile
 	case align.StandingUnverified:
 		if d.Kind == align.ScopeOffered && !groupsUnknown {
-			return VerdictUnattributed
+			return verdictUnattributed
 		}
-		return verdictUnverified
+		return VerdictUnverified
 	case align.StandingBest:
 		return VerdictBest
 	case align.StandingBestSuperseded:
 		return VerdictOlderRevision
 	case align.StandingAlt:
-		return VerdictAlt
+		return verdictAlt
 	case align.StandingUnlisted:
 		return VerdictUnlisted
 	default:
@@ -470,13 +462,13 @@ func rowQualifier(entry *seadex.Entry, d *align.Decision, announceable bool) Qua
 	}
 }
 
-// classifyReleases turns every SeaDex torrent into a Release (group,
+// classifyReleases turns every SeaDex torrent into a rowRelease (group,
 // tracker, usable URL, best flag, curation warnings). DEFINITIVELY AnimeBytes
 // torrents are dropped when the operator has AnimeBytes off. A public-labeled
 // release whose URL evidence is malformed or ambiguous is NOT dropped: it stays
 // listed with Unobtainable set, so a release that drove no verdict is explained.
-func (a *Auditor) classifyReleases(entry *seadex.Entry) []Release {
-	out := make([]Release, 0, len(entry.Torrents))
+func (a *Auditor) classifyReleases(entry *seadex.Entry) []rowRelease {
+	out := make([]rowRelease, 0, len(entry.Torrents))
 	for i := range entry.Torrents {
 		t := &entry.Torrents[i]
 		// Hide only a DEFINITIVELY AB torrent when the toggle is off; ambiguous
@@ -484,12 +476,12 @@ func (a *Auditor) classifyReleases(entry *seadex.Entry) []Release {
 		if a.hiddenByABToggle(t) {
 			continue
 		}
-		rel := classify.Listing(t)
+		rel := classify.Torrent(entry, t)
 		// One evaluation of the publisher: URL, URLError and UnknownTracker are three
 		// readings of the same decision, so "a refusal means no link" is structural.
 		// The refusal REASON comes from the publisher rather than being re-derived.
 		published, refusal := classify.PublishRefusal(t)
-		out = append(out, Release{
+		out = append(out, rowRelease{
 			Tracker:        rel.Tracker,
 			Group:          rel.Group,
 			URL:            published,
@@ -520,7 +512,7 @@ func (a *Auditor) listedSets(entry *seadex.Entry) (best, alt []string) {
 	bestSeen, altSeen := map[string]struct{}{}, map[string]struct{}{}
 	for i := range entry.Torrents {
 		t := &entry.Torrents[i]
-		g := release.NormalizeGroup(classify.Listing(t).Group)
+		g := release.NormalizeGroup(classify.Torrent(entry, t).Group)
 		switch {
 		case !t.IsBest:
 			addUnique(altSeen, &alt, g)
@@ -533,8 +525,8 @@ func (a *Auditor) listedSets(entry *seadex.Entry) (best, alt []string) {
 
 // announceable reports whether any listed best could be announced: kept by
 // the tag policy and obtainable.
-func announceable(releases []Release) bool {
-	return slices.ContainsFunc(releases, func(r Release) bool { return r.Best && !r.Filtered && !r.Unobtainable })
+func announceable(releases []rowRelease) bool {
+	return slices.ContainsFunc(releases, func(r rowRelease) bool { return r.Best && !r.Filtered && !r.Unobtainable })
 }
 
 // addUnique appends g to out if not already seen.
@@ -548,12 +540,12 @@ func addUnique(seen map[string]struct{}, out *[]string, g string) {
 
 // sortRows orders rows by verdict actionability, then title, then season and
 // AniList id for same-title rows.
-func sortRows(rows []Row) {
+func sortRows(rows []reportRow) {
 	rank := make(map[Verdict]int, len(verdictOrder))
 	for i, v := range verdictOrder {
 		rank[v] = i
 	}
-	slices.SortStableFunc(rows, func(a, b Row) int {
+	slices.SortStableFunc(rows, func(a, b reportRow) int {
 		if c := cmp.Compare(rank[a.Verdict], rank[b.Verdict]); c != 0 {
 			return c
 		}

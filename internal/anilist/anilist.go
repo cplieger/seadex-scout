@@ -1,5 +1,5 @@
 // Package anilist is a minimal AniList GraphQL client used only as a fallback
-// when the mapping and the user's corrections miss an AniList ID. It fetches an
+// when the mapping plus operator overrides miss an AniList ID. It fetches an
 // entry's titles, format, and year so the match package can attempt a
 // conservative title-plus-year match against the library.
 //
@@ -121,7 +121,7 @@ func transientEnvelopeError(raw []byte) error {
 // that normalizes to a usable match key. It is PERMANENT - the same record fails
 // identically on every future cycle - so callers memoize it negatively instead of
 // re-fetching forever and escalating a healthy upstream to a standing ERROR. The
-// remedy is a correction that names the ids.
+// operator's real remedy is an overrides.json entry supplying the arr id directly.
 var ErrRecordUnusable = errors.New("anilist: record unusable for matching")
 
 // query fetches the fields needed for a title fallback match, plus the id so
@@ -184,6 +184,14 @@ type BatchResult struct {
 	Verdicts map[int]Verdict
 }
 
+// Stats is a snapshot of client activity for cycle observability logs. Calls counts
+// outbound HTTP attempts (retries included), so it exceeds the number of logical
+// fetches during a 429 episode; RateLimitWaits counts 429s plus proactive backoffs.
+type Stats struct {
+	Calls          int64
+	RateLimitWaits int64
+}
+
 // --- client, requests, and rate-limit policy ---
 
 // Client queries AniList with an adaptive throttle.
@@ -237,6 +245,12 @@ func NewClient(httpClient *http.Client, url string, opts ...Option) *Client {
 		throttle: &throttle{interval: time.Minute / time.Duration(c.rate)},
 		url:      url,
 	}
+}
+
+// Stats returns a snapshot of the cumulative HTTP-attempt and rate-limit-wait
+// counts.
+func (c *Client) Stats() Stats {
+	return Stats{Calls: c.calls.Load(), RateLimitWaits: c.rlWaits.Load()}
 }
 
 // request marshals the GraphQL payload and performs one retried POST, returning the

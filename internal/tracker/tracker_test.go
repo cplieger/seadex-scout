@@ -388,6 +388,33 @@ func TestLookup(t *testing.T) {
 	}
 }
 
+// TestCanonicalName pins the label ladder both human-facing renderers share
+// (the daemon's alert attributes and the season report's links cell): host
+// evidence outranks the untrusted SeaDex label, the label answers a host-less
+// or unrecognized-host link, an unclaimed host names itself, and only a link
+// with nothing nameable at all yields "".
+func TestCanonicalName(t *testing.T) {
+	cases := map[string]struct {
+		label, rawURL, want string
+	}{
+		"host evidence wins over a blank label":  {"", "https://nyaa.si/view/1", NameNyaa},
+		"host evidence wins over a wrong label":  {"AB", "https://nyaa.si/view/1", NameNyaa},
+		"host evidence wins over an alias label": {"nyaa.si mirror", "https://animebytes.tv/t/1", NameAnimeBytes},
+		"alias label answers a relative URL":     {"ab", "/torrents.php?id=1&torrentid=2", NameAnimeBytes},
+		"odd-cased label answers a bare path":    {"  nYaA ", "/view/1", NameNyaa},
+		"unclaimed host names itself":            {"  ", "https://example.org/t", "example.org"},
+		"unknown label with no host is nameless": {"SomeTracker", "", ""},
+		"no evidence at all is nameless":         {"", "http://", ""},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			if got := CanonicalName(tc.label, tc.rawURL); got != tc.want {
+				t.Errorf("CanonicalName(%q, %q) = %q, want %q", tc.label, tc.rawURL, got, tc.want)
+			}
+		})
+	}
+}
+
 // TestCanonicalSourceURL pins the one normalization two consumers share: a
 // scheme-free tracker page URL parses as its https spelling, and every other
 // vouched form is handed on exactly as the classification read it. The

@@ -207,8 +207,8 @@ func TestUpstreamSearchRetriesMalformedResponse(t *testing.T) {
 
 // TestFetchAndParseClassifiesTorznabErrorDoc pins the failure classification at the
 // parse boundary: a syntactically valid Torznab <error> document is a deliberate
-// upstream answer, never a malformed body (after it, asker.ask
-// asks that tracker nothing more), and its code decides it - a deterministic
+// upstream answer, never a malformed body (after the search fails, the harvest
+// latches the failed scope), and its code decides it - a deterministic
 // auth/account (100-199) or request/parameter (200-299) error is not retried,
 // because retrying cannot recover bad credentials or a bad request, while a
 // generic/server-side (900) or unparseable code stays transient within the bounded
@@ -682,8 +682,10 @@ func TestUpstreamSearchRejectsOversizedResponse(t *testing.T) {
 		t.Errorf("ResponseTooLargeError.Limit = %d, want %d", tooLarge.Limit, int64(upstreamMaxBytes))
 	}
 	// GetBytes checks status BEFORE reading the body, so an over-cap read is by
-	// construction the read failure of a SUCCESSFUL (2xx) response: asker.ask
-	// counts it as a try of that show, so the next pass asks for others first.
+	// construction the read failure of a SUCCESSFUL (2xx) response: the harvest
+	// must scope it to this one show's result set (a malformed response) rather
+	// than latching the whole tracker scope as failed and skipping every
+	// remaining show on it.
 	if got := failureClass(err); got != failureMalformed {
 		t.Errorf("failureClass(%T) = %q, want %q: an over-cap 2xx body is show-scoped evidence, not upstream-down evidence", err, got, failureMalformed)
 	}
@@ -1072,7 +1074,7 @@ func TestSearchBoundsAttemptWithoutClientTimeout(t *testing.T) {
 // bounded retry budget instead of ending the search after one attempt. The timer's
 // error matches context.DeadlineExceeded, which httpclient.IsTransient treats as terminal,
 // so an unnormalized attempt timeout would fail an interactive search immediately and
-// end the pass's questions to that tracker.
+// latch the harvest's tracker scope for the whole rebuild.
 func TestSearchRetriesAttemptTimeoutAwaitingHeaders(t *testing.T) {
 	srv, calls := timeoutOnFirstCall(t, false)
 	defer srv.Close()
@@ -1337,7 +1339,7 @@ func TestSearchCredentialRejectionLogsAtErrorNamingTheRemedy(t *testing.T) {
 			defer srv.Close()
 
 			log, rec := capture.New()
-			ix := warmedIndexer(&Config{
+			ix := New(&Config{
 				NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k",
 			}, log, srv.Client())
 

@@ -8,8 +8,6 @@
 package classify
 
 import (
-	"cmp"
-
 	"github.com/cplieger/seadex-scout/internal/filter"
 	"github.com/cplieger/seadex-scout/internal/payload"
 	"github.com/cplieger/seadex-scout/internal/release"
@@ -55,10 +53,10 @@ func ABEvidence(t *seadex.Torrent) tracker.ABEvidence {
 
 // --- Torrent classification ---
 
-// classified classifies one SeaDex torrent, in the context of its entry (for the
+// Torrent classifies one SeaDex torrent, in the context of its entry (for the
 // shared notes), into a normalized release.Release over payload.Names, so
 // compare and audit classify the same release identically.
-func classified(entry *seadex.Entry, t *seadex.Torrent) release.Release {
+func Torrent(entry *seadex.Entry, t *seadex.Torrent) release.Release {
 	rel := release.Classify(&release.Input{
 		Names:     payload.Names(t.Files),
 		Notes:     entry.Notes,
@@ -68,13 +66,6 @@ func classified(entry *seadex.Entry, t *seadex.Torrent) release.Release {
 	})
 	rel.Revision = PayloadRevision(t.Files)
 	return rel
-}
-
-// Listing is who made a release and where it is, all that a comparison asks of
-// it. Reading the names of its files as well, as classified does, takes a hundred
-// times as long.
-func Listing(t *seadex.Torrent) release.Release {
-	return release.Classify(&release.Input{Group: t.ReleaseGroup, Tracker: t.Tracker})
 }
 
 // PayloadRevision is the NEWEST revision among a torrent's episode files, or
@@ -123,30 +114,12 @@ func BestRevisions(entry *seadex.Entry) map[string]release.Revision {
 	return out
 }
 
-// Quality is what a release's names state about its quality; a zero field is
-// a fact they do not state. Split is whether they state two sources.
+// Quality is what a torrent's own file names state about its quality; a
+// zero field is a fact the names do not state.
 type Quality struct {
 	Resolution string
 	Source     release.Source
 	Remux      bool
-	Split      bool
-}
-
-// Silent reports whether a fact is missing that another name of the release
-// could state: its source, or the resolution of any source but a DVD, which
-// needs none. Names that state two sources are not silent.
-func (q Quality) Silent() bool {
-	return !q.Split && (q.Source == "" || q.Resolution == "" && q.Source != release.SourceDVD)
-}
-
-// With is q with the facts it is silent on taken from other, q itself where
-// the two contradict each other.
-func (q Quality) With(other Quality) Quality {
-	differ := func(a, b string) bool { return a != "" && b != "" && a != b }
-	if !q.Silent() || other.Split || differ(q.Resolution, other.Resolution) || differ(string(q.Source), string(other.Source)) {
-		return q
-	}
-	return Quality{Resolution: cmp.Or(q.Resolution, other.Resolution), Source: cmp.Or(q.Source, other.Source), Remux: q.Remux || other.Remux}
 }
 
 // FileQuality classifies a torrent's resolution, source and Remux marking from
@@ -154,28 +127,25 @@ func (q Quality) With(other Quality) Quality {
 // entry notes are excluded: they are entry-wide and routinely describe sibling
 // releases. Source is set only when every name stating one states the same
 // family, so disagreeing names leave it unset rather than guessed.
-func FileQuality(files []seadex.File) Quality { return TitleQuality(payload.Names(files)) }
-
-// TitleQuality is FileQuality over the given names of one release.
-func TitleQuality(names []string) Quality {
+func FileQuality(files []seadex.File) Quality {
+	names := payload.Names(files)
 	rel := release.Classify(&release.Input{Names: names})
-	source, split := agreedSource(names)
-	return Quality{Resolution: rel.Resolution, Source: source, Remux: rel.Kind == release.KindRemux, Split: split}
+	return Quality{Resolution: rel.Resolution, Source: agreedSource(names), Remux: rel.Kind == release.KindRemux}
 }
 
-// agreedSource is the one source family the names that state one agree on;
-// split is whether they do not.
-func agreedSource(names []string) (agreed release.Source, split bool) {
+// agreedSource is the one source family the names that state one agree on.
+func agreedSource(names []string) release.Source {
+	var agreed release.Source
 	for _, name := range names {
 		switch src := release.ParseSource(name); {
 		case src == "":
 		case agreed == "":
 			agreed = src
 		case src != agreed:
-			return "", true
+			return ""
 		}
 	}
-	return agreed, false
+	return agreed
 }
 
 // --- Shared entry-state verdict rules ---

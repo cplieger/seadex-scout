@@ -2,10 +2,11 @@ package mapping
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"maps"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -150,7 +151,7 @@ func TestLoader_Load_factsTravelWithTheirRecords(t *testing.T) {
 				prev.FetchedAt = time.Now()
 			}
 			prev.Mappings, prev.AniListMappings = maps.Clone(prevMappings), maps.Clone(prevAniList)
-			next, _, _ := loadIndex(t.Context(), rel.loader(WithRefresh(tc.refresh)), prev)
+			next, _, _ := rel.loader(WithRefresh(tc.refresh)).Load(t.Context(), prev)
 			if !maps.EqualFunc(next.Mappings, tc.want, sameMapping) {
 				t.Errorf("Load().Mappings = %+v, want %+v", next.Mappings, tc.want)
 			}
@@ -200,7 +201,7 @@ func TestLoader_refreshCache_unchangedTagOnAnUnusableCacheDownloads(t *testing.T
 			rel := newRelease(t, testTag, entriesBody(t, entry{AniList: 42, Type: "tv", TVDB: 100, Lands: targets(at(1, 1))}))
 			l := rel.loader(WithRefresh(time.Hour))
 			prev := &Cache{FetchedAt: time.Now(), Tag: testTag, Refused: refusedBy(l, testTag), Records: records}
-			next, idx, err := loadIndex(t.Context(), l, prev)
+			next, idx, err := l.Load(t.Context(), prev)
 			if err != nil {
 				t.Fatalf("Load error: %v", err)
 			}
@@ -222,7 +223,7 @@ func TestLoader_refreshCache_unchangedTagOnAnUnusableCacheDownloads(t *testing.T
 // returns the fetched records in both the persisted Cache and the Index.
 func TestLoader_Load_nilCacheFetches(t *testing.T) {
 	rel := newRelease(t, testTag, entriesBody(t, entry{AniList: 42, Type: "tv", TVDB: 100}))
-	next, idx, err := loadIndex(t.Context(), rel.loader(WithRefresh(time.Hour)), nil)
+	next, idx, err := rel.loader(WithRefresh(time.Hour)).Load(t.Context(), nil)
 	if err != nil {
 		t.Fatalf("Load(nil) error: %v", err)
 	}
@@ -234,14 +235,36 @@ func TestLoader_Load_nilCacheFetches(t *testing.T) {
 	}
 }
 
-func TestACorrectionWinsOverTheMap(t *testing.T) {
-	_, idx, err := loadIndex(t.Context(), unused(WithRefresh(time.Hour)), freshCache(), Record{AniListID: 1, TmdbMovies: []int{42}})
+func TestLoader_Load_overrideWinsOverUpstream(t *testing.T) {
+	overrides := filepath.Join(t.TempDir(), "overrides.json")
+	if err := os.WriteFile(overrides, []byte(`[{"anilist_id":1,"tmdb_movies":[42]}]`), 0o644); err != nil {
+		t.Fatalf("write overrides: %v", err)
+	}
+	_, idx, err := unused(WithOverridesPath(overrides), WithRefresh(time.Hour)).Load(t.Context(), freshCache())
 	if err != nil {
 		t.Fatalf("Load error: %v", err)
 	}
 	rec, ok := idx.Lookup(1)
 	if !ok || rec.TvdbID != 0 || !slices.Equal(rec.TmdbMovies, []int{42}) {
-		t.Errorf("correction not applied: got %+v ok=%v, want the correction alone, TmdbMovies [42]", rec, ok)
+		t.Errorf("override not applied: got %+v ok=%v, want the override alone, TmdbMovies [42]", rec, ok)
+	}
+}
+
+func TestLoader_Load_missingAndMalformedOverridesIgnored(t *testing.T) {
+	dir := t.TempDir()
+	_, idx, err := unused(WithOverridesPath(filepath.Join(dir, "nope.json")), WithRefresh(time.Hour)).Load(t.Context(), freshCache())
+	if err != nil {
+		t.Fatalf("Load with missing overrides error: %v", err)
+	}
+	if rec, ok := idx.Lookup(1); !ok || rec.TvdbID != 100 {
+		t.Errorf("missing overrides changed the mapping record: %+v ok=%v", rec, ok)
+	}
+	bad := filepath.Join(dir, "bad.json")
+	if err := os.WriteFile(bad, []byte(`{ not valid`), 0o644); err != nil {
+		t.Fatalf("write bad overrides: %v", err)
+	}
+	if _, _, err := unused(WithOverridesPath(bad), WithRefresh(time.Hour)).Load(t.Context(), freshCache()); err != nil {
+		t.Fatalf("Load with malformed overrides returned error, want ignored: %v", err)
 	}
 }
 
@@ -270,15 +293,31 @@ func TestLoader_refreshCache_noCacheAvailableErrors(t *testing.T) {
 	}
 }
 
-func TestAnOldMapStillTakesCorrections(t *testing.T) {
+func TestLoader_Load_degradedRefreshStillAppliesOverrides(t *testing.T) {
 	rel := newRelease(t, testTag, []byte(`{}`))
-	_, idx, err := loadIndex(t.Context(), rel.loader(WithRefresh(time.Hour)), staleCache(""), Record{AniListID: 1, TmdbMovies: []int{42}})
+	overrides := filepath.Join(t.TempDir(), "overrides.json")
+	if err := os.WriteFile(overrides, []byte(`[{"anilist_id":1,"tmdb_movies":[42]}]`), 0o644); err != nil {
+		t.Fatalf("write overrides: %v", err)
+	}
+	_, idx, err := rel.loader(WithOverridesPath(overrides), WithRefresh(time.Hour)).Load(t.Context(), staleCache(""))
 	if err == nil {
 		t.Fatal("Load with a refused refresh returned nil error, want a degraded error")
 	}
 	rec, ok := idx.Lookup(1)
 	if !ok || rec.TvdbID != 0 || !slices.Equal(rec.TmdbMovies, []int{42}) {
-		t.Errorf("an old map took no correction: got %+v ok=%v, want the correction alone, TmdbMovies [42]", rec, ok)
+		t.Errorf("degraded Load did not overlay overrides: got %+v ok=%v, want the override alone, TmdbMovies [42]", rec, ok)
+	}
+}
+
+// TestLoader_Load_noOverridesPathServesUpstreamUnmodified pins
+// effectiveOverrides' empty-path early return.
+func TestLoader_Load_noOverridesPathServesUpstreamUnmodified(t *testing.T) {
+	_, idx, err := unused(WithRefresh(time.Hour)).Load(t.Context(), freshCache())
+	if err != nil {
+		t.Fatalf("Load with no overrides path error: %v", err)
+	}
+	if rec, ok := idx.Lookup(1); idx.Len() != 1 || !ok || rec.TvdbID != 100 {
+		t.Errorf("Load with no overrides path record = %+v ok=%v of %d, want unmodified TVDB 100", rec, ok, idx.Len())
 	}
 }
 
@@ -390,10 +429,4 @@ func TestLoader_refreshCache_freshUnusableCacheStillFetches(t *testing.T) {
 			}
 		})
 	}
-}
-
-// loadIndex loads and lays corrections over the map.
-func loadIndex(ctx context.Context, l *Loader, prev *Cache, corrections ...Record) (Cache, *Index, error) {
-	c, err := l.Load(ctx, prev)
-	return c, c.Index(corrections), err
 }

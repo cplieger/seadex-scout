@@ -64,11 +64,11 @@ func linksIndex(t *testing.T) *mapping.Index {
 	}
 	const tag = "v2026.10.17"
 	client, src := maptest.Serve(t, mapping.DefaultRepo, tag, body)
-	cache, err := mapping.NewLoader(client, src, mapping.WithLogger(slog.New(slog.DiscardHandler))).Load(t.Context(), nil)
+	_, idx, err := mapping.NewLoader(client, src, mapping.WithLogger(slog.New(slog.DiscardHandler))).Load(t.Context(), nil)
 	if err != nil {
 		t.Fatalf("load the links document: %v", err)
 	}
-	return cache.Index(nil)
+	return idx
 }
 
 func seq(first, last int) []int {
@@ -184,9 +184,9 @@ func TestMatchOverrideOnAnotherSeriesDropsTheSeasonRanges(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			idx := mapping.NewIndex(mapping.Source{
-				Records:     []mapping.Record{{AniListID: 70, TvdbID: 500, AniDBID: 70, SeasonKind: mapping.SeasonAbsent}},
-				Mappings:    map[int]mapping.Mapping{70: {Seasons: ranges, SeasonsTvdb: 500}},
-				Corrections: []mapping.Record{{AniListID: 70, TvdbID: tc.series, AniDBID: 70, SeasonKind: mapping.SeasonAbsent}},
+				Records:   []mapping.Record{{AniListID: 70, TvdbID: 500, AniDBID: 70, SeasonKind: mapping.SeasonAbsent}},
+				Mappings:  map[int]mapping.Mapping{70: {Seasons: ranges, SeasonsTvdb: 500}},
+				Overrides: []mapping.Record{{AniListID: 70, TvdbID: tc.series, AniDBID: 70, SeasonKind: mapping.SeasonAbsent}},
 			})
 			snap := &library.Snapshot{Items: []library.Item{
 				{Arr: library.ArrSonarr, ArrID: 1, TvdbID: tc.series, SeasonGroups: map[int][]string{1: {"mtbb"}, 8: {"mtbb"}}},

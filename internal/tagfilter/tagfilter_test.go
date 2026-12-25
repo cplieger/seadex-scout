@@ -1,6 +1,7 @@
 package tagfilter
 
 import (
+	"slices"
 	"testing"
 )
 
@@ -9,7 +10,7 @@ import (
 // the tags SeaDex curators use to warn against a release.
 func TestZeroFilterExcludesNothing(t *testing.T) {
 	var f Filter
-	for _, s := range []Surface{SurfaceFindings, SurfaceReport, SurfaceFeed} {
+	for _, s := range surfaceOrder {
 		if f.Excludes([]string{"Broken", "Incomplete"}, s) {
 			t.Errorf("zero Filter excluded a warned release from %s", s.name())
 		}
@@ -104,15 +105,47 @@ func TestNewUnionsCaseVariantTagKeys(t *testing.T) {
 func TestNewIgnoresUnusableEntries(t *testing.T) {
 	f := New(map[string][]Surface{
 		"  ":    {SurfaceFeed},
-		"tag":   {Surface(0), Surface(99)},
+		"tag":   {surfaceNone, Surface(99)},
 		"other": nil,
 	})
 	if f.Excludes([]string{""}, SurfaceFeed) || f.Excludes([]string{"   "}, SurfaceFeed) {
 		t.Error("a blank tag key produced a policy matching a blank release tag")
 	}
-	for _, s := range []Surface{SurfaceFindings, SurfaceReport, SurfaceFeed} {
+	for _, s := range surfaceOrder {
 		if f.Excludes([]string{"tag", "other"}, s) {
 			t.Errorf("a non-surface value produced an exclusion on %s", s.name())
 		}
+	}
+}
+
+// TestParseSurface pins the config-file vocabulary: the three spellings,
+// case-insensitive and trimmed, and nothing else.
+func TestParseSurface(t *testing.T) {
+	valid := map[string]Surface{
+		"findings": SurfaceFindings,
+		"REPORT":   SurfaceReport,
+		"  feed ":  SurfaceFeed,
+	}
+	for name, want := range valid {
+		got, ok := ParseSurface(name)
+		if !ok || got != want {
+			t.Errorf("ParseSurface(%q) = %v, %v; want %v, true", name, got, ok, want)
+		}
+	}
+	for _, name := range []string{"", "  ", "alerts", "findings,report", "feeds", "invalid"} {
+		if got, ok := ParseSurface(name); ok {
+			t.Errorf("ParseSurface(%q) = %v, true; want not ok", name, got)
+		}
+	}
+}
+
+// TestSurfaceNames pins the valid set a config error names, in canonical order.
+func TestSurfaceNames(t *testing.T) {
+	want := []string{"findings", "report", "feed"}
+	if got := SurfaceNames(); !slices.Equal(got, want) {
+		t.Errorf("SurfaceNames() = %v, want %v", got, want)
+	}
+	if got := surfaceNone.name(); got != "invalid" {
+		t.Errorf("surfaceNone.name() = %q, want %q", got, "invalid")
 	}
 }

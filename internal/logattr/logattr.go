@@ -5,6 +5,8 @@
 package logattr
 
 import (
+	"strings"
+
 	"github.com/cplieger/go/textsafe"
 )
 
@@ -25,6 +27,20 @@ func Cap(s string) string {
 	j.Write(s)
 	return j.String()
 }
+
+// linkDestEscaper backs EscapeLinkDestination; built once, safe for concurrent use.
+var linkDestEscaper = strings.NewReplacer(
+	" ", "%20", "\t", "%09", "\\", "%5C", "`", "%60", `"`, "%22", "'", "%27",
+	"\v", "%0B", "\f", "%0C", "(", "%28", ")", "%29", "<", "%3C", ">", "%3E",
+	"|", "%7C", "\n", "%0A", "\r", "%0D",
+)
+
+// EscapeLinkDestination percent-encodes the ASCII characters an untrusted value
+// must not carry into a Markdown link destination: the CommonMark inline
+// metacharacters still active inside a destination, both quotes (attribute-context
+// defense for a downstream MD-to-HTML conversion), the pipe (table-cell break),
+// and every ASCII whitespace form.
+func EscapeLinkDestination(s string) string { return linkDestEscaper.Replace(s) }
 
 // Joiner renders a multi-source attribute under Cap's byte budget WITHOUT first
 // materializing the untrusted aggregate: the joined-then-capped shape allocated
@@ -50,6 +66,35 @@ func (j *Joiner) Write(raw string) bool { return j.b.Write(raw) }
 // WriteSep appends a fixed ASCII separator (never untrusted data) against the same
 // budget, so a hostile piece count cannot grow the attribute past it either.
 func (j *Joiner) WriteSep(sep string) bool { return j.Write(sep) }
+
+// WritePair appends left+sep+right as ONE unit: the triple lands whole or not at
+// all. Charged piece by piece the budget can run out mid-triple, and a reader
+// splitting the attribute on sep then sees a key standing where a value belongs.
+// The refusal marks the aggregate truncated, so the elision stays visible.
+//
+// The fit is measured on the SANITIZED pieces under the remaining budget: a
+// raw-byte estimate would admit a pair the growth Write documents then cuts.
+func (j *Joiner) WritePair(left, sep, right string) bool {
+	room := j.remaining()
+	cleanLeft, leftCut := textsafe.SanitizeCapped(left, room, "")
+	cleanRight, rightCut := textsafe.SanitizeCapped(right, room, "")
+	if leftCut || rightCut || len(cleanLeft)+len(sep)+len(cleanRight) > room {
+		j.dropped = true
+		return false
+	}
+	// Sanitizing is idempotent and each piece already fits, so these cannot cut.
+	return j.Write(cleanLeft) && j.WriteSep(sep) && j.Write(cleanRight)
+}
+
+// remaining reports the bytes the budget still accepts. Result reads the budget
+// without spending it, so the difference from MaxBytes is its own remainder.
+func (j *Joiner) remaining() int {
+	text, cut := j.b.Result()
+	if cut {
+		return 0
+	}
+	return MaxBytes - len(text)
+}
 
 // String returns the joined attribute, marked with TruncMarker when any source
 // was cut or refused - the same truncation signal a single capped value carries.

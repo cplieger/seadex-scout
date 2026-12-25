@@ -47,7 +47,8 @@ type item struct {
 	// SonarrTitle is the twin's title, set on a release every holder twins
 	// identically (titleVote): the "<Series> SxxEyy <flags>" title Sonarr's
 	// parser can match. SonarrGUID is not a fact of its own: setTwin writes it
-	// as the original GUID with a fragment (twinGUID), and the render derives it again
+	// as the original GUID with a fragment (twinGUID), decode drops a pair
+	// that is not linked (twinDerived), and the render derives it again
 	// (twinItem). Additive and omitempty; each render writes the pair afresh
 	// and a de-curated carry keeps it, so nothing accumulates.
 	SonarrTitle string `json:"SonarrTitle,omitempty"`
@@ -350,7 +351,7 @@ func asLimitError(err error) error {
 
 // maxRenderedFeedBytes bounds one rendered feed document, the render-side twin of
 // maxUpstreamTextBytes: the search path is aggregate-bounded at decode, but the
-// stored feed is bounded only per field, and escaping can expand a field
+// persisted journal path is bounded only per field, and escaping can expand a field
 // ~5x. Overshoot past the check is at most one item.
 const maxRenderedFeedBytes = 8 << 20
 
@@ -745,8 +746,8 @@ func (x *itemXML) toItem() item {
 	seeders, leechers := itemPeers(attrs)
 
 	return item{
-		// Raw() by design: an item may be stored, and what is stored is
-		// stored as it came. The emit
+		// Raw() by design: item rides journalItem into feed.json, and textsafe's
+		// machine-read persistence rule stores raw bytes in plain fields. The emit
 		// boundaries own the policy: escTo for the render, logParam for logs.
 		Title:       strings.TrimSpace(x.Title.Raw()),
 		GUID:        strings.TrimSpace(x.GUID),

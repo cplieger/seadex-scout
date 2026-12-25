@@ -140,3 +140,77 @@ func FuzzSynthesizeTitle_titledAndTrimmed(f *testing.F) {
 		}
 	})
 }
+
+// FuzzTitleAuditServed_editsOnlyToTheCensusEpisode: over any trimmed
+// tracker title and one file name with no explicit revision,
+// titleAudit.served serves the title as harvested or edited only in its
+// season token into the file's one episode, read as exactly that episode on
+// both lines, and withholds it only when its read did not finish or refused
+// it, it places season 0, or a line reads it as a whole season the file
+// refutes.
+func FuzzTitleAuditServed_editsOnlyToTheCensusEpisode(f *testing.F) {
+	f.Add("Show - S01 [1080p][x265]-GRP", "Show - S01E07.mkv")
+	f.Add("Show Season 2", "Show - 07.mkv")
+	f.Add("[Grp] Show [S01][1080p]", "Show - S01E01-E13.mkv")
+	f.Add("Show - S01 05", "Show - S01E07.mkv")
+	f.Add("Show - S01 EXTRAS", "Show - S01E15.mkv")
+	f.Add("Show - S01E07 [1080p]", "Show - S01E07.mkv")
+	f.Add("Show Stagione 2", "07.mkv")
+	f.Add("Show S01 1080p 05", "Show - S01E05.mkv")
+	f.Add("[0]0X00 (S0", "Show - S01E07.mkv")
+	f.Add("[000] Ax00 [S1]A1010\x80]", "Show S0E0000.mkv")
+	f.Add("Show S00E05 [1080p]", "Show - S00E05.mkv")
+	f.Add("Show S00 [1080p]", "Show S00E05 (1080p).mkv")
+	f.Add("Show S01 [1080p]", "Show S01E00.mkv")
+	f.Add("", "")
+	f.Fuzz(func(t *testing.T, rawTitle, file string) {
+		title := strings.TrimSpace(rawTitle)
+		e := &seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{{Files: []seadex.File{{Name: file, Length: 1 << 30}}}}}
+		census := censusOver(map[string][]curatedRef{"k": {{entry: e, torrent: &e.Torrents[0]}}}, routedInfo)
+		c := census["k"]
+		h := c.holders[0].files
+		if h.Revision.Explicit() {
+			// A revisioned file name adds the revision edit, pinned elsewhere.
+			return
+		}
+		check := testCheck(t)
+		got, judged := titleAudit{census: census, check: check}.served("k", title)
+		// A read the reader cut or the budget skipped decides nothing, in the
+		// audit or in a read below: the case ends there.
+		cut := func() bool { return check.skipped+check.interrupted > 0 }
+		if !judged {
+			if r := check.read(title); !cut() && r.outcome == titleOK && !r.placesSeasonZero() && !r.vetoedBy(c.veto()) {
+				t.Fatalf("served(%q) is withheld, but its read finished, places no season 0, and no line reads it as a whole season the file refutes", title)
+			}
+			return
+		}
+		// No decision authorizes season 0 over this census: nothing served
+		// places it.
+		if r := check.read(got); !cut() && r.placesSeasonZero() {
+			t.Fatalf("served(%q) = %q, which places season 0", title, got)
+		}
+		if got == title {
+			return
+		}
+		before := check.read(title)
+		if cut() {
+			return
+		}
+		p, plain := before.plain()
+		if !plain || p.kind != placeSeason || h.Grade != packEvidenceSingle {
+			t.Fatalf("served(%q) = %q, but the title is no plain whole season over one episode", title, got)
+		}
+		w := wanted{kind: wantEpisodes, season: p.season, first: h.Span.First, last: h.Span.Last}
+		token := renderToken(w)
+		if want := title[:p.tokenStart] + token + title[p.tokenEnd:]; got != want {
+			t.Fatalf("served(%q) = %q, want only the season token edited: %q", title, got, want)
+		}
+		after := check.read(got)
+		if cut() {
+			return
+		}
+		if q, ok := after.plain(); !ok || q.kind != placeEpisodes || q.season != w.season || q.first != w.first || q.last != w.last {
+			t.Fatalf("served(%q) = %q, read as %+v (plain %v), want episodes %+v", title, got, q, ok, w)
+		}
+	})
+}

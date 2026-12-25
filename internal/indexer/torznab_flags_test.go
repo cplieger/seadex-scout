@@ -67,7 +67,7 @@ func markerIndexer(t *testing.T, isBest bool) *Indexer {
 		_, _ = io.WriteString(w, strings.ReplaceAll(sampleFeed, "http://prowlarr:9696", "http://"+r.Host))
 	}))
 	t.Cleanup(srv.Close)
-	return warmedIndexer(&Config{APIKey: "k", DB: storeAt(path), Memory: testMemory, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "pk"}, nil, srv.Client())
+	return warmedIndexer(&Config{APIKey: "k", SnapshotPath: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "pk"}, nil, srv.Client())
 }
 
 // TestServedItemsCarryTheMarkerPair decodes served items with the arrs' flag

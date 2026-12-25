@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/cplieger/animap/mapread"
+	"github.com/cplieger/seadex-scout/internal/degradation"
 	"github.com/cplieger/seadex-scout/internal/mapping/maptest"
 )
 
@@ -34,12 +35,12 @@ func fourSeries() *Cache {
 // stale_consecutive_rejections attribute - and remembers the refused tag, so
 // every later cycle on that tag advances it again with one bodiless request
 // and no download, and the scout's WARN becomes an ERROR only at
-// manyRefusals. A newer release that passes resets it.
+// degradation.TickEscalationThreshold. A newer release that passes resets it.
 func TestLoader_refreshCache_rejectionStreakCountsAndResets(t *testing.T) {
 	rel := newRelease(t, testTag, entriesBody(t, entry{AniList: 9, Type: "tv", TVDB: 900}))
 	prev := fourSeries()
 	l := rel.loader(WithRefresh(time.Hour))
-	for i := 1; i <= manyRefusals; i++ {
+	for i := 1; i <= degradation.TickEscalationThreshold; i++ {
 		next, err := l.refreshCache(t.Context(), prev)
 		if _, ok := errors.AsType[*StaleMapError](err); !ok {
 			t.Fatalf("rejection %d error = %v, want a *StaleMapError", i, err)
@@ -48,13 +49,13 @@ func TestLoader_refreshCache_rejectionStreakCountsAndResets(t *testing.T) {
 			t.Fatalf("after %d rejections: streak %d, refused %q, %d records, tag %q, want %d, %q, the 4 stale records on their tag",
 				i, next.RejectedRefreshes, refusedTag(next), len(next.Records), next.Tag, i, testTag)
 		}
-		if escalates := next.RejectedRefreshes >= manyRefusals; escalates != (i >= manyRefusals) {
+		if escalates := next.RejectedRefreshes >= degradation.TickEscalationThreshold; escalates != (i >= degradation.TickEscalationThreshold) {
 			t.Fatalf("after %d refusals the escalation gate = %v, want it only at the threshold", i, escalates)
 		}
 		*prev = next
 	}
 	if got := rel.downloads(); got != 1 {
-		t.Errorf("downloads over %d refusals of one tag = %d, want 1", manyRefusals, got)
+		t.Errorf("downloads over %d refusals of one tag = %d, want 1", degradation.TickEscalationThreshold, got)
 	}
 
 	rel.set("v2026.10.18", entriesBody(t, seriesEntries(4)...))
@@ -392,7 +393,7 @@ func TestLoader_refreshCache_streakAdvancesWithNoUsableCache(t *testing.T) {
 	rel := newRelease(t, testTag, []byte(`{"version":1,"records":[]}`))
 	prev := &Cache{}
 	l := rel.loader(WithRefresh(time.Hour))
-	for i := 1; i <= manyRefusals; i++ {
+	for i := 1; i <= degradation.TickEscalationThreshold; i++ {
 		next, err := l.refreshCache(t.Context(), prev)
 		if err == nil {
 			t.Fatalf("refresh %d returned nil error, want the no-cache error", i)
@@ -405,8 +406,8 @@ func TestLoader_refreshCache_streakAdvancesWithNoUsableCache(t *testing.T) {
 		}
 		*prev = next
 	}
-	if got := rel.downloads(); got != manyRefusals {
-		t.Errorf("downloads = %d, want one per cycle (%d) while no cache is usable", got, manyRefusals)
+	if got := rel.downloads(); got != degradation.TickEscalationThreshold {
+		t.Errorf("downloads = %d, want one per cycle (%d) while no cache is usable", got, degradation.TickEscalationThreshold)
 	}
 }
 
@@ -457,6 +458,3 @@ func attrsContain(attrs []any, key, want string) bool {
 	}
 	return false
 }
-
-// manyRefusals is more than one refused refresh in a row.
-const manyRefusals = 8

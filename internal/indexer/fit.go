@@ -3,7 +3,6 @@ package indexer
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -18,7 +17,7 @@ import (
 // A stored title approved under another version, or under none, is not served
 // until these checks approve it again (journalItem.TitlePolicy,
 // ownedRelease.TitlePolicy): bump it with any change to what they approve.
-const titlePolicyVersion = 11
+const titlePolicyVersion = 10
 
 // wantKind is the kind of placement a title seadex-scout writes is built for.
 type wantKind uint8
@@ -46,15 +45,11 @@ func placeable(meta *EntryInfo) bool { return meta.TvdbID > 0 && !meta.NonAiredO
 // a resolved season 0 it is the mapped special run t is (twinRun), the one
 // season-0 placement this app writes, served only where the release's
 // season-0 decision agrees on it. Otherwise it comes from the file census: a
-// pack's label (packPlacement), else the representative file's episode
+// pack's season (packSeasonNumber), else the representative file's episode
 // span under the entry's resolved season when it has one, never season 0.
-// A series in its own order has a rule of its own (ownPlacement).
 // ok is false for an entry that is not placeable, and when nothing pins a
 // placement renderToken can write.
 func wantedPlacement(t *seadex.Torrent, meta *EntryInfo) (wanted, bool) {
-	if meta.NonAiredOrder {
-		return ownPlacement(t, meta)
-	}
 	if !placeable(meta) {
 		return wanted{}, false
 	}
@@ -67,10 +62,11 @@ func wantedPlacement(t *seadex.Torrent, meta *EntryInfo) (wanted, bool) {
 		}
 		w = wanted{kind: wantEpisodes, season: 0, first: first, last: last}
 	case isPack(t):
-		var ok bool
-		if w, ok = packPlacement(t, meta); !ok {
+		s, ok := packSeasonNumber(t, meta)
+		if !ok {
 			return wanted{}, false
 		}
+		w = wanted{kind: wantSeason, season: s}
 	default:
 		span, ok := episodeSpan(t.Files)
 		if !ok {
@@ -246,7 +242,8 @@ func (v seasonVeto) or(o seasonVeto) seasonVeto {
 
 // vetoedBy reports whether t makes a claim v refutes: one or several whole
 // seasons under the count veto, one under the seasons veto. No
-// searched title but Radarr's may serve such a claim.
+// harvested title, and no searched title but Radarr's, may serve such a
+// claim uncorrected.
 func (t *titleRead) vetoedBy(v seasonVeto) bool {
 	return v.count && t.readsSeason(true) || v.seasons && t.readsSeason(false)
 }
@@ -340,29 +337,6 @@ func (t *titleRead) placesNothing() bool {
 	return true
 }
 
-// placesByName reports whether both lines place t by one absolute number,
-// which may be part of the show's name.
-func (t *titleRead) placesByName() bool {
-	for i := range t.lines {
-		if l := &t.lines[i]; !l.read || l.kind != placeAbsolute || l.first != l.last {
-			return false
-		}
-	}
-	return t.outcome == titleOK
-}
-
-// takesNumberOf reports whether the number that places t belongs to the show
-// a names: "Mob Psycho 100 III" reads as episode 100 of Mob Psycho.
-func (t *titleRead) takesNumberOf(a *titleRead) bool {
-	for i := range t.lines {
-		l := &t.lines[i]
-		if n := strconv.Itoa(l.first); !a.lines[i].read || a.lines[i].key != l.key+n {
-			return false
-		}
-	}
-	return a.outcome == titleOK
-}
-
 // unplaced reports whether t is a title the policy approves with no
 // placement: neither line places it, and each line that reads it names
 // the series by show's key on that line. A line with no reading passes,
@@ -383,7 +357,7 @@ func (t *titleRead) unplaced(keys [len(sonarrLines)]string) bool {
 // of them, and no reader call, a show title's keys included, started once
 // the time the unit's reader calls took leaves less of within than
 // titleReadWorstCase. Only the reader calls spend within: the unit's other
-// work never does. A call past either
+// work, a harvest's network wait included, never does. A call past either
 // bound is not made: its title is deferred.
 type readBudget struct {
 	reads  int
@@ -489,25 +463,6 @@ func (c *titleCheck) showKeys(show string) ([len(sonarrLines)]string, titleOutco
 	return keys, o
 }
 
-// names reports whether both lines read title as one of the series asked.
-func (c *titleCheck) names(title, asked string) bool {
-	asked = strings.TrimSpace(asked)
-	if asked == "" {
-		return false
-	}
-	keys, o := c.showKeys(asked)
-	if o != titleOK {
-		return false
-	}
-	r := c.read(title)
-	for i := range r.lines {
-		if !r.lines[i].read || r.lines[i].key != keys[i] {
-			return false
-		}
-	}
-	return r.outcome == titleOK
-}
-
 // outcomeOf is a check's outcome from read r: titleOK when ok holds of it,
 // the read's own outcome when the read did not finish.
 func outcomeOf(r *titleRead, ok bool) titleOutcome {
@@ -538,7 +493,7 @@ func (c *titleCheck) approvedBare(title string, keys [len(sonarrLines)]string) t
 }
 
 // wireReady is the read-free precheck of a title seadex-scout writes (a
-// candidate): it is its own wire text (onWire), within
+// candidate or a harvest edit): it is its own wire text (onWire), within
 // readable's limits, and its version number is rev's.
 func wireReady(title string, rev release.Revision) bool {
 	return onWire(title) && readable(title) && release.ParseTitleRevision(title).Version == rev.Version
@@ -681,8 +636,7 @@ func swapCandidate(t *seadex.Torrent, meta *EntryInfo) candidate {
 // placement the decision did not authorize (seasonZeroAuthorized, the run
 // placed), or a whole-season claim the files refute (vetoedBy), the agreed
 // swap stands in, else it is left out; placing
-// nothing beside an agreed swap, or by a number of the show's own name
-// (takesNumberOf), the swap; else the tracker title.
+// nothing beside an agreed swap, the swap; else the tracker title.
 func (c *titleCheck) searchResultTitle(tracker string, res *searchResult, class requester) (string, bool) {
 	agreed, placed := res.agreed, res.placed
 	if class == requesterMovies || agreed != "" && tracker == agreed {
@@ -697,10 +651,6 @@ func (c *titleCheck) searchResultTitle(tracker string, res *searchResult, class 
 		return agreed, agreed != ""
 	case agreed != "" && r.placesNothing():
 		return agreed, true
-	case agreed != "" && r.placesByName():
-		if a := c.read(agreed); r.takesNumberOf(&a) {
-			return agreed, true
-		}
 	}
 	return tracker, true
 }

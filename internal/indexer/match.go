@@ -201,10 +201,6 @@ func isCanonicalTrackerHost(scope, host string) bool {
 	return urlform.EqualASCIIFold(strings.TrimSuffix(host, "."), c)
 }
 
-// TrackerKey names a release by its tracker and number there, from its page or
-// its id at an indexer; "" when raw is no such address.
-func TrackerKey(raw string) string { return trackerKeyFromURL(raw) }
-
 // trackerKeyFromURL builds the match key from an arbitrary release URL (a Prowlarr
 // item's page URL) by detecting the tracker from the host, so it keys the same way
 // trackerKey does for the SeaDex side. Admission is the shared display gate: an

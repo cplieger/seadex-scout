@@ -327,6 +327,67 @@ func TestDecideSingleUnitApproxPassThrough(t *testing.T) {
 	}
 }
 
+// TestDecideWithholdsANonAiredOrderSeries pins Decide's first guard: a
+// Sonarr series numbered in another order than TheTVDB's aired one cannot be
+// mapped to the TVDB seasons SeaDex entries are placed in, so every comparison
+// on it is withheld for the order, whatever its files hold or whether they
+// were read, with the record's scope kind and season; the same item in aired
+// order is compared as before.
+func TestDecideWithholdsANonAiredOrderSeries(t *testing.T) {
+	bookOrder := &library.Order{Type: "alternate", Name: "Book Order"}
+	monogatari := func() library.Item {
+		return library.Item{
+			Arr: library.ArrSonarr, ArrID: 2189, Title: "Monogatari", HasFile: true,
+			SeasonGroups: map[int][]string{0: {"sp"}, 1: {"wrong"}, 2: {"wrong"}},
+			Specials:     map[int]library.ListedEpisode{3: {Group: "sp", HasFile: true}},
+			Order:        bookOrder,
+		}
+	}
+	listing := &align.Listing{Best: []string{"best"}}
+	tests := []struct {
+		name       string
+		mutate     func(*library.Item)
+		entry      align.Entry
+		wantKind   align.ScopeKind
+		wantSeason int
+	}{
+		{name: "mapped season", entry: align.Entry{Record: &mapping.Record{SeasonTvdb: 2, SeasonKind: mapping.SeasonPresent}}, wantKind: align.ScopeSeason, wantSeason: 2},
+		{name: "whole series", entry: align.Entry{Record: &mapping.Record{SeasonKind: mapping.SeasonAbsent}}, wantKind: align.ScopeWholeSeries},
+		{name: "placed special", entry: align.Entry{Record: &mapping.Record{SeasonKind: mapping.SeasonPresent}, Specials: []int{3}}, wantKind: align.ScopeOffered},
+		{name: "season with no file", mutate: func(it *library.Item) { it.SeasonGroups = nil; it.HasFile = false }, entry: align.Entry{Record: &mapping.Record{SeasonTvdb: 2, SeasonKind: mapping.SeasonPresent}}, wantKind: align.ScopeSeason, wantSeason: 2},
+		{name: "failed placeholder", mutate: func(it *library.Item) { *it = library.Item{Arr: library.ArrSonarr, Failed: true, Order: bookOrder} }, entry: align.Entry{Record: &mapping.Record{SeasonTvdb: 1, SeasonKind: mapping.SeasonPresent}}, wantKind: align.ScopeSeason, wantSeason: 1},
+		// arrapi maps an empty Sonarr v5 seasonType to Order{}, an unknown order,
+		// never aired (arrapi sonarr/engine_sonarr_v5_api_v5.go, sonarrV5Series.order).
+		{name: "unknown order", mutate: func(it *library.Item) { it.Order = &library.Order{} }, entry: align.Entry{Record: &mapping.Record{SeasonTvdb: 2, SeasonKind: mapping.SeasonPresent}}, wantKind: align.ScopeSeason, wantSeason: 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			item := monogatari()
+			if tt.mutate != nil {
+				tt.mutate(&item)
+			}
+			d := align.Decide(&item, &tt.entry, listing)
+			if d.Outcome != align.OutcomeWithheld || d.Withheld != align.WithheldOrder {
+				t.Errorf("Outcome, Withheld = %v, %v, want %v, %v", d.Outcome, d.Withheld, align.OutcomeWithheld, align.WithheldOrder)
+			}
+			if d.Kind != tt.wantKind || d.Season != tt.wantSeason {
+				t.Errorf("Kind, Season = %v, %d, want %v, %d (the record's)", d.Kind, d.Season, tt.wantKind, tt.wantSeason)
+			}
+			if len(d.Groups) != 0 || len(d.Episodes) != 0 {
+				t.Errorf("Groups, Episodes = %v, %v, want none: nothing was judged", d.Groups, d.Episodes)
+			}
+		})
+	}
+	t.Run("aired order compares", func(t *testing.T) {
+		item := monogatari()
+		item.Order = nil
+		d := align.Decide(&item, &align.Entry{Record: &mapping.Record{SeasonTvdb: 2, SeasonKind: mapping.SeasonPresent}}, listing)
+		if d.Outcome != align.OutcomeDiverged || d.Withheld != align.WithheldNone {
+			t.Errorf("Outcome, Withheld = %v, %v, want %v, %v", d.Outcome, d.Withheld, align.OutcomeDiverged, align.WithheldNone)
+		}
+	})
+}
+
 // TestDecideAniListMembershipGuard pins that a season or whole-series
 // comparison on a Sonarr series whose AniList ids exclude the entry's is
 // withheld for AniList, while a member id or an empty list (Sonarr 4, or a
@@ -402,6 +463,14 @@ func TestDecideAniListMembershipGuard(t *testing.T) {
 			}
 		})
 	}
+	t.Run("order outranks AniList", func(t *testing.T) {
+		item := series(codeGeass)
+		item.Order = &library.Order{Type: "dvd"}
+		d := align.Decide(&item, &align.Entry{Record: seasonRec, AniListID: 20}, listing)
+		if d.Withheld != align.WithheldOrder {
+			t.Errorf("Withheld = %v, want %v (the order guard runs first)", d.Withheld, align.WithheldOrder)
+		}
+	})
 }
 
 // TestDecideAniListGuardOnAFailedPlaceholder pins that the guard reads no

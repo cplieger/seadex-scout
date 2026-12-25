@@ -3,8 +3,10 @@ package indexer
 import (
 	"fmt"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -52,7 +54,7 @@ func TestACarriedRowWhoseListingMovedIsNotServedItsOldRun(t *testing.T) {
 		return slices.ContainsFunc(items, func(it item) bool { return strings.Contains(it.Title, "S00E05") })
 	}
 	rebuildWith(t, w, testReads, now, s0Entries(nyaa, ab), onFive, FullPass)
-	if before := servedItems(t, path, requesterTV); !placedOnFive(before) {
+	if before := served(t, path, requesterTV); !placedOnFive(before) {
 		t.Fatalf("pass 1 served %+v, want the S00E05 render", before)
 	}
 	moved := []seadex.Entry{{AniListID: 2, Torrents: []seadex.Torrent{ab}}}
@@ -60,11 +62,11 @@ func TestACarriedRowWhoseListingMovedIsNotServedItsOldRun(t *testing.T) {
 	if it := journalItemForKey(t, readSnapshotFile(t, path).NyaaFeed, "nyaa:400"); it.TitlePolicy != 0 {
 		t.Errorf("after the key left the row is %+v, want it kept withheld (policy 0)", it)
 	}
-	if after := servedItems(t, path, requesterTV); placedOnFive(after) {
+	if after := served(t, path, requesterTV); placedOnFive(after) {
 		t.Errorf("after the key left a reload serves %+v: its stale run", after)
 	}
 	rebuildWith(t, w, testReads, now.Add(2*time.Hour), s0Entries(nyaa, ab), onFive, FullPass)
-	if again := servedItems(t, path, requesterTV); !placedOnFive(again) {
+	if again := served(t, path, requesterTV); !placedOnFive(again) {
 		t.Errorf("with the key listed again and the holders agreeing, served %+v, want the S00E05 render", again)
 	}
 }
@@ -175,6 +177,25 @@ func TestAnExtraVideoTheCensusCountsIsNoPartOfTheRun(t *testing.T) {
 	}
 }
 
+// TestAWholeSeasonOverOneEpisodeIsWithheldForEverySeason: a harvested title
+// that reads a whole season, over a file list of one episode no correction
+// can place (an entry with no Sonarr route), is withheld for a positive
+// season as for S00, so the item keeps its own title.
+func TestAWholeSeasonOverOneEpisodeIsWithheldForEverySeason(t *testing.T) {
+	const own, raw = "Show 1080p [G]", "Show S01 1080p [G]"
+	check := testCheck(t)
+	if r := check.read(raw); r.outcome != titleOK || !r.readsSeason(true) {
+		t.Fatalf("%q reads %+v, want a whole season", raw, r)
+	}
+	cur, info := specialHolders(filesTorrent("Show - S01E05 (1080p) [G].mkv"), EntryInfo{Title: "Show", Kind: KindSeries})
+	audit := titleAudit{census: censusOver(cur, info), check: check}
+	items := []journalItem{{Key: "k", Title: own, TitlePolicy: titlePolicyVersion}}
+	applyTitles(items, map[string]string{"k": raw}, audit)
+	if items[0].Title != own {
+		t.Errorf("served %q, want %q kept", items[0].Title, own)
+	}
+}
+
 // specialFeedTargets are the three requests that read a special's season-0
 // decision: Sonarr's RSS (the twin), Sonarr's special search (the
 // catalogue answer and the proxied twin) and a request naming neither arr
@@ -204,9 +225,9 @@ func TestAPublishAndAReloadServeOneSpecial(t *testing.T) {
 	srv, tracker := specialFeedServer(t)
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
-	cfg := Config{APIKey: "k", DB: storeAt(path), Memory: testMemory, ProwlarrAPIKey: "pk", NyaaTorznabURL: srv.URL}
+	cfg := Config{APIKey: "k", SnapshotPath: path, ProwlarrAPIKey: "pk", NyaaTorznabURL: srv.URL}
 	live := warmedIndexer(&cfg, nil, srv.Client())
-	w := NewFeedWriter(&FeedWriterConfig{DB: storeAt(path), Memory: testMemory, NyaaTorznabURL: srv.URL, Server: live}, nil, nil)
+	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL, Server: live}, nil, nil)
 	if err := w.Rebuild(t.Context(), []seadex.Entry{{AniListID: 21519, Torrents: []seadex.Torrent{twinTorrent()}}}, FeedInfo{Entry: twinFilmInfo}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
@@ -236,17 +257,22 @@ func TestASnapshotOfAnOlderTitlePolicyPlacesNoSeasonZero(t *testing.T) {
 	entries := []seadex.Entry{{AniListID: 21519, Torrents: []seadex.Torrent{twinTorrent()}}}
 	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	rebuildWith(t, newTestWriter(path, "", false), testReads, start, entries, twinFilmInfo, FullPass)
-	older := readSnapshotFile(t, path)
-	for _, releases := range older.Owners {
-		for i := range releases {
-			releases[i].TitlePolicy = titlePolicyVersion - 1
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	older := strconv.Itoa(titlePolicyVersion - 1)
+	doc := string(data)
+	for _, field := range []string{`"title_policy":`, `"TitlePolicy":`} {
+		if !strings.Contains(doc, field+stampJSON) {
+			t.Fatalf("fixture: the snapshot holds no %s%s", field, stampJSON)
 		}
+		doc = strings.ReplaceAll(doc, field+stampJSON, field+older)
 	}
-	for i := range older.NyaaFeed {
-		older.NyaaFeed[i].TitlePolicy = titlePolicyVersion - 1
+	if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
+		t.Fatalf("write: %v", err)
 	}
-	putSnapshot(t, path, &older)
-	cfg := Config{APIKey: "k", DB: storeAt(path), Memory: testMemory, ProwlarrAPIKey: "pk", NyaaTorznabURL: srv.URL}
+	cfg := Config{APIKey: "k", SnapshotPath: path, ProwlarrAPIKey: "pk", NyaaTorznabURL: srv.URL}
 	ix := warmedIndexer(&cfg, nil, srv.Client())
 	placed := func(items []wireItem) bool {
 		return slices.ContainsFunc(items, func(it wireItem) bool { return it.twin || it.title == tracker })
@@ -256,7 +282,7 @@ func TestASnapshotOfAnOlderTitlePolicyPlacesNoSeasonZero(t *testing.T) {
 			t.Errorf("cold start: serve(%s) = %+v, want no twin and no tracker title on the run", target, got)
 		}
 	}
-	w := NewFeedWriter(&FeedWriterConfig{DB: storeAt(path), Memory: testMemory, NyaaTorznabURL: srv.URL, Server: ix}, nil, nil)
+	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL, Server: ix}, nil, nil)
 	rebuildWith(t, w, testReads, start.Add(time.Hour), entries, twinFilmInfo, FullPass)
 	for _, target := range specialFeedTargets {
 		if got := serveWire(t, ix, target); !placed(got) {
@@ -284,6 +310,17 @@ func TestAFileS00NumberOutsideASpecialIsNoPlacement(t *testing.T) {
 				t.Errorf("serve(%s) gives %+v: a season-0 placement no decision authorized", target, it)
 			}
 		}
+	}
+}
+
+// TestAHarvestedS00TitleOnARegularEpisodeIsWithheld: a harvested title that
+// places season 0 on an identity whose scope is a positive season is not
+// served; the item keeps its own title.
+func TestAHarvestedS00TitleOnARegularEpisodeIsWithheld(t *testing.T) {
+	const own = "Show S01E05 1080p [G]"
+	cur, info := specialHolders(filesTorrent("Show - S01E05 (1080p) [G].mkv"), s0Series(routedTvdbID))
+	if got := servedOver(t, cur, info, own, "Show S00E05 1080p [G]"); got != own {
+		t.Errorf("served %q, want %q kept", got, own)
 	}
 }
 
@@ -351,11 +388,11 @@ func TestAMovedRowOnAnAuthorizedPlacementIsCarried(t *testing.T) {
 			return slices.ContainsFunc(items, func(it item) bool { return strings.Contains(it.Title, tc.want) })
 		}
 		rebuildWith(t, w, testReads, now, s0Entries(nyaa, ab), infos, FullPass)
-		if before := servedItems(t, path, requesterTV); !has(before) {
+		if before := served(t, path, requesterTV); !has(before) {
 			t.Fatalf("%s: pass 1 served %+v, want %s", name, before, tc.want)
 		}
 		rebuildWith(t, w, testReads, now.Add(time.Hour), []seadex.Entry{{AniListID: 2, Torrents: []seadex.Torrent{ab}}}, infos, FullPass)
-		if after := servedItems(t, path, requesterTV); !has(after) {
+		if after := served(t, path, requesterTV); !has(after) {
 			t.Errorf("%s: after the key left, served %+v, want the stored %s carried", name, after, tc.want)
 		}
 	}
@@ -441,7 +478,7 @@ func TestAMovedRowUnderAnotherParentIsWithheld(t *testing.T) {
 		return slices.ContainsFunc(items, func(it item) bool { return strings.Contains(it.Title, "S00E05") })
 	}
 	rebuildWith(t, w, testReads, now, s0Entries(nyaa, ab), s0Infos(offeredSpecial(true, 1, 5), offeredSpecial(true, 1, 5)), FullPass)
-	if before := servedItems(t, path, requesterTV); !placed(before) {
+	if before := served(t, path, requesterTV); !placed(before) {
 		t.Fatalf("pass 1 served %+v, want the S00E05 render", before)
 	}
 	other := offeredSpecial(true, 1, 5)
@@ -450,7 +487,7 @@ func TestAMovedRowUnderAnotherParentIsWithheld(t *testing.T) {
 	if it := journalItemForKey(t, readSnapshotFile(t, path).NyaaFeed, "nyaa:1800"); it.TitlePolicy != 0 {
 		t.Errorf("after the key left, the row is %+v, want it withheld: its parent is 4242, the release's now 5353", it)
 	}
-	if after := servedItems(t, path, requesterTV); placed(after) {
+	if after := served(t, path, requesterTV); placed(after) {
 		t.Errorf("after the key left a reload serves %+v under the old parent", after)
 	}
 }
@@ -474,11 +511,11 @@ func TestAMovedFilmTitleIsNotRead(t *testing.T) {
 	has := func(items []item) bool {
 		return slices.ContainsFunc(items, func(it item) bool { return strings.HasPrefix(it.Title, "Movie \u0130") })
 	}
-	if before := servedItems(t, path, requesterMovies); !has(before) {
+	if before := served(t, path, requesterMovies); !has(before) {
 		t.Fatalf("pass 1 served Radarr %+v, want the film", before)
 	}
 	rebuildWith(t, w, testReads, now.Add(time.Hour), []seadex.Entry{{AniListID: 2, Torrents: []seadex.Torrent{ab}}}, s0Infos(film, film), FullPass)
-	if after := servedItems(t, path, requesterMovies); !has(after) {
+	if after := served(t, path, requesterMovies); !has(after) {
 		t.Errorf("after the key left, served Radarr %+v, want the film carried", after)
 	}
 }
@@ -516,5 +553,16 @@ func TestAMovedRowReadsOnlyWhatDecides(t *testing.T) {
 		if !kept || next.TitlePolicy != 0 || next.GUID != stored.GUID || !next.FirstSeen.Equal(stored.FirstSeen) {
 			t.Errorf("the next pass, its read finished: %+v, want it withheld under its GUID and first-seen time", next)
 		}
+	}
+}
+
+// TestAHarvestedRegularEpisodeOnASpecialIsWithheld: over a specials census a
+// harvested title that places the release on a positive season is not
+// served; the item keeps its own title.
+func TestAHarvestedRegularEpisodeOnASpecialIsWithheld(t *testing.T) {
+	const own = "Show S00E05 1080p [G]"
+	cur, info := specialHolders(filesTorrent("Show OVA - 01 (1080p) [G].mkv"), offeredSpecial(true, 1, 5))
+	if got := servedOver(t, cur, info, own, "Show S01E05 1080p [G]"); got != own {
+		t.Errorf("served %q, want %q kept", got, own)
 	}
 }

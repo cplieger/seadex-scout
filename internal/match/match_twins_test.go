@@ -178,11 +178,7 @@ func TestMatchJudgesBothCopiesOfASeasonPlacedSeries(t *testing.T) {
 	}
 }
 
-// TestMatchJudgesATwinInAnUnreadNonAiredOrder pins the twin choice when the
-// series is in another order whose episode list is unread: it cannot
-// translate, so its copy holds a file as a placeholder does and is
-// unverified.
-func TestMatchJudgesATwinInAnUnreadNonAiredOrder(t *testing.T) {
+func TestMatchWithholdsATwinInANonAiredOrder(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		rec    mapping.Record
@@ -190,9 +186,9 @@ func TestMatchJudgesATwinInAnUnreadNonAiredOrder(t *testing.T) {
 		series library.Item
 		want   []judged
 	}{
-		{"the Radarr film holds a file", seasonFilm, movie(4, 43, true), filmSeries(false), []judged{{library.ArrRadarr, "", align.OutcomeAligned}, {library.ArrSonarr, "", align.OutcomeUnverifiable}}},
-		{"the Radarr film holds none", seasonFilm, movie(4, 43, false), filmSeries(false), []judged{{library.ArrSonarr, library.ArrRadarr, align.OutcomeUnverifiable}}},
-		{"a specials-placed film, no file on the placed special", placedFilm, radarrFilm(true), sonarrSeries(false), []judged{{library.ArrRadarr, "", align.OutcomeAligned}, {library.ArrSonarr, "", align.OutcomeUnverifiable}}},
+		{"the Radarr film holds a file", seasonFilm, movie(4, 43, true), filmSeries(false), []judged{{library.ArrRadarr, "", align.OutcomeAligned}, {library.ArrSonarr, "", align.OutcomeWithheld}}},
+		{"the Radarr film holds none", seasonFilm, movie(4, 43, false), filmSeries(false), []judged{{library.ArrSonarr, library.ArrRadarr, align.OutcomeWithheld}}},
+		{"a specials-placed film, no file on the placed special", placedFilm, radarrFilm(true), sonarrSeries(false), []judged{{library.ArrRadarr, "", align.OutcomeAligned}, {library.ArrSonarr, "", align.OutcomeWithheld}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			series := tc.series
