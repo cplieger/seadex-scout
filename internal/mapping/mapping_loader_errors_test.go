@@ -1,7 +1,10 @@
 package mapping
 
 import (
+	"context"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -54,5 +57,67 @@ func TestLoader_refreshCache_boundsUpstreamErrorText(t *testing.T) {
 				t.Errorf("degraded error text carries a control/bidi rune: %q", msg)
 			}
 		})
+	}
+}
+
+// TestLoader_Load_canceledContextSkipsOverrides pins effectiveOverrides'
+// context-cancellation branch: a canceled context skips the overrides read
+// silently (no overlay, no warn) while the fresh cache still serves.
+func TestLoader_Load_canceledContextSkipsOverrides(t *testing.T) {
+	dir := t.TempDir()
+	overrides := filepath.Join(dir, "overrides.json")
+	if err := os.WriteFile(overrides, []byte(`[{"anilist_id":1,"tvdb_id":555}]`), 0o644); err != nil {
+		t.Fatalf("write overrides: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	l := unused(WithOverridesPath(overrides), WithRefresh(time.Hour))
+	_, idx, err := l.Load(ctx, freshCache())
+	if err != nil {
+		t.Fatalf("Load error: %v", err)
+	}
+	rec, ok := idx.Lookup(1)
+	if !ok {
+		t.Fatal("canceled-context Load lost the cached record for id 1")
+	}
+	if rec.TvdbID != 100 {
+		t.Errorf("canceled-context Load applied the override: TvdbID = %d, want 100", rec.TvdbID)
+	}
+}
+
+// TestLoader_Load_directoryOverridesIgnored pins the unreadable-overrides warn
+// branch through a root-safe injection (a directory at the overrides path, not
+// a permission bit): the read error is logged and ignored, and the upstream
+// record survives unmodified.
+func TestLoader_Load_directoryOverridesIgnored(t *testing.T) {
+	l := unused(WithOverridesPath(t.TempDir()), WithRefresh(time.Hour))
+	_, idx, err := l.Load(t.Context(), freshCache())
+	if err != nil {
+		t.Fatalf("Load with directory overrides error: %v", err)
+	}
+	if rec, ok := idx.Lookup(1); !ok || rec.TvdbID != 100 {
+		t.Errorf("directory overrides changed the record: %+v ok=%v", rec, ok)
+	}
+}
+
+// TestLoader_Load_zeroIDOverrideIgnored pins effectiveOverrides' keying guard: an
+// override record with anilist_id 0 is not indexed (it cannot key a SeaDex
+// lookup), so no phantom entry appears.
+func TestLoader_Load_zeroIDOverrideIgnored(t *testing.T) {
+	dir := t.TempDir()
+	overrides := filepath.Join(dir, "overrides.json")
+	if err := os.WriteFile(overrides, []byte(`[{"anilist_id":0,"type":"movie"}]`), 0o644); err != nil {
+		t.Fatalf("write overrides: %v", err)
+	}
+	l := unused(WithOverridesPath(overrides), WithRefresh(time.Hour))
+	_, idx, err := l.Load(t.Context(), freshCache())
+	if err != nil {
+		t.Fatalf("Load error: %v", err)
+	}
+	if idx.Len() != 1 {
+		t.Errorf("zero-id override was indexed: Len = %d, want 1", idx.Len())
+	}
+	if _, ok := idx.Lookup(0); ok {
+		t.Error("Lookup(0) found a phantom zero-id override entry")
 	}
 }

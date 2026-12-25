@@ -1,7 +1,6 @@
 package indexer
 
 import (
-	"cmp"
 	"fmt"
 	"path"
 	"regexp"
@@ -14,6 +13,14 @@ import (
 	"github.com/cplieger/seadex-scout/internal/release"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
+
+// defaultSeaDexBaseURL is the SeaDex site base the writer builds per-item
+// info links under (entryURL) and the reader's InfoURL allowlist is derived
+// from (reload.go's seadexInfoHost) - the ONE source for both ends of the
+// persisted feed.json contract. It references the canonical constant in
+// internal/seadex (the package that owns the SeaDex contract) so it
+// cannot drift from it.
+const defaultSeaDexBaseURL = seadex.DefaultBaseURL
 
 // EntryInfo is the per-show (per-AniList-id) metadata the compare cycle hands
 // the feed writer for title synthesis: the show's own title as its arr knows it
@@ -49,10 +56,6 @@ type EntryInfo struct {
 	// its own titles never carry a season, but on the specials season it
 	// makes its release a special for every holder (s0Decision).
 	Season int
-	// SeasonFirst and SeasonLast are the unbroken run of season Season's
-	// episodes this entry is, both 0 when the map states none, for a film or
-	// under NonAiredOrder.
-	SeasonFirst, SeasonLast int
 	// TvdbID is the series id the entry's mapping record carries, 0 when it has
 	// none. It feeds the rendered tvdbid attribute, which is what lets Sonarr
 	// resolve a series it could not parse out of the release title, and an
@@ -66,15 +69,7 @@ type EntryInfo struct {
 	// twinCandidate), and a de-curated stored render loses its twin, or leaves
 	// the journal when its title is not a film's (applyStoredOrder).
 	NonAiredOrder bool
-	// Own is, under NonAiredOrder, the entry's episodes in the series' own
-	// order whose number names no other episode of the entry in TheTVDB's aired
-	// order, so a file with that number can only be that episode. nil when the
-	// entry could not be placed in the series' own order.
-	Own []EpisodeNumber
 }
-
-// EpisodeNumber is one episode by its season and number.
-type EpisodeNumber struct{ Season, Episode int }
 
 // MediaKind is what the producer's typing says an entry is. KindUnknown means
 // nothing typed it: it renders as a series does, but is no evidence that a
@@ -111,7 +106,7 @@ func (r SeasonRange) contains(first, last int) bool {
 // entryInfoFunc for the nil-safe wrapper.
 type EntryInfoFunc func(alID int) EntryInfo
 
-// FeedInfo is the metadata the compare cycle hands a feed pass. Its
+// FeedInfo is the persisted metadata the compare cycle hands a feed pass. Its
 // zero value is valid: file-name synthesis, and no series known to use a
 // non-aired order.
 type FeedInfo struct {
@@ -136,7 +131,7 @@ func (f EntryInfoFunc) ref(alID int) *EntryInfo {
 
 // entryInfoFunc normalizes a possibly-nil per-show metadata callback to a
 // total function returning the zero EntryInfo (file-name fallback, anime
-// category), so the journal and ask paths never nil-check it.
+// category), so the journal and harvest paths never nil-check it.
 func entryInfoFunc(info EntryInfoFunc) EntryInfoFunc {
 	if info != nil {
 		return info
@@ -222,127 +217,6 @@ func withRevision(title string, at int, rev release.Revision) string {
 		return title
 	}
 	return revised
-}
-
-// ownPlacement is the placement of a release of a series Sonarr numbers in
-// its own order: the episodes its file names state, when those are the entry's
-// episodes in that order (EntryInfo.Own). Sonarr files each episode by the
-// number in its file name, so a release numbered in the aired order gets no
-// placement where the two orders differ.
-func ownPlacement(t *seadex.Torrent, meta *EntryInfo) (wanted, bool) {
-	e := payload.EpisodesOf(t.Files)
-	if meta.TvdbID <= 0 || e.Restarts() {
-		return wanted{}, false
-	}
-	census := e.Files()
-	var spans []payload.EpisodeSpan
-	for i := range census {
-		f := &census[i]
-		if !f.Seasoned || !f.InName || !f.SpanOK || f.Season != census[0].Season || severalTokens(f.Name) {
-			return wanted{}, false
-		}
-		spans = append(spans, f.Span)
-	}
-	first, last, ok := unbroken(spans)
-	if !ok {
-		return wanted{}, false
-	}
-	w := wanted{kind: wantEpisodes, season: census[0].Season, first: first, last: last}
-	if w.season < 1 || !w.within(meta.Own) {
-		return wanted{}, false
-	}
-	return w, true
-}
-
-// within reports whether every episode of w is in episodes.
-func (w wanted) within(episodes []EpisodeNumber) bool {
-	for n := w.first; n <= w.last; n++ {
-		if !slices.Contains(episodes, EpisodeNumber{Season: w.season, Episode: n}) {
-			return false
-		}
-	}
-	return true
-}
-
-// packPlacement is the placement a pack is labeled with: its season
-// (packSeasonNumber), or its episodes there when they start late (lateRun).
-func packPlacement(t *seadex.Torrent, meta *EntryInfo) (wanted, bool) {
-	s, ok := packSeasonNumber(t, meta)
-	if !ok {
-		return wanted{}, false
-	}
-	if meta.SeasonKnown {
-		if first, last, late := lateRun(t.Files, meta); late {
-			return wanted{kind: wantEpisodes, season: s, first: first, last: last}, true
-		}
-	}
-	return wanted{kind: wantSeason, season: s}, true
-}
-
-// lateRun is the unbroken run of episodes a pack holds of the entry's season
-// when it starts after episode 1, such as a second cour, which a whole-season
-// label would overstate. The files and the map must agree on it, since file
-// numbers alone may be cour-local or count another season: every census file
-// outside season 0 numbers episodes of that season, or absolute ones, inside
-// the entry's own run (absoluteFits).
-func lateRun(files []seadex.File, meta *EntryInfo) (first, last int, ok bool) {
-	var spans []payload.EpisodeSpan
-	absolutes := 0
-	census := payload.EpisodesOf(files).Files()
-	for i := range census {
-		f := &census[i]
-		season, stated := f.Stated()
-		if stated && season == 0 {
-			continue
-		}
-		if !f.Owned || !f.SpanOK || stated && season != meta.Season || severalTokens(f.Name) {
-			return 0, 0, false
-		}
-		if f.Absolute {
-			absolutes++
-		}
-		spans = append(spans, f.Span)
-	}
-	first, last, ok = unbroken(spans)
-	if !ok || first < 2 || first < meta.SeasonFirst || last > meta.SeasonLast {
-		return 0, 0, false
-	}
-	return first, last, absolutes == 0 || absoluteFits(first, last, absolutes == len(spans), meta)
-}
-
-// absoluteFits reports whether absolute file numbers first to last can only
-// be the season's own. They are not where they could as well count from the
-// start of a later cour, nor, in a later season, where they could count from
-// the start of the series: there all must be absolute and start where the
-// entry's run does.
-func absoluteFits(first, last int, all bool, meta *EntryInfo) bool {
-	if meta.SeasonFirst > 1 && last <= meta.SeasonLast-meta.SeasonFirst+1 {
-		return false
-	}
-	return meta.Season == 1 || all && first == meta.SeasonFirst
-}
-
-// severalTokens reports whether a file's own name holds two or more SxxExx
-// tokens, of which the census reads one.
-func severalTokens(name string) bool {
-	return len(payload.EpisodeToken.FindAllStringIndex(path.Base(name), 2)) > 1
-}
-
-// unbroken is the run spans cover together, ok false with none or a gap. It
-// sorts spans.
-func unbroken(spans []payload.EpisodeSpan) (first, last int, ok bool) {
-	if len(spans) == 0 {
-		return 0, 0, false
-	}
-	slices.SortFunc(spans, func(a, b payload.EpisodeSpan) int { return cmp.Compare(a.First, b.First) })
-	first, last = spans[0].First, spans[0].Last
-	for _, s := range spans[1:] {
-		if s.First > last+1 {
-			return 0, 0, false
-		}
-		last = max(last, s.Last)
-	}
-	return first, last, true
 }
 
 // packSeasonNumber resolves the season a PACK is labeled with, in the one
@@ -431,12 +305,14 @@ func rangeSeason(n int, ranges []SeasonRange) (season, hits int) {
 }
 
 // releaseFlags returns the real, verifiable release flags in an arr-parseable
-// suffix shape: the resolution, source and Remux (titleQuality), "Dual Audio" from SeaDex's structured flag, and the bracketed release
-// group. A flag this app does not hold is omitted, never guessed: SeaDex's tags
-// name no source or Remux.
+// suffix shape: the resolution, source and Remux the torrent's own file names
+// state, "Dual Audio" from SeaDex's structured flag, and the bracketed release
+// group. A flag this app does not hold is omitted, never guessed. SeaDex's tags
+// name no source or Remux, so the file names are the only evidence for them.
 func releaseFlags(t *seadex.Torrent) []string {
 	var flags []string
-	q := titleQuality(t)
+	// payload.Names owns which files vote, shared with the daemon.
+	q := classify.FileQuality(t.Files)
 	if q.Resolution != "" {
 		flags = append(flags, q.Resolution)
 	}
@@ -493,7 +369,7 @@ type derived struct {
 // derive is the file-name derivation with the entry's placement
 // (wantedPlacement): under a resolved season 0 the last token becomes the
 // mapped run, or the name stays whole; else a pack's token collapses to its
-// label (packPlacement) with the payload's revision (withRevision),
+// season label (packSeasonNumber) with the payload's revision (withRevision),
 // a single SxxExx token takes the resolved season, and an absolute "- NN" or
 // marker-less single, or a two-season pack, keeps its name.
 func derive(t *seadex.Torrent, meta *EntryInfo) derived {
@@ -518,13 +394,13 @@ func derive(t *seadex.Torrent, meta *EntryInfo) derived {
 	if namesSeasons(t.Files) {
 		return derived{title: base, base: base}
 	}
-	w, labeled := packPlacement(t, meta)
+	s, labeled := packSeasonNumber(t, meta)
 	l, sxx := payload.FileToken(base)
 	switch {
 	case l == nil:
 		return derived{title: base, base: base}
 	case labeled:
-		return relabel(base, l, sxx, renderToken(w), t)
+		return relabel(base, l, sxx, renderToken(wanted{kind: wantSeason, season: s}), t)
 	case sxx:
 		// Only the LAST episode token collapses: scene naming puts the marker after
 		// the title, so an SxxExx-shaped substring of the title is kept verbatim.
@@ -682,6 +558,13 @@ func namesSeasons(files []seadex.File) bool {
 	return named && !ok
 }
 
+// ownedPackSeason is packSeason over the seasons the files' own SxxExx tokens
+// state (payload.FileEpisode.Season), never a context season.
+func ownedPackSeason(files []seadex.File) (season int, ok bool) {
+	season, ok, _ = payload.OneSeason(payload.EpisodesOf(files).Files(), func(f *payload.FileEpisode) (int, bool) { return f.Season, f.Seasoned })
+	return season, ok
+}
+
 // titleBase picks the path fragment a DERIVED title headlines with: the file's
 // own base name, or the nearest ancestor directory component when the base
 // carries no episode evidence and that directory carries both episode evidence
@@ -717,6 +600,44 @@ func hasNonTokenText(s string) bool {
 	return false
 }
 
+// packEvidence is the three-valued statement a torrent's FILE LIST makes about
+// how many episodes it contains. It exists because a census that names no
+// single episode is NOT proof of a pack, nor the reverse: absent files, naming
+// outside the two recognized token forms, and one number on two names all
+// prove nothing. Any policy that acts on "the files say this is not a pack"
+// must tell positive evidence from none, which a bool cannot express.
+type packEvidence int
+
+const (
+	// packEvidenceUnknown proves NOTHING: no recognized token, or files that
+	// may hold one episode or several (payload.Episodes). It is the zero value,
+	// so an absent census reads as no evidence rather than as a verdict.
+	packEvidenceUnknown packEvidence = iota
+	// packEvidenceSingle is a census of one numbered episode and nothing that
+	// could be another (payload.Episodes.Single): positive proof of one
+	// episode, with its span.
+	packEvidenceSingle
+	// packEvidencePack is two or more episodes outside season 0 the owned
+	// tokens prove (payload.Episodes.Regular).
+	packEvidencePack
+)
+
+// packEvidenceOf grades what a torrent's file list proves about its episode
+// count (payload.Episodes): one episode (Single), two or more outside season
+// 0 (Regular, also where the numbering restarts), else nothing, as for one
+// episode beside its own split or its copy in another numbering form, an
+// owned token that states none, a numbered special or a file with no token.
+func packEvidenceOf(t *seadex.Torrent) packEvidence {
+	e := payload.EpisodesOf(t.Files)
+	if _, single := e.Single(); single {
+		return packEvidenceSingle
+	}
+	if e.Regular() > 1 {
+		return packEvidencePack
+	}
+	return packEvidenceUnknown
+}
+
 // ownedPack reports whether t's files number two or more episodes outside
 // season 0 and their numbering never restarts (payload.Episodes.Regular):
 // only then may a pack's label rest on its files, where isPack only refuses.
@@ -734,7 +655,7 @@ func isPack(t *seadex.Torrent) bool {
 }
 
 // episodeSpan is the span of the one episode a census holds
-// (payload.Episodes.Single): a single release's placement.
+// (payload.Episodes.Single): a single release's placement and the harvest's.
 func episodeSpan(files []seadex.File) (payload.EpisodeSpan, bool) {
 	return payload.EpisodesOf(files).Single()
 }
@@ -768,7 +689,9 @@ func representativeFile(files []seadex.File) string {
 }
 
 // entryURL is the SeaDex entry page for an AniList id under the canonical
-// site base (seadex.DefaultBaseURL), or "" when the id is unknown - the per-item info URL (the feed <comments>), so the
+// site base (seadex.DefaultBaseURL, the same constant defaultSeaDexBaseURL -
+// and through it the reader's InfoURL allowlist - is derived from), or "" when
+// the id is unknown - the per-item info URL (the feed <comments>), so the
 // operator can see why a release is curated. The URL rule is the shared
 // SeaDex contract in internal/seadex; this is a thin delegate, like
 // validInfoHash.
@@ -784,17 +707,17 @@ func validInfoHash(h string) string {
 	return seadex.ValidInfoHash(h)
 }
 
-// sortFeed orders a journal feed newest-first by first-seen time, then by
-// key, so that a restart changes no page a program is reading. The stored
-// feed is deliberately bounded by AGE alone (feedJournalMaxAge,
+// sortFeed orders a journal feed newest-first by first-seen time (stable, so
+// items journaled in the same rebuild keep catalogue order). The persisted
+// journal is deliberately bounded by AGE alone (feedJournalMaxAge,
 // journal.go), never by count: growJournal marks every new identity seen
 // before this runs, so evicting an item here would permanently deny it RSS
 // exposure (the publication log can never re-admit it). Size caps apply only at
 // render/serve time (applyPaging + maxItems, query.go), evicting from the
-// rendered view.
+// rendered view, and maxFeedBytes bounds the persisted snapshot as a whole.
 func sortFeed(items []journalItem) []journalItem {
-	slices.SortFunc(items, func(a, b journalItem) int {
-		return cmp.Or(b.FirstSeen.Compare(a.FirstSeen), strings.Compare(a.Key, b.Key))
+	slices.SortStableFunc(items, func(a, b journalItem) int {
+		return b.FirstSeen.Compare(a.FirstSeen)
 	})
 	return items
 }

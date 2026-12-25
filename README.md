@@ -1,211 +1,168 @@
 # seadex-scout
 
-seadex-scout compares your anime library in Sonarr and Radarr with [SeaDex](https://seadex.moe), the list of the best anime releases, and offers SeaDex's releases to Sonarr and Radarr as a feed.
+[![Image Size](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/cplieger/seadex-scout/badges/size.json)](https://github.com/cplieger/seadex-scout/pkgs/container/seadex-scout) [![Platforms](https://img.shields.io/badge/platforms-amd64%20%7C%20arm64-blue)](https://github.com/cplieger/seadex-scout/pkgs/container/seadex-scout) [![base: Distroless](https://img.shields.io/badge/base-Distroless_nonroot-4285F4?logo=google)](https://github.com/cplieger/seadex-scout/blob/main/Dockerfile) [![Mutation](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/cplieger/seadex-scout/badges/mutation.json)](https://github.com/cplieger/seadex-scout/issues?q=label%3Agremlins-tracker) [![SBOM](https://img.shields.io/badge/SBOM-SPDX-1D4ED8)](https://github.com/cplieger/seadex-scout/releases)
 
-**This is version 3 while it is being built.** It has no page yet: everything is done by command or over its API. Put nothing real behind its sign-in: nobody outside has examined it. The version for every day is on the branch `main`.
+<!-- hub-overview BEGIN -->
+seadex-scout keeps your Sonarr and Radarr anime library in sync with the best releases on [SeaDex](https://seadex.moe), the community list of the best release for each show. It shows where a better release exists and leaves downloads to Sonarr and Radarr.
+
+![The seadex-scout Grafana dashboard showing 10 upgrades, 2 findings to check by hand, a breakdown of the library by verdict, and the table of upgrades available](docs/images/dashboard.png)
 
 ## What it does
 
-- **It compares.** Once a day it reads your library, all of SeaDex and the map between their numbers, and says for each film, season and special what you have: the best release, a listed alternative, one SeaDex does not list, an older version, or nothing.
-- **It offers.** Two feeds, one for Nyaa and one for AnimeBytes, carry only what SeaDex lists. Sonarr, Radarr and Prowlarr read them like any other indexer.
-- **It changes nothing** in Sonarr, Radarr or on your disk.
+seadex-scout helps you keep your anime library on SeaDex's recommended releases:
 
-## Start
+- Tells you when SeaDex lists a better release than yours, or a newer v2 or REPACK of it.
+- Shows those upgrades, and how much of your library matches SeaDex, in Grafana.
+- Writes an on-demand report comparing each season, film and special you have with SeaDex.
+- Can offer SeaDex's picks to Sonarr and Radarr as an indexer, so they download them under your quality rules.
 
-Save [`compose.yaml`](compose.yaml) and start it:
+You can leave out remuxes, require dual audio, skip specials and add AnimeBytes releases.
 
-```sh
-docker compose up -d
+## Who it is for
+
+seadex-scout is built for people who keep an anime library in Sonarr or Radarr and want it on the releases SeaDex recommends. It compares the files you already have, one season, film or special at a time. Without it, you would open each show on SeaDex and compare its release groups with your files by hand.
+
+You need a Sonarr instance, a Radarr instance or both, with anime in them. Sonarr 4 and Sonarr 5 both work. Behind a reverse proxy, the proxy must pass the `X-Application-Version` header, and Sonarr 5 must be reachable on `/api/v5`. A Sonarr 5 series set to an episode order other than TheTVDB's aired one is not compared. seadex-scout reports through its log, so its alerts come from your Loki and Alertmanager, and its dashboard from Grafana. The [monitoring guide](https://github.com/cplieger/docs/blob/main/docs/monitoring.md#the-smallest-stack-sends-notifications-only) sets them up. The optional indexer needs a Prowlarr instance with its Nyaa or AnimeBytes indexer.
+
+seadex-scout is free software under the GPL-3.0-or-later license.
+<!-- hub-overview END -->
+
+## Quick start
+
+The image is on GitHub Container Registry and Docker Hub, for `amd64` and `arm64`. This is the [`compose.yaml`](compose.yaml) in this repository.
+
+```yaml
+services:
+  seadex-scout:
+    image: ghcr.io/cplieger/seadex-scout:latest
+    container_name: seadex-scout
+    restart: unless-stopped
+    # Create ./config and run "sudo chown 1000:1000 config" before the first start,
+    # or the container restarts in a loop. If you set PUID and PGID in .env, use those numbers.
+    user: "${PUID:-1000}:${PGID:-1000}"
+    environment:
+      - SONARR_URL  # from .env, the address you open Sonarr at, such as http://192.0.2.10:8989
+      - SONARR_API_KEY  # from .env, found in Sonarr under Settings, General, API Key
+      - RADARR_URL  # optional, set both RADARR_ lines in .env to add Radarr
+      - RADARR_API_KEY
+      - SEADEX_SCOUT_FEED_KEY  # these three are for the optional indexer, see docs/torznab-indexer.md
+      - SEADEX_SCOUT_PROWLARR_KEY
+      - SEADEX_SCOUT_AB_PASSKEY
+    volumes:
+      - "./config:/config"  # config.yaml, saved state and the reports folder
 ```
 
-The data lies in a volume that Docker manages. If you mount a folder of your own at `/data` instead, or set another `user:`, the folder must belong to the user the container runs as; when it does not, the first start ends and its log says which command repairs it.
+1. In the folder that holds `compose.yaml`, create the config folder: `mkdir config && sudo chown 1000:1000 config`. If your `.env` sets `PUID` and `PGID`, use those numbers instead of `1000`.
+2. Create a file named `.env` beside `compose.yaml` with these two lines:
 
-The container has a network of its own. To reach Sonarr, Radarr and Prowlarr by their names, put it into theirs: add their network to `compose.yaml` as an [external network](https://docs.docker.com/reference/compose-file/networks/#external). Otherwise use the machine's address and their published ports, such as `http://192.168.1.20:8989`.
+   ```sh
+   SONARR_URL=http://192.0.2.10:8989
+   SONARR_API_KEY=your-sonarr-api-key
+   ```
 
-Every command below runs in the container. For less typing:
+   `SONARR_URL` is the address you open Sonarr at from another device on your network, not `localhost`. The API key is on Sonarr's Settings, General page. Add `RADARR_URL` and `RADARR_API_KEY` the same way to include Radarr.
+3. Run `docker compose up -d`.
+4. To get a message for each new upgrade, set up the [smallest monitoring stack](https://github.com/cplieger/docs/blob/main/docs/monitoring.md#the-smallest-stack-sends-notifications-only) and load seadex-scout's alert rules into it, as that page shows. This step is optional.
 
-```sh
-scout() { docker exec -i seadex-scout /seadex-scout "$@"; }
-```
+Run `docker logs seadex-scout`. You should see `sonarr reachable`. Findings then appear as `better release available` lines. If you see `sonarr ping failed at startup`, the address is wrong or Sonarr is down.
 
-### 1. Connect Sonarr and Radarr
+On Unraid, open the **Apps** tab, search for seadex-scout and click **Install**. Enter your Sonarr URL and API key, then start it.
 
-Leave out what you do not have. `key` is under Settings, General in each of them. The Prowlarr addresses are needed for the feeds alone: in Prowlarr, open the indexer's menu and copy its Torznab address. `key` there is Prowlarr's own API key; leave it out if Prowlarr asks for none.
+## Reading the results
 
-```sh
-scout call settings.save_connections - <<'JSON'
-{
-  "If-Match": "\"default\"",
-  "servers": [
-    {"id": "", "kind": "sonarr", "url": "http://sonarr:8989", "public_url": "", "key": {"value": "..."}, "only_tags": [], "skip_tags": []},
-    {"id": "", "kind": "radarr", "url": "http://radarr:7878", "public_url": "", "key": {"value": "..."}, "only_tags": [], "skip_tags": []}
-  ],
-  "prowlarr": {"nyaa_url": "http://prowlarr:9696/1/api", "animebytes_url": "", "key": {"value": "..."}},
-  "animebytes": {"account": false}
-}
-JSON
-```
+The Grafana dashboard each release ships, for Grafana 13.2 or newer, lists up to 200 current upgrades with links to the release and the show in Sonarr or Radarr. Each row shows the download size and the size change when they are known. The dashboard also shows how much of your library is at SeaDex's best or alt. Tiles at the top appear only while the scout needs a look, such as checks that stopped or an error to fix. [Monitoring and alerts](docs/monitoring.md#dashboard) shows how to import it.
 
-It asks Sonarr and Radarr before it saves and names what is wrong, such as `key_refused` or `no_answer`. The first full check starts by itself. It takes from half a minute to some minutes.
+With the rules from step 4 loaded, your Alertmanager sends each new upgrade to Discord, email or any receiver it supports, with a link to the release. To stop the messages for one show, add its `al_id` to `filters.ignore`.
 
-### 2. Read the result
+For a full report, run this while the container is up:
 
 ```sh
-scout call jobs.list                                        # the newest first, those of before stay for a while
-scout call jobs.wait '{"id": "<id of the full_check>"}'     # answers when it has ended: done, partly or failed
-scout call library.list '{"verdict": ["have_unlisted"]}'    # what SeaDex has something better for
+docker exec seadex-scout /seadex-scout report
 ```
 
-`counts` says how many titles there are of each verdict, `as_of` how old the oldest part of the list is, and `missing_sources` what could not be read the last time; when all was read it is not there. An empty list with something in `missing_sources` does not mean that all is well: `comparison` means that there is no list yet.
+It writes a timestamped Markdown and JSON pair into `config/reports`, with a verdict for each season, film and special. [How seadex-scout works](docs/how-it-works.md#the-report) explains every verdict.
 
-| Verdict | It means |
+## Adding the indexer
+
+The indexer is off until you set it up. It offers SeaDex's picks to Sonarr and Radarr as a Torznab indexer, marked so a Custom Format can score them. It finds releases by searching through the Nyaa and AnimeBytes indexers you already have in Prowlarr.
+
+You fill in the `indexer` section of `config.yaml`, add port `9118` to the service, and add the feed to Sonarr and Radarr as a Torznab indexer. Give it category `5070` in Sonarr and `2000` in Radarr, because the indexer tells the two apart by them. Then you create two Custom Formats, one for SeaDex's best picks and one for its alternatives. In that indexer's settings in Sonarr, tick **Anime Standard Format Search**. Without it, Sonarr asks only for single episodes, which the indexer answers only for specials, and you get nothing else.
+
+An entry with a TMDB movie ID reaches Radarr under its own title, and one with a TVDB ID reaches Sonarr. A film or special that TVDB files under a series, or on episodes of one of its seasons, reaches Sonarr under that series' title and episodes, such as `Code Geass S00E04` or `Initial D S03E01`. A film the map cannot name that way is offered to Radarr only, so Sonarr never has to guess which episode it is. It reaches Sonarr once animap places its episodes on TVDB.
+
+Right after setup, the indexer's RSS list is empty. It lists only picks SeaDex adds from then on. Sonarr and Radarr find the older ones when they search. [Torznab feed setup](docs/torznab-indexer.md) has every click.
+
+## Configuration reference
+
+Settings live in one file, `config/config.yaml`. The first start writes it from the annotated [`config.example.yaml`](config.example.yaml) with a generated `feed_api_key`. seadex-scout reads it once at start, so restart the container after an edit. A misspelled key stops the start with an error that names it, such as `unknown configuration key "anime_bytes"`.
+
+The starter file reads the four connection settings below from the environment. Turn on at least Sonarr or Radarr. Any value in the file can name a `SONARR_*`, `RADARR_*` or `SEADEX_SCOUT_*` variable as `${VAR}`, so secrets can stay in `.env`.
+
+| Variable | Description | Default |
+| --- | --- | --- |
+| `SONARR_URL` | Where seadex-scout reaches Sonarr. Unset turns Sonarr off. | _(unset)_ |
+| `SONARR_API_KEY` | Sonarr's API key, needed when `SONARR_URL` is set. | _(unset)_ |
+| `RADARR_URL` | Where seadex-scout reaches Radarr. Unset turns Radarr off. | _(unset)_ |
+| `RADARR_API_KEY` | Radarr's API key, needed when `RADARR_URL` is set. | _(unset)_ |
+| `CONFIG_PATH` | Path of the config file. | `/config/config.yaml` |
+
+The settings most people change:
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `mode` | `daemon` | `daemon` runs on a schedule. `report` writes one report and exits. |
+| `poll_interval` | `15m` | How often to check SeaDex for changes. Minimum `15m`. `off` hands scheduling to an outside tool. |
+| `animebytes` | `false` | Set `true` when you have an AnimeBytes account, to include its releases and links. A release you already hold counts either way. |
+| `filters.exclude_remux` | `false` | Leave out releases classified as remux. |
+| `filters.require_dual_audio` | `false` | Leave out releases that are not dual audio. |
+| `filters.exclude_specials` | `false` | Leave out the Sonarr copy of entries that land only in a series' season 0, such as specials and films TVDB lists there. Their Radarr copy stays. |
+| `filters.ignore` | `[]` | AniList IDs of shows to stop warning about, as whole numbers. They still appear in the report and the indexer. |
+| `arr_tags.include` | `[]` | Check only items with one of these Sonarr or Radarr tags. `[]` checks everything. |
+| `arr_tags.exclude` | `[]` | Never check items with one of these tags. An exclude wins over an include. |
+| `sonarr.public_url` | _(unset)_ | The Sonarr address your browser uses, for links in the report. Empty reuses `sonarr.url`. |
+| `report.dir` | `/config/reports` | Where each report pair is written. |
+| `log.level` | `info` | `debug`, `info`, `warn` or `error`. The shipped alert rules need `info`. |
+
+[Configuration](docs/configuration.md) lists every key, including the indexer settings and how to run checks from an outside scheduler.
+
+| Mount | Description |
 | --- | --- |
-| `have_unlisted` | your release is not on SeaDex, and what it recommends is better |
-| `have_alternative` | you have a release SeaDex lists, and there is a better one |
-| `have_older_version` | you have the best release, and its group has made it anew since |
-| `have_best` | nothing to do |
-| `no_file` | SeaDex lists releases, you have no file |
-| `unknown` | it cannot be told; `reason` says why |
-| `not_on_seadex` | SeaDex has no entry |
+| `/config` | `config.yaml`, saved state, the indexer's `feed.json` and the `reports` folder. |
 
-A line is one entry of SeaDex, so a season can have several: `episodes` says which part a line is, such as `S01E13-E25`. `have` are the groups of your files, `releases` what SeaDex lists; those with `best` are what it recommends.
-
-### 3. Give Sonarr the feed
-
-```sh
-scout call feed.show
-```
-
-In Sonarr: Settings, Indexers, add **Torznab**. URL `http://seadex-scout:9118/nyaa`, API path `/api`, and the `secret` of the feed `nyaa` as API key. Choose the category Anime under both Categories and Anime Categories, and switch on **Anime Standard Format Search**: without it Sonarr never asks for a whole season of an anime. When Sonarr is not in the same Docker network, use the address of the machine instead of the name. The feed starts empty and fills with what SeaDex adds from now on; a search finds whatever SeaDex lists and Prowlarr finds at the tracker. Each feed has a secret of its own, and it opens nothing else. The links in the AnimeBytes feed carry your passkey, so give the secret of `ab` only to your own Sonarr, Radarr or Prowlarr.
-
-Until the first full check is done, the feed answers with an error, and Sonarr says so when you add it. After that an empty feed holds one entry, `seadex-scout online - no curated releases yet`: it only tells Sonarr that all is well. A search needs the name in `q`, as Sonarr sends it.
-
-## For people
-
-```sh
-scout call people.first '{"name": "ann"}'
-```
-
-makes the first admin and gives a one-time code that lasts a day. Until there is a page the first sign-in goes over `POST /api/sign-in`: send `name` and the code as `password`, and the answer says in `needed` what is still missing, such as a password and an authenticator app.
-
-Do this before you make a key for an agent. A key made by command belongs to the first admin, and when there is none it makes one called `admin`.
-
-## For an agent
-
-An agent needs an address and a key:
-
-```sh
-scout call keys.make '{"name": "agent", "holds": ["library.read", "library.mark", "checks.run", "jobs.read"]}'
-curl -H "Authorization: Bearer <secret>" http://<machine>:9118/api/library
-```
-
-`scout call permissions.list` says what each permission allows and which are grave. Give a key only what its work needs.
-
-It sends the `secret` as `Authorization: Bearer ...`, from the home network to `http://<machine>:9118`, from anywhere else to `https://<machine>:9443`. That port answers with a certificate of its own, for the name `seadex-scout.internal`; a program checks it with `/data/tls-public/bundle.pem` instead of switching the check off. It lists the library with `GET /api/library` and starts a full check with `POST /api/checks/full`. `GET /api/reference` describes every call, its fields, its permission and its refusals as text, `GET /api/openapi.json` the same for programs. With `?mine=true` both name only the calls the key opens, which is much shorter. On the server `scout calls` lists all calls, and `scout calls library.list` explains one.
-
-Grave permissions, such as `connections.edit`, are never given by accident and never taken unencrypted.
-
-## Let Sonarr or Radarr fetch a release
-
-```sh
-scout call send.start '{"id": "<id from library.list>", "url": "<url of one of its releases>"}'
-scout call releases.sent
-```
-
-Sonarr or Radarr searches its own indexers, so it needs one that finds SeaDex's releases, such as the feed above, and a download program. It fetches the release only when an indexer offers exactly this one, and only for this season or film. The search can take minutes: Sonarr 4 asks for every episode by itself. The job ends when the answer is known, and `releases.sent` keeps it:
-
-| State | Meaning |
+| Port | Description |
 | --- | --- |
-| `sent` | the server fetches it; with `already_loading` it did so before |
-| `not_sent` | nothing was fetched, and `why` says why |
-| `open` | the server was asked, and the answer got lost. The next check looks into its history. The app never asks a second time by itself |
+| `9118` | The optional indexer. Bound only when a Torznab URL is set. |
 
-| `why` | What to do |
-| --- | --- |
-| `not_offered` | no indexer of the server offers this release. Does it have one that does, such as the feed? |
-| `read_otherwise` | the server takes it for another season or title. Send it by hand in the server |
-| `search_failed` | the server answered the search with an error. Its log says more; try again later |
-| `server_refused` | the server found it and did not take it. Is a download program set up there? |
-| `away` | the server did not answer. Is it running? |
-| `app_ended` | this app was stopped before it asked. Send it again |
+## Security
 
-## What is new
+seadex-scout opens no port until you set up the indexer. The indexer then answers only requests that carry its `feed_api_key`, and refuses the rest with `401`.
 
-`library.list '{"new": ["yes"]}'` lists the lines for which SeaDex recommends other releases than before, when they are not in your library yet. `library.seen '{}'` marks them all as seen, `{"ids": [...]}` only some.
+Keep the indexer on your local network, because the AnimeBytes RSS links it serves contain your AnimeBytes passkey. If you write the passkey into `config.yaml` itself rather than `.env`, a backup of `config` carries it too.
 
-The app also tells you by itself, in one message per check: when SeaDex recommends something better than what you have, and when Sonarr or Radarr refuses its key. `messages.list` reads them, and each person chooses with `messages.wish_save` what they want to hear. `other_release` is off at first: it also tells of new picks for titles without a file, or where one of SeaDex's alternatives is there.
+seadex-scout never logs an API key, and sends the Prowlarr key in a request header rather than in a URL. The image runs as a non-root user on a distroless base, which has no shell. [Security](docs/hardening.md) has a hardened compose setup.
 
-## When something does not work
+## Troubleshooting
 
-`problems.list` says what is wrong right now, since when, and what helps: a library server that is away or refuses its key, SeaDex or the ID map that did not answer. A problem goes by itself at the first check that finds all well. While a source is away, the list and the feed keep what they had from it.
+The healthcheck runs `seadex-scout health`, which reads a marker file each completed check refreshes. Unhealthy means the last read of your Sonarr or Radarr library failed, or no check has finished in 3 hours. A `poll_interval` over 1 hour lengthens that wait. A SeaDex outage keeps the container healthy and keeps your existing findings.
 
-For an alarm program the app has numbers in Prometheus' form at `/metrics`, on a port of its own that answers only inside the container; `SEADEX_SCOUT_OPS=:9090` opens it to the containers beside it. They hold no titles. [docs/alerts.yaml](docs/alerts.yaml) is a ready rule: nothing was checked for two days.
+- The container restarts in a loop at the first start. The `config` folder does not belong to the container user. Run the `chown` from the quick start.
+- The log says `no config found; wrote a starter config, but it cannot start yet`. `SONARR_URL` or `SONARR_API_KEY` did not reach the container. Check `.env`, then restart.
+- The log says `sonarr ping failed at startup`. Use Sonarr's network address, not `localhost`, and check that Sonarr is running.
+- The log says `sonarr API unsupported`. Sonarr answered, but seadex-scout cannot read its API. The `error` text names the fix, and [Monitoring and alerts](docs/monitoring.md#log-contract) lists each one.
+- The indexer finds nothing on searches. Tick **Anime Standard Format Search** on the indexer in Sonarr.
 
-## When you do not want a release
+## Monitoring
 
-Mark the line as done. The list leaves it out, and it comes back by itself when SeaDex recommends other releases for it.
+seadex-scout writes JSON logs to standard output and has no metrics endpoint. Eight Loki alert rules ship in [`alerts/logql.yaml`](alerts/logql.yaml), and a Grafana dashboard for Grafana 13.2 or newer ships with every release as `grafana-dashboard.json`. On Grafana 13.1 or older, take it from release [v2.12.1](https://github.com/cplieger/seadex-scout/releases/tag/v2.12.1), the last one in the older dashboard format, and maintain it yourself. [Monitoring and alerts](docs/monitoring.md) explains both and shows how to load them.
 
-```sh
-scout call library.done '{"ids": ["<id from library.list>"]}'
-```
+## Documentation
 
-It takes up to 500 lines at once. `library.reopen` puts them back, and `library.list '{"done": ["yes"]}'` lists what is done. This tidies the list and nothing else: the feed still offers those releases, and a search in Sonarr or Radarr still finds them.
-
-## When a title is matched wrongly
-
-seadex-scout learns from a public ID map which season or film an entry of SeaDex is. Where the map is wrong, or silent, say it yourself. The entry's number stands at the end of its SeaDex address.
-
-```sh
-scout call corrections.try '{"anilist_id": 154587, "tvdb_id": 424536, "season_tvdb": 1}'
-scout call corrections.save '{"anilist_id": 154587, "tvdb_id": 424536, "season_tvdb": 1}'
-```
-
-`try` shows the lines of the library before and after, and `beside` them other entries that stand in the same season already; it saves nothing. `save` counts at once; the feed follows with the next full check. A correction takes the place of all the map says about the entry, so name everything it needs:
-
-| Field | What it says |
-| --- | --- |
-| `tvdb_id` | the series at TVDB, for Sonarr |
-| `season_tvdb` | its season there |
-| `season_kind` | `present`: one season; with `season_tvdb` 0 the specials. `absent`: the whole series |
-| `tmdb_movies` | the films at TMDB, for Radarr |
-| `anidb_id` | the anime at AniDB: the entry keeps what the map knows about its episodes |
-
-`corrections.list` shows them beside what the map says, `corrections.remove '{"anilist_id": 154587}'` takes one back. `corrections.import` takes many at once: what the list gives, or the records of an `overrides.json` of version 2, as `{"items": [...]}` and without their old field `type`.
-
-## Settings
-
-| Read and save with | What it holds |
-| --- | --- |
-| `settings.get_connections`, `settings.save_connections` | Sonarr, Radarr, Prowlarr, AnimeBytes |
-| `settings.get_checks`, `settings.save_checks` | `full_hours`, the hours between two full checks: 6 to 168. `quick_minutes`, the minutes between two quick checks: 15 to 1440, 0 for none. A quick check asks SeaDex only for what changed and reads nothing else |
-| `settings.get_filters`, `settings.save_filters` | what to leave out: with `no_specials` the specials, and releases with a tag of SeaDex, such as `{"tag": "broken", "library": true, "feed": true}` in `skipped_tags` |
-
-A save sends the whole section, and with it as `If-Match` the tag of what was read, so that nobody overwrites somebody else's change. The command that reads a section says which tag to send, and it goes into the JSON as in step 1:
-
-```sh
-scout call settings.save_checks '{"If-Match": "\"default\"", "full_hours": 48, "quick_minutes": 60}'
-scout call settings.save_filters '{"If-Match": "\"default\"", "no_specials": true, "skipped_tags": []}'
-```
-
-Send every field, also those that stay as they are.
-
-A change of connections or filters starts a full check by itself. `scout calls settings.save_filters` shows every field of a section. A secret that was read as `{"set": true}` is sent back like that and stays.
-
-## Copies
-
-A copy of all data is made after the first start and then every night at 3:30, in the time zone of the container (`TZ`), and stays for seven days in `/data/copies`. `scout call copy.start` makes one now; it ends after seven days too. It holds your keys in readable form. `scout call copies.list` lists them. To bring one back:
-
-```sh
-docker compose stop
-docker compose run --rm seadex-scout restore            # lists them
-docker compose run --rm seadex-scout restore <name>
-docker compose up -d
-```
-
-## More
-
-- [How the comparison and the titles of the feed work](docs/how-it-works.md). It describes the version on `main` where settings are named.
-- [Contributing](CONTRIBUTING.md), [security](https://github.com/cplieger/seadex-scout/security/policy), [license](LICENSE) (GPL-3.0-or-later), [notices](THIRD_PARTY_NOTICES.md).
+- [Torznab feed setup](docs/torznab-indexer.md) connects the indexer to Prowlarr, Sonarr and Radarr.
+- [Configuration](docs/configuration.md) lists every setting and shows how to run checks from an outside scheduler.
+- [How seadex-scout works](docs/how-it-works.md) explains matching, the report verdicts, release versions and the indexer.
+- [Fixing a wrong or missing match](docs/fixing-a-mapping.md) shows how to correct one.
+- [Monitoring and alerts](docs/monitoring.md) describes the log lines, health, dashboard and alert rules.
+- [Security](docs/hardening.md) has a hardened compose setup and explains credential handling.
 
 ## Credits
 
@@ -213,4 +170,18 @@ docker compose up -d
 - The way seadex-scout compares the release groups in a Sonarr or Radarr anime library with SeaDex follows [seadexarr](https://github.com/bbtufty/seadexarr).
 - The indexer reads a release's tracker ID from its page URL and accepts only an ID made of digits. Both rules follow [seadexerr](https://github.com/Ryder-C/seadexerr), a Prowlarr indexer for SeaDex releases.
 
-SeaDex, Sonarr, Radarr, Prowlarr, Nyaa and AnimeBytes are other people's projects and have nothing to do with this one. This project was built with AI assistance: a human decides what it does and is responsible for it.
+## Contributing
+
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Disclaimer
+
+This project is built with care and follows security best practices, but it is intended for personal / self-hosted use. No guarantees of fitness for production environments. Use at your own risk.
+
+This project was built with AI assistance. The human maintainer defines architecture, supervises implementation, and makes all final decisions.
+
+## License
+
+GPL-3.0-or-later. See [LICENSE](LICENSE). Its [`arrapi`](https://github.com/cplieger/arrapi) dependency is Apache-2.0. The image carries the license text of every bundled component under `/usr/share/licenses/`.
+
+Third-party attributions are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -9,7 +9,6 @@ import (
 	"context"
 	"log/slog"
 	"math/rand/v2"
-	"slices"
 	"time"
 
 	"github.com/cplieger/seadex-scout/internal/align"
@@ -57,10 +56,6 @@ type Match struct {
 	// (mapping.Index.MappingFor), nil when the map does not place it there or
 	// its record is not scoped to that season (align.ScopeSeason).
 	Episodes []int
-	// Placements are every TVDB episode the map places the entry on in its
-	// series, in aired numbering (mapping.Index.MappingFor), which align
-	// translates for a series Sonarr numbers in another order.
-	Placements []mapping.Placement
 	// Uncompared is the entry's copy in the other arr when copies judged only
 	// one: it holds no file for the entry. align.ClaimsCoverage decides whether
 	// the entry covers it.
@@ -74,51 +69,21 @@ type Match struct {
 // InLibrary reports whether the entry was matched to a library item.
 func (m *Match) InLibrary() bool { return m.Item != nil }
 
-// Special reports whether the copy is a special: a Sonarr copy that lands
-// only on season 0, read on its translated pairs for a series in another
-// order that places it (align.Translation.Special), else on its record
-// (mapping.Record.SonarrSpecial). A Radarr copy and a title-fallback match
-// never are.
-func (m *Match) Special() bool {
-	if m.Arr != library.ArrSonarr {
-		return false
-	}
-	if m.InLibrary() && align.OrderUnread(m.Item) {
-		return false // unknown this time, and hiding it would end its finding
-	}
-	if t := m.translation(); t != nil && t.Cause == align.Placed {
-		return t.Special()
-	}
-	return m.Record.SonarrSpecial()
-}
+// Special reports whether the copy is a special: a Sonarr copy whose record
+// lands only on season 0 (mapping.Record.SonarrSpecial). A Radarr copy and a
+// title-fallback match never are.
+func (m *Match) Special() bool { return m.Arr == library.ArrSonarr && m.Record.SonarrSpecial() }
 
 // SpecialsUnknown reports whether the entry is placed on season-0 episodes of
 // a series whose season-0 files are unknown (library.Item.SpecialsUnknown):
 // such an entry has no verdict this pass, which is not a resolved one.
 func (m *Match) SpecialsUnknown() bool {
-	if !m.InLibrary() || !m.Item.SpecialsUnknown() {
-		return false
-	}
-	if t := m.translation(); t != nil {
-		return slices.ContainsFunc(t.Pairs, func(p align.Pair) bool { return p.Season == 0 })
-	}
-	return len(m.Specials) > 0
-}
-
-// translation is the copy's align.Translate, nil out of the library.
-func (m *Match) translation() *align.Translation {
-	if !m.InLibrary() {
-		return nil
-	}
-	return align.Translate(m.Item, m.AlignEntry())
+	return len(m.Specials) > 0 && m.InLibrary() && m.Item.SpecialsUnknown()
 }
 
 // AlignEntry is the match as align.Decide reads it. It aliases m.Record.
 func (m *Match) AlignEntry() *align.Entry {
-	return &align.Entry{
-		Record: &m.Record, SiblingSeasons: m.SiblingSeasons, Seasons: m.Seasons, Specials: m.Specials, Episodes: m.Episodes,
-		Placements: m.Placements, AniListID: m.Entry.AniListID,
-	}
+	return &align.Entry{Record: &m.Record, SiblingSeasons: m.SiblingSeasons, Seasons: m.Seasons, Specials: m.Specials, Episodes: m.Episodes, AniListID: m.Entry.AniListID}
 }
 
 // coverage counts ID-mapping outcomes per arr for the cycle-complete coverage
@@ -343,9 +308,7 @@ func (r *matchRun) routeCopy(e *seadex.Entry, rec *mapping.Record, item *library
 
 func (r *matchRun) mapped(m *Match) Match {
 	m.SiblingSeasons = r.idx.SiblingSeasons(&m.Record)
-	facts, ok := r.idx.MappingFor(&m.Record)
-	m.Placements = facts.Placements
-	if ok {
+	if facts, ok := r.idx.MappingFor(&m.Record); ok {
 		m.Seasons = facts.Seasons
 		switch kind, _ := align.RecordSeason(&m.Record); kind {
 		case align.ScopeOffered:

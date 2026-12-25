@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -15,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -58,6 +60,47 @@ func TestServeMarksResponsesNonCacheable(t *testing.T) {
 	}
 	if got := rec.Header().Get("Pragma"); got != "no-cache" {
 		t.Errorf("Pragma = %q, want no-cache", got)
+	}
+}
+
+// TestRunRefusesEmptyAPIKey pins the fail-closed network boundary: run with no
+// configured API key returns a configuration error before binding a listener,
+// so an unauthenticated Torznab feed (whose AnimeBytes RSS links embed
+// ab_passkey) can never be served by any construction path. The cancelled
+// context guarantees the test cannot hang even if the guard regressed: a bound
+// server would fail with a listen/shutdown error that does not name
+// feed_api_key.
+func TestRunRefusesEmptyAPIKey(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := New(&Config{ABPasskey: "pk"}, nil, nil).run(ctx)
+	if err == nil {
+		t.Fatal("Run with empty APIKey returned nil, want a configuration error")
+	}
+	if !strings.Contains(err.Error(), "feed_api_key") {
+		t.Errorf("Run error = %v, want it to name feed_api_key", err)
+	}
+}
+
+// TestRunRefusesUnresolvedAPIKeyPlaceholder pins the other half of that
+// boundary: a feed_api_key left as a literal ${VAR} reference (the variable
+// unset or outside the expansion allowlist) is a GUESSABLE credential - the
+// placeholder spelling ships in the public config.example - on the only gate
+// protecting the /ab RSS body, whose download links embed ab_passkey. run must
+// refuse to bind on it exactly as it does on an empty key, and the error must
+// name only the field, never the value.
+func TestRunRefusesUnresolvedAPIKeyPlaceholder(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := New(&Config{APIKey: "${SEADEX_SCOUT_FEED_API_KEY}", ABPasskey: "pk"}, nil, nil).run(ctx)
+	if err == nil {
+		t.Fatal("Run with an unresolved ${VAR} APIKey returned nil, want a configuration error")
+	}
+	if !strings.Contains(err.Error(), "feed_api_key") {
+		t.Errorf("Run error = %v, want it to name feed_api_key", err)
+	}
+	if strings.Contains(err.Error(), "SEADEX_SCOUT_FEED_API_KEY") {
+		t.Errorf("Run error echoes the configured value: %v", err)
 	}
 }
 
@@ -149,7 +192,7 @@ func TestQueryTotalUpstreamFailureReturnsFault(t *testing.T) {
 	defer srv.Close()
 
 	log, rec := capture.New()
-	ix := warmedIndexer(&Config{ABTorznabURL: srv.URL, ProwlarrAPIKey: "k"}, log, srv.Client())
+	ix := New(&Config{ABTorznabURL: srv.URL, ProwlarrAPIKey: "k"}, log, srv.Client())
 
 	items, stats, fault := ix.query(t.Context(), url.Values{"t": {"tvsearch"}, "q": {"Frieren"}}, "ab")
 	if len(items) != 0 {
@@ -180,7 +223,7 @@ func TestServeTotalUpstreamFailureRendersTorznabError(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	ix := warmedIndexer(&Config{APIKey: "k", NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "pk"},
+	ix := New(&Config{APIKey: "k", NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "pk"},
 		nil, srv.Client())
 	rec := httptest.NewRecorder()
 	ix.serve(rec, httptest.NewRequest(http.MethodGet, "/nyaa?t=tvsearch&q=Frieren&apikey=k", nil))
@@ -197,11 +240,14 @@ func TestServeTotalUpstreamFailureRendersTorznabError(t *testing.T) {
 	}
 }
 
-// TestAFeedNotMadeYetIsAnErrorNotAnEmptyList: until the first check there is
-// no search index. An empty answer would tell Sonarr that nothing is there, so
-// both kinds of request get an error in Torznab's words and Prowlarr is not
-// asked; the first stored feed ends that.
-func TestAFeedNotMadeYetIsAnErrorNotAnEmptyList(t *testing.T) {
+// TestServeStartupSnapshotFailureRendersTorznabError pins the startup false-empty gate:
+// a daemon starting over a malformed feed snapshot (before any snapshot has ever loaded)
+// holds a zero-value in-memory snapshot that is a local fault, not a fresh install - so a
+// search must NOT contact Prowlarr (it would filter every result against nil curation
+// maps) and both request kinds must answer a Torznab <error> (code 900) rather than an
+// empty 200 feed the arr would record as a clean no-match. The WARN is bounded to one per
+// onset, and a subsequently written valid snapshot restores normal serving.
+func TestServeStartupSnapshotFailureRendersTorznabError(t *testing.T) {
 	upstreamCalls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		upstreamCalls++
@@ -210,13 +256,17 @@ func TestAFeedNotMadeYetIsAnErrorNotAnEmptyList(t *testing.T) {
 	defer srv.Close()
 
 	path := filepath.Join(t.TempDir(), "feed.json")
-	ix := warmedIndexer(&Config{APIKey: "k", DB: storeAt(path), Memory: testMemory, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "pk"},
-		nil, srv.Client())
+	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
+		t.Fatalf("write malformed snapshot: %v", err)
+	}
+	log, logRec := capture.New()
+	ix := warmedIndexer(&Config{APIKey: "k", SnapshotPath: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "pk"},
+		log, srv.Client())
 
 	rec := httptest.NewRecorder()
 	ix.serve(rec, httptest.NewRequest(http.MethodGet, "/nyaa?t=tvsearch&q=Frieren&apikey=k", nil))
 	body := rec.Body.String()
-	if !strings.Contains(body, `<error code="900"`) || !strings.Contains(body, "not ready yet") {
+	if !strings.Contains(body, `<error code="900"`) || !strings.Contains(body, "feed snapshot unavailable") {
 		t.Errorf("search body = %q, want a Torznab <error code=\"900\"> naming the unavailable snapshot", body)
 	}
 	if strings.Contains(body, "<rss") {
@@ -232,7 +282,19 @@ func TestAFeedNotMadeYetIsAnErrorNotAnEmptyList(t *testing.T) {
 		t.Errorf("RSS body = %q, want a Torznab <error code=\"900\"> instead of a false-empty feed", body)
 	}
 
-	writeSnapshotFile(t, path, &snapshot{Owners: ownsBy(7, keyed("nyaa:42", true))})
+	const warnMsg = "indexer feed snapshot unavailable; answering Torznab requests with an error until a snapshot loads"
+	if got := logRec.CountExact(warnMsg); got != 1 {
+		t.Errorf("snapshot-unavailable WARN count = %d, want 1 (bounded per onset); log output:\n%s",
+			got, strings.Join(logRec.Messages(), "\n"))
+	}
+
+	// A cycle writes a valid snapshot: the state clears and requests serve
+	// the feed normally again. The in-place rewrite lands on the memoized
+	// malformed file's inode within the filesystem's mtime granularity, so
+	// bump the mtime or matchesFailedFile would skip the reread (production
+	// writes are atomic renames, which install a new inode instead).
+	writeSnapshotFile(t, path, &snapshot{Owners: owns(), Published: map[string]bool{}})
+	bumpMtime(t, path)
 	tick(ix)
 	rec = httptest.NewRecorder()
 	ix.serve(rec, httptest.NewRequest(http.MethodGet, "/nyaa?apikey=k", nil))
@@ -276,7 +338,7 @@ func TestServeStampsTheTvdbIDOnBothRenderPaths(t *testing.T) {
 	defer srv.Close()
 
 	ix := warmedIndexer(&Config{
-		APIKey: "k", DB: storeAt(path), Memory: testMemory, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "pk",
+		APIKey: "k", SnapshotPath: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "pk",
 	}, nil, srv.Client())
 
 	const wantAttr = `<torznab:attr name="tvdbid" value="79525"/>`
@@ -333,7 +395,7 @@ func TestServeEmitsTheFilmTwinOnBothRenderPaths(t *testing.T) {
 	}))
 	defer srv.Close()
 	ix := warmedIndexer(&Config{
-		APIKey: "k", DB: storeAt(path), Memory: testMemory, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "pk",
+		APIKey: "k", SnapshotPath: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "pk",
 	}, nil, srv.Client())
 
 	const wantAttr = `<torznab:attr name="tvdbid" value="79525"/>`
@@ -412,9 +474,9 @@ func seedJournal(t *testing.T, ix *Indexer, scope string, items ...journalItem) 
 	defer ix.cache.mu.Unlock()
 	switch scope {
 	case upstreamNyaa:
-		ix.cache.nyaa = items
+		ix.cache.snap.NyaaFeed = items
 	case upstreamAB:
-		ix.cache.ab = items
+		ix.cache.snap.ABFeed = items
 	default:
 		t.Fatalf("seedJournal: unknown scope %q", scope)
 	}
@@ -444,7 +506,7 @@ func TestQueryCapsResults(t *testing.T) {
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
 			log, rec := capture.New()
-			ix := warmedIndexer(&Config{NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil)
+			ix := New(&Config{NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil)
 			seedNyaaFeed(t, ix, tc.feed)
 			items, _, _ := ix.query(t.Context(), url.Values{"t": {"search"}, "limit": {strconv.Itoa(tc.feed)}}, "nyaa")
 			if len(items) != maxItems {
@@ -473,7 +535,7 @@ func TestQueryCapsResults(t *testing.T) {
 // honest. The window stays anchored at the newest item (the feed is sorted
 // newest-first), and an explicit limit still wins over the default.
 func TestQueryFeedDefaultLimit(t *testing.T) {
-	ix := warmedIndexer(&Config{NyaaTorznabURL: "http://prowlarr/1/api"}, nil, nil)
+	ix := New(&Config{NyaaTorznabURL: "http://prowlarr/1/api"}, nil, nil)
 	seedNyaaFeed(t, ix, defaultCapsLimit+50)
 
 	items, stats, _ := ix.query(t.Context(), url.Values{"t": {"search"}}, "nyaa")
@@ -494,6 +556,152 @@ func TestQueryFeedDefaultLimit(t *testing.T) {
 	}
 }
 
+// TestReloadKeepsFeedOnUnreadableSnapshot pins the read-failure leg of reload's
+// resilience contract (the sibling of the malformed-JSON case): once a good
+// feed is loaded, a snapshot that stats as a regular file but cannot be read
+// (here one past the bounded-read limit - a root-safe injection, unlike a
+// chmod, which a root test process reads anyway) is warned about and ignored,
+// never blanking the live feed.
+func TestReloadKeepsFeedOnUnreadableSnapshot(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "feed.json")
+	if err := seedRebuild(path, nyaaTestEntries(1)); err != nil {
+		t.Fatalf("Rebuild: %v", err)
+	}
+	log, rec := capture.New()
+	ix := warmedIndexer(&Config{SnapshotPath: path, NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil)
+	if got := ix.feedFor(upstreamNyaa, requesterAny); len(got) != 1 {
+		t.Fatalf("initial feed = %d items, want 1", len(got))
+	}
+
+	// Overwrite the snapshot with a regular file past maxFeedBytes at a newer
+	// mtime: os.Stat and the regular-file gate both pass, the bounded read
+	// fails, and the served feed must survive.
+	if err := os.WriteFile(path, make([]byte, maxFeedBytes+1), 0o600); err != nil {
+		t.Fatalf("write oversized snapshot: %v", err)
+	}
+	bumpMtime(t, path)
+	ix.cache.loader.refresh(t.Context())
+	if got := ix.feedFor(upstreamNyaa, requesterAny); len(got) != 1 {
+		t.Errorf("feed after unreadable snapshot = %d items, want 1 (a bad read must not blank a live feed)", len(got))
+	}
+	if !rec.Contains("indexer feed snapshot unreadable") {
+		t.Errorf("unreadable snapshot not warned; log output:\n%s", strings.Join(rec.Messages(), "\n"))
+	}
+}
+
+// TestReloadKeepsFeedOnNonRegularSnapshotPath pins openSnapshot's regular-file gate: a
+// snapshot path replaced by anything that is not a regular file (here a directory - the
+// root-safe stand-in for the FIFO, socket and device forms) is refused BEFORE the bounded
+// read decodes it, warned about once, and leaves the live feed serving. The gate is what
+// rejects a FIFO at the path (whose open returns immediately thanks to O_NONBLOCK - the
+// arm TestReloadRefusesFifoSnapshotPathWithoutBlocking pins) instead of blocking past the
+// warm-load timeout, which would leave the daemon binding neither the Torznab listener
+// nor the compare loop.
+func TestReloadKeepsFeedOnNonRegularSnapshotPath(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "feed.json")
+	if err := seedRebuild(path, nyaaTestEntries(1)); err != nil {
+		t.Fatalf("Rebuild: %v", err)
+	}
+	log, rec := capture.New()
+	ix := warmedIndexer(&Config{SnapshotPath: path, NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil)
+	if got := ix.feedFor(upstreamNyaa, requesterAny); len(got) != 1 {
+		t.Fatalf("initial feed = %d items, want 1", len(got))
+	}
+
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("remove snapshot: %v", err)
+	}
+	if err := os.Mkdir(path, 0o750); err != nil {
+		t.Fatalf("mkdir over snapshot: %v", err)
+	}
+	bumpMtime(t, path)
+	ix.cache.loader.refresh(t.Context())
+	if got := ix.feedFor(upstreamNyaa, requesterAny); len(got) != 1 {
+		t.Errorf("feed after non-regular snapshot path = %d items, want 1 (a refused path must not blank a live feed)", len(got))
+	}
+	if !rec.Contains("indexer feed snapshot path is not a regular file; refusing to load it") {
+		t.Errorf("non-regular snapshot path not warned; log output:\n%s", strings.Join(rec.Messages(), "\n"))
+	}
+}
+
+// TestReloadRefusesSymlinkedSnapshotPath pins openSnapshot's O_NOFOLLOW arm:
+// the reader must refuse a symlink at the snapshot path (ELOOP, the "open
+// failed" arm), matching the writer's ErrSymlinkTarget contract, so a link
+// planted at /config/feed.json can never make the served feed come from an
+// arbitrary file.
+func TestReloadRefusesSymlinkedSnapshotPath(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "feed.json")
+	if err := seedRebuild(path, nyaaTestEntries(1)); err != nil {
+		t.Fatalf("Rebuild: %v", err)
+	}
+	log, rec := capture.New()
+	ix := warmedIndexer(&Config{SnapshotPath: path, NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil)
+	if got := ix.feedFor(upstreamNyaa, requesterAny); len(got) != 1 {
+		t.Fatalf("initial feed = %d items, want 1", len(got))
+	}
+
+	// Replace the snapshot with a symlink to a DIFFERENT valid snapshot: the
+	// bytes are loadable, so only the O_NOFOLLOW gate can refuse them.
+	other := filepath.Join(dir, "other.json")
+	if err := seedRebuild(other, nyaaTestEntries(3)); err != nil {
+		t.Fatalf("Rebuild other: %v", err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("remove snapshot: %v", err)
+	}
+	if err := os.Symlink(other, path); err != nil {
+		t.Fatalf("symlink snapshot: %v", err)
+	}
+	ix.cache.loader.refresh(t.Context())
+	if got := ix.feedFor(upstreamNyaa, requesterAny); len(got) != 1 {
+		t.Errorf("feed after symlinked snapshot path = %d items, want 1 (the link target must never be loaded)", len(got))
+	}
+	if !rec.Contains("indexer feed snapshot open failed; keeping current feed") {
+		t.Errorf("symlinked snapshot path not warned; log output:\n%s", strings.Join(rec.Messages(), "\n"))
+	}
+}
+
+// TestReloadRefusesFifoSnapshotPathWithoutBlocking pins openSnapshot's
+// O_NONBLOCK arm: a FIFO left at the snapshot path must be rejected by the
+// regular-file gate rather than blocking the open. A blocking open cannot be
+// interrupted, so it would wedge the cache's loader permanently - the served feed
+// would freeze on whatever was loaded and never reload again - which makes the
+// test asserting this returns at all the regression guard.
+func TestReloadRefusesFifoSnapshotPathWithoutBlocking(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "feed.json")
+	if err := seedRebuild(path, nyaaTestEntries(1)); err != nil {
+		t.Fatalf("Rebuild: %v", err)
+	}
+	log, rec := capture.New()
+	ix := warmedIndexer(&Config{SnapshotPath: path, NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil)
+	if got := ix.feedFor(upstreamNyaa, requesterAny); len(got) != 1 {
+		t.Fatalf("initial feed = %d items, want 1", len(got))
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("remove snapshot: %v", err)
+	}
+	if err := syscall.Mkfifo(path, 0o600); err != nil {
+		t.Skipf("mkfifo unsupported here: %v", err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ix.cache.loader.refresh(t.Context())
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("refresh blocked on a FIFO snapshot path; the open must not wait for a writer")
+	}
+	if got := ix.feedFor(upstreamNyaa, requesterAny); len(got) != 1 {
+		t.Errorf("feed after FIFO snapshot path = %d items, want 1", len(got))
+	}
+	if !rec.Contains("indexer feed snapshot path is not a regular file; refusing to load it") {
+		t.Errorf("FIFO snapshot path not warned; log output:\n%s", strings.Join(rec.Messages(), "\n"))
+	}
+}
+
 // TestQueryCallerCancellationIsNotWarnedAsUpstreamFault pins fetchRaw's
 // error classification: when the caller (the arr) cancels its request context,
 // the failed upstream search returns empty WITHOUT the "upstream query failed"
@@ -508,7 +716,7 @@ func TestQueryCallerCancellationIsNotWarnedAsUpstreamFault(t *testing.T) {
 	defer srv.Close()
 
 	log, rec := capture.New()
-	ix := warmedIndexer(&Config{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}, log, srv.Client())
+	ix := New(&Config{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}, log, srv.Client())
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -543,7 +751,7 @@ func TestQueryCallerCancellationInFlightIsNotWarnedAsUpstreamFault(t *testing.T)
 	defer srv.Close()
 
 	log, rec := capture.New()
-	ix := warmedIndexer(&Config{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}, log, srv.Client())
+	ix := New(&Config{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}, log, srv.Client())
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -569,6 +777,27 @@ func TestQueryCallerCancellationInFlightIsNotWarnedAsUpstreamFault(t *testing.T)
 	}
 }
 
+// TestReloadWarnsOnStatFailure pins the open-error visibility leg of reload:
+// an open failure other than fs.ErrNotExist (here ENOTDIR via a
+// regular-file parent, root-safe in the same way as the bounded-read overflow
+// TestReloadKeepsFeedOnUnreadableSnapshot uses for reads) must be warned
+// about - a silent stat failure would invisibly freeze the served feed - while
+// the current (empty) feed is kept.
+func TestReloadWarnsOnStatFailure(t *testing.T) {
+	blocker := filepath.Join(t.TempDir(), "blocker")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatalf("write blocker: %v", err)
+	}
+	log, rec := capture.New()
+	ix := warmedIndexer(&Config{SnapshotPath: filepath.Join(blocker, "feed.json")}, log, nil)
+	if !rec.Contains("indexer feed snapshot open failed") {
+		t.Errorf("stat failure (ENOTDIR) not warned; log output:\n%s", strings.Join(rec.Messages(), "\n"))
+	}
+	if got := ix.feedFor(upstreamNyaa, requesterAny); len(got) != 0 {
+		t.Errorf("feed = %d items, want 0 (current feed kept on stat failure)", len(got))
+	}
+}
+
 // TestHandlerRoutesTorznabEndpoint pins the mux wiring run actually serves:
 // the catch-all "/" route hands every path to serve, so a scoped Torznab path
 // like /nyaa reaches serve (200 caps) and an unscoped path 404s at serve, not
@@ -587,6 +816,45 @@ func TestHandlerRoutesTorznabEndpoint(t *testing.T) {
 	}
 }
 
+// TestServeThrottlesFailedAuth pins the failed-auth throttle at the served
+// middleware chain: past the burst of 10, rapid bad-apikey requests get 429
+// rejected OUTSIDE the access logger - no access line, no domain line, so a
+// wire-speed flood cannot fill the slog/Loki stream - while a correct key is
+// never throttled, so the arrs' happy path is untouched even mid-flood.
+func TestServeThrottlesFailedAuth(t *testing.T) {
+	log, rec := capture.New()
+	ix := New(&Config{APIKey: "k"}, log, nil)
+	h := ix.chain()
+	for i := 1; i <= 10; i++ {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/nyaa?apikey=wrong", nil))
+		if w.Code != http.StatusUnauthorized {
+			t.Errorf("bad-key request %d status = %d, want %d (inside burst)", i, w.Code, http.StatusUnauthorized)
+		}
+	}
+	accessBefore := rec.CountExact("http")
+	domainBefore := rec.CountExact("indexer request rejected")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/nyaa?apikey=wrong", nil))
+	if w.Code != http.StatusTooManyRequests {
+		t.Errorf("bad-key request past burst status = %d, want %d", w.Code, http.StatusTooManyRequests)
+	}
+	if got := w.Header().Get("Retry-After"); got != "6" {
+		t.Errorf("throttled Retry-After = %q, want %q (one token accrued per 6s)", got, "6")
+	}
+	if got := rec.CountExact("http"); got != accessBefore {
+		t.Errorf("throttled 429 emitted an access line (%d -> %d records); the limiter must sit outside the logger", accessBefore, got)
+	}
+	if got := rec.CountExact("indexer request rejected"); got != domainBefore {
+		t.Errorf("throttled 429 emitted a domain rejection line (%d -> %d records)", domainBefore, got)
+	}
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/nyaa?t=caps&apikey=k", nil))
+	if w.Code != http.StatusOK {
+		t.Errorf("good-key request during throttle status = %d, want %d (correct callers are never throttled)", w.Code, http.StatusOK)
+	}
+}
+
 // nyaaFeedIndexer warms an indexer whose snapshot journals n Nyaa items.
 func nyaaFeedIndexer(t *testing.T, n int, log *slog.Logger) *Indexer {
 	t.Helper()
@@ -601,7 +869,7 @@ func nyaaFeedIndexer(t *testing.T, n int, log *slog.Logger) *Indexer {
 		}
 	}
 	writeSnapshotFile(t, path, &snapshot{Owners: owns(), Published: map[string]bool{}, NyaaFeed: feed})
-	return warmedIndexer(&Config{APIKey: "k", DB: storeAt(path), Memory: testMemory, NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil)
+	return warmedIndexer(&Config{APIKey: "k", SnapshotPath: path, NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil)
 }
 
 // TestServeGzipsTheFeedForAGzipClient pins content coding on the served chain
@@ -610,7 +878,7 @@ func nyaaFeedIndexer(t *testing.T, n int, log *slog.Logger) *Indexer {
 // identity; both decode to the same items.
 func TestServeGzipsTheFeedForAGzipClient(t *testing.T) {
 	const items = 20
-	h := nyaaFeedIndexer(t, items, nil).front()
+	h := nyaaFeedIndexer(t, items, nil).chain()
 
 	t.Run("gzip offered", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/nyaa?apikey=k", nil)
@@ -658,7 +926,7 @@ func TestServeGzipsTheFeedForAGzipClient(t *testing.T) {
 	// net/http sets Content-Length only for a handler that returns unflushed with
 	// under 2 KiB written; a flush on the identity path would send it chunked.
 	t.Run("small identity feed keeps Content-Length", func(t *testing.T) {
-		srv := httptest.NewServer(nyaaFeedIndexer(t, 1, nil).front())
+		srv := httptest.NewServer(nyaaFeedIndexer(t, 1, nil).chain())
 		t.Cleanup(srv.Close)
 		client := &http.Client{Transport: &http.Transport{DisableCompression: true}, Timeout: 10 * time.Second}
 		t.Cleanup(client.CloseIdleConnections)
@@ -692,7 +960,7 @@ func (deadlineFlushWriter) FlushError() error { return os.ErrDeadlineExceeded }
 // returns, and Logging's recorder sits between it and the connection.
 func TestServeWarnsWhenTheGzipTailMissesTheDeadline(t *testing.T) {
 	log, rec := capture.New()
-	h := nyaaFeedIndexer(t, 20, log).front()
+	h := nyaaFeedIndexer(t, 20, log).chain()
 
 	w := deadlineFlushWriter{httptest.NewRecorder()}
 	req := httptest.NewRequest(http.MethodGet, "/nyaa?apikey=k", nil)
@@ -715,7 +983,7 @@ type unflushableWriter struct{ http.ResponseWriter }
 // to flush is not a partial feed: Write already accepted every byte.
 func TestServeTreatsAnUnflushableWriterAsDelivered(t *testing.T) {
 	log, rec := capture.New()
-	h := nyaaFeedIndexer(t, 20, log).front()
+	h := nyaaFeedIndexer(t, 20, log).chain()
 
 	rr := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/nyaa?apikey=k", nil)
@@ -764,6 +1032,68 @@ func TestLogParamCapsAtRuneBoundary(t *testing.T) {
 	}
 }
 
+// TestRunSurfacesBindFailureSynchronously pins run's documented bind
+// contract: the listener is bound up front, so a port already in use fails
+// run synchronously with an error naming the address (startIndexer logs it),
+// never a silently dead feed goroutine.
+func TestRunSurfacesBindFailureSynchronously(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("occupy port: %v", err)
+	}
+	defer ln.Close()
+	orig := listenAddr
+	listenAddr = ln.Addr().String()
+	defer func() { listenAddr = orig }()
+	err = New(&Config{APIKey: "k"}, nil, nil).run(t.Context())
+	if err == nil {
+		t.Fatal("Run on an occupied port returned nil, want a bind error")
+	}
+	if !strings.Contains(err.Error(), "indexer listen on") {
+		t.Errorf("Run error = %v, want it wrapped as a listen failure naming the address", err)
+	}
+}
+
+// TestRunServesAndShutsDownGracefully pins run's lifecycle: it binds, logs
+// the listening line, blocks until the shared daemon context is cancelled,
+// then shuts down gracefully returning nil and logging shutdown-complete -
+// the contract startIndexer's goroutine and the daemon's shutdown wait rely
+// on. The capture recorder is mutex-guarded, so polling it while run's
+// goroutine logs is race-safe; each lifecycle phase carries its own deadline.
+func TestRunServesAndShutsDownGracefully(t *testing.T) {
+	orig := listenAddr
+	listenAddr = "127.0.0.1:0"
+	defer func() { listenAddr = orig }()
+	log, rec := capture.New()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- New(&Config{APIKey: "k"}, log, nil).run(ctx) }()
+	startupDeadline := time.After(10 * time.Second)
+	for !rec.Contains("seadex-scout indexer listening") {
+		select {
+		case err := <-done:
+			t.Fatalf("Run exited before serving: %v", err)
+		case <-startupDeadline:
+			t.Fatal("indexer never logged the listening line")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	cancel()
+	shutdownDeadline := time.After(10 * time.Second)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Run returned %v on graceful shutdown, want nil", err)
+		}
+	case <-shutdownDeadline:
+		t.Fatal("Run did not return after context cancellation")
+	}
+	if !rec.Contains("indexer shutdown complete") {
+		t.Errorf("shutdown-complete line not logged; log output:\n%s", strings.Join(rec.Messages(), "\n"))
+	}
+}
+
 // TestServeQueryWarnsOnRenderTruncation pins serveQuery's render-budget
 // degradation contract end to end: a feed whose rendered document blows
 // maxRenderedFeedBytes still answers 200 with a truncated-but-parseable
@@ -791,7 +1121,7 @@ func TestServeQueryWarnsOnRenderTruncation(t *testing.T) {
 		NyaaFeed: feed,
 	})
 	log, rec := capture.New()
-	ix := warmedIndexer(&Config{APIKey: "k", DB: storeAt(path), Memory: testMemory, NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil)
+	ix := warmedIndexer(&Config{APIKey: "k", SnapshotPath: path, NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil)
 
 	rr := httptest.NewRecorder()
 	ix.serve(rr, httptest.NewRequest(http.MethodGet, "/nyaa?apikey=k&limit=1000", nil))
@@ -821,7 +1151,7 @@ func TestServeQueryWarnsOnRenderTruncation(t *testing.T) {
 func TestServeNeverLogsTheFeedAPIKey(t *testing.T) {
 	const feedKey = "feed-key-not-a-secret"
 	log, rec := capture.New()
-	h := New(&Config{APIKey: feedKey}, log, nil).front()
+	h := New(&Config{APIKey: feedKey}, log, nil).chain()
 	for _, target := range []string{
 		"/nyaa?t=caps&apikey=" + feedKey,
 		"/nyaa?t=search&apikey=" + feedKey,
@@ -912,7 +1242,7 @@ func TestServeSummaryLineReportsTheUpstreamFilterLadder(t *testing.T) {
 	defer srv.Close()
 
 	log, rec := capture.New()
-	ix := warmedIndexer(&Config{APIKey: "k", NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "pk"},
+	ix := New(&Config{APIKey: "k", NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "pk"},
 		log, srv.Client())
 
 	w := httptest.NewRecorder()
@@ -939,6 +1269,52 @@ func TestServeSummaryLineReportsTheUpstreamFilterLadder(t *testing.T) {
 	}
 }
 
+// TestRunWarnsOnUnexpandedABPasskeyWithoutLoggingIt pins both halves of run's
+// ab_passkey startup diagnostic. An unexpanded ${VAR} passkey cannot build a
+// grabbable AnimeBytes link, so a CONFIGURED AB tracker says so once at
+// startup - field-name-only, because the rejected value is a credential
+// (CWE-532), which is why the WARN carries no attributes at all. And the gate
+// stays scoped to an ENABLED tracker: with ab_torznab_url blank (the README's
+// off switch) nothing is served for /ab, so warning there would be exactly the
+// parked-credential noise config's INFO policy exists to avoid.
+func TestRunWarnsOnUnexpandedABPasskeyWithoutLoggingIt(t *testing.T) {
+	orig := listenAddr
+	listenAddr = "127.0.0.1:0"
+	t.Cleanup(func() { listenAddr = orig })
+	const ref = "${SEADEX_SCOUT_AB_PASSKEY}"
+	const warnMsg = "indexer.ab_passkey still holds an unexpanded environment-variable reference"
+	// A cancelled context guarantees the test cannot serve: the guards run
+	// before the bind, and the ephemeral listenAddr keeps a bind that does
+	// happen off any real deployment's port.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	log, rec := capture.New()
+	_ = New(&Config{
+		APIKey:       "k",
+		ABTorznabURL: "http://prowlarr:9696/2/api",
+		ABPasskey:    ref,
+	}, log, nil).run(ctx)
+
+	if !rec.Contains(warnMsg) {
+		t.Fatalf("configured AB tracker with an unexpanded passkey did not warn: %v", rec.Messages())
+	}
+	for _, r := range rec.Records() {
+		if strings.Contains(r.Message, ref) {
+			t.Errorf("the unexpanded passkey reference reached a log message: %q", r.Message)
+		}
+		if strings.Contains(r.Message, warnMsg) && r.NumAttrs() != 0 {
+			t.Errorf("the passkey WARN carries %d attributes, want none (field-name-only: the value is a credential)", r.NumAttrs())
+		}
+	}
+
+	offLog, offRec := capture.New()
+	_ = New(&Config{APIKey: "k", ABPasskey: ref}, offLog, nil).run(ctx)
+	if offRec.Contains(warnMsg) {
+		t.Errorf("warned about a parked passkey for a tracker with no ab_torznab_url: %v", offRec.Messages())
+	}
+}
+
 // TestServeCompleteFeedReportsNoDeliveryFault pins the absence side of the two
 // reports that qualify what the arr actually received. The request INFO line
 // reports what was rendered, so a partial write and a byte-budget truncation
@@ -955,7 +1331,7 @@ func TestServeCompleteFeedReportsNoDeliveryFault(t *testing.T) {
 		},
 	})
 	log, rec := capture.New()
-	ix := warmedIndexer(&Config{DB: storeAt(path), Memory: testMemory, APIKey: "k", NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil)
+	ix := warmedIndexer(&Config{SnapshotPath: path, APIKey: "k", NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil)
 
 	w := httptest.NewRecorder()
 	ix.serve(w, httptest.NewRequest(http.MethodGet, "/nyaa?apikey=k", nil))
@@ -1008,9 +1384,9 @@ func TestServeLogsRSSPollAsFeed(t *testing.T) {
 // failure costs only its own results, after one attempt, and is warned once; a
 // result both return under one guid is served once, with the season query's
 // title; results under distinct guids are both served, the season query's
-// first, unless one has the title asked for, which then stands alone. The request line's raw count sums both pages.
+// first. The request line's raw count sums both pages.
 func TestSeasonSearchMergesBothQueries(t *testing.T) {
-	const aliasGUID, otherPick = searchPackURL + "?alias=1", "[Group] Michiko to Hatchin S01 [1080p]"
+	const aliasGUID = searchPackURL + "?alias=1"
 	tests := map[string]struct {
 		season, broad http.HandlerFunc
 		want, guids   []string
@@ -1032,13 +1408,9 @@ func TestSeasonSearchMergesBothQueries(t *testing.T) {
 			season: packUnder(searchSeasonPick, searchPackURL), broad: packUnder(searchPackTitle, searchPackURL),
 			want: []string{searchSeasonPick}, guids: []string{searchPackURL}, fetched: "2",
 		},
-		"distinct guids, one under the title asked for": {
+		"distinct guids": {
 			season: packUnder(searchSeasonPick, searchPackURL), broad: packUnder(searchPackTitle, aliasGUID),
-			want: []string{searchSeasonPick}, guids: []string{searchPackURL}, fetched: "2",
-		},
-		"distinct guids, none under the title asked for": {
-			season: packUnder(otherPick, searchPackURL), broad: packUnder(otherPick+" v2", aliasGUID),
-			want: []string{otherPick, otherPick + " v2"}, guids: []string{searchPackURL, aliasGUID}, fetched: "2",
+			want: []string{searchSeasonPick, searchPackSynth}, guids: []string{searchPackURL, aliasGUID}, fetched: "2",
 		},
 	}
 	for name, tt := range tests {
@@ -1106,7 +1478,7 @@ func searchPackFeed(t *testing.T) string {
 
 // memIndexer serves the snapshot at path and sends its Nyaa queries to rt.
 func memIndexer(path string, log *slog.Logger, rt roundTripFunc) *Indexer {
-	cfg := Config{APIKey: "k", DB: storeAt(path), Memory: testMemory, ProwlarrAPIKey: "pk", NyaaTorznabURL: "http://prowlarr.test/1/api"}
+	cfg := Config{APIKey: "k", SnapshotPath: path, ProwlarrAPIKey: "pk", NyaaTorznabURL: "http://prowlarr.test/1/api"}
 	return warmedIndexer(&cfg, log, &http.Client{Transport: rt})
 }
 
@@ -1195,6 +1567,16 @@ func TestSearchReplyBudget(t *testing.T) {
 	})
 }
 
+// TestWriteTimeoutCoversTheReplyBudget: net/http arms writeTimeout when the
+// headers are read, so a reply sent at the end of the budget keeps its minute
+// for rendering and writing.
+func TestWriteTimeoutCoversTheReplyBudget(t *testing.T) {
+	srv := New(&Config{APIKey: "k"}, nil, nil).httpServer()
+	if srv.WriteTimeout-searchReplyBudget < time.Minute {
+		t.Errorf("the server's WriteTimeout %v leaves under a minute after the %v reply budget", srv.WriteTimeout, searchReplyBudget)
+	}
+}
+
 // TestQueryWarningsCarryNoUpstreamText: a failed query, with or without the
 // season, is logged at every level by a fixed failure class, never by anything
 // the upstream sent, which can echo the search or a credential: here the
@@ -1240,7 +1622,7 @@ func TestQueryWarningsCarryNoUpstreamText(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				log, rec := capture.New()
-				cfg := Config{APIKey: "k", DB: storeAt(path), Memory: testMemory, ProwlarrAPIKey: key, NyaaTorznabURL: "http://prowlarr.test/1/api"}
+				cfg := Config{APIKey: "k", SnapshotPath: path, ProwlarrAPIKey: key, NyaaTorznabURL: "http://prowlarr.test/1/api"}
 				ix := warmedIndexer(&cfg, log, &http.Client{Transport: tt.rt})
 				serveRaw(ix, "/nyaa", "t=tvsearch&q=Michiko+and+Hatchin&season=1&cat=5070")
 				if reason, _ := rec.AttrValueExact(capture.Message(tt.msg), "reason"); rec.CountExact(tt.msg) != 1 || reason != tt.reason {
@@ -1354,7 +1736,7 @@ func TestSeasonSearchChecksBothPagesOnce(t *testing.T) {
 // query left short; a page the season query filled is served whole.
 func TestSecondQueryKeepsThePagingDecision(t *testing.T) {
 	result := func(n int) packResult {
-		return packResult{fmt.Sprintf("[Group] Michiko to Hatchin S01 [1080p] v%d", n), fmt.Sprintf("%s?alias=%d", searchPackURL, n), ""}
+		return packResult{fmt.Sprintf("%s v%d", searchSeasonPick, n), fmt.Sprintf("%s?alias=%d", searchPackURL, n), ""}
 	}
 	page := func(results ...packResult) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {

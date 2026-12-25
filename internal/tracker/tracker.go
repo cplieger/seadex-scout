@@ -113,6 +113,20 @@ func Lookup(name string) (Tracker, bool) {
 	return t, known
 }
 
+// CanonicalName resolves the name to LABEL a link with, for a human-facing
+// surface that renders a tracker page URL (the daemon's alert attributes, the
+// season report's links cell).
+func CanonicalName(label, rawURL string) string {
+	host := urlform.Classify(rawURL).Host
+	if t, known := LookupByHost(host); known {
+		return t.Name
+	}
+	if t, known := Lookup(label); known {
+		return t.Name
+	}
+	return host
+}
+
 // CanonicalSourceURL returns the canonical ABSOLUTE value to parse a tracker
 // URL's own components out of - the torrent-page route and the numeric id in
 // it - for a form the caller has ALREADY vouched as the tracker's own.

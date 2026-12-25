@@ -39,6 +39,16 @@ func (it *item) setTwin(name string) {
 	}
 }
 
+// twinDerived reports whether its twin pair is linked as setTwin links it:
+// none, or a title with the GUID derived from the item's own. It checks the
+// link only, not the title; decode drops a twin whose pair is not linked.
+func (it *item) twinDerived() bool {
+	if it.SonarrTitle == "" {
+		return it.SonarrGUID == ""
+	}
+	return it.GUID != "" && it.SonarrGUID == twinGUID(it.GUID)
+}
+
 // maxTwinEpisode is the highest episode a twin token may name: Sonarr's
 // episode capture is \d{2,3}
 // (https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Parser/Parser.cs#L175).

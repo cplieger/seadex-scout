@@ -372,46 +372,6 @@ func TestSearchServesTheFeedTitleForATokenlessTrackerTitle(t *testing.T) {
 	}
 }
 
-// TestANumberOfTheShowsNameIsNoEpisode: both titles are the tracker's own,
-// seen with a real Sonarr, which took them for episode 100 of "Mob Psycho".
-func TestANumberOfTheShowsNameIsNoEpisode(t *testing.T) {
-	c := testCheck(t)
-	for tracker, want := range map[string]string{
-		"[DIY] Mob Psycho 100 III (BD 1080p HEVC FLAC) [Dual-Audio]":                   "Mob Psycho 100 S03 1080p BluRay [DIY]",
-		"[Legion] Mob Psycho 100 Season 1 v2 (BD 1080p HEVC 10-bit Opus) [Dual Audio]": "Mob Psycho 100 S03 1080p BluRay [DIY]",
-		"[MTBB] Mob Psycho 100 S2 (BD 1080p)":                                          "[MTBB] Mob Psycho 100 S2 (BD 1080p)",
-		"[X] Mob Psycho 100 - 07 [1080p]":                                              "[X] Mob Psycho 100 - 07 [1080p]",
-	} {
-		res := searchResult{agreed: "Mob Psycho 100 S03 1080p BluRay [DIY]", original: true}
-		if got, ok := c.searchResultTitle(tracker, &res, requesterTV); got != want || !ok {
-			t.Errorf("%q is served as %q, %v; want %q", tracker, got, ok, want)
-		}
-	}
-}
-
-// TestAReleaseUnderManyTitlesIsOneLine: AnimeBytes through Prowlarr lists each
-// release under every title of its series, and a special under one title as
-// often. Under the title asked for it is one line; when none is that title,
-// all of them stay, for Sonarr may know another.
-func TestAReleaseUnderManyTitlesIsOneLine(t *testing.T) {
-	line := func(identity, title string) searchResult {
-		return searchResult{identity: identity, original: true, Title: title, GUID: title}
-	}
-	special := searchResult{identity: "b", Title: "Chainsaw Man S00E01 1080p [G]"}
-	results := []searchResult{
-		line("a", "[Flugel] チェンソーマン S01 [1080p]"), line("a", "[Flugel] Chainsaw Man S01 [1080p]"), line("a", "[Flugel] Chain Saw Man S01 [1080p]"),
-		special, special, special, line("c", "[Other] Chainsaw Man S01 [1080p]"),
-	}
-	for asked, want := range map[string][]string{
-		"Chainsaw Man": {"[Flugel] Chainsaw Man S01 [1080p]", special.Title, "[Other] Chainsaw Man S01 [1080p]"},
-		"Denji":        {"[Flugel] チェンソーマン S01 [1080p]", "[Flugel] Chainsaw Man S01 [1080p]", "[Flugel] Chain Saw Man S01 [1080p]", special.Title, "[Other] Chainsaw Man S01 [1080p]"},
-	} {
-		if got := titlesOf(servedResults(testCheck(t), slices.Clone(results), requesterTV, asked)); !slices.Equal(got, want) {
-			t.Errorf("asked for %q: %q, want %q", asked, got, want)
-		}
-	}
-}
-
 // TestSearchChecksOnlyTheTitlesItServes: a search reads a tracker title only
 // for a result its reply keeps, once the page trim and the cap have decided,
 // and never one already equal to its swap title. Under a budget of one read,
@@ -441,7 +401,7 @@ func TestSearchChecksOnlyTheTitlesItServes(t *testing.T) {
 	}
 	t.Run("a tracker title equal to its swap", func(t *testing.T) {
 		titles, skipped := search(t, page("g", searchPackSynth, searchPackTitle), "/nyaa?t=search&q=Michiko+and+Hatchin&cat=5070&apikey=k")
-		if want := []string{searchPackSynth}; !slices.Equal(titles, want) || !slices.Equal(skipped, []string{"0"}) {
+		if want := []string{searchPackSynth, searchPackSynth}; !slices.Equal(titles, want) || !slices.Equal(skipped, []string{"0"}) {
 			t.Errorf("served %q with %v reads skipped, want %q with [0]: the equal title takes no read", titles, skipped, want)
 		}
 	})
@@ -528,7 +488,7 @@ func TestACancelledCallerHoldsNoReadPastTheReadBudget(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := replyCheck(done, tc.budget)
-			if items := servedResults(c, results, requesterTV, ""); len(items) != tc.served || c.reads != tc.reads || c.skipped != tc.skipped || c.interrupted != 0 {
+			if items := servedResults(c, results, requesterTV); len(items) != tc.served || c.reads != tc.reads || c.skipped != tc.skipped || c.interrupted != 0 {
 				t.Errorf("under the caller's done context: %d served after %d reads, %d skipped, %d cut, want %d after %d, %d skipped, none cut",
 					len(items), c.reads, c.skipped, c.interrupted, tc.served, tc.reads, tc.skipped)
 			}
@@ -588,7 +548,7 @@ func TestTheSearchReadCountNeverDecides(t *testing.T) {
 		results[i] = searchResult{Title: fmt.Sprintf("Show S01E%03d 1080p [G]", i+1), original: true}
 	}
 	c := newTitleCheck(t.Context(), readBudget{reads: searchReadBudget.reads, within: time.Hour})
-	if got := servedResults(c, results, requesterTV, ""); len(got) != len(results) || searchReadBudget.reads < maxItems {
+	if got := servedResults(c, results, requesterTV); len(got) != len(results) || searchReadBudget.reads < maxItems {
 		t.Errorf("served %d of %d originals (%d skipped) under a count of %d, want all, under a count of at least maxItems (%d)",
 			len(got), len(results), c.skipped, searchReadBudget.reads, maxItems)
 	}

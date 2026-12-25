@@ -10,14 +10,12 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"testing/synctest"
-	"time"
 
-	"github.com/cplieger/arrapi/v4"
-	"github.com/cplieger/arrapi/v4/radarr"
-	"github.com/cplieger/arrapi/v4/sonarr"
+	"github.com/cplieger/arrapi/v3"
+	"github.com/cplieger/arrapi/v3/radarr"
+	"github.com/cplieger/arrapi/v3/sonarr"
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/library"
 )
@@ -56,57 +54,10 @@ type fakeSonarr struct {
 	rawOrders     bool
 }
 
-// reads is a Sonarr without what it says of itself.
-type reads interface {
-	Series(ctx context.Context) ([]sonarr.Series, error)
-	EpisodeFiles(ctx context.Context, seriesID int) ([]sonarr.EpisodeFile, error)
-	Episodes(ctx context.Context, seriesID int) ([]sonarr.Episode, error)
-	Tags(ctx context.Context) ([]arrapi.Tag, error)
-}
+// onePass gives the walker its SonarrPass as the pass of every walk.
+type onePass struct{ SonarrPass }
 
-// onePass is reads as one Sonarr that stays the same.
-type onePass struct{ reads }
-
-func (onePass) Info(context.Context) (arrapi.Info, error) {
-	return arrapi.Info{Version: "4.0.20.3014", API: arrapi.APIv3}, nil
-}
-
-// changing is reads as a Sonarr that says something else each time.
-type changing struct {
-	reads
-	infos []arrapi.Info
-	err   error
-	asked int
-}
-
-func (c *changing) Info(context.Context) (arrapi.Info, error) {
-	c.asked++
-	return c.infos[min(c.asked, len(c.infos))-1], c.err
-}
-
-// TestAWalkReadsOneSonarr: an update or a restart in the middle may have given
-// half of one Sonarr and half of another.
-func TestAWalkReadsOneSonarr(t *testing.T) {
-	four := arrapi.Info{Version: "4.0.20.3014", API: arrapi.APIv3, Started: time.Unix(1, 0)}
-	again, five := four, arrapi.Info{Version: "5.0.0.2701", API: arrapi.APIv5, Started: time.Unix(2, 0)}
-	again.Started = time.Unix(2, 0)
-	for name, tc := range map[string]struct {
-		infos []arrapi.Info
-		err   error
-		want  bool
-	}{
-		"the same":   {infos: []arrapi.Info{four}, want: true},
-		"updated":    {infos: []arrapi.Info{four, five}},
-		"restarted":  {infos: []arrapi.Info{four, again}},
-		"not a word": {infos: []arrapi.Info{{}}, err: errors.New("away")},
-	} {
-		s := &changing{reads: &fakeSonarr{series: []sonarr.Series{{ID: 1, Title: "A"}}}, infos: tc.infos, err: tc.err}
-		snap, _, err := NewWalker(&Config{Sonarr: s, Logger: discardLogger()}).Walk(t.Context())
-		if (err == nil) != tc.want || (len(snap.Items) == 1) != tc.want {
-			t.Errorf("%s: %d items, %v", name, len(snap.Items), err)
-		}
-	}
-}
+func (p onePass) Pin(context.Context) (SonarrPass, error) { return p.SonarrPass, nil }
 
 func (f *fakeSonarr) Series(context.Context) ([]sonarr.Series, error) {
 	f.mu.Lock()
@@ -1300,7 +1251,7 @@ func TestWalkSonarrEpisodeFailureRedactsErrorURL(t *testing.T) {
 	transportErr := &url.Error{
 		Op:  "Get",
 		URL: "http://user:LEAK-SENTINEL@sonarr:8989/api/v3/episodefile?seriesId=1",
-		Err: syscall.ECONNREFUSED,
+		Err: errors.New("connection refused"),
 	}
 	fs := &fakeSonarr{
 		series: []sonarr.Series{
@@ -1858,7 +1809,7 @@ func TestWalkWarnsWhenSonarrDeclaresFilesButSendsNone(t *testing.T) {
 // "an unknown order, never aired" per its v5 engine) is withheld like a named
 // order, so rawOrders keeps the fake from turning it into the aired order.
 func TestWalkLogsOncePerNonAiredOrderSeries(t *testing.T) {
-	const msg = "sonarr series uses a non-aired episode order; it is compared by its TVDB episode ids"
+	const msg = "sonarr series uses a non-aired episode order; seadex-scout does not compare it"
 	fs := &fakeSonarr{
 		series: []sonarr.Series{
 			{ID: 33, Title: "Code Geass", Order: sonarr.Order{Type: "official", Name: "Aired Order", Official: true}},
@@ -2048,6 +1999,8 @@ func TestWalkIsCleanOnlyWhenEveryReadSucceeds(t *testing.T) {
 	codeGeass := sonarr.Series{ID: 33, Title: "Code Geass", IDs: sonarr.ExternalIDs{TVDB: 79525}}
 	list := []sonarr.Series{book, airedFirefly, codeGeass}
 	readBoom := errors.New("episode file read failed")
+	changed := &arrapi.ServerChangedError{From: "4.0.20.3014", To: "5.0.0.2701"}
+	unconfirmed := &arrapi.ServerChangedError{From: "4.0.20.3014"}
 	failing := func(err error, ids ...int) map[int]error {
 		m := make(map[int]error, len(ids))
 		for _, id := range ids {
@@ -2060,6 +2013,10 @@ func TestWalkIsCleanOnlyWhenEveryReadSucceeds(t *testing.T) {
 	for id := 40; id < 45; id++ {
 		budgetList = append(budgetList, sonarr.Series{ID: id, Title: "Aired", IDs: sonarr.ExternalIDs{TVDB: 9000 + id}})
 	}
+	// Only Code Geass is kept, so its one failed read is every kept read.
+	skipped := func(s sonarr.Series) sonarr.Series { s.Tags = []int{5}; return s }
+	oneKept := []sonarr.Series{skipped(book), skipped(airedFirefly), codeGeass}
+	skipTag := []arrapi.Tag{{ID: 5, Label: "skip"}}
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
 	var (
@@ -2077,18 +2034,27 @@ func TestWalkIsCleanOnlyWhenEveryReadSucceeds(t *testing.T) {
 		clean   bool
 	}{
 		{name: "the walk succeeds", sonarr: func() SonarrClient { return onePass{&fakeSonarr{series: list}} }, joined: joined, clean: true},
-		{name: "the pass cannot be opened", sonarr: func() SonarrClient { return &changing{infos: []arrapi.Info{{}}, err: errors.New("away")} }, joined: unread, wantErr: true, wantArr: library.ArrSonarr},
+		{name: "the pass cannot be opened", sonarr: func() SonarrClient { return pinFails{errors.New("pin failed")} }, joined: unread, wantErr: true, wantArr: library.ArrSonarr},
 		{name: "the series list fails", sonarr: func() SonarrClient { return onePass{&fakeSonarr{series: list, listErr: errors.New("sonarr down")}} }, joined: unread, wantErr: true, wantArr: library.ArrSonarr},
 		{name: "the tag read fails", sonarr: func() SonarrClient { return onePass{&fakeSonarr{series: list, tagErr: errors.New("tag read failed")}} }, joined: joined, wantErr: true, wantArr: library.ArrSonarr},
 		{name: "one kept series' episode-file read fails", sonarr: func() SonarrClient { return onePass{&fakeSonarr{series: list, epErr: failing(readBoom, 33)}} }, joined: joined},
 		{name: "one kept series' episode list read fails", sonarr: func() SonarrClient {
 			return onePass{&fakeSonarr{series: list, episodesErr: failing(errors.New("episode list read failed"), 33)}}
 		}, joined: joined},
+		{name: "a read leaves the pinned version unconfirmed", sonarr: func() SonarrClient { return onePass{&fakeSonarr{series: list, epErr: failing(unconfirmed, 33)}} }, joined: joined},
 		{name: "every kept series' episode read fails", sonarr: func() SonarrClient {
 			return onePass{&fakeSonarr{series: list, epErr: failing(readBoom, 2189, 2188, 33)}}
 		}, joined: joined, wantErr: true, wantArr: library.ArrSonarr},
 		{name: "the episode failure budget runs out", sonarr: func() SonarrClient {
 			return onePass{&fakeSonarr{series: budgetList, epErr: failing(readBoom, 40, 41, 42, 43, 44)}}
+		}, joined: joined, wantErr: true, wantArr: library.ArrSonarr},
+		{name: "an episode-file read meets another sonarr version", sonarr: func() SonarrClient { return onePass{&fakeSonarr{series: list, epErr: failing(changed, 33)}} }, joined: joined, wantErr: true, wantArr: library.ArrSonarr},
+		{name: "the tag read meets another sonarr version", sonarr: func() SonarrClient { return onePass{&fakeSonarr{series: list, tagErr: changed}} }, joined: joined, wantErr: true, wantArr: library.ArrSonarr},
+		{name: "the only kept series' read meets another sonarr version", sonarr: func() SonarrClient {
+			return onePass{&fakeSonarr{series: oneKept, tags: skipTag, epErr: failing(changed, 33)}}
+		}, joined: joined, wantErr: true, wantArr: library.ArrSonarr},
+		{name: "the failure budget trips while a read meets another sonarr version", sonarr: func() SonarrClient {
+			return onePass{lateVersionChange{fakeSonarr: &fakeSonarr{series: budgetList, epErr: failing(readBoom, 40, 41, 42, 43, 44)}, late: 33, started: make(chan struct{})}}
 		}, joined: joined, wantErr: true, wantArr: library.ArrSonarr},
 		{name: "the radarr read fails", sonarr: func() SonarrClient { return onePass{&fakeSonarr{series: list}} }, radarr: &fakeRadarr{listErr: errors.New("radarr down")}, joined: joined, wantErr: true, wantArr: library.ArrRadarr},
 		{name: "the walk is cancelled after the list", ctx: cancelled, sonarr: func() SonarrClient { return onePass{&fakeSonarr{series: list}} }, joined: joined, wantErr: true, wantArr: library.ArrSonarr},
@@ -2148,9 +2114,35 @@ func TestSonarrOrdersUpdate(t *testing.T) {
 	}
 }
 
+// lateVersionChange is a pass whose episode-file read of series late waits
+// for the fan-out to stop and then answers from another Sonarr version, while
+// each read failing with an ordinary error waits until that read is in flight:
+// the failure budget trips with the version change still pending.
+type lateVersionChange struct {
+	*fakeSonarr
+	started chan struct{}
+	late    int
+}
+
+func (p lateVersionChange) EpisodeFiles(ctx context.Context, seriesID int) ([]sonarr.EpisodeFile, error) {
+	if seriesID == p.late {
+		close(p.started)
+		<-ctx.Done()
+		return nil, &arrapi.ServerChangedError{From: "4.0.20.3014", To: "5.0.0.2701"}
+	}
+	if p.epErr[seriesID] != nil {
+		select {
+		case <-p.started:
+		case <-ctx.Done():
+		}
+	}
+	return p.fakeSonarr.EpisodeFiles(ctx, seriesID)
+}
+
 // TestWalkCopiesSonarrAniListIDs pins that every series item carries the
 // AniList ids arrapi reports, whatever the series' order or file state, and a
-// Sonarr v4 (API v3) series, for which arrapi reports nil , carries nil. Code Geass's ids are its aniListIds in Sonarr 5's
+// Sonarr v4 (API v3) series, for which arrapi reports nil (Features.AnimeIDs
+// false), carries nil. Code Geass's ids are its aniListIds in Sonarr 5's
 // /api/v5/series answer.
 func TestWalkCopiesSonarrAniListIDs(t *testing.T) {
 	codeGeass := []int{1575, 2904, 12685, 97880}

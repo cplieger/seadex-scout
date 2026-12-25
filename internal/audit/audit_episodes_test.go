@@ -1,7 +1,9 @@
 package audit
 
 import (
+	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/cplieger/seadex-scout/internal/align"
@@ -31,7 +33,7 @@ func placedOVAReport(t *testing.T, torrents ...seadex.Torrent) Report {
 
 func TestAuditPlacedSpecialRowNamesItsEpisodes(t *testing.T) {
 	rep := placedOVAReport(t)
-	var row *Row
+	var row *reportRow
 	for i := range rep.Rows {
 		if rep.Rows[i].AniListID == 5 {
 			row = &rep.Rows[i]
@@ -43,8 +45,11 @@ func TestAuditPlacedSpecialRowNamesItsEpisodes(t *testing.T) {
 	if row.Verdict != VerdictBest || row.Scope != align.ScopeEpisodes || row.Approx || !slices.Equal(row.CurrentGroups, []string{"g"}) {
 		t.Errorf("Audit row = verdict %q scope %v approx %v groups %v, want have_best on episodes from [g], exact", row.Verdict, row.Scope, row.Approx, row.CurrentGroups)
 	}
-	if row.Episodes != "S00E15-E16" || row.MissingEpisodes != "S00E16" {
-		t.Errorf("Audit row episodes = %q missing %q, want S00E15-E16 and S00E16", row.Episodes, row.MissingEpisodes)
+	if !slices.Equal(row.Episodes, []int{15, 16}) || !slices.Equal(row.MissingEpisodes, []int{16}) {
+		t.Errorf("Audit row episodes = %v missing %v, want [15 16] and [16]", row.Episodes, row.MissingEpisodes)
+	}
+	if got := scopeCell(row); got != "S00E15-E16 (missing S00E16)" {
+		t.Errorf("scopeCell(row) = %q, want %q", got, "S00E15-E16 (missing S00E16)")
 	}
 	if rep.Totals[string(VerdictNotOnSeaDex)] != 1 {
 		t.Errorf("not_on_seadex rows = %d, want 1: a special answers for its episodes, not for the series", rep.Totals[string(VerdictNotOnSeaDex)])
@@ -59,7 +64,7 @@ func TestAuditPlacedSpecialOnAnAltKeepsItsSeriesOutOfAllBest(t *testing.T) {
 		seadex.Torrent{IsBest: true, ReleaseGroup: "X", Tracker: "Nyaa", URL: "https://nyaa.si/view/6"},
 		seadex.Torrent{ReleaseGroup: "G", Tracker: "Nyaa", URL: "https://nyaa.si/view/5"},
 	)
-	if rep.Totals[string(VerdictAlt)] != 1 {
+	if rep.Totals[string(verdictAlt)] != 1 {
 		t.Fatalf("Audit totals = %v, want the placed special as one have_alt row", rep.Totals)
 	}
 	if rep.Items.AllBest != 0 || rep.Items.AllBestOrAlt != 1 {
@@ -102,7 +107,7 @@ func TestAuditPlacedCopyMatchDoesNotJudgeStillCovers(t *testing.T) {
 			}}
 			res := match.New(match.Config{}).Match(t.Context(), []seadex.Entry{entry}, snap, idx, match.Memo{})
 			rep := New(Config{}).Audit(res.Matches, snap, idx, nil)
-			var compared []Row
+			var compared []reportRow
 			seriesUncovered := false
 			for _, row := range rep.Rows {
 				switch {
@@ -151,5 +156,18 @@ func TestAuditFilmPlacedOnNoSeasonLeavesItsParentSeriesUncovered(t *testing.T) {
 	}
 	if rep.Items.Anime != 2 {
 		t.Errorf("Items.Anime = %d, want 2: the film and its parent series", rep.Items.Anime)
+	}
+}
+
+func TestAuditPlacedSpecialRowJSON(t *testing.T) {
+	rep := placedOVAReport(t)
+	b, err := json.Marshal(rep.Rows)
+	if err != nil {
+		t.Fatalf("json.Marshal: %v", err)
+	}
+	for _, want := range []string{`"scope":"episodes"`, `"episodes":[15,16]`, `"missing_episodes":[16]`} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("rows JSON = %s, want it to carry %s", b, want)
+		}
 	}
 }

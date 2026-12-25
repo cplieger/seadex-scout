@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -21,18 +22,18 @@ import (
 // keeps the other row withheld under its GUID and first-seen time.
 func TestAStamp9JournalIsWithheldBeforeAndAfterTheRebuild(t *testing.T) {
 	seen := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	at := seen.Format(time.RFC3339)
 	const listed, gone = "https://nyaa.si/view/1", "https://nyaa.si/view/9"
+	doc := `{"version":2,"owners":{},"published":{"nyaa:1":true,"nyaa:9":true},"nyaa_feed":[` +
+		`{"FirstSeen":"` + at + `","TitlePolicy":9,"Key":"nyaa:1","Title":"Show S01 1080p WEB-DL [G]","GUID":"` + listed + `","NonFilm":true},` +
+		`{"FirstSeen":"` + at + `","TitlePolicy":9,"Key":"nyaa:9","Title":"Gone S01 1080p WEB-DL [G]","GUID":"` + gone + `","NonFilm":true}],"ab_feed":[]}`
 	path := filepath.Join(t.TempDir(), "feed.json")
-	putSnapshot(t, path, &snapshot{
-		Published: map[string]bool{"nyaa:1": true, "nyaa:9": true},
-		NyaaFeed: []journalItem{
-			{FirstSeen: seen, TitlePolicy: 9, Key: "nyaa:1", Title: "Show S01 1080p WEB-DL [G]", GUID: listed, NonFilm: true},
-			{FirstSeen: seen, TitlePolicy: 9, Key: "nyaa:9", Title: "Gone S01 1080p WEB-DL [G]", GUID: gone, NonFilm: true},
-		},
-	})
+	if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
+		t.Fatalf("write snapshot: %v", err)
+	}
 	servedGUIDs := func() []string {
 		var guids []string
-		for _, it := range servedItems(t, path, requesterTV) {
+		for _, it := range served(t, path, requesterTV) {
 			guids = append(guids, it.GUID)
 		}
 		return guids

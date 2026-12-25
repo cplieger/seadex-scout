@@ -88,9 +88,9 @@ func TestHoldsFile(t *testing.T) {
 		{"a series-wide entry with no own season, files on an unclaimed season", sonarr(map[int][]string{1: {"oz"}}), align.Entry{Record: whole, SiblingSeasons: []int{2}}, true},
 		{"a film placed on no season, files on an unclaimed season", sonarr(map[int][]string{1: {"oz"}, 2: {"oz"}}), align.Entry{Record: unplaced}, false},
 		{"a film placed on its own season of the series", sonarr(map[int][]string{1: {"oz"}, 3: {"mtbb"}}), align.Entry{Record: unplaced, Seasons: []mapping.SeasonRange{{Season: 3, First: 1, Last: 1}}}, true},
-		{"a non-aired order whose episode list is unread, no file on the placed season", ordered, align.Entry{Record: season}, true},
-		{"a non-aired order whose episode list is unread, no file on a placed special", orderedSpecials, align.Entry{Record: offered, Specials: []int{9}}, true},
-		{"a non-aired order whose episode list is unread, placed on nothing of it", ordered, align.Entry{Record: offered}, true},
+		{"a non-aired order with no file on the placed season", ordered, align.Entry{Record: season}, true},
+		{"a non-aired order with no file on a placed special", orderedSpecials, align.Entry{Record: offered, Specials: []int{9}}, true},
+		{"a non-aired order the entry is placed on nothing of", ordered, align.Entry{Record: offered}, true},
 		{"AniList ids excluding the entry, no file on the placed season", excluded, align.Entry{Record: season, AniListID: 7}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

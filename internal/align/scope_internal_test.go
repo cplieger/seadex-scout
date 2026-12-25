@@ -2,12 +2,10 @@ package align
 
 import (
 	"reflect"
-	"slices"
 	"testing"
 
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/mapping"
-	"github.com/cplieger/seadex-scout/internal/release"
 )
 
 // TestScope pins the four-branch scope dispatch Decide consumes, and is the SINGLE
@@ -107,52 +105,4 @@ func TestScope(t *testing.T) {
 			}
 		})
 	}
-}
-
-// TestEpisodesScopePairs pins the episodes scope over a set of (season,
-// episode) pairs that spans seasons, season 0 included.
-func TestEpisodesScopePairs(t *testing.T) {
-	item := library.Item{
-		Arr: library.ArrSonarr,
-		Specials: map[int]library.ListedEpisode{
-			2: {HasFile: true, Group: "koala", Revision: release.ArrRevision(2, false)},
-		},
-		Listed: map[int]map[int]library.ListedEpisode{
-			5: {1: {HasFile: true, Group: "sam", Revision: release.ParseRevision("[v1]")}, 2: {}},
-			6: {1: {HasFile: true, Group: "sam", Revision: release.ArrRevision(2, false)}},
-		},
-	}
-	placed := []Pair{{Season: 0, Episode: 2}, {Season: 5, Episode: 1}, {Season: 5, Episode: 2}, {Season: 6, Episode: 1}}
-
-	t.Run("a set across seasons is judged on its files", func(t *testing.T) {
-		got, ok := episodesScope(&item, placed)
-		if !ok {
-			t.Fatal("episodesScope refused a set whose every pair is listed")
-		}
-		if got.Kind != ScopeEpisodes || !got.HasFile {
-			t.Errorf("Kind %v HasFile %v, want episodes with a file", got.Kind, got.HasFile)
-		}
-		if !reflect.DeepEqual(got.Groups, []string{"koala", "sam"}) {
-			t.Errorf("Groups = %v, want [koala sam]", got.Groups)
-		}
-		if !reflect.DeepEqual(got.Pairs, placed) || !reflect.DeepEqual(got.Missing, []Pair{{Season: 5, Episode: 2}}) {
-			t.Errorf("Pairs %v Missing %v, want %v and [{5 2}]", got.Pairs, got.Missing, placed)
-		}
-		wantRevisions := map[string]release.Revision{"koala": release.ArrRevision(2, false), "sam": release.ArrRevision(2, false)}
-		if !reflect.DeepEqual(got.Revisions, wantRevisions) {
-			t.Errorf("Revisions = %v, want %v", got.Revisions, wantRevisions)
-		}
-	})
-	t.Run("a pair the series does not list refuses the set", func(t *testing.T) {
-		if _, ok := episodesScope(&item, append(slices.Clone(placed), Pair{Season: 6, Episode: 2})); ok {
-			t.Error("episodesScope accepted a pair Sonarr does not list")
-		}
-	})
-	t.Run("an unread season 0 refuses the set", func(t *testing.T) {
-		unread := item
-		unread.Specials = nil
-		if _, ok := episodesScope(&unread, placed); ok {
-			t.Error("episodesScope accepted a season-0 pair whose episodes are unknown")
-		}
-	})
 }
