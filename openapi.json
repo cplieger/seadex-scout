@@ -171,7 +171,7 @@
             "type": "array"
           },
           "next": {
-            "description": "Send it to get the next page; null on the last one. The handler puts\nthe position after its last item here.",
+            "description": "Send it to get the next page; null on the last one.",
             "type": [
               "string",
               "null"
@@ -1248,7 +1248,7 @@
             "type": "array"
           },
           "next": {
-            "description": "Send it to get the next page; null on the last one. The handler puts\nthe position after its last item here.",
+            "description": "Send it to get the next page; null on the last one.",
             "type": [
               "string",
               "null"
@@ -1837,7 +1837,7 @@
             "type": "array"
           },
           "next": {
-            "description": "Send it to get the next page; null on the last one. The handler puts\nthe position after its last item here.",
+            "description": "Send it to get the next page; null on the last one.",
             "type": [
               "string",
               "null"
@@ -2955,7 +2955,7 @@
             "type": "array"
           },
           "next": {
-            "description": "Send it to get the next page; null on the last one. The handler puts\nthe position after its last item here.",
+            "description": "Send it to get the next page; null on the last one.",
             "type": [
               "string",
               "null"
@@ -3006,7 +3006,7 @@
     }
   },
   "info": {
-    "description": "Send your key as \"Authorization: Bearer \u003ckey\u003e\", over https. From the home network an ordinary key also passes unencrypted, where the app's owner has not closed that; a grave permission never does.\n\n- Every refusal has one form, Error. Its code decides; x-codes says what each means, and an unknown one goes by its status. After a 4xx nothing was done. After a 5xx or no answer, look before you repeat.\n- x-permission is what a call needs, x-may-need what it needs only for some requests. permission_needed names in detail.permission what to ask the owner of your key for.\n- A call lists in x-codes only the refusals of its own. Those of x-common-codes can come from every call.\n- fields names every faulty part at once, by its path; x-field-codes says what is wrong with it.\n- x-shows: the answer is old once changes.watch tells of one of these kinds. x-hold-ms: the call answers only when there is something, and after so long in any case.\n- Every answer carries the version of these calls as Api-Version. Send the one you were made for in the same header, and a server that no longer fits says other_version.\n- Every answer names its caller as Api-Caller. Whoever sends that back is refused with other_caller once somebody else is signed in; a page does, a key need not.\n- Times are RFC 3339, in UTC. In answers new fields and new words may come at any time; in a request a field nobody knows is refused.",
+    "description": "Send your key as \"Authorization: Bearer \u003ckey\u003e\", over https. From the home network an ordinary key also passes unencrypted, where the app's owner has not closed that; a grave permission never does.\n\n- Every refusal has one form, Error. Its code decides; x-codes says what each means, and an unknown one goes by its status. After a 4xx nothing was done. After a 5xx or no answer, look before you repeat.\n- x-permission is what a call needs, x-may-need what it needs only for some requests. permission_needed names in detail.permission what to ask the owner of your key for.\n- A call lists in x-codes only the refusals of its own. Those of x-common-codes can come from every call.\n- fields names every faulty part at once, by its path; x-field-codes says what is wrong with it.\n- x-shows: the answer is old once changes.watch tells of one of these kinds. x-hold-ms: the call answers only when there is something, and after so long in any case.\n- Every answer carries the version of these calls as Api-Version. Send the one you were made for in the same header, and a server that no longer fits says other_version.\n- Every answer names its caller as Api-Caller. Whoever sends that back is refused with other_caller once somebody else is signed in; a page does, a key need not.\n- Times are RFC 3339, in UTC. In answers new fields and new words may come at any time; in a request a field nobody knows is refused.\n- /api/openapi.json?mine=true and /api/reference?mine=true give only what your key may use, which is much shorter.",
     "title": "seadex-scout",
     "version": "0.1"
   },
@@ -3946,7 +3946,7 @@
         "operationId": "keys.save",
         "parameters": [
           {
-            "description": "The revision of what you last read, in double quotes. It keeps you from overwriting what somebody else saved since.",
+            "description": "The revision of what you last read, in double quotes.",
             "in": "header",
             "name": "If-Match",
             "required": true,
@@ -4033,7 +4033,7 @@
         "operationId": "keys.new_secret",
         "parameters": [
           {
-            "description": "The revision of what you last read, in double quotes. It keeps you from overwriting what somebody else saved since.",
+            "description": "The revision of what you last read, in double quotes.",
             "in": "header",
             "name": "If-Match",
             "required": true,
@@ -4116,7 +4116,7 @@
         "operationId": "keys.take_over",
         "parameters": [
           {
-            "description": "The revision of what you last read, in double quotes. It keeps you from overwriting what somebody else saved since.",
+            "description": "The revision of what you last read, in double quotes.",
             "in": "header",
             "name": "If-Match",
             "required": true,
@@ -5276,7 +5276,17 @@
       "get": {
         "description": "This description as OpenAPI 3.1.",
         "operationId": "api.describe",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Only the calls your permissions open, which is much shorter.",
+            "in": "query",
+            "name": "mine",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -5614,7 +5624,7 @@
         "operationId": "people.save",
         "parameters": [
           {
-            "description": "The ETag header of the answer to people.get, as it came. It keeps you from overwriting what somebody else saved since.",
+            "description": "The ETag header of the answer to people.get, as it came.",
             "in": "header",
             "name": "If-Match",
             "required": true,
@@ -6090,7 +6100,17 @@
       "get": {
         "description": "The same as text to read, about half as long.",
         "operationId": "api.reference",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Only the calls your permissions open, which is much shorter.",
+            "in": "query",
+            "name": "mine",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -6229,7 +6249,7 @@
         "operationId": "settings.save_checks",
         "parameters": [
           {
-            "description": "The ETag header of the answer to settings.get_checks, as it came. It keeps you from overwriting what somebody else saved since.",
+            "description": "The ETag header of the answer to settings.get_checks, as it came.",
             "in": "header",
             "name": "If-Match",
             "required": true,
@@ -6410,7 +6430,7 @@
         "operationId": "settings.save_connections",
         "parameters": [
           {
-            "description": "The ETag header of the answer to settings.get_connections, as it came. It keeps you from overwriting what somebody else saved since.",
+            "description": "The ETag header of the answer to settings.get_connections, as it came.",
             "in": "header",
             "name": "If-Match",
             "required": true,
@@ -6479,9 +6499,6 @@
           "tag_needed"
         ],
         "x-max-bytes": 65536,
-        "x-may-need": [
-          "connections.edit"
-        ],
         "x-permission": "connections.edit"
       }
     },
@@ -6533,9 +6550,6 @@
           "wrong_content_type"
         ],
         "x-max-bytes": 65536,
-        "x-may-need": [
-          "connections.edit"
-        ],
         "x-permission": "connections.edit"
       }
     },
@@ -6643,7 +6657,7 @@
         "operationId": "settings.save_filters",
         "parameters": [
           {
-            "description": "The ETag header of the answer to settings.get_filters, as it came. It keeps you from overwriting what somebody else saved since.",
+            "description": "The ETag header of the answer to settings.get_filters, as it came.",
             "in": "header",
             "name": "If-Match",
             "required": true,
@@ -7015,7 +7029,7 @@
         "operationId": "sign_in_settings.save",
         "parameters": [
           {
-            "description": "The ETag header of the answer to sign_in_settings.get, as it came. It keeps you from overwriting what somebody else saved since.",
+            "description": "The ETag header of the answer to sign_in_settings.get, as it came.",
             "in": "header",
             "name": "If-Match",
             "required": true,
