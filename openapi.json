@@ -2351,6 +2351,40 @@
         "required": [],
         "type": "object"
       },
+      "SeenAnswer": {
+        "description": "seenAnswer says how many lines are no longer new.",
+        "properties": {
+          "seen": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seen"
+        ],
+        "type": "object"
+      },
+      "SeenLines": {
+        "description": "seenLines names lines somebody has seen.",
+        "properties": {
+          "ids": {
+            "description": "Without them all lines count as seen.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "type": "array"
+          },
+          "until": {
+            "description": "Only what was new by then, such as when the list was read. Without it\nall of it.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
       "SendOne": {
         "description": "sendOne names a release of a line.",
         "properties": {
@@ -3352,6 +3386,14 @@
           "name": {
             "type": "string"
           },
+          "new": {
+            "description": "Since when SeaDex recommends other releases here than before, null when\nit is not new, or library.seen marked it as seen.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "note": {
             "description": "More about the verdict: mixed, theoretical or incomplete.",
             "type": "string"
@@ -3422,6 +3464,7 @@
           "seadex_url",
           "server_url",
           "order",
+          "new",
           "hidden"
         ],
         "type": "object"
@@ -5101,6 +5144,19 @@
             }
           },
           {
+            "description": "Only new lines with yes, only the others with no.",
+            "in": "query",
+            "name": "new",
+            "required": false,
+            "schema": {
+              "items": {
+                "$ref": "#/components/schemas/Whether"
+              },
+              "maxItems": 2,
+              "type": "array"
+            }
+          },
+          {
             "description": "The next of the page before; left out for the first page.",
             "in": "query",
             "name": "next",
@@ -5218,6 +5274,64 @@
           "no_such_title",
           "too_slow",
           "nothing_to_hide",
+          "other_caller",
+          "too_large",
+          "wrong_content_type"
+        ],
+        "x-max-bytes": 65536,
+        "x-permission": "library.hide"
+      }
+    },
+    "/api/library/seen": {
+      "post": {
+        "description": "Marks lines as seen: they are no longer new. The list itself stays as it is.",
+        "operationId": "library.seen",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeenLines"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeenAnswer"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerKey": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "tags": [
+          "library"
+        ],
+        "x-codes": [
+          "two_credentials",
+          "sign_in_needed",
+          "not_set_up",
+          "key_too_strong_for_http",
+          "permission_needed",
+          "fresh_sign_in_needed",
+          "other_site",
+          "too_slow",
           "other_caller",
           "too_large",
           "wrong_content_type"
@@ -8973,7 +9087,7 @@
       "people_only": false
     },
     "library.hide": {
-      "about": "Hide lines of the library until SeaDex recommends something else, and show them again.",
+      "about": "Hide lines of the library until SeaDex recommends something else, show them again, and mark them as seen.",
       "fresh": false,
       "grave": false,
       "people_only": false

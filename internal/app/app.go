@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -56,7 +57,7 @@ const (
 func permissions() []rights.Permission {
 	all := []rights.Permission{
 		{Name: libraryRead, About: "See the library and how it stands against SeaDex."},
-		{Name: libraryHide, About: "Hide lines of the library until SeaDex recommends something else, and show them again."},
+		{Name: libraryHide, About: "Hide lines of the library until SeaDex recommends something else, show them again, and mark them as seen."},
 		{Name: checksRun, About: "Start a check."},
 		{Name: correctionsEdit, About: "Say where an entry of SeaDex stands in Sonarr and Radarr, in place of the ID map."},
 		{Name: releasesSend, About: "Let Sonarr and Radarr fetch a release."},
@@ -149,7 +150,7 @@ func (a *App) heard(k *kinds, all []bolttable.Change) {
 	table := func(is func(string) bool) bool {
 		return slices.ContainsFunc(all, func(c bolttable.Change) bool { return is(c.Table) })
 	}
-	if table(func(id string) bool { return id == titles.ID() || id == hidden.ID() }) {
+	if table(func(id string) bool { return id == titles.ID() || id == hidden.ID() || id == newPicks.ID() }) {
 		k.library.Changed()
 	}
 	if table(func(id string) bool { return id == corrections.ID() }) {
@@ -196,7 +197,7 @@ func (a *App) build(ctx context.Context, changes *api.Changes) error {
 	a.calls, err = api.New(api.Config{
 		Title: appName, Version: apiVersion, Description: a.conf.Description, Log: a.log, Changes: changes,
 		Permissions: a.door.Permissions(), Guard: a.door.Guard, GuardCodes: door.GuardCodes(), FieldCodes: words,
-		Calls: slices.Concat(a.door.Calls(), a.titleCalls(), a.hideCalls(), a.correctionCalls(), a.sendCalls(), a.feedCalls(), jobCalls, problemCalls, copycalls.Calls(copying),
+		Calls: slices.Concat(a.door.Calls(), a.titleCalls(), a.hideCalls(), a.pickCalls(), a.correctionCalls(), a.sendCalls(), a.feedCalls(), jobCalls, problemCalls, copycalls.Calls(copying),
 			settingcalls.Calls(settingcalls.Config{All: allSettings, DB: a.db, Changes: changes, Copies: &copying},
 				settingcalls.Of(connections, "connections.edit"), settingcalls.Of(checkTimes, ""), settingcalls.Of(filters, "")),
 			[]api.Call{
@@ -313,10 +314,10 @@ func (a *App) forget(ctx context.Context, stay []string) error {
 			return err
 		}
 		for _, id := range gone {
-			if _, err := titles.Delete(tx, id); err != nil {
-				return err
-			}
-			if _, err := hidden.Delete(tx, id); err != nil {
+			_, listed := titles.Delete(tx, id)
+			_, hid := hidden.Delete(tx, id)
+			_, fresh := newPicks.Delete(tx, id)
+			if err := cmp.Or(listed, hid, fresh); err != nil {
 				return err
 			}
 		}

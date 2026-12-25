@@ -41,6 +41,7 @@ var (
 
 	hidden = bolttable.Must(bolttable.DefineTable(kept, "hidden", bolttable.StringKey{}, bolttable.JSON[hide](), bolttable.TableOptions{ID: "scout.hidden"}))
 
+	newPicks = bolttable.Must(bolttable.DefineTable(kept, "new_picks", bolttable.StringKey{}, bolttable.JSON[newPick](), bolttable.TableOptions{ID: "scout.new_picks"}))
 	sendings = bolttable.Must(bolttable.DefineTable(kept, "sendings", bolttable.StringKey{}, bolttable.JSON[sending](), bolttable.TableOptions{ID: "scout.sendings"}))
 
 	titles   = fetchedTable[string, Title]("titles", bolttable.StringKey{})
@@ -150,11 +151,7 @@ func (w *world) save(tx *bolttable.Tx, rows map[string]Title) error {
 		byName[int64(id)] = e
 	}
 	if w.fresh {
-		byEntry := make(map[int64]seadex.Entry, len(w.entries))
-		for i := range w.entries {
-			byEntry[int64(w.entries[i].AniListID)] = w.entries[i]
-		}
-		if err := replace(tx, entries, byEntry); err != nil {
+		if err := w.saveEntries(tx, rows); err != nil {
 			return err
 		}
 	}
@@ -169,6 +166,18 @@ func (w *world) save(tx *bolttable.Tx, rows map[string]Title) error {
 		replace(tx, names, byName),
 		replace(tx, idMaps, map[string]mapping.Cache{sourceIDMap: w.idMap}),
 	)
+}
+
+// saveEntries puts the list of SeaDex just read in place of the stored one.
+func (w *world) saveEntries(tx *bolttable.Tx, rows map[string]Title) error {
+	if err := w.notePicks(tx, rows); err != nil {
+		return err
+	}
+	byEntry := make(map[int64]seadex.Entry, len(w.entries))
+	for i := range w.entries {
+		byEntry[int64(w.entries[i].AniListID)] = w.entries[i]
+	}
+	return replace(tx, entries, byEntry)
 }
 
 // replace makes rows the whole content of t.

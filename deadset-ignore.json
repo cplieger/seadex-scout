@@ -276,6 +276,12 @@
       "symbol": "go://github.com/cplieger/seadex-scout/internal/app#sending.Indexer",
       "path": "internal/app/send.go",
       "reason": "It is part of a call's answer; whoever sent the call reads it."
+    },
+    {
+      "code": "DS1301",
+      "symbol": "go://github.com/cplieger/seadex-scout/internal/app#seenAnswer.Seen",
+      "path": "internal/app/picks.go",
+      "reason": "It is part of a call's answer; whoever sent the call reads it."
     }
   ]
 }
