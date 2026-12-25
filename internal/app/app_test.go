@@ -177,7 +177,7 @@ func (h *house) check(t *testing.T, want string) {
 	}
 }
 
-func (h *house) list(t *testing.T, limit int, next string, only ...Verdict) api.List[Title] {
+func (h *house) list(t *testing.T, limit int, next string, only ...verdict) api.List[Title] {
 	t.Helper()
 	in := titleQuery{Limit: limit, Position: next, Verdict: only}
 	l, err := h.listTitles(t.Context(), in)

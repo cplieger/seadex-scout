@@ -41,7 +41,7 @@ var (
 
 	corrections = bolttable.Must(bolttable.DefineTable(kept, "corrections", bolttable.Int64Key{}, bolttable.JSON[savedFix](), bolttable.TableOptions{ID: "scout.corrections"}))
 
-	hidden = bolttable.Must(bolttable.DefineTable(kept, "hidden", bolttable.StringKey{}, bolttable.JSON[hide](), bolttable.TableOptions{ID: "scout.hidden"}))
+	doneMarks = bolttable.Must(bolttable.DefineTable(kept, "done", bolttable.StringKey{}, bolttable.JSON[doneMark](), bolttable.TableOptions{ID: "scout.done"}))
 
 	newPicks = bolttable.Must(bolttable.DefineTable(kept, "new_picks", bolttable.StringKey{}, bolttable.JSON[newPick](), bolttable.TableOptions{ID: "scout.new_picks"}))
 	sendings = bolttable.Must(bolttable.DefineTable(kept, "sendings", bolttable.StringKey{}, bolttable.JSON[sending](), bolttable.TableOptions{ID: "scout.sendings"}))
@@ -165,7 +165,7 @@ func (w *world) save(tx *bolttable.Tx, rows map[string]Title) error {
 		}
 	}
 	if rows != nil {
-		if err := cmp.Or(replace(tx, titles, rows), w.endHides(tx), tx.Filled(fetched)); err != nil {
+		if err := cmp.Or(replace(tx, titles, rows), w.reopen(tx), tx.Filled(fetched)); err != nil {
 			return err
 		}
 	}

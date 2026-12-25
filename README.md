@@ -86,7 +86,7 @@ Until the first full check is done, the feed answers with an error, and Sonarr s
 scout call people.first '{"name": "ann"}'
 ```
 
-makes the first admin and gives a one-time code that lasts a day. Until there is a page the first sign-in goes over `POST /api/sign-in`: send `name` and the code as `password`, and the answer says in `needed` what is still missing, such as a password of her own and an authenticator app.
+makes the first admin and gives a one-time code that lasts a day. Until there is a page the first sign-in goes over `POST /api/sign-in`: send `name` and the code as `password`, and the answer says in `needed` what is still missing, such as a password and an authenticator app.
 
 Do this before you make a key for an agent. A key made by command belongs to the first admin, and when there is none it makes one called `admin`.
 
@@ -95,7 +95,7 @@ Do this before you make a key for an agent. A key made by command belongs to the
 An agent needs an address and a key:
 
 ```sh
-scout call keys.make '{"name": "agent", "holds": ["library.read", "library.hide", "checks.run", "jobs.read"]}'
+scout call keys.make '{"name": "agent", "holds": ["library.read", "library.mark", "checks.run", "jobs.read"]}'
 curl -H "Authorization: Bearer <secret>" http://<machine>:9118/api/library
 ```
 
@@ -143,13 +143,13 @@ For an alarm program the app has numbers in Prometheus' form at `/metrics`, on a
 
 ## When you do not want a release
 
-Hide the line. It comes back by itself when SeaDex recommends other releases for it.
+Mark the line as done. The list leaves it out, and it comes back by itself when SeaDex recommends other releases for it.
 
 ```sh
-scout call library.hide '{"ids": ["<id from library.list>"]}'
+scout call library.done '{"ids": ["<id from library.list>"]}'
 ```
 
-It takes up to 500 lines at once. `library.unhide` shows them again, and `library.list '{"hidden": ["yes"]}'` lists what is hidden. The feed still offers those releases to Sonarr and Radarr.
+It takes up to 500 lines at once. `library.reopen` puts them back, and `library.list '{"done": ["yes"]}'` lists what is done. This tidies the list and nothing else: the feed still offers those releases, and a search in Sonarr or Radarr still finds them.
 
 ## When a title is matched wrongly
 

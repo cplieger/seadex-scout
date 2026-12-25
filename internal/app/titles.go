@@ -14,18 +14,18 @@ import (
 	"github.com/cplieger/seadex-scout/internal/audit"
 )
 
-// Verdict says how a title stands against SeaDex.
-type Verdict string
+// verdict says how a title stands against SeaDex.
+type verdict string
 
 // The verdicts.
 const (
-	haveUnlisted    Verdict = "have_unlisted"
-	haveAlternative Verdict = "have_alternative"
-	haveOlder       Verdict = "have_older_version"
-	verdictUnknown  Verdict = "unknown"
-	noFile          Verdict = "no_file"
-	haveBest        Verdict = "have_best"
-	notOnSeaDex     Verdict = "not_on_seadex"
+	haveUnlisted    verdict = "have_unlisted"
+	haveAlternative verdict = "have_alternative"
+	haveOlder       verdict = "have_older_version"
+	verdictUnknown  verdict = "unknown"
+	noFile          verdict = "no_file"
+	haveBest        verdict = "have_best"
+	notOnSeaDex     verdict = "not_on_seadex"
 )
 
 // verdicts lists them, what asks for something first.
@@ -34,7 +34,7 @@ var verdicts = []string{
 }
 
 // verdictOf is the verdict of a line and, when it cannot be told, why.
-func verdictOf(r *audit.Row) (v Verdict, reason string) {
+func verdictOf(r *audit.Row) (v verdict, reason string) {
 	switch r.Verdict {
 	case audit.VerdictUnlisted:
 		return haveUnlisted, r.Unplaced
@@ -74,10 +74,10 @@ const (
 )
 
 // The calls and the settings find a word list by its method.
-var _ = [...]interface{ Values() []string }{Verdict(""), ServerKind(""), FeedName(""), seasonKind(""), whether(""), sendState("")}
+var _ = [...]interface{ Values() []string }{verdict(""), serverKind(""), FeedName(""), seasonKind(""), whether(""), sendState("")}
 
 // Values lists the verdicts.
-func (Verdict) Values() []string { return verdicts }
+func (verdict) Values() []string { return verdicts }
 
 // Title is one film, one season or one special of the library, compared with
 // one entry of SeaDex.
@@ -86,7 +86,7 @@ type Title struct {
 	ID string `json:"id"`
 	// The number of the library server it is in.
 	Server     string     `json:"server"`
-	ServerKind ServerKind `json:"server_kind"`
+	ServerKind serverKind `json:"server_kind"`
 	Name       string     `json:"name"`
 	// 0 when the entry is no single season.
 	Season int `json:"season"`
@@ -96,7 +96,7 @@ type Title struct {
 	// Which of them have no file.
 	MissingEpisodes string  `json:"missing_episodes"`
 	Special         bool    `json:"special"`
-	Verdict         Verdict `json:"verdict"`
+	Verdict         verdict `json:"verdict"`
 	// More about the verdict: mixed, theoretical or incomplete.
 	Note string `json:"note"`
 	// With unknown: files_not_read, no_release_group, no_episode_known (the ID
@@ -128,8 +128,8 @@ type Title struct {
 	// Since when SeaDex recommends other releases here than before, null when
 	// it is not new, or library.seen marked it as seen.
 	New *time.Time `json:"new"`
-	// Since when somebody has hidden it, null when nobody has.
-	Hidden *time.Time `json:"hidden"`
+	// Since when it is marked as done, null when it is not.
+	Done *time.Time `json:"done"`
 }
 
 // listedRelease is one release SeaDex lists.
@@ -148,7 +148,7 @@ type listedRelease struct {
 
 func titleOf(connection string, r *audit.Row) Title {
 	t := Title{
-		ID: fmt.Sprintf("%s:%d:%d", connection, r.ArrID, r.AniListID), Server: connection, ServerKind: ServerKind(r.Arr), Name: r.Title,
+		ID: fmt.Sprintf("%s:%d:%d", connection, r.ArrID, r.AniListID), Server: connection, ServerKind: serverKind(r.Arr), Name: r.Title,
 		Season: r.Season, Episodes: r.Episodes, MissingEpisodes: r.MissingEpisodes, Special: r.Special,
 		Note: string(r.Qualifier), Have: append([]string{}, r.CurrentGroups...), HaveUnknown: r.GroupsUnknown, Rough: r.Approx,
 		Releases: []listedRelease{}, AniListID: r.AniListID, SeaDexURL: r.SeaDexURL, ServerURL: r.ArrURL, Order: cmp.Or(r.Order.Name, r.Order.Type),
@@ -175,12 +175,12 @@ func (t *Title) sortKey() string {
 type titleQuery struct {
 	api.Page
 	// Only these verdicts.
-	Verdict []Verdict `query:"verdict,optional" max:"7"`
+	Verdict []verdict `query:"verdict,optional" max:"7"`
 	// Only new lines with yes, only the others with no.
 	New []whether `query:"new,optional" max:"2"`
-	// Only hidden lines with yes, all with yes and no. By itself the list
-	// leaves them out.
-	Hidden []whether `query:"hidden,optional" max:"2"`
+	// Only lines marked as done with yes, all with yes and no. By itself the
+	// list leaves them out.
+	Done []whether `query:"done,optional" max:"2"`
 	// Only titles whose name holds this text.
 	Name string `query:"name,optional" max:"200"`
 }
@@ -217,18 +217,18 @@ func (a *App) titleCalls() []api.Call {
 type tally struct {
 	titles   []Title
 	verdicts map[string]int
-	hidden   map[string]int
+	done     map[string]int
 	fresh    map[string]int
 	known    map[string]Reading
 }
 
 func (n *tally) add(t *Title, in *titleQuery) {
 	is := no
-	if t.Hidden != nil {
+	if t.Done != nil {
 		is = yes
 	}
-	n.hidden[string(is)]++
-	if len(in.Hidden) == 0 && is == yes || len(in.Hidden) > 0 && !slices.Contains(in.Hidden, is) {
+	n.done[string(is)]++
+	if len(in.Done) == 0 && is == yes || len(in.Done) > 0 && !slices.Contains(in.Done, is) {
 		return
 	}
 	fresh := no
@@ -246,16 +246,16 @@ func (n *tally) add(t *Title, in *titleQuery) {
 }
 
 func (a *App) find(ctx context.Context, in *titleQuery) (tally, error) {
-	n := tally{verdicts: map[string]int{}, hidden: map[string]int{string(yes): 0, string(no): 0}, fresh: map[string]int{string(yes): 0, string(no): 0}, known: map[string]Reading{}}
-	name, hides, picks := strings.ToLower(in.Name), map[string]time.Time{}, map[string]time.Time{}
+	n := tally{verdicts: map[string]int{}, done: map[string]int{string(yes): 0, string(no): 0}, fresh: map[string]int{string(yes): 0, string(no): 0}, known: map[string]Reading{}}
+	name, marks, picks := strings.ToLower(in.Name), map[string]time.Time{}, map[string]time.Time{}
 	err := a.db.View(ctx, func(r *bolttable.ReadTx) error {
 		return cmp.Or(
 			each(r, readings, func(k string, v *Reading) { n.known[k] = *v }),
-			each(r, hidden, func(id string, h *hide) { hides[id] = h.At }),
+			each(r, doneMarks, func(id string, d *doneMark) { marks[id] = d.At }),
 			each(r, newPicks, func(id string, p *newPick) { picks[id] = p.At }),
 			each(r, titles, func(id string, t *Title) {
-				if at, there := hides[id]; there {
-					t.Hidden = &at
+				if at, there := marks[id]; there {
+					t.Done = &at
 				}
 				if at, there := picks[id]; there {
 					t.New = &at
@@ -277,7 +277,7 @@ func (a *App) listTitles(ctx context.Context, in titleQuery) (api.List[Title], e
 	all, known := n.titles, n.known
 	slices.SortFunc(all, func(a, b Title) int { return strings.Compare(a.sortKey(), b.sortKey()) })
 	total := len(all)
-	out := api.List[Title]{Items: []Title{}, Total: &total, Counts: map[string]map[string]int{"verdict": n.verdicts, "hidden": n.hidden, "new": n.fresh}, Freshness: freshness(known)}
+	out := api.List[Title]{Items: []Title{}, Total: &total, Counts: map[string]map[string]int{"verdict": n.verdicts, "done": n.done, "new": n.fresh}, Freshness: freshness(known)}
 	if known[comparison].At.IsZero() {
 		out.Total, out.Counts = nil, nil // no list yet is not an empty one
 	}

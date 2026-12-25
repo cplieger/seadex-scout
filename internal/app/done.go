@@ -13,9 +13,10 @@ import (
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
-// hide is a line somebody does not want to see, until SeaDex picks other
-// releases for its entry.
-type hide struct {
+// doneMark is a line somebody is done with, until SeaDex picks other releases
+// for its entry. It clears the list and nothing else: Sonarr and Radarr still
+// find those releases in the feed.
+type doneMark struct {
 	At   time.Time `json:"at"`
 	Pick []string  `json:"pick"`
 }
@@ -52,20 +53,20 @@ type lineIDs struct {
 	IDs []string `json:"ids" min:"1" max:"500"`
 }
 
-// nothingToHide refuses to hide a line that asks for nothing.
-var nothingToHide = api.Code{Name: "nothing_to_hide", Status: http.StatusConflict, About: "This line recommends nothing that is not there already."}
+// nothingToDo refuses to be done with a line that asks for nothing.
+var nothingToDo = api.Code{Name: "nothing_to_do", Status: http.StatusConflict, About: "This line recommends nothing that is not there already."}
 
-func (a *App) hideCalls() []api.Call {
+func (a *App) doneCalls() []api.Call {
 	return []api.Call{
 		{
-			Name: "library.hide", Method: http.MethodPost, Path: "/api/library/hide", Needs: libraryHide, Codes: []api.Code{NoTitle, nothingToHide},
-			About:  "Hides lines of the library list until SeaDex recommends other releases for them. The feed still offers those releases to Sonarr and Radarr.",
-			Handle: api.Do(a.eachLine(hideLine)),
+			Name: "library.done", Method: http.MethodPost, Path: "/api/library/done", Needs: libraryMark, Codes: []api.Code{NoTitle, nothingToDo},
+			About:  "Marks lines as done: the list leaves them out, and they are no longer new, until SeaDex recommends other releases for them. The feed does not change: it still offers those releases to Sonarr and Radarr.",
+			Handle: api.Do(a.eachLine(closeLine)),
 		},
 		{
-			Name: "library.unhide", Method: http.MethodPost, Path: "/api/library/unhide", Needs: libraryHide, Codes: []api.Code{NoTitle},
-			About:  "Shows hidden lines again.",
-			Handle: api.Do(a.eachLine(unhideLine)),
+			Name: "library.reopen", Method: http.MethodPost, Path: "/api/library/reopen", Needs: libraryMark, Codes: []api.Code{NoTitle},
+			About:  "Puts lines marked as done back into the list.",
+			Handle: api.Do(a.eachLine(reopenLine)),
 		},
 	}
 }
@@ -73,7 +74,7 @@ func (a *App) hideCalls() []api.Call {
 // eachLine does one thing to many lines in one save.
 func (a *App) eachLine(do func(*bolttable.Tx, string) error) func(context.Context, lines) (api.Many[string], error) {
 	return func(ctx context.Context, in lines) (done api.Many[string], err error) {
-		err = a.db.Update(ctx, func(tx *bolttable.Tx) (err error) {
+		err = a.mark(ctx, func(tx *bolttable.Tx) (err error) {
 			done, err = api.Each(ctx, in.Body.IDs, func(_ context.Context, id string) error { return do(tx, id) })
 			return err
 		})
@@ -81,9 +82,9 @@ func (a *App) eachLine(do func(*bolttable.Tx, string) error) func(context.Contex
 	}
 }
 
-func hideLine(tx *bolttable.Tx, id string) error {
+func closeLine(tx *bolttable.Tx, id string) error {
 	t, err := lineOf(tx.Read(), id)
-	if err != nil || t.Hidden != nil {
+	if err != nil || t.Done != nil {
 		return err
 	}
 	e, listed, err := entries.Get(tx.Read(), int64(t.AniListID))
@@ -91,13 +92,16 @@ func hideLine(tx *bolttable.Tx, id string) error {
 		return err
 	}
 	if !listed || !t.asks() {
-		return api.Refuse(nothingToHide, "")
+		return api.Refuse(nothingToDo, "")
 	}
-	return hidden.Put(tx, id, &hide{At: time.Now().UTC(), Pick: pickOf(&e)})
+	if _, err := newPicks.Delete(tx, id); err != nil {
+		return err
+	}
+	return doneMarks.Put(tx, id, &doneMark{At: time.Now().UTC(), Pick: pickOf(&e)})
 }
 
-func unhideLine(tx *bolttable.Tx, id string) error {
-	if there, err := hidden.Delete(tx, id); err != nil || there {
+func reopenLine(tx *bolttable.Tx, id string) error {
+	if there, err := doneMarks.Delete(tx, id); err != nil || there {
 		return err
 	}
 	_, err := lineOf(tx.Read(), id)
@@ -113,9 +117,9 @@ func lineOf(r *bolttable.ReadTx, id string) (Title, error) {
 	if !there {
 		return t, api.Refuse(NoTitle, "")
 	}
-	h, is, err := hidden.Get(r, id)
+	d, is, err := doneMarks.Get(r, id)
 	if is {
-		t.Hidden = &h.At
+		t.Done = &d.At
 	}
 	if err != nil {
 		return t, err
@@ -127,9 +131,9 @@ func lineOf(r *bolttable.ReadTx, id string) (Title, error) {
 	return t, err
 }
 
-// endHides shows again what has another pick now. A line that is not in the
-// list for a while, left out by a filter, stays hidden for when it returns.
-func (w *world) endHides(tx *bolttable.Tx) error {
+// reopen puts back what has another pick now. A line that is not in the list
+// for a while, left out by a filter, stays done for when it returns.
+func (w *world) reopen(tx *bolttable.Tx) error {
 	if !w.fresh {
 		return nil // SeaDex was not read whole
 	}
@@ -138,8 +142,8 @@ func (w *world) endHides(tx *bolttable.Tx) error {
 		picks[w.entries[i].AniListID] = pickOf(&w.entries[i])
 	}
 	var over []string
-	err := each(tx.Read(), hidden, func(id string, h *hide) {
-		if !slices.Equal(picks[entryOf(id)], h.Pick) {
+	err := each(tx.Read(), doneMarks, func(id string, d *doneMark) {
+		if !slices.Equal(picks[entryOf(id)], d.Pick) {
 			over = append(over, id)
 		}
 	})
@@ -147,7 +151,7 @@ func (w *world) endHides(tx *bolttable.Tx) error {
 		if err != nil {
 			break
 		}
-		_, err = hidden.Delete(tx, id)
+		_, err = doneMarks.Delete(tx, id)
 	}
 	return err
 }

@@ -40,7 +40,7 @@ const apiVersion = "0.1"
 // The app's own permissions.
 const (
 	libraryRead = "library.read"
-	libraryHide = "library.hide"
+	libraryMark = "library.mark"
 	checksRun   = "checks.run"
 	feedManage  = "feed.manage"
 
@@ -59,7 +59,7 @@ const (
 func permissions() []rights.Permission {
 	all := []rights.Permission{
 		{Name: libraryRead, About: "See the library and how it stands against SeaDex."},
-		{Name: libraryHide, About: "Hide lines of the library until SeaDex recommends something else, show them again, and mark them as seen."},
+		{Name: libraryMark, About: "Mark lines of the library as seen or done, and put them back."},
 		{Name: checksRun, About: "Start a check."},
 		{Name: correctionsEdit, About: "Say where an entry of SeaDex stands in Sonarr and Radarr, in place of the ID map."},
 		{Name: releasesSend, About: "Let Sonarr and Radarr fetch a release."},
@@ -157,7 +157,7 @@ func (a *App) heard(k *kinds, all []bolttable.Change) {
 	table := func(is func(string) bool) bool {
 		return slices.ContainsFunc(all, func(c bolttable.Change) bool { return is(c.Table) })
 	}
-	if table(func(id string) bool { return id == titles.ID() || id == hidden.ID() || id == newPicks.ID() }) {
+	if table(func(id string) bool { return id == titles.ID() || id == doneMarks.ID() || id == newPicks.ID() }) {
 		k.library.Changed()
 	}
 	if table(func(id string) bool { return id == corrections.ID() }) {
@@ -212,7 +212,7 @@ func (a *App) build(ctx context.Context, changes *api.Changes, sealer *sealed.Se
 	a.calls, err = api.New(api.Config{
 		Title: appName, Version: apiVersion, Description: a.conf.Description, Log: a.log, Changes: changes,
 		Permissions: a.door.Permissions(), Guard: a.door.Guard, GuardCodes: door.GuardCodes(), FieldCodes: words,
-		Calls: slices.Concat(a.door.Calls(), a.titleCalls(), a.hideCalls(), a.pickCalls(), a.correctionCalls(), a.sendCalls(), a.feedCalls(), jobCalls, problemCalls, messageCalls, copycalls.Calls(copying),
+		Calls: slices.Concat(a.door.Calls(), a.titleCalls(), a.doneCalls(), a.pickCalls(), a.correctionCalls(), a.sendCalls(), a.feedCalls(), jobCalls, problemCalls, messageCalls, copycalls.Calls(copying),
 			settingcalls.Calls(settingcalls.Config{All: allSettings, DB: a.db, Changes: changes, Copies: &copying},
 				settingcalls.Of(connections, "connections.edit"), settingcalls.Of(checkTimes, ""), settingcalls.Of(filters, "")),
 			[]api.Call{
@@ -346,7 +346,7 @@ func (a *App) forget(ctx context.Context, stay []string) error {
 	return a.db.Update(ctx, func(tx *bolttable.Tx) error {
 		if err := cmp.Or(
 			drop(tx, titles, func(id string, _ *Title) bool { return gone(id) }),
-			drop(tx, hidden, func(id string, _ *hide) bool { return gone(id) }),
+			drop(tx, doneMarks, func(id string, _ *doneMark) bool { return gone(id) }),
 			drop(tx, newPicks, func(id string, _ *newPick) bool { return gone(id) }),
 			a.untell(tx),
 		); err != nil {

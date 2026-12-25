@@ -2724,7 +2724,7 @@
         "type": "object"
       },
       "ServerKind": {
-        "description": "ServerKind is which program a library server is. In answers new words may come.",
+        "description": "serverKind is which program a library server is. In answers new words may come.",
         "enum": [
           "sonarr",
           "radarr"
@@ -3527,6 +3527,14 @@
           "best_version": {
             "type": "string"
           },
+          "done": {
+            "description": "Since when it is marked as done, null when it is not.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "episode_order": {
             "description": "The order the series is numbered in, when it is not the aired one.",
             "type": "string"
@@ -3549,14 +3557,6 @@
           "have_version": {
             "description": "With have_older_version: the version that is there, such as v1, and the\nnewest one SeaDex lists of the same group.",
             "type": "string"
-          },
-          "hidden": {
-            "description": "Since when somebody has hidden it, null when nobody has.",
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
-            ]
           },
           "id": {
             "description": "Names this line for as long as the title and the entry are there.",
@@ -3647,7 +3647,7 @@
           "server_url",
           "episode_order",
           "new",
-          "hidden"
+          "done"
         ],
         "type": "object"
       },
@@ -3711,7 +3711,7 @@
         "type": "object"
       },
       "Verdict": {
-        "description": "Verdict says how a title stands against SeaDex. In answers new words may come.",
+        "description": "verdict says how a title stands against SeaDex. In answers new words may come.",
         "enum": [
           "have_unlisted",
           "have_alternative",
@@ -5359,9 +5359,9 @@
         "operationId": "library.list",
         "parameters": [
           {
-            "description": "Only hidden lines with yes, all with yes and no. By itself the list\nleaves them out.",
+            "description": "Only lines marked as done with yes, all with yes and no. By itself the\nlist leaves them out.",
             "in": "query",
-            "name": "hidden",
+            "name": "done",
             "required": false,
             "schema": {
               "items": {
@@ -5471,10 +5471,10 @@
         ]
       }
     },
-    "/api/library/hide": {
+    "/api/library/done": {
       "post": {
-        "description": "Hides lines of the library list until SeaDex recommends other releases for them. The feed still offers those releases to Sonarr and Radarr.",
-        "operationId": "library.hide",
+        "description": "Marks lines as done: the list leaves them out, and they are no longer new, until SeaDex recommends other releases for them. The feed does not change: it still offers those releases to Sonarr and Radarr.",
+        "operationId": "library.done",
         "parameters": [],
         "requestBody": {
           "content": {
@@ -5522,13 +5522,72 @@
           "other_site",
           "no_such_title",
           "too_slow",
-          "nothing_to_hide",
+          "nothing_to_do",
           "other_caller",
           "too_large",
           "wrong_content_type"
         ],
         "x-max-bytes": 65536,
-        "x-permission": "library.hide"
+        "x-permission": "library.mark"
+      }
+    },
+    "/api/library/reopen": {
+      "post": {
+        "description": "Puts lines marked as done back into the list.",
+        "operationId": "library.reopen",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LineIDs"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringMany"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerKey": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "tags": [
+          "library"
+        ],
+        "x-codes": [
+          "two_credentials",
+          "sign_in_needed",
+          "not_set_up",
+          "key_too_strong_for_http",
+          "permission_needed",
+          "fresh_sign_in_needed",
+          "other_site",
+          "no_such_title",
+          "too_slow",
+          "other_caller",
+          "too_large",
+          "wrong_content_type"
+        ],
+        "x-max-bytes": 65536,
+        "x-permission": "library.mark"
       }
     },
     "/api/library/seen": {
@@ -5586,66 +5645,7 @@
           "wrong_content_type"
         ],
         "x-max-bytes": 65536,
-        "x-permission": "library.hide"
-      }
-    },
-    "/api/library/unhide": {
-      "post": {
-        "description": "Shows hidden lines again.",
-        "operationId": "library.unhide",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LineIDs"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StringMany"
-                }
-              }
-            },
-            "description": "Done."
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "bearerKey": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
-        "tags": [
-          "library"
-        ],
-        "x-codes": [
-          "two_credentials",
-          "sign_in_needed",
-          "not_set_up",
-          "key_too_strong_for_http",
-          "permission_needed",
-          "fresh_sign_in_needed",
-          "other_site",
-          "no_such_title",
-          "too_slow",
-          "other_caller",
-          "too_large",
-          "wrong_content_type"
-        ],
-        "x-max-bytes": 65536,
-        "x-permission": "library.hide"
+        "x-permission": "library.mark"
       }
     },
     "/api/library/{id}": {
@@ -9293,7 +9293,7 @@
       "about": "Only the person a key belongs to, or a command on the server, gives it more, a later end or a new secret: the secret acts in their name. Take the key over first."
     },
     {
-      "code": "nothing_to_hide",
+      "code": "nothing_to_do",
       "status": 409,
       "about": "This line recommends nothing that is not there already."
     },
@@ -9566,8 +9566,8 @@
       "grave": true,
       "people_only": false
     },
-    "library.hide": {
-      "about": "Hide lines of the library until SeaDex recommends something else, show them again, and mark them as seen.",
+    "library.mark": {
+      "about": "Mark lines of the library as seen or done, and put them back.",
       "fresh": false,
       "grave": false,
       "people_only": false
