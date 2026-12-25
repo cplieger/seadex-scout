@@ -92,6 +92,9 @@ type judged struct {
 	// The same with the correction. An entry whose title is not in the library
 	// has no line.
 	After []Title `json:"after"`
+	// Lines of other entries that stand in the same season or film already and
+	// stay as they are.
+	Beside []Title `json:"beside"`
 }
 
 type correctionRef struct {
@@ -383,7 +386,21 @@ func (n *anew) beside(r *bolttable.ReadTx, ids []int) (judged, error) {
 		}
 		before[id] = *t
 	})
-	return judged{Before: inOrder(before), After: inOrder(after)}, err
+	beside := map[string]Title{}
+	for _, t := range after {
+		for id, other := range n.rows {
+			if _, moves := after[id]; !moves && slices.Contains(ids, t.AniListID) && other.Season == t.Season && sameItem(id, t.ID) {
+				beside[id] = other
+			}
+		}
+	}
+	return judged{Before: inOrder(before), After: inOrder(after), Beside: inOrder(beside)}, err
+}
+
+// sameItem reports whether two lines are of one series or film: all but the
+// entry at the end is the same.
+func sameItem(a, b string) bool {
+	return a[:strings.LastIndexByte(a, ':')] == b[:strings.LastIndexByte(b, ':')]
 }
 
 func inOrder(rows map[string]Title) []Title {

@@ -196,7 +196,7 @@ func (a *App) titleCalls() []api.Call {
 	return []api.Call{
 		{
 			Name: "library.list", Method: http.MethodGet, Path: "/api/library", Needs: libraryRead, Shows: []string{kindLibrary},
-			About:  "Lists the library as the last full check left it, what asks for something first. as_of is the age of the oldest part; missing names what could not be read, a library server by its id, and comparison when there is no list yet.",
+			About:  "Lists the library as the last full check left it, what asks for something first. A season can have several lines, one for each entry of SeaDex; episodes tells them apart. as_of is the age of the oldest part; missing_sources names what could not be read, a library server by its id, and comparison when there is no list yet.",
 			Handle: api.Do(a.listTitles),
 		},
 		{

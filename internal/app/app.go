@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"net"
@@ -128,7 +129,9 @@ func Open(ctx context.Context, conf Config) (*App, error) {
 	if a.door, err = door.Open(ctx, door.Options{
 		Path: conf.accounts(), App: "seadexscout", Site: conf.URL, Sealer: key.Sealer(), Changes: changes, Permissions: permissions(), Log: conf.Log,
 		Ended: a.ended, SignedOut: a.signedOut,
-	}); err != nil {
+	}); errors.Is(err, bolttable.ErrLocked) {
+		return nil, fmt.Errorf("the app runs already with this data folder; add a command such as calls, which lists them all: %w", err)
+	} else if err != nil {
 		return nil, err
 	}
 	heard := kinds{library: changes.Kind(kindLibrary, libraryRead), corrections: changes.Kind(kindCorrections, libraryRead), sent: changes.Kind(kindSent, libraryRead)}
