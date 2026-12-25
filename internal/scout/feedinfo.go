@@ -84,10 +84,35 @@ func applyRecordFacts(idx *mapping.Index, rec *mapping.Record, li *match.LibInde
 		info.Season, info.SeasonKnown = resolvedSeason(rec)
 		applyEpisodeFacts(idx, rec, film, li, info)
 	}
+	if info.NonAiredOrder && !film {
+		info.Own, info.Aired = ownEpisodes(idx, rec, li)
+	}
 	if film {
 		return li.Radarr(rec)
 	}
 	return li.Sonarr(rec)
+}
+
+// ownEpisodes is the episodes rec's entry covers of a series Sonarr numbers
+// in its own order, in that order and in the aired one, nil unless every one
+// of them was found in the series' own order (align.Translate).
+func ownEpisodes(idx *mapping.Index, rec *mapping.Record, li *match.LibIndex) (own, aired []indexer.EpisodeNumber) {
+	series := li.Sonarr(rec)
+	if series == nil {
+		return nil, nil
+	}
+	m, _ := idx.MappingFor(rec) // placements can stand without any other fact
+	t := align.Translate(series, &align.Entry{Record: rec, Placements: m.Placements})
+	if t == nil || t.Cause != align.Placed {
+		return nil, nil
+	}
+	for _, p := range t.Pairs {
+		own = append(own, indexer.EpisodeNumber{Season: p.Season, Episode: p.Episode})
+	}
+	for _, p := range m.Placements {
+		aired = append(aired, indexer.EpisodeNumber{Season: p.Season, Episode: p.Episode})
+	}
+	return own, aired
 }
 
 // recordKind is the kind rec's routes give: a Radarr route is a film, a

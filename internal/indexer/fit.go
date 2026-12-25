@@ -47,9 +47,13 @@ func placeable(meta *EntryInfo) bool { return meta.TvdbID > 0 && !meta.NonAiredO
 // season-0 decision agrees on it. Otherwise it comes from the file census: a
 // pack's label (packPlacement), else the representative file's episode
 // span under the entry's resolved season when it has one, never season 0.
+// A series in its own order has a rule of its own (ownPlacement).
 // ok is false for an entry that is not placeable, and when nothing pins a
 // placement renderToken can write.
 func wantedPlacement(t *seadex.Torrent, meta *EntryInfo) (wanted, bool) {
+	if meta.NonAiredOrder {
+		return ownPlacement(t, meta)
+	}
 	if !placeable(meta) {
 		return wanted{}, false
 	}
