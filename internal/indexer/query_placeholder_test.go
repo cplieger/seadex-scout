@@ -83,8 +83,10 @@ func emptyRSSUpstream(t *testing.T) *httptest.Server {
 func freshNyaaIndexer(t *testing.T, cfg *Config, log *slog.Logger) *Indexer {
 	t.Helper()
 	srv := emptyRSSUpstream(t)
-	if cfg.SnapshotPath == "" {
-		cfg.SnapshotPath = filepath.Join(t.TempDir(), "feed.json")
+	if cfg.DB == nil {
+		path := filepath.Join(t.TempDir(), "feed.json")
+		seedEmptyFeed(t, path)
+		cfg.DB, cfg.Memory = storeAt(path), testMemory
 	}
 	if cfg.NyaaTorznabURL == "" {
 		cfg.NyaaTorznabURL = srv.URL
@@ -391,7 +393,7 @@ func TestServePlaceholderNeverMixesWithRealItems(t *testing.T) {
 func TestServePlaceholderRearmsAfterTheJournalExpires(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
-	ix := freshNyaaIndexer(t, &Config{SnapshotPath: path}, nil)
+	ix := freshNyaaIndexer(t, &Config{DB: storeAt(path), Memory: testMemory}, nil)
 	if got := placeholderCount(serveFeed(t, ix, "/nyaa", sonarrTestQuery)); got != 1 {
 		t.Fatalf("seeded empty journal served %d placeholders, want 1", got)
 	}
@@ -429,8 +431,7 @@ func TestServePlaceholderRearmsAfterTheJournalExpires(t *testing.T) {
 // after it rendered its items, across a real install and load, writes the
 // generation it began on; no seam holds it at the snapshot read.
 func TestServePlaceholderUnderConcurrentReload(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "feed.json")
+	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
 	w := newTestWriter(path, "", false)
 	entries := []seadex.Entry{
@@ -440,22 +441,10 @@ func TestServePlaceholderUnderConcurrentReload(t *testing.T) {
 	if err := w.Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
-	populated, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read populated snapshot: %v", err)
-	}
-	install := func(data []byte) {
-		tmp := filepath.Join(dir, "feed.json.tmp")
-		if err := os.WriteFile(tmp, data, 0o600); err != nil {
-			t.Errorf("stage snapshot: %v", err)
-			return
-		}
-		if err := os.Rename(tmp, path); err != nil {
-			t.Errorf("install snapshot: %v", err)
-		}
-	}
-	install([]byte(emptyFeedJSON))
-	ix := freshNyaaIndexer(t, &Config{SnapshotPath: path}, nil)
+	populated := readSnapshotFile(t, path)
+	seedEmptyFeed(t, path)
+	ix := freshNyaaIndexer(t, &Config{DB: storeAt(path), Memory: testMemory}, nil)
+	install := func(s snapshot) { ix.cache.publish(&s) }
 
 	// judge reports whether a response is the placeholder, and whether it was
 	// one generation at all.
@@ -486,7 +475,6 @@ func TestServePlaceholderUnderConcurrentReload(t *testing.T) {
 		t.Errorf("the empty generation served real items, want the placeholder")
 	}
 	install(populated)
-	tick(ix)
 	if placeholder, ok := serveOne("the populated generation"); ok && placeholder {
 		t.Errorf("the populated generation served the placeholder, want real items")
 	}
@@ -506,11 +494,10 @@ func TestServePlaceholderUnderConcurrentReload(t *testing.T) {
 		reloading.Store(true)
 		for i := range reloads {
 			if i%2 == 0 {
-				install([]byte(emptyFeedJSON))
+				install(snapshot{})
 			} else {
 				install(populated)
 			}
-			tick(ix)
 		}
 	})
 	for g := range 8 {
@@ -539,8 +526,7 @@ func TestServePlaceholderUnderConcurrentReload(t *testing.T) {
 		ix.handler().ServeHTTP(held, httptest.NewRequest(http.MethodGet, "/nyaa?apikey=k&"+sonarrTestQuery, nil))
 	})
 	<-held.reached
-	install([]byte(emptyFeedJSON))
-	tick(ix)
+	install(snapshot{})
 	close(held.release)
 	served.Wait()
 	if placeholder, ok := judge("the held request", held.Body.String(), held.Code); ok && placeholder {
@@ -587,11 +573,11 @@ func (b *blockingWriter) WriteString(str string) (int, error) {
 func TestPlaceholderNeverReachesPersistence(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
-	ix := freshNyaaIndexer(t, &Config{SnapshotPath: path}, nil)
+	ix := freshNyaaIndexer(t, &Config{DB: storeAt(path), Memory: testMemory}, nil)
 	if got := placeholderCount(serveFeed(t, ix, "/nyaa", sonarrTestQuery)); got != 1 {
 		t.Fatalf("served %d placeholders, want 1 before the rebuild", got)
 	}
-	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: "http://prowlarr/1/api", Server: ix}, nil, nil)
+	w := NewFeedWriter(&FeedWriterConfig{DB: storeAt(path), Memory: testMemory, NyaaTorznabURL: "http://prowlarr/1/api", Server: ix}, nil, nil)
 	if err := w.Rebuild(t.Context(), []seadex.Entry{nyaaEntry(7, 42, true, "Show - S01E01 (1080p) [G].mkv")}, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}

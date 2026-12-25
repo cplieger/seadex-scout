@@ -65,14 +65,14 @@ type asker struct {
 // questions are the releases to ask for: journaled or not yet published, of
 // a tracker in use, whose file names are silent (classify.Quality.Silent) and
 // which were not asked for often enough, the least asked first.
-func (w *FeedWriter) questions(entries []seadex.Entry, prev *feedState, infoFor EntryInfoFunc) []question {
+func (w *FeedWriter) questions(entries []seadex.Entry, prev *snapshot, infoFor EntryInfoFunc) []question {
 	due := make(map[string]bool)
-	for _, feed := range [][]journalItem{prev.nyaaFeed, prev.abFeed} {
+	for _, feed := range [][]journalItem{prev.NyaaFeed, prev.ABFeed} {
 		for i := range feed {
 			due[feed[i].Key] = true
 		}
 	}
-	published := func(id string) bool { return prev.published[id] }
+	published := func(id string) bool { return prev.Published[id] }
 	var out []question
 	seen := make(map[string]bool)
 	for i := range entries {
@@ -85,14 +85,14 @@ func (w *FeedWriter) questions(entries []seadex.Entry, prev *feedState, infoFor 
 			q := question{key: journalKey(t), hash: validInfoHash(t.InfoHash), scope: trackerScope(t.Tracker), alID: alID}
 			listed := q.key != "" && !seen[q.key] && w.enablement.enabled(q.scope) &&
 				(due[q.key] || !slices.ContainsFunc(publicationSignals(q.scope, t), published))
-			if listed && prev.answers[q.key].Asked < askTries && classify.FileQuality(t.Files).Silent() {
+			if listed && prev.Answers[q.key].Asked < askTries && classify.FileQuality(t.Files).Silent() {
 				seen[q.key] = true
 				out = append(out, q)
 			}
 		}
 	}
 	slices.SortStableFunc(out, func(a, b question) int {
-		return cmp.Or(cmp.Compare(prev.answers[a.key].Asked, prev.answers[b.key].Asked),
+		return cmp.Or(cmp.Compare(prev.Answers[a.key].Asked, prev.Answers[b.key].Asked),
 			cmp.Compare(a.scope, b.scope), cmp.Compare(a.alID, b.alID))
 	})
 	return out
@@ -324,19 +324,6 @@ func keepAnswers(answers map[string]trackerAnswer, ev *passEvidence) map[string]
 		if len(ev.cur[key]) > 0 {
 			kept[key] = a
 		}
-	}
-	return kept
-}
-
-// validAnswers is a stored answer map without what no pass writes. Each
-// quality is spelled anew, so nothing but the reader's own words passes.
-func validAnswers(stored map[string]trackerAnswer) map[string]trackerAnswer {
-	kept := make(map[string]trackerAnswer, len(stored))
-	for key, a := range stored {
-		if len(key) > maxPersistedFieldBytes || len(a.Quality) > maxPersistedFieldBytes || a.Asked < 1 {
-			continue
-		}
-		kept[key] = trackerAnswer{Quality: qualityText(classify.TitleQuality([]string{a.Quality})), Asked: min(a.Asked, askTries)}
 	}
 	return kept
 }

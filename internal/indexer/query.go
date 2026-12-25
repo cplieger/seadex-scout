@@ -15,7 +15,7 @@ import (
 
 const (
 	// maxItems caps a rendered feed as a safety bound. It evicts from the RENDERED
-	// view only: the persisted journal is bounded by age alone, and Torznab paging
+	// view only: the stored feed is bounded by age alone, and Torznab paging
 	// keeps every journaled item reachable across pages.
 	maxItems = 1000
 	// defaultCapsLimit is the default result count advertised in t=caps.
@@ -70,7 +70,7 @@ type curatedSignal struct {
 // can forge, and escaping is element-wise, so two distinct hash/key pairs cannot
 // collide whatever either component carries, where a bare-'|' join would be sound
 // only while both producers' alphabets held. The relation is derived in
-// memory on every load and never persisted, so the encoding is free to change.
+// memory on every load and never stored, so the encoding is free to change.
 func pairKey(hash, key string) string { return keyenc.Join(hash, key) }
 
 // curationMatch accumulates the agreement state across an item's identity
@@ -232,15 +232,13 @@ type torznabFault struct {
 	code    int
 }
 
-// snapshotUnavailableFault is the one fault for "no snapshot to serve from", raised
-// both while the startup warm load is still running and after a load fault before
-// any successful install. Single-homed so the two conditions cannot drift into two
-// wire messages, which is why the detail names BOTH states.
-func snapshotUnavailableFault() *torznabFault {
+// notReadyFault is the answer while there is no feed: before the first full
+// check, and after an update or a restore until the next one is done.
+func notReadyFault() *torznabFault {
 	return &torznabFault{
-		summary: "feed snapshot unavailable",
+		summary: "feed not ready",
 		code:    errCodeUnknown,
-		detail:  "feed snapshot unavailable: the persisted SeaDex feed has not finished loading, or failed to load; results unavailable until a snapshot loads",
+		detail:  "The feed is not ready yet: seadex-scout has to finish a full check first.",
 	}
 }
 
@@ -293,7 +291,7 @@ func (ix *Indexer) query(ctx context.Context, q url.Values, scope string) ([]ite
 	// request is one atomic read of whatever is current, and a wedged /config mount
 	// cannot strand a handler.
 	if enabled && ix.cache.unavailable() {
-		return nil, queryStats{answered: true}, snapshotUnavailableFault()
+		return nil, queryStats{answered: true}, notReadyFault()
 	}
 
 	var (
@@ -482,7 +480,7 @@ func applyPaging(log *slog.Logger, items []item, q url.Values) []item {
 // an empty per-tracker URL is that tracker's documented off switch, and the /ab
 // feed embeds the operator's passkey, so an off tracker's response must be the same
 // shape as a tracker with no data. The returned slice is safe to use after the read
-// returns - reload installs fresh backing arrays and never mutates the old ones -
+// returns - a new feed comes in fresh backing arrays and never mutates the old ones -
 // but callers must only read it.
 func (ix *Indexer) feedFor(scope string, class requester) []item {
 	// The enablement gate is the SERVER's, not the cache's: whether a tracker's feed
@@ -494,7 +492,7 @@ func (ix *Indexer) feedFor(scope string, class requester) []item {
 	feed := ix.cache.feed(scope)
 	// The serve boundary speaks the WIRE vocabulary only: strip the journal
 	// bookkeeping by projecting each record onto its embedded item, so the render
-	// path cannot depend on persisted-only fields.
+	// path cannot depend on them.
 	items := make([]item, 0, len(feed))
 	for i := range feed {
 		original, twin := class.twinsFor(feed[i].SonarrTitle != "", feed[i].NonFilm)

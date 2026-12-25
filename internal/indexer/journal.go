@@ -11,8 +11,8 @@ import (
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
-// journalItem is one persisted RSS-journal record: the served wire item plus the
-// journal bookkeeping the wire never carries.
+// journalItem is one stored item of a feed: what is served, and what the feed
+// keeps about it for itself.
 type journalItem struct {
 	FirstSeen time.Time `json:"FirstSeen,omitzero"`
 	Key       string    `json:"Key,omitempty"`
@@ -221,7 +221,7 @@ const (
 // render, with its title and twin when approved, title that title check's
 // outcome, and vote the holders' tvdb-id vote, collapsed once every holder
 // has been seen. The vote is not a journalItem field: an unexported
-// accumulator on a persisted item would make a carried-verbatim item and a
+// accumulator on a stored item would make a carried-verbatim item and a
 // re-rendered one compare unequal over state the wire does not carry.
 type renderedItem struct {
 	item    journalItem
@@ -527,7 +527,6 @@ func (it *journalItem) filmTitled(info *EntryInfo) bool {
 // reads.
 type itemIdentity struct {
 	root    string
-	hashes  []string
 	holders []curatedRef
 }
 
@@ -645,9 +644,8 @@ func (p *journalPass) prepareCarriedItem(it *journalItem) bool {
 	return true
 }
 
-// rebaseFutureFirstSeen applies the clock-skew correction both consumers of a persisted
-// snapshot need: an item whose FirstSeen sits ahead of now (a snapshot restored from a
-// future-skewed host, a hand-edited year-9999 value) has BOTH its journal timestamp and
+// rebaseFutureFirstSeen corrects an item from a clock that ran ahead: one whose
+// FirstSeen lies after now has BOTH its journal timestamp and
 // its derived PubDate reset to now, so its remaining lifetime is bounded by
 // feedJournalMaxAge and the served <pubDate> can never advertise a negative release age
 // (an arr delay profile would otherwise hold the release indefinitely).
@@ -657,18 +655,6 @@ func rebaseFutureFirstSeen(it *journalItem, now time.Time) bool {
 	}
 	it.FirstSeen, it.PubDate = now, now
 	return true
-}
-
-// rebaseFutureFeed applies rebaseFutureFirstSeen across a whole persisted feed,
-// returning how many items it corrected.
-func rebaseFutureFeed(feed []journalItem, now time.Time) int {
-	rebased := 0
-	for i := range feed {
-		if rebaseFutureFirstSeen(&feed[i], now) {
-			rebased++
-		}
-	}
-	return rebased
 }
 
 // movedAuthorized reports whether a de-curated row whose hash a current
@@ -723,7 +709,7 @@ func (p *journalPass) carryStoredItem(it *journalItem) (journalItem, bool) {
 }
 
 // storedIdentityHolds is the GUID-to-Key gate of an arm with no fresh render
-// to self-heal from: reload derives the served download link from the stored
+// to self-heal from: the server derives the download link from the stored
 // GUID, and a cross-key one would fetch another torrent for the item's whole
 // journal window. It counts a refused item dropped.
 func (p *journalPass) storedIdentityHolds(it *journalItem) bool {
@@ -908,7 +894,7 @@ func (p *journalPass) journalIfNew(t *seadex.Torrent) (it journalItem, scope str
 	if !p.w.enablement.enabled(scope) {
 		// BASELINING a disabled scope, not recording a refusal: this write is
 		// the one that keeps re-enabling a tracker from re-broadcasting its
-		// whole catalogue. The README's off switch: nothing is persisted for
+		// whole catalogue. The README's off switch: nothing is stored for
 		// the release itself.
 		p.record(ids)
 		return journalItem{}, "", false

@@ -65,11 +65,10 @@ func (ix *Indexer) rejectTorznab(w http.ResponseWriter, scope, reason string, co
 // value logs as a legible field.
 func logParam(s string) string { return textsafe.SanitizeSingleLineBounded(s, 256) }
 
-// Serve loads the last feed and begins to look for newer ones until ctx ends.
-// The handler answers /nyaa/api and /ab/api; who listens is the caller's part.
-func (ix *Indexer) Serve(ctx context.Context) http.Handler {
-	ix.cache.start(ctx)
-	return ix.front()
+// Serve takes the feed as it was saved last and answers /nyaa/api and /ab/api.
+// Who listens is the caller's part.
+func (ix *Indexer) Serve(ctx context.Context) (http.Handler, error) {
+	return ix.front(), ix.cache.load(ctx, ix.db, ix.memory)
 }
 
 // front is the feed's handler with what every answer passes through.

@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 	"log/slog"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -69,7 +68,7 @@ func askSetup(t *testing.T, tracker *askedTracker) func(kind Pass, torrents ...s
 	t.Cleanup(srv.Close)
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
-	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL}, nil, srv.Client())
+	w := NewFeedWriter(&FeedWriterConfig{DB: storeAt(path), Memory: testMemory, NyaaTorznabURL: srv.URL}, nil, srv.Client())
 	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	w.now = func() time.Time { return now }
 	info := FeedInfo{Entry: func(int) EntryInfo {
@@ -248,20 +247,6 @@ func TestSearchNames(t *testing.T) {
 		if got := searchNames(title); !slices.Equal(got, want) {
 			t.Errorf("searchNames(%q) = %q, want %q", title, got, want)
 		}
-	}
-}
-
-// TestStoredAnswersAreSpelledAnew: text no pass writes never reaches a title.
-func TestStoredAnswersAreSpelledAnew(t *testing.T) {
-	got := validAnswers(map[string]trackerAnswer{
-		"nyaa:1": {Quality: "Show S03 1080p BluRay by someone", Asked: 9},
-		"nyaa:2": {Quality: "nonsense", Asked: 1},
-		"nyaa:3": {Quality: "1080p"},
-		"nyaa:4": {Quality: strings.Repeat("x", maxPersistedFieldBytes+1), Asked: 1},
-	})
-	want := map[string]trackerAnswer{"nyaa:1": {Quality: "1080p BluRay", Asked: askTries}, "nyaa:2": {Asked: 1}}
-	if !maps.Equal(got, want) {
-		t.Errorf("validAnswers = %+v, want %+v", got, want)
 	}
 }
 

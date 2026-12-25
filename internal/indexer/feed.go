@@ -15,14 +15,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
-// defaultSeaDexBaseURL is the SeaDex site base the writer builds per-item
-// info links under (entryURL) and the reader's InfoURL allowlist is derived
-// from (reload.go's seadexInfoHost) - the ONE source for both ends of the
-// persisted feed.json contract. It references the canonical constant in
-// internal/seadex (the package that owns the SeaDex contract) so it
-// cannot drift from it.
-const defaultSeaDexBaseURL = seadex.DefaultBaseURL
-
 // EntryInfo is the per-show (per-AniList-id) metadata the compare cycle hands
 // the feed writer for title synthesis: the show's own title as its arr knows it
 // (or the AniList canonical title as fallback; empty when neither is known),
@@ -119,7 +111,7 @@ func (r SeasonRange) contains(first, last int) bool {
 // entryInfoFunc for the nil-safe wrapper.
 type EntryInfoFunc func(alID int) EntryInfo
 
-// FeedInfo is the persisted metadata the compare cycle hands a feed pass. Its
+// FeedInfo is the metadata the compare cycle hands a feed pass. Its
 // zero value is valid: file-name synthesis, and no series known to use a
 // non-aired order.
 type FeedInfo struct {
@@ -776,9 +768,7 @@ func representativeFile(files []seadex.File) string {
 }
 
 // entryURL is the SeaDex entry page for an AniList id under the canonical
-// site base (seadex.DefaultBaseURL, the same constant defaultSeaDexBaseURL -
-// and through it the reader's InfoURL allowlist - is derived from), or "" when
-// the id is unknown - the per-item info URL (the feed <comments>), so the
+// site base (seadex.DefaultBaseURL), or "" when the id is unknown - the per-item info URL (the feed <comments>), so the
 // operator can see why a release is curated. The URL rule is the shared
 // SeaDex contract in internal/seadex; this is a thin delegate, like
 // validInfoHash.
@@ -795,13 +785,13 @@ func validInfoHash(h string) string {
 }
 
 // sortFeed orders a journal feed newest-first by first-seen time (stable, so
-// items journaled in the same rebuild keep catalogue order). The persisted
-// journal is deliberately bounded by AGE alone (feedJournalMaxAge,
+// items journaled in the same rebuild keep catalogue order). The stored
+// feed is deliberately bounded by AGE alone (feedJournalMaxAge,
 // journal.go), never by count: growJournal marks every new identity seen
 // before this runs, so evicting an item here would permanently deny it RSS
 // exposure (the publication log can never re-admit it). Size caps apply only at
 // render/serve time (applyPaging + maxItems, query.go), evicting from the
-// rendered view, and maxFeedBytes bounds the persisted snapshot as a whole.
+// rendered view.
 func sortFeed(items []journalItem) []journalItem {
 	slices.SortStableFunc(items, func(a, b journalItem) int {
 		return b.FirstSeen.Compare(a.FirstSeen)

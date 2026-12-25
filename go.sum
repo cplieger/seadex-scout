@@ -6,10 +6,10 @@ github.com/cplieger/arrapi/v3 v3.2.0-dev.27 h1:yZZEUbX0IHo4+Xl0wtj/bQrY9NDJKslot
 github.com/cplieger/arrapi/v3 v3.2.0-dev.27/go.mod h1:vD27xaJ30iq7xhmh4v5nE+b0qnLjDQAs7pUPGo5vF4I=
 github.com/cplieger/bolttable/v2 v2.0.0-dev.34 h1:86bsnFSO2ooT+ckQ/3ZN82nUnpDqLtCNO5GQSlYhXcI=
 github.com/cplieger/bolttable/v2 v2.0.0-dev.34/go.mod h1:rT2gdsTvTnYn1fhMSvUz8qUMFeH8FOf1ZIxYin3JkHE=
-github.com/cplieger/go/api v1.0.0-dev.5 h1:HVIE6U2/v7xK7jhulGb5sWLM7xr2OZKvLRGdx9yiTWA=
-github.com/cplieger/go/api v1.0.0-dev.5/go.mod h1:AWgev0DjoT7dMoQKscuyDP1+EX+xhndFYvajNb6QyRE=
-github.com/cplieger/go/core v1.0.0-dev.1 h1:VJco+Sx6XUegMPOB9wjNoBkm+lQ5mYiIgNTUdxwGpiQ=
-github.com/cplieger/go/core v1.0.0-dev.1/go.mod h1:R5SA03YF4OhOyyyNCrcsk+QN98CXMpOo89dhp3YaRvk=
+github.com/cplieger/go/api v1.0.0-dev.6 h1:zGT6FJR8T7x5NtezcAXHa6iECtuMJfLvOMrqT5KYy8I=
+github.com/cplieger/go/api v1.0.0-dev.6/go.mod h1:AWgev0DjoT7dMoQKscuyDP1+EX+xhndFYvajNb6QyRE=
+github.com/cplieger/go/core v1.0.0-dev.3 h1:T/v6KVspbqcIezAA+UgUBRsHjcucidEHgVNhLri+7vg=
+github.com/cplieger/go/core v1.0.0-dev.3/go.mod h1:R5SA03YF4OhOyyyNCrcsk+QN98CXMpOo89dhp3YaRvk=
 github.com/cplieger/go/errcode v1.0.0-dev.9 h1:EiWsHdI7gobSlYHJZiY8zWpR83GqfjLBAr+z5ITMldQ=
 github.com/cplieger/go/errcode v1.0.0-dev.9/go.mod h1:ZRlFEtYmWNmee3TuFi5kHL2FIc/gqmVW43OiF6XnMsA=
 github.com/cplieger/go/filesafe v1.3.0-dev.18 h1:9109ZWDqYkatWpa1kRV3hTFLi3SFJi1ahxzeIV6N6do=
@@ -34,8 +34,8 @@ github.com/cplieger/go/masked v1.1.0-dev.3 h1:nEwyyv7ZxVqFXgimG9qCwxwHGM3mRWK41T
 github.com/cplieger/go/masked v1.1.0-dev.3/go.mod h1:N0eIef0pWyTxOuLGCA1z0aWB1XDMk7SFRePPF39R/eQ=
 github.com/cplieger/go/parts v1.0.0-dev.2 h1:iYqvYyQWHvREa82nh7XovnqeulD0vipytwk86Iaj0xs=
 github.com/cplieger/go/parts v1.0.0-dev.2/go.mod h1:jNDvc0MPXBphXU+Q1ThDCJTOxPr1UOHmvelquaVNl/k=
-github.com/cplieger/go/process v1.0.0-dev.3 h1:mQey/1lTwtLSYq+54MCH+LDFO06iTDgsg+Wn5U4UmZw=
-github.com/cplieger/go/process v1.0.0-dev.3/go.mod h1:ouh4aH8NgU/4JU6mEzOk5rrpeZqrqeSOGlPsYbcsIJQ=
+github.com/cplieger/go/process v1.0.0-dev.4 h1:wp5FHaIub0vX6NR1Sx3dH5C3zzIh9gk2FQB7cmLR7zc=
+github.com/cplieger/go/process v1.0.0-dev.4/go.mod h1:ouh4aH8NgU/4JU6mEzOk5rrpeZqrqeSOGlPsYbcsIJQ=
 github.com/cplieger/go/proxyrule v1.0.0-dev.1 h1:VsgdcQcKz3y28RJoSp77vD5WgRCnSl1OTl+AcAc3u+Y=
 github.com/cplieger/go/proxyrule v1.0.0-dev.1/go.mod h1:gEb62MDwqpedBLboiK6S7UCM/NiyYUuYABbIolKywSQ=
 github.com/cplieger/go/slogx v1.2.0-dev.6 h1:jFf+qUR2DMFA66+a6NdW0Rk8CHffNWJOAHZeeC7K25M=

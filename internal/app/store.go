@@ -18,6 +18,7 @@ import (
 	"github.com/cplieger/bolttable/v2"
 	"github.com/cplieger/bolttable/v2/settings"
 	"github.com/cplieger/go/parts/jobtable"
+	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/match"
@@ -33,6 +34,7 @@ var (
 
 	jobRecords  = bolttable.Must(jobtable.Define(kept, "scout.jobs"))
 	allSettings = bolttable.Must(settings.New(kept, "scout.settings"))
+	feedMemory  = bolttable.Must(indexer.Define(kept, fetched))
 	feedKeys    = bolttable.Must(bolttable.DefineTable(kept, "feed_keys", bolttable.StringKey{}, bolttable.JSON[feedKey](), bolttable.TableOptions{ID: "scout.feed_keys"}))
 
 	titles   = fetchedTable[string, Title]("titles", bolttable.StringKey{})
@@ -195,7 +197,6 @@ func (f Files) accounts() string { return filepath.Join(f.Data, "accounts.db") }
 func (f Files) key() string      { return filepath.Join(f.Data, "keys", "app.key") }
 func (f Files) copies() string   { return filepath.Join(f.Data, "copies") }
 func (f Files) socket() string   { return filepath.Join(f.Data, "run", "app.sock") }
-func (f Files) feed() string     { return filepath.Join(f.Data, "feed.json") }
 
 // writable refuses a data folder the program cannot use, with the command
 // that repairs it. Docker makes a missing folder as root, and then every first

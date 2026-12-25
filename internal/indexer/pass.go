@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/cplieger/bolttable/v2"
 	"github.com/cplieger/seadex-scout/internal/classify"
 	"github.com/cplieger/seadex-scout/internal/payload"
 	"github.com/cplieger/seadex-scout/internal/seadex"
@@ -114,7 +115,7 @@ func (e *passEvidence) identity(key string) itemIdentity {
 			holders = append(holders, ref)
 		}
 	}
-	return itemIdentity{root: root, hashes: e.hashesOf(root), holders: holders}
+	return itemIdentity{root: root, holders: holders}
 }
 
 // hashesOf is the distinct valid info hashes of the identity root's kept
@@ -149,7 +150,7 @@ func (e *passEvidence) seasonZero(root string, infoFor EntryInfoFunc) *s0Decisio
 // planned candidates and the checks a pass finished on them, by the
 // listing's digest. The ownership pass is its one writer and reader, and
 // keeps the listings of the last pass only. It holds no candidate's reader
-// (withoutReaders) and is never persisted: it lives in one process, so the
+// (withoutReaders) and is never stored: it lives in one process, so the
 // title policy and the reader copy cannot change under it, and a restart
 // starts it empty.
 type ownershipMemo struct {
@@ -342,9 +343,8 @@ func (p *plannedOwner) decideTwin(c *titleCheck, memo map[string]titleOutcome) t
 	case titleOK:
 		p.r.SonarrTitle = title
 		// Only a special gets special fields: answerSpecial serves season-0
-		// searches, and a positive-season item answers none. The decode's
-		// rule (dropUnservableTwin) decides what is kept, so a reload serves
-		// the specials this pass installs.
+		// searches, and a positive-season item answers none. dropUnservableTwin decides
+		// what is kept.
 		if p.s0.specials {
 			r := &p.r
 			r.TwinFirst, r.TwinLast, r.TwinSeries = p.s0.run.first, p.s0.run.last, p.s0.series
@@ -419,18 +419,23 @@ func (v readFreeVotes) settled(p *plannedOwner) (twin, swap bool) {
 	return cv.twin.vetoed(), cv.swap.vetoed()
 }
 
-// run is the one pass. Asking the trackers is the only step a quick pass skips.
-func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedInfo, kind Pass) error {
+// Renew works the feed out anew from entries, all that SeaDex lists, with
+// info's titles and seasons. Nothing changes until the Renewal is saved.
+// Asking the trackers is the only step a quick pass skips.
+func (w *FeedWriter) Renew(ctx context.Context, entries []seadex.Entry, info FeedInfo, kind Pass) (*Renewal, error) {
 	infoFor := entryInfoFunc(info.Entry)
-	prev, err := w.loadPrevious(ctx)
-	if err != nil {
+	var prev snapshot
+	if err := w.db.View(ctx, func(r *bolttable.ReadTx) (err error) {
+		prev, err = w.memory.load(r)
 		return err
+	}); err != nil {
+		return nil, err
 	}
 
 	now := w.now()
 	var js journalStats
-	answers := prev.answers
-	if kind == FullPass && !prev.baseline {
+	answers := prev.Answers
+	if kind == FullPass && !prev.Baseline {
 		// A release the tag policy keeps out of the feed is not asked for.
 		kept, _ := splitCurationWarned(entries, w.tags, identitiesOf(entries))
 		js.asked = w.asker.ask(ctx, w.questions(kept, &prev, infoFor), answers, infoFor)
@@ -440,72 +445,49 @@ func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedI
 	// ownership work never spends the journal's reads or its time.
 	owned := newTitleCheck(ctx, w.reads)
 	journaled := newTitleCheck(ctx, w.reads)
-	writes := passWrites{
-		owners:    w.memo.ownership(owned, ev, infoFor),
-		answers:   keepAnswers(answers, ev),
-		published: map[string]bool{},
+	next := snapshot{
+		Owners: w.memo.ownership(owned, ev, infoFor), Answers: keepAnswers(answers, ev),
+		Published: prev.Published, Baseline: prev.Baseline,
 	}
-	if prev.baseline {
+	told := map[string]bool{}
+	if prev.Baseline {
 		// The whole current curation set is FORFEITED into the publication log and
 		// the journal starts empty, growing only from genuinely new curation:
 		// backfill is search's job.
-		writes.published = baselinePublications(ev.kept)
-		w.log.Info("indexer feed journal baselined; RSS feed starts empty and grows from newly curated releases",
-			"reason", prev.reason, "published", len(writes.published))
+		told = baselinePublications(ev.kept)
+		w.log.Info("the feed begins: what SeaDex lists now counts as told, and the feed grows from what it adds", "told", len(told))
 	} else {
 		pass := &journalPass{
-			w: w, ev: ev, check: journaled, published: prev.published, publish: writes.published,
+			w: w, ev: ev, check: journaled, published: prev.Published, publish: told,
 			infoFor: infoFor, nonAired: info.nonAiredOrder, js: &js, now: now,
 		}
 		// Carry BOTH journals regardless of configuration: a tracker's off switch must
 		// be reversible.
-		carriedNyaa := pass.carryJournal(prev.nyaaFeed, upstreamNyaa)
-		carriedAB := pass.carryJournal(prev.abFeed, upstreamAB)
+		carriedNyaa := pass.carryJournal(prev.NyaaFeed, upstreamNyaa)
+		carriedAB := pass.carryJournal(prev.ABFeed, upstreamAB)
 		// journalIfNew baselines an unconfigured tracker's releases instead of
 		// journaling them, so an off tracker's journal shrinks but never grows.
 		newNyaa, newAB := pass.growJournal(ev.kept)
 		carriedNyaa = append(carriedNyaa, newNyaa...)
 		carriedAB = append(carriedAB, newAB...)
-		writes.nyaa, writes.ab = carriedNyaa, carriedAB
+		next.NyaaFeed, next.ABFeed = carriedNyaa, carriedAB
 	}
 
 	js.readsSkipped = owned.skipped + journaled.skipped
 	js.readsInterrupted = owned.interrupted + journaled.interrupted
 
-	// The reader serves the persisted order with no sort of its own, and an arr
+	// The server serves this order with no sort of its own, and an arr
 	// walking an RSS feed stops at the first item older than its last sync, so a
 	// new item appended at the tail would be unreachable.
-	writes.nyaa, writes.ab = sortFeed(writes.nyaa), sortFeed(writes.ab)
+	next.NyaaFeed, next.ABFeed = sortFeed(next.NyaaFeed), sortFeed(next.ABFeed)
 
-	snap := buildSnapshot(&prev, &writes)
-	if err := w.publicationLogPersistable(&snap, kind); err != nil {
-		return err
-	}
-	if err := w.persist(ctx, &snap); err != nil {
-		return err
-	}
-	w.logPass(&snap, ev, &js, len(entries), kind)
-	return nil
-}
-
-// publicationLogPersistable applies the publication log's caps to the snapshot
-// this pass built, and reports an error when it may NOT be written. Growth is the
-// only way to cross either cap, and the answer is the same for both passes: keep
-// the last-good feed.json and fail the pass so the cycle reports degradation.
-func (w *FeedWriter) publicationLogPersistable(snap *snapshot, kind Pass) error {
-	if publicationLogWithinLimits(snap.Published) && publicationLogEntriesWithinDecodeCap(len(snap.Published)) {
-		return nil
-	}
-	w.log.Warn("indexer publication log crossed its decode caps; the last-good feed snapshot is kept unchanged - remove feed.json to re-baseline",
-		"scope", kind.name(), "entries", len(snap.Published), "max_entries", maxSnapshotMapEntries)
-	return fmt.Errorf("indexer: publication log exceeds its decode caps (%d entries, max %d): snapshot not written",
-		len(snap.Published), maxSnapshotMapEntries)
+	return &Renewal{w: w, snap: next, told: told, log: func() { w.logPass(&next, ev, &js, len(entries), kind) }}, nil
 }
 
 // logPass emits the one completion line both passes share. The scope attribute
 // is what an operator reads to tell a reconcile from a tick.
 func (w *FeedWriter) logPass(snap *snapshot, ev *passEvidence, js *journalStats, inputEntries int, kind Pass) {
-	w.log.Info("indexer feed snapshot written",
+	w.log.Info("feed saved",
 		"scope", kind.name(),
 		"input_entries", inputEntries, "curated_entries", len(ev.kept),
 		"owners", len(snap.Owners),
@@ -521,14 +503,13 @@ func (w *FeedWriter) logPass(snap *snapshot, ev *passEvidence, js *journalStats,
 		"releases_held", js.held, "releases_deferred", js.deferred,
 		"title_reads_skipped", js.readsSkipped, "title_reads_interrupted", js.readsInterrupted,
 		"ab_releases_skipped", js.abSkippedNoPasskey,
-		"published", len(snap.Published),
 		"tracker_queries", js.asked.queries, "tracker_open", js.asked.open)
 	if js.abSkippedNoPasskey > 0 && w.enablement.enabled(upstreamAB) {
 		// The nudge fires on BOTH paths so the operator learns why the AB feed is
 		// empty from the pass that met the releases. Nothing is published for a
 		// release the app could not hand an arr, so the count is recoverable: the
 		// releases journal as new once the passkey arrives.
-		w.log.Warn("ab RSS feed empty of grabbable links: set indexer.ab_passkey to serve AnimeBytes releases",
+		w.log.Warn("ab RSS feed empty of grabbable links: enter the passkey in the settings to serve AnimeBytes releases",
 			"ab_releases_skipped", js.abSkippedNoPasskey)
 	}
 }

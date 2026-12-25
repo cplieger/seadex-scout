@@ -1,8 +1,6 @@
 package indexer
 
 import (
-	"encoding/json"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -131,14 +129,7 @@ func TestRebuildNeverRebroadcastsProperty(t *testing.T) {
 			if err := w.Rebuild(t.Context(), catalogue, routedFeed, FullPass); err != nil {
 				rt.Fatalf("Rebuild round %d: %v", r, err)
 			}
-			data, err := os.ReadFile(path)
-			if err != nil {
-				rt.Fatalf("read snapshot round %d: %v", r, err)
-			}
-			var snap snapshot
-			if err := json.Unmarshal(data, &snap); err != nil {
-				rt.Fatalf("unmarshal snapshot round %d: %v", r, err)
-			}
+			snap := readSnapshotFile(t, path)
 			if len(snap.NyaaFeed) != len(wantFirstSeen) {
 				rt.Fatalf("round %d: feed has %d items, want %d newly curated keys", r, len(snap.NyaaFeed), len(wantFirstSeen))
 			}

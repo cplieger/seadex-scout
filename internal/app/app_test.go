@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -106,7 +107,8 @@ func (noAniList) FetchMany(context.Context, []int) (anilist.BatchResult, error) 
 type house struct {
 	*App
 	sonarr *sonarr4
-	seadex error // what SeaDex answers instead of its list
+	seadex error          // what SeaDex answers instead of its list
+	newest []seadex.Entry // what SeaDex lists besides
 }
 
 func newHouse(t *testing.T) *house {
@@ -135,7 +137,7 @@ func newHouse(t *testing.T) *house {
 	}
 	a.outside = &sources{
 		log: a.log, anilist: noAniList{},
-		seadex: func(context.Context) ([]seadex.Entry, error) { return list, h.seadex },
+		seadex: func(context.Context) ([]seadex.Entry, error) { return append(slices.Clip(list), h.newest...), h.seadex },
 		idMap: func(context.Context, *mapping.Cache) (mapping.Cache, *mapping.Index, error) {
 			return mapping.Cache{FetchedAt: time.Now(), Records: records}, mapping.NewIndex(mapping.Source{Records: records}), nil
 		},
@@ -372,6 +374,70 @@ func TestEachFeedHasASecretOfItsOwn(t *testing.T) {
 	if a, b := ask(FeedNyaa, nyaa), ask(FeedNyaa, k.Secret); a != "wrong" || b != "caps" {
 		t.Errorf("after a new secret: the old one %q, the new one %q", a, b)
 	}
+}
+
+type servedItem struct {
+	Title string `xml:"title"`
+	GUID  string `xml:"guid"`
+}
+
+// nyaa is what the Nyaa feed gives whoever names no program.
+func (h *house) nyaa(t *testing.T) []servedItem {
+	t.Helper()
+	w := httptest.NewRecorder()
+	h.feed.handler(FeedNyaa).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/nyaa/api?t=search&apikey="+h.secret(t, FeedNyaa), http.NoBody))
+	var doc struct {
+		Items []servedItem `xml:"channel>item"`
+		Error string       `xml:"description,attr"`
+	}
+	if err := xml.Unmarshal(w.Body.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Error != "" {
+		return []servedItem{{Title: doc.Error}}
+	}
+	return doc.Items
+}
+
+// TestTheFeedIsSavedWithTheCheck: before the first check the feed says that it
+// is not ready. A release new on SeaDex is told by the next check that counts,
+// is there after a restart, and is not told by a check that did not count.
+func TestTheFeedIsSavedWithTheCheck(t *testing.T) {
+	h := newHouse(t)
+	const ready = "https://nyaa.si/view/9"
+	shows := func(when string, want bool) {
+		t.Helper()
+		got := h.nyaa(t)
+		if there := slices.ContainsFunc(got, func(i servedItem) bool { return i.GUID == ready }); there != want {
+			t.Errorf("%s: %+v, want the new release there: %v", when, got, want)
+		}
+	}
+	if got := h.nyaa(t); len(got) != 1 || !strings.Contains(got[0].Title, "not ready yet") {
+		t.Errorf("before the first check: %+v", got)
+	}
+	h.check(t, "")
+	h.newest = []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{{
+		ReleaseGroup: "GroupC", Tracker: "Nyaa", URL: ready, InfoHash: strings.Repeat("9", 40), IsBest: true,
+		Files: []seadex.File{{Name: "Show 01 - S01E01 [GroupC] [BD 1080p].mkv", Length: 1 << 30}, {Name: "Show 01 - S01E02 [GroupC] [BD 1080p].mkv", Length: 1 << 30}},
+	}}}}
+
+	shown := h.outside.seadex
+	h.outside.seadex = func(ctx context.Context) ([]seadex.Entry, error) {
+		if _, err := filters.Save(ctx, h.db, settings.Save{By: "test"}, LibraryFilters{NoSpecials: true, SkippedTags: []SkippedTag{}}); err != nil {
+			t.Error(err)
+		}
+		return shown(ctx)
+	}
+	h.check(t, missSettings)
+	shows("after a check that did not count", false)
+	h.outside.seadex = shown
+	if err := h.follow(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	h.check(t, "")
+	shows("after a check", true)
+	h.reopen(t)
+	shows("after a restart", true)
 }
 
 // TestTheDataOutlivesARestart: what was set up and found is there again.

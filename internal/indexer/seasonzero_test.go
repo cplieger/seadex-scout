@@ -3,10 +3,8 @@ package indexer
 import (
 	"fmt"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -54,7 +52,7 @@ func TestACarriedRowWhoseListingMovedIsNotServedItsOldRun(t *testing.T) {
 		return slices.ContainsFunc(items, func(it item) bool { return strings.Contains(it.Title, "S00E05") })
 	}
 	rebuildWith(t, w, testReads, now, s0Entries(nyaa, ab), onFive, FullPass)
-	if before := served(t, path, requesterTV); !placedOnFive(before) {
+	if before := servedItems(t, path, requesterTV); !placedOnFive(before) {
 		t.Fatalf("pass 1 served %+v, want the S00E05 render", before)
 	}
 	moved := []seadex.Entry{{AniListID: 2, Torrents: []seadex.Torrent{ab}}}
@@ -62,11 +60,11 @@ func TestACarriedRowWhoseListingMovedIsNotServedItsOldRun(t *testing.T) {
 	if it := journalItemForKey(t, readSnapshotFile(t, path).NyaaFeed, "nyaa:400"); it.TitlePolicy != 0 {
 		t.Errorf("after the key left the row is %+v, want it kept withheld (policy 0)", it)
 	}
-	if after := served(t, path, requesterTV); placedOnFive(after) {
+	if after := servedItems(t, path, requesterTV); placedOnFive(after) {
 		t.Errorf("after the key left a reload serves %+v: its stale run", after)
 	}
 	rebuildWith(t, w, testReads, now.Add(2*time.Hour), s0Entries(nyaa, ab), onFive, FullPass)
-	if again := served(t, path, requesterTV); !placedOnFive(again) {
+	if again := servedItems(t, path, requesterTV); !placedOnFive(again) {
 		t.Errorf("with the key listed again and the holders agreeing, served %+v, want the S00E05 render", again)
 	}
 }
@@ -206,9 +204,9 @@ func TestAPublishAndAReloadServeOneSpecial(t *testing.T) {
 	srv, tracker := specialFeedServer(t)
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
-	cfg := Config{APIKey: "k", SnapshotPath: path, ProwlarrAPIKey: "pk", NyaaTorznabURL: srv.URL}
+	cfg := Config{APIKey: "k", DB: storeAt(path), Memory: testMemory, ProwlarrAPIKey: "pk", NyaaTorznabURL: srv.URL}
 	live := warmedIndexer(&cfg, nil, srv.Client())
-	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL, Server: live}, nil, nil)
+	w := NewFeedWriter(&FeedWriterConfig{DB: storeAt(path), Memory: testMemory, NyaaTorznabURL: srv.URL, Server: live}, nil, nil)
 	if err := w.Rebuild(t.Context(), []seadex.Entry{{AniListID: 21519, Torrents: []seadex.Torrent{twinTorrent()}}}, FeedInfo{Entry: twinFilmInfo}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
@@ -238,22 +236,17 @@ func TestASnapshotOfAnOlderTitlePolicyPlacesNoSeasonZero(t *testing.T) {
 	entries := []seadex.Entry{{AniListID: 21519, Torrents: []seadex.Torrent{twinTorrent()}}}
 	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	rebuildWith(t, newTestWriter(path, "", false), testReads, start, entries, twinFilmInfo, FullPass)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read: %v", err)
-	}
-	older := strconv.Itoa(titlePolicyVersion - 1)
-	doc := string(data)
-	for _, field := range []string{`"title_policy":`, `"TitlePolicy":`} {
-		if !strings.Contains(doc, field+stampJSON) {
-			t.Fatalf("fixture: the snapshot holds no %s%s", field, stampJSON)
+	older := readSnapshotFile(t, path)
+	for _, releases := range older.Owners {
+		for i := range releases {
+			releases[i].TitlePolicy = titlePolicyVersion - 1
 		}
-		doc = strings.ReplaceAll(doc, field+stampJSON, field+older)
 	}
-	if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
-		t.Fatalf("write: %v", err)
+	for i := range older.NyaaFeed {
+		older.NyaaFeed[i].TitlePolicy = titlePolicyVersion - 1
 	}
-	cfg := Config{APIKey: "k", SnapshotPath: path, ProwlarrAPIKey: "pk", NyaaTorznabURL: srv.URL}
+	putSnapshot(t, path, &older)
+	cfg := Config{APIKey: "k", DB: storeAt(path), Memory: testMemory, ProwlarrAPIKey: "pk", NyaaTorznabURL: srv.URL}
 	ix := warmedIndexer(&cfg, nil, srv.Client())
 	placed := func(items []wireItem) bool {
 		return slices.ContainsFunc(items, func(it wireItem) bool { return it.twin || it.title == tracker })
@@ -263,7 +256,7 @@ func TestASnapshotOfAnOlderTitlePolicyPlacesNoSeasonZero(t *testing.T) {
 			t.Errorf("cold start: serve(%s) = %+v, want no twin and no tracker title on the run", target, got)
 		}
 	}
-	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL, Server: ix}, nil, nil)
+	w := NewFeedWriter(&FeedWriterConfig{DB: storeAt(path), Memory: testMemory, NyaaTorznabURL: srv.URL, Server: ix}, nil, nil)
 	rebuildWith(t, w, testReads, start.Add(time.Hour), entries, twinFilmInfo, FullPass)
 	for _, target := range specialFeedTargets {
 		if got := serveWire(t, ix, target); !placed(got) {
@@ -358,11 +351,11 @@ func TestAMovedRowOnAnAuthorizedPlacementIsCarried(t *testing.T) {
 			return slices.ContainsFunc(items, func(it item) bool { return strings.Contains(it.Title, tc.want) })
 		}
 		rebuildWith(t, w, testReads, now, s0Entries(nyaa, ab), infos, FullPass)
-		if before := served(t, path, requesterTV); !has(before) {
+		if before := servedItems(t, path, requesterTV); !has(before) {
 			t.Fatalf("%s: pass 1 served %+v, want %s", name, before, tc.want)
 		}
 		rebuildWith(t, w, testReads, now.Add(time.Hour), []seadex.Entry{{AniListID: 2, Torrents: []seadex.Torrent{ab}}}, infos, FullPass)
-		if after := served(t, path, requesterTV); !has(after) {
+		if after := servedItems(t, path, requesterTV); !has(after) {
 			t.Errorf("%s: after the key left, served %+v, want the stored %s carried", name, after, tc.want)
 		}
 	}
@@ -448,7 +441,7 @@ func TestAMovedRowUnderAnotherParentIsWithheld(t *testing.T) {
 		return slices.ContainsFunc(items, func(it item) bool { return strings.Contains(it.Title, "S00E05") })
 	}
 	rebuildWith(t, w, testReads, now, s0Entries(nyaa, ab), s0Infos(offeredSpecial(true, 1, 5), offeredSpecial(true, 1, 5)), FullPass)
-	if before := served(t, path, requesterTV); !placed(before) {
+	if before := servedItems(t, path, requesterTV); !placed(before) {
 		t.Fatalf("pass 1 served %+v, want the S00E05 render", before)
 	}
 	other := offeredSpecial(true, 1, 5)
@@ -457,7 +450,7 @@ func TestAMovedRowUnderAnotherParentIsWithheld(t *testing.T) {
 	if it := journalItemForKey(t, readSnapshotFile(t, path).NyaaFeed, "nyaa:1800"); it.TitlePolicy != 0 {
 		t.Errorf("after the key left, the row is %+v, want it withheld: its parent is 4242, the release's now 5353", it)
 	}
-	if after := served(t, path, requesterTV); placed(after) {
+	if after := servedItems(t, path, requesterTV); placed(after) {
 		t.Errorf("after the key left a reload serves %+v under the old parent", after)
 	}
 }
@@ -481,11 +474,11 @@ func TestAMovedFilmTitleIsNotRead(t *testing.T) {
 	has := func(items []item) bool {
 		return slices.ContainsFunc(items, func(it item) bool { return strings.HasPrefix(it.Title, "Movie \u0130") })
 	}
-	if before := served(t, path, requesterMovies); !has(before) {
+	if before := servedItems(t, path, requesterMovies); !has(before) {
 		t.Fatalf("pass 1 served Radarr %+v, want the film", before)
 	}
 	rebuildWith(t, w, testReads, now.Add(time.Hour), []seadex.Entry{{AniListID: 2, Torrents: []seadex.Torrent{ab}}}, s0Infos(film, film), FullPass)
-	if after := served(t, path, requesterMovies); !has(after) {
+	if after := servedItems(t, path, requesterMovies); !has(after) {
 		t.Errorf("after the key left, served Radarr %+v, want the film carried", after)
 	}
 }

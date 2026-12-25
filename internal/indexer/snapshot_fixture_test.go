@@ -43,13 +43,6 @@ func keyed(key string, isBest bool) ownedRelease {
 	return ownedRelease{Key: key, IsBest: isBest}
 }
 
-// stampedOwner is r as a pass of this build writes it: stamped with the title
-// policy whose checks decided its titles and twin, so it loads unchanged.
-func stampedOwner(r ownedRelease) ownedRelease {
-	r.TitlePolicy = titlePolicyVersion
-	return r
-}
-
 // hashed is a fixture release identified by both signals, which is what makes
 // the pair relation non-empty (a healthy Nyaa record).
 func hashed(key, hash string, isBest bool) ownedRelease {
@@ -104,14 +97,4 @@ func signalWithID(isBest bool, ids ...int) curatedSignal {
 		sig.vote.add(id)
 	}
 	return sig
-}
-
-// publishedSignals is the publication log a fixture seeds when it wants a
-// release treated as already served.
-func publishedSignals(ids ...string) map[string]bool {
-	out := make(map[string]bool, len(ids))
-	for _, id := range ids {
-		out[id] = true
-	}
-	return out
 }

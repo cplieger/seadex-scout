@@ -89,10 +89,10 @@ func TestKeylessReleasesCountOncePerRelease(t *testing.T) {
 	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: deferralInfo}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
-	if got, ok := rec.AttrValue("indexer feed snapshot written", "skipped_unresolvable"); !ok || got != "4" {
+	if got, ok := rec.AttrValue("feed saved", "skipped_unresolvable"); !ok || got != "4" {
 		t.Errorf("skipped_unresolvable = %q (found=%v), want 4 (three URL-less releases and one URL)", got, ok)
 	}
-	if got, ok := rec.AttrValue("indexer feed snapshot written", "releases_deferred"); !ok || got != "1" {
+	if got, ok := rec.AttrValue("feed saved", "releases_deferred"); !ok || got != "1" {
 		t.Errorf("releases_deferred = %q (found=%v), want 1 (the keyed release)", got, ok)
 	}
 }

@@ -7,59 +7,6 @@ import (
 	"strings"
 )
 
-// This file is the persisted feed contract: one store, two facts, two
-// projections, and one fixed write rule per member.
-
-// currentFeedVersion is the persisted feed.json schema version. It exists because
-// the file carries members that ACCUMULATE state and cannot be re-derived from the
-// catalogue: the publication log is permanent by design, and the journal renders
-// carry a FirstSeen no SeaDex record holds. An older binary
-// silently drops unknown fields and rewrites the file, which for those members is
-// irreversible. A snapshot at any other version RE-BASELINES rather than being
-// refused: the cost is one empty-RSS window, against a permanently mis-recorded
-// publication log.
-const currentFeedVersion = 2
-
-// snapshotMember is one persisted top-level feed.json member. The values are the
-// on-disk JSON keys, so the decoder's vocabulary and the file's are literally the
-// same strings. Each member names the ONE fixed write rule it is written by, and
-// the UNIT that rule's "what you evaluated" is measured in - naming the unit is
-// what lets one rule cover both an entry-scoped and an item-scoped member.
-type snapshotMember string
-
-const (
-	// memberVersion is the ENVELOPE, measured per snapshot: the schema version
-	// itself, stamped by the writer and never carried from the loaded file. It is
-	// not a fact about the catalogue.
-	memberVersion snapshotMember = "version"
-	// memberOwners is the PRESENT fact, measured per ENTRY: every pass holds the
-	// whole catalogue, so it replaces the member as a whole with what it observed.
-	memberOwners snapshotMember = "owners"
-	// memberPublished is the PAST fact, measured per RELEASE IDENTITY: recorded
-	// when the fact occurs, never rewritten and never deleted by any pass. You
-	// cannot un-serve something (see appendPublished).
-	memberPublished snapshotMember = "published"
-	// memberAnswers CARRIES VALIDATED, measured per JOURNAL KEY: what the
-	// trackers said of releases whose file names are silent (ask.go), for as
-	// long as SeaDex lists them.
-	memberAnswers snapshotMember = "tracker_answers"
-	// memberNyaaFeed is the MATERIALIZED PAST, measured per ITEM: append plus an
-	// age-out whose criterion is the item's OWN FirstSeen rather than membership
-	// of the pass's input.
-	memberNyaaFeed snapshotMember = "nyaa_feed"
-	// memberABFeed is the MATERIALIZED PAST, measured per ITEM: append plus an
-	// age-out on the item's own FirstSeen, as memberNyaaFeed.
-	memberABFeed snapshotMember = "ab_feed"
-)
-
-// allSnapshotMembers is the canonical member order: the order the decoder
-// recognizes keys in, and the order buildSnapshot writes them in. It is the
-// closed set the totality test compares the snapshot struct against.
-var allSnapshotMembers = [...]snapshotMember{
-	memberVersion, memberOwners, memberPublished,
-	memberAnswers, memberNyaaFeed, memberABFeed,
-}
-
 // ownedRelease is one release an AniList entry contributes to the curation index:
 // its tracker key, its info hash, and whether that entry votes the release BEST.
 // Keeping the vote PER OWNER is what makes the isBest fold across owners exact
@@ -130,10 +77,8 @@ type ownedRelease struct {
 // from: a decided twin title, a run within 1..maxTwinEpisode and a non-blank
 // series within the persisted cap. servableRow reports whether its catalogue
 // fields can be too: a page URL within the cap that is the record's own
-// tracker identity, and a non-negative size. They are the one rule for both
-// the pass that writes the fields (ownership) and the decode
-// (dropUnservableTwin), so the in-process install and a reload serve the
-// same specials.
+// tracker identity, and a non-negative size. dropUnservableTwin applies both
+// before a record is stored.
 func (r *ownedRelease) servableSpecial() bool {
 	runOK := r.TwinFirst >= 1 && r.TwinFirst <= r.TwinLast && r.TwinLast <= maxTwinEpisode
 	seriesOK := strings.TrimSpace(r.TwinSeries) != "" && len(r.TwinSeries) <= maxPersistedFieldBytes
@@ -166,7 +111,7 @@ func (r *ownedRelease) clearTwinSet() {
 	r.TwinSeries, r.URL, r.Size, r.TwinFirst, r.TwinLast = "", "", 0, 0, 0
 }
 
-// dropUnapprovedTitles reads a persisted record the current title checks did
+// dropUnapprovedTitles reads a stored record the current title checks did
 // not decide (TitlePolicy) as one with no swap title, an undecided twin
 // (TwinUndecided) and both season vetoes set, with no candidate and no
 // special fields, until the next pass decides them: a whole-season claim is
@@ -185,8 +130,7 @@ func (r *ownedRelease) seasonVeto() seasonVeto {
 	return seasonVeto{count: r.RefutesSeason, seasons: r.SeveralSeasons}
 }
 
-// ownerKey is an AniList entry id in its persisted map-key form: JSON object keys
-// are strings, so the id is written as its decimal spelling.
+// ownerKey is an AniList entry id as the owners map spells it.
 func ownerKey(alID int) string { return strconv.Itoa(alID) }
 
 // projectCuration derives the search maps and the twin catalogue from the
@@ -195,7 +139,7 @@ func ownerKey(alID int) string { return strconv.Itoa(alID) }
 // release identity's signal (identities), and each key and hash of the
 // identity maps to that one signal, so a result carrying either, or both,
 // reads every holder of the release. The catalogue holds one row per series
-// and tracker key (addTwin). byPair is derived, never persisted.
+// and tracker key (addTwin). byPair is derived, never stored.
 func projectCuration(owners map[string][]ownedRelease) curation {
 	set := curation{
 		byHash: make(map[string]curatedSignal, len(owners)),
@@ -325,52 +269,4 @@ func foldOwnerIntoSignal(signals map[string]curatedSignal, id string, r *ownedRe
 	acc.title.add(r.Title)
 	acc.special.add(r.special())
 	signals[id] = acc
-}
-
-// passWrites is what one pass PRODUCED, member by member: the persist path
-// walks each member applying its own rule instead of mutating a few and
-// implicitly carrying the rest.
-type passWrites struct {
-	// owners is the ownership contribution of every entry this pass holds,
-	// keyed by ownerKey.
-	owners map[string][]ownedRelease
-	// published is the identities that ENTERED a feed on this pass, plus the two
-	// deliberate FORFEITURES that write it without publishing: the fresh-journal
-	// baseline (so a new install starts quiet instead of broadcasting everything
-	// SeaDex already lists) and a DISABLED scope, whose curated releases are
-	// forfeited as they are seen so re-enabling cannot re-broadcast its catalogue.
-	published map[string]bool
-	// answers is the trackers' answers, with what this pass asked for.
-	answers map[string]trackerAnswer
-	// nyaa and ab are the journals after carry, age-out and growth.
-	nyaa, ab []journalItem
-}
-
-// buildSnapshot folds one pass's writes onto the previous state, member by member
-// in the canonical order, and is the only constructor of a persisted snapshot.
-// Every member is a direct assignment, so there is nothing here that can fail.
-func buildSnapshot(prev *feedState, w *passWrites) snapshot {
-	return snapshot{
-		Version:   currentFeedVersion,
-		Owners:    w.owners,
-		Published: appendPublished(prev.published, w.published),
-		Answers:   w.answers,
-		NyaaFeed:  w.nyaa,
-		ABFeed:    w.ab,
-	}
-}
-
-// appendPublished applies the PAST-fact rule: the union of what was already
-// recorded and what this pass published. Nothing is ever removed, so the only
-// bound is the decode's cardinality cap and the catalogue re-derivation
-// loadPrevious prescribes when it is crossed.
-func appendPublished(prev, added map[string]bool) map[string]bool {
-	out := make(map[string]bool, len(prev)+len(added))
-	for id := range prev {
-		out[id] = true
-	}
-	for id := range added {
-		out[id] = true
-	}
-	return out
 }

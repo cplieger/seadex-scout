@@ -3,12 +3,10 @@ package app
 import (
 	"context"
 	"errors"
-	"io/fs"
 	"log/slog"
 	"maps"
 	"net"
 	"net/http"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -105,7 +103,7 @@ func Open(ctx context.Context, conf Config) (*App, error) {
 		return nil, err
 	}
 	a := &App{conf: conf, log: conf.Log, changed: make(chan struct{}, 1), restart: func() {}, outside: newSources(conf.Log, conf.Version)}
-	key, err := openKey(conf.Files)
+	key, err := sealed.KeyFileFor(conf.key(), conf.accounts(), conf.store())
 	if err != nil {
 		return nil, err
 	}
@@ -122,20 +120,11 @@ func Open(ctx context.Context, conf Config) (*App, error) {
 	if err != nil {
 		return nil, errors.Join(err, a.door.Close())
 	}
-	a.feed = &feedDoor{log: conf.Log, db: a.db, path: conf.feed()}
+	a.feed = &feedDoor{log: conf.Log, db: a.db}
 	if err := a.build(ctx, changes); err != nil {
 		return nil, errors.Join(err, a.Close())
 	}
 	return a, nil
-}
-
-// openKey opens the key file, and makes it for a new app alone: where there
-// is data already, the lost key must come back.
-func openKey(f Files) (*sealed.KeyFile, error) {
-	if _, err := os.Stat(f.accounts()); errors.Is(err, fs.ErrNotExist) {
-		return sealed.CreateKeyFile(f.key())
-	}
-	return sealed.OpenKeyFile(f.key())
 }
 
 // heard passes on what a save changed. It runs right after the save, so it
@@ -240,7 +229,9 @@ func (a *App) follow(ctx context.Context) error {
 		return err
 	}
 	if first := a.followed == ""; a.followed != p.tag {
-		a.feed.open(ctx, &p.conn, &p.out)
+		if err := a.feed.open(ctx, &p.conn, &p.out); err != nil {
+			return err
+		}
 		if err := a.forget(ctx, p.conn.ids()); err != nil {
 			return err
 		}

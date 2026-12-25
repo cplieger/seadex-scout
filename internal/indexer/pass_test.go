@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -14,12 +13,11 @@ import (
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
-// passFixture is a current-schema snapshot (so loadPrevious does not baseline)
+// passFixture is a feed that began and
 // whose Nyaa journal holds one already-published item, nyaa:42, first seen at
 // firstSeen.
 func passFixture(firstSeen time.Time) *snapshot {
 	return &snapshot{
-		Version:   currentFeedVersion,
 		Owners:    ownsBy(7, hashed("nyaa:42", strings.Repeat("a", 40), true)),
 		Published: map[string]bool{"nyaa:42": true},
 		NyaaFeed: []journalItem{{
@@ -63,7 +61,7 @@ func rssItem(t *testing.T, path, target, guid string) wireItem {
 		_, _ = io.WriteString(w, emptyUpstreamFeed)
 	}))
 	defer srv.Close()
-	cfg := Config{APIKey: "k", SnapshotPath: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "pk"}
+	cfg := Config{APIKey: "k", DB: storeAt(path), Memory: testMemory, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "pk"}
 	items := serveWire(t, warmedIndexer(&cfg, nil, srv.Client()), target)
 	if i := slices.IndexFunc(items, func(w wireItem) bool { return w.guid == guid }); i >= 0 {
 		return items[i]
@@ -155,28 +153,5 @@ func TestPassDropsForeignScopedCarriedItems(t *testing.T) {
 	}
 	if !slices.Contains(keys, "nyaa:42") || !slices.Contains(keys, "nyaa:77") {
 		t.Errorf("nyaa feed = %v, want the correctly-scoped carried and new items kept", keys)
-	}
-}
-
-// TestSnapshotDecodeIgnoresTheEditAndHashesMembers: an earlier build of this
-// line stored an edit's basis on a journal item as "Edit" and its hashes as
-// "Hashes". This build decodes such an item with both members ignored, and
-// serves it as stored because its stamp names the current title policy: the
-// stamp identifies the policy, so an earlier build that stamped this policy
-// is accepted (approvedItems).
-func TestSnapshotDecodeIgnoresTheEditAndHashesMembers(t *testing.T) {
-	doc := `{"version":2,"owners":{},"published":{"nyaa:1":true},` +
-		`"harvested_titles":{"nyaa:1":"Show S02 1080p"},"nyaa_feed":[` +
-		`{"FirstSeen":"2026-12-01T00:00:00Z","Key":"nyaa:1","Title":"Show S02E05 1080p","GUID":"https://nyaa.si/view/1",` +
-		`"PubDate":"2026-12-01T00:00:00Z","Categories":[5070],"TitlePolicy":` + strconv.Itoa(titlePolicyVersion) + `,` +
-		`"Hashes":["` + strings.Repeat("a", 40) + `"],` +
-		`"Edit":{"Files":{"First":5,"Last":5,"Grade":1},"Season":2,"Seasoned":true}}],"ab_feed":[]}`
-	snap, _, reason, err := decodeSnapshot([]byte(doc))
-	if err != nil || reason != "" {
-		t.Fatalf("decodeSnapshot: reason %q, err %v; want the snapshot kept", reason, err)
-	}
-	it := journalItemForKey(t, snap.NyaaFeed, "nyaa:1")
-	if it.Title != "Show S02E05 1080p" || len(approvedItems([]journalItem{it})) != 1 {
-		t.Errorf("item = %q, stamp %d; want the stored title, served", it.Title, it.TitlePolicy)
 	}
 }
