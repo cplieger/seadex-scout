@@ -73,7 +73,9 @@ scout call library.list '{"verdict": ["have_unlisted"]}'    # what SeaDex does n
 scout call feed.show
 ```
 
-In Sonarr: Settings, Indexers, add **Torznab**. URL `http://seadex-scout:9118/nyaa`, API path `/api`, and the `secret` of the feed `nyaa` as API key. Choose the category Anime under both Categories and Anime Categories, and switch on **Anime Standard Format Search**: without it Sonarr never asks for a whole season of an anime. When Sonarr is not in the same Docker network, use the address of the machine instead of the name. The feed starts empty and fills with what SeaDex adds from now on; a search finds whatever SeaDex lists and Prowlarr finds at the tracker. Each feed has a secret of its own, and it opens nothing else.
+In Sonarr: Settings, Indexers, add **Torznab**. URL `http://seadex-scout:9118/nyaa`, API path `/api`, and the `secret` of the feed `nyaa` as API key. Choose the category Anime under both Categories and Anime Categories, and switch on **Anime Standard Format Search**: without it Sonarr never asks for a whole season of an anime. When Sonarr is not in the same Docker network, use the address of the machine instead of the name. The feed starts empty and fills with what SeaDex adds from now on; a search finds whatever SeaDex lists and Prowlarr finds at the tracker. Each feed has a secret of its own, and it opens nothing else. The links in the AnimeBytes feed carry your passkey, so give the secret of `ab` only to your own Sonarr, Radarr or Prowlarr.
+
+Until the first full check is done, the feed answers with an error, and Sonarr says so when you add it.
 
 ## For people
 

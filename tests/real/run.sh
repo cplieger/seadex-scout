@@ -78,7 +78,15 @@ idle() { scout call jobs.list | jq -e '([.items[]|select(.kind=="full_check" and
 want "a wrong address is named" "$(connect sonarr5 '"default"' http://nobody:8989 | jq -r '.fields[0]|.path+" "+.code')" "servers[0].url no_answer"
 want "connected to Sonarr 5" "$(connect sonarr5 '"default"' http://sonarr5:8989 | jq -r '.value.servers[0].key.set')" true
 until_ok 120 idle 1
-scout call jobs.list | jq -c '[.items[]|select(.kind=="full_check")][0]|{state,code,started,ended}'
+last() { scout call jobs.list | jq -c '[.items[]|select(.kind=="full_check")][0]|{state,code,started,ended}'; }
+# GitHub limits what this machine's address may ask for, and gives the ID map.
+# The app tries again after a quarter of an hour; nobody waits that long here.
+for _ in 1 2 3 4 5 6; do
+  last
+  last | grep -q id_map_away || break
+  sleep 60
+  scout run full_check.start >/dev/null || true
+done
 season() { scout call library.list '{"name":"frieren"}' | jq -er '[.items[]|select(.season==1)][0]|select(.)|.name+" "+.verdict'; }
 want "Sonarr 5's season stands in the list" "$(season)" "Frieren: Beyond Journey's End no_file"
 want "nothing is missing" "$(scout call library.list | jq -c '.missing')" null
