@@ -138,8 +138,8 @@ func newHouse(t *testing.T) *house {
 	a.outside = &sources{
 		log: a.log, anilist: noAniList{},
 		seadex: func(context.Context) ([]seadex.Entry, error) { return append(slices.Clip(list), h.newest...), h.seadex },
-		idMap: func(context.Context, *mapping.Cache) (mapping.Cache, *mapping.Index, error) {
-			return mapping.Cache{FetchedAt: time.Now(), Records: records}, mapping.NewIndex(mapping.Source{Records: records}), nil
+		idMap: func(context.Context, *mapping.Cache) (mapping.Cache, error) {
+			return mapping.Cache{FetchedAt: time.Now(), Records: records}, nil
 		},
 	}
 	conf := Connections{

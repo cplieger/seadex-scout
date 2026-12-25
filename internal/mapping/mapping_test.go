@@ -5,13 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/cplieger/animap/mapread"
 	"github.com/cplieger/go/slogx/capture"
@@ -155,63 +152,6 @@ func TestRecord_seasonKindRoundTrips(t *testing.T) {
 	}
 }
 
-// TestParseOverrides_seasonKind pins the override door season-kind needs: without
-// the key an operator cannot place an entry at all, since a hand-written override
-// would decode to unknown forever. A mapped zero is what says "this
-// title is filed under its parent's specials", and an unrecognized value reads
-// unknown while still counting as a RECOGNIZED key.
-func TestParseOverrides_seasonKind(t *testing.T) {
-	set, err := parseOverrides([]byte(`[
-		{"anilist_id":5,"tvdb_id":100,"season_kind":"present","season_tvdb":0},
-		{"anilist_id":6,"tvdb_id":200,"season_kind":"absent"},
-		{"anilist_id":7,"tvdb_id":300,"season_kind":"maybe"}
-	]`))
-	if err != nil {
-		t.Fatalf("parseOverrides error: %v", err)
-	}
-	if len(set.records) != 3 {
-		t.Fatalf("records = %d, want 3", len(set.records))
-	}
-	want := []SeasonKind{SeasonPresent, SeasonAbsent, seasonUnknown}
-	for i, kind := range want {
-		if set.records[i].SeasonKind != kind {
-			t.Errorf("records[%d].SeasonKind = %q, want %q", i, set.records[i].SeasonKind, kind)
-		}
-	}
-	if set.records[0].SeasonTvdb != 0 {
-		t.Errorf("records[0].SeasonTvdb = %d, want 0 (a mapped zero is the whole point of the key)", set.records[0].SeasonTvdb)
-	}
-	if set.unknown != 0 {
-		t.Errorf("unknown keys = %d, want none (season_kind is canonical; an odd VALUE is not an odd KEY)", set.unknown)
-	}
-}
-
-// TestParseOverrides_anidbID pins the override door for the map-fact join
-// key: an operator names WHICH AniDB anime an entry is (the episode facts
-// stay animap's), the key survives canonicalize, a negative value clamps to absent,
-// and the key is recognized rather than counted unknown.
-func TestParseOverrides_anidbID(t *testing.T) {
-	set, err := parseOverrides([]byte(`[
-		{"anilist_id":5,"anidb_id":12276},
-		{"anilist_id":6,"tvdb_id":200,"anidb_id":-3}
-	]`))
-	if err != nil {
-		t.Fatalf("parseOverrides error: %v", err)
-	}
-	if len(set.records) != 2 {
-		t.Fatalf("records = %d, want 2", len(set.records))
-	}
-	if got := set.records[0].AniDBID; got != 12276 {
-		t.Errorf("records[0].AniDBID = %d, want 12276", got)
-	}
-	if got := set.records[1].AniDBID; got != 0 {
-		t.Errorf("records[1].AniDBID = %d, want 0 (a negative id clamps to absent)", got)
-	}
-	if set.unknown != 0 {
-		t.Errorf("unknown keys = %d, want none (anidb_id is canonical)", set.unknown)
-	}
-}
-
 // TestRoutedCountCountsEitherRoute pins the coverage floor's count: a record
 // with either route counts once, a both-routes record included.
 func TestRoutedCountCountsEitherRoute(t *testing.T) {
@@ -230,9 +170,6 @@ func TestIndex_nilSafe(t *testing.T) {
 	var idx *Index
 	if _, ok := idx.Lookup(1); ok {
 		t.Error("nil Index Lookup returned ok=true")
-	}
-	if idx.Len() != 0 {
-		t.Error("nil Index Len != 0")
 	}
 	called := false
 	idx.ForEachRecord(func(Record) { called = true })
@@ -381,38 +318,34 @@ func TestIndex_MappingForDropsEpisodesOfAnotherSeriesOrSeason(t *testing.T) {
 	}
 }
 
-// TestLoader_Load_overrideAniDBIDJoinsThatAnime pins the override rule: an
-// override that names an anidb_id joins the facts of that anime, one no
-// AniList entry names included, so the operator supplies the key and never
+// TestACorrectionJoinsTheAnimeItNames pins the rule: a
+// correction that names an anidb_id joins the facts of that anime, one no
+// AniList entry names included, so the user supplies the key and never
 // the facts.
-func TestLoader_Load_overrideAniDBIDJoinsThatAnime(t *testing.T) {
-	overrides := filepath.Join(t.TempDir(), "overrides.json")
-	if err := os.WriteFile(overrides, []byte(`[{"anilist_id":42,"tmdb_movies":[7],"tvdb_id":100,"anidb_id":12276}]`), 0o600); err != nil {
-		t.Fatalf("write overrides: %v", err)
-	}
+func TestACorrectionJoinsTheAnimeItNames(t *testing.T) {
 	doc := document([]mapread.Anime{
 		{AniDBID: 42, Type: "TV", TVDBID: 100, Last: mapread.Last{Regular: 1}},
 		{AniDBID: 12276, Type: "MOVIE", TVDBID: 100, Last: mapread.Last{Regular: 1}, Episodes: []mapread.Run{regular(1, 1, targets(at(0, 8)))}},
 	}, []mapread.Entry{{AniListID: 42, Type: "TV", Parts: []mapread.Part{{AniDBID: 42, Kind: mapread.Regular}}}})
 	rel := newRelease(t, testTag, encode(t, doc))
-	_, idx, err := rel.loader(WithOverridesPath(overrides)).Load(t.Context(), nil)
+	_, idx, err := loadIndex(t.Context(), rel.loader(), nil, Record{AniListID: 42, TmdbMovies: []int{7}, TvdbID: 100, AniDBID: 12276})
 	if err != nil {
 		t.Fatalf("Load error: %v", err)
 	}
 	rec, ok := idx.Lookup(42)
 	if !ok || rec.AniDBID != 12276 || !rec.RadarrRoute() {
-		t.Fatalf("Lookup(42) = %+v ok=%v, want the override record carrying anidb_id 12276", rec, ok)
+		t.Fatalf("Lookup(42) = %+v ok=%v, want the correction carrying anidb_id 12276", rec, ok)
 	}
 	if m, ok := idx.MappingFor(&rec); !ok || !slices.Equal(m.Specials, []int{8}) || m.SpecialsEpisodes != 1 {
-		t.Errorf("MappingFor(override) = %+v ok=%v, want the anime's S00E08", m, ok)
+		t.Errorf("MappingFor(correction) = %+v ok=%v, want the anime's S00E08", m, ok)
 	}
 }
 
-// TestLoader_Load_overrideReplacesAnAniListKeyedRecordsFacts pins that the
+// TestACorrectionReplacesTheFactsOfItsEntry pins that the
 // facts a record with no AniDB id carries under its AniList id go with the
-// record an override replaces: the override reaches facts only through an
+// record a correction replaces: the correction reaches facts only through an
 // anidb_id it names, exactly as for every other record.
-func TestLoader_Load_overrideReplacesAnAniListKeyedRecordsFacts(t *testing.T) {
+func TestACorrectionReplacesTheFactsOfItsEntry(t *testing.T) {
 	doc := document([]mapread.Anime{
 		{AniDBID: 2, Type: "TV", TVDBID: 200, Last: mapread.Last{Regular: 1}},
 		{
@@ -424,7 +357,7 @@ func TestLoader_Load_overrideReplacesAnAniListKeyedRecordsFacts(t *testing.T) {
 		{AniListID: 21777, Type: "SPECIAL", Parts: []mapread.Part{{AniDBID: 11500, Kind: mapread.Special, Start: 1, End: 1}}},
 	})
 	rel := newRelease(t, testTag, encode(t, doc))
-	cache, idx, err := rel.loader().Load(t.Context(), nil)
+	cache, idx, err := loadIndex(t.Context(), rel.loader(), nil)
 	if err != nil {
 		t.Fatalf("Load error: %v", err)
 	}
@@ -433,21 +366,13 @@ func TestLoader_Load_overrideReplacesAnAniListKeyedRecordsFacts(t *testing.T) {
 		t.Fatalf("MappingFor(21777) = %+v ok=%v, want the link's own S00E08", m, ok)
 	}
 
-	overrides := filepath.Join(t.TempDir(), "overrides.json")
-	if err := os.WriteFile(overrides, []byte(`[{"anilist_id":21777,"type":"special","tvdb_id":303073,"season_tvdb":0,"season_kind":"present"}]`), 0o600); err != nil {
-		t.Fatalf("write overrides: %v", err)
-	}
-	cache.FetchedAt = time.Now()
-	_, idx, err = unused(WithOverridesPath(overrides), WithRefresh(time.Hour)).Load(t.Context(), &cache)
-	if err != nil {
-		t.Fatalf("Load(with override) error: %v", err)
-	}
+	idx = cache.Index([]Record{{AniListID: 21777, TvdbID: 303073, SeasonKind: SeasonPresent}})
 	rec, _ = idx.Lookup(21777)
 	if m, ok := idx.MappingFor(&rec); ok {
-		t.Errorf("MappingFor(overridden 21777) = %+v ok=true, want no facts: the override names no anidb_id", m)
+		t.Errorf("MappingFor(corrected 21777) = %+v ok=true, want no facts: the correction names no anidb_id", m)
 	}
 	if len(cache.AniListMappings) != 1 {
-		t.Errorf("the override deleted %d persisted AniList-keyed facts, want the cache left intact", 1-len(cache.AniListMappings))
+		t.Errorf("the correction deleted %d persisted AniList-keyed facts, want the cache left intact", 1-len(cache.AniListMappings))
 	}
 }
 
@@ -458,70 +383,6 @@ func TestIndex_ForEachRecordAndNewIndex(t *testing.T) {
 	slices.Sort(got)
 	if !slices.Equal(got, []int{1, 2}) {
 		t.Errorf("ForEachRecord visited %v, want [1 2]", got)
-	}
-}
-
-func TestParseOverrides(t *testing.T) {
-	set, err := parseOverrides([]byte(`[{"anilist_id":5,"tmdb_movies":[0,42,-5]}]`))
-	if err != nil {
-		t.Fatalf("parseOverrides error: %v", err)
-	}
-	if len(set.records) != 1 || set.records[0].AniListID != 5 {
-		t.Fatalf("parseOverrides = %+v, want one record for AniList 5", set.records)
-	}
-	// TMDB movie ids likewise: non-positive entries are dropped to match the
-	// canonical form the animap decoder guarantees, so an
-	// override cannot introduce a phantom zero/negative lookup key.
-	if got := set.records[0].TmdbMovies; !slices.Equal(got, []int{42}) {
-		t.Errorf("TmdbMovies = %v, want [42] (non-positive entries dropped)", got)
-	}
-	if set.unknown != 0 {
-		t.Errorf("unknown keys = %d, want none for a well-formed override", set.unknown)
-	}
-	if _, err := parseOverrides([]byte(`{bad`)); err == nil {
-		t.Error("parseOverrides(malformed) = nil error, want error")
-	}
-	if _, err := parseOverrides([]byte(`null`)); err == nil {
-		t.Error("parseOverrides(null) = nil error, want error (a non-array top level must not read as an empty overlay)")
-	}
-	if _, err := parseOverrides([]byte(`[] trailing`)); err == nil {
-		t.Error("parseOverrides(trailing data) = nil error, want error (json.Unmarshal parity)")
-	}
-}
-
-// TestParseOverridesReportsUnknownKeys pins the unknown-key detection: an
-// operator writing upstream-style field names (imdb_id, themoviedb_id,
-// season) instead of the override names gets them counted while the records
-// still parse.
-func TestParseOverridesReportsUnknownKeys(t *testing.T) {
-	data := []byte(`[{"anilist_id":5,"imdb_id":"tt1","season":1},{"anilist_id":6,"imdb_id":"tt2","themoviedb_id":9}]`)
-	set, err := parseOverrides(data)
-	if err != nil {
-		t.Fatalf("parseOverrides error: %v", err)
-	}
-	if len(set.records) != 2 {
-		t.Errorf("records = %d, want 2 (unknown keys do not reject the record)", len(set.records))
-	}
-	if set.unknown != 4 {
-		t.Errorf("unknown keys = %d, want 4 (every non-canonical key counted)", set.unknown)
-	}
-}
-
-// TestParseOverridesAcceptsCaseVariantKeys pins the diagnostic's key matching
-// to encoding/json's: a case-variant canonical key (e.g. "ANILIST_ID", "TVDB_ID")
-// is decoded and applied by the typed unmarshal, so it must not be reported as
-// unknown and "ignored" - that would tell the operator an accepted field was
-// discarded.
-func TestParseOverridesAcceptsCaseVariantKeys(t *testing.T) {
-	set, err := parseOverrides([]byte(`[{"ANILIST_ID":5,"TVDB_ID":9,"Season_Kind":"absent"}]`))
-	if err != nil {
-		t.Fatalf("parseOverrides error: %v", err)
-	}
-	if len(set.records) != 1 || set.records[0].AniListID != 5 || set.records[0].TvdbID != 9 || set.records[0].SeasonKind != SeasonAbsent {
-		t.Errorf("parseOverrides = %+v, want one record with AniListID 5, TVDB 9 and an absent season", set.records)
-	}
-	if set.unknown != 0 {
-		t.Errorf("unknown keys = %d, want none for case-variant canonical keys (encoding/json accepts them)", set.unknown)
 	}
 }
 
@@ -537,7 +398,7 @@ func TestNewIndex_ignoresZeroAndKeepsLastDuplicate(t *testing.T) {
 		{AniListID: 42, TvdbID: 200},
 	}})
 
-	if got := idx.Len(); got != 1 {
+	if got := len(idx.byAniList); got != 1 {
 		t.Errorf("NewIndex length = %d, want 1", got)
 	}
 	got, ok := idx.Lookup(42)
@@ -552,60 +413,6 @@ func TestNewIndex_ignoresZeroAndKeepsLastDuplicate(t *testing.T) {
 	}
 	if _, ok := idx.Lookup(-7); ok {
 		t.Error("NewIndex retained negative AniList ID")
-	}
-}
-
-// TestParseOverrides_duplicateIDKeepsLastRecord pins the effective set's
-// duplicate rule: a repeated AniList ID replaces its earlier record during the
-// stream, so the overlay is deduplicated last-record-wins while applied still
-// counts every keyed transport row.
-func TestParseOverrides_duplicateIDKeepsLastRecord(t *testing.T) {
-	set, err := parseOverrides([]byte(`[
-		{"anilist_id":1,"tvdb_id":10},
-		{"anilist_id":1,"tvdb_id":11},
-		{"anilist_id":1,"tvdb_id":12},
-		{"anilist_id":2,"tvdb_id":20},
-		{"anilist_id":2,"tvdb_id":21}
-	]`))
-	if err != nil {
-		t.Fatalf("parseOverrides error: %v", err)
-	}
-	if set.applied != 5 {
-		t.Errorf("applied = %d, want 5 (every keyed record applies)", set.applied)
-	}
-	if len(set.records) != 2 {
-		t.Errorf("effective records = %d, want 2 (deduplicated during the stream)", len(set.records))
-	}
-	idx := NewIndex(Source{Records: set.records})
-	if got, ok := idx.Lookup(1); !ok || got.TvdbID != 12 {
-		t.Errorf("Lookup(1) = %+v, %v, want last record with TvdbID 12", got, ok)
-	}
-	if got, ok := idx.Lookup(2); !ok || got.TvdbID != 21 {
-		t.Errorf("Lookup(2) = %+v, %v, want last record with TvdbID 21", got, ok)
-	}
-}
-
-// TestParseOverrides_discardsSemanticallyEmptyRowsDuringStream pins the
-// memory-amplification guard: a valid compact array of empty objects fits under
-// maxOverrideBytes, so a parser materializing it whole allocates the array three
-// times over before discarding every row. A large all-empty-object array must
-// parse to an EMPTY effective overlay with the exact skipped count, allocating no
-// []Record growth per transport row.
-func TestParseOverrides_discardsSemanticallyEmptyRowsDuringStream(t *testing.T) {
-	const rows = 100_000
-	data := []byte("[" + strings.Repeat("{},", rows-1) + "{}]")
-	set, err := parseOverrides(data)
-	if err != nil {
-		t.Fatalf("parseOverrides error: %v", err)
-	}
-	if len(set.records) != 0 || cap(set.records) != 0 {
-		t.Errorf("effective records len=%d cap=%d, want 0/0 (zero-ID rows discarded during the stream)", len(set.records), cap(set.records))
-	}
-	if set.skipped != rows {
-		t.Errorf("skipped = %d, want the exact discarded row count %d", set.skipped, rows)
-	}
-	if set.applied != 0 || set.unknown != 0 {
-		t.Errorf("applied=%d unknown=%d, want both zero", set.applied, set.unknown)
 	}
 }
 

@@ -1,30 +1,22 @@
 // Package mapping bridges AniList IDs (what SeaDex keys on) to the arr IDs
-// Sonarr and Radarr key on (TVDB, TMDB), using the animap dataset plus a
-// local overrides file the operator can pin misses in.
+// Sonarr and Radarr key on (TVDB, TMDB), using the animap dataset and
+// the user's corrections of it.
 //
 // The latest animap release's animap.json is downloaded when its tag changes
-// and cached; overrides are re-read every load and overlaid on top, so an
-// operator entry always wins.
+// and cached; corrections are laid over it (Cache.Index) and always win.
 package mapping
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"maps"
 	"net/http"
-	"os"
-	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/cplieger/animap/mapread"
-	"github.com/cplieger/go/filesafe"
-	"github.com/cplieger/go/jsonx"
 	"github.com/cplieger/go/textsafe"
 	"github.com/cplieger/seadex-scout/internal/appinfo"
 	"github.com/cplieger/seadex-scout/internal/degradation"
@@ -43,17 +35,16 @@ const (
 	// decode takes about 2.2 bytes of heap per byte, so a refresh at the cap
 	// peaks near 110 MB.
 	maxMapBytes = 32 << 20
-	// maxOverrideBytes bounds the local overrides file.
-	maxOverrideBytes = 4 << 20
+	// maxLoggedErrorBytes bounds text from outside before it reaches a log.
+	maxLoggedErrorBytes = 200
 )
 
 // fetchLimits are the decode limits every download passes to mapread.
 var fetchLimits = mapread.Limits{MaxDocumentBytes: maxMapBytes}
 
-// Loader fetches and caches animap.json and overlays the overrides file.
+// Loader fetches and caches animap.json.
 type Loader struct {
-	log           *slog.Logger
-	overridesPath string
+	log *slog.Logger
 	// refresher holds the client, source, build and limits; its Build is set
 	// per refresh, since acceptance judges a release against the cache it
 	// would replace.
@@ -71,7 +62,7 @@ type SeasonKind string
 
 const (
 	// seasonUnknown is the zero value: a Record no upstream record produced
-	// (an override naming no season_kind, the title fallback's zero Record).
+	// (a correction naming no season_kind, the title fallback's zero Record).
 	// The animap decoder sets the kind explicitly on both arms, so unknown
 	// never means "the upstream was odd".
 	seasonUnknown SeasonKind = ""
@@ -86,11 +77,6 @@ const (
 
 // Record is the resolved mapping for one AniList entry: its routes, which
 // decide the arr, and its season on its TVDB series.
-//
-// The json tags below are read by TWO decoders: the persisted Cache decodes
-// through encoding/json, while overrides.json is walked key-by-key by
-// decodeOverrideRecord, whose switch restates these six names as literals.
-// Adding, renaming or removing a field here REQUIRES the matching edit there.
 type Record struct {
 	SeasonKind SeasonKind `json:"season_kind,omitempty"`
 	// TmdbMovies is the TMDB movies of the work the entry is wholly, its
@@ -102,7 +88,7 @@ type Record struct {
 	TvdbID int `json:"tvdb_id,omitempty"`
 	// AniDBID is the anime the entry is all the regular episodes of, the join
 	// key into that anime's facts (Cache.Mappings); 0 means absent. It routes
-	// nothing: an override naming it points at the anime's facts, it never
+	// nothing: a correction naming it points at the anime's facts, it never
 	// carries them.
 	AniDBID    int `json:"anidb_id,omitempty"`
 	SeasonTvdb int `json:"season_tvdb,omitempty"`
@@ -169,7 +155,7 @@ func (r *Record) canonicalize() {
 type Cache struct {
 	FetchedAt time.Time `json:"fetched_at"`
 	// Mappings holds the facts of every anime on a TVDB series, keyed by AniDB
-	// id, so a record that is one whole anime, or an override naming that
+	// id, so a record that is one whole anime, or a correction naming that
 	// anime, joins them.
 	Mappings map[int]Mapping `json:"anidb_facts,omitempty"`
 	// AniListMappings holds the facts of every other entry, keyed by AniList
@@ -208,14 +194,14 @@ type Index struct {
 	seasonsByTvdb map[int]map[int]int
 	// mappings and aniListMappings are Cache's two fact maps, reached only
 	// through MappingFor so the join keys have one reader. aniListMappings is
-	// the index's own copy, because an override deletes its entry.
+	// the index's own copy, because a correction deletes its entry.
 	mappings        map[int]Mapping
 	aniListMappings map[int]Mapping
 }
 
 // MappingFor returns what the map says about rec's episodes, and false when
 // it says nothing. A record with an AniDB id joins on it; one without joins
-// on its AniList id. An override joins through the AniDB id it names: it
+// on its AniList id. A correction joins through the AniDB id it names: it
 // replaces the upstream record wholesale, its facts included. Facts belong
 // to animap's series and season, so a record naming another tvdb_id loses
 // them, and one naming another season loses the season episodes.
@@ -251,14 +237,6 @@ func (i *Index) Lookup(aniListID int) (Record, bool) {
 	}
 	r, ok := i.byAniList[aniListID]
 	return r, ok
-}
-
-// Len returns the number of indexed records.
-func (i *Index) Len() int {
-	if i == nil {
-		return 0
-	}
-	return len(i.byAniList)
 }
 
 // SiblingSeasons returns the positive TVDB seasons that OTHER records sharing
@@ -324,7 +302,7 @@ func deduplicateRecords(records []Record) []Record {
 }
 
 // Source is what an Index is built from: the animap records, the two episode
-// fact maps, and the operator's override records.
+// fact maps, and the user's corrections.
 type Source struct {
 	Records []Record
 	// Mappings holds each anime's facts keyed by AniDB id.
@@ -332,16 +310,22 @@ type Source struct {
 	// AniListMappings holds the facts of a record that is not one whole
 	// anime, keyed by its AniList id.
 	AniListMappings map[int]Mapping
-	// Overrides replace the record of their AniList id wholesale, facts
-	// included, after the index is built. They are canonical already and leave
+	// Corrections replace the record of their AniList id wholesale, facts
+	// included, after the index is built. They leave
 	// the sibling-season summary as the records built it.
-	Overrides []Record
+	Corrections []Record
+}
+
+// Index is the lookup over c with corrections laid over it, each in place of
+// the map's whole record of its entry.
+func (c *Cache) Index(corrections []Record) *Index {
+	return NewIndex(Source{Records: c.Records, Mappings: c.Mappings, AniListMappings: c.AniListMappings, Corrections: corrections})
 }
 
 // NewIndex keys src.Records by AniList ID, admitting only positive IDs (real
 // SeaDex lookups use positive AniList IDs, so a zero or negative key could
 // never resolve an entry). A later record with the same ID overwrites an
-// earlier one, and src.Overrides are applied on top. Mappings is stored as
+// earlier one, and src.Corrections are applied on top. Mappings is stored as
 // given and AniListMappings copied (nil is a valid empty map for either).
 func NewIndex(src Source) *Index {
 	byAniList := make(map[int]Record, len(src.Records))
@@ -369,9 +353,10 @@ func NewIndex(src Source) *Index {
 		seasons[r.SeasonTvdb]++
 	}
 	aniListMappings := maps.Clone(src.AniListMappings)
-	for i := range src.Overrides {
-		byAniList[src.Overrides[i].AniListID] = src.Overrides[i]
-		delete(aniListMappings, src.Overrides[i].AniListID)
+	for _, r := range src.Corrections {
+		r.canonicalize()
+		byAniList[r.AniListID] = r
+		delete(aniListMappings, r.AniListID)
 	}
 	return &Index{
 		byAniList: byAniList, seasonsByTvdb: seasonsByTvdb,
@@ -432,21 +417,13 @@ func populationCollapsed(prevCount, count, previousMinimum int) bool {
 
 // cfg holds the resolved tuning knobs for a Loader.
 type cfg struct {
-	logger        *slog.Logger
-	overridesPath string
-	build         string
-	refresh       time.Duration
+	logger  *slog.Logger
+	build   string
+	refresh time.Duration
 }
 
 // Option tunes a Loader built by NewLoader.
 type Option func(*cfg)
-
-// WithOverridesPath points the loader at the local operator override file,
-// whose entries win over the animap records. Defaults to empty, which loads no
-// overrides; a configured path that is absent is not an error.
-func WithOverridesPath(path string) Option {
-	return func(c *cfg) { c.overridesPath = path }
-}
 
 // WithRefresh sets the reuse-if-fresh window before the loader asks again
 // which release is the latest. Defaults to DefaultRefresh (0: every load).
@@ -487,10 +464,9 @@ func NewLoader(httpClient *http.Client, src mapread.Source, opts ...Option) *Loa
 		httpClient = &agent
 	}
 	return &Loader{
-		log:           c.logger,
-		refresher:     mapread.Refresher[projection]{Client: httpClient, Source: src, BuildID: c.build, Limits: fetchLimits},
-		overridesPath: c.overridesPath,
-		refresh:       c.refresh,
+		log:       c.logger,
+		refresher: mapread.Refresher[projection]{Client: httpClient, Source: src, BuildID: c.build, Limits: fetchLimits},
+		refresh:   c.refresh,
 	}
 }
 
@@ -508,15 +484,14 @@ func (u userAgent) RoundTrip(req *http.Request) (*http.Response, error) {
 	return base.RoundTrip(req)
 }
 
-// Load returns the mapping index to use this cycle and the cache to persist. It
+// Load returns the map to use and to keep. It
 // reuses prev when it is still fresh, otherwise asks which release is the
-// latest and downloads it when its tag is new. Overrides are always
-// re-read and applied on top. When a refresh fails but prev holds a usable
-// record set (cacheUsable), it returns the stale index with a *StaleMapError
+// latest and downloads it when its tag is new. When a refresh fails but prev holds a usable
+// record set (cacheUsable), it returns the old map with a *StaleMapError
 // (match with errors.As); any other non-nil error means no usable map at all.
 // Records are canonicalized on a private copy here, so every refresh decision
 // and the served Index read ONE representation.
-func (l *Loader) Load(ctx context.Context, prev *Cache) (Cache, *Index, error) {
+func (l *Loader) Load(ctx context.Context, prev *Cache) (Cache, error) {
 	canonicalPrev := prev
 	if prev != nil {
 		clone := *prev
@@ -526,14 +501,7 @@ func (l *Loader) Load(ctx context.Context, prev *Cache) (Cache, *Index, error) {
 		}
 		canonicalPrev = &clone
 	}
-	next, err := l.refreshCache(ctx, canonicalPrev)
-	idx := NewIndex(Source{
-		Records:         next.Records,
-		Mappings:        next.Mappings,
-		AniListMappings: next.AniListMappings,
-		Overrides:       l.effectiveOverrides(ctx),
-	})
-	return next, idx, err
+	return l.refreshCache(ctx, canonicalPrev)
 }
 
 // StaleMapError reports a refresh failure where a stale-but-usable cached map
@@ -1105,210 +1073,8 @@ func routedCount(records []Record) int {
 	return n
 }
 
-// maxLoggedErrorBytes bounds untrusted-input-derived parse-error text before
-// it reaches a log emit boundary (the anilist sanitizeUpstreamMessage policy).
-const maxLoggedErrorBytes = 200
-
-// effectiveOverrides reads the operator overrides file (if present) and returns
-// its effective records for NewIndex to overlay, keyed by AniList ID. A missing
-// file is not an error; an unreadable or malformed file is logged at ERROR and
-// ignored. The overlay is WHOLESALE, not a merge, so a record carrying no
-// route replaces a mapped upstream record with one that resolves to nothing.
-// That is left applied - an operator entry wins by design - but it is
-// reported, because a mistyped id key is otherwise invisible.
-func (l *Loader) effectiveOverrides(ctx context.Context) []Record {
-	if l.overridesPath == "" {
-		return nil
-	}
-	set, ok := l.readOverrides(ctx)
-	if !ok {
-		return nil
-	}
-	unroutable := 0
-	for i := range set.records {
-		if !set.records[i].HasRoute() {
-			unroutable++
-		}
-	}
-	if set.skipped > 0 {
-		l.log.Warn("mapping: overrides with missing or invalid anilist_id skipped", "skipped", set.skipped, "path", l.overridesPath)
-	}
-	if unroutable > 0 {
-		l.log.Warn("mapping: overrides carry no arr identifier and un-map their entry; check for a mistyped tvdb_id or tmdb_movies key, and restate the ids when overriding only a season",
-			"count", unroutable, "path", l.overridesPath)
-	}
-	if set.applied > 0 {
-		l.log.Info("mapping: applied overrides", "count", set.applied)
-	}
-	return set.records
-}
-
-// readOverridesFile reads the overrides file through an os.Root over its own
-// directory, so the read can neither be redirected out of /config nor block:
-// filesafe.ReadBoundedInRoot opens with O_NONBLOCK and refuses a non-regular
-// inode, where a plain os.Open follows a symlink and blocks indefinitely on a
-// writer-less FIFO, past its only context check. A missing file still surfaces
-// as fs.ErrNotExist.
-func (l *Loader) readOverridesFile(ctx context.Context) ([]byte, error) {
-	dir := filepath.Dir(l.overridesPath)
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		if clErr := root.Close(); clErr != nil {
-			l.log.Warn("mapping: could not close overrides directory handle", "dir", dir, "error", clErr)
-		}
-	}()
-	return filesafe.ReadBoundedInRoot(ctx, root, filepath.Base(l.overridesPath), maxOverrideBytes)
-}
-
-// readOverrides reads and parses the overrides file, returning ok=false for
-// every ignored outcome: a cancelled read, a missing file (silently), an
-// unreadable or malformed file (logged at ERROR). Unknown keys are counted in a
-// WARN but never reject the file. A file-level refusal is an ERROR because the
-// file is opt-in - its existence means the operator intends those mappings to
-// apply - and the failure persists until they act. NOT wired into
-// Cache.RejectedRefreshes, which counts UPSTREAM refresh refusals.
-func (l *Loader) readOverrides(ctx context.Context) (overrideSet, bool) {
-	data, err := l.readOverridesFile(ctx)
-	if err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return overrideSet{}, false
-		}
-		if !errors.Is(err, fs.ErrNotExist) {
-			l.log.Error("mapping: overrides.json unreadable, pinned mappings not applied; fix the file's permissions or contents, or remove it", "path", l.overridesPath, "error", err)
-		}
-		return overrideSet{}, false
-	}
-	set, err := parseOverrides(data)
-	var unstated *unstatedScopeError
-	switch {
-	case errors.Is(err, errRetiredOverrideKey):
-		l.log.Error("mapping: overrides.json names imdb_ids, which seadex-scout no longer reads; pinned mappings not applied; name the film's tmdb_movies instead",
-			"path", l.overridesPath)
-		return overrideSet{}, false
-	case errors.As(err, &unstated):
-		l.log.Error("mapping: overrides.json names type with no usable season_kind, and type no longer sets a record's season; pinned mappings not applied; add season_kind to the record",
-			"path", l.overridesPath, "al_id", unstated.aniListID)
-		return overrideSet{}, false
-	case err != nil:
-		l.log.Error("mapping: overrides.json malformed, pinned mappings not applied; fix the file's JSON, or remove it", "path", l.overridesPath,
-			"error", errors.New(textsafe.SanitizeSingleLineBounded(err.Error(), maxLoggedErrorBytes)))
-		return overrideSet{}, false
-	}
-	if set.unknown > 0 {
-		l.log.Warn("mapping: overrides contain unknown keys, ignored", "unknown_key_count", set.unknown, "path", l.overridesPath)
-	}
-	return set, true
-}
-
-// overrideSet is parseOverrides' result: the effective overlay plus the
-// diagnostics effectiveOverrides logs. records holds only effective records
-// (positive AniList ID, deduplicated last-record-wins); applied counts the
-// positive-ID transport rows; skipped counts the non-positive-ID rows; unknown
-// counts the non-canonical keys seen.
-type overrideSet struct {
-	records []Record
-	applied int
-	skipped int
-	unknown int
-}
-
-// maxOverrideRecords caps the effective records parseOverrides retains: the
-// 4 MiB wire bound caps the file, not the retained amplification of ~250k
-// tiny distinct-ID records. An over-cap file routes through readOverrides'
-// malformed-file ERROR, refusing the whole overlay.
-const maxOverrideRecords = 1 << 16
-
-// errRetiredOverrideKey refuses an overrides file naming a key seadex-scout
-// no longer reads, so no override the operator believes in is dropped
-// silently.
-var errRetiredOverrideKey = errors.New("mapping: overrides key is no longer read")
-
-// unstatedScopeError refuses an override that names type and a tvdb_id but no
-// usable season_kind and no positive season_tvdb, whatever the type: its
-// author meant the type to pick the season, which it no longer does, and the
-// scope cannot be guessed, so the error names the key to add.
-type unstatedScopeError struct{ aniListID int }
-
-func (e *unstatedScopeError) Error() string {
-	return fmt.Sprintf("mapping: override names type and a tvdb_id but no usable season_kind (anilist_id %d)", e.aniListID)
-}
-
-// decodeOverrideRecord walks one override object off the token stream in a
-// single bounded pass: the six canonical keys decode directly into the Record
-// and an unknown key is counted and skipped. The literals restate Record's json
-// tags, which is the edit Record's own doc requires. typeNamed reports a type
-// key, which is counted as unknown.
-func decodeOverrideRecord(dec *jsonx.Decoder, set *overrideSet) (record Record, typeNamed bool, err error) {
-	err = dec.Object(func(key string) error {
-		switch {
-		case strings.EqualFold(key, "anilist_id"):
-			return dec.Decode(&record.AniListID)
-		case strings.EqualFold(key, "type"):
-			typeNamed = true
-			set.unknown++
-			return dec.Skip()
-		case strings.EqualFold(key, "tvdb_id"):
-			return dec.Decode(&record.TvdbID)
-		case strings.EqualFold(key, "anidb_id"):
-			return dec.Decode(&record.AniDBID)
-		case strings.EqualFold(key, "season_tvdb"):
-			return dec.Decode(&record.SeasonTvdb)
-		case strings.EqualFold(key, "season_kind"):
-			// A value that is neither named spelling reads unknown through
-			// canonicalize, so it is a recognized KEY carrying an unusable value
-			// rather than an unknown key.
-			return dec.Decode(&record.SeasonKind)
-		case strings.EqualFold(key, "tmdb_movies"):
-			return dec.Decode(&record.TmdbMovies)
-		case strings.EqualFold(key, "imdb_ids"):
-			return fmt.Errorf("%w: imdb_ids", errRetiredOverrideKey)
-		default:
-			set.unknown++
-			return dec.Skip()
-		}
-	})
-	return record, typeNamed, err
-}
-
-// applyRecord decodes the next override record from the token stream and folds
-// it into the set, canonicalized: a zero-AniList-ID record counts as skipped,
-// and a duplicate ID replaces its earlier record.
-func (set *overrideSet) applyRecord(dec *jsonx.Decoder, position map[int]int) error {
-	record, typeNamed, err := decodeOverrideRecord(dec, set)
-	if err != nil {
-		return err
-	}
-	record.canonicalize()
-	if record.AniListID <= 0 {
-		// Zero (missing) and negative alike: an indexed negative key matches no
-		// SeaDex lookup while still leaking into the reverse arr-ID catalogue.
-		set.skipped++
-		return nil
-	}
-	if typeNamed && record.SonarrRoute() && record.SeasonPresence() == seasonUnknown && !record.HasMappedSeason() {
-		return &unstatedScopeError{aniListID: record.AniListID}
-	}
-	set.applied++
-	if at, dup := position[record.AniListID]; dup {
-		set.records[at] = record
-		return nil
-	}
-	// Reject BEFORE retaining: a new distinct record allocates both a set.records
-	// slot and a position map entry, so the cardinality cap has to fire here. A
-	// duplicate at the cap still replaces its earlier record, retaining nothing new.
-	if len(set.records) >= maxOverrideRecords {
-		return fmt.Errorf("mapping: overrides exceed cap %d records", maxOverrideRecords)
-	}
-	position[record.AniListID] = len(set.records)
-	set.records = append(set.records, record)
-	return nil
-}
-
 // positiveInts returns in with non-positive entries dropped, matching the
-// canonical TmdbMovies form, so an override record and an animap record agree
+// canonical TmdbMovies form, so a correction and an animap record agree
 // on the exact TMDB keys downstream lookups use.
 func positiveInts(in []int) []int {
 	var out []int
@@ -1318,37 +1084,4 @@ func positiveInts(in []int) []int {
 		}
 	}
 	return out
-}
-
-// parseOverrides decodes the overrides file - a JSON array of Record objects,
-// each keyed by its AniList ID - streaming one record at a time so the peak
-// allocation tracks the effective overlay, not the transport row count.
-// maxOverrideBytes bounds the wire size, but a compact array of semantically
-// empty records or a single near-cap record fits under it while whole-value
-// materialization would multiply it past the container's memory budget. The
-// top-level value must be a JSON array with no trailing data: encoding/json
-// would otherwise accept a literal null as a valid empty overlay.
-func parseOverrides(data []byte) (overrideSet, error) {
-	trimmedData := bytes.TrimSpace(data)
-	if len(trimmedData) == 0 || trimmedData[0] != '[' {
-		return overrideSet{}, errors.New("mapping: overrides must be a JSON array")
-	}
-	dec := jsonx.NewDecoder(bytes.NewReader(trimmedData), 0)
-	if _, err := dec.Open('['); err != nil { // the '['-first-byte guard above rules out null
-		return overrideSet{}, err
-	}
-	var set overrideSet
-	position := make(map[int]int) // AniList ID -> index in set.records
-	for dec.More() {
-		if err := set.applyRecord(dec, position); err != nil {
-			return overrideSet{}, err
-		}
-	}
-	if err := dec.Close(); err != nil { // the closing ']'
-		return overrideSet{}, err
-	}
-	if err := dec.End(); err != nil {
-		return overrideSet{}, fmt.Errorf("mapping: overrides carry data after the JSON array: %w", err)
-	}
-	return set, nil
 }

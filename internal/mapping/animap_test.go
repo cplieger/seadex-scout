@@ -346,7 +346,7 @@ func TestProject_overrideOnAnAnimeNoEntryNamesKeepsItsSeasonRanges(t *testing.T)
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			override := Record{AniListID: 31, AniDBID: 20, TvdbID: tc.series, SeasonKind: SeasonAbsent}
-			idx := NewIndex(Source{Records: p.records, Mappings: p.mappings, AniListMappings: p.aniListMappings, Overrides: []Record{override}})
+			idx := NewIndex(Source{Records: p.records, Mappings: p.mappings, AniListMappings: p.aniListMappings, Corrections: []Record{override}})
 			if got, _ := idx.MappingFor(&override); !slices.Equal(got.Seasons, tc.want) {
 				t.Errorf("MappingFor(override of AniDB 20 on TVDB %d).Seasons = %+v, want %+v", tc.series, got.Seasons, tc.want)
 			}

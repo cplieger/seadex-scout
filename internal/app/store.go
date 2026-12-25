@@ -37,6 +37,8 @@ var (
 	feedMemory  = bolttable.Must(indexer.Define(kept, fetched))
 	feedKeys    = bolttable.Must(bolttable.DefineTable(kept, "feed_keys", bolttable.StringKey{}, bolttable.JSON[feedKey](), bolttable.TableOptions{ID: "scout.feed_keys"}))
 
+	corrections = bolttable.Must(bolttable.DefineTable(kept, "corrections", bolttable.Int64Key{}, bolttable.JSON[correction](), bolttable.TableOptions{ID: "scout.corrections"}))
+
 	titles   = fetchedTable[string, Title]("titles", bolttable.StringKey{})
 	readings = fetchedTable[string, Reading]("readings", bolttable.StringKey{})
 	items    = fetchedTable[string, library.Item]("items", bolttable.StringKey{})

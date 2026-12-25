@@ -132,6 +132,7 @@ const (
 )
 
 var fieldCodes = map[string]string{
+	faultNowhere:  "Name a series at TVDB or a film at TMDB. Without one the entry would leave the list.",
 	faultNoAnswer: "Nothing that this app can use answers at this address.",
 	faultKey:      "The server refuses this key.",
 	faultTooOld:   "This version of the server is too old.",

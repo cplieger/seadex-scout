@@ -105,7 +105,7 @@ func TestStaleMapError_shrunkFormMessageAndLogAttrs(t *testing.T) {
 // of the map consumers actually receive (NewIndex's deduplicated, positive-ID
 // view), not the raw persisted row count. A cache written by a pre-deduplication
 // version can be cacheUsable yet carry duplicate and non-positive rows, so the
-// raw length would over-report against Index.Len() and scout's usable_records on
+// raw length would over-report against the index and scout's usable_records on
 // the same degraded-cycle log line.
 func TestStaleOrFail_recordsReportIndexedCount(t *testing.T) {
 	prev := &Cache{
@@ -121,7 +121,7 @@ func TestStaleOrFail_recordsReportIndexedCount(t *testing.T) {
 	if !ok {
 		t.Fatalf("staleOrFail error = %v, want a *StaleMapError over a usable cache", err)
 	}
-	if got := NewIndex(Source{Records: next.Records}).Len(); got != 1 {
+	if got := len(NewIndex(Source{Records: next.Records}).byAniList); got != 1 {
 		t.Errorf("returned stale map indexes %d records, want 1", got)
 	}
 	if stale.records != 1 {

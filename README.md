@@ -101,6 +101,27 @@ It sends the `secret` as `Authorization: Bearer ...`, from the home network to `
 
 Grave permissions, such as `connections.edit`, are never given by accident and never taken unencrypted.
 
+## When a title is matched wrongly
+
+seadex-scout learns from a public ID map which season or film an entry of SeaDex is. Where the map is wrong, or silent, say it yourself. The entry's number stands at the end of its SeaDex address.
+
+```sh
+scout call corrections.try '{"anilist_id": 154587, "tvdb_id": 424536, "season_tvdb": 1}'
+scout call corrections.save '{"anilist_id": 154587, "tvdb_id": 424536, "season_tvdb": 1}'
+```
+
+`try` shows the lines of the library before and after, and saves nothing. `save` counts at once; the feed follows with the next full check. A correction takes the place of all the map says about the entry, so name everything it needs:
+
+| Field | What it says |
+| --- | --- |
+| `tvdb_id` | the series at TVDB, for Sonarr |
+| `season_tvdb` | its season there |
+| `season_kind` | `present`: one season; with `season_tvdb` 0 the specials. `absent`: the whole series |
+| `tmdb_movies` | the films at TMDB, for Radarr |
+| `anidb_id` | the anime at AniDB: the entry keeps what the map knows about its episodes |
+
+`corrections.list` shows them beside what the map says, `corrections.remove` takes one back. `corrections.import` takes many at once: what the list gives, or the records of an `overrides.json` of version 2, as `{"items": [...]}` and without their old field `type`.
+
 ## Settings
 
 | Read and save with | What it holds |

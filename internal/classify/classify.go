@@ -70,6 +70,13 @@ func Torrent(entry *seadex.Entry, t *seadex.Torrent) release.Release {
 	return rel
 }
 
+// Listing is who made a release and where it is, all that a comparison asks of
+// it. Reading the names of its files as well, as Torrent does, takes a hundred
+// times as long.
+func Listing(t *seadex.Torrent) release.Release {
+	return release.Classify(&release.Input{Group: t.ReleaseGroup, Tracker: t.Tracker})
+}
+
 // PayloadRevision is the NEWEST revision among a torrent's episode files, or
 // unknown when it lists none or any of them reads unknown. When the census
 // files own two or more episodes (payload.Episodes.Owned), the episode files
