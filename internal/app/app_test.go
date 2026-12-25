@@ -146,7 +146,7 @@ func newHouse(t *testing.T) *house {
 		}}})
 	}
 	a.outside = &sources{
-		log: a.log, anilist: noAniList{},
+		anilist: noAniList{},
 		changed: func(context.Context, time.Time) ([]seadex.Entry, error) { return nil, nil },
 		seadex: func(context.Context) ([]seadex.Entry, error) {
 			now, _ := overlay(slices.Clone(list), h.newest) // SeaDex lists an entry once

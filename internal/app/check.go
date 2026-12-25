@@ -54,7 +54,6 @@ const (
 // sources reads the world outside. The clients live as long as the app, so
 // that each site keeps its pace and its connections.
 type sources struct {
-	log     *slog.Logger
 	seadex  func(ctx context.Context) ([]seadex.Entry, error)
 	changed func(ctx context.Context, since time.Time) ([]seadex.Entry, error)
 	idMap   func(ctx context.Context, last *mapping.Cache) (mapping.Cache, error)
@@ -68,7 +67,7 @@ func newSources(log *slog.Logger, version string) *sources {
 	idMap := mapping.NewLoader(httpclient.New(2*time.Minute), mapread.Source{Repo: mapping.DefaultRepo},
 		mapping.WithRefresh(mapping.DefaultRefresh), mapping.WithLogger(log), mapping.WithBuild(version))
 	return &sources{
-		log: log, seadex: seaDex.FetchEntries, changed: changesOf(seaDex), idMap: idMap.Load,
+		seadex: seaDex.FetchEntries, changed: changesOf(seaDex), idMap: idMap.Load,
 		librarian: librarianOf,
 		anilist:   anilist.NewClient(httpclient.New(30*time.Second), anilist.DefaultURL, anilist.WithRate(anilist.DefaultRate), anilist.WithLogger(log)),
 	}
