@@ -10,7 +10,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: real-sonarr
+  group: real-sonarr-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
