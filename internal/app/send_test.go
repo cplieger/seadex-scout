@@ -74,9 +74,30 @@ func (h *house) send(t *testing.T) (sending, string) {
 	return s, ended.Code
 }
 
+// run lets the app's jobs run, those somebody starts: the check that waits
+// from the setup is done first, so that a test's own never meets it.
+func (h *house) run(t *testing.T) {
+	t.Helper()
+	if err := h.runner.SetCadence(jobFullCheck, job.Cadence{}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); h.runner.Run(ctx) }()
+	t.Cleanup(func() { stop(); <-done })
+	for _, j := range h.runner.List() {
+		if j.Ended.IsZero() {
+			if _, err := h.runner.Wait(t.Context(), j.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
 func newShop(t *testing.T) (*house, *shop) {
 	t.Helper()
 	h := newHouse(t)
+	h.run(t)
 	h.check(t, "")
 	item := 0
 	for _, x := range h.list(t, 50, "").Items {
@@ -89,10 +110,6 @@ func newShop(t *testing.T) (*house, *shop) {
 		{guid: "https://nyaa.si/view/2", page: "https://nyaa.si/view/2", indexerID: 1, item: item, seasons: []int{1}, hash: strings.Repeat("2", 40)},
 	}}
 	h.outside.librarian = func(*LibraryServer) (librarian, error) { return s, nil }
-	ctx, stop := context.WithCancel(t.Context())
-	done := make(chan struct{})
-	go func() { defer close(done); h.runner.Run(ctx) }()
-	t.Cleanup(func() { stop(); <-done })
 	return h, s
 }
 
