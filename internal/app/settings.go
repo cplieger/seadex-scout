@@ -21,24 +21,24 @@ import (
 	"github.com/cplieger/seadex-scout/internal/tagfilter"
 )
 
-// ServerKind is which program a library server is.
-type ServerKind string
+// Which program a library server is.
+type serverKind string
 
 // The library servers.
 const (
-	Sonarr ServerKind = "sonarr"
-	Radarr ServerKind = "radarr"
+	kindSonarr serverKind = "sonarr"
+	kindRadarr serverKind = "radarr"
 )
 
 // Values lists the kinds.
-func (ServerKind) Values() []string { return []string{string(Sonarr), string(Radarr)} }
+func (serverKind) Values() []string { return []string{string(kindSonarr), string(kindRadarr)} }
 
 // LibraryServer is a Sonarr or a Radarr.
 type LibraryServer struct {
 	// Its number here. It stays when the address or the key changes; leave it
 	// out for a new server.
 	ID   string     `json:"id"`
-	Kind ServerKind `json:"kind"`
+	Kind serverKind `json:"kind"`
 	// Where this app reaches it, such as http://sonarr:8989.
 	URL string `json:"url" min:"1" max:"300" form:"address"`
 	// Where a browser reaches it, for links; empty means the same address.
@@ -167,7 +167,7 @@ func tryConnections(ctx context.Context, old, next *Connections) (faults []setti
 	if faults = next.unreadable(); len(faults) > 0 {
 		return faults // nobody is asked at an address like that
 	}
-	seen := map[ServerKind]bool{}
+	seen := map[serverKind]bool{}
 	for i := range next.Servers {
 		s := &next.Servers[i]
 		path := fmt.Sprintf("servers[%d].", i)
@@ -240,7 +240,7 @@ func (s *LibraryServer) answers(ctx context.Context) (field, code string) {
 	ctx, cancel := context.WithTimeout(ctx, serverPatience)
 	defer cancel()
 	var err error
-	if s.Kind == Sonarr {
+	if s.Kind == kindSonarr {
 		c, bad := s.sonarr(1)
 		if bad != nil {
 			return fieldURL, faultAddress

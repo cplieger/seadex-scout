@@ -27,22 +27,22 @@ func TestVerdictFor(t *testing.T) {
 	}{
 		{name: "no file", decision: align.Decision{Standing: align.StandingNoFile}, want: VerdictNoFile},
 		{name: "best", decision: align.Decision{Standing: align.StandingBest}, want: VerdictBest},
-		{name: "alt", decision: align.Decision{Standing: align.StandingAlt}, want: verdictAlt},
+		{name: "alt", decision: align.Decision{Standing: align.StandingAlt}, want: VerdictAlt},
 		{name: "unlisted", decision: align.Decision{Standing: align.StandingUnlisted}, want: VerdictUnlisted},
 		{name: "older revision", decision: align.Decision{Standing: align.StandingBestSuperseded}, want: VerdictOlderRevision},
 		// The three origins of an unverified standing the report keeps as
 		// unverified: a NOGRP side on a compared scope, a placeholder whose files
 		// could not be read, and an offered unit whose files could not be read
 		// (byte-identical to the offered case below on the decision alone).
-		{name: "unverified nogrp side", decision: align.Decision{Standing: align.StandingUnverified, Kind: align.ScopeSeason}, want: VerdictUnverified},
-		{name: "unverified failed placeholder", decision: align.Decision{Standing: align.StandingUnverified, Kind: align.ScopeSeason}, groupsUnknown: true, want: VerdictUnverified},
-		{name: "unverified offered placeholder", decision: align.Decision{Standing: align.StandingUnverified, Kind: align.ScopeOffered}, groupsUnknown: true, want: VerdictUnverified},
+		{name: "unverified nogrp side", decision: align.Decision{Standing: align.StandingUnverified, Kind: align.ScopeSeason}, want: verdictUnverified},
+		{name: "unverified failed placeholder", decision: align.Decision{Standing: align.StandingUnverified, Kind: align.ScopeSeason}, groupsUnknown: true, want: verdictUnverified},
+		{name: "unverified offered placeholder", decision: align.Decision{Standing: align.StandingUnverified, Kind: align.ScopeOffered}, groupsUnknown: true, want: verdictUnverified},
 		// The one origin that is a different verdict: an offered unit whose bucket
 		// was read, which the app never compares.
-		{name: "unattributed offered comparable", decision: align.Decision{Standing: align.StandingUnverified, Kind: align.ScopeOffered}, want: verdictUnattributed},
+		{name: "unattributed offered comparable", decision: align.Decision{Standing: align.StandingUnverified, Kind: align.ScopeOffered}, want: VerdictUnattributed},
 		// A withheld comparison is its own verdict whatever the zero Standing
 		// beside it reads.
-		{name: "withheld for AniList", decision: align.Decision{Outcome: align.OutcomeWithheld, Withheld: align.WithheldAniList, Kind: align.ScopeSeason}, want: verdictWithheld},
+		{name: "withheld for AniList", decision: align.Decision{Outcome: align.OutcomeWithheld, Withheld: align.WithheldAniList, Kind: align.ScopeSeason}, want: VerdictWithheld},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -207,8 +207,8 @@ func TestAuditUntaggedGroupEvidence(t *testing.T) {
 		want      Verdict
 	}{
 		{name: "sentinel on both sides is a match", diskGroup: "nogrp", bestGroup: "", want: VerdictBest},
-		{name: "NOGRP-only library item against a known best", diskGroup: "nogrp", bestGroup: "SEV", want: VerdictUnverified},
-		{name: "known library group against a NOGRP-only best", diskGroup: "sev", bestGroup: "", want: VerdictUnverified},
+		{name: "NOGRP-only library item against a known best", diskGroup: "nogrp", bestGroup: "SEV", want: verdictUnverified},
+		{name: "known library group against a NOGRP-only best", diskGroup: "sev", bestGroup: "", want: verdictUnverified},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -438,15 +438,15 @@ func TestSortRowsOrdersByVerdictTitleSeasonAniListID(t *testing.T) {
 		{Title: "gamma", Verdict: VerdictNotOnSeaDex},
 		{Title: "alpha", Verdict: VerdictBest},
 		{Title: "delta", Verdict: VerdictNoFile},
-		{Title: "epsilon", Verdict: VerdictUnverified},
-		{Title: "omega", Verdict: verdictAlt},
+		{Title: "epsilon", Verdict: verdictUnverified},
+		{Title: "omega", Verdict: VerdictAlt},
 		{Title: "ALPHA2", Verdict: VerdictUnlisted},
 		// Same verdict + title: season ascending, then AniList id ascending
 		// within an equal season (the tie-breaks the title-only ordering
 		// left uncovered).
-		{Title: "shared", Verdict: verdictAlt, Season: 2, AniListID: 30},
-		{Title: "shared", Verdict: verdictAlt, Season: 1, AniListID: 20},
-		{Title: "shared", Verdict: verdictAlt, Season: 1, AniListID: 10},
+		{Title: "shared", Verdict: VerdictAlt, Season: 2, AniListID: 30},
+		{Title: "shared", Verdict: VerdictAlt, Season: 1, AniListID: 20},
+		{Title: "shared", Verdict: VerdictAlt, Season: 1, AniListID: 10},
 	}
 
 	sortRows(rows)
@@ -459,11 +459,11 @@ func TestSortRowsOrdersByVerdictTitleSeasonAniListID(t *testing.T) {
 	}{
 		{"ALPHA2", VerdictUnlisted, 0, 0}, // case-insensitive: "alpha2" < "beta"
 		{"Beta", VerdictUnlisted, 0, 0},
-		{"omega", verdictAlt, 0, 0},
-		{"shared", verdictAlt, 1, 10}, // same title: season first, then AniList id
-		{"shared", verdictAlt, 1, 20},
-		{"shared", verdictAlt, 2, 30},
-		{"epsilon", VerdictUnverified, 0, 0},
+		{"omega", VerdictAlt, 0, 0},
+		{"shared", VerdictAlt, 1, 10}, // same title: season first, then AniList id
+		{"shared", VerdictAlt, 1, 20},
+		{"shared", VerdictAlt, 2, 30},
+		{"epsilon", verdictUnverified, 0, 0},
 		{"delta", VerdictNoFile, 0, 0},
 		{"alpha", VerdictBest, 0, 0},
 		{"zeta", VerdictBest, 0, 0},
@@ -602,8 +602,8 @@ func TestAuditBrokenBestCountedAndAnnotatedByDefault(t *testing.T) {
 		// lists?"), and a curation warning does not change that answer -
 		// have_unlisted would claim SeaDex lists the on-disk group neither
 		// as best nor as alt, which is false here.
-		if row.Verdict != verdictAlt {
-			t.Errorf("verdict = %q, want %q (SeaDex lists the on-disk group as an alt, warned or not)", row.Verdict, verdictAlt)
+		if row.Verdict != VerdictAlt {
+			t.Errorf("verdict = %q, want %q (SeaDex lists the on-disk group as an alt, warned or not)", row.Verdict, VerdictAlt)
 		}
 	})
 
@@ -853,8 +853,8 @@ func TestAuditOfferedRowIsHonest(t *testing.T) {
 				t.Fatalf("rows = %+v, want exactly the offered row", rep.Rows)
 			}
 			row := rep.Rows[0]
-			if row.Verdict != verdictUnattributed {
-				t.Errorf("verdict = %q, want %q (the verdict must MOVE: the app never compares this one)", row.Verdict, verdictUnattributed)
+			if row.Verdict != VerdictUnattributed {
+				t.Errorf("verdict = %q, want %q (the verdict must MOVE: the app never compares this one)", row.Verdict, VerdictUnattributed)
 			}
 			if row.Scope != align.ScopeOffered {
 				t.Errorf("scope = %v, want %v", row.Scope, align.ScopeOffered)
@@ -1026,7 +1026,7 @@ func TestAuditFairyTailOwnSeasonsAreTruthful(t *testing.T) {
 		groups  []string
 	}{
 		6702:  {VerdictBest, []string{"cbt"}},
-		20626: {verdictAlt, []string{"kh"}},
+		20626: {VerdictAlt, []string{"kh"}},
 		99749: {VerdictUnlisted, []string{"erai"}},
 	}
 	for _, row := range rep.Rows {
@@ -1370,7 +1370,7 @@ func TestAuditSaysMaybeForAnEntryAnotherOrderDoesNotPlace(t *testing.T) {
 		return rep.Rows[0]
 	}
 	row := audit()
-	if row.Verdict != VerdictUnverified || row.Unplaced != align.NotPlaced.String() || row.Order != book {
+	if row.Verdict != verdictUnverified || row.Unplaced != align.NotPlaced.String() || row.Order != book {
 		t.Errorf("not placed: verdict %q, unplaced %q, order %+v; want unverified, not_placed, the Book Order", row.Verdict, row.Unplaced, row.Order)
 	}
 	if row = audit(mapping.Placement{Season: 2, Episode: 1, TVDBID: 501}); row.Verdict != VerdictBest || row.Unplaced != "" {
@@ -1403,8 +1403,8 @@ func TestAuditWithholdsAnAniListExcludedEntry(t *testing.T) {
 		t.Fatalf("rows = %d, want 1", len(rep.Rows))
 	}
 	row := rep.Rows[0]
-	if row.Verdict != verdictWithheld || row.Withheld != align.WithheldAniList {
-		t.Errorf("verdict, reason = %q, %v, want %q, %v", row.Verdict, row.Withheld, verdictWithheld, align.WithheldAniList)
+	if row.Verdict != VerdictWithheld {
+		t.Errorf("verdict = %q, want %q", row.Verdict, VerdictWithheld)
 	}
 	if !slices.Equal(row.SeriesAniListIDs, codeGeass) {
 		t.Errorf("SeriesAniListIDs = %v, want %v", row.SeriesAniListIDs, codeGeass)
@@ -1415,7 +1415,7 @@ func TestAuditWithholdsAnAniListExcludedEntry(t *testing.T) {
 	if row.Scope != align.ScopeSeason || row.Season != 2 || len(row.CurrentGroups) != 0 {
 		t.Errorf("scope, season, groups = %v, %d, %v, want season, 2, none", row.Scope, row.Season, row.CurrentGroups)
 	}
-	if rep.Totals[string(verdictWithheld)] != 1 {
+	if rep.Totals[string(VerdictWithheld)] != 1 {
 		t.Errorf("totals = %v, want withheld 1", rep.Totals)
 	}
 	if member := audit(2904); len(member.Rows) != 1 || member.Rows[0].Verdict != VerdictUnlisted || member.Rows[0].SeriesAniListIDs != nil {

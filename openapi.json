@@ -138,7 +138,7 @@
         "description": "List is the answer of a list call.",
         "properties": {
           "as_of": {
-            "description": "When all of it was last read from where it comes from. What comes from\nthe sources not in missing is newer.",
+            "description": "When all of it was last read from where it comes from. What comes from\nthe sources not in missing_sources is newer.",
             "format": "date-time",
             "type": [
               "string",
@@ -163,7 +163,7 @@
             },
             "type": "array"
           },
-          "missing": {
+          "missing_sources": {
             "description": "The sources that could not be read since: something may be missing, and\nan empty list does not mean that there is nothing.",
             "items": {
               "type": "string"
@@ -430,7 +430,7 @@
         "type": "object"
       },
       "Copy": {
-        "description": "Copy is one complete copy.",
+        "description": "Copy is one complete copy of the app's data.",
         "properties": {
           "app": {
             "type": "string"
@@ -446,10 +446,11 @@
             "type": "string"
           },
           "name": {
-            "description": "its folder's name",
+            "description": "the time it was made, and its folder's name",
             "type": "string"
           },
           "version": {
+            "description": "of the app that made it",
             "type": "string"
           }
         },
@@ -485,7 +486,7 @@
                 "type": "null"
               }
             ],
-            "description": "what is in a store's copy"
+            "description": "what is in it, for a store of records"
           }
         },
         "required": [
@@ -951,11 +952,19 @@
               "$ref": "#/components/schemas/Title"
             },
             "type": "array"
+          },
+          "beside": {
+            "description": "Lines of other entries that stand in the same season or film already and\nstay as they are.",
+            "items": {
+              "$ref": "#/components/schemas/Title"
+            },
+            "type": "array"
           }
         },
         "required": [
           "before",
-          "after"
+          "after",
+          "beside"
         ],
         "type": "object"
       },
@@ -1342,7 +1351,7 @@
         "description": "List is the answer of a list call.",
         "properties": {
           "as_of": {
-            "description": "When all of it was last read from where it comes from. What comes from\nthe sources not in missing is newer.",
+            "description": "When all of it was last read from where it comes from. What comes from\nthe sources not in missing_sources is newer.",
             "format": "date-time",
             "type": [
               "string",
@@ -1367,7 +1376,7 @@
             },
             "type": "array"
           },
-          "missing": {
+          "missing_sources": {
             "description": "The sources that could not be read since: something may be missing, and\nan empty list does not mean that there is nothing.",
             "items": {
               "type": "string"
@@ -2094,7 +2103,7 @@
         "description": "List is the answer of a list call.",
         "properties": {
           "as_of": {
-            "description": "When all of it was last read from where it comes from. What comes from\nthe sources not in missing is newer.",
+            "description": "When all of it was last read from where it comes from. What comes from\nthe sources not in missing_sources is newer.",
             "format": "date-time",
             "type": [
               "string",
@@ -2119,7 +2128,7 @@
             },
             "type": "array"
           },
-          "missing": {
+          "missing_sources": {
             "description": "The sources that could not be read since: something may be missing, and\nan empty list does not mean that there is nothing.",
             "items": {
               "type": "string"
@@ -2438,7 +2447,7 @@
         "description": "List is the answer of a list call.",
         "properties": {
           "as_of": {
-            "description": "When all of it was last read from where it comes from. What comes from\nthe sources not in missing is newer.",
+            "description": "When all of it was last read from where it comes from. What comes from\nthe sources not in missing_sources is newer.",
             "format": "date-time",
             "type": [
               "string",
@@ -2463,7 +2472,7 @@
             },
             "type": "array"
           },
-          "missing": {
+          "missing_sources": {
             "description": "The sources that could not be read since: something may be missing, and\nan empty list does not mean that there is nothing.",
             "items": {
               "type": "string"
@@ -2503,7 +2512,7 @@
         "type": "string"
       },
       "Secret": {
-        "description": "Secret is a text that can be set and replaced, never read back. An answer\nsays {\"set\":true} or {}. What is sent back like that, or left out, leaves it\nas it is; {\"value\":\"...\"} sets it and {\"clear\":true} removes it. It prints\nand logs without its text.",
+        "description": "Secret is a text that can be set and replaced, never read back. An answer\nsays {\"set\":true} or {}. What is sent back like that, or left out, leaves it\nas it is; {\"value\":\"...\"} sets it and {\"clear\":true} removes it.",
         "properties": {
           "clear": {
             "type": "boolean"
@@ -2582,7 +2591,7 @@
           "asking",
           "open",
           "sent",
-          "refused"
+          "not_sent"
         ],
         "type": "string"
       },
@@ -2625,7 +2634,7 @@
           },
           "state": {
             "$ref": "#/components/schemas/SendState",
-            "description": "asking: the server is asked what it offers. open: it was asked to fetch\nthe release and nobody knows whether it does; the next check looks\nagain. sent: it has it. refused: nothing was fetched, and why says why."
+            "description": "asking: the server is asked what it offers. open: it was asked to fetch\nthe release and nobody knows whether it does; the next check looks\nagain. sent: it has it. not_sent: nothing was fetched, and why says why."
           },
           "tracker": {
             "type": "string"
@@ -2635,7 +2644,7 @@
             "type": "string"
           },
           "why": {
-            "description": "not_offered, read_otherwise, server_refused, app_ended or away; with\nsent already_loading, when the server had it before.",
+            "description": "With not_sent: not_offered (no indexer of the server offers it),\nread_otherwise (the server takes it for another season or title),\nsearch_failed (the server answered the search with an error),\nserver_refused, away (the server did not answer) or app_ended. With sent:\nalready_loading, when the server had it before.",
             "type": "string"
           }
         },
@@ -2659,7 +2668,7 @@
         "description": "List is the answer of a list call.",
         "properties": {
           "as_of": {
-            "description": "When all of it was last read from where it comes from. What comes from\nthe sources not in missing is newer.",
+            "description": "When all of it was last read from where it comes from. What comes from\nthe sources not in missing_sources is newer.",
             "format": "date-time",
             "type": [
               "string",
@@ -2684,7 +2693,7 @@
             },
             "type": "array"
           },
-          "missing": {
+          "missing_sources": {
             "description": "The sources that could not be read since: something may be missing, and\nan empty list does not mean that there is nothing.",
             "items": {
               "type": "string"
@@ -2715,7 +2724,7 @@
         "type": "object"
       },
       "ServerKind": {
-        "description": "ServerKind is which program a library server is. In answers new words may come.",
+        "description": "Which program a library server is. In answers new words may come.",
         "enum": [
           "sonarr",
           "radarr"
@@ -2814,7 +2823,7 @@
         "type": "object"
       },
       "SettingsChange": {
-        "description": "SettingsChange is one changed field. A secret's change says only that it changed.",
+        "description": "SettingsChange is one changed field. Of a secret it says only that it changed.",
         "properties": {
           "new": {
             "description": "left out for something removed"
@@ -2835,9 +2844,10 @@
         "type": "object"
       },
       "SettingsContent": {
-        "description": "SettingsContent is one section of a SettingsFile. A secret that is set reads {\"set\":true};\nadd \"value\" to it by hand to bring it along.",
+        "description": "SettingsContent is one section of an export. A secret that is set reads\n{\"set\":true}; add \"value\" to it by hand to bring it along.",
         "properties": {
           "form": {
+            "description": "the number of the value's form; an older one is converted",
             "maximum": 9007199254740991,
             "minimum": -9007199254740991,
             "type": "integer"
@@ -2851,13 +2861,14 @@
         "type": "object"
       },
       "SettingsEntry": {
-        "description": "SettingsEntry is one save in the history.",
+        "description": "SettingsEntry is one save of settings in the history.",
         "properties": {
           "at": {
             "format": "date-time",
             "type": "string"
           },
           "by": {
+            "description": "who saved",
             "type": "string"
           },
           "changes": {
@@ -2879,7 +2890,7 @@
         "type": "object"
       },
       "SettingsField": {
-        "description": "SettingsField is one field of a section.",
+        "description": "SettingsField describes one field of a section.",
         "properties": {
           "allowed": {
             "items": {
@@ -2888,17 +2899,17 @@
             "type": "array"
           },
           "default": {
-            "description": "for a field outside of lists"
+            "description": "left out for the fields of a list's entries"
           },
           "for": {
-            "description": "a secret's address fields, beside it",
+            "description": "for a secret: the fields beside it that say where it is sent",
             "items": {
               "type": "string"
             },
             "type": "array"
           },
           "kind": {
-            "description": "text, number, switch, choice, choices, secret, list, map, object, or the form tag's word",
+            "description": "text, number, switch, choice, choices, secret, list, map, object, or a finer word such as address or minutes",
             "type": "string"
           },
           "max": {
@@ -2933,7 +2944,7 @@
         "type": "object"
       },
       "SettingsFile": {
-        "description": "SettingsFile is an export: every section without the texts of its secrets.",
+        "description": "SettingsFile is an export of all settings, without the texts of the secrets.",
         "properties": {
           "made": {
             "format": "date-time",
@@ -2946,7 +2957,7 @@
             "type": "object"
           },
           "settings": {
-            "description": "the prefix New was given",
+            "description": "which app's settings they are; an import refuses another app's",
             "type": "string"
           }
         },
@@ -2976,14 +2987,14 @@
         "description": "SettingsImport is what an import changes, or would change.",
         "properties": {
           "changes": {
-            "description": "each path begins with its section",
+            "description": "each path begins with the name of its section",
             "items": {
               "$ref": "#/components/schemas/SettingsChange"
             },
             "type": "array"
           },
           "missing_secrets": {
-            "description": "not in the file and not stored for that address: save them afterwards",
+            "description": "secrets that have to be entered afterwards",
             "items": {
               "type": "string"
             },
@@ -2997,13 +3008,13 @@
         "type": "object"
       },
       "SettingsSection": {
-        "description": "SettingsSection is what a section says about itself, without a file.",
+        "description": "SettingsSection describes one section of the settings: what it is for, who may\nread and change it, and its fields.",
         "properties": {
           "about": {
             "type": "string"
           },
           "edit": {
-            "description": "the permission",
+            "description": "the permission that changes it",
             "type": "string"
           },
           "fields": {
@@ -3016,7 +3027,7 @@
             "type": "string"
           },
           "read": {
-            "description": "the permission",
+            "description": "the permission that reads it",
             "type": "string"
           }
         },
@@ -3356,10 +3367,10 @@
         "type": "object"
       },
       "StoreContents": {
-        "description": "StoreContents is what a store file or a copy of one holds, as Look finds it.",
+        "description": "StoreContents is what a store file or a copy of one holds.",
         "properties": {
           "app": {
-            "description": "the Options.App of the program that made it",
+            "description": "the version of the app that made the copy",
             "type": "string"
           },
           "copy": {
@@ -3372,7 +3383,7 @@
             "type": "string"
           },
           "schema": {
-            "description": "the kind of file, NewSchema's name",
+            "description": "the kind of store, such as the app's name",
             "type": "string"
           },
           "tables": {
@@ -3439,35 +3450,36 @@
         "type": "object"
       },
       "TableContents": {
-        "description": "TableContents is one table of a StoreContents.",
+        "description": "TableContents is one table of a store or a copy.",
         "properties": {
           "bad_lists": {
-            "description": "BadLists are the indexes that are out of order, or that name a record\nthat is not there, and the counters whose total is damaged. A start with Options.DropDamaged builds them anew.",
+            "description": "The lists and totals kept beside the records that are damaged; the records\nthemselves are whole.",
             "items": {
               "type": "string"
             },
             "type": "array"
           },
           "damaged": {
-            "description": "those whose checksum fails",
+            "description": "those that are not what was stored",
             "maximum": 9007199254740991,
             "minimum": -9007199254740991,
             "type": "integer"
           },
           "form": {
+            "description": "the number of its records' form; an update raises it",
             "maximum": 9007199254740991,
             "minimum": -9007199254740991,
             "type": "integer"
           },
           "group": {
-            "description": "the namespace's ID",
+            "description": "the group of tables it belongs to",
             "type": "string"
           },
           "id": {
             "type": "string"
           },
           "left_out": {
-            "description": "the copy leaves its records out",
+            "description": "its records are not in the copy: they can be fetched again, or the app keeps them out",
             "type": "boolean"
           },
           "records": {
@@ -3515,6 +3527,18 @@
           "best_version": {
             "type": "string"
           },
+          "done": {
+            "description": "Since when it is marked as done, null when it is not.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "episode_order": {
+            "description": "The order the series is numbered in, when it is not the aired one.",
+            "type": "string"
+          },
           "episodes": {
             "description": "The episodes the entry is, such as S00E09-E10, when it is not a whole\nseason.",
             "type": "string"
@@ -3531,23 +3555,12 @@
             "type": "boolean"
           },
           "have_version": {
-            "description": "With have_older_revision: the version that is there, such as v1, and the\nnewest one SeaDex lists of the same group.",
+            "description": "With have_older_version: the version that is there, such as v1, and the\nnewest one SeaDex lists of the same group.",
             "type": "string"
-          },
-          "hidden": {
-            "description": "Since when somebody has hidden it, null when nobody has.",
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
-            ]
           },
           "id": {
             "description": "Names this line for as long as the title and the entry are there.",
             "type": "string"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/ServerKind"
           },
           "missing_episodes": {
             "description": "Which of them have no file.",
@@ -3568,12 +3581,8 @@
             "description": "More about the verdict: mixed, theoretical or incomplete.",
             "type": "string"
           },
-          "order": {
-            "description": "The order the series is numbered in, when it is not the aired one.",
-            "type": "string"
-          },
           "reason": {
-            "description": "Why it was not compared, or could not be placed.",
+            "description": "With unknown: files_not_read, no_release_group, no_episode_known (the ID\nmap does not say which special it is), other_anilist_entry (Sonarr says\nthat this season is another entry). For a series in an episode order of\nits own also map_lacks_episode, sonarr_lacks_episode, not_in_episode_order\nor not_placed.",
             "type": "string"
           },
           "releases": {
@@ -3601,6 +3610,9 @@
             "description": "The number of the library server it is in.",
             "type": "string"
           },
+          "server_kind": {
+            "$ref": "#/components/schemas/ServerKind"
+          },
           "server_url": {
             "description": "Its page in the library server.",
             "type": "string"
@@ -3615,7 +3627,7 @@
         "required": [
           "id",
           "server",
-          "kind",
+          "server_kind",
           "name",
           "season",
           "episodes",
@@ -3633,9 +3645,9 @@
           "anilist_id",
           "seadex_url",
           "server_url",
-          "order",
+          "episode_order",
           "new",
-          "hidden"
+          "done"
         ],
         "type": "object"
       },
@@ -3643,7 +3655,7 @@
         "description": "List is the answer of a list call.",
         "properties": {
           "as_of": {
-            "description": "When all of it was last read from where it comes from. What comes from\nthe sources not in missing is newer.",
+            "description": "When all of it was last read from where it comes from. What comes from\nthe sources not in missing_sources is newer.",
             "format": "date-time",
             "type": [
               "string",
@@ -3668,7 +3680,7 @@
             },
             "type": "array"
           },
-          "missing": {
+          "missing_sources": {
             "description": "The sources that could not be read since: something may be missing, and\nan empty list does not mean that there is nothing.",
             "items": {
               "type": "string"
@@ -3699,14 +3711,12 @@
         "type": "object"
       },
       "Verdict": {
-        "description": "Verdict says how a title stands against SeaDex. In answers new words may come.",
+        "description": "How a title stands against SeaDex. In answers new words may come.",
         "enum": [
           "have_unlisted",
-          "have_alt",
-          "have_older_revision",
-          "unverified",
-          "unattributed",
-          "withheld",
+          "have_alternative",
+          "have_older_version",
+          "unknown",
           "no_file",
           "have_best",
           "not_on_seadex"
@@ -5345,13 +5355,13 @@
     },
     "/api/library": {
       "get": {
-        "description": "Lists the library as the last full check left it, what asks for something first. as_of is the age of the oldest part; missing names what could not be read, a library server by its id, and comparison when there is no list yet.",
+        "description": "Lists the library as the last full check left it, what asks for something first. A season can have several lines, one for each entry of SeaDex; episodes tells them apart. as_of is the age of the oldest part; missing_sources names what could not be read, a library server by its id, and comparison when there is no list yet.",
         "operationId": "library.list",
         "parameters": [
           {
-            "description": "Only hidden lines with yes, all with yes and no. By itself the list\nleaves them out.",
+            "description": "Only lines marked as done with yes, all with yes and no. By itself the\nlist leaves them out.",
             "in": "query",
-            "name": "hidden",
+            "name": "done",
             "required": false,
             "schema": {
               "items": {
@@ -5414,7 +5424,7 @@
               "items": {
                 "$ref": "#/components/schemas/Verdict"
               },
-              "maxItems": 9,
+              "maxItems": 7,
               "type": "array"
             }
           }
@@ -5461,10 +5471,10 @@
         ]
       }
     },
-    "/api/library/hide": {
+    "/api/library/done": {
       "post": {
-        "description": "Hides lines of the library list until SeaDex recommends other releases for them. The feed still offers those releases to Sonarr and Radarr.",
-        "operationId": "library.hide",
+        "description": "Marks lines as done: the list leaves them out, and they are no longer new, until SeaDex recommends other releases for them. The feed does not change: it still offers those releases to Sonarr and Radarr.",
+        "operationId": "library.done",
         "parameters": [],
         "requestBody": {
           "content": {
@@ -5512,13 +5522,72 @@
           "other_site",
           "no_such_title",
           "too_slow",
-          "nothing_to_hide",
+          "nothing_to_do",
           "other_caller",
           "too_large",
           "wrong_content_type"
         ],
         "x-max-bytes": 65536,
-        "x-permission": "library.hide"
+        "x-permission": "library.mark"
+      }
+    },
+    "/api/library/reopen": {
+      "post": {
+        "description": "Puts lines marked as done back into the list.",
+        "operationId": "library.reopen",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LineIDs"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringMany"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerKey": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "tags": [
+          "library"
+        ],
+        "x-codes": [
+          "two_credentials",
+          "sign_in_needed",
+          "not_set_up",
+          "key_too_strong_for_http",
+          "permission_needed",
+          "fresh_sign_in_needed",
+          "other_site",
+          "no_such_title",
+          "too_slow",
+          "other_caller",
+          "too_large",
+          "wrong_content_type"
+        ],
+        "x-max-bytes": 65536,
+        "x-permission": "library.mark"
       }
     },
     "/api/library/seen": {
@@ -5576,66 +5645,7 @@
           "wrong_content_type"
         ],
         "x-max-bytes": 65536,
-        "x-permission": "library.hide"
-      }
-    },
-    "/api/library/unhide": {
-      "post": {
-        "description": "Shows hidden lines again.",
-        "operationId": "library.unhide",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LineIDs"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StringMany"
-                }
-              }
-            },
-            "description": "Done."
-          },
-          "default": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "security": [
-          {
-            "bearerKey": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
-        "tags": [
-          "library"
-        ],
-        "x-codes": [
-          "two_credentials",
-          "sign_in_needed",
-          "not_set_up",
-          "key_too_strong_for_http",
-          "permission_needed",
-          "fresh_sign_in_needed",
-          "other_site",
-          "no_such_title",
-          "too_slow",
-          "other_caller",
-          "too_large",
-          "wrong_content_type"
-        ],
-        "x-max-bytes": 65536,
-        "x-permission": "library.hide"
+        "x-permission": "library.mark"
       }
     },
     "/api/library/{id}": {
@@ -9283,7 +9293,7 @@
       "about": "Only the person a key belongs to, or a command on the server, gives it more, a later end or a new secret: the secret acts in their name. Take the key over first."
     },
     {
-      "code": "nothing_to_hide",
+      "code": "nothing_to_do",
       "status": 409,
       "about": "This line recommends nothing that is not there already."
     },
@@ -9556,8 +9566,8 @@
       "grave": true,
       "people_only": false
     },
-    "library.hide": {
-      "about": "Hide lines of the library until SeaDex recommends something else, show them again, and mark them as seen.",
+    "library.mark": {
+      "about": "Mark lines of the library as seen or done, and put them back.",
       "fresh": false,
       "grave": false,
       "people_only": false

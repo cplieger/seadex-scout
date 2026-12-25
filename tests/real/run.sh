@@ -42,7 +42,7 @@ sudo chown 1000:1000 "$strict"
 docker run -d --name strict --user 1000:1000 --read-only --cap-drop ALL --security-opt no-new-privileges:true --memory 512m --pids-limit 64 \
   --tmpfs /tmp:size=16m,mode=1777,noexec,nosuid,nodev -v "$strict:/data" ghcr.io/cplieger/seadex-scout:next >/dev/null
 until_ok 30 sh -c 'docker inspect -f "{{.State.Health.Status}}" strict | grep -q "^healthy"'
-want "it runs read-only, as another user, without rights" "$(docker exec strict /seadex-scout call library.list | jq -c .missing)" '["comparison"]'
+want "it runs read-only, as another user, without rights" "$(docker exec strict /seadex-scout call library.list | jq -c .missing_sources)" '["comparison"]'
 docker rm -f strict >/dev/null
 
 # Sonarr 5 and the stand-in for Prowlarr stand in the app's network, Sonarr 4
@@ -125,7 +125,7 @@ checked() {
 checked
 season() { scout call library.list '{"name":"frieren"}' | jq -er '[.items[]|select(.season==1)][0]|select(.)|.name+" "+.verdict'; }
 want "Sonarr 5's season stands in the list" "$(season)" "Frieren: Beyond Journey's End no_file"
-want "nothing is missing" "$(scout call library.list | jq -c '.missing')" null
+want "nothing is missing" "$(scout call library.list | jq -c '.missing_sources')" null
 
 secret=$(scout call feed.show | jq -r '.items[]|select(.name=="nyaa").secret')
 echo "::add-mask::$secret"

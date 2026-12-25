@@ -51,21 +51,24 @@ It asks Sonarr and Radarr before it saves and names what is wrong, such as `key_
 ### 2. Read the result
 
 ```sh
-scout call jobs.list                                        # done when "full_check" has the state "done" or "partly"
-scout call library.list '{"verdict": ["have_unlisted"]}'    # what SeaDex does not list
+scout call jobs.list                                        # the newest first, those of before stay for a while
+scout call jobs.wait '{"id": "<id of the full_check>"}'     # answers when it has ended: done, partly or failed
+scout call library.list '{"verdict": ["have_unlisted"]}'    # what SeaDex has something better for
 ```
 
-`counts` says how many titles there are of each verdict, `as_of` how old the oldest part of the list is, and `missing` what could not be read the last time; when all was read it is not there. An empty list with something in `missing` does not mean that all is well: `comparison` means that there is no list yet.
+`counts` says how many titles there are of each verdict, `as_of` how old the oldest part of the list is, and `missing_sources` what could not be read the last time; when all was read it is not there. An empty list with something in `missing_sources` does not mean that all is well: `comparison` means that there is no list yet.
 
 | Verdict | It means |
 | --- | --- |
-| `have_unlisted` | SeaDex does not list the release you have |
-| `have_alt` | you have a release SeaDex lists, and there is a better one |
-| `have_older_revision` | the best release was made anew since |
+| `have_unlisted` | your release is not on SeaDex, and what it recommends is better |
+| `have_alternative` | you have a release SeaDex lists, and there is a better one |
+| `have_older_version` | you have the best release, and its group has made it anew since |
 | `have_best` | nothing to do |
 | `no_file` | SeaDex lists releases, you have no file |
-| `unverified`, `unattributed`, `withheld` | it cannot be told; `reason` and `have` say more |
+| `unknown` | it cannot be told; `reason` says why |
 | `not_on_seadex` | SeaDex has no entry |
+
+A line is one entry of SeaDex, so a season can have several: `episodes` says which part a line is, such as `S01E13-E25`. `have` are the groups of your files, `releases` what SeaDex lists; those with `best` are what it recommends.
 
 ### 3. Give Sonarr the feed
 
@@ -75,7 +78,7 @@ scout call feed.show
 
 In Sonarr: Settings, Indexers, add **Torznab**. URL `http://seadex-scout:9118/nyaa`, API path `/api`, and the `secret` of the feed `nyaa` as API key. Choose the category Anime under both Categories and Anime Categories, and switch on **Anime Standard Format Search**: without it Sonarr never asks for a whole season of an anime. When Sonarr is not in the same Docker network, use the address of the machine instead of the name. The feed starts empty and fills with what SeaDex adds from now on; a search finds whatever SeaDex lists and Prowlarr finds at the tracker. Each feed has a secret of its own, and it opens nothing else. The links in the AnimeBytes feed carry your passkey, so give the secret of `ab` only to your own Sonarr, Radarr or Prowlarr.
 
-Until the first full check is done, the feed answers with an error, and Sonarr says so when you add it.
+Until the first full check is done, the feed answers with an error, and Sonarr says so when you add it. After that an empty feed holds one entry, `seadex-scout online - no curated releases yet`: it only tells Sonarr that all is well. A search needs the name in `q`, as Sonarr sends it.
 
 ## For people
 
@@ -83,7 +86,7 @@ Until the first full check is done, the feed answers with an error, and Sonarr s
 scout call people.first '{"name": "ann"}'
 ```
 
-makes the first admin and gives a one-time code that lasts a day. Until there is a page the first sign-in goes over `POST /api/sign-in`: send `name` and the code as `password`, and the answer says in `needed` what is still missing, such as a password of her own and an authenticator app.
+makes the first admin and gives a one-time code that lasts a day. Until there is a page the first sign-in goes over `POST /api/sign-in`: send `name` and the code as `password`, and the answer says in `needed` what is still missing, such as a password and an authenticator app.
 
 Do this before you make a key for an agent. A key made by command belongs to the first admin, and when there is none it makes one called `admin`.
 
@@ -92,7 +95,8 @@ Do this before you make a key for an agent. A key made by command belongs to the
 An agent needs an address and a key:
 
 ```sh
-scout call keys.make '{"name": "agent", "holds": ["library.read", "checks.run", "jobs.read"]}'
+scout call keys.make '{"name": "agent", "holds": ["library.read", "library.mark", "checks.run", "jobs.read"]}'
+curl -H "Authorization: Bearer <secret>" http://<machine>:9118/api/library
 ```
 
 `scout call permissions.list` says what each permission allows and which are grave. Give a key only what its work needs.
@@ -113,8 +117,17 @@ Sonarr or Radarr searches its own indexers, so it needs one that finds SeaDex's 
 | State | Meaning |
 | --- | --- |
 | `sent` | the server fetches it; with `already_loading` it did so before |
-| `refused` | nothing was fetched, and `why` says why: `not_offered`, `read_otherwise` (the server takes it for another season or title), `server_refused`, `away`, `app_ended` |
+| `not_sent` | nothing was fetched, and `why` says why |
 | `open` | the server was asked, and the answer got lost. The next check looks into its history. The app never asks a second time by itself |
+
+| `why` | What to do |
+| --- | --- |
+| `not_offered` | no indexer of the server offers this release. Does it have one that does, such as the feed? |
+| `read_otherwise` | the server takes it for another season or title. Send it by hand in the server |
+| `search_failed` | the server answered the search with an error. Its log says more; try again later |
+| `server_refused` | the server found it and did not take it. Is a download program set up there? |
+| `away` | the server did not answer. Is it running? |
+| `app_ended` | this app was stopped before it asked. Send it again |
 
 ## What is new
 
@@ -130,13 +143,13 @@ For an alarm program the app has numbers in Prometheus' form at `/metrics`, on a
 
 ## When you do not want a release
 
-Hide the line. It comes back by itself when SeaDex recommends other releases for it.
+Mark the line as done. The list leaves it out, and it comes back by itself when SeaDex recommends other releases for it.
 
 ```sh
-scout call library.hide '{"ids": ["<id from library.list>"]}'
+scout call library.done '{"ids": ["<id from library.list>"]}'
 ```
 
-It takes up to 500 lines at once. `library.unhide` shows them again, and `library.list '{"hidden": ["yes"]}'` lists what is hidden. The feed still offers those releases to Sonarr and Radarr.
+It takes up to 500 lines at once. `library.reopen` puts them back, and `library.list '{"done": ["yes"]}'` lists what is done. This tidies the list and nothing else: the feed still offers those releases, and a search in Sonarr or Radarr still finds them.
 
 ## When a title is matched wrongly
 
@@ -147,7 +160,7 @@ scout call corrections.try '{"anilist_id": 154587, "tvdb_id": 424536, "season_tv
 scout call corrections.save '{"anilist_id": 154587, "tvdb_id": 424536, "season_tvdb": 1}'
 ```
 
-`try` shows the lines of the library before and after, and saves nothing. `save` counts at once; the feed follows with the next full check. A correction takes the place of all the map says about the entry, so name everything it needs:
+`try` shows the lines of the library before and after, and `beside` them other entries that stand in the same season already; it saves nothing. `save` counts at once; the feed follows with the next full check. A correction takes the place of all the map says about the entry, so name everything it needs:
 
 | Field | What it says |
 | --- | --- |
@@ -157,7 +170,7 @@ scout call corrections.save '{"anilist_id": 154587, "tvdb_id": 424536, "season_t
 | `tmdb_movies` | the films at TMDB, for Radarr |
 | `anidb_id` | the anime at AniDB: the entry keeps what the map knows about its episodes |
 
-`corrections.list` shows them beside what the map says, `corrections.remove` takes one back. `corrections.import` takes many at once: what the list gives, or the records of an `overrides.json` of version 2, as `{"items": [...]}` and without their old field `type`.
+`corrections.list` shows them beside what the map says, `corrections.remove '{"anilist_id": 154587}'` takes one back. `corrections.import` takes many at once: what the list gives, or the records of an `overrides.json` of version 2, as `{"items": [...]}` and without their old field `type`.
 
 ## Settings
 
@@ -165,13 +178,16 @@ scout call corrections.save '{"anilist_id": 154587, "tvdb_id": 424536, "season_t
 | --- | --- |
 | `settings.get_connections`, `settings.save_connections` | Sonarr, Radarr, Prowlarr, AnimeBytes |
 | `settings.get_checks`, `settings.save_checks` | `full_hours`, the hours between two full checks: 6 to 168. `quick_minutes`, the minutes between two quick checks: 15 to 1440, 0 for none. A quick check asks SeaDex only for what changed and reads nothing else |
-| `settings.get_filters`, `settings.save_filters` | what to leave out: specials, and releases with a tag of SeaDex, such as `{"tag": "broken", "library": true, "feed": true}` in `skipped_tags` |
+| `settings.get_filters`, `settings.save_filters` | what to leave out: with `no_specials` the specials, and releases with a tag of SeaDex, such as `{"tag": "broken", "library": true, "feed": true}` in `skipped_tags` |
 
 A save sends the whole section, and with it as `If-Match` the tag of what was read, so that nobody overwrites somebody else's change. The command that reads a section says which tag to send, and it goes into the JSON as in step 1:
 
 ```sh
-scout call settings.save_checks '{"If-Match": "\"default\"", "full_hours": 48}'
+scout call settings.save_checks '{"If-Match": "\"default\"", "full_hours": 48, "quick_minutes": 60}'
+scout call settings.save_filters '{"If-Match": "\"default\"", "no_specials": true, "skipped_tags": []}'
 ```
+
+Send every field, also those that stay as they are.
 
 A change of connections or filters starts a full check by itself. `scout calls settings.save_filters` shows every field of a section. A secret that was read as `{"set": true}` is sent back like that and stays.
 

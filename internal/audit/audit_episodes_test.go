@@ -59,7 +59,7 @@ func TestAuditPlacedSpecialOnAnAltKeepsItsSeriesOutOfAllBest(t *testing.T) {
 		seadex.Torrent{IsBest: true, ReleaseGroup: "X", Tracker: "Nyaa", URL: "https://nyaa.si/view/6"},
 		seadex.Torrent{ReleaseGroup: "G", Tracker: "Nyaa", URL: "https://nyaa.si/view/5"},
 	)
-	if rep.Totals[string(verdictAlt)] != 1 {
+	if rep.Totals[string(VerdictAlt)] != 1 {
 		t.Fatalf("Audit totals = %v, want the placed special as one have_alt row", rep.Totals)
 	}
 	if rep.Items.AllBest != 0 || rep.Items.AllBestOrAlt != 1 {

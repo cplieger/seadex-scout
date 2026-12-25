@@ -99,16 +99,6 @@ const (
 	WithheldAniList
 )
 
-// String names the reason for an operator: "anilist", or "" for none.
-func (r WithholdReason) String() string {
-	switch r {
-	case WithheldAniList:
-		return "anilist"
-	default:
-		return ""
-	}
-}
-
 // Listing is the SeaDex side of one comparison.
 type Listing struct {
 	// BestRevisions is the NEWEST revision SeaDex lists for each normalized

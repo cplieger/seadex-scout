@@ -104,10 +104,9 @@ func (f *feedDoor) foreign() []serve.Foreign {
 
 func (f *feedDoor) handler(name FeedName) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var saved feedKey
-		err := f.db.View(r.Context(), func(tx *bolttable.ReadTx) (err error) {
-			saved, _, err = feedKeys.Get(tx, string(name))
-			return err
+		keys := map[FeedName]string{}
+		err := f.db.View(r.Context(), func(tx *bolttable.ReadTx) error {
+			return each(tx, feedKeys, func(feed string, k *feedKey) { keys[FeedName(feed)] = k.Secret })
 		})
 		if err != nil {
 			f.log.Error("the feed's secret could not be read", "error", err)
@@ -120,7 +119,13 @@ func (f *feedDoor) handler(name FeedName) http.Handler {
 		q := r.URL.Query()
 		// A wrong secret is refused and never locks anybody out: behind Docker
 		// all callers look alike, and a lock would hit Sonarr.
-		if saved.Secret == "" || subtle.ConstantTimeCompare([]byte(q.Get("apikey")), []byte(saved.Secret)) != 1 {
+		if !opens(q.Get("apikey"), keys[name]) {
+			for other, secret := range keys {
+				if other != name && opens(q.Get("apikey"), secret) {
+					indexer.Refuse(w, "Wrong API key: this one belongs to the feed "+string(other)+". Take the one of "+string(name)+".")
+					return
+				}
+			}
 			indexer.Refuse(w, "Wrong API key. feed.show gives the right one.")
 			return
 		}
@@ -133,6 +138,11 @@ func (f *feedDoor) handler(name FeedName) http.Handler {
 		again.URL.RawQuery = q.Encode()
 		inner.ServeHTTP(w, again)
 	})
+}
+
+// opens compares a key with a feed's secret in constant time.
+func opens(key, secret string) bool {
+	return secret != "" && subtle.ConstantTimeCompare([]byte(key), []byte(secret)) == 1
 }
 
 // makeSecrets gives each feed that has none its secret.

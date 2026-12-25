@@ -15,6 +15,7 @@ import (
 	"github.com/cplieger/arrapi/v4/sonarr"
 	"github.com/cplieger/bolttable/v2"
 	"github.com/cplieger/go/api"
+	outbound "github.com/cplieger/go/outbound/httpclient"
 	"github.com/cplieger/go/outbound/rest"
 	"github.com/cplieger/go/parts/jobs"
 	"github.com/cplieger/go/process/job"
@@ -32,14 +33,14 @@ const (
 	sendAsking sendState = "asking"
 	// sendOpen: the server was asked to fetch it, and no answer says whether
 	// it does. It is never asked again by itself.
-	sendOpen    sendState = "open"
-	sendDone    sendState = "sent"
-	sendRefused sendState = "refused"
+	sendOpen sendState = "open"
+	sendDone sendState = "sent"
+	sendNot  sendState = "not_sent"
 )
 
 // Values lists the states.
 func (sendState) Values() []string {
-	return []string{string(sendAsking), string(sendOpen), string(sendDone), string(sendRefused)}
+	return []string{string(sendAsking), string(sendOpen), string(sendDone), string(sendNot)}
 }
 
 // Why a sending was refused, or found done before it began.
@@ -47,9 +48,10 @@ const (
 	whyNotOffered = "not_offered"    // no indexer of the server offers it
 	whyElsewhere  = "read_otherwise" // the server takes the offer for something else
 	whyServer     = "server_refused"
+	whySearch     = "search_failed" // the server answered, with an error
 	whyThere      = "already_loading"
 	whyEnded      = "app_ended" // before anything went out
-	whyAway       = "away"
+	whyAway       = "away"      // the server did not answer
 )
 
 // sending is one release somebody sent to a library server.
@@ -65,10 +67,13 @@ type sending struct {
 	Tracker string `json:"tracker"`
 	// asking: the server is asked what it offers. open: it was asked to fetch
 	// the release and nobody knows whether it does; the next check looks
-	// again. sent: it has it. refused: nothing was fetched, and why says why.
+	// again. sent: it has it. not_sent: nothing was fetched, and why says why.
 	State sendState `json:"state"`
-	// not_offered, read_otherwise, server_refused, app_ended or away; with
-	// sent already_loading, when the server had it before.
+	// With not_sent: not_offered (no indexer of the server offers it),
+	// read_otherwise (the server takes it for another season or title),
+	// search_failed (the server answered the search with an error),
+	// server_refused, away (the server did not answer) or app_ended. With sent:
+	// already_loading, when the server had it before.
 	Why string `json:"why"`
 	// The indexer it came from, as the server names it.
 	Indexer string    `json:"indexer"`
@@ -136,7 +141,7 @@ func (a *App) askToSend(ctx context.Context, in sendAsk) (target string, input a
 		if i < 0 {
 			return api.Refuse(noRelease, "")
 		}
-		if t.Kind == Sonarr && t.Season == 0 && !t.Special {
+		if t.ServerKind == kindSonarr && t.Season == 0 && !t.Special {
 			return api.Refuse(noSeason, "")
 		}
 		l := &t.Releases[i]
@@ -189,7 +194,7 @@ func (a *App) sendRelease(ctx context.Context, run *job.Run) error {
 	run.Phase("search")
 	o, why, err := s.search(ctx, server, item)
 	if o == nil {
-		state := sendRefused
+		state := sendNot
 		if why == whyThere {
 			state = sendDone
 		}
@@ -232,7 +237,7 @@ func (a *App) sentBefore(ctx context.Context, server librarian, item int, id str
 func (s *sendOrder) search(ctx context.Context, server librarian, item int) (o *offer, why string, err error) {
 	offers, err := server.offers(ctx, item, s.Season)
 	if err != nil {
-		return nil, whyAway, err
+		return nil, whyOf(err), err
 	}
 	o, why = s.pick(offers, item)
 	if o == nil {
@@ -240,14 +245,14 @@ func (s *sendOrder) search(ctx context.Context, server librarian, item int) (o *
 	}
 	loading, err := server.loading(ctx)
 	if err != nil {
-		return nil, whyAway, err
+		return nil, whyOf(err), err
 	}
 	s.Indexer = o.indexer
 	now := time.Now().UTC()
 	recent := sending{URL: s.URL, Asked: new(now.Add(-resendAfter))}
 	there, err := recent.arrived(ctx, server, item)
 	if err != nil {
-		return nil, whyAway, err
+		return nil, whyOf(err), err
 	}
 	if there {
 		return nil, whyThere, nil // the server knows it from the last day, our own record may not
@@ -256,6 +261,14 @@ func (s *sendOrder) search(ctx context.Context, server librarian, item int) (o *
 		return nil, whyThere, nil
 	}
 	return o, "", nil
+}
+
+// whyOf tells a server that answers with an error from one that is away.
+func whyOf(err error) string {
+	if _, answered := errors.AsType[*outbound.StatusError](err); answered {
+		return whySearch
+	}
+	return whyAway
 }
 
 // order lets the server fetch o. It is open from before the request goes out
@@ -271,7 +284,7 @@ func (a *App) order(ctx context.Context, server librarian, s *sending, o *offer)
 		return a.endSending(ctx, s, sendDone, "")
 	}
 	if _, refused := errors.AsType[*arrapi.GrabError](err); refused || errors.Is(err, rest.ErrNotSent) || errors.Is(err, arrapi.ErrArgument) {
-		return cmp.Or(a.endSending(ctx, s, sendRefused, whyServer), job.Fail(whyServer, err))
+		return cmp.Or(a.endSending(ctx, s, sendNot, whyServer), job.Fail(whyServer, err))
 	}
 	a.log.Warn("nobody knows whether the release is fetched; the next check looks again", "release", s.ID, "error", err)
 	return job.Miss(string(sendOpen), err)
@@ -346,7 +359,7 @@ func (a *App) settle(ctx context.Context, s *sending) error {
 		return nil
 	}
 	if s.State == sendAsking {
-		return a.endSending(ctx, s, sendRefused, whyEnded)
+		return a.endSending(ctx, s, sendNot, whyEnded)
 	}
 	server, item, err := a.serverOf(ctx, s.Line)
 	if err != nil {
@@ -430,7 +443,7 @@ type librarian interface {
 const searchPatience = 20 * time.Minute
 
 func librarianOf(s *LibraryServer) (librarian, error) {
-	if s.Kind == Sonarr {
+	if s.Kind == kindSonarr {
 		c, err := s.sonarrFor(searchPatience, 1)
 		return sonarrLibrary{c}, err
 	}

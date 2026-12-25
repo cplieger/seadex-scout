@@ -58,15 +58,16 @@ func TestAMessageSaysWhatIsBetter(t *testing.T) {
 	if got := h.messages(t); !slices.Equal(got, want) {
 		t.Errorf("after the same again: %q", got)
 	}
-	// Show 02 was seen. What the next check finds stands beside what was not.
-	var seen seenAnswer
-	h.call(t, "/api/library/seen", seenLines{IDs: []string{h.lineID(t, "Show 02")}}, &seen)
+	// Somebody is done with Show 02. What the next check finds stands beside
+	// what is still new.
+	h.markDone(t, h.lineID(t, "Show 02"))
 	h.newest[0] = pick(1, "GroupE", "https://nyaa.si/view/12")
 	h.check(t, "")
 	want = []string{`better_release /library?new=yes {"count":2,"names":"Show 01, Show 04"}`}
 	if got := h.messages(t); !slices.Equal(got, want) {
 		t.Errorf("after another: %q, want %q", got, want)
 	}
+	var seen seenAnswer
 	h.call(t, "/api/library/seen", seenLines{}, &seen)
 	if got := h.messages(t); len(got) != 0 {
 		t.Errorf("all is seen, and there is %q", got)

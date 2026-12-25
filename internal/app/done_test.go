@@ -32,9 +32,9 @@ func (h *house) call(t *testing.T, path string, body, answer any) {
 	}
 }
 
-func (h *house) hide(t *testing.T, ids ...string) (done api.Many[string]) {
+func (h *house) markDone(t *testing.T, ids ...string) (done api.Many[string]) {
 	t.Helper()
-	h.call(t, "/api/library/hide", lineIDs{IDs: ids}, &done)
+	h.call(t, "/api/library/done", lineIDs{IDs: ids}, &done)
 	return done
 }
 
@@ -51,24 +51,24 @@ func (h *house) lineID(t *testing.T, name string) string {
 
 func (h *house) names(t *testing.T, which ...whether) []string {
 	t.Helper()
-	l, err := h.listTitles(t.Context(), titleQuery{Limit: 50, Hidden: which})
+	l, err := h.listTitles(t.Context(), titleQuery{Limit: 50, Done: which})
 	if err != nil {
 		t.Fatal(err)
 	}
 	out := []string{}
 	for i := range l.Items {
 		out = append(out, l.Items[i].Name)
-		if (l.Items[i].Hidden != nil) != (l.Items[i].Name == "Show 02") {
-			t.Errorf("%s says hidden since %v", l.Items[i].Name, l.Items[i].Hidden)
+		if (l.Items[i].Done != nil) != (l.Items[i].Name == "Show 02") {
+			t.Errorf("%s says done since %v", l.Items[i].Name, l.Items[i].Done)
 		}
 	}
 	return out
 }
 
-// TestAHideEndsWithANewPick: it survives a check without SeaDex, a restart and
+// TestADoneLineComesBackWithANewPick: it survives a check without SeaDex, a restart and
 // a check that finds the same pick, and ends when SeaDex recommends another
 // release.
-func TestAHideEndsWithANewPick(t *testing.T) {
+func TestADoneLineComesBackWithANewPick(t *testing.T) {
 	h := newHouse(t)
 	h.check(t, "")
 	var id, best string
@@ -80,14 +80,14 @@ func TestAHideEndsWithANewPick(t *testing.T) {
 			best = x.ID
 		}
 	}
-	done := h.hide(t, id, best, "nobody:1:1")
-	if done.Done != 1 || len(done.Refused) != 2 || done.Refused[0].Code != nothingToHide.Name || done.Refused[1].Code != NoTitle.Name {
-		t.Errorf("hidden: %+v", done)
+	done := h.markDone(t, id, best, "nobody:1:1")
+	if done.Done != 1 || len(done.Refused) != 2 || done.Refused[0].Code != nothingToDo.Name || done.Refused[1].Code != NoTitle.Name {
+		t.Errorf("done: %+v", done)
 	}
 	stays := func(when string) {
 		t.Helper()
 		if all, rest := h.names(t, yes), h.names(t); !slices.Equal(all, []string{"Show 02"}) || slices.Contains(rest, "Show 02") || len(rest) != 3 {
-			t.Errorf("%s: hidden %q, the list %q", when, all, rest)
+			t.Errorf("%s: done %q, the list %q", when, all, rest)
 		}
 	}
 	stays("at once")
@@ -124,7 +124,7 @@ func TestAHideEndsWithANewPick(t *testing.T) {
 		ReleaseGroup: "GroupC", Tracker: "Nyaa", URL: "https://nyaa.si/view/22", IsBest: true, Files: []seadex.File{{Name: "Show 02 - S01E01 [BD 1080p].mkv", Length: 10}},
 	}}}}
 	h.check(t, "")
-	if all := h.list(t, 50, ""); len(all.Items) != 4 || all.Counts["hidden"]["yes"] != 0 {
+	if all := h.list(t, 50, ""); len(all.Items) != 4 || all.Counts["done"]["yes"] != 0 {
 		t.Errorf("after a new pick: %d lines, %v", len(all.Items), all.Counts)
 	}
 }

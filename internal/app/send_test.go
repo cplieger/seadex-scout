@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/cplieger/arrapi/v4"
+	outbound "github.com/cplieger/go/outbound/httpclient"
 	"github.com/cplieger/go/process/job"
 )
 
@@ -131,15 +132,16 @@ func TestWhatDoesNotFitIsNotSent(t *testing.T) {
 		state  sendState
 		why    string
 	}{
-		"another release": {func(s *shop) { s.shelf = s.shelf[:1] }, sendRefused, whyNotOffered},
-		"another series":  {func(s *shop) { s.shelf[1].item = 99 }, sendRefused, whyElsewhere},
-		"another season":  {func(s *shop) { s.shelf[1].seasons = []int{2} }, sendRefused, whyElsewhere},
-		"several seasons": {func(s *shop) { s.shelf[1].seasons = []int{1, 2} }, sendRefused, whyElsewhere},
-		"no episodes":     {func(s *shop) { s.shelf[1].seasons = []int{} }, sendRefused, whyElsewhere},
-		"another torrent": {func(s *shop) { s.shelf[1].hash = strings.Repeat("9", 40) }, sendRefused, whyElsewhere},
+		"another release": {func(s *shop) { s.shelf = s.shelf[:1] }, sendNot, whyNotOffered},
+		"another series":  {func(s *shop) { s.shelf[1].item = 99 }, sendNot, whyElsewhere},
+		"another season":  {func(s *shop) { s.shelf[1].seasons = []int{2} }, sendNot, whyElsewhere},
+		"several seasons": {func(s *shop) { s.shelf[1].seasons = []int{1, 2} }, sendNot, whyElsewhere},
+		"no episodes":     {func(s *shop) { s.shelf[1].seasons = []int{} }, sendNot, whyElsewhere},
+		"another torrent": {func(s *shop) { s.shelf[1].hash = strings.Repeat("9", 40) }, sendNot, whyElsewhere},
 		"fetched already": {func(s *shop) { s.history = []fetch{{page: "https://nyaa.si/view/2", at: time.Now().Add(-time.Hour)}} }, sendDone, whyThere},
 		"already loading": {func(s *shop) { s.queue = []string{strings.Repeat("2", 40)} }, sendDone, whyThere},
-		"the server away": {func(s *shop) { s.away = errors.New("away") }, sendRefused, whyAway},
+		"a failed search": {func(s *shop) { s.away = &outbound.StatusError{Code: 500} }, sendNot, whySearch},
+		"the server away": {func(s *shop) { s.away = errors.New("away") }, sendNot, whyAway},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, s := newShop(t)
@@ -163,7 +165,7 @@ func TestAReleaseWithoutANumberIsNotSent(t *testing.T) {
 func TestARefusalIsNoOpenEnd(t *testing.T) {
 	h, s := newShop(t)
 	s.answer, s.arrives = &arrapi.GrabError{Err: errors.New("no")}, false
-	if got, code := h.send(t); got.State != sendRefused || code != whyServer {
+	if got, code := h.send(t); got.State != sendNot || code != whyServer {
 		t.Errorf("%+v, %q", got, code)
 	}
 	s.answer, s.arrives = nil, true
@@ -227,7 +229,7 @@ func TestAStopBeforeTheRequestSentNothing(t *testing.T) {
 	}
 	list, _ := h.sent(t.Context())
 	i := slices.IndexFunc(list.Items, func(s sending) bool { return s.ID == "a" })
-	if len(list.Items) != 2 || list.Items[i].State != sendRefused || list.Items[i].Why != whyEnded {
+	if len(list.Items) != 2 || list.Items[i].State != sendNot || list.Items[i].Why != whyEnded {
 		t.Errorf("%+v", list.Items)
 	}
 }
