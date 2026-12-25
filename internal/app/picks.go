@@ -94,6 +94,7 @@ func (w *world) notePicks(tx *bolttable.Tx, rows map[string]Title) error {
 			if err := newPicks.Put(tx, id, &at); err != nil {
 				return err
 			}
+			w.newLines = append(w.newLines, t)
 		}
 	}
 	return drop(tx, newPicks, func(id string, _ *newPick) bool {

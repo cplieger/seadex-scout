@@ -36,6 +36,13 @@ type sonarr4 struct {
 	mu     sync.Mutex
 	series int
 	broken bool
+	closed bool // it refuses every key
+}
+
+func (s *sonarr4) refuse(closed bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.closed = closed
 }
 
 func (s *sonarr4) set(series int, broken bool) {
@@ -46,9 +53,9 @@ func (s *sonarr4) set(series int, broken bool) {
 
 func (s *sonarr4) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
-	n, broken := s.series, s.broken
+	n, broken, closed := s.series, s.broken, s.closed
 	s.mu.Unlock()
-	if r.Header.Get("X-Api-Key") != sonarrKey {
+	if closed || r.Header.Get("X-Api-Key") != sonarrKey {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}

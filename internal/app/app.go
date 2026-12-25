@@ -22,6 +22,7 @@ import (
 	"github.com/cplieger/go/core/sealed"
 	copycalls "github.com/cplieger/go/parts/copies"
 	"github.com/cplieger/go/parts/jobs"
+	"github.com/cplieger/go/parts/messages"
 	"github.com/cplieger/go/parts/problems"
 	settingcalls "github.com/cplieger/go/parts/settings"
 	"github.com/cplieger/go/process/command"
@@ -98,6 +99,7 @@ type App struct {
 	door    *door.Door
 	runner  *job.Runner
 	open    *problem.List
+	told    *messages.Messages
 	numbers *measure.Registry
 	calls   *api.API
 	feed    *feedDoor
@@ -124,6 +126,7 @@ func Open(ctx context.Context, conf Config) (*App, error) {
 	changes := api.NewChanges(apiVersion)
 	if a.door, err = door.Open(ctx, door.Options{
 		Path: conf.accounts(), App: "seadexscout", Site: conf.URL, Sealer: key.Sealer(), Changes: changes, Permissions: permissions(), Log: conf.Log,
+		Ended: a.ended, SignedOut: a.signedOut,
 	}); err != nil {
 		return nil, err
 	}
@@ -135,7 +138,7 @@ func Open(ctx context.Context, conf Config) (*App, error) {
 		return nil, errors.Join(err, a.door.Close())
 	}
 	a.feed = &feedDoor{log: conf.Log, db: a.db}
-	if err := a.build(ctx, changes); err != nil {
+	if err := a.build(ctx, changes, key.Sealer()); err != nil {
 		return nil, errors.Join(err, a.Close())
 	}
 	return a, nil
@@ -167,7 +170,7 @@ func (a *App) heard(k *kinds, all []bolttable.Change) {
 	}
 }
 
-func (a *App) build(ctx context.Context, changes *api.Changes) error {
+func (a *App) build(ctx context.Context, changes *api.Changes, sealer *sealed.Sealer) error {
 	set := &copies.Set{App: appName, Version: a.conf.Version, Folder: a.conf.copies(), Stores: []copies.Store{{DB: a.db, Name: "app.db"}, a.door.Store()}}
 	runner, jobCalls, err := jobs.New(ctx, job.Config{Store: jobRecords.In(a.db), Log: a.log, Kinds: []job.Kind{
 		{Name: jobFullCheck, Lane: func(string) string { return laneChecks }, Second: job.Wait, Limit: checkLimit, Work: a.fullCheck},
@@ -188,6 +191,10 @@ func (a *App) build(ctx context.Context, changes *api.Changes) error {
 	}
 	list, problemCalls := problems.New(problem.Config{Log: a.log, Kinds: troubles(), State: last, Save: a.saveProblems}, changes)
 	a.open = list
+	messageCalls, err := a.openMessages(ctx, changes, sealer)
+	if err != nil {
+		return err
+	}
 	a.numbers = measure.New("seadex_scout", a.conf.Version, a.log)
 	a.open.Numbers(a.numbers)
 
@@ -200,7 +207,7 @@ func (a *App) build(ctx context.Context, changes *api.Changes) error {
 	a.calls, err = api.New(api.Config{
 		Title: appName, Version: apiVersion, Description: a.conf.Description, Log: a.log, Changes: changes,
 		Permissions: a.door.Permissions(), Guard: a.door.Guard, GuardCodes: door.GuardCodes(), FieldCodes: words,
-		Calls: slices.Concat(a.door.Calls(), a.titleCalls(), a.hideCalls(), a.pickCalls(), a.correctionCalls(), a.sendCalls(), a.feedCalls(), jobCalls, problemCalls, copycalls.Calls(copying),
+		Calls: slices.Concat(a.door.Calls(), a.titleCalls(), a.hideCalls(), a.pickCalls(), a.correctionCalls(), a.sendCalls(), a.feedCalls(), jobCalls, problemCalls, messageCalls, copycalls.Calls(copying),
 			settingcalls.Calls(settingcalls.Config{All: allSettings, DB: a.db, Changes: changes, Copies: &copying},
 				settingcalls.Of(connections, "connections.edit"), settingcalls.Of(checkTimes, ""), settingcalls.Of(filters, "")),
 			[]api.Call{
@@ -229,24 +236,32 @@ func (a *App) Work(ctx context.Context) error {
 	var side sync.WaitGroup
 	side.Go(func() { a.runner.Run(ctx) })
 	side.Go(func() {
+		if err := a.told.Run(ctx); err != nil && ctx.Err() == nil {
+			a.log.Error("messages reach no browser any more", "error", err)
+		}
+	})
+	side.Go(func() {
 		if err := a.settleSendings(ctx); err != nil && ctx.Err() == nil {
 			a.log.Error("what was sent before the start could not be looked after", "error", err)
 		}
 	})
-	side.Go(func() {
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-a.changed:
-				if err := a.follow(ctx); err != nil && ctx.Err() == nil {
-					a.log.Error("the settings were not taken up", "error", err)
-				}
-			}
-		}
-	})
+	side.Go(func() { a.followChanges(ctx) })
 	side.Wait()
 	return nil
+}
+
+// followChanges takes up every change of the settings until ctx ends.
+func (a *App) followChanges(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-a.changed:
+			if err := a.follow(ctx); err != nil && ctx.Err() == nil {
+				a.log.Error("the settings were not taken up", "error", err)
+			}
+		}
+	}
 }
 
 // follow brings the timetable, the feed and the library list in line with the

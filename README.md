@@ -120,6 +120,8 @@ Sonarr or Radarr searches its own indexers, so it needs one that finds SeaDex's 
 
 `library.list '{"new": ["yes"]}'` lists the lines for which SeaDex recommends other releases than before, when they are not in your library yet. `library.seen '{}'` marks them all as seen, `{"ids": [...]}` only some.
 
+The app also tells you by itself, in one message per check: when SeaDex recommends something better than what you have, and when Sonarr or Radarr refuses its key. `messages.list` reads them, and each person chooses with `messages.wish_save` what they want to hear. `other_release` is off at first: it also tells of new picks for titles without a file, or where one of SeaDex's alternatives is there.
+
 ## When something does not work
 
 `problems.list` says what is wrong right now, since when, and what helps: a library server that is away or refuses its key, SeaDex or the ID map that did not answer. A problem goes by itself at the first check that finds all well. While a source is away, the list and the feed keep what they had from it.

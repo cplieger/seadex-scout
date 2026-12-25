@@ -18,6 +18,7 @@ import (
 	"github.com/cplieger/bolttable/v2"
 	"github.com/cplieger/bolttable/v2/settings"
 	"github.com/cplieger/go/parts/jobtable"
+	"github.com/cplieger/go/parts/messages"
 	"github.com/cplieger/go/process/problem"
 	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/library"
@@ -44,6 +45,8 @@ var (
 
 	newPicks = bolttable.Must(bolttable.DefineTable(kept, "new_picks", bolttable.StringKey{}, bolttable.JSON[newPick](), bolttable.TableOptions{ID: "scout.new_picks"}))
 	sendings = bolttable.Must(bolttable.DefineTable(kept, "sendings", bolttable.StringKey{}, bolttable.JSON[sending](), bolttable.TableOptions{ID: "scout.sendings"}))
+
+	said = bolttable.Must(messages.Define(schema, "scout.messages"))
 
 	titles       = fetchedTable[string, Title]("titles", bolttable.StringKey{})
 	openProblems = fetchedTable[string, []problem.Problem]("open_problems", bolttable.StringKey{})
@@ -95,6 +98,8 @@ type world struct {
 	names    match.Memo
 	idMap    mapping.Cache
 	fresh    bool // entries are new and not yet stored
+	// newLines are the lines the save found new.
+	newLines []Title
 }
 
 // itemKey is where a connection's item stands.
