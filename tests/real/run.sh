@@ -14,6 +14,12 @@ want() { if [ "$2" = "$3" ]; then printf 'ok    %-58s %s\n' "$1" "$2"; else
   failed=1
 fi; }
 scout() { docker exec -i seadex-scout /seadex-scout "$@"; }
+# Whatever ends this early, the app's own words say why.
+# shellcheck disable=SC2329 # called by the trap
+ending() {
+  [ $? = 0 ] || docker logs seadex-scout 2>&1 | grep -v '"msg":"http"' | tail -40
+}
+trap ending EXIT
 until_ok() {
   for _ in $(seq "$1"); do
     "${@:2}" >/dev/null 2>&1 && return 0
@@ -77,8 +83,22 @@ connect() { # name tag url
 idle() { scout call jobs.list | jq -e '([.items[]|select(.kind=="full_check" and .ended!=null)]|length)>='"$1"' and all(.items[]; .ended!=null)'; }
 want "a wrong address is named" "$(connect sonarr5 '"default"' http://nobody:8989 | jq -r '.fields[0]|.path+" "+.code')" "servers[0].url no_answer"
 want "connected to Sonarr 5" "$(connect sonarr5 '"default"' http://sonarr5:8989 | jq -r '.value.servers[0].key.set')" true
-until_ok 120 idle 1
-scout call jobs.list | jq -c '[.items[]|select(.kind=="full_check")][0]|{state,code,started,ended}'
+last() { scout call jobs.list | jq -c '[.items[]|select(.kind=="full_check")][0]|{state,code,started,ended}'; }
+# GitHub limits what this machine's address may ask for, and gives the ID map.
+# The app tries again after a quarter of an hour; nobody waits that long here.
+checked() {
+  local said
+  sleep 5 # until the app has begun it
+  for _ in 1 2 3 4 5 6 7 8; do
+    until_ok 120 idle 1
+    said=$(last)
+    echo "$said"
+    case $said in *id_map_away*) ;; *) return 0 ;; esac
+    sleep 60
+    scout run full_check.start >/dev/null || true
+  done
+}
+checked
 season() { scout call library.list '{"name":"frieren"}' | jq -er '[.items[]|select(.season==1)][0]|select(.)|.name+" "+.verdict'; }
 want "Sonarr 5's season stands in the list" "$(season)" "Frieren: Beyond Journey's End no_file"
 want "nothing is missing" "$(scout call library.list | jq -c '.missing')" null
@@ -114,8 +134,8 @@ want "a copy comes back" "$(docker compose -p house run --rm -T seadex-scout res
 docker compose -p house up -d 2>/dev/null
 until_ok 60 sh -c 'docker inspect -f "{{.State.Health.Status}}" seadex-scout | grep -q "^healthy"'
 want "with the same feed secret" "$(scout call feed.show | jq -r '.items[]|select(.name=="nyaa").secret' | cmp -s - <(echo "$secret") && echo same)" same
-until_ok 120 season
+checked
 want "and the list is filled again" "$(season)" "Frieren: Beyond Journey's End no_file"
+want "Sonarr 5 finds the release again" "$(offers sonarr5 18985)" "$answer"
 want "no key and no secret in the log" "$(docker logs seadex-scout 2>&1 | grep -c -e "$secret" -e "${key[sonarr5]}" -e "${key[sonarr4]}")" 0
-if [ $failed = 1 ]; then docker logs seadex-scout 2>&1 | grep -v '"msg":"http"' | tail -40; fi
 exit $failed

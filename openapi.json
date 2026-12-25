@@ -1414,7 +1414,7 @@
         "type": "object"
       },
       "NewAPIKey": {
-        "description": "NewAPIKey is a key to be made: one for each program.",
+        "description": "NewAPIKey is a key to be made: one for each program. It names at least one\npermission, in holds or in grave.",
         "properties": {
           "ends": {
             "description": "Left out, it does not end, or ends with the key that makes it.",
@@ -3006,7 +3006,7 @@
     }
   },
   "info": {
-    "description": "Send your key as \"Authorization: Bearer \u003ckey\u003e\", over https.\n\n- Every refusal has one form, Error. Its code decides; x-codes says what each means, and an unknown one goes by its status. After a 4xx nothing was done. After a 5xx or no answer, look before you repeat.\n- x-permission is what a call needs, x-may-need what it needs only for some requests. permission_needed names in detail.permission what to ask the owner of your key for.\n- A call lists in x-codes only the refusals of its own. Those of x-common-codes can come from every call.\n- fields names every faulty part at once, by its path; x-field-codes says what is wrong with it.\n- x-shows: the answer is old once changes.watch tells of one of these kinds. x-hold-ms: the call answers only when there is something, and after so long in any case.\n- Every answer carries the version of these calls as Api-Version. Send the one you were made for in the same header, and a server that no longer fits says other_version.\n- Every answer names its caller as Api-Caller. Whoever sends that back is refused with other_caller once somebody else is signed in; a page does, a key need not.\n- Times are RFC 3339, in UTC. In answers new fields and new words may come at any time; in a request a field nobody knows is refused.",
+    "description": "Send your key as \"Authorization: Bearer \u003ckey\u003e\", over https. From the home network an ordinary key also passes unencrypted, where the app's owner has not closed that; a grave permission never does.\n\n- Every refusal has one form, Error. Its code decides; x-codes says what each means, and an unknown one goes by its status. After a 4xx nothing was done. After a 5xx or no answer, look before you repeat.\n- x-permission is what a call needs, x-may-need what it needs only for some requests. permission_needed names in detail.permission what to ask the owner of your key for.\n- A call lists in x-codes only the refusals of its own. Those of x-common-codes can come from every call.\n- fields names every faulty part at once, by its path; x-field-codes says what is wrong with it.\n- x-shows: the answer is old once changes.watch tells of one of these kinds. x-hold-ms: the call answers only when there is something, and after so long in any case.\n- Every answer carries the version of these calls as Api-Version. Send the one you were made for in the same header, and a server that no longer fits says other_version.\n- Every answer names its caller as Api-Caller. Whoever sends that back is refused with other_caller once somebody else is signed in; a page does, a key need not.\n- Times are RFC 3339, in UTC. In answers new fields and new words may come at any time; in a request a field nobody knows is refused.",
     "title": "seadex-scout",
     "version": "0.1"
   },
@@ -7754,6 +7754,7 @@
     "contains_forbidden_word": "The password is little more than the app's name.",
     "contains_username": "The password is little more than the name.",
     "fixed": "It is set where the app is started and cannot be changed here.",
+    "holds_nothing": "This key could do nothing. Name at least one permission: here, or under grave if it is a grave one.",
     "in_the_past": "This time is over.",
     "inherits_from_themself": "The keys would go to the person who is removed. Take them over for somebody else first.",
     "invalid": "It has characters or a form that cannot be used here.",
@@ -7768,6 +7769,7 @@
     "no_body_taken": "Send no body.",
     "no_login_service": "This cannot be a login service: an https address, a client and a name are needed.",
     "no_network": "A network looks like 192.168.1.0/24, and is not the whole internet.",
+    "no_passkey": "This is no AnimeBytes passkey: those have 32, 48 or 56 characters.",
     "not_allowed": "Send one of allowed.",
     "not_array": "Send a list.",
     "not_boolean": "Send true or false.",

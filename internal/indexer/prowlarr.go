@@ -340,8 +340,7 @@ func (u *upstream) filterPages(feedURL *url.URL, pages ...[]item) [][]item {
 // display-URL fields in place, returning how many of them were INSPECTED and
 // how many were blanked (the counts filterDownloadURLs' onset ladder reads).
 // An admitted field is rewritten to the gate's vouched spelling, which is not a
-// blanking and must not be counted as one - the same accounting
-// sanitizeSnapshotInfoURLs applies on the persisted side. A magnet GUID is
+// blanking and must not be counted as one. A magnet GUID is
 // cleared without being inspected or counted.
 func (u *upstream) sanitizeItemDisplayURLs(it *item) (observed, blanked int) {
 	// Prowlarr fills an empty Guid with the magnet URL
@@ -413,10 +412,9 @@ func isHTTPScheme(scheme string) bool {
 // httpNoUserinfoURL parses raw and returns it when it is an absolute
 // http or https URL free of userinfo. Its one consumer is sameHTTPOrigin,
 // which gates a FETCH target and therefore stays on net/url (the parser of
-// record for what the HTTP client will dial); the two DISPLAY gates -
-// sanitizeDisplayURL here and snapshotInfoURLAllowed in reload.go - read
-// their structural facts from urlform instead, because a browser is their
-// parser of record. Anything else returns nil, false.
+// record for what the HTTP client will dial); the DISPLAY gate,
+// sanitizeDisplayURL, reads its facts from urlform instead, because a browser
+// is its parser of record. Anything else returns nil, false.
 func httpNoUserinfoURL(raw string) (*url.URL, bool) {
 	u, err := url.Parse(raw)
 	if err != nil || u.User != nil {

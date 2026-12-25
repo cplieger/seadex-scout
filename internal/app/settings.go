@@ -128,6 +128,7 @@ const (
 	faultTooOld   = "too_old"
 	faultOther    = "other_program"
 	faultAddress  = "no_address"
+	faultPasskey  = "no_passkey"
 )
 
 var fieldCodes = map[string]string{
@@ -135,6 +136,7 @@ var fieldCodes = map[string]string{
 	faultKey:      "The server refuses this key.",
 	faultTooOld:   "This version of the server is too old.",
 	faultOther:    "Something answers at this address, but it is not this program.",
+	faultPasskey:  "This is no AnimeBytes passkey: those have 32, 48 or 56 characters.",
 	faultAddress:  "This is no address: it begins with http:// or https:// and holds no name, password, key or anything else after a question mark. The key has a field of its own.",
 }
 
@@ -154,13 +156,7 @@ func define[T any](name, about, edit string, standard T, check func(context.Cont
 // tryConnections asks each server that is new or changed whether it answers
 // and takes the key.
 func tryConnections(ctx context.Context, old, next *Connections) (faults []settings.Fault) {
-	for path, address := range next.addresses() {
-		if address != "" && !plainAddress(address) {
-			faults = append(faults, settings.Fault{Path: path, Code: faultAddress})
-		}
-	}
-	if len(faults) > 0 {
-		slices.SortFunc(faults, func(a, b settings.Fault) int { return strings.Compare(a.Path, b.Path) })
+	if faults = next.unreadable(); len(faults) > 0 {
 		return faults // nobody is asked at an address like that
 	}
 	seen := map[ServerKind]bool{}
@@ -182,6 +178,20 @@ func tryConnections(ctx context.Context, old, next *Connections) (faults []setti
 			faults = append(faults, settings.Fault{Path: path + field, Code: code})
 		}
 	}
+	return faults
+}
+
+// unreadable names what is wrong without asking anybody.
+func (c *Connections) unreadable() (faults []settings.Fault) {
+	for path, address := range c.addresses() {
+		if address != "" && !plainAddress(address) {
+			faults = append(faults, settings.Fault{Path: path, Code: faultAddress})
+		}
+	}
+	if n := len(c.AnimeBytes.Passkey.Text()); n != 0 && n != 32 && n != 48 && n != 56 {
+		faults = append(faults, settings.Fault{Path: "animebytes.passkey", Code: faultPasskey})
+	}
+	slices.SortFunc(faults, func(a, b settings.Fault) int { return strings.Compare(a.Path, b.Path) })
 	return faults
 }
 

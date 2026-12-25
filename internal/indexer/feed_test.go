@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -1085,33 +1086,14 @@ func TestDerivedTitleMappedSeasonNeverRelabelsAbsoluteOrMarkerlessNames(t *testi
 	}
 }
 
-// TestSortFeedIsStableForEqualFirstSeen pins sortFeed's documented stability
-// contract: items journaled in the same rebuild share a FirstSeen and must
-// keep catalogue order (a SortFunc regression reorders them while every
-// distinct-timestamp assertion stays green). Equal-timestamp items are
-// interleaved with distinct ones so an unstable sort has to move them.
-func TestSortFeedIsStableForEqualFirstSeen(t *testing.T) {
-	base := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
-	const n = 400
-	items := make([]journalItem, 0, n)
-	for i := range n {
-		ts := base
-		if i%2 == 0 {
-			ts = base.Add(time.Duration(n-i) * time.Minute)
-		}
-		items = append(items, journalItem{GUID: strconv.Itoa(i), FirstSeen: ts})
-	}
-	got := sortFeed(items)
-	prev := -1
-	for i := range got {
-		if !got[i].FirstSeen.Equal(base) {
-			continue
-		}
-		id, _ := strconv.Atoi(got[i].GUID)
-		if id < prev {
-			t.Fatalf("sortFeed reordered equal-FirstSeen items: GUID %d appears after %d (same-rebuild items must keep catalogue order)", id, prev)
-		}
-		prev = id
+// TestSortFeedOrdersOneCheckByKey: the releases of one check share their time.
+// A restart reads them in another order than the check found them, and still a
+// program paging through the feed must neither skip nor repeat one.
+func TestSortFeedOrdersOneCheckByKey(t *testing.T) {
+	at := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	got := feedKeys(sortFeed([]journalItem{{Key: "nyaa:3", FirstSeen: at}, {Key: "nyaa:1", FirstSeen: at}, {Key: "nyaa:9", FirstSeen: at.Add(time.Hour)}, {Key: "nyaa:2", FirstSeen: at}}))
+	if want := []string{"nyaa:9", "nyaa:1", "nyaa:2", "nyaa:3"}; !slices.Equal(got, want) {
+		t.Errorf("order = %q, want %q", got, want)
 	}
 }
 

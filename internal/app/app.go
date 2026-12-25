@@ -3,12 +3,10 @@ package app
 import (
 	"context"
 	"errors"
-	"io/fs"
 	"log/slog"
 	"maps"
 	"net"
 	"net/http"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -105,7 +103,7 @@ func Open(ctx context.Context, conf Config) (*App, error) {
 		return nil, err
 	}
 	a := &App{conf: conf, log: conf.Log, changed: make(chan struct{}, 1), restart: func() {}, outside: newSources(conf.Log, conf.Version)}
-	key, err := openKey(conf.Files)
+	key, err := sealed.KeyFileFor(conf.key(), conf.accounts(), conf.store())
 	if err != nil {
 		return nil, err
 	}
@@ -122,20 +120,11 @@ func Open(ctx context.Context, conf Config) (*App, error) {
 	if err != nil {
 		return nil, errors.Join(err, a.door.Close())
 	}
-	a.feed = &feedDoor{log: conf.Log, db: a.db, path: conf.feed()}
+	a.feed = &feedDoor{log: conf.Log, db: a.db}
 	if err := a.build(ctx, changes); err != nil {
 		return nil, errors.Join(err, a.Close())
 	}
 	return a, nil
-}
-
-// openKey opens the key file, and makes it for a new app alone: where there
-// is data already, the lost key must come back.
-func openKey(f Files) (*sealed.KeyFile, error) {
-	if _, err := os.Stat(f.accounts()); errors.Is(err, fs.ErrNotExist) {
-		return sealed.CreateKeyFile(f.key())
-	}
-	return sealed.OpenKeyFile(f.key())
 }
 
 // heard passes on what a save changed. It runs right after the save, so it
@@ -160,7 +149,7 @@ func (a *App) build(ctx context.Context, changes *api.Changes) error {
 	set := &copies.Set{App: appName, Version: a.conf.Version, Folder: a.conf.copies(), Stores: []copies.Store{{DB: a.db, Name: "app.db"}, a.door.Store()}}
 	runner, jobCalls, err := jobs.New(ctx, job.Config{Store: jobRecords.In(a.db), Log: a.log, Kinds: []job.Kind{
 		{Name: jobFullCheck, Lane: func(string) string { return laneChecks }, Second: job.Wait, Limit: checkLimit, Work: a.fullCheck},
-		{Name: "copy", Cadence: job.Daily(3, 30, time.Local).Retry(time.Hour), Work: func(ctx context.Context, _ *job.Run) error {
+		{Name: "copy", Cadence: job.Daily(3, 30, time.Local).Retry(time.Hour), Limit: copyLimit, Work: func(ctx context.Context, _ *job.Run) error {
 			_, err := set.Make(ctx)
 			return err
 		}},
@@ -240,7 +229,9 @@ func (a *App) follow(ctx context.Context) error {
 		return err
 	}
 	if first := a.followed == ""; a.followed != p.tag {
-		a.feed.open(ctx, &p.conn, &p.out)
+		if err := a.feed.open(ctx, &p); err != nil {
+			return err
+		}
 		if err := a.forget(ctx, p.conn.ids()); err != nil {
 			return err
 		}
@@ -257,14 +248,14 @@ func (a *App) follow(ctx context.Context) error {
 }
 
 // checkNow starts a full check when the list goes by other settings than p,
-// and at the start of the app when there is no list: after a restore the
-// history of the jobs knows a check of today, but there is nothing in the list.
+// and at the start of the app when there is no list of these settings: after a
+// restore the history of the jobs knows a check of today, but nothing is there.
 func (a *App) checkNow(ctx context.Context, p *policy, first bool) error {
 	if len(p.conn.Servers) == 0 {
 		return nil
 	}
 	if first {
-		if there, err := a.compared(ctx); err != nil || there {
+		if there, err := a.compared(ctx, p.tag); err != nil || there {
 			return err
 		}
 	}
@@ -272,11 +263,13 @@ func (a *App) checkNow(ctx context.Context, p *policy, first bool) error {
 	return err
 }
 
-// compared reports whether there is a library list.
-func (a *App) compared(ctx context.Context) (there bool, err error) {
+// compared reports whether the library list and the feed go by the settings tag
+// names.
+func (a *App) compared(ctx context.Context, tag string) (there bool, err error) {
 	err = a.db.View(ctx, func(r *bolttable.ReadTx) error {
-		_, there, err = readings.Get(r, comparison)
-		return err
+		last, _, gone := readings.Get(r, comparison)
+		there = last.Settings == tag
+		return gone
 	})
 	return there, err
 }

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -106,7 +107,8 @@ func (noAniList) FetchMany(context.Context, []int) (anilist.BatchResult, error) 
 type house struct {
 	*App
 	sonarr *sonarr4
-	seadex error // what SeaDex answers instead of its list
+	seadex error          // what SeaDex answers instead of its list
+	newest []seadex.Entry // what SeaDex lists besides
 }
 
 func newHouse(t *testing.T) *house {
@@ -135,7 +137,7 @@ func newHouse(t *testing.T) *house {
 	}
 	a.outside = &sources{
 		log: a.log, anilist: noAniList{},
-		seadex: func(context.Context) ([]seadex.Entry, error) { return list, h.seadex },
+		seadex: func(context.Context) ([]seadex.Entry, error) { return append(slices.Clip(list), h.newest...), h.seadex },
 		idMap: func(context.Context, *mapping.Cache) (mapping.Cache, *mapping.Index, error) {
 			return mapping.Cache{FetchedAt: time.Now(), Records: records}, mapping.NewIndex(mapping.Source{Records: records}), nil
 		},
@@ -374,6 +376,72 @@ func TestEachFeedHasASecretOfItsOwn(t *testing.T) {
 	}
 }
 
+type servedItem struct {
+	Title string `xml:"title"`
+	GUID  string `xml:"guid"`
+}
+
+// nyaa is what the Nyaa feed gives whoever names no program.
+func (h *house) nyaa(t *testing.T) []servedItem {
+	t.Helper()
+	w := httptest.NewRecorder()
+	h.feed.handler(FeedNyaa).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/nyaa/api?t=search&apikey="+h.secret(t, FeedNyaa), http.NoBody))
+	var doc struct {
+		Items []servedItem `xml:"channel>item"`
+		Error string       `xml:"description,attr"`
+	}
+	if err := xml.Unmarshal(w.Body.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Error != "" {
+		return []servedItem{{Title: doc.Error}}
+	}
+	return doc.Items
+}
+
+// TestTheFeedIsSavedWithTheCheck: before the first check the feed says that it
+// is not ready. A release new on SeaDex is told by the next check that counts,
+// is there after a restart, and is not told by a check that did not count.
+func TestTheFeedIsSavedWithTheCheck(t *testing.T) {
+	h := newHouse(t)
+	const ready = "https://nyaa.si/view/9"
+	shows := func(when string, want bool) {
+		t.Helper()
+		got := h.nyaa(t)
+		if there := slices.ContainsFunc(got, func(i servedItem) bool { return i.GUID == ready }); there != want {
+			t.Errorf("%s: %+v, want the new release there: %v", when, got, want)
+		}
+	}
+	if got := h.nyaa(t); len(got) != 1 || !strings.Contains(got[0].Title, "not ready yet") {
+		t.Errorf("before the first check: %+v", got)
+	}
+	h.check(t, "")
+	h.newest = []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{{
+		ReleaseGroup: "GroupC", Tracker: "Nyaa", URL: ready, InfoHash: strings.Repeat("9", 40), IsBest: true,
+		Files: []seadex.File{{Name: "Show 01 - S01E01 [GroupC] [BD 1080p].mkv", Length: 1 << 30}, {Name: "Show 01 - S01E02 [GroupC] [BD 1080p].mkv", Length: 1 << 30}},
+	}}}}
+
+	shown := h.outside.seadex
+	h.outside.seadex = func(ctx context.Context) ([]seadex.Entry, error) {
+		if _, err := filters.Save(ctx, h.db, settings.Save{By: "test"}, LibraryFilters{NoSpecials: true, SkippedTags: []SkippedTag{}}); err != nil {
+			t.Error(err)
+		}
+		return shown(ctx)
+	}
+	h.check(t, missSettings)
+	shows("after a check that did not count", false)
+	h.outside.seadex = shown
+	h.check(t, missSettings) // the feed still goes by the settings before
+	shows("after a check ahead of the feed", false)
+	if err := h.follow(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	h.check(t, "")
+	shows("after a check", true)
+	h.reopen(t)
+	shows("after a restart", true)
+}
+
 // TestTheDataOutlivesARestart: what was set up and found is there again.
 func TestTheDataOutlivesARestart(t *testing.T) {
 	h := newHouse(t)
@@ -406,10 +474,26 @@ func TestACheckOfOldSettingsDoesNotCount(t *testing.T) {
 	}
 }
 
-// TestAnEmptyListIsFilledAtOnce: after a restore the job history says that a
-// check ran today, and still there must be one now.
+// TestAnEmptyListIsFilledAtOnce: after a restore, or when the app ended right
+// after its settings changed, the job history says that a check ran today, and
+// still there must be one now.
 func TestAnEmptyListIsFilledAtOnce(t *testing.T) {
 	h := newHouse(t)
+	conf, err := h.policy(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn := func(address string) {
+		conf.conn.Prowlarr.NyaaURL = address
+		if _, err := connections.Save(t.Context(), h.db, settings.Save{By: "test"}, conf.conn); err != nil {
+			t.Fatal(err)
+		}
+	}
+	nyaa := conf.conn.Prowlarr.NyaaURL
+	turn("")
+	if err := h.follow(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	h.check(t, "")
 	started := func() (n int) {
 		for _, j := range h.runner.List() {
@@ -430,9 +514,17 @@ func TestAnEmptyListIsFilledAtOnce(t *testing.T) {
 	if n := started() - before; n != 0 {
 		t.Fatalf("with a list: %d checks started", n)
 	}
+	turn(nyaa)
+	before = started()
+	h.reopen(t)
+	if n := started() - before; n != 1 {
+		t.Errorf("with a list of other settings: %d checks started, want 1", n)
+	}
+	turn("")
 	if err := h.db.Update(t.Context(), func(tx *bolttable.Tx) error { return replace(tx, readings, nil) }); err != nil {
 		t.Fatal(err)
 	}
+	before = started()
 	h.reopen(t)
 	if n := started() - before; n != 1 {
 		t.Errorf("without a list: %d checks started, want 1", n)
@@ -509,6 +601,9 @@ func TestTagsThatLeaveNothingAreNamed(t *testing.T) {
 	}
 	conf.Value.Servers[0].OnlyTags = []string{"animee"}
 	if _, err := connections.Save(t.Context(), h.db, settings.Save{By: "test"}, conf.Value); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.follow(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	h.check(t, missPart)

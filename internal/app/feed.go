@@ -12,6 +12,7 @@ import (
 	"github.com/cplieger/bolttable/v2"
 	"github.com/cplieger/go/api"
 	"github.com/cplieger/go/api/serve"
+	"github.com/cplieger/go/process/job"
 	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
@@ -36,26 +37,20 @@ type feedKey struct {
 
 // feedDoor is the feed as it runs, built anew when the settings change.
 type feedDoor struct {
-	log  *slog.Logger
-	db   *bolttable.DB
-	path string
+	log *slog.Logger
+	db  *bolttable.DB
 
-	// writing is held while the feed is written, so that a writer with old
-	// settings never writes over the work of a new one.
-	writing sync.Mutex
-	mu      sync.RWMutex
-	on      map[FeedName]bool
-	inner   http.Handler
-	key     string // between this door and the feed behind it
-	writer  *indexer.FeedWriter
-	stop    context.CancelFunc
+	mu     sync.RWMutex
+	on     map[FeedName]bool
+	inner  http.Handler
+	key    string // between this door and the feed behind it
+	writer *indexer.FeedWriter
+	tag    string // the settings it goes by
 }
 
-// open builds the feed for conf in place of the one before.
-func (f *feedDoor) open(ctx context.Context, conf *Connections, tags *LibraryFilters) {
-	f.writing.Lock()
-	defer f.writing.Unlock()
-	ctx, stop := context.WithCancel(ctx)
+// open builds the feed for p in place of the one before.
+func (f *feedDoor) open(ctx context.Context, p *policy) error {
+	conf := &p.conn
 	upstream := indexer.UpstreamConfig{
 		NyaaTorznabURL: conf.Prowlarr.NyaaURL, ProwlarrAPIKey: conf.Prowlarr.Key.Text(), ABPasskey: conf.AnimeBytes.Passkey.Text(),
 	}
@@ -63,30 +58,34 @@ func (f *feedDoor) open(ctx context.Context, conf *Connections, tags *LibraryFil
 		upstream.ABTorznabURL = conf.Prowlarr.AnimeBytesURL
 	}
 	key, client := rand.Text(), prowlarrClient()
-	server := indexer.New(&indexer.Config{APIKey: key, SnapshotPath: f.path, UpstreamConfig: upstream}, f.log, client)
-	writer := indexer.NewFeedWriter(&indexer.FeedWriterConfig{Path: f.path, Server: server, TagFilter: tags.tags(), UpstreamConfig: upstream}, f.log, client)
-	inner := server.Serve(ctx)
+	server := indexer.New(&indexer.Config{APIKey: key, DB: f.db, Memory: feedMemory, UpstreamConfig: upstream}, f.log, client)
+	writer := indexer.NewFeedWriter(&indexer.FeedWriterConfig{DB: f.db, Memory: feedMemory, Server: server, TagFilter: p.out.tags(), UpstreamConfig: upstream}, f.log, client)
+	inner, err := server.Serve(ctx)
+	if err != nil {
+		return err
+	}
 
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.stop != nil {
-		f.stop()
-	}
 	f.on = map[FeedName]bool{FeedNyaa: upstream.NyaaTorznabURL != "", FeedAnimeBytes: upstream.ABTorznabURL != ""}
-	f.inner, f.key, f.writer, f.stop = inner, key, writer, stop
+	f.inner, f.key, f.writer, f.tag = inner, key, writer, p.tag
+	return nil
 }
 
-// rebuild writes the feed anew from a whole reading of SeaDex.
-func (f *feedDoor) rebuild(ctx context.Context, list []seadex.Entry, info indexer.FeedInfo) error {
-	f.writing.Lock()
-	defer f.writing.Unlock()
+// renew works the feed out anew from the whole list of SeaDex, to be saved
+// with the check; nil when both feeds are off. tag names the settings of the
+// check: right after a change the feed may still go by the ones before.
+func (f *feedDoor) renew(ctx context.Context, tag string, list []seadex.Entry, info indexer.FeedInfo) (*indexer.Renewal, error) {
 	f.mu.RLock()
-	writer, on := f.writer, f.on[FeedNyaa] || f.on[FeedAnimeBytes]
+	writer, on, same := f.writer, f.on[FeedNyaa] || f.on[FeedAnimeBytes], f.tag == tag
 	f.mu.RUnlock()
-	if !on {
-		return nil
+	if !same {
+		return nil, job.Miss(missSettings, nil)
 	}
-	return writer.Rebuild(ctx, list, info, indexer.FullPass)
+	if !on {
+		return nil, nil //nolint:nilnil // a feed that is off is no error
+	}
+	return writer.Renew(ctx, list, info, indexer.FullPass)
 }
 
 // foreign are the feeds' addresses, outside the app's own calls.

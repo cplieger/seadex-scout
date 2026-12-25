@@ -2,11 +2,8 @@ package indexer
 
 import (
 	"encoding/json"
-	"fmt"
-	"maps"
 	"net/url"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -14,93 +11,6 @@ import (
 
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
-
-// TestEverySnapshotMemberIsInTheDecoderVocabulary is the TOTALITY GATE. The persisted
-// feed contract's central promise is that a member the decoder cannot recognize is
-// impossible to add, and Go cannot express that at compile time for a struct field, so it
-// is expressed here: the test fails the moment a member is added to the snapshot struct
-// without entering allSnapshotMembers, and the moment that list names a member the struct
-// does not have. It walks the struct's JSON tags rather than a hand-written list on
-// purpose - a hand-written list is the thing that drifts, and drift is the exact failure
-// the vocabulary exists to prevent.
-func TestEverySnapshotMemberIsInTheDecoderVocabulary(t *testing.T) {
-	structMembers := map[snapshotMember]struct{}{}
-	for field := range reflect.TypeFor[snapshot]().Fields() {
-		tag, _, _ := strings.Cut(field.Tag.Get("json"), ",")
-		if tag == "" || tag == "-" {
-			t.Errorf("snapshot field %s has no json tag; a persisted member must name its on-disk key", field.Name)
-			continue
-		}
-		structMembers[snapshotMember(tag)] = struct{}{}
-	}
-
-	for member := range structMembers {
-		if !slices.Contains(allSnapshotMembers[:], member) {
-			t.Errorf("persisted member %q is not in allSnapshotMembers, so the decoder will never recognize it", member)
-		}
-	}
-	for _, member := range allSnapshotMembers {
-		if _, ok := structMembers[member]; !ok {
-			t.Errorf("allSnapshotMembers names %q, which is not a field of snapshot", member)
-		}
-	}
-}
-
-// TestPublicationLogIsNeverDeletable is the one rule the app's correctness under
-// a permanent record depends on: you cannot un-serve something, so nothing may
-// ever delete from the publication log, on any pass. appendPublished is the
-// log's only write, and it is a union.
-func TestPublicationLogIsNeverDeletable(t *testing.T) {
-	prev := publishedSignals("nyaa:1", "ab:2")
-	want := publishedSignals("nyaa:1", "ab:2", "nyaa:3")
-	if got := appendPublished(prev, publishedSignals("nyaa:3")); !maps.Equal(got, want) {
-		t.Errorf("appendPublished(%v, {nyaa:3}) = %v, want %v", prev, got, want)
-	}
-	snap := buildSnapshot(&feedState{published: prev}, &passWrites{owners: owns()})
-	for id := range prev {
-		if !snap.Published[id] {
-			t.Errorf("a pass deleted %q from the publication log; it must never be able to", id)
-		}
-	}
-}
-
-// TestPublicationLogCapRefusesTheWriteAndKeepsThePast pins the append-only rule where
-// TestPublicationLogIsNeverDeletable cannot reach it: the rule table declares the log
-// non-deletable, and a CAP path assigning baselinePublications(current catalogue) over
-// snap.Published violates that directly - it deletes every publication
-// whose release has since left SeaDex, so a release that later returns reads as new and
-// is broadcast to the arrs a second time. The contract: an over-cap log fails the pass of
-// either kind, the built snapshot is left untouched (run returns before persist, so the
-// last-good feed.json survives), and recovery is an explicit operator re-baseline.
-func TestPublicationLogCapRefusesTheWriteAndKeepsThePast(t *testing.T) {
-	// One past publication that is NOT in any current catalogue, plus enough
-	// per-entry-valid bulk to cross the aggregate byte cap (the only cap a test
-	// can cross without materializing 250k entries).
-	const pastIdentity = "nyaa:h:0f1e2d3c4b5a69788796a5b4c3d2e1f001020304"
-	published := map[string]bool{pastIdentity: true}
-	bulk := strings.Repeat("k", maxPersistedFieldBytes-8)
-	for i := 0; len(published) < 1+(maxPublicationLogBytes/maxPersistedFieldBytes)+2; i++ {
-		published[fmt.Sprintf("%s%05d", bulk, i)] = true
-	}
-	if publicationLogWithinLimits(published) {
-		t.Fatalf("fixture publication log of %d entries is still within its caps; the cap path is unreachable", len(published))
-	}
-	for _, kind := range []Pass{FullPass, QuickPass} {
-		t.Run(kind.name(), func(t *testing.T) {
-			snap := snapshot{Owners: owns(), Published: maps.Clone(published)}
-			w := NewFeedWriter(&FeedWriterConfig{Path: filepath.Join(t.TempDir(), "feed.json")}, nil, nil)
-			if err := w.publicationLogPersistable(&snap, kind); err == nil {
-				t.Fatal("publicationLogPersistable = nil, want an error: an over-cap log must fail the pass rather than be rewritten")
-			}
-			if !snap.Published[pastIdentity] {
-				t.Error("the cap path deleted a past publication; the log is a fact about what was SERVED and may never be rewritten")
-			}
-			if !maps.Equal(snap.Published, published) {
-				t.Errorf("publication log mutated by the cap check: %d entries, want the %d it was handed", len(snap.Published), len(published))
-			}
-		})
-	}
-}
 
 // TestEveryPassReplacesTheOwners: every pass holds the whole catalogue, so the
 // snapshot's owners are the ones it built: an entry an earlier pass listed and
@@ -624,44 +534,37 @@ func TestStampedOwnerRecordShapes(t *testing.T) {
 		swap      string
 		veto      seasonVeto
 	}{
-		"dev's unstamped record with a twin":                {fields: catalog, title: "", original: false, catalogue: 0, veto: undecided},
-		"stamp 1 with a twin":                               {fields: catalog + `,"title_policy":1`, title: "", original: false, catalogue: 0, veto: undecided},
-		"stamp 2 with a twin":                               {fields: catalog + `,"title_policy":2`, title: "", original: false, catalogue: 0, veto: undecided},
-		"stamp 3 with a twin":                               {fields: catalog + `,"title_policy":3`, title: "", original: false, catalogue: 0, veto: undecided},
-		"stamp 4 with a twin":                               {fields: catalog + `,"title_policy":4`, title: "", original: false, catalogue: 0, veto: undecided},
-		"stamp 5 with a twin":                               {fields: catalog + `,"title_policy":5`, title: "", original: false, catalogue: 0, veto: undecided},
-		"stamp 6 with a twin":                               {fields: catalog + `,"title_policy":6`, title: "", original: false, catalogue: 0, veto: undecided},
-		"stamp 7 with a twin":                               {fields: catalog + `,"title_policy":7`, title: "", original: false, catalogue: 0, veto: undecided},
-		"stamp 7 with a swap title":                         {fields: `,"title":"Show S01 [G]","title_policy":7`, title: "", original: false, catalogue: 0, veto: undecided},
-		"stamp 8 with a twin":                               {fields: catalog + `,"title_policy":8`, title: "", original: false, catalogue: 0, veto: undecided},
-		"stamp 8 with a swap title":                         {fields: `,"title":"Show S01 [G]","title_policy":8`, title: "", original: false, catalogue: 0, veto: undecided},
-		"stamp 9 with a twin":                               {fields: catalog + `,"title_policy":9`, title: "", original: false, catalogue: 0, veto: undecided},
-		"stamp 9 with a swap title":                         {fields: `,"title":"Show S01 [G]","title_policy":9`, title: "", original: false, catalogue: 0, veto: undecided},
-		"stamp 10 with a twin":                              {fields: catalog + `,"title_policy":10`, title: "", original: false, catalogue: 0, veto: undecided},
-		"stamp 10 with a swap title":                        {fields: `,"title":"Show S01 [G]","title_policy":10`, title: "", original: false, catalogue: 0, veto: undecided},
-		"a record of another policy":                        {fields: catalog + `,"title_policy":12`, title: "", original: false, catalogue: 0, veto: undecided},
-		"stamp 11 with a twin":                              {fields: catalog + `,"title_policy":11`, title: twin, special: answers, original: true, catalogue: 1},
-		"stamp 11 with a twin and no catalogue fields":      {fields: special + `,"title_policy":11`, title: twin, special: answers, original: true, catalogue: 0},
-		"stamp 11 with no twin":                             {fields: `,"title_policy":11`, title: "", original: true, catalogue: 0},
-		"stamp 5 with a swap title":                         {fields: `,"title":"Show S01 [G]","title_policy":5`, title: "", original: false, catalogue: 0, veto: undecided},
-		"stamp 6 with a swap title":                         {fields: `,"title":"Show S01 [G]","title_policy":6`, title: "", original: false, catalogue: 0, veto: undecided},
-		"stamp 11 with a swap title":                        {fields: `,"title":"Show S01 [G]","title_policy":11`, title: "", original: true, catalogue: 0, swap: "Show S01 [G]"},
-		"stamp 11 with an undecided twin":                   {fields: `,"sonarr_title":"` + twin + `","twin_undecided":true,"title_policy":11`, title: "", original: false, catalogue: 0},
-		"stamp 11 with an undecided twin and its catalogue": {fields: catalog + `,"twin_undecided":true,"title_policy":11`, title: "", original: false, catalogue: 0},
-		"stamp 11 refuting a season":                        {fields: `,"refutes_season":true,"title_policy":11`, title: "", original: true, catalogue: 0, veto: seasonVeto{count: true}},
-		"stamp 11 naming several seasons":                   {fields: `,"several_seasons":true,"title_policy":11`, title: "", original: true, catalogue: 0, veto: seasonVeto{seasons: true}},
-		"another policy with one season fact":               {fields: `,"refutes_season":true,"title_policy":12`, title: "", original: false, catalogue: 0, veto: undecided},
-		"another policy with season facts":                  {fields: `,"refutes_season":true,"several_seasons":true,"title_policy":12`, title: "", original: false, catalogue: 0, veto: undecided},
+		"dev's unstamped record with a twin":           {fields: catalog, title: "", original: false, catalogue: 0, veto: undecided},
+		"stamp 1 with a twin":                          {fields: catalog + `,"title_policy":1`, title: "", original: false, catalogue: 0, veto: undecided},
+		"stamp 2 with a twin":                          {fields: catalog + `,"title_policy":2`, title: "", original: false, catalogue: 0, veto: undecided},
+		"stamp 3 with a twin":                          {fields: catalog + `,"title_policy":3`, title: "", original: false, catalogue: 0, veto: undecided},
+		"stamp 4 with a twin":                          {fields: catalog + `,"title_policy":4`, title: "", original: false, catalogue: 0, veto: undecided},
+		"stamp 5 with a twin":                          {fields: catalog + `,"title_policy":5`, title: "", original: false, catalogue: 0, veto: undecided},
+		"stamp 6 with a twin":                          {fields: catalog + `,"title_policy":6`, title: "", original: false, catalogue: 0, veto: undecided},
+		"stamp 7 with a twin":                          {fields: catalog + `,"title_policy":7`, title: "", original: false, catalogue: 0, veto: undecided},
+		"stamp 7 with a swap title":                    {fields: `,"title":"Show S01 [G]","title_policy":7`, title: "", original: false, catalogue: 0, veto: undecided},
+		"stamp 8 with a twin":                          {fields: catalog + `,"title_policy":8`, title: "", original: false, catalogue: 0, veto: undecided},
+		"stamp 8 with a swap title":                    {fields: `,"title":"Show S01 [G]","title_policy":8`, title: "", original: false, catalogue: 0, veto: undecided},
+		"stamp 9 with a twin":                          {fields: catalog + `,"title_policy":9`, title: "", original: false, catalogue: 0, veto: undecided},
+		"stamp 9 with a swap title":                    {fields: `,"title":"Show S01 [G]","title_policy":9`, title: "", original: false, catalogue: 0, veto: undecided},
+		"stamp 10 with a twin":                         {fields: catalog + `,"title_policy":10`, title: "", original: false, catalogue: 0, veto: undecided},
+		"stamp 10 with a swap title":                   {fields: `,"title":"Show S01 [G]","title_policy":10`, title: "", original: false, catalogue: 0, veto: undecided},
+		"a record of another policy":                   {fields: catalog + `,"title_policy":12`, title: "", original: false, catalogue: 0, veto: undecided},
+		"stamp 11 with a twin":                         {fields: catalog + `,"title_policy":11`, title: twin, special: answers, original: true, catalogue: 1},
+		"stamp 11 with a twin and no catalogue fields": {fields: special + `,"title_policy":11`, title: twin, special: answers, original: true, catalogue: 0},
+		"stamp 11 with no twin":                        {fields: `,"title_policy":11`, title: "", original: true, catalogue: 0},
+		"stamp 5 with a swap title":                    {fields: `,"title":"Show S01 [G]","title_policy":5`, title: "", original: false, catalogue: 0, veto: undecided},
+		"stamp 6 with a swap title":                    {fields: `,"title":"Show S01 [G]","title_policy":6`, title: "", original: false, catalogue: 0, veto: undecided},
+		"stamp 11 with a swap title":                   {fields: `,"title":"Show S01 [G]","title_policy":11`, title: "", original: true, catalogue: 0, swap: "Show S01 [G]"},
+		"stamp 11 with an undecided twin":              {fields: `,"sonarr_title":"` + twin + `","twin_undecided":true,"title_policy":11`, title: "", original: false, catalogue: 0},
+		"stamp 11 refuting a season":                   {fields: `,"refutes_season":true,"title_policy":11`, title: "", original: true, catalogue: 0, veto: seasonVeto{count: true}},
+		"stamp 11 naming several seasons":              {fields: `,"several_seasons":true,"title_policy":11`, title: "", original: true, catalogue: 0, veto: seasonVeto{seasons: true}},
+		"another policy with one season fact":          {fields: `,"refutes_season":true,"title_policy":12`, title: "", original: false, catalogue: 0, veto: undecided},
+		"another policy with season facts":             {fields: `,"refutes_season":true,"several_seasons":true,"title_policy":12`, title: "", original: false, catalogue: 0, veto: undecided},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			doc := `{"version":2,"owners":{"1":[{"key":"nyaa:42","hash":"` + hash + `","best":true,"non_film":true` + tc.fields +
-				`}]},"published":{},"nyaa_feed":[],"ab_feed":[]}`
-			snap, _, reason, err := decodeSnapshot([]byte(doc))
-			if err != nil || reason != "" {
-				t.Fatalf("decodeSnapshot: %v %q", err, reason)
-			}
-			set := projectCuration(snap.Owners)
+			set := projectCuration(ownsBy(1, storedOwner(t, `{"key":"nyaa:42","hash":"`+hash+`","best":true,"non_film":true`+tc.fields+`}`)))
 			if v := set.lookup(upstreamNyaa, hash, page, page); !v.matched || v.sonarrTitle != tc.title || v.special != tc.special || v.sonarrOriginal != tc.original ||
 				v.title != tc.swap || v.veto != tc.veto {
 				t.Errorf("lookup = %+v, want a match with Sonarr title %q, special %+v, the original offered %v, swap title %q and season veto %+v",
@@ -681,13 +584,7 @@ func TestStampedOwnerRecordShapes(t *testing.T) {
 // offered the original; a title naming one episode is served as before.
 func TestARecordBeforeTheSeasonFactsWithholdsAWholeSeason(t *testing.T) {
 	hash, page := strings.Repeat("e", 40), "https://nyaa.si/view/42"
-	doc := `{"version":2,"owners":{"1":[{"key":"nyaa:42","hash":"` + hash + `","best":true,"non_film":true,"title_policy":9}]},` +
-		`"published":{},"nyaa_feed":[],"ab_feed":[]}`
-	snap, _, reason, err := decodeSnapshot([]byte(doc))
-	if err != nil || reason != "" {
-		t.Fatalf("decodeSnapshot: %v %q", err, reason)
-	}
-	set := projectCuration(snap.Owners)
+	set := projectCuration(ownsBy(1, storedOwner(t, `{"key":"nyaa:42","hash":"`+hash+`","best":true,"non_film":true,"title_policy":9}`)))
 	v := set.lookup(upstreamNyaa, hash, page, page)
 	original, _ := requesterAny.twinsFor(v.sonarrTitle != "", v.sonarrOriginal)
 	if !v.matched || !original {
@@ -731,147 +628,6 @@ func TestProjectionAlwaysAllocatesThePairRelation(t *testing.T) {
 	set := projectCuration(nil)
 	if set.byHash == nil || set.byKey == nil || set.byPair == nil {
 		t.Fatalf("projection of an empty ownership fact left a nil map: %+v", set)
-	}
-}
-
-// TestBuildSnapshotStampsTheCurrentVersion: the envelope is stamped by the
-// writer and never carried from the loaded file, so a pass cannot re-persist a
-// foreign version it happened to read.
-func TestBuildSnapshotStampsTheCurrentVersion(t *testing.T) {
-	prev := feedState{}
-	snap := buildSnapshot(&prev, &passWrites{owners: owns()})
-	if snap.Version != currentFeedVersion {
-		t.Errorf("version = %d, want %d", snap.Version, currentFeedVersion)
-	}
-	if snap.Owners == nil || snap.Published == nil {
-		t.Error("buildSnapshot left a required fact nil; the decode gate would refuse its own output")
-	}
-}
-
-// TestBuildSnapshotNeverShrinksThePublicationLog: APPEND is the log's only rule,
-// so a pass that publishes nothing still carries every prior record.
-func TestBuildSnapshotNeverShrinksThePublicationLog(t *testing.T) {
-	prev := feedState{published: publishedSignals("nyaa:1", "ab:2")}
-	snap := buildSnapshot(&prev, &passWrites{owners: owns(), published: publishedSignals("nyaa:3")})
-	want := publishedSignals("nyaa:1", "ab:2", "nyaa:3")
-	if !maps.Equal(snap.Published, want) {
-		t.Errorf("publication log = %v, want %v", snap.Published, want)
-	}
-}
-
-// TestSnapshotRoundTripsThroughTheBoundedDecoder is the wire-shape assertion for
-// the new contract: the members a pass writes are exactly the members the
-// bounded decoder recognizes, keys included.
-func TestSnapshotRoundTripsThroughTheBoundedDecoder(t *testing.T) {
-	in := snapshot{
-		Version:   currentFeedVersion,
-		Owners:    mergeOwners(ownsBy(7, stampedOwner(hashed("nyaa:7", strings.Repeat("b", 40), true)))),
-		Published: publishedSignals("nyaa:7"),
-		Answers:   map[string]trackerAnswer{"nyaa:7": {Quality: "1080p BluRay", Asked: 3}},
-	}
-	data, err := json.Marshal(&in)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-	got, _, reason, err := decodeSnapshot(data)
-	if err != nil || reason != "" {
-		t.Fatalf("decodeSnapshot: reason=%q err=%v", reason, err)
-	}
-	if !reflect.DeepEqual(got.Owners, in.Owners) {
-		t.Errorf("owners round-trip = %v, want %v", got.Owners, in.Owners)
-	}
-	if !maps.Equal(got.Published, in.Published) {
-		t.Errorf("publication log round-trip = %v, want %v", got.Published, in.Published)
-	}
-	if !maps.Equal(got.Answers, in.Answers) {
-		t.Errorf("answers round-trip = %v, want %v", got.Answers, in.Answers)
-	}
-	if !strings.Contains(string(data), `"owners"`) {
-		t.Error("the persisted document does not name the owners member")
-	}
-	if !strings.Contains(string(data), `"published"`) || !strings.Contains(string(data), `"version"`) {
-		t.Error("the persisted document is missing the publication log or the version envelope")
-	}
-	if strings.Contains(string(data), `"by_hash"`) || strings.Contains(string(data), `"seen"`) {
-		t.Error("the persisted document still carries a retired member; the search index is derived, not stored")
-	}
-}
-
-// TestDecodeSnapshotReBaselinesAForeignVersion: a document that IDENTIFIES its
-// version is re-baselined, not refused. The members that cannot be re-derived are
-// exactly the ones a differently-versioned binary may have written in a shape
-// this one misreads, so every member is zeroed and only the observed version is
-// reported back. An ABSENT version is a different case and is structural - see
-// TestDecodeSnapshotRefusesAnUnidentifiableDocument.
-func TestDecodeSnapshotReBaselinesAForeignVersion(t *testing.T) {
-	for _, version := range []int{1, currentFeedVersion + 1} {
-		data, err := json.Marshal(&snapshot{
-			Version:   version,
-			Owners:    owns(keyed("nyaa:1", true)),
-			Published: publishedSignals("nyaa:1"),
-		})
-		if err != nil {
-			t.Fatalf("marshal: %v", err)
-		}
-		got, _, reason, err := decodeSnapshot(data)
-		if err != nil {
-			t.Fatalf("version %d: decodeSnapshot: %v", version, err)
-		}
-		if reason != "" {
-			t.Errorf("version %d: reason = %q, want empty (a version skew is not a fault)", version, reason)
-		}
-		if got.supportedVersion() {
-			t.Errorf("version %d: reported as supported", version)
-		}
-		if len(got.Owners) != 0 || len(got.Published) != 0 {
-			t.Errorf("version %d: members survived the re-baseline: %+v", version, got)
-		}
-		if got.Version != version {
-			t.Errorf("version %d: observed version reported as %d", version, got.Version)
-		}
-	}
-}
-
-// TestDecodeSnapshotRefusesAMissingFact: the two facts are what the whole
-// contract is, so a document naming neither is structurally invalid.
-func TestDecodeSnapshotRefusesAMissingFact(t *testing.T) {
-	cases := map[string]string{
-		"no owners":          `{"version":2,"published":{}}`,
-		"no publication log": `{"version":2,"owners":{}}`,
-	}
-	assertStructural(t, cases)
-}
-
-// TestDecodeSnapshotRefusesAnUnidentifiableDocument keeps a version SKEW and CORRUPTION
-// apart, which matters because the two get opposite treatment. A document carrying no
-// version at all does not identify itself: `null`, `{}`, a truncated write and a retired
-// pre-version file are all this shape. Reporting it structural is what stops the READER
-// blanking a live feed over it - it keeps the last-good snapshot - whereas the re-baseline
-// arm installs an empty one. The writer treats both as a baseline either way, so only the
-// reader's posture differs, and for the reader "I cannot identify this file" is not a
-// reason to stop serving what it already has.
-func TestDecodeSnapshotRefusesAnUnidentifiableDocument(t *testing.T) {
-	assertStructural(t, map[string]string{
-		"null document":       `null`,
-		"empty object":        `{}`,
-		"members, no version": `{"owners":{},"published":{}}`,
-	})
-}
-
-// assertStructural asserts each document is reported as a structural violation
-// rather than accepted or errored.
-func assertStructural(t *testing.T, cases map[string]string) {
-	t.Helper()
-	for name, doc := range cases {
-		t.Run(name, func(t *testing.T) {
-			_, _, reason, err := decodeSnapshot([]byte(doc))
-			if err != nil {
-				t.Fatalf("decodeSnapshot: %v", err)
-			}
-			if reason == "" {
-				t.Error("accepted a structurally invalid snapshot")
-			}
-		})
 	}
 }
 
@@ -957,4 +713,15 @@ func TestOwnershipOfListsNoEntryWithoutReleases(t *testing.T) {
 	if _, present := got[ownerKey(9)]; present {
 		t.Errorf("owners = %v, want no member for entry 9", got)
 	}
+}
+
+// storedOwner is a stored owner record as load gives it.
+func storedOwner(t *testing.T, doc string) ownedRelease {
+	t.Helper()
+	var r ownedRelease
+	if err := json.Unmarshal([]byte(doc), &r); err != nil {
+		t.Fatal(err)
+	}
+	r.dropUnapprovedTitles()
+	return r
 }

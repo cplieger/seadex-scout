@@ -1337,7 +1337,7 @@ func TestSearchCredentialRejectionLogsAtErrorNamingTheRemedy(t *testing.T) {
 			defer srv.Close()
 
 			log, rec := capture.New()
-			ix := New(&Config{
+			ix := warmedIndexer(&Config{
 				NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k",
 			}, log, srv.Client())
 

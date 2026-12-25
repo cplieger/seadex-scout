@@ -1,11 +1,9 @@
 package indexer
 
 import (
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
-	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -35,7 +33,7 @@ import (
 // (the tracker's on switch); abPasskey makes AB releases journalable (persisted
 // GUID-only; the server derives the served links).
 func newTestWriter(path, abPasskey string, abConfigured bool) *FeedWriter {
-	cfg := &FeedWriterConfig{Path: path, NyaaTorznabURL: "http://prowlarr/1/api", ABPasskey: abPasskey}
+	cfg := &FeedWriterConfig{DB: storeAt(path), Memory: testMemory, NyaaTorznabURL: "http://prowlarr/1/api", ABPasskey: abPasskey}
 	if abConfigured {
 		cfg.ABTorznabURL = "http://prowlarr/2/api"
 	}
@@ -46,7 +44,7 @@ func newTestWriter(path, abPasskey string, abConfigured bool) *FeedWriter {
 // a capture logger injected, for tests asserting on the writer's log output.
 func newLoggedTestWriter(path string, log *slog.Logger) *FeedWriter {
 	return NewFeedWriter(&FeedWriterConfig{
-		Path:           path,
+		DB: storeAt(path), Memory: testMemory,
 		NyaaTorznabURL: "http://prowlarr/1/api",
 	}, log, nil)
 }
@@ -67,7 +65,7 @@ func feedExcludesWarnings() tagfilter.Filter {
 // newExcludingTestWriter is newTestWriter with feedExcludesWarnings configured.
 func newExcludingTestWriter(path string) *FeedWriter {
 	return NewFeedWriter(&FeedWriterConfig{
-		Path:           path,
+		DB: storeAt(path), Memory: testMemory,
 		TagFilter:      feedExcludesWarnings(),
 		NyaaTorznabURL: "http://prowlarr/1/api",
 	}, nil, nil)
@@ -76,39 +74,10 @@ func newExcludingTestWriter(path string) *FeedWriter {
 // newLoggedExcludingTestWriter is newExcludingTestWriter with a capture logger.
 func newLoggedExcludingTestWriter(path string, log *slog.Logger) *FeedWriter {
 	return NewFeedWriter(&FeedWriterConfig{
-		Path:           path,
+		DB: storeAt(path), Memory: testMemory,
 		TagFilter:      feedExcludesWarnings(),
 		NyaaTorznabURL: "http://prowlarr/1/api",
 	}, log, nil)
-}
-
-// emptyFeedJSON is the minimal journal-schema snapshot (an empty but PRESENT
-// publication log), the seed that bypasses the first-run baseline in tests.
-const emptyFeedJSON = `{"version":2,"owners":{},"published":{},"nyaa_feed":[],"ab_feed":[]}`
-
-// seedEmptyFeed writes a journal-schema snapshot with an EMPTY publication log
-// at path, so the next Rebuild treats every curated torrent as newly curated -
-// bypassing the first-run baseline (which would record everything as seen and
-// serve an empty journal).
-func seedEmptyFeed(t *testing.T, path string) {
-	t.Helper()
-	if err := os.WriteFile(path, []byte(emptyFeedJSON), 0o600); err != nil {
-		t.Fatalf("seed empty ledger: %v", err)
-	}
-}
-
-// readSnapshotFile decodes the persisted snapshot for assertions.
-func readSnapshotFile(t *testing.T, path string) snapshot {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read snapshot: %v", err)
-	}
-	var snap snapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
-		t.Fatalf("unmarshal snapshot: %v", err)
-	}
-	return snap
 }
 
 // journalItemForKey returns the journaled item for one key, failing the test
@@ -122,38 +91,6 @@ func journalItemForKey(t *testing.T, feed []journalItem, key string) journalItem
 	}
 	t.Fatalf("journal does not carry %q: feed = %v", key, feedKeys(feed))
 	return journalItem{}
-}
-
-// writeSnapshotFile persists a hand-built snapshot. It fills an unset schema
-// version, the owners and publication maps (the current schema requires
-// both) and an unset FirstSeen, and stamps the current title policy on
-// items and owner records. A fixture testing a missing version or an
-// unstamped record writes its own bytes.
-func writeSnapshotFile(t *testing.T, path string, snap *snapshot) {
-	t.Helper()
-	if snap.Version == 0 {
-		snap.Version = currentFeedVersion
-	}
-	if snap.Owners == nil {
-		snap.Owners = map[string][]ownedRelease{}
-	}
-	if snap.Published == nil {
-		snap.Published = map[string]bool{}
-	}
-	stampFixtureItems(snap.NyaaFeed)
-	stampFixtureItems(snap.ABFeed)
-	for _, releases := range snap.Owners {
-		for i := range releases {
-			releases[i].TitlePolicy = titlePolicyVersion
-		}
-	}
-	data, err := json.Marshal(snap)
-	if err != nil {
-		t.Fatalf("marshal snapshot: %v", err)
-	}
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatalf("write snapshot: %v", err)
-	}
 }
 
 // stampFixtureItems gives every timestamp-less fixture item a stable nonzero
@@ -214,55 +151,6 @@ func TestRebuildBaselinesFreshInstall(t *testing.T) {
 	}
 	if snap := readSnapshotFile(t, path); len(snap.NyaaFeed) != 0 {
 		t.Errorf("feed after unchanged catalogue = %d items, want 0", len(snap.NyaaFeed))
-	}
-}
-
-// TestRebuildBaselinesPreJournalSchema pins the schema migration: a previous
-// snapshot without a publication log (the retired whole-catalogue window model) is
-// treated as absent - the journal baselines empty even though the old snapshot
-// carried feed items, and the old items never re-enter.
-func TestRebuildBaselinesPreJournalSchema(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "feed.json")
-	old := `{"by_hash":{},"by_key":{"nyaa:42":true},"nyaa_feed":[{"Title":"Show - S01 (1080p) [G]","GUID":"https://nyaa.si/view/42","DownloadURL":"https://nyaa.si/download/42.torrent"}],"ab_feed":[]}`
-	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
-		t.Fatalf("write old-schema snapshot: %v", err)
-	}
-	entries := []seadex.Entry{nyaaEntry(7, 42, true, "Show - S01E01 (1080p) [G].mkv")}
-	log, rec := capture.New()
-	if err := NewFeedWriter(&FeedWriterConfig{Path: path}, log, nil).Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
-		t.Fatalf("Rebuild: %v", err)
-	}
-	snap := readSnapshotFile(t, path)
-	if len(snap.NyaaFeed) != 0 {
-		t.Errorf("feed after old-schema migration = %d items, want 0 (baseline-empty)", len(snap.NyaaFeed))
-	}
-	if !snap.Published["nyaa:42"] {
-		t.Errorf("publication log missing the migrated catalogue: %v", snap.Published)
-	}
-	if !rec.Contains("indexer feed journal baselined") {
-		t.Errorf("baseline not logged; log output:\n%s", strings.Join(rec.Messages(), "\n"))
-	}
-}
-
-// TestRebuildBaselinesMalformedSnapshot pins the corruption posture: a
-// malformed previous snapshot warns and re-baselines (self-healing - the seen
-// ledger rebuilds from the current catalogue) instead of failing the rebuild
-// forever or silently seeding a bogus journal.
-func TestRebuildBaselinesMalformedSnapshot(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "feed.json")
-	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
-		t.Fatalf("write malformed snapshot: %v", err)
-	}
-	log, rec := capture.New()
-	entries := []seadex.Entry{nyaaEntry(7, 42, true, "Show - S01E01 (1080p) [G].mkv")}
-	if err := NewFeedWriter(&FeedWriterConfig{Path: path}, log, nil).Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
-		t.Fatalf("Rebuild: %v", err)
-	}
-	if snap := readSnapshotFile(t, path); len(snap.NyaaFeed) != 0 || !snap.Published["nyaa:42"] {
-		t.Errorf("malformed snapshot did not re-baseline: feed=%d seen=%v", len(snap.NyaaFeed), snap.Published)
-	}
-	if !rec.Contains("previous feed snapshot malformed; re-baselining the feed journal") {
-		t.Errorf("malformed snapshot not warned; log output:\n%s", strings.Join(rec.Messages(), "\n"))
 	}
 }
 
@@ -817,11 +705,11 @@ func TestRebuildRejectsForeignHostTrackerURLs(t *testing.T) {
 	if len(snap.Published) != 0 {
 		t.Errorf("publication log = %v, want empty (a later legitimate republish must journal as new)", snap.Published)
 	}
-	if !rec.Contains("indexer feed snapshot written") {
+	if !rec.Contains("feed saved") {
 		t.Fatalf("no snapshot log line; log output:\n%s", strings.Join(rec.Messages(), "\n"))
 	}
 	for _, key := range []string{"scope", "nyaa_feed", "ab_feed", "ab_releases_skipped", "journal_new"} {
-		if _, ok := rec.AttrValue("indexer feed snapshot written", capture.AttrName(key)); !ok {
+		if _, ok := rec.AttrValue("feed saved", capture.AttrName(key)); !ok {
 			t.Errorf("snapshot line lacks %q, which the log contract declares stable", key)
 		}
 	}
@@ -956,7 +844,7 @@ func TestRebuildIdlessABNotCountedAsPasskeySkip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
 	log, rec := capture.New()
-	if err := NewFeedWriter(&FeedWriterConfig{Path: path, ABTorznabURL: "http://prowlarr/2/api"}, log, nil).Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
+	if err := NewFeedWriter(&FeedWriterConfig{DB: storeAt(path), Memory: testMemory, ABTorznabURL: "http://prowlarr/2/api"}, log, nil).Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -1036,7 +924,7 @@ func TestRebuildJournalItemShape(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
-	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: "http://prowlarr/1/api", ABPasskey: "PASSKEY123", ABTorznabURL: "http://prowlarr/2/api"}, nil, nil)
+	w := NewFeedWriter(&FeedWriterConfig{DB: storeAt(path), Memory: testMemory, NyaaTorznabURL: "http://prowlarr/1/api", ABPasskey: "PASSKEY123", ABTorznabURL: "http://prowlarr/2/api"}, nil, nil)
 	now := time.Date(2026, time.July, 2, 9, 0, 0, 0, time.UTC)
 	w.now = func() time.Time { return now }
 	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}, FullPass); err != nil {
@@ -1152,7 +1040,7 @@ func TestRebuildCarriesUncuratedItemStoredRender(t *testing.T) {
 	// The one number an operator diagnosing "the feed lists it, the site does
 	// not" reads. The runbook calls this an expected steady state for up to
 	// feedJournalMaxAge, so a silent carry is indistinguishable from a stuck feed.
-	if got, ok := rec.AttrValue("indexer feed snapshot written", "journal_stored_decurated"); !ok || got != "1" {
+	if got, ok := rec.AttrValue("feed saved", "journal_stored_decurated"); !ok || got != "1" {
 		t.Errorf("journal_stored_decurated = %q (found=%v), want 1; log:\n%s", got, ok, strings.Join(rec.Messages(), "\n"))
 	}
 }
@@ -1272,7 +1160,7 @@ func TestRebuildCarriesABItemWhenPasskeyRemoved(t *testing.T) {
 			Files: []seadex.File{{Length: 1, Name: "Frieren - S01E01 (BD Remux 1080p) [PMR].mkv"}},
 		}},
 	}}
-	w := NewFeedWriter(&FeedWriterConfig{Path: path, ABTorznabURL: "http://prowlarr/2/api"}, nil, nil)
+	w := NewFeedWriter(&FeedWriterConfig{DB: storeAt(path), Memory: testMemory, ABTorznabURL: "http://prowlarr/2/api"}, nil, nil)
 	if err := w.Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
@@ -1297,7 +1185,7 @@ func TestRebuildCarriesNonCuratedABItemWhenPasskeyRemoved(t *testing.T) {
 	})
 	// No entries: the carried item's torrent is absent from the curation set,
 	// exercising the non-curated carry arm.
-	w := NewFeedWriter(&FeedWriterConfig{Path: path, ABTorznabURL: "http://prowlarr/2/api"}, nil, nil)
+	w := NewFeedWriter(&FeedWriterConfig{DB: storeAt(path), Memory: testMemory, ABTorznabURL: "http://prowlarr/2/api"}, nil, nil)
 	if err := w.Rebuild(t.Context(), nil, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
@@ -1378,7 +1266,7 @@ func TestRebuildDefersNewABItemUntilPasskeyArrives(t *testing.T) {
 			Files: []seadex.File{{Length: 1, Name: "Frieren - S01E01 (BD Remux 1080p) [PMR].mkv"}},
 		}},
 	}}
-	w := NewFeedWriter(&FeedWriterConfig{Path: path, ABTorznabURL: "http://prowlarr/2/api"}, log, nil)
+	w := NewFeedWriter(&FeedWriterConfig{DB: storeAt(path), Memory: testMemory, ABTorznabURL: "http://prowlarr/2/api"}, log, nil)
 	if err := w.Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
@@ -1420,7 +1308,7 @@ func TestRebuildDefersNewABItemUntilPasskeyArrives(t *testing.T) {
 func TestRebuildRebasesFutureFirstSeenCarriedItem(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "feed.json")
 	log, rec := capture.New()
-	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil)
+	w := NewFeedWriter(&FeedWriterConfig{DB: storeAt(path), Memory: testMemory, NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil)
 	t0 := time.Date(2026, time.July, 1, 12, 0, 0, 0, time.UTC)
 	w.now = func() time.Time { return t0 }
 	future := t0.Add(72 * time.Hour)
@@ -1441,39 +1329,8 @@ func TestRebuildRebasesFutureFirstSeenCarriedItem(t *testing.T) {
 	if !snap.NyaaFeed[0].FirstSeen.Equal(t0) || !snap.NyaaFeed[0].PubDate.Equal(t0) {
 		t.Errorf("rebased FirstSeen/PubDate = %v/%v, want both %v", snap.NyaaFeed[0].FirstSeen, snap.NyaaFeed[0].PubDate, t0)
 	}
-	if got, ok := rec.AttrValue("indexer feed snapshot written", "journal_clock_rebased"); !ok || got != "1" {
+	if got, ok := rec.AttrValue("feed saved", "journal_clock_rebased"); !ok || got != "1" {
 		t.Errorf("journal_clock_rebased = %q (found=%v), want 1; log:\n%s", got, ok, strings.Join(rec.Messages(), "\n"))
-	}
-}
-
-// TestRebuildDropsKeylessSeededItem pins where a journal-bookkeeping-less item is
-// refused: a post-journal snapshot (publication log present) whose feed carries an
-// item with no Key or no FirstSeen violates the shared decode gate's journal-record
-// invariant (validJournalRecord), so THAT item is dropped at decode and never
-// carried - the reason the reader cannot serve such an item forever in
-// resident-idle mode. The rest of the snapshot survives, since a per-item defect
-// must not re-baseline the journal or cost the curation set, so no malformed warning
-// fires. carryJournal's per-item guards stay as defense in depth.
-func TestRebuildDropsKeylessSeededItem(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "feed.json")
-	const seeded = `{"version":2,"owners":{},"published":{"nyaa:11":true},"nyaa_feed":[{"Title":"orphan","GUID":"https://nyaa.si/view/9"},` +
-		`{"Title":"no first seen","GUID":"https://nyaa.si/view/10","Key":"nyaa:10"},` +
-		`{"Title":"kept","GUID":"https://nyaa.si/view/11","Key":"nyaa:11","FirstSeen":"2026-07-01T00:00:00Z","PubDate":"2026-07-01T00:00:00Z"}],"ab_feed":[]}`
-	if err := os.WriteFile(path, []byte(seeded), 0o600); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
-	log, rec := capture.New()
-	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil)
-	w.now = func() time.Time { return time.Date(2026, time.July, 2, 0, 0, 0, 0, time.UTC) }
-	if err := w.Rebuild(t.Context(), nil, routedFeed, FullPass); err != nil {
-		t.Fatalf("Rebuild: %v", err)
-	}
-	snap := readSnapshotFile(t, path)
-	if len(snap.NyaaFeed) != 1 || snap.NyaaFeed[0].Key != "nyaa:11" {
-		t.Errorf("feed = %+v, want only the bookkeeping-complete nyaa:11 (a bookkeeping-less item cannot be carried: it could never be pruned or re-rendered)", snap.NyaaFeed)
-	}
-	if rec.Contains(msgSnapshotMalformed) {
-		t.Errorf("a journal item without identity or first-seen re-baselined the whole journal; log:\n%s", strings.Join(rec.Messages(), "\n"))
 	}
 }
 
@@ -1509,7 +1366,7 @@ func TestRebuildSkipsTitlelessTorrentAsUnresolvable(t *testing.T) {
 		Torrents:  []seadex.Torrent{{Tracker: "Nyaa", URL: "https://nyaa.si/view/7", IsBest: true}},
 	}}
 	log, rec := capture.New()
-	if err := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil).Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
+	if err := NewFeedWriter(&FeedWriterConfig{DB: storeAt(path), Memory: testMemory, NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil).Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -1520,7 +1377,7 @@ func TestRebuildSkipsTitlelessTorrentAsUnresolvable(t *testing.T) {
 		t.Errorf("publication log recorded nyaa:7 though nothing was published: %v; "+
 			"the log is never pruned, so the corrected upstream record could never journal as new", snap.Published)
 	}
-	if got, ok := rec.AttrValue("indexer feed snapshot written", "skipped_unresolvable"); !ok || got != "1" {
+	if got, ok := rec.AttrValue("feed saved", "skipped_unresolvable"); !ok || got != "1" {
 		t.Errorf("skipped_unresolvable = %q (found=%v), want 1; log:\n%s", got, ok, strings.Join(rec.Messages(), "\n"))
 	}
 }
@@ -1572,11 +1429,11 @@ func TestRebuildCountsEachSkippedReleaseOnce(t *testing.T) {
 			entries := []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{tc.torrent}}, {AniListID: 2, Torrents: []seadex.Torrent{tc.torrent}}}
 			log, rec := capture.New()
 			cfg := tc.cfg
-			cfg.Path = path
+			cfg.DB, cfg.Memory = storeAt(path), testMemory
 			if err := NewFeedWriter(&cfg, log, nil).Rebuild(t.Context(), entries, FeedInfo{Entry: tc.info}, FullPass); err != nil {
 				t.Fatalf("Rebuild: %v", err)
 			}
-			if got, ok := rec.AttrValue("indexer feed snapshot written", tc.attr); !ok || got != "1" {
+			if got, ok := rec.AttrValue("feed saved", tc.attr); !ok || got != "1" {
 				t.Errorf("%s = %q (found=%v), want 1; log:\n%s", tc.attr, got, ok, strings.Join(rec.Messages(), "\n"))
 			}
 		})
@@ -1611,14 +1468,14 @@ func TestRebuildCountsIdentitylessABTorrentAsUnresolvable(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "feed.json")
 			seedEmptyFeed(t, path)
 			log, rec := capture.New()
-			if err := NewFeedWriter(&FeedWriterConfig{Path: path, UpstreamConfig: tc.cfg}, log, nil).Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
+			if err := NewFeedWriter(&FeedWriterConfig{DB: storeAt(path), Memory: testMemory, UpstreamConfig: tc.cfg}, log, nil).Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 				t.Fatalf("Rebuild: %v", err)
 			}
 			if snap := readSnapshotFile(t, path); len(snap.ABFeed) != 0 {
 				t.Errorf("identity-less AB release leaked into the feed: %d items, want 0", len(snap.ABFeed))
 			}
 			want := strconv.FormatInt(tc.want, 10)
-			if got, ok := rec.AttrValue("indexer feed snapshot written", "skipped_unresolvable"); !ok || got != want {
+			if got, ok := rec.AttrValue("feed saved", "skipped_unresolvable"); !ok || got != want {
 				t.Errorf("skipped_unresolvable = %q (found=%v), want %s; log:\n%s", got, ok, want, strings.Join(rec.Messages(), "\n"))
 			}
 		})
@@ -1645,7 +1502,7 @@ func TestRebuildUnknownTrackerWithHashSilentlyIgnored(t *testing.T) {
 		}},
 	}}
 	log, rec := capture.New()
-	if err := NewFeedWriter(&FeedWriterConfig{Path: path}, log, nil).Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
+	if err := NewFeedWriter(&FeedWriterConfig{DB: storeAt(path), Memory: testMemory}, log, nil).Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -1655,7 +1512,7 @@ func TestRebuildUnknownTrackerWithHashSilentlyIgnored(t *testing.T) {
 	if snap.Published[hash] {
 		t.Errorf("tail-tracker hash folded into the publication log, want absent (a mirror's hash must not pre-mark the Nyaa listing): %v", snap.Published)
 	}
-	if got, ok := rec.AttrValue("indexer feed snapshot written", "skipped_unresolvable"); !ok || got != "0" {
+	if got, ok := rec.AttrValue("feed saved", "skipped_unresolvable"); !ok || got != "0" {
 		t.Errorf("skipped_unresolvable = %q (found=%v), want 0 (the tail is silently ignored, not an upstream fault signal)", got, ok)
 	}
 }
@@ -1683,7 +1540,7 @@ func TestRebuildWithholdsCarriedItemBecomingUnresolvable(t *testing.T) {
 		Torrents:  []seadex.Torrent{{Tracker: "Nyaa", URL: "https://nyaa.si/view/42", IsBest: true}},
 	}}
 	log, rec := capture.New()
-	if err := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil).Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
+	if err := NewFeedWriter(&FeedWriterConfig{DB: storeAt(path), Memory: testMemory, NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil).Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -1696,12 +1553,12 @@ func TestRebuildWithholdsCarriedItemBecomingUnresolvable(t *testing.T) {
 	if !snap.Published["nyaa:42"] {
 		t.Errorf("publication log lost the carried identity: %v", snap.Published)
 	}
-	if got, ok := rec.AttrValue("indexer feed snapshot written", "journal_dropped"); !ok || got != "0" {
+	if got, ok := rec.AttrValue("feed saved", "journal_dropped"); !ok || got != "0" {
 		t.Errorf("journal_dropped = %q (found=%v), want 0; log:\n%s", got, ok, strings.Join(rec.Messages(), "\n"))
 	}
 	// The carry-path twin of skipped_unresolvable, and the only signal above Debug
 	// that a systematic upstream data change withholds every carried item.
-	if got, ok := rec.AttrValue("indexer feed snapshot written", "journal_stored_unrenderable"); !ok || got != "1" {
+	if got, ok := rec.AttrValue("feed saved", "journal_stored_unrenderable"); !ok || got != "1" {
 		t.Errorf("journal_stored_unrenderable = %q (found=%v), want 1; log:\n%s", got, ok, strings.Join(rec.Messages(), "\n"))
 	}
 	if rec.Contains("ab RSS feed empty of grabbable links") {
@@ -1832,7 +1689,7 @@ func TestRebuildDropsCarriedItemWarnedByStoredHashOnly(t *testing.T) {
 	if len(snap.NyaaFeed) != 0 {
 		t.Errorf("nyaa feed = %+v, want empty (the carried item's stored hash is warned under a different key)", snap.NyaaFeed)
 	}
-	if got, ok := rec.AttrValue("indexer feed snapshot written", "journal_warned_dropped"); !ok || got != "1" {
+	if got, ok := rec.AttrValue("feed saved", "journal_warned_dropped"); !ok || got != "1" {
 		t.Errorf("snapshot log line journal_warned_dropped = %q (found=%v), want 1 (the hash-retracted carried item); log output:\n%s", got, ok, strings.Join(rec.Messages(), "\n"))
 	}
 }
@@ -1883,7 +1740,7 @@ func TestRebuildDropsCarriedItemWarnedAcrossTrackers(t *testing.T) {
 	if byKeyOf(&snap)["nyaa:42"] || byHashOf(&snap)[sharedHash] {
 		t.Errorf("curation set still marks the cross-posted listing: keys = %v, hashes = %v", byKeyOf(&snap), byHashOf(&snap))
 	}
-	if got, ok := rec.AttrValue("indexer feed snapshot written", "journal_warned_dropped"); !ok || got != "1" {
+	if got, ok := rec.AttrValue("feed saved", "journal_warned_dropped"); !ok || got != "1" {
 		t.Errorf("journal_warned_dropped = %q (found=%v), want 1; log:\n%s", got, ok, strings.Join(rec.Messages(), "\n"))
 	}
 }
@@ -1919,7 +1776,7 @@ func TestACarriedItemSeaDexStillListsIsJudgedByItsListing(t *testing.T) {
 				{AniListID: 5, Torrents: []seadex.Torrent{listed}},
 				{AniListID: 6, Torrents: []seadex.Torrent{tagged}},
 			}, deferralInfo, FullPass)
-			items := served(t, path, requesterTV)
+			items := servedItems(t, path, requesterTV)
 			if len(items) != 1 {
 				t.Fatalf("served %d items %v, want the one listed release", len(items), titlesOf(items))
 			}
@@ -1927,7 +1784,7 @@ func TestACarriedItemSeaDexStillListsIsJudgedByItsListing(t *testing.T) {
 				t.Errorf("served (GUID, InfoHash, PubDate) = (%q, %q, %v), want (%q, %q, %v)",
 					got.GUID, got.InfoHash, got.PubDate, "https://nyaa.si/view/11", tc.now, start)
 			}
-			if got, ok := rec.AttrValue("indexer feed snapshot written", "journal_warned_dropped"); !ok || got != "0" {
+			if got, ok := rec.AttrValue("feed saved", "journal_warned_dropped"); !ok || got != "0" {
 				t.Errorf("journal_warned_dropped = %q (found=%v), want 0", got, ok)
 			}
 			snap := readSnapshotFile(t, path)
@@ -2217,13 +2074,13 @@ func TestRebuildDropsStoredCarriedItemWithBadGUID(t *testing.T) {
 					},
 				})
 				log, rec := capture.New()
-				if err := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil).Rebuild(t.Context(), arm.entries, routedFeed, FullPass); err != nil {
+				if err := NewFeedWriter(&FeedWriterConfig{DB: storeAt(path), Memory: testMemory, NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil).Rebuild(t.Context(), arm.entries, routedFeed, FullPass); err != nil {
 					t.Fatalf("Rebuild: %v", err)
 				}
 				if snap := readSnapshotFile(t, path); len(snap.NyaaFeed) != 0 {
 					t.Errorf("nyaa feed = %+v, want empty (a stored carry has no fresh render to self-heal from, so a GUID that no longer proves the item's identity must drop it)", snap.NyaaFeed)
 				}
-				if got, ok := rec.AttrValue("indexer feed snapshot written", "journal_dropped"); !ok || got != "1" {
+				if got, ok := rec.AttrValue("feed saved", "journal_dropped"); !ok || got != "1" {
 					t.Errorf("journal_dropped = %q (found=%v), want 1; log:\n%s", got, ok, strings.Join(rec.Messages(), "\n"))
 				}
 			})
@@ -2351,7 +2208,7 @@ func TestRebuildCountsNewlyJournaledItems(t *testing.T) {
 	if snap := readSnapshotFile(t, path); len(snap.NyaaFeed) != 2 {
 		t.Fatalf("nyaa feed = %+v, want the two new items journaled", snap.NyaaFeed)
 	}
-	if got, ok := rec.AttrValue("indexer feed snapshot written", "journal_new"); !ok || got != "2" {
+	if got, ok := rec.AttrValue("feed saved", "journal_new"); !ok || got != "2" {
 		t.Errorf("journal_new = %q (found=%v), want 2; log:\n%s", got, ok, strings.Join(rec.Messages(), "\n"))
 	}
 }
@@ -2378,7 +2235,7 @@ func TestRebuildPrunesAndCountsAnAgedCarriedItem(t *testing.T) {
 	if snap := readSnapshotFile(t, path); len(snap.NyaaFeed) != 0 {
 		t.Errorf("nyaa feed = %+v, want the aged item pruned", snap.NyaaFeed)
 	}
-	if got, ok := rec.AttrValue("indexer feed snapshot written", "journal_pruned"); !ok || got != "1" {
+	if got, ok := rec.AttrValue("feed saved", "journal_pruned"); !ok || got != "1" {
 		t.Errorf("journal_pruned = %q (found=%v), want 1; log:\n%s", got, ok, strings.Join(rec.Messages(), "\n"))
 	}
 }
@@ -2406,7 +2263,7 @@ func TestRebuildDropsACarriedItemNamingAnotherTrackerScope(t *testing.T) {
 	if snap := readSnapshotFile(t, path); len(snap.NyaaFeed) != 0 {
 		t.Errorf("nyaa feed = %+v, want the wrong-scope item dropped", snap.NyaaFeed)
 	}
-	if got, ok := rec.AttrValue("indexer feed snapshot written", "journal_dropped"); !ok || got != "1" {
+	if got, ok := rec.AttrValue("feed saved", "journal_dropped"); !ok || got != "1" {
 		t.Errorf("journal_dropped = %q (found=%v), want 1; log:\n%s", got, ok, strings.Join(rec.Messages(), "\n"))
 	}
 }
@@ -2573,7 +2430,7 @@ func TestRebuildStoredRenderUnderNonAiredOrder(t *testing.T) {
 				if len(snap.NyaaFeed) != 0 {
 					t.Errorf("feed = %+v, want the stored item gone", snap.NyaaFeed)
 				}
-				if got, ok := rec.AttrValue("indexer feed snapshot written", "journal_dropped"); !ok || got != "1" {
+				if got, ok := rec.AttrValue("feed saved", "journal_dropped"); !ok || got != "1" {
 					t.Errorf("journal_dropped = %q (found=%v), want 1", got, ok)
 				}
 				return
@@ -2592,7 +2449,7 @@ func TestRebuildStoredRenderUnderNonAiredOrder(t *testing.T) {
 			if got.SonarrTitle != tc.wantTwin || got.SonarrGUID != wantGUID {
 				t.Errorf("twin = (%q, %q), want (%q, %q)", got.SonarrTitle, got.SonarrGUID, tc.wantTwin, wantGUID)
 			}
-			if v, ok := rec.AttrValue("indexer feed snapshot written", capture.AttrName(tc.wantCount)); !ok || v != "1" {
+			if v, ok := rec.AttrValue("feed saved", capture.AttrName(tc.wantCount)); !ok || v != "1" {
 				t.Errorf("%s = %q (found=%v), want 1", tc.wantCount, v, ok)
 			}
 			wantPolicy := titlePolicyVersion
@@ -2632,19 +2489,19 @@ func TestAHeldListedReleaseIsWithheldUntilItsOrderIsAired(t *testing.T) {
 		return journalItemForKey(t, readSnapshotFile(t, path).NyaaFeed, "nyaa:11")
 	}
 	pass(first, aired)
-	before := titlesOf(served(t, path, requesterAny))
+	before := titlesOf(servedItems(t, path, requesterAny))
 	if len(before) != 1 {
 		t.Fatalf("aired order serves %q, want the release", before)
 	}
 	held := pass(first.Add(time.Hour), nonAired)
-	if got := titlesOf(served(t, path, requesterAny)); len(got) != 0 {
+	if got := titlesOf(servedItems(t, path, requesterAny)); len(got) != 0 {
 		t.Errorf("non-aired order serves %q, want nothing", got)
 	}
 	if held.TitlePolicy != 0 || held.GUID != "https://nyaa.si/view/11" || !held.FirstSeen.Equal(first) {
 		t.Errorf("held item = %+v, want it withheld under its GUID and FirstSeen", held)
 	}
 	back := pass(first.Add(2*time.Hour), aired)
-	if got := titlesOf(served(t, path, requesterAny)); !slices.Equal(got, before) {
+	if got := titlesOf(servedItems(t, path, requesterAny)); !slices.Equal(got, before) {
 		t.Errorf("aired again serves %q, want %q", got, before)
 	}
 	if back.TitlePolicy != titlePolicyVersion || back.GUID != held.GUID || !back.FirstSeen.Equal(first) {

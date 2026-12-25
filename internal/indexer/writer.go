@@ -1,78 +1,26 @@
 package indexer
 
 import (
-	"bytes"
-	"context"
-	"encoding/json"
-	jsonv2 "encoding/json/v2"
-	"errors"
-	"fmt"
-	"io/fs"
 	"log/slog"
 	"net/http"
-	"os"
-	"path/filepath"
 	"slices"
-	"strings"
-	"syscall"
 	"time"
 
-	"github.com/cplieger/go/filesafe"
-	"github.com/cplieger/go/jsonx"
-	"github.com/cplieger/seadex-scout/internal/degradation"
+	"github.com/cplieger/bolttable/v2"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/tagfilter"
 )
 
 const (
-	// feedDirMode keeps an auto-created feed.json parent owner-only,
-	// mirroring the report-dir 0o700 rationale: the snapshot's GUIDs are
-	// private-tracker page URLs, so the directory stays unlistable by
-	// other users as defense in depth.
-	feedDirMode = 0o700
-	// feedFileMode keeps the persisted snapshot owner-only: feed.json is GUID-only - AB
-	// items carry no passkey-bearing download URL (see stripDownloadURLs) - but it
-	// stays owner-only as defense in depth for that invariant, and a legacy snapshot
-	// may still embed a passkey until the first rebuild scrubs it.
-	feedFileMode = 0o600
-	// maxFeedBytes bounds the persisted feed snapshot, enforced on write and read alike
-	// so a rebuild can never persist a snapshot the server's reload would then reject.
-	maxFeedBytes = 16 << 20
-	// maxPersistedFieldBytes caps each persisted feed item's string field (title,
-	// GUID/info/download URL, journal key).
+	// maxPersistedFieldBytes caps each text of a feed item: SeaDex's data is
+	// other people's, and the XML of a feed can make a long text far longer.
 	maxPersistedFieldBytes = maxUpstreamFieldBytes
-	// maxPersistedCategories caps one persisted item's category list. The
-	// writer unions at most the three Torznab ids the feed uses (TV, Anime,
-	// Movies); anything larger is a hand-edited snapshot.
+	// maxPersistedCategories is more categories than an item can have.
 	maxPersistedCategories = 8
-	// maxPersistedItemBytes bounds ONE persisted feed item's serialized JSON - the
-	// bound the per-array cardinality caps cannot express, because Decoder.Array bounds
-	// how many items decode while each item's interior arrays are still decoded by
-	// encoding/json.
-	maxPersistedItemBytes = 8 * 6 * maxPersistedFieldBytes
-	// maxPublicationLogBytes bounds the publication log IN AGGREGATE.
-	maxPublicationLogBytes = 8 << 20
-	// maxSnapshotFeedItems caps ONE persisted journal feed's item count at decode time,
-	// and maxSnapshotMapEntries / maxSnapshotMapEntriesTotal cap one persisted map and
-	// all of them together.
-	maxSnapshotFeedItems       = 50_000
-	maxSnapshotMapEntries      = 250_000
-	maxSnapshotMapEntriesTotal = 600_000
-	// reasonMalformed is loadPrevious's baseline reason for a structurally invalid
-	// previous snapshot (bad JSON, a missing fact, or an invalid publication log).
-	reasonMalformed = "malformed"
-	// reasonSchemaVersion is loadPrevious's baseline reason for a snapshot at a
-	// version this binary does not read. It is deliberately distinct from
-	// reasonMalformed: the file was not corrupt, and an operator reading the
-	// line needs to see a version skew rather than a fault.
-	reasonSchemaVersion = "schema-version"
-	// msgSnapshotMalformed is the one operator-facing malformed-rebaseline
-	// message loadPrevious's three Warn sites share (tests pin the exact text).
-	msgSnapshotMalformed = "previous feed snapshot malformed; re-baselining the feed journal"
 )
 
-// validPersistedItem reports whether one feed item respects the persisted-item
-// limits a render admits and a load checks: each scalar string field at most
+// validPersistedItem reports whether one feed item respects the limits of what
+// a feed takes from outside: each scalar string field at most
 // maxPersistedFieldBytes, at most maxPersistedCategories categories, each
 // positive, and no negative Size, Seeders, Leechers or TvdbID.
 func validPersistedItem(it *journalItem) bool {
@@ -95,608 +43,51 @@ func validPersistedItem(it *journalItem) bool {
 	return true
 }
 
-// pruneJournalFeed drops every item one persisted journal feed carries that
-// the shared decode gate refuses, returning the kept items and how many were
-// dropped (the count the reader WARNs per tracker feed, see snapshotScrub).
-func pruneJournalFeed(feed []journalItem) (kept []journalItem, dropped int) {
-	kept = feed[:0]
-	for i := range feed {
-		if !validPersistedItem(&feed[i]) || !validJournalRecord(&feed[i]) {
-			dropped++
-			continue
-		}
-		kept = append(kept, feed[i])
-	}
-	return kept, dropped
-}
-
-// validJournalRecord reports whether one item carries the two journal identity
-// fields the schema guarantees: a stable Key (the identity the
-// carry gates and the download-URL rebuilds match on) and a nonzero FirstSeen
-// (the age the bounded journal window prunes against).
-func validJournalRecord(it *journalItem) bool {
-	return it.Key != "" && !it.FirstSeen.IsZero()
-}
-
-// unmarshalSnapshot decodes persisted snapshot bytes with json.Unmarshal semantics but
-// BOUNDED CARDINALITY.
-func unmarshalSnapshot(data []byte) (snapshot, error) {
-	var snap snapshot
-	var mapEntries int
-	claimed := make(map[snapshotMember]struct{}, len(allSnapshotMembers))
-	// One array budget covers both feeds and every owned release (decodeSnapshotOwners
-	// decodes through d.Array too); owner keys charge the map-entry budget instead.
-	d := jsonx.NewDecoder(bytes.NewReader(data), 2*maxSnapshotFeedItems)
-	err := d.Object(func(key string) error {
-		member := snapshotField(key)
-		if member == "" {
-			// Unknown field: consumed, never materialized into a decoded
-			// value, and depth-bounded by the scanner.
-			var raw json.RawMessage
-			return d.Decode(&raw)
-		}
-		if err := claimSnapshotField(claimed, member); err != nil {
-			return err
-		}
-		switch member {
-		case memberVersion:
-			return d.Decode(&snap.Version)
-		case memberOwners:
-			owners, err := decodeSnapshotOwners(d, snap.Owners, &mapEntries)
-			snap.Owners = owners
-			return err
-		case memberPublished:
-			set, err := decodeSnapshotMap(d, snap.Published, &mapEntries, string(memberPublished))
-			snap.Published = set
-			return err
-		case memberAnswers:
-			answers, err := decodeSnapshotMap(d, snap.Answers, &mapEntries, string(memberAnswers))
-			snap.Answers = answers
-			return err
-		case memberNyaaFeed:
-			return decodeSnapshotFeed(d, &snap.NyaaFeed, string(memberNyaaFeed))
-		case memberABFeed:
-			return decodeSnapshotFeed(d, &snap.ABFeed, string(memberABFeed))
-		}
-		return nil
-	})
-	if err != nil {
-		return snapshot{}, err
-	}
-	if err := d.End(); err != nil {
-		return snapshot{}, err
-	}
-	return snap, nil
-}
-
-// snapshotField maps one decoded top-level key to its canonical persisted
-// MEMBER, or "" for a key the schema does not know. Matching is
-// case-insensitive because json.Unmarshal matches struct FIELDS
-// case-insensitively too, so "Owners" and "owners" address the same member and
-// are equally a repeat of it. The vocabulary is allSnapshotMembers, so the
-// decoder and the persisted members cannot drift.
-func snapshotField(key string) snapshotMember {
-	for _, member := range allSnapshotMembers {
-		if strings.EqualFold(key, string(member)) {
-			return member
-		}
-	}
-	return ""
-}
-
-// claimSnapshotField records one top-level member as decoded, refusing a
-// second occurrence (see unmarshalSnapshot for why the top level fails closed
-// while nested duplicates keep Unmarshal's resolution). The set holds at most
-// the members of allSnapshotMembers, so it is bounded whatever the document
-// does; an unknown key is never recorded, which is what keeps a key-dense
-// document from growing it. The message names only our own member literal -
-// never the decoded key, which is attacker-shaped text at this boundary.
-func claimSnapshotField(claimed map[snapshotMember]struct{}, member snapshotMember) error {
-	if _, dup := claimed[member]; dup {
-		return fmt.Errorf("snapshot: repeated top-level %q field", member)
-	}
-	claimed[member] = struct{}{}
-	return nil
-}
-
-// decodeSnapshotOwners decodes the per-entry curation ownership fact under the
-// shared entry budget. BOTH dimensions are charged - owner keys and every release
-// inside them - because a million owners with one release each and one owner with
-// a million releases cost the same heap. ONE counter across both is also why this
-// walks the object with jsonx's token primitives rather than d.Map, whose
-// per-container cap plus d.Array's bounds each dimension independently and their
-// product not at all. A JSON null KEEPS the caller's map; decodeSnapshotMap
-// carries why that is safe at both sites.
-func decodeSnapshotOwners(d *jsonx.Decoder, dst map[string][]ownedRelease, entries *int) (map[string][]ownedRelease, error) {
-	const what = string(memberOwners)
-	open, err := d.Open('{')
-	if err != nil || !open {
-		return dst, err
-	}
-	if dst == nil {
-		dst = make(map[string][]ownedRelease)
-	}
-	perMap := 0
-	for d.More() {
-		// The charge lands before the KEY is read, the ordering
-		// jsonx.(*Decoder).Map states for the same walk: the key is itself an
-		// unbounded allocation from the wire.
-		if chargeErr := chargeSnapshotEntry(what, &perMap, entries); chargeErr != nil {
-			return dst, chargeErr
-		}
-		key, keyErr := d.Key()
-		if keyErr != nil {
-			return dst, keyErr
-		}
-		releases, arrErr := d.Array([]ownedRelease(nil), maxSnapshotMapEntries, what, func(r *ownedRelease) error {
-			return decodeOwnedRelease(d, r, &perMap, entries)
-		})
-		if arrErr != nil {
-			return dst, arrErr
-		}
-		dst[key] = releases
-	}
-	return dst, d.Close()
-}
-
-func decodeOwnedRelease(d *jsonx.Decoder, r *ownedRelease, perMap, entries *int) error {
-	if err := chargeSnapshotEntry(string(memberOwners), perMap, entries); err != nil {
-		return err
-	}
-	if err := d.Decode(r); err != nil {
-		return err
-	}
-	r.dropUnservableTwin()
-	r.dropUnapprovedTitles()
-	if len(r.Title) > maxPersistedFieldBytes {
-		r.Title = ""
-	}
-	if len(r.SonarrTitle) > maxPersistedFieldBytes {
-		// No pass writes one, so it is not a decision: the twin is undecided.
-		r.SonarrTitle, r.TwinUndecided = "", true
-		r.clearTwinSet()
-	}
-	return nil
-}
-
-// decodeSnapshotFeed decodes one persisted journal feed under its per-array
-// cardinality cap, so an over-long feed errors before its elements are
-// allocated. Each item still decodes through encoding/json for
-// stdlib-identical field handling; per-item validity (validPersistedItem,
-// validJournalRecord) is decodeSnapshot's separate prune.
-func decodeSnapshotFeed(d *jsonx.Decoder, dst *[]journalItem, what string) error {
-	feed, err := d.Array(*dst, maxSnapshotFeedItems, what, func(it *journalItem) error {
-		// The per-array cap bounds how many ITEMS decode, not what ONE item
-		// allocates: an item's own Categories array is decoded by
-		// encoding/json, so a single item can amplify the byte cap into a
-		// hundreds-of-MB int slice before validPersistedItem's
-		// maxPersistedCategories check can reject it. Capture the element as
-		// raw bytes first (bounded by maxFeedBytes) and refuse an item larger
-		// than any the writer can produce before unmarshalling it.
-		var raw json.RawMessage
-		if err := d.Decode(&raw); err != nil {
-			return err
-		}
-		if len(raw) > maxPersistedItemBytes {
-			return fmt.Errorf("%s: item exceeds %d bytes (max %d)", what, len(raw), maxPersistedItemBytes)
-		}
-		return json.Unmarshal(raw, it)
-	})
-	if err != nil {
-		return err
-	}
-	*dst = feed
-	return nil
-}
-
-// decodeSnapshotMap decodes one persisted map field entry by entry under the
-// shared entry budget - bounding cardinality, which json.Unmarshal cannot - and
-// RETURNS the map for the caller to store back. A JSON null KEEPS the caller's
-// map, the OPPOSITE of Unmarshal and of jsonx.Map; that is unobservable only
-// because claimSnapshotField refuses a repeated top-level member, so the prior is
-// always nil - re-check before lifting this shape where it can be non-nil. An
-// empty object allocates: a nil map is the structural sentinel both consumers
-// read. Per-value LENGTH stays loadPrevious's ingress prune (validAnswers).
-func decodeSnapshotMap[V bool | trackerAnswer](d *jsonx.Decoder, dst map[string]V, entries *int, what string) (map[string]V, error) {
-	open, err := d.Open('{')
-	if err != nil || !open {
-		return dst, err
-	}
-	if dst == nil {
-		dst = make(map[string]V)
-	}
-	perMap := 0
-	for d.More() {
-		// Charge before the key is read, as decodeSnapshotOwners does and for
-		// the same reason.
-		if err := chargeSnapshotEntry(what, &perMap, entries); err != nil {
-			return dst, err
-		}
-		key, err := d.Key()
-		if err != nil {
-			return dst, err
-		}
-		var value V
-		if err := d.Decode(&value); err != nil {
-			return dst, err
-		}
-		dst[key] = value
-	}
-	return dst, d.Close()
-}
-
-// chargeSnapshotEntry charges one decoded map entry against its map's own cap
-// and the snapshot-wide aggregate, so neither one oversized map nor many
-// moderate ones can outgrow the decode budget. The message names the map but
-// never a key or value: both are attacker-shaped text at this boundary.
-func chargeSnapshotEntry(what string, perMap, entries *int) error {
-	*perMap++
-	if *perMap > maxSnapshotMapEntries {
-		return fmt.Errorf("%s: too many entries (max %d)", what, maxSnapshotMapEntries)
-	}
-	*entries++
-	if *entries > maxSnapshotMapEntriesTotal {
-		return fmt.Errorf("%s: snapshot map entry budget exceeded (max %d)", what, maxSnapshotMapEntriesTotal)
-	}
-	return nil
-}
-
-// publicationLogEntriesWithinDecodeCap reports whether a publication log of
-// entries entries clears the per-map cardinality bound the DECODE side applies
-// through chargeSnapshotEntry, and is the half of persist's pre-flight that
-// mirrors it. It lives beside chargeSnapshotEntry because the two must move
-// together: the decode accepts a map of exactly maxSnapshotMapEntries and
-// refuses the entry after it, so a writer refusing AT the cap would freeze the
-// feed one entry before its own reader would - and tell the operator to
-// re-baseline a snapshot that would have loaded.
-func publicationLogEntriesWithinDecodeCap(entries int) bool {
-	return entries <= maxSnapshotMapEntries
-}
-
-// decodeSnapshot unmarshals persisted snapshot bytes and applies the gate BOTH
-// consumers share (the server's readSnapshot and the writer's loadPrevious): valid
-// JSON, a PRESENT and SUPPORTED schema version, and the two required facts - the
-// curation ownership map and the publication log (the writer always persists both, even
-// empty, so nil identifies a structurally invalid snapshot without rejecting a valid
-// empty feed).
-func decodeSnapshot(data []byte) (snap snapshot, scrub snapshotScrub, reason string, err error) {
-	snap, err = unmarshalSnapshot(data)
-	if err != nil {
-		return snapshot{}, snapshotScrub{}, "", err
-	}
-	if snap.Version == 0 {
-		// A document that does not IDENTIFY itself is corruption, not a version skew,
-		// and the two must not be conflated: `null`, `{}`, a truncated write and a
-		// retired pre-version file all land here.
-		return snapshot{}, snapshotScrub{}, "missing schema version", nil
-	}
-	if snap.Version != currentFeedVersion {
-		// A document that DOES identify itself is trusted about that much, so a foreign
-		// version RE-BASELINES rather than being refused.
-		return snapshot{Version: snap.Version}, snapshotScrub{}, "", nil
-	}
-	if snap.Owners == nil || snap.Published == nil {
-		return snapshot{}, snapshotScrub{}, "missing required curation ownership or publication log", nil
-	}
-	var nyaaDropped, abDropped int
-	snap.NyaaFeed, nyaaDropped = pruneJournalFeed(snap.NyaaFeed)
-	snap.ABFeed, abDropped = pruneJournalFeed(snap.ABFeed)
-	normalizeSnapshotItems(snap.NyaaFeed)
-	normalizeSnapshotItems(snap.ABFeed)
-	normalizeSnapshotPubDates(snap.NyaaFeed)
-	normalizeSnapshotPubDates(snap.ABFeed)
-	scrub = snapshotScrub{
-		blankedInfoURLs: map[string]int{
-			upstreamNyaa: sanitizeSnapshotInfoURLs(snap.NyaaFeed),
-			upstreamAB:   sanitizeSnapshotInfoURLs(snap.ABFeed),
-		},
-		droppedItems: map[string]int{
-			upstreamNyaa: nyaaDropped,
-			upstreamAB:   abDropped,
-		},
-	}
-	return snap, scrub, "", nil
-}
-
-// snapshotScrub carries decodeSnapshot's at-rest corrections keyed by TRACKER SCOPE
-// rather than summed.
-type snapshotScrub struct {
-	blankedInfoURLs map[string]int
-	droppedItems    map[string]int
-}
-
-// normalizeSnapshotPubDates restores the journal's PubDate-mirrors-FirstSeen
-// invariant (see journalItem) on every accepted item, for BOTH consumers: the
-// reader renders PubDate straight into the served <pubDate>, and the writer's
-// non-curated carry arm keeps a stored item verbatim, so a persisted PubDate
-// that diverged from FirstSeen (a hand-edited or legacy snapshot) would
-// otherwise be advertised to the arrs for the item's whole journal window - a
-// far-future value can hold a release behind a delay profile indefinitely and
-// mis-sorts a newest-first view.
-func normalizeSnapshotPubDates(feed []journalItem) {
-	for i := range feed {
-		feed[i].PubDate = feed[i].FirstSeen
-	}
-}
-
-// snapshot is the materialized feed a cycle produces and the server serves:
-// ONE store holding TWO FACTS (per-entry curation ownership and the
-// append-only publication log) plus the two materialized RSS journals and the
-// trackers' answers. The search index is a PROJECTION of the ownership
-// fact, derived in memory on load rather than persisted (see members.go for
-// the whole contract and the per-member rule table).
-type snapshot struct {
-	// Owners is FACT 1, the PRESENT: per-entry curation ownership, an AniList id
-	// (ownerKey) mapped to the set of releases that entry contributes.
-	Owners map[string][]ownedRelease `json:"owners"`
-	// Published is FACT 2, the PAST: the append-only publication log, recorded at the
-	// moment an item ENTERS a feed and never on refusal.
-	Published map[string]bool `json:"published"`
-	// Answers is what the trackers said per journal key (memberAnswers).
-	Answers  map[string]trackerAnswer `json:"tracker_answers,omitempty"`
-	NyaaFeed []journalItem            `json:"nyaa_feed"`
-	ABFeed   []journalItem            `json:"ab_feed"`
-	// Version is the schema envelope (currentFeedVersion). Any other value re-baselines
-	// rather than being refused - see currentFeedVersion for why the key exists at all
-	// and why re-baseline is the right answer.
-	Version int `json:"version"`
-}
-
-// supportedVersion reports whether a decoded snapshot is one this binary may
-// read. It is the ONE home of that test, so the writer's baseline decision and
-// the reader's serve-empty decision cannot disagree about which files are
-// readable.
-func (s *snapshot) supportedVersion() bool { return s.Version == currentFeedVersion }
-
-// FeedWriterConfig configures NewFeedWriter. Path is where the snapshot is persisted
-// (config.DefaultIndexerFeedPath in production).
+// FeedWriterConfig configures NewFeedWriter.
 type FeedWriterConfig struct {
-	Path string
-	// Server is the Torznab feed server running in THIS process, when there is one (the
-	// daemon runs the compare loop and the feed together).
+	DB     *bolttable.DB
+	Memory *Memory
+	// Server serves what the writer saves; nil for none.
 	Server *Indexer
-	// TagFilter is the operator's filters.exclude_tags policy, asked about the
-	// feed surface. Its zero value - the default - excludes nothing, so a
-	// torrent SeaDex tags Broken is curated, journaled and served like any
-	// other.
+	// TagFilter is the tags of SeaDex whose releases stay out of the feed.
 	TagFilter tagfilter.Filter
 	UpstreamConfig
 }
 
-// FeedWriter builds the feed snapshot from a SeaDex fetch, persists it
-// atomically, and hands it to the in-process feed server when one runs here. It
-// holds no SeaDex/animap clients of its own - the compare cycle owns the shared
-// fetch and hands the results to Rebuild - and no Prowlarr clients either:
-// asking the trackers is its own component (asker, see ask.go).
+// FeedWriter works the feed out anew from a whole reading of SeaDex.
 type FeedWriter struct {
-	log   *slog.Logger
-	now   func() time.Time
-	asker asker
-	// cache is the in-process feed server's snapshot cache, or nil when no server runs
-	// in this process (the `poll` subcommand).
-	cache *snapshotCache
-	tags  tagfilter.Filter
+	log    *slog.Logger
+	now    func() time.Time
+	db     *bolttable.DB
+	memory *Memory
+	asker  asker
+	cache  *served
+	tags   tagfilter.Filter
 	// memo is the ownership's checks of the last pass (ownershipMemo).
 	memo ownershipMemo
-	// enablement is the operator's per-tracker input, held whole rather than flattened
-	// into derived booleans, mirroring Indexer.enablement: enabled(scope) is the
-	// package's one home for the scope-to-config dispatch (see
-	// UpstreamConfig.torznabURL), so the writer evaluates the same expression the
-	// server's gates do and a third tracker stays one case.
+	// enablement is which trackers are in use, and AnimeBytes' passkey.
 	enablement UpstreamConfig
-	path       string
 	// reads is the read budget of each of a pass's two title units, its
 	// ownership and its journal (passReadBudget).
 	reads readBudget
 }
 
 // NewFeedWriter returns a FeedWriter for cfg. client is the HTTP client
-// Prowlarr is asked with (nil asks nothing) and log may be nil (falls back to slog.Default).
+// Prowlarr is asked with (nil asks nothing) and log may be nil (falls back to
+// slog.Default).
 func NewFeedWriter(cfg *FeedWriterConfig, log *slog.Logger, client *http.Client) *FeedWriter {
 	if log == nil {
 		log = slog.Default()
 	}
 	w := &FeedWriter{
-		log:        log,
-		now:        time.Now,
-		tags:       cfg.TagFilter,
-		path:       cfg.Path,
-		enablement: cfg.enablementOnly(),
-		reads:      passReadBudget,
+		log: log, now: time.Now, db: cfg.DB, memory: cfg.Memory, tags: cfg.TagFilter,
+		enablement: cfg.enablementOnly(), reads: passReadBudget,
+		asker: asker{log: log, upstreams: wireUpstreams(client, log, cfg.UpstreamConfig)},
 	}
 	if cfg.Server != nil {
 		w.cache = cfg.Server.cache
 	}
-	w.asker = asker{log: log, upstreams: wireUpstreams(client, log, cfg.UpstreamConfig)}
 	return w
-}
-
-// Rebuild refreshes the persisted feed from the WHOLE SeaDex catalogue
-// (categorized and titled via info, the metadata the cycle builds over its
-// persisted state; the zero FeedInfo is valid and falls back to file-name
-// synthesis). kind says which loop iteration runs it; see run.
-func (w *FeedWriter) Rebuild(ctx context.Context, entries []seadex.Entry, info FeedInfo, kind Pass) error {
-	return w.run(ctx, entries, info, kind)
-}
-
-// persist atomically writes the snapshot and hands it to the in-process feed server.
-// The snapshot streams into the temp file in encoding/json's format (the encoder
-// flushes between values, so it never sits whole in memory), under the reader's size
-// bound: a snapshot the reload would reject must not replace the last-good file, or
-// the next restart starts with an empty feed.
-func (w *FeedWriter) persist(ctx context.Context, snap *snapshot) error {
-	stripDownloadURLs(snap.ABFeed)
-	stripDownloadURLs(snap.NyaaFeed)
-	pf, err := filesafe.NewPendingFile(ctx, w.path,
-		filesafe.WithLogger(w.log),
-		filesafe.WithMkdirMode(feedDirMode), filesafe.WithMode(feedFileMode),
-		filesafe.WithMaxBytes(maxFeedBytes))
-	if err != nil {
-		return fmt.Errorf("indexer: write feed snapshot %s: %w", w.path, err)
-	}
-	// Cleanup is a no-op after Commit, so deferring it covers every error path.
-	defer func() {
-		if clErr := pf.Cleanup(); clErr != nil {
-			w.log.Warn("could not remove pending feed snapshot temp file", "path", pf.Name(), "error", clErr)
-		}
-	}()
-	encErr := jsonv2.MarshalWrite(pf, snap, json.DefaultOptionsV1())
-	staged := pf.BytesWritten()
-	var tooLarge *filesafe.FileTooLargeError
-	if errors.As(encErr, &tooLarge) {
-		staged = tooLarge.Size
-	}
-	// Crossing maxFeedBytes refuses every subsequent persist and freezes the served
-	// RSS journal with no self-heal, so warn while there is still headroom to act,
-	// and on every refusal.
-	if degradation.ApproachingLimit(staged, maxFeedBytes) {
-		w.log.Warn("indexer feed snapshot approaching the size limit; a rebuild that exceeds it is refused and the served feed freezes",
-			"path", w.path, "bytes", staged, "limit", maxFeedBytes)
-	}
-	switch {
-	case tooLarge != nil:
-		return fmt.Errorf("indexer: feed snapshot exceeds max %d bytes; keeping previous feed: %w", maxFeedBytes, encErr)
-	case encErr != nil:
-		return fmt.Errorf("indexer: encode feed snapshot: %w", encErr)
-	}
-	if _, err := pf.Commit(ctx); err != nil {
-		return fmt.Errorf("indexer: write feed snapshot %s: %w", w.path, err)
-	}
-	w.publishSnapshot(snap)
-	return nil
-}
-
-// publishSnapshot hands the completed pass's snapshot to the feed server running
-// in this process, so serving it never waits on - or depends on - a file read.
-func (w *FeedWriter) publishSnapshot(snap *snapshot) {
-	if w.cache == nil {
-		return
-	}
-	info, err := os.Stat(w.path)
-	if err != nil {
-		// Field-name-only at Debug: nothing is broken (the write succeeded and
-		// the snapshot is still published), and the only consequence is one
-		// redundant read on the server's next tick.
-		w.log.Debug("indexer feed snapshot stat after write failed; the server will re-read the file once",
-			"path", w.path, "error", err)
-		info = nil
-	}
-	w.cache.publish(snap, info)
-}
-
-// stripDownloadURLs blanks every feed item's download URL before persistence: BOTH
-// feeds are GUID-only at rest.
-func stripDownloadURLs(feed []journalItem) {
-	for i := range feed {
-		feed[i].DownloadURL = ""
-	}
-}
-
-// feedState is the loaded feed, VALIDATED - and it is the ONLY view of it.
-type feedState struct {
-	reason    string
-	published map[string]bool
-	answers   map[string]trackerAnswer
-	nyaaFeed  []journalItem
-	abFeed    []journalItem
-	baseline  bool
-}
-
-// loadPrevious reads the persisted feed ONCE and returns the one validated view of it.
-func (w *FeedWriter) loadPrevious(ctx context.Context) (feedState, error) {
-	data, err := w.readPrevious(ctx)
-	if err != nil {
-		return w.classifyPreviousReadError(err)
-	}
-	snap, _, structReason, decodeErr := decodeSnapshot(data)
-	if decodeErr != nil {
-		// Bounded like the reader's sibling gate (reload.go): a decoder error
-		// can embed the offending document text, and feed.json is a
-		// tamperable boundary.
-		w.log.Warn(msgSnapshotMalformed, "path", w.path, "error", logParam(decodeErr.Error()))
-		return feedState{baseline: true, reason: reasonMalformed}, nil
-	}
-	if structReason != "" {
-		// The offending value itself is never logged: it can be
-		// attacker-shaped multi-megabyte text.
-		w.log.Warn(msgSnapshotMalformed, "path", w.path, "reason", structReason)
-		return feedState{baseline: true, reason: reasonMalformed}, nil
-	}
-	if !snap.supportedVersion() {
-		w.log.Info("previous feed snapshot has an unsupported schema version; re-baselining the feed",
-			"path", w.path, "version", snap.Version, "supported", currentFeedVersion)
-		return feedState{baseline: true, reason: reasonSchemaVersion}, nil
-	}
-	if !publicationLogWithinLimits(snap.Published) {
-		// The log is carried forward verbatim and never pruned: an over-limit key would
-		// persist, and a false member (never written) can let a published release pass as new.
-		w.log.Warn(msgSnapshotMalformed,
-			"path", w.path, "reason", "publication log is invalid or exceeds its size cap")
-		return feedState{baseline: true, reason: reasonMalformed}, nil
-	}
-	return feedState{
-		published: snap.Published,
-		nyaaFeed:  snap.NyaaFeed,
-		abFeed:    snap.ABFeed,
-		answers:   validAnswers(snap.Answers),
-	}, nil
-}
-
-// publicationLogWithinLimits reports whether every publication-log entry respects the
-// producer contract: a bounded identity key mapped to true membership, and the log as a
-// WHOLE within maxPublicationLogBytes.
-func publicationLogWithinLimits(published map[string]bool) bool {
-	total := 0
-	for k, wasPublished := range published {
-		if len(k) > maxPersistedFieldBytes || !wasPublished {
-			return false
-		}
-		// Charge each entry as its escaped key plus `:true,` (the last one's comma too):
-		// encoding/json escapes quotes, backslashes, control bytes and the HTML set ('<' becomes \u003c).
-		encodedKey, _ := json.Marshal(k)
-		total += len(encodedKey) + len(`:true,`)
-		if total > maxPublicationLogBytes {
-			return false
-		}
-	}
-	return true
-}
-
-// readPrevious reads the persisted snapshot CONFINED to its own directory, the
-// same shape the mapping loader's overrides read uses.
-func (w *FeedWriter) readPrevious(ctx context.Context) ([]byte, error) {
-	dir := filepath.Dir(w.path)
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		// A non-directory parent returns ENOTDIR, which classifyPreviousReadError reads
-		// as a fresh install, so the deployment error surfaces at the write.
-		if fi, statErr := os.Stat(dir); statErr == nil && !fi.IsDir() {
-			return nil, fmt.Errorf("%w: feed snapshot parent %s", syscall.ENOTDIR, dir)
-		}
-		return nil, err
-	}
-	defer func() {
-		if clErr := root.Close(); clErr != nil {
-			w.log.Warn("indexer: could not close feed snapshot directory handle",
-				"dir", dir, "error", clErr)
-		}
-	}()
-	return filesafe.ReadBoundedInRoot(ctx, root, filepath.Base(w.path), maxFeedBytes)
-}
-
-// classifyPreviousReadError is loadPrevious's transient-versus-baseline decision for a
-// snapshot read failure.
-func (w *FeedWriter) classifyPreviousReadError(err error) (feedState, error) {
-	switch {
-	case errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR):
-		return feedState{baseline: true, reason: "fresh-install"}, nil
-	case errors.Is(err, filesafe.ErrFileTooLarge):
-		w.log.Warn("previous feed snapshot exceeds size cap; re-baselining the feed journal",
-			"path", w.path, "max_bytes", int64(maxFeedBytes), "error", err)
-		return feedState{baseline: true, reason: "oversized"}, nil
-	default:
-		return feedState{}, fmt.Errorf("indexer: read previous feed snapshot %s: %w", w.path, err)
-	}
 }
 
 // warnedSet is the exclusion set splitCurationWarned builds and the carry side consumes

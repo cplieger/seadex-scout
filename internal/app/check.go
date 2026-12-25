@@ -18,6 +18,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/audit"
 	"github.com/cplieger/seadex-scout/internal/degradation"
+	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/match"
@@ -31,6 +32,7 @@ const (
 	// checkLimit ends a full check that hangs. A first one over a large
 	// library takes some minutes, most of them waiting for AniList.
 	checkLimit = 2 * time.Hour
+	copyLimit  = time.Hour
 	checkRetry = 15 * time.Minute
 )
 
@@ -111,15 +113,15 @@ func (a *App) fullCheck(ctx context.Context, run *job.Run) error {
 	run.Phase("id_map")
 	index := a.readIDMap(ctx, &w, last[sourceIDMap])
 	run.Phase("seadex")
-	if err := a.readSeaDex(ctx, &w, last[sourceSeaDex]); err != nil {
-		return err
+	if gone := a.readSeaDex(ctx, &w, last[sourceSeaDex]); gone != nil {
+		return gone
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	if known := w.enough(servers); known != nil {
 		// What was read is kept: the next try may miss another source.
-		return cmp.Or(a.keep(ctx, run, &p, &w, nil), known)
+		return cmp.Or(a.keep(ctx, run, &p, &w, nil, nil), known)
 	}
 
 	run.Phase("compare")
@@ -132,24 +134,25 @@ func (a *App) fullCheck(ctx context.Context, run *job.Run) error {
 		return ctx.Err() // an unfinished comparison would call titles missing
 	}
 
-	if err := a.keep(ctx, run, &p, &w, rows); err != nil {
+	run.Phase("feed")
+	feed, err := a.feed.renew(ctx, p.tag, w.entries, feedInfo(index, &snap, w.ownOrder(), w.names))
+	if err != nil {
+		return err
+	}
+	if err := a.keep(ctx, run, &p, &w, rows, feed); err != nil {
 		return err
 	}
 	a.log.Info("full check done", "titles", len(rows), "seadex_entries", len(w.entries), "library_items", len(snap.Items), "names_unknown", unknown)
-	if w.fresh {
-		if err := a.feed.rebuild(ctx, w.entries, feedInfo(index, &snap, w.ownOrder(), w.names)); err != nil {
-			a.log.Error("the feed was not renewed", "error", err)
-		}
-	}
 	if len(freshness(w.readings).Missing) > 0 {
 		return job.Miss(missPart, nil)
 	}
 	return nil
 }
 
-// keep saves what a check found, unless the settings it went by were changed
-// meanwhile: then its result would be about servers or rules that are gone.
-func (a *App) keep(ctx context.Context, run *job.Run, p *policy, w *world, rows map[string]Title) error {
+// keep saves what a check found, the library list and the feed in one, unless
+// the settings it went by were changed meanwhile: then its result would be
+// about servers or rules that are gone.
+func (a *App) keep(ctx context.Context, run *job.Run, p *policy, w *world, rows map[string]Title, feed *indexer.Renewal) error {
 	ctx, err := run.Saving(ctx)
 	if err != nil {
 		return err
@@ -162,7 +165,10 @@ func (a *App) keep(ctx context.Context, run *job.Run, p *policy, w *world, rows 
 		if now.tag != p.tag {
 			return job.Miss(missSettings, nil)
 		}
-		return w.save(tx, rows)
+		if err := w.save(tx, rows); err != nil || feed == nil {
+			return err
+		}
+		return feed.Save(tx)
 	})
 }
 
@@ -185,7 +191,7 @@ func (a *App) compare(ctx context.Context, w *world, snap *library.Snapshot, ind
 		rows[t.ID] = t
 	}
 	at := time.Now().UTC()
-	w.readings[comparison] = Reading{At: at, Count: len(rows)}
+	w.readings[comparison] = Reading{At: at, Count: len(rows), Settings: p.tag}
 	if len(result.IncompleteIDs) > 0 {
 		w.readings[sourceAniList] = Reading{At: at, Missed: missedPart}
 	}

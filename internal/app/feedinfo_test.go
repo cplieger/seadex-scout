@@ -1,9 +1,6 @@
 package app
 
 import (
-	"encoding/json"
-	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -776,8 +773,19 @@ func TestStoredFilmWhoseTypingIsGoneKeepsItsTitleUnderNonAiredOrder(t *testing.T
 		alID = 21519
 		url  = "https://nyaa.si/view/2133634"
 	)
-	path := filepath.Join(t.TempDir(), "feed.json")
-	writer := indexer.NewFeedWriter(&indexer.FeedWriterConfig{Path: path, NyaaTorznabURL: "http://prowlarr/1/api"}, nil, nil)
+	h := newHouse(t)
+	writer := h.feed.writer
+	renew := func(entries []seadex.Entry, info indexer.FeedInfo) []servedItem {
+		t.Helper()
+		r, err := writer.Renew(t.Context(), entries, info, indexer.FullPass)
+		if err == nil {
+			err = h.db.Update(t.Context(), r.Save)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h.nyaa(t)
+	}
 	geass := library.Item{Arr: library.ArrSonarr, ArrID: 1, TvdbID: 79525, Title: "Code Geass", Year: 2006}
 
 	rendered := []seadex.Entry{{AniListID: alID, Torrents: []seadex.Torrent{{
@@ -791,14 +799,10 @@ func TestStoredFilmWhoseTypingIsGoneKeepsItsTitleUnderNonAiredOrder(t *testing.T
 	}})
 	aired := &library.Snapshot{Items: []library.Item{geass}}
 	// A fresh install baselines what SeaDex lists, so the release journals on the pass after.
-	if err := writer.Rebuild(t.Context(), nil, feedInfo(mapped, aired, nil, match.Memo{}), indexer.FullPass); err != nil {
-		t.Fatalf("baseline Rebuild: %v", err)
-	}
-	if err := writer.Rebuild(t.Context(), rendered, feedInfo(mapped, aired, nil, match.Memo{}), indexer.FullPass); err != nil {
-		t.Fatalf("first Rebuild: %v", err)
-	}
-	before := readNyaaFeed(t, path)
-	if len(before) != 1 || before[0].SonarrTitle == "" {
+	listed := seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{{Tracker: "Nyaa", URL: "https://nyaa.si/view/1", Files: []seadex.File{{Length: 7, Name: "Show - 01 [G].mkv"}}}}}
+	renew([]seadex.Entry{listed}, feedInfo(mapped, aired, nil, match.Memo{}))
+	before := renew(append(rendered, listed), feedInfo(mapped, aired, nil, match.Memo{}))
+	if len(before) != 2 || before[0].GUID != url || before[1].GUID != url+"#sonarr" {
 		t.Fatalf("first pass feed = %+v, want one film item with its twin (the fixture's premise)", before)
 	}
 
@@ -807,33 +811,8 @@ func TestStoredFilmWhoseTypingIsGoneKeepsItsTitleUnderNonAiredOrder(t *testing.T
 	ordered := geass
 	ordered.Order = &library.Order{Type: "alternate", Name: "Disney+ Order"}
 	nonAired := &library.Snapshot{Items: []library.Item{ordered}}
-	if err := writer.Rebuild(t.Context(), nil, feedInfo(mapping.NewIndex(mapping.Source{}), nonAired, []int{79525}, match.Memo{}), indexer.FullPass); err != nil {
-		t.Fatalf("second Rebuild: %v", err)
+	after := renew([]seadex.Entry{listed}, feedInfo(mapping.NewIndex(mapping.Source{}), nonAired, []int{79525}, match.Memo{}))
+	if len(after) != 1 || after[0] != before[0] {
+		t.Errorf("then = %+v, want the film alone, as it was: %+v", after, before[0])
 	}
-	after := readNyaaFeed(t, path)
-	if len(after) != 1 {
-		t.Fatalf("second pass feed = %+v, want the film kept", after)
-	}
-	if after[0].Title != before[0].Title {
-		t.Errorf("Title = %q, want the stored %q", after[0].Title, before[0].Title)
-	}
-	if after[0].SonarrTitle != "" || after[0].SonarrGUID != "" {
-		t.Errorf("twin = %q / %q, want both cleared", after[0].SonarrTitle, after[0].SonarrGUID)
-	}
-}
-
-// readNyaaFeed decodes the persisted Nyaa journal's title and twin fields.
-func readNyaaFeed(t *testing.T, path string) []struct{ Title, SonarrTitle, SonarrGUID string } {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read feed snapshot: %v", err)
-	}
-	var snap struct {
-		NyaaFeed []struct{ Title, SonarrTitle, SonarrGUID string } `json:"nyaa_feed"`
-	}
-	if err := json.Unmarshal(data, &snap); err != nil {
-		t.Fatalf("decode feed snapshot: %v", err)
-	}
-	return snap.NyaaFeed
 }
