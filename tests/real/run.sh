@@ -82,8 +82,9 @@ last() { scout call jobs.list | jq -c '[.items[]|select(.kind=="full_check")][0]
 # GitHub limits what this machine's address may ask for, and gives the ID map.
 # The app tries again after a quarter of an hour; nobody waits that long here.
 for _ in 1 2 3 4 5 6; do
-  last
-  last | grep -q id_map_away || break
+  said=$(last)
+  echo "$said"
+  case $said in *id_map_away*) ;; *) break ;; esac
   sleep 60
   scout run full_check.start >/dev/null || true
 done
