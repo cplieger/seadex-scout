@@ -16,10 +16,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/cplieger/arrapi/v3"
-	"github.com/cplieger/arrapi/v3/radarr"
-	"github.com/cplieger/arrapi/v3/sonarr"
-	"github.com/cplieger/go/httpclient"
+	"github.com/cplieger/arrapi/v4"
+	"github.com/cplieger/arrapi/v4/radarr"
+	"github.com/cplieger/arrapi/v4/sonarr"
+	"github.com/cplieger/go/outbound/httpclient"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/logattr"
 	"github.com/cplieger/seadex-scout/internal/release"
@@ -33,40 +33,22 @@ const episodeFailureBudget = 5
 
 // --- Arr client surfaces ---
 
-// SonarrPass is the arrapi Sonarr surface one walk reads (consumer-side
-// interface; *sonarr.Pinned satisfies it). EpisodeFiles lists exactly the
+// SonarrClient is what a walk reads from Sonarr. EpisodeFiles lists exactly the
 // files on disk, which every group and revision reading comes from;
 // Episodes names the file each episode holds by FileID, which only the
 // per-episode comparisons (season 0 and a positive season's listing) and the
-// size readings need.
-type SonarrPass interface {
+// size readings need. Info is asked before and after: a walk joins each series'
+// order and AniList ids with its episodes, so all of it must come from one
+// Sonarr.
+type SonarrClient interface {
+	Info(ctx context.Context) (arrapi.Info, error)
 	Series(ctx context.Context) ([]sonarr.Series, error)
 	EpisodeFiles(ctx context.Context, seriesID int) ([]sonarr.EpisodeFile, error)
 	Episodes(ctx context.Context, seriesID int) ([]sonarr.Episode, error)
 	Tags(ctx context.Context) ([]arrapi.Tag, error)
 }
 
-var _ SonarrPass = (*sonarr.Pinned)(nil)
-
-// SonarrClient opens the pass of one walk. A pass joins each series' order and
-// AniList ids with its episodes, so all of its reads must come from one Sonarr
-// version; FromSonarr's passes are arrapi pins.
-type SonarrClient interface {
-	Pin(ctx context.Context) (SonarrPass, error)
-}
-
-// FromSonarr adapts c to SonarrClient: every walk reads through one c.Pin.
-func FromSonarr(c *sonarr.Client) SonarrClient { return sonarrPins{c} }
-
-type sonarrPins struct{ c *sonarr.Client }
-
-func (s sonarrPins) Pin(ctx context.Context) (SonarrPass, error) {
-	p, err := s.c.Pin(ctx)
-	if err != nil {
-		return nil, err // a nil *sonarr.Pinned would be a non-nil SonarrPass
-	}
-	return p, nil
-}
+var _ SonarrClient = (*sonarr.Client)(nil)
 
 const specialsSeason = 0
 
@@ -296,36 +278,40 @@ func filterSeriesByTags(series []sonarr.Series, includeIDs, excludeIDs map[int]s
 	return kept
 }
 
-// listSonarr opens the walk's pass and reads its series list.
-func (w *Walker) listSonarr(ctx context.Context) (SonarrPass, []sonarr.Series, error) {
-	pass, err := w.sonarr.Pin(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	series, err := pass.Series(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	return pass, series, nil
-}
-
 // readSonarr reads the Sonarr side once and joins the orders its list shows
 // into orders.
 func (w *Walker) readSonarr(ctx context.Context, orders *SonarrOrders) (sideResult, error) {
-	pass, series, err := w.listSonarr(ctx)
+	before, err := w.sonarr.Info(ctx)
+	if err != nil {
+		return sideResult{}, err
+	}
+	series, err := w.sonarr.Series(ctx)
 	if err != nil {
 		return sideResult{}, err
 	}
 	orders.join(listedOrders(series))
-	return w.walkSonarr(ctx, pass, series)
+	side, err := w.walkSonarr(ctx, series)
+	if err != nil {
+		return sideResult{}, err
+	}
+	after, err := w.sonarr.Info(ctx)
+	if err != nil {
+		return sideResult{}, err
+	}
+	if before.Version != after.Version || before.API != after.API || !before.Started.Equal(after.Started) {
+		return sideResult{}, errSonarrChanged
+	}
+	return side, nil
 }
 
+// errSonarrChanged refuses a walk that may have read two Sonarrs.
+var errSonarrChanged = errors.New("sonarr was updated or restarted during the walk; the next walk reads it again")
+
 // walkSonarr applies tag filters to the listed series and builds an item per
-// kept series with its episode files fetched concurrently (bounded), every
-// read through pass.
-func (w *Walker) walkSonarr(ctx context.Context, pass SonarrPass, series []sonarr.Series) (sideResult, error) {
+// kept series with its episode files fetched concurrently (bounded).
+func (w *Walker) walkSonarr(ctx context.Context, series []sonarr.Series) (sideResult, error) {
 	w.warnEmptyArrList(library.ArrSonarr, len(series))
-	includeIDs, excludeIDs, err := w.resolveTags(ctx, pass.Tags)
+	includeIDs, excludeIDs, err := w.resolveTags(ctx, w.sonarr.Tags)
 	if err != nil {
 		return sideResult{}, err
 	}
@@ -334,12 +320,9 @@ func (w *Walker) walkSonarr(ctx context.Context, pass SonarrPass, series []sonar
 	filteredEmpty := w.warnFilteredEmpty(library.ArrSonarr, len(series), len(kept), includeIDs != nil || excludeIDs != nil)
 	nonAired := w.logNonAiredOrders(kept)
 
-	fan := w.fetchEpisodeItems(ctx, pass, kept)
+	fan := w.fetchEpisodeItems(ctx, kept)
 	if err := ctx.Err(); err != nil {
 		return sideResult{}, err
-	}
-	if fan.changed != nil {
-		return sideResult{}, fmt.Errorf("sonarr changed version during the walk; the next walk reads it again: %w", fan.changed)
 	}
 	if err := episodeFetchError(len(kept), &fan); err != nil {
 		return sideResult{}, err
@@ -405,8 +388,6 @@ func episodeFetchError(kept int, fan *episodeFanOut) error {
 
 // episodeFanOut is the result of one walk's episode-fetch fan-out.
 type episodeFanOut struct {
-	// changed is watchedPass.changed.
-	changed error
 	// results holds each kept series' item, nil where its fetch was cancelled
 	// or skipped.
 	results    []*library.Item
@@ -418,11 +399,10 @@ type episodeFanOut struct {
 
 // fetchEpisodeItems runs the bounded episode-fetch fan-out over the kept
 // series.
-func (w *Walker) fetchEpisodeItems(ctx context.Context, pass SonarrPass, kept []sonarr.Series) episodeFanOut {
-	fanCtx, cancelFan := context.WithCancelCause(ctx)
-	defer cancelFan(nil)
-	watched := &watchedPass{SonarrPass: pass, stop: cancelFan}
-	pass = watched
+func (w *Walker) fetchEpisodeItems(ctx context.Context, kept []sonarr.Series) episodeFanOut {
+	fanCtx, cancelFan := context.WithCancel(ctx)
+	defer cancelFan()
+	watched := &watched{SonarrClient: w.sonarr}
 	var failures fanFailures
 	results := make([]*library.Item, len(kept))
 	var wg sync.WaitGroup
@@ -437,17 +417,17 @@ func (w *Walker) fetchEpisodeItems(ctx context.Context, pass SonarrPass, kept []
 			if fanCtx.Err() != nil {
 				return // budget tripped (or shutdown): skip without fetching
 			}
-			item, readErr := w.fetchSeriesItem(fanCtx, pass, &kept[i])
+			item, readErr := w.fetchSeriesItem(fanCtx, watched, &kept[i])
 			results[i] = item
 			if readErr != nil && failures.add(readErr) {
-				cancelFan(nil)
+				cancelFan()
 			}
 		})
 	}
 	wg.Wait()
 	return episodeFanOut{
 		results: results, failed: int(failures.count.Load()), lasting: int(failures.lasting.Load()),
-		readFailed: watched.failed.Load(), changed: watched.changed,
+		readFailed: watched.failed.Load(),
 	}
 }
 
@@ -467,55 +447,29 @@ func (f *fanFailures) add(readErr error) bool {
 	return f.count.Add(1) >= episodeFailureBudget
 }
 
-// watchedPass records that a fan-out read failed, and cancels the fan-out with
-// a read's error when it names another Sonarr version, so a pass that met
-// another version stops reading and does not publish.
-type watchedPass struct {
-	SonarrPass
-	// changed is the first read error that named another version, kept apart
-	// from the fan-out's cancel cause, which a budget stop may set first.
-	changed error
-	stop    context.CancelCauseFunc
-	once    sync.Once
-	failed  atomic.Bool
+// watched records whether a read of a fan-out failed.
+type watched struct {
+	SonarrClient
+	failed atomic.Bool
 }
 
-func (p *watchedPass) EpisodeFiles(ctx context.Context, seriesID int) ([]sonarr.EpisodeFile, error) {
-	files, err := p.SonarrPass.EpisodeFiles(ctx, seriesID)
-	p.check(err)
+func (p *watched) EpisodeFiles(ctx context.Context, seriesID int) ([]sonarr.EpisodeFile, error) {
+	files, err := p.SonarrClient.EpisodeFiles(ctx, seriesID)
+	p.failed.CompareAndSwap(false, err != nil)
 	return files, err
 }
 
-func (p *watchedPass) Episodes(ctx context.Context, seriesID int) ([]sonarr.Episode, error) {
-	episodes, err := p.SonarrPass.Episodes(ctx, seriesID)
-	p.check(err)
+func (p *watched) Episodes(ctx context.Context, seriesID int) ([]sonarr.Episode, error) {
+	episodes, err := p.SonarrClient.Episodes(ctx, seriesID)
+	p.failed.CompareAndSwap(false, err != nil)
 	return episodes, err
-}
-
-func (p *watchedPass) check(err error) {
-	if err == nil {
-		return
-	}
-	p.failed.Store(true)
-	if versionChanged(err) {
-		p.once.Do(func() { p.changed = err })
-		p.stop(err)
-	}
-}
-
-// versionChanged reports an arrapi error naming another server version. One
-// with To "" only leaves the version unconfirmed, and the pass still reads that
-// version, so it is an ordinary read failure.
-func versionChanged(err error) bool {
-	e, ok := errors.AsType[*arrapi.ServerChangedError](err)
-	return ok && e.To != ""
 }
 
 // fetchSeriesItem fetches one series' episode files and builds its Item.
 // readErr is the failed episode-file read that made the Item a Failed
 // placeholder, nil when the read did not fail or the fan-out had stopped.
-func (w *Walker) fetchSeriesItem(ctx context.Context, pass SonarrPass, s *sonarr.Series) (item *library.Item, readErr error) {
-	files, err := pass.EpisodeFiles(ctx, s.ID)
+func (w *Walker) fetchSeriesItem(ctx context.Context, from SonarrClient, s *sonarr.Series) (item *library.Item, readErr error) {
+	files, err := from.EpisodeFiles(ctx, s.ID)
 	if err != nil {
 		// Stay quiet only when the fan-out context itself is done (a shutdown, or
 		// the failure budget already tripped): that error is expected and Walk
@@ -533,7 +487,7 @@ func (w *Walker) fetchSeriesItem(ctx context.Context, pass SonarrPass, s *sonarr
 		return &placeholder, err
 	}
 	built := w.seriesItem(s, files)
-	w.addEpisodes(ctx, pass, s, files, &built)
+	w.addEpisodes(ctx, from, s, files, &built)
 	// A declared-but-empty episode list makes the item compare as genuinely
 	// fileless (seriesItem's HasFile is len(files) > 0), so record the
 	// degradation rather than let it look like a real no-file series. Stays a
@@ -552,9 +506,9 @@ func (w *Walker) fetchSeriesItem(ctx context.Context, pass SonarrPass, s *sonarr
 // listing and, for a series holding a season-0 file or naming one files lacks,
 // its Specials. A failed read leaves them unknown rather than the series
 // failed, because its groups and revisions come from the file list.
-func (w *Walker) addEpisodes(ctx context.Context, pass SonarrPass, s *sonarr.Series, files []sonarr.EpisodeFile, item *library.Item) {
+func (w *Walker) addEpisodes(ctx context.Context, from SonarrClient, s *sonarr.Series, files []sonarr.EpisodeFile, item *library.Item) {
 	holdsSpecials := slices.ContainsFunc(files, func(f sonarr.EpisodeFile) bool { return f.Season == specialsSeason })
-	episodes, err := pass.Episodes(ctx, s.ID)
+	episodes, err := from.Episodes(ctx, s.ID)
 	switch {
 	case err != nil && ctx.Err() != nil:
 		return
