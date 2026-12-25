@@ -42,9 +42,10 @@ var revisionMarkerNames = [...]string{
 }
 
 var (
-	_ encoding.TextMarshaler   = revisionMarker(0)
-	_ encoding.TextUnmarshaler = (*revisionMarker)(nil)
-	_ fmt.Stringer             = Revision{}
+	_ encoding.TextMarshaler                 = revisionMarker(0)
+	_ interface{ SchemaDescriptor() string } = revisionMarker(0) // the store asks for it
+	_ encoding.TextUnmarshaler               = (*revisionMarker)(nil)
+	_ fmt.Stringer                           = Revision{}
 )
 
 // MarshalText renders the marker under its persisted name. It fails only for a
@@ -69,6 +70,9 @@ func (m *revisionMarker) UnmarshalText(text []byte) error {
 	}
 	return nil
 }
+
+// SchemaDescriptor names the marker's stored form for the store.
+func (revisionMarker) SchemaDescriptor() string { return "scout.revision-marker" }
 
 // Revision is one release-revision reading in the arrs' numbering (Sonarr and
 // Radarr's Revision.Version): an original release is Version 1, and a vN token,

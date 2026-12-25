@@ -819,7 +819,7 @@ func snapshotInfoURLAllowed(raw, host string) (cleaned string, ok bool) {
 	return f.Trimmed, true
 }
 
-// snapshotUnavailableGate is a test seam (see harvestWait for the pattern)
+// snapshotUnavailableGate is a test seam (see askWait for the pattern)
 // marking the window between snapshotUnavailable's read-unlock and its
 // write-lock, where a concurrent install/clear can race the escalation. A
 // no-op in production.

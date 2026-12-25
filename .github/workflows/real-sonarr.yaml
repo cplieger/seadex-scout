@@ -1,0 +1,57 @@
+# The app beside a real Sonarr 4 and 5, on a machine that is thrown away.
+name: Real Sonarr
+
+on:
+  push:
+    branches: [feat/next]
+    paths: ["tests/real/**", ".github/workflows/real-sonarr.yaml", "Dockerfile", "compose.yaml", "main.go", "internal/app/**"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: real-sonarr
+  cancel-in-progress: true
+
+jobs:
+  real-sonarr:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Follow the README with real servers
+        run: tests/real/run.sh
+
+  # A test image for whoever tries version 3 before it is on dev. Its tag is no
+  # version: it always names the newest build that passed the proof above.
+  image:
+    needs: real-sonarr
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out the branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and publish the test image
+        env:
+          TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+          SHA: ${{ github.sha }}
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          image=ghcr.io/cplieger/seadex-scout:next
+          docker build --build-arg "BUILD_VERSION=next-${SHA:0:12}" \
+            --label "org.opencontainers.image.source=$SOURCE" --label "org.opencontainers.image.revision=$SHA" -t "$image" .
+          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker push -q "$image"
+          docker logout ghcr.io
+          docker inspect -f '{{index .RepoDigests 0}}' "$image" | tee -a "$GITHUB_STEP_SUMMARY"

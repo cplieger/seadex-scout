@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
@@ -51,10 +50,7 @@ const (
 	// how many items decode while each item's interior arrays are still decoded by
 	// encoding/json.
 	maxPersistedItemBytes = 8 * 6 * maxPersistedFieldBytes
-	// maxPersistedCursorBytes bounds the persisted harvest checkpoint (harvest_cursor).
-	maxPersistedCursorBytes = 64 << 10
-	// maxPublicationLogBytes bounds the publication log IN AGGREGATE - the
-	// log's twin of maxPersistedCursorBytes, and for the same reason.
+	// maxPublicationLogBytes bounds the publication log IN AGGREGATE.
 	maxPublicationLogBytes = 8 << 20
 	// maxSnapshotFeedItems caps ONE persisted journal feed's item count at decode time,
 	// and maxSnapshotMapEntries / maxSnapshotMapEntriesTotal cap one persisted map and
@@ -153,12 +149,10 @@ func unmarshalSnapshot(data []byte) (snapshot, error) {
 			set, err := decodeSnapshotMap(d, snap.Published, &mapEntries, string(memberPublished))
 			snap.Published = set
 			return err
-		case memberHarvestedTitles:
-			titles, err := decodeSnapshotMap(d, snap.Titles, &mapEntries, string(memberHarvestedTitles))
-			snap.Titles = titles
+		case memberAnswers:
+			answers, err := decodeSnapshotMap(d, snap.Answers, &mapEntries, string(memberAnswers))
+			snap.Answers = answers
 			return err
-		case memberHarvestCursor:
-			return d.Decode(&snap.HarvestCursor)
 		case memberNyaaFeed:
 			return decodeSnapshotFeed(d, &snap.NyaaFeed, string(memberNyaaFeed))
 		case memberABFeed:
@@ -302,8 +296,8 @@ func decodeSnapshotFeed(d *jsonx.Decoder, dst *[]journalItem, what string) error
 // because claimSnapshotField refuses a repeated top-level member, so the prior is
 // always nil - re-check before lifting this shape where it can be non-nil. An
 // empty object allocates: a nil map is the structural sentinel both consumers
-// read. Per-value LENGTH stays loadPrevious's ingress prune (retainValidTitles).
-func decodeSnapshotMap[V bool | string](d *jsonx.Decoder, dst map[string]V, entries *int, what string) (map[string]V, error) {
+// read. Per-value LENGTH stays loadPrevious's ingress prune (validAnswers).
+func decodeSnapshotMap[V bool | trackerAnswer](d *jsonx.Decoder, dst map[string]V, entries *int, what string) (map[string]V, error) {
 	open, err := d.Open('{')
 	if err != nil || !open {
 		return dst, err
@@ -428,7 +422,7 @@ func normalizeSnapshotPubDates(feed []journalItem) {
 // snapshot is the materialized feed a cycle produces and the server serves:
 // ONE store holding TWO FACTS (per-entry curation ownership and the
 // append-only publication log) plus the two materialized RSS journals and the
-// harvested-title cache. The search index is a PROJECTION of the ownership
+// trackers' answers. The search index is a PROJECTION of the ownership
 // fact, derived in memory on load rather than persisted (see members.go for
 // the whole contract and the per-member rule table).
 type snapshot struct {
@@ -438,14 +432,10 @@ type snapshot struct {
 	// Published is FACT 2, the PAST: the append-only publication log, recorded at the
 	// moment an item ENTERS a feed and never on refusal.
 	Published map[string]bool `json:"published"`
-	// Titles is the harvested tracker title per journal key
-	// (memberHarvestedTitles).
-	Titles map[string]string `json:"harvested_titles,omitempty"`
-	// HarvestCursor is the title harvest's persisted resumption state: the bare
-	// "<scope>:<alID>" rotation cursor (see decodeHarvestCursor).
-	HarvestCursor string        `json:"harvest_cursor,omitempty"`
-	NyaaFeed      []journalItem `json:"nyaa_feed"`
-	ABFeed        []journalItem `json:"ab_feed"`
+	// Answers is what the trackers said per journal key (memberAnswers).
+	Answers  map[string]trackerAnswer `json:"tracker_answers,omitempty"`
+	NyaaFeed []journalItem            `json:"nyaa_feed"`
+	ABFeed   []journalItem            `json:"ab_feed"`
 	// Version is the schema envelope (currentFeedVersion). Any other value re-baselines
 	// rather than being refused - see currentFeedVersion for why the key exists at all
 	// and why re-baseline is the right answer.
@@ -476,13 +466,12 @@ type FeedWriterConfig struct {
 // FeedWriter builds the feed snapshot from a SeaDex fetch, persists it
 // atomically, and hands it to the in-process feed server when one runs here. It
 // holds no SeaDex/animap clients of its own - the compare cycle owns the shared
-// fetch and hands the results to Rebuild - and no Prowlarr clients either: the
-// title harvest is its own component (harvester, see harvest.go), held here as a
-// single collaborator because Rebuild is where it runs.
+// fetch and hands the results to Rebuild - and no Prowlarr clients either:
+// asking the trackers is its own component (asker, see ask.go).
 type FeedWriter struct {
-	log     *slog.Logger
-	now     func() time.Time
-	harvest *harvester
+	log   *slog.Logger
+	now   func() time.Time
+	asker asker
 	// cache is the in-process feed server's snapshot cache, or nil when no server runs
 	// in this process (the `poll` subcommand).
 	cache *snapshotCache
@@ -496,17 +485,13 @@ type FeedWriter struct {
 	// server's gates do and a third tracker stays one case.
 	enablement UpstreamConfig
 	path       string
-	// packWarned holds the journal keys whose uncorrected pack disagreement has
-	// WARNed in this process (packDisagreementReporter).
-	packWarned keySet
 	// reads is the read budget of each of a pass's two title units, its
 	// ownership and its journal (passReadBudget).
 	reads readBudget
 }
 
-// NewFeedWriter returns a FeedWriter for cfg. client is the HTTP client the title
-// harvest queries Prowlarr with (nil disables harvesting - items then keep their
-// synthesized titles) and log may be nil (falls back to slog.Default).
+// NewFeedWriter returns a FeedWriter for cfg. client is the HTTP client
+// Prowlarr is asked with (nil asks nothing) and log may be nil (falls back to slog.Default).
 func NewFeedWriter(cfg *FeedWriterConfig, log *slog.Logger, client *http.Client) *FeedWriter {
 	if log == nil {
 		log = slog.Default()
@@ -522,9 +507,7 @@ func NewFeedWriter(cfg *FeedWriterConfig, log *slog.Logger, client *http.Client)
 	if cfg.Server != nil {
 		w.cache = cfg.Server.cache
 	}
-	// A closure over w, not a copy of w.now: tests replace w.now after construction.
-	w.harvest = newHarvester(log, func() time.Time { return w.now() },
-		wireUpstreams(client, log, cfg.UpstreamConfig))
+	w.asker = asker{log: log, upstreams: wireUpstreams(client, log, cfg.UpstreamConfig)}
 	return w
 }
 
@@ -612,9 +595,8 @@ func stripDownloadURLs(feed []journalItem) {
 // feedState is the loaded feed, VALIDATED - and it is the ONLY view of it.
 type feedState struct {
 	reason    string
-	cursor    string
 	published map[string]bool
-	titles    map[string]string
+	answers   map[string]trackerAnswer
 	nyaaFeed  []journalItem
 	abFeed    []journalItem
 	baseline  bool
@@ -652,27 +634,11 @@ func (w *FeedWriter) loadPrevious(ctx context.Context) (feedState, error) {
 			"path", w.path, "reason", "publication log is invalid or exceeds its size cap")
 		return feedState{baseline: true, reason: reasonMalformed}, nil
 	}
-	titles, droppedTitles := retainValidTitles(snap.Titles)
-	if droppedTitles > 0 {
-		// A count, never the value: a cached title can be attacker-shaped
-		// multi-megabyte text.
-		w.log.Warn("previous feed snapshot dropped over-limit cached titles; the harvest re-earns them",
-			"path", w.path, "dropped", droppedTitles, "max_bytes", maxPersistedFieldBytes)
-	}
-	cursor := snap.HarvestCursor
-	if len(cursor) > maxPersistedCursorBytes {
-		// The cursor is carried forward verbatim while no group consumes a query, so an
-		// oversized one can exhaust every later snapshot's byte budget and wedge persist.
-		w.log.Warn("previous feed snapshot harvest cursor exceeds size cap; restarting the harvest rotation",
-			"path", w.path, "max_bytes", maxPersistedCursorBytes, "cursor_bytes", len(cursor))
-		cursor = ""
-	}
 	return feedState{
 		published: snap.Published,
 		nyaaFeed:  snap.NyaaFeed,
 		abFeed:    snap.ABFeed,
-		titles:    titles,
-		cursor:    cursor,
+		answers:   validAnswers(snap.Answers),
 	}, nil
 }
 
@@ -731,88 +697,6 @@ func (w *FeedWriter) classifyPreviousReadError(err error) (feedState, error) {
 	default:
 		return feedState{}, fmt.Errorf("indexer: read previous feed snapshot %s: %w", w.path, err)
 	}
-}
-
-// retainValidTitles copies the harvested-title cache forward, dropping the
-// entries a rebuild must not apply and reporting how many were dropped: an
-// empty title (nothing to upgrade a synthesized one with) and an entry whose
-// key or title exceeds maxPersistedFieldBytes.
-func retainValidTitles(titles map[string]string) (kept map[string]string, dropped int) {
-	kept = make(map[string]string, len(titles))
-	for k, title := range titles {
-		if title == "" {
-			continue
-		}
-		if len(k) > maxPersistedFieldBytes || len(title) > maxPersistedFieldBytes {
-			dropped++
-			continue
-		}
-		kept[k] = title
-	}
-	return kept, dropped
-}
-
-// packDisagreementReporter returns applyTitles' contradiction sink for ONE
-// rebuild. A corrected title logs at Info, the first in the rebuild only. An
-// uncorrected one WARNs once per journal key in this process, the first new key
-// in the rebuild only, and stays reported while journaled even if it stops and
-// recurs; every other report logs at Debug. Each line carries the journal key,
-// both verdicts and whether the title was corrected.
-func (w *FeedWriter) packDisagreementReporter() func(key string, titlePack, filesPack, corrected bool) {
-	informed, warned := false, false
-	return func(key string, titlePack, filesPack, corrected bool) {
-		log := w.log.Debug
-		switch {
-		case corrected:
-			if !informed {
-				informed, log = true, w.log.Info
-			}
-		case !warned && w.packWarned.add(key):
-			warned, log = true, w.log.Warn
-		}
-		log("indexer feed title and file list disagree about a season pack",
-			"key", key, "title_pack", titlePack, "files_pack", filesPack, "corrected", corrected)
-	}
-}
-
-// retainPackWarned prunes the keys whose pack disagreement has WARNed to those
-// in the committed journal, so the set stays bounded and a returning key WARNs
-// again.
-func (w *FeedWriter) retainPackWarned(feeds ...[]journalItem) {
-	w.packWarned.retain(feeds...)
-}
-
-// keySet is a mutex-guarded set of journal keys; its zero value is empty.
-type keySet struct {
-	keys map[string]struct{}
-	mu   sync.Mutex
-}
-
-func (s *keySet) add(key string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, ok := s.keys[key]; ok {
-		return false
-	}
-	if s.keys == nil {
-		s.keys = map[string]struct{}{}
-	}
-	s.keys[key] = struct{}{}
-	return true
-}
-
-func (s *keySet) retain(feeds ...[]journalItem) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	kept := make(map[string]struct{}, len(s.keys))
-	for _, feed := range feeds {
-		for i := range feed {
-			if _, ok := s.keys[feed[i].Key]; ok {
-				kept[feed[i].Key] = struct{}{}
-			}
-		}
-	}
-	s.keys = kept
 }
 
 // warnedSet is the exclusion set splitCurationWarned builds and the carry side consumes

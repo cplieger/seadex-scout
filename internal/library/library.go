@@ -8,8 +8,6 @@
 package library
 
 import (
-	"maps"
-	"slices"
 	"strconv"
 	"time"
 
@@ -52,6 +50,11 @@ type Item struct {
 	// unknown: the episode list was not read, or it holds a file it sent no
 	// payload for.
 	Listed map[int]map[int]ListedEpisode `json:"listed,omitempty"`
+	// EpisodeTVDB is, per season and episode number in the series' order, every
+	// episode Sonarr lists with its TVDB episode id, 0 when Sonarr has none:
+	// what places an entry on a series in another order. Set only beside Order;
+	// nil there when the episode list was not read.
+	EpisodeTVDB map[int]map[int]int `json:"episode_tvdb,omitempty"`
 	// Order is the series' episode order when Sonarr numbers it in another
 	// order than TheTVDB's aired one, and nil otherwise.
 	Order *Order `json:"order,omitempty"`
@@ -159,104 +162,4 @@ type Snapshot struct {
 	Partial bool `json:"partial,omitempty"`
 }
 
-// Diff summarizes what changed between two snapshots (by arr + arr id).
-type Diff struct {
-	Added   int
-	Removed int
-	Changed int
-}
-
 // --- Snapshot diffing ---
-
-// DiffSnapshots reports what changed between prev and cur, keyed by arr + id.
-// An item is Changed when its file presence, group set, per-season group
-// attribution, revision readings, season-0 episode files, listed episodes,
-// file sizes, episode-to-file map, episode order, AniList ids, or current
-// fingerprint differs.
-func DiffSnapshots(prev, cur *Snapshot) Diff {
-	prevByKey, prevFailed := indexByKey(prev)
-	curByKey, curFailed := indexByKey(cur)
-	var d Diff
-	for k, c := range curByKey {
-		if p, ok := prevByKey[k]; ok && !sameItem(p, c) {
-			d.Changed++
-		}
-	}
-	d.Added = countAbsent(curByKey, curFailed, prevByKey, prevFailed)
-	d.Removed = countAbsent(prevByKey, prevFailed, curByKey, curFailed)
-	return d
-}
-
-// countAbsent counts keys present on the "from" side (its comparable index or
-// its placeholders) but absent from the "other" side entirely
-// (neither comparable nor a placeholder). A key that debuts as - or disappears
-// while - a placeholder still asserts arr presence, so it counts as a
-// genuine arrival/departure exactly once regardless of which side holds it.
-func countAbsent(fromByKey map[string]*Item, fromFailed map[string]struct{},
-	otherByKey map[string]*Item, otherFailed map[string]struct{},
-) int {
-	n := 0
-	for k := range fromByKey {
-		if !presentIn(k, otherByKey, otherFailed) {
-			n++
-		}
-	}
-	for k := range fromFailed {
-		if !presentIn(k, otherByKey, otherFailed) {
-			n++
-		}
-	}
-	return n
-}
-
-// presentIn reports whether key k appears on a side, counting both its
-// comparable index and its placeholders.
-func presentIn(k string, byKey map[string]*Item, failed map[string]struct{}) bool {
-	if _, ok := byKey[k]; ok {
-		return true
-	}
-	_, ok := failed[k]
-	return ok
-}
-
-// indexByKey keys a snapshot's comparable items by "arr:id" (values point
-// into the snapshot's backing array, avoiding per-item copies) and returns
-// its placeholders' keys separately: a placeholder carries no
-// comparable file state (it exists so the compare pass and the diff can
-// scope their handling to the keys the walk could not establish), so it
-// joins the failed set instead of the comparable index. failed is nil when
-// the snapshot has no placeholders (the common case).
-func indexByKey(s *Snapshot) (byKey map[string]*Item, failed map[string]struct{}) {
-	byKey = make(map[string]*Item, len(s.Items))
-	for i := range s.Items {
-		it := &s.Items[i]
-		if !it.Comparable() {
-			if failed == nil {
-				failed = make(map[string]struct{})
-			}
-			failed[it.Key()] = struct{}{}
-			continue
-		}
-		byKey[it.Key()] = it
-	}
-	return byKey, failed
-}
-
-// sameItem reports whether two items have the same current release state
-// (every field DiffSnapshots names), for diff change detection.
-func sameItem(a, b *Item) bool {
-	return a.HasFile == b.HasFile && a.Current == b.Current &&
-		slices.Equal(a.Groups, b.Groups) &&
-		maps.EqualFunc(a.SeasonGroups, b.SeasonGroups, slices.Equal) &&
-		maps.EqualFunc(a.SeasonRevisions, b.SeasonRevisions, maps.Equal) &&
-		maps.Equal(a.Revisions, b.Revisions) &&
-		maps.Equal(a.Specials, b.Specials) && a.SpecialsFileUnknown == b.SpecialsFileUnknown &&
-		maps.EqualFunc(a.Listed, b.Listed, maps.Equal) &&
-		maps.Equal(a.FileBytes, b.FileBytes) &&
-		maps.EqualFunc(a.SeasonEpisodes, b.SeasonEpisodes, maps.Equal) &&
-		sameOrder(a.Order, b.Order) && slices.Equal(a.AniListIDs, b.AniListIDs)
-}
-
-func sameOrder(a, b *Order) bool {
-	return a == nil && b == nil || a != nil && b != nil && *a == *b
-}

@@ -1,0 +1,8 @@
+{
+  "target": {
+    "kind": "application"
+  },
+  "severity": {
+    "DS1301": "warn"
+  }
+}

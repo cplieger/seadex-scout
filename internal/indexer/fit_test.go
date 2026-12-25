@@ -67,61 +67,6 @@ func swapTitle(c *titleCheck, t *seadex.Torrent, meta *EntryInfo) string {
 	return approvedTitle(c, &cand)
 }
 
-// censusOver is the census a catalogue pass takes of each key in cur over its
-// key occurrences (journalPass.census, with no hash holders).
-func censusOver(cur map[string][]curatedRef, infoFor EntryInfoFunc) map[string]packCensus {
-	items := make([]journalItem, 0, len(cur))
-	for key, refs := range cur {
-		it := journalItem{Key: key, NonFilm: true}
-		if len(refs) > 0 {
-			it.AniListID = refs[0].entry.AniListID
-		}
-		items = append(items, it)
-	}
-	p := &journalPass{ev: curEvidence(cur), infoFor: infoFor}
-	return p.census(items)
-}
-
-// TestACensusKeyIsUnplaceableWhenEitherRowIs: the census of a key two journal
-// rows carry, whose own entries differ, is unplaceable when either entry is
-// not placeable, in either order; the routed row alone is the premise.
-func TestACensusKeyIsUnplaceableWhenEitherRowIs(t *testing.T) {
-	e := nyaaEntry(1, 500, true, "Show - S01E07 [G].mkv")
-	info := func(id int) EntryInfo {
-		if id == 1 {
-			return EntryInfo{Kind: KindSeries, TvdbID: routedTvdbID}
-		}
-		return EntryInfo{Kind: KindSeries}
-	}
-	p := &journalPass{ev: curEvidence(map[string][]curatedRef{"nyaa:500": {{entry: &e, torrent: &e.Torrents[0]}}}), infoFor: info}
-	routed := journalItem{Key: "nyaa:500", AniListID: 1, NonFilm: true}
-	unrouted := journalItem{Key: "nyaa:500", AniListID: 2, NonFilm: true}
-	if p.census([]journalItem{routed})["nyaa:500"].unplaceable {
-		t.Fatal("the routed row alone is unplaceable, want it placeable (the premise)")
-	}
-	for name, feed := range map[string][]journalItem{"routed first": {routed, unrouted}, "unrouted first": {unrouted, routed}} {
-		if !p.census(feed)["nyaa:500"].unplaceable {
-			t.Errorf("%s: the key is placeable, want it unplaceable", name)
-		}
-	}
-}
-
-// factsCensus is a census of one holder whose files state f, or of one such
-// holder per known resolved season in seasons. A holder of one episode's
-// files refutes a whole season (holderWord.veto), as holderWordOf reads
-// files of one owned episode.
-func factsCensus(f fileFacts, seasons ...int) packCensus {
-	veto := seasonVeto{count: f.Grade == packEvidenceSingle}
-	if len(seasons) == 0 {
-		return packCensus{holders: []holderWord{{files: f, veto: veto}}}
-	}
-	var c packCensus
-	for _, s := range seasons {
-		c.holders = append(c.holders, holderWord{files: f, season: s, seasonKnown: true, veto: veto})
-	}
-	return c
-}
-
 // tokenFor is the token a series title for t carries: renderToken of
 // wantedPlacement, or "" when it pins none.
 func tokenFor(t *seadex.Torrent, meta *EntryInfo) string {

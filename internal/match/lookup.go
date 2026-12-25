@@ -83,11 +83,6 @@ func (m *Memo) remove(id int) {
 	m.dirty = true
 }
 
-// Changed reports whether this pass wrote to the memo. A caller that persists
-// the memo as part of a larger document uses it to skip a write that would
-// change nothing.
-func (m *Memo) Changed() bool { return m.dirty }
-
 // liveEntry returns the memo entry for id when it exists and is unexpired at
 // now: the ONE liveness rule both pendingAniListIDs (skip a non-pending id)
 // and lookupAniList (serve a memo hit) consult, so the batch worklist and the

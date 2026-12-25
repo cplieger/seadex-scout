@@ -177,25 +177,6 @@ func TestAnExtraVideoTheCensusCountsIsNoPartOfTheRun(t *testing.T) {
 	}
 }
 
-// TestAWholeSeasonOverOneEpisodeIsWithheldForEverySeason: a harvested title
-// that reads a whole season, over a file list of one episode no correction
-// can place (an entry with no Sonarr route), is withheld for a positive
-// season as for S00, so the item keeps its own title.
-func TestAWholeSeasonOverOneEpisodeIsWithheldForEverySeason(t *testing.T) {
-	const own, raw = "Show 1080p [G]", "Show S01 1080p [G]"
-	check := testCheck(t)
-	if r := check.read(raw); r.outcome != titleOK || !r.readsSeason(true) {
-		t.Fatalf("%q reads %+v, want a whole season", raw, r)
-	}
-	cur, info := specialHolders(filesTorrent("Show - S01E05 (1080p) [G].mkv"), EntryInfo{Title: "Show", Kind: KindSeries})
-	audit := titleAudit{census: censusOver(cur, info), check: check}
-	items := []journalItem{{Key: "k", Title: own, TitlePolicy: titlePolicyVersion}}
-	applyTitles(items, map[string]string{"k": raw}, audit)
-	if items[0].Title != own {
-		t.Errorf("served %q, want %q kept", items[0].Title, own)
-	}
-}
-
 // specialFeedTargets are the three requests that read a special's season-0
 // decision: Sonarr's RSS (the twin), Sonarr's special search (the
 // catalogue answer and the proxied twin) and a request naming neither arr
@@ -310,17 +291,6 @@ func TestAFileS00NumberOutsideASpecialIsNoPlacement(t *testing.T) {
 				t.Errorf("serve(%s) gives %+v: a season-0 placement no decision authorized", target, it)
 			}
 		}
-	}
-}
-
-// TestAHarvestedS00TitleOnARegularEpisodeIsWithheld: a harvested title that
-// places season 0 on an identity whose scope is a positive season is not
-// served; the item keeps its own title.
-func TestAHarvestedS00TitleOnARegularEpisodeIsWithheld(t *testing.T) {
-	const own = "Show S01E05 1080p [G]"
-	cur, info := specialHolders(filesTorrent("Show - S01E05 (1080p) [G].mkv"), s0Series(routedTvdbID))
-	if got := servedOver(t, cur, info, own, "Show S00E05 1080p [G]"); got != own {
-		t.Errorf("served %q, want %q kept", got, own)
 	}
 }
 
@@ -553,16 +523,5 @@ func TestAMovedRowReadsOnlyWhatDecides(t *testing.T) {
 		if !kept || next.TitlePolicy != 0 || next.GUID != stored.GUID || !next.FirstSeen.Equal(stored.FirstSeen) {
 			t.Errorf("the next pass, its read finished: %+v, want it withheld under its GUID and first-seen time", next)
 		}
-	}
-}
-
-// TestAHarvestedRegularEpisodeOnASpecialIsWithheld: over a specials census a
-// harvested title that places the release on a positive season is not
-// served; the item keeps its own title.
-func TestAHarvestedRegularEpisodeOnASpecialIsWithheld(t *testing.T) {
-	const own = "Show S00E05 1080p [G]"
-	cur, info := specialHolders(filesTorrent("Show OVA - 01 (1080p) [G].mkv"), offeredSpecial(true, 1, 5))
-	if got := servedOver(t, cur, info, own, "Show S01E05 1080p [G]"); got != own {
-		t.Errorf("served %q, want %q kept", got, own)
 	}
 }

@@ -52,7 +52,7 @@ func TestFileQuality(t *testing.T) {
 		{"disagreeing names leave the source unset", []seadex.File{
 			{Name: "Show - 01 (BD 1080p).mkv", Length: 1000},
 			{Name: "Show - 02 (WEB 1080p).mkv", Length: 1000},
-		}, Quality{Resolution: "1080p"}},
+		}, Quality{Resolution: "1080p", Split: true}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

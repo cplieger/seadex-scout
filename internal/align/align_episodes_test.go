@@ -102,8 +102,8 @@ func TestDecideEpisodesNeverOverridesTheArrOrASeason(t *testing.T) {
 }
 
 func TestDecideEpisodesFoldsRevisionsPerGroup(t *testing.T) {
-	v1 := release.Revision{Version: 1, Marker: release.RevisionNone}
-	v2 := release.Revision{Version: 2, Marker: release.RevisionVersion}
+	v1 := release.ArrRevision(1, false)
+	v2 := release.ArrRevision(2, false)
 	item := library.Item{Arr: library.ArrSonarr, SeasonGroups: map[int][]string{0: {"mtbb"}}, Specials: map[int]library.ListedEpisode{
 		1: {Group: "mtbb", Revision: v1, HasFile: true},
 		2: {Group: "mtbb", Revision: v1, HasFile: true},
@@ -122,26 +122,6 @@ func TestClaimsCoverageIgnoresAPlacedSpecial(t *testing.T) {
 	item := specialsItem()
 	if align.ClaimsCoverage(&item, &mappedZeroOVA) {
 		t.Error("ClaimsCoverage(a season-0 OVA on a Sonarr series) = true, want false")
-	}
-}
-
-func TestEpisodeLabel(t *testing.T) {
-	for _, tc := range []struct {
-		in     []int
-		want   string
-		season int
-	}{
-		{nil, "", 0},
-		{[]int{14}, "S00E14", 0},
-		{[]int{9, 10}, "S00E09-E10", 0},
-		{[]int{7, 12, 13, 15}, "S00E07, S00E12-E13, S00E15", 0},
-		{[]int{96, 100}, "S00E96, S00E100", 0},
-		{[]int{1}, "S01E01", 1},
-		{[]int{3, 4, 9}, "S12E03-E04, S12E09", 12},
-	} {
-		if got := align.EpisodeLabel(tc.season, tc.in); got != tc.want {
-			t.Errorf("EpisodeLabel(%d, %v) = %q, want %q", tc.season, tc.in, got, tc.want)
-		}
 	}
 }
 

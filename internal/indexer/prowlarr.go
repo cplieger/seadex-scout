@@ -35,14 +35,13 @@ var upstreamAttemptTimeout = 60 * time.Second
 // upstreamBaseDelay bounds the per-query retry's backoff. A var, not a const,
 // for the same reason upstreamAttemptTimeout is one: the package's retry-
 // exhaustion tests would otherwise spend the real backoff in wall-clock time
-// (TestMain shortens it, exactly as it does the harvest's politeness gap).
+// (TestMain shortens it, exactly as it does askGap's wait).
 // Production reads the unchanged one-second value.
 var upstreamBaseDelay = time.Second
 
 // upstreamRateLimitWait bounds the wait before a 429 is retried, a Retry-After
 // included: on the request path an arr's search timeout is running, and the
-// harvest shares the cap because Prowlarr answers its 429s itself and an
-// exhausted one latches the scope.
+// pass shares the cap because Prowlarr answers its 429s itself.
 const upstreamRateLimitWait = 5 * time.Second
 
 // upstream is one Prowlarr per-indexer Torznab endpoint (Nyaa or AnimeBytes).
@@ -68,16 +67,6 @@ type upstream struct {
 // every consumer's upstreams are built the same way from the same fields.
 func newUpstream(client *http.Client, log *slog.Logger, name, feed, apiKey string) *upstream {
 	return &upstream{http: client, log: log, name: name, feed: feed, apiKey: apiKey}
-}
-
-// search queries the Torznab endpoint with the forwarded params and returns the
-// items that pass filterDownloadURLs' origin check.
-func (u *upstream) search(ctx context.Context, params url.Values) ([]item, error) {
-	items, feedURL, err := u.fetch(ctx, params)
-	if err != nil {
-		return nil, err
-	}
-	return u.filterDownloadURLs(items, feedURL), nil
 }
 
 // requestURL returns the Torznab request URL for params on the configured feed.
@@ -123,7 +112,7 @@ func (u *upstream) fetch(ctx context.Context, params url.Values) ([]item, *url.U
 		httpclient.WithLabel("torznab "+u.name),
 		// Without it the loop's Debug lines miss component=indexer.
 		httpclient.WithLogger(u.log),
-		// The callers (classifyHarvestError, fetchRaw) log a failed query with more
+		// The callers (asker.failed, fetchRaw) log a failed query with more
 		// context, so the loop's own terminal WARN would double it.
 		httpclient.WithExhaustedLevel(slog.LevelDebug),
 		// The loop's bound, not a callback context: only the loop marks the expiry
@@ -306,16 +295,6 @@ var (
 	_ httpclient.Transient      = (*upstreamError)(nil)
 	_ httpclient.RetryAfterHint = (*upstreamError)(nil)
 )
-
-// filterDownloadURLs drops items whose download URL is not an absolute http(s)
-// URL on the same origin as the configured Prowlarr Torznab endpoint. The
-// curation lookup only proves an identifier is in the SeaDex snapshot; it does
-// not bind the download target, so a tampered Prowlarr response could
-// otherwise pair a curated id with an internal or attacker-controlled URL the
-// arr then fetches as a curated release (SSRF / arbitrary download, CWE-918).
-func (u *upstream) filterDownloadURLs(items []item, feedURL *url.URL) []item {
-	return u.filterPages(feedURL, items)[0]
-}
 
 // filterPages is filterDownloadURLs over the pages one search fetched, returning
 // each page's survivors in order. The pages are one observation, so the onset

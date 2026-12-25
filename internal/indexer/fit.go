@@ -17,7 +17,7 @@ import (
 // A stored title approved under another version, or under none, is not served
 // until these checks approve it again (journalItem.TitlePolicy,
 // ownedRelease.TitlePolicy): bump it with any change to what they approve.
-const titlePolicyVersion = 10
+const titlePolicyVersion = 11
 
 // wantKind is the kind of placement a title seadex-scout writes is built for.
 type wantKind uint8
@@ -45,11 +45,15 @@ func placeable(meta *EntryInfo) bool { return meta.TvdbID > 0 && !meta.NonAiredO
 // a resolved season 0 it is the mapped special run t is (twinRun), the one
 // season-0 placement this app writes, served only where the release's
 // season-0 decision agrees on it. Otherwise it comes from the file census: a
-// pack's season (packSeasonNumber), else the representative file's episode
+// pack's label (packPlacement), else the representative file's episode
 // span under the entry's resolved season when it has one, never season 0.
+// A series in its own order has a rule of its own (ownPlacement).
 // ok is false for an entry that is not placeable, and when nothing pins a
 // placement renderToken can write.
 func wantedPlacement(t *seadex.Torrent, meta *EntryInfo) (wanted, bool) {
+	if meta.NonAiredOrder {
+		return ownPlacement(t, meta)
+	}
 	if !placeable(meta) {
 		return wanted{}, false
 	}
@@ -62,11 +66,10 @@ func wantedPlacement(t *seadex.Torrent, meta *EntryInfo) (wanted, bool) {
 		}
 		w = wanted{kind: wantEpisodes, season: 0, first: first, last: last}
 	case isPack(t):
-		s, ok := packSeasonNumber(t, meta)
-		if !ok {
+		var ok bool
+		if w, ok = packPlacement(t, meta); !ok {
 			return wanted{}, false
 		}
-		w = wanted{kind: wantSeason, season: s}
 	default:
 		span, ok := episodeSpan(t.Files)
 		if !ok {
@@ -242,8 +245,7 @@ func (v seasonVeto) or(o seasonVeto) seasonVeto {
 
 // vetoedBy reports whether t makes a claim v refutes: one or several whole
 // seasons under the count veto, one under the seasons veto. No
-// harvested title, and no searched title but Radarr's, may serve such a
-// claim uncorrected.
+// searched title but Radarr's may serve such a claim.
 func (t *titleRead) vetoedBy(v seasonVeto) bool {
 	return v.count && t.readsSeason(true) || v.seasons && t.readsSeason(false)
 }
@@ -357,7 +359,7 @@ func (t *titleRead) unplaced(keys [len(sonarrLines)]string) bool {
 // of them, and no reader call, a show title's keys included, started once
 // the time the unit's reader calls took leaves less of within than
 // titleReadWorstCase. Only the reader calls spend within: the unit's other
-// work, a harvest's network wait included, never does. A call past either
+// work never does. A call past either
 // bound is not made: its title is deferred.
 type readBudget struct {
 	reads  int
@@ -493,7 +495,7 @@ func (c *titleCheck) approvedBare(title string, keys [len(sonarrLines)]string) t
 }
 
 // wireReady is the read-free precheck of a title seadex-scout writes (a
-// candidate or a harvest edit): it is its own wire text (onWire), within
+// candidate): it is its own wire text (onWire), within
 // readable's limits, and its version number is rev's.
 func wireReady(title string, rev release.Revision) bool {
 	return onWire(title) && readable(title) && release.ParseTitleRevision(title).Version == rev.Version

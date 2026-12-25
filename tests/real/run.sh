@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# The app beside a real Sonarr 5 and a real Sonarr 4, all of them thrown away
+# afterwards. It follows the README step by step: start, connect, check, read,
+# give Sonarr the feed, make a copy and bring it back. Needs Docker, jq and the
+# internet; run it on a machine that is thrown away too.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+sonarr5=ghcr.io/hotio/sonarr:nightly-5.0.0.3041@sha256:d095bb8069e4822b531d301975f17cfaf2354f51b6fd8175b363dea8fe063e67
+sonarr4=ghcr.io/hotio/sonarr:release-4.0.20.3014@sha256:897fc0a09c9949438d2763d9ee43ea40b052533f1d515a84101c91e75ed2dd04
+python=python:3.14-alpine
+failed=0
+want() { if [ "$2" = "$3" ]; then printf 'ok    %-58s %s\n' "$1" "$2"; else
+  printf 'WRONG %-58s %s, want %s\n' "$1" "$2" "$3"
+  failed=1
+fi; }
+scout() { docker exec -i seadex-scout /seadex-scout "$@"; }
+until_ok() {
+  for _ in $(seq "$1"); do
+    "${@:2}" >/dev/null 2>&1 && return 0
+    sleep 2
+  done
+  echo "gave up waiting: ${*:2}" >&2
+  return 1
+}
+
+docker build -q -t ghcr.io/cplieger/seadex-scout:next . >/dev/null
+docker compose -p house up -d --quiet-pull
+until_ok 30 sh -c 'docker inspect -f "{{.State.Health.Status}}" seadex-scout | grep -q "^healthy"'
+want "the container is healthy as its own user" "$(docker inspect -f '{{.State.Health.Status}} {{.Config.User}}' seadex-scout)" "healthy nonroot:nonroot"
+
+# As a hardened home runs it: another user, nothing writable but /data, no
+# rights and no port.
+strict=$(mktemp -d)
+sudo chown 1000:1000 "$strict"
+docker run -d --name strict --user 1000:1000 --read-only --cap-drop ALL --security-opt no-new-privileges:true --memory 512m --pids-limit 64 \
+  --tmpfs /tmp:size=16m,mode=1777,noexec,nosuid,nodev -v "$strict:/data" ghcr.io/cplieger/seadex-scout:next >/dev/null
+until_ok 30 sh -c 'docker inspect -f "{{.State.Health.Status}}" strict | grep -q "^healthy"'
+want "it runs read-only, as another user, without rights" "$(docker exec strict /seadex-scout call library.list | jq -c .missing)" '["comparison"]'
+docker rm -f strict >/dev/null
+
+# Sonarr 5 and the stand-in for Prowlarr stand in the app's network, Sonarr 4
+# in another one.
+docker network create elsewhere >/dev/null
+docker run -d --name prowlarr --network house_default -v "$PWD/tests/real/nyaa.py:/nyaa.py:ro" $python python -I /nyaa.py >/dev/null
+declare -A key
+start() { # name image network port
+  key[$1]=$(openssl rand -hex 16)
+  docker volume create "$1" >/dev/null
+  docker run --rm -v "$1:/config" $python sh -c "echo '<Config><ApiKey>${key[$1]}</ApiKey></Config>' > /config/config.xml && chown -R 1000:1000 /config"
+  docker run -d --name "$1" --network "$3" -p "127.0.0.1:$4:8989" -v "$1:/config" "$2" >/dev/null
+}
+start sonarr5 $sonarr5 house_default 18985
+start sonarr4 $sonarr4 elsewhere 18984
+sonarr() { # name port version method path [body]
+  curl -sS --fail-with-body -X "$4" -H "X-Api-Key: ${key[$1]}" -H 'Content-Type: application/json' ${6:+-d "$6"} "http://127.0.0.1:$2/api/$3$5"
+}
+until_ok 60 sonarr sonarr5 18985 v3 GET /system/status
+until_ok 60 sonarr sonarr4 18984 v3 GET /system/status
+
+add_series() { # name port
+  docker exec "$1" sh -c 'mkdir -p /tv && chown 1000:1000 /tv'
+  sonarr "$1" "$2" v3 POST /rootfolder '{"path":"/tv"}' >/dev/null
+  local found
+  found=$(sonarr "$1" "$2" v3 GET '/series/lookup?term=tvdb:424536' | jq -c '.[0] + {qualityProfileId:1,rootFolderPath:"/tv",monitored:true,seasonFolder:true,seriesType:"anime",addOptions:{searchForMissingEpisodes:false}}')
+  sonarr "$1" "$2" v3 POST /series "$found" | jq -r .title
+}
+want "Sonarr 5 has a series" "$(add_series sonarr5 18985)" "Frieren: Beyond Journey's End"
+want "Sonarr 4 has a series" "$(add_series sonarr4 18984)" "Frieren: Beyond Journey's End"
+sleep 10 # it fetches the episodes on its own
+
+connect() { # name tag url
+  jq -n --arg tag "$2" --arg url "$3" --arg key "${key[$1]}" '{"If-Match":$tag,
+    servers:[{id:"",kind:"sonarr",url:$url,public_url:"",key:{value:$key},only_tags:[],skip_tags:[]}],
+    prowlarr:{nyaa_url:"http://prowlarr:9696/1/api",animebytes_url:""},animebytes:{account:false}}' | scout call settings.save_connections -
+}
+# shellcheck disable=SC2329 # called through until_ok
+idle() { scout call jobs.list | jq -e '([.items[]|select(.kind=="full_check" and .ended!=null)]|length)>='"$1"' and all(.items[]; .ended!=null)'; }
+want "a wrong address is named" "$(connect sonarr5 '"default"' http://nobody:8989 | jq -r '.fields[0]|.path+" "+.code')" "servers[0].url no_answer"
+want "connected to Sonarr 5" "$(connect sonarr5 '"default"' http://sonarr5:8989 | jq -r '.value.servers[0].key.set')" true
+until_ok 120 idle 1
+scout call jobs.list | jq -c '[.items[]|select(.kind=="full_check")][0]|{state,code,started,ended}'
+season() { scout call library.list '{"name":"frieren"}' | jq -er '[.items[]|select(.season==1)][0]|select(.)|.name+" "+.verdict'; }
+want "Sonarr 5's season stands in the list" "$(season)" "Frieren: Beyond Journey's End no_file"
+want "nothing is missing" "$(scout call library.list | jq -c '.missing')" null
+
+secret=$(scout call feed.show | jq -r '.items[]|select(.name=="nyaa").secret')
+echo "::add-mask::$secret"
+add_feed() { # name port url
+  local form
+  form=$(sonarr "$1" "$2" v3 GET /indexer/schema | jq -c --arg url "$3" --arg key "$secret" '[.[]|select(.implementation=="Torznab")][0]
+    | .name="SeaDex" | .enableRss=true | .enableAutomaticSearch=true | .enableInteractiveSearch=true
+    | .fields |= map(if .name=="baseUrl" then .value=$url elif .name=="apiPath" then .value="/api" elif .name=="apiKey" then .value=$key
+        elif .name=="animeStandardFormatSearch" then .value=true elif .name=="categories" or .name=="animeCategories" then .value=[5070] else . end) | del(.presets)')
+  sonarr "$1" "$2" v3 POST /indexer "$form" | jq -r '.name // (.[0].errorMessage)'
+}
+here=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+want "Sonarr 5 takes the feed by the container's name" "$(add_feed sonarr5 18985 http://seadex-scout:9118/nyaa)" SeaDex
+want "Sonarr 4 takes it from another network by the machine's address" "$(add_feed sonarr4 18984 "http://$here:9118/nyaa")" SeaDex
+offers() { # name port
+  local id
+  id=$(sonarr "$1" "$2" v3 GET /series | jq '.[0].id')
+  sonarr "$1" "$2" v3 GET "/release?seriesId=$id&seasonNumber=1" | jq -c '[.[]|[.title,.fullSeason,.seasonNumber,.quality.quality.name]]'
+}
+answer='[["Frieren: Beyond Journey'"'"'s End S01 1080p BluRay Remux Dual Audio [PMR]",true,1,"Bluray-1080p Remux"]]'
+want "Sonarr 5 finds SeaDex's release and no other" "$(offers sonarr5 18985)" "$answer"
+want "Sonarr 4 finds SeaDex's release and no other" "$(offers sonarr4 18984)" "$answer"
+
+scout call copy.start >/dev/null
+until_ok 30 sh -c "docker exec seadex-scout /seadex-scout call copies.list | jq -e '.items|length>0'"
+copy=$(scout call copies.list | jq -r '.items[0].name')
+docker compose -p house stop -t 20 2>/dev/null
+want "it stops when it is told to" "$(docker inspect -f '{{.State.ExitCode}}' seadex-scout)" 0
+want "a copy comes back" "$(docker compose -p house run --rm -T seadex-scout restore "$copy" 2>/dev/null | grep -c 'app.db is back')" 1
+docker compose -p house up -d 2>/dev/null
+until_ok 60 sh -c 'docker inspect -f "{{.State.Health.Status}}" seadex-scout | grep -q "^healthy"'
+want "with the same feed secret" "$(scout call feed.show | jq -r '.items[]|select(.name=="nyaa").secret' | cmp -s - <(echo "$secret") && echo same)" same
+until_ok 120 season
+want "and the list is filled again" "$(season)" "Frieren: Beyond Journey's End no_file"
+want "no key and no secret in the log" "$(docker logs seadex-scout 2>&1 | grep -c -e "$secret" -e "${key[sonarr5]}" -e "${key[sonarr4]}")" 0
+if [ $failed = 1 ]; then docker logs seadex-scout 2>&1 | grep -v '"msg":"http"' | tail -40; fi
+exit $failed

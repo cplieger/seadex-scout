@@ -11,7 +11,7 @@
 package align
 
 import (
-	"encoding/json"
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -45,25 +45,28 @@ const (
 	// Sonarr's season-0 bucket, which can hold a different work entirely, and
 	// the map does not place it on episodes the item lists.
 	ScopeOffered
-	// ScopeEpisodes is an entry judged on exactly the files on the episodes the
-	// map places it on, like a mapped season: a film or special filed under
-	// season 0 whose season-0 episodes the item lists, or an entry that is part
-	// of a positive season, placed on some of the episodes the item lists there.
+	// ScopeEpisodes is an entry judged on exactly the files on a set of
+	// (season, episode) pairs the map places it on, like a mapped season: a
+	// film or special filed under season 0 whose season-0 episodes the item
+	// lists, an entry that is part of a positive season, placed on some of the
+	// episodes the item lists there, or a translated order's set (TranslateOrder).
 	ScopeEpisodes
 )
 
 // Entry is what one match says about the entry under comparison beyond its
 // item: the record, the positive seasons sibling records map
-// (mapping.Index.SiblingSeasons), the entry's own season ranges and its
-// season-0 episodes and its episodes of its positive season (all from
-// mapping.Index.MappingFor). A whole-series comparison reads the seasons, the
-// episodes scope reads Specials or Episodes.
+// (mapping.Index.SiblingSeasons), the entry's own season ranges, its
+// season-0 episodes, its episodes of its positive season and its aired
+// placements on the series (all from mapping.Index.MappingFor). A
+// whole-series comparison reads the seasons, the episodes scope reads
+// Specials or Episodes, and a series in another order reads Placements.
 type Entry struct {
 	Record         *mapping.Record
 	SiblingSeasons []int
 	Seasons        []mapping.SeasonRange
 	Specials       []int
 	Episodes       []int
+	Placements     []mapping.Placement
 	// AniListID is the SeaDex entry's own id, not Record.AniListID, which a
 	// title-fallback match leaves 0.
 	AniListID int
@@ -80,14 +83,15 @@ type scopeResult struct {
 	// for placed episodes, nil otherwise.
 	Revisions map[string]release.Revision
 	Groups    []string
-	// Episodes are the placed episodes judged and Missing those of them with no
-	// file, both of TVDB season Season, on ScopeEpisodes only.
-	Episodes []int
-	Missing  []int
-	Kind     ScopeKind
-	Season   int
-	HasFile  bool
-	Approx   bool
+	// Pairs are the placed episodes judged and Missing those of them with no
+	// file, on ScopeEpisodes only.
+	Pairs   []Pair
+	Missing []Pair
+	Kind    ScopeKind
+	// Season is the season a ScopeSeason result judges.
+	Season  int
+	HasFile bool
+	Approx  bool
 }
 
 // RecordSeason resolves, from a mapping record ALONE, which season the record pins
@@ -125,7 +129,9 @@ func scope(item *library.Item, rec *mapping.Record, specials, episodes []int) sc
 	// Radarr item is a movie even when a broken upstream mapping carries a
 	// season for it.
 	if item.Arr == library.ArrRadarr {
-		return scopeResult{Kind: ScopeMovie, Groups: item.Groups, HasFile: item.HasFile, Revisions: item.Revisions}
+		return scopeResult{
+			Kind: ScopeMovie, Groups: item.Groups, HasFile: item.HasFile, Revisions: item.Revisions,
+		}
 	}
 	switch kind, season := RecordSeason(rec); kind {
 	case ScopeSeason:
@@ -134,10 +140,9 @@ func scope(item *library.Item, rec *mapping.Record, specials, episodes []int) sc
 		}
 		// Group presence doubles as file presence here and in the specials branch:
 		// release.Classify falls back to the literal NOGRP for a group-less file.
-		g := item.SeasonGroups[season]
-		return scopeResult{Kind: ScopeSeason, Groups: g, HasFile: len(g) > 0, Revisions: item.SeasonRevisions[season]}
+		return seasonScope(item, season)
 	case ScopeOffered:
-		if placed, ok := episodesScope(item.Specials, specialSeason, specials); ok {
+		if placed, ok := episodesScope(item, pairsOf(specialSeason, specials)); ok {
 			return placed
 		}
 		// The bucket is read for what it HOLDS, never to attribute a file to this
@@ -152,36 +157,69 @@ func scope(item *library.Item, rec *mapping.Record, specials, episodes []int) sc
 	}
 }
 
+// seasonScope judges every file of the positive season.
+func seasonScope(item *library.Item, season int) scopeResult {
+	g := item.SeasonGroups[season]
+	return scopeResult{
+		Kind: ScopeSeason, Season: season, Groups: g, HasFile: len(g) > 0, Revisions: item.SeasonRevisions[season],
+	}
+}
+
+// translatedScope judges a placed translation's files: a promoted season's,
+// or those on its pairs. Every pair is an episode Sonarr lists, so one with
+// no file reads missing; false when a pair's file state is unknown.
+func translatedScope(item *library.Item, t *Translation) (scopeResult, bool) {
+	if t.Kind == ScopeSeason {
+		_, listed := item.Listed[t.Season] // absent when a file on it was not read
+		return seasonScope(item, t.Season), listed
+	}
+	scoped, known := pairsScope(t.Pairs, func(p Pair) (library.ListedEpisode, bool) {
+		if p.Season == specialSeason {
+			return item.Specials[p.Episode], !item.SpecialsUnknown()
+		}
+		listed, ok := item.Listed[p.Season]
+		return listed[p.Episode], ok
+	})
+	if !known {
+		return scopeResult{Kind: ScopeEpisodes, Pairs: t.Pairs}, false
+	}
+	return scoped, true
+}
+
 // partOfSeason scopes an entry to its placed episodes of season when they
 // are a proper part of the episodes the item lists there. An equal set is the
 // season itself, and an unknown listing, or a placed episode the item does
 // not list, leaves the season scope: nothing then shows which files are this
 // entry's.
 func partOfSeason(item *library.Item, season int, episodes []int) (scopeResult, bool) {
-	listed := item.Listed[season]
-	if len(episodes) == 0 || len(episodes) >= len(listed) {
+	if len(episodes) == 0 || len(episodes) >= len(item.Listed[season]) {
 		return scopeResult{}, false
 	}
-	return episodesScope(listed, season, episodes)
+	return episodesScope(item, pairsOf(season, episodes))
 }
 
-// episodesScope judges the files on the placed episodes of season, known
-// being the item's episodes there, false when they are unknown or it lists
-// one of the placed ones not at all: a file Sonarr cannot import there must
-// not be asked for.
-func episodesScope(known map[int]library.ListedEpisode, season int, placed []int) (scopeResult, bool) {
+// episodesScope judges the files on the placed pairs, false when there are
+// none or the item lists one of them not at all, its season's episodes
+// unread included: a file Sonarr cannot import there must not be asked for.
+func episodesScope(item *library.Item, placed []Pair) (scopeResult, bool) {
+	return pairsScope(placed, listedIn(item))
+}
+
+// pairsScope is episodesScope over lookup's answer for each pair, false
+// when there are none or lookup lists one of them not at all.
+func pairsScope(placed []Pair, lookup func(Pair) (library.ListedEpisode, bool)) (scopeResult, bool) {
 	if len(placed) == 0 {
 		return scopeResult{}, false
 	}
-	res := scopeResult{Kind: ScopeEpisodes, Season: season, Episodes: placed}
+	res := scopeResult{Kind: ScopeEpisodes, Pairs: placed}
 	readings := make(map[string][]release.Revision)
-	for _, ep := range placed {
-		held, listed := known[ep]
+	for _, p := range placed {
+		held, listed := lookup(p)
 		switch {
 		case !listed:
 			return scopeResult{}, false
 		case !held.HasFile:
-			res.Missing = append(res.Missing, ep)
+			res.Missing = append(res.Missing, p)
 			continue
 		}
 		res.HasFile = true
@@ -198,6 +236,251 @@ func episodesScope(known map[int]library.ListedEpisode, season int, placed []int
 		}
 	}
 	return res, true
+}
+
+// listedIn looks up the episode item lists at a pair: season 0's in
+// Specials, a positive season's in Listed.
+func listedIn(item *library.Item) func(Pair) (library.ListedEpisode, bool) {
+	return func(p Pair) (library.ListedEpisode, bool) {
+		if p.Season == specialSeason {
+			held, ok := item.Specials[p.Episode]
+			return held, ok
+		}
+		held, ok := item.Listed[p.Season][p.Episode]
+		return held, ok
+	}
+}
+
+// pairsOf is episodes of season as pairs.
+func pairsOf(season int, episodes []int) []Pair {
+	out := make([]Pair, 0, len(episodes))
+	for _, ep := range episodes {
+		out = append(out, Pair{Season: season, Episode: ep})
+	}
+	return out
+}
+
+// Pair is one episode of a Sonarr series, by its season and episode number.
+type Pair struct {
+	Season  int
+	Episode int
+}
+
+func comparePairs(a, b Pair) int {
+	return cmp.Or(cmp.Compare(a.Season, b.Season), cmp.Compare(a.Episode, b.Episode))
+}
+
+// SeriesEpisode is one episode a Sonarr series lists in its chosen order,
+// with the TVDB episode id Sonarr keeps on it, 0 when Sonarr has none.
+type SeriesEpisode struct {
+	Season  int
+	Episode int
+	TVDBID  int
+}
+
+// PlaceCause says why a copy could not be placed on its series' episodes.
+type PlaceCause int
+
+const (
+	// Placed means every placement resolved.
+	Placed PlaceCause = iota
+	// NotPlaced means the entry lands on no episode of the series.
+	NotPlaced
+	// OrderNoMappingID means animap gives no TVDB episode id for a placement.
+	OrderNoMappingID
+	// OrderNoSonarrID means an id is not in the series' listing while Sonarr
+	// lists some episode of it with id 0: a refresh in Sonarr fixes it.
+	OrderNoSonarrID
+	// OrderNotInOrder means an id is not in the listing although every listed
+	// episode has one: TheTVDB built the order from other episode records.
+	OrderNotInOrder
+)
+
+// String is the cause's wire name, "" for Placed.
+func (c PlaceCause) String() string {
+	switch c {
+	case NotPlaced:
+		return "not_placed"
+	case OrderNoMappingID:
+		return "order_no_mapping_id"
+	case OrderNoSonarrID:
+		return "order_no_sonarr_id"
+	case OrderNotInOrder:
+		return "order_not_in_order"
+	default:
+		return ""
+	}
+}
+
+// Numbering says whether a translated copy's pairs are its aired placement's.
+type Numbering int
+
+const (
+	// NumberingNone is an untranslated copy's.
+	NumberingNone Numbering = iota
+	// NumberingSame means the translated pairs equal the aired pairs as a set,
+	// so the feed's aired label names exactly the copy's episodes in Sonarr.
+	NumberingSame
+	// NumberingDiffers means they do not.
+	NumberingDiffers
+)
+
+// String is the numbering's wire name, "" for NumberingNone.
+func (n Numbering) String() string {
+	switch n {
+	case NumberingSame:
+		return "same"
+	case NumberingDiffers:
+		return "differs"
+	default:
+		return ""
+	}
+}
+
+// Translation is an entry's scope in its series' own episode order. Pairs
+// (sorted), Kind and Numbering are set only when Cause is Placed, Season only
+// on ScopeSeason. Found of Total counts the distinct aired episodes the entry
+// lands on whose TVDB episode id the listing holds.
+type Translation struct {
+	Pairs     []Pair
+	Kind      ScopeKind
+	Season    int
+	Numbering Numbering
+	Cause     PlaceCause
+	Found     int
+	Total     int
+}
+
+// TranslateOrder places an entry on a Sonarr series by TVDB episode id,
+// listed being every episode the series lists in its chosen order, season 0
+// included, and placed the entry's placements on that series. Placements on
+// one aired episode count once. When every id resolves, the pairs are one
+// episode set with no season-shape rule, promoted to ScopeSeason when they
+// are every listed episode of one positive season; otherwise the Cause names
+// the first of not_placed, order_no_mapping_id, order_no_sonarr_id and
+// order_not_in_order that holds.
+func TranslateOrder(listed []SeriesEpisode, placed []mapping.Placement) Translation {
+	byID, sonarrLacksID := listingIDs(listed)
+	seen := make(map[Pair]struct{}, len(placed))
+	var aired, pairs []Pair
+	mappingLacksID := false
+	for _, p := range placed {
+		at := Pair{Season: p.Season, Episode: p.Episode}
+		if _, dup := seen[at]; dup {
+			continue
+		}
+		seen[at] = struct{}{}
+		aired = append(aired, at)
+		if p.TVDBID == 0 {
+			mappingLacksID = true
+		} else if to, ok := byID[p.TVDBID]; ok {
+			pairs = append(pairs, to)
+		}
+	}
+	t := Translation{Found: len(pairs), Total: len(aired)}
+	switch {
+	case t.Total == 0:
+		t.Cause = NotPlaced
+	case mappingLacksID:
+		t.Cause = OrderNoMappingID
+	case t.Found < t.Total && sonarrLacksID:
+		t.Cause = OrderNoSonarrID
+	case t.Found < t.Total:
+		t.Cause = OrderNotInOrder
+	}
+	if t.Cause != Placed {
+		return t
+	}
+	// Two aired episodes animap gives one id would otherwise count one
+	// Sonarr episode twice in the set.
+	slices.SortFunc(pairs, comparePairs)
+	t.Pairs = slices.Compact(pairs)
+	t.Kind = ScopeEpisodes
+	if season, ok := wholeSeason(listed, t.Pairs); ok {
+		t.Kind, t.Season = ScopeSeason, season
+	}
+	slices.SortFunc(aired, comparePairs)
+	t.Numbering = NumberingDiffers
+	if slices.Equal(t.Pairs, aired) {
+		t.Numbering = NumberingSame
+	}
+	return t
+}
+
+// Special reports whether every pair is in season 0, so the copy is a
+// special in its series' order; false for a translation that did not place.
+func (t *Translation) Special() bool {
+	return len(t.Pairs) > 0 && !slices.ContainsFunc(t.Pairs, func(p Pair) bool { return p.Season != specialSeason })
+}
+
+// Translate is e's translation onto item's own episode order, nil when item
+// is judged in aired order: a movie, a series in aired order, or one in
+// another order whose episode list is unread, which cannot translate
+// (OrderUnread).
+func Translate(item *library.Item, e *Entry) *Translation {
+	if item.Order == nil || item.EpisodeTVDB == nil {
+		return nil
+	}
+	t := TranslateOrder(seriesEpisodes(item), e.Placements)
+	return &t
+}
+
+// OrderUnread reports whether item is a series in another order than the
+// aired one whose episode list was not read: its files cannot be placed in
+// that order, so it is judged as a placeholder is.
+func OrderUnread(item *library.Item) bool {
+	return item.Order != nil && item.EpisodeTVDB == nil
+}
+
+// seriesEpisodes is every episode item lists, ordered by season and
+// episode, so a TVDB episode id Sonarr repeats resolves the same way on
+// every pass.
+func seriesEpisodes(item *library.Item) []SeriesEpisode {
+	var out []SeriesEpisode
+	for season, eps := range item.EpisodeTVDB {
+		for ep, id := range eps {
+			out = append(out, SeriesEpisode{Season: season, Episode: ep, TVDBID: id})
+		}
+	}
+	slices.SortFunc(out, func(a, b SeriesEpisode) int {
+		return comparePairs(Pair{Season: a.Season, Episode: a.Episode}, Pair{Season: b.Season, Episode: b.Episode})
+	})
+	return out
+}
+
+// listingIDs indexes listed by TVDB episode id, the first episode keeping a
+// repeated id, and reports whether any listed episode has id 0.
+func listingIDs(listed []SeriesEpisode) (byID map[int]Pair, lacksID bool) {
+	byID = make(map[int]Pair, len(listed))
+	for _, ep := range listed {
+		if ep.TVDBID == 0 {
+			lacksID = true
+			continue
+		}
+		if _, dup := byID[ep.TVDBID]; !dup {
+			byID[ep.TVDBID] = Pair{Season: ep.Season, Episode: ep.Episode}
+		}
+	}
+	return byID, lacksID
+}
+
+// wholeSeason reports the positive season whose every listed episode the
+// sorted pairs are; season 0 is never promoted.
+func wholeSeason(listed []SeriesEpisode, pairs []Pair) (int, bool) {
+	season := pairs[0].Season
+	if season == specialSeason || pairs[len(pairs)-1].Season != season {
+		return 0, false
+	}
+	inSeason := make(map[int]struct{})
+	for _, ep := range listed {
+		if ep.Season == season {
+			inSeason[ep.Episode] = struct{}{}
+		}
+	}
+	if len(inSeason) != len(pairs) {
+		return 0, false
+	}
+	return season, true
 }
 
 // String names the scope kind for an operator-facing label: "movie",
@@ -218,34 +501,6 @@ func (k ScopeKind) String() string {
 	default:
 		return "series"
 	}
-}
-
-// EpisodeLabel renders episode numbers of season for an operator, runs
-// collapsed: season 0's [9 10 12] is "S00E09-E10, S00E12". It is "" for none.
-func EpisodeLabel(season int, episodes []int) string {
-	var parts []string
-	for i := 0; i < len(episodes); {
-		j := i
-		for j+1 < len(episodes) && episodes[j+1] == episodes[j]+1 {
-			j++
-		}
-		part := fmt.Sprintf("S%02dE%02d", season, episodes[i])
-		if j > i {
-			part += fmt.Sprintf("-E%02d", episodes[j])
-		}
-		parts = append(parts, part)
-		i = j + 1
-	}
-	return strings.Join(parts, ", ")
-}
-
-// MarshalJSON encodes the kind as its String() name, so a machine-readable
-// consumer reads the same vocabulary a human does instead of an integer whose
-// meaning is this file's iota order.
-//
-// The type owns its own encoding deliberately.
-func (k ScopeKind) MarshalJSON() ([]byte, error) {
-	return json.Marshal(k.String())
 }
 
 // ClaimsCoverage reports whether this (item, record) pair may stand in for
@@ -277,14 +532,23 @@ func PlacedInSeries(e *Entry) bool {
 }
 
 // HoldsFile reports whether item may hold e's file on the unit Decide judges
-// it on, false when that unit provably holds none. A placeholder or a withheld
-// comparison holds one whatever the placement: its files are unknown or not
-// trusted to be e's. Otherwise a Sonarr series e is not PlacedInSeries holds
-// none, and unread season-0 episodes of a specials placement hold one.
+// it on, false when that unit provably holds none. A placeholder, a series
+// in another order that is unread or does not translate, and a withheld
+// comparison hold one whatever the placement: their files are unknown, not
+// placed or not trusted to be e's. A translated copy holds one when its
+// translated scope does. Otherwise a Sonarr series e is not PlacedInSeries
+// holds none, and unread season-0 episodes of a specials placement hold one.
 func HoldsFile(item *library.Item, e *Entry) bool {
-	switch {
-	case !item.Comparable(), Withholding(item, e) != WithheldNone:
+	if !item.Comparable() || OrderUnread(item) {
 		return true
+	}
+	t := Translate(item, e)
+	switch {
+	case withholding(item, e, t) != WithheldNone, t != nil && t.Cause != Placed:
+		return true
+	case t != nil:
+		scoped, known := translatedScope(item, t)
+		return !known || scoped.HasFile
 	case item.Arr == library.ArrRadarr:
 		return item.HasFile
 	case !PlacedInSeries(e):
@@ -316,9 +580,9 @@ type summary struct {
 	Groups []string
 	// superseded is the set of best groups held behind the listing once each
 	// group's held revision is folded across the counted seasons, and held
-	// their folded readings.
+	// the folded reading per best group.
 	superseded  []string
-	held        []release.Revision
+	held        map[string]release.Revision
 	Seasons     int
 	AnyAlt      bool
 	AnyUnlisted bool
@@ -336,17 +600,52 @@ type summary struct {
 // seasons are THIS entry's is ownSeason's single-source call. Reachable edge: an
 // item whose every season belongs to siblings sums to ZERO seasons.
 func summarizeWholeSeries(item *library.Item, listing *Listing, siblingSeasons []int, seasons []mapping.SeasonRange) summary {
+	var units []seasonUnit
+	for season, groups := range item.SeasonGroups {
+		if season != specialSeason && len(groups) > 0 && ownSeason(season, siblingSeasons, seasons) {
+			units = append(units, seasonUnit{groups: groups, revisions: item.SeasonRevisions[season]})
+		}
+	}
+	return summarize(units, listing)
+}
+
+// seasonUnit is what one season holds for an entry.
+type seasonUnit struct {
+	revisions map[string]release.Revision
+	groups    []string
+}
+
+// pairUnits is what each season holds of pairs, sorted; a season without a
+// file on any of them is left out. ok is false for pairs of one season alone,
+// which are one unit.
+func pairUnits(item *library.Item, pairs []Pair) (units []seasonUnit, ok bool) {
+	if pairs[0].Season == pairs[len(pairs)-1].Season {
+		return nil, false
+	}
+	for len(pairs) > 0 {
+		n := slices.IndexFunc(pairs, func(p Pair) bool { return p.Season != pairs[0].Season })
+		if n < 0 {
+			n = len(pairs)
+		}
+		if scoped, known := pairsScope(pairs[:n], listedIn(item)); known && scoped.HasFile {
+			units = append(units, seasonUnit{groups: scoped.Groups, revisions: scoped.Revisions})
+		}
+		pairs = pairs[n:]
+	}
+	return units, true
+}
+
+// summarize judges each unit by itself, so that one good season does not
+// answer for another.
+func summarize(units []seasonUnit, listing *Listing) summary {
 	seen := make(map[string]struct{})
 	var s summary
 	var bestGroups []string
 	readings := make(map[string][]release.Revision)
-	for season, groups := range item.SeasonGroups {
-		if season == specialSeason || len(groups) == 0 || !ownSeason(season, siblingSeasons, seasons) {
-			continue
-		}
+	for _, u := range units {
 		s.Seasons++
-		s.Groups = appendMissingGroups(s.Groups, seen, groups)
-		switch groupLadder(groups, listing) {
+		s.Groups = appendMissingGroups(s.Groups, seen, u.groups)
+		switch groupLadder(u.groups, listing) {
 		case StandingAlt:
 			s.AnyAlt = true
 		case StandingUnlisted:
@@ -354,25 +653,24 @@ func summarizeWholeSeries(item *library.Item, listing *Listing, siblingSeasons [
 		case StandingUnverified:
 			s.AnyUnverified = true
 		case StandingBest:
-			bestGroups = append(bestGroups, groups...)
-			for _, group := range groups {
+			bestGroups = append(bestGroups, u.groups...)
+			for _, group := range u.groups {
 				normalized := release.NormalizeGroup(group)
-				readings[normalized] = append(readings[normalized], item.SeasonRevisions[season][normalized])
+				readings[normalized] = append(readings[normalized], u.revisions[normalized])
 			}
 		case StandingNoFile, StandingBestSuperseded:
-			// unreachable: the loop skips empty seasons and groupLadder
-			// never reads revisions
+			// unreachable: a unit holds a file and groupLadder never reads
+			// revisions
 		}
 	}
 	// The listing's newest revision spans the whole entry, so a season with no
 	// reissued episode must not read behind it on its own: the held side is
 	// folded across the counted seasons first.
-	held := make(map[string]release.Revision, len(readings))
+	s.held = make(map[string]release.Revision, len(readings))
 	for group, revs := range readings {
-		held[group] = release.NewestRevision(revs...)
+		s.held[group] = release.NewestRevision(revs...)
 	}
-	s.superseded = supersededGroups(bestGroups, held, listing)
-	s.held = heldReadings(s.superseded, held)
+	s.superseded = supersededGroups(bestGroups, s.held, listing)
 	slices.Sort(s.Groups)
 	s.Approx = s.Seasons > 1 || len(s.Groups) > 1
 	return s
@@ -399,4 +697,38 @@ func appendMissingGroups(out []string, seen map[string]struct{}, groups []string
 		out = append(out, group)
 	}
 	return out
+}
+
+// PairLabel renders sorted pairs for an operator, runs collapsed: [0:9 0:10
+// 1:3] is "S00E09-E10, S01E03". It is "" for none.
+func PairLabel(pairs []Pair) string {
+	var parts []string
+	for i := 0; i < len(pairs); {
+		j := i
+		for j+1 < len(pairs) && pairs[j+1] == (Pair{Season: pairs[j].Season, Episode: pairs[j].Episode + 1}) {
+			j++
+		}
+		part := fmt.Sprintf("S%02dE%02d", pairs[i].Season, pairs[i].Episode)
+		if j > i {
+			part += fmt.Sprintf("-E%02d", pairs[j].Episode)
+		}
+		parts = append(parts, part)
+		i = j + 1
+	}
+	return strings.Join(parts, ", ")
+}
+
+// Unread reports whether item is a series in another order whose episodes e
+// stands on were not read this time: the episode list, or the file on one of
+// them. Nothing is known then, which is not "maybe": an earlier result stays.
+func Unread(item *library.Item, e *Entry) bool {
+	if OrderUnread(item) {
+		return true
+	}
+	t := Translate(item, e)
+	if t == nil || t.Cause != Placed {
+		return false
+	}
+	_, known := translatedScope(item, t)
+	return !known
 }

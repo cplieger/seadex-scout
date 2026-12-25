@@ -1,0 +1,223 @@
+package app
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/cplieger/bolttable/v2"
+	"github.com/cplieger/go/api"
+	"github.com/cplieger/seadex-scout/internal/audit"
+)
+
+// Verdict says how a title stands against SeaDex.
+type Verdict string
+
+// The verdicts, what asks for something first.
+var verdicts = []string{
+	string(audit.VerdictUnlisted), "have_alt", string(audit.VerdictOlderRevision), string(audit.VerdictUnverified), "unattributed",
+	"withheld", string(audit.VerdictNoFile), string(audit.VerdictBest), string(audit.VerdictNotOnSeaDex),
+}
+
+// The calls and the settings find a word list by its method.
+var _ = [...]interface{ Values() []string }{Verdict(""), ServerKind(""), FeedName("")}
+
+// Values lists the verdicts.
+func (Verdict) Values() []string { return verdicts }
+
+// Title is one film, one season or one special of the library, compared with
+// one entry of SeaDex.
+type Title struct {
+	// Names this line for as long as the title and the entry are there.
+	ID string `json:"id"`
+	// The number of the library server it is in.
+	Server string     `json:"server"`
+	Kind   ServerKind `json:"kind"`
+	Name   string     `json:"name"`
+	// 0 when the entry is no single season.
+	Season int `json:"season"`
+	// The episodes the entry is, such as S00E09-E10, when it is not a whole
+	// season.
+	Episodes string `json:"episodes"`
+	// Which of them have no file.
+	MissingEpisodes string  `json:"missing_episodes"`
+	Special         bool    `json:"special"`
+	Verdict         Verdict `json:"verdict"`
+	// More about the verdict: mixed, theoretical or incomplete.
+	Note string `json:"note"`
+	// Why it was not compared, or could not be placed.
+	Reason string `json:"reason"`
+	// The release groups of the files that are there.
+	Have []string `json:"have"`
+	// With have_older_revision: the version that is there, such as v1, and the
+	// newest one SeaDex lists of the same group.
+	HaveVersion string `json:"have_version"`
+	BestVersion string `json:"best_version"`
+	// The files could not be read, so have is not known rather than empty.
+	HaveUnknown bool `json:"have_unknown"`
+	// The comparison is rough: the files belong to more than this entry.
+	Rough bool `json:"rough"`
+	// What SeaDex lists.
+	Releases []ListedRelease `json:"releases"`
+	// The entry's number at AniList, 0 when SeaDex has none.
+	AniListID int `json:"anilist_id"`
+	// Its page at SeaDex.
+	SeaDexURL string `json:"seadex_url"`
+	// Its page in the library server.
+	ServerURL string `json:"server_url"`
+	// The order the series is numbered in, when it is not the aired one.
+	Order string `json:"order"`
+}
+
+// ListedRelease is one release SeaDex lists.
+type ListedRelease struct {
+	Tracker string `json:"tracker"`
+	Group   string `json:"group"`
+	URL     string `json:"url"`
+	Best    bool   `json:"best"`
+	// Warnings of SeaDex, such as broken.
+	Warnings []string `json:"warnings"`
+	// The settings leave it out.
+	Skipped bool `json:"skipped"`
+	// It cannot be fetched with these settings, or its link is not usable.
+	OutOfReach bool `json:"out_of_reach"`
+}
+
+func titleOf(connection string, r *audit.Row) Title {
+	t := Title{
+		ID: fmt.Sprintf("%s:%d:%d", connection, r.ArrID, r.AniListID), Server: connection, Kind: ServerKind(r.Arr), Name: r.Title,
+		Season: r.Season, Episodes: r.Episodes, MissingEpisodes: r.MissingEpisodes, Special: r.Special, Verdict: Verdict(r.Verdict),
+		Note: string(r.Qualifier), Reason: r.Unplaced, Have: append([]string{}, r.CurrentGroups...), HaveUnknown: r.GroupsUnknown, Rough: r.Approx,
+		Releases: []ListedRelease{}, AniListID: r.AniListID, SeaDexURL: r.SeaDexURL, ServerURL: r.ArrURL, Order: cmp.Or(r.Order.Name, r.Order.Type),
+	}
+	if r.Verdict == audit.VerdictOlderRevision {
+		t.HaveVersion, t.BestVersion = r.CurrentRevision.String(), r.BestRevision.String()
+	}
+	if r.Verdict == "withheld" {
+		t.Reason = r.Withheld.String()
+	}
+	for i := range r.Releases {
+		x := &r.Releases[i]
+		t.Releases = append(t.Releases, ListedRelease{
+			Tracker: x.Tracker, Group: x.Group, URL: x.URL, Best: x.Best, Warnings: append([]string{}, x.Warnings...),
+			Skipped: x.Filtered, OutOfReach: x.Unobtainable,
+		})
+	}
+	return t
+}
+
+// sortKey orders the list: what asks for something first, then by name.
+func (t *Title) sortKey() string {
+	return fmt.Sprintf("%02d|%s|%04d|%s", slices.Index(verdicts, string(t.Verdict)), strings.ToLower(t.Name), t.Season, t.ID)
+}
+
+type titleQuery struct {
+	api.Page
+	// Only these verdicts.
+	Verdict []Verdict `query:"verdict,optional" max:"9"`
+	// Only titles whose name holds this text.
+	Name string `query:"name,optional" max:"200"`
+}
+
+type titleRef struct {
+	ID string `path:"id" min:"1" max:"100"`
+}
+
+// NoTitle refuses a title that is not in the library list.
+var NoTitle = api.Code{Name: "no_such_title", Status: http.StatusNotFound, About: "The library list has no such line. It may have gone with the last check."}
+
+func (a *App) titleCalls() []api.Call {
+	return []api.Call{
+		{
+			Name: "library.list", Method: http.MethodGet, Path: "/api/library", Needs: libraryRead, Shows: []string{kindLibrary},
+			About:  "Lists the library as the last full check left it, what asks for something first. as_of is the age of the oldest part; missing names what could not be read, a library server by its id, and comparison when there is no list yet.",
+			Handle: api.Do(a.listTitles),
+		},
+		{
+			Name: "library.get", Method: http.MethodGet, Path: "/api/library/{id}", Needs: libraryRead, Shows: []string{kindLibrary}, Codes: []api.Code{NoTitle},
+			About: "Reads one line of the library list.",
+			Handle: api.Do(func(ctx context.Context, in titleRef) (t Title, err error) {
+				found := false
+				err = a.db.View(ctx, func(r *bolttable.ReadTx) error {
+					t, found, err = titles.Get(r, in.ID)
+					return err
+				})
+				if err == nil && !found {
+					err = api.Refuse(NoTitle, "")
+				}
+				return t, err
+			}),
+		},
+	}
+}
+
+func (a *App) listTitles(ctx context.Context, in titleQuery) (api.List[Title], error) {
+	var all []Title
+	counts, known := map[string]int{}, map[string]Reading{}
+	name := strings.ToLower(in.Name)
+	err := a.db.View(ctx, func(r *bolttable.ReadTx) error {
+		if err := each(r, readings, func(k string, v *Reading) { known[k] = *v }); err != nil {
+			return err
+		}
+		return each(r, titles, func(_ string, t *Title) {
+			if !strings.Contains(strings.ToLower(t.Name), name) {
+				return
+			}
+			counts[string(t.Verdict)]++
+			if len(in.Verdict) == 0 || slices.Contains(in.Verdict, t.Verdict) {
+				all = append(all, *t)
+			}
+		})
+	})
+	if err != nil {
+		return api.List[Title]{}, err
+	}
+	slices.SortFunc(all, func(a, b Title) int { return strings.Compare(a.sortKey(), b.sortKey()) })
+	total := len(all)
+	out := api.List[Title]{Items: []Title{}, Total: &total, Counts: map[string]map[string]int{"verdict": counts}, Freshness: freshness(known)}
+	if known[comparison].At.IsZero() {
+		out.Total, out.Counts = nil, nil // no list yet is not an empty one
+	}
+	from, there := slices.BinarySearchFunc(all, in.Position, func(t Title, at string) int { return strings.Compare(t.sortKey(), at) })
+	if there {
+		from++
+	}
+	if in.Position == "" {
+		from = 0
+	}
+	to := min(from+in.Limit, total)
+	out.Items = append(out.Items, all[from:to]...)
+	if to < total && to > from {
+		at := all[to-1].sortKey()
+		out.Next = &at
+	}
+	return out, nil
+}
+
+// freshness is how old the oldest part of the list is, and which sources did
+// not answer the last time. Before the first comparison that itself is
+// missing.
+func freshness(known map[string]Reading) api.Freshness {
+	var f api.Freshness
+	if known[comparison].At.IsZero() {
+		return api.Freshness{Missing: []string{comparison}}
+	}
+	var oldest time.Time
+	for name, r := range known {
+		if r.Missed != "" {
+			f.Missing = append(f.Missing, name)
+		}
+		if !r.At.IsZero() && (oldest.IsZero() || r.At.Before(oldest)) {
+			oldest = r.At
+		}
+	}
+	slices.Sort(f.Missing)
+	if !oldest.IsZero() {
+		f.AsOf = &oldest
+	}
+	return f
+}

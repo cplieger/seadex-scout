@@ -235,6 +235,9 @@ func (i *Index) MappingFor(rec *Record) (Mapping, bool) {
 	if m.SpecialsTvdb != rec.TvdbID {
 		m.Specials, m.SpecialEpisode, m.SpecialsTvdb, m.SpecialsEpisodes = nil, 0, 0, 0
 	}
+	if m.PlacementsTvdb != rec.TvdbID {
+		m.Placements, m.PlacementsTvdb = nil, 0
+	}
 	if rec.TvdbID != m.EpisodesTvdb || rec.SeasonTvdb != m.EpisodesSeason {
 		m.Episodes, m.EpisodesTvdb, m.EpisodesSeason = nil, 0, 0
 	}
@@ -388,16 +391,6 @@ func indexedRecordCount(records []Record) int {
 		}
 	}
 	return len(seen)
-}
-
-// IndexedRecords reports how many of the cached records survive into the served
-// index (distinct positive AniList IDs) - the one count every mapping log
-// attribute reports.
-func (c *Cache) IndexedRecords() int {
-	if c == nil {
-		return 0
-	}
-	return indexedRecordCount(c.Records)
 }
 
 // cacheUsable reports whether a cached record set is usable as an effective

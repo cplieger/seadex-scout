@@ -35,18 +35,33 @@ type Mapping struct {
 	// Episodes are the episodes of positive season EpisodesSeason of
 	// EpisodesTvdb the entry is, when every entry episode is stated there,
 	// and none lands on season 0.
-	Episodes         []int `json:"episodes,omitempty"`
-	SeasonsTvdb      int   `json:"seasons_tvdb,omitempty"`
-	SpecialsTvdb     int   `json:"specials_tvdb,omitempty"`
-	SpecialsEpisodes int   `json:"specials_episodes,omitempty"`
-	EpisodesTvdb     int   `json:"episodes_tvdb,omitempty"`
-	EpisodesSeason   int   `json:"episodes_season,omitempty"`
+	Episodes []int `json:"episodes,omitempty"`
+	// Placements are every episode of PlacementsTvdb the entry lands on,
+	// season 0 and default placements included, each once, sorted; none when
+	// an entry episode is unstated there, since where it lands is unknown.
+	Placements       []Placement `json:"placements,omitempty"`
+	SeasonsTvdb      int         `json:"seasons_tvdb,omitempty"`
+	SpecialsTvdb     int         `json:"specials_tvdb,omitempty"`
+	SpecialsEpisodes int         `json:"specials_episodes,omitempty"`
+	EpisodesTvdb     int         `json:"episodes_tvdb,omitempty"`
+	EpisodesSeason   int         `json:"episodes_season,omitempty"`
 	// SpecialEpisode is the one season-0 episode of SpecialsTvdb that every
 	// landing names, when every entry episode lands there, at least one
 	// landing is stated, and a default among them withholds Specials.
 	SpecialEpisode int `json:"special_episode,omitempty"`
+	PlacementsTvdb int `json:"placements_tvdb,omitempty"`
 }
 
+// Placement is one TVDB episode animap places an entry on, numbered in
+// TheTVDB's aired order, with its TVDB episode id, 0 when animap holds none.
+type Placement struct {
+	Season  int `json:"season"`
+	Episode int `json:"episode"`
+	TVDBID  int `json:"tvdb_id,omitempty"`
+}
+
+// empty reports that m states none of the scope facts (Seasons, Specials,
+// Episodes, SpecialEpisode); Placements are not one.
 func (m *Mapping) empty() bool {
 	return m.SpecialEpisode == 0 && len(m.Seasons) == 0 && len(m.Specials) == 0 && len(m.Episodes) == 0
 }
@@ -116,7 +131,7 @@ func project(doc *mapread.Document, budget int) (projection, error) {
 // addAnime keys anime aid's facts by its AniDB id.
 func (p *projection) addAnime(x *mapread.Index, aid int) {
 	_, m, stated := entryFacts(x, mapread.Entry{Parts: []mapread.Part{{AniDBID: aid, Kind: mapread.Regular}}})
-	if !m.empty() {
+	if !m.empty() || m.Placements != nil {
 		p.mappings[aid] = m
 	}
 	if stated {
@@ -130,7 +145,7 @@ func (p *projection) addEntry(x *mapread.Index, al int) {
 	e, _ := x.Entry(al)
 	rec, m, stated := entryFacts(x, e)
 	if rec.AniDBID == 0 {
-		if !m.empty() {
+		if !m.empty() || m.Placements != nil {
 			p.aniListMappings[al] = m
 		}
 		if stated {
@@ -272,6 +287,16 @@ func (v *tvdbView) mapping() Mapping {
 	if v.unstated > 0 {
 		return m
 	}
+	if m.Placements = v.placements(); m.Placements != nil {
+		m.PlacementsTvdb = v.series
+	}
+	v.landOnOne(&m)
+	return m
+}
+
+// landOnOne sets m's specials or episodes when the entry's episodes land on
+// season 0 alone or on one positive season alone.
+func (v *tvdbView) landOnOne(m *Mapping) {
 	positive := v.positive()
 	_, onZero := v.landings[0]
 	switch {
@@ -289,7 +314,6 @@ func (v *tvdbView) mapping() Mapping {
 		m.Episodes, _ = v.targets(positive[0])
 		m.EpisodesTvdb, m.EpisodesSeason = v.series, positive[0]
 	}
-	return m
 }
 
 func (v *tvdbView) seasons() Mapping {
@@ -320,6 +344,45 @@ func (v *tvdbView) ranges() []SeasonRange {
 		return cmp.Or(cmp.Compare(a.First, b.First), cmp.Compare(a.Season, b.Season))
 	})
 	return out
+}
+
+// placements is every episode of the view's series the entry's episodes
+// land on, each once, ordered by season and episode, nil for none.
+func (v *tvdbView) placements() []Placement {
+	byEpisode := v.placementIDs()
+	if len(byEpisode) == 0 {
+		return nil
+	}
+	out := make([]Placement, 0, len(byEpisode))
+	for at, id := range byEpisode {
+		out = append(out, Placement{Season: at[0], Episode: at[1], TVDBID: id})
+	}
+	slices.SortFunc(out, func(a, b Placement) int {
+		return cmp.Or(cmp.Compare(a.Season, b.Season), cmp.Compare(a.Episode, b.Episode))
+	})
+	return out
+}
+
+// placementIDs maps each episode of the view's series the entry's episodes
+// land on, as season and episode, to the largest TVDB episode id animap
+// gives it.
+func (v *tvdbView) placementIDs() map[[2]int]int {
+	byEpisode := make(map[[2]int]int)
+	for _, ep := range v.episodes {
+		for _, ref := range ep.Refs {
+			st, ok := v.x.Episode(ref.Ref)
+			if !ok || st.TVDB == nil {
+				continue
+			}
+			for _, p := range st.TVDB.Placements {
+				if p.Series == v.series {
+					at := [2]int{p.Season, p.Episode}
+					byEpisode[at] = max(byEpisode[at], p.ID)
+				}
+			}
+		}
+	}
+	return byEpisode
 }
 
 // targets is every TVDB episode of season on the view's series the entry's

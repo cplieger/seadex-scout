@@ -2,16 +2,12 @@ package indexer
 
 import (
 	"cmp"
-	"crypto/sha256"
-	"encoding/hex"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/cplieger/seadex-scout/internal/classify"
 	"github.com/cplieger/seadex-scout/internal/payload"
-	"github.com/cplieger/seadex-scout/internal/release"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
@@ -34,14 +30,16 @@ type journalItem struct {
 	// the one case the original reaches Sonarr (twinsFor). A stored item without
 	// it reads as a film's title.
 	NonFilm bool `json:"NonFilm,omitempty"`
+	// OwnOrder is whether the title was written while Sonarr numbered the
+	// series in its own order, whose numbers its title may carry (ownPlacement).
+	OwnOrder bool `json:"OwnOrder,omitempty"`
 }
 
 // feedJournalMaxAge bounds how long a newly curated release stays in the
 // synthesized RSS journal. The arrs poll RSS on a minutes-scale sync interval,
 // so 14 days is generous - it survives a week-long arr outage with margin -
 // while keeping the feed a recent-additions journal rather than a catalogue
-// re-broadcast. An aged-out item leaves the journal AND drops its cached
-// harvested title; its identity stays in the never-pruned publication log, so
+// re-broadcast. An aged-out item leaves the journal; its identity stays in the never-pruned publication log, so
 // it can never re-enter the journal as new.
 const feedJournalMaxAge = 14 * 24 * time.Hour
 
@@ -74,7 +72,7 @@ type journalPass struct {
 
 // journalKey returns a torrent's journal identity - its tracker key
 // (nyaa:{id} / ab:{id}), the same stable id the search curation set and the
-// harvest matching key on - or "" when the torrent has no parseable tracker
+// trackers' answers key on - or "" when the torrent has no parseable tracker
 // id (such a torrent cannot be journaled: no download link is buildable
 // either).
 func journalKey(t *seadex.Torrent) string { return trackerKey(t.Tracker, t.URL) }
@@ -375,6 +373,7 @@ func (w *FeedWriter) occurrenceItem(occ curatedRef, info *EntryInfo, key string,
 		AniListID:            occ.entry.AniListID,
 		TitlePolicy:          titlePolicyVersion,
 		NonFilm:              info.Kind != KindMovie,
+		OwnOrder:             info.NonAiredOrder,
 	}
 	if !journalIdentityMatches(&it) {
 		// The GUID-to-Key invariant at creation: an occurrence whose page URL is
@@ -516,9 +515,7 @@ func foldHolderCategories(it *journalItem, info *EntryInfo) {
 }
 
 // filmTitled reports whether it carries a film's title, by its stored NonFilm
-// or by info. With any holder's info the item is listed under Movies
-// (foldHolderCategories); with the info of its own entry no harvest edit
-// writes a placement into it (journalPass.census).
+// or by info; the item is then listed under Movies (foldHolderCategories).
 func (it *journalItem) filmTitled(info *EntryInfo) bool {
 	return info.Kind == KindMovie || !it.NonFilm
 }
@@ -554,7 +551,7 @@ func currentHashes(refs []curatedRef) []string {
 // pass WARN publishes it as
 // ab_releases_skipped, the attribute an operator's log queries already read.
 type journalStats struct {
-	harvest            harvestStats
+	asked              askStats
 	added              int
 	pruned             int
 	dropped            int
@@ -603,9 +600,8 @@ func (p *journalPass) carryItem(it *journalItem, scope string) (journalItem, boo
 	if scopeOfKey(it.Key) != scope {
 		// The feed an item was loaded from IS its scope binding. A key naming the OTHER
 		// tracker (only reachable from a corrupted or hand-edited snapshot) would
-		// otherwise re-render with the wrong tracker's download link, consume a
-		// rate-paced harvest query against the wrong upstream, and be dropped again by
-		// every reader load (rebuild*DownloadURLs) for the item's whole journal window.
+		// otherwise re-render with the wrong tracker's download link and be dropped
+		// again by every reader load (rebuild*DownloadURLs) for the item's whole journal window.
 		p.w.log.Debug("indexer journal item refused: key names another tracker scope",
 			"key", it.Key, "feed_scope", scope, "cause", "scope-mismatch")
 		p.js.dropped++
@@ -743,18 +739,19 @@ func (p *journalPass) storedIdentityHolds(it *journalItem) bool {
 // applyStoredOrder judges a de-curated render under a non-aired order: that of
 // the series the current EntryInfo of the entry whose title it carries names,
 // or that of the series its stored TvdbID names, since the entry's mapping may
-// have moved since the render. Every holder twins identically (titleVote), so
+// have moved since the render. A title written under such an order (OwnOrder)
+// is judged so after the series left it, too. Every holder twins identically (titleVote), so
 // that series is the twin's too. The twin goes; so does an item whose title is
 // not a film's by its stored NonFilm or the entry's current KindSeries, since
 // the title may hold a TheTVDB season and cannot be re-rendered. KindUnknown
 // is no such evidence: a film whose typing is gone keeps its title.
 func (p *journalPass) applyStoredOrder(it *journalItem) (journalItem, bool) {
 	info := p.infoFor(it.AniListID)
-	if !info.NonAiredOrder && !p.nonAired(it.TvdbID) {
+	if !it.OwnOrder && !info.NonAiredOrder && !p.nonAired(it.TvdbID) {
 		return *it, true
 	}
 	if it.NonFilm || info.Kind == KindSeries {
-		p.w.log.Debug("indexer journal item refused: its series uses a non-aired episode order and the stored title cannot be re-rendered",
+		p.w.log.Debug("indexer journal item refused: its series uses or used a non-aired episode order and the stored title cannot be re-rendered",
 			"key", it.Key, "cause", "non-aired-order")
 		p.js.dropped++
 		return journalItem{}, false
@@ -840,41 +837,8 @@ func (p *journalPass) carryJournal(prevFeed []journalItem, scope string) []journ
 	return kept
 }
 
-// census is the pass's evidence (packCensus) for each journal item in feeds
-// whose key it holds: every curated item is judged on its whole identity
-// (passEvidence.identity), and a de-curated one keeps its title. A key two rows carry
-// is unplaceable when either row is, whichever comes first.
-func (p *journalPass) census(feeds ...[]journalItem) map[string]packCensus {
-	census := make(map[string]packCensus)
-	for _, feed := range feeds {
-		for i := range feed {
-			key := feed[i].Key
-			if !p.lists(key) {
-				continue
-			}
-			id := p.ev.identity(key)
-			c := censusOf(&id, p.ev.seasonZero(id.root, p.infoFor), p.infoFor)
-			own := p.infoFor(feed[i].AniListID)
-			c.unplaceable = census[key].unplaceable || !placeable(&own) || feed[i].filmTitled(&own)
-			census[key] = c
-		}
-	}
-	return census
-}
-
 // lists reports whether SeaDex lists key now (the pass's curated index).
 func (p *journalPass) lists(key string) bool { return len(p.ev.cur[key]) > 0 }
-
-// listed is the rows of feed whose key SeaDex lists now, in order.
-func (p *journalPass) listed(feed []journalItem) []journalItem {
-	out := make([]journalItem, 0, len(feed))
-	for i := range feed {
-		if p.lists(feed[i].Key) {
-			out = append(out, feed[i])
-		}
-	}
-	return out
-}
 
 // growJournal adds the newly published torrents to the per-scope journals.
 func (p *journalPass) growJournal(entries []seadex.Entry) (nyaa, ab []journalItem) {
@@ -1043,419 +1007,4 @@ func (js *journalStats) unpublished(o renderOutcome) {
 	case renderUnresolvable:
 		js.unresolvable++
 	}
-}
-
-// applyTitles serves each current-policy journal item's harvested tracker
-// title as the audit decides it (titleAudit.served); an item the audit does
-// not judge, or that this pass withholds, keeps its title. The cache holds
-// the raw title, so each decision starts from what the tracker wrote; the
-// GUID, the RSS dedupe identity, never changes with the title.
-func applyTitles(items []journalItem, titles map[string]string, audit titleAudit) {
-	for i := range items {
-		raw := titles[items[i].Key]
-		if raw == "" || items[i].TitlePolicy != titlePolicyVersion {
-			continue
-		}
-		if title, judged := audit.served(items[i].Key, raw); judged {
-			items[i].Title = title
-		}
-	}
-}
-
-// titleBasis is what an edit of a harvested title rests on: the file facts
-// its holders agreed on and the season the raw title states; a holder that
-// contradicts it vetoes the edit (contradicts).
-type titleBasis struct {
-	Files fileFacts
-	// Special is the holders' agreed special run (s0Decision), the one
-	// placement a correction under S00 of a specials identity (Specials) may
-	// write; SpecialRun is whether they agree on one.
-	Special wanted
-	Season  int
-	// Seasoned is whether the raw title states Season: a season or
-	// episodes reading, where an absolute one states none.
-	Seasoned bool
-	// NoPlacement is whether the edit may write no placement (correct): the
-	// item carries a film's title, its own entry is not placeable, or a
-	// holder's series is numbered in a non-aired order.
-	NoPlacement bool
-	Specials    bool
-	SpecialRun  bool
-}
-
-// fileFacts is what one holder's files state about its payload
-// (holderWordOf).
-type fileFacts struct {
-	// Coverage digests the census spans sorted and merged into runs
-	// (coverageOf), "" when the census states no span for every file.
-	Coverage string
-	Revision release.Revision
-	// Span is a single episode's span (episodeSpan), set with the Single
-	// grade: its season (payload.AbsoluteSeason for an absolute number) and
-	// its numbers.
-	Span payload.EpisodeSpan
-	// Season is the one season a pack's files name (packSeason), and Named
-	// whether they name one; an absolute-numbered pack under no SxxExx folder
-	// names none. OwnedSeason and OwnedNamed are the same over the files' own
-	// SxxExx tokens (ownedPackSeason), never a context season.
-	Season      int
-	OwnedSeason int
-	Grade       packEvidence
-	Named       bool
-	OwnedNamed  bool
-}
-
-// agrees reports whether two holders' files state the same grade and
-// revision and, for one episode, the same span; their coverage is folded
-// apart (packCensus.vetoes).
-func (f *fileFacts) agrees(g *fileFacts) bool {
-	if f.Grade != g.Grade || f.Revision != g.Revision {
-		return false
-	}
-	return f.Grade != packEvidenceSingle || f.Span == g.Span
-}
-
-// holderWord is one holder's evidence on a harvested title.
-type holderWord struct {
-	files       fileFacts
-	season      int
-	seasonKnown bool
-	// nonAired: Sonarr numbers the holder's entry's series in a non-aired
-	// order (EntryInfo.NonAiredOrder).
-	nonAired bool
-	// inexact: its files cannot tell one episode from several, or their
-	// numbering restarts (payload.Episodes.Inexact).
-	inexact bool
-	// veto is what its files refute of a whole-season title (seasonVetoOf).
-	veto seasonVeto
-}
-
-// contradicts reports whether holder h vetoes an edit resting on b: its
-// entry's known resolved season is not the season the title states, or its
-// files state another grade, revision or episode. Files naming two real
-// seasons grade a pack or inexact, which vetoes too (vetoes), and a
-// one-season title over them is withheld (seasonVeto).
-func (b *titleBasis) contradicts(h *holderWord) bool {
-	if b.Seasoned && h.seasonKnown && h.season != b.Season {
-		return true
-	}
-	return h.files.Grade != packEvidenceUnknown && !h.files.agrees(&b.Files)
-}
-
-// statesOtherSeason reports whether f names a season other than season: a
-// single episode's stated span, or the one season a pack's files name, by
-// every stated season or by the files' own. An absolute number names none.
-func (f *fileFacts) statesOtherSeason(season int) bool {
-	if f.Grade == packEvidenceSingle {
-		return f.Span.Season != payload.AbsoluteSeason && f.Span.Season != season
-	}
-	return f.Named && f.Season != season || f.OwnedNamed && f.OwnedSeason != season
-}
-
-// packCensus is the evidence a pass holds about one journal item's harvested
-// title: each holder's word and how many info hashes the item's identity is
-// known by (two or more name two payloads).
-type packCensus struct {
-	holders []holderWord
-	// special is the holders' agreed special run when specialRun; specials:
-	// a holder's entry resolves season 0, so a served title may place only
-	// that run (s0Decision).
-	special wanted
-	hashes  int
-	// unplaceable: the journal item gets no app-made placement: it carries a
-	// film's title (filmTitled), or its own entry is not placeable.
-	unplaceable bool
-	specials    bool
-	specialRun  bool
-}
-
-// twoPayloads reports whether the item's identity names two payloads, which
-// vetoes every edit.
-func (c *packCensus) twoPayloads() bool { return c.hashes > 1 }
-
-// vetoes reports whether the holders contradict an edit resting on b: a
-// holder contradicts b or its files are inexact (save a lone holder's proven
-// pack, whose edit can only add its revision to a season title), two readable
-// coverages differ, b's own first (a coverage one side cannot read abstains),
-// or, where no holder resolves a season, a holder's files state another season.
-func (c *packCensus) vetoes(b *titleBasis) bool {
-	coverage := b.Files.Coverage
-	resolved, otherSeason := false, false
-	for i := range c.holders {
-		h := &c.holders[i]
-		if b.contradicts(h) || h.inexact && (len(c.holders) > 1 || h.files.Grade != packEvidencePack) {
-			return true
-		}
-		resolved = resolved || h.seasonKnown
-		otherSeason = otherSeason || h.files.statesOtherSeason(b.Season)
-		switch {
-		case h.files.Coverage == "":
-		case coverage == "":
-			coverage = h.files.Coverage
-		case h.files.Coverage != coverage:
-			return true
-		}
-	}
-	// With no resolved season, the files' own seasons are the title's only check.
-	return b.Seasoned && !resolved && otherSeason
-}
-
-// basis is the basis an edit of a title read as p would rest on: the files of
-// the first holder that states facts, p's season, and whether the edit may
-// write no placement.
-func (c *packCensus) basis(p *lineRead) titleBasis {
-	b := titleBasis{Season: p.season, Seasoned: p.kind != placeAbsolute}
-	if i := slices.IndexFunc(c.holders, func(h holderWord) bool { return h.files.Grade != packEvidenceUnknown }); i >= 0 {
-		b.Files = c.holders[i].files
-	}
-	b.NoPlacement = c.unplaceable || slices.ContainsFunc(c.holders, func(h holderWord) bool { return h.nonAired })
-	b.Specials, b.Special, b.SpecialRun = c.specials, c.special, c.specialRun
-	return b
-}
-
-// saw reports whether a holder's files have grade g, which the warnings read
-// whatever the other holders say.
-func (c *packCensus) saw(g packEvidence) bool {
-	return slices.ContainsFunc(c.holders, func(h holderWord) bool { return h.files.Grade == g })
-}
-
-// veto is what any holder's files refute of a whole-season title
-// (holderWord.veto), whatever the other holders say: Sonarr may take such a
-// title over them for the season.
-func (c *packCensus) veto() seasonVeto {
-	var v seasonVeto
-	for i := range c.holders {
-		v = v.or(c.holders[i].veto)
-	}
-	return v
-}
-
-// titleAudit is applyTitles' title-vs-file-list cross-check, and the one place a
-// harvested title is edited: census holds the pass's evidence per journal key
-// (journalPass.census), check reads the titles, and report is the per-pass
-// diagnostic sink (FeedWriter.packDisagreementReporter). The zero value judges
-// nothing.
-type titleAudit struct {
-	census map[string]packCensus
-	check  *titleCheck
-	report func(key string, titlePack, filesPack, corrected bool)
-}
-
-// served is judge's answer for the harvested title raw of the item at key,
-// after raw's read; unjudged without a census for the key.
-func (a titleAudit) served(key, raw string) (string, bool) {
-	c, ok := a.census[key]
-	if !ok {
-		return "", false
-	}
-	r := a.check.read(raw)
-	return a.judge(key, raw, &r, &c)
-}
-
-// judge decides raw from its reading r over census c; unjudged, the item
-// keeps its own title. With one payload, a plain reading no holder vetoes is
-// served as titleBasis.edit decides. disagreement reports; then raw as
-// written is withheld unless admits passes it (never an unfinished read),
-// and an uncorrected whole-season claim a holder's files refute is withheld
-// (packCensus.veto).
-func (a titleAudit) judge(key, raw string, r *titleRead, c *packCensus) (string, bool) {
-	p, plain := r.plain()
-	title, corrected := raw, false
-	if plain && !c.twoPayloads() {
-		if b := c.basis(&p); !c.vetoes(&b) {
-			var o titleOutcome
-			if title, corrected, o = b.edit(a.check, r, &p, raw); o == titleDeferred {
-				return "", false
-			}
-		}
-	}
-	refuted := r.vetoedBy(c.veto())
-	a.disagreement(key, refuted, &p, plain, c, corrected)
-	if !corrected && (!c.admits(r) || refuted) {
-		return "", false
-	}
-	return title, true
-}
-
-// admits reports whether a harvested title read r may be served as written:
-// it places season 0 only as the identity's season-0 decision agreed
-// (seasonZeroAuthorized), and over a specials census nothing else.
-func (c *packCensus) admits(r *titleRead) bool {
-	if c.specials && !r.placesNothing() && !r.placesSeasonZero() {
-		return false
-	}
-	return r.seasonZeroAuthorized(c.special, c.specialRun)
-}
-
-// disagreement reports how a title reading (p when plain) disagrees with the
-// holders' files: a whole-season claim they refute (refuted, judge's
-// titleRead.vetoedBy), plain or not; or one plain episode over a pack. A
-// read that did not finish reports nothing.
-func (a titleAudit) disagreement(key string, refuted bool, p *lineRead, plain bool, c *packCensus, corrected bool) {
-	switch {
-	case refuted:
-		a.warn(key, true, false, corrected)
-	case plain && p.kind != placeSeason && p.first == p.last && c.saw(packEvidencePack):
-		a.warn(key, false, true, false)
-	}
-}
-
-// titleEdit is a journal edit of a harvested title: the edited title and the
-// placement it must read as, its numbers at bytes [start, end).
-type titleEdit struct {
-	title      string
-	w          wanted
-	start, end int
-}
-
-// edit decides one plain, unvetoed reading p of raw: a whole season over a
-// single-episode list becomes that episode of the title's season (correct),
-// and a title reading an older revision than the payload gets the payload's
-// after its token (withRevision), a pack's only when the title names a whole
-// season, since the pack's revision may be another episode's. The edit is
-// served only once it reads as made (editOf, approved), else raw is;
-// corrected reports a served correction, and o is titleDeferred when the
-// edit's check did not finish.
-func (b *titleBasis) edit(check *titleCheck, r *titleRead, p *lineRead, raw string) (title string, corrected bool, o titleOutcome) {
-	ed := titleEdit{title: raw, w: p.wanted(), start: p.tokenStart, end: p.tokenEnd}
-	if p.kind == placeSeason && b.Files.Grade == packEvidenceSingle && !b.NoPlacement {
-		corrected = b.correct(&ed)
-	}
-	rev := release.ParseTitleRevision(raw)
-	if revised := withRevision(ed.title, ed.end, b.Files.Revision); revised != ed.title && (p.kind == placeSeason || b.Files.Grade != packEvidencePack) {
-		ed.title, rev = revised, b.Files.Revision
-	}
-	if ed.title == raw {
-		return raw, false, titleOK
-	}
-	e, ok := editOf(r, ed.w, ed.start, ed.end)
-	if !ok || !wireReady(ed.title, rev) {
-		return raw, false, titleRefused
-	}
-	if o = check.approved(ed.title, &e); o != titleOK {
-		return raw, false, o
-	}
-	return ed.title, corrected, o
-}
-
-// correct turns ed, a whole season over b's single-episode list, into that
-// episode of the title's season, keeping every other byte, and reports
-// whether it did: not when the list names no one episode. Under S00 the
-// episode is the agreed run of a specials identity's decision (b.Special),
-// the one season-0 placement a correction writes; outside one it does not
-// correct. A holder of a specials identity resolves season 0, so it vetoes
-// any other season (contradicts).
-func (b *titleBasis) correct(ed *titleEdit) bool {
-	w := wanted{kind: wantEpisodes, season: ed.w.season, first: b.Files.Span.First, last: b.Files.Span.Last}
-	switch {
-	case ed.w.season != 0:
-	case !b.Specials || !b.SpecialRun:
-		return false
-	default:
-		w = b.Special
-	}
-	token := renderToken(w)
-	if token == "" {
-		return false
-	}
-	ed.title = ed.title[:ed.start] + token + ed.title[ed.end:]
-	ed.w, ed.end = w, ed.start+len(token)
-	return true
-}
-
-// warn reports one disagreement through the audit's sink, if it has one.
-func (a titleAudit) warn(key string, titlePack, filesPack, corrected bool) {
-	if a.report == nil {
-		return
-	}
-	a.report(key, titlePack, filesPack, corrected)
-}
-
-// censusOf reads the evidence (packCensus) of one journal item's identity:
-// its holders' words, the count of hashes it is known by and its season-0
-// decision s0, so the audit can tell what a harvested title claims from what
-// the release ships.
-func censusOf(id *itemIdentity, s0 *s0Decision, infoFor EntryInfoFunc) packCensus {
-	c := packCensus{holders: make([]holderWord, 0, len(id.holders)), hashes: len(id.hashes)}
-	for _, ref := range id.holders {
-		c.holders = append(c.holders, holderWordOf(ref, infoFor))
-	}
-	c.specials, c.special, c.specialRun = s0.specials, s0.run, s0.agreed
-	return c
-}
-
-// holderWordOf is what one holder states: its files' facts, whether they name
-// two real seasons, and its entry's resolved season. A holder whose files
-// prove nothing (packEvidenceUnknown) states no file facts.
-func holderWordOf(ref curatedRef, infoFor EntryInfoFunc) holderWord {
-	t := ref.torrent
-	info := infoFor(ref.entry.AniListID)
-	season, oneSeason, _ := packSeason(t.Files)
-	h := holderWord{
-		season: info.Season, seasonKnown: info.SeasonKnown, nonAired: info.NonAiredOrder,
-		inexact: payload.EpisodesOf(t.Files).Inexact(), veto: seasonVetoOf(t.Files),
-	}
-	grade := packEvidenceOf(t)
-	if grade == packEvidenceUnknown {
-		return h
-	}
-	h.files = fileFacts{Grade: grade, Revision: classify.PayloadRevision(t.Files), Coverage: coverageOf(t.Files)}
-	switch grade {
-	case packEvidenceSingle:
-		h.files.Span, _ = episodeSpan(t.Files)
-	case packEvidencePack:
-		h.files.Season, h.files.Named = season, oneSeason
-		h.files.OwnedSeason, h.files.OwnedNamed = ownedPackSeason(t.Files)
-	}
-	return h
-}
-
-// coverageOf digests a census's episode coverage: its spans sorted and merged
-// into runs, so it keeps each file's season, absolute numbering and gaps; ""
-// when the census states no span for every file (payload.Episodes.Spans).
-func coverageOf(files []seadex.File) string {
-	spans, ok := payload.EpisodesOf(files).Spans()
-	if !ok || len(spans) == 0 {
-		return ""
-	}
-	slices.SortFunc(spans, func(a, b payload.EpisodeSpan) int {
-		return cmp.Or(cmp.Compare(a.Season, b.Season), cmp.Compare(a.First, b.First), cmp.Compare(a.Last, b.Last))
-	})
-	var text []byte
-	run := spans[0]
-	for _, s := range spans[1:] {
-		if s.Season == run.Season && s.First <= run.Last+1 {
-			run.Last = max(run.Last, s.Last)
-			continue
-		}
-		text = appendRun(text, run)
-		run = s
-	}
-	sum := sha256.Sum256(appendRun(text, run))
-	return hex.EncodeToString(sum[:16])
-}
-
-// appendRun appends one coverage run's text, "season:first-last;".
-func appendRun(text []byte, s payload.EpisodeSpan) []byte {
-	text = strconv.AppendInt(text, int64(s.Season), 10)
-	text = append(text, ':')
-	text = strconv.AppendInt(text, int64(s.First), 10)
-	text = append(text, '-')
-	text = strconv.AppendInt(text, int64(s.Last), 10)
-	return append(text, ';')
-}
-
-// retainTitles prunes the harvested-title cache to the keys still present in
-// the journal feeds, so an aged-out or dropped item's cached title leaves with
-// it (its publication record guarantees it can never return to need it).
-func retainTitles(titles map[string]string, feeds ...[]journalItem) map[string]string {
-	kept := make(map[string]string, len(titles))
-	for _, feed := range feeds {
-		for i := range feed {
-			if t, ok := titles[feed[i].Key]; ok {
-				kept[feed[i].Key] = t
-			}
-		}
-	}
-	return kept
 }

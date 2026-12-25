@@ -24,62 +24,6 @@ func TestShrunk(t *testing.T) {
 	}
 }
 
-// TestAdvanceIsTheTransitionRuleForBothCadences pins the rule the reconcile- and
-// tick-cadence streaks share. The reset arm is the half that could drift: a streak
-// counts CONSECUTIVE failures, so evidence of success has to zero it.
-func TestAdvanceIsTheTransitionRuleForBothCadences(t *testing.T) {
-	t.Parallel()
-	tests := map[string]struct {
-		start     int
-		degraded  bool
-		escalate  int
-		wantCount int
-		wantFired bool
-	}{
-		"first failure below threshold":      {start: 0, degraded: true, escalate: 2, wantCount: 1, wantFired: false},
-		"reaching the threshold fires":       {start: 1, degraded: true, escalate: 2, wantCount: 2, wantFired: true},
-		"past the threshold keeps firing":    {start: 9, degraded: true, escalate: 2, wantCount: 10, wantFired: true},
-		"success resets from a long streak":  {start: 47, degraded: false, escalate: 2, wantCount: 0, wantFired: false},
-		"success on a zero streak is a noop": {start: 0, degraded: false, escalate: 2, wantCount: 0, wantFired: false},
-		"the tick cadence uses the same rule with its own number": {
-			start: 7, degraded: true, escalate: TickEscalationThreshold, wantCount: 8, wantFired: true,
-		},
-		"the tick cadence does not fire at the reconcile number": {
-			start: 1, degraded: true, escalate: TickEscalationThreshold, wantCount: 2, wantFired: false,
-		},
-	}
-	for name, tc := range tests {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			counter := tc.start
-			fired := Advance(&counter, tc.degraded, tc.escalate)
-			if counter != tc.wantCount {
-				t.Errorf("counter = %d, want %d", counter, tc.wantCount)
-			}
-			if fired != tc.wantFired {
-				t.Errorf("fired = %v, want %v", fired, tc.wantFired)
-			}
-		})
-	}
-}
-
-// TestCadenceThresholdsAreDistinctAndOrdered pins why there are two constants
-// rather than one reused number: the count is cadence-relative, so the same
-// integer means about 2h on the tick and 8 days on the reconcile. Collapsing
-// them stretches the threshold to a week once the passes it counts stop running
-// hourly.
-func TestCadenceThresholdsAreDistinctAndOrdered(t *testing.T) {
-	t.Parallel()
-	if TickEscalationThreshold <= ReconcileEscalationThreshold {
-		t.Errorf("TickEscalationThreshold (%d) must exceed ReconcileEscalationThreshold (%d): the tick runs far more often, so it needs more consecutive failures to mean the same elapsed time",
-			TickEscalationThreshold, ReconcileEscalationThreshold)
-	}
-	if ShrunkWalkAcceptThreshold <= ReconcileEscalationThreshold {
-		t.Errorf("ShrunkWalkAcceptThreshold (%d) must exceed ReconcileEscalationThreshold (%d), or the guard would accept the smaller library before it ever escalated to ERROR",
-			ShrunkWalkAcceptThreshold, ReconcileEscalationThreshold)
-	}
-}
-
 // TestApproachingLimitIsTheOneWarningThresholdEveryByteCapShares pins the two
 // properties a reader cannot infer: the comparison is INCLUSIVE, so a payload
 // landing exactly on the fraction warns, and the limit is divided before it is

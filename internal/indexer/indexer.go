@@ -47,7 +47,7 @@ func newScopeLatches() map[string]*atomic.Bool {
 }
 
 // UpstreamConfig is the Prowlarr upstream wiring shared by the feed server
-// (search proxying) and the feed writer (title harvesting). ProwlarrAPIKey and
+// (search proxying) and the feed writer (ask.go). ProwlarrAPIKey and
 // ABPasskey are secrets and are never logged. An empty Nyaa/AnimeBytes URL
 // disables that upstream. ABPasskey is appended to synthesized AB RSS download
 // links (search links go through Prowlarr); empty DROPS the AB RSS feed entirely
@@ -102,7 +102,7 @@ type Config struct {
 }
 
 // wireUpstreams builds one upstream per configured Prowlarr per-indexer Torznab
-// URL, for the server (search proxying) or the feed writer (title harvesting), so
+// URL, for the server (search proxying) or the feed writer (ask.go), so
 // both query the exact tracker set the operator configured with the same client,
 // headers and retry discipline. It is called by New and NewFeedWriter from the
 // SAME UpstreamConfig those constructors read their enablement from, which is

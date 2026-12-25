@@ -1,11 +1,9 @@
 package indexer
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -17,9 +15,6 @@ import (
 	"time"
 
 	"github.com/cplieger/go/slogx/capture"
-	"github.com/cplieger/seadex-scout/internal/payload"
-	"github.com/cplieger/seadex-scout/internal/release"
-	"github.com/cplieger/seadex-scout/internal/releasename/episode"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/tagfilter"
 )
@@ -33,7 +28,7 @@ import (
 // (d) the body is a rapid property or a fuzz target, whose harness re-runs it
 // while shrinking; or (e) continuing risks a synctest deadlock or a blocked send.
 
-// newTestWriter builds a FeedWriter for path with no harvest upstreams (the
+// newTestWriter builds a FeedWriter for path with no upstreams (the
 // common shape of the journal tests). Nyaa is always configured (a fake Nyaa
 // Torznab URL, the tracker's on switch - without it the Nyaa journal is
 // neither carried nor grown). abConfigured wires a fake AB Torznab URL
@@ -99,16 +94,6 @@ func seedEmptyFeed(t *testing.T, path string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(emptyFeedJSON), 0o600); err != nil {
 		t.Fatalf("seed empty ledger: %v", err)
-	}
-}
-
-// seedLedgerWithCursor is seedEmptyFeed plus a persisted harvest rotation
-// cursor, for tests pinning where the next rebuild's title harvest resumes.
-func seedLedgerWithCursor(t *testing.T, path, cursor string) {
-	t.Helper()
-	snap := `{"version":2,"owners":{},"published":{},"nyaa_feed":[],"ab_feed":[],"harvest_cursor":` + strconv.Quote(cursor) + `}`
-	if err := os.WriteFile(path, []byte(snap), 0o600); err != nil {
-		t.Fatalf("seed ledger with cursor: %v", err)
 	}
 }
 
@@ -336,72 +321,6 @@ func TestRebuildJournalsNewlyCurated(t *testing.T) {
 	}
 }
 
-// TestRebuildPrunesAgedItemsAndTitles pins the prune contract: an item older
-// than feedJournalMaxAge leaves the journal AND drops its cached harvested
-// title, while the publication log keeps its identity - so the pruned item can
-// never re-enter the journal as new even though SeaDex still curates it.
-func TestRebuildPrunesAgedItemsAndTitles(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "feed.json")
-	w := newTestWriter(path, "", false)
-	t0 := time.Date(2026, time.July, 1, 12, 0, 0, 0, time.UTC)
-	w.now = func() time.Time { return t0 }
-	seedEmptyFeed(t, path)
-	entries := []seadex.Entry{nyaaEntry(7, 42, true, "Show - S01E01 (1080p) [G].mkv")}
-	if err := w.Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
-		t.Fatalf("Rebuild: %v", err)
-	}
-	// Hand-cache a harvested title for the journaled item, as a harvest would.
-	snap := readSnapshotFile(t, path)
-	if len(snap.NyaaFeed) != 1 {
-		t.Fatalf("feed = %d items, want 1", len(snap.NyaaFeed))
-	}
-	snap.Titles = map[string]string{"nyaa:42": "Show S01 1080p BluRay [G]"}
-	writeSnapshotFile(t, path, &snap)
-
-	// Within the window the cached title is served. The harvested title claims a
-	// whole season ("S01") over a file list that proves ONE episode, so the
-	// pack-claim correction rewrites its season token in place before serving -
-	// the corrected form is still the HARVESTED text (group + BluRay), which is
-	// what distinguishes it from the synthesized "Show - S01E01 (1080p) [G]".
-	t1 := t0.Add(24 * time.Hour)
-	w.now = func() time.Time { return t1 }
-	if err := w.Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
-		t.Fatalf("within-window Rebuild: %v", err)
-	}
-	snap = readSnapshotFile(t, path)
-	if len(snap.NyaaFeed) != 1 || snap.NyaaFeed[0].Title != "Show S01E01 1080p BluRay [G]" {
-		t.Fatalf("within-window feed = %+v, want the cached harvested title served", snap.NyaaFeed)
-	}
-
-	// Past the window the item ages out, its title cache entry goes with it,
-	// and the publication log keeps the identity.
-	t2 := t0.Add(feedJournalMaxAge + time.Hour)
-	w.now = func() time.Time { return t2 }
-	if err := w.Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
-		t.Fatalf("prune Rebuild: %v", err)
-	}
-	snap = readSnapshotFile(t, path)
-	if len(snap.NyaaFeed) != 0 {
-		t.Errorf("feed after prune = %d items, want 0", len(snap.NyaaFeed))
-	}
-	if len(snap.Titles) != 0 {
-		t.Errorf("titles after prune = %v, want empty (the aged-out item drops its cached title)", snap.Titles)
-	}
-	if !snap.Published["nyaa:42"] {
-		t.Errorf("publication log lost the pruned identity: %v", snap.Published)
-	}
-
-	// The torrent is still curated: it must never resurrect as new.
-	t3 := t2.Add(3 * time.Hour)
-	w.now = func() time.Time { return t3 }
-	if err := w.Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
-		t.Fatalf("post-prune Rebuild: %v", err)
-	}
-	if snap := readSnapshotFile(t, path); len(snap.NyaaFeed) != 0 {
-		t.Errorf("feed after post-prune rebuild = %d items, want 0 (pruned items never re-enter)", len(snap.NyaaFeed))
-	}
-}
-
 // TestRebuildSharedTorrentMergesBestWins pins the shared-torrent fold: a
 // torrent attached to two SeaDex entries (same tracker key) journals as ONE
 // item with best-wins on the marker and the categories of both entries
@@ -445,8 +364,8 @@ func TestRebuildSharedTorrentMergesBestWins(t *testing.T) {
 // item's identity fields (AniListID, InfoURL) must come from the LOWEST
 // AniList id, regardless of the untrusted upstream catalogue order - a
 // first-wins fold would flip the served InfoURL and AniListID between
-// rebuilds whenever the catalogue order changes, and AniListID also drives
-// harvest grouping.
+// rebuilds whenever the catalogue order changes, and AniListID also decides
+// which show a tracker is asked for.
 func TestRenderJournalItemDeterministicSynthesisSource(t *testing.T) {
 	w := newTestWriter(filepath.Join(t.TempDir(), "feed.json"), "", false)
 	torrent := seadex.Torrent{
@@ -1741,15 +1660,6 @@ func TestRebuildUnknownTrackerWithHashSilentlyIgnored(t *testing.T) {
 	}
 }
 
-// approvedThisPass stamps items with the current title policy, as a pass's
-// render does for each item it serves, so applyTitles judges them.
-func approvedThisPass(items []journalItem) []journalItem {
-	for i := range items {
-		items[i].TitlePolicy = titlePolicyVersion
-	}
-	return items
-}
-
 // TestRebuildWithholdsCarriedItemBecomingUnresolvable pins carryJournal's
 // withholding of a still-curated item that can no longer render: a journaled
 // torrent whose current SeaDex record has lost its files and release group
@@ -2193,30 +2103,6 @@ func TestRebuildKeepsItemAtExactMaxAgeBoundary(t *testing.T) {
 	}
 }
 
-// TestApplyTitlesSkipsEmptyCachedTitle pins applyTitles' empty-value guard
-// (an item without a cached title keeps the title it carries): a cache entry
-// holding an EMPTY string must not blank the served title, a non-empty cached
-// title the pass judges upgrades it, and an unknown key leaves the item
-// untouched.
-func TestApplyTitlesSkipsEmptyCachedTitle(t *testing.T) {
-	items := []journalItem{
-		{Title: "Synth A", Key: "nyaa:1"},
-		{Title: "Synth B", Key: "nyaa:2"},
-		{Title: "Synth C", Key: "nyaa:3"},
-	}
-	judged := map[string]packCensus{"nyaa:1": {}, "nyaa:2": {}, "nyaa:3": {}}
-	applyTitles(approvedThisPass(items), map[string]string{"nyaa:1": "", "nyaa:2": "Harvested B"}, titleAudit{census: judged, check: testCheck(t)})
-	if items[0].Title != "Synth A" {
-		t.Errorf("empty cached title overwrote the synthesized title: %q, want %q", items[0].Title, "Synth A")
-	}
-	if items[1].Title != "Harvested B" {
-		t.Errorf("cached title not applied: %q, want %q", items[1].Title, "Harvested B")
-	}
-	if items[2].Title != "Synth C" {
-		t.Errorf("unknown key changed the title: %q, want %q", items[2].Title, "Synth C")
-	}
-}
-
 // TestRebuildMirrorTrackerCannotSuppressNyaaJournal pins the tail-tracker
 // publication-log guard: AnimeTosho is a Nyaa mirror carrying the IDENTICAL info
 // hash, and folding its (never-journalable) occurrence into the publication log
@@ -2379,587 +2265,6 @@ func TestRebuildFallsBackFromUnpublishableOccurrence(t *testing.T) {
 	}
 }
 
-// TestApplyTitlesReportsPackDisagreementOnce pins the title-vs-file-list
-// diagnostic: a title whose season-pack verdict contradicts the release's file
-// census warns at most once per rebuild (the rest log at Debug), carrying the
-// journal key and both verdicts but never the raw title, untrusted tracker text
-// the decode tags textsafe.Untrusted. The class pinned here is the one the audit
-// does NOT correct (the title names one episode, the census proves a pack): it
-// warns with corrected=false and the harvested title still wins verbatim.
-func TestApplyTitlesReportsPackDisagreementOnce(t *testing.T) {
-	log, rec := capture.New()
-	w := newLoggedTestWriter(filepath.Join(t.TempDir(), "feed.json"), log)
-	items := []journalItem{
-		{Title: "Show S01E01 [720p]", Key: "nyaa:1"},
-		{Title: "Other S01E01 [720p]", Key: "nyaa:2"},
-		{Title: "Third S01E01 [720p]", Key: "nyaa:3"},
-		{Title: "Fourth S01E01 [720p]", Key: "nyaa:4"},
-	}
-	titles := map[string]string{
-		"nyaa:1": "Show - S01E01 [1080p]",   // says episode, census says pack: reported
-		"nyaa:2": "Other - S01E01 [1080p]",  // disagrees too, but the latch holds
-		"nyaa:3": "Third - S01 [1080p]",     // agrees with the census
-		"nyaa:4": "Fourth - S01E01 [1080p]", // agrees the other way
-	}
-	census := map[string]packCensus{
-		"nyaa:1": factsCensus(fileFacts{Grade: packEvidencePack}),
-		"nyaa:2": factsCensus(fileFacts{Grade: packEvidencePack}),
-		"nyaa:3": factsCensus(fileFacts{Grade: packEvidencePack}),
-		"nyaa:4": factsCensus(fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 1, Last: 1}}),
-	}
-	applyTitles(approvedThisPass(items), titles, titleAudit{census: census, check: testCheck(t), report: w.packDisagreementReporter()})
-
-	const msg = "indexer feed title and file list disagree about a season pack"
-	if got := rec.CountLevel(slog.LevelWarn, msg); got != 1 {
-		t.Errorf("disagreement warnings at WARN = %d, want 1 (onset-latched per rebuild); log output:\n%s", got, strings.Join(rec.Messages(), "\n"))
-	}
-	if got := rec.CountLevel(slog.LevelDebug, msg); got != 1 {
-		t.Errorf("disagreement lines at Debug = %d, want 1 (nyaa:2, past the latch)", got)
-	}
-	for key, want := range map[string]string{"key": "nyaa:1", "title_pack": "false", "files_pack": "true", "corrected": "false"} {
-		if got, ok := rec.AttrValue(msg, capture.AttrName(key)); !ok || got != want {
-			t.Errorf("warning attr %s = %q (found=%v), want %q", key, got, ok, want)
-		}
-	}
-	// The raw harvested title must not reach the log, in the message or in any
-	// attribute value.
-	for _, r := range rec.Records() {
-		if strings.Contains(r.Message, "1080p") {
-			t.Errorf("log message carries raw title text: %q", r.Message)
-		}
-		r.Attrs(func(a slog.Attr) bool {
-			if strings.Contains(a.Value.String(), "1080p") {
-				t.Errorf("log attr %s carries raw title text: %q", a.Key, a.Value.String())
-			}
-			return true
-		})
-	}
-	// The served title is untouched by the audit: every harvested title wins.
-	for i := range items {
-		if want := titles[items[i].Key]; items[i].Title != want {
-			t.Errorf("item %s title = %q, want the harvested title %q", items[i].Key, items[i].Title, want)
-		}
-	}
-}
-
-// TestApplyTitlesAgreesWithRecordedEpisodeRangeTitles pins two recorded Nyaa
-// releases whose titles name an episode range over a file list holding exactly
-// that range: nyaa 2076059 ("S00E01-E02", two SeaDex files, an entry on its
-// mapped specials run 1-2) and nyaa 1809834 ("- 01 ~ 12", twelve SeaDex
-// files, an absolute range Sonarr's tilde batch regex reads). Neither is a
-// season-pack disagreement, so nothing is logged. The second is served
-// verbatim; the first's OVA words keep its reading from being plain, so it
-// does not read as exactly the agreed run and the item keeps its own title.
-func TestApplyTitlesAgreesWithRecordedEpisodeRangeTitles(t *testing.T) {
-	log, rec := capture.New()
-	w := newLoggedTestWriter(filepath.Join(t.TempDir(), "feed.json"), log)
-	entry := &seadex.Entry{AniListID: 109492}
-	gekitotsu := make([]seadex.File, 0, 12)
-	for i, f := range []struct {
-		crc    string
-		length int64
-	}{
-		{"28F7D1D4", 1540521039},
-		{"727D440C", 1541657195},
-		{"246BD4E4", 1540595434},
-		{"74F580C3", 1539746515},
-		{"1400A13A", 1538982781},
-		{"E16226C4", 1541120183},
-		{"CFE8AED2", 1544224029},
-		{"92708953", 1539411627},
-		{"EBA0A2E8", 1540760034},
-		{"1053C28A", 1543852691},
-		{"27ECD4B7", 1539548458},
-		{"542993B5", 1543718366},
-	} {
-		gekitotsu = append(gekitotsu, seadex.File{
-			Name:   fmt.Sprintf("[Erai-raws] Ginga Eiyuu Densetsu - Gekitotsu - %02d [1080p][%s].mkv", i+1, f.crc),
-			Length: f.length,
-		})
-	}
-	cur := map[string][]curatedRef{
-		"nyaa:2076059": {{entry: entry, torrent: &seadex.Torrent{Files: []seadex.File{
-			{Name: "[Moxie] Bokutachi wa Benkyou ga Dekinai - S00E01 (BD Remux 1080p FLAC 2.0) [77D1ECA1].mkv", Length: 7122982285},
-			{Name: "[Moxie] Bokutachi wa Benkyou ga Dekinai - S00E02 (BD Remux 1080p FLAC 2.0) [CDC20BFC].mkv", Length: 7106109565},
-		}}}},
-		"nyaa:1809834": {{entry: &seadex.Entry{AniListID: 1}, torrent: &seadex.Torrent{Files: gekitotsu}}},
-	}
-	titles := map[string]string{
-		"nyaa:2076059": "[Moxie] We Never Learn: BOKUBEN S00E01-E02 (BD Remux 1080p x264 8-bit FLAC) | We Never Learn OVAs | Bokutachi wa Benkyou ga Dekinai OVAs",
-		"nyaa:1809834": "[Erai-raws] Ginga Eiyuu Densetsu - Die Neue These - Gekitotsu - 01 ~ 12 [1080p][BATCH][Multiple Subtitle] [ENG][POR-BR][SPA-LA]",
-	}
-	want := maps.Clone(titles)
-	want["nyaa:2076059"] = "Synth 1"
-	if r := testCheck(t).read(titles["nyaa:2076059"]); r.outcome != titleOK || !r.placesSeasonZero() || r.readsPlainly(wanted{kind: wantEpisodes, first: 1, last: 2}) {
-		t.Fatalf("fixture: %q reads %+v, want S00 read, not plainly as E01-E02", titles["nyaa:2076059"], r)
-	}
-	items := []journalItem{{Title: "Synth 1", Key: "nyaa:2076059"}, {Title: "Synth 2", Key: "nyaa:1809834"}}
-	infoFor := func(alID int) EntryInfo {
-		if alID == entry.AniListID {
-			return offeredSpecial(true, 2, 1, 2)
-		}
-		return routedInfo(alID)
-	}
-	applyTitles(approvedThisPass(items), titles, titleAudit{census: censusOver(cur, infoFor), check: testCheck(t), report: w.packDisagreementReporter()})
-
-	for i := range items {
-		if got := items[i].Title; got != want[items[i].Key] {
-			t.Errorf("item %s title = %q, want %q", items[i].Key, got, want[items[i].Key])
-		}
-	}
-	if rec.Contains("disagree about a season pack") {
-		t.Errorf("an episode-range title over its own range was reported; log output:\n%s", strings.Join(rec.Messages(), "\n"))
-	}
-}
-
-// TestPackDisagreementWarnsOncePerKey pins the cadence across rebuilds: an
-// uncorrected disagreement WARNs the first time its key is seen in this process
-// and logs at Debug on every later rebuild, while a key not yet reported still
-// WARNs. A key that leaves the journal is forgotten, so its return WARNs again.
-func TestPackDisagreementWarnsOncePerKey(t *testing.T) {
-	const msg = "indexer feed title and file list disagree about a season pack"
-	log, rec := capture.New()
-	w := newLoggedTestWriter(filepath.Join(t.TempDir(), "feed.json"), log)
-	census := map[string]packCensus{
-		"nyaa:1": factsCensus(fileFacts{Grade: packEvidencePack}),
-		"nyaa:2": factsCensus(fileFacts{Grade: packEvidencePack}),
-	}
-	rebuild := func(keys ...string) {
-		items := make([]journalItem, 0, len(keys))
-		titles := map[string]string{}
-		for _, k := range keys {
-			items = append(items, journalItem{Title: "Synth", Key: k})
-			titles[k] = "Show - S01E01 [1080p]"
-		}
-		applyTitles(approvedThisPass(items), titles, titleAudit{census: census, check: testCheck(t), report: w.packDisagreementReporter()})
-	}
-
-	rebuild("nyaa:1")
-	rebuild("nyaa:1")
-	if got := rec.CountLevel(slog.LevelWarn, msg); got != 1 {
-		t.Errorf("WARN after two rebuilds of one key = %d, want 1", got)
-	}
-	if got := rec.CountLevel(slog.LevelDebug, msg); got != 1 {
-		t.Errorf("Debug after two rebuilds of one key = %d, want 1 (the repeat)", got)
-	}
-
-	rebuild("nyaa:1", "nyaa:2")
-	if got := rec.AttrValuesExact(msg, "key"); !slices.Equal(got, []string{"nyaa:1", "nyaa:1", "nyaa:1", "nyaa:2"}) {
-		t.Errorf("reported keys = %q, want nyaa:1 three times then nyaa:2", got)
-	}
-	if got := rec.CountLevel(slog.LevelWarn, msg); got != 2 {
-		t.Errorf("WARN after a new key = %d, want 2 (the new key warns)", got)
-	}
-
-	w.retainPackWarned([]journalItem{{Key: "nyaa:2"}})
-	rebuild("nyaa:1")
-	if got := rec.CountLevel(slog.LevelWarn, msg); got != 3 {
-		t.Errorf("WARN after nyaa:1 left the journal and came back = %d, want 3", got)
-	}
-
-	// One WARN per rebuild: a second new key in the same rebuild logs at Debug
-	// and is not marked reported, so it WARNs on the next rebuild.
-	census["nyaa:3"] = factsCensus(fileFacts{Grade: packEvidencePack})
-	census["nyaa:4"] = factsCensus(fileFacts{Grade: packEvidencePack})
-	rebuild("nyaa:3", "nyaa:4")
-	rebuild("nyaa:4")
-	warned := []string{}
-	for _, r := range rec.Records() {
-		if r.Message != msg || r.Level != slog.LevelWarn {
-			continue
-		}
-		r.Attrs(func(a slog.Attr) bool {
-			if a.Key == "key" {
-				warned = append(warned, a.Value.String())
-			}
-			return true
-		})
-	}
-	if want := []string{"nyaa:1", "nyaa:2", "nyaa:1", "nyaa:3", "nyaa:4"}; !slices.Equal(warned, want) {
-		t.Errorf("WARNed keys = %q, want %q", warned, want)
-	}
-}
-
-// TestRebuildForgetsWarnedPackKeysOnlyOnceCommitted pins when a rebuild prunes
-// the WARNed pack-disagreement keys: a rebuild whose snapshot is refused leaves
-// the previous journal served, so a key it would have dropped stays reported;
-// a committed rebuild without the key forgets it, so its return WARNs again.
-// The failing write is a root-safe ENOTDIR (the target's parent is a file).
-func TestRebuildForgetsWarnedPackKeysOnlyOnceCommitted(t *testing.T) {
-	const msg = "indexer feed title and file list disagree about a season pack"
-	const key = "nyaa:42"
-	dir := t.TempDir()
-	parent := filepath.Join(dir, "state")
-	if err := os.WriteFile(parent, []byte("x"), 0o600); err != nil {
-		t.Fatalf("write blocker: %v", err)
-	}
-	log, rec := capture.New()
-	w := newLoggedTestWriter(filepath.Join(parent, "feed.json"), log)
-	report := func() { w.packDisagreementReporter()(key, false, true, false) }
-
-	report()
-	if got := rec.CountLevel(slog.LevelWarn, msg); got != 1 {
-		t.Fatalf("WARN for a new key = %d, want 1", got)
-	}
-
-	if err := w.Rebuild(t.Context(), nil, routedFeed, FullPass); err == nil {
-		t.Fatal("Rebuild under a file parent returned nil, want the write error")
-	}
-	report()
-	if got := rec.CountLevel(slog.LevelWarn, msg); got != 1 {
-		t.Errorf("WARN after a refused rebuild without the key = %d, want 1 (the served journal still holds it)", got)
-	}
-
-	if err := os.Remove(parent); err != nil {
-		t.Fatalf("remove blocker: %v", err)
-	}
-	if err := os.Mkdir(parent, 0o750); err != nil {
-		t.Fatalf("mkdir state dir: %v", err)
-	}
-	if err := w.Rebuild(t.Context(), nil, routedFeed, FullPass); err != nil {
-		t.Fatalf("Rebuild: %v", err)
-	}
-	report()
-	if got := rec.CountLevel(slog.LevelWarn, msg); got != 2 {
-		t.Errorf("WARN after a committed rebuild without the key = %d, want 2 (the key returned)", got)
-	}
-}
-
-// TestApplyTitlesAuditSilentWithoutCensus pins the audit's two no-op guards: a
-// key with no census entry (a carried item whose torrent left the catalogue)
-// keeps the title it carries and is not judged, and a title that says nothing
-// about packs is silent, so the diagnostic reports only genuine contradictions.
-func TestApplyTitlesAuditSilentWithoutCensus(t *testing.T) {
-	log, rec := capture.New()
-	w := newLoggedTestWriter(filepath.Join(t.TempDir(), "feed.json"), log)
-	items := []journalItem{
-		{Title: "Show S01E01", Key: "nyaa:1"},
-		{Title: "Other S01E01", Key: "nyaa:2"},
-	}
-	titles := map[string]string{"nyaa:1": "Show - S01", "nyaa:2": "some unparseable name"}
-	applyTitles(approvedThisPass(items), titles, titleAudit{
-		// nyaa:1 absent, nyaa:2's title says nothing about packs.
-		census: map[string]packCensus{"nyaa:2": factsCensus(fileFacts{Grade: packEvidencePack})},
-		check:  testCheck(t),
-		report: w.packDisagreementReporter(),
-	})
-	if rec.Contains("disagree about a season pack") {
-		t.Errorf("diagnostic fired without a comparable verdict pair; log output:\n%s", strings.Join(rec.Messages(), "\n"))
-	}
-	if got, want := items[0].Title, "Show S01E01"; got != want {
-		t.Errorf("unjudged item title = %q, want the title it carries %q", got, want)
-	}
-	if got, want := items[1].Title, titles["nyaa:2"]; got != want {
-		t.Errorf("judged item title = %q, want the harvested title %q", got, want)
-	}
-}
-
-// TestCensusOfFoldsHolders pins the per-item census the audit compares
-// against: it reads the three-valued file evidence of each holder, carries
-// the facts the holders agree on (the grade, the single episode a correction
-// is built from, the payload revision) and the holders' resolved seasons, and
-// marks a disagreement among holders whose files name an episode (the grade,
-// the revision, or the episodes with their seasons) as disputed, with the
-// strongest grade whatever their order, so no edit can rest on one holder's
-// word against another's.
-func TestCensusOfFoldsHolders(t *testing.T) {
-	packFiles := []seadex.File{
-		{Name: "Show S01E01 [1080p].mkv", Length: 1 << 30},
-		{Name: "Show S01E02 [1080p].mkv", Length: 1 << 30},
-	}
-	singleFiles := []seadex.File{{Name: "Show S01E07 [1080p].mkv", Length: 1 << 30}}
-	v2PackFiles := []seadex.File{
-		{Name: "Show S01E01v2 [1080p].mkv", Length: 1 << 30},
-		{Name: "Show S01E02v2 [1080p].mkv", Length: 1 << 30},
-	}
-	entry, resolved := &seadex.Entry{AniListID: 7}, &seadex.Entry{AniListID: 8}
-	cur := map[string][]curatedRef{
-		"nyaa:1": {{entry: entry, torrent: &seadex.Torrent{Files: packFiles}}},
-		"nyaa:2": {{entry: entry, torrent: &seadex.Torrent{Files: singleFiles}}},
-		"nyaa:3": {
-			{entry: entry, torrent: &seadex.Torrent{Files: singleFiles}},
-			{entry: entry, torrent: &seadex.Torrent{Files: packFiles}},
-		},
-		"nyaa:4": {{entry: entry, torrent: &seadex.Torrent{}}},
-		"nyaa:5": {{entry: entry, torrent: &seadex.Torrent{Files: v2PackFiles}}},
-		"nyaa:6": {
-			{entry: entry, torrent: &seadex.Torrent{Files: packFiles}},
-			{entry: entry, torrent: &seadex.Torrent{Files: v2PackFiles}},
-		},
-		"nyaa:7": {
-			{entry: entry, torrent: &seadex.Torrent{Files: singleFiles}},
-			{entry: resolved, torrent: &seadex.Torrent{Files: singleFiles}},
-		},
-		// Two records of one key naming two payloads.
-		"nyaa:8": {
-			{entry: entry, torrent: &seadex.Torrent{Files: singleFiles, InfoHash: strings.Repeat("a", 40)}},
-			{entry: entry, torrent: &seadex.Torrent{Files: singleFiles, InfoHash: strings.Repeat("b", 40)}},
-		},
-		// nyaa:3 in the other order: the grade does not follow the order.
-		"nyaa:9": {
-			{entry: entry, torrent: &seadex.Torrent{Files: packFiles}},
-			{entry: entry, torrent: &seadex.Torrent{Files: singleFiles}},
-		},
-		// One episode number in two seasons.
-		"nyaa:10": {
-			{entry: entry, torrent: &seadex.Torrent{Files: []seadex.File{{Name: "Show S02E05v2.mkv", Length: 1 << 30}}}},
-			{entry: entry, torrent: &seadex.Torrent{Files: []seadex.File{{Name: "Show S03E05v2.mkv", Length: 1 << 30}}}},
-		},
-		// One pack listed as three files and as a two-episode file and one:
-		// the same coverage.
-		"nyaa:12": {
-			{entry: entry, torrent: &seadex.Torrent{Files: episodeFiles("Show S01E%02d [1080p].mkv", 3)}},
-			{entry: entry, torrent: &seadex.Torrent{Files: []seadex.File{
-				{Name: "Show S01E01-E02 [1080p].mkv", Length: 1 << 30}, {Name: "Show S01E03 [1080p].mkv", Length: 1 << 30},
-			}}},
-		},
-		// A gap is kept: E01 and E03 are not E01 to E03.
-		"nyaa:13": {
-			{entry: entry, torrent: &seadex.Torrent{Files: []seadex.File{
-				{Name: "Show S01E01 [1080p].mkv", Length: 1 << 30}, {Name: "Show S01E03 [1080p].mkv", Length: 1 << 30},
-			}}},
-			{entry: entry, torrent: &seadex.Torrent{Files: []seadex.File{
-				{Name: "Show S01E01-E02 [1080p].mkv", Length: 1 << 30}, {Name: "Show S01E03 [1080p].mkv", Length: 1 << 30},
-			}}},
-		},
-		// Two v2 packs over different episodes.
-		"nyaa:11": {
-			{entry: entry, torrent: &seadex.Torrent{Files: v2PackFiles}},
-			{entry: entry, torrent: &seadex.Torrent{Files: []seadex.File{
-				{Name: "Show S01E03v2 [1080p].mkv", Length: 1 << 30}, {Name: "Show S01E04v2 [1080p].mkv", Length: 1 << 30},
-			}}},
-		},
-	}
-	original := release.Revision{Version: 1, Marker: release.RevisionNone}
-	v2 := release.Revision{Version: 2, Marker: release.RevisionVersion}
-	info := func(alID int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID, Season: 2, SeasonKnown: alID == 8} }
-	got := censusOver(cur, info)
-	single7 := fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 7, Last: 7}, Revision: original}
-	pack := fileFacts{Grade: packEvidencePack, Season: 1, OwnedSeason: 1, Named: true, OwnedNamed: true, Revision: original}
-	want := map[string]struct {
-		files    fileFacts
-		disputed bool
-	}{
-		"nyaa:1":  {files: pack},
-		"nyaa:2":  {files: single7},
-		"nyaa:3":  {files: single7, disputed: true},
-		"nyaa:4":  {},
-		"nyaa:5":  {files: fileFacts{Grade: packEvidencePack, Season: 1, OwnedSeason: 1, Named: true, OwnedNamed: true, Revision: v2}},
-		"nyaa:6":  {files: pack, disputed: true},
-		"nyaa:7":  {files: single7},
-		"nyaa:8":  {files: single7},
-		"nyaa:9":  {files: pack, disputed: true},
-		"nyaa:10": {files: fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 2, First: 5, Last: 5}, Revision: v2}, disputed: true},
-		"nyaa:11": {files: fileFacts{Grade: packEvidencePack, Season: 1, OwnedSeason: 1, Named: true, OwnedNamed: true, Revision: v2}, disputed: true},
-		"nyaa:12": {files: pack},
-		"nyaa:13": {files: pack, disputed: true},
-	}
-	for key, want := range want {
-		g := got[key]
-		// An absolute reading states no season, so only the file facts can
-		// veto its basis; two payloads veto every edit apart (twoPayloads).
-		b := g.basis(&lineRead{kind: placeAbsolute})
-		files := b.Files
-		files.Coverage = ""
-		if files != want.files || g.vetoes(&b) != want.disputed {
-			t.Errorf("census[%s]: basis files %+v, vetoed %v; want %+v, %v", key, files, g.vetoes(&b), want.files, want.disputed)
-		}
-	}
-	for key, g := range got {
-		if g.twoPayloads() != (key == "nyaa:8") {
-			t.Errorf("census[%s] names two payloads %v, want it only for nyaa:8", key, g.twoPayloads())
-		}
-	}
-	for _, key := range []string{"nyaa:3", "nyaa:9"} {
-		if g := got[key]; !g.saw(packEvidenceSingle) || !g.saw(packEvidencePack) {
-			t.Errorf("census[%s] saw a single %v and a pack %v, want both whatever the holder order", key, g.saw(packEvidenceSingle), g.saw(packEvidencePack))
-		}
-	}
-	// nyaa:7's resolved holder knows season 2: a title of season 2 stands, one
-	// of season 1 is vetoed.
-	seven := got["nyaa:7"]
-	for season, vetoed := range map[int]bool{2: false, 1: true} {
-		b := seven.basis(&lineRead{kind: placeSeason, season: season})
-		if seven.vetoes(&b) != vetoed {
-			t.Errorf("census[nyaa:7] under a season %d title: vetoed %v, want %v", season, !vetoed, vetoed)
-		}
-	}
-	if len(got) != len(cur) {
-		t.Errorf("censusOver returned %d keys, want %d (one per journal key)", len(got), len(cur))
-	}
-}
-
-// TestApplyTitlesCorrectsProvablyWrongSeasonClaim pins the one intervention the
-// audit makes on a served title: a harvested title claiming a whole SEASON over a
-// file list that positively proves ONE episode has its season token rewritten into
-// the season+episode form the census names. Sonarr parses FullSeason from such a
-// title, ranks it above loose episodes and then treats the season as covered, so
-// the operator silently ends up missing that season's real episodes. The rewrite is
-// surgical: the tracker's own group, resolution and codec bytes SURVIVE, where
-// falling back to the synthesized title would throw exactly those away.
-func TestApplyTitlesCorrectsProvablyWrongSeasonClaim(t *testing.T) {
-	log, rec := capture.New()
-	w := newLoggedTestWriter(filepath.Join(t.TempDir(), "feed.json"), log)
-	entry := &seadex.Entry{AniListID: 7}
-	cur := map[string][]curatedRef{
-		"nyaa:1": {{entry: entry, torrent: &seadex.Torrent{
-			Files: []seadex.File{{Name: "Show S01E07.mkv", Length: 1 << 30}},
-		}}},
-		"nyaa:2": {{entry: entry, torrent: &seadex.Torrent{
-			Files: []seadex.File{{Name: "Show - 07.mkv", Length: 1 << 30}},
-		}}},
-	}
-	items := []journalItem{
-		{Title: "Synth 1", Key: "nyaa:1"},
-		{Title: "Synth 2", Key: "nyaa:2"},
-	}
-	titles := map[string]string{
-		"nyaa:1": "Show - S01 [1080p][x265]-GRP",
-		"nyaa:2": "Show Season 2",
-	}
-	applyTitles(approvedThisPass(items), titles, titleAudit{census: censusOver(cur, routedInfo), check: testCheck(t), report: w.packDisagreementReporter()})
-
-	if got, want := items[0].Title, "Show - S01E07 [1080p][x265]-GRP"; got != want {
-		t.Errorf("served title = %q, want the season token corrected in place %q", got, want)
-	}
-	// Named explicitly: these are the bytes a whole-title replacement would lose.
-	for _, frag := range []string{"[1080p]", "[x265]", "-GRP"} {
-		if !strings.Contains(items[0].Title, frag) {
-			t.Errorf("corrected title %q lost the tracker's own %q text", items[0].Title, frag)
-		}
-	}
-	// The absolute "- NN" census marker renders against the title's own season.
-	if got, want := items[1].Title, "Show S02E07"; got != want {
-		t.Errorf("served title = %q, want the absolute census marker as %q", got, want)
-	}
-
-	// A corrected title needs nothing from the operator: Info, once per rebuild.
-	const msg = "indexer feed title and file list disagree about a season pack"
-	if got := rec.CountLevel(slog.LevelInfo, msg); got != 1 {
-		t.Errorf("corrected disagreements at Info = %d, want 1 (onset-latched per rebuild); log output:\n%s", got, strings.Join(rec.Messages(), "\n"))
-	}
-	if got := rec.CountLevel(slog.LevelWarn, msg); got != 0 {
-		t.Errorf("corrected disagreements at WARN = %d, want 0", got)
-	}
-	for key, want := range map[string]string{"key": "nyaa:1", "title_pack": "true", "files_pack": "false", "corrected": "true"} {
-		if got, ok := rec.AttrValue(msg, capture.AttrName(key)); !ok || got != want {
-			t.Errorf("warning attr %s = %q (found=%v), want %q", key, got, ok, want)
-		}
-	}
-}
-
-// TestTitleAuditLeavesATitleTheReaderRefuses: over a census whose files name
-// one episode, a whole-season claim past episode.MaxNameLen is refused with
-// no read, and this claim at exactly that length costs a read, which a done
-// context cuts: neither is judged or reported, so the item keeps its own
-// title. A short claim with time to read is corrected and reported.
-func TestTitleAuditLeavesATitleTheReaderRefuses(t *testing.T) {
-	const tail = " - S01"
-	show := strings.Repeat("The Long Show ", 40)
-	census := map[string]packCensus{"nyaa:42": factsCensus(fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 5, Last: 5}})}
-	done, cancel := context.WithCancel(t.Context())
-	cancel()
-	for n, fits := range map[int]bool{episode.MaxNameLen: true, episode.MaxNameLen + 1: false} {
-		raw := show[:n-len(tail)] + tail
-		var calls int
-		audit := titleAudit{census: census, check: newTitleCheck(done, testReads), report: func(string, bool, bool, bool) { calls++ }}
-		reads := 0
-		if fits {
-			reads = 1
-		}
-		served, judged := audit.served("nyaa:42", raw)
-		if c := audit.check; served != "" || judged || c.reads != reads || c.skipped != 0 || c.interrupted != reads || calls != 0 {
-			t.Errorf("a %d-byte claim under a done context: served %q (judged %v) after %d reads, %d skipped, %d cut, %d reports; want it unjudged after %d reads, none skipped, %d cut, no report",
-				n, served, judged, c.reads, c.skipped, c.interrupted, calls, reads, reads)
-		}
-	}
-	var calls int
-	audit := titleAudit{census: census, check: testCheck(t), report: func(string, bool, bool, bool) { calls++ }}
-	if served, judged := audit.served("nyaa:42", "Show - S01"); served != "Show - S01E05" || !judged || calls != 1 {
-		t.Errorf("served(Show - S01) = %q (judged %v), %d reports; want Show - S01E05, judged, and one report", served, judged, calls)
-	}
-}
-
-// TestApplyTitlesLeavesUnknownCensusEvidenceAlone pins why the census is
-// three-valued: zero recognized episode tokens - an absent file list, or naming
-// outside the recognized forms - proves NOTHING, so a season-claiming title over
-// it is neither a disagreement nor a correction. It is served verbatim and
-// silently, exactly as before the correction existed. Reading absence as
-// single-episode evidence is the false correction a two-valued census would have
-// introduced.
-func TestApplyTitlesLeavesUnknownCensusEvidenceAlone(t *testing.T) {
-	log, rec := capture.New()
-	w := newLoggedTestWriter(filepath.Join(t.TempDir(), "feed.json"), log)
-	entry := &seadex.Entry{AniListID: 7}
-	cur := map[string][]curatedRef{
-		"nyaa:1": {{entry: entry, torrent: &seadex.Torrent{}}},
-		"nyaa:2": {{entry: entry, torrent: &seadex.Torrent{
-			Files: []seadex.File{{Name: "01.mkv", Length: 1 << 30}},
-		}}},
-	}
-	items := []journalItem{
-		{Title: "Synth 1", Key: "nyaa:1"},
-		{Title: "Synth 2", Key: "nyaa:2"},
-	}
-	titles := map[string]string{"nyaa:1": "Show - S01", "nyaa:2": "Show - S01"}
-	applyTitles(approvedThisPass(items), titles, titleAudit{census: censusOver(cur, routedInfo), check: testCheck(t), report: w.packDisagreementReporter()})
-
-	for i := range items {
-		if want := titles[items[i].Key]; items[i].Title != want {
-			t.Errorf("item %s title = %q, want the harvested title untouched %q", items[i].Key, items[i].Title, want)
-		}
-	}
-	if rec.Contains("disagree about a season pack") {
-		t.Errorf("absent episode evidence reported as a disagreement; log output:\n%s", strings.Join(rec.Messages(), "\n"))
-	}
-}
-
-// TestApplyTitlesServesSeparatedEpisodeFormsVerbatim pins the titles that name
-// a season and an episode apart (S01.E02, S01 - E02, S01.Ep.02,
-// Season.1.Episode.2): Sonarr reads each as that one episode, so over a file
-// list proving the episode they are served verbatim and nothing is reported.
-// Sonarr's grouped rule reads "[Grp] Show S01 - E02" as the whole season, but
-// other rules on both lines read its E02 too, so it has no plain reading: it
-// is reported, uncorrected, and withheld, since Sonarr may take the one
-// episode as the season; the item keeps its own title.
-func TestApplyTitlesServesSeparatedEpisodeFormsVerbatim(t *testing.T) {
-	log, rec := capture.New()
-	w := newLoggedTestWriter(filepath.Join(t.TempDir(), "feed.json"), log)
-	want := map[string]string{
-		"nyaa:1": "Show.S01.E02.1080p.WEB-DL-GRP",
-		"nyaa:2": "Show - S01 - E02 [1080p]",
-		"nyaa:3": "Show S01.Ep.02 [1080p]",
-		"nyaa:4": "Show.Season.1.Episode.2.1080p",
-		"nyaa:5": "Synth",
-	}
-	titles := map[string]string{
-		"nyaa:1": "Show.S01.E02.1080p.WEB-DL-GRP",
-		"nyaa:2": "Show - S01 - E02 [1080p]",
-		"nyaa:3": "Show S01.Ep.02 [1080p]",
-		"nyaa:4": "Show.Season.1.Episode.2.1080p",
-		"nyaa:5": "[Grp] Show S01 - E02 [1080p]",
-	}
-	items := make([]journalItem, 0, len(titles))
-	census := make(map[string]packCensus, len(titles))
-	for key := range titles {
-		items = append(items, journalItem{Title: "Synth", Key: key})
-		census[key] = factsCensus(fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 2, Last: 2}})
-	}
-	applyTitles(approvedThisPass(items), titles, titleAudit{census: census, check: testCheck(t), report: w.packDisagreementReporter()})
-	for i := range items {
-		if got := items[i].Title; got != want[items[i].Key] {
-			t.Errorf("served title for %s = %q, want %q", items[i].Key, got, want[items[i].Key])
-		}
-	}
-	const msg = "indexer feed title and file list disagree about a season pack"
-	if got := rec.AttrValuesExact(msg, "key"); !slices.Equal(got, []string{"nyaa:5"}) {
-		t.Errorf("reported keys = %q, want only nyaa:5; log output:\n%s", got, strings.Join(rec.Messages(), "\n"))
-	}
-	if got, ok := rec.AttrValue(msg, capture.AttrName("corrected")); !ok || got != "false" {
-		t.Errorf("corrected = %q (found=%v), want false", got, ok)
-	}
-}
-
 // TestCorrectedUpstreamRecordJournalsAsNew is the central behavioural claim of the
 // publication log: the ledger write sits on the journal ADMISSION, not on the
 // novelty TEST. Recording every keyed torrent the pass merely LOOKED AT burns a
@@ -3026,53 +2331,6 @@ func TestPublishedReleaseIsNeverReadmitted(t *testing.T) {
 	}
 }
 
-// TestCensusIgnoresHoldersWithoutAnEpisode pins how the census reads the
-// single episode a title correction writes across an item's holders: a holder
-// whose file list names no episode abstains, whichever side of the one that
-// names it, and two holders naming different episodes are a dispute,
-// whatever their order. Holders of one key are the same torrent
-// attached to several SeaDex entries with different Files, so an episode-less
-// sibling is reachable.
-func TestCensusIgnoresHoldersWithoutAnEpisode(t *testing.T) {
-	single := func(name string) *seadex.Torrent {
-		return &seadex.Torrent{Files: []seadex.File{{Name: name, Length: 1 << 30}}}
-	}
-	entry := &seadex.Entry{AniListID: 7}
-	cur := map[string][]curatedRef{
-		// A marker-less sibling either side of the one that names the episode,
-		// and two markers to close the ordering leg.
-		"nyaa:5": {
-			{entry: entry, torrent: single("Show S01E07 [1080p].mkv")},
-			{entry: entry, torrent: &seadex.Torrent{}},
-		},
-		"nyaa:6": {
-			{entry: entry, torrent: &seadex.Torrent{}},
-			{entry: entry, torrent: single("Show S01E07 [1080p].mkv")},
-		},
-		"nyaa:7": {
-			{entry: entry, torrent: single("Show S01E09 [1080p].mkv")},
-			{entry: entry, torrent: single("Show S01E07 [1080p].mkv")},
-		},
-		"nyaa:8": {
-			{entry: entry, torrent: single("Show S01E07 [1080p].mkv")},
-			{entry: entry, torrent: single("Show S01E09 [1080p].mkv")},
-		},
-	}
-	got := censusOver(cur, routedInfo)
-	for _, key := range []string{"nyaa:5", "nyaa:6"} {
-		g := got[key]
-		if b := g.basis(&lineRead{kind: placeSeason, season: 1}); b.Files.Grade != packEvidenceSingle || b.Files.Span != (payload.EpisodeSpan{Season: 1, First: 7, Last: 7}) || g.vetoes(&b) {
-			t.Errorf("census[%s] basis %+v, vetoed %v; want the single episode 7, unvetoed (an episode-less holder abstains)", key, b.Files, g.vetoes(&b))
-		}
-	}
-	for _, key := range []string{"nyaa:7", "nyaa:8"} {
-		g := got[key]
-		if b := g.basis(&lineRead{kind: placeSeason, season: 1}); !g.vetoes(&b) {
-			t.Errorf("census[%s] = %+v, want the edit vetoed (two holders name different episodes)", key, g)
-		}
-	}
-}
-
 // TestRebuildCountsNewlyJournaledItems pins journal_new, the counter the pass
 // line leads with: it is how an operator tells a rebuild that admitted curation
 // from one that admitted none, and it is the number every other journal counter
@@ -3128,8 +2386,7 @@ func TestRebuildPrunesAndCountsAnAgedCarriedItem(t *testing.T) {
 // TestRebuildDropsACarriedItemNamingAnotherTrackerScope pins the scope binding a
 // carried item's key carries, and its count. A key naming the OTHER tracker
 // reaches only a corrupted or hand-edited snapshot, and carrying it would
-// re-render it with the wrong tracker's download link and spend a rate-paced
-// harvest query against the wrong upstream, so it is dropped on the feed it was
+// re-render it with the wrong tracker's download link, so it is dropped on the feed it was
 // loaded from - counted, because a silent drop repeating every rebuild for the
 // item's whole journal window looks exactly like a feed that simply has no data.
 func TestRebuildDropsACarriedItemNamingAnotherTrackerScope(t *testing.T) {

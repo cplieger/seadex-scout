@@ -9,11 +9,11 @@ import "strings"
 
 // Surface is one recommendation surface a tag can be excluded from. The zero
 // value is deliberately not a surface, so an unset field cannot silently mean
-// "findings"; use ParseSurface or the exported constants.
+// "findings"; use the constants.
 type Surface int
 
 const (
-	surfaceNone Surface = iota
+	_ Surface = iota
 	// SurfaceFindings is the daemon's compare pass: the `better release
 	// available` alerts shipped to Loki.
 	SurfaceFindings
@@ -24,50 +24,11 @@ const (
 	SurfaceFeed
 )
 
-// surfaceOrder is the canonical surface order, and surfaceNames their wire
-// (config-file) spellings. Both are the vocabulary config validation reports
-// to the operator, so they live beside the constants rather than in the config
-// package.
-var (
-	surfaceOrder = [...]Surface{SurfaceFindings, SurfaceReport, SurfaceFeed}
-	surfaceNames = map[Surface]string{
-		SurfaceFindings: "findings",
-		SurfaceReport:   "report",
-		SurfaceFeed:     "feed",
-	}
-)
-
-func (s Surface) name() string {
-	if name, ok := surfaceNames[s]; ok {
-		return name
-	}
-	return "invalid"
-}
-
-// SurfaceNames returns the valid surface spellings in canonical order. It is
-// the valid set a configuration error names, so the vocabulary is stated once.
-func SurfaceNames() []string {
-	out := make([]string, 0, len(surfaceOrder))
-	for _, s := range surfaceOrder {
-		out = append(out, s.name())
-	}
-	return out
-}
-
-// ParseSurface resolves a config-file surface spelling (trimmed,
-// case-insensitive) to its Surface. ok is false for anything else, which the
-// config package turns into a startup error rather than a silent no-op.
-func ParseSurface(name string) (s Surface, ok bool) {
-	want := canonical(name)
-	if want == "" {
-		return surfaceNone, false
-	}
-	for _, candidate := range surfaceOrder {
-		if candidate.name() == want {
-			return candidate, true
-		}
-	}
-	return surfaceNone, false
+// surfaceNames is the surfaces there are, by their names.
+var surfaceNames = map[Surface]string{
+	SurfaceFindings: "findings",
+	SurfaceReport:   "report",
+	SurfaceFeed:     "feed",
 }
 
 // key is one (tag, surface) exclusion. Flattening the policy into a single set
@@ -132,11 +93,6 @@ func (f Filter) Excludes(tags []string, s Surface) bool {
 	}
 	return false
 }
-
-// Len reports how many (tag, surface) exclusions the policy holds; zero is the
-// zero Filter, which excludes nothing on every surface. It exists so the
-// composition root can echo the configured policy at startup.
-func (f Filter) Len() int { return len(f.excluded) }
 
 // canonical is the one normalization both sides of a match go through:
 // trimmed and lowercased, so matching is exact and case-insensitive.
