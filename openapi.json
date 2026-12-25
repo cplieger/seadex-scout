@@ -306,10 +306,17 @@
             "maximum": 168,
             "minimum": 6,
             "type": "integer"
+          },
+          "quick_minutes": {
+            "description": "Minutes between two quick checks, 0 for none. A quick check asks SeaDex\nfor what changed and reads nothing else.",
+            "maximum": 1440,
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
-          "full_hours"
+          "full_hours",
+          "quick_minutes"
         ],
         "type": "object"
       },
@@ -1530,6 +1537,169 @@
           "service",
           "sign_in_ends",
           "fresh_until"
+        ],
+        "type": "object"
+      },
+      "MessageChoice": {
+        "description": "MessageChoice is how much somebody wants to hear. In answers new words may come.",
+        "enum": [
+          "all",
+          "important",
+          "urgent",
+          "own"
+        ],
+        "type": "string"
+      },
+      "MessageKind": {
+        "description": "MessageKind is a kind the caller may see.",
+        "properties": {
+          "about": {
+            "type": "string"
+          },
+          "always": {
+            "description": "Nobody can switch it off, as for a change of one's own sign-in. The\nbrowsers show it at once, each time, whether it was seen in the page or\nnot, and also those that were just signed out: who took over somebody's\nsign-in must not be able to keep it from them.",
+            "type": "boolean"
+          },
+          "level": {
+            "$ref": "#/components/schemas/MessageLevel"
+          },
+          "name": {
+            "description": "its words are message.\u003cname\u003e",
+            "type": "string"
+          },
+          "needs": {
+            "description": "The permission to see it; empty for one that is always for one person.",
+            "type": "string"
+          },
+          "off": {
+            "description": "Off until a person switches it on.",
+            "type": "boolean"
+          },
+          "on": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "about",
+          "level",
+          "needs",
+          "off",
+          "always",
+          "on"
+        ],
+        "type": "object"
+      },
+      "MessageLevel": {
+        "description": "MessageLevel says how much a kind matters. In answers new words may come.",
+        "enum": [
+          "urgent",
+          "important",
+          "ordinary"
+        ],
+        "type": "string"
+      },
+      "MessageList": {
+        "description": "MessageList is what is there for the caller, the newest first.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MessageShown"
+            },
+            "type": "array"
+          },
+          "next": {
+            "description": "always null: they end by themselves",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "total": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "unseen": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "next",
+          "unseen"
+        ],
+        "type": "object"
+      },
+      "MessageShown": {
+        "description": "MessageShown is a message as a page gets it.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "level": {
+            "$ref": "#/components/schemas/MessageLevel"
+          },
+          "seen": {
+            "type": "boolean"
+          },
+          "to": {
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": {},
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "level",
+          "values",
+          "to",
+          "at",
+          "seen"
+        ],
+        "type": "object"
+      },
+      "MessageWish": {
+        "description": "MessageWish is what the caller wants to be told, and what there is.",
+        "properties": {
+          "choice": {
+            "$ref": "#/components/schemas/MessageChoice",
+            "description": "all, important and more, only urgent, or kind by kind."
+          },
+          "kinds": {
+            "description": "The kinds switched on, for the choice own.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "type": "array"
+          },
+          "offered": {
+            "items": {
+              "$ref": "#/components/schemas/MessageKind"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "choice",
+          "kinds",
+          "offered"
         ],
         "type": "object"
       },
@@ -3550,6 +3720,28 @@
           "no"
         ],
         "type": "string"
+      },
+      "Wish": {
+        "description": "Wish is what one person wants to be told, in the page and by the browser alike.",
+        "properties": {
+          "choice": {
+            "$ref": "#/components/schemas/MessageChoice",
+            "description": "all, important and more, only urgent, or kind by kind."
+          },
+          "kinds": {
+            "description": "The kinds switched on, for the choice own.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "type": "array"
+          }
+        },
+        "required": [
+          "choice",
+          "kinds"
+        ],
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -3600,7 +3792,7 @@
     },
     "/api/changes": {
       "get": {
-        "description": "Says what changed, so that you read it again. You hear only of what you may read. Kinds: people, keys, library, corrections, sent, jobs, problems, settings.",
+        "description": "Says what changed, so that you read it again. You hear only of what you may read. Kinds: people, keys, library, corrections, sent, jobs, problems, messages, settings.",
         "operationId": "changes.watch",
         "parameters": [],
         "responses": {
@@ -3680,6 +3872,53 @@
         ],
         "tags": [
           "full_check"
+        ],
+        "x-codes": [
+          "two_credentials",
+          "sign_in_needed",
+          "not_set_up",
+          "key_too_strong_for_http",
+          "permission_needed",
+          "fresh_sign_in_needed",
+          "other_site",
+          "job_running",
+          "other_caller",
+          "too_many_jobs",
+          "stopping"
+        ],
+        "x-permission": "checks.run"
+      }
+    },
+    "/api/checks/quick": {
+      "post": {
+        "description": "Asks SeaDex for what changed and compares that with the library as it was last read.",
+        "operationId": "quick_check.start",
+        "parameters": [],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartedJob"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerKey": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "tags": [
+          "quick_check"
         ],
         "x-codes": [
           "two_credentials",
@@ -6332,6 +6571,231 @@
         "x-permission": "signed_in"
       }
     },
+    "/api/messages": {
+      "get": {
+        "description": "Lists the messages for you: of the kinds you may see and want to hear of, the newest first. They end after 30 days.",
+        "operationId": "messages.list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageList"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerKey": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "tags": [
+          "messages"
+        ],
+        "x-codes": [
+          "two_credentials",
+          "sign_in_needed",
+          "not_set_up",
+          "key_too_strong_for_http",
+          "permission_needed",
+          "fresh_sign_in_needed",
+          "other_caller"
+        ],
+        "x-may-need": [
+          "library.read",
+          "connections.edit"
+        ],
+        "x-permission": "signed_in",
+        "x-shows": [
+          "messages"
+        ]
+      }
+    },
+    "/api/messages/seen": {
+      "post": {
+        "description": "Marks messages as seen by you. One that was seen in time is not shown by your browser too.",
+        "operationId": "messages.seen",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "ids": {
+                    "items": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "maxItems": 200,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "ids"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerKey": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "tags": [
+          "messages"
+        ],
+        "x-codes": [
+          "two_credentials",
+          "sign_in_needed",
+          "not_set_up",
+          "messages_for_people",
+          "key_too_strong_for_http",
+          "other_site",
+          "too_slow",
+          "other_caller",
+          "too_large",
+          "wrong_content_type"
+        ],
+        "x-max-bytes": 65536,
+        "x-permission": "signed_in"
+      }
+    },
+    "/api/messages/wish": {
+      "get": {
+        "description": "Says which messages you want, and every kind you may have.",
+        "operationId": "messages.wish",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageWish"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerKey": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "tags": [
+          "messages"
+        ],
+        "x-codes": [
+          "two_credentials",
+          "sign_in_needed",
+          "not_set_up",
+          "key_too_strong_for_http",
+          "permission_needed",
+          "fresh_sign_in_needed",
+          "other_caller"
+        ],
+        "x-may-need": [
+          "library.read",
+          "connections.edit"
+        ],
+        "x-permission": "signed_in",
+        "x-shows": [
+          "messages"
+        ]
+      },
+      "put": {
+        "description": "Saves which messages you want, in the page and by your browser alike. What is about your own sign-in always comes.",
+        "operationId": "messages.wish_save",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Wish"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageWish"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerKey": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "tags": [
+          "messages"
+        ],
+        "x-codes": [
+          "two_credentials",
+          "sign_in_needed",
+          "not_set_up",
+          "messages_for_people",
+          "key_too_strong_for_http",
+          "permission_needed",
+          "fresh_sign_in_needed",
+          "other_site",
+          "too_slow",
+          "other_caller",
+          "too_large",
+          "wrong_content_type"
+        ],
+        "x-max-bytes": 65536,
+        "x-may-need": [
+          "library.read",
+          "connections.edit"
+        ],
+        "x-permission": "signed_in"
+      }
+    },
     "/api/openapi.json": {
       "get": {
         "description": "This description as OpenAPI 3.1.",
@@ -8701,6 +9165,11 @@
       "about": "The sign-in with the login service did not come to an end. Begin again."
     },
     {
+      "code": "messages_for_people",
+      "status": 403,
+      "about": "Only a person marks messages, chooses them and adds browsers."
+    },
+    {
       "code": "more_than_you_hold",
       "status": 403,
       "about": "You cannot give what you do not hold, nor change somebody who holds more than you. detail names what is missing; admin stands for being one.",
@@ -9014,6 +9483,7 @@
     "text_after_json": "Send one JSON value and nothing behind it.",
     "too_long": "It is too long.",
     "too_many_generations": "Too many keys stand above this one.",
+    "too_often": "Ask SeaDex every 15 minutes at most, or never with 0.",
     "too_old": "This version of the server is too old.",
     "too_short": "It is too short.",
     "unknown": "No such part is taken here.",

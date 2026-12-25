@@ -92,6 +92,9 @@ type CheckTimes struct {
 	// Hours between two full checks. A full check reads the whole library and
 	// all of SeaDex.
 	FullHours int `json:"full_hours" min:"6" max:"168" form:"hours"`
+	// Minutes between two quick checks, 0 for none. A quick check asks SeaDex
+	// for what changed and reads nothing else.
+	QuickMinutes int `json:"quick_minutes" min:"0" max:"1440" form:"minutes"`
 }
 
 // SkippedTag is a tag of SeaDex, such as broken, whose releases do not count.
@@ -131,9 +134,11 @@ const (
 	faultOther    = "other_program"
 	faultAddress  = "no_address"
 	faultPasskey  = "no_passkey"
+	faultOften    = "too_often"
 )
 
 var fieldCodes = map[string]string{
+	faultOften:    "Ask SeaDex every 15 minutes at most, or never with 0.",
 	faultNowhere:  "Name a series at TVDB or a film at TMDB. Without one the entry would leave the list.",
 	faultNoAnswer: "Nothing that this app can use answers at this address.",
 	faultKey:      "The server refuses this key.",
@@ -146,7 +151,7 @@ var fieldCodes = map[string]string{
 var (
 	connections = define("connections", "The library servers, Prowlarr and the AnimeBytes account.", "connections.edit",
 		Connections{Servers: []LibraryServer{}}, tryConnections)
-	checkTimes = define("checks", "When the library is compared.", "settings.edit", CheckTimes{FullHours: 24}, nil)
+	checkTimes = define("checks", "When the library is compared.", "settings.edit", CheckTimes{FullHours: 24, QuickMinutes: 60}, checkQuick)
 	filters    = define("filters", "What is left out.", "settings.edit", LibraryFilters{SkippedTags: []SkippedTag{}}, nil)
 )
 
@@ -182,6 +187,16 @@ func tryConnections(ctx context.Context, old, next *Connections) (faults []setti
 		}
 	}
 	return faults
+}
+
+// quickAtLeast is how often SeaDex may be asked at most.
+const quickAtLeast = 15
+
+func checkQuick(_ context.Context, _, next *CheckTimes) []settings.Fault {
+	if next.QuickMinutes > 0 && next.QuickMinutes < quickAtLeast {
+		return []settings.Fault{{Path: "quick_minutes", Code: faultOften}}
+	}
+	return nil
 }
 
 // unreadable names what is wrong without asking anybody.

@@ -36,6 +36,13 @@ type sonarr4 struct {
 	mu     sync.Mutex
 	series int
 	broken bool
+	closed bool // it refuses every key
+}
+
+func (s *sonarr4) refuse(closed bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.closed = closed
 }
 
 func (s *sonarr4) set(series int, broken bool) {
@@ -46,9 +53,9 @@ func (s *sonarr4) set(series int, broken bool) {
 
 func (s *sonarr4) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
-	n, broken := s.series, s.broken
+	n, broken, closed := s.series, s.broken, s.closed
 	s.mu.Unlock()
-	if r.Header.Get("X-Api-Key") != sonarrKey {
+	if closed || r.Header.Get("X-Api-Key") != sonarrKey {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
@@ -111,7 +118,7 @@ type house struct {
 	*App
 	sonarr *sonarr4
 	seadex error          // what SeaDex answers instead of its list
-	newest []seadex.Entry // what SeaDex lists besides
+	newest []seadex.Entry // what SeaDex lists besides, or instead
 }
 
 func newHouse(t *testing.T) *house {
@@ -139,8 +146,12 @@ func newHouse(t *testing.T) *house {
 		}}})
 	}
 	a.outside = &sources{
-		log: a.log, anilist: noAniList{},
-		seadex: func(context.Context) ([]seadex.Entry, error) { return append(slices.Clip(list), h.newest...), h.seadex },
+		anilist: noAniList{},
+		changed: func(context.Context, time.Time) ([]seadex.Entry, error) { return nil, nil },
+		seadex: func(context.Context) ([]seadex.Entry, error) {
+			now, _ := overlay(slices.Clone(list), h.newest) // SeaDex lists an entry once
+			return now, h.seadex
+		},
 		idMap: func(context.Context, *mapping.Cache) (mapping.Cache, error) {
 			return mapping.Cache{FetchedAt: time.Now(), Records: records}, nil
 		},

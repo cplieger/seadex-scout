@@ -28,11 +28,13 @@ import (
 
 const (
 	jobFullCheck = "full_check"
+	jobQuick     = "quick_check"
 	jobSend      = "send"
 	laneChecks   = "checks" // no two checks at once
 	// checkLimit ends a full check that hangs. A first one over a large
 	// library takes some minutes, most of them waiting for AniList.
 	checkLimit = 2 * time.Hour
+	quickLimit = 15 * time.Minute
 	copyLimit  = time.Hour
 	sendLimit  = searchPatience + 5*time.Minute
 	checkRetry = 15 * time.Minute
@@ -46,13 +48,14 @@ const (
 	failIDMap    = "id_map_away"
 	missPart     = "in_part"
 	missSettings = "settings_changed" // the next check goes by the new ones
+	missMany     = "too_many_changes" // the next full check reads them
 )
 
 // sources reads the world outside. The clients live as long as the app, so
 // that each site keeps its pace and its connections.
 type sources struct {
-	log     *slog.Logger
 	seadex  func(ctx context.Context) ([]seadex.Entry, error)
+	changed func(ctx context.Context, since time.Time) ([]seadex.Entry, error)
 	idMap   func(ctx context.Context, last *mapping.Cache) (mapping.Cache, error)
 	anilist match.AniListClient
 	// librarian is a library server for sending releases to it.
@@ -64,7 +67,7 @@ func newSources(log *slog.Logger, version string) *sources {
 	idMap := mapping.NewLoader(httpclient.New(2*time.Minute), mapread.Source{Repo: mapping.DefaultRepo},
 		mapping.WithRefresh(mapping.DefaultRefresh), mapping.WithLogger(log), mapping.WithBuild(version))
 	return &sources{
-		log: log, seadex: seaDex.FetchEntries, idMap: idMap.Load,
+		seadex: seaDex.FetchEntries, changed: changesOf(seaDex), idMap: idMap.Load,
 		librarian: librarianOf,
 		anilist:   anilist.NewClient(httpclient.New(30*time.Second), anilist.DefaultURL, anilist.WithRate(anilist.DefaultRate), anilist.WithLogger(log)),
 	}
@@ -143,22 +146,26 @@ func (a *App) fullCheck(ctx context.Context, run *job.Run) error {
 		return cmp.Or(a.keep(ctx, run, &p, &w, nil, nil), known)
 	}
 
+	return a.finish(ctx, run, &p, &w, index, indexer.FullPass)
+}
+
+// finish compares what a check read, works out the feed and saves it all.
+func (a *App) finish(ctx context.Context, run *job.Run, p *policy, w *world, index *mapping.Index, pass indexer.Pass) error {
 	run.Phase("compare")
-	snap := w.library(servers)
-	rows, unknown := a.compare(ctx, &w, &snap, index, &p, a.outside.anilist)
+	snap := w.library(p.conn.Servers)
+	rows, unknown := a.compare(ctx, w, &snap, index, p, a.outside.anilist)
 	if ctx.Err() != nil {
 		return ctx.Err() // an unfinished comparison would call titles missing
 	}
-
 	run.Phase("feed")
-	feed, err := a.feed.renew(ctx, p.tag, w.entries, feedInfo(index, &snap, w.ownOrder(), w.names))
+	feed, err := a.feed.renew(ctx, p.tag, w.entries, feedInfo(index, &snap, w.ownOrder(), w.names), pass)
 	if err != nil {
 		return err
 	}
-	if err := a.keep(ctx, run, &p, &w, rows, feed); err != nil {
+	if err := a.keep(ctx, run, p, w, rows, feed); err != nil {
 		return err
 	}
-	a.log.Info("full check done", "titles", len(rows), "seadex_entries", len(w.entries), "library_items", len(snap.Items), "names_unknown", unknown)
+	a.log.Info("check done", "quick", pass == indexer.QuickPass, "titles", len(rows), "seadex_entries", len(w.entries), "library_items", len(snap.Items), "names_unknown", unknown)
 	if len(freshness(w.readings).Missing) > 0 {
 		return job.Miss(missPart, nil)
 	}
@@ -173,7 +180,7 @@ func (a *App) keep(ctx context.Context, run *job.Run, p *policy, w *world, rows 
 	if err != nil {
 		return err
 	}
-	return a.db.Update(ctx, func(tx *bolttable.Tx) error {
+	if err := a.db.Update(ctx, func(tx *bolttable.Tx) error {
 		now, err := policyIn(tx.Read())
 		if err != nil {
 			return err
@@ -181,11 +188,21 @@ func (a *App) keep(ctx context.Context, run *job.Run, p *policy, w *world, rows 
 		if !now.same(p) {
 			return job.Miss(missSettings, nil)
 		}
-		if err := w.save(tx, rows); err != nil || feed == nil {
+		last := map[string]Reading{}
+		if err := each(tx.Read(), readings, func(k string, v *Reading) { last[k] = *v }); err != nil {
+			return err
+		}
+		if err := w.save(tx, rows); err != nil {
+			return err
+		}
+		if err := a.tell(tx, w, rows, last, p.conn.Servers); err != nil || feed == nil {
 			return err
 		}
 		return feed.Save(tx)
-	})
+	}); err != nil {
+		return err
+	}
+	return a.tellState(ctx, p.conn.Servers)
 }
 
 // compare works out the library list and keeps the names AniList gave.

@@ -120,6 +120,14 @@ Sonarr or Radarr searches its own indexers, so it needs one that finds SeaDex's 
 
 `library.list '{"new": ["yes"]}'` lists the lines for which SeaDex recommends other releases than before, when they are not in your library yet. `library.seen '{}'` marks them all as seen, `{"ids": [...]}` only some.
 
+The app also tells you by itself, in one message per check: when SeaDex recommends something better than what you have, and when Sonarr or Radarr refuses its key. `messages.list` reads them, and each person chooses with `messages.wish_save` what they want to hear. `other_release` is off at first: it also tells of new picks for titles without a file, or where one of SeaDex's alternatives is there.
+
+## When something does not work
+
+`problems.list` says what is wrong right now, since when, and what helps: a library server that is away or refuses its key, SeaDex or the ID map that did not answer. A problem goes by itself at the first check that finds all well. While a source is away, the list and the feed keep what they had from it.
+
+For an alarm program the app has numbers in Prometheus' form at `/metrics`, on a port of its own that answers only inside the container; `SEADEX_SCOUT_OPS=:9090` opens it to the containers beside it. They hold no titles. [docs/alerts.yaml](docs/alerts.yaml) is a ready rule: nothing was checked for two days.
+
 ## When you do not want a release
 
 Hide the line. It comes back by itself when SeaDex recommends other releases for it.
@@ -156,7 +164,7 @@ scout call corrections.save '{"anilist_id": 154587, "tvdb_id": 424536, "season_t
 | Read and save with | What it holds |
 | --- | --- |
 | `settings.get_connections`, `settings.save_connections` | Sonarr, Radarr, Prowlarr, AnimeBytes |
-| `settings.get_checks`, `settings.save_checks` | `full_hours`, the hours between two full checks: 6 to 168 |
+| `settings.get_checks`, `settings.save_checks` | `full_hours`, the hours between two full checks: 6 to 168. `quick_minutes`, the minutes between two quick checks: 15 to 1440, 0 for none. A quick check asks SeaDex only for what changed and reads nothing else |
 | `settings.get_filters`, `settings.save_filters` | what to leave out: specials, and releases with a tag of SeaDex, such as `{"tag": "broken", "library": true, "feed": true}` in `skipped_tags` |
 
 A save sends the whole section, and with it as `If-Match` the tag of what was read, so that nobody overwrites somebody else's change. The command that reads a section says which tag to send, and it goes into the JSON as in step 1:

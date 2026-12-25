@@ -22,6 +22,7 @@ import (
 	"github.com/cplieger/go/core/sealed"
 	copycalls "github.com/cplieger/go/parts/copies"
 	"github.com/cplieger/go/parts/jobs"
+	"github.com/cplieger/go/parts/messages"
 	"github.com/cplieger/go/parts/problems"
 	settingcalls "github.com/cplieger/go/parts/settings"
 	"github.com/cplieger/go/process/command"
@@ -98,7 +99,9 @@ type App struct {
 	door    *door.Door
 	runner  *job.Runner
 	open    *problem.List
+	told    *messages.Messages
 	numbers *measure.Registry
+	counts  counts
 	calls   *api.API
 	feed    *feedDoor
 	outside *sources
@@ -124,6 +127,7 @@ func Open(ctx context.Context, conf Config) (*App, error) {
 	changes := api.NewChanges(apiVersion)
 	if a.door, err = door.Open(ctx, door.Options{
 		Path: conf.accounts(), App: "seadexscout", Site: conf.URL, Sealer: key.Sealer(), Changes: changes, Permissions: permissions(), Log: conf.Log,
+		Ended: a.ended, SignedOut: a.signedOut,
 	}); err != nil {
 		return nil, err
 	}
@@ -135,7 +139,7 @@ func Open(ctx context.Context, conf Config) (*App, error) {
 		return nil, errors.Join(err, a.door.Close())
 	}
 	a.feed = &feedDoor{log: conf.Log, db: a.db}
-	if err := a.build(ctx, changes); err != nil {
+	if err := a.build(ctx, changes, key.Sealer()); err != nil {
 		return nil, errors.Join(err, a.Close())
 	}
 	return a, nil
@@ -167,10 +171,11 @@ func (a *App) heard(k *kinds, all []bolttable.Change) {
 	}
 }
 
-func (a *App) build(ctx context.Context, changes *api.Changes) error {
+func (a *App) build(ctx context.Context, changes *api.Changes, sealer *sealed.Sealer) error {
 	set := &copies.Set{App: appName, Version: a.conf.Version, Folder: a.conf.copies(), Stores: []copies.Store{{DB: a.db, Name: "app.db"}, a.door.Store()}}
 	runner, jobCalls, err := jobs.New(ctx, job.Config{Store: jobRecords.In(a.db), Log: a.log, Kinds: []job.Kind{
 		{Name: jobFullCheck, Lane: func(string) string { return laneChecks }, Second: job.Wait, Limit: checkLimit, Work: a.fullCheck},
+		{Name: jobQuick, Lane: func(string) string { return laneChecks }, Limit: quickLimit, Work: a.quickCheck},
 		{Name: jobSend, Lane: func(line string) string { return "send " + line[:strings.IndexByte(line+":", ':')] }, Limit: sendLimit, Keep: 50, Work: a.sendRelease},
 		{Name: "copy", Cadence: job.Daily(3, 30, time.Local).Retry(time.Hour), Limit: copyLimit, Work: func(ctx context.Context, _ *job.Run) error {
 			_, err := set.Make(ctx)
@@ -181,12 +186,19 @@ func (a *App) build(ctx context.Context, changes *api.Changes) error {
 		return err
 	}
 	a.runner = runner
-	list, problemCalls := problems.New(problem.Config{Log: a.log, Kinds: []problem.ProblemKind{
-		{Code: serve.CallersUnseen, About: serve.CallersUnseenAbout},
-	}}, changes)
+	last, err := a.lastProblems(ctx)
+	if err != nil {
+		return err
+	}
+	list, problemCalls := problems.New(problem.Config{Log: a.log, Kinds: troubles(), State: last, Save: a.saveProblems}, changes)
 	a.open = list
+	messageCalls, err := a.openMessages(ctx, changes, sealer)
+	if err != nil {
+		return err
+	}
 	a.numbers = measure.New("seadex_scout", a.conf.Version, a.log)
 	a.open.Numbers(a.numbers)
+	a.counts = newCounts(a.numbers)
 
 	copying := copycalls.Config{Set: set, DB: a.db, Restart: func() { a.restart() }, Log: a.log}
 	nothing := func(context.Context, struct{}) (string, any, error) { return "", nil, nil }
@@ -197,11 +209,12 @@ func (a *App) build(ctx context.Context, changes *api.Changes) error {
 	a.calls, err = api.New(api.Config{
 		Title: appName, Version: apiVersion, Description: a.conf.Description, Log: a.log, Changes: changes,
 		Permissions: a.door.Permissions(), Guard: a.door.Guard, GuardCodes: door.GuardCodes(), FieldCodes: words,
-		Calls: slices.Concat(a.door.Calls(), a.titleCalls(), a.hideCalls(), a.pickCalls(), a.correctionCalls(), a.sendCalls(), a.feedCalls(), jobCalls, problemCalls, copycalls.Calls(copying),
+		Calls: slices.Concat(a.door.Calls(), a.titleCalls(), a.hideCalls(), a.pickCalls(), a.correctionCalls(), a.sendCalls(), a.feedCalls(), jobCalls, problemCalls, messageCalls, copycalls.Calls(copying),
 			settingcalls.Calls(settingcalls.Config{All: allSettings, DB: a.db, Changes: changes, Copies: &copying},
 				settingcalls.Of(connections, "connections.edit"), settingcalls.Of(checkTimes, ""), settingcalls.Of(filters, "")),
 			[]api.Call{
 				jobs.Start(runner, jobFullCheck, "/api/checks/full", checksRun, "Compares the whole library with SeaDex now.", nothing),
+				jobs.Start(runner, jobQuick, "/api/checks/quick", checksRun, "Asks SeaDex for what changed and compares that with the library as it was last read.", nothing),
 				jobs.Start(runner, "copy", "/api/copies", copycalls.Make.Name, "Makes a copy of all data now.", nothing),
 			}),
 	})
@@ -225,24 +238,32 @@ func (a *App) Work(ctx context.Context) error {
 	var side sync.WaitGroup
 	side.Go(func() { a.runner.Run(ctx) })
 	side.Go(func() {
+		if err := a.told.Run(ctx); err != nil && ctx.Err() == nil {
+			a.log.Error("messages reach no browser any more", "error", err)
+		}
+	})
+	side.Go(func() {
 		if err := a.settleSendings(ctx); err != nil && ctx.Err() == nil {
 			a.log.Error("what was sent before the start could not be looked after", "error", err)
 		}
 	})
-	side.Go(func() {
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-a.changed:
-				if err := a.follow(ctx); err != nil && ctx.Err() == nil {
-					a.log.Error("the settings were not taken up", "error", err)
-				}
-			}
-		}
-	})
+	side.Go(func() { a.followChanges(ctx) })
 	side.Wait()
 	return nil
+}
+
+// followChanges takes up every change of the settings until ctx ends.
+func (a *App) followChanges(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-a.changed:
+			if err := a.follow(ctx); err != nil && ctx.Err() == nil {
+				a.log.Error("the settings were not taken up", "error", err)
+			}
+		}
+	}
 }
 
 // follow brings the timetable, the feed and the library list in line with the
@@ -263,16 +284,23 @@ func (a *App) follow(ctx context.Context) error {
 		if err := a.forget(ctx, p.conn.ids()); err != nil {
 			return err
 		}
+		if err := a.tellState(ctx, p.conn.Servers); err != nil {
+			return err
+		}
 		if err := a.checkNow(ctx, &p, first); err != nil {
 			return err
 		}
 		a.followed = p.tag
 	}
-	cadence := job.Cadence{} // nothing to compare yet
+	var full, quick job.Cadence // nothing to compare yet
 	if len(p.conn.Servers) > 0 {
-		cadence = job.Every(time.Duration(when.Value.FullHours) * time.Hour).Retry(checkRetry)
+		full = job.Every(time.Duration(when.Value.FullHours) * time.Hour).Retry(checkRetry)
+		if m := when.Value.QuickMinutes; m > 0 {
+			quick = job.Every(time.Duration(m) * time.Minute)
+		}
 	}
-	return a.runner.SetCadence(jobFullCheck, cadence) // after checkNow, or the first check would run twice
+	// After checkNow, or the first check would run twice.
+	return errors.Join(a.runner.SetCadence(jobFullCheck, full), a.runner.SetCadence(jobQuick, quick))
 }
 
 // checkNow starts a full check when the list goes by other settings than p,
@@ -304,24 +332,29 @@ func (a *App) compared(ctx context.Context, tag string) (there bool, err error) 
 
 // forget takes the servers that are gone from the settings out of the list.
 func (a *App) forget(ctx context.Context, stay []string) error {
+	gone := func(line string) bool { // a line begins with its server
+		server, _, _ := strings.Cut(line, ":")
+		return !slices.Contains(stay, server)
+	}
 	return a.db.Update(ctx, func(tx *bolttable.Tx) error {
-		var gone []string
-		if err := each(tx.Read(), titles, func(id string, t *Title) {
-			if !slices.Contains(stay, t.Server) {
-				gone = append(gone, id)
-			}
-		}); err != nil {
+		if err := cmp.Or(
+			drop(tx, titles, func(id string, _ *Title) bool { return gone(id) }),
+			drop(tx, hidden, func(id string, _ *hide) bool { return gone(id) }),
+			drop(tx, newPicks, func(id string, _ *newPick) bool { return gone(id) }),
+			a.untell(tx),
+		); err != nil {
 			return err
 		}
-		for _, id := range gone {
-			_, listed := titles.Delete(tx, id)
-			_, hid := hidden.Delete(tx, id)
-			_, fresh := newPicks.Delete(tx, id)
-			if err := cmp.Or(listed, hid, fresh); err != nil {
-				return err
+		var left []string
+		err := each(tx.Read(), readings, func(source string, _ *Reading) {
+			if gone(source) {
+				left = append(left, source)
 			}
+		})
+		for _, source := range left {
+			err = cmp.Or(err, a.told.Settle(tx, tellRefused, source))
 		}
-		return nil
+		return err
 	})
 }
 
