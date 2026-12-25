@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -364,7 +365,11 @@ func (ix *Indexer) search(ctx context.Context, q url.Values, scope string, class
 		results, added = set.answerSpecial(q, scope, ix.enablement.ABPasskey, results)
 	}
 	c := replyCheck(ctx, ix.searchReads)
-	items := servedResults(c, results[:ix.servedCount(len(results))], class)
+	asked := q.Get("q")
+	if limit := pageLimit(q); limit > 0 && len(results) >= limit {
+		asked = "" // a full page stays full, or its client asks for no other
+	}
+	items := servedResults(c, results[:ix.servedCount(len(results))], class, asked)
 	stats := queryStats{
 		answered:        true,
 		upstreamFetched: fetched, upstream: len(raw), curated: curated,
@@ -702,21 +707,64 @@ type searchResult struct {
 // title (searchResultTitle), its tracker title read here, once the page
 // trim, the special answer and the item cap have kept it, and left out where
 // that title would carry a season-0 placement its identity does not
-// authorize; each twin as rendered. renderFeed's byte guard can still drop an
+// authorize; each twin as rendered. Of one release's lines only those that say
+// something new stay, where asked names the title asked for (withoutEchoes).
+// renderFeed's byte guard can still drop an
 // item read here.
-func servedResults(c *titleCheck, results []searchResult, class requester) []item {
-	items := make([]item, 0, len(results))
+func servedResults(c *titleCheck, results []searchResult, class requester, asked string) []item {
+	kept := make([]searchResult, 0, len(results))
 	for i := range results {
-		it := results[i].item
-		if results[i].original {
+		r := results[i]
+		if r.original {
 			var ok bool
-			if it.Title, ok = c.searchResultTitle(it.Title, &results[i], class); !ok {
+			if r.Title, ok = c.searchResultTitle(r.Title, &r, class); !ok {
 				continue
 			}
 		}
-		items = append(items, it)
+		kept = append(kept, r)
+	}
+	if asked != "" {
+		kept = withoutEchoes(c, kept, asked)
+	}
+	items := make([]item, len(kept))
+	for i := range kept {
+		items[i] = kept[i].item
 	}
 	return items
+}
+
+// withoutEchoes drops the lines that repeat a release. AnimeBytes, through
+// Prowlarr, lists each release once under every title of its series. The same
+// title twice says nothing new, and beside a line under the very title asked
+// for, which the asking Sonarr knows, neither do the others.
+func withoutEchoes(c *titleCheck, results []searchResult, asked string) []searchResult {
+	type line struct{ identity, title string }
+	seen, originals := map[line]bool{}, map[string]int{}
+	out := make([]searchResult, 0, len(results))
+	for i := range results {
+		r := &results[i]
+		if at := (line{r.identity, r.Title}); r.identity != "" {
+			if seen[at] {
+				continue
+			}
+			seen[at] = true
+		}
+		if r.original {
+			originals[r.identity]++
+		}
+		out = append(out, *r)
+	}
+	named := map[string]string{} // by identity, its title that is the asked one
+	for i := range out {
+		r := &out[i]
+		if _, done := named[r.identity]; r.identity != "" && r.original && !done && originals[r.identity] > 1 && c.names(r.Title, asked) {
+			named[r.identity] = r.Title
+		}
+	}
+	return slices.DeleteFunc(out, func(r searchResult) bool {
+		title, there := named[r.identity]
+		return there && r.original && r.Title != title
+	})
 }
 
 // mark keeps a copy of the raw result r when the curation holds it
