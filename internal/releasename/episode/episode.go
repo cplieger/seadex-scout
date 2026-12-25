@@ -287,7 +287,7 @@ func Read(ctx context.Context, set Set, name string) SetReading {
 }
 
 // setBudget bounds one set's engine time on one name.
-const setBudget = 250 * time.Millisecond
+const setBudget = slowdown * 250 * time.Millisecond
 
 // readSet is Read with the port and the set budget given; a zero budget sets
 // none.
