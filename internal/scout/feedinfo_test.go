@@ -612,29 +612,38 @@ func TestFeedEntryInfoWithholdsSeasonPlacementForNonOfficialSeries(t *testing.T)
 	}
 }
 
-// TestFeedEntryInfoGivesASeriesInItsOwnOrderBothNumberings: the entry's
-// episodes ride along in both orders once each is found in the series' own,
-// and not at all while one is missing there.
-func TestFeedEntryInfoGivesASeriesInItsOwnOrderBothNumberings(t *testing.T) {
+// TestFeedEntryInfoGivesTheNumbersOfTheSeriesOwnOrder: each number that can
+// only mean one episode rides along, and none while an episode is missing in
+// the series' own order.
+func TestFeedEntryInfoGivesTheNumbersOfTheSeriesOwnOrder(t *testing.T) {
 	idx := mapping.NewIndex(mapping.Source{Records: []mapping.Record{
 		{AniListID: 1, TvdbID: 102261, AniDBID: 9001, SeasonKind: mapping.SeasonPresent, SeasonTvdb: 2},
 	}, Mappings: map[int]mapping.Mapping{
-		9001: {Placements: []mapping.Placement{{Season: 2, Episode: 1, TVDBID: 71}, {Season: 2, Episode: 2, TVDBID: 72}}, PlacementsTvdb: 102261},
+		9001: {Placements: []mapping.Placement{{Season: 2, Episode: 1, TVDBID: 71}, {Season: 2, Episode: 2, TVDBID: 72}, {Season: 2, Episode: 3, TVDBID: 73}}, PlacementsTvdb: 102261},
 	}})
+	n := func(season int, episodes ...int) (out []indexer.EpisodeNumber) {
+		for _, ep := range episodes {
+			out = append(out, indexer.EpisodeNumber{Season: season, Episode: ep})
+		}
+		return out
+	}
 	for name, tc := range map[string]struct {
-		listed     map[int]map[int]int
-		own, aired []indexer.EpisodeNumber
+		listed map[int]map[int]int
+		own    []indexer.EpisodeNumber
 	}{
-		"found":   {map[int]map[int]int{3: {5: 71, 6: 72, 7: 73}}, []indexer.EpisodeNumber{{Season: 3, Episode: 5}, {Season: 3, Episode: 6}}, []indexer.EpisodeNumber{{Season: 2, Episode: 1}, {Season: 2, Episode: 2}}},
-		"missing": {map[int]map[int]int{3: {5: 71}}, nil, nil},
-		"unread":  {nil, nil, nil},
+		"other numbers":              {map[int]map[int]int{3: {5: 71, 6: 72, 7: 73, 8: 74}}, n(3, 5, 6, 7)},
+		"the same numbers":           {map[int]map[int]int{2: {1: 71, 2: 72, 3: 73}}, n(2, 1, 2, 3)},
+		"the same numbers, shuffled": {map[int]map[int]int{2: {1: 73, 2: 72, 3: 71}}, n(2, 2)},
+		"shifted by one":             {map[int]map[int]int{2: {2: 71, 3: 72, 4: 73}}, n(2, 4)},
+		"an episode missing":         {map[int]map[int]int{3: {5: 71, 6: 72}}, nil},
+		"unread":                     {nil, nil},
 	} {
 		lib := &library.Snapshot{Items: []library.Item{
 			{Arr: library.ArrSonarr, ArrID: 2189, TvdbID: 102261, Title: "Monogatari", Order: monogatariOrder, EpisodeTVDB: tc.listed},
 		}}
 		got := feedInfo(idx, lib, []int{102261}, match.Memo{}).Entry(1)
-		if !got.NonAiredOrder || !slices.Equal(got.Own, tc.own) || !slices.Equal(got.Aired, tc.aired) {
-			t.Errorf("%s: Own %v Aired %v, want %v and %v", name, got.Own, got.Aired, tc.own, tc.aired)
+		if !got.NonAiredOrder || !slices.Equal(got.Own, tc.own) {
+			t.Errorf("%s: Own %v, want %v", name, got.Own, tc.own)
 		}
 	}
 }

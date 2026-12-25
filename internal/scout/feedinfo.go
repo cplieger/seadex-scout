@@ -85,7 +85,7 @@ func applyRecordFacts(idx *mapping.Index, rec *mapping.Record, li *match.LibInde
 		applyEpisodeFacts(idx, rec, film, li, info)
 	}
 	if info.NonAiredOrder && !film {
-		info.Own, info.Aired = ownEpisodes(idx, rec, li)
+		info.Own = ownEpisodes(idx, rec, li)
 	}
 	if film {
 		return li.Radarr(rec)
@@ -93,26 +93,29 @@ func applyRecordFacts(idx *mapping.Index, rec *mapping.Record, li *match.LibInde
 	return li.Sonarr(rec)
 }
 
-// ownEpisodes is the episodes rec's entry covers of a series Sonarr numbers
-// in its own order, in that order and in the aired one, nil unless every one
-// of them was found in the series' own order (align.Translate).
-func ownEpisodes(idx *mapping.Index, rec *mapping.Record, li *match.LibIndex) (own, aired []indexer.EpisodeNumber) {
+// ownEpisodes is EntryInfo.Own for rec's entry: its episodes in the order
+// Sonarr numbers the series in (align.Translate), without a number that is
+// another episode of the entry in the aired order. DVD orders often keep the
+// numbers of a season and shuffle its episodes, so the TVDB episode ids decide.
+func ownEpisodes(idx *mapping.Index, rec *mapping.Record, li *match.LibIndex) (own []indexer.EpisodeNumber) {
 	series := li.Sonarr(rec)
 	if series == nil {
-		return nil, nil
+		return nil
 	}
 	m, _ := idx.MappingFor(rec) // placements can stand without any other fact
 	t := align.Translate(series, &align.Entry{Record: rec, Placements: m.Placements})
 	if t == nil || t.Cause != align.Placed {
-		return nil, nil
+		return nil
 	}
 	for _, p := range t.Pairs {
-		own = append(own, indexer.EpisodeNumber{Season: p.Season, Episode: p.Episode})
+		id := series.EpisodeTVDB[p.Season][p.Episode]
+		if !slices.ContainsFunc(m.Placements, func(aired mapping.Placement) bool {
+			return aired.Season == p.Season && aired.Episode == p.Episode && aired.TVDBID != id
+		}) {
+			own = append(own, indexer.EpisodeNumber{Season: p.Season, Episode: p.Episode})
+		}
 	}
-	for _, p := range m.Placements {
-		aired = append(aired, indexer.EpisodeNumber{Season: p.Season, Episode: p.Episode})
-	}
-	return own, aired
+	return own
 }
 
 // recordKind is the kind rec's routes give: a Radarr route is a film, a

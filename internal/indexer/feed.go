@@ -74,10 +74,11 @@ type EntryInfo struct {
 	// twinCandidate), and a de-curated stored render loses its twin, or leaves
 	// the journal when its title is not a film's (applyStoredOrder).
 	NonAiredOrder bool
-	// Own and Aired are the entry's episodes under NonAiredOrder, in the
-	// series' own order and in TheTVDB's aired one, both ascending. Both are
-	// nil when an episode could not be found in the series' own order.
-	Own, Aired []EpisodeNumber
+	// Own is, under NonAiredOrder, the entry's episodes in the series' own
+	// order whose number names no other episode of the entry in TheTVDB's aired
+	// order, so a file with that number can only be that episode. nil when the
+	// entry could not be placed in the series' own order.
+	Own []EpisodeNumber
 }
 
 // EpisodeNumber is one episode by its season and number.
@@ -233,9 +234,9 @@ func withRevision(title string, at int, rev release.Revision) string {
 
 // ownPlacement is the placement of a release of a series Sonarr numbers in
 // its own order: the episodes its file names state, when those are the entry's
-// episodes in that order. Sonarr files each episode by the number in its file
-// name, so a release numbered in the aired order gets no placement, nor does
-// one whose numbers fit both orders where the two differ.
+// episodes in that order (EntryInfo.Own). Sonarr files each episode by the
+// number in its file name, so a release numbered in the aired order gets no
+// placement where the two orders differ.
 func ownPlacement(t *seadex.Torrent, meta *EntryInfo) (wanted, bool) {
 	e := payload.EpisodesOf(t.Files)
 	if meta.TvdbID <= 0 || e.Restarts() {
@@ -245,7 +246,7 @@ func ownPlacement(t *seadex.Torrent, meta *EntryInfo) (wanted, bool) {
 	var spans []payload.EpisodeSpan
 	for i := range census {
 		f := &census[i]
-		if !f.Seasoned || !f.SpanOK || f.Season != census[0].Season || severalTokens(f.Name) {
+		if !f.Seasoned || !f.InName || !f.SpanOK || f.Season != census[0].Season || severalTokens(f.Name) {
 			return wanted{}, false
 		}
 		spans = append(spans, f.Span)
@@ -255,7 +256,7 @@ func ownPlacement(t *seadex.Torrent, meta *EntryInfo) (wanted, bool) {
 		return wanted{}, false
 	}
 	w := wanted{kind: wantEpisodes, season: census[0].Season, first: first, last: last}
-	if w.season < 1 || !w.within(meta.Own) || w.within(meta.Aired) && !slices.Equal(meta.Own, meta.Aired) {
+	if w.season < 1 || !w.within(meta.Own) {
 		return wanted{}, false
 	}
 	return w, true

@@ -30,6 +30,9 @@ type journalItem struct {
 	// the one case the original reaches Sonarr (twinsFor). A stored item without
 	// it reads as a film's title.
 	NonFilm bool `json:"NonFilm,omitempty"`
+	// OwnOrder is whether the title was written while Sonarr numbered the
+	// series in its own order, whose numbers its title may carry (ownPlacement).
+	OwnOrder bool `json:"OwnOrder,omitempty"`
 }
 
 // feedJournalMaxAge bounds how long a newly curated release stays in the
@@ -370,6 +373,7 @@ func (w *FeedWriter) occurrenceItem(occ curatedRef, info *EntryInfo, key string,
 		AniListID:            occ.entry.AniListID,
 		TitlePolicy:          titlePolicyVersion,
 		NonFilm:              info.Kind != KindMovie,
+		OwnOrder:             info.NonAiredOrder,
 	}
 	if !journalIdentityMatches(&it) {
 		// The GUID-to-Key invariant at creation: an occurrence whose page URL is
@@ -735,18 +739,19 @@ func (p *journalPass) storedIdentityHolds(it *journalItem) bool {
 // applyStoredOrder judges a de-curated render under a non-aired order: that of
 // the series the current EntryInfo of the entry whose title it carries names,
 // or that of the series its stored TvdbID names, since the entry's mapping may
-// have moved since the render. Every holder twins identically (titleVote), so
+// have moved since the render. A title written under such an order (OwnOrder)
+// is judged so after the series left it, too. Every holder twins identically (titleVote), so
 // that series is the twin's too. The twin goes; so does an item whose title is
 // not a film's by its stored NonFilm or the entry's current KindSeries, since
 // the title may hold a TheTVDB season and cannot be re-rendered. KindUnknown
 // is no such evidence: a film whose typing is gone keeps its title.
 func (p *journalPass) applyStoredOrder(it *journalItem) (journalItem, bool) {
 	info := p.infoFor(it.AniListID)
-	if !info.NonAiredOrder && !p.nonAired(it.TvdbID) {
+	if !it.OwnOrder && !info.NonAiredOrder && !p.nonAired(it.TvdbID) {
 		return *it, true
 	}
 	if it.NonFilm || info.Kind == KindSeries {
-		p.w.log.Debug("indexer journal item refused: its series uses a non-aired episode order and the stored title cannot be re-rendered",
+		p.w.log.Debug("indexer journal item refused: its series uses or used a non-aired episode order and the stored title cannot be re-rendered",
 			"key", it.Key, "cause", "non-aired-order")
 		p.js.dropped++
 		return journalItem{}, false
