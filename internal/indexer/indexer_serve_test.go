@@ -1008,9 +1008,9 @@ func TestServeLogsRSSPollAsFeed(t *testing.T) {
 // failure costs only its own results, after one attempt, and is warned once; a
 // result both return under one guid is served once, with the season query's
 // title; results under distinct guids are both served, the season query's
-// first. The request line's raw count sums both pages.
+// first, unless one has the title asked for, which then stands alone. The request line's raw count sums both pages.
 func TestSeasonSearchMergesBothQueries(t *testing.T) {
-	const aliasGUID = searchPackURL + "?alias=1"
+	const aliasGUID, otherPick = searchPackURL + "?alias=1", "[Group] Michiko to Hatchin S01 [1080p]"
 	tests := map[string]struct {
 		season, broad http.HandlerFunc
 		want, guids   []string
@@ -1032,9 +1032,13 @@ func TestSeasonSearchMergesBothQueries(t *testing.T) {
 			season: packUnder(searchSeasonPick, searchPackURL), broad: packUnder(searchPackTitle, searchPackURL),
 			want: []string{searchSeasonPick}, guids: []string{searchPackURL}, fetched: "2",
 		},
-		"distinct guids": {
+		"distinct guids, one under the title asked for": {
 			season: packUnder(searchSeasonPick, searchPackURL), broad: packUnder(searchPackTitle, aliasGUID),
-			want: []string{searchSeasonPick, searchPackSynth}, guids: []string{searchPackURL, aliasGUID}, fetched: "2",
+			want: []string{searchSeasonPick}, guids: []string{searchPackURL}, fetched: "2",
+		},
+		"distinct guids, none under the title asked for": {
+			season: packUnder(otherPick, searchPackURL), broad: packUnder(otherPick+" v2", aliasGUID),
+			want: []string{otherPick, otherPick + " v2"}, guids: []string{searchPackURL, aliasGUID}, fetched: "2",
 		},
 	}
 	for name, tt := range tests {
@@ -1350,7 +1354,7 @@ func TestSeasonSearchChecksBothPagesOnce(t *testing.T) {
 // query left short; a page the season query filled is served whole.
 func TestSecondQueryKeepsThePagingDecision(t *testing.T) {
 	result := func(n int) packResult {
-		return packResult{fmt.Sprintf("%s v%d", searchSeasonPick, n), fmt.Sprintf("%s?alias=%d", searchPackURL, n), ""}
+		return packResult{fmt.Sprintf("[Group] Michiko to Hatchin S01 [1080p] v%d", n), fmt.Sprintf("%s?alias=%d", searchPackURL, n), ""}
 	}
 	page := func(results ...packResult) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
