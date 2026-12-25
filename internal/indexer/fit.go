@@ -3,6 +3,7 @@ package indexer
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -339,6 +340,29 @@ func (t *titleRead) placesNothing() bool {
 	return true
 }
 
+// placesByName reports whether both lines place t by one absolute number,
+// which may be part of the show's name.
+func (t *titleRead) placesByName() bool {
+	for i := range t.lines {
+		if l := &t.lines[i]; !l.read || l.kind != placeAbsolute || l.first != l.last {
+			return false
+		}
+	}
+	return t.outcome == titleOK
+}
+
+// takesNumberOf reports whether the number that places t belongs to the show
+// a names: "Mob Psycho 100 III" reads as episode 100 of Mob Psycho.
+func (t *titleRead) takesNumberOf(a *titleRead) bool {
+	for i := range t.lines {
+		l := &t.lines[i]
+		if n := strconv.Itoa(l.first); !a.lines[i].read || a.lines[i].key != l.key+n {
+			return false
+		}
+	}
+	return a.outcome == titleOK
+}
+
 // unplaced reports whether t is a title the policy approves with no
 // placement: neither line places it, and each line that reads it names
 // the series by show's key on that line. A line with no reading passes,
@@ -463,6 +487,25 @@ func (c *titleCheck) showKeys(show string) ([len(sonarrLines)]string, titleOutco
 		c.keys[show] = showKeyed{keys: keys, outcome: o}
 	}
 	return keys, o
+}
+
+// names reports whether both lines read title as one of the series asked.
+func (c *titleCheck) names(title, asked string) bool {
+	asked = strings.TrimSpace(asked)
+	if asked == "" {
+		return false
+	}
+	keys, o := c.showKeys(asked)
+	if o != titleOK {
+		return false
+	}
+	r := c.read(title)
+	for i := range r.lines {
+		if !r.lines[i].read || r.lines[i].key != keys[i] {
+			return false
+		}
+	}
+	return r.outcome == titleOK
 }
 
 // outcomeOf is a check's outcome from read r: titleOK when ok holds of it,
@@ -638,7 +681,8 @@ func swapCandidate(t *seadex.Torrent, meta *EntryInfo) candidate {
 // placement the decision did not authorize (seasonZeroAuthorized, the run
 // placed), or a whole-season claim the files refute (vetoedBy), the agreed
 // swap stands in, else it is left out; placing
-// nothing beside an agreed swap, the swap; else the tracker title.
+// nothing beside an agreed swap, or by a number of the show's own name
+// (takesNumberOf), the swap; else the tracker title.
 func (c *titleCheck) searchResultTitle(tracker string, res *searchResult, class requester) (string, bool) {
 	agreed, placed := res.agreed, res.placed
 	if class == requesterMovies || agreed != "" && tracker == agreed {
@@ -653,6 +697,10 @@ func (c *titleCheck) searchResultTitle(tracker string, res *searchResult, class 
 		return agreed, agreed != ""
 	case agreed != "" && r.placesNothing():
 		return agreed, true
+	case agreed != "" && r.placesByName():
+		if a := c.read(agreed); r.takesNumberOf(&a) {
+			return agreed, true
+		}
 	}
 	return tracker, true
 }
