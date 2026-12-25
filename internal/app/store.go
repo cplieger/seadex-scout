@@ -68,6 +68,8 @@ type Reading struct {
 	Count int `json:"count"`
 	// Why the last try did not count, "" when it did.
 	Missed string `json:"missed,omitempty"`
+	// The settings a comparison went by.
+	Settings string `json:"settings,omitempty"`
 	// How often in a row the list was too small to be believed.
 	Shrunk int `json:"shrunk,omitempty"`
 	// The TVDB ids of the series Sonarr numbers in an order of its own.

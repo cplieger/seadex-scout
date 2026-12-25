@@ -431,6 +431,8 @@ func TestTheFeedIsSavedWithTheCheck(t *testing.T) {
 	h.check(t, missSettings)
 	shows("after a check that did not count", false)
 	h.outside.seadex = shown
+	h.check(t, missSettings) // the feed still goes by the settings before
+	shows("after a check ahead of the feed", false)
 	if err := h.follow(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -472,8 +474,9 @@ func TestACheckOfOldSettingsDoesNotCount(t *testing.T) {
 	}
 }
 
-// TestAnEmptyListIsFilledAtOnce: after a restore the job history says that a
-// check ran today, and still there must be one now.
+// TestAnEmptyListIsFilledAtOnce: after a restore, or when the app ended right
+// after its settings changed, the job history says that a check ran today, and
+// still there must be one now.
 func TestAnEmptyListIsFilledAtOnce(t *testing.T) {
 	h := newHouse(t)
 	conf, err := h.policy(t.Context())
@@ -515,7 +518,7 @@ func TestAnEmptyListIsFilledAtOnce(t *testing.T) {
 	before = started()
 	h.reopen(t)
 	if n := started() - before; n != 1 {
-		t.Errorf("with a list and an empty feed: %d checks started, want 1", n)
+		t.Errorf("with a list of other settings: %d checks started, want 1", n)
 	}
 	turn("")
 	if err := h.db.Update(t.Context(), func(tx *bolttable.Tx) error { return replace(tx, readings, nil) }); err != nil {
@@ -598,6 +601,9 @@ func TestTagsThatLeaveNothingAreNamed(t *testing.T) {
 	}
 	conf.Value.Servers[0].OnlyTags = []string{"animee"}
 	if _, err := connections.Save(t.Context(), h.db, settings.Save{By: "test"}, conf.Value); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.follow(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	h.check(t, missPart)

@@ -412,9 +412,9 @@ func seedJournal(t *testing.T, ix *Indexer, scope string, items ...journalItem) 
 	defer ix.cache.mu.Unlock()
 	switch scope {
 	case upstreamNyaa:
-		ix.cache.snap.NyaaFeed = items
+		ix.cache.nyaa = items
 	case upstreamAB:
-		ix.cache.snap.ABFeed = items
+		ix.cache.ab = items
 	default:
 		t.Fatalf("seedJournal: unknown scope %q", scope)
 	}

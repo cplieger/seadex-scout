@@ -229,7 +229,7 @@ func (a *App) follow(ctx context.Context) error {
 		return err
 	}
 	if first := a.followed == ""; a.followed != p.tag {
-		if err := a.feed.open(ctx, &p.conn, &p.out); err != nil {
+		if err := a.feed.open(ctx, &p); err != nil {
 			return err
 		}
 		if err := a.forget(ctx, p.conn.ids()); err != nil {
@@ -248,14 +248,14 @@ func (a *App) follow(ctx context.Context) error {
 }
 
 // checkNow starts a full check when the list goes by other settings than p,
-// and at the start of the app when there is no list or no feed: after a
+// and at the start of the app when there is no list of these settings: after a
 // restore the history of the jobs knows a check of today, but nothing is there.
 func (a *App) checkNow(ctx context.Context, p *policy, first bool) error {
 	if len(p.conn.Servers) == 0 {
 		return nil
 	}
 	if first {
-		if there, err := a.compared(ctx); err != nil || there && !a.feed.empty() {
+		if there, err := a.compared(ctx, p.tag); err != nil || there {
 			return err
 		}
 	}
@@ -263,10 +263,12 @@ func (a *App) checkNow(ctx context.Context, p *policy, first bool) error {
 	return err
 }
 
-// compared reports whether there is a library list.
-func (a *App) compared(ctx context.Context) (there bool, err error) {
+// compared reports whether the library list and the feed go by the settings tag
+// names.
+func (a *App) compared(ctx context.Context, tag string) (there bool, err error) {
 	err = a.db.View(ctx, func(r *bolttable.ReadTx) error {
-		_, there, err = readings.Get(r, comparison)
+		last, _, err := readings.Get(r, comparison)
+		there = last.Settings == tag
 		return err
 	})
 	return there, err

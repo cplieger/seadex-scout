@@ -784,8 +784,8 @@ func validInfoHash(h string) string {
 	return seadex.ValidInfoHash(h)
 }
 
-// sortFeed orders a journal feed newest-first by first-seen time (stable, so
-// items journaled in the same rebuild keep catalogue order). The stored
+// sortFeed orders a journal feed newest-first by first-seen time, then by
+// key, so that a restart changes no page a program is reading. The stored
 // feed is deliberately bounded by AGE alone (feedJournalMaxAge,
 // journal.go), never by count: growJournal marks every new identity seen
 // before this runs, so evicting an item here would permanently deny it RSS
@@ -793,8 +793,8 @@ func validInfoHash(h string) string {
 // render/serve time (applyPaging + maxItems, query.go), evicting from the
 // rendered view.
 func sortFeed(items []journalItem) []journalItem {
-	slices.SortStableFunc(items, func(a, b journalItem) int {
-		return b.FirstSeen.Compare(a.FirstSeen)
+	slices.SortFunc(items, func(a, b journalItem) int {
+		return cmp.Or(b.FirstSeen.Compare(a.FirstSeen), strings.Compare(a.Key, b.Key))
 	})
 	return items
 }

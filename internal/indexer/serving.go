@@ -14,10 +14,10 @@ type served struct {
 	log       *slog.Logger
 	abPasskey string
 
-	mu    sync.RWMutex
-	cur   curation
-	snap  snapshot
-	ready bool
+	mu       sync.RWMutex
+	cur      curation
+	nyaa, ab []journalItem
+	ready    bool
 }
 
 // load takes the feed the store holds. Without a search index there is none:
@@ -36,13 +36,11 @@ func (c *served) load(ctx context.Context, db *bolttable.DB, m *Memory) error {
 
 // publish makes s the served feed.
 func (c *served) publish(s *snapshot) {
-	pub := *s
-	pub.ABFeed = c.withLinks(approvedItems(s.ABFeed), upstreamAB)
-	pub.NyaaFeed = c.withLinks(approvedItems(s.NyaaFeed), upstreamNyaa)
-	cur := projectCuration(pub.Owners)
+	ab, nyaa := c.withLinks(approvedItems(s.ABFeed), upstreamAB), c.withLinks(approvedItems(s.NyaaFeed), upstreamNyaa)
+	cur := projectCuration(s.Owners)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.snap, c.cur, c.ready = pub, cur, true
+	c.ab, c.nyaa, c.cur, c.ready = ab, nyaa, cur, true
 }
 
 // unavailable reports that there is no feed yet.
@@ -65,9 +63,9 @@ func (c *served) feed(scope string) []journalItem {
 	defer c.mu.RUnlock()
 	switch scope {
 	case upstreamNyaa:
-		return c.snap.NyaaFeed
+		return c.nyaa
 	case upstreamAB:
-		return c.snap.ABFeed
+		return c.ab
 	}
 	return nil
 }

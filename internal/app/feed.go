@@ -12,6 +12,7 @@ import (
 	"github.com/cplieger/bolttable/v2"
 	"github.com/cplieger/go/api"
 	"github.com/cplieger/go/api/serve"
+	"github.com/cplieger/go/process/job"
 	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
@@ -43,12 +44,13 @@ type feedDoor struct {
 	on     map[FeedName]bool
 	inner  http.Handler
 	key    string // between this door and the feed behind it
-	server *indexer.Indexer
 	writer *indexer.FeedWriter
+	tag    string // the settings it goes by
 }
 
-// open builds the feed for conf in place of the one before.
-func (f *feedDoor) open(ctx context.Context, conf *Connections, tags *LibraryFilters) error {
+// open builds the feed for p in place of the one before.
+func (f *feedDoor) open(ctx context.Context, p *policy) error {
+	conf := &p.conn
 	upstream := indexer.UpstreamConfig{
 		NyaaTorznabURL: conf.Prowlarr.NyaaURL, ProwlarrAPIKey: conf.Prowlarr.Key.Text(), ABPasskey: conf.AnimeBytes.Passkey.Text(),
 	}
@@ -57,7 +59,7 @@ func (f *feedDoor) open(ctx context.Context, conf *Connections, tags *LibraryFil
 	}
 	key, client := rand.Text(), prowlarrClient()
 	server := indexer.New(&indexer.Config{APIKey: key, DB: f.db, Memory: feedMemory, UpstreamConfig: upstream}, f.log, client)
-	writer := indexer.NewFeedWriter(&indexer.FeedWriterConfig{DB: f.db, Memory: feedMemory, Server: server, TagFilter: tags.tags(), UpstreamConfig: upstream}, f.log, client)
+	writer := indexer.NewFeedWriter(&indexer.FeedWriterConfig{DB: f.db, Memory: feedMemory, Server: server, TagFilter: p.out.tags(), UpstreamConfig: upstream}, f.log, client)
 	inner, err := server.Serve(ctx)
 	if err != nil {
 		return err
@@ -66,23 +68,20 @@ func (f *feedDoor) open(ctx context.Context, conf *Connections, tags *LibraryFil
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.on = map[FeedName]bool{FeedNyaa: upstream.NyaaTorznabURL != "", FeedAnimeBytes: upstream.ABTorznabURL != ""}
-	f.inner, f.key, f.server, f.writer = inner, key, server, writer
+	f.inner, f.key, f.writer, f.tag = inner, key, writer, p.tag
 	return nil
 }
 
-// empty reports whether a feed is on that has nothing to answer from.
-func (f *feedDoor) empty() bool {
-	f.mu.RLock()
-	defer f.mu.RUnlock()
-	return (f.on[FeedNyaa] || f.on[FeedAnimeBytes]) && f.server.Empty()
-}
-
 // renew works the feed out anew from the whole list of SeaDex, to be saved
-// with the check; nil when both feeds are off.
-func (f *feedDoor) renew(ctx context.Context, list []seadex.Entry, info indexer.FeedInfo) (*indexer.Renewal, error) {
+// with the check; nil when both feeds are off. tag names the settings of the
+// check: right after a change the feed may still go by the ones before.
+func (f *feedDoor) renew(ctx context.Context, tag string, list []seadex.Entry, info indexer.FeedInfo) (*indexer.Renewal, error) {
 	f.mu.RLock()
-	writer, on := f.writer, f.on[FeedNyaa] || f.on[FeedAnimeBytes]
+	writer, on, same := f.writer, f.on[FeedNyaa] || f.on[FeedAnimeBytes], f.tag == tag
 	f.mu.RUnlock()
+	if !same {
+		return nil, job.Miss(missSettings, nil)
+	}
 	if !on {
 		return nil, nil //nolint:nilnil // a feed that is off is no error
 	}

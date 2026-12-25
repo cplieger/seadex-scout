@@ -135,7 +135,7 @@ func (a *App) fullCheck(ctx context.Context, run *job.Run) error {
 	}
 
 	run.Phase("feed")
-	feed, err := a.feed.renew(ctx, w.entries, feedInfo(index, &snap, w.ownOrder(), w.names))
+	feed, err := a.feed.renew(ctx, p.tag, w.entries, feedInfo(index, &snap, w.ownOrder(), w.names))
 	if err != nil {
 		return err
 	}
@@ -191,7 +191,7 @@ func (a *App) compare(ctx context.Context, w *world, snap *library.Snapshot, ind
 		rows[t.ID] = t
 	}
 	at := time.Now().UTC()
-	w.readings[comparison] = Reading{At: at, Count: len(rows)}
+	w.readings[comparison] = Reading{At: at, Count: len(rows), Settings: p.tag}
 	if len(result.IncompleteIDs) > 0 {
 		w.readings[sourceAniList] = Reading{At: at, Missed: missedPart}
 	}
