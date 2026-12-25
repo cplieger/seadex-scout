@@ -101,6 +101,16 @@ It sends the `secret` as `Authorization: Bearer ...`, from the home network to `
 
 Grave permissions, such as `connections.edit`, are never given by accident and never taken unencrypted.
 
+## When you do not want a release
+
+Hide the line. It comes back by itself when SeaDex recommends other releases for it.
+
+```sh
+scout call library.hide '{"ids": ["<id from library.list>"]}'
+```
+
+It takes up to 500 lines at once. `library.unhide` shows them again, and `library.list '{"hidden": ["yes"]}'` lists what is hidden. The feed still offers those releases to Sonarr and Radarr.
+
 ## When a title is matched wrongly
 
 seadex-scout learns from a public ID map which season or film an entry of SeaDex is. Where the map is wrong, or silent, say it yourself. The entry's number stands at the end of its SeaDex address.

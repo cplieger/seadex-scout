@@ -24,7 +24,7 @@ var verdicts = []string{
 }
 
 // The calls and the settings find a word list by its method.
-var _ = [...]interface{ Values() []string }{Verdict(""), ServerKind(""), FeedName("")}
+var _ = [...]interface{ Values() []string }{Verdict(""), ServerKind(""), FeedName(""), SeasonKind(""), Whether("")}
 
 // Values lists the verdicts.
 func (Verdict) Values() []string { return verdicts }
@@ -71,6 +71,8 @@ type Title struct {
 	ServerURL string `json:"server_url"`
 	// The order the series is numbered in, when it is not the aired one.
 	Order string `json:"order"`
+	// Since when somebody has hidden it, null when nobody has.
+	Hidden *time.Time `json:"hidden"`
 }
 
 // ListedRelease is one release SeaDex lists.
@@ -119,6 +121,9 @@ type titleQuery struct {
 	api.Page
 	// Only these verdicts.
 	Verdict []Verdict `query:"verdict,optional" max:"9"`
+	// Only hidden lines with yes, all with yes and no. By itself the list
+	// leaves them out.
+	Hidden []Whether `query:"hidden,optional" max:"2"`
 	// Only titles whose name holds this text.
 	Name string `query:"name,optional" max:"200"`
 }
@@ -141,44 +146,68 @@ func (a *App) titleCalls() []api.Call {
 			Name: "library.get", Method: http.MethodGet, Path: "/api/library/{id}", Needs: libraryRead, Shows: []string{kindLibrary}, Codes: []api.Code{NoTitle},
 			About: "Reads one line of the library list.",
 			Handle: api.Do(func(ctx context.Context, in titleRef) (t Title, err error) {
-				found := false
-				err = a.db.View(ctx, func(r *bolttable.ReadTx) error {
-					t, found, err = titles.Get(r, in.ID)
+				err = a.db.View(ctx, func(r *bolttable.ReadTx) (err error) {
+					t, err = lineOf(r, in.ID)
 					return err
 				})
-				if err == nil && !found {
-					err = api.Refuse(NoTitle, "")
-				}
 				return t, err
 			}),
 		},
 	}
 }
 
-func (a *App) listTitles(ctx context.Context, in titleQuery) (api.List[Title], error) {
-	var all []Title
-	counts, known := map[string]int{}, map[string]Reading{}
-	name := strings.ToLower(in.Name)
+// tally is what a query finds, before it is cut into pages.
+type tally struct {
+	titles   []Title
+	verdicts map[string]int
+	hidden   map[string]int
+	known    map[string]Reading
+}
+
+func (n *tally) add(t *Title, in *titleQuery) {
+	is := No
+	if t.Hidden != nil {
+		is = Yes
+	}
+	n.hidden[string(is)]++
+	if len(in.Hidden) == 0 && is == Yes || len(in.Hidden) > 0 && !slices.Contains(in.Hidden, is) {
+		return
+	}
+	n.verdicts[string(t.Verdict)]++
+	if len(in.Verdict) == 0 || slices.Contains(in.Verdict, t.Verdict) {
+		n.titles = append(n.titles, *t)
+	}
+}
+
+func (a *App) find(ctx context.Context, in *titleQuery) (tally, error) {
+	n := tally{verdicts: map[string]int{}, hidden: map[string]int{string(Yes): 0, string(No): 0}, known: map[string]Reading{}}
+	name, hides := strings.ToLower(in.Name), map[string]time.Time{}
 	err := a.db.View(ctx, func(r *bolttable.ReadTx) error {
-		if err := each(r, readings, func(k string, v *Reading) { known[k] = *v }); err != nil {
-			return err
-		}
-		return each(r, titles, func(_ string, t *Title) {
-			if !strings.Contains(strings.ToLower(t.Name), name) {
-				return
-			}
-			counts[string(t.Verdict)]++
-			if len(in.Verdict) == 0 || slices.Contains(in.Verdict, t.Verdict) {
-				all = append(all, *t)
-			}
-		})
+		return cmp.Or(
+			each(r, readings, func(k string, v *Reading) { n.known[k] = *v }),
+			each(r, hidden, func(id string, h *hide) { hides[id] = h.At }),
+			each(r, titles, func(id string, t *Title) {
+				if at, there := hides[id]; there {
+					t.Hidden = &at
+				}
+				if strings.Contains(strings.ToLower(t.Name), name) {
+					n.add(t, in)
+				}
+			}),
+		)
 	})
+	return n, err
+}
+
+func (a *App) listTitles(ctx context.Context, in titleQuery) (api.List[Title], error) {
+	n, err := a.find(ctx, &in)
 	if err != nil {
 		return api.List[Title]{}, err
 	}
+	all, known := n.titles, n.known
 	slices.SortFunc(all, func(a, b Title) int { return strings.Compare(a.sortKey(), b.sortKey()) })
 	total := len(all)
-	out := api.List[Title]{Items: []Title{}, Total: &total, Counts: map[string]map[string]int{"verdict": counts}, Freshness: freshness(known)}
+	out := api.List[Title]{Items: []Title{}, Total: &total, Counts: map[string]map[string]int{"verdict": n.verdicts, "hidden": n.hidden}, Freshness: freshness(known)}
 	if known[comparison].At.IsZero() {
 		out.Total, out.Counts = nil, nil // no list yet is not an empty one
 	}

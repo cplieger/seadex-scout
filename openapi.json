@@ -1196,6 +1196,23 @@
         ],
         "type": "object"
       },
+      "Lines": {
+        "description": "Lines names lines of the library list.",
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
       "ListedRelease": {
         "description": "ListedRelease is one release SeaDex lists.",
         "properties": {
@@ -3009,6 +3026,55 @@
         ],
         "type": "object"
       },
+      "StringMany": {
+        "description": "Many says what became of many entries.",
+        "properties": {
+          "done": {
+            "description": "How many were done. One that already was as asked counts.",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "refused": {
+            "description": "The entries that were not done, each with why.",
+            "items": {
+              "$ref": "#/components/schemas/StringRefused"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "done",
+          "refused"
+        ],
+        "type": "object"
+      },
+      "StringRefused": {
+        "description": "Refused is one entry that was not done, in the words the call would have\nused for it alone.",
+        "properties": {
+          "code": {
+            "description": "One of the codes of this call. It decides; the message is for people.",
+            "type": "string"
+          },
+          "detail": {
+            "additionalProperties": {},
+            "description": "The values the code names.",
+            "type": "object"
+          },
+          "id": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
       "TableContents": {
         "description": "TableContents is one table of a StoreContents.",
         "properties": {
@@ -3105,6 +3171,14 @@
             "description": "With have_older_revision: the version that is there, such as v1, and the\nnewest one SeaDex lists of the same group.",
             "type": "string"
           },
+          "hidden": {
+            "description": "Since when somebody has hidden it, null when nobody has.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "id": {
             "description": "Names this line for as long as the title and the entry are there.",
             "type": "string"
@@ -3188,7 +3262,8 @@
           "anilist_id",
           "seadex_url",
           "server_url",
-          "order"
+          "order",
+          "hidden"
         ],
         "type": "object"
       },
@@ -3263,6 +3338,14 @@
           "no_file",
           "have_best",
           "not_on_seadex"
+        ],
+        "type": "string"
+      },
+      "Whether": {
+        "description": "Whether is an answer to a question with two of them. In answers new words may come.",
+        "enum": [
+          "yes",
+          "no"
         ],
         "type": "string"
       }
@@ -4816,6 +4899,19 @@
         "operationId": "library.list",
         "parameters": [
           {
+            "description": "Only hidden lines with yes, all with yes and no. By itself the list\nleaves them out.",
+            "in": "query",
+            "name": "hidden",
+            "required": false,
+            "schema": {
+              "items": {
+                "$ref": "#/components/schemas/Whether"
+              },
+              "maxItems": 2,
+              "type": "array"
+            }
+          },
+          {
             "description": "At most so many items; 50 when left out.",
             "in": "query",
             "name": "limit",
@@ -4900,6 +4996,125 @@
         "x-shows": [
           "library"
         ]
+      }
+    },
+    "/api/library/hide": {
+      "post": {
+        "description": "Hides lines of the library list until SeaDex recommends other releases for them. The feed still offers those releases to Sonarr and Radarr.",
+        "operationId": "library.hide",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Lines"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringMany"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerKey": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "tags": [
+          "library"
+        ],
+        "x-codes": [
+          "two_credentials",
+          "sign_in_needed",
+          "not_set_up",
+          "key_too_strong_for_http",
+          "permission_needed",
+          "fresh_sign_in_needed",
+          "other_site",
+          "no_such_title",
+          "too_slow",
+          "nothing_to_hide",
+          "other_caller",
+          "too_large",
+          "wrong_content_type"
+        ],
+        "x-max-bytes": 65536,
+        "x-permission": "library.hide"
+      }
+    },
+    "/api/library/unhide": {
+      "post": {
+        "description": "Shows hidden lines again.",
+        "operationId": "library.unhide",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Lines"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringMany"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerKey": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "tags": [
+          "library"
+        ],
+        "x-codes": [
+          "two_credentials",
+          "sign_in_needed",
+          "not_set_up",
+          "key_too_strong_for_http",
+          "permission_needed",
+          "fresh_sign_in_needed",
+          "other_site",
+          "no_such_title",
+          "too_slow",
+          "other_caller",
+          "too_large",
+          "wrong_content_type"
+        ],
+        "x-max-bytes": 65536,
+        "x-permission": "library.hide"
       }
     },
     "/api/library/{id}": {
@@ -8191,6 +8406,11 @@
       "about": "Only the person a key belongs to, or a command on the server, gives it more, a later end or a new secret: the secret acts in their name. Take the key over first."
     },
     {
+      "code": "nothing_to_hide",
+      "status": 409,
+      "about": "This line recommends nothing that is not there already."
+    },
+    {
       "code": "nothing_to_take_back",
       "status": 409,
       "about": "No copy lies ready."
@@ -8456,6 +8676,12 @@
       "about": "See and withdraw everybody's API keys.",
       "fresh": true,
       "grave": true,
+      "people_only": false
+    },
+    "library.hide": {
+      "about": "Hide lines of the library until SeaDex recommends something else, and show them again.",
+      "fresh": false,
+      "grave": false,
       "people_only": false
     },
     "library.read": {

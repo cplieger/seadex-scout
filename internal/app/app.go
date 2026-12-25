@@ -37,6 +37,7 @@ const APIVersion = "0.1"
 // The app's own permissions.
 const (
 	libraryRead = "library.read"
+	libraryHide = "library.hide"
 	checksRun   = "checks.run"
 	feedManage  = "feed.manage"
 
@@ -53,6 +54,7 @@ const (
 func permissions() []rights.Permission {
 	all := []rights.Permission{
 		{Name: libraryRead, About: "See the library and how it stands against SeaDex."},
+		{Name: libraryHide, About: "Hide lines of the library until SeaDex recommends something else, and show them again."},
 		{Name: checksRun, About: "Start a check."},
 		{Name: correctionsEdit, About: "Say where an entry of SeaDex stands in Sonarr and Radarr, in place of the ID map."},
 		{Name: feedManage, About: "See the feeds' API keys and change them.", Grave: true},
@@ -138,7 +140,7 @@ func Open(ctx context.Context, conf Config) (*App, error) {
 func (a *App) heard(library, fixes *api.Kind, all []bolttable.Change) {
 	var list, corrected, set bool
 	for _, c := range all {
-		list = list || c.Table == titles.ID()
+		list = list || c.Table == titles.ID() || c.Table == hidden.ID()
 		corrected = corrected || c.Table == corrections.ID()
 		set = set || strings.HasPrefix(c.Table, "scout.settings.")
 	}
@@ -185,7 +187,7 @@ func (a *App) build(ctx context.Context, changes *api.Changes) error {
 	a.calls, err = api.New(api.Config{
 		Title: appName, Version: APIVersion, Description: a.conf.Description, Log: a.log, Changes: changes,
 		Permissions: a.door.Permissions(), Guard: a.door.Guard, GuardCodes: door.GuardCodes(), FieldCodes: words,
-		Calls: slices.Concat(a.door.Calls(), a.titleCalls(), a.correctionCalls(), a.feedCalls(), jobCalls, problemCalls, copycalls.Calls(copying),
+		Calls: slices.Concat(a.door.Calls(), a.titleCalls(), a.hideCalls(), a.correctionCalls(), a.feedCalls(), jobCalls, problemCalls, copycalls.Calls(copying),
 			settingcalls.Calls(settingcalls.Config{All: allSettings, DB: a.db, Changes: changes, Copies: &copying},
 				settingcalls.Of(connections, "connections.edit"), settingcalls.Of(checkTimes, ""), settingcalls.Of(filters, "")),
 			[]api.Call{
@@ -298,6 +300,9 @@ func (a *App) forget(ctx context.Context, stay []string) error {
 		}
 		for _, id := range gone {
 			if _, err := titles.Delete(tx, id); err != nil {
+				return err
+			}
+			if _, err := hidden.Delete(tx, id); err != nil {
 				return err
 			}
 		}

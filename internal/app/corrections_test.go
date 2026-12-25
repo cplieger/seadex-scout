@@ -21,7 +21,7 @@ func (h *house) save(t *testing.T, c Correction) Judged {
 	return j
 }
 
-func lines(list []Title) []string {
+func said(list []Title) []string {
 	out := []string{}
 	for i := range list {
 		out = append(out, list[i].Name+" "+string(list[i].Verdict))
@@ -49,8 +49,8 @@ func TestACorrectionCountsAtOnce(t *testing.T) {
 	}
 	h.check(t, "")
 	tried, err := h.tryCorrection(t.Context(), fix.record())
-	if err != nil || !slices.Equal(lines(tried.Before), before) || !slices.Equal(lines(tried.After), after) {
-		t.Errorf("tried: %q to %q, %v; want %q to %q", lines(tried.Before), lines(tried.After), err, before, after)
+	if err != nil || !slices.Equal(said(tried.Before), before) || !slices.Equal(said(tried.After), after) {
+		t.Errorf("tried: %q to %q, %v; want %q to %q", said(tried.Before), said(tried.After), err, before, after)
 	}
 	now := func(when string, want []string) {
 		t.Helper()
@@ -60,13 +60,13 @@ func TestACorrectionCountsAtOnce(t *testing.T) {
 				got = append(got, x)
 			}
 		}
-		if !slices.Equal(lines(got), want) {
-			t.Errorf("%s: %q, want %q", when, lines(got), want)
+		if !slices.Equal(said(got), want) {
+			t.Errorf("%s: %q, want %q", when, said(got), want)
 		}
 	}
 	now("after a try", before)
-	if j := h.save(t, fix); !slices.Equal(lines(j.After), after) {
-		t.Errorf("saved: %q", lines(j.After))
+	if j := h.save(t, fix); !slices.Equal(said(j.After), after) {
+		t.Errorf("saved: %q", said(j.After))
 	}
 	now("after the save", after)
 	h.check(t, "")
