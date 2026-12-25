@@ -699,3 +699,14 @@ func TestValidateRefreshedRecordsAcceptsTheRecordsOfTheRetiredShape(t *testing.T
 		t.Errorf("validateRefreshedRecords(retired shape, same release) = %v, want accepted", err)
 	}
 }
+
+// TestACorrectionMovesItsSeason: an entry said to be season 1 leaves season 2
+// to nobody, so a whole-series entry beside it is compared on season 2 as well.
+func TestACorrectionMovesItsSeason(t *testing.T) {
+	c := Cache{Records: []Record{{AniListID: 1, TvdbID: 9}, {AniListID: 2, TvdbID: 9, SeasonTvdb: 2, SeasonKind: SeasonPresent}}}
+	idx := c.Index([]Record{{AniListID: 2, TvdbID: 9, SeasonTvdb: 1, SeasonKind: SeasonPresent}})
+	rec, _ := idx.Lookup(1)
+	if got := idx.SiblingSeasons(&rec); !slices.Equal(got, []int{1}) {
+		t.Errorf("seasons of others = %v, want [1]", got)
+	}
+}

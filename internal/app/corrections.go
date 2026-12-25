@@ -76,6 +76,9 @@ const faultNowhere = "names_nothing"
 
 // check refuses a correction that would only make its entry disappear.
 func (c *Correction) check(path string) error {
+	if i := slices.IndexFunc(c.TmdbMovies, func(id int) bool { return id < 1 }); i >= 0 {
+		return api.Faulty(fmt.Sprintf("%stmdb_movies[%d]", path, i), "out_of_range")
+	}
 	if r := c.record(); !r.HasRoute() {
 		return api.Faulty(path+"tvdb_id", faultNowhere)
 	}
@@ -130,32 +133,32 @@ func (a *App) correctionCalls() []api.Call {
 			Handle: api.Do(a.listCorrections),
 		},
 		{
-			Name: "corrections.try", Method: http.MethodPost, Path: "/api/corrections/try", Needs: correctionsEdit, Codes: []api.Code{NoEntry},
+			Name: "corrections.try", Method: http.MethodPost, Path: "/api/corrections/try", Needs: correctionsEdit, MayNeed: []string{libraryRead}, Codes: []api.Code{NoEntry},
 			About: "Shows what a correction would do to the library list, and saves nothing.",
-			Handle: api.Do(func(ctx context.Context, in correctionTry) (Judged, error) {
+			Handle: api.Do(showing(func(ctx context.Context, in correctionTry) (Judged, error) {
 				if err := in.Body.check(""); err != nil {
 					return Judged{}, err
 				}
 				return a.tryCorrection(ctx, in.Body.record())
-			}),
+			})),
 		},
 		{
-			Name: "corrections.save", Method: http.MethodPut, Path: "/api/corrections/{anilist_id}", Needs: correctionsEdit, Codes: []api.Code{ListMoved},
+			Name: "corrections.save", Method: http.MethodPut, Path: "/api/corrections/{anilist_id}", Needs: correctionsEdit, MayNeed: []string{libraryRead}, Codes: []api.Code{ListMoved},
 			About: "Says where an entry of SeaDex stands in Sonarr and Radarr, in place of all the ID map says about it. The library list follows at once, the feed with the next full check.",
-			Handle: api.Do(func(ctx context.Context, in correctionSave) (Judged, error) {
+			Handle: api.Do(showing(func(ctx context.Context, in correctionSave) (Judged, error) {
 				c := Correction{AniListID: in.AniListID, Place: in.Body}
 				if err := c.check(""); err != nil {
 					return Judged{}, err
 				}
 				return a.changeCorrections(ctx, []mapping.Record{c.record()}, nil)
-			}),
+			})),
 		},
 		{
-			Name: "corrections.remove", Method: http.MethodDelete, Path: "/api/corrections/{anilist_id}", Needs: correctionsEdit, Codes: []api.Code{NoCorrection, ListMoved},
+			Name: "corrections.remove", Method: http.MethodDelete, Path: "/api/corrections/{anilist_id}", Needs: correctionsEdit, MayNeed: []string{libraryRead}, Codes: []api.Code{NoCorrection, ListMoved},
 			About: "Takes a correction back. The ID map counts again.",
-			Handle: api.Do(func(ctx context.Context, in correctionRef) (Judged, error) {
+			Handle: api.Do(showing(func(ctx context.Context, in correctionRef) (Judged, error) {
 				return a.changeCorrections(ctx, nil, []int{in.AniListID})
-			}),
+			})),
 		},
 		{
 			Name: "corrections.import", Method: http.MethodPost, Path: "/api/corrections/import", Needs: correctionsEdit, Codes: []api.Code{ListMoved},
@@ -177,6 +180,17 @@ func (a *App) correctionCalls() []api.Call {
 				return Imported{Saved: len(records)}, err
 			}),
 		},
+	}
+}
+
+// showing asks for the right to see the library before f answers with lines of
+// it.
+func showing[In any](f func(context.Context, In) (Judged, error)) func(context.Context, In) (Judged, error) {
+	return func(ctx context.Context, in In) (Judged, error) {
+		if err := api.May(ctx, libraryRead); err != nil {
+			return Judged{}, err
+		}
+		return f(ctx, in)
 	}
 }
 
@@ -235,6 +249,11 @@ type anew struct {
 // entry and may take the place of another. It reads nothing from outside; an
 // entry whose name nobody knows waits for the next full check.
 func (a *App) judge(ctx context.Context, change func([]mapping.Record) []mapping.Record) (n anew, err error) {
+	a.judging.Lock() // each holds all of SeaDex in memory
+	defer a.judging.Unlock()
+	if ctx.Err() != nil {
+		return n, ctx.Err() // nobody waits for it any more
+	}
 	if n.policy, err = a.policy(ctx); err != nil {
 		return n, err
 	}

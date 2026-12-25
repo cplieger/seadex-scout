@@ -121,11 +121,11 @@ func lineOf(r *bolttable.ReadTx, id string) (Title, error) {
 	return t, err
 }
 
-// endHides shows again what has another pick now, and forgets lines that are
-// gone. Only a check that read everything whole may do either.
-func (w *world) endHides(tx *bolttable.Tx, rows map[string]Title) error {
-	if !w.fresh || rows == nil || len(freshness(w.readings).Missing) > 0 {
-		return nil
+// endHides shows again what has another pick now. A line that is not in the
+// list for a while, left out by a filter, stays hidden for when it returns.
+func (w *world) endHides(tx *bolttable.Tx) error {
+	if !w.fresh {
+		return nil // SeaDex was not read whole
 	}
 	picks := make(map[int][]string, len(w.entries))
 	for i := range w.entries {
@@ -133,7 +133,7 @@ func (w *world) endHides(tx *bolttable.Tx, rows map[string]Title) error {
 	}
 	var over []string
 	err := each(tx.Read(), hidden, func(id string, h *hide) {
-		if _, there := rows[id]; !there || !slices.Equal(picks[entryOf(id)], h.Pick) {
+		if !slices.Equal(picks[entryOf(id)], h.Pick) {
 			over = append(over, id)
 		}
 	})

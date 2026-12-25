@@ -9,6 +9,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/cplieger/bolttable/v2/settings"
 	"github.com/cplieger/go/api"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
@@ -75,6 +76,25 @@ func TestAHideEndsWithANewPick(t *testing.T) {
 	h.reopen(t)
 	h.check(t, "")
 	stays("after a restart and the same pick")
+	leaveOut := func(tags ...string) {
+		t.Helper()
+		conf, err := connections.Read(t.Context(), h.db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conf.Value.Servers[0].OnlyTags = append([]string{}, tags...)
+		if _, err := connections.Save(t.Context(), h.db, settings.Save{By: "test"}, conf.Value); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.follow(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	leaveOut("no such tag")
+	h.check(t, missPart)
+	leaveOut()
+	h.check(t, "")
+	stays("after a filter left it out for a while")
 	if got := h.names(t, Yes, No); len(got) != 4 {
 		t.Errorf("both: %q", got)
 	}

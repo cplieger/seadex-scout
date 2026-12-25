@@ -103,6 +103,8 @@ type App struct {
 	// followed is the tag of the settings the feed and the list go by.
 	followed string
 	restart  context.CancelFunc
+	// judging lets one correction at a time compare the library.
+	judging sync.Mutex
 }
 
 // Open opens the files and builds the calls. Nothing runs yet.

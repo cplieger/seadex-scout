@@ -157,7 +157,7 @@ func (w *world) save(tx *bolttable.Tx, rows map[string]Title) error {
 		}
 	}
 	if rows != nil {
-		if err := cmp.Or(replace(tx, titles, rows), w.endHides(tx, rows), tx.Filled(fetched)); err != nil {
+		if err := cmp.Or(replace(tx, titles, rows), w.endHides(tx), tx.Filled(fetched)); err != nil {
 			return err
 		}
 	}

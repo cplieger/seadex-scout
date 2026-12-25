@@ -311,8 +311,7 @@ type Source struct {
 	// anime, keyed by its AniList id.
 	AniListMappings map[int]Mapping
 	// Corrections replace the record of their AniList id wholesale, facts
-	// included, after the index is built. They leave
-	// the sibling-season summary as the records built it.
+	// included. The seasons of their series count as they say.
 	Corrections []Record
 }
 
@@ -338,8 +337,14 @@ func NewIndex(src Source) *Index {
 			byAniList[r.AniListID] = r
 		}
 	}
-	// The sibling summary is accumulated over the DEDUPLICATED set, so a record
-	// an earlier duplicate overwrote cannot contribute a season nothing serves.
+	aniListMappings := maps.Clone(src.AniListMappings)
+	for _, r := range src.Corrections {
+		r.canonicalize()
+		byAniList[r.AniListID] = r
+		delete(aniListMappings, r.AniListID)
+	}
+	// The sibling summary is accumulated over what is served: neither a record a
+	// later duplicate overwrote nor one a correction replaced adds its season.
 	seasonsByTvdb := make(map[int]map[int]int)
 	for _, r := range byAniList {
 		if r.TvdbID <= 0 || !r.HasMappedSeason() {
@@ -351,12 +356,6 @@ func NewIndex(src Source) *Index {
 			seasonsByTvdb[r.TvdbID] = seasons
 		}
 		seasons[r.SeasonTvdb]++
-	}
-	aniListMappings := maps.Clone(src.AniListMappings)
-	for _, r := range src.Corrections {
-		r.canonicalize()
-		byAniList[r.AniListID] = r
-		delete(aniListMappings, r.AniListID)
 	}
 	return &Index{
 		byAniList: byAniList, seasonsByTvdb: seasonsByTvdb,

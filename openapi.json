@@ -3907,6 +3907,9 @@
           "wrong_content_type"
         ],
         "x-max-bytes": 65536,
+        "x-may-need": [
+          "library.read"
+        ],
         "x-permission": "corrections.edit"
       }
     },
@@ -3963,6 +3966,9 @@
           "no_such_correction",
           "list_changed",
           "other_caller"
+        ],
+        "x-may-need": [
+          "library.read"
         ],
         "x-permission": "corrections.edit"
       },
@@ -4032,6 +4038,9 @@
           "wrong_content_type"
         ],
         "x-max-bytes": 65536,
+        "x-may-need": [
+          "library.read"
+        ],
         "x-permission": "corrections.edit"
       }
     },
