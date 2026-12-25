@@ -232,25 +232,11 @@ func listedOrders(series []sonarr.Series) SonarrOrders {
 // walk's Sonarr series lists showed of episode orders once a list is read,
 // whatever fails after it. A failed walk's snapshot is the zero Snapshot.
 func (w *Walker) Walk(ctx context.Context) (library.Snapshot, SonarrOrders, error) {
-	return w.walk(ctx, nil)
-}
-
-// WalkWithRetries is Walk, except that a side whose read fails on a cause the
-// next read can clear (retryable) is read again after each of retryWaits, the
-// schedule both sides share, so one walk waits 7m45s at most. Each failure it
-// retries logs one WARN naming the arr; a shutdown ends the wait with that
-// failure.
-func (w *Walker) WalkWithRetries(ctx context.Context) (library.Snapshot, SonarrOrders, error) {
-	return w.walk(ctx, retryWaits[:])
-}
-
-func (w *Walker) walk(ctx context.Context, waits []time.Duration) (library.Snapshot, SonarrOrders, error) {
-	r := retrier{log: w.log, waits: waits}
 	var orders SonarrOrders
 	var totals walkTotals
 	readFailed := false
 	if w.sonarr != nil {
-		side, err := r.read(ctx, library.ArrSonarr, func() (sideResult, error) { return w.readSonarr(ctx, &orders) })
+		side, err := w.readSonarr(ctx, &orders)
 		if err != nil {
 			return library.Snapshot{}, orders, &walkSideError{arr: library.ArrSonarr, err: err}
 		}
@@ -258,7 +244,7 @@ func (w *Walker) walk(ctx context.Context, waits []time.Duration) (library.Snaps
 		totals.add(library.ArrSonarr, &side)
 	}
 	if w.radarr != nil {
-		side, err := r.read(ctx, library.ArrRadarr, func() (sideResult, error) { return w.walkRadarr(ctx) })
+		side, err := w.walkRadarr(ctx)
 		if err != nil {
 			return library.Snapshot{}, orders, &walkSideError{arr: library.ArrRadarr, err: err}
 		}
@@ -283,61 +269,6 @@ func (w *Walker) walk(ctx context.Context, waits []time.Duration) (library.Snaps
 	}, orders, nil
 }
 
-// retryWaits are the waits before each read again of a side WalkWithRetries
-// makes. An arr started with the host can answer a minute or more after
-// seadex-scout does.
-var retryWaits = [...]time.Duration{15 * time.Second, 30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute}
-
-type retrier struct {
-	log   *slog.Logger
-	waits []time.Duration
-}
-
-func (r *retrier) read(ctx context.Context, arr string, read func() (sideResult, error)) (sideResult, error) {
-	for {
-		side, err := read()
-		if err == nil || len(r.waits) == 0 || !retryable(ctx, err) {
-			return side, err
-		}
-		wait := r.waits[0]
-		r.waits = r.waits[1:]
-		r.log.Warn("library walk failed; retrying", "error", httpclient.LogSafeError(err), "arr", arr, "retry_in", wait.String())
-		timer := time.NewTimer(wait)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return side, err
-		case <-timer.C:
-			if ctx.Err() != nil {
-				return side, err
-			}
-		}
-	}
-}
-
-// retryable reports whether the next read can clear err: a cause
-// httpclient.IsTransient retries (episodeFetchError marks a fan-out failure
-// so), or a Sonarr that answered as another version during the walk.
-func retryable(ctx context.Context, err error) bool {
-	return ctx.Err() == nil && (httpclient.IsTransient(err) || versionChanged(err))
-}
-
-// EnabledArrs reports the arr sides this walker ingests, in a stable order
-// (Sonarr then Radarr). A side is enabled exactly when its client is wired,
-// which is the same fact Walk branches on - so the walker stays the ONE home
-// of "which arrs does this deployment have", and a consumer never re-derives
-// it from a config pair the walker was built from.
-func (w *Walker) EnabledArrs() []string {
-	arrs := make([]string, 0, 2)
-	if w.sonarr != nil {
-		arrs = append(arrs, library.ArrSonarr)
-	}
-	if w.radarr != nil {
-		arrs = append(arrs, library.ArrRadarr)
-	}
-	return arrs
-}
-
 // walkSideError wraps a per-side walk failure with the failed arr's identity.
 // Error preserves the exact "walking <arr>: <cause>" text the previous plain
 // fmt.Errorf wrapper produced (report-mode CLI output reads it unchanged) and
@@ -352,16 +283,6 @@ func (e *walkSideError) Error() string { return "walking " + e.arr + ": " + e.er
 // Unwrap exposes the underlying cause so the chain stays visible to
 // errors.Is/As (context-cancellation checks, LogSafeError's *url.Error search).
 func (e *walkSideError) Unwrap() error { return e.err }
-
-// WalkErrArr returns the arr identity (ArrSonarr or ArrRadarr) a Walk error
-// carries for its failed side, or "" for an error that names no side (Walk's
-// final cancellation guard, or any non-walk error).
-func WalkErrArr(err error) string {
-	if side, ok := errors.AsType[*walkSideError](err); ok {
-		return side.arr
-	}
-	return ""
-}
 
 // filterSeriesByTags returns the series that pass the include/exclude tag
 // filters, in input order (the pure filtering step of the Sonarr walk).

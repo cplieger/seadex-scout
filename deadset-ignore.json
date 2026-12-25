@@ -1,5 +1,5 @@
 {
-  "description": "Adjudications for github.com/cplieger/seadex-scout. Every entry is a finding in internal/releasename/episode, the unchanged copy of arrapi's reader, and all of them go with the copy.",
+  "description": "Adjudications for github.com/cplieger/seadex-scout: findings in internal/releasename/episode, the unchanged copy of arrapi's reader, which go with the copy; and what a later step of version 3 uses again.",
   "ignore": [
     {
       "code": "DS1301",
@@ -114,6 +114,114 @@
       "symbol": "go://github.com/cplieger/seadex-scout/internal/releasename/episode#Token.Form",
       "path": "internal/releasename/episode/episode.go",
       "reason": "The reader reports everything a Sonarr line reads, and its tests hold all of it against Sonarr's recorded answers; the feed uses a part."
+    },
+    {
+      "code": "DS1102",
+      "symbol": "go://github.com/cplieger/seadex-scout/internal/align#NumberingNone",
+      "path": "internal/align/align.go",
+      "reason": "The page and the messages name it when a series is numbered in another order; tests read it by name."
+    },
+    {
+      "code": "DS1102",
+      "symbol": "go://github.com/cplieger/seadex-scout/internal/align#Numbering.String",
+      "path": "internal/align/align.go",
+      "reason": "The page and the messages name it when a series is numbered in another order; tests read it by name."
+    },
+    {
+      "code": "DS1102",
+      "symbol": "go://github.com/cplieger/seadex-scout/internal/align#ScopeKind.String",
+      "path": "internal/align/align.go",
+      "reason": "The page and the messages name it when a series is numbered in another order; tests read it by name."
+    },
+    {
+      "code": "DS1102",
+      "symbol": "go://github.com/cplieger/seadex-scout/internal/align#Unread",
+      "path": "internal/align/align.go",
+      "reason": "Messages use it (a later step of version 3): what a message leaves out, and what must not end one."
+    },
+    {
+      "code": "DS1102",
+      "symbol": "go://github.com/cplieger/seadex-scout/internal/filter#Options",
+      "path": "internal/filter/filter.go",
+      "reason": "Messages use it (a later step of version 3): what a message leaves out, and what must not end one."
+    },
+    {
+      "code": "DS1102",
+      "symbol": "go://github.com/cplieger/seadex-scout/internal/filter#KeepNonTracker",
+      "path": "internal/filter/filter.go",
+      "reason": "Messages use it (a later step of version 3): what a message leaves out, and what must not end one."
+    },
+    {
+      "code": "DS1102",
+      "symbol": "go://github.com/cplieger/seadex-scout/internal/indexer#QuickPass",
+      "path": "internal/indexer/pass.go",
+      "reason": "The quick check between two full ones uses it (step after the feed is in the store); its tests hold it until then."
+    },
+    {
+      "code": "DS1102",
+      "symbol": "go://github.com/cplieger/seadex-scout/internal/mapping#WithOverridesPath",
+      "path": "internal/mapping/mapping.go",
+      "reason": "Corrections of a match use it (a later step of version 3); its tests hold it until then."
+    },
+    {
+      "code": "DS1102",
+      "symbol": "go://github.com/cplieger/seadex-scout/internal/match#Match.SpecialsUnknown",
+      "path": "internal/match/match.go",
+      "reason": "Messages use it (a later step of version 3): what a message leaves out, and what must not end one."
+    },
+    {
+      "code": "DS1102",
+      "symbol": "go://github.com/cplieger/seadex-scout/internal/payload#Episodes.Spans",
+      "path": "internal/payload/census.go",
+      "reason": "Messages name the size of an upgrade with it; it goes when the shared reader of episode numbers takes over."
+    },
+    {
+      "code": "DS1102",
+      "symbol": "go://github.com/cplieger/seadex-scout/internal/payload#Episodes.Inexact",
+      "path": "internal/payload/census.go",
+      "reason": "Messages name the size of an upgrade with it; it goes when the shared reader of episode numbers takes over."
+    },
+    {
+      "code": "DS1102",
+      "symbol": "go://github.com/cplieger/seadex-scout/internal/release#ResolutionRank",
+      "path": "internal/release/release.go",
+      "reason": "Messages use it (a later step of version 3): what a message leaves out, and what must not end one."
+    },
+    {
+      "code": "DS1103",
+      "symbol": "go://github.com/cplieger/seadex-scout/internal/release#TestResolutionRank",
+      "path": "internal/release/release_test.go",
+      "reason": "Messages use it (a later step of version 3): what a message leaves out, and what must not end one."
+    },
+    {
+      "code": "DS1102",
+      "symbol": "go://github.com/cplieger/seadex-scout/internal/seadexapi#MaxWindowEntries",
+      "path": "internal/seadexapi/seadexapi.go",
+      "reason": "The quick check between two full ones uses it (step after the feed is in the store); its tests hold it until then."
+    },
+    {
+      "code": "DS1102",
+      "symbol": "go://github.com/cplieger/seadex-scout/internal/seadexapi#maxProbeBytes",
+      "path": "internal/seadexapi/seadexapi.go",
+      "reason": "The quick check between two full ones uses it (step after the feed is in the store); its tests hold it until then."
+    },
+    {
+      "code": "DS1102",
+      "symbol": "go://github.com/cplieger/seadex-scout/internal/seadexapi#Client.CountWindow",
+      "path": "internal/seadexapi/seadexapi.go",
+      "reason": "The quick check between two full ones uses it (step after the feed is in the store); its tests hold it until then."
+    },
+    {
+      "code": "DS1101",
+      "symbol": "go://github.com/cplieger/seadex-scout/internal/seadexapi#Window",
+      "path": "internal/seadexapi/seadexapi.go",
+      "reason": "The quick check between two full ones uses it (step after the feed is in the store); its tests hold it until then."
+    },
+    {
+      "code": "DS1102",
+      "symbol": "go://github.com/cplieger/seadex-scout/internal/seadexapi#Client.FetchWindow",
+      "path": "internal/seadexapi/seadexapi.go",
+      "reason": "The quick check between two full ones uses it (step after the feed is in the store); its tests hold it until then."
     }
   ]
 }

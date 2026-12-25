@@ -184,14 +184,6 @@ type BatchResult struct {
 	Verdicts map[int]Verdict
 }
 
-// Stats is a snapshot of client activity for cycle observability logs. Calls counts
-// outbound HTTP attempts (retries included), so it exceeds the number of logical
-// fetches during a 429 episode; RateLimitWaits counts 429s plus proactive backoffs.
-type Stats struct {
-	Calls          int64
-	RateLimitWaits int64
-}
-
 // --- client, requests, and rate-limit policy ---
 
 // Client queries AniList with an adaptive throttle.
@@ -245,12 +237,6 @@ func NewClient(httpClient *http.Client, url string, opts ...Option) *Client {
 		throttle: &throttle{interval: time.Minute / time.Duration(c.rate)},
 		url:      url,
 	}
-}
-
-// Stats returns a snapshot of the cumulative HTTP-attempt and rate-limit-wait
-// counts.
-func (c *Client) Stats() Stats {
-	return Stats{Calls: c.calls.Load(), RateLimitWaits: c.rlWaits.Load()}
 }
 
 // request marshals the GraphQL payload and performs one retried POST, returning the

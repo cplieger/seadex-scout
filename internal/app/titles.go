@@ -23,6 +23,9 @@ var verdicts = []string{
 	"withheld", string(audit.VerdictNoFile), string(audit.VerdictBest), string(audit.VerdictNotOnSeaDex),
 }
 
+// The calls and the settings find a word list by its method.
+var _ = [...]interface{ Values() []string }{Verdict(""), ServerKind(""), FeedName("")}
+
 // Values lists the verdicts.
 func (Verdict) Values() []string { return verdicts }
 

@@ -9,11 +9,21 @@ sonarr5=ghcr.io/hotio/sonarr:nightly-5.0.0.3041@sha256:d095bb8069e4822b531d30197
 sonarr4=ghcr.io/hotio/sonarr:release-4.0.20.3014@sha256:897fc0a09c9949438d2763d9ee43ea40b052533f1d515a84101c91e75ed2dd04
 python=python:3.14-alpine
 failed=0
-want() { if [ "$2" = "$3" ]; then printf 'ok    %-58s %s\n' "$1" "$2"; else printf 'WRONG %-58s %s, want %s\n' "$1" "$2" "$3"; failed=1; fi; }
+want() { if [ "$2" = "$3" ]; then printf 'ok    %-58s %s\n' "$1" "$2"; else
+  printf 'WRONG %-58s %s, want %s\n' "$1" "$2" "$3"
+  failed=1
+fi; }
 scout() { docker exec -i seadex-scout /seadex-scout "$@"; }
-until_ok() { for _ in $(seq "$1"); do "${@:2}" > /dev/null 2>&1 && return 0; sleep 2; done; echo "gave up waiting: ${*:2}" >&2; return 1; }
+until_ok() {
+  for _ in $(seq "$1"); do
+    "${@:2}" >/dev/null 2>&1 && return 0
+    sleep 2
+  done
+  echo "gave up waiting: ${*:2}" >&2
+  return 1
+}
 
-docker build -q -t ghcr.io/cplieger/seadex-scout:next . > /dev/null
+docker build -q -t ghcr.io/cplieger/seadex-scout:next . >/dev/null
 docker compose -p house up -d --quiet-pull
 until_ok 30 sh -c 'docker inspect -f "{{.State.Health.Status}}" seadex-scout | grep -q "^healthy"'
 want "the container is healthy as its own user" "$(docker inspect -f '{{.State.Health.Status}} {{.Config.User}}' seadex-scout)" "healthy nonroot:nonroot"
@@ -23,21 +33,21 @@ want "the container is healthy as its own user" "$(docker inspect -f '{{.State.H
 strict=$(mktemp -d)
 sudo chown 1000:1000 "$strict"
 docker run -d --name strict --user 1000:1000 --read-only --cap-drop ALL --security-opt no-new-privileges:true --memory 512m --pids-limit 64 \
-  --tmpfs /tmp:size=16m,mode=1777,noexec,nosuid,nodev -v "$strict:/data" ghcr.io/cplieger/seadex-scout:next > /dev/null
+  --tmpfs /tmp:size=16m,mode=1777,noexec,nosuid,nodev -v "$strict:/data" ghcr.io/cplieger/seadex-scout:next >/dev/null
 until_ok 30 sh -c 'docker inspect -f "{{.State.Health.Status}}" strict | grep -q "^healthy"'
 want "it runs read-only, as another user, without rights" "$(docker exec strict /seadex-scout call library.list | jq -c .missing)" '["comparison"]'
-docker rm -f strict > /dev/null
+docker rm -f strict >/dev/null
 
 # Sonarr 5 and the stand-in for Prowlarr stand in the app's network, Sonarr 4
 # in another one.
-docker network create elsewhere > /dev/null
-docker run -d --name prowlarr --network house_default -v "$PWD/tests/real/nyaa.py:/nyaa.py:ro" $python python -I /nyaa.py > /dev/null
+docker network create elsewhere >/dev/null
+docker run -d --name prowlarr --network house_default -v "$PWD/tests/real/nyaa.py:/nyaa.py:ro" $python python -I /nyaa.py >/dev/null
 declare -A key
 start() { # name image network port
   key[$1]=$(openssl rand -hex 16)
-  docker volume create "$1" > /dev/null
+  docker volume create "$1" >/dev/null
   docker run --rm -v "$1:/config" $python sh -c "echo '<Config><ApiKey>${key[$1]}</ApiKey></Config>' > /config/config.xml && chown -R 1000:1000 /config"
-  docker run -d --name "$1" --network "$3" -p "127.0.0.1:$4:8989" -v "$1:/config" "$2" > /dev/null
+  docker run -d --name "$1" --network "$3" -p "127.0.0.1:$4:8989" -v "$1:/config" "$2" >/dev/null
 }
 start sonarr5 $sonarr5 house_default 18985
 start sonarr4 $sonarr4 elsewhere 18984
@@ -49,7 +59,7 @@ until_ok 60 sonarr sonarr4 18984 v3 GET /system/status
 
 add_series() { # name port
   docker exec "$1" sh -c 'mkdir -p /tv && chown 1000:1000 /tv'
-  sonarr "$1" "$2" v3 POST /rootfolder '{"path":"/tv"}' > /dev/null
+  sonarr "$1" "$2" v3 POST /rootfolder '{"path":"/tv"}' >/dev/null
   local found
   found=$(sonarr "$1" "$2" v3 GET '/series/lookup?term=tvdb:424536' | jq -c '.[0] + {qualityProfileId:1,rootFolderPath:"/tv",monitored:true,seasonFolder:true,seriesType:"anime",addOptions:{searchForMissingEpisodes:false}}')
   sonarr "$1" "$2" v3 POST /series "$found" | jq -r .title
@@ -95,13 +105,13 @@ answer='[["Frieren: Beyond Journey'"'"'s End S01 1080p BluRay Remux Dual Audio [
 want "Sonarr 5 finds SeaDex's release and no other" "$(offers sonarr5 18985)" "$answer"
 want "Sonarr 4 finds SeaDex's release and no other" "$(offers sonarr4 18984)" "$answer"
 
-scout call copy.start > /dev/null
+scout call copy.start >/dev/null
 until_ok 30 sh -c "docker exec seadex-scout /seadex-scout call copies.list | jq -e '.items|length>0'"
 copy=$(scout call copies.list | jq -r '.items[0].name')
-docker compose -p house stop -t 20 2> /dev/null
+docker compose -p house stop -t 20 2>/dev/null
 want "it stops when it is told to" "$(docker inspect -f '{{.State.ExitCode}}' seadex-scout)" 0
 want "a copy comes back" "$(docker compose -p house run --rm -T seadex-scout restore "$copy" 2>/dev/null | grep -c 'app.db is back')" 1
-docker compose -p house up -d 2> /dev/null
+docker compose -p house up -d 2>/dev/null
 until_ok 60 sh -c 'docker inspect -f "{{.State.Health.Status}}" seadex-scout | grep -q "^healthy"'
 want "with the same feed secret" "$(scout call feed.show | jq -r '.items[]|select(.name=="nyaa").secret' | cmp -s - <(echo "$secret") && echo same)" same
 until_ok 120 season

@@ -310,7 +310,11 @@ func (a *App) readIDMap(ctx context.Context, w *world, last Reading) *mapping.In
 			r.Missed = missedAway
 		}
 		if ctx.Err() == nil {
-			a.log.Warn("the ID map was not renewed", "error", httpclient.LogSafeError(err), "entries", index.Len())
+			attrs := []any{"error", httpclient.LogSafeError(err), "entries", index.Len()}
+			if stale, ok := errors.AsType[*mapping.StaleMapError](err); ok {
+				attrs = append(attrs, stale.LogAttrs()...)
+			}
+			a.log.Warn("the ID map was not renewed", attrs...)
 		}
 	}
 	w.readings[sourceIDMap] = r

@@ -311,6 +311,7 @@ func (a *App) Serve(ctx context.Context) error {
 		Cookies: a.door.Cookies(), Count: a.numbers.Requests(), Metrics: a.numbers, Log: a.log,
 		Proxies: a.conf.Proxies, ProxySecret: a.conf.ProxySecret, Home: a.conf.Home, Foreign: a.feed.foreign(),
 		Blind: func() { a.open.Set(serve.CallersUnseen, "", nil) },
+		Help:  map[string]string{"host_not_allowed": "Set SEADEX_SCOUT_URL to this address."},
 	}
 	if a.conf.URL != "" {
 		conf.PublicURLs = []string{a.conf.URL}

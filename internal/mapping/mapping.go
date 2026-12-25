@@ -393,16 +393,6 @@ func indexedRecordCount(records []Record) int {
 	return len(seen)
 }
 
-// IndexedRecords reports how many of the cached records survive into the served
-// index (distinct positive AniList IDs) - the one count every mapping log
-// attribute reports.
-func (c *Cache) IndexedRecords() int {
-	if c == nil {
-		return 0
-	}
-	return indexedRecordCount(c.Records)
-}
-
 // cacheUsable reports whether a cached record set is usable as an effective
 // AniList-keyed mapping: after deduplication the effective set must be
 // non-empty and meet the same conservative 1% route coverage floor a

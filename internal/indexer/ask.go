@@ -136,7 +136,7 @@ func (a *asker) ask(parent context.Context, qs []question, answers map[string]tr
 		if u == nil || failures[scope] >= askFailures {
 			continue
 		}
-		titles, tried, err := a.search(ctx, u, group, infoFor.ref(alID), &stats)
+		titles, tried, err := lookUp(ctx, u, group, infoFor.ref(alID), &stats)
 		switch {
 		case err == nil || parent.Err() != nil:
 		case ctx.Err() != nil:
@@ -172,11 +172,11 @@ func record(answers map[string]trackerAnswer, group []question, titles map[strin
 	return found
 }
 
-// search looks group's show up under each of its names (searchNames) until
+// lookUp looks group's show up under each of its names (searchNames) until
 // every release of group is found, and returns the titles each is listed
 // under, by key. finished is false when a query failed or the pass's queries
 // ran out.
-func (a *asker) search(ctx context.Context, u *upstream, group []question, info *EntryInfo, stats *askStats) (titles map[string][]string, finished bool, err error) {
+func lookUp(ctx context.Context, u *upstream, group []question, info *EntryInfo, stats *askStats) (titles map[string][]string, finished bool, err error) {
 	titles = make(map[string][]string, len(group))
 	for _, name := range searchNames(info.Title) {
 		if stats.queries >= askQueries {

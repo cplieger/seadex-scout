@@ -12,7 +12,6 @@ package align
 
 import (
 	"cmp"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -502,15 +501,6 @@ func (k ScopeKind) String() string {
 	default:
 		return "series"
 	}
-}
-
-// MarshalJSON encodes the kind as its String() name, so a machine-readable
-// consumer reads the same vocabulary a human does instead of an integer whose
-// meaning is this file's iota order.
-//
-// The type owns its own encoding deliberately.
-func (k ScopeKind) MarshalJSON() ([]byte, error) {
-	return json.Marshal(k.String())
 }
 
 // ClaimsCoverage reports whether this (item, record) pair may stand in for

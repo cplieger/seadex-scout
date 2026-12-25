@@ -9,11 +9,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/release"
 )
 
-// diffItem builds a minimal comparable Item for the DiffSnapshots tests.
-func diffItem(arr string, id int, groups ...string) Item {
-	return Item{Arr: arr, ArrID: id, Groups: groups, HasFile: len(groups) > 0}
-}
-
 // placeholder builds a degraded Item: arr identity only, no file data, exactly
 // the shape internal/arrwalk publishes for a failed episode fetch or a movie
 // Radarr reports a file for without sending its payload.

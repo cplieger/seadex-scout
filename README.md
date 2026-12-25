@@ -95,7 +95,7 @@ scout call keys.make '{"name": "agent", "holds": ["library.read", "checks.run", 
 
 `scout call permissions.list` says what each permission allows and which are grave. Give a key only what its work needs.
 
-It sends the `secret` as `Authorization: Bearer ...`, from the home network to `http://<machine>:9118`, from anywhere else to `https://<machine>:9443`. It lists the library with `GET /api/library` and starts a full check with `POST /api/checks/full`. `GET /api/reference` describes every call, its fields, its permission and its refusals as text, `GET /api/openapi.json` the same for programs. On the server `scout calls` lists all calls, and `scout calls library.list` explains one.
+It sends the `secret` as `Authorization: Bearer ...`, from the home network to `http://<machine>:9118`, from anywhere else to `https://<machine>:9443`. That port answers with a certificate of its own, for the name `seadex-scout.internal`; a program checks it with `/data/tls-public/bundle.pem` instead of switching the check off. It lists the library with `GET /api/library` and starts a full check with `POST /api/checks/full`. `GET /api/reference` describes every call, its fields, its permission and its refusals as text, `GET /api/openapi.json` the same for programs. On the server `scout calls` lists all calls, and `scout calls library.list` explains one.
 
 Grave permissions, such as `connections.edit`, are never given by accident and never taken unencrypted.
 

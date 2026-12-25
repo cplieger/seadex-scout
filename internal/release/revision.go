@@ -42,9 +42,10 @@ var revisionMarkerNames = [...]string{
 }
 
 var (
-	_ encoding.TextMarshaler   = revisionMarker(0)
-	_ encoding.TextUnmarshaler = (*revisionMarker)(nil)
-	_ fmt.Stringer             = Revision{}
+	_ encoding.TextMarshaler                 = revisionMarker(0)
+	_ interface{ SchemaDescriptor() string } = revisionMarker(0) // the store asks for it
+	_ encoding.TextUnmarshaler               = (*revisionMarker)(nil)
+	_ fmt.Stringer                           = Revision{}
 )
 
 // MarshalText renders the marker under its persisted name. It fails only for a
