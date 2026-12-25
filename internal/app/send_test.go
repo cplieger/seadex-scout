@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -85,7 +86,7 @@ func newShop(t *testing.T) (*house, *shop) {
 	}
 	s := &shop{arrives: true, shelf: []offer{
 		{guid: "https://nyaa.si/view/1", page: "https://nyaa.si/view/1", indexerID: 1, item: item, seasons: []int{1}},
-		{guid: "https://nyaa.si/view/2", page: "https://nyaa.si/view/2", indexerID: 1, item: item, seasons: []int{1}, hash: "AB"},
+		{guid: "https://nyaa.si/view/2", page: "https://nyaa.si/view/2", indexerID: 1, item: item, seasons: []int{1}, hash: strings.Repeat("2", 40)},
 	}}
 	h.outside.librarian = func(*LibraryServer) (librarian, error) { return s, nil }
 	ctx, stop := context.WithCancel(t.Context())
@@ -116,7 +117,11 @@ func TestWhatDoesNotFitIsNotSent(t *testing.T) {
 		"another release": {func(s *shop) { s.shelf = s.shelf[:1] }, sendRefused, whyNotOffered},
 		"another series":  {func(s *shop) { s.shelf[1].item = 99 }, sendRefused, whyElsewhere},
 		"another season":  {func(s *shop) { s.shelf[1].seasons = []int{2} }, sendRefused, whyElsewhere},
-		"already loading": {func(s *shop) { s.queue = []string{"ab"} }, sendDone, whyThere},
+		"several seasons": {func(s *shop) { s.shelf[1].seasons = []int{1, 2} }, sendRefused, whyElsewhere},
+		"no episodes":     {func(s *shop) { s.shelf[1].seasons = []int{} }, sendRefused, whyElsewhere},
+		"another torrent": {func(s *shop) { s.shelf[1].hash = strings.Repeat("9", 40) }, sendRefused, whyElsewhere},
+		"fetched already": {func(s *shop) { s.history = []fetch{{page: "https://nyaa.si/view/2", at: time.Now().Add(-time.Hour)}} }, sendDone, whyThere},
+		"already loading": {func(s *shop) { s.queue = []string{strings.Repeat("2", 40)} }, sendDone, whyThere},
 		"the server away": {func(s *shop) { s.away = errors.New("away") }, sendRefused, whyAway},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -126,6 +131,15 @@ func TestWhatDoesNotFitIsNotSent(t *testing.T) {
 				t.Errorf("%s, %q, %d times", got.State, got.Why, s.grabs)
 			}
 		})
+	}
+}
+
+// TestAReleaseWithoutANumberIsNotSent: compared by its number alone, it would
+// be the same as any other without one.
+func TestAReleaseWithoutANumberIsNotSent(t *testing.T) {
+	s := sendOrder{URL: "https://example.org/x", Season: 1}
+	if o, why := s.pick([]offer{{guid: "anything", page: "", item: 7, seasons: []int{1}}}, 7); o != nil || why != whyNotOffered {
+		t.Errorf("picked %+v, %q", o, why)
 	}
 }
 
@@ -170,6 +184,14 @@ func TestACutLineSendsNothingTwice(t *testing.T) {
 	h.send(t)
 	h.check(t, "")
 	s.answer, s.arrives = nil, true
+	open, code := h.send(t)
+	if open.State != sendOpen || code != string(sendOpen) || s.grabs != 1 {
+		t.Errorf("sent again at once: %+v, %q, %d times", open, code, s.grabs)
+	}
+	open.Asked = new(open.Asked.Add(-answerPatience))
+	if err := h.saveSending(t.Context(), &open); err != nil {
+		t.Fatal(err)
+	}
 	if got, _ := h.send(t); got.State != sendDone || s.grabs != 2 {
 		t.Errorf("sent again after it never arrived: %+v, %d times", got, s.grabs)
 	}

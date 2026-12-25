@@ -19,6 +19,8 @@ import (
 	"github.com/cplieger/go/parts/jobs"
 	"github.com/cplieger/go/process/job"
 	"github.com/cplieger/seadex-scout/internal/indexer"
+	"github.com/cplieger/seadex-scout/internal/seadex"
+	"github.com/cplieger/seadex-scout/internal/trackerlink"
 )
 
 // sendState is how far a sending is.
@@ -75,6 +77,12 @@ type sending struct {
 	Asked *time.Time `json:"asked"`
 }
 
+// sendOrder is a sending as its job begins it.
+type sendOrder struct {
+	sending
+	hash string // of the torrent SeaDex lists, "" when it names none
+}
+
 type sendAsk struct{ Body sendOne }
 
 // sendOne names a release of a line.
@@ -118,7 +126,7 @@ func (a *App) sent(ctx context.Context) (list api.List[sending], err error) {
 
 // askToSend checks what somebody wants to send. The job begins with its record.
 func (a *App) askToSend(ctx context.Context, in sendAsk) (target string, input any, err error) {
-	var s sending
+	var s sendOrder
 	err = a.db.View(ctx, func(r *bolttable.ReadTx) error {
 		t, gone := lineOf(r, in.Body.ID)
 		if gone != nil {
@@ -132,7 +140,16 @@ func (a *App) askToSend(ctx context.Context, in sendAsk) (target string, input a
 			return api.Refuse(noSeason, "")
 		}
 		l := &t.Releases[i]
-		s = sending{ID: t.ID + " " + indexer.TrackerKey(l.URL), Line: t.ID, Name: t.Name, Season: t.Season, URL: l.URL, Group: l.Group, Tracker: l.Tracker}
+		key := indexer.TrackerKey(l.URL)
+		if key == "" {
+			return api.Refuse(noRelease, "") // no server could be asked for exactly this one
+		}
+		e, _, broken := entries.Get(r, int64(t.AniListID))
+		if broken != nil {
+			return broken
+		}
+		s.hash = hashOf(&e, key)
+		s.sending = sending{ID: t.ID + " " + key, Line: t.ID, Name: t.Name, Season: t.Season, URL: l.URL, Group: l.Group, Tracker: l.Tracker}
 		last, there, broken := sendings.Get(r, s.ID)
 		if there && last.State == sendDone && time.Since(last.At) < resendAfter {
 			return api.Refuse(sentNow, "")
@@ -142,9 +159,19 @@ func (a *App) askToSend(ctx context.Context, in sendAsk) (target string, input a
 	return s.ID, s, err
 }
 
+// hashOf is the hash SeaDex names for the release key of e.
+func hashOf(e *seadex.Entry, key string) string {
+	for i := range e.Torrents {
+		if t := &e.Torrents[i]; indexer.TrackerKey(trackerlink.Publish(t.Tracker, t.URL)) == key && seadex.ValidInfoHash(t.InfoHash) != "" {
+			return t.InfoHash
+		}
+	}
+	return ""
+}
+
 // sendRelease is one sending from the first question to its end.
 func (a *App) sendRelease(ctx context.Context, run *job.Run) error {
-	s, ok := run.Input().(sending)
+	s, ok := run.Input().(sendOrder)
 	if !ok {
 		return errors.New("a sending without its release")
 	}
@@ -152,21 +179,11 @@ func (a *App) sendRelease(ctx context.Context, run *job.Run) error {
 	if err != nil {
 		return err
 	}
-	last, err := a.sendingOf(ctx, s.ID)
-	if err != nil {
-		return err
-	}
-	if last.State == sendOpen { // it may have gone through
-		there, away := last.arrived(ctx, server, item)
-		if away != nil {
-			return job.Fail(whyAway, away)
-		}
-		if there {
-			return a.endSending(ctx, &last, sendDone, "")
-		}
+	if done, open := a.sentBefore(ctx, server, item, s.ID); done || open != nil {
+		return open
 	}
 	s.State, s.At = sendAsking, time.Now().UTC()
-	if broken := a.saveSending(ctx, &s); broken != nil {
+	if broken := a.saveSending(ctx, &s.sending); broken != nil {
 		return broken
 	}
 	run.Phase("search")
@@ -176,18 +193,43 @@ func (a *App) sendRelease(ctx context.Context, run *job.Run) error {
 		if why == whyThere {
 			state = sendDone
 		}
-		if saved := a.endSending(ctx, &s, state, why); saved != nil || state == sendDone {
+		if saved := a.endSending(ctx, &s.sending, state, why); saved != nil || state == sendDone {
 			return saved
 		}
 		return job.Fail(why, err)
 	}
 	run.Phase("send")
-	return a.order(ctx, server, &s, o)
+	return a.order(ctx, server, &s.sending, o)
+}
+
+// sentBefore reports whether an earlier sending of the same release makes this
+// one needless. While nobody can know how that one ended it is an error.
+func (a *App) sentBefore(ctx context.Context, server librarian, item int, id string) (bool, error) {
+	last, err := a.sendingOf(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	if last.State == sendDone && time.Since(last.At) < resendAfter {
+		return true, nil // somebody else was faster
+	}
+	if last.State != sendOpen {
+		return false, nil
+	}
+	there, err := last.arrived(ctx, server, item)
+	switch {
+	case err != nil:
+		return false, job.Fail(whyAway, err)
+	case there:
+		return true, a.endSending(ctx, &last, sendDone, "")
+	case last.Asked != nil && time.Since(*last.Asked) < answerPatience:
+		return false, job.Miss(string(sendOpen), errors.New("the server may still be at it"))
+	}
+	return false, nil
 }
 
 // search asks the server what it offers and picks this release. Without an
 // offer to order it says why.
-func (s *sending) search(ctx context.Context, server librarian, item int) (o *offer, why string, err error) {
+func (s *sendOrder) search(ctx context.Context, server librarian, item int) (o *offer, why string, err error) {
 	offers, err := server.offers(ctx, item, s.Season)
 	if err != nil {
 		return nil, whyAway, err
@@ -201,6 +243,15 @@ func (s *sending) search(ctx context.Context, server librarian, item int) (o *of
 		return nil, whyAway, err
 	}
 	s.Indexer = o.indexer
+	now := time.Now().UTC()
+	recent := sending{URL: s.URL, Asked: new(now.Add(-resendAfter))}
+	there, err := recent.arrived(ctx, server, item)
+	if err != nil {
+		return nil, whyAway, err
+	}
+	if there {
+		return nil, whyThere, nil // the server knows it from the last day, our own record may not
+	}
 	if o.hash != "" && slices.ContainsFunc(loading, func(id string) bool { return strings.EqualFold(id, o.hash) }) {
 		return nil, whyThere, nil
 	}
@@ -228,15 +279,20 @@ func (a *App) order(ctx context.Context, server librarian, s *sending, o *offer)
 
 // pick finds the release among what the server offers. The same release can
 // stand there several times, once per indexer and title; the server must take
-// it for this very item and season, or its files would land elsewhere.
-func (s *sending) pick(offers []offer, item int) (o *offer, why string) {
+// it for this very item and season alone, or its files would land elsewhere, and
+// a torrent with another hash is another one, whatever its indexer says.
+func (s *sendOrder) pick(offers []offer, item int) (o *offer, why string) {
 	key, why := indexer.TrackerKey(s.URL), whyNotOffered
+	if key == "" {
+		return nil, why // an offer without a number would look the same
+	}
 	for i := range offers {
 		o := &offers[i]
 		if indexer.TrackerKey(o.page) != key && indexer.TrackerKey(o.guid) != key {
 			continue
 		}
-		if o.item == item && (len(o.seasons) == 0 || slices.Contains(o.seasons, s.Season)) {
+		same := s.hash == "" || o.hash == "" || strings.EqualFold(s.hash, o.hash)
+		if same && o.item == item && (o.seasons == nil || slices.Equal(o.seasons, []int{s.Season})) {
 			return o, ""
 		}
 		why = whyElsewhere
@@ -256,6 +312,10 @@ func (s *sending) arrived(ctx context.Context, server librarian, item int) (bool
 		return f.at.After(since) && (indexer.TrackerKey(f.page) == key || indexer.TrackerKey(f.guid) == key)
 	}), nil
 }
+
+// answerPatience is how long a server may still be at a request whose answer
+// got lost: it loads the torrent from the indexer first.
+const answerPatience = 15 * time.Minute
 
 // clocksApart is how far the clocks of two machines may differ.
 const clocksApart = 10 * time.Minute
@@ -348,7 +408,7 @@ type offer struct {
 	guid, page, hash, indexer string
 	indexerID                 int
 	item                      int   // the series or film the server takes it for
-	seasons                   []int // Sonarr's reading of it; none from Radarr
+	seasons                   []int // Sonarr's reading of it; nil from Radarr
 }
 
 // fetch is a release a server handed to its download program.
@@ -389,7 +449,7 @@ func (l sonarrLibrary) offers(ctx context.Context, item, season int) ([]offer, e
 	out := make([]offer, len(found))
 	for i := range found {
 		f := &found[i]
-		out[i] = offer{guid: f.GUID, page: f.InfoURL, hash: f.InfoHash, indexer: f.Indexer, indexerID: f.IndexerID, item: f.MappedSeriesID}
+		out[i] = offer{guid: f.GUID, page: f.InfoURL, hash: f.InfoHash, indexer: f.Indexer, indexerID: f.IndexerID, item: f.MappedSeriesID, seasons: []int{}}
 		for _, e := range f.MappedEpisodes {
 			if !slices.Contains(out[i].seasons, e.SeasonNumber) {
 				out[i].seasons = append(out[i].seasons, e.SeasonNumber)
