@@ -54,7 +54,7 @@ jobs:
       actions: read
       contents: read
       issues: write
-    uses: cplieger/ci/.github/workflows/notify-failure.yaml@3271706311cafe3f608172a3681109dd84668378 # v3
+    uses: cplieger/ci/.github/workflows/notify-failure.yaml@5793291153445965e3a5e965644aec6ad347d851 # v3
     with:
       workflow: ${{ github.workflow }}
       run-url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
