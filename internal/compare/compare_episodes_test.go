@@ -1,9 +1,9 @@
 package compare
 
 import (
-	"slices"
 	"testing"
 
+	"github.com/cplieger/seadex-scout/internal/align"
 	"github.com/cplieger/seadex-scout/internal/filter"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/mapping"
@@ -36,10 +36,10 @@ func TestComparePlacedSpecialAlertsLikeASeason(t *testing.T) {
 		t.Fatalf("Compare(S00E09-E10 on oz, best mtbb) = %+v, want one finding", got)
 	}
 	f := got[0]
-	if f.Status != StatusBetter || f.Scope != "episodes" || f.Season != 0 || !slices.Equal(f.Episodes, []int{9, 10}) ||
+	if f.Status != StatusBetter || f.Scope != "episodes" || f.Season != 0 || align.PairLabel(f.Pairs) != "S00E09-E10" ||
 		f.CurrentGroup != "oz" || f.Approx {
 		t.Errorf("Compare(S00E09-E10 on oz) = status %q scope %q season %d episodes %v current %q approx %v; want better_release on episodes [9 10] from oz, exact",
-			f.Status, f.Scope, f.Season, f.Episodes, f.CurrentGroup, f.Approx)
+			f.Status, f.Scope, f.Season, f.Pairs, f.CurrentGroup, f.Approx)
 	}
 	if got := compare(item("mtbb")); len(got) != 0 {
 		t.Errorf("Compare(S00E09-E10 on its best group) = %+v, want none", got)

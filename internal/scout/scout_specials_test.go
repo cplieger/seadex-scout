@@ -269,19 +269,19 @@ func (f *orderSonarr) EpisodeFiles(ctx context.Context, seriesID int) ([]sonarr.
 	return f.specialsSonarr.EpisodeFiles(ctx, seriesID)
 }
 
-// TestCycleResolvesAFindingOnceTheSeriesUsesANonAiredOrder pins the
-// resolution rule: a finding raised while the series was in aired order
-// resolves at the first reconcile that reads it in another order, because that
-// order alone withholds every comparison, so neither an unread season 0 nor a
-// failed file read (which keep an aired series' findings) preserves it.
-func TestCycleResolvesAFindingOnceTheSeriesUsesANonAiredOrder(t *testing.T) {
+// TestCycleWhenASeriesMovesToAnotherOrder: a finding raised in aired order
+// gives way to a "maybe" at the first check that reads the series in another
+// order the map cannot place it on. A check that could not read its episodes or
+// files keeps the finding, for nothing is known then.
+func TestCycleWhenASeriesMovesToAnotherOrder(t *testing.T) {
 	for _, tc := range []struct {
-		name      string
-		breakRead func(*orderSonarr)
+		name                string
+		breakRead           func(*orderSonarr)
+		preserved, resolved int64
 	}{
-		{name: "files read", breakRead: func(*orderSonarr) {}},
-		{name: "season 0 unread", breakRead: func(f *orderSonarr) { f.episodesErr = errors.New("episode list read failed") }},
-		{name: "episode files unread", breakRead: func(f *orderSonarr) { f.filesErr = errors.New("episode file read failed") }},
+		{name: "files read", breakRead: func(*orderSonarr) {}, resolved: 1},
+		{name: "season 0 unread", breakRead: func(f *orderSonarr) { f.episodesErr = errors.New("episode list read failed") }, preserved: 1},
+		{name: "episode files unread", breakRead: func(f *orderSonarr) { f.filesErr = errors.New("episode file read failed") }, preserved: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			logger, recorder := capture.New()
@@ -303,8 +303,8 @@ func TestCycleResolvesAFindingOnceTheSeriesUsesANonAiredOrder(t *testing.T) {
 			total, _ := lastSummaryCounter(t, recorder, "total")
 			preserved, _ := lastSummaryCounter(t, recorder, "preserved")
 			resolved, _ := lastSummaryCounter(t, recorder, "resolved")
-			if total != 0 || preserved != 0 || resolved != 1 {
-				t.Errorf("Cycle(non-aired order) total=%d preserved=%d resolved=%d, want 0/0/1", total, preserved, resolved)
+			if total != 1 || preserved != tc.preserved || resolved != tc.resolved {
+				t.Errorf("Cycle(another order) total=%d preserved=%d resolved=%d, want 1/%d/%d", total, preserved, resolved, tc.preserved, tc.resolved)
 			}
 		})
 	}

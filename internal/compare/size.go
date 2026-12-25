@@ -172,14 +172,22 @@ func downloadID(t *seadex.Torrent) string {
 	return "src:" + hex.EncodeToString(sum[:])
 }
 
+// renumbered reports a copy whose episodes carry other numbers than the aired
+// ones the release's files are named by.
+func renumbered(d *align.Decision) bool {
+	return d.Translated != nil && d.Translated.Numbering != align.NumberingSame
+}
+
 // replacedBytes is the checked total of the library files the download set
 // replaces whole. A movie replaces its one file. A season replaces each
 // file all of whose episodes the set covers. ok is false for every other
 // scope, a season another entry also maps, an episode the set covers that
 // has no file or no clear number, an unknown file size, or nothing replaced.
+// A translated season numbered unlike its aired placement is unknown too: the
+// set's files name episodes in aired numbering.
 func replacedBytes(m *match.Match, d *align.Decision, set []candidate) (int64, bool) {
 	item := m.Item
-	if item == nil {
+	if item == nil || renumbered(d) {
 		return 0, false
 	}
 	var files []int

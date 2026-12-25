@@ -806,8 +806,9 @@ func copyOwner(m *match.Match) notify.Owner {
 }
 
 // preserved is the finding-preservation scope: the owners whose evidence this
-// pass could not establish. A failed item and a placed entry whose season-0
-// files the walk could not read preserve their own arr copy, unless
+// pass could not establish. A failed item, a placed entry whose season-0 files
+// the walk could not read and one on a series in another order whose episodes
+// it could not read (align.Unread) preserve their own arr copy, unless
 // align.Withholding withholds its comparison, which no file evidence changes; a
 // failed AniList lookup preserves every copy of its entry.
 func preserved(failedItems notify.Preserve, result *match.Result) notify.Preserve {
@@ -825,7 +826,7 @@ func preserved(failedItems notify.Preserve, result *match.Result) notify.Preserv
 		switch m := &result.Matches[i]; {
 		case m.InLibrary() && align.Withholding(m.Item, m.AlignEntry()) != align.WithheldNone:
 			delete(p, copyOwner(m))
-		case m.SpecialsUnknown():
+		case m.SpecialsUnknown() || m.InLibrary() && align.Unread(m.Item, m.AlignEntry()):
 			add(copyOwner(m))
 		}
 	}

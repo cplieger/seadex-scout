@@ -45,8 +45,8 @@ func TestAuditPlacedSpecialRowNamesItsEpisodes(t *testing.T) {
 	if row.Verdict != VerdictBest || row.Scope != align.ScopeEpisodes || row.Approx || !slices.Equal(row.CurrentGroups, []string{"g"}) {
 		t.Errorf("Audit row = verdict %q scope %v approx %v groups %v, want have_best on episodes from [g], exact", row.Verdict, row.Scope, row.Approx, row.CurrentGroups)
 	}
-	if !slices.Equal(row.Episodes, []int{15, 16}) || !slices.Equal(row.MissingEpisodes, []int{16}) {
-		t.Errorf("Audit row episodes = %v missing %v, want [15 16] and [16]", row.Episodes, row.MissingEpisodes)
+	if row.Episodes != "S00E15-E16" || row.MissingEpisodes != "S00E16" {
+		t.Errorf("Audit row episodes = %q missing %q, want S00E15-E16 and S00E16", row.Episodes, row.MissingEpisodes)
 	}
 	if got := scopeCell(row); got != "S00E15-E16 (missing S00E16)" {
 		t.Errorf("scopeCell(row) = %q, want %q", got, "S00E15-E16 (missing S00E16)")
@@ -165,7 +165,7 @@ func TestAuditPlacedSpecialRowJSON(t *testing.T) {
 	if err != nil {
 		t.Fatalf("json.Marshal: %v", err)
 	}
-	for _, want := range []string{`"scope":"episodes"`, `"episodes":[15,16]`, `"missing_episodes":[16]`} {
+	for _, want := range []string{`"scope":"episodes"`, `"episodes":"S00E15-E16"`, `"missing_episodes":"S00E16"`} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("rows JSON = %s, want it to carry %s", b, want)
 		}

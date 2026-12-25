@@ -8,6 +8,7 @@ import (
 
 	"github.com/cplieger/go/keyenc"
 	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/seadex-scout/internal/align"
 	"github.com/cplieger/seadex-scout/internal/filter"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/mapping"
@@ -1227,42 +1228,58 @@ func TestCompareFindingSeasonField(t *testing.T) {
 	})
 }
 
-// TestCompareNonAiredOrderSeriesEmitsNothing pins the order rule on the findings
-// path: a series Sonarr numbers in another order is never compared, so a
-// diverged season, an unverifiable one and an empty best set all yield no
-// finding, while the same item in aired order keeps its better_release.
-func TestCompareNonAiredOrderSeriesEmitsNothing(t *testing.T) {
+// TestCompareASeriesInAnotherOrder: an entry is judged on the episodes of the
+// same TVDB numbers, wherever that order puts them. One that cannot be placed is
+// reported for a look by hand, because SeaDex lists something nobody can check;
+// but an episode list that was not read says nothing at all.
+func TestCompareASeriesInAnotherOrder(t *testing.T) {
 	best := seadex.Torrent{IsBest: true, ReleaseGroup: "SubsPlease", Tracker: "Nyaa", URL: "https://nyaa.si/view/1"}
+	aired := []mapping.Placement{{Season: 2, Episode: 1, TVDBID: 501}, {Season: 2, Episode: 2, TVDBID: 502}}
+	read := map[int]map[int]int{3: {7: 501, 8: 502, 9: 503}}
 	for _, tc := range []struct {
-		name     string
-		groups   []string
-		torrents []seadex.Torrent
+		name, group  string
+		placed       []mapping.Placement
+		numbers      map[int]map[int]int
+		want         Status
+		wantUnplaced string
+		wantPairs    string
 	}{
-		{name: "diverged", groups: []string{"erai-raws"}, torrents: []seadex.Torrent{best}},
-		{name: "unverifiable", groups: []string{release.NormalizeGroup(release.NoGroup)}, torrents: []seadex.Torrent{best}},
-		{name: "no best listed", groups: []string{"erai-raws"}, torrents: nil},
+		{name: "another group on its episodes", group: "erai-raws", placed: aired, numbers: read, want: StatusBetter, wantPairs: "S03E07-E08"},
+		{name: "the best on its episodes", group: "subsplease", placed: aired, numbers: read},
+		{name: "the map does not place it", group: "erai-raws", numbers: read, want: StatusUnverifiable, wantUnplaced: "not_placed"},
+		{name: "the order lacks an episode", group: "erai-raws", placed: aired, numbers: map[int]map[int]int{3: {7: 501, 8: 999}}, want: StatusUnverifiable, wantUnplaced: "order_not_in_order"},
+		{name: "the episode list was not read", group: "erai-raws", placed: aired},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			held := library.ListedEpisode{Group: tc.group, HasFile: true}
 			item := &library.Item{
-				Arr: library.ArrSonarr, Title: "Monogatari", Groups: tc.groups, HasFile: true,
-				SeasonGroups: map[int][]string{2: tc.groups},
+				Arr: library.ArrSonarr, Title: "Monogatari", Groups: []string{tc.group}, HasFile: true,
+				SeasonGroups: map[int][]string{3: {tc.group}},
+				Listed:       map[int]map[int]library.ListedEpisode{3: {7: held, 8: held, 9: held}},
+				EpisodeTVDB:  tc.numbers,
 				Order:        &library.Order{Type: "alternate", Name: "Book Order"},
 			}
-			entry := seadex.Entry{AniListID: 5081, Torrents: tc.torrents}
-			m := match.Match{Item: item, Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: 2}}
-			if got := comparer(filter.Options{}).Compare([]match.Match{m}); len(got) != 0 {
-				t.Errorf("Compare(non-aired order) = %+v, want no finding", got)
+			m := match.Match{
+				Item: item, Arr: library.ArrSonarr, Entry: seadex.Entry{AniListID: 5081, Torrents: []seadex.Torrent{best}},
+				Record: mapping.Record{SeasonTvdb: 2}, Placements: tc.placed,
+			}
+			got := comparer(filter.Options{}).Compare([]match.Match{m})
+			if tc.want == "" {
+				if len(got) != 0 {
+					t.Errorf("findings = %+v, want none", got)
+				}
+				return
+			}
+			if len(got) != 1 {
+				t.Fatalf("findings = %+v, want one", got)
+			}
+			f := got[0]
+			if f.Status != tc.want || f.Unplaced != tc.wantUnplaced || align.PairLabel(f.Pairs) != tc.wantPairs || f.RecommendedGroup != "SubsPlease" {
+				t.Errorf("finding = %q, unplaced %q, on %q, recommends %q; want %q, %q, %q, SubsPlease",
+					f.Status, f.Unplaced, align.PairLabel(f.Pairs), f.RecommendedGroup, tc.want, tc.wantUnplaced, tc.wantPairs)
 			}
 		})
 	}
-	t.Run("aired order converse", func(t *testing.T) {
-		item := &library.Item{Arr: library.ArrSonarr, Title: "Monogatari", Groups: []string{"erai-raws"}, HasFile: true, SeasonGroups: map[int][]string{2: {"erai-raws"}}}
-		m := match.Match{Item: item, Arr: library.ArrSonarr, Entry: seadex.Entry{AniListID: 5081, Torrents: []seadex.Torrent{best}}, Record: mapping.Record{SeasonTvdb: 2}}
-		got := comparer(filter.Options{}).Compare([]match.Match{m})
-		if len(got) != 1 || got[0].Status != StatusBetter {
-			t.Errorf("Compare(aired order) = %+v, want one better_release", got)
-		}
-	})
 }
 
 // TestCompareAniListExcludedEntryEmitsNothing pins the AniList guard on the

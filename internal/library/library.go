@@ -52,6 +52,11 @@ type Item struct {
 	// unknown: the episode list was not read, or it holds a file it sent no
 	// payload for.
 	Listed map[int]map[int]ListedEpisode `json:"listed,omitempty"`
+	// EpisodeTVDB is, per season and episode number in the series' order, every
+	// episode Sonarr lists with its TVDB episode id, 0 when Sonarr has none:
+	// what places an entry on a series in another order. Set only beside Order;
+	// nil there when the episode list was not read.
+	EpisodeTVDB map[int]map[int]int `json:"episode_tvdb,omitempty"`
 	// Order is the series' episode order when Sonarr numbers it in another
 	// order than TheTVDB's aired one, and nil otherwise.
 	Order *Order `json:"order,omitempty"`

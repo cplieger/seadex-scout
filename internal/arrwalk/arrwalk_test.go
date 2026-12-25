@@ -1809,7 +1809,7 @@ func TestWalkWarnsWhenSonarrDeclaresFilesButSendsNone(t *testing.T) {
 // "an unknown order, never aired" per its v5 engine) is withheld like a named
 // order, so rawOrders keeps the fake from turning it into the aired order.
 func TestWalkLogsOncePerNonAiredOrderSeries(t *testing.T) {
-	const msg = "sonarr series uses a non-aired episode order; seadex-scout does not compare it"
+	const msg = "sonarr series uses a non-aired episode order; it is compared by its TVDB episode ids"
 	fs := &fakeSonarr{
 		series: []sonarr.Series{
 			{ID: 33, Title: "Code Geass", Order: sonarr.Order{Type: "official", Name: "Aired Order", Official: true}},

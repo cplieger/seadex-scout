@@ -114,9 +114,11 @@ type Finding struct {
 	// boundaries as semantic structured data: CurrentGroup is the flattened
 	// display join, where ["a,b","c"] and ["a","b,c"] are indistinguishable.
 	CurrentGroups []string
-	// Episodes are the episodes of Season, 0 or positive, an "episodes"
-	// scope judged (align.Decision.Episodes).
-	Episodes []int
+	// Pairs are the episodes an "episodes" scope judged (align.Decision.Pairs).
+	Pairs []align.Pair
+	// Unplaced says why the entry could not be placed on a series Sonarr
+	// numbers in another order (align.PlaceCause), "" when it was placed.
+	Unplaced string
 	// CurrentRevision and RecommendedRevision are set only for a same-group
 	// revision gap (StatusNewerRevision, or StatusIncomplete downgraded from
 	// it): the newest revision held of the superseded groups and the newest
@@ -181,7 +183,8 @@ func (c *Comparer) Compare(matches []match.Match) []Finding {
 	var findings []Finding
 	for i := range matches {
 		m := &matches[i]
-		if !m.InLibrary() {
+		// An unread copy keeps its earlier finding (scout's preserved).
+		if !m.InLibrary() || align.Unread(m.Item, m.AlignEntry()) {
 			continue
 		}
 		if f := c.compareOne(m); f != nil {
@@ -238,7 +241,10 @@ func (c *Comparer) compareOne(m *match.Match) *Finding {
 			return f
 		}
 		return sized(m, &d, pool, f)
-	case align.OutcomeUnverifiable:
+	case align.OutcomeUnverifiable, align.OutcomeNotPlaced:
+		if len(recommended) == 0 {
+			return emptyResult(entry, &base)
+		}
 		fillBest(&base, recommended, recGroups)
 		return finalize(&base, StatusUnverifiable)
 	case align.OutcomeMixed:
@@ -469,7 +475,8 @@ func baseFinding(m *match.Match, d *align.Decision) Finding {
 		CurrentGroups: d.Groups,
 		AniListID:     m.Entry.AniListID,
 		Season:        d.Season,
-		Episodes:      d.Episodes,
+		Pairs:         d.Pairs,
+		Unplaced:      d.Unplaced(),
 		Scope:         d.Kind.String(),
 		Approx:        d.Approx,
 	}

@@ -235,6 +235,9 @@ func (i *Index) MappingFor(rec *Record) (Mapping, bool) {
 	if m.SpecialsTvdb != rec.TvdbID {
 		m.Specials, m.SpecialEpisode, m.SpecialsTvdb, m.SpecialsEpisodes = nil, 0, 0, 0
 	}
+	if m.PlacementsTvdb != rec.TvdbID {
+		m.Placements, m.PlacementsTvdb = nil, 0
+	}
 	if rec.TvdbID != m.EpisodesTvdb || rec.SeasonTvdb != m.EpisodesSeason {
 		m.Episodes, m.EpisodesTvdb, m.EpisodesSeason = nil, 0, 0
 	}

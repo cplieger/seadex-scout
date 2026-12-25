@@ -248,10 +248,14 @@ func bestCell(row *reportRow) string {
 // no group name can be read as a curation warning from us. Association is
 // POSITIONAL: one entry per group the best column lists (same selectBestGroups
 // order), `;`-separated, with emptyCell for a group carrying no note. A
-// withheld row's Notes cell is instead why it was not compared.
+// withheld row's Notes cell is instead why it was not compared, and an
+// unplaced one's why nobody can tell.
 func notesCell(row *reportRow) string {
 	if row.Verdict == verdictWithheld {
 		return escapeCell(withheldNote(row))
+	}
+	if row.Unplaced != "" {
+		return escapeCell(unplacedNote(row))
 	}
 	var entries []string
 	annotatedAny := false
@@ -271,12 +275,22 @@ func notesCell(row *reportRow) string {
 	return escapeCell(strings.Join(entries, "; "))
 }
 
+// unplacedNote explains why a row of a series in another episode order says
+// only "maybe".
+func unplacedNote(row *reportRow) string {
+	why := "the map does not say which of its episodes this entry is"
+	switch row.Unplaced {
+	case align.OrderNoSonarrID.String():
+		why = "Sonarr lacks the TVDB number of an episode; refresh the series in Sonarr"
+	case align.OrderNotInOrder.String():
+		why = "that order does not hold all of this entry's episodes"
+	}
+	return "Maybe: Sonarr numbers this series in " + row.Order.Label() + ", and " + why + "."
+}
+
 // withheldNote explains a withheld row in the operator's terms.
 func withheldNote(row *reportRow) string {
 	switch row.Withheld {
-	case align.WithheldOrder:
-		return "Sonarr numbers this series in " + row.Order.Label() +
-			", which seadex-scout cannot map to TheTVDB's aired seasons, so it is not compared."
 	case align.WithheldAniList:
 		ids := make([]string, len(row.SeriesAniListIDs))
 		for i, id := range row.SeriesAniListIDs {
@@ -299,8 +313,8 @@ func scopeCell(row *reportRow) string {
 	if row.CurrentRevision.Known() && row.BestRevision.Known() {
 		notes = append(notes, "revision "+row.CurrentRevision.String()+", SeaDex "+row.BestRevision.String())
 	}
-	if len(row.MissingEpisodes) > 0 {
-		notes = append(notes, "missing "+align.EpisodeLabel(row.Season, row.MissingEpisodes))
+	if row.MissingEpisodes != "" {
+		notes = append(notes, "missing "+row.MissingEpisodes)
 	}
 	if row.Approx {
 		notes = append(notes, "approx")
@@ -327,8 +341,8 @@ func scopeLabel(row *reportRow) string {
 	switch {
 	case row.Scope == align.ScopeSeason:
 		return "S" + strconv.Itoa(row.Season)
-	case row.Scope == align.ScopeEpisodes && len(row.Episodes) > 0:
-		return align.EpisodeLabel(row.Season, row.Episodes)
+	case row.Scope == align.ScopeEpisodes && row.Episodes != "":
+		return row.Episodes
 	}
 	return row.Scope.String()
 }

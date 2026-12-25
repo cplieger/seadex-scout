@@ -118,15 +118,18 @@ type reportRow struct {
 	MatchSource   string       `json:"match_source"`
 	CurrentGroups []string     `json:"current_groups,omitempty"`
 	Releases      []rowRelease `json:"releases,omitempty"`
-	// Order is set only on a row withheld for the series' episode order.
+	// Order is set on a row of a series Sonarr numbers in another order.
 	Order library.Order `json:"order,omitzero"`
 	// SeriesAniListIDs is set only on a row withheld for AniList: the ids
 	// Sonarr links the series to.
 	SeriesAniListIDs []int `json:"series_anilist_ids,omitempty"`
 	// Episodes and MissingEpisodes are set only on an "episodes" row: the
-	// episodes of Season, 0 or positive, the entry is, and those with no file.
-	Episodes        []int `json:"episodes,omitempty"`
-	MissingEpisodes []int `json:"missing_episodes,omitempty"`
+	// episodes the entry is, such as "S00E09-E10", and those with no file.
+	Episodes        string `json:"episodes,omitempty"`
+	MissingEpisodes string `json:"missing_episodes,omitempty"`
+	// Unplaced is why an entry could not be placed on a series Sonarr numbers
+	// in another order (align.PlaceCause).
+	Unplaced string `json:"unplaced,omitempty"`
 	// CurrentRevision and BestRevision are set only on a have_older_revision
 	// row: the newest revision held of the superseded best groups and the
 	// newest revision SeaDex lists for them.
@@ -378,7 +381,11 @@ func (a *Auditor) assess(m *match.Match) reportRow {
 	d := align.Decide(m.Item, m.AlignEntry(), &listing)
 	row.Scope = d.Kind
 	row.Season = d.Season
-	row.Episodes, row.MissingEpisodes = d.Episodes, d.MissingEpisodes
+	row.Episodes, row.MissingEpisodes = align.PairLabel(d.Pairs), align.PairLabel(d.MissingPairs)
+	row.Unplaced = d.Unplaced()
+	if m.Item.Order != nil {
+		row.Order = *m.Item.Order
+	}
 	row.GroupsUnknown = !m.Item.Comparable()
 	// align.Decision.Groups is caller-owned, so the row can take it without cloning.
 	row.CurrentGroups, row.Approx = d.Groups, d.Approx
@@ -386,8 +393,6 @@ func (a *Auditor) assess(m *match.Match) reportRow {
 	row.Qualifier = rowQualifier(&m.Entry, &d, announceable(releases))
 	row.Withheld = d.Withheld
 	switch d.Withheld {
-	case align.WithheldOrder:
-		row.Order = *m.Item.Order
 	case align.WithheldAniList:
 		row.SeriesAniListIDs = slices.Clone(m.Item.AniListIDs)
 	case align.WithheldNone:

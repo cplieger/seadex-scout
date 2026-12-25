@@ -452,7 +452,7 @@ func (w *Walker) logNonAiredOrders(kept []sonarr.Series) int {
 		}
 		n++
 		order := library.Order{Type: s.Order.Type, Name: s.Order.Name}
-		w.log.Info("sonarr series uses a non-aired episode order; seadex-scout does not compare it",
+		w.log.Info("sonarr series uses a non-aired episode order; it is compared by its TVDB episode ids",
 			"series", logattr.Cap(s.Title), "id", s.ID, "order", logattr.Cap(order.Label()), "order_type", logattr.Cap(s.Order.Type))
 	}
 	return n
@@ -654,11 +654,31 @@ func (w *Walker) addEpisodes(ctx context.Context, pass SonarrPass, s *sonarr.Ser
 	}
 	item.SeasonEpisodes = seasonEpisodes
 	item.Listed = listedEpisodes(episodes, byID)
+	if item.Order != nil {
+		item.EpisodeTVDB = episodeTVDB(episodes)
+	}
 	specials, known := specialEpisodes(episodes, byID)
 	item.SpecialsFileUnknown = !known
 	if holdsSpecials || !known {
 		item.Specials = w.specials(s, specials, known)
 	}
+}
+
+// episodeTVDB maps each listed episode with a positive number to its TVDB
+// episode id, 0 where Sonarr has none.
+func episodeTVDB(eps []sonarr.Episode) map[int]map[int]int {
+	out := make(map[int]map[int]int)
+	for i := range eps {
+		ep := &eps[i]
+		if ep.Number <= 0 {
+			continue
+		}
+		if out[ep.Season] == nil {
+			out[ep.Season] = make(map[int]int)
+		}
+		out[ep.Season][ep.Number] = ep.TVDBID
+	}
+	return out
 }
 
 // filesByID indexes a series' file list by file id for the episode join. A

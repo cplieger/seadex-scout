@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/seadex-scout/internal/align"
 	"github.com/cplieger/seadex-scout/internal/compare"
 )
 
@@ -41,9 +42,9 @@ func TestReportPreservesOnlyTheUnreadArrCopy(t *testing.T) {
 
 func TestFindingLineNamesThePlacedEpisodes(t *testing.T) {
 	special := testFinding("k1", "Series")
-	special.Scope, special.Episodes = "episodes", []int{9, 10, 12}
+	special.Scope, special.Pairs = "episodes", []align.Pair{{Episode: 9}, {Episode: 10}, {Episode: 12}}
 	film := special
-	film.Arr, film.Scope, film.Episodes = "radarr", "movie", nil
+	film.Arr, film.Scope, film.Pairs = "radarr", "movie", nil
 	season := testFinding("k2", "Other")
 	season.AniListID, season.Scope, season.Season = 1, "season", 2
 	notifier, recorder := newCapturedNotifier()

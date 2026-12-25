@@ -336,8 +336,7 @@ func TestReportLogEmitsSummaryAndPerRowLines(t *testing.T) {
 }
 
 // TestReportLogItemCarriesWithheldReason pins the reason qualifier a withheld
-// row carries on its report item line: "order" for a series Sonarr numbers in
-// a non-aired order (the reason the withheld verdict names, order or anilist).
+// row carries on its report item line.
 func TestReportLogItemCarriesWithheldReason(t *testing.T) {
 	log, rec := capture.New()
 	r := &Report{
@@ -345,8 +344,7 @@ func TestReportLogItemCarriesWithheldReason(t *testing.T) {
 		Totals:      map[string]int{string(verdictWithheld): 1},
 		Rows: []reportRow{{
 			Title: "Monogatari", Arr: library.ArrSonarr, Verdict: verdictWithheld, AniListID: 5081,
-			Season: 2, Scope: align.ScopeSeason, Withheld: align.WithheldOrder,
-			Order: library.Order{Type: "alternate", Name: "Book Order"},
+			Season: 2, Scope: align.ScopeSeason, Withheld: align.WithheldAniList,
 		}},
 	}
 	if err := r.Log(t.Context(), log); err != nil {
@@ -356,8 +354,8 @@ func TestReportLogItemCarriesWithheldReason(t *testing.T) {
 		t.Fatalf("Log emitted %d records, want 2 (summary + one row)", rec.Len())
 	}
 	rAttrs := recordAttrs(rec.Records()[1])
-	if rAttrs["verdict"] != string(verdictWithheld) || rAttrs["reason"] != "order" {
-		t.Errorf("row verdict, reason = %v, %v, want %q, %q", rAttrs["verdict"], rAttrs["reason"], verdictWithheld, "order")
+	if rAttrs["verdict"] != string(verdictWithheld) || rAttrs["reason"] != "anilist" {
+		t.Errorf("row verdict, reason = %v, %v, want %q, %q", rAttrs["verdict"], rAttrs["reason"], verdictWithheld, "anilist")
 	}
 }
 
@@ -1481,33 +1479,20 @@ func TestReportLogRedactsArrURLCredentials(t *testing.T) {
 	}
 }
 
-// TestRenderWithheldOrderNoteNamesTheOrder pins the withheld note's naming rule: the
-// order's name when Sonarr lists one, else its type, because Sonarr can report
-// a non-official type with no matching seasonTypes entry.
-func TestRenderWithheldOrderNoteNamesTheOrder(t *testing.T) {
+// TestUnplacedNoteNamesTheOrder pins the note's naming rule: the order's name
+// when Sonarr lists one, else its type, because Sonarr can report a type with
+// no matching seasonTypes entry; and what helps, where something does.
+func TestUnplacedNoteNamesTheOrder(t *testing.T) {
 	for _, tc := range []struct {
-		name  string
-		order library.Order
-		want  string
+		order       library.Order
+		cause, want string
 	}{
-		{name: "named order", order: library.Order{Type: "alternate", Name: "Book Order"}, want: "Book Order"},
-		{name: "unnamed order", order: library.Order{Type: "alternate"}, want: "alternate"},
+		{library.Order{Type: "alternate", Name: "Book Order"}, "not_placed", "Maybe: Sonarr numbers this series in Book Order, and the map does not say which of its episodes this entry is."},
+		{library.Order{Type: "alternate"}, "order_no_sonarr_id", "Maybe: Sonarr numbers this series in alternate, and Sonarr lacks the TVDB number of an episode; refresh the series in Sonarr."},
+		{library.Order{Type: "dvd"}, "order_not_in_order", "Maybe: Sonarr numbers this series in dvd, and that order does not hold all of this entry's episodes."},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			r := &Report{
-				GeneratedAt: time.Unix(0, 0).UTC(),
-				Totals:      map[string]int{string(verdictWithheld): 1},
-				Rows: []reportRow{{
-					Title: "Monogatari", Arr: "sonarr", Verdict: verdictWithheld, Scope: align.ScopeSeason, Season: 2,
-					Withheld: align.WithheldOrder, Order: tc.order,
-				}},
-			}
-			md := renderMarkdown(r)
-			want := "| Monogatari | S2 (order) | - | - | Sonarr numbers this series in " + tc.want +
-				", which seadex-scout cannot map to TheTVDB's aired seasons, so it is not compared. |"
-			if !strings.Contains(md, want) {
-				t.Errorf("markdown lacks the withheld row %q:\n%s", want, md)
-			}
-		})
+		if got := unplacedNote(&reportRow{Order: tc.order, Unplaced: tc.cause}); got != tc.want {
+			t.Errorf("unplacedNote(%+v, %s) = %q, want %q", tc.order, tc.cause, got, tc.want)
+		}
 	}
 }

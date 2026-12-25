@@ -32,7 +32,8 @@ func TestReportJSONWireShapeKeys(t *testing.T) {
 				Scope:   align.ScopeSeason,
 				Special: true, Incomplete: true, Approx: true, HiddenAnimeBytes: 3, HiddenAnimeBytesBest: 1,
 				GroupsUnknown:    true,
-				Withheld:         align.WithheldOrder,
+				Withheld:         align.WithheldAniList,
+				Unplaced:         align.NotPlaced.String(),
 				Order:            library.Order{Type: "alternate", Name: "Book Order"},
 				SeriesAniListIDs: []int{154587, 182255},
 				CurrentRevision:  release.Revision{Version: 1, Marker: release.RevisionNone},
@@ -73,13 +74,13 @@ func TestReportJSONWireShapeKeys(t *testing.T) {
 			"al_id", "approx", "arr", "arr_url", "best_revision", "current_groups", "current_revision",
 			"groups_unknown", "hidden_animebytes", "hidden_animebytes_best", "incomplete", "match_source",
 			"order", "qualifier", "reason", "releases", "scope", "seadex_url", "season", "series_anilist_ids", "special", "title",
-			"verdict",
+			"unplaced", "verdict",
 		}
 		if keys := slices.Sorted(maps.Keys(row)); !slices.Equal(keys, wantRowKeys) {
 			t.Errorf("row JSON keys = %v, want %v", keys, wantRowKeys)
 		}
 
-		if got, want := row["reason"], "order"; got != want {
+		if got, want := row["reason"], "anilist"; got != want {
 			t.Errorf("row reason = %v, want %q", got, want)
 		}
 		if ids, _ := row["series_anilist_ids"].([]any); len(ids) != 2 || ids[0] != 154587.0 || ids[1] != 182255.0 {

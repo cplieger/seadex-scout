@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/seadex-scout/internal/align"
 	"github.com/cplieger/seadex-scout/internal/anilist"
 	"github.com/cplieger/seadex-scout/internal/audit"
 	"github.com/cplieger/seadex-scout/internal/compare"
@@ -97,14 +98,14 @@ type matchView struct {
 
 type rowView struct {
 	arr, verdict, scope string
-	episodes            []int
+	episodes            string
 	season              int
 	special             bool
 }
 
 func (r rowView) equal(o rowView) bool {
 	return r.arr == o.arr && r.verdict == o.verdict && r.scope == o.scope && r.season == o.season &&
-		r.special == o.special && slices.Equal(r.episodes, o.episodes)
+		r.special == o.special && r.episodes == o.episodes
 }
 
 type feedView struct {
@@ -264,7 +265,11 @@ func routeCases() []routeCase {
 		return rowView{arr: library.ArrRadarr, verdict: verdict, scope: "movie"}
 	}
 	s0 := func(verdict string, special bool, eps ...int) rowView {
-		return rowView{arr: library.ArrSonarr, verdict: verdict, scope: "episodes", episodes: eps, special: special}
+		pairs := make([]align.Pair, len(eps))
+		for i, ep := range eps {
+			pairs[i] = align.Pair{Episode: ep}
+		}
+		return rowView{arr: library.ArrSonarr, verdict: verdict, scope: "episodes", episodes: align.PairLabel(pairs), special: special}
 	}
 	radarr, sonarr := library.ArrRadarr+betterFound, library.ArrSonarr+betterFound
 
@@ -314,7 +319,7 @@ func routeCases() []routeCase {
 		matches: []matchView{m(library.ArrRadarr, "id", ""), m(library.ArrSonarr, "id", "")},
 		rows: []rowView{
 			movieRow(behind),
-			{arr: library.ArrSonarr, verdict: behind, scope: "episodes", season: 3, episodes: []int{1}},
+			{arr: library.ArrSonarr, verdict: behind, scope: "episodes", season: 3, episodes: "S03E01"},
 		},
 		findings: []string{radarr, sonarr},
 		feed:     initialDFeed,
