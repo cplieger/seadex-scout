@@ -37,6 +37,10 @@ var (
 	feedMemory  = bolttable.Must(indexer.Define(kept, fetched))
 	feedKeys    = bolttable.Must(bolttable.DefineTable(kept, "feed_keys", bolttable.StringKey{}, bolttable.JSON[feedKey](), bolttable.TableOptions{ID: "scout.feed_keys"}))
 
+	corrections = bolttable.Must(bolttable.DefineTable(kept, "corrections", bolttable.Int64Key{}, bolttable.JSON[savedFix](), bolttable.TableOptions{ID: "scout.corrections"}))
+
+	hidden = bolttable.Must(bolttable.DefineTable(kept, "hidden", bolttable.StringKey{}, bolttable.JSON[hide](), bolttable.TableOptions{ID: "scout.hidden"}))
+
 	titles   = fetchedTable[string, Title]("titles", bolttable.StringKey{})
 	readings = fetchedTable[string, Reading]("readings", bolttable.StringKey{})
 	items    = fetchedTable[string, library.Item]("items", bolttable.StringKey{})
@@ -153,7 +157,7 @@ func (w *world) save(tx *bolttable.Tx, rows map[string]Title) error {
 		}
 	}
 	if rows != nil {
-		if err := cmp.Or(replace(tx, titles, rows), tx.Filled(fetched)); err != nil {
+		if err := cmp.Or(replace(tx, titles, rows), w.endHides(tx), tx.Filled(fetched)); err != nil {
 			return err
 		}
 	}

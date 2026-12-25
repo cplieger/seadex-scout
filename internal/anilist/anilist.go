@@ -1,5 +1,5 @@
 // Package anilist is a minimal AniList GraphQL client used only as a fallback
-// when the mapping plus operator overrides miss an AniList ID. It fetches an
+// when the mapping and the user's corrections miss an AniList ID. It fetches an
 // entry's titles, format, and year so the match package can attempt a
 // conservative title-plus-year match against the library.
 //
@@ -121,7 +121,7 @@ func transientEnvelopeError(raw []byte) error {
 // that normalizes to a usable match key. It is PERMANENT - the same record fails
 // identically on every future cycle - so callers memoize it negatively instead of
 // re-fetching forever and escalating a healthy upstream to a standing ERROR. The
-// operator's real remedy is an overrides.json entry supplying the arr id directly.
+// remedy is a correction that names the ids.
 var ErrRecordUnusable = errors.New("anilist: record unusable for matching")
 
 // query fetches the fields needed for a title fallback match, plus the id so

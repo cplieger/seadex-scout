@@ -30,26 +30,33 @@ import (
 	"github.com/cplieger/go/process/problem"
 )
 
-// APIVersion is the version of the calls: the first number changes when one
+// apiVersion is the version of the calls: the first number changes when one
 // is removed or means something else, the second when one is added.
-const APIVersion = "0.1"
+const apiVersion = "0.1"
 
 // The app's own permissions.
 const (
 	libraryRead = "library.read"
+	libraryHide = "library.hide"
 	checksRun   = "checks.run"
 	feedManage  = "feed.manage"
+
+	correctionsEdit = "corrections.edit"
 )
 
 const (
 	appName     = "seadex-scout"
 	kindLibrary = "library"
+
+	kindCorrections = "corrections"
 )
 
 func permissions() []rights.Permission {
 	all := []rights.Permission{
 		{Name: libraryRead, About: "See the library and how it stands against SeaDex."},
+		{Name: libraryHide, About: "Hide lines of the library until SeaDex recommends something else, and show them again."},
 		{Name: checksRun, About: "Start a check."},
+		{Name: correctionsEdit, About: "Say where an entry of SeaDex stands in Sonarr and Radarr, in place of the ID map."},
 		{Name: feedManage, About: "See the feeds' API keys and change them.", Grave: true},
 		{Name: "settings.read", About: "See the settings, never their secrets."},
 		{Name: "settings.edit", About: "Change when it checks and what is left out."},
@@ -96,6 +103,8 @@ type App struct {
 	// followed is the tag of the settings the feed and the list go by.
 	followed string
 	restart  context.CancelFunc
+	// judging lets one correction at a time compare the library.
+	judging sync.Mutex
 }
 
 // Open opens the files and builds the calls. Nothing runs yet.
@@ -108,15 +117,15 @@ func Open(ctx context.Context, conf Config) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	changes := api.NewChanges(APIVersion)
+	changes := api.NewChanges(apiVersion)
 	if a.door, err = door.Open(ctx, door.Options{
 		Path: conf.accounts(), App: "seadexscout", Site: conf.URL, Sealer: key.Sealer(), Changes: changes, Permissions: permissions(), Log: conf.Log,
 	}); err != nil {
 		return nil, err
 	}
-	library := changes.Kind(kindLibrary, libraryRead)
+	library, fixes := changes.Kind(kindLibrary, libraryRead), changes.Kind(kindCorrections, libraryRead)
 	a.db, err = bolttable.Open(ctx, conf.store(), schema, bolttable.Options{
-		Name: "app", App: conf.Version, Logger: conf.Log, OnCommit: func(_ context.Context, all []bolttable.Change) { a.heard(library, all) },
+		Name: "app", App: conf.Version, Logger: conf.Log, OnCommit: func(_ context.Context, all []bolttable.Change) { a.heard(library, fixes, all) },
 	})
 	if err != nil {
 		return nil, errors.Join(err, a.door.Close())
@@ -130,18 +139,23 @@ func Open(ctx context.Context, conf Config) (*App, error) {
 
 // heard passes on what a save changed. It runs right after the save, so it
 // only leaves a note.
-func (a *App) heard(library *api.Kind, all []bolttable.Change) {
+func (a *App) heard(library, fixes *api.Kind, all []bolttable.Change) {
+	var list, corrected, set bool
 	for _, c := range all {
-		switch {
-		case c.Table == titles.ID():
-			library.Changed()
-			return
-		case strings.HasPrefix(c.Table, "scout.settings."):
-			select {
-			case a.changed <- struct{}{}:
-			default:
-			}
-			return
+		list = list || c.Table == titles.ID() || c.Table == hidden.ID()
+		corrected = corrected || c.Table == corrections.ID()
+		set = set || strings.HasPrefix(c.Table, "scout.settings.")
+	}
+	if list {
+		library.Changed()
+	}
+	if corrected {
+		fixes.Changed()
+	}
+	if set {
+		select {
+		case a.changed <- struct{}{}:
+		default:
 		}
 	}
 }
@@ -173,9 +187,9 @@ func (a *App) build(ctx context.Context, changes *api.Changes) error {
 	maps.Copy(words, door.FieldCodes())
 	maps.Copy(words, fieldCodes)
 	a.calls, err = api.New(api.Config{
-		Title: appName, Version: APIVersion, Description: a.conf.Description, Log: a.log, Changes: changes,
+		Title: appName, Version: apiVersion, Description: a.conf.Description, Log: a.log, Changes: changes,
 		Permissions: a.door.Permissions(), Guard: a.door.Guard, GuardCodes: door.GuardCodes(), FieldCodes: words,
-		Calls: slices.Concat(a.door.Calls(), a.titleCalls(), a.feedCalls(), jobCalls, problemCalls, copycalls.Calls(copying),
+		Calls: slices.Concat(a.door.Calls(), a.titleCalls(), a.hideCalls(), a.correctionCalls(), a.feedCalls(), jobCalls, problemCalls, copycalls.Calls(copying),
 			settingcalls.Calls(settingcalls.Config{All: allSettings, DB: a.db, Changes: changes, Copies: &copying},
 				settingcalls.Of(connections, "connections.edit"), settingcalls.Of(checkTimes, ""), settingcalls.Of(filters, "")),
 			[]api.Call{
@@ -288,6 +302,9 @@ func (a *App) forget(ctx context.Context, stay []string) error {
 		}
 		for _, id := range gone {
 			if _, err := titles.Delete(tx, id); err != nil {
+				return err
+			}
+			if _, err := hidden.Delete(tx, id); err != nil {
 				return err
 			}
 		}

@@ -24,7 +24,7 @@ var verdicts = []string{
 }
 
 // The calls and the settings find a word list by its method.
-var _ = [...]interface{ Values() []string }{Verdict(""), ServerKind(""), FeedName("")}
+var _ = [...]interface{ Values() []string }{Verdict(""), ServerKind(""), FeedName(""), seasonKind(""), whether("")}
 
 // Values lists the verdicts.
 func (Verdict) Values() []string { return verdicts }
@@ -62,7 +62,7 @@ type Title struct {
 	// The comparison is rough: the files belong to more than this entry.
 	Rough bool `json:"rough"`
 	// What SeaDex lists.
-	Releases []ListedRelease `json:"releases"`
+	Releases []listedRelease `json:"releases"`
 	// The entry's number at AniList, 0 when SeaDex has none.
 	AniListID int `json:"anilist_id"`
 	// Its page at SeaDex.
@@ -71,10 +71,12 @@ type Title struct {
 	ServerURL string `json:"server_url"`
 	// The order the series is numbered in, when it is not the aired one.
 	Order string `json:"order"`
+	// Since when somebody has hidden it, null when nobody has.
+	Hidden *time.Time `json:"hidden"`
 }
 
-// ListedRelease is one release SeaDex lists.
-type ListedRelease struct {
+// listedRelease is one release SeaDex lists.
+type listedRelease struct {
 	Tracker string `json:"tracker"`
 	Group   string `json:"group"`
 	URL     string `json:"url"`
@@ -92,7 +94,7 @@ func titleOf(connection string, r *audit.Row) Title {
 		ID: fmt.Sprintf("%s:%d:%d", connection, r.ArrID, r.AniListID), Server: connection, Kind: ServerKind(r.Arr), Name: r.Title,
 		Season: r.Season, Episodes: r.Episodes, MissingEpisodes: r.MissingEpisodes, Special: r.Special, Verdict: Verdict(r.Verdict),
 		Note: string(r.Qualifier), Reason: r.Unplaced, Have: append([]string{}, r.CurrentGroups...), HaveUnknown: r.GroupsUnknown, Rough: r.Approx,
-		Releases: []ListedRelease{}, AniListID: r.AniListID, SeaDexURL: r.SeaDexURL, ServerURL: r.ArrURL, Order: cmp.Or(r.Order.Name, r.Order.Type),
+		Releases: []listedRelease{}, AniListID: r.AniListID, SeaDexURL: r.SeaDexURL, ServerURL: r.ArrURL, Order: cmp.Or(r.Order.Name, r.Order.Type),
 	}
 	if r.Verdict == audit.VerdictOlderRevision {
 		t.HaveVersion, t.BestVersion = r.CurrentRevision.String(), r.BestRevision.String()
@@ -102,7 +104,7 @@ func titleOf(connection string, r *audit.Row) Title {
 	}
 	for i := range r.Releases {
 		x := &r.Releases[i]
-		t.Releases = append(t.Releases, ListedRelease{
+		t.Releases = append(t.Releases, listedRelease{
 			Tracker: x.Tracker, Group: x.Group, URL: x.URL, Best: x.Best, Warnings: append([]string{}, x.Warnings...),
 			Skipped: x.Filtered, OutOfReach: x.Unobtainable,
 		})
@@ -119,6 +121,9 @@ type titleQuery struct {
 	api.Page
 	// Only these verdicts.
 	Verdict []Verdict `query:"verdict,optional" max:"9"`
+	// Only hidden lines with yes, all with yes and no. By itself the list
+	// leaves them out.
+	Hidden []whether `query:"hidden,optional" max:"2"`
 	// Only titles whose name holds this text.
 	Name string `query:"name,optional" max:"200"`
 }
@@ -141,44 +146,68 @@ func (a *App) titleCalls() []api.Call {
 			Name: "library.get", Method: http.MethodGet, Path: "/api/library/{id}", Needs: libraryRead, Shows: []string{kindLibrary}, Codes: []api.Code{NoTitle},
 			About: "Reads one line of the library list.",
 			Handle: api.Do(func(ctx context.Context, in titleRef) (t Title, err error) {
-				found := false
-				err = a.db.View(ctx, func(r *bolttable.ReadTx) error {
-					t, found, err = titles.Get(r, in.ID)
+				err = a.db.View(ctx, func(r *bolttable.ReadTx) (err error) {
+					t, err = lineOf(r, in.ID)
 					return err
 				})
-				if err == nil && !found {
-					err = api.Refuse(NoTitle, "")
-				}
 				return t, err
 			}),
 		},
 	}
 }
 
-func (a *App) listTitles(ctx context.Context, in titleQuery) (api.List[Title], error) {
-	var all []Title
-	counts, known := map[string]int{}, map[string]Reading{}
-	name := strings.ToLower(in.Name)
+// tally is what a query finds, before it is cut into pages.
+type tally struct {
+	titles   []Title
+	verdicts map[string]int
+	hidden   map[string]int
+	known    map[string]Reading
+}
+
+func (n *tally) add(t *Title, in *titleQuery) {
+	is := no
+	if t.Hidden != nil {
+		is = yes
+	}
+	n.hidden[string(is)]++
+	if len(in.Hidden) == 0 && is == yes || len(in.Hidden) > 0 && !slices.Contains(in.Hidden, is) {
+		return
+	}
+	n.verdicts[string(t.Verdict)]++
+	if len(in.Verdict) == 0 || slices.Contains(in.Verdict, t.Verdict) {
+		n.titles = append(n.titles, *t)
+	}
+}
+
+func (a *App) find(ctx context.Context, in *titleQuery) (tally, error) {
+	n := tally{verdicts: map[string]int{}, hidden: map[string]int{string(yes): 0, string(no): 0}, known: map[string]Reading{}}
+	name, hides := strings.ToLower(in.Name), map[string]time.Time{}
 	err := a.db.View(ctx, func(r *bolttable.ReadTx) error {
-		if err := each(r, readings, func(k string, v *Reading) { known[k] = *v }); err != nil {
-			return err
-		}
-		return each(r, titles, func(_ string, t *Title) {
-			if !strings.Contains(strings.ToLower(t.Name), name) {
-				return
-			}
-			counts[string(t.Verdict)]++
-			if len(in.Verdict) == 0 || slices.Contains(in.Verdict, t.Verdict) {
-				all = append(all, *t)
-			}
-		})
+		return cmp.Or(
+			each(r, readings, func(k string, v *Reading) { n.known[k] = *v }),
+			each(r, hidden, func(id string, h *hide) { hides[id] = h.At }),
+			each(r, titles, func(id string, t *Title) {
+				if at, there := hides[id]; there {
+					t.Hidden = &at
+				}
+				if strings.Contains(strings.ToLower(t.Name), name) {
+					n.add(t, in)
+				}
+			}),
+		)
 	})
+	return n, err
+}
+
+func (a *App) listTitles(ctx context.Context, in titleQuery) (api.List[Title], error) {
+	n, err := a.find(ctx, &in)
 	if err != nil {
 		return api.List[Title]{}, err
 	}
+	all, known := n.titles, n.known
 	slices.SortFunc(all, func(a, b Title) int { return strings.Compare(a.sortKey(), b.sortKey()) })
 	total := len(all)
-	out := api.List[Title]{Items: []Title{}, Total: &total, Counts: map[string]map[string]int{"verdict": counts}, Freshness: freshness(known)}
+	out := api.List[Title]{Items: []Title{}, Total: &total, Counts: map[string]map[string]int{"verdict": n.verdicts, "hidden": n.hidden}, Freshness: freshness(known)}
 	if known[comparison].At.IsZero() {
 		out.Total, out.Counts = nil, nil // no list yet is not an empty one
 	}

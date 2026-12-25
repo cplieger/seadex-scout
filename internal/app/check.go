@@ -51,7 +51,7 @@ const (
 type sources struct {
 	log     *slog.Logger
 	seadex  func(ctx context.Context) ([]seadex.Entry, error)
-	idMap   func(ctx context.Context, last *mapping.Cache) (mapping.Cache, *mapping.Index, error)
+	idMap   func(ctx context.Context, last *mapping.Cache) (mapping.Cache, error)
 	anilist match.AniListClient
 }
 
@@ -70,6 +70,13 @@ type policy struct {
 	conn Connections
 	out  LibraryFilters
 	tag  string // of both, as they were saved
+	// corrections of the ID map, by their entry.
+	corrections []mapping.Record
+}
+
+// same reports whether a check that began under p still counts under q.
+func (p *policy) same(q *policy) bool {
+	return p.tag == q.tag && sameRecords(p.corrections, q.corrections)
 }
 
 func policyIn(r *bolttable.ReadTx) (policy, error) {
@@ -78,7 +85,11 @@ func policyIn(r *bolttable.ReadTx) (policy, error) {
 		return policy{}, err
 	}
 	out, err := filters.In(r)
-	return policy{conn: conn.Value, out: out.Value, tag: conn.Tag + " " + out.Tag}, err
+	if err != nil {
+		return policy{}, err
+	}
+	fixes, err := savedCorrections(r)
+	return policy{conn: conn.Value, out: out.Value, tag: conn.Tag + " " + out.Tag, corrections: fixes}, err
 }
 
 func (a *App) policy(ctx context.Context) (p policy, err error) {
@@ -111,7 +122,7 @@ func (a *App) fullCheck(ctx context.Context, run *job.Run) error {
 	run.Phase("library")
 	a.readLibrary(ctx, &w, last, servers)
 	run.Phase("id_map")
-	index := a.readIDMap(ctx, &w, last[sourceIDMap])
+	index := a.readIDMap(ctx, &w, last[sourceIDMap], p.corrections)
 	run.Phase("seadex")
 	if gone := a.readSeaDex(ctx, &w, last[sourceSeaDex]); gone != nil {
 		return gone
@@ -125,11 +136,8 @@ func (a *App) fullCheck(ctx context.Context, run *job.Run) error {
 	}
 
 	run.Phase("compare")
-	snap := library.Snapshot{TakenAt: time.Now().UTC()}
-	for i := range servers {
-		snap.Items = append(snap.Items, w.items[servers[i].ID]...)
-	}
-	rows, unknown := a.compare(ctx, &w, &snap, index, &p)
+	snap := w.library(servers)
+	rows, unknown := a.compare(ctx, &w, &snap, index, &p, a.outside.anilist)
 	if ctx.Err() != nil {
 		return ctx.Err() // an unfinished comparison would call titles missing
 	}
@@ -150,7 +158,7 @@ func (a *App) fullCheck(ctx context.Context, run *job.Run) error {
 }
 
 // keep saves what a check found, the library list and the feed in one, unless
-// the settings it went by were changed meanwhile: then its result would be
+// the settings or corrections it went by were changed meanwhile: then its result would be
 // about servers or rules that are gone.
 func (a *App) keep(ctx context.Context, run *job.Run, p *policy, w *world, rows map[string]Title, feed *indexer.Renewal) error {
 	ctx, err := run.Saving(ctx)
@@ -162,7 +170,7 @@ func (a *App) keep(ctx context.Context, run *job.Run, p *policy, w *world, rows 
 		if err != nil {
 			return err
 		}
-		if now.tag != p.tag {
+		if !now.same(p) {
 			return job.Miss(missSettings, nil)
 		}
 		if err := w.save(tx, rows); err != nil || feed == nil {
@@ -174,8 +182,8 @@ func (a *App) keep(ctx context.Context, run *job.Run, p *policy, w *world, rows 
 
 // compare works out the library list and keeps the names AniList gave.
 // unknown counts the entries it could not ask AniList for.
-func (a *App) compare(ctx context.Context, w *world, snap *library.Snapshot, index *mapping.Index, p *policy) (rows map[string]Title, unknown int) {
-	result := match.New(match.Config{AniList: a.outside.anilist, Logger: a.log, ExcludeSpecials: p.out.NoSpecials}).Match(ctx, w.entries, snap, index, w.names)
+func (a *App) compare(ctx context.Context, w *world, snap *library.Snapshot, index *mapping.Index, p *policy, names match.AniListClient) (rows map[string]Title, unknown int) {
+	result := match.New(match.Config{AniList: names, Logger: a.log, ExcludeSpecials: p.out.NoSpecials}).Match(ctx, w.entries, snap, index, w.names)
 	if ctx.Err() != nil {
 		return nil, 0
 	}
@@ -305,18 +313,18 @@ func (a *App) walk(ctx context.Context, s *LibraryServer) (library.Snapshot, arr
 	return arrwalk.NewWalker(&conf).Walk(ctx)
 }
 
-func (a *App) readIDMap(ctx context.Context, w *world, last Reading) *mapping.Index {
-	cache, index, err := a.outside.idMap(ctx, &w.idMap)
+func (a *App) readIDMap(ctx context.Context, w *world, last Reading, corrections []mapping.Record) *mapping.Index {
+	cache, err := a.outside.idMap(ctx, &w.idMap)
 	w.idMap = cache
-	r := Reading{At: cache.FetchedAt, Count: index.Len()}
+	r := Reading{At: cache.FetchedAt, Count: len(cache.Records)}
 	if err != nil {
 		r.Missed = missedAway
-		if index.Len() == 0 {
+		if len(cache.Records) == 0 {
 			r = last
 			r.Missed = missedAway
 		}
 		if ctx.Err() == nil {
-			attrs := []any{"error", httpclient.LogSafeError(err), "entries", index.Len()}
+			attrs := []any{"error", httpclient.LogSafeError(err), "entries", len(cache.Records)}
 			if stale, ok := errors.AsType[*mapping.StaleMapError](err); ok {
 				attrs = append(attrs, stale.LogAttrs()...)
 			}
@@ -324,7 +332,7 @@ func (a *App) readIDMap(ctx context.Context, w *world, last Reading) *mapping.In
 		}
 	}
 	w.readings[sourceIDMap] = r
-	return index
+	return cache.Index(corrections)
 }
 
 // readSeaDex takes the whole of SeaDex or nothing of it.

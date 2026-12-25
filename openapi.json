@@ -540,6 +540,71 @@
         ],
         "type": "object"
       },
+      "Correction": {
+        "description": "correction is a place somebody gave an entry in place of the ID map's.",
+        "properties": {
+          "anidb_id": {
+            "description": "The number at AniDB. With it the entry keeps what the ID map knows about\nthe episodes of that anime.",
+            "maximum": 999999999,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "anilist_id": {
+            "description": "The entry's number at AniList, as in the address of its SeaDex page.",
+            "maximum": 999999999,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "season_kind": {
+            "$ref": "#/components/schemas/SeasonKind",
+            "description": "present when the entry is one season, absent when it is the whole\nseries. Left out, a season above 0 counts."
+          },
+          "season_tvdb": {
+            "description": "The season there. 0 with season_kind present is the specials.",
+            "maximum": 9999,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tmdb_movies": {
+            "description": "The numbers of the films at TMDB, for Radarr.",
+            "items": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "tvdb_id": {
+            "description": "The number of the series at TVDB.",
+            "maximum": 999999999,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "anilist_id"
+        ],
+        "type": "object"
+      },
+      "CorrectionList": {
+        "description": "correctionList are many of them.",
+        "properties": {
+          "items": {
+            "description": "All of them are saved, or none. What is there for the same entry goes.",
+            "items": {
+              "$ref": "#/components/schemas/Correction"
+            },
+            "maxItems": 2000,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "Enrolled": {
         "description": "Enrolled is the answer to an Enrolment.",
         "properties": {
@@ -739,6 +804,20 @@
         ],
         "type": "string"
       },
+      "Imported": {
+        "description": "imported says how many corrections came in.",
+        "properties": {
+          "saved": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "saved"
+        ],
+        "type": "object"
+      },
       "Job": {
         "description": "Job is one job as a list shows it and a store keeps it.",
         "properties": {
@@ -848,6 +927,30 @@
           "interrupted"
         ],
         "type": "string"
+      },
+      "Judged": {
+        "description": "judged is what a correction does to the library list.",
+        "properties": {
+          "after": {
+            "description": "The same with the correction. An entry whose title is not in the library\nhas no line.",
+            "items": {
+              "$ref": "#/components/schemas/Title"
+            },
+            "type": "array"
+          },
+          "before": {
+            "description": "The lines it touches as they stand in the list.",
+            "items": {
+              "$ref": "#/components/schemas/Title"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "before",
+          "after"
+        ],
+        "type": "object"
       },
       "KeyEdit": {
         "description": "KeyEdit is everything about a key that can be changed. What the key held\nand is left out here is taken from it and from every key that came from it.",
@@ -1093,8 +1196,25 @@
         ],
         "type": "object"
       },
+      "LineIDs": {
+        "description": "lineIDs names lines of the library list.",
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
       "ListedRelease": {
-        "description": "ListedRelease is one release SeaDex lists.",
+        "description": "listedRelease is one release SeaDex lists.",
         "properties": {
           "best": {
             "type": "boolean"
@@ -1875,6 +1995,45 @@
         ],
         "type": "object"
       },
+      "Place": {
+        "description": "place is where an entry of SeaDex stands in Sonarr and Radarr.",
+        "properties": {
+          "anidb_id": {
+            "description": "The number at AniDB. With it the entry keeps what the ID map knows about\nthe episodes of that anime.",
+            "maximum": 999999999,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "season_kind": {
+            "$ref": "#/components/schemas/SeasonKind",
+            "description": "present when the entry is one season, absent when it is the whole\nseries. Left out, a season above 0 counts."
+          },
+          "season_tvdb": {
+            "description": "The season there. 0 with season_kind present is the specials.",
+            "maximum": 9999,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tmdb_movies": {
+            "description": "The numbers of the films at TMDB, for Radarr.",
+            "items": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "tvdb_id": {
+            "description": "The number of the series at TVDB.",
+            "maximum": 999999999,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
       "PlannedJob": {
         "description": "PlannedJob is one planned start.",
         "properties": {
@@ -2040,6 +2199,138 @@
           "recovery_code"
         ],
         "type": "object"
+      },
+      "SavedCorrection": {
+        "description": "savedCorrection is a correction beside what it corrects.",
+        "properties": {
+          "anidb_id": {
+            "description": "The number at AniDB. With it the entry keeps what the ID map knows about\nthe episodes of that anime.",
+            "maximum": 999999999,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "anilist_id": {
+            "description": "The entry's number at AniList, as in the address of its SeaDex page.",
+            "maximum": 999999999,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "map": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Place"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the ID map says by itself, null when it does not know the entry."
+          },
+          "saved": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "season_kind": {
+            "$ref": "#/components/schemas/SeasonKind",
+            "description": "present when the entry is one season, absent when it is the whole\nseries. Left out, a season above 0 counts."
+          },
+          "season_tvdb": {
+            "description": "The season there. 0 with season_kind present is the specials.",
+            "maximum": 9999,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tmdb_movies": {
+            "description": "The numbers of the films at TMDB, for Radarr.",
+            "items": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "tvdb_id": {
+            "description": "The number of the series at TVDB.",
+            "maximum": 999999999,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "anilist_id",
+          "saved",
+          "map"
+        ],
+        "type": "object"
+      },
+      "SavedCorrectionList": {
+        "description": "List is the answer of a list call.",
+        "properties": {
+          "as_of": {
+            "description": "When all of it was last read from where it comes from. What comes from\nthe sources not in missing is newer.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "counts": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "description": "How many match per value of a filter, by filter and value, counted in\nthe same moment as the list.",
+            "type": "object"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SavedCorrection"
+            },
+            "type": "array"
+          },
+          "missing": {
+            "description": "The sources that could not be read since: something may be missing, and\nan empty list does not mean that there is nothing.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "next": {
+            "description": "Send it to get the next page; null on the last one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "total": {
+            "description": "All items that match, left out when they were not counted.",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "type": "object"
+      },
+      "SeasonKind": {
+        "description": "SeasonKind says whether an entry stands in a season of its series. In answers new words may come.",
+        "enum": [
+          "",
+          "present",
+          "absent"
+        ],
+        "type": "string"
       },
       "Secret": {
         "description": "Secret is a text that can be set and replaced, never read back. An answer\nsays {\"set\":true} or {}. What is sent back like that, or left out, leaves it\nas it is; {\"value\":\"...\"} sets it and {\"clear\":true} removes it. It prints\nand logs without its text.",
@@ -2735,6 +3026,55 @@
         ],
         "type": "object"
       },
+      "StringMany": {
+        "description": "Many says what became of many entries.",
+        "properties": {
+          "done": {
+            "description": "How many were done. One that already was as asked counts.",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "refused": {
+            "description": "The entries that were not done, each with why.",
+            "items": {
+              "$ref": "#/components/schemas/StringRefused"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "done",
+          "refused"
+        ],
+        "type": "object"
+      },
+      "StringRefused": {
+        "description": "Refused is one entry that was not done, in the words the call would have\nused for it alone.",
+        "properties": {
+          "code": {
+            "description": "One of the codes of this call. It decides; the message is for people.",
+            "type": "string"
+          },
+          "detail": {
+            "additionalProperties": {},
+            "description": "The values the code names.",
+            "type": "object"
+          },
+          "id": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
       "TableContents": {
         "description": "TableContents is one table of a StoreContents.",
         "properties": {
@@ -2831,6 +3171,14 @@
             "description": "With have_older_revision: the version that is there, such as v1, and the\nnewest one SeaDex lists of the same group.",
             "type": "string"
           },
+          "hidden": {
+            "description": "Since when somebody has hidden it, null when nobody has.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "id": {
             "description": "Names this line for as long as the title and the entry are there.",
             "type": "string"
@@ -2914,7 +3262,8 @@
           "anilist_id",
           "seadex_url",
           "server_url",
-          "order"
+          "order",
+          "hidden"
         ],
         "type": "object"
       },
@@ -2991,6 +3340,14 @@
           "not_on_seadex"
         ],
         "type": "string"
+      },
+      "Whether": {
+        "description": "whether is an answer to a question with two of them. In answers new words may come.",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "type": "string"
       }
     },
     "securitySchemes": {
@@ -3041,7 +3398,7 @@
     },
     "/api/changes": {
       "get": {
-        "description": "Says what changed, so that you read it again. You hear only of what you may read. Kinds: people, keys, library, jobs, problems, settings.",
+        "description": "Says what changed, so that you read it again. You hear only of what you may read. Kinds: people, keys, library, corrections, jobs, problems, settings.",
         "operationId": "changes.watch",
         "parameters": [],
         "responses": {
@@ -3387,6 +3744,304 @@
         ],
         "x-hold-ms": 900000,
         "x-permission": "copies.restore"
+      }
+    },
+    "/api/corrections": {
+      "get": {
+        "description": "Lists the corrections of the ID map. corrections.import takes the items as they are given here.",
+        "operationId": "corrections.list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedCorrectionList"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerKey": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "tags": [
+          "corrections"
+        ],
+        "x-codes": [
+          "two_credentials",
+          "sign_in_needed",
+          "not_set_up",
+          "key_too_strong_for_http",
+          "permission_needed",
+          "fresh_sign_in_needed",
+          "other_caller"
+        ],
+        "x-permission": "library.read",
+        "x-shows": [
+          "corrections"
+        ]
+      }
+    },
+    "/api/corrections/import": {
+      "post": {
+        "description": "Saves many corrections at once. The records of an overrides.json of version 2 fit as they are.",
+        "operationId": "corrections.import",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionList"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Imported"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerKey": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "tags": [
+          "corrections"
+        ],
+        "x-codes": [
+          "two_credentials",
+          "sign_in_needed",
+          "not_set_up",
+          "key_too_strong_for_http",
+          "permission_needed",
+          "fresh_sign_in_needed",
+          "other_site",
+          "too_slow",
+          "list_changed",
+          "other_caller",
+          "too_large",
+          "wrong_content_type"
+        ],
+        "x-max-bytes": 65536,
+        "x-permission": "corrections.edit"
+      }
+    },
+    "/api/corrections/try": {
+      "post": {
+        "description": "Shows what a correction would do to the library list, and saves nothing.",
+        "operationId": "corrections.try",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Correction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Judged"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerKey": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "tags": [
+          "corrections"
+        ],
+        "x-codes": [
+          "two_credentials",
+          "sign_in_needed",
+          "not_set_up",
+          "key_too_strong_for_http",
+          "permission_needed",
+          "fresh_sign_in_needed",
+          "other_site",
+          "not_on_seadex",
+          "too_slow",
+          "other_caller",
+          "too_large",
+          "wrong_content_type"
+        ],
+        "x-max-bytes": 65536,
+        "x-may-need": [
+          "library.read"
+        ],
+        "x-permission": "corrections.edit"
+      }
+    },
+    "/api/corrections/{anilist_id}": {
+      "delete": {
+        "description": "Takes a correction back. The ID map counts again.",
+        "operationId": "corrections.remove",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "anilist_id",
+            "required": true,
+            "schema": {
+              "maximum": 999999999,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Judged"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerKey": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "tags": [
+          "corrections"
+        ],
+        "x-codes": [
+          "two_credentials",
+          "sign_in_needed",
+          "not_set_up",
+          "key_too_strong_for_http",
+          "permission_needed",
+          "fresh_sign_in_needed",
+          "other_site",
+          "no_such_correction",
+          "list_changed",
+          "other_caller"
+        ],
+        "x-may-need": [
+          "library.read"
+        ],
+        "x-permission": "corrections.edit"
+      },
+      "put": {
+        "description": "Says where an entry of SeaDex stands in Sonarr and Radarr, in place of all the ID map says about it. The library list follows at once, the feed with the next full check.",
+        "operationId": "corrections.save",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "anilist_id",
+            "required": true,
+            "schema": {
+              "maximum": 999999999,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Place"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Judged"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerKey": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "tags": [
+          "corrections"
+        ],
+        "x-codes": [
+          "two_credentials",
+          "sign_in_needed",
+          "not_set_up",
+          "key_too_strong_for_http",
+          "permission_needed",
+          "fresh_sign_in_needed",
+          "other_site",
+          "too_slow",
+          "list_changed",
+          "other_caller",
+          "too_large",
+          "wrong_content_type"
+        ],
+        "x-max-bytes": 65536,
+        "x-may-need": [
+          "library.read"
+        ],
+        "x-permission": "corrections.edit"
       }
     },
     "/api/feeds": {
@@ -4253,6 +4908,19 @@
         "operationId": "library.list",
         "parameters": [
           {
+            "description": "Only hidden lines with yes, all with yes and no. By itself the list\nleaves them out.",
+            "in": "query",
+            "name": "hidden",
+            "required": false,
+            "schema": {
+              "items": {
+                "$ref": "#/components/schemas/Whether"
+              },
+              "maxItems": 2,
+              "type": "array"
+            }
+          },
+          {
             "description": "At most so many items; 50 when left out.",
             "in": "query",
             "name": "limit",
@@ -4337,6 +5005,125 @@
         "x-shows": [
           "library"
         ]
+      }
+    },
+    "/api/library/hide": {
+      "post": {
+        "description": "Hides lines of the library list until SeaDex recommends other releases for them. The feed still offers those releases to Sonarr and Radarr.",
+        "operationId": "library.hide",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LineIDs"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringMany"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerKey": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "tags": [
+          "library"
+        ],
+        "x-codes": [
+          "two_credentials",
+          "sign_in_needed",
+          "not_set_up",
+          "key_too_strong_for_http",
+          "permission_needed",
+          "fresh_sign_in_needed",
+          "other_site",
+          "no_such_title",
+          "too_slow",
+          "nothing_to_hide",
+          "other_caller",
+          "too_large",
+          "wrong_content_type"
+        ],
+        "x-max-bytes": 65536,
+        "x-permission": "library.hide"
+      }
+    },
+    "/api/library/unhide": {
+      "post": {
+        "description": "Shows hidden lines again.",
+        "operationId": "library.unhide",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LineIDs"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StringMany"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerKey": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "tags": [
+          "library"
+        ],
+        "x-codes": [
+          "two_credentials",
+          "sign_in_needed",
+          "not_set_up",
+          "key_too_strong_for_http",
+          "permission_needed",
+          "fresh_sign_in_needed",
+          "other_site",
+          "no_such_title",
+          "too_slow",
+          "other_caller",
+          "too_large",
+          "wrong_content_type"
+        ],
+        "x-max-bytes": 65536,
+        "x-permission": "library.hide"
       }
     },
     "/api/library/{id}": {
@@ -7510,6 +8297,11 @@
       "about": "It is the only way you sign in. Add a password or a passkey first."
     },
     {
+      "code": "list_changed",
+      "status": 409,
+      "about": "A check changed the library list meanwhile. Nothing was saved; send it again."
+    },
+    {
       "code": "login_service_down",
       "status": 503,
       "about": "The login service does not answer, or not as it should. The app's log says more. An admin can sign in without it."
@@ -7551,6 +8343,11 @@
       "code": "no_such_copy",
       "status": 404,
       "about": "No complete copy has this name."
+    },
+    {
+      "code": "no_such_correction",
+      "status": 404,
+      "about": "This entry has no correction."
     },
     {
       "code": "no_such_job",
@@ -7598,6 +8395,11 @@
       "about": "Your account is not connected with the login service."
     },
     {
+      "code": "not_on_seadex",
+      "status": 404,
+      "about": "SeaDex has no entry with this AniList number, or it was not read yet."
+    },
+    {
       "code": "not_set_up",
       "status": 401,
       "about": "Nobody has an account yet. The first one is made by a command on the server: people.first."
@@ -7611,6 +8413,11 @@
       "code": "not_your_key",
       "status": 403,
       "about": "Only the person a key belongs to, or a command on the server, gives it more, a later end or a new secret: the secret acts in their name. Take the key over first."
+    },
+    {
+      "code": "nothing_to_hide",
+      "status": 409,
+      "about": "This line recommends nothing that is not there already."
     },
     {
       "code": "nothing_to_take_back",
@@ -7777,6 +8584,7 @@
     "key_refused": "The server refuses this key.",
     "malformed": "It cannot be read.",
     "missing": "It must be sent.",
+    "names_nothing": "Name a series at TVDB or a film at TMDB. Without one the entry would leave the list.",
     "needs_site": "The app has to know its own https address first.",
     "no_address": "This is no address: it begins with http:// or https:// and holds no name, password, key or anything else after a question mark. The key has a field of its own.",
     "no_answer": "Nothing that this app can use answers at this address.",
@@ -7843,6 +8651,12 @@
       "grave": true,
       "people_only": false
     },
+    "corrections.edit": {
+      "about": "Say where an entry of SeaDex stands in Sonarr and Radarr, in place of the ID map.",
+      "fresh": false,
+      "grave": false,
+      "people_only": false
+    },
     "feed.manage": {
       "about": "See the feeds' API keys and change them.",
       "fresh": false,
@@ -7871,6 +8685,12 @@
       "about": "See and withdraw everybody's API keys.",
       "fresh": true,
       "grave": true,
+      "people_only": false
+    },
+    "library.hide": {
+      "about": "Hide lines of the library until SeaDex recommends something else, and show them again.",
+      "fresh": false,
+      "grave": false,
       "people_only": false
     },
     "library.read": {

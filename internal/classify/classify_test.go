@@ -22,28 +22,28 @@ func TestTorrentBuildsSharedReleaseInput(t *testing.T) {
 		},
 	}
 
-	got := Torrent(entry, torrent)
+	got := classified(entry, torrent)
 
 	if got.Group != "SubsPlease" {
-		t.Errorf("Torrent() group = %q, want SubsPlease", got.Group)
+		t.Errorf("torrent() group = %q, want SubsPlease", got.Group)
 	}
 	if got.Tracker != "Nyaa" || got.TrackerType != tracker.Public {
-		t.Errorf("Torrent() tracker = %q/%q, want Nyaa/public", got.Tracker, got.TrackerType)
+		t.Errorf("torrent() tracker = %q/%q, want Nyaa/public", got.Tracker, got.TrackerType)
 	}
 	if got.Resolution != "1080p" {
-		t.Errorf("Torrent() resolution = %q, want 1080p", got.Resolution)
+		t.Errorf("torrent() resolution = %q, want 1080p", got.Resolution)
 	}
 	if got.Codec != "x265" {
-		t.Errorf("Torrent() codec = %q, want x265", got.Codec)
+		t.Errorf("torrent() codec = %q, want x265", got.Codec)
 	}
 	// Notes scoping: the SeaDex entry notes say "remux", but the per-file name
 	// carries an HEVC encode marker, and per-file evidence wins for the file
 	// (entry-wide notes only fill gaps).
 	if got.Kind != release.KindEncode {
-		t.Errorf("Torrent() kind = %q, want encode (per-file HEVC marker beats the entry-notes remux)", got.Kind)
+		t.Errorf("torrent() kind = %q, want encode (per-file HEVC marker beats the entry-notes remux)", got.Kind)
 	}
 	if !got.DualAudio {
-		t.Error("Torrent() must preserve the SeaDex dual-audio flag")
+		t.Error("torrent() must preserve the SeaDex dual-audio flag")
 	}
 }
 
@@ -58,10 +58,10 @@ func TestTorrentNotesFillGapWhenFilesCarryNoMarker(t *testing.T) {
 		Files:        []seadex.File{{Name: "Frieren - 01 (1080p).mkv"}},
 	}
 
-	got := Torrent(entry, torrent)
+	got := classified(entry, torrent)
 
 	if got.Kind != release.KindRemux {
-		t.Errorf("Torrent() kind = %q, want remux from entry notes when the file names carry no marker", got.Kind)
+		t.Errorf("torrent() kind = %q, want remux from entry notes when the file names carry no marker", got.Kind)
 	}
 }
 
@@ -94,8 +94,8 @@ func TestTorrentDualAudioStructuredFieldOnly(t *testing.T) {
 				DualAudio:    tt.flagged,
 				Files:        []seadex.File{{Name: tt.file}},
 			}
-			if got := Torrent(entry, torrent).DualAudio; got != tt.want {
-				t.Errorf("Torrent() DualAudio = %v, want %v", got, tt.want)
+			if got := classified(entry, torrent).DualAudio; got != tt.want {
+				t.Errorf("torrent() DualAudio = %v, want %v", got, tt.want)
 			}
 		})
 	}
@@ -117,13 +117,13 @@ func TestTorrentPrimaryPayloadIgnoresSmallExtraMarker(t *testing.T) {
 	files = append(files, seadex.File{Name: "Show - NCED01 [BDRemux].mkv", Length: 90_000_000})
 	torrent := &seadex.Torrent{ReleaseGroup: "cappybara", Tracker: "Nyaa", Files: files}
 
-	got := Torrent(&seadex.Entry{}, torrent)
+	got := classified(&seadex.Entry{}, torrent)
 
 	if got.Kind != release.KindEncode {
-		t.Errorf("Torrent() kind = %q, want encode (a small NCED extra's BDRemux marker must not override the episode payload)", got.Kind)
+		t.Errorf("torrent() kind = %q, want encode (a small NCED extra's BDRemux marker must not override the episode payload)", got.Kind)
 	}
 	if got.Resolution != "1080p" {
-		t.Errorf("Torrent() resolution = %q, want 1080p from the primary payload", got.Resolution)
+		t.Errorf("torrent() resolution = %q, want 1080p from the primary payload", got.Resolution)
 	}
 }
 
@@ -143,10 +143,10 @@ func TestTorrentLargeUnicodeCreditlessExtraStaysEncode(t *testing.T) {
 	files = append(files, seadex.File{Name: "Show - CRED\u0130TLESS01v2 [BDRemux].mkv", Length: 1_400_000_000})
 	torrent := &seadex.Torrent{ReleaseGroup: "cappybara", Tracker: "Nyaa", Files: files}
 
-	got := Torrent(&seadex.Entry{}, torrent)
+	got := classified(&seadex.Entry{}, torrent)
 
 	if got.Kind != release.KindEncode {
-		t.Errorf("Torrent() kind = %q, want encode (a payload-sized CREDİTLESS extra's BDRemux marker must not override the episode payload)", got.Kind)
+		t.Errorf("torrent() kind = %q, want encode (a payload-sized CREDİTLESS extra's BDRemux marker must not override the episode payload)", got.Kind)
 	}
 }
 
@@ -160,9 +160,9 @@ func TestTorrentUnderscoreDelimitedCreditlessExtraDoesNotVote(t *testing.T) {
 		{Name: "Show_01_[1080p][x265].mkv", Length: 1000},
 		{Name: "Show_NCED_01_[BDRemux].mkv", Length: 900},
 	}}
-	got := Torrent(&seadex.Entry{}, torrent)
+	got := classified(&seadex.Entry{}, torrent)
 	if got.Kind != release.KindEncode {
-		t.Errorf("Torrent() kind = %q, want encode (an underscore-delimited NCED extra must not vote)", got.Kind)
+		t.Errorf("torrent() kind = %q, want encode (an underscore-delimited NCED extra must not vote)", got.Kind)
 	}
 }
 
@@ -359,11 +359,11 @@ func TestBestRevisions(t *testing.T) {
 func TestTorrentCarriesFileRevisionNeverNotes(t *testing.T) {
 	entry := &seadex.Entry{Notes: "the v3 batch fixes the subtitles; REPACK of episode 4"}
 	torrent := &seadex.Torrent{ReleaseGroup: "G", Files: []seadex.File{{Name: "[G] Show - 01v2 (BD 1080p).mkv", Length: 1000}}}
-	if got := Torrent(entry, torrent).Revision; got != (release.Revision{Version: 2, Marker: release.RevisionVersion}) {
-		t.Errorf("Torrent().Revision = %+v, want v2 from the file name", got)
+	if got := classified(entry, torrent).Revision; got != (release.Revision{Version: 2, Marker: release.RevisionVersion}) {
+		t.Errorf("torrent().Revision = %+v, want v2 from the file name", got)
 	}
 	torrent.Files = []seadex.File{{Name: "[G] Show - 01 (BD 1080p).mkv", Length: 1000}}
-	if got := Torrent(entry, torrent).Revision; got != (release.Revision{Version: 1, Marker: release.RevisionNone}) {
-		t.Errorf("Torrent().Revision with unversioned files = %+v, want v1 (notes are not evidence)", got)
+	if got := classified(entry, torrent).Revision; got != (release.Revision{Version: 1, Marker: release.RevisionNone}) {
+		t.Errorf("torrent().Revision with unversioned files = %+v, want v1 (notes are not evidence)", got)
 	}
 }
