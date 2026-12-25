@@ -20,10 +20,17 @@ import (
 // of every oracle name, span seed and marker pin, and of each with its last
 // rune cut and with a 0 after its first digit, which move the rules' numeric
 // boundaries; each marked rule matches its pins' titles (TestMarkerSites'
-// census). It runs with no match timeout, in shards that keep a race build's
-// run short; TestMarkedMatchesInBudget repeats it with the production one.
+// census). It runs with no match timeout; TestMarkedMatchesInBudget repeats it
+// with the production one. A race build takes every eighth name, one after
+// another: with all of them it kept every processor busy for minutes, and
+// other packages' tests of the reader's time budget failed. Only new rule
+// tables can break this test, so run it without -race after generating them.
 func TestMarkedMatches(t *testing.T) {
-	markedMatches(t, regexp2.DefaultMatchTimeout, 4)
+	shards := 4
+	if underRace {
+		shards = 1
+	}
+	markedMatches(t, regexp2.DefaultMatchTimeout, shards)
 }
 
 func markedMatches(t *testing.T, timeout time.Duration, shards int) {
@@ -37,6 +44,13 @@ func markedMatches(t *testing.T, timeout time.Duration, shards int) {
 				donors[i] = mustCompile(&pattern{expr: p.expr, opts: p.opts, line: p.line}, timeout)
 			}
 			names := markedNames(t, spec)
+			if underRace {
+				var some []string
+				for i := 0; i < len(names); i += 8 {
+					some = append(some, names[i])
+				}
+				names = some
+			}
 			for sh := range shards {
 				t.Run(strconv.Itoa(sh), func(t *testing.T) {
 					t.Parallel()
