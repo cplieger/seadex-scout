@@ -18,7 +18,7 @@ func newCounts(r *measure.Registry) counts {
 		titles: r.Gauge("titles", "Lines of the library list, by how they stand against SeaDex.", measure.Label{Name: "verdict", Values: verdicts}),
 		fresh:  r.Gauge("new_titles", "Lines for which SeaDex recommends other releases than before, not yet seen."),
 		read: r.Gauge("source_read_timestamp_seconds", "When a source was last read whole.",
-			measure.Label{Name: "source", Values: []string{sourceSeaDex, sourceIDMap, string(Sonarr), string(Radarr)}}),
+			measure.Label{Name: "source", Values: []string{sourceSeaDex, sourceIDMap, string(kindSonarr), string(kindRadarr)}}),
 	}
 }
 

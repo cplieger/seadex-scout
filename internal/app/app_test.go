@@ -157,7 +157,7 @@ func newHouse(t *testing.T) *house {
 		},
 	}
 	conf := Connections{
-		Servers:  []LibraryServer{{Kind: Sonarr, URL: server.URL, Key: settings.NewSecret(sonarrKey), OnlyTags: []string{}, SkipTags: []string{}}},
+		Servers:  []LibraryServer{{Kind: kindSonarr, URL: server.URL, Key: settings.NewSecret(sonarrKey), OnlyTags: []string{}, SkipTags: []string{}}},
 		Prowlarr: ProwlarrAccess{NyaaURL: "http://127.0.0.1:1/api"},
 	}
 	if _, err := connections.Save(t.Context(), a.db, settings.Save{By: "test"}, conf); err != nil {
@@ -341,7 +341,7 @@ func TestConnectionsAreTriedBeforeTheyAreSaved(t *testing.T) {
 		}, "prowlarr.nyaa_url no_address;servers[0].public_url no_address;"},
 		"no address": {func(c *Connections) { c.Servers[0].URL = "sonarr:8989" }, "servers[0].url no_address;"},
 		"two of a kind": {func(c *Connections) {
-			c.Servers = append(c.Servers, LibraryServer{Kind: Sonarr, URL: "http://127.0.0.1:1", OnlyTags: []string{}, SkipTags: []string{}})
+			c.Servers = append(c.Servers, LibraryServer{Kind: kindSonarr, URL: "http://127.0.0.1:1", OnlyTags: []string{}, SkipTags: []string{}})
 		}, "servers[1].kind repeated;"},
 	} {
 		if got := try(tc.change); got != tc.want {

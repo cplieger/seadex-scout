@@ -302,11 +302,11 @@ func (c PlaceCause) String() string {
 	case NotPlaced:
 		return "not_placed"
 	case OrderNoMappingID:
-		return "order_no_mapping_id"
+		return "map_lacks_episode"
 	case OrderNoSonarrID:
-		return "order_no_sonarr_id"
+		return "sonarr_lacks_episode"
 	case OrderNotInOrder:
-		return "order_not_in_order"
+		return "not_in_episode_order"
 	default:
 		return ""
 	}
@@ -357,8 +357,8 @@ type Translation struct {
 // one aired episode count once. When every id resolves, the pairs are one
 // episode set with no season-shape rule, promoted to ScopeSeason when they
 // are every listed episode of one positive season; otherwise the Cause names
-// the first of not_placed, order_no_mapping_id, order_no_sonarr_id and
-// order_not_in_order that holds.
+// the first of not_placed, map_lacks_episode, sonarr_lacks_episode and
+// not_in_episode_order that holds.
 func TranslateOrder(listed []SeriesEpisode, placed []mapping.Placement) Translation {
 	byID, sonarrLacksID := listingIDs(listed)
 	seen := make(map[Pair]struct{}, len(placed))

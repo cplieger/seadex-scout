@@ -26,12 +26,12 @@ type ServerKind string
 
 // The library servers.
 const (
-	Sonarr ServerKind = "sonarr"
-	Radarr ServerKind = "radarr"
+	kindSonarr ServerKind = "sonarr"
+	kindRadarr ServerKind = "radarr"
 )
 
 // Values lists the kinds.
-func (ServerKind) Values() []string { return []string{string(Sonarr), string(Radarr)} }
+func (ServerKind) Values() []string { return []string{string(kindSonarr), string(kindRadarr)} }
 
 // LibraryServer is a Sonarr or a Radarr.
 type LibraryServer struct {
@@ -240,7 +240,7 @@ func (s *LibraryServer) answers(ctx context.Context) (field, code string) {
 	ctx, cancel := context.WithTimeout(ctx, serverPatience)
 	defer cancel()
 	var err error
-	if s.Kind == Sonarr {
+	if s.Kind == kindSonarr {
 		c, bad := s.sonarr(1)
 		if bad != nil {
 			return fieldURL, faultAddress

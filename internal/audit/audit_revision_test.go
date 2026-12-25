@@ -55,9 +55,9 @@ func TestAuditOlderRevisionOnIncompleteEntryIsQualified(t *testing.T) {
 }
 
 func TestOlderRevisionOrderedAfterAltBeforeUnverified(t *testing.T) {
-	alt := slices.Index(verdictOrder, verdictAlt)
+	alt := slices.Index(verdictOrder, VerdictAlt)
 	older := slices.Index(verdictOrder, VerdictOlderRevision)
-	unverified := slices.Index(verdictOrder, VerdictUnverified)
+	unverified := slices.Index(verdictOrder, verdictUnverified)
 	if alt < 0 || older != alt+1 || unverified != older+1 {
 		t.Errorf("verdictOrder = %v, want have_older_revision right after have_alt and before unverified", verdictOrder)
 	}

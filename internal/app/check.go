@@ -224,7 +224,7 @@ func (a *App) compare(ctx context.Context, w *world, snap *library.Snapshot, ind
 		rows[t.ID] = t
 	}
 	at := time.Now().UTC()
-	w.readings[comparison] = Reading{At: at, Count: len(rows), Settings: p.tag}
+	w.readings[comparison] = Reading{At: at, Count: len(rows), Settings: p.tag + listForm}
 	if len(result.IncompleteIDs) > 0 {
 		w.readings[sourceAniList] = Reading{At: at, Missed: missedPart}
 	}
@@ -320,7 +320,7 @@ func (a *App) readServer(ctx context.Context, s *LibraryServer, last Reading, ha
 // walk reads the whole library of one server.
 func (a *App) walk(ctx context.Context, s *LibraryServer) (library.Snapshot, arrwalk.SonarrOrders, error) {
 	conf := arrwalk.Config{Logger: a.log, IncludeTags: s.OnlyTags, ExcludeTags: s.SkipTags}
-	if s.Kind == Sonarr {
+	if s.Kind == kindSonarr {
 		c, err := s.sonarr(3)
 		if err != nil {
 			return library.Snapshot{}, arrwalk.SonarrOrders{}, err

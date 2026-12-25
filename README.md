@@ -55,16 +55,16 @@ scout call jobs.list                                        # done when "full_ch
 scout call library.list '{"verdict": ["have_unlisted"]}'    # what SeaDex does not list
 ```
 
-`counts` says how many titles there are of each verdict, `as_of` how old the oldest part of the list is, and `missing` what could not be read the last time; when all was read it is not there. An empty list with something in `missing` does not mean that all is well: `comparison` means that there is no list yet.
+`counts` says how many titles there are of each verdict, `as_of` how old the oldest part of the list is, and `missing_sources` what could not be read the last time; when all was read it is not there. An empty list with something in `missing_sources` does not mean that all is well: `comparison` means that there is no list yet.
 
 | Verdict | It means |
 | --- | --- |
 | `have_unlisted` | SeaDex does not list the release you have |
-| `have_alt` | you have a release SeaDex lists, and there is a better one |
-| `have_older_revision` | the best release was made anew since |
+| `have_alternative` | you have a release SeaDex lists, and there is a better one |
+| `have_older_version` | you have the best release, and its group has made it anew since |
 | `have_best` | nothing to do |
 | `no_file` | SeaDex lists releases, you have no file |
-| `unverified`, `unattributed`, `withheld` | it cannot be told; `reason` and `have` say more |
+| `unknown` | it cannot be told; `reason` says why |
 | `not_on_seadex` | SeaDex has no entry |
 
 ### 3. Give Sonarr the feed

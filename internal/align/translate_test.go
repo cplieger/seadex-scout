@@ -245,9 +245,9 @@ func TestPlaceCauseNames(t *testing.T) {
 	want := map[align.PlaceCause]string{
 		align.Placed:           "",
 		align.NotPlaced:        "not_placed",
-		align.OrderNoMappingID: "order_no_mapping_id",
-		align.OrderNoSonarrID:  "order_no_sonarr_id",
-		align.OrderNotInOrder:  "order_not_in_order",
+		align.OrderNoMappingID: "map_lacks_episode",
+		align.OrderNoSonarrID:  "sonarr_lacks_episode",
+		align.OrderNotInOrder:  "not_in_episode_order",
 	}
 	for cause, name := range want {
 		if got := cause.String(); got != name {

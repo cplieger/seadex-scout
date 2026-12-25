@@ -319,12 +319,16 @@ func (a *App) checkNow(ctx context.Context, p *policy, first bool) error {
 	return err
 }
 
+// listForm changes when a line of the list is written in another form: the next
+// start then compares at once.
+const listForm = " 2"
+
 // compared reports whether the library list and the feed go by the settings tag
 // names.
 func (a *App) compared(ctx context.Context, tag string) (there bool, err error) {
 	err = a.db.View(ctx, func(r *bolttable.ReadTx) error {
 		last, _, gone := readings.Get(r, comparison)
-		there = last.Settings == tag
+		there = last.Settings == tag+listForm
 		return gone
 	})
 	return there, err

@@ -136,7 +136,7 @@ func (a *App) askToSend(ctx context.Context, in sendAsk) (target string, input a
 		if i < 0 {
 			return api.Refuse(noRelease, "")
 		}
-		if t.Kind == Sonarr && t.Season == 0 && !t.Special {
+		if t.ServerKind == kindSonarr && t.Season == 0 && !t.Special {
 			return api.Refuse(noSeason, "")
 		}
 		l := &t.Releases[i]
@@ -430,7 +430,7 @@ type librarian interface {
 const searchPatience = 20 * time.Minute
 
 func librarianOf(s *LibraryServer) (librarian, error) {
-	if s.Kind == Sonarr {
+	if s.Kind == kindSonarr {
 		c, err := s.sonarrFor(searchPatience, 1)
 		return sonarrLibrary{c}, err
 	}

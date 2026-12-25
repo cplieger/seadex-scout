@@ -17,11 +17,61 @@ import (
 // Verdict says how a title stands against SeaDex.
 type Verdict string
 
-// The verdicts, what asks for something first.
+// The verdicts.
+const (
+	haveUnlisted    Verdict = "have_unlisted"
+	haveAlternative Verdict = "have_alternative"
+	haveOlder       Verdict = "have_older_version"
+	verdictUnknown  Verdict = "unknown"
+	noFile          Verdict = "no_file"
+	haveBest        Verdict = "have_best"
+	notOnSeaDex     Verdict = "not_on_seadex"
+)
+
+// verdicts lists them, what asks for something first.
 var verdicts = []string{
-	string(audit.VerdictUnlisted), "have_alt", string(audit.VerdictOlderRevision), string(audit.VerdictUnverified), "unattributed",
-	"withheld", string(audit.VerdictNoFile), string(audit.VerdictBest), string(audit.VerdictNotOnSeaDex),
+	string(haveUnlisted), string(haveAlternative), string(haveOlder), string(verdictUnknown), string(noFile), string(haveBest), string(notOnSeaDex),
 }
+
+// verdictOf is the verdict of a line and, when it cannot be told, why.
+func verdictOf(r *audit.Row) (v Verdict, reason string) {
+	switch r.Verdict {
+	case audit.VerdictUnlisted:
+		return haveUnlisted, r.Unplaced
+	case audit.VerdictAlt:
+		return haveAlternative, r.Unplaced
+	case audit.VerdictOlderRevision:
+		return haveOlder, r.Unplaced
+	case audit.VerdictNoFile:
+		return noFile, r.Unplaced
+	case audit.VerdictBest:
+		return haveBest, r.Unplaced
+	case audit.VerdictNotOnSeaDex:
+		return notOnSeaDex, ""
+	case audit.VerdictWithheld:
+		return verdictUnknown, reasonOtherEntry
+	case audit.VerdictUnattributed:
+		return verdictUnknown, reasonNoEpisode
+	}
+	switch {
+	case r.GroupsUnknown:
+		reason = reasonUnread
+	case r.Unplaced != "":
+		reason = r.Unplaced
+	default:
+		reason = reasonNoGroup
+	}
+	return verdictUnknown, reason
+}
+
+// Why it cannot be told how a title stands, beside what the episode order of
+// its series leaves open.
+const (
+	reasonUnread     = "files_not_read"
+	reasonNoGroup    = "no_release_group"
+	reasonNoEpisode  = "no_episode_known"
+	reasonOtherEntry = "other_anilist_entry"
+)
 
 // The calls and the settings find a word list by its method.
 var _ = [...]interface{ Values() []string }{Verdict(""), ServerKind(""), FeedName(""), seasonKind(""), whether(""), sendState("")}
@@ -35,9 +85,9 @@ type Title struct {
 	// Names this line for as long as the title and the entry are there.
 	ID string `json:"id"`
 	// The number of the library server it is in.
-	Server string     `json:"server"`
-	Kind   ServerKind `json:"kind"`
-	Name   string     `json:"name"`
+	Server     string     `json:"server"`
+	ServerKind ServerKind `json:"server_kind"`
+	Name       string     `json:"name"`
 	// 0 when the entry is no single season.
 	Season int `json:"season"`
 	// The episodes the entry is, such as S00E09-E10, when it is not a whole
@@ -49,11 +99,15 @@ type Title struct {
 	Verdict         Verdict `json:"verdict"`
 	// More about the verdict: mixed, theoretical or incomplete.
 	Note string `json:"note"`
-	// Why it was not compared, or could not be placed.
+	// With unknown: files_not_read, no_release_group, no_episode_known (the ID
+	// map does not say which special it is), other_anilist_entry (Sonarr says
+	// that this season is another entry). For a series in an episode order of
+	// its own also map_lacks_episode, sonarr_lacks_episode, not_in_episode_order
+	// or not_placed.
 	Reason string `json:"reason"`
 	// The release groups of the files that are there.
 	Have []string `json:"have"`
-	// With have_older_revision: the version that is there, such as v1, and the
+	// With have_older_version: the version that is there, such as v1, and the
 	// newest one SeaDex lists of the same group.
 	HaveVersion string `json:"have_version"`
 	BestVersion string `json:"best_version"`
@@ -70,7 +124,7 @@ type Title struct {
 	// Its page in the library server.
 	ServerURL string `json:"server_url"`
 	// The order the series is numbered in, when it is not the aired one.
-	Order string `json:"order"`
+	Order string `json:"episode_order"`
 	// Since when SeaDex recommends other releases here than before, null when
 	// it is not new, or library.seen marked it as seen.
 	New *time.Time `json:"new"`
@@ -94,17 +148,15 @@ type listedRelease struct {
 
 func titleOf(connection string, r *audit.Row) Title {
 	t := Title{
-		ID: fmt.Sprintf("%s:%d:%d", connection, r.ArrID, r.AniListID), Server: connection, Kind: ServerKind(r.Arr), Name: r.Title,
-		Season: r.Season, Episodes: r.Episodes, MissingEpisodes: r.MissingEpisodes, Special: r.Special, Verdict: Verdict(r.Verdict),
-		Note: string(r.Qualifier), Reason: r.Unplaced, Have: append([]string{}, r.CurrentGroups...), HaveUnknown: r.GroupsUnknown, Rough: r.Approx,
+		ID: fmt.Sprintf("%s:%d:%d", connection, r.ArrID, r.AniListID), Server: connection, ServerKind: ServerKind(r.Arr), Name: r.Title,
+		Season: r.Season, Episodes: r.Episodes, MissingEpisodes: r.MissingEpisodes, Special: r.Special,
+		Note: string(r.Qualifier), Have: append([]string{}, r.CurrentGroups...), HaveUnknown: r.GroupsUnknown, Rough: r.Approx,
 		Releases: []listedRelease{}, AniListID: r.AniListID, SeaDexURL: r.SeaDexURL, ServerURL: r.ArrURL, Order: cmp.Or(r.Order.Name, r.Order.Type),
 	}
 	if r.Verdict == audit.VerdictOlderRevision {
 		t.HaveVersion, t.BestVersion = r.CurrentRevision.String(), r.BestRevision.String()
 	}
-	if r.Verdict == "withheld" {
-		t.Reason = r.Withheld.String()
-	}
+	t.Verdict, t.Reason = verdictOf(r)
 	for i := range r.Releases {
 		x := &r.Releases[i]
 		t.Releases = append(t.Releases, listedRelease{
@@ -123,7 +175,7 @@ func (t *Title) sortKey() string {
 type titleQuery struct {
 	api.Page
 	// Only these verdicts.
-	Verdict []Verdict `query:"verdict,optional" max:"9"`
+	Verdict []Verdict `query:"verdict,optional" max:"7"`
 	// Only new lines with yes, only the others with no.
 	New []whether `query:"new,optional" max:"2"`
 	// Only hidden lines with yes, all with yes and no. By itself the list

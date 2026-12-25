@@ -8,7 +8,6 @@ import (
 
 	"github.com/cplieger/bolttable/v2"
 	"github.com/cplieger/go/api"
-	"github.com/cplieger/seadex-scout/internal/audit"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
@@ -116,5 +115,5 @@ func (w *world) notePicks(tx *bolttable.Tx, rows map[string]Title) error {
 
 // asks reports whether SeaDex recommends something for t that is not there.
 func (t *Title) asks() bool {
-	return t.Verdict != Verdict(audit.VerdictBest) && t.Verdict != Verdict(audit.VerdictNotOnSeaDex)
+	return t.Verdict != haveBest && t.Verdict != notOnSeaDex
 }

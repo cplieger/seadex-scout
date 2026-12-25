@@ -86,11 +86,11 @@ func TestAuditItemTotals(t *testing.T) {
 	}
 	for title, want := range map[string][]Verdict{
 		"AllBest":     {VerdictNoFile, VerdictBest, VerdictBest},
-		"HalfAlt":     {verdictAlt, VerdictBest},
+		"HalfAlt":     {VerdictAlt, VerdictBest},
 		"OnlyNoFile":  {VerdictNoFile},
 		"Uncovered":   {VerdictNotOnSeaDex},
-		"OfferedOnly": {verdictUnattributed, VerdictNotOnSeaDex},
-		"AltUnlisted": {VerdictUnlisted, verdictAlt},
+		"OfferedOnly": {VerdictUnattributed, VerdictNotOnSeaDex},
+		"AltUnlisted": {VerdictUnlisted, VerdictAlt},
 	} {
 		if got := verdicts[title]; !slices.Equal(got, want) {
 			t.Fatalf("%s verdicts = %v, want %v: the fixture no longer builds the case it names", title, got, want)

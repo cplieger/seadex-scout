@@ -28,8 +28,8 @@ type Verdict string
 const (
 	// VerdictBest means the on-disk release matches a SeaDex isBest release.
 	VerdictBest Verdict = "have_best"
-	// verdictAlt means the on-disk release matches a listed non-best (alt) release.
-	verdictAlt Verdict = "have_alt"
+	// VerdictAlt means the on-disk release matches a listed non-best (alt) release.
+	VerdictAlt Verdict = "have_alt"
 	// VerdictOlderRevision means the on-disk release is a SeaDex best group, but
 	// only at an older revision than SeaDex lists for it (v1 against v2, an
 	// original against a REPACK): the same group's newer release is listed.
@@ -38,29 +38,29 @@ const (
 	VerdictUnlisted Verdict = "have_unlisted"
 	// VerdictNoFile means the item (or the mapped season) has no file on disk.
 	VerdictNoFile Verdict = "no_file"
-	// VerdictUnverified means the item has files on disk but the comparison is
+	// verdictUnverified means the item has files on disk but the comparison is
 	// unverifiable: the release-group evidence on exactly one side is unknown
 	// (an untagged release, NOGRP), or the library walk could not read this
 	// item's file data at all, so neither alignment nor a divergence can
 	// honestly be claimed.
-	VerdictUnverified Verdict = "unverified"
-	// verdictUnattributed means the item has files on disk but the app does not
+	verdictUnverified Verdict = "unverified"
+	// VerdictUnattributed means the item has files on disk but the app does not
 	// compare this entry: it is an OFFERED unit, a film or special filed in
 	// Sonarr's season-0 bucket that the map does not place on episodes the item
 	// lists. The bucket's groups are reported for what it holds; the feed still
 	// serves the entry.
-	verdictUnattributed Verdict = "unattributed"
+	VerdictUnattributed Verdict = "unattributed"
 	// VerdictNotOnSeaDex means the item is in the library and recognized as anime
 	// (present in the mapping) but SeaDex lists no entry for it.
 	VerdictNotOnSeaDex Verdict = "not_on_seadex"
-	// verdictWithheld means the app does not compare this entry because it does
+	// VerdictWithheld means the app does not compare this entry because it does
 	// not trust where the entry sits in the item; the row's reason says why.
-	verdictWithheld Verdict = "withheld"
+	VerdictWithheld Verdict = "withheld"
 )
 
 // verdictOrder is the report's most-actionable-first ordering. not_on_seadex is
 // last: it is informational (no SeaDex recommendation exists to act on).
-var verdictOrder = []Verdict{VerdictUnlisted, verdictAlt, VerdictOlderRevision, VerdictUnverified, verdictUnattributed, verdictWithheld, VerdictNoFile, VerdictBest, VerdictNotOnSeaDex}
+var verdictOrder = []Verdict{VerdictUnlisted, VerdictAlt, VerdictOlderRevision, verdictUnverified, VerdictUnattributed, VerdictWithheld, VerdictNoFile, VerdictBest, VerdictNotOnSeaDex}
 
 // Qualifier annotates a row's verdict with the daemon's finding vocabulary for
 // the same (item, entry). It annotates; it never forks the verdict enum.
@@ -141,8 +141,6 @@ type Row struct {
 	BestRevision    release.Revision `json:"best_revision,omitzero"`
 	AniListID       int              `json:"al_id"`
 	Season          int              `json:"season,omitempty"`
-	// Withheld is set only on a withheld row: why it was not compared.
-	Withheld align.WithholdReason `json:"reason,omitempty"`
 	// Scope is the comparison scope resolved for the row: the shared decision's
 	// kind on a matched row (align.Decide), align.ItemKind on an uncovered one.
 	// align.ScopeWholeSeries, the zero value, encodes and renders as "series".
@@ -280,11 +278,11 @@ func (s itemStanding) with(v Verdict) itemStanding {
 	switch v {
 	case VerdictBest:
 		s.best = true
-	case verdictAlt:
+	case VerdictAlt:
 		s.alt = true
-	case VerdictOlderRevision, VerdictUnlisted, VerdictUnverified:
+	case VerdictOlderRevision, VerdictUnlisted, verdictUnverified:
 		s.belowAlt = true
-	case VerdictNoFile, verdictUnattributed, verdictWithheld, VerdictNotOnSeaDex:
+	case VerdictNoFile, VerdictUnattributed, VerdictWithheld, VerdictNotOnSeaDex:
 	}
 	return s
 }
@@ -397,7 +395,6 @@ func (a *Auditor) assess(m *match.Match) Row {
 	row.CurrentGroups, row.Approx = d.Groups, d.Approx
 	row.Verdict = verdictFor(&d, row.GroupsUnknown)
 	row.Qualifier = rowQualifier(&m.Entry, &d, announceable(releases))
-	row.Withheld = d.Withheld
 	switch d.Withheld {
 	case align.WithheldAniList:
 		row.SeriesAniListIDs = slices.Clone(m.Item.AniListIDs)
@@ -420,22 +417,22 @@ func (a *Auditor) assess(m *match.Match) Row {
 // stays unverified.
 func verdictFor(d *align.Decision, groupsUnknown bool) Verdict {
 	if d.Outcome == align.OutcomeWithheld {
-		return verdictWithheld
+		return VerdictWithheld
 	}
 	switch d.Standing {
 	case align.StandingNoFile:
 		return VerdictNoFile
 	case align.StandingUnverified:
 		if d.Kind == align.ScopeOffered && !groupsUnknown {
-			return verdictUnattributed
+			return VerdictUnattributed
 		}
-		return VerdictUnverified
+		return verdictUnverified
 	case align.StandingBest:
 		return VerdictBest
 	case align.StandingBestSuperseded:
 		return VerdictOlderRevision
 	case align.StandingAlt:
-		return verdictAlt
+		return VerdictAlt
 	case align.StandingUnlisted:
 		return VerdictUnlisted
 	default:

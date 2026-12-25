@@ -12,7 +12,6 @@ import (
 	"github.com/cplieger/go/api"
 	"github.com/cplieger/go/core/sealed"
 	"github.com/cplieger/go/parts/messages"
-	"github.com/cplieger/seadex-scout/internal/audit"
 )
 
 // What the app tells people by itself.
@@ -114,7 +113,7 @@ func (a *App) tellLines(tx *bolttable.Tx, kind string, lines []Title) error {
 // better reports whether every release SeaDex lists is better than what is
 // there. An alternative of its list is good enough.
 func (t *Title) better() bool {
-	return t.Verdict == Verdict(audit.VerdictUnlisted) || t.Verdict == Verdict(audit.VerdictOlderRevision)
+	return t.Verdict == haveUnlisted || t.Verdict == haveOlder
 }
 
 var errStarting = errors.New("the app is still starting")
