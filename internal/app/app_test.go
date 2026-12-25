@@ -1,0 +1,358 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/cplieger/bolttable/v2"
+	"github.com/cplieger/bolttable/v2/settings"
+	"github.com/cplieger/go/api"
+	"github.com/cplieger/go/process/job"
+	"github.com/cplieger/seadex-scout/internal/anilist"
+	"github.com/cplieger/seadex-scout/internal/mapping"
+	"github.com/cplieger/seadex-scout/internal/seadex"
+)
+
+var sonarrKey = strings.Repeat("0123456789abcdef", 2) // invented
+
+// sonarr4 is a Sonarr with as many series as asked for, each one season of
+// two episodes by the group GroupA.
+type sonarr4 struct {
+	mu     sync.Mutex
+	series int
+	broken bool
+}
+
+func (s *sonarr4) set(series int, broken bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.series, s.broken = series, broken
+}
+
+func (s *sonarr4) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	n, broken := s.series, s.broken
+	s.mu.Unlock()
+	if r.Header.Get("X-Api-Key") != sonarrKey {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	if broken {
+		w.WriteHeader(http.StatusBadGateway)
+		return
+	}
+	var id int
+	_, _ = fmt.Sscan(r.URL.Query().Get("seriesId"), &id)
+	type obj = map[string]any
+	var answer any
+	switch path := r.URL.Path; {
+	case strings.TrimSuffix(path, "/") == "/api":
+		answer = obj{"current": "v3", "deprecated": []string{}}
+	case strings.HasSuffix(path, "/system/status"):
+		answer = obj{"appName": "Sonarr", "version": "4.0.15.2941"}
+	case strings.HasSuffix(path, "/series"):
+		list := []obj{}
+		for i := 1; i <= n; i++ {
+			list = append(list, obj{
+				"id": i, "title": fmt.Sprintf("Show %02d", i), "tvdbId": 1000 + i, "seriesType": "anime", "titleSlug": "show",
+				"seasons": []obj{{"seasonNumber": 1, "statistics": obj{"episodeFileCount": 2, "episodeCount": 2, "totalEpisodeCount": 2}}}, "statistics": obj{"episodeFileCount": 2},
+			})
+		}
+		answer = list
+	case strings.HasSuffix(path, "/episode"):
+		answer = []obj{
+			{"id": 1, "seriesId": id, "seasonNumber": 1, "episodeNumber": 1, "hasFile": true, "episodeFileId": 1},
+			{"id": 2, "seriesId": id, "seasonNumber": 1, "episodeNumber": 2, "hasFile": true, "episodeFileId": 2},
+		}
+	case strings.HasSuffix(path, "/episodefile"):
+		answer = []obj{
+			{"id": 1, "seriesId": id, "seasonNumber": 1, "releaseGroup": "GroupA", "size": 10, "relativePath": "S01E01.mkv"},
+			{"id": 2, "seriesId": id, "seasonNumber": 1, "releaseGroup": "GroupA", "size": 10, "relativePath": "S01E02.mkv"},
+		}
+	default:
+		answer = []obj{}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Application-Version", "4.0.15.2941")
+	_ = json.NewEncoder(w).Encode(answer)
+}
+
+type noAniList struct{}
+
+func (noAniList) Fetch(context.Context, int) (anilist.Media, error) {
+	return anilist.Media{}, errors.New("not asked in tests")
+}
+
+func (noAniList) FetchMany(context.Context, []int) (anilist.BatchResult, error) {
+	return anilist.BatchResult{}, errors.New("not asked in tests")
+}
+
+// house is an app beside a Sonarr, with SeaDex and the ID map in the test's
+// hands.
+type house struct {
+	*App
+	sonarr *sonarr4
+	seadex error // what SeaDex answers instead of its list
+}
+
+func newHouse(t *testing.T) *house {
+	t.Helper()
+	h := &house{sonarr: &sonarr4{series: 4}}
+	server := httptest.NewServer(h.sonarr)
+	t.Cleanup(server.Close)
+	a, err := Open(t.Context(), Config{Data: t.TempDir(), Version: "test", Log: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+	h.App = a
+	var records []mapping.Record
+	var list []seadex.Entry
+	for i := 1; i <= 4; i++ {
+		records = append(records, mapping.Record{AniListID: i, TvdbID: 1000 + i, SeasonKind: mapping.SeasonPresent, SeasonTvdb: 1})
+		group := "GroupA"
+		if i%2 == 0 {
+			group = "GroupB"
+		}
+		list = append(list, seadex.Entry{AniListID: i, Torrents: []seadex.Torrent{{
+			ReleaseGroup: group, Tracker: "Nyaa", URL: fmt.Sprintf("https://nyaa.si/view/%d", i), InfoHash: strings.Repeat(fmt.Sprint(i), 40), IsBest: true,
+			Files: []seadex.File{{Name: fmt.Sprintf("Show %02d - S01E01 [BD 1080p].mkv", i), Length: 10}, {Name: fmt.Sprintf("Show %02d - S01E02 [BD 1080p].mkv", i), Length: 10}},
+		}}})
+	}
+	a.outside = &sources{
+		log: a.log, anilist: noAniList{},
+		seadex: func(context.Context) ([]seadex.Entry, error) { return list, h.seadex },
+		idMap: func(context.Context, *mapping.Cache) (mapping.Cache, *mapping.Index, error) {
+			return mapping.Cache{FetchedAt: time.Now(), Records: records}, mapping.NewIndex(mapping.Source{Records: records}), nil
+		},
+	}
+	conf := Connections{
+		Servers:  []LibraryServer{{Kind: Sonarr, URL: server.URL, Key: settings.NewSecret(sonarrKey), OnlyTags: []string{}, SkipTags: []string{}}},
+		Prowlarr: ProwlarrAccess{NyaaURL: "http://127.0.0.1:1/api"},
+	}
+	if _, err := connections.Save(t.Context(), a.db, settings.Save{By: "test"}, conf); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(a.feed.loadSecrets(t.Context(), a.db), a.follow(t.Context())); err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+func (h *house) check(t *testing.T, want string) {
+	t.Helper()
+	err := h.fullCheck(t.Context(), new(job.Run))
+	if got := job.CodeOf(err); err != nil && got != want || err == nil && want != "" {
+		t.Fatalf("full check: %v, want %q", err, want)
+	}
+}
+
+func (h *house) list(t *testing.T, limit int, next string, only ...Verdict) api.List[Title] {
+	t.Helper()
+	in := titleQuery{Limit: limit, Position: next, Verdict: only}
+	l, err := h.listTitles(t.Context(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l
+}
+
+func TestAFullCheckFillsTheList(t *testing.T) {
+	h := newHouse(t)
+	h.check(t, "")
+	l := h.list(t, 50, "")
+	var got []string
+	for _, x := range l.Items {
+		got = append(got, x.Name+" "+string(x.Verdict))
+	}
+	if want := []string{"Show 02 have_unlisted", "Show 04 have_unlisted", "Show 01 have_best", "Show 03 have_best"}; !slices.Equal(got, want) {
+		t.Errorf("list = %q, want %q", got, want)
+	}
+	if l.AsOf == nil || l.Missing != nil || l.Counts["verdict"]["have_best"] != 2 || *l.Total != 4 {
+		t.Errorf("as_of %v, missing %v, counts %v, total %d", l.AsOf, l.Missing, l.Counts, *l.Total)
+	}
+	var pages []string
+	for next := ""; ; {
+		p := h.list(t, 1, next)
+		pages = append(pages, p.Items[0].Name)
+		if p.Next == nil {
+			break
+		}
+		next = *p.Next
+	}
+	if len(pages) != 4 || !slices.IsSorted(pages[:2]) || !slices.IsSorted(pages[2:]) {
+		t.Errorf("one by one: %q", pages)
+	}
+	if best := h.list(t, 50, "", "have_best"); len(best.Items) != 2 || *best.Total != 2 || best.Counts["verdict"]["have_unlisted"] != 2 {
+		t.Errorf("only the best: %d of %d, counts %v", len(best.Items), *best.Total, best.Counts)
+	}
+}
+
+// TestASourceThatIsAwayKeepsWhatItHad: nothing known is never nothing there.
+func TestASourceThatIsAwayKeepsWhatItHad(t *testing.T) {
+	h := newHouse(t)
+	id := func() string {
+		conf, err := connections.Read(t.Context(), h.db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return conf.Value.Servers[0].ID
+	}()
+	h.sonarr.set(4, true)
+	h.check(t, failLibrary)
+	if l := h.list(t, 50, ""); l.AsOf != nil {
+		t.Errorf("before the first check as_of = %v", l.AsOf)
+	}
+	h.sonarr.set(4, false)
+	h.seadex = errors.New("away")
+	h.check(t, failSeaDex)
+	h.seadex = nil
+	h.check(t, "")
+	first := h.list(t, 50, "")
+
+	for name, tc := range map[string]struct {
+		series  int
+		broken  bool
+		seadex  error
+		missing string
+	}{
+		"Sonarr is away":          {4, true, nil, id},
+		"Sonarr lists nothing":    {0, false, nil, id},
+		"SeaDex stops in between": {4, false, errors.New("away"), sourceSeaDex},
+	} {
+		h.sonarr.set(tc.series, tc.broken)
+		h.seadex = tc.seadex
+		h.check(t, missPart)
+		l := h.list(t, 50, "")
+		if len(l.Items) != 4 || !slices.Equal(l.Missing, []string{tc.missing}) || l.AsOf == nil {
+			t.Errorf("%s: %d titles, missing %v, as_of %v; want the four from before and %s missing", name, len(l.Items), l.Missing, l.AsOf, tc.missing)
+		}
+		h.sonarr.set(4, false)
+		h.seadex = nil
+		h.check(t, "")
+	}
+	if l := h.list(t, 50, ""); l.Missing != nil || !l.AsOf.After(*first.AsOf) {
+		t.Errorf("after all is back: missing %v, as_of %v", l.Missing, l.AsOf)
+	}
+	// A library that stays small is believed in the end.
+	h.sonarr.set(1, false)
+	for range 5 {
+		h.check(t, missPart)
+	}
+	h.check(t, "")
+	if l := h.list(t, 50, ""); len(l.Items) != 1 {
+		t.Errorf("a library that stays small: %d titles, want 1", len(l.Items))
+	}
+}
+
+func TestConnectionsAreTriedBeforeTheyAreSaved(t *testing.T) {
+	h := newHouse(t)
+	stored, err := connections.Read(t.Context(), h.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	try := func(change func(*Connections)) string {
+		c := stored.Value
+		c.Servers = slices.Clone(c.Servers)
+		change(&c)
+		_, err := connections.Try(t.Context(), h.db, settings.Save{}, c)
+		faults, _ := errors.AsType[settings.Faults](err)
+		out := ""
+		for _, f := range faults {
+			out += f.Path + " " + f.Code + ";"
+		}
+		return out
+	}
+	for name, tc := range map[string]struct {
+		change func(*Connections)
+		want   string
+	}{
+		"as it is":    {func(*Connections) {}, ""},
+		"a wrong key": {func(c *Connections) { c.Servers[0].Key = settings.NewSecret("no") }, "servers[0].key key_refused;"},
+		"nothing answers": {func(c *Connections) {
+			c.Servers[0].URL, c.Servers[0].Key = "http://127.0.0.1:1", settings.NewSecret(sonarrKey)
+		}, "servers[0].url no_answer;"},
+		"two of a kind": {func(c *Connections) {
+			c.Servers = append(c.Servers, LibraryServer{Kind: Sonarr, URL: "http://127.0.0.1:1", OnlyTags: []string{}, SkipTags: []string{}})
+		}, "servers[1].kind repeated;"},
+	} {
+		if got := try(tc.change); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+// TestEachFeedHasASecretOfItsOwn: a feed opens with its own secret alone, a
+// wrong one never locks the right one out, and a new one ends the old.
+func TestEachFeedHasASecretOfItsOwn(t *testing.T) {
+	h := newHouse(t)
+	h.check(t, "")
+	ask := func(feed FeedName, secret string) string {
+		w := httptest.NewRecorder()
+		h.feed.handler(feed).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/"+string(feed)+"/api?t=caps&apikey="+url.QueryEscape(secret), http.NoBody))
+		switch body := w.Body.String(); {
+		case strings.Contains(body, "<caps>"):
+			return "caps"
+		case strings.Contains(body, "Wrong API key"):
+			return "wrong"
+		case strings.Contains(body, "is off"):
+			return "off"
+		default:
+			return body
+		}
+	}
+	nyaa, ab := h.feed.secrets[FeedNyaa], h.feed.secrets[FeedAnimeBytes]
+	if nyaa == ab || len(nyaa) < 26 {
+		t.Fatalf("secrets of %d and %d signs, equal %v", len(nyaa), len(ab), nyaa == ab)
+	}
+	for range 100 {
+		if got := ask(FeedNyaa, "guess"); got != "wrong" {
+			t.Fatalf("a guess: %q", got)
+		}
+	}
+	if a, b, c, d := ask(FeedNyaa, nyaa), ask(FeedNyaa, ab), ask(FeedAnimeBytes, ab), ask(FeedNyaa, ""); a != "caps" || b != "wrong" || c != "off" || d != "wrong" {
+		t.Errorf("own %q, the other's %q, a feed that is off %q, none %q", a, b, c, d)
+	}
+	k := newFeedKey()
+	if err := h.db.Update(t.Context(), func(tx *bolttable.Tx) error { return feedKeys.Put(tx, string(FeedNyaa), &k) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.feed.loadSecrets(t.Context(), h.db); err != nil {
+		t.Fatal(err)
+	}
+	if a, b := ask(FeedNyaa, nyaa), ask(FeedNyaa, k.Secret); a != "wrong" || b != "caps" {
+		t.Errorf("after a new secret: the old one %q, the new one %q", a, b)
+	}
+}
+
+// TestTheDataOutlivesARestart: what was set up and found is there again.
+func TestTheDataOutlivesARestart(t *testing.T) {
+	h := newHouse(t)
+	h.check(t, "")
+	secret := h.feed.secrets[FeedNyaa]
+	if err := h.Close(); err != nil {
+		t.Fatal(err)
+	}
+	b, err := Open(t.Context(), h.conf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.App = b
+	if err := errors.Join(b.feed.loadSecrets(t.Context(), b.db), b.follow(t.Context())); err != nil {
+		t.Fatal(err)
+	}
+	if l := h.list(t, 50, ""); len(l.Items) != 4 || b.feed.secrets[FeedNyaa] != secret {
+		t.Errorf("%d titles, the same secret %v", len(l.Items), b.feed.secrets[FeedNyaa] == secret)
+	}
+}

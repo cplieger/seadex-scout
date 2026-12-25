@@ -60,7 +60,7 @@ var verdictLabel = map[Verdict]string{
 
 // matchedAnime counts the distinct AniList entries behind the matched rows. It
 // is not the matched row count: an entry kept in both arrs has a row per arr.
-func matchedAnime(rows []reportRow) int {
+func matchedAnime(rows []Row) int {
 	seen := make(map[int]struct{}, len(rows))
 	for i := range rows {
 		if rows[i].Verdict != VerdictNotOnSeaDex {
@@ -192,7 +192,7 @@ func writeIncompleteCaveat(b *strings.Builder, n int) {
 // writeIncompleteSection renders the incomplete-mapping section: one row per
 // SeaDex entry whose library mapping could not be resolved this run, listed by
 // AniList id with its SeaDex link. Omitted on a fully resolved run.
-func writeIncompleteSection(b *strings.Builder, incomplete []incompleteEntry) {
+func writeIncompleteSection(b *strings.Builder, incomplete []IncompleteEntry) {
 	if len(incomplete) == 0 {
 		return
 	}
@@ -206,7 +206,7 @@ func writeIncompleteSection(b *strings.Builder, incomplete []incompleteEntry) {
 }
 
 // writeRow writes one Markdown table row for a report row.
-func writeRow(b *strings.Builder, row *reportRow) {
+func writeRow(b *strings.Builder, row *Row) {
 	fmt.Fprintf(b, "| %s | %s | %s | %s | %s | %s |\n",
 		escapeCell(row.Title),
 		scopeCell(row),
@@ -217,9 +217,9 @@ func writeRow(b *strings.Builder, row *reportRow) {
 }
 
 // groupsCell renders the on-disk groups column. A row whose group evidence was
-// never established (reportRow.GroupsUnknown) renders unknownCell rather than the
+// never established (Row.GroupsUnknown) renders unknownCell rather than the
 // empty marker: emptyCell is the positive claim "nothing identifiable is here".
-func groupsCell(row *reportRow) string {
+func groupsCell(row *Row) string {
 	if row.GroupsUnknown {
 		return unknownCell
 	}
@@ -228,10 +228,10 @@ func groupsCell(row *reportRow) string {
 
 // bestCell renders the SeaDex best column: the displayed best groups, plus the
 // count of BEST releases the operator's AnimeBytes toggle withheld
-// (reportRow.HiddenAnimeBytesBest, not the all-releases reportRow.HiddenAnimeBytes), so a
+// (Row.HiddenAnimeBytesBest, not the all-releases Row.HiddenAnimeBytes), so a
 // row whose only bests are AnimeBytes releases is distinguishable from an entry
 // SeaDex lists no best for. The count leaks no group, tracker, or link.
-func bestCell(row *reportRow) string {
+func bestCell(row *Row) string {
 	shown := displayBestGroups(row.Releases)
 	for i := range shown {
 		shown[i] = escapeBestGroup(shown[i])
@@ -250,7 +250,7 @@ func bestCell(row *reportRow) string {
 // order), `;`-separated, with emptyCell for a group carrying no note. A
 // withheld row's Notes cell is instead why it was not compared, and an
 // unplaced one's why nobody can tell.
-func notesCell(row *reportRow) string {
+func notesCell(row *Row) string {
 	if row.Verdict == verdictWithheld {
 		return escapeCell(withheldNote(row))
 	}
@@ -259,7 +259,7 @@ func notesCell(row *reportRow) string {
 	}
 	var entries []string
 	annotatedAny := false
-	selectBestGroups(row.Releases, func(rel *rowRelease, isAnnotated bool) bool {
+	selectBestGroups(row.Releases, func(rel *Release, isAnnotated bool) bool {
 		if !isAnnotated {
 			entries = append(entries, emptyCell)
 			return true
@@ -277,7 +277,7 @@ func notesCell(row *reportRow) string {
 
 // unplacedNote explains why a row of a series in another episode order says
 // only "maybe".
-func unplacedNote(row *reportRow) string {
+func unplacedNote(row *Row) string {
 	why := "the map does not say which of its episodes this entry is"
 	switch row.Unplaced {
 	case align.OrderNoSonarrID.String():
@@ -289,7 +289,7 @@ func unplacedNote(row *reportRow) string {
 }
 
 // withheldNote explains a withheld row in the operator's terms.
-func withheldNote(row *reportRow) string {
+func withheldNote(row *Row) string {
 	switch row.Withheld {
 	case align.WithheldAniList:
 		ids := make([]string, len(row.SeriesAniListIDs))
@@ -308,7 +308,7 @@ func withheldNote(row *reportRow) string {
 // have_older_revision row, "approx" for a coarse multi-group bucket, the
 // qualifier when one applies - e.g. "S2 (approx, mixed)" - and a withheld
 // row's reason ("S2 (order)").
-func scopeCell(row *reportRow) string {
+func scopeCell(row *Row) string {
 	var notes []string
 	if row.CurrentRevision.Known() && row.BestRevision.Known() {
 		notes = append(notes, "revision "+row.CurrentRevision.String()+", SeaDex "+row.BestRevision.String())
@@ -334,10 +334,10 @@ func scopeCell(row *reportRow) string {
 // scopeLabel renders the comparison scope recorded on the row at build time:
 // "movie", "offered", the TVDB season ("S2"), the placed episodes
 // ("S00E09-E10", "S01E01"), or "series" for a whole-series comparison. A pure reader of
-// reportRow.Scope, so the label cannot drift from the comparison actually performed;
+// Row.Scope, so the label cannot drift from the comparison actually performed;
 // the JSON renderer publishes the same value through
 // align.ScopeKind.MarshalJSON, keeping kind and numbers separable.
-func scopeLabel(row *reportRow) string {
+func scopeLabel(row *Row) string {
 	switch {
 	case row.Scope == align.ScopeSeason:
 		return "S" + strconv.Itoa(row.Season)
@@ -356,7 +356,7 @@ type releaseLinkKey struct {
 
 // links builds the compact links cell: the arr deep-link, the SeaDex entry, and
 // each distinct best-release indexer link.
-func links(row *reportRow) string {
+func links(row *Row) string {
 	var parts []string
 	if row.ArrURL != "" {
 		parts = append(parts, mdLink(row.Arr, row.ArrURL))
@@ -391,7 +391,7 @@ func links(row *reportRow) string {
 // early when fn returns false. It is the ONE home for the selection rule both
 // best-group renderings share, and it never builds a slice, so a bounded
 // consumer still caps before any untrusted aggregate is materialized.
-func selectBestGroups(releases []rowRelease, fn func(rel *rowRelease, isAnnotated bool) bool) {
+func selectBestGroups(releases []Release, fn func(rel *Release, isAnnotated bool) bool) {
 	seen := make(map[string]struct{}, len(releases))
 	for _, annotatedPass := range []bool{false, true} {
 		for i := range releases {
@@ -416,9 +416,9 @@ func selectBestGroups(releases []rowRelease, fn func(rel *rowRelease, isAnnotate
 // SeaDex data and nothing else; this app's annotations are notesCell's column.
 // Clean bests are collected first and win the dedupe, which is also what makes
 // the positional Notes association stable.
-func displayBestGroups(releases []rowRelease) []string {
+func displayBestGroups(releases []Release) []string {
 	var out []string
-	selectBestGroups(releases, func(rel *rowRelease, _ bool) bool {
+	selectBestGroups(releases, func(rel *Release, _ bool) bool {
 		out = append(out, rel.Group)
 		return true
 	})
@@ -428,8 +428,8 @@ func displayBestGroups(releases []rowRelease) []string {
 // releaseNotes returns a release's display annotations: its canonical
 // curation-warning tags, plus "unobtainable", "url error" and "unknown tracker"
 // for the corresponding refusals. The returned slice is always a fresh
-// allocation, so callers can append without aliasing rowRelease.Warnings.
-func releaseNotes(rel *rowRelease) []string {
+// allocation, so callers can append without aliasing Release.Warnings.
+func releaseNotes(rel *Release) []string {
 	notes := append([]string(nil), rel.Warnings...)
 	if rel.URLError {
 		// Listed BEFORE "unobtainable": the record itself is wrong upstream, which is
@@ -459,13 +459,13 @@ func releaseNotes(rel *rowRelease) []string {
 // list, which is what stops a new annotation class from rendering a note while
 // still being offered as a grab link. DISPLAY only: verdict eligibility is
 // audit.go's listedSets.
-func annotated(rel *rowRelease) bool {
+func annotated(rel *Release) bool {
 	return len(releaseNotes(rel)) > 0
 }
 
 // rowsWithVerdict returns the rows carrying verdict v, preserving order.
-func rowsWithVerdict(rows []reportRow, v Verdict) []reportRow {
-	var out []reportRow
+func rowsWithVerdict(rows []Row, v Verdict) []Row {
+	var out []Row
 	for i := range rows {
 		if rows[i].Verdict == v {
 			out = append(out, rows[i])
@@ -532,7 +532,7 @@ func (r *Report) summaryAttrs() []any {
 
 // Every untrusted string passes through capDisplayText; the three aggregate
 // attributes stream through logattr.Joiner instead of being materialized.
-func rowAttrs(row *reportRow) []any {
+func rowAttrs(row *Row) []any {
 	bestGroups, bestNotes := joinBestAttrs(row.Releases)
 	return []any{
 		"title", capDisplayText(row.Title),
@@ -875,11 +875,11 @@ func joinGroupsAttr(groups []string) string {
 // re-binding a note to a group the line did not carry. groups carries ONLY
 // upstream group text, and notes is the empty string when no annotated best
 // exists, so a Loki query can test it for emptiness.
-func joinBestAttrs(releases []rowRelease) (groups, notes string) {
+func joinBestAttrs(releases []Release) (groups, notes string) {
 	gj, nj := logattr.NewJoiner(), logattr.NewJoiner()
 	first := true
 	annotatedAny := false
-	selectBestGroups(releases, func(rel *rowRelease, isAnnotated bool) bool {
+	selectBestGroups(releases, func(rel *Release, isAnnotated bool) bool {
 		// Both SEPARATORS are charged together, so one budget refusing a separator
 		// stops both attributes at the same element count. The VALUES are not: a
 		// budget exhausted inside a group leaves seadex_best with a partial trailing
@@ -952,12 +952,12 @@ func sanitizeOutput(r *Report) *Report {
 }
 
 // sanitizedRows returns a sanitized clone of the report rows. Nil rows become
-// []reportRow{} to preserve the empty-array JSON shape ("rows": []), since
+// []Row{} to preserve the empty-array JSON shape ("rows": []), since
 // slices.Clone(nil) is nil and would render null.
-func sanitizedRows(rows []reportRow) []reportRow {
+func sanitizedRows(rows []Row) []Row {
 	out := slices.Clone(rows)
 	if out == nil {
-		out = []reportRow{}
+		out = []Row{}
 	}
 	for i := range out {
 		row := &out[i]
@@ -989,7 +989,7 @@ func sanitizedStrings(ss []string) []string {
 
 // sanitizedReleases returns a sanitized clone of a row's releases (Tracker,
 // Group, and URL are upstream data); a nil or empty slice is returned as-is.
-func sanitizedReleases(rels []rowRelease) []rowRelease {
+func sanitizedReleases(rels []Release) []Release {
 	if len(rels) == 0 {
 		return rels
 	}
@@ -1004,7 +1004,7 @@ func sanitizedReleases(rels []rowRelease) []rowRelease {
 
 // sanitizedIncomplete returns a sanitized clone of the incomplete-mapping
 // entries (the SeaDex link); a nil or empty slice is returned as-is.
-func sanitizedIncomplete(inc []incompleteEntry) []incompleteEntry {
+func sanitizedIncomplete(inc []IncompleteEntry) []IncompleteEntry {
 	if len(inc) == 0 {
 		return inc
 	}

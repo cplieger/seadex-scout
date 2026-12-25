@@ -124,7 +124,7 @@ func TestLogLibraryEmitsTheContract(t *testing.T) {
 		GeneratedAt: time.Unix(0, 0).UTC(),
 		Totals:      map[string]int{string(VerdictBest): 4, string(VerdictNoFile): 1, string(VerdictUnverified): 1, string(verdictAlt): 1, string(verdictWithheld): 2},
 		Items:       itemCounts{Anime: 9, WithEntry: 7, AllBest: 3, AllBestOrAlt: 5},
-		Rows: []reportRow{
+		Rows: []Row{
 			{Title: "Gone", AniListID: 1, Arr: library.ArrSonarr, Verdict: VerdictNoFile, SeaDexURL: "https://seadex.moe/1/"},
 			{Title: "Unknown", AniListID: 2, Arr: library.ArrRadarr, Verdict: VerdictUnverified, SeaDexURL: "https://seadex.moe/2/"},
 			{Title: "Alt", AniListID: 3, Arr: library.ArrSonarr, Verdict: verdictAlt},

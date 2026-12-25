@@ -103,7 +103,7 @@ func TestAuditNotOnSeaDex(t *testing.T) {
 // TestAuditRowGroupsDoNotAliasTheSnapshot pins the clone both row-building
 // sites document: for a single-unit scope align.Decide returns the library
 // snapshot's OWN slice, and uncoveredRows reads the item's Groups directly, so
-// an aliased reportRow.CurrentGroups would hand the report a window into state a
+// an aliased Row.CurrentGroups would hand the report a window into state a
 // concurrent daemon cycle owns - a data race whose torn or rewritten group
 // column no assertion in this suite would notice. Mutating the row's groups
 // must leave the snapshot untouched on BOTH arms (a matched season-scoped row
@@ -227,7 +227,7 @@ func TestAuditUntaggedGroupEvidence(t *testing.T) {
 
 			rep := a.Audit(matches, snap, idx, nil)
 
-			var row *reportRow
+			var row *Row
 			for i := range rep.Rows {
 				if rep.Rows[i].AniListID == 9 {
 					row = &rep.Rows[i]
@@ -329,7 +329,7 @@ func TestAuditMislabeledAnimeBytesURLHiddenWhenOff(t *testing.T) {
 			t.Run(tc.sneakyURL+" "+tt.name, func(t *testing.T) {
 				a := New(Config{AnimeBytes: tt.animeBytes})
 				rep := a.Audit(matches, snap, mapping.NewIndex(mapping.Source{}), nil)
-				var row *reportRow
+				var row *Row
 				for i := range rep.Rows {
 					if rep.Rows[i].AniListID == 11 {
 						row = &rep.Rows[i]
@@ -338,7 +338,7 @@ func TestAuditMislabeledAnimeBytesURLHiddenWhenOff(t *testing.T) {
 				if row == nil {
 					t.Fatal("expected a row for the matched entry")
 				}
-				var sneaky *rowRelease
+				var sneaky *Release
 				for i := range row.Releases {
 					if row.Releases[i].Group == "Sneaky" {
 						sneaky = &row.Releases[i]
@@ -395,7 +395,7 @@ func TestAuditMalformedPublicURLListedUnobtainable(t *testing.T) {
 
 	a := New(Config{})
 	rep := a.Audit(matches, snap, mapping.NewIndex(mapping.Source{}), nil)
-	var row *reportRow
+	var row *Row
 	for i := range rep.Rows {
 		if rep.Rows[i].AniListID == 12 {
 			row = &rep.Rows[i]
@@ -404,7 +404,7 @@ func TestAuditMalformedPublicURLListedUnobtainable(t *testing.T) {
 	if row == nil {
 		t.Fatal("expected a row for the matched entry")
 	}
-	var mangled *rowRelease
+	var mangled *Release
 	for i := range row.Releases {
 		switch row.Releases[i].Group {
 		case "Mangled":
@@ -432,7 +432,7 @@ func TestAuditMalformedPublicURLListedUnobtainable(t *testing.T) {
 // no other test exercises sortRows' comparator: inverting either the rank or
 // the title comparison must fail here.
 func TestSortRowsOrdersByVerdictTitleSeasonAniListID(t *testing.T) {
-	rows := []reportRow{
+	rows := []Row{
 		{Title: "zeta", Verdict: VerdictBest},
 		{Title: "Beta", Verdict: VerdictUnlisted},
 		{Title: "gamma", Verdict: VerdictNotOnSeaDex},
@@ -481,7 +481,7 @@ func TestSortRowsOrdersByVerdictTitleSeasonAniListID(t *testing.T) {
 }
 
 // TestAuditIncompleteMappings pins the incomplete-mapping section's data
-// shape: the transiently-unresolved AniList ids render as incompleteEntry
+// shape: the transiently-unresolved AniList ids render as IncompleteEntry
 // rows sorted by id, each carrying its SeaDex link, and a fully
 // resolved run (nil or empty set) carries none - so the section (and the
 // JSON key, via omitempty) only ever appears when something actually failed.
@@ -490,7 +490,7 @@ func TestAuditIncompleteMappings(t *testing.T) {
 
 	rep := a.Audit(nil, nil, nil, map[int]struct{}{99: {}, 7: {}})
 
-	want := []incompleteEntry{
+	want := []IncompleteEntry{
 		{SeaDexURL: "https://seadex.moe/7/", AniListID: 7},
 		{SeaDexURL: "https://seadex.moe/99/", AniListID: 99},
 	}
@@ -666,8 +666,8 @@ func TestAuditExcludedTagBestNotCounted(t *testing.T) {
 // entry's torrents against a fixed on-disk item (Sonarr series, TVDB 100,
 // season 1, group pmr). Shared by the default-behaviour and configured-exclusion
 // tests so both read the same fixture.
-func auditRowFixture(a *Auditor) func(*testing.T, []seadex.Torrent) reportRow {
-	return func(t *testing.T, torrents []seadex.Torrent) reportRow {
+func auditRowFixture(a *Auditor) func(*testing.T, []seadex.Torrent) Row {
+	return func(t *testing.T, torrents []seadex.Torrent) Row {
 		t.Helper()
 		item := &library.Item{
 			Arr: library.ArrSonarr, ArrID: 1, Title: "Warned", TvdbID: 100,
@@ -695,7 +695,7 @@ func auditRowFixture(a *Auditor) func(*testing.T, []seadex.Torrent) reportRow {
 // still classifies as usual and carries no marker.
 func TestAuditUnobtainableBestAnnotatedAndCounted(t *testing.T) {
 	a := New(Config{})
-	rowFor := func(t *testing.T, torrents []seadex.Torrent) reportRow {
+	rowFor := func(t *testing.T, torrents []seadex.Torrent) Row {
 		t.Helper()
 		item := &library.Item{
 			Arr: library.ArrSonarr, ArrID: 1, Title: "Unobtainable", TvdbID: 100,
@@ -1272,7 +1272,7 @@ func TestAuditGroupsUnknownMarksPlaceholders(t *testing.T) {
 
 	rep := a.Audit(matches, snap, idx, nil)
 
-	byTitle := map[string]*reportRow{}
+	byTitle := map[string]*Row{}
 	for i := range rep.Rows {
 		byTitle[rep.Rows[i].Title] = &rep.Rows[i]
 	}
@@ -1394,7 +1394,7 @@ func TestAuditSaysMaybeForAnEntryAnotherOrderDoesNotPlace(t *testing.T) {
 		EpisodeTVDB: map[int]map[int]int{3: {1: 501}},
 		Listed:      map[int]map[int]library.ListedEpisode{3: {1: {Group: "best", HasFile: true}}},
 	}
-	audit := func(placed ...mapping.Placement) reportRow {
+	audit := func(placed ...mapping.Placement) Row {
 		m := match.Match{
 			Item: item, Arr: library.ArrSonarr, Source: match.SourceID, Entry: entry, Placements: placed,
 			Record: mapping.Record{TvdbID: 102261, SeasonTvdb: 2, SeasonKind: mapping.SeasonPresent},
@@ -1472,7 +1472,7 @@ func TestAuditWithholdsAnAniListExcludedEntry(t *testing.T) {
 // whatever its tracker, while the AnimeBytes switch still hides an AnimeBytes
 // release from the row's list.
 func TestAuditVerdictReadsEveryTracker(t *testing.T) {
-	row := func(t *testing.T, held string, torrents ...seadex.Torrent) reportRow {
+	row := func(t *testing.T, held string, torrents ...seadex.Torrent) Row {
 		t.Helper()
 		item := &library.Item{
 			Arr: library.ArrSonarr, ArrID: 1, Title: "Frieren", TvdbID: 100,

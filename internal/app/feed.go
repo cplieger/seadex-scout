@@ -1,0 +1,206 @@
+package app
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"log/slog"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/cplieger/bolttable/v2"
+	"github.com/cplieger/go/api"
+	"github.com/cplieger/go/api/serve"
+	"github.com/cplieger/seadex-scout/internal/indexer"
+	"github.com/cplieger/seadex-scout/internal/seadex"
+)
+
+// FeedName names one of the two feeds.
+type FeedName string
+
+// The feeds, as their addresses begin.
+const (
+	FeedNyaa       FeedName = "nyaa"
+	FeedAnimeBytes FeedName = "ab"
+)
+
+// Values lists the feeds.
+func (FeedName) Values() []string { return []string{string(FeedNyaa), string(FeedAnimeBytes)} }
+
+// feedKey is the secret of one feed. It opens that feed and nothing else.
+type feedKey struct {
+	Secret string    `json:"secret"`
+	Made   time.Time `json:"made"`
+}
+
+// feedDoor is the feed as it runs: built anew when the connections change,
+// with the secrets as they were saved last.
+type feedDoor struct {
+	log  *slog.Logger
+	path string
+
+	mu      sync.RWMutex
+	secrets map[FeedName]string
+	on      map[FeedName]bool
+	inner   http.Handler
+	key     string // between this door and the feed behind it
+	writer  *indexer.FeedWriter
+	stop    context.CancelFunc
+}
+
+// open builds the feed for conf in place of the one before.
+func (f *feedDoor) open(ctx context.Context, conf *Connections, tags *LibraryFilters) {
+	ctx, stop := context.WithCancel(ctx)
+	upstream := indexer.UpstreamConfig{
+		NyaaTorznabURL: conf.Prowlarr.NyaaURL, ProwlarrAPIKey: conf.Prowlarr.Key.Text(), ABPasskey: conf.AnimeBytes.Passkey.Text(),
+	}
+	if conf.AnimeBytes.Account {
+		upstream.ABTorznabURL = conf.Prowlarr.AnimeBytesURL
+	}
+	key, client := rand.Text(), prowlarrClient()
+	server := indexer.New(&indexer.Config{APIKey: key, SnapshotPath: f.path, UpstreamConfig: upstream}, f.log, client)
+	writer := indexer.NewFeedWriter(&indexer.FeedWriterConfig{Path: f.path, Server: server, TagFilter: tags.tags(), UpstreamConfig: upstream}, f.log, client)
+	inner := server.Serve(ctx)
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.stop != nil {
+		f.stop()
+	}
+	f.on = map[FeedName]bool{FeedNyaa: upstream.NyaaTorznabURL != "", FeedAnimeBytes: upstream.ABTorznabURL != ""}
+	f.inner, f.key, f.writer, f.stop = inner, key, writer, stop
+}
+
+// rebuild writes the feed anew from a whole reading of SeaDex.
+func (f *feedDoor) rebuild(ctx context.Context, list []seadex.Entry, info indexer.FeedInfo) error {
+	f.mu.RLock()
+	writer, on := f.writer, f.on[FeedNyaa] || f.on[FeedAnimeBytes]
+	f.mu.RUnlock()
+	if !on {
+		return nil
+	}
+	return writer.Rebuild(ctx, list, info, indexer.FullPass)
+}
+
+// foreign are the feeds' addresses, outside the app's own calls.
+func (f *feedDoor) foreign() []serve.Foreign {
+	one := func(name FeedName) serve.Foreign {
+		return serve.Foreign{
+			Path: "/" + string(name), Handler: f.handler(name),
+			// Behind Docker every container looks like the gateway. The secret
+			// is long, and the feed only reads.
+			Unseen: true,
+			Refuse: func(w http.ResponseWriter, _ *http.Request, code api.Code) { indexer.Refuse(w, code.About) },
+		}
+	}
+	return []serve.Foreign{one(FeedNyaa), one(FeedAnimeBytes)}
+}
+
+func (f *feedDoor) handler(name FeedName) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.RLock()
+		secret, on, inner, key := f.secrets[name], f.on[name], f.inner, f.key
+		f.mu.RUnlock()
+		q := r.URL.Query()
+		// A wrong secret is refused and never locks anybody out: behind Docker
+		// all callers look alike, and a lock would hit Sonarr.
+		if secret == "" || subtle.ConstantTimeCompare([]byte(q.Get("apikey")), []byte(secret)) != 1 {
+			indexer.Refuse(w, "Wrong API key. feed.show gives the right one.")
+			return
+		}
+		if !on {
+			indexer.Refuse(w, "This feed is off. Enter its address in Prowlarr under the settings, connections.")
+			return
+		}
+		q.Set("apikey", key)
+		again := r.Clone(r.Context())
+		again.URL.RawQuery = q.Encode()
+		inner.ServeHTTP(w, again)
+	})
+}
+
+// loadSecrets reads the feeds' secrets and makes those that are missing.
+func (f *feedDoor) loadSecrets(ctx context.Context, db *bolttable.DB) error {
+	found := map[FeedName]string{}
+	err := db.Update(ctx, func(tx *bolttable.Tx) error {
+		for _, name := range []FeedName{FeedNyaa, FeedAnimeBytes} {
+			k, there, err := feedKeys.Get(tx.Read(), string(name))
+			if err != nil {
+				return err
+			}
+			if !there {
+				k = newFeedKey()
+				if err := feedKeys.Put(tx, string(name), &k); err != nil {
+					return err
+				}
+			}
+			found[name] = k.Secret
+		}
+		return nil
+	})
+	if err == nil {
+		f.mu.Lock()
+		f.secrets = found
+		f.mu.Unlock()
+	}
+	return err
+}
+
+// newFeedKey makes a secret of at least 128 random bits.
+func newFeedKey() feedKey { return feedKey{Secret: rand.Text(), Made: time.Now().UTC()} }
+
+// Feed is what Sonarr, Radarr or Prowlarr need to read a feed.
+type Feed struct {
+	Name FeedName `json:"name"`
+	// It is off until its tracker has an address in the settings.
+	On bool `json:"on"`
+	// The part after this app's address. For Sonarr as Torznab indexer: the
+	// URL is http://<this app>:9118 with /nyaa or /ab, the API path is /api.
+	Path string `json:"path"`
+	// The API key of this feed. It opens nothing else here.
+	Secret string    `json:"secret"`
+	Made   time.Time `json:"made"`
+}
+
+// FeedList is both feeds.
+type FeedList struct {
+	Items []Feed `json:"items"`
+}
+
+type feedRef struct {
+	Name FeedName `path:"name"`
+}
+
+func (a *App) feedCalls() []api.Call {
+	return []api.Call{
+		{
+			Name: "feed.show", Method: http.MethodGet, Path: "/api/feeds", Needs: feedManage,
+			About: "Shows the feeds for Sonarr, Radarr and Prowlarr, with their API keys.",
+			Handle: api.Do(func(ctx context.Context, _ struct{}) (FeedList, error) {
+				list := FeedList{Items: []Feed{}}
+				err := a.db.View(ctx, func(r *bolttable.ReadTx) error {
+					return each(r, feedKeys, func(name string, k *feedKey) { list.Items = append(list.Items, a.feed.show(FeedName(name), k)) })
+				})
+				return list, err
+			}),
+		},
+		{
+			Name: "feed.new_secret", Method: http.MethodPost, Path: "/api/feeds/{name}/secret", Needs: feedManage,
+			About: "Gives a feed a new API key. The old one ends at once: whoever reads the feed needs the new one.",
+			Handle: api.Do(func(ctx context.Context, in feedRef) (Feed, error) {
+				k := newFeedKey()
+				if err := a.db.Update(ctx, func(tx *bolttable.Tx) error { return feedKeys.Put(tx, string(in.Name), &k) }); err != nil {
+					return Feed{}, err
+				}
+				return a.feed.show(in.Name, &k), a.feed.loadSecrets(ctx, a.db)
+			}),
+		},
+	}
+}
+
+func (f *feedDoor) show(name FeedName, k *feedKey) Feed {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	return Feed{Name: name, On: f.on[name], Path: "/" + string(name) + "/api", Secret: k.Secret, Made: k.Made}
+}

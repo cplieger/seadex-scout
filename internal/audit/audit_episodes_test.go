@@ -33,7 +33,7 @@ func placedOVAReport(t *testing.T, torrents ...seadex.Torrent) Report {
 
 func TestAuditPlacedSpecialRowNamesItsEpisodes(t *testing.T) {
 	rep := placedOVAReport(t)
-	var row *reportRow
+	var row *Row
 	for i := range rep.Rows {
 		if rep.Rows[i].AniListID == 5 {
 			row = &rep.Rows[i]
@@ -107,7 +107,7 @@ func TestAuditPlacedCopyMatchDoesNotJudgeStillCovers(t *testing.T) {
 			}}
 			res := match.New(match.Config{}).Match(t.Context(), []seadex.Entry{entry}, snap, idx, match.Memo{})
 			rep := New(Config{}).Audit(res.Matches, snap, idx, nil)
-			var compared []reportRow
+			var compared []Row
 			seriesUncovered := false
 			for _, row := range rep.Rows {
 				switch {

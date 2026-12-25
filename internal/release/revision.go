@@ -70,6 +70,9 @@ func (m *revisionMarker) UnmarshalText(text []byte) error {
 	return nil
 }
 
+// SchemaDescriptor names the marker's stored form for the store.
+func (revisionMarker) SchemaDescriptor() string { return "scout.revision-marker" }
+
 // Revision is one release-revision reading in the arrs' numbering (Sonarr and
 // Radarr's Revision.Version): an original release is Version 1, and a vN token,
 // a PROPER or a REPACK raises it. The zero value is an unknown reading.

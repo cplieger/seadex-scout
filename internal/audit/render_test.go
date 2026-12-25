@@ -25,13 +25,13 @@ func TestScopeLabel(t *testing.T) {
 	tests := []struct {
 		name string
 		want string
-		row  reportRow
+		row  Row
 	}{
-		{"movie", "movie", reportRow{Scope: align.ScopeMovie}},
-		{"offered", "offered", reportRow{Scope: align.ScopeOffered}},
-		{"numbered season", "S2", reportRow{Scope: align.ScopeSeason, Season: 2}},
-		{"whole series", "series", reportRow{Scope: align.ScopeWholeSeries}},
-		{"zero value defaults to series", "series", reportRow{}},
+		{"movie", "movie", Row{Scope: align.ScopeMovie}},
+		{"offered", "offered", Row{Scope: align.ScopeOffered}},
+		{"numbered season", "S2", Row{Scope: align.ScopeSeason, Season: 2}},
+		{"whole series", "series", Row{Scope: align.ScopeWholeSeries}},
+		{"zero value defaults to series", "series", Row{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -43,22 +43,22 @@ func TestScopeLabel(t *testing.T) {
 }
 
 func TestScopeCellMarksApproxAndQualifier(t *testing.T) {
-	if got := scopeCell(&reportRow{Scope: align.ScopeSeason, Season: 2, Approx: true}); got != "S2 (approx)" {
+	if got := scopeCell(&Row{Scope: align.ScopeSeason, Season: 2, Approx: true}); got != "S2 (approx)" {
 		t.Errorf("scopeCell() = %q, want \"S2 (approx)\"", got)
 	}
-	if got := scopeCell(&reportRow{Scope: align.ScopeSeason, Season: 2}); got != "S2" {
+	if got := scopeCell(&Row{Scope: align.ScopeSeason, Season: 2}); got != "S2" {
 		t.Errorf("scopeCell() = %q, want \"S2\"", got)
 	}
-	if got := scopeCell(&reportRow{Scope: align.ScopeSeason, Season: 2, Qualifier: QualifierMixed}); got != "S2 (mixed)" {
+	if got := scopeCell(&Row{Scope: align.ScopeSeason, Season: 2, Qualifier: QualifierMixed}); got != "S2 (mixed)" {
 		t.Errorf("scopeCell() = %q, want \"S2 (mixed)\"", got)
 	}
-	if got := scopeCell(&reportRow{Scope: align.ScopeSeason, Season: 2, Approx: true, Qualifier: QualifierTheoretical}); got != "S2 (approx, theoretical)" {
+	if got := scopeCell(&Row{Scope: align.ScopeSeason, Season: 2, Approx: true, Qualifier: QualifierTheoretical}); got != "S2 (approx, theoretical)" {
 		t.Errorf("scopeCell() = %q, want \"S2 (approx, theoretical)\"", got)
 	}
 }
 
 func TestDisplayBestGroups(t *testing.T) {
-	rels := []rowRelease{
+	rels := []Release{
 		{Group: "SubsPlease", Best: true},
 		{Group: "subsplease", Best: true},
 		{Group: "Erai", Best: false},
@@ -172,11 +172,11 @@ func TestEscapeLinkURLEncodesQuotes(t *testing.T) {
 }
 
 func TestLinksBuildsArrSeaDexAndBestOnly(t *testing.T) {
-	row := &reportRow{
+	row := &Row{
 		Arr:       "sonarr",
 		ArrURL:    "http://sonarr/series/frieren",
 		SeaDexURL: "https://seadex.moe/154587/",
-		Releases: []rowRelease{
+		Releases: []Release{
 			{Best: true, Tracker: "Nyaa", URL: "https://nyaa.si/view/1"},
 			{Best: false, Tracker: "AB", URL: "https://animebytes.tv/x"},
 		},
@@ -197,7 +197,7 @@ func TestLinksBuildsArrSeaDexAndBestOnly(t *testing.T) {
 }
 
 func TestLinksEmptyIsPlaceholder(t *testing.T) {
-	if got := links(&reportRow{}); got != emptyCell {
+	if got := links(&Row{}); got != emptyCell {
 		t.Errorf("links() = %q, want empty-cell placeholder %q", got, emptyCell)
 	}
 }
@@ -206,10 +206,10 @@ func TestRenderMarkdownAndJSON(t *testing.T) {
 	r := &Report{
 		GeneratedAt: time.Unix(0, 0).UTC(),
 		Totals:      map[string]int{string(VerdictBest): 1},
-		Rows: []reportRow{{
+		Rows: []Row{{
 			Title: "Frieren", Arr: "sonarr", Verdict: VerdictBest, Season: 1,
 			CurrentGroups: []string{"subsplease"},
-			Releases:      []rowRelease{{Group: "SubsPlease", Best: true, Tracker: "Nyaa", URL: "https://nyaa.si/view/1"}},
+			Releases:      []Release{{Group: "SubsPlease", Best: true, Tracker: "Nyaa", URL: "https://nyaa.si/view/1"}},
 		}},
 	}
 	md := renderMarkdown(r)
@@ -238,7 +238,7 @@ func TestRenderMarkdownScopePrecedence(t *testing.T) {
 	r := &Report{
 		GeneratedAt: time.Unix(0, 0).UTC(),
 		Totals:      map[string]int{string(VerdictUnlisted): 2},
-		Rows: []reportRow{
+		Rows: []Row{
 			// A Radarr item scopes as a movie even with a special, seasoned record.
 			a.assess(&match.Match{
 				Item:   movie,
@@ -280,11 +280,11 @@ func TestReportLogEmitsSummaryAndPerRowLines(t *testing.T) {
 	r := &Report{
 		GeneratedAt: time.Unix(0, 0).UTC(),
 		Totals:      map[string]int{string(VerdictBest): 1, string(VerdictNoFile): 2, string(verdictUnattributed): 3},
-		Rows: []reportRow{{
+		Rows: []Row{{
 			Title: "Frieren", Arr: library.ArrSonarr, Verdict: VerdictBest, AniListID: 154587,
 			Qualifier: QualifierMixed,
 			Season:    1, Scope: align.ScopeSeason, Approx: true, CurrentGroups: []string{"subsplease", "erai-raws"},
-			Releases:    []rowRelease{{Group: "SubsPlease", Best: true, Tracker: "Nyaa", URL: "https://nyaa.si/view/1"}},
+			Releases:    []Release{{Group: "SubsPlease", Best: true, Tracker: "Nyaa", URL: "https://nyaa.si/view/1"}},
 			ArrURL:      "http://sonarr/series/frieren",
 			SeaDexURL:   "https://seadex.moe/154587/",
 			MatchSource: "id",
@@ -342,7 +342,7 @@ func TestReportLogItemCarriesWithheldReason(t *testing.T) {
 	r := &Report{
 		GeneratedAt: time.Unix(0, 0).UTC(),
 		Totals:      map[string]int{string(verdictWithheld): 1},
-		Rows: []reportRow{{
+		Rows: []Row{{
 			Title: "Monogatari", Arr: library.ArrSonarr, Verdict: verdictWithheld, AniListID: 5081,
 			Season: 2, Scope: align.ScopeSeason, Withheld: align.WithheldAniList,
 		}},
@@ -384,7 +384,7 @@ func TestRenderMarkdownCountsNotOnSeaDexSeparately(t *testing.T) {
 	r := &Report{
 		GeneratedAt: time.Unix(0, 0).UTC(),
 		Totals:      map[string]int{string(VerdictBest): 1, string(VerdictNotOnSeaDex): 2},
-		Rows: []reportRow{
+		Rows: []Row{
 			{Title: "Matched", Arr: library.ArrSonarr, Verdict: VerdictBest, AniListID: 1},
 			{Title: "GapA", Arr: library.ArrSonarr, Verdict: VerdictNotOnSeaDex},
 			{Title: "GapB", Arr: library.ArrSonarr, Verdict: VerdictNotOnSeaDex},
@@ -406,7 +406,7 @@ func TestRenderMarkdownCountsAnArrPairAsOneAnime(t *testing.T) {
 	r := &Report{
 		GeneratedAt: time.Unix(0, 0).UTC(),
 		Totals:      map[string]int{string(VerdictBest): 2},
-		Rows: []reportRow{
+		Rows: []Row{
 			{Title: "Film", Arr: library.ArrRadarr, Verdict: VerdictBest, AniListID: 101992},
 			{Title: "Series", Arr: library.ArrSonarr, Verdict: VerdictBest, AniListID: 101992},
 		},
@@ -420,7 +420,7 @@ func TestRenderMarkdownCountsAnArrPairAsOneAnime(t *testing.T) {
 }
 
 func TestLinksDedupesRepeatedBestAndLabelsUnnamedTracker(t *testing.T) {
-	row := &reportRow{Releases: []rowRelease{
+	row := &Row{Releases: []Release{
 		{Best: true, Tracker: "Nyaa", URL: "https://nyaa.si/view/1"},
 		{Best: true, Tracker: "Nyaa", URL: "https://nyaa.si/view/1"},
 		{Best: true, Tracker: "  ", URL: "https://example.org/t"},
@@ -474,7 +474,7 @@ func craftedReport() *Report {
 	return &Report{
 		GeneratedAt: time.Unix(0, 0).UTC(),
 		Totals:      map[string]int{string(VerdictUnlisted): 1},
-		Rows: []reportRow{{
+		Rows: []Row{{
 			Title:         "Evil\u009bShow\u202e",
 			Arr:           "sonarr",
 			Verdict:       VerdictUnlisted,
@@ -482,7 +482,7 @@ func craftedReport() *Report {
 			SeaDexURL:     "https://seadex.moe/1/\u200f",
 			MatchSource:   "id\u061c",
 			CurrentGroups: []string{"grp\u009c"},
-			Releases:      []rowRelease{{Group: "g\u0090", Tracker: "trk\u200e", URL: "https://x/\u2028a", Best: true}},
+			Releases:      []Release{{Group: "g\u0090", Tracker: "trk\u200e", URL: "https://x/\u2028a", Best: true}},
 			Order:         library.Order{Type: "alt\u009d", Name: "Book\u202e"},
 		}},
 	}
@@ -583,7 +583,7 @@ func TestRenderMarkdownOmitsNotOnSeaDexClauseWhenZero(t *testing.T) {
 	r := &Report{
 		GeneratedAt: time.Unix(0, 0).UTC(),
 		Totals:      map[string]int{string(VerdictBest): 1},
-		Rows:        []reportRow{{Title: "Matched", Arr: "sonarr", Verdict: VerdictBest}},
+		Rows:        []Row{{Title: "Matched", Arr: "sonarr", Verdict: VerdictBest}},
 	}
 
 	md := renderMarkdown(r)
@@ -597,12 +597,12 @@ func TestRenderMarkdownEscapesUntrustedRowText(t *testing.T) {
 	r := &Report{
 		GeneratedAt: time.Unix(0, 0).UTC(),
 		Totals:      map[string]int{string(VerdictUnlisted): 1},
-		Rows: []reportRow{{
+		Rows: []Row{{
 			Title:         "Evil|Show <img src=x>",
 			Arr:           "sonarr",
 			Verdict:       VerdictUnlisted,
 			CurrentGroups: []string{"bad|group"},
-			Releases:      []rowRelease{{Group: "best[grp]", Best: true}},
+			Releases:      []Release{{Group: "best[grp]", Best: true}},
 		}},
 	}
 
@@ -676,8 +676,8 @@ func TestRenderIncompleteSectionAndCaveat(t *testing.T) {
 	r := &Report{
 		GeneratedAt: time.Unix(0, 0).UTC(),
 		Totals:      map[string]int{string(VerdictBest): 1},
-		Rows:        []reportRow{{Title: "Matched", Arr: "sonarr", Verdict: VerdictBest}},
-		Incomplete: []incompleteEntry{
+		Rows:        []Row{{Title: "Matched", Arr: "sonarr", Verdict: VerdictBest}},
+		Incomplete: []IncompleteEntry{
 			{SeaDexURL: "https://seadex.moe/20791/", AniListID: 20791},
 			{SeaDexURL: "https://seadex.moe/99999/", AniListID: 99999},
 		},
@@ -718,7 +718,7 @@ func TestRenderSingularIncompleteCaveat(t *testing.T) {
 	r := &Report{
 		GeneratedAt: time.Unix(0, 0).UTC(),
 		Totals:      map[string]int{},
-		Incomplete:  []incompleteEntry{{SeaDexURL: "https://seadex.moe/7/", AniListID: 7}},
+		Incomplete:  []IncompleteEntry{{SeaDexURL: "https://seadex.moe/7/", AniListID: 7}},
 	}
 	md := renderMarkdown(r)
 	if !strings.Contains(md, "1 SeaDex entry could not be resolved against AniList") {
@@ -737,7 +737,7 @@ func TestRenderCompleteReportOmitsIncompleteSection(t *testing.T) {
 	r := &Report{
 		GeneratedAt: time.Unix(0, 0).UTC(),
 		Totals:      map[string]int{string(VerdictBest): 1},
-		Rows:        []reportRow{{Title: "Matched", Arr: "sonarr", Verdict: VerdictBest}},
+		Rows:        []Row{{Title: "Matched", Arr: "sonarr", Verdict: VerdictBest}},
 	}
 
 	md := renderMarkdown(r)
@@ -765,7 +765,7 @@ func TestRenderJSONSanitizesIncompleteEntries(t *testing.T) {
 	r := &Report{
 		GeneratedAt: time.Unix(0, 0).UTC(),
 		Totals:      map[string]int{},
-		Incomplete:  []incompleteEntry{{SeaDexURL: crafted, AniListID: 1}},
+		Incomplete:  []IncompleteEntry{{SeaDexURL: crafted, AniListID: 1}},
 	}
 
 	data, err := renderJSON(r)
@@ -789,7 +789,7 @@ func TestRenderJSONSanitizesIncompleteEntries(t *testing.T) {
 // group's canonical tags are rendered by the Notes column instead, joined in
 // canonical order and positionally aligned with the best column.
 func TestDisplayBestGroupsAnnotatesWarned(t *testing.T) {
-	rels := []rowRelease{
+	rels := []Release{
 		{Group: "PMR", Best: true, Warnings: []string{"broken"}},
 		{Group: "pmr", Best: true},
 		{Group: "SEV", Best: true, Warnings: []string{"broken", "incomplete"}},
@@ -799,7 +799,7 @@ func TestDisplayBestGroupsAnnotatesWarned(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("displayBestGroups() = %v, want %v", got, want)
 	}
-	if got, want := notesCell(&reportRow{Releases: rels}), "-; broken, incomplete"; got != want {
+	if got, want := notesCell(&Row{Releases: rels}), "-; broken, incomplete"; got != want {
 		t.Errorf("notesCell() = %q, want %q", got, want)
 	}
 }
@@ -815,7 +815,7 @@ func TestDisplayBestGroupsAnnotatesWarned(t *testing.T) {
 func TestBestAndNotesColumnsDoNotShareANamespace(t *testing.T) {
 	forgeries := []string{"SEV (broken)", `SEV" (broken) "x`}
 	for _, group := range forgeries {
-		row := &reportRow{Releases: []rowRelease{{Group: group, Best: true}}}
+		row := &Row{Releases: []Release{{Group: group, Best: true}}}
 		if got, want := displayBestGroups(row.Releases), []string{group}; !reflect.DeepEqual(got, want) {
 			t.Errorf("displayBestGroups(%q) = %v, want %v (upstream text, verbatim)", group, got, want)
 		}
@@ -824,7 +824,7 @@ func TestBestAndNotesColumnsDoNotShareANamespace(t *testing.T) {
 		}
 	}
 
-	genuine := &reportRow{Releases: []rowRelease{{Group: "PMR", Best: true, Warnings: []string{"broken"}}}}
+	genuine := &Row{Releases: []Release{{Group: "PMR", Best: true, Warnings: []string{"broken"}}}}
 	if got, want := bestCell(genuine), "PMR"; got != want {
 		t.Errorf("bestCell(genuinely broken) = %q, want %q", got, want)
 	}
@@ -832,7 +832,7 @@ func TestBestAndNotesColumnsDoNotShareANamespace(t *testing.T) {
 		t.Errorf("notesCell(genuinely broken) = %q, want %q", got, want)
 	}
 	for _, group := range forgeries {
-		if got := bestCell(&reportRow{Releases: []rowRelease{{Group: group, Best: true}}}); got == bestCell(genuine) && notesCell(genuine) == emptyCell {
+		if got := bestCell(&Row{Releases: []Release{{Group: group, Best: true}}}); got == bestCell(genuine) && notesCell(genuine) == emptyCell {
 			t.Errorf("forged group %q reproduced the genuine rendering", group)
 		}
 	}
@@ -845,7 +845,7 @@ func TestBestAndNotesColumnsDoNotShareANamespace(t *testing.T) {
 // reader can tell WHICH group the note belongs to without the group name ever
 // re-entering the annotation string.
 func TestNotesCellAssociatesNotesWithTheirGroupByPosition(t *testing.T) {
-	row := &reportRow{Releases: []rowRelease{
+	row := &Row{Releases: []Release{
 		{Group: "SubsPlease", Best: true},
 		{Group: "PMR", Best: true, Warnings: []string{"broken"}, Unobtainable: true},
 	}}
@@ -862,10 +862,10 @@ func TestNotesCellAssociatesNotesWithTheirGroupByPosition(t *testing.T) {
 // column and carries "unobtainable" in the Notes column (so the rendered facts
 // explain why the verdict ignored a visible best), an obtainable best of the
 // same group wins the dedupe, and a best that is both warned and unobtainable
-// joins its notes without mutating rowRelease.Warnings.
+// joins its notes without mutating Release.Warnings.
 func TestDisplayBestGroupsAnnotatesUnobtainable(t *testing.T) {
 	warnings := []string{"broken"}
-	rels := []rowRelease{
+	rels := []Release{
 		{Group: "PMR", Best: true, Unobtainable: true},
 		{Group: "pmr", Best: true},
 		{Group: "SEV", Best: true, Warnings: warnings, Unobtainable: true},
@@ -876,7 +876,7 @@ func TestDisplayBestGroupsAnnotatesUnobtainable(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("displayBestGroups() = %v, want %v", got, want)
 	}
-	if got, want := notesCell(&reportRow{Releases: rels}), "-; broken, unobtainable; unobtainable"; got != want {
+	if got, want := notesCell(&Row{Releases: rels}), "-; broken, unobtainable; unobtainable"; got != want {
 		t.Errorf("notesCell() = %q, want %q", got, want)
 	}
 	if !reflect.DeepEqual(warnings, []string{"broken"}) {
@@ -895,13 +895,13 @@ func TestRenderUnobtainableBestAnnotatedInBothProjections(t *testing.T) {
 	rep := &Report{
 		GeneratedAt: time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC),
 		Totals:      map[string]int{string(VerdictUnlisted): 1},
-		Rows: []reportRow{{
+		Rows: []Row{{
 			Title:         "Unobtainable Show",
 			Arr:           "sonarr",
 			SeaDexURL:     "https://seadex.moe/11/",
 			Verdict:       VerdictUnlisted,
 			CurrentGroups: []string{"other"},
-			Releases: []rowRelease{
+			Releases: []Release{
 				{
 					Tracker: "Nyaa", Group: "PMR", URL: "https://nyaa.si/view/901",
 					Best: true, Unobtainable: true,
@@ -946,13 +946,13 @@ func TestRenderMarkdownWarnedBestAnnotatedNotLinked(t *testing.T) {
 	rep := &Report{
 		GeneratedAt: time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC),
 		Totals:      map[string]int{string(VerdictUnlisted): 1},
-		Rows: []reportRow{{
+		Rows: []Row{{
 			Title:         "Warned Show",
 			Arr:           "sonarr",
 			SeaDexURL:     "https://seadex.moe/10/",
 			Verdict:       VerdictUnlisted,
 			CurrentGroups: []string{"pmr"},
-			Releases: []rowRelease{{
+			Releases: []Release{{
 				Tracker: "Nyaa", Group: "PMR", URL: "https://nyaa.si/view/900",
 				Best: true, Warnings: []string{"broken"},
 			}},
@@ -1006,7 +1006,7 @@ func TestReportLogCanceledMidRowsStopsEmitting(t *testing.T) {
 	r := &Report{
 		GeneratedAt: time.Unix(0, 0).UTC(),
 		Totals:      map[string]int{string(VerdictBest): 3},
-		Rows: []reportRow{
+		Rows: []Row{
 			{Title: "A", Arr: "sonarr", Verdict: VerdictBest},
 			{Title: "B", Arr: "sonarr", Verdict: VerdictBest},
 			{Title: "C", Arr: "sonarr", Verdict: VerdictBest},
@@ -1033,7 +1033,7 @@ func TestReportLogCanceledMidRowsStopsEmitting(t *testing.T) {
 // when the filter's equality check inverts (rows merely land under the wrong
 // section), so membership must be asserted here.
 func TestRowsWithVerdict(t *testing.T) {
-	rows := []reportRow{
+	rows := []Row{
 		{Title: "a", Verdict: VerdictBest},
 		{Title: "b", Verdict: verdictAlt},
 		{Title: "c", Verdict: VerdictBest},
@@ -1056,7 +1056,7 @@ func TestRenderMarkdownVerdictSectionDescription(t *testing.T) {
 	r := &Report{
 		GeneratedAt: time.Unix(0, 0).UTC(),
 		Totals:      map[string]int{string(VerdictBest): 1},
-		Rows:        []reportRow{{Title: "Matched", Arr: "sonarr", Verdict: VerdictBest}},
+		Rows:        []Row{{Title: "Matched", Arr: "sonarr", Verdict: VerdictBest}},
 	}
 
 	md := renderMarkdown(r)
@@ -1074,7 +1074,7 @@ func TestRenderMarkdownLabelsMisleadingVerdictKeys(t *testing.T) {
 	r := &Report{
 		GeneratedAt: time.Unix(0, 0).UTC(),
 		Totals:      map[string]int{string(VerdictNoFile): 1, string(verdictUnattributed): 1, string(VerdictBest): 1},
-		Rows: []reportRow{
+		Rows: []Row{
 			{Title: "Kyousougiga", Arr: "sonarr", Verdict: VerdictNoFile},
 			{Title: "Code Geass", Arr: "sonarr", Verdict: verdictUnattributed},
 			{Title: "Matched", Arr: "sonarr", Verdict: VerdictBest},
@@ -1113,7 +1113,7 @@ func TestRenderMarkdownLegendsStateTheOfferedClass(t *testing.T) {
 			string(verdictUnattributed): 1,
 			string(VerdictNotOnSeaDex):  1,
 		},
-		Rows: []reportRow{
+		Rows: []Row{
 			{Title: "Untagged", Arr: "sonarr", Verdict: VerdictUnverified, Scope: align.ScopeSeason, Season: 1},
 			{Title: "Offered", Arr: "sonarr", Verdict: verdictUnattributed, Scope: align.ScopeOffered, Approx: true},
 			{Title: "Uncovered", Arr: "sonarr", Verdict: VerdictNotOnSeaDex},
@@ -1150,8 +1150,8 @@ func TestReportLogRendersAnnotatedBestAttribute(t *testing.T) {
 	log, rec := capture.New()
 	r := &Report{
 		GeneratedAt: time.Unix(0, 0).UTC(),
-		Rows: []reportRow{{
-			Releases: []rowRelease{
+		Rows: []Row{{
+			Releases: []Release{
 				{Group: "pmr", Best: true, Warnings: []string{"broken"}},
 				{Group: "PMR", Best: true},
 				{Group: "SEV", Best: true, Warnings: []string{"broken"}, Unobtainable: true},
@@ -1182,11 +1182,11 @@ func TestReportLogRendersAnnotatedBestAttribute(t *testing.T) {
 // this report's own.
 func TestReportLogSplitsNotesFromForgedBestGroup(t *testing.T) {
 	log, rec := capture.New()
-	releases := []rowRelease{
+	releases := []Release{
 		{Group: "SEV (broken)", Best: true},
 		{Group: "PMR", Best: true, Warnings: []string{"broken"}},
 	}
-	r := &Report{GeneratedAt: time.Unix(0, 0).UTC(), Rows: []reportRow{{Releases: releases}}}
+	r := &Report{GeneratedAt: time.Unix(0, 0).UTC(), Rows: []Row{{Releases: releases}}}
 
 	if err := r.Log(t.Context(), log); err != nil {
 		t.Fatalf("Log: %v", err)
@@ -1206,8 +1206,8 @@ func TestReportLogSplitsNotesFromForgedBestGroup(t *testing.T) {
 		t.Errorf("seadex_best = %q carries app-added quotes or parentheses", got)
 	}
 	// A clean row's attribute carries neither, at all.
-	clean := &Report{GeneratedAt: time.Unix(0, 0).UTC(), Rows: []reportRow{{
-		Releases: []rowRelease{{Group: "PMR", Best: true, Warnings: []string{"broken"}}},
+	clean := &Report{GeneratedAt: time.Unix(0, 0).UTC(), Rows: []Row{{
+		Releases: []Release{{Group: "PMR", Best: true, Warnings: []string{"broken"}}},
 	}}}
 	cleanLog, cleanRec := capture.New()
 	if err := clean.Log(t.Context(), cleanLog); err != nil {
@@ -1221,7 +1221,7 @@ func TestReportLogSplitsNotesFromForgedBestGroup(t *testing.T) {
 		t.Errorf("seadex_best_notes = %q, want %q", got, want)
 	}
 	// Both renderings agree: the Markdown pair splits the same way.
-	row := &reportRow{Releases: releases}
+	row := &Row{Releases: releases}
 	if got := strings.Join(displayBestGroups(releases), ","); got != wantBest {
 		t.Errorf("markdown best cell = %q, want %q (both renderings must agree)", got, wantBest)
 	}
@@ -1241,16 +1241,16 @@ func TestReportLogCapsAggregateAttributes(t *testing.T) {
 	log, rec := capture.New()
 	// Enough annotated bests that the positional notes list alone exceeds the
 	// budget: each contributes a distinct group plus "broken" and a separator.
-	many := make([]rowRelease, 0, 2048)
+	many := make([]Release, 0, 2048)
 	for i := range 2048 {
-		many = append(many, rowRelease{Group: "g" + strconv.Itoa(i), Best: true, Warnings: []string{"broken"}})
+		many = append(many, Release{Group: "g" + strconv.Itoa(i), Best: true, Warnings: []string{"broken"}})
 	}
 	r := &Report{
 		GeneratedAt: time.Unix(0, 0).UTC(),
-		Rows: []reportRow{
+		Rows: []Row{
 			{
 				CurrentGroups: []string{strings.Repeat("x", logattr.MaxBytes+1)},
-				Releases:      []rowRelease{{Group: strings.Repeat("y", logattr.MaxBytes+1), Best: true}},
+				Releases:      []Release{{Group: strings.Repeat("y", logattr.MaxBytes+1), Best: true}},
 			},
 			{Releases: many},
 		},
@@ -1293,7 +1293,7 @@ func TestReportLogEmitsIncompleteMappings(t *testing.T) {
 	log, rec := capture.New()
 	r := &Report{
 		GeneratedAt: time.Unix(0, 0).UTC(),
-		Incomplete: []incompleteEntry{{
+		Incomplete: []IncompleteEntry{{
 			AniListID: 20791,
 			SeaDexURL: "https://seadex.moe/20791/",
 		}},
@@ -1329,7 +1329,7 @@ func TestReportLogEmitsIncompleteMappings(t *testing.T) {
 // slog aggregate, whose own emitted output stays bounded.
 func TestBestGroupDedupeIsBoundedAndCaseInsensitive(t *testing.T) {
 	huge := strings.Repeat("g", 4*logattr.MaxBytes)
-	releases := []rowRelease{
+	releases := []Release{
 		{Group: huge, Best: true},
 		{Group: strings.ToUpper(huge), Best: true},
 	}
@@ -1363,7 +1363,7 @@ func TestBestGroupDedupeIsBoundedAndCaseInsensitive(t *testing.T) {
 // the on-disk copy unlisted), and the suppression of the grab link for a release the
 // operator's own filters.exclude_tags policy excluded.
 func TestFilteredReleaseIsAnnotatedAndNotLinked(t *testing.T) {
-	rel := rowRelease{Group: "PMR", Best: true, Tracker: "Nyaa", URL: "https://nyaa.si/view/1", Filtered: true}
+	rel := Release{Group: "PMR", Best: true, Tracker: "Nyaa", URL: "https://nyaa.si/view/1", Filtered: true}
 	if len(rel.Warnings) != 0 {
 		t.Fatal("fixture carries warnings; the Filtered leg would not be the reason the assertions hold")
 	}
@@ -1373,7 +1373,7 @@ func TestFilteredReleaseIsAnnotatedAndNotLinked(t *testing.T) {
 	if !annotated(&rel) {
 		t.Error("a filtered release is not annotated; it would be offered as a grab link and read as unexplained in the report")
 	}
-	if got := links(&reportRow{Releases: []rowRelease{rel}}); got != emptyCell {
+	if got := links(&Row{Releases: []Release{rel}}); got != emptyCell {
 		t.Errorf("links() = %q, want %q (an excluded best must not be offered as a one-click grab)", got, emptyCell)
 	}
 }
@@ -1388,34 +1388,34 @@ func TestFilteredReleaseIsAnnotatedAndNotLinked(t *testing.T) {
 // is not an error.
 func TestReleaseNotesDistinguishesURLErrorFromUnobtainable(t *testing.T) {
 	tests := map[string]struct {
-		rel  rowRelease
+		rel  Release
 		want []string
 	}{
 		"healthy release carries no notes": {
-			rel: rowRelease{URL: "https://nyaa.si/view/1"},
+			rel: Release{URL: "https://nyaa.si/view/1"},
 		},
 		"a refused url value is a url error": {
-			rel:  rowRelease{URLError: true},
+			rel:  Release{URLError: true},
 			want: []string{"url error"},
 		},
 		"an unusable tracker is unobtainable, not a url error": {
-			rel:  rowRelease{URL: "https://animebytes.tv/torrents.php?torrentid=1", Unobtainable: true},
+			rel:  Release{URL: "https://animebytes.tv/torrents.php?torrentid=1", Unobtainable: true},
 			want: []string{"unobtainable"},
 		},
 		"both apply, url error first as the more actionable": {
-			rel:  rowRelease{URLError: true, Unobtainable: true},
+			rel:  Release{URLError: true, Unobtainable: true},
 			want: []string{"url error", "unobtainable"},
 		},
 		"curation warnings still lead": {
-			rel:  rowRelease{Warnings: []string{"broken"}, URLError: true},
+			rel:  Release{Warnings: []string{"broken"}, URLError: true},
 			want: []string{"broken", "url error"},
 		},
 		"a tracker this build does not carry is named as such": {
-			rel:  rowRelease{UnknownTracker: true},
+			rel:  Release{UnknownTracker: true},
 			want: []string{"unknown tracker"},
 		},
 		"an unknown tracker is also unobtainable, in that order": {
-			rel:  rowRelease{UnknownTracker: true, Unobtainable: true},
+			rel:  Release{UnknownTracker: true, Unobtainable: true},
 			want: []string{"unknown tracker", "unobtainable"},
 		},
 	}
@@ -1449,7 +1449,7 @@ func TestReportLogRedactsArrURLCredentials(t *testing.T) {
 	log, rec := capture.New()
 	r := &Report{
 		GeneratedAt: time.Unix(0, 0).UTC(),
-		Rows: []reportRow{{
+		Rows: []Row{{
 			Title:   "Frieren",
 			Arr:     "sonarr",
 			Verdict: VerdictBest,
@@ -1491,7 +1491,7 @@ func TestUnplacedNoteNamesTheOrder(t *testing.T) {
 		{library.Order{Type: "alternate"}, "order_no_sonarr_id", "Maybe: Sonarr numbers this series in alternate, and Sonarr lacks the TVDB number of an episode; refresh the series in Sonarr."},
 		{library.Order{Type: "dvd"}, "order_not_in_order", "Maybe: Sonarr numbers this series in dvd, and that order does not hold all of this entry's episodes."},
 	} {
-		if got := unplacedNote(&reportRow{Order: tc.order, Unplaced: tc.cause}); got != tc.want {
+		if got := unplacedNote(&Row{Order: tc.order, Unplaced: tc.cause}); got != tc.want {
 			t.Errorf("unplacedNote(%+v, %s) = %q, want %q", tc.order, tc.cause, got, tc.want)
 		}
 	}

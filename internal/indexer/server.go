@@ -141,6 +141,23 @@ func (ix *Indexer) rejectTorznab(w http.ResponseWriter, scope, reason string, co
 // value logs as a legible field.
 func logParam(s string) string { return textsafe.SanitizeSingleLineBounded(s, 256) }
 
+// Serve loads the last feed and begins to look for newer ones until ctx ends.
+// The handler answers /nyaa/api and /ab/api; who listens is the caller's part.
+func (ix *Indexer) Serve(ctx context.Context) http.Handler {
+	ix.cache.start(ctx)
+	return httpserver.Chain(ix.handler(),
+		httpserver.Recoverer(httpserver.WithRecoverLogger(ix.log), httpserver.WithRecoverResponder(torznabErrorResponder)),
+		httpserver.Gzip(httpserver.WithGzipTypes("application/xml", "+xml")),
+	)
+}
+
+// Refuse answers a request in Torznab's words.
+func Refuse(w http.ResponseWriter, why string) {
+	noCacheHeaders(w.Header())
+	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
+	_, _ = io.WriteString(w, renderError(errCodeUnknown, why))
+}
+
 // httpServer is the feed's HTTP server with the limits run serves it under.
 func (ix *Indexer) httpServer() *http.Server {
 	srv := httpserver.New(ix.chain())

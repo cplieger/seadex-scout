@@ -78,7 +78,8 @@ const (
 	QualifierIncomplete Qualifier = "incomplete"
 )
 
-type rowRelease struct {
+// Release is one release the row's entry lists.
+type Release struct {
 	Tracker string `json:"tracker"`
 	Group   string `json:"group,omitempty"`
 	// URL is empty when the upstream link fails usable-link validation.
@@ -106,18 +107,21 @@ type rowRelease struct {
 	UnknownTracker bool `json:"unknown_tracker,omitempty"`
 }
 
-type reportRow struct {
-	Title     string  `json:"title"`
+// Row is one library item, or one season or special of it, against one entry.
+type Row struct {
+	Title string `json:"title"`
+	// ArrID is the item's number in its Sonarr or Radarr.
+	ArrID     int     `json:"-"`
 	Arr       string  `json:"arr"`
 	ArrURL    string  `json:"arr_url,omitempty"`
 	SeaDexURL string  `json:"seadex_url"`
 	Verdict   Verdict `json:"verdict"`
 	// Qualifier is the daemon-vocabulary annotation for the row
 	// (mixed/theoretical/incomplete), empty when none applies.
-	Qualifier     Qualifier    `json:"qualifier,omitempty"`
-	MatchSource   string       `json:"match_source"`
-	CurrentGroups []string     `json:"current_groups,omitempty"`
-	Releases      []rowRelease `json:"releases,omitempty"`
+	Qualifier     Qualifier `json:"qualifier,omitempty"`
+	MatchSource   string    `json:"match_source"`
+	CurrentGroups []string  `json:"current_groups,omitempty"`
+	Releases      []Release `json:"releases,omitempty"`
 	// Order is set on a row of a series Sonarr numbers in another order.
 	Order library.Order `json:"order,omitzero"`
 	// SeriesAniListIDs is set only on a row withheld for AniList: the ids
@@ -163,10 +167,10 @@ type reportRow struct {
 	HiddenAnimeBytesBest int `json:"hidden_animebytes_best,omitempty"`
 }
 
-// incompleteEntry is one SeaDex entry whose AniList lookup failed transiently
+// IncompleteEntry is one SeaDex entry whose AniList lookup failed transiently
 // this run, so its library mapping is unconfirmed: left unmapped, or resolved
 // from an expired memo entry. It renders in the incomplete-mapping section.
-type incompleteEntry struct {
+type IncompleteEntry struct {
 	SeaDexURL string `json:"seadex_url"`
 	AniListID int    `json:"al_id"`
 }
@@ -191,11 +195,11 @@ type itemCounts struct {
 type Report struct {
 	GeneratedAt time.Time      `json:"generated_at"`
 	Totals      map[string]int `json:"totals"`
-	Rows        []reportRow    `json:"rows"`
+	Rows        []Row          `json:"rows"`
 	// Incomplete lists the SeaDex entries whose library mapping could not be
 	// resolved this run (a transient AniList failure), sorted by AniList id.
 	// Empty on a fully resolved run, and omitted from the JSON.
-	Incomplete []incompleteEntry `json:"incomplete_mappings,omitempty"`
+	Incomplete []IncompleteEntry `json:"incomplete_mappings,omitempty"`
 	Items      itemCounts        `json:"items"`
 }
 
@@ -232,7 +236,7 @@ func New(cfg Config) *Auditor {
 // section is empty. incompleteIDs carries the AniList ids whose needed lookup
 // failed transiently this run.
 func (a *Auditor) Audit(matches []match.Match, snap *library.Snapshot, idx *mapping.Index, incompleteIDs map[int]struct{}) Report {
-	rows := make([]reportRow, 0, len(matches))
+	rows := make([]Row, 0, len(matches))
 	covered := make(map[string]struct{})
 	matched := make(map[string]itemStanding)
 	for i := range matches {
@@ -310,21 +314,21 @@ func itemTotals(matched map[string]itemStanding, uncoveredKeys []string) itemCou
 
 // incompleteEntries renders the transiently-unresolved AniList ids as the
 // report's incomplete-mapping section, sorted by id. Nil on a resolved run.
-func incompleteEntries(ids map[int]struct{}) []incompleteEntry {
+func incompleteEntries(ids map[int]struct{}) []IncompleteEntry {
 	if len(ids) == 0 {
 		return nil
 	}
-	out := make([]incompleteEntry, 0, len(ids))
+	out := make([]IncompleteEntry, 0, len(ids))
 	for id := range ids {
-		out = append(out, incompleteEntry{AniListID: id, SeaDexURL: seadex.EntryURL(id)})
+		out = append(out, IncompleteEntry{AniListID: id, SeaDexURL: seadex.EntryURL(id)})
 	}
-	slices.SortFunc(out, func(x, y incompleteEntry) int { return cmp.Compare(x.AniListID, y.AniListID) })
+	slices.SortFunc(out, func(x, y IncompleteEntry) int { return cmp.Compare(x.AniListID, y.AniListID) })
 	return out
 }
 
 // uncoveredRows lists library items that are recognized anime (present in the
 // mapping) but were not covered by any SeaDex match, plus each row's item key.
-func uncoveredRows(snap *library.Snapshot, idx *mapping.Index, covered map[string]struct{}, excludeSpecials bool) (rows []reportRow, keys []string) {
+func uncoveredRows(snap *library.Snapshot, idx *mapping.Index, covered map[string]struct{}, excludeSpecials bool) (rows []Row, keys []string) {
 	if snap == nil {
 		return nil, nil
 	}
@@ -338,8 +342,9 @@ func uncoveredRows(snap *library.Snapshot, idx *mapping.Index, covered map[strin
 			continue
 		}
 		// An uncovered item has no SeaDex-associated record to supply a scope.
-		rows = append(rows, reportRow{
+		rows = append(rows, Row{
 			Title:         it.Title,
+			ArrID:         it.ArrID,
 			Arr:           it.Arr,
 			ArrURL:        it.ArrURL,
 			Verdict:       VerdictNotOnSeaDex,
@@ -354,13 +359,14 @@ func uncoveredRows(snap *library.Snapshot, idx *mapping.Index, covered map[strin
 
 // assess builds one row: classify the entry's releases, resolve the shared
 // comparison decision (align.Decide), and render it as verdict and qualifier.
-func (a *Auditor) assess(m *match.Match) reportRow {
+func (a *Auditor) assess(m *match.Match) Row {
 	releases := a.classifyReleases(&m.Entry)
 	best, alt := a.listedSets(&m.Entry)
 
-	row := reportRow{
+	row := Row{
 		Releases:    releases,
 		Title:       m.Item.Title,
+		ArrID:       m.Item.ArrID,
 		Arr:         m.Arr,
 		ArrURL:      m.Item.ArrURL,
 		SeaDexURL:   seadex.EntryURL(m.Entry.AniListID),
@@ -467,13 +473,13 @@ func rowQualifier(entry *seadex.Entry, d *align.Decision, announceable bool) Qua
 	}
 }
 
-// classifyReleases turns every SeaDex torrent into a rowRelease (group,
+// classifyReleases turns every SeaDex torrent into a Release (group,
 // tracker, usable URL, best flag, curation warnings). DEFINITIVELY AnimeBytes
 // torrents are dropped when the operator has AnimeBytes off. A public-labeled
 // release whose URL evidence is malformed or ambiguous is NOT dropped: it stays
 // listed with Unobtainable set, so a release that drove no verdict is explained.
-func (a *Auditor) classifyReleases(entry *seadex.Entry) []rowRelease {
-	out := make([]rowRelease, 0, len(entry.Torrents))
+func (a *Auditor) classifyReleases(entry *seadex.Entry) []Release {
+	out := make([]Release, 0, len(entry.Torrents))
 	for i := range entry.Torrents {
 		t := &entry.Torrents[i]
 		// Hide only a DEFINITIVELY AB torrent when the toggle is off; ambiguous
@@ -486,7 +492,7 @@ func (a *Auditor) classifyReleases(entry *seadex.Entry) []rowRelease {
 		// readings of the same decision, so "a refusal means no link" is structural.
 		// The refusal REASON comes from the publisher rather than being re-derived.
 		published, refusal := classify.PublishRefusal(t)
-		out = append(out, rowRelease{
+		out = append(out, Release{
 			Tracker:        rel.Tracker,
 			Group:          rel.Group,
 			URL:            published,
@@ -530,8 +536,8 @@ func (a *Auditor) listedSets(entry *seadex.Entry) (best, alt []string) {
 
 // announceable reports whether any listed best could be announced: kept by
 // the tag policy and obtainable.
-func announceable(releases []rowRelease) bool {
-	return slices.ContainsFunc(releases, func(r rowRelease) bool { return r.Best && !r.Filtered && !r.Unobtainable })
+func announceable(releases []Release) bool {
+	return slices.ContainsFunc(releases, func(r Release) bool { return r.Best && !r.Filtered && !r.Unobtainable })
 }
 
 // addUnique appends g to out if not already seen.
@@ -545,12 +551,12 @@ func addUnique(seen map[string]struct{}, out *[]string, g string) {
 
 // sortRows orders rows by verdict actionability, then title, then season and
 // AniList id for same-title rows.
-func sortRows(rows []reportRow) {
+func sortRows(rows []Row) {
 	rank := make(map[Verdict]int, len(verdictOrder))
 	for i, v := range verdictOrder {
 		rank[v] = i
 	}
-	slices.SortStableFunc(rows, func(a, b reportRow) int {
+	slices.SortStableFunc(rows, func(a, b Row) int {
 		if c := cmp.Compare(rank[a.Verdict], rank[b.Verdict]); c != 0 {
 			return c
 		}

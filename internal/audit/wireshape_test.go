@@ -25,7 +25,7 @@ func TestReportJSONWireShapeKeys(t *testing.T) {
 		full := &Report{
 			GeneratedAt: time.Date(2026, time.July, 1, 0, 0, 0, 0, time.UTC),
 			Totals:      map[string]int{string(verdictAlt): 1},
-			Rows: []reportRow{{
+			Rows: []Row{{
 				Title: "Frieren", Arr: "sonarr", ArrURL: "https://sonarr.example/series/frieren",
 				SeaDexURL: "https://seadex.moe/154587/", Verdict: verdictAlt, Qualifier: QualifierMixed,
 				MatchSource: "id", CurrentGroups: []string{"erai"}, AniListID: 154587, Season: 2,
@@ -38,13 +38,13 @@ func TestReportJSONWireShapeKeys(t *testing.T) {
 				SeriesAniListIDs: []int{154587, 182255},
 				CurrentRevision:  release.Revision{Version: 1, Marker: release.RevisionNone},
 				BestRevision:     release.Revision{Version: 2, Marker: release.RevisionRepack},
-				Releases: []rowRelease{{
+				Releases: []Release{{
 					Tracker: "Nyaa", Group: "PMR", URL: "https://nyaa.si/view/1",
 					Warnings: []string{"broken"}, Best: true, Filtered: true,
 					Unobtainable: true, URLError: true, UnknownTracker: true,
 				}},
 			}},
-			Incomplete: []incompleteEntry{{SeaDexURL: "https://seadex.moe/7/", AniListID: 7}},
+			Incomplete: []IncompleteEntry{{SeaDexURL: "https://seadex.moe/7/", AniListID: 7}},
 		}
 
 		data, err := renderJSON(full)
@@ -119,7 +119,7 @@ func TestReportJSONWireShapeKeys(t *testing.T) {
 		minimal := &Report{
 			GeneratedAt: time.Date(2026, time.July, 1, 0, 0, 0, 0, time.UTC),
 			Totals:      map[string]int{},
-			Rows: []reportRow{{
+			Rows: []Row{{
 				Title: "Bare", Arr: "sonarr", SeaDexURL: "https://seadex.moe/1/",
 				Verdict: VerdictNoFile, MatchSource: "id", AniListID: 1,
 			}},

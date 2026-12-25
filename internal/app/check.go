@@ -1,0 +1,303 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/cplieger/animap/mapread"
+	"github.com/cplieger/bolttable/v2"
+	"github.com/cplieger/go/httpclient"
+	"github.com/cplieger/go/process/job"
+	"github.com/cplieger/seadex-scout/internal/anilist"
+	"github.com/cplieger/seadex-scout/internal/arrwalk"
+	"github.com/cplieger/seadex-scout/internal/audit"
+	"github.com/cplieger/seadex-scout/internal/degradation"
+	"github.com/cplieger/seadex-scout/internal/library"
+	"github.com/cplieger/seadex-scout/internal/mapping"
+	"github.com/cplieger/seadex-scout/internal/match"
+	"github.com/cplieger/seadex-scout/internal/seadex"
+	"github.com/cplieger/seadex-scout/internal/seadexapi"
+)
+
+const (
+	jobFullCheck = "full_check"
+	laneChecks   = "checks" // no two checks at once
+	// checkLimit ends a full check that hangs. A first one over a large
+	// library takes some minutes, most of them waiting for AniList.
+	checkLimit = 2 * time.Hour
+	checkRetry = 15 * time.Minute
+)
+
+// Why a full check gave nothing new.
+const (
+	failNoServer = "no_library_server"
+	failLibrary  = "library_away"
+	failSeaDex   = "seadex_away"
+	failIDMap    = "id_map_away"
+	missPart     = "in_part"
+)
+
+// sources reads the world outside. The clients live as long as the app, so
+// that each site keeps its pace and its connections.
+type sources struct {
+	log     *slog.Logger
+	seadex  func(ctx context.Context) ([]seadex.Entry, error)
+	idMap   func(ctx context.Context, last *mapping.Cache) (mapping.Cache, *mapping.Index, error)
+	anilist match.AniListClient
+}
+
+func newSources(log *slog.Logger, version string) *sources {
+	seaDex := seadexapi.NewClient(httpclient.New(2*time.Minute), seadex.DefaultBaseURL, seadexapi.WithPageDelay(seadexapi.DefaultPageDelay), seadexapi.WithLogger(log))
+	idMap := mapping.NewLoader(httpclient.New(2*time.Minute), mapread.Source{Repo: mapping.DefaultRepo},
+		mapping.WithRefresh(mapping.DefaultRefresh), mapping.WithLogger(log), mapping.WithBuild(version))
+	return &sources{
+		log: log, seadex: seaDex.FetchEntries, idMap: idMap.Load,
+		anilist: anilist.NewClient(httpclient.New(30*time.Second), anilist.DefaultURL, anilist.WithRate(anilist.DefaultRate), anilist.WithLogger(log)),
+	}
+}
+
+// policy is the settings a check goes by, as they were when it began.
+type policy struct {
+	conn Connections
+	out  LibraryFilters
+}
+
+func (a *App) policy(ctx context.Context) (policy, error) {
+	conn, err := connections.Read(ctx, a.db)
+	if err != nil {
+		return policy{}, err
+	}
+	out, err := filters.Read(ctx, a.db)
+	return policy{conn: conn.Value, out: out.Value}, err
+}
+
+// fullCheck reads the library, SeaDex and the ID map, compares them and puts
+// the result in place of the last one, all in one save. A source that does
+// not answer keeps what it had, and the list says so.
+func (a *App) fullCheck(ctx context.Context, run *job.Run) error {
+	p, err := a.policy(ctx)
+	if err != nil {
+		return err
+	}
+	servers := p.conn.Servers
+	if len(servers) == 0 {
+		return job.Fail(failNoServer, errors.New("no Sonarr or Radarr is set up"))
+	}
+	w, err := loadWorld(ctx, a.db, p.conn.ids())
+	if err != nil {
+		return err
+	}
+	last := w.readings
+	w.readings = map[string]Reading{}
+
+	run.Phase("library")
+	a.readLibrary(ctx, &w, last, servers)
+	run.Phase("id_map")
+	index := a.readIDMap(ctx, &w, last[sourceIDMap])
+	run.Phase("seadex")
+	fresh := a.readSeaDex(ctx, &w, last[sourceSeaDex])
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if known := w.enough(servers); known != nil {
+		return known
+	}
+
+	run.Phase("compare")
+	snap := library.Snapshot{TakenAt: time.Now().UTC()}
+	for i := range servers {
+		snap.Items = append(snap.Items, w.items[servers[i].ID]...)
+	}
+	rows, unknown := a.compare(ctx, &w, &snap, index, &p, fresh)
+	if ctx.Err() != nil {
+		return ctx.Err() // an unfinished comparison would call titles missing
+	}
+
+	saving, err := run.Saving(ctx)
+	if err != nil {
+		return err
+	}
+	if err := a.db.Update(saving, func(tx *bolttable.Tx) error { return w.save(tx, rows) }); err != nil {
+		return err
+	}
+	a.log.Info("full check done", "titles", len(rows), "seadex_entries", len(w.entries), "library_items", len(snap.Items), "names_unknown", unknown)
+	if fresh {
+		if err := a.feed.rebuild(saving, w.entries, feedInfo(index, &snap, w.ownOrder(), w.names)); err != nil {
+			a.log.Error("the feed was not renewed", "error", err)
+		}
+	}
+	if unknown > 0 || len(freshness(w.readings).Missing) > 0 {
+		return job.Miss(missPart, nil)
+	}
+	return nil
+}
+
+// compare works out the library list and keeps the names AniList gave.
+// unknown counts the entries it could not ask AniList for.
+func (a *App) compare(ctx context.Context, w *world, snap *library.Snapshot, index *mapping.Index, p *policy, fresh bool) (rows map[string]Title, unknown int) {
+	result := match.New(match.Config{AniList: a.outside.anilist, Logger: a.log, ExcludeSpecials: p.out.NoSpecials}).Match(ctx, w.entries, snap, index, w.names)
+	if ctx.Err() != nil {
+		return nil, 0
+	}
+	if fresh {
+		match.PruneMemo(&result, w.entries)
+	}
+	w.names = result.Memo
+	report := audit.New(audit.Config{TagFilter: p.out.tags(), ExcludeSpecials: p.out.NoSpecials, AnimeBytes: p.conn.AnimeBytes.Account}).
+		Audit(result.Matches, snap, index, result.IncompleteIDs)
+	rows = make(map[string]Title, len(report.Rows))
+	for i := range report.Rows {
+		t := titleOf(p.conn.of(report.Rows[i].Arr), &report.Rows[i])
+		rows[t.ID] = t
+	}
+	return rows, len(result.IncompleteIDs)
+}
+
+// of is the number of the server of a kind.
+func (c *Connections) of(kind string) string {
+	for i := range c.Servers {
+		if string(c.Servers[i].Kind) == kind {
+			return c.Servers[i].ID
+		}
+	}
+	return ""
+}
+
+func (w *world) ownOrder() []int {
+	var out []int
+	for _, r := range w.readings {
+		out = append(out, r.OwnOrder...)
+	}
+	return out
+}
+
+// enough refuses to compare where a part was never read: nothing known is not
+// the same as nothing there.
+func (w *world) enough(servers []LibraryServer) error {
+	known := func(source string) bool { return !w.readings[source].At.IsZero() }
+	switch {
+	case !slices.ContainsFunc(servers, func(s LibraryServer) bool { return known(s.ID) }):
+		return job.Fail(failLibrary, errors.New("no library server was ever read"))
+	case !known(sourceSeaDex):
+		return job.Fail(failSeaDex, errors.New("SeaDex was never read"))
+	case !known(sourceIDMap):
+		return job.Fail(failIDMap, errors.New("the ID map was never read"))
+	}
+	return nil
+}
+
+// readLibrary reads every server, each for itself: one that is away or gives
+// too little keeps its last list.
+func (a *App) readLibrary(ctx context.Context, w *world, last map[string]Reading, servers []LibraryServer) {
+	type answer struct {
+		reading Reading
+		items   []library.Item
+	}
+	answers := make([]answer, len(servers))
+	var all sync.WaitGroup
+	for i := range servers {
+		all.Go(func() {
+			s := &servers[i]
+			answers[i].reading, answers[i].items = a.readServer(ctx, s, last[s.ID], w.items[s.ID])
+		})
+	}
+	all.Wait()
+	for i := range servers {
+		w.readings[servers[i].ID], w.items[servers[i].ID] = answers[i].reading, answers[i].items
+	}
+}
+
+func (a *App) readServer(ctx context.Context, s *LibraryServer, last Reading, had []library.Item) (Reading, []library.Item) {
+	snap, orders, err := a.walk(ctx, s)
+	// A list that shows a series in its own order counts at once. That it is
+	// back in the aired order counts only from a list that is believed.
+	last.OwnOrder = orders.Joined(last.OwnOrder)
+	log := a.log.With("server", s.ID, "kind", s.Kind)
+	if last.Missed = missed(err); err != nil {
+		if ctx.Err() == nil {
+			log.Warn("a library server was not read; its last list stays", "why", last.Missed, "error", httpclient.LogSafeError(err))
+		}
+		return last, had
+	}
+	if degradation.Shrunk(len(snap.Items), len(had)) && last.Shrunk+1 < degradation.ShrunkWalkAcceptThreshold {
+		last.Shrunk++
+		last.Missed = missedShrunk
+		log.Warn("a library server lists less than half of what it had; its last list stays", "now", len(snap.Items), "before", len(had), "times", last.Shrunk)
+		return last, had
+	}
+	read := Reading{At: snap.TakenAt, Count: len(snap.Items), OwnOrder: last.OwnOrder}
+	if orders.Clean {
+		read.OwnOrder = orders.Released(last.OwnOrder)
+	}
+	if snap.Partial {
+		read.Missed = missedPart // single series; their lines say so
+	}
+	return read, snap.Items
+}
+
+// walk reads the whole library of one server.
+func (a *App) walk(ctx context.Context, s *LibraryServer) (library.Snapshot, arrwalk.SonarrOrders, error) {
+	conf := arrwalk.Config{Logger: a.log, IncludeTags: s.OnlyTags, ExcludeTags: s.SkipTags}
+	if s.Kind == Sonarr {
+		c, err := s.sonarr(3)
+		if err != nil {
+			return library.Snapshot{}, arrwalk.SonarrOrders{}, err
+		}
+		defer c.Close()
+		conf.Sonarr, conf.SonarrURL = arrwalk.FromSonarr(c), s.linkBase()
+	} else {
+		c, err := s.radarr(3)
+		if err != nil {
+			return library.Snapshot{}, arrwalk.SonarrOrders{}, err
+		}
+		defer c.Close()
+		conf.Radarr, conf.RadarrURL = c, s.linkBase()
+	}
+	return arrwalk.NewWalker(&conf).Walk(ctx)
+}
+
+func (a *App) readIDMap(ctx context.Context, w *world, last Reading) *mapping.Index {
+	cache, index, err := a.outside.idMap(ctx, &w.idMap)
+	w.idMap = cache
+	r := Reading{At: cache.FetchedAt, Count: index.Len()}
+	if err != nil {
+		r.Missed = missedAway
+		if index.Len() == 0 {
+			r = last
+			r.Missed = missedAway
+		}
+		if ctx.Err() == nil {
+			a.log.Warn("the ID map was not renewed", "error", httpclient.LogSafeError(err), "entries", index.Len())
+		}
+	}
+	w.readings[sourceIDMap] = r
+	return index
+}
+
+// readSeaDex takes the whole of SeaDex or nothing of it.
+func (a *App) readSeaDex(ctx context.Context, w *world, last Reading) (fresh bool) {
+	at := time.Now().UTC()
+	list, err := a.outside.seadex(ctx)
+	if err == nil && len(list) > 0 {
+		w.entries = list
+		w.readings[sourceSeaDex] = Reading{At: at, Count: len(list)}
+		return true
+	}
+	last.Missed = missedAway
+	w.readings[sourceSeaDex] = last
+	if ctx.Err() == nil {
+		a.log.Warn("SeaDex was not read; its last list stays", "error", httpclient.LogSafeError(err))
+	}
+	return false
+}
+
+func prowlarrClient() *http.Client {
+	c := httpclient.New(time.Minute)
+	c.CheckRedirect = httpclient.RedirectPolicy(httpclient.WithSameOrigin(true)) // the key stays with Prowlarr
+	return c
+}

@@ -33,7 +33,7 @@ func TestWriteFilesWritesTimestampedPair(t *testing.T) {
 	r := &Report{
 		GeneratedAt: time.Date(2026, 7, 11, 15, 4, 5, 0, time.UTC),
 		Totals:      map[string]int{string(VerdictBest): 1},
-		Rows:        []reportRow{{Title: "Frieren", Arr: "sonarr", Verdict: VerdictBest}},
+		Rows:        []Row{{Title: "Frieren", Arr: "sonarr", Verdict: VerdictBest}},
 	}
 
 	if err := r.WriteFiles(t.Context(), dir, slog.New(slog.NewTextHandler(io.Discard, nil))); err != nil {
@@ -99,7 +99,7 @@ func TestWriteFilesMarkdownFailureLeavesJSONAndWrapsError(t *testing.T) {
 	r := &Report{
 		GeneratedAt: time.Date(2026, 7, 11, 15, 4, 5, 0, time.UTC),
 		Totals:      map[string]int{},
-		Rows:        []reportRow{{Title: "Frieren", Arr: "sonarr", Verdict: VerdictBest}},
+		Rows:        []Row{{Title: "Frieren", Arr: "sonarr", Verdict: VerdictBest}},
 	}
 	base := filepath.Join(dir, "report-2026-07-11T15-04-05Z")
 	if err := os.Symlink("missing-target", base+".md"); err != nil {
@@ -139,7 +139,7 @@ func TestWriteFilesReportWrittenLineCarriesAlertAttributes(t *testing.T) {
 	var buf strings.Builder
 	r := &Report{
 		GeneratedAt: time.Date(2026, 7, 11, 15, 4, 5, 0, time.UTC),
-		Rows: []reportRow{
+		Rows: []Row{
 			{Title: "Sound! Euphonium the Movie", AniListID: 101992, Arr: "radarr", Verdict: VerdictBest},
 			{Title: "Sound! Euphonium the Movie", AniListID: 101992, Arr: "sonarr", Verdict: verdictAlt},
 		},
@@ -174,7 +174,7 @@ func TestWriteFilesRedactsArrURLCredentials(t *testing.T) {
 	r := &Report{
 		GeneratedAt: time.Date(2026, 7, 11, 15, 4, 5, 0, time.UTC),
 		Totals:      map[string]int{string(VerdictBest): 1},
-		Rows: []reportRow{{
+		Rows: []Row{{
 			Title:   "Frieren",
 			Arr:     "sonarr",
 			Verdict: VerdictBest,
@@ -307,8 +307,8 @@ func TestWriteFilesSameSecondRerunKeepsBothPairs(t *testing.T) {
 	dir := t.TempDir()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	stamp := time.Date(2026, 7, 11, 15, 4, 5, 0, time.UTC)
-	first := &Report{GeneratedAt: stamp, Totals: map[string]int{}, Rows: []reportRow{{Title: "First", Arr: "sonarr", Verdict: VerdictBest}}}
-	second := &Report{GeneratedAt: stamp, Totals: map[string]int{}, Rows: []reportRow{{Title: "Second", Arr: "sonarr", Verdict: VerdictBest}}}
+	first := &Report{GeneratedAt: stamp, Totals: map[string]int{}, Rows: []Row{{Title: "First", Arr: "sonarr", Verdict: VerdictBest}}}
+	second := &Report{GeneratedAt: stamp, Totals: map[string]int{}, Rows: []Row{{Title: "Second", Arr: "sonarr", Verdict: VerdictBest}}}
 
 	if err := first.WriteFiles(t.Context(), dir, log); err != nil {
 		t.Fatalf("first WriteFiles: %v", err)
