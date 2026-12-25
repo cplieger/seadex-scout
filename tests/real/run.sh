@@ -18,6 +18,16 @@ docker compose -p house up -d --quiet-pull
 until_ok 30 sh -c 'docker inspect -f "{{.State.Health.Status}}" seadex-scout | grep -q "^healthy"'
 want "the container is healthy as its own user" "$(docker inspect -f '{{.State.Health.Status}} {{.Config.User}}' seadex-scout)" "healthy nonroot:nonroot"
 
+# As a hardened home runs it: another user, nothing writable but /data, no
+# rights and no port.
+strict=$(mktemp -d)
+sudo chown 1000:1000 "$strict"
+docker run -d --name strict --user 1000:1000 --read-only --cap-drop ALL --security-opt no-new-privileges:true --memory 512m --pids-limit 64 \
+  --tmpfs /tmp:size=16m,mode=1777,noexec,nosuid,nodev -v "$strict:/data" ghcr.io/cplieger/seadex-scout:next > /dev/null
+until_ok 30 sh -c 'docker inspect -f "{{.State.Health.Status}}" strict | grep -q "^healthy"'
+want "it runs read-only, as another user, without rights" "$(docker exec strict /seadex-scout call library.list | jq -c .missing)" '["comparison"]'
+docker rm -f strict > /dev/null
+
 # Sonarr 5 and the stand-in for Prowlarr stand in the app's network, Sonarr 4
 # in another one.
 docker network create elsewhere > /dev/null
