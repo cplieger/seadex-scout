@@ -201,5 +201,15 @@ want "connected to Sonarr 4" "$(servers sonarr http://sonarr4:8989 "${key[sonarr
 checked
 want "a season goes to Sonarr 4" "$(send frieren 1)" "sent "
 want "and is fetched once there" "$(fetched sonarr4)" 1
+want "a quick check asks SeaDex for what changed" "$(scout run quick_check.start | jq -r .state)" "done"
+want "nothing is wrong" "$(scout call problems.list | jq -c '[.items[].code]')" '[]'
+docker stop -t 5 radarr >/dev/null
+scout run full_check.start >/dev/null || true
+want "Radarr away is said" "$(scout call problems.list | jq -c '[.items[].code]')" '["library_away"]'
+want "and its film stays in the list" "$(scout call library.list '{"name":"silent"}' | jq .total)" 1
+docker start radarr >/dev/null
+until_ok 60 sonarr radarr 18978 v3 GET /system/status
+scout run full_check.start >/dev/null || true
+want "and it goes when Radarr is back" "$(scout call problems.list | jq -c '[.items[].code]')" '[]'
 want "no key and no secret in the log" "$(docker logs seadex-scout 2>&1 | grep -c -e "$secret" -e "${key[sonarr5]}" -e "${key[sonarr4]}" -e "${key[radarr]}")" 0
 exit $failed
