@@ -83,6 +83,9 @@ func (m *Match) Special() bool {
 	if m.Arr != library.ArrSonarr {
 		return false
 	}
+	if m.InLibrary() && align.OrderUnread(m.Item) {
+		return false // unknown this time, and hiding it would end its finding
+	}
 	if t := m.translation(); t != nil && t.Cause == align.Placed {
 		return t.Special()
 	}

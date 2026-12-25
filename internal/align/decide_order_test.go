@@ -287,3 +287,59 @@ func TestHoldsFileReadsTheTranslatedScope(t *testing.T) {
 		})
 	}
 }
+
+// TestDecideJudgesEachSeasonOfATranslation: pairs over two seasons are best
+// only when both seasons are; a season with a file Sonarr did not send is
+// unknown, not empty; and an entry Sonarr links to other AniList ids is
+// withheld, not asked about.
+func TestDecideJudgesEachSeasonOfATranslation(t *testing.T) {
+	listed := []align.SeriesEpisode{
+		{Season: 1, Episode: 1, TVDBID: 11},
+		{Season: 1, Episode: 2, TVDBID: 12},
+		{Season: 2, Episode: 1, TVDBID: 21},
+		{Season: 2, Episode: 2, TVDBID: 22},
+		{Season: 2, Episode: 3, TVDBID: 23},
+	}
+	place := func(ids ...int) []mapping.Placement {
+		var out []mapping.Placement
+		for i, id := range ids {
+			out = append(out, mapping.Placement{Season: 1, Episode: i + 1, TVDBID: id})
+		}
+		return out
+	}
+	both := place(11, 12, 21, 22)
+	held := func(first, second string) library.Item {
+		it := orderSeries(listed, bookOrder, first, align.Pair{Season: 1, Episode: 1}, align.Pair{Season: 1, Episode: 2})
+		on := library.ListedEpisode{Group: second, HasFile: true}
+		it.Listed[2][1], it.Listed[2][2] = on, on
+		it.SeasonGroups[2] = []string{second}
+		return it
+	}
+	unread := held("best", "best")
+	delete(unread.Listed, 1)
+	other := held("best", "best")
+	other.AniListIDs = []int{7}
+	for _, tc := range []struct {
+		name   string
+		item   library.Item
+		placed []mapping.Placement
+		want   align.Outcome
+	}{
+		{"both seasons hold the best", held("best", "best"), both, align.OutcomeAligned},
+		{"one season holds the best, the other does not", held("best", "worse"), both, align.OutcomeMixed},
+		{"a whole season with a file that was not sent", unread, place(11, 12), align.OutcomeUnverifiable},
+		{"not placed, and Sonarr links other AniList entries", other, place(99), align.OutcomeWithheld},
+		{"not placed", held("best", "best"), place(99), align.OutcomeNotPlaced},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := mapping.Record{AniListID: 5, TvdbID: 1, SeasonKind: mapping.SeasonAbsent}
+			e := &align.Entry{Record: &rec, Placements: tc.placed, AniListID: 5}
+			if d := align.Decide(&tc.item, e, &align.Listing{Best: []string{"best"}}); d.Outcome != tc.want {
+				t.Errorf("Outcome = %v, want %v (groups %v)", d.Outcome, tc.want, d.Groups)
+			}
+			if got, want := align.Unread(&tc.item, e), tc.want == align.OutcomeUnverifiable; got != want {
+				t.Errorf("Unread = %v, want %v", got, want)
+			}
+		})
+	}
+}

@@ -176,13 +176,14 @@ type Decision struct {
 func Decide(item *library.Item, e *Entry, listing *Listing) Decision {
 	noBest := len(listing.Best) == 0
 	t := Translate(item, e)
-	if t != nil && t.Cause != Placed {
+	reason := withholding(item, e, t)
+	if t != nil && t.Cause != Placed && reason == WithheldNone {
 		return notPlaced(item, t, noBest)
 	}
-	if reason := withholding(item, e, t); reason != WithheldNone {
+	if reason != WithheldNone {
 		d := Decision{Outcome: OutcomeWithheld, Withheld: reason, NoBest: noBest, Translated: t}
 		d.Kind, d.Season = RecordSeason(e.Record)
-		if t != nil {
+		if t != nil && t.Cause == Placed {
 			d.Kind, d.Season = t.Kind, t.Season
 		}
 		return d
@@ -215,12 +216,13 @@ func Decide(item *library.Item, e *Entry, listing *Listing) Decision {
 		// whole-series recommendation is judged against every real season on disk,
 		// conservatively: best only when every filed season provenly carries a best group.
 		s := summarizeWholeSeries(item, listing, e.SiblingSeasons, e.Seasons)
-		d.Groups, d.Approx = s.Groups, s.Approx
-		d.Standing = wholeSeriesStanding(&s)
-		if d.Standing == StandingBestSuperseded {
-			d.setSuperseded(s.superseded, s.held, listing)
-		}
+		d.setSummary(&s, listing)
 	default:
+		if units, several := translatedUnits(item, t); several {
+			s := summarize(units, listing)
+			d.setSummary(&s, listing)
+			break
+		}
 		// Cloned at the edge: scope() takes the single-unit groups verbatim from
 		// the library snapshot a concurrent daemon cycle owns and rebuilds, so
 		// the exported Decision must not be a window into it.
@@ -241,7 +243,8 @@ func Decide(item *library.Item, e *Entry, listing *Listing) Decision {
 // series metadata a failed placeholder keeps, so they hold there too, except
 // that an entry placed on episodes of its season is not withheld on a
 // placeholder: the listing it lacks could place it on part of the season,
-// which is exempt. A copy its series' order does not place is never withheld.
+// which is exempt. A copy its series' order does not place is judged by where
+// the aired order puts it.
 func Withholding(item *library.Item, e *Entry) WithholdReason {
 	return withholding(item, e, Translate(item, e))
 }
@@ -253,7 +256,7 @@ func withholding(item *library.Item, e *Entry, t *Translation) WithholdReason {
 		return WithheldNone
 	case t != nil && t.Cause == Placed && t.Kind == ScopeSeason:
 		return WithheldAniList
-	case t != nil:
+	case t != nil && t.Cause == Placed:
 		return WithheldNone
 	}
 	switch scope(item, e.Record, e.Specials, e.Episodes).Kind {
@@ -466,4 +469,22 @@ func (d *Decision) Unplaced() string {
 		return ""
 	}
 	return d.Translated.Cause.String()
+}
+
+// setSummary records what the seasons of s hold together.
+func (d *Decision) setSummary(s *summary, listing *Listing) {
+	d.Groups, d.Approx = s.Groups, s.Approx
+	d.Standing = wholeSeriesStanding(s)
+	if d.Standing == StandingBestSuperseded {
+		d.setSuperseded(s.superseded, s.held, listing)
+	}
+}
+
+// translatedUnits is pairUnits of a translation onto episodes, several false
+// for any other copy.
+func translatedUnits(item *library.Item, t *Translation) (units []seasonUnit, several bool) {
+	if t == nil || t.Kind != ScopeEpisodes {
+		return nil, false
+	}
+	return pairUnits(item, t.Pairs)
 }

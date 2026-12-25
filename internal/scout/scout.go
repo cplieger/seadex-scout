@@ -824,9 +824,11 @@ func preserved(failedItems notify.Preserve, result *match.Result) notify.Preserv
 	}
 	for i := range result.Matches {
 		switch m := &result.Matches[i]; {
+		case m.InLibrary() && align.Unread(m.Item, m.AlignEntry()):
+			add(copyOwner(m))
 		case m.InLibrary() && align.Withholding(m.Item, m.AlignEntry()) != align.WithheldNone:
 			delete(p, copyOwner(m))
-		case m.SpecialsUnknown() || m.InLibrary() && align.Unread(m.Item, m.AlignEntry()):
+		case m.SpecialsUnknown():
 			add(copyOwner(m))
 		}
 	}

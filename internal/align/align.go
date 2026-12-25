@@ -171,7 +171,8 @@ func seasonScope(item *library.Item, season int) scopeResult {
 // no file reads missing; false when a pair's file state is unknown.
 func translatedScope(item *library.Item, t *Translation) (scopeResult, bool) {
 	if t.Kind == ScopeSeason {
-		return seasonScope(item, t.Season), true
+		_, listed := item.Listed[t.Season] // absent when a file on it was not read
+		return seasonScope(item, t.Season), listed
 	}
 	scoped, known := pairsScope(t.Pairs, func(p Pair) (library.ListedEpisode, bool) {
 		if p.Season == specialSeason {
@@ -590,10 +591,8 @@ type summary struct {
 	// superseded is the set of best groups held behind the listing once each
 	// group's held revision is folded across the counted seasons, and held
 	// the folded reading per best group.
-	superseded []string
-	held       map[string]release.Revision
-	// seasons are the counted seasons, ascending.
-	seasons     []int
+	superseded  []string
+	held        map[string]release.Revision
 	Seasons     int
 	AnyAlt      bool
 	AnyUnlisted bool
@@ -611,18 +610,52 @@ type summary struct {
 // seasons are THIS entry's is ownSeason's single-source call. Reachable edge: an
 // item whose every season belongs to siblings sums to ZERO seasons.
 func summarizeWholeSeries(item *library.Item, listing *Listing, siblingSeasons []int, seasons []mapping.SeasonRange) summary {
+	var units []seasonUnit
+	for season, groups := range item.SeasonGroups {
+		if season != specialSeason && len(groups) > 0 && ownSeason(season, siblingSeasons, seasons) {
+			units = append(units, seasonUnit{groups: groups, revisions: item.SeasonRevisions[season]})
+		}
+	}
+	return summarize(units, listing)
+}
+
+// seasonUnit is what one season holds for an entry.
+type seasonUnit struct {
+	revisions map[string]release.Revision
+	groups    []string
+}
+
+// pairUnits is what each season holds of pairs, sorted; a season without a
+// file on any of them is left out. ok is false for pairs of one season alone,
+// which are one unit.
+func pairUnits(item *library.Item, pairs []Pair) (units []seasonUnit, ok bool) {
+	if pairs[0].Season == pairs[len(pairs)-1].Season {
+		return nil, false
+	}
+	for len(pairs) > 0 {
+		n := slices.IndexFunc(pairs, func(p Pair) bool { return p.Season != pairs[0].Season })
+		if n < 0 {
+			n = len(pairs)
+		}
+		if scoped, known := pairsScope(pairs[:n], listedIn(item)); known && scoped.HasFile {
+			units = append(units, seasonUnit{groups: scoped.Groups, revisions: scoped.Revisions})
+		}
+		pairs = pairs[n:]
+	}
+	return units, true
+}
+
+// summarize judges each unit by itself, so that one good season does not
+// answer for another.
+func summarize(units []seasonUnit, listing *Listing) summary {
 	seen := make(map[string]struct{})
 	var s summary
 	var bestGroups []string
 	readings := make(map[string][]release.Revision)
-	for season, groups := range item.SeasonGroups {
-		if season == specialSeason || len(groups) == 0 || !ownSeason(season, siblingSeasons, seasons) {
-			continue
-		}
+	for _, u := range units {
 		s.Seasons++
-		s.seasons = append(s.seasons, season)
-		s.Groups = appendMissingGroups(s.Groups, seen, groups)
-		switch groupLadder(groups, listing) {
+		s.Groups = appendMissingGroups(s.Groups, seen, u.groups)
+		switch groupLadder(u.groups, listing) {
 		case StandingAlt:
 			s.AnyAlt = true
 		case StandingUnlisted:
@@ -630,14 +663,14 @@ func summarizeWholeSeries(item *library.Item, listing *Listing, siblingSeasons [
 		case StandingUnverified:
 			s.AnyUnverified = true
 		case StandingBest:
-			bestGroups = append(bestGroups, groups...)
-			for _, group := range groups {
+			bestGroups = append(bestGroups, u.groups...)
+			for _, group := range u.groups {
 				normalized := release.NormalizeGroup(group)
-				readings[normalized] = append(readings[normalized], item.SeasonRevisions[season][normalized])
+				readings[normalized] = append(readings[normalized], u.revisions[normalized])
 			}
 		case StandingNoFile, StandingBestSuperseded:
-			// unreachable: the loop skips empty seasons and groupLadder
-			// never reads revisions
+			// unreachable: a unit holds a file and groupLadder never reads
+			// revisions
 		}
 	}
 	// The listing's newest revision spans the whole entry, so a season with no
@@ -649,7 +682,6 @@ func summarizeWholeSeries(item *library.Item, listing *Listing, siblingSeasons [
 	}
 	s.superseded = supersededGroups(bestGroups, s.held, listing)
 	slices.Sort(s.Groups)
-	slices.Sort(s.seasons)
 	s.Approx = s.Seasons > 1 || len(s.Groups) > 1
 	return s
 }
