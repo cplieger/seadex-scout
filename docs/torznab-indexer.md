@@ -63,7 +63,20 @@ A Custom Format with only the tier flag, `Freeleech25` or `Freeleech75` alone, s
 
 ## 4. Score them on your anime quality profile
 
-Open Settings, Profiles, your anime profile, Custom Formats. Give `SeaDex (best)` a high positive score, such as `100`, and `SeaDex (alt)` a lower one, such as `50`. Sonarr and Radarr now prefer, and upgrade to, SeaDex's pick over an equal non-SeaDex release.
+Open Settings, Profiles, your anime profile, Custom Formats. Give `SeaDex (best)` a high positive score, such as `100`, and `SeaDex (alt)` a lower one, such as `50`.
+
+Two more settings in the same profile decide whether a score can replace a file you already have:
+
+1. Tick **Upgrades Allowed**.
+2. Set **Upgrade Until Custom Format Score** to at least the score of `SeaDex (best)`, for example `10000`.
+
+In a new profile upgrades are off and that score is `0`. Sonarr and Radarr then fetch what is missing, but they never replace a file for its score. With both set, they prefer, and upgrade to, SeaDex's pick over an equal non-SeaDex release.
+
+Sonarr and Radarr score a file by the flags of the release they grabbed it as. A file that came another way, such as a manual import, usually has no such flags. They can then grab SeaDex's pick again although you already have it. To prevent that, set the flags on those files by hand:
+
+1. In Sonarr, open the series and click **Manage Episodes**. In Radarr, open the movie and click **Manage Files**.
+2. Select the files that are SeaDex's pick.
+3. In the list at the bottom, choose **Select Indexer Flags** and pick the two flags from the first table in [Create two Custom Formats](#3-create-two-custom-formats).
 
 An RSS title takes the release's revision, a `v2`, `PROPER` or `REPACK`, by the rule [How seadex-scout works](how-it-works.md#revisions) describes, where the title has a place for it. That holds even when only one reissued episode of a pack carries it. A tracker's own title for a pack gets the revision only when it names the whole season, such as `S01`.
 
