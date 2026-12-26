@@ -1,6 +1,7 @@
 package compare
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
@@ -110,5 +111,33 @@ func TestCompareAltGroupsOnEveryStatus(t *testing.T) {
 				t.Errorf("Compare(held %v, incomplete %v).AltGroups = %q, want %q", tt.held, tt.incomplete, got[0].AltGroups, want)
 			}
 		})
+	}
+}
+
+// TestCompareReadsNoFileNamesForTheGroupsOfAFinding: a finding's groups come
+// from what SeaDex says of each release, so an alternative with 400 files costs
+// what one with a single file does.
+func TestCompareReadsNoFileNamesForTheGroupsOfAFinding(t *testing.T) {
+	c := comparer(filter.Options{})
+	held := []string{"horriblesubs"}
+	cost := func(files int) float64 {
+		alt := seadex.Torrent{ReleaseGroup: "Judas", Tracker: "Nyaa", URL: "https://nyaa.si/view/2"}
+		for i := range files {
+			alt.Files = append(alt.Files, seadex.File{Name: fmt.Sprintf("[Judas] Show - S01E%03d (BD 1080p HEVC).mkv", i+1), Length: 1 << 30})
+		}
+		ms := []match.Match{{
+			Item: &library.Item{Title: "Show", Groups: held, SeasonGroups: map[int][]string{1: held}}, Arr: library.ArrSonarr,
+			Entry: seadex.Entry{AniListID: 7, Torrents: []seadex.Torrent{
+				{IsBest: true, ReleaseGroup: "SubsPlease", Tracker: "Nyaa", URL: "https://nyaa.si/view/1"}, alt,
+			}},
+			Record: mapping.Record{SeasonTvdb: 1},
+		}}
+		if got := c.Compare(ms); len(got) != 1 || !slices.Equal(got[0].AltGroups, []string{"judas"}) {
+			t.Fatalf("Compare over %d files = %+v, want one finding with the alternative judas", files, got)
+		}
+		return testing.AllocsPerRun(10, func() { c.Compare(ms) })
+	}
+	if one, many := cost(1), cost(400); many > one {
+		t.Errorf("a finding whose alternative has 400 files takes %v allocations, with one file %v; want the same", many, one)
 	}
 }

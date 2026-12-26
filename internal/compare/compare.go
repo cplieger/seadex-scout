@@ -364,8 +364,7 @@ func (c *Comparer) listedGroups(entry *seadex.Entry) (listed, alt []string) {
 	shown := make(map[string]bool, len(entry.Torrents))
 	for i := range entry.Torrents {
 		t := &entry.Torrents[i]
-		rel := classify.Torrent(entry, t)
-		g := release.NormalizeGroup(rel.Group)
+		g := release.NormalizeGroup(classify.Listing(t).Group)
 		isBest, seen := best[g]
 		if !seen {
 			listed = append(listed, g)
