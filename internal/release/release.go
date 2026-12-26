@@ -80,6 +80,11 @@ var (
 	// before the first digit, which misses compact spellings such as
 	// "BD1080p" and "1920x1080p" that the live SeaDex catalogue uses.
 	reResolution = regexp.MustCompile(`(?:^|[^0-9])(` + nametoken.Alternation(resolutionHeights) + `)(?:$|` + nametoken.NonWordEdge + `)`)
+	// reFrame matches a frame size and reOtherResolution any NNNp token
+	// (frameResolution). reFrame ends in the digit that makes a number too long,
+	// never in the separator, which the next size starts with.
+	reOtherResolution = regexp.MustCompile(`(?i)\b\d{3,4}[pi]\b`)
+	reFrame           = regexp.MustCompile(`(?:^|\D)(\d{3,4})[xX×](\d{3,4})(\d?)`)
 	// reBitrate / reCRF / reRemux / reEncode match the raw evidence text in
 	// place, with explicit edges instead of \b.
 	reBitrate = regexp.MustCompile(`(?:^|` + nametoken.NonWordEdge + `)\d+[\s._-]?(?:` + nametoken.Alternation([]string{"kbps", "mbps"}) + `)(?:$|` + nametoken.NonWordEdge + `)`)
@@ -130,7 +135,8 @@ var (
 // (which cost several simultaneous evidence-sized allocations and could OOM a
 // memory-limited container on a malformed page).
 type evidence struct {
-	resolution string
+	resolution string // stated as such, 1080p
+	frame      string // read from a frame size (frameResolution)
 	x265       bool
 	x264       bool
 	remux      bool
@@ -145,6 +151,9 @@ type evidence struct {
 func (e *evidence) observe(text string) {
 	if e.resolution == "" {
 		e.resolution = detectResolution(text)
+	}
+	if e.resolution == "" && e.frame == "" {
+		e.frame = frameResolution(text)
 	}
 	e.x265 = e.x265 || reTextX265.MatchString(text) || reDottedX265.MatchString(text)
 	e.x264 = e.x264 || reTextX264.MatchString(text) || reDottedX264.MatchString(text)
@@ -187,7 +196,8 @@ func Classify(in *Input) Release {
 		notesEv.textCodec(),
 	)
 	kind, reason := classifyKind(&nameEv, &notesEv)
-	resolution := cmp.Or(nameEv.resolution, notesEv.resolution)
+	// The notes are the whole entry's, so a frame size there may be another release's.
+	resolution := cmp.Or(nameEv.resolution, nameEv.frame, notesEv.resolution)
 
 	return Release{
 		Group:       groupOrNoGroup(in.Group),
@@ -211,6 +221,54 @@ func detectResolution(text string) string {
 		return ""
 	}
 	return strings.ToLower(match[1])
+}
+
+// frameResolution reads a frame size such as 1920x1080 as the resolution it is
+// sold as, "" when text states none, sizes of two resolutions, or a resolution
+// of its own this package has no name for, such as 540p. A cropped or 4:3
+// picture keeps one side of the full frame, so either side decides: 1280x716
+// and 960x720 are 720p. The shape keeps "1080x264", a resolution glued to a
+// codec, from reading as a frame.
+func frameResolution(text string) string {
+	if reOtherResolution.MatchString(text) {
+		return ""
+	}
+	stated := ""
+	for _, m := range reFrame.FindAllStringSubmatch(text, -1) {
+		if m[3] != "" {
+			continue
+		}
+		w, _ := strconv.Atoi(m[1]) // three or four digits
+		h, _ := strconv.Atoi(m[2])
+		if shape := float64(w) / float64(h); shape < 1.2 || shape > 2.5 {
+			continue
+		}
+		size := frameHeight(w, h)
+		if size == "" || stated != "" && size != stated {
+			return ""
+		}
+		stated = size
+	}
+	return stated
+}
+
+// frameHeight is the resolution a frame of w by h is a full, cropped or 4:3
+// picture of, "" for any other size, such as PAL's 768x576 or 1600x900.
+func frameHeight(w, h int) string {
+	within := func(n, low, high int) bool { return low <= n && n <= high }
+	switch {
+	case within(w, 3800, 4096) || within(h, 2100, 2160):
+		return "2160p"
+	case within(w, 2500, 2560) || within(h, 1400, 1440):
+		return "1440p"
+	case within(w, 1840, 1920) || within(h, 1020, 1088):
+		return "1080p"
+	case within(w, 1240, 1280) || within(h, 700, 720):
+		return "720p"
+	case within(h, 460, 480):
+		return "480p"
+	}
+	return ""
 }
 
 // classifyKind applies per-file-evidence-first scoping to the remux -> encode

@@ -202,7 +202,11 @@ An entry the ID map gives no TVDB series gets no season or episode label from se
 
 A title seadex-scout writes ends with the release's flags: its resolution, its source and Remux, `Dual Audio`, and the group in brackets, such as `Legend of the Galactic Heroes: Die Neue These S04 1080p BluRay Remux [-ZR-]`. The source is one of `BluRay`, `WEB-DL`, `WEBRip`, `HDTV` and `DVD`. The source and Remux come from the release's own file and folder names, because SeaDex's tags name neither. Sonarr then judges the release by your quality profile at its real quality, so a profile that leaves Remux out does not grab a Remux.
 
-A source the names do not show, or show two ways, such as a Blu-ray pack with a full-size WEB extra, is left out. seadex-scout reads a resolution only as `2160p`, `1440p`, `1080p`, `720p` or `480p`, so a name that spells `1920x1080` or `540p` gives none. Without a resolution, the source and Remux are left out too, because Sonarr would guess the resolution of any source but a DVD. Sonarr reads a title with no resolution and no DVD as Unknown, and a title with a resolution but neither a source nor Remux as HDTV, as with most SubsPlease releases.
+A source the names do not show, or show two ways, such as a Blu-ray pack with a full-size WEB extra, is left out.
+
+seadex-scout knows the resolutions `2160p`, `1440p`, `1080p`, `720p` and `480p`, and reads a frame size such as `1920x1080` or `1280x716` as the one it belongs to. A name that states another one, such as `540p` or `768x576`, gives none.
+
+Without a resolution, the source and Remux are left out too, because Sonarr would guess the resolution of any source but a DVD. Sonarr reads a title with no resolution and no DVD as Unknown, and a title with a resolution but neither a source nor Remux as HDTV, as with most SubsPlease releases.
 
 A title seadex-scout writes gains the release's revision, a `v2`, `PROPER` or `REPACK`, when the title would otherwise read an older one. The revision comes from the episode files as [Revisions](#revisions) describes, so one reissued episode of a pack is enough. Two examples are `Show S01 [v2] 1080p [Grp]` and `86 Eighty Six S01 REPACK 1080p BluRay [koala]`. Sonarr and Radarr then see the upgrade the daemon reports.
 

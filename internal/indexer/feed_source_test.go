@@ -198,16 +198,16 @@ func TestSynthesizedTitlesCarrySource(t *testing.T) {
 			reads: "HDTV-1080p",
 		},
 		{
-			// release.Classify reads no 1920x1080, and Sonarr would pick a
-			// resolution for a bare source (L163-L172), so the source is left out.
 			name: "Tsundere BDRip with a WxH resolution", fixture: "tsundere-11-eyes", group: "Tsundere",
 			title: "11 Eyes", season: 1,
-			want:           "11 Eyes S01 [Tsundere]",
-			wantTwin:       "11 Eyes S00E01-E12 [Tsundere]",
-			wantSeasonTwin: "11 Eyes S01E01-E12 [Tsundere]",
-			reads:          "Unknown",
+			want:           "11 Eyes S01 1080p BluRay [Tsundere]",
+			wantTwin:       "11 Eyes S00E01-E12 1080p BluRay [Tsundere]",
+			wantSeasonTwin: "11 Eyes S01E01-E12 1080p BluRay [Tsundere]",
+			reads:          "Bluray-1080p",
 		},
 		{
+			// Sonarr would pick a resolution for a bare source (L163-L172), so
+			// the source is left out.
 			name: "saberlion Remux with no resolution", fixture: "saberlion-bishounen-tanteidan", group: "saberlion",
 			title: "Bishounen Tanteidan", season: 1,
 			want:           "Bishounen Tanteidan S01 [saberlion]",
