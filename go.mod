@@ -24,7 +24,7 @@ require (
 )
 
 require (
-	github.com/cplieger/go/httpclient/v2 v2.0.0-dev.31 // indirect
+	github.com/cplieger/go/httpclient/v2 v2.0.0-dev.32 // indirect
 	github.com/cplieger/go/masked v1.1.0-dev.3 // indirect
 	github.com/cplieger/go/proxyrule v1.0.0-dev.1 // indirect
 	golang.org/x/net v0.65.0 // indirect
