@@ -63,7 +63,27 @@ A Custom Format with only the tier flag, `Freeleech25` or `Freeleech75` alone, s
 
 ## 4. Score them on your anime quality profile
 
-Open Settings, Profiles, your anime profile, Custom Formats. Give `SeaDex (best)` a high positive score, such as `100`, and `SeaDex (alt)` a lower one, such as `50`. Sonarr and Radarr now prefer, and upgrade to, SeaDex's pick over an equal non-SeaDex release.
+Open Settings, Profiles, then the quality profile your anime uses. Under Custom Formats, give `SeaDex (best)` a high positive score, such as `100`, and `SeaDex (alt)` a lower one, such as `50`. Sonarr and Radarr then prefer SeaDex's pick among releases of the same quality. If you score other Custom Formats too, give `SeaDex (best)` more points than all of them together.
+
+Two more settings in that profile decide whether a score can also replace a file you already have. In a new profile both stand in the way:
+
+1. Tick **Upgrades Allowed**. It also lets Sonarr and Radarr replace a file whose quality is below **Upgrade Until** with any better quality the profile allows.
+2. Set **Upgrade Until Custom Format Score** to a number that no file's total score reaches, such as `10000`. A new profile has `0`, and a file at or above this number is not replaced for its score.
+3. Save the profile. If you already have releases SeaDex lists, set their flags first, as the next section shows.
+
+### Files you already have
+
+Sonarr and Radarr score a file by the indexer flags saved with it. A file you imported by hand, or grabbed before you added this feed, does not have SeaDex's flags. Once upgrades are on, Sonarr and Radarr can download SeaDex's pick again although you already have it. To prevent that, set the flags by hand:
+
+1. In Sonarr, open the series and click **Manage Episodes**. In Radarr, open the movie and click **Manage Files**.
+2. Tick the files that are exactly the release SeaDex lists as best. Do its alternatives in a second round, because they take other flags.
+3. In the list at the bottom, choose **Select Indexer Flags**. Pick the two flags for that release from the first table in [Create two Custom Formats](#3-create-two-custom-formats). Your choice replaces the flags the files had, so pick the ones you want to keep again.
+4. Click **Set Indexer Flags**.
+5. Click **Import**, or **Apply** in Sonarr 5. This saves the flags and leaves the files where they are.
+
+The flags stay on a file. When SeaDex later picks another release, clear them or change them to the ones for an alternative. Otherwise Sonarr and Radarr can keep the old file, because both releases have the same score.
+
+### Revisions and quality in the titles
 
 An RSS title takes the release's revision, a `v2`, `PROPER` or `REPACK`, by the rule [How seadex-scout works](how-it-works.md#revisions) describes, where the title has a place for it. That holds even when only one reissued episode of a pack carries it. A tracker's own title for a pack gets the revision only when it names the whole season, such as `S01`.
 
