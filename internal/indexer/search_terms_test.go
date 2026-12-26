@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -437,6 +438,53 @@ func TestSearchReplacesATitleReadByTheShowsNumber(t *testing.T) {
 		if got, _ := serveTitles(t, ix, "/nyaa?"+query+"&apikey=k"); !slices.Equal(got, []string{want}) {
 			t.Errorf("%s is served %q, want [%q]", query, got, want)
 		}
+	}
+}
+
+// TestTheFeedTakesNoEpisodeFromTheShowsName is the same rule for the RSS
+// feed: the full pass finds the tracker's title and keeps its own, and the
+// next quick pass corrects an item an earlier build stored under it.
+func TestTheFeedTakesNoEpisodeFromTheShowsName(t *testing.T) {
+	const tracker, built = "[DIY] Mob Psycho 100 III (BD 1080p HEVC FLAC) [Dual-Audio]", "Mob Psycho 100 S03 1080p BluRay [DIY]"
+	_, srv := newHarvestMock(func(int) string { return torznabBody(torznabItem(tracker, "https://nyaa.si/view/500")) })
+	defer srv.Close()
+	entries := []seadex.Entry{{AniListID: 140439, Torrents: []seadex.Torrent{{
+		Tracker: "Nyaa", URL: "https://nyaa.si/view/500", IsBest: true, ReleaseGroup: "DIY",
+		Files: episodeFiles("[DIY] Mob Psycho 100 III - S03E%02d (BD 1080p HEVC FLAC).mkv", 12),
+	}}}}
+	info := func(int) EntryInfo {
+		return EntryInfo{TvdbID: routedTvdbID, Title: "Mob Psycho 100", Season: 3, SeasonKnown: true}
+	}
+	path := filepath.Join(t.TempDir(), "feed.json")
+	seedEmptyFeed(t, path)
+	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}, nil, srv.Client())
+	feedTitles := func() []string {
+		ix := warmedIndexer(&Config{SnapshotPath: path, APIKey: "k", NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}, nil, srv.Client())
+		titles, _ := serveTitles(t, ix, "/nyaa?t=tvsearch&cat=5070&apikey=k")
+		return titles
+	}
+	for _, pass := range []Pass{FullPass, QuickPass} {
+		if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}, pass); err != nil {
+			t.Fatalf("Rebuild: %v", err)
+		}
+		snap := readSnapshotFile(t, path)
+		if len(snap.NyaaFeed) != 1 || snap.Titles["nyaa:500"] != tracker {
+			t.Fatalf("feed = %+v, titles = %v; want one item whose tracker title was found", snap.NyaaFeed, snap.Titles)
+		}
+		if got := feedTitles(); !slices.Equal(got, []string{built}) {
+			t.Errorf("%s pass: the feed serves %q, want [%q]", pass.name(), got, built)
+		}
+		snap.NyaaFeed[0].Title = tracker
+		writeSnapshotFile(t, path, &snap)
+	}
+	// SeaDex no longer lists the release: no files are left to build a title
+	// from, and the feed goes on offering it as stored.
+	other := []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{{Tracker: "Nyaa", URL: "https://nyaa.si/view/1", ReleaseGroup: "X"}}}}
+	if err := w.Rebuild(t.Context(), other, FeedInfo{Entry: info}, QuickPass); err != nil {
+		t.Fatalf("Rebuild: %v", err)
+	}
+	if got := feedTitles(); !slices.Equal(got, []string{tracker}) {
+		t.Errorf("with the release off SeaDex, the feed serves %q, want [%q]", got, tracker)
 	}
 }
 

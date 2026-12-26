@@ -191,7 +191,12 @@ A release gets no such label when it gets no series-titled item or its series is
 
 A tracker title for such a release replaces its own title only when both Sonarr versions read in it no season, episode or special at all, or exactly those special episodes. A whole specials season both read can first be changed to those episodes. The file list must name one episode, and SeaDex must know the release by at most one info hash. Every entry holding it must place it on those episodes, and both Sonarr versions must read the changed title as written. Any other tracker title, a whole season among them, is not used.
 
-Any other release's tracker title is used only when both Sonarr versions read it in full and neither places the release on season 0, whatever the form: `S00E05`, `S00`, `S00 Part 1` or `S00-S01`. A tracker title naming one or more whole seasons is not used either when the files prove the release is no season, by the search rule below. Where it can be changed to the one episode the files name, the changed title is used. A title that is not used leaves the item its own built title. A search follows the same rules for Sonarr.
+Any other release's tracker title is used only when both Sonarr versions read it in full and neither places the release on season 0, whatever the form: `S00E05`, `S00`, `S00 Part 1` or `S00-S01`. Two more kinds of tracker title are not used:
+
+- A title naming one or more whole seasons, when the files prove the release is no season by the search rule below. Where it can be changed to the one episode the files name, the changed title is used.
+- A title Sonarr places by a number of the show's own name, as it reads `Mob Psycho 100 III` as episode 100 of Mob Psycho.
+
+A title that is not used leaves the item its own built title. A search follows the same rules for Sonarr.
 
 An entry the ID map gives no TVDB series gets no season or episode label from seadex-scout, even when its file names carry one. Another SeaDex entry holding the same release may be filed under a series Sonarr numbers in another order. Its RSS item is served under the show title alone when both Sonarr 4 and 5 read that title as the series and nothing else, and is held back otherwise. A search result for it keeps the tracker's title where the search rule below allows it.
 
