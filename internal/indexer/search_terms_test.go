@@ -372,6 +372,74 @@ func TestSearchServesTheFeedTitleForATokenlessTrackerTitle(t *testing.T) {
 	}
 }
 
+// TestANumberOfTheShowsNameIsNoEpisode: Sonarr reads the tracker's title of
+// "Mob Psycho 100 III" as episode 100 of "Mob Psycho", so a search serves the
+// title built for the release, wherever the number stands in the show's name; a
+// season or a real episode keeps its title.
+func TestANumberOfTheShowsNameIsNoEpisode(t *testing.T) {
+	const mob = "Mob Psycho 100 S03 1080p BluRay [DIY]"
+	served := func(tracker, built string, budget readBudget, more ...searchResult) []string {
+		results := append([]searchResult{{Title: tracker, agreed: built, original: true}}, more...)
+		var titles []string
+		for _, it := range servedResults(replyCheck(t.Context(), budget), results, requesterTV) {
+			titles = append(titles, it.Title)
+		}
+		return titles
+	}
+	for tracker, title := range map[string]struct{ built, want string }{
+		"[DIY] Mob Psycho 100 III (BD 1080p HEVC FLAC) [Dual-Audio]": {mob, mob},
+		"[MTBB] Mob Psycho 100 S2 (BD 1080p)":                        {mob, "[MTBB] Mob Psycho 100 S2 (BD 1080p)"},
+		"[X] Mob Psycho 100 - 07 [1080p]":                            {mob, "[X] Mob Psycho 100 - 07 [1080p]"},
+		"[X] Mob Psycho - 100 [1080p]":                               {mob, mob},
+		"[X] Mob Psycho - 10 [1080p]":                                {mob, "[X] Mob Psycho - 10 [1080p]"},
+		"[X] Another Show - 100 [1080p]":                             {mob, "[X] Another Show - 100 [1080p]"},
+		"[X] 86 EIGHTY-SIX (BD 1080p)":                               {"86 EIGHTY-SIX S01 1080p BluRay [X]", "86 EIGHTY-SIX S01 1080p BluRay [X]"},
+		"[X] 86 EIGHTY-SIX - 05 [1080p]":                             {"86 EIGHTY-SIX S01 1080p BluRay [X]", "[X] 86 EIGHTY-SIX - 05 [1080p]"},
+		"[X] Zom 100: Bucket List of the Dead (WEB 1080p)":           {"Zom 100: Bucket List of the Dead S01 1080p WEB-DL [X]", "Zom 100: Bucket List of the Dead S01 1080p WEB-DL [X]"},
+		"[X] Mobile Suit Gundam 00 (BD 1080p)":                       {"Mobile Suit Gundam 00 S01 1080p BluRay [X]", "Mobile Suit Gundam 00 S01 1080p BluRay [X]"},
+	} {
+		t.Run(tracker, func(t *testing.T) {
+			if got := served(tracker, title.built, testReads); !slices.Equal(got, []string{title.want}) {
+				t.Errorf("served as %q; want %q", got, title.want)
+			}
+		})
+	}
+	const tracker = "[DIY] Mob Psycho 100 III (BD 1080p HEVC FLAC) [Dual-Audio]"
+	if got := served(tracker, "", testReads); !slices.Equal(got, []string{tracker}) {
+		t.Errorf("with no title built for it, %q is served as %q; want it unchanged", tracker, got)
+	}
+	// Reading the built title takes a read no other result may miss.
+	const other = "Another Show S01 1080p [G]"
+	for reads, want := range map[int]string{2: tracker, 3: mob} {
+		got := served(tracker, mob, readBudget{reads: reads, within: time.Hour}, searchResult{Title: other, original: true})
+		if !slices.Equal(got, []string{want, other}) {
+			t.Errorf("under a budget of %d reads, a full page is served as %q; want %q", reads, got, []string{want, other})
+		}
+	}
+}
+
+// TestSearchReplacesATitleReadByTheShowsNumber is that rule over a whole
+// request: Sonarr gets the title the feed builds, and Radarr the tracker's.
+func TestSearchReplacesATitleReadByTheShowsNumber(t *testing.T) {
+	const tracker, built = "[hchcsen] Mob Psycho 100 III (BD 1080p HEVC FLAC)", "Mob Psycho 100 S03 1080p BluRay Dual Audio [hchcsen]"
+	info := func(alID int) EntryInfo {
+		e := searchPackInfo(alID)
+		e.Title, e.Season = "Mob Psycho 100", 3
+		e.Seasons = []SeasonRange{{Season: 3, First: 1, Last: 22}}
+		return e
+	}
+	var calls atomic.Int64
+	ix := twinIndexer(t, searchPackEntries(3080), info, searchPackUpstream(tracker, &calls, nil), Config{NyaaTorznabURL: "set"})
+	for query, want := range map[string]string{
+		"t=tvsearch&q=Mob+Psycho+100&season=3&cat=5070": built,
+		"t=search&q=Mob+Psycho+100&cat=2000":            tracker,
+	} {
+		if got, _ := serveTitles(t, ix, "/nyaa?"+query+"&apikey=k"); !slices.Equal(got, []string{want}) {
+			t.Errorf("%s is served %q, want [%q]", query, got, want)
+		}
+	}
+}
+
 // TestSearchChecksOnlyTheTitlesItServes: a search reads a tracker title only
 // for a result its reply keeps, once the page trim and the cap have decided,
 // and never one already equal to its swap title. Under a budget of one read,

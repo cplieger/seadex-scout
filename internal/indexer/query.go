@@ -395,7 +395,9 @@ func (ix *Indexer) search(ctx context.Context, q url.Values, scope string, class
 // the arrs' timeout, where a read cut by the deadline would leave every
 // original out; a caller that leaves holds no read past the budget.
 func replyCheck(ctx context.Context, budget readBudget) *titleCheck {
-	return newTitleCheck(context.WithoutCancel(ctx), budget)
+	c := newTitleCheck(context.WithoutCancel(ctx), budget)
+	c.done = map[string]titleRead{}
+	return c
 }
 
 // isFeedRequest reports whether a request is the periodic RSS check served from
@@ -704,19 +706,27 @@ type searchResult struct {
 // title (searchResultTitle), its tracker title read here, once the page
 // trim, the special answer and the item cap have kept it, and left out where
 // that title would carry a season-0 placement its identity does not
-// authorize; each twin as rendered. renderFeed's byte guard can still drop an
-// item read here.
+// authorize, and for Sonarr then swapped where it is placed by a number of the
+// show's name (swapNumbered); each twin as rendered. renderFeed's byte guard
+// can still drop an item read here.
 func servedResults(c *titleCheck, results []searchResult, class requester) []item {
-	items := make([]item, 0, len(results))
+	served := make([]searchResult, 0, len(results))
 	for i := range results {
-		it := results[i].item
-		if results[i].original {
+		r := results[i]
+		if r.original {
 			var ok bool
-			if it.Title, ok = c.searchResultTitle(it.Title, &results[i], class); !ok {
+			if r.Title, ok = c.searchResultTitle(r.Title, &r, class); !ok {
 				continue
 			}
 		}
-		items = append(items, it)
+		served = append(served, r)
+	}
+	if class != requesterMovies {
+		c.swapNumbered(served)
+	}
+	items := make([]item, len(served))
+	for i := range served {
+		items[i] = served[i].item
 	}
 	return items
 }
