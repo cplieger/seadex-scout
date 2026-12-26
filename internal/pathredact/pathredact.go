@@ -112,7 +112,6 @@ func (h *redactingHandler) Enabled(ctx context.Context, level slog.Level) bool {
 	return h.inner.Enabled(ctx, level)
 }
 
-//nolint:gocritic // hugeParam: the by-value slog.Record is the slog.Handler interface signature.
 func (h *redactingHandler) Handle(ctx context.Context, rec slog.Record) error {
 	out := slog.NewRecord(rec.Time, rec.Level, redactText(h.dir, rec.Message), rec.PC)
 	rec.Attrs(func(a slog.Attr) bool {
