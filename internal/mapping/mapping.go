@@ -156,10 +156,12 @@ func (r *Record) canonicalize() {
 	r.TvdbID = max(0, r.TvdbID)
 	r.AniDBID = max(0, r.AniDBID)
 	r.SeasonTvdb = max(0, r.SeasonTvdb)
-	// Deliberately NOT clamping the (absent, positive season) pair: the kind wins
-	// the scope dispatch, and the state that would be wrong, a season scope on the
-	// season-0 bucket, is unreachable because HasMappedSeason IS SeasonTvdb > 0.
 	r.SeasonKind = canonicalSeasonKind(r.SeasonKind)
+	if r.SeasonKind == SeasonAbsent {
+		// An override may leave its old number beside the kind that denies it, and
+		// the sibling summary would count that as a season the entry holds.
+		r.SeasonTvdb = 0
+	}
 }
 
 // Cache is the persisted mapping state: the records and episode facts one
@@ -329,9 +331,8 @@ type Source struct {
 	// AniListMappings holds the facts of a record that is not one whole
 	// anime, keyed by its AniList id.
 	AniListMappings map[int]Mapping
-	// Overrides replace the record of their AniList id wholesale, facts
-	// included, after the index is built. They are canonical already and leave
-	// the sibling-season summary as the records built it.
+	// Overrides replace the record of their AniList id wholesale, facts and
+	// season included.
 	Overrides []Record
 }
 
@@ -351,8 +352,16 @@ func NewIndex(src Source) *Index {
 			byAniList[r.AniListID] = r
 		}
 	}
-	// The sibling summary is accumulated over the DEDUPLICATED set, so a record
-	// an earlier duplicate overwrote cannot contribute a season nothing serves.
+	aniListMappings := maps.Clone(src.AniListMappings)
+	for i := range src.Overrides {
+		r := src.Overrides[i]
+		r.canonicalize()
+		byAniList[r.AniListID] = r
+		delete(aniListMappings, r.AniListID)
+	}
+	// The sibling summary is accumulated over what is SERVED, so neither a
+	// record a later duplicate overwrote nor one an override replaced can
+	// contribute its season.
 	seasonsByTvdb := make(map[int]map[int]int)
 	for _, r := range byAniList {
 		if r.TvdbID <= 0 || !r.HasMappedSeason() {
@@ -364,11 +373,6 @@ func NewIndex(src Source) *Index {
 			seasonsByTvdb[r.TvdbID] = seasons
 		}
 		seasons[r.SeasonTvdb]++
-	}
-	aniListMappings := maps.Clone(src.AniListMappings)
-	for i := range src.Overrides {
-		byAniList[src.Overrides[i].AniListID] = src.Overrides[i]
-		delete(aniListMappings, src.Overrides[i].AniListID)
 	}
 	return &Index{
 		byAniList: byAniList, seasonsByTvdb: seasonsByTvdb,

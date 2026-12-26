@@ -202,6 +202,57 @@ func TestMatchOverrideOnAnotherSeriesDropsTheSeasonRanges(t *testing.T) {
 	}
 }
 
+// TestMatchOverrideTakesItsOldSeasonAlong: the season the map gave an entry
+// counts for nobody once an override says otherwise. Entry 70 is the whole
+// series and is judged on every season no other entry sits on.
+func TestMatchOverrideTakesItsOldSeasonAlong(t *testing.T) {
+	whole := mapping.Record{AniListID: 70, TvdbID: 500, SeasonKind: mapping.SeasonAbsent}
+	season := func(id, n int) mapping.Record {
+		return mapping.Record{AniListID: id, TvdbID: 500, SeasonKind: mapping.SeasonPresent, SeasonTvdb: n}
+	}
+	// The number an operator left beside "season_kind": "absent" claims nothing.
+	leftover := func(id, n int) mapping.Record {
+		return mapping.Record{AniListID: id, TvdbID: 500, SeasonKind: mapping.SeasonAbsent, SeasonTvdb: n}
+	}
+	for name, tc := range map[string]struct {
+		records, overrides []mapping.Record
+		held               map[int][]string
+	}{
+		"the entry itself, from season 1 to the whole series": {
+			records: []mapping.Record{season(70, 1)}, overrides: []mapping.Record{whole},
+			held: map[int][]string{1: {"mtbb"}},
+		},
+		"another entry, from season 2 to season 1": {
+			records: []mapping.Record{whole, season(71, 2)}, overrides: []mapping.Record{season(71, 1)},
+			held: map[int][]string{1: {"other"}, 2: {"mtbb"}},
+		},
+		"another entry, to the whole series with its number left": {
+			records: []mapping.Record{whole, season(71, 1)}, overrides: []mapping.Record{leftover(71, 1)},
+			held: map[int][]string{1: {"mtbb"}},
+		},
+		"the entry itself, with the number of a sibling's season left": {
+			records: []mapping.Record{season(70, 2), season(71, 2)}, overrides: []mapping.Record{leftover(70, 2)},
+			held: map[int][]string{1: {"mtbb"}, 2: {"other"}},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			idx := mapping.NewIndex(mapping.Source{Records: tc.records, Overrides: tc.overrides})
+			snap := &library.Snapshot{Items: []library.Item{
+				{Arr: library.ArrSonarr, ArrID: 1, TvdbID: 500, HasFile: true, SeasonGroups: tc.held},
+			}}
+			res := New(Config{AniList: &countingAniList{}}).Match(t.Context(), []seadex.Entry{{AniListID: 70}}, snap, idx, Memo{})
+			if len(res.Matches) != 1 || !res.Matches[0].InLibrary() {
+				t.Fatalf("Match = %+v, want one match on the Sonarr item", res.Matches)
+			}
+			m := &res.Matches[0]
+			d := align.Decide(m.Item, m.AlignEntry(), &align.Listing{Best: []string{"mtbb"}})
+			if !slices.Equal(d.Groups, []string{"mtbb"}) || d.Outcome != align.OutcomeAligned {
+				t.Errorf("Decide(70) = outcome %v, standing %v, groups %v; want aligned on mtbb", d.Outcome, d.Standing, d.Groups)
+			}
+		})
+	}
+}
+
 // TestMatchSeasonsAreTheStatedRanges pins which seasons a whole-series
 // comparison judges as the entry's own: the ranges the map states, and none
 // for an episode it states nothing for. AniList 1199's shape (its rows place

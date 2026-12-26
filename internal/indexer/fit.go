@@ -337,6 +337,40 @@ func (t *titleRead) placesNothing() bool {
 	return true
 }
 
+// placesByName reports whether both lines place t by one absolute number,
+// which may be part of the show's name.
+func (t *titleRead) placesByName() bool {
+	for i := range t.lines {
+		if l := &t.lines[i]; !l.read || l.kind != placeAbsolute || l.first != l.last {
+			return false
+		}
+	}
+	return t.outcome == titleOK
+}
+
+// takesNumberOf reports whether the number that places title, read as t,
+// stands in the name of the show keyed as keys: Sonarr reads "Mob Psycho 100
+// III" as episode 100 of Mob Psycho and "86 EIGHTY-SIX" as episode 86 of no show.
+func (t *titleRead) takesNumberOf(title string, keys [len(sonarrLines)]string) bool {
+	for i := range t.lines {
+		l := &t.lines[i]
+		number := title[l.tokenStart:l.tokenEnd]
+		rest, ok := strings.CutPrefix(keys[i], l.key+number)
+		if !ok || number == "" || rest != "" && rest[0] >= '0' && rest[0] <= '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// keys is the series key each line reads in t, "" where it reads none.
+func (t *titleRead) keys() (keys [len(sonarrLines)]string) {
+	for i := range t.lines {
+		keys[i] = t.lines[i].key
+	}
+	return keys
+}
+
 // unplaced reports whether t is a title the policy approves with no
 // placement: neither line places it, and each line that reads it names
 // the series by show's key on that line. A line with no reading passes,
@@ -383,10 +417,12 @@ var (
 // spent is the time its reader calls took; skipped counts the calls the
 // budget left unmade, interrupted those the reader's own time budget or the
 // context cut. keys holds each show title's keys the unit decided, so no
-// call is made twice for them.
+// call is made twice for them. done, set on a reply's check (replyCheck),
+// holds its finished reads for reread.
 type titleCheck struct {
 	ctx         context.Context
 	keys        map[string]showKeyed
+	done        map[string]titleRead
 	budget      readBudget
 	spent       time.Duration
 	reads       int
@@ -438,7 +474,18 @@ func (c *titleCheck) read(title string) titleRead {
 	began := time.Now()
 	r := readTitle(c.ctx, title)
 	c.took(began, r.cut)
+	if c.done != nil && r.outcome == titleOK {
+		c.done[title] = r
+	}
 	return r
+}
+
+// reread is title's reading, taken from done when the unit finished it before.
+func (c *titleCheck) reread(title string) titleRead {
+	if r, ok := c.done[title]; ok {
+		return r
+	}
+	return c.read(title)
 }
 
 // showKeys is show's keys on both lines, by a reader call the budget admits
@@ -653,4 +700,22 @@ func (c *titleCheck) searchResultTitle(tracker string, res *searchResult, class 
 		return agreed, true
 	}
 	return tracker, true
+}
+
+// swapNumbered gives each original that Sonarr places by a number of its
+// show's own name (takesNumberOf) its agreed swap. It runs once every tracker
+// title of the reply is read: it reads the swap as well, and a tracker title
+// the budget leaves unread is left out.
+func (c *titleCheck) swapNumbered(served []searchResult) {
+	for i := range served {
+		res := &served[i]
+		if !res.original || res.agreed == "" || res.Title == res.agreed {
+			continue
+		}
+		if r := c.reread(res.Title); r.placesByName() {
+			if a := c.reread(res.agreed); r.takesNumberOf(res.Title, a.keys()) {
+				res.Title = res.agreed
+			}
+		}
+	}
 }

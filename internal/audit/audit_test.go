@@ -1,6 +1,7 @@
 package audit
 
 import (
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -1544,4 +1545,26 @@ func TestAuditVerdictReadsEveryTracker(t *testing.T) {
 			t.Errorf("rows = %+v, want one %q row", rep.Rows, VerdictOlderRevision)
 		}
 	})
+}
+
+// TestAReportReadsNoFileNamesForAReleasesGroup: a row needs who made a release
+// and where it is, so an alternative with 400 files costs what one with a
+// single file does. SeaDex lists about 10,000 releases.
+func TestAReportReadsNoFileNamesForAReleasesGroup(t *testing.T) {
+	a := New(Config{})
+	item := library.Item{Arr: library.ArrSonarr, ArrID: 1, TvdbID: 5, HasFile: true, SeasonGroups: map[int][]string{1: {"grp"}}}
+	cost := func(files int) float64 {
+		alt := seadex.Torrent{ReleaseGroup: "Grp", Tracker: "Nyaa", URL: "https://nyaa.si/view/1"}
+		for i := range files {
+			alt.Files = append(alt.Files, seadex.File{Name: fmt.Sprintf("[Grp] Show - S01E%03d (BD 1080p HEVC).mkv", i+1), Length: 1 << 30})
+		}
+		m := match.Match{
+			Item: &item, Arr: library.ArrSonarr, Entry: seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{alt}},
+			Record: mapping.Record{AniListID: 1, TvdbID: 5, SeasonTvdb: 1, SeasonKind: mapping.SeasonPresent},
+		}
+		return testing.AllocsPerRun(10, func() { a.Audit([]match.Match{m}, nil, nil, nil) })
+	}
+	if one, many := cost(1), cost(400); many > one {
+		t.Errorf("a report over 400 files takes %v allocations, over one file %v; want the same", many, one)
+	}
 }

@@ -68,6 +68,12 @@ func Torrent(entry *seadex.Entry, t *seadex.Torrent) release.Release {
 	return rel
 }
 
+// Listing is Torrent's group and tracker alone, for a reader that needs no
+// more. It reads no file name.
+func Listing(t *seadex.Torrent) release.Release {
+	return release.Classify(&release.Input{Group: t.ReleaseGroup, Tracker: t.Tracker})
+}
+
 // PayloadRevision is the NEWEST revision among a torrent's episode files, or
 // unknown when it lists none or any of them reads unknown. When the census
 // files own two or more episodes (payload.Episodes.Owned), the episode files

@@ -476,7 +476,7 @@ func (a *Auditor) classifyReleases(entry *seadex.Entry) []rowRelease {
 		if a.hiddenByABToggle(t) {
 			continue
 		}
-		rel := classify.Torrent(entry, t)
+		rel := classify.Listing(t)
 		// One evaluation of the publisher: URL, URLError and UnknownTracker are three
 		// readings of the same decision, so "a refusal means no link" is structural.
 		// The refusal REASON comes from the publisher rather than being re-derived.
@@ -512,7 +512,7 @@ func (a *Auditor) listedSets(entry *seadex.Entry) (best, alt []string) {
 	bestSeen, altSeen := map[string]struct{}{}, map[string]struct{}{}
 	for i := range entry.Torrents {
 		t := &entry.Torrents[i]
-		g := release.NormalizeGroup(classify.Torrent(entry, t).Group)
+		g := release.NormalizeGroup(classify.Listing(t).Group)
 		switch {
 		case !t.IsBest:
 			addUnique(altSeen, &alt, g)

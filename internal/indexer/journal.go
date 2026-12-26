@@ -856,6 +856,7 @@ func (p *journalPass) census(feeds ...[]journalItem) map[string]packCensus {
 			c := censusOf(&id, p.ev.seasonZero(id.root, p.infoFor), p.infoFor)
 			own := p.infoFor(feed[i].AniListID)
 			c.unplaceable = census[key].unplaceable || !placeable(&own) || feed[i].filmTitled(&own)
+			c.own = feed[i].Title
 			census[key] = c
 		}
 	}
@@ -1161,7 +1162,9 @@ type packCensus struct {
 	// a holder's entry resolves season 0, so a served title may place only
 	// that run (s0Decision).
 	special wanted
-	hashes  int
+	// own is the title the item carries now, which the harvested one replaces.
+	own    string
+	hashes int
 	// unplaceable: the journal item gets no app-made placement: it carries a
 	// film's title (filmTitled), or its own entry is not placeable.
 	unplaceable bool
@@ -1257,8 +1260,14 @@ func (a titleAudit) served(key, raw string) (string, bool) {
 // served as titleBasis.edit decides. disagreement reports; then raw as
 // written is withheld unless admits passes it (never an unfinished read),
 // and an uncorrected whole-season claim a holder's files refute is withheld
-// (packCensus.veto).
+// (packCensus.veto). A raw title placed by a number of the show's own name
+// (titleRead.takesNumberOf) is withheld and reports nothing.
 func (a titleAudit) judge(key, raw string, r *titleRead, c *packCensus) (string, bool) {
+	if c.own != "" && r.placesByName() {
+		if own := a.check.read(c.own); own.outcome == titleDeferred || r.takesNumberOf(raw, own.keys()) {
+			return "", false
+		}
+	}
 	p, plain := r.plain()
 	title, corrected := raw, false
 	if plain && !c.twoPayloads() {

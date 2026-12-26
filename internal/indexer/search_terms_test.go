@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -369,6 +370,121 @@ func TestSearchServesTheFeedTitleForATokenlessTrackerTitle(t *testing.T) {
 	ix = twinIndexer(t, searchPackEntries(3080, 3081), disagree, searchPackUpstream(searchPackTitle, &calls, nil), Config{NyaaTorznabURL: "set"})
 	if got, _ := serveTitles(t, ix, target); len(got) != 1 || got[0] != searchPackTitle {
 		t.Errorf("contested synthesized title served as %q, want the tracker title [%q]", got, searchPackTitle)
+	}
+}
+
+// TestANumberOfTheShowsNameIsNoEpisode: Sonarr reads the tracker's title of
+// "Mob Psycho 100 III" as episode 100 of "Mob Psycho", so a search serves the
+// title built for the release, wherever the number stands in the show's name; a
+// season or a real episode keeps its title.
+func TestANumberOfTheShowsNameIsNoEpisode(t *testing.T) {
+	const mob = "Mob Psycho 100 S03 1080p BluRay [DIY]"
+	served := func(tracker, built string, budget readBudget, more ...searchResult) []string {
+		results := append([]searchResult{{Title: tracker, agreed: built, original: true}}, more...)
+		var titles []string
+		for _, it := range servedResults(replyCheck(t.Context(), budget), results, requesterTV) {
+			titles = append(titles, it.Title)
+		}
+		return titles
+	}
+	for tracker, title := range map[string]struct{ built, want string }{
+		"[DIY] Mob Psycho 100 III (BD 1080p HEVC FLAC) [Dual-Audio]": {mob, mob},
+		"[MTBB] Mob Psycho 100 S2 (BD 1080p)":                        {mob, "[MTBB] Mob Psycho 100 S2 (BD 1080p)"},
+		"[X] Mob Psycho 100 - 07 [1080p]":                            {mob, "[X] Mob Psycho 100 - 07 [1080p]"},
+		"[X] Mob Psycho - 100 [1080p]":                               {mob, mob},
+		"[X] Mob Psycho - 10 [1080p]":                                {mob, "[X] Mob Psycho - 10 [1080p]"},
+		"[X] Another Show - 100 [1080p]":                             {mob, "[X] Another Show - 100 [1080p]"},
+		"[X] 86 EIGHTY-SIX (BD 1080p)":                               {"86 EIGHTY-SIX S01 1080p BluRay [X]", "86 EIGHTY-SIX S01 1080p BluRay [X]"},
+		"[X] 86 EIGHTY-SIX - 05 [1080p]":                             {"86 EIGHTY-SIX S01 1080p BluRay [X]", "[X] 86 EIGHTY-SIX - 05 [1080p]"},
+		"[X] Zom 100: Bucket List of the Dead (WEB 1080p)":           {"Zom 100: Bucket List of the Dead S01 1080p WEB-DL [X]", "Zom 100: Bucket List of the Dead S01 1080p WEB-DL [X]"},
+		"[X] Mobile Suit Gundam 00 (BD 1080p)":                       {"Mobile Suit Gundam 00 S01 1080p BluRay [X]", "Mobile Suit Gundam 00 S01 1080p BluRay [X]"},
+	} {
+		t.Run(tracker, func(t *testing.T) {
+			if got := served(tracker, title.built, testReads); !slices.Equal(got, []string{title.want}) {
+				t.Errorf("served as %q; want %q", got, title.want)
+			}
+		})
+	}
+	const tracker = "[DIY] Mob Psycho 100 III (BD 1080p HEVC FLAC) [Dual-Audio]"
+	if got := served(tracker, "", testReads); !slices.Equal(got, []string{tracker}) {
+		t.Errorf("with no title built for it, %q is served as %q; want it unchanged", tracker, got)
+	}
+	// Reading the built title takes a read no other result may miss.
+	const other = "Another Show S01 1080p [G]"
+	for reads, want := range map[int]string{2: tracker, 3: mob} {
+		got := served(tracker, mob, readBudget{reads: reads, within: time.Hour}, searchResult{Title: other, original: true})
+		if !slices.Equal(got, []string{want, other}) {
+			t.Errorf("under a budget of %d reads, a full page is served as %q; want %q", reads, got, []string{want, other})
+		}
+	}
+}
+
+// TestSearchReplacesATitleReadByTheShowsNumber is that rule over a whole
+// request: Sonarr gets the title the feed builds, and Radarr the tracker's.
+func TestSearchReplacesATitleReadByTheShowsNumber(t *testing.T) {
+	const tracker, built = "[hchcsen] Mob Psycho 100 III (BD 1080p HEVC FLAC)", "Mob Psycho 100 S03 1080p BluRay Dual Audio [hchcsen]"
+	info := func(alID int) EntryInfo {
+		e := searchPackInfo(alID)
+		e.Title, e.Season = "Mob Psycho 100", 3
+		e.Seasons = []SeasonRange{{Season: 3, First: 1, Last: 22}}
+		return e
+	}
+	var calls atomic.Int64
+	ix := twinIndexer(t, searchPackEntries(3080), info, searchPackUpstream(tracker, &calls, nil), Config{NyaaTorznabURL: "set"})
+	for query, want := range map[string]string{
+		"t=tvsearch&q=Mob+Psycho+100&season=3&cat=5070": built,
+		"t=search&q=Mob+Psycho+100&cat=2000":            tracker,
+	} {
+		if got, _ := serveTitles(t, ix, "/nyaa?"+query+"&apikey=k"); !slices.Equal(got, []string{want}) {
+			t.Errorf("%s is served %q, want [%q]", query, got, want)
+		}
+	}
+}
+
+// TestTheFeedTakesNoEpisodeFromTheShowsName is the same rule for the RSS
+// feed: the full pass finds the tracker's title and keeps its own, and the
+// next quick pass corrects an item an earlier build stored under it.
+func TestTheFeedTakesNoEpisodeFromTheShowsName(t *testing.T) {
+	const tracker, built = "[DIY] Mob Psycho 100 III (BD 1080p HEVC FLAC) [Dual-Audio]", "Mob Psycho 100 S03 1080p BluRay [DIY]"
+	_, srv := newHarvestMock(func(int) string { return torznabBody(torznabItem(tracker, "https://nyaa.si/view/500")) })
+	defer srv.Close()
+	entries := []seadex.Entry{{AniListID: 140439, Torrents: []seadex.Torrent{{
+		Tracker: "Nyaa", URL: "https://nyaa.si/view/500", IsBest: true, ReleaseGroup: "DIY",
+		Files: episodeFiles("[DIY] Mob Psycho 100 III - S03E%02d (BD 1080p HEVC FLAC).mkv", 12),
+	}}}}
+	info := func(int) EntryInfo {
+		return EntryInfo{TvdbID: routedTvdbID, Title: "Mob Psycho 100", Season: 3, SeasonKnown: true}
+	}
+	path := filepath.Join(t.TempDir(), "feed.json")
+	seedEmptyFeed(t, path)
+	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}, nil, srv.Client())
+	feedTitles := func() []string {
+		ix := warmedIndexer(&Config{SnapshotPath: path, APIKey: "k", NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}, nil, srv.Client())
+		titles, _ := serveTitles(t, ix, "/nyaa?t=tvsearch&cat=5070&apikey=k")
+		return titles
+	}
+	for _, pass := range []Pass{FullPass, QuickPass} {
+		if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}, pass); err != nil {
+			t.Fatalf("Rebuild: %v", err)
+		}
+		snap := readSnapshotFile(t, path)
+		if len(snap.NyaaFeed) != 1 || snap.Titles["nyaa:500"] != tracker {
+			t.Fatalf("feed = %+v, titles = %v; want one item whose tracker title was found", snap.NyaaFeed, snap.Titles)
+		}
+		if got := feedTitles(); !slices.Equal(got, []string{built}) {
+			t.Errorf("%s pass: the feed serves %q, want [%q]", pass.name(), got, built)
+		}
+		snap.NyaaFeed[0].Title = tracker
+		writeSnapshotFile(t, path, &snap)
+	}
+	// SeaDex no longer lists the release: no files are left to build a title
+	// from, and the feed goes on offering it as stored.
+	other := []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{{Tracker: "Nyaa", URL: "https://nyaa.si/view/1", ReleaseGroup: "X"}}}}
+	if err := w.Rebuild(t.Context(), other, FeedInfo{Entry: info}, QuickPass); err != nil {
+		t.Fatalf("Rebuild: %v", err)
+	}
+	if got := feedTitles(); !slices.Equal(got, []string{tracker}) {
+		t.Errorf("with the release off SeaDex, the feed serves %q, want [%q]", got, tracker)
 	}
 }
 
