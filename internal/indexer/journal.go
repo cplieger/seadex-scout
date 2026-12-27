@@ -436,9 +436,7 @@ func foldHolderCategories(it *journalItem, info *EntryInfo) {
 }
 
 // filmTitled reports whether it carries a film's title, by its stored NonFilm
-// or by info. With any holder's info the item is listed under Movies
-// (foldHolderCategories); with the info of its own entry no harvest edit
-// writes a placement into it (journalPass.census).
+// or by info, and so is listed under Movies (foldHolderCategories).
 func (it *journalItem) filmTitled(info *EntryInfo) bool {
 	return info.Kind == KindMovie || !it.NonFilm
 }

@@ -153,7 +153,7 @@ A search's Prowlarr queries get up to 90 seconds from the moment its request arr
 
 The feed answers whole-season searches, not single-episode ones. SeaDex tracks season packs, so the feed answers a season search with the pack. For a single-episode query it returns nothing, without contacting a tracker. Specials and movies are single releases and are always answered. That is why Sonarr's **Anime Standard Format Search** option must be ticked on the indexer. Without it, Sonarr sends only single-episode queries.
 
-A Sonarr search for a special episode is also answered from SeaDex's own list. A film's releases are named after the film, so a tracker search for `Code Geass S00E04` finds nothing. The feed adds each release SeaDex lists for that series and special episode that the file and holder checks below can label safely, titled as in the RSS feed below. For an Anime-type series, Sonarr searches its specials season, or several specials at once, as the series title followed by `00`. The feed answers that with every such release of the series, without contacting a tracker, and Sonarr keeps the episodes it asked for.
+A Sonarr search for a special episode is also answered from SeaDex's own list. A film's releases are named after the film, so a tracker search for `Code Geass S00E04` finds nothing. The feed adds each release SeaDex lists for that series and special episode that the file and holder checks below can label safely, under the title seadex-scout builds for it. For an Anime-type series, Sonarr searches its specials season, or several specials at once, as the series title followed by `00`. The feed answers that with every such release of the series, without contacting a tracker, and Sonarr keeps the episodes it asked for.
 
 ### Markers
 
@@ -173,7 +173,7 @@ A film whose episodes the map names, on a series you have in Sonarr, still reach
 
 A series Sonarr numbers in another episode order gets no second item for its films and specials, and its releases get no season label from the map, as [Torznab feed setup](torznab-indexer.md#series-in-another-episode-order) explains.
 
-Sonarr and Radarr each get only their own item, told apart by the categories they ask for. A request for Anime or TV only gets the second item in place of the film's or special's own. A request for Movies only gets the film under its own title. A request that names neither, such as Prowlarr's save test, gets both. A film with no second item reaches Radarr alone. In a search, a release with no series-titled item keeps the tracker's title for Sonarr, unless every entry holding it is a film the map names no episode for: then Sonarr gets nothing.
+Sonarr and Radarr each get only their own item, told apart by the categories they ask for. A request for Anime or TV only gets the second item in place of the film's or special's own. A request for Movies only gets the film under its own title. A request that names neither, such as Prowlarr's save test, gets both. A film with no second item reaches Radarr alone. In a search, such a film keeps the tracker's title for Sonarr, unless every entry holding it is a film the map names no episode for: then Sonarr gets nothing.
 
 seadex-scout reads a file's episode number from a token such as `S01E05` or from a number after a dash, such as `Show - 05`. An opening bracket or parenthesis can follow the number directly, as in `Show - 05[1080p]` or `Show - 05(BD)`. A number with a decimal part, such as a recap's `- 21.5`, names no episode.
 
@@ -209,13 +209,13 @@ The tracker's season and episode are not used, because uploaders number them in 
 
 A series release whose own title names no season or episode is the one exception. It is served under the tracker's title as the tracker wrote it, and Sonarr decides. A film keeps its own title.
 
-For RSS, seadex-scout looks up a tracker's title on Nyaa in the daily full pass, and only when its own title lacks a quality, or a series' season or episode.
+For RSS, seadex-scout looks up a tracker's title on Nyaa and AnimeBytes in the daily full pass, and only when its own title lacks a quality, or a series' season or episode.
 
 An entry the ID map gives no TVDB series gets no season or episode label from seadex-scout, even when its file names carry one. Another SeaDex entry holding the same release may be filed under a series Sonarr numbers in another order. Its RSS item is served under the show title alone, or under its file's name without the episode numbers when the entry has no title. A search result for it keeps the tracker's title.
 
 A title seadex-scout writes ends with the release's flags: its resolution, its source and Remux, its video and audio format, `Dual Audio`, and the group in brackets, such as `Legend of the Galactic Heroes: Die Neue These S04 1080p BluRay Remux DTS [-ZR-]`. The source is one of `BluRay`, `WEB-DL`, `WEBRip`, `HDTV` and `DVD`. The source and Remux come from the release's own file and folder names, because SeaDex's tags name neither. Sonarr then judges the release by your quality profile at its real quality, so a profile that leaves Remux out does not grab a Remux.
 
-The words after the source are the ones your custom formats can score. They are the streaming service in front of a web source (`CR`, `NF`, `AMZN` or `DSNP`), the encoder's video format (`x264`, `x265` or `AV1`), `10bit`, and one audio format such as `FLAC` or `Opus`. They come from the file names too. A word the files do not show, or show two ways, is left out.
+The words after the source are the ones your custom formats can score. They are the streaming service in front of a web source (`CR`, `NF`, `AMZN` or `DSNP`), the encoder's video format (`x264`, `x265` or `AV1`), `10bit`, and one audio format such as `FLAC` or `Opus`. They come from the file names too. A word the files do not show, or that differs between them, is left out.
 
 A source the names do not show, or show two ways, such as a Blu-ray pack with a full-size WEB extra, is left out.
 

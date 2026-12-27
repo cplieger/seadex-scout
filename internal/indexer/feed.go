@@ -382,7 +382,7 @@ func releaseFlags(t *seadex.Torrent) []string {
 }
 
 // placeToken is a placement in a title this app writes (renderToken), capture 1.
-var placeToken = regexp.MustCompile(`[\s._](S\d{2,}(?:E\d{2,}(?:-E\d{2,})?)?|- \d{2,3})(?:[\s._]|$)`)
+var placeToken = regexp.MustCompile(`[\s._](S\d{2,}(?:E\d{2,}(?:-E\d{2,})?)?|- \d{2,3})(?:[\s._()[\]]|$)`)
 
 // completeTitle reports whether a title states a quality Sonarr and Radarr read
 // as it is: a resolution and a source, or a DVD.
@@ -407,9 +407,10 @@ func completed(title, tracker string) string {
 	}
 	if own.Source == "" && (own.Resolution+theirs.Resolution != "" || theirs.Source == release.SourceDVD) {
 		add = append(add, sonarrSourceTokens[theirs.Source])
-		if theirs.Remux && !own.Remux {
-			add = append(add, "Remux")
-		}
+		own.Source = theirs.Source
+	}
+	if theirs.Remux && !own.Remux && own.Source != "" && own.Source == theirs.Source {
+		add = append(add, "Remux")
 	}
 	words := strings.Join(slices.DeleteFunc(add, func(w string) bool { return w == "" }), " ")
 	if words == "" {
@@ -726,7 +727,7 @@ func isPack(t *seadex.Torrent) bool {
 }
 
 // episodeSpan is the span of the one episode a census holds
-// (payload.Episodes.Single): a single release's placement and the harvest's.
+// (payload.Episodes.Single).
 func episodeSpan(files []seadex.File) (payload.EpisodeSpan, bool) {
 	return payload.EpisodesOf(files).Single()
 }

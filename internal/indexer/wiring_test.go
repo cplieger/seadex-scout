@@ -10,10 +10,7 @@ import (
 
 // warmedIndexer builds a server and warms its snapshot cache, as run does at
 // the lifecycle boundary (New loads nothing); tests of the pre-first-load paths
-// call New directly. A test passes its httptest client, or nil. Search replies
-// read titles under testReads, so no test runs out of a reply's read budget by
-// accident (under -race the reader's own time can pass searchReadBudget's
-// second); a test of that budget sets ix.searchReads itself.
+// call New directly. A test passes its httptest client, or nil.
 func warmedIndexer(cfg *Config, log *slog.Logger, client *http.Client) *Indexer {
 	ix := New(cfg, log, client)
 	ix.cache.loader.refresh(context.Background())
