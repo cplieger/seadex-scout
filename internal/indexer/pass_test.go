@@ -85,8 +85,8 @@ func TestAFullPassHarvestsOnlyWhatSeaDexListsNow(t *testing.T) {
 		return torznabBody(torznabItem("[G] Show A - S01E01 (1080p)", "https://nyaa.si/view/500"))
 	})
 	defer srv.Close()
-	listed := nyaaEntry(1000, 500, true, "Show A - S01E01 (1080p) [G].mkv")
-	left := nyaaEntry(1001, 501, true, "Show B - S01E01 (1080p) [G].mkv")
+	listed := nyaaEntry(1000, 500, true, "Show A - S01E01 [G].mkv")
+	left := nyaaEntry(1001, 501, true, "Show B - S01E01 [G].mkv")
 	info := FeedInfo{Entry: func(alID int) EntryInfo {
 		return EntryInfo{TvdbID: routedTvdbID, Title: map[int]string{1000: "Show A", 1001: "Show B"}[alID]}
 	}}
@@ -265,7 +265,7 @@ func TestOnlyTheFullPassHarvests(t *testing.T) {
 	})
 	defer srv.Close()
 
-	entries := []seadex.Entry{nyaaEntry(1000, 500, true, "Show A - S01E01 (1080p) [G].mkv")}
+	entries := []seadex.Entry{nyaaEntry(1000, 500, true, "Show A - S01E01 [G].mkv")}
 	info := FeedInfo{Entry: func(int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID, Title: "Show A"} }}
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedLedgerWithCursor(t, path, "nyaa:1500")
@@ -402,7 +402,7 @@ func TestHarvestDoesNotSpendTheJournalsReadAllowance(t *testing.T) {
 		seedEmptyFeed(t, path)
 		w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: "http://prowlarr/1/api"}, nil, &http.Client{Transport: slow})
 		w.reads = readBudget{reads: 1 << 30, within: 30 * time.Second}
-		entries := []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{showTorrent()}}}
+		entries := []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{bareShowTorrent()}}}
 		if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: showInfo}, FullPass); err != nil {
 			t.Fatalf("Rebuild: %v", err)
 		}
@@ -424,7 +424,7 @@ func TestReadAllowanceCountsOnlyTheReadersTime(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "feed.json")
 		seedEmptyFeed(t, path)
 		w := newTestWriter(path, "", false)
-		entries := []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{showTorrent()}}}
+		entries := []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{bareShowTorrent()}}}
 		rebuildWith(t, w, testReads, time.Now(), entries, showInfo, QuickPass)
 		harvested(t, path, "nyaa:11", "[G] Show S01 [1080p]")
 		lookups := 0

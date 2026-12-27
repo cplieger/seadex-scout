@@ -101,7 +101,7 @@ func TestTwinTitle(t *testing.T) {
 		{
 			name: "a two-part special in two files", files: twinFiles(numberedFiles("[sam] Kuroshitsuji - Book of Murder - %02d [BD 1080p FLAC].mkv", 1, 2, 3<<30)),
 			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{9, 10}, TwinEntryEpisodes: 2, SeriesTitle: "Black Butler"},
-			want: "Black Butler S00E09-E10 1080p BluRay [G]",
+			want: "Black Butler S00E09-E10 1080p BluRay FLAC [G]",
 		},
 		{
 			name: "one file answering one AniDB episode over three TVDB specials", files: twinFiles(map[string]int64{"[G] Film (BD 1080p).mkv": 6 << 30}),

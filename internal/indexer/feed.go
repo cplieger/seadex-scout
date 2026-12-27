@@ -256,6 +256,21 @@ func packSeasonNumber(t *seadex.Torrent, meta *EntryInfo) (int, bool) {
 	return packFilesSeason(t.Files, meta.Seasons)
 }
 
+// wholeEntry reports whether an unnumbered pack is the entry: its videos, whose
+// names this app reads no number in, are as many as the episodes the map puts on
+// the entry's one season.
+func wholeEntry(t *seadex.Torrent, meta *EntryInfo) bool {
+	if !meta.SeasonKnown || meta.Season < 1 {
+		return false
+	}
+	episodes := 0
+	for _, r := range meta.Seasons {
+		episodes += r.Last - r.First + 1
+	}
+	e := payload.EpisodesOf(t.Files)
+	return episodes > 1 && e.Bound() == 0 && len(e.Files()) == episodes
+}
+
 // packFilesSeason is the one season every census file of a pack is placed
 // in: its owned SxxExx season; else its folders' (payload.FileEpisode
 // Context), where S00 abstains and a real season places unless the one range
@@ -339,6 +354,9 @@ func releaseFlags(t *seadex.Torrent) []string {
 	// L129-L283 at 5c6c271) and reads DVD at any resolution (L285-L289), so any
 	// other source with no resolution is left out.
 	if q.Resolution != "" || q.Source == release.SourceDVD {
+		if web := q.Source == release.SourceWebDL || q.Source == release.SourceWebRip; web && q.Words.Service != "" {
+			flags = append(flags, q.Words.Service)
+		}
 		if tok := sonarrSourceTokens[q.Source]; tok != "" {
 			flags = append(flags, tok)
 		}
@@ -346,13 +364,19 @@ func releaseFlags(t *seadex.Torrent) []string {
 			flags = append(flags, "Remux")
 		}
 	}
+	// A remux keeps the disc's own video, which these words, an encoder's, do
+	// not name.
+	if !q.Remux {
+		flags = append(flags, q.Words.Video, q.Words.Depth)
+	}
+	flags = append(flags, q.Words.Audio)
 	if t.DualAudio {
 		flags = append(flags, "Dual Audio")
 	}
 	if g := strings.TrimSpace(t.ReleaseGroup); g != "" {
 		flags = append(flags, "["+g+"]")
 	}
-	return flags
+	return slices.DeleteFunc(flags, func(f string) bool { return f == "" })
 }
 
 // sonarrSourceTokens spells each source as Sonarr's SourceRegex reads it
@@ -425,13 +449,10 @@ func derivedTitle(t *seadex.Torrent, meta *EntryInfo, mayPlace bool) string {
 	}
 	w, proven := wantedPlacement(t, meta)
 	if proven && mayPlace {
-		switch {
-		case isPack(t) || resolvesSpecials(meta):
-			return relabel(base, l, sxx, renderToken(w), t)
-		case sxx && meta.SeasonKnown:
-			return base[:l[4]] + renderToken(wanted{kind: wantSeason, season: meta.Season}) + base[l[5]:]
+		if w.kind == wantAbsolute {
+			return base
 		}
-		return base
+		return relabel(base, l, sxx, renderToken(w), t)
 	}
 	if own, ok := ownPlacement(t, meta); ok {
 		return relabel(base, l, sxx, renderToken(own), t)

@@ -235,7 +235,7 @@ func journalIdentityMatches(it *journalItem) bool {
 func (w *FeedWriter) renderJournalItem(key string, ev *passEvidence, infoFor EntryInfoFunc, stored *journalItem) (journalItem, renderOutcome) {
 	id := ev.identity(key)
 	s0 := ev.seasonZero(id.root, infoFor)
-	mayPlace := s0.mayPlace()
+	mayPlace := s0.mayPlace() && onePlace(id.holders, infoFor)
 	ordered := slices.SortedStableFunc(slices.Values(ev.cur[key]), occurrenceOrder(infoFor, mayPlace))
 	outcome := renderUnresolvable
 	for _, occ := range ordered {
@@ -262,6 +262,24 @@ func (w *FeedWriter) renderJournalItem(key string, ev *passEvidence, infoFor Ent
 		return it, renderServed
 	}
 	return journalItem{}, outcome
+}
+
+// onePlace reports whether no two holders put the release on different episodes,
+// which no holder alone may title it with. Two whole seasons are no conflict: a
+// pack of both is each.
+func onePlace(holders []curatedRef, infoFor EntryInfoFunc) bool {
+	var place wanted
+	for _, ref := range holders {
+		w, ok := wantedPlacement(ref.torrent, infoFor.ref(ref.entry.AniListID))
+		switch {
+		case !ok:
+		case place == wanted{}:
+			place = w
+		case w != place && (w.kind != wantSeason || place.kind != wantSeason):
+			return false
+		}
+	}
+	return true
 }
 
 // sonarrTwin is the Sonarr item title of an identity: its season-0 decision's
@@ -707,11 +725,12 @@ func (p *journalPass) census(feeds ...[]journalItem) map[string]packCensus {
 // lists reports whether SeaDex lists key now (the pass's curated index).
 func (p *journalPass) lists(key string) bool { return len(p.ev.cur[key]) > 0 }
 
-// listed is the rows of feed whose key SeaDex lists now, in order.
-func (p *journalPass) listed(feed []journalItem) []journalItem {
+// wanting is the rows of feed whose key SeaDex lists now and whose own title
+// does not stand (stands), in order.
+func (p *journalPass) wanting(feed []journalItem) []journalItem {
 	out := make([]journalItem, 0, len(feed))
 	for i := range feed {
-		if p.lists(feed[i].Key) {
+		if p.lists(feed[i].Key) && !stands(feed[i].Title) {
 			out = append(out, feed[i])
 		}
 	}
@@ -1080,10 +1099,11 @@ type titleAudit struct {
 }
 
 // served is judge's answer for the harvested title raw of the item at key,
-// after raw's read; unjudged without a census for the key.
+// after raw's read; unjudged without a census for the key, and where the item's
+// own title stands.
 func (a titleAudit) served(key, raw string) (string, bool) {
 	c, ok := a.census[key]
-	if !ok {
+	if !ok || stands(c.own) {
 		return "", false
 	}
 	r := a.check.read(raw)

@@ -1271,12 +1271,12 @@ func TestDerivedTitle(t *testing.T) {
 			want: "[LostYears] Frieren Beyond Journey's End - S01 [v2] (WEB 1080p x265 10-bit AAC Opus) [3564C0AD]",
 		},
 		{
-			name: "a v2 revision of the same episode is one episode, not a pack",
+			name: "a v2 revision of the same episode is one episode, not a pack, and keeps the payload's revision",
 			files: []seadex.File{
 				{Name: "Show - S01E01 (1080p) [G].mkv"},
 				{Name: "Show - S01E01v2 (1080p) [G].mkv"},
 			},
-			want: "Show - S01E01 (1080p) [G]",
+			want: "Show - S01E01 [v2] (1080p) [G]",
 		},
 		{
 			name: "creditless extras skipped; a lone episode keeps its SxxExx",

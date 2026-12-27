@@ -39,7 +39,7 @@ func TestSynthesizeTitleCarriesPayloadRevision(t *testing.T) {
 			"repack pack",
 			seadex.Torrent{ReleaseGroup: "koala", DualAudio: true, Files: episodeFiles("86.Eighty.Six.S01E%02d.REPACK.1080p.Blu-ray.Opus2.0.x265-koala.mkv", 3)},
 			EntryInfo{TvdbID: routedTvdbID, Title: "86 Eighty Six", Season: 1, SeasonKnown: true},
-			"86 Eighty Six S01 REPACK 1080p BluRay Dual Audio [koala]",
+			"86 Eighty Six S01 REPACK 1080p BluRay x265 Opus Dual Audio [koala]",
 		},
 		{
 			"v2 pack",
@@ -69,7 +69,7 @@ func TestSynthesizeTitleCarriesPayloadRevision(t *testing.T) {
 			"repack film",
 			seadex.Torrent{ReleaseGroup: "PTP", Files: []seadex.File{{Name: "Given.2020.REPACK.1080p.BluRay.REMUX.DTS-HD.MA.5.1.AVC-PTP.mkv", Length: 1 << 30}}},
 			EntryInfo{Title: "Given", Year: 2020, Kind: KindMovie},
-			"Given (2020) REPACK 1080p BluRay Remux [PTP]",
+			"Given (2020) REPACK 1080p BluRay Remux DTS [PTP]",
 		},
 		{
 			"pack beside a full-size versioned bonus",

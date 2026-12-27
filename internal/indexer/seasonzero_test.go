@@ -297,11 +297,11 @@ func TestPlacesSeasonZeroReadsEveryForm(t *testing.T) {
 func TestATrackerTitleNamingSeasonZeroInAnotherFormIsGated(t *testing.T) {
 	for i, tracker := range []string{"Show S00 Part 1 1080p [G]", "Show S00-S01 1080p [G]"} {
 		page := fmt.Sprintf("https://nyaa.si/view/12%02d", i)
-		tor := s0Torrent(page, s0HashB, "G", "Show - S01E03 (1080p) [G].mkv")
+		tor := s0Torrent(page, s0HashB, "G", "Show - S01E03 [G].mkv")
 		ix := twinIndexer(t, s0Entries(tor), s0Infos(s0Series(routedTvdbID)), s0Upstream(s0Item(tracker, page, s0HashB)), Config{NyaaTorznabURL: "set"})
 		got := serveWire(t, ix, "/nyaa?t=tvsearch&q=Show&cat=5070&apikey=k")
-		if len(got) != 1 || got[0].title != "Show S01E03 1080p [G]" {
-			t.Errorf("%q: serve = %+v, want only the agreed swap Show S01E03 1080p [G]", tracker, got)
+		if len(got) != 1 || got[0].title != "Show S01E03 [G]" {
+			t.Errorf("%q: serve = %+v, want only the agreed swap Show S01E03 [G]", tracker, got)
 		}
 	}
 }

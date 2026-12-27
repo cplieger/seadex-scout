@@ -703,7 +703,7 @@ func TestSynthesizeTitle(t *testing.T) {
 				{Name: "Scum.of.the.Brave.S01E05.1080p.CR.WEB-DL-VARYG.mkv"},
 			}, ReleaseGroup: "VARYG"},
 			meta: EntryInfo{TvdbID: routedTvdbID, Title: "Scum of the Brave", Season: 1, SeasonKnown: true},
-			want: "Scum of the Brave S01E05 1080p WEB-DL [VARYG]",
+			want: "Scum of the Brave S01E05 1080p CR WEB-DL [VARYG]",
 		},
 		{
 			name: "single absolute episode keeps its number",
@@ -719,7 +719,7 @@ func TestSynthesizeTitle(t *testing.T) {
 				{Name: "A Silent Voice (2016) (BD 1080p x264 FLAC) [Group].mkv"},
 			}, ReleaseGroup: "Group"},
 			meta: EntryInfo{Title: "A Silent Voice", Year: 2016, Kind: KindMovie},
-			want: "A Silent Voice (2016) 1080p BluRay [Group]",
+			want: "A Silent Voice (2016) 1080p BluRay x264 FLAC [Group]",
 		},
 		{
 			name: "movie without a year stays a bare title",

@@ -26,6 +26,14 @@ func showTorrent() seadex.Torrent {
 	}
 }
 
+// bareShowTorrent is showTorrent with no resolution in its file name, so the
+// title built for it does not stand (stands) and a tracker's may be served.
+func bareShowTorrent() seadex.Torrent {
+	tor := showTorrent()
+	tor.Files = []seadex.File{{Length: 1 << 30, Name: "Show - S01E01 [G].mkv"}}
+	return tor
+}
+
 func showInfo(int) EntryInfo {
 	return EntryInfo{TvdbID: routedTvdbID, Title: "Show", Kind: KindSeries, Season: 1, SeasonKnown: true}
 }

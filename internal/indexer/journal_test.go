@@ -347,7 +347,7 @@ func TestRebuildPrunesAgedItemsAndTitles(t *testing.T) {
 	t0 := time.Date(2026, time.July, 1, 12, 0, 0, 0, time.UTC)
 	w.now = func() time.Time { return t0 }
 	seedEmptyFeed(t, path)
-	entries := []seadex.Entry{nyaaEntry(7, 42, true, "Show - S01E01 (1080p) [G].mkv")}
+	entries := []seadex.Entry{nyaaEntry(7, 42, true, "Show - S01E01 [G].mkv")}
 	if err := w.Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
@@ -363,7 +363,7 @@ func TestRebuildPrunesAgedItemsAndTitles(t *testing.T) {
 	// whole season ("S01") over a file list that proves ONE episode, so the
 	// pack-claim correction rewrites its season token in place before serving -
 	// the corrected form is still the HARVESTED text (group + BluRay), which is
-	// what distinguishes it from the synthesized "Show - S01E01 (1080p) [G]".
+	// what distinguishes it from the synthesized "Show - S01E01 [G]".
 	t1 := t0.Add(24 * time.Hour)
 	w.now = func() time.Time { return t1 }
 	if err := w.Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
@@ -1128,7 +1128,7 @@ func TestRebuildJournalItemShape(t *testing.T) {
 	}
 
 	pmrNyaa := snap.NyaaFeed[0]
-	if want := "Frieren: Beyond Journey's End S01 1080p BluRay Remux Dual Audio [PMR]"; pmrNyaa.Title != want {
+	if want := "Frieren: Beyond Journey's End S01 1080p BluRay Remux FLAC Dual Audio [PMR]"; pmrNyaa.Title != want {
 		t.Errorf("PMR nyaa title = %q, want %q", pmrNyaa.Title, want)
 	}
 	if pmrNyaa.DownloadURL != "" {

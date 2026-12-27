@@ -442,7 +442,7 @@ func TestRebuildDropsOversizedCachedTitle(t *testing.T) {
 	log, rec := capture.New()
 	w := newLoggedTestWriter(path, log)
 	w.now = func() time.Time { return t0.Add(time.Hour) }
-	entries := []seadex.Entry{nyaaEntry(7, 42, true, "Show - S01E01 (1080p) [G].mkv")}
+	entries := []seadex.Entry{nyaaEntry(7, 42, true, "Show - S01E01 [G].mkv")}
 	if err := w.Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
@@ -450,7 +450,7 @@ func TestRebuildDropsOversizedCachedTitle(t *testing.T) {
 	if len(snap.NyaaFeed) != 1 {
 		t.Fatalf("feed = %d items, want the carried item kept (an oversized cached title costs one re-harvest, not the journal window)", len(snap.NyaaFeed))
 	}
-	if got := snap.NyaaFeed[0].Title; got != "Show - S01E01 (1080p) [G]" {
+	if got := snap.NyaaFeed[0].Title; got != "Show - S01E01 [G]" {
 		t.Errorf("carried item title = %q, want the synthesized title (the over-limit cached title must not be applied)", got)
 	}
 	if len(snap.Titles) != 0 {

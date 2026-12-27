@@ -118,54 +118,41 @@ func project(doc *mapread.Document, budget int) (projection, error) {
 	return p, nil
 }
 
-// tvdbSeason is one season of a TVDB series, and episodeSpan the episodes from
-// first to last of one, none when first is 0.
-type (
-	tvdbSeason  struct{ series, number int }
-	episodeSpan struct{ first, last int }
-)
+// tvdbSeason is one season of a TVDB series.
+type tvdbSeason struct{ series, number int }
 
-func (e episodeSpan) with(o episodeSpan) episodeSpan {
-	if e.first == 0 {
-		return o
-	}
-	return episodeSpan{first: min(e.first, o.first), last: max(e.last, o.last)}
-}
-
-// seasonSpans is the TVDB episodes of each season m's ranges land on.
-func (m *Mapping) seasonSpans() map[tvdbSeason]episodeSpan {
-	out := make(map[tvdbSeason]episodeSpan)
+// seasonEpisodes adds to into the TVDB episodes of each season m's ranges land
+// on.
+func (m *Mapping) seasonEpisodes(into map[tvdbSeason]map[int]struct{}) {
 	for _, r := range m.Seasons {
-		if r.Episode > 0 {
-			s := tvdbSeason{m.SeasonsTvdb, r.Season}
-			out[s] = out[s].with(episodeSpan{first: r.Episode, last: r.Episode + r.Last - r.First})
+		s := tvdbSeason{m.SeasonsTvdb, r.Season}
+		if into[s] == nil {
+			into[s] = make(map[int]struct{})
+		}
+		for n := r.First; r.Episode > 0 && n <= r.Last; n++ {
+			into[s][r.Episode+n-r.First] = struct{}{}
 		}
 	}
-	return out
 }
 
 // markParts sets Part on every range (SeasonRange).
 func (p *projection) markParts() {
-	all := make(map[tvdbSeason]episodeSpan)
-	each := func(yield func(*Mapping)) {
-		for _, facts := range []map[int]Mapping{p.mappings, p.aniListMappings} {
-			for _, m := range facts {
-				yield(&m)
+	all := make(map[tvdbSeason]map[int]struct{})
+	for _, facts := range []map[int]Mapping{p.mappings, p.aniListMappings} {
+		for _, m := range facts {
+			m.seasonEpisodes(all)
+		}
+	}
+	for _, facts := range []map[int]Mapping{p.mappings, p.aniListMappings} {
+		for _, m := range facts {
+			own := make(map[tvdbSeason]map[int]struct{})
+			m.seasonEpisodes(own)
+			for i := range m.Seasons {
+				s := tvdbSeason{m.SeasonsTvdb, m.Seasons[i].Season}
+				m.Seasons[i].Part = m.Seasons[i].Episode > 0 && len(all[s]) > len(own[s])
 			}
 		}
 	}
-	each(func(m *Mapping) {
-		for s, e := range m.seasonSpans() {
-			all[s] = all[s].with(e)
-		}
-	})
-	each(func(m *Mapping) {
-		own := m.seasonSpans()
-		for i := range m.Seasons {
-			s := tvdbSeason{m.SeasonsTvdb, m.Seasons[i].Season}
-			m.Seasons[i].Part = m.Seasons[i].Episode > 0 && own[s] != all[s]
-		}
-	})
 }
 
 // addAnime keys anime aid's facts by its AniDB id.

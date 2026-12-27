@@ -1,6 +1,7 @@
 package indexer
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"slices"
@@ -501,18 +502,21 @@ func TestSwapTitle(t *testing.T) {
 }
 
 // TestSearchResultTitle: a tracker's title gives way to the holders' agreed
-// swap only when it cannot be read, places nothing, places season 0 otherwise
-// than as the agreed run, or claims a season the files refute. With no swap,
-// and for Radarr, it is served as it is.
+// swap when that states a quality beside its place (stands), and otherwise only
+// when it cannot be read, places nothing, places season 0 otherwise than as the
+// agreed run, or claims a season the files refute. With no swap, and for
+// Radarr, it is served as it is.
 func TestSearchResultTitle(t *testing.T) {
 	const (
-		swap, special, season = "Show S01E05 1080p [G]", "Show S00E05 1080p [G]", "Show S01 1080p [G]"
+		swap, standing        = "Show S01E05 [G]", "Show S01E05 1080p [G]"
+		special, season       = "Show S00E05 1080p [G]", "Show S01 1080p [G]"
 		tokenless, unreadable = "[SubsPlease] Show (1080p) [ABCD1234]", "[SubsPlease] Show \xff (1080p)"
 	)
 	five := specialRun{series: "show", first: 5, last: 5}
 	count, seasons := seasonVeto{count: true}, seasonVeto{seasons: true}
 	tests := []struct {
 		name, tracker string
+		swap          string // swap when empty
 		placed        specialRun
 		veto          seasonVeto
 		swapped       bool
@@ -533,14 +537,16 @@ func TestSearchResultTitle(t *testing.T) {
 		{name: "one season over files naming two", tracker: season, veto: seasons, swapped: true},
 		{name: "two seasons over files naming two", tracker: "Show S01-S02 1080p [G]", veto: seasons},
 		{name: "one episode over files naming two seasons", tracker: "Show S01E06 1080p [G]", veto: seasons},
+		{name: "a right episode over a swap that stands", tracker: "[Grp] Show S01E05 [1080p]", swap: standing, swapped: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			agreed := cmp.Or(tt.swap, swap)
 			want := tt.tracker
 			if tt.swapped {
-				want = swap
+				want = agreed
 			}
-			res := &searchResult{agreed: swap, placed: tt.placed, veto: tt.veto}
+			res := &searchResult{agreed: agreed, placed: tt.placed, veto: tt.veto}
 			for _, class := range []requester{requesterTV, requesterAny} {
 				if got := testCheck(t).searchResultTitle(tt.tracker, res, class); got != want {
 					t.Errorf("requester %v is served %q, want %q", class, got, want)
@@ -669,7 +675,7 @@ func TestTheReadersUpFrontRefusalsCostNoCall(t *testing.T) {
 	t.Run("a tracker title", func(t *testing.T) {
 		for name, tracker := range map[string]string{"too long": "Show " + long, "not UTF-8": "Show \xff"} {
 			c := newTitleCheck(t.Context(), noTime)
-			const swap = "Show S01E01 1080p [G]"
+			const swap = "Show S01E01 [G]"
 			if got := c.searchResultTitle(tracker, &searchResult{agreed: swap}, requesterTV); got != swap || c.reads+c.skipped != 0 {
 				t.Errorf("%s: searchResultTitle = %.40q after %d reads asked, want the swap %q after none", name, got, c.reads+c.skipped, swap)
 			}

@@ -602,6 +602,8 @@ func TestProject_marksASeasonOtherAnimeShare(t *testing.T) {
 		anime(3, 4, regular(1, 2, on(2, 3)), regular(3, 4, on(2, 1))),
 		anime(4, 6, regular(1, 6, on(3, 1))),
 		anime(5, 6, regular(1, 6, on(3, 1))),
+		anime(6, 2, regular(1, 1, on(4, 1)), regular(2, 2, on(4, 3))),
+		anime(7, 1, regular(1, 1, on(4, 2))),
 	}, nil)
 	p, _ := projected(t, encode(t, doc))
 	for id, want := range map[int][]SeasonRange{
@@ -610,6 +612,7 @@ func TestProject_marksASeasonOtherAnimeShare(t *testing.T) {
 		3: {{Season: 2, First: 1, Last: 2, Episode: 3}, {Season: 2, First: 3, Last: 4, Episode: 1}},
 		4: {{Season: 3, First: 1, Last: 6, Episode: 1}},
 		5: {{Season: 3, First: 1, Last: 6, Episode: 1}},
+		6: {{Season: 4, First: 1, Last: 1, Episode: 1, Part: true}, {Season: 4, First: 2, Last: 2, Episode: 3, Part: true}},
 	} {
 		if got := p.mappings[id].Seasons; !slices.Equal(got, want) {
 			t.Errorf("anime %d seasons = %+v, want %+v", id, got, want)

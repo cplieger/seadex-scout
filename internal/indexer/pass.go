@@ -232,9 +232,10 @@ func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedI
 		carriedAB = append(carriedAB, newAB...)
 		writes.nyaa, writes.ab = carriedNyaa, carriedAB
 
-		// Only a row SeaDex lists now has a title the census decides, so only
-		// such rows are due a harvest query.
-		feeds := map[string][]journalItem{upstreamNyaa: pass.listed(writes.nyaa), upstreamAB: pass.listed(writes.ab)}
+		// Only a row SeaDex lists now has a title the census decides, and only one
+		// whose own title does not stand can take a tracker's, so only such rows are
+		// due a harvest query.
+		feeds := map[string][]journalItem{upstreamNyaa: pass.wanting(writes.nyaa), upstreamAB: pass.wanting(writes.ab)}
 		if kind == FullPass {
 			js.harvest, writes.cursor = w.harvest.harvestTitles(ctx, feeds, writes.titles, infoFor, prev.cursor)
 		} else {

@@ -18,12 +18,13 @@ import (
 
 // evidenceRaw is the harvested title, evidenceEdit its correction to the
 // torrent's one episode, and evidenceRender the item's own title, which it
-// keeps where the harvested one is withheld (the torrent names no group).
+// keeps where the harvested one is withheld (the torrent names no group, and
+// no resolution, so its own title does not stand).
 const (
 	evidenceHash   = "0123456789abcdef0123456789abcdef01234567"
 	evidenceRaw    = "Show S02 1080p [Grp]"
 	evidenceEdit   = "Show S02E05 1080p [Grp]"
-	evidenceRender = "Show S02E05 1080p"
+	evidenceRender = "Show S02E05"
 )
 
 // evidenceTorrent is one Nyaa view id's single-episode torrent, the release
@@ -31,7 +32,7 @@ const (
 func evidenceTorrent(view, hash string) seadex.Torrent {
 	return seadex.Torrent{
 		Tracker: "Nyaa", URL: "https://nyaa.si/view/" + view, InfoHash: hash,
-		Files: []seadex.File{{Length: 1 << 30, Name: "Show - S02E05 (1080p).mkv"}},
+		Files: []seadex.File{{Length: 1 << 30, Name: "Show - S02E05.mkv"}},
 	}
 }
 
@@ -591,9 +592,9 @@ func TestAuditThatDidNotFinishJudgesNothing(t *testing.T) {
 func TestAnUnfinishedAuditKeepsTheRendersTitle(t *testing.T) {
 	const raw = "[G] Show - S01 [1080p]"
 	h1 := showTorrent()
-	h1.InfoHash, h1.Files = "1111111111111111111111111111111111111111", []seadex.File{{Length: 1 << 30, Name: "Show - S01E07 (1080p) [G].mkv"}}
+	h1.InfoHash, h1.Files = "1111111111111111111111111111111111111111", []seadex.File{{Length: 1 << 30, Name: "Show - S01E07 [G].mkv"}}
 	h2 := h1
-	h2.InfoHash, h2.Files = "2222222222222222222222222222222222222222", []seadex.File{{Length: 1 << 30, Name: "Show - S01E08 (1080p) [G].mkv"}}
+	h2.InfoHash, h2.Files = "2222222222222222222222222222222222222222", []seadex.File{{Length: 1 << 30, Name: "Show - S01E08 [G].mkv"}}
 	one := func(t seadex.Torrent) []seadex.Entry {
 		return []seadex.Entry{{AniListID: 5, Torrents: []seadex.Torrent{t}}}
 	}

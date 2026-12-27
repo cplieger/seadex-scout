@@ -33,11 +33,13 @@ const (
 	broadFailedMsg   = "indexer.second_query.failed"
 	// searchPackSynth is the title the feed synthesizes for the pack, the one
 	// a search serves in place of searchPackTitle.
-	searchPackSynth = "Michiko and Hatchin S01 1080p BluRay Dual Audio [hchcsen]"
+	searchPackSynth = "Michiko and Hatchin S01 x264 10bit FLAC Dual Audio [hchcsen]"
 )
 
 // searchPackTorrent is a one-season pack whose tracker title carries no
-// season or episode token, the shape of issue 1036.
+// season or episode token, the shape of issue 1036. Its files name no
+// resolution, so the title built for it does not stand (stands) and a tracker
+// title that places the pack is served.
 func searchPackTorrent() seadex.Torrent {
 	episodes := make([]int, 0, 22)
 	for ep := 1; ep <= 22; ep++ {
@@ -50,7 +52,7 @@ func searchPackTorrent() seadex.Torrent {
 func searchPackTorrentOf(episodes []int) seadex.Torrent {
 	files := make([]seadex.File, 0, len(episodes))
 	for _, ep := range episodes {
-		files = append(files, seadex.File{Length: 100, Name: fmt.Sprintf("[hchcsen] Michiko and Hatchin - %02d [BDRip 1080p x264 Hi10P 2xFLAC].mkv", ep)})
+		files = append(files, seadex.File{Length: 100, Name: fmt.Sprintf("[hchcsen] Michiko and Hatchin - %02d [BDRip x264 Hi10P 2xFLAC].mkv", ep)})
 	}
 	return seadex.Torrent{
 		Tracker: "Nyaa", URL: searchPackURL, InfoHash: searchPackHash, IsBest: true,
@@ -375,10 +377,11 @@ func TestSearchServesTheFeedTitleForATokenlessTrackerTitle(t *testing.T) {
 
 // TestANumberOfTheShowsNameIsNoEpisode: Sonarr reads the tracker's title of
 // "Mob Psycho 100 III" as episode 100 of "Mob Psycho", so a search serves the
-// title built for the release, wherever the number stands in the show's name; a
-// season or a real episode keeps its title.
+// title built for the release, wherever the number stands in the show's name. A
+// season or a real episode keeps its title, since no title built here states a
+// quality.
 func TestANumberOfTheShowsNameIsNoEpisode(t *testing.T) {
-	const mob = "Mob Psycho 100 S03 1080p BluRay [DIY]"
+	const mob = "Mob Psycho 100 S03 [DIY]"
 	served := func(tracker, built string, budget readBudget, more ...searchResult) []string {
 		results := append([]searchResult{{Title: tracker, agreed: built, original: true}}, more...)
 		var titles []string
@@ -395,10 +398,10 @@ func TestANumberOfTheShowsNameIsNoEpisode(t *testing.T) {
 		"[X] Mob Psycho - 10 [1080p]":                                {mob, "[X] Mob Psycho - 10 [1080p]"},
 		"[X] Another Show - 100 [1080p]":                             {mob, "[X] Another Show - 100 [1080p]"},
 		"[Y] Mob Psycho - 100 [1080p]":                               {"Show \xff", "[Y] Mob Psycho - 100 [1080p]"},
-		"[X] 86 EIGHTY-SIX (BD 1080p)":                               {"86 EIGHTY-SIX S01 1080p BluRay [X]", "86 EIGHTY-SIX S01 1080p BluRay [X]"},
-		"[X] 86 EIGHTY-SIX - 05 [1080p]":                             {"86 EIGHTY-SIX S01 1080p BluRay [X]", "[X] 86 EIGHTY-SIX - 05 [1080p]"},
-		"[X] Zom 100: Bucket List of the Dead (WEB 1080p)":           {"Zom 100: Bucket List of the Dead S01 1080p WEB-DL [X]", "Zom 100: Bucket List of the Dead S01 1080p WEB-DL [X]"},
-		"[X] Mobile Suit Gundam 00 (BD 1080p)":                       {"Mobile Suit Gundam 00 S01 1080p BluRay [X]", "Mobile Suit Gundam 00 S01 1080p BluRay [X]"},
+		"[X] 86 EIGHTY-SIX (BD 1080p)":                               {"86 EIGHTY-SIX S01 [X]", "86 EIGHTY-SIX S01 [X]"},
+		"[X] 86 EIGHTY-SIX - 05 [1080p]":                             {"86 EIGHTY-SIX S01 [X]", "[X] 86 EIGHTY-SIX - 05 [1080p]"},
+		"[X] Zom 100: Bucket List of the Dead (WEB 1080p)":           {"Zom 100: Bucket List of the Dead S01 [X]", "Zom 100: Bucket List of the Dead S01 [X]"},
+		"[X] Mobile Suit Gundam 00 (BD 1080p)":                       {"Mobile Suit Gundam 00 S01 [X]", "Mobile Suit Gundam 00 S01 [X]"},
 	} {
 		t.Run(tracker, func(t *testing.T) {
 			if got := served(tracker, title.built, testReads); !slices.Equal(got, []string{title.want}) {
@@ -423,7 +426,7 @@ func TestANumberOfTheShowsNameIsNoEpisode(t *testing.T) {
 // TestSearchReplacesATitleReadByTheShowsNumber is that rule over a whole
 // request: Sonarr gets the title the feed builds, and Radarr the tracker's.
 func TestSearchReplacesATitleReadByTheShowsNumber(t *testing.T) {
-	const tracker, built = "[hchcsen] Mob Psycho 100 III (BD 1080p HEVC FLAC)", "Mob Psycho 100 S03 1080p BluRay Dual Audio [hchcsen]"
+	const tracker, built = "[hchcsen] Mob Psycho 100 III (BD 1080p HEVC FLAC)", "Mob Psycho 100 S03 x264 10bit FLAC Dual Audio [hchcsen]"
 	info := func(alID int) EntryInfo {
 		e := searchPackInfo(alID)
 		e.Title, e.Season = "Mob Psycho 100", 3
@@ -446,12 +449,12 @@ func TestSearchReplacesATitleReadByTheShowsNumber(t *testing.T) {
 // feed: the full pass finds the tracker's title and keeps its own, and the
 // next quick pass corrects an item an earlier build stored under it.
 func TestTheFeedTakesNoEpisodeFromTheShowsName(t *testing.T) {
-	const tracker, built = "[DIY] Mob Psycho 100 III (BD 1080p HEVC FLAC) [Dual-Audio]", "Mob Psycho 100 S03 1080p BluRay [DIY]"
+	const tracker, built = "[DIY] Mob Psycho 100 III (BD 1080p HEVC FLAC) [Dual-Audio]", "Mob Psycho 100 S03 x265 FLAC [DIY]"
 	_, srv := newHarvestMock(func(int) string { return torznabBody(torznabItem(tracker, "https://nyaa.si/view/500")) })
 	defer srv.Close()
 	entries := []seadex.Entry{{AniListID: 140439, Torrents: []seadex.Torrent{{
 		Tracker: "Nyaa", URL: "https://nyaa.si/view/500", IsBest: true, ReleaseGroup: "DIY",
-		Files: episodeFiles("[DIY] Mob Psycho 100 III - S03E%02d (BD 1080p HEVC FLAC).mkv", 12),
+		Files: episodeFiles("[DIY] Mob Psycho 100 III - S03E%02d (BD HEVC FLAC).mkv", 12),
 	}}}}
 	info := func(int) EntryInfo {
 		return EntryInfo{TvdbID: routedTvdbID, Title: "Mob Psycho 100", Season: 3, SeasonKnown: true}
@@ -659,7 +662,7 @@ func TestTheSearchReadCountNeverDecides(t *testing.T) {
 	want := make([]string, maxItems)
 	for i := range results {
 		want[i] = fmt.Sprintf("Show S01E%03d 1080p [G]", i+1)
-		results[i] = searchResult{Title: want[i], agreed: "Show S01 1080p [G]", original: true}
+		results[i] = searchResult{Title: want[i], agreed: "Show S01 [G]", original: true}
 	}
 	c := replyCheck(t.Context(), readBudget{reads: searchReadBudget.reads, within: time.Hour})
 	if got := titlesOf(servedResults(c, results, requesterTV)); !slices.Equal(got, want) || c.skipped != 0 {
@@ -671,7 +674,7 @@ func TestTheSearchReadCountNeverDecides(t *testing.T) {
 // spent serves every curated original: under the swap its holders agree on,
 // else, and for Radarr always, under the tracker's title.
 func TestASearchWithNoReadTimeServesEveryResult(t *testing.T) {
-	const swap = "Show S01E05 1080p [G]"
+	const swap = "Show S01E05 [G]"
 	results := []searchResult{
 		{Title: "[A] Show - 05 [1080p]", agreed: swap, original: true},
 		{Title: "[B] Show S00E01 [1080p]", original: true},
