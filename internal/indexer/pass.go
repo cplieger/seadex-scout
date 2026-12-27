@@ -38,14 +38,13 @@ func (p Pass) name() string {
 // passEvidence is what one pass holds about curation: the tag-filtered entries,
 // indexed by journal key, the release identities of every listing (ids, which
 // the warned walk reads too), each identity's kept listings in catalogue
-// order (groups), with its info hashes and its season-0 decision once a
-// reader asked for them, and the warned closure. The input is the whole
-// catalogue, so a key absent from it is absent from SeaDex.
+// order (groups), with its season-0 decision once a reader asked for it, and
+// the warned closure. The input is the whole catalogue, so a key absent from
+// it is absent from SeaDex.
 type passEvidence struct {
 	cur    map[string][]curatedRef
 	ids    *identities
 	groups map[string][]curatedRef
-	hashes map[string][]string
 	s0     map[string]*s0Decision
 	warned warnedSet
 	kept   []seadex.Entry
@@ -61,7 +60,6 @@ func newEvidence(entries []seadex.Entry, tags tagfilter.Filter) *passEvidence {
 	ids := identitiesOf(entries)
 	kept, warned := splitCurationWarned(entries, tags, ids)
 	ev := &passEvidence{kept: kept, cur: indexCurated(kept), ids: ids, warned: warned, groups: groupListings(kept, ids)}
-	ev.hashes = make(map[string][]string, len(ev.groups))
 	ev.s0 = make(map[string]*s0Decision, len(ev.groups))
 	return ev
 }
@@ -96,8 +94,7 @@ func groupListings(kept []seadex.Entry, ids *identities) map[string][]curatedRef
 
 // identity is the identity of the journal item for key: the key's own
 // listings first, then every other listing of its release identity in
-// catalogue order, and the identity's distinct info hashes. Every fold of an
-// item reads these holders.
+// catalogue order. Every fold of an item reads these holders.
 func (e *passEvidence) identity(key string) itemIdentity {
 	root := e.ids.of(key, "")
 	group := e.groups[root]
@@ -112,18 +109,7 @@ func (e *passEvidence) identity(key string) itemIdentity {
 			holders = append(holders, ref)
 		}
 	}
-	return itemIdentity{root: root, hashes: e.hashesOf(root), holders: holders}
-}
-
-// hashesOf is the distinct valid info hashes of the identity root's kept
-// listings (currentHashes), computed once per pass.
-func (e *passEvidence) hashesOf(root string) []string {
-	h, ok := e.hashes[root]
-	if !ok {
-		h = currentHashes(e.groups[root])
-		e.hashes[root] = h
-	}
-	return h
+	return itemIdentity{root: root, holders: holders}
 }
 
 // seasonZero is the season-0 decision of the identity root names, made on
@@ -132,7 +118,7 @@ func (e *passEvidence) seasonZero(root string, infoFor EntryInfoFunc) *s0Decisio
 	if d, ok := e.s0[root]; ok {
 		return d
 	}
-	d := decideSeasonZero(e.groups[root], len(e.hashesOf(root)) > 1, infoFor)
+	d := decideSeasonZero(e.groups[root], len(currentHashes(e.groups[root])) > 1, infoFor)
 	e.s0[root] = d
 	return d
 }
@@ -151,11 +137,9 @@ func ownership(ev *passEvidence, infoFor EntryInfoFunc) map[string][]ownedReleas
 			if key == "" && hash == "" {
 				continue
 			}
-			veto := seasonVetoOf(t.Files)
 			r := ownedRelease{
 				Key: key, Hash: hash, TvdbID: info.TvdbID,
 				IsBest: t.IsBest, TitlePolicy: titlePolicyVersion, NonFilm: info.Kind != KindMovie || info.namesEpisodes(),
-				RefutesSeason: veto.count, SeveralSeasons: veto.seasons,
 			}
 			r.setTitles(t, &info, ev.seasonZero(ev.ids.of(key, hash), infoFor))
 			out[owner] = append(out[owner], r)
@@ -196,7 +180,6 @@ func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedI
 	}
 
 	ev := newEvidence(entries, w.tags)
-	check := newTitleCheck(ctx, w.reads)
 	now := w.now()
 	var js journalStats
 	writes := passWrites{
@@ -219,8 +202,6 @@ func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedI
 			infoFor: infoFor, nonAired: info.nonAiredOrder, js: &js, now: now,
 			stamped: prev.stamped,
 		}
-		// ONE audit value across both feeds, so its onset latch is per PASS.
-		audit := titleAudit{check: check, report: w.packDisagreementReporter()}
 		// Carry BOTH journals regardless of configuration: a tracker's off switch must
 		// be reversible.
 		carriedNyaa := pass.carryJournal(prev.nyaaFeed, upstreamNyaa)
@@ -232,22 +213,18 @@ func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedI
 		carriedAB = append(carriedAB, newAB...)
 		writes.nyaa, writes.ab = carriedNyaa, carriedAB
 
-		// Only a row SeaDex lists now has a title the census decides, so only
-		// such rows are due a harvest query.
-		feeds := map[string][]journalItem{upstreamNyaa: pass.listed(writes.nyaa), upstreamAB: pass.listed(writes.ab)}
+		// Only a row whose own title lacks something takes anything from a tracker's,
+		// so only such rows are due a harvest query.
+		feeds := map[string][]journalItem{upstreamNyaa: pass.wanting(writes.nyaa), upstreamAB: pass.wanting(writes.ab)}
 		if kind == FullPass {
 			js.harvest, writes.cursor = w.harvest.harvestTitles(ctx, feeds, writes.titles, infoFor, prev.cursor)
 		} else {
 			// The other three harvest counters are ACTIONS, so a quick pass's zeros are true.
 			js.harvest.pending = unharvestedCount(feeds, writes.titles)
 		}
-		// The harvested titles are decided on each item's whole holder set.
-		audit.census = pass.census(writes.nyaa, writes.ab)
-		applyTitles(writes.nyaa, writes.titles, audit)
-		applyTitles(writes.ab, writes.titles, audit)
+		pass.applyTitles(writes.nyaa, writes.titles)
+		pass.applyTitles(writes.ab, writes.titles)
 	}
-
-	js.readsSkipped, js.readsInterrupted = check.skipped, check.interrupted
 
 	// The reader serves the persisted order with no sort of its own, and an arr
 	// walking an RSS feed stops at the first item older than its last sync, so a
@@ -265,7 +242,6 @@ func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedI
 	}
 	// Only after persist: a refused snapshot leaves the previous journal served,
 	// and a key still in it must stay reported.
-	w.retainPackWarned(snap.NyaaFeed, snap.ABFeed)
 	w.logPass(&snap, ev, &js, len(entries), kind)
 	return nil
 }
@@ -299,7 +275,6 @@ func (w *FeedWriter) logPass(snap *snapshot, ev *passEvidence, js *journalStats,
 		"journal_stored_unrenderable", js.storedUnrenderable,
 		"journal_clock_rebased", js.rebased,
 		"skipped_unresolvable", js.unresolvable,
-		"title_reads_skipped", js.readsSkipped, "title_reads_interrupted", js.readsInterrupted,
 		"ab_releases_skipped", js.abSkippedNoPasskey,
 		"published", len(snap.Published),
 		"harvest_queries", js.harvest.queries, "harvest_matched", js.harvest.matched,

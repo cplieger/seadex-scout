@@ -98,28 +98,6 @@ func TestRebuildJournalsAFilmTwinAsOneRecord(t *testing.T) {
 	}
 }
 
-// TestApplyTitlesLeavesTheTwinTitleAlone pins that the title harvest writes
-// Title only: a harvested real title upgrades the served title while the film
-// twin's SonarrTitle, which Sonarr's parser needs in its exact "<Series> S00Exx"
-// shape, is untouched.
-func TestApplyTitlesLeavesTheTwinTitleAlone(t *testing.T) {
-	items := []journalItem{{
-		Title: "Lelouch of the Resurrection 1080p [G]", Key: "nyaa:2133634",
-		SonarrTitle: "Code Geass S00E04 1080p [G]", SonarrGUID: "https://nyaa.si/view/2133634#sonarr",
-	}}
-	judged := map[string]packCensus{"nyaa:2133634": {}}
-	applyTitles(items, map[string]string{"nyaa:2133634": "[G] Code Geass Lelouch of the Re;surrection [1080p]"}, titleAudit{census: judged, check: testCheck(t)})
-	if items[0].Title != "[G] Code Geass Lelouch of the Re;surrection [1080p]" {
-		t.Errorf("Title = %q, want the harvested title applied", items[0].Title)
-	}
-	if items[0].SonarrTitle != "Code Geass S00E04 1080p [G]" {
-		t.Errorf("SonarrTitle = %q, want it unchanged by the harvest", items[0].SonarrTitle)
-	}
-	if items[0].SonarrGUID != "https://nyaa.si/view/2133634#sonarr" {
-		t.Errorf("SonarrGUID = %q, want it unchanged by the harvest", items[0].SonarrGUID)
-	}
-}
-
 // TestRebuildWarnsWhenABPasskeyMissing pins the operator nudge: a rebuild that
 // meets AnimeBytes releases with no configured passkey still writes the snapshot
 // (Nyaa unaffected) and logs ONE warning carrying the count of AB releases it
@@ -442,7 +420,7 @@ func TestRebuildDropsOversizedCachedTitle(t *testing.T) {
 	log, rec := capture.New()
 	w := newLoggedTestWriter(path, log)
 	w.now = func() time.Time { return t0.Add(time.Hour) }
-	entries := []seadex.Entry{nyaaEntry(7, 42, true, "Show - S01E01 (1080p) [G].mkv")}
+	entries := []seadex.Entry{nyaaEntry(7, 42, true, "Show - S01E01 [G].mkv")}
 	if err := w.Rebuild(t.Context(), entries, routedFeed, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
@@ -450,7 +428,7 @@ func TestRebuildDropsOversizedCachedTitle(t *testing.T) {
 	if len(snap.NyaaFeed) != 1 {
 		t.Fatalf("feed = %d items, want the carried item kept (an oversized cached title costs one re-harvest, not the journal window)", len(snap.NyaaFeed))
 	}
-	if got := snap.NyaaFeed[0].Title; got != "Show - S01E01 (1080p) [G]" {
+	if got := snap.NyaaFeed[0].Title; got != "Show - S01E01 [G]" {
 		t.Errorf("carried item title = %q, want the synthesized title (the over-limit cached title must not be applied)", got)
 	}
 	if len(snap.Titles) != 0 {

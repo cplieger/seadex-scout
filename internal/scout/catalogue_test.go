@@ -19,7 +19,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/tagfilter"
-	"github.com/dlclark/regexp2/v2"
 )
 
 // catalogueIDs lists the AniList ids the held catalogue reads as.
@@ -257,20 +256,6 @@ func oneScopeTorrent(view int, hash string, tags ...string) seadex.Torrent {
 	}
 }
 
-// startRegexpClock starts regexp2's match-timeout clock outside any synctest
-// bubble: the first timed match starts the clock's goroutine, and one started
-// inside a bubble outlives it, which synctest reports as a deadlock. The long
-// timeout keeps that goroutine running through the test; every timed match in
-// the bubble extends it.
-func startRegexpClock(t *testing.T) {
-	t.Helper()
-	re := regexp2.MustCompile("x", regexp2.None)
-	re.MatchTimeout = time.Minute
-	if _, err := re.MatchString("x"); err != nil {
-		t.Fatalf("start the regexp2 clock: %v", err)
-	}
-}
-
 // TestTickWritesWhatAFullPassOverItsCatalogueWrites is the one-scope
 // equivalence, bounded to what it drives: the real scout tick over a held
 // catalogue and a whole window writes the same feed.json as a reference
@@ -279,7 +264,6 @@ func startRegexpClock(t *testing.T) {
 // the window did not change link to the journaled item, which the item's own
 // identity does not name: the whole catalogue's closure retracts it.
 func TestTickWritesWhatAFullPassOverItsCatalogueWrites(t *testing.T) {
-	startRegexpClock(t)
 	synctest.Test(t, func(t *testing.T) {
 		hash := func(c byte) string { return strings.Repeat(string(c), 40) }
 		frieren := seadexFrierenEntry()[0]
@@ -376,7 +360,6 @@ func TestTickWritesWhatAFullPassOverItsCatalogueWrites(t *testing.T) {
 // a quiet SeaDex stretch, though SeaDex still lists its release. A reconcile
 // every third cycle keeps the held catalogue within the window's reach.
 func TestAQuietTickAgesAnItemOutThroughTheRealWriter(t *testing.T) {
-	startRegexpClock(t)
 	synctest.Test(t, func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "feed.json")
 		writer := indexer.NewFeedWriter(&indexer.FeedWriterConfig{Path: path, NyaaTorznabURL: "http://prowlarr/1/api"}, nil, nil)

@@ -94,7 +94,7 @@ func TestLoader_refreshCache_loadsTheVersion3ReleaseAnEarlierBuildRefused(t *tes
 	if !ok || rec.TvdbID != 500 || rec.SeasonKind != SeasonPresent || rec.SeasonTvdb != 1 {
 		t.Errorf("Lookup(300) = %+v %v, want TVDB 500 season 1, read from the TVDB table", rec, ok)
 	}
-	if got := next.Mappings[100].Seasons; !slices.Equal(got, []SeasonRange{{Season: 1, First: 1, Last: 3}}) {
+	if got := next.Mappings[100].Seasons; !slices.Equal(got, []SeasonRange{{Season: 1, First: 1, Last: 3, Episode: 1}}) {
 		t.Errorf("AniDB 100 seasons = %+v, want season 1 episodes 1 to 3", got)
 	}
 }

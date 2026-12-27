@@ -125,6 +125,7 @@ func BestRevisions(entry *seadex.Entry) map[string]release.Revision {
 type Quality struct {
 	Resolution string
 	Source     release.Source
+	Words      release.Words
 	Remux      bool
 }
 
@@ -136,7 +137,13 @@ type Quality struct {
 func FileQuality(files []seadex.File) Quality {
 	names := payload.Names(files)
 	rel := release.Classify(&release.Input{Names: names})
-	return Quality{Resolution: rel.Resolution, Source: agreedSource(names), Remux: rel.Kind == release.KindRemux}
+	return Quality{Resolution: rel.Resolution, Source: agreedSource(names), Words: release.ParseWords(names), Remux: rel.Kind == release.KindRemux}
+}
+
+// TitleQuality is the resolution, source and Remux marking a release title states.
+func TitleQuality(title string) Quality {
+	rel := release.Classify(&release.Input{Names: []string{title}})
+	return Quality{Resolution: rel.Resolution, Source: release.ParseSource(title), Remux: rel.Kind == release.KindRemux}
 }
 
 // agreedSource is the one source family the names that state one agree on.

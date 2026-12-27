@@ -2,7 +2,6 @@ package indexer
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -13,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/go/slogx/capture"
@@ -85,8 +83,8 @@ func TestAFullPassHarvestsOnlyWhatSeaDexListsNow(t *testing.T) {
 		return torznabBody(torznabItem("[G] Show A - S01E01 (1080p)", "https://nyaa.si/view/500"))
 	})
 	defer srv.Close()
-	listed := nyaaEntry(1000, 500, true, "Show A - S01E01 (1080p) [G].mkv")
-	left := nyaaEntry(1001, 501, true, "Show B - S01E01 (1080p) [G].mkv")
+	listed := nyaaEntry(1000, 500, true, "Show A - S01E01 [G].mkv")
+	left := nyaaEntry(1001, 501, true, "Show B - S01E01 [G].mkv")
 	info := FeedInfo{Entry: func(alID int) EntryInfo {
 		return EntryInfo{TvdbID: routedTvdbID, Title: map[int]string{1000: "Show A", 1001: "Show B"}[alID]}
 	}}
@@ -127,14 +125,11 @@ func TestAFullPassHarvestsOnlyWhatSeaDexListsNow(t *testing.T) {
 	}
 }
 
-// TestAHarvestEditWritesNoNumbersForAnUnroutedEntry: once the full pass
-// harvests a tracker's whole-season title over one file naming S01E07, RSS
-// serves it edited to that episode only for a series item whose entry has a
-// Sonarr route of its own: an unrouted entry's item and a film's item, whose
-// entry has both routes, get no edit, and the whole season over the one file
-// is not taken, so they keep their own titles, after the harvest and after a
-// quick pass. The routed series is the premise: the edit is made.
-func TestAHarvestEditWritesNoNumbersForAnUnroutedEntry(t *testing.T) {
+// TestAHarvestedTitleGivesOnlyWhatIsMissing: once the full pass harvests a
+// tracker's title, a series row with a placement and a film's row take its
+// quality alone, and a series row the map places nowhere is served under it, in
+// that pass and in the quick pass after it.
+func TestAHarvestedTitleGivesOnlyWhatIsMissing(t *testing.T) {
 	for name, tc := range map[string]struct {
 		info               EntryInfo
 		rss                string
@@ -143,15 +138,15 @@ func TestAHarvestEditWritesNoNumbersForAnUnroutedEntry(t *testing.T) {
 	}{
 		"no route": {
 			info: EntryInfo{Title: "Show", Kind: KindSeries}, rss: routeSonarrRSS,
-			harvested: "Show - S01 [G]", file: "Show - S01E07 [G].mkv", first: "Show [G]", wants: "Show [G]",
+			harvested: "Show - S01 1080p WEB-DL [G]", file: "Show - S01E07 [G].mkv", first: "Show [G]", wants: "Show - S01 1080p WEB-DL [G]",
 		},
 		"a route of its own": {
 			info: EntryInfo{Title: "Show", Kind: KindSeries, TvdbID: routedTvdbID}, rss: routeSonarrRSS,
-			harvested: "Show - S01 [G]", file: "Show - S01E07 [G].mkv", first: "Show S01E07 [G]", wants: "Show - S01E07 [G]",
+			harvested: "Show - S01 1080p WEB-DL [G]", file: "Show - S01E07 [G].mkv", first: "Show S01E07 [G]", wants: "Show S01E07 1080p WEB-DL [G]",
 		},
 		"a film with both routes": {
 			info: EntryInfo{Title: "Film", Kind: KindMovie, TvdbID: routedTvdbID}, rss: routeRadarrRSS,
-			harvested: "Film - S01 [G]", file: "Film - S01E07 [G].mkv", first: "Film [G]", wants: "Film [G]",
+			harvested: "Film - S01 1080p WEB-DL [G]", file: "Film - S01E07 [G].mkv", first: "Film [G]", wants: "Film 1080p WEB-DL [G]",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -247,7 +242,7 @@ func TestAnUntitledFilmIsServedItsOwnFileName(t *testing.T) {
 			seedEmptyFeed(t, path)
 			entries := []seadex.Entry{nyaaEntry(9, 900, true, tc.files...)}
 			info := func(int) EntryInfo { return EntryInfo{Kind: KindMovie} }
-			rebuildWith(t, newTestWriter(path, "", false), testReads, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), entries, info, QuickPass)
+			rebuildWith(t, newTestWriter(path, "", false), time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), entries, info, QuickPass)
 			if got := rssItem(t, path, routeRadarrRSS, "https://nyaa.si/view/900"); got.title != tc.want || !slices.Contains(got.cats, catMovies) || got.twin {
 				t.Errorf("Radarr is served %+v, want %q under Movies", got, tc.want)
 			}
@@ -259,13 +254,13 @@ func TestAnUntitledFilmIsServedItsOwnFileName(t *testing.T) {
 // the title cache and the harvest cursor byte for byte; a full pass over the
 // same catalogue queries, moves the cursor and serves the harvested title.
 func TestOnlyTheFullPassHarvests(t *testing.T) {
-	const harvested = "[G] Show A - S01E01 (1080p)"
+	const harvested, completed = "[G] Show A - S01E01 (BD 1080p)", "Show A S01E01 1080p BluRay"
 	mock, srv := newHarvestMock(func(int) string {
 		return torznabBody(torznabItem(harvested, "https://nyaa.si/view/500"))
 	})
 	defer srv.Close()
 
-	entries := []seadex.Entry{nyaaEntry(1000, 500, true, "Show A - S01E01 (1080p) [G].mkv")}
+	entries := []seadex.Entry{nyaaEntry(1000, 500, true, "Show A - S01E01 [G].mkv")}
 	info := FeedInfo{Entry: func(int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID, Title: "Show A"} }}
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedLedgerWithCursor(t, path, "nyaa:1500")
@@ -288,7 +283,7 @@ func TestOnlyTheFullPassHarvests(t *testing.T) {
 	if n := mock.calls(); n != 0 {
 		t.Fatalf("quick passes sent %d harvest queries, want 0", n)
 	}
-	if got := journalItemForKey(t, readSnapshotFile(t, path).NyaaFeed, "nyaa:500").Title; got == harvested {
+	if got := journalItemForKey(t, readSnapshotFile(t, path).NyaaFeed, "nyaa:500").Title; got == completed {
 		t.Fatalf("the quick passes already serve %q, so the full pass below proves nothing", got)
 	}
 
@@ -305,8 +300,8 @@ func TestOnlyTheFullPassHarvests(t *testing.T) {
 	if got := snap.Titles["nyaa:500"]; got != harvested {
 		t.Errorf("cached title = %q, want %q", got, harvested)
 	}
-	if got := journalItemForKey(t, snap.NyaaFeed, "nyaa:500").Title; got != harvested {
-		t.Errorf("served title = %q, want the harvested %q", got, harvested)
+	if got := journalItemForKey(t, snap.NyaaFeed, "nyaa:500").Title; got != completed {
+		t.Errorf("served title = %q, want %q", got, completed)
 	}
 }
 
@@ -384,113 +379,6 @@ func TestSnapshotDecodeIgnoresTheEditAndHashesMembers(t *testing.T) {
 	}
 }
 
-// TestHarvestDoesNotSpendTheJournalsReadAllowance: a full pass whose Prowlarr
-// answer takes longer than the journal's whole read allowance still audits
-// the title it harvested: the season claim over one episode is corrected.
-func TestHarvestDoesNotSpendTheJournalsReadAllowance(t *testing.T) {
-	readTitle(context.Background(), "Show S01E01")
-	synctest.Test(t, func(t *testing.T) {
-		body := strings.ReplaceAll(torznabBody(torznabItem("[G] Show S01 [1080p]", "https://nyaa.si/view/11")), "http://prowlarr:9696", "http://prowlarr")
-		slow := roundTrip(func(r *http.Request) (*http.Response, error) {
-			time.Sleep(45 * time.Second)
-			return &http.Response{
-				StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/rss+xml"}},
-				Body: io.NopCloser(strings.NewReader(body)), Request: r,
-			}, nil
-		})
-		path := filepath.Join(t.TempDir(), "feed.json")
-		seedEmptyFeed(t, path)
-		w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: "http://prowlarr/1/api"}, nil, &http.Client{Transport: slow})
-		w.reads = readBudget{reads: 1 << 30, within: 30 * time.Second}
-		entries := []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{showTorrent()}}}
-		if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: showInfo}, FullPass); err != nil {
-			t.Fatalf("Rebuild: %v", err)
-		}
-		snap := readSnapshotFile(t, path)
-		if got := journalItemForKey(t, snap.NyaaFeed, "nyaa:11").Title; got != "[G] Show S01E01 [1080p]" {
-			t.Errorf("served title = %q (harvested %q), want the audited correction", got, snap.Titles["nyaa:11"])
-		}
-	})
-}
-
-// TestReadAllowanceCountsOnlyTheReadersTime: slow work around the reader calls
-// (here every entry-info lookup) leaves a pass its reads, so a harvested title
-// is still audited, and the pass takes no time of its own beyond that work.
-// The bubble's clock moves only while the pass sleeps, and regexp2's clock is
-// started outside it first.
-func TestReadAllowanceCountsOnlyTheReadersTime(t *testing.T) {
-	readTitle(context.Background(), "Show S01E01")
-	synctest.Test(t, func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "feed.json")
-		seedEmptyFeed(t, path)
-		w := newTestWriter(path, "", false)
-		entries := []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{showTorrent()}}}
-		rebuildWith(t, w, testReads, time.Now(), entries, showInfo, QuickPass)
-		harvested(t, path, "nyaa:11", "[G] Show S01 [1080p]")
-		lookups := 0
-		slow := func(id int) EntryInfo {
-			lookups++
-			time.Sleep(time.Minute)
-			return showInfo(id)
-		}
-		start := time.Now()
-		rebuildWith(t, w, readBudget{reads: 1 << 30, within: time.Minute}, start, entries, slow, QuickPass)
-		if took := time.Since(start); took != time.Duration(lookups)*time.Minute {
-			t.Errorf("pass took %v over %d one-minute lookups, want exactly their time", took, lookups)
-		}
-		if got := journalItemForKey(t, readSnapshotFile(t, path).NyaaFeed, "nyaa:11").Title; got != "[G] Show S01E01 [1080p]" {
-			t.Errorf("title after %d slow lookups = %q, want the audited correction", lookups, got)
-		}
-	})
-}
-
-// TestANewReleaseNeedsNoTitleRead: a new release enters the feed and the
-// publication log in the pass that first sees it, whatever Sonarr reads in its
-// title and with no read time at all, and the next pass carries it unchanged.
-func TestANewReleaseNeedsNoTitleRead(t *testing.T) {
-	const hash = "0123456789abcdef0123456789abcdef01234567"
-	mob := filesTorrent("Mob Psycho 100 (1080p) [G].mkv")
-	mob.Tracker, mob.URL = "Nyaa", "https://nyaa.si/view/12"
-	titled := func(title string) EntryInfoFunc {
-		return func(int) EntryInfo {
-			return EntryInfo{TvdbID: routedTvdbID, Title: title, Kind: KindSeries, Season: 1, SeasonKnown: true}
-		}
-	}
-	for name, tc := range map[string]struct {
-		info EntryInfoFunc
-		key  string
-		want string
-		tor  seadex.Torrent
-	}{
-		"a plain title":                 {info: showInfo, key: "nyaa:11", tor: showTorrent(), want: "Show S01E01 1080p [G]"},
-		"a title that reads as PROPER":  {info: titled("The Proper Show"), key: "nyaa:11", tor: showTorrent(), want: "The Proper Show S01E01 1080p [G]"},
-		"a title that reads as episode": {info: titled("Mob Psycho 100"), key: "nyaa:12", tor: mob, want: "Mob Psycho 100 1080p [G]"},
-		"a file's name with no place":   {info: func(int) EntryInfo { return EntryInfo{} }, key: "nyaa:11", tor: showTorrent(), want: "Show (1080p) [G]"},
-		"a special with its twin":       {info: twinFilmInfo, key: "nyaa:2133634", tor: twinTorrent(), want: "Code Geass S00E04 1080p [G]"},
-	} {
-		for budget, reads := range map[string]readBudget{"time to read": testReads, "no read time": noReads} {
-			t.Run(name+", "+budget, func(t *testing.T) {
-				path := filepath.Join(t.TempDir(), "feed.json")
-				seedEmptyFeed(t, path)
-				w := newTestWriter(path, "", false)
-				tor := tc.tor
-				tor.InfoHash = hash
-				entries := []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{tor}}}
-				first := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
-				for i := range 2 {
-					rebuildWith(t, w, reads, first.Add(time.Duration(i)*time.Hour), entries, tc.info, QuickPass)
-					if got := served(t, path, requesterTV); !slices.Equal(titlesOf(got), []string{tc.want}) || !got[0].PubDate.Equal(first) {
-						t.Errorf("pass %d serves Sonarr %+v, want %q of %v", i, got, tc.want, first)
-					}
-					if log := readSnapshotFile(t, path).Published; !log[tc.key] || !log["nyaa:h:"+hash] {
-						t.Errorf("pass %d: publication log %v, want the key and the hash", i, log)
-					}
-				}
-			})
-		}
-	}
-}
-
 // TestARestartedWriterWritesTheSameSnapshot: no state outside the snapshot
 // decides what a pass writes: a fresh writer over the file a pass starts from
 // writes, byte for byte, what the running writer writes.
@@ -507,7 +395,7 @@ func TestARestartedWriterWritesTheSameSnapshot(t *testing.T) {
 		return twinInfo(id)
 	}
 	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	rebuildWith(t, w, testReads, start, entries, info, QuickPass)
+	rebuildWith(t, w, start, entries, info, QuickPass)
 	data, err := os.ReadFile(running)
 	if err != nil {
 		t.Fatalf("read: %v", err)
@@ -515,8 +403,8 @@ func TestARestartedWriterWritesTheSameSnapshot(t *testing.T) {
 	if err := os.WriteFile(restarted, data, 0o600); err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	rebuildWith(t, w, testReads, start.Add(time.Hour), entries, info, QuickPass)
-	rebuildWith(t, newTestWriter(restarted, "", false), testReads, start.Add(time.Hour), entries, info, QuickPass)
+	rebuildWith(t, w, start.Add(time.Hour), entries, info, QuickPass)
+	rebuildWith(t, newTestWriter(restarted, "", false), start.Add(time.Hour), entries, info, QuickPass)
 	a, errA := os.ReadFile(running)
 	b, errB := os.ReadFile(restarted)
 	if errA != nil || errB != nil || !bytes.Equal(a, b) {

@@ -101,7 +101,7 @@ func TestTwinTitle(t *testing.T) {
 		{
 			name: "a two-part special in two files", files: twinFiles(numberedFiles("[sam] Kuroshitsuji - Book of Murder - %02d [BD 1080p FLAC].mkv", 1, 2, 3<<30)),
 			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{9, 10}, TwinEntryEpisodes: 2, SeriesTitle: "Black Butler"},
-			want: "Black Butler S00E09-E10 1080p BluRay [G]",
+			want: "Black Butler S00E09-E10 1080p BluRay FLAC [G]",
 		},
 		{
 			name: "one file answering one AniDB episode over three TVDB specials", files: twinFiles(map[string]int64{"[G] Film (BD 1080p).mkv": 6 << 30}),
@@ -333,7 +333,7 @@ func TestAStoredTwinGUIDMustDerive(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
 	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	rebuildWith(t, newTestWriter(path, "", false), testReads, start, []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{twinTorrent()}}}, twinInfo, QuickPass)
+	rebuildWith(t, newTestWriter(path, "", false), start, []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{twinTorrent()}}}, twinInfo, QuickPass)
 	written, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read snapshot: %v", err)
@@ -448,7 +448,7 @@ func TestATwinOverTheFieldCapIsLeftOffAndTheRowStays(t *testing.T) {
 			w := newTestWriter(path, "", false)
 			start := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
 			for i, row := range []string{"new", "carried"} {
-				rebuildWith(t, w, testReads, start.Add(time.Duration(i)*time.Hour), []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{tor}}}, info, QuickPass)
+				rebuildWith(t, w, start.Add(time.Duration(i)*time.Hour), []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{tor}}}, info, QuickPass)
 				it := journalItemForKey(t, decodedSnapshot(t, path).NyaaFeed, key)
 				wantTitle, wantGUID := "", ""
 				if tc.twin {

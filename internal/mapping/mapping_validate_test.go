@@ -220,14 +220,14 @@ func TestRefresh_aniListKeyedFactsExtinctionRejected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("refresh(AniList-keyed range kept) error = %v, want acceptance", err)
 	}
-	if got := next.AniListMappings[1000].Seasons; !slices.Equal(got, []SeasonRange{{Season: 2, First: 1, Last: 1}}) {
+	if got := next.AniListMappings[1000].Seasons; !slices.Equal(got, []SeasonRange{{Season: 2, First: 1, Last: 1, Episode: 1}}) {
 		t.Errorf("accepted refresh AniListMappings[1000].Seasons = %+v, want the link's season 2", got)
 	}
 	next, err = refresh(t, prev, body(identity))
 	if err != nil {
 		t.Fatalf("refresh(link become an identity) error = %v, want acceptance", err)
 	}
-	if got := next.Mappings[201].Seasons; len(next.AniListMappings) != 0 || !slices.Equal(got, []SeasonRange{{Season: 2, First: 1, Last: 1}}) {
+	if got := next.Mappings[201].Seasons; len(next.AniListMappings) != 0 || !slices.Equal(got, []SeasonRange{{Season: 2, First: 1, Last: 1, Episode: 1}}) {
 		t.Errorf("accepted refresh Mappings[201].Seasons = %+v with %d AniList-keyed facts, want season 2 under the AniDB key and none",
 			got, len(next.AniListMappings))
 	}
@@ -410,7 +410,7 @@ func TestRefresh_fullyStatedEntryKeepsItsFact(t *testing.T) {
 				return specialsDoc([2]*[]mapread.Target{targets(at(1, 1)), targets(at(2, 1))}, true)
 			},
 			check: func(t *testing.T, next Cache) {
-				want := []SeasonRange{{Season: 1, First: 1, Last: 1}, {Season: 2, First: 2, Last: 2}}
+				want := []SeasonRange{{Season: 1, First: 1, Last: 1, Episode: 1}, {Season: 2, First: 2, Last: 2, Episode: 1}}
 				if got := next.Mappings[11]; !slices.Equal(got.Seasons, want) || got.SpecialEpisode != 0 {
 					t.Errorf("accepted refresh Mappings[11] = %+v, want Seasons %+v and no SpecialEpisode", got, want)
 				}

@@ -102,7 +102,7 @@ func TestAnimapLinksDecode(t *testing.T) {
 		t.Errorf("6090 = %+v, facts %+v ok=%v; want AniDB 1466 with its film and the AniDB join, which holds no facts", rec, m, ok)
 	}
 	if rec, m, ok := facts(1563); rec.AniDBID != 0 || rec.TvdbID != 71634 || rec.SeasonKind != mapping.SeasonPresent || rec.SeasonTvdb != 2 || !ok ||
-		!slices.Equal(m.Seasons, []mapping.SeasonRange{{Season: 2, First: 1, Last: 29}}) {
+		!slices.Equal(m.Seasons, []mapping.SeasonRange{{Season: 2, First: 1, Last: 29, Episode: 1}}) {
 		t.Errorf("1563 = %+v, facts %+v ok=%v; want a link on TVDB 71634 season 2, its entry episodes 1 to 29", rec, m, ok)
 	}
 }

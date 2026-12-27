@@ -113,11 +113,11 @@ func TestEveryPassReplacesTheOwners(t *testing.T) {
 	left.URL = "https://nyaa.si/view/12"
 	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	both := []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{kept}}, {AniListID: 2, Torrents: []seadex.Torrent{left}}}
-	rebuildWith(t, w, testReads, start, both, showInfo, QuickPass)
+	rebuildWith(t, w, start, both, showInfo, QuickPass)
 	if owners := readSnapshotFile(t, path).Owners; len(owners) != 2 {
 		t.Fatalf("first pass owners = %v, want entries 1 and 2", owners)
 	}
-	rebuildWith(t, w, testReads, start.Add(time.Hour), both[:1], showInfo, QuickPass)
+	rebuildWith(t, w, start.Add(time.Hour), both[:1], showInfo, QuickPass)
 	owners := readSnapshotFile(t, path).Owners
 	if _, ok := owners[ownerKey(2)]; len(owners) != 1 || ok {
 		t.Fatalf("second pass owners = %v, want entry 1 alone", owners)
@@ -538,8 +538,8 @@ func TestOwnershipCataloguesOnlyWhatTheDecodeKeeps(t *testing.T) {
 }
 
 // TestOwnerRecordShapes: what a persisted record gives a search, field by
-// field: its twin with the special it answers and its catalogue row, its swap
-// title, and the season claims its files refute.
+// field: its twin with the special it answers and its catalogue row, and its
+// swap title.
 func TestOwnerRecordShapes(t *testing.T) {
 	const (
 		page    = "https://nyaa.si/view/42"
@@ -554,14 +554,11 @@ func TestOwnerRecordShapes(t *testing.T) {
 		special   specialRun
 		catalogue int
 		swap      string
-		veto      seasonVeto
 	}{
 		"a twin":                              {fields: special + `,"url":"` + page + `","size":7`, title: twin, special: answers, catalogue: 1},
 		"a twin and no catalogue fields":      {fields: special, title: twin, special: answers},
 		"no twin":                             {},
 		"a swap title":                        {fields: `,"title":"Show S01 [G]"`, swap: "Show S01 [G]"},
-		"files that refute a season":          {fields: `,"refutes_season":true`, veto: seasonVeto{count: true}},
-		"files that name several seasons":     {fields: `,"several_seasons":true`, veto: seasonVeto{seasons: true}},
 		"a twin title over the persisted cap": {fields: `,"sonarr_title":"` + strings.Repeat("s", maxPersistedFieldBytes+1) + `","twin_series":"Show","twin_first":2,"twin_last":2`},
 		"a swap title over the persisted cap": {fields: `,"title":"` + strings.Repeat("s", maxPersistedFieldBytes+1) + `"`},
 	}
@@ -575,9 +572,9 @@ func TestOwnerRecordShapes(t *testing.T) {
 			}
 			set := projectCuration(snap.Owners)
 			if v := set.lookup(upstreamNyaa, hash, page, page); !v.matched || !v.sonarrOriginal || v.sonarrTitle != tc.title || v.special != tc.special ||
-				v.title != tc.swap || v.veto != tc.veto {
-				t.Errorf("lookup = %+v, want a match offering Sonarr the original, with twin %q, special %+v, swap title %q and season veto %+v",
-					v, tc.title, tc.special, tc.swap, tc.veto)
+				v.title != tc.swap {
+				t.Errorf("lookup = %+v, want a match offering Sonarr the original, with twin %q, special %+v, swap title %q",
+					v, tc.title, tc.special, tc.swap)
 			}
 			rows := set.twins[seriesQueryKey("Show")]
 			if rendered := set.catalogueAnswer(seriesQueryKey("Show"), 2, upstreamNyaa, "", nil); len(rows) != tc.catalogue || len(rendered) != tc.catalogue {

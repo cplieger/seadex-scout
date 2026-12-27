@@ -1025,6 +1025,7 @@ var factPopulations = []struct {
 	noun string
 }{
 	{noun: "season-range", has: hasSeasonRanges},
+	{noun: "numbered season-range", has: hasNumberedRanges},
 	{noun: "special placement", has: hasPlacedSpecials},
 	{noun: "season-episode placement", has: hasPlacedEpisodes},
 	{noun: "single-special placement", has: hasSingleSpecial},
@@ -1087,7 +1088,10 @@ func keptFacts(has func(*Mapping) bool, prev map[int]Mapping, candidate func(key
 	return prevCount, count
 }
 
-func hasSeasonRanges(f *Mapping) bool   { return len(f.Seasons) > 0 }
+func hasSeasonRanges(f *Mapping) bool { return len(f.Seasons) > 0 }
+func hasNumberedRanges(f *Mapping) bool {
+	return slices.ContainsFunc(f.Seasons, func(r SeasonRange) bool { return r.Episode > 0 })
+}
 func hasPlacedSpecials(f *Mapping) bool { return len(f.Specials) > 0 }
 func hasPlacedEpisodes(f *Mapping) bool { return len(f.Episodes) > 0 }
 func hasSingleSpecial(f *Mapping) bool  { return f.SpecialEpisode > 0 }

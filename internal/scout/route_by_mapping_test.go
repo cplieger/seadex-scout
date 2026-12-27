@@ -62,7 +62,7 @@ func TestLiveFragmentProjectsTheLiveRecords(t *testing.T) {
 		{al: 100049, tvdb: 305089, kind: mapping.SeasonPresent, tmdb: []int{532321, 566451}, specials: []int{26, 28}},
 		{al: 502, tvdb: 76666, kind: mapping.SeasonPresent, tmdb: []int{39144}},
 		{al: 1089, tvdb: 73038, kind: mapping.SeasonPresent, tmdb: []int{14132}, specialEpisode: 1},
-		{al: 187, tvdb: 70900, kind: mapping.SeasonPresent, season: 3, tmdb: []int{80741}, episodes: []int{1}, ranges: 1},
+		{al: 187, tvdb: 70900, kind: mapping.SeasonPresent, season: 3, tmdb: []int{80741}, episodes: []int{1}, ranges: 3},
 		{al: 619, tvdb: 398170, kind: mapping.SeasonPresent, season: 1, tmdb: []int{146006}, ranges: 1},
 		{al: 178788, tvdb: 348545, kind: mapping.SeasonAbsent, tmdb: []int{1311031}},
 		{al: 43, tvdb: 73749, kind: mapping.SeasonPresent, specials: []int{1}},

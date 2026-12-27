@@ -2,7 +2,6 @@ package indexer
 
 import (
 	"encoding/json"
-	"net/http"
 	"os"
 	"testing"
 	"time"
@@ -10,12 +9,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/tagfilter"
 )
-
-// noReads is a read budget that leaves every title read unmade.
-var noReads = readBudget{}
-
-// oneRead is a read budget that lets one title read through per unit.
-var oneRead = readBudget{reads: 1, within: time.Hour}
 
 // showTorrent is a single-episode release and showInfo the entry that places
 // it as Show S01E01.
@@ -62,9 +55,9 @@ func twinFilmInfo(id int) EntryInfo {
 
 // rebuildWith runs one pass of w over entries under info at now, with the
 // read budget reads.
-func rebuildWith(t *testing.T, w *FeedWriter, reads readBudget, now time.Time, entries []seadex.Entry, info EntryInfoFunc, kind Pass) {
+func rebuildWith(t *testing.T, w *FeedWriter, now time.Time, entries []seadex.Entry, info EntryInfoFunc, kind Pass) {
 	t.Helper()
-	w.reads, w.now = reads, func() time.Time { return now }
+	w.now = func() time.Time { return now }
 	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}, kind); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
@@ -84,11 +77,6 @@ func titlesOf(items []item) []string {
 	}
 	return out
 }
-
-// roundTrip is an http.RoundTripper made of a function.
-type roundTrip func(*http.Request) (*http.Response, error)
-
-func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // decodedSnapshot is the snapshot at path as the decode both the writer and
 // the reader run reads it (decodeSnapshot).
@@ -130,14 +118,6 @@ func editFeedItems(t *testing.T, path string, edit func(item map[string]any)) {
 	if err := os.WriteFile(path, out, 0o600); err != nil {
 		t.Fatalf("write snapshot: %v", err)
 	}
-}
-
-// harvested writes raw into the feed at path as key's harvested title.
-func harvested(t *testing.T, path, key, raw string) {
-	t.Helper()
-	snap := readSnapshotFile(t, path)
-	snap.Titles = map[string]string{key: raw}
-	writeSnapshotFile(t, path, &snap)
 }
 
 // evOf is a pass's evidence over entries, with no tag filter.

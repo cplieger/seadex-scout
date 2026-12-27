@@ -126,8 +126,8 @@ func byResolution(res, prefix, low string) string {
 }
 
 // TestSynthesizedTitlesCarrySource pins that a synthesized title names the
-// release's source and Remux when its real SeaDex file names show them, so
-// Sonarr reads the release's own quality, and names neither when they do not.
+// release's source, Remux, codecs and bit depth when its real SeaDex file names
+// show them, so Sonarr reads the release's own quality, and none when they do not.
 func TestSynthesizedTitlesCarrySource(t *testing.T) {
 	run := make([]int, 12)
 	for i := range run {
@@ -142,9 +142,9 @@ func TestSynthesizedTitlesCarrySource(t *testing.T) {
 		{
 			name: "ZR Blu-ray Remux", fixture: "zr-1115428-files", group: "-ZR-",
 			title: "Legend of the Galactic Heroes: Die Neue These", season: 4,
-			want:           "Legend of the Galactic Heroes: Die Neue These S04 1080p BluRay Remux [-ZR-]",
-			wantTwin:       "Legend of the Galactic Heroes: Die Neue These S00E01-E12 1080p BluRay Remux [-ZR-]",
-			wantSeasonTwin: "Legend of the Galactic Heroes: Die Neue These S04E01-E12 1080p BluRay Remux [-ZR-]",
+			want:           "Legend of the Galactic Heroes: Die Neue These S04 1080p BluRay Remux DTS [-ZR-]",
+			wantTwin:       "Legend of the Galactic Heroes: Die Neue These S00E01-E12 1080p BluRay Remux DTS [-ZR-]",
+			wantSeasonTwin: "Legend of the Galactic Heroes: Die Neue These S04E01-E12 1080p BluRay Remux DTS [-ZR-]",
 			reads:          "Bluray-1080p Remux",
 		},
 		{
@@ -152,31 +152,31 @@ func TestSynthesizedTitlesCarrySource(t *testing.T) {
 			name: "ZR with SeaDex tags", fixture: "zr-1115428-files", group: "-ZR-",
 			title: "Legend of the Galactic Heroes: Die Neue These", season: 4,
 			tags:           []string{"Broken", "HDR", "Dolby Vision", "Deband Recommended", "VFR"},
-			want:           "Legend of the Galactic Heroes: Die Neue These S04 1080p BluRay Remux [-ZR-]",
-			wantTwin:       "Legend of the Galactic Heroes: Die Neue These S00E01-E12 1080p BluRay Remux [-ZR-]",
-			wantSeasonTwin: "Legend of the Galactic Heroes: Die Neue These S04E01-E12 1080p BluRay Remux [-ZR-]",
+			want:           "Legend of the Galactic Heroes: Die Neue These S04 1080p BluRay Remux DTS [-ZR-]",
+			wantTwin:       "Legend of the Galactic Heroes: Die Neue These S00E01-E12 1080p BluRay Remux DTS [-ZR-]",
+			wantSeasonTwin: "Legend of the Galactic Heroes: Die Neue These S04E01-E12 1080p BluRay Remux DTS [-ZR-]",
 			reads:          "Bluray-1080p Remux",
 		},
 		{
 			name: "LostYears WEB", fixture: "lostyears-railgun-t", group: "LostYears",
 			title: "A Certain Scientific Railgun T", season: 1,
-			want:  "A Certain Scientific Railgun T S01 1080p WEB-DL [LostYears]",
+			want:  "A Certain Scientific Railgun T S01 1080p WEB-DL x264 10bit AAC [LostYears]",
 			reads: "WEBDL-1080p",
 		},
 		{
 			name: "ZeroBuild WEBRip", fixture: "zerobuild-trigun", group: "ZeroBuild",
 			title: "TRIGUN STAMPEDE", season: 1,
-			want:           "TRIGUN STAMPEDE S01 1080p WEBRip [ZeroBuild]",
-			wantTwin:       "TRIGUN STAMPEDE S00E01-E12 1080p WEBRip [ZeroBuild]",
-			wantSeasonTwin: "TRIGUN STAMPEDE S01E01-E12 1080p WEBRip [ZeroBuild]",
+			want:           "TRIGUN STAMPEDE S01 1080p WEBRip x265 EAC3 [ZeroBuild]",
+			wantTwin:       "TRIGUN STAMPEDE S00E01-E12 1080p WEBRip x265 EAC3 [ZeroBuild]",
+			wantSeasonTwin: "TRIGUN STAMPEDE S01E01-E12 1080p WEBRip x265 EAC3 [ZeroBuild]",
 			reads:          "WEBRip-1080p",
 		},
 		{
 			name: "smol Blu-ray encode", fixture: "smol-monogatari-s08", group: "smol",
 			title: "Monogatari", season: 8,
-			want:           "Monogatari S08 1080p BluRay [smol]",
-			wantTwin:       "Monogatari S00E01-E12 1080p BluRay [smol]",
-			wantSeasonTwin: "Monogatari S08E01-E12 1080p BluRay [smol]",
+			want:           "Monogatari S08 1080p BluRay x265 Opus [smol]",
+			wantTwin:       "Monogatari S00E01-E12 1080p BluRay x265 Opus [smol]",
+			wantSeasonTwin: "Monogatari S08E01-E12 1080p BluRay x265 Opus [smol]",
 			reads:          "Bluray-1080p",
 		},
 		{
@@ -188,7 +188,7 @@ func TestSynthesizedTitlesCarrySource(t *testing.T) {
 		{
 			name: "Pookie DVD", fixture: "pookie-air-gear", group: "Pookie",
 			title: "Air Gear", season: 1,
-			want:  "Air Gear S01 DVD [Pookie]",
+			want:  "Air Gear S01 DVD x264 FLAC [Pookie]",
 			reads: "DVD",
 		},
 		{
@@ -200,9 +200,9 @@ func TestSynthesizedTitlesCarrySource(t *testing.T) {
 		{
 			name: "Tsundere BDRip with a WxH resolution", fixture: "tsundere-11-eyes", group: "Tsundere",
 			title: "11 Eyes", season: 1,
-			want:           "11 Eyes S01 1080p BluRay [Tsundere]",
-			wantTwin:       "11 Eyes S00E01-E12 1080p BluRay [Tsundere]",
-			wantSeasonTwin: "11 Eyes S01E01-E12 1080p BluRay [Tsundere]",
+			want:           "11 Eyes S01 1080p BluRay x264 10bit FLAC [Tsundere]",
+			wantTwin:       "11 Eyes S00E01-E12 1080p BluRay x264 10bit FLAC [Tsundere]",
+			wantSeasonTwin: "11 Eyes S01E01-E12 1080p BluRay x264 10bit FLAC [Tsundere]",
 			reads:          "Bluray-1080p",
 		},
 		{
@@ -210,9 +210,9 @@ func TestSynthesizedTitlesCarrySource(t *testing.T) {
 			// the source is left out.
 			name: "saberlion Remux with no resolution", fixture: "saberlion-bishounen-tanteidan", group: "saberlion",
 			title: "Bishounen Tanteidan", season: 1,
-			want:           "Bishounen Tanteidan S01 [saberlion]",
-			wantTwin:       "Bishounen Tanteidan S00E01-E12 [saberlion]",
-			wantSeasonTwin: "Bishounen Tanteidan S01E01-E12 [saberlion]",
+			want:           "Bishounen Tanteidan S01 FLAC [saberlion]",
+			wantTwin:       "Bishounen Tanteidan S00E01-E12 FLAC [saberlion]",
+			wantSeasonTwin: "Bishounen Tanteidan S01E01-E12 FLAC [saberlion]",
 			reads:          "Unknown",
 		},
 		{

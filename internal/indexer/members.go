@@ -107,13 +107,6 @@ type ownedRelease struct {
 	// polarity is the fail-safe one: a record written without the field reads
 	// as a film. Re-derived every pass, so nothing accumulates.
 	NonFilm bool `json:"non_film,omitempty"`
-	// RefutesSeason is whether the release's files hold at most one episode
-	// outside season 0 (payload.Episodes.RefutesSeason), so no whole-season
-	// title fits it, and SeveralSeasons whether they name two or more real
-	// seasons (namesSeasons), so no one-season title does (seasonVeto,
-	// searchResultTitle). Re-derived every pass, so nothing accumulates.
-	RefutesSeason  bool `json:"refutes_season,omitempty"`
-	SeveralSeasons bool `json:"several_seasons,omitempty"`
 }
 
 // servableSpecial reports whether a record's special fields can be served
@@ -154,11 +147,6 @@ func (r *ownedRelease) special() specialRun {
 // clearTwinSet clears the special fields set beside a special's SonarrTitle.
 func (r *ownedRelease) clearTwinSet() {
 	r.TwinSeries, r.URL, r.Size, r.TwinFirst, r.TwinLast = "", "", 0, 0, 0
-}
-
-// seasonVeto is the record's season veto (seasonVeto).
-func (r *ownedRelease) seasonVeto() seasonVeto {
-	return seasonVeto{count: r.RefutesSeason, seasons: r.SeveralSeasons}
 }
 
 // ownerKey is an AniList entry id in its persisted map-key form: JSON object keys
@@ -282,15 +270,14 @@ func ownerAniListID(owner string) int {
 }
 
 // foldOwnerIntoSignal folds one owner's stored votes into signals' entry for
-// one key or hash, id: best-wins on the vote, on not being a film and on
-// refuting a season, holders-agree on the tvdb id, unanimity on the twin
+// one key or hash, id: best-wins on the vote and on not being a film,
+// holders-agree on the tvdb id, unanimity on the twin
 // and swap titles and on the special (tvdbVote, titleVote, specialVote).
 func foldOwnerIntoSignal(signals map[string]curatedSignal, id string, r *ownedRelease) {
 	acc := signals[id]
 	acc.identity = id
 	acc.isBest = acc.isBest || r.IsBest
 	acc.nonFilm = acc.nonFilm || r.NonFilm
-	acc.veto = acc.veto.or(r.seasonVeto())
 	acc.vote.add(r.TvdbID)
 	acc.twin.add(r.SonarrTitle)
 	acc.title.add(r.Title)

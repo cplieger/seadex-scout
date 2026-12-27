@@ -19,7 +19,6 @@ import (
 
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/seadex"
-	"github.com/dlclark/regexp2/v2"
 )
 
 // harvestMock is an httptest Prowlarr Torznab endpoint for harvest tests: it
@@ -85,11 +84,8 @@ func emptyTorznab() string { return torznabBody() }
 // TestHarvestMatchesABByTorrentID pins the AnimeBytes harvest end to end: one
 // series-level Prowlarr query (t=search, q = the synthesis title source), the
 // returned item matched back by the AB torrent id in its permalink page URL (AB
-// exposes no info hash), the real title cached and served on this rebuild's write.
-// The fixture is also the class the title audit CORRECTS: the harvested title
-// claims a whole season while the release ships one proven episode. The CACHE holds
-// the SERVED title, not the raw claim: the correction derives from a file census a
-// later pass may not hold, so caching the claim re-serves it forever.
+// exposes no info hash), the raw title cached and its quality alone served on
+// this rebuild's write: it claims a whole season, the release is one episode.
 func TestHarvestMatchesABByTorrentID(t *testing.T) {
 	mock, srv := newHarvestMock(func(int) string {
 		return torznabBody(torznabItem("[PMR] Frieren S01 [BD Remux 1080p]", "https://animebytes.tv/torrent/1167293/group"))
@@ -101,7 +97,7 @@ func TestHarvestMatchesABByTorrentID(t *testing.T) {
 		Torrents: []seadex.Torrent{{
 			Tracker: "AB", URL: "/torrents.php?id=86576&torrentid=1167293", InfoHash: "<redacted>",
 			IsBest: true, ReleaseGroup: "PMR",
-			Files: []seadex.File{{Length: 1, Name: "Frieren - S01E01 (BD Remux 1080p) [PMR].mkv"}},
+			Files: []seadex.File{{Length: 1, Name: "Frieren - S01E01 (BD Remux) [PMR].mkv"}},
 		}},
 	}}
 	info := func(int) EntryInfo {
@@ -125,8 +121,8 @@ func TestHarvestMatchesABByTorrentID(t *testing.T) {
 	if len(snap.ABFeed) != 1 {
 		t.Fatalf("ab feed = %d items, want 1", len(snap.ABFeed))
 	}
-	if got, want := snap.ABFeed[0].Title, "[PMR] Frieren S01E01 [BD Remux 1080p]"; got != want {
-		t.Errorf("served title = %q, want the harvested real title with its provably-wrong season token corrected %q", got, want)
+	if got, want := snap.ABFeed[0].Title, "Frieren: Beyond Journey's End S01E01 1080p BluRay Remux [PMR]"; got != want {
+		t.Errorf("served title = %q, want its own title with the resolution the tracker names %q", got, want)
 	}
 	if snap.Titles["ab:1167293"] != "[PMR] Frieren S01 [BD Remux 1080p]" {
 		t.Errorf("title cache = %v, want the RAW harvested title under ab:1167293, so every later decision starts from what the tracker wrote", snap.Titles)
@@ -151,8 +147,8 @@ func TestHarvestMatchesNyaaByViewID(t *testing.T) {
 		Torrents: []seadex.Torrent{{
 			Tracker: "Nyaa", URL: "https://nyaa.si/view/1961373", IsBest: true, ReleaseGroup: "PMR",
 			Files: []seadex.File{
-				{Length: 1, Name: "Frieren - S01E01 (1080p) [PMR].mkv"},
-				{Length: 1, Name: "Frieren - S01E02 (1080p) [PMR].mkv"},
+				{Length: 1, Name: "Frieren - S01E01 [PMR].mkv"},
+				{Length: 1, Name: "Frieren - S01E02 [PMR].mkv"},
 			},
 		}},
 	}}
@@ -200,8 +196,8 @@ func TestHarvestCachePersistsAcrossRebuilds(t *testing.T) {
 		Torrents: []seadex.Torrent{{
 			Tracker: "Nyaa", URL: "https://nyaa.si/view/1961373", IsBest: true, ReleaseGroup: "PMR",
 			Files: []seadex.File{
-				{Length: 1, Name: "Frieren - S01E01 (1080p) [PMR].mkv"},
-				{Length: 1, Name: "Frieren - S01E02 (1080p) [PMR].mkv"},
+				{Length: 1, Name: "Frieren - S01E01 [PMR].mkv"},
+				{Length: 1, Name: "Frieren - S01E02 [PMR].mkv"},
 			},
 		}},
 	}}
@@ -238,16 +234,7 @@ func TestHarvestCachePersistsAcrossRebuilds(t *testing.T) {
 // (attempt counts, Retry-After hints) are unaffected: none measures elapsed time.
 // Tests exercising the pacer's deadline install their own clock-advancing
 // harvestWait, serially - nothing here runs t.Parallel.
-//
-// It also starts regexp2's match-timeout clock, for longer than the package's
-// tests run: a timed match starts that goroutine when none runs, and one started
-// inside a synctest bubble outlives it, which synctest reports as a deadlock.
 func TestMain(m *testing.M) {
-	re := regexp2.MustCompile("x", regexp2.None)
-	re.MatchTimeout = 24 * time.Hour
-	if _, err := re.MatchString("x"); err != nil {
-		panic(err)
-	}
 	harvestWait = func(context.Context, time.Duration) error { return nil }
 	upstreamBaseDelay = time.Millisecond
 	os.Exit(m.Run())
@@ -267,7 +254,7 @@ func TestHarvestTimeSliceEnforced(t *testing.T) {
 	const shows = 12
 	entries := make([]seadex.Entry, 0, shows)
 	for i := range shows {
-		entries = append(entries, nyaaEntry(1000+i, 500+i, true, fmt.Sprintf("Show %d - S01E01 (1080p) [G].mkv", i)))
+		entries = append(entries, nyaaEntry(1000+i, 500+i, true, fmt.Sprintf("Show %d - S01E01 [G].mkv", i)))
 	}
 	info := func(alID int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID, Title: fmt.Sprintf("Show %d", alID)} }
 	path := filepath.Join(t.TempDir(), "feed.json")
@@ -308,8 +295,8 @@ func TestHarvestRotationResumesAfterCursor(t *testing.T) {
 	defer srv.Close()
 
 	entries := []seadex.Entry{
-		nyaaEntry(1000, 500, true, "Show A - S01E01 (1080p) [G].mkv"),
-		nyaaEntry(2000, 600, true, "Show B - S01E01 (1080p) [G].mkv"),
+		nyaaEntry(1000, 500, true, "Show A - S01E01 [G].mkv"),
+		nyaaEntry(2000, 600, true, "Show B - S01E01 [G].mkv"),
 	}
 	info := func(alID int) EntryInfo {
 		if alID == 1000 {
@@ -347,7 +334,7 @@ func TestHarvestQueryFailureKeepsSynthetic(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	entries := []seadex.Entry{nyaaEntry(7, 42, true, "Show - S01E01 (1080p) [G].mkv", "Show - S01E02 (1080p) [G].mkv")}
+	entries := []seadex.Entry{nyaaEntry(7, 42, true, "Show - S01E01 [G].mkv", "Show - S01E02 [G].mkv")}
 	info := func(int) EntryInfo {
 		return EntryInfo{TvdbID: routedTvdbID, Title: "Show", Season: 1, SeasonKnown: true}
 	}
@@ -363,7 +350,7 @@ func TestHarvestQueryFailureKeepsSynthetic(t *testing.T) {
 		t.Errorf("harvest failure not warned; log output:\n%s", strings.Join(rec.Messages(), "\n"))
 	}
 	snap := readSnapshotFile(t, path)
-	if len(snap.NyaaFeed) != 1 || snap.NyaaFeed[0].Title != "Show S01 1080p" {
+	if len(snap.NyaaFeed) != 1 || snap.NyaaFeed[0].Title != "Show S01" {
 		t.Errorf("feed = %+v, want the synthesized title kept on harvest failure", snap.NyaaFeed)
 	}
 	if len(snap.Titles) != 0 {
@@ -390,8 +377,8 @@ func TestHarvestMalformedResponseSkipsOnlyThatShow(t *testing.T) {
 	defer srv.Close()
 
 	entries := []seadex.Entry{
-		nyaaEntry(7, 42, true, "Show A - S01E01 (1080p) [G].mkv", "Show A - S01E02 (1080p) [G].mkv"),
-		nyaaEntry(8, 43, true, "Show B - S01E01 (1080p) [G].mkv", "Show B - S01E02 (1080p) [G].mkv"),
+		nyaaEntry(7, 42, true, "Show A - S01E01 [G].mkv", "Show A - S01E02 [G].mkv"),
+		nyaaEntry(8, 43, true, "Show B - S01E01 [G].mkv", "Show B - S01E02 [G].mkv"),
 	}
 	info := func(alID int) EntryInfo {
 		if alID == 7 {
@@ -447,8 +434,8 @@ func TestHarvestRequestErrorSkipsOnlyThatShow(t *testing.T) {
 	defer srv.Close()
 
 	entries := []seadex.Entry{
-		nyaaEntry(7, 42, true, "Show A - S01E01 (1080p) [G].mkv", "Show A - S01E02 (1080p) [G].mkv"),
-		nyaaEntry(8, 43, true, "Show B - S01E01 (1080p) [G].mkv", "Show B - S01E02 (1080p) [G].mkv"),
+		nyaaEntry(7, 42, true, "Show A - S01E01 [G].mkv", "Show A - S01E02 [G].mkv"),
+		nyaaEntry(8, 43, true, "Show B - S01E01 [G].mkv", "Show B - S01E02 [G].mkv"),
 	}
 	info := func(alID int) EntryInfo {
 		if alID == 7 {
@@ -657,8 +644,8 @@ func TestHarvestMatchesNyaaByInfoHash(t *testing.T) {
 		Torrents: []seadex.Torrent{{
 			Tracker: "Nyaa", URL: "https://nyaa.si/view/42", InfoHash: hash, IsBest: true, ReleaseGroup: "G",
 			Files: []seadex.File{
-				{Length: 1, Name: "Show - S01E01 (1080p) [G].mkv"},
-				{Length: 1, Name: "Show - S01E02 (1080p) [G].mkv"},
+				{Length: 1, Name: "Show - S01E01 [G].mkv"},
+				{Length: 1, Name: "Show - S01E02 [G].mkv"},
 			},
 		}},
 	}}
@@ -938,9 +925,9 @@ func TestMatchHarvestRejectsOversizedTitle(t *testing.T) {
 // because the retry stack may issue several transport attempts per query.
 func TestHarvestScopeWideFailureSkipsRemainingShows(t *testing.T) {
 	entries := []seadex.Entry{
-		nyaaEntry(7, 42, true, "Show A - S01E01 (1080p) [G].mkv", "Show A - S01E02 (1080p) [G].mkv"),
-		nyaaEntry(8, 43, true, "Show B - S01E01 (1080p) [G].mkv", "Show B - S01E02 (1080p) [G].mkv"),
-		nyaaEntry(9, 44, true, "Show C - S01E01 (1080p) [G].mkv", "Show C - S01E02 (1080p) [G].mkv"),
+		nyaaEntry(7, 42, true, "Show A - S01E01 [G].mkv", "Show A - S01E02 [G].mkv"),
+		nyaaEntry(8, 43, true, "Show B - S01E01 [G].mkv", "Show B - S01E02 [G].mkv"),
+		nyaaEntry(9, 44, true, "Show C - S01E01 [G].mkv", "Show C - S01E02 [G].mkv"),
 	}
 	var mu sync.Mutex
 	queried := map[string]int{}

@@ -153,7 +153,7 @@ A search's Prowlarr queries get up to 90 seconds from the moment its request arr
 
 The feed answers whole-season searches, not single-episode ones. SeaDex tracks season packs, so the feed answers a season search with the pack. For a single-episode query it returns nothing, without contacting a tracker. Specials and movies are single releases and are always answered. That is why Sonarr's **Anime Standard Format Search** option must be ticked on the indexer. Without it, Sonarr sends only single-episode queries.
 
-A Sonarr search for a special episode is also answered from SeaDex's own list. A film's releases are named after the film, so a tracker search for `Code Geass S00E04` finds nothing. The feed adds each release SeaDex lists for that series and special episode that the file and holder checks below can label safely, titled as in the RSS feed below. For an Anime-type series, Sonarr searches its specials season, or several specials at once, as the series title followed by `00`. The feed answers that with every such release of the series, without contacting a tracker, and Sonarr keeps the episodes it asked for.
+A Sonarr search for a special episode is also answered from SeaDex's own list. A film's releases are named after the film, so a tracker search for `Code Geass S00E04` finds nothing. The feed adds each release SeaDex lists for that series and special episode that the file and holder checks below can label safely, under the title seadex-scout builds for it. For an Anime-type series, Sonarr searches its specials season, or several specials at once, as the series title followed by `00`. The feed answers that with every such release of the series, without contacting a tracker, and Sonarr keeps the episodes it asked for.
 
 ### Markers
 
@@ -173,13 +173,13 @@ A film whose episodes the map names, on a series you have in Sonarr, still reach
 
 A series Sonarr numbers in another episode order gets no second item for its films and specials, and its releases get no season label from the map, as [Torznab feed setup](torznab-indexer.md#series-in-another-episode-order) explains.
 
-Sonarr and Radarr each get only their own item, told apart by the categories they ask for. A request for Anime or TV only gets the second item in place of the film's or special's own. A request for Movies only gets the film under its own title. A request that names neither, such as Prowlarr's save test, gets both. A film with no second item reaches Radarr alone. In a search, a release with no series-titled item keeps the tracker's title for Sonarr, unless every entry holding it is a film the map names no episode for: then Sonarr gets nothing.
+Sonarr and Radarr each get only their own item, told apart by the categories they ask for. A request for Anime or TV only gets the second item in place of the film's or special's own. A request for Movies only gets the film under its own title. A request that names neither, such as Prowlarr's save test, gets both. A film with no second item reaches Radarr alone. In a search, such a film keeps the tracker's title for Sonarr, unless every entry holding it is a film the map names no episode for: then Sonarr gets nothing.
 
 seadex-scout reads a file's episode number from a token such as `S01E05` or from a number after a dash, such as `Show - 05`. An opening bracket or parenthesis can follow the number directly, as in `Show - 05[1080p]` or `Show - 05(BD)`. A number with a decimal part, such as a recap's `- 21.5`, names no episode.
 
 The next paragraphs say when a title takes its season or episode from the ID map. Where they give a release no label, its RSS title takes the numbers its files state themselves, because Sonarr imports by them: one episode such as `S01E05`, a pack of one season such as `S01`, or a run of specials such as `S00E01-E04`. Every episode file has to carry such a number, all of one season, and of the map's season when the map gives one. Files that name different but overlapping episodes give none.
 
-A season pack whose files name two real seasons gets no season label, and neither does a pack whose video files carry fewer than two votes, as the search rule below counts them. A numbered special, such as `S00E02` beside `S01E05`, is no second episode of the season. A file's token counts once, so a range such as `S01E01-E12` is one number. An episode 0, or a range that runs backwards, such as `S01E09-E03`, or over 2,000 episodes, counts as none. An absolute number paired with an `SxxExx` file that holds it is one vote with it.
+A season pack whose files name two real seasons gets no season label, and neither does a pack whose video files carry fewer than two episode numbers. A numbered special, such as `S00E02` beside `S01E05`, is no second episode of the season. A file's token counts once, so a range such as `S01E01-E12` is one number. An episode 0, or a range that runs backwards, such as `S01E09-E03`, or over 2,000 episodes, counts as none. A bare number such as `- 05` beside the `S01E05` it repeats is one number with it.
 
 A pack gets no label either when two files carry the same number under names that differ by more than a revision such as `v2` or the file extension. Nor does one whose files name different but overlapping episodes, such as `S01E01-E02` beside `S01E02`. That can be extras numbered like episodes, a second season numbered from 1 again, or one episode split in two, and no count of the files tells them apart.
 
@@ -189,7 +189,13 @@ Otherwise a pack gets the season the mapping resolves for its entry, when the ma
 
 A file inside a folder that names a season, such as `Show S02E01-E12`, lands in that season when it names no episode number itself or its number is one of the folder's episodes. It lands nowhere when the mapping places that number in another season or in two. Any other file that names only an episode number lands in the one TVDB season the mapping places that number in. A file in season 0, by its own name or its folder's, does not count against the others, and a pack whose files all land there gets no label.
 
-Without a resolved season, a pack that mixes seasons, or holds a full-size video file no rule places, gets no label. A pack gets its season even when it holds only part of it, such as one cour of a longer season, and Sonarr then reads it as the whole season.
+A pack whose file names carry no number seadex-scout reads, such as `Show EP01`, gets the season when it holds as many videos as the entry has episodes in the ID map.
+
+Without a resolved season, a pack that mixes seasons, or holds a full-size video file no rule places, gets no label.
+
+A pack that holds one part of a season other SeaDex entries share, such as the second cour, is labeled with its episodes, such as `S01E13-E24`. Otherwise Sonarr would read it as the whole season. The numbers on its files can be TVDB's, the part's own from 1, or a count through the whole series, and none can be missing between them. When the files hold all of the part and more of the season, the pack gets the season. When they do not show which episodes they are, it gets no label. Any other pack gets the season.
+
+A release of one episode carries the number the map gives that episode. SeaDex entries are often numbered from 1 again, so `Show - 10` of an entry the map places on season 2 is labeled `S02E10`, and `Show - 03` of a second cour `S01E15`. A number above that count is TVDB's when the entry holds that episode, so `Show S2 - 13` of that season's second cour is `S02E13`. Any higher number counts the whole series and stays as the file has it. When the map gives the episode no number in a later season, the release gets no label, because Sonarr would read a bare `- 10` as season 1.
 
 A release of one episode is labeled with that episode, such as `S01E05`, only when no other video file the episode count reads sits beside it. A copy that differs only by a revision such as `v2` or the file extension does not count. A video file with no number, such as `Show Finale` beside `Show - S01E05`, may be another episode, so that release gets no episode label.
 
@@ -197,18 +203,19 @@ A film or special filed under a series' specials is labeled only with the specia
 
 A release gets no such label when it gets no series-titled item or its series is not in Sonarr. It gets none either when SeaDex also lists it under an entry the map does not place on those same special episodes. No other release is labeled on season 0 from the map; its files' own `S00` numbers can still stand.
 
-A tracker title for such a release replaces its own title only when both Sonarr versions read in it no season, episode or special at all, or exactly those special episodes. A whole specials season both read can first be changed to those episodes. The file list must name one episode, and SeaDex must know the release by at most one info hash. Every entry holding it must place it on those episodes, and both Sonarr versions must read the changed title as written. Any other tracker title, a whole season among them, is not used.
+seadex-scout serves its own title, in RSS and in a search. Only the quality can come from the tracker's title. When its own title lacks the resolution, the source or Remux and the tracker's title names it, that word is added after the season or episode. `Mob Psycho 100 S03 x265 [X]` becomes `Mob Psycho 100 S03 1080p BluRay x265 [X]`. Nothing is added when the two titles name different resolutions.
 
-Any other release's tracker title is used only when both Sonarr versions read it in full and neither places the release on season 0, whatever the form: `S00E05`, `S00`, `S00 Part 1` or `S00-S01`. Two more kinds of tracker title are not used:
+The tracker's season and episode are not used, because uploaders number them in many ways. Sonarr reads `Mob Psycho 100 III` as episode 100 of Mob Psycho.
 
-- A title naming one or more whole seasons, when the files prove the release is no season by the search rule below. Where it can be changed to the one episode the files name, the changed title is used.
-- A title Sonarr places by a number of the show's own name, as it reads `Mob Psycho 100 III` as episode 100 of Mob Psycho.
+A series release whose own title names no season or episode is the one exception. It is served under the tracker's title as the tracker wrote it, and Sonarr decides. A film keeps its own title.
 
-A title that is not used leaves the item its own built title. A search follows the same rules for Sonarr.
+For RSS, seadex-scout looks up a tracker's title on Nyaa and AnimeBytes in the daily full pass, and only when its own title lacks a quality, or a series' season or episode.
 
-An entry the ID map gives no TVDB series gets no season or episode label from seadex-scout, even when its file names carry one. Another SeaDex entry holding the same release may be filed under a series Sonarr numbers in another order. Its RSS item is served under the show title alone, or under its file's name without the episode numbers when the entry has no title. A search result for it keeps the tracker's title.
+An entry the ID map gives no TVDB series gets no season or episode label from seadex-scout, even when its file names carry one. Another SeaDex entry holding the same release may be filed under a series Sonarr numbers in another order. Its RSS item starts under the show title alone, or under its file's name without the episode numbers when the entry has no title, and takes the tracker's title once the lookup found it. A search result for it keeps the tracker's title.
 
-A title seadex-scout writes ends with the release's flags: its resolution, its source and Remux, `Dual Audio`, and the group in brackets, such as `Legend of the Galactic Heroes: Die Neue These S04 1080p BluRay Remux [-ZR-]`. The source is one of `BluRay`, `WEB-DL`, `WEBRip`, `HDTV` and `DVD`. The source and Remux come from the release's own file and folder names, because SeaDex's tags name neither. Sonarr then judges the release by your quality profile at its real quality, so a profile that leaves Remux out does not grab a Remux.
+A title seadex-scout writes ends with the release's flags: its resolution, its source and Remux, its video and audio format, `Dual Audio`, and the group in brackets, such as `Legend of the Galactic Heroes: Die Neue These S04 1080p BluRay Remux DTS [-ZR-]`. The source is one of `BluRay`, `WEB-DL`, `WEBRip`, `HDTV` and `DVD`. The source and Remux come from the release's own file and folder names, because SeaDex's tags name neither. Sonarr then judges the release by your quality profile at its real quality, so a profile that leaves Remux out does not grab a Remux.
+
+The words after the source are the ones your custom formats can score. They are the streaming service in front of a web source (`CR`, `NF`, `AMZN` or `DSNP`), the encoder's video format (`x264`, `x265` or `AV1`), `10bit`, and one audio format such as `FLAC` or `Opus`. They come from the file names too. A word the files do not show, or that differs between them, is left out.
 
 A source the names do not show, or show two ways, such as a Blu-ray pack with a full-size WEB extra, is left out.
 
@@ -216,24 +223,10 @@ seadex-scout knows the resolutions `2160p`, `1440p`, `1080p`, `720p` and `480p`,
 
 Without a resolution, the source and Remux are left out too, because Sonarr would guess the resolution of any source but a DVD. Sonarr reads a title with no resolution and no DVD as Unknown, and a title with a resolution but neither a source nor Remux as HDTV, as with most SubsPlease releases.
 
-A title seadex-scout writes gains the release's revision, a `v2`, `PROPER` or `REPACK`, when the title would otherwise read an older one. The revision comes from the episode files as [Revisions](#revisions) describes, so one reissued episode of a pack is enough. Two examples are `Show S01 [v2] 1080p [Grp]` and `86 Eighty Six S01 REPACK 1080p BluRay [koala]`. Sonarr and Radarr then see the upgrade the daemon reports.
+A title seadex-scout writes gains the release's revision, a `v2`, `PROPER` or `REPACK`, when the title would otherwise read an older one. The revision comes from the episode files as [Revisions](#revisions) describes, so one reissued episode of a pack is enough. Two examples are `Show S01 [v2] 1080p [Grp]` and `86 Eighty Six S01 REPACK 1080p BluRay x265 Opus Dual Audio [koala]`. Sonarr and Radarr then see the upgrade the daemon reports.
 
-The token goes before the release flags, never at the end, where Sonarr would read it as the release group. It is left out where it would change what Sonarr reads from the title, such as its episodes, and where the title has no place for it. A tracker's own title for a pack gets the revision only when it names the whole season, such as `S01`.
+The token goes before the release flags, never at the end, where Sonarr would read it as the release group. It is left out where the title has no place for it.
 
-A search result keeps the tracker's own title when Sonarr can place the release by it: a season, an episode such as `S01E05` or `1x05`, or an episode range such as `- 01~13` or `EP01-12`. seadex-scout reads a title as Sonarr's parser does, rule by rule in the same order, once as Sonarr 4 and once as Sonarr 5.
-
-For Sonarr, two kinds of tracker title are replaced by the title seadex-scout builds for that release from its file names and the mapping. One is a title neither version can place. The other is a title Sonarr places by a number of the show's own name, as it reads `Mob Psycho 100 III` as episode 100 of Mob Psycho and `86 EIGHTY-SIX` as episode 86.
-
-The built title follows the rules the RSS feed builds its own titles with, except that it never takes the files' own numbers. It is used only when every SeaDex entry holding the release gives the same one. A result keeps the tracker's title when those rules give the release no season or episode. When a large page leaves no time to read a tracker's title, the result gets the built title, if it has one.
-
-For Sonarr, a tracker title naming one or more whole seasons is not used when the files prove the release is no season. Each distinct valid episode number outside season 0 that a video file's name carries is one vote. A copy that differs only by a revision such as `v2` or the file extension adds none, and one file of two episodes such as `S01E01-E02` is one vote. The files prove it when their names carry at least one episode token, even an episode 0, at most one vote, and no room for another. Examples: one episode, one file of two episodes, or one episode beside an episode 0, a numbered special or an unnumbered video.
-
-An absolute number and an `SxxExx` file that holds it are one vote when a season places the number there. That is its folder's season when the folder's episodes include the number, as for `Show - 05` in `Show S01E01-E12` beside `Show S01E05`. A bare number takes season 1 when season 1 is the only season other than 0 the files name. Each `SxxExx` file pairs with at most one such number, and the count makes as many pairs as it can, so a range file beside two of its episodes as numbers is two votes.
-
-Beside a later season, such as `Show - 05` beside `Show S02E05`, a bare number may be another episode. The count is then the larger of the bare numbers and the other votes, and the files leave room for one more. So does a second file name for the same vote, such as one number on each of two discs. So does a folder several files share whose nearest number states a valid episode, unless the deepest season its path names is 0.
-
-A tracker title that names one season is not used either when the release's files name two or more real seasons. Which seasons a title naming several seasons covers is not checked: such a title is judged by its episode count alone. The built title stands in when every entry holding the release gives the same one, and the tracker's title stays otherwise.
-
-A tracker title that places the release on season 0 in any form other than its special episodes above is replaced by the built title. That needs every entry holding the release to give the same one, and the tracker's title stays otherwise. Radarr results always keep the tracker's title.
+In a search, Sonarr gets the title seadex-scout builds for the release when that title names a season or an episode. The title follows the rules above, except that it never takes the files' own numbers. It is used only when every SeaDex entry holding the release gives the same one. Any other result keeps the tracker's title, and Radarr results always do.
 
 The search titles are worked out when the feed is rebuilt, in the daily full pass and in each quick check. A new release gets its search title after the next such rebuild.

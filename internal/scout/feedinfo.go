@@ -118,7 +118,7 @@ func applyEpisodeFacts(idx *mapping.Index, rec *mapping.Record, film bool, li *m
 	if len(m.Seasons) > 0 && !film {
 		info.Seasons = make([]indexer.SeasonRange, len(m.Seasons))
 		for i, r := range m.Seasons {
-			info.Seasons[i] = indexer.SeasonRange{Season: r.Season, First: r.First, Last: r.Last}
+			info.Seasons[i] = indexer.SeasonRange(r)
 		}
 	}
 	series := li.Sonarr(rec)

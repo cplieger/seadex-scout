@@ -61,35 +61,35 @@ func TestProject_derivesTheRecordFromWhereTheEpisodesLand(t *testing.T) {
 		{
 			name: "stated on one positive season", episodes: 3, runs: []mapread.Run{regular(1, 3, targets(at(2, 5)))},
 			wantKind: SeasonPresent, wantSeason: 2,
-			want: Mapping{Seasons: []SeasonRange{{Season: 2, First: 1, Last: 3}}, SeasonsTvdb: series, Episodes: []int{5, 6, 7}, EpisodesTvdb: series, EpisodesSeason: 2},
+			want: Mapping{Seasons: []SeasonRange{{Season: 2, First: 1, Last: 3, Episode: 5}}, SeasonsTvdb: series, Episodes: []int{5, 6, 7}, EpisodesTvdb: series, EpisodesSeason: 2},
 		},
 		{
 			name: "one positive season by default", episodes: 3, runs: []mapread.Run{regular(1, 3, targets(dflt(1, 1)))},
 			wantKind: SeasonPresent, wantSeason: 1,
-			want: Mapping{Seasons: []SeasonRange{{Season: 1, First: 1, Last: 3}}, SeasonsTvdb: series},
+			want: Mapping{Seasons: []SeasonRange{{Season: 1, First: 1, Last: 3, Episode: 1}}, SeasonsTvdb: series},
 		},
 		{
 			name: "one positive season and an episode landing nowhere", episodes: 3, runs: []mapread.Run{regular(1, 2, targets(at(1, 1)))},
 			wantKind: SeasonPresent, wantSeason: 1,
-			want: Mapping{Seasons: []SeasonRange{{Season: 1, First: 1, Last: 2}}, SeasonsTvdb: series},
+			want: Mapping{Seasons: []SeasonRange{{Season: 1, First: 1, Last: 2, Episode: 1}}, SeasonsTvdb: series},
 		},
 		{
 			name: "one positive season and season 0", episodes: 3,
 			runs:     []mapread.Run{regular(1, 2, targets(at(1, 1))), regular(3, 3, targets(at(0, 4)))},
 			wantKind: SeasonPresent, wantSeason: 1,
-			want: Mapping{Seasons: []SeasonRange{{Season: 1, First: 1, Last: 2}}, SeasonsTvdb: series},
+			want: Mapping{Seasons: []SeasonRange{{Season: 1, First: 1, Last: 2, Episode: 1}}, SeasonsTvdb: series},
 		},
 		{
 			name: "two positive seasons", episodes: 4,
 			runs:     []mapread.Run{regular(1, 2, targets(at(1, 1))), regular(3, 4, targets(at(2, 1)))},
 			wantKind: SeasonAbsent,
-			want:     Mapping{Seasons: []SeasonRange{{Season: 1, First: 1, Last: 2}, {Season: 2, First: 3, Last: 4}}, SeasonsTvdb: series},
+			want:     Mapping{Seasons: []SeasonRange{{Season: 1, First: 1, Last: 2, Episode: 1}, {Season: 2, First: 3, Last: 4, Episode: 1}}, SeasonsTvdb: series},
 		},
 		{
 			name: "an episode with nothing stated", episodes: 3,
 			runs:     []mapread.Run{regular(1, 1, nil), regular(2, 3, targets(at(2, 1)))},
 			wantKind: SeasonAbsent,
-			want:     Mapping{Seasons: []SeasonRange{{Season: 2, First: 2, Last: 3}}, SeasonsTvdb: series},
+			want:     Mapping{Seasons: []SeasonRange{{Season: 2, First: 2, Last: 3, Episode: 1}}, SeasonsTvdb: series},
 		},
 		{
 			name: "stated wholly on season 0", episodes: 2, runs: []mapread.Run{regular(1, 2, targets(at(0, 7)))},
@@ -255,7 +255,7 @@ func TestProject_anEpisodeFiledOnAnotherSeries(t *testing.T) {
 			if rec := got[41].rec; rec.TvdbID != 950 || rec.SeasonKind != tc.wantKind || rec.SeasonTvdb != tc.wantSeason {
 				t.Errorf("record = %+v, want TVDB 950 with season %s %d", rec, tc.wantKind, tc.wantSeason)
 			}
-			if want := []SeasonRange{{Season: 1, First: 1, Last: 1}}; !slices.Equal(got[41].m.Seasons, want) || got[41].m.SeasonsTvdb != 950 {
+			if want := []SeasonRange{{Season: 1, First: 1, Last: 1, Episode: 3}}; !slices.Equal(got[41].m.Seasons, want) || got[41].m.SeasonsTvdb != 950 {
 				t.Errorf("facts = %+v, want season 1 of TVDB 950 for entry episode 1", got[41].m)
 			}
 			_, stated := p.aniListFullyStated[41]
@@ -299,7 +299,7 @@ func TestProject_anEpisodeOffTVDBLandsNowhere(t *testing.T) {
 			if rec := got[51].rec; rec.TvdbID != 960 || rec.SeasonKind != SeasonPresent || rec.SeasonTvdb != 1 {
 				t.Errorf("record = %+v, want TVDB 960 season 1", rec)
 			}
-			if want := []SeasonRange{{Season: 1, First: 1, Last: 1}}; !slices.Equal(got[51].m.Seasons, want) || got[51].m.SeasonsTvdb != 960 {
+			if want := []SeasonRange{{Season: 1, First: 1, Last: 1, Episode: 1}}; !slices.Equal(got[51].m.Seasons, want) || got[51].m.SeasonsTvdb != 960 {
 				t.Errorf("facts = %+v, want season 1 of TVDB 960 for entry episode 1", got[51].m)
 			}
 			if _, stated := p.aniListFullyStated[51]; stated {
@@ -315,7 +315,7 @@ func TestProject_readsAnAnimeWithNoSeriesOfItsOwn(t *testing.T) {
 	}}
 	e := mapread.Entry{AniListID: 61, Type: "OVA", Parts: []mapread.Part{{AniDBID: 60, Kind: mapread.Regular}}}
 	p, got := projected(t, encode(t, document([]mapread.Anime{a}, []mapread.Entry{e})))
-	want := Mapping{Seasons: []SeasonRange{{Season: 2, First: 1, Last: 2}}, SeasonsTvdb: 980, Episodes: []int{4, 5}, EpisodesTvdb: 980, EpisodesSeason: 2}
+	want := Mapping{Seasons: []SeasonRange{{Season: 2, First: 1, Last: 2, Episode: 4}}, SeasonsTvdb: 980, Episodes: []int{4, 5}, EpisodesTvdb: 980, EpisodesSeason: 2}
 	if rec := got[61].rec; rec.AniDBID != 60 || rec.TvdbID != 980 || rec.SeasonKind != SeasonPresent || rec.SeasonTvdb != 2 {
 		t.Errorf("record = %+v, want AniDB 60 on TVDB 980 season 2", rec)
 	}
@@ -335,7 +335,7 @@ func TestProject_overrideOnAnAnimeNoEntryNamesKeepsItsSeasonRanges(t *testing.T)
 	a := mapread.Anime{AniDBID: 20, Type: "TV", TVDBID: 800, Last: mapread.Last{Regular: 8}, Episodes: []mapread.Run{regular(1, 8, targets(dflt(1, 1)))}}
 	e := mapread.Entry{AniListID: 30, Type: "TV", Parts: []mapread.Part{{AniDBID: 20, Kind: mapread.Regular, Start: 1, End: 4}}}
 	p, _ := projected(t, encode(t, document([]mapread.Anime{a}, []mapread.Entry{e})))
-	want := []SeasonRange{{Season: 1, First: 1, Last: 8}}
+	want := []SeasonRange{{Season: 1, First: 1, Last: 8, Episode: 1}}
 	for _, tc := range []struct {
 		want   []SeasonRange
 		name   string
@@ -388,25 +388,33 @@ func TestProject_realBuild(t *testing.T) {
 	}{
 		{
 			name: "Cowboy Bebop on one season", aniList: 1, tvdb: 76885, kind: SeasonPresent, season: 1,
-			seasons: []SeasonRange{{Season: 1, First: 1, Last: 26}}, allSeasons: true,
+			seasons: []SeasonRange{
+				{Season: 1, First: 1, Last: 1, Episode: 13},
+				{Season: 1, First: 2, Last: 3, Episode: 1},
+				{Season: 1, First: 4, Last: 6, Episode: 14},
+				{Season: 1, First: 7, Last: 15, Episode: 3},
+				{Season: 1, First: 16, Last: 17, Episode: 17},
+				{Season: 1, First: 18, Last: 18, Episode: 12},
+				{Season: 1, First: 19, Last: 26, Episode: 19},
+			}, allSeasons: true,
 		},
 		{
 			name: "absolute numbering whose rows place only the second half", aniList: 132, tvdb: 79056, kind: SeasonAbsent,
-			seasons: []SeasonRange{{Season: 2, First: 26, Last: 49}}, allSeasons: true,
+			seasons: []SeasonRange{{Season: 2, First: 26, Last: 49, Episode: 1}}, allSeasons: true,
 		},
 		{
 			name: "an absolute node whose rows put every episode on one season", aniList: 99749, tvdb: 114801, kind: SeasonPresent, season: 8,
-			seasons: []SeasonRange{{Season: 8, First: 1, Last: 51}}, episodes: seq(1, 51), allSeasons: true,
+			seasons: []SeasonRange{{Season: 8, First: 1, Last: 51, Episode: 1}}, episodes: seq(1, 51), allSeasons: true,
 		},
 		{name: "a film whose six parts are one special", aniList: 2013, tvdb: 80054, kind: SeasonPresent, specials: []int{23}, count: 6},
 		{name: "a special filed under season 5 that lands nowhere", aniList: 21745, tvdb: 102261, kind: SeasonPresent},
 		{
 			name: "a film filed under season 3 stated on season 6", aniList: 21286, tvdb: 79460, kind: SeasonPresent, season: 6,
-			seasons: []SeasonRange{{Season: 6, First: 1, Last: 22}}, episodes: seq(1, 22), allSeasons: true,
+			seasons: []SeasonRange{{Season: 6, First: 1, Last: 22, Episode: 1}}, episodes: seq(1, 22), allSeasons: true,
 		},
 		{
 			name: "cours split by rows", aniList: 28, tvdb: 76014, kind: SeasonAbsent,
-			seasons: []SeasonRange{{Season: 1, First: 1, Last: 26}, {Season: 2, First: 27, Last: 52}, {Season: 3, First: 53, Last: 69}}, allSeasons: true,
+			seasons: []SeasonRange{{Season: 1, First: 1, Last: 26, Episode: 1}, {Season: 2, First: 27, Last: 52, Episode: 1}, {Season: 3, First: 53, Last: 69, Episode: 1}}, allSeasons: true,
 		},
 		{name: "a link to four specials", aniList: 10020, tvdb: 194961, kind: SeasonPresent, specials: []int{1, 2, 3, 4}, count: 4},
 		{name: "a film whose rows and default name one special", aniList: 1006, tvdb: 80009, kind: SeasonPresent, special: 2},
@@ -468,7 +476,7 @@ func TestProject_onePieceEpisode590(t *testing.T) {
 			t.Errorf("range %+v holds episode 590, which lands on season 0", r)
 		}
 	}
-	if want := []SeasonRange{{Season: 16, First: 579, Last: 589}, {Season: 16, First: 591, Last: 628}}; !slices.Equal(sixteen, want) {
+	if want := []SeasonRange{{Season: 16, First: 579, Last: 589, Episode: 1}, {Season: 16, First: 591, Last: 628, Episode: 12}}; !slices.Equal(sixteen, want) {
 		t.Errorf("season 16 ranges = %+v, want %+v", sixteen, want)
 	}
 }
@@ -504,9 +512,11 @@ func TestProject_seasonRangesAreTheMaximalRuns(t *testing.T) {
 			}
 		}
 		covered := make(map[int]map[int]int)
-		for _, r := range f.m.Seasons {
-			if on[r.Season][r.First-1] || on[r.Season][r.Last+1] {
-				t.Errorf("AniList %d range %+v is not maximal", al, r)
+		for i, r := range f.m.Seasons {
+			for _, n := range f.m.Seasons[i+1:] {
+				if n.Season == r.Season && n.First == r.Last+1 && (r.Episode == 0 && n.Episode == 0 || r.Episode > 0 && n.Episode == r.Episode+r.Last-r.First+1) {
+					t.Errorf("AniList %d range %+v is not maximal: %+v goes on from it", al, r, n)
+				}
 			}
 			for n := r.First; n <= r.Last; n++ {
 				if !on[r.Season][n] {
@@ -574,5 +584,38 @@ func TestMapping_SpecialRun(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestProject_marksASeasonOtherAnimeShare: a range is a part of its season when
+// another anime of the series lands on episodes of the season outside the
+// entry's own, and only then: not for a season one anime fills, in several runs
+// too, nor for one two anime list alike.
+func TestProject_marksASeasonOtherAnimeShare(t *testing.T) {
+	anime := func(id, count int, runs ...mapread.Run) mapread.Anime {
+		return mapread.Anime{AniDBID: id, Type: "TV", TVDBID: 700, Last: mapread.Last{Regular: count}, Episodes: runs}
+	}
+	on := func(season, episode int) *[]mapread.Target { return targets(at(season, episode)) }
+	doc := document([]mapread.Anime{
+		anime(1, 12, regular(1, 12, on(1, 1))),
+		anime(2, 12, regular(1, 12, on(1, 13))),
+		anime(3, 4, regular(1, 2, on(2, 3)), regular(3, 4, on(2, 1))),
+		anime(4, 6, regular(1, 6, on(3, 1))),
+		anime(5, 6, regular(1, 6, on(3, 1))),
+		anime(6, 2, regular(1, 1, on(4, 1)), regular(2, 2, on(4, 3))),
+		anime(7, 1, regular(1, 1, on(4, 2))),
+	}, nil)
+	p, _ := projected(t, encode(t, doc))
+	for id, want := range map[int][]SeasonRange{
+		1: {{Season: 1, First: 1, Last: 12, Episode: 1, Part: true}},
+		2: {{Season: 1, First: 1, Last: 12, Episode: 13, Part: true}},
+		3: {{Season: 2, First: 1, Last: 2, Episode: 3}, {Season: 2, First: 3, Last: 4, Episode: 1}},
+		4: {{Season: 3, First: 1, Last: 6, Episode: 1}},
+		5: {{Season: 3, First: 1, Last: 6, Episode: 1}},
+		6: {{Season: 4, First: 1, Last: 1, Episode: 1, Part: true}, {Season: 4, First: 2, Last: 2, Episode: 3, Part: true}},
+	} {
+		if got := p.mappings[id].Seasons; !slices.Equal(got, want) {
+			t.Errorf("anime %d seasons = %+v, want %+v", id, got, want)
+		}
 	}
 }
