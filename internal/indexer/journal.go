@@ -274,7 +274,11 @@ func (w *FeedWriter) renderJournalItem(key string, ev *passEvidence, infoFor Ent
 		if !ok || it.Title == "" || !validPersistedItem(&it) {
 			continue
 		}
-		it.setTwin(sonarrTwin(s0, id.holders, infoFor))
+		twin := sonarrTwin(s0, id.holders, infoFor)
+		if twin == "" && !it.NonFilm {
+			twin = fitsRow(filmForSonarr(id.holders, infoFor, mayPlace))
+		}
+		it.setTwin(twin)
 		if !validPersistedItem(&it) {
 			it.setTwin("")
 		}
@@ -294,6 +298,29 @@ func sonarrTwin(s0 *s0Decision, holders []curatedRef, infoFor EntryInfoFunc) str
 		vote.add(listingTwin(ref.torrent, infoFor.ref(ref.entry.AniListID)))
 	}
 	return vote.resolve()
+}
+
+// filmForSonarr is the Sonarr item title of an item under a film's title whose
+// holders agree on no episodes: the title of the first holder that is no film,
+// else that of the first film whose episodes the map names (namesEpisodes),
+// which carries no number; "" for a film the map names none for, since Sonarr
+// could only guess its episode.
+func filmForSonarr(holders []curatedRef, infoFor EntryInfoFunc, mayPlace bool) string {
+	film := ""
+	for _, ref := range slices.SortedFunc(slices.Values(holders), holderOrder) {
+		info := infoFor.ref(ref.entry.AniListID)
+		if info.Kind == KindMovie && (film != "" || !info.namesEpisodes()) {
+			continue
+		}
+		title := synthesizeTitle(ref.torrent, info, mayPlace)
+		if info.Kind != KindMovie && title != "" {
+			return title
+		}
+		if info.Kind == KindMovie {
+			film = title
+		}
+	}
+	return film
 }
 
 // occurrenceItem is occ's journal item but for its titles: its link, its

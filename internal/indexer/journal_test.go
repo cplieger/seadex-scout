@@ -696,17 +696,17 @@ func TestRenderJournalItemKeepsTheRadarrItemOfABothArrFilm(t *testing.T) {
 // TestRenderJournalItemFoldsTheTwinAcrossHolders is unanimity on the twin at
 // the RSS fold, through the pass's own resolution site (newJournalItem): two
 // MOVIE holders naming episodes 2 and 3 (the Minami-ke shape), or one holder
-// with no episode beside one with, veto the twin, and the release stays Movies
-// only: a vetoed film is not offered to Sonarr under its own title either.
+// with no episode beside one with, agree on no episode, so the Sonarr item
+// carries the film's own title, and the release itself stays Movies only.
 func TestRenderJournalItemFoldsTheTwinAcrossHolders(t *testing.T) {
 	tests := map[string]struct {
 		first, second int
 		wantTitle     string
 		wantCats      []int
 	}{
-		"holders disagree": {first: 2, second: 3, wantTitle: "", wantCats: []int{catMovies}},
+		"holders disagree": {first: 2, second: 3, wantTitle: "Minami-ke Special 1080p [G]", wantCats: []int{catMovies}},
 		"holders agree":    {first: 2, second: 2, wantTitle: "Minami-ke S00E02 1080p [G]", wantCats: []int{catMovies}},
-		"one abstains":     {first: 2, second: 0, wantTitle: "", wantCats: []int{catMovies}},
+		"one abstains":     {first: 2, second: 0, wantTitle: "Minami-ke Special 1080p [G]", wantCats: []int{catMovies}},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -718,9 +718,12 @@ func TestRenderJournalItemFoldsTheTwinAcrossHolders(t *testing.T) {
 				{AniListID: 14575, Torrents: []seadex.Torrent{torrent}},
 				{AniListID: 20221, Torrents: []seadex.Torrent{torrent}},
 			}
-			episodes := map[int]int{14575: tc.first, 20221: tc.second}
+			episodes := map[int][]int{14575: {tc.first}, 20221: {tc.second}}
+			if tc.second == 0 {
+				episodes[20221] = nil
+			}
 			infoFor := func(alID int) EntryInfo {
-				return EntryInfo{Title: "Minami-ke Special", Kind: KindMovie, TvdbID: 80000, TwinEpisodes: []int{episodes[alID]}, SeriesTitle: "Minami-ke", SeasonKnown: true}
+				return EntryInfo{Title: "Minami-ke Special", Kind: KindMovie, TvdbID: 80000, TwinEpisodes: episodes[alID], SeriesTitle: "Minami-ke", SeasonKnown: true}
 			}
 			w := newTestWriter(filepath.Join(t.TempDir(), "feed.json"), "", false)
 			pass := &journalPass{w: w, ev: newEvidence(entries, tagfilter.New(nil)), publish: map[string]bool{}, infoFor: infoFor, js: &journalStats{}, now: time.Now()}

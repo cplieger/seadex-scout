@@ -303,17 +303,21 @@ func TestServeCatalogueAnswersThroughAnUpstreamOutage(t *testing.T) {
 	}
 }
 
-// TestServeNeverOffersSonarrAFilmWithoutItsTwin pins the wrong-grab guard for
-// a film with no twin, a gapped placement or a torrent that is not the film
-// alone: Sonarr gets neither the film under its own title nor a twin, on RSS
-// and on a proxied search, while Radarr and an unattributed request still get
-// the film; an OVA without a twin still reaches Sonarr.
-func TestServeNeverOffersSonarrAFilmWithoutItsTwin(t *testing.T) {
+// TestServeOffersSonarrAFilmWithNoAgreedRun: a film whose episodes the map
+// names over a gap, or whose torrent holds more than the film, reaches Sonarr
+// under its own title, on RSS and on a proxied search; one the map names no
+// episode for reaches Radarr alone, and an OVA without a twin still Sonarr.
+func TestServeOffersSonarrAFilmWithNoAgreedRun(t *testing.T) {
 	const filmTitle, ovaTitle = "Lelouch of the Resurrection (2019) 1080p [PMR]", "Code Geass OVA 1080p [PMR]"
 	const proxiedTitle = "[Group] Some Anime S01 [1080p]"
 	gapped := func(alID int) EntryInfo {
 		info := twinFixtureInfo(alID)
 		info.TwinEpisodes = []int{4, 6}
+		return info
+	}
+	unnamed := func(alID int) EntryInfo {
+		info := twinFixtureInfo(alID)
+		info.TwinEpisodes = nil
 		return info
 	}
 	pack := twinFixtureEntries()
@@ -330,9 +334,11 @@ func TestServeNeverOffersSonarrAFilmWithoutItsTwin(t *testing.T) {
 	for name, tc := range map[string]struct {
 		entries []seadex.Entry
 		info    EntryInfoFunc
+		unnamed bool
 	}{
 		"a gapped placement":        {entries: twinFixtureEntries(), info: gapped},
 		"a torrent beyond the film": {entries: pack, info: twinFixtureInfo},
+		"no named episode":          {entries: twinFixtureEntries(), info: unnamed, unnamed: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			upstream := func(w http.ResponseWriter, r *http.Request) {
@@ -340,12 +346,16 @@ func TestServeNeverOffersSonarrAFilmWithoutItsTwin(t *testing.T) {
 				_, _ = io.WriteString(w, strings.ReplaceAll(sampleFeed, "http://prowlarr:9696", "http://"+r.Host))
 			}
 			ix := twinIndexer(t, tc.entries[:1], tc.info, upstream, Config{NyaaTorznabURL: "set"})
+			rss, search, anyRSS := []string{filmTitle}, []string{proxiedTitle}, []string{filmTitle, filmTitle}
+			if tc.unnamed {
+				rss, search, anyRSS = []string{bootstrapItem().Title}, nil, []string{filmTitle}
+			}
 			for target, want := range map[string][]string{
-				"/nyaa?t=search&cat=5070,5000&apikey=k":                          {bootstrapItem().Title},
-				"/nyaa?t=tvsearch&apikey=k":                                      {bootstrapItem().Title},
-				"/nyaa?t=tvsearch&q=Code+Geass&season=1&cat=5070&apikey=k":       nil,
+				"/nyaa?t=search&cat=5070,5000&apikey=k":                          rss,
+				"/nyaa?t=tvsearch&apikey=k":                                      rss,
+				"/nyaa?t=tvsearch&q=Code+Geass&season=1&cat=5070&apikey=k":       search,
 				"/nyaa?t=search&cat=2000&apikey=k":                               {filmTitle},
-				"/nyaa?t=search&extended=1&apikey=k":                             {filmTitle},
+				"/nyaa?t=search&extended=1&apikey=k":                             anyRSS,
 				"/nyaa?t=search&q=Lelouch+of+the+Resurrection&apikey=k":          {proxiedTitle},
 				"/nyaa?t=search&q=Lelouch+of+the+Resurrection&cat=2000&apikey=k": {proxiedTitle},
 			} {
@@ -365,21 +375,21 @@ func TestServeNeverOffersSonarrAFilmWithoutItsTwin(t *testing.T) {
 
 // TestServeGivesSonarrACoHeldReleaseOnlyUnderANonFilmTitle pins the RSS split
 // for a release a film and an OVA both hold, their twins vetoing each other:
-// the original carries the lowest AniList id's title, and Sonarr gets it only
-// when that title is the OVA's, never the film's, which Sonarr could attribute
-// only by guessing an episode from it. Under the film's title the item is
-// listed under Movies alone, so no poll naming a TV category gets it.
+// the original carries the lowest AniList id's title, and Sonarr gets the
+// OVA's title either way. Under the film's title the original is listed under
+// Movies alone, and Sonarr's item beside it is the OVA's.
 func TestServeGivesSonarrACoHeldReleaseOnlyUnderANonFilmTitle(t *testing.T) {
 	const filmTitle, ovaTitle = "Lelouch of the Resurrection (2019) 1080p [PMR]", "Code Geass OVA 1080p [PMR]"
 	held := twinFixtureEntries()[0].Torrents
 	for name, tc := range map[string]struct {
 		title      string
 		sonarrWant []string
+		any        []string
 		cats       []int
 		ovaID      int
 	}{
-		"the film holds the lowest id": {ovaID: 30000, title: filmTitle, sonarrWant: []string{bootstrapItem().Title}, cats: []int{catMovies}},
-		"the OVA holds the lowest id":  {ovaID: 3000, title: ovaTitle, sonarrWant: []string{ovaTitle}, cats: []int{catMovies, catAnime}},
+		"the film holds the lowest id": {ovaID: 30000, title: filmTitle, sonarrWant: []string{ovaTitle}, any: []string{filmTitle, ovaTitle}, cats: []int{catMovies}},
+		"the OVA holds the lowest id":  {ovaID: 3000, title: ovaTitle, sonarrWant: []string{ovaTitle}, any: []string{ovaTitle}, cats: []int{catMovies, catAnime}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			entries := []seadex.Entry{{AniListID: 21519, Torrents: held}, {AniListID: tc.ovaID, Torrents: held}}
@@ -390,8 +400,8 @@ func TestServeGivesSonarrACoHeldReleaseOnlyUnderANonFilmTitle(t *testing.T) {
 				"/nyaa?t=search&cat=5070,5000&apikey=k": tc.sonarrWant,
 				"/nyaa?t=tvsearch&apikey=k":             tc.sonarrWant,
 				"/nyaa?t=search&cat=2000&apikey=k":      {tc.title},
-				"/nyaa?t=search&extended=1&apikey=k":    {tc.title},
-				"/nyaa?t=search&cat=2000,5070&apikey=k": {tc.title},
+				"/nyaa?t=search&extended=1&apikey=k":    tc.any,
+				"/nyaa?t=search&cat=2000,5070&apikey=k": tc.any,
 			} {
 				if got, body := serveTitles(t, ix, target); !slices.Equal(got, want) {
 					t.Errorf("serve(%s) = %q, want %q:\n%s", target, got, want, body)
@@ -400,7 +410,7 @@ func TestServeGivesSonarrACoHeldReleaseOnlyUnderANonFilmTitle(t *testing.T) {
 			rec := httptest.NewRecorder()
 			ix.serve(rec, httptest.NewRequest(http.MethodGet, "/nyaa?t=search&extended=1&apikey=k", nil))
 			items, err := parseTorznab(rec.Body.Bytes())
-			if err != nil || len(items) != 1 {
+			if err != nil || len(items) != len(tc.any) {
 				t.Fatalf("parseTorznab = %d items, %v", len(items), err)
 			}
 			if !slices.Equal(items[0].Categories, tc.cats) {
@@ -427,9 +437,6 @@ func TestRebuildPersistsTheTwinCatalogue(t *testing.T) {
 			t.Errorf("persisted owners lack %s: %s", key, data)
 		}
 	}
-	if strings.Contains(string(data), `non_film`) {
-		t.Errorf("persisted film owner carries non_film: %s", data)
-	}
 	snap, _, reason, err := decodeSnapshot(data)
 	if err != nil || reason != "" {
 		t.Fatalf("decodeSnapshot: %v %q", err, reason)
@@ -437,7 +444,7 @@ func TestRebuildPersistsTheTwinCatalogue(t *testing.T) {
 	want := ownedRelease{
 		Key: "nyaa:1234567", Hash: twinFilmHash, SonarrTitle: twinFilmTitle, TwinSeries: twinSeries,
 		URL: "https://nyaa.si/view/1234567", Size: 100, TwinFirst: 4, TwinLast: 4, TvdbID: 79525, IsBest: true,
-		TitlePolicy: titlePolicyVersion,
+		TitlePolicy: titlePolicyVersion, NonFilm: true,
 	}
 	if got := snap.Owners[ownerKey(21519)]; len(got) != 1 || got[0] != want {
 		t.Errorf("decoded owners[21519] = %+v, want [%+v]", got, want)

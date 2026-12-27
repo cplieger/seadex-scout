@@ -359,3 +359,52 @@ func TestAHarvestedRegularEpisodeOnASpecialIsWithheld(t *testing.T) {
 		t.Errorf("served %q, want %q kept", got, own)
 	}
 }
+
+// TestABoxOfSpecialsCarriesTheirRun: a release several entries hold, one
+// special each, is their run when its files are as many, for every holder; not
+// over a gap, another file, a shared special, another series, a film beside it
+// with no special, one entry alone or an entry of more episodes than specials.
+func TestABoxOfSpecialsCarriesTheirRun(t *testing.T) {
+	box := func(n int) seadex.Torrent {
+		var names []string
+		for i := range n {
+			names = append(names, "Show Film "+string(rune('A'+i))+" (1080p) [G].mkv")
+		}
+		return filesTorrent(names...)
+	}
+	film := func(eps ...int) EntryInfo {
+		return EntryInfo{Title: "Film", Kind: KindMovie, TvdbID: routedTvdbID, SeriesTitle: "Show", SeasonKnown: true, TwinEpisodes: eps, TwinEntryEpisodes: len(eps)}
+	}
+	other, uncounted, manyEpisodes := film(4), film(4), film(4)
+	other.TvdbID, uncounted.TwinEntryEpisodes, manyEpisodes.TwinEntryEpisodes = routedTvdbID+1, 0, 3
+	ova := uncounted
+	ova.Kind = KindSeries
+	const run = "Show S00E03-E05 1080p [G]"
+	for name, tc := range map[string]struct {
+		tor     seadex.Torrent
+		want    string
+		holders []EntryInfo
+	}{
+		"three films":                      {tor: box(3), holders: []EntryInfo{film(5), film(3), film(4)}, want: run},
+		"a film of two parts":              {tor: box(3), holders: []EntryInfo{film(3, 4), film(5)}, want: run},
+		"a film of unknown count":          {tor: box(3), holders: []EntryInfo{film(3), uncounted, film(5)}, want: run},
+		"an OVA of unknown count":          {tor: box(3), holders: []EntryInfo{film(3), ova, film(5)}},
+		"a gap":                            {tor: box(2), holders: []EntryInfo{film(3), film(5)}},
+		"one more file":                    {tor: box(4), holders: []EntryInfo{film(3), film(4), film(5)}},
+		"a special two entries are":        {tor: box(3), holders: []EntryInfo{film(3, 4), film(4, 5)}},
+		"a special of another series":      {tor: box(3), holders: []EntryInfo{film(3), other, film(5)}},
+		"an entry with no special":         {tor: box(3), holders: []EntryInfo{film(3), film(), film(5)}},
+		"an entry of more episodes":        {tor: box(3), holders: []EntryInfo{film(3), manyEpisodes, film(5)}},
+		"one entry, one file of its three": {tor: box(1), holders: []EntryInfo{manyEpisodes}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cur, info := specialHolders(tc.tor, tc.holders...)
+			if got := decideSeasonZero(cur["k"], false, info).twin; got != tc.want {
+				t.Errorf("Sonarr title = %q, want %q", got, tc.want)
+			}
+			if got := decideSeasonZero(cur["k"], true, info).twin; got != "" {
+				t.Errorf("Sonarr title over two payloads = %q, want none", got)
+			}
+		})
+	}
+}

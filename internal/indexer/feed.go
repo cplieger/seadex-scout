@@ -72,6 +72,10 @@ type EntryInfo struct {
 	NonAiredOrder bool
 }
 
+// namesEpisodes reports whether the map names the episodes of a series this
+// entry is, whether or not one release can be labeled as them (twinRun).
+func (info *EntryInfo) namesEpisodes() bool { return len(info.TwinEpisodes) > 0 && info.TvdbID > 0 }
+
 // MediaKind is what the producer's typing says an entry is. KindUnknown means
 // nothing typed it: it renders as a series does, but is no evidence that a
 // stored title is not a film's (applyStoredOrder).
