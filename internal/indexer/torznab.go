@@ -44,9 +44,9 @@ type item struct {
 	DownloadURL          string    `json:"DownloadURL"`
 	InfoHash             string    `json:"InfoHash"`
 	DownloadVolumeFactor string    `json:"DownloadVolumeFactor"`
-	// SonarrTitle is the twin's title, set on a release every holder twins
-	// identically (titleVote): the "<Series> SxxEyy <flags>" title Sonarr's
-	// parser can match. SonarrGUID is not a fact of its own: setTwin writes it
+	// SonarrTitle is the twin's title: the "<Series> SxxEyy <flags>" title
+	// Sonarr's parser can match where the holders agree on it (sonarrTwin), else
+	// on a film's item one with no episode of the map's (filmForSonarr). SonarrGUID is not a fact of its own: setTwin writes it
 	// as the original GUID with a fragment (twinGUID), decode drops a pair
 	// that is not linked (twinDerived), and the render derives it again
 	// (twinItem). Additive and omitempty; each render writes the pair afresh

@@ -315,6 +315,11 @@ func TestServeOffersSonarrAFilmWithNoAgreedRun(t *testing.T) {
 		info.TwinEpisodes = []int{4, 6}
 		return info
 	}
+	partly := func(alID int) EntryInfo {
+		info := twinFixtureInfo(alID)
+		info.TwinEpisodes, info.SeriesTitle, info.SomeSpecials = nil, "", true
+		return info
+	}
 	unnamed := func(alID int) EntryInfo {
 		info := twinFixtureInfo(alID)
 		info.TwinEpisodes = nil
@@ -338,6 +343,7 @@ func TestServeOffersSonarrAFilmWithNoAgreedRun(t *testing.T) {
 	}{
 		"a gapped placement":        {entries: twinFixtureEntries(), info: gapped},
 		"a torrent beyond the film": {entries: pack, info: twinFixtureInfo},
+		"a special for one part":    {entries: twinFixtureEntries(), info: partly},
 		"no named episode":          {entries: twinFixtureEntries(), info: unnamed, unnamed: true},
 	} {
 		t.Run(name, func(t *testing.T) {

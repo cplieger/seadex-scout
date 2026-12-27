@@ -24,7 +24,6 @@ type s0Decision struct {
 	series   string
 	twin     string
 	run      wanted
-	tvdbID   int
 	specials bool
 	agreed   bool
 }
@@ -50,7 +49,7 @@ func decideSeasonZero(holders []curatedRef, ambiguous bool, infoFor EntryInfoFun
 		return d
 	}
 	lead := infoFor.ref(holders[0].entry.AniListID)
-	d.agreed, d.run, d.tvdbID, d.series = true, run, lead.TvdbID, strings.TrimSpace(lead.SeriesTitle)
+	d.agreed, d.run, d.series = true, run, strings.TrimSpace(lead.SeriesTitle)
 	d.twin = canonicalTwin(holders, d.series, d.run)
 	return d
 }
@@ -105,7 +104,7 @@ func boxRun(holders []curatedRef, infoFor EntryInfoFunc) (wanted, bool) {
 	if len(entries) < 2 || first < 1 || last > maxTwinEpisode || last-first+1 != len(eps) {
 		return wanted{}, false
 	}
-	if slices.ContainsFunc(holders, func(ref curatedRef) bool { return !holdsVideos(ref.torrent, len(eps)) }) {
+	if slices.ContainsFunc(holders, func(ref curatedRef) bool { return !holdsVideos(ref.torrent, first, last) }) {
 		return wanted{}, false
 	}
 	return wanted{kind: wantEpisodes, first: first, last: last}, true
@@ -129,11 +128,16 @@ func ownSpecials(info *EntryInfo, id int, owner map[int]int) bool {
 	return true
 }
 
-// holdsVideos reports whether t is n videos of one episode each, numbered all
-// or none.
-func holdsVideos(t *seadex.Torrent, n int) bool {
+// holdsVideos reports whether t is one video for each special from first to
+// last, numbered all or none, with no special of its own outside them.
+func holdsVideos(t *seadex.Torrent, first, last int) bool {
 	e := payload.EpisodesOf(t.Files)
-	numbered := e.Bound()
+	numbered, n := e.Bound(), last-first+1
+	if slices.ContainsFunc(e.Files(), func(f payload.FileEpisode) bool {
+		return f.SpanOK && f.Span.Season == 0 && (f.Span.First < first || f.Span.Last > last)
+	}) {
+		return false
+	}
 	return len(e.Files()) == n && (numbered == 0 || numbered == n) && e.Owned() == numbered && !e.Restarts() && !namesSeasons(t.Files)
 }
 

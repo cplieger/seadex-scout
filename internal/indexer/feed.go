@@ -50,7 +50,10 @@ type EntryInfo struct {
 	// TwinSeason is TwinEpisodes' season: 0 for a special, positive only for
 	// a film placed on a regular season.
 	TwinSeason int
-	Year       int
+	// SomeSpecials reports that the map names specials for a part of a film
+	// and none for the rest, so TwinEpisodes is nil.
+	SomeSpecials bool
+	Year         int
 	// Season is the season of the Sonarr series the entry's TVDB route places
 	// its releases in (0 is the specials season), and SeasonKnown reports
 	// whether one was resolved at all. A film with a TVDB route has one too:
@@ -72,9 +75,11 @@ type EntryInfo struct {
 	NonAiredOrder bool
 }
 
-// namesEpisodes reports whether the map names the episodes of a series this
-// entry is, whether or not one release can be labeled as them (twinRun).
-func (info *EntryInfo) namesEpisodes() bool { return len(info.TwinEpisodes) > 0 && info.TvdbID > 0 }
+// namesEpisodes reports whether the map names episodes of a series this entry
+// is, whether or not one release can be labeled as them (twinRun).
+func (info *EntryInfo) namesEpisodes() bool {
+	return info.TvdbID > 0 && (len(info.TwinEpisodes) > 0 || info.SomeSpecials)
+}
 
 // MediaKind is what the producer's typing says an entry is. KindUnknown means
 // nothing typed it: it renders as a series does, but is no evidence that a

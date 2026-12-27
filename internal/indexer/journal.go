@@ -303,8 +303,8 @@ func sonarrTwin(s0 *s0Decision, holders []curatedRef, infoFor EntryInfoFunc) str
 // filmForSonarr is the Sonarr item title of an item under a film's title whose
 // holders agree on no episodes: the title of the first holder that is no film,
 // else that of the first film whose episodes the map names (namesEpisodes),
-// which carries no number; "" for a film the map names none for, since Sonarr
-// could only guess its episode.
+// with no episode number of a file's; "" for a film the map names none for,
+// since Sonarr could only guess its episode.
 func filmForSonarr(holders []curatedRef, infoFor EntryInfoFunc, mayPlace bool) string {
 	film := ""
 	for _, ref := range slices.SortedFunc(slices.Values(holders), holderOrder) {
@@ -318,6 +318,9 @@ func filmForSonarr(holders []curatedRef, infoFor EntryInfoFunc, mayPlace bool) s
 		}
 		if info.Kind == KindMovie {
 			film = title
+			if strings.TrimSpace(info.Title) == "" {
+				film = unplacedName(title, ref.torrent.ReleaseGroup)
+			}
 		}
 	}
 	return film
@@ -615,7 +618,7 @@ func (p *journalPass) storedIdentityHolds(it *journalItem) bool {
 // applyStoredOrder judges a de-curated render under a non-aired order: that of
 // the series the current EntryInfo of the entry whose title it carries names,
 // or that of the series its stored TvdbID names, since the entry's mapping may
-// have moved since the render. Every holder twins identically (titleVote), so
+// have moved since the render. Holders that agree on a twin (titleVote) name one series, so
 // that series is the twin's too. The twin goes; so does an item whose title is
 // not a film's by its stored NonFilm or the entry's current KindSeries, since
 // the title may hold a TheTVDB season and cannot be re-rendered. KindUnknown
@@ -690,6 +693,11 @@ func (p *journalPass) census(feeds ...[]journalItem) map[string]packCensus {
 			c := censusOf(&id, p.ev.seasonZero(id.root, p.infoFor), p.infoFor)
 			own := p.infoFor(feed[i].AniListID)
 			c.unplaceable = census[key].unplaceable || !placeable(&own) || feed[i].filmTitled(&own)
+			if feed[i].filmTitled(&own) {
+				// Radarr reads the row, so no tracker title naming specials
+				// takes the film's place; Sonarr has an item of its own.
+				c.special, c.specialRun = wanted{}, false
+			}
 			c.own = feed[i].Title
 			census[key] = c
 		}

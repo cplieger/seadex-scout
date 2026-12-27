@@ -129,6 +129,7 @@ func applyEpisodeFacts(idx *mapping.Index, rec *mapping.Record, film bool, li *m
 	case kind == align.ScopeOffered:
 		run, entryEpisodes := m.SpecialRun()
 		if len(run) == 0 {
+			info.SomeSpecials = film && len(m.Specials) > 0
 			return
 		}
 		info.TwinSeason, info.TwinEpisodes, info.TwinEntryEpisodes = 0, run, entryEpisodes

@@ -458,6 +458,7 @@ func TestFeedEntryInfoProjectsTheEpisodeFacts(t *testing.T) {
 		{AniListID: 8, TvdbID: 79525, AniDBID: 905, SeasonKind: mapping.SeasonPresent},
 		{AniListID: 9, TvdbID: 81797, AniDBID: 6008, SeasonKind: mapping.SeasonPresent},
 		{AniListID: 10, TvdbID: 79525, AniDBID: 906, SeasonKind: mapping.SeasonPresent},
+		{AniListID: 19, TvdbID: 79525, TmdbMovies: []int{5528}, AniDBID: 906, SeasonKind: mapping.SeasonPresent},
 		{AniListID: 11, TvdbID: 79056, AniDBID: 272, SeasonKind: mapping.SeasonAbsent},
 		{AniListID: 12, TvdbID: 79525, AniDBID: 359, SeasonKind: mapping.SeasonPresent},
 		{AniListID: 13, TvdbID: 81797, AniDBID: 359, SeasonKind: mapping.SeasonPresent},
@@ -497,6 +498,7 @@ func TestFeedEntryInfoProjectsTheEpisodeFacts(t *testing.T) {
 		wantCount  int
 		wantSeason int
 		wantSeries string
+		wantSome   bool
 	}{
 		{name: "a TVDB-only entry on season 0", alID: 1, wantRun: []int{4}, wantCount: 1, wantSeries: "Code Geass"},
 		{name: "a both-routes film on season 0", alID: 2, wantRun: []int{4}, wantCount: 1, wantSeries: "Code Geass"},
@@ -506,6 +508,7 @@ func TestFeedEntryInfoProjectsTheEpisodeFacts(t *testing.T) {
 		{name: "an OVA on two specials", alID: 7, wantRun: []int{9, 10}, wantCount: 2, wantSeries: "Code Geass"},
 		{name: "a film whose three episodes are two specials", alID: 8, wantRun: []int{8, 12}, wantCount: 3, wantSeries: "Code Geass"},
 		{name: "a film with an episode landing nowhere", alID: 10},
+		{name: "a both-routes film with an episode landing nowhere", alID: 19, wantSome: true},
 		{name: "an override naming another series", alID: 9},
 		{name: "a film whose rows and default name one special", alID: 12, wantRun: []int{2}, wantSeries: "Code Geass"},
 		{name: "an override moving that film to another series", alID: 13},
@@ -520,6 +523,9 @@ func TestFeedEntryInfoProjectsTheEpisodeFacts(t *testing.T) {
 			if !slices.Equal(got.TwinEpisodes, tc.wantRun) || got.TwinEntryEpisodes != tc.wantCount || got.TwinSeason != tc.wantSeason || got.SeriesTitle != tc.wantSeries {
 				t.Errorf("info(%d) = TwinEpisodes %v (count %d, season %d) SeriesTitle %q, want %v (count %d, season %d) %q",
 					tc.alID, got.TwinEpisodes, got.TwinEntryEpisodes, got.TwinSeason, got.SeriesTitle, tc.wantRun, tc.wantCount, tc.wantSeason, tc.wantSeries)
+			}
+			if got.SomeSpecials != tc.wantSome {
+				t.Errorf("info(%d).SomeSpecials = %v, want %v", tc.alID, got.SomeSpecials, tc.wantSome)
 			}
 		})
 	}
