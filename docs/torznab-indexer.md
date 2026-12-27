@@ -11,7 +11,7 @@ SEADEX_SCOUT_PROWLARR_KEY=your-prowlarr-key  # secret, never logged
 SEADEX_SCOUT_AB_PASSKEY=your-ab-passkey      # required for the AnimeBytes RSS feed; unset leaves it off
 ```
 
-Then set the Nyaa and AnimeBytes Torznab URLs in Settings, Indexer, such as `http://192.0.2.10:9696/1/api` and `http://192.0.2.10:9696/2/api`. An empty URL turns that tracker off. Restart the container, because the feed reads the Indexer part, its key and passkey included, at start.
+Then set the Nyaa and AnimeBytes Torznab URLs in Settings, Indexer, such as `http://192.0.2.10:9696/1/api` and `http://192.0.2.10:9696/2/api`. An empty URL turns that tracker off. A save applies from the next request, with no restart.
 
 The port is fixed at `9118`, the port of the web UI. It is not a setting. The [`compose.yaml`](../compose.yaml) in the quick start already publishes it, so Sonarr and Radarr can reach the feed. A compose file from an earlier version needs these lines in the seadex-scout service:
 
@@ -22,7 +22,7 @@ The port is fixed at `9118`, the port of the web UI. It is not a setting. The [`
 
 While you are in Prowlarr, change one setting on the **Nyaa** indexer. Under its advanced settings, set **Sort requested from site** to `seeders` instead of the default created date. Nyaa returns a single page of results and Prowlarr never asks for the pages behind it. Date-sorted results therefore bury older, well-seeded BD and batch releases beyond that first page. Sorting by seeders brings those up, so a search returns more SeaDex picks for older shows.
 
-For searches, the download links are Prowlarr's own proxy links, so no passkey is needed. Prowlarr grabs with the credentials it holds. A search for a special episode also returns SeaDex's own releases for it, which link straight to Nyaa, or to AnimeBytes through your passkey. Without the passkey, an `/ab` special search returns only what Prowlarr finds. The AnimeBytes RSS feed is the one exception. SeaDex never publishes AnimeBytes download links, so the feed builds them from the AnimeBytes passkey in Settings, Indexer, the token in your AnimeBytes RSS or announce URL. A start fills that field from `SEADEX_SCOUT_AB_PASSKEY` while it was never saved, and a passkey saved in Settings applies at the next start, so restart the container before you retry Prowlarr's save test. Leave it empty and the `/ab` feed has nothing to offer, so it returns a clear error and Prowlarr's save test fails until you set it. Nyaa is public and needs nothing.
+For searches, the download links are Prowlarr's own proxy links, so no passkey is needed. Prowlarr grabs with the credentials it holds. A search for a special episode also returns SeaDex's own releases for it, which link straight to Nyaa, or to AnimeBytes through your passkey. Without the passkey, an `/ab` special search returns only what Prowlarr finds. The AnimeBytes RSS feed is the one exception. SeaDex never publishes AnimeBytes download links, so the feed builds them from the AnimeBytes passkey in Settings, Indexer, the token in your AnimeBytes RSS or announce URL. A start fills that field from `SEADEX_SCOUT_AB_PASSKEY` while it was never saved, and a passkey saved in Settings applies from the next request. Leave it empty and the `/ab` feed has nothing to offer, so it returns a clear error and Prowlarr's save test fails until you set it. Nyaa is public and needs nothing.
 
 The passkey rides in the AnimeBytes feed's links, so keep the feed on your local network, as [Security](../README.md#security) explains.
 

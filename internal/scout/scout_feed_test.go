@@ -42,6 +42,7 @@ func TestCycleWalkFailureOfEveryArrStoresOnlyItsWalks(t *testing.T) {
 		Mapping: fakeMapping{},
 		SeaDex:  &fakeSeaDex{entries: seadexFrierenEntry()},
 		Feed:    feed,
+		Indexer: feedOn,
 	})
 
 	if healthy := timerPass(t.Context(), s); !healthy {
@@ -125,6 +126,7 @@ func TestCycleSeaDexFailureSkipsFeedRebuild(t *testing.T) {
 		Mapping: fakeMapping{},
 		SeaDex:  &fakeSeaDex{err: errors.New("seadex down")},
 		Feed:    feed,
+		Indexer: feedOn,
 	})
 
 	if healthy := timerPass(t.Context(), s); !healthy {
@@ -153,6 +155,7 @@ func TestCycleUnusableMapSkipsFeedRebuild(t *testing.T) {
 		Mapping: unreachableMapLoader(t, logger),
 		SeaDex:  &fakeSeaDex{entries: seadexFrierenEntry()},
 		Feed:    feed,
+		Indexer: feedOn,
 	})
 
 	if healthy := timerPass(t.Context(), s); !healthy {
@@ -188,6 +191,7 @@ func TestCycleFeedRebuildErrorIsNonFatal(t *testing.T) {
 		Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: logger}),
 		AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(logger))),
 		Feed:         feed,
+		Indexer:      feedOn,
 	})
 
 	if healthy := timerPass(t.Context(), s); !healthy {
@@ -257,6 +261,7 @@ func TestCycleFeedInfoClassifiesViaMappingIndex(t *testing.T) {
 		SeaDex:  &fakeSeaDex{entries: seadexFrierenEntry()},
 		Matcher: match.New(match.Config{AniList: notFoundAniList{}, Logger: logger}),
 		Feed:    feed,
+		Indexer: feedOn,
 	})
 
 	timerPass(t.Context(), s)
@@ -317,6 +322,7 @@ func TestCycleShutdownDuringFeedRebuildStaysSilent(t *testing.T) {
 		SeaDex:  &fakeSeaDex{entries: []seadex.Entry{{AniListID: 999}}},
 		Matcher: match.New(match.Config{AniList: degradedMatcherAniList{}, Logger: scoutTestLogger()}),
 		Feed:    feed,
+		Indexer: feedOn,
 	})
 
 	if healthy := timerPass(ctx, s); !healthy {
@@ -374,6 +380,7 @@ func TestCycleUnusableMapWithSeaDexOutageWarnsFeedKept(t *testing.T) {
 				Mapping: unreachableMapLoader(t, scoutTestLogger()),
 				SeaDex:  tc.seadex,
 				Feed:    feed,
+				Indexer: feedOn,
 			})
 
 			if healthy := timerPass(t.Context(), s); !healthy {
@@ -427,6 +434,7 @@ func TestSeaDexFailureLogCarriesFeedKept(t *testing.T) {
 				Mapping: fakeMapping{},
 				SeaDex:  &fakeSeaDex{err: errors.New("seadex down")},
 				Feed:    tc.feed,
+				Indexer: feedOn,
 			})
 
 			if healthy := timerPass(t.Context(), s); !healthy {

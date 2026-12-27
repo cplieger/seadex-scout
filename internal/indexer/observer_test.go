@@ -48,10 +48,10 @@ func TestUpstreamsObserveTheirOwnCalls(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	o := &scopeObserved{attempts: map[string][]int{}, outcomes: map[string]int{}}
-	ups := wireUpstreams(srv.Client(), nil, time.Now, &UpstreamConfig{
+	ups := newWiring(srv.Client(), nil, time.Now, &Upstreams{Observer: o.observer}, callgate.Background).upstreams(&UpstreamConfig{
 		NyaaTorznabURL: srv.URL + "/nyaa", ABTorznabURL: srv.URL + "/ab",
-		ProwlarrAPIKey: "k", ABPasskey: "0123456789abcdef0123456789abcdef", Observer: o.observer,
-	}, callgate.Background)
+		ProwlarrAPIKey: "k", ABPasskey: "0123456789abcdef0123456789abcdef",
+	})
 	if len(ups) != 2 {
 		t.Fatalf("wired %d upstreams, want 2", len(ups))
 	}

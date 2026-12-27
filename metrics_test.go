@@ -17,6 +17,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/arrwatch"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
+	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/wire"
@@ -320,7 +321,7 @@ func TestARefusedURLFailsItsConnection(t *testing.T) {
 		Sonarr: settings.Arr{Enabled: true, URL: "http://user:secret@sonarr.test/"},
 		Radarr: settings.Arr{Enabled: true, URL: "http://radarr.test/"},
 	})
-	reads := (&gateReader{gates: gs, bound: func(settings.SecretName) masked.Secret { return masked.Secret{} }}).states()
+	reads := (&gateReader{gates: gs, bound: func(settings.SecretName) masked.Secret { return masked.Secret{} }, live: func() *indexer.UpstreamConfig { return &indexer.UpstreamConfig{} }}).states()
 	ok := healthstate.Verdict{State: healthstate.OK}
 	for id, want := range map[string]healthstate.Verdict{
 		"arr:sonarr":       {State: healthstate.Failing, Reason: "destination_refused"},

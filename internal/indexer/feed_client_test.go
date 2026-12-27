@@ -20,7 +20,7 @@ func TestFeedNamesTheCallerOverTheTrustedProxies(t *testing.T) {
 	var buf bytes.Buffer
 	sink := &sinkRecorder{}
 	ix := New(&Config{
-		Keys: envKey("k"), Feed: servedEmpty(), Requests: sink,
+		Keys: envKey("k"), Feed: servedEmpty(), Requests: sink, Live: live(nyaaOnly),
 		TrustedProxies: []netip.Prefix{netip.MustParsePrefix(proxy + "/32")},
 	}, slog.New(slog.NewJSONHandler(&buf, nil)), nil)
 	for peer, want := range map[string]string{proxy: client, other: other} {

@@ -55,6 +55,13 @@ type upstreamFakes struct {
 	sonarrRetryAfter int
 	// prowlarrStatus, non-zero, answers every Prowlarr request.
 	prowlarrStatus int
+	// prowlarrPathStatus, non-zero for a request path, answers the requests
+	// to that path.
+	prowlarrPathStatus map[string]int
+	// prowlarrBody, when set, is the whole 200 answer of every search.
+	prowlarrBody string
+	// prowlarrSeen are the requests Prowlarr answered, in order.
+	prowlarrSeen []prowlarrRequest
 	// prowlarrItems are the <item> elements Prowlarr's searches answer, with
 	// @ORIGIN@ for the fake's own origin and @KEY@ for the API key the request
 	// sent, as Prowlarr writes both into its download links.
@@ -1161,6 +1168,21 @@ func movieWire(m *fakeMovie) arrMovie {
 	return wm
 }
 
+// prowlarrRequest is one request the Prowlarr fake answered: its path, its
+// Torznab function and the X-Api-Key it carried.
+type prowlarrRequest struct {
+	path, t, key string
+}
+
+// prowlarrRequests are the requests Prowlarr answered since the last call.
+func (u *upstreamFakes) prowlarrRequests() []prowlarrRequest {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	seen := u.prowlarrSeen
+	u.prowlarrSeen = nil
+	return seen
+}
+
 // setProwlarrItems makes Prowlarr's searches answer items (prowlarrItems).
 func (u *upstreamFakes) setProwlarrItems(items string) {
 	u.mu.Lock()
@@ -1169,11 +1191,13 @@ func (u *upstreamFakes) setProwlarrItems(items string) {
 }
 
 // serveProwlarr answers t=caps with a capabilities document and every other
-// Torznab request with a feed of prowlarrItems, or each with prowlarrStatus
-// when it is set.
+// Torznab request with prowlarrBody, else a feed of prowlarrItems, or each
+// with its path's prowlarrPathStatus, else prowlarrStatus, when it is set,
+// recording each request.
 func (u *upstreamFakes) serveProwlarr(w http.ResponseWriter, r *http.Request) {
 	u.mu.Lock()
-	status, items := u.prowlarrStatus, u.prowlarrItems
+	status, items, body := cmp.Or(u.prowlarrPathStatus[r.URL.Path], u.prowlarrStatus), u.prowlarrItems, u.prowlarrBody
+	u.prowlarrSeen = append(u.prowlarrSeen, prowlarrRequest{path: r.URL.Path, t: r.URL.Query().Get("t"), key: r.Header.Get("X-Api-Key")})
 	u.mu.Unlock()
 	if status != 0 {
 		http.Error(w, "prowlarr fake refusal", status)
@@ -1183,6 +1207,11 @@ func (u *upstreamFakes) serveProwlarr(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/xml")
 		_, _ = w.Write([]byte(`<?xml version="1.0" encoding="UTF-8"?><caps><server title="Prowlarr"/>` +
 			`<searching><search available="yes" supportedParams="q"/></searching></caps>`))
+		return
+	}
+	if body != "" {
+		w.Header().Set("Content-Type", "application/xml")
+		_, _ = w.Write([]byte(body))
 		return
 	}
 	items = strings.NewReplacer("@ORIGIN@", "http://"+r.Host, "@KEY@", r.Header.Get("X-Api-Key")).Replace(items)

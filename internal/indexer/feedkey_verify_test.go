@@ -88,7 +88,7 @@ func TestFeedKeysOnTheStore(t *testing.T) {
 	served := func(t *testing.T, keys KeyVerifier) (*Indexer, *sinkRecorder) {
 		t.Helper()
 		sink := &sinkRecorder{}
-		return New(&Config{Keys: keys, Requests: sink, Feed: servedEmpty(), NyaaTorznabURL: "http://prowlarr/1/api"}, nil, nil), sink
+		return New(&Config{Keys: keys, Requests: sink, Feed: servedEmpty(), Live: live(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"})}, nil, nil), sink
 	}
 	get := func(ix *Indexer, target string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
@@ -187,7 +187,7 @@ func TestFeedKeysOnTheStore(t *testing.T) {
 		ks := openKeyStore(t)
 		ks.create(t, "Sonarr", "stored-feed-key")
 		log, rec := capture.New()
-		h := New(&Config{Keys: ks.fk.Verifier(ks.st, ""), Feed: servedEmpty(), NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil).Handler()
+		h := New(&Config{Keys: ks.fk.Verifier(ks.st, ""), Feed: servedEmpty(), Live: live(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"})}, log, nil).Handler()
 		for _, target := range []string{
 			"/nyaa?t=caps&apikey=stored-feed-key",
 			"/nyaa?t=search&cat=5070&apikey=stored-feed-key",

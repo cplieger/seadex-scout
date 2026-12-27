@@ -44,7 +44,7 @@ func TestSnapshotSwapOrderConcurrentWithStartReads(t *testing.T) {
 		fs.publish(t, w, entries, FeedInfo{}, nil)
 	}
 	load := func(t *testing.T) *Snapshot {
-		s, err := fs.tables.LoadSnapshot(t.Context(), fs.st, "", nil)
+		s, err := fs.tables.LoadSnapshot(t.Context(), fs.st, nil)
 		if err != nil {
 			t.Error(err)
 		}

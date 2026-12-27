@@ -31,8 +31,13 @@ func publishFeed(t *testing.T, st *store.Store, ss storeSchema, entries []seadex
 		t.Fatal("the daemon's schema declares no feed tables")
 	}
 	w := indexer.NewFeedWriter(&indexer.FeedWriterConfig{
-		Store: st, Tables: ss.feed, Feed: &indexer.Feed{},
-		NyaaTorznabURL: "http://prowlarr/1/api",
+		Store:  st,
+		Tables: ss.feed,
+		Feed:   &indexer.Feed{},
+		Live: func() *indexer.UpstreamConfig {
+			c := indexer.UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"}
+			return &c
+		},
 	}, nil, nil)
 	p, err := w.Catalogue(t.Context(), entries, info)
 	if err != nil {
@@ -289,8 +294,13 @@ func TestStateSavePrunesTheFeedLedgerByTheFullCheck(t *testing.T) {
 				t.Fatal(err)
 			}
 			w := indexer.NewFeedWriter(&indexer.FeedWriterConfig{
-				Store: db.db, Tables: db.feed, Feed: &indexer.Feed{},
-				NyaaTorznabURL: "http://prowlarr/1/api",
+				Store:  db.db,
+				Tables: db.feed,
+				Feed:   &indexer.Feed{},
+				Live: func() *indexer.UpstreamConfig {
+					c := indexer.UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"}
+					return &c
+				},
 			}, nil, nil)
 			stored := []seadex.Entry{gone, listed}
 			save := func(entries []seadex.Entry, window, fetched bool) {

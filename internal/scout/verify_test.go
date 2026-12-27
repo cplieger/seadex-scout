@@ -280,14 +280,20 @@ func newVerifyFixtureWith(t *testing.T, o verifyOptions) *verifyFixture {
 	if o.feed {
 		f.served = &indexer.Feed{}
 		cfg := &indexer.FeedWriterConfig{
-			Store: st.db, Tables: feedTables, Feed: f.served,
-			Now:            func() time.Time { return time.Now().Add(f.feedAge) },
-			NyaaTorznabURL: "http://prowlarr/1/api",
+			Store:  st.db,
+			Tables: feedTables,
+			Feed:   f.served,
+			Now:    func() time.Time { return time.Now().Add(f.feedAge) },
+			Live: func() *indexer.UpstreamConfig {
+				c := indexer.UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"}
+				return &c
+			},
 		}
 		if o.excludeBroken {
 			saveFilters(t, st, &settings.Filters{ExcludeTags: map[string][]string{"broken": {"feed"}}})
 		}
 		deps.Feed = indexer.NewFeedWriter(cfg, logger, nil)
+		deps.Indexer = feedOn
 		sd.entries = append(sd.entries, seadex.Entry{AniListID: otherShow.AniListID})
 	}
 	f.scout = New(deps)

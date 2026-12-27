@@ -563,6 +563,7 @@ func TestWalkFailureLogsAndReportErrorAreLogSafe(t *testing.T) {
 				Mapping: fakeMapping{},
 				SeaDex:  &fakeSeaDex{entries: seadexFrierenEntry()},
 				Feed:    &fakeFeed{},
+				Indexer: feedOn,
 			})
 			if healthy := timerPass(t.Context(), sFeed); !healthy {
 				t.Fatal("feed-configured Cycle returned healthy=false, want true: a failed arr walk is degraded, not the app's fault")
@@ -703,6 +704,7 @@ func TestWalkFailureLogsCarryArrIdentity(t *testing.T) {
 			Mapping: fakeMapping{},
 			SeaDex:  &fakeSeaDex{entries: seadexFrierenEntry()},
 			Feed:    &fakeFeed{},
+			Indexer: feedOn,
 		})
 		if healthy := timerPass(t.Context(), s); !healthy {
 			t.Fatal("feed-configured Cycle returned healthy=false, want true: a failed arr walk is degraded, not the app's fault")

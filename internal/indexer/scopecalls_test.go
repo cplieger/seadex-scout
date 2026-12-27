@@ -39,7 +39,7 @@ func statusUpstreamAt(t *testing.T, calls *ScopeCalls, now func() time.Time, sta
 	}))
 	t.Cleanup(srv.Close)
 	log, _ := capture.New()
-	ups := wireUpstreams(srv.Client(), log, now, &UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: scopeCallsKey, Calls: calls}, callgate.Background)
+	ups := newWiring(srv.Client(), log, now, &Upstreams{Calls: calls}, callgate.Background).upstreams(&UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: scopeCallsKey})
 	if len(ups) != 1 {
 		t.Fatalf("wired %d upstreams, want 1", len(ups))
 	}
@@ -102,18 +102,18 @@ func TestScopeCallsStampOnTheConsumersClock(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		at   time.Time
-		wire func(cfg UpstreamConfig) *upstream
+		wire func(cfg UpstreamConfig, calls *ScopeCalls) *upstream
 	}{
-		{"the server", served, func(cfg UpstreamConfig) *upstream {
-			return New(&Config{Now: func() time.Time { return served }, UpstreamConfig: cfg}, nil, srv.Client()).upstreams[0]
+		{"the server", served, func(cfg UpstreamConfig, calls *ScopeCalls) *upstream {
+			return New(&Config{Now: func() time.Time { return served }, Live: live(cfg), Calls: calls}, nil, srv.Client()).liveUpstreams()[0]
 		}},
-		{"the feed writer", harvested, func(cfg UpstreamConfig) *upstream {
-			return NewFeedWriter(&FeedWriterConfig{Now: func() time.Time { return harvested }, UpstreamConfig: cfg}, nil, srv.Client()).harvest.upstreams[0]
+		{"the feed writer", harvested, func(cfg UpstreamConfig, calls *ScopeCalls) *upstream {
+			return NewFeedWriter(&FeedWriterConfig{Now: func() time.Time { return harvested }, Live: live(cfg), Calls: calls}, nil, srv.Client()).liveUpstreams()[0]
 		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			calls := NewScopeCalls()
-			u := c.wire(UpstreamConfig{NyaaTorznabURL: srv.URL, Calls: calls})
+			u := c.wire(UpstreamConfig{NyaaTorznabURL: srv.URL}, calls)
 			if _, _, err := u.search(t.Context(), url.Values{"t": {"search"}}); err != nil {
 				t.Fatalf("search: %v", err)
 			}
@@ -174,13 +174,13 @@ func TestScopeCallsNilRecordsNothing(t *testing.T) {
 
 func TestScopeCallsReachBothPaths(t *testing.T) {
 	calls := NewScopeCalls()
-	cfg := UpstreamConfig{NyaaTorznabURL: "http://prowlarr:9696/1/api", ProwlarrAPIKey: "k", Calls: calls}
-	ix := New(&Config{UpstreamConfig: cfg}, nil, http.DefaultClient)
-	w := NewFeedWriter(&FeedWriterConfig{UpstreamConfig: cfg}, nil, http.DefaultClient)
-	if len(ix.upstreams) != 1 || ix.upstreams[0].calls != calls {
+	cfg := UpstreamConfig{NyaaTorznabURL: "http://prowlarr:9696/1/api", ProwlarrAPIKey: "k"}
+	ix := New(&Config{Live: live(cfg), Calls: calls}, nil, http.DefaultClient)
+	w := NewFeedWriter(&FeedWriterConfig{Live: live(cfg), Calls: calls}, nil, http.DefaultClient)
+	if len(ix.liveUpstreams()) != 1 || ix.liveUpstreams()[0].calls != calls {
 		t.Error("the request path's upstream does not report to the recorder")
 	}
-	if len(w.harvest.upstreams) != 1 || w.harvest.upstreams[0].calls != calls || w.harvest.calls != calls {
+	if len(w.liveUpstreams()) != 1 || w.liveUpstreams()[0].calls != calls || w.harvest.calls != calls {
 		t.Error("the harvest's upstream does not report to the recorder")
 	}
 }
@@ -206,16 +206,16 @@ func TestScopeCallsHarvestLatch(t *testing.T) {
 	}
 	calls := NewScopeCalls()
 	log, _ := capture.New()
-	w := NewFeedWriter(&FeedWriterConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k", Calls: calls}, log, srv.Client())
+	w := NewFeedWriter(&FeedWriterConfig{Calls: calls, Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"})}, log, srv.Client())
 
-	w.harvest.harvestTitles(t.Context(), feeds, map[string]string{}, info, "")
+	w.harvest.harvestTitles(t.Context(), w.liveUpstreams(), feeds, map[string]string{}, info, "")
 	got := calls.Snapshot()[upstreamNyaa]
 	if got.HarvestLatch != LatchMalformed || got.LastClass != ClassMalformed {
 		t.Fatalf("after a malformed run: facts = %+v, want latch %q and class %q", got, LatchMalformed, ClassMalformed)
 	}
 
 	malformed = false
-	w.harvest.harvestTitles(t.Context(), feeds, map[string]string{}, info, "")
+	w.harvest.harvestTitles(t.Context(), w.liveUpstreams(), feeds, map[string]string{}, info, "")
 	if got := calls.Snapshot()[upstreamNyaa]; got.HarvestLatch != "" {
 		t.Errorf("after a clean run: latch = %q, want none", got.HarvestLatch)
 	}

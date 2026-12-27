@@ -260,13 +260,14 @@ func (ix *Indexer) query(ctx context.Context, q url.Values, scope string) ([]ite
 	if _, _, special := specialsRequest(q); !servesQuery(q) && !special {
 		return nil, queryStats{}, nil
 	}
+	cfg := ix.configOf(ctx)
 	// A disabled tracker has NO feed to read and NO upstream to search, whatever the
 	// snapshot's state, so neither off-switch response may be gated by snapshot
 	// state: answering the snapshot-unavailable fault would fail a deliberately-off
 	// tracker on an unrelated local fault - the Prowlarr save-test for the RSS leg,
 	// and for the other every search the arr still sends, where an <error> counts
 	// toward disabling this indexer, RSS included.
-	enabled := ix.enablement.enabled(scope)
+	enabled := cfg.Enabled(scope)
 	if isFeedRequest(q) && !enabled {
 		return nil, queryStats{answered: true, feed: true}, nil
 	}
@@ -284,10 +285,10 @@ func (ix *Indexer) query(ctx context.Context, q url.Values, scope string) ([]ite
 	)
 	class := requesterOf(q)
 	if isFeedRequest(q) {
-		items = ix.feedFor(scope, class)
+		items = ix.feedFor(scope, class, cfg)
 		stats = queryStats{answered: true, feed: true, curated: len(items)}
 	} else {
-		items, stats, fault = ix.search(ctx, q, scope, class, enabled)
+		items, stats, fault = ix.search(ctx, q, scope, class, cfg)
 	}
 
 	if stats.feed {
@@ -318,7 +319,7 @@ func (ix *Indexer) query(ctx context.Context, q url.Values, scope string) ([]ite
 	return items, stats, fault
 }
 
-func (ix *Indexer) search(ctx context.Context, q url.Values, scope string, class requester, enabled bool) ([]item, queryStats, *torznabFault) {
+func (ix *Indexer) search(ctx context.Context, q url.Values, scope string, class requester, cfg *UpstreamConfig) ([]item, queryStats, *torznabFault) {
 	var (
 		raw     []item
 		fetched int
@@ -326,13 +327,13 @@ func (ix *Indexer) search(ctx context.Context, q url.Values, scope string, class
 	)
 	// A special search servesQuery skips is answered from the curation alone.
 	if servesQuery(q) {
-		raw, fetched, failed = ix.fetchRaw(ctx, upstreamParams(q), scope)
+		raw, fetched, failed = ix.fetchRaw(ctx, upstreamParams(q), scope, cfg)
 	}
 	set := ix.curation()
 	items, conflicts := markAndDedupe(raw, &set, scope, class)
 	curated, added := len(items), 0
-	if enabled && class != requesterMovies && firstPage(q) {
-		items, added = set.answerSpecial(q, scope, ix.enablement.ABPasskey, items)
+	if cfg.Enabled(scope) && class != requesterMovies && firstPage(q) {
+		items, added = set.answerSpecial(q, scope, cfg.ABPasskey, items)
 	}
 	stats := queryStats{
 		answered:        true,
@@ -464,16 +465,19 @@ func applyPaging(log *slog.Logger, items []item, q url.Values) []item {
 	return items
 }
 
-// feedFor returns the synthesized RSS feed for a tracker scope: the serving
-// Snapshot's items served now (servedAt), since an aged item stays stored
-// until the next publish prunes it. An off scope (no Prowlarr Torznab URL)
-// serves nothing, the same shape as a tracker with no data, since the /ab
-// feed embeds the operator's passkey. Callers only read the returned slice.
-func (ix *Indexer) feedFor(scope string, class requester) []item {
-	// The enablement gate is the SERVER's, not the snapshot's: whether a tracker's
-	// feed may be served at all is config policy, while the snapshot only answers
-	// what was published.
-	if !ix.enablement.enabled(scope) {
+// feedFor returns the synthesized RSS feed for a tracker scope under cfg: the
+// serving Snapshot's items served now (servedAt), since an aged item stays
+// stored until the next publish prunes it. An off scope (no Prowlarr Torznab
+// URL) serves nothing, the same shape as a tracker with no data. An
+// AnimeBytes item's download link holds the passkey, so it is built here from
+// cfg's: the snapshot holds no credential and a passkey save applies at the
+// next read; with no usable passkey the AnimeBytes feed serves nothing.
+// Callers only read the returned slice.
+func (ix *Indexer) feedFor(scope string, class requester, cfg *UpstreamConfig) []item {
+	// The enablement gate is the request's configuration, not the snapshot's:
+	// whether a tracker's feed may be served at all is config policy, while the
+	// snapshot only answers what was published.
+	if !cfg.Enabled(scope) {
 		return nil
 	}
 	feed := ix.journal(scope)
@@ -486,12 +490,20 @@ func (ix *Indexer) feedFor(scope string, class requester) []item {
 		if !feed[i].servedAt(now) {
 			continue
 		}
+		it := feed[i].item
+		if scope == upstreamAB {
+			dl, ok := downloadURLForScope(scope, it.GUID, cfg.ABPasskey)
+			if !ok {
+				continue
+			}
+			it.DownloadURL = dl
+		}
 		original, twin := class.twinsFor(feed[i].SonarrTitle != "", feed[i].NonFilm)
 		if original {
-			items = append(items, feed[i].item)
+			items = append(items, it)
 		}
 		if twin {
-			items = append(items, sonarrTwin(&feed[i].item))
+			items = append(items, sonarrTwin(&it))
 		}
 	}
 	return items
@@ -504,15 +516,13 @@ func (ix *Indexer) feedFor(scope string, class requester) []item {
 // a torznabFault so serve renders a Torznab <error> instead of a fake-empty 200
 // feed. Returns nil,0,false when no upstream is configured for the scope (a
 // standing misconfiguration) or when the caller cancelled the request.
-func (ix *Indexer) fetchRaw(ctx context.Context, params url.Values, scope string) (items []item, fetched int, failed bool) {
-	// upstreams is wired once in New, before any request can arrive, and never
-	// mutated, so it needs no synchronization.
-	u := upstreamForScope(ix.upstreams, scope)
+func (ix *Indexer) fetchRaw(ctx context.Context, params url.Values, scope string, cfg *UpstreamConfig) (items []item, fetched int, failed bool) {
+	u := ix.wire.upstream(cfg, scope)
 	if u == nil {
 		// A search reached a scope whose Prowlarr upstream is not configured: the
-		// empty result is a permanent misconfiguration, not a no-match, so say so -
-		// once. The state cannot change while the process runs, so repeats drop to
-		// Debug (see noUpstreamWarned).
+		// empty result is a standing misconfiguration, not a no-match, so say so -
+		// once per process; the arr keeps sending, so repeats drop to Debug (see
+		// noUpstreamWarned).
 		log := ix.log.Debug
 		if w, ok := ix.noUpstreamWarned[scope]; ok && w.CompareAndSwap(false, true) {
 			log = ix.log.Warn
@@ -531,7 +541,7 @@ func (ix *Indexer) fetchRaw(ctx context.Context, params url.Values, scope string
 				"upstream", u.name, "scope", scope)
 			return nil, 0, false
 		}
-		ix.log.Warn("upstream query failed", "upstream", u.name, "error", err)
+		ix.log.Warn("upstream query failed", "upstream", u.name, "error", u.text(err.Error()))
 		return nil, 0, true
 	}
 	return items, fetched, false
@@ -606,8 +616,8 @@ func firstPage(q url.Values) bool {
 }
 
 // upstreamForScope returns the upstream a scope targets, or nil when no configured
-// upstream matches. Scope is always a specific tracker here and New wires at most
-// one upstream per name, so a single match is the only case.
+// upstream matches. Scope is always a specific tracker here and wiring.upstreams
+// builds at most one upstream per scope, so a single match is the only case.
 func upstreamForScope(all []*upstream, scope string) *upstream {
 	for _, u := range all {
 		if u.name == scope {

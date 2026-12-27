@@ -39,8 +39,8 @@ func readFeedKey() feedKeyEnv {
 // heldSecrets is the composition root's one in-memory copy of the stored
 // secrets as Settings holds them: opened at start and swapped by each
 // committed save that wrote one; the reads answer from it. Which key goes
-// to which destination now is not its: the fetch configuration holds the
-// arr keys with their URLs, and the start binds the Indexer's (boundKey).
+// to which destination now is not its: the fetch configuration holds each
+// key with its URLs (the arr keys, and the Indexer configuration's).
 // Its Redactor holds every value this process has held, a replaced one
 // included, since a call made with it may still be answering.
 type heldSecrets struct {
@@ -87,15 +87,17 @@ func (h *heldSecrets) holds(s string) bool {
 	return red.Holds(s)
 }
 
-// text is s through the Redactor held now: the arr text rule
-// (arrTextRule) every table stores arr-written text through. A commit that
+// text is s through the Redactor held now, extra replaced too: the arr text
+// rule (arrTextRule) every table stores arr-written text through, and the
+// rule the indexer logs and stores Prowlarr text through, with an upstream's
+// own wire credentials as extra (indexer.Upstreams.Redact). A commit that
 // replaces a secret swaps the Redactor before the fetch configuration sends
 // the new value, so a reply that quotes it is stored redacted.
-func (h *heldSecrets) text(s string) string {
+func (h *heldSecrets) text(s string, extra ...string) string {
 	h.mu.Lock()
 	red := h.red
 	h.mu.Unlock()
-	return red.Text(s)
+	return red.Text(s, extra...)
 }
 
 // arrTextRule is the one rule arr-written text is stored through. The

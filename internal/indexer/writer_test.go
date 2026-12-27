@@ -136,7 +136,7 @@ func TestRebuildWarnsWhenABPasskeyMissing(t *testing.T) {
 			},
 		},
 	}}
-	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{NyaaTorznabURL: "http://prowlarr/1/api", ABTorznabURL: "http://prowlarr/2/api"}), log, nil)
+	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{Live: live(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api", ABTorznabURL: "http://prowlarr/2/api"})}), log, nil)
 	if err := w.rebuild(t.Context(), entries, FeedInfo{}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
@@ -199,7 +199,7 @@ func TestRebuildUnconfiguredABPersistsNoABFeed(t *testing.T) {
 			},
 		},
 	}}
-	if err := NewFeedWriter(onStore(t, path, &FeedWriterConfig{NyaaTorznabURL: "http://prowlarr/1/api", ABPasskey: "SECRETPASSKEY"}), log, nil).rebuild(t.Context(), entries, FeedInfo{}); err != nil {
+	if err := NewFeedWriter(onStore(t, path, &FeedWriterConfig{Live: live(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api", ABPasskey: "SECRETPASSKEY"})}), log, nil).rebuild(t.Context(), entries, FeedInfo{}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	if storedBytesContain(t, path, "SECRETPASSKEY") {
@@ -249,7 +249,7 @@ func TestRebuildPersistsABItemsGUIDOnly(t *testing.T) {
 			},
 		},
 	}}
-	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{NyaaTorznabURL: "http://prowlarr/1/api", ABPasskey: passkey, ABTorznabURL: "http://prowlarr/2/api"}), nil, nil)
+	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{Live: live(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api", ABPasskey: passkey, ABTorznabURL: "http://prowlarr/2/api"})}), nil, nil)
 	if err := w.rebuild(t.Context(), entries, FeedInfo{}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
@@ -265,8 +265,8 @@ func TestRebuildPersistsABItemsGUIDOnly(t *testing.T) {
 		t.Errorf("stored AB GUID = %q, want %q (the server derives the link from it)", got, want)
 	}
 
-	ix := startedIndexer(t, path, &Config{Keys: envKey("k"), ABTorznabURL: "http://prowlarr/2/api", ABPasskey: passkey}, nil)
-	served := ix.feedFor(upstreamAB, requesterAny)
+	ix := startedIndexer(t, path, &Config{Keys: envKey("k"), Live: live(UpstreamConfig{ABTorznabURL: "http://prowlarr/2/api", ABPasskey: passkey})}, nil)
+	served := ix.feedFor(upstreamAB, requesterAny, ix.liveConfig())
 	if len(served) != 1 {
 		t.Fatalf("served ab feed = %d items, want 1", len(served))
 	}
@@ -293,7 +293,7 @@ func TestRebuildDropsOversizedItem(t *testing.T) {
 			ReleaseGroup: strings.Repeat("a", maxPersistedFieldBytes+1),
 		}},
 	}}
-	if err := NewFeedWriter(onStore(t, path, &FeedWriterConfig{NyaaTorznabURL: "http://prowlarr/1/api"}), nil, nil).rebuild(t.Context(), entries, FeedInfo{}); err != nil {
+	if err := NewFeedWriter(onStore(t, path, &FeedWriterConfig{Live: live(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"})}), nil, nil).rebuild(t.Context(), entries, FeedInfo{}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -703,7 +703,7 @@ func TestRebuildNeverLogsABPasskey(t *testing.T) {
 		}},
 	}}
 	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{
-		ABTorznabURL: "http://prowlarr/2/api", ABPasskey: passkey,
+		Live: live(UpstreamConfig{ABTorznabURL: "http://prowlarr/2/api", ABPasskey: passkey}),
 	}), log, nil)
 	if err := w.rebuild(t.Context(), entries, FeedInfo{}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
@@ -929,16 +929,16 @@ func TestCollectWarnedIdentitiesClosesReverseOrderedChain(t *testing.T) {
 func TestPassPublishesToTheInProcessServer(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "feed")
 	seedEmptyFeed(t, path)
-	ix := New(&Config{Feed: storeAt(t, path).feed, NyaaTorznabURL: "http://prowlarr/1/api", ProwlarrAPIKey: "k"}, nil, nil)
+	ix := New(&Config{Feed: storeAt(t, path).feed, Live: live(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api", ProwlarrAPIKey: "k"})}, nil, nil)
 	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{
-		NyaaTorznabURL: "http://prowlarr/1/api",
+		Live: live(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"}),
 	}), nil, nil)
 
 	if err := w.rebuild(t.Context(), nyaaTestEntries(1), FeedInfo{}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	// No tick, no refresh: the server serves what the cycle handed it.
-	items := ix.feedFor(upstreamNyaa, requesterAny)
+	items := ix.feedFor(upstreamNyaa, requesterAny, ix.liveConfig())
 	if len(items) != 1 {
 		t.Fatalf("served feed after the pass = %d items, want 1 published in-process", len(items))
 	}

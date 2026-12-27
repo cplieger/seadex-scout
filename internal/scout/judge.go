@@ -45,7 +45,7 @@ func (s *Scout) judgeFetched(ctx context.Context, r *bolttable.ReadTx, pol *Poli
 	outcomes := pol.comparer(s.log).Compare(clean)
 	j := s.judgeUnder(pol, &JudgeInputs{
 		Result: f.result, Library: f.judged, Index: f.idx, Listed: f.listed, Outcomes: outcomes,
-		Now: s.now(), StaleAt: f.staleAt, FeedConfigured: s.feed != nil,
+		Now: s.now(), StaleAt: f.staleAt, FeedConfigured: s.feedConfigured(),
 	})
 	return judged{j: j, feed: feed, result: f.result, idx: f.idx, policy: *pol, findings: compare.Findings(outcomes)}, nil
 }
@@ -108,7 +108,7 @@ func (s *Scout) judgeStored(ctx context.Context, r *bolttable.ReadTx, pol *Polic
 	outcomes := pol.comparer(s.log).Compare(clean)
 	j := s.judgeUnder(pol, &JudgeInputs{
 		Result: &result, Library: in.library, Index: idx, Listed: listedIDs(in.catalogue), Outcomes: outcomes,
-		Now: s.now(), StaleAt: in.staleAt, FeedConfigured: s.feed != nil,
+		Now: s.now(), StaleAt: in.staleAt, FeedConfigured: s.feedConfigured(),
 	})
 	j.Prune = true
 	return judged{j: j, feed: feed, result: &result, idx: idx, policy: *pol, findings: compare.Findings(outcomes)}, nil

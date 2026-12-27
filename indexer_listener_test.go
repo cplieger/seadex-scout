@@ -13,6 +13,7 @@ import (
 	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
+	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/telemetry"
@@ -56,12 +57,13 @@ func TestIndexerListenerExpectedCaller(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		bi := buildIndexer(&part, (&testSecrets{feedKey: "test-key"}).held(), &db, &ss, outbound{}, nil, time.Now, nil)
+		live := func() *indexer.UpstreamConfig { return &indexer.UpstreamConfig{NyaaTorznabURL: part.NyaaTorznabURL} }
+		bi := buildIndexer((&testSecrets{feedKey: "test-key"}).held(), &db, &ss, &indexer.Upstreams{Live: live}, newProwlarrClient(nil), time.Now, nil)
 		defer bi.cleanup()
 		if bi.sink == nil {
 			t.Fatal("a configured indexer was built with no request sink")
 		}
-		installStartSnapshot(ctx, "", db, bi.feed)
+		installStartSnapshot(ctx, db, bi.feed)
 		sinkCtx, stopSink := context.WithCancel(ctx)
 		sinkDone := make(chan struct{})
 		go func() {

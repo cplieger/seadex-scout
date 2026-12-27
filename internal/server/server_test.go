@@ -53,6 +53,11 @@ func treeHandler(name string) http.Handler {
 	})
 }
 
+// nyaaOn turns the Nyaa scope on for an indexer a test serves.
+var nyaaOn = indexer.Upstreams{Live: func() *indexer.UpstreamConfig {
+	return &indexer.UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"}
+}}
+
 // testServer is a server over the real table with fixture Torznab and
 // metrics handlers, logging into the returned buffer.
 func testServer(t *testing.T, cfg *Config) (*Server, *bytes.Buffer) {
@@ -137,7 +142,7 @@ func (keySetNonePresented) Verify(context.Context, string) (telemetry.Key, error
 }
 
 func TestTorznabIgnoresASessionCookie(t *testing.T) {
-	ix := indexer.New(&indexer.Config{Keys: keySetNonePresented{}}, slog.New(slog.DiscardHandler), nil)
+	ix := indexer.New(&indexer.Config{Keys: keySetNonePresented{}, Upstreams: nyaaOn}, slog.New(slog.DiscardHandler), nil)
 	s, _ := testServer(t, &Config{Torznab: ix.Handler()})
 	w := serve(s.Handler(), http.MethodGet, "192.0.2.10:9118", "/nyaa/api?t=caps",
 		http.Header{"Cookie": {"__Host-ssc_session=a-valid-looking-session"}})
@@ -146,19 +151,6 @@ func TestTorznabIgnoresASessionCookie(t *testing.T) {
 	}
 	if w.Header().Get("Set-Cookie") != "" {
 		t.Errorf("a Torznab answer set a cookie: %q", w.Header().Get("Set-Cookie"))
-	}
-}
-
-func TestTorznabNotSetUp(t *testing.T) {
-	var buf bytes.Buffer
-	s, err := New(&Config{Log: slog.New(slog.NewTextHandler(&buf, nil)), Deps: Deps{Metrics: treeHandler("metrics")}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	w := serve(s.Handler(), http.MethodGet, "192.0.2.10:9118", "/nyaa/api?t=caps&apikey=k", nil)
-	if body := w.Body.String(); w.Code != http.StatusOK || body != torznabError(910, "API Disabled: "+torznabNotSetUp) ||
-		!strings.Contains(body, "Prowlarr Torznab URL") || !strings.Contains(body, "then restart seadex-scout") {
-		t.Errorf("Torznab with no feed set up = %d %q, want 200 API Disabled naming the Prowlarr Torznab URL and the restart", w.Code, body)
 	}
 }
 
@@ -233,16 +225,13 @@ func (keyK) Verify(_ context.Context, presented string) (telemetry.Key, error) {
 // API policy alone.
 func TestTorznabTreeHeaders(t *testing.T) {
 	plain, _ := testServer(t, &Config{})
-	unset, err := New(&Config{Log: slog.New(slog.DiscardHandler), Deps: Deps{Metrics: treeHandler("metrics")}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	badKeys, _ := testServer(t, &Config{Torznab: indexer.New(&indexer.Config{Keys: keySetNonePresented{}}, slog.New(slog.DiscardHandler), nil).Handler()})
-	busted, _ := testServer(t, &Config{Torznab: indexer.New(&indexer.Config{Keys: bustedKeys{}}, slog.New(slog.DiscardHandler), nil).Handler()})
-	feed, _ := testServer(t, &Config{Torznab: indexer.New(&indexer.Config{Keys: keyK{}}, slog.New(slog.DiscardHandler), nil).Handler()})
+	unset, _ := testServer(t, &Config{Torznab: indexer.New(&indexer.Config{Keys: keyK{}}, slog.New(slog.DiscardHandler), nil).Handler()})
+	badKeys, _ := testServer(t, &Config{Torznab: indexer.New(&indexer.Config{Keys: keySetNonePresented{}, Upstreams: nyaaOn}, slog.New(slog.DiscardHandler), nil).Handler()})
+	busted, _ := testServer(t, &Config{Torznab: indexer.New(&indexer.Config{Keys: bustedKeys{}, Upstreams: nyaaOn}, slog.New(slog.DiscardHandler), nil).Handler()})
+	feed, _ := testServer(t, &Config{Torznab: indexer.New(&indexer.Config{Keys: keyK{}, Upstreams: nyaaOn}, slog.New(slog.DiscardHandler), nil).Handler()})
 	// The feed reads its clock first on every request, so a clock that
 	// panics is a panic before any answer.
-	panics, _ := testServer(t, &Config{Torznab: indexer.New(&indexer.Config{Keys: keyK{}, Now: func() time.Time { panic("the clock failed") }},
+	panics, _ := testServer(t, &Config{Torznab: indexer.New(&indexer.Config{Keys: keyK{}, Upstreams: nyaaOn, Now: func() time.Time { panic("the clock failed") }},
 		slog.New(slog.DiscardHandler), nil).Handler()})
 	limited := func() *httptest.ResponseRecorder {
 		var w *httptest.ResponseRecorder
@@ -293,7 +282,7 @@ func TestTorznabTreeHeaders(t *testing.T) {
 // redirect, whose Location would repeat the query and so the key; a
 // canonical path still reaches the feed.
 func TestTorznabRefusesANonCanonicalPath(t *testing.T) {
-	s, _ := testServer(t, &Config{Torznab: indexer.New(&indexer.Config{Keys: keyK{}}, slog.New(slog.DiscardHandler), nil).Handler()})
+	s, _ := testServer(t, &Config{Torznab: indexer.New(&indexer.Config{Keys: keyK{}, Upstreams: nyaaOn}, slog.New(slog.DiscardHandler), nil).Handler()})
 	for _, path := range []string{"//nyaa?t=caps&apikey=k", "/nyaa//api?t=caps&apikey=k", "/nyaa/./api?t=caps&apikey=k", "/ab/../nyaa?t=caps&apikey=k"} {
 		w := serve(s.Handler(), http.MethodGet, "192.0.2.10:9118", path, nil)
 		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `code="900"`) || w.Header().Get("Location") != "" {

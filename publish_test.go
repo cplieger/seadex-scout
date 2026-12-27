@@ -441,8 +441,9 @@ func TestCopyReadsTakeTheFeedOffering(t *testing.T) {
 		p := newPassHarness(t, up, harnessOptions{})
 		routedFixture(t, up, p.clock.now())
 		p.runFull(t, "the first full check with no feed")
-		// The feed is configured now, but the one pass after it judges against
-		// the stored catalogue with SeaDex down, so no feed pass ran.
+		// The first check ran with every scope off, which offers nothing. The
+		// feed is configured now, but the one pass after it judges against the
+		// stored catalogue with SeaDex down, so no feed pass ran with a scope on.
 		p.reopen(t, o)
 		up.failLists(http.StatusServiceUnavailable, 0, 0)
 		p.runFull(t, "the full check with SeaDex down")

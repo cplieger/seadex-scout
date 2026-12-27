@@ -57,17 +57,18 @@ func twinIndexer(t *testing.T, entries []seadex.Entry, info EntryInfoFunc, upstr
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "feed")
 	seedEmptyFeed(t, path)
-	if err := newTestWriter(t, path, cfg.ABPasskey, cfg.ABTorznabURL != "").rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	u := liveOf(&cfg.Upstreams)
+	if err := newTestWriter(t, path, u.ABPasskey, u.ABTorznabURL != "").rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	srv := httptest.NewServer(upstream)
 	t.Cleanup(srv.Close)
-	cfg.Keys, cfg.Feed, cfg.ProwlarrAPIKey = envKey("k"), storeAt(t, path).feed, "pk"
-	if cfg.NyaaTorznabURL != "" {
-		cfg.NyaaTorznabURL = srv.URL
+	cfg.Keys, cfg.Feed, u.ProwlarrAPIKey = envKey("k"), storeAt(t, path).feed, "pk"
+	if u.NyaaTorznabURL != "" {
+		u.NyaaTorznabURL = srv.URL
 	}
-	if cfg.ABTorznabURL != "" {
-		cfg.ABTorznabURL = srv.URL
+	if u.ABTorznabURL != "" {
+		u.ABTorznabURL = srv.URL
 	}
 	return warmedIndexer(&cfg, nil, srv.Client())
 }
@@ -96,7 +97,7 @@ func serveTitles(t *testing.T, ix *Indexer, target string) ([]string, string) {
 // twin, and a request naming neither arr (Prowlarr's save test) gets both.
 // Every real item keeps the marker and the scene tag.
 func TestServeSplitsTheTwinByRequester(t *testing.T) {
-	ix := twinFixtureIndexer(t, twinFixtureEntries(), sampleFeed, Config{NyaaTorznabURL: "set"})
+	ix := twinFixtureIndexer(t, twinFixtureEntries(), sampleFeed, Config{Live: live(UpstreamConfig{NyaaTorznabURL: "set"})})
 	const filmTitle, ovaTitle = "Lelouch of the Resurrection (2019) 1080p [PMR]", "Code Geass OVA 1080p [PMR]"
 	const proxiedTitle = "[Group] Some Anime S01 [1080p]"
 	tests := map[string]struct {
@@ -132,11 +133,11 @@ func TestServeSplitsTheTwinByRequester(t *testing.T) {
 // while Sonarr polling a journal of one twinned film gets the twin.
 func TestServePlaceholderFollowsTheRequesterSplit(t *testing.T) {
 	entries := twinFixtureEntries()
-	ova := twinFixtureIndexer(t, entries[1:], emptyUpstreamFeed, Config{NyaaTorznabURL: "set"})
+	ova := twinFixtureIndexer(t, entries[1:], emptyUpstreamFeed, Config{Live: live(UpstreamConfig{NyaaTorznabURL: "set"})})
 	if got, _ := serveTitles(t, ova, "/nyaa?t=search&cat=2000&apikey=k"); len(got) != 1 || got[0] != bootstrapItem().Title {
 		t.Errorf("Radarr RSS over an OVA-only journal = %q, want the placeholder", got)
 	}
-	film := twinFixtureIndexer(t, entries[:1], emptyUpstreamFeed, Config{NyaaTorznabURL: "set"})
+	film := twinFixtureIndexer(t, entries[:1], emptyUpstreamFeed, Config{Live: live(UpstreamConfig{NyaaTorznabURL: "set"})})
 	if got, _ := serveTitles(t, film, "/nyaa?t=search&cat=5070,5000&apikey=k"); !slices.Equal(got, []string{twinFilmTitle}) {
 		t.Errorf("Sonarr RSS over a twinned-film journal = %q, want the twin alone", got)
 	}
@@ -147,7 +148,7 @@ func TestServePlaceholderFollowsTheRequesterSplit(t *testing.T) {
 // that finds nothing: the twin whose run holds the episode is answered from the
 // curation, with its marker, tvdb id and a working Nyaa link, and nothing else.
 func TestServeAnswersASonarrSpecialSearchFromTheCatalogue(t *testing.T) {
-	ix := twinFixtureIndexer(t, twinFixtureEntries(), emptyUpstreamFeed, Config{NyaaTorznabURL: "set"})
+	ix := twinFixtureIndexer(t, twinFixtureEntries(), emptyUpstreamFeed, Config{Live: live(UpstreamConfig{NyaaTorznabURL: "set"})})
 	const special = "/nyaa?t=tvsearch&q=Code+Geass+Lelouch+of+the+Rebellion&season=00&ep=4&cat=5070&apikey=k"
 	got, body := serveTitles(t, ix, special)
 	if !slices.Equal(got, []string{twinFilmTitle}) {
@@ -191,7 +192,7 @@ func TestServeAnswersAnAnimeSpecialsSearchFromTheCatalogue(t *testing.T) {
 	ix := twinIndexer(t, twinFixtureEntries(), twinFixtureInfo, func(w http.ResponseWriter, _ *http.Request) {
 		upstreamHits.Add(1)
 		_, _ = io.WriteString(w, emptyUpstreamFeed)
-	}, Config{NyaaTorznabURL: "set"})
+	}, Config{Live: live(UpstreamConfig{NyaaTorznabURL: "set"})})
 	for target, want := range map[string][]string{
 		"/nyaa?t=search&q=Code+Geass+Lelouch+of+the+Rebellion+00&cat=5070&apikey=k":            {twinFilmTitle, twinOVATitle},
 		"/nyaa?t=search&q=Code+Geass+Lelouch+of+the+Rebellion+00&apikey=k":                     {twinFilmTitle, twinOVATitle},
@@ -223,7 +224,7 @@ func TestServeAnswersAnAnimeSpecialsSearchFromTheCatalogue(t *testing.T) {
 // search already returned the release, its proxied twin with live peers is the
 // one served, never a second catalogue copy.
 func TestServeCatalogueDefersToTheProxiedTwin(t *testing.T) {
-	ix := twinFixtureIndexer(t, twinFixtureEntries(), sampleFeed, Config{NyaaTorznabURL: "set"})
+	ix := twinFixtureIndexer(t, twinFixtureEntries(), sampleFeed, Config{Live: live(UpstreamConfig{NyaaTorznabURL: "set"})})
 	got, body := serveTitles(t, ix, "/nyaa?t=tvsearch&q=Code+Geass+Lelouch+of+the+Rebellion&season=00&ep=4&cat=5070&apikey=k")
 	if !slices.Equal(got, []string{twinFilmTitle}) || !strings.Contains(body, `name="seeders" value="42"`) {
 		t.Errorf("serve(special with a proxied hit) = %q, want the proxied twin once with its 42 seeders:\n%s", got, body)
@@ -247,7 +248,7 @@ func TestServeCatalogueNeedsTheABPasskey(t *testing.T) {
 		"without a passkey": {},
 	} {
 		t.Run(name, func(t *testing.T) {
-			ix := twinFixtureIndexer(t, entries, emptyUpstreamFeed, Config{ABTorznabURL: "set", ABPasskey: tc.passkey})
+			ix := twinFixtureIndexer(t, entries, emptyUpstreamFeed, Config{Live: live(UpstreamConfig{ABTorznabURL: "set", ABPasskey: tc.passkey})})
 			if got, body := serveTitles(t, ix, special); !slices.Equal(got, tc.want) {
 				t.Errorf("serve(/ab special, %s) = %q, want %q:\n%s", name, got, tc.want, body)
 			}
@@ -258,7 +259,7 @@ func TestServeCatalogueNeedsTheABPasskey(t *testing.T) {
 // TestServeCatalogueStaysOffOnADisabledTracker pins the off switch: with Nyaa's
 // Torznab URL empty, a Nyaa special search answers nothing, catalogue included.
 func TestServeCatalogueStaysOffOnADisabledTracker(t *testing.T) {
-	ix := twinFixtureIndexer(t, twinFixtureEntries(), emptyUpstreamFeed, Config{ABTorznabURL: "set", ABPasskey: "pk-test"})
+	ix := twinFixtureIndexer(t, twinFixtureEntries(), emptyUpstreamFeed, Config{Live: live(UpstreamConfig{ABTorznabURL: "set", ABPasskey: "pk-test"})})
 	special := "/nyaa?t=tvsearch&q=Code+Geass+Lelouch+of+the+Rebellion&season=00&ep=4&cat=5070&apikey=k"
 	if got, body := serveTitles(t, ix, special); len(got) != 0 {
 		t.Errorf("serve(Nyaa special, Nyaa off) = %q, want nothing:\n%s", got, body)
@@ -271,7 +272,7 @@ func TestServeCatalogueStaysOffOnADisabledTracker(t *testing.T) {
 func TestServeCatalogueAnswersThroughAnUpstreamOutage(t *testing.T) {
 	ix := twinIndexer(t, twinFixtureEntries(), twinFixtureInfo, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
-	}, Config{NyaaTorznabURL: "set"})
+	}, Config{Live: live(UpstreamConfig{NyaaTorznabURL: "set"})})
 	got, body := serveTitles(t, ix, "/nyaa?t=tvsearch&q=Code+Geass+Lelouch+of+the+Rebellion&season=00&ep=4&cat=5070&apikey=k")
 	if !slices.Equal(got, []string{twinFilmTitle}) {
 		t.Fatalf("serve(special S00E04, upstream down) = %q, want the film twin:\n%s", got, body)
@@ -329,7 +330,7 @@ func TestServeNeverOffersSonarrAFilmWithoutItsTwin(t *testing.T) {
 				w.Header().Set("Content-Type", "application/rss+xml")
 				_, _ = io.WriteString(w, strings.ReplaceAll(sampleFeed, "http://prowlarr:9696", "http://"+r.Host))
 			}
-			ix := twinIndexer(t, tc.entries[:1], tc.info, upstream, Config{NyaaTorznabURL: "set"})
+			ix := twinIndexer(t, tc.entries[:1], tc.info, upstream, Config{Live: live(UpstreamConfig{NyaaTorznabURL: "set"})})
 			for target, want := range map[string][]string{
 				"/nyaa?t=search&cat=5070,5000&apikey=k":                          {bootstrapItem().Title},
 				"/nyaa?t=tvsearch&apikey=k":                                      {bootstrapItem().Title},
@@ -347,7 +348,7 @@ func TestServeNeverOffersSonarrAFilmWithoutItsTwin(t *testing.T) {
 	}
 	ova := twinIndexer(t, twinFixtureEntries()[1:], ovaGapped, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, emptyUpstreamFeed)
-	}, Config{NyaaTorznabURL: "set"})
+	}, Config{Live: live(UpstreamConfig{NyaaTorznabURL: "set"})})
 	if got, _ := serveTitles(t, ova, "/nyaa?t=search&cat=5070,5000&apikey=k"); !slices.Equal(got, []string{ovaTitle}) {
 		t.Errorf("Sonarr RSS over an OVA without a twin = %q, want the OVA", got)
 	}
@@ -373,7 +374,7 @@ func TestServeGivesSonarrACoHeldReleaseOnlyUnderANonFilmTitle(t *testing.T) {
 			entries := []seadex.Entry{{AniListID: 21519, Torrents: held}, {AniListID: tc.ovaID, Torrents: held}}
 			ix := twinIndexer(t, entries, twinFixtureInfo, func(w http.ResponseWriter, _ *http.Request) {
 				_, _ = io.WriteString(w, emptyUpstreamFeed)
-			}, Config{NyaaTorznabURL: "set"})
+			}, Config{Live: live(UpstreamConfig{NyaaTorznabURL: "set"})})
 			for target, want := range map[string][]string{
 				"/nyaa?t=search&cat=5070,5000&apikey=k": tc.sonarrWant,
 				"/nyaa?t=tvsearch&apikey=k":             tc.sonarrWant,
@@ -456,7 +457,7 @@ func TestServeSpecialSearchKeepsSeriesApartByTheirWordBoundary(t *testing.T) {
 	}
 	ix := twinIndexer(t, entries, info, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, emptyUpstreamFeed)
-	}, Config{NyaaTorznabURL: "set"})
+	}, Config{Live: live(UpstreamConfig{NyaaTorznabURL: "set"})})
 	for q, want := range map[string]string{"K+On": kOn, "Kon": kon} {
 		target := "/nyaa?t=tvsearch&q=" + q + "&season=00&ep=4&cat=5070&apikey=k"
 		if got, body := serveTitles(t, ix, target); !slices.Equal(got, []string{want}) {
@@ -469,7 +470,7 @@ func TestServeSpecialSearchKeepsSeriesApartByTheirWordBoundary(t *testing.T) {
 // pubDate to the epoch: the feed is republished every pass, so a date taken
 // from it would republish an old release as new on each one.
 func TestServeCatalogueTwinKeepsTheEpochAcrossSnapshots(t *testing.T) {
-	ix := twinFixtureIndexer(t, twinFixtureEntries(), emptyUpstreamFeed, Config{NyaaTorznabURL: "set"})
+	ix := twinFixtureIndexer(t, twinFixtureEntries(), emptyUpstreamFeed, Config{Live: live(UpstreamConfig{NyaaTorznabURL: "set"})})
 	const special = "/nyaa?t=tvsearch&q=Code+Geass+Lelouch+of+the+Rebellion&season=00&ep=4&cat=5070&apikey=k"
 	const epoch = "<pubDate>Thu, 01 Jan 1970 00:00:00 +0000</pubDate>"
 	for generation := range 2 {
@@ -515,7 +516,7 @@ func TestServeSpecialAnswerSurvivesTheItemCap(t *testing.T) {
 			ix := twinIndexer(t, entries, info, func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/rss+xml")
 				_, _ = io.WriteString(w, cappedUpstreamFeed("http://"+r.Host, tc.unrelated, tc.withFilm))
-			}, Config{NyaaTorznabURL: "set"})
+			}, Config{Live: live(UpstreamConfig{NyaaTorznabURL: "set"})})
 			rec := httptest.NewRecorder()
 			ix.serve(rec, httptest.NewRequest(http.MethodGet, tc.target, nil))
 			items, err := parseTorznab(rec.Body.Bytes())
@@ -567,7 +568,7 @@ func TestServeAnswersASpecialSearchForANonLatinSeries(t *testing.T) {
 	}
 	ix := twinIndexer(t, twinFixtureEntries()[:1], info, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, emptyUpstreamFeed)
-	}, Config{NyaaTorznabURL: "set"})
+	}, Config{Live: live(UpstreamConfig{NyaaTorznabURL: "set"})})
 	target := "/nyaa?t=tvsearch&q=" + url.QueryEscape("進撃の巨人") + "&season=00&ep=4&cat=5070&apikey=k"
 	if got, body := serveTitles(t, ix, target); !slices.Equal(got, []string{"進撃の巨人 S00E04 1080p [PMR]"}) {
 		t.Errorf("serve(%s) = %q, want the film twin:\n%s", target, got, body)

@@ -129,25 +129,25 @@ func TestRequestRecords(t *testing.T) {
 		check(t, &got, want{"", telemetry.FunctionCaps, telemetry.ClassNone, env, telemetry.OutcomeRejected, telemetry.ReasonNoScope})
 	})
 	t.Run("the AnimeBytes passkey missing", func(t *testing.T) {
-		ix, sink := served(t, &Config{ABTorznabURL: "http://prowlarr/2/api"})
+		ix, sink := served(t, &Config{Live: live(UpstreamConfig{ABTorznabURL: "http://prowlarr/2/api"})})
 		got := one(t, ix, sink, "/ab?t=search&cat=5070&apikey=k")
 		check(t, &got, want{"ab", telemetry.FunctionRSS, telemetry.ClassTV, env, telemetry.OutcomeRejected, telemetry.ReasonABPasskey})
 	})
 	t.Run("no feed key", func(t *testing.T) {
 		sink := &sinkRecorder{}
-		ix := New(&Config{Requests: sink, Feed: servedEmpty(), NyaaTorznabURL: "http://prowlarr/1/api"}, nil, nil)
+		ix := New(&Config{Requests: sink, Feed: servedEmpty(), Live: live(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"})}, nil, nil)
 		got := one(t, ix, sink, "/nyaa?t=search&cat=5070&apikey=k")
 		check(t, &got, want{"", telemetry.FunctionRSS, telemetry.ClassTV, telemetry.Key{}, telemetry.OutcomeRejected, telemetry.ReasonFeedKeyNotSet})
 	})
 	t.Run("a snapshot fault", func(t *testing.T) {
 		sink := &sinkRecorder{}
-		ix := New(&Config{Keys: envKey("k"), Requests: sink, Feed: &Feed{}, NyaaTorznabURL: "http://prowlarr/1/api"}, nil, nil)
+		ix := New(&Config{Keys: envKey("k"), Requests: sink, Feed: &Feed{}, Live: live(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"})}, nil, nil)
 		got := one(t, ix, sink, "/nyaa?t=search&cat=5070&apikey=k")
 		check(t, &got, want{"nyaa", telemetry.FunctionRSS, telemetry.ClassTV, env, telemetry.OutcomeFault, telemetry.ReasonSnapshotUnavailable})
 	})
 	t.Run("a panic", func(t *testing.T) {
 		sink := &sinkRecorder{}
-		cfg := &Config{Keys: envKey("k"), Requests: sink, Feed: servedEmpty(), NyaaTorznabURL: "http://prowlarr/1/api"}
+		cfg := &Config{Keys: envKey("k"), Requests: sink, Feed: servedEmpty(), Live: live(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"})}
 		ix := New(cfg, slog.New(slog.DiscardHandler), &http.Client{Transport: panickingTransport{}})
 		got := one(t, ix, sink, "/nyaa?t=search&q=Frieren&apikey=k")
 		check(t, &got, want{"nyaa", telemetry.FunctionSearch, telemetry.ClassNone, env, telemetry.OutcomeFault, telemetry.ReasonPanic})
@@ -173,7 +173,7 @@ func TestRequestRecordCounts(t *testing.T) {
 		},
 	})
 	sink := &sinkRecorder{}
-	ix := warmedIndexer(&Config{Keys: envKey("k"), Requests: sink, Feed: storeAt(t, path).feed, NyaaTorznabURL: "http://prowlarr/1/api"}, nil, nil)
+	ix := warmedIndexer(&Config{Keys: envKey("k"), Requests: sink, Feed: storeAt(t, path).feed, Live: live(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"})}, nil, nil)
 	got := one(t, ix, sink, "/nyaa?t=search&apikey=k")
 	if got.Returned != 2 || got.Truncated {
 		t.Errorf("returned %d, truncated %t; want the two journaled items, not truncated", got.Returned, got.Truncated)
@@ -191,7 +191,7 @@ func TestRequestRecordTruncated(t *testing.T) {
 	}
 	writeSnapshotFile(t, path, &snapshot{Owners: owns(), Published: map[string]bool{}, NyaaFeed: feed})
 	sink := &sinkRecorder{}
-	ix := warmedIndexer(&Config{Keys: envKey("k"), Requests: sink, Feed: storeAt(t, path).feed, NyaaTorznabURL: "http://prowlarr/1/api"}, nil, nil)
+	ix := warmedIndexer(&Config{Keys: envKey("k"), Requests: sink, Feed: storeAt(t, path).feed, Live: live(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"})}, nil, nil)
 	got := one(t, ix, sink, "/nyaa?t=search&apikey=k&limit=1000")
 	if !got.Truncated || got.Returned <= 0 || got.Returned >= 500 {
 		t.Errorf("truncated %t, returned %d; want a truncated feed of 0 < n < 500 items", got.Truncated, got.Returned)
@@ -207,7 +207,7 @@ func TestRequestRecordDuration(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	sink := &sinkRecorder{}
-	ix := freshNyaaIndexer(t, &Config{Requests: sink, NyaaTorznabURL: srv.URL}, nil)
+	ix := freshNyaaIndexer(t, &Config{Requests: sink, Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL})}, nil)
 	got := one(t, ix, sink, "/nyaa?t=search&q=Frieren&apikey=k")
 	if got.Duration < slow {
 		t.Errorf("duration = %v, want at least the upstream's %v", got.Duration, slow)

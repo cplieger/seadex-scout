@@ -36,9 +36,9 @@ import (
 // abPasskey makes AB releases journalable.
 func newTestWriter(t testing.TB, path, abPasskey string, abConfigured bool) *FeedWriter {
 	t.Helper()
-	cfg := &FeedWriterConfig{NyaaTorznabURL: "http://prowlarr/1/api", ABPasskey: abPasskey}
+	cfg := &FeedWriterConfig{Live: live(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api", ABPasskey: abPasskey})}
 	if abConfigured {
-		cfg.ABTorznabURL = "http://prowlarr/2/api"
+		liveOf(&cfg.Upstreams).ABTorznabURL = "http://prowlarr/2/api"
 	}
 	return NewFeedWriter(onStore(t, path, cfg), nil, nil)
 }
@@ -47,7 +47,7 @@ func newTestWriter(t testing.TB, path, abPasskey string, abConfigured bool) *Fee
 // a capture logger injected.
 func newLoggedTestWriter(t testing.TB, path string, log *slog.Logger) *FeedWriter {
 	t.Helper()
-	return NewFeedWriter(onStore(t, path, &FeedWriterConfig{NyaaTorznabURL: "http://prowlarr/1/api"}), log, nil)
+	return NewFeedWriter(onStore(t, path, &FeedWriterConfig{Live: live(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"})}), log, nil)
 }
 
 // feedExcludesWarnings is the operator tag policy the feed-exclusion tests
@@ -93,7 +93,7 @@ func newExcludingTestWriter(t testing.TB, path string) excludingWriter {
 func newLoggedExcludingTestWriter(t testing.TB, path string, log *slog.Logger) excludingWriter {
 	t.Helper()
 	return excludingWriter{NewFeedWriter(onStore(t, path, &FeedWriterConfig{
-		NyaaTorznabURL: "http://prowlarr/1/api",
+		Live: live(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"}),
 	}), log, nil)}
 }
 
@@ -357,7 +357,7 @@ func TestRenderJournalItemDeterministicSynthesisSource(t *testing.T) {
 	}
 	for name, refs := range orders {
 		t.Run(name, func(t *testing.T) {
-			rendered, ok := w.renderJournalItem("nyaa:1234567", refs, nil, info)
+			rendered, ok := w.renderJournalItem("nyaa:1234567", refs, nil, info, w.liveConfig().ABPasskey)
 			if !ok {
 				t.Fatal("renderJournalItem: item not rendered")
 			}
@@ -391,7 +391,7 @@ func TestRenderJournalItemUnionsCategoriesWithoutDuplicates(t *testing.T) {
 		{entry: e1, torrent: &e1.Torrents[0]},
 		{entry: e2, torrent: &e2.Torrents[0]},
 	}
-	rendered, ok := w.renderJournalItem("nyaa:1234567", refs, nil, func(int) EntryInfo { return EntryInfo{} })
+	rendered, ok := w.renderJournalItem("nyaa:1234567", refs, nil, func(int) EntryInfo { return EntryInfo{} }, w.liveConfig().ABPasskey)
 	if !ok {
 		t.Fatal("renderJournalItem: item not rendered")
 	}
@@ -423,7 +423,7 @@ func TestRenderJournalItemSortsCategoryUnion(t *testing.T) {
 	}
 	rendered, ok := w.renderJournalItem("nyaa:1234567", refs, nil, func(alID int) EntryInfo {
 		return EntryInfo{Kind: kindOf(alID == 2)}
-	})
+	}, w.liveConfig().ABPasskey)
 	if !ok {
 		t.Fatal("renderJournalItem: item not rendered")
 	}
@@ -446,7 +446,7 @@ func TestRenderJournalItemOffersATwinlessFilmToRadarrOnly(t *testing.T) {
 	refs := []curatedRef{{entry: film, torrent: &film.Torrents[0]}}
 	rendered, ok := w.renderJournalItem("nyaa:2133634", refs, nil, func(int) EntryInfo {
 		return EntryInfo{Title: "Lelouch of the Resurrection", Kind: KindMovie, TvdbID: 79525}
-	})
+	}, w.liveConfig().ABPasskey)
 	if !ok {
 		t.Fatal("renderJournalItem: item not rendered")
 	}
@@ -493,7 +493,7 @@ func TestRenderJournalItemFoldsTheTwinPerHolderType(t *testing.T) {
 			w := newTestWriter(t, filepath.Join(t.TempDir(), "feed"), "", false)
 			film := &seadex.Entry{AniListID: 21519, Torrents: []seadex.Torrent{torrent}}
 			refs := []curatedRef{{entry: film, torrent: &film.Torrents[0]}}
-			rendered, ok := w.renderJournalItem("nyaa:2133634", refs, nil, func(int) EntryInfo { return tc.info })
+			rendered, ok := w.renderJournalItem("nyaa:2133634", refs, nil, func(int) EntryInfo { return tc.info }, w.liveConfig().ABPasskey)
 			if !ok {
 				t.Fatal("renderJournalItem: item not rendered")
 			}
@@ -523,7 +523,7 @@ func TestRenderJournalItemKeepsTheRadarrItemOfABothArrFilm(t *testing.T) {
 		t.Helper()
 		w := newTestWriter(t, filepath.Join(t.TempDir(), "feed"), "", false)
 		entries := []seadex.Entry{{AniListID: 21519, Torrents: []seadex.Torrent{torrent}}}
-		pass := &journalPass{w: w, ev: newEvidence(entries, tagfilter.New(nil)), publish: map[string]bool{}, forfeited: map[string]bool{}, infoFor: func(int) EntryInfo { return info }, js: &journalStats{}, now: time.Now()}
+		pass := &journalPass{w: w, cfg: w.liveConfig(), ev: newEvidence(entries, tagfilter.New(nil)), publish: map[string]bool{}, forfeited: map[string]bool{}, infoFor: func(int) EntryInfo { return info }, js: &journalStats{}, now: time.Now()}
 		it, ok := pass.newJournalItem("nyaa:2133634")
 		if !ok {
 			t.Fatal("newJournalItem: item not rendered")
@@ -577,7 +577,7 @@ func TestRenderJournalItemFoldsTheTwinAcrossHolders(t *testing.T) {
 				return EntryInfo{Title: "Minami-ke Special", Kind: KindMovie, TvdbID: 80000, TwinEpisodes: []int{episodes[alID]}, SeriesTitle: "Minami-ke"}
 			}
 			w := newTestWriter(t, filepath.Join(t.TempDir(), "feed"), "", false)
-			pass := &journalPass{w: w, ev: newEvidence(entries, tagfilter.New(nil)), publish: map[string]bool{}, forfeited: map[string]bool{}, infoFor: infoFor, js: &journalStats{}, now: time.Now()}
+			pass := &journalPass{w: w, cfg: w.liveConfig(), ev: newEvidence(entries, tagfilter.New(nil)), publish: map[string]bool{}, forfeited: map[string]bool{}, infoFor: infoFor, js: &journalStats{}, now: time.Now()}
 			it, ok := pass.newJournalItem("nyaa:1234567")
 			if !ok {
 				t.Fatal("newJournalItem: item not rendered")
@@ -649,7 +649,7 @@ func TestRenderJournalItemFoldsTheTvdbIDAcrossHolders(t *testing.T) {
 			ids := map[int]int{1: tc.first, 2: tc.second}
 			rendered, ok := w.renderJournalItem("nyaa:1234567", refs, nil, func(alID int) EntryInfo {
 				return EntryInfo{TvdbID: ids[alID]}
-			})
+			}, w.liveConfig().ABPasskey)
 			if !ok {
 				t.Fatal("renderJournalItem: item not rendered")
 			}
@@ -873,7 +873,7 @@ func TestRebuildIdlessABNotCountedAsPasskeySkip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "feed")
 	seedEmptyFeed(t, path)
 	log, rec := capture.New()
-	if err := NewFeedWriter(onStore(t, path, &FeedWriterConfig{ABTorznabURL: "http://prowlarr/2/api"}), log, nil).rebuild(t.Context(), entries, FeedInfo{}); err != nil {
+	if err := NewFeedWriter(onStore(t, path, &FeedWriterConfig{Live: live(UpstreamConfig{ABTorznabURL: "http://prowlarr/2/api"})}), log, nil).rebuild(t.Context(), entries, FeedInfo{}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -953,7 +953,7 @@ func TestRebuildJournalItemShape(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "feed")
 	seedEmptyFeed(t, path)
-	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{NyaaTorznabURL: "http://prowlarr/1/api", ABPasskey: "PASSKEY123", ABTorznabURL: "http://prowlarr/2/api"}), nil, nil)
+	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{Live: live(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api", ABPasskey: "PASSKEY123", ABTorznabURL: "http://prowlarr/2/api"})}), nil, nil)
 	now := time.Date(2026, time.July, 2, 9, 0, 0, 0, time.UTC)
 	w.now = func() time.Time { return now }
 	if err := w.rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
@@ -1189,7 +1189,7 @@ func TestRebuildCarriesABItemWhenPasskeyRemoved(t *testing.T) {
 			Files: []seadex.File{{Length: 1, Name: "Frieren - S01E01 (BD Remux 1080p) [PMR].mkv"}},
 		}},
 	}}
-	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{ABTorznabURL: "http://prowlarr/2/api"}), nil, nil)
+	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{Live: live(UpstreamConfig{ABTorznabURL: "http://prowlarr/2/api"})}), nil, nil)
 	if err := w.rebuild(t.Context(), entries, FeedInfo{}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
@@ -1214,7 +1214,7 @@ func TestRebuildCarriesNonCuratedABItemWhenPasskeyRemoved(t *testing.T) {
 	})
 	// No entries: the carried item's torrent is absent from the curation set,
 	// exercising the non-curated carry arm.
-	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{ABTorznabURL: "http://prowlarr/2/api"}), nil, nil)
+	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{Live: live(UpstreamConfig{ABTorznabURL: "http://prowlarr/2/api"})}), nil, nil)
 	if err := w.rebuild(t.Context(), nil, FeedInfo{}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
@@ -1295,7 +1295,7 @@ func TestRebuildDefersNewABItemUntilPasskeyArrives(t *testing.T) {
 			Files: []seadex.File{{Length: 1, Name: "Frieren - S01E01 (BD Remux 1080p) [PMR].mkv"}},
 		}},
 	}}
-	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{ABTorznabURL: "http://prowlarr/2/api"}), log, nil)
+	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{Live: live(UpstreamConfig{ABTorznabURL: "http://prowlarr/2/api"})}), log, nil)
 	if err := w.rebuild(t.Context(), entries, FeedInfo{}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
@@ -1337,7 +1337,7 @@ func TestRebuildDefersNewABItemUntilPasskeyArrives(t *testing.T) {
 func TestRebuildRebasesFutureFirstSeenCarriedItem(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "feed")
 	log, rec := capture.New()
-	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{NyaaTorznabURL: "http://prowlarr/1/api"}), log, nil)
+	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{Live: live(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"})}), log, nil)
 	t0 := time.Date(2026, time.July, 1, 12, 0, 0, 0, time.UTC)
 	w.now = func() time.Time { return t0 }
 	future := t0.Add(72 * time.Hour)
@@ -1392,7 +1392,7 @@ func TestRebuildSkipsTitlelessTorrentAsUnresolvable(t *testing.T) {
 		Torrents:  []seadex.Torrent{{Tracker: "Nyaa", URL: "https://nyaa.si/view/7", IsBest: true}},
 	}}
 	log, rec := capture.New()
-	if err := NewFeedWriter(onStore(t, path, &FeedWriterConfig{NyaaTorznabURL: "http://prowlarr/1/api"}), log, nil).rebuild(t.Context(), entries, FeedInfo{}); err != nil {
+	if err := NewFeedWriter(onStore(t, path, &FeedWriterConfig{Live: live(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"})}), log, nil).rebuild(t.Context(), entries, FeedInfo{}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -1436,7 +1436,7 @@ func TestRebuildCountsIdentitylessABTorrentAsUnresolvable(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "feed")
 			seedEmptyFeed(t, path)
 			log, rec := capture.New()
-			if err := NewFeedWriter(onStore(t, path, &FeedWriterConfig{UpstreamConfig: tc.cfg}), log, nil).rebuild(t.Context(), entries, FeedInfo{}); err != nil {
+			if err := NewFeedWriter(onStore(t, path, &FeedWriterConfig{Live: live(tc.cfg)}), log, nil).rebuild(t.Context(), entries, FeedInfo{}); err != nil {
 				t.Fatalf("Rebuild: %v", err)
 			}
 			if snap := readSnapshotFile(t, path); len(snap.ABFeed) != 0 {
@@ -1507,7 +1507,7 @@ func TestRebuildKeepsCarriedItemBecomingUnresolvable(t *testing.T) {
 		Torrents:  []seadex.Torrent{{Tracker: "Nyaa", URL: "https://nyaa.si/view/42", IsBest: true}},
 	}}
 	log, rec := capture.New()
-	if err := NewFeedWriter(onStore(t, path, &FeedWriterConfig{NyaaTorznabURL: "http://prowlarr/1/api"}), log, nil).rebuild(t.Context(), entries, FeedInfo{}); err != nil {
+	if err := NewFeedWriter(onStore(t, path, &FeedWriterConfig{Live: live(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"})}), log, nil).rebuild(t.Context(), entries, FeedInfo{}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -1554,7 +1554,7 @@ func TestRenderJournalItemFallsBackToRenderableOccurrence(t *testing.T) {
 		{entry: partial, torrent: &partial.Torrents[0]},
 		{entry: full, torrent: &full.Torrents[0]},
 	}
-	rendered, ok := w.renderJournalItem("nyaa:77", refs, nil, func(int) EntryInfo { return EntryInfo{} })
+	rendered, ok := w.renderJournalItem("nyaa:77", refs, nil, func(int) EntryInfo { return EntryInfo{} }, w.liveConfig().ABPasskey)
 	if !ok || rendered.noPasskey {
 		t.Fatalf("renderJournalItem = (ok=%v, noPasskey=%v), want (true, false): a renderable sibling must render", ok, rendered.noPasskey)
 	}
@@ -1599,7 +1599,7 @@ func TestRenderJournalItemOrderIndependentForDuplicateRelationRows(t *testing.T)
 	reversed := []curatedRef{forward[1], forward[0]}
 	infoFor := func(int) EntryInfo { return EntryInfo{} }
 
-	renderedForward, ok := w.renderJournalItem("nyaa:77", forward, nil, infoFor)
+	renderedForward, ok := w.renderJournalItem("nyaa:77", forward, nil, infoFor, w.liveConfig().ABPasskey)
 	if !ok || renderedForward.noPasskey {
 		t.Fatalf("renderJournalItem(forward) = (ok=%v, noPasskey=%v), want (true, false)", ok, renderedForward.noPasskey)
 	}
@@ -1607,7 +1607,7 @@ func TestRenderJournalItemOrderIndependentForDuplicateRelationRows(t *testing.T)
 	if first.Title == "" {
 		t.Fatal("renderJournalItem(forward) Title is empty, want a synthesized title")
 	}
-	renderedReversed, ok := w.renderJournalItem("nyaa:77", reversed, nil, infoFor)
+	renderedReversed, ok := w.renderJournalItem("nyaa:77", reversed, nil, infoFor, w.liveConfig().ABPasskey)
 	if !ok || renderedReversed.noPasskey {
 		t.Fatalf("renderJournalItem(reversed) = (ok=%v, noPasskey=%v), want (true, false)", ok, renderedReversed.noPasskey)
 	}
@@ -2009,7 +2009,7 @@ func TestRebuildDropsNonCuratedCarriedItemWithBadGUID(t *testing.T) {
 				},
 			})
 			log, rec := capture.New()
-			if err := NewFeedWriter(onStore(t, path, &FeedWriterConfig{NyaaTorznabURL: "http://prowlarr/1/api"}), log, nil).rebuild(t.Context(), nil, FeedInfo{}); err != nil {
+			if err := NewFeedWriter(onStore(t, path, &FeedWriterConfig{Live: live(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"})}), log, nil).rebuild(t.Context(), nil, FeedInfo{}); err != nil {
 				t.Fatalf("Rebuild: %v", err)
 			}
 			if snap := readSnapshotFile(t, path); len(snap.NyaaFeed) != 0 {

@@ -9,7 +9,6 @@ import (
 
 	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/go/httpclient"
-	"github.com/cplieger/go/textsafe"
 )
 
 // The failure classes a Prowlarr call is counted under.
@@ -36,7 +35,7 @@ const (
 
 // ScopeFacts are one Prowlarr scope's calls since the process started:
 // LastAt is when the last call was sent, LastClass its failure class ("" when
-// it succeeded) and LastError its text with the upstream's secrets redacted
+// it succeeded) and LastError its text through the upstream's text rule
 // (TestScopeCallsRedactTheRecordedError); HarvestLatch is the latch the
 // last harvest run that queried the scope left on it, "" for none.
 type ScopeFacts struct {
@@ -140,15 +139,15 @@ func callClass(err error) string {
 }
 
 // record reports one finished search to u's recorder. A call its caller
-// abandoned says nothing about the upstream and is left out.
+// abandoned, or one its gate refused because a save retired the binding it
+// was captured with, says nothing about the upstream and is left out.
 func (u *upstream) record(sent time.Time, latency time.Duration, err error, abandoned bool) {
-	if u.calls == nil || abandoned {
+	if u.calls == nil || abandoned || errors.Is(err, callgate.ErrReleased) {
 		return
 	}
 	if err == nil {
 		u.calls.call(u.name, sent, latency, "", "")
 		return
 	}
-	msg, _ := textsafe.RedactSingleLineCapped(err.Error(), upstreamTextMaxBytes, "...", u.upstreamSecrets()...)
-	u.calls.call(u.name, sent, latency, callClass(err), msg)
+	u.calls.call(u.name, sent, latency, callClass(err), u.text(err.Error()))
 }

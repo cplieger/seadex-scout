@@ -16,7 +16,7 @@ func TestFeedLogsHoldNoKeyOrQuery(t *testing.T) {
 	const key, wrong = "feed-key-sentinel-31f0", "wrong-key-sentinel-8a2c"
 	var buf bytes.Buffer
 	srv := emptyRSSUpstream(t)
-	ix := New(&Config{Keys: envKey(key), Feed: servedEmpty(), NyaaTorznabURL: srv.URL + "/1/api", ProwlarrAPIKey: "pk"},
+	ix := New(&Config{Keys: envKey(key), Feed: servedEmpty(), Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL + "/1/api", ProwlarrAPIKey: "pk"})},
 		slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})), srv.Client())
 	h := ix.Handler()
 	for _, target := range []string{

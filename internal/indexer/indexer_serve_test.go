@@ -82,7 +82,7 @@ func TestQueryTotalUpstreamFailureReturnsFault(t *testing.T) {
 	defer srv.Close()
 
 	log, rec := capture.New()
-	ix := New(&Config{Feed: servedEmpty(), ABTorznabURL: srv.URL, ProwlarrAPIKey: "k"}, log, srv.Client())
+	ix := New(&Config{Feed: servedEmpty(), Live: live(UpstreamConfig{ABTorznabURL: srv.URL, ProwlarrAPIKey: "k"})}, log, srv.Client())
 
 	items, stats, fault := ix.query(t.Context(), url.Values{"t": {"tvsearch"}, "q": {"Frieren"}}, "ab")
 	if len(items) != 0 {
@@ -113,7 +113,7 @@ func TestServeTotalUpstreamFailureRendersTorznabError(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	ix := New(&Config{Feed: servedEmpty(), Keys: envKey("k"), NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "pk"},
+	ix := New(&Config{Feed: servedEmpty(), Keys: envKey("k"), Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "pk"})},
 		nil, srv.Client())
 	rec := httptest.NewRecorder()
 	ix.serve(rec, httptest.NewRequest(http.MethodGet, "/nyaa?t=tvsearch&q=Frieren&apikey=k", nil))
@@ -144,7 +144,7 @@ func TestServeStartupSnapshotFailureRendersTorznabError(t *testing.T) {
 	defer srv.Close()
 
 	feed := &Feed{}
-	ix := New(&Config{Keys: envKey("k"), Feed: feed, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "pk"}, nil, srv.Client())
+	ix := New(&Config{Keys: envKey("k"), Feed: feed, Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "pk"})}, nil, srv.Client())
 
 	rec := httptest.NewRecorder()
 	ix.serve(rec, httptest.NewRequest(http.MethodGet, "/nyaa?t=tvsearch&q=Frieren&apikey=k", nil))
@@ -208,7 +208,9 @@ func TestServeStampsTheTvdbIDOnBothRenderPaths(t *testing.T) {
 	defer srv.Close()
 
 	ix := warmedIndexer(&Config{
-		Keys: envKey("k"), Feed: storeAt(t, path).feed, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "pk",
+		Keys: envKey("k"),
+		Feed: storeAt(t, path).feed,
+		Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "pk"}),
 	}, nil, srv.Client())
 
 	const wantAttr = `<torznab:attr name="tvdbid" value="79525"/>`
@@ -265,7 +267,9 @@ func TestServeEmitsTheFilmTwinOnBothRenderPaths(t *testing.T) {
 	}))
 	defer srv.Close()
 	ix := warmedIndexer(&Config{
-		Keys: envKey("k"), Feed: storeAt(t, path).feed, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "pk",
+		Keys: envKey("k"),
+		Feed: storeAt(t, path).feed,
+		Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "pk"}),
 	}, nil, srv.Client())
 
 	const wantAttr = `<torznab:attr name="tvdbid" value="79525"/>`
@@ -388,7 +392,7 @@ func TestQueryCapsResults(t *testing.T) {
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
 			log, rec := capture.New()
-			ix := New(&Config{NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil)
+			ix := New(&Config{Live: live(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"})}, log, nil)
 			seedNyaaFeed(t, ix, tc.feed)
 			items, _, _ := ix.query(t.Context(), url.Values{"t": {"search"}, "limit": {strconv.Itoa(tc.feed)}}, "nyaa")
 			if len(items) != maxItems {
@@ -417,7 +421,7 @@ func TestQueryCapsResults(t *testing.T) {
 // honest. The window stays anchored at the newest item (the feed is sorted
 // newest-first), and an explicit limit still wins over the default.
 func TestQueryFeedDefaultLimit(t *testing.T) {
-	ix := New(&Config{NyaaTorznabURL: "http://prowlarr/1/api"}, nil, nil)
+	ix := New(&Config{Live: live(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"})}, nil, nil)
 	seedNyaaFeed(t, ix, defaultCapsLimit+50)
 
 	items, stats, _ := ix.query(t.Context(), url.Values{"t": {"search"}}, "nyaa")
@@ -452,7 +456,7 @@ func TestQueryCallerCancellationIsNotWarnedAsUpstreamFault(t *testing.T) {
 	defer srv.Close()
 
 	log, rec := capture.New()
-	ix := New(&Config{Feed: servedEmpty(), NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}, log, srv.Client())
+	ix := New(&Config{Feed: servedEmpty(), Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"})}, log, srv.Client())
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -476,7 +480,7 @@ func TestQueryCallerCancellationIsNotWarnedAsUpstreamFault(t *testing.T) {
 // like /nyaa reaches serve (200 caps) and an unscoped path is refused at serve,
 // not at the mux.
 func TestHandlerRoutesTorznabEndpoint(t *testing.T) {
-	h := New(&Config{Keys: envKey("k")}, nil, nil).mux()
+	h := New(&Config{Keys: envKey("k"), Live: live(nyaaOnly)}, nil, nil).mux()
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/nyaa?t=caps&apikey=k", nil))
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<caps>") {
@@ -496,7 +500,7 @@ func TestHandlerRoutesTorznabEndpoint(t *testing.T) {
 // never throttled, so the arrs' happy path is untouched even mid-flood.
 func TestServeThrottlesFailedAuth(t *testing.T) {
 	log, rec := capture.New()
-	ix := New(&Config{Keys: envKey("k")}, log, nil)
+	ix := New(&Config{Keys: envKey("k"), Live: live(nyaaOnly)}, log, nil)
 	h := ix.Handler()
 	for i := 1; i <= 10; i++ {
 		w := httptest.NewRecorder()
@@ -542,7 +546,7 @@ func nyaaFeedIndexer(t *testing.T, n int, log *slog.Logger) *Indexer {
 		}
 	}
 	writeSnapshotFile(t, path, &snapshot{Owners: owns(), Published: map[string]bool{}, NyaaFeed: feed})
-	return warmedIndexer(&Config{Keys: envKey("k"), Feed: storeAt(t, path).feed, NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil)
+	return warmedIndexer(&Config{Keys: envKey("k"), Feed: storeAt(t, path).feed, Live: live(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"})}, log, nil)
 }
 
 // TestServeGzipsTheFeedForAGzipClient pins content coding on the served chain
@@ -732,7 +736,7 @@ func TestServeQueryWarnsOnRenderTruncation(t *testing.T) {
 		NyaaFeed: feed,
 	})
 	log, rec := capture.New()
-	ix := warmedIndexer(&Config{Keys: envKey("k"), Feed: storeAt(t, path).feed, NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil)
+	ix := warmedIndexer(&Config{Keys: envKey("k"), Feed: storeAt(t, path).feed, Live: live(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"})}, log, nil)
 
 	rr := httptest.NewRecorder()
 	ix.serve(rr, httptest.NewRequest(http.MethodGet, "/nyaa?t=search&apikey=k&limit=1000", nil))
@@ -762,7 +766,7 @@ func TestServeQueryWarnsOnRenderTruncation(t *testing.T) {
 func TestServeNeverLogsTheFeedAPIKey(t *testing.T) {
 	const feedKey = "feed-key-not-a-secret"
 	log, rec := capture.New()
-	h := New(&Config{Keys: envKey(feedKey)}, log, nil).Handler()
+	h := New(&Config{Keys: envKey(feedKey), Live: live(nyaaOnly)}, log, nil).Handler()
 	for _, target := range []string{
 		"/nyaa?t=caps&apikey=" + feedKey,
 		"/nyaa?t=search&apikey=" + feedKey,
@@ -788,7 +792,7 @@ func TestServeNeverLogsTheFeedAPIKey(t *testing.T) {
 // record.
 func TestServeAppliesLogParamToRequestControlledValues(t *testing.T) {
 	log, rec := capture.New()
-	ix := New(&Config{Keys: envKey("k")}, log, nil)
+	ix := New(&Config{Keys: envKey("k"), Live: live(nyaaOnly)}, log, nil)
 	long := "/nyaa" + strings.Repeat("y", 4096)
 	ix.serve(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, long+"?t=caps&apikey=wrong", nil))
 	got, ok := rec.AttrValue("indexer request rejected", "path")
@@ -800,7 +804,7 @@ func TestServeAppliesLogParamToRequestControlledValues(t *testing.T) {
 	}
 
 	hostLog, hostRec := capture.New()
-	hostIx := New(&Config{Keys: envKey("k")}, hostLog, nil)
+	hostIx := New(&Config{Keys: envKey("k"), Live: live(nyaaOnly)}, hostLog, nil)
 	req := httptest.NewRequest(http.MethodGet, "/nope?t=caps&apikey=k", nil)
 	req.Host = "host\nwith.control"
 	hostIx.serve(httptest.NewRecorder(), req)
@@ -853,7 +857,7 @@ func TestServeSummaryLineReportsTheUpstreamFilterLadder(t *testing.T) {
 	defer srv.Close()
 
 	log, rec := capture.New()
-	ix := New(&Config{Feed: servedEmpty(), Keys: envKey("k"), NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "pk"},
+	ix := New(&Config{Feed: servedEmpty(), Keys: envKey("k"), Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "pk"})},
 		log, srv.Client())
 
 	w := httptest.NewRecorder()
@@ -899,7 +903,7 @@ func TestServeCompleteFeedReportsNoDeliveryFault(t *testing.T) {
 		},
 	})
 	log, rec := capture.New()
-	ix := warmedIndexer(&Config{Feed: storeAt(t, path).feed, Keys: envKey("k"), NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil)
+	ix := warmedIndexer(&Config{Feed: storeAt(t, path).feed, Keys: envKey("k"), Live: live(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"})}, log, nil)
 
 	w := httptest.NewRecorder()
 	ix.serve(w, httptest.NewRequest(http.MethodGet, "/nyaa?t=search&apikey=k", nil))
@@ -952,7 +956,7 @@ func TestServeLogsRSSPollAsFeed(t *testing.T) {
 // whether or not the pass that deletes it has run.
 func TestFeedServesAnItemUntilItsJournalAge(t *testing.T) {
 	now := time.Date(2026, time.July, 1, 12, 0, 0, 0, time.UTC)
-	ix := New(&Config{NyaaTorznabURL: "http://prowlarr/1/api"}, nil, nil)
+	ix := New(&Config{Live: live(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"})}, nil, nil)
 	ix.now = func() time.Time { return now }
 	item := func(guid string, firstSeen time.Time) journalItem {
 		it := realItem(guid, catAnime)

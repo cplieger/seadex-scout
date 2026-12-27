@@ -30,8 +30,8 @@ type Config struct {
 	// Log receives the access logs, the bind lines and every refusal the
 	// server logs; nil is slog.Default().
 	Log *slog.Logger
-	// Torznab is the feed's handler; nil answers the Torznab tree's admitted
-	// requests "API Disabled" until a Prowlarr Torznab URL is set.
+	// Torznab is the feed's handler, which the Torznab tree's admitted
+	// requests reach.
 	Torznab http.Handler
 	// Hold, when set, is why the store could not open: the product port
 	// answers every request with its fixed text instead of the feed and the
@@ -166,10 +166,6 @@ func cmpOr(d, fallback time.Duration) time.Duration {
 	return fallback
 }
 
-// torznabNotSetUp is the API Disabled reason while no Prowlarr Torznab URL
-// is set.
-const torznabNotSetUp = "the Torznab feed is not set up; set a Prowlarr Torznab URL in Settings → Indexer, then restart seadex-scout"
-
 // torznabTree is the Torznab tree's chain, outermost first. Every answer
 // carries the API policy and no referrer, and every answer but the hold
 // state's is private, no-store (the hold text sets its own no-store): an
@@ -177,17 +173,11 @@ const torznabNotSetUp = "the Torznab feed is not set up; set a Prowlarr Torznab 
 // its key. The host check runs next, on the UI's admitted set, then the
 // shared canonical-path check, so the feed's mux never redirects a request
 // with its key in the query; both refuse in Torznab's own error, which the
-// arrs read only at 200. Inside them: the hold state's text; API Disabled
-// while no Prowlarr Torznab URL is set; or the feed.
+// arrs read only at 200. Inside them: the hold state's text, or the feed.
 func (s *Server) torznabTree(cfg *Config) http.Handler {
 	feed := cfg.Torznab
-	switch {
-	case cfg.Hold != "":
+	if cfg.Hold != "" {
 		feed = holdHandler(cfg.Hold)
-	case feed == nil:
-		feed = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			indexer.WriteDisabled(w, torznabNotSetUp)
-		})
 	}
 	return httpserver.Chain(feed,
 		httpserver.SecurityHeaders(httpserver.WithCSP(csp), httpserver.WithReferrerPolicy("no-referrer")),

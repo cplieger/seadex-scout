@@ -110,7 +110,7 @@ func TestHarvestMatchesABByTorrentID(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "feed")
 	seedEmptyFeed(t, path)
-	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{ABPasskey: "PK", ABTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
+	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{Live: live(UpstreamConfig{ABPasskey: "PK", ABTorznabURL: srv.URL, ProwlarrAPIKey: "k"})}),
 		nil, srv.Client())
 	if err := w.rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
@@ -160,7 +160,7 @@ func TestHarvestMatchesNyaaByViewID(t *testing.T) {
 	info := func(int) EntryInfo { return EntryInfo{Title: "Frieren", Season: 1, SeasonKnown: true} }
 	path := filepath.Join(t.TempDir(), "feed")
 	seedEmptyFeed(t, path)
-	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
+	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"})}),
 		nil, srv.Client())
 	if err := w.rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
@@ -207,7 +207,7 @@ func TestHarvestCachePersistsAcrossRebuilds(t *testing.T) {
 	info := func(int) EntryInfo { return EntryInfo{Title: "Frieren", Season: 1, SeasonKnown: true} }
 	path := filepath.Join(t.TempDir(), "feed")
 	seedEmptyFeed(t, path)
-	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
+	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"})}),
 		nil, srv.Client())
 	if err := w.rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
 		t.Fatalf("first Rebuild: %v", err)
@@ -255,7 +255,7 @@ func TestHarvestTimeSliceEnforced(t *testing.T) {
 	info := func(alID int) EntryInfo { return EntryInfo{Title: fmt.Sprintf("Show %d", alID)} }
 	path := filepath.Join(t.TempDir(), "feed")
 	seedEmptyFeed(t, path)
-	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
+	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"})}),
 		nil, srv.Client())
 	clock := time.Unix(1700000000, 0)
 	w.now = func() time.Time { return clock }
@@ -302,7 +302,7 @@ func TestHarvestRotationResumesAfterCursor(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "feed")
 	seedLedgerWithCursor(t, path, "nyaa:1500")
-	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
+	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"})}),
 		nil, srv.Client())
 	if err := w.rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
@@ -335,7 +335,7 @@ func TestHarvestQueryFailureKeepsSynthetic(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "feed")
 	seedEmptyFeed(t, path)
 	log, rec := capture.New()
-	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
+	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"})}),
 		log, srv.Client())
 	if err := w.rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
@@ -383,7 +383,7 @@ func TestHarvestMalformedResponseSkipsOnlyThatShow(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "feed")
 	seedEmptyFeed(t, path)
 	log, rec := capture.New()
-	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
+	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"})}),
 		log, srv.Client())
 	if err := w.rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
@@ -440,7 +440,7 @@ func TestHarvestRequestErrorSkipsOnlyThatShow(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "feed")
 	seedEmptyFeed(t, path)
 	log, rec := capture.New()
-	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
+	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"})}),
 		log, srv.Client())
 	if err := w.rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
@@ -478,7 +478,7 @@ func TestHarvestUnconfiguredTrackerNeverQueried(t *testing.T) {
 	info := func(int) EntryInfo { return EntryInfo{Title: "Show", Season: 1, SeasonKnown: true} }
 	path := filepath.Join(t.TempDir(), "feed")
 	seedEmptyFeed(t, path)
-	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{ABPasskey: "PK", ABTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
+	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{Live: live(UpstreamConfig{ABPasskey: "PK", ABTorznabURL: srv.URL, ProwlarrAPIKey: "k"})}),
 		nil, srv.Client())
 	if err := w.rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
@@ -538,10 +538,10 @@ func TestHarvestSpendsOneQueryPerTitleCandidate(t *testing.T) {
 				upstreamNyaa: {{Title: "Show S01", Key: "nyaa:42", AniListID: 7}},
 			}
 			w := NewFeedWriter(&FeedWriterConfig{
-				NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k",
+				Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 			}, nil, srv.Client())
 			titles := map[string]string{}
-			w.harvest.harvestTitles(t.Context(), feeds, titles,
+			w.harvest.harvestTitles(t.Context(), w.liveUpstreams(), feeds, titles,
 				func(int) EntryInfo { return EntryInfo{Title: tc.title, Season: 1, SeasonKnown: true} }, "")
 
 			if got := mock.calls(); got != tc.wantCalls {
@@ -588,10 +588,10 @@ func TestHarvestConsumesTheWholeSingleResponse(t *testing.T) {
 		upstreamAB: {{Title: "Frieren S01", Key: "ab:1167293", AniListID: 154587}},
 	}
 	w := NewFeedWriter(&FeedWriterConfig{
-		ABTorznabURL: srv.URL, ABPasskey: "PK", ProwlarrAPIKey: "k",
+		Live: live(UpstreamConfig{ABTorznabURL: srv.URL, ABPasskey: "PK", ProwlarrAPIKey: "k"}),
 	}, nil, srv.Client())
 	titles := map[string]string{}
-	stats, _ := w.harvest.harvestTitles(t.Context(), feeds, titles,
+	stats, _ := w.harvest.harvestTitles(t.Context(), w.liveUpstreams(), feeds, titles,
 		func(int) EntryInfo { return EntryInfo{Title: "Sousou no Frieren"} }, "")
 
 	if mock.calls() != 1 || stats.matched != 1 {
@@ -631,7 +631,7 @@ func TestHarvestMatchesNyaaByInfoHash(t *testing.T) {
 	info := func(int) EntryInfo { return EntryInfo{Title: "Show", Season: 1, SeasonKnown: true} }
 	path := filepath.Join(t.TempDir(), "feed")
 	seedEmptyFeed(t, path)
-	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
+	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"})}),
 		nil, srv.Client())
 	if err := w.rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
@@ -772,9 +772,9 @@ func TestHarvestReportsADegradedCheckpoint(t *testing.T) {
 			defer srv.Close()
 			log, rec := capture.New()
 			w := NewFeedWriter(onStore(t, filepath.Join(t.TempDir(), "feed"), &FeedWriterConfig{
-				NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k",
+				Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 			}), log, srv.Client())
-			w.harvest.harvestTitles(t.Context(), map[string][]journalItem{}, map[string]string{},
+			w.harvest.harvestTitles(t.Context(), w.liveUpstreams(), map[string][]journalItem{}, map[string]string{},
 				func(int) EntryInfo { return EntryInfo{} }, tc.cursor)
 			if got := rec.Contains(warnMsg); got != tc.want {
 				t.Errorf("checkpoint WARN emitted = %v, want %v; log output:\n%s",
@@ -803,13 +803,13 @@ func TestHarvestReportsStrandedReleases(t *testing.T) {
 	defer srv.Close()
 	log, rec := capture.New()
 	w := NewFeedWriter(onStore(t, filepath.Join(t.TempDir(), "feed"), &FeedWriterConfig{
-		NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k",
+		Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 	}), log, srv.Client())
 	feeds := map[string][]journalItem{
 		upstreamNyaa: {{Title: "Show S01", Key: "nyaa:42", AniListID: 7}},
 	}
 	titles := map[string]string{}
-	w.harvest.harvestTitles(t.Context(), feeds, titles, func(int) EntryInfo {
+	w.harvest.harvestTitles(t.Context(), w.liveUpstreams(), feeds, titles, func(int) EntryInfo {
 		return EntryInfo{Title: "Show (2023) (Remux)", Season: 1, SeasonKnown: true}
 	}, "")
 	if got := mock.calls(); got != 3 {
@@ -926,7 +926,7 @@ func TestHarvestScopeWideFailureSkipsRemainingShows(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "feed")
 	seedEmptyFeed(t, path)
 	log, rec := capture.New()
-	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{NyaaTorznabURL: countSrv.URL, ProwlarrAPIKey: "k"}),
+	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{Live: live(UpstreamConfig{NyaaTorznabURL: countSrv.URL, ProwlarrAPIKey: "k"})}),
 		log, countSrv.Client())
 	if err := w.rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
@@ -966,14 +966,14 @@ func TestHarvestCancellationMidQueryIsNotWarnedAsUpstreamFault(t *testing.T) {
 
 	log, rec := capture.New()
 	cfg := onStore(t, filepath.Join(t.TempDir(), "feed"), &FeedWriterConfig{
-		NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k",
+		Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 	})
 	w := NewFeedWriter(cfg, log, srv.Client())
 	feeds := map[string][]journalItem{
 		upstreamNyaa: {{Title: "Show S01", Key: "nyaa:42", AniListID: 7}},
 	}
 	titles := map[string]string{}
-	stats, _ := w.harvest.harvestTitles(ctx, feeds, titles, func(int) EntryInfo { return EntryInfo{Title: "Show", Season: 1, SeasonKnown: true} }, "")
+	stats, _ := w.harvest.harvestTitles(ctx, w.liveUpstreams(), feeds, titles, func(int) EntryInfo { return EntryInfo{Title: "Show", Season: 1, SeasonKnown: true} }, "")
 	if len(titles) != 0 {
 		t.Errorf("titles = %v, want empty (cancelled harvest must cache nothing)", titles)
 	}
@@ -1085,10 +1085,10 @@ func TestHarvestMalformedResponsesLatchAtThreshold(t *testing.T) {
 	}
 	log, rec := capture.New()
 	w := NewFeedWriter(&FeedWriterConfig{
-		NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k",
+		Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 	}, log, srv.Client())
 	titles := map[string]string{}
-	stats, _ := w.harvest.harvestTitles(t.Context(), feeds, titles, func(alID int) EntryInfo { return info[alID] }, "")
+	stats, _ := w.harvest.harvestTitles(t.Context(), w.liveUpstreams(), feeds, titles, func(alID int) EntryInfo { return info[alID] }, "")
 
 	if stats.queries != 3 {
 		t.Errorf("harvest queries = %d, want 3 (the third consecutive malformed show latches the scope)", stats.queries)
@@ -1128,10 +1128,10 @@ func TestHarvestMatchesHashlessRecordAgainstHashBearingResult(t *testing.T) {
 	}
 	log, rec := capture.New()
 	w := NewFeedWriter(&FeedWriterConfig{
-		NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k",
+		Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 	}, log, srv.Client())
 	titles := map[string]string{}
-	stats, _ := w.harvest.harvestTitles(t.Context(), feeds, titles,
+	stats, _ := w.harvest.harvestTitles(t.Context(), w.liveUpstreams(), feeds, titles,
 		func(int) EntryInfo { return EntryInfo{Title: "Show", Season: 1, SeasonKnown: true} }, "")
 
 	if got, want := titles["nyaa:42"], "[SubsPlease] Show - S01 (1080p)"; got != want {
@@ -1172,10 +1172,10 @@ func TestHarvestReportsContradictoryResults(t *testing.T) {
 	}
 	log, rec := capture.New()
 	w := NewFeedWriter(&FeedWriterConfig{
-		NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k",
+		Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 	}, log, srv.Client())
 	titles := map[string]string{}
-	stats, _ := w.harvest.harvestTitles(t.Context(), feeds, titles,
+	stats, _ := w.harvest.harvestTitles(t.Context(), w.liveUpstreams(), feeds, titles,
 		func(int) EntryInfo { return EntryInfo{Title: "Show", Season: 1, SeasonKnown: true} }, "")
 
 	if len(titles) != 0 {
@@ -1224,10 +1224,10 @@ func TestHarvestRejectedResponsesLatchAtThreshold(t *testing.T) {
 	}
 	log, rec := capture.New()
 	w := NewFeedWriter(&FeedWriterConfig{
-		NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k",
+		Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 	}, log, srv.Client())
 	titles := map[string]string{}
-	stats, _ := w.harvest.harvestTitles(t.Context(), feeds, titles, func(alID int) EntryInfo { return info[alID] }, "")
+	stats, _ := w.harvest.harvestTitles(t.Context(), w.liveUpstreams(), feeds, titles, func(alID int) EntryInfo { return info[alID] }, "")
 
 	if stats.queries != 3 {
 		t.Errorf("harvest queries = %d, want 3 (the third consecutive rejected show latches the scope)", stats.queries)
@@ -1277,10 +1277,10 @@ func TestHarvestMalformedResponseRunResetsAfterSuccessfulPage(t *testing.T) {
 	}
 	log, _ := capture.New()
 	w := NewFeedWriter(&FeedWriterConfig{
-		NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k",
+		Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 	}, log, srv.Client())
 	titles := map[string]string{}
-	stats, _ := w.harvest.harvestTitles(t.Context(), feeds, titles, func(alID int) EntryInfo { return info[alID] }, "")
+	stats, _ := w.harvest.harvestTitles(t.Context(), w.liveUpstreams(), feeds, titles, func(alID int) EntryInfo { return info[alID] }, "")
 
 	if stats.queries != 6 {
 		t.Errorf("harvest queries = %d, want 6 (a successful empty page resets the malformed run)", stats.queries)
@@ -1316,10 +1316,10 @@ func TestHarvestOpportunisticMatchSkipsSatisfiedGroup(t *testing.T) {
 	info := map[int]EntryInfo{7: {Title: "Show A"}, 8: {Title: "Show B"}}
 	log, _ := capture.New()
 	w := NewFeedWriter(&FeedWriterConfig{
-		NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k",
+		Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 	}, log, srv.Client())
 	titles := map[string]string{}
-	stats, _ := w.harvest.harvestTitles(t.Context(), feeds, titles, func(alID int) EntryInfo { return info[alID] }, "")
+	stats, _ := w.harvest.harvestTitles(t.Context(), w.liveUpstreams(), feeds, titles, func(alID int) EntryInfo { return info[alID] }, "")
 
 	if mock.calls() != 1 || stats.queries != 1 {
 		t.Errorf("harvest queries = %d (HTTP calls %d), want 1 (the satisfied group must be skipped without a query)", stats.queries, mock.calls())
@@ -1368,10 +1368,10 @@ func TestHarvestOpportunisticMatchUsesTheOtherShowsVocabulary(t *testing.T) {
 	info := map[int]EntryInfo{7: {Title: "Show A"}, 8: {Title: "Shou Bii"}}
 	log, _ := capture.New()
 	w := NewFeedWriter(&FeedWriterConfig{
-		NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k",
+		Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 	}, log, srv.Client())
 	titles := map[string]string{}
-	stats, _ := w.harvest.harvestTitles(t.Context(), feeds, titles, func(alID int) EntryInfo { return info[alID] }, "")
+	stats, _ := w.harvest.harvestTitles(t.Context(), w.liveUpstreams(), feeds, titles, func(alID int) EntryInfo { return info[alID] }, "")
 
 	if mock.calls() != 1 || stats.queries != 1 {
 		t.Errorf("harvest queries = %d (HTTP calls %d), want 1 (B is titled opportunistically)", stats.queries, mock.calls())
@@ -1420,10 +1420,10 @@ func TestHarvestRequestRejectionResetsMalformedRun(t *testing.T) {
 	}
 	log, _ := capture.New()
 	w := NewFeedWriter(&FeedWriterConfig{
-		NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k",
+		Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 	}, log, srv.Client())
 	titles := map[string]string{}
-	stats, _ := w.harvest.harvestTitles(t.Context(), feeds, titles, func(alID int) EntryInfo { return info[alID] }, "")
+	stats, _ := w.harvest.harvestTitles(t.Context(), w.liveUpstreams(), feeds, titles, func(alID int) EntryInfo { return info[alID] }, "")
 
 	if stats.queries != 6 {
 		t.Errorf("harvest queries = %d, want 6 (a request-scoped rejection must reset the malformed run like a success)", stats.queries)
@@ -1518,7 +1518,7 @@ func TestRequestScopedHarvestError(t *testing.T) {
 // (the c2 audit regression: a one-show rejection wrongly condemned the whole
 // scope).
 func TestRequestScopedClassificationSurvivesKeyRedaction(t *testing.T) {
-	u := &upstream{now: time.Now, name: upstreamNyaa, apiKey: "2"}
+	u := &upstream{warns: &scopeWarns{}, now: time.Now, name: upstreamNyaa, apiKey: "2"}
 	err := u.classifyParseError(newUpstreamDocError("201", "missing parameter (apikey=2)"))
 	docErr, ok := errors.AsType[*upstreamDocError](err)
 	if !ok {
@@ -1582,10 +1582,10 @@ func TestHarvestHTTPStatusFailureScoping(t *testing.T) {
 			info := map[int]EntryInfo{7: {Title: "Show A"}, 8: {Title: "Show B"}}
 			log, rec := capture.New()
 			w := NewFeedWriter(&FeedWriterConfig{
-				NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k",
+				Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 			}, log, srv.Client())
 			titles := map[string]string{}
-			stats, _ := w.harvest.harvestTitles(t.Context(), feeds, titles, func(alID int) EntryInfo { return info[alID] }, "")
+			stats, _ := w.harvest.harvestTitles(t.Context(), w.liveUpstreams(), feeds, titles, func(alID int) EntryInfo { return info[alID] }, "")
 
 			if _, ok := titles["nyaa:42"]; ok {
 				t.Errorf("titles = %v, want no cached title for the rejected show", titles)
@@ -2166,10 +2166,10 @@ func TestUpstreamFailureWarnsOnce(t *testing.T) {
 
 	log, rec := capture.New()
 	w := NewFeedWriter(&FeedWriterConfig{
-		NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k",
+		Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 	}, log, srv.Client())
 
-	u := upstreamForScope(w.harvest.upstreams, upstreamNyaa)
+	u := upstreamForScope(w.liveUpstreams(), upstreamNyaa)
 	if u == nil {
 		t.Fatal("no nyaa upstream wired")
 	}
@@ -2214,10 +2214,10 @@ func TestHarvestServesTheArrsVocabularyAlias(t *testing.T) {
 		upstreamAB: {{Title: "Frieren S01", Key: "ab:1167293", AniListID: 154587}},
 	}
 	w := NewFeedWriter(&FeedWriterConfig{
-		ABTorznabURL: srv.URL, ABPasskey: "PK", ProwlarrAPIKey: "k",
+		Live: live(UpstreamConfig{ABTorznabURL: srv.URL, ABPasskey: "PK", ProwlarrAPIKey: "k"}),
 	}, nil, srv.Client())
 	titles := map[string]string{}
-	stats, _ := w.harvest.harvestTitles(t.Context(), feeds, titles,
+	stats, _ := w.harvest.harvestTitles(t.Context(), w.liveUpstreams(), feeds, titles,
 		func(int) EntryInfo { return EntryInfo{Title: "Sousou no Frieren"} }, "")
 
 	if mock.calls() != 1 || stats.matched != 1 {
@@ -2277,10 +2277,10 @@ func TestHarvestRefusalsThatAreNotThisShowsDoNotLatchTheScope(t *testing.T) {
 			}
 			log, rec := capture.New()
 			w := NewFeedWriter(&FeedWriterConfig{
-				NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k",
+				Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 			}, log, srv.Client())
 			titles := map[string]string{}
-			stats, _ := w.harvest.harvestTitles(t.Context(), feeds, titles, func(alID int) EntryInfo { return info[alID] }, "")
+			stats, _ := w.harvest.harvestTitles(t.Context(), w.liveUpstreams(), feeds, titles, func(alID int) EntryInfo { return info[alID] }, "")
 
 			if stats.queries != len(names) {
 				t.Errorf("harvest queries = %d, want %d: a refusal naming none of THIS show's pending releases is not no-progress",
@@ -2357,10 +2357,10 @@ func TestHarvestConflictsNamingAlreadyTitledKeysDoNotLatchTheScope(t *testing.T)
 	}
 	log, rec := capture.New()
 	w := NewFeedWriter(&FeedWriterConfig{
-		NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k",
+		Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 	}, log, srv.Client())
 	titles := map[string]string{}
-	stats, _ := w.harvest.harvestTitles(t.Context(), feeds, titles, func(alID int) EntryInfo { return info[alID] }, "")
+	stats, _ := w.harvest.harvestTitles(t.Context(), w.liveUpstreams(), feeds, titles, func(alID int) EntryInfo { return info[alID] }, "")
 
 	if stats.queries != len(names) {
 		t.Errorf("harvest queries = %d, want %d: a refusal naming a key already titled THIS run is not this show's no-progress",
@@ -2412,10 +2412,10 @@ func TestHarvestPartialProgressDoesNotLatchTheScope(t *testing.T) {
 	}
 	log, rec := capture.New()
 	w := NewFeedWriter(&FeedWriterConfig{
-		NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k",
+		Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 	}, log, srv.Client())
 	titles := map[string]string{}
-	stats, _ := w.harvest.harvestTitles(t.Context(), feeds, titles, func(alID int) EntryInfo { return info[alID] }, "")
+	stats, _ := w.harvest.harvestTitles(t.Context(), w.liveUpstreams(), feeds, titles, func(alID int) EntryInfo { return info[alID] }, "")
 
 	if stats.queries != 2*shows {
 		t.Errorf("harvest queries = %d, want %d: a show that cached a title must not condemn the scope",
@@ -2484,10 +2484,10 @@ func TestHarvestLadderStopsAtTheFirstSatisfyingCandidate(t *testing.T) {
 	}}
 	log, rec := capture.New()
 	w := NewFeedWriter(&FeedWriterConfig{
-		NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k",
+		Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 	}, log, srv.Client())
 	titles := map[string]string{}
-	stats, _ := w.harvest.harvestTitles(t.Context(), feeds, titles,
+	stats, _ := w.harvest.harvestTitles(t.Context(), w.liveUpstreams(), feeds, titles,
 		func(int) EntryInfo { return EntryInfo{Title: "Hunter x Hunter (2011)", Season: 1, SeasonKnown: true} }, "")
 
 	if stats.queries != 1 {
@@ -2524,10 +2524,10 @@ func TestHarvestLadderAdvancesToTheStrippedTitle(t *testing.T) {
 		{Title: "Show S01", Key: "nyaa:42", AniListID: 7},
 	}}
 	w := NewFeedWriter(&FeedWriterConfig{
-		NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k",
+		Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 	}, nil, srv.Client())
 	titles := map[string]string{}
-	stats, _ := w.harvest.harvestTitles(t.Context(), feeds, titles,
+	stats, _ := w.harvest.harvestTitles(t.Context(), w.liveUpstreams(), feeds, titles,
 		func(int) EntryInfo { return EntryInfo{Title: "Hunter x Hunter (2011)", Season: 1, SeasonKnown: true} }, "")
 
 	if stats.queries != 2 {
@@ -2562,9 +2562,9 @@ func TestHarvestExhaustedLadderLogsOnceAtDebug(t *testing.T) {
 	}}
 	log, rec := capture.New()
 	w := NewFeedWriter(&FeedWriterConfig{
-		NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k",
+		Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 	}, log, srv.Client())
-	stats, _ := w.harvest.harvestTitles(t.Context(), feeds, map[string]string{},
+	stats, _ := w.harvest.harvestTitles(t.Context(), w.liveUpstreams(), feeds, map[string]string{},
 		func(int) EntryInfo { return EntryInfo{Title: "A (B) (C)"} }, "")
 
 	if stats.queries != 3 {
@@ -2608,9 +2608,9 @@ func TestHarvestCleanZeroMatchesNeverLatchTheScope(t *testing.T) {
 	}
 	log, rec := capture.New()
 	w := NewFeedWriter(&FeedWriterConfig{
-		NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k",
+		Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 	}, log, srv.Client())
-	stats, _ := w.harvest.harvestTitles(t.Context(), feeds, map[string]string{},
+	stats, _ := w.harvest.harvestTitles(t.Context(), w.liveUpstreams(), feeds, map[string]string{},
 		func(alID int) EntryInfo { return info[alID] }, "")
 
 	if stats.queries != shows {
@@ -2661,10 +2661,10 @@ func TestHarvestCredentialErrorDocumentLatchesTheScope(t *testing.T) {
 	info := map[int]EntryInfo{7: {Title: "Show A"}, 8: {Title: "Show B"}}
 	log, rec := capture.New()
 	w := NewFeedWriter(&FeedWriterConfig{
-		NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k",
+		Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 	}, log, srv.Client())
 	titles := map[string]string{}
-	stats, _ := w.harvest.harvestTitles(t.Context(), feeds, titles, func(alID int) EntryInfo { return info[alID] }, "")
+	stats, _ := w.harvest.harvestTitles(t.Context(), w.liveUpstreams(), feeds, titles, func(alID int) EntryInfo { return info[alID] }, "")
 
 	if got := rec.CountLevel(slog.LevelWarn, scopeWarnMsg); got != 1 {
 		t.Errorf("the scope's latch logged at WARN %d times, want 1; log output:\n%s",
@@ -2722,10 +2722,10 @@ func TestHarvestFruitlessBackstopLatchesOnCleanlyRefusedShows(t *testing.T) {
 	}
 	log, rec := capture.New()
 	w := NewFeedWriter(&FeedWriterConfig{
-		NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k",
+		Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 	}, log, srv.Client())
 	titles := map[string]string{}
-	stats, _ := w.harvest.harvestTitles(t.Context(), map[string][]journalItem{upstreamNyaa: feed},
+	stats, _ := w.harvest.harvestTitles(t.Context(), w.liveUpstreams(), map[string][]journalItem{upstreamNyaa: feed},
 		titles, func(alID int) EntryInfo { return info[alID] }, "")
 
 	if stats.queries != consecutiveFruitlessLatch {
@@ -2781,10 +2781,10 @@ func TestHarvestShowThatTitledSomethingIsNotChargedForALaterRejection(t *testing
 	}
 	log, rec := capture.New()
 	w := NewFeedWriter(&FeedWriterConfig{
-		NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k",
+		Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 	}, log, srv.Client())
 	titles := map[string]string{}
-	stats, _ := w.harvest.harvestTitles(t.Context(), map[string][]journalItem{upstreamNyaa: feed},
+	stats, _ := w.harvest.harvestTitles(t.Context(), w.liveUpstreams(), map[string][]journalItem{upstreamNyaa: feed},
 		titles, func(alID int) EntryInfo { return info[alID] }, "")
 
 	if stats.queries != 2*shows {

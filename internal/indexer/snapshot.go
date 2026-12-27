@@ -16,8 +16,10 @@ type Snapshot struct {
 // Generation is the feed.generations id of the publish that built s.
 func (s *Snapshot) Generation() uint64 { return s.gen }
 
-// Served counts the items scope serves at now: first seen inside the feed's
-// window. A scope the feed has no tree for serves none.
+// Served counts the items scope's journal serves at now: first seen inside
+// the feed's window, the count each run row and generation records. An
+// AnimeBytes item is also linked under the request's passkey (feedFor). A
+// scope the feed has no tree for serves none.
 func (s *Snapshot) Served(scope string, now time.Time) int {
 	switch scope {
 	case upstreamNyaa:

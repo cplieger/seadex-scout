@@ -48,8 +48,9 @@ func TestUpstreamSearchPreservesExistingQuery(t *testing.T) {
 	defer srv.Close()
 
 	u := &upstream{
-		now:  time.Now,
-		http: srv.Client(), log: slog.Default(), name: upstreamNyaa,
+		warns: &scopeWarns{},
+		now:   time.Now,
+		http:  srv.Client(), log: slog.Default(), name: upstreamNyaa,
 		feed: srv.URL + "/api?indexer=1#client-fragment", apiKey: "prowlarr-key",
 	}
 	items, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
@@ -99,7 +100,7 @@ func TestUpstreamSearchDropsForeignDownloadURLs(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	u := &upstream{now: time.Now, http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL + "/api"}
+	u := &upstream{warns: &scopeWarns{}, now: time.Now, http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL + "/api"}
 	items, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 	if err != nil {
 		t.Fatalf("search: %v", err)
@@ -180,7 +181,7 @@ func TestUpstreamSearchMalformedResponseIsOneAttempt(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	u := &upstream{now: time.Now, http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
+	u := &upstream{warns: &scopeWarns{}, now: time.Now, http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
 	_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
 	if !malformedUpstreamBody(err) {
 		t.Fatalf("search on a truncated body = %v, want a malformed-body error", err)
@@ -245,7 +246,7 @@ func TestFetchAndParseClassifiesTorznabErrorDoc(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			u := &upstream{now: time.Now, http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
+			u := &upstream{warns: &scopeWarns{}, now: time.Now, http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
 			_, err := u.fetchAndParse(t.Context(), srv.URL)
 			if err == nil {
 				t.Fatal("fetchAndParse on an undecodable feed returned nil error")
@@ -283,7 +284,7 @@ func TestUpstreamSearchTorznabErrorDocAttempts(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		u := &upstream{now: time.Now, http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
+		u := &upstream{warns: &scopeWarns{}, now: time.Now, http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
 		_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
 		if err == nil {
 			t.Fatal("search against a code-100 error document returned nil error")
@@ -317,7 +318,7 @@ func TestUpstreamSearchTorznabErrorDocAttempts(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		u := &upstream{now: time.Now, http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
+		u := &upstream{warns: &scopeWarns{}, now: time.Now, http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
 		if _, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}}); err == nil {
 			t.Fatal("search against a code-900 error document returned nil error")
 		}
@@ -404,7 +405,7 @@ func TestUpstreamSearchRedactsAPIKeyInTorznabErrorDoc(t *testing.T) {
 			}
 
 			log, rec := capture.New()
-			u := &upstream{now: time.Now, http: srv.Client(), log: log, name: upstreamNyaa, feed: feed, apiKey: key}
+			u := &upstream{warns: &scopeWarns{}, now: time.Now, http: srv.Client(), log: log, name: upstreamNyaa, feed: feed, apiKey: key}
 			_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 			if err == nil {
 				t.Fatal("search against an error document returned nil error")
@@ -456,7 +457,7 @@ func TestUpstreamSearchRedactsReflectedBasicAuthorization(t *testing.T) {
 			token := base64.StdEncoding.EncodeToString([]byte(userinfo.Username() + ":" + password))
 
 			log, rec := capture.New()
-			u := &upstream{now: time.Now, http: srv.Client(), log: log, name: upstreamNyaa, feed: parsed.String()}
+			u := &upstream{warns: &scopeWarns{}, now: time.Now, http: srv.Client(), log: log, name: upstreamNyaa, feed: parsed.String()}
 			if _, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}}); err == nil {
 				t.Fatal("search against an error document returned nil error")
 			} else if strings.Contains(err.Error(), token[:8]) {
@@ -512,7 +513,7 @@ func TestUpstreamSearchRedactsAndBoundsGenericDecodeError(t *testing.T) {
 			}
 
 			log, rec := capture.New()
-			u := &upstream{now: time.Now, http: srv.Client(), log: log, name: upstreamNyaa, feed: feed, apiKey: key}
+			u := &upstream{warns: &scopeWarns{}, now: time.Now, http: srv.Client(), log: log, name: upstreamNyaa, feed: feed, apiKey: key}
 			_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 			if err == nil {
 				t.Fatal("search against a garbled <size> body returned nil error")
@@ -622,7 +623,7 @@ func TestUpstreamSearchRedactsAcrossTheSanitizer(t *testing.T) {
 			parsed.RawQuery = tc.rawQuery
 
 			log, rec := capture.New()
-			u := &upstream{now: time.Now, http: srv.Client(), log: log, name: upstreamNyaa, feed: parsed.String()}
+			u := &upstream{warns: &scopeWarns{}, now: time.Now, http: srv.Client(), log: log, name: upstreamNyaa, feed: parsed.String()}
 			_, _, err = u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 			if err == nil {
 				t.Fatal("search against an error document returned nil error")
@@ -644,7 +645,7 @@ func TestUpstreamSearchRedactsAcrossTheSanitizer(t *testing.T) {
 // sanitized text "a a a" holds the key twice, sharing a rune, and redacting one
 // occurrence before finding the other leaves "a " readable.
 func TestClassifyParseErrorRedactsOverlappingOccurrences(t *testing.T) {
-	u := &upstream{now: time.Now, name: upstreamNyaa, apiKey: "a a"}
+	u := &upstream{warns: &scopeWarns{}, now: time.Now, name: upstreamNyaa, apiKey: "a a"}
 	err := u.classifyParseError(newUpstreamDocError("100", "a\ra a"))
 	docErr, ok := errors.AsType[*upstreamDocError](err)
 	if !ok {
@@ -659,7 +660,7 @@ func TestClassifyParseErrorRedactsOverlappingOccurrences(t *testing.T) {
 // description already fit upstreamTextMaxBytes, so Error()'s own bound leaves
 // each with its one cut marker and no second one.
 func TestClassifyParseErrorCapsOnce(t *testing.T) {
-	u := &upstream{now: time.Now, name: upstreamNyaa, apiKey: "prowlarr-key-6a0f"}
+	u := &upstream{warns: &scopeWarns{}, now: time.Now, name: upstreamNyaa, apiKey: "prowlarr-key-6a0f"}
 	long := strings.Repeat("x", 3*upstreamTextMaxBytes) + "prowlarr-key-6a0f"
 	err := u.classifyParseError(newUpstreamDocError("100"+long, long))
 	docErr, ok := errors.AsType[*upstreamDocError](err)
@@ -686,7 +687,7 @@ func TestUpstreamSearchRedactsQuotedCredential(t *testing.T) {
 	defer srv.Close()
 
 	log, rec := capture.New()
-	u := &upstream{now: time.Now, http: srv.Client(), log: log, name: upstreamNyaa, feed: srv.URL, apiKey: apiKey}
+	u := &upstream{warns: &scopeWarns{}, now: time.Now, http: srv.Client(), log: log, name: upstreamNyaa, feed: srv.URL, apiKey: apiKey}
 	_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 	if err == nil {
 		t.Fatal("search against a garbled <size> body returned nil error")
@@ -711,7 +712,7 @@ func TestFetchAndParseRateLimitCarriesRetryAfterHint(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	u := &upstream{now: time.Now, http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
+	u := &upstream{warns: &scopeWarns{}, now: time.Now, http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
 	_, err := u.fetchAndParse(t.Context(), srv.URL)
 	if err == nil {
 		t.Fatal("fetchAndParse on a 429 returned nil error")
@@ -751,7 +752,7 @@ func TestUpstreamSearchSendsOnce(t *testing.T) {
 				w.WriteHeader(tc.status)
 			}))
 			t.Cleanup(srv.Close)
-			u := &upstream{now: time.Now, http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
+			u := &upstream{warns: &scopeWarns{}, now: time.Now, http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
 			_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
 			statusErr, ok := errors.AsType[*httpclient.StatusError](err)
 			if !ok || statusErr.Code != tc.status {
@@ -783,7 +784,7 @@ func TestUpstreamSearchRedactsUserinfoAcrossRetryLogging(t *testing.T) {
 
 	feed := strings.Replace(srv.URL, "http://", "http://secret-token@", 1) + "/1/api?apikey=secret-value"
 	log, rec := capture.New()
-	u := &upstream{now: time.Now, http: srv.Client(), log: log, name: upstreamNyaa, feed: feed}
+	u := &upstream{warns: &scopeWarns{}, now: time.Now, http: srv.Client(), log: log, name: upstreamNyaa, feed: feed}
 	_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
 	if err == nil {
 		t.Fatal("search against a permanently 503 endpoint returned nil error")
@@ -824,7 +825,7 @@ func TestUpstreamSearchRejectsOversizedResponse(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	u := &upstream{now: time.Now, http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
+	u := &upstream{warns: &scopeWarns{}, now: time.Now, http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
 	_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 	if err == nil {
 		t.Fatal("search with an oversized upstream body returned nil, want *httpclient.ResponseTooLargeError")
@@ -858,7 +859,7 @@ func TestUpstreamSearchRejectsOversizedResponse(t *testing.T) {
 // request-build failure for a URL http.NewRequestWithContext cannot accept.
 func TestSearchRejectsUnparseableUpstreamURLs(t *testing.T) {
 	t.Run("unparseable configured feed URL", func(t *testing.T) {
-		u := &upstream{now: time.Now, log: slog.Default(), name: upstreamNyaa, feed: "http://userinfo-token-3b8d@prowlarr:9696/api%zz"}
+		u := &upstream{warns: &scopeWarns{}, now: time.Now, log: slog.Default(), name: upstreamNyaa, feed: "http://userinfo-token-3b8d@prowlarr:9696/api%zz"}
 		_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 		if err == nil || !strings.Contains(err.Error(), "invalid upstream feed URL") {
 			t.Errorf("search error = %v, want the invalid-feed-URL error before any HTTP call", err)
@@ -868,7 +869,7 @@ func TestSearchRejectsUnparseableUpstreamURLs(t *testing.T) {
 		}
 	})
 	t.Run("unbuildable request URL", func(t *testing.T) {
-		u := &upstream{now: time.Now, http: &http.Client{}, log: slog.Default(), name: upstreamNyaa}
+		u := &upstream{warns: &scopeWarns{}, now: time.Now, http: &http.Client{}, log: slog.Default(), name: upstreamNyaa}
 		if _, err := u.fetchAndParse(t.Context(), ":"); err == nil {
 			t.Error("fetchAndParse(\":\") = nil error, want a request-build failure")
 		}
@@ -891,7 +892,7 @@ func TestUpstreamSearchStatusErrorOmitsUserinfoAndQuery(t *testing.T) {
 
 	feed := strings.Replace(srv.URL, "http://", "http://secret-token@", 1) + "/1/api?apikey=secret-value"
 	log, rec := capture.New()
-	u := &upstream{now: time.Now, http: srv.Client(), log: log, name: upstreamNyaa, feed: feed}
+	u := &upstream{warns: &scopeWarns{}, now: time.Now, http: srv.Client(), log: log, name: upstreamNyaa, feed: feed}
 	_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 	if err == nil {
 		t.Fatal("search against a 404 endpoint returned nil error")
@@ -986,7 +987,7 @@ func TestFilterDownloadURLsWarnsOnDroppedItems(t *testing.T) {
 	defer srv.Close()
 
 	log, rec := capture.New()
-	u := &upstream{now: time.Now, http: srv.Client(), log: log, name: upstreamNyaa, feed: srv.URL + "/api"}
+	u := &upstream{warns: &scopeWarns{}, now: time.Now, http: srv.Client(), log: log, name: upstreamNyaa, feed: srv.URL + "/api"}
 	items, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 	if err != nil {
 		t.Fatalf("search: %v", err)
@@ -1028,7 +1029,7 @@ func TestFilterDownloadURLsWarnsOnDroppedItems(t *testing.T) {
 		_, _ = io.WriteString(w, strings.ReplaceAll(cleanTmpl, "HOST", r.Host))
 	}))
 	defer cleanSrv.Close()
-	cu := &upstream{now: time.Now, http: cleanSrv.Client(), log: cleanLog, name: upstreamNyaa, feed: cleanSrv.URL + "/api"}
+	cu := &upstream{warns: &scopeWarns{}, now: time.Now, http: cleanSrv.Client(), log: cleanLog, name: upstreamNyaa, feed: cleanSrv.URL + "/api"}
 	if _, _, err := cu.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}}); err != nil {
 		t.Fatalf("clean search: %v", err)
 	}
@@ -1055,7 +1056,7 @@ func TestUpstreamSearchReportsRawPageCount(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	u := &upstream{now: time.Now, http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL + "/api"}
+	u := &upstream{warns: &scopeWarns{}, now: time.Now, http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL + "/api"}
 	items, raw, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 	if err != nil {
 		t.Fatalf("search: %v", err)
@@ -1078,7 +1079,7 @@ func TestUpstreamSearchReportsRawPageCount(t *testing.T) {
 // clickable links are being stripped.
 func TestFilterDownloadURLsWarnsOnBlankedDisplayURLs(t *testing.T) {
 	log, rec := capture.New()
-	u := &upstream{now: time.Now, log: log, name: upstreamNyaa, feed: "http://prowlarr:9696/1/api"}
+	u := &upstream{warns: &scopeWarns{}, now: time.Now, log: log, name: upstreamNyaa, feed: "http://prowlarr:9696/1/api"}
 	items := []item{
 		{
 			Title: "both display fields hostile", DownloadURL: "http://prowlarr:9696/1/download?link=a",
@@ -1113,7 +1114,7 @@ func TestFilterDownloadURLsWarnsOnBlankedDisplayURLs(t *testing.T) {
 
 	// A clean response must not warn at all.
 	cleanLog, cleanRec := capture.New()
-	cu := &upstream{now: time.Now, log: cleanLog, name: upstreamNyaa, feed: "http://prowlarr:9696/1/api"}
+	cu := &upstream{warns: &scopeWarns{}, now: time.Now, log: cleanLog, name: upstreamNyaa, feed: "http://prowlarr:9696/1/api"}
 	cu.filterDownloadURLs([]item{{
 		Title: "clean", DownloadURL: "http://prowlarr:9696/1/download?link=b",
 		InfoURL: "https://nyaa.si/view/1", GUID: "https://nyaa.si/view/1",
@@ -1140,7 +1141,7 @@ func serveRecordedNyaaPage(t *testing.T, edit func(string) string) *upstream {
 	}))
 	t.Cleanup(srv.Close)
 	body = edit(strings.ReplaceAll(string(raw), "@ORIGIN@", srv.URL))
-	return &upstream{now: time.Now, http: srv.Client(), name: upstreamNyaa, feed: srv.URL + "/22/api"}
+	return &upstream{warns: &scopeWarns{}, now: time.Now, http: srv.Client(), name: upstreamNyaa, feed: srv.URL + "/22/api"}
 }
 
 // TestUpstreamSearchKeepsRecordedNyaaPageLinks pins the recorded Prowlarr Nyaa
@@ -1283,7 +1284,7 @@ func TestSearchBoundsAttemptWithoutClientTimeout(t *testing.T) {
 
 	client := srv.Client()
 	client.Timeout = 0
-	assertAttemptTimedOut(t, &upstream{now: time.Now, http: client, log: slog.Default(), name: upstreamNyaa, feed: srv.URL}, calls)
+	assertAttemptTimedOut(t, &upstream{warns: &scopeWarns{}, now: time.Now, http: client, log: slog.Default(), name: upstreamNyaa, feed: srv.URL}, calls)
 }
 
 // TestSearchAttemptTimeoutAwaitingHeaders: a client-level timeout before the
@@ -1294,7 +1295,7 @@ func TestSearchAttemptTimeoutAwaitingHeaders(t *testing.T) {
 
 	client := srv.Client()
 	client.Timeout = 150 * time.Millisecond
-	assertAttemptTimedOut(t, &upstream{now: time.Now, http: client, log: slog.Default(), name: upstreamNyaa, feed: srv.URL}, calls)
+	assertAttemptTimedOut(t, &upstream{warns: &scopeWarns{}, now: time.Now, http: client, log: slog.Default(), name: upstreamNyaa, feed: srv.URL}, calls)
 }
 
 // TestSearchAttemptTimeoutReadingBody: the same timer firing while an
@@ -1305,7 +1306,7 @@ func TestSearchAttemptTimeoutReadingBody(t *testing.T) {
 
 	client := srv.Client()
 	client.Timeout = 150 * time.Millisecond
-	assertAttemptTimedOut(t, &upstream{now: time.Now, http: client, log: slog.Default(), name: upstreamNyaa, feed: srv.URL}, calls)
+	assertAttemptTimedOut(t, &upstream{warns: &scopeWarns{}, now: time.Now, http: client, log: slog.Default(), name: upstreamNyaa, feed: srv.URL}, calls)
 }
 
 // TestSearchDoesNotRetryExpiredCallerContext pins the other half of the split:
@@ -1318,7 +1319,7 @@ func TestSearchDoesNotRetryExpiredCallerContext(t *testing.T) {
 
 	client := srv.Client()
 	client.Timeout = time.Minute
-	u := &upstream{now: time.Now, http: client, log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
+	u := &upstream{warns: &scopeWarns{}, now: time.Now, http: client, log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
 	ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
 	defer cancel()
 	_, _, err := u.search(ctx, url.Values{"t": {"search"}, "q": {"x"}})
@@ -1346,7 +1347,7 @@ func TestFilterDownloadURLsKeepsDisplayOnsetWhenPageFullyDropped(t *testing.T) {
 		recoveryMsg = "upstream display URLs back on the tracker's canonical host"
 	)
 	log, rec := capture.New()
-	u := &upstream{now: time.Now, log: log, name: upstreamNyaa, feed: "http://prowlarr:9696/1/api"}
+	u := &upstream{warns: &scopeWarns{}, now: time.Now, log: log, name: upstreamNyaa, feed: "http://prowlarr:9696/1/api"}
 
 	// Onset: a kept item carrying a hostile display URL arms displayWarned.
 	u.filterDownloadURLs([]item{{
@@ -1369,7 +1370,7 @@ func TestFilterDownloadURLsKeepsDisplayOnsetWhenPageFullyDropped(t *testing.T) {
 		t.Errorf("display-recovery INFO count = %d, want 0 (nothing was observed on a fully dropped page); log output:\n%s",
 			n, strings.Join(rec.Messages(), "\n"))
 	}
-	if !u.displayWarned.Load() {
+	if !u.warns.display.Load() {
 		t.Error("displayWarned = false, want the onset state retained across a fully dropped page")
 	}
 
@@ -1395,7 +1396,7 @@ func TestFilterDownloadURLsKeepsDisplayOnsetWhenSurvivorsCarryNoDisplayURL(t *te
 		recoveryMsg = "upstream display URLs back on the tracker's canonical host"
 	)
 	log, rec := capture.New()
-	u := &upstream{now: time.Now, log: log, name: upstreamNyaa, feed: "http://prowlarr:9696/1/api"}
+	u := &upstream{warns: &scopeWarns{}, now: time.Now, log: log, name: upstreamNyaa, feed: "http://prowlarr:9696/1/api"}
 
 	// Onset: a kept item carrying a hostile display URL arms displayWarned.
 	u.filterDownloadURLs([]item{{
@@ -1416,7 +1417,7 @@ func TestFilterDownloadURLsKeepsDisplayOnsetWhenSurvivorsCarryNoDisplayURL(t *te
 		t.Errorf("display-recovery INFO count = %d, want 0 (no display field was inspected); log output:\n%s",
 			n, strings.Join(rec.Messages(), "\n"))
 	}
-	if !u.displayWarned.Load() {
+	if !u.warns.display.Load() {
 		t.Error("displayWarned = false, want the onset state retained across a page carrying no display URLs")
 	}
 }
@@ -1492,7 +1493,7 @@ func TestUpstreamSecretsRedactionScope(t *testing.T) {
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			u := &upstream{now: time.Now, name: upstreamNyaa, feed: "http://prowlarr:9696/1/api?" + tc.rawQuery}
+			u := &upstream{warns: &scopeWarns{}, now: time.Now, name: upstreamNyaa, feed: "http://prowlarr:9696/1/api?" + tc.rawQuery}
 			got := u.upstreamSecrets()
 			for _, want := range tc.want {
 				if !has(got, want) {
@@ -1530,7 +1531,8 @@ func TestSearchCredentialRejectionIsAFailedSearch(t *testing.T) {
 
 			log, rec := capture.New()
 			ix := New(&Config{
-				Feed: servedEmpty(), NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k",
+				Feed: servedEmpty(),
+				Live: live(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 			}, log, srv.Client())
 
 			items, stats, fault := ix.query(t.Context(),
@@ -1598,7 +1600,7 @@ func TestSearchLogsNoSecretOrRejectedValue(t *testing.T) {
 	defer srv.Close()
 
 	log, rec := capture.New()
-	ix := warmedIndexer(&Config{Feed: storeAt(t, path).feed, ABTorznabURL: srv.URL, ProwlarrAPIKey: apiKey, ABPasskey: passkey}, log, srv.Client())
+	ix := warmedIndexer(&Config{Feed: storeAt(t, path).feed, Live: live(UpstreamConfig{ABTorznabURL: srv.URL, ProwlarrAPIKey: apiKey, ABPasskey: passkey})}, log, srv.Client())
 	for range 2 {
 		if items, _, fault := ix.query(t.Context(), url.Values{"t": {"tvsearch"}, "q": {"Frieren"}}, "ab"); len(items) != 1 || fault != nil {
 			t.Fatalf("ab search = %d items (fault=%+v), want the one curated item", len(items), fault)

@@ -114,8 +114,10 @@ func offeringFixture() (entries []seadex.Entry, info FeedInfo) {
 
 func offeringWriter(fs *feedStore, now time.Time) excludingWriter {
 	w := NewFeedWriter(&FeedWriterConfig{
-		Store: fs.st, Tables: fs.tables, Feed: fs.feed,
-		NyaaTorznabURL: "http://prowlarr/1/api", ABTorznabURL: "http://prowlarr/2/api",
+		Store:  fs.st,
+		Tables: fs.tables,
+		Feed:   fs.feed,
+		Live:   live(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api", ABTorznabURL: "http://prowlarr/2/api"}),
 	}, nil, nil)
 	w.now = func() time.Time { return now }
 	return excludingWriter{w}

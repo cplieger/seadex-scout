@@ -103,6 +103,10 @@ type Deps struct {
 	// Calls reports the Prowlarr scopes' calls each publish stores; nil
 	// stores no Prowlarr scope.
 	Calls ScopeCallSource
+	// Indexer is the Indexer configuration now, which decides whether the
+	// feed is configured and the ab scope's passkey is usable
+	// (indexer.UnusableABPasskey); nil configures neither.
+	Indexer func() *indexer.UpstreamConfig
 	// Build is the judgement build the view records.
 	Build string
 	// PollInterval is the quick-check interval, which sizes the tick streaks'
@@ -112,9 +116,6 @@ type Deps struct {
 	// ConnectionsVersion is the version of the Connections part Library was
 	// built from.
 	ConnectionsVersion uint64
-	// ABPasskey is whether the AnimeBytes passkey is usable
-	// (indexer.UnusableABPasskey); without it the ab scope is not configured.
-	ABPasskey bool
 }
 
 // ScopeCallSource is the Prowlarr scopes' calls since the process started.
@@ -175,6 +176,8 @@ type Scout struct {
 	// next is the fetch configuration the next pass reads at its start.
 	next  atomic.Pointer[Fetch]
 	calls ScopeCallSource
+	// indexer is Deps.Indexer (upstream).
+	indexer func() *indexer.UpstreamConfig
 	// skipped are the arrs the running full check skipped, which Run reports.
 	skipped []SkippedArr
 	// pollInterval is the running pass's quick-check interval.
@@ -194,8 +197,7 @@ type Scout struct {
 	// ready reports whether a full check has published since this process
 	// started. Until one has, a tick judges against a library no walk of
 	// this process read, so it publishes nothing.
-	ready     bool
-	abPasskey bool
+	ready bool
 	// overtaken is the running pass's State.Overtaken, which Run reports.
 	overtaken bool
 }
@@ -240,11 +242,26 @@ func New(deps *Deps) *Scout {
 		feed:         deps.Feed,
 		pollInterval: deps.PollInterval,
 		calls:        deps.Calls,
-		abPasskey:    deps.ABPasskey,
+		indexer:      deps.Indexer,
 	}
 	s.next.Store(&Fetch{Library: deps.Library, PollInterval: deps.PollInterval, ConnectionsVersion: deps.ConnectionsVersion})
 	return s
 }
+
+// upstream is the Indexer configuration now, with every scope off while
+// Deps.Indexer is nil.
+func (s *Scout) upstream() *indexer.UpstreamConfig {
+	if s.indexer != nil {
+		if c := s.indexer(); c != nil {
+			return c
+		}
+	}
+	return &indexer.UpstreamConfig{}
+}
+
+// feedConfigured reports whether a pass's feed work serves anything now: a
+// feed writer is set and the Indexer configuration turns a scope on.
+func (s *Scout) feedConfigured() bool { return s.feed != nil && s.upstream().Configured() }
 
 // Fetch is the configuration a pass fetches under: the arr walk, the
 // version of the Connections part it was built from, and the quick-check
@@ -892,7 +909,7 @@ func (s *Scout) recordSeaDexFetch(ctx context.Context, st *State, errs cycleOutc
 		effect = "copies re-judged against the stored catalogue (stale_inputs)"
 	}
 	s.log.Warn("seadex fetch failed; "+effect,
-		attrError, logSafeUpstreamError(seaErr), "consecutive_seadex_failures", st.SeadexFailures, "feed_kept", s.feed != nil)
+		attrError, logSafeUpstreamError(seaErr), "consecutive_seadex_failures", st.SeadexFailures, "feed_kept", s.feedConfigured())
 }
 
 // seadexFacts is SeaDex's facts: st's catalogue streak, whether this
@@ -989,7 +1006,7 @@ func (s *Scout) handleUpstreamGate(ctx context.Context, st *State, mapCache *map
 		// Same feed_kept signal the other arms attach: an unusable map skips the feed
 		// rebuild too, so a configured feed is serving its previous snapshot.
 		s.log.Warn("mapping unusable; skipping comparison, copies kept as stored",
-			"error", errs.mapping, "feed_kept", s.feed != nil)
+			"error", errs.mapping, "feed_kept", s.feedConfigured())
 		s.degrade("mapping-unusable")
 	case gateSeaDexFailed:
 		// The failure was already recorded and logged once by recordSeaDexFetch, so
@@ -1002,7 +1019,7 @@ func (s *Scout) handleUpstreamGate(ctx context.Context, st *State, mapCache *map
 		// Same feed_kept signal: a zero-entries response skips the rebuild too, so a
 		// configured feed is serving its previous snapshot.
 		s.log.Warn("seadex returned zero entries; skipping comparison, copies kept as stored",
-			"feed_kept", s.feed != nil)
+			"feed_kept", s.feedConfigured())
 		// A shutdown that landed after a nil-error zero-entry fetch did not
 		// complete, so it sets no reason; the shutdown arm pre-empts only an
 		// errored fetch.

@@ -56,12 +56,17 @@ func (p *Publication) offerRows() map[string]*offerRow {
 }
 
 // offer is the pass's offering of the release key to Sonarr's and Radarr's
-// copies, false when the journal holds no item for key (it is nil) and no
-// occurrence of key renders one. A release the pass withholds from the
-// whole feed is offered withheld; a journaled one as its feed.items row
-// serves it; any other on search, as the item renderJournalItem renders for
-// it, so the occurrence and title match what the journal would serve.
+// copies, false when the pass's configuration turns key's scope off, which
+// serves it neither over RSS nor on search, or when the journal holds no
+// item for key (it is nil) and no occurrence of key renders one. A release
+// the pass withholds from the whole feed is offered withheld; a journaled
+// one as its feed.items row serves it; any other on search, as the item
+// renderJournalItem renders for it, so the occurrence and title match what
+// the journal would serve.
 func (p *Publication) offer(key string, it *journalItem) (sonarr, radarr ReleaseOffer, ok bool) {
+	if !p.cfg.Enabled(scopeOfKey(key)) {
+		return ReleaseOffer{}, ReleaseOffer{}, false
+	}
 	o := p.offerings[key]
 	if o.Feed != "" {
 		w := ReleaseOffer{Withheld: o.Feed}
@@ -70,7 +75,7 @@ func (p *Publication) offer(key string, it *journalItem) (sonarr, radarr Release
 	if it != nil {
 		return journaledOffer(it, true), journaledOffer(it, false), true
 	}
-	rendered, ok := p.w.renderJournalItem(key, p.ev.refs(key), p.ev.hashRefs, p.infoFor)
+	rendered, ok := p.w.renderJournalItem(key, p.ev.refs(key), p.ev.hashRefs, p.infoFor, p.cfg.ABPasskey)
 	if !ok {
 		return ReleaseOffer{}, ReleaseOffer{}, false
 	}

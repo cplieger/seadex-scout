@@ -424,10 +424,10 @@ func TestAKeySavedAgainKeepsItsRecord(t *testing.T) {
 	}
 }
 
-// TestAClearedIndexerKeyKeepsItsVerdict: the Prowlarr key applies at the
-// next start, so once it is cleared in Settings the credentials detail
-// still judges the key the Prowlarr gates send, beside its saved state.
-func TestAClearedIndexerKeyKeepsItsVerdict(t *testing.T) {
+// TestAClearedIndexerKeyIsNoLongerJudged: an Indexer save applies at once,
+// so once the Prowlarr key is cleared in Settings no gate sends a key and
+// the credentials detail shows it not set, with no verdict.
+func TestAClearedIndexerKeyIsNoLongerJudged(t *testing.T) {
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{feed: true})
 	owner := p.ownerSession(t, time.Now())
@@ -439,8 +439,8 @@ func TestAClearedIndexerKeyKeepsItsVerdict(t *testing.T) {
 	if e := saved.Secrets["prowlarr_key"]; e.Change != wire.SecretCleared {
 		t.Fatalf("the save answered the Prowlarr key as %+v, want cleared", e)
 	}
-	if v := p.keyVerdict(t, owner, settings.SecretProwlarrKey); v.State != wire.SecretNotSet || v.Verdict != wire.KeyAccepted || v.Upstream == "" {
-		t.Errorf("the cleared Prowlarr key's line = %+v, want not_set with the bound key's accepted verdict", v)
+	if v := p.keyVerdict(t, owner, settings.SecretProwlarrKey); v.State != wire.SecretNotSet || v.Verdict != "" || v.Upstream != "" {
+		t.Errorf("the cleared Prowlarr key's line = %+v, want not_set with no verdict", v)
 	}
 }
 

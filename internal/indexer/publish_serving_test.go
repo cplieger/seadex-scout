@@ -22,7 +22,7 @@ func startedIndexer(t *testing.T, path string, cfg *Config, log *slog.Logger) *I
 	cfg.Feed = &Feed{}
 	ix := New(cfg, log, nil)
 	fs := storeAt(t, path)
-	snap, err := fs.tables.LoadSnapshot(t.Context(), fs.st, cfg.ABPasskey, ix.log)
+	snap, err := fs.tables.LoadSnapshot(t.Context(), fs.st, ix.log)
 	if err != nil {
 		t.Fatalf("LoadSnapshot: %v", err)
 	}
@@ -31,7 +31,7 @@ func startedIndexer(t *testing.T, path string, cfg *Config, log *slog.Logger) *I
 }
 
 func bothTrackers() *Config {
-	return &Config{NyaaTorznabURL: "http://prowlarr/1/api", ABTorznabURL: "http://prowlarr/2/api", ABPasskey: "PASSKEY"}
+	return &Config{Live: live(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api", ABTorznabURL: "http://prowlarr/2/api", ABPasskey: "PASSKEY"})}
 }
 
 // TestServingDerivesNyaaDownloadURLsFromGUID pins that a Nyaa download link
@@ -47,9 +47,9 @@ func TestServingDerivesNyaaDownloadURLsFromGUID(t *testing.T) {
 		},
 	})
 	log, rec := capture.New()
-	ix := startedIndexer(t, path, &Config{NyaaTorznabURL: "http://prowlarr/1/api"}, log)
+	ix := startedIndexer(t, path, &Config{Live: live(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"})}, log)
 
-	got := ix.feedFor(upstreamNyaa, requesterAny)
+	got := ix.feedFor(upstreamNyaa, requesterAny, ix.liveConfig())
 	if len(got) != 1 {
 		t.Fatalf("nyaa feed = %d items, want 1 valid item after dropping the underivable GUID", len(got))
 	}
@@ -104,7 +104,7 @@ func TestServingDropsForeignHostGUIDs(t *testing.T) {
 			writeSnapshotFile(t, path, snap)
 			ix := startedIndexer(t, path, bothTrackers(), slog.New(slog.DiscardHandler))
 
-			got := ix.feedFor(tc.scope, requesterAny)
+			got := ix.feedFor(tc.scope, requesterAny, ix.liveConfig())
 			if len(got) != 1 {
 				t.Fatalf("%s feed = %d items (%+v), want only the canonical-host item", tc.scope, len(got), got)
 			}
@@ -151,7 +151,7 @@ func TestServingDropsCrossKeyGUIDs(t *testing.T) {
 			log, rec := capture.New()
 			ix := startedIndexer(t, path, bothTrackers(), log)
 
-			if got := ix.feedFor(tc.scope, requesterAny); len(got) != 0 {
+			if got := ix.feedFor(tc.scope, requesterAny, ix.liveConfig()); len(got) != 0 {
 				t.Errorf("%s feed = %d items (%+v), want 0", tc.scope, len(got), got)
 			}
 			if v, ok := rec.AttrValue(msgItemsDropped, tc.wantAttr); !ok || v != "1" {
@@ -171,9 +171,9 @@ func TestServingDropsUserinfoBearingGUID(t *testing.T) {
 		NyaaFeed: []journalItem{{Title: "planted", GUID: "https://evil@nyaa.si/view/42", Key: "nyaa:42"}},
 	})
 	log, rec := capture.New()
-	ix := startedIndexer(t, path, &Config{NyaaTorznabURL: "http://prowlarr/1/api"}, log)
+	ix := startedIndexer(t, path, &Config{Live: live(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"})}, log)
 
-	if got := ix.feedFor(upstreamNyaa, requesterAny); len(got) != 0 {
+	if got := ix.feedFor(upstreamNyaa, requesterAny, ix.liveConfig()); len(got) != 0 {
 		t.Errorf("nyaa feed = %d items (%+v), want 0", len(got), got)
 	}
 	if v, ok := rec.AttrValue(msgItemsDropped, "nyaa_dropped"); !ok || v != "1" {
@@ -183,8 +183,8 @@ func TestServingDropsUserinfoBearingGUID(t *testing.T) {
 
 // TestServingDerivesABDownloadURLsFromCurrentPasskey pins the credential
 // policy: no passkey is stored, so every AB link is derived from the GUID and
-// the passkey configured now. A rotation takes effect at the next start, no
-// passkey serves no AB item, and an item whose GUID yields no torrent id is
+// the passkey the request captured. A rotation takes effect at the next read,
+// no passkey serves no AB item, and an item whose GUID yields no torrent id is
 // dropped.
 func TestServingDerivesABDownloadURLsFromCurrentPasskey(t *testing.T) {
 	entries := []seadex.Entry{{
@@ -202,8 +202,8 @@ func TestServingDerivesABDownloadURLsFromCurrentPasskey(t *testing.T) {
 	}
 
 	t.Run("rotated passkey", func(t *testing.T) {
-		ix := startedIndexer(t, path, &Config{ABTorznabURL: "http://prowlarr/2/api", ABPasskey: "NEW_PASSKEY"}, nil)
-		got := ix.feedFor(upstreamAB, requesterAny)
+		ix := startedIndexer(t, path, &Config{Live: live(UpstreamConfig{ABTorznabURL: "http://prowlarr/2/api", ABPasskey: "NEW_PASSKEY"})}, nil)
+		got := ix.feedFor(upstreamAB, requesterAny, ix.liveConfig())
 		if len(got) != 1 {
 			t.Fatalf("ab feed = %d items, want 1", len(got))
 		}
@@ -212,9 +212,12 @@ func TestServingDerivesABDownloadURLsFromCurrentPasskey(t *testing.T) {
 		}
 	})
 	t.Run("no passkey", func(t *testing.T) {
-		ix := startedIndexer(t, path, &Config{ABTorznabURL: "http://prowlarr/2/api"}, nil)
-		if got := ix.journal(upstreamAB); len(got) != 0 {
-			t.Errorf("ab journal without a passkey = %d items, want 0", len(got))
+		ix := startedIndexer(t, path, &Config{Live: live(UpstreamConfig{ABTorznabURL: "http://prowlarr/2/api"})}, nil)
+		if got := ix.feedFor(upstreamAB, requesterAny, ix.liveConfig()); len(got) != 0 {
+			t.Errorf("ab feed without a passkey = %d items, want 0", len(got))
+		}
+		if got := ix.journal(upstreamAB); len(got) != 1 || got[0].DownloadURL != "" {
+			t.Errorf("ab journal = %+v, want its one item kept with no link", got)
 		}
 	})
 	t.Run("underivable item", func(t *testing.T) {
@@ -223,16 +226,17 @@ func TestServingDerivesABDownloadURLsFromCurrentPasskey(t *testing.T) {
 			Owners: owns(),
 			ABFeed: []journalItem{{Title: "no id", GUID: "https://animebytes.tv/torrents.php?id=1", Key: "ab:1"}},
 		})
-		ix := startedIndexer(t, noID, &Config{ABTorznabURL: "http://prowlarr/2/api", ABPasskey: "NEW_PASSKEY"}, slog.New(slog.DiscardHandler))
-		if got := ix.feedFor(upstreamAB, requesterAny); len(got) != 0 {
+		ix := startedIndexer(t, noID, &Config{Live: live(UpstreamConfig{ABTorznabURL: "http://prowlarr/2/api", ABPasskey: "NEW_PASSKEY"})}, slog.New(slog.DiscardHandler))
+		if got := ix.feedFor(upstreamAB, requesterAny, ix.liveConfig()); len(got) != 0 {
 			t.Errorf("ab feed with an underivable item = %d items, want 0", len(got))
 		}
 	})
 }
 
-// TestServingBoundsTheDroppedItemSampleList pins the sample bound on the drop
-// warning: the count reports every drop while the samples stay at three.
-func TestServingBoundsTheDroppedItemSampleList(t *testing.T) {
+// TestServingDropsCountOnly: the drop warning counts the dropped items and
+// names none of them, since a dropped row is one that failed the identity
+// check and its GUID is upstream text.
+func TestServingDropsCountOnly(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "feed")
 	feed := make([]journalItem, 0, 4)
 	for i := range 4 {
@@ -241,7 +245,7 @@ func TestServingBoundsTheDroppedItemSampleList(t *testing.T) {
 	}
 	writeSnapshotFile(t, path, &snapshot{Owners: owns(), NyaaFeed: feed})
 	log, rec := capture.New()
-	startedIndexer(t, path, &Config{NyaaTorznabURL: "http://prowlarr/1/api"}, log)
+	startedIndexer(t, path, &Config{Live: live(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"})}, log)
 
 	if n := rec.Count(msgItemsDropped); n != 1 {
 		t.Fatalf("drop warnings = %d, want 1; log:\n%s", n, strings.Join(rec.Messages(), "\n"))
@@ -249,16 +253,8 @@ func TestServingBoundsTheDroppedItemSampleList(t *testing.T) {
 	if got, ok := rec.AttrValue(msgItemsDropped, "nyaa_dropped"); !ok || got != "4" {
 		t.Errorf("nyaa_dropped = %q (found %v), want 4", got, ok)
 	}
-	value, ok := rec.Attr(msgItemsDropped, "sample_guids")
-	if !ok {
-		t.Fatal("drop warning carries no sample_guids")
-	}
-	samples, ok := value.Any().([]string)
-	if !ok {
-		t.Fatalf("sample_guids = %v, want a []string", value)
-	}
-	if len(samples) != 3 {
-		t.Errorf("sample_guids = %v, want 3 entries", samples)
+	if v, ok := rec.Attr(msgItemsDropped, "sample_guids"); ok {
+		t.Errorf("the drop warning names dropped GUIDs: %v", v)
 	}
 }
 
@@ -274,7 +270,7 @@ func TestServingHealthyFeedLogsNoDrop(t *testing.T) {
 	log, rec := capture.New()
 	ix := startedIndexer(t, path, bothTrackers(), log)
 
-	if got := len(ix.feedFor(upstreamNyaa, requesterAny)) + len(ix.feedFor(upstreamAB, requesterAny)); got != 2 {
+	if got := len(ix.feedFor(upstreamNyaa, requesterAny, ix.liveConfig())) + len(ix.feedFor(upstreamAB, requesterAny, ix.liveConfig())); got != 2 {
 		t.Fatalf("served %d items, want 2", got)
 	}
 	if n := rec.Count(msgItemsDropped); n != 0 {
@@ -287,7 +283,7 @@ func TestServingHealthyFeedLogsNoDrop(t *testing.T) {
 // with the lone placeholder an arr's add/test needs rather than the
 // unavailable Torznab error.
 func TestStartSnapshotOnAnEmptyStoreServesThePlaceholder(t *testing.T) {
-	ix := startedIndexer(t, filepath.Join(t.TempDir(), "feed"), &Config{NyaaTorznabURL: "http://prowlarr/1/api", ProwlarrAPIKey: "k"}, nil)
+	ix := startedIndexer(t, filepath.Join(t.TempDir(), "feed"), &Config{Live: live(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api", ProwlarrAPIKey: "k"})}, nil)
 
 	items, stats, fault := ix.query(t.Context(), url.Values{}, upstreamNyaa)
 	if fault != nil {

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cplieger/access/account"
@@ -25,6 +26,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/arrwatch"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
+	"github.com/cplieger/seadex-scout/internal/feedscope"
 	"github.com/cplieger/seadex-scout/internal/gates"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/indexer"
@@ -196,20 +198,15 @@ func pollInterval(c *settings.Checks) time.Duration {
 	return interval
 }
 
-// upstreamConfig is the feed's Prowlarr upstreams under ix and the secrets
-// held at start, the one place the feed writer and the server take them
-// from, both reporting their calls to calls. The Indexer part and its two
-// secrets apply at the next start.
-func upstreamConfig(ix *settings.Indexer, held *heldSecrets, calls outbound) indexer.UpstreamConfig {
-	return indexer.UpstreamConfig{
-		NyaaTorznabURL: ix.NyaaTorznabURL,
-		ABTorznabURL:   ix.ABTorznabURL,
-		ProwlarrAPIKey: held.get(settings.SecretProwlarrKey).Reveal(),
-		ABPasskey:      held.get(settings.SecretABPasskey).Reveal(),
-		Calls:          calls.scopes,
-		Observer:       calls.prowlarrCalls,
-		Gate:           calls.prowlarr,
-	}
+// indexerKeys are the Indexer part's two secrets, which its configuration
+// sends.
+type indexerKeys struct {
+	prowlarr, passkey masked.Secret
+}
+
+// heldIndexerKeys are the Indexer part's keys held now.
+func heldIndexerKeys(held *heldSecrets) indexerKeys {
+	return indexerKeys{prowlarr: held.get(settings.SecretProwlarrKey), passkey: held.get(settings.SecretABPasskey)}
 }
 
 // arrTags are the arr tags the walk keeps and drops.
@@ -345,10 +342,10 @@ func (a *arrSet) close() {
 	}
 }
 
-// fetchConfig owns the scout's fetch configuration and the timer's
-// cadence: it builds them from the parts read at start and then from each
-// committed save's part, so it never reads the store and a failed read
-// never reconfigures anything.
+// fetchConfig owns the scout's fetch configuration, the timer's cadence and
+// the live Indexer configuration: it builds them from the parts read at
+// start and then from each committed save's part, so it never reads the
+// store and a failed read never reconfigures anything.
 type fetchConfig struct {
 	scout   *scout.Scout
 	cadence *passes.CadenceSource
@@ -366,7 +363,14 @@ type fetchConfig struct {
 	root context.Context
 	// gates follow urls, the entered URLs of the parts last applied.
 	gates *gates.Gates
-	urls  gates.URLs
+	// live is the Indexer configuration every Prowlarr caller captures now
+	// (upstream), replaced whole by each Indexer save; ix are the keys it
+	// sends, which change with it under mu.
+	live atomic.Pointer[indexer.UpstreamConfig]
+	// prowlarr is the client every Prowlarr call dials through.
+	prowlarr *http.Client
+	urls     gates.URLs
+	ix       indexerKeys
 	// keys are the arr keys of the Connections part applied, each sent only
 	// to its arr's URL in urls; both change together under mu.
 	keys arrKeys
@@ -377,16 +381,18 @@ type fetchConfig struct {
 	mu      sync.Mutex
 }
 
-// newFetchConfig is the fetch configuration of the parts p and the arr keys
-// read at start, whose arr walks stamp their snapshots with now and whose
-// keys are bound under ctx; bind hands it to the scout.
-func newFetchConfig(ctx context.Context, p *fetchParts, keys arrKeys, folder *telemetry.Folder, now func() time.Time, gs *gates.Gates) *fetchConfig {
+// newFetchConfig is the fetch configuration of the parts p and the arr and
+// Indexer keys read at start, whose arr walks stamp their snapshots with now,
+// whose keys are bound under ctx and whose Prowlarr calls dial through
+// prowlarr; bind hands it to the scout.
+func newFetchConfig(ctx context.Context, p *fetchParts, keys arrKeys, ix indexerKeys, folder *telemetry.Folder, now func() time.Time, gs *gates.Gates, prowlarr *http.Client) *fetchConfig {
 	f := &fetchConfig{
 		cadence: passes.NewCadenceSource(cadenceOf(&p.checks), p.checks.ChangedAt()),
 		applied: map[settings.PartName]uint64{settings.PartConnections: p.connectionsVersion},
-		keys:    keys, poll: pollInterval(&p.checks), calls: folder, now: now,
-		root: ctx, gates: gs, urls: gateURLs(&p.connections, &p.indexer),
+		keys:    keys, ix: ix, poll: pollInterval(&p.checks), calls: folder, now: now,
+		root: ctx, gates: gs, urls: gateURLs(&p.connections, &p.indexer), prowlarr: prowlarr,
 	}
+	f.publishIndexer(true)
 	tags := arrTagsOf(&p.filters)
 	f.arrs = newArrSet(ctx, &p.connections, tags, keys, gs, folder, now)
 	if !slices.Contains(p.unread, settings.PartConnections) {
@@ -410,10 +416,12 @@ func (f *fetchConfig) bind(sc *scout.Scout) {
 // committed applies part p, committed at version with secrets: a
 // Connections part, its URLs and arr keys together, or the Filters part's
 // arr tags swap the arr walk in for the next pass, a Checks part the
-// cadence at once, and a Connections or Indexer part the gates'
-// destinations. A save's after-commit calls it; bolttable runs those one at
-// a time in commit order, and a version at or below the one applied is
-// ignored.
+// cadence at once, a Connections or Indexer part the gates' destinations,
+// and an Indexer part, its URLs and keys together, the live Indexer
+// configuration before the save answers. A save's after-commit calls it,
+// after the held secrets took the save's (applySave); bolttable runs those
+// one at a time in commit order, and a version at or below the one applied
+// is ignored.
 func (f *fetchConfig) committed(p settings.Part, version uint64, secrets []settings.SecretOutcome) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -430,8 +438,11 @@ func (f *fetchConfig) committed(p settings.Part, version uint64, secrets []setti
 		f.takeKeys(secrets)
 		f.reconfigureGates()
 	case *settings.Indexer:
+		moved := f.urls.NyaaTorznab != v.NyaaTorznabURL || f.urls.ABTorznab != v.ABTorznabURL
 		f.urls.NyaaTorznab, f.urls.ABTorznab = v.NyaaTorznabURL, v.ABTorznabURL
+		rekeyed := f.takeIndexerKeys(secrets)
 		f.reconfigureGates()
+		f.publishIndexer(moved || rekeyed)
 		return
 	case *settings.Filters:
 		tags := arrTagsOf(v)
@@ -478,6 +489,63 @@ func (f *fetchConfig) takeKeys(secrets []settings.SecretOutcome) {
 	}
 }
 
+// takeIndexerKeys takes in an Indexer save's keys, reporting whether the
+// Prowlarr key changed; a Prowlarr key it replaced with another value, or
+// cleared, is forgotten on every scope's gate.
+func (f *fetchConfig) takeIndexerKeys(secrets []settings.SecretOutcome) bool {
+	changed := false
+	for _, o := range secrets {
+		if o.Name == settings.SecretABPasskey {
+			f.ix.passkey = o.Secret.Value
+		}
+		if o.Name != settings.SecretProwlarrKey || f.ix.prowlarr.Equal(o.Secret.Value) {
+			continue
+		}
+		if !f.ix.prowlarr.IsZero() {
+			for _, scope := range feedscope.Names() {
+				f.forget(o.Name, gates.Prowlarr(scope), f.ix.prowlarr)
+			}
+		}
+		f.ix.prowlarr, changed = o.Secret.Value, true
+	}
+	return changed
+}
+
+// publishIndexer makes the Indexer configuration of f's URLs and keys the
+// live one. With rebind (a moved URL or another Prowlarr key) it binds the
+// key afresh on every scope's gate, then releases the bindings the old
+// configuration's operations hold, so one still running ends refused at its
+// next call and a late refusal of the old key turns nothing off (callgate
+// Binding.Release), and it closes the idle connections to the old
+// destinations; otherwise the bindings carry over.
+func (f *fetchConfig) publishIndexer(rebind bool) {
+	old := f.live.Load()
+	next := &indexer.UpstreamConfig{
+		NyaaTorznabURL: f.urls.NyaaTorznab, ABTorznabURL: f.urls.ABTorznab,
+		ProwlarrAPIKey: f.ix.prowlarr.Reveal(), ABPasskey: f.ix.passkey.Reveal(),
+		Gates: make(map[string]indexer.ScopeGate, len(feedscope.Names())),
+	}
+	for _, scope := range feedscope.Names() {
+		if old != nil && !rebind {
+			next.Gates[scope] = old.Gates[scope]
+			continue
+		}
+		g := f.gates.Gate(gates.Prowlarr(scope))
+		next.Gates[scope] = indexer.ScopeGate{Gate: g, Binding: g.Bind(f.root, f.ix.prowlarr)}
+	}
+	f.live.Store(next)
+	if old == nil || !rebind {
+		return
+	}
+	for _, sg := range old.Gates {
+		sg.Binding.Release()
+	}
+	f.prowlarr.CloseIdleConnections()
+}
+
+// upstream is the live Indexer configuration.
+func (f *fetchConfig) upstream() *indexer.UpstreamConfig { return f.live.Load() }
+
 // forget forgets key, no longer name's, on gate's records in its own
 // goroutine, since a forget writes the store and a save's after-commit must
 // not start a write (bolttable Options.OnCommit). A key saved as name again
@@ -494,11 +562,14 @@ func (f *fetchConfig) forget(name settings.SecretName, gate string, key masked.S
 	})
 }
 
-// key is the arr key name the arr walk and the connection test send now,
-// zero for a secret that is no arr key.
+// key is the key name the arr walk, the connection test or the live Indexer
+// configuration sends now, zero for a secret that is no outbound key.
 func (f *fetchConfig) key(name settings.SecretName) masked.Secret {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if name == settings.SecretProwlarrKey {
+		return f.ix.prowlarr
+	}
 	if key, _ := f.keys.of(name); key != nil {
 		return *key
 	}

@@ -96,25 +96,22 @@ type harvestGroup struct {
 	alID  int
 }
 
-// harvester owns the Prowlarr title harvest: the upstreams it queries plus the
-// logger and clock its pacing and diagnostics need. It is the network half of
-// the catalogue pass, held by FeedWriter (whose own job is the offline pass
-// transform) as a single collaborator, so the feed's shape and the Prowlarr
-// query/pacing/matching policy have separate homes. An empty
-// upstreams slice still constructs; harvestTitles' own early return is the off
-// switch.
+// harvester owns the Prowlarr title harvest: the logger and clock its pacing
+// and diagnostics need. It is the network half of the catalogue pass, held by
+// FeedWriter (whose own job is the offline pass transform) as a single
+// collaborator, so the feed's shape and the Prowlarr query/pacing/matching
+// policy have separate homes. Each run queries the upstreams of the
+// configuration its pass captured; with none, harvestTitles returns at once.
 type harvester struct {
-	log       *slog.Logger
-	now       func() time.Time
-	calls     *ScopeCalls
-	upstreams []*upstream
+	log   *slog.Logger
+	now   func() time.Time
+	calls *ScopeCalls
 }
 
-// newHarvester returns a harvester querying ups, using log for its
-// diagnostics and now for its pacing clock, and reporting each run's latches
-// to calls.
-func newHarvester(log *slog.Logger, now func() time.Time, ups []*upstream, calls *ScopeCalls) *harvester {
-	return &harvester{log: log, now: now, upstreams: ups, calls: calls}
+// newHarvester returns a harvester using log for its diagnostics and now for
+// its pacing clock, and reporting each run's latches to calls.
+func newHarvester(log *slog.Logger, now func() time.Time, calls *ScopeCalls) *harvester {
+	return &harvester{log: log, now: now, calls: calls}
 }
 
 // harvestTitles fetches real release titles for journal items still serving a
@@ -123,7 +120,7 @@ func newHarvester(log *slog.Logger, now func() time.Time, ups []*upstream, calls
 // tracker id / info hash - the same identity extraction the search curation match uses
 // - and caching each match in titles (torrents are immutable, so a title is harvested
 // once, ever).
-func (h *harvester) harvestTitles(ctx context.Context, feeds map[string][]journalItem, titles map[string]string, infoFor EntryInfoFunc, prevCursor string) (stats harvestStats, cursor string) {
+func (h *harvester) harvestTitles(ctx context.Context, ups []*upstream, feeds map[string][]journalItem, titles map[string]string, infoFor EntryInfoFunc, prevCursor string) (stats harvestStats, cursor string) {
 	last, degraded := decodeHarvestCursor(prevCursor)
 	if degraded != "" {
 		// The persisted cursor is the harvest's only memory of WHERE the rotation
@@ -133,7 +130,7 @@ func (h *harvester) harvestTitles(ctx context.Context, feeds map[string][]journa
 	}
 	defer func() { stats.pending = syntheticCount(feeds, titles) }()
 	groups, index, showTitles := pendingHarvest(feeds, titles, infoFor)
-	if len(groups) == 0 || len(h.upstreams) == 0 {
+	if len(groups) == 0 || len(ups) == 0 {
 		// No group can consume a query, so the persisted rotation position is
 		// carried forward unchanged.
 		return stats, last
@@ -152,7 +149,8 @@ func (h *harvester) harvestTitles(ctx context.Context, feeds map[string][]journa
 		index:      index,
 		titles:     titles,
 		showTitles: showTitles,
-		latches:    newHarvestLatches(len(h.upstreams)),
+		latches:    newHarvestLatches(len(ups)),
+		upstreams:  ups,
 	}
 	start := rotationStart(groups, last)
 	for i := range groups {
@@ -186,6 +184,8 @@ type harvestRun struct {
 	titles     map[string]string
 	showTitles map[string]string
 	latches    *harvestLatches
+	// upstreams are the run's: its pass's captured configuration's.
+	upstreams []*upstream
 }
 
 // harvestLatches tracks, per tracker scope, whether the scope is condemned for
@@ -237,7 +237,7 @@ func (h *harvester) processHarvestGroup(ctx context.Context, g harvestGroup, r *
 			"upstream", g.scope, "al_id", g.alID, "items", len(g.keys))
 		return true
 	}
-	u := availableHarvestUpstream(h.upstreams, r.latches, g.scope)
+	u := availableHarvestUpstream(r.upstreams, r.latches, g.scope)
 	if u == nil {
 		return true
 	}
@@ -549,16 +549,16 @@ func (h *harvester) searchHarvest(ctx context.Context, u *upstream, g harvestGro
 func (h *harvester) classifyHarvestError(err error, u *upstream, alID int, queryType string) harvestOutcome {
 	if malformedUpstreamBody(err) {
 		h.log.Warn("indexer title harvest response malformed; show keeps its synthesized title this rebuild",
-			"upstream", u.name, "al_id", alID, "query_type", queryType, "error", err)
+			"upstream", u.name, "al_id", alID, "query_type", queryType, "error", u.text(err.Error()))
 		return harvestShowMalformed
 	}
 	if requestScopedHarvestError(err) {
 		h.log.Warn("indexer title harvest request rejected; show keeps its synthesized title this rebuild",
-			"upstream", u.name, "al_id", alID, "query_type", queryType, "error", err)
+			"upstream", u.name, "al_id", alID, "query_type", queryType, "error", u.text(err.Error()))
 		return harvestShowFailed
 	}
 	h.log.Warn("indexer title harvest query failed; skipping this upstream's remaining shows this rebuild",
-		"upstream", u.name, "al_id", alID, "query_type", queryType, "error", err)
+		"upstream", u.name, "al_id", alID, "query_type", queryType, "error", u.text(err.Error()))
 	return harvestScopeFailed
 }
 
