@@ -166,8 +166,7 @@ type Decision struct {
 	Withheld WithholdReason
 	Approx   bool
 	NoBest   bool
-	// BySize reports that file sizes decided the Standing, not the groups' names:
-	// of a whole series, a season's that is no best, or every season's.
+	// BySize reports that file sizes decided the Standing, not the groups' names.
 	BySize bool
 }
 
@@ -217,8 +216,11 @@ func Decide(item *library.Item, e *Entry, listing *Listing) Decision {
 		// conservatively: best only when every filed season provenly carries a best group.
 		s := summarizeWholeSeries(item, listing, e.SiblingSeasons, e.Seasons)
 		d.Groups, d.Approx = s.Groups, s.Approx
+		if standing, ok := seriesBySize(item, e, listing); ok {
+			d.Standing, d.BySize = standing, true
+			break
+		}
 		d.Standing = wholeSeriesStanding(&s)
-		d.BySize = s.provedBySize(d.Standing)
 		if d.Standing == StandingBestSuperseded {
 			d.setSuperseded(s.superseded, s.held, listing)
 		}
@@ -227,7 +229,7 @@ func Decide(item *library.Item, e *Entry, listing *Listing) Decision {
 		// the library snapshot a concurrent daemon cycle owns and rebuilds, so
 		// the exported Decision must not be a window into it.
 		d.Groups, d.Approx = slices.Clone(scoped.Groups), scoped.Approx
-		if d.Standing, d.BySize = sizeStanding(unitSizes(item, &scoped, d.Season), listing); d.BySize {
+		if d.Standing, d.BySize = unitBySize(item, &scoped, d.Season, listing); d.BySize {
 			break
 		}
 		var behind []string

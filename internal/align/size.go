@@ -24,45 +24,64 @@ func sizeStanding(sizes []int64, listing *Listing) (standing Standing, ok bool) 
 			return StandingNoFile, false
 		}
 	}
-	switch bests {
-	case len(sizes):
-		return StandingBest, len(sizes) > 0
-	case 0:
-		return StandingAlt, true
+	switch {
+	case len(sizes) == 0:
+		return StandingNoFile, false
+	case bests == len(sizes):
+		return StandingBest, true
+	case bests == 0:
+		// A best release's file of no size could be any of these.
+		return StandingAlt, !listing.BestSizes[0]
 	}
 	return StandingBest, slices.ContainsFunc(listing.BestEpisodes, func(episodes []int64) bool {
 		return len(episodes) > 0 && !slices.ContainsFunc(episodes, func(size int64) bool { return !held[size] })
 	})
 }
 
-// unitSizes is the size of each file on a unit's episodes, or a movie's file,
-// nil when one is unknown.
-func unitSizes(item *library.Item, scoped *scopeResult, season int) []int64 {
-	switch scoped.Kind {
-	case ScopeMovie:
-		sizes := make([]int64, 0, len(item.FileBytes))
-		for _, size := range item.FileBytes {
-			if size <= 0 {
-				return nil
-			}
-			sizes = append(sizes, size)
+// unitBySize is sizeStanding of a single unit, season its season: a movie's
+// file, or those on the season's, or the placed, episodes.
+func unitBySize(item *library.Item, scoped *scopeResult, season int, listing *Listing) (standing Standing, ok bool) {
+	switch {
+	case scoped.Kind == ScopeMovie:
+		files := make(map[int]bool, len(item.FileBytes))
+		for file := range item.FileBytes {
+			files[file] = true
 		}
-		return sizes
-	case ScopeSeason:
-		return episodeSizes(item, season, nil)
-	case ScopeEpisodes:
-		return episodeSizes(item, season, scoped.Episodes)
-	case ScopeWholeSeries, ScopeOffered:
-		// Judged season by season, or not at all.
+		return sizeStanding(fileSizes(item, files), listing)
+	case !everyFilePlaced(item):
+		return StandingNoFile, false
 	}
-	return nil
+	return sizeStanding(seasonSizes(item, season, scoped.Episodes), listing)
 }
 
-// episodeSizes is the size of each file on season's episodes, only on those of
-// episodes when it is not nil; nil when one is unknown, or when the item has a
-// file on no episode, which may be another of the season's.
-func episodeSizes(item *library.Item, season int, episodes []int) []int64 {
-	placed := make(map[int]bool)
+// seriesBySize is the standing of a whole series whose every counted season's
+// sizes prove one (sizeStanding): an alt when one is. One season they do not tell
+// leaves the series to the groups.
+func seriesBySize(item *library.Item, e *Entry, listing *Listing) (standing Standing, ok bool) {
+	if !everyFilePlaced(item) {
+		return StandingNoFile, false
+	}
+	standing = StandingBest
+	for season, groups := range item.SeasonGroups {
+		if season == specialSeason || len(groups) == 0 || !ownSeason(season, e.SiblingSeasons, e.Seasons) {
+			continue
+		}
+		of, proved := sizeStanding(seasonSizes(item, season, nil), listing)
+		if !proved {
+			return StandingNoFile, false
+		}
+		ok = true
+		if of == StandingAlt {
+			standing = StandingAlt
+		}
+	}
+	return standing, ok
+}
+
+// everyFilePlaced reports whether each of a series' files is on an episode. One
+// on none may be another file of any season.
+func everyFilePlaced(item *library.Item) bool {
+	placed := make(map[int]bool, len(item.FileBytes))
 	for _, held := range item.SeasonEpisodes {
 		for _, on := range held {
 			placed[on.File] = true
@@ -70,15 +89,26 @@ func episodeSizes(item *library.Item, season int, episodes []int) []int64 {
 	}
 	for file := range item.FileBytes {
 		if !placed[file] {
-			return nil
+			return false
 		}
 	}
+	return true
+}
+
+// seasonSizes is the size of each file on season's episodes, only on those of
+// episodes when it is not nil; nil when one is unknown.
+func seasonSizes(item *library.Item, season int, episodes []int) []int64 {
 	files := make(map[int]bool)
 	for ep, on := range item.SeasonEpisodes[season] {
 		if episodes == nil || slices.Contains(episodes, ep) {
 			files[on.File] = true
 		}
 	}
+	return fileSizes(item, files)
+}
+
+// fileSizes is the size of each of files, nil when one is unknown.
+func fileSizes(item *library.Item, files map[int]bool) []int64 {
 	sizes := make([]int64, 0, len(files))
 	for file := range files {
 		size := item.FileBytes[file]
@@ -88,12 +118,6 @@ func episodeSizes(item *library.Item, season int, episodes []int) []int64 {
 		sizes = append(sizes, size)
 	}
 	return sizes
-}
-
-// provedBySize reports whether file sizes decided standing, the series' own: a
-// season's that is an alt, or every season's.
-func (s *summary) provedBySize(standing Standing) bool {
-	return standing == StandingAlt && s.AltBySize || standing == StandingBest && s.BySize == s.Seasons
 }
 
 // MatchedBy names what decided the standing for an operator: "size" or "group".

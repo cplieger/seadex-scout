@@ -93,25 +93,44 @@ func TestAFileOnNoEpisodeLeavesTheUnitToTheGroups(t *testing.T) {
 	}
 }
 
-// TestAWholeSeriesOfSizesAndNames: one season told by its sizes and one by its
-// group make one verdict: a season's alt decides it, and the newest revision
-// held counts over both.
-func TestAWholeSeriesOfSizesAndNames(t *testing.T) {
+// TestAWholeSeriesIsToldBySizeOnlyAsAWhole: with every season told by its sizes
+// one alt makes the series an alt; one season they do not tell leaves all of it,
+// revisions too, to the groups.
+func TestAWholeSeriesIsToldBySizeOnlyAsAWhole(t *testing.T) {
 	v1, v2 := release.Revision{Version: 1}, release.ParseTitleRevision("Show [v2]")
-	series := func(first int64, inFirst release.Revision) *library.Item {
-		item := heldSeason([]string{"g"}, first)
-		item.SeasonGroups[2] = []string{"g"}
-		item.SeasonEpisodes[2] = map[int]library.Episode{1: {File: 5}}
-		item.FileBytes[5] = 777
-		item.SeasonRevisions = map[int]map[string]release.Revision{1: {"g": inFirst}, 2: {"g": v1}}
-		return item
+	listing := &Listing{
+		Best: []string{"g", "k"}, BestRevisions: map[string]release.Revision{"g": v2, "k": v2},
+		BestSizes: sizeSet(100, 200), Sizes: sizeSet(100, 200, 110),
 	}
-	listing := &Listing{Best: []string{"g"}, BestRevisions: map[string]release.Revision{"g": v2}, BestSizes: sizeSet(100), Sizes: sizeSet(100, 110)}
-	entry := &Entry{Record: &mapping.Record{SeasonKind: mapping.SeasonAbsent}}
-	if d := Decide(series(100, v2), entry, listing); d.Standing != StandingBest || d.BySize {
-		t.Errorf("a v2 told by size beside a v1: standing %v, by size %v, want best by the group", d.Standing, d.BySize)
+	for name, tc := range map[string]struct {
+		first, second int64
+		want          Standing
+		bySize        bool
+	}{
+		"two bests":             {first: 100, second: 200, want: StandingBest, bySize: true},
+		"a best and an alt":     {first: 110, second: 200, want: StandingAlt, bySize: true},
+		"a best and an unknown": {first: 777, second: 200, want: StandingBest},
+		"an alt and an unknown": {first: 110, second: 777, want: StandingBest},
+	} {
+		t.Run(name, func(t *testing.T) {
+			item := heldSeason([]string{"g"}, tc.first)
+			item.SeasonGroups[2] = []string{"k"}
+			item.SeasonEpisodes[2] = map[int]library.Episode{1: {File: 5}}
+			item.FileBytes[5] = tc.second
+			item.SeasonRevisions = map[int]map[string]release.Revision{1: {"g": v1}, 2: {"k": v2}}
+			d := Decide(item, &Entry{Record: &mapping.Record{SeasonKind: mapping.SeasonAbsent}}, listing)
+			if d.Standing != tc.want || d.BySize != tc.bySize {
+				t.Errorf("standing %v, by size %v, want %v, %v", d.Standing, d.BySize, tc.want, tc.bySize)
+			}
+		})
 	}
-	if d := Decide(series(110, v2), entry, listing); d.Standing != StandingAlt || !d.BySize || d.Outcome != OutcomeDiverged {
-		t.Errorf("an alt told by size: standing %v, outcome %v, by size %v, want a diverged alt by size", d.Standing, d.Outcome, d.BySize)
+}
+
+// TestABestFileOfNoSizeProvesNoAlt: a best release's file whose size SeaDex does
+// not give could be the held one.
+func TestABestFileOfNoSizeProvesNoAlt(t *testing.T) {
+	listing := &Listing{Best: []string{"g"}, BestSizes: sizeSet(0, 200), Sizes: sizeSet(0, 200, 110)}
+	if d := Decide(heldSeason([]string{"g"}, 110), &Entry{Record: &mapping.Record{SeasonTvdb: 1, SeasonKind: mapping.SeasonPresent}}, listing); d.Standing != StandingBest || d.BySize {
+		t.Errorf("standing %v, by size %v, want best by the group", d.Standing, d.BySize)
 	}
 }

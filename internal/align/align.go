@@ -317,13 +317,9 @@ type summary struct {
 	// superseded is the set of best groups held behind the listing once each
 	// group's held revision is folded across the counted seasons, and held
 	// their folded readings.
-	superseded []string
-	held       []release.Revision
-	Seasons    int
-	// BySize counts the seasons whose file sizes decided (sizeStanding), and
-	// AltBySize is whether one of them proved an alt.
-	BySize      int
-	AltBySize   bool
+	superseded  []string
+	held        []release.Revision
+	Seasons     int
 	AnyAlt      bool
 	AnyUnlisted bool
 	// AnyUnverified marks at least one filed real season whose comparison was
@@ -350,15 +346,6 @@ func summarizeWholeSeries(item *library.Item, listing *Listing, siblingSeasons [
 		}
 		s.Seasons++
 		s.Groups = appendMissingGroups(s.Groups, seen, groups)
-		if standing, ok := sizeStanding(episodeSizes(item, season, nil), listing); ok {
-			s.BySize++
-			if standing == StandingAlt {
-				s.AnyAlt, s.AltBySize = true, true
-			} else {
-				addReadings(readings, item, season, groups)
-			}
-			continue
-		}
 		switch groupLadder(groups, listing) {
 		case StandingAlt:
 			s.AnyAlt = true
@@ -368,7 +355,10 @@ func summarizeWholeSeries(item *library.Item, listing *Listing, siblingSeasons [
 			s.AnyUnverified = true
 		case StandingBest:
 			bestGroups = append(bestGroups, groups...)
-			addReadings(readings, item, season, groups)
+			for _, group := range groups {
+				normalized := release.NormalizeGroup(group)
+				readings[normalized] = append(readings[normalized], item.SeasonRevisions[season][normalized])
+			}
 		case StandingNoFile, StandingBestSuperseded:
 			// unreachable: the loop skips empty seasons and groupLadder
 			// never reads revisions
@@ -386,14 +376,6 @@ func summarizeWholeSeries(item *library.Item, listing *Listing, siblingSeasons [
 	slices.Sort(s.Groups)
 	s.Approx = s.Seasons > 1 || len(s.Groups) > 1
 	return s
-}
-
-// addReadings adds the held revision of each of groups in season to readings.
-func addReadings(readings map[string][]release.Revision, item *library.Item, season int, groups []string) {
-	for _, group := range groups {
-		normalized := release.NormalizeGroup(group)
-		readings[normalized] = append(readings[normalized], item.SeasonRevisions[season][normalized])
-	}
 }
 
 // ownSeason reports whether a filed real season belongs to the entry under
