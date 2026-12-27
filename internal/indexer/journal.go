@@ -236,30 +236,7 @@ func (w *FeedWriter) renderJournalItem(key string, ev *passEvidence, infoFor Ent
 	id := ev.identity(key)
 	s0 := ev.seasonZero(id.root, infoFor)
 	mayPlace := s0.mayPlace()
-	// An entry with neither a title nor a series comes last, since it can name no
-	// show. Two occurrences of one key can share an AniList id (a duplicated trs
-	// relation row); catalogue order breaks a tie on every key below.
-	nameless := func(ref curatedRef) int {
-		if info := infoFor.ref(ref.entry.AniListID); strings.TrimSpace(info.Title) == "" && info.TvdbID == 0 {
-			return 1
-		}
-		return 0
-	}
-	ordered := slices.Clone(ev.cur[key])
-	slices.SortStableFunc(ordered, func(a, b curatedRef) int {
-		return cmp.Or(
-			cmp.Compare(nameless(a), nameless(b)),
-			cmp.Compare(a.entry.AniListID, b.entry.AniListID),
-			cmp.Compare(a.torrent.URL, b.torrent.URL),
-			cmp.Compare(a.torrent.InfoHash, b.torrent.InfoHash),
-			cmp.Compare(a.torrent.Tracker, b.torrent.Tracker),
-			cmp.Compare(
-				synthesizeTitle(a.torrent, infoFor.ref(a.entry.AniListID), mayPlace),
-				synthesizeTitle(b.torrent, infoFor.ref(b.entry.AniListID), mayPlace),
-			),
-			cmp.Compare(payload.TotalSize(a.torrent.Files), payload.TotalSize(b.torrent.Files)),
-		)
-	})
+	ordered := slices.SortedStableFunc(slices.Values(ev.cur[key]), occurrenceOrder(infoFor, mayPlace))
 	outcome := renderUnresolvable
 	for _, occ := range ordered {
 		it, linkless, ok := w.occurrenceItem(occ, key, &id, infoFor, stored)
@@ -298,6 +275,28 @@ func sonarrTwin(s0 *s0Decision, holders []curatedRef, infoFor EntryInfoFunc) str
 		vote.add(listingTwin(ref.torrent, infoFor.ref(ref.entry.AniListID)))
 	}
 	return vote.resolve()
+}
+
+// occurrenceOrder orders the listings of one journal key. An entry with neither
+// a title nor a series comes last, since it can name no show. Two listings can
+// share an AniList id (a duplicated trs relation row) and every other catalogue
+// fact; the title, which reads the whole file list, is made only for such two.
+func occurrenceOrder(infoFor EntryInfoFunc, mayPlace bool) func(a, b curatedRef) int {
+	nameless := func(ref curatedRef) int {
+		if info := infoFor.ref(ref.entry.AniListID); strings.TrimSpace(info.Title) == "" && info.TvdbID == 0 {
+			return 1
+		}
+		return 0
+	}
+	title := func(ref curatedRef) string {
+		return synthesizeTitle(ref.torrent, infoFor.ref(ref.entry.AniListID), mayPlace)
+	}
+	return func(a, b curatedRef) int {
+		if c := cmp.Or(cmp.Compare(nameless(a), nameless(b)), holderOrder(a, b)); c != 0 {
+			return c
+		}
+		return cmp.Or(cmp.Compare(title(a), title(b)), cmp.Compare(payload.TotalSize(a.torrent.Files), payload.TotalSize(b.torrent.Files)))
+	}
 }
 
 // filmForSonarr is the Sonarr item title of an item under a film's title whose

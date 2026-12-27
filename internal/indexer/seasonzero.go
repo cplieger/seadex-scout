@@ -147,7 +147,10 @@ func holdsVideos(t *seadex.Torrent, first, last int) bool {
 // keeps only where every holder states the same, never taking one holder's.
 func canonicalTwin(holders []curatedRef, series string, run wanted) string {
 	t := *slices.MinFunc(holders, func(a, b curatedRef) int {
-		return cmp.Or(holderOrder(a, b), cmp.Compare(headedTitle(series, run, a.torrent), headedTitle(series, run, b.torrent)))
+		if c := holderOrder(a, b); c != 0 {
+			return c
+		}
+		return cmp.Compare(headedTitle(series, run, a.torrent), headedTitle(series, run, b.torrent))
 	}).torrent
 	for _, ref := range holders {
 		t.DualAudio = t.DualAudio && ref.torrent.DualAudio
