@@ -15,7 +15,7 @@ func TestFileSizes(t *testing.T) {
 		want     map[int64]bool
 	}{
 		"every size known":        {torrents: []seadex.Torrent{full}, want: map[int64]bool{10: true, 20: true}},
-		"a file with none":        {torrents: []seadex.Torrent{full, {Files: []seadex.File{{Length: -1}}}}, want: map[int64]bool{0: true, 10: true, 20: true}},
+		"a file with none":        {torrents: []seadex.Torrent{full, {Files: []seadex.File{{Name: "Show - 03.mkv"}}}}, want: map[int64]bool{0: true, 10: true, 20: true}},
 		"a torrent with no files": {torrents: []seadex.Torrent{full, {}}, want: map[int64]bool{0: true, 10: true, 20: true}},
 	} {
 		if got := FileSizes(tc.torrents); !maps.Equal(got, tc.want) {
