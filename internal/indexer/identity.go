@@ -5,7 +5,7 @@ package indexer
 // are one release wherever one listing carries both, and the join is
 // transitive. It is the one rule of which listings are one release: the
 // pass's holders (passEvidence.identity) and the search projection
-// (projectCuration) both read it, so RSS, the harvest audit, search and the
+// (projectCuration) both read it, so RSS, search and the
 // catalogue fold the same holders.
 type identities struct {
 	parent map[string]string

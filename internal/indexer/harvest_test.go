@@ -84,11 +84,8 @@ func emptyTorznab() string { return torznabBody() }
 // TestHarvestMatchesABByTorrentID pins the AnimeBytes harvest end to end: one
 // series-level Prowlarr query (t=search, q = the synthesis title source), the
 // returned item matched back by the AB torrent id in its permalink page URL (AB
-// exposes no info hash), the real title cached and served on this rebuild's write.
-// The fixture is also the class the title audit CORRECTS: the harvested title
-// claims a whole season while the release ships one proven episode. The CACHE holds
-// the SERVED title, not the raw claim: the correction derives from a file census a
-// later pass may not hold, so caching the claim re-serves it forever.
+// exposes no info hash), the raw title cached and its quality alone served on
+// this rebuild's write: it claims a whole season, the release is one episode.
 func TestHarvestMatchesABByTorrentID(t *testing.T) {
 	mock, srv := newHarvestMock(func(int) string {
 		return torznabBody(torznabItem("[PMR] Frieren S01 [BD Remux 1080p]", "https://animebytes.tv/torrent/1167293/group"))

@@ -44,7 +44,7 @@ var (
 		{lettered(`hevc|[xh][ ._]?265`), "x265"},
 		{lettered(`avc|[xh][ ._]?264`), "x264"},
 	}
-	depthWords = []word{{regexp.MustCompile(`(?i)10[ .\-]?bits?|hi10p?|ma10p`), "10bit"}}
+	depthWords = []word{{regexp.MustCompile(`(?i)(?:^|\D)10[ .\-]?bits?(?:$|\PL)|hi10p?|ma10p`), "10bit"}}
 	audioWords = []word{
 		{lettered(`truehd`), "TrueHD"},
 		{lettered(`flac`), "FLAC"},

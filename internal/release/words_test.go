@@ -33,7 +33,7 @@ func TestParseWords(t *testing.T) {
 		"AC3 is not EAC3":             {names: []string{"Show - 01 (DVD AC3).mkv", "Show - 02 (DVD AC-3).mkv"}, want: Words{Audio: "AC3"}},
 		"a name without one abstains": {names: []string{"Show - 01 (x264).mkv", "Show - 02.mkv"}, want: Words{Video: "x264"}},
 		"names that disagree":         {names: []string{"Show - 01 (x264 FLAC).mkv", "Show - 02 (x265 AAC).mkv"}, want: Words{}},
-		"words inside other words":    {names: []string{"Scream Conflict AAAV1 Mdts - 01.mkv"}, want: Words{}},
+		"words inside other words":    {names: []string{"Scream Conflict AAAV1 Mdts - 01.mkv", "Show S01E10 Bitten 110 bits.mkv"}, want: Words{}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := ParseWords(tc.names); got != tc.want {

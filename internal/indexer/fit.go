@@ -41,8 +41,8 @@ func placeable(meta *EntryInfo) bool { return meta.TvdbID > 0 && !meta.NonAiredO
 // a resolved season 0 it is the mapped special run t is (twinRun), the one
 // season-0 placement this app writes, served only where the release's
 // season-0 decision agrees on it. Otherwise it comes from the file census: a
-// pack's season (packSeasonNumber), else the representative file's episode
-// span under the entry's resolved season when it has one, never season 0.
+// pack's season or its part of one (packPlacement), else the one episode's
+// place by the map (singlePlacement), never season 0.
 // ok is false for an entry that is not placeable, and when nothing pins a
 // placement renderToken can write.
 func wantedPlacement(t *seadex.Torrent, meta *EntryInfo) (wanted, bool) {
@@ -100,7 +100,7 @@ func packPlacement(meta *EntryInfo, season int, e *payload.Episodes) (w wanted, 
 			at[n] = r.onTVDB(n)
 		}
 	}
-	own := slices.Sorted(maps.Values(at))
+	own := slices.Compact(slices.Sorted(maps.Values(at)))
 	eps := own
 	if e.Bound() > 0 {
 		numbers, named, stated := numbersOf(e, season)
@@ -132,8 +132,8 @@ func partEpisodes(numbers []int, named bool, at map[int]int, own []int) []int {
 			eps[i] = at[n]
 		}
 		slices.Sort(eps)
-		return eps
-	case !named && run && len(numbers) == len(own):
+		return slices.Compact(eps)
+	case !named && run && len(numbers) == len(at):
 		return own
 	}
 	return nil
@@ -172,8 +172,9 @@ func oneRun(numbers []int) (first, last int, ok bool) {
 
 // singlePlacement is the placement of the one episode span states. A number of
 // the entry's own, which counts its episodes from 1, becomes the map's, on the
-// resolved season alone where there is one; a number that is the map's already,
-// and a bare one the entry does not reach, which counts the whole series, stay.
+// resolved season alone where there is one; a number that is the map's already
+// stays, and so does a bare one neither count reaches, which is the whole
+// series'.
 // ok is false for a bare number the map puts on two seasons, or gives no episode
 // for within the entry's count or in a later season: Sonarr would read it as
 // the first season's.
@@ -193,17 +194,26 @@ func singlePlacement(span payload.EpisodeSpan, meta *EntryInfo) (w wanted, ok bo
 		return w, true
 	}
 	r, seasons := reached(ranges, span)
+	tvdb := payload.EpisodeSpan{Season: meta.Season, First: span.First, Last: span.Last}
 	switch {
+	case seasons == 0 && meta.SeasonKnown && slices.ContainsFunc(ranges, func(r SeasonRange) bool { return r.holds(tvdb) }):
+		return wanted{kind: wantEpisodes, season: tvdb.Season, first: tvdb.First, last: tvdb.Last}, true
 	case seasons == 1 && r.Episode > 0:
 		return wanted{kind: wantEpisodes, season: r.Season, first: r.onTVDB(span.First), last: r.onTVDB(span.Last)}, true
 	case !bare:
 		return w, true
 	case seasons > 0:
 		return w, seasons == 1 && r.Season == 1
-	case slices.ContainsFunc(meta.Seasons, func(r SeasonRange) bool { return span.First <= r.Last }):
-		return w, false
 	}
-	return w, len(ranges) > 0 || meta.Season <= 1
+	return w, countsTheSeries(span.First, meta, ranges)
+}
+
+// countsTheSeries reports whether the bare number n, which none of ranges holds,
+// can be the whole series' count: above the entry's own episodes, with a mapped
+// range or in the first season.
+func countsTheSeries(n int, meta *EntryInfo, ranges []SeasonRange) bool {
+	return !slices.ContainsFunc(meta.Seasons, func(r SeasonRange) bool { return n <= r.Last }) &&
+		(len(ranges) > 0 || meta.Season <= 1)
 }
 
 // reached is the first of ranges that holds the entry's episodes span, and how

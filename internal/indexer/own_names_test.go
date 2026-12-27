@@ -105,6 +105,33 @@ func TestAnEpisodeKeepsTheSeasonThatIsResolved(t *testing.T) {
 	}
 }
 
+// TestABareNumberCanBeTVDBs: a number above the entry's own count that is one of
+// its TVDB episodes is that episode; one above both counts the whole series.
+func TestABareNumberCanBeTVDBs(t *testing.T) {
+	info := EntryInfo{Title: "Show", Kind: KindSeries, TvdbID: routedTvdbID, Season: 2, SeasonKnown: true, Seasons: []SeasonRange{{Season: 2, First: 1, Last: 12, Episode: 13, Part: true}}}
+	for file, want := range map[string]string{"[G] Show S2 - 13.mkv": "Show S02E13 [G]", "Show - 24.mkv": "Show S02E24 [G]", "Show - 12.mkv": "Show S02E24 [G]", "Show - 25.mkv": "Show - 25 [G]"} {
+		tor := filesTorrent(file)
+		if got := synthesizeTitle(&tor, &info, true); got != want {
+			t.Errorf("RSS title of %q = %q, want %q", file, got, want)
+		}
+	}
+}
+
+// TestAPartWithTwoEpisodesInOne: two entry episodes on one TVDB episode count
+// it once, and a missing episode is still a gap.
+func TestAPartWithTwoEpisodesInOne(t *testing.T) {
+	for next, want := range map[int]string{14: "Show S01E13-E15 [G]", 15: "Show [G]"} {
+		info := EntryInfo{Title: "Show", Kind: KindSeries, TvdbID: routedTvdbID, Season: 1, SeasonKnown: true, Seasons: []SeasonRange{
+			{Season: 1, First: 1, Last: 1, Episode: 13, Part: true}, {Season: 1, First: 2, Last: 2, Episode: 13, Part: true}, {Season: 1, First: 3, Last: 4 - (next - 14), Episode: next, Part: true},
+		}}
+		files := []string{"Show - 01.mkv", "Show - 02.mkv", "Show - 03.mkv", "Show - 04.mkv"}[:4-(next-14)]
+		tor := filesTorrent(files...)
+		if got := synthesizeTitle(&tor, &info, true); got != want {
+			t.Errorf("next %d: RSS title = %q, want %q", next, got, want)
+		}
+	}
+}
+
 // TestABareNumberOfTwoSeasonsHasNoPlace: an entry episode the map puts on two
 // seasons is on neither for certain.
 func TestABareNumberOfTwoSeasonsHasNoPlace(t *testing.T) {
