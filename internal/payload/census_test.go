@@ -715,3 +715,16 @@ func TestSingle(t *testing.T) {
 		}
 	}
 }
+
+// TestEpisodeSizes: the sizes of the files a release's episodes are read from,
+// its extras left out, and none when one is unknown.
+func TestEpisodeSizes(t *testing.T) {
+	files := []seadex.File{{Name: "Show - 01.mkv", Length: 1000}, {Name: "Show - 02.mkv", Length: 1100}, {Name: "Show - NCOP.mkv", Length: 90}, {Name: "Show - 01.ass", Length: 5}}
+	if got, want := EpisodeSizes(files), []int64{1000, 1100}; !slices.Equal(got, want) {
+		t.Errorf("EpisodeSizes = %v, want %v", got, want)
+	}
+	files[1].Length = 0
+	if got := EpisodeSizes(files[:2]); got != nil {
+		t.Errorf("EpisodeSizes with an unknown size = %v, want none", got)
+	}
+}

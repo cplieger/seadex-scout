@@ -150,6 +150,8 @@ type reportRow struct {
 	// whole-series fallback compared more than one real season, so the verdict is
 	// not an exact per-season attribution.
 	Approx bool `json:"approx,omitempty"`
+	// BySize marks a verdict the exact file sizes gave, not the groups' names.
+	BySize bool `json:"by_size,omitempty"`
 	// HiddenAnimeBytes counts the entry's releases withheld by the operator's
 	// AnimeBytes toggle. Without it a row whose only bests are AnimeBytes releases
 	// is indistinguishable from an entry SeaDex lists no best for.
@@ -353,7 +355,7 @@ func uncoveredRows(snap *library.Snapshot, idx *mapping.Index, covered map[strin
 // comparison decision (align.Decide), and render it as verdict and qualifier.
 func (a *Auditor) assess(m *match.Match) reportRow {
 	releases := a.classifyReleases(&m.Entry)
-	best, alt := a.listedSets(&m.Entry)
+	best, alt, bests := a.listedSets(&m.Entry)
 
 	row := reportRow{
 		Releases:    releases,
@@ -374,7 +376,10 @@ func (a *Auditor) assess(m *match.Match) reportRow {
 			}
 		}
 	}
-	listing := align.Listing{Best: best, Alt: alt, BestRevisions: classify.BestRevisions(&m.Entry)}
+	listing := align.Listing{
+		Best: best, Alt: alt, BestRevisions: classify.BestRevisions(&m.Entry),
+		BestSizes: classify.FileSizes(bests), BestEpisodes: classify.EpisodeSizes(bests), Sizes: classify.FileSizes(m.Entry.Torrents),
+	}
 	d := align.Decide(m.Item, m.AlignEntry(), &listing)
 	row.Scope = d.Kind
 	row.Season = d.Season
@@ -383,6 +388,7 @@ func (a *Auditor) assess(m *match.Match) reportRow {
 	// align.Decision.Groups is caller-owned, so the row can take it without cloning.
 	row.CurrentGroups, row.Approx = d.Groups, d.Approx
 	row.Verdict = verdictFor(&d, row.GroupsUnknown)
+	row.BySize = d.BySize
 	row.Qualifier = rowQualifier(&m.Entry, &d, announceable(releases))
 	row.Withheld = d.Withheld
 	switch d.Withheld {
@@ -504,11 +510,11 @@ func (a *Auditor) hiddenByABToggle(t *seadex.Torrent) bool {
 }
 
 // listedSets returns the distinct normalized groups of the entry's best and
-// non-best torrents for the verdict. A held best counts whatever its tracker or
+// non-best torrents, and those bests, for the verdict. A held best counts whatever its tracker or
 // link, so the best set leaves out only a release the report's tag policy
 // excludes; the AnimeBytes switch and a missing link decide what is announced,
 // never whether a copy is at best.
-func (a *Auditor) listedSets(entry *seadex.Entry) (best, alt []string) {
+func (a *Auditor) listedSets(entry *seadex.Entry) (best, alt []string, bests []seadex.Torrent) {
 	bestSeen, altSeen := map[string]struct{}{}, map[string]struct{}{}
 	for i := range entry.Torrents {
 		t := &entry.Torrents[i]
@@ -518,9 +524,10 @@ func (a *Auditor) listedSets(entry *seadex.Entry) (best, alt []string) {
 			addUnique(altSeen, &alt, g)
 		case !a.tags.Excludes(t.Tags, tagfilter.SurfaceReport):
 			addUnique(bestSeen, &best, g)
+			bests = append(bests, *t)
 		}
 	}
-	return best, alt
+	return best, alt, bests
 }
 
 // announceable reports whether any listed best could be announced: kept by

@@ -123,8 +123,15 @@ type Listing struct {
 	// best group (classify.BestRevisions). A group missing from it reads as an
 	// unknown revision, which never claims an upgrade.
 	BestRevisions map[string]release.Revision
-	Best          []string
-	Alt           []string
+	// BestSizes holds the size of every file of the best releases, Sizes that of
+	// every release the entry lists (classify.FileSizes) and BestEpisodes, for
+	// each best release, those of its episodes (classify.EpisodeSizes). They
+	// decide ahead of the groups (sizeStanding).
+	BestSizes    map[int64]bool
+	Sizes        map[int64]bool
+	BestEpisodes [][]int64
+	Best         []string
+	Alt          []string
 }
 
 // Decision is the shared comparison decision for one matched (item, record):
@@ -159,6 +166,8 @@ type Decision struct {
 	Withheld WithholdReason
 	Approx   bool
 	NoBest   bool
+	// BySize reports that file sizes decided the Standing, not the groups' names.
+	BySize bool
 }
 
 // Decide resolves the one comparison decision the daemon's compare pass and the
@@ -206,7 +215,7 @@ func Decide(item *library.Item, e *Entry, listing *Listing) Decision {
 		// whole-series recommendation is judged against every real season on disk,
 		// conservatively: best only when every filed season provenly carries a best group.
 		s := summarizeWholeSeries(item, listing, e.SiblingSeasons, e.Seasons)
-		d.Groups, d.Approx = s.Groups, s.Approx
+		d.Groups, d.Approx, d.BySize = s.Groups, s.Approx, s.Seasons > 0 && s.BySize == s.Seasons
 		d.Standing = wholeSeriesStanding(&s)
 		if d.Standing == StandingBestSuperseded {
 			d.setSuperseded(s.superseded, s.held, listing)
@@ -216,13 +225,21 @@ func Decide(item *library.Item, e *Entry, listing *Listing) Decision {
 		// the library snapshot a concurrent daemon cycle owns and rebuilds, so
 		// the exported Decision must not be a window into it.
 		d.Groups, d.Approx = slices.Clone(scoped.Groups), scoped.Approx
+		if d.Standing, d.BySize = sizeStanding(unitSizes(item, &scoped, d.Season), listing); d.BySize {
+			break
+		}
 		var behind []string
 		d.Standing, behind = unitStanding(&scoped, listing)
 		if d.Standing == StandingBestSuperseded {
 			d.setSuperseded(behind, heldReadings(behind, scoped.Revisions), listing)
 		}
 	}
-	d.Outcome = outcomeOf(d.Standing, len(d.Groups), d.NoBest)
+	groups := len(d.Groups)
+	if d.BySize {
+		// The files are known releases, however many groups made them.
+		groups = 1
+	}
+	d.Outcome = outcomeOf(d.Standing, groups, d.NoBest)
 	return d
 }
 

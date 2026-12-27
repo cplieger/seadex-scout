@@ -317,9 +317,11 @@ type summary struct {
 	// superseded is the set of best groups held behind the listing once each
 	// group's held revision is folded across the counted seasons, and held
 	// their folded readings.
-	superseded  []string
-	held        []release.Revision
-	Seasons     int
+	superseded []string
+	held       []release.Revision
+	Seasons    int
+	// BySize counts the seasons whose file sizes decided (sizeStanding).
+	BySize      int
 	AnyAlt      bool
 	AnyUnlisted bool
 	// AnyUnverified marks at least one filed real season whose comparison was
@@ -346,6 +348,11 @@ func summarizeWholeSeries(item *library.Item, listing *Listing, siblingSeasons [
 		}
 		s.Seasons++
 		s.Groups = appendMissingGroups(s.Groups, seen, groups)
+		if standing, ok := sizeStanding(episodeSizes(item, season, nil), listing); ok {
+			s.BySize++
+			s.AnyAlt = s.AnyAlt || standing == StandingAlt
+			continue
+		}
 		switch groupLadder(groups, listing) {
 		case StandingAlt:
 			s.AnyAlt = true

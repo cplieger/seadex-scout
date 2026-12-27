@@ -340,6 +340,7 @@ func findingKVs(f *compare.Finding) []any {
 		"episodes", align.EpisodeLabel(f.Season, f.Episodes),
 		"scope", f.Scope,
 		"approx", f.Approx,
+		"matched_by", f.MatchedBy,
 		"current_group", capAttr(f.CurrentGroup),
 		"current_tier", string(f.Tier),
 		"recommended_group", capAttr(f.RecommendedGroup),

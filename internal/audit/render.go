@@ -305,6 +305,9 @@ func scopeCell(row *reportRow) string {
 	if row.Approx {
 		notes = append(notes, "approx")
 	}
+	if row.BySize && row.Verdict == verdictAlt {
+		notes = append(notes, "by file size")
+	}
 	if row.Qualifier != "" {
 		notes = append(notes, string(row.Qualifier))
 	}

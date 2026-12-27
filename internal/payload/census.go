@@ -537,6 +537,19 @@ func TotalSize(files []seadex.File) int64 {
 	return n
 }
 
+// EpisodeSizes is the size of each file a torrent's episodes are read from
+// (EpisodesOf), nil when one has none.
+func EpisodeSizes(files []seadex.File) []int64 {
+	census := censusOf(files)
+	sizes := make([]int64, len(census))
+	for i := range census {
+		if sizes[i] = census[i].Length; sizes[i] <= 0 {
+			return nil
+		}
+	}
+	return sizes
+}
+
 // EpisodeSpan is the run of episodes one file's token names: an SxxExx token's
 // season and episode range, or Season AbsoluteSeason for an absolute "- NN"
 // number. First and Last are inclusive and equal for one episode.

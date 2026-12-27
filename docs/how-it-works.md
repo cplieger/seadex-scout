@@ -24,7 +24,7 @@ The report has a row for each SeaDex entry in your library. Each SeaDex entry co
 | Verdict | Meaning |
 | --- | --- |
 | `have_best` | You have a release SeaDex marks best. |
-| `have_alt` | You have a listed alternative, and SeaDex marks a different release best. |
+| `have_alt` | You have a listed alternative, and SeaDex marks a different release best, which can be by the same group. |
 | `have_older_revision` | You have SeaDex's best group, but an older revision, such as v1 against SeaDex's v2. The Scope cell shows both, as `revision v1, SeaDex v2`. |
 | `have_unlisted` | You have a release SeaDex does not list. |
 | `no_file` | Season not found. No files sit where the entry maps, because they are missing or Sonarr files that season under specials. For an entry compared on its own episodes, such as a film or special, none of those episodes has a file. |
@@ -107,7 +107,16 @@ When an entry is not in the ID map, seadex-scout fetches its titles and format f
 
 ## Release classification
 
-Each SeaDex release and each library file is sorted into one vocabulary. That covers the release group, the tracker, the resolution, the codec, dual audio, and the kind, which is `remux`, `encode` or `unknown`. Nyaa is a public tracker and AnimeBytes a private one. A release that cannot be classified is `unknown` and is never silently dropped. The comparison works by group. An item is aligned when a recommended release group is already on it.
+Each SeaDex release and each library file is sorted into one vocabulary. That covers the release group, the tracker, the resolution, the codec, dual audio, and the kind, which is `remux`, `encode` or `unknown`. Nyaa is a public tracker and AnimeBytes a private one. A release that cannot be classified is `unknown` and is never silently dropped. 
+### Which release you have
+
+One group can have several releases of a show, such as a web release and a later Blu-ray, and both carry the group's name. seadex-scout therefore compares the size of each of your files, in bytes, with the files SeaDex lists for the entry.
+
+- Every file has the size of a file in a release SeaDex marks best: you are at best. The files can come from several releases.
+- Every file has the size of a file in another listed release: you have an alternative, also when the best release is by the same group.
+- Some files are from the best release and some from another one: you are at best when you have every episode of a best release, because that release has none for the others.
+
+In every other case the group's name decides, and an item is aligned when a recommended release group is already on it. That happens when a file was changed after the download, when SeaDex lists no sizes, or when Sonarr does not say which episode a file is.
 
 ### Revisions
 

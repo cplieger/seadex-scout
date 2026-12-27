@@ -122,6 +122,28 @@ func BestRevisions(entry *seadex.Entry) map[string]release.Revision {
 	return out
 }
 
+// FileSizes is the size of every file of torrents, a file of no size aside.
+func FileSizes(torrents []seadex.Torrent) map[int64]bool {
+	sizes := make(map[int64]bool)
+	for i := range torrents {
+		for _, f := range torrents[i].Files {
+			if f.Length > 0 {
+				sizes[f.Length] = true
+			}
+		}
+	}
+	return sizes
+}
+
+// EpisodeSizes is payload.EpisodeSizes of each of torrents.
+func EpisodeSizes(torrents []seadex.Torrent) [][]int64 {
+	out := make([][]int64, len(torrents))
+	for i := range torrents {
+		out[i] = payload.EpisodeSizes(torrents[i].Files)
+	}
+	return out
+}
+
 // Quality is what a torrent's own file names state about its quality; a
 // zero field is a fact the names do not state.
 type Quality struct {
