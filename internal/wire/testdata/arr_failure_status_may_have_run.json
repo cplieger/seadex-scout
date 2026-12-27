@@ -1,0 +1,7 @@
+{
+  "code": "arr_status",
+  "detail": "database is locked",
+  "status": 500,
+  "transient": true,
+  "may_have_run": true
+}

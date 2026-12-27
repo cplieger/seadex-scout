@@ -1,0 +1,7 @@
+{
+  "code": "arr_unsupported",
+  "reason": "v5_unreachable",
+  "app": "Sonarr",
+  "version": "5.0.1.2780",
+  "current": "v5"
+}

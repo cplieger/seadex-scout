@@ -172,10 +172,12 @@ func downloadID(t *seadex.Torrent) string {
 // replaces whole. A movie replaces its one file. A season replaces each
 // file all of whose episodes the set covers. ok is false for every other
 // scope, a season another entry also maps, an episode the set covers that
-// has no file or no clear number, an unknown file size, or nothing replaced.
+// has no file or no clear number, an unknown file size, or nothing replaced,
+// and for a translated season numbered unlike its aired placement: the set's
+// files name episodes in aired numbering.
 func replacedBytes(m *match.Match, d *align.Decision, set []candidate) (int64, bool) {
 	item := m.Item
-	if item == nil {
+	if item == nil || d.Translated != nil && d.Translated.Numbering != align.NumberingSame {
 		return 0, false
 	}
 	var files []int
@@ -196,6 +198,12 @@ func replacedBytes(m *match.Match, d *align.Decision, set []candidate) (int64, b
 	default:
 		return 0, false
 	}
+	return filesBytes(item, files)
+}
+
+// filesBytes is the checked total of item's files; ok is false for no file,
+// an unknown size or an overflow.
+func filesBytes(item *library.Item, files []int) (int64, bool) {
 	if len(files) == 0 {
 		return 0, false
 	}

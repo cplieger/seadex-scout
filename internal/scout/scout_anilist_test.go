@@ -3,19 +3,17 @@ package scout
 import (
 	"context"
 	"errors"
-	"slices"
+	"maps"
 	"testing"
 	"time"
 
-	"github.com/cplieger/arrapi/v3/sonarr"
+	"github.com/cplieger/arrapi/v4/sonarr"
+	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
-	"github.com/cplieger/seadex-scout/internal/compare"
+	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/match"
-	"github.com/cplieger/seadex-scout/internal/notify"
 	"github.com/cplieger/seadex-scout/internal/seadex"
-	"github.com/cplieger/seadex-scout/internal/state"
-	"github.com/cplieger/slogx/capture"
 )
 
 const seasonEntryID = 20
@@ -92,54 +90,53 @@ func seasonEntry() seadex.Entry {
 func TestCycleResolvesAnAniListExcludedFindingWhileFilesAreUnread(t *testing.T) {
 	const withheldMsg = "comparison withheld: Sonarr's AniList ids exclude this entry"
 	for _, tc := range []struct {
-		name                       string
-		placed                     bool
-		total, preserved, resolved int64
-		withheldRecords            int
+		name            string
+		placed          bool
+		withheldRecords int
 	}{
-		{name: "season entry", total: 0, preserved: 0, resolved: 1, withheldRecords: 1},
-		{name: "entry placed on part of the season", placed: true, total: 1, preserved: 1, resolved: 0, withheldRecords: 0},
+		{name: "season entry", withheldRecords: 1},
+		{name: "entry placed on part of the season", placed: true, withheldRecords: 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			logger, recorder := capture.New()
-			notifier := notify.NewNotifier(logger, nil)
 			fs := newSeasonSonarr()
+			store := &fakeStore{st: State{Mapping: seasonCache(tc.placed)}}
 			s := New(&Deps{
 				Logger:       logger,
-				Store:        &fakeStore{st: state.State{Mapping: seasonCache(tc.placed)}},
+				Store:        store,
 				Library:      arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{fs}, Logger: scoutTestLogger()}),
 				Mapping:      placedMapping{},
 				SeaDex:       &fakeSeaDex{entries: []seadex.Entry{seasonEntry()}},
 				Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: scoutTestLogger()}),
-				Comparer:     compare.New(compare.Config{Logger: logger}),
-				Notifier:     notifier,
 				PollInterval: pollIntervalForEvery(1),
 			})
 
-			s.Cycle(t.Context())
-			if total, _ := lastSummaryCounter(t, recorder, "total"); total != 1 {
-				t.Fatalf("Cycle(no AniList ids) findings = %d, want 1 (the fixture must raise the finding first)", total)
+			timerPass(t.Context(), s)
+			first := judgedFindings(store.st.Judgement)
+			if len(first) != 1 {
+				t.Fatalf("Cycle(no AniList ids) findings = %v, want 1 (the fixture must raise the finding first)", first)
 			}
 
 			// Code Geass's AniList ids on Sonarr 5, none of them entry 20.
 			fs.series[0].IDs.AniList = []int{1575, 2904, 12685, 97880}
 			fs.filesErr = errors.New("episode file read failed")
-			s.Cycle(t.Context())
-			total, _ := lastSummaryCounter(t, recorder, "total")
-			preserved, _ := lastSummaryCounter(t, recorder, "preserved")
-			resolved, _ := lastSummaryCounter(t, recorder, "resolved")
-			if total != tc.total || preserved != tc.preserved || resolved != tc.resolved {
-				t.Errorf("Cycle(ids exclude the entry, files unread) total=%d preserved=%d resolved=%d, want %d/%d/%d",
-					total, preserved, resolved, tc.total, tc.preserved, tc.resolved)
+			timerPass(t.Context(), s)
+			for k := range first {
+				if got := keeps(store.st.Judgement, k); got != tc.placed {
+					t.Errorf("Cycle(ids exclude the entry, files unread) keeps %v = %v, want %v", k, got, tc.placed)
+				}
+			}
+			if got := judgedFindings(store.st.Judgement); !tc.placed && len(got) != 0 {
+				t.Errorf("Cycle(ids exclude the entry, files unread) findings = %v, want none: the finding resolves", got)
 			}
 			if got := recorder.CountExact(withheldMsg); got != tc.withheldRecords {
 				t.Errorf("%q records = %d, want %d", withheldMsg, got, tc.withheldRecords)
 			}
-			if got, want := recorder.AttrValuesExact("cycle degraded", "reason"), []string{"partial-walk"}; !slices.Equal(got, want) {
-				t.Errorf("'cycle degraded' reasons = %q, want %q: the failed read is still reported", got, want)
+			if got := lastReport(t, s).Degraded; got != reasonPartialWalk {
+				t.Errorf("Report.Degraded = %q, want %q: the failed read is still reported", got, reasonPartialWalk)
 			}
-			if got, want := recorder.AttrValuesExact("cycle degraded", "failed_items"), []string{"1"}; !slices.Equal(got, want) {
-				t.Errorf("'cycle degraded' failed_items = %q, want %q", got, want)
+			if got, want := store.st.Finish.Partial, map[string]int{library.ArrSonarr: 1}; !maps.Equal(got, want) {
+				t.Errorf("finish Partial = %v, want %v", got, want)
 			}
 		})
 	}

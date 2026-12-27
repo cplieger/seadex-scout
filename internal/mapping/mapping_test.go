@@ -5,8 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"os"
-	"path/filepath"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,7 +13,7 @@ import (
 	"time"
 
 	"github.com/cplieger/animap/mapread"
-	"github.com/cplieger/slogx/capture"
+	"github.com/cplieger/go/slogx/capture"
 )
 
 // TestRecord_routes pins the user's rule on the record: a TMDB movie id is a
@@ -152,77 +151,6 @@ func TestRecord_seasonKindRoundTrips(t *testing.T) {
 		if back.SeasonKind != kind {
 			t.Errorf("round trip of %q = %q", kind, back.SeasonKind)
 		}
-	}
-}
-
-// TestParseOverrides_seasonKind pins the override door season-kind needs: without
-// the key an operator cannot place an entry at all, since a hand-written override
-// would decode to unknown forever. A mapped zero is what says "this
-// title is filed under its parent's specials", and an unrecognized value reads
-// unknown while still counting as a RECOGNIZED key.
-func TestParseOverrides_seasonKind(t *testing.T) {
-	set, err := parseOverrides([]byte(`[
-		{"anilist_id":5,"tvdb_id":100,"season_kind":"present","season_tvdb":0},
-		{"anilist_id":6,"tvdb_id":200,"season_kind":"absent"},
-		{"anilist_id":7,"tvdb_id":300,"season_kind":"maybe"}
-	]`))
-	if err != nil {
-		t.Fatalf("parseOverrides error: %v", err)
-	}
-	if len(set.records) != 3 {
-		t.Fatalf("records = %d, want 3", len(set.records))
-	}
-	want := []SeasonKind{SeasonPresent, SeasonAbsent, seasonUnknown}
-	for i, kind := range want {
-		if set.records[i].SeasonKind != kind {
-			t.Errorf("records[%d].SeasonKind = %q, want %q", i, set.records[i].SeasonKind, kind)
-		}
-	}
-	if set.records[0].SeasonTvdb != 0 {
-		t.Errorf("records[0].SeasonTvdb = %d, want 0 (a mapped zero is the whole point of the key)", set.records[0].SeasonTvdb)
-	}
-	if set.unknown != 0 {
-		t.Errorf("unknown keys = %d, want none (season_kind is canonical; an odd VALUE is not an odd KEY)", set.unknown)
-	}
-}
-
-// TestParseOverrides_anidbID pins the override door for the map-fact join
-// key: an operator names WHICH AniDB anime an entry is (the episode facts
-// stay animap's), the key survives canonicalize, a negative value clamps to absent,
-// and the key is recognized rather than counted unknown.
-func TestParseOverrides_anidbID(t *testing.T) {
-	set, err := parseOverrides([]byte(`[
-		{"anilist_id":5,"anidb_id":12276},
-		{"anilist_id":6,"tvdb_id":200,"anidb_id":-3}
-	]`))
-	if err != nil {
-		t.Fatalf("parseOverrides error: %v", err)
-	}
-	if len(set.records) != 2 {
-		t.Fatalf("records = %d, want 2", len(set.records))
-	}
-	if got := set.records[0].AniDBID; got != 12276 {
-		t.Errorf("records[0].AniDBID = %d, want 12276", got)
-	}
-	if got := set.records[1].AniDBID; got != 0 {
-		t.Errorf("records[1].AniDBID = %d, want 0 (a negative id clamps to absent)", got)
-	}
-	if set.unknown != 0 {
-		t.Errorf("unknown keys = %d, want none (anidb_id is canonical)", set.unknown)
-	}
-}
-
-// TestRoutedCountCountsEitherRoute pins the coverage floor's count: a record
-// with either route counts once, a both-routes record included.
-func TestRoutedCountCountsEitherRoute(t *testing.T) {
-	records := []Record{
-		{AniListID: 1, TmdbMovies: []int{4}},
-		{AniListID: 2, TvdbID: 100},
-		{AniListID: 3, TvdbID: 100, TmdbMovies: []int{5}},
-		{AniListID: 4},
-	}
-	if got := routedCount(records); got != 3 {
-		t.Errorf("routedCount = %d, want 3", got)
 	}
 }
 
@@ -386,16 +314,12 @@ func TestIndex_MappingForDropsEpisodesOfAnotherSeriesOrSeason(t *testing.T) {
 // AniList entry names included, so the operator supplies the key and never
 // the facts.
 func TestLoader_Load_overrideAniDBIDJoinsThatAnime(t *testing.T) {
-	overrides := filepath.Join(t.TempDir(), "overrides.json")
-	if err := os.WriteFile(overrides, []byte(`[{"anilist_id":42,"tmdb_movies":[7],"tvdb_id":100,"anidb_id":12276}]`), 0o600); err != nil {
-		t.Fatalf("write overrides: %v", err)
-	}
 	doc := document([]mapread.Anime{
 		{AniDBID: 42, Type: "TV", TVDBID: 100, Last: mapread.Last{Regular: 1}},
 		{AniDBID: 12276, Type: "MOVIE", TVDBID: 100, Last: mapread.Last{Regular: 1}, Episodes: []mapread.Run{regular(1, 1, targets(at(0, 8)))}},
 	}, []mapread.Entry{{AniListID: 42, Type: "TV", Parts: []mapread.Part{{AniDBID: 42, Kind: mapread.Regular}}}})
 	rel := newRelease(t, testTag, encode(t, doc))
-	_, idx, err := rel.loader(WithOverridesPath(overrides)).Load(t.Context(), nil)
+	_, idx, err := rel.loader().Load(t.Context(), nil, []Record{{AniListID: 42, TmdbMovies: []int{7}, TvdbID: 100, AniDBID: 12276}})
 	if err != nil {
 		t.Fatalf("Load error: %v", err)
 	}
@@ -424,7 +348,7 @@ func TestLoader_Load_overrideReplacesAnAniListKeyedRecordsFacts(t *testing.T) {
 		{AniListID: 21777, Type: "SPECIAL", Parts: []mapread.Part{{AniDBID: 11500, Kind: mapread.Special, Start: 1, End: 1}}},
 	})
 	rel := newRelease(t, testTag, encode(t, doc))
-	cache, idx, err := rel.loader().Load(t.Context(), nil)
+	cache, idx, err := rel.loader().Load(t.Context(), nil, nil)
 	if err != nil {
 		t.Fatalf("Load error: %v", err)
 	}
@@ -433,12 +357,9 @@ func TestLoader_Load_overrideReplacesAnAniListKeyedRecordsFacts(t *testing.T) {
 		t.Fatalf("MappingFor(21777) = %+v ok=%v, want the link's own S00E08", m, ok)
 	}
 
-	overrides := filepath.Join(t.TempDir(), "overrides.json")
-	if err := os.WriteFile(overrides, []byte(`[{"anilist_id":21777,"type":"special","tvdb_id":303073,"season_tvdb":0,"season_kind":"present"}]`), 0o600); err != nil {
-		t.Fatalf("write overrides: %v", err)
-	}
+	override := Record{AniListID: 21777, TvdbID: 303073, SeasonKind: SeasonPresent}
 	cache.FetchedAt = time.Now()
-	_, idx, err = unused(WithOverridesPath(overrides), WithRefresh(time.Hour)).Load(t.Context(), &cache)
+	_, idx, err = unused(WithRefresh(time.Hour)).Load(t.Context(), &cache, []Record{override})
 	if err != nil {
 		t.Fatalf("Load(with override) error: %v", err)
 	}
@@ -458,70 +379,6 @@ func TestIndex_ForEachRecordAndNewIndex(t *testing.T) {
 	slices.Sort(got)
 	if !slices.Equal(got, []int{1, 2}) {
 		t.Errorf("ForEachRecord visited %v, want [1 2]", got)
-	}
-}
-
-func TestParseOverrides(t *testing.T) {
-	set, err := parseOverrides([]byte(`[{"anilist_id":5,"tmdb_movies":[0,42,-5]}]`))
-	if err != nil {
-		t.Fatalf("parseOverrides error: %v", err)
-	}
-	if len(set.records) != 1 || set.records[0].AniListID != 5 {
-		t.Fatalf("parseOverrides = %+v, want one record for AniList 5", set.records)
-	}
-	// TMDB movie ids likewise: non-positive entries are dropped to match the
-	// canonical form the animap decoder guarantees, so an
-	// override cannot introduce a phantom zero/negative lookup key.
-	if got := set.records[0].TmdbMovies; !slices.Equal(got, []int{42}) {
-		t.Errorf("TmdbMovies = %v, want [42] (non-positive entries dropped)", got)
-	}
-	if set.unknown != 0 {
-		t.Errorf("unknown keys = %d, want none for a well-formed override", set.unknown)
-	}
-	if _, err := parseOverrides([]byte(`{bad`)); err == nil {
-		t.Error("parseOverrides(malformed) = nil error, want error")
-	}
-	if _, err := parseOverrides([]byte(`null`)); err == nil {
-		t.Error("parseOverrides(null) = nil error, want error (a non-array top level must not read as an empty overlay)")
-	}
-	if _, err := parseOverrides([]byte(`[] trailing`)); err == nil {
-		t.Error("parseOverrides(trailing data) = nil error, want error (json.Unmarshal parity)")
-	}
-}
-
-// TestParseOverridesReportsUnknownKeys pins the unknown-key detection: an
-// operator writing upstream-style field names (imdb_id, themoviedb_id,
-// season) instead of the override names gets them counted while the records
-// still parse.
-func TestParseOverridesReportsUnknownKeys(t *testing.T) {
-	data := []byte(`[{"anilist_id":5,"imdb_id":"tt1","season":1},{"anilist_id":6,"imdb_id":"tt2","themoviedb_id":9}]`)
-	set, err := parseOverrides(data)
-	if err != nil {
-		t.Fatalf("parseOverrides error: %v", err)
-	}
-	if len(set.records) != 2 {
-		t.Errorf("records = %d, want 2 (unknown keys do not reject the record)", len(set.records))
-	}
-	if set.unknown != 4 {
-		t.Errorf("unknown keys = %d, want 4 (every non-canonical key counted)", set.unknown)
-	}
-}
-
-// TestParseOverridesAcceptsCaseVariantKeys pins the diagnostic's key matching
-// to encoding/json's: a case-variant canonical key (e.g. "ANILIST_ID", "TVDB_ID")
-// is decoded and applied by the typed unmarshal, so it must not be reported as
-// unknown and "ignored" - that would tell the operator an accepted field was
-// discarded.
-func TestParseOverridesAcceptsCaseVariantKeys(t *testing.T) {
-	set, err := parseOverrides([]byte(`[{"ANILIST_ID":5,"TVDB_ID":9,"Season_Kind":"absent"}]`))
-	if err != nil {
-		t.Fatalf("parseOverrides error: %v", err)
-	}
-	if len(set.records) != 1 || set.records[0].AniListID != 5 || set.records[0].TvdbID != 9 || set.records[0].SeasonKind != SeasonAbsent {
-		t.Errorf("parseOverrides = %+v, want one record with AniListID 5, TVDB 9 and an absent season", set.records)
-	}
-	if set.unknown != 0 {
-		t.Errorf("unknown keys = %d, want none for case-variant canonical keys (encoding/json accepts them)", set.unknown)
 	}
 }
 
@@ -552,60 +409,6 @@ func TestNewIndex_ignoresZeroAndKeepsLastDuplicate(t *testing.T) {
 	}
 	if _, ok := idx.Lookup(-7); ok {
 		t.Error("NewIndex retained negative AniList ID")
-	}
-}
-
-// TestParseOverrides_duplicateIDKeepsLastRecord pins the effective set's
-// duplicate rule: a repeated AniList ID replaces its earlier record during the
-// stream, so the overlay is deduplicated last-record-wins while applied still
-// counts every keyed transport row.
-func TestParseOverrides_duplicateIDKeepsLastRecord(t *testing.T) {
-	set, err := parseOverrides([]byte(`[
-		{"anilist_id":1,"tvdb_id":10},
-		{"anilist_id":1,"tvdb_id":11},
-		{"anilist_id":1,"tvdb_id":12},
-		{"anilist_id":2,"tvdb_id":20},
-		{"anilist_id":2,"tvdb_id":21}
-	]`))
-	if err != nil {
-		t.Fatalf("parseOverrides error: %v", err)
-	}
-	if set.applied != 5 {
-		t.Errorf("applied = %d, want 5 (every keyed record applies)", set.applied)
-	}
-	if len(set.records) != 2 {
-		t.Errorf("effective records = %d, want 2 (deduplicated during the stream)", len(set.records))
-	}
-	idx := NewIndex(Source{Records: set.records})
-	if got, ok := idx.Lookup(1); !ok || got.TvdbID != 12 {
-		t.Errorf("Lookup(1) = %+v, %v, want last record with TvdbID 12", got, ok)
-	}
-	if got, ok := idx.Lookup(2); !ok || got.TvdbID != 21 {
-		t.Errorf("Lookup(2) = %+v, %v, want last record with TvdbID 21", got, ok)
-	}
-}
-
-// TestParseOverrides_discardsSemanticallyEmptyRowsDuringStream pins the
-// memory-amplification guard: a valid compact array of empty objects fits under
-// maxOverrideBytes, so a parser materializing it whole allocates the array three
-// times over before discarding every row. A large all-empty-object array must
-// parse to an EMPTY effective overlay with the exact skipped count, allocating no
-// []Record growth per transport row.
-func TestParseOverrides_discardsSemanticallyEmptyRowsDuringStream(t *testing.T) {
-	const rows = 100_000
-	data := []byte("[" + strings.Repeat("{},", rows-1) + "{}]")
-	set, err := parseOverrides(data)
-	if err != nil {
-		t.Fatalf("parseOverrides error: %v", err)
-	}
-	if len(set.records) != 0 || cap(set.records) != 0 {
-		t.Errorf("effective records len=%d cap=%d, want 0/0 (zero-ID rows discarded during the stream)", len(set.records), cap(set.records))
-	}
-	if set.skipped != rows {
-		t.Errorf("skipped = %d, want the exact discarded row count %d", set.skipped, rows)
-	}
-	if set.applied != 0 || set.unknown != 0 {
-		t.Errorf("applied=%d unknown=%d, want both zero", set.applied, set.unknown)
 	}
 }
 
@@ -688,32 +491,36 @@ func TestNewIndexCanonicalizesRecords(t *testing.T) {
 	}
 }
 
-// TestRefresh_staleReasonClassVocabulary pins stale_reason as the
-// fixed-cardinality degradation CLASS the operator queries in Loki for the
-// classes no other test names: the acceptance floor and an unchanged refused
-// release. Each refusal class mapread names is pinned beside its arm in
-// TestLoader_refreshCache_refusalsKeepTheCacheAndAdvanceTheStreak.
-func TestRefresh_staleReasonClassVocabulary(t *testing.T) {
-	t.Run("validation floor", func(t *testing.T) {
-		_, err := refresh(t, staleCache(""), entriesBody(t, entry{AniList: 1, Type: "tv"}))
-		if stale, ok := errors.AsType[*StaleMapError](err); !ok || !attrsContain(stale.LogAttrs(), "stale_reason", "refresh validation failed") {
-			t.Errorf("refresh error = %v, want stale_reason \"refresh validation failed\"", err)
+// TestLoader_refreshCache_refusedTagUnchanged pins the refused tag's two
+// readings: a tag the current reader refused is not downloaded again and
+// keeps its reason, and a tag whose fetch failed is fetched again.
+func TestLoader_refreshCache_refusedTagUnchanged(t *testing.T) {
+	t.Run("a mapread refusal", func(t *testing.T) {
+		rel := newRelease(t, testTag, nil)
+		prev := staleCache("v2026.10.16")
+		prev.RefusedTag, prev.RefusedReason, prev.RefusedBy = testTag, "refresh checksum mismatch", rel.loader().reader()
+		next, err := rel.loader().refreshCache(t.Context(), prev)
+		if stale, ok := errors.AsType[*StaleMapError](err); !ok || !attrsContain(stale.LogAttrs(), "stale_reason", "refresh checksum mismatch") {
+			t.Errorf("refresh error = %v, want stale_reason \"refresh checksum mismatch\"", err)
+		}
+		if rel.downloads() != 0 || next.RefusedTag != testTag || next.RefusedReason != prev.RefusedReason {
+			t.Errorf("downloads %d, refused %q (%q), want none and the refusal kept", rel.downloads(), next.RefusedTag, next.RefusedReason)
 		}
 	})
-	t.Run("refused release unchanged", func(t *testing.T) {
+	t.Run("a failed fetch", func(t *testing.T) {
+		rel := newRelease(t, testTag, entriesBody(t, seriesEntries(4)...))
 		prev := staleCache("v2026.10.16")
-		prev.RefusedTag = testTag
-		_, err := newRelease(t, testTag, nil).loader().refreshCache(t.Context(), prev)
-		if stale, ok := errors.AsType[*StaleMapError](err); !ok || !attrsContain(stale.LogAttrs(), "stale_reason", "refused body unchanged") {
-			t.Errorf("refresh error = %v, want stale_reason \"refused body unchanged\"", err)
+		prev.RefusedTag, prev.RefusedReason = testTag, reasonFetchFailed
+		next, err := rel.loader().refreshCache(t.Context(), prev)
+		if err != nil || next.Tag != testTag || next.RefusedTag != "" {
+			t.Errorf("refresh = tag %q, refused %q, %v, want %q loaded", next.Tag, next.RefusedTag, err, testTag)
 		}
 	})
 }
 
 // approachingSizeCapMessage is the fixed WARN message a refresh emits before
-// the download size cap becomes a hard refusal. It is a Loki-queryable log
-// contract (the class is the message, the facts ride as structured fields),
-// so the test pins it verbatim.
+// the download size cap becomes a hard refusal. The class is the message and
+// the facts ride as structured fields, so the test pins it verbatim.
 const approachingSizeCapMessage = "mapping: animap body approaching the download size cap; " +
 	"a body past it refuses every refresh and freezes the map stale"
 
@@ -798,96 +605,338 @@ func TestRefresh_approachingProjectionCapWarns(t *testing.T) {
 	}
 }
 
-// TestRefresh_logsTheCandidateCensus pins the population census the
-// accepted-refresh line carries. Each guard refuses only a below-half
-// collapse, so a shallower routing or type loss is accepted, and these counts
-// are the ONLY operator-visible record that it happened. The entries'
-// populations are all distinct, so a count attributed to the wrong one shows.
-func TestRefresh_logsTheCandidateCensus(t *testing.T) {
-	doc, err := mapread.Decode(bytes.NewReader(entriesBody(t,
-		entry{AniList: 10, Type: "tv", TVDB: 200},
-		entry{AniList: 11, Type: "movie", Movies: []int{5}},
-		entry{AniList: 12, Type: "ova", TVDB: 300, Lands: targets(at(2, 1))},
-		entry{AniList: 13},
-		entry{AniList: 14, Type: "tv", TVDB: 400, Lands: targets(at(0, 3)), Movies: []int{6}},
-		entry{AniList: 15, Type: "tv", TVDB: 410, Lands: targets(at(0, 4))},
-	)), mapread.DefaultLimits())
-	if err != nil {
-		t.Fatalf("decoding the census fixture: %v", err)
+// keptCache is a usable cache of four Sonarr-routed records and one Radarr
+// route, fetched two hours ago from v2026.10.16.
+func keptCache() *Cache {
+	prev := staleCache("v2026.10.16")
+	prev.Records = []Record{
+		{AniListID: 1, TvdbID: 100},
+		{AniListID: 2, TvdbID: 200},
+		{AniListID: 3, TvdbID: 300},
+		{AniListID: 4, TvdbID: 400},
+		{AniListID: 5, TmdbMovies: []int{50}},
 	}
-	// AniList 16's two episodes land on S00E7, the first by a row and the
-	// second by default: a single special and no placed specials.
-	doc.Anime = append(doc.Anime, mapread.Anime{
-		AniDBID: 16, Type: "TV", TVDBID: 500, Last: mapread.Last{Regular: 2},
-		Episodes: []mapread.Run{regular(1, 1, targets(at(0, 7))), regular(2, 2, targets(dflt(0, 7)))},
-	})
-	doc.Entries = append(doc.Entries, mapread.Entry{AniListID: 16, Type: "TV", Parts: []mapread.Part{{AniDBID: 16, Kind: mapread.Regular}}})
-	body := encode(t, document(doc.Anime, doc.Entries))
-	logger, rec := capture.New()
-	rel := newRelease(t, testTag, body)
-	if _, err := NewLoader(rel.srv.Client(), rel.source(), WithLogger(logger)).refreshCache(t.Context(), staleCache("")); err != nil {
-		t.Fatalf("refresh(census document) = %v, want the refresh accepted", err)
+	return prev
+}
+
+// TestLoader_refreshCache_followsTheVerifiedRelease pins that seadex-scout
+// runs no check of its own on a release mapread verified: one that drops
+// most Sonarr routes, or every record of one kind, replaces the cache.
+func TestLoader_refreshCache_followsTheVerifiedRelease(t *testing.T) {
+	tests := map[string][]byte{
+		"under half the Sonarr routes": entriesBody(t, entry{AniList: 9, Type: "TV", TVDB: 900, Lands: targets(at(1, 1))}, entry{AniList: 5, Type: "MOVIE", Movies: []int{50}}),
+		"no Radarr route":              entriesBody(t, seriesEntries(4)...),
 	}
-	if n := rec.CountExact("mapping: refreshed"); n != 1 {
-		t.Fatalf("accepted refresh logged %d refreshed lines, want 1: %v", n, rec.Messages())
-	}
-	for key, want := range map[string]string{
-		"tag":                    testTag,
-		"records":                "7",
-		"season_scoped_records":  "1",
-		"special_records":        "3",
-		"routed_identifiers":     "6",
-		"radarr_routed":          "2",
-		"sonarr_routed":          "5",
-		"season_range_records":   "1",
-		"placed_special_records": "2",
-		"placed_episode_records": "1",
-		"single_special_records": "1",
-	} {
-		got, ok := rec.AttrValueExact("mapping: refreshed", key)
-		if !ok {
-			t.Errorf("refreshed log carries no %s attribute; logs = %v", key, rec.Messages())
-			continue
-		}
-		if got != want {
-			t.Errorf("refreshed log %s = %s, want %s", key, got, want)
-		}
+	for name, body := range tests {
+		t.Run(name, func(t *testing.T) {
+			rel := newRelease(t, testTag, body)
+			next, err := rel.loader().refreshCache(t.Context(), keptCache())
+			if err != nil {
+				t.Fatalf("refresh error = %v, want the verified release loaded", err)
+			}
+			if next.Tag != testTag || next.RefusedTag != "" || next.RefusedReason != "" {
+				t.Errorf("cache tag %q, refused %q (%q), want %q and no refusal", next.Tag, next.RefusedTag, next.RefusedReason, testTag)
+			}
+		})
 	}
 }
 
-// TestCensusOfCountsByRoute pins the census to the routes: a both-routes
-// record counts on each side and once in routed, and a special is a record
-// offered on season 0 of its series.
-func TestCensusOfCountsByRoute(t *testing.T) {
-	got := censusOf([]Record{
-		{AniListID: 1, TmdbMovies: []int{4}, SeasonKind: SeasonAbsent},
-		{AniListID: 2, TvdbID: 100, SeasonKind: SeasonPresent, SeasonTvdb: 2},
-		{AniListID: 3, TvdbID: 200, TmdbMovies: []int{5}, SeasonKind: SeasonPresent},
-		{AniListID: 4, SeasonKind: SeasonAbsent},
-	})
-	want := populations{radarrRouted: 2, sonarrRouted: 2, routed: 3, special: 1, positiveSeason: 1}
-	if got != want {
-		t.Errorf("censusOf = %+v, want %+v", got, want)
+// TestLoader_refreshCache_keepsTheMapOnARefusalOrAFetchError pins the one
+// degrade arm: the kept map serves under a *StaleMapError naming the reason,
+// and the cache records a refused tag with that reason, and nothing for a
+// fetch error.
+func TestLoader_refreshCache_keepsTheMapOnARefusalOrAFetchError(t *testing.T) {
+	tests := []struct {
+		serve      func(r *release)
+		name       string
+		reason     string
+		refusedTag string
+	}{
+		{
+			name: "a mapread refusal", reason: "refresh checksum mismatch", refusedTag: testTag,
+			serve: func(r *release) { r.sidecar = []byte(strings.Repeat("0", 64) + "  animap.json\n") },
+		},
+		{
+			name: "a fetch error", reason: "refresh failed",
+			serve: func(r *release) {
+				r.asset = func(w http.ResponseWriter, req *http.Request) bool {
+					if !strings.Contains(req.URL.Path, "/releases/download/") {
+						return false
+					}
+					w.WriteHeader(http.StatusTooManyRequests)
+					return true
+				}
+			},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			rel := newRelease(t, testTag, entriesBody(t, seriesEntries(4)...))
+			rel.edit(tc.serve)
+			prev := keptCache()
+			next, err := rel.loader().refreshCache(t.Context(), prev)
+			stale, ok := errors.AsType[*StaleMapError](err)
+			if !ok {
+				t.Fatalf("refresh error = %v, want a *StaleMapError", err)
+			}
+			if got := stale.LogAttrs(); !slices.Contains(got, any(tc.reason)) {
+				t.Errorf("stale attrs = %v, want the reason %q", got, tc.reason)
+			}
+			if next.Tag != prev.Tag || len(next.Records) != len(prev.Records) || !next.FetchedAt.Equal(prev.FetchedAt) {
+				t.Errorf("cache = %d records on %q fetched %v, want the kept map unchanged", len(next.Records), next.Tag, next.FetchedAt)
+			}
+			if next.RefusedTag != tc.refusedTag || (tc.refusedTag != "" && next.RefusedReason != tc.reason) {
+				t.Errorf("refused %q (%q), want %q (%q)", next.RefusedTag, next.RefusedReason, tc.refusedTag, tc.reason)
+			}
+		})
 	}
 }
 
-// TestValidateRefreshedRecordsAcceptsTheRecordsOfTheRetiredShape pins the
-// transition the user's cache makes: records persisted with a type and IMDb
-// ids decode into this build's Record and accept the same release's records.
-func TestValidateRefreshedRecordsAcceptsTheRecordsOfTheRetiredShape(t *testing.T) {
-	var previous []Record
-	data := `[{"type":"MOVIE","season_kind":"present","imdb_ids":["tt1"],"tmdb_movies":[42],"anilist_id":1,"tvdb_id":100},` +
-		`{"type":"TV","season_kind":"present","anilist_id":2,"tvdb_id":200,"season_tvdb":1},` +
-		`{"type":"MOVIE","season_kind":"absent","imdb_ids":["tt2"],"anilist_id":3}]`
-	if err := json.Unmarshal([]byte(data), &previous); err != nil {
-		t.Fatalf("decode retired-shape records: %v", err)
+// fourSeries is a usable cache of four series records from tag
+// v2026.10.16.
+func fourSeries() *Cache {
+	prev := staleCache("v2026.10.16")
+	prev.Records = []Record{
+		{AniListID: 1, TvdbID: 100},
+		{AniListID: 2, TvdbID: 200},
+		{AniListID: 3, TvdbID: 300},
+		{AniListID: 4, TvdbID: 400},
 	}
-	candidate := []Record{
-		{AniListID: 1, TvdbID: 100, TmdbMovies: []int{42}, SeasonKind: SeasonPresent},
-		{AniListID: 2, TvdbID: 200, SeasonKind: SeasonPresent, SeasonTvdb: 1},
-		{AniListID: 3, SeasonKind: SeasonAbsent},
+	return prev
+}
+
+// TestLoader_refreshCache_refusalsKeepTheCache pins every mapread refusal:
+// each is asked once, never retried, keeps the cache unchanged, names its
+// stale_reason, and, once a tag was resolved, records it with that reason.
+func TestLoader_refreshCache_refusalsKeepTheCache(t *testing.T) {
+	good := entriesBody(t, seriesEntries(4)...)
+	tests := []struct {
+		serve      func(r *release)
+		sentinel   error
+		name       string
+		reason     string
+		refusedTag string
+	}{
+		{
+			name: "latest names a tag that is not a dated release", sentinel: mapread.ErrRelease, reason: "refresh unexpected release answer",
+			serve: func(r *release) {
+				r.latest = func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Location", r.srv.URL+"/"+DefaultRepo+"/releases/tag/mapread/v0.1.0")
+					w.WriteHeader(http.StatusFound)
+				}
+			},
+		},
+		{
+			name: "a redirect to a foreign host", sentinel: mapread.ErrRedirect, reason: "refresh redirect refused", refusedTag: testTag,
+			serve: func(r *release) { r.asset = redirectAsset("https://example.invalid/animap.json") },
+		},
+		{
+			name: "a redirect to plain HTTP", sentinel: mapread.ErrRedirect, reason: "refresh redirect refused", refusedTag: testTag,
+			serve: func(r *release) {
+				r.asset = redirectAsset(strings.Replace(r.srv.URL, "https://", "http://", 1) + "/asset")
+			},
+		},
+		{
+			name: "a sidecar naming another body", sentinel: mapread.ErrChecksum, reason: "refresh checksum mismatch", refusedTag: testTag,
+			serve: func(r *release) { r.sidecar = []byte(strings.Repeat("0", 64) + "  animap.json\n") },
+		},
+		{
+			name: "a malformed sidecar", sentinel: mapread.ErrChecksum, reason: "refresh checksum mismatch", refusedTag: testTag,
+			serve: func(r *release) { r.sidecar = []byte("not a checksum\n") },
+		},
+		{
+			name: "a version 1 document", sentinel: mapread.ErrVersion, reason: "refresh unsupported schema version", refusedTag: testTag,
+			serve: func(r *release) {
+				r.publish(testTag, []byte(`{"version":1,"records":[{"anilist_id":1,"tvdb_id":100}]}`))
+			},
+		},
+		{
+			name: "not an animap document", sentinel: mapread.ErrNotDocument, reason: "refresh not an animap document", refusedTag: testTag,
+			serve: func(r *release) { r.publish(testTag, []byte(`null`)) },
+		},
+		{
+			name: "an invalid row", sentinel: mapread.ErrInvalid, reason: "refresh invalid document", refusedTag: testTag,
+			serve: func(r *release) {
+				r.publish(testTag, encode(t, document(nil, []mapread.Entry{{AniListID: 1, Parts: []mapread.Part{{AniDBID: 7, Kind: mapread.Regular}}}})))
+			},
+		},
+		{
+			name: "a row over the row cap", sentinel: mapread.ErrTooLarge, reason: "refresh exceeded size cap", refusedTag: testTag,
+			serve: func(r *release) {
+				r.publish(testTag, []byte(strings.Replace(string(good), `{"anidb_id":1,`, `{"anidb_id":1,"pad":"`+strings.Repeat("x", 300<<10)+`",`, 1)))
+			},
+		},
+		{
+			name: "anime placing more episodes than the projection reads", sentinel: mapread.ErrTooLarge, reason: "refresh exceeded size cap", refusedTag: testTag,
+			serve: func(r *release) {
+				var anime []mapread.Anime
+				for aid := 1; aid <= 3; aid++ {
+					anime = append(anime, mapread.Anime{AniDBID: aid, TVDBID: aid, Last: mapread.Last{Regular: maxAnimeEpisodes / 2}})
+				}
+				r.publish(testTag, encode(t, document(anime, nil)))
+			},
+		},
+		{
+			name: "a body over maxMapBytes", sentinel: mapread.ErrTooLarge, reason: "refresh exceeded size cap", refusedTag: testTag,
+			serve: func(r *release) { r.publish(testTag, append(good, make([]byte, maxMapBytes)...)) },
+		},
 	}
-	if err := validateRefreshedRecords(previous, candidate); err != nil {
-		t.Errorf("validateRefreshedRecords(retired shape, same release) = %v, want accepted", err)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rel := newRelease(t, testTag, good)
+			rel.edit(tc.serve)
+			prev := fourSeries()
+			next, err := rel.loader().refreshCache(t.Context(), prev)
+			stale, ok := errors.AsType[*StaleMapError](err)
+			if !ok || !errors.Is(err, tc.sentinel) {
+				t.Fatalf("refresh error = %v, want a *StaleMapError wrapping %v", err, tc.sentinel)
+			}
+			if next.RefusedTag != tc.refusedTag || (tc.refusedTag != "" && next.RefusedReason != tc.reason) {
+				t.Errorf("refused tag %q (%q), want %q (%q)", next.RefusedTag, next.RefusedReason, tc.refusedTag, tc.reason)
+			}
+			if len(next.Records) != 4 || next.Tag != "v2026.10.16" || !next.FetchedAt.Equal(prev.FetchedAt) {
+				t.Errorf("cache = %d records on %q fetched %v, want the stale cache unchanged", len(next.Records), next.Tag, next.FetchedAt)
+			}
+			if got := stale.LogAttrs(); !attrsContain(got, "stale_reason", tc.reason) {
+				t.Errorf("stale attrs = %v, want stale_reason %q", got, tc.reason)
+			}
+			if paths := rel.paths(); len(paths) != len(slices.Compact(slices.Sorted(slices.Values(paths)))) {
+				t.Errorf("requests = %v, want each asked once: a refusal is not retried", paths)
+			}
+		})
 	}
+}
+
+// TestLoader_refreshCache_aStatusJudgesNoRelease pins mapread's rule that an
+// answer refused only for its status says nothing about the release: the
+// kept map serves as a failed refresh, never as a refusal.
+func TestLoader_refreshCache_aStatusJudgesNoRelease(t *testing.T) {
+	tests := []struct {
+		serve func(r *release)
+		name  string
+	}{
+		{
+			name: "latest answers 200",
+			serve: func(r *release) {
+				r.latest = func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }
+			},
+		},
+		{
+			name: "the tag lacks the asset",
+			serve: func(r *release) {
+				r.asset = func(w http.ResponseWriter, req *http.Request) bool {
+					if req.URL.Path != assetPath(testTag, "") {
+						return false
+					}
+					http.NotFound(w, req)
+					return true
+				}
+			},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rel := newRelease(t, testTag, entriesBody(t, seriesEntries(4)...))
+			rel.edit(tc.serve)
+			prev := fourSeries()
+			next, err := rel.loader().refreshCache(t.Context(), prev)
+			stale, ok := errors.AsType[*StaleMapError](err)
+			if !ok || mapread.Refusal(err) != nil {
+				t.Fatalf("refresh error = %v, want a *StaleMapError carrying no refusal", err)
+			}
+			if got := stale.LogAttrs(); !attrsContain(got, "stale_reason", reasonFetchFailed) {
+				t.Errorf("stale attrs = %v, want stale_reason %q", got, reasonFetchFailed)
+			}
+			if len(next.Records) != 4 || next.Tag != "v2026.10.16" || !next.FetchedAt.Equal(prev.FetchedAt) {
+				t.Errorf("cache = %d records on %q fetched %v, want the stale cache unchanged", len(next.Records), next.Tag, next.FetchedAt)
+			}
+		})
+	}
+}
+
+// redirectAsset answers both assets with a 302 to target.
+func redirectAsset(target string) func(http.ResponseWriter, *http.Request) bool {
+	return func(w http.ResponseWriter, req *http.Request) bool {
+		if !strings.Contains(req.URL.Path, "/releases/download/") {
+			return false
+		}
+		http.Redirect(w, req, target, http.StatusFound)
+		return true
+	}
+}
+
+// TestLoader_refreshCache_transientFailuresKeepTheCache pins every transient
+// arm: a come-back-later status on any request, or a body cut short, keeps
+// the cache under stale_reason "refresh failed", and a failure after the
+// release check records its tag with that reason.
+func TestLoader_refreshCache_transientFailuresKeepTheCache(t *testing.T) {
+	status := func(code int) func(http.ResponseWriter, *http.Request) {
+		return func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(code) }
+	}
+	onAsset := func(suffix string, h func(http.ResponseWriter, *http.Request)) func(*release) {
+		return func(r *release) {
+			r.asset = func(w http.ResponseWriter, req *http.Request) bool {
+				if req.URL.Path != assetPath(testTag, suffix) {
+					return false
+				}
+				h(w, req)
+				return true
+			}
+		}
+	}
+	tests := map[string]func(*release){
+		"latest 408":  func(r *release) { r.latest = status(http.StatusRequestTimeout) },
+		"latest 425":  func(r *release) { r.latest = status(http.StatusTooEarly) },
+		"latest 429":  func(r *release) { r.latest = status(http.StatusTooManyRequests) },
+		"latest 500":  func(r *release) { r.latest = status(http.StatusInternalServerError) },
+		"latest 503":  func(r *release) { r.latest = status(http.StatusServiceUnavailable) },
+		"sidecar 502": onAsset(".sha256", status(http.StatusBadGateway)),
+		"body 429":    onAsset("", status(http.StatusTooManyRequests)),
+		"body 504":    onAsset("", status(http.StatusGatewayTimeout)),
+		"a truncated body": onAsset("", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", "1000")
+			_, _ = w.Write([]byte(`{"version":2,`))
+		}),
+		"a truncated sidecar": onAsset(".sha256", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", "200")
+			_, _ = w.Write([]byte("0123"))
+		}),
+	}
+	for name, serve := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			rel := newRelease(t, testTag, entriesBody(t, seriesEntries(4)...))
+			rel.edit(serve)
+			prev := fourSeries()
+			next, err := rel.loader().refreshCache(t.Context(), prev)
+			stale, ok := errors.AsType[*StaleMapError](err)
+			if !ok || refusal(err) != "" {
+				t.Fatalf("refresh error = %v, want a *StaleMapError carrying no refusal", err)
+			}
+			if len(next.Records) != 4 || next.Tag != "v2026.10.16" {
+				t.Errorf("cache = %d records on %q, want the stale cache", len(next.Records), next.Tag)
+			}
+			if next.RefusedTag != "" && next.RefusedReason != reasonFetchFailed {
+				t.Errorf("refused %q (%q), want the reason %q", next.RefusedTag, next.RefusedReason, reasonFetchFailed)
+			}
+			if got := stale.LogAttrs(); !attrsContain(got, "stale_reason", "refresh failed") {
+				t.Errorf("stale attrs = %v, want stale_reason \"refresh failed\"", got)
+			}
+		})
+	}
+}
+
+// attrsContain reports whether the flattened slog key/value pairs carry key
+// with the wanted value.
+func attrsContain(attrs []any, key, want string) bool {
+	for i := 0; i+1 < len(attrs); i += 2 {
+		if k, ok := attrs[i].(string); ok && k == key {
+			if v, ok := attrs[i+1].(string); ok {
+				return v == want
+			}
+		}
+	}
+	return false
 }

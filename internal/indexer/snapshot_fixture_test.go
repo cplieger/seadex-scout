@@ -20,7 +20,7 @@ func owns(rs ...ownedRelease) map[string][]ownedRelease {
 
 // ownsBy builds a fixture ownership fact attributed to a specific AniList id,
 // for the tests where WHICH entry owns a release is the point (a shared torrent,
-// a per-owner isBest vote, a window replacing one owner's contribution).
+// a per-owner isBest vote, one owner's demotion).
 func ownsBy(alID int, rs ...ownedRelease) map[string][]ownedRelease {
 	return map[string][]ownedRelease{ownerKey(alID): rs}
 }

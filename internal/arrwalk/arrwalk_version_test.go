@@ -11,8 +11,10 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/cplieger/arrapi/v3"
-	"github.com/cplieger/arrapi/v3/sonarr"
+	"github.com/cplieger/arrapi/v4"
+	"github.com/cplieger/arrapi/v4/sonarr"
+	"github.com/cplieger/go/callgate"
+	"github.com/cplieger/go/masked"
 	"github.com/cplieger/seadex-scout/internal/library"
 )
 
@@ -106,7 +108,7 @@ func newSonarrServer(t *testing.T, s *sonarrServer) *sonarr.Client {
 	t.Helper()
 	srv := httptest.NewServer(s)
 	t.Cleanup(srv.Close)
-	c, err := sonarr.New(srv.URL, "test-key")
+	c, err := sonarr.New(srv.URL, masked.NewSecret("test-key"))
 	if err != nil {
 		t.Fatalf("sonarr.New: %v", err)
 	}
@@ -129,8 +131,8 @@ func wantVersionChangeRefused(t *testing.T, snap []library.Item, err error) {
 	if err == nil {
 		t.Fatalf("Walk published %d items read across a Sonarr version change, want an error", len(snap))
 	}
-	if got := WalkErrArr(err); got != ArrSonarr {
-		t.Errorf("WalkErrArr = %q, want %q", got, ArrSonarr)
+	if got := failedArr(err); got != ArrSonarr {
+		t.Errorf("failed arr = %q, want %q", got, ArrSonarr)
 	}
 	for _, v := range []string{sonarr4Version, sonarr5Version} {
 		if !strings.Contains(err.Error(), v) {
@@ -146,7 +148,7 @@ func TestWalkRefusesASonarrUpgradedMidWalk(t *testing.T) {
 	s := &sonarrServer{swaps: map[string]bool{"/api/v3/series": true}}
 	c := newSonarrServer(t, s)
 
-	snap, _, err := NewWalker(&Config{Sonarr: FromSonarr(c), Logger: discardLogger()}).Walk(t.Context())
+	snap, err := NewWalker(&Config{Sonarr: FromSonarr(c, testBinding()), Logger: discardLogger()}).Walk(t.Context())
 
 	wantVersionChangeRefused(t, snap.Items, err)
 	s.wantNoEngineSwitch(t)
@@ -159,7 +161,7 @@ func TestWalkRefusesAnABASwap(t *testing.T) {
 	s := &sonarrServer{swaps: map[string]bool{"/api/v3/series": true, "/api/v5/system/status": true}}
 	c := newSonarrServer(t, s)
 
-	snap, _, err := NewWalker(&Config{Sonarr: FromSonarr(c), Logger: discardLogger()}).Walk(t.Context())
+	snap, err := NewWalker(&Config{Sonarr: FromSonarr(c, testBinding()), Logger: discardLogger()}).Walk(t.Context())
 
 	wantVersionChangeRefused(t, snap.Items, err)
 	s.wantNoEngineSwitch(t)
@@ -173,7 +175,7 @@ func TestWalkPublishesAnUnchangedSonarr(t *testing.T) {
 	s := &sonarrServer{}
 	c := newSonarrServer(t, s)
 
-	snap, _, err := NewWalker(&Config{Sonarr: FromSonarr(c), Logger: discardLogger()}).Walk(t.Context())
+	snap, err := NewWalker(&Config{Sonarr: FromSonarr(c, testBinding()), Logger: discardLogger()}).Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
@@ -207,7 +209,7 @@ func TestWalkRetriesOneTransientSonarrFailure(t *testing.T) {
 			s := &sonarrServer{once: once}
 			c := newSonarrServer(t, s)
 
-			snap, _, err := NewWalker(&Config{Sonarr: FromSonarr(c), Logger: discardLogger()}).Walk(t.Context())
+			snap, err := NewWalker(&Config{Sonarr: FromSonarr(c, testBinding()), Logger: discardLogger()}).Walk(t.Context())
 			if err != nil {
 				t.Fatalf("Walk: %v", err)
 			}
@@ -241,7 +243,7 @@ func TestWalkKeepsASeriesDeletedMidWalkAsAFailedPlaceholder(t *testing.T) {
 	}}
 	c := newSonarrServer(t, s)
 
-	snap, _, err := NewWalker(&Config{Sonarr: FromSonarr(c), Logger: discardLogger()}).Walk(t.Context())
+	snap, err := NewWalker(&Config{Sonarr: FromSonarr(c, testBinding()), Logger: discardLogger()}).Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
@@ -262,10 +264,12 @@ type pinFails struct{ err error }
 
 func (p pinFails) Pin(context.Context) (SonarrPass, error) { return nil, p.err }
 
+func (pinFails) Binding() *callgate.Binding { return testBinding() }
+
 func TestWalkFailsWhenThePassCannotOpen(t *testing.T) {
 	boom := errors.New("pin boom")
-	_, _, err := NewWalker(&Config{Sonarr: pinFails{boom}, Logger: discardLogger()}).Walk(t.Context())
-	if !errors.Is(err, boom) || WalkErrArr(err) != ArrSonarr {
+	_, err := NewWalker(&Config{Sonarr: pinFails{boom}, Logger: discardLogger()}).Walk(t.Context())
+	if !errors.Is(err, boom) || failedArr(err) != ArrSonarr {
 		t.Fatalf("Walk error = %v, want the pin's error on the sonarr side", err)
 	}
 }
@@ -277,17 +281,17 @@ func TestWalkEndsOnAReadNamingAnotherVersion(t *testing.T) {
 	files := map[int][]sonarr.EpisodeFile{1: {epFile(1, "PMR")}, 2: {epFile(1, "PMR")}}
 	t.Run("on an episode-file read", func(t *testing.T) {
 		fs := &fakeSonarr{series: series, files: files, epErr: map[int]error{1: changed}}
-		snap, _, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()}).Walk(t.Context())
+		snap, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()}).Walk(t.Context())
 		wantVersionChangeRefused(t, snap.Items, err)
 	})
 	t.Run("on an episode read", func(t *testing.T) {
 		fs := &fakeSonarr{series: series, files: files, episodesErr: map[int]error{2: changed}}
-		snap, _, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()}).Walk(t.Context())
+		snap, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()}).Walk(t.Context())
 		wantVersionChangeRefused(t, snap.Items, err)
 	})
 	t.Run("an unconfirmed version is that series' failure", func(t *testing.T) {
 		fs := &fakeSonarr{series: series, files: files, epErr: map[int]error{1: unconfirmed}}
-		snap, _, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()}).Walk(t.Context())
+		snap, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()}).Walk(t.Context())
 		if err != nil {
 			t.Fatalf("Walk: %v", err)
 		}

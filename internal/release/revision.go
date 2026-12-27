@@ -13,30 +13,30 @@ import (
 type revisionMarker uint8
 
 const (
-	// RevisionUnknown means no revision evidence was read at all. It is the zero
+	// revisionUnknown means no revision evidence was read at all. It is the zero
 	// value, so a reading nobody took never compares as an original release.
-	RevisionUnknown revisionMarker = iota
-	// RevisionNone means evidence was read and carries no revision token: an
+	revisionUnknown revisionMarker = iota
+	// revisionNone means evidence was read and carries no revision token: an
 	// original release, Version 1 in the arrs' numbering.
-	RevisionNone
-	// RevisionVersion means an explicit vN token (v0 to v9) and nothing else.
-	RevisionVersion
-	// RevisionRepack means a REPACK, REPACKn, RERIP or RERIPn word, with or
+	revisionNone
+	// revisionVersion means an explicit vN token (v0 to v9) and nothing else.
+	revisionVersion
+	// revisionRepack means a REPACK, REPACKn, RERIP or RERIPn word, with or
 	// without a vN token.
-	RevisionRepack
-	// RevisionProper means a PROPER word, with or without a vN token, and no
+	revisionRepack
+	// revisionProper means a PROPER word, with or without a vN token, and no
 	// repack word.
-	RevisionProper
+	revisionProper
 )
 
 // revisionMarkerNames is indexed by revisionMarker and is the persisted text of
 // each marker.
 var revisionMarkerNames = [...]string{
-	RevisionUnknown: "unknown",
-	RevisionNone:    "none",
-	RevisionVersion: "version",
-	RevisionRepack:  "repack",
-	RevisionProper:  "proper",
+	revisionUnknown: "unknown",
+	revisionNone:    "none",
+	revisionVersion: "version",
+	revisionRepack:  "repack",
+	revisionProper:  "proper",
 }
 
 var (
@@ -55,10 +55,10 @@ func (m revisionMarker) MarshalText() ([]byte, error) {
 }
 
 // UnmarshalText decodes a persisted marker name. An unrecognized name decodes
-// to RevisionUnknown with a nil error: a decode error in a persisted snapshot
+// to revisionUnknown with a nil error: a decode error in a persisted snapshot
 // quarantines the whole file, and an unknown reading never claims anything.
 func (m *revisionMarker) UnmarshalText(text []byte) error {
-	*m = RevisionUnknown
+	*m = revisionUnknown
 	for marker, name := range revisionMarkerNames {
 		if string(text) == name {
 			*m = revisionMarker(marker)
@@ -78,15 +78,15 @@ type Revision struct {
 
 // Known reports whether the reading rests on any evidence at all, including
 // evidence of an original release.
-func (r Revision) Known() bool { return r.Marker != RevisionUnknown }
+func (r Revision) Known() bool { return r.Marker != revisionUnknown }
 
 // Explicit reports whether the reading rests on a revision token rather than
 // on the absence of one.
 func (r Revision) Explicit() bool {
 	switch r.Marker {
-	case RevisionVersion, RevisionRepack, RevisionProper:
+	case revisionVersion, revisionRepack, revisionProper:
 		return true
-	case RevisionUnknown, RevisionNone:
+	case revisionUnknown, revisionNone:
 		return false
 	default:
 		return false
@@ -99,13 +99,13 @@ func (r Revision) Explicit() bool {
 func (r Revision) String() string {
 	version := "v" + strconv.Itoa(r.Version)
 	switch r.Marker {
-	case RevisionNone, RevisionVersion:
+	case revisionNone, revisionVersion:
 		return version
-	case RevisionRepack:
+	case revisionRepack:
 		return version + " (repack)"
-	case RevisionProper:
+	case revisionProper:
 		return version + " (proper)"
-	case RevisionUnknown:
+	case revisionUnknown:
 		return ""
 	default:
 		return ""
@@ -125,11 +125,11 @@ func (r Revision) Token() string {
 		return ""
 	}
 	switch {
-	case r.Marker == RevisionRepack && r.Version == 2:
+	case r.Marker == revisionRepack && r.Version == 2:
 		return "REPACK"
-	case r.Marker == RevisionRepack && r.Version > 2 && r.Version <= maxBracketVersion+1:
+	case r.Marker == revisionRepack && r.Version > 2 && r.Version <= maxBracketVersion+1:
 		return "REPACK" + strconv.Itoa(r.Version-1)
-	case r.Marker == RevisionProper && r.Version == 2:
+	case r.Marker == revisionProper && r.Version == 2:
 		return "PROPER"
 	case r.Version >= 0 && r.Version <= maxBracketVersion:
 		return "[v" + strconv.Itoa(r.Version) + "]"
@@ -181,18 +181,18 @@ func ParseTitleRevision(title string) Revision {
 	if normalized == "" {
 		return Revision{}
 	}
-	rev := Revision{Version: 1, Marker: RevisionNone}
+	rev := Revision{Version: 1, Marker: revisionNone}
 	tokenVersion, hasToken := versionToken(normalized)
 	bumped := 2
 	if hasToken {
-		rev = Revision{Version: tokenVersion, Marker: RevisionVersion}
+		rev = Revision{Version: tokenVersion, Marker: revisionVersion}
 		bumped = tokenVersion + 1
 	}
 	if reProper.MatchString(normalized) {
-		rev = Revision{Version: bumped, Marker: RevisionProper}
+		rev = Revision{Version: bumped, Marker: revisionProper}
 	}
 	if reRepack.MatchString(normalized) {
-		rev = Revision{Version: bumped, Marker: RevisionRepack}
+		rev = Revision{Version: bumped, Marker: revisionRepack}
 	}
 	return rev
 }
@@ -220,11 +220,11 @@ func ArrRevision(version int, isRepack bool) Revision {
 	case version < 0:
 		return Revision{}
 	case isRepack:
-		return Revision{Version: version, Marker: RevisionRepack}
+		return Revision{Version: version, Marker: revisionRepack}
 	case version == 1:
-		return Revision{Version: 1, Marker: RevisionNone}
+		return Revision{Version: 1, Marker: revisionNone}
 	default:
-		return Revision{Version: version, Marker: RevisionVersion}
+		return Revision{Version: version, Marker: revisionVersion}
 	}
 }
 

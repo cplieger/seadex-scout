@@ -12,7 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/cplieger/jsoncap/v2"
+	"github.com/cplieger/go/jsonx"
 )
 
 func TestParseMedia(t *testing.T) {
@@ -249,7 +249,7 @@ func TestParseMediaFieldLimits(t *testing.T) {
 // record whose ONLY defect is its format field must still yield its usable titles,
 // because ErrRecordUnusable is a definitive answer the matcher negative-memoizes -
 // rejecting the record costs it every future title match until the memo expires, with an
-// overrides.json entry as the operator's only remedy.
+// override as the operator's only remedy.
 func TestParseMediaKeepsTitlesWhenOnlyFormatIsDefective(t *testing.T) {
 	defective := map[string]string{
 		"over-long":      strings.Repeat("F", 4096),
@@ -276,7 +276,7 @@ func TestParseMediaKeepsTitlesWhenOnlyFormatIsDefective(t *testing.T) {
 
 // TestParseMediaDropsUnsafeTitleTextKeepingSiblings pins the title single-line guard on
 // its own: each payload carries ONE unsafe title field plus a safe sibling, so the only
-// thing that can produce the expected result is the runesafe.SanitizeSingleLine check in
+// thing that can produce the expected result is the textsafe.SanitizeSingleLine check in
 // toMedia running and dropping exactly that member. Rejection could be produced by any
 // record-wide failure, while "the unsafe member is absent AND the safe member is present"
 // can only be produced by the per-title guard, so dropping the guard fails here.
@@ -395,9 +395,7 @@ func TestParseMediaPageBoundsMediaCardinality(t *testing.T) {
 }
 
 // TestObserveRateHeadersCapsResetWindow pins the proactive (pre-429) path's
-// ceiling. It is the POLITENESS ceiling, not the per-attempt one: this path
-// penalizes the shared throttle without any retry loop involved, so
-// maxRetryAfter would be the wrong bound here.
+// ceiling: the POLITENESS ceiling, maxThrottlePenalty.
 func TestObserveRateHeadersCapsResetWindow(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		client := NewClient(http.DefaultClient, "https://example.invalid/graphql", WithRate(30))
@@ -420,7 +418,7 @@ func TestObserveRateHeadersCapsResetWindow(t *testing.T) {
 // once a minute for the rest of the real window.
 func TestObserveRateHeadersHonoursARealWindowBeyondAMinute(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		const stated = 3 * time.Minute // > maxRetryAfter, < maxThrottlePenalty
+		const stated = 3 * time.Minute // > one window, < maxThrottlePenalty
 		client := NewClient(http.DefaultClient, "https://example.invalid/graphql", WithRate(30))
 		resp := &http.Response{Header: make(http.Header)}
 		resp.Header.Set("X-RateLimit-Remaining", "1")
@@ -429,9 +427,8 @@ func TestObserveRateHeadersHonoursARealWindowBeyondAMinute(t *testing.T) {
 		client.observeRateHeaders(resp)
 
 		wait := client.throttle.reserve()
-		if wait <= maxRetryAfter {
-			t.Errorf("wait = %v, want the full stated window (~%v); truncating at the per-attempt ceiling %v is the defect",
-				wait, stated, maxRetryAfter)
+		if wait <= time.Minute {
+			t.Errorf("wait = %v, want the full stated window (~%v); truncating at one minute is the defect", wait, stated)
 		}
 		if wait > stated {
 			t.Errorf("wait = %v, want no more than the stated %v", wait, stated)
@@ -765,38 +762,40 @@ func TestParseAcceptsRepeatedKeysAcrossSiblingObjects(t *testing.T) {
 	}
 }
 
+// jsonDepth is encoding/json's container nesting limit. jsonx.Preflight walks
+// encoding/json's tokenizer, so it accepts exactly the depth json.Unmarshal does.
+const jsonDepth = 10000
+
 // TestValidateResponseBoundsThePreflightWalk is the cross-library acceptance test for
-// jsoncap.Preflight. The depth ceiling is the JSON TOKENIZER's, not the library's:
-// json.Decoder.Token enforces jsontext's 10000-container limit at exactly
-// jsoncap.MaxDepth, one call BELOW the library's depth check, so jsoncap.ErrMaxDepth is
-// unreachable through Preflight and the refusal arrives as *json.SyntaxError. Both
-// boundary levels are pinned because parity with json.Unmarshal's depth acceptance IS
-// the claim; the error TEXT is not, since jsontext exports no depth sentinel and
-// documents its syntactic-error contents as unstable.
+// jsonx.Preflight. The depth ceiling is the JSON TOKENIZER's, not the library's, so
+// the refusal arrives as *json.SyntaxError. Both boundary levels are pinned because
+// parity with json.Unmarshal's depth acceptance IS the claim; the error TEXT is not,
+// since jsontext exports no depth sentinel and documents its syntactic-error
+// contents as unstable.
 func TestValidateResponseBoundsThePreflightWalk(t *testing.T) {
 	// A WELL-FORMED body one level over the ceiling, so the refusal is depth and
 	// nothing else - an all-opens body is also truncated, which muddies the
 	// diagnosis.
-	overDeep := []byte(strings.Repeat("[", jsoncap.MaxDepth+1) + strings.Repeat("]", jsoncap.MaxDepth+1))
+	overDeep := []byte(strings.Repeat("[", jsonDepth+1) + strings.Repeat("]", jsonDepth+1))
 	var syntaxErr *json.SyntaxError
 	if err := validateResponse(overDeep); !errors.As(err, &syntaxErr) {
-		t.Fatalf("validateResponse(%d nested arrays) = %v (%T), want the tokenizer's *json.SyntaxError", jsoncap.MaxDepth+1, err, err)
+		t.Fatalf("validateResponse(%d nested arrays) = %v (%T), want the tokenizer's *json.SyntaxError", jsonDepth+1, err, err)
 	}
 	var sink any
 	if json.Unmarshal(overDeep, &sink) == nil {
-		t.Errorf("json.Unmarshal accepted %d nested arrays; the preflight is now stricter on depth than the decoder it guards", jsoncap.MaxDepth+1)
+		t.Errorf("json.Unmarshal accepted %d nested arrays; the preflight is now stricter on depth than the decoder it guards", jsonDepth+1)
 	}
 
 	// At the ceiling exactly both accept, so the preflight adds no depth
 	// strictness of its own.
-	atCeiling := []byte(strings.Repeat("[", jsoncap.MaxDepth) + strings.Repeat("]", jsoncap.MaxDepth))
+	atCeiling := []byte(strings.Repeat("[", jsonDepth) + strings.Repeat("]", jsonDepth))
 	if err := validateResponse(atCeiling); err != nil {
-		t.Errorf("validateResponse(%d nested arrays) = %v, want it accepted (json.Unmarshal accepts it)", jsoncap.MaxDepth, err)
+		t.Errorf("validateResponse(%d nested arrays) = %v, want it accepted (json.Unmarshal accepts it)", jsonDepth, err)
 	}
 
 	// The original hostile shape: 1 MiB of nothing but '['. Still refused, and
 	// refused by the ceiling rather than by walking the body, which is what keeps
-	// the cost bounded by MaxDepth instead of by the input length.
+	// the cost bounded by jsonDepth instead of by the input length.
 	if err := validateResponse([]byte(strings.Repeat("[", 1<<20))); err == nil {
 		t.Error("validateResponse(1 MiB of open brackets) = nil, want it rejected")
 	}
@@ -906,8 +905,8 @@ func TestGqlErrorsBoundsEnvelopeCardinality(t *testing.T) {
 
 	var over gqlErrors
 	err := over.UnmarshalJSON(array(maxEnvelopeErrors + 1))
-	if !errors.Is(err, jsoncap.ErrArrayCap) {
-		t.Fatalf("UnmarshalJSON over the cap = %v, want jsoncap.ErrArrayCap", err)
+	if !errors.Is(err, jsonx.ErrArrayCap) {
+		t.Fatalf("UnmarshalJSON over the cap = %v, want jsonx.ErrArrayCap", err)
 	}
 	if over != nil {
 		t.Errorf("list = %v after a failed decode, want nil", over)

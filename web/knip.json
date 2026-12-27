@@ -1,0 +1,14 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": ["src/prepaint.ts", "src/main.ts", "**/*.test.ts", "e2e/serve.ts"],
+  "project": ["**/*.ts", "!**/*.d.ts", "!node_modules/**"],
+  "ignore": ["src/api/*.gen.ts", "pages.gen.ts", "src/test/fixtures/**"],
+  "ignoreDependencies": ["@eslint/js", "@vitest/browser"],
+  "ignoreBinaries": ["go"],
+  "treatConfigHintsAsErrors": true,
+  "rules": { "cycles": "error" },
+  "includeEntryExports": true,
+  "typescript": {
+    "config": ["tsconfig.json", "tsconfig.node.json", "e2e/tsconfig.json"]
+  }
+}

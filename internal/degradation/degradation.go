@@ -5,8 +5,8 @@
 package degradation
 
 // TickEscalationThreshold is the TICK-cadence consecutive-degraded-cycle streak
-// at which a persisted streak escalates its log site from WARN to ERROR. 8 passes
-// is about 2h at the default 15m poll_interval: long enough to ride out a
+// at which a persisted streak turns its component Failing. 8 passes
+// is about 2h at the default 15m quick-check interval: long enough to ride out a
 // transient upstream or arr oddity, short enough that a persistent fault alerts
 // instead of degrading forever.
 const TickEscalationThreshold = 8
@@ -15,39 +15,37 @@ const TickEscalationThreshold = 8
 // cadence, for the streaks that advance only on a full pass.
 const ReconcileEscalationThreshold = 2
 
-// ShrunkWalkAcceptThreshold is when the LIBRARY shrink guard gives up and
-// accepts the smaller library as the new shape.
-const ShrunkWalkAcceptThreshold = 3 * ReconcileEscalationThreshold
-
-// Condition names a lasting degraded condition. Every escalated ERROR carries one
-// under AttrCondition, and alerts/logql.yaml keys its standing rules on these
-// values, so each value is part of the log contract.
+// Condition names a lasting degraded condition. Its values are the condition
+// label of seadex_scout_problem_active, so renaming one changes a series that
+// shipped alert rules match.
 type Condition string
 
 // AttrCondition is the slog attribute key a Condition is logged under.
 const AttrCondition = "condition"
 
-// The lasting degraded conditions, one per escalating log site.
+// The lasting degraded conditions, one per streak that turns a component Failing.
 const (
 	SeaDexUnreachable           Condition = "seadex-unreachable"
 	SeaDexWindowOversize        Condition = "seadex-window-oversize"
 	SeaDexCatalogueFetchFailing Condition = "seadex-catalogue-fetch-failing"
-	MappingRefreshRejected      Condition = "mapping-refresh-rejected"
+	MappingStale                Condition = "mapping-stale"
 	AniListLookupsFailing       Condition = "anilist-lookups-failing"
-	LibraryWalkShrunk           Condition = "library-walk-shrunk"
 	LibraryWalkPartial          Condition = "library-walk-partial"
+	LibraryWalkEmpty            Condition = "library-walk-empty"
 )
 
-// Advance advances or resets a persisted degradation streak in place and reports
-// whether it has reached its escalation threshold. The threshold is a PARAMETER so
-// one rule serves both cadences: pass the constant matching the caller's cadence.
-func Advance(counter *int, degraded bool, escalateAt int) bool {
+// ArrWatchFailing is the arr watch's lasting condition. It only ever turns
+// its component Degraded, so it sets no problem_active series.
+const ArrWatchFailing Condition = "arr-watch-failing"
+
+// Advance advances a persisted degradation streak in place on a degraded
+// pass and resets it on any other.
+func Advance(counter *int, degraded bool) {
 	if !degraded {
 		*counter = 0
-		return false
+		return
 	}
 	*counter++
-	return *counter >= escalateAt
 }
 
 // shrinkGuardFactor is the shrink guards' trigger fraction: a refresh retaining

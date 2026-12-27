@@ -29,7 +29,7 @@ func TestComparePlacedSpecialAlertsLikeASeason(t *testing.T) {
 	}
 	compare := func(it *library.Item) []Finding {
 		m := match.Match{Item: it, Arr: library.ArrSonarr, Entry: entry, Record: rec, Specials: []int{9, 10}}
-		return comparer(filter.Options{}).Compare([]match.Match{m})
+		return Findings(comparer(filter.Options{}).Compare([]match.Match{m}))
 	}
 	got := compare(item("oz"))
 	if len(got) != 1 {

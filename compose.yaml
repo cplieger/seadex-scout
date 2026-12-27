@@ -3,7 +3,7 @@ services:
   seadex-scout:
     image: ghcr.io/cplieger/seadex-scout:latest
     container_name: seadex-scout
-    restart: unless-stopped
+    restart: unless-stopped  # a failed store write restarts seadex-scout; a capped policy such as on-failure:3 leaves it down after its last retry
     # Create ./config and run "sudo chown 1000:1000 config" before the first start,
     # or the container restarts in a loop. If you set PUID and PGID in .env, use those numbers.
     user: "${PUID:-1000}:${PGID:-1000}"
@@ -15,5 +15,14 @@ services:
       - SEADEX_SCOUT_FEED_KEY  # these three are for the optional indexer, see docs/torznab-indexer.md
       - SEADEX_SCOUT_PROWLARR_KEY
       - SEADEX_SCOUT_AB_PASSKEY
+      - SEADEX_SCOUT_ALLOWED_HOSTS  # optional, extra host names the web UI, the indexer, /healthz, /readyz and /metrics answer on, such as nas.lan
+    ports:
+      - "9118:9118"  # the web UI and the Torznab feed
+      # /healthz and /metrics, for your monitoring. Keep this port off the internet:
+      # bind it to a LAN address, such as "192.0.2.10:8119:8119".
+      - "127.0.0.1:8119:8119"
     volumes:
-      - "./config:/config"  # config.yaml, saved state and the reports folder
+      # The store file, which holds settings and saved state, its backups, and the key
+      # file keys/seadex-scout.key that seals the store's secrets. A backup of ./config
+      # carries the key with them, so encrypt it as you would an export.
+      - "./config:/config"

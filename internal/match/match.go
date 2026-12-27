@@ -7,11 +7,14 @@ package match
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"math/rand/v2"
+	"slices"
 	"time"
 
 	"github.com/cplieger/seadex-scout/internal/align"
+	"github.com/cplieger/seadex-scout/internal/anilist"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/logattr"
 	"github.com/cplieger/seadex-scout/internal/mapping"
@@ -56,6 +59,10 @@ type Match struct {
 	// (mapping.Index.MappingFor), nil when the map does not place it there or
 	// its record is not scoped to that season (align.ScopeSeason).
 	Episodes []int
+	// Placements are every TVDB episode the map places the entry on in its
+	// series, in aired numbering (mapping.Index.MappingFor), which align
+	// translates for a series Sonarr numbers in another order.
+	Placements []mapping.Placement
 	// Uncompared is the entry's copy in the other arr when copies judged only
 	// one: it holds no file for the entry. align.ClaimsCoverage decides whether
 	// the entry covers it.
@@ -69,21 +76,49 @@ type Match struct {
 // InLibrary reports whether the entry was matched to a library item.
 func (m *Match) InLibrary() bool { return m.Item != nil }
 
-// Special reports whether the copy is a special: a Sonarr copy whose record
-// lands only on season 0 (mapping.Record.SonarrSpecial). A Radarr copy and a
-// title-fallback match never are.
-func (m *Match) Special() bool { return m.Arr == library.ArrSonarr && m.Record.SonarrSpecial() }
+// Special reports whether the copy is a special: a Sonarr copy that lands
+// only on season 0, read on its translated pairs for a series in another
+// order that places it (align.Translation.Special), else on its record
+// (mapping.Record.SonarrSpecial). A Radarr copy and a title-fallback match
+// never are.
+func (m *Match) Special() bool {
+	if m.Arr != library.ArrSonarr {
+		return false
+	}
+	if t := m.translation(); t != nil && t.Cause == align.Placed {
+		return t.Special()
+	}
+	return m.Record.SonarrSpecial()
+}
 
 // SpecialsUnknown reports whether the entry is placed on season-0 episodes of
 // a series whose season-0 files are unknown (library.Item.SpecialsUnknown):
-// such an entry has no verdict this pass, which is not a resolved one.
+// such an entry has no verdict this pass, which is not a resolved one. For a
+// series in another order the translated pairs say where it is placed.
 func (m *Match) SpecialsUnknown() bool {
-	return len(m.Specials) > 0 && m.InLibrary() && m.Item.SpecialsUnknown()
+	if !m.InLibrary() || !m.Item.SpecialsUnknown() {
+		return false
+	}
+	if t := m.translation(); t != nil {
+		return slices.ContainsFunc(t.Pairs, func(p align.Pair) bool { return p.Season == 0 })
+	}
+	return len(m.Specials) > 0
+}
+
+// translation is the copy's align.Translate, nil out of the library.
+func (m *Match) translation() *align.Translation {
+	if !m.InLibrary() {
+		return nil
+	}
+	return align.Translate(m.Item, m.AlignEntry())
 }
 
 // AlignEntry is the match as align.Decide reads it. It aliases m.Record.
 func (m *Match) AlignEntry() *align.Entry {
-	return &align.Entry{Record: &m.Record, SiblingSeasons: m.SiblingSeasons, Seasons: m.Seasons, Specials: m.Specials, Episodes: m.Episodes, AniListID: m.Entry.AniListID}
+	return &align.Entry{
+		Record: &m.Record, SiblingSeasons: m.SiblingSeasons, Seasons: m.Seasons, Specials: m.Specials, Episodes: m.Episodes,
+		Placements: m.Placements, AniListID: m.Entry.AniListID,
+	}
 }
 
 // coverage counts ID-mapping outcomes per arr for the cycle-complete coverage
@@ -107,13 +142,34 @@ type Result struct {
 	Coverage      coverage
 	Memo          Memo
 	IncompleteIDs map[int]struct{}
-	// HiddenIDs are the entries an in-library copy was dropped from (a special
-	// with specials excluded, or a series the map places the film on no unit
-	// of). They are evaluated though no match carries them, so a prior finding
-	// on the dropped copy resolves.
-	HiddenIDs map[int]struct{}
-	Matches   []Match
-	Degraded  bool
+	// Hidden are the in-library copies no match judges, in entry order. Their
+	// entries are evaluated though no match carries the copy, so a prior
+	// finding on a hidden copy resolves.
+	Hidden   []HiddenCopy
+	Matches  []Match
+	Degraded bool
+}
+
+// HiddenReason is why the matcher leaves an in-library copy unjudged.
+type HiddenReason string
+
+const (
+	// HiddenSpecialsOff means the copy is a special and specials are excluded.
+	HiddenSpecialsOff HiddenReason = "specials_off"
+	// HiddenNotPlacedInSeries means the entry has a Radarr route and the map places
+	// it on no unit of this series.
+	HiddenNotPlacedInSeries HiddenReason = "not_placed_in_series"
+	// HiddenOtherCopyJudged means the entry's copy in the other arr is judged and
+	// this one holds no file for the entry (the judged match's Uncompared).
+	HiddenOtherCopyJudged HiddenReason = "other_copy_judged"
+)
+
+// HiddenCopy is one in-library copy the matcher leaves unjudged.
+type HiddenCopy struct {
+	Item      *library.Item
+	Arr       string
+	Reason    HiddenReason
+	AniListID int
 }
 
 // Config configures a Matcher.
@@ -121,6 +177,9 @@ type Config struct {
 	AniList AniListClient
 	// Logger may be nil: slog.Default.
 	Logger *slog.Logger
+	// Now stamps the memo's expiries and is the run clock they expire on;
+	// nil is time.Now.
+	Now func() time.Time
 	// ExcludeSpecials drops every copy that is a special (Match.Special).
 	ExcludeSpecials bool
 }
@@ -130,8 +189,7 @@ type Matcher struct {
 	anilist AniListClient
 	log     *slog.Logger
 	// now and rand feed the memo-expiry policy (the run clock and the TTL
-	// jitter draw). New fixes them to time.Now and rand.Float64; tests override
-	// the fields for deterministic, sleep-free expiry coverage.
+	// jitter draw); tests override them for sleep-free expiry coverage.
 	now             func() time.Time
 	rand            func() float64
 	excludeSpecials bool
@@ -143,13 +201,44 @@ func New(cfg Config) *Matcher {
 	if logger == nil {
 		logger = slog.Default()
 	}
+	now := cfg.Now
+	if now == nil {
+		now = time.Now
+	}
 	return &Matcher{
 		anilist:         cfg.AniList,
 		log:             logger,
-		now:             time.Now,
+		now:             now,
 		rand:            rand.Float64,
 		excludeSpecials: cfg.ExcludeSpecials,
 	}
+}
+
+// Offline is m with no AniList client: every lookup the memo cannot answer
+// fails as transient, so its entry is incomplete, and no request is sent.
+func (m *Matcher) Offline() *Matcher {
+	c := *m
+	c.anilist = offlineAniList{}
+	return &c
+}
+
+// WithExcludeSpecials is m with Config.ExcludeSpecials set to on.
+func (m *Matcher) WithExcludeSpecials(on bool) *Matcher {
+	c := *m
+	c.excludeSpecials = on
+	return &c
+}
+
+var errOffline = errors.New("anilist: not asked; this pass fetches nothing")
+
+type offlineAniList struct{}
+
+func (offlineAniList) Fetch(context.Context, int) (anilist.Media, error) {
+	return anilist.Media{}, errOffline
+}
+
+func (offlineAniList) FetchMany(context.Context, []int) (anilist.BatchResult, error) {
+	return anilist.BatchResult{}, errOffline
 }
 
 // Match links every entry to a library item (where present), returning the
@@ -194,7 +283,7 @@ func (m *Matcher) Match(ctx context.Context, entries []seadex.Entry, snap *libra
 		run.degraded = true
 	}
 	// Match does NOT prune the memo.
-	return Result{at: now, Coverage: cov, Memo: memo, Matches: matches, Degraded: run.degraded, IncompleteIDs: run.incomplete, HiddenIDs: run.hidden}
+	return Result{at: now, Coverage: cov, Memo: memo, Matches: matches, Degraded: run.degraded, IncompleteIDs: run.incomplete, Hidden: run.hidden}
 }
 
 // PruneMemo garbage-collects res.Memo against the WHOLE SeaDex catalogue,
@@ -234,12 +323,12 @@ type matchRun struct {
 	// transiently this pass (see markIncomplete); Match surfaces it as
 	// Result.IncompleteIDs. Nil until the first failure.
 	incomplete map[int]struct{}
-	// hidden accumulates Result.HiddenIDs. Nil until the first drop.
-	hidden map[int]struct{}
 	// now is the run's single clock reading: every expiry comparison and stamp
 	// in one Match pass uses it, so a slow (rate-limited) pass cannot straddle
 	// an expiry mid-run and prune agrees with the lookups.
 	now time.Time
+	// hidden accumulates Result.Hidden.
+	hidden []HiddenCopy
 	// degraded is set when a needed AniList fallback lookup could not be
 	// completed because of a transient/upstream error; Match surfaces it as
 	// Result.Degraded.
@@ -308,13 +397,16 @@ func (r *matchRun) routeCopy(e *seadex.Entry, rec *mapping.Record, item *library
 
 func (r *matchRun) mapped(m *Match) Match {
 	m.SiblingSeasons = r.idx.SiblingSeasons(&m.Record)
-	if facts, ok := r.idx.MappingFor(&m.Record); ok {
+	facts, ok := r.idx.MappingFor(&m.Record)
+	m.Placements = facts.Placements
+	if ok {
 		m.Seasons = facts.Seasons
 		switch kind, _ := align.RecordSeason(&m.Record); kind {
 		case align.ScopeOffered:
 			m.Specials = facts.Specials
 		case align.ScopeSeason:
 			m.Episodes = facts.Episodes
+		case align.ScopeWholeSeries, align.ScopeMovie, align.ScopeEpisodes:
 		}
 	}
 	return *m
@@ -341,11 +433,13 @@ func (r *matchRun) copies(radarr, sonarr *Match) []Match {
 		return []Match{*radarr, *sonarr}
 	case series:
 		sonarr.Uncompared = radarr.Item
+		r.hide(radarr, HiddenOtherCopyJudged)
 		return []Match{*sonarr}
 	default:
 		// With no file in either, the Radarr copy is judged: a TMDB route means
 		// every episode of the entry states that film.
 		radarr.Uncompared = sonarr.Item
+		r.hide(sonarr, HiddenOtherCopyJudged)
 		return []Match{*radarr}
 	}
 }
@@ -354,23 +448,27 @@ func (r *matchRun) copies(radarr, sonarr *Match) []Match {
 // placement gate, nil when either drops it. A dropped in-library copy is
 // recorded in r.hidden.
 func (r *matchRun) keptSonarr(radarr, sonarr *Match) *Match {
-	if sonarr == nil {
+	switch {
+	case sonarr == nil:
 		return nil
-	}
-	hiddenSpecial := r.m.excludeSpecials && sonarr.Special()
+	case r.m.excludeSpecials && sonarr.Special():
+		r.hide(sonarr, HiddenSpecialsOff)
+		return nil
 	// A film's series is a copy only where the map places the film on some
 	// unit of it: otherwise the series' other files would be judged as its own.
-	unplacedSeries := radarr != nil && !align.PlacedInSeries(sonarr.AlignEntry())
-	if !hiddenSpecial && !unplacedSeries {
+	case radarr != nil && !align.PlacedInSeries(sonarr.AlignEntry()):
+		r.hide(sonarr, HiddenNotPlacedInSeries)
+		return nil
+	default:
 		return sonarr
 	}
-	if sonarr.InLibrary() {
-		if r.hidden == nil {
-			r.hidden = make(map[int]struct{})
-		}
-		r.hidden[sonarr.Entry.AniListID] = struct{}{}
+}
+
+// hide records m's copy in r.hidden when it is in the library.
+func (r *matchRun) hide(m *Match, reason HiddenReason) {
+	if m.InLibrary() {
+		r.hidden = append(r.hidden, HiddenCopy{Item: m.Item, AniListID: m.Entry.AniListID, Arr: m.Arr, Reason: reason})
 	}
-	return nil
 }
 
 // matchUnmappedEntry links an entry with no mapping record through the AniList
@@ -524,16 +622,7 @@ func (li *LibIndex) findByTitle(titles []string, year int, arr string, log *slog
 	case 0:
 		return nil
 	default:
-		j := logattr.NewJoiner()
-		for i, t := range titles {
-			if i > 0 && !j.WriteSep(", ") {
-				break
-			}
-			if !j.Write(t) {
-				break
-			}
-		}
-		log.Debug("title fallback ambiguous, treating as unmapped", "titles", j.String(), "candidates", len(candidates))
+		log.Debug("title fallback ambiguous, treating as unmapped", "titles", logattr.Texts(titles), "candidates", len(candidates))
 		return nil
 	}
 }

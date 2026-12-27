@@ -6,13 +6,13 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/cplieger/arrapi/v3"
-	"github.com/cplieger/arrapi/v3/sonarr"
+	"github.com/cplieger/arrapi/v4"
+	"github.com/cplieger/arrapi/v4/sonarr"
+	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/align"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/release"
-	"github.com/cplieger/slogx/capture"
 )
 
 func specialEp(number, fileID int) sonarr.Episode {
@@ -30,7 +30,7 @@ func TestWalkSonarrReadsSeasonZeroEpisodeFiles(t *testing.T) {
 			1: {withFile(1, 1, 1, 10), specialEp(5, 50), specialEp(6, 50), specialEp(7, 0)},
 		},
 	}
-	snap, _, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()}).Walk(t.Context())
+	snap, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()}).Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
@@ -68,7 +68,7 @@ func TestWalkSonarrKeepsSpecialsOnlyWhereItHoldsASeasonZeroFile(t *testing.T) {
 			2: {specialEp(1, 4)},
 		},
 	}
-	snap, _, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()}).Walk(t.Context())
+	snap, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()}).Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
@@ -93,7 +93,7 @@ func TestWalkSonarrEpisodeListFailureLeavesSpecialsUnknown(t *testing.T) {
 		episodesErr: map[int]error{1: errors.New("boom")},
 	}
 	logger, rec := capture.New()
-	snap, _, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: logger}).Walk(t.Context())
+	snap, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: logger}).Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
@@ -129,7 +129,7 @@ func TestWalkSonarrSeasonZeroFileWithoutFileIDLeavesSpecialsUnknown(t *testing.T
 		episodes: map[int][]sonarr.Episode{1: {specialEp(4, 2), stripped}},
 	}
 	logger, rec := capture.New()
-	snap, _, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: logger}).Walk(t.Context())
+	snap, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: logger}).Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
@@ -149,7 +149,7 @@ func TestWalkSonarrSeasonZeroFileWithNoListedEpisodeWarns(t *testing.T) {
 		episodes: map[int][]sonarr.Episode{1: {{Season: 0, Number: 0}}},
 	}
 	logger, rec := capture.New()
-	snap, _, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: logger}).Walk(t.Context())
+	snap, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: logger}).Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
@@ -176,7 +176,7 @@ func TestWalkSonarrListsEveryPositiveSeasonEpisode(t *testing.T) {
 			specialEp(1, 0),
 		}},
 	}
-	snap, _, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()}).Walk(t.Context())
+	snap, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()}).Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
@@ -188,7 +188,7 @@ func TestWalkSonarrListsEveryPositiveSeasonEpisode(t *testing.T) {
 		t.Errorf("Walk Listed = %+v, want %+v: season 1 in full, season 2 unknown, no season 0", got, want)
 	}
 	fs.episodesErr = map[int]error{1: errors.New("boom")}
-	if snap, _, err = NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()}).Walk(t.Context()); err != nil || snap.Items[0].Listed != nil {
+	if snap, err = NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()}).Walk(t.Context()); err != nil || snap.Items[0].Listed != nil {
 		t.Errorf("Walk with the episode list unreadable: Listed = %+v, %v; want nil", snap.Items[0].Listed, err)
 	}
 }
@@ -205,7 +205,7 @@ func TestWalkSonarrFilelessSeriesListsItsEpisodes(t *testing.T) {
 		files:    map[int][]sonarr.EpisodeFile{1: {}},
 		episodes: map[int][]sonarr.Episode{1: season},
 	}
-	snap, _, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()}).Walk(t.Context())
+	snap, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()}).Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}

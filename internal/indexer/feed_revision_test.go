@@ -38,37 +38,37 @@ func TestSynthesizeTitleCarriesPayloadRevision(t *testing.T) {
 			"repack pack",
 			seadex.Torrent{ReleaseGroup: "koala", DualAudio: true, Files: episodeFiles("86.Eighty.Six.S01E%02d.REPACK.1080p.Blu-ray.Opus2.0.x265-koala.mkv", 3)},
 			EntryInfo{Title: "86 Eighty Six", Season: 1, SeasonKnown: true},
-			"86 Eighty Six S01 REPACK 1080p Dual Audio [koala]",
+			"86 Eighty Six S01 REPACK 1080p BluRay Dual Audio [koala]",
 		},
 		{
 			"v2 pack",
 			seadex.Torrent{ReleaseGroup: "Grp", Files: episodeFiles("[Grp] Show - S01E%02dv2 (BD 1080p).mkv", 12)},
 			EntryInfo{Title: "Show", Season: 1, SeasonKnown: true},
-			"Show S01 [v2] 1080p [Grp]",
+			"Show S01 [v2] 1080p BluRay [Grp]",
 		},
 		{
 			"pack whose one reissued episode is v2",
 			seadex.Torrent{ReleaseGroup: "Grp", Files: mixed},
 			EntryInfo{Title: "Show", Season: 1, SeasonKnown: true},
-			"Show S01 [v2] 1080p [Grp]",
+			"Show S01 [v2] 1080p BluRay [Grp]",
 		},
 		{
 			"pack with no reissued episode",
 			seadex.Torrent{ReleaseGroup: "Grp", Files: episodeFiles("[Grp] Show - S01E%02d (BD 1080p).mkv", 12)},
 			EntryInfo{Title: "Show", Season: 1, SeasonKnown: true},
-			"Show S01 1080p [Grp]",
+			"Show S01 1080p BluRay [Grp]",
 		},
 		{
 			"single v2 episode already reads v2",
 			seadex.Torrent{ReleaseGroup: "Grp", Files: []seadex.File{{Name: "[Grp] Show - S01E05v2 (BD 1080p).mkv", Length: 1 << 30}}},
 			EntryInfo{Title: "Show", Season: 1, SeasonKnown: true},
-			"Show S01E05V2 1080p [Grp]",
+			"Show S01E05V2 1080p BluRay [Grp]",
 		},
 		{
 			"repack film",
 			seadex.Torrent{ReleaseGroup: "PTP", Files: []seadex.File{{Name: "Given.2020.REPACK.1080p.BluRay.REMUX.DTS-HD.MA.5.1.AVC-PTP.mkv", Length: 1 << 30}}},
 			EntryInfo{Title: "Given", Year: 2020, Kind: KindMovie},
-			"Given (2020) REPACK 1080p [PTP]",
+			"Given (2020) REPACK 1080p BluRay Remux [PTP]",
 		},
 		{
 			"no flag to sit before",
@@ -80,7 +80,7 @@ func TestSynthesizeTitleCarriesPayloadRevision(t *testing.T) {
 			"show title already reads higher",
 			seadex.Torrent{ReleaseGroup: "Grp", Files: episodeFiles("[Grp] Proper Show - S01E%02dv2 (BD 1080p).mkv", 2)},
 			EntryInfo{Title: "The Proper Show", Season: 1, SeasonKnown: true},
-			"The Proper Show S01 1080p [Grp]",
+			"The Proper Show S01 1080p BluRay [Grp]",
 		},
 	}
 	for _, tc := range tests {
@@ -99,14 +99,15 @@ func TestSynthesizeTitleCarriesPayloadRevision(t *testing.T) {
 func TestTwinTitleCarriesPayloadRevision(t *testing.T) {
 	tor := seadex.Torrent{ReleaseGroup: "Grp", Files: []seadex.File{{Name: "[Grp] Show Movie 01v2 [BD 1080p].mkv", Length: 1 << 30}}}
 	info := EntryInfo{Title: "Show Movie", SeriesTitle: "Show", TwinEpisodes: []int{3}, TwinEntryEpisodes: 1}
-	if got, want := twinTitle(&tor, &info), "Show S00E03 [v2] 1080p [Grp]"; got != want {
-		t.Errorf("twinTitle(v2 film) = %q, want %q", got, want)
+	const want = "Show S00E03 [v2] 1080p BluRay [Grp]"
+	if got, _ := twinOffer(&tor, &info); got != want {
+		t.Errorf("twinOffer(v2 film) = %q, want %q", got, want)
 	}
 }
 
 func TestRevisedTitleInsertsTokenAfterSeasonToken(t *testing.T) {
-	v2 := release.Revision{Version: 2, Marker: release.RevisionVersion}
-	repack := release.Revision{Version: 2, Marker: release.RevisionRepack}
+	v2 := release.ArrRevision(2, false)
+	repack := release.ArrRevision(2, true)
 	long := "Show S01 " + strings.Repeat("x", maxPersistedFieldBytes) + " [Blu-ray / MKV / 1080p]"
 	tests := []struct {
 		desc  string
@@ -119,7 +120,7 @@ func TestRevisedTitleInsertsTokenAfterSeasonToken(t *testing.T) {
 		{"already v2", "Show S01 [v2] [Blu-ray / MKV / 1080p]", v2, "Show S01 [v2] [Blu-ray / MKV / 1080p]"},
 		{"no season token", "Show [Blu-ray / MKV / 1080p]", v2, "Show [Blu-ray / MKV / 1080p]"},
 		{"token would end the title", "Show S01", v2, "Show S01"},
-		{"original payload", "Show S01 [Blu-ray]", release.Revision{Version: 1, Marker: release.RevisionNone}, "Show S01 [Blu-ray]"},
+		{"original payload", "Show S01 [Blu-ray]", release.ArrRevision(1, false), "Show S01 [Blu-ray]"},
 		{"unknown payload", "Show S01 [Blu-ray]", release.Revision{}, "Show S01 [Blu-ray]"},
 		{"over the persisted cap", long, v2, long},
 	}

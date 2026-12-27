@@ -1,0 +1,577 @@
+package passes_test
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"maps"
+	"path/filepath"
+	"slices"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/cplieger/go/scheduler/trigger"
+	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/seadex-scout/internal/passes"
+	"github.com/cplieger/seadex-scout/internal/store"
+)
+
+// openRunsWith opens a runs store with o.
+func openRunsWith(t *testing.T, o store.Options) *runsFixture {
+	t.Helper()
+	s, err := store.NewSchema()
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs, err := passes.Declare(s, time.Now, func(s string) string { return s })
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.Build = "test"
+	st, err := store.Open(filepath.Join(t.TempDir(), "seadex-scout.db"), s, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	return &runsFixture{st: st, runs: runs}
+}
+
+func (f *runsFixture) executor(t *testing.T, run passes.RunFunc) *passes.Executor {
+	t.Helper()
+	ex := passes.NewExecutor(run, f.st, f.runs)
+	startExecutor(t, ex)
+	return ex
+}
+
+// The run ids of a new store start at 1, in queue order.
+func TestExecutor_RunRows(t *testing.T) {
+	t.Run("a finished pass's row holds its kind, trigger, start and ok finish", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			capture.Default(t)
+			f := openRuns(t)
+			ex := f.executor(t, func(context.Context, passes.Request) passes.Outcome {
+				time.Sleep(time.Minute)
+				return passes.Outcome{OK: true}
+			})
+			queued := time.Now()
+			tk := submit(t, ex, passes.KindFull)
+			time.Sleep(2 * time.Minute)
+			result(t, tk)
+			rec := f.record(t, 1)
+			if rec.Kind != passes.KindFull || rec.Trigger != passes.SourceUI || !rec.Queued.Equal(queued) {
+				t.Errorf("record = %+v, want a full check from the UI queued at %v", rec, queued)
+			}
+			if !rec.Started.Equal(queued) || !rec.At.Equal(queued.Add(time.Minute)) || rec.Result != passes.ResultOK || rec.Seq == 0 {
+				t.Errorf("record = %+v, want started at once, finished ok a minute later with a seq", rec)
+			}
+			if got := ex.LastFinished(); !got.Equal(rec.At) {
+				t.Errorf("LastFinished = %v, want the row's finish %v", got, rec.At)
+			}
+		})
+	})
+
+	t.Run("each phase the pass reaches moves its Work, and the finish writes the last", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			capture.Default(t)
+			f := openRuns(t)
+			var during passes.Phase
+			var ex *passes.Executor
+			ex = f.executor(t, func(_ context.Context, req passes.Request) passes.Outcome {
+				time.Sleep(2 * time.Second)
+				req.Reached("catalogue_fetched")
+				time.Sleep(3 * time.Second)
+				req.Reached("arrs_walked")
+				during = ex.Work().Running.Phase
+				return passes.Outcome{OK: true}
+			})
+			tk := submit(t, ex, passes.KindFull)
+			time.Sleep(time.Minute)
+			result(t, tk)
+			if during != "arrs_walked" {
+				t.Errorf("phase during the pass = %q, want arrs_walked", during)
+			}
+			rec := f.record(t, 1)
+			if rec.Phase != "arrs_walked" {
+				t.Errorf("phase = %q, want the last one reached", rec.Phase)
+			}
+		})
+	})
+
+	for name, tc := range map[string]struct {
+		run         passes.RunFunc
+		wantResult  passes.Result
+		wantReasons []string
+		wantLevel   slog.Level
+	}{
+		"a degraded pass": {
+			run: func(context.Context, passes.Request) passes.Outcome {
+				return passes.Outcome{OK: true, Reason: "anilist-degraded"}
+			},
+			wantResult: passes.ResultDegraded, wantReasons: []string{"anilist-degraded"}, wantLevel: slog.LevelInfo,
+		},
+		"a failed pass": {
+			run:        func(context.Context, passes.Request) passes.Outcome { return passes.Outcome{Reason: "walk-failed"} },
+			wantResult: passes.ResultFailed, wantReasons: []string{"walk-failed"}, wantLevel: slog.LevelError,
+		},
+		"a panicking pass": {
+			run:        func(context.Context, passes.Request) passes.Outcome { panic("boom") },
+			wantResult: passes.ResultFailed, wantReasons: []string{"panic"}, wantLevel: slog.LevelError,
+		},
+	} {
+		t.Run(name+" finishes its row so and logs one pass finished line", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rec := capture.Default(t)
+				f := openRuns(t)
+				ex := f.executor(t, tc.run)
+				tk := submit(t, ex, passes.KindQuick)
+				synctest.Wait()
+				result(t, tk)
+				row := f.record(t, 1)
+				if row.Result != tc.wantResult || !slices.Equal(row.Reasons, tc.wantReasons) {
+					t.Errorf("row = %s %q, want %s %q", row.Result, row.Reasons, tc.wantResult, tc.wantReasons)
+				}
+				if n := rec.CountLevel(tc.wantLevel, "pass finished"); n != 1 {
+					t.Errorf("%d pass finished lines at %v, want 1: %v", n, tc.wantLevel, rec.Messages())
+				}
+			})
+		})
+	}
+
+	t.Run("a covered request's row is skipped, never started, and moves no deadline", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			capture.Default(t)
+			f := openRuns(t)
+			gate := make(chan struct{})
+			first := true
+			ex := f.executor(t, func(context.Context, passes.Request) passes.Outcome {
+				if first {
+					first = false
+					<-gate
+				}
+				return passes.Outcome{OK: true}
+			})
+			submit(t, ex, passes.KindQuick)
+			synctest.Wait()
+			submit(t, ex, passes.KindFull)
+			covered := submit(t, ex, passes.KindQuick)
+			time.Sleep(time.Minute)
+			close(gate)
+			synctest.Wait()
+			result(t, covered)
+			row := f.record(t, 3)
+			if row.Result != passes.ResultSkipped || !slices.Equal(row.Reasons, []string{"covered"}) || !row.Started.IsZero() {
+				t.Errorf("covered row = %+v, want skipped, covered, never started", row)
+			}
+			if l := f.latest(t); l.FinishedRun != 2 {
+				t.Errorf("latest finished run = %d, want the full check 2", l.FinishedRun)
+			}
+		})
+	})
+
+	t.Run("a request cancelled while queued finishes its row cancelled", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			capture.Default(t)
+			f := openRuns(t)
+			gate := make(chan struct{})
+			ex := f.executor(t, func(context.Context, passes.Request) passes.Outcome {
+				<-gate
+				return passes.Outcome{OK: true}
+			})
+			submit(t, ex, passes.KindQuick)
+			synctest.Wait()
+			queued := submit(t, ex, passes.KindFull)
+			if _, err := ex.Cancel(ownerCtx(t), queued.ID); err != nil {
+				t.Fatalf("Cancel(queued) = %v", err)
+			}
+			close(gate)
+			synctest.Wait()
+			if row := f.record(t, 2); row.Result != passes.ResultCancelled || row.Phase != passes.PhaseQueued {
+				t.Errorf("row = %+v, want cancelled at phase queued", row)
+			}
+		})
+	})
+
+	t.Run("shutdown ends the running and the queued rows interrupted and moves nothing", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			capture.Default(t)
+			f := openRuns(t)
+			ex := passes.NewExecutor(func(ctx context.Context, req passes.Request) passes.Outcome {
+				req.Follow(passes.PipelineFull)
+				time.Sleep(time.Second)
+				req.Reached(passes.PhaseWalkingSonarr)
+				<-ctx.Done()
+				req.Reached(passes.PhaseWalkingRadarr)
+				return passes.Outcome{OK: true}
+			}, f.st, f.runs)
+			ctx, cancel := context.WithCancel(t.Context())
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				ex.Run(ctx)
+			}()
+			submit(t, ex, passes.KindFull)
+			time.Sleep(3 * time.Second)
+			submit(t, ex, passes.KindQuick)
+			cancel()
+			ex.Close()
+			<-done
+			for id, phase := range map[uint64]passes.Phase{1: passes.PhaseWalkingSonarr, 2: passes.PhaseQueued} {
+				if row := f.record(t, id); row.Result != passes.ResultInterrupted || row.Phase != phase {
+					t.Errorf("run %d = %s at %s, want interrupted at %s", id, row.Result, row.Phase, phase)
+				}
+			}
+			want := []passes.PhaseDuration{
+				{Phase: passes.PhaseStarted, Duration: time.Second},
+				{Phase: passes.PhaseWalkingSonarr, Duration: 2 * time.Second},
+			}
+			if rec := f.record(t, 1); !slices.Equal(rec.PhaseDurations(), want) {
+				t.Errorf("run 1's phase durations = %v, want %v and no phase after the shutdown", rec.PhaseDurations(), want)
+			}
+			if l := f.latest(t); l != (passes.Latest{}) {
+				t.Errorf("latest = %+v, want zero", l)
+			}
+		})
+	})
+
+	t.Run("a publish a shutdown overtook still reaches publishing", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			capture.Default(t)
+			f := openRuns(t)
+			ex := passes.NewExecutor(func(ctx context.Context, req passes.Request) passes.Outcome {
+				req.Follow(passes.PipelineFull)
+				req.Reached(passes.PhaseWalkingSonarr)
+				<-ctx.Done()
+				if !req.Publishing() {
+					t.Error("Publishing after a shutdown = false, want true: only Cancel stops a publish")
+				}
+				return passes.Outcome{OK: true}
+			}, f.st, f.runs)
+			ctx, cancel := context.WithCancel(t.Context())
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				ex.Run(ctx)
+			}()
+			submit(t, ex, passes.KindFull)
+			synctest.Wait()
+			cancel()
+			ex.Close()
+			<-done
+			if row := f.record(t, 1); row.Result != passes.ResultInterrupted || row.Phase != passes.PhasePublishing || row.Step != (passes.Step{N: 8, Of: 8}) {
+				t.Errorf("run 1 = %s at %s %v, want interrupted at publishing, step 8 of 8", row.Result, row.Phase, row.Step)
+			}
+		})
+	})
+
+	t.Run("a poll request's row has trigger poll", func(t *testing.T) {
+		capture.Default(t)
+		f := openRuns(t)
+		ex := f.executor(t, func(context.Context, passes.Request) passes.Outcome { return passes.Outcome{OK: true} })
+		sock := serve(t, ex)
+		if _, err := trigger.Submit(t.Context(), sock, passes.Request{Kind: passes.KindQuick}, nil); err != nil {
+			t.Fatalf("trigger.Submit = %v", err)
+		}
+		if row := f.record(t, 1); row.Trigger != passes.SourcePoll || row.Result != passes.ResultOK {
+			t.Errorf("row = %+v, want an ok run with trigger poll", row)
+		}
+	})
+}
+
+func TestExecutor_FinishInThePublish(t *testing.T) {
+	opPublish := store.Op{Name: "test.publish", Kind: store.KindPublish}
+
+	t.Run("the publish's finish is the run's one finish and moves the deadline after its commit", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			lines := capture.Default(t)
+			f := openRuns(t)
+			var inTx, before time.Time
+			ex := f.executor(t, func(ctx context.Context, req passes.Request) passes.Outcome {
+				err := f.st.Write(ctx, opPublish, func(tx *store.Tx) error {
+					if err := req.FinishIn(tx, &passes.Finish{Result: passes.ResultOK, Counts: passes.Counts{Judged: 7}, Compared: true}); err != nil {
+						return err
+					}
+					inTx = time.Now()
+					return nil
+				})
+				if err != nil {
+					t.Errorf("publish: %v", err)
+				}
+				time.Sleep(time.Second)
+				return passes.Outcome{OK: true}
+			})
+			before = ex.LastFinished()
+			tk := submit(t, ex, passes.KindFull)
+			time.Sleep(2 * time.Second)
+			result(t, tk)
+			row := f.record(t, 1)
+			if row.Counts.Judged != 7 || !row.Compared || !row.At.Equal(inTx) {
+				t.Errorf("row = %+v, want the publish's finish at %v", row, inTx)
+			}
+			if got := ex.LastFinished(); !got.Equal(inTx) || got.Equal(before) {
+				t.Errorf("LastFinished = %v, want the publish's finish %v and not the executor's a second later", got, inTx)
+			}
+			if got := lines.AttrValuesExact("pass finished", "stored"); !slices.Equal(got, []string{"true"}) {
+				t.Errorf("pass finished lines' stored = %q, want one line, [true]", got)
+			}
+			if h := f.head(t); h != row.Seq {
+				t.Errorf("head = %d, want the publish's seq %d: the executor wrote a second finish", h, row.Seq)
+			}
+		})
+	})
+
+	t.Run("a publish that rolls back leaves the executor's own finish", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			capture.Default(t)
+			f := openRuns(t)
+			refused := errors.New("refused")
+			ex := f.executor(t, func(ctx context.Context, req passes.Request) passes.Outcome {
+				_ = f.st.Write(ctx, opPublish, func(tx *store.Tx) error {
+					if err := req.FinishIn(tx, &passes.Finish{Result: passes.ResultOK}); err != nil {
+						return err
+					}
+					return refused
+				})
+				return passes.Outcome{Reason: "publish-refused"}
+			})
+			tk := submit(t, ex, passes.KindFull)
+			synctest.Wait()
+			result(t, tk)
+			if row := f.record(t, 1); row.Result != passes.ResultFailed || !slices.Equal(row.Reasons, []string{"publish-refused"}) {
+				t.Errorf("row = %+v, want the executor's failed finish", row)
+			}
+			if ex.LastFullFinished().IsZero() {
+				t.Error("LastFullFinished is zero after the executor's finish committed")
+			}
+		})
+	})
+}
+
+// passFinished is the one pass finished line's value for each key, "" for a
+// key the line does not carry.
+func passFinished(t *testing.T, rec *capture.Recorder, keys ...string) map[string]string {
+	t.Helper()
+	if n := rec.CountExact("pass finished"); n != 1 {
+		t.Fatalf("%d pass finished lines, want 1: %v", n, rec.Messages())
+	}
+	got := map[string]string{}
+	for _, k := range keys {
+		v, _ := rec.AttrValueExact("pass finished", capture.AttrName(k))
+		got[k] = v
+	}
+	return got
+}
+
+var countKeys = []string{"judged", "changed", "states", "findings", "items", "specials", "removed"}
+
+func TestExecutor_PassFinishedLine(t *testing.T) {
+	opPublish := store.Op{Name: "test.publish", Kind: store.KindPublish}
+	keys := append([]string{"outcome", "result", "reasons", "duration_ms", "skipped_arrs"}, countKeys...)
+
+	t.Run("a published finish names its outcome, duration, skipped arrs and counts", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			rec := capture.Default(t)
+			f := openRuns(t)
+			ex := f.executor(t, func(ctx context.Context, req passes.Request) passes.Outcome {
+				time.Sleep(30 * time.Second)
+				req.Reached("catalogue_fetched")
+				time.Sleep(time.Minute)
+				err := f.st.Write(ctx, opPublish, func(tx *store.Tx) error {
+					return req.FinishIn(tx, &passes.Finish{
+						Result: passes.ResultDegraded, Reasons: []string{"arr-skipped"},
+						Skipped:  []passes.Skip{{Arr: "sonarr-anime", Reason: "unreachable"}, {Arr: "radarr", Reason: "unreachable"}},
+						Counts:   passes.Counts{Judged: 7, Changed: 2, States: 3, Findings: 4, Items: 9, Specials: 1, Removed: 5},
+						Compared: true,
+					})
+				})
+				if err != nil {
+					t.Errorf("publish: %v", err)
+				}
+				return passes.Outcome{OK: true, Reason: "arr-skipped"}
+			})
+			tk := submit(t, ex, passes.KindFull)
+			time.Sleep(2 * time.Minute)
+			result(t, tk)
+			want := map[string]string{
+				"outcome": "degraded", "result": "", "reasons": "[arr-skipped]", "duration_ms": "90000",
+				"skipped_arrs": "[sonarr-anime radarr]",
+				"judged":       "7", "changed": "2", "states": "3", "findings": "4", "items": "9", "specials": "1", "removed": "5",
+			}
+			if got := passFinished(t, rec, keys...); !maps.Equal(got, want) {
+				t.Errorf("pass finished = %v, want %v", got, want)
+			}
+		})
+	})
+
+	t.Run("a pass that compared nothing names no counts and no skipped arrs", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			rec := capture.Default(t)
+			f := openRuns(t)
+			ex := f.executor(t, func(context.Context, passes.Request) passes.Outcome {
+				time.Sleep(time.Minute)
+				return passes.Outcome{OK: true}
+			})
+			tk := submit(t, ex, passes.KindQuick)
+			time.Sleep(2 * time.Minute)
+			result(t, tk)
+			want := map[string]string{"outcome": "ok", "duration_ms": "60000"}
+			for _, k := range keys {
+				if _, ok := want[k]; !ok {
+					want[k] = ""
+				}
+			}
+			if got := passFinished(t, rec, keys...); !maps.Equal(got, want) {
+				t.Errorf("pass finished = %v, want %v", got, want)
+			}
+		})
+	})
+
+	t.Run("a request dropped before it started names no duration", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			rec := capture.Default(t)
+			f := openRuns(t)
+			gate := make(chan struct{})
+			var log runLog
+			ex := f.executor(t, gated(&log, gate))
+			running := submit(t, ex, passes.KindQuick)
+			synctest.Wait()
+			queued := submit(t, ex, passes.KindFull)
+			if _, err := ex.Cancel(ownerCtx(t), queued.ID); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(time.Minute)
+			close(gate)
+			synctest.Wait()
+			result(t, running)
+			result(t, queued)
+			if got := rec.AttrValuesExact("pass finished", "outcome"); !slices.Equal(got, []string{"cancelled", "ok"}) {
+				t.Errorf("pass finished outcomes = %q, want the dropped request's cancelled at its cancel, then the running pass's ok", got)
+			}
+			if got := rec.AttrValuesExact("pass finished", "duration_ms"); !slices.Equal(got, []string{"60000"}) {
+				t.Errorf("pass finished durations = %q, want only the running pass's minute", got)
+			}
+		})
+	})
+}
+
+func TestExecutor_AFinishThatCannotCommit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rec := capture.Default(t)
+		var failFinish bool
+		f := openRunsWith(t, store.Options{CommitFault: func(ctx context.Context) error {
+			if op, _ := store.OpOf(ctx); failFinish && op == passes.OpRunFinish.Name {
+				return errors.New("disk full")
+			}
+			return nil
+		}})
+		ex := f.executor(t, func(context.Context, passes.Request) passes.Outcome { return passes.Outcome{OK: true} })
+		tk := submit(t, ex, passes.KindFull)
+		synctest.Wait()
+		result(t, tk)
+		first := ex.LastFinished()
+
+		failFinish = true
+		time.Sleep(time.Hour)
+		tk = submit(t, ex, passes.KindFull)
+		synctest.Wait()
+		result(t, tk)
+
+		if got := ex.LastFinished(); !got.Equal(first) {
+			t.Errorf("LastFinished = %v, want %v: a finish the store does not hold moves no deadline", got, first)
+		}
+		if got := ex.LastFullFinished(); !got.Equal(first) {
+			t.Errorf("LastFullFinished = %v, want %v", got, first)
+		}
+		if got := rec.AttrValuesExact("pass finished", "stored"); !slices.Equal(got, []string{"true", "false"}) {
+			t.Errorf("pass finished lines' stored = %q, want [true false]", got)
+		}
+		if row := f.record(t, 2); !row.At.IsZero() {
+			t.Errorf("run 2 = %+v, want it still open for the next start to close", row)
+		}
+	})
+}
+
+// A restart counts from the last finish runs_latest holds, not from the start.
+func TestExecutor_LoadsRunsLatest(t *testing.T) {
+	f := openRuns(t)
+	boot := time.Now().Truncate(time.Millisecond)
+	full := f.ran(t, passes.KindFull, passes.ResultOK, boot.Add(-2*time.Hour))
+	f.ran(t, passes.KindQuick, passes.ResultOK, boot.Add(-time.Hour))
+	ex := passes.NewExecutor(func(context.Context, passes.Request) passes.Outcome { return passes.Outcome{OK: true} }, f.st, f.runs)
+
+	if got := ex.LastCompletedFull(); !got.Equal(boot.Add(-2 * time.Hour)) {
+		t.Errorf("LastCompletedFull = %v, want run %d's finish", got, full)
+	}
+	t.Run("scheduled", func(t *testing.T) {
+		got := ex.Deadline(passes.NewCadenceSource(passes.Scheduled(15*time.Minute), time.Time{}))
+		if want := boot.Add(-time.Hour + 3*time.Hour); !got.Equal(want) {
+			t.Errorf("Deadline = %v, want %v (the stored last finish + the 3-hour floor)", got, want)
+		}
+	})
+	t.Run("trigger-only", func(t *testing.T) {
+		got := ex.Deadline(passes.NewCadenceSource(passes.TriggerOnly(), time.Time{}))
+		if want := boot.Add(-2*time.Hour + 27*time.Hour); !got.Equal(want) {
+			t.Errorf("Deadline = %v, want %v (the stored last full check + 27h)", got, want)
+		}
+	})
+}
+
+func TestFirstPass(t *testing.T) {
+	now := time.Date(2026, 11, 7, 12, 0, 0, 0, time.UTC)
+	for name, tc := range map[string]struct {
+		facts passes.StartFacts
+		want  passes.Kind
+	}{
+		"a new file":                                {passes.StartFacts{Now: now, Rebuilt: true}, passes.KindFull},
+		"no completed full check yet":               {passes.StartFacts{Now: now}, passes.KindFull},
+		"a rebuilt namespace with a recent full":    {passes.StartFacts{Now: now, CompletedFull: now.Add(-time.Hour), Rebuilt: true}, passes.KindFull},
+		"a completed full check just over 24 h old": {passes.StartFacts{Now: now, CompletedFull: now.Add(-24*time.Hour - time.Millisecond)}, passes.KindFull},
+		"a completed full check exactly 24 h old":   {passes.StartFacts{Now: now, CompletedFull: now.Add(-24 * time.Hour)}, passes.KindQuick},
+		"a stale full check and a new build":        {passes.StartFacts{Now: now, CompletedFull: now.Add(-25 * time.Hour), BuildChanged: true}, passes.KindFull},
+		"a new build":                               {passes.StartFacts{Now: now, CompletedFull: now.Add(-time.Hour), BuildChanged: true}, passes.KindReevaluate},
+		"nothing changed":                           {passes.StartFacts{Now: now, CompletedFull: now.Add(-time.Hour)}, passes.KindQuick},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := passes.FirstPass(tc.facts); got != tc.want {
+				t.Errorf("FirstPass(%+v) = %s, want %s", tc.facts, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRunTimer_FirstPass(t *testing.T) {
+	for name, tc := range map[string]struct {
+		cadence passes.Cadence
+		first   passes.Kind
+		want    []passes.Kind
+	}{
+		"a re-evaluate under TriggerOnly runs":       {passes.TriggerOnly(), passes.KindReevaluate, []passes.Kind{passes.KindReevaluate}},
+		"a quick check under TriggerOnly runs none":  {passes.TriggerOnly(), passes.KindQuick, nil},
+		"a quick check on a schedule runs":           {passes.Scheduled(time.Hour), passes.KindQuick, []passes.Kind{passes.KindQuick}},
+		"a full check runs whatever fullDue answers": {passes.Scheduled(time.Hour), passes.KindFull, []passes.Kind{passes.KindFull}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				capture.Default(t)
+				var log runLog
+				ex := newExecutor(t, func(_ context.Context, req passes.Request) passes.Outcome {
+					log.add(req)
+					return passes.Outcome{OK: true}
+				})
+				startExecutor(t, ex)
+				ctx, cancel := context.WithCancel(t.Context())
+				done := make(chan struct{})
+				go func() {
+					defer close(done)
+					passes.RunTimer(ctx, passes.NewCadenceSource(tc.cadence, time.Time{}), ex, func(time.Time) bool { return false }, tc.first)
+				}()
+				time.Sleep(time.Minute)
+				cancel()
+				<-done
+				if got := log.kinds(); !slices.Equal(got, tc.want) {
+					t.Errorf("the start submitted %v, want %v", got, tc.want)
+				}
+			})
+		})
+	}
+}

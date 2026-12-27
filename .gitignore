@@ -22,5 +22,13 @@ gitleaks-history.sarif
 # pgregory.net/rapid failure-repro artifacts (regenerated on demand, never committed)
 **/testdata/rapid/
 
+# The web client's dependencies and test output. Its build output,
+# internal/webui/dist/, is ignored by the .gitignore inside it, which go:embed
+# needs committed.
+node_modules/
+web/.vitest/
+web/reports/
+web/test-results/
+
 # Agent workflow scratch
 .agents/

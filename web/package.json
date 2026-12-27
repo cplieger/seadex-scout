@@ -1,0 +1,57 @@
+{
+  "name": "seadex-scout-web",
+  "private": true,
+  "type": "module",
+  "sseFixture": "..",
+  "sseFixtureTags": "seadex_scout_e2e",
+  "e2eBrowsers": [
+    "chromium",
+    "firefox",
+    "webkit"
+  ],
+  "scripts": {
+    "pretest": "rm -rf node_modules/.vite",
+    "test": "vitest --run",
+    "e2e": "playwright test",
+    "typecheck": "tsc -project tsconfig.json && tsc -project tsconfig.test.json && tsc -project tsconfig.node.json && tsc -project e2e/tsconfig.json",
+    "lint:eslint": "eslint .",
+    "lint:prettier": "prettier --check .",
+    "system:sync": "cp-shell-colours src/css/01-app.css theme-color.gen.json",
+    "lint:web": "cp-shell-colours --check src/css/01-app.css theme-color.gen.json && stylelint \"src/css/**/*.css\" --config .stylelintrc.json && git ls-files -z --cached --others --exclude-standard \"*.html\" | xargs -0 sh -c '[ \"$#\" -eq 0 ] || exec html-validate \"$@\"' sh",
+    "lint:fix": "eslint . --fix && prettier --write .",
+    "lint:knip": "knip",
+    "mutation": "stryker run"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.64.1",
+    "@stryker-mutator/core": "10.1.1",
+    "@stryker-mutator/typescript-checker": "10.1.1",
+    "@stryker-mutator/vitest-runner": "10.1.1",
+    "@types/node": "26.6.6",
+    "@typescript/native": "npm:typescript@7.0.2",
+    "@vitest/browser": "5.1.0",
+    "@vitest/browser-playwright": "5.1.0",
+    "eslint": "10.14.0",
+    "fast-check": "4.10.2",
+    "html-validate": "11.21.1",
+    "knip": "6.44.1",
+    "playwright": "1.64.1",
+    "prettier": "3.9.10",
+    "stylelint": "17.16.0",
+    "stylelint-config-standard": "40.0.0",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "typescript-eslint": "8.72.1",
+    "vitest": "5.1.0"
+  },
+  "dependencies": {
+    "@cplieger/httpwire": "1.0.0-dev.47",
+    "@cplieger/reactive": "3.0.0-dev.4",
+    "@cplieger/ui": "1.3.0-dev.97"
+  },
+  "overrides": {
+    "playwright-core": "$playwright",
+    "qs": "^6.15.2",
+    "minimatch": "^11.0.1"
+  }
+}

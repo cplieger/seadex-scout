@@ -18,9 +18,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/httpx/v5"
+	"github.com/cplieger/go/httpclient"
+	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/seadex"
-	"github.com/cplieger/slogx/capture"
 )
 
 // harvestMock is an httptest Prowlarr Torznab endpoint for harvest tests: it
@@ -108,11 +108,11 @@ func TestHarvestMatchesABByTorrentID(t *testing.T) {
 	info := func(int) EntryInfo {
 		return EntryInfo{Title: "Frieren: Beyond Journey's End", Season: 1, SeasonKnown: true}
 	}
-	path := filepath.Join(t.TempDir(), "feed.json")
+	path := filepath.Join(t.TempDir(), "feed")
 	seedEmptyFeed(t, path)
-	w := NewFeedWriter(&FeedWriterConfig{Path: path, ABPasskey: "PK", ABTorznabURL: srv.URL, ProwlarrAPIKey: "k"},
+	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{ABPasskey: "PK", ABTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 		nil, srv.Client())
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	if mock.calls() != 1 {
@@ -158,11 +158,11 @@ func TestHarvestMatchesNyaaByViewID(t *testing.T) {
 		}},
 	}}
 	info := func(int) EntryInfo { return EntryInfo{Title: "Frieren", Season: 1, SeasonKnown: true} }
-	path := filepath.Join(t.TempDir(), "feed.json")
+	path := filepath.Join(t.TempDir(), "feed")
 	seedEmptyFeed(t, path)
-	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"},
+	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 		nil, srv.Client())
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	if mock.calls() != 1 {
@@ -205,17 +205,17 @@ func TestHarvestCachePersistsAcrossRebuilds(t *testing.T) {
 		}},
 	}}
 	info := func(int) EntryInfo { return EntryInfo{Title: "Frieren", Season: 1, SeasonKnown: true} }
-	path := filepath.Join(t.TempDir(), "feed.json")
+	path := filepath.Join(t.TempDir(), "feed")
 	seedEmptyFeed(t, path)
-	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"},
+	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 		nil, srv.Client())
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
 		t.Fatalf("first Rebuild: %v", err)
 	}
 	if mock.calls() != 1 {
 		t.Errorf("harvest queries after first rebuild = %d, want 1", mock.calls())
 	}
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
 		t.Fatalf("second Rebuild: %v", err)
 	}
 	if mock.calls() != 1 {
@@ -227,17 +227,12 @@ func TestHarvestCachePersistsAcrossRebuilds(t *testing.T) {
 	}
 }
 
-// TestMain replaces the two wall-clock waits the whole package would otherwise
-// spend in real time: the harvest's pacing gap is politeness toward the trackers
-// rather than logic under test, and the Prowlarr retry backoff is the same kind of
-// value - the retry-exhaustion tests pay it two attempts deep per failed query,
-// about 50s of this package's wall clock. Tests asserting on the retry BUDGET
-// (attempt counts, Retry-After hints) are unaffected: none measures elapsed time.
-// Tests exercising the pacer's deadline install their own clock-advancing
-// harvestWait, serially - nothing here runs t.Parallel.
+// TestMain drops the harvest's pacing gap, which is politeness toward the
+// trackers rather than logic under test. Tests exercising the pacer's deadline
+// install their own clock-advancing harvestWait, serially - nothing here runs
+// t.Parallel.
 func TestMain(m *testing.M) {
 	harvestWait = func(context.Context, time.Duration) error { return nil }
-	upstreamBaseDelay = time.Millisecond
 	os.Exit(m.Run())
 }
 
@@ -258,9 +253,9 @@ func TestHarvestTimeSliceEnforced(t *testing.T) {
 		entries = append(entries, nyaaEntry(1000+i, 500+i, true, fmt.Sprintf("Show %d - S01E01 (1080p) [G].mkv", i)))
 	}
 	info := func(alID int) EntryInfo { return EntryInfo{Title: fmt.Sprintf("Show %d", alID)} }
-	path := filepath.Join(t.TempDir(), "feed.json")
+	path := filepath.Join(t.TempDir(), "feed")
 	seedEmptyFeed(t, path)
-	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"},
+	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 		nil, srv.Client())
 	clock := time.Unix(1700000000, 0)
 	w.now = func() time.Time { return clock }
@@ -271,7 +266,7 @@ func TestHarvestTimeSliceEnforced(t *testing.T) {
 	}
 	t.Cleanup(func() { harvestWait = prevWait })
 
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	if mock.calls() != 5 {
@@ -305,11 +300,11 @@ func TestHarvestRotationResumesAfterCursor(t *testing.T) {
 		}
 		return EntryInfo{Title: "Show B"}
 	}
-	path := filepath.Join(t.TempDir(), "feed.json")
+	path := filepath.Join(t.TempDir(), "feed")
 	seedLedgerWithCursor(t, path, "nyaa:1500")
-	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"},
+	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 		nil, srv.Client())
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	if mock.calls() != 2 {
@@ -337,12 +332,12 @@ func TestHarvestQueryFailureKeepsSynthetic(t *testing.T) {
 
 	entries := []seadex.Entry{nyaaEntry(7, 42, true, "Show - S01E01 (1080p) [G].mkv", "Show - S01E02 (1080p) [G].mkv")}
 	info := func(int) EntryInfo { return EntryInfo{Title: "Show", Season: 1, SeasonKnown: true} }
-	path := filepath.Join(t.TempDir(), "feed.json")
+	path := filepath.Join(t.TempDir(), "feed")
 	seedEmptyFeed(t, path)
 	log, rec := capture.New()
-	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"},
+	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 		log, srv.Client())
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	if !rec.Contains("indexer title harvest query failed; skipping this upstream's remaining shows this rebuild") {
@@ -385,12 +380,12 @@ func TestHarvestMalformedResponseSkipsOnlyThatShow(t *testing.T) {
 		}
 		return EntryInfo{Title: "Show B", Season: 1, SeasonKnown: true}
 	}
-	path := filepath.Join(t.TempDir(), "feed.json")
+	path := filepath.Join(t.TempDir(), "feed")
 	seedEmptyFeed(t, path)
 	log, rec := capture.New()
-	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"},
+	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 		log, srv.Client())
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	if !rec.Contains("indexer title harvest response malformed; show keeps its synthesized title this rebuild") {
@@ -442,12 +437,12 @@ func TestHarvestRequestErrorSkipsOnlyThatShow(t *testing.T) {
 		}
 		return EntryInfo{Title: "Show B", Season: 1, SeasonKnown: true}
 	}
-	path := filepath.Join(t.TempDir(), "feed.json")
+	path := filepath.Join(t.TempDir(), "feed")
 	seedEmptyFeed(t, path)
 	log, rec := capture.New()
-	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"},
+	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 		log, srv.Client())
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	if !rec.Contains("indexer title harvest request rejected; show keeps its synthesized title this rebuild") {
@@ -481,11 +476,11 @@ func TestHarvestUnconfiguredTrackerNeverQueried(t *testing.T) {
 	// the mock): the nyaa scope must journal nothing and trigger no HTTP call.
 	entries := []seadex.Entry{nyaaEntry(7, 42, true, "Show - S01E01 (1080p) [G].mkv")}
 	info := func(int) EntryInfo { return EntryInfo{Title: "Show", Season: 1, SeasonKnown: true} }
-	path := filepath.Join(t.TempDir(), "feed.json")
+	path := filepath.Join(t.TempDir(), "feed")
 	seedEmptyFeed(t, path)
-	w := NewFeedWriter(&FeedWriterConfig{Path: path, ABPasskey: "PK", ABTorznabURL: srv.URL, ProwlarrAPIKey: "k"},
+	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{ABPasskey: "PK", ABTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 		nil, srv.Client())
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	if mock.calls() != 0 {
@@ -634,11 +629,11 @@ func TestHarvestMatchesNyaaByInfoHash(t *testing.T) {
 		}},
 	}}
 	info := func(int) EntryInfo { return EntryInfo{Title: "Show", Season: 1, SeasonKnown: true} }
-	path := filepath.Join(t.TempDir(), "feed.json")
+	path := filepath.Join(t.TempDir(), "feed")
 	seedEmptyFeed(t, path)
-	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"},
+	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"}),
 		nil, srv.Client())
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -776,10 +771,9 @@ func TestHarvestReportsADegradedCheckpoint(t *testing.T) {
 			_, srv := newHarvestMock(func(int) string { return emptyTorznab() })
 			defer srv.Close()
 			log, rec := capture.New()
-			w := NewFeedWriter(&FeedWriterConfig{
-				Path:           filepath.Join(t.TempDir(), "feed.json"),
+			w := NewFeedWriter(onStore(t, filepath.Join(t.TempDir(), "feed"), &FeedWriterConfig{
 				NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k",
-			}, log, srv.Client())
+			}), log, srv.Client())
 			w.harvest.harvestTitles(t.Context(), map[string][]journalItem{}, map[string]string{},
 				func(int) EntryInfo { return EntryInfo{} }, tc.cursor)
 			if got := rec.Contains(warnMsg); got != tc.want {
@@ -808,10 +802,9 @@ func TestHarvestReportsStrandedReleases(t *testing.T) {
 	})
 	defer srv.Close()
 	log, rec := capture.New()
-	w := NewFeedWriter(&FeedWriterConfig{
-		Path:           filepath.Join(t.TempDir(), "feed.json"),
+	w := NewFeedWriter(onStore(t, filepath.Join(t.TempDir(), "feed"), &FeedWriterConfig{
 		NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k",
-	}, log, srv.Client())
+	}), log, srv.Client())
 	feeds := map[string][]journalItem{
 		upstreamNyaa: {{Title: "Show S01", Key: "nyaa:42", AniListID: 7}},
 	}
@@ -930,12 +923,12 @@ func TestHarvestScopeWideFailureSkipsRemainingShows(t *testing.T) {
 			return EntryInfo{Title: "Show C", Season: 1, SeasonKnown: true}
 		}
 	}
-	path := filepath.Join(t.TempDir(), "feed.json")
+	path := filepath.Join(t.TempDir(), "feed")
 	seedEmptyFeed(t, path)
 	log, rec := capture.New()
-	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: countSrv.URL, ProwlarrAPIKey: "k"},
+	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{NyaaTorznabURL: countSrv.URL, ProwlarrAPIKey: "k"}),
 		log, countSrv.Client())
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := w.rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	mu.Lock()
@@ -972,10 +965,9 @@ func TestHarvestCancellationMidQueryIsNotWarnedAsUpstreamFault(t *testing.T) {
 	defer srv.Close()
 
 	log, rec := capture.New()
-	cfg := &FeedWriterConfig{
-		Path:           filepath.Join(t.TempDir(), "feed.json"),
+	cfg := onStore(t, filepath.Join(t.TempDir(), "feed"), &FeedWriterConfig{
 		NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k",
-	}
+	})
 	w := NewFeedWriter(cfg, log, srv.Client())
 	feeds := map[string][]journalItem{
 		upstreamNyaa: {{Title: "Show S01", Key: "nyaa:42", AniListID: 7}},
@@ -1496,17 +1488,17 @@ func TestRequestScopedHarvestError(t *testing.T) {
 		{"empty code stays scope-wide", newUpstreamDocError("", ""), false},
 		{"non-document error stays scope-wide", fmt.Errorf("connection refused"), false},
 		{"wrapped document error still classifies", fmt.Errorf("search %q: %w", "Show", newUpstreamDocError("201", "")), true},
-		{"HTTP 400 bad request is request-scoped", &httpx.StatusError{Code: http.StatusBadRequest}, true},
-		{"HTTP 414 URI too long is request-scoped", &httpx.StatusError{Code: http.StatusRequestURITooLong}, true},
-		{"HTTP 422 unprocessable entity is request-scoped", &httpx.StatusError{Code: http.StatusUnprocessableEntity}, true},
-		{"HTTP 401 unauthorized stays scope-wide", &httpx.StatusError{Code: http.StatusUnauthorized}, false},
-		{"HTTP 403 forbidden stays scope-wide", &httpx.StatusError{Code: http.StatusForbidden}, false},
-		{"HTTP 404 not found stays scope-wide", &httpx.StatusError{Code: http.StatusNotFound}, false},
-		{"HTTP 408 request timeout stays scope-wide", &httpx.StatusError{Code: http.StatusRequestTimeout}, false},
-		{"HTTP 429 rate limit stays scope-wide", &httpx.StatusError{Code: http.StatusTooManyRequests}, false},
-		{"HTTP 500 server error stays scope-wide", &httpx.StatusError{Code: http.StatusInternalServerError}, false},
-		{"HTTP 503 unavailable stays scope-wide", &httpx.StatusError{Code: http.StatusServiceUnavailable}, false},
-		{"wrapped status error still classifies", fmt.Errorf("search %q: %w", "Show", &httpx.StatusError{Code: http.StatusBadRequest}), true},
+		{"HTTP 400 bad request is request-scoped", &httpclient.StatusError{Code: http.StatusBadRequest}, true},
+		{"HTTP 414 URI too long is request-scoped", &httpclient.StatusError{Code: http.StatusRequestURITooLong}, true},
+		{"HTTP 422 unprocessable entity is request-scoped", &httpclient.StatusError{Code: http.StatusUnprocessableEntity}, true},
+		{"HTTP 401 unauthorized stays scope-wide", &httpclient.StatusError{Code: http.StatusUnauthorized}, false},
+		{"HTTP 403 forbidden stays scope-wide", &httpclient.StatusError{Code: http.StatusForbidden}, false},
+		{"HTTP 404 not found stays scope-wide", &httpclient.StatusError{Code: http.StatusNotFound}, false},
+		{"HTTP 408 request timeout stays scope-wide", &httpclient.StatusError{Code: http.StatusRequestTimeout}, false},
+		{"HTTP 429 rate limit stays scope-wide", &httpclient.StatusError{Code: http.StatusTooManyRequests}, false},
+		{"HTTP 500 server error stays scope-wide", &httpclient.StatusError{Code: http.StatusInternalServerError}, false},
+		{"HTTP 503 unavailable stays scope-wide", &httpclient.StatusError{Code: http.StatusServiceUnavailable}, false},
+		{"wrapped status error still classifies", fmt.Errorf("search %q: %w", "Show", &httpclient.StatusError{Code: http.StatusBadRequest}), true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1526,7 +1518,7 @@ func TestRequestScopedHarvestError(t *testing.T) {
 // (the c2 audit regression: a one-show rejection wrongly condemned the whole
 // scope).
 func TestRequestScopedClassificationSurvivesKeyRedaction(t *testing.T) {
-	u := &upstream{name: upstreamNyaa, apiKey: "2"}
+	u := &upstream{now: time.Now, name: upstreamNyaa, apiKey: "2"}
 	err := u.classifyParseError(newUpstreamDocError("201", "missing parameter (apikey=2)"))
 	docErr, ok := errors.AsType[*upstreamDocError](err)
 	if !ok {
@@ -1549,15 +1541,11 @@ func TestRequestScopedClassificationSurvivesKeyRedaction(t *testing.T) {
 // is still queried - while an auth/config status (401/403/404) latches the whole
 // scope. Without requestScopedHarvestError's status arm, one title whose query the
 // upstream rejects with 400 condemns every later healthy show to a synthesized
-// title. The latching rows also pin the LEVEL split at equal scope: 401/403 log at
-// ERROR naming the remedy; a 404 may be a removed Prowlarr indexer, so it WARNs.
+// title.
 func TestHarvestHTTPStatusFailureScoping(t *testing.T) {
 	const (
-		showLocalMsg   = "indexer title harvest request rejected; show keeps its synthesized title this rebuild"
-		scopeWarnMsg   = "indexer title harvest query failed; skipping this upstream's remaining shows this rebuild"
-		credentialsMsg = "indexer title harvest rejected the credentials; this upstream is unusable until an operator fixes it, " +
-			"and the same rejection on the search path makes every query answer an error the arr counts toward disabling this indexer - " +
-			"check indexer.prowlarr_api_key and the per-tracker Torznab URL"
+		showLocalMsg = "indexer title harvest request rejected; show keeps its synthesized title this rebuild"
+		scopeWarnMsg = "indexer title harvest query failed; skipping this upstream's remaining shows this rebuild"
 	)
 	tests := []struct {
 		name      string
@@ -1568,9 +1556,9 @@ func TestHarvestHTTPStatusFailureScoping(t *testing.T) {
 		{name: "400 bad request stays show-local", status: http.StatusBadRequest, showLocal: true, wantMsg: showLocalMsg},
 		{name: "414 URI too long stays show-local", status: http.StatusRequestURITooLong, showLocal: true, wantMsg: showLocalMsg},
 		{name: "422 unprocessable entity stays show-local", status: http.StatusUnprocessableEntity, showLocal: true, wantMsg: showLocalMsg},
-		{name: "401 unauthorized latches the scope at ERROR", status: http.StatusUnauthorized, wantMsg: credentialsMsg},
-		{name: "403 forbidden latches the scope at ERROR", status: http.StatusForbidden, wantMsg: credentialsMsg},
-		{name: "404 not found latches the scope at WARN", status: http.StatusNotFound, wantMsg: scopeWarnMsg},
+		{name: "401 unauthorized latches the scope", status: http.StatusUnauthorized, wantMsg: scopeWarnMsg},
+		{name: "403 forbidden latches the scope", status: http.StatusForbidden, wantMsg: scopeWarnMsg},
+		{name: "404 not found latches the scope", status: http.StatusNotFound, wantMsg: scopeWarnMsg},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1621,10 +1609,7 @@ func TestHarvestHTTPStatusFailureScoping(t *testing.T) {
 				t.Errorf("expected diagnostic not emitted for status %d; want %q; log output:\n%s",
 					tc.status, tc.wantMsg, strings.Join(rec.Messages(), "\n"))
 			}
-			// The three scope-latching statuses must not share one message: a
-			// credentials rejection needs an operator, a 404 may not, and
-			// collapsing them is what left a dead feed un-alerted.
-			for _, other := range []string{showLocalMsg, scopeWarnMsg, credentialsMsg} {
+			for _, other := range []string{showLocalMsg, scopeWarnMsg} {
 				if other != tc.wantMsg && rec.Contains(other) {
 					t.Errorf("status %d also logged %q; the classes must stay distinct", tc.status, other)
 				}
@@ -1718,8 +1703,8 @@ func TestHarvestPacerNextDeniedBranches(t *testing.T) {
 // groups): the group AFTER the cursor is picked, a vanished cursor group
 // lands on its order-successor, a cursor on or past the LAST group wraps to
 // the head - the steady-state case every rebuild whose final query hit the
-// tail-ordered show produces - and an unparseable cursor (hand-edited or
-// legacy snapshot: non-numeric id, no colon) starts at the head.
+// tail-ordered show produces - and an unparseable cursor (a corrupted row:
+// non-numeric id, no colon) starts at the head.
 func TestRotationStart(t *testing.T) {
 	groups := []harvestGroup{
 		{scope: "ab", alID: 10},
@@ -2166,12 +2151,12 @@ func TestUpdateHarvestScopeStateLatchesContradictedSuccesses(t *testing.T) {
 }
 
 // TestUpstreamFailureWarnsOnce pins the once-per-failure cadence on both callers
-// of upstream.search. httpx's retry loop publishes its own terminal "retries
+// of upstream.search. httpclient's retry loop publishes its own terminal "retries
 // exhausted" line, and this app publishes a WARN for the same failed query with
 // strictly more context (the show, the query shape and the page on the harvest
 // path; the scope on the request path). Leaving both at Warn doubles the log volume
 // of exactly the incident the once-per-onset latch exists to keep readable, so
-// httpx's verdict is demoted to Debug. The per-attempt retry diagnostics are
+// httpclient's verdict is demoted to Debug. The per-attempt retry diagnostics are
 // deliberately kept, which is why the logger is demoted rather than dropped.
 func TestUpstreamFailureWarnsOnce(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -2195,11 +2180,11 @@ func TestUpstreamFailureWarnsOnce(t *testing.T) {
 	// The library's terminal verdict must not be a WARN: exactly one layer
 	// warns, and it is the one with the app context.
 	if n := rec.CountLevel(slog.LevelWarn, "retries exhausted"); n != 0 {
-		t.Errorf("httpx terminal line logged at WARN %d times, want 0 (demoted to Debug): %v", n, rec.Messages())
+		t.Errorf("httpclient terminal line logged at WARN %d times, want 0 (demoted to Debug): %v", n, rec.Messages())
 	}
 	// It is demoted, not suppressed: the diagnosis is still available.
 	if !rec.Contains("retries exhausted") {
-		t.Errorf("httpx terminal line missing entirely, want it kept at Debug: %v", rec.Messages())
+		t.Errorf("httpclient terminal line missing entirely, want it kept at Debug: %v", rec.Messages())
 	}
 }
 
@@ -2652,40 +2637,15 @@ func TestHarvestCleanZeroMatchesNeverLatchTheScope(t *testing.T) {
 	}
 }
 
-// TestPermanentUpstreamCredentialErrorBandEdges pins both edges of the
-// credential band on a Torznab <error> document's code. The band is 100-199
-// (wrong or revoked API key, suspended account) and it latches the whole scope
-// at ERROR, while 200-299 is the request-scoped band that fails one show only.
-// Code 200 sits directly on the seam: classifying it as a credential failure
-// would condemn every remaining show on the tracker for what is really one
-// malformed query, and the end-to-end credential test only exercises 100.
-func TestPermanentUpstreamCredentialErrorBandEdges(t *testing.T) {
-	tests := map[int]bool{
-		-1: false, 0: false, 99: false,
-		100: true, 101: true, 199: true,
-		200: false, 201: false, 300: false, 900: false,
-	}
-	for code, want := range tests {
-		err := newUpstreamDocError(strconv.Itoa(code), "upstream said so")
-		if got := permanentUpstreamCredentialError(err); got != want {
-			t.Errorf("permanentUpstreamCredentialError(code=%d) = %v, want %v", code, got, want)
-		}
-	}
-}
-
-// TestHarvestCredentialErrorDocumentLatchesTheScopeAtError pins the harvest's
-// credential classification for the shape it arrives in over a healthy HTTP hop:
-// Prowlarr answers 200 with a Torznab <error> document, and codes 100-199 are its
-// auth/credential band (a wrong indexer.prowlarr_api_key, a suspended account).
-// That band is permanentUpstreamCredentialError's DOCUMENT arm, whose status twin
-// TestHarvestHTTPStatusFailureScoping pins, so the document arm could be deleted and
-// the suite stay green. Only this shape reaches the LEVEL (the alert contract keys
-// SeadexScoutCycleError on level=ERROR) and the LATCH keeping show two unqueried.
-func TestHarvestCredentialErrorDocumentLatchesTheScopeAtError(t *testing.T) {
+// TestHarvestCredentialErrorDocumentLatchesTheScope pins the harvest's answer
+// to the shape a refused key arrives in over a healthy HTTP hop: Prowlarr
+// answers 200 with a Torznab <error> document in the credential band (codes
+// 100 to 199). It latches the scope, so show two is never queried, at WARN:
+// the key's verdict is the scope gate's, which raises Credentials.
+func TestHarvestCredentialErrorDocumentLatchesTheScope(t *testing.T) {
 	const (
-		credentialsMsg = "indexer title harvest rejected the credentials"
-		scopeWarnMsg   = "indexer title harvest query failed; skipping this upstream's remaining shows this rebuild"
-		showLocalMsg   = "indexer title harvest request rejected; show keeps its synthesized title this rebuild"
+		scopeWarnMsg = "indexer title harvest query failed; skipping this upstream's remaining shows this rebuild"
+		showLocalMsg = "indexer title harvest request rejected; show keeps its synthesized title this rebuild"
 	)
 	mock, srv := newHarvestMock(func(int) string {
 		return `<?xml version="1.0" encoding="UTF-8"?><error code="100" description="Incorrect user credentials"/>`
@@ -2706,14 +2666,16 @@ func TestHarvestCredentialErrorDocumentLatchesTheScopeAtError(t *testing.T) {
 	titles := map[string]string{}
 	stats, _ := w.harvest.harvestTitles(t.Context(), feeds, titles, func(alID int) EntryInfo { return info[alID] }, "")
 
-	if got := rec.CountLevel(slog.LevelError, credentialsMsg); got != 1 {
-		t.Errorf("credential rejection logged at ERROR %d times, want 1 (alerts/logql.yaml keys on the level, not the message); log output:\n%s",
+	if got := rec.CountLevel(slog.LevelWarn, scopeWarnMsg); got != 1 {
+		t.Errorf("the scope's latch logged at WARN %d times, want 1; log output:\n%s",
 			got, strings.Join(rec.Messages(), "\n"))
 	}
-	for _, other := range []string{scopeWarnMsg, showLocalMsg} {
-		if rec.Contains(other) {
-			t.Errorf("a credential error document also logged %q; the classes must stay distinct", other)
-		}
+	if rec.Contains(showLocalMsg) {
+		t.Errorf("a credential error document also logged %q, want the scope latched", showLocalMsg)
+	}
+	if got := rec.CountLevel(slog.LevelError, ""); got != 0 {
+		t.Errorf("a credential error document logged %d ERROR records, want none; log output:\n%s",
+			got, strings.Join(rec.Messages(), "\n"))
 	}
 	if stats.queries != 1 || mock.calls() != 1 {
 		t.Errorf("harvest queries = %d, upstream calls = %d, want 1 each (a credential rejection fails every show, so the scope must latch)",

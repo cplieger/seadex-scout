@@ -1,11 +1,6 @@
 // Package credname is the one home for the rule "which URL query-parameter NAME
-// denotes a credential". Two of this app's packages judge that question with
-// deliberately DIFFERENT policies, and both read them from here:
-//
-//   - internal/config's boot warning (urlEmbedsCredential) matches the canonical
-//     names EXACTLY, via IsName. Over-matching a name there costs only a
-//     spurious operator warning, and the message is field-name-only, so the
-//     exact list is the honest scope for a diagnostic.
+// denotes a credential", at two strengths: IsName matches the canonical names
+// exactly, and ContainsWord matches any name containing a credential word.
 package credname
 
 import "strings"

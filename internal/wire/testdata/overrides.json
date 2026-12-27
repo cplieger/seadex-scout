@@ -1,0 +1,37 @@
+{
+  "overrides": [
+    {
+      "tag": "9f86d081884c7d65.1",
+      "override": {
+        "saved_at": "2026-11-09T12:00:00Z",
+        "mapping": {
+          "season_kind": "present",
+          "tvdb_id": 81797,
+          "season_tvdb": 1
+        },
+        "version": 1
+      },
+      "al_id": 21
+    },
+    {
+      "tag": "9f86d081884c7d65.3",
+      "override": {
+        "saved_at": "2026-11-09T14:30:00Z",
+        "mapping": {
+          "tmdb_movies": [
+            30,
+            149
+          ],
+          "anidb_id": 9
+        },
+        "version": 3
+      },
+      "al_id": 47
+    }
+  ],
+  "store_epoch": "0123456789abcdeffedcba9876543210",
+  "build": "v3.0.0-dev.3",
+  "rev": 4812,
+  "seq": 90311,
+  "wire": 1
+}

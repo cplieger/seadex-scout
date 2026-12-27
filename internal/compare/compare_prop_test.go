@@ -13,7 +13,7 @@ import (
 // TestRepresentativePermutationInvariantProperty pins the headline selection's order
 // independence over pools of any size: representative must pick a content-identical
 // candidate whatever order PocketBase returned the torrents relation in, because the
-// headline's identity enters the dedupe key notify derives (an order-dependent pick emits a
+// headline's identity enters the finding identity (an order-dependent pick emits a
 // different key for an unchanged finding - a duplicate alert plus a false resolution). The
 // pairwise tests pin 2-candidate reversals; this covers N-candidate pools, where a
 // single-pass max is order-independent ONLY while betterCandidate stays a total order.

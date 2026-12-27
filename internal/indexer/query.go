@@ -4,13 +4,15 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/cplieger/keyenc"
+	"github.com/cplieger/go/keyenc"
+	"github.com/cplieger/seadex-scout/internal/telemetry"
 )
 
 const (
@@ -101,9 +103,13 @@ func (m *curationMatch) accept(sig curatedSignal, ok bool) bool {
 // identity CONTRADICTION rather than by not being curated, whether any holder is
 // not a film, and the two facts every holder of every accepted signal agrees on -
 // the TVDB id (0 when none supplied one or they disagreed) and the Sonarr
-// item title ("" likewise).
+// item title ("" likewise). A matched verdict also names the identity it
+// accepted: the scoped tracker key the result's page URLs agree on, and the
+// info hash when the set vouched for it; at least one of the two is set.
 type curationVerdict struct {
 	sonarrTitle string
+	key         string
+	hash        string
 	tvdbID      int
 	isBest      bool
 	nonFilm     bool
@@ -147,6 +153,7 @@ func (c *curation) lookup(scope, hash, infoURL, guid string) curationVerdict {
 		return curationVerdict{conflict: match.matched}
 	}
 	return curationVerdict{
+		key: key, hash: curatedHash,
 		isBest: match.isBest, matched: match.matched, nonFilm: match.nonFilm,
 		tvdbID: match.vote.resolve(), sonarrTitle: match.twin.resolve(),
 	}
@@ -201,24 +208,25 @@ func (c *curation) acceptScopedKeys(scope string, urls []string, m *curationMatc
 }
 
 // torznabFault is the one way query tells serve a request could not be answered
-// with a feed. It carries exactly the three arguments rejectTorznab needs, so an
-// outcome that forgets to build one cannot degrade into the false-empty 200 a
-// zero-valued flag would produce (an arr records that as a clean no-match).
+// with a feed, so an outcome that forgets to build one cannot degrade into the
+// false-empty 200 a zero-valued flag would produce (an arr records that as a
+// clean no-match). Its answer is a code-900 refusal at status.
 type torznabFault struct {
 	summary string
 	detail  string
-	code    int
+	// reason is the request record's reason code.
+	reason string
+	status int
 }
 
-// snapshotUnavailableFault is the one fault for "no snapshot to serve from", raised
-// both while the startup warm load is still running and after a load fault before
-// any successful install. Single-homed so the two conditions cannot drift into two
-// wire messages, which is why the detail names BOTH states.
+// snapshotUnavailableFault is the one fault for "no snapshot to serve from": the
+// start snapshot could not be read and no pass has published since.
 func snapshotUnavailableFault() *torznabFault {
 	return &torznabFault{
 		summary: "feed snapshot unavailable",
-		code:    errCodeUnknown,
-		detail:  "feed snapshot unavailable: the persisted SeaDex feed has not finished loading, or failed to load; results unavailable until a snapshot loads",
+		reason:  telemetry.ReasonSnapshotUnavailable,
+		status:  http.StatusServiceUnavailable,
+		detail:  "feed snapshot unavailable: the stored SeaDex feed could not be read; results unavailable until the next pass publishes",
 	}
 }
 
@@ -265,7 +273,7 @@ func (ix *Indexer) query(ctx context.Context, q url.Values, scope string) ([]ite
 	// Nothing here LOADS. The served snapshot is installed off the request path, so a
 	// request is one atomic read of whatever is current: no syscall, no gate, no
 	// wait. That is why a wedged /config mount can no longer strand a handler.
-	if enabled && ix.cache.unavailable() {
+	if enabled && ix.unavailable() {
 		return nil, queryStats{answered: true}, snapshotUnavailableFault()
 	}
 
@@ -320,7 +328,7 @@ func (ix *Indexer) search(ctx context.Context, q url.Values, scope string, class
 	if servesQuery(q) {
 		raw, fetched, failed = ix.fetchRaw(ctx, upstreamParams(q), scope)
 	}
-	set := ix.cache.curation()
+	set := ix.curation()
 	items, conflicts := markAndDedupe(raw, &set, scope, class)
 	curated, added := len(items), 0
 	if enabled && class != requesterMovies && firstPage(q) {
@@ -341,9 +349,57 @@ func (ix *Indexer) search(ctx context.Context, q url.Values, scope string, class
 	// answered, keeps the degraded-but-successful feed.
 	return items, stats, &torznabFault{
 		summary: "upstream query failed",
-		code:    errCodeUnknown,
+		reason:  telemetry.ReasonUpstreamFailed,
+		status:  http.StatusOK,
 		detail:  "upstream Prowlarr query failed; search results unavailable",
 	}
+}
+
+// The search functions with more than one accepted spelling, as tFunction
+// folds them.
+const (
+	fnTVSearch = "tvsearch"
+	fnMovie    = "movie"
+)
+
+// tFunction returns the function a request's t names, folding every accepted
+// spelling of a search function onto fnTVSearch or fnMovie.
+func tFunction(q url.Values) string {
+	switch t := strings.ToLower(strings.TrimSpace(q.Get("t"))); t {
+	case "tv-search":
+		return fnTVSearch
+	case "movie-search", "moviesearch":
+		return fnMovie
+	default:
+		return t
+	}
+}
+
+// servedFunctions are the functions the feed answers: caps and the searches.
+var servedFunctions = map[string]bool{"caps": true, "search": true, fnTVSearch: true, fnMovie: true}
+
+// unofferedFunctions are the functions the Newznab specification defines that the
+// caps do not offer (https://torznab.github.io/spec-1.3-draft/external/newznab/api.html).
+var unofferedFunctions = map[string]bool{
+	"register": true, "music": true, "book": true, "details": true, "getnfo": true, "get": true,
+	"cartadd": true, "cartdel": true, "comments": true, "commentadd": true, "user": true,
+}
+
+// refuseFunction answers a request whose t the feed does not serve, reporting
+// whether it did.
+func refuseFunction(w http.ResponseWriter, q url.Values) bool {
+	t := tFunction(q)
+	switch {
+	case servedFunctions[t]:
+		return false
+	case t == "":
+		WriteRefusal(w, http.StatusOK, codeMissingParameter, "Missing parameter: t")
+	case unofferedFunctions[t]:
+		WriteRefusal(w, http.StatusOK, codeNotAvailable, "Function not available")
+	default:
+		WriteRefusal(w, http.StatusOK, codeNoSuchFunction, "No such function")
+	}
+	return true
 }
 
 // isFeedRequest reports whether a request is the empty-query periodic RSS check
@@ -408,27 +464,28 @@ func applyPaging(log *slog.Logger, items []item, q url.Values) []item {
 	return items
 }
 
-// feedFor returns the synthesized RSS feed for a tracker scope, read through the
-// snapshot cache, which owns the locking. A scope whose Prowlarr Torznab URL is not
-// configured serves nothing, even when the loaded snapshot carries items for it:
-// an empty per-tracker URL is that tracker's documented off switch, and the /ab
-// feed embeds the operator's passkey, so an off tracker's response must be the same
-// shape as a tracker with no data. The returned slice is safe to use after the read
-// returns - reload installs fresh backing arrays and never mutates the old ones -
-// but callers must only read it.
+// feedFor returns the synthesized RSS feed for a tracker scope: the serving
+// Snapshot's items served now (servedAt), since an aged item stays stored
+// until the next publish prunes it. An off scope (no Prowlarr Torznab URL)
+// serves nothing, the same shape as a tracker with no data, since the /ab
+// feed embeds the operator's passkey. Callers only read the returned slice.
 func (ix *Indexer) feedFor(scope string, class requester) []item {
-	// The enablement gate is the SERVER's, not the cache's: whether a tracker's feed
-	// may be served at all is config policy, while the cache only answers what is
-	// loaded.
+	// The enablement gate is the SERVER's, not the snapshot's: whether a tracker's
+	// feed may be served at all is config policy, while the snapshot only answers
+	// what was published.
 	if !ix.enablement.enabled(scope) {
 		return nil
 	}
-	feed := ix.cache.feed(scope)
+	feed := ix.journal(scope)
+	now := ix.now()
 	// The serve boundary speaks the WIRE vocabulary only: strip the journal
 	// bookkeeping by projecting each record onto its embedded item, so the render
 	// path cannot depend on persisted-only fields.
 	items := make([]item, 0, len(feed))
 	for i := range feed {
+		if !feed[i].servedAt(now) {
+			continue
+		}
 		original, twin := class.twinsFor(feed[i].SonarrTitle != "", feed[i].NonFilm)
 		if original {
 			items = append(items, feed[i].item)
@@ -449,7 +506,7 @@ func (ix *Indexer) feedFor(scope string, class requester) []item {
 // standing misconfiguration) or when the caller cancelled the request.
 func (ix *Indexer) fetchRaw(ctx context.Context, params url.Values, scope string) (items []item, fetched int, failed bool) {
 	// upstreams is wired once in New, before any request can arrive, and never
-	// mutated, so it needs no synchronization; the snapshot lives behind its cache.
+	// mutated, so it needs no synchronization.
 	u := upstreamForScope(ix.upstreams, scope)
 	if u == nil {
 		// A search reached a scope whose Prowlarr upstream is not configured: the
@@ -474,17 +531,6 @@ func (ix *Indexer) fetchRaw(ctx context.Context, params url.Values, scope string
 				"upstream", u.name, "scope", scope)
 			return nil, 0, false
 		}
-		// The credentials class is ERROR here for the same reason as on the harvest
-		// path: it cannot clear without the operator, and this is the site whose
-		// consequence escalates - every rejected search answers a Torznab <error>,
-		// which counts toward the arr disabling this indexer, RSS included.
-		if permanentUpstreamCredentialError(err) {
-			ix.log.Error("upstream rejected the credentials; searches will keep failing until an operator fixes it, "+
-				"and an arr counts these failures toward disabling this indexer (RSS included) - "+
-				"check indexer.prowlarr_api_key and the per-tracker Torznab URL",
-				"upstream", u.name, "error", err)
-			return nil, 0, true
-		}
 		ix.log.Warn("upstream query failed", "upstream", u.name, "error", err)
 		return nil, 0, true
 	}
@@ -492,7 +538,8 @@ func (ix *Indexer) fetchRaw(ctx context.Context, params url.Values, scope string
 }
 
 // markAndDedupe keeps the curated releases, stamps each with the best/alt marker
-// and the TVDB id its owners agree on, drops intra-upstream duplicates by guid (a
+// and the TVDB id its owners agree on, serves each under the identity curation
+// accepted (searchIdentity), drops intra-upstream duplicates by that guid (a
 // torrent listed under several title aliases carries distinct guids and is
 // deliberately kept), and pairs a release whose owners agree on a twin title with
 // its search twin, per requester (twinsFor). It also reports how many items were
@@ -518,11 +565,11 @@ func markAndDedupe(raw []item, set *curation, scope string, class requester) (ou
 		// reaches a curation older than the 14-day journal, which is exactly what a
 		// Wanted -> Cutoff Unmet search walks.
 		it.TvdbID = verdict.tvdbID
-		id := it.guid()
-		if _, dup := seen[id]; dup {
+		it.GUID, it.InfoURL = searchIdentity(verdict.key, verdict.hash, it.GUID)
+		if _, dup := seen[it.GUID]; dup {
 			continue
 		}
-		seen[id] = struct{}{}
+		seen[it.GUID] = struct{}{}
 		original, twin := class.twinsFor(verdict.sonarrTitle != "", verdict.nonFilm)
 		if original {
 			out = append(out, it)
@@ -573,10 +620,10 @@ func upstreamForScope(all []*upstream, scope string) *upstream {
 // servesQuery reports whether the feed answers a request by querying the trackers, or
 // returns empty without contacting them.
 func servesQuery(q url.Values) bool {
-	switch strings.ToLower(strings.TrimSpace(q.Get("t"))) {
-	case "movie", "movie-search", "moviesearch":
+	switch tFunction(q) {
+	case fnMovie:
 		return true
-	case "tvsearch", "tv-search":
+	case fnTVSearch:
 		// Season 0 is Sonarr's specials bucket: specials are single releases, so a
 		// season-0 per-episode search is always answered rather than skipped.
 		return strings.TrimSpace(q.Get("ep")) == "" || isSpecialsSeason(q.Get("season"))
@@ -690,10 +737,10 @@ func requesterOf(q url.Values) requester {
 	case named:
 		return requesterAny
 	}
-	switch strings.ToLower(strings.TrimSpace(q.Get("t"))) {
-	case "tvsearch", "tv-search":
+	switch tFunction(q) {
+	case fnTVSearch:
 		return requesterTV
-	case "movie", "movie-search", "moviesearch":
+	case fnMovie:
 		return requesterMovies
 	}
 	return requesterAny
@@ -711,6 +758,7 @@ func (r requester) twinsFor(hasTwin, sonarrOriginal bool) (original, twin bool) 
 		return !hasTwin && sonarrOriginal, hasTwin
 	case requesterMovies:
 		return true, false
+	case requesterAny:
 	}
 	return true, hasTwin
 }

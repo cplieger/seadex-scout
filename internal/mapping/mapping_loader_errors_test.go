@@ -1,10 +1,7 @@
 package mapping
 
 import (
-	"context"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -60,62 +57,43 @@ func TestLoader_refreshCache_boundsUpstreamErrorText(t *testing.T) {
 	}
 }
 
-// TestLoader_Load_canceledContextSkipsOverrides pins effectiveOverrides'
-// context-cancellation branch: a canceled context skips the overrides read
-// silently (no overlay, no warn) while the fresh cache still serves.
-func TestLoader_Load_canceledContextSkipsOverrides(t *testing.T) {
-	dir := t.TempDir()
-	overrides := filepath.Join(dir, "overrides.json")
-	if err := os.WriteFile(overrides, []byte(`[{"anilist_id":1,"tvdb_id":555}]`), 0o644); err != nil {
-		t.Fatalf("write overrides: %v", err)
+// TestLoader_refreshCache_triesTransientStatusesThrice pins which of
+// mapread's come-back-later answers the refresh asks again: a transient
+// status up to three tries, and a rate limit never, its wait being the
+// gate's to hold.
+func TestLoader_refreshCache_triesTransientStatusesThrice(t *testing.T) {
+	tests := []struct {
+		name   string
+		status int
+		want   int
+	}{
+		{name: "429 rate limited", status: http.StatusTooManyRequests, want: 1},
+		{name: "408 request timeout", status: http.StatusRequestTimeout, want: 3},
+		{name: "503 unavailable", status: http.StatusServiceUnavailable, want: 3},
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	l := unused(WithOverridesPath(overrides), WithRefresh(time.Hour))
-	_, idx, err := l.Load(ctx, freshCache())
-	if err != nil {
-		t.Fatalf("Load error: %v", err)
-	}
-	rec, ok := idx.Lookup(1)
-	if !ok {
-		t.Fatal("canceled-context Load lost the cached record for id 1")
-	}
-	if rec.TvdbID != 100 {
-		t.Errorf("canceled-context Load applied the override: TvdbID = %d, want 100", rec.TvdbID)
-	}
-}
-
-// TestLoader_Load_directoryOverridesIgnored pins the unreadable-overrides warn
-// branch through a root-safe injection (a directory at the overrides path, not
-// a permission bit): the read error is logged and ignored, and the upstream
-// record survives unmodified.
-func TestLoader_Load_directoryOverridesIgnored(t *testing.T) {
-	l := unused(WithOverridesPath(t.TempDir()), WithRefresh(time.Hour))
-	_, idx, err := l.Load(t.Context(), freshCache())
-	if err != nil {
-		t.Fatalf("Load with directory overrides error: %v", err)
-	}
-	if rec, ok := idx.Lookup(1); !ok || rec.TvdbID != 100 {
-		t.Errorf("directory overrides changed the record: %+v ok=%v", rec, ok)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			rel := newRelease(t, testTag, nil)
+			rel.edit(func(r *release) {
+				r.latest = func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(tt.status) }
+			})
+			if _, err := rel.loader().refreshCache(t.Context(), &Cache{}); err == nil {
+				t.Fatalf("refreshCache on status %d = nil error, want the refused refresh", tt.status)
+			}
+			if got := len(rel.paths()); got != tt.want {
+				t.Errorf("latest-release requests on status %d = %d, want %d", tt.status, got, tt.want)
+			}
+		})
 	}
 }
 
-// TestLoader_Load_zeroIDOverrideIgnored pins effectiveOverrides' keying guard: an
-// override record with anilist_id 0 is not indexed (it cannot key a SeaDex
-// lookup), so no phantom entry appears.
+// TestLoader_Load_zeroIDOverrideIgnored pins NewIndex's keying guard for an
+// overlay record with no positive id.
 func TestLoader_Load_zeroIDOverrideIgnored(t *testing.T) {
-	dir := t.TempDir()
-	overrides := filepath.Join(dir, "overrides.json")
-	if err := os.WriteFile(overrides, []byte(`[{"anilist_id":0,"type":"movie"}]`), 0o644); err != nil {
-		t.Fatalf("write overrides: %v", err)
-	}
-	l := unused(WithOverridesPath(overrides), WithRefresh(time.Hour))
-	_, idx, err := l.Load(t.Context(), freshCache())
+	_, idx, err := unused(WithRefresh(time.Hour)).Load(t.Context(), freshCache(), []Record{{AniListID: 0, TmdbMovies: []int{3}}})
 	if err != nil {
 		t.Fatalf("Load error: %v", err)
-	}
-	if idx.Len() != 1 {
-		t.Errorf("zero-id override was indexed: Len = %d, want 1", idx.Len())
 	}
 	if _, ok := idx.Lookup(0); ok {
 		t.Error("Lookup(0) found a phantom zero-id override entry")

@@ -5,11 +5,11 @@ import (
 	"log/slog"
 	"testing"
 
+	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/anilist"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/seadex"
-	"github.com/cplieger/slogx/capture"
 )
 
 // partialOutageAniList models a PARTIAL AniList incident: FetchMany returns
@@ -32,10 +32,10 @@ func (partialOutageAniList) FetchMany(_ context.Context, ids []int) (anilist.Bat
 }
 
 // TestMatchTransientFailuresLogWarn pins the non-cancellation side of the
-// degraded-lookup log contract (the twin of
+// degraded-lookup lines (the twin of
 // TestMatchCancelledLookupsLogDebugNotWarn): a genuine transient AniList
 // failure (not context.Canceled) must surface as the two WARN lines the
-// operator's Loki view keys on - the batch-prefetch "incomplete" warn (a
+// operator reads - the batch-prefetch "incomplete" warn (a
 // PARTIAL batch failure: id 41 returned, the error hitting id 42's chunk) and
 // the per-id "anilist fallback failed" warn from 42's retry - not be
 // misclassified down to the Debug cancellation arm.
@@ -62,8 +62,8 @@ func TestMatchTransientFailuresLogWarn(t *testing.T) {
 	}
 }
 
-// TestMatchTotalOutageLogsSingleWarn pins the total-outage log contract: a
-// batch prefetch that fails entirely emits exactly ONE alert-stable WARN
+// TestMatchTotalOutageLogsSingleWarn pins the total-outage line: a
+// batch prefetch that fails entirely emits exactly ONE WARN
 // ("anilist batch prefetch failed; skipping per-id fallback for pending ids")
 // and NO per-id "anilist fallback failed" lines, since the per-id fallback is
 // skipped rather than emitting one doomed WARN per pending id.

@@ -1,28 +1,28 @@
-# Minimal valid config for the image-smoke test, bind-mounted read-only at
-# /config. poll_interval: off = resident-idle: main() sets the health marker
-# healthy on boot and idles with no cycle. The dummy Sonarr url below is
-# dialed only once, by the non-fatal startup check (arrapi Info: one
-# attempt per probe, at most 5 s; 127.0.0.1:1 refuses instantly), never by a
-# cycle - keep it an instantly-refusing address so the check cannot delay boot.
-# Validation only needs one arr enabled with a url + api_key.
+# The v2 config.yaml an upgraded install leaves in /config. v3 reads it once,
+# at the first start, to seed its settings, and never writes it. The image
+# smoke (tests/image-smoke.conf) and the functional suite's headless upgrade
+# (tests/functional/upgrade_test.go) both start on it.
+#
+# Every secret is a ${VARIABLE} reference the environment sets, as v3 keeps
+# secrets in the environment. radarr.api_key is the exception: a literal, which
+# the seed refuses and names the variable to set instead (RADARR_API_KEY).
 sonarr:
   enabled: true
-  url: "http://127.0.0.1:1"
-  api_key: "smoke-dummy-key"
+  url: "${SONARR_URL}"
+  api_key: "${SONARR_API_KEY}"
 radarr:
   enabled: false
+  api_key: "radarr-literal-key"
 mode: "daemon"
-poll_interval: "off"
-# The Torznab feed is configured so the assembled image's ONLY HTTP surface is
-# actually started and asserted: startIndexer runs it asynchronously and its
-# failure is logged WITHOUT flipping the health marker (the compare loop owns
-# that), so a bind failure in the distroless image would otherwise pass the
-# smoke silently. SMOKE_LOG_PATTERN in image-smoke.conf waits for the listening
-# line the server emits only after :9118 binds. The Prowlarr URL is an
-# instantly-refusing address with a per-indexer Torznab path shape; nothing
-# dials it here because poll_interval: off means no cycle and the smoke issues
-# no search.
+# v2 clamped 5m to its 15-minute floor; v3 refuses it, so the seed leaves the
+# Checks part at its default (15 minutes) and names the field.
+poll_interval: "5m"
+filters:
+  ignore: [154587]
+# The Torznab feed is configured, so the first start serves its feed tree on
+# :9118 beside the web UI. The Prowlarr URL is an instantly refusing address:
+# a search through it fails at once.
 indexer:
-  feed_api_key: "smoke-dummy-feed-key-0123456789"
+  feed_api_key: "${SEADEX_SCOUT_FEED_KEY}"
   nyaa_torznab_url: "http://127.0.0.1:1/1/api"
-  prowlarr_api_key: "smoke-dummy-prowlarr-key"
+  prowlarr_api_key: "${SEADEX_SCOUT_PROWLARR_KEY}"

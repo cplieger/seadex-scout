@@ -11,45 +11,24 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/xmlx"
+	"github.com/cplieger/go/xmlx"
 )
 
-// TestRenderFeed_usesStableGUIDFallback pins the documented GUID fallback
-// order (explicit GUID -> info hash -> download URL) independently of the
-// production guid() helper, which the round-trip fuzz oracle also calls.
-func TestRenderFeed_usesStableGUIDFallback(t *testing.T) {
+// TestRenderFeedWritesTheGUIDItIsGiven pins that the renderer invents no
+// identity: an item's guid is its GUID, never its info hash or download URL,
+// which for a Prowlarr result holds Prowlarr's key (markAndDedupe sets a
+// served result's GUID, TestSearchServesTheAcceptedIdentity).
+func TestRenderFeedWritesTheGUIDItIsGiven(t *testing.T) {
 	const hash = "143ed15e5e3df072ae91adaeb149973a887590dd"
-	tests := map[string]struct {
-		want string
-		item item
-	}{
-		"explicit GUID wins": {
-			item: item{GUID: "explicit", InfoHash: hash, DownloadURL: "https://prowlarr.test/download/1"},
-			want: "explicit",
-		},
-		"info hash is the first fallback": {
-			item: item{InfoHash: hash, DownloadURL: "https://prowlarr.test/download/1"},
-			want: hash,
-		},
-		"download URL is the final fallback": {
-			item: item{DownloadURL: "https://prowlarr.test/download/1"},
-			want: "https://prowlarr.test/download/1",
-		},
-	}
-	for name, tc := range tests {
-		t.Run(name, func(t *testing.T) {
-			rendered, _ := renderFeed([]item{tc.item})
-			parsed, err := parseTorznab([]byte(rendered))
-			if err != nil {
-				t.Fatalf("parseTorznab(renderFeed(item)): %v", err)
-			}
-			if len(parsed) != 1 {
-				t.Fatalf("parsed item count = %d, want 1", len(parsed))
-			}
-			if got := parsed[0].GUID; got != tc.want {
-				t.Errorf("rendered GUID = %q, want %q", got, tc.want)
-			}
-		})
+	for _, want := range []string{"https://nyaa.si/view/1", ""} {
+		rendered, _ := renderFeed([]item{{GUID: want, InfoHash: hash, DownloadURL: "https://prowlarr.test/download/1?apikey=k"}})
+		parsed, err := parseTorznab([]byte(rendered))
+		if err != nil {
+			t.Fatalf("parseTorznab(renderFeed(item)): %v", err)
+		}
+		if len(parsed) != 1 || parsed[0].GUID != want {
+			t.Errorf("renderFeed of an item with GUID %q = %+v, want one item under that guid", want, parsed)
+		}
 	}
 }
 
@@ -500,7 +479,7 @@ func TestParseTorznabSkipsUnknownItemChildren(t *testing.T) {
 }
 
 // TestRenderFeedSanitizesUnsafeRunes pins the emit-boundary rune policy (escTo composes
-// runesafe.Sanitize under the XML escaper): xml.EscapeText alone passes C1 controls, bidi
+// textsafe.Sanitize under the XML escaper): xml.EscapeText alone passes C1 controls, bidi
 // controls and U+2028/U+2029 through raw, and every text value here is
 // upstream-controlled (tracker titles via Prowlarr, SeaDex file names synthesized into
 // titles) headed for arr web UIs and operator terminals. The rendered document must never
@@ -548,10 +527,10 @@ func TestRenderFeedTruncatesOversizedDocument(t *testing.T) {
 
 // TestItemXMLTitleProvenance pins the wire-boundary design for
 // tracker-controlled titles: the decode struct tags Title as
-// runesafe.Untrusted, so any emission of the WIRE form (a bare slog attr,
+// textsafe.Untrusted, so any emission of the WIRE form (a bare slog attr,
 // an fmt.Errorf) is sanitized automatically, while toItem unwraps via Raw()
-// into the plain persisted/compute form — runesafe's machine-read
-// persistence rule (feed.json must round-trip raw bytes; the XML render's
+// into the plain persisted/compute form — textsafe's machine-read
+// persistence rule (feed.items must round-trip raw bytes; the XML render's
 // escTo belt and capLogText own the emit-side policy there).
 func TestItemXMLTitleProvenance(t *testing.T) {
 	t.Parallel()
@@ -1027,9 +1006,9 @@ func TestWriteItemRendersTvdbIDAttr(t *testing.T) {
 	}
 }
 
-// TestValidPersistedItemRefusesNegativeTvdbID pins the new field's decode gate,
-// the shape its Size sibling already has: a hand-edited or corrupted snapshot
-// must not carry an id that renders as a negative attr.
+// TestValidPersistedItemRefusesNegativeTvdbID pins the journal gate's TvdbID
+// arm, the shape its Size sibling already has: no item is stored with an id
+// that renders as a negative attr.
 func TestValidPersistedItemRefusesNegativeTvdbID(t *testing.T) {
 	it := journalItem{Title: "Show", GUID: "https://nyaa.si/view/1", TvdbID: -1, Key: "nyaa:1"}
 	if validPersistedItem(&it) {

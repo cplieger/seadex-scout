@@ -1,74 +1,49 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
-	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
-	"github.com/cplieger/arrapi/v3"
-	"github.com/cplieger/arrapi/v3/radarr"
-	"github.com/cplieger/arrapi/v3/sonarr"
-	"github.com/cplieger/atomicfile/v4"
-	"github.com/cplieger/httpx/v5"
-	"github.com/cplieger/seadex-scout/internal/config"
-	"github.com/cplieger/seadex-scout/internal/cycle"
-	"github.com/cplieger/seadex-scout/internal/logcontract"
-	"github.com/cplieger/seadex-scout/internal/shutdown"
-	"github.com/cplieger/slogx"
-	"github.com/cplieger/slogx/capture"
-	yaml "go.yaml.in/yaml/v3"
+	"github.com/cplieger/arrapi/v4"
+	"github.com/cplieger/arrapi/v4/radarr"
+	"github.com/cplieger/arrapi/v4/sonarr"
+	"github.com/cplieger/bolttable"
+	"github.com/cplieger/go/callgate"
+	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/slogx"
+	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/seadex-scout/internal/gates"
+	"github.com/cplieger/seadex-scout/internal/healthmark"
+	"github.com/cplieger/seadex-scout/internal/passes"
+	"github.com/cplieger/seadex-scout/internal/server"
+	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/store"
 )
 
-// TestResolveMode covers the subcommand-vs-config mode resolution: no argument
-// falls back to the config's mode, the three subcommands are accepted verbatim,
-// and anything else is an invocation error (exit 2 in main).
-func TestResolveMode(t *testing.T) {
-	cfg := &config.Config{RunMode: config.RunModeReport}
-	tests := []struct {
-		name    string
-		want    string
-		args    []string
-		wantErr bool
-	}{
-		{"no args falls back to the config mode", config.RunModeReport, nil, false},
-		{"daemon subcommand", config.RunModeDaemon, []string{"daemon"}, false},
-		{"report subcommand", config.RunModeReport, []string{"report"}, false},
-		{"poll subcommand", modePoll, []string{"poll"}, false},
-		{"unknown subcommand errors", "", []string{"indexer"}, true},
-		{"health is not resolved here (handled before config load)", "", []string{"health"}, true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := resolveMode(tt.args, cfg)
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("resolveMode(%v) err = %v, wantErr %v", tt.args, err, tt.wantErr)
-			}
-			if got != tt.want {
-				t.Errorf("resolveMode(%v) = %q, want %q", tt.args, got, tt.want)
-			}
-		})
-	}
-}
-
-// TestValidateInvocation covers the trailing-argument gate that runs before
-// the health fast path: at most one subcommand is accepted (a `poll typo` must
-// never run a real poll or report healthy), and the error names the valid
-// invocations. main maps a non-nil error to exit 2.
+// TestValidateInvocation covers the gate that runs before the health fast
+// path: one known subcommand at most (a `poll typo` must never run a real poll
+// or report healthy), and the error names the valid invocations. main maps a
+// non-nil error to exit 2.
 func TestValidateInvocation(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -77,8 +52,34 @@ func TestValidateInvocation(t *testing.T) {
 	}{
 		{"no arguments", nil, false},
 		{"one subcommand", []string{"poll"}, false},
+		{"daemon", []string{"daemon"}, false},
+		{"health", []string{"health"}, false},
+		{"an unknown subcommand", []string{"indexer"}, true},
+		{"report is an unknown subcommand", []string{"report"}, true},
+		{"poll a full check", []string{"poll", "--full"}, false},
+		{"poll a re-evaluate", []string{"poll", "--reevaluate"}, false},
+		{"the retired library refresh", []string{"poll", "--library"}, true},
 		{"trailing argument", []string{"poll", "typo"}, true},
+		{"two poll flags", []string{"poll", "--full", "--reevaluate"}, true},
+		{"a poll flag on another subcommand", []string{"daemon", "--full"}, true},
 		{"trailing argument after health", []string{"health", "typo"}, true},
+		{"store restore a backup", []string{"store", "restore", "/config/backups/b.db"}, false},
+		{"store reset", []string{"store", "reset"}, false},
+		{"store alone", []string{"store"}, true},
+		{"store restore without a backup", []string{"store", "restore"}, true},
+		{"store restore two backups", []string{"store", "restore", "a.db", "b.db"}, true},
+		{"store reset with an argument", []string{"store", "reset", "now"}, true},
+		{"an unknown store command", []string{"store", "compact"}, true},
+		{"admin temporary-password", []string{"admin", "temporary-password"}, false},
+		{"admin temporary-password keeping keys", []string{"admin", "temporary-password", "--keep-keys"}, false},
+		{"the removed admin reset-password", []string{"admin", "reset-password"}, true},
+		{"the removed admin reset-password keeping keys", []string{"admin", "reset-password", "--keep-keys"}, true},
+		{"the removed admin enable-password-login", []string{"admin", "enable-password-login"}, true},
+		{"the removed admin key create", []string{"admin", "key", "create", "--label", "x", "--scope", "read"}, true},
+		{"admin setup-token", []string{"admin", "setup-token"}, false},
+		{"admin alone", []string{"admin"}, true},
+		{"admin temporary-password naming a user", []string{"admin", "temporary-password", "owner"}, true},
+		{"the retired admin sessions revoke-all", []string{"admin", "sessions", "revoke-all"}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -86,223 +87,102 @@ func TestValidateInvocation(t *testing.T) {
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("validateInvocation(%v) = %v, wantErr %v", tt.args, err, tt.wantErr)
 			}
-			if err != nil && !strings.Contains(err.Error(), validArgsHint) {
-				t.Errorf("err = %q, want it to carry the valid-invocations hint", err)
+		})
+	}
+}
+
+// TestRunHealthProbeNotApplicable: any invocation other than exactly `health`
+// reports false, so main continues with normal startup.
+func TestRunHealthProbeNotApplicable(t *testing.T) {
+	for _, args := range [][]string{nil, {"poll"}, {"report"}, {"daemon"}, {"health", "typo"}} {
+		if _, ok := runHealthProbe(args); ok {
+			t.Errorf("runHealthProbe(%v) handled it, want not the health subcommand", args)
+		}
+	}
+}
+
+// TestHealthProbe: the health subcommand exits 0 only when /healthz on
+// OPS_LISTEN_ADDR's address answers 2xx. Serial: it sets the environment.
+func TestHealthProbe(t *testing.T) {
+	answering := func(code int) string {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/healthz" {
+				http.NotFound(w, r)
+				return
+			}
+			w.WriteHeader(code)
+		}))
+		t.Cleanup(srv.Close)
+		return srv.Listener.Addr().String()
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	unbound := ln.Addr().String()
+	_ = ln.Close()
+	cases := []struct {
+		name, addr string
+		want       int
+	}{
+		{"nothing listens", unbound, 1},
+		{"healthz answers 200", answering(http.StatusOK), 0},
+		{"healthz answers 503", answering(http.StatusServiceUnavailable), 1},
+		{"an address with no port", "localhost", 1},
+		{"the daemon's parse cuts edge spaces", " " + answering(http.StatusOK) + "\n", 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(server.OpsListenVar, tc.addr)
+			code, ok := runHealthProbe([]string{"health"})
+			if !ok || code != tc.want {
+				t.Errorf("runHealthProbe(health) on %s = %d, %t; want %d, true", tc.addr, code, ok, tc.want)
 			}
 		})
 	}
 }
 
-// TestRunHealthProbeNotApplicable covers the fast path's dispatch test: any
-// invocation other than exactly `health` reports false so main continues with
-// normal startup. The true branch cannot be exercised here - health.RunProbe
-// terminates the process by contract - which is exactly why the dispatch test
-// is extracted and pinned separately.
-func TestRunHealthProbeNotApplicable(t *testing.T) {
-	for _, args := range [][]string{nil, {"poll"}, {"report"}, {"daemon"}, {"health", "typo"}} {
-		if runHealthProbe(args) {
-			t.Errorf("runHealthProbe(%v) = true, want false (not the health subcommand)", args)
-		}
+// TestHealthzFollowsReadyAndClose: the composed daemon's /healthz answers 503
+// from the bind until the owner's first set after Ready, and again after Close.
+func TestHealthzFollowsReadyAndClose(t *testing.T) {
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	const starting = "seadex-scout is starting or stopping"
+	if code, body := getHealthz(t, p.c.server); code != http.StatusServiceUnavailable || !strings.Contains(body, starting) {
+		t.Errorf("/healthz before Ready = %d %s, want 503 naming %q", code, body, starting)
+	}
+	ownHealth(t.Context(), p.deps.marks)
+	p.deps.marks.Ready()
+	if code, body := waitHealthz(t, p.c.server, http.StatusOK); code != http.StatusOK || body != `{"status":"ok"}` {
+		t.Errorf("/healthz after Ready = %d %s, want 200 {\"status\":\"ok\"}", code, body)
+	}
+	p.deps.marks.Close()
+	if code, body := getHealthz(t, p.c.server); code != http.StatusServiceUnavailable || !strings.Contains(body, starting) {
+		t.Errorf("/healthz after Close = %d %s, want 503 naming %q", code, body, starting)
 	}
 }
 
-// starterVars are the four environment variables the embedded starter references
-// for its connection values.
-var starterVars = []string{"SONARR_URL", "SONARR_API_KEY", "RADARR_URL", "RADARR_API_KEY"}
-
-// setStarterEnv leaves exactly the given starter variables set for the test.
-func setStarterEnv(t *testing.T, env map[string]string) {
-	t.Helper()
-	for _, name := range starterVars {
-		t.Setenv(name, "")
-		if err := os.Unsetenv(name); err != nil {
-			t.Fatal(err)
+// The owner ownHealth runs sets the status healthy once Ready, and
+// cancelling its context fails it with the starting-or-stopping sentence for
+// good, a later Ready included.
+func TestOwnHealthDrainsOnCancel(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		marks := healthmark.New()
+		ownHealth(ctx, marks)
+		marks.Ready()
+		time.Sleep(10 * time.Second)
+		if got := failingHealth(marks); len(got) != 0 {
+			t.Fatalf("failing health checks before cancel = %v, want none", got)
 		}
-	}
-	for k, v := range env {
-		t.Setenv(k, v)
-	}
-}
-
-// sonarrEnv completes the starter from the environment; the key is the 32-hex
-// shape the arrs generate so validation logs nothing about it.
-var sonarrEnv = map[string]string{"SONARR_URL": "http://sonarr:8989", "SONARR_API_KEY": strings.Repeat("4b5a6978", 4)}
-
-// TestLoadRuntimeConfig covers the config-bootstrap sequence main exits 1 on: a
-// first boot writes the starter and loads it (marked as the app's own file), a
-// starter write failure and a load failure return errors, and a present config
-// loads as the operator's.
-func TestLoadRuntimeConfig(t *testing.T) {
-	t.Run("first boot writes the starter and loads it", func(t *testing.T) {
-		setStarterEnv(t, sonarrEnv)
-		path := filepath.Join(t.TempDir(), "config.yaml")
-		boot, err := loadRuntimeConfig(path)
-		if err != nil {
-			t.Fatalf("loadRuntimeConfig(missing config) = %v, want nil", err)
+		cancel()
+		synctest.Wait()
+		if got := failingHealth(marks); !slices.Equal(got, []string{"seadex-scout is starting or stopping"}) {
+			t.Errorf("failing health checks after cancel = %v, want the status's sentence", got)
 		}
-		if !boot.starter || boot.path != path {
-			t.Errorf("boot = {starter %v, path %q}, want the starter marked at %q", boot.starter, boot.path, path)
-		}
-		if boot.cfg.SonarrURL != sonarrEnv["SONARR_URL"] || boot.cfg.SonarrAPIKey != sonarrEnv["SONARR_API_KEY"] {
-			t.Errorf("sonarr = (%q, %q), want the values read from the environment", boot.cfg.SonarrURL, boot.cfg.SonarrAPIKey)
-		}
-		got, readErr := os.ReadFile(path)
-		if readErr != nil {
-			t.Fatalf("reading starter: %v", readErr)
-		}
-		if blanked := feedKeyLine.ReplaceAll(got, []byte(`feed_api_key: ""`)); !bytes.Equal(blanked, exampleConfig) {
-			t.Errorf("starter differs from the embedded example beyond the generated feed_api_key (%d vs %d bytes)",
-				len(blanked), len(exampleConfig))
-		}
-	})
-	t.Run("starter write failure is an error", func(t *testing.T) {
-		// A dangling parent symlink makes os.Stat report the config missing
-		// while the starter's parent creation fails deterministically for
-		// every UID (root-safe, unlike a read-only-dir chmod).
-		dir := t.TempDir()
-		missingTarget := filepath.Join(dir, "missing-target")
-		blockedParent := filepath.Join(dir, "blocked-parent")
-		if err := os.Symlink(missingTarget, blockedParent); err != nil {
-			t.Fatal(err)
-		}
-		boot, err := loadRuntimeConfig(filepath.Join(blockedParent, "config.yaml"))
-		if err == nil {
-			t.Fatal("loadRuntimeConfig(blocked starter path) = nil, want error")
-		}
-		if boot.starter {
-			t.Error("boot.starter = true after a failed write, want false")
-		}
-		if !strings.Contains(err.Error(), "write starter config") {
-			t.Errorf("err = %q, want the starter-write failure, not a config-load failure", err)
-		}
-	})
-	t.Run("present valid config loads as the operator's file", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "config.yaml")
-		if err := os.WriteFile(path, exampleConfig, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		boot, err := loadRuntimeConfig(path)
-		if err != nil {
-			t.Fatalf("loadRuntimeConfig(example config) = %v, want nil", err)
-		}
-		if boot.starter {
-			t.Error("boot.starter = true for a present file, want false")
-		}
-	})
-	t.Run("malformed config is a load failure", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "config.yaml")
-		if err := os.WriteFile(path, []byte("{not yaml"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := loadRuntimeConfig(path); err == nil {
-			t.Fatal("loadRuntimeConfig(malformed config) = nil, want error")
-		}
-	})
-}
-
-// starterHint is the two-remedy tail of the WARN a first boot ends on when the
-// environment does not complete the starter.
-const starterHint = "set SONARR_URL and SONARR_API_KEY in the container's environment, or edit the file"
-
-// holdReportLock takes the report lock on a fresh directory for the rest of the
-// test, so a dispatch into report mode refuses with ErrReportRunning before any
-// component build or network I/O: the hermetic proof that the gate let it through.
-func holdReportLock(t *testing.T) string {
-	t.Helper()
-	dir := filepath.Join(t.TempDir(), "reports")
-	release, err := cycle.TryReportLock(dir)
-	if err != nil {
-		t.Fatalf("holding the report lock: %v", err)
-	}
-	t.Cleanup(release)
-	return dir
-}
-
-// TestDispatchRejectsInvalidConfig pins the gate between the loaded config and the
-// run bodies: an invalid config never reaches run, runReport or runPoll, and the
-// error it returns is classified with whether this boot wrote the file, so the
-// operator's file fails at ERROR with the plain line and a starter the environment
-// did not complete fails at WARN naming both remedies. A valid config passes through, with
-// exactly one Info line for a starter and nothing for an operator's file. Serial
-// (capture swaps slog.Default).
-func TestDispatchRejectsInvalidConfig(t *testing.T) {
-	t.Run("an operator's invalid file is refused at ERROR", func(t *testing.T) {
-		err := dispatch(config.RunModeReport, &bootConfig{path: "/config/config.yaml"})
-		if err == nil {
-			t.Fatal("dispatch(report, zero config) = nil, want the validation error")
-		}
-		if !errors.Is(err, errInvalidConfig) {
-			t.Fatalf("dispatch(report, zero config) = %v, want errInvalidConfig in its chain", err)
-		}
-		if !strings.Contains(err.Error(), "invalid configuration in /config/config.yaml") {
-			t.Errorf("err = %q, want it named as an invalid configuration at its path", err)
-		}
-		level, msg, exit := dispatchOutcome(err, false)
-		if level != slog.LevelError || msg != "seadex-scout failed" || exit != 1 {
-			t.Errorf("dispatchOutcome = (%v, %q, %d), want (ERROR, seadex-scout failed, 1)", level, msg, exit)
-		}
-	})
-	t.Run("a starter the environment does not complete is refused at WARN with both remedies", func(t *testing.T) {
-		setStarterEnv(t, nil)
-		path := filepath.Join(t.TempDir(), "config.yaml")
-		boot, err := loadRuntimeConfig(path)
-		if err != nil {
-			t.Fatalf("loadRuntimeConfig: %v", err)
-		}
-		// Report mode over a held lock: a gate that lets this through returns
-		// ErrReportRunning at once instead of parking a daemon with no arrs.
-		boot.cfg.ReportDir = holdReportLock(t)
-		err = dispatch(config.RunModeReport, &boot)
-		if err == nil {
-			t.Fatal("dispatch(report, unedited starter) = nil with no variables set, want the no-arr error")
-		}
-		if !errors.Is(err, errInvalidConfig) {
-			t.Fatalf("dispatch(report, unedited starter) = %v, want errInvalidConfig in its chain", err)
-		}
-		if !boot.starter {
-			t.Error("bootConfig.starter = false for the file this boot wrote, want true")
-		}
-		if !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "no arr configured") {
-			t.Errorf("err = %q, want it to name the starter path and the no-arr validation error", err)
-		}
-		level, msg, exit := dispatchOutcome(err, boot.starter)
-		if level != slog.LevelWarn || exit != 1 {
-			t.Errorf("dispatchOutcome = (%v, %q, %d), want (WARN, the starter line, 1)", level, msg, exit)
-		}
-		if !strings.Contains(msg, "wrote a starter config, but it cannot start yet") || !strings.Contains(msg, starterHint) {
-			t.Errorf("dispatchOutcome msg = %q, want the starter line naming both remedies", msg)
-		}
-	})
-	t.Run("a starter the environment completes starts and says so once", func(t *testing.T) {
-		setStarterEnv(t, sonarrEnv)
-		rec := capture.Default(t)
-		boot, err := loadRuntimeConfig(filepath.Join(t.TempDir(), "config.yaml"))
-		if err != nil {
-			t.Fatalf("loadRuntimeConfig: %v", err)
-		}
-		boot.cfg.ReportDir = holdReportLock(t)
-		if err := dispatch(config.RunModeReport, &boot); !errors.Is(err, cycle.ErrReportRunning) {
-			t.Fatalf("dispatch(report, completed starter) = %v, want ErrReportRunning past the gate", err)
-		}
-		if n := rec.CountLevel(slog.LevelInfo, "no config found; wrote a starter config and read its connection settings from the environment"); n != 1 {
-			t.Errorf("Info starter lines = %d, want exactly 1: %v", n, rec.Messages())
-		}
-		// The two-variable start is the documented path, so nothing about it warns.
-		if n := rec.CountLevel(slog.LevelWarn, "") + rec.CountLevel(slog.LevelError, ""); n != 0 {
-			t.Errorf("first boot logged %d WARN/ERROR line(s): %v", n, rec.Messages())
-		}
-	})
-	t.Run("an operator's valid file starts and logs nothing", func(t *testing.T) {
-		rec := capture.Default(t)
-		boot := bootConfig{path: "/config/config.yaml", cfg: config.Config{
-			RunMode: config.RunModeReport, SonarrURL: "http://sonarr:8989", SonarrAPIKey: sonarrEnv["SONARR_API_KEY"],
-			ReportDir: holdReportLock(t),
-		}}
-		if err := dispatch(config.RunModeReport, &boot); !errors.Is(err, cycle.ErrReportRunning) {
-			t.Fatalf("dispatch(report, valid operator file) = %v, want ErrReportRunning past the gate", err)
-		}
-		if msgs := rec.Messages(); len(msgs) != 0 {
-			t.Errorf("dispatch logged %v for a valid operator file, want nothing", msgs)
+		marks.Ready()
+		time.Sleep(10 * time.Second)
+		if got := failingHealth(marks); len(got) == 0 {
+			t.Error("Ready after cancel made the status healthy; the drain is for good")
 		}
 	})
 }
@@ -312,224 +192,11 @@ func TestDispatchRejectsInvalidConfig(t *testing.T) {
 // produce a NON-nil interface holding a nil pointer, and the walker would then
 // call through it and panic. The helpers exist to return a true nil interface.
 func TestArrClientHelpersReturnNilInterface(t *testing.T) {
-	if got := sonarrClient(nil); got != nil {
+	if got := sonarrClient(nil, nil); got != nil {
 		t.Errorf("sonarrClient(nil) = %v, want nil interface", got)
 	}
-	if got := radarrClient(nil); got != nil {
+	if got := radarrClient(nil, nil); got != nil {
 		t.Errorf("radarrClient(nil) = %v, want nil interface", got)
-	}
-}
-
-// TestLogConfigNeverLogsSecrets pins the security-log contract documented on
-// logConfig ("API keys are never logged"): the startup config line must not
-// contain any configured API key or passkey value. Serial (swaps slog.Default).
-func TestLogConfigNeverLogsSecrets(t *testing.T) {
-	rec := capture.Default(t)
-
-	// Fixture values stay under 10 characters so the CI secret scanner's
-	// generic-api-key rule (which needs a >=10-char secret-shaped value next
-	// to a *APIKey field) does not flag them; they only need to be distinct
-	// strings the assertion below can look for.
-	cfg := &config.Config{
-		SonarrURL: "http://sonarr:8989", SonarrAPIKey: "sekrit-1s",
-		RadarrURL: "http://radarr:7878", RadarrAPIKey: "sekrit-2r",
-		IndexerProwlarrAPIKey: "sekrit-3p",
-		IndexerABPasskey:      "sekrit-4a",
-		RunMode:               config.RunModeDaemon,
-	}
-	logConfig(cfg, cfg.RunMode)
-
-	if rec.Count("configuration loaded") == 0 {
-		t.Fatal("logConfig emitted nothing, want a configuration line")
-	}
-	for _, secret := range []string{"sekrit-1s", "sekrit-2r", "sekrit-3p", "sekrit-4a"} {
-		// key "" scans every top-level attr of the record.
-		if rec.AttrContains("configuration loaded", "", secret) {
-			t.Errorf("startup config log leaks secret %q: %v", secret, rec.Records())
-		}
-	}
-	if _, ok := rec.AttrValue("configuration loaded", "sonarr_enabled"); !ok {
-		t.Errorf("startup config log missing sonarr_enabled: %v", rec.Records())
-	}
-}
-
-// TestWriteStarterConfig covers the first-boot path: the starter is written at
-// the given path (parent directories created), byte-identical to the embedded
-// example EXCEPT for the generated feed_api_key.
-func TestWriteStarterConfig(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "nested", "dir", "config.yaml")
-	if err := writeStarterConfig(path); err != nil {
-		t.Fatalf("writeStarterConfig(%q) = %v, want nil", path, err)
-	}
-	got, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("reading starter: %v", err)
-	}
-	// The only difference from the embedded bytes is the seeded key, so
-	// re-blanking it must reproduce the example exactly. That pins BOTH halves:
-	// nothing else was rewritten, and the key really was substituted.
-	blanked := feedKeyLine.ReplaceAll(got, []byte(`feed_api_key: ""`))
-	if !bytes.Equal(blanked, exampleConfig) {
-		t.Errorf("starter differs from the embedded example beyond feed_api_key (%d vs %d bytes)",
-			len(blanked), len(exampleConfig))
-	}
-}
-
-// feedKeyLine matches the starter's feed_api_key assignment for the tests that
-// need to read or blank the generated value.
-var feedKeyLine = regexp.MustCompile(`feed_api_key: "[^"]*"`)
-
-// TestWriteStarterConfigSeedsAStrongFeedKey pins the reason the starter seeds a
-// key at all: feed_api_key is the one credential in this config the operator
-// invents rather than copies from another service, so a fresh install must not
-// be able to start life with a weak or empty one. It asserts the properties that
-// matter (present, 32 hex characters, and DIFFERENT on every write) rather than
-// any particular value, and that the result still loads - a key the config
-// validator would reject would make first boot unrecoverable.
-func TestWriteStarterConfigSeedsAStrongFeedKey(t *testing.T) {
-	keyOf := func(t *testing.T, path string) string {
-		t.Helper()
-		if err := writeStarterConfig(path); err != nil {
-			t.Fatalf("writeStarterConfig(%q) = %v, want nil", path, err)
-		}
-		b, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatalf("reading starter: %v", err)
-		}
-		m := feedKeyLine.FindSubmatch(b)
-		if m == nil {
-			t.Fatalf("starter has no feed_api_key line:\n%s", b)
-		}
-		return strings.Trim(strings.TrimPrefix(string(m[0]), "feed_api_key: "), `"`)
-	}
-
-	dir := t.TempDir()
-	first := keyOf(t, filepath.Join(dir, "a.yaml"))
-	second := keyOf(t, filepath.Join(dir, "b.yaml"))
-
-	// The key's own shape (feedKeyBytes rendered as hex, regenerated per call)
-	// is pinned beside config.SeedStarter, which owns the generation; what the
-	// root owns is that the WRITTEN file carries a usable one.
-	if _, err := hex.DecodeString(first); err != nil {
-		t.Errorf("generated key is not hex: %v", err)
-	}
-	if first == second {
-		t.Error("two starters share a feed_api_key; the key must be generated per write")
-	}
-	// The generated key must satisfy the validator, including the placeholder
-	// refusal and the strength warning's 16-character floor.
-	if strings.Contains(first, "${") {
-		t.Errorf("generated key looks like an env reference: %d chars", len(first))
-	}
-	if len(first) < 16 {
-		t.Errorf("generated key is %d chars, below the strength floor the config warns at", len(first))
-	}
-	// The written file must still be valid YAML with the key readable as a
-	// string: the substitution quotes the value itself, so a quoting mistake
-	// would break the very file first boot tells the operator to edit.
-	raw, err := os.ReadFile(filepath.Join(dir, "a.yaml"))
-	if err != nil {
-		t.Fatalf("reading starter: %v", err)
-	}
-	var doc struct {
-		Indexer struct {
-			FeedAPIKey string `yaml:"feed_api_key"`
-		} `yaml:"indexer"`
-	}
-	if err := yaml.Unmarshal(raw, &doc); err != nil {
-		t.Fatalf("seeded starter is not valid YAML: %v", err)
-	}
-	if doc.Indexer.FeedAPIKey != first {
-		t.Errorf("feed_api_key parsed as %q, want the generated %q", doc.Indexer.FeedAPIKey, first)
-	}
-}
-
-// TestNewArrClients covers the constructor gate: disabled arrs yield nil
-// clients, a valid pair yields a client, and an invalid URL surfaces as an
-// error naming the arr. arrapi constructors validate parameters without any
-// network I/O, so this is hermetic.
-func TestNewArrClients(t *testing.T) {
-	t.Run("both disabled yields nil clients", func(t *testing.T) {
-		s, r, err := newArrClients(&config.Config{})
-		if err != nil {
-			t.Fatalf("err = %v, want nil", err)
-		}
-		if s != nil || r != nil {
-			t.Errorf("clients = (%v, %v), want (nil, nil)", s, r)
-		}
-	})
-	t.Run("valid pairs yield clients", func(t *testing.T) {
-		cfg := &config.Config{
-			SonarrURL: "http://sonarr:8989", SonarrAPIKey: "k1",
-			RadarrURL: "http://radarr:7878", RadarrAPIKey: "k2",
-		}
-		s, r, err := newArrClients(cfg)
-		if err != nil {
-			t.Fatalf("err = %v, want nil", err)
-		}
-		if s == nil || r == nil {
-			t.Fatalf("clients = (%v, %v), want both non-nil", s, r)
-		}
-		s.Close()
-		r.Close()
-	})
-	t.Run("invalid sonarr URL errors with the arr name", func(t *testing.T) {
-		cfg := &config.Config{SonarrURL: "not-a-url", SonarrAPIKey: "k"}
-		_, _, err := newArrClients(cfg)
-		if err == nil {
-			t.Fatal("err = nil, want error for invalid sonarr URL")
-		}
-		if !strings.Contains(err.Error(), "sonarr client") {
-			t.Errorf("err = %q, want it to name the sonarr client", err)
-		}
-	})
-	t.Run("invalid radarr URL errors with the arr name", func(t *testing.T) {
-		cfg := &config.Config{RadarrURL: "not-a-url", RadarrAPIKey: "k"}
-		_, _, err := newArrClients(cfg)
-		if err == nil {
-			t.Fatal("err = nil, want error for invalid radarr URL")
-		}
-		if !strings.Contains(err.Error(), "radarr client") {
-			t.Errorf("err = %q, want it to name the radarr client", err)
-		}
-	})
-}
-
-// TestArrKeyGateMatchesArrClient pins that the config's arr key gate and the arr
-// client agree: a Sonarr or Radarr key Validate accepts is one the client accepts,
-// and one Validate refuses the client refuses too, so no configuration passes
-// validation and then fails at startup. The client is the oracle.
-func TestArrKeyGateMatchesArrClient(t *testing.T) {
-	keys := map[string]string{
-		"generated":           "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
-		"hand-set in the set": "abc.DEF_1-2",
-		"plus":                "my+key",
-		"tilde":               "a~b",
-		"non-ASCII":           "clé",
-		"slash":               "a/b",
-		"at sign":             "p@ss",
-		"dollar":              "a$b",
-		"inner space":         "two words",
-	}
-	for name, key := range keys {
-		t.Run(name, func(t *testing.T) {
-			cfg := config.Config{
-				RunMode:   config.RunModeDaemon,
-				SonarrURL: "http://sonarr:8989", SonarrAPIKey: key,
-				RadarrURL: "http://radarr:7878", RadarrAPIKey: key,
-			}
-			validateErr := cfg.Validate()
-			s, r, clientErr := newArrClients(&cfg)
-			if s != nil {
-				s.Close()
-			}
-			if r != nil {
-				r.Close()
-			}
-			if (validateErr == nil) != (clientErr == nil) {
-				t.Errorf("Validate() = %v but newArrClients() = %v; want both nil or both errors", validateErr, clientErr)
-			}
-		})
 	}
 }
 
@@ -566,81 +233,52 @@ func flakyArr(t *testing.T, routes map[string]arrRoute, path string, fails int32
 	return srv, &sends
 }
 
-// TestNewArrClientsPassRetryTuning pins the retry policy newArrClients gives both
-// clients, observed on a transient 503 to a data read. The base delay: arrapi
-// draws the first backoff from [base/2, base] (httpx.JitteredBackoff), so a 5 s
-// base cannot retry inside a 2 s deadline, where arrapi's default 1 s base would
-// and would read the 200. The attempt bound: a persistent 503 is sent exactly
-// three times; Retry-After: 1 replaces the backoff to keep the case short. Three
-// is also arrapi's default, so this pins the count, not the option's presence.
-func TestNewArrClientsPassRetryTuning(t *testing.T) {
+// TestNewArrSetSendsOnce: each arr client is built with one attempt, its
+// gate being the retry policy, so a 503 with no Retry-After costs one request.
+func TestNewArrSetSendsOnce(t *testing.T) {
 	tests := []struct {
 		routes func() map[string]arrRoute
-		read   func(ctx context.Context, s *sonarr.Client, r *radarr.Client) error
-		cfg    func(url string) *config.Config
+		read   func(ctx context.Context, a *arrSet) error
+		conn   func(url string) *settings.Connections
 		name   string
 		path   string
 	}{
 		{
 			name: "sonarr", routes: sonarr4Routes, path: "/api/v3/series",
-			cfg: func(url string) *config.Config { return &config.Config{SonarrURL: url, SonarrAPIKey: "test-key"} },
-			read: func(ctx context.Context, s *sonarr.Client, _ *radarr.Client) error {
-				_, err := s.Series(ctx)
-				return err
+			conn: func(url string) *settings.Connections {
+				return &settings.Connections{Sonarr: settings.Arr{Enabled: true, URL: url}}
+			},
+			read: func(ctx context.Context, a *arrSet) error {
+				return a.sonarrBind.Call(ctx, callgate.Background, func(ctx context.Context) error {
+					_, err := a.sonarr.Series(ctx)
+					return err
+				})
 			},
 		},
 		{
 			name: "radarr", routes: radarrRoutes, path: "/api/v3/movie",
-			cfg: func(url string) *config.Config { return &config.Config{RadarrURL: url, RadarrAPIKey: "test-key"} },
-			read: func(ctx context.Context, _ *sonarr.Client, r *radarr.Client) error {
-				_, err := r.Movies(ctx)
-				return err
+			conn: func(url string) *settings.Connections {
+				return &settings.Connections{Radarr: settings.Arr{Enabled: true, URL: url}}
+			},
+			read: func(ctx context.Context, a *arrSet) error {
+				return a.radarrBind.Call(ctx, callgate.Background, func(ctx context.Context) error {
+					_, err := a.radarr.Movies(ctx)
+					return err
+				})
 			},
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			build := func(t *testing.T, url string) (*sonarr.Client, *radarr.Client) {
-				t.Helper()
-				s, r, err := newArrClients(tc.cfg(url))
-				if err != nil {
-					t.Fatalf("newArrClients: %v", err)
-				}
-				t.Cleanup(func() {
-					if s != nil {
-						s.Close()
-					}
-					if r != nil {
-						r.Close()
-					}
-				})
-				return s, r
+			t.Parallel()
+			srv, sends := flakyArr(t, tc.routes(), tc.path, 1<<20, "")
+			a := newTestArrSet(t, tc.conn(srv.URL), &harnessKeys)
+			if err := tc.read(t.Context(), &a); err == nil {
+				t.Error("read = nil, want the 503")
 			}
-			t.Run("base delay outlasts a 2s deadline", func(t *testing.T) {
-				t.Parallel()
-				srv, sends := flakyArr(t, tc.routes(), tc.path, 1, "")
-				s, r := build(t, srv.URL)
-				ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
-				defer cancel()
-				err := tc.read(ctx, s, r)
-				if !errors.Is(err, context.DeadlineExceeded) {
-					t.Errorf("read = %v, want the deadline to expire during the 5 s base backoff", err)
-				}
-				if n := sends.Load(); n != 1 {
-					t.Errorf("%s sends = %d, want 1: no retry fits before the deadline", tc.path, n)
-				}
-			})
-			t.Run("a persistent 503 is sent three times", func(t *testing.T) {
-				t.Parallel()
-				srv, sends := flakyArr(t, tc.routes(), tc.path, 1<<20, "1")
-				s, r := build(t, srv.URL)
-				if err := tc.read(t.Context(), s, r); err == nil {
-					t.Error("read = nil, want the 503 after the attempts are spent")
-				}
-				if n := sends.Load(); n != 3 {
-					t.Errorf("%s sends = %d, want 3", tc.path, n)
-				}
-			})
+			if n := sends.Load(); n != 1 {
+				t.Errorf("%s sends = %d, want 1", tc.path, n)
+			}
 		})
 	}
 }
@@ -650,7 +288,7 @@ func TestNewArrClientsPassRetryTuning(t *testing.T) {
 func TestConfigureLoggerAppliesLevel(t *testing.T) {
 	capture.SwapDefault(t, slog.Default())
 
-	configureLogger(slog.LevelWarn, slogx.JSON)
+	configureLogger(io.Discard, slog.LevelWarn, slogx.JSON)
 	ctx := t.Context()
 	if slog.Default().Enabled(ctx, slog.LevelDebug) {
 		t.Error("Debug enabled at level=warn, want disabled")
@@ -659,7 +297,7 @@ func TestConfigureLoggerAppliesLevel(t *testing.T) {
 		t.Error("Warn disabled at level=warn, want enabled")
 	}
 
-	configureLogger(slog.LevelDebug, slogx.Text)
+	configureLogger(io.Discard, slog.LevelDebug, slogx.Text)
 	if !slog.Default().Enabled(ctx, slog.LevelDebug) {
 		t.Error("Debug disabled at level=debug, want enabled")
 	}
@@ -684,10 +322,8 @@ func TestInstallLoggerInitialLevel(t *testing.T) {
 
 // TestFeedWriter pins the nil-when-unconfigured contract through the real
 // composition-root gate: the compare cycle does feed work iff at least one
-// Prowlarr Torznab URL is configured, and the returned cleanup is a callable
-// no-op when it is not. Driving feedWriter (rather than asserting
-// config.IndexerConfigured directly, which the config package owns) is what
-// makes an inverted or dropped guard in the root fail here.
+// Prowlarr Torznab URL is set in the Indexer part, so buildIndexer builds the
+// served feed, and the returned cleanup is a callable no-op when it is not.
 func TestFeedWriter(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -702,11 +338,11 @@ func TestFeedWriter(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			cfg := &config.Config{
-				IndexerNyaaTorznabURL: tt.nyaaURL,
-				IndexerABTorznabURL:   tt.abURL,
-			}
-			fw, cleanup := feedWriter(cfg, slog.Default(), nil)
+			ix := &settings.Indexer{NyaaTorznabURL: tt.nyaaURL, ABTorznabURL: tt.abURL}
+			bi := indexerOnStore(t, ix, &testSecrets{})
+			t.Cleanup(bi.cleanup)
+			up := upstreamConfig(ix, (&testSecrets{}).held(), outbound{})
+			fw, cleanup := feedWriter(&up, nil, slog.Default(), openedStore{}, bi.feed, time.Now)
 			t.Cleanup(cleanup)
 			if gotNil := fw == nil; gotNil != tt.wantNil {
 				t.Errorf("feedWriter(nyaa=%q, ab=%q) nil = %v, want %v", tt.nyaaURL, tt.abURL, gotNil, tt.wantNil)
@@ -715,281 +351,157 @@ func TestFeedWriter(t *testing.T) {
 	}
 }
 
-func prowlarrRedirect(t *testing.T, target func(sinkURL string) string) (sinkKey, finalKey string, err error) {
-	t.Helper()
-	sinkKeys := make(chan string, 1)
-	sink := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		sinkKeys <- r.Header.Get("X-Api-Key")
-	}))
-	defer sink.Close()
-	finalKeys := make(chan string, 1)
-	prowlarr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/final" {
-			finalKeys <- r.Header.Get("X-Api-Key")
-			return
-		}
-		http.Redirect(w, r, target(sink.URL), http.StatusFound)
-	}))
-	defer prowlarr.Close()
-
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, prowlarr.URL+"/api", http.NoBody)
-	if err != nil {
-		t.Fatal(err)
+// TestUpstreamConfig pins the settings-and-secrets mapping onto the indexer's
+// upstreams, shared by the feed writer and the feed server, so a swapped or
+// dropped field in the wiring cannot route Nyaa searches at the AB endpoint or
+// hand the wrong credential to an upstream.
+func TestUpstreamConfig(t *testing.T) {
+	ix := &settings.Indexer{NyaaTorznabURL: "http://prowlarr:9696/22/api", ABTorznabURL: "http://prowlarr:9696/2/api"}
+	keys := &testSecrets{prowlarrKey: "pk-3x", abPasskey: "ab-4y", feedKey: "fk-5z"}
+	got := upstreamConfig(ix, keys.held(), outbound{})
+	if got.NyaaTorznabURL != ix.NyaaTorznabURL {
+		t.Errorf("NyaaTorznabURL = %q, want %q", got.NyaaTorznabURL, ix.NyaaTorznabURL)
 	}
-	req.Header.Set("X-Api-Key", "prowlarr-key")
-	resp, err := newProwlarrClient().Do(req)
-	if err == nil {
-		_ = resp.Body.Close()
+	if got.ABTorznabURL != ix.ABTorznabURL {
+		t.Errorf("ABTorznabURL = %q, want %q", got.ABTorznabURL, ix.ABTorznabURL)
 	}
-	select {
-	case sinkKey = <-sinkKeys:
-	default:
+	if got.ProwlarrAPIKey != keys.prowlarrKey {
+		t.Errorf("ProwlarrAPIKey = %q, want %q", got.ProwlarrAPIKey, keys.prowlarrKey)
 	}
-	select {
-	case finalKey = <-finalKeys:
-	default:
+	if got.ABPasskey != keys.abPasskey {
+		t.Errorf("ABPasskey = %q, want %q", got.ABPasskey, keys.abPasskey)
 	}
-	return sinkKey, finalKey, err
 }
 
-// TestProwlarrClientRefusesAnotherOrigin pins that the X-Api-Key header, which
-// net/http forwards on every followed hop, never leaves the Prowlarr origin.
-func TestProwlarrClientRefusesAnotherOrigin(t *testing.T) {
-	tests := []struct {
-		name   string
-		target func(sinkURL string) string
-	}{
-		{name: "another port on the same host", target: func(sinkURL string) string { return sinkURL }},
-		{name: "another spelling of the host", target: func(sinkURL string) string {
-			return strings.Replace(sinkURL, "127.0.0.1", "localhost", 1)
-		}},
+// TestNewArrSet pins which arrs a configuration walks: an arr is walked only
+// while it is enabled with a URL and its API key is set; an enabled arr with
+// no key is logged by its variable's name and left off, never failing boot.
+// Serial (capture swaps slog.Default).
+func TestNewArrSet(t *testing.T) {
+	both := &settings.Connections{
+		Sonarr: settings.Arr{Enabled: true, URL: "http://sonarr:8989"},
+		Radarr: settings.Arr{Enabled: true, URL: "http://radarr:7878"},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			sinkKey, _, err := prowlarrRedirect(t, tt.target)
-			if refused, ok := errors.AsType[*httpx.RedirectRefusedError](err); !ok || refused.Reason != httpx.RedirectOtherOrigin {
-				t.Errorf("redirect error = %v, want a RedirectOtherOrigin refusal", err)
+	for name, tc := range map[string]struct {
+		conn    *settings.Connections
+		keys    testSecrets
+		want    []string
+		wantLog string
+	}{
+		"nothing enabled walks nothing":  {conn: &settings.Connections{}, keys: harnessKeys},
+		"a URL alone is not enabled":     {conn: &settings.Connections{Sonarr: settings.Arr{URL: "http://sonarr:8989"}}, keys: harnessKeys},
+		"both enabled with keys":         {conn: both, keys: harnessKeys, want: []string{"sonarr", "radarr"}},
+		"an enabled arr with no API key": {conn: both, keys: testSecrets{radarrKey: "test-key"}, want: []string{"radarr"}, wantLog: "sonarr.api_key"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := capture.Default(t)
+			a := newTestArrSet(t, tc.conn, &tc.keys)
+			if got := a.walker.EnabledArrs(); !slices.Equal(got, tc.want) {
+				t.Errorf("walked arrs = %v, want %v", got, tc.want)
 			}
-			if sinkKey != "" {
-				t.Errorf("redirect target received X-Api-Key %q, want no request", sinkKey)
+			if tc.wantLog != "" && !rec.HasAttr("sonarr is enabled but its API key is not set; sonarr is not walked", "secret", tc.wantLog) {
+				t.Errorf("no ERROR names %s: %v", tc.wantLog, rec.Records())
 			}
 		})
 	}
 }
 
-// TestProwlarrClientFollowsItsOrigin pins that the policy still follows a
-// redirect within the Prowlarr origin, rather than refusing every hop.
-func TestProwlarrClientFollowsItsOrigin(t *testing.T) {
-	_, finalKey, err := prowlarrRedirect(t, func(string) string { return "/final" })
-	if err != nil {
-		t.Fatalf("same-origin redirect: %v, want it followed", err)
-	}
-	if finalKey != "prowlarr-key" {
-		t.Errorf("same-origin target X-Api-Key = %q, want %q", finalKey, "prowlarr-key")
-	}
-}
-
-// RFC 4007 section 11.2 leaves zone-ID representation implementation-defined, so
-// httpx compares it byte-for-byte and treats a case change as another origin.
-func TestProwlarrClientComparesIPv6ZonesExactly(t *testing.T) {
-	via, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://[fe80::1%25eth0]:9696/api", http.NoBody)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://[fe80::1%25ETH0]:9696/api", http.NoBody)
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = newProwlarrClient().CheckRedirect(req, []*http.Request{via})
-	if refused, ok := errors.AsType[*httpx.RedirectRefusedError](err); !ok || refused.Reason != httpx.RedirectOtherOrigin {
-		t.Errorf("redirect to a zone differing only in case: %v, want a RedirectOtherOrigin refusal", err)
-	}
-}
-
-// TestFilterOptions pins the config-to-filter field mapping so a swapped or
-// dropped field in the wiring cannot silently invert a content filter. The
-// AnimeBytes tracker toggle is not part of filter.Options (it rides
-// compare.Config / audit.Config directly).
-func TestFilterOptions(t *testing.T) {
-	cfg := &config.Config{ExcludeRemux: true, RequireDualAudio: false, AnimeBytes: true}
-	got := filterOptions(cfg)
-	if !got.ExcludeRemux {
-		t.Error("ExcludeRemux = false, want true")
-	}
-	if got.RequireDualAudio {
-		t.Error("RequireDualAudio = true, want false")
-	}
-}
-
-// TestUpstreamConfig pins the config-to-indexer upstream field mapping shared
-// by the feed writer and the feed server, so a swapped or dropped field in the
-// wiring cannot route Nyaa searches at the AB endpoint or hand the wrong
-// credential to an upstream.
-func TestUpstreamConfig(t *testing.T) {
-	cfg := &config.Config{
-		IndexerNyaaTorznabURL: "http://prowlarr:9696/22/api",
-		IndexerABTorznabURL:   "http://prowlarr:9696/2/api",
-		IndexerProwlarrAPIKey: "pk-3x",
-		IndexerABPasskey:      "ab-4y",
-	}
-	got := upstreamConfig(cfg)
-	if got.NyaaTorznabURL != cfg.IndexerNyaaTorznabURL {
-		t.Errorf("NyaaTorznabURL = %q, want %q", got.NyaaTorznabURL, cfg.IndexerNyaaTorznabURL)
-	}
-	if got.ABTorznabURL != cfg.IndexerABTorznabURL {
-		t.Errorf("ABTorznabURL = %q, want %q", got.ABTorznabURL, cfg.IndexerABTorznabURL)
-	}
-	if got.ProwlarrAPIKey != cfg.IndexerProwlarrAPIKey {
-		t.Errorf("ProwlarrAPIKey = %q, want %q", got.ProwlarrAPIKey, cfg.IndexerProwlarrAPIKey)
-	}
-	if got.ABPasskey != cfg.IndexerABPasskey {
-		t.Errorf("ABPasskey = %q, want %q", got.ABPasskey, cfg.IndexerABPasskey)
-	}
-}
-
-// TestLogConfigMasksInvalidRunMode pins the invalid-mode redaction contract
-// documented in logConfig: an unrecognized run_mode (which may be an expanded
-// ${VAR} secret placed by a config typo) is logged as the fixed marker
-// "invalid", never the raw value. Serial (swaps slog.Default).
-func TestLogConfigMasksInvalidRunMode(t *testing.T) {
-	rec := capture.Default(t)
-
-	cfg := &config.Config{RunMode: "leaked-secret-value-9"}
-	logConfig(cfg, cfg.RunMode)
-
-	if rec.AttrContains("configuration loaded", "", "leaked-secret-value-9") {
-		t.Errorf("startup config log leaks the raw run_mode value: %v", rec.Records())
-	}
-	if !rec.HasAttr("configuration loaded", "run_mode", unknownModeMarker) {
-		t.Errorf("run_mode not logged as the fixed marker %q: %v", unknownModeMarker, rec.Records())
-	}
-}
-
-// TestLogConfigLogsResolvedMode pins the contract the resolved-mode
-// parameter exists for: logConfig renders the mode it is PASSED, not the
-// config key. The documented one-shot `report`/`poll` container leaves
-// `mode: daemon` in config.yaml, so an operator filtering that container's
-// Loki stream on run_mode must read the mode the process actually runs.
-// Serial (swaps slog.Default).
-func TestLogConfigLogsResolvedMode(t *testing.T) {
-	rec := capture.Default(t)
-
-	cfg := &config.Config{RunMode: config.RunModeDaemon}
-	logConfig(cfg, modePoll)
-
-	if !rec.HasAttr("configuration loaded", "run_mode", modePoll) {
-		t.Errorf("run_mode not logged as the resolved mode %q: %v", modePoll, rec.Records())
-	}
-}
-
-// TestLoggableModeMasksUnknownMode pins the redaction contract main applies at
-// its terminal log sites: loggableMode passes the known run modes through and
-// maps anything else (which may be an expanded ${VAR} secret placed by a config
-// typo) to the fixed marker "invalid", so the dispatch-failure lines never echo
-// the raw value.
-func TestLoggableModeMasksUnknownMode(t *testing.T) {
-	for _, mode := range []string{config.RunModeDaemon, config.RunModeReport, modePoll} {
-		if got := loggableMode(mode); got != mode {
-			t.Errorf("loggableMode(%q) = %q, want the known mode passed through", mode, got)
+// TestSetupLogging pins LOG_LEVEL and LOG_FORMAT: a set level applies, an
+// unrecognized value falls back to info and is warned of by its variable's
+// name, never its value, since the value may be a misplaced secret. Serial
+// (swaps slog.Default and sets the environment).
+func TestSetupLogging(t *testing.T) {
+	ctx := t.Context()
+	t.Run("a set level applies", func(t *testing.T) {
+		capture.SwapDefault(t, slog.Default())
+		t.Setenv("LOG_LEVEL", "warn")
+		t.Setenv("LOG_FORMAT", "text")
+		setupLogging(io.Discard)
+		if slog.Default().Enabled(ctx, slog.LevelInfo) || !slog.Default().Enabled(ctx, slog.LevelWarn) {
+			t.Error("LOG_LEVEL=warn did not set the warn level")
 		}
-	}
-	const secret = "leaked-secret-value-9"
-	if got := loggableMode(secret); got != "invalid" {
-		t.Errorf("loggableMode(%q) = %q, want the fixed marker %q", secret, got, "invalid")
-	}
-}
-
-// TestLogConfigExternalPollInterval pins the resident-idle rendering: with
-// poll_interval off (PollExternal), the startup line reports "external", not a
-// zero duration. Serial (swaps slog.Default).
-func TestLogConfigExternalPollInterval(t *testing.T) {
-	rec := capture.Default(t)
-
-	cfg := &config.Config{PollExternal: true, RunMode: config.RunModeDaemon}
-	logConfig(cfg, cfg.RunMode)
-
-	// The library's attr assertion compares the RENDERED value, so it pins the
-	// attribute itself rather than a substring of the serialized JSON: a
-	// coincidental match elsewhere in the line cannot satisfy it.
-	if !rec.HasAttr("configuration loaded", "poll_interval", "external") {
-		t.Errorf("poll_interval not rendered as external: %v", rec.Messages())
-	}
+	})
+	t.Run("unrecognized values fall back and name only the variable", func(t *testing.T) {
+		capture.SwapDefault(t, slog.Default())
+		t.Setenv("LOG_LEVEL", "leaked-secret-1")
+		t.Setenv("LOG_FORMAT", "leaked-secret-2")
+		var out bytes.Buffer
+		setupLogging(&out)
+		if slog.Default().Enabled(ctx, slog.LevelDebug) || !slog.Default().Enabled(ctx, slog.LevelInfo) {
+			t.Error("an unrecognized LOG_LEVEL did not fall back to info")
+		}
+		var lines []map[string]any
+		for line := range bytes.Lines(out.Bytes()) {
+			var rec map[string]any
+			if err := json.Unmarshal(line, &rec); err != nil {
+				t.Fatalf("a line is not JSON, so LOG_FORMAT did not fall back to json: %q", line)
+			}
+			lines = append(lines, rec)
+		}
+		var named []any
+		for _, rec := range lines {
+			named = append(named, rec["variable"])
+		}
+		if !slices.Equal(named, []any{"LOG_LEVEL", "LOG_FORMAT"}) {
+			t.Errorf("warnings name %v, want LOG_LEVEL then LOG_FORMAT", named)
+		}
+		if strings.Contains(out.String(), "leaked-secret") {
+			t.Errorf("a warning echoes the variable's value: %s", out.String())
+		}
+	})
 }
 
 // TestArrClientHelpersPassThrough pins the other half of the typed-nil guard:
 // a real client must pass through as a non-nil interface, otherwise the walker
 // would treat an enabled arr as disabled.
 func TestArrClientHelpersPassThrough(t *testing.T) {
-	s, err := sonarr.New("http://sonarr:8989", "k1")
+	s, err := sonarr.New("http://sonarr:8989", masked.NewSecret("k1"))
 	if err != nil {
 		t.Fatalf("sonarr.New: %v", err)
 	}
 	defer s.Close()
-	if got := sonarrClient(s); got == nil {
+	if got := sonarrClient(s, nil); got == nil {
 		t.Error("sonarrClient(non-nil) = nil, want the client as a non-nil interface")
 	}
-	r, err := radarr.New("http://radarr:7878", "k2")
+	r, err := radarr.New("http://radarr:7878", masked.NewSecret("k2"))
 	if err != nil {
 		t.Fatalf("radarr.New: %v", err)
 	}
 	defer r.Close()
-	if got := radarrClient(r); got == nil {
+	if got := radarrClient(r, nil); got == nil {
 		t.Error("radarrClient(non-nil) = nil, want the client as a non-nil interface")
 	}
 }
 
-// TestWriteStarterConfigError pins the first-boot failure contract: a write
-// failure (here a parent path component that is a regular file) surfaces as a
-// wrapped error rather than being swallowed, so main exits 1 with the
-// could-not-write-a-starter log instead of claiming success.
-func TestWriteStarterConfigError(t *testing.T) {
-	dir := t.TempDir()
-	blocker := filepath.Join(dir, "blocker")
-	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(blocker, "config.yaml")
-	err := writeStarterConfig(path)
-	if err == nil {
-		t.Fatalf("writeStarterConfig(%q) = nil, want error (parent is a regular file)", path)
-	}
-	if !strings.Contains(err.Error(), "write starter config") {
-		t.Errorf("err = %q, want it wrapped as write starter config", err)
-	}
-}
-
-// TestBuildScout pins the composition wiring hermetically: with both arrs
-// disabled each role's component graph builds without any network I/O (reportArrs
-// is a no-op on nil clients) and cleanup is callable, and an invalid arr URL
-// propagates as a build error instead of being swallowed.
+// TestBuildScout pins the composition wiring hermetically: with no arr
+// configured the scout builds over a store opened by openStore without any
+// network I/O (reportArrs is a no-op on nil clients) and cleanup is callable,
+// and an enabled arr whose API key is not set is left off rather than failing
+// the build.
 func TestBuildScout(t *testing.T) {
-	t.Run("disabled arrs build hermetically", func(t *testing.T) {
-		b, err := buildScout(t.Context(), &config.Config{}, nil)
-		if err != nil {
-			t.Fatalf("buildScout(zero config) = %v, want nil", err)
-		}
+	d := storeDeps(t, filepath.Join(t.TempDir(), "seadex-scout.db"), nil)
+	db, err := openStore(t.Context(), &d.schema, d.path, d.open)
+	if err != nil {
+		t.Fatalf("openStore = %v", err)
+	}
+	t.Cleanup(func() { _ = db.db.Close() })
+	gs, err := newGates(&d, db.db, &fetchParts{}, nil, func() {})
+	if err != nil {
+		t.Fatalf("newGates = %v", err)
+	}
+	t.Run("no arr builds hermetically", func(t *testing.T) {
+		b := buildScout(t.Context(), &d, (&testSecrets{}).held(), db, nil, &fetchParts{}, outbound{}, gs, &aniListBudget{})
 		if b.scout == nil {
 			t.Fatal("scout = nil, want a wired scout")
 		}
 		b.cleanup()
 	})
-	t.Run("reporter role builds hermetically", func(t *testing.T) {
-		b, err := buildReporter(t.Context(), &config.Config{})
-		if err != nil {
-			t.Fatalf("buildReporter(zero config) = %v, want nil", err)
-		}
-		if b.reporter == nil {
-			t.Fatal("reporter = nil, want a wired reporter")
-		}
-		b.cleanup()
-	})
-	t.Run("invalid sonarr URL propagates", func(t *testing.T) {
-		cfg := &config.Config{SonarrURL: "not-a-url", SonarrAPIKey: "k"}
-		if _, err := buildScout(t.Context(), cfg, nil); err == nil {
-			t.Fatal("buildScout(invalid sonarr URL) = nil, want error")
-		}
-		if _, err := buildReporter(t.Context(), cfg); err == nil {
-			t.Fatal("buildReporter(invalid sonarr URL) = nil, want error")
+	t.Run("an enabled arr with no API key is left off", func(t *testing.T) {
+		parts := &fetchParts{connections: settings.Connections{Sonarr: settings.Arr{Enabled: true, URL: "http://sonarr:8989"}}}
+		b := buildScout(t.Context(), &d, (&testSecrets{}).held(), db, nil, parts, outbound{}, gs, &aniListBudget{})
+		defer b.cleanup()
+		if got := b.fetch.arrs.walker.EnabledArrs(); len(got) != 0 {
+			t.Errorf("walked arrs = %v, want none while SONARR_API_KEY is unset", got)
 		}
 	})
 }
@@ -1049,9 +561,51 @@ func radarrRoutes() map[string]arrRoute {
 	}
 }
 
+// newTestArrSet is newArrSet over conn and keys on gates whose destinations
+// are conn's.
+func newTestArrSet(t *testing.T, conn *settings.Connections, keys *testSecrets) arrSet {
+	t.Helper()
+	a := newArrSet(t.Context(), conn, arrTags{}, keys.arrKeys(), testGates(t, conn), nil, time.Now)
+	t.Cleanup(a.close)
+	return a
+}
+
+// testGates are the upstream gates over a fresh store, their destinations
+// conn's.
+func testGates(t *testing.T, conn *settings.Connections) *gates.Gates {
+	t.Helper()
+	return testPartGates(t, &fetchParts{connections: *conn})
+}
+
+// testPartGates are the upstream gates over a fresh store, their
+// destinations the URLs parts holds.
+func testPartGates(t *testing.T, parts *fetchParts) *gates.Gates {
+	t.Helper()
+	d := storeDeps(t, filepath.Join(t.TempDir(), "seadex-scout.db"), nil)
+	db, err := openStore(t.Context(), &d.schema, d.path, d.open)
+	if err != nil {
+		t.Fatalf("openStore = %v", err)
+	}
+	t.Cleanup(func() { _ = db.db.Close() })
+	gs, err := newGates(&d, db.db, parts, nil, func() {})
+	if err != nil {
+		t.Fatalf("newGates = %v", err)
+	}
+	return gs
+}
+
+// boundArrs is an arr set of sc and rc, either nil, each key bound on its
+// gate; the clients send around the gates' Wrap.
+func boundArrs(t *testing.T, sc *sonarr.Client, rc *radarr.Client) *arrSet {
+	t.Helper()
+	gs := testGates(t, &settings.Connections{})
+	key := masked.NewSecret("test-key")
+	return &arrSet{sonarr: sc, radarr: rc, sonarrBind: gs.Gate(gates.Sonarr).Bind(t.Context(), key), radarrBind: gs.Gate(gates.Radarr).Bind(t.Context(), key)}
+}
+
 func newTestSonarr(t *testing.T, url string) *sonarr.Client {
 	t.Helper()
-	c, err := sonarr.New(url, "test-key", sonarr.WithMaxAttempts(1))
+	c, err := sonarr.New(url, masked.NewSecret("test-key"), sonarr.WithMaxAttempts(1))
 	if err != nil {
 		t.Fatalf("sonarr.New: %v", err)
 	}
@@ -1061,7 +615,7 @@ func newTestSonarr(t *testing.T, url string) *sonarr.Client {
 
 func newTestRadarr(t *testing.T, url string) *radarr.Client {
 	t.Helper()
-	c, err := radarr.New(url, "test-key", radarr.WithMaxAttempts(1))
+	c, err := radarr.New(url, masked.NewSecret("test-key"), radarr.WithMaxAttempts(1))
 	if err != nil {
 		t.Fatalf("radarr.New: %v", err)
 	}
@@ -1118,13 +672,13 @@ func TestReportArrsLogsAPIAndFeatures(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := capture.Default(t)
-			reportArrs(t.Context(), newTestSonarr(t, newFakeArr(t, tc.routes()).URL), nil)
+			reportArrs(t.Context(), boundArrs(t, newTestSonarr(t, newFakeArr(t, tc.routes()).URL), nil))
 
 			if n := rec.CountExact("sonarr reachable"); n != 1 {
 				t.Fatalf("sonarr reachable lines = %d, want 1; messages = %q", n, rec.Messages())
 			}
 			for key, want := range tc.want {
-				if got, _ := rec.AttrValueExact("sonarr reachable", key); got != want {
+				if got, _ := rec.AttrValueExact("sonarr reachable", capture.AttrName(key)); got != want {
 					t.Errorf("sonarr reachable %s = %q, want %q", key, got, want)
 				}
 			}
@@ -1138,12 +692,12 @@ func TestReportArrsLogsAPIAndFeatures(t *testing.T) {
 	}
 	t.Run("Radarr (API v3)", func(t *testing.T) {
 		rec := capture.Default(t)
-		reportArrs(t.Context(), nil, newTestRadarr(t, newFakeArr(t, radarrRoutes()).URL))
+		reportArrs(t.Context(), boundArrs(t, nil, newTestRadarr(t, newFakeArr(t, radarrRoutes()).URL)))
 
 		if n := rec.CountExact("radarr reachable"); n != 1 {
 			t.Fatalf("radarr reachable lines = %d, want 1; messages = %q", n, rec.Messages())
 		}
-		for key, want := range map[string]string{"version": "6.4.4.10685", "api": "v3", "deprecated": "false"} {
+		for key, want := range map[capture.AttrName]string{"version": "6.4.4.10685", "api": "v3", "deprecated": "false"} {
 			if got, _ := rec.AttrValueExact("radarr reachable", key); got != want {
 				t.Errorf("radarr reachable %s = %q, want %q", key, got, want)
 			}
@@ -1178,27 +732,25 @@ func TestSonarrReachableAttrsNamesEachFeature(t *testing.T) {
 	}
 }
 
-// TestReportArrsUnsupportedAPIIsOneError pins the unsupported arm:
+// TestReportArrsUnsupportedAPIIsOneWarn pins the unsupported arm:
 // a server arrapi refuses with an *arrapi.UnsupportedAPIError, whatever the
-// reason, logs one ERROR "<arr> API unsupported" carrying the error's own
-// one-line text, and no reachable or ping-failed line; the message is a
-// log-contract row of docs/monitoring.md. Each fake reproduces
+// reason, logs one WARN "<arr> API unsupported" carrying class and the
+// reason's code and no error text, and no reachable or ping-failed line. The
+// start-up probe is an attempt, so WARN at most: the arr's problem episode,
+// opened by the first full check's walk, is the ERROR. Each fake reproduces
 // the detection arm arrapi's internal/detect tests drive for that reason; the
 // test first confirms the fake yields it. Serial (swaps slog.Default).
-func TestReportArrsUnsupportedAPIIsOneError(t *testing.T) {
-	contract, err := logcontract.Load(".")
-	if err != nil {
-		t.Fatalf("load the log contract: %v", err)
-	}
+func TestReportArrsUnsupportedAPIIsOneWarn(t *testing.T) {
 	html := `<!doctype html><html><body>Sonarr</body></html>`
 	tests := []struct {
 		routes map[string]arrRoute
 		name   string
 		arr    string
+		code   string
 		reason arrapi.UnsupportedReason
 	}{
 		{
-			name: "Sonarr 5 with /api/v5 blocked", arr: "sonarr", reason: arrapi.ReasonV5Unreachable,
+			name: "Sonarr 5 with /api/v5 blocked", arr: "sonarr", code: "v5_unreachable", reason: arrapi.ReasonV5Unreachable,
 			routes: map[string]arrRoute{
 				"/api":                  sonarr5Routes()["/api"],
 				"/api/v5/system/status": {code: 404, body: "blocked"},
@@ -1206,29 +758,29 @@ func TestReportArrsUnsupportedAPIIsOneError(t *testing.T) {
 		},
 		{
 			// Never Sonarr 5 over /api/v3: /api and /api/v5 hidden, only the v3 status answers.
-			name: "Sonarr 5 reachable only over /api/v3", arr: "sonarr", reason: arrapi.ReasonV5Unreachable,
+			name: "Sonarr 5 reachable only over /api/v3", arr: "sonarr", code: "v5_unreachable", reason: arrapi.ReasonV5Unreachable,
 			routes: map[string]arrRoute{
 				"/api/v3/system/status": {code: 200, version: "5.0.0.2635", body: `{"appName":"Sonarr","version":"5.0.0.2635"}`},
 			},
 		},
 		{
-			name: "Sonarr 3", arr: "sonarr", reason: arrapi.ReasonUnsupportedVersion,
+			name: "Sonarr 3", arr: "sonarr", code: "unsupported_version", reason: arrapi.ReasonUnsupportedVersion,
 			routes: map[string]arrRoute{
 				"/api":                  {code: 200, version: "3.0.10.1567", body: `{"current":"v3","deprecated":[]}`},
 				"/api/v3/system/status": {code: 200, version: "3.0.10.1567", body: `{"appName":"Sonarr","version":"3.0.10.1567"}`},
 			},
 		},
 		{
-			name: "a Sonarr announcing only API v6", arr: "sonarr", reason: arrapi.ReasonUnknownGeneration,
+			name: "a Sonarr announcing only API v6", arr: "sonarr", code: "unknown_generation", reason: arrapi.ReasonUnknownGeneration,
 			routes: map[string]arrRoute{
 				"/api":                  {code: 200, version: "6.0.0.1", body: `{"current":"v6","deprecated":[]}`},
 				"/api/v6/system/status": {code: 200, version: "6.0.0.1", body: `{"appName":"Sonarr","version":"6.0.0.1"}`},
 			},
 		},
-		{name: "Radarr behind the Sonarr URL", arr: "sonarr", reason: arrapi.ReasonWrongApp, routes: radarrRoutes()},
-		{name: "Sonarr behind the Radarr URL", arr: "radarr", reason: arrapi.ReasonWrongApp, routes: sonarr4Routes()},
+		{name: "Radarr behind the Sonarr URL", arr: "sonarr", code: "wrong_app", reason: arrapi.ReasonWrongApp, routes: radarrRoutes()},
+		{name: "Sonarr behind the Radarr URL", arr: "radarr", code: "wrong_app", reason: arrapi.ReasonWrongApp, routes: sonarr4Routes()},
 		{
-			name: "a web page at every status path", arr: "sonarr", reason: arrapi.ReasonNotAPI,
+			name: "a web page at every status path", arr: "sonarr", code: "not_api", reason: arrapi.ReasonNotAPI,
 			routes: map[string]arrRoute{
 				"/api":                  {code: 200, body: html},
 				"/api/v5/system/status": {code: 200, body: html},
@@ -1236,7 +788,7 @@ func TestReportArrsUnsupportedAPIIsOneError(t *testing.T) {
 			},
 		},
 		{
-			name: "a proxy stripping X-Application-Version", arr: "sonarr", reason: arrapi.ReasonNoVersionHeader,
+			name: "a proxy stripping X-Application-Version", arr: "sonarr", code: "no_version_header", reason: arrapi.ReasonNoVersionHeader,
 			routes: map[string]arrRoute{
 				"/api":                  {code: 200, body: `{"current":"v3","deprecated":[]}`},
 				"/api/v3/system/status": {code: 200, body: `{"appName":"Sonarr","version":"4.0.20.3014"}`},
@@ -1262,28 +814,34 @@ func TestReportArrsUnsupportedAPIIsOneError(t *testing.T) {
 			}
 
 			rec := capture.Default(t)
-			reportArrs(t.Context(), sc, rc)
+			reportArrs(t.Context(), boundArrs(t, sc, rc))
 
 			msg := tc.arr + " API unsupported"
-			if n := rec.CountLevel(slog.LevelError, msg); n != 1 {
-				t.Fatalf("%q ERROR lines = %d, want 1; messages = %q", msg, n, rec.Messages())
+			if n := rec.CountLevel(slog.LevelWarn, msg); n != 1 {
+				t.Fatalf("%q WARN lines = %d, want 1; messages = %q", msg, n, rec.Messages())
 			}
-			if got, _ := rec.AttrValueExact(msg, "error"); got != err.Error() || strings.ContainsAny(got, "\r\n") {
-				t.Errorf("error attr = %q, want the error's one-line text %q", got, err.Error())
+			if n := rec.CountLevel(slog.LevelError, ""); n != 0 {
+				t.Errorf("ERROR lines = %d, want 0; messages = %q", n, rec.Messages())
+			}
+			if got, _ := rec.AttrValueExact(capture.Message(msg), "class"); got != "arr_unsupported" {
+				t.Errorf("class attr = %q, want arr_unsupported", got)
+			}
+			if got, _ := rec.AttrValueExact(capture.Message(msg), "reason"); got != tc.code {
+				t.Errorf("reason attr = %q, want %q", got, tc.code)
+			}
+			if got, ok := rec.AttrValueExact(capture.Message(msg), "error"); ok {
+				t.Errorf("error attr = %q, want none: the error's text can quote the server", got)
 			}
 			if rec.Contains(tc.arr+" reachable") || rec.Contains(tc.arr+" ping failed at startup") {
-				t.Errorf("messages = %q, want no reachable or ping-failed line beside the ERROR", rec.Messages())
-			}
-			if !slices.Contains(contract.Messages[msg], "error") {
-				t.Errorf("%s lists %q with attributes %q, want a log-contract row carrying error", logcontract.Path, msg, contract.Messages[msg])
+				t.Errorf("messages = %q, want no reachable or ping-failed line beside the unsupported line", rec.Messages())
 			}
 		})
 	}
 }
 
 // TestReportArrsUnreachableArrWarns pins the transient arm: an arr that answers
-// 500 everywhere logs the WARN ping-failed line, never the ERROR reserved for an
-// unsupported API, and startup goes on. Serial (swaps slog.Default).
+// 500 everywhere logs the WARN ping-failed line, never the unsupported-API
+// line, and startup goes on. Serial (swaps slog.Default).
 func TestReportArrsUnreachableArrWarns(t *testing.T) {
 	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "boom", http.StatusInternalServerError)
@@ -1291,161 +849,28 @@ func TestReportArrsUnreachableArrWarns(t *testing.T) {
 	t.Cleanup(down.Close)
 	rec := capture.Default(t)
 
-	reportArrs(t.Context(), newTestSonarr(t, down.URL), newTestRadarr(t, down.URL))
+	reportArrs(t.Context(), boundArrs(t, newTestSonarr(t, down.URL), newTestRadarr(t, down.URL)))
 
 	for _, arr := range []string{"sonarr", "radarr"} {
 		if n := rec.CountLevel(slog.LevelWarn, arr+" ping failed at startup"); n != 1 {
 			t.Errorf("%s ping-failed WARN lines = %d, want 1; messages = %q", arr, n, rec.Messages())
 		}
 		if rec.Contains(arr + " API unsupported") {
-			t.Errorf("%s logged the unsupported-API ERROR for a 500", arr)
+			t.Errorf("%s logged the unsupported-API line for a 500", arr)
 		}
-	}
-}
-
-// TestRunReportRefusesWhenLockHeld pins the report concurrency refusal end to
-// end: with another run holding the report lock, runReport returns
-// ErrReportRunning before building any component, so the refusal is
-// hermetic (no network I/O) and two reports can never race onto the same
-// timestamped filename pair.
-func TestRunReportRefusesWhenLockHeld(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "reports")
-	release, err := cycle.TryReportLock(dir)
-	if err != nil {
-		t.Fatalf("holding the report lock: %v", err)
-	}
-	defer release()
-
-	err = runReport(&config.Config{ReportDir: dir})
-	if !errors.Is(err, cycle.ErrReportRunning) {
-		t.Fatalf("runReport with the lock held = %v, want ErrReportRunning", err)
-	}
-}
-
-// TestRunReportRejectsRelativeReportDir pins the report-path guard on report.dir:
-// every report write goes through an absolute-path-only writer, so a relative value
-// cannot produce either half of the pair and the run fails before it spends the
-// ~25m walk. Config still admits the value at load (a daemon never writes a
-// report), so this is the only place the outcome changes. Hermetic: the refusal
-// precedes the report lock and every component build, and the error names the key
-// without echoing the secret-capable value.
-func TestRunReportRejectsRelativeReportDir(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		dir     string
-		wantErr bool
-	}{
-		{"relative", "rel-report-dir", true},
-		{"empty", "", true},
-		{"dot-relative", "./reports", true},
-		{"absolute", filepath.Join(t.TempDir(), "reports"), false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			err := checkReportDir(tc.dir)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("checkReportDir(%q) = %v, wantErr %v", tc.dir, err, tc.wantErr)
-			}
-		})
-	}
-
-	err := runReport(&config.Config{ReportDir: "rel-report-dir"})
-	if err == nil {
-		t.Fatal("runReport with a relative report.dir = nil, want an error")
-	}
-	if strings.Contains(err.Error(), "rel-report-dir") {
-		t.Errorf("report.dir error echoes the configured value: %v", err)
-	}
-	if _, statErr := os.Stat("rel-report-dir"); statErr == nil {
-		t.Error("runReport created the relative report dir before refusing")
-	}
-}
-
-// TestRunReportProbesReportDirBeforeTheWalk pins that runReport refuses a
-// report.dir the pair's owner-only writes would fail on BEFORE it builds anything.
-// The probe is stubbed with the ACL-widening refusal, which root cannot provoke on
-// a test filesystem. Serial (swaps probeWritable).
-func TestRunReportProbesReportDirBeforeTheWalk(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "reports")
-	probed := false
-	probeWritable = func(_ context.Context, d string, _ ...atomicfile.Option) (atomicfile.ProbeResult, error) {
-		probed = true
-		return atomicfile.ProbeResult{
-			Dir:   d,
-			Stage: atomicfile.ProbeStageCreate,
-			Err:   fmt.Errorf("%w: %s/.atomicfile-1.tmp: asked 0600, stored 0670", atomicfile.ErrModeNotStored, d),
-		}, nil
-	}
-	t.Cleanup(func() { probeWritable = atomicfile.ProbeWritable })
-
-	err := runReport(&config.Config{ReportDir: dir})
-	if !probed {
-		t.Fatalf("runReport(%q) never probed report.dir; err = %v", dir, err)
-	}
-	if !errors.Is(err, atomicfile.ErrModeNotStored) {
-		t.Fatalf("runReport(%q) = %v, want the probe's ErrModeNotStored", dir, err)
-	}
-	for _, want := range []string{"report.dir", "ACL"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("runReport(%q) error = %q, want it to name %q", dir, err, want)
-		}
-	}
-	if strings.Contains(err.Error(), dir) {
-		t.Errorf("report.dir probe error echoes the configured value: %v", err)
-	}
-}
-
-// TestProbeReportDirAsksForOwnerOnlyMode pins the probe's mode intent. An
-// Option is opaque, so the options the probe receives are replayed through a
-// real write and the file it leaves is what they mean. Serial (swaps
-// probeWritable).
-func TestProbeReportDirAsksForOwnerOnlyMode(t *testing.T) {
-	var got []atomicfile.Option
-	probeWritable = func(_ context.Context, d string, opts ...atomicfile.Option) (atomicfile.ProbeResult, error) {
-		got = opts
-		return atomicfile.ProbeResult{Dir: d}, nil
-	}
-	t.Cleanup(func() { probeWritable = atomicfile.ProbeWritable })
-
-	if err := probeReportDir(t.Context(), t.TempDir()); err != nil {
-		t.Fatalf("probeReportDir() = %v, want nil", err)
-	}
-	replay := filepath.Join(t.TempDir(), "replay")
-	if _, err := atomicfile.WriteFile(t.Context(), replay, []byte("x"), got...); err != nil {
-		t.Fatalf("Setup: WriteFile(replay) with the probe's options: %v", err)
-	}
-	info, err := os.Stat(replay)
-	if err != nil {
-		t.Fatalf("Setup: Stat(replay): %v", err)
-	}
-	if perm := info.Mode().Perm(); perm != 0o600 {
-		t.Errorf("probeReportDir probed with options that write mode %v, want -rw-------: the probe "+
-			"must ask for the mode the report pair is written at", perm)
-	}
-}
-
-// TestProbeReportDirAcceptsWritableDir pins the real probe's pass path: a
-// writable report.dir passes and the probe leaves nothing behind in it.
-func TestProbeReportDirAcceptsWritableDir(t *testing.T) {
-	dir := t.TempDir()
-	if err := probeReportDir(t.Context(), dir); err != nil {
-		t.Fatalf("probeReportDir(%q) = %v, want nil", dir, err)
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatalf("ReadDir(%q): %v", dir, err)
-	}
-	if len(entries) != 0 {
-		t.Errorf("probeReportDir(%q) left %d entries behind, want 0", dir, len(entries))
 	}
 }
 
 // TestLogArrStartupFailureClassifies pins logArrStartupFailure's levels: a
 // cancelled startup check is a routine shutdown (DEBUG), an unsupported API
-// found anywhere in the chain is the ERROR an operator must fix, and any other
-// failure is the WARN ping-failed line. Serial (swaps slog.Default).
+// found anywhere in the chain is the WARN unsupported line, and any other
+// failure is the WARN ping-failed line. Each line carries the failure's class
+// attributes and no arr text or URL. Serial (swaps slog.Default).
 func TestLogArrStartupFailureClassifies(t *testing.T) {
+	const sentinel = "pk-9f2c41"
 	tests := []struct {
 		err   error
+		attrs map[string]string
 		name  string
 		msg   string
 		level slog.Level
@@ -1456,11 +881,23 @@ func TestLogArrStartupFailureClassifies(t *testing.T) {
 		},
 		{
 			name: "a wrapped unsupported API", err: fmt.Errorf("info: %w", &arrapi.UnsupportedAPIError{Reason: arrapi.ReasonWrongApp, App: "Radarr", Want: "Sonarr"}),
-			level: slog.LevelError, msg: "sonarr API unsupported",
+			level: slog.LevelWarn, msg: "sonarr API unsupported",
+			attrs: map[string]string{"class": "arr_unsupported", "reason": "wrong_app"},
 		},
 		{
 			name: "a server error", err: &arrapi.StatusError{Path: "/api", Code: 503},
 			level: slog.LevelWarn, msg: "sonarr ping failed at startup",
+			attrs: map[string]string{"class": "arr_status", "status": "503"},
+		},
+		{
+			name: "a server error quoting a tracker url",
+			err: &arrapi.StatusError{
+				Path: "/api", Code: 500,
+				Message: "indexer " + sentinel + " failed",
+				Body:    "see https://tracker.example/rss/" + sentinel + "/feed",
+			},
+			level: slog.LevelWarn, msg: "sonarr ping failed at startup",
+			attrs: map[string]string{"class": "arr_status", "status": "500"},
 		},
 	}
 	for _, tc := range tests {
@@ -1476,303 +913,579 @@ func TestLogArrStartupFailureClassifies(t *testing.T) {
 			if records[0].Level != tc.level || records[0].Message != tc.msg {
 				t.Errorf("record = %v %q, want %v %q", records[0].Level, records[0].Message, tc.level, tc.msg)
 			}
+			got := map[string]string{}
+			records[0].Attrs(func(a slog.Attr) bool {
+				got[a.Key] = a.Value.String()
+				return true
+			})
+			if !maps.Equal(got, tc.attrs) {
+				t.Errorf("attributes = %v, want %v", got, tc.attrs)
+			}
+			for _, v := range got {
+				if strings.Contains(v, sentinel) || strings.Contains(v, "://") {
+					t.Errorf("attribute value %q carries arr text or a URL", v)
+				}
+			}
 		})
 	}
 }
 
-// TestDispatchRoutesReportMode pins the mode-routing switch: a valid
-// report-mode config reaches runReport (proved hermetically by holding the
-// report lock first, so runReport refuses with ErrReportRunning before any
-// network I/O).
-func TestDispatchRoutesReportMode(t *testing.T) {
-	boot := bootConfig{path: "/config/config.yaml", cfg: config.Config{
-		RunMode:   config.RunModeReport,
-		SonarrURL: "http://sonarr:8989", SonarrAPIKey: "k",
-		ReportDir: holdReportLock(t),
-	}}
-	err := dispatch(config.RunModeReport, &boot)
-	if !errors.Is(err, cycle.ErrReportRunning) {
-		t.Fatalf("dispatch(report, valid config) = %v, want ErrReportRunning", err)
-	}
-}
-
-// TestRunReportReleasesLockOnBuildFailure pins the deferred lock release: a
-// failed buildReporter (invalid sonarr URL, no network I/O) must not leak the
-// report lock, or every subsequent report would refuse with ErrReportRunning
-// until restart.
-func TestRunReportReleasesLockOnBuildFailure(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "reports")
-	cfg := &config.Config{ReportDir: dir, SonarrURL: "not-a-url", SonarrAPIKey: "k"}
-
-	err := runReport(cfg)
-	if err == nil {
-		t.Fatal("runReport(invalid sonarr URL) = nil, want a build error")
-	}
-	if errors.Is(err, cycle.ErrReportRunning) {
-		t.Fatalf("err = %v, want a build error, not a lock refusal", err)
-	}
-
-	release, err := cycle.TryReportLock(dir)
-	if err != nil {
-		t.Fatalf("report lock still held after the failed run: %v", err)
-	}
-	release()
-}
-
 // TestBuildIndexer pins the Torznab feed server wiring hermetically: a
 // configured feed builds a non-nil server (New is pure assembly, so nothing is
-// loaded yet) and cleanup is callable; an unconfigured one builds nothing, which
-// is the socket-less posture and what makes the compare cycle's in-process
-// handover nil.
+// loaded yet) and cleanup is callable; an unconfigured one builds nothing,
+// which is what makes the compare cycle's in-process handover nil.
 func TestBuildIndexer(t *testing.T) {
-	cfg := &config.Config{
-		IndexerNyaaTorznabURL: "http://prowlarr:9696/22/api",
-		IndexerAPIKey:         "feed-key",
-	}
-	bi := buildIndexer(cfg)
-	if bi.indexer == nil {
-		t.Fatal("indexer = nil, want a wired Torznab feed server")
+	bi := indexerOnStore(t, &settings.Indexer{NyaaTorznabURL: "http://prowlarr:9696/22/api"}, &testSecrets{feedKey: "feed-key"})
+	if bi.indexer == nil || bi.sink == nil {
+		t.Fatalf("indexer %v, sink %v; want a wired Torznab feed server and its request sink", bi.indexer, bi.sink)
 	}
 	bi.cleanup()
 
-	unconfigured := buildIndexer(&config.Config{})
-	if unconfigured.indexer != nil {
-		t.Error("indexer != nil for an unconfigured feed, want none built (the daemon binds no HTTP port)")
+	unconfigured := indexerOnStore(t, &settings.Indexer{}, &testSecrets{})
+	if unconfigured.indexer != nil || unconfigured.sink != nil {
+		t.Error("an unconfigured feed built a server or a sink, want none (the Torznab tree answers 503)")
 	}
 	unconfigured.cleanup()
 }
 
-// TestStartIndexerUnconfiguredIsNoOp pins the socket-less contract: with no
-// Prowlarr Torznab URL configured, startIndexer builds no indexer and starts
-// no goroutine (no log record from an indexer Supervise/stop path), and the
-// returned stop func returns immediately instead of waiting on a goroutine.
-// Serial (capture swaps slog.Default).
-func TestStartIndexerUnconfiguredIsNoOp(t *testing.T) {
-	rec := capture.Default(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	stop := startIndexer(ctx, buildIndexer(&config.Config{}))
-	stop()
-
-	if msgs := rec.Messages(); len(msgs) != 0 {
-		t.Errorf("startIndexer(unconfigured) logged %v, want no indexer activity", msgs)
-	}
-}
-
-// TestNewArrClientsRadarrErrorClosesSonarr pins the partial-construction
-// cleanup contract: when Radarr's constructor fails after Sonarr's succeeded,
-// the error names the radarr client and no half-built client pair escapes
-// (both returned clients are nil; the already-built Sonarr client is closed
-// on this path rather than leaked).
-func TestNewArrClientsRadarrErrorClosesSonarr(t *testing.T) {
-	cfg := &config.Config{
-		SonarrURL: "http://sonarr:8989", SonarrAPIKey: "k1",
-		RadarrURL: "not-a-url", RadarrAPIKey: "k2",
-	}
-	s, r, err := newArrClients(cfg)
-	if err == nil {
-		t.Fatal("err = nil, want error for an invalid radarr URL beside a valid sonarr")
-	}
-	if !strings.Contains(err.Error(), "radarr client") {
-		t.Errorf("err = %q, want it to name the radarr client", err)
-	}
-	if s != nil || r != nil {
-		t.Errorf("clients = (%v, %v), want (nil, nil) on a constructor error", s, r)
-	}
-}
-
-// TestWriteStarterConfigOwnerOnlyMode pins the documented owner-only mode of
-// the generated starter config (starterFileMode): the file is where the
-// operator may paste arr API keys and the AB passkey, so it must be created
-// 0600. atomicfile applies the mode via Chmod (umask-independent), so the
-// assertion is deterministic.
-func TestWriteStarterConfigOwnerOnlyMode(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.yaml")
-	if err := writeStarterConfig(path); err != nil {
-		t.Fatalf("writeStarterConfig(%q) = %v, want nil", path, err)
-	}
-	info, err := os.Stat(path)
+// indexerOnStore is buildIndexer for ix over a fresh store, closed at the
+// test's end.
+func indexerOnStore(t *testing.T, ix *settings.Indexer, keys *testSecrets) builtIndexer {
+	t.Helper()
+	ss, err := newStoreSchema(time.Now)
 	if err != nil {
-		t.Fatalf("stat starter: %v", err)
+		t.Fatal(err)
 	}
-	if got := info.Mode().Perm(); got != 0o600 {
-		t.Errorf("starter config mode = %o, want 0600 (owner-only: the file is where API keys get pasted)", got)
+	db, err := openStore(t.Context(), &ss, filepath.Join(t.TempDir(), "seadex-scout.db"), store.Options{Build: "test"})
+	if err != nil {
+		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = db.db.Close() })
+	return buildIndexer(ix, keys.held(), &db, &ss, outbound{}, nil, time.Now, nil)
 }
 
-// TestStartIndexerLogsRunErrorAndStops pins the configured half of startIndexer:
-// the feed goroutine is launched, a Supervise failure is logged as the component=indexer
-// ERROR fault line, and the returned stop func waits for the goroutine rather than
-// deadlocking or returning before the record is written. The failure used is
-// the indexer's fail-closed refusal on an empty feed_api_key, which returns before
-// any port bind and before every context check, so the message is stable even if
-// stop's cancel wins the race. Serial: capture swaps slog.Default.
-func TestStartIndexerLogsRunErrorAndStops(t *testing.T) {
-	rec := capture.Default(t)
-	ctx := t.Context()
-
-	cfg := &config.Config{IndexerNyaaTorznabURL: "http://prowlarr:9696/22/api"}
-	stop := startIndexer(ctx, buildIndexer(cfg))
-	stop() // must wait for the goroutine's terminal log, then return
-
-	if !rec.Contains("indexer feed stopped") {
-		t.Fatalf("missing the indexer feed stopped ERROR line: %v", rec.Messages())
-	}
-	for _, r := range rec.Records() {
-		if r.Message == "indexer feed stopped" && r.Level != slog.LevelError {
-			t.Errorf("level = %v, want ERROR (a Run failure outside shutdown is a fault)", r.Level)
-		}
-	}
-}
-
-// TestRunPollBuildFailure pins runPoll's pre-cycle failure contract: a build
-// failure with no shutdown signal propagates as the ordinary error (exit 1)
-// and must never read as an interruption (an errors.Is(context.Canceled)
-// result would make main demote a genuine misconfiguration to the
-// routine-shutdown WARN, keeping it off the level=ERROR cycle-error alert).
-// Hermetic: the invalid sonarr URL fails newArrClients before any network
-// I/O, cycle-lock creation, or health-marker write.
-func TestRunPollBuildFailure(t *testing.T) {
-	err := runPoll(&config.Config{SonarrURL: "not-a-url", SonarrAPIKey: "k"})
-	if err == nil {
-		t.Fatal("runPoll(invalid sonarr URL) = nil, want a build error (exit 1)")
-	}
-	if errors.Is(err, context.Canceled) {
-		t.Errorf("err = %v, must not read as an interruption (main would demote the fault to WARN)", err)
-	}
-	if !strings.Contains(err.Error(), "sonarr client") {
-		t.Errorf("err = %q, want the sonarr client build failure", err)
-	}
-}
-
-// TestDispatchOutcome pins the two operator-visible contracts main derives from
-// a dispatch error: the slog level the cycle-error Loki alert keys on
-// (level=ERROR) and the exit code a scheduler reads. The self-heal rule decides
-// both - a designed outcome or a routine shutdown is a WARN, and only a refused
-// concurrent report (which owes nothing, because the run holding the lock is
-// producing the report) exits 0.
+// TestDispatchOutcome pins the level and message of the daemon's start error
+// line: a routine shutdown is a WARN, anything else an ERROR.
 func TestDispatchOutcome(t *testing.T) {
 	for name, tc := range map[string]struct {
 		err       error
-		starter   bool
 		wantLevel slog.Level
 		wantMsg   string
-		wantExit  int
 	}{
-		"starter the environment did not complete": {
-			err:       fmt.Errorf("%w in /config/config.yaml: no arr configured", errInvalidConfig),
-			starter:   true,
-			wantLevel: slog.LevelWarn,
-			wantMsg:   "no config found; wrote a starter config, but it cannot start yet: " + starterHint + ", then restart",
-			wantExit:  1,
-		},
-		"operator's invalid file": {
-			err:       fmt.Errorf("%w in /config/config.yaml: no arr configured", errInvalidConfig),
-			wantLevel: slog.LevelError,
-			wantMsg:   "seadex-scout failed",
-			wantExit:  1,
-		},
-		"refused concurrent report": {
-			err:       fmt.Errorf("acquire report lock: %w", cycle.ErrReportRunning),
-			wantLevel: slog.LevelWarn,
-			wantMsg:   "report skipped; another report is already running",
-			wantExit:  0,
-		},
 		"shutdown": {
 			err:       fmt.Errorf("cycle: %w", context.Canceled),
 			wantLevel: slog.LevelWarn,
 			wantMsg:   "seadex-scout interrupted by shutdown",
-			wantExit:  1,
 		},
 		"operation timeout is a genuine fault": {
 			err:       fmt.Errorf("walk: %w", context.DeadlineExceeded),
 			wantLevel: slog.LevelError,
 			wantMsg:   "seadex-scout failed",
-			wantExit:  1,
 		},
 		"plain fault": {
 			err:       errors.New("sonarr unreachable"),
 			wantLevel: slog.LevelError,
 			wantMsg:   "seadex-scout failed",
-			wantExit:  1,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			level, msg, exit := dispatchOutcome(tc.err, tc.starter)
+			level, msg := dispatchOutcome(tc.err)
 			if level != tc.wantLevel {
 				t.Errorf("level = %v, want %v", level, tc.wantLevel)
 			}
 			if msg != tc.wantMsg {
 				t.Errorf("msg = %q, want %q", msg, tc.wantMsg)
 			}
-			if exit != tc.wantExit {
-				t.Errorf("exit = %d, want %d", exit, tc.wantExit)
+		})
+	}
+}
+
+// mainHelperArgsEnv re-executes this binary as the app's main with these
+// arguments.
+const mainHelperArgsEnv = "SEADEX_SCOUT_TEST_MAIN_ARGS"
+
+func TestMain(m *testing.M) {
+	if point := os.Getenv(crashPointEnv); point != "" {
+		os.Exit(runCrashChild(point, os.Getenv(crashPathEnv)))
+	}
+	if args, ok := os.LookupEnv(mainHelperArgsEnv); ok {
+		os.Args = append([]string{"seadex-scout"}, strings.Fields(args)...)
+		main()
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+// fileState is what an invocation that opens nothing must leave unchanged
+// under /config.
+type fileState struct {
+	modTime time.Time
+	size    int64
+	mode    fs.FileMode
+}
+
+// startPollDaemon serves a real executor over a new store on sock until the
+// test ends.
+func startPollDaemon(t *testing.T, sock string, run passes.RunFunc) {
+	t.Helper()
+	ss, err := newStoreSchema(time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := openStore(t.Context(), &ss, filepath.Join(t.TempDir(), "seadex-scout.db"), store.Options{Build: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.db.Close() })
+	ex := passes.NewExecutor(run, db.db, db.runs)
+	ln, err := passes.ListenTrigger(sock)
+	if err != nil {
+		t.Fatalf("ListenTrigger(%q) = %v", sock, err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	served := make(chan error, 1)
+	go func() { served <- ex.Serve(ctx, ln) }()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ex.Run(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		ex.Close()
+		<-done
+		if err := <-served; err != nil {
+			t.Errorf("Serve = %v, want nil after the context ended", err)
+		}
+	})
+}
+
+// writeStoreFile leaves a store file with one committed write in dir.
+func writeStoreFile(t *testing.T, dir string) string {
+	t.Helper()
+	path := filepath.Join(dir, "seadex-scout.db")
+	s, err := productionSchema()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(path, s, store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Write(t.Context(), opGoldenSeq, func(tx *store.Tx) error { _, err := tx.Seq(); return err }); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// TestPollExitCode pins the client's verdict on the pass the daemon ran:
+// the process-model cases over the real binary are tests/functional's.
+func TestPollExitCode(t *testing.T) {
+	for name, tc := range map[string]struct {
+		outcome  passes.Outcome
+		wantExit int
+	}{
+		"a pass that finishes exits 0": {passes.Outcome{OK: true}, 0},
+		"a failed pass exits 1":        {passes.Outcome{Reason: "library ingest failed"}, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := capture.Default(t)
+			sock := filepath.Join(t.TempDir(), "run", "trigger.sock")
+			startPollDaemon(t, sock, func(context.Context, passes.Request) passes.Outcome { return tc.outcome })
+
+			if code := runPollClient(t.Context(), nil, sock); code != tc.wantExit {
+				t.Errorf("exit = %d, want %d", code, tc.wantExit)
+			}
+			if tc.outcome.Reason != "" && !rec.AttrContains("", "reason", tc.outcome.Reason) {
+				t.Errorf("no line names the failed pass's reason %q: %v", tc.outcome.Reason, rec.Records())
 			}
 		})
 	}
 }
 
-// TestWatchdogLeaseCoversAColdReconcileAtTheShippedCadence pins the one half of
-// the wedge lease that is the ROOT's: run() arms it from cfg.PollInterval, so
-// the app's own default cadence has to yield a lease a cold reconcile can finish
-// inside. The lease arithmetic and the floor's measured value are pinned beside
-// the mechanism, in internal/cycle's watchdog tests.
-func TestWatchdogLeaseCoversAColdReconcileAtTheShippedCadence(t *testing.T) {
-	// measuredColdReconcile is the observed worst case on a large library (the
-	// typical cold pass is ~25 minutes). At the shipped default the lease has to
-	// survive it, or the watchdog demands the restart that kills the walk before
-	// it can persist the AniList memo - which makes the next boot cold again.
-	const measuredColdReconcile = 2 * time.Hour
-	if got := cycle.WatchdogLease(config.DefaultPollInterval); got <= measuredColdReconcile {
-		t.Errorf("cycle.WatchdogLease(DefaultPollInterval=%v) = %v, want more than the measured %v cold reconcile",
-			config.DefaultPollInterval, got, measuredColdReconcile)
+func TestPollLosesTheDaemon(t *testing.T) {
+	rec := capture.Default(t)
+	sock := filepath.Join(t.TempDir(), "trigger.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		if _, err := bufio.NewReader(conn).ReadString('\n'); err != nil {
+			return
+		}
+		_, _ = conn.Write([]byte(`{"event":"queued"}` + "\n" + `{"event":"started"}` + "\n"))
+	}()
+
+	if code := runPollClient(t.Context(), nil, sock); code != 1 {
+		t.Errorf("exit = %d, want 1", code)
+	}
+	if n := rec.CountLevel(slog.LevelError, "lost the connection to the seadex-scout daemon"); n != 1 {
+		t.Errorf("ERROR lines naming the lost daemon = %d, want 1: %v", n, rec.Messages())
 	}
 }
 
-// TestDetachedWriteError pins the alert-facing exit classification of a
-// shutdown-truncated report write: a routine shutdown reads WARN (excluded from
-// alerts/logql.yaml's SeadexScoutCycleError rule) while a genuine write fault keeps
-// ERROR. It stays in the root because what it pins is the coupling to
-// dispatchOutcome, the root's own exit-code/level contract. Three non-obvious
-// properties carry it: the multi-%w wrap surviving (fmt drops ALL wrapping on a nil
-// %w operand), the guard's asymmetry, and Normalize not wrapping twice.
-func TestDetachedWriteError(t *testing.T) {
-	cancelled := func() context.Context {
-		ctx, cancel := context.WithCancel(context.Background())
-		cancel()
-		return ctx
+// TestReportIsAnUnknownSubcommand: `report` meets the refusal every unknown
+// word meets, exit 2 naming the valid invocations, before anything under
+// /config opens.
+func TestReportIsAnUnknownSubcommand(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
 	}
+	for _, word := range []string{"report", "reprot"} {
+		t.Run(word, func(t *testing.T) {
+			before := configState(t)
+			cmd := exec.CommandContext(t.Context(), self)
+			cmd.Env = append(os.Environ(), mainHelperArgsEnv+"="+word, childGORACE())
+			out, err := cmd.CombinedOutput()
+			var exitErr *exec.ExitError
+			if !errors.As(err, &exitErr) || exitErr.ExitCode() != 2 {
+				t.Fatalf("seadex-scout %s: %v, want exit 2; output:\n%s", word, err, out)
+			}
+			lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+			if len(lines) != 1 {
+				t.Fatalf("output is %d lines, want 1:\n%s", len(lines), out)
+			}
+			line := invalidInvocationLine(t, lines[0])
+			if strings.Contains(lines[0], word) {
+				t.Errorf("the line names the typed word %q: %s", word, lines[0])
+			}
+			if line.ErrorKind == "" {
+				t.Errorf("the line has no error_kind: %s", lines[0])
+			}
+			if after := configState(t); !maps.Equal(before, after) {
+				t.Errorf("%s changed /config: before %v, after %v", word, before, after)
+			}
+		})
+	}
+}
 
-	t.Run("a shutdown-truncated detached write classifies as a routine shutdown", func(t *testing.T) {
-		ctx := cancelled()
-		werr := fmt.Errorf("write report pair: %w", context.DeadlineExceeded)
-		got := shutdown.DetachedWriteError(ctx, werr)
-		if !errors.Is(got, context.Canceled) {
-			t.Errorf("errors.Is(err, context.Canceled) = false, want true (the multi-%%w wrap must survive; otherwise the redeploy ERROR alert returns): %v", got)
+// TestAdminResetPasswordIsUnknown: `admin reset-password` exits 2 as an
+// invalid invocation naming the valid invocations, before any socket call.
+func TestAdminResetPasswordIsUnknown(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), self)
+	cmd.Env = append(os.Environ(), mainHelperArgsEnv+"=admin reset-password --keep-keys", childGORACE())
+	out, err := cmd.CombinedOutput()
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 2 {
+		t.Fatalf("seadex-scout admin reset-password: %v, want exit 2; output:\n%s", err, out)
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(lines) != 1 {
+		t.Fatalf("output is %d lines, want 1:\n%s", len(lines), out)
+	}
+	invalidInvocationLine(t, lines[0])
+}
+
+// invalidInvocationLine decodes line, failing t unless it is the ERROR
+// invalid-invocation line naming the valid invocations.
+func invalidInvocationLine(t *testing.T, line string) (rec struct {
+	Level, Msg, Valid string
+	ErrorKind         string `json:"error_kind"`
+},
+) {
+	t.Helper()
+	if err := json.Unmarshal([]byte(line), &rec); err != nil {
+		t.Fatalf("the line is not JSON: %v: %s", err, line)
+	}
+	if rec.Level != "ERROR" || rec.Msg != "invalid invocation" {
+		t.Errorf("line = %s %q, want ERROR %q", rec.Level, rec.Msg, "invalid invocation")
+	}
+	if rec.Valid != validArgsHint {
+		t.Errorf("valid = %q, want %q", rec.Valid, validArgsHint)
+	}
+	return rec
+}
+
+// configState is the state of each path the daemon opens under /config and
+// of the run directory holding its sockets, absent paths left out, so a file
+// created, changed or removed there shows. /config itself is left out: on a
+// host with a live /config volume another process's write would change it.
+func configState(t *testing.T) map[string]fileState {
+	t.Helper()
+	out := map[string]fileState{}
+	for _, path := range []string{
+		defaultStorePath, defaultBackupDir,
+		filepath.Dir(defaultAdminSocketPath), defaultAdminSocketPath, defaultTriggerSocketPath, defaultSetupTokenPath,
+	} {
+		fi, err := os.Lstat(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
 		}
-		if !errors.Is(got, context.DeadlineExceeded) {
-			t.Errorf("the original write error was lost: %v", got)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if level, _, _ := dispatchOutcome(got, false); level != slog.LevelWarn {
-			t.Errorf("dispatchOutcome level = %v, want WARN (a shutdown-truncated report must not trip SeadexScoutCycleError)", level)
+		out[path] = fileState{modTime: fi.ModTime(), size: fi.Size(), mode: fi.Mode()}
+	}
+	return out
+}
+
+// garbageStore writes a file at dir/seadex-scout.db that is no bbolt file.
+func garbageStore(t *testing.T, dir string) string {
+	t.Helper()
+	path := filepath.Join(dir, "seadex-scout.db")
+	if err := os.WriteFile(path, bytes.Repeat([]byte("not a store "), 4096), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// foreignMetaStore writes a file whose durable meta namespace holds a
+// table this build does not declare, as another build would.
+func foreignMetaStore(t *testing.T, dir string) string {
+	t.Helper()
+	path := filepath.Join(dir, "seadex-scout.db")
+	s, err := productionSchema()
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := store.TableSpec{Namespace: store.NSMeta, Name: "foreign", Prefix: 0xD4}
+	tbl, err := store.Define[uint64, harnessRow](s, spec, bolttable.Uint64Key{}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(path, s, store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Write(t.Context(), opTestAction, func(tx *store.Tx) error { return tbl.Put(tx.Tx, 1, &harnessRow{N: 1}) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// failingResetStore writes a file whose derived view namespace holds a
+// table this build does not declare, so opening it resets view, beside two
+// older kept copies, the oldest a non-empty directory, so the prune past the
+// two kept fails even as root.
+func failingResetStore(t *testing.T, dir string) string {
+	t.Helper()
+	path := filepath.Join(dir, "seadex-scout.db")
+	s, err := productionSchema()
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := store.TableSpec{Namespace: store.NSView, Name: "foreign", Prefix: 0xD5}
+	tbl, err := store.Define[uint64, harnessRow](s, spec, bolttable.Uint64Key{}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(path, s, store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Write(t.Context(), opTestAction, func(tx *store.Tx) error { return tbl.Put(tx.Tx, 1, &harnessRow{N: 1}) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(path+".0000000a.20010101T000000.000000000Z.old", "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path+".0000000b.20010102T000000.000000000Z.old", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// getHealthz is s's ops answer to GET /healthz: the status and the trimmed
+// body.
+func getHealthz(t *testing.T, s *server.Server) (int, string) {
+	t.Helper()
+	w := httptest.NewRecorder()
+	s.OpsHandler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://192.0.2.10:8119/healthz", nil))
+	return w.Code, strings.TrimSpace(w.Body.String())
+}
+
+// waitHealthz polls s's /healthz until it answers want, the owner having
+// set the verdict, failing after 10 seconds; it returns the last answer.
+func waitHealthz(t *testing.T, s *server.Server, want int) (int, string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		code, body := getHealthz(t, s)
+		if code == want || time.Now().After(deadline) {
+			return code, body
 		}
-		// shutdown.Normalize runs deferred over the same ctx and must
-		// leave an already-classified error alone rather than wrapping it twice.
-		if again := shutdown.Normalize(ctx, got); again != got {
-			t.Errorf("Normalize re-wrapped the classified error: %v", again)
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// waitFailing polls marks' failing checks until they are want, failing
+// after 10 seconds; it returns the last list.
+func waitFailing(marks *healthmark.Status, want []string) []string {
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		got := failingHealth(marks)
+		if slices.Equal(got, want) || time.Now().After(deadline) {
+			return got
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// failingHealth lists the sentences of marks's failing /healthz checks.
+func failingHealth(marks *healthmark.Status) []string {
+	var out []string
+	for _, c := range marks.Checks() {
+		if !c.Signal.Healthy() {
+			out = append(out, c.Reason)
+		}
+	}
+	return out
+}
+
+func TestStoreCommand(t *testing.T) {
+	t.Run("store reset moves the file aside and exits 0", func(t *testing.T) {
+		rec := capture.Default(t)
+		dir := t.TempDir()
+		path := garbageStore(t, dir)
+		garbage, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if code := runStoreCommand([]string{"reset"}, path); code != 0 {
+			t.Fatalf("exit = %d, want 0: %v", code, rec.Messages())
+		}
+		aside, _ := filepath.Glob(path + ".corrupt-*")
+		if len(aside) != 1 {
+			t.Fatalf("moved-aside files = %v, want one", aside)
+		}
+		if b, err := os.ReadFile(aside[0]); err != nil || !bytes.Equal(b, garbage) {
+			t.Errorf("the moved-aside file does not hold the old bytes (read error %v)", err)
+		}
+		if v, _ := rec.AttrValue("store reset", "aside"); v != aside[0] {
+			t.Errorf("store reset line aside = %q, want %s: %v", v, aside[0], rec.Messages())
+		}
+		if rec.Len() != 1 {
+			t.Errorf("lines = %v, want one", rec.Messages())
+		}
+		s, err := productionSchema()
+		if err != nil {
+			t.Fatal(err)
+		}
+		st, err := store.Open(path, s, store.Options{})
+		if err != nil {
+			t.Fatalf("the reset file does not open: %v", err)
+		}
+		defer st.Close()
+		var origin string
+		if err := st.View(t.Context(), func(r *bolttable.ReadTx) (err error) {
+			origin, err = st.Origin(r)
+			return err
+		}); err != nil || origin != store.OriginReset {
+			t.Errorf("origin = %q, %v; want %s", origin, err, store.OriginReset)
 		}
 	})
-	t.Run("a genuine write failure keeps its fault classification", func(t *testing.T) {
-		werr := errors.New("write report pair: no space left on device")
-		if got := shutdown.DetachedWriteError(cancelled(), werr); got != werr {
-			t.Errorf("shutdown.DetachedWriteError(cancelled, non-timeout) = %v, want the error unchanged", got)
+
+	t.Run("store restore of a refused backup exits 1 with one line", func(t *testing.T) {
+		rec := capture.Default(t)
+		dir := t.TempDir()
+		path := writeStoreFile(t, dir)
+		before, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		backup := garbageStore(t, t.TempDir())
+		if code := runStoreCommand([]string{"restore", backup}, path); code != 1 {
+			t.Errorf("exit = %d, want 1", code)
+		}
+		if n := rec.CountLevel(slog.LevelError, "store restore"); n != 1 || rec.Len() != 1 {
+			t.Errorf("lines = %v, want one ERROR naming store restore", rec.Messages())
+		}
+		if v, _ := rec.AttrValue("store restore", "error"); !strings.Contains(v, store.ErrBackupRefused.Error()) {
+			t.Errorf("store restore line error = %q, want the refusal", v)
+		}
+		if after, err := os.ReadFile(path); err != nil || !bytes.Equal(before, after) {
+			t.Errorf("the refused restore changed the live file (read error %v)", err)
 		}
 	})
-	t.Run("a live context never reclassifies", func(t *testing.T) {
-		werr := fmt.Errorf("write report pair: %w", context.DeadlineExceeded)
-		if got := shutdown.DetachedWriteError(t.Context(), werr); got != werr {
-			t.Errorf("shutdown.DetachedWriteError(live, timeout) = %v, want the error unchanged", got)
+
+	t.Run("a running daemon's lock exits 1 naming it", func(t *testing.T) {
+		rec := capture.Default(t)
+		dir := t.TempDir()
+		path := writeStoreFile(t, dir)
+		s, err := productionSchema()
+		if err != nil {
+			t.Fatal(err)
+		}
+		holder, err := store.Open(path, s, store.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer holder.Close()
+		if code := runStoreCommand([]string{"reset"}, path); code != 1 {
+			t.Errorf("exit = %d, want 1", code)
+		}
+		if n := rec.CountLevel(slog.LevelError, "stop the container first"); n != 1 || rec.Len() != 1 {
+			t.Errorf("lines = %v, want one ERROR saying to stop the container first", rec.Messages())
+		}
+		if aside, _ := filepath.Glob(path + ".corrupt-*"); len(aside) != 0 {
+			t.Errorf("moved-aside files = %v, want none", aside)
 		}
 	})
+
+	t.Run("arguments the store parser refuses exit 2 and touch nothing", func(t *testing.T) {
+		rec := capture.Default(t)
+		dir := t.TempDir()
+		path := writeStoreFile(t, dir)
+		before, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if code := runStoreCommand([]string{"reset", "now"}, path); code != 2 {
+			t.Errorf("exit = %d, want 2", code)
+		}
+		if n := rec.CountLevel(slog.LevelError, "invalid invocation"); n != 1 || rec.Len() != 1 {
+			t.Errorf("lines = %v, want one ERROR invalid invocation", rec.Messages())
+		}
+		if after, err := os.ReadFile(path); err != nil || !bytes.Equal(before, after) {
+			t.Errorf("the refused command changed the file (read error %v)", err)
+		}
+		if aside, _ := filepath.Glob(path + ".corrupt-*"); len(aside) != 0 {
+			t.Errorf("moved-aside files = %v, want none", aside)
+		}
+	})
+}
+
+func TestParseStoreArgs(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want storeArgs
+		ok   bool
+	}{
+		{"restore a backup", []string{"restore", "/config/backups/b.db"}, storeArgs{cmd: "restore", backup: "/config/backups/b.db"}, true},
+		{"reset", []string{"reset"}, storeArgs{cmd: "reset"}, true},
+		{"nothing", nil, storeArgs{}, false},
+		{"restore without a backup", []string{"restore"}, storeArgs{}, false},
+		{"reset with an argument", []string{"reset", "now"}, storeArgs{}, false},
+		{"an unknown command", []string{"compact"}, storeArgs{}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parseStoreArgs(tt.args)
+			if (err == nil) != tt.ok || got != tt.want {
+				t.Errorf("parseStoreArgs(%q) = %+v, %v; want %+v, ok %t", tt.args, got, err, tt.want, tt.ok)
+			}
+		})
+	}
 }

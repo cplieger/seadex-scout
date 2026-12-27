@@ -191,8 +191,8 @@ func TestMatchLeavesOutAnExcludedSpecialCopy(t *testing.T) {
 					t.Errorf("Match(%s)[%d] = %q uncompared %v, want %q judged alone", tc.name, i, got[i], res.Matches[i].Uncompared, tc.want[i])
 				}
 			}
-			if _, hidden := res.HiddenIDs[1]; hidden != tc.wantHidden {
-				t.Errorf("Match(%s) HiddenIDs = %v, want entry 1 hidden %v", tc.name, res.HiddenIDs, tc.wantHidden)
+			if _, hidden := hiddenReason(&res, 1, library.ArrSonarr); hidden != tc.wantHidden {
+				t.Errorf("Match(%s) Hidden = %v, want entry 1 hidden %v", tc.name, res.Hidden, tc.wantHidden)
 			}
 		})
 	}
@@ -204,12 +204,12 @@ func TestMatchRecordsAnUnplacedSeriesCopyAsHidden(t *testing.T) {
 	if got := matchedArrs(res.Matches); len(got) != 0 {
 		t.Errorf("Match(unplaced film, absent from Radarr) in-library copies = %v, want none", got)
 	}
-	if _, hidden := res.HiddenIDs[1]; !hidden {
-		t.Errorf("HiddenIDs = %v, want entry 1: its series was in the library and is not its copy", res.HiddenIDs)
+	if _, hidden := hiddenReason(&res, 1, library.ArrSonarr); !hidden {
+		t.Errorf("Hidden = %v, want entry 1: its series was in the library and is not its copy", res.Hidden)
 	}
 	absent := New(Config{AniList: &countingAniList{}}).Match(t.Context(), []seadex.Entry{{AniListID: 1}}, &library.Snapshot{}, copiesIndex(placedFilm, nil), Memo{})
-	if len(absent.HiddenIDs) != 0 {
-		t.Errorf("HiddenIDs with no series in the library = %v, want none", absent.HiddenIDs)
+	if len(absent.Hidden) != 0 {
+		t.Errorf("Hidden with no series in the library = %v, want none", absent.Hidden)
 	}
 }
 

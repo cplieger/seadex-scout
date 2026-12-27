@@ -1,0 +1,8 @@
+**/node_modules/
+**/*.gen.ts
+package-lock.json
+.vitest/
+reports/
+test-results/
+**/*.md
+**/*.gen.json

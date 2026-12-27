@@ -3,6 +3,7 @@ package match
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -71,6 +72,10 @@ func linksIndex(t *testing.T) *mapping.Index {
 	var ts *httptest.Server
 	ts = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case "/api/v3/repos/" + mapping.DefaultRepo + "/releases/tags/" + tag:
+			const bot = `{"login":"github-actions[bot]"}`
+			_, _ = fmt.Fprintf(w, `{"tag_name":%q,"author":%s,"assets":[{"name":"animap.json","uploader":%s,"digest":"sha256:%x"},`+
+				`{"name":"animap.json.sha256","uploader":%s}]}`, tag, bot, bot, sum, bot)
 		case prefix + "latest":
 			w.Header().Set("Location", ts.URL+prefix+"tag/"+tag)
 			w.WriteHeader(http.StatusFound)
@@ -84,7 +89,7 @@ func linksIndex(t *testing.T) *mapping.Index {
 	}))
 	t.Cleanup(ts.Close)
 	src := mapread.Source{Repo: mapping.DefaultRepo, Base: ts.URL}
-	_, idx, err := mapping.NewLoader(ts.Client(), src, mapping.WithLogger(slog.New(slog.DiscardHandler))).Load(t.Context(), nil)
+	_, idx, err := mapping.NewLoader(ts.Client(), src, mapping.WithLogger(slog.New(slog.DiscardHandler))).Load(t.Context(), nil, nil)
 	if err != nil {
 		t.Fatalf("load the links document: %v", err)
 	}

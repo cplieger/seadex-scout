@@ -2,8 +2,7 @@
 // vocabulary: canonical names and accepted aliases, the obtainability class
 // (public/private/unknown), the site base URLs, and the fail-closed
 // name/host/relative-URL identity gates every consumer keys on - including the
-// composed rules over them, tracker.CanonicalName (the label to render a link
-// with) and tracker.ClassifyAB (how strongly an untrusted (label, URL) pair
+// composed rule over them, tracker.ClassifyAB (how strongly an untrusted (label, URL) pair
 // identifies AnimeBytes; the operator's toggle POLICY over that grade stays in
 // internal/filter).
 package tracker
@@ -12,7 +11,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/cplieger/urlform"
+	"github.com/cplieger/go/urlform"
 )
 
 // Canonical tracker names: the Tracker.Name values of the table entries.
@@ -113,20 +112,6 @@ func Lookup(name string) (Tracker, bool) {
 	return t, known
 }
 
-// CanonicalName resolves the name to LABEL a link with, for a human-facing
-// surface that renders a tracker page URL (the daemon's alert attributes, the
-// season report's links cell).
-func CanonicalName(label, rawURL string) string {
-	host := urlform.Classify(rawURL).Host
-	if t, known := LookupByHost(host); known {
-		return t.Name
-	}
-	if t, known := Lookup(label); known {
-		return t.Name
-	}
-	return host
-}
-
 // CanonicalSourceURL returns the canonical ABSOLUTE value to parse a tracker
 // URL's own components out of - the torrent-page route and the numeric id in
 // it - for a form the caller has ALREADY vouched as the tracker's own.
@@ -224,7 +209,7 @@ func LookupByHost(host string) (Tracker, bool) {
 	var best Tracker
 	bestLen := 0
 	for canonical, t := range byHost {
-		if len(canonical) > bestLen && urlform.HostMatchesDomain(host, canonical) {
+		if len(canonical) > bestLen && urlform.Domain(canonical).Matches(host) {
 			best, bestLen = t, len(canonical)
 		}
 	}

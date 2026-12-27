@@ -1,9 +1,13 @@
-// Package compare turns matched SeaDex entries into findings. For each entry in
-// the library it classifies the SeaDex "best" releases, keeps those that pass
-// the content filters (remux/dual-audio) AND are obtainable (on a public
-// tracker, or on AnimeBytes when the operator enables it), and compares the
-// surviving recommended release groups against the groups present on the
-// library item.
+// Package compare turns matched SeaDex entries into one outcome per library
+// copy: a finding, or the code naming why there is none. For each copy it
+// classifies the SeaDex "best" releases, keeps those that pass the content
+// filters (remux/dual-audio) AND are obtainable (on a public tracker, or on
+// AnimeBytes when the operator enables it), and compares the surviving
+// recommended release groups against the groups present on the library item.
+// Trackers decide only what is announced: a copy holding any best the tag and
+// content filters keep, obtainable or not, at its listed revision is at best.
+// judgedOutcome decides an older revision or an undecided hold. A newer
+// revision is announced only from bests that pass the filters and the toggle.
 package compare
 
 import (
@@ -13,7 +17,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/cplieger/keyenc"
+	"github.com/cplieger/go/keyenc"
 	"github.com/cplieger/seadex-scout/internal/align"
 	"github.com/cplieger/seadex-scout/internal/classify"
 	"github.com/cplieger/seadex-scout/internal/filter"
@@ -51,21 +55,6 @@ const (
 	StatusUnverifiable Status = "unverifiable"
 )
 
-// ReleaseLink is one obtainable source for a recommended release: the tracker,
-// a human-followable URL, and the AnimeBytes evidence the RAW upstream record
-// carried. A recommended group present on both a public tracker and AnimeBytes
-// yields two links, so a finding can surface both.
-type ReleaseLink struct {
-	Tracker string
-	URL     string
-	// AB is the AnimeBytes grade classify.ABEvidence read from the RAW
-	// upstream (tracker, URL) pair this link was published from.
-	AB tracker.ABEvidence
-	// Headline reports whether this link belongs to the HEADLINE candidate's
-	// group - the group Finding.RecommendedGroup names.
-	Headline bool
-}
-
 // findingTier is what a diverged unit already holds, measured against
 // everything the entry lists rather than only what is recommended. It separates
 // an optional upgrade from an overdue one.
@@ -80,9 +69,8 @@ const (
 	tierUnlisted findingTier = "unlisted"
 )
 
-// Finding is one comparison result for a library item. It carries the
-// semantic fields the notification layer emits; finding-set identity is the notify
-// package's own policy, derived from these fields at the notification boundary.
+// Finding is one comparison result for a library item. Its identity is
+// derived from these fields by internal/finding.
 type Finding struct {
 	Kind             string
 	Reason           string
@@ -96,7 +84,10 @@ type Finding struct {
 	ReleaseURL       string
 	ArrURL           string
 	InfoHash         string
-	Status           Status
+	// TorrentURL is the headline torrent's URL as SeaDex lists it, which its
+	// release identity reads; ReleaseURL is its published link.
+	TorrentURL string
+	Status     Status
 	// Tier is set on a StatusBetter finding only, and stays empty there when
 	// unknown group evidence on the listed side leaves it undecided.
 	Tier findingTier
@@ -109,7 +100,9 @@ type Finding struct {
 	// groups of its non-best torrents that no best torrent shares, with a
 	// definite AnimeBytes torrent skipped while the toggle is off.
 	AltGroups []string
-	Links     []ReleaseLink
+	// Links are the recommended releases' distinct obtainable page URLs,
+	// sorted: a release on both Nyaa and AnimeBytes contributes both.
+	Links []string
 	// CurrentGroups preserves the scoped on-disk group set with its element
 	// boundaries as semantic structured data: CurrentGroup is the flattened
 	// display join, where ["a,b","c"] and ["a","b,c"] are indistinguishable.
@@ -117,12 +110,10 @@ type Finding struct {
 	// Episodes are the episodes of Season, 0 or positive, an "episodes"
 	// scope judged (align.Decision.Episodes).
 	Episodes []int
-	// CurrentRevision and RecommendedRevision are set only for a same-group
-	// revision gap (StatusNewerRevision, or StatusIncomplete downgraded from
-	// it): the newest revision held of the superseded groups and the newest
-	// revision SeaDex lists for them (align.Decision).
-	CurrentRevision     release.Revision
-	RecommendedRevision release.Revision
+	// HeadlineRevision is the headline torrent's own revision, set only for a
+	// same-group revision gap (StatusNewerRevision, or StatusIncomplete
+	// downgraded from it).
+	HeadlineRevision release.Revision
 	// ReleaseBytes is the size of the download set an upgrade selects, and
 	// CurrentBytes the size of the library files that set replaces whole. Each
 	// stays zero when it is unknown or the finding is not an upgrade.
@@ -159,8 +150,10 @@ type Config struct {
 	TagFilter tagfilter.Filter
 	Filter    filter.Options
 	// AnimeBytes includes AnimeBytes (private tracker) releases in the
-	// obtainability check; public trackers are always considered. Off means
-	// AnimeBytes releases are invisible.
+	// obtainability check; public trackers are always considered. Off means no
+	// AnimeBytes release is announced or shown in an option or alt list, though
+	// a copy holding one at its listed revision is still at best and the tier
+	// still counts it.
 	AnimeBytes bool
 }
 
@@ -174,21 +167,17 @@ func New(cfg Config) *Comparer {
 	}
 }
 
-// Compare produces a finding for every in-library match that has something to
-// report, skipping matches not in the library and items already aligned. The
-// matcher owns the specials policy: an excluded copy never reaches here.
-func (c *Comparer) Compare(matches []match.Match) []Finding {
-	var findings []Finding
+// Compare returns one outcome per in-library match, in match order, and none
+// for a match not in the library. The matcher owns the specials policy: an
+// excluded copy never reaches here.
+func (c *Comparer) Compare(matches []match.Match) []Outcome {
+	var outcomes []Outcome
 	for i := range matches {
-		m := &matches[i]
-		if !m.InLibrary() {
-			continue
-		}
-		if f := c.compareOne(m); f != nil {
-			findings = append(findings, *f)
+		if m := &matches[i]; m.InLibrary() {
+			outcomes = append(outcomes, c.compareOne(m))
 		}
 	}
-	return findings
+	return outcomes
 }
 
 // candidate pairs a SeaDex torrent with its classified release so the finding
@@ -198,43 +187,74 @@ type candidate struct {
 	rel     release.Release
 }
 
-// compareOne compares one matched, in-library entry and returns a finding, or
-// nil when there is nothing to report.
-func (c *Comparer) compareOne(m *match.Match) *Finding {
+// compareOne compares one matched, in-library entry.
+func (c *Comparer) compareOne(m *match.Match) Outcome {
 	entry := &m.Entry
 	recommended := c.recommended(entry)
 	recGroups := groupSet(recommended)
 	// The daemon only distinguishes best-vs-not, so alt is nil: an on-disk
 	// unit lacking a recommended group reads as unlisted (not aligned).
-	listing := align.Listing{Best: recGroups, BestRevisions: classify.BestRevisions(entry)}
+	listing := align.Listing{Best: recGroups, BestRevisions: bestRevisions(recommended)}
 	d := align.Decide(m.Item, m.AlignEntry(), &listing)
+	o := Outcome{Arr: m.Arr, AniListID: entry.AniListID, Approx: d.Approx}
 	// The gate must stay ahead of the outcome switch: an offered kind linearizes
 	// to OutcomeUnverifiable, or to OutcomeNoBest on an empty best set, and that
 	// arm's emptyResult would publish a theoretical_best row carrying a bucket
 	// group the app cannot attribute to this entry.
-	if d.Kind == align.ScopeOffered {
-		return nil
+	if d.Kind == align.ScopeOffered || d.Outcome == align.OutcomeNotPlaced {
+		o.NoAction, o.NotJudged = NoneNotJudged, NotJudgedNotPlaced
+		o.Options = c.options(m, &d, false)
+		return o
 	}
 	if d.Withheld == align.WithheldAniList {
 		c.log.Debug("comparison withheld: Sonarr's AniList ids exclude this entry",
-			"anilist_id", entry.AniListID, "series", logattr.Cap(m.Item.Title), "series_anilist_ids", m.Item.AniListIDs)
+			"anilist_id", entry.AniListID, "series", logattr.Text(m.Item.Title), "series_anilist_ids", m.Item.AniListIDs)
 	}
-	if d.Outcome == align.OutcomeNoFile || d.Outcome == align.OutcomeWithheld || d.Outcome == align.OutcomeAligned {
-		return nil
+	switch d.Outcome {
+	case align.OutcomeNoFile:
+		o.NoAction, o.NotJudged = NoneNotJudged, NotJudgedNoFile
+		o.Options = c.options(m, &d, false)
+		return o
+	case align.OutcomeWithheld:
+		o.NoAction, o.NotJudged = NoneNotJudged, NotJudgedWithheld
+		o.Options = c.options(m, &d, false)
+		return o
+	case align.OutcomeNotPlaced, align.OutcomeNoBest, align.OutcomeAligned, align.OutcomeSuperseded, align.OutcomeUnverifiable, align.OutcomeMixed, align.OutcomeDiverged:
 	}
-	base := baseFinding(m, &d)
+	o.Options = c.options(m, &d, true)
+	heldAtBest := d.Outcome == align.OutcomeAligned
+	if !heldAtBest {
+		judged, held := c.judgedOutcome(m, &d)
+		heldAtBest = held
+		switch judged {
+		case align.OutcomeAligned:
+		case d.Outcome:
+			o.Finding = c.finding(m, &d, recommended, recGroups, listing.BestRevisions)
+		default:
+			doubt := d
+			doubt.Outcome = judged
+			o.Finding = c.finding(m, &doubt, recommended, recGroups, listing.BestRevisions)
+		}
+	}
+	if o.Finding == nil {
+		o.NoAction, o.Filter = c.silentOutcome(m, heldAtBest)
+	}
+	return o
+}
+
+// finding returns the judged copy's finding, or nil when there is nothing to
+// report.
+func (c *Comparer) finding(m *match.Match, d *align.Decision, recommended []candidate, recGroups []string, bestRevisions map[string]release.Revision) *Finding {
+	entry := &m.Entry
+	base := baseFinding(m, d)
 	listed, alt := c.listedGroups(entry)
 	base.AltGroups = alt
 	switch d.Outcome {
 	case align.OutcomeNoBest:
 		return emptyResult(entry, &base)
 	case align.OutcomeSuperseded:
-		pool, exact := supersededPool(&d, recommended, listing.BestRevisions)
-		f := supersededResult(entry, &base, &d, pool)
-		if !exact {
-			return f
-		}
-		return sized(m, &d, pool, f)
+		pool := supersededPool(d, recommended, bestRevisions)
+		return sized(m, d, pool, supersededResult(entry, &base, pool))
 	case align.OutcomeUnverifiable:
 		fillBest(&base, recommended, recGroups)
 		return finalize(&base, StatusUnverifiable)
@@ -246,7 +266,7 @@ func (c *Comparer) compareOne(m *match.Match) *Finding {
 		if f.Status == StatusBetter {
 			f.Tier = tierOf(m, recGroups, listed)
 		}
-		return sized(m, &d, recommended, f)
+		return sized(m, d, recommended, f)
 	default:
 		// Every Outcome the shared linearization produces is handled above.
 		fillBest(&base, recommended, recGroups)
@@ -266,27 +286,67 @@ func (c *Comparer) recommended(entry *seadex.Entry) []candidate {
 		if !t.IsBest {
 			continue
 		}
-		// The operator's configured tag exclusions for THIS surface, asked
-		// per occurrence: only the torrent whose own tags are excluded drops
-		// out, unlike the feed's identity-wide closure in
-		// internal/indexer's splitCurationWarned.
-		if c.tags.Excludes(t.Tags, tagfilter.SurfaceFindings) {
-			continue
+		if rel, _, kept := c.bestFate(entry, t); kept {
+			out = append(out, candidate{rel: rel, torrent: *t})
 		}
-		rel := classify.Torrent(entry, t)
-		if !filter.KeepNonTracker(&rel, c.opts) {
-			continue
-		}
-		// The ONE AnimeBytes visibility gate on this path: Obtainable applies
-		// filter.Obtainable to the RAW upstream URL (t.URL, never the published
-		// link) in both its public and its private arm, so an AB-hosted or
-		// AB-labelled release is invisible with the toggle off.
-		if !classify.Obtainable(&rel, t, c.animeBytes) {
-			continue
-		}
-		out = append(out, candidate{rel: rel, torrent: *t})
 	}
 	return out
+}
+
+// judgedOutcome returns the outcome the copy's finding is built from once
+// every best the filters keep counts as one the copy may hold, whatever its
+// tracker: OutcomeAligned for no finding, d's own outcome, or
+// OutcomeUnverifiable when doubt from a best the app cannot announce leaves d,
+// the decision on the announceable bests, with no confident answer. An older
+// revision of a best counts only when no best can be announced, since a best
+// the copy does not hold is then still a better release. heldAtBest reports
+// that the copy holds one of those bests at its listed revision.
+func (c *Comparer) judgedOutcome(m *match.Match, d *align.Decision) (outcome align.Outcome, heldAtBest bool) {
+	holdable := c.holdable(&m.Entry)
+	listing := align.Listing{Best: groupSet(holdable), BestRevisions: bestRevisions(holdable)}
+	switch align.Decide(m.Item, m.AlignEntry(), &listing).Outcome {
+	case align.OutcomeAligned:
+		return align.OutcomeAligned, true
+	case align.OutcomeUnverifiable:
+		// fillBest needs a recommended best, which d NoBest lacks.
+		if d.Outcome == align.OutcomeNoBest {
+			return align.OutcomeAligned, false
+		}
+		return align.OutcomeUnverifiable, false
+	case align.OutcomeSuperseded:
+		if d.Outcome == align.OutcomeNoBest {
+			return align.OutcomeAligned, false
+		}
+	case align.OutcomeNoFile, align.OutcomeWithheld, align.OutcomeNotPlaced, align.OutcomeNoBest, align.OutcomeMixed, align.OutcomeDiverged:
+	}
+	return d.Outcome, false
+}
+
+// holdable returns the entry's bests that pass the tag and content filters,
+// whatever their tracker or link.
+func (c *Comparer) holdable(entry *seadex.Entry) []candidate {
+	var cands []candidate
+	for i := range entry.Torrents {
+		t := &entry.Torrents[i]
+		if !t.IsBest {
+			continue
+		}
+		if rel := classify.Torrent(entry, t); c.contentFilter(t, &rel) == "" {
+			cands = append(cands, candidate{rel: rel, torrent: *t})
+		}
+	}
+	return cands
+}
+
+// bestRevisions is [classify.BestRevisions] over cands' torrents, so a
+// listing's revisions come from the same bests as its groups: the caller's
+// candidate set is the listing, and a torrent it did not pass cannot supersede.
+func bestRevisions(cands []candidate) map[string]release.Revision {
+	torrents := make([]seadex.Torrent, len(cands))
+	for i := range cands {
+		torrents[i] = cands[i].torrent
+	}
+	return classify.BestRevisions(torrents)
 }
 
 // tierOf decides Finding.Tier by judging the unit a second time, with every
@@ -307,33 +367,42 @@ func tierOf(m *match.Match, recGroups, listed []string) findingTier {
 	}
 }
 
-// listedGroups returns the distinct normalized groups of the entry's torrents
-// (listed) and, sorted, those listed only by non-best torrents (alt). It
-// applies no content, tag or obtainability filter, since it describes what
-// SeaDex lists rather than what to get; only a definite AnimeBytes torrent is
-// skipped with the toggle off, as the report does.
+// listedGroups returns the distinct normalized groups of every torrent the
+// entry lists (listed), which the tier reads, and, sorted, those listed only by
+// non-best torrents (alt), which a finding shows. Neither applies a content,
+// tag or obtainability filter, since both describe what SeaDex lists; alt
+// alone skips a torrent the AnimeBytes toggle hides.
 func (c *Comparer) listedGroups(entry *seadex.Entry) (listed, alt []string) {
 	best := make(map[string]bool, len(entry.Torrents))
+	var shown []string
 	for i := range entry.Torrents {
 		t := &entry.Torrents[i]
-		if !c.animeBytes && classify.ABEvidence(t) == tracker.ABDefinite {
+		g := release.NormalizeGroup(classify.Torrent(entry, t).Group)
+		if !slices.Contains(listed, g) {
+			listed = append(listed, g)
+		}
+		if c.hiddenByToggle(t) {
 			continue
 		}
-		rel := classify.Torrent(entry, t)
-		g := release.NormalizeGroup(rel.Group)
 		isBest, seen := best[g]
 		if !seen {
-			listed = append(listed, g)
+			shown = append(shown, g)
 		}
 		best[g] = isBest || t.IsBest
 	}
-	for _, g := range listed {
+	for _, g := range shown {
 		if !best[g] {
 			alt = append(alt, g)
 		}
 	}
 	slices.Sort(alt)
 	return listed, alt
+}
+
+// hiddenByToggle reports whether the AnimeBytes toggle leaves t out of what a
+// copy's outcome lists: a definite AnimeBytes torrent while the toggle is off.
+func (c *Comparer) hiddenByToggle(t *seadex.Torrent) bool {
+	return !c.animeBytes && classify.ABEvidence(t) == tracker.ABDefinite
 }
 
 // betterResult finalizes a diverged finding: a better release the operator
@@ -351,43 +420,28 @@ func betterResult(entry *seadex.Entry, base *Finding, recommended []candidate, r
 // supersededPool narrows the recommended candidates to the superseded groups,
 // so the recommendation names the group the operator already holds, and each
 // group to its candidates at the revision listed for it, so it names the newer
-// release. listed reads every best torrent, obtainable or not: a group with no
-// recommended candidate at its listed revision keeps them all and exact is
-// false, as the pool then does not stand for the newer download. The pool is
-// never empty: SupersededGroups is a subset of groupSet(recommended).
-func supersededPool(d *align.Decision, recommended []candidate, listed map[string]release.Revision) (pool []candidate, exact bool) {
-	atListed := make(map[string]bool, len(d.SupersededGroups))
+// release. listed is bestRevisions(recommended), so the pool is never empty
+// and holds only torrents at their group's listed revision.
+func supersededPool(d *align.Decision, recommended []candidate, listed map[string]release.Revision) []candidate {
+	var pool []candidate
 	for i := range recommended {
 		group := release.NormalizeGroup(recommended[i].rel.Group)
-		if recommended[i].rel.Revision == listed[group] {
-			atListed[group] = true
+		if slices.Contains(d.SupersededGroups, group) && recommended[i].rel.Revision == listed[group] {
+			pool = append(pool, recommended[i])
 		}
 	}
-	exact = true
-	for _, group := range d.SupersededGroups {
-		exact = exact && atListed[group]
-	}
-	for i := range recommended {
-		group := release.NormalizeGroup(recommended[i].rel.Group)
-		if !slices.Contains(d.SupersededGroups, group) || (atListed[group] && recommended[i].rel.Revision != listed[group]) {
-			continue
-		}
-		pool = append(pool, recommended[i])
-	}
-	return pool, exact
+	return pool
 }
 
 // supersededResult finalizes a same-group revision finding over the
 // supersededPool. An incomplete entry downgrades to the incomplete nudge, as
 // betterResult does.
-func supersededResult(entry *seadex.Entry, base *Finding, d *align.Decision, pool []candidate) *Finding {
+func supersededResult(entry *seadex.Entry, base *Finding, pool []candidate) *Finding {
 	status := StatusNewerRevision
 	if entry.Incomplete {
 		status = StatusIncomplete
 	}
-	fillBest(base, pool, groupSet(pool))
-	base.CurrentRevision = d.HeldRevision
-	base.RecommendedRevision = d.ListedRevision
+	base.HeadlineRevision = fillBest(base, pool, groupSet(pool)).rel.Revision
 	return finalize(base, status)
 }
 
@@ -411,7 +465,7 @@ func emptyResult(entry *seadex.Entry, base *Finding) *Finding {
 // and season the shared decision judged/attributed the unit against
 // (align.Decision.Groups: the mapped season's groups, or the whole-series
 // union; align.Decision.Season: the shared season label) - so a season-scoped
-// finding's CurrentGroup (and the dedupe key notify derives from it) never
+// finding's CurrentGroup (and the finding identity derived from it) never
 // leaks whole-series groups, and the season attribution cannot drift from
 // the audit report's.
 func baseFinding(m *match.Match, d *align.Decision) Finding {
@@ -431,13 +485,13 @@ func baseFinding(m *match.Match, d *align.Decision) Finding {
 
 // fillBest sets the recommended-release fields from the headline candidate of
 // pool (highest resolution, public tracker preferred) plus the full group set
-// and every obtainable link, so a release on both Nyaa and AnimeBytes surfaces
-// both.
-func fillBest(f *Finding, pool []candidate, recGroups []string) {
+// and every obtainable page URL, and returns that headline.
+func fillBest(f *Finding, pool []candidate, recGroups []string) candidate {
 	rep := representative(pool)
 	fillFromCandidate(f, &rep)
 	f.RecommendedGroups = recGroups
-	f.Links = obtainableLinks(pool, release.NormalizeGroup(rep.rel.Group))
+	f.Links = sourceURLs(pool)
+	return rep
 }
 
 // fillFromCandidate copies a candidate's release + torrent fields onto a finding.
@@ -449,93 +503,22 @@ func fillFromCandidate(f *Finding, cand *candidate) {
 	f.Kind = string(cand.rel.Kind)
 	f.Reason = cand.rel.Reason
 	f.InfoHash = cand.torrent.InfoHash
+	f.TorrentURL = cand.torrent.URL
 	f.ReleaseURL = classify.PublishURL(&cand.torrent)
 	f.DualAudio = cand.rel.DualAudio
 }
 
-// obtainableLinks returns the distinct (tracker, URL) links across the pool,
-// deduped, ordered headlineGroup-first and then by (URL, tracker). This is
-// what lets a finding surface both a Nyaa and an AnimeBytes link for the same
-// recommended release.
-func obtainableLinks(pool []candidate, headlineGroup string) []ReleaseLink {
-	sources := sourcedLinks(pool, headlineGroup)
-	slices.SortFunc(sources, compareSourcedLinks)
-	links := make([]ReleaseLink, 0, len(sources))
-	for i := range sources {
-		link := sources[i].link
-		// Carry the rank to the consumer as data, not just as slice order:
-		// notify.trackerURLs selects per tracker class, so order alone loses
-		// the affinity (see ReleaseLink.Headline).
-		link.Headline = sources[i].rank == 0
-		links = append(links, link)
-	}
-	return links
-}
-
-// sourcedLink is one obtainable link plus its headline rank (0 = a source of
-// the headline candidate's group, 1 = any other source), the key
-// obtainableLinks' total order sorts on.
-type sourcedLink struct {
-	link ReleaseLink
-	rank int
-}
-
-// sourcedLinks collects the pool's distinct URL-carrying links in first-seen
-// order, each ranked headline-first.
-func sourcedLinks(pool []candidate, headlineGroup string) []sourcedLink {
-	// Keyed on the link IDENTITY (tracker + URL) only: ReleaseLink.Headline
-	// is producer affinity, not identity, so it must never take part in the
-	// dedupe - obtainableLinks assigns it after this collection runs. The AB
-	// grade is evidence about the record, not identity either, and is merged
-	// (strongest wins) rather than keyed on.
-	type linkKey struct{ tracker, url string }
-	seen := make(map[linkKey]int, len(pool))
-	sources := make([]sourcedLink, 0, len(pool))
+// sourceURLs returns the pool's distinct published page URLs, sorted, so the
+// set never depends on SeaDex's torrent order.
+func sourceURLs(pool []candidate) []string {
+	urls := make([]string, 0, len(pool))
 	for i := range pool {
-		u := classify.PublishURL(&pool[i].torrent)
-		if u == "" {
-			continue
+		if u := classify.PublishURL(&pool[i].torrent); u != "" {
+			urls = append(urls, u)
 		}
-		link := ReleaseLink{
-			Tracker: pool[i].rel.Tracker,
-			URL:     u,
-			// Graded from the RAW record, never from u: see ReleaseLink.AB.
-			AB: classify.ABEvidence(&pool[i].torrent),
-		}
-		rank := 1
-		if release.NormalizeGroup(pool[i].rel.Group) == headlineGroup {
-			rank = 0
-		}
-		key := linkKey{tracker: link.Tracker, url: link.URL}
-		if idx, dup := seen[key]; dup {
-			sources[idx].rank = min(sources[idx].rank, rank)
-			// Two records can publish the same (tracker, URL) from different
-			// raw values, so the surviving link keeps the STRONGEST AnimeBytes
-			// evidence any of them carried - the same fail-closed direction
-			// the AB gates take, rather than letting record order decide
-			// whether the link is announced as AnimeBytes.
-			sources[idx].link.AB = max(sources[idx].link.AB, link.AB)
-			continue
-		}
-		seen[key] = len(sources)
-		sources = append(sources, sourcedLink{link: link, rank: rank})
 	}
-	return sources
-}
-
-// compareSourcedLinks orders collected links headline-group-first, then by URL,
-// then by tracker - the deterministic total order obtainableLinks documents.
-func compareSourcedLinks(a, b sourcedLink) int {
-	if a.rank != b.rank {
-		if a.rank < b.rank {
-			return -1
-		}
-		return 1
-	}
-	if c := strings.Compare(a.link.URL, b.link.URL); c != 0 {
-		return c
-	}
-	return strings.Compare(a.link.Tracker, b.link.Tracker)
+	slices.Sort(urls)
+	return slices.Compact(urls)
 }
 
 // finalize sets a finding's status.

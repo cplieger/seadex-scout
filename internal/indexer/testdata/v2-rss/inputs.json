@@ -1,0 +1,73 @@
+{
+  "base": "9ac00b5d61d0175b16d7997840a761ae0bba03d3",
+  "comment": "Inputs of the v2 RSS recording (the store-backed feed's parity oracle). Every .xml beside this file is v2's served body for one request below, recorded on the base commit's FeedWriter and feed reader over a feed.json seeded with an empty publication log.",
+  "now": "2026-11-01T12:00:00Z",
+  "nyaa_torznab_url": "http://prowlarr.example.com/1/api",
+  "ab_torznab_url": "http://prowlarr.example.com/2/api",
+  "ab_passkey": "test-key",
+  "entries": [
+    {
+      "anilist_id": 154587,
+      "torrents": [
+        {"release_group": "PMR", "tracker": "Nyaa", "info_hash": "0123456789abcdef0123456789abcdef01234567", "url": "https://nyaa.si/view/1961373", "is_best": true, "dual_audio": true,
+         "files": [{"name": "Frieren - S01E01 (BD Remux 1080p) [PMR].mkv", "length": 7000000000}, {"name": "Frieren - S01E02 (BD Remux 1080p) [PMR].mkv", "length": 7100000000}]},
+        {"release_group": "PMR", "tracker": "AB", "url": "/torrents.php?id=86576&torrentid=1167293", "is_best": true, "dual_audio": true,
+         "files": [{"name": "Frieren - S01E01 (BD Remux 1080p) [PMR].mkv", "length": 7000000000}, {"name": "Frieren - S01E02 (BD Remux 1080p) [PMR].mkv", "length": 7100000000}]}
+      ]
+    },
+    {
+      "anilist_id": 21519,
+      "torrents": [
+        {"release_group": "G", "tracker": "Nyaa", "info_hash": "abcdef0123456789abcdef0123456789abcdef01", "url": "https://nyaa.si/view/2133634", "is_best": true,
+         "files": [{"name": "Lelouch of the Resurrection (1080p) [G].mkv", "length": 9000000000}]}
+      ]
+    },
+    {
+      "anilist_id": 1,
+      "torrents": [
+        {"release_group": "Sokudo", "tracker": "Nyaa", "info_hash": "1111111111111111111111111111111111111111", "url": "https://nyaa.si/view/1500001", "is_best": true, "dual_audio": true,
+         "files": [{"name": "[Sokudo] Cowboy Bebop - 01 [1080p BD AV1].mkv", "length": 800000000}, {"name": "[Sokudo] Cowboy Bebop - 02 [1080p BD AV1].mkv", "length": 810000000}, {"name": "[Sokudo] Cowboy Bebop - 03 [1080p BD AV1].mkv", "length": 820000000}]},
+        {"release_group": "Judas", "tracker": "Nyaa", "info_hash": "2222222222222222222222222222222222222222", "url": "https://nyaa.si/view/1500002", "tags": ["Incomplete"],
+         "files": [{"name": "[Judas] Cowboy Bebop - S01E01.mkv", "length": 400000000}, {"name": "[Judas] Cowboy Bebop - S01E02.mkv", "length": 410000000}]}
+      ]
+    },
+    {
+      "anilist_id": 112641,
+      "torrents": [
+        {"release_group": "SubsPlease", "tracker": "Nyaa", "info_hash": "3333333333333333333333333333333333333333", "url": "https://nyaa.si/view/1600003", "is_best": true,
+         "files": [{"name": "[SubsPlease] Kaguya-sama wa Kokurasetai S2 - 05 (1080p) [ABCD1234].mkv", "length": 1400000000}]}
+      ]
+    },
+    {
+      "anilist_id": 99999,
+      "torrents": [
+        {"release_group": "Unk", "tracker": "Nyaa", "url": "https://nyaa.si/view/1700004", "is_best": true,
+         "files": [{"name": "Some Untyped Show - 01 (720p) [Unk].mkv", "length": 300000000}]}
+      ]
+    },
+    {
+      "anilist_id": 20954,
+      "torrents": [
+        {"release_group": "Arid", "tracker": "AB", "url": "/torrents.php?id=40000&torrentid=500001", "is_best": true,
+         "files": [{"name": "A Silent Voice (BD 1080p) [Arid].mkv", "length": 12000000000}]}
+      ]
+    }
+  ],
+  "info": {
+    "154587": {"title": "Frieren: Beyond Journey's End", "year": 2023, "season": 1, "season_known": true, "tvdb_id": 424536, "kind": "series", "seasons": [{"season": 1, "first": 1, "last": 28}]},
+    "21519": {"title": "Lelouch of the Resurrection", "series_title": "Code Geass", "year": 2019, "tvdb_id": 79525, "kind": "movie", "twin_episodes": [4], "twin_entry_episodes": 1, "twin_season": 0},
+    "1": {"title": "Cowboy Bebop", "year": 1998, "season": 1, "season_known": true, "tvdb_id": 76885, "kind": "series", "seasons": [{"season": 1, "first": 1, "last": 26}]},
+    "112641": {"title": "Kaguya-sama: Love is War", "year": 2020, "season": 2, "season_known": true, "tvdb_id": 355480, "kind": "series", "seasons": [{"season": 2, "first": 1, "last": 12}]},
+    "20954": {"title": "A Silent Voice", "year": 2016, "kind": "movie"}
+  },
+  "requests": [
+    {"file": "nyaa-any.xml", "path": "/nyaa", "query": ""},
+    {"file": "nyaa-tv.xml", "path": "/nyaa", "query": "cat=5000,5070"},
+    {"file": "nyaa-movies.xml", "path": "/nyaa", "query": "cat=2000"},
+    {"file": "nyaa-tvsearch.xml", "path": "/nyaa", "query": "t=tvsearch"},
+    {"file": "ab-any.xml", "path": "/ab", "query": ""},
+    {"file": "ab-tv.xml", "path": "/ab", "query": "cat=5000,5070"},
+    {"file": "ab-movies.xml", "path": "/ab", "query": "cat=2000"},
+    {"file": "ab-moviesearch.xml", "path": "/ab", "query": "t=movie"}
+  ]
+}

@@ -16,21 +16,24 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/cplieger/httpx/v5"
-	"github.com/cplieger/jsoncap/v2"
-	"github.com/cplieger/runesafe/v3"
+	"github.com/cplieger/go/callgate"
+	"github.com/cplieger/go/httpclient"
+	"github.com/cplieger/go/jsonx"
+	"github.com/cplieger/go/textsafe"
 	"github.com/cplieger/seadex-scout/internal/appinfo"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
 const (
-	// DefaultPageDelay is the politeness delay between SeaDex pages.
+	// DefaultPageDelay is the politeness gap between the starts of SeaDex
+	// pages, which states no figure of its own: the seadex gate's spacing.
 	DefaultPageDelay = 2 * time.Second
 
 	// entriesPath is the PocketBase collection endpoint for SeaDex entries.
@@ -74,12 +77,9 @@ const (
 	// renders a rejected number literal verbatim, so the message is otherwise bounded
 	// only by maxPageBytes. An amplifying literal keeps only its head.
 	maxLoggedDecodeBytes = 512
-	// maxAttempts / baseDelay bound the per-page retry.
-	maxAttempts = 3
-	baseDelay   = time.Second
-	// maxFetchDuration bounds the WHOLE walk: the per-attempt bound is the client's own
-	// timeout, so maxPages chunks x maxAttempts retries is a multi-hour worst case. One
-	// hour is above the honest ceiling and below the deployed poll_interval.
+	// maxFetchDuration bounds the WHOLE walk: the per-page bound is the client's own
+	// timeout, so maxPages chunks is a multi-hour worst case. One hour is above the
+	// honest ceiling.
 	maxFetchDuration = time.Hour
 )
 
@@ -146,10 +146,11 @@ var errCumulativeElements = fmt.Errorf("seadex: decoded elements exceeded the re
 
 // Client fetches entries from a SeaDex PocketBase instance.
 type Client struct {
-	http      *http.Client
-	log       *slog.Logger
-	baseURL   string
-	pageDelay time.Duration
+	http     *http.Client
+	log      *slog.Logger
+	observer httpclient.Observer
+	bind     *callgate.Binding
+	baseURL  string
 	// mu guards lastAccepted, the in-process baseline warnCatalogueShrink compares
 	// against. FetchEntries is serialized today, so it only buys a concurrent caller.
 	mu           sync.Mutex
@@ -158,23 +159,31 @@ type Client struct {
 
 // cfg holds the resolved tuning knobs for a Client.
 type cfg struct {
-	logger    *slog.Logger
-	pageDelay time.Duration
+	logger   *slog.Logger
+	observer httpclient.Observer
+	bind     *callgate.Binding
 }
 
 // Option tunes a Client built by NewClient.
 type Option func(*cfg)
 
-// WithPageDelay sets the politeness delay slept between pages of a walk.
-// Defaults to no delay; DefaultPageDelay is the value the app runs.
-func WithPageDelay(d time.Duration) Option {
-	return func(c *cfg) { c.pageDelay = d }
+// WithBinding sends each page and each window count as one background call
+// on b, so the gate paces, holds and refuses them. Defaults to none: every
+// request is sent at once, ungated.
+func WithBinding(b *callgate.Binding) Option {
+	return func(c *cfg) { c.bind = b }
 }
 
 // WithLogger sets the logger the client's diagnostics go to. Defaults to
 // slog.Default().
 func WithLogger(l *slog.Logger) Option {
 	return func(c *cfg) { c.logger = l }
+}
+
+// WithObserver sets the observer each request reports its attempts and
+// outcome to. Defaults to none.
+func WithObserver(o httpclient.Observer) Option {
+	return func(c *cfg) { c.observer = o }
 }
 
 // NewClient returns a SeaDex client for baseURL (e.g. "https://seadex.moe")
@@ -190,11 +199,21 @@ func NewClient(httpClient *http.Client, baseURL string, opts ...Option) *Client 
 		c.logger = slog.Default()
 	}
 	return &Client{
-		http:      httpClient,
-		log:       c.logger,
-		baseURL:   baseURL,
-		pageDelay: c.pageDelay,
+		http:     httpClient,
+		log:      c.logger,
+		observer: c.observer,
+		bind:     c.bind,
+		baseURL:  baseURL,
 	}
+}
+
+// call runs fn once, as a background call on the client's binding when it
+// has one.
+func (c *Client) call(ctx context.Context, fn func(context.Context) error) error {
+	if c.bind == nil {
+		return fn(ctx)
+	}
+	return c.bind.Call(ctx, callgate.Background, fn)
 }
 
 // pbList is the PocketBase list-response envelope for the entries collection.
@@ -241,10 +260,12 @@ func (r *pbEntry) toEntry() seadex.Entry {
 type fetchTotals struct {
 	// seenAniListIDs is the identity set validatePageIdentities accumulates.
 	seenAniListIDs map[int]struct{}
-	bytes          int
-	elements       int
-	reportedTotal  int
-	reportedPages  int
+	// askedAniListIDs is a FetchIDs walk's id set, nil in the other modes.
+	askedAniListIDs map[int]struct{}
+	bytes           int
+	elements        int
+	reportedTotal   int
+	reportedPages   int
 	// chunks counts delivered chunks. A ONE-chunk walk is the only shape whose delivered
 	// count and the totalItems counting them arrive in the SAME response.
 	chunks int
@@ -273,17 +294,37 @@ func (c cursor) filter() string {
 }
 
 // joinFilters renders the page request's filter: the keyset cursor's
-// strictly-after clause, the window's changed-since clause, or both ANDed. An
-// empty result means an unfiltered first page of a full walk.
+// strictly-after clause, the mode's selection clause, or both ANDed. An empty
+// result means an unfiltered first page of a full walk.
 func joinFilters(cur cursor, opts Options) string {
 	parts := make([]string, 0, 2)
 	if cur.set() {
 		parts = append(parts, cur.filter())
 	}
-	if opts.Mode == FetchWindow {
+	switch opts.Mode {
+	case FetchWindow:
 		parts = append(parts, windowFilter(opts.Since))
+	case FetchIDs:
+		parts = append(parts, idsFilter(opts.AniListIDs))
+	case FetchFull:
 	}
 	return strings.Join(parts, "&&")
+}
+
+// idsFilter renders the conjunct selecting the entries of ids, one
+// parenthesised disjunction so it ANDs with the cursor clause as a unit.
+func idsFilter(ids []int) string {
+	var b strings.Builder
+	b.WriteByte('(')
+	for i, id := range ids {
+		if i > 0 {
+			b.WriteString("||")
+		}
+		b.WriteString("alID=")
+		b.WriteString(strconv.Itoa(id))
+	}
+	b.WriteByte(')')
+	return b.String()
 }
 
 // filterQuoteEscaper escapes the two characters that could break out of a
@@ -313,7 +354,7 @@ func filterSafe(v string) bool {
 // logCursor bounds and cleans one untrusted cursor value for a log attribute; the single
 // application of maxLoggedCursorBytes.
 func logCursor(v string) string {
-	return runesafe.SanitizeSingleLineBounded(v, maxLoggedCursorBytes)
+	return textsafe.SanitizeSingleLineBounded(v, maxLoggedCursorBytes)
 }
 
 // recordCursor reads one record's (created, id) keyset pair, trimmed, and fails when
@@ -384,7 +425,20 @@ const (
 	// EMPTY (measured: 6 of 90 days upstream had no change), so the empty-catalogue and
 	// no-reported-total guards must not apply; every STRUCTURAL guard still does.
 	FetchWindow
+	// FetchIDs walks only the entries of Options.AniListIDs. It is legitimately empty
+	// (SeaDex no longer lists the entry). Every structural guard applies, and the answer
+	// must hold only asked ids and exactly as many entries as it reports.
+	FetchIDs
 )
+
+// MaxFetchIDs is the most distinct AniList ids one FetchIDs takes. At it the filter,
+// behind the longest cursor, stays under PocketBase's 3500-byte and 200-expression
+// limits (tools/search/provider.go MaxFilterLength and DefaultFilterExprLimit).
+const MaxFetchIDs = 100
+
+// validateFinishedFetch's FetchIDs count check rests on the walk being one chunk, which
+// holds only while the asked set cannot fill a page.
+const _ = uint(perPage - 1 - MaxFetchIDs)
 
 // Options selects what a fetch retrieves and how its result is judged.
 // The zero value is a full-catalogue walk.
@@ -393,7 +447,38 @@ type Options struct {
 	// Ignored by FetchFull. A zero Since is an error rather than a silent full fetch: the
 	// zero time is also what a failed timestamp parse yields.
 	Since time.Time
-	Mode  FetchMode
+	// AniListIDs selects a FetchIDs walk's entries; ignored by the other modes. Each id
+	// is positive, repeats count once, and at most MaxFetchIDs remain. An empty set is
+	// an error: no id conjunct would make it a whole-catalogue walk without its guards.
+	AniListIDs []int
+	Mode       FetchMode
+}
+
+// checkOptions refuses a mode's missing or invalid selector before any request,
+// and returns opts with a FetchIDs set sorted and deduplicated in a new slice.
+func checkOptions(opts Options) (Options, error) {
+	switch opts.Mode {
+	case FetchWindow:
+		if opts.Since.IsZero() {
+			return opts, errors.New("seadex: FetchWindow needs a non-zero Since")
+		}
+	case FetchIDs:
+		if len(opts.AniListIDs) == 0 {
+			return opts, errors.New("seadex: FetchIDs needs at least one AniList id")
+		}
+		ids := slices.Clone(opts.AniListIDs)
+		slices.Sort(ids)
+		ids = slices.Compact(ids)
+		if ids[0] <= 0 {
+			return opts, fmt.Errorf("seadex: FetchIDs got invalid AniList id %d", ids[0])
+		}
+		if len(ids) > MaxFetchIDs {
+			return opts, fmt.Errorf("seadex: FetchIDs takes at most %d AniList ids, got %d", MaxFetchIDs, len(ids))
+		}
+		opts.AniListIDs = ids
+	case FetchFull:
+	}
+	return opts, nil
 }
 
 // windowFilter renders the PocketBase filter conjunct selecting records changed since
@@ -420,14 +505,18 @@ func (c *Client) CountWindow(ctx context.Context, since time.Time) (int, error) 
 		"fields":  {"id"},
 		"filter":  {windowFilter(since)},
 	}
-	body, err := httpx.GetBytes(ctx, c.http, c.baseURL+entriesPath+"?"+q.Encode(),
-		httpx.WithMaxAttempts(maxAttempts),
-		httpx.WithBaseDelay(baseDelay),
-		httpx.WithMaxBodyBytes(maxProbeBytes),
-		httpx.WithHeaders(setHeaders),
-		httpx.WithLogger(c.log),
-		httpx.WithExhaustedLevel(slog.LevelDebug),
-	)
+	var body []byte
+	err := c.call(ctx, func(ctx context.Context) (gerr error) {
+		body, gerr = httpclient.GetBytes(ctx, c.http, c.baseURL+entriesPath+"?"+q.Encode(),
+			httpclient.WithMaxAttempts(1),
+			httpclient.WithMaxBodyBytes(maxProbeBytes),
+			httpclient.WithHeaders(setHeaders),
+			httpclient.WithLogger(c.log),
+			httpclient.WithObserver(c.observer),
+			httpclient.WithExhaustedLevel(slog.LevelDebug),
+		)
+		return gerr
+	})
 	if err != nil {
 		return 0, fmt.Errorf("seadex: count window: %w", err)
 	}
@@ -442,34 +531,36 @@ func (c *Client) CountWindow(ctx context.Context, since time.Time) (int, error) 
 	return list.TotalItems, nil
 }
 
-// FetchEntries walks the entire entries collection with torrents expanded and returns
-// every entry. The walk is KEYSET-paged on the immutable (created, id) pair, so a
+// FetchEntries walks the entries opts selects (see FetchMode) with torrents expanded and
+// returns every one. The walk is KEYSET-paged on the immutable (created, id) pair, so a
 // record deleted from an already-read prefix cannot shift a still-existing record out
-// of the catalogue. It sleeps pageDelay between chunks, and a chunk failure aborts:
+// of the catalogue. Each chunk is one call on the binding, and a chunk failure aborts:
 // partial results are discarded so a caller never compares against a truncated view.
 //
-// Zero entries is an error, as is retaining less than HALF the reported totalItems; a
-// smaller disagreement is logged and returned when the walk ended on a SHORT chunk.
+// FetchMode says which empty or short results each mode accepts.
 func (c *Client) FetchEntries(ctx context.Context, opts Options) ([]seadex.Entry, error) {
-	if opts.Mode == FetchWindow && opts.Since.IsZero() {
-		return nil, errors.New("seadex: FetchWindow needs a non-zero Since")
+	opts, err := checkOptions(opts)
+	if err != nil {
+		return nil, err
 	}
 	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, maxFetchDuration)
 	defer cancel()
 	var all []seadex.Entry
 	var tot fetchTotals
+	if opts.Mode == FetchIDs {
+		tot.askedAniListIDs = make(map[int]struct{}, len(opts.AniListIDs))
+		for _, id := range opts.AniListIDs {
+			tot.askedAniListIDs[id] = struct{}{}
+		}
+	}
 	var cur cursor
 	for page := 1; page <= maxPages; page++ {
-		if page > 1 {
-			if err := httpx.SleepCtx(ctx, c.pageDelay); err != nil {
-				return nil, walkBudgetError(parent, ctx,
-					fmt.Errorf("seadex: interrupted between pages: %w", err), page, len(all))
-			}
-		}
 		var done bool
-		var err error
-		all, done, err = c.fetchAndAppend(ctx, page, all, &tot, &cur, opts)
+		err = c.call(ctx, func(ctx context.Context) (perr error) {
+			all, done, perr = c.fetchAndAppend(ctx, page, all, &tot, &cur, opts)
+			return perr
+		})
 		if err != nil {
 			return nil, walkBudgetError(parent, ctx, err, page, len(all))
 		}
@@ -507,13 +598,16 @@ func (c *Client) finishFetch(all []seadex.Entry, tot fetchTotals, mode FetchMode
 	if err := validateFinishedFetch(len(all), tot, mode); err != nil {
 		return nil, err
 	}
-	if mode == FetchFull {
-		// Both compare against a CATALOGUE-scale expectation, and a window is a legitimately
-		// varying subset: running either would poison the next full walk's comparison.
+	switch mode {
+	case FetchFull:
+		// Both compare against a CATALOGUE-scale expectation, and a window or an id set is
+		// a legitimately varying subset: running either would poison the next full walk's
+		// comparison.
 		c.logFinishedFetchWarnings(len(all), tot)
 		c.warnCatalogueShrink(len(all))
-	} else {
+	case FetchWindow:
 		c.warnWindowShortfall(len(all), tot)
+	case FetchIDs:
 	}
 	c.log.Debug("seadex entries fetched", "entries", len(all),
 		"bytes", tot.bytes, "elements", tot.elements)
@@ -548,10 +642,22 @@ func reportedTotalFitsPages(tot fetchTotals, refusal string) error {
 		tot.reportedTotal, tot.reportedPages, perPage, refusal)
 }
 
-// validateFinishedFetch holds finishFetch's completeness guards, in order: an empty
-// catalogue, a walk no reported total vouches for, a reported total that cannot fit the
-// reported pages, and a below-half shortfall. Every one refuses the catalogue outright.
+// validateFinishedFetch holds finishFetch's completeness guards. A full walk's, in order:
+// an empty catalogue, a walk no reported total vouches for, a reported total that cannot
+// fit the reported pages, and a below-half shortfall. Every one refuses the result.
 func validateFinishedFetch(count int, tot fetchTotals, mode FetchMode) error {
+	if mode == FetchIDs {
+		if err := reportedTotalFitsPages(tot, "refusing an id fetch it cannot vouch for"); err != nil {
+			return err
+		}
+		// The asked set is under perPage and every delivered id is asked and unique, so the
+		// walk is one chunk and its count and totalItems arrive in the same response.
+		if count != tot.reportedTotal {
+			return fmt.Errorf("seadex: id fetch delivered %d of the %d entries it reported; "+
+				"refusing an answer that contradicts itself", count, tot.reportedTotal)
+		}
+		return nil
+	}
 	if mode == FetchWindow {
 		// A window legitimately holds nothing and its reported total counts MATCHING
 		// records, so only the metadata-consistency arm describes anything real here.
@@ -700,6 +806,10 @@ func validatePageIdentities(items []pbEntry, page int, tot *fetchTotals) error {
 			return fmt.Errorf("seadex: page %d item %d has invalid AniList ID %d; "+
 				"refusing to compare against an incomplete catalogue", page, i+1, id)
 		}
+		if _, asked := tot.askedAniListIDs[id]; tot.askedAniListIDs != nil && !asked {
+			return fmt.Errorf("seadex: page %d item %d has AniList ID %d, which the fetch did not ask for "+
+				"(upstream ignoring the filter); refusing the answer", page, i+1, id)
+		}
 		if _, exists := tot.seenAniListIDs[id]; exists {
 			return fmt.Errorf("seadex: page %d repeats AniList ID %d; "+
 				"refusing to compare against a possibly truncated catalogue", page, id)
@@ -761,18 +871,18 @@ func (c *Client) fetchPage(ctx context.Context, cur cursor, wireLimit int64, ele
 	q.Set("filter", joinFilters(cur, opts))
 	reqURL := c.baseURL + entriesPath + "?" + q.Encode()
 
-	body, err := httpx.GetBytes(ctx, c.http, reqURL,
-		httpx.WithMaxAttempts(maxAttempts),
-		httpx.WithBaseDelay(baseDelay),
-		httpx.WithMaxBodyBytes(wireLimit),
-		httpx.WithHeaders(setHeaders),
-		httpx.WithLogger(c.log),
-		// Demoted to Debug: a page whose retries ran out aborts the WHOLE walk and the
-		// caller republishes that failure with the streak, so Warn here reports it twice.
-		httpx.WithExhaustedLevel(slog.LevelDebug),
+	body, err := httpclient.GetBytes(ctx, c.http, reqURL,
+		httpclient.WithMaxAttempts(1),
+		httpclient.WithMaxBodyBytes(wireLimit),
+		httpclient.WithHeaders(setHeaders),
+		httpclient.WithLogger(c.log),
+		httpclient.WithObserver(c.observer),
+		// Demoted to Debug: a failed page aborts the WHOLE walk and the caller
+		// republishes that failure with the streak, so Warn here reports it twice.
+		httpclient.WithExhaustedLevel(slog.LevelDebug),
 	)
 	if err != nil {
-		if tooLarge, ok := errors.AsType[*httpx.ResponseTooLargeError](err); ok && tooLarge.Limit < maxPageBytes {
+		if tooLarge, ok := errors.AsType[*httpclient.ResponseTooLargeError](err); ok && tooLarge.Limit < maxPageBytes {
 			return pbList{}, 0, 0, errCumulativeBytes
 		}
 		return pbList{}, 0, 0, err
@@ -780,7 +890,7 @@ func (c *Client) fetchPage(ctx context.Context, cur cursor, wireLimit int64, ele
 
 	list, elems, err = decodePage(body, elemLimit)
 	if err != nil {
-		if errors.Is(err, jsoncap.ErrElementBudget) && elemLimit < maxPageElements {
+		if errors.Is(err, jsonx.ErrElementBudget) && elemLimit < maxPageElements {
 			return pbList{}, 0, 0, errCumulativeElements
 		}
 		return pbList{}, 0, 0, boundDecodeError("decode page", err)
@@ -803,12 +913,12 @@ func (e *boundedDecodeError) Unwrap() error { return e.cause }
 func boundDecodeError(prefix string, err error) error {
 	return &boundedDecodeError{
 		cause: err,
-		msg:   prefix + ": " + runesafe.SanitizeSingleLineBounded(err.Error(), maxLoggedDecodeBytes),
+		msg:   prefix + ": " + textsafe.SanitizeSingleLineBounded(err.Error(), maxLoggedDecodeBytes),
 	}
 }
 
 // decodePage and the decode* functions below are a schema-aware bounded decoder for one
-// pbList page, built on jsoncap: the token walk enforces every cardinality cap BEFORE
+// pbList page, built on jsonx: the token walk enforces every cardinality cap BEFORE
 // appending each element, where json.Unmarshal materializes the whole value first.
 
 // decodePage decodes one page body under the bounded-decoder caps, rejecting trailing
@@ -816,7 +926,7 @@ func boundDecodeError(prefix string, err error) error {
 // this page's aggregate element budget; the decoded count is returned so the caller can
 // charge the fetch-wide budget.
 func decodePage(body []byte, elemLimit int) (pbList, int, error) {
-	d := jsoncap.NewDecoder(bytes.NewReader(body), elemLimit)
+	d := jsonx.NewDecoder(bytes.NewReader(body), elemLimit)
 	list, err := decodeList(d)
 	if err != nil {
 		return pbList{}, 0, err
@@ -830,7 +940,7 @@ func decodePage(body []byte, elemLimit int) (pbList, int, error) {
 // decodeList decodes the pbList envelope. The items array is capped at
 // perPage: the request asks for perPage records, so a page stuffing more is
 // upstream misbehavior and is rejected before the excess is decoded.
-func decodeList(d *jsoncap.Decoder) (pbList, error) {
+func decodeList(d *jsonx.Decoder) (pbList, error) {
 	var list pbList
 	err := d.Object(func(k string) error {
 		switch {
@@ -853,11 +963,11 @@ func decodeList(d *jsoncap.Decoder) (pbList, error) {
 // decodeEntry decodes one entries record field-wise into e; the Object walk gives
 // json.Unmarshal's duplicate-key semantics (a null element is a no-op, and an object
 // only overwrites the fields it carries).
-func decodeEntry(d *jsoncap.Decoder, e *pbEntry) error {
+func decodeEntry(d *jsonx.Decoder, e *pbEntry) error {
 	return d.Object(func(k string) error { return decodeEntryField(d, e, k) })
 }
 
-func decodeEntryField(d *jsoncap.Decoder, e *pbEntry, key string) error {
+func decodeEntryField(d *jsonx.Decoder, e *pbEntry, key string) error {
 	switch {
 	case strings.EqualFold(key, "notes"):
 		return d.Decode(&e.Notes)
@@ -883,7 +993,7 @@ func decodeEntryField(d *jsoncap.Decoder, e *pbEntry, key string) error {
 // decodeExpand decodes the expand relation envelope field-wise into ex. The trs
 // relation is capped at maxTorrentsPerEntry; a repeated "trs" decodes INTO the existing
 // slice, matching json.Unmarshal's duplicate-key slice semantics.
-func decodeExpand(d *jsoncap.Decoder, ex *pbExpand) error {
+func decodeExpand(d *jsonx.Decoder, ex *pbExpand) error {
 	return d.Object(func(k string) error {
 		if strings.EqualFold(k, "trs") {
 			var err error
@@ -897,13 +1007,13 @@ func decodeExpand(d *jsoncap.Decoder, ex *pbExpand) error {
 
 // decodeTorrent decodes one torrent record field-wise into t; duplicate-key semantics as
 // decodeEntry.
-func decodeTorrent(d *jsoncap.Decoder, t *seadex.Torrent) error {
+func decodeTorrent(d *jsonx.Decoder, t *seadex.Torrent) error {
 	return d.Object(func(k string) error { return decodeTorrentField(d, t, k) })
 }
 
 // decodeTorrentField decodes one torrent-record field. A File is flat, so per-element
 // decoding cannot amplify beyond the already-capped raw bytes.
-func decodeTorrentField(d *jsoncap.Decoder, t *seadex.Torrent, key string) error {
+func decodeTorrentField(d *jsonx.Decoder, t *seadex.Torrent, key string) error {
 	switch {
 	case strings.EqualFold(key, "releaseGroup"):
 		return d.Decode(&t.ReleaseGroup)

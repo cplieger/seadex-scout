@@ -5,7 +5,14 @@
 // hardcoded rule.
 package tagfilter
 
-import "strings"
+import (
+	"cmp"
+	"iter"
+	"slices"
+	"strings"
+
+	"github.com/cplieger/go/textsafe"
+)
 
 // Surface is one recommendation surface a tag can be excluded from. The zero
 // value is deliberately not a surface, so an unset field cannot silently mean
@@ -14,8 +21,8 @@ type Surface int
 
 const (
 	surfaceNone Surface = iota
-	// SurfaceFindings is the daemon's compare pass: the `better release
-	// available` alerts shipped to Loki.
+	// SurfaceFindings is the daemon's compare pass: the release findings it
+	// judges.
 	SurfaceFindings
 	// SurfaceReport is the on-demand audit report's best/alt classification.
 	SurfaceReport
@@ -54,11 +61,10 @@ func SurfaceNames() []string {
 	return out
 }
 
-// ParseSurface resolves a config-file surface spelling (trimmed,
-// case-insensitive) to its Surface. ok is false for anything else, which the
-// config package turns into a startup error rather than a silent no-op.
+// ParseSurface resolves a stored surface spelling (trimmed, case-insensitive)
+// to its Surface. ok is false for any other spelling.
 func ParseSurface(name string) (s Surface, ok bool) {
-	want := canonical(name)
+	want := Canonical(name)
 	if want == "" {
 		return surfaceNone, false
 	}
@@ -86,8 +92,8 @@ type Filter struct {
 	excluded map[key]struct{}
 }
 
-// New builds a Filter from a per-tag surface list, as config.filters.exclude_tags
-// spells it. Tag keys are canonicalized (trimmed, lowercased) and their surface
+// New builds a Filter from a per-tag surface list, as the Filters part's
+// exclude_tags spells it. Tag keys are canonicalized (trimmed, lowercased) and their surface
 // lists unioned, so two case variants of one tag combine rather than one
 // overwriting the other.
 func New(bySurface map[string][]Surface) Filter {
@@ -96,7 +102,7 @@ func New(bySurface map[string][]Surface) Filter {
 	// order yields the same policy (which is also what unions two case
 	// variants of one tag instead of letting one overwrite the other).
 	for tag, surfaces := range bySurface {
-		canon := canonical(tag)
+		canon := Canonical(tag)
 		if canon == "" {
 			continue
 		}
@@ -122,7 +128,7 @@ func (f Filter) Excludes(tags []string, s Surface) bool {
 		return false
 	}
 	for _, tag := range tags {
-		canon := canonical(tag)
+		canon := Canonical(tag)
 		if canon == "" {
 			continue
 		}
@@ -138,8 +144,103 @@ func (f Filter) Excludes(tags []string, s Surface) bool {
 // composition root can echo the configured policy at startup.
 func (f Filter) Len() int { return len(f.excluded) }
 
-// canonical is the one normalization both sides of a match go through:
-// trimmed and lowercased, so matching is exact and case-insensitive.
-func canonical(tag string) string {
-	return strings.ToLower(strings.TrimSpace(tag))
+// Canonical is the one normalization both sides of a match go through:
+// each unsafe rune read as a space (textsafe.SanitizeSingleLine), then
+// trimmed and lowercased, so matching is exact and case-insensitive. The tag
+// census keys its rows by it, so a census row, a filter key and the tag the
+// wire answers are one string.
+func Canonical(tag string) string {
+	return strings.ToLower(strings.TrimSpace(textsafe.SanitizeSingleLine(tag)))
+}
+
+// MaxTagLen is the longest Canonical tag, in bytes, that a filter may name;
+// the census leaves longer tags out because no filter can name them.
+const MaxTagLen = 64
+
+// TagCount is one tag census row.
+type TagCount struct {
+	// Key is the tag's Canonical form.
+	Key string
+	// Label is the spelling the most torrents carry, sanitized and trimmed as
+	// Canonical does but not lowercased, ties going to the lowest in byte order.
+	Label string
+	// Torrents counts the torrents carrying the tag in any case.
+	Torrents int
+}
+
+// Census counts, per canonical tag, the torrents whose tag list holds it. Each
+// element of torrents is one torrent's tags. Tags blank or over MaxTagLen in
+// Canonical form are not counted. Rows come most used first, then by Key; an empty
+// census is nil.
+func Census(torrents iter.Seq[[]string]) []TagCount {
+	c := censusCounter{
+		byKey:  map[string]*tagTally{},
+		labels: map[string]struct{}{},
+		keys:   map[string]struct{}{},
+	}
+	for tags := range torrents {
+		c.add(tags)
+	}
+	if len(c.byKey) == 0 {
+		return nil
+	}
+	rows := make([]TagCount, 0, len(c.byKey))
+	for key, t := range c.byKey {
+		rows = append(rows, TagCount{Key: key, Label: mostCarried(t.spellings), Torrents: t.torrents})
+	}
+	slices.SortFunc(rows, func(a, b TagCount) int {
+		if byUse := cmp.Compare(b.Torrents, a.Torrents); byUse != 0 {
+			return byUse
+		}
+		return strings.Compare(a.Key, b.Key)
+	})
+	return rows
+}
+
+type tagTally struct {
+	spellings map[string]int
+	torrents  int
+}
+
+// censusCounter tallies torrents one at a time; labels and keys hold the
+// spellings and keys already counted for the current torrent.
+type censusCounter struct {
+	byKey  map[string]*tagTally
+	labels map[string]struct{}
+	keys   map[string]struct{}
+}
+
+func (c *censusCounter) add(tags []string) {
+	clear(c.labels)
+	clear(c.keys)
+	for _, tag := range tags {
+		key := Canonical(tag)
+		if key == "" || len(key) > MaxTagLen {
+			continue
+		}
+		label := strings.TrimSpace(textsafe.SanitizeSingleLine(tag))
+		t := c.byKey[key]
+		if t == nil {
+			t = &tagTally{spellings: map[string]int{}}
+			c.byKey[key] = t
+		}
+		if _, dup := c.labels[label]; !dup {
+			c.labels[label] = struct{}{}
+			t.spellings[label]++
+		}
+		if _, dup := c.keys[key]; !dup {
+			c.keys[key] = struct{}{}
+			t.torrents++
+		}
+	}
+}
+
+func mostCarried(spellings map[string]int) string {
+	best, bestN := "", 0
+	for label, n := range spellings {
+		if n > bestN || (n == bestN && label < best) {
+			best, bestN = label, n
+		}
+	}
+	return best
 }

@@ -32,11 +32,11 @@ func FuzzParseRevision(f *testing.F) {
 		if got.Known() && (got.Version < 0 || got.Version > 10) {
 			t.Fatalf("ParseRevision(%q) = %+v: version outside 0..10", name, got)
 		}
-		wantExplicit := got.Marker == RevisionVersion || got.Marker == RevisionRepack || got.Marker == RevisionProper
+		wantExplicit := got.Marker == revisionVersion || got.Marker == revisionRepack || got.Marker == revisionProper
 		if got.Explicit() != wantExplicit {
 			t.Fatalf("ParseRevision(%q) = %+v: Explicit()=%t for marker %d", name, got, got.Explicit(), got.Marker)
 		}
-		if got.Marker == RevisionNone && got.Version != 1 {
+		if got.Marker == revisionNone && got.Version != 1 {
 			t.Fatalf("ParseRevision(%q) = %+v: an original release must read Version 1", name, got)
 		}
 		if again := ParseRevision(base); again != got {

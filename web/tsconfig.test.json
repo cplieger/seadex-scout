@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["node", "vite/client", "@vitest/browser-playwright"],
+    "allowImportingTsExtensions": true
+  },
+  "include": ["*.ts", "src/**/*.ts"],
+  "exclude": ["vitest.config.ts", "playwright.config.ts", "node_modules"]
+}

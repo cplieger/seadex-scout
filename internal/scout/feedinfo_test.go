@@ -1,9 +1,6 @@
 package scout
 
 import (
-	"encoding/json"
-	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -12,7 +9,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/match"
-	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
 // TestFeedEntryInfoFallbackChain pins the synthesis title source order the
@@ -50,7 +46,7 @@ func TestFeedEntryInfoFallbackChain(t *testing.T) {
 		20: {Titles: []string{"Untyped Film"}, Year: 2017, Format: "MOVIE"},
 		21: {Titles: []string{"Untyped Season Film"}, Year: 2016, Format: "MOVIE"},
 	}}
-	info := feedInfo(idx, lib, nil, memo).Entry
+	info := feedInfo(idx, lib, memo).Entry
 
 	sonarr := info(1)
 	if sonarr.Title != "Frieren: Beyond Journey's End" || sonarr.Year != 2023 {
@@ -146,7 +142,7 @@ func TestFeedEntryInfoArrConsistentRouting(t *testing.T) {
 	memo := match.Memo{Entries: map[int]match.MemoEntry{
 		1: {Titles: []string{"The Actual Movie"}, Year: 2019},
 	}}
-	got := feedInfo(idx, lib, nil, memo).Entry(1)
+	got := feedInfo(idx, lib, memo).Entry(1)
 	if got.Title != "The Actual Movie" {
 		t.Errorf("info(1).Title = %q, want the AniList fallback (a movie record must not resolve a Sonarr item)", got.Title)
 	}
@@ -160,7 +156,7 @@ func TestFeedEntryInfoUsesExpiredMemoTitles(t *testing.T) {
 	memo := match.Memo{Entries: map[int]match.MemoEntry{
 		1: {Titles: []string{"Expired Show"}, Expiry: time.Now().Add(-time.Hour)},
 	}}
-	got := feedInfo(mapping.NewIndex(mapping.Source{}), &library.Snapshot{}, nil, memo).Entry(1)
+	got := feedInfo(mapping.NewIndex(mapping.Source{}), &library.Snapshot{}, memo).Entry(1)
 	if got.Title != "Expired Show" {
 		t.Errorf("info(1).Title = %q, want the expired memo title still used", got.Title)
 	}
@@ -175,7 +171,7 @@ func TestFeedEntryInfoFailedPlaceholderStillTitles(t *testing.T) {
 	lib := &library.Snapshot{Items: []library.Item{
 		{Arr: library.ArrSonarr, ArrID: 10, TvdbID: 123, Title: "Flaky Show", Failed: true},
 	}}
-	got := feedInfo(idx, lib, nil, match.Memo{}).Entry(1)
+	got := feedInfo(idx, lib, match.Memo{}).Entry(1)
 	if got.Title != "Flaky Show" {
 		t.Errorf("info(1).Title = %q, want the Failed placeholder's title", got.Title)
 	}
@@ -188,7 +184,7 @@ func TestFeedEntryInfoEmptyMemoTitles(t *testing.T) {
 	memo := match.Memo{Entries: map[int]match.MemoEntry{
 		1: {Titles: []string{}, Year: 2020},
 	}}
-	got := feedInfo(mapping.NewIndex(mapping.Source{}), &library.Snapshot{}, nil, memo).Entry(1)
+	got := feedInfo(mapping.NewIndex(mapping.Source{}), &library.Snapshot{}, memo).Entry(1)
 	if got.Title != "" || got.Year != 0 {
 		t.Errorf("info(1) = %+v, want the zero EntryInfo for an empty-titles memo entry", got)
 	}
@@ -216,7 +212,7 @@ func TestFeedEntryInfoEmptyArrTitleFallsBackToMemo(t *testing.T) {
 			memo := match.Memo{Entries: map[int]match.MemoEntry{
 				1: {Titles: []string{"Memo Title"}, Year: 2021},
 			}}
-			got := feedInfo(idx, lib, nil, memo).Entry(1)
+			got := feedInfo(idx, lib, memo).Entry(1)
 			if got.Title != "Memo Title" || got.Year != 2021 {
 				t.Errorf("info(1) = %+v, want the memo title/year when the arr title is %q", got, arrTitle)
 			}
@@ -270,7 +266,7 @@ func TestFeedEntryInfoArrTitleWinsOverMemo(t *testing.T) {
 	memo := match.Memo{Entries: map[int]match.MemoEntry{
 		1: {Titles: []string{"AniList Romaji Title"}, Year: 2021},
 	}}
-	got := feedInfo(idx, lib, nil, memo).Entry(1)
+	got := feedInfo(idx, lib, memo).Entry(1)
 	if got.Title != "Arr Own Title" || got.Year != 2023 {
 		t.Errorf("info(1) = %+v, want the arr's own title/year to win over the memo", got)
 	}
@@ -288,7 +284,7 @@ func TestFeedEntryInfoMappingRouteWinsOverMemoFormat(t *testing.T) {
 	memo := match.Memo{Entries: map[int]match.MemoEntry{
 		1: {Titles: []string{"Memo Title"}, Year: 2021, Format: "MOVIE"},
 	}}
-	got := feedInfo(idx, &library.Snapshot{}, nil, memo).Entry(1)
+	got := feedInfo(idx, &library.Snapshot{}, memo).Entry(1)
 	if got.Kind != indexer.KindSeries {
 		t.Errorf("info(1) = %+v, want KindSeries: a mapped record's TVDB route wins over the memo format", got)
 	}
@@ -315,7 +311,7 @@ func TestFeedEntryInfoLibraryHitKeepsSeriesTyping(t *testing.T) {
 	memo := match.Memo{Entries: map[int]match.MemoEntry{
 		30: {Titles: []string{"Memo Film Title"}, Year: 2019, Format: "MOVIE"},
 	}}
-	got := feedInfo(idx, lib, nil, memo).Entry(30)
+	got := feedInfo(idx, lib, memo).Entry(30)
 	if got.Title != "Untyped But In Sonarr" || got.Year != 2022 {
 		t.Errorf("info(30) = %+v, want the Sonarr item's own title and year", got)
 	}
@@ -338,7 +334,7 @@ func TestFeedEntryInfoTVDBRouteIgnoresMemoMovieFormat(t *testing.T) {
 	memo := match.Memo{Entries: map[int]match.MemoEntry{
 		31: {Titles: []string{"Memo Film Title"}, Year: 2019, Format: "MOVIE"},
 	}}
-	got := feedInfo(idx, lib, nil, memo).Entry(31)
+	got := feedInfo(idx, lib, memo).Entry(31)
 	if got.Kind != indexer.KindSeries {
 		t.Errorf("info(31) = %+v, want KindSeries: a routed TVDB id outranks a stale memo MOVIE format", got)
 	}
@@ -367,14 +363,14 @@ func TestFeedEntryInfoTitlesTheOriginalFromItsRoutedCopy(t *testing.T) {
 	memo := match.Memo{Entries: map[int]match.MemoEntry{
 		5: {Titles: []string{"Akito the Exiled"}, Year: 2012, Format: "MOVIE"},
 	}}
-	info := feedInfo(idx, lib, nil, memo).Entry
+	info := feedInfo(idx, lib, memo).Entry
 
 	for _, tc := range []struct {
 		name      string
-		alID      int
 		wantTitle string
-		wantKind  indexer.MediaKind
+		alID      int
 		wantTvdb  int
+		wantKind  indexer.MediaKind
 	}{
 		{name: "a TVDB-only entry on season 0", alID: 1, wantTitle: "Code Geass", wantKind: indexer.KindSeries, wantTvdb: 79525},
 		{name: "a both-routes film in Radarr", alID: 2, wantTitle: "Lelouch of the Resurrection", wantKind: indexer.KindMovie, wantTvdb: 79525},
@@ -402,7 +398,7 @@ func TestFeedEntryInfoSeriesRecordResolvedToAFilmIsServedAsAFilm(t *testing.T) {
 		{Arr: library.ArrRadarr, ArrID: 11, TmdbID: 4321, Title: "Some Film", Year: 2013},
 		{Arr: library.ArrSonarr, ArrID: 12, TvdbID: 79460, Title: "Some Series", Year: 2008},
 	}}
-	got := feedInfo(idx, lib, nil, match.Memo{}).Entry(1)
+	got := feedInfo(idx, lib, match.Memo{}).Entry(1)
 	if got.Title != "Some Film" || got.Year != 2013 {
 		t.Errorf("info(1) = %+v, want the Radarr film's own title and year", got)
 	}
@@ -469,15 +465,15 @@ func TestFeedEntryInfoProjectsTheEpisodeFacts(t *testing.T) {
 	memo := match.Memo{Entries: map[int]match.MemoEntry{
 		1: {Titles: []string{"Lelouch of the Resurrection"}, Year: 2019, Format: "MOVIE"},
 	}}
-	info := feedInfo(idx, lib, nil, memo).Entry
+	info := feedInfo(idx, lib, memo).Entry
 
 	for _, tc := range []struct {
 		name       string
-		alID       int
+		wantSeries string
 		wantRun    []int
+		alID       int
 		wantCount  int
 		wantSeason int
-		wantSeries string
 	}{
 		{name: "a TVDB-only entry on season 0", alID: 1, wantRun: []int{4}, wantCount: 1, wantSeries: "Code Geass"},
 		{name: "a both-routes film on season 0", alID: 2, wantRun: []int{4}, wantCount: 1, wantSeries: "Code Geass"},
@@ -526,78 +522,11 @@ func TestFeedEntryInfoProjectsTheEpisodeFacts(t *testing.T) {
 // arrapi's recorded testdata/sonarr/v5-api-v5/series-monogatari.json has it.
 var monogatariOrder = &library.Order{Type: "alternate", Name: "Book Order"}
 
-// TestFeedEntryInfoWithholdsSeasonPlacementForNonOfficialSeries pins the
-// season arm: Sonarr reads a release's season token in the series' own
-// order, so a record whose TVDB id names a series Sonarr lists in another
-// order than TheTVDB's aired one gets no TVDB season, no season ranges and
-// no specials bucket, keeps its title and TVDB id, and is flagged
-// NonAiredOrder. That holds for a failed placeholder, for a blank arr title
-// on the memo tier, and for a series arr_tags keeps out of the snapshot's
-// items, which the feed still serves to Sonarr.
-func TestFeedEntryInfoWithholdsSeasonPlacementForNonOfficialSeries(t *testing.T) {
-	ranges := []mapping.SeasonRange{{Season: 2, First: 1, Last: 26}}
-	idx := mapping.NewIndex(mapping.Source{Records: []mapping.Record{
-		{AniListID: 1, TvdbID: 102261, AniDBID: 9001, SeasonKind: mapping.SeasonPresent, SeasonTvdb: 2},
-		{AniListID: 2, TvdbID: 102261, AniDBID: 9002, SeasonKind: mapping.SeasonPresent},
-		{AniListID: 3, TvdbID: 102262, AniDBID: 9003, SeasonKind: mapping.SeasonPresent, SeasonTvdb: 2},
-		{AniListID: 4, TvdbID: 102263, AniDBID: 9004, SeasonKind: mapping.SeasonPresent, SeasonTvdb: 2},
-		{AniListID: 5, TvdbID: 102264, AniDBID: 9005, SeasonKind: mapping.SeasonPresent, SeasonTvdb: 2},
-	}, Mappings: map[int]mapping.Mapping{
-		9001: {Seasons: ranges, SeasonsTvdb: 102261},
-		9003: {Seasons: ranges, SeasonsTvdb: 102262},
-		9004: {Seasons: ranges, SeasonsTvdb: 102263},
-		9005: {Seasons: ranges, SeasonsTvdb: 102264},
-	}})
-	lib := &library.Snapshot{
-		Items: []library.Item{
-			{Arr: library.ArrSonarr, ArrID: 2189, TvdbID: 102261, Title: "Monogatari", Year: 2009, Order: monogatariOrder},
-			{Arr: library.ArrSonarr, ArrID: 2190, TvdbID: 102262, Title: "Flaky Ordered Show", Order: monogatariOrder, Failed: true},
-			{Arr: library.ArrSonarr, ArrID: 2191, TvdbID: 102263, Title: " ", Order: &library.Order{Type: "dvd"}},
-		},
-	}
-	memo := match.Memo{Entries: map[int]match.MemoEntry{
-		4: {Titles: []string{"Memo Ordered Show"}, Year: 2011},
-		5: {Titles: []string{"Untagged Ordered Show"}, Year: 2012},
-	}}
-	info := feedInfo(idx, lib, []int{102261, 102262, 102263, 102264}, memo).Entry
-
-	for _, tc := range []struct {
-		name      string
-		alID      int
-		wantTitle string
-	}{
-		{name: "a season record", alID: 1, wantTitle: "Monogatari"},
-		{name: "a season-0 placement", alID: 2, wantTitle: "Monogatari"},
-		{name: "a failed placeholder", alID: 3, wantTitle: "Flaky Ordered Show"},
-		{name: "a blank arr title on the memo tier", alID: 4, wantTitle: "Memo Ordered Show"},
-		{name: "a series arr_tags leaves out of the items", alID: 5, wantTitle: "Untagged Ordered Show"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got := info(tc.alID)
-			if got.Season != 0 || got.SeasonKnown {
-				t.Errorf("info(%d) Season = (%d, %v), want (0, false)", tc.alID, got.Season, got.SeasonKnown)
-			}
-			if got.Seasons != nil {
-				t.Errorf("info(%d).Seasons = %+v, want nil", tc.alID, got.Seasons)
-			}
-			if !got.NonAiredOrder {
-				t.Errorf("info(%d).NonAiredOrder = false, want true", tc.alID)
-			}
-			if got.Title != tc.wantTitle {
-				t.Errorf("info(%d).Title = %q, want %q", tc.alID, got.Title, tc.wantTitle)
-			}
-			if got.TvdbID == 0 || got.Kind != indexer.KindSeries {
-				t.Errorf("info(%d) = TvdbID %d Kind %d, want the record's TVDB id on a series", tc.alID, got.TvdbID, got.Kind)
-			}
-		})
-	}
-}
-
-// TestFeedEntryInfoKeepsSeasonPlacementForOfficialSeries is the converse: the
-// same records on series in TheTVDB's aired order keep today's season, ranges
-// and specials bucket and are not flagged, a series arr_tags leaves out of the
-// items included.
-func TestFeedEntryInfoKeepsSeasonPlacementForOfficialSeries(t *testing.T) {
+// TestFeedEntryInfoKeepsSeasonPlacementWhateverTheSeriesOrder pins the feed
+// rule: the feed is labelled as served, so a record keeps its season,
+// ranges and specials bucket whether Sonarr lists its series in TheTVDB's aired
+// order or another, a series arr_tags leaves out of the items included.
+func TestFeedEntryInfoKeepsSeasonPlacementWhateverTheSeriesOrder(t *testing.T) {
 	ranges := []mapping.SeasonRange{{Season: 2, First: 1, Last: 26}}
 	idx := mapping.NewIndex(mapping.Source{Records: []mapping.Record{
 		{AniListID: 1, TvdbID: 102261, AniDBID: 9001, SeasonKind: mapping.SeasonPresent, SeasonTvdb: 2},
@@ -609,18 +538,15 @@ func TestFeedEntryInfoKeepsSeasonPlacementForOfficialSeries(t *testing.T) {
 	}})
 	lib := &library.Snapshot{
 		Items: []library.Item{
-			{Arr: library.ArrSonarr, ArrID: 2189, TvdbID: 102261, Title: "Monogatari", Year: 2009},
+			{Arr: library.ArrSonarr, ArrID: 2189, TvdbID: 102261, Title: "Monogatari", Year: 2009, Order: monogatariOrder},
 		},
 	}
-	info := feedInfo(idx, lib, []int{102264}, match.Memo{}).Entry
+	info := feedInfo(idx, lib, match.Memo{}).Entry
 
 	for _, alID := range []int{1, 3} {
 		got := info(alID)
 		if got.Season != 2 || !got.SeasonKnown || !slices.Equal(got.Seasons, []indexer.SeasonRange{{Season: 2, First: 1, Last: 26}}) {
 			t.Errorf("info(%d) = Season (%d, %v) Seasons %+v, want season 2 and its range", alID, got.Season, got.SeasonKnown, got.Seasons)
-		}
-		if got.NonAiredOrder {
-			t.Errorf("info(%d).NonAiredOrder = true, want false", alID)
 		}
 	}
 	if special := info(2); special.Season != 0 || !special.SeasonKnown {
@@ -628,22 +554,17 @@ func TestFeedEntryInfoKeepsSeasonPlacementForOfficialSeries(t *testing.T) {
 	}
 }
 
-// TestFeedEntryInfoWithholdsTwinForNonOfficialSeries pins the twin arm: an
-// offered record whose specials series is in a non-aired order gets no
-// season-0 run, no count and no series title, so no "<series> S00Exx" twin
-// names a TVDB special Sonarr would read in the other order. A film also in
-// Radarr keeps its Radarr title and typing, and every record is flagged.
-func TestFeedEntryInfoWithholdsTwinForNonOfficialSeries(t *testing.T) {
+// TestFeedEntryInfoKeepsTwinWhateverTheSeriesOrder pins the twin arm of the
+// same rule: an offered record's season-0 run, count and series title are
+// stated whatever order Sonarr lists the specials series in, and a film also
+// in Radarr keeps its Radarr title and typing.
+func TestFeedEntryInfoKeepsTwinWhateverTheSeriesOrder(t *testing.T) {
 	for _, tc := range []struct {
-		name       string
-		order      *library.Order
-		nonAired   []int
-		wantRun    []int
-		wantCount  int
-		wantSeries string
+		order *library.Order
+		name  string
 	}{
-		{name: "non-official order", order: monogatariOrder, nonAired: []int{102261}},
-		{name: "official order", wantRun: []int{4}, wantCount: 1, wantSeries: "Monogatari"},
+		{name: "non-official order", order: monogatariOrder},
+		{name: "official order"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			idx := mapping.NewIndex(mapping.Source{Records: []mapping.Record{
@@ -660,15 +581,12 @@ func TestFeedEntryInfoWithholdsTwinForNonOfficialSeries(t *testing.T) {
 				},
 			}
 			memo := match.Memo{Entries: map[int]match.MemoEntry{1: {Titles: []string{"Kizumonogatari"}, Year: 2016, Format: "MOVIE"}}}
-			info := feedInfo(idx, lib, tc.nonAired, memo).Entry
+			info := feedInfo(idx, lib, memo).Entry
 			for _, alID := range []int{1, 2, 3} {
 				got := info(alID)
-				if !slices.Equal(got.TwinEpisodes, tc.wantRun) || got.TwinEntryEpisodes != tc.wantCount || got.SeriesTitle != tc.wantSeries {
-					t.Errorf("info(%d) = TwinEpisodes %v (count %d) SeriesTitle %q, want %v (count %d) %q",
-						alID, got.TwinEpisodes, got.TwinEntryEpisodes, got.SeriesTitle, tc.wantRun, tc.wantCount, tc.wantSeries)
-				}
-				if got.NonAiredOrder != (tc.nonAired != nil) {
-					t.Errorf("info(%d).NonAiredOrder = %v, want %v", alID, got.NonAiredOrder, tc.nonAired != nil)
+				if !slices.Equal(got.TwinEpisodes, []int{4}) || got.TwinEntryEpisodes != 1 || got.SeriesTitle != "Monogatari" {
+					t.Errorf("info(%d) = TwinEpisodes %v (count %d) SeriesTitle %q, want [4] (count 1) \"Monogatari\"",
+						alID, got.TwinEpisodes, got.TwinEntryEpisodes, got.SeriesTitle)
 				}
 			}
 			if film := info(2); film.Kind != indexer.KindMovie || film.Title != "Kizumonogatari" || film.TvdbID != 102261 {
@@ -678,103 +596,48 @@ func TestFeedEntryInfoWithholdsTwinForNonOfficialSeries(t *testing.T) {
 	}
 }
 
-// TestFeedInfoNonAiredOrderReadsThePersistedSet pins the TVDB-keyed half of
-// the feed metadata: a stored render is judged by the series it names, so the
-// lookup answers from the persisted order set alone, whether or not any
-// mapping record or library item names that id.
-func TestFeedInfoNonAiredOrderReadsThePersistedSet(t *testing.T) {
-	empty := mapping.NewIndex(mapping.Source{})
-	set := []int{78874, 102261}
+// TestFeedEntryInfoNamesTheProducerGate is the producer half of the feed
+// offering: an entry whose release wants a Sonarr item (a film with a
+// TVDB series, or a special) and gets none names the gate, and an entry that
+// wants none names nothing.
+func TestFeedEntryInfoNamesTheProducerGate(t *testing.T) {
+	const series = 102261
+	idx := mapping.NewIndex(mapping.Source{Records: []mapping.Record{
+		{AniListID: 1, TvdbID: series, TmdbMovies: []int{11}, AniDBID: 9001, SeasonKind: mapping.SeasonPresent},
+		{AniListID: 2, TvdbID: 200, TmdbMovies: []int{12}, AniDBID: 6009, SeasonKind: mapping.SeasonPresent},
+		{AniListID: 3, TvdbID: series, AniDBID: 7000, SeasonKind: mapping.SeasonPresent},
+		{AniListID: 4, TvdbID: series, TmdbMovies: []int{13}, AniDBID: 7000, SeasonKind: mapping.SeasonAbsent},
+		{AniListID: 5, TmdbMovies: []int{14}, AniDBID: 6008},
+		{AniListID: 6, TvdbID: series, AniDBID: 7000, SeasonKind: mapping.SeasonPresent, SeasonTvdb: 1},
+		{AniListID: 7, TvdbID: series, AniDBID: 9002, SeasonKind: mapping.SeasonPresent, SeasonTvdb: 1},
+		{AniListID: 8, TvdbID: series, AniDBID: 6008, SeasonKind: mapping.SeasonPresent},
+	}, Mappings: map[int]mapping.Mapping{
+		6008: {Specials: []int{4}, SpecialsTvdb: series, SpecialsEpisodes: 1},
+		6009: {Specials: []int{2}, SpecialsTvdb: 200, SpecialsEpisodes: 1},
+		7000: {Seasons: []mapping.SeasonRange{{Season: 1, First: 1, Last: 12}}, SeasonsTvdb: series},
+	}})
+	lib := &library.Snapshot{Items: []library.Item{
+		{Arr: library.ArrSonarr, ArrID: 2189, TvdbID: series, Title: "Monogatari", Year: 2009},
+	}}
+	info := feedInfo(idx, lib, match.Memo{}).Entry
 	for _, tc := range []struct {
-		name   string
-		set    []int
-		tvdbID int
-		want   bool
+		name string
+		alID int
+		want indexer.Withheld
 	}{
-		{name: "listed book order with no record or item", set: set, tvdbID: 102261, want: true},
-		{name: "listed dvd order", set: set, tvdbID: 78874, want: true},
-		{name: "aired series", set: set, tvdbID: 79525},
-		{name: "no TVDB id", set: set, tvdbID: 0},
-		{name: "no order set", tvdbID: 102261},
+		{name: "a film animap has no facts for", alID: 1, want: indexer.WithheldNoMapping},
+		{name: "a film whose series is not in Sonarr", alID: 2, want: indexer.WithheldSeriesNotInSonarr},
+		{name: "a special with no stated run", alID: 3, want: indexer.WithheldNoStatedRun},
+		{name: "a film on the whole series", alID: 4, want: indexer.WithheldNoStatedRun},
+		{name: "a film with no TVDB series wants no Sonarr item", alID: 5},
+		{name: "a series season wants no Sonarr item", alID: 6},
+		{name: "an unmapped series season wants no Sonarr item", alID: 7},
+		{name: "a special with its run is offered", alID: 8},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := feedInfo(empty, &library.Snapshot{}, tc.set, match.Memo{}).NonAiredOrder(tc.tvdbID); got != tc.want {
-				t.Errorf("NonAiredOrder(%d) = %v, want %v", tc.tvdbID, got, tc.want)
+			if got := info(tc.alID).Withheld; got != tc.want {
+				t.Errorf("info(%d).Withheld = %q, want %q", tc.alID, got, tc.want)
 			}
 		})
 	}
-}
-
-// TestStoredFilmWhoseTypingIsGoneKeepsItsTitleUnderNonAiredOrder runs the real
-// feedInfo into the real feed writer. A film journaled with its Sonarr twin,
-// whose mapping record is then gone with no memo to type it, is carried on its
-// stored render once its series uses a non-aired order: it keeps its title and
-// loses only the twin (docs/torznab-indexer.md "Series in another episode
-// order"), because nothing says it is not a film.
-func TestStoredFilmWhoseTypingIsGoneKeepsItsTitleUnderNonAiredOrder(t *testing.T) {
-	const (
-		alID = 21519
-		url  = "https://nyaa.si/view/2133634"
-	)
-	path := filepath.Join(t.TempDir(), "feed.json")
-	writer := indexer.NewFeedWriter(&indexer.FeedWriterConfig{Path: path, NyaaTorznabURL: "http://prowlarr/1/api"}, nil, nil)
-	geass := library.Item{Arr: library.ArrSonarr, ArrID: 1, TvdbID: 79525, Title: "Code Geass", Year: 2006}
-
-	rendered := []seadex.Entry{{AniListID: alID, Torrents: []seadex.Torrent{{
-		Tracker: "Nyaa", URL: url, IsBest: true, ReleaseGroup: "G",
-		Files: []seadex.File{{Length: 7, Name: "Lelouch of the Resurrection (1080p) [G].mkv"}},
-	}}}}
-	mapped := mapping.NewIndex(mapping.Source{Records: []mapping.Record{
-		{AniListID: alID, TvdbID: 79525, TmdbMovies: []int{28683}, AniDBID: 14271, SeasonKind: mapping.SeasonPresent},
-	}, Mappings: map[int]mapping.Mapping{
-		14271: {Specials: []int{4}, SpecialsTvdb: 79525, SpecialsEpisodes: 1},
-	}})
-	aired := &library.Snapshot{Items: []library.Item{geass}}
-	// A fresh install baselines what SeaDex lists, so the release journals on the pass after.
-	if err := writer.Rebuild(t.Context(), nil, feedInfo(mapped, aired, nil, match.Memo{})); err != nil {
-		t.Fatalf("baseline Rebuild: %v", err)
-	}
-	if err := writer.Rebuild(t.Context(), rendered, feedInfo(mapped, aired, nil, match.Memo{})); err != nil {
-		t.Fatalf("first Rebuild: %v", err)
-	}
-	before := readNyaaFeed(t, path)
-	if len(before) != 1 || before[0].SonarrTitle == "" {
-		t.Fatalf("first pass feed = %+v, want one film item with its twin (the fixture's premise)", before)
-	}
-
-	// No files and no release group, and with the record gone no title: the
-	// fresh render fails, so the item is carried on its stored render.
-	unrenderable := []seadex.Entry{{AniListID: alID, Torrents: []seadex.Torrent{{Tracker: "Nyaa", URL: url, IsBest: true}}}}
-	ordered := geass
-	ordered.Order = &library.Order{Type: "alternate", Name: "Disney+ Order"}
-	nonAired := &library.Snapshot{Items: []library.Item{ordered}}
-	if err := writer.Rebuild(t.Context(), unrenderable, feedInfo(mapping.NewIndex(mapping.Source{}), nonAired, []int{79525}, match.Memo{})); err != nil {
-		t.Fatalf("second Rebuild: %v", err)
-	}
-	after := readNyaaFeed(t, path)
-	if len(after) != 1 {
-		t.Fatalf("second pass feed = %+v, want the film kept", after)
-	}
-	if after[0].Title != before[0].Title {
-		t.Errorf("Title = %q, want the stored %q", after[0].Title, before[0].Title)
-	}
-	if after[0].SonarrTitle != "" || after[0].SonarrGUID != "" {
-		t.Errorf("twin = %q / %q, want both cleared", after[0].SonarrTitle, after[0].SonarrGUID)
-	}
-}
-
-// readNyaaFeed decodes the persisted Nyaa journal's title and twin fields.
-func readNyaaFeed(t *testing.T, path string) []struct{ Title, SonarrTitle, SonarrGUID string } {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read feed snapshot: %v", err)
-	}
-	var snap struct {
-		NyaaFeed []struct{ Title, SonarrTitle, SonarrGUID string } `json:"nyaa_feed"`
-	}
-	if err := json.Unmarshal(data, &snap); err != nil {
-		t.Fatalf("decode feed snapshot: %v", err)
-	}
-	return snap.NyaaFeed
 }

@@ -1,0 +1,30 @@
+{
+  "tags": [
+    {
+      "first_seen": "2026-11-09T12:00:00Z",
+      "tag": "dual audio",
+      "label": "Dual Audio",
+      "state": "in_use",
+      "count": 2104
+    },
+    {
+      "first_seen": "2026-11-09T12:00:00Z",
+      "gone_since": "2026-11-09T14:30:00Z",
+      "tag": "hdr",
+      "label": "HDR",
+      "state": "no_longer_used",
+      "count": 0
+    },
+    {
+      "tag": "dub",
+      "label": "dub",
+      "state": "not_seen",
+      "count": 0
+    }
+  ],
+  "store_epoch": "0123456789abcdeffedcba9876543210",
+  "build": "v3.0.0-dev.3",
+  "rev": 4812,
+  "seq": 90311,
+  "wire": 1
+}

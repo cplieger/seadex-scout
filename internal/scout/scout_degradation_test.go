@@ -3,23 +3,21 @@ package scout
 import (
 	"errors"
 	"log/slog"
-	"strconv"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/cplieger/arrapi/v3/sonarr"
+	"github.com/cplieger/arrapi/v4/sonarr"
+	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/anilist"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
-	"github.com/cplieger/seadex-scout/internal/compare"
 	"github.com/cplieger/seadex-scout/internal/degradation"
+	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/match"
-	"github.com/cplieger/seadex-scout/internal/notify"
 	"github.com/cplieger/seadex-scout/internal/seadex"
-	"github.com/cplieger/seadex-scout/internal/state"
-	"github.com/cplieger/slogx/capture"
 )
 
 // twoRecordMappingCache returns a fresh mapping cache holding the Frieren
@@ -48,29 +46,35 @@ func secondSeaDexEntry() seadex.Entry {
 	}
 }
 
-// TestCyclePartialWalkEscalatesAfterRepeatedPartialWalks pins the persisted
-// partial-walk streak and its escalation: below the threshold a completed
-// partial cycle only advances the counter (the per-cycle "reason=partial-walk"
-// degraded line is the whole signal), and on the threshold cycle the same site
-// escalates to ERROR - firing the SeadexScoutLibraryDegraded Loki rule - because a
-// permanently failing series never self-heals and, inside the cold-start
-// window, silences every finding. A completed WHOLE walk resets the streak, so
-// a recovered arr starts fresh instead of escalating on its next blip.
-func TestCyclePartialWalkEscalatesAfterRepeatedPartialWalks(t *testing.T) {
+// TestCyclePartialWalkStreak pins the persisted partial-walk streak: each
+// completed partial full check advances it, the arr is Degraded below the
+// threshold and Failing with library-walk-partial at it, because a
+// permanently failing series never self-heals. The scout writes no ERROR for
+// it. A completed WHOLE walk resets the streak, so a recovered arr starts
+// fresh on its next blip.
+func TestCyclePartialWalkStreak(t *testing.T) {
 	tests := []struct {
 		name        string
 		priorStreak int
-		wantError   bool
+		want        healthstate.Verdict
 	}{
-		{name: "below threshold does not escalate", priorStreak: degradation.ReconcileEscalationThreshold - 2, wantError: false},
-		{name: "at threshold escalates to ERROR", priorStreak: degradation.ReconcileEscalationThreshold - 1, wantError: true},
+		{
+			name: "below the threshold", priorStreak: degradation.ReconcileEscalationThreshold - 2,
+			want: healthstate.Verdict{State: healthstate.Degraded, Reason: "walk_partial"},
+		},
+		{
+			name: "at the threshold", priorStreak: degradation.ReconcileEscalationThreshold - 1,
+			want: healthstate.Verdict{State: healthstate.Failing, Reason: "walk_partial", Condition: degradation.LibraryWalkPartial},
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			logger, recorder := capture.New()
-			store := &fakeStore{st: state.State{
-				Mapping:      twoRecordMappingCache(),
-				PartialWalks: tc.priorStreak,
+			store := &fakeStore{st: State{
+				Mapping: twoRecordMappingCache(),
+				Arrs: map[string]healthstate.ArrFacts{
+					library.ArrSonarr: {Walk: healthstate.WalkPartial, PartialStreak: tc.priorStreak, Configured: true},
+				},
 			}}
 			sonarr := &flakySonarr{
 				series: []sonarr.Series{
@@ -90,84 +94,71 @@ func TestCyclePartialWalkEscalatesAfterRepeatedPartialWalks(t *testing.T) {
 				Mapping:      fakeMapping{},
 				SeaDex:       &fakeSeaDex{entries: append(seadexFrierenEntry(), secondSeaDexEntry())},
 				Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: scoutTestLogger()}),
-				Comparer:     compare.New(compare.Config{}),
-				Notifier:     notify.NewNotifier(scoutTestLogger(), nil),
 				AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(scoutTestLogger()))),
 			})
 
-			if healthy := s.Cycle(t.Context()); !healthy {
+			if healthy := timerPass(t.Context(), s); !healthy {
 				t.Fatal("partial-walk cycle healthy=false, want true (a partial walk is degraded, not unhealthy)")
 			}
-			if got := store.st.PartialWalks; got != tc.priorStreak+1 {
-				t.Errorf("persisted PartialWalks = %d, want %d (the streak must advance and persist)", got, tc.priorStreak+1)
+			if got := store.st.Arrs[library.ArrSonarr].PartialStreak; got != tc.priorStreak+1 {
+				t.Errorf("persisted sonarr PartialStreak = %d, want %d (the streak must advance and persist)", got, tc.priorStreak+1)
 			}
-			errCount := recorder.CountLevel(slog.LevelError, "library walk partial repeatedly")
-			if tc.wantError && errCount != 1 {
-				t.Errorf("escalated ERROR count = %d, want exactly 1 at the threshold (single log site)", errCount)
+			if got := healthstate.Arr(store.st.Arrs[library.ArrSonarr]); got != tc.want {
+				t.Errorf("sonarr verdict = %+v, want %+v", got, tc.want)
 			}
-			if !tc.wantError && errCount != 0 {
-				t.Errorf("below-threshold ERROR count = %d, want 0 (a partial blip must not alert)", errCount)
+			if n := recorder.CountLevel(slog.LevelError, ""); n != 0 {
+				t.Errorf("ERROR lines = %d, want 0 (a partial walk is WARN at most)", n)
 			}
-			wantStreak := strconv.Itoa(degradation.ReconcileEscalationThreshold)
-			if got, ok := recorder.AttrValue("library walk partial repeatedly", "consecutive_partial_walks"); tc.wantError && (!ok || got != wantStreak) {
-				t.Errorf("escalation streak attr = %q ok=%v, want %q (the ERROR must carry the up-to-date streak)", got, ok, wantStreak)
-			}
-			if got, ok := recorder.AttrValue("library walk partial repeatedly", "condition"); tc.wantError && (!ok || got != "library-walk-partial") {
-				t.Errorf("escalation condition attr = %q ok=%v, want library-walk-partial (the standing alert rule keys on it)", got, ok)
-			}
-			if reasons := degradedReasons(recorder); len(reasons) != 1 || reasons[0] != "partial-walk" {
+			if reasons := degradedReasons(t, s); len(reasons) != 1 || reasons[0] != "partial-walk" {
 				t.Errorf("degraded reasons = %v, want [partial-walk]", reasons)
 			}
 
 			// A completed WHOLE walk ends the streak: the failing series
 			// recovers, so the next blip starts counting from zero.
 			sonarr.failEpisodes = nil
-			if healthy := s.Cycle(t.Context()); !healthy {
+			if healthy := timerPass(t.Context(), s); !healthy {
 				t.Fatal("recovered cycle healthy=false, want true on a complete walk")
 			}
-			if got := store.st.PartialWalks; got != 0 {
-				t.Errorf("persisted PartialWalks after a complete walk = %d, want 0 (a whole walk resets the streak)", got)
+			if got := store.st.Arrs[library.ArrSonarr].PartialStreak; got != 0 {
+				t.Errorf("persisted sonarr PartialStreak after a complete walk = %d, want 0 (a whole walk resets the streak)", got)
 			}
-			if n := recorder.CountExact("cycle complete"); n != 1 {
-				t.Errorf("'cycle complete' count = %d, want 1 (the recovered cycle is no longer degraded)", n)
+			if got := lastReport(t, s).Degraded; got != "" {
+				t.Errorf("Report.Degraded = %q, want a clean pass", got)
 			}
 		})
 	}
 }
 
-// TestCycleSeaDexFailureSanitizesLoggedErrorAtBothSites pins the emit-boundary
+// TestCycleSeaDexFailureSanitizesLoggedError pins the emit-boundary
 // reduction on the SeaDex failure path: the client's error can embed raw
 // upstream bytes (the keyset-cursor arms format rejected created/id values with
-// %q, bounded only by the 48 MB page cap), so BOTH log sites that carry it -
-// the seadex-fetch-failed WARN and the "cycle degraded" completion line - must
-// render it bounded, single-line and rune-sanitized. An unsanitized site would
-// see the record dropped by Loki or make the 256 MiB process pay a multi-
-// megabyte render every degraded cycle. The honest part of the message survives.
-func TestCycleSeaDexFailureSanitizesLoggedErrorAtBothSites(t *testing.T) {
+// %q, bounded only by the 48 MB page cap), so the seadex-fetch-failed WARN must
+// render it bounded, single-line and rune-sanitized, or the 256 MiB process
+// pays a multi-megabyte render every degraded cycle. The honest part of the
+// message survives.
+func TestCycleSeaDexFailureSanitizesLoggedError(t *testing.T) {
 	logger, recorder := capture.New()
 	hostile := "upstream said: " + strings.Repeat("A\u0007\u202e", 5000) + "\nrejected id"
-	store := &fakeStore{st: state.State{
+	store := &fakeStore{st: State{
 		Mapping: frierenMappingCache(),
 	}}
 	sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
 	s := New(&Deps{
-		Notifier: notify.NewNotifier(logger, nil),
-		Logger:   logger,
-		Store:    store,
-		Library:  arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
-		Mapping:  fakeMapping{},
-		SeaDex:   &fakeSeaDex{err: errors.New(hostile)},
+		Logger:  logger,
+		Store:   store,
+		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
+		Mapping: fakeMapping{},
+		SeaDex:  &fakeSeaDex{err: errors.New(hostile)},
 	})
 
-	if healthy := s.Cycle(t.Context()); !healthy {
+	if healthy := timerPass(t.Context(), s); !healthy {
 		t.Fatal("Cycle healthy=false, want true (a SeaDex outage is degraded, not unhealthy)")
 	}
 	sites := []struct {
-		msgSub string
+		msgSub capture.Message
 		what   string
 	}{
 		{msgSub: "seadex fetch failed", what: "the seadex-failure WARN"},
-		{msgSub: "cycle degraded", what: "the degraded completion line"},
 	}
 	for _, site := range sites {
 		got, ok := recorder.AttrValue(site.msgSub, attrError)
@@ -187,19 +178,16 @@ func TestCycleSeaDexFailureSanitizesLoggedErrorAtBothSites(t *testing.T) {
 	}
 }
 
-// TestCycleTagFilterEmptiedSideClosesDegraded pins the completion-line verdict
+// TestCycleTagFilterEmptiedSideClosesDegraded pins the pass's verdict
 // for a side arr_tags filtering emptied: the walk succeeded, so the cycle stays
-// HEALTHY (a config typo must not restart-loop the container), but it closes
-// "cycle degraded" with reason=tags-emptied-side AND an emptied_arrs attr naming
-// the arr, since a reason saying "side" without saying which side leaves an
-// operator alerting on it with nothing to fix. The shrink guard cannot cover this on
-// a first-ever boot (no prior count to have shrunk from) and stops covering it once
-// its bounded tolerance accepts the smaller library.
+// HEALTHY (a config typo must not restart-loop the container), but it finishes
+// degraded with reason walk-empty AND the arr in its skipped arrs, since a
+// reason that does not say which arr leaves an operator with nothing to fix.
 func TestCycleTagFilterEmptiedSideClosesDegraded(t *testing.T) {
 	newScout := func(logger *slog.Logger, sonarr *fakeSonarr, include []string) *Scout {
 		return New(&Deps{
 			Logger: logger,
-			Store: &fakeStore{st: state.State{
+			Store: &fakeStore{st: State{
 				Mapping: twoRecordMappingCache(),
 			}},
 			Library: arrwalk.NewWalker(&arrwalk.Config{
@@ -208,8 +196,6 @@ func TestCycleTagFilterEmptiedSideClosesDegraded(t *testing.T) {
 			Mapping:      fakeMapping{},
 			SeaDex:       &fakeSeaDex{entries: seadexFrierenEntry()},
 			Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: scoutTestLogger()}),
-			Comparer:     compare.New(compare.Config{}),
-			Notifier:     notify.NewNotifier(scoutTestLogger(), nil),
 			AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(scoutTestLogger()))),
 		})
 	}
@@ -222,30 +208,26 @@ func TestCycleTagFilterEmptiedSideClosesDegraded(t *testing.T) {
 		}
 	}
 
-	logger, recorder := capture.New()
-	if healthy := newScout(logger, sonarr(), []string{"anime"}).Cycle(t.Context()); !healthy {
+	filtered := newScout(scoutTestLogger(), sonarr(), []string{"anime"})
+	if healthy := timerPass(t.Context(), filtered); !healthy {
 		t.Fatal("emptied-side cycle healthy=false, want true (the walk succeeded; a dead filter must not restart-loop the container)")
 	}
-	if reasons := degradedReasons(recorder); len(reasons) != 1 || reasons[0] != "tags-emptied-side" {
-		t.Errorf("degraded reasons = %v, want [tags-emptied-side]", reasons)
+	// A list the filter empties is a list with no items: the arr is skipped,
+	// so a tag change can never delete its library.
+	if reasons := degradedReasons(t, filtered); len(reasons) != 1 || reasons[0] != "walk-empty" {
+		t.Errorf("degraded reasons = %v, want [walk-empty]", reasons)
 	}
-	// The reason alone says a side was emptied without saying which, so the arr list
-	// is what an operator alerting on it acts from. Only Sonarr is enabled here, so
-	// Radarr must not appear.
-	if got, ok := recorder.AttrValue("cycle degraded", "emptied_arrs"); !ok || got != library.ArrSonarr {
-		t.Errorf("degraded emptied_arrs = %q (found=%t), want %q", got, ok, library.ArrSonarr)
-	}
-	if n := recorder.CountExact("cycle complete"); n != 0 {
-		t.Errorf("'cycle complete' count = %d, want 0 (a side watching nothing must not read fully successful)", n)
+	// Only Sonarr is enabled here, so Radarr must not appear.
+	if got := skippedNames(lastReport(t, filtered).Skipped); !slices.Equal(got, []string{library.ArrSonarr}) {
+		t.Errorf("skipped arrs = %q, want [%s]", got, library.ArrSonarr)
 	}
 
-	cleanLogger, cleanRecorder := capture.New()
-	if healthy := newScout(cleanLogger, sonarr(), nil).Cycle(t.Context()); !healthy {
+	clean := newScout(scoutTestLogger(), sonarr(), nil)
+	if healthy := timerPass(t.Context(), clean); !healthy {
 		t.Fatal("unfiltered cycle healthy=false, want true")
 	}
-	if n := cleanRecorder.CountExact("cycle complete"); n != 1 {
-		t.Errorf("unfiltered 'cycle complete' count = %d, want 1 (no filter, nothing emptied); reasons = %v",
-			n, degradedReasons(cleanRecorder))
+	if got := lastReport(t, clean).Degraded; got != "" {
+		t.Errorf("unfiltered Report.Degraded = %q, want a clean pass (no filter, nothing emptied)", got)
 	}
 }
 
@@ -253,7 +235,7 @@ func TestCycleTagFilterEmptiedSideClosesDegraded(t *testing.T) {
 // orchestrator owns: a torrent whose URL the publisher refuses - omitted/empty, a
 // foreign host under a trusted tracker label, or a tracker this build does not know -
 // is counted into ONE aggregate WARN, so a tracker host migration or schema drift
-// that strips every release link is alertable from Loki, while the unknown-tracker
+// that strips every release link shows as one line, while the unknown-tracker
 // subset gets its own line naming the remedy only a seadex-scout release can apply.
 // A usable canonical-host URL must count in neither.
 func TestWarnCatalogueLinkQuality(t *testing.T) {
@@ -309,9 +291,9 @@ func TestWarnCatalogueLinkQuality(t *testing.T) {
 }
 
 // TestWarnCatalogueLinkQualitySilentWhenEveryLinkPublishes pins the OFF state
-// of both alert-stable lines: a catalogue whose every torrent publishes, and the
-// empty catalogue a failed fetch returns, must emit neither, so the Loki alerts
-// keyed on them cannot fire on a clean cycle or on an upstream outage.
+// of both link-quality lines: a catalogue whose every torrent publishes, and the
+// empty catalogue a failed fetch returns, must emit neither, so neither warns on
+// a clean cycle or blames the links for an upstream outage.
 func TestWarnCatalogueLinkQualitySilentWhenEveryLinkPublishes(t *testing.T) {
 	for name, entries := range map[string][]seadex.Entry{
 		"clean": {{AniListID: 1, Torrents: []seadex.Torrent{

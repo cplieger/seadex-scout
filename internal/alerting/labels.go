@@ -1,0 +1,186 @@
+package alerting
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"strconv"
+	"strings"
+
+	"github.com/cplieger/go/textsafe"
+	"github.com/cplieger/seadex-scout/internal/logattr"
+)
+
+// Class is one release finding class, the value of the class label.
+type Class string
+
+// The release finding classes.
+const (
+	BetterRelease Class = "better_release"
+	MixedGroup    Class = "mixed_group"
+	Unverifiable  Class = "unverifiable"
+)
+
+// LabelNames returns the release family's 18 label names in the order
+// Labels.Values gives their values.
+func LabelNames() []string {
+	return []string{
+		"class", "al_id", "arr", "season", "finding", "title", "recommended_group",
+		"public_tracker", "ab_tracker", "seadex_url", "arr_url", "nyaa_url", "public_url",
+		"ab_url", "entry_url", "seadex_tags", "cause", "order",
+	}
+}
+
+// Labels is one finding's 18 label values, frozen in its ledger.alerts row at
+// first export. An absent value is "".
+type Labels struct {
+	Class            string `json:"class,omitempty"`
+	AniListID        string `json:"al_id,omitempty"`
+	Arr              string `json:"arr,omitempty"`
+	Season           string `json:"season,omitempty"`
+	Finding          string `json:"finding,omitempty"`
+	Title            string `json:"title,omitempty"`
+	RecommendedGroup string `json:"recommended_group,omitempty"`
+	PublicTracker    string `json:"public_tracker,omitempty"`
+	ABTracker        string `json:"ab_tracker,omitempty"`
+	SeadexURL        string `json:"seadex_url,omitempty"`
+	ArrURL           string `json:"arr_url,omitempty"`
+	NyaaURL          string `json:"nyaa_url,omitempty"`
+	PublicURL        string `json:"public_url,omitempty"`
+	ABURL            string `json:"ab_url,omitempty"`
+	EntryURL         string `json:"entry_url,omitempty"`
+	SeadexTags       string `json:"seadex_tags,omitempty"`
+	Cause            string `json:"cause,omitempty"`
+	Order            string `json:"order,omitempty"`
+}
+
+// Values returns l's values in LabelNames order.
+func (l *Labels) Values() []string {
+	return []string{
+		l.Class, l.AniListID, l.Arr, l.Season, l.Finding, l.Title, l.RecommendedGroup,
+		l.PublicTracker, l.ABTracker, l.SeadexURL, l.ArrURL, l.NyaaURL, l.PublicURL,
+		l.ABURL, l.EntryURL, l.SeadexTags, l.Cause, l.Order,
+	}
+}
+
+// Release is the facts of one release finding as the caller judged them.
+// Title, RecommendedGroup and the tracker names are untrusted upstream text,
+// and every URL is untrusted; Labels makes each safe. EntryURL is set only
+// when the public URL is. FindingIdentity is finding.Identity's value;
+// ReleaseKey is the copy's release_key, the identity of an Unverifiable
+// finding. Cause and Order are read for Unverifiable only. Releases is the
+// release identities the finding names, in the form inputs.Gone decides on.
+type Release struct {
+	Class            Class
+	Arr              string
+	Title            string
+	RecommendedGroup string
+	PublicTracker    string
+	ABTracker        string
+	SeadexURL        string
+	ArrURL           string
+	NyaaURL          string
+	PublicURL        string
+	ABURL            string
+	EntryURL         string
+	SeadexTags       string
+	FindingIdentity  string
+	ReleaseKey       string
+	Cause            string
+	Order            string
+	Releases         []string
+	AniListID        int
+	Season           int
+}
+
+// identity is what the finding's key and its finding label name: an
+// Unverifiable finding is one per recommendation, whatever its cause.
+func (r *Release) identity() string {
+	if r.Class == Unverifiable {
+		return r.ReleaseKey
+	}
+	return r.FindingIdentity
+}
+
+// Key returns the finding's ledger.alerts key.
+func (r *Release) Key() Key {
+	return Key{AniListID: r.AniListID, Arr: r.Arr, Finding: sha256.Sum256([]byte(r.identity()))}
+}
+
+// Labels returns the finding's 18 label values: community text through
+// alertText, URLs through alertURL, and "" for a season of 0 and for cause and
+// order outside Unverifiable.
+func (r *Release) Labels() Labels {
+	sum := sha256.Sum256([]byte(r.identity()))
+	l := Labels{
+		Class:            string(r.Class),
+		AniListID:        strconv.Itoa(r.AniListID),
+		Arr:              logattr.Cap(r.Arr),
+		Finding:          hex.EncodeToString(sum[:6]),
+		Title:            alertText(r.Title),
+		RecommendedGroup: alertText(r.RecommendedGroup),
+		PublicTracker:    alertText(r.PublicTracker),
+		ABTracker:        alertText(r.ABTracker),
+		SeadexURL:        alertURL(r.SeadexURL),
+		ArrURL:           alertURL(r.ArrURL),
+		NyaaURL:          alertURL(r.NyaaURL),
+		PublicURL:        alertURL(r.PublicURL),
+		ABURL:            alertURL(r.ABURL),
+		EntryURL:         alertURL(r.EntryURL),
+		SeadexTags:       logattr.Cap(r.SeadexTags),
+	}
+	if r.Season != 0 {
+		l.Season = strconv.Itoa(r.Season)
+	}
+	if r.Class == Unverifiable {
+		l.Cause, l.Order = logattr.Cap(r.Cause), logattr.Cap(r.Order)
+	}
+	return l
+}
+
+// maxAlertTextBytes and maxAlertURLBytes bound a label interpolated into a
+// receiver's message, far below logattr.MaxBytes.
+const (
+	maxAlertTextBytes = 512
+	maxAlertURLBytes  = 256
+)
+
+// mdTextEscaper neutralizes the characters untrusted text must not carry into
+// a Markdown message body. CR and LF become spaces: the body is one line, and
+// a newline re-opens the line-start constructs inline escaping cannot reach.
+var mdTextEscaper = strings.NewReplacer(
+	"\\", "\\\\", "`", "\\`", "*", "\\*", "_", "\\_", "[", "\\[", "]", "\\]",
+	"(", "\\(", ")", "\\)", "~", "\\~", "|", "\\|",
+	"\r", " ", "\n", " ",
+)
+
+// alertText is the Markdown-safe label form of untrusted text, at most
+// maxAlertTextBytes.
+func alertText(s string) string {
+	capped := rebound(logattr.Cap(s), maxAlertTextBytes)
+	return trimOrphanedEscape(rebound(mdTextEscaper.Replace(capped), maxAlertTextBytes))
+}
+
+// alertURL is the link-destination-safe label form of an untrusted URL, at most
+// maxAlertURLBytes.
+func alertURL(s string) string {
+	return rebound(logattr.EscapeLinkDestination(logattr.Cap(s)), maxAlertURLBytes)
+}
+
+func rebound(s string, budget int) string {
+	text, _ := textsafe.SanitizeCapped(s, budget, logattr.TruncMarker)
+	return text
+}
+
+// trimOrphanedEscape drops a trailing backslash the cut separated from the
+// character it escaped.
+func trimOrphanedEscape(s string) string {
+	body, truncated := strings.CutSuffix(s, logattr.TruncMarker)
+	if !truncated {
+		return s
+	}
+	run := len(body) - len(strings.TrimRight(body, `\`))
+	if run%2 == 1 {
+		body = body[:len(body)-1]
+	}
+	return body + logattr.TruncMarker
+}

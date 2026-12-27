@@ -273,7 +273,7 @@ func TestDecideWholeSeriesMatchesMostConservativeSeason(t *testing.T) {
 	})
 }
 
-// TestDecideWholeSeriesDropsSiblingMappedSeasons is the sibling ruling's shipped
+// TestDecideWholeSeriesDropsSiblingMappedSeasons is the sibling rule's shipped
 // half: a real season a SIBLING record maps positively belongs to that sibling's
 // own comparison, so folding it into this entry's aggregate contaminates the
 // verdict with a run the entry does not cover. Both live false findings go silent

@@ -5,29 +5,37 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/cplieger/arrapi/v3"
-	"github.com/cplieger/arrapi/v3/radarr"
-	"github.com/cplieger/arrapi/v3/sonarr"
+	"github.com/cplieger/arrapi/v4"
+	"github.com/cplieger/arrapi/v4/radarr"
+	"github.com/cplieger/arrapi/v4/sonarr"
+	"github.com/cplieger/bolttable"
+	"github.com/cplieger/go/callgate"
+	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/anilist"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
-	"github.com/cplieger/seadex-scout/internal/compare"
+	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/indexer"
+	"github.com/cplieger/seadex-scout/internal/inputs"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/mapping"
-	"github.com/cplieger/seadex-scout/internal/match"
-	"github.com/cplieger/seadex-scout/internal/notify"
+	"github.com/cplieger/seadex-scout/internal/overrides"
+	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/seadexapi"
-	"github.com/cplieger/seadex-scout/internal/state"
-	"github.com/cplieger/slogx/capture"
+	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/triage"
+	"github.com/cplieger/seadex-scout/internal/view"
+	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
 type fakeSonarr struct {
@@ -65,6 +73,31 @@ type onePass struct{ arrwalk.SonarrPass }
 
 func (p onePass) Pin(context.Context) (arrwalk.SonarrPass, error) { return p.SonarrPass, nil }
 
+func (onePass) Binding() *callgate.Binding { return testBinding() }
+
+// testBinding is a binding of a key on a fresh arr gate, so a fake's walk
+// runs as the gate's call; the fakes send nothing through its Wrap.
+func testBinding() *callgate.Binding {
+	g, err := callgate.New(callgate.Config{Service: "sonarr", Classify: arrwalk.GateAnswer, Disables: noDisables{}, Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		panic(err)
+	}
+	return g.Bind(context.Background(), masked.NewSecret("test-key"))
+}
+
+// noDisables is a callgate.DisableStore that keeps no record.
+type noDisables struct{}
+
+func (noDisables) Disables(context.Context, string) ([]callgate.Record, error) { return nil, nil }
+
+func (noDisables) PutDisable(context.Context, string, callgate.Record) error { return nil }
+
+func (noDisables) DeleteDisable(context.Context, string, string) error { return nil }
+
+func (noDisables) Hash(context.Context, masked.Secret) (string, error) { return "fingerprint", nil }
+
+func (noDisables) Verify(context.Context, string, masked.Secret) (bool, error) { return false, nil }
+
 // flakySonarr wraps fakeSonarr but fails EpisodeFiles for the listed series
 // IDs, so a walk succeeds while marking the snapshot partial.
 type flakySonarr struct {
@@ -95,6 +128,9 @@ type fakeSeaDex struct {
 	countFn       func(ctx context.Context, since time.Time) (int, error)
 	windowEntries []seadex.Entry
 	windowErr     error
+	// idsErr fails a FetchIDs walk, which otherwise answers the entries of
+	// its ids.
+	idsErr error
 
 	opts       []seadexapi.Options
 	countSince []time.Time
@@ -102,8 +138,21 @@ type fakeSeaDex struct {
 
 func (f *fakeSeaDex) FetchEntries(_ context.Context, opts seadexapi.Options) ([]seadex.Entry, error) {
 	f.opts = append(f.opts, opts)
-	if opts.Mode == seadexapi.FetchWindow {
+	switch opts.Mode {
+	case seadexapi.FetchWindow:
 		return f.windowEntries, f.windowErr
+	case seadexapi.FetchIDs:
+		if f.idsErr != nil {
+			return nil, f.idsErr
+		}
+		var out []seadex.Entry
+		for _, e := range f.entries {
+			if slices.Contains(opts.AniListIDs, e.AniListID) {
+				out = append(out, e)
+			}
+		}
+		return out, nil
+	case seadexapi.FetchFull:
 	}
 	return f.entries, f.err
 }
@@ -126,30 +175,34 @@ func (f *fakeSeaDex) fetchModes() []seadexapi.FetchMode {
 	return modes
 }
 
-// fakeFeed records FeedWriter.Rebuild and FeedWriter.Advance calls SEPARATELY,
+// fakeFeed records FeedWriter.Catalogue and FeedWriter.Rebuild calls SEPARATELY,
 // optionally failing either. Keeping the two counts apart is the point: a tick
-// must advance and never rebuild, and a reconcile the reverse, so a shared
-// counter could not tell a correct dispatch from an inverted one.
+// rebuilds with no title harvest and a reconcile harvests, so a shared counter
+// could not tell a correct dispatch from an inverted one.
 type fakeFeed struct {
-	err        error
-	advanceErr error
-	calls      int
-	entries    int
-
+	err            error
+	advanceErr     error
+	advanceWindows [][]int
+	calls          int
+	rebuildCalls   int
+	entries        int
 	advanceCalls   int
 	advanceEntries int
-	// advanceWindows records each Advance window's AniList IDs, so a test can
-	// assert WHICH entries were folded in, not just how many.
-	advanceWindows [][]int
 }
 
-func (f *fakeFeed) Rebuild(_ context.Context, entries []seadex.Entry, _ indexer.FeedInfo) error {
+func (f *fakeFeed) Catalogue(_ context.Context, entries []seadex.Entry, _ indexer.FeedInfo) (*indexer.Publication, error) {
 	f.calls++
 	f.entries = len(entries)
-	return f.err
+	return nil, f.err
 }
 
-func (f *fakeFeed) Advance(_ context.Context, window []seadex.Entry, _ indexer.FeedInfo) error {
+func (f *fakeFeed) RebuildIn(_ context.Context, _ *bolttable.ReadTx, entries []seadex.Entry, _ indexer.FeedInfo) (*indexer.Publication, error) {
+	f.rebuildCalls++
+	f.entries = len(entries)
+	return nil, f.err
+}
+
+func (f *fakeFeed) Rebuild(_ context.Context, window []seadex.Entry, _ indexer.FeedInfo) (*indexer.Publication, error) {
 	f.advanceCalls++
 	f.advanceEntries = len(window)
 	ids := make([]int, 0, len(window))
@@ -157,7 +210,7 @@ func (f *fakeFeed) Advance(_ context.Context, window []seadex.Entry, _ indexer.F
 		ids = append(ids, window[i].AniListID)
 	}
 	f.advanceWindows = append(f.advanceWindows, ids)
-	return f.advanceErr
+	return nil, f.advanceErr
 }
 
 // fakeStore is an in-package StateStore: it holds State in memory so
@@ -169,28 +222,45 @@ func (f *fakeFeed) Advance(_ context.Context, window []seadex.Entry, _ indexer.F
 type fakeStore struct {
 	loadErr error
 	saveErr error
-	st      state.State
+	st      State
 	saves   int
+	// keepCatalogue folds each save's fetch into StoredCatalogue, as the
+	// store's catalogue table does.
+	keepCatalogue bool
 }
 
-func (f *fakeStore) Load(ctx context.Context) (state.State, error) {
+func (f *fakeStore) Load(ctx context.Context) (State, error) {
 	if err := ctx.Err(); err != nil {
-		return state.State{}, err
+		return State{}, err
 	}
 	if f.loadErr != nil {
-		return state.State{}, f.loadErr
+		return State{}, f.loadErr
 	}
 	return f.st, nil
 }
 
-func (f *fakeStore) Save(ctx context.Context, st *state.State) error {
+func (f *fakeStore) Save(ctx context.Context, st *State) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if f.saveErr != nil {
 		return f.saveErr
 	}
+	if st.Judge != nil {
+		pol := st.Policy
+		if err := st.Judge(ctx, nil, &pol, st); err != nil {
+			return err
+		}
+	}
+	stored := f.st.StoredCatalogue
 	f.st = *st
+	if c := st.Catalogue; f.keepCatalogue && c != nil {
+		if c.Window {
+			f.st.StoredCatalogue = withEntries(stored, c.Entries)
+		} else {
+			f.st.StoredCatalogue = slices.Clone(c.Entries)
+		}
+	}
 	f.saves++
 	return nil
 }
@@ -205,7 +275,7 @@ func (f *fakeStore) Save(ctx context.Context, st *state.State) error {
 // package's suite.
 type fakeMapping struct{}
 
-func (fakeMapping) Load(_ context.Context, prev *mapping.Cache) (mapping.Cache, *mapping.Index, error) {
+func (fakeMapping) Load(_ context.Context, prev *mapping.Cache, _ []mapping.Record) (mapping.Cache, *mapping.Index, error) {
 	return *prev, mapping.NewIndex(mapping.Source{Records: prev.Records}), nil
 }
 
@@ -261,21 +331,20 @@ func noNetworkClient() *http.Client {
 }
 
 // unreachableMapLoader returns a mapping loader whose every refresh fails at the
-// transport, with a per-test override path so no real overrides.json can be
-// found: with no cached records in state it is the "map unusable" fixture (a
-// plain load error, not a mapping.StaleMapError).
+// transport: with no cached records in state it is the "map unusable" fixture
+// (a plain load error, not a mapping.StaleMapError).
 func unreachableMapLoader(t *testing.T, logger *slog.Logger) *mapping.Loader {
 	t.Helper()
-	return mapping.NewLoader(noNetworkClient(), noSource, mapping.WithOverridesPath(filepath.Join(t.TempDir(), "ov.json")), mapping.WithRefresh(time.Hour), mapping.WithLogger(logger))
+	return mapping.NewLoader(noNetworkClient(), noSource, mapping.WithRefresh(time.Hour), mapping.WithLogger(logger))
 }
 
-// emptyRecordsMapLoader returns a mapping loader whose latest release holds no
-// entries, so a fresh download indexes to nothing and the map is unusable
-// through the accept path rather than the transport.
-func emptyRecordsMapLoader(t *testing.T, logger *slog.Logger) *mapping.Loader {
+// refusedReleaseMapLoader returns a mapping loader whose latest release
+// mapread refuses (another schema version), so with no cached records the map
+// is unusable through a download rather than the transport.
+func refusedReleaseMapLoader(t *testing.T, logger *slog.Logger) *mapping.Loader {
 	t.Helper()
-	client, src := animapRelease(t, 0, seriesDocument(t))
-	return mapping.NewLoader(client, src, mapping.WithOverridesPath(filepath.Join(t.TempDir(), "ov.json")), mapping.WithRefresh(time.Hour), mapping.WithLogger(logger))
+	client, src := animapRelease(t, 0, []byte(`{"version":1,"records":[]}`))
+	return mapping.NewLoader(client, src, mapping.WithRefresh(time.Hour), mapping.WithLogger(logger))
 }
 
 // aniStatsFn adapts an AniList client's Stats to the Deps.AniListStats
@@ -289,70 +358,56 @@ func aniStatsFn(c *anilist.Client) func() AniListStats {
 
 // TestLoadStateCanceledContextIsNotAFault pins loadState's shutdown handling:
 // a SIGTERM already visible while state loads is the redeploy, not a state
-// corruption or read fault, so no ERROR record may be emitted (the shipped
-// Loki rule alerts on every ERROR) - the following context-aware cycle stage
-// reports the shutdown once at WARN.
+// corruption or read fault, so it logs nothing - the following context-aware
+// cycle stage reports the shutdown once at WARN.
 func TestLoadStateCanceledContextIsNotAFault(t *testing.T) {
 	logger, recorder := capture.New()
-	store := &fakeStore{st: state.State{ShrunkWalksByArr: map[string]int{library.ArrSonarr: 1}}}
+	store := &fakeStore{st: State{SeadexFailures: 1}}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	s := New(&Deps{Logger: logger, Store: store, Notifier: notify.NewNotifier(logger, nil)})
+	s := New(&Deps{Logger: logger, Store: store})
 	st := s.loadState(ctx)
 
-	if len(st.ShrunkWalksByArr) != 0 {
+	if st.SeadexFailures != 0 {
 		t.Error("loadState under a canceled context returned loaded state, want empty state")
 	}
-	if n := recorder.CountExact("state load failed; starting from empty state"); n != 0 {
-		t.Errorf("canceled state load was logged as a fault %d times, want 0", n)
+	if recorder.Len() != 0 {
+		t.Errorf("canceled state load logged %v, want nothing", recorder.Messages())
 	}
 }
 
-// TestCycleLibraryWalkFailureIsUnhealthy pins the failed-walk log contract
-// for an alert-only deployment (no feed): the cycle is unhealthy, logs the
-// walk-failure ERROR (the SeadexScoutCycleError signal), AND still closes
-// with exactly one "cycle degraded" completion line (reason walk-failed) so
-// the cycle deadman does not false-fire during an arr outage longer than its
-// window - the two alerts stay orthogonal: ERROR = arr fault, missing
-// completion line = wedged loop.
-func TestCycleLibraryWalkFailureIsUnhealthy(t *testing.T) {
+// TestCycleLibraryWalkFailureIsDegraded pins the failed-walk lines
+// for an alert-only deployment (no feed): an arr outage is not the app's own
+// fault, so the cycle stays healthy (degraded), logs the walk-failure ERROR,
+// and reports reason walk-failed.
+func TestCycleLibraryWalkFailureIsDegraded(t *testing.T) {
 	logger, recorder := capture.New()
 	store := &fakeStore{}
 	s := New(&Deps{
-		Notifier: notify.NewNotifier(logger, nil),
-		Logger:   logger,
-		Store:    store,
-		Library:  arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{&fakeSonarr{listErr: errors.New("sonarr down")}}, Logger: scoutTestLogger()}),
+		Logger:  logger,
+		Store:   store,
+		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{&fakeSonarr{listErr: errors.New("sonarr down")}}, Logger: scoutTestLogger()}),
 	})
 
-	if healthy := s.Cycle(t.Context()); healthy {
-		t.Fatal("Cycle returned healthy=true, want false when the library walk fails")
+	if healthy := timerPass(t.Context(), s); !healthy {
+		t.Fatal("Cycle returned healthy=false, want true: a failed arr walk is degraded, not the app's fault")
 	}
-	if n := recorder.CountExact("library walk failed; cycle unhealthy"); n != 1 {
+	if n := recorder.CountExact("library walk failed; that arr's library stays as last read"); n != 1 {
 		t.Errorf("walk-failure ERROR count = %d, want 1", n)
 	}
-	if n := recorder.CountExact("cycle degraded"); n != 1 {
-		t.Errorf("'cycle degraded' count = %d, want 1 (the failed-walk cycle still completed; the deadman counts completion lines)", n)
-	}
-	if reasons := degradedReasons(recorder); len(reasons) != 1 || reasons[0] != "walk-failed" {
+	if reasons := degradedReasons(t, s); len(reasons) != 1 || reasons[0] != "walk-failed" {
 		t.Errorf("degraded reasons = %v, want [walk-failed]", reasons)
-	}
-	if n := recorder.CountExact("cycle complete"); n != 0 {
-		t.Errorf("'cycle complete' count = %d, want 0 on a failed walk", n)
 	}
 }
 
 // TestCycleSeaDexFailureIsHealthyAndReportsNothing pins the SeaDex-outage
 // gate: the cycle is degraded-but-healthy, still saves the refreshed library
-// snapshot, and never reaches Report - it re-states the standing set instead
-// (cycleGateDegraded -> Notifier.Reemit). Reporting is what makes
-// not-reporting meaningful, so an outage must leave the notifier's current set
-// standing rather than replace it with an empty one - otherwise a SeaDex
-// hiccup would stop reporting every condition that is still true.
+// snapshot, and judges nothing: with no catalogue fetched or stored, an empty
+// judgement would resolve every finding that is still true.
 func TestCycleSeaDexFailureIsHealthyAndReportsNothing(t *testing.T) {
-	logger, recorder := capture.New()
-	store := &fakeStore{st: state.State{Mapping: frierenMappingCache()}}
+	logger := scoutTestLogger()
+	store := &fakeStore{st: State{Mapping: frierenMappingCache()}}
 	sonarr := &fakeSonarr{
 		series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}},
 		files: map[int][]sonarr.EpisodeFile{
@@ -360,84 +415,24 @@ func TestCycleSeaDexFailureIsHealthyAndReportsNothing(t *testing.T) {
 		},
 	}
 	s := New(&Deps{
-		Logger:   logger,
-		Store:    store,
-		Library:  arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
-		Mapping:  fakeMapping{},
-		SeaDex:   &fakeSeaDex{err: errors.New("seadex down")},
-		Notifier: notify.NewNotifier(logger, nil),
+		Logger:  logger,
+		Store:   store,
+		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
+		Mapping: fakeMapping{},
+		SeaDex:  &fakeSeaDex{err: errors.New("seadex down")},
 	})
 
-	if healthy := s.Cycle(t.Context()); !healthy {
+	if healthy := timerPass(t.Context(), s); !healthy {
 		t.Fatal("Cycle returned healthy=false, want true for degraded SeaDex failure")
 	}
 	loaded := store.st
-	if len(loaded.Library.Items) != 1 || loaded.Library.Items[0].Title != "Frieren" {
-		t.Errorf("library snapshot after degraded cycle = %+v, want refreshed Frieren snapshot", loaded.Library)
+	// With no stored catalogue to judge against, the pass cannot establish its
+	// set and writes no library row.
+	if len(loaded.Library.Items) != 0 {
+		t.Errorf("library snapshot after degraded cycle = %+v, want the stored (empty) one kept", loaded.Library)
 	}
-	if n := recorder.CountExact("findings reported"); n != 0 {
-		t.Errorf("SeaDex-outage startup cycle emitted the findings summary %d times, want 0 (the set is empty and not yet authoritative)", n)
-	}
-	if n := recorder.Contains("better release available"); n {
-		t.Error("SeaDex-outage cycle emitted a finding row, want none (the notifier's set is empty here)")
-	}
-}
-
-// TestCycleGateReemitsAStandingSetAfterReadiness pins the OTHER half of the
-// alerting contract, and the readiness boundary between the two halves: once a
-// reconcile has reported a whole-catalogue set, a later pre-compare gate must
-// RE-STATE that set (notify.Reemit) rather than fall silent, or the alert rules'
-// lookback expires every open row during an upstream outage and then re-fires
-// the whole set as new. Before readiness the same gate publishes nothing (see
-// TestCycleSeaDexFailureIsHealthyAndReportsNothing): an empty summary would
-// claim "no findings" for a set no pass has established.
-func TestCycleGateReemitsAStandingSetAfterReadiness(t *testing.T) {
-	logger, recorder := capture.New()
-	store := &fakeStore{st: state.State{Mapping: frierenMappingCache()}}
-	sonarr := &fakeSonarr{
-		series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}},
-		files: map[int][]sonarr.EpisodeFile{
-			7: {{Season: 1, ReleaseGroup: "Erai-raws"}},
-		},
-	}
-	sea := &fakeSeaDex{entries: seadexFrierenEntry()}
-	s := New(&Deps{
-		Logger:   logger,
-		Store:    store,
-		Library:  arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
-		Mapping:  fakeMapping{},
-		SeaDex:   sea,
-		Matcher:  match.New(match.Config{AniList: notFoundAniList{}, Logger: scoutTestLogger()}),
-		Comparer: compare.New(compare.Config{}),
-		Notifier: notify.NewNotifier(logger, nil),
-	})
-
-	if healthy := s.Cycle(t.Context()); !healthy {
-		t.Fatal("establishing cycle healthy=false, want true")
-	}
-	if !s.ready {
-		t.Fatal("ready=false after a completed reconcile, want true (its Report established the set)")
-	}
-	rowsAfterReport := recorder.CountExact("better release available")
-	if rowsAfterReport == 0 {
-		t.Fatal("establishing cycle emitted no finding row; the test needs a NON-EMPTY standing set")
-	}
-	summariesAfterReport := recorder.CountExact("findings reported")
-
-	// Now gate the next pass before the compare. The set stands, so it must be
-	// re-stated unchanged: the same rows again plus exactly one more summary.
-	sea.err = errors.New("seadex down")
-	if healthy := s.Cycle(t.Context()); !healthy {
-		t.Fatal("gated cycle healthy=false, want true (a SeaDex outage is degraded, not unhealthy)")
-	}
-	if got, want := recorder.CountExact("findings reported"), summariesAfterReport+1; got != want {
-		t.Errorf("findings summaries = %d, want %d (a gate after readiness re-states the set exactly once)", got, want)
-	}
-	if got, want := recorder.CountExact("better release available"), 2*rowsAfterReport; got != want {
-		t.Errorf("finding rows = %d, want %d (the standing rows must be re-emitted unchanged)", got, want)
-	}
-	if n := recorder.CountExact("cycle degraded"); n != 1 {
-		t.Errorf("'cycle degraded' count = %d, want 1 (the gate still feeds the deadman)", n)
+	if got := judgedFindings(store.st.Judgement); len(got) != 0 {
+		t.Errorf("SeaDex-outage cycle judged %v, want nothing", got)
 	}
 }
 
@@ -451,7 +446,7 @@ func TestNewNilLoggerFallsBackToDefault(t *testing.T) {
 
 	s.loadState(t.Context())
 
-	if n := recorder.CountExact("state load failed; starting from empty state"); n != 1 {
+	if n := recorder.CountExact("stored state not read; starting from empty state"); n != 1 {
 		t.Errorf("state-load failure logged through the default logger %d times, want 1", n)
 	}
 }
@@ -465,20 +460,20 @@ func TestSaveRetriesDetachedOnCancelledContext(t *testing.T) {
 	t.Parallel()
 
 	logger := scoutTestLogger()
-	store := state.NewStore(filepath.Join(t.TempDir(), "state.json"), logger)
-	s := New(&Deps{Logger: logger, Store: store, Notifier: notify.NewNotifier(logger, nil)})
-	want := state.State{ShrunkWalksByArr: map[string]int{library.ArrSonarr: 1}}
+	store := newStoreState(t)
+	s := New(&Deps{Logger: logger, Store: store})
+	want := State{SeadexFailures: 1, Observed: Observed{SeaDex: &healthstate.SeaDexFacts{CatalogueFailures: 1, Observed: true, LastFailed: true}}}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	s.save(ctx, &want)
+	s.save(ctx, asLoaded(t, store, &want))
 
 	got, err := store.Load(t.Context())
 	if err != nil {
 		t.Fatalf("Load() after save with canceled context: %v", err)
 	}
-	if got.ShrunkWalksByArr[library.ArrSonarr] != 1 {
-		t.Errorf("Load().ShrunkWalksByArr = %v, want {sonarr: 1}", got.ShrunkWalksByArr)
+	if got.SeadexFailures != 1 {
+		t.Errorf("Load().SeadexFailures = %d, want 1", got.SeadexFailures)
 	}
 }
 
@@ -489,86 +484,135 @@ func recordsContainString(recorder *capture.Recorder, sub string) bool {
 	return recorder.Contains(sub) || recorder.AttrContains("", "", sub)
 }
 
-// TestWalkFailureLogsAndReportErrorAreLogSafe pins the credential-redaction
-// boundary on the walk-failure paths for an error carrying a URL with
-// userinfo (a *url.Error, which the arr client does not return today):
-// neither the cycle's walk-failure log sites nor Report's returned error
-// (logged at ERROR by main) may carry the embedded credentials, so
-// httpx.LogSafeError must reduce the *url.Error to its cause first.
+// TestWalkFailureLogsAndReportErrorAreLogSafe pins the walk-failure log
+// sites: the "library walk failed" ERROR carries the failure's class
+// attributes and the arr, with or without a feed, and no captured record
+// holds a credential, the arr's own message or a URL it quoted.
 func TestWalkFailureLogsAndReportErrorAreLogSafe(t *testing.T) {
 	const userinfoSentinel = "hunter2pass"
 	const querySentinel = "sekrettoken"
-	sentinels := []string{userinfoSentinel, querySentinel}
-	walkErr := fmt.Errorf("sonarr: %w", &url.Error{
-		Op:  "Get",
-		URL: "http://user:" + userinfoSentinel + "@sonarr.local/api/v3/series?apikey=" + querySentinel,
-		Err: errors.New("connect: connection refused"),
-	})
-
-	logger, recorder := capture.New()
-	s := New(&Deps{
-		Notifier: notify.NewNotifier(logger, nil),
-		Logger:   logger,
-		Store:    &fakeStore{},
-		Library:  arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{&fakeSonarr{listErr: walkErr}}, Logger: scoutTestLogger()}),
-	})
-
-	if healthy := s.Cycle(t.Context()); healthy {
-		t.Fatal("Cycle returned healthy=true, want false when the library walk fails")
+	const arrSentinel = "pk-9f2c41"
+	cases := []struct {
+		name      string
+		sonarr    arrwalk.SonarrPass
+		sentinels []string
+		want      map[string]string
+	}{
+		{
+			name: "a url error with userinfo",
+			sonarr: &fakeSonarr{listErr: fmt.Errorf("sonarr: %w", &url.Error{
+				Op:  "Get",
+				URL: "http://user:" + userinfoSentinel + "@sonarr.local/api/v3/series?apikey=" + querySentinel,
+				Err: errors.New("connect: connection refused"),
+			})},
+			sentinels: []string{userinfoSentinel, querySentinel},
+			want:      map[string]string{"class": "arr_unreachable", "cause": "unknown"},
+		},
+		{
+			name: "an arr status quoting a tracker url",
+			sonarr: &fakeSonarr{listErr: &arrapi.StatusError{
+				Code:    500,
+				Path:    "series",
+				Message: "indexer " + arrSentinel + " failed",
+				Body:    "see https://tracker.example/rss/" + arrSentinel + "/feed",
+			}},
+			sentinels: []string{arrSentinel, "tracker.example"},
+			want:      map[string]string{"class": "arr_status", "status": "500"},
+		},
+		{
+			name: "an episode budget",
+			sonarr: &flakySonarr{
+				series: []sonarr.Series{
+					{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023},
+					{ID: 8, Title: "Second Show", IDs: sonarr.ExternalIDs{TVDB: 124}, Year: 2024},
+				},
+				failEpisodes: map[int]bool{7: true, 8: true},
+			},
+			want: map[string]string{"class": "arr_episodes_failed", "failed": "2", "kept": "2"},
+		},
+		{
+			name:      "an unsupported API",
+			sonarr:    &fakeSonarr{listErr: &arrapi.UnsupportedAPIError{Reason: arrapi.ReasonWrongApp, App: "Radarr", Want: "Sonarr", Version: arrSentinel}},
+			sentinels: []string{arrSentinel},
+			want:      map[string]string{"class": "arr_unsupported", "reason": "wrong_app"},
+		},
 	}
-	if n := recorder.CountExact("library walk failed; cycle unhealthy"); n != 1 {
-		t.Fatalf("walk-failure ERROR count = %d, want 1 (the redaction test needs the log to fire)", n)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			logger, recorder := capture.New()
+			s := New(&Deps{
+				Logger:  logger,
+				Store:   &fakeStore{},
+				Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{tc.sonarr}, Logger: scoutTestLogger()}),
+			})
+			if healthy := timerPass(t.Context(), s); !healthy {
+				t.Fatal("Cycle returned healthy=false, want true: a failed arr walk is degraded, not the app's fault")
+			}
+			const walkFailed = "library walk failed; that arr's library stays as last read"
+			if n := recorder.CountExact(walkFailed); n != 1 {
+				t.Fatalf("walk-failure ERROR count = %d, want 1", n)
+			}
+			assertWalkFailureAttrs(t, recorder, walkFailed, tc.want)
+			assertNoSentinel(t, recorder, tc.sentinels)
+
+			feedLogger, feedRecorder := capture.New()
+			sFeed := New(&Deps{
+				Logger:  feedLogger,
+				Store:   &fakeStore{st: State{Mapping: frierenMappingCache()}},
+				Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{tc.sonarr}, Logger: scoutTestLogger()}),
+				Mapping: fakeMapping{},
+				SeaDex:  &fakeSeaDex{entries: seadexFrierenEntry()},
+				Feed:    &fakeFeed{},
+			})
+			if healthy := timerPass(t.Context(), sFeed); !healthy {
+				t.Fatal("feed-configured Cycle returned healthy=false, want true: a failed arr walk is degraded, not the app's fault")
+			}
+			if got := lastReport(t, sFeed).Degraded; got != string(SkipWalkFailed) {
+				t.Errorf("feed-configured Report.Degraded = %q, want %q", got, SkipWalkFailed)
+			}
+			assertWalkFailureAttrs(t, feedRecorder, walkFailed, tc.want)
+			assertNoSentinel(t, feedRecorder, tc.sentinels)
+		})
 	}
-	for _, sentinel := range sentinels {
+}
+
+// assertWalkFailureAttrs checks msg's record: arr "sonarr" at the top level,
+// no error attribute, and want exactly as the class attributes.
+func assertWalkFailureAttrs(t *testing.T, recorder *capture.Recorder, msg string, want map[string]string) {
+	t.Helper()
+	i := slices.IndexFunc(recorder.Records(), func(r slog.Record) bool { return r.Message == msg })
+	if i < 0 {
+		t.Fatalf("no %q record", msg)
+	}
+	top := map[string]slog.Value{}
+	recorder.Records()[i].Attrs(func(a slog.Attr) bool {
+		top[a.Key] = a.Value
+		return true
+	})
+	if got := top["arr"].String(); got != library.ArrSonarr {
+		t.Errorf("%q arr = %q, want %q", msg, got, library.ArrSonarr)
+	}
+	if v, ok := top["error"]; ok {
+		t.Errorf("%q carries an error attribute %q, want only the class attributes", msg, v)
+	}
+	class := map[string]string{}
+	for key := range classAttrKeys {
+		if v, ok := top[key]; ok {
+			class[key] = v.String()
+		}
+	}
+	if !maps.Equal(class, want) {
+		t.Errorf("%q class attributes = %v, want %v", msg, class, want)
+	}
+}
+
+var classAttrKeys = map[string]struct{}{"class": {}, "status": {}, "cause": {}, "reason": {}, "may_have_run": {}, "failed": {}, "kept": {}}
+
+func assertNoSentinel(t *testing.T, recorder *capture.Recorder, sentinels []string) {
+	t.Helper()
+	for _, sentinel := range append([]string{"https://", "http://"}, sentinels...) {
 		if recordsContainString(recorder, sentinel) {
-			t.Errorf("cycle logs contain credential sentinel %q, want *url.Error reduced before logging", sentinel)
-		}
-	}
-
-	// Feed-configured: the walk failure falls through to handleLibraryGate,
-	// whose "cycle degraded" walk-failed line (a second LogSafeError site)
-	// must stay credential-free as well.
-	feedLogger, feedRecorder := capture.New()
-	sFeed := New(&Deps{
-		Notifier: notify.NewNotifier(feedLogger, nil),
-		Logger:   feedLogger,
-		Store: &fakeStore{st: state.State{
-			Mapping: frierenMappingCache(),
-		}},
-		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{&fakeSonarr{listErr: walkErr}}, Logger: scoutTestLogger()}),
-		Mapping: fakeMapping{},
-		SeaDex:  &fakeSeaDex{entries: seadexFrierenEntry()},
-		Feed:    &fakeFeed{},
-	})
-	if healthy := sFeed.Cycle(t.Context()); healthy {
-		t.Fatal("feed-configured Cycle returned healthy=true, want false when the library walk fails")
-	}
-	if n := feedRecorder.CountExact("cycle degraded"); n != 1 {
-		t.Fatalf("feed-configured 'cycle degraded' count = %d, want 1 (the redaction assertion needs the log to fire)", n)
-	}
-	for _, sentinel := range sentinels {
-		if recordsContainString(feedRecorder, sentinel) {
-			t.Errorf("feed-configured cycle logs contain credential sentinel %q, want *url.Error reduced before logging", sentinel)
-		}
-	}
-
-	// The report boundary is the reporter role's, so build it that way rather
-	// than calling Report on a cycle Scout.
-	reporter := NewReporter(&ReportDeps{
-		Logger:  scoutTestLogger(),
-		Store:   &fakeStore{},
-		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{&fakeSonarr{listErr: walkErr}}, Logger: scoutTestLogger()}),
-	})
-	_, err := reporter.Report(t.Context())
-	if err == nil {
-		t.Fatal("Report returned nil error, want the walk failure")
-	}
-	if !strings.Contains(err.Error(), "library walk") {
-		t.Errorf("Report error %q does not name the failing stage, want a 'library walk' wrap", err)
-	}
-	for _, sentinel := range sentinels {
-		if strings.Contains(err.Error(), sentinel) {
-			t.Errorf("Report error %q contains credential sentinel %q, want *url.Error reduced before returning", err, sentinel)
+			t.Errorf("cycle logs contain %q, want no arr text or URL", sentinel)
 		}
 	}
 }
@@ -587,6 +631,8 @@ func (f *fakeRadarr) Movies(context.Context) ([]radarr.Movie, error) {
 func (*fakeRadarr) Tags(context.Context) ([]arrapi.Tag, error) {
 	return nil, nil
 }
+
+func (*fakeRadarr) Binding() *callgate.Binding { return testBinding() }
 
 // recordAttr returns the string value of key on the first captured record
 // whose message is msg and that carries the attr, and whether one was found.
@@ -610,12 +656,11 @@ func recordAttr(recorder *capture.Recorder, msg, key string) (string, bool) {
 	return "", false
 }
 
-// TestWalkFailureLogsCarryArrIdentity pins the `arr` attribute on every
-// walk-failure log line (the ERROR, the alert-only completion line and the
-// feed's library-gate completion line): httpx.LogSafeError reduces a
-// *url.Error-shaped error to its cause and drops library.Walk's "walking
-// sonarr/radarr" wrapper, so with both arrs on, the error alone cannot name
-// the failed one; the attribute comes from the typed walk-side error.
+// TestWalkFailureLogsCarryArrIdentity pins the `arr` attribute on the
+// walk-failure ERROR, alert-only and with a feed, and the arr in the pass's
+// skipped arrs: the line carries the failure's class
+// and never its text, so with both arrs on only the attribute names the
+// failed one.
 func TestWalkFailureLogsCarryArrIdentity(t *testing.T) {
 	transportErr := func(host string) error {
 		return &url.Error{
@@ -625,36 +670,33 @@ func TestWalkFailureLogsCarryArrIdentity(t *testing.T) {
 		}
 	}
 
-	// Alert-only deployment (no feed): stopAfterWalkFailure owns both the
-	// ERROR and the walk-failed completion line.
+	// Alert-only deployment (no feed): the ERROR names the arr, and the
+	// pass's skipped arrs name it too.
 	t.Run("sonarr alert-only", func(t *testing.T) {
 		logger, recorder := capture.New()
 		s := New(&Deps{
-			Notifier: notify.NewNotifier(logger, nil),
-			Logger:   logger,
-			Store:    &fakeStore{},
-			Library:  arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{&fakeSonarr{listErr: transportErr("sonarr.local")}}, Logger: scoutTestLogger()}),
+			Logger:  logger,
+			Store:   &fakeStore{},
+			Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{&fakeSonarr{listErr: transportErr("sonarr.local")}}, Logger: scoutTestLogger()}),
 		})
-		if healthy := s.Cycle(t.Context()); healthy {
-			t.Fatal("Cycle returned healthy=true, want false when the library walk fails")
+		if healthy := timerPass(t.Context(), s); !healthy {
+			t.Fatal("Cycle returned healthy=false, want true: a failed arr walk is degraded, not the app's fault")
 		}
-		if arr, ok := recordAttr(recorder, "library walk failed; cycle unhealthy", "arr"); !ok || arr != library.ArrSonarr {
+		if arr, ok := recordAttr(recorder, "library walk failed; that arr's library stays as last read", "arr"); !ok || arr != library.ArrSonarr {
 			t.Errorf("walk-failure ERROR arr attr = %q (found=%t), want %q", arr, ok, library.ArrSonarr)
 		}
-		if arr, ok := recordAttr(recorder, "cycle degraded", "arr"); !ok || arr != library.ArrSonarr {
-			t.Errorf("walk-failed completion-line arr attr = %q (found=%t), want %q", arr, ok, library.ArrSonarr)
+		if got := skippedNames(lastReport(t, s).Skipped); !slices.Equal(got, []string{library.ArrSonarr}) {
+			t.Errorf("skipped arrs = %q, want [%s]", got, library.ArrSonarr)
 		}
 	})
 
 	// Feed-configured deployment: the walk failure falls through to
-	// handleLibraryGate, whose walk-failed completion line is the third
-	// boundary.
+	// handleLibraryGate.
 	t.Run("radarr with feed", func(t *testing.T) {
 		logger, recorder := capture.New()
 		s := New(&Deps{
-			Notifier: notify.NewNotifier(logger, nil),
-			Logger:   logger,
-			Store: &fakeStore{st: state.State{
+			Logger: logger,
+			Store: &fakeStore{st: State{
 				Mapping: frierenMappingCache(),
 			}},
 			Library: arrwalk.NewWalker(&arrwalk.Config{Radarr: &fakeRadarr{listErr: transportErr("radarr.local")}, Logger: scoutTestLogger()}),
@@ -662,14 +704,14 @@ func TestWalkFailureLogsCarryArrIdentity(t *testing.T) {
 			SeaDex:  &fakeSeaDex{entries: seadexFrierenEntry()},
 			Feed:    &fakeFeed{},
 		})
-		if healthy := s.Cycle(t.Context()); healthy {
-			t.Fatal("feed-configured Cycle returned healthy=true, want false when the library walk fails")
+		if healthy := timerPass(t.Context(), s); !healthy {
+			t.Fatal("feed-configured Cycle returned healthy=false, want true: a failed arr walk is degraded, not the app's fault")
 		}
-		if arr, ok := recordAttr(recorder, "library walk failed; cycle unhealthy", "arr"); !ok || arr != library.ArrRadarr {
+		if arr, ok := recordAttr(recorder, "library walk failed; that arr's library stays as last read", "arr"); !ok || arr != library.ArrRadarr {
 			t.Errorf("walk-failure ERROR arr attr = %q (found=%t), want %q", arr, ok, library.ArrRadarr)
 		}
-		if arr, ok := recordAttr(recorder, "cycle degraded", "arr"); !ok || arr != library.ArrRadarr {
-			t.Errorf("library-gate walk-failed completion-line arr attr = %q (found=%t), want %q", arr, ok, library.ArrRadarr)
+		if got := skippedNames(lastReport(t, s).Skipped); !slices.Equal(got, []string{library.ArrRadarr}) {
+			t.Errorf("skipped arrs = %q, want [%s]", got, library.ArrRadarr)
 		}
 	})
 }
@@ -678,13 +720,13 @@ func TestWalkFailureLogsCarryArrIdentity(t *testing.T) {
 // and succeeds on any later attempt, counting attempts, so a test can tell a
 // single failed attempt apart from a failed-then-retried pair.
 type failOnceStore struct {
-	st       state.State
+	st       State
 	attempts int
 }
 
-func (f *failOnceStore) Load(context.Context) (state.State, error) { return f.st, nil }
+func (f *failOnceStore) Load(context.Context) (State, error) { return f.st, nil }
 
-func (f *failOnceStore) Save(_ context.Context, st *state.State) error {
+func (f *failOnceStore) Save(_ context.Context, st *State) error {
 	f.attempts++
 	if f.attempts == 1 {
 		return errors.New("disk full")
@@ -697,81 +739,67 @@ func (f *failOnceStore) Save(_ context.Context, st *state.State) error {
 // save's documented contract: the detached context.WithoutCancel retry exists
 // only for a shutdown cancellation (a redeploy SIGTERM landing mid-cycle). A
 // genuine write failure on a live context must stay a single attempt that
-// logs the "state save failed" ERROR - retrying it would paper over a real
-// disk fault with a second write nothing asked for.
+// logs once - retrying it would paper over a real disk fault with a second
+// write nothing asked for.
 func TestSaveGenuineFailureOnLiveContextIsNotRetried(t *testing.T) {
 	logger, recorder := capture.New()
 	store := &failOnceStore{}
-	s := New(&Deps{Logger: logger, Store: store, Notifier: notify.NewNotifier(logger, nil)})
+	s := New(&Deps{Logger: logger, Store: store})
 
-	s.save(t.Context(), &state.State{ShrunkWalksByArr: map[string]int{library.ArrSonarr: 1}})
+	s.save(t.Context(), &State{SeadexFailures: 1})
 
 	if store.attempts != 1 {
 		t.Errorf("Save attempts = %d, want 1 (only a cancellation takes the detached retry)", store.attempts)
 	}
-	if len(store.st.ShrunkWalksByArr) != 0 {
+	if store.st.SeadexFailures != 0 {
 		t.Error("state was persisted by a retry, want the genuinely-failed save left unpersisted")
 	}
-	errCount := recorder.CountLevel(slog.LevelError, "state save failed")
-	if errCount != 1 {
-		t.Errorf("\"state save failed\" ERROR count = %d, want exactly 1", errCount)
+	if n := recorder.CountLevel(slog.LevelWarn, "publish not stored"); n != 1 {
+		t.Errorf("\"publish not stored\" WARN count = %d, want exactly 1", n)
+	}
+}
+
+func TestSaveRefusedAfterAFailedLoadWarnsOnly(t *testing.T) {
+	for name, cancelled := range map[string]bool{"on a live context": false, "on a cancelled context": true} {
+		t.Run(name, func(t *testing.T) {
+			logger, recorder := capture.New()
+			store := newStoreState(t)
+			s := New(&Deps{Logger: logger, Store: store})
+			dead, cancel := context.WithCancel(t.Context())
+			cancel()
+			s.loadState(dead)
+			ctx := t.Context()
+			if cancelled {
+				ctx = dead
+			}
+
+			s.save(ctx, &State{})
+
+			if n := recorder.CountLevel(slog.LevelWarn, "state save refused; the last state load failed"); n != 1 {
+				t.Errorf("refusal WARN count = %d, want 1", n)
+			}
+			if n := recorder.CountExact("publish not stored"); n != 0 {
+				t.Errorf("\"publish not stored\" count = %d, want 0", n)
+			}
+		})
 	}
 }
 
 // TestLoadStateDeadlineExceededIsNotAFault pins the deadline arm of
 // loadState's shutdown tolerance: a load failing with
 // context.DeadlineExceeded is handled like a cancellation - empty state and
-// no "state load failed" ERROR (the shipped Loki rule alerts on every ERROR)
-// - even when the cycle context itself is still live.
+// no line - even when the cycle context itself is still live.
 func TestLoadStateDeadlineExceededIsNotAFault(t *testing.T) {
 	logger, recorder := capture.New()
 	s := New(&Deps{Logger: logger, Store: &fakeStore{loadErr: context.DeadlineExceeded}})
 
 	st := s.loadState(t.Context())
 
-	if len(st.ShrunkWalksByArr) != 0 || len(st.Memo.Entries) != 0 {
+	if st.SeadexFailures != 0 || len(st.Memo.Entries) != 0 {
 		t.Errorf("loadState on a deadline-exceeded load = %+v, want empty state", st)
 	}
-	if n := recorder.CountExact("state load failed; starting from empty state"); n != 0 {
-		t.Errorf("deadline-exceeded state load was logged as a fault %d times, want 0", n)
-	}
-}
-
-// TestSavePreservationRefusalWarnsInsteadOfErroring pins the log-level
-// classification alerts/logql.yaml depends on: a Save the store deliberately
-// REFUSED in order to preserve unclassifiable on-disk bytes
-// (state.ErrSavePreserved) is a degradation, not a write fault, so it must
-// log "state save skipped; on-disk state preserved" at WARN and never the
-// "state save failed" ERROR the SeadexScoutCycleError rule fires on -
-// including on the cancelled-context path, where a redeploy SIGTERM landing
-// in Load's read window is exactly what sets the block.
-func TestSavePreservationRefusalWarnsInsteadOfErroring(t *testing.T) {
-	tests := []struct {
-		name string
-		ctx  func() context.Context
-	}{
-		{name: "live context", ctx: context.Background},
-		{name: "cancelled context, detached retry also refused", ctx: func() context.Context {
-			ctx, cancel := context.WithCancel(context.Background())
-			cancel()
-			return ctx
-		}},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			logger, recorder := capture.New()
-			refusal := fmt.Errorf("state: save /config/state.json: blocked after an unclassified read failure: %w", state.ErrSavePreserved)
-			s := New(&Deps{Logger: logger, Store: &fakeStore{saveErr: refusal}})
-
-			s.save(tc.ctx(), &state.State{ShrunkWalksByArr: map[string]int{library.ArrSonarr: 1}})
-
-			if n := recorder.CountLevel(slog.LevelWarn, "state save skipped; on-disk state preserved"); n != 1 {
-				t.Errorf("preservation-refusal WARN count = %d, want exactly 1", n)
-			}
-			if n := recorder.CountLevel(slog.LevelError, "state save failed"); n != 0 {
-				t.Errorf("\"state save failed\" ERROR count = %d, want 0 (alerts/logql.yaml documents this refusal as deliberately NOT reaching SeadexScoutCycleError)", n)
-			}
-		})
+	if recorder.Len() != 0 {
+		t.Errorf("deadline-exceeded state load logged %v, want nothing", recorder.Messages())
 	}
 }
 
@@ -785,9 +813,9 @@ type slowCancelStore struct {
 	retryHadDead bool
 }
 
-func (*slowCancelStore) Load(context.Context) (state.State, error) { return state.State{}, nil }
+func (*slowCancelStore) Load(context.Context) (State, error) { return State{}, nil }
 
-func (s *slowCancelStore) Save(ctx context.Context, _ *state.State) error {
+func (s *slowCancelStore) Save(ctx context.Context, _ *State) error {
 	s.attempts++
 	if s.attempts == 1 {
 		time.Sleep(s.spend)
@@ -811,7 +839,7 @@ func TestSaveRetryAlwaysGetsTheAnchoredGrace(t *testing.T) {
 	store := &slowCancelStore{spend: spend}
 	s := New(&Deps{Logger: slog.New(slog.DiscardHandler), Store: store})
 
-	s.save(t.Context(), &state.State{ShrunkWalksByArr: map[string]int{library.ArrSonarr: 1}})
+	s.save(t.Context(), &State{SeadexFailures: 1})
 
 	if store.attempts != 2 {
 		t.Errorf("Save attempts = %d, want 2 (the cancellation takes the detached retry)", store.attempts)
@@ -822,4 +850,200 @@ func TestSaveRetryAlwaysGetsTheAnchoredGrace(t *testing.T) {
 	if store.retryBudget <= saveGrace-spend {
 		t.Errorf("retry budget = %v, want ~%v (a full grace anchored at the cancellation, not shortened by the first attempt)", store.retryBudget, saveGrace)
 	}
+}
+
+// writeJudgementAt is the publish's judgement write over st, as Save makes it.
+func writeJudgementAt(tx *store.Tx, st *StoreState, j *Judgement) error {
+	_, err := st.writeJudgement(tx, st.copies(), j)
+	return err
+}
+
+// newStoreState opens a StoreState over a store in t.TempDir().
+func newStoreState(t *testing.T) *StoreState {
+	t.Helper()
+	return openStoreState(t, filepath.Join(t.TempDir(), "seadex-scout.db"))
+}
+
+// storeT is what openStoreState needs of a test: a *testing.T, or a
+// *rapid.T inside a property.
+type storeT interface {
+	Helper()
+	Fatal(args ...any)
+	Cleanup(f func())
+}
+
+// openStoreState opens a StoreState over the store at path, closed at the
+// test's end.
+func openStoreState(t storeT, path string) *StoreState {
+	t.Helper()
+	st, _ := openFeedStoreState(t, path)
+	return st
+}
+
+// openFeedStoreState is openStoreState with the feed tables it reads
+// copies through, wired as build.go wires them.
+func openFeedStoreState(t storeT, path string) (*StoreState, *indexer.Tables) {
+	t.Helper()
+	s, err := store.NewSchema()
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := inputs.Declare(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ft, err := indexer.Declare(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := view.Declare(s, ft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ft.KeepNamed(v.NamesFeedItem)
+	tr, err := triage.Declare(s, v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := healthstate.Declare(s, func(*bolttable.ReadTx) (bool, error) { return false, nil }, func(s string) string { return s })
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs, err := passes.Declare(s, time.Now, func(s string) string { return s })
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := settings.Declare(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ov, err := overrides.Declare(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.Open(path, s, store.Options{Build: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	st := NewStoreState(db, StoreTables{Inputs: in, View: v, Health: h, Runs: runs, Triage: tr, Settings: set, Overrides: ov})
+	enableBothArrs(t, st)
+	return st, ft
+}
+
+// enableBothArrs stores a Connections part with both arrs on, as the
+// fixtures' walkers walk both: a publish takes out every arr the stored
+// part has off. A part already stored is left as it is.
+func enableBothArrs(t storeT, st *StoreState) {
+	t.Helper()
+	bindNoHooks(st)
+	err := st.db.Write(context.Background(), settings.OpSave, func(tx *store.Tx) error {
+		m, err := st.t.Settings.Meta(tx.Read(), settings.PartConnections)
+		if err != nil || m.Version > 0 {
+			return err
+		}
+		_, err = st.t.Settings.Apply(tx, &settings.Connections{
+			Sonarr: settings.Arr{Enabled: true, URL: "http://sonarr.example.com"},
+			Radarr: settings.Arr{Enabled: true, URL: "http://radarr.example.com"},
+		}, 0, time.Now())
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// storedConnections is the version of the Connections part st holds: the
+// part a fixture's arr walk is built from.
+func storedConnections(t storeT, st *StoreState) uint64 {
+	t.Helper()
+	var m settings.Meta
+	err := st.db.View(context.Background(), func(r *bolttable.ReadTx) (err error) {
+		m, err = st.t.Settings.Meta(r, settings.PartConnections)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m.Version
+}
+
+// asLoaded is st with the policy s holds, as a pass whose Load read it
+// saves st: a publish under any other policy versions finds the pass
+// overtaken by a save.
+func asLoaded(t storeT, s *StoreState, st *State) *State {
+	t.Helper()
+	err := s.db.View(context.Background(), func(r *bolttable.ReadTx) (err error) {
+		st.Policy, err = s.policy(r, nil, policyHeld)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st
+}
+
+func bindNoHooks(st *StoreState) {
+	st.t.Settings.Bind(settings.Hooks{
+		Rejudge:     func(*store.Tx) (settings.Rejudged, error) { return settings.Rejudged{}, nil },
+		Unconfigure: func(*store.Tx, settings.Removed, time.Time) error { return nil },
+		PruneTags:   func(*store.Tx, func(string) bool) error { return nil },
+	})
+}
+
+// cacheIndex is c's index with no overrides.
+func cacheIndex(c *mapping.Cache) *mapping.Index {
+	return mapping.NewIndex(mapping.Source{Records: c.Records, Mappings: c.Mappings, AniListMappings: c.AniListMappings})
+}
+
+// saveFilters stores f as st's Filters part, with no save re-judge.
+func saveFilters(t *testing.T, st *StoreState, f *settings.Filters) {
+	t.Helper()
+	bindNoHooks(st)
+	err := st.db.Write(t.Context(), settings.OpSave, func(tx *store.Tx) error {
+		m, err := st.t.Settings.Meta(tx.Read(), settings.PartFilters)
+		if err != nil {
+			return err
+		}
+		_, err = st.t.Settings.Apply(tx, f, m.Version, time.Now())
+		return err
+	})
+	if err != nil {
+		t.Fatalf("saving the filters: %v", err)
+	}
+}
+
+// judgedFindings is every copy j judged with a release finding's action.
+func judgedFindings(j *Judgement) map[view.Key]wire.Action {
+	out := map[view.Key]wire.Action{}
+	if j == nil {
+		return out
+	}
+	for k, c := range j.Copies {
+		switch a := wire.Action(c.Judged.Action); a {
+		case wire.ActionBetterRelease, wire.ActionNewerRevision, wire.ActionMixedGroupManual, wire.ActionUnverifiable:
+			out[k] = a
+		case wire.ActionIncomplete, wire.ActionTheoreticalBest, wire.ActionNoneAtBest, wire.ActionNoneFiltered, wire.ActionNoneUnobtainable, wire.ActionNoneNotJudged:
+		}
+	}
+	return out
+}
+
+// keptOf is every copy j keeps; a KeptIDs id is keyed with no arr.
+func keptOf(j *Judgement) map[view.Key]struct{} {
+	out := map[view.Key]struct{}{}
+	for k := range j.Kept {
+		out[k] = struct{}{}
+	}
+	for id := range j.KeptIDs {
+		out[view.Key{AniListID: id}] = struct{}{}
+	}
+	return out
+}
+
+// keeps reports whether j keeps the copy k.
+func keeps(j *Judgement, k view.Key) bool {
+	_, kept := j.Kept[k]
+	_, keptID := j.KeptIDs[k.AniListID]
+	return kept || keptID
 }

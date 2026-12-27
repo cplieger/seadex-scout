@@ -13,11 +13,13 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/cplieger/arrapi/v3"
-	"github.com/cplieger/arrapi/v3/radarr"
-	"github.com/cplieger/arrapi/v3/sonarr"
+	"github.com/cplieger/arrapi/v4"
+	"github.com/cplieger/arrapi/v4/radarr"
+	"github.com/cplieger/arrapi/v4/sonarr"
+	"github.com/cplieger/go/callgate"
+	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/textsafe"
 	"github.com/cplieger/seadex-scout/internal/library"
-	"github.com/cplieger/slogx/capture"
 )
 
 // Test-local aliases for the internal/library model the walker produces. The
@@ -58,6 +60,8 @@ type fakeSonarr struct {
 type onePass struct{ SonarrPass }
 
 func (p onePass) Pin(context.Context) (SonarrPass, error) { return p.SonarrPass, nil }
+
+func (onePass) Binding() *callgate.Binding { return testBinding() }
 
 func (f *fakeSonarr) Series(context.Context) ([]sonarr.Series, error) {
 	f.mu.Lock()
@@ -133,7 +137,7 @@ func TestWalkSonarrPartialEpisodeFailure(t *testing.T) {
 	}
 	w := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()})
 
-	snap, _, err := w.Walk(t.Context())
+	snap, err := w.Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk returned error, want nil (partial failure is not fatal): %v", err)
 	}
@@ -182,7 +186,7 @@ func TestWalkSonarrFailureBudgetFailsWalk(t *testing.T) {
 	}
 	w := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()})
 
-	snap, _, err := w.Walk(t.Context())
+	snap, err := w.Walk(t.Context())
 	if err == nil {
 		t.Fatal("Walk returned nil error, want the walk failure budget error")
 	}
@@ -218,7 +222,7 @@ func TestWalkSonarrTotalEpisodeFailureFailsWalk(t *testing.T) {
 			}
 			w := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()})
 
-			snap, _, err := w.Walk(t.Context())
+			snap, err := w.Walk(t.Context())
 			if err == nil {
 				t.Fatal("Walk returned nil error, want the total episode-failure error")
 			}
@@ -248,12 +252,37 @@ func TestWalkAppliesIncludeTagFilter(t *testing.T) {
 	}
 	w := NewWalker(&Config{Sonarr: onePass{fs}, IncludeTags: []string{"anime"}, Logger: discardLogger()})
 
-	snap, _, err := w.Walk(t.Context())
+	snap, err := w.Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
 	if len(snap.Items) != 1 || snap.Items[0].ArrID != 1 {
 		t.Fatalf("items = %+v, want only the tag-included series (id 1)", snap.Items)
+	}
+}
+
+// TestWalkMatchesAPickerLabel pins the arr tag round trip: a Sonarr label
+// carrying an unsafe rune, saved as the tag picker answers it, still keeps
+// the tagged series.
+func TestWalkMatchesAPickerLabel(t *testing.T) {
+	const raw = "Keep\u202eMe"
+	fs := &fakeSonarr{
+		series: []sonarr.Series{
+			{ID: 1, Title: "Kept", Tags: []int{7}},
+			{ID: 2, Title: "Dropped", Tags: []int{3}},
+		},
+		files: map[int][]sonarr.EpisodeFile{1: {epFile(1, "PMR")}},
+		tags:  []arrapi.Tag{{ID: 7, Label: raw}, {ID: 3, Label: "other"}},
+	}
+	answered := textsafe.SanitizeSingleLine(raw)
+	w := NewWalker(&Config{Sonarr: onePass{fs}, IncludeTags: []string{answered}, Logger: discardLogger()})
+
+	snap, err := w.Walk(t.Context())
+	if err != nil {
+		t.Fatalf("Walk: %v", err)
+	}
+	if len(snap.Items) != 1 || snap.Items[0].ArrID != 1 {
+		t.Fatalf("items = %+v, want the series tagged %q kept by the saved label %q", snap.Items, raw, answered)
 	}
 }
 
@@ -283,7 +312,7 @@ func TestWalkAppliesIncludeAndExcludeTagFiltersTogether(t *testing.T) {
 		Logger:      discardLogger(),
 	})
 
-	snap, _, err := w.Walk(t.Context())
+	snap, err := w.Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
@@ -312,7 +341,7 @@ func TestWalkWithoutTagFiltersDoesNotDependOnTagEndpoint(t *testing.T) {
 	}
 	w := NewWalker(&Config{Sonarr: onePass{fs}, Radarr: fr, Logger: discardLogger()})
 
-	snap, _, err := w.Walk(t.Context())
+	snap, err := w.Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk with no tag filters: %v", err)
 	}
@@ -325,6 +354,49 @@ func TestWalkWithoutTagFiltersDoesNotDependOnTagEndpoint(t *testing.T) {
 	if got := snap.Items[1].Key(); got != "radarr:2" {
 		t.Errorf("second item key = %q, want %q", got, "radarr:2")
 	}
+}
+
+func TestWalkReadsEachArrsTagLabels(t *testing.T) {
+	fs := &fakeSonarr{
+		series: []sonarr.Series{{ID: 1, Title: "Alpha"}},
+		files:  map[int][]sonarr.EpisodeFile{1: {epFile(1, "PMR")}},
+		tags:   []arrapi.Tag{{ID: 2, Label: "keep"}, {ID: 1, Label: "anime"}},
+	}
+	t.Run("with no filter set, every walked arr's labels, sorted", func(t *testing.T) {
+		fr := &fakeRadarr{movies: []radarr.Movie{{ID: 2, Title: "Movie"}}, tags: []arrapi.Tag{}}
+		w := NewWalker(&Config{Sonarr: onePass{fs}, Radarr: fr, Logger: discardLogger()})
+		snap, err := w.Walk(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := snap.ArrTags[library.ArrSonarr]; !slices.Equal(got, []string{"anime", "keep"}) {
+			t.Errorf("sonarr tags = %v", got)
+		}
+		if got, ok := snap.ArrTags[library.ArrRadarr]; !ok || got == nil || len(got) != 0 {
+			t.Errorf("radarr tags = %v, %t, want an empty read list", got, ok)
+		}
+	})
+	t.Run("a failed read with no filter set leaves that arr out and walks", func(t *testing.T) {
+		fr := &fakeRadarr{movies: []radarr.Movie{{ID: 2, Title: "Movie"}}, tagErr: errors.New("tag endpoint unavailable")}
+		w := NewWalker(&Config{Sonarr: onePass{fs}, Radarr: fr, Logger: discardLogger()})
+		snap, err := w.Walk(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := snap.ArrTags[library.ArrRadarr]; ok || len(snap.Items) != 2 {
+			t.Errorf("tags = %v, items %d; want no radarr list and both items", snap.ArrTags, len(snap.Items))
+		}
+	})
+	t.Run("with a filter set, the read that resolves it", func(t *testing.T) {
+		w := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger(), ExcludeTags: []string{"anime"}})
+		snap, err := w.Walk(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := snap.ArrTags[library.ArrSonarr]; !slices.Equal(got, []string{"anime", "keep"}) {
+			t.Errorf("sonarr tags = %v", got)
+		}
+	})
 }
 
 // TestIsDualAudio pins dual audio as two distinct languages among arrapi's
@@ -453,7 +525,7 @@ func TestWalkSonarrBoundsEpisodeFetchConcurrency(t *testing.T) {
 
 		done := make(chan error, 1)
 		go func() {
-			snap, _, err := w.Walk(t.Context())
+			snap, err := w.Walk(t.Context())
 			if err == nil && len(snap.Items) != seriesCount {
 				err = errors.New("walk returned the wrong item count")
 			}
@@ -521,7 +593,7 @@ func TestWalkSonarrEpisodeCancellationIsFatalWithoutWarn(t *testing.T) {
 	logger, rec := capture.New()
 	w := NewWalker(&Config{Sonarr: onePass{fs}, Logger: logger})
 
-	_, _, err := w.Walk(ctx)
+	_, err := w.Walk(ctx)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("Walk error = %v, want context.Canceled", err)
 	}
@@ -546,6 +618,8 @@ func (f *fakeRadarr) Tags(context.Context) ([]arrapi.Tag, error) {
 	return f.tags, f.tagErr
 }
 
+func (*fakeRadarr) Binding() *callgate.Binding { return testBinding() }
+
 func TestWalkRadarrAppliesExcludeTagsAndBuildsMovieItem(t *testing.T) {
 	fr := &fakeRadarr{
 		movies: []radarr.Movie{
@@ -569,7 +643,7 @@ func TestWalkRadarrAppliesExcludeTagsAndBuildsMovieItem(t *testing.T) {
 	}
 	w := NewWalker(&Config{Radarr: fr, ExcludeTags: []string{"skip"}, RadarrURL: "https://radarr.example", Logger: discardLogger()})
 
-	snap, _, err := w.Walk(t.Context())
+	snap, err := w.Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
@@ -606,7 +680,7 @@ func TestWalkSonarrTagResolutionCancellationIsFatal(t *testing.T) {
 		tagErr: context.Canceled,
 	}
 	w := NewWalker(&Config{Sonarr: onePass{fs}, IncludeTags: []string{"anime"}, Logger: discardLogger()})
-	if _, _, err := w.Walk(t.Context()); !errors.Is(err, context.Canceled) {
+	if _, err := w.Walk(t.Context()); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Walk error = %v, want context.Canceled propagated from tag resolution", err)
 	}
 }
@@ -620,7 +694,7 @@ func TestWalkRadarrTagResolutionCancellationIsFatal(t *testing.T) {
 		tagErr: context.Canceled,
 	}
 	w := NewWalker(&Config{Radarr: fr, ExcludeTags: []string{"skip"}, Logger: discardLogger()})
-	if _, _, err := w.Walk(t.Context()); !errors.Is(err, context.Canceled) {
+	if _, err := w.Walk(t.Context()); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Walk error = %v, want context.Canceled propagated from tag resolution", err)
 	}
 }
@@ -643,7 +717,7 @@ func TestWalkSonarrTagResolutionErrorFailsClosed(t *testing.T) {
 		tagErr: boom,
 	}
 	w := NewWalker(&Config{Sonarr: onePass{fs}, IncludeTags: []string{"anime"}, Logger: discardLogger()})
-	_, _, err := w.Walk(t.Context())
+	_, err := w.Walk(t.Context())
 	if !errors.Is(err, boom) {
 		t.Fatalf("Walk error = %v, want the tag-resolution failure propagated (fail closed)", err)
 	}
@@ -666,7 +740,7 @@ func TestWalkSonarrTagResolutionLiveTimeoutFailsClosed(t *testing.T) {
 		tagErr: context.DeadlineExceeded,
 	}
 	w := NewWalker(&Config{Sonarr: onePass{fs}, IncludeTags: []string{"anime"}, Logger: discardLogger()})
-	if _, _, err := w.Walk(t.Context()); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := w.Walk(t.Context()); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("Walk error = %v, want the live-context timeout propagated (fail closed)", err)
 	}
 }
@@ -696,7 +770,7 @@ func TestWalkSonarrSeriesItemAggregatesGroupsSeasonsAndFingerprint(t *testing.T)
 	}
 	w := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()})
 
-	snap, _, err := w.Walk(t.Context())
+	snap, err := w.Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
@@ -733,7 +807,7 @@ func TestWalkSonarrSeriesWithNoFilesHasNoGroups(t *testing.T) {
 	}
 	w := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()})
 
-	snap, _, err := w.Walk(t.Context())
+	snap, err := w.Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
@@ -780,7 +854,7 @@ func TestWalkNeverLogsAConfiguredTagValue(t *testing.T) {
 		Logger:      logger,
 	})
 
-	if _, _, err := w.Walk(t.Context()); err != nil {
+	if _, err := w.Walk(t.Context()); err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
 	if len(rec.Records()) == 0 {
@@ -805,7 +879,7 @@ func TestWalkRadarrContextCancellationAfterListIsFatal(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, _, err := w.Walk(ctx); !errors.Is(err, context.Canceled) {
+	if _, err := w.Walk(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Walk error = %v, want context.Canceled surfaced by the post-walk guard", err)
 	}
 }
@@ -819,7 +893,7 @@ func TestWalkRadarrMovieWithoutFileHasNoGroups(t *testing.T) {
 	}
 	w := NewWalker(&Config{Radarr: fr, Logger: discardLogger()})
 
-	snap, _, err := w.Walk(t.Context())
+	snap, err := w.Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
@@ -860,7 +934,7 @@ func TestWalkSonarrLogsLiveContextTimeout(t *testing.T) {
 	logger, rec := capture.New()
 	w := NewWalker(&Config{Sonarr: onePass{fs}, Logger: logger})
 
-	snap, _, err := w.Walk(t.Context())
+	snap, err := w.Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk returned error, want nil (a live-context per-request timeout is not fatal): %v", err)
 	}
@@ -890,7 +964,7 @@ func TestWalkSonarrSilentOnContextCancel(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, _, err := w.Walk(ctx); err == nil {
+	if _, err := w.Walk(ctx); err == nil {
 		t.Fatal("Walk returned nil error, want the walk-context cancellation propagated")
 	}
 	if rec.Contains("sonarr episode fetch failed; series kept as failed placeholder") {
@@ -903,7 +977,7 @@ func TestWalkSonarrSilentOnContextCancel(t *testing.T) {
 // walks without panicking and stamps the snapshot time.
 func TestWalkNoArrsWithNilLoggerReturnsEmptySnapshot(t *testing.T) {
 	w := NewWalker(&Config{})
-	snap, _, err := w.Walk(t.Context())
+	snap, err := w.Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk with no arrs: %v", err)
 	}
@@ -923,7 +997,7 @@ func TestWalkPreCancelledContextIsFatalWithNoArrs(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	w := NewWalker(&Config{})
-	snap, _, err := w.Walk(ctx)
+	snap, err := w.Walk(ctx)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("Walk error = %v, want context.Canceled", err)
 	}
@@ -952,7 +1026,7 @@ func TestWalkSonarrPartialFailureLogsAggregateSkipWarning(t *testing.T) {
 	}
 	logger, rec := capture.New()
 	w := NewWalker(&Config{Sonarr: onePass{fs}, Logger: logger})
-	snap, _, err := w.Walk(t.Context())
+	snap, err := w.Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk returned error, want nil (partial failure is not fatal): %v", err)
 	}
@@ -984,7 +1058,7 @@ func TestWalkSonarrRepresentativeTieBreaksToFirstFile(t *testing.T) {
 		},
 	}
 	w := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()})
-	snap, _, err := w.Walk(t.Context())
+	snap, err := w.Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
@@ -1013,7 +1087,7 @@ func TestWalkSonarrGroupLessEpisodeFileAggregatesAsNoGroup(t *testing.T) {
 		},
 	}
 	w := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()})
-	snap, _, err := w.Walk(t.Context())
+	snap, err := w.Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
@@ -1055,7 +1129,7 @@ func TestWalkSonarrSeriesItemCarriesIdentityFieldsAndDeepLink(t *testing.T) {
 	}
 	w := NewWalker(&Config{Sonarr: onePass{fs}, SonarrURL: "https://sonarr.example", Logger: discardLogger()})
 
-	snap, _, err := w.Walk(t.Context())
+	snap, err := w.Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
@@ -1093,7 +1167,7 @@ func TestWalkCleanSonarrWalkIsNotPartial(t *testing.T) {
 	}
 	logger, rec := capture.New()
 	w := NewWalker(&Config{Sonarr: onePass{fs}, Logger: logger})
-	snap, _, err := w.Walk(t.Context())
+	snap, err := w.Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
@@ -1161,7 +1235,7 @@ func TestWalkSonarrBudgetTripSkipsQueuedFetches(t *testing.T) {
 
 		done := make(chan error, 1)
 		go func() {
-			_, _, err := w.Walk(t.Context())
+			_, err := w.Walk(t.Context())
 			done <- err
 		}()
 
@@ -1199,7 +1273,7 @@ func TestWalkSonarrExactBudgetFailureCountFailsWalk(t *testing.T) {
 		}
 	}
 	w := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()})
-	snap, _, err := w.Walk(t.Context())
+	snap, err := w.Walk(t.Context())
 	if err == nil || !strings.Contains(err.Error(), "failure budget") {
 		t.Errorf("Walk error = %v, want the walk failure budget error", err)
 	}
@@ -1218,7 +1292,7 @@ func TestWalkSonarrZeroKeptSeriesSucceeds(t *testing.T) {
 	t.Run("empty series list", func(t *testing.T) {
 		fs := &fakeSonarr{}
 		w := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()})
-		snap, _, err := w.Walk(t.Context())
+		snap, err := w.Walk(t.Context())
 		if err != nil {
 			t.Fatalf("Walk with an empty Sonarr library: %v", err)
 		}
@@ -1232,7 +1306,7 @@ func TestWalkSonarrZeroKeptSeriesSucceeds(t *testing.T) {
 			tags:   []arrapi.Tag{{ID: 7, Label: "anime"}},
 		}
 		w := NewWalker(&Config{Sonarr: onePass{fs}, IncludeTags: []string{"anime"}, Logger: discardLogger()})
-		snap, _, err := w.Walk(t.Context())
+		snap, err := w.Walk(t.Context())
 		if err != nil {
 			t.Fatalf("Walk with every series tag-filtered out: %v", err)
 		}
@@ -1243,10 +1317,8 @@ func TestWalkSonarrZeroKeptSeriesSucceeds(t *testing.T) {
 }
 
 // TestWalkSonarrEpisodeFailureRedactsErrorURL pins the credential boundary of
-// the recoverable per-series warning: a *url.Error-shaped error (defence in
-// depth; arrapi returns none) embeds the full request URL with any userinfo,
-// and the warning sits outside the walk-level LogSafeError boundary, so the
-// log site must apply the same reduction itself before the line reaches Loki.
+// the recoverable per-series warning: a *url.Error-shaped error embeds the
+// full request URL with any userinfo, and the warning carries its class only.
 func TestWalkSonarrEpisodeFailureRedactsErrorURL(t *testing.T) {
 	transportErr := &url.Error{
 		Op:  "Get",
@@ -1266,11 +1338,11 @@ func TestWalkSonarrEpisodeFailureRedactsErrorURL(t *testing.T) {
 	logger, rec := capture.New()
 	w := NewWalker(&Config{Sonarr: onePass{fs}, Logger: logger})
 
-	if _, _, err := w.Walk(t.Context()); err != nil {
+	if _, err := w.Walk(t.Context()); err != nil {
 		t.Fatalf("Walk returned error, want a successful partial walk: %v", err)
 	}
-	if !rec.HasAttr("sonarr episode fetch failed; series kept as failed placeholder", "error", "connection refused") {
-		t.Errorf("episode-fetch-failed warning does not carry the reduced transport error; records = %+v", rec.Records())
+	if !rec.HasAttr("sonarr episode fetch failed; series kept as failed placeholder", "class", "arr_unreachable") {
+		t.Errorf("episode-fetch-failed warning does not carry the transport error's class; records = %+v", rec.Records())
 	}
 	for _, r := range rec.Records() {
 		r.Attrs(func(a slog.Attr) bool {
@@ -1284,7 +1356,7 @@ func TestWalkSonarrEpisodeFailureRedactsErrorURL(t *testing.T) {
 
 // TestWalkSonarrEpisodeFailureSanitizesTitle pins the log-injection boundary
 // of the same warning: the upstream Sonarr series title passes through
-// runesafe.Sanitize before landing in the series attribute, so terminal
+// textsafe.Sanitize before landing in the series attribute, so terminal
 // escapes and bidi overrides cannot forge log content.
 func TestWalkSonarrEpisodeFailureSanitizesTitle(t *testing.T) {
 	const rawTitle = "Frieren\x1b[2J \u202egpj.exe"
@@ -1301,7 +1373,7 @@ func TestWalkSonarrEpisodeFailureSanitizesTitle(t *testing.T) {
 	logger, rec := capture.New()
 	w := NewWalker(&Config{Sonarr: onePass{fs}, Logger: logger})
 
-	if _, _, err := w.Walk(t.Context()); err != nil {
+	if _, err := w.Walk(t.Context()); err != nil {
 		t.Fatalf("Walk returned error, want a successful partial walk: %v", err)
 	}
 	if !rec.HasAttr("sonarr episode fetch failed; series kept as failed placeholder", "series", "Frieren [2J  gpj.exe") {
@@ -1309,67 +1381,120 @@ func TestWalkSonarrEpisodeFailureSanitizesTitle(t *testing.T) {
 	}
 }
 
-// TestWalkErrorCarriesArrIdentity pins the typed walk-side error contract the
-// scout's log boundaries depend on: a per-side walk failure preserves the
-// exact "walking <arr>: <cause>" text (report-mode CLI output reads it
-// unchanged), keeps the cause reachable through the chain, and carries the
-// failed side as a bounded value WalkErrArr recovers - the identity rides the
-// type because httpx.LogSafeError discards textual wrappers at the scout's
-// production log boundaries.
-func TestWalkErrorCarriesArrIdentity(t *testing.T) {
+// walkLog records, in order, each side WalkSides starts and each Radarr
+// list read.
+type walkLog struct{ events []string }
+
+func (l *walkLog) starting(arr string) { l.events = append(l.events, "start "+arr) }
+
+type loggedRadarr struct {
+	*fakeRadarr
+	log *walkLog
+}
+
+func (r loggedRadarr) Movies(ctx context.Context) ([]radarr.Movie, error) {
+	r.log.events = append(r.log.events, "radarr movies")
+	return r.fakeRadarr.Movies(ctx)
+}
+
+// TestWalkSidesNamesEachSideItStarts: WalkSides tells its caller each
+// enabled side as that side's walk begins, a failing side included, so a
+// pass can mark the arr it walks.
+func TestWalkSidesNamesEachSideItStarts(t *testing.T) {
 	cause := errors.New("connect: connection refused")
+	for name, tc := range map[string]struct {
+		sonarr SonarrClient
+		radarr *fakeRadarr
+		want   []string
+	}{
+		"both arrs": {
+			sonarr: onePass{&fakeSonarr{series: []sonarr.Series{{ID: 1, Title: "Frieren"}}}}, radarr: &fakeRadarr{},
+			want: []string{"start sonarr", "start radarr", "radarr movies"},
+		},
+		"a failing sonarr": {
+			sonarr: onePass{&fakeSonarr{listErr: cause}}, radarr: &fakeRadarr{},
+			want: []string{"start sonarr", "start radarr", "radarr movies"},
+		},
+		"radarr alone": {radarr: &fakeRadarr{}, want: []string{"start radarr", "radarr movies"}},
+		"sonarr alone": {sonarr: onePass{&fakeSonarr{}}, want: []string{"start sonarr"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			log := &walkLog{}
+			cfg := Config{Sonarr: tc.sonarr, Logger: discardLogger()}
+			if tc.radarr != nil {
+				cfg.Radarr = loggedRadarr{tc.radarr, log}
+			}
+			if _, _, err := NewWalker(&cfg).WalkSides(t.Context(), log.starting); err != nil {
+				t.Fatalf("WalkSides: %v", err)
+			}
+			if !slices.Equal(log.events, tc.want) {
+				t.Errorf("events = %v, want %v", log.events, tc.want)
+			}
+		})
+	}
+	t.Run("a nil callback is no call", func(t *testing.T) {
+		w := NewWalker(&Config{Radarr: &fakeRadarr{}, Logger: discardLogger()})
+		if _, _, err := w.WalkSides(t.Context(), nil); err != nil {
+			t.Fatalf("WalkSides: %v", err)
+		}
+	})
+}
+
+// TestWalkSidesNamesTheFailedSide: a side whose list fails is one
+// SideFailure naming that arr, its Err unwrapping to the cause, beside the
+// other side's items; a cancelled walk answers the context's error.
+func TestWalkSidesNamesTheFailedSide(t *testing.T) {
+	cause := errors.New("connect: connection refused")
+	frieren := sonarr.Series{ID: 1, Title: "Frieren"}
+	film := radarr.Movie{ID: 2, Title: "Film"}
 	tests := []struct {
-		name       string
-		cfg        Config
-		wantPrefix string
-		wantArr    string
+		name    string
+		cfg     Config
+		wantArr string
+		kept    string
 	}{
 		{
-			name:       "sonarr",
-			cfg:        Config{Sonarr: onePass{&fakeSonarr{listErr: cause}}},
-			wantPrefix: "walking sonarr: ",
-			wantArr:    ArrSonarr,
+			name:    "sonarr",
+			cfg:     Config{Sonarr: onePass{&fakeSonarr{listErr: cause}}, Radarr: &fakeRadarr{movies: []radarr.Movie{film}}},
+			wantArr: ArrSonarr, kept: ArrRadarr,
 		},
 		{
-			name:       "radarr",
-			cfg:        Config{Radarr: &fakeRadarr{listErr: cause}},
-			wantPrefix: "walking radarr: ",
-			wantArr:    ArrRadarr,
+			name:    "radarr",
+			cfg:     Config{Sonarr: onePass{&fakeSonarr{series: []sonarr.Series{frieren}}}, Radarr: &fakeRadarr{listErr: cause}},
+			wantArr: ArrRadarr, kept: ArrSonarr,
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.cfg.Logger = discardLogger()
-			w := NewWalker(&tc.cfg)
-			_, _, err := w.Walk(t.Context())
-			if err == nil {
-				t.Fatal("Walk returned nil error, want the list failure")
+			snap, failures, err := NewWalker(&tc.cfg).WalkSides(t.Context(), nil)
+			if err != nil {
+				t.Fatalf("WalkSides error = %v, want only the side's failure", err)
 			}
-			if got, want := err.Error(), tc.wantPrefix+cause.Error(); got != want {
-				t.Errorf("Walk error text = %q, want %q", got, want)
+			if len(failures) != 1 || failures[0].Arr != tc.wantArr || !errors.Is(failures[0].Err, cause) {
+				t.Errorf("failures = %+v, want one %s failure unwrapping to the cause", failures, tc.wantArr)
 			}
-			if !errors.Is(err, cause) {
-				t.Error("Walk error does not unwrap to its cause; the chain must stay intact")
-			}
-			if got := WalkErrArr(err); got != tc.wantArr {
-				t.Errorf("WalkErrArr = %q, want %q", got, tc.wantArr)
+			if len(snap.Items) != 1 || snap.Items[0].Arr != tc.kept {
+				t.Errorf("snapshot items = %+v, want the one %s item", snap.Items, tc.kept)
 			}
 		})
 	}
-
-	// An error that names no side (Walk's final cancellation guard, or any
-	// non-walk error) yields the empty identity, so the scout's log
-	// boundaries omit the attr instead of logging a bogus one.
-	if got := WalkErrArr(context.Canceled); got != "" {
-		t.Errorf("WalkErrArr(context.Canceled) = %q, want empty", got)
-	}
+	t.Run("cancelled", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		w := NewWalker(&Config{Sonarr: onePass{&fakeSonarr{series: []sonarr.Series{frieren}}}, Logger: discardLogger()})
+		snap, _, err := w.WalkSides(ctx, nil)
+		if !errors.Is(err, context.Canceled) || len(snap.Items) != 0 {
+			t.Errorf("cancelled WalkSides = %d items, error %v; want none and the context's error", len(snap.Items), err)
+		}
+	})
 }
 
 // TestWalkSonarrDeadIncludeTagFilterWarnsAndEmptiesSide pins the dead-filter
 // outcome: when no configured include label resolves to an arr tag, the non-nil
 // empty id set makes keepByTags drop every item, so the side would otherwise
 // contribute zero items while the cycle still read healthy. The signal is the
-// OUTCOME warning plus the marked snapshot, not a label-resolution check -- an
+// OUTCOME warning, not a label-resolution check -- an
 // unresolved label is not itself reported, because an exclude label that
 // resolves to nothing drops nothing and an include label with a working sibling
 // just narrows the watch set the operator asked to narrow.
@@ -1382,16 +1507,12 @@ func TestWalkSonarrDeadIncludeTagFilterWarnsAndEmptiesSide(t *testing.T) {
 	logger, rec := capture.New()
 	w := NewWalker(&Config{Sonarr: onePass{fs}, IncludeTags: []string{"nope", "also-nope"}, Logger: logger})
 
-	snap, _, err := w.Walk(t.Context())
+	snap, err := w.Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
 	if len(snap.Items) != 0 {
 		t.Errorf("items = %+v, want none (an include set resolving to zero ids admits nothing)", snap.Items)
-	}
-	if !slices.Contains(snap.FilteredEmptyArrs, ArrSonarr) {
-		t.Errorf("snapshot FilteredEmptyArrs = %v, want it to name %s; a dead include filter must mark the walk so the cycle closes degraded instead of reading complete forever, and it must name the arr the operator has to fix",
-			snap.FilteredEmptyArrs, ArrSonarr)
 	}
 	const msg = "arr_tags filtering kept no items from a non-empty arr library; this side contributes nothing this cycle"
 	if n := rec.CountExact(msg); n != 1 {
@@ -1430,7 +1551,7 @@ func TestWalkRadarrMissingFilePayloadWarns(t *testing.T) {
 	logger, rec := capture.New()
 	w := NewWalker(&Config{Radarr: fr, Logger: logger})
 
-	snap, _, err := w.Walk(t.Context())
+	snap, err := w.Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
@@ -1475,7 +1596,7 @@ func TestWalkRadarrCleanWalkLogsNoPayloadWarning(t *testing.T) {
 	logger, rec := capture.New()
 	w := NewWalker(&Config{Radarr: fr, Logger: logger})
 
-	if _, _, err := w.Walk(t.Context()); err != nil {
+	if _, err := w.Walk(t.Context()); err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
 	const msg = "radarr movies report a file but carry no file payload; they are kept as placeholders with no comparable file state - re-scan those movies in Radarr (the per-movie ids are logged at debug level)"
@@ -1511,7 +1632,7 @@ func TestWalkCompleteLogReportsConfiguredArrSides(t *testing.T) {
 			tc.cfg.Logger = logger
 			w := NewWalker(&tc.cfg)
 
-			if _, _, err := w.Walk(t.Context()); err != nil {
+			if _, err := w.Walk(t.Context()); err != nil {
 				t.Fatalf("Walk: %v", err)
 			}
 			const msg = "library walk complete"
@@ -1533,14 +1654,14 @@ func TestWalkCompleteLogReportsConfiguredArrSides(t *testing.T) {
 // TestWalkWarnsWhenTagFilteringEmptiesASide pins the dead-but-resolving-filter
 // diagnostic: every configured arr_tags label resolves to a real tag id but no
 // item carries it, so the side contributes zero items while the cycle still reads
-// healthy. A label that misses is not reported either, so this WARN and the
-// snapshot's FilteredEmptyArrs are the two signals separating a silently-emptied
-// side from a genuinely empty library, hence the two negative arms below. Counts
+// healthy. A label that misses is not reported either, so this WARN is the
+// signal separating a silently-emptied side from a genuinely empty library,
+// hence the two negative arms below. Counts
 // only: the attrs never carry label values, which pass through ${VAR} expansion.
 func TestWalkWarnsWhenTagFilteringEmptiesASide(t *testing.T) {
 	const msg = "arr_tags filtering kept no items from a non-empty arr library; this side contributes nothing this cycle"
 	// A side whose arr listed NOTHING is a legitimately empty library, which
-	// warnFilteredEmpty deliberately does not mark, so this separate WARN is what
+	// warnFilteredEmpty deliberately does not report, so this separate WARN is what
 	// reports it. Both its arms are pinned here rather than leaving the path
 	// executed-but-unchecked.
 	const emptyMsg = "arr listed no items; this side contributes nothing this cycle - check the arr url and that the instance holds the expected library"
@@ -1557,7 +1678,7 @@ func TestWalkWarnsWhenTagFilteringEmptiesASide(t *testing.T) {
 		logger, rec := capture.New()
 		w := NewWalker(&Config{Sonarr: onePass{fs}, IncludeTags: []string{"anime"}, Logger: logger})
 
-		snap, _, err := w.Walk(t.Context())
+		snap, err := w.Walk(t.Context())
 		if err != nil {
 			t.Fatalf("Walk: %v", err)
 		}
@@ -1575,10 +1696,6 @@ func TestWalkWarnsWhenTagFilteringEmptiesASide(t *testing.T) {
 			got, _ := rec.AttrValue(msg, "listed")
 			t.Errorf("listed attr = %q, want 2 (the arr listed two series)", got)
 		}
-		if !slices.Equal(snap.FilteredEmptyArrs, []string{ArrSonarr}) {
-			t.Errorf("snapshot FilteredEmptyArrs = %v, want [%s]; an emptied side must degrade the cycle naming the arr, not just WARN once per cycle forever",
-				snap.FilteredEmptyArrs, ArrSonarr)
-		}
 	})
 
 	t.Run("radarr side emptied by a resolving filter", func(t *testing.T) {
@@ -1589,7 +1706,7 @@ func TestWalkWarnsWhenTagFilteringEmptiesASide(t *testing.T) {
 		logger, rec := capture.New()
 		w := NewWalker(&Config{Radarr: fr, IncludeTags: []string{"anime"}, Logger: logger})
 
-		snap, _, err := w.Walk(t.Context())
+		snap, err := w.Walk(t.Context())
 		if err != nil {
 			t.Fatalf("Walk: %v", err)
 		}
@@ -1606,10 +1723,6 @@ func TestWalkWarnsWhenTagFilteringEmptiesASide(t *testing.T) {
 		if !rec.HasAttr(msg, "listed", "1") {
 			got, _ := rec.AttrValue(msg, "listed")
 			t.Errorf("listed attr = %q, want 1", got)
-		}
-		if !slices.Equal(snap.FilteredEmptyArrs, []string{ArrRadarr}) {
-			t.Errorf("snapshot FilteredEmptyArrs = %v, want [%s]; the Radarr arm must name its own arr, and must not report the sibling that was never walked",
-				snap.FilteredEmptyArrs, ArrRadarr)
 		}
 	})
 
@@ -1633,7 +1746,7 @@ func TestWalkWarnsWhenTagFilteringEmptiesASide(t *testing.T) {
 			Logger:      logger,
 		})
 
-		snap, _, err := w.Walk(t.Context())
+		snap, err := w.Walk(t.Context())
 		if err != nil {
 			t.Fatalf("Walk: %v", err)
 		}
@@ -1642,13 +1755,6 @@ func TestWalkWarnsWhenTagFilteringEmptiesASide(t *testing.T) {
 		}
 		if n := rec.CountExact(msg); n != 2 {
 			t.Fatalf("dead-filter warnings = %d, want 2 (one per emptied side); messages = %q", n, rec.Messages())
-		}
-		// Both arrs, in the walk's stable Sonarr-then-Radarr order. This is the case
-		// that separates "one arr is blind" from "the daemon is watching nothing", and
-		// it is what fails if either arm ever stops accumulating its sibling's arr.
-		if want := []string{ArrSonarr, ArrRadarr}; !slices.Equal(snap.FilteredEmptyArrs, want) {
-			t.Errorf("snapshot FilteredEmptyArrs = %v, want %v; both emptied sides must be named, so an operator can tell partial blindness from a daemon watching nothing",
-				snap.FilteredEmptyArrs, want)
 		}
 	})
 
@@ -1664,7 +1770,7 @@ func TestWalkWarnsWhenTagFilteringEmptiesASide(t *testing.T) {
 		logger, rec := capture.New()
 		w := NewWalker(&Config{Sonarr: onePass{fs}, IncludeTags: []string{"anime"}, Logger: logger})
 
-		snap, _, err := w.Walk(t.Context())
+		snap, err := w.Walk(t.Context())
 		if err != nil {
 			t.Fatalf("Walk: %v", err)
 		}
@@ -1682,9 +1788,6 @@ func TestWalkWarnsWhenTagFilteringEmptiesASide(t *testing.T) {
 		if n := rec.CountExact("configured tags matched no arr tag"); n != 0 {
 			t.Errorf("unmatched-label warnings = %d, want none (every label resolved); messages = %q", n, rec.Messages())
 		}
-		if snap.FilteredEmptyArrs != nil {
-			t.Errorf("snapshot FilteredEmptyArrs = %v, want none; a filter that kept an item must not degrade every filtered cycle", snap.FilteredEmptyArrs)
-		}
 	})
 
 	t.Run("no warning for a genuinely empty arr library", func(t *testing.T) {
@@ -1692,12 +1795,9 @@ func TestWalkWarnsWhenTagFilteringEmptiesASide(t *testing.T) {
 		logger, rec := capture.New()
 		w := NewWalker(&Config{Sonarr: onePass{fs}, IncludeTags: []string{"anime"}, Logger: logger})
 
-		snap, _, err := w.Walk(t.Context())
+		_, err := w.Walk(t.Context())
 		if err != nil {
 			t.Fatalf("Walk: %v", err)
-		}
-		if snap.FilteredEmptyArrs != nil {
-			t.Errorf("snapshot FilteredEmptyArrs = %v, want none; a legitimately empty arr must not degrade every cycle forever", snap.FilteredEmptyArrs)
 		}
 		if n := rec.CountExact(msg); n != 0 {
 			t.Errorf("dead-filter warnings = %d, want none (the arr listed nothing, so filtering emptied nothing); messages = %q", n, rec.Messages())
@@ -1738,7 +1838,7 @@ func TestWalkStripsBaseURLCredentialsFromItemArrURL(t *testing.T) {
 		Logger:    discardLogger(),
 	})
 
-	snap, _, err := w.Walk(t.Context())
+	snap, err := w.Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
@@ -1786,7 +1886,7 @@ func TestWalkWarnsWhenSonarrDeclaresFilesButSendsNone(t *testing.T) {
 			logger, rec := capture.New()
 			w := NewWalker(&Config{Sonarr: onePass{fs}, Logger: logger})
 
-			if _, _, err := w.Walk(t.Context()); err != nil {
+			if _, err := w.Walk(t.Context()); err != nil {
 				t.Fatalf("Walk: %v", err)
 			}
 			if n := rec.CountExact(msg); n != tc.want {
@@ -1800,15 +1900,15 @@ func TestWalkWarnsWhenSonarrDeclaresFilesButSendsNone(t *testing.T) {
 	}
 }
 
-// TestWalkLogsOncePerNonAiredOrderSeries pins the walker half of the order rule: each
-// kept series Sonarr numbers in another order than TheTVDB's aired one carries
-// that Order on its item (a failed placeholder included) and logs one Info line per
-// walk naming it, its order name (or type when unnamed) and type; the walk's
-// completion line counts them; an aired-order series and a tag-excluded one
-// carry nothing and log nothing. arrapi's sonarr.Order{} (an empty seasonType,
-// "an unknown order, never aired" per its v5 engine) is withheld like a named
-// order, so rawOrders keeps the fake from turning it into the aired order.
-func TestWalkLogsOncePerNonAiredOrderSeries(t *testing.T) {
+// TestWalkCarriesEachSeriesOrder pins the walker half of order translation:
+// each kept series Sonarr numbers in another order than TheTVDB's aired one
+// carries that Order on its item (a failed placeholder included), and the
+// walk logs no line about it, since the copy is judged in that order. An
+// aired-order series and a tag-excluded one carry nothing. arrapi's
+// sonarr.Order{} (an empty seasonType, "an unknown order, never aired" per its
+// v5 engine) is kept as an order, so rawOrders keeps the fake from turning it
+// into the aired order.
+func TestWalkCarriesEachSeriesOrder(t *testing.T) {
 	const msg = "sonarr series uses a non-aired episode order; seadex-scout does not compare it"
 	fs := &fakeSonarr{
 		series: []sonarr.Series{
@@ -1827,7 +1927,7 @@ func TestWalkLogsOncePerNonAiredOrderSeries(t *testing.T) {
 	logger, rec := capture.New()
 	w := NewWalker(&Config{Sonarr: onePass{fs}, Logger: logger, ExcludeTags: []string{"skip"}})
 
-	snap, _, err := w.Walk(t.Context())
+	snap, err := w.Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
@@ -1851,148 +1951,17 @@ func TestWalkLogsOncePerNonAiredOrderSeries(t *testing.T) {
 			t.Errorf("item %d Order = %+v, want %+v", id, got, want)
 		}
 	}
-	if n := rec.CountLevel(slog.LevelInfo, msg); n != 4 {
-		t.Errorf("INFO-level records = %d, want 4", n)
+	if n := rec.CountExact(msg); n != 0 {
+		t.Errorf("the walk logged %q %d times, want none", msg, n)
 	}
-	if n := rec.CountLevel(slog.LevelWarn, msg); n != 0 {
-		t.Errorf("WARN-level records = %d, want 0 (the order is the operator's own Sonarr setting)", n)
-	}
-	if got, want := rec.AttrValuesExact(msg, "series"), []string{"Monogatari", "Haruhi", "Firefly", "Unknown"}; !slices.Equal(got, want) {
-		t.Errorf("series = %q, want %q", got, want)
-	}
-	if got, want := rec.AttrValuesExact(msg, "id"), []string{"2189", "2191", "2188", "2203"}; !slices.Equal(got, want) {
-		t.Errorf("id = %q, want %q", got, want)
-	}
-	if got, want := rec.AttrValuesExact(msg, "order"), []string{"Book Order", "alternate", "DVD Order", "an unknown order"}; !slices.Equal(got, want) {
-		t.Errorf("order = %q, want %q", got, want)
-	}
-	if got, want := rec.AttrValuesExact(msg, "order_type"), []string{"alternate", "alternate", "dvd", ""}; !slices.Equal(got, want) {
-		t.Errorf("order_type = %q, want %q", got, want)
-	}
-	if got, _ := rec.AttrValueExact("library walk complete", "non_aired_order"); got != "4" {
-		t.Errorf("library walk complete non_aired_order = %q, want \"4\"", got)
-	}
-
-	if _, _, err := w.Walk(t.Context()); err != nil {
-		t.Fatalf("second Walk: %v", err)
-	}
-	if n := rec.CountExact(msg); n != 8 {
-		t.Errorf("records over two walks = %d, want 8 (one per series per walk)", n)
+	if _, ok := rec.AttrValueExact("library walk complete", "non_aired_order"); ok {
+		t.Error("library walk complete carries non_aired_order, want no such count")
 	}
 }
 
-// TestWalkRecordsEveryNonAiredOrderSeriesTvdbID pins the order set Walk
-// returns (the Sonarr series with the record's TVDB id, whether or not
-// arr_tags keeps it): every listed series in a non-aired order, arrapi's
-// sonarr.Order{} included, a tag-excluded one included, ascending; an
-// aired-order series and one with no TVDB id are left out, and a library with
-// no such series returns none, so the persisted state gains no member.
-func TestWalkRecordsEveryNonAiredOrderSeriesTvdbID(t *testing.T) {
-	t.Run("ordered series listed", func(t *testing.T) {
-		fs := &fakeSonarr{
-			series: []sonarr.Series{
-				{ID: 2189, Title: "Monogatari", IDs: sonarr.ExternalIDs{TVDB: 102261}, Order: sonarr.Order{Type: "alternate", Name: "Book Order"}},
-				{ID: 33, Title: "Code Geass", IDs: sonarr.ExternalIDs{TVDB: 79525}, Order: sonarr.Order{Type: "official", Name: "Aired Order", Official: true}},
-				{ID: 2188, Title: "Firefly", IDs: sonarr.ExternalIDs{TVDB: 78874}, Order: sonarr.Order{Type: "dvd", Name: "DVD Order"}, Tags: []int{5}},
-				{ID: 2203, Title: "Unknown", IDs: sonarr.ExternalIDs{TVDB: 80000}, Order: sonarr.Order{}},
-				{ID: 2204, Title: "No TVDB", Order: sonarr.Order{Type: "dvd"}},
-			},
-			tags:      []arrapi.Tag{{ID: 5, Label: "skip"}},
-			rawOrders: true,
-		}
-		w := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger(), ExcludeTags: []string{"skip"}})
-		_, orders, err := w.Walk(t.Context())
-		if err != nil {
-			t.Fatalf("Walk: %v", err)
-		}
-		if want := []int{78874, 80000, 102261}; !slices.Equal(orders.NonAired, want) {
-			t.Errorf("non-aired-order ids = %v, want %v", orders.NonAired, want)
-		}
-		if want := []int{79525}; !slices.Equal(orders.Aired, want) {
-			t.Errorf("aired-order ids = %v, want %v", orders.Aired, want)
-		}
-	})
-	t.Run("aired order only", func(t *testing.T) {
-		fs := &fakeSonarr{series: []sonarr.Series{{ID: 33, Title: "Code Geass", IDs: sonarr.ExternalIDs{TVDB: 79525}}}}
-		_, orders, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()}).Walk(t.Context())
-		if err != nil {
-			t.Fatalf("Walk: %v", err)
-		}
-		if orders.NonAired != nil {
-			t.Errorf("non-aired-order ids = %v, want nil", orders.NonAired)
-		}
-		if got := orders.Joined(nil); got != nil {
-			t.Errorf("Joined(nil) = %v, want nil, so the persisted state gains no member", got)
-		}
-	})
-}
-
-// TestWalkKeepsANonAiredOrderTvdbIDUntilListedInAiredOrder pins how a clean
-// walk moves the prior order set (docs/torznab-indexer.md "Series in another
-// episode order"): an id leaves the set only when Sonarr lists a series with
-// that TVDB id in aired order, arr_tags or not. A short, empty or tag-scoped
-// list, a series deleted from Sonarr and a walk with no Sonarr show nothing
-// about an order, so they keep every id. An aired-order Sonarr 4 series
-// counts: arrapi gives every Sonarr 4 series the official order, because
-// v4-develop's Sonarr has no episode-order setting.
-func TestWalkKeepsANonAiredOrderTvdbIDUntilListedInAiredOrder(t *testing.T) {
-	const firefly, haruhi, monogatari = 78874, 79414, 102261
-	codeGeass := sonarr.Series{ID: 33, Title: "Code Geass", IDs: sonarr.ExternalIDs{TVDB: 79525}}
-	aired := func(id, tvdb int, tags ...int) sonarr.Series {
-		return sonarr.Series{ID: id, Title: "Aired", IDs: sonarr.ExternalIDs{TVDB: tvdb}, Tags: tags}
-	}
-	book := sonarr.Series{ID: 2189, Title: "Monogatari", IDs: sonarr.ExternalIDs{TVDB: monogatari}, Order: sonarr.Order{Type: "alternate", Name: "Book Order"}}
-	skippedBook := book
-	skippedBook.Tags = []int{5}
-	for _, tc := range []struct {
-		name   string
-		series []sonarr.Series
-		want   []int
-	}{
-		{name: "truncated list keeps every id", series: []sonarr.Series{codeGeass}, want: []int{firefly, monogatari}},
-		{name: "empty list keeps every id", series: nil, want: []int{firefly, monogatari}},
-		{name: "tag-excluded ordered series stays", series: []sonarr.Series{codeGeass, skippedBook}, want: []int{firefly, monogatari}},
-		{name: "aired-order listing drops it", series: []sonarr.Series{codeGeass, aired(2189, monogatari)}, want: []int{firefly}},
-		{name: "aired-order listing drops it under arr_tags", series: []sonarr.Series{codeGeass, aired(2188, firefly, 5)}, want: []int{monogatari}},
-		{name: "a newly ordered series joins", series: []sonarr.Series{{ID: 2191, Title: "Haruhi", IDs: sonarr.ExternalIDs{TVDB: haruhi}, Order: sonarr.Order{Type: "alternate", Name: "2009 Series"}}}, want: []int{firefly, haruhi, monogatari}},
-		{name: "an aired and an ordered listing of one id keep it", series: []sonarr.Series{aired(9, monogatari), book}, want: []int{firefly, monogatari}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			prior := []int{firefly, monogatari}
-			fs := &fakeSonarr{series: tc.series, tags: []arrapi.Tag{{ID: 5, Label: "skip"}}}
-			w := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger(), ExcludeTags: []string{"skip"}})
-			_, orders, err := w.Walk(t.Context())
-			if err != nil || !orders.Clean {
-				t.Fatalf("Walk: clean %t, error %v; want a clean walk", orders.Clean, err)
-			}
-			if got := orders.Released(prior); !slices.Equal(got, tc.want) {
-				t.Errorf("order set = %v, want %v", got, tc.want)
-			}
-			if !slices.Equal(prior, []int{firefly, monogatari}) {
-				t.Errorf("Released changed the caller's prior set to %v", prior)
-			}
-		})
-	}
-	t.Run("no sonarr keeps every id", func(t *testing.T) {
-		w := NewWalker(&Config{Radarr: &fakeRadarr{}, Logger: discardLogger()})
-		_, orders, err := w.Walk(t.Context())
-		if err != nil || !orders.Clean {
-			t.Fatalf("Walk: clean %t, error %v; want a clean walk", orders.Clean, err)
-		}
-		if got, want := orders.Released([]int{firefly, monogatari}), []int{firefly, monogatari}; !slices.Equal(got, want) {
-			t.Errorf("order set = %v, want %v", got, want)
-		}
-	})
-}
-
-// TestWalkIsCleanOnlyWhenEveryReadSucceeds pins what each way a walk ends
-// reports of its Sonarr series list (docs/torznab-indexer.md "Series in
-// another episode order"): a list read in full is reported whatever fails
-// after it, and only a walk with no error and no failed read may release an
-// id, whatever the error's type. Monogatari is in book order and Firefly, in
-// aired order, is in the prior set: a full list adds Monogatari, only a clean
-// walk lets Firefly leave, and a failed walk publishes no items.
-func TestWalkIsCleanOnlyWhenEveryReadSucceeds(t *testing.T) {
+// TestWalkFailsOnlyTheSideAReadStops pins which reads fail a walk and name
+// their arr, and which leave it publishing: a failed walk publishes no items.
+func TestWalkFailsOnlyTheSideAReadStops(t *testing.T) {
 	const firefly, monogatari = 78874, 102261
 	book := sonarr.Series{ID: 2189, Title: "Monogatari", IDs: sonarr.ExternalIDs{TVDB: monogatari}, Order: sonarr.Order{Type: "alternate", Name: "Book Order"}}
 	airedFirefly := sonarr.Series{ID: 2188, Title: "Firefly", IDs: sonarr.ExternalIDs{TVDB: firefly}}
@@ -2019,98 +1988,54 @@ func TestWalkIsCleanOnlyWhenEveryReadSucceeds(t *testing.T) {
 	skipTag := []arrapi.Tag{{ID: 5, Label: "skip"}}
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
-	var (
-		unread = []int{firefly}
-		joined = []int{firefly, monogatari}
-	)
 	for _, tc := range []struct {
 		ctx     context.Context
 		sonarr  func() SonarrClient
 		radarr  RadarrClient
 		name    string
 		wantArr string
-		joined  []int
 		wantErr bool
-		clean   bool
 	}{
-		{name: "the walk succeeds", sonarr: func() SonarrClient { return onePass{&fakeSonarr{series: list}} }, joined: joined, clean: true},
-		{name: "the pass cannot be opened", sonarr: func() SonarrClient { return pinFails{errors.New("pin failed")} }, joined: unread, wantErr: true, wantArr: library.ArrSonarr},
-		{name: "the series list fails", sonarr: func() SonarrClient { return onePass{&fakeSonarr{series: list, listErr: errors.New("sonarr down")}} }, joined: unread, wantErr: true, wantArr: library.ArrSonarr},
-		{name: "the tag read fails", sonarr: func() SonarrClient { return onePass{&fakeSonarr{series: list, tagErr: errors.New("tag read failed")}} }, joined: joined, wantErr: true, wantArr: library.ArrSonarr},
-		{name: "one kept series' episode-file read fails", sonarr: func() SonarrClient { return onePass{&fakeSonarr{series: list, epErr: failing(readBoom, 33)}} }, joined: joined},
+		{name: "the walk succeeds", sonarr: func() SonarrClient { return onePass{&fakeSonarr{series: list}} }},
+		{name: "the pass cannot be opened", sonarr: func() SonarrClient { return pinFails{errors.New("pin failed")} }, wantErr: true, wantArr: library.ArrSonarr},
+		{name: "the series list fails", sonarr: func() SonarrClient { return onePass{&fakeSonarr{series: list, listErr: errors.New("sonarr down")}} }, wantErr: true, wantArr: library.ArrSonarr},
+		{name: "the tag read fails", sonarr: func() SonarrClient { return onePass{&fakeSonarr{series: list, tagErr: errors.New("tag read failed")}} }, wantErr: true, wantArr: library.ArrSonarr},
+		{name: "one kept series' episode-file read fails", sonarr: func() SonarrClient { return onePass{&fakeSonarr{series: list, epErr: failing(readBoom, 33)}} }},
 		{name: "one kept series' episode list read fails", sonarr: func() SonarrClient {
 			return onePass{&fakeSonarr{series: list, episodesErr: failing(errors.New("episode list read failed"), 33)}}
-		}, joined: joined},
-		{name: "a read leaves the pinned version unconfirmed", sonarr: func() SonarrClient { return onePass{&fakeSonarr{series: list, epErr: failing(unconfirmed, 33)}} }, joined: joined},
+		}},
+		{name: "a read leaves the pinned version unconfirmed", sonarr: func() SonarrClient { return onePass{&fakeSonarr{series: list, epErr: failing(unconfirmed, 33)}} }},
 		{name: "every kept series' episode read fails", sonarr: func() SonarrClient {
 			return onePass{&fakeSonarr{series: list, epErr: failing(readBoom, 2189, 2188, 33)}}
-		}, joined: joined, wantErr: true, wantArr: library.ArrSonarr},
+		}, wantErr: true, wantArr: library.ArrSonarr},
 		{name: "the episode failure budget runs out", sonarr: func() SonarrClient {
 			return onePass{&fakeSonarr{series: budgetList, epErr: failing(readBoom, 40, 41, 42, 43, 44)}}
-		}, joined: joined, wantErr: true, wantArr: library.ArrSonarr},
-		{name: "an episode-file read meets another sonarr version", sonarr: func() SonarrClient { return onePass{&fakeSonarr{series: list, epErr: failing(changed, 33)}} }, joined: joined, wantErr: true, wantArr: library.ArrSonarr},
-		{name: "the tag read meets another sonarr version", sonarr: func() SonarrClient { return onePass{&fakeSonarr{series: list, tagErr: changed}} }, joined: joined, wantErr: true, wantArr: library.ArrSonarr},
+		}, wantErr: true, wantArr: library.ArrSonarr},
+		{name: "an episode-file read meets another sonarr version", sonarr: func() SonarrClient { return onePass{&fakeSonarr{series: list, epErr: failing(changed, 33)}} }, wantErr: true, wantArr: library.ArrSonarr},
+		{name: "the tag read meets another sonarr version", sonarr: func() SonarrClient { return onePass{&fakeSonarr{series: list, tagErr: changed}} }, wantErr: true, wantArr: library.ArrSonarr},
 		{name: "the only kept series' read meets another sonarr version", sonarr: func() SonarrClient {
 			return onePass{&fakeSonarr{series: oneKept, tags: skipTag, epErr: failing(changed, 33)}}
-		}, joined: joined, wantErr: true, wantArr: library.ArrSonarr},
+		}, wantErr: true, wantArr: library.ArrSonarr},
 		{name: "the failure budget trips while a read meets another sonarr version", sonarr: func() SonarrClient {
 			return onePass{lateVersionChange{fakeSonarr: &fakeSonarr{series: budgetList, epErr: failing(readBoom, 40, 41, 42, 43, 44)}, late: 33, started: make(chan struct{})}}
-		}, joined: joined, wantErr: true, wantArr: library.ArrSonarr},
-		{name: "the radarr read fails", sonarr: func() SonarrClient { return onePass{&fakeSonarr{series: list}} }, radarr: &fakeRadarr{listErr: errors.New("radarr down")}, joined: joined, wantErr: true, wantArr: library.ArrRadarr},
-		{name: "the walk is cancelled after the list", ctx: cancelled, sonarr: func() SonarrClient { return onePass{&fakeSonarr{series: list}} }, joined: joined, wantErr: true, wantArr: library.ArrSonarr},
+		}, wantErr: true, wantArr: library.ArrSonarr},
+		{name: "the radarr read fails", sonarr: func() SonarrClient { return onePass{&fakeSonarr{series: list}} }, radarr: &fakeRadarr{listErr: errors.New("radarr down")}, wantErr: true, wantArr: library.ArrRadarr},
+		{name: "the walk is cancelled after the list", ctx: cancelled, sonarr: func() SonarrClient { return onePass{&fakeSonarr{series: list}} }, wantErr: true, wantArr: library.ArrSonarr},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := tc.ctx
 			if ctx == nil {
 				ctx = t.Context()
 			}
-			prior := []int{firefly}
 			w := NewWalker(&Config{Sonarr: tc.sonarr(), Radarr: tc.radarr, Logger: discardLogger(), ExcludeTags: []string{"skip"}})
-			snap, orders, err := w.Walk(ctx)
-			if (err != nil) != tc.wantErr || WalkErrArr(err) != tc.wantArr {
-				t.Fatalf("Walk error = %v (side %q), want error %t on side %q", err, WalkErrArr(err), tc.wantErr, tc.wantArr)
-			}
-			if orders.Clean != tc.clean {
-				t.Errorf("Clean = %t, want %t", orders.Clean, tc.clean)
-			}
-			if got := orders.Joined(prior); !slices.Equal(got, tc.joined) {
-				t.Errorf("Joined(prior) = %v, want %v", got, tc.joined)
-			}
-			if tc.clean {
-				if got, want := orders.Released(prior), []int{monogatari}; !slices.Equal(got, want) {
-					t.Errorf("Released(prior) = %v, want %v", got, want)
-				}
+			snap, err := w.Walk(ctx)
+			if (err != nil) != tc.wantErr || failedArr(err) != tc.wantArr {
+				t.Fatalf("Walk error = %v (side %q), want error %t on side %q", err, failedArr(err), tc.wantErr, tc.wantArr)
 			}
 			if tc.wantErr && (snap.Items != nil || !snap.TakenAt.IsZero()) {
 				t.Errorf("failed walk published items %v at %v, want none", snap.Items, snap.TakenAt)
 			}
-			if !slices.Equal(prior, []int{firefly}) {
-				t.Errorf("the caller's prior set changed to %v", prior)
-			}
 		})
-	}
-}
-
-// TestSonarrOrdersUpdate pins the order set's two updates (docs/torznab-indexer.md
-// "Series in another episode order"):
-// Joined is the prior set plus the list's non-aired-order ids, and Released
-// also drops each id only an aired-order series lists; an id listed both ways
-// stays, and neither changes its argument.
-func TestSonarrOrdersUpdate(t *testing.T) {
-	orders := SonarrOrders{NonAired: []int{102261, 79414}, Aired: []int{78874, 79414, 79525}}
-	prior := []int{78874, 80000}
-	if got, want := orders.Joined(prior), []int{78874, 79414, 80000, 102261}; !slices.Equal(got, want) {
-		t.Errorf("Joined = %v, want %v", got, want)
-	}
-	if got, want := orders.Released(prior), []int{79414, 80000, 102261}; !slices.Equal(got, want) {
-		t.Errorf("Released = %v, want %v", got, want)
-	}
-	if !slices.Equal(prior, []int{78874, 80000}) {
-		t.Errorf("prior changed to %v", prior)
-	}
-	var none SonarrOrders
-	if got := none.Released(prior); !slices.Equal(got, prior) {
-		t.Errorf("a walk that read no list: Released = %v, want the prior %v", got, prior)
 	}
 }
 
@@ -2158,7 +2083,7 @@ func TestWalkCopiesSonarrAniListIDs(t *testing.T) {
 	}
 	w := NewWalker(&Config{Sonarr: onePass{fs}, Logger: slog.New(slog.DiscardHandler)})
 
-	snap, _, err := w.Walk(t.Context())
+	snap, err := w.Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
@@ -2174,5 +2099,140 @@ func TestWalkCopiesSonarrAniListIDs(t *testing.T) {
 		if !slices.Equal(got[id], ids) || (got[id] == nil) != (ids == nil) {
 			t.Errorf("item %d AniListIDs = %#v, want %#v", id, got[id], ids)
 		}
+	}
+}
+
+// sentinelStatus is a Sonarr 500 whose message and body quote a feed URL
+// holding a passkey; no log record may carry either.
+func sentinelStatus(sentinel string) *arrapi.StatusError {
+	return &arrapi.StatusError{
+		Code: 500, Path: "episode", Message: "indexer " + sentinel + " failed",
+		Body: "see https://tracker.example/rss/" + sentinel + "/feed",
+	}
+}
+
+func assertNoArrText(t *testing.T, rec *capture.Recorder, sentinel string) {
+	t.Helper()
+	for _, r := range rec.Records() {
+		if strings.Contains(r.Message, sentinel) || strings.Contains(r.Message, "https://") {
+			t.Errorf("record %q carries arr text", r.Message)
+		}
+		r.Attrs(func(a slog.Attr) bool {
+			if v := a.Value.String(); strings.Contains(v, sentinel) || strings.Contains(v, "https://") {
+				t.Errorf("record %q attr %q = %q carries arr text", r.Message, a.Key, v)
+			}
+			return true
+		})
+	}
+}
+
+func TestWalkLogsCarryNoArrText(t *testing.T) {
+	const sentinel = "pk-77ab31"
+	fs := &fakeSonarr{
+		series: []sonarr.Series{
+			{ID: 1, Title: "Alpha"}, {ID: 2, Title: "Bravo"}, {ID: 3, Title: "Charlie"}, {ID: 4, Title: "Delta"},
+		},
+		files: map[int][]sonarr.EpisodeFile{
+			2: {epFile(1, "PMR")},
+			3: {epFile(0, "PMR"), epFile(1, "PMR")},
+			4: {epFile(1, "PMR")},
+		},
+		epErr:       map[int]error{1: sentinelStatus(sentinel)},
+		episodesErr: map[int]error{2: sentinelStatus(sentinel), 3: sentinelStatus(sentinel)},
+		tagErr:      sentinelStatus(sentinel),
+	}
+	logger, rec := capture.New()
+	w := NewWalker(&Config{Sonarr: onePass{fs}, Logger: logger})
+
+	if _, err := w.Walk(t.Context()); err != nil {
+		t.Fatalf("Walk: %v, want a partial walk", err)
+	}
+	for _, msg := range []string{
+		"arr tag list not refreshed; the stored list stands",
+		"sonarr episode fetch failed; series kept as failed placeholder",
+		"sonarr episode list read failed; this series' upgrade sizes and episode listing are unknown",
+		"sonarr episode list read failed; this series' upgrade sizes and episode listing are unknown and its films and specials stay uncompared",
+	} {
+		if n := rec.CountExact(msg); n != 1 {
+			t.Errorf("%q logged %d times, want 1", msg, n)
+		}
+		if class, _ := rec.AttrValueExact(capture.Message(msg), "class"); class != "arr_status" {
+			t.Errorf("%q class = %q, want arr_status", msg, class)
+		}
+		if status, _ := rec.AttrValueExact(capture.Message(msg), "status"); status != "500" {
+			t.Errorf("%q status = %q, want 500", msg, status)
+		}
+	}
+	assertNoArrText(t, rec, sentinel)
+}
+
+func TestWalkBudgetTripIsItsOwnClass(t *testing.T) {
+	const sentinel = "pk-5e10aa"
+	cases := []struct {
+		name          string
+		series, fails int
+		want          ArrFailure
+	}{
+		{name: "the budget of kept series", series: episodeFailureBudget + 3, fails: episodeFailureBudget, want: ArrFailure{Code: FailureEpisodesFailed, Failed: episodeFailureBudget, Kept: episodeFailureBudget + 3}},
+		{name: "every kept series below the budget", series: episodeFailureBudget - 2, fails: episodeFailureBudget - 2, want: ArrFailure{Code: FailureEpisodesFailed, Failed: episodeFailureBudget - 2, Kept: episodeFailureBudget - 2}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fs := &fakeSonarr{files: map[int][]sonarr.EpisodeFile{}, epErr: map[int]error{}}
+			for id := 1; id <= tc.series; id++ {
+				fs.series = append(fs.series, sonarr.Series{ID: id, Title: "Series"})
+				if id <= tc.fails {
+					fs.epErr[id] = sentinelStatus(sentinel)
+				} else {
+					fs.files[id] = []sonarr.EpisodeFile{epFile(1, "PMR")}
+				}
+			}
+			logger, rec := capture.New()
+			w := NewWalker(&Config{Sonarr: onePass{fs}, Logger: logger})
+
+			_, err := w.Walk(t.Context())
+			if got, ok := Classify(err); !ok || got != tc.want {
+				t.Errorf("Classify(%v) = %+v, %v; want %+v", err, got, ok, tc.want)
+			}
+			const msg = "sonarr episode fetch failed; series kept as failed placeholder"
+			if n := rec.CountExact(msg); n != tc.fails {
+				t.Errorf("%q logged %d times, want %d", msg, n, tc.fails)
+			}
+			for _, class := range rec.AttrValuesExact(msg, "class") {
+				if class != "arr_status" {
+					t.Errorf("%q class = %q, want arr_status", msg, class)
+				}
+			}
+			for _, status := range rec.AttrValuesExact(msg, "status") {
+				if status != "500" {
+					t.Errorf("%q status = %q, want 500", msg, status)
+				}
+			}
+			assertNoArrText(t, rec, sentinel)
+		})
+	}
+}
+
+func TestWalkSkipsItemsWithNoPositiveID(t *testing.T) {
+	fs := &fakeSonarr{series: []sonarr.Series{{ID: 0, Title: "Zero"}, {ID: -1, Title: "Negative"}, {ID: 5, Title: "Kept"}}}
+	fr := &fakeRadarr{movies: []radarr.Movie{{ID: 0, Title: "Zero"}, {ID: 9, Title: "Kept"}}}
+	w := NewWalker(&Config{Sonarr: onePass{fs}, Radarr: fr, Logger: discardLogger()})
+	snap, err := w.Walk(t.Context())
+	if err != nil {
+		t.Fatalf("Walk: %v", err)
+	}
+	var got []string
+	for i := range snap.Items {
+		got = append(got, fmt.Sprintf("%s/%d", snap.Items[i].Arr, snap.Items[i].ArrID))
+	}
+	slices.Sort(got)
+	if want := []string{"radarr/9", "sonarr/5"}; !slices.Equal(got, want) {
+		t.Errorf("items = %v, want %v", got, want)
+	}
+	if n := fs.episodesCalls[0] + fs.episodesCalls[-1]; n != 0 {
+		t.Errorf("episode reads for a series with no positive id = %d, want 0", n)
+	}
+	if snap.Partial {
+		t.Error("snapshot is partial, want a skipped item to leave the walk complete")
 	}
 }

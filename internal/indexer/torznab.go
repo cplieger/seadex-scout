@@ -4,13 +4,15 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"io"
 	"math"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/cplieger/runesafe/v3"
-	"github.com/cplieger/xmlx"
+	"github.com/cplieger/go/textsafe"
+	"github.com/cplieger/go/xmlx"
 )
 
 // Torznab category ids. SeaDex is anime, so series map to the Anime subcategory
@@ -25,54 +27,54 @@ const (
 // torznabNS is the Torznab feed namespace the arrs key their attr parsing on.
 const torznabNS = "http://torznab.com/schemas/2015/feed"
 
-// errCodeIncorrectCredentials is the Newznab/Torznab error code for missing or
-// incorrect credentials (100). Prowlarr surfaces the <error> description on the
-// indexer's test, so the operator sees why the save failed.
-const errCodeIncorrectCredentials = 100
+// The Newznab error codes the feed answers
+// (https://torznab.github.io/spec-1.3-draft/external/newznab/api.html, "Newznab
+// Error Codes"). Sonarr reads any code from 100 to 199 as a wrong API key
+// (https://github.com/Sonarr/Sonarr/blob/5c6c271/src/NzbDrone.Core/Indexers/Torznab/TorznabRssParser.cs#L41).
+const (
+	codeBadCredentials   = 100
+	codeMissingParameter = 200
+	codeNoSuchFunction   = 202
+	codeNotAvailable     = 203
+	codeNoSuchItem       = 300
+	codeUnknown          = 900
+	codeAPIDisabled      = 910
+)
 
-// errCodeUnknown is the Newznab/Torznab "unknown error" code (900), used for an
-// unexpected internal failure such as a recovered handler panic.
-const errCodeUnknown = 900
+// badCredentials is the bad-key answer's description, pinned in
+// docs/torznab-indexer.md.
+const badCredentials = "Incorrect user credentials"
 
 // item is one Torznab feed release in the WIRE vocabulary - the fields parsed from
 // a Prowlarr result plus the SeaDex download-volume-factor marker this feed adds.
 type item struct {
-	PubDate              time.Time `json:"PubDate"`
-	Title                string    `json:"Title"`
-	GUID                 string    `json:"GUID"`
-	InfoURL              string    `json:"InfoURL"`
-	DownloadURL          string    `json:"DownloadURL"`
-	InfoHash             string    `json:"InfoHash"`
-	DownloadVolumeFactor string    `json:"DownloadVolumeFactor"`
+	PubDate time.Time
+	Title   string
+	// GUID is the identity the arrs record: a journal item's SeaDex tracker
+	// link, a served search result's searchIdentity, a twin's twinGUID of its
+	// original's or, for a catalogue twin, of the SeaDex tracker link. A parsed
+	// upstream GUID and InfoURL are only curation evidence until markAndDedupe
+	// replaces both.
+	GUID                 string
+	InfoURL              string
+	DownloadURL          string
+	InfoHash             string
+	DownloadVolumeFactor string
 	// SonarrTitle and SonarrGUID are the twin's two facts, set on a release every
 	// holder twins identically (twinVote): the "<Series> SxxEyy <flags>" title
 	// Sonarr's parser can match, and the original GUID with a fragment. The
 	// render expands a stored item carrying them into a second wire item
-	// (sonarrTwin); nothing is journaled twice. Additive and omitempty,
-	// re-derived every reconcile, so an older binary drops them and nothing
-	// accumulates.
-	SonarrTitle string `json:"SonarrTitle,omitempty"`
-	SonarrGUID  string `json:"SonarrGUID,omitempty"`
-	Categories  []int  `json:"Categories"`
-	Size        int64  `json:"Size"`
-	Seeders     int    `json:"Seeders"`
-	Leechers    int    `json:"Leechers"`
+	// (sonarrTwin); nothing is journaled twice. Re-derived every reconcile, so
+	// nothing accumulates.
+	SonarrTitle string
+	SonarrGUID  string
+	Categories  []int
+	Size        int64
+	Seeders     int
+	Leechers    int
 	// TvdbID is the series id the rendered tvdbid attr carries, 0 when the entry
-	// has none. Additive and omitempty, so an older binary reading this snapshot
-	// drops it and re-derives it on its next rebuild.
-	TvdbID int `json:"TvdbID,omitempty"`
-}
-
-// guid returns a stable unique id for the item.
-func (it *item) guid() string {
-	switch {
-	case it.GUID != "":
-		return it.GUID
-	case it.InfoHash != "":
-		return it.InfoHash
-	default:
-		return it.DownloadURL
-	}
+	// has none.
+	TvdbID int
 }
 
 // renderCaps returns the t=caps response. The categories and search modes match the
@@ -97,20 +99,44 @@ func renderCaps() string {
 	return b.String()
 }
 
-// renderError returns a Newznab/Torznab <error> document. The arrs and Prowlarr
-// treat a response carrying this element as a failed request and show the
-// description, so it is how a misconfiguration surfaces on the save-test.
-func renderError(code int, description string) string {
+// WriteRefusal answers a Torznab refusal at status: the XML declaration and a
+// Newznab <error> element with code and description, on application/xml, and
+// Retry-After: 5 on a 503. A refusal is 200 unless it is the limiter's 429 or a
+// store fault's 503, since Sonarr reads a Torznab error only at 200: its HTTP
+// client throws on a status of 400 or more before the parser runs
+// (https://github.com/Sonarr/Sonarr/blob/5c6c271/src/NzbDrone.Common/Http/HttpClient.cs#L106),
+// and its RSS parser refuses a 2xx or 3xx other than 200
+// (https://github.com/Sonarr/Sonarr/blob/5c6c271/src/NzbDrone.Core/Indexers/RssParser.cs#L125).
+func WriteRefusal(w http.ResponseWriter, status, code int, description string) {
+	h := w.Header()
+	h.Set("Content-Type", "application/xml; charset=utf-8")
+	if status == http.StatusServiceUnavailable {
+		h.Set("Retry-After", "5")
+	}
+	w.WriteHeader(status)
 	var b strings.Builder
 	b.WriteString(xml.Header)
 	fmt.Fprintf(&b, `<error code="%d" description="%s"/>`, code, esc(description))
-	return b.String()
+	_, _ = io.WriteString(w, b.String())
+}
+
+// WriteError answers 200 with Newznab's code 900 and description: a refusal
+// the arrs show with its text.
+func WriteError(w http.ResponseWriter, description string) {
+	WriteRefusal(w, http.StatusOK, codeUnknown, description)
+}
+
+// WriteDisabled answers 200 with code 910, "API Disabled: " and why: the
+// feed serves nothing until the step why names is taken.
+func WriteDisabled(w http.ResponseWriter, why string) {
+	WriteRefusal(w, http.StatusOK, codeAPIDisabled, "API Disabled: "+why)
 }
 
 // renderFeed returns the Torznab RSS feed for items plus how many it actually
 // emitted: rendered < len(items) means the byte budget truncated the document, and
 // the returned count is what the request log and the truncation WARN report, so a
-// truncated feed is never logged as complete. It is written by hand so the
+// truncated feed is never logged as complete (TestRenderFeedTruncatesOversizedDocument).
+// It is written by hand so the
 // `torznab:` prefixed attributes come out exactly as the arrs expect.
 func renderFeed(items []item) (doc string, rendered int) {
 	var b strings.Builder
@@ -139,7 +165,7 @@ func renderFeed(items []item) (doc string, rendered int) {
 func writeItem(b *strings.Builder, it *item) {
 	b.WriteString("<item>")
 	writeText(b, "title", it.Title)
-	writeText(b, "guid", it.guid())
+	writeText(b, "guid", it.GUID)
 	if it.InfoURL != "" {
 		writeText(b, "comments", it.InfoURL)
 	}
@@ -226,7 +252,7 @@ func writeAttr(b *strings.Builder, name, value string) {
 // field: XML escaping can expand an ampersand-heavy value ~5x, and those temporary
 // copies were one leg of the snapshot memory-amplification path.
 func escTo(b *strings.Builder, s string) {
-	_ = xml.EscapeText(b, []byte(runesafe.Sanitize(s)))
+	_ = xml.EscapeText(b, []byte(textsafe.Sanitize(s)))
 }
 
 // esc escapes a string for XML text or attribute values, returning a new string.
@@ -329,7 +355,7 @@ func preflightTorznab(body []byte) error {
 // per-field cap and the response-wide cumulative cap, shared by the feed item
 // decoders and the <error>-document decoder so the policy cannot drift.
 func newUpstreamBudget() *xmlx.Budget {
-	b, err := xmlx.NewBudget(maxUpstreamFieldBytes, maxUpstreamTextBytes)
+	b, err := xmlx.NewBudget(xmlx.BudgetLimits{MaxFieldBytes: maxUpstreamFieldBytes, MaxTotalBytes: maxUpstreamTextBytes})
 	if err != nil {
 		// Unreachable: both caps are positive constants. A panic here would be a
 		// build-time mistake, so fail loudly rather than serving unbounded.
@@ -431,12 +457,12 @@ func (c *channelXML) decodeChild(d *xml.Decoder, t xml.StartElement) error {
 // child-element vocabulary and decodeEnclosure/decodeAttr the attribute one, so a
 // field added here decodes nothing until it is wired into one of those.
 type itemXML struct {
-	// Title is the tracker-controlled release title, tagged runesafe.Untrusted at this
+	// Title is the tracker-controlled release title, tagged textsafe.Untrusted at this
 	// decode boundary - the one place Prowlarr titles enter the program - so any
 	// emission of the wire form is sanitized automatically.
 	budget    *xmlx.Budget
 	Attrs     []attrXML
-	Title     runesafe.Untrusted
+	Title     textsafe.Untrusted
 	GUID      string
 	Comments  string
 	Link      string
@@ -601,12 +627,12 @@ func (x *itemXML) decodeField(d *xml.Decoder, dst *string) error {
 // decodeUntrustedField decodes one text element into an Untrusted-tagged
 // destination: the same accounting as decodeField, with the provenance tag applied
 // at the decode boundary and the raw bytes preserved.
-func (x *itemXML) decodeUntrustedField(d *xml.Decoder, dst *runesafe.Untrusted) error {
+func (x *itemXML) decodeUntrustedField(d *xml.Decoder, dst *textsafe.Untrusted) error {
 	var s string
 	if err := x.decodeField(d, &s); err != nil {
 		return err
 	}
-	*dst = runesafe.NewUntrusted(s)
+	*dst = textsafe.NewUntrusted(s)
 	return nil
 }
 
@@ -628,7 +654,7 @@ type attrXML struct {
 }
 
 // errorXML mirrors a Newznab/Torznab <error> document an upstream can return in
-// place of an RSS feed - the same shape renderError emits. Decoding is custom so
+// place of an RSS feed - the same shape WriteRefusal emits. Decoding is custom so
 // every attribute is bounded BEFORE assignment.
 type errorXML struct {
 	Code        string
@@ -668,13 +694,14 @@ func (e *errorXML) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 // it malformedBody, so after retry exhaustion the harvest latches the failed scope
 // instead of treating an upstream-wide failure as one show's poison result set. The
 // string fields hold RAW upstream text, so the exact-substring API-key redaction
-// sees the untruncated key; Error() is the sanitizing emit boundary.
+// sees the untruncated key (TestUpstreamSearchRedactsAPIKeyInTorznabErrorDoc);
+// Error() is the sanitizing emit boundary.
 type upstreamDocError struct {
 	code        string
 	description string
 	// codeNum is the document code parsed ONCE at construction from the raw upstream
-	// text (-1 when non-numeric), before fetchAndParse's API-key redaction can rewrite
-	// the code string.
+	// text (-1 when non-numeric), before the API-key redaction can rewrite the code
+	// string (TestRequestScopedClassificationSurvivesKeyRedaction).
 	codeNum int
 }
 
@@ -697,11 +724,10 @@ func torznabCodeNum(code string) int {
 }
 
 // parseErrorDocument strictly parses a Newznab/Torznab <error> document, bounding
-// its code and description AT DECODE TIME before an upstreamDocError retains them:
-// the previous unrestricted unmarshal let a compromised upstream park up to the
-// transport cap in the retained strings, which the retry loop then logged on every
-// attempt. The bound REJECTS an over-cap document rather than truncating it, which
-// keeps the retained fields raw so the API-key redaction sees the intact key.
+// its code and description AT DECODE TIME, so the retry loop never logs up to the
+// transport cap on every attempt. The bound REJECTS an over-cap document rather than
+// truncating it, which keeps the retained fields raw so the API-key redaction sees
+// the intact key (TestParseErrorDocumentBoundsFields).
 func parseErrorDocument(body []byte) (*upstreamDocError, error) {
 	var e errorXML
 	if err := xml.Unmarshal(body, &e); err != nil {
@@ -716,17 +742,18 @@ func (e *upstreamDocError) Error() string {
 }
 
 // capLogText bounds and cleans an untrusted string before it reaches a log line,
-// delegating to runesafe.SanitizeSingleLineBounded. It is the shared emit-boundary
+// delegating to textsafe.SanitizeSingleLineBounded. It is the shared emit-boundary
 // policy behind sanitizeUpstreamText and logParam.
 func capLogText(s string, maxLen int) string {
-	return runesafe.SanitizeSingleLineBounded(s, maxLen)
+	return textsafe.SanitizeSingleLineBounded(s, maxLen)
 }
 
 // upstreamTextMaxBytes bounds one untrusted upstream text value on its way to a log
 // line or an error message. It is named because TWO compositions must agree on it:
 // sanitizeUpstreamText below (upstreamDocError's emit boundary) and the upstream's
 // classifyParseError (prowlarr.go), which bounds the same text while redacting it. A
-// drift between the two would earn a second truncation marker at the emit boundary.
+// drift between the two would earn a second truncation marker at the emit boundary
+// (TestClassifyParseErrorCapsOnce).
 const upstreamTextMaxBytes = 200
 
 // sanitizeUpstreamText bounds and cleans an untrusted Torznab <error>
@@ -780,8 +807,8 @@ func (x *itemXML) toItem() item {
 	seeders, leechers := itemPeers(attrs)
 
 	return item{
-		// Raw() by design: item rides journalItem into feed.json, and runesafe's
-		// machine-read persistence rule stores raw bytes in plain fields. The emit
+		// Raw() by design: a harvested title is persisted in the feed's titles,
+		// and textsafe's machine-read persistence rule stores raw bytes in plain fields. The emit
 		// boundaries own the policy: escTo for the render, capLogText for logs.
 		Title:       strings.TrimSpace(x.Title.Raw()),
 		GUID:        strings.TrimSpace(x.GUID),

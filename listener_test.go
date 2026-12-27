@@ -1,0 +1,286 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/seadex-scout/internal/healthmark"
+	"github.com/cplieger/seadex-scout/internal/server"
+	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/wire"
+)
+
+// freeAddrPair answers two loopback addresses that differ and that no
+// listener holds when it returns: both listeners stay open until both ports
+// are chosen, so the kernel cannot hand one port out twice.
+func freeAddrPair(t *testing.T) (product, ops string) {
+	t.Helper()
+	var addrs [2]string
+	for i := range addrs {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = ln.Close() }()
+		addrs[i] = ln.Addr().String()
+	}
+	return addrs[0], addrs[1]
+}
+
+// probeClient bounds each request, so a connection a listener accepts and
+// never answers fails the poll within its deadline.
+var probeClient = &http.Client{Timeout: time.Second}
+
+// waitServing polls url until it answers, failing after 10 seconds.
+func waitServing(t *testing.T, url string) *http.Response {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		resp, err := probeClient.Get(url)
+		if err == nil {
+			return resp
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the listener never answered %s: %v", url, err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// pollDraining polls url until it answers other than 200, failing after 5
+// seconds, and returns that answer.
+func pollDraining(t *testing.T, url string) (code int, body string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		resp, err := probeClient.Get(url)
+		if err == nil {
+			b, rerr := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			if rerr == nil && resp.StatusCode != http.StatusOK {
+				return resp.StatusCode, string(b)
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s never answered other than 200 within 5 s: %v", url, err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// listen binds cfg's server on two free loopback ports, answering the
+// listeners and the product and ops addresses.
+func listen(t *testing.T, cfg *server.Config) (ls *server.Listeners, product, ops string) {
+	t.Helper()
+	cfg.Addr, cfg.OpsAddr = freeAddrPair(t)
+	srv, err := server.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ls, err = srv.Listen(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ls, cfg.Addr, cfg.OpsAddr
+}
+
+// TestStartListener runs the two listeners the daemon starts: they serve
+// until stop, and stop returns once they drained, or after stopWait while
+// a request still holds its connection. Serial: capture swaps slog.Default.
+func TestStartListener(t *testing.T) {
+	t.Run("serves until stop and stops clean", func(t *testing.T) {
+		rec := capture.Default(t)
+		ls, product, ops := listen(t, &server.Config{})
+		stop := startListener(t.Context(), ls, nil)
+		resp := waitServing(t, "http://"+ops+"/healthz")
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("GET /healthz on the ops listener = %d, want 200", resp.StatusCode)
+		}
+		resp = waitServing(t, "http://"+product+"/api/v1/openapi.json")
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("GET /api/v1/openapi.json on the product port = %d, want 200", resp.StatusCode)
+		}
+		stop()
+		for _, addr := range []string{product, ops} {
+			if _, err := net.DialTimeout("tcp", addr, time.Second); err == nil {
+				t.Errorf("%s still accepts after stop returned", addr)
+			}
+		}
+		for _, r := range rec.Records() {
+			if r.Level >= slog.LevelWarn {
+				t.Errorf("a clean stop logged %v %q", r.Level, r.Message)
+			}
+		}
+	})
+
+	t.Run("stop is bounded while a request is in flight, and healthz answers 503 through the drain", func(t *testing.T) {
+		rec := capture.Default(t)
+		restore := stopWait
+		stopWait = 200 * time.Millisecond
+		t.Cleanup(func() { stopWait = restore })
+
+		entered, release := make(chan struct{}), make(chan struct{})
+		t.Cleanup(func() { close(release) })
+		feed := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			close(entered)
+			<-release
+		})
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		marks := healthmark.New()
+		ownHealth(ctx, marks)
+		marks.Ready()
+		ls, product, ops := listen(t, &server.Config{Torznab: feed, Deps: server.Deps{Health: marks.Checks()}})
+		stop := startListener(ctx, ls, nil)
+		resp := waitServing(t, "http://"+ops+"/healthz")
+		_ = resp.Body.Close()
+		go func() {
+			if resp, err := http.Get("http://" + product + "/nyaa/api?t=caps"); err == nil {
+				_ = resp.Body.Close()
+			}
+		}()
+		<-entered
+
+		start := time.Now()
+		cancel()
+		took := make(chan time.Duration, 1)
+		go func() {
+			stop()
+			took <- time.Since(start)
+		}()
+		code, body := pollDraining(t, "http://"+ops+"/healthz")
+		if code != http.StatusServiceUnavailable || !strings.Contains(body, "starting or stopping") {
+			t.Errorf("ops /healthz during the drain = %d %s, want 503 naming starting or stopping", code, body)
+		}
+		if d := <-took; d < stopWait || d > 5*time.Second {
+			t.Errorf("stop took %v, want stopWait %v and not much more", d, stopWait)
+		}
+		// The held request keeps the product port draining past stop's
+		// return, so the ops listener, which stops last, still answers.
+		resp, err := probeClient.Get("http://" + ops + "/healthz")
+		if err != nil {
+			t.Fatalf("ops /healthz while the product port still drains: %v", err)
+		}
+		late, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if err != nil || resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(late), "starting or stopping") {
+			t.Errorf("ops /healthz while the product port still drains = %d %s (%v), want 503 naming starting or stopping", resp.StatusCode, late, err)
+		}
+		if n := rec.CountLevel(slog.LevelWarn, "the listener did not drain within the shutdown budget"); n != 1 {
+			t.Errorf("drain WARN lines = %d, want 1: %v", n, rec.Messages())
+		}
+	})
+}
+
+// TestLogListenerStop classifies the listener's Run errors: the end of a
+// shutdown is a WARN, a failure while the daemon runs an ERROR. Serial:
+// capture swaps slog.Default.
+func TestLogListenerStop(t *testing.T) {
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	for name, tc := range map[string]struct {
+		ctx       context.Context
+		err       error
+		wantMsg   string
+		wantLevel slog.Level
+	}{
+		"the shutdown grace expired": {
+			ctx: cancelled, err: fmt.Errorf("server: %w", context.DeadlineExceeded),
+			wantMsg: "listener shutdown budget expired; in-flight requests aborted", wantLevel: slog.LevelWarn,
+		},
+		"the shutdown ended it": {
+			ctx: cancelled, err: fmt.Errorf("server: %w", context.Canceled),
+			wantMsg: "listener stopped during shutdown", wantLevel: slog.LevelWarn,
+		},
+		"a fault while running": {
+			ctx: t.Context(), err: errors.New("server: accept: too many open files"),
+			wantMsg: "listener stopped", wantLevel: slog.LevelError,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := capture.Default(t)
+			logListenerStop(tc.ctx, tc.err)
+			got := rec.Records()
+			if len(got) != 1 || got[0].Message != tc.wantMsg || got[0].Level != tc.wantLevel {
+				t.Errorf("records = %v, want one %v %q", rec.Messages(), tc.wantLevel, tc.wantMsg)
+			}
+		})
+	}
+}
+
+// TestReadListenEnv reads the listeners' three variables: the ops address
+// and the host entries pass through to the server, which parses and filters
+// them itself, and each trusted proxy entry that is not one address, a range
+// included, is dropped with one ERROR naming the variable and its position,
+// never its text, since a credential miswired into the variable would reach
+// the log. Serial: capture and Setenv.
+func TestReadListenEnv(t *testing.T) {
+	rec := capture.Default(t)
+	t.Setenv(server.OpsListenVar, "127.0.0.1:9200")
+	t.Setenv(wire.AllowedHostsVar, "nas.lan, ab.example.com")
+	t.Setenv(string(envTrustedProxies), "172.18.0.0/16, caddy, 10.0.0.5")
+	got := readListenEnv()
+	if got.ops != "127.0.0.1:9200" {
+		t.Errorf("ops = %q, want OPS_LISTEN_ADDR's value 127.0.0.1:9200", got.ops)
+	}
+	if want := []string{"nas.lan", "ab.example.com"}; !slices.Equal(got.hosts, want) {
+		t.Errorf("hosts = %q, want %q", got.hosts, want)
+	}
+	want := []netip.Prefix{netip.MustParsePrefix("10.0.0.5/32")}
+	if !slices.Equal(got.proxies, want) {
+		t.Errorf("proxies = %v, want %v", got.proxies, want)
+	}
+	if n := rec.CountLevel(slog.LevelError, proxyRefusedLine); n != 2 {
+		t.Fatalf("ERROR lines = %d, want 2: %v", n, rec.Messages())
+	}
+	if got := rec.AttrValuesExact(proxyRefusedLine, "position"); !slices.Equal(got, []string{"1", "2"}) {
+		t.Errorf("positions = %q, want 1, the range, and 2, the name", got)
+	}
+	if _, ok := rec.AttrValue(proxyRefusedLine, "entry"); ok {
+		t.Error("the ERROR line carries the entry's text, want its position only")
+	}
+	if v, _ := rec.AttrValue(proxyRefusedLine, "variable"); v != string(envTrustedProxies) {
+		t.Errorf("variable = %q, want %s", v, envTrustedProxies)
+	}
+}
+
+// TestPublicURLAdmittedByTheHostCheck saves a public URL: its host answers
+// on the UI tree from the next request, and again after a restart, which
+// reads it from the store.
+func TestPublicURLAdmittedByTheHostCheck(t *testing.T) {
+	up := newUpstreamFakes(t)
+	p := newPassHarness(t, up, harnessOptions{})
+	get := func(t *testing.T) int {
+		t.Helper()
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodGet, "/api/v1/openapi.json", nil)
+		r.Host = "seadex.example.com"
+		p.c.server.Handler().ServeHTTP(w, r)
+		return w.Code
+	}
+	if code := get(t); code != http.StatusForbidden {
+		t.Fatalf("before the save: %d, want 403", code)
+	}
+	p.saveSettings(t, &settings.Security{PublicURL: "https://seadex.example.com"})
+	if code := get(t); code != http.StatusOK {
+		t.Errorf("after the save: %d, want 200", code)
+	}
+	p.reopen(t, harnessOptions{noSeed: true})
+	if code := get(t); code != http.StatusOK {
+		t.Errorf("after a restart: %d, want 200", code)
+	}
+}

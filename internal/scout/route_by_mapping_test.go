@@ -3,18 +3,13 @@ package scout
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"log/slog"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"slices"
 	"testing"
 	"time"
 
-	"github.com/cplieger/animap/mapread"
 	"github.com/cplieger/seadex-scout/internal/anilist"
 	"github.com/cplieger/seadex-scout/internal/audit"
 	"github.com/cplieger/seadex-scout/internal/compare"
@@ -34,26 +29,8 @@ func liveFragmentIndex(t *testing.T) *mapping.Index {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const tag = "v2026.10.21"
-	sum := sha256.Sum256(body)
-	prefix := "/" + mapping.DefaultRepo + "/releases/"
-	var ts *httptest.Server
-	ts = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case prefix + "latest":
-			w.Header().Set("Location", ts.URL+prefix+"tag/"+tag)
-			w.WriteHeader(http.StatusFound)
-		case prefix + "download/" + tag + "/animap.json.sha256":
-			_, _ = w.Write([]byte(hex.EncodeToString(sum[:]) + "  animap.json\n"))
-		case prefix + "download/" + tag + "/animap.json":
-			_, _ = w.Write(body)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(ts.Close)
-	src := mapread.Source{Repo: mapping.DefaultRepo, Base: ts.URL}
-	_, idx, err := mapping.NewLoader(ts.Client(), src, mapping.WithLogger(slog.New(slog.DiscardHandler))).Load(t.Context(), nil)
+	client, src := animapRelease(t, 0, body)
+	_, idx, err := mapping.NewLoader(client, src, mapping.WithLogger(slog.New(slog.DiscardHandler))).Load(t.Context(), nil, nil)
 	if err != nil {
 		t.Fatalf("load the live fragment: %v", err)
 	}
@@ -65,10 +42,10 @@ func liveFragmentIndex(t *testing.T) *mapping.Index {
 func TestLiveFragmentProjectsTheLiveRecords(t *testing.T) {
 	idx := liveFragmentIndex(t)
 	for _, tc := range []struct {
+		kind           mapping.SeasonKind
 		specials       []int
 		episodes       []int
 		tmdb           []int
-		kind           mapping.SeasonKind
 		al             int
 		tvdb           int
 		season         int
@@ -197,19 +174,21 @@ func runSurfaces(t *testing.T, idx *mapping.Index, alID int, lib []libItem, memo
 		}
 		out.matches = append(out.matches, v)
 	}
-	for _, f := range compare.New(compare.Config{Logger: slog.New(slog.DiscardHandler)}).Compare(res.Matches) {
+	for _, f := range compare.Findings(compare.New(compare.Config{Logger: slog.New(slog.DiscardHandler)}).Compare(res.Matches)) {
 		out.findings = append(out.findings, f.Arr+" "+string(f.Status))
 	}
-	report := audit.New(audit.Config{ExcludeSpecials: excludeSpecials}).Audit(res.Matches, snap, idx, nil)
-	for i := range report.Rows {
-		r := &report.Rows[i]
-		if r.Verdict == audit.VerdictNotOnSeaDex {
-			out.notOnSeaDex = append(out.notOnSeaDex, r.Arr+" "+r.Title)
+	for _, v := range audit.New(audit.Config{ExcludeSpecials: excludeSpecials}).Verdicts(res.Matches, snap, idx) {
+		if v.Verdict == audit.VerdictNotOnSeaDex {
+			out.notOnSeaDex = append(out.notOnSeaDex, v.Item.Arr+" "+v.Item.Title)
 			continue
 		}
-		out.rows = append(out.rows, rowView{arr: r.Arr, verdict: string(r.Verdict), scope: r.Scope.String(), season: r.Season, episodes: r.Episodes, special: r.Special})
+		var episodes []int
+		for _, p := range v.Pairs {
+			episodes = append(episodes, p.Episode)
+		}
+		out.rows = append(out.rows, rowView{arr: v.Match.Arr, verdict: string(v.Verdict), scope: v.Scope.String(), season: v.Season, episodes: episodes, special: v.Match.Special()})
 	}
-	info := entryInfo(idx, snap, map[int]bool{}, memo)(alID)
+	info := entryInfo(idx, snap, memo)(alID)
 	out.feed = feedView{
 		title: info.Title, seriesTitle: info.SeriesTitle, twinEpisodes: info.TwinEpisodes, twinEntry: info.TwinEntryEpisodes, twinSeason: info.TwinSeason,
 		year: info.Year, season: info.Season, seasonKnown: info.SeasonKnown, tvdb: info.TvdbID, seasons: len(info.Seasons), kind: info.Kind,
@@ -574,8 +553,8 @@ func TestRoutingByMapping(t *testing.T) {
 	idx := liveFragmentIndex(t)
 	for _, tc := range routeCases() {
 		for _, specials := range []struct {
-			want    surfaces
 			name    string
+			want    surfaces
 			exclude bool
 		}{{name: "specials on", want: tc.on}, {name: "specials off", want: tc.off, exclude: true}} {
 			t.Run(tc.name+", "+specials.name, func(t *testing.T) {

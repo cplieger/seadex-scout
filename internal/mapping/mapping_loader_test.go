@@ -5,8 +5,6 @@ import (
 	"errors"
 	"maps"
 	"net/http"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -50,8 +48,8 @@ func TestLoader_refreshCache_reusesFreshCache(t *testing.T) {
 }
 
 // TestLoader_refreshCache_downloadsANewTag pins the refresh: it asks which
-// release is the latest, then reads that tag's sidecar and body, both pinned
-// to the tag, and persists the tag beside the records.
+// release is the latest, then reads that tag's release record, sidecar and
+// body, all pinned to the tag, and persists the tag beside the records.
 func TestLoader_refreshCache_downloadsANewTag(t *testing.T) {
 	rel := newRelease(t, testTag, entriesBody(t, entry{AniList: 42, Type: "tv", TVDB: 100, Lands: targets(at(1, 1))}))
 	next, err := rel.loader(WithRefresh(time.Hour)).refreshCache(t.Context(), staleCache("v2026.10.16"))
@@ -61,10 +59,10 @@ func TestLoader_refreshCache_downloadsANewTag(t *testing.T) {
 	if len(next.Records) != 1 || next.Records[0].AniListID != 42 || next.Records[0].SeasonTvdb != 1 {
 		t.Errorf("refresh records = %+v, want one record id 42 on season 1", next.Records)
 	}
-	if next.Tag != testTag || next.RefusedTag != "" || next.RejectedRefreshes != 0 {
-		t.Errorf("refresh tag %q, refused %q, streak %d, want %q, none, 0", next.Tag, next.RefusedTag, next.RejectedRefreshes, testTag)
+	if next.Tag != testTag || next.RefusedTag != "" {
+		t.Errorf("refresh tag %q, refused %q, want %q, none", next.Tag, next.RefusedTag, testTag)
 	}
-	want := []string{"/" + DefaultRepo + "/releases/latest", assetPath(testTag, ".sha256"), assetPath(testTag, "")}
+	want := []string{"/" + DefaultRepo + "/releases/latest", recordPath(testTag), assetPath(testTag, ".sha256"), assetPath(testTag, "")}
 	if got := rel.paths(); !slices.Equal(got, want) {
 		t.Errorf("requests = %v, want %v", got, want)
 	}
@@ -151,7 +149,7 @@ func TestLoader_Load_factsTravelWithTheirRecords(t *testing.T) {
 				prev.FetchedAt = time.Now()
 			}
 			prev.Mappings, prev.AniListMappings = maps.Clone(prevMappings), maps.Clone(prevAniList)
-			next, _, _ := rel.loader(WithRefresh(tc.refresh)).Load(t.Context(), prev)
+			next, _, _ := rel.loader(WithRefresh(tc.refresh)).Load(t.Context(), prev, nil)
 			if !maps.EqualFunc(next.Mappings, tc.want, sameMapping) {
 				t.Errorf("Load().Mappings = %+v, want %+v", next.Mappings, tc.want)
 			}
@@ -164,12 +162,12 @@ func TestLoader_Load_factsTravelWithTheirRecords(t *testing.T) {
 
 // TestLoader_refreshCache_unchangedTagSkipsTheDownload pins the tag
 // comparison: a usable cache of the latest tag is kept with a bumped
-// timestamp, ends any rejection streak and clears a remembered refusal,
+// timestamp and clears a remembered refusal,
 // after one bodiless request.
 func TestLoader_refreshCache_unchangedTagSkipsTheDownload(t *testing.T) {
 	rel := newRelease(t, testTag, entriesBody(t, seriesEntries(1)...))
 	prev := staleCache(testTag)
-	prev.RejectedRefreshes, prev.RefusedTag = 3, "v2026.10.01"
+	prev.RefusedTag, prev.RefusedReason = "v2026.10.01", "refresh checksum mismatch"
 	next, err := rel.loader(WithRefresh(time.Hour)).refreshCache(t.Context(), prev)
 	if err != nil {
 		t.Fatalf("refreshCache error: %v", err)
@@ -180,8 +178,8 @@ func TestLoader_refreshCache_unchangedTagSkipsTheDownload(t *testing.T) {
 	if len(next.Records) != 1 || !next.FetchedAt.After(prev.FetchedAt) {
 		t.Errorf("kept cache = %+v, want the cached record with a bumped FetchedAt", next)
 	}
-	if next.RejectedRefreshes != 0 || next.RefusedTag != "" || next.Tag != testTag {
-		t.Errorf("streak %d, refused %q, tag %q, want 0, none, %q", next.RejectedRefreshes, next.RefusedTag, next.Tag, testTag)
+	if next.RefusedTag != "" || next.RefusedReason != "" || next.Tag != testTag {
+		t.Errorf("refused %q (%q), tag %q, want none, %q", next.RefusedTag, next.RefusedReason, next.Tag, testTag)
 	}
 }
 
@@ -192,14 +190,12 @@ func TestLoader_refreshCache_unchangedTagOnAnUnusableCacheDownloads(t *testing.T
 	for name, records := range map[string][]Record{
 		"no records":            nil,
 		"a zero AniList id":     {{}},
-		"no arr identifier":     {{AniListID: 1}},
-		"non-canonical ids":     {{AniListID: 7, TmdbMovies: []int{0}}},
 		"negative AniList keys": {{AniListID: -1, TvdbID: 100}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			rel := newRelease(t, testTag, entriesBody(t, entry{AniList: 42, Type: "tv", TVDB: 100, Lands: targets(at(1, 1))}))
 			prev := &Cache{FetchedAt: time.Now(), Tag: testTag, RefusedTag: testTag, Records: records}
-			next, idx, err := rel.loader(WithRefresh(time.Hour)).Load(t.Context(), prev)
+			next, idx, err := rel.loader(WithRefresh(time.Hour)).Load(t.Context(), prev, nil)
 			if err != nil {
 				t.Fatalf("Load error: %v", err)
 			}
@@ -208,9 +204,6 @@ func TestLoader_refreshCache_unchangedTagOnAnUnusableCacheDownloads(t *testing.T
 			}
 			if rec, ok := idx.Lookup(42); !ok || len(next.Records) != 1 || rec.TvdbID != 100 {
 				t.Errorf("Load records = %+v, Lookup(42) = %+v %v, want the downloaded record", next.Records, rec, ok)
-			}
-			if len(records) > 0 && records[0].AniListID == 7 && records[0].TmdbMovies[0] != 0 {
-				t.Errorf("Load mutated the caller's cache: %+v", records[0])
 			}
 		})
 	}
@@ -221,7 +214,7 @@ func TestLoader_refreshCache_unchangedTagOnAnUnusableCacheDownloads(t *testing.T
 // returns the fetched records in both the persisted Cache and the Index.
 func TestLoader_Load_nilCacheFetches(t *testing.T) {
 	rel := newRelease(t, testTag, entriesBody(t, entry{AniList: 42, Type: "tv", TVDB: 100}))
-	next, idx, err := rel.loader(WithRefresh(time.Hour)).Load(t.Context(), nil)
+	next, idx, err := rel.loader(WithRefresh(time.Hour)).Load(t.Context(), nil, nil)
 	if err != nil {
 		t.Fatalf("Load(nil) error: %v", err)
 	}
@@ -234,11 +227,7 @@ func TestLoader_Load_nilCacheFetches(t *testing.T) {
 }
 
 func TestLoader_Load_overrideWinsOverUpstream(t *testing.T) {
-	overrides := filepath.Join(t.TempDir(), "overrides.json")
-	if err := os.WriteFile(overrides, []byte(`[{"anilist_id":1,"tmdb_movies":[42]}]`), 0o644); err != nil {
-		t.Fatalf("write overrides: %v", err)
-	}
-	_, idx, err := unused(WithOverridesPath(overrides), WithRefresh(time.Hour)).Load(t.Context(), freshCache())
+	_, idx, err := unused(WithRefresh(time.Hour)).Load(t.Context(), freshCache(), []Record{{AniListID: 1, TmdbMovies: []int{42}}})
 	if err != nil {
 		t.Fatalf("Load error: %v", err)
 	}
@@ -248,31 +237,12 @@ func TestLoader_Load_overrideWinsOverUpstream(t *testing.T) {
 	}
 }
 
-func TestLoader_Load_missingAndMalformedOverridesIgnored(t *testing.T) {
-	dir := t.TempDir()
-	_, idx, err := unused(WithOverridesPath(filepath.Join(dir, "nope.json")), WithRefresh(time.Hour)).Load(t.Context(), freshCache())
-	if err != nil {
-		t.Fatalf("Load with missing overrides error: %v", err)
-	}
-	if rec, ok := idx.Lookup(1); !ok || rec.TvdbID != 100 {
-		t.Errorf("missing overrides changed the mapping record: %+v ok=%v", rec, ok)
-	}
-	bad := filepath.Join(dir, "bad.json")
-	if err := os.WriteFile(bad, []byte(`{ not valid`), 0o644); err != nil {
-		t.Fatalf("write bad overrides: %v", err)
-	}
-	if _, _, err := unused(WithOverridesPath(bad), WithRefresh(time.Hour)).Load(t.Context(), freshCache()); err != nil {
-		t.Fatalf("Load with malformed overrides returned error, want ignored: %v", err)
-	}
-}
-
 // TestLoader_refreshCache_noCacheAvailableErrors covers the first-boot
-// degradation branches: a refused document, one with no entries and a
-// missing release each return a no-cache error rather than a success.
+// degradation branches: a refused document and a missing release each
+// return a no-cache error rather than a success.
 func TestLoader_refreshCache_noCacheAvailableErrors(t *testing.T) {
 	for name, serve := range map[string]func(*release){
 		"invalid document": func(r *release) { r.publish(testTag, []byte(`{"version":2}`)) },
-		"no entries":       func(r *release) { r.publish(testTag, encode(t, document(nil, nil))) },
 		"no release": func(r *release) {
 			r.latest = func(w http.ResponseWriter, req *http.Request) { http.NotFound(w, req) }
 		},
@@ -293,11 +263,7 @@ func TestLoader_refreshCache_noCacheAvailableErrors(t *testing.T) {
 
 func TestLoader_Load_degradedRefreshStillAppliesOverrides(t *testing.T) {
 	rel := newRelease(t, testTag, []byte(`{}`))
-	overrides := filepath.Join(t.TempDir(), "overrides.json")
-	if err := os.WriteFile(overrides, []byte(`[{"anilist_id":1,"tmdb_movies":[42]}]`), 0o644); err != nil {
-		t.Fatalf("write overrides: %v", err)
-	}
-	_, idx, err := rel.loader(WithOverridesPath(overrides), WithRefresh(time.Hour)).Load(t.Context(), staleCache(""))
+	_, idx, err := rel.loader(WithRefresh(time.Hour)).Load(t.Context(), staleCache(""), []Record{{AniListID: 1, TmdbMovies: []int{42}}})
 	if err == nil {
 		t.Fatal("Load with a refused refresh returned nil error, want a degraded error")
 	}
@@ -307,15 +273,15 @@ func TestLoader_Load_degradedRefreshStillAppliesOverrides(t *testing.T) {
 	}
 }
 
-// TestLoader_Load_noOverridesPathServesUpstreamUnmodified pins
-// effectiveOverrides' empty-path early return.
-func TestLoader_Load_noOverridesPathServesUpstreamUnmodified(t *testing.T) {
-	_, idx, err := unused(WithRefresh(time.Hour)).Load(t.Context(), freshCache())
+// TestLoader_Load_noOverridesServesUpstreamUnmodified pins a load given no
+// override records.
+func TestLoader_Load_noOverridesServesUpstreamUnmodified(t *testing.T) {
+	_, idx, err := unused(WithRefresh(time.Hour)).Load(t.Context(), freshCache(), nil)
 	if err != nil {
-		t.Fatalf("Load with no overrides path error: %v", err)
+		t.Fatalf("Load with no overrides error: %v", err)
 	}
 	if rec, ok := idx.Lookup(1); idx.Len() != 1 || !ok || rec.TvdbID != 100 {
-		t.Errorf("Load with no overrides path record = %+v ok=%v of %d, want unmodified TVDB 100", rec, ok, idx.Len())
+		t.Errorf("Load with no overrides record = %+v ok=%v of %d, want unmodified TVDB 100", rec, ok, idx.Len())
 	}
 }
 
@@ -409,14 +375,9 @@ func TestLoader_refreshCache_unusableCacheFetchFailureErrors(t *testing.T) {
 func TestLoader_refreshCache_freshUnusableCacheStillFetches(t *testing.T) {
 	for name, records := range map[string][]Record{
 		"a zero AniList id":                   {{}},
-		"a zero-id record carrying the TVDB":  {{AniListID: 1}, {AniListID: 0, TvdbID: 100}},
-		"keyed but with no arr identifier":    {{AniListID: 1}},
 		"only negative AniList ids, mappable": {{AniListID: -1, TvdbID: 100}, {AniListID: -2, TvdbID: 200}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if cacheUsable(records) {
-				t.Fatalf("cacheUsable(%+v) = true, want false", records)
-			}
 			rel := newRelease(t, testTag, entriesBody(t, entry{AniList: 42, Type: "tv", TVDB: 100}))
 			next, err := rel.loader(WithRefresh(time.Hour)).refreshCache(t.Context(), &Cache{FetchedAt: time.Now(), Records: records})
 			if err != nil {
@@ -427,4 +388,70 @@ func TestLoader_refreshCache_freshUnusableCacheStillFetches(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestLoader_refreshCache_refusalReader pins the refusal's reader: a tag
+// refused under the current reader and limits is not downloaded again, and
+// one refused under another version, other limits or no recorded reader is
+// downloaded once more, then recorded under the current reader and skipped.
+func TestLoader_refreshCache_refusalReader(t *testing.T) {
+	current := NewLoader(nil, mapread.Source{}).reader()
+	if current.Version != mapread.Version || current.Limits.MaxDocumentBytes != maxMapBytes || current.Limits.MaxRows != mapread.DefaultLimits().MaxRows {
+		t.Fatalf("reader() = %+v, want version %d, the download cap and mapread's other defaults", current, mapread.Version)
+	}
+	older, otherLimits := current, current
+	older.Version--
+	otherLimits.Limits.MaxRows--
+	refusedBy := func(by Reader) *Cache {
+		prev := staleCache("v2026.10.16")
+		prev.RefusedTag, prev.RefusedReason, prev.RefusedBy = testTag, "refresh unsupported schema version", by
+		return prev
+	}
+	body := func(t *testing.T) []byte {
+		return entriesBody(t, entry{AniList: 42, Type: "tv", TVDB: 100, Lands: targets(at(1, 1))})
+	}
+	for name, by := range map[string]Reader{"an older version": older, "other limits": otherLimits, "no recorded reader": {}} {
+		t.Run(name+" is retried and loads", func(t *testing.T) {
+			rel := newRelease(t, testTag, body(t))
+			next, err := rel.loader().refreshCache(t.Context(), refusedBy(by))
+			if err != nil {
+				t.Fatalf("refreshCache error: %v", err)
+			}
+			if rel.downloads() != 1 || next.Tag != testTag || len(next.Records) != 1 {
+				t.Errorf("downloads %d, tag %q, %d records, want the refused tag loaded", rel.downloads(), next.Tag, len(next.Records))
+			}
+			if next.RefusedTag != "" || next.RefusedReason != "" || next.RefusedBy != (Reader{}) {
+				t.Errorf("refusal %q (%q) by %+v, want it cleared", next.RefusedTag, next.RefusedReason, next.RefusedBy)
+			}
+		})
+		t.Run(name+" refused again is recorded under the current reader, then skipped", func(t *testing.T) {
+			rel := newRelease(t, testTag, body(t))
+			rel.edit(func(r *release) { r.sidecar = []byte(strings.Repeat("0", 64) + "  animap.json\n") })
+			l := rel.loader()
+			next, err := l.refreshCache(t.Context(), refusedBy(by))
+			if _, ok := errors.AsType[*StaleMapError](err); !ok {
+				t.Fatalf("refreshCache error = %v, want a *StaleMapError", err)
+			}
+			if rel.downloads() != 1 || next.RefusedTag != testTag || next.RefusedReason != "refresh checksum mismatch" || next.RefusedBy != current {
+				t.Errorf("downloads %d, refusal %q (%q) by %+v, want one download and the refusal by %+v", rel.downloads(), next.RefusedTag, next.RefusedReason, next.RefusedBy, current)
+			}
+			again, err := l.refreshCache(t.Context(), &next)
+			if _, ok := errors.AsType[*StaleMapError](err); !ok {
+				t.Fatalf("second refreshCache error = %v, want a *StaleMapError", err)
+			}
+			if rel.downloads() != 1 || again.RefusedBy != current {
+				t.Errorf("downloads %d, refused by %+v, want the tag skipped under %+v", rel.downloads(), again.RefusedBy, current)
+			}
+		})
+	}
+	t.Run("the current reader is not downloaded again", func(t *testing.T) {
+		rel := newRelease(t, testTag, body(t))
+		next, err := rel.loader().refreshCache(t.Context(), refusedBy(current))
+		if _, ok := errors.AsType[*StaleMapError](err); !ok {
+			t.Fatalf("refreshCache error = %v, want a *StaleMapError", err)
+		}
+		if rel.downloads() != 0 || next.RefusedTag != testTag || next.RefusedBy != current {
+			t.Errorf("downloads %d, refusal %q by %+v, want none and the refusal kept", rel.downloads(), next.RefusedTag, next.RefusedBy)
+		}
+	})
 }

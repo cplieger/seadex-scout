@@ -11,11 +11,7 @@ import (
 
 // TestStaleMapError_ErrorMessage pins the documented message-text contract of
 // Error()'s WRAPPED-CAUSE branch: the message carries the cause text after the
-// stale-map parenthetical. The message shape is a pinned log contract (see the
-// Error doc comment), so log content depends on this exact shape. The
-// cause-less shrunk-guard branch is pinned by
-// TestStaleMapError_shrunkFormMessageAndLogAttrs, whose exact-string assertion
-// already rejects a leaked ": <nil>".
+// stale-map parenthetical, and the cause-less form leaks no ": <nil>".
 func TestStaleMapError_ErrorMessage(t *testing.T) {
 	withCause := &StaleMapError{
 		cause:   errors.New("boom"),
@@ -27,31 +23,31 @@ func TestStaleMapError_ErrorMessage(t *testing.T) {
 	if got := withCause.Error(); got != want {
 		t.Errorf("Error() with cause = %q, want %q", got, want)
 	}
+	noCause := &StaleMapError{msg: "refresh checksum mismatch", age: 90 * time.Second, records: 3}
+	want = "mapping: refresh checksum mismatch, using stale map (3 records, fetched 1m30s ago)"
+	if got := noCause.Error(); got != want {
+		t.Errorf("Error() without cause = %q, want %q", got, want)
+	}
 }
 
 // TestStaleMapError_UnwrapExposesCause pins the errors.Is/As chain through the
 // wrapped refresh failure: a caller can classify the underlying cause (e.g.
 // context.DeadlineExceeded during shutdown) through the StaleMapError wrapper,
-// and a cause-less shrink-guard error unwraps to nil.
+// and a cause-less one unwraps to nil.
 func TestStaleMapError_UnwrapExposesCause(t *testing.T) {
 	cause := context.DeadlineExceeded
 	err := fmt.Errorf("load: %w", &StaleMapError{cause: cause, msg: "refresh failed"})
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Error("errors.Is through StaleMapError = false, want true (Unwrap must expose the cause)")
 	}
-	if got := (&StaleMapError{msg: "shrunk"}).Unwrap(); got != nil {
+	if got := (&StaleMapError{msg: "refresh checksum mismatch"}).Unwrap(); got != nil {
 		t.Errorf("Unwrap() with no cause = %v, want nil", got)
 	}
 }
 
 // TestStaleMapError_LogAttrs pins the structured degradation pairs the scout cycle
 // appends to its degraded-cycle log line (scout.go consumes LogAttrs via
-// errors.AsType): key order and value types must stay queryable in Loki.
-//
-// stale_consecutive_rejections is deliberately NOT here. The streak has one
-// carrier, mapping.Cache.RejectedRefreshes, which is what the scout escalates on
-// and appends itself; a second copy here would read 0 for a transient fetch or
-// parse failure and log a zero streak in a line an escalation fired on.
+// errors.AsType): key order and value types are pinned.
 func TestStaleMapError_LogAttrs(t *testing.T) {
 	e := &StaleMapError{msg: "refresh failed", age: 90 * time.Second, records: 7}
 	got := e.LogAttrs()
@@ -66,46 +62,11 @@ func TestStaleMapError_LogAttrs(t *testing.T) {
 	}
 }
 
-// TestStaleMapError_shrunkFormMessageAndLogAttrs pins the shrunk-refresh form
-// of the pinned log contract: with shrunkPrevious set, Error() renders the
-// counts as a parenthetical on the fixed reason (keeping stale_reason a
-// fixed-cardinality Loki class), and LogAttrs appends the
-// stale_returned/stale_previous structured pairs after the four base attrs.
-func TestStaleMapError_shrunkFormMessageAndLogAttrs(t *testing.T) {
-	e := &StaleMapError{
-		msg:            "refresh shrank below half of previous",
-		age:            90 * time.Second,
-		records:        4,
-		shrunkReturned: 1,
-		shrunkPrevious: 4,
-	}
-	want := "mapping: refresh shrank below half of previous (returned 1, previous 4), using stale map (4 records, fetched 1m30s ago)"
-	if got := e.Error(); got != want {
-		t.Errorf("Error() shrunk form = %q, want %q", got, want)
-	}
-	got := e.LogAttrs()
-	wantAttrs := []any{
-		"stale_reason", "refresh shrank below half of previous",
-		"stale_age_seconds", 90.0,
-		"stale_records", 4,
-		"stale_returned", 1,
-		"stale_previous", 4,
-	}
-	if len(got) != len(wantAttrs) {
-		t.Fatalf("LogAttrs() len = %d, want %d", len(got), len(wantAttrs))
-	}
-	for i := range wantAttrs {
-		if got[i] != wantAttrs[i] {
-			t.Errorf("LogAttrs()[%d] = %v (%T), want %v (%T)", i, got[i], got[i], wantAttrs[i], wantAttrs[i])
-		}
-	}
-}
-
 // TestStaleOrFail_recordsReportIndexedCount pins that stale_records is the size
 // of the map consumers actually receive (NewIndex's deduplicated, positive-ID
 // view), not the raw persisted row count. A cache written by a pre-deduplication
-// version can be cacheUsable yet carry duplicate and non-positive rows, so the
-// raw length would over-report against Index.Len() and scout's usable_records on
+// version can carry duplicate and non-positive rows, so the raw length would
+// over-report against Index.Len() and scout's usable_records on
 // the same degraded-cycle log line.
 func TestStaleOrFail_recordsReportIndexedCount(t *testing.T) {
 	prev := &Cache{
@@ -116,7 +77,7 @@ func TestStaleOrFail_recordsReportIndexedCount(t *testing.T) {
 			{AniListID: 0, TvdbID: 102},
 		},
 	}
-	next, err := staleOrFail(prev, "refresh failed", errors.New("boom"), errors.New("mapping: no cache"))
+	next, err := unused().staleOrFail(prev, "refresh failed", errors.New("boom"), errors.New("mapping: no cache"))
 	stale, ok := errors.AsType[*StaleMapError](err)
 	if !ok {
 		t.Fatalf("staleOrFail error = %v, want a *StaleMapError over a usable cache", err)

@@ -1,0 +1,45 @@
+{
+  "facets": {
+    "need": {
+      "manual": 3,
+      "maybe": 2,
+      "upgrade": 41,
+      "withheld": 1
+    },
+    "verdict": {
+      "have_alt": 41,
+      "have_best": 600
+    },
+    "action": {
+      "better_release": 41
+    },
+    "arr": {
+      "radarr": 11,
+      "sonarr": 30
+    },
+    "seen": {
+      "changed": 6,
+      "new": 4
+    },
+    "special": {
+      "0": 39,
+      "1": 2
+    },
+    "ignored": {
+      "1": 0
+    },
+    "dismissed": {
+      "1": 1
+    },
+    "hidden": {
+      "1": 14
+    }
+  },
+  "store_epoch": "0123456789abcdeffedcba9876543210",
+  "build": "v3.0.0-dev.3",
+  "rev": 4812,
+  "seq": 90311,
+  "wire": 1,
+  "total": 659,
+  "matched": 41
+}

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/cplieger/seadex-scout/internal/align"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
@@ -48,7 +47,7 @@ func TestTwinTitle(t *testing.T) {
 		want      string
 		dualAudio bool
 	}{
-		{name: "a film with BD extras", files: film, info: geass, dualAudio: true, want: "Code Geass S00E04 1080p Dual Audio [G]"},
+		{name: "a film with BD extras", files: film, info: geass, dualAudio: true, want: "Code Geass S00E04 1080p BluRay Dual Audio [G]"},
 		{
 			name: "a whole-season pack holding the OVA", files: twinFiles(hyoukaPack),
 			info: EntryInfo{TwinEpisodes: []int{1}, TwinEntryEpisodes: 1, SeriesTitle: "Hyouka"},
@@ -79,12 +78,12 @@ func TestTwinTitle(t *testing.T) {
 		{
 			name: "a two-part special in two files", files: twinFiles(numberedFiles("[sam] Kuroshitsuji - Book of Murder - %02d [BD 1080p FLAC].mkv", 1, 2, 3<<30)),
 			info: EntryInfo{TwinEpisodes: []int{9, 10}, TwinEntryEpisodes: 2, SeriesTitle: "Black Butler"},
-			want: "Black Butler S00E09-E10 1080p [G]",
+			want: "Black Butler S00E09-E10 1080p BluRay [G]",
 		},
 		{
 			name: "one file answering one AniDB episode over three TVDB specials", files: twinFiles(map[string]int64{"[G] Film (BD 1080p).mkv": 6 << 30}),
 			info: EntryInfo{Kind: KindMovie, TwinEpisodes: []int{4, 5, 6}, TwinEntryEpisodes: 1, SeriesTitle: "Series"},
-			want: "Series S00E04-E06 1080p [G]",
+			want: "Series S00E04-E06 1080p BluRay [G]",
 		},
 		{
 			name: "one film of a three-film entry", files: twinFiles(map[string]int64{"Mononoke The Movie The Phantom in the Rain (2024) (1080p).mkv": 6 << 30}),
@@ -104,15 +103,15 @@ func TestTwinTitle(t *testing.T) {
 		{
 			name: "two files of a special answering three AniDB episodes", files: twinFiles(numberedFiles("[G] Saiki Kusuo no Psi Nan - Kanketsu-hen - %02d (WEB 1080p).mkv", 1, 2, 1<<30)),
 			info: EntryInfo{TwinEpisodes: []int{2}, TwinEntryEpisodes: 3, SeriesTitle: "The Disastrous Life of Saiki K."},
-			want: "The Disastrous Life of Saiki K. S00E02 1080p [G]",
+			want: "The Disastrous Life of Saiki K. S00E02 1080p WEB-DL [G]",
 		},
 		{
 			name: "a gapped placement", files: twinFiles(numberedFiles("[G] Overlord Movie - %02d (BD 1080p).mkv", 1, 3, 4<<30)),
 			info: EntryInfo{Kind: KindMovie, TwinEpisodes: []int{9, 12, 13}, TwinEntryEpisodes: 3, SeriesTitle: "Overlord"},
 		},
-		{name: "episode 999", files: film, info: EntryInfo{Kind: KindMovie, TwinEpisodes: []int{999}, TwinEntryEpisodes: 1, SeriesTitle: "S"}, dualAudio: true, want: "S S00E999 1080p Dual Audio [G]"},
+		{name: "episode 999", files: film, info: EntryInfo{Kind: KindMovie, TwinEpisodes: []int{999}, TwinEntryEpisodes: 1, SeriesTitle: "S"}, dualAudio: true, want: "S S00E999 1080p BluRay Dual Audio [G]"},
 		{name: "episode 1000", files: film, info: EntryInfo{Kind: KindMovie, TwinEpisodes: []int{1000}, TwinEntryEpisodes: 1, SeriesTitle: "S"}},
-		{name: "the single-special fallback on one file", files: film, info: fallback, dualAudio: true, want: "Code Geass S00E04 1080p Dual Audio [G]"},
+		{name: "the single-special fallback on one file", files: film, info: fallback, dualAudio: true, want: "Code Geass S00E04 1080p BluRay Dual Audio [G]"},
 		{name: "the single-special fallback for an OVA on one file", files: film, info: ovaFallback},
 		{name: "the single-special fallback on two files", files: twinFiles(numberedFiles("[G] Code Geass Akito - %02d (BD 1080p).mkv", 1, 2, 3<<30)), info: fallback},
 		{name: "no episode", files: film, info: EntryInfo{Kind: KindMovie, SeriesTitle: "Code Geass"}},
@@ -121,8 +120,8 @@ func TestTwinTitle(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			tor := &seadex.Torrent{ReleaseGroup: "G", Files: tc.files, DualAudio: tc.dualAudio}
-			if got := twinTitle(tor, &tc.info); got != tc.want {
-				t.Errorf("twinTitle(%s, %+v) = %q, want %q", tc.name, tc.info, got, tc.want)
+			if got, _ := twinOffer(tor, &tc.info); got != tc.want {
+				t.Errorf("twinOffer(%s, %+v) = %q, want %q", tc.name, tc.info, got, tc.want)
 			}
 		})
 	}
@@ -196,14 +195,21 @@ func TestTwinVote(t *testing.T) {
 	}
 }
 
-// TestTwinTokenSpellsTheRunAsTheReportDoes pins one spelling for a run across
-// the feed token and the report's Scope cell (align.EpisodeLabel).
-func TestTwinTokenSpellsTheRunAsTheReportDoes(t *testing.T) {
-	for _, season := range []int{0, 3, 12} {
-		for _, run := range [][]int{{1}, {4}, {9, 10}, {4, 5, 6}, {21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32}, {999}} {
-			if got, want := twinToken(season, run[0], run[len(run)-1]), align.EpisodeLabel(season, run); got != want {
-				t.Errorf("twinToken(%d, %d, %d) = %q, want align.EpisodeLabel(%d, %v) = %q", season, run[0], run[len(run)-1], got, season, run, want)
-			}
+// TestTwinToken pins the run's spelling, SxxEaa for one episode and SxxEaa-Ebb
+// for a run, the form Sonarr expands to first..last.
+func TestTwinToken(t *testing.T) {
+	for _, tc := range []struct {
+		want                string
+		season, first, last int
+	}{
+		{"S00E01", 0, 1, 1},
+		{"S03E09-E10", 3, 9, 10},
+		{"S12E04-E06", 12, 4, 6},
+		{"S00E21-E32", 0, 21, 32},
+		{"S03E999", 3, 999, 999},
+	} {
+		if got := twinToken(tc.season, tc.first, tc.last); got != tc.want {
+			t.Errorf("twinToken(%d, %d, %d) = %q, want %q", tc.season, tc.first, tc.last, got, tc.want)
 		}
 	}
 }

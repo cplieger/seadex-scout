@@ -1,0 +1,6 @@
+/* v3's seeds; every other look is @cplieger/ui's system stylesheet, bundled before this slice. */
+:root {
+  --cp-accent-h: 255;
+  --cp-accent-c: 0.137;
+  --cp-neutral-h: 255;
+}

@@ -31,7 +31,7 @@ var _ AniListClient = (*anilist.Client)(nil)
 // memo write: mean 14 days with ±25% jitter, so entries written together (a
 // cold cycle's whole batch) expire spread across a week instead of in
 // lockstep. The policy is time-based, not run-based, so it is independent of
-// poll_interval.
+// the quick-check interval.
 const (
 	memoMinTTL = 252 * time.Hour // 10.5 days (14d − 25%)
 	memoMaxTTL = 420 * time.Hour // 17.5 days (14d + 25%)
@@ -460,7 +460,7 @@ func (r *matchRun) handleLookupFailure(aniListID int, err error) (transient bool
 		if unusable {
 			// Say it once, naming the remedy that actually applies; a routine
 			// not-found stays silent.
-			r.m.log.Warn("anilist record unusable for matching; add an overrides.json entry to map it directly",
+			r.m.log.Warn("anilist record unusable for matching; add an override to map it directly",
 				"al_id", aniListID, "error", err)
 		}
 		return false

@@ -1,0 +1,56 @@
+# The product table's rows: name, method, path, access, and the Person
+# mark of a row whose class admits a key but some requests do not
+# (field). A person row is person-only whole. The auth routes join from
+# access's descriptors; the ops listener's rows are their own table.
+meta.openapi GET /api/v1/openapi.json public
+bootstrap.get GET /api/v1/bootstrap read
+library.get GET /api/v1/library read
+library.counts GET /api/v1/library/counts read
+library.export GET /api/v1/library/export read
+entries.get GET /api/v1/entries/{al_id} read
+activity.list GET /api/v1/activity read
+feed.get GET /api/v1/feed read
+releases.list GET /api/v1/releases read
+health.list GET /api/v1/health read
+health.get GET /api/v1/health/{component} read
+tags.list GET /api/v1/tags read
+arr_tags.list GET /api/v1/arr-tags read
+overrides.list GET /api/v1/overrides read
+overrides.export GET /api/v1/overrides/export read
+overrides.preview POST /api/v1/overrides/{al_id}/preview read
+grab_batches.get GET /api/v1/grabs/batches/{id} read
+arr_commands.get GET /api/v1/arr/{arr}/commands/{command_id} read
+events.stream GET /api/v1/events read
+covers.get GET /api/v1/covers/{arr}/{id}/{file} read
+passes.start POST /api/v1/passes operate
+passes.cancel DELETE /api/v1/passes/{id} operate
+entries.recheck POST /api/v1/entries/{al_id}/recheck operate
+entries.verify POST /api/v1/entries/{al_id}/verify operate
+arr.rescan POST /api/v1/arr/{arr}/items/{id}/rescan operate
+arr.search POST /api/v1/arr/{arr}/items/{id}/search operate
+arr.release_search POST /api/v1/arr/{arr}/copies/{al_id}/release-search operate
+arr.grab POST /api/v1/arr/{arr}/copies/{al_id}/grab operate
+grab_batches.start POST /api/v1/grabs/batches operate
+grab_batches.cancel DELETE /api/v1/grabs/batches/{id} operate
+dismissals.set PUT /api/v1/triage/dismissals/{al_id}/{arr} operate
+dismissals.clear DELETE /api/v1/triage/dismissals/{al_id}/{arr} operate
+dismissals.bulk_set POST /api/v1/triage/dismissals operate
+dismissals.bulk_clear POST /api/v1/triage/dismissals/restore operate
+ignore.set PUT /api/v1/settings/filters/ignore/{al_id} operate
+ignore.clear DELETE /api/v1/settings/filters/ignore/{al_id} operate
+last_seen.set PUT /api/v1/me/last-seen operate
+last_seen.undo POST /api/v1/me/last-seen/undo operate
+store.verify POST /api/v1/store/verify admin
+settings.get GET /api/v1/settings/{part} admin
+settings.save PUT /api/v1/settings/{part} admin field
+settings.test_connection POST /api/v1/settings/connections/{arr}/test admin field
+settings.log_level PUT /api/v1/log-level admin
+display.save PUT /api/v1/me/display admin
+overrides.save PUT /api/v1/overrides/{al_id} admin
+overrides.delete DELETE /api/v1/overrides/{al_id} admin
+overrides.import POST /api/v1/overrides/import admin
+feed_keys.list GET /api/v1/feed/keys admin
+feed_keys.create POST /api/v1/feed/keys admin
+feed_keys.rename PATCH /api/v1/feed/keys/{id} admin
+feed_keys.revoke DELETE /api/v1/feed/keys/{id} admin
+store.backup GET /api/v1/store/backup person

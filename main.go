@@ -4,375 +4,250 @@
 // downloads or touches a torrent client; it tells the operator what to go get.
 //
 // main.go is the composition root: it installs logging, handles the distroless
-// `health` subcommand, loads and validates the YAML config (CONFIG_PATH,
-// default /config/config.yaml; a starter is written on first boot), builds the
-// scout (build.go), dispatches the subcommand, and maps the result to a slog
-// level and an exit code.
+// `health` subcommand, the poll and admin clients and the store commands, reads the log
+// level and format from the environment, builds the daemon (build.go), and
+// maps the result to a slog level and an exit code.
 package main
 
 import (
-	"cmp"
 	"context"
-	_ "embed"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
+	"net"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"slices"
-	"strings"
+	"sync"
 	"syscall"
+	"time"
 
-	"github.com/cplieger/atomicfile/v4"
-	"github.com/cplieger/health"
-	"github.com/cplieger/seadex-scout/internal/config"
-	"github.com/cplieger/seadex-scout/internal/cycle"
-	"github.com/cplieger/seadex-scout/internal/pathredact"
-	"github.com/cplieger/seadex-scout/internal/reportfs"
+	"github.com/cplieger/go/health/v2/probe"
+	"github.com/cplieger/go/scheduler/trigger"
+	"github.com/cplieger/seadex-scout/internal/admin"
+	"github.com/cplieger/seadex-scout/internal/healthmark"
+	"github.com/cplieger/seadex-scout/internal/indexer"
+	"github.com/cplieger/seadex-scout/internal/passes"
+	"github.com/cplieger/seadex-scout/internal/server"
 	"github.com/cplieger/seadex-scout/internal/shutdown"
+	"github.com/cplieger/seadex-scout/internal/store"
 )
 
-// exampleConfig is the starter written to CONFIG_PATH on first boot; it is also
-// shipped as config.example.yaml in the repo root.
-//
-//go:embed config.example.yaml
-var exampleConfig []byte
-
-// starterFileMode / starterDirMode are applied to a generated starter config.
+// The subcommands. poll asks the running daemon for one pass over the
+// trigger socket, admin runs an owner command over the admin socket.
 const (
-	starterFileMode = 0o600
-	starterDirMode  = 0o700
+	modeHealth = "health"
+	modeDaemon = "daemon"
+	modePoll   = "poll"
+	modeAdmin  = "admin"
 )
 
-// modePoll is the subcommand-only mode: run one compare cycle for an external
-// scheduler (paired with poll_interval: off). Not a valid config `mode`.
-const modePoll = "poll"
+// validArgsHint lists the accepted invocations. Every invalid-invocation
+// line carries it as its valid attribute, since the line names its error by
+// kind only.
+const validArgsHint = "valid invocations are health, daemon, poll [--full | --reevaluate], " +
+	"admin temporary-password [--keep-keys], admin setup-token, " +
+	"store restore <backup>, store reset, or no argument"
 
-// validArgsHint lists the accepted invocations, shared by both invalid-invocation errors.
-const validArgsHint = "valid invocations are health, daemon, report, poll, or no argument"
-
-// unknownModeMarker is the fixed value logged in place of an unrecognized
-// run mode: the raw value may be an expanded ${VAR} secret from a config typo.
-const unknownModeMarker = "invalid"
-
-// runModes is every mode resolveMode accepts. loggableMode's redaction gate reads
-// the same list, so a new subcommand cannot log a valid mode as the unknown marker.
-var runModes = []string{config.RunModeDaemon, config.RunModeReport, modePoll}
+// modeStore is the separate-process store subcommand: `store restore
+// <backup>` and `store reset`.
+const modeStore = "store"
 
 func main() {
 	installLogger()
+	if err := applyTestHooks(); err != nil {
+		slog.Error("test hooks refused", "error", err)
+		os.Exit(2)
+	}
+	if code, ok := runTestCommand(os.Args[1:]); ok {
+		os.Exit(code)
+	}
 
 	args := os.Args[1:]
 	if err := validateInvocation(args); err != nil {
-		// Exit 2 = invalid invocation, matching the resolveMode contract below.
-		slog.Error("invalid invocation", "error", err)
+		logInvalidInvocation(err)
 		os.Exit(2)
 	}
 
-	if runHealthProbe(args) {
-		// Fail closed and name the cause: docker records only the probe's own output.
-		slog.Error("health probe returned without exiting; reporting unhealthy",
-			"path", health.DefaultPath)
+	if code, ok := runHealthProbe(args); ok {
+		os.Exit(code)
+	}
+
+	// poll is only a client of the daemon: it opens nothing under /config, so
+	// it cannot become a second writer.
+	if len(args) > 0 && args[0] == modePoll {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		code := runPollClient(ctx, args[1:], defaultTriggerSocketPath)
+		stop()
+		os.Exit(code)
+	}
+
+	// admin, like poll, is only a client of the daemon.
+	if len(args) > 0 && args[0] == modeAdmin {
+		os.Exit(runAdminClient(args[1:], defaultAdminSocketPath))
+	}
+
+	// The store commands open no store of the daemon's: the file they repair
+	// may be what keeps the daemon from starting.
+	if len(args) > 0 && args[0] == modeStore {
+		os.Exit(runStoreCommand(args[1:], defaultStorePath))
+	}
+
+	setupLogging(os.Stdout)
+	if err := run(); err != nil {
+		level, msg := dispatchOutcome(err)
+		slog.Log(context.Background(), level, msg, "error", err)
 		os.Exit(1)
-	}
-
-	// Resolved after the health fast path: the probe reads only the marker, so it
-	// must not depend on anything the operator can set (see runHealthProbe).
-	configPath := cmp.Or(strings.TrimSpace(os.Getenv("CONFIG_PATH")), config.DefaultConfigPath)
-	boot, err := loadRuntimeConfig(configPath)
-	if err != nil {
-		// The helper already logged every terminal outcome; main only owns the exit code.
-		os.Exit(1)
-	}
-	cfg := &boot.cfg
-	configureLogger(cfg.LogLevel, cfg.LogFormat)
-
-	mode, err := resolveMode(args, cfg)
-	if err != nil {
-		slog.Error("invalid invocation", "error", err)
-		os.Exit(2)
-	}
-	logConfig(cfg, mode)
-
-	if err := dispatch(mode, &boot); err != nil {
-		level, msg, code := dispatchOutcome(err, boot.starter)
-		slog.Log(context.Background(), level, msg, "mode", loggableMode(mode), "error", err)
-		if code != 0 {
-			os.Exit(code)
-		}
 	}
 }
 
-// --- Startup: invocation validation, config bootstrap, mode resolution ---
+// --- Startup: invocation validation ---
 
-// validateInvocation rejects a malformed invocation with trailing arguments, so a
-// typo can never run a real poll or report healthy. main maps the error to exit 2.
+// validateInvocation rejects a malformed invocation, an unknown subcommand or
+// trailing arguments, so a typo can never run a real poll or report healthy.
+// main maps the error to exit 2.
 func validateInvocation(args []string) error {
+	if len(args) > 0 && args[0] == modePoll {
+		_, err := pollKind(args[1:])
+		return err
+	}
+	if len(args) > 0 && args[0] == modeStore {
+		_, err := parseStoreArgs(args[1:])
+		return err
+	}
+	if len(args) > 0 && args[0] == modeAdmin {
+		_, err := admin.ParseArgs(args[1:])
+		return err
+	}
 	if len(args) > 1 {
-		return fmt.Errorf("too many arguments %q, %s", args, validArgsHint)
+		return fmt.Errorf("too many arguments %q", args)
+	}
+	if len(args) == 1 && !slices.Contains([]string{modeHealth, modeDaemon}, args[0]) {
+		return fmt.Errorf("unknown subcommand %q", args[0])
 	}
 	return nil
+}
+
+// logInvalidInvocation writes the one ERROR line of an invocation main
+// exits 2 on.
+func logInvalidInvocation(err error) {
+	slog.Error("invalid invocation", "error", err, "valid", validArgsHint)
+}
+
+// pollKind is the pass a poll's flags ask for: a quick check with none,
+// --full or --reevaluate for the other kinds, one flag at most.
+func pollKind(flags []string) (passes.Kind, error) {
+	switch {
+	case len(flags) == 0:
+		return passes.KindQuick, nil
+	case len(flags) == 1 && flags[0] == "--full":
+		return passes.KindFull, nil
+	case len(flags) == 1 && flags[0] == "--reevaluate":
+		return passes.KindReevaluate, nil
+	default:
+		return "", fmt.Errorf("unknown poll arguments %q", flags)
+	}
 }
 
 // runHealthProbe handles the health subcommand, which backs the Docker
-// healthcheck. It reads NOTHING but the marker: no config, no arguments, no
-// derived policy, so nothing the operator writes can break it.
-//
-// health.RunProbe terminates via os.Exit(0/1), so the true return is reachable
-// only if that contract changes - main then fails closed with exit 1.
-func runHealthProbe(args []string) bool {
-	if len(args) != 1 || args[0] != "health" {
-		return false
+// healthcheck: exit 0 when GET /healthz on the ops listener answers 2xx, 1
+// otherwise, with the failure on stderr. It reads OPS_LISTEN_ADDR through
+// the daemon's own parse and no store or settings, so it asks the address
+// the daemon bound. ok is false for any other invocation.
+func runHealthProbe(args []string) (code int, ok bool) {
+	if len(args) != 1 || args[0] != modeHealth {
+		return 0, false
 	}
-	health.RunProbe(health.DefaultPath)
-	return true
-}
-
-// bootConfig is the loaded config plus whether this boot wrote the file itself: a
-// starter the operator has never opened gets a different terminal line from a
-// file they edited.
-type bootConfig struct {
-	path    string
-	cfg     config.Config
-	starter bool
-}
-
-// loadRuntimeConfig runs the startup config sequence: a missing config file writes
-// the first-boot starter and loads it, a present one is loaded. It logs every
-// terminal outcome; a non-nil error means main must exit 1.
-func loadRuntimeConfig(configPath string) (bootConfig, error) {
-	boot := bootConfig{path: configPath}
-	//nolint:gosec // G703: CONFIG_PATH is an operator-supplied path, not user input
-	if _, err := os.Stat(configPath); errors.Is(err, fs.ErrNotExist) {
-		if werr := writeStarterConfig(configPath); werr != nil {
-			// The one first-boot failure an operator cannot read their way out of: a
-			// root-owned bind-mount directory against the compose PUID:PGID. The raw
-			// writer error names neither, and the container exits into a restart loop.
-			if errors.Is(werr, fs.ErrPermission) {
-				slog.Error("no config found and could not write a starter: the config directory is not writable by this container's user - chown it on the host to this uid:gid (compose sets it via user: \"${PUID:-1000}:${PGID:-1000}\") and restart",
-					"path", configPath, "uid", os.Getuid(), "gid", os.Getgid(), "error", werr)
-				return bootConfig{}, werr
-			}
-			slog.Error("no config found and could not write a starter", "path", configPath, "error", werr)
-			return bootConfig{}, werr
-		}
-		boot.starter = true
-	}
-	cfg, err := config.Load(configPath)
+	url, err := probe.LocalURL(healthProbeAddr(), "/healthz")
 	if err != nil {
-		slog.Error("failed to load config", "path", configPath, "starter", boot.starter, "error", err)
-		return bootConfig{}, fmt.Errorf("load config: %w", err)
+		fmt.Fprintf(os.Stderr, "unhealthy: no probe address: %v\n", err)
+		return 1, true
 	}
-	boot.cfg = cfg
-	return boot, nil
+	return probe.Check(os.Stderr, healthProbeTimeout, url), true
 }
 
-// errInvalidConfig marks a config Validate rejected; dispatchOutcome reads it
-// together with whether this boot wrote the file.
-var errInvalidConfig = errors.New("invalid configuration")
+// healthProbeTimeout stays under the Dockerfile HEALTHCHECK's --timeout=5s,
+// so a hung /healthz fails with its reason written instead of a kill.
+const healthProbeTimeout = 4 * time.Second
 
-// dispatch validates the config, then runs the resolved mode. Each run body lives
-// in a helper so its defers always execute; os.Exit stays in main so it skips none.
-func dispatch(mode string, boot *bootConfig) error {
-	if err := boot.cfg.Validate(); err != nil {
-		return fmt.Errorf("%w in %s: %w", errInvalidConfig, boot.path, err)
-	}
-	if boot.starter {
-		slog.Info("no config found; wrote a starter config and read its connection settings from the environment", "path", boot.path)
-	}
-	cfg := &boot.cfg
-	switch mode {
-	case config.RunModeReport:
-		return runReport(cfg)
-	case modePoll:
-		return runPoll(cfg)
-	default:
-		return run(cfg)
-	}
-}
-
-// writeStarterConfig writes the embedded example config to path, creating the
-// parent directory, with a freshly generated feed_api_key already in place.
-func writeStarterConfig(path string) error {
-	starter, err := config.SeedStarter(exampleConfig)
+// runPollClient asks the daemon listening on socket for the pass flags name
+// and waits for its result: exit 0 when the pass finished OK, 1 otherwise. It
+// never runs a pass itself.
+func runPollClient(ctx context.Context, flags []string, socket string) int {
+	kind, err := pollKind(flags)
 	if err != nil {
-		return err
+		logInvalidInvocation(err)
+		return 2
 	}
-	if _, err := atomicfile.WriteFile(context.Background(), path, starter,
-		atomicfile.WithMkdirMode(starterDirMode),
-		atomicfile.WithMode(starterFileMode)); err != nil {
-		return fmt.Errorf("write starter config: %w", err)
-	}
-	return nil
-}
-
-// resolveMode decides the run mode from the optional subcommand
-// (daemon | report | poll) or, with no subcommand, the config's `mode`
-// (daemon | report). main rejects a multi-argument invocation earlier, so args
-// holds at most one subcommand here.
-func resolveMode(args []string, cfg *config.Config) (mode string, err error) {
-	if len(args) == 0 {
-		return cfg.RunMode, nil
-	}
-	if slices.Contains(runModes, args[0]) {
-		return args[0], nil
-	}
-	return "", fmt.Errorf("unknown subcommand %q, %s", args[0], validArgsHint)
-}
-
-// --- Report mode ---
-
-// runReport runs the one-shot audit: build components, generate the report, emit
-// it to slog, and write the JSON + Markdown files. It never writes state, so a
-// one-shot report cannot clobber a running daemon's cache.
-func runReport(cfg *config.Config) (err error) {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	defer func() { err = shutdown.Normalize(ctx, err) }()
-
-	if dirErr := checkReportDir(cfg.ReportDir); dirErr != nil {
-		return dirErr
-	}
-
-	// The whole generate+write is serialized on an exclusive flock in the report
-	// dir: two runs finishing within the same UTC second would target the same
-	// report-<timestamp>.{md,json} pair, so the second returns ErrReportRunning.
-	release, err := cycle.TryReportLock(cfg.ReportDir)
-	if err != nil {
-		return pathredact.Err(cfg.ReportDir, err)
-	}
-	defer release()
-	if probeErr := probeReportDir(ctx, cfg.ReportDir); probeErr != nil {
-		return probeErr
-	}
-
-	// Narrower than the daemon's build: a read-only state store, so a corrupt
-	// state.json is left in place for the daemon's own Load to detect and report.
-	b, err := buildReporter(ctx, cfg)
-	if err != nil {
-		return err
-	}
-	defer b.cleanup()
-
-	rep, err := b.reporter.Report(ctx)
-	if err != nil {
-		return err
-	}
-	// The pair is the product and the rows are diagnostics, so an interrupted Log
-	// does not abort the write (the artifact costs ~25m, the write milliseconds).
-	// The row error still surfaces, so an interrupted run keeps its non-zero exit.
-	logErr := rep.Log(ctx, slog.Default())
-	writeCtx, cancel := shutdown.DetachedWriteContext(ctx)
-	defer cancel()
-	if werr := rep.WriteFiles(writeCtx, cfg.ReportDir, slog.Default()); werr != nil {
-		return shutdown.DetachedWriteError(ctx, werr)
-	}
-	return logErr
-}
-
-// checkReportDir rejects a report.dir this run cannot write to, before the run
-// spends anything: every report write goes through an absolute-path-only writer
-// and nothing between here and there absolutizes the value. Field-name-only:
-// report.dir is secret-capable, so the error names the key and never the value.
-func checkReportDir(dir string) error {
-	if !filepath.IsAbs(dir) {
-		return errors.New("report.dir must be an absolute path: report files are written " +
-			"through an absolute-path-only writer, so a relative value cannot produce either " +
-			"half of the report pair - use an absolute path under the /config mount")
-	}
-	return nil
-}
-
-// probeWritable is atomicfile.ProbeWritable behind a package variable: running as
-// root, no permission bit can make the probe fail in a test.
-var probeWritable = atomicfile.ProbeWritable
-
-// probeReportDir proves report.dir takes an owner-only write the way the report
-// pair's writes do, so a read-only, full or ACL-widening mount fails before the
-// ~25m walk rather than at the final write. Field-name-only, like checkReportDir.
-func probeReportDir(ctx context.Context, dir string) error {
-	res, err := probeWritable(ctx, dir, atomicfile.WithMode(reportfs.FileMode))
-	if err != nil {
-		return pathredact.Err(dir, err)
-	}
-	if res.Writable() {
-		return nil
-	}
-	cause := pathredact.Err(dir, res.Err)
-	if errors.Is(res.Err, atomicfile.ErrModeNotStored) {
-		return fmt.Errorf("report.dir does not keep files owner-only at mode %#o, usually "+
-			"because of an inherited ACL on the mount. Remove the ACL or point report.dir at "+
-			"a directory without one: %w", reportfs.FileMode, cause)
-	}
-	return fmt.Errorf("report.dir is not writable because the %s step failed. Check that "+
-		"the mount is read-write, has free space and is writable by the container user: %w",
-		res.Stage, cause)
-}
-
-// runPoll runs one compare cycle for an external scheduler (poll_interval: off).
-// It leaves the health marker in place (no Cleanup) so the container healthcheck
-// reads the last poll, and exits non-zero on an unhealthy cycle so the scheduler
-// sees the fail.
-//
-// The marker is CYCLE-scoped, not invocation-scoped: a shutdown observed before or
-// during the cycle leaves it untouched, but one observed after the cycle body does
-// not withdraw the verdict that cycle already committed.
-func runPoll(cfg *config.Config) error {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	b, err := buildScout(ctx, cfg, nil)
-	if err != nil {
-		if ctx.Err() != nil {
-			// Shutdown cancelled startup: wrap the cancellation cause so main
-			// classifies it WARN, and never touch the marker.
-			return shutdown.Interrupted(ctx)
-		}
-		return err
-	}
-	defer b.cleanup()
-
-	ex, err := cycle.NewExclusive(ctx, config.DefaultCycleLockDir)
-	if err != nil {
-		return err
-	}
-	return cycle.RunOnce(ctx, ex, b.scout, health.NewMarker(health.DefaultPath))
-}
-
-// dispatchOutcome classifies a dispatch error into the slog level a Loki alert
-// keys on and the exit code a scheduler reads. One rule: a condition that will not
-// clear without the operator is an ERROR, a transient or DESIGNED outcome a WARN.
-// A starter the environment did not complete is designed (WARN, exit 1, both
-// remedies named); ErrReportRunning is the designed coalescing outcome (exit 0, so
-// a routine skip stays off the cycle-error alert); context.Canceled is shutdown -
-// routine, but the run did not deliver, so it still exits non-zero, while a
-// DeadlineExceeded is a genuine operation timeout and falls through.
-func dispatchOutcome(err error, starter bool) (level slog.Level, msg string, exit int) {
-	if starter && errors.Is(err, errInvalidConfig) {
-		return slog.LevelWarn, "no config found; wrote a starter config, but it cannot start yet: set SONARR_URL and SONARR_API_KEY in the container's environment, or edit the file, then restart", 1
-	}
+	final, err := trigger.Submit(ctx, socket, passes.Request{Kind: kind}, func(ev trigger.Event) {
+		slog.Info("poll "+string(ev.Kind), "kind", kind)
+	})
 	switch {
-	case errors.Is(err, cycle.ErrReportRunning):
-		return slog.LevelWarn, "report skipped; another report is already running", 0
-	case errors.Is(err, context.Canceled):
-		return slog.LevelWarn, "seadex-scout interrupted by shutdown", 1
+	case err == nil && final.OK:
+		slog.Info("poll pass finished", "kind", kind, "reason", final.Reason, "duration_ms", final.DurationMs)
+		return 0
+	case err == nil:
+		slog.Warn("poll pass failed", "kind", kind, "reason", final.Reason, "duration_ms", final.DurationMs)
+	// Submit wraps the dial error, and an owner-only socket refuses another
+	// uid with EACCES under the same ErrUnreachable a missing daemon gives.
+	case errors.Is(err, syscall.EACCES):
+		slog.Error("the trigger socket "+socket+" refused this user: run `docker exec --user <PUID>:<PGID> <container> seadex-scout poll`; with Ofelia, set the job's `user` (`ofelia.job-exec.<job>.user`)", //nolint:gosec,nolintlint // G706: socket is the fixed trigger path or a test's temp path
+			"error", err)
+	case errors.Is(err, trigger.ErrUnreachable):
+		slog.Error("no seadex-scout daemon is listening on "+socket+": start the container, then run `docker exec <container> seadex-scout poll`", //nolint:gosec,nolintlint // G706: socket is the fixed trigger path or a test's temp path
+			"error", err)
+	case errors.Is(err, trigger.ErrConnectionLost):
+		slog.Error("lost the connection to the seadex-scout daemon before the pass finished; the daemon's log says how it ended",
+			"error", err)
+	case ctx.Err() != nil:
+		slog.Warn("poll interrupted before the pass finished", "error", err)
 	default:
-		return slog.LevelError, "seadex-scout failed", 1
+		slog.Error("poll could not send its request to the daemon", "error", err)
+	}
+	return 1
+}
+
+// runAdminClient sends the admin command args name to the daemon listening
+// on socket and returns its exit code.
+func runAdminClient(args []string, socket string) int {
+	req, err := admin.ParseArgs(args)
+	if err != nil {
+		logInvalidInvocation(err)
+		return 2
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return admin.Run(ctx, socket, req, admin.Stdio())
+}
+
+// dispatchOutcome classifies the daemon's error, on which main exits 1, into
+// the line's slog level and message: context.Canceled is shutdown (WARN), an
+// unknown commit is WARN because the store logged its ERROR, while a
+// DeadlineExceeded is a genuine operation timeout and falls through to ERROR.
+func dispatchOutcome(err error) (level slog.Level, msg string) {
+	switch {
+	case errors.Is(err, context.Canceled):
+		return slog.LevelWarn, "seadex-scout interrupted by shutdown"
+	case errors.Is(err, errUnknownCommit):
+		return slog.LevelWarn, "seadex-scout exiting after an unknown store commit"
+	default:
+		return slog.LevelError, "seadex-scout failed"
 	}
 }
 
-// --- Daemon mode: poll loop + indexer feed ---
+// --- Daemon mode: passes, the trigger socket and the listener ---
 
-// run wires up the daemon and polls until the context is cancelled. It returns
-// an error only on a startup failure.
-func run(cfg *config.Config) error {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+// run wires up the daemon and runs passes until a signal or an unknown
+// commit ends it. It returns a startup failure, or errUnknownCommit after the
+// shutdown's drain wrote the answers in flight.
+func run() error {
+	sig, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	ctx, cancel := context.WithCancelCause(sig)
+	defer cancel(nil)
 
 	// Registered before the cleanup defers below, so (LIFO) it logs after the
-	// indexer drain wait, the client cleanup and the health-marker removal.
+	// listener drain wait and the client cleanup.
 	// normalShutdown guards it so a startup error does not log a clean shutdown.
 	normalShutdown := false
 	defer func() {
@@ -381,97 +256,342 @@ func run(cfg *config.Config) error {
 		}
 	}()
 
-	marker := health.NewMarker(health.DefaultPath)
-	marker.Set(false)
-	defer marker.Cleanup()
+	// Bound before anything starts a goroutine: trigger.Listen swaps the
+	// process umask while it binds.
+	sockets := listenSockets()
 
-	// Built BEFORE the scout because the compare cycle publishes each completed
-	// snapshot straight into it, which keeps the snapshot file off the serving path.
-	// It starts only when a Prowlarr Torznab URL is configured.
-	bi := buildIndexer(cfg)
+	marks := healthmark.New()
 
-	b, err := buildScout(ctx, cfg, bi.indexer)
+	deps, err := daemonDeps(marks, daemonClock())
 	if err != nil {
-		bi.cleanup()
+		sockets.close()
 		return err
 	}
-	defer b.cleanup()
-
-	stopIndexer := startIndexer(ctx, bi)
-	defer stopIndexer()
-
-	// Resident-idle (poll_interval: off): no internal timer; healthy on boot and
-	// cycles are triggered out-of-band via the `poll` subcommand.
-	if cfg.PollExternal {
-		marker.Set(true)
-		slog.Info("seadex-scout started (resident-idle; trigger a cycle with the `poll` subcommand)",
-			"indexer", cfg.IndexerConfigured())
-		<-ctx.Done()
-		normalShutdown = true
-		return nil
-	}
-
-	// Built-in scheduler. Healthy on boot: the first cycle runs as the loop's first
-	// iteration, so a slow first cycle never gates startup health. Ticks run under
-	// the cross-process cycle lock in skip mode.
-	ex, err := cycle.NewExclusive(ctx, config.DefaultCycleLockDir)
+	stopOnUnknownCommit(&deps, cancel)
+	c, held, err := compose(ctx, &deps)
 	if err != nil {
+		sockets.close()
 		return err
 	}
-	marker.Set(true)
-	slog.Info("seadex-scout started", "poll_interval", cfg.PollInterval.String(), "indexer", cfg.IndexerConfigured())
+	ownHealth(ctx, marks)
+	if held != nil {
+		err = runHold(ctx, &deps, held, sockets)
+		normalShutdown = err == nil
+		return err
+	}
+	triggerLn, adminLn := sockets.trigger, sockets.admin
+	defer closeKeyFile(c.keyFile)
+	// Registered before every cleanup below, so the store closes last but for
+	// the key file, after the executor stopped writing.
+	defer func() {
+		if cerr := c.db.db.Close(); cerr != nil {
+			slog.Error("store close failed", "error", cerr)
+		}
+	}()
+	defer c.cleanup()
+	listeners, err := c.server.Listen(ctx)
+	if err != nil {
+		sockets.close()
+		c.indexer.cleanup()
+		return err
+	}
+	// Waited before the cleanup above stops the account service, so no
+	// admin command still calls it.
+	adminDone := serveAdmin(ctx, adminLn, adminCommands{c: &c})
+	defer func() { <-adminDone }()
 
-	stopWatchdog := cycle.StartWedgeWatchdog(ctx, marker, health.DefaultPath, cycle.WatchdogLease(cfg.PollInterval))
-	defer stopWatchdog()
+	stopListener := startListener(ctx, listeners, &c)
+	defer func() {
+		stopListener()
+		c.indexer.cleanup()
+	}()
 
-	cycle.RunLoop(ctx, cfg.PollInterval, ex, b.scout, marker)
+	cadence, ex := c.cadence, c.ex
+	defer startTestControl(ctx, ex)()
+	triggerDone := serveTrigger(ctx, ex, triggerLn)
+	first := passes.FirstPass(startFacts(ctx, &c.db, c.clock.Now(), ex.LastCompletedFull(), deps.open.Build))
+
+	// Healthy on boot: the first pass runs as the timer's first wake, so a slow
+	// first pass never gates startup health.
+	marks.Ready()
+	slog.Info("seadex-scout started", "cadence", cadenceLabel(cadence.Load()), "indexer", c.indexer.indexer != nil)
+
+	executorDone := make(chan struct{})
+	go func() {
+		defer close(executorDone)
+		ex.Run(ctx)
+	}()
+	var loops sync.WaitGroup
+	loops.Go(func() {
+		passes.RunTimer(ctx, cadence, ex, func(now time.Time) bool {
+			return passes.FullCheckDue(ex.LastFullFinished(), now)
+		}, first)
+	})
+	loops.Go(func() { runCare(ctx, &c) })
+	loops.Go(func() { runWatch(ctx, &c) })
+
+	<-ctx.Done()
+	loops.Wait()
+	ex.Close()
+	<-executorDone
+	<-triggerDone
+	if cause := context.Cause(ctx); errors.Is(cause, errUnknownCommit) {
+		return cause
+	}
 	normalShutdown = true
 	return nil
 }
 
-// startIndexer launches the Torznab feed in a goroutine when one was built,
-// returning the func that stops it and waits for its graceful drain.
-func startIndexer(ctx context.Context, bi builtIndexer) func() {
-	if bi.indexer == nil {
-		return func() {}
-	}
-	return bi.indexer.Supervise(ctx, bi.cleanup)
+// serveTrigger runs ex.Serve on ln in a goroutine; the returned channel closes
+// when it returns, at once when ln is nil.
+func serveTrigger(ctx context.Context, ex *passes.Executor, ln net.Listener) <-chan struct{} {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if ln == nil {
+			return
+		}
+		if err := ex.Serve(ctx, ln); err != nil {
+			slog.Error("the trigger socket stopped before shutdown", "error", err)
+		}
+	}()
+	return done
 }
 
-// --- Logging helpers ---
-
-// logConfig logs the effective configuration at startup, with mode the RESOLVED
-// run mode rather than the config key alone: the documented one-shot
-// `command: report` container leaves `mode: daemon` in the file. API keys are
-// never logged, only whether each is present.
-func logConfig(cfg *config.Config, mode string) {
-	pollInterval := cfg.PollInterval.String()
-	if cfg.PollExternal {
-		pollInterval = "external"
-	}
-	// An unrecognized value may be an expanded ${VAR} secret placed by a config
-	// typo, and logConfig runs before Validate rejects it.
-	runMode := loggableMode(mode)
-	slog.Info("configuration loaded",
-		"sonarr_enabled", cfg.SonarrEnabled(),
-		"radarr_enabled", cfg.RadarrEnabled(),
-		"poll_interval", pollInterval,
-		"exclude_remux", cfg.ExcludeRemux,
-		"require_dual_audio", cfg.RequireDualAudio,
-		"exclude_specials", cfg.ExcludeSpecials,
-		"animebytes", cfg.AnimeBytes,
-		"include_tags", len(cfg.IncludeTags),
-		"exclude_tags", len(cfg.ExcludeTags),
-		"tag_exclusions", cfg.TagFilter.Len(),
-		"ignored_findings", len(cfg.IgnoreFindings),
-		"run_mode", runMode)
+// daemonSockets are the daemon's unix listeners; each is nil when it could not
+// be bound, and the daemon runs on without it.
+type daemonSockets struct {
+	trigger, admin net.Listener
 }
 
-// loggableMode returns mode when it is a known run mode, else the fixed
-// "invalid" marker: an unrecognized value may be an expanded ${VAR} secret.
-func loggableMode(mode string) string {
-	if slices.Contains(runModes, mode) {
-		return mode
+// listenSockets binds the trigger socket, which creates the run directory
+// owner-only, then the admin socket in it, logging an ERROR for each it
+// cannot bind.
+func listenSockets() daemonSockets {
+	var s daemonSockets
+	var err error
+	if s.trigger, err = passes.ListenTrigger(defaultTriggerSocketPath); err != nil {
+		slog.Error("the trigger socket is unavailable, so poll cannot reach this daemon; passes still run on the timer",
+			"path", defaultTriggerSocketPath, "error", err)
 	}
-	return unknownModeMarker
+	if s.admin, err = admin.Listen(defaultAdminSocketPath); err != nil {
+		slog.Error("the admin socket is unavailable, so seadex-scout admin cannot reach this daemon",
+			"path", defaultAdminSocketPath, "error", err)
+	}
+	return s
+}
+
+func (s daemonSockets) close() {
+	for _, ln := range []net.Listener{s.trigger, s.admin} {
+		if ln != nil {
+			_ = ln.Close()
+		}
+	}
+}
+
+// runHold serves the hold state until ctx ends: the fixed answer, and the
+// admin socket refusing every command with the reason. No pass runs, so the
+// trigger socket closes at once. It releases held's lock when it returns.
+func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sockets daemonSockets) error {
+	defer func() { _ = held.Release() }()
+	srv, err := holdServer(deps, held)
+	if err != nil {
+		sockets.close()
+		return err
+	}
+	if sockets.trigger != nil {
+		_ = sockets.trigger.Close()
+	}
+	listeners, err := srv.Listen(ctx)
+	if err != nil {
+		sockets.close()
+		return err
+	}
+	adminDone := serveAdmin(ctx, sockets.admin, admin.Hold(string(held.Reason)))
+	stopListener := startListener(ctx, listeners, nil)
+	serveHold(ctx, held, deps.open.BackupDir, deps.marks)
+	stopListener()
+	<-adminDone
+	return nil
+}
+
+// serveAdmin answers cmds on ln in a goroutine until ctx ends; the returned
+// channel closes when it returns, at once when ln is nil.
+func serveAdmin(ctx context.Context, ln net.Listener, cmds admin.Commands) <-chan struct{} {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if ln == nil {
+			return
+		}
+		if err := admin.Serve(ctx, ln, admin.NewHandler(cmds, slog.Default())); err != nil {
+			slog.Error("the admin socket stopped before shutdown", "error", err)
+		}
+	}()
+	return done
+}
+
+func cadenceLabel(c passes.Cadence) string {
+	if interval, ok := c.Interval(); ok {
+		return interval.String()
+	}
+	return "trigger-only"
+}
+
+// installStartSnapshot serves the stored feed from the first request, read in
+// one View before the listener accepts. A read failure never fails boot: the
+// feed answers a Torznab error until the next publish swaps a snapshot in.
+func installStartSnapshot(ctx context.Context, abPasskey string, db openedStore, served *indexer.Feed) {
+	if served == nil {
+		return
+	}
+	snap, err := db.feed.LoadSnapshot(ctx, db.db, abPasskey, slog.Default())
+	if err != nil {
+		slog.Error("stored feed unreadable; the Torznab feed answers an error until the next pass publishes", "error", err)
+		return
+	}
+	served.Swap(snap)
+}
+
+// stopWait bounds how long shutdown waits on the listener's drain. The
+// listener's own grace is the whole Docker stop grace, and a search in
+// flight against a slow Prowlarr holds its connection for minutes, so
+// waiting it out would leave no margin for client cleanup and the shutdown
+// record. A var so a test can shorten it.
+var stopWait = 3 * time.Second
+
+// ownHealth runs marks' owner in a goroutine until ctx ends, which starts
+// the drain, so /healthz answers 503 "starting or stopping" from then;
+// [server.Listeners.Serve] owns how long it keeps answering. Call it once
+// every work loop is registered.
+func ownHealth(ctx context.Context, marks *healthmark.Status) {
+	go func() {
+		if err := marks.Run(ctx); ctx.Err() == nil {
+			slog.Error("the health status owner stopped; /healthz reads unhealthy", "error", err)
+		}
+	}()
+}
+
+// startListener serves ls and runs c's request sink (runSink) in goroutines,
+// returning the func that stops both listeners, waits up to stopWait for
+// their drain, then stops the sink after its last flush. The sink outlives
+// ctx so the requests the drain answers are still stored; a nil c runs no
+// sink.
+func startListener(ctx context.Context, ls *server.Listeners, c *composed) func() {
+	sinkCtx, stopSink := context.WithCancel(context.WithoutCancel(ctx))
+	sinkDone := make(chan struct{})
+	go func() {
+		defer close(sinkDone)
+		if c == nil {
+			return
+		}
+		if err := runSink(sinkCtx, c); err != nil {
+			slog.Warn("telemetry's last flush failed; its request records are lost", "error", err)
+		}
+	}()
+	listenCtx, stopServer := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if err := ls.Serve(listenCtx); err != nil {
+			logListenerStop(listenCtx, err)
+		}
+	}()
+	return func() {
+		stopServer()
+		t := time.NewTimer(stopWait)
+		select {
+		case <-done:
+		case <-t.C:
+			slog.Warn("the listener did not drain within the shutdown budget; continuing shutdown", "wait", stopWait)
+		}
+		t.Stop()
+		stopSink()
+		<-sinkDone
+	}
+}
+
+// logListenerStop classifies the listener's Run error. An expired shutdown
+// grace means in-flight requests were cut off, which a redeploy does
+// routinely, so it is a WARN like any shutdown; anything else is a fault.
+func logListenerStop(ctx context.Context, err error) {
+	switch {
+	case ctx.Err() != nil && errors.Is(err, context.DeadlineExceeded):
+		slog.Warn("listener shutdown budget expired; in-flight requests aborted", "error", err, "cause", context.Cause(ctx))
+	case shutdown.Is(ctx, err):
+		slog.Warn("listener stopped during shutdown", "error", err, "cause", context.Cause(ctx))
+	default:
+		slog.Error("listener stopped", "error", err)
+	}
+}
+
+// The store subcommands.
+const (
+	storeRestore = "restore"
+	storeReset   = "reset"
+)
+
+// storeArgs is a parsed store subcommand; backup is set for restore only.
+type storeArgs struct {
+	cmd    string
+	backup string
+}
+
+// parseStoreArgs is the one rule for the arguments after `store`:
+// `restore <backup>` or `reset`.
+func parseStoreArgs(args []string) (storeArgs, error) {
+	switch {
+	case len(args) == 2 && args[0] == storeRestore:
+		return storeArgs{cmd: storeRestore, backup: args[1]}, nil
+	case len(args) == 1 && args[0] == storeReset:
+		return storeArgs{cmd: storeReset}, nil
+	}
+	return storeArgs{}, fmt.Errorf("unknown store arguments %q", args)
+}
+
+// runStoreCommand runs `store restore <backup>` or `store reset` on the
+// file at path and returns the exit code.
+func runStoreCommand(args []string, path string) int {
+	a, err := parseStoreArgs(args)
+	if err != nil {
+		logInvalidInvocation(err)
+		return 2
+	}
+	s, err := newStoreSchema(time.Now)
+	if err != nil {
+		slog.Error("store command failed", "error", err)
+		return 1
+	}
+	return storeCommand(a, path, s.schema)
+}
+
+// storeCommand runs a store subcommand over schema s: exit 0 with one INFO
+// line naming where the old file went, or 1 with one ERROR line, which names
+// the old file too when the command left it moved aside.
+func storeCommand(a storeArgs, path string, s *store.Schema) int {
+	opts := store.Options{Build: buildName()}
+	name := modeStore + " " + a.cmd
+	var (
+		aside string
+		err   error
+	)
+	if a.cmd == storeReset {
+		aside, err = store.Reset(path, s, opts)
+	} else {
+		aside, err = store.Restore(path, a.backup, s, opts)
+	}
+	switch {
+	case errors.Is(err, store.ErrLocked):
+		slog.Error("the daemon is running: stop the container first", "command", name, "error", err)
+		return 1
+	case err != nil:
+		attrs := []any{"error", err}
+		if aside != "" {
+			attrs = append(attrs, "aside", aside)
+		}
+		slog.Error(name+" failed", attrs...)
+		return 1
+	}
+	slog.Info(name+" done; restart the container", "aside", aside)
+	return 0
 }

@@ -1,0 +1,67 @@
+{
+  "items": [
+    {
+      "first_seen": "2026-11-09T14:30:00Z",
+      "key": "nyaa:1902345",
+      "title": "[SubsPlease] Frieren S01 (1080p)",
+      "tracker": "nyaa",
+      "seadex": "best",
+      "copies": [
+        {
+          "grab": {
+            "created_at": "2026-11-09T12:00:00Z",
+            "state_at": "2026-11-09T14:30:00Z",
+            "grabbed_at": "2026-11-09T12:00:00Z",
+            "progress": 42,
+            "arr": "sonarr",
+            "source": "feed",
+            "state": "downloading",
+            "step": "downloading",
+            "title": "[Best] Frieren S01",
+            "indexer": "seadex-scout (Nyaa)",
+            "step_message": [
+              "Downloading"
+            ],
+            "id": 7,
+            "seq": 90300,
+            "al_id": 154587,
+            "item": 501,
+            "episode_count": 28,
+            "imported_count": 0,
+            "in_progress": true,
+            "baseline": false
+          },
+          "id": "154587:sonarr",
+          "arr": "sonarr",
+          "title": "Frieren",
+          "monitored": true
+        }
+      ],
+      "bytes": 1073741824,
+      "al_id": 154587
+    },
+    {
+      "first_seen": "2026-11-09T12:00:00Z",
+      "key": "ab:88231",
+      "title": "[Arid] Look Back (BD 1080p)",
+      "tracker": "ab",
+      "seadex": "alt",
+      "copies": [
+        {
+          "arr": "radarr",
+          "monitored": false
+        }
+      ],
+      "al_id": 2
+    }
+  ],
+  "next_cursor": "c2VhbGVkLW5leHQ",
+  "prev_cursor": "c2VhbGVkLXByZXY",
+  "offset": 50,
+  "total": 186,
+  "store_epoch": "0123456789abcdeffedcba9876543210",
+  "build": "v3.0.0-dev.3",
+  "rev": 4812,
+  "seq": 90311,
+  "wire": 1
+}

@@ -68,7 +68,7 @@ func TestCompareAltGroups(t *testing.T) {
 			entry := seadex.Entry{AniListID: 154587, Torrents: append([]seadex.Torrent{best}, tt.others...)}
 			m := match.Match{Item: item, Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: 1}}
 
-			got := tt.c.Compare([]match.Match{m})
+			got := Findings(tt.c.Compare([]match.Match{m}))
 
 			if len(got) != 1 || got[0].Status != StatusBetter || got[0].RecommendedGroup != "SubsPlease" {
 				t.Fatalf("Compare(%s) = %+v, want one better_release finding recommending SubsPlease", tt.name, got)
@@ -101,7 +101,7 @@ func TestCompareAltGroupsOnEveryStatus(t *testing.T) {
 			}}
 			m := match.Match{Item: item, Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: 1}}
 
-			got := comparer(filter.Options{}).Compare([]match.Match{m})
+			got := Findings(comparer(filter.Options{}).Compare([]match.Match{m}))
 
 			if len(got) != 1 || got[0].Status != tt.wantStatus {
 				t.Fatalf("Compare(held %v, incomplete %v) = %+v, want one %s finding", tt.held, tt.incomplete, got, tt.wantStatus)

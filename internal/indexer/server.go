@@ -3,250 +3,177 @@ package indexer
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
-	"strings"
 	"time"
 
-	"github.com/cplieger/httpx/v5"
-	"github.com/cplieger/seadex-scout/internal/secretref"
-	"github.com/cplieger/webhttp/v4"
+	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/httpserver/v3"
+	"github.com/cplieger/seadex-scout/internal/feedkeys"
+	"github.com/cplieger/seadex-scout/internal/feedscope"
+	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/telemetry"
 )
 
-const (
-	shutdownGrace     = 10 * time.Second
-	readHeaderTimeout = 15 * time.Second
-	readTimeout       = 30 * time.Second
-	idleTimeout       = 120 * time.Second
-	// maxHeaderBytes bounds the request line plus headers, the pre-auth allocation gate
-	// this endpoint's shape allows and webhttp leaves to the app.
-	maxHeaderBytes = 16 << 10
-)
-
-// writeTimeout bounds a stalled response consumer. net/http arms it when
-// request headers are read, so it must cover everything the handler can spend
-// before writing the body: the full Prowlarr retry budget plus a one-minute
-// render margin, derived from the budget's own constants so it stays valid if
-// the retry policy changes. A var so a test can shorten it.
-var writeTimeout = upstreamMaxAttempts*upstreamAttemptTimeout +
-	(upstreamMaxAttempts-1)*httpx.RetryAfterCap + time.Minute
-
-// listenAddr is the fixed LAN bind address for the Torznab feed server. The port
-// is an internal detail (the compose port mapping publishes it), not an
-// operator-tuned setting. A var purely as a test seam: the lifecycle tests point
-// it at an ephemeral port so they never collide with a real deployment's :9118.
-var listenAddr = ":9118"
-
-// unusableFeedKey reports whether the configured feed_api_key cannot be trusted as
-// the feed's authentication gate: it is absent, or it still holds an unexpanded
-// environment-variable reference in EITHER spelling. The second case matters
-// because this key IS the gate - a placeholder is guessable from the public
-// config.example, and the /ab RSS body's download links carry the operator's
-// AnimeBytes passkey. The reference test is internal/secretref's, shared with
-// internal/config, so the two cannot disagree about which spellings count.
-func unusableFeedKey(key string) bool { return secretref.Unusable(key) }
-
-// unusableABPasskey reports whether indexer.ab_passkey can build a grabbable
-// AnimeBytes link: it cannot when absent, and it cannot when it still holds an
-// environment-variable reference - url.PathEscape would mint that placeholder into
-// every AB download link, so every arr grab fails at the tracker while the feed
-// reports success. Both take the documented empty-passkey path instead.
-func unusableABPasskey(passkey string) bool { return secretref.Unusable(passkey) }
-
-// run serves the Torznab endpoint from the current feed snapshot until ctx is
-// cancelled. It first starts the snapshot cache's own reload clock - the one piece
-// of startup work, owned by this lifecycle method rather than by New - then listens
-// immediately, so an arr's caps Test succeeds right away. It serves whatever feed
-// the last compare cycle produced, taking this process's cycles in-process and a
-// `poll` cycle's from the file. It owns no health marker, so a feed failure never
-// flips container health.
-func (ix *Indexer) run(ctx context.Context) error {
-	// Fail closed at the network boundary: config.Validate already rejects an empty
-	// or unresolved feed_api_key on the daemon path, but any alternate construction
-	// must never bind and serve the passkey-bearing feed behind a guessable or
-	// absent gate. Field-name-only: the rejected value is a credential.
-	if ix.keyUnusable {
-		return errors.New("indexer: indexer.feed_api_key is empty or an unresolved ${VAR} reference, so the Torznab feed is not served")
-	}
-	// An unexpanded ${VAR} passkey cannot build a grabbable AB link, so a feed with
-	// AnimeBytes ON takes the empty-passkey path. Say why once at startup: config
-	// only rejects the unresolved form for feed_api_key. Gated on the tracker being
-	// enabled, so a blank ab_torznab_url is not nudged about a parked passkey.
-	if ix.enablement.enabled(upstreamAB) && secretref.Unexpanded(ix.enablement.ABPasskey) {
-		ix.log.Warn("indexer.ab_passkey still holds an unexpanded environment-variable reference " +
-			"(${VAR} or $VAR); the variable is unset or not allowlisted " +
-			"(SONARR_/RADARR_/SEADEX_SCOUT_), so no grabbable AnimeBytes link can be derived - " +
-			"the /ab RSS feed answers a Torznab error until it is set")
-	}
-	// The one piece of startup work, deliberately here and not in New. The cache's
-	// loader goroutine lives for ctx, so it stops with the server.
-	ix.cache.start(ctx)
-	// Bind up front so a port-in-use error surfaces synchronously and is returned to
-	// the daemon's startIndexer. The feed owns no health marker, so a bind failure
-	// never flips container health.
-	var lc net.ListenConfig
-	ln, err := lc.Listen(ctx, "tcp", listenAddr)
-	if err != nil {
-		return fmt.Errorf("indexer listen on %s: %w", listenAddr, err)
-	}
-
-	// The HTTP surface rides the shared webhttp plumbing: bootstrap plus graceful
-	// shutdown here, the middleware stack in chain.
-	srv := webhttp.NewServer(ix.chain(),
-		webhttp.WithReadHeaderTimeout(readHeaderTimeout),
-		webhttp.WithReadTimeout(readTimeout),
-		webhttp.WithIdleTimeout(idleTimeout),
-		webhttp.WithWriteTimeout(writeTimeout),
-		webhttp.WithMaxHeaderBytes(maxHeaderBytes),
-	)
-
-	ix.log.Info("seadex-scout indexer listening",
-		"addr", listenAddr, "upstreams", len(ix.upstreams))
-
-	if err := webhttp.Run(ctx, srv, ln, nil, webhttp.WithShutdownGrace(shutdownGrace)); err != nil {
-		return fmt.Errorf("indexer server: %w", err)
-	}
-	ix.log.Info("indexer shutdown complete", "cause", context.Cause(ctx))
-	return nil
+// WriteTimeout is the Torznab tree's write deadline, which bounds a stalled
+// response consumer. It is armed when the request is routed, so it must
+// cover everything the handler can spend before writing the body: the
+// Prowlarr query's one attempt plus a one-minute render margin.
+func WriteTimeout() time.Duration {
+	return upstreamAttemptTimeout + time.Minute
 }
 
-// torznabErrorResponder is the webhttp Recoverer ErrorResponder for the Torznab
-// feed: it renders a recovered panic's 500 as a Torznab <error> document on the XML
-// content type the arrs expect. Recoverer already logged the panic and only calls
-// this when the response has not been committed.
-func torznabErrorResponder(w http.ResponseWriter, _ *http.Request, status int, _ webhttp.ErrorCode, msg string) {
-	noCacheHeaders(w.Header())
-	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
-	w.WriteHeader(status)
-	_, _ = io.WriteString(w, renderError(errCodeUnknown, msg))
-}
+// feedKeyNotSet is the API Disabled answer's and its log line's reason.
+var feedKeyNotSet = "no feed key set: create one in Settings → Indexer or set " + string(settings.SecretFeedKey)
 
-// noCacheHeaders marks a Torznab response as non-cacheable. The authenticated
-// /ab RSS body embeds the operator's AnimeBytes passkey in its download links,
-// so no cache may retain the representation beyond the request lifetime.
-func noCacheHeaders(h http.Header) {
-	h.Set("Cache-Control", "private, no-store, max-age=0")
-	h.Set("Pragma", "no-cache")
-}
+// UnusableABPasskey reports whether ab_passkey cannot build a grabbable
+// AnimeBytes link, which takes the documented empty-passkey path and leaves
+// the ab scope not configured. Only emptiness is checked: the passkey
+// arrives by its fixed variable name.
+func UnusableABPasskey(passkey string) bool { return passkey == "" }
 
-// rejectTorznab renders a Torznab <error> rejection and logs one INFO line naming
-// the reason. The implicit HTTP 200 is deliberate: Torznab error documents ride
-// 200 and the arrs classify by the <error> body, which is what surfaces the
-// description on Prowlarr's save-test. Only a recovered panic writes a real 5xx.
-func (ix *Indexer) rejectTorznab(w http.ResponseWriter, scope, reason string, code int, msg string) {
-	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
-	_, _ = io.WriteString(w, renderError(code, msg))
-	ix.log.Info("indexer request rejected", "scope", scope, "reason", reason)
-}
+// limitReached is the limiter's description, the one the arrs' Newznab parsers
+// read as a request limit.
+const limitReached = "Request limit reached"
 
 // logParam bounds and cleans a request-controlled string (URL path, Host, Torznab
 // query params) before it reaches a log line - the same emit-boundary policy
 // sanitizeUpstreamText applies: single-line rune safety, then a 256-byte cap on a
-// rune boundary. maxHeaderBytes already refuses the megabyte shape, so this is the
-// SECOND bound: it cuts a param that is legal at 16 KiB down to a legible field.
+// rune boundary. The listener's header limit already refuses the megabyte shape,
+// so this is the SECOND bound: it cuts a param that is legal at 16 KiB down to a
+// legible field.
 func logParam(s string) string { return capLogText(s, 256) }
 
-// handler builds the HTTP mux (a single Torznab endpoint).
-func (ix *Indexer) handler() http.Handler {
+// mux builds the HTTP mux (a single Torznab endpoint).
+func (ix *Indexer) mux() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", ix.serve)
 	return mux
 }
 
-// chain assembles the middleware stack run serves. SecurityHeaders is
-// deliberately OUTERMOST so every response carries it, including a recovered
-// panic's 500 and authFailureLimiter's short-circuiting 429.
-func (ix *Indexer) chain() http.Handler {
-	return webhttp.Chain(ix.handler(),
-		// default-src 'none' is the whole policy this endpoint needs: every response is
-		// a self-contained document with no subresources, so an inert document is the
-		// correct browser reading of the credential-bearing /ab feed.
-		webhttp.SecurityHeaders(webhttp.WithCSP("default-src 'none'")),
+// Handler is the feed: the endpoint with its middleware stack. The product
+// port's Torznab tree (internal/server) runs it inside the host check and
+// the one header wrapper every Torznab answer carries, a recovered panic's
+// and authFailureLimiter's 429 included.
+func (ix *Indexer) Handler() http.Handler {
+	return httpserver.Chain(ix.mux(),
 		ix.authFailureLimiter(),
-		webhttp.Logging(webhttp.WithLogger(ix.log), webhttp.WithClientIP()),
-		webhttp.Recoverer(
-			webhttp.WithRecoverLogger(ix.log),
-			webhttp.WithRecoverResponder(torznabErrorResponder),
+		httpserver.Logging(httpserver.WithLogger(ix.log), httpserver.WithClientIPFunc(ix.clientIP)),
+		httpserver.Recoverer(
+			httpserver.WithRecoverLogger(ix.log),
+			httpserver.WithRecoverResponder(func(w http.ResponseWriter, _ *http.Request, _ int, _ errcode.Code, msg string) {
+				WriteError(w, msg)
+			}),
 		),
 		// The feed renders up to maxRenderedFeedBytes of RSS; "+xml" covers rss+xml.
-		webhttp.Gzip(webhttp.WithGzipTypes("application/xml", "+xml")),
+		httpserver.Gzip(httpserver.WithGzipTypes("application/xml", "+xml")),
 	)
 }
 
-// authFailureLimiter rate-limits bad-apikey requests through webhttp's failed-auth
-// preset, which owns the tuning: a shared token bucket of burst 10 with one token
-// every 6s, and a 429 envelope of code "too_many_auth_failures". Those numbers used
-// to be local constants hand-copied by sibling services. The human message stays
-// caller-owned, because naming the credential is what makes the refusal legible.
-func (ix *Indexer) authFailureLimiter() webhttp.Middleware {
-	return webhttp.FailedAuthRateLimit(func(r *http.Request) bool {
-		return !ix.keyUnusable && !ix.verifyKey.Verify(r.URL.Query().Get("apikey"))
-	}, "too many failed apikey attempts")
+// authFailureLimiter rate-limits bad-apikey requests through httpserver's failed-auth
+// preset, which owns the tuning (a shared bucket of burst 10, one token every 6s),
+// answering its 429 as a Torznab refusal beside the preset's Retry-After.
+func (ix *Indexer) authFailureLimiter() httpserver.Middleware {
+	return httpserver.FailedAuthRateLimit(func(r *http.Request) bool {
+		_, err := ix.verifyKey(r.Context(), r.URL.Query().Get("apikey"))
+		return errors.Is(err, feedkeys.ErrRefused)
+	}, limitReached, httpserver.WithRateLimitResponder(func(w http.ResponseWriter, _ *http.Request, status int, _ errcode.Code, msg string) {
+		WriteRefusal(w, status, codeUnknown, msg)
+	}))
 }
 
-// serve handles the Torznab endpoint. Every request must address a specific tracker
-// feed - /nyaa or /ab by path, or a nyaa.*/ab.* host; an unscoped request is 404.
-// t=caps returns capabilities, everything else proxies that tracker's Prowlarr
-// endpoint filtered to SeaDex's curation. Each response policy lives in a helper.
+// verifyKey is the presented key's verdict from ix.keys, or ErrNoneSet with
+// no verifier.
+func (ix *Indexer) verifyKey(ctx context.Context, presented string) (telemetry.Key, error) {
+	if ix.keys == nil {
+		return telemetry.Key{}, feedkeys.ErrNoneSet
+	}
+	return ix.keys.Verify(ctx, presented)
+}
+
+// serve handles the Torznab endpoint and hands the sink one record of how it
+// answered, a panic included.
 func (ix *Indexer) serve(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	if !ix.authorizeRequest(w, r, q) {
+	rec := ix.startRecord(r, q)
+	returned := false
+	defer func() { ix.finishRecord(&rec, returned) }()
+	ix.answer(w, r, q, &rec)
+	returned = true
+}
+
+// answer applies serve's policies in order, filling rec as each decides.
+// Every request must address a specific tracker feed - /nyaa or /ab by path,
+// or a nyaa.*/ab.* host - and a function the caps offer. t=caps returns
+// capabilities, everything else proxies that tracker's Prowlarr endpoint
+// filtered to SeaDex's curation. Each response policy lives in a helper.
+func (ix *Indexer) answer(w http.ResponseWriter, r *http.Request, q url.Values, rec *telemetry.Request) {
+	if !ix.authorizeRequest(w, r, q, rec) {
 		return
 	}
-	// Every authenticated caps/error/feed response is marked non-cacheable up front:
-	// the /ab RSS body embeds the operator's AnimeBytes passkey in its download
-	// links, and no cache may retain that body beyond the request.
-	noCacheHeaders(w.Header())
 	scope, ok := ix.requireScope(w, r)
 	if !ok {
+		reject(rec, telemetry.ReasonNoScope)
+		return
+	}
+	rec.Scope = scope
+	if refuseFunction(w, q) {
+		reject(rec, telemetry.ReasonNoSuchFunction)
 		return
 	}
 	if ix.serveCaps(w, q, scope) {
 		return
 	}
 	if ix.rejectMissingABPasskey(w, q, scope) {
+		reject(rec, telemetry.ReasonABPasskey)
 		return
 	}
-	ix.serveQuery(w, r, q, scope)
+	ix.serveQuery(w, r, q, scope, rec)
 }
 
 // authorizeRequest applies serve's authentication policy and reports whether
 // the request may proceed; on rejection the response has been written.
-func (ix *Indexer) authorizeRequest(w http.ResponseWriter, r *http.Request, q url.Values) bool {
-	if ix.keyUnusable {
-		// Fail closed at the handler too: run already refuses to bind with an empty or
-		// unresolved feed_api_key, but a second independent guard keeps a future
-		// construction path from serving the passkey-bearing feed behind an absent or
-		// guessable gate - and it distinguishes "auth not configured" (this 503) from
-		// "wrong key" (the 401 below).
-		ix.log.Error("indexer request rejected", "reason", "feed_api_key not configured", "path", logParam(r.URL.Path))
-		http.Error(w, "service unavailable: feed_api_key not configured", http.StatusServiceUnavailable)
+func (ix *Indexer) authorizeRequest(w http.ResponseWriter, r *http.Request, q url.Values, rec *telemetry.Request) bool {
+	key, err := ix.verifyKey(r.Context(), q.Get("apikey"))
+	switch {
+	case errors.Is(err, feedkeys.ErrNoneSet):
+		// Fail closed: the passkey-bearing feed is never served behind an absent
+		// gate, and "API Disabled" stays distinct from the wrong-key answer, which
+		// an arr shows as an invalid API key.
+		ix.log.Error("indexer request rejected", "reason", feedKeyNotSet, "path", logParam(r.URL.Path))
+		WriteDisabled(w, feedKeyNotSet)
+		reject(rec, telemetry.ReasonFeedKeyNotSet)
 		return false
-	}
-	// Constant-time verification, with the length side-channel (CWE-208) closed by
-	// comparing fixed-length SHA-256 digests rather than raw strings, lives in the
-	// shared library; the verifier is built once in New.
-	if !ix.verifyKey.Verify(q.Get("apikey")) {
+	case errors.Is(err, feedkeys.ErrRefused):
 		// Volume is bounded upstream: authFailureLimiter 429s over-budget bad-key
 		// requests before the access logger, so this line is capped at its rate.
-		ix.log.Info("indexer request rejected", "reason", "bad apikey", "path", logParam(r.URL.Path), "client_ip", webhttp.ClientIP(r))
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		ix.log.Info("indexer request rejected", "reason", "bad apikey", "path", logParam(r.URL.Path), "client_ip", ix.clientIP(r))
+		WriteRefusal(w, http.StatusOK, codeBadCredentials, badCredentials)
+		reject(rec, telemetry.ReasonBadKey)
+		return false
+	case err != nil:
+		// A key the table cannot be read for is neither verified nor refused:
+		// the bad-key answer would tell the arr its key is stale.
+		ix.log.Error("indexer request failed: the feed keys could not be read", "path", logParam(r.URL.Path), "error", err)
+		WriteRefusal(w, http.StatusServiceUnavailable, codeUnknown, "the feed keys could not be read")
+		rec.Outcome, rec.Reason = telemetry.OutcomeFault, telemetry.ReasonFeedKeysUnreadable
 		return false
 	}
+	rec.Key = key
 	return true
 }
 
 // requireScope resolves the request's tracker scope and reports whether one
-// was addressed; an unscoped request has been answered with the 404.
+// was addressed; an unscoped request has been answered with code 300. The
+// product port's split sends the feed only requests feedscope.For scopes, so
+// that answer is the handler's own when it is served alone.
 func (ix *Indexer) requireScope(w http.ResponseWriter, r *http.Request) (string, bool) {
-	scope := scopeFor(r.Host, r.URL.Path)
+	scope := feedscope.For(r.Host, r.URL.Path)
 	if scope == "" {
-		ix.log.Info("indexer request rejected", "reason", "no tracker scope", "path", logParam(r.URL.Path), "host", logParam(r.Host), "client_ip", webhttp.ClientIP(r))
-		http.Error(w, "not found: address a tracker feed at /nyaa or /ab", http.StatusNotFound)
+		ix.log.Info("indexer request rejected", "reason", "no tracker scope", "path", logParam(r.URL.Path), "host", logParam(r.Host), "client_ip", ix.clientIP(r))
+		WriteRefusal(w, http.StatusOK, codeNoSuchItem, "No such item: address a tracker feed at /nyaa or /ab")
 		return "", false
 	}
 	return scope, true
@@ -255,12 +182,12 @@ func (ix *Indexer) requireScope(w http.ResponseWriter, r *http.Request) (string,
 // serveCaps answers a t=caps capabilities request, reporting whether it
 // handled the request.
 func (ix *Indexer) serveCaps(w http.ResponseWriter, q url.Values, scope string) bool {
-	if !strings.EqualFold(strings.TrimSpace(q.Get("t")), "caps") {
+	if !isCaps(q) {
 		return false
 	}
 	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
 	_, _ = io.WriteString(w, renderCaps())
-	ix.log.Info("indexer request", "scope", scope, "t", "caps")
+	ix.log.Debug("indexer request", "scope", scope, "t", "caps")
 	return true
 }
 
@@ -271,25 +198,27 @@ func (ix *Indexer) serveCaps(w http.ResponseWriter, q url.Values, scope string) 
 // Prowlarr's save-test fails with a reason. An AB search is unaffected (it proxies
 // Prowlarr), and an UNCONFIGURED AB tracker is not nudged at all.
 func (ix *Indexer) rejectMissingABPasskey(w http.ResponseWriter, q url.Values, scope string) bool {
-	if scope != upstreamAB || !ix.enablement.enabled(upstreamAB) || !unusableABPasskey(ix.enablement.ABPasskey) || !isFeedRequest(q) {
+	if scope != upstreamAB || !ix.enablement.enabled(upstreamAB) || !UnusableABPasskey(ix.enablement.ABPasskey) || !isFeedRequest(q) {
 		return false
 	}
-	ix.rejectTorznab(w, scope, "ab passkey not configured", errCodeIncorrectCredentials,
-		"AnimeBytes passkey not configured: set indexer.ab_passkey in seadex-scout to serve the AnimeBytes feed")
+	WriteError(w, "AnimeBytes passkey not configured: set indexer.ab_passkey in seadex-scout to serve the AnimeBytes feed")
+	ix.log.Info("indexer request rejected", "scope", scope, "reason", "ab passkey not configured")
 	return true
 }
 
 // serveQuery runs the tracker query and renders the feed, translating the two
 // local-fault outcomes (snapshot unavailable, total upstream failure) into Torznab
-// errors, then logs the one INFO line per request.
-func (ix *Indexer) serveQuery(w http.ResponseWriter, r *http.Request, q url.Values, scope string) {
+// errors, then logs the one DEBUG line per request and fills rec's counts.
+func (ix *Indexer) serveQuery(w http.ResponseWriter, r *http.Request, q url.Values, scope string, rec *telemetry.Request) {
 	items, stats, fault := ix.query(r.Context(), q, scope)
 	// A request that could not answer with a feed at all arrives as a fault carrying
 	// its own Torznab error text: an empty 200 feed would read as a clean no-match,
 	// silently recording the fault as a successful search. One arm here means a new
 	// fault cannot be forgotten into a false-empty feed.
 	if fault != nil {
-		ix.rejectTorznab(w, scope, fault.summary, fault.code, fault.detail)
+		WriteRefusal(w, fault.status, codeUnknown, fault.detail)
+		ix.log.Info("indexer request rejected", "scope", scope, "reason", fault.summary)
+		rec.Outcome, rec.Reason = telemetry.OutcomeFault, fault.reason
 		return
 	}
 	doc, rendered := renderFeed(items)
@@ -311,7 +240,7 @@ func (ix *Indexer) serveQuery(w http.ResponseWriter, r *http.Request, q url.Valu
 		if errors.Is(err, os.ErrDeadlineExceeded) {
 			ix.log.Warn("indexer feed write deadline expired mid-body; the arr received a partial feed",
 				"scope", scope, "rendered_items", rendered,
-				"write_timeout", writeTimeout, "error", err)
+				"write_timeout", WriteTimeout(), "error", err)
 		} else {
 			ix.log.Debug("indexer feed write failed; client received a partial feed",
 				"scope", scope, "rendered_items", rendered, "error", err)
@@ -327,8 +256,11 @@ func (ix *Indexer) serveQuery(w http.ResponseWriter, r *http.Request, q url.Valu
 			"rendered_items", rendered,
 			"max_bytes", maxRenderedFeedBytes)
 	}
-	// One INFO line per request: the incoming Torznab params plus a result summary.
-	ix.log.Info("indexer request",
+	rec.Returned, rec.Truncated = rendered, rendered < len(items)
+	rec.Curated, rec.Catalogue = stats.curated, stats.catalogue
+	rec.Placeholder, rec.IdentityConflicts = stats.placeholder, stats.identityConflicts
+	// The record is the request's store; this line is its debug trace.
+	ix.log.Debug("indexer request",
 		"scope", scope,
 		"t", logParam(q.Get("t")),
 		"q", logParam(q.Get("q")),
@@ -344,53 +276,4 @@ func (ix *Indexer) serveQuery(w http.ResponseWriter, r *http.Request, q url.Valu
 		"placeholder", stats.placeholder,
 		"identity_conflicts", stats.identityConflicts,
 		"returned", rendered)
-}
-
-// scopeFor resolves which tracker's results a request targets: the URL path first,
-// the Host subdomain as a fallback, or "" when neither names a tracker - which
-// serve treats as 404, since there is no combined feed. Serving per-tracker lets an
-// arr treat the feed as two indexers and gate each tracker's RSS/search use with
-// that indexer's own flags. Two addressing styles are supported so it works
-// whether seadex-scout shares a host with the arrs or sits behind a proxy.
-func scopeFor(host, path string) string {
-	if s := scopeFromPath(path); s != "" {
-		return s
-	}
-	return scopeFromHost(host)
-}
-
-// scopeFromPath maps the URL path to a tracker via its first segment: "/nyaa..."
-// -> nyaa, "/ab..." -> ab, anything else (including "/" and a bare "/api") -> ""
-// (no tracker; serve 404s it).
-func scopeFromPath(p string) string { return scopeFromToken(firstSegment(p)) }
-
-// scopeFromHost maps a request Host to a tracker via its leading DNS label:
-// nyaa.example.com -> nyaa, ab.example.com -> ab, anything else -> "". This lets a
-// reverse proxy route per-tracker subdomains to the one port with no path rewrite;
-// the Host must reach the app unmodified.
-func scopeFromHost(host string) string {
-	canonical := webhttp.CanonicalHost(host)
-	if canonical == "" {
-		return ""
-	}
-	label, _, _ := strings.Cut(canonical, ".")
-	return scopeFromToken(label)
-}
-
-// scopeFromToken maps a lowercased tracker token (a path segment or DNS
-// label) to its feed scope, or "" for any non-tracker token.
-func scopeFromToken(s string) string {
-	if validScope(s) {
-		return s
-	}
-	return ""
-}
-
-// firstSegment returns the first non-empty path segment, lowercased.
-func firstSegment(p string) string {
-	p = strings.TrimLeft(p, "/")
-	if i := strings.IndexByte(p, '/'); i >= 0 {
-		p = p[:i]
-	}
-	return strings.ToLower(p)
 }

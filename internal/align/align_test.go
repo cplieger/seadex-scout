@@ -39,9 +39,9 @@ func TestItemKind(t *testing.T) {
 }
 
 // TestScopeKindString pins the operator-facing scope vocabulary align owns: the
-// label rides the daemon finding line's scope attribute (internal/compare's
-// Finding.Scope) and the audit report's scope cell, so a swapped or dropped arm
-// mislabels every finding of that kind in Loki without failing anything else.
+// label is internal/compare's Finding.Scope and the audit report's scope cell,
+// so a swapped or dropped arm mislabels every finding of that kind without
+// failing anything else.
 // The zero value must read "series": ScopeWholeSeries is the conservative
 // default an unset kind falls back to.
 func TestScopeKindString(t *testing.T) {

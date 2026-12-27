@@ -1,0 +1,290 @@
+package arrwalk
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/cplieger/arrapi/v4"
+	"github.com/cplieger/go/callgate"
+	"github.com/cplieger/go/httpclient/v2"
+)
+
+// FailureCode names the one class of a failed arr call.
+type FailureCode string
+
+// The failure classes. FailureOutcomeUnknown comes only from ClassifyCommand,
+// and FailureNotSent is a call the arr's gate refused, which sent nothing.
+const (
+	FailureChanged        FailureCode = "arr_changed"
+	FailureUnsupported    FailureCode = "arr_unsupported"
+	FailureUnauthorized   FailureCode = "arr_unauthorized"
+	FailureStatus         FailureCode = "arr_status"
+	FailureBadAnswer      FailureCode = "arr_bad_answer"
+	FailureTimeout        FailureCode = "arr_timeout"
+	FailureUnreachable    FailureCode = "arr_unreachable"
+	FailureOutcomeUnknown FailureCode = "outcome_unknown"
+	FailureEpisodesFailed FailureCode = "arr_episodes_failed"
+	FailureNotSent        FailureCode = "arr_not_sent"
+)
+
+// ArrFailure is a classified arr failure. Status is set for
+// FailureUnauthorized and FailureStatus, Transient for FailureStatus, Cause
+// (httpclient's cause name) for FailureUnreachable, Reason with App, Version and
+// Current for FailureUnsupported, Reason and Until for FailureNotSent, Failed
+// and Kept for FailureEpisodesFailed, and Detail, the arr's own message with the API key redacted
+// (TestClassifyDetailHoldsNoKey), for a 403 and FailureStatus. DeadlineMS is the caller's to set on a FailureTimeout when
+// its own deadline passed. MayHaveRun is set by ClassifyCommand only.
+type ArrFailure struct {
+	Until      time.Time
+	Code       FailureCode
+	Reason     string
+	App        string
+	Version    string
+	Current    string
+	Detail     string
+	Cause      string
+	Status     int
+	DeadlineMS int64
+	Failed     int
+	Kept       int
+	Transient  bool
+	MayHaveRun bool
+}
+
+// Redact makes arr-written text fit to store. The composition root hands
+// its held Redactor's Text (internal/arrtext) to every table that stores
+// such text, so a secret an arr's reply quotes never sits outside its seal.
+type Redact func(string) string
+
+// All is each of xs through r, nil for none.
+func (r Redact) All(xs []string) []string {
+	if len(xs) == 0 {
+		return nil
+	}
+	out := make([]string, len(xs))
+	for i, x := range xs {
+		out[i] = r(x)
+	}
+	return out
+}
+
+// Redacted is f with the arr's own words through redact: Detail, the arr's
+// message, and App, Version and Current, which the arr reports about
+// itself. Code, Reason and Cause are the classifier's own names
+// (TestRedactedTakesEveryArrText).
+func (f *ArrFailure) Redacted(redact Redact) ArrFailure {
+	g := *f
+	g.Detail, g.App, g.Version, g.Current = redact(g.Detail), redact(g.App), redact(g.Version), redact(g.Current)
+	return g
+}
+
+// EpisodeBudgetError is a Sonarr walk stopped by its own episode reads: Failed
+// of its Kept series failed, reaching the walk's failure budget or every kept
+// series. It wraps no arr error; each series' own read failure is logged.
+type EpisodeBudgetError struct {
+	Failed int
+	Kept   int
+}
+
+func (e *EpisodeBudgetError) Error() string {
+	if e.Failed >= episodeFailureBudget {
+		return fmt.Sprintf("episode fetches: %d of %d kept series failed, hitting the walk failure budget of %d", e.Failed, e.Kept, episodeFailureBudget)
+	}
+	return fmt.Sprintf("episode fetches: all %d kept series failed", e.Failed)
+}
+
+// LogAttrs is the one builder of an arr-fault diagnostics line's attributes,
+// from the result of the classifier the call itself used: class, then status,
+// cause, reason, until, may_have_run, failed and kept, each only when set, and none
+// when ok is false. It classifies nothing and carries no arr-written text.
+func LogAttrs(f ArrFailure, ok bool) []any { //nolint:gocritic // by value, so LogAttrs(Classify(err)) passes the classifier's results as returned
+	if !ok {
+		return nil
+	}
+	attrs := []any{"class", string(f.Code)}
+	if f.Status != 0 {
+		attrs = append(attrs, "status", f.Status)
+	}
+	if f.Cause != "" {
+		attrs = append(attrs, "cause", f.Cause)
+	}
+	if f.Code == FailureUnsupported || f.Code == FailureNotSent {
+		attrs = append(attrs, "reason", f.Reason)
+	}
+	if !f.Until.IsZero() {
+		attrs = append(attrs, "until", f.Until)
+	}
+	if f.MayHaveRun {
+		attrs = append(attrs, "may_have_run", true)
+	}
+	if f.Code == FailureEpisodesFailed {
+		attrs = append(attrs, "failed", f.Failed, "kept", f.Kept)
+	}
+	return attrs
+}
+
+// unsupportedReasons names arrapi's UnsupportedReason values; any other value
+// is "unknown", since arrapi may add reasons.
+var unsupportedReasons = map[arrapi.UnsupportedReason]string{
+	arrapi.ReasonV5Unreachable:      "v5_unreachable",
+	arrapi.ReasonUnsupportedVersion: "unsupported_version",
+	arrapi.ReasonUnknownGeneration:  "unknown_generation",
+	arrapi.ReasonWrongApp:           "wrong_app",
+	arrapi.ReasonNotAPI:             "not_api",
+	arrapi.ReasonNoVersionHeader:    "no_version_header",
+}
+
+// notSentReasons are the refusals an arr gate gives, each with its code by
+// name; any other refusal is "unknown", a fault in the app's build.
+var notSentReasons = []struct {
+	sentinel error
+	reason   string
+}{
+	{callgate.ErrHeld, string(callgate.CodeHeld)},
+	{callgate.ErrCooling, string(callgate.CodeCooling)},
+	{callgate.ErrCredentialWait, string(callgate.CodeCredentialWait)},
+	{callgate.ErrCredentialDisabled, string(callgate.CodeCredentialDisabled)},
+	{callgate.ErrDestinationRefused, string(callgate.CodeDestinationRefused)},
+}
+
+// notSentReason is refused's reason by the sentinel it matches.
+func notSentReason(refused *callgate.RefusedError) (string, bool) {
+	for _, r := range notSentReasons {
+		if errors.Is(refused, r.sentinel) {
+			return r.reason, true
+		}
+	}
+	return "unknown", false
+}
+
+// Classify names a failed arr call. ok is false for a nil error and for a
+// cancelled context, which the caller records and shows nothing for.
+func Classify(err error) (f ArrFailure, ok bool) {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return ArrFailure{}, false
+	}
+	if e, ok := errors.AsType[*EpisodeBudgetError](err); ok {
+		return ArrFailure{Code: FailureEpisodesFailed, Failed: e.Failed, Kept: e.Kept}, true
+	}
+	if e, ok := errors.AsType[*callgate.RefusedError](err); ok {
+		reason, known := notSentReason(e)
+		if !known {
+			slog.Error("an arr gate refused a call with a code no arr gate gives", "code", string(e.Code))
+		}
+		return ArrFailure{Code: FailureNotSent, Reason: reason, Until: e.Until}, true
+	}
+	if f, ok := classifyArrapi(err); ok {
+		return f, true
+	}
+	return classifyTransport(err), true
+}
+
+// classifyArrapi names one of arrapi's own error types, in this order:
+// a ServerChangedError first, because it unwraps to the StatusError it
+// carries and errors.As walks depth-first.
+func classifyArrapi(err error) (ArrFailure, bool) {
+	if _, ok := errors.AsType[*arrapi.ServerChangedError](err); ok {
+		return ArrFailure{Code: FailureChanged}, true
+	}
+	if e, ok := errors.AsType[*arrapi.UnsupportedAPIError](err); ok {
+		reason, known := unsupportedReasons[e.Reason]
+		if !known {
+			reason = "unknown"
+		}
+		return ArrFailure{Code: FailureUnsupported, Reason: reason, App: e.App, Version: e.Version, Current: e.Current}, true
+	}
+	if e, ok := errors.AsType[*arrapi.StatusError](err); ok {
+		switch e.Code {
+		case http.StatusUnauthorized:
+			return ArrFailure{Code: FailureUnauthorized, Status: e.Code}, true
+		case http.StatusForbidden:
+			return ArrFailure{Code: FailureUnauthorized, Status: e.Code, Detail: e.Message}, true
+		}
+		return ArrFailure{Code: FailureStatus, Status: e.Code, Transient: e.IsTransient(), Detail: e.Message}, true
+	}
+	if _, ok := errors.AsType[*arrapi.DecodeError](err); ok {
+		return ArrFailure{Code: FailureBadAnswer}, true
+	}
+	if _, ok := errors.AsType[*arrapi.ResponseTooLargeError](err); ok {
+		return ArrFailure{Code: FailureBadAnswer}, true
+	}
+	return ArrFailure{}, false
+}
+
+// classifyTransport names an error arrapi did not type by its httpclient cause. A
+// capped body is a bad answer, as arrapi's own ResponseTooLargeError is.
+func classifyTransport(err error) ArrFailure {
+	switch cause := httpclient.CauseOf(err); cause {
+	case httpclient.CauseTimeout:
+		return ArrFailure{Code: FailureTimeout}
+	case httpclient.CauseTooLarge:
+		return ArrFailure{Code: FailureBadAnswer}
+	default:
+		return ArrFailure{Code: FailureUnreachable, Cause: cause.String()}
+	}
+}
+
+// ClassifyCommand names a failed arr command from the Result of the arr
+// gate's Act it ran under. ErrCommandOutcomeUnknown around a 2xx arrapi
+// could not attribute (a ServerChangedError or an UnsupportedAPIError with no
+// *arrapi.StatusError under it) is FailureOutcomeUnknown; any other error,
+// a reply lost after the POST included, takes Classify's class. MayHaveRun is exactly res.Outcome being
+// callgate.OutcomeUnknown. ok is false for a command that succeeded and for a
+// cancelled context.
+func ClassifyCommand(res callgate.Result) (f ArrFailure, ok bool) { //nolint:gocritic // hugeParam: Act's Result, passed as Act returned it
+	switch err := res.Err; {
+	case res.Outcome == callgate.OutcomeOK || err == nil || errors.Is(err, context.Canceled):
+		return ArrFailure{}, false
+	case errors.Is(err, arrapi.ErrCommandOutcomeUnknown) && unattributed2xx(err):
+		f = ArrFailure{Code: FailureOutcomeUnknown}
+	default:
+		f, _ = Classify(err)
+	}
+	f.MayHaveRun = res.Outcome == callgate.OutcomeUnknown
+	return f, true
+}
+
+func unattributed2xx(err error) bool {
+	_, answered := errors.AsType[*arrapi.StatusError](err)
+	_, changed := errors.AsType[*arrapi.ServerChangedError](err)
+	_, unsupported := errors.AsType[*arrapi.UnsupportedAPIError](err)
+	return !answered && (changed || unsupported)
+}
+
+// GateAnswer is the arr gate's switch (its Config.Classify): a 401 is
+// Refused, attributed as arrapi attributes it; a 429, or a 503 with a
+// Retry-After, is Limited on the whole gate; a 502, 503 or 504 is Transient;
+// a transport error is Transient with its cause; anything else, a 403
+// included, is OK. ErrCommandOutcomeUnknown sets Unsure.
+func GateAnswer(err error) callgate.Answer {
+	a := callgate.Answer{Unsure: errors.Is(err, arrapi.ErrCommandOutcomeUnknown)}
+	var retryAfter time.Duration
+	_, changed := errors.AsType[*arrapi.ServerChangedError](err)
+	_, unsupported := errors.AsType[*arrapi.UnsupportedAPIError](err)
+	_, undecoded := errors.AsType[*arrapi.DecodeError](err)
+	_, tooLarge := errors.AsType[*arrapi.ResponseTooLargeError](err)
+	if ae, ok := errors.AsType[*arrapi.StatusError](err); ok && !changed {
+		a.Status, a.Attributed, retryAfter = ae.Code, ae.Attributed, ae.RetryAfterHint()
+	} else if he, ok := errors.AsType[*httpclient.StatusError](err); ok {
+		a.Status, retryAfter = he.Code, he.RetryAfter()
+	}
+	switch {
+	case a.Status == 0 && (changed || unsupported || undecoded || tooLarge || errors.Is(err, context.Canceled)):
+		a.Kind = callgate.OK
+	case a.Status == 0:
+		a.Kind, a.Cause = callgate.Transient, httpclient.CauseOf(err)
+	case a.Status == http.StatusUnauthorized:
+		a.Kind = callgate.Refused
+	case a.Status == http.StatusTooManyRequests, a.Status == http.StatusServiceUnavailable && retryAfter > 0:
+		a.Kind, a.RetryAfter = callgate.Limited, retryAfter
+	case a.Status == http.StatusBadGateway, a.Status == http.StatusServiceUnavailable, a.Status == http.StatusGatewayTimeout:
+		a.Kind = callgate.Transient
+	default:
+		a.Kind = callgate.OK
+	}
+	return a
+}

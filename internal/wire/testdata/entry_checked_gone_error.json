@@ -1,0 +1,16 @@
+{
+  "copies": [
+    {
+      "failure": {
+        "code": "arr_timeout",
+        "deadline_ms": 10000
+      },
+      "answer": "error",
+      "arr": "sonarr"
+    },
+    {
+      "answer": "gone",
+      "arr": "radarr"
+    }
+  ]
+}

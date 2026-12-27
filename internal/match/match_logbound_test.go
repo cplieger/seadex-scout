@@ -5,21 +5,17 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/logattr"
-	"github.com/cplieger/slogx/capture"
 )
 
-// TestFindByTitleBoundsAmbiguousTitleLog is the cross-package acceptance test for the
-// matcher's adoption of the bounded joiner: logattr's own suite proves Joiner is bounded,
-// but nothing else pins that findByTitle routes its UNTRUSTED ambiguous-title attribute
-// through it. An eagerly joined or raw title leaves the rest of the suite green while
-// re-opening the CWE-400 log-amplification path (one hostile multi-megabyte AniList title
-// emitted verbatim into a Loki-shipped attribute). The assertion accepts either a string
-// or a []string attribute so it does not pre-decide the log-schema question; only the
-// VOLUME bound and the truncation marker are pinned.
+// TestFindByTitleBoundsAmbiguousTitleLog pins that findByTitle's ambiguous
+// line renders its untrusted titles as one line under logattr.MaxTextBytes,
+// marked when cut: a raw title would put a hostile multi-megabyte AniList
+// title, newlines included, into the line.
 func TestFindByTitleBoundsAmbiguousTitleLog(t *testing.T) {
-	title := strings.Repeat("A", logattr.MaxBytes+1)
+	title := "A\nB" + strings.Repeat("A", logattr.MaxBytes)
 	li := NewLibIndex(&library.Snapshot{Items: []library.Item{
 		{Arr: library.ArrSonarr, ArrID: 1, Title: title},
 		{Arr: library.ArrSonarr, ArrID: 2, Title: title},
@@ -48,8 +44,8 @@ func TestFindByTitleBoundsAmbiguousTitleLog(t *testing.T) {
 		}
 		return false
 	})
-	if len(encoded) > logattr.MaxBytes+len(logattr.TruncMarker) {
-		t.Errorf("titles attribute = %d bytes, want at most %d", len(encoded), logattr.MaxBytes+len(logattr.TruncMarker))
+	if len(encoded) > logattr.MaxTextBytes || strings.ContainsAny(encoded, "\r\n") {
+		t.Errorf("titles attribute = %d bytes, newline %t; want one line of at most %d", len(encoded), strings.ContainsAny(encoded, "\r\n"), logattr.MaxTextBytes)
 	}
 	if !strings.HasSuffix(encoded, logattr.TruncMarker) {
 		t.Errorf("titles attribute has no %q suffix despite truncation", logattr.TruncMarker)

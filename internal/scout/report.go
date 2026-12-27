@@ -3,152 +3,140 @@ package scout
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
-	"github.com/cplieger/httpx/v5"
+	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
-	"github.com/cplieger/seadex-scout/internal/audit"
-	"github.com/cplieger/seadex-scout/internal/degradation"
-	"github.com/cplieger/seadex-scout/internal/library"
-	"github.com/cplieger/seadex-scout/internal/mapping"
-	"github.com/cplieger/seadex-scout/internal/seadexapi"
-	"github.com/cplieger/seadex-scout/internal/shutdown"
-	"github.com/cplieger/seadex-scout/internal/state"
+	"github.com/cplieger/seadex-scout/internal/passes"
 )
 
-// The one-shot REPORT: the read-only audit flow. It is a separate role TYPE
-// rather than a second method on *Scout, mirroring the Deps/ReportDeps split:
-// the two flows need disjoint components, so each runner carries only its own.
+// SkipReason is why a full check skipped an arr.
+type SkipReason string
 
-// Reporter runs the read-only one-shot audit over the shared core. It provably
-// cannot compare, notify or rewrite the indexer feed: it has no field for any of
-// them, so a mis-wired flow is a compile error rather than a nil-pointer panic.
-type Reporter struct {
-	core
-	auditor *audit.Auditor
+// The skip reasons, as the run row records them.
+const (
+	SkipWalkFailed SkipReason = "walk-failed"
+	SkipWalkEmpty  SkipReason = "walk-empty"
+	// SkipSettingsUnreadable skips every arr while the settings the arr walk
+	// is built from cannot be read.
+	SkipSettingsUnreadable SkipReason = "settings-unreadable"
+)
+
+// SkippedArr is one arr a pass skipped: its stored library rows and its
+// copies stand. Failure is set for SkipWalkFailed.
+type SkippedArr struct {
+	Arr     string
+	Reason  SkipReason
+	Failure arrwalk.ArrFailure
 }
 
-// NewReporter builds a Reporter for the read-only one-shot Report from deps.
-func NewReporter(deps *ReportDeps) *Reporter {
-	return &Reporter{
-		core:    newCore(deps.Logger, deps.Store, deps.Library, deps.Mapping, deps.SeaDex, deps.Matcher),
-		auditor: deps.Auditor,
+// Report is what one pass did, for its run row.
+type Report struct {
+	// Reason is a failed pass's run reason when the scout knows it:
+	// passes.ReasonStoreCorrupt when its publish met a corrupt row.
+	Reason string
+	// Degraded is a healthy pass's degraded reason, which the executor
+	// writes only when the pass stored no finish of its own; "" for a clean
+	// pass.
+	Degraded string
+	Skipped  []SkippedArr
+	// Failed reports an unhealthy pass; the executor answers it as not OK.
+	Failed bool
+	// Reevaluate reports a pass a settings save overtook (State.Overtaken):
+	// a re-evaluate judges the stored inputs under the saved settings.
+	Reevaluate bool
+}
+
+// Run runs one pass of req's kind; its publish writes req's finish. Until a full check has published in this
+// process, a quick check runs a full check in its place, at most
+// reconcileRetryLatch times: a quick check judges against a stored library
+// only a full check's walk refreshes, and publishes nothing before one.
+func (s *Scout) Run(ctx context.Context, req passes.Request) Report {
+	s.beginFetch()
+	s.req, s.saveErr, s.degraded, s.overtaken = req, nil, "", false
+	defer func() { s.req = passes.Request{} }()
+	kind := req.Kind
+	s.fetchAt = time.Time{}
+	if kind != passes.KindReevaluate {
+		s.fetchAt = s.now()
 	}
+	var rep Report
+	switch {
+	case kind == passes.KindReevaluate:
+		req.Follow(passes.PipelineReevaluate)
+		rep.Failed = !s.reevaluate(ctx)
+	case kind == passes.KindEntry:
+		req.Follow(passes.PipelineEntry)
+		rep.Failed = !s.recheck(ctx, req.AniListIDs)
+	case kind == passes.KindQuick && !s.reconcileRetryDue():
+		req.Follow(passes.PipelineQuick)
+		rep.Failed = !s.tick(ctx)
+	default:
+		req.Follow(passes.PipelineFull)
+		s.skipped = nil
+		rep.Failed = !s.reconcileCounted(ctx)
+		rep.Skipped = append(rep.Skipped, s.skipped...)
+	}
+	switch {
+	case s.overtaken:
+		rep.Degraded, rep.Reevaluate = passes.ReasonSettingsChanged, true
+	case !rep.Failed:
+		rep.Degraded = s.degraded
+	case errors.Is(s.saveErr, bolttable.ErrCorrupt):
+		rep.Reason = passes.ReasonStoreCorrupt
+	}
+	return rep
 }
 
-// reportSnapshot walks the library for a one-shot report, failing on a walk
-// error or a partial snapshot: auditing an incomplete snapshot would publish a
-// timestamped report that silently omits the skipped series.
-func (r *Reporter) reportSnapshot(ctx context.Context) (library.Snapshot, error) {
-	// The report reads no order set: Item.Order withholds its comparisons.
-	snap, _, err := r.library.Walk(ctx)
+// reevaluate judges every stored copy from the stored inputs, rebuilds the
+// feed from them with no harvest, and publishes both with no input, judging
+// inside the publish under the policy its transaction holds: it fetches
+// nothing, so an entry whose title the memo does not hold is kept. It
+// reports whether the publish committed; with no stored catalogue it
+// publishes nothing and is degraded.
+func (s *Scout) reevaluate(ctx context.Context) bool {
+	st, err := s.load(ctx)
 	if err != nil {
-		// LogSafeError is defence in depth (arrapi's errors carry no request URL).
-		// When it fires, the reduction drops arrwalk.Walk's wrapper, so name the
-		// failed side from the typed walk-side error.
-		if arr := arrwalk.WalkErrArr(err); arr != "" {
-			return library.Snapshot{}, fmt.Errorf("library walk (%s): %w", arr, httpx.LogSafeError(err))
+		if ctx.Err() == nil {
+			s.warnUnlogged("stored state not read; re-evaluate skipped", err)
 		}
-		return library.Snapshot{}, fmt.Errorf("library walk: %w", httpx.LogSafeError(err))
+		return false
 	}
-	if snap.Partial {
-		// The walk skipped series after episode-fetch failures - fail instead,
-		// like a failed walk.
-		return library.Snapshot{}, errors.New("library walk: partial snapshot after episode-fetch failures")
+	if len(st.StoredCatalogue) == 0 {
+		s.log.Warn("no stored catalogue; re-evaluate skipped")
+		s.degraded = reasonNoStoredCatalogue
+		return true
 	}
-	return snap, nil
-}
-
-// reportMapping loads the mapping for a one-shot report. An unusable map (no
-// stale cache either) fails the report: ID matching, season scoping and the
-// not_on_seadex catalogue all depend on it. A stale-but-usable map proceeds with
-// a single degraded WARN, and a cancelled load is the shutdown, not a fault.
-func (r *Reporter) reportMapping(ctx context.Context, st *state.State) (*mapping.Index, error) {
-	mapCache, idx, mapErr := r.mapping.Load(ctx, &st.Mapping)
-	if mapErr == nil || ctx.Err() != nil {
-		return idx, nil
+	in := &storedInputs{catalogue: st.StoredCatalogue, library: &st.Library, memo: st.Memo, cache: &st.Mapping}
+	if st.SeadexFailures > 0 {
+		in.staleAt = st.StoredCatalogueAt
 	}
-	if !mapUsable(mapErr) {
-		return nil, fmt.Errorf("mapping unusable: %w", mapErr)
-	}
-	// The report never escalates: it is a read-only one-shot and the operator is
-	// watching its exit. The streak is still reported, for parity with the cycle.
-	r.log.Warn("report: mapping degraded", mappingDegradedAttrs(mapErr, idx.Len(), mapCache.RejectedRefreshes)...)
-	return idx, nil
-}
-
-// Report runs a one-shot SeaDex-alignment audit over the current library and
-// returns the report. It is read-only on persisted state, so it is safe to run
-// on demand while the daemon's cycle runs: the shared clients are
-// concurrency-safe and each run carries its own state copy. It errors when the
-// library walk, mapping load or SeaDex fetch cannot produce a complete audit, or
-// when a shutdown interrupts matching. A transient AniList failure does not
-// abort: the affected entries ride the report's incomplete-mapping section.
-func (r *Reporter) Report(ctx context.Context) (audit.Report, error) {
-	start := time.Now()
-	st := r.loadState(ctx)
-
-	snap, err := r.reportSnapshot(ctx)
-	if err != nil {
-		return audit.Report{}, err
-	}
-	if len(st.Library.Items) > 0 && degradation.Shrunk(len(snap.Items), len(st.Library.Items)) {
-		// The daemon applies the same below-half test per ARR, on that arr's own
-		// prior count. Here the report still renders - it is read-only and is the
-		// operator's fallback view when a side is withheld - but it must SAY so, or
-		// the timestamped artifact silently omits every missing series. The
-		// aggregate reading is deliberate: a read-only path carries no per-arr
-		// streak. No prior snapshot means no baseline, so the check no-ops.
-		r.log.Warn("report: library walk shrank below half the last persisted snapshot; the audit covers the smaller library - inspect the arrs and arr_tags",
-			"items", len(snap.Items), "prior_items", len(st.Library.Items))
-	}
-
-	idx, err := r.reportMapping(ctx, &st)
-	if err != nil {
-		return audit.Report{}, err
-	}
-
-	entries, err := r.seadex.FetchEntries(ctx, seadexapi.Options{Mode: seadexapi.FetchFull})
-	if err != nil {
-		// Every returned error is reduced first: the text can embed raw upstream
-		// bytes bounded only by the page wire cap. A cancelled fetch additionally
-		// keeps the shutdown token, so main still matches context.Canceled.
-		safeErr := logSafeUpstreamError(err)
-		if ctx.Err() != nil && (errors.Is(err, ctx.Err()) || errors.Is(err, context.Cause(ctx))) {
-			return audit.Report{}, fmt.Errorf("seadex fetch: %w (cause: %v)", ctx.Err(), safeErr)
+	st.KeepInputs = true
+	st.Finish = s.finishOf(passes.ResultOK, "")
+	st.Finish.Compared = true
+	st.Finish.Counts = passes.Counts{Items: len(st.Library.Items), Specials: specialsUnread(st.Library.Items)}
+	var out judged
+	st.Judge = func(ctx context.Context, r *bolttable.ReadTx, pol *Policy, att *State) (err error) {
+		if out, err = s.judgeStored(ctx, r, pol, in); err != nil {
+			return err
 		}
-		return audit.Report{}, fmt.Errorf("seadex fetch: %w", safeErr)
+		att.Judgement, att.Feed = out.j, out.feed
+		att.Finish.Counts.Judged, att.Finish.Counts.Findings = len(out.j.Copies), len(out.findings)
+		return nil
 	}
-	r.warnCatalogueLinkQuality(entries)
-	if len(entries) == 0 {
-		// Defense in depth: FetchEntries errors on an empty completed catalogue, but
-		// a future regression returning (nil, nil) would publish a report marking
-		// every library item not_on_seadex. Refuse instead, mirroring Cycle.
-		return audit.Report{}, errors.New("seadex fetch: returned zero entries")
-	}
-
-	result := r.matcher.Match(ctx, entries, &snap, idx, st.Memo)
-	if ctx.Err() != nil {
-		// A shutdown arrived during or right after matching. The match set may be
-		// truncated, and even a complete one should not spend the shutdown grace
-		// period building and persisting a full audit. The wrap carries ctx.Err()
-		// for main's shutdown classification plus the signal cause for display.
-		return audit.Report{}, shutdown.InterruptedAs(ctx, "report interrupted")
-	}
-	if result.Degraded {
-		// A transient AniList failure left some entries' mapping unresolved. Render
-		// the audit anyway, with those entries in the incomplete-mapping section,
-		// instead of aborting the run over a handful of unresolved ids.
-		r.log.Warn("report: anilist degraded; affected entries listed in the incomplete section",
-			"incomplete_lookups", len(result.IncompleteIDs))
-	}
-	rep := r.auditor.Audit(result.Matches, &snap, idx, result.IncompleteIDs)
-	r.log.Info("report generated",
-		"seadex_entries", len(entries),
-		"library_items", len(snap.Items),
-		"rows", len(rep.Rows),
-		"incomplete_mappings", len(rep.Incomplete),
-		"duration", time.Since(start).Round(time.Millisecond).String())
-	return rep, nil
+	saved := s.publish(ctx, &st, nil)
+	s.logComplete("re-evaluate complete", "library_items", len(st.Library.Items), "findings", len(out.findings))
+	return saved
 }
+
+// logComplete logs a pass's completion line, unless a save overtook the
+// pass and its publish judged nothing.
+func (s *Scout) logComplete(msg string, attrs ...any) {
+	if !s.overtaken {
+		s.log.Info(msg, attrs...)
+	}
+}
+
+// reasonNoStoredCatalogue degrades a re-evaluate that had no stored
+// catalogue to judge against.
+const reasonNoStoredCatalogue = "no-stored-catalogue"

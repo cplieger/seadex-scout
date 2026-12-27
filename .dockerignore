@@ -1,20 +1,32 @@
 # Minimize the Docker build context. The Dockerfile only needs go.mod,
-# go.sum, the root *.go files, the embedded config.example.yaml, internal/,
-# the license files the image ships under /usr/share/licenses, and the
-# collector that builds that tree. Deny everything, then allow the build
-# inputs back in so the gitignored .code-review/ review scratch, .git/,
-# tests/, docs, go.work, and any local secrets never reach the daemon.
+# go.sum, the root *.go files, internal/, the web client's sources in web/
+# (go generate ./internal/webui/... runs webbundle from internal/webui/bundle
+# to build them), the license files the image ships under
+# /usr/share/licenses, and the collector that builds that tree.
+# Deny everything, then allow the build inputs back in so the gitignored
+# .code-review/ review scratch, .git/, tests/, docs, go.work, and any local
+# secrets never reach the daemon.
 *
 !Dockerfile
 !.dockerignore
 !go.mod
 !go.sum
 !*.go
-!config.example.yaml
 !internal/
+!web/
 !LICENSE
 !NOTICE
 !THIRD_PARTY_NOTICES.md
 !scripts/collect-licenses.sh
-# go build never compiles tests; keep test-only edits from invalidating build layers
+# go build never compiles tests; keep test-only edits from invalidating build layers.
+# The one exception is internal/webui's: the builder runs its embedded-bundle test.
 **/*_test.go
+!internal/webui/*_test.go
+# The image fetches the client's pinned npm packages and bundles them itself,
+# so a local install, bundle or test run never reaches the build.
+web/node_modules/
+web/test-results/
+web/.vitest/
+web/reports/
+internal/webui/dist/*
+!internal/webui/dist/.gitignore

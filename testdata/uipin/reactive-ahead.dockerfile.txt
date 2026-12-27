@@ -1,0 +1,8 @@
+FROM scratch
+# This pin and web/package.json's track the same exact version.
+# renovate: datasource=npm depName=@cplieger/ui
+ARG CPLIEGER_UI_VERSION=1.1.0
+# renovate: datasource=npm depName=@cplieger/reactive
+ARG CPLIEGER_REACTIVE_VERSION=2.4.1
+# renovate: datasource=npm depName=@cplieger/httpwire
+ARG CPLIEGER_HTTPWIRE_VERSION=1.0.0

@@ -1,8 +1,6 @@
 package indexer
 
 import (
-	"encoding/json"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -22,7 +20,7 @@ import (
 // category union contains Movies iff any occurrence is a movie and Anime iff
 // any is a series.
 func TestRenderJournalItemOrderInvariantFoldProperty(t *testing.T) {
-	w := newTestWriter(filepath.Join(t.TempDir(), "feed.json"), "", false)
+	w := newTestWriter(t, filepath.Join(t.TempDir(), "feed"), "", false)
 	rapid.Check(t, func(rt *rapid.T) {
 		n := rapid.IntRange(1, 6).Draw(rt, "n")
 		ids := rapid.SliceOfNDistinct(rapid.IntRange(1, 1_000_000), n, n, rapid.ID[int]).Draw(rt, "ids")
@@ -91,20 +89,23 @@ func TestRenderJournalItemOrderInvariantFoldProperty(t *testing.T) {
 // novelty ledger across arbitrary rebuild sequences: for a fixed pool of distinct Nyaa
 // torrents, each rebuild curating a random subset, the COMPLETE feed must equal the
 // external membership-and-FirstSeen model - the keys first curated after the round-0
-// fresh-install baseline, each stamped with the rebuild time it first appeared. One
+// fresh-install baseline, each stamped with the rebuild time it first appeared. Round 0
+// always curates an anchor, because a baseline that records no identity leaves the
+// ledger empty and the next round a baseline too. One
 // post-baseline introduction is forced every run, so an implementation that journals
 // nothing (or re-broadcasts the baseline, mutates FirstSeen, or duplicates a key) fails
 // the property; the model is a plain map, never a reimplementation of the ledger.
 func TestRebuildNeverRebroadcastsProperty(t *testing.T) {
 	rapid.Check(t, func(rt *rapid.T) {
-		path := filepath.Join(t.TempDir(), "feed.json")
-		w := newTestWriter(path, "", false)
+		path := filepath.Join(t.TempDir(), "feed")
+		w := newTestWriter(t, path, "", false)
 		now := time.Date(2026, time.July, 1, 12, 0, 0, 0, time.UTC)
 		w.now = func() time.Time { return now }
 
 		const poolSize = 5
 		rounds := rapid.IntRange(2, 6).Draw(rt, "rounds")
 		introducedAfterBaseline := rapid.IntRange(0, poolSize-1).Draw(rt, "introducedAfterBaseline")
+		anchor := (introducedAfterBaseline + 1) % poolSize
 		known := map[string]bool{}
 		wantFirstSeen := map[string]time.Time{}
 		for r := range rounds {
@@ -114,6 +115,9 @@ func TestRebuildNeverRebroadcastsProperty(t *testing.T) {
 				include := rapid.Bool().Draw(rt, "in"+strconv.Itoa(r)+"_"+strconv.Itoa(i))
 				if i == introducedAfterBaseline {
 					include = r == 1
+				}
+				if i == anchor && r == 0 {
+					include = true
 				}
 				if !include {
 					continue
@@ -136,17 +140,10 @@ func TestRebuildNeverRebroadcastsProperty(t *testing.T) {
 				}
 			}
 
-			if err := w.Rebuild(t.Context(), catalogue, FeedInfo{}); err != nil {
+			if err := w.rebuild(t.Context(), catalogue, FeedInfo{}); err != nil {
 				rt.Fatalf("Rebuild round %d: %v", r, err)
 			}
-			data, err := os.ReadFile(path)
-			if err != nil {
-				rt.Fatalf("read snapshot round %d: %v", r, err)
-			}
-			var snap snapshot
-			if err := json.Unmarshal(data, &snap); err != nil {
-				rt.Fatalf("unmarshal snapshot round %d: %v", r, err)
-			}
+			snap := readSnapshotFile(t, path)
 			if len(snap.NyaaFeed) != len(wantFirstSeen) {
 				rt.Fatalf("round %d: feed has %d items, want %d newly curated keys", r, len(snap.NyaaFeed), len(wantFirstSeen))
 			}

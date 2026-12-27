@@ -1,12 +1,60 @@
 package logattr
 
 import (
+	"net/netip"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
-	"github.com/cplieger/runesafe/v3"
+	"github.com/cplieger/go/textsafe"
 )
+
+// FuzzURL holds URL's output to its rule for any input: "" for "",
+// otherwise NotShown or an origin originRule accepts.
+func FuzzURL(f *testing.F) {
+	for _, s := range []string{
+		"", "http://other:8989/base?q=1#f", "https://u:p@other/", "http://[fe80::1%25eth0]:8989", "http://[::ffff:192.0.2.1]:80",
+		"http://%41bc.lan", "http://ex%C3%A4mple.lan", "ftp://other", "https://" + strings.Repeat("a", MaxURLBytes-8),
+		"https://" + strings.Repeat("a", MaxURLBytes-7), "http://[2001:DB8::1]", "http://my_sonarr:8989",
+	} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		got := URL(s)
+		if s == "" || got == NotShown {
+			if (s == "") != (got == "") {
+				t.Fatalf("URL(%q) = %q", s, got)
+			}
+			return
+		}
+		if !originRule(got) {
+			t.Fatalf("URL(%q) = %q, want NotShown or an http(s) origin within %d bytes", s, got, MaxURLBytes)
+		}
+	})
+}
+
+// originRule is the test's own reading of what URL may emit: http or https,
+// a host of ASCII letters, digits, dots, hyphens and underscores, a bracketed
+// zone-less IPv6 literal or a dotted IPv4 one, an optional decimal port, and
+// nothing after it, within MaxURLBytes.
+func originRule(s string) bool {
+	scheme, rest, ok := strings.Cut(s, "://")
+	if !ok || (scheme != "http" && scheme != "https") || len(s) > MaxURLBytes || strings.ContainsAny(rest, "/?#@%\\ ") {
+		return false
+	}
+	host := rest
+	if i := strings.LastIndexByte(rest, ':'); i >= 0 && !strings.HasSuffix(rest, "]") {
+		host = rest[:i]
+		if port := rest[i+1:]; port == "" || strings.Trim(port, "0123456789") != "" {
+			return false
+		}
+	}
+	if inner, ok := strings.CutPrefix(host, "["); ok {
+		ip, err := netip.ParseAddr(strings.TrimSuffix(inner, "]"))
+		return strings.HasSuffix(inner, "]") && err == nil && ip.Is6() && ip.Zone() == ""
+	}
+	return host != "" && strings.Trim(host, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_") == ""
+}
 
 // FuzzCapBoundsAndPreservesHonestValues fuzzes the volume primitive every
 // untrusted SeaDex string is rendered through, on three invariants: the output
@@ -41,7 +89,7 @@ func FuzzCapBoundsAndPreservesHonestValues(f *testing.F) {
 		// derived from the INPUT. Cap truncates on exactly two conditions: the raw
 		// value exceeds the budget, or its sanitized form does (each invalid byte
 		// grows to a three-byte U+FFFD).
-		want := runesafe.Sanitize(raw)
+		want := textsafe.Sanitize(raw)
 		truncated := len(raw) > MaxBytes || len(want) > MaxBytes
 		if !truncated {
 			if got != want {
@@ -59,54 +107,6 @@ func FuzzCapBoundsAndPreservesHonestValues(f *testing.F) {
 				t.Fatalf("Cap(%d bytes) = %q, want a prefix of the sanitized input (%d bytes)",
 					len(raw), got, len(want))
 			}
-		}
-	})
-}
-
-// FuzzJoinerBoundsAggregate fuzzes the multi-source path with the invariant a
-// single value cannot check: however many untrusted pieces a hostile SeaDex
-// entry contributes (up to 512 torrents per entry), the JOINED attribute stays
-// inside the same budget, stays valid UTF-8, and reports truncation whenever a
-// piece was refused - so a caller's write loop always terminates.
-func FuzzJoinerBoundsAggregate(f *testing.F) {
-	f.Add("pmr", "SubsPlease", "LostYears")
-	f.Add("", "", "")
-	f.Add(strings.Repeat("A", MaxBytes), "b", "c")
-	f.Add("a", strings.Repeat("\xff", MaxBytes), "c")
-	f.Add(strings.Repeat("日", MaxBytes/3), strings.Repeat("日", MaxBytes/3), "\u202e")
-	f.Fuzz(func(t *testing.T, a, b, c string) {
-		j := NewJoiner()
-		accepted := 0
-		// Whether the joiner refused a write that carried bytes: an empty piece
-		// drops nothing, so only a non-empty piece or a separator obliges the
-		// truncation signal.
-		refusedBytes := false
-		for _, piece := range []string{a, b, c} {
-			if accepted > 0 && !j.WriteSep(",") {
-				refusedBytes = true
-			}
-			if !j.Write(piece) {
-				if piece != "" {
-					refusedBytes = true
-				}
-				// An exhausted joiner must keep refusing, or a streaming caller
-				// cannot know when to stop.
-				if j.Write(piece) {
-					t.Fatal("joiner accepted a piece after refusing one")
-				}
-				break
-			}
-			accepted++
-		}
-		got := j.String()
-		if len(got) > MaxBytes+len(TruncMarker) {
-			t.Fatalf("joined attribute = %d bytes, want at most %d", len(got), MaxBytes+len(TruncMarker))
-		}
-		if !utf8.ValidString(got) {
-			t.Fatal("joined attribute is not valid UTF-8")
-		}
-		if refusedBytes && !strings.HasSuffix(got, TruncMarker) {
-			t.Fatalf("joiner refused a non-empty write without the %q marker: got %q", TruncMarker, got)
 		}
 	})
 }

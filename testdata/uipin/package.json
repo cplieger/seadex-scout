@@ -1,0 +1,8 @@
+{
+  "name": "fixture",
+  "dependencies": {
+    "@cplieger/httpwire": "1.0.0",
+    "@cplieger/reactive": "2.4.0",
+    "@cplieger/ui": "1.1.0"
+  }
+}

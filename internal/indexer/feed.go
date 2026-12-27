@@ -14,14 +14,11 @@ import (
 	"github.com/cplieger/seadex-scout/internal/payload"
 	"github.com/cplieger/seadex-scout/internal/release"
 	"github.com/cplieger/seadex-scout/internal/seadex"
+	"github.com/cplieger/seadex-scout/internal/tagfilter"
 )
 
 // defaultSeaDexBaseURL is the SeaDex site base the writer builds per-item
-// info links under (entryURL) and the reader's InfoURL allowlist is derived
-// from (reload.go's seadexInfoHost) - the ONE source for both ends of the
-// persisted feed.json contract. It references the canonical constant in
-// internal/seadex (the package that owns the SeaDex contract) so it
-// cannot drift from it.
+// info links under (entryURL), the canonical constant of internal/seadex.
 const defaultSeaDexBaseURL = seadex.DefaultBaseURL
 
 // EntryInfo is the per-show (per-AniList-id) metadata the compare cycle hands
@@ -35,15 +32,17 @@ type EntryInfo struct {
 	// TwinEpisodes: the title the release's Sonarr item is labeled with, since
 	// Title keeps the entry's own name.
 	SeriesTitle string
+	// Withheld is the producer's gate when it states no twin: no_mapping or
+	// series_not_in_sonarr.
+	Withheld Withheld
 	// Seasons are the TVDB seasons this entry's episodes fall into, as runs
-	// of entry episodes from the map; nil for a film, when the map names none
-	// or under NonAiredOrder. The RANGES, never a scalar: three measured
+	// of entry episodes from the map; nil for a film or when the map names
+	// none. The RANGES, never a scalar: three measured
 	// entries need 6, 8 and 2 distinct seasons across their packs, so one
 	// season per entry mislabels most of them.
 	Seasons []SeasonRange
 	// TwinEpisodes are the TVDB episodes of season TwinSeason of SeriesTitle
-	// this entry is, ascending, nil when the map states none or under
-	// NonAiredOrder. TwinEntryEpisodes is the entry episode count they answer,
+	// this entry is, ascending, nil when the map states none. TwinEntryEpisodes is the entry episode count they answer,
 	// 0 when unknown. They let the feed serve a release a second time as
 	// "<SeriesTitle> SxxEyy", which Sonarr can parse.
 	TwinEpisodes      []int
@@ -61,16 +60,10 @@ type EntryInfo struct {
 	TvdbID      int
 	SeasonKnown bool
 	Kind        MediaKind
-	// NonAiredOrder reports that Sonarr numbers the series TvdbID names in
-	// another order than TheTVDB's aired one. The producer then sets no season
-	// fact, and a stored render carried without a fresh one loses its twin, or
-	// leaves the journal when its title is not a film's (applyStoredOrder).
-	NonAiredOrder bool
 }
 
 // MediaKind is what the producer's typing says an entry is. KindUnknown means
-// nothing typed it: it renders as a series does, but is no evidence that a
-// stored title is not a film's (applyStoredOrder).
+// nothing typed it, and it renders as a series does.
 type MediaKind uint8
 
 // The media kinds.
@@ -104,19 +97,13 @@ func (r SeasonRange) contains(first, last int) bool {
 type EntryInfoFunc func(alID int) EntryInfo
 
 // FeedInfo is the persisted metadata the compare cycle hands a feed pass. Its
-// zero value is valid: file-name synthesis, and no series known to use a
-// non-aired order.
+// zero value is valid: file-name synthesis.
 type FeedInfo struct {
 	// Entry resolves the per-show metadata; nil yields the zero EntryInfo.
 	Entry EntryInfoFunc
-	// NonAiredOrder reports whether Sonarr numbers the series tvdbID names in
-	// another order than TheTVDB's aired one; nil reports none.
-	NonAiredOrder func(tvdbID int) bool
-}
-
-// nonAiredOrder is NonAiredOrder, false for a nil func.
-func (f FeedInfo) nonAiredOrder(tvdbID int) bool {
-	return f.NonAiredOrder != nil && f.NonAiredOrder(tvdbID)
+	// Tags is the exclude-tags policy the pass asks about the feed surface;
+	// its zero value excludes nothing.
+	Tags tagfilter.Filter
 }
 
 // ref resolves one show's metadata to a fresh addressable value, for the title
@@ -369,20 +356,27 @@ func singleEpisodeMarker(files []seadex.File) string {
 }
 
 // releaseFlags returns the real, verifiable release flags in an arr-parseable
-// suffix shape: the resolution when classifiable from the torrent's own file
-// names, "Dual Audio" when SeaDex's structured per-torrent flag is set, and
-// the release group bracketed. Flags this app does not hold are omitted, never
-// guessed - prior art proves parseable boilerplate works (seadexerr ships a
-// hardcoded "{title} S01 Bluray 1080p remux"), and real values beat invented
-// ones.
+// suffix shape: the resolution, source and Remux the torrent's own file names
+// state, "Dual Audio" from SeaDex's structured flag, and the bracketed release
+// group. A flag this app does not hold is omitted, never guessed. SeaDex's tags
+// name no source or Remux, so the file names are the only evidence for them.
 func releaseFlags(t *seadex.Torrent) []string {
 	var flags []string
-	// The resolution flag comes from the shared classify.FileResolution (the ONE place
-	// a release.Input is built from SeaDex data, over the shared payload.Names
-	// eligibility rule), so the RSS title's resolution and the daemon finding's
-	// classification can never disagree about which files vote.
-	if res := classify.FileResolution(t.Files); res != "" {
-		flags = append(flags, res)
+	// payload.Names owns which files vote, shared with the daemon.
+	q := classify.FileQuality(t.Files)
+	if q.Resolution != "" {
+		flags = append(flags, q.Resolution)
+	}
+	// Sonarr picks a resolution for a source it reads without one (QualityParser.cs
+	// L129-L283 at 5c6c271) and reads DVD at any resolution (L285-L289), so any
+	// other source with no resolution is left out.
+	if q.Resolution != "" || q.Source == release.SourceDVD {
+		if tok := sonarrSourceTokens[q.Source]; tok != "" {
+			flags = append(flags, tok)
+		}
+		if q.Remux {
+			flags = append(flags, "Remux")
+		}
 	}
 	if t.DualAudio {
 		flags = append(flags, "Dual Audio")
@@ -391,6 +385,19 @@ func releaseFlags(t *seadex.Torrent) []string {
 		flags = append(flags, "["+g+"]")
 	}
 	return flags
+}
+
+// sonarrSourceTokens spells each source as Sonarr's SourceRegex reads it
+// (https://github.com/Sonarr/Sonarr/blob/5c6c271fdabaf3f6dda17511672f1f2ad7596ec5/src/NzbDrone.Core/Parser/QualityParser.cs#L17-L30).
+// The flags follow the title head because Sonarr keeps the LAST source match
+// (L114-L115), and a show name can hold a source word; " Remux" satisfies
+// RemuxRegex's leading delimiter (L66).
+var sonarrSourceTokens = map[release.Source]string{
+	release.SourceBluray: "BluRay",
+	release.SourceWebDL:  "WEB-DL",
+	release.SourceWebRip: "WEBRip",
+	release.SourceTV:     "HDTV",
+	release.SourceDVD:    "DVD",
 }
 
 // multiSpace collapses runs of whitespace left after removing a token.
@@ -769,13 +776,9 @@ func isContentMediaFile(name string) bool {
 	return payload.ContentMediaFile(name)
 }
 
-// entryURL is the SeaDex entry page for an AniList id under the canonical
-// site base (seadex.DefaultBaseURL, the same constant defaultSeaDexBaseURL -
-// and through it the reader's InfoURL allowlist - is derived from), or "" when
-// the id is unknown - the per-item info URL (the feed <comments>), so the
-// operator can see why a release is curated. The URL rule is the shared
-// SeaDex contract in internal/seadex; this is a thin delegate, like
-// validInfoHash.
+// entryURL is seadex.EntryURL: the SeaDex entry page for an AniList id, or ""
+// when the id is unknown. It is the feed item's <comments> link, so the
+// operator can see why a release is curated.
 func entryURL(alID int) string {
 	return seadex.EntryURL(alID)
 }
@@ -793,9 +796,9 @@ func validInfoHash(h string) string {
 // journal is deliberately bounded by AGE alone (feedJournalMaxAge,
 // journal.go), never by count: growJournal marks every new identity seen
 // before this runs, so evicting an item here would permanently deny it RSS
-// exposure (the publication log can never re-admit it). Size caps apply only at
-// render/serve time (applyPaging + maxItems, query.go), evicting from the
-// rendered view, and maxFeedBytes bounds the persisted snapshot as a whole.
+// exposure (the publication log never re-admits it while SeaDex lists it). Size
+// caps apply only at render/serve time (applyPaging + maxItems, query.go),
+// evicting from the rendered view.
 func sortFeed(items []journalItem) []journalItem {
 	slices.SortStableFunc(items, func(a, b journalItem) int {
 		return b.FirstSeen.Compare(a.FirstSeen)

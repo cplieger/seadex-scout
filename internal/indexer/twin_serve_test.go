@@ -1,19 +1,16 @@
 package indexer
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
@@ -58,14 +55,14 @@ func twinFixtureIndexer(t *testing.T, entries []seadex.Entry, body string, cfg C
 
 func twinIndexer(t *testing.T, entries []seadex.Entry, info EntryInfoFunc, upstream http.HandlerFunc, cfg Config) *Indexer {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "feed.json")
+	path := filepath.Join(t.TempDir(), "feed")
 	seedEmptyFeed(t, path)
-	if err := newTestWriter(path, cfg.ABPasskey, cfg.ABTorznabURL != "").Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := newTestWriter(t, path, cfg.ABPasskey, cfg.ABTorznabURL != "").rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	srv := httptest.NewServer(upstream)
 	t.Cleanup(srv.Close)
-	cfg.APIKey, cfg.SnapshotPath, cfg.ProwlarrAPIKey = "k", path, "pk"
+	cfg.Keys, cfg.Feed, cfg.ProwlarrAPIKey = envKey("k"), storeAt(t, path).feed, "pk"
 	if cfg.NyaaTorznabURL != "" {
 		cfg.NyaaTorznabURL = srv.URL
 	}
@@ -391,81 +388,20 @@ func TestServeGivesSonarrACoHeldReleaseOnlyUnderANonFilmTitle(t *testing.T) {
 	}
 }
 
-// TestRebuildPersistsTheTwinCatalogue pins the five catalogue fields on disk
-// under their snake_case keys, and that the snapshot decode keeps them.
+// TestRebuildPersistsTheTwinCatalogue pins that the five catalogue fields
+// survive the store round trip.
 func TestRebuildPersistsTheTwinCatalogue(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "feed.json")
+	path := filepath.Join(t.TempDir(), "feed")
 	seedEmptyFeed(t, path)
-	if err := newTestWriter(path, "", false).Rebuild(t.Context(), twinFixtureEntries()[:1], FeedInfo{Entry: twinFixtureInfo}); err != nil {
-		t.Fatalf("Rebuild: %v", err)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read snapshot: %v", err)
-	}
-	for _, key := range []string{`"twin_series":`, `"url":`, `"size":100`, `"twin_first":4`, `"twin_last":4`} {
-		if !strings.Contains(string(data), key) {
-			t.Errorf("persisted owners lack %s: %s", key, data)
-		}
-	}
-	if strings.Contains(string(data), `non_film`) {
-		t.Errorf("persisted film owner carries non_film: %s", data)
-	}
-	snap, _, reason, err := decodeSnapshot(data)
-	if err != nil || reason != "" {
-		t.Fatalf("decodeSnapshot: %v %q", err, reason)
+	if err := newTestWriter(t, path, "", false).rebuild(t.Context(), twinFixtureEntries()[:1], FeedInfo{Entry: twinFixtureInfo}); err != nil {
+		t.Fatalf("rebuild: %v", err)
 	}
 	want := ownedRelease{
 		Key: "nyaa:1234567", Hash: twinFilmHash, SonarrTitle: twinFilmTitle, TwinSeries: twinSeries,
 		URL: "https://nyaa.si/view/1234567", Size: 100, TwinFirst: 4, TwinLast: 4, TvdbID: 79525, IsBest: true,
 	}
-	if got := snap.Owners[ownerKey(21519)]; len(got) != 1 || got[0] != want {
-		t.Errorf("decoded owners[21519] = %+v, want [%+v]", got, want)
-	}
-}
-
-// TestDecodeSnapshotDropsAnUnservableTwin pins the decode bounds on the
-// catalogue fields: a record failing one loses only those fields.
-func TestDecodeSnapshotDropsAnUnservableTwin(t *testing.T) {
-	valid := ownedRelease{
-		Key: "nyaa:1", SonarrTitle: "S S00E04 [G]", TwinSeries: "S", URL: "https://nyaa.si/view/1", Size: 1, TwinFirst: 4, TwinLast: 4,
-	}
-	for name, tc := range map[string]struct {
-		mutate func(r *ownedRelease)
-		keep   bool
-	}{
-		"a servable record":          {mutate: func(*ownedRelease) {}, keep: true},
-		"episode 0":                  {mutate: func(r *ownedRelease) { r.TwinFirst = 0 }},
-		"episode 1000":               {mutate: func(r *ownedRelease) { r.TwinLast = 1000 }},
-		"a run ending before it":     {mutate: func(r *ownedRelease) { r.TwinFirst, r.TwinLast = 5, 4 }},
-		"another torrent's URL":      {mutate: func(r *ownedRelease) { r.URL = "https://nyaa.si/view/2" }},
-		"a foreign host":             {mutate: func(r *ownedRelease) { r.URL = "https://evil.example/view/1" }},
-		"a negative size":            {mutate: func(r *ownedRelease) { r.Size = -1 }},
-		"a blank series":             {mutate: func(r *ownedRelease) { r.TwinSeries = " " }},
-		"an oversized series":        {mutate: func(r *ownedRelease) { r.TwinSeries = strings.Repeat("s", maxPersistedFieldBytes+1) }},
-		"no key to prove the URL by": {mutate: func(r *ownedRelease) { r.Key = "" }},
-	} {
-		t.Run(name, func(t *testing.T) {
-			r := valid
-			tc.mutate(&r)
-			want := r
-			if !tc.keep {
-				want.TwinSeries, want.URL, want.Size, want.TwinFirst, want.TwinLast = "", "", 0, 0, 0
-			}
-			path := filepath.Join(t.TempDir(), "feed.json")
-			writeSnapshotFile(t, path, &snapshot{Owners: ownsBy(1, r), NyaaFeed: []journalItem{}, ABFeed: []journalItem{}})
-			data, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatalf("read snapshot: %v", err)
-			}
-			snap, _, _, err := decodeSnapshot(data)
-			if err != nil {
-				t.Fatalf("decodeSnapshot: %v", err)
-			}
-			if got := snap.Owners[ownerKey(1)]; len(got) != 1 || got[0] != want {
-				t.Errorf("decoded %s = %+v, want %+v", name, got, want)
-			}
-		})
+	if got := readSnapshotFile(t, path).Owners[ownerKey(21519)]; len(got) != 1 || got[0] != want {
+		t.Errorf("stored owners[21519] = %+v, want [%+v]", got, want)
 	}
 }
 
@@ -529,72 +465,8 @@ func TestServeSpecialSearchKeepsSeriesApartByTheirWordBoundary(t *testing.T) {
 	}
 }
 
-// TestServeALegacySnapshotGivesSonarrNoFilm pins the upgrade window: a snapshot
-// written before the non-film fact existed, served before any pass rewrites
-// it, offers its film to Radarr alone, on RSS though its journal item still
-// carries Anime, and on a proxied search though its owner names no media type.
-func TestServeALegacySnapshotGivesSonarrNoFilm(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "feed.json")
-	seedEmptyFeed(t, path)
-	twinless := func(alID int) EntryInfo {
-		info := twinFixtureInfo(alID)
-		info.TwinEpisodes = nil
-		return info
-	}
-	if err := newTestWriter(path, "", false).Rebuild(t.Context(), twinFixtureEntries()[:1], FeedInfo{Entry: twinless}); err != nil {
-		t.Fatalf("Rebuild: %v", err)
-	}
-	legacyFeedFile(t, path, func(item map[string]any) { item["Categories"] = []int{catMovies, catAnime} })
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/rss+xml")
-		_, _ = io.WriteString(w, strings.ReplaceAll(sampleFeed, "http://prowlarr:9696", "http://"+r.Host))
-	}))
-	t.Cleanup(srv.Close)
-	ix := warmedIndexer(&Config{APIKey: "k", SnapshotPath: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "pk"}, nil, srv.Client())
-	for target, want := range map[string][]string{
-		"/nyaa?t=search&cat=5070,5000&apikey=k":                            {bootstrapItem().Title},
-		"/nyaa?t=tvsearch&q=Lelouch+of+the+Resurrection&cat=5070&apikey=k": nil,
-		"/nyaa?t=search&cat=2000&apikey=k":                                 {"Lelouch of the Resurrection (2019) 1080p [PMR]"},
-		"/nyaa?t=search&q=Lelouch+of+the+Resurrection&cat=2000&apikey=k":   {"[Group] Some Anime S01 [1080p]"},
-	} {
-		if got, body := serveTitles(t, ix, target); !slices.Equal(got, want) {
-			t.Errorf("serve(%s) over a legacy snapshot = %q, want %q:\n%s", target, got, want, body)
-		}
-	}
-}
-
-func legacyFeedFile(t *testing.T, path string, edit func(item map[string]any)) {
-	t.Helper()
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read snapshot: %v", err)
-	}
-	var snap map[string]any
-	if err := json.Unmarshal(raw, &snap); err != nil {
-		t.Fatalf("decode snapshot: %v", err)
-	}
-	for _, releases := range snap["owners"].(map[string]any) {
-		for _, r := range releases.([]any) {
-			delete(r.(map[string]any), "non_film")
-		}
-	}
-	for _, feed := range []string{"nyaa_feed", "ab_feed"} {
-		for _, it := range snap[feed].([]any) {
-			delete(it.(map[string]any), "NonFilm")
-			edit(it.(map[string]any))
-		}
-	}
-	out, err := json.Marshal(snap)
-	if err != nil {
-		t.Fatalf("encode snapshot: %v", err)
-	}
-	if err := os.WriteFile(path, out, 0o600); err != nil {
-		t.Fatalf("write snapshot: %v", err)
-	}
-}
-
 // TestServeCatalogueTwinKeepsTheEpochAcrossSnapshots pins the catalogue twin's
-// pubDate to the epoch: the snapshot is rewritten every pass, so a date taken
+// pubDate to the epoch: the feed is republished every pass, so a date taken
 // from it would republish an old release as new on each one.
 func TestServeCatalogueTwinKeepsTheEpochAcrossSnapshots(t *testing.T) {
 	ix := twinFixtureIndexer(t, twinFixtureEntries(), emptyUpstreamFeed, Config{NyaaTorznabURL: "set"})
@@ -602,14 +474,9 @@ func TestServeCatalogueTwinKeepsTheEpochAcrossSnapshots(t *testing.T) {
 	const epoch = "<pubDate>Thu, 01 Jan 1970 00:00:00 +0000</pubDate>"
 	for generation := range 2 {
 		if generation > 0 {
-			if err := newTestWriter(ix.cache.path, "", false).Rebuild(t.Context(), twinFixtureEntries(), FeedInfo{Entry: twinFixtureInfo}); err != nil {
-				t.Fatalf("Rebuild: %v", err)
+			if err := newTestWriter(t, pathOf(ix), "", false).rebuild(t.Context(), twinFixtureEntries(), FeedInfo{Entry: twinFixtureInfo}); err != nil {
+				t.Fatalf("rebuild: %v", err)
 			}
-			later := time.Now().Add(time.Hour)
-			if err := os.Chtimes(ix.cache.path, later, later); err != nil {
-				t.Fatalf("Chtimes: %v", err)
-			}
-			tick(ix)
 		}
 		got, body := serveTitles(t, ix, special)
 		if !slices.Equal(got, []string{twinFilmTitle}) || !strings.Contains(body, epoch) {
@@ -622,10 +489,13 @@ func TestServeCatalogueTwinKeepsTheEpochAcrossSnapshots(t *testing.T) {
 // results cannot crowd the placed twin out of a special search, whether the
 // catalogue supplies it or the tracker returned it last.
 func TestServeSpecialAnswerSurvivesTheItemCap(t *testing.T) {
-	series := seadex.Entry{AniListID: 4000, Torrents: []seadex.Torrent{{
-		Tracker: "Nyaa", URL: "https://nyaa.si/view/5555555", ReleaseGroup: "G",
-		Files: []seadex.File{{Length: 100, Name: "[G] Some Anime - 01 (1080p).mkv"}},
-	}}}
+	series := seadex.Entry{AniListID: 4000}
+	for i := range maxItems {
+		series.Torrents = append(series.Torrents, seadex.Torrent{
+			Tracker: "Nyaa", URL: fmt.Sprintf("https://nyaa.si/view/%d", cappedTorrentBase+i), ReleaseGroup: "G",
+			Files: []seadex.File{{Length: 100, Name: fmt.Sprintf("[G] Some Anime - %d (1080p).mkv", i+1)}},
+		})
+	}
 	info := func(alID int) EntryInfo {
 		if alID == series.AniListID {
 			return EntryInfo{Title: "Some Anime", TvdbID: 1}
@@ -666,14 +536,18 @@ func TestServeSpecialAnswerSurvivesTheItemCap(t *testing.T) {
 	}
 }
 
+// cappedTorrentBase is the Nyaa id of the first of the unrelated series'
+// torrents.
+const cappedTorrentBase = 5000000
+
 func cappedUpstreamFeed(host string, n int, film bool) string {
 	var b strings.Builder
 	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel><title>Nyaa.si</title>`)
 	for i := range n {
-		fmt.Fprintf(&b, `<item><title>[G] Some Anime - 01 alias %[1]d</title><guid>https://nyaa.si/view/5555555?alias=%[1]d</guid>`+
-			`<comments>https://nyaa.si/view/5555555</comments><pubDate>Mon, 06 Jul 2026 12:00:00 +0000</pubDate><size>100</size>`+
+		fmt.Fprintf(&b, `<item><title>[G] Some Anime - %[1]d</title><guid>https://nyaa.si/view/%[3]d</guid>`+
+			`<comments>https://nyaa.si/view/%[3]d</comments><pubDate>Mon, 06 Jul 2026 12:00:00 +0000</pubDate><size>100</size>`+
 			`<enclosure url="%[2]s/1/download?link=%[1]d" length="100" type="application/x-bittorrent"/>`+
-			`<torznab:attr name="category" value="5070"/><torznab:attr name="seeders" value="1"/></item>`, i, host)
+			`<torznab:attr name="category" value="5070"/><torznab:attr name="seeders" value="1"/></item>`, i+1, host, cappedTorrentBase+i)
 	}
 	if film {
 		s := strings.ReplaceAll(sampleFeed, "http://prowlarr:9696", host)

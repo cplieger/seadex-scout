@@ -1,0 +1,46 @@
+{
+  "copies": [
+    {
+      "before": {
+        "shape": "judged",
+        "verdict": "have_alt",
+        "action": "better_release",
+        "matched_by": "mapping",
+        "scope": {
+          "kind": "season",
+          "season": 1
+        },
+        "item": 501
+      },
+      "after": {
+        "shape": "judged",
+        "verdict": "unattributed",
+        "place_cause": "not_placed",
+        "matched_by": "mapping",
+        "scope": {
+          "kind": "episodes",
+          "episodes": [
+            {
+              "season": 2,
+              "episode": 1
+            }
+          ],
+          "of": 12,
+          "placed": 1
+        },
+        "item": 501
+      },
+      "arr": "sonarr"
+    },
+    {
+      "before": {
+        "shape": "judged",
+        "verdict": "no_file",
+        "withheld": "no_stated_run",
+        "scope": {},
+        "item": 77
+      },
+      "arr": "radarr"
+    }
+  ]
+}

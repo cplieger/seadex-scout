@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -18,8 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/seadex"
-	"github.com/cplieger/slogx/capture"
 )
 
 // The arrs' own add/test requests (servarr's NewznabRequestGenerator for Sonarr
@@ -68,7 +67,7 @@ func (it *servarrItem) attrs(name string) []string {
 
 // emptyRSSUpstream is a Prowlarr stand-in answering every search with a valid,
 // empty Torznab feed, so a search request is answered rather than faulted.
-func emptyRSSUpstream(t *testing.T) *httptest.Server {
+func emptyRSSUpstream(t testing.TB) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/rss+xml")
@@ -83,13 +82,13 @@ func emptyRSSUpstream(t *testing.T) *httptest.Server {
 func freshNyaaIndexer(t *testing.T, cfg *Config, log *slog.Logger) *Indexer {
 	t.Helper()
 	srv := emptyRSSUpstream(t)
-	if cfg.SnapshotPath == "" {
-		cfg.SnapshotPath = filepath.Join(t.TempDir(), "feed.json")
+	if cfg.Feed == nil {
+		cfg.Feed = storeAt(t, filepath.Join(t.TempDir(), "feed")).feed
 	}
 	if cfg.NyaaTorznabURL == "" {
 		cfg.NyaaTorznabURL = srv.URL
 	}
-	cfg.APIKey, cfg.ProwlarrAPIKey = "k", "pk"
+	cfg.Keys, cfg.ProwlarrAPIKey = envKey("k"), "pk"
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
@@ -111,13 +110,18 @@ func serveFeed(t *testing.T, ix *Indexer, path, query string) servarrFeed {
 	return feed
 }
 
+// serveRaw serves path with the key and query, sending t=search when query
+// names no function, as an arr's RSS check does.
 func serveRaw(ix *Indexer, path, query string) (body string, code int) {
 	rec := httptest.NewRecorder()
 	target := path + "?apikey=k"
+	if q, err := url.ParseQuery(query); err != nil || !q.Has("t") {
+		target += "&t=search"
+	}
 	if query != "" {
 		target += "&" + query
 	}
-	ix.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
+	ix.mux().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
 	return rec.Body.String(), rec.Code
 }
 
@@ -303,9 +307,9 @@ func TestServePlaceholderGates(t *testing.T) {
 	ix := freshNyaaIndexer(t, &Config{ABTorznabURL: "http://prowlarr.invalid/2/api"}, nil)
 
 	rec := httptest.NewRecorder()
-	ix.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/nyaa?apikey=wrong&"+prowlarrTestQuery, nil))
-	if rec.Code != http.StatusUnauthorized || strings.Contains(rec.Body.String(), bootstrapGUID) {
-		t.Errorf("wrong apikey = %d %s, want 401 with no placeholder", rec.Code, rec.Body.String())
+	ix.mux().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/nyaa?t=search&apikey=wrong&"+prowlarrTestQuery, nil))
+	if rec.Body.String() != badKeyBody {
+		t.Errorf("wrong apikey = %d %s, want the bad-key answer with no placeholder", rec.Code, rec.Body.String())
 	}
 
 	body, code := serveRaw(ix, "/nyaa", "t=caps")
@@ -385,22 +389,22 @@ func TestServePlaceholderNeverMixesWithRealItems(t *testing.T) {
 }
 
 // TestServePlaceholderRearmsAfterTheJournalExpires drives the writer and the
-// reload path end to end: the placeholder leaves as soon as a real item is
+// served snapshot end to end: the placeholder leaves as soon as a real item is
 // journaled and returns when that item ages out, because the state that decides
 // it is the served list and nothing remembered.
 func TestServePlaceholderRearmsAfterTheJournalExpires(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "feed.json")
+	path := filepath.Join(t.TempDir(), "feed")
 	seedEmptyFeed(t, path)
-	ix := freshNyaaIndexer(t, &Config{SnapshotPath: path}, nil)
+	ix := freshNyaaIndexer(t, &Config{Feed: storeAt(t, path).feed}, nil)
 	if got := placeholderCount(serveFeed(t, ix, "/nyaa", sonarrTestQuery)); got != 1 {
 		t.Fatalf("seeded empty journal served %d placeholders, want 1", got)
 	}
 
-	w := newTestWriter(path, "", false)
+	w := newTestWriter(t, path, "", false)
 	t0 := time.Now().UTC()
 	w.now = func() time.Time { return t0 }
 	entries := []seadex.Entry{nyaaEntry(7, 42, true, "Show - S01E01 (1080p) [G].mkv")}
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{}); err != nil {
+	if err := w.rebuild(t.Context(), entries, FeedInfo{}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	tick(ix)
@@ -410,7 +414,7 @@ func TestServePlaceholderRearmsAfterTheJournalExpires(t *testing.T) {
 	}
 
 	w.now = func() time.Time { return t0.Add(feedJournalMaxAge + time.Hour) }
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{}); err != nil {
+	if err := w.rebuild(t.Context(), entries, FeedInfo{}); err != nil {
 		t.Fatalf("expiry Rebuild: %v", err)
 	}
 	tick(ix)
@@ -420,116 +424,116 @@ func TestServePlaceholderRearmsAfterTheJournalExpires(t *testing.T) {
 	}
 }
 
-// TestServePlaceholderUnderConcurrentReload races feed requests against a reload
-// clock that flips the journal between empty and populated. Every response must
-// come from ONE generation of the snapshot: the lone placeholder, or real items
-// with no placeholder. An empty response or a mixed one means the decision read
-// the journal twice.
-func TestServePlaceholderUnderConcurrentReload(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "feed.json")
+// TestServePlaceholderUnderConcurrentSwaps races feed requests against publishes
+// that flip the journal between empty and populated. Every response must come
+// from ONE generation of the snapshot: the lone placeholder, or real items with
+// no placeholder. An empty response or a mixed one means the decision read the
+// journal twice. Each generation is first served on its own, so the race runs
+// between two snapshots the feed is known to answer; the stress phase that
+// follows runs a fixed number of swaps beside the requests, and how much they
+// overlap is up to the scheduler.
+func TestServePlaceholderUnderConcurrentSwaps(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "feed")
 	seedEmptyFeed(t, path)
-	w := newTestWriter(path, "", false)
+	ix := freshNyaaIndexer(t, &Config{Feed: storeAt(t, path).feed}, nil)
 	entries := []seadex.Entry{
 		nyaaEntry(7, 42, true, "Show - S01E01 (1080p) [G].mkv"),
 		nyaaEntry(8, 43, true, "Other - S01E01 (1080p) [G].mkv"),
 	}
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{}); err != nil {
-		t.Fatalf("Rebuild: %v", err)
+	if err := newTestWriter(t, path, "", false).rebuild(t.Context(), entries, FeedInfo{}); err != nil {
+		t.Fatalf("rebuild: %v", err)
 	}
-	populated, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read populated snapshot: %v", err)
+	populated := *ix.feed.Current()
+	if len(populated.snap.NyaaFeed) == 0 {
+		t.Fatal("the publish served no items; the race would be one-sided")
 	}
-	install := func(data []byte) {
-		tmp := filepath.Join(dir, "feed.json.tmp")
-		if err := os.WriteFile(tmp, data, 0o600); err != nil {
-			t.Errorf("stage snapshot: %v", err)
-			return
-		}
-		if err := os.Rename(tmp, path); err != nil {
-			t.Errorf("install snapshot: %v", err)
-		}
+	empty := populated
+	empty.snap.NyaaFeed = nil
+	gen := populated.gen
+	swap := func(next Snapshot) {
+		gen++
+		next.gen = gen
+		ix.feed.Swap(&next)
 	}
-	install([]byte(emptyFeedJSON))
-	ix := freshNyaaIndexer(t, &Config{SnapshotPath: path}, nil)
 
-	done := make(chan struct{})
-	var reloads sync.WaitGroup
-	reloads.Go(func() {
-		for i := 0; ; i++ {
-			select {
-			case <-done:
-				return
-			default:
-			}
+	serveOne := func(who string) (placeholder, ok bool) {
+		body, code := serveRaw(ix, "/nyaa", sonarrTestQuery)
+		var feed servarrFeed
+		if code != http.StatusOK || xml.Unmarshal([]byte(body), &feed) != nil {
+			t.Errorf("%s = %d, want a decodable feed:\n%s", who, code, body)
+			return false, false
+		}
+		n := placeholderCount(feed)
+		switch {
+		case len(feed.Items) == 0:
+			t.Errorf("%s served an empty feed, want the placeholder or real items", who)
+		case n == 0:
+			return false, true
+		case n == 1 && len(feed.Items) == 1:
+			return true, true
+		default:
+			t.Errorf("%s mixed %d placeholder(s) into %d items", who, n, len(feed.Items))
+		}
+		return false, false
+	}
+	swap(empty)
+	if placeholder, ok := serveOne("the empty generation"); ok && !placeholder {
+		t.Errorf("the empty generation served real items, want the placeholder")
+	}
+	swap(populated)
+	if placeholder, ok := serveOne("the populated generation"); ok && placeholder {
+		t.Errorf("the populated generation served the placeholder, want real items")
+	}
+	if t.Failed() {
+		return
+	}
+
+	const swaps = 400
+	var swapping atomic.Bool
+	swapping.Store(true)
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		defer swapping.Store(false)
+		for i := range swaps {
 			if i%2 == 0 {
-				install(populated)
+				swap(empty)
 			} else {
-				install([]byte(emptyFeedJSON))
+				swap(populated)
 			}
-			tick(ix)
 		}
 	})
-
-	var requests sync.WaitGroup
-	var placeholders, reals atomic.Bool
 	for g := range 8 {
-		requests.Go(func() {
-			for r := range 200 {
-				body, code := serveRaw(ix, "/nyaa", sonarrTestQuery)
-				var feed servarrFeed
-				if code != http.StatusOK || xml.Unmarshal([]byte(body), &feed) != nil {
-					t.Errorf("request %d/%d = %d, want a decodable feed:\n%s", g, r, code, body)
-					return
-				}
-				n := placeholderCount(feed)
-				switch {
-				case len(feed.Items) == 0:
-					t.Errorf("request %d/%d served an empty feed, want the placeholder or real items", g, r)
-					return
-				case n == 0:
-					reals.Store(true)
-				case n == 1 && len(feed.Items) == 1:
-					placeholders.Store(true)
-				default:
-					t.Errorf("request %d/%d mixed %d placeholder(s) into %d items", g, r, n, len(feed.Items))
+		wg.Go(func() {
+			for r := 0; r == 0 || swapping.Load(); r++ {
+				if _, ok := serveOne("request " + strconv.Itoa(g) + "/" + strconv.Itoa(r)); !ok {
 					return
 				}
 			}
 		})
 	}
-	requests.Wait()
-	close(done)
-	reloads.Wait()
-
-	if !placeholders.Load() || !reals.Load() {
-		t.Errorf("responses saw placeholder=%t real=%t, want both generations served, or the race was never exercised", placeholders.Load(), reals.Load())
-	}
+	wg.Wait()
 }
 
 // TestPlaceholderNeverReachesPersistence pins that serving the placeholder
-// writes nothing: after it is served and a rebuild runs, no persisted fact
-// (journal, ownership, publication log, title cache) carries its GUID or its
-// download host.
+// writes nothing: after it is served and a rebuild runs, no stored row carries
+// its GUID or its download host.
 func TestPlaceholderNeverReachesPersistence(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "feed.json")
+	path := filepath.Join(t.TempDir(), "feed")
 	seedEmptyFeed(t, path)
-	ix := freshNyaaIndexer(t, &Config{SnapshotPath: path}, nil)
+	ix := freshNyaaIndexer(t, &Config{Feed: storeAt(t, path).feed}, nil)
 	if got := placeholderCount(serveFeed(t, ix, "/nyaa", sonarrTestQuery)); got != 1 {
 		t.Fatalf("served %d placeholders, want 1 before the rebuild", got)
 	}
-	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: "http://prowlarr/1/api", Server: ix}, nil, nil)
-	if err := w.Rebuild(t.Context(), []seadex.Entry{nyaaEntry(7, 42, true, "Show - S01E01 (1080p) [G].mkv")}, FeedInfo{}); err != nil {
+	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{NyaaTorznabURL: "http://prowlarr/1/api"}), nil, nil)
+	if err := w.rebuild(t.Context(), []seadex.Entry{nyaaEntry(7, 42, true, "Show - S01E01 (1080p) [G].mkv")}, FeedInfo{}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read snapshot: %v", err)
+	if !storedBytesContain(t, path, "https://nyaa.si/view/42") {
+		t.Fatal("the store does not hold the published release; the scan below would prove nothing")
 	}
 	for _, leak := range []string{bootstrapGUID, "seadex-scout.invalid"} {
-		if strings.Contains(string(raw), leak) {
-			t.Errorf("persisted snapshot carries %q:\n%s", leak, raw)
+		if storedBytesContain(t, path, leak) {
+			t.Errorf("the store carries %q", leak)
 		}
 	}
 	tick(ix)
@@ -544,15 +548,15 @@ func TestPlaceholderNeverReachesPersistence(t *testing.T) {
 func TestServeSummaryLineReportsThePlaceholder(t *testing.T) {
 	tests := map[string]struct {
 		journal []journalItem
-		want    map[string]string
+		want    map[capture.AttrName]string
 	}{
 		"real items": {
 			journal: []journalItem{realItem("https://nyaa.si/view/1", catAnime), realItem("https://nyaa.si/view/2", catAnime)},
-			want:    map[string]string{"feed": "true", "curated": "2", "placeholder": "false", "returned": "2"},
+			want:    map[capture.AttrName]string{"feed": "true", "curated": "2", "placeholder": "false", "returned": "2"},
 		},
 		"real items only the other arr is offered": {
 			journal: []journalItem{realItem("https://nyaa.si/view/1", catMovies)},
-			want:    map[string]string{"feed": "true", "curated": "0", "placeholder": "true", "returned": "1"},
+			want:    map[capture.AttrName]string{"feed": "true", "curated": "0", "placeholder": "true", "returned": "1"},
 		},
 	}
 	for name, tc := range tests {

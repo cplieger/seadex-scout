@@ -1,21 +1,19 @@
 # Torznab feed setup
 
-This page shows how to turn on seadex-scout's optional indexer, a [Torznab feed](how-it-works.md#the-indexer), and connect it to Prowlarr, Sonarr and Radarr. There is no separate command or container. The daemon starts the feed as soon as you give it a Prowlarr Torznab URL. Leave both URLs empty and the daemon opens no network port at all.
+This page shows how to turn on seadex-scout's optional indexer, a [Torznab feed](how-it-works.md#the-indexer), and connect it to Prowlarr, Sonarr and Radarr. There is no separate command or container. The feed shares port `9118` with the web UI, and serves once it has a feed key and a Prowlarr Torznab URL. Until then, a request to `/nyaa` or `/ab` gets an "API Disabled" error naming what is missing: a Prowlarr Torznab URL or a feed key.
 
 ## 1. Point the feed at Prowlarr
 
-In Prowlarr, add **Nyaa** and **AnimeBytes** as indexers if you have not. Each indexer's page shows its **Torznab Url**, such as `http://192.0.2.10:9696/1/api`. Its host must be an address seadex-scout can reach, such as Prowlarr's LAN address, not `localhost`. Copy both, and copy Prowlarr's API key from Prowlarr, Settings, General. Fill in the `indexer` section of `config.yaml` and restart:
+In Prowlarr, add **Nyaa** and **AnimeBytes** as indexers if you have not. Each indexer's page shows its **Torznab Url**, such as `http://192.0.2.10:9696/1/api`. Its host must be an address seadex-scout can reach, such as Prowlarr's LAN address, not `localhost`. Copy both, and copy Prowlarr's API key from Prowlarr, Settings, General. Save the key and your AnimeBytes passkey in Settings, Indexer, or, before the first start, put them in `.env` beside `compose.yaml`, which seeds them there:
 
-```yaml
-indexer:
-  feed_api_key: "a-random-string"                     # generate with: openssl rand -hex 16
-  nyaa_torznab_url: "http://192.0.2.10:9696/1/api"  # "" disables Nyaa
-  ab_torznab_url: "http://192.0.2.10:9696/2/api"    # "" disables AnimeBytes
-  prowlarr_api_key: "${SEADEX_SCOUT_PROWLARR_KEY}"    # secret, never logged
-  ab_passkey: "${SEADEX_SCOUT_AB_PASSKEY}"            # AnimeBytes passkey; required for the AB RSS feed, "" leaves it off
+```sh
+SEADEX_SCOUT_PROWLARR_KEY=your-prowlarr-key  # secret, never logged
+SEADEX_SCOUT_AB_PASSKEY=your-ab-passkey      # required for the AnimeBytes RSS feed; unset leaves it off
 ```
 
-The port is fixed at `9118`. It is not a config key. Add it to the seadex-scout service in `compose.yaml` so Sonarr and Radarr can reach it:
+Then set the Nyaa and AnimeBytes Torznab URLs in Settings, Indexer, such as `http://192.0.2.10:9696/1/api` and `http://192.0.2.10:9696/2/api`. An empty URL turns that tracker off. Restart the container, because the feed reads the Indexer part, its key and passkey included, at start.
+
+The port is fixed at `9118`, the port of the web UI. It is not a setting. The [`compose.yaml`](../compose.yaml) in the quick start already publishes it, so Sonarr and Radarr can reach the feed. A compose file from an earlier version needs these lines in the seadex-scout service:
 
 ```yaml
     ports:
@@ -24,24 +22,59 @@ The port is fixed at `9118`. It is not a config key. Add it to the seadex-scout 
 
 While you are in Prowlarr, change one setting on the **Nyaa** indexer. Under its advanced settings, set **Sort requested from site** to `seeders` instead of the default created date. Nyaa returns a single page of results and Prowlarr never asks for the pages behind it. Date-sorted results therefore bury older, well-seeded BD and batch releases beyond that first page. Sorting by seeders brings those up, so a search returns more SeaDex picks for older shows.
 
-For searches, the download links are Prowlarr's own proxy links, so no passkey is needed. Prowlarr grabs with the credentials it holds. A search for a special episode also returns SeaDex's own releases for it, which link straight to Nyaa, or to AnimeBytes through your `ab_passkey`. Without the passkey, an `/ab` special search returns only what Prowlarr finds. The AnimeBytes RSS feed is the one exception. SeaDex never publishes AnimeBytes download links, so the feed builds them from your `ab_passkey`, the token in your AnimeBytes RSS or announce URL. Leave it empty and the `/ab` feed has nothing to offer, so it returns a clear error and Prowlarr's save test fails until you set it. Nyaa is public and needs nothing.
+For searches, the download links are Prowlarr's own proxy links, so no passkey is needed. Prowlarr grabs with the credentials it holds. A search for a special episode also returns SeaDex's own releases for it, which link straight to Nyaa, or to AnimeBytes through your passkey. Without the passkey, an `/ab` special search returns only what Prowlarr finds. The AnimeBytes RSS feed is the one exception. SeaDex never publishes AnimeBytes download links, so the feed builds them from the AnimeBytes passkey in Settings, Indexer, the token in your AnimeBytes RSS or announce URL. A start fills that field from `SEADEX_SCOUT_AB_PASSKEY` while it was never saved, and a passkey saved in Settings applies at the next start, so restart the container before you retry Prowlarr's save test. Leave it empty and the `/ab` feed has nothing to offer, so it returns a clear error and Prowlarr's save test fails until you set it. Nyaa is public and needs nothing.
 
 The passkey rides in the AnimeBytes feed's links, so keep the feed on your local network, as [Security](../README.md#security) explains.
 
 The RSS check lists only releases SeaDex picks after seadex-scout first starts. Older ones reach Sonarr and Radarr through search. While a tracker's RSS check has nothing in the requested category, it returns one placeholder item titled `seadex-scout online - no curated releases yet`, so the save test in Prowlarr, Sonarr and Radarr passes on a fresh install. RSS sync skips it. Do not grab it from Prowlarr's search page, because the download fails and counts as an indexer failure. When real releases first replace it, Sonarr logs one warning that the RSS sync did not cover the period since 1970. You can ignore it.
 
-## 2. Add the feed to Sonarr and Radarr
+## 2. Create a feed key
+
+Sonarr, Radarr and Prowlarr send a feed key with every request. A missing or wrong key gets `<error code="100" description="Incorrect user credentials"/>`, which Sonarr, Radarr and Prowlarr show as an invalid API key ([When the feed refuses a request](#when-the-feed-refuses-a-request) lists every refusal in order). In Settings, Indexer, press **Create feed key**, name the key after the app that will hold it, such as `Sonarr`, and copy the key the dialog shows. It is shown once. Afterwards the list shows only its first and last characters. You can use one key for every app, or create one per app, so each app's reads are listed apart and one app's key can be revoked alone. A feed added through Prowlarr reaches seadex-scout only from Prowlarr, so it needs one key. Two keys in use cannot have the same name, even in a different case.
+
+A key works from its creation, with no restart. **Revoke** stops it at its next request, which gets the same invalid API key answer, and the expected callers that held it wait for a read again. An API key made on the Account page never reads the feed, and a feed key never opens the web UI.
+
+A deployment set up from files can instead set one key in `.env`, such as `SEADEX_SCOUT_FEED_KEY=a-random-string`, generated with `openssl rand -hex 16`. It reads the feed beside the keys made in Settings, is listed there as set in the environment, and is never stored. A key that v2's `config.yaml` named as `feed_api_key` keeps working after the upgrade, listed as `from config.yaml`.
+
+## 3. Add the feed to Sonarr and Radarr
 
 In Sonarr or Radarr, open Settings, Indexers, Add, and pick **Torznab** under Custom. Fill in these fields:
 
-- The feed is per tracker. Set **URL** to the address Sonarr reaches seadex-scout at, with `/nyaa` for Nyaa and `/ab` for AnimeBytes, such as `http://192.0.2.10:9118/nyaa` and `http://192.0.2.10:9118/ab`, as two Torznab indexers. If Sonarr shares a Docker network with seadex-scout, `http://seadex-scout:9118/nyaa` works too. There is no combined endpoint. A path per tracker lets you choose each tracker's search types on its own, as [Per-tracker search gating](#per-tracker-search-gating) shows.
-- Set **API Key** to the `indexer.feed_api_key` from step 1.
+- The feed is per tracker. Set **URL** to the address Sonarr reaches seadex-scout at, with `/nyaa` for Nyaa and `/ab` for AnimeBytes, such as `http://192.0.2.10:9118/nyaa` and `http://192.0.2.10:9118/ab`, as two Torznab indexers. If Sonarr shares a Docker network with seadex-scout, `http://seadex-scout:9118/nyaa` works too once `seadex-scout` is in `SEADEX_SCOUT_ALLOWED_HOSTS`. The feed answers only an IP address, `localhost`, the public URL's host and the names listed there, as the web UI does, and answers any other host name with `<error code="900">` naming both remedies. A feed added through Prowlarr follows the same rule for the address Prowlarr calls. There is no combined endpoint. A path per tracker lets you choose each tracker's search types on its own, as [Per-tracker search gating](#per-tracker-search-gating) shows.
+- Set **API Key** to the feed key from step 2.
 - Set **Categories** to `5070` (Anime) in Sonarr and `2000` (Movies) in Radarr. The feed tells Sonarr and Radarr apart by them, so keep each app to its own. An entry with a TMDB movie ID reaches Radarr under its own title. When it also has a TVDB ID and you have its series in Sonarr, Sonarr gets a second item under the series title and the episodes the map names, such as `Code Geass S00E04` or `Initial D S03E01`. When the map names no single run of its episodes, the entry reaches Radarr only, and it reaches Sonarr once animap places its episodes on TVDB.
 - Tick **Anime Standard Format Search**. This is required. It makes Sonarr send the whole-season search the feed answers. Without it, Sonarr sends only single-episode searches, which the feed answers only for specials, and you get nothing else.
 
+The RSS feed lists only the releases SeaDex adds after the feed first starts. On that first start, and again if you delete the store file `seadex-scout.db`, the feed records every release SeaDex lists at that moment as already offered and serves none of them over RSS, so Sonarr and Radarr do not grab the whole SeaDex list at once. Searches still find those releases. The feed is kept in the store, so after a restart it serves at once what it served before.
+
 You can add the feed to Prowlarr instead and let Prowlarr sync it to Sonarr and Radarr. Either works, and there is no search loop. The Anime Standard Format Search option must still end up ticked on the indexer as Sonarr sees it.
 
-## 3. Create two Custom Formats
+To check the connection, use **Test** on the indexer in Sonarr, Radarr or Prowlarr. Their test reads the URL, the port, the proxy and the key the caller really holds. In seadex-scout, Settings, Indexer shows what each caller last read.
+
+## When the feed refuses a request
+
+The feed runs its checks in the order of this table, and the first check that fails answers the request. Every refusal but the store's is a Torznab error document: an XML declaration and one `<error>` element, sent as `application/xml`. Sonarr, Radarr and Prowlarr read an error only on a `200` answer, so a refusal uses `200` unless the table names another status.
+
+| Check | Request | Code | Description | Status |
+| --- | --- | --- | --- | --- |
+| Host | A host name the feed does not answer on | `900` | names the IP address and `SEADEX_SCOUT_ALLOWED_HOSTS` | `200` |
+| Path | A path with a doubled slash or a `.` or `..` segment, such as `/nyaa//api` | `900` | `request path is not canonical` | `200` |
+| Store | Any request while the store file cannot be opened | none: plain text, not a Torznab answer | names the fault | `503` |
+| Setup | Any request while no Prowlarr Torznab URL is set | `910` | `API Disabled:` and the step to take | `200` |
+| Key | A wrong key past the first 10 in a burst | `900` | `Request limit reached` | `429`, with `Retry-After` |
+| Key | Any request while no feed key exists | `910` | `API Disabled:` and the step to take | `200` |
+| Key | No `apikey`, a wrong or revoked one, or a web UI API key | `100` | `Incorrect user credentials` | `200` |
+| Key | Any request while the feed keys cannot be read | `900` | `the feed keys could not be read` | `503`, with `Retry-After: 5` |
+| Function | No `t` parameter | `200` | `Missing parameter: t` | `200` |
+| Function | A `t` the feed does not offer, such as `music` or `details` | `203` | `Function not available` | `200` |
+| Function | A `t` the Newznab API does not define | `202` | `No such function` | `200` |
+| Passkey | An AnimeBytes RSS check with no passkey set | `900` | names the missing passkey | `200` |
+| Answer | A search Prowlarr failed to answer, or an internal error while answering | `900` | names the failure | `200` |
+| Answer | A search or RSS check while the stored feed is unreadable and no check has published since | `900` | names what could not be read | `503`, with `Retry-After: 5` |
+
+The feed serves `t=caps`, `search`, `tvsearch` and `movie`, and the spellings `tv-search`, `movie-search` and `moviesearch`.
+
+## 4. Create two Custom Formats
 
 Every item the feed marks carries two signals. Its `downloadvolumefactor` names the tier, and a `scene` tag sits beside it. Sonarr and Radarr record both as Indexer Flags:
 
@@ -61,19 +94,17 @@ Leave **Negate** unticked. Require both flags because some trackers use real 25%
 
 A Custom Format with only the tier flag, `Freeleech25` or `Freeleech75` alone, still matches every item the feed marks. It also matches those trackers' freeleech releases.
 
-## 4. Score them on your anime quality profile
+## 5. Score them on your anime quality profile
 
 Open Settings, Profiles, your anime profile, Custom Formats. Give `SeaDex (best)` a high positive score, such as `100`, and `SeaDex (alt)` a lower one, such as `50`. Sonarr and Radarr now prefer, and upgrade to, SeaDex's pick over an equal non-SeaDex release.
 
 An RSS item whose newest file carries a newer revision of the release, a `v2`, `PROPER` or `REPACK`, has that revision in its title. That holds even when only one reissued episode of a pack carries it. Sonarr or Radarr can then upgrade a v1 it already holds from the same group. Whether it does depends on the **Propers and Repacks** setting under Settings, Media Management. `Prefer and Upgrade` upgrades automatically. The other two choices leave the upgrade to you.
 
+The titles seadex-scout writes, for RSS items and the series-titled items such as `S00Exx`, name each release's source and Remux whenever its file names show them with a resolution, or show a DVD. The qualities your profile leaves out then hold for SeaDex's releases too. A release whose names show a resolution and no source or Remux reads to Sonarr as HDTV at that resolution.
+
 ## Series in another episode order
 
-Sonarr 5 lets you number a series in another episode order than TheTVDB's aired one, such as a DVD or book order. Sonarr then reads a release's season and episode numbers in that order. The feed's own labels come from TheTVDB's aired seasons, so for such a series it writes none. Each RSS item keeps the season token in the release's own file names or name, and the feed adds no season label from the map. It serves no second series-titled item, such as `S00Exx`, for a film or special filed under the series either, and does not answer a Sonarr search for one of its specials from SeaDex's own list, because that special number is TheTVDB's and could name another episode in Sonarr's order. Sonarr can still grab the series' episodes and specials when it parses their own names; a film filed under the series reaches only Radarr.
-
-The rule covers every series the Sonarr you configure in seadex-scout lists, including the ones `arr_tags` leaves out of the comparison. seadex-scout reads each series' order at every full pass, and the feed that pass writes already follows it. Once it has seen a series in another order, the rule holds until a clean full pass lists that series in the aired order again, and the whole feed follows from that pass. A clean pass is one in which every Sonarr and Radarr read succeeded and no arr's library shrank below half its last size, unless seadex-scout has just accepted the smaller library. A short or empty Sonarr list does not lift the rule, nor does deleting the series from Sonarr or removing Sonarr from seadex-scout's configuration, because none of them shows the series' order. A Sonarr series list that a pass read in full still puts a series under the rule when a later read in that pass fails, such as the tags, an episode read or the Radarr library. It lifts the rule only on a clean pass, because a failure can mean that another Sonarr now answers the URL, and that Sonarr may number the series in another order. So a series that Sonarr moves back to the aired order stays under the rule until the next clean pass. A pass that could not read the Sonarr list changes nothing. A pass that a shutdown stopped after the Sonarr list still saves the series that list put under the rule, so they are under it from the first feed the restarted seadex-scout builds. Removing `state.json` clears what seadex-scout remembers. Until seadex-scout has read a Sonarr, it knows no order, and the feed labels every series in TheTVDB's aired seasons. An item already in the feed for such a series, whose release left SeaDex or can no longer be rebuilt, keeps its title when it is a film and loses only its second `S00Exx` item. Any other such item leaves the feed, since its title may carry an aired season label and seadex-scout cannot write it again.
-
-To swap an RSS item's title for the tracker's real release title, seadex-scout looks the release up on Nyaa. For such a series it searches by the series title alone, without a season, so the lookup returns more results to sort through. It never changes what the feed offers.
+Sonarr 5 lets you number a series in another episode order than TheTVDB's aired one, such as a DVD or book order. The feed labels every release in TheTVDB's aired seasons whatever order your Sonarr series uses: season 1 is season 1. That holds for the season tokens, for the second series-titled item of a film or special, such as `S00Exx`, and for the answers to a Sonarr search for one of the series' specials. Sonarr reads those numbers in the series' own order, so for such a series a label can name another episode there. The report, unlike the feed, compares such a series on its own order's episodes, as [Series in another episode order](how-it-works.md#series-in-another-episode-order) explains.
 
 ## Per-tracker search gating
 
@@ -86,4 +117,4 @@ You can use a tracker for some search types only, for example public Nyaa for ma
 
 Add the two feeds as two Torznab indexers, each with Anime Standard Format Search ticked, then set their flags under Settings, Indexers. To make Nyaa manual-only, untick **Enable RSS** and **Enable Automatic Search** on the Nyaa indexer and leave the AnimeBytes one fully enabled. Adding them through Prowlarr with a sync profile works too. The flags must end up on the indexer as Sonarr and Radarr see it.
 
-If seadex-scout runs apart from Sonarr and Radarr behind a reverse proxy, the subdomain form is simpler than the path. Point `nyaa.example.com` and `ab.example.com` at the one port `9118`, and the feed picks the tracker from the hostname, with no path rewrite and no second port. The proxy must pass the `Host` header through unchanged. Caddy's `reverse_proxy` does this by default. In nginx, add `proxy_set_header Host $host;`, because its default sends the upstream's own name.
+If seadex-scout runs apart from Sonarr and Radarr behind a reverse proxy, the subdomain form is simpler than the path. Point `nyaa.example.com` and `ab.example.com` at port `9118`, and the feed picks the tracker from the hostname, with no path rewrite and no second port. Those two names belong to the feed: the web UI's public URL in Settings, Security cannot start with `nyaa.` or `ab.`, and a request to such a name reaches the feed, never the web UI. List both names in `SEADEX_SCOUT_ALLOWED_HOSTS`, because the feed answers only the host names it knows. The proxy must pass the `Host` header through unchanged. Caddy's `reverse_proxy` does this by default. In nginx, add `proxy_set_header Host $host;`, because its default sends the upstream's own name.

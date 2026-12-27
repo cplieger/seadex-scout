@@ -3,14 +3,11 @@ package audit
 import (
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/cplieger/seadex-scout/internal/library"
-	"github.com/cplieger/seadex-scout/internal/logcontract"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/match"
 	"github.com/cplieger/seadex-scout/internal/seadex"
-	"github.com/cplieger/slogx/capture"
 )
 
 // seasonMatch links one season-scoped SeaDex entry to item: best is the group
@@ -27,12 +24,11 @@ func seasonMatch(item *library.Item, alID, season int, best, alt string) match.M
 	}
 }
 
-// TestAuditItemTotals pins the item-level counts: a series with several
-// entries is one item, a row nothing was compared on neither earns nor blocks
-// all-at-best or all-best-or-alt, an alt row moves an item from the first to
-// the second, a row below alt blocks both, and an item that is both matched
-// and not_on_seadex counts once.
-func TestAuditItemTotals(t *testing.T) {
+// TestVerdictsPerLibraryItem pins one verdict per (item, entry): a series with
+// several entries gets one per entry, an offered-only item is both
+// unattributed and not_on_seadex, and an item no entry matches is only
+// not_on_seadex.
+func TestVerdictsPerLibraryItem(t *testing.T) {
 	snap := &library.Snapshot{Items: []library.Item{
 		{
 			Arr: library.ArrSonarr, ArrID: 1, Title: "AllBest", TvdbID: 100, HasFile: true,
@@ -81,89 +77,20 @@ func TestAuditItemTotals(t *testing.T) {
 		seasonMatch(&snap.Items[5], 11, 2, "good", ""),
 	}
 
-	rep := New(Config{}).Audit(matches, snap, idx, nil)
-
 	verdicts := map[string][]Verdict{}
-	for i := range rep.Rows {
-		verdicts[rep.Rows[i].Title] = append(verdicts[rep.Rows[i].Title], rep.Rows[i].Verdict)
+	for _, v := range New(Config{}).Verdicts(matches, snap, idx) {
+		verdicts[v.Item.Title] = append(verdicts[v.Item.Title], v.Verdict)
 	}
 	for title, want := range map[string][]Verdict{
-		"AllBest":     {VerdictNoFile, VerdictBest, VerdictBest},
-		"HalfAlt":     {verdictAlt, VerdictBest},
+		"AllBest":     {VerdictBest, VerdictBest, VerdictNoFile},
+		"HalfAlt":     {VerdictBest, verdictAlt},
 		"OnlyNoFile":  {VerdictNoFile},
 		"Uncovered":   {VerdictNotOnSeaDex},
-		"OfferedOnly": {verdictUnattributed, VerdictNotOnSeaDex},
-		"AltUnlisted": {VerdictUnlisted, verdictAlt},
+		"OfferedOnly": {VerdictUnattributed, VerdictNotOnSeaDex},
+		"AltUnlisted": {verdictAlt, VerdictUnlisted},
 	} {
 		if got := verdicts[title]; !slices.Equal(got, want) {
-			t.Fatalf("%s verdicts = %v, want %v: the fixture no longer builds the case it names", title, got, want)
-		}
-	}
-	want := itemCounts{Anime: 6, WithEntry: 5, AllBest: 1, AllBestOrAlt: 2}
-	if rep.Items != want {
-		t.Errorf("Audit(...).Items = %+v, want %+v", rep.Items, want)
-	}
-}
-
-func libraryContract(t *testing.T, msg string) []string {
-	t.Helper()
-	c, err := logcontract.Load("../..")
-	if err != nil {
-		t.Fatalf("parse the log contract: %v", err)
-	}
-	attrs, ok := c.Messages[msg]
-	if !ok || len(attrs) == 0 {
-		t.Fatalf("the log contract declares no attributes for %q", msg)
-	}
-	return attrs
-}
-
-func TestLogLibraryEmitsTheContract(t *testing.T) {
-	log, rec := capture.New()
-	r := &Report{
-		GeneratedAt: time.Unix(0, 0).UTC(),
-		Totals:      map[string]int{string(VerdictBest): 4, string(VerdictNoFile): 1, string(VerdictUnverified): 1, string(verdictAlt): 1, string(verdictWithheld): 2},
-		Items:       itemCounts{Anime: 9, WithEntry: 7, AllBest: 3, AllBestOrAlt: 5},
-		Rows: []reportRow{
-			{Title: "Gone", AniListID: 1, Arr: library.ArrSonarr, Verdict: VerdictNoFile, SeaDexURL: "https://seadex.moe/1/"},
-			{Title: "Unknown", AniListID: 2, Arr: library.ArrRadarr, Verdict: VerdictUnverified, SeaDexURL: "https://seadex.moe/2/"},
-			{Title: "Alt", AniListID: 3, Arr: library.ArrSonarr, Verdict: verdictAlt},
-			{Title: "Best", AniListID: 4, Arr: library.ArrSonarr, Verdict: VerdictBest},
-		},
-	}
-
-	r.LogLibrary(log)
-
-	recs := rec.Records()
-	if len(recs) != 1 || recs[0].Message != "library summary" {
-		t.Fatalf("LogLibrary emitted %v, want one library summary and no per-row line", rec.Messages())
-	}
-	summaryAttrs := recordAttrs(recs[0])
-	for _, key := range libraryContract(t, "library summary") {
-		if _, ok := summaryAttrs[key]; !ok {
-			t.Errorf("library summary lacks %q, which the log contract declares stable", key)
-		}
-	}
-	for key, want := range map[string]int64{
-		"rows": 4, "have_best": 4, "no_file": 1, "have_alt": 1, "withheld": 2, "anime_items": 9, "items_with_entry": 7,
-		"items_all_best": 3, "items_all_best_or_alt": 5,
-	} {
-		if summaryAttrs[key] != want {
-			t.Errorf("library summary %s = %v, want %d", key, summaryAttrs[key], want)
-		}
-	}
-}
-
-func TestReportSummaryCarriesItemTotals(t *testing.T) {
-	log, rec := capture.New()
-	r := &Report{GeneratedAt: time.Unix(0, 0).UTC(), Totals: map[string]int{}, Items: itemCounts{Anime: 3, WithEntry: 2, AllBest: 1, AllBestOrAlt: 2}}
-	if err := r.Log(t.Context(), log); err != nil {
-		t.Fatalf("Log: %v", err)
-	}
-	attrs := recordAttrs(rec.Records()[0])
-	for key, want := range map[string]int64{"anime_items": 3, "items_with_entry": 2, "items_all_best": 1, "items_all_best_or_alt": 2} {
-		if attrs[key] != want {
-			t.Errorf("report summary %s = %v, want %d", key, attrs[key], want)
+			t.Errorf("%s verdicts = %v, want %v", title, got, want)
 		}
 	}
 }

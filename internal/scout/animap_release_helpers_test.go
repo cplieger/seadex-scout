@@ -3,6 +3,7 @@ package scout
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -56,6 +57,8 @@ func animapRelease(t *testing.T, latestStatus int, body []byte) (*http.Client, m
 			}
 			w.Header().Set("Location", srv.URL+prefix+"tag/"+animapTestTag)
 			w.WriteHeader(http.StatusFound)
+		case "/api/v3/repos/" + mapping.DefaultRepo + "/releases/tags/" + animapTestTag:
+			_, _ = w.Write(animapRecord(animapTestTag, body))
 		case prefix + "download/" + animapTestTag + "/animap.json.sha256":
 			_, _ = w.Write([]byte(hex.EncodeToString(sum[:]) + "  animap.json\n"))
 		case prefix + "download/" + animapTestTag + "/animap.json":
@@ -70,3 +73,12 @@ func animapRelease(t *testing.T, latestStatus int, body []byte) (*http.Client, m
 
 // noSource is the source of a loader whose client never reaches a network.
 var noSource = mapread.Source{Repo: mapping.DefaultRepo}
+
+// animapRecord is tag's release record as mapread reads it: created by
+// github-actions[bot], which uploaded animap.json, of body's digest, and its
+// sidecar.
+func animapRecord(tag string, body []byte) []byte {
+	const bot = `{"login":"github-actions[bot]"}`
+	return fmt.Appendf(nil, `{"tag_name":%q,"author":%s,"assets":[{"name":"animap.json","uploader":%s,"digest":"sha256:%x"},`+
+		`{"name":"animap.json.sha256","uploader":%s}]}`, tag, bot, bot, sha256.Sum256(body), bot)
+}

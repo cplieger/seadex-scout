@@ -1,0 +1,730 @@
+{
+  "header": {
+    "base_sha": "9ac00b5d61d0175b16d7997840a761ae0bba03d3",
+    "recorder": "a one-off _test.go in internal/scout of the base export, never committed; Reporter.Report for the rows, the same walk, mapping and entries through match.Matcher.Match and compare.Comparer.Compare for each copy's actions",
+    "note": "aired-order Sonarr series and Radarr movies only; AniList answers not found for every id except anilist_transient_ids, which fail transiently; copies are in the report's row order; a copy's actions are the comparer's findings with the same al_id, arr and season",
+    "verdicts": [
+      "have_alt",
+      "have_best",
+      "have_older_revision",
+      "have_unlisted",
+      "no_file",
+      "not_on_seadex",
+      "unattributed",
+      "unverified",
+      "withheld"
+    ],
+    "arrs": [
+      "radarr",
+      "sonarr"
+    ],
+    "sonarr_url": "http://sonarr.test",
+    "radarr_url": "http://radarr.test",
+    "comparer": "compare.Config{} (no tag filter, no remux or dual-audio filter, AnimeBytes off)",
+    "matcher": "match.Config{} (specials included), empty memo",
+    "mapping_file": "internal/scout/testdata/route_by_mapping.animap.json",
+    "mapping_sha256": "5d87748ceda697d75c760e5b690e21b029fdac084d3a7306c0b2c98e6ee9db52",
+    "mapping_tag": "v2026.10.21",
+    "overrides": "override_records are loaded as the operator's overrides on top of the mapping file"
+  },
+  "sonarr_series": [
+    {
+      "title": "Oracle Best",
+      "id": 1,
+      "tvdb_id": 429934,
+      "year": 2023,
+      "episode_files": [
+        {
+          "release_group": "SubsPlease",
+          "relative_path": "Season 01/[SubsPlease] Oracle Best - 01 (1080p).mkv",
+          "id": 101,
+          "season": 1,
+          "size": 1073741824
+        }
+      ],
+      "episodes": [
+        {
+          "id": 1001,
+          "season": 1,
+          "number": 1,
+          "tvdb_episode_id": 9001001,
+          "file_id": 101,
+          "has_file": true
+        },
+        {
+          "id": 1002,
+          "season": 1,
+          "number": 2,
+          "tvdb_episode_id": 9001002,
+          "file_id": 101,
+          "has_file": true
+        }
+      ]
+    },
+    {
+      "title": "Oracle Alt",
+      "id": 2,
+      "tvdb_id": 398170,
+      "year": 2022,
+      "episode_files": [
+        {
+          "release_group": "Erai-raws",
+          "relative_path": "Season 01/[Erai-raws] Oracle Alt - 01 [1080p].mkv",
+          "id": 201,
+          "season": 1,
+          "size": 1073741824
+        }
+      ],
+      "episodes": [
+        {
+          "id": 2001,
+          "season": 1,
+          "number": 1,
+          "tvdb_episode_id": 9002001,
+          "file_id": 201,
+          "has_file": true
+        },
+        {
+          "id": 2002,
+          "season": 1,
+          "number": 2,
+          "tvdb_episode_id": 9002002,
+          "file_id": 201,
+          "has_file": true
+        }
+      ]
+    },
+    {
+      "title": "Oracle Older Revision",
+      "id": 3,
+      "tvdb_id": 262954,
+      "year": 2021,
+      "episode_files": [
+        {
+          "release_group": "SubsPlease",
+          "relative_path": "Season 05/[SubsPlease] Oracle Older Revision - 01 (1080p).mkv",
+          "id": 301,
+          "season": 5,
+          "size": 1073741824,
+          "revision_version": 1
+        }
+      ],
+      "episodes": [
+        {
+          "id": 3001,
+          "season": 5,
+          "number": 1,
+          "tvdb_episode_id": 9003001,
+          "file_id": 301,
+          "has_file": true
+        },
+        {
+          "id": 3002,
+          "season": 5,
+          "number": 2,
+          "tvdb_episode_id": 9003002,
+          "file_id": 301,
+          "has_file": true
+        }
+      ]
+    },
+    {
+      "title": "Oracle Unlisted",
+      "id": 4,
+      "tvdb_id": 70900,
+      "year": 2004,
+      "episode_files": [
+        {
+          "release_group": "Judas",
+          "relative_path": "Season 03/[Judas] Oracle Unlisted - S03E01.mkv",
+          "id": 401,
+          "season": 3,
+          "size": 1073741824
+        }
+      ],
+      "episodes": [
+        {
+          "id": 4001,
+          "season": 3,
+          "number": 1,
+          "tvdb_episode_id": 9004001,
+          "file_id": 401,
+          "has_file": true
+        }
+      ]
+    },
+    {
+      "title": "Oracle Withheld",
+      "id": 5,
+      "tvdb_id": 900001,
+      "year": 2024,
+      "anilist_ids": [
+        999001
+      ],
+      "episode_files": [
+        {
+          "release_group": "SubsPlease",
+          "relative_path": "Season 01/[SubsPlease] Oracle Withheld - 01 (1080p).mkv",
+          "id": 501,
+          "season": 1,
+          "size": 1073741824
+        }
+      ],
+      "episodes": [
+        {
+          "id": 5001,
+          "season": 1,
+          "number": 1,
+          "tvdb_episode_id": 9005001,
+          "file_id": 501,
+          "has_file": true
+        },
+        {
+          "id": 5002,
+          "season": 1,
+          "number": 2,
+          "tvdb_episode_id": 9005002,
+          "file_id": 501,
+          "has_file": true
+        }
+      ]
+    },
+    {
+      "title": "Oracle Unattributed",
+      "id": 6,
+      "tvdb_id": 278157,
+      "year": 1999,
+      "episode_files": [
+        {
+          "release_group": "Coalgirls",
+          "relative_path": "Specials/[Coalgirls] Oracle Unattributed - S00E01.mkv",
+          "id": 601,
+          "season": 0,
+          "size": 1073741824
+        }
+      ],
+      "episodes": [
+        {
+          "id": 6001,
+          "season": 0,
+          "number": 1,
+          "tvdb_episode_id": 9006001,
+          "file_id": 601,
+          "has_file": true
+        }
+      ]
+    },
+    {
+      "title": "Oracle Unverified Special",
+      "id": 7,
+      "tvdb_id": 85249,
+      "year": 2005,
+      "episode_files": [
+        {
+          "release_group": "",
+          "relative_path": "Specials/Oracle Unverified Special - S00E21.mkv",
+          "id": 701,
+          "season": 0,
+          "size": 1073741824
+        }
+      ],
+      "episodes": [
+        {
+          "id": 7001,
+          "season": 0,
+          "number": 21,
+          "tvdb_episode_id": 9007021,
+          "file_id": 701,
+          "has_file": true
+        },
+        {
+          "id": 7002,
+          "season": 1,
+          "number": 1,
+          "tvdb_episode_id": 9007101,
+          "has_file": false
+        }
+      ]
+    }
+  ],
+  "radarr_movies": [
+    {
+      "title": "Oracle Alt Movie Copy",
+      "id": 11,
+      "tmdb_id": 146006,
+      "year": 2022,
+      "has_file": true,
+      "file": {
+        "release_group": "SubsPlease",
+        "relative_path": "[SubsPlease] Oracle Alt Movie Copy (1080p).mkv",
+        "id": 1101,
+        "season": 0,
+        "size": 4294967296
+      }
+    },
+    {
+      "title": "Oracle Unverified Movie",
+      "id": 12,
+      "tmdb_id": 11621,
+      "year": 1992,
+      "has_file": true,
+      "file": {
+        "release_group": "",
+        "relative_path": "Oracle Unverified Movie (1992).mkv",
+        "id": 1201,
+        "season": 0,
+        "size": 4294967296
+      }
+    },
+    {
+      "title": "Oracle No File",
+      "id": 13,
+      "tmdb_id": 89496,
+      "year": 1995,
+      "has_file": false
+    },
+    {
+      "title": "Oracle Not On SeaDex",
+      "id": 14,
+      "tmdb_id": 21057,
+      "year": 2001,
+      "has_file": true,
+      "file": {
+        "release_group": "Kametsu",
+        "relative_path": "[Kametsu] Oracle Not On SeaDex (2001).mkv",
+        "id": 1401,
+        "season": 0,
+        "size": 4294967296
+      }
+    }
+  ],
+  "seadex_entries": [
+    {
+      "notes": "Best for the season.",
+      "torrents": [
+        {
+          "release_group": "SubsPlease",
+          "tracker": "Nyaa",
+          "info_hash": "00000000000000000000000000000000000003e9",
+          "url": "https://nyaa.si/view/0003e9",
+          "files": [
+            {
+              "name": "[SubsPlease] Oracle Best - 01 (1080p).mkv",
+              "length": 1073741824
+            }
+          ],
+          "is_best": true
+        },
+        {
+          "release_group": "Erai-raws",
+          "tracker": "Nyaa",
+          "info_hash": "00000000000000000000000000000000000003ea",
+          "url": "https://nyaa.si/view/0003ea",
+          "files": [
+            {
+              "name": "[Erai-raws] Oracle Best - 01 [1080p].mkv",
+              "length": 1073741824
+            }
+          ],
+          "is_best": false
+        }
+      ],
+      "al_id": 170942
+    },
+    {
+      "torrents": [
+        {
+          "release_group": "SubsPlease",
+          "tracker": "Nyaa",
+          "info_hash": "00000000000000000000000000000000000003eb",
+          "url": "https://nyaa.si/view/0003eb",
+          "files": [
+            {
+              "name": "[SubsPlease] Oracle Alt - 01 (1080p).mkv",
+              "length": 1073741824
+            }
+          ],
+          "is_best": true
+        },
+        {
+          "release_group": "Erai-raws",
+          "tracker": "Nyaa",
+          "info_hash": "00000000000000000000000000000000000003ec",
+          "url": "https://nyaa.si/view/0003ec",
+          "files": [
+            {
+              "name": "[Erai-raws] Oracle Alt - 01 [1080p].mkv",
+              "length": 1073741824
+            }
+          ],
+          "is_best": false
+        }
+      ],
+      "al_id": 619
+    },
+    {
+      "torrents": [
+        {
+          "release_group": "SubsPlease",
+          "tracker": "Nyaa",
+          "info_hash": "00000000000000000000000000000000000003ed",
+          "url": "https://nyaa.si/view/0003ed",
+          "files": [
+            {
+              "name": "[SubsPlease] Oracle Older Revision - 01v2 (1080p).mkv",
+              "length": 1073741824
+            }
+          ],
+          "is_best": true
+        }
+      ],
+      "al_id": 131942
+    },
+    {
+      "torrents": [
+        {
+          "release_group": "SubsPlease",
+          "tracker": "Nyaa",
+          "info_hash": "00000000000000000000000000000000000003ee",
+          "url": "https://nyaa.si/view/0003ee",
+          "files": [
+            {
+              "name": "[SubsPlease] Oracle Unlisted - 01 (1080p).mkv",
+              "length": 1073741824
+            }
+          ],
+          "is_best": true
+        }
+      ],
+      "al_id": 187
+    },
+    {
+      "torrents": [
+        {
+          "release_group": "SubsPlease",
+          "tracker": "Nyaa",
+          "info_hash": "00000000000000000000000000000000000003ef",
+          "url": "https://nyaa.si/view/0003ef",
+          "files": [
+            {
+              "name": "[SubsPlease] Oracle Withheld - 01 (1080p).mkv",
+              "length": 1073741824
+            }
+          ],
+          "is_best": true
+        }
+      ],
+      "al_id": 900001
+    },
+    {
+      "torrents": [
+        {
+          "release_group": "Coalgirls",
+          "tracker": "Nyaa",
+          "info_hash": "00000000000000000000000000000000000003f0",
+          "url": "https://nyaa.si/view/0003f0",
+          "files": [
+            {
+              "name": "[Coalgirls] Oracle Unattributed (1080p).mkv",
+              "length": 1073741824
+            }
+          ],
+          "is_best": true
+        }
+      ],
+      "al_id": 107351
+    },
+    {
+      "torrents": [
+        {
+          "release_group": "SubsPlease",
+          "tracker": "Nyaa",
+          "info_hash": "00000000000000000000000000000000000003f1",
+          "url": "https://nyaa.si/view/0003f1",
+          "files": [
+            {
+              "name": "[SubsPlease] Oracle Unverified Special - 21 (1080p).mkv",
+              "length": 1073741824
+            }
+          ],
+          "is_best": true
+        }
+      ],
+      "al_id": 9135
+    },
+    {
+      "torrents": [
+        {
+          "release_group": "SubsPlease",
+          "tracker": "Nyaa",
+          "info_hash": "00000000000000000000000000000000000003f2",
+          "url": "https://nyaa.si/view/0003f2",
+          "files": [
+            {
+              "name": "[SubsPlease] Oracle Unverified Movie (1080p).mkv",
+              "length": 1073741824
+            }
+          ],
+          "is_best": true
+        }
+      ],
+      "al_id": 416
+    },
+    {
+      "theoretical_best": "A future remux",
+      "torrents": [
+        {
+          "release_group": "SubsPlease",
+          "tracker": "Nyaa",
+          "info_hash": "00000000000000000000000000000000000003f3",
+          "url": "https://nyaa.si/view/0003f3",
+          "files": [
+            {
+              "name": "[SubsPlease] Oracle No File (1080p).mkv",
+              "length": 1073741824
+            }
+          ],
+          "is_best": true
+        }
+      ],
+      "al_id": 399
+    },
+    {
+      "torrents": null,
+      "al_id": 999999
+    }
+  ],
+  "anilist_transient_ids": [
+    999999
+  ],
+  "override_records": [
+    {
+      "season_kind": "present",
+      "anilist_id": 900001,
+      "tvdb_id": 900001,
+      "season_tvdb": 1
+    }
+  ],
+  "copies": [
+    {
+      "title": "Oracle Unlisted",
+      "arr": "sonarr",
+      "arr_item_id": 4,
+      "al_id": 187,
+      "season": 3,
+      "scope": "season",
+      "verdict": "have_unlisted",
+      "match_source": "id",
+      "current_groups": [
+        "judas"
+      ],
+      "actions": [
+        {
+          "kind": "unknown",
+          "status": "better_release",
+          "reason": "no remux or encode marker",
+          "scope": "season"
+        }
+      ]
+    },
+    {
+      "title": "Oracle Alt",
+      "arr": "sonarr",
+      "arr_item_id": 2,
+      "al_id": 619,
+      "season": 1,
+      "scope": "season",
+      "verdict": "have_alt",
+      "match_source": "id",
+      "current_groups": [
+        "erai-raws"
+      ],
+      "actions": [
+        {
+          "kind": "unknown",
+          "status": "better_release",
+          "reason": "no remux or encode marker",
+          "scope": "season"
+        }
+      ]
+    },
+    {
+      "title": "Oracle Older Revision",
+      "arr": "sonarr",
+      "arr_item_id": 3,
+      "al_id": 131942,
+      "season": 5,
+      "scope": "season",
+      "verdict": "have_older_revision",
+      "match_source": "id",
+      "current_groups": [
+        "subsplease"
+      ],
+      "current_revision": "v1",
+      "best_revision": "v2",
+      "actions": [
+        {
+          "kind": "unknown",
+          "status": "newer_revision",
+          "reason": "no remux or encode marker",
+          "scope": "season"
+        }
+      ]
+    },
+    {
+      "title": "Oracle Unverified Movie",
+      "arr": "radarr",
+      "arr_item_id": 12,
+      "al_id": 416,
+      "season": 0,
+      "scope": "movie",
+      "verdict": "unverified",
+      "match_source": "id",
+      "current_groups": [
+        "nogrp"
+      ],
+      "actions": [
+        {
+          "kind": "unknown",
+          "status": "unverifiable",
+          "reason": "no remux or encode marker",
+          "scope": "movie"
+        }
+      ]
+    },
+    {
+      "title": "Oracle Unverified Special",
+      "arr": "sonarr",
+      "arr_item_id": 7,
+      "al_id": 9135,
+      "season": 0,
+      "scope": "episodes",
+      "verdict": "unverified",
+      "match_source": "id",
+      "current_groups": [
+        "nogrp"
+      ],
+      "episodes": [
+        21
+      ],
+      "special": true,
+      "actions": [
+        {
+          "kind": "unknown",
+          "status": "unverifiable",
+          "reason": "no remux or encode marker",
+          "scope": "episodes"
+        }
+      ]
+    },
+    {
+      "title": "Oracle Unattributed",
+      "arr": "sonarr",
+      "arr_item_id": 6,
+      "al_id": 107351,
+      "season": 0,
+      "scope": "offered",
+      "verdict": "unattributed",
+      "match_source": "id",
+      "current_groups": [
+        "coalgirls"
+      ],
+      "special": true,
+      "approx": true,
+      "actions": []
+    },
+    {
+      "title": "Oracle Withheld",
+      "arr": "sonarr",
+      "arr_item_id": 5,
+      "al_id": 900001,
+      "season": 1,
+      "scope": "season",
+      "verdict": "withheld",
+      "withheld": "anilist",
+      "match_source": "id",
+      "actions": []
+    },
+    {
+      "title": "Oracle No File",
+      "arr": "radarr",
+      "arr_item_id": 13,
+      "al_id": 399,
+      "season": 0,
+      "scope": "movie",
+      "verdict": "no_file",
+      "match_source": "id",
+      "actions": []
+    },
+    {
+      "title": "Oracle Alt Movie Copy",
+      "arr": "radarr",
+      "arr_item_id": 11,
+      "al_id": 619,
+      "season": 0,
+      "scope": "movie",
+      "verdict": "have_best",
+      "match_source": "id",
+      "current_groups": [
+        "subsplease"
+      ],
+      "actions": []
+    },
+    {
+      "title": "Oracle Best",
+      "arr": "sonarr",
+      "arr_item_id": 1,
+      "al_id": 170942,
+      "season": 1,
+      "scope": "season",
+      "verdict": "have_best",
+      "match_source": "id",
+      "current_groups": [
+        "subsplease"
+      ],
+      "actions": []
+    },
+    {
+      "title": "Oracle Not On SeaDex",
+      "arr": "radarr",
+      "arr_item_id": 14,
+      "al_id": 0,
+      "season": 0,
+      "scope": "movie",
+      "verdict": "not_on_seadex",
+      "current_groups": [
+        "kametsu"
+      ],
+      "actions": []
+    },
+    {
+      "title": "Oracle Unattributed",
+      "arr": "sonarr",
+      "arr_item_id": 6,
+      "al_id": 0,
+      "season": 0,
+      "scope": "series",
+      "verdict": "not_on_seadex",
+      "current_groups": [
+        "coalgirls"
+      ],
+      "actions": []
+    },
+    {
+      "title": "Oracle Unverified Special",
+      "arr": "sonarr",
+      "arr_item_id": 7,
+      "al_id": 0,
+      "season": 0,
+      "scope": "series",
+      "verdict": "not_on_seadex",
+      "current_groups": [
+        "nogrp"
+      ],
+      "actions": []
+    }
+  ],
+  "incomplete_mappings": [
+    999999
+  ]
+}

@@ -1,32 +1,25 @@
 // Package mapping bridges AniList IDs (what SeaDex keys on) to the arr IDs
-// Sonarr and Radarr key on (TVDB, TMDB), using the animap dataset plus a
-// local overrides file the operator can pin misses in.
+// Sonarr and Radarr key on (TVDB, TMDB), using the animap dataset plus the
+// owner's override records.
 //
 // The latest animap release's animap.json is downloaded when its tag changes
-// and cached; overrides are re-read every load and overlaid on top, so an
-// operator entry always wins.
+// and cached; each load overlays the owner's override records it is given,
+// so an owner's record always wins.
 package mapping
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"maps"
 	"net/http"
-	"os"
-	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/cplieger/animap/mapread"
-	"github.com/cplieger/atomicfile/v4"
-	"github.com/cplieger/httpx/v5"
-	"github.com/cplieger/jsoncap/v2"
-	"github.com/cplieger/runesafe/v3"
+	"github.com/cplieger/go/callgate"
+	"github.com/cplieger/go/textsafe"
 	"github.com/cplieger/seadex-scout/internal/appinfo"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 )
@@ -44,19 +37,16 @@ const (
 	// decode takes about 2.2 bytes of heap per byte, so a refresh at the cap
 	// peaks near 110 MB.
 	maxMapBytes = 32 << 20
-	// maxOverrideBytes bounds the local overrides file.
-	maxOverrideBytes = 4 << 20
-	maxAttempts      = 3
-	baseDelay        = time.Second
 )
 
-// Loader fetches and caches animap.json and overlays the overrides file.
+// Loader fetches and caches animap.json and overlays the override records.
+// It is not safe for concurrent use.
 type Loader struct {
-	http          *http.Client
-	log           *slog.Logger
-	source        mapread.Source
-	overridesPath string
-	refresh       time.Duration
+	bind      *callgate.Binding
+	log       *slog.Logger
+	now       func() time.Time
+	refresher mapread.Refresher[projection]
+	refresh   time.Duration
 }
 
 // SeasonKind reports whether the entry's TVDB placement names a season at
@@ -85,10 +75,10 @@ const (
 // Record is the resolved mapping for one AniList entry: its routes, which
 // decide the arr, and its season on its TVDB series.
 //
-// The json tags below are read by TWO decoders: the persisted Cache decodes
-// through encoding/json, while overrides.json is walked key-by-key by
-// decodeOverrideRecord, whose switch restates these six names as literals.
-// Adding, renaming or removing a field here REQUIRES the matching edit there.
+// The persisted Cache decodes these json tags through encoding/json, while
+// decodeOverrideKey's switch restates the six names as literals. Adding, renaming
+// or removing a field REQUIRES the matching edit there and in the overrides
+// store's row (internal/overrides TestStoredRecordKeepsEveryField).
 type Record struct {
 	SeasonKind SeasonKind `json:"season_kind,omitempty"`
 	// TmdbMovies is the TMDB movies of the work the entry is wholly, its
@@ -176,22 +166,32 @@ type Cache struct {
 	// Tag is the release the records came from; a refresh downloads only
 	// another tag.
 	Tag string `json:"tag,omitempty"`
-	// RefusedTag is the release a refresh last REFUSED persistently. While the
-	// latest release is still that tag, a usable cache is kept without the
-	// download, so a persistent refusal costs one bodiless request per cycle.
-	// Cleared by any accepted refresh and by a check finding the accepted tag.
-	RefusedTag string   `json:"refused_tag,omitempty"`
-	Records    []Record `json:"records,omitempty"`
-	// RejectedRefreshes is the persisted streak of consecutive persistent refresh
-	// refusals, reset by any accepted refresh or a check finding a USABLE
-	// cache's tag still the latest. It is the ONE carrier: escalation and the
-	// logged stale_consecutive_rejections both read this field, so the number an
-	// operator reads is the number escalation acted on. It advances even when no
-	// usable stale cache exists, because the streak describes the upstream
-	// rather than the cache. WHICH failures advance it is
-	// isPersistentRefreshFailure's call.
-	RejectedRefreshes int `json:"rejected_refreshes,omitempty"`
+	// RefusedTag is the latest release the current or an earlier reader
+	// refused, and RefusedReason the refusal's stale_reason. While the
+	// latest release is still a tag the current reader refused, it is not
+	// downloaded again, so a refusal costs one bodiless request per cycle.
+	// A failed check or download records nothing. All three clear on any
+	// accepted refresh and on a check finding the cached tag.
+	RefusedTag    string   `json:"refused_tag,omitempty"`
+	RefusedReason string   `json:"refused_reason,omitempty"`
+	Records       []Record `json:"records,omitempty"`
+	// RefusedBy is the reader that refused RefusedTag. A refusal by another
+	// reader, or by none recorded, is downloaded once more, so an update
+	// whose reader accepts the release loads it.
+	RefusedBy Reader `json:"refused_by,omitzero"`
 }
+
+// Reader names what refused a release: mapread's format version, the decode
+// limits it ran under, each zero limit filled with mapread's default, and the
+// app build (WithBuild). The zero Reader is no recorded reader.
+type Reader struct {
+	Build   string
+	Limits  mapread.Limits
+	Version int
+}
+
+// fetchLimits are the decode limits every download passes to mapread.
+var fetchLimits = mapread.Limits{MaxDocumentBytes: maxMapBytes}
 
 // Index is an AniList-ID-keyed lookup over mapping records.
 type Index struct {
@@ -206,10 +206,20 @@ type Index struct {
 	// the index's own copy, because an override deletes its entry.
 	mappings        map[int]Mapping
 	aniListMappings map[int]Mapping
+	overrides       []Record
+}
+
+// Overrides is the override overlay the index applied.
+func (i *Index) Overrides() []Record {
+	if i == nil {
+		return nil
+	}
+	return slices.Clone(i.overrides)
 }
 
 // MappingFor returns what the map says about rec's episodes, and false when
-// it says nothing. A record with an AniDB id joins on it; one without joins
+// it states no scope fact; its Placements are set either way. A record with
+// an AniDB id joins on it; one without joins
 // on its AniList id. An override joins through the AniDB id it names: it
 // replaces the upstream record wholesale, its facts included. Facts belong
 // to animap's series and season, so a record naming another tvdb_id loses
@@ -232,6 +242,9 @@ func (i *Index) MappingFor(rec *Record) (Mapping, bool) {
 	}
 	if rec.TvdbID != m.EpisodesTvdb || rec.SeasonTvdb != m.EpisodesSeason {
 		m.Episodes, m.EpisodesTvdb, m.EpisodesSeason = nil, 0, 0
+	}
+	if m.PlacementsTvdb != rec.TvdbID {
+		m.Placements, m.PlacementsTvdb = nil, 0
 	}
 	return m, !m.empty()
 }
@@ -297,24 +310,6 @@ func (i *Index) ForEachRecord(fn func(Record)) {
 	}
 }
 
-// deduplicateRecords returns one effective record per AniList ID, preserving
-// NewIndex's last-record-wins semantics and stable order. Records without a
-// positive AniList ID are omitted, so the acceptance validators cannot count a
-// larger population than the effective served index.
-func deduplicateRecords(records []Record) []Record {
-	last := make(map[int]int, len(records))
-	for i := range records {
-		last[records[i].AniListID] = i
-	}
-	out := make([]Record, 0, len(last))
-	for i := range records {
-		if records[i].AniListID > 0 && last[records[i].AniListID] == i {
-			out = append(out, records[i])
-		}
-	}
-	return out
-}
-
 // Source is what an Index is built from: the animap records, the two episode
 // fact maps, and the operator's override records.
 type Source struct {
@@ -333,15 +328,15 @@ type Source struct {
 // NewIndex keys src.Records by AniList ID, admitting only positive IDs (real
 // SeaDex lookups use positive AniList IDs, so a zero or negative key could
 // never resolve an entry). A later record with the same ID overwrites an
-// earlier one, and src.Overrides are applied on top. Mappings is stored as
+// earlier one, and src.Overrides with a positive ID are applied on top. Mappings is stored as
 // given and AniListMappings copied (nil is a valid empty map for either).
 func NewIndex(src Source) *Index {
 	byAniList := make(map[int]Record, len(src.Records))
 	for _, r := range src.Records {
 		if r.AniListID > 0 {
 			// Canonical form is an INDEX invariant, applied once here rather than
-			// re-checked by every accessor: a cache read back from state.json reaches
-			// NewIndex through plain encoding/json.
+			// re-checked by every accessor: a cache read back from the store reaches
+			// NewIndex without it.
 			r.canonicalize()
 			byAniList[r.AniListID] = r
 		}
@@ -362,13 +357,26 @@ func NewIndex(src Source) *Index {
 	}
 	aniListMappings := maps.Clone(src.AniListMappings)
 	for i := range src.Overrides {
-		byAniList[src.Overrides[i].AniListID] = src.Overrides[i]
-		delete(aniListMappings, src.Overrides[i].AniListID)
+		if id := src.Overrides[i].AniListID; id > 0 {
+			byAniList[id] = src.Overrides[i]
+			delete(aniListMappings, id)
+		}
 	}
 	return &Index{
 		byAniList: byAniList, seasonsByTvdb: seasonsByTvdb,
 		mappings: src.Mappings, aniListMappings: aniListMappings,
+		overrides: slices.Clone(src.Overrides),
 	}
+}
+
+// Index is c's index with overrides applied on top, with no refresh.
+func (c *Cache) Index(overrides []Record) *Index {
+	return NewIndex(Source{
+		Records:         c.Records,
+		Mappings:        c.Mappings,
+		AniListMappings: c.AniListMappings,
+		Overrides:       overrides,
+	})
 }
 
 // indexedRecordCount returns how many records survive into the served index
@@ -395,64 +403,28 @@ func (c *Cache) IndexedRecords() int {
 	return indexedRecordCount(c.Records)
 }
 
-// cacheUsable reports whether a cached record set is usable as an effective
-// AniList-keyed mapping: after deduplication the effective set must be
-// non-empty and meet the same conservative 1% route coverage floor a
-// newly accepted refresh must meet, without the previous-relative type and
-// shrink checks. Every cache-state gate keys on this predicate, so "has cached
-// bytes" can never diverge from "has a mapping the consumers can use".
-func cacheUsable(records []Record) bool {
-	records = deduplicateRecords(records)
-	if len(records) == 0 {
-		return false
-	}
-	return routedCount(records) >= coverageFloor(len(records))
-}
-
-// coverageFloor returns the conservative 1% acceptance floor (ceiling division,
-// minimum 1) shared by cacheUsable and validateRefreshedRecords.
-func coverageFloor(n int) int { return max(1, (n+99)/100) }
-
-// populationExtinct is the per-population EXTINCTION guard, deliberately
-// without the significance gate its sibling carries: the previously accepted
-// cache had a population at all (prevCount > 0) and the candidate has none of
-// it. Going from N to exactly zero is never a sampling artifact, so this is the
-// one guard that reaches BELOW previousMinimum; its sibling stays gated on that
-// share, so a sparse population's PARTIAL shrink keeps its exemption.
-func populationExtinct(prevCount, count int) bool { return prevCount > 0 && count == 0 }
-
-// populationCollapsed is the per-population shrink guard the routing validator
-// applies beside the extinction guard: the previously accepted cache carried a
-// meaningful population and the candidate retains less than half of it
-// (degradation.Shrunk). populationExtinct catches total loss; this catches the
-// MID-BAND, where a corrupted refresh guts most of ONE population while every
-// floor stays green. Deliberately NO auto-accept after a streak:
-// the documented remedy is removing state.json to cold-start onto the new shape.
-func populationCollapsed(prevCount, count, previousMinimum int) bool {
-	return prevCount >= previousMinimum && degradation.Shrunk(count, prevCount)
-}
-
 // cfg holds the resolved tuning knobs for a Loader.
 type cfg struct {
-	logger        *slog.Logger
-	overridesPath string
-	refresh       time.Duration
+	logger  *slog.Logger
+	bind    *callgate.Binding
+	now     func() time.Time
+	build   string
+	refresh time.Duration
 }
 
 // Option tunes a Loader built by NewLoader.
 type Option func(*cfg)
 
-// WithOverridesPath points the loader at the local operator override file,
-// whose entries win over the animap records. Defaults to empty, which loads no
-// overrides; a configured path that is absent is not an error.
-func WithOverridesPath(path string) Option {
-	return func(c *cfg) { c.overridesPath = path }
-}
-
 // WithRefresh sets the reuse-if-fresh window before the loader asks again
 // which release is the latest. Defaults to DefaultRefresh (0: every load).
 func WithRefresh(d time.Duration) Option {
 	return func(c *cfg) { c.refresh = d }
+}
+
+// WithClock sets the clock that stamps each cache's FetchedAt and ages it.
+// Defaults to time.Now.
+func WithClock(now func() time.Time) Option {
+	return func(c *cfg) { c.now = now }
 }
 
 // WithLogger sets the logger the loader's diagnostics go to. Defaults to
@@ -461,11 +433,26 @@ func WithLogger(l *slog.Logger) Option {
 	return func(c *cfg) { c.logger = l }
 }
 
+// WithBuild names the app build whose rules judge each release, which a
+// refusal records: a refusal recorded by another build is downloaded once
+// more. It should name the app version and nothing that changes per run.
+// Defaults to "".
+func WithBuild(name string) Option {
+	return func(c *cfg) { c.build = name }
+}
+
+// WithBinding sends each refresh, its release check, download and their
+// tries, as one background call on b, so the gate holds and refuses it. Defaults to none:
+// every request is sent at once, ungated.
+func WithBinding(b *callgate.Binding) Option {
+	return func(c *cfg) { c.bind = b }
+}
+
 // NewLoader returns a mapping loader reading the latest release of src.
 // httpClient must be non-nil for any loader that will fetch; the loader sends
 // its requests through a copy carrying seadex-scout's User-Agent.
 func NewLoader(httpClient *http.Client, src mapread.Source, opts ...Option) *Loader {
-	c := &cfg{refresh: DefaultRefresh}
+	c := &cfg{refresh: DefaultRefresh, now: time.Now}
 	for _, o := range opts {
 		if o != nil {
 			o(c)
@@ -479,13 +466,11 @@ func NewLoader(httpClient *http.Client, src mapread.Source, opts ...Option) *Loa
 		agent.Transport = userAgent{base: httpClient.Transport}
 		httpClient = &agent
 	}
-	return &Loader{
-		http:          httpClient,
-		log:           c.logger,
-		source:        src,
-		overridesPath: c.overridesPath,
-		refresh:       c.refresh,
+	l := &Loader{log: c.logger, bind: c.bind, refresh: c.refresh, now: c.now}
+	l.refresher = mapread.Refresher[projection]{
+		Client: httpClient, Build: l.project, Source: src, BuildID: c.build, Limits: fetchLimits,
 	}
+	return l
 }
 
 // userAgent sets appinfo.UserAgent on every request it sends; mapread builds
@@ -503,14 +488,13 @@ func (u userAgent) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 // Load returns the mapping index to use this cycle and the cache to persist. It
-// reuses prev when it is still fresh, otherwise asks which release is the
-// latest and downloads it when its tag is new. Overrides are always
-// re-read and applied on top. When a refresh fails but prev holds a usable
-// record set (cacheUsable), it returns the stale index with a *StaleMapError
-// (match with errors.As); any other non-nil error means no usable map at all.
-// Records are canonicalized on a private copy here, so every refresh decision
-// and the served Index read ONE representation.
-func (l *Loader) Load(ctx context.Context, prev *Cache) (Cache, *Index, error) {
+// reuses prev when it is still fresh, otherwise downloads the latest release
+// when its tag is new, and applies overrides on top. When a refresh fails but prev
+// holds at least one indexed record, it returns the stale index with a
+// *StaleMapError (match with errors.As); any other error means no usable map.
+// Records are canonicalized on a private copy, so every refresh decision and
+// the served Index read one representation.
+func (l *Loader) Load(ctx context.Context, prev *Cache, overrides []Record) (Cache, *Index, error) {
 	canonicalPrev := prev
 	if prev != nil {
 		clone := *prev
@@ -521,12 +505,7 @@ func (l *Loader) Load(ctx context.Context, prev *Cache) (Cache, *Index, error) {
 		canonicalPrev = &clone
 	}
 	next, err := l.refreshCache(ctx, canonicalPrev)
-	idx := NewIndex(Source{
-		Records:         next.Records,
-		Mappings:        next.Mappings,
-		AniListMappings: next.AniListMappings,
-		Overrides:       l.effectiveOverrides(ctx),
-	})
+	idx := next.Index(overrides)
 	return next, idx, err
 }
 
@@ -535,7 +514,8 @@ func (l *Loader) Load(ctx context.Context, prev *Cache) (Cache, *Index, error) {
 // Consumers discriminate a degraded-but-comparable load with errors.As rather
 // than probing the Cache's Records: the loader owns the usability judgment.
 type StaleMapError struct {
-	// cause is the underlying refresh failure; nil for the shrunk-refresh guard.
+	// cause is the underlying refresh failure; nil for a release mapread
+	// refused before, which is not downloaded again.
 	cause error
 	// msg describes which refresh step failed (e.g. "refresh failed").
 	msg string
@@ -543,24 +523,15 @@ type StaleMapError struct {
 	age time.Duration
 	// records is the size of the stale-but-usable record set.
 	records int
-	// shrunkReturned/shrunkPrevious carry the shrink guard's counts as structured
-	// facts, zero for every other class: keeping them OUT of msg keeps stale_reason
-	// an equality-queryable, fixed-cardinality class discriminator.
-	shrunkReturned int
-	shrunkPrevious int
 }
 
 // Error renders the degradation facts as the single prose line the degraded
-// cycle logs. The message shape is a pinned log contract (stale_map_error_test).
+// cycle logs; stale_map_error_test pins its shape.
 func (e *StaleMapError) Error() string {
-	reason := e.msg
-	if e.shrunkPrevious > 0 {
-		reason = fmt.Sprintf("%s (returned %d, previous %d)", e.msg, e.shrunkReturned, e.shrunkPrevious)
-	}
 	if e.cause != nil {
-		return fmt.Sprintf("mapping: %s, using stale map (%d records, fetched %s ago): %v", reason, e.records, e.age, e.cause)
+		return fmt.Sprintf("mapping: %s, using stale map (%d records, fetched %s ago): %v", e.msg, e.records, e.age, e.cause)
 	}
-	return fmt.Sprintf("mapping: %s, using stale map (%d records, fetched %s ago)", reason, e.records, e.age)
+	return fmt.Sprintf("mapping: %s, using stale map (%d records, fetched %s ago)", e.msg, e.records, e.age)
 }
 
 // Unwrap exposes the underlying refresh failure for errors.Is/As chains.
@@ -568,95 +539,39 @@ func (e *StaleMapError) Unwrap() error { return e.cause }
 
 // LogAttrs returns the degradation facts Error() flattens into prose as
 // structured slog key/value pairs, so callers can emit a queryable degraded-
-// cycle line without parsing the message text. It carries no rejection streak:
-// that lives on Cache.RejectedRefreshes, which is what escalation reads.
+// cycle line without parsing the message text.
 func (e *StaleMapError) LogAttrs() []any {
-	attrs := []any{
+	return []any{
 		"stale_reason", e.msg,
 		"stale_age_seconds", e.age.Seconds(),
 		"stale_records", e.records,
 	}
-	if e.shrunkPrevious > 0 {
-		attrs = append(attrs, "stale_returned", e.shrunkReturned, "stale_previous", e.shrunkPrevious)
-	}
-	return attrs
 }
 
 // staleOrFail returns the stale cache wrapped in a *StaleMapError when prev
-// holds a usable record set (cacheUsable; carrying cause when non-nil),
+// holds at least one indexed record (carrying cause when non-nil),
 // otherwise the no-cache error - an unusable cache must degrade like no cache
 // at all, so the scout preserves findings instead of comparing against an empty
 // map. The age is clamped to zero, so a future FetchedAt cannot report a
 // misleading negative age.
-func staleOrFail(prev *Cache, staleMsg string, cause, noCache error) (Cache, error) {
-	if cacheUsable(prev.Records) {
+func (l *Loader) staleOrFail(prev *Cache, staleMsg string, cause, noCache error) (Cache, error) {
+	if prev.IndexedRecords() > 0 {
 		return *prev, &StaleMapError{
 			cause:   cause,
 			msg:     staleMsg,
-			age:     max(time.Duration(0), time.Since(prev.FetchedAt).Round(time.Second)),
+			age:     max(time.Duration(0), l.now().Sub(prev.FetchedAt).Round(time.Second)),
 			records: indexedRecordCount(prev.Records),
 		}
 	}
 	return *prev, noCache
 }
 
-// rejectRefresh degrades a persistent refresh refusal to the stale map via
-// staleOrFail, additionally advancing the persisted consecutive-rejection
-// streak (Cache.RejectedRefreshes) that escalation reads. Reached ONLY through
-// degradeRefresh. The streak advances even when there is NO usable stale cache
-// to return: it is state about the upstream, so gating it would freeze it at 0
-// on a first boot whose every refresh is refused.
-func rejectRefresh(prev *Cache, staleMsg string, cause, noCache error) (Cache, error) {
-	next, err := staleOrFail(prev, staleMsg, cause, noCache)
-	next.RejectedRefreshes = prev.RejectedRefreshes + 1
-	return next, err
-}
-
-// refreshFailureClass names WHICH step of a refresh failed. It is the
-// vocabulary isPersistentRefreshFailure grades, so a call site says what
-// happened and never what the streak should do about it.
-type refreshFailureClass int
-
-const (
-	// failureFetch is a latest-release check, a release download or the
-	// projection that refused the release; the error value decides the
-	// disposition.
-	failureFetch refreshFailureClass = iota
-	// failureValidation is a decoded document the acceptance invariants
-	// refused (validateRefreshedRecords, validateFacts).
-	failureValidation
-	// failureShrunk is a decoded document the below-half whole-map shrink
-	// guard refused. It carries no cause; its live counts ride as structured
-	// fields.
-	failureShrunk
-	// failureRefusedUnchanged is a latest release that is still the one a
-	// previous refresh refused: the refusal stands and the streak keeps
-	// advancing.
-	failureRefusedUnchanged
-)
-
-// isPersistentRefreshFailure is the ONE home of the transient-vs-persistent
-// refresh classification; every failure arm reaches the streak through it. A
-// PERSISTENT failure re-refuses identically on every load and advances
-// Cache.RejectedRefreshes: a mapread refusal (refusal names each), an
-// unchanged refused release, and an acceptance or shrink refusal. Everything
-// else - a transport failure, a truncated body, a come-back-later status - is
-// TRANSIENT.
-func isPersistentRefreshFailure(class refreshFailureClass, cause error) bool {
-	switch class {
-	case failureValidation, failureShrunk, failureRefusedUnchanged:
-		return true
-	case failureFetch:
-		return refusal(cause) != ""
-	}
-	return false
-}
-
-// refusal names the stale_reason class of a persistent mapread refusal, ""
-// for a transient failure. mapread returns a transient failure as a plain
-// error, so only its sentinels are refusals.
+// refusal names the stale_reason of a mapread refusal, "" for a failure that
+// judges no release (mapread.Refusal).
 func refusal(err error) string {
 	switch {
+	case errors.Is(err, mapread.ErrProvenance):
+		return "refresh provenance refused"
 	case errors.Is(err, mapread.ErrRelease):
 		return "refresh unexpected release answer"
 	case errors.Is(err, mapread.ErrRedirect):
@@ -675,23 +590,12 @@ func refusal(err error) string {
 	return ""
 }
 
-// degradeRefresh is the single exit from every refreshCache failure arm: it
-// degrades to the stale map (or returns noCache when there is no usable one)
-// and lets isPersistentRefreshFailure - never the call site - decide whether
-// the failure advances the persisted rejection streak.
-func degradeRefresh(prev *Cache, class refreshFailureClass, staleMsg string, cause, noCache error) (Cache, error) {
-	if isPersistentRefreshFailure(class, cause) {
-		return rejectRefresh(prev, staleMsg, cause, noCache)
-	}
-	return staleOrFail(prev, staleMsg, cause, noCache)
-}
-
 // logSafeCause reduces an untrusted-input-derived parse error to log-safe text
 // (single-line, control-stripped, capped at maxLoggedErrorBytes) WITHOUT
-// discarding its wrap chain, so isPersistentRefreshFailure can still recognize
-// a sentinel class on the value the caller passes it.
+// discarding its wrap chain, so refusal can still recognize a sentinel on the
+// value the caller passes it.
 func logSafeCause(err error) error {
-	return &sanitizedError{err: err, text: runesafe.SanitizeSingleLineBounded(err.Error(), maxLoggedErrorBytes)}
+	return &sanitizedError{err: err, text: textsafe.SanitizeSingleLineBounded(err.Error(), maxLoggedErrorBytes)}
 }
 
 // sanitizedError renders pre-sanitized log-safe text while preserving the
@@ -713,558 +617,128 @@ func (l *Loader) refreshCache(ctx context.Context, prev *Cache) (Cache, error) {
 	if prev == nil {
 		prev = &Cache{}
 	}
-	age := time.Since(prev.FetchedAt)
+	age := l.now().Sub(prev.FetchedAt)
 	// age >= 0 rejects a future FetchedAt (clock skew or a corrupt state file): a
 	// negative age is never fresh, forcing a check.
-	if age >= 0 && age < l.refresh && cacheUsable(prev.Records) {
+	usable := prev.IndexedRecords() > 0
+	if age >= 0 && age < l.refresh && usable {
 		l.log.Debug("mapping: cache fresh, skipping fetch", "records", indexedRecordCount(prev.Records), "age", age.Round(time.Second))
 		return *prev, nil
 	}
-	rel, err := retried(ctx, l, func(ctx context.Context) (mapread.Release, error) { return l.source.Latest(ctx, l.http) })
-	if err != nil {
-		return degradeFetch(prev, err)
+	held, p, out, err := l.refreshHeld(ctx, heldOf(prev, usable))
+	switch out {
+	case mapread.Unchanged:
+		return l.reuseCachedRecords(prev), nil
+	case mapread.Loaded:
+		l.log.Info("mapping: refreshed", "tag", held.Tag, "records", len(p.records), "previous_records", prev.IndexedRecords())
+		return Cache{
+			FetchedAt: l.now(), Tag: held.Tag, Records: p.records,
+			Mappings: p.mappings, AniListMappings: p.aniListMappings,
+		}, nil
+	case mapread.StillRefused:
+		return l.staleOrFail(prev, prev.RefusedReason, nil,
+			fmt.Errorf("mapping: %s and no cache available", prev.RefusedReason))
+	case mapread.Rejected:
+		next, degraded := l.degradeFetch(prev, err)
+		r := held.Refused.Reader
+		next.RefusedTag, next.RefusedReason = held.Refused.Tag, failureReason(degraded)
+		next.RefusedBy = Reader{Build: r.Build, Limits: r.Limits, Version: r.Version}
+		return next, degraded
+	default:
+		return l.degradeFetch(prev, err)
 	}
-	// An unusable cache is never kept on its tag: comparing it would affirm a
-	// map the loader refuses to serve, so it downloads again.
-	if cacheUsable(prev.Records) {
-		switch rel.Tag {
-		case prev.Tag:
-			return l.reuseCachedRecords(prev), nil
-		case prev.RefusedTag:
-			return degradeRefresh(prev, failureRefusedUnchanged, "refused body unchanged", nil,
-				errors.New("mapping: refused body unchanged and no cache available"))
+}
+
+// heldOf is what prev holds for the refresher. An empty cache holds no tag,
+// so an unchanged latest release is not affirmed as a map with nothing to
+// serve; its refusal is still held, so a latest release this reader refused
+// is not downloaded again.
+func heldOf(prev *Cache, usable bool) mapread.Held {
+	var h mapread.Held
+	if usable {
+		h.Tag = prev.Tag
+	}
+	if by := prev.RefusedBy; prev.RefusedTag != "" && by != (Reader{}) {
+		h.Refused = &mapread.Refused{
+			Tag:    prev.RefusedTag,
+			Reader: mapread.Reader{Build: by.Build, Limits: by.Limits, Version: by.Version},
 		}
 	}
-	next, err := l.acceptRelease(ctx, prev, rel)
-	if err != nil && next.RejectedRefreshes > prev.RejectedRefreshes {
-		next.RefusedTag = rel.Tag
+	return h
+}
+
+// refreshHeld runs one Refresh, as one background call on the loader's
+// binding when it has one. A call the gate refuses is Failed.
+func (l *Loader) refreshHeld(ctx context.Context, held mapread.Held) (next mapread.Held, p projection, out mapread.Outcome, err error) {
+	if l.bind == nil {
+		return l.refresher.Refresh(ctx, held)
 	}
-	return next, err
+	next, out = held, mapread.Failed
+	err = l.bind.Call(ctx, callgate.Background, func(ctx context.Context) error {
+		var refreshErr error
+		next, p, out, refreshErr = l.refresher.Refresh(ctx, held)
+		return refreshErr
+	})
+	return next, p, out, err
 }
 
 // reuseCachedRecords keeps a usable cache whose tag is still the latest
 // release, with a bumped timestamp. That affirms the cached map is current, so
-// any rejection streak ends here.
+// any refusal ends here.
 func (l *Loader) reuseCachedRecords(prev *Cache) Cache {
 	l.log.Debug("mapping: release unchanged, reusing cache", "records", indexedRecordCount(prev.Records), "tag", prev.Tag)
-	if prev.RejectedRefreshes > 0 {
-		l.log.Info("mapping: rejection streak ended, the cached release is the latest", "ended_rejection_streak", prev.RejectedRefreshes, "records", indexedRecordCount(prev.Records))
-	}
 	refreshed := *prev
-	refreshed.FetchedAt = time.Now()
-	refreshed.RejectedRefreshes = 0
-	refreshed.RefusedTag = ""
+	refreshed.FetchedAt = l.now()
+	refreshed.RefusedTag, refreshed.RefusedReason, refreshed.RefusedBy = "", "", Reader{}
 	return refreshed
 }
 
-// retried runs one mapread request under httpx.Do's retry policy. mapread
-// returns a come-back-later status as a plain *mapread.StatusError, which
-// httpx cannot classify, so one whose code httpx retries is marked
-// transient; a transport failure is httpx's own call.
-func retried[T any](ctx context.Context, l *Loader, fn func(context.Context) (T, error)) (T, error) {
-	return httpx.Do(ctx,
-		func(ctx context.Context) (T, error) {
-			v, err := fn(ctx)
-			if se, ok := errors.AsType[*mapread.StatusError](err); ok && refusal(err) == "" && httpx.IsRetryableStatus(se.Code) {
-				err = httpx.MarkTransient(err)
-			}
-			return v, err
-		},
-		httpx.WithMaxAttempts(maxAttempts),
-		httpx.WithBaseDelay(baseDelay),
-		httpx.WithLabel("mapping"),
-		httpx.WithLogger(l.log),
-		// Demoted to Debug: a refresh whose retries ran out surfaces again from the
-		// caller with more context, and demoting keeps the per-attempt diagnostics.
-		httpx.WithExhaustedLevel(slog.LevelDebug))
+// reasonFetchFailed is the stale_reason of a refresh that failed without a
+// mapread refusal: a transport failure, a truncated body, a status.
+const reasonFetchFailed = "refresh failed"
+
+// failureReason is err's stale_reason: a mapread refusal's own, else
+// reasonFetchFailed.
+func failureReason(err error) string {
+	if reason := refusal(err); reason != "" {
+		return reason
+	}
+	return reasonFetchFailed
 }
 
-// degradeFetch degrades a failed check, download or projection, naming its fixed
-// stale_reason class: a mapread refusal's own, else "refresh failed". The
-// cause carries text a server chose (a redirect target, a key), so it is
-// made log-safe first.
-func degradeFetch(prev *Cache, err error) (Cache, error) {
+// degradeFetch degrades a failed check, download or projection to the kept
+// map under its fixed stale_reason. The cause carries text a server chose (a
+// decode error naming a key), so it is made log-safe first.
+func (l *Loader) degradeFetch(prev *Cache, err error) (Cache, error) {
 	err = logSafeCause(err)
-	reason := refusal(err)
-	if reason == "" {
-		reason = "refresh failed"
-	}
-	return degradeRefresh(prev, failureFetch, reason, err, fmt.Errorf("mapping: %s and no cache available: %w", reason, err))
+	reason := failureReason(err)
+	return l.staleOrFail(prev, reason, err, fmt.Errorf("mapping: %s and no cache available: %w", reason, err))
 }
 
-// acceptRelease downloads rel and runs the cache-acceptance
-// invariants (the validation floors and the shrink guard), degrading to
-// the stale map when any step rejects the refresh.
-func (l *Loader) acceptRelease(ctx context.Context, prev *Cache, rel mapread.Release) (Cache, error) {
-	fetched, err := retried(ctx, l, func(ctx context.Context) (mapread.Fetched, error) {
-		return rel.Fetch(ctx, l.http, mapread.Limits{MaxDocumentBytes: maxMapBytes})
-	})
-	if err != nil {
-		return degradeFetch(prev, err)
-	}
+// project is the refresher's Build: it reads a release mapread verified (its
+// checksum, provenance, schema version and shape; animap's own publish check
+// refuses a shrink its maintainer did not accept) as the Index serves it.
+func (l *Loader) project(f *mapread.Fetched) (projection, error) {
 	// A body past maxMapBytes is a PERSISTENT refresh refusal that never
 	// self-heals, so warn while refreshes still succeed.
-	if degradation.ApproachingLimit(fetched.Bytes, maxMapBytes) {
+	if degradation.ApproachingLimit(f.Bytes, maxMapBytes) {
 		l.log.Warn("mapping: animap body approaching the download size cap; a body past it refuses every refresh and freezes the map stale",
-			"bytes", fetched.Bytes, "cap", maxMapBytes)
+			"bytes", f.Bytes, "cap", maxMapBytes)
 	}
-	parsed, err := project(fetched.Document, maxAnimeEpisodes)
+	p, err := project(f.Document, maxAnimeEpisodes)
 	if err != nil {
-		return degradeFetch(prev, err)
+		return p, err
 	}
-	if degradation.ApproachingLimit(int64(parsed.animeEpisodes), maxAnimeEpisodes) {
+	if degradation.ApproachingLimit(int64(p.animeEpisodes), maxAnimeEpisodes) {
 		l.log.Warn("mapping: animap anime episodes approaching the projection cap; a document past it refuses every refresh and freezes the map stale",
-			"episodes", parsed.animeEpisodes, "cap", maxAnimeEpisodes)
+			"episodes", p.animeEpisodes, "cap", maxAnimeEpisodes)
 	}
-	// Already one record per AniList id: mapread.Decode refuses a repeated one.
-	records := parsed.records
-	if validationErr := validateRefreshedRecords(prev.Records, records); validationErr != nil {
-		return degradeRefresh(prev, failureValidation, "refresh validation failed", validationErr,
-			fmt.Errorf("mapping: %w and no cache available", validationErr))
-	}
-	// A syntactically valid but sharply truncated refresh (one record replacing
-	// ~21k) can pass the coverage floor above yet silently erase most mappings, so
-	// a below-half refresh (degradation.Shrunk) keeps the stale map.
-	if prevCount := indexedRecordCount(prev.Records); cacheUsable(prev.Records) && degradation.Shrunk(len(records), prevCount) {
-		// The noCache argument is unreachable here (cacheUsable guarantees the stale
-		// branch). The reason string stays FIXED so it is class-queryable.
-		next, err := degradeRefresh(prev, failureShrunk, "refresh shrank below half of previous",
-			nil, errors.New("mapping: refresh shrank unexpectedly and no cache available"))
-		if stale, ok := errors.AsType[*StaleMapError](err); ok {
-			stale.shrunkReturned, stale.shrunkPrevious = len(records), prevCount
-		}
-		return next, err
-	}
-	if factsErr := validateFacts(prev, &parsed); factsErr != nil {
-		return degradeRefresh(prev, failureValidation, "refresh validation failed", factsErr,
-			fmt.Errorf("mapping: %w and no cache available", factsErr))
-	}
-	// previous_records is the baseline the absolute count needs: degradation.Shrunk
-	// rejects only BELOW half, so an accepted refresh may legitimately retain exactly
-	// half of the previous map and would otherwise read like any other success. The
-	// census attributes carry the same reasoning to each population the two guards are
-	// defined over, so a routing loss is one queryable line rather than an inference.
-	pop := censusOf(records)
-	attrs := []any{
-		"tag", rel.Tag,
-		"records", len(records),
-		"previous_records", indexedRecordCount(prev.Records),
-		"routed_identifiers", pop.routed,
-		"radarr_routed", pop.radarrRouted,
-		"sonarr_routed", pop.sonarrRouted,
-		"season_scoped_records", pop.positiveSeason,
-		"special_records", pop.special,
-		"season_range_records", countFacts(hasSeasonRanges, parsed.mappings, parsed.aniListMappings),
-		"placed_special_records", countFacts(hasPlacedSpecials, parsed.mappings, parsed.aniListMappings),
-		"placed_episode_records", countFacts(hasPlacedEpisodes, parsed.mappings, parsed.aniListMappings),
-		"single_special_records", countFacts(hasSingleSpecial, parsed.mappings, parsed.aniListMappings),
-	}
-	if prev.RejectedRefreshes > 0 {
-		attrs = append(attrs, "ended_rejection_streak", prev.RejectedRefreshes)
-	}
-	l.log.Info("mapping: refreshed", attrs...)
-	// The zero RejectedRefreshes and RefusedTag are the accepted refresh's
-	// resets; the rules are on Cache.
-	return Cache{
-		FetchedAt:       time.Now(),
-		Tag:             rel.Tag,
-		Records:         records,
-		Mappings:        parsed.mappings,
-		AniListMappings: parsed.aniListMappings,
-	}, nil
-}
-
-// validateRefreshedRecords is acceptRelease's acceptance invariant for a
-// fresh document: it rejects a refresh below the route coverage
-// floor, and one whose routing populations collapse below half of the
-// previously accepted cache's (populationCollapsed) or vanish entirely
-// (populationExtinct). records MUST be one per entry of the document, so the
-// floor's denominator is its entry count.
-func validateRefreshedRecords(previous, records []Record) error {
-	// No zero-record special case: coverageFloor is >= 1 for every input, so
-	// the floor refuses an empty candidate on its own.
-	if minimum, covered := coverageFloor(len(records)), routedCount(records); covered < minimum {
-		return fmt.Errorf("route coverage %d/%d is below minimum %d", covered, len(records), minimum)
-	}
-	// An unusable previous cache must degrade like no cache here too: the loader
-	// refuses to serve it, so it must not anchor the loss-relative guards either -
-	// a corrupted state file could otherwise reject a healthy smaller refresh.
-	if !cacheUsable(previous) {
-		return nil
-	}
-	previous = deduplicateRecords(previous)
-	// The previously accepted cache's own 1% floor, derived once, gates the
-	// below-half collapse guard; extinction is deliberately ungated.
-	previousMinimum := coverageFloor(len(previous))
-	// One census per side, counted once: both routing guards below read it, so
-	// separate passes over ~40k records collapse into two.
-	prevPop, pop := censusOf(previous), censusOf(records)
-	return validateRoutingCoverage(prevPop, pop, previousMinimum)
-}
-
-// populations is the per-refresh census of the semantic populations the
-// acceptance guards and the accepted-refresh log line are defined over, counted
-// in ONE pass. Both consumers read it: the routing guards compare candidate
-// against previous, and the log line reports the candidate's census, which is
-// what makes a loss below each guard's threshold visible.
-type populations struct {
-	positiveSeason int
-	special        int
-	radarrRouted   int
-	sonarrRouted   int
-	routed         int
-}
-
-// censusOf counts every population in one pass over records. A both-routes
-// record counts on each side and once in routed, so routed is not their sum.
-func censusOf(records []Record) populations {
-	var p populations
-	for i := range records {
-		r := &records[i]
-		if r.HasMappedSeason() {
-			p.positiveSeason++
-		}
-		if r.SonarrSpecial() {
-			p.special++
-		}
-		if r.RadarrRoute() {
-			p.radarrRouted++
-		}
-		if r.SonarrRoute() {
-			p.sonarrRouted++
-		}
-		if r.HasRoute() {
-			p.routed++
-		}
-	}
-	return p
-}
-
-// validatePopulation applies the shared guards every semantic population is
-// checked with: the extinction guard and the below-half shrink guard.
-// collapseNoun carries each population's own error vocabulary.
-func validatePopulation(collapseNoun string, prevCount, count, previousMinimum int) error {
-	if populationExtinct(prevCount, count) {
-		return fmt.Errorf("%s records went extinct (previous cache carried %d)", collapseNoun, prevCount)
-	}
-	if populationCollapsed(prevCount, count, previousMinimum) {
-		return fmt.Errorf("%s records collapsed below half of previous (%d of previous %d)", collapseNoun, count, prevCount)
-	}
-	return nil
-}
-
-// validateRoutingCoverage rejects a candidate refresh that collapsed a route
-// population relative to the previously accepted cache: a document that drops
-// one side's ids keeps the other side's coverage while that whole side loses
-// its arr.
-func validateRoutingCoverage(previous, candidate populations, previousMinimum int) error {
-	if err := validatePopulation("Radarr-routed", previous.radarrRouted, candidate.radarrRouted, previousMinimum); err != nil {
-		return err
-	}
-	return validatePopulation("Sonarr-routed", previous.sonarrRouted, candidate.sonarrRouted, previousMinimum)
-}
-
-// factPopulations are the episode facts validateFacts guards, has naming a
-// key that carries the fact. A single special restated as Specials for every
-// entry episode is kept through completeness: Specials need every landing
-// stated.
-var factPopulations = []struct {
-	has  func(*Mapping) bool
-	noun string
-}{
-	{noun: "season-range", has: hasSeasonRanges},
-	{noun: "special placement", has: hasPlacedSpecials},
-	{noun: "season-episode placement", has: hasPlacedEpisodes},
-	{noun: "single-special placement", has: hasSingleSpecial},
-}
-
-// validateFacts is the extinction and below-half shrink guard over each
-// episode-fact population, so a document losing placements cannot drop them
-// silently. A population is the previous cache's keys carrying the fact, in
-// each key space apart, because a large one hides a small one's loss; a key
-// is kept while the candidate serves its entry the fact through MappingFor's
-// join, or reads it fully stated (tvdbView.fullyStated). The 1% floor gates
-// only the below-half collapse; extinction is deliberately ungated.
-func validateFacts(prev *Cache, parsed *projection) error {
-	if !cacheUsable(prev.Records) {
-		return nil
-	}
-	previousMinimum := coverageFloor(indexedRecordCount(prev.Records))
-	aniDBOf := make(map[int]int)
-	for i := range parsed.records {
-		if r := &parsed.records[i]; r.AniDBID > 0 {
-			aniDBOf[r.AniListID] = r.AniDBID
-		}
-	}
-	byAniDB := func(aid int) (Mapping, bool) {
-		_, stated := parsed.fullyStated[aid]
-		return parsed.mappings[aid], stated
-	}
-	byAniList := func(al int) (Mapping, bool) {
-		if aid, ok := aniDBOf[al]; ok {
-			return byAniDB(aid)
-		}
-		_, stated := parsed.aniListFullyStated[al]
-		return parsed.aniListMappings[al], stated
-	}
-	for _, p := range factPopulations {
-		prevCount, count := keptFacts(p.has, prev.Mappings, byAniDB)
-		if err := validatePopulation(p.noun, prevCount, count, previousMinimum); err != nil {
-			return err
-		}
-		prevCount, count = keptFacts(p.has, prev.AniListMappings, byAniList)
-		if err := validatePopulation("AniList-keyed "+p.noun, prevCount, count, previousMinimum); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// keptFacts counts the keys of prev whose fact has names, and how many of
-// them candidate still gives the fact or reads fully stated.
-func keptFacts(has func(*Mapping) bool, prev map[int]Mapping, candidate func(key int) (Mapping, bool)) (prevCount, count int) {
-	for key, f := range prev {
-		if !has(&f) {
-			continue
-		}
-		prevCount++
-		if m, stated := candidate(key); stated || has(&m) {
-			count++
-		}
-	}
-	return prevCount, count
-}
-
-func hasSeasonRanges(f *Mapping) bool   { return len(f.Seasons) > 0 }
-func hasPlacedSpecials(f *Mapping) bool { return len(f.Specials) > 0 }
-func hasPlacedEpisodes(f *Mapping) bool { return len(f.Episodes) > 0 }
-func hasSingleSpecial(f *Mapping) bool  { return f.SpecialEpisode > 0 }
-
-func countFacts(has func(*Mapping) bool, fact ...map[int]Mapping) int {
-	n := 0
-	for _, m := range fact {
-		for _, f := range m {
-			if has(&f) {
-				n++
-			}
-		}
-	}
-	return n
-}
-
-// routedCount returns how many records have a route. It backs acceptRelease's
-// acceptance guard: an entry with no id is still a record.
-func routedCount(records []Record) int {
-	n := 0
-	for i := range records {
-		if records[i].HasRoute() {
-			n++
-		}
-	}
-	return n
+	return p, nil
 }
 
 // maxLoggedErrorBytes bounds untrusted-input-derived parse-error text before
 // it reaches a log emit boundary (the anilist sanitizeUpstreamMessage policy).
 const maxLoggedErrorBytes = 200
-
-// effectiveOverrides reads the operator overrides file (if present) and returns
-// its effective records for NewIndex to overlay, keyed by AniList ID. A missing
-// file is not an error; an unreadable or malformed file is logged at ERROR and
-// ignored. The overlay is WHOLESALE, not a merge, so a record carrying no
-// route replaces a mapped upstream record with one that resolves to nothing.
-// That is left applied - an operator entry wins by design - but it is
-// reported, because a mistyped id key is otherwise invisible.
-func (l *Loader) effectiveOverrides(ctx context.Context) []Record {
-	if l.overridesPath == "" {
-		return nil
-	}
-	set, ok := l.readOverrides(ctx)
-	if !ok {
-		return nil
-	}
-	unroutable := 0
-	for i := range set.records {
-		if !set.records[i].HasRoute() {
-			unroutable++
-		}
-	}
-	if set.skipped > 0 {
-		l.log.Warn("mapping: overrides with missing or invalid anilist_id skipped", "skipped", set.skipped, "path", l.overridesPath)
-	}
-	if unroutable > 0 {
-		l.log.Warn("mapping: overrides carry no arr identifier and un-map their entry; check for a mistyped tvdb_id or tmdb_movies key, and restate the ids when overriding only a season",
-			"count", unroutable, "path", l.overridesPath)
-	}
-	if set.applied > 0 {
-		l.log.Info("mapping: applied overrides", "count", set.applied)
-	}
-	return set.records
-}
-
-// readOverridesFile reads the overrides file through an os.Root over its own
-// directory, so the read can neither be redirected out of /config nor block:
-// atomicfile.ReadBoundedInRoot opens with O_NONBLOCK and refuses a non-regular
-// inode, where a plain os.Open follows a symlink and blocks indefinitely on a
-// writer-less FIFO, past its only context check. A missing file still surfaces
-// as fs.ErrNotExist.
-func (l *Loader) readOverridesFile(ctx context.Context) ([]byte, error) {
-	dir := filepath.Dir(l.overridesPath)
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		if clErr := root.Close(); clErr != nil {
-			l.log.Warn("mapping: could not close overrides directory handle", "dir", dir, "error", clErr)
-		}
-	}()
-	return atomicfile.ReadBoundedInRoot(ctx, root, filepath.Base(l.overridesPath), maxOverrideBytes)
-}
-
-// readOverrides reads and parses the overrides file, returning ok=false for
-// every ignored outcome: a cancelled read, a missing file (silently), an
-// unreadable or malformed file (logged at ERROR). Unknown keys are counted in a
-// WARN but never reject the file. A file-level refusal is an ERROR because the
-// file is opt-in - its existence means the operator intends those mappings to
-// apply - and the failure persists until they act. NOT wired into
-// Cache.RejectedRefreshes, which counts UPSTREAM refresh refusals.
-func (l *Loader) readOverrides(ctx context.Context) (overrideSet, bool) {
-	data, err := l.readOverridesFile(ctx)
-	if err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return overrideSet{}, false
-		}
-		if !errors.Is(err, fs.ErrNotExist) {
-			l.log.Error("mapping: overrides.json unreadable, pinned mappings not applied; fix the file's permissions or contents, or remove it", "path", l.overridesPath, "error", err)
-		}
-		return overrideSet{}, false
-	}
-	set, err := parseOverrides(data)
-	var unstated *unstatedScopeError
-	switch {
-	case errors.Is(err, errRetiredOverrideKey):
-		l.log.Error("mapping: overrides.json names imdb_ids, which seadex-scout no longer reads; pinned mappings not applied; name the film's tmdb_movies instead",
-			"path", l.overridesPath)
-		return overrideSet{}, false
-	case errors.As(err, &unstated):
-		l.log.Error("mapping: overrides.json names type with no usable season_kind, and type no longer sets a record's season; pinned mappings not applied; add season_kind to the record",
-			"path", l.overridesPath, "al_id", unstated.aniListID)
-		return overrideSet{}, false
-	case err != nil:
-		l.log.Error("mapping: overrides.json malformed, pinned mappings not applied; fix the file's JSON, or remove it", "path", l.overridesPath,
-			"error", errors.New(runesafe.SanitizeSingleLineBounded(err.Error(), maxLoggedErrorBytes)))
-		return overrideSet{}, false
-	}
-	if set.unknown > 0 {
-		l.log.Warn("mapping: overrides contain unknown keys, ignored", "unknown_key_count", set.unknown, "path", l.overridesPath)
-	}
-	return set, true
-}
-
-// overrideSet is parseOverrides' result: the effective overlay plus the
-// diagnostics effectiveOverrides logs. records holds only effective records
-// (positive AniList ID, deduplicated last-record-wins); applied counts the
-// positive-ID transport rows; skipped counts the non-positive-ID rows; unknown
-// counts the non-canonical keys seen.
-type overrideSet struct {
-	records []Record
-	applied int
-	skipped int
-	unknown int
-}
-
-// maxOverrideRecords caps the effective records parseOverrides retains: the
-// 4 MiB wire bound caps the file, not the retained amplification of ~250k
-// tiny distinct-ID records. An over-cap file routes through readOverrides'
-// malformed-file ERROR, refusing the whole overlay.
-const maxOverrideRecords = 1 << 16
-
-// errRetiredOverrideKey refuses an overrides file naming a key seadex-scout
-// no longer reads, so no override the operator believes in is dropped
-// silently.
-var errRetiredOverrideKey = errors.New("mapping: overrides key is no longer read")
-
-// unstatedScopeError refuses an override that names type and a tvdb_id but no
-// usable season_kind and no positive season_tvdb, whatever the type: its
-// author meant the type to pick the season, which it no longer does, and the
-// scope cannot be guessed, so the error names the key to add.
-type unstatedScopeError struct{ aniListID int }
-
-func (e *unstatedScopeError) Error() string {
-	return fmt.Sprintf("mapping: override names type and a tvdb_id but no usable season_kind (anilist_id %d)", e.aniListID)
-}
-
-// decodeOverrideRecord walks one override object off the token stream in a
-// single bounded pass: the six canonical keys decode directly into the Record
-// and an unknown key is counted and skipped. The literals restate Record's json
-// tags, which is the edit Record's own doc requires. typeNamed reports a type
-// key, which is counted as unknown.
-func decodeOverrideRecord(dec *jsoncap.Decoder, set *overrideSet) (record Record, typeNamed bool, err error) {
-	err = dec.Object(func(key string) error {
-		switch {
-		case strings.EqualFold(key, "anilist_id"):
-			return dec.Decode(&record.AniListID)
-		case strings.EqualFold(key, "type"):
-			typeNamed = true
-			set.unknown++
-			return dec.Skip()
-		case strings.EqualFold(key, "tvdb_id"):
-			return dec.Decode(&record.TvdbID)
-		case strings.EqualFold(key, "anidb_id"):
-			return dec.Decode(&record.AniDBID)
-		case strings.EqualFold(key, "season_tvdb"):
-			return dec.Decode(&record.SeasonTvdb)
-		case strings.EqualFold(key, "season_kind"):
-			// A value that is neither named spelling reads unknown through
-			// canonicalize, so it is a recognized KEY carrying an unusable value
-			// rather than an unknown key.
-			return dec.Decode(&record.SeasonKind)
-		case strings.EqualFold(key, "tmdb_movies"):
-			return dec.Decode(&record.TmdbMovies)
-		case strings.EqualFold(key, "imdb_ids"):
-			return fmt.Errorf("%w: imdb_ids", errRetiredOverrideKey)
-		default:
-			set.unknown++
-			return dec.Skip()
-		}
-	})
-	return record, typeNamed, err
-}
-
-// applyRecord decodes the next override record from the token stream and folds
-// it into the set, canonicalized: a zero-AniList-ID record counts as skipped,
-// and a duplicate ID replaces its earlier record.
-func (set *overrideSet) applyRecord(dec *jsoncap.Decoder, position map[int]int) error {
-	record, typeNamed, err := decodeOverrideRecord(dec, set)
-	if err != nil {
-		return err
-	}
-	record.canonicalize()
-	if record.AniListID <= 0 {
-		// Zero (missing) and negative alike: an indexed negative key matches no
-		// SeaDex lookup while still leaking into the reverse arr-ID catalogue.
-		set.skipped++
-		return nil
-	}
-	if typeNamed && record.SonarrRoute() && record.SeasonPresence() == seasonUnknown && !record.HasMappedSeason() {
-		return &unstatedScopeError{aniListID: record.AniListID}
-	}
-	set.applied++
-	if at, dup := position[record.AniListID]; dup {
-		set.records[at] = record
-		return nil
-	}
-	// Reject BEFORE retaining: a new distinct record allocates both a set.records
-	// slot and a position map entry, so the cardinality cap has to fire here. A
-	// duplicate at the cap still replaces its earlier record, retaining nothing new.
-	if len(set.records) >= maxOverrideRecords {
-		return fmt.Errorf("mapping: overrides exceed cap %d records", maxOverrideRecords)
-	}
-	position[record.AniListID] = len(set.records)
-	set.records = append(set.records, record)
-	return nil
-}
 
 // positiveInts returns in with non-positive entries dropped, matching the
 // canonical TmdbMovies form, so an override record and an animap record agree
@@ -1277,37 +751,4 @@ func positiveInts(in []int) []int {
 		}
 	}
 	return out
-}
-
-// parseOverrides decodes the overrides file - a JSON array of Record objects,
-// each keyed by its AniList ID - streaming one record at a time so the peak
-// allocation tracks the effective overlay, not the transport row count.
-// maxOverrideBytes bounds the wire size, but a compact array of semantically
-// empty records or a single near-cap record fits under it while whole-value
-// materialization would multiply it past the container's memory budget. The
-// top-level value must be a JSON array with no trailing data: encoding/json
-// would otherwise accept a literal null as a valid empty overlay.
-func parseOverrides(data []byte) (overrideSet, error) {
-	trimmedData := bytes.TrimSpace(data)
-	if len(trimmedData) == 0 || trimmedData[0] != '[' {
-		return overrideSet{}, errors.New("mapping: overrides must be a JSON array")
-	}
-	dec := jsoncap.NewDecoder(bytes.NewReader(trimmedData), 0)
-	if _, err := dec.Open('['); err != nil { // the '['-first-byte guard above rules out null
-		return overrideSet{}, err
-	}
-	var set overrideSet
-	position := make(map[int]int) // AniList ID -> index in set.records
-	for dec.More() {
-		if err := set.applyRecord(dec, position); err != nil {
-			return overrideSet{}, err
-		}
-	}
-	if err := dec.Close(); err != nil { // the closing ']'
-		return overrideSet{}, err
-	}
-	if err := dec.End(); err != nil {
-		return overrideSet{}, fmt.Errorf("mapping: overrides carry data after the JSON array: %w", err)
-	}
-	return set, nil
 }

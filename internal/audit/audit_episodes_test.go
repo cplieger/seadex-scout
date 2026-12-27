@@ -1,9 +1,7 @@
 package audit
 
 import (
-	"encoding/json"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/cplieger/seadex-scout/internal/align"
@@ -13,7 +11,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
-func placedOVAReport(t *testing.T, torrents ...seadex.Torrent) Report {
+func placedOVAVerdicts(t *testing.T, torrents ...seadex.Torrent) []CopyVerdict {
 	t.Helper()
 	item := library.Item{
 		Arr: library.ArrSonarr, ArrID: 1, Title: "Free!", TvdbID: 700, Groups: []string{"g", "oz"}, HasFile: true,
@@ -28,47 +26,50 @@ func placedOVAReport(t *testing.T, torrents ...seadex.Torrent) Report {
 	}
 	entry := seadex.Entry{AniListID: 5, Torrents: torrents}
 	matches := []match.Match{{Item: &snap.Items[0], Arr: library.ArrSonarr, Source: match.SourceID, Entry: entry, Record: rec, Specials: []int{15, 16}}}
-	return New(Config{}).Audit(matches, snap, idx, nil)
+	return New(Config{}).Verdicts(matches, snap, idx)
 }
 
-func TestAuditPlacedSpecialRowNamesItsEpisodes(t *testing.T) {
-	rep := placedOVAReport(t)
-	var row *reportRow
-	for i := range rep.Rows {
-		if rep.Rows[i].AniListID == 5 {
-			row = &rep.Rows[i]
+// placedVerdict is the matched copy's verdict among vs, and how many
+// not_on_seadex verdicts sit beside it.
+func placedVerdict(t *testing.T, vs []CopyVerdict) (placed CopyVerdict, uncovered int) {
+	t.Helper()
+	found := false
+	for _, v := range vs {
+		if v.Verdict == VerdictNotOnSeaDex {
+			uncovered++
+			continue
 		}
+		placed, found = v, true
 	}
-	if row == nil {
-		t.Fatalf("Audit rows = %+v, want a row for AniList 5", rep.Rows)
+	if !found {
+		t.Fatalf("Verdicts = %+v, want a verdict for AniList 5", vs)
 	}
-	if row.Verdict != VerdictBest || row.Scope != align.ScopeEpisodes || row.Approx || !slices.Equal(row.CurrentGroups, []string{"g"}) {
-		t.Errorf("Audit row = verdict %q scope %v approx %v groups %v, want have_best on episodes from [g], exact", row.Verdict, row.Scope, row.Approx, row.CurrentGroups)
+	return placed, uncovered
+}
+
+func TestAuditPlacedSpecialNamesItsEpisodes(t *testing.T) {
+	v, uncovered := placedVerdict(t, placedOVAVerdicts(t))
+	if v.Verdict != VerdictBest || v.Scope != align.ScopeEpisodes || !slices.Equal(v.Groups, []string{"g"}) {
+		t.Errorf("verdict %q scope %v groups %v, want have_best on episodes from [g]", v.Verdict, v.Scope, v.Groups)
 	}
-	if !slices.Equal(row.Episodes, []int{15, 16}) || !slices.Equal(row.MissingEpisodes, []int{16}) {
-		t.Errorf("Audit row episodes = %v missing %v, want [15 16] and [16]", row.Episodes, row.MissingEpisodes)
+	if want := []align.Pair{{Season: v.Season, Episode: 15}, {Season: v.Season, Episode: 16}}; !slices.Equal(v.Pairs, want) {
+		t.Errorf("episodes = %v, want %v", v.Pairs, want)
 	}
-	if got := scopeCell(row); got != "S00E15-E16 (missing S00E16)" {
-		t.Errorf("scopeCell(row) = %q, want %q", got, "S00E15-E16 (missing S00E16)")
+	if want := []align.Pair{{Season: v.Season, Episode: 15}}; !slices.Equal(v.Held.Episodes, want) {
+		t.Errorf("episodes with a file = %v, want %v: episode 16 has none", v.Held.Episodes, want)
 	}
-	if rep.Totals[string(VerdictNotOnSeaDex)] != 1 {
-		t.Errorf("not_on_seadex rows = %d, want 1: a special answers for its episodes, not for the series", rep.Totals[string(VerdictNotOnSeaDex)])
-	}
-	if rep.Items.AllBest != 1 {
-		t.Errorf("Items.AllBest = %d, want 1: the placed special is a compared row", rep.Items.AllBest)
+	if uncovered != 1 {
+		t.Errorf("not_on_seadex verdicts = %d, want 1: a special answers for its episodes, not for the series", uncovered)
 	}
 }
 
-func TestAuditPlacedSpecialOnAnAltKeepsItsSeriesOutOfAllBest(t *testing.T) {
-	rep := placedOVAReport(t,
+func TestAuditPlacedSpecialOnAnAltReadsAlt(t *testing.T) {
+	v, _ := placedVerdict(t, placedOVAVerdicts(t,
 		seadex.Torrent{IsBest: true, ReleaseGroup: "X", Tracker: "Nyaa", URL: "https://nyaa.si/view/6"},
 		seadex.Torrent{ReleaseGroup: "G", Tracker: "Nyaa", URL: "https://nyaa.si/view/5"},
-	)
-	if rep.Totals[string(verdictAlt)] != 1 {
-		t.Fatalf("Audit totals = %v, want the placed special as one have_alt row", rep.Totals)
-	}
-	if rep.Items.AllBest != 0 || rep.Items.AllBestOrAlt != 1 {
-		t.Errorf("Items = %+v, want AllBest 0 and AllBestOrAlt 1: a special held only as an alt counts against its series", rep.Items)
+	))
+	if v.Verdict != verdictAlt || v.Scope != align.ScopeEpisodes {
+		t.Errorf("verdict %q scope %v, want have_alt on episodes", v.Verdict, v.Scope)
 	}
 }
 
@@ -106,24 +107,23 @@ func TestAuditPlacedCopyMatchDoesNotJudgeStillCovers(t *testing.T) {
 				{IsBest: true, ReleaseGroup: "MTBB", Tracker: "Nyaa", URL: "https://nyaa.si/view/1"},
 			}}
 			res := match.New(match.Config{}).Match(t.Context(), []seadex.Entry{entry}, snap, idx, match.Memo{})
-			rep := New(Config{}).Audit(res.Matches, snap, idx, nil)
-			var compared []reportRow
+			var compared []CopyVerdict
 			seriesUncovered := false
-			for _, row := range rep.Rows {
+			for _, v := range New(Config{}).Verdicts(res.Matches, snap, idx) {
 				switch {
-				case row.Verdict != VerdictNotOnSeaDex:
-					compared = append(compared, row)
-				case row.Arr == library.ArrRadarr:
-					t.Errorf("Audit(%s) lists the Radarr film as not_on_seadex, want it covered by entry 1", tc.name)
+				case v.Verdict != VerdictNotOnSeaDex:
+					compared = append(compared, v)
+				case v.Item.Arr == library.ArrRadarr:
+					t.Errorf("Verdicts(%s) lists the Radarr film as not_on_seadex, want it covered by entry 1", tc.name)
 				default:
 					seriesUncovered = true
 				}
 			}
-			if len(compared) != 1 || compared[0].Arr != tc.wantArr || compared[0].Verdict != tc.wantVerdict || compared[0].Scope != tc.wantScope {
-				t.Errorf("Audit(%s) compared rows = %+v, want one %s %q row on scope %v", tc.name, compared, tc.wantArr, tc.wantVerdict, tc.wantScope)
+			if len(compared) != 1 || compared[0].Item.Arr != tc.wantArr || compared[0].Verdict != tc.wantVerdict || compared[0].Scope != tc.wantScope {
+				t.Errorf("Verdicts(%s) compared = %+v, want one %s %q on scope %v", tc.name, compared, tc.wantArr, tc.wantVerdict, tc.wantScope)
 			}
 			if seriesUncovered != tc.wantUncovered {
-				t.Errorf("Audit(%s) lists the series as not_on_seadex = %v, want %v: a placed special never covers its series", tc.name, seriesUncovered, tc.wantUncovered)
+				t.Errorf("Verdicts(%s) lists the series as not_on_seadex = %v, want %v: a placed special never covers its series", tc.name, seriesUncovered, tc.wantUncovered)
 			}
 		})
 	}
@@ -139,35 +139,18 @@ func TestAuditFilmPlacedOnNoSeasonLeavesItsParentSeriesUncovered(t *testing.T) {
 	idx := mapping.NewIndex(mapping.Source{Records: []mapping.Record{film, series}})
 	entry := seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{{IsBest: true, ReleaseGroup: "MTBB", Tracker: "Nyaa", URL: "https://nyaa.si/view/1"}}}
 	res := match.New(match.Config{}).Match(t.Context(), []seadex.Entry{entry}, snap, idx, match.Memo{})
-	rep := New(Config{}).Audit(res.Matches, snap, idx, nil)
 	var compared, uncovered []string
-	for _, row := range rep.Rows {
-		if row.Verdict == VerdictNotOnSeaDex {
-			uncovered = append(uncovered, row.Arr)
+	for _, v := range New(Config{}).Verdicts(res.Matches, snap, idx) {
+		if v.Verdict == VerdictNotOnSeaDex {
+			uncovered = append(uncovered, v.Item.Arr)
 		} else {
-			compared = append(compared, row.Arr+" "+string(row.Verdict))
+			compared = append(compared, v.Item.Arr+" "+string(v.Verdict))
 		}
 	}
 	if want := []string{library.ArrRadarr + " " + string(VerdictBest)}; !slices.Equal(compared, want) {
-		t.Errorf("Audit compared rows = %v, want %v", compared, want)
+		t.Errorf("Verdicts compared = %v, want %v", compared, want)
 	}
 	if want := []string{library.ArrSonarr}; !slices.Equal(uncovered, want) {
-		t.Errorf("Audit not_on_seadex rows = %v, want %v: the film covers none of its parent series", uncovered, want)
-	}
-	if rep.Items.Anime != 2 {
-		t.Errorf("Items.Anime = %d, want 2: the film and its parent series", rep.Items.Anime)
-	}
-}
-
-func TestAuditPlacedSpecialRowJSON(t *testing.T) {
-	rep := placedOVAReport(t)
-	b, err := json.Marshal(rep.Rows)
-	if err != nil {
-		t.Fatalf("json.Marshal: %v", err)
-	}
-	for _, want := range []string{`"scope":"episodes"`, `"episodes":[15,16]`, `"missing_episodes":[16]`} {
-		if !strings.Contains(string(b), want) {
-			t.Errorf("rows JSON = %s, want it to carry %s", b, want)
-		}
+		t.Errorf("Verdicts not_on_seadex = %v, want %v: the film covers none of its parent series", uncovered, want)
 	}
 }

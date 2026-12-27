@@ -12,31 +12,27 @@ import (
 	"github.com/cplieger/seadex-scout/internal/mediatype"
 )
 
-// feedInfo builds the feed writer's metadata from a library snapshot, the
-// order set (NonAiredOrder's answer) and the memo, with no arr call, so the
+// feedInfo builds the feed writer's metadata from a library snapshot and the
+// memo, with no arr call, so the
 // rebuild stays arr-independent. Entry resolves an AniList id's title, in
 // order: the arr's OWN title, which it parses back, from the snapshot, keyed
 // through the record's routed ids (a blank one counts as ABSENT); the memo's
 // AniList canonical title, expiry ignored; else none, leaving the file-name
 // derivation. The media kind (KindUnknown when neither the record nor the memo
 // types the entry) and the RESOLVED season ride along.
-func feedInfo(idx *mapping.Index, lib *library.Snapshot, nonAiredTvdbIDs []int, memo match.Memo) indexer.FeedInfo {
-	nonAired := nonAiredOrderSet(nonAiredTvdbIDs)
-	return indexer.FeedInfo{
-		Entry:         entryInfo(idx, lib, nonAired, memo),
-		NonAiredOrder: func(tvdbID int) bool { return nonAired[tvdbID] },
-	}
+func feedInfo(idx *mapping.Index, lib *library.Snapshot, memo match.Memo) indexer.FeedInfo {
+	return indexer.FeedInfo{Entry: entryInfo(idx, lib, memo)}
 }
 
 // entryInfo is feedInfo's per-show half.
-func entryInfo(idx *mapping.Index, lib *library.Snapshot, nonAired map[int]bool, memo match.Memo) indexer.EntryInfoFunc {
+func entryInfo(idx *mapping.Index, lib *library.Snapshot, memo match.Memo) indexer.EntryInfoFunc {
 	// Failed placeholder items keep their ids, so a partial walk still supplies titles.
 	li := match.NewLibIndex(lib)
 	return func(alID int) indexer.EntryInfo {
 		var info indexer.EntryInfo
 		rec, ok := idx.Lookup(alID)
 		if ok {
-			it := applyRecordFacts(idx, &rec, li, nonAired, &info)
+			it := applyRecordFacts(idx, &rec, li, &info)
 			if it != nil && strings.TrimSpace(it.Title) != "" {
 				info.Title, info.Year = it.Title, it.Year
 				return info
@@ -56,33 +52,17 @@ func entryInfo(idx *mapping.Index, lib *library.Snapshot, nonAired map[int]bool,
 	}
 }
 
-// nonAiredOrderSet indexes the TVDB ids of the series whose releases get no
-// TheTVDB season fact: Sonarr reads a release's season tokens in the series'
-// own order with scene mappings cleared (Sonarr develop
-// src/NzbDrone.Core/Parser/ParsingService.cs:236-246), so a TVDB season or S00
-// special would be imported into whatever that slot holds there.
-func nonAiredOrderSet(tvdbIDs []int) map[int]bool {
-	set := make(map[int]bool, len(tvdbIDs))
-	for _, id := range tvdbIDs {
-		set[id] = true
-	}
-	return set
-}
-
 // applyRecordFacts sets rec's routing facts on info and returns the library
 // copy whose title the original item carries: the Radarr film for an entry
 // with a Radarr route, else the Sonarr series.
-func applyRecordFacts(idx *mapping.Index, rec *mapping.Record, li *match.LibIndex, nonAired map[int]bool, info *indexer.EntryInfo) *library.Item {
+func applyRecordFacts(idx *mapping.Index, rec *mapping.Record, li *match.LibIndex, info *indexer.EntryInfo) *library.Item {
 	film := rec.RadarrRoute()
 	info.Kind = recordKind(rec)
 	info.TvdbID = rec.TvdbID
-	info.NonAiredOrder = rec.TvdbID > 0 && nonAired[rec.TvdbID]
-	if !info.NonAiredOrder {
-		if !film {
-			info.Season, info.SeasonKnown = resolvedSeason(rec)
-		}
-		applyEpisodeFacts(idx, rec, film, li, info)
+	if !film {
+		info.Season, info.SeasonKnown = resolvedSeason(rec)
 	}
+	applyEpisodeFacts(idx, rec, film, li, info)
 	if film {
 		return li.Radarr(rec)
 	}
@@ -102,16 +82,23 @@ func recordKind(rec *mapping.Record) indexer.MediaKind {
 	}
 }
 
-// applyEpisodeFacts projects the map's episode facts onto the feed metadata.
-// The season ranges ride along for a series (the indexer picks each pack's
-// season token); a film pins no season. The Sonarr item's run is stamped,
-// with the titled Sonarr series it is filed under, only where the map states
-// one: an offered entry's season-0 run, or a film's episodes on its one
-// positive season. A Sonarr-only entry on a positive season needs none,
-// because its original already carries the series title and season.
+// applyEpisodeFacts projects the map's episode facts onto the feed metadata:
+// the season ranges for a series (the indexer picks each pack's season token;
+// a film pins none), and the Sonarr item's run with the titled series it is
+// filed under where the map states one, an offered entry's season-0 run or a
+// film's episodes on its one positive season. A Sonarr-only entry on a
+// positive season needs none, its original already carrying the series and
+// season. An entry that wants a Sonarr item and gets none names the gate.
 func applyEpisodeFacts(idx *mapping.Index, rec *mapping.Record, film bool, li *match.LibIndex, info *indexer.EntryInfo) {
+	kind, season := align.RecordSeason(rec)
+	withhold := func(why indexer.Withheld) {
+		if rec.SonarrRoute() && (film || kind == align.ScopeOffered) {
+			info.Withheld = why
+		}
+	}
 	m, mapped := idx.MappingFor(rec)
 	if !mapped {
+		withhold(indexer.WithheldNoMapping)
 		return
 	}
 	if len(m.Seasons) > 0 && !film {
@@ -122,18 +109,21 @@ func applyEpisodeFacts(idx *mapping.Index, rec *mapping.Record, film bool, li *m
 	}
 	series := li.Sonarr(rec)
 	if series == nil || strings.TrimSpace(series.Title) == "" {
+		withhold(indexer.WithheldSeriesNotInSonarr)
 		return
 	}
-	switch kind, season := align.RecordSeason(rec); {
+	switch {
 	case kind == align.ScopeOffered:
 		run, entryEpisodes := m.SpecialRun()
 		if len(run) == 0 {
+			withhold(indexer.WithheldNoStatedRun)
 			return
 		}
 		info.TwinSeason, info.TwinEpisodes, info.TwinEntryEpisodes = 0, run, entryEpisodes
 	case film && kind == align.ScopeSeason && len(m.Episodes) > 0:
 		info.TwinSeason, info.TwinEpisodes, info.TwinEntryEpisodes = season, slices.Clone(m.Episodes), 0
 	default:
+		withhold(indexer.WithheldNoStatedRun)
 		return
 	}
 	info.SeriesTitle = series.Title

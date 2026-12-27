@@ -4,10 +4,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cplieger/go/urlform"
 	"github.com/cplieger/seadex-scout/internal/release"
 	"github.com/cplieger/seadex-scout/internal/tracker"
 	"github.com/cplieger/seadex-scout/internal/trackerlink"
-	"github.com/cplieger/urlform"
 )
 
 // abLabel shapes fuzz input into a guaranteed-valid DNS label (letters and
@@ -75,9 +75,8 @@ func FuzzABVisible(f *testing.F) {
 		if want := tracker.ClassifyAB(trackerName, rawURL) == tracker.ABNone; off != want {
 			t.Errorf("abVisible(%q, %q, false) = %v but tracker.ClassifyAB = %d; the gate must be exactly the ABNone comparison", trackerName, rawURL, off, tracker.ClassifyAB(trackerName, rawURL))
 		}
-		// Totality: every input lands in one of the three named grades, so an
-		// exhaustive consumer switch (notify.classifyTrackerLink) cannot fall
-		// through to its unreachable default.
+		// Totality: every input lands in one of the three named grades, since
+		// the gates compare against ABNone and ABDefinite by name.
 		switch g := tracker.ClassifyAB(trackerName, rawURL); g {
 		case tracker.ABNone, tracker.ABAmbiguous, tracker.ABDefinite:
 		default:

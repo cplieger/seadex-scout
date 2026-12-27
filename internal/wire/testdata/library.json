@@ -1,0 +1,134 @@
+{
+  "items": [
+    {
+      "dismissal": {
+        "at": "2026-11-09T12:00:00Z",
+        "release_key": "rk-1",
+        "action": "better_release",
+        "held_groups": [
+          "SubsPlease"
+        ]
+      },
+      "state_since": "2026-11-09T12:00:00Z",
+      "grab": {
+        "created_at": "2026-11-09T12:00:00Z",
+        "state_at": "2026-11-09T14:30:00Z",
+        "grabbed_at": "2026-11-09T12:00:00Z",
+        "progress": 42,
+        "arr": "sonarr",
+        "source": "feed",
+        "state": "downloading",
+        "step": "downloading",
+        "title": "[Best] Frieren S01",
+        "indexer": "seadex-scout (Nyaa)",
+        "step_message": [
+          "Downloading"
+        ],
+        "id": 7,
+        "seq": 90300,
+        "al_id": 154587,
+        "item": 501,
+        "episode_count": 28,
+        "imported_count": 0,
+        "in_progress": true,
+        "baseline": false
+      },
+      "title": "Frieren",
+      "shape": "judged",
+      "last_change": "found",
+      "verdict": "have_alt",
+      "action": "better_release",
+      "id": "154587:sonarr",
+      "numbering": "same",
+      "arr": "sonarr",
+      "matched_by": "mapping",
+      "release_key": "rk-1",
+      "holds": {
+        "bytes": 1073741824,
+        "episodes": 28,
+        "groups": [
+          "SubsPlease"
+        ]
+      },
+      "alt_titles": [
+        "Sousou no Frieren"
+      ],
+      "seadex": [
+        {
+          "group": "Best",
+          "tracker": "Nyaa",
+          "url": "https://nyaa.si/view/1",
+          "bytes": 68719476736,
+          "best": true
+        },
+        {
+          "group": "SubsPlease",
+          "tracker": "Nyaa",
+          "url": "https://nyaa.si/view/2",
+          "bytes": 1073741824,
+          "current_bytes": 1073741824,
+          "best": false
+        }
+      ],
+      "releases": [
+        {
+          "release_key": "rk-1",
+          "title": "[Best] Frieren S01",
+          "category": 5070
+        }
+      ],
+      "scope": {
+        "kind": "season",
+        "season": 1
+      },
+      "state_seq": 90100,
+      "al_id": 154587,
+      "version": 3,
+      "item": 501,
+      "year": 2023,
+      "offers": {
+        "grab": false,
+        "search": false
+      },
+      "monitored": true,
+      "baseline": false,
+      "new": true
+    },
+    {
+      "state_since": "2026-11-09T12:00:00Z",
+      "title": "A special",
+      "shape": "hidden",
+      "last_change": "hidden",
+      "hidden_reason": "specials_off",
+      "id": "2:radarr",
+      "arr": "radarr",
+      "holds": {
+        "groups": []
+      },
+      "alt_titles": [],
+      "seadex": [],
+      "releases": [],
+      "scope": {},
+      "state_seq": 90000,
+      "al_id": 2,
+      "version": 1,
+      "item": 77,
+      "offers": {
+        "grab": false,
+        "search": false
+      },
+      "monitored": false,
+      "baseline": false,
+      "new": false
+    }
+  ],
+  "next_cursor": "c2",
+  "prev_cursor": "c0",
+  "offset": 50,
+  "total": 120,
+  "store_epoch": "0123456789abcdeffedcba9876543210",
+  "build": "v3.0.0-dev.3",
+  "rev": 4812,
+  "seq": 90311,
+  "wire": 1
+}

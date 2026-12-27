@@ -1,0 +1,36 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "testRunner": "vitest",
+  "vitest": {
+    "configFile": "vitest.config.ts",
+    "related": false
+  },
+  "checkers": ["typescript"],
+  "tsconfigFile": "tsconfig.json",
+  "inPlace": true,
+  "mutate": [
+    "src/route-path.ts",
+    "src/router.ts",
+    "src/bus.ts",
+    "src/url-filters.ts",
+    "src/labels.ts"
+  ],
+  "mutator": {
+    "excludedMutations": ["StringLiteral"]
+  },
+  "ignorePatterns": ["node_modules", "reports", "coverage", "*.d.ts"],
+  "ignoreStatic": true,
+  "reporters": ["html", "progress", "clear-text"],
+  "htmlReporter": {
+    "fileName": "reports/mutation/index.html"
+  },
+  "thresholds": {
+    "high": 80,
+    "low": 60,
+    "break": 50
+  },
+  "timeoutMS": 10000,
+  "concurrency": 4,
+  "cleanTempDir": "always",
+  "logLevel": "warn"
+}

@@ -12,7 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cplieger/httpx/v5"
+	"github.com/cplieger/go/httpclient"
+	"github.com/cplieger/seadex-scout/internal/feedscope"
 	"github.com/cplieger/seadex-scout/internal/titlekey"
 )
 
@@ -38,7 +39,7 @@ const harvestTimeBudget = 10 * time.Minute
 // harvestWait blocks between paced queries; a package var so the test suite
 // can replace the real sleep (pacing gaps are wall-clock politeness, not
 // logic under test) and the pacer tests can advance a fake clock instead.
-var harvestWait = httpx.SleepCtx
+var harvestWait = httpclient.SleepCtx
 
 // harvestPacer enforces the politeness rate and the per-rebuild time slice:
 // next gates every query, blocking for the pacing gap first (except before
@@ -97,21 +98,23 @@ type harvestGroup struct {
 
 // harvester owns the Prowlarr title harvest: the upstreams it queries plus the
 // logger and clock its pacing and diagnostics need. It is the network half of
-// the rebuild, held by FeedWriter (whose own job is the offline snapshot
-// transform) as a single collaborator, so the persisted snapshot's shape and
-// the Prowlarr query/pacing/matching policy have separate homes. An empty
+// the catalogue pass, held by FeedWriter (whose own job is the offline pass
+// transform) as a single collaborator, so the feed's shape and the Prowlarr
+// query/pacing/matching policy have separate homes. An empty
 // upstreams slice still constructs; harvestTitles' own early return is the off
 // switch.
 type harvester struct {
 	log       *slog.Logger
 	now       func() time.Time
+	calls     *ScopeCalls
 	upstreams []*upstream
 }
 
 // newHarvester returns a harvester querying ups, using log for its
-// diagnostics and now for its pacing clock.
-func newHarvester(log *slog.Logger, now func() time.Time, ups []*upstream) *harvester {
-	return &harvester{log: log, now: now, upstreams: ups}
+// diagnostics and now for its pacing clock, and reporting each run's latches
+// to calls.
+func newHarvester(log *slog.Logger, now func() time.Time, ups []*upstream, calls *ScopeCalls) *harvester {
+	return &harvester{log: log, now: now, upstreams: ups, calls: calls}
 }
 
 // harvestTitles fetches real release titles for journal items still serving a
@@ -157,6 +160,9 @@ func (h *harvester) harvestTitles(ctx context.Context, feeds map[string][]journa
 			break
 		}
 	}
+	for scope := range run.latches.queried {
+		h.calls.harvested(scope, run.latches.kind[scope])
+	}
 	// last is the rotation position the run advanced through run.cursor - the last
 	// group that CONSUMED a query - or the loaded value when none did.
 	return stats, last
@@ -185,12 +191,16 @@ type harvestRun struct {
 // harvestLatches tracks, per tracker scope, whether the scope is condemned for
 // this rebuild plus the three consecutive-failure runs that condemn it. The
 // cross-reset rules live in the single method that mutates it
-// (updateHarvestScopeState), so an added outcome kind cannot miss one.
+// (updateHarvestScopeState), so an added outcome kind cannot miss one. kind
+// names the run that latched a scope (a scope condemned by one failed query
+// has none), and queried holds the scopes that spent a query.
 type harvestLatches struct {
 	failed    map[string]bool
 	malformed map[string]int
 	rejected  map[string]int
 	fruitless map[string]int
+	kind      map[string]string
+	queried   map[string]bool
 }
 
 // newHarvestLatches returns empty latches sized for n scopes.
@@ -200,6 +210,8 @@ func newHarvestLatches(n int) *harvestLatches {
 		malformed: make(map[string]int, n),
 		rejected:  make(map[string]int, n),
 		fruitless: make(map[string]int, n),
+		kind:      make(map[string]string, n),
+		queried:   make(map[string]bool, n),
 	}
 }
 
@@ -245,6 +257,7 @@ func (h *harvester) processHarvestGroup(ctx context.Context, g harvestGroup, r *
 		// merely one dispatched after the slice ran out - so the next
 		// rebuild resumes exactly where real work stopped.
 		*r.cursor = key
+		r.latches.queried[g.scope] = true
 	}
 	h.updateHarvestScopeState(g.scope, outcome, contradicted, r.latches)
 	return true
@@ -256,14 +269,11 @@ func harvestCursorKey(g harvestGroup) string {
 	return g.scope + ":" + strconv.Itoa(g.alID)
 }
 
-// decodeHarvestCursor reads the persisted harvest_cursor string: the
+// decodeHarvestCursor reads the stored feed.harvest cursor: the
 // "<scope>:<alID>" rotation cursor harvestCursorKey produces, or "" (restart
-// the rotation at the head) for anything else. The cursor is carried into every
-// future snapshot verbatim - a rebuild with no pending group never overwrites
-// it - so a garbage or unbounded value from a hand-edited or corrupted snapshot
-// would persist forever, the hazard the publication-log and title-cache limits
-// (publicationLogWithinLimits / retainValidTitles) already close for the other
-// verbatim-carried fields.
+// the rotation at the head) for anything else. The cursor is carried forward
+// verbatim - a pass with no pending group never overwrites it - so a garbage
+// value would otherwise persist forever.
 func decodeHarvestCursor(raw string) (cursor, degradedReason string) {
 	if _, _, ok := parseRotationCursor(raw); ok {
 		return raw, ""
@@ -284,7 +294,7 @@ func decodeHarvestCursor(raw string) (cursor, degradedReason string) {
 // construction rather than by both re-implementing Cut + Atoi.
 func parseRotationCursor(cursor string) (scope string, alID int, ok bool) {
 	scope, idStr, ok := strings.Cut(cursor, ":")
-	if !ok || !validScope(scope) {
+	if !ok || !feedscope.Valid(scope) {
 		return "", 0, false
 	}
 	alID, err := strconv.Atoi(idStr)
@@ -297,8 +307,8 @@ func parseRotationCursor(cursor string) (scope string, alID int, ok bool) {
 // rotationStart resolves where this rebuild's group iteration begins: the
 // first group strictly AFTER the persisted cursor in the deterministic
 // (scope, AniList ID) order, wrapping to the head past the end. An empty or
-// unparseable cursor - a fresh install, a baseline, or a hand-edited
-// snapshot - starts at the head; a cursor whose group is gone (titled or
+// unparseable cursor - a fresh install, a baseline, or a corrupted row -
+// starts at the head; a cursor whose group is gone (titled or
 // aged out) still lands on its order-successor.
 func rotationStart(groups []harvestGroup, cursor string) int {
 	scope, alID, ok := parseRotationCursor(cursor)
@@ -332,7 +342,7 @@ func (h *harvester) updateHarvestScopeState(scope string, outcome harvestOutcome
 		if l.malformed[scope] >= consecutiveMalformedLatch {
 			h.log.Warn("indexer title harvest: repeated malformed responses; skipping this upstream's remaining shows this rebuild",
 				"upstream", scope, "consecutive", l.malformed[scope])
-			l.failed[scope] = true
+			l.failed[scope], l.kind[scope] = true, LatchMalformed
 		}
 	case harvestShowFailed:
 		// A request-scoped rejection is a definitive upstream answer for ONE show
@@ -345,7 +355,7 @@ func (h *harvester) updateHarvestScopeState(scope string, outcome harvestOutcome
 		if l.rejected[scope] >= consecutiveRejectedLatch {
 			h.log.Warn("indexer title harvest: repeated request rejections; skipping this upstream's remaining shows this rebuild",
 				"upstream", scope, "consecutive", l.rejected[scope])
-			l.failed[scope] = true
+			l.failed[scope], l.kind[scope] = true, LatchRejected
 		}
 	default:
 		// The query itself succeeded, so both per-kind runs reset. The
@@ -367,7 +377,7 @@ func (h *harvester) updateHarvestScopeState(scope string, outcome harvestOutcome
 	if !l.blocked(scope) && l.fruitless[scope] >= consecutiveFruitlessLatch {
 		h.log.Warn("indexer title harvest: no show made progress; skipping this upstream's remaining shows this rebuild",
 			"upstream", scope, "consecutive", l.fruitless[scope])
-		l.failed[scope] = true
+		l.failed[scope], l.kind[scope] = true, LatchNoProgress
 	}
 }
 
@@ -398,19 +408,6 @@ const (
 	harvestShowFailed
 )
 
-func permanentUpstreamCredentialError(err error) bool {
-	if docErr, ok := errors.AsType[*upstreamDocError](err); ok {
-		return docErr.codeNum >= 100 && docErr.codeNum < 200
-	}
-	if statusErr, ok := errors.AsType[*httpx.StatusError](err); ok {
-		switch statusErr.Code {
-		case http.StatusUnauthorized, http.StatusForbidden:
-			return true
-		}
-	}
-	return false
-}
-
 // requestScopedHarvestError reports whether err names a failure the upstream scoped to
 // THIS show's query, so the failure is show-local - terminal for the show (retrying the
 // same invalid request cannot help, which is why terminalTorznabCode and fetchAndParse
@@ -421,7 +418,7 @@ func requestScopedHarvestError(err error) bool {
 	if docErr, ok := errors.AsType[*upstreamDocError](err); ok {
 		return docErr.codeNum >= 200 && docErr.codeNum < 300
 	}
-	if statusErr, ok := errors.AsType[*httpx.StatusError](err); ok {
+	if statusErr, ok := errors.AsType[*httpclient.StatusError](err); ok {
 		switch statusErr.Code {
 		case http.StatusBadRequest, http.StatusRequestURITooLong, http.StatusUnprocessableEntity:
 			return true
@@ -560,16 +557,6 @@ func (h *harvester) classifyHarvestError(err error, u *upstream, alID int, query
 			"upstream", u.name, "al_id", alID, "query_type", queryType, "error", err)
 		return harvestShowFailed
 	}
-	// The credentials class is ERROR, not WARN: it cannot clear without the operator,
-	// and left at WARN it takes the whole feed down silently (see
-	// permanentUpstreamCredentialError).
-	if permanentUpstreamCredentialError(err) {
-		h.log.Error("indexer title harvest rejected the credentials; this upstream is unusable until an operator fixes it, "+
-			"and the same rejection on the search path makes every query answer an error the arr counts toward disabling this indexer - "+
-			"check indexer.prowlarr_api_key and the per-tracker Torznab URL",
-			"upstream", u.name, "al_id", alID, "query_type", queryType, "error", err)
-		return harvestScopeFailed
-	}
 	h.log.Warn("indexer title harvest query failed; skipping this upstream's remaining shows this rebuild",
 		"upstream", u.name, "al_id", alID, "query_type", queryType, "error", err)
 	return harvestScopeFailed
@@ -599,8 +586,8 @@ func indexHarvestItem(it *journalItem, scope string, titles map[string]string, i
 		return
 	}
 	if !keyInScope(it.Key, scope) {
-		// A hand-edited or corrupted snapshot can hold an item whose journal key names
-		// a DIFFERENT tracker than the feed it sits in.
+		// A corrupted row can hold an item whose journal key names a DIFFERENT
+		// tracker than the feed Tables.load files it under.
 		return
 	}
 	key := harvestGroupKey{scope: scope, alID: it.AniListID}
@@ -670,10 +657,10 @@ func pendingHarvest(feeds map[string][]journalItem, titles map[string]string, in
 // serves a synthesized title, carries its journal bookkeeping, and its show
 // has a title source to query with.
 func harvestable(it *journalItem, titles map[string]string, infoFor EntryInfoFunc) bool {
-	// A journal item's Key is established before it can get here - the decode gate
-	// (pruneJournalFeed/validJournalRecord), the carry gate (prepareCarriedItem) and
-	// creation (journalIdentityMatches) each refuse a key-less item - so only the
-	// AniList id, which no gate in front of this one tests, is checked here.
+	// A journal item's Key is established before it can get here - feed.items is
+	// keyed by it, and creation (journalIdentityMatches) refuses a key-less item -
+	// so only the AniList id, which no gate in front of this one tests, is checked
+	// here.
 	if it.AniListID <= 0 {
 		return false
 	}

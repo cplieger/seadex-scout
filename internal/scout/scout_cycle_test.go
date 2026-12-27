@@ -5,29 +5,29 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
-	"github.com/cplieger/arrapi/v3"
-	"github.com/cplieger/arrapi/v3/sonarr"
+	"github.com/cplieger/arrapi/v4"
+	"github.com/cplieger/arrapi/v4/sonarr"
+	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/anilist"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
-	"github.com/cplieger/seadex-scout/internal/compare"
 	"github.com/cplieger/seadex-scout/internal/degradation"
+	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/match"
-	"github.com/cplieger/seadex-scout/internal/notify"
+	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/seadexapi"
-	"github.com/cplieger/seadex-scout/internal/state"
-	"github.com/cplieger/slogx/capture"
+	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/view"
 )
 
-// Exact-message log-contract assertions use capture.Recorder.CountExact: the
-// pinned msg values here back Loki alert rules, where a substring match would
-// false-pass on a superstring message.
+// Exact-message assertions use capture.Recorder.CountExact: a substring match
+// would false-pass on a superstring message.
 
 type degradedMatcherAniList struct{}
 
@@ -54,55 +54,43 @@ func (notFoundAniList) FetchMany(_ context.Context, ids []int) (anilist.BatchRes
 }
 
 // TestCycleMappingUnusableReportsNothing pins the unusable-map degrade
-// branch: when the mapping refresh yields zero usable records (idx.Len()==0)
-// the cycle is degraded-but-healthy, saves only the refreshed library snapshot,
-// and never reaches Report - so the notifier's current set is left standing
-// rather than replaced by an empty one, which is what would stop reporting
-// every condition that is still true.
+// branch: when the refresh is refused and no cached map exists, the cycle is
+// degraded-but-healthy, saves only the refreshed library snapshot,
+// and judges nothing, since an empty judgement would resolve every finding that
+// is still true.
 func TestCycleMappingUnusableReportsNothing(t *testing.T) {
-	logger, recorder := capture.New()
+	logger := scoutTestLogger()
 	store := &fakeStore{}
 	sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
 	s := New(&Deps{
-		Logger:   logger,
-		Store:    store,
-		Library:  arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
-		Mapping:  emptyRecordsMapLoader(t, scoutTestLogger()),
-		SeaDex:   &fakeSeaDex{entries: []seadex.Entry{{AniListID: 154587}}},
-		Notifier: notify.NewNotifier(logger, nil),
+		Logger:  logger,
+		Store:   store,
+		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
+		Mapping: refusedReleaseMapLoader(t, scoutTestLogger()),
+		SeaDex:  &fakeSeaDex{entries: []seadex.Entry{{AniListID: 154587}}},
 	})
 
-	if healthy := s.Cycle(t.Context()); !healthy {
+	if healthy := timerPass(t.Context(), s); !healthy {
 		t.Fatal("Cycle healthy=false, want true when the map is unusable (degraded, not unhealthy)")
 	}
 	loaded := store.st
-	// The gate compares nothing, so no finding ROW may be emitted - and at
-	// STARTUP no summary either: no reconcile has established the set, so it is
-	// empty and non-authoritative, and an empty "findings reported" line reads
-	// as "no findings" (same rule as the tick's not-ready arm). The re-statement
-	// half of the alerting contract starts once a reconcile has reported - see
-	// TestCycleGateReemitsAStandingSetAfterReadiness.
-	if n := recorder.CountExact("findings reported"); n != 0 {
-		t.Errorf("unusable-map startup cycle emitted the findings summary %d times, want 0 (the set is not established yet)", n)
+	if got := judgedFindings(store.st.Judgement); len(got) != 0 {
+		t.Errorf("unusable-map cycle judged %v, want nothing (the gate runs no compare)", got)
 	}
-	if n := recorder.Contains("better release available"); n {
-		t.Error("unusable-map cycle emitted a finding row, want none (the gate runs no compare)")
-	}
-	if len(loaded.Library.Items) != 1 || loaded.Library.Items[0].Title != "Frieren" {
-		t.Errorf("library snapshot not refreshed: %+v", loaded.Library)
+	// A pass that cannot establish its set writes no library row.
+	if len(loaded.Library.Items) != 0 {
+		t.Errorf("library snapshot = %+v, want the stored (empty) one kept", loaded.Library)
 	}
 }
 
-// TestCycleDegradedSavePersistsSanitizedArrURL pins the persistence trust
-// boundary on the degraded path: a degraded cycle (unusable map here) still
-// saves the refreshed library snapshot through the real state.Store.Save -
-// which owns the sanitize-on-persist invariant - so a credentialed
-// public_url-derived ArrURL never lands raw in state.json, while the rest of
-// the item survives intact.
-func TestCycleDegradedSavePersistsSanitizedArrURL(t *testing.T) {
+// TestCycleSavePersistsSanitizedArrURL pins the persistence trust boundary: a
+// full check saves the refreshed library snapshot through the real store, so
+// a credentialed public_url-derived ArrURL never lands raw in it, while the
+// rest of the item survives intact.
+func TestCycleSavePersistsSanitizedArrURL(t *testing.T) {
 	logger := scoutTestLogger()
-	store := state.NewStore(filepath.Join(t.TempDir(), "state.json"), logger)
-	if err := store.Save(t.Context(), &state.State{ShrunkWalksByArr: map[string]int{library.ArrSonarr: 1}}); err != nil {
+	store := newStoreState(t)
+	if err := store.Save(t.Context(), asLoaded(t, store, &State{Mapping: frierenMappingCache()})); err != nil {
 		t.Fatalf("seed state: %v", err)
 	}
 	sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", TitleSlug: "frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
@@ -112,16 +100,14 @@ func TestCycleDegradedSavePersistsSanitizedArrURL(t *testing.T) {
 		Library: arrwalk.NewWalker(&arrwalk.Config{
 			Sonarr: onePass{sonarr}, Logger: logger, SonarrURL: "https://user:pass@sonarr.example",
 		}),
-		Mapping: emptyRecordsMapLoader(t, logger),
-		SeaDex:  &fakeSeaDex{entries: []seadex.Entry{{AniListID: 154587}}},
-		// A gated reconcile re-states the finding set (cycleGateDegraded ->
-		// Notifier.Reemit), so Cycle needs the notifier every deployment wires
-		// even on a path that compares nothing.
-		Notifier: notify.NewNotifier(logger, nil),
+		ConnectionsVersion: storedConnections(t, store),
+		Mapping:            fakeMapping{},
+		SeaDex:             &fakeSeaDex{entries: seadexFrierenEntry()},
+		Matcher:            match.New(match.Config{AniList: notFoundAniList{}, Logger: logger}),
 	})
 
-	if healthy := s.Cycle(t.Context()); !healthy {
-		t.Fatal("Cycle healthy=false, want true when the map is unusable (degraded, not unhealthy)")
+	if healthy := timerPass(t.Context(), s); !healthy {
+		t.Fatal("Cycle healthy=false, want true")
 	}
 	saved, err := store.Load(t.Context())
 	if err != nil {
@@ -132,10 +118,57 @@ func TestCycleDegradedSavePersistsSanitizedArrURL(t *testing.T) {
 	}
 	it := saved.Library.Items[0]
 	if it.ArrURL != "https://sonarr.example/series/frieren" {
-		t.Errorf("saved ArrURL = %q, want the credential stripped (Store.Save must sanitize the degraded save like the cycle-completion saves)", it.ArrURL)
+		t.Errorf("saved ArrURL = %q, want the credential stripped", it.ArrURL)
 	}
 	if it.Title != "Frieren" || it.Arr != library.ArrSonarr || it.ArrID != 7 {
 		t.Errorf("saved item = %+v, want Title/Arr/ArrID untouched by sanitization", it)
+	}
+}
+
+// TestAPassComparesTheConnectionsItsWalkWasBuiltFrom: a full check whose
+// arr walk was built from the Connections part stored when it publishes
+// publishes; one built from an older part, the save's reconfigure landing
+// after the pass took its walk, publishes nothing and asks for a re-evaluate.
+func TestAPassComparesTheConnectionsItsWalkWasBuiltFrom(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		savedBehind bool
+	}{
+		{name: "a walk built from the stored part publishes"},
+		{name: "a walk built before a connections save is overtaken", savedBehind: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logger := scoutTestLogger()
+			store := newStoreState(t)
+			if err := store.Save(t.Context(), asLoaded(t, store, &State{Mapping: frierenMappingCache()})); err != nil {
+				t.Fatalf("seed state: %v", err)
+			}
+			built := storedConnections(t, store)
+			if tc.savedBehind {
+				saveConnections(t, store, &settings.Connections{Sonarr: settings.Arr{Enabled: true, URL: "http://sonarr.example.net"}})
+			}
+			sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", TitleSlug: "frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
+			s := New(&Deps{
+				Logger:             logger,
+				Store:              store,
+				Library:            arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: logger}),
+				ConnectionsVersion: built,
+				Mapping:            fakeMapping{},
+				SeaDex:             &fakeSeaDex{entries: seadexFrierenEntry()},
+				Matcher:            match.New(match.Config{AniList: notFoundAniList{}, Logger: logger}),
+			})
+			rep := s.Run(t.Context(), passes.Request{Kind: passes.KindFull})
+			if rep.Failed || rep.Reevaluate != tc.savedBehind {
+				t.Errorf("the full check = %+v, want healthy with Reevaluate %t", rep, tc.savedBehind)
+			}
+			saved, err := store.Load(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, want := len(saved.Library.Items), map[bool]int{false: 1, true: 0}[tc.savedBehind]; got != want {
+				t.Errorf("stored library items = %d, want %d", got, want)
+			}
+		})
 	}
 }
 
@@ -143,13 +176,12 @@ func TestCycleDegradedSavePersistsSanitizedArrURL(t *testing.T) {
 // scoped AniList degradation contract (test a of mc-degradation-scoping): one
 // transient lookup failure among N entries no longer suppresses the whole
 // cycle's findings. The ID-resolved majority (which needs no lookup) compares
-// and emits normally, and the cycle closes healthy with the "cycle degraded"
-// completion line (reason anilist-degraded) the deployed deadman counts - never
-// "cycle complete". The carry-forward of the affected entry's own row is pinned
+// and emits normally, and the cycle closes healthy and degraded with reason
+// anilist-degraded. The carry-forward of the affected entry's own row is pinned
 // by TestCycleReportCarriesForwardIncompleteEvidence.
 func TestCycleAniListDegradedComparesMajority(t *testing.T) {
-	logger, recorder := capture.New()
-	store := &fakeStore{st: state.State{
+	logger, _ := capture.New()
+	store := &fakeStore{st: State{
 		Mapping: mapping.Cache{FetchedAt: time.Now(), Records: []mapping.Record{
 			{AniListID: 154587, TvdbID: 123, SeasonTvdb: 1},
 			// Id-less record (a split AniList<->arr mapping): the entry NEEDS
@@ -185,42 +217,29 @@ func TestCycleAniListDegradedComparesMajority(t *testing.T) {
 		Mapping:      fakeMapping{},
 		SeaDex:       &fakeSeaDex{entries: entries},
 		Matcher:      match.New(match.Config{AniList: degradedMatcherAniList{}, Logger: scoutTestLogger()}),
-		Comparer:     compare.New(compare.Config{}),
-		Notifier:     notify.NewNotifier(logger, nil),
 		AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(scoutTestLogger()))),
 	})
 
-	if healthy := s.Cycle(t.Context()); !healthy {
+	if healthy := timerPass(t.Context(), s); !healthy {
 		t.Fatal("Cycle healthy=false, want true when AniList is transiently degraded")
 	}
 	// The unaffected majority's finding (Frieren, resolved by ID with no
 	// AniList lookup) must emit normally instead of being suppressed.
-	if n := recorder.CountExact("better release available"); n != 1 {
+	if n := len(judgedFindings(store.st.Judgement)); n != 1 {
 		t.Errorf("majority finding notification count = %d, want 1 (the compare must run on the unaffected entries)", n)
 	}
-	// Completion-line contract: the deployed deadman counts "cycle degraded"
-	// with its reason attr; the vocabulary must not change.
-	if n := recorder.CountExact("cycle degraded"); n != 1 {
-		t.Errorf("'cycle degraded' count = %d, want 1", n)
-	}
-	if reasons := degradedReasons(recorder); len(reasons) != 1 || reasons[0] != "anilist-degraded" {
+	if reasons := degradedReasons(t, s); len(reasons) != 1 || reasons[0] != "anilist-degraded" {
 		t.Errorf("degraded reasons = %v, want [anilist-degraded]", reasons)
-	}
-	if n := recorder.CountExact("cycle complete"); n != 0 {
-		t.Errorf("'cycle complete' count = %d, want 0 on a degraded cycle", n)
 	}
 }
 
 // TestCycleEmptySeaDexEntriesReportsNothing pins the anomalous empty-but-non-
 // error SeaDex response path: a successful fetch with totalPages=1 and an empty
-// items array must NOT reach Report - reporting an empty set would replace the
-// notifier's whole current set and stop reporting every condition that is still
-// true - while still refreshing the library snapshot and staying healthy.
+// items array must judge nothing, since an empty judgement would resolve every
+// finding that is still true, while staying healthy.
 func TestCycleEmptySeaDexEntriesReportsNothing(t *testing.T) {
-	captureLogger, recorder := capture.New()
-	reporter := notify.NewNotifier(captureLogger, nil)
 	logger := scoutTestLogger()
-	store := &fakeStore{st: state.State{
+	store := &fakeStore{st: State{
 		Mapping: frierenMappingCache(),
 	}}
 	sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
@@ -231,76 +250,31 @@ func TestCycleEmptySeaDexEntriesReportsNothing(t *testing.T) {
 		Mapping:      fakeMapping{},
 		SeaDex:       &fakeSeaDex{},
 		Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: logger}),
-		Comparer:     compare.New(compare.Config{}),
-		Notifier:     reporter,
 		AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(logger))),
 	})
 
-	if healthy := s.Cycle(t.Context()); !healthy {
+	if healthy := timerPass(t.Context(), s); !healthy {
 		t.Fatal("Cycle healthy=false, want true when SeaDex returns an anomalous empty result")
 	}
 	loaded := store.st
-	if len(loaded.Library.Items) != 1 || loaded.Library.Items[0].Title != "Frieren" {
-		t.Errorf("library snapshot not refreshed: %+v", loaded.Library)
+	// A pass that cannot establish its set writes no library row.
+	if len(loaded.Library.Items) != 0 {
+		t.Errorf("library snapshot = %+v, want the stored (empty) one kept", loaded.Library)
 	}
-	if n := recorder.CountExact("better release available"); n != 0 {
-		t.Errorf("empty-SeaDex cycle emitted %d finding lines, want 0", n)
-	}
-	if n := recorder.CountExact("findings reported"); n != 0 {
-		t.Errorf("empty-SeaDex startup cycle emitted the findings summary %d times, want 0 (no reconcile has established the set, so an empty summary would claim \"no findings\")", n)
-	}
-}
-
-// TestHandlePreCompareGateEmptyArrCarriesPriorItemsInsteadOfSkipping pins the
-// gate boundary of the per-arr shrink guard: an enabled arr whose walk returns
-// zero items while its prior count was non-zero must NOT stop the cycle (the
-// comparison runs on a merged snapshot) and must NOT let the empty snapshot
-// through - the gate hands back a snapshot carrying that side's prior items and
-// names it suspect, saving nothing of its own (the streak rides whichever save
-// closes the cycle). Pinned at the gate as well as end-to-end
-// (scout_shrink_test.go).
-func TestHandlePreCompareGateEmptyArrCarriesPriorItemsInsteadOfSkipping(t *testing.T) {
-	logger := scoutTestLogger()
-	st := state.State{Library: library.Snapshot{Items: []library.Item{
-		{Arr: library.ArrSonarr, ArrID: 7, Title: "Frieren"},
-	}}}
-	store := &fakeStore{st: st}
-	s := New(&Deps{
-		Logger:   logger,
-		Store:    store,
-		Library:  arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{&fakeSonarr{}}, Logger: logger}),
-		Notifier: notify.NewNotifier(logger, nil),
-	})
-	snap := library.Snapshot{}
-
-	handled, healthy, shrunkArrs := s.handlePreCompareGate(t.Context(), &st, &snap, &mapping.Cache{}, []seadex.Entry{{AniListID: 1}}, cycleOutcomes{})
-	if handled || !healthy {
-		t.Errorf("handlePreCompareGate = (%v, %v), want (false, true) (the compare runs on the merged snapshot)", handled, healthy)
-	}
-	if len(shrunkArrs) != 1 || shrunkArrs[0] != library.ArrSonarr {
-		t.Errorf("shrunk arrs = %v, want [sonarr]", shrunkArrs)
-	}
-	if len(snap.Items) != 1 || snap.Items[0].Title != "Frieren" {
-		t.Errorf("merged snapshot = %+v, want the prior item carried forward", snap.Items)
-	}
-	if st.ShrunkWalksByArr[library.ArrSonarr] != 1 {
-		t.Errorf("ShrunkWalksByArr = %v, want {sonarr: 1}", st.ShrunkWalksByArr)
-	}
-	if store.saves != 0 {
-		t.Errorf("saves = %d, want 0 (the shrink guard saves nothing itself; the streak rides the cycle's closing save)", store.saves)
+	if got := judgedFindings(store.st.Judgement); len(got) != 0 {
+		t.Errorf("empty-SeaDex cycle judged %v, want nothing", got)
 	}
 }
 
 // TestCyclePartialWalkComparesCleanSubset pins the
 // per-item Partial-aware compare: a walk where one series' episode fetch
 // failed (a Failed placeholder item) and one walked cleanly must still run the
-// compare on the clean item (its finding is emitted) and close the cycle with
-// the "cycle degraded" completion line (reason partial-walk) instead of "cycle
-// complete". The failed item's own carry-forward is pinned by
+// compare on the clean item (its finding is emitted) and close the cycle
+// degraded with reason partial-walk. The failed item's own carry-forward is pinned by
 // TestCycleReportCarriesForwardIncompleteEvidence.
 func TestCyclePartialWalkComparesCleanSubset(t *testing.T) {
-	logger, recorder := capture.New()
-	store := &fakeStore{st: state.State{
+	logger, _ := capture.New()
+	store := &fakeStore{st: State{
 		Mapping: mapping.Cache{FetchedAt: time.Now(), Records: []mapping.Record{
 			{AniListID: 154587, TvdbID: 123, SeasonTvdb: 1},
 			{AniListID: 222, TvdbID: 124, SeasonTvdb: 1},
@@ -334,22 +308,17 @@ func TestCyclePartialWalkComparesCleanSubset(t *testing.T) {
 		Mapping:      fakeMapping{},
 		SeaDex:       &fakeSeaDex{entries: entries},
 		Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: scoutTestLogger()}),
-		Comparer:     compare.New(compare.Config{}),
-		Notifier:     notify.NewNotifier(logger, nil),
 		AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(scoutTestLogger()))),
 	})
 
-	if healthy := s.Cycle(t.Context()); !healthy {
+	if healthy := timerPass(t.Context(), s); !healthy {
 		t.Fatal("Cycle healthy=false, want true (a partial walk is degraded, not unhealthy)")
 	}
-	if n := recorder.CountExact("better release available"); n != 1 {
+	if n := len(judgedFindings(store.st.Judgement)); n != 1 {
 		t.Errorf("clean item's finding notification count = %d, want 1 (the compare must run on the clean subset)", n)
 	}
-	if n := recorder.CountExact("cycle degraded"); n != 1 {
-		t.Errorf("'cycle degraded' count = %d, want 1 (the partial walk's completion line)", n)
-	}
-	if n := recorder.CountExact("cycle complete"); n != 0 {
-		t.Errorf("'cycle complete' count = %d, want 0 on a partial walk", n)
+	if got := lastReport(t, s).Degraded; got == "" {
+		t.Errorf("Report.Degraded is empty, want a degraded pass")
 	}
 	loaded := store.st
 	failedPersisted := false
@@ -363,201 +332,91 @@ func TestCyclePartialWalkComparesCleanSubset(t *testing.T) {
 	}
 }
 
-// TestHandlePreCompareGateShrunkWalkWithSeaDexOutageWarnsFeedKept pins the shrink
-// guard's feed-outage contract: a library-shrink plus SeaDex double outage with a
-// feed configured must still surface the SeaDex failure (its standard log line,
-// recorded ahead of gate selection, carrying feed_kept) and still advance the
-// persisted per-arr shrink streak, so the outage cannot read as shrink-only in Loki
-// or escape escalation behind a winning gate. The completion line is the SeaDex
-// gate's, because the shrink merges and lets the compare run instead of stopping
-// the cycle.
-func TestHandlePreCompareGateShrunkWalkWithSeaDexOutageWarnsFeedKept(t *testing.T) {
-	logger, recorder := capture.New()
-	feed := &fakeFeed{}
-	st := state.State{
-		Library: library.Snapshot{Items: []library.Item{
-			{Arr: library.ArrSonarr, ArrID: 1, Title: "A"},
-			{Arr: library.ArrSonarr, ArrID: 2, Title: "B"},
-			{Arr: library.ArrSonarr, ArrID: 3, Title: "C"},
-			{Arr: library.ArrSonarr, ArrID: 4, Title: "D"},
-		}},
-	}
-	store := &fakeStore{st: st}
-	s := New(&Deps{
-		Logger:   logger,
-		Store:    store,
-		Feed:     feed,
-		Library:  arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{&fakeSonarr{}}, Logger: scoutTestLogger()}),
-		Notifier: notify.NewNotifier(logger, nil),
-	})
-	snap := library.Snapshot{Items: []library.Item{{Arr: library.ArrSonarr, ArrID: 1, Title: "A"}}}
-	mapCache := mapping.Cache{}
-
-	handled, healthy, shrunkArrs := s.handlePreCompareGate(t.Context(), &st, &snap, &mapCache, nil, cycleOutcomes{seadex: errors.New("seadex down")})
-	if !handled || !healthy {
-		t.Errorf("handlePreCompareGate = (%v, %v), want (true, true) (the SeaDex outage closes the cycle)", handled, healthy)
-	}
-	if len(shrunkArrs) != 1 || shrunkArrs[0] != library.ArrSonarr {
-		t.Errorf("shrunk arrs = %v, want [sonarr] (the shrink is still observed under the outage)", shrunkArrs)
-	}
-	if n := recorder.CountExact("seadex fetch failed; skipping comparison, findings re-stated unchanged this cycle"); n != 1 {
-		t.Errorf("seadex failure WARN count = %d, want 1 (a shrink + SeaDex double outage must not read as shrink-only)", n)
-	}
-	if store.st.SeadexFailures != 1 {
-		t.Errorf("persisted SeadexFailures = %d, want 1 (the streak advances, and persists, whichever gate closes the cycle)", store.st.SeadexFailures)
-	}
-	if store.st.ShrunkWalksByArr[library.ArrSonarr] != 1 {
-		t.Errorf("persisted ShrunkWalksByArr = %v, want {sonarr: 1} (the shrink streak rides the degraded save)", store.st.ShrunkWalksByArr)
-	}
-	if counts := countItemsByArr(store.st.Library.Items); counts[library.ArrSonarr] != 4 {
-		t.Errorf("persisted sonarr items = %d, want the prior 4 (the degraded save must persist the MERGED snapshot, or the shrink ratchets)", counts[library.ArrSonarr])
-	}
-	if reasons := degradedReasons(recorder); len(reasons) != 1 || reasons[0] != "seadex-fetch-failed" {
-		t.Errorf("degraded reasons = %v, want [seadex-fetch-failed] (the gate that stopped the cycle owns the completion line)", reasons)
-	}
-	if kept, ok := recordAttr(recorder, "seadex fetch failed; skipping comparison, findings re-stated unchanged this cycle", "feed_kept"); !ok || kept != "true" {
-		t.Errorf("seadex-failure WARN feed_kept attr = %q (found=%t), want \"true\" (the configured feed kept its previous snapshot through the outage)", kept, ok)
-	}
-}
-
-// TestCycleRecoveredWalkResetsShrunkStreak pins the shrink guard's recovery
-// rule: a walk that passes the guard for an arr ends THAT arr's persisted
-// consecutive-shrunk-walk streak (the entry is deleted, so a passing side costs
-// no persisted bytes), so normal resolution resumes and a later shrink starts a
-// fresh streak.
-func TestCycleRecoveredWalkResetsShrunkStreak(t *testing.T) {
-	logger := scoutTestLogger()
-	store := &fakeStore{st: state.State{
-		Mapping:          frierenMappingCache(),
-		Library:          library.Snapshot{Items: []library.Item{{Arr: library.ArrSonarr, ArrID: 7, Title: "Frieren", TvdbID: 123}}},
-		ShrunkWalksByArr: map[string]int{library.ArrSonarr: 3},
-	}}
-	sonarr := &fakeSonarr{
-		series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}},
-		files: map[int][]sonarr.EpisodeFile{
-			7: {{Season: 1, ReleaseGroup: "Erai-raws"}},
-		},
-	}
-	s := New(&Deps{
-		Logger:       logger,
-		Store:        store,
-		Library:      arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: logger}),
-		Mapping:      fakeMapping{},
-		SeaDex:       &fakeSeaDex{entries: seadexFrierenEntry()},
-		Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: logger}),
-		Comparer:     compare.New(compare.Config{}),
-		Notifier:     notify.NewNotifier(logger, nil),
-		AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(logger))),
-	})
-
-	if healthy := s.Cycle(t.Context()); !healthy {
-		t.Fatal("Cycle healthy=false, want true on a recovered walk")
-	}
-	if len(store.st.ShrunkWalksByArr) != 0 {
-		t.Errorf("persisted ShrunkWalksByArr = %v, want empty after a walk that passes the guard", store.st.ShrunkWalksByArr)
-	}
-}
-
-// TestCycleSeaDexFailureEscalatesAfterRepeatedFailures pins the WARN-to-ERROR
-// escalation of the single seadex-fetch-failed log site (mirroring the
-// shrunk-walk and mapping guards'): below the threshold a failed SeaDex fetch
-// logs at WARN; once the persisted streak reaches
-// degradation.ReconcileEscalationThreshold the same site logs at ERROR (firing the
-// SeadexScoutUpstreamUnavailable Loki rule) - exactly one line either way,
-// with the streak persisted, prior findings preserved, and the "cycle
-// degraded" completion line unchanged.
-func TestCycleSeaDexFailureEscalatesAfterRepeatedFailures(t *testing.T) {
+// TestCycleSeaDexFailureWarnsOncePerPass pins the failed SeaDex fetch's one
+// line: a WARN carrying the persisted streak at every failed pass, also past
+// the threshold, with no condition and no ERROR. A failed attempt is WARN at
+// most; SeaDex turning Failing is its problem episode's line.
+func TestCycleSeaDexFailureWarnsOncePerPass(t *testing.T) {
 	tests := []struct {
 		name        string
 		priorStreak int
-		wantError   bool
 	}{
-		{name: "below threshold stays WARN", priorStreak: degradation.ReconcileEscalationThreshold - 2, wantError: false},
-		{name: "8th consecutive failure escalates to ERROR", priorStreak: degradation.ReconcileEscalationThreshold - 1, wantError: true},
+		{name: "below the threshold", priorStreak: degradation.ReconcileEscalationThreshold - 2},
+		{name: "at the threshold", priorStreak: degradation.ReconcileEscalationThreshold - 1},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			logger, recorder := capture.New()
-			store := &fakeStore{st: state.State{
+			store := &fakeStore{st: State{
 				Mapping:        frierenMappingCache(),
 				SeadexFailures: tc.priorStreak,
 			}}
 			sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
 			s := New(&Deps{
-				Notifier: notify.NewNotifier(logger, nil),
-				Logger:   logger,
-				Store:    store,
-				Library:  arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
-				Mapping:  fakeMapping{},
-				SeaDex:   &fakeSeaDex{err: errors.New("seadex down")},
+				Logger:  logger,
+				Store:   store,
+				Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
+				Mapping: fakeMapping{},
+				SeaDex:  &fakeSeaDex{err: errors.New("seadex down")},
 			})
 
-			if healthy := s.Cycle(t.Context()); !healthy {
+			if healthy := timerPass(t.Context(), s); !healthy {
 				t.Fatal("Cycle healthy=false, want true (a SeaDex outage is degraded, not unhealthy)")
 			}
 			if got := store.st.SeadexFailures; got != tc.priorStreak+1 {
 				t.Errorf("persisted SeadexFailures = %d, want %d (the streak must increment and persist)", got, tc.priorStreak+1)
 			}
-			warns := recorder.CountLevel(slog.LevelWarn, "seadex fetch failed")
-			errs := recorder.CountLevel(slog.LevelError, "seadex fetch failed")
-			if tc.wantError {
-				if errs != 1 || warns != 0 {
-					t.Errorf("escalated log counts: ERROR=%d WARN=%d, want exactly one ERROR and no WARN (single log site)", errs, warns)
-				}
-				if got, ok := recorder.AttrValue("seadex fetch failed repeatedly", "condition"); !ok || got != "seadex-catalogue-fetch-failing" {
-					t.Errorf("escalation condition attr = %q (found=%t), want seadex-catalogue-fetch-failing (the standing alert rule keys on it)", got, ok)
-				}
-			} else if warns != 1 || errs != 0 {
-				t.Errorf("below-threshold log counts: WARN=%d ERROR=%d, want exactly one WARN and no ERROR", warns, errs)
+			if n := recorder.CountLevel(slog.LevelWarn, "seadex fetch failed"); n != 1 {
+				t.Errorf("seadex fetch failed WARN lines = %d, want 1", n)
 			}
-			if n := recorder.CountExact("cycle degraded"); n != 1 {
-				t.Errorf("'cycle degraded' count = %d, want 1 (the failed-fetch completion line)", n)
+			if n := recorder.CountLevel(slog.LevelError, ""); n != 0 {
+				t.Errorf("ERROR lines = %d, want 0 (a failed fetch is WARN at most)", n)
 			}
-			if reasons := degradedReasons(recorder); len(reasons) != 1 || reasons[0] != "seadex-fetch-failed" {
+			if got, ok := recorder.AttrValue("seadex fetch failed", "consecutive_seadex_failures"); !ok || got != strconv.Itoa(tc.priorStreak+1) {
+				t.Errorf("consecutive_seadex_failures = %q (found=%t), want %d", got, ok, tc.priorStreak+1)
+			}
+			if got, ok := recorder.AttrValue("seadex fetch failed", "condition"); ok {
+				t.Errorf("condition = %q, want none (the problem episode names the condition)", got)
+			}
+			if reasons := degradedReasons(t, s); len(reasons) != 1 || reasons[0] != "seadex-fetch-failed" {
 				t.Errorf("degraded reasons = %v, want [seadex-fetch-failed]", reasons)
 			}
 		})
 	}
 }
 
-// TestHandlePreCompareGateSeaDexEscalatesBehindWinningMappingGate pins that
-// gate precedence cannot hide an observed SeaDex outage: when an unusable
-// mapping wins the pre-compare gate on the same cycle the SeaDex fetch failed,
-// the streak still advances and the single seadex-fetch-failed site still
-// escalates to ERROR at the threshold (firing SeadexScoutUpstreamUnavailable). Before the
-// fetch outcome was recorded ahead of gate selection, a coinciding
-// mapping or walk gate left the streak frozen, so a first boot with both
-// upstreams down could WARN forever and never alert.
-func TestHandlePreCompareGateSeaDexEscalatesBehindWinningMappingGate(t *testing.T) {
+// TestHandlePreCompareGateSeaDexStreakAdvancesBehindWinningMappingGate pins
+// that gate precedence cannot hide an observed SeaDex outage: when an
+// unusable mapping wins the pre-compare gate on the same pass the SeaDex
+// fetch failed, the streak still advances to the threshold SeaDex turns
+// Failing at, and the fetch still logs its WARN.
+func TestHandlePreCompareGateSeaDexStreakAdvancesBehindWinningMappingGate(t *testing.T) {
 	logger, recorder := capture.New()
-	st := state.State{SeadexFailures: degradation.ReconcileEscalationThreshold - 1}
+	st := State{SeadexFailures: degradation.ReconcileEscalationThreshold - 1}
 	store := &fakeStore{st: st}
 	s := New(&Deps{
-		Logger:   logger,
-		Store:    store,
-		Feed:     &fakeFeed{},
-		Library:  arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{&fakeSonarr{}}, Logger: scoutTestLogger()}),
-		Notifier: notify.NewNotifier(logger, nil),
+		Logger:  logger,
+		Store:   store,
+		Feed:    &fakeFeed{},
+		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{&fakeSonarr{}}, Logger: scoutTestLogger()}),
 	})
 	mapCache := mapping.Cache{}
-	snap := library.Snapshot{}
 
-	handled, healthy, shrunkArrs := s.handlePreCompareGate(t.Context(), &st, &snap, &mapCache, nil,
-		cycleOutcomes{mapping: errors.New("mapping down"), seadex: errors.New("seadex down")})
-	if !handled || !healthy {
-		t.Errorf("handlePreCompareGate = (%v, %v), want (true, true)", handled, healthy)
-	}
-	if len(shrunkArrs) != 0 {
-		t.Errorf("shrunk arrs = %v, want none (there is no prior snapshot to have shrunk from)", shrunkArrs)
+	if handled, _ := s.handlePreCompareGate(t.Context(), &st, &mapCache, nil,
+		cycleOutcomes{mapping: errors.New("mapping down"), seadex: errors.New("seadex down")}); !handled {
+		t.Error("handlePreCompareGate = false, want true (the mapping gate closes the cycle)")
 	}
 	if store.st.SeadexFailures != degradation.ReconcileEscalationThreshold {
 		t.Errorf("persisted SeadexFailures = %d, want %d (a winning gate must not freeze the streak)", store.st.SeadexFailures, degradation.ReconcileEscalationThreshold)
 	}
-	if errs := recorder.CountLevel(slog.LevelError, "seadex fetch failed"); errs != 1 {
-		t.Errorf("seadex ERROR count = %d, want 1 (the threshold must fire behind the mapping gate)", errs)
+	if n := recorder.CountLevel(slog.LevelWarn, "seadex fetch failed"); n != 1 {
+		t.Errorf("seadex fetch failed WARN lines = %d, want 1 behind the mapping gate", n)
 	}
-	if reasons := degradedReasons(recorder); len(reasons) != 1 || reasons[0] != "mapping-unusable" {
-		t.Errorf("degraded reasons = %v, want [mapping-unusable] (the winning gate still owns the completion line)", reasons)
+	if got := healthstate.SeaDex(*st.Observed.SeaDex); got.State != healthstate.Failing || got.Condition != degradation.SeaDexCatalogueFetchFailing {
+		t.Errorf("SeaDex verdict = %+v, want Failing with seadex-catalogue-fetch-failing at the threshold", got)
+	}
+	if s.degraded != "mapping-unusable" {
+		t.Errorf("degraded reason = %q, want mapping-unusable (the winning gate owns the pass's reason)", s.degraded)
 	}
 }
 
@@ -565,10 +424,10 @@ func TestHandlePreCompareGateSeaDexEscalatesBehindWinningMappingGate(t *testing.
 // streak's recovery rule: a cycle whose fetch succeeds resets the persisted
 // consecutive-failure streak to zero (persisted by the cycle's closing save,
 // no operator action), so a later outage starts a fresh streak instead of
-// escalating on its first failed fetch.
+// turning SeaDex Failing on its first failed fetch.
 func TestCycleSuccessfulSeaDexFetchResetsFailureStreak(t *testing.T) {
 	logger := scoutTestLogger()
-	store := &fakeStore{st: state.State{
+	store := &fakeStore{st: State{
 		Mapping:        frierenMappingCache(),
 		SeadexFailures: 3,
 	}}
@@ -585,12 +444,10 @@ func TestCycleSuccessfulSeaDexFetchResetsFailureStreak(t *testing.T) {
 		Mapping:      fakeMapping{},
 		SeaDex:       &fakeSeaDex{entries: seadexFrierenEntry()},
 		Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: logger}),
-		Comparer:     compare.New(compare.Config{}),
-		Notifier:     notify.NewNotifier(logger, nil),
 		AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(logger))),
 	})
 
-	if healthy := s.Cycle(t.Context()); !healthy {
+	if healthy := timerPass(t.Context(), s); !healthy {
 		t.Fatal("Cycle healthy=false, want true on a successful cycle")
 	}
 	if store.st.SeadexFailures != 0 {
@@ -603,25 +460,24 @@ func TestCycleSuccessfulSeaDexFetchResetsFailureStreak(t *testing.T) {
 // fetch") for a successful-but-EMPTY fetch: zero entries is anomalous (the
 // cycle degrades and skips the compare) but the fetch itself succeeded, so
 // the persisted streak must end - the zero-entries degradedSave carries the
-// reset, and a later real outage starts a fresh streak instead of escalating
-// early against a stale count.
+// reset, and a later real outage starts a fresh streak instead of turning
+// SeaDex Failing early against a stale count.
 func TestCycleZeroEntriesFetchResetsSeaDexFailureStreak(t *testing.T) {
 	logger := scoutTestLogger()
-	store := &fakeStore{st: state.State{
+	store := &fakeStore{st: State{
 		Mapping:        frierenMappingCache(),
 		SeadexFailures: 3,
 	}}
 	sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
 	s := New(&Deps{
-		Notifier: notify.NewNotifier(logger, nil),
-		Logger:   logger,
-		Store:    store,
-		Library:  arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: logger}),
-		Mapping:  fakeMapping{},
-		SeaDex:   &fakeSeaDex{},
+		Logger:  logger,
+		Store:   store,
+		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: logger}),
+		Mapping: fakeMapping{},
+		SeaDex:  &fakeSeaDex{},
 	})
 
-	if healthy := s.Cycle(t.Context()); !healthy {
+	if healthy := timerPass(t.Context(), s); !healthy {
 		t.Fatal("Cycle healthy=false, want true (a zero-entries fetch is degraded, not unhealthy)")
 	}
 	if store.st.SeadexFailures != 0 {
@@ -631,11 +487,11 @@ func TestCycleZeroEntriesFetchResetsSeaDexFailureStreak(t *testing.T) {
 
 // TestCycleSteadyStateReportsAndSaves pins the daemon's steady-state operating
 // mode end to end: a completed cycle reports its whole finding set through
-// Report (one summary line, one emitted row), closes with one "cycle complete"
-// line, and persists the refreshed caches.
+// Report (one summary line, one emitted row), closes clean, and persists the
+// refreshed caches.
 func TestCycleSteadyStateReportsAndSaves(t *testing.T) {
-	logger, recorder := capture.New()
-	store := &fakeStore{st: state.State{Mapping: frierenMappingCache()}}
+	logger, _ := capture.New()
+	store := &fakeStore{st: State{Mapping: frierenMappingCache()}}
 	sonarr := &fakeSonarr{
 		series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}},
 		files: map[int][]sonarr.EpisodeFile{
@@ -649,24 +505,18 @@ func TestCycleSteadyStateReportsAndSaves(t *testing.T) {
 		Mapping:      fakeMapping{},
 		SeaDex:       &fakeSeaDex{entries: seadexFrierenEntry()},
 		Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: scoutTestLogger()}),
-		Comparer:     compare.New(compare.Config{}),
-		Notifier:     notify.NewNotifier(logger, nil),
 		AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(scoutTestLogger()))),
 	})
 
-	if healthy := s.Cycle(t.Context()); !healthy {
+	if healthy := timerPass(t.Context(), s); !healthy {
 		t.Fatal("Cycle healthy=false, want true on a successful steady-state cycle")
 	}
-	if n := recorder.CountExact("findings reported"); n != 1 {
-		t.Errorf("'findings reported' count = %d, want 1 (the Report path)", n)
-	}
-	if n := recorder.CountExact("better release available"); n != 1 {
+	if n := len(judgedFindings(store.st.Judgement)); n != 1 {
 		t.Errorf("new finding notification count = %d, want 1", n)
 	}
-	if n := recorder.CountExact("cycle complete"); n != 1 {
-		t.Errorf("'cycle complete' count = %d, want 1", n)
+	if got := lastReport(t, s).Degraded; got != "" {
+		t.Errorf("Report.Degraded = %q, want a clean pass", got)
 	}
-	assertContractAttrs(t, recorder, "cycle complete")
 	if got := store.st.Library.Items; len(got) != 1 || got[0].Title != "Frieren" {
 		t.Errorf("persisted library = %+v, want the refreshed Frieren snapshot", got)
 	}
@@ -680,7 +530,7 @@ func TestCycleSteadyStateReportsAndSaves(t *testing.T) {
 // must be in the persisted memo afterwards.
 func TestCycleCompletedCyclePersistsAniListMemo(t *testing.T) {
 	logger := scoutTestLogger()
-	store := &fakeStore{st: state.State{Mapping: frierenMappingCache()}}
+	store := &fakeStore{st: State{Mapping: frierenMappingCache()}}
 	sonarr := &fakeSonarr{
 		series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}},
 		files: map[int][]sonarr.EpisodeFile{
@@ -695,12 +545,10 @@ func TestCycleCompletedCyclePersistsAniListMemo(t *testing.T) {
 		Mapping:      fakeMapping{},
 		SeaDex:       &fakeSeaDex{entries: entries},
 		Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: logger}),
-		Comparer:     compare.New(compare.Config{}),
-		Notifier:     notify.NewNotifier(logger, nil),
 		AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(logger))),
 	})
 
-	if healthy := s.Cycle(t.Context()); !healthy {
+	if healthy := timerPass(t.Context(), s); !healthy {
 		t.Fatal("Cycle healthy=false, want true on a successful steady-state cycle")
 	}
 	if _, ok := store.st.Memo.Entries[999]; !ok {
@@ -714,7 +562,7 @@ func TestCycleCompletedCyclePersistsAniListMemo(t *testing.T) {
 // crashing the cycle or carrying poisoned data forward.
 func TestLoadStateCorruptFileStartsCold(t *testing.T) {
 	logger := scoutTestLogger()
-	s := New(&Deps{Logger: logger, Store: &fakeStore{loadErr: errors.New("state: decode state.json: unexpected end of JSON input")}})
+	s := New(&Deps{Logger: logger, Store: &fakeStore{loadErr: errors.New("store: read: unexpected end of input")}})
 
 	st := s.loadState(t.Context())
 
@@ -746,8 +594,8 @@ func (*cancellingSonarr) Tags(context.Context) ([]arrapi.Tag, error) {
 
 // TestCycleShutdownDuringWalkWarnsNotErrors pins the redeploy contract for
 // the walk phase: a cycle cancelled mid-walk must log the shutdown WARN,
-// never the "library walk failed" ERROR that trips the SeadexScoutCycleError
-// Loki alert on a routine redeploy - and it is HEALTHY, the same "a redeploy
+// never the "library walk failed" line, which would report an arr fault
+// on a routine redeploy - and it is HEALTHY, the same "a redeploy
 // is not an ingest fault" verdict every later interruption arm applies, so a
 // `poll` SIGTERMed mid-walk exits 0 like one SIGTERMed mid-match and the
 // daemon's health marker is not flipped by a routine stop.
@@ -762,17 +610,17 @@ func TestCycleShutdownDuringWalkWarnsNotErrors(t *testing.T) {
 		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{&cancellingSonarr{cancel: cancel}}, Logger: scoutTestLogger()}),
 	})
 
-	if healthy := s.Cycle(ctx); !healthy {
+	if healthy := timerPass(ctx, s); !healthy {
 		t.Fatal("Cycle healthy=false, want true (a shutdown mid-walk is a redeploy, not an ingest fault)")
 	}
 	if n := recorder.CountExact("cycle interrupted by shutdown during library walk"); n != 1 {
 		t.Errorf("shutdown WARN count = %d, want 1", n)
 	}
-	if n := recorder.CountExact("library walk failed; cycle unhealthy"); n != 0 {
-		t.Errorf("walk-failure ERROR logged %d times on a shutdown, want 0 (it trips the cycle-error alert)", n)
+	if n := recorder.CountExact("library walk failed; that arr's library stays as last read"); n != 0 {
+		t.Errorf("walk-failure line logged %d times on a shutdown, want 0", n)
 	}
-	if n := recorder.CountExact("cycle degraded"); n != 0 {
-		t.Errorf("'cycle degraded' count = %d, want 0 (an interrupted cycle did not complete, degraded or not)", n)
+	if got := lastReport(t, s).Degraded; got != "" {
+		t.Errorf("Report.Degraded = %q, want none: an interrupted pass did not complete", got)
 	}
 	if store.saves != 0 {
 		t.Errorf("state saves = %d, want 0 (a walk interrupted before the list adds no order id)", store.saves)
@@ -795,17 +643,17 @@ func (c *ctxCancellingAniList) FetchMany(context.Context, []int) (anilist.BatchR
 }
 
 // TestCycleShutdownDuringMatchingWarnsShutdownNotAniList pins the mid-matching
-// shutdown log contract: when the degradation is caused by the cycle context
+// shutdown line: when the degradation is caused by the cycle context
 // being cancelled (a redeploy), the cycle must keep the whole-cycle skip (the
 // truncated match set has nothing safe to compare) and log "cycle interrupted
-// by shutdown during matching" - never the "cycle degraded" anilist-degraded
-// completion line, which would blame a healthy upstream and count an
-// interrupted cycle as completed - stay healthy, and preserve prior findings.
+// by shutdown during matching" - never the anilist-degraded reason, which
+// would blame a healthy upstream and count an interrupted cycle as completed -
+// stay healthy, and preserve prior findings.
 func TestCycleShutdownDuringMatchingWarnsShutdownNotAniList(t *testing.T) {
 	logger, recorder := capture.New()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	store := &fakeStore{st: state.State{
+	store := &fakeStore{st: State{
 		Mapping: seasonlessMappingCache(),
 	}}
 	sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
@@ -818,20 +666,17 @@ func TestCycleShutdownDuringMatchingWarnsShutdownNotAniList(t *testing.T) {
 		Matcher: match.New(match.Config{AniList: &ctxCancellingAniList{cancel: cancel}, Logger: scoutTestLogger()}),
 	})
 
-	if healthy := s.Cycle(ctx); !healthy {
+	if healthy := timerPass(ctx, s); !healthy {
 		t.Fatal("Cycle healthy=false, want true (a shutdown mid-matching is not an arr failure)")
 	}
 	if n := recorder.CountExact("cycle interrupted by shutdown during matching"); n != 1 {
 		t.Errorf("shutdown WARN count = %d, want 1", n)
 	}
-	if n := recorder.CountExact("cycle degraded"); n != 0 {
-		t.Errorf("'cycle degraded' count = %d, want 0 (an interrupted cycle did not complete; emitting it would misattribute the shutdown to AniList)", n)
+	if got := lastReport(t, s).Degraded; got != "" {
+		t.Errorf("Report.Degraded = %q, want none: an interrupted pass did not complete", got)
 	}
-	if store.saves != 1 {
-		t.Errorf("saves = %d, want 1 (the interrupted-match close must persist the refreshed caches via the detached retry, or the AniList memo is lost on every redeploy)", store.saves)
-	}
-	if len(store.st.Library.Items) != 1 {
-		t.Errorf("persisted library items = %d, want 1 (the refreshed walk snapshot must be saved)", len(store.st.Library.Items))
+	if store.saves != 0 {
+		t.Errorf("saves = %d, want 0 (a cancelled pass stores nothing it fetched)", store.saves)
 	}
 }
 
@@ -870,17 +715,15 @@ func (c *cancellingEmptySeaDex) CountWindow(context.Context, time.Time) (int, er
 	return 0, nil
 }
 
-// TestCycleShutdownDuringZeroEntryFetchEmitsNoCompletionLine pins the
-// zero-entries arm's shutdown silence: a cancellation landing after a
-// nil-error empty fetch must emit NO completion line (neither "cycle complete"
-// nor "cycle degraded"), the same no-completion-line rule the walk-failed and
-// shrunk-walk arms guard with their own ctx.Err() checks. The zero-entries WARN
+// TestCycleShutdownDuringZeroEntryFetchReportsNoReason pins the
+// zero-entries arm's shutdown rule: a cancellation landing after a nil-error
+// empty fetch sets no degraded reason, because the pass did not complete. The zero-entries WARN
 // itself stays, like the shrink WARN.
-func TestCycleShutdownDuringZeroEntryFetchEmitsNoCompletionLine(t *testing.T) {
+func TestCycleShutdownDuringZeroEntryFetchReportsNoReason(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	logger, recorder := capture.New()
-	store := &fakeStore{st: state.State{Mapping: frierenMappingCache()}}
+	store := &fakeStore{st: State{Mapping: frierenMappingCache()}}
 	sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
 	s := New(&Deps{
 		Logger:  logger,
@@ -890,28 +733,25 @@ func TestCycleShutdownDuringZeroEntryFetchEmitsNoCompletionLine(t *testing.T) {
 		SeaDex:  &cancellingEmptySeaDex{cancel: cancel},
 	})
 
-	if healthy := s.Cycle(ctx); !healthy {
+	if healthy := timerPass(ctx, s); !healthy {
 		t.Fatal("Cycle healthy=false, want true (a shutdown is not an ingest failure)")
 	}
-	if n := recorder.CountExact("seadex returned zero entries; skipping comparison, findings re-stated unchanged this cycle"); n != 1 {
+	if n := recorder.CountExact("seadex returned zero entries; skipping comparison, copies kept as stored"); n != 1 {
 		t.Errorf("zero-entries WARN count = %d, want 1 (the outage evidence stays)", n)
 	}
 	// No feed is wired here, so the line must say the arrs are being served
 	// nothing rather than a kept snapshot: an inverted boolean sends an operator
 	// looking for a stale feed on an alert-only deployment.
-	if kept, ok := recordAttr(recorder, "seadex returned zero entries; skipping comparison, findings re-stated unchanged this cycle", "feed_kept"); !ok || kept != "false" {
+	if kept, ok := recordAttr(recorder, "seadex returned zero entries; skipping comparison, copies kept as stored", "feed_kept"); !ok || kept != "false" {
 		t.Errorf("zero-entries WARN feed_kept = %q (found=%t), want \"false\"", kept, ok)
 	}
-	if n := recorder.CountExact("cycle degraded"); n != 0 {
-		t.Errorf("'cycle degraded' count = %d, want 0 on a shutdown-interrupted cycle", n)
-	}
-	if n := recorder.CountExact("cycle complete"); n != 0 {
-		t.Errorf("'cycle complete' count = %d, want 0 on a shutdown-interrupted cycle", n)
+	if got := lastReport(t, s).Degraded; got != "" {
+		t.Errorf("Report.Degraded = %q, want none: an interrupted pass did not complete", got)
 	}
 }
 
 // TestCycleShutdownDuringSeaDexFetchWarnsShutdownNotSeaDex pins the
-// pre-compare shutdown log contract: when the cycle context is cancelled while
+// pre-compare shutdown line: when the cycle context is cancelled while
 // the SeaDex fetch is in flight (a redeploy), the cycle must log the shutdown
 // interruption instead of "seadex fetch failed" (which would blame a healthy
 // upstream), stay healthy, and preserve prior findings.
@@ -920,7 +760,7 @@ func TestCycleShutdownDuringSeaDexFetchWarnsShutdownNotSeaDex(t *testing.T) {
 	defer cancel()
 
 	logger, recorder := capture.New()
-	store := &fakeStore{st: state.State{
+	store := &fakeStore{st: State{
 		Mapping: seasonlessMappingCache(),
 	}}
 	sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
@@ -932,23 +772,20 @@ func TestCycleShutdownDuringSeaDexFetchWarnsShutdownNotSeaDex(t *testing.T) {
 		SeaDex:  &cancellingSeaDex{cancel: cancel},
 	})
 
-	if healthy := s.Cycle(ctx); !healthy {
+	if healthy := timerPass(ctx, s); !healthy {
 		t.Fatal("Cycle healthy=false, want true (a shutdown during the SeaDex fetch is not an arr failure)")
 	}
 	if n := recorder.CountExact("cycle interrupted by shutdown before comparison; findings not re-reported this cycle"); n != 1 {
 		t.Errorf("shutdown WARN count = %d, want 1", n)
 	}
-	if n := recorder.CountExact("seadex fetch failed; skipping comparison, findings re-stated unchanged this cycle"); n != 0 {
+	if n := recorder.CountExact("seadex fetch failed; skipping comparison, copies kept as stored"); n != 0 {
 		t.Errorf("shutdown misattributed to a SeaDex outage %d times, want 0", n)
 	}
-	if n := recorder.CountExact("cycle degraded"); n != 0 {
-		t.Errorf("'cycle degraded' count = %d, want 0 (an interrupted cycle did not complete, degraded or not)", n)
+	if got := lastReport(t, s).Degraded; got != "" {
+		t.Errorf("Report.Degraded = %q, want none: an interrupted pass did not complete", got)
 	}
-	if store.saves != 1 {
-		t.Errorf("saves = %d, want 1 (degradedSave must persist the refreshed caches via the detached retry on a shutdown)", store.saves)
-	}
-	if len(store.st.Library.Items) != 1 {
-		t.Errorf("persisted library items = %d, want 1 (the refreshed walk snapshot must be saved)", len(store.st.Library.Items))
+	if store.saves != 0 {
+		t.Errorf("saves = %d, want 0 (a cancelled pass stores nothing it fetched)", store.saves)
 	}
 }
 
@@ -957,13 +794,13 @@ func TestCycleShutdownDuringSeaDexFetchWarnsShutdownNotSeaDex(t *testing.T) {
 // the cycle context was cancelled (a redeploy SIGTERM mid-fetch) is evidence
 // of neither an outage nor a recovery, so the persisted streak must survive
 // the shutdown's degradedSave untouched - incrementing would let routine
-// redeploys walk a healthy deployment up to the ERROR escalation, and
+// redeploys walk a healthy deployment up to the Failing threshold, and
 // resetting would mask a real ongoing outage across a redeploy.
 func TestCycleCancelledSeaDexFetchLeavesFailureStreakUntouched(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	logger := scoutTestLogger()
-	store := &fakeStore{st: state.State{
+	store := &fakeStore{st: State{
 		Mapping:        seasonlessMappingCache(),
 		SeadexFailures: 5,
 	}}
@@ -976,7 +813,7 @@ func TestCycleCancelledSeaDexFetchLeavesFailureStreakUntouched(t *testing.T) {
 		SeaDex:  &cancellingSeaDex{cancel: cancel},
 	})
 
-	if healthy := s.Cycle(ctx); !healthy {
+	if healthy := timerPass(ctx, s); !healthy {
 		t.Fatal("Cycle healthy=false, want true (a shutdown during the SeaDex fetch is not an arr failure)")
 	}
 	if store.st.SeadexFailures != 5 {
@@ -989,11 +826,12 @@ func TestCycleCancelledSeaDexFetchLeavesFailureStreakUntouched(t *testing.T) {
 // *mapping.StaleMapError) is degraded-but-comparable, so the cycle must still
 // rebuild the Torznab feed AND run the compare (emitting findings), and the
 // "mapping degraded" WARN must carry the structured stale_reason attribute
-// (StaleMapError.LogAttrs) so Loki can query the degradation class.
+// (StaleMapError.LogAttrs), so the degradation class is readable without
+// parsing the message.
 func TestCycleStaleMapStillComparesAndRebuildsFeed(t *testing.T) {
 	logger, recorder := capture.New()
 	feed := &fakeFeed{}
-	store := &fakeStore{st: state.State{
+	store := &fakeStore{st: State{
 		// Records present but fetched beyond the 1h refresh window, with the
 		// mapping URL unreachable: Load returns the cached index wrapped in a
 		// *mapping.StaleMapError.
@@ -1012,31 +850,20 @@ func TestCycleStaleMapStillComparesAndRebuildsFeed(t *testing.T) {
 		Mapping:      unreachableMapLoader(t, scoutTestLogger()),
 		SeaDex:       &fakeSeaDex{entries: seadexFrierenEntry()},
 		Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: scoutTestLogger()}),
-		Comparer:     compare.New(compare.Config{}),
-		Notifier:     notify.NewNotifier(logger, nil),
 		AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(scoutTestLogger()))),
 		Feed:         feed,
 	})
 
-	if healthy := s.Cycle(t.Context()); !healthy {
+	if healthy := timerPass(t.Context(), s); !healthy {
 		t.Fatal("Cycle healthy=false, want true (a stale-but-usable map is degraded, not unhealthy)")
 	}
 	if feed.calls != 1 {
 		t.Errorf("feed Rebuild calls = %d, want 1 (a stale-but-usable map still rebuilds the feed)", feed.calls)
 	}
-	if n := recorder.CountExact("findings reported"); n != 1 {
-		t.Errorf("'findings reported' count = %d, want 1 (a stale map must still compare)", n)
-	}
-	if n := recorder.CountExact("better release available"); n != 1 {
+	if n := len(judgedFindings(store.st.Judgement)); n != 1 {
 		t.Errorf("finding notification count = %d, want 1", n)
 	}
-	if n := recorder.CountExact("cycle degraded"); n != 1 {
-		t.Errorf("'cycle degraded' count = %d, want 1 (a stale-map cycle completes degraded)", n)
-	}
-	if n := recorder.CountExact("cycle complete"); n != 0 {
-		t.Errorf("'cycle complete' count = %d, want 0 (a stale-map cycle must not read as fully successful)", n)
-	}
-	if reasons := degradedReasons(recorder); len(reasons) != 1 || reasons[0] != "mapping-stale" {
+	if reasons := degradedReasons(t, s); len(reasons) != 1 || reasons[0] != "mapping-stale" {
 		t.Errorf("degraded reasons = %v, want [mapping-stale]", reasons)
 	}
 	if _, ok := recordAttr(recorder, "mapping degraded", "stale_reason"); !ok {
@@ -1044,128 +871,88 @@ func TestCycleStaleMapStillComparesAndRebuildsFeed(t *testing.T) {
 	}
 }
 
-// TestSaveGenuineFailureLogsError pins save's fault contract: a save failure
-// that is NOT a shutdown cancellation is a genuine write fault and must log
-// "state save failed" at ERROR exactly once (the signal the
-// SeadexScoutCycleError Loki alert fires on) - on a cancelled context whose
-// detached retry also fails (the live-context single-attempt case is
+// TestSaveGenuineFailureLogsOnce pins save's fault contract on a cancelled
+// context whose detached retry also fails: one "publish not stored" line for
+// the two attempts (the live-context single-attempt case is
 // TestSaveGenuineFailureOnLiveContextIsNotRetried's).
-func TestSaveGenuineFailureLogsError(t *testing.T) {
+func TestSaveGenuineFailureLogsOnce(t *testing.T) {
 	logger, recorder := capture.New()
 	store := &fakeStore{saveErr: errors.New("disk full")}
-	s := New(&Deps{Logger: logger, Store: store, Notifier: notify.NewNotifier(logger, nil)})
+	s := New(&Deps{Logger: logger, Store: store})
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	s.save(ctx, &state.State{ShrunkWalksByArr: map[string]int{library.ArrSonarr: 1}})
+	s.save(ctx, &State{SeadexFailures: 1})
 
 	if store.saves != 0 {
 		t.Errorf("saves = %d, want 0 (every attempt failed)", store.saves)
 	}
-	errCount := recorder.CountLevel(slog.LevelError, "state save failed")
-	if errCount != 1 {
-		t.Errorf("\"state save failed\" ERROR count = %d, want exactly 1 (the failed detached retry must not double-log)", errCount)
+	if n := recorder.CountLevel(slog.LevelWarn, "publish not stored"); n != 1 {
+		t.Errorf("\"publish not stored\" WARN count = %d, want exactly 1 (the failed detached retry must not double-log)", n)
 	}
 }
 
-// TestLoadMappingEscalatesAfterRepeatedRejections pins the WARN-to-ERROR
-// escalation of the single degraded-mapping log site: below the threshold a
-// guard-rejected refresh logs "mapping degraded" at WARN; once the persisted
-// streak reaches degradation.TickEscalationThreshold the same site logs at
-// ERROR (firing the SeadexScoutUpstreamUnavailable Loki rule) with the remedy
-// in the message and the streak/guard in the structured attrs - exactly one
-// line either way (no double-logging), still returning the stale cache.
-func TestLoadMappingEscalatesAfterRepeatedRejections(t *testing.T) {
-	tests := []struct {
-		name        string
-		priorStreak int
-		wantError   bool
-	}{
-		{name: "below threshold stays WARN", priorStreak: degradation.TickEscalationThreshold - 2, wantError: false},
-		{name: "at threshold escalates to ERROR", priorStreak: degradation.TickEscalationThreshold - 1, wantError: true},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			// One record replacing four trips the below-half-size acceptance
-			// guard on every refresh.
-			client, src := animapRelease(t, 0, seriesDocument(t, 9))
-			logger, recorder := capture.New()
-			st := state.State{Mapping: mapping.Cache{
-				FetchedAt: time.Now().Add(-2 * time.Hour),
-				Records: []mapping.Record{
-					{AniListID: 1, TvdbID: 100},
-					{AniListID: 2, TvdbID: 200},
-					{AniListID: 3, TvdbID: 300},
-					{AniListID: 4, TvdbID: 400},
-				},
-				RejectedRefreshes: tc.priorStreak,
-			}}
-			s := New(&Deps{
-				Logger:  logger,
-				Mapping: mapping.NewLoader(client, src, mapping.WithRefresh(time.Hour), mapping.WithLogger(scoutTestLogger())),
-			})
+// TestLoadMappingWarnsOncePerRefusedRefresh pins the degraded mapping's one
+// line: a refused refresh logs "mapping degraded" at WARN with its
+// stale_reason, with no condition and no ERROR, and still returns the stale
+// cache.
+func TestLoadMappingWarnsOncePerRefusedRefresh(t *testing.T) {
+	client, src := animapRelease(t, http.StatusNotFound, nil)
+	logger, recorder := capture.New()
+	st := State{Mapping: mapping.Cache{
+		FetchedAt: time.Now().Add(-2 * time.Hour),
+		Records:   []mapping.Record{{AniListID: 1, TvdbID: 100}, {AniListID: 2, TvdbID: 200}},
+	}}
+	s := New(&Deps{
+		Logger:  logger,
+		Mapping: mapping.NewLoader(client, src, mapping.WithRefresh(time.Hour), mapping.WithLogger(scoutTestLogger())),
+	})
 
-			mapCache, _, mapErr := s.loadMapping(t.Context(), &st)
-			if mapErr == nil {
-				t.Error("loadMapping with a guard-rejected refresh returned nil error, want *StaleMapError")
-			}
-			if len(mapCache.Records) != 4 {
-				t.Errorf("loadMapping kept %d records, want the 4 stale records", len(mapCache.Records))
-			}
-			if mapCache.RejectedRefreshes != tc.priorStreak+1 {
-				t.Errorf("RejectedRefreshes = %d, want %d", mapCache.RejectedRefreshes, tc.priorStreak+1)
-			}
-			warns := recorder.CountLevel(slog.LevelWarn, "mapping degraded")
-			errs := recorder.CountLevel(slog.LevelError, "mapping degraded")
-			if tc.wantError {
-				if errs != 1 || warns != 0 {
-					t.Errorf("escalated log counts: ERROR=%d WARN=%d, want exactly one ERROR and no WARN (single log site)", errs, warns)
-				}
-				if got, ok := recorder.AttrValue("mapping degraded", "condition"); !ok || got != "mapping-refresh-rejected" {
-					t.Errorf("escalation condition attr = %q (found=%t), want mapping-refresh-rejected (the standing alert rule keys on it)", got, ok)
-				}
-			} else if warns != 1 || errs != 0 {
-				t.Errorf("below-threshold log counts: WARN=%d ERROR=%d, want exactly one WARN and no ERROR", warns, errs)
-			}
-		})
+	mapCache, _, mapErr := s.loadMapping(t.Context(), &st)
+	if mapErr == nil {
+		t.Error("loadMapping with a refused refresh returned nil error, want *StaleMapError")
+	}
+	if len(mapCache.Records) != 2 {
+		t.Errorf("loadMapping kept %d records, want the 2 stale records", len(mapCache.Records))
+	}
+	if n := recorder.CountLevel(slog.LevelWarn, "mapping degraded"); n != 1 {
+		t.Errorf("mapping degraded WARN lines = %d, want 1", n)
+	}
+	if n := recorder.CountLevel(slog.LevelError, ""); n != 0 {
+		t.Errorf("ERROR lines = %d, want 0 (a refused refresh is WARN at most)", n)
+	}
+	if _, ok := recorder.AttrValue("mapping degraded", "stale_reason"); !ok {
+		t.Errorf("mapping degraded carries no stale_reason: %v", recorder.Messages())
+	}
+	if got, ok := recorder.AttrValue("mapping degraded", "condition"); ok {
+		t.Errorf("condition = %q, want none (the problem episode names the condition)", got)
 	}
 }
 
-// degradedReasons collects the reason attr of every "cycle degraded" record,
-// so a test can pin both the completion line and which gate emitted it.
-func degradedReasons(recorder *capture.Recorder) []string {
-	var reasons []string
-	for _, r := range recorder.Records() {
-		if r.Message != "cycle degraded" {
-			continue
-		}
-		r.Attrs(func(a slog.Attr) bool {
-			if a.Key == "reason" {
-				reasons = append(reasons, a.Value.String())
-				return false
-			}
-			return true
-		})
+// degradedReasons is the degraded reason of s's last timerPass, none for a
+// clean or interrupted pass.
+func degradedReasons(t *testing.T, s *Scout) []string {
+	t.Helper()
+	if r := lastReport(t, s).Degraded; r != "" {
+		return []string{r}
 	}
-	return reasons
+	return nil
 }
 
-// TestCycleDegradedEarlyReturnsEmitCycleDegraded pins the degraded completion
-// line: every degraded-but-healthy gate (unusable map, failed SeaDex fetch,
-// empty SeaDex result) must emit exactly one
-// "cycle degraded" WARN with a reason attr naming the gate, and never "cycle
-// complete" - so the cycle-deadman alert (which counts completion lines) does
-// not fire as if the daemon died during a long upstream outage.
+// TestCycleDegradedEarlyReturnsReportTheirGate pins the degraded reason:
+// every degraded-but-healthy gate (unusable map, failed SeaDex fetch, empty
+// SeaDex result) reports the reason naming the gate, which the executor's
+// pass finished line carries.
 // The scoped AniList degradation's own arm of this contract is pinned by
 // TestCycleAniListDegradedComparesMajority.
-func TestCycleDegradedEarlyReturnsEmitCycleDegraded(t *testing.T) {
+func TestCycleDegradedEarlyReturnsReportTheirGate(t *testing.T) {
 	sonarrOK := func() *fakeSonarr {
 		return &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
 	}
 	tests := []struct {
+		deps       func(t *testing.T, logger *slog.Logger) *Deps
 		name       string
 		wantReason string
-		deps       func(t *testing.T, logger *slog.Logger) *Deps
 	}{
 		{
 			name:       "mapping unusable",
@@ -1173,12 +960,11 @@ func TestCycleDegradedEarlyReturnsEmitCycleDegraded(t *testing.T) {
 			deps: func(t *testing.T, logger *slog.Logger) *Deps {
 				t.Helper()
 				return &Deps{
-					Store:    &fakeStore{},
-					Library:  arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarrOK()}, Logger: scoutTestLogger()}),
-					Mapping:  emptyRecordsMapLoader(t, scoutTestLogger()),
-					SeaDex:   &fakeSeaDex{entries: []seadex.Entry{{AniListID: 154587}}},
-					Logger:   logger,
-					Notifier: notify.NewNotifier(logger, nil),
+					Store:   &fakeStore{},
+					Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarrOK()}, Logger: scoutTestLogger()}),
+					Mapping: refusedReleaseMapLoader(t, scoutTestLogger()),
+					SeaDex:  &fakeSeaDex{entries: []seadex.Entry{{AniListID: 154587}}},
+					Logger:  logger,
 				}
 			},
 		},
@@ -1188,12 +974,11 @@ func TestCycleDegradedEarlyReturnsEmitCycleDegraded(t *testing.T) {
 			deps: func(t *testing.T, logger *slog.Logger) *Deps {
 				t.Helper()
 				return &Deps{
-					Store:    &fakeStore{st: state.State{Mapping: seasonlessMappingCache()}},
-					Library:  arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarrOK()}, Logger: scoutTestLogger()}),
-					Mapping:  fakeMapping{},
-					SeaDex:   &fakeSeaDex{err: errors.New("seadex down")},
-					Logger:   logger,
-					Notifier: notify.NewNotifier(logger, nil),
+					Store:   &fakeStore{st: State{Mapping: seasonlessMappingCache()}},
+					Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarrOK()}, Logger: scoutTestLogger()}),
+					Mapping: fakeMapping{},
+					SeaDex:  &fakeSeaDex{err: errors.New("seadex down")},
+					Logger:  logger,
 				}
 			},
 		},
@@ -1203,31 +988,24 @@ func TestCycleDegradedEarlyReturnsEmitCycleDegraded(t *testing.T) {
 			deps: func(t *testing.T, logger *slog.Logger) *Deps {
 				t.Helper()
 				return &Deps{
-					Store:    &fakeStore{st: state.State{Mapping: seasonlessMappingCache()}},
-					Library:  arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarrOK()}, Logger: scoutTestLogger()}),
-					Mapping:  fakeMapping{},
-					SeaDex:   &fakeSeaDex{},
-					Logger:   logger,
-					Notifier: notify.NewNotifier(logger, nil),
+					Store:   &fakeStore{st: State{Mapping: seasonlessMappingCache()}},
+					Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarrOK()}, Logger: scoutTestLogger()}),
+					Mapping: fakeMapping{},
+					SeaDex:  &fakeSeaDex{},
+					Logger:  logger,
 				}
 			},
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			logger, recorder := capture.New()
+			logger, _ := capture.New()
 			s := New(tc.deps(t, logger))
 
-			if healthy := s.Cycle(t.Context()); !healthy {
+			if healthy := timerPass(t.Context(), s); !healthy {
 				t.Fatal("Cycle healthy=false, want true (a degraded upstream is not an ingest failure)")
 			}
-			if n := recorder.CountExact("cycle degraded"); n != 1 {
-				t.Errorf("'cycle degraded' count = %d, want exactly 1", n)
-			}
-			if n := recorder.CountExact("cycle complete"); n != 0 {
-				t.Errorf("'cycle complete' count = %d, want 0 on a degraded cycle", n)
-			}
-			if reasons := degradedReasons(recorder); len(reasons) != 1 || reasons[0] != tc.wantReason {
+			if reasons := degradedReasons(t, s); len(reasons) != 1 || reasons[0] != tc.wantReason {
 				t.Errorf("degraded reasons = %v, want [%s]", reasons, tc.wantReason)
 			}
 		})
@@ -1264,11 +1042,11 @@ func idlessShowMedia() anilist.Media {
 // neither degradation can mask the other's carry-forward. Asserted end to end,
 // because the union only matters through its effect: ONE series' episode fetch
 // fails (a Failed placeholder, partial walk) and a DIFFERENT id-less entry's
-// AniList lookup fails transiently, and both affected rows must still be emitted
-// with the summary line's preserved counter naming both.
+// AniList lookup fails transiently, and the publish must keep both affected
+// copies beside the unaffected majority's judged finding.
 func TestCycleReportCarriesForwardIncompleteEvidence(t *testing.T) {
-	logger, recorder := capture.New()
-	store := &fakeStore{st: state.State{
+	logger, _ := capture.New()
+	store := &fakeStore{st: State{
 		Mapping: mapping.Cache{FetchedAt: time.Now(), Records: []mapping.Record{
 			{AniListID: 154587, TvdbID: 123, SeasonTvdb: 1},
 			{AniListID: 222, TvdbID: 124, SeasonTvdb: 1},
@@ -1312,27 +1090,26 @@ func TestCycleReportCarriesForwardIncompleteEvidence(t *testing.T) {
 				Files:        []seadex.File{{Name: "Idless Show S01E01 1080p.mkv", Length: 1}},
 			}},
 		})
-	// One notifier across both cycles: the current set is in-memory state, so
-	// the carry-forward can only be observed through the same instance.
-	notifier := notify.NewNotifier(logger, nil)
 	scout := func(anilistClient match.AniListClient) *Scout {
 		return New(&Deps{
-			Logger:   logger,
-			Store:    store,
-			Library:  arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
-			Mapping:  fakeMapping{},
-			SeaDex:   &fakeSeaDex{entries: entries},
-			Matcher:  match.New(match.Config{AniList: anilistClient, Logger: scoutTestLogger()}),
-			Comparer: compare.New(compare.Config{}),
-			Notifier: notifier,
+			Logger:  logger,
+			Store:   store,
+			Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
+			Mapping: fakeMapping{},
+			SeaDex:  &fakeSeaDex{entries: entries},
+			Matcher: match.New(match.Config{AniList: anilistClient, Logger: scoutTestLogger()}),
 		})
 	}
 
 	// Cycle one: everything walks and resolves, so all three rows report.
-	if healthy := scout(titledAniList{}).Cycle(t.Context()); !healthy {
+	first := scout(titledAniList{})
+	if healthy := timerPass(t.Context(), first); !healthy {
 		t.Fatal("healthy cycle returned healthy=false, want true")
 	}
-	if n := recorder.CountExact("better release available"); n != 3 {
+	if got := lastReport(t, first).Degraded; got != "" {
+		t.Errorf("healthy cycle Report.Degraded = %q, want a clean pass", got)
+	}
+	if n := len(judgedFindings(store.st.Judgement)); n != 3 {
 		t.Fatalf("healthy cycle emitted %d rows, want 3 (the fixture must report all three before anything can be carried forward)", n)
 	}
 
@@ -1341,66 +1118,23 @@ func TestCycleReportCarriesForwardIncompleteEvidence(t *testing.T) {
 	// cleared, so the lookup is genuinely attempted again.
 	sonarr.failEpisodes = map[int]bool{8: true}
 	store.st.Memo = match.Memo{}
-	if healthy := scout(degradedMatcherAniList{}).Cycle(t.Context()); !healthy {
+	second := scout(degradedMatcherAniList{})
+	if healthy := timerPass(t.Context(), second); !healthy {
 		t.Fatal("Cycle healthy=false, want true (partial walk + transient AniList degradation is degraded, not unhealthy)")
 	}
 
-	// Both affected rows must be emitted AGAIN, beside the unaffected majority.
-	for _, title := range []string{"Frieren", "Broken Series", "Idless Show"} {
-		if n := cycleTitleCount(recorder, title); n != 2 {
-			t.Errorf("row %q emitted %d times across the two cycles, want 2 (the degraded cycle must still report it)", title, n)
+	j := store.st.Judgement
+	for _, k := range []view.Key{{Arr: library.ArrSonarr, AniListID: 222}, {Arr: library.ArrSonarr, AniListID: 333}} {
+		if !keeps(j, k) {
+			t.Errorf("the degraded cycle keeps %v, want %v kept (the failed-walk item AND the incomplete lookup)", keptOf(j), k)
 		}
 	}
-	if got, seen := reportSummaryCounter(recorder, "preserved"); !seen || got != 2 {
-		t.Errorf("summary preserved = %d (present %v), want 2 (the failed-walk item AND the incomplete lookup)", got, seen)
+	if majority := (view.Key{Arr: library.ArrSonarr, AniListID: 154587}); keeps(j, majority) || judgedFindings(j)[majority] == "" {
+		t.Errorf("the degraded cycle judged the majority %v as %v, want its finding judged afresh", majority, judgedFindings(j))
 	}
-	if got, _ := reportSummaryCounter(recorder, "total"); got != 3 {
-		t.Errorf("summary total = %d, want 3 (the majority plus both carried rows)", got)
-	}
-	if reasons := degradedReasons(recorder); len(reasons) != 1 || reasons[0] != "partial-walk" {
+	if reasons := degradedReasons(t, second); len(reasons) != 1 || reasons[0] != "partial-walk" {
 		t.Errorf("degraded reasons = %v, want [partial-walk] (the switch's first arm wins the combined degradation)", reasons)
 	}
-	assertContractAttrs(t, recorder, "cycle degraded")
-	if n := recorder.CountExact("cycle complete"); n != 1 {
-		t.Errorf("'cycle complete' count = %d, want 1 (the healthy cycle only)", n)
-	}
-}
-
-// cycleTitleCount counts the emitted better-release lines carrying title, so a
-// two-cycle test can assert which rows each pass reported.
-func cycleTitleCount(recorder *capture.Recorder, title string) int {
-	n := 0
-	for _, rec := range recorder.Records() {
-		if rec.Message != "better release available" {
-			continue
-		}
-		rec.Attrs(func(a slog.Attr) bool {
-			if a.Key == "title" && a.Value.String() == title {
-				n++
-			}
-			return true
-		})
-	}
-	return n
-}
-
-// reportSummaryCounter reads one counter off the LAST "findings reported"
-// summary line, i.e. the most recent pass's accounting.
-func reportSummaryCounter(recorder *capture.Recorder, key string) (int64, bool) {
-	var value int64
-	var seen bool
-	for _, rec := range recorder.Records() {
-		if rec.Message != "findings reported" {
-			continue
-		}
-		rec.Attrs(func(a slog.Attr) bool {
-			if a.Key == key {
-				value, seen = a.Value.Int64(), true
-			}
-			return true
-		})
-	}
-	return value, seen
 }
 
 // cancellingMappingTransport cancels the shared cycle context from inside the
@@ -1417,12 +1151,12 @@ func (c cancellingMappingTransport) RoundTrip(*http.Request) (*http.Response, er
 // of the misattribution contract: when the cycle context is cancelled while
 // the mapping refresh is in flight (a redeploy), the cycle must log the shutdown
 // interruption instead of "mapping degraded" (which would blame a healthy
-// upstream), stay healthy, emit no completion line, and preserve findings.
+// upstream), stay healthy, report no degraded reason, and preserve findings.
 func TestCycleShutdownDuringMappingLoadWarnsShutdownNotMapping(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	logger, recorder := capture.New()
-	store := &fakeStore{st: state.State{
+	store := &fakeStore{st: State{
 		// Records fetched beyond the 1h refresh window force a refresh
 		// attempt, whose transport cancels the cycle context mid-flight.
 		Mapping: mapping.Cache{FetchedAt: time.Now().Add(-2 * time.Hour), Records: []mapping.Record{{AniListID: 111, TvdbID: 123}}},
@@ -1432,159 +1166,34 @@ func TestCycleShutdownDuringMappingLoadWarnsShutdownNotMapping(t *testing.T) {
 		Logger:  logger,
 		Store:   store,
 		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
-		Mapping: mapping.NewLoader(&http.Client{Transport: cancellingMappingTransport{cancel: cancel}}, noSource, mapping.WithOverridesPath(filepath.Join(t.TempDir(), "ov.json")), mapping.WithRefresh(time.Hour), mapping.WithLogger(scoutTestLogger())),
+		Mapping: mapping.NewLoader(&http.Client{Transport: cancellingMappingTransport{cancel: cancel}}, noSource, mapping.WithRefresh(time.Hour), mapping.WithLogger(scoutTestLogger())),
 		SeaDex:  &fakeSeaDex{entries: []seadex.Entry{{AniListID: 999}}},
 	})
 
-	if healthy := s.Cycle(ctx); !healthy {
+	if healthy := timerPass(ctx, s); !healthy {
 		t.Fatal("Cycle healthy=false, want true (a shutdown during the mapping load is not an arr failure)")
 	}
 	if n := recorder.CountExact("mapping degraded"); n != 0 {
 		t.Errorf("'mapping degraded' fired %d times during a shutdown, want 0 (a cancelled load is the shutdown, not a mapping fault)", n)
 	}
-	if n := recorder.CountExact("mapping unusable; skipping comparison, findings re-stated unchanged this cycle"); n != 0 {
+	if n := recorder.CountExact("mapping unusable; skipping comparison, copies kept as stored"); n != 0 {
 		t.Errorf("shutdown misattributed to an unusable map %d times, want 0", n)
 	}
 	if n := recorder.CountExact("cycle interrupted by shutdown before comparison; findings not re-reported this cycle"); n != 1 {
 		t.Errorf("shutdown WARN count = %d, want 1", n)
 	}
-	if n := recorder.CountExact("cycle degraded"); n != 0 {
-		t.Errorf("'cycle degraded' count = %d, want 0 (an interrupted cycle did not complete)", n)
+	if got := lastReport(t, s).Degraded; got != "" {
+		t.Errorf("Report.Degraded = %q, want none: an interrupted pass did not complete", got)
 	}
 }
 
-// TestCycleCompletionLineCarriesAniListCycleDeltas pins the per-cycle AniList
-// counter arithmetic on the completion line: anilist_calls/anilist_waits are the
-// client's cumulative counters, so their _cycle twins must be the delta against the
-// cycle-start snapshot. A scripted AniListStats closure returns different values on
-// the cycle-start and completion snapshots, so a broken subtraction, a swapped
-// operand, or a completion line reading the start snapshot is observable.
-func TestCycleCompletionLineCarriesAniListCycleDeltas(t *testing.T) {
-	logger, recorder := capture.New()
-	store := &fakeStore{st: state.State{
-		Mapping: frierenMappingCache(),
-	}}
-	sonarr := &fakeSonarr{
-		series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}},
-		files: map[int][]sonarr.EpisodeFile{
-			7: {{Season: 1, ReleaseGroup: "Erai-raws"}},
-		},
-	}
-	var statsCalls int
-	stats := func() AniListStats {
-		statsCalls++
-		if statsCalls == 1 {
-			return AniListStats{Calls: 10, RateLimitWaits: 1} // the cycle-start snapshot
-		}
-		return AniListStats{Calls: 60, RateLimitWaits: 3} // the completion-line snapshot
-	}
-	s := New(&Deps{
-		Logger:       logger,
-		Store:        store,
-		Library:      arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
-		Mapping:      fakeMapping{},
-		SeaDex:       &fakeSeaDex{entries: seadexFrierenEntry()},
-		Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: scoutTestLogger()}),
-		Comparer:     compare.New(compare.Config{}),
-		Notifier:     notify.NewNotifier(scoutTestLogger(), nil),
-		AniListStats: stats,
-	})
-
-	if healthy := s.Cycle(t.Context()); !healthy {
-		t.Fatal("Cycle healthy=false, want true on a successful steady-state cycle")
-	}
-	wantAttrs := map[string]string{
-		"anilist_calls":       "60",
-		"anilist_calls_cycle": "50",
-		"anilist_waits":       "3",
-		"anilist_waits_cycle": "2",
-	}
-	for key, want := range wantAttrs {
-		if got, ok := recordAttr(recorder, "cycle complete", key); !ok || got != want {
-			t.Errorf("'cycle complete' %s = %q (found=%t), want %q", key, got, ok, want)
-		}
-	}
-}
-
-// TestCycleCompletionLineCarriesCountsAndCoverage pins the count half of the "cycle
-// complete" line: seadex_entries, library_items, findings, the ID-bridge coverage
-// totals (mapped/unmapped, summed across arrs by sumCounts), and the snapshot diff
-// counters. The scenario separates the pairs a swap could hide - two coverage hits
-// under DIFFERENT arrs against one unmapped id-less record, zero added against one
-// removed - so a per-arr total reporting one bucket instead of their sum, or a
-// swapped pair, is observable. The remaining 1-valued attrs are not mutually
-// distinguishable, so a swap purely among them is not covered here.
-func TestCycleCompletionLineCarriesCountsAndCoverage(t *testing.T) {
-	logger, recorder := capture.New()
-	store := &fakeStore{st: state.State{
-		Mapping: mapping.Cache{FetchedAt: time.Now(), Records: []mapping.Record{
-			{AniListID: 154587, TvdbID: 123, SeasonTvdb: 1},
-			// A record carrying a TMDB id is a second ID-bridge hit, counted
-			// in the radarr bucket: "mapped" must be the SUM.
-			{AniListID: 500, TmdbMovies: []int{900}},
-			// An id-less record is the unmapped bucket (the ID bridge could
-			// not resolve an arr id).
-			{AniListID: 700},
-		}},
-		Library: library.Snapshot{Items: []library.Item{
-			// Same key as the walked Frieren item but different file state:
-			// one changed. The second item is gone from the walk: one removed.
-			{Arr: library.ArrSonarr, ArrID: 7, Title: "Frieren"},
-			{Arr: library.ArrSonarr, ArrID: 99, Title: "Gone"},
-		}},
-	}}
-	sonarr := &fakeSonarr{
-		series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}},
-		files: map[int][]sonarr.EpisodeFile{
-			7: {{Season: 1, ReleaseGroup: "Erai-raws"}},
-		},
-	}
-	entries := append(seadexFrierenEntry(),
-		seadex.Entry{AniListID: 500},
-		seadex.Entry{AniListID: 700},
-	)
-	s := New(&Deps{
-		Logger:       logger,
-		Store:        store,
-		Library:      arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
-		Mapping:      fakeMapping{},
-		SeaDex:       &fakeSeaDex{entries: entries},
-		Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: scoutTestLogger()}),
-		Comparer:     compare.New(compare.Config{}),
-		Notifier:     notify.NewNotifier(scoutTestLogger(), nil),
-		AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(scoutTestLogger()))),
-	})
-
-	if healthy := s.Cycle(t.Context()); !healthy {
-		t.Fatal("Cycle healthy=false, want true on a successful steady-state cycle")
-	}
-	wantAttrs := map[string]string{
-		"seadex_entries":  "3",
-		"library_items":   "1",
-		"findings":        "1",
-		"mapped":          "2",
-		"unmapped":        "1",
-		"specials_unread": "0",
-		"added":           "0",
-		"removed":         "1",
-		"changed":         "1",
-	}
-	for key, want := range wantAttrs {
-		if got, ok := recordAttr(recorder, "cycle complete", key); !ok || got != want {
-			t.Errorf("'cycle complete' %s = %q (found=%t), want %q", key, got, ok, want)
-		}
-	}
-}
-
-// TestCycleAniListDegradedStreakEscalatesToError pins the fourth escalation
-// class: a persistent AniList degradation (result.Degraded on consecutive
-// completed cycles) must escalate its log site to ERROR (firing the
-// SeadexScoutUpstreamUnavailable rule) at the shared threshold, exactly like the
-// shrunk-walk, SeaDex-failure, and mapping-rejection streaks: a permanently
-// broken egress to graphql.anilist.co would otherwise WARN "cycle degraded"
-// forever while findings stay frozen. Below the threshold no ERROR fires,
-// the streak persists in state, and an undegraded completed cycle resets it.
-func TestCycleAniListDegradedStreakEscalatesToError(t *testing.T) {
+// TestCycleAniListDegradedStreakTurnsFailing pins the AniList streak: a
+// persistent AniList degradation (result.Degraded on consecutive completed
+// full checks) persists its streak and turns AniList Failing with
+// anilist-lookups-failing at the shared threshold, so a permanently broken
+// egress to graphql.anilist.co does not stay degraded forever. The scout
+// writes no ERROR for it at either side of the threshold.
+func TestCycleAniListDegradedStreakTurnsFailing(t *testing.T) {
 	newScout := func(store *fakeStore) (*Scout, *capture.Recorder) {
 		logger, recorder := capture.New()
 		sonarr := &fakeSonarr{
@@ -1606,97 +1215,45 @@ func TestCycleAniListDegradedStreakEscalatesToError(t *testing.T) {
 			Mapping:      fakeMapping{},
 			SeaDex:       &fakeSeaDex{entries: entries},
 			Matcher:      match.New(match.Config{AniList: degradedMatcherAniList{}, Logger: scoutTestLogger()}),
-			Comparer:     compare.New(compare.Config{}),
-			Notifier:     notify.NewNotifier(logger, nil),
 			AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(scoutTestLogger()))),
 		}), recorder
 	}
 
-	// One cycle below the threshold: streak advances, no ERROR.
-	store := &fakeStore{st: state.State{
+	// One cycle below the threshold: the streak advances, AniList is Degraded.
+	store := &fakeStore{st: State{
 		AniListDegraded: degradation.ReconcileEscalationThreshold - 2,
 		Mapping:         mapping.Cache{FetchedAt: time.Now(), Records: []mapping.Record{{AniListID: 222}}},
 	}}
 	s, recorder := newScout(store)
-	if healthy := s.Cycle(t.Context()); !healthy {
+	if healthy := timerPass(t.Context(), s); !healthy {
 		t.Fatal("Cycle healthy=false, want true (degraded, not failed)")
 	}
 	if got := store.st.AniListDegraded; got != degradation.ReconcileEscalationThreshold-1 {
 		t.Errorf("persisted streak = %d, want %d", got, degradation.ReconcileEscalationThreshold-1)
 	}
-	if n := recorder.CountExact("anilist lookups degraded repeatedly; matching incomplete and findings frozen for affected entries - inspect graphql.anilist.co reachability and egress"); n != 0 {
-		t.Errorf("escalation ERROR count below threshold = %d, want 0", n)
+	if got := healthstate.AniList(*store.st.Observed.AniList); got.State != healthstate.Degraded {
+		t.Errorf("AniList verdict below the threshold = %+v, want Degraded", got)
+	}
+	if n := recorder.CountLevel(slog.LevelError, ""); n != 0 {
+		t.Errorf("ERROR lines below the threshold = %d, want 0", n)
 	}
 
-	// The threshold cycle: the ERROR fires beside the unchanged completion line.
+	// The threshold cycle: AniList turns Failing and the reason is unchanged.
 	s, recorder = newScout(store)
-	if healthy := s.Cycle(t.Context()); !healthy {
+	if healthy := timerPass(t.Context(), s); !healthy {
 		t.Fatal("threshold Cycle healthy=false, want true")
 	}
 	if got := store.st.AniListDegraded; got != degradation.ReconcileEscalationThreshold {
 		t.Errorf("persisted streak = %d, want %d", got, degradation.ReconcileEscalationThreshold)
 	}
-	if n := recorder.CountExact("anilist lookups degraded repeatedly; matching incomplete and findings frozen for affected entries - inspect graphql.anilist.co reachability and egress"); n != 1 {
-		t.Errorf("escalation ERROR count at threshold = %d, want 1", n)
+	if got := healthstate.AniList(*store.st.Observed.AniList); got.State != healthstate.Failing || got.Condition != degradation.AniListLookupsFailing {
+		t.Errorf("AniList verdict at the threshold = %+v, want Failing with anilist-lookups-failing", got)
 	}
-	if got, ok := recorder.AttrValue("anilist lookups degraded repeatedly", "condition"); !ok || got != "anilist-lookups-failing" {
-		t.Errorf("escalation condition attr = %q (found=%t), want anilist-lookups-failing (the standing alert rule keys on it)", got, ok)
+	if n := recorder.CountLevel(slog.LevelError, ""); n != 0 {
+		t.Errorf("ERROR lines at the threshold = %d, want 0 (the problem episode writes it)", n)
 	}
-	if n := recorder.CountExact("cycle degraded"); n != 1 {
-		t.Errorf("'cycle degraded' completion line count = %d, want 1 (the deadman vocabulary must not change)", n)
-	}
-}
-
-// TestCycleExactlyHalfWalkPassesShrinkGuard pins the shrink guard's exact boundary
-// through the public cycle: degradation.Shrunk trips strictly BELOW 1/factor of the
-// arr's prior items, so a walk returning exactly half must pass. The externally
-// meaningful consequences are asserted rather than the orchestration: the halved
-// walk is persisted as the new snapshot, the shrunk-walk streak resets, the cycle
-// stays healthy, and it closes with the completion line. A 1-of-4 walk (1*2 < 4) is
-// the tripping case the escalation test pins.
-func TestCycleExactlyHalfWalkPassesShrinkGuard(t *testing.T) {
-	logger, recorder := capture.New()
-	store := &fakeStore{st: state.State{
-		Mapping: mapping.Cache{FetchedAt: time.Now(), Records: []mapping.Record{
-			{AniListID: 1, TvdbID: 101, SeasonTvdb: 1},
-		}},
-		Library: library.Snapshot{Items: []library.Item{
-			{Arr: library.ArrSonarr, ArrID: 1, Title: "A"},
-			{Arr: library.ArrSonarr, ArrID: 2, Title: "B"},
-			{Arr: library.ArrSonarr, ArrID: 3, Title: "C"},
-			{Arr: library.ArrSonarr, ArrID: 4, Title: "D"},
-		}},
-		ShrunkWalksByArr: map[string]int{library.ArrSonarr: 3},
-	}}
-	sonarr := &fakeSonarr{series: []sonarr.Series{
-		{ID: 1, Title: "A", IDs: sonarr.ExternalIDs{TVDB: 101}},
-		{ID: 2, Title: "B", IDs: sonarr.ExternalIDs{TVDB: 102}},
-	}}
-	s := New(&Deps{
-		Logger:   logger,
-		Store:    store,
-		Library:  arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
-		Mapping:  fakeMapping{},
-		SeaDex:   &fakeSeaDex{entries: []seadex.Entry{{AniListID: 1}}},
-		Matcher:  match.New(match.Config{AniList: notFoundAniList{}, Logger: scoutTestLogger()}),
-		Comparer: compare.New(compare.Config{}),
-		Notifier: notify.NewNotifier(scoutTestLogger(), nil),
-	})
-
-	if healthy := s.Cycle(t.Context()); !healthy {
-		t.Fatal("Cycle healthy=false, want true at exactly half the prior library")
-	}
-	if got := len(store.st.Library.Items); got != 2 {
-		t.Errorf("persisted library items = %d, want 2 (exactly half must pass the shrink guard)", got)
-	}
-	if len(store.st.ShrunkWalksByArr) != 0 {
-		t.Errorf("persisted ShrunkWalksByArr = %v, want empty after the boundary walk completed", store.st.ShrunkWalksByArr)
-	}
-	if n := recorder.CountExact("cycle degraded"); n != 0 {
-		t.Errorf("cycle degraded count = %d, want 0 at the non-shrinking boundary", n)
-	}
-	if n := recorder.CountExact("cycle complete"); n != 1 {
-		t.Errorf("cycle complete count = %d, want 1", n)
+	if got := lastReport(t, s).Degraded; got == "" {
+		t.Errorf("Report.Degraded is empty, want a degraded pass")
 	}
 }
 
@@ -1706,10 +1263,10 @@ func TestCycleExactlyHalfWalkPassesShrinkGuard(t *testing.T) {
 // resets the streak"): a completed cycle whose matching needed no degraded
 // lookups must reset the persisted streak to zero, exactly like its
 // shrunk-walk and SeaDex-failure siblings, so a later transient blip starts
-// a fresh streak instead of escalating to ERROR early against a stale count.
+// a fresh streak instead of turning Failing early against a stale count.
 func TestCycleUndegradedCycleResetsAniListDegradedStreak(t *testing.T) {
 	logger := scoutTestLogger()
-	store := &fakeStore{st: state.State{
+	store := &fakeStore{st: State{
 		Mapping:         frierenMappingCache(),
 		AniListDegraded: 5,
 	}}
@@ -1726,12 +1283,10 @@ func TestCycleUndegradedCycleResetsAniListDegradedStreak(t *testing.T) {
 		Mapping:      fakeMapping{},
 		SeaDex:       &fakeSeaDex{entries: seadexFrierenEntry()},
 		Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: logger}),
-		Comparer:     compare.New(compare.Config{}),
-		Notifier:     notify.NewNotifier(logger, nil),
 		AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(logger))),
 	})
 
-	if healthy := s.Cycle(t.Context()); !healthy {
+	if healthy := timerPass(t.Context(), s); !healthy {
 		t.Fatal("Cycle healthy=false, want true on an undegraded completed cycle")
 	}
 	if store.st.AniListDegraded != 0 {
@@ -1739,16 +1294,15 @@ func TestCycleUndegradedCycleResetsAniListDegradedStreak(t *testing.T) {
 	}
 }
 
-// TestCycleAniListDegradedWinsMappingStaleCompletionLine pins the untested
-// pair of logCompletedCycle's precedence order (partial walk, then AniList
+// TestCycleAniListDegradedWinsMappingStale pins the untested
+// pair of completionReason's precedence order (partial walk, then AniList
 // degradation, then a stale map): a cycle that is BOTH AniList-degraded and
 // running on a stale-but-usable map must close with reason anilist-degraded,
-// never mapping-stale, and its completion line must carry the POST-update
-// streak (consecutive_anilist_degraded = 1 on the first degraded cycle) -
-// pinning that recordAniListDegradation runs before the completion line.
-func TestCycleAniListDegradedWinsMappingStaleCompletionLine(t *testing.T) {
-	logger, recorder := capture.New()
-	store := &fakeStore{st: state.State{
+// never mapping-stale, and store the POST-update streak (1 on the first
+// degraded cycle).
+func TestCycleAniListDegradedWinsMappingStale(t *testing.T) {
+	logger := scoutTestLogger()
+	store := &fakeStore{st: State{
 		// Records present but fetched beyond the 1h refresh window, with the
 		// mapping URL unreachable: the map loads stale-but-usable (a
 		// *mapping.StaleMapError), while the unmapped SeaDex entry's needed
@@ -1757,86 +1311,33 @@ func TestCycleAniListDegradedWinsMappingStaleCompletionLine(t *testing.T) {
 	}}
 	sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
 	s := New(&Deps{
-		Logger:   logger,
-		Store:    store,
-		Library:  arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
-		Mapping:  unreachableMapLoader(t, scoutTestLogger()),
-		SeaDex:   &fakeSeaDex{entries: []seadex.Entry{{AniListID: 999}}},
-		Matcher:  match.New(match.Config{AniList: degradedMatcherAniList{}, Logger: scoutTestLogger()}),
-		Comparer: compare.New(compare.Config{}),
-		Notifier: notify.NewNotifier(scoutTestLogger(), nil),
-	})
-
-	if healthy := s.Cycle(t.Context()); !healthy {
-		t.Fatal("Cycle healthy=false, want true (stale map + AniList degradation is degraded, not unhealthy)")
-	}
-	if n := recorder.CountExact("cycle degraded"); n != 1 {
-		t.Errorf("'cycle degraded' count = %d, want exactly 1", n)
-	}
-	if reasons := degradedReasons(recorder); len(reasons) != 1 || reasons[0] != "anilist-degraded" {
-		t.Errorf("degraded reasons = %v, want [anilist-degraded] (the AniList arm outranks mapping-stale)", reasons)
-	}
-	if got, ok := recordAttr(recorder, "cycle degraded", "consecutive_anilist_degraded"); !ok || got != "1" {
-		t.Errorf("completion-line consecutive_anilist_degraded = %q (found=%t), want \"1\" (the post-update streak)", got, ok)
-	}
-}
-
-// TestCycleShutdownAfterShrunkenWalkKeepsWarnOmitsCompletionLine pins the
-// shrink arm's shutdown guard: a SIGTERM landing after a completed shrunken
-// walk (cancelling the SeaDex fetch) keeps the shrink WARN and the persisted
-// streak - the shrink evidence comes from the completed walk - but must NOT
-// emit the "cycle degraded" completion line (an interrupted cycle did not
-// complete), mirroring the walk-failed arm's no-completion-line rule.
-func TestCycleShutdownAfterShrunkenWalkKeepsWarnOmitsCompletionLine(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	logger, recorder := capture.New()
-	store := &fakeStore{st: state.State{
-		Mapping: frierenMappingCache(),
-		Library: library.Snapshot{Items: []library.Item{
-			{Arr: library.ArrSonarr, ArrID: 1, Title: "A"},
-			{Arr: library.ArrSonarr, ArrID: 2, Title: "B"},
-			{Arr: library.ArrSonarr, ArrID: 3, Title: "C"},
-			{Arr: library.ArrSonarr, ArrID: 4, Title: "D"},
-		}},
-	}}
-	// 1 series against a prior of 4 trips the shrink guard; the SeaDex fetch
-	// then cancels the cycle context, modelling the SIGTERM landing between
-	// the completed walk and the fetch.
-	sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
-	s := New(&Deps{
 		Logger:  logger,
 		Store:   store,
 		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
-		Mapping: fakeMapping{},
-		SeaDex:  &cancellingSeaDex{cancel: cancel},
+		Mapping: unreachableMapLoader(t, scoutTestLogger()),
+		SeaDex:  &fakeSeaDex{entries: []seadex.Entry{{AniListID: 999}}},
+		Matcher: match.New(match.Config{AniList: degradedMatcherAniList{}, Logger: scoutTestLogger()}),
 	})
 
-	if healthy := s.Cycle(ctx); !healthy {
-		t.Fatal("Cycle healthy=false, want true (a shrunken walk is degraded, not unhealthy)")
+	if healthy := timerPass(t.Context(), s); !healthy {
+		t.Fatal("Cycle healthy=false, want true (stale map + AniList degradation is degraded, not unhealthy)")
 	}
-	if n := recorder.CountLevel(slog.LevelWarn, "library walk shrank below half this arr's prior snapshot"); n != 1 {
-		t.Errorf("shrink WARN count = %d, want 1 (the shrink evidence comes from the completed walk)", n)
+	if reasons := degradedReasons(t, s); len(reasons) != 1 || reasons[0] != "anilist-degraded" {
+		t.Errorf("degraded reasons = %v, want [anilist-degraded] (the AniList arm outranks mapping-stale)", reasons)
 	}
-	if n := recorder.CountExact("cycle degraded"); n != 0 {
-		t.Errorf("'cycle degraded' count = %d, want 0 (a shutdown after the shrunken walk interrupted the cycle; no completion line)", n)
-	}
-	if store.st.ShrunkWalksByArr[library.ArrSonarr] != 1 {
-		t.Errorf("persisted ShrunkWalksByArr = %v, want {sonarr: 1} (the streak persists across the shutdown)", store.st.ShrunkWalksByArr)
+	if got := store.st.AniListDegraded; got != 1 {
+		t.Errorf("persisted AniListDegraded = %d, want 1 (the post-update streak)", got)
 	}
 }
 
-// TestCycleAniListEscalationFiresWhenPartialWalkWinsCompletionLine pins the
-// documented interaction cell of recordAniListDegradation: the escalation
-// fires on EVERY completed AniList-degraded cycle at the threshold, INCLUDING
-// one whose completion line the partial-walk switch arm wins - otherwise a
-// sustained AniList outage coexisting with a persistent partial walk would
-// advance the streak forever without ever alerting. The streak must advance
-// and persist, the ERROR must fire, and the completion line stays
-// partial-walk (the switch's first arm).
-func TestCycleAniListEscalationFiresWhenPartialWalkWinsCompletionLine(t *testing.T) {
+// TestCycleAniListFailsWhenPartialWalkWinsTheReason pins that the AniList
+// streak advances on EVERY completed AniList-degraded full check, INCLUDING
+// one whose degraded reason the partial-walk arm wins - otherwise a sustained
+// AniList outage beside a persistent partial walk would never turn AniList
+// Failing. The reason stays partial-walk (the switch's first arm).
+func TestCycleAniListFailsWhenPartialWalkWinsTheReason(t *testing.T) {
 	logger, recorder := capture.New()
-	store := &fakeStore{st: state.State{
+	store := &fakeStore{st: State{
 		Mapping: mapping.Cache{FetchedAt: time.Now(), Records: []mapping.Record{
 			{AniListID: 154587, TvdbID: 123, SeasonTvdb: 1},
 			// Id-less record: the entry NEEDS the AniList title lookup, which
@@ -1856,83 +1357,137 @@ func TestCycleAniListEscalationFiresWhenPartialWalkWinsCompletionLine(t *testing
 		failEpisodes: map[int]bool{8: true},
 	}
 	s := New(&Deps{
-		Logger:   logger,
-		Store:    store,
-		Library:  arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
-		Mapping:  fakeMapping{},
-		SeaDex:   &fakeSeaDex{entries: []seadex.Entry{{AniListID: 333}}},
-		Matcher:  match.New(match.Config{AniList: degradedMatcherAniList{}, Logger: scoutTestLogger()}),
-		Comparer: compare.New(compare.Config{}),
-		Notifier: notify.NewNotifier(scoutTestLogger(), nil),
+		Logger:  logger,
+		Store:   store,
+		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
+		Mapping: fakeMapping{},
+		SeaDex:  &fakeSeaDex{entries: []seadex.Entry{{AniListID: 333}}},
+		Matcher: match.New(match.Config{AniList: degradedMatcherAniList{}, Logger: scoutTestLogger()}),
 	})
 
-	if healthy := s.Cycle(t.Context()); !healthy {
+	if healthy := timerPass(t.Context(), s); !healthy {
 		t.Fatal("Cycle healthy=false, want true (partial walk + AniList degradation is degraded, not unhealthy)")
 	}
-	if reasons := degradedReasons(recorder); len(reasons) != 1 || reasons[0] != "partial-walk" {
-		t.Errorf("degraded reasons = %v, want [partial-walk] (the switch's first arm wins the completion line)", reasons)
+	if reasons := degradedReasons(t, s); len(reasons) != 1 || reasons[0] != "partial-walk" {
+		t.Errorf("degraded reasons = %v, want [partial-walk] (the switch's first arm wins the reason)", reasons)
 	}
-	const escalationMsg = "anilist lookups degraded repeatedly; matching incomplete and findings frozen for affected entries - inspect graphql.anilist.co reachability and egress"
-	if n := recorder.CountExact(escalationMsg); n != 1 {
-		t.Errorf("escalation count = %d, want 1 (the escalation must fire even when the partial-walk arm wins the completion line)", n)
+	if got := healthstate.AniList(*store.st.Observed.AniList); got.State != healthstate.Failing || got.Condition != degradation.AniListLookupsFailing {
+		t.Errorf("AniList verdict = %+v, want Failing with anilist-lookups-failing", got)
 	}
-	if n := recorder.CountLevel(slog.LevelError, escalationMsg); n != 1 {
-		t.Errorf("escalation ERROR count = %d, want 1 (the operator-alert contract requires ERROR, not a same-message downgrade)", n)
+	if n := recorder.CountLevel(slog.LevelError, ""); n != 0 {
+		t.Errorf("ERROR lines = %d, want 0", n)
 	}
 	if got := store.st.AniListDegraded; got != degradation.ReconcileEscalationThreshold {
 		t.Errorf("persisted AniListDegraded = %d, want %d (the streak must advance and persist under the combined degradation)", got, degradation.ReconcileEscalationThreshold)
 	}
 }
 
-// TestLoadMappingEscalatesOnTerminalNon2xxStreak pins the operator boundary: a
-// status whose only remedy is the operator (a 404 or 410 on the fixed mapping URL)
-// advances the persisted rejection streak, so a permanently refusing upstream
-// escalates the mapping log from WARN to ERROR once the streak reaches
-// degradation.TickEscalationThreshold consecutive cycles. The come-back-later row
-// is the other side: a 5xx neither advances the streak nor escalates, however long
-// it lasts, because this ERROR's remediation tells the operator to inspect the
-// upstream or delete state.json and a self-clearing outage needs neither.
-func TestLoadMappingEscalatesOnTerminalNon2xxStreak(t *testing.T) {
+// TestLoadMappingOneFailureIsDegraded pins the facts loadMapping gives the
+// mapping rule: one refused or failed refresh reads Degraded whatever the
+// kept map's age, and a trigger-only cadence counts in full-check intervals.
+// Every row logs one WARN.
+func TestLoadMappingOneFailureIsDegraded(t *testing.T) {
+	pass := 15 * time.Minute
 	for name, tc := range map[string]struct {
-		status      int
-		priorStreak int
-		wantStreak  int
-		wantError   bool
+		status   int
+		age      time.Duration
+		poll     time.Duration
+		interval time.Duration
 	}{
-		"404 below threshold stays WARN": {http.StatusNotFound, degradation.TickEscalationThreshold - 2, degradation.TickEscalationThreshold - 1, false},
-		"404 at threshold escalates":     {http.StatusNotFound, degradation.TickEscalationThreshold - 1, degradation.TickEscalationThreshold, true},
-		"410 at threshold escalates":     {http.StatusGone, degradation.TickEscalationThreshold - 1, degradation.TickEscalationThreshold, true},
-		"500 never escalates":            {http.StatusInternalServerError, degradation.TickEscalationThreshold - 1, degradation.TickEscalationThreshold - 1, false},
+		"404 one hour old":             {http.StatusNotFound, time.Hour, pass, pass},
+		"404 three hours old":          {http.StatusNotFound, 3 * time.Hour, pass, pass},
+		"500 one hour old":             {http.StatusInternalServerError, time.Hour, pass, pass},
+		"500 three hours old":          {http.StatusInternalServerError, 3 * time.Hour, pass, pass},
+		"500 three hours trigger-only": {http.StatusInternalServerError, 3 * time.Hour, 0, passes.FullCheckInterval},
+		"500 three hours every 48h":    {http.StatusInternalServerError, 3 * time.Hour, 48 * time.Hour, passes.FullCheckInterval},
 	} {
 		t.Run(name, func(t *testing.T) {
 			client, src := animapRelease(t, tc.status, nil)
 			logger, recorder := capture.New()
-			st := state.State{Mapping: mapping.Cache{
-				FetchedAt:         time.Now().Add(-2 * time.Hour),
-				Records:           []mapping.Record{{AniListID: 1, TvdbID: 100}},
-				RejectedRefreshes: tc.priorStreak,
+			now := time.Now()
+			st := State{Mapping: mapping.Cache{
+				FetchedAt: now.Add(-tc.age),
+				Records:   []mapping.Record{{AniListID: 1, TvdbID: 100}},
 			}}
 			s := New(&Deps{
-				Logger:  logger,
-				Mapping: mapping.NewLoader(client, src, mapping.WithRefresh(time.Hour), mapping.WithLogger(scoutTestLogger())),
+				Logger:       logger,
+				PollInterval: tc.poll,
+				Mapping:      mapping.NewLoader(client, src, mapping.WithRefresh(time.Hour), mapping.WithLogger(scoutTestLogger())),
 			})
 
-			mapCache, _, mapErr := s.loadMapping(t.Context(), &st)
-			if mapErr == nil {
-				t.Error("loadMapping with a terminal non-2xx returned nil error, want the degraded stale map")
+			if _, _, mapErr := s.loadMapping(t.Context(), &st); mapErr == nil {
+				t.Error("loadMapping with a failed refresh returned nil error, want the degraded stale map")
 			}
-			if mapCache.RejectedRefreshes != tc.wantStreak {
-				t.Errorf("RejectedRefreshes = %d, want %d (only an operator-remedy status advances the streak)", mapCache.RejectedRefreshes, tc.wantStreak)
+			if n := recorder.CountLevel(slog.LevelWarn, "mapping degraded"); n != 1 {
+				t.Errorf("mapping degraded WARN lines = %d, want 1", n)
 			}
-			warns := recorder.CountLevel(slog.LevelWarn, "mapping degraded")
-			errs := recorder.CountLevel(slog.LevelError, "mapping degraded")
-			if tc.wantError {
-				if errs != 1 || warns != 0 {
-					t.Errorf("escalated log counts: ERROR=%d WARN=%d, want exactly one ERROR and no WARN", errs, warns)
-				}
-			} else if warns != 1 || errs != 0 {
-				t.Errorf("below-threshold log counts: WARN=%d ERROR=%d, want exactly one WARN and no ERROR", warns, errs)
+			if n := recorder.CountLevel(slog.LevelError, ""); n != 0 {
+				t.Errorf("ERROR lines = %d, want 0", n)
+			}
+			f := *st.Observed.Mapping
+			if f.PassInterval != tc.interval {
+				t.Errorf("PassInterval = %v, want %v", f.PassInterval, tc.interval)
+			}
+			f.Now = now
+			if got := healthstate.Mapping(f); got.State != healthstate.Degraded || got.Reason != "mapping_stale" {
+				t.Errorf("mapping verdict = %+v, want Degraded, reason mapping_stale", got)
 			}
 		})
+	}
+}
+
+// TestLoadMappingCountsDailyRefreshesOnALongInterval: with quick checks
+// every 48 hours the refresh still runs at each daily full check, so a
+// failed run escalates after 8 days, not 8 quick intervals.
+func TestLoadMappingCountsDailyRefreshesOnALongInterval(t *testing.T) {
+	client, src := animapRelease(t, http.StatusInternalServerError, nil)
+	now := time.Now()
+	st := State{Mapping: mapping.Cache{
+		FetchedAt: now.Add(-9 * 24 * time.Hour),
+		Records:   []mapping.Record{{AniListID: 1, TvdbID: 100}},
+	}}
+	s := New(&Deps{
+		Logger:       scoutTestLogger(),
+		PollInterval: 48 * time.Hour,
+		Mapping:      mapping.NewLoader(client, src, mapping.WithRefresh(time.Hour), mapping.WithLogger(scoutTestLogger())),
+	})
+	if _, _, mapErr := s.loadMapping(t.Context(), &st); mapErr == nil {
+		t.Fatal("loadMapping with a failed refresh returned nil error, want the degraded stale map")
+	}
+	f := *st.Observed.Mapping
+	f.Now, f.RunStart = now, now.Add(-8*24*time.Hour-time.Minute)
+	want := healthstate.Verdict{State: healthstate.Failing, Reason: "mapping_stale", Condition: degradation.MappingStale}
+	if got := healthstate.Mapping(f); got != want {
+		t.Errorf("mapping verdict 8 days and a minute into the failed run = %+v, want %+v", got, want)
+	}
+}
+
+// TestSeaDexFactsMarkTheCatalogueFetch pins that only a pass's catalogue
+// fetch says it fetched, so a quick check's latches never move the
+// catalogue's read.
+func TestSeaDexFactsMarkTheCatalogueFetch(t *testing.T) {
+	store := &fakeStore{}
+	s := New(&Deps{
+		Logger:  scoutTestLogger(),
+		Store:   store,
+		Feed:    &fakeFeed{},
+		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{&fakeSonarr{}}, Logger: scoutTestLogger()}),
+	})
+	for _, tc := range []struct {
+		err        error
+		name       string
+		wantFailed bool
+	}{
+		{name: "a fetched catalogue"},
+		{name: "a failed fetch", err: errors.New("seadex down"), wantFailed: true},
+	} {
+		var st State
+		s.recordSeaDexFetch(t.Context(), &st, cycleOutcomes{seadex: tc.err}, true)
+		if got := st.Observed.SeaDex; got == nil || !got.Fetched || got.LastFailed != tc.wantFailed {
+			t.Errorf("%s: SeaDex facts = %+v, want Fetched with LastFailed %t", tc.name, got, tc.wantFailed)
+		}
+	}
+	if got := s.SeaDexLatches(healthstate.SeaDexFacts{}); got.Fetched {
+		t.Errorf("the quick check's latches = %+v, want no fetch", got)
 	}
 }

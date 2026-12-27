@@ -1,0 +1,7 @@
+{
+  "code": "last_method",
+  "message": "the save would leave no way to sign in",
+  "remediation": "Keep another working sign-in method before this change.",
+  "reason": "oidc",
+  "request_id": "req-01"
+}

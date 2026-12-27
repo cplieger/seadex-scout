@@ -24,40 +24,27 @@ func TestShrunk(t *testing.T) {
 	}
 }
 
-// TestAdvanceIsTheTransitionRuleForBothCadences pins the rule the reconcile- and
-// tick-cadence streaks share. The reset arm is the half that could drift: a streak
-// counts CONSECUTIVE failures, so evidence of success has to zero it.
-func TestAdvanceIsTheTransitionRuleForBothCadences(t *testing.T) {
+// TestAdvance pins the streak rule: a streak counts CONSECUTIVE degraded
+// passes, so a degraded pass adds one and any other pass zeroes it.
+func TestAdvance(t *testing.T) {
 	t.Parallel()
 	tests := map[string]struct {
 		start     int
 		degraded  bool
-		escalate  int
 		wantCount int
-		wantFired bool
 	}{
-		"first failure below threshold":      {start: 0, degraded: true, escalate: 2, wantCount: 1, wantFired: false},
-		"reaching the threshold fires":       {start: 1, degraded: true, escalate: 2, wantCount: 2, wantFired: true},
-		"past the threshold keeps firing":    {start: 9, degraded: true, escalate: 2, wantCount: 10, wantFired: true},
-		"success resets from a long streak":  {start: 47, degraded: false, escalate: 2, wantCount: 0, wantFired: false},
-		"success on a zero streak is a noop": {start: 0, degraded: false, escalate: 2, wantCount: 0, wantFired: false},
-		"the tick cadence uses the same rule with its own number": {
-			start: 7, degraded: true, escalate: TickEscalationThreshold, wantCount: 8, wantFired: true,
-		},
-		"the tick cadence does not fire at the reconcile number": {
-			start: 1, degraded: true, escalate: TickEscalationThreshold, wantCount: 2, wantFired: false,
-		},
+		"a first failure":                    {start: 0, degraded: true, wantCount: 1},
+		"a failure extends a long streak":    {start: 9, degraded: true, wantCount: 10},
+		"success resets from a long streak":  {start: 47, degraded: false, wantCount: 0},
+		"success on a zero streak is a noop": {start: 0, degraded: false, wantCount: 0},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			counter := tc.start
-			fired := Advance(&counter, tc.degraded, tc.escalate)
+			Advance(&counter, tc.degraded)
 			if counter != tc.wantCount {
 				t.Errorf("counter = %d, want %d", counter, tc.wantCount)
-			}
-			if fired != tc.wantFired {
-				t.Errorf("fired = %v, want %v", fired, tc.wantFired)
 			}
 		})
 	}
@@ -73,10 +60,6 @@ func TestCadenceThresholdsAreDistinctAndOrdered(t *testing.T) {
 	if TickEscalationThreshold <= ReconcileEscalationThreshold {
 		t.Errorf("TickEscalationThreshold (%d) must exceed ReconcileEscalationThreshold (%d): the tick runs far more often, so it needs more consecutive failures to mean the same elapsed time",
 			TickEscalationThreshold, ReconcileEscalationThreshold)
-	}
-	if ShrunkWalkAcceptThreshold <= ReconcileEscalationThreshold {
-		t.Errorf("ShrunkWalkAcceptThreshold (%d) must exceed ReconcileEscalationThreshold (%d), or the guard would accept the smaller library before it ever escalated to ERROR",
-			ShrunkWalkAcceptThreshold, ReconcileEscalationThreshold)
 	}
 }
 

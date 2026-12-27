@@ -1,0 +1,38 @@
+{
+  "prowlarr": {
+    "last_at": "2026-11-09T14:30:00Z",
+    "last_class": "malformed",
+    "last_error": "decode torznab: unexpected EOF",
+    "harvest_latch": "malformed",
+    "failures": [
+      {
+        "class": "malformed",
+        "count": 3
+      },
+      {
+        "class": "unavailable",
+        "count": 1
+      }
+    ],
+    "latency_ms": 840,
+    "successes": 12
+  },
+  "component": {
+    "since": "2026-11-09T14:30:00Z",
+    "gate": {
+      "until": "2026-11-09T14:30:00Z",
+      "health": "degraded",
+      "code": "credential_wait"
+    },
+    "id": "prowlarr:nyaa",
+    "kind": "prowlarr",
+    "state": "degraded",
+    "reason": "harvest_latched"
+  },
+  "episodes": [],
+  "store_epoch": "0123456789abcdeffedcba9876543210",
+  "build": "v3.0.0-dev.3",
+  "rev": 4812,
+  "seq": 90311,
+  "wire": 1
+}

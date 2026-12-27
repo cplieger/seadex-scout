@@ -1,0 +1,126 @@
+{
+  "totals": {
+    "grabs": 1,
+    "problems_open": 1,
+    "problems_ended": 0,
+    "copies_removed": 2
+  },
+  "items": [
+    {
+      "grab": {
+        "created_at": "2026-11-09T12:00:00Z",
+        "state_at": "2026-11-09T14:30:00Z",
+        "grabbed_at": "2026-11-09T12:00:00Z",
+        "progress": 42,
+        "arr": "sonarr",
+        "source": "feed",
+        "state": "downloading",
+        "step": "downloading",
+        "title": "[Best] Frieren S01",
+        "indexer": "seadex-scout (Nyaa)",
+        "step_message": [
+          "Downloading"
+        ],
+        "id": 7,
+        "seq": 90300,
+        "al_id": 154587,
+        "item": 501,
+        "episode_count": 28,
+        "imported_count": 0,
+        "in_progress": true,
+        "baseline": false
+      },
+      "kind": "grab",
+      "seq": 90300
+    },
+    {
+      "problem": {
+        "started": "2026-11-09T12:00:00Z",
+        "failure": {
+          "code": "arr_unreachable",
+          "cause": "refused"
+        },
+        "component": "arr:sonarr",
+        "arr": "sonarr",
+        "reason": "walk_failed",
+        "worst": "failing",
+        "id": 12
+      },
+      "kind": "problem",
+      "seq": 90200
+    },
+    {
+      "run": {
+        "queued": "2026-11-09T12:00:00Z",
+        "started": "2026-11-09T12:00:00Z",
+        "finished": "2026-11-09T14:30:00Z",
+        "kind": "reconcile",
+        "trigger": "timer",
+        "outcome": "degraded",
+        "phase": "publishing",
+        "reasons": [
+          "walk-failed"
+        ],
+        "skipped": [
+          {
+            "failure": {
+              "code": "arr_unreachable",
+              "cause": "refused"
+            },
+            "arr": "sonarr",
+            "reason": "walk-failed"
+          }
+        ],
+        "phase_durations": [
+          {
+            "phase": "started",
+            "duration_ms": 400
+          },
+          {
+            "phase": "walking_sonarr",
+            "duration_ms": 31000
+          },
+          {
+            "phase": "checking_mapping",
+            "duration_ms": 900
+          },
+          {
+            "phase": "fetching_catalogue",
+            "duration_ms": 12500
+          },
+          {
+            "phase": "building_feed",
+            "duration_ms": 2100
+          },
+          {
+            "phase": "matching",
+            "duration_ms": 3300
+          },
+          {
+            "phase": "publishing",
+            "duration_ms": 1800
+          }
+        ],
+        "id": 88,
+        "step": 8,
+        "steps": 8,
+        "judged": 700,
+        "changed": 3,
+        "removed": 2,
+        "findings": 1,
+        "new_items": 4,
+        "baseline": false
+      },
+      "kind": "pass",
+      "seq": 90100
+    }
+  ],
+  "next_cursor": "c2VhbGVkLW5leHQ",
+  "offset": 0,
+  "total": 120,
+  "store_epoch": "0123456789abcdeffedcba9876543210",
+  "build": "v3.0.0-dev.3",
+  "rev": 4812,
+  "seq": 90311,
+  "wire": 1
+}

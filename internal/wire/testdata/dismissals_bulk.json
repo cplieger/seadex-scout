@@ -1,0 +1,20 @@
+{
+  "items": [
+    {
+      "arr": "sonarr",
+      "outcome": "dismissed",
+      "al_id": 154587
+    },
+    {
+      "arr": "radarr",
+      "outcome": "changed",
+      "al_id": 154587
+    },
+    {
+      "arr": "radarr",
+      "outcome": "not_found",
+      "al_id": 2
+    }
+  ],
+  "skipped": 2
+}

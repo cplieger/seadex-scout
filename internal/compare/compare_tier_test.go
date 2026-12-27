@@ -52,7 +52,7 @@ func TestCompareTierOnBetterRelease(t *testing.T) {
 			entry := seadex.Entry{AniListID: 154587, Torrents: append([]seadex.Torrent{best}, tt.others...)}
 			m := match.Match{Item: item, Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: 1}}
 
-			got := comparer(tt.opts).Compare([]match.Match{m})
+			got := Findings(comparer(tt.opts).Compare([]match.Match{m}))
 
 			if len(got) != 1 {
 				t.Fatalf("Compare(held %s) = %+v, want one finding", tt.held, got)
@@ -90,7 +90,7 @@ func TestCompareTierOnlyOnBetterRelease(t *testing.T) {
 			}}
 			m := match.Match{Item: item, Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: 1}}
 
-			got := comparer(filter.Options{}).Compare([]match.Match{m})
+			got := Findings(comparer(filter.Options{}).Compare([]match.Match{m}))
 
 			if len(got) != 1 || got[0].Status != tt.wantStatus {
 				t.Fatalf("Compare(held %v, incomplete %v) = %+v, want one %s finding", tt.held, tt.incomplete, got, tt.wantStatus)
@@ -102,11 +102,10 @@ func TestCompareTierOnlyOnBetterRelease(t *testing.T) {
 	}
 }
 
-// TestCompareTierHidesAnimeBytesWhenOff pins the one source the tier skips: a
-// definite AnimeBytes release is invisible with the toggle off, as in the
-// report, so holding its group reads as unlisted there and as listed with the
-// toggle on.
-func TestCompareTierHidesAnimeBytesWhenOff(t *testing.T) {
+// TestCompareTierCountsAnimeBytesWhenOff pins that the tier reads what the copy
+// holds whatever its tracker: holding an alt listed only on AnimeBytes is the
+// alt tier with the toggle off as with it on.
+func TestCompareTierCountsAnimeBytesWhenOff(t *testing.T) {
 	item := &library.Item{Title: "Frieren", Groups: []string{"pmr"}, SeasonGroups: map[int][]string{1: {"pmr"}}}
 	entry := seadex.Entry{AniListID: 154587, Torrents: []seadex.Torrent{
 		{IsBest: true, ReleaseGroup: "SubsPlease", Tracker: "Nyaa", URL: "https://nyaa.si/view/1"},
@@ -117,10 +116,10 @@ func TestCompareTierHidesAnimeBytesWhenOff(t *testing.T) {
 		c    *Comparer
 		want findingTier
 	}{
-		{c: comparer(filter.Options{}), want: tierUnlisted},
+		{c: comparer(filter.Options{}), want: TierAlt},
 		{c: abComparer(), want: TierAlt},
 	} {
-		got := tc.c.Compare([]match.Match{m})
+		got := Findings(tc.c.Compare([]match.Match{m}))
 		if len(got) != 1 || got[0].Status != StatusBetter {
 			t.Fatalf("Compare(animebytes=%v) = %+v, want one better_release finding", tc.c.animeBytes, got)
 		}

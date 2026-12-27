@@ -8,15 +8,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/runesafe/v3"
+	"github.com/cplieger/go/textsafe"
 )
 
 // FuzzParseTorznab exercises the Prowlarr Torznab XML parser on arbitrary bytes.
 // Prowlarr forwards a tracker's parsed response, so the title/URL/attr fields
 // are ultimately tracker-controlled: the parser must never panic, and every item
 // it accepts must survive a render->re-parse round trip with stable fields after
-// the renderer's documented normalization (default anime category, seeders floor,
-// and GUID fallback). This is the display/pass-through decode boundary the feed
+// the renderer's documented normalization (default anime category and seeders
+// floor). This is the display/pass-through decode boundary the feed
 // re-renders, so the invariant pins the fields Sonarr/Radarr consume rather than
 // merely checking the item count.
 func FuzzParseTorznab(f *testing.F) {
@@ -41,10 +41,9 @@ func FuzzParseTorznab(f *testing.F) {
 		reparsed, err := parseTorznab([]byte(rendered))
 		if err != nil {
 			// An input accepted near the decode limits can re-render
-			// slightly larger than it parsed (fixed rendered attr names,
-			// the guid fallback duplicating a URL into a second element),
-			// so a fail-closed limit rejection on re-parse is a valid
-			// outcome. Any other re-parse failure is a fidelity bug.
+			// slightly larger than it parsed (the renderer writes its own
+			// fixed attr names), so a fail-closed limit rejection on
+			// re-parse is a valid outcome. Any other re-parse failure is a fidelity bug.
 			if _, ok := errors.AsType[*torznabLimitError](err); ok {
 				return
 			}
@@ -94,18 +93,17 @@ func FuzzParseTorznab(f *testing.F) {
 }
 
 func normalizedRenderedItem(it item) item {
-	it.GUID = it.guid()
-	// escTo sanitizes every rendered text field (runesafe.Sanitize maps
+	// escTo sanitizes every rendered text field (textsafe.Sanitize maps
 	// C1/bidi/U+2028-class runes and DEL to spaces, invalid UTF-8 to
 	// U+FFFD) and toItem re-trims on re-parse; and pubDate renders at
 	// RFC1123Z second precision while parsePubDate's RFC3339 layout
 	// accepts fractional seconds on input. Mirror both, or a valid XML
 	// input carrying such runes (or a fractional pubDate) fails the
 	// round trip spuriously.
-	it.Title = strings.TrimSpace(runesafe.Sanitize(it.Title))
-	it.GUID = strings.TrimSpace(runesafe.Sanitize(it.GUID))
-	it.InfoURL = strings.TrimSpace(runesafe.Sanitize(it.InfoURL))
-	it.DownloadURL = strings.TrimSpace(runesafe.Sanitize(it.DownloadURL))
+	it.Title = strings.TrimSpace(textsafe.Sanitize(it.Title))
+	it.GUID = strings.TrimSpace(textsafe.Sanitize(it.GUID))
+	it.InfoURL = strings.TrimSpace(textsafe.Sanitize(it.InfoURL))
+	it.DownloadURL = strings.TrimSpace(textsafe.Sanitize(it.DownloadURL))
 	// writeItem renders the epoch for an unknown date, so the re-parse
 	// returns the epoch rather than the zero time.
 	if it.PubDate.IsZero() {

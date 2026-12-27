@@ -1,0 +1,13 @@
+{
+  "saved_at": "2026-11-09T14:30:00Z",
+  "display": {
+    "columns": [
+      "verdict"
+    ],
+    "include_alt_upgrades": false,
+    "shortcuts_off": true
+  },
+  "part": "display",
+  "tag": "9f86d081884c7d65.4",
+  "version": 4
+}

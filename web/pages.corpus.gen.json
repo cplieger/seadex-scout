@@ -1,0 +1,437 @@
+[
+  {
+    "params": {},
+    "path": "/",
+    "name": "overview"
+  },
+  {
+    "path": "/./",
+    "redirect": "/",
+    "serverOnly": true
+  },
+  {
+    "path": "/x/../",
+    "redirect": "/",
+    "serverOnly": true
+  },
+  {
+    "path": "/%2e%2e",
+    "serverOnly": true
+  },
+  {
+    "path": "//",
+    "redirect": "/"
+  },
+  {
+    "params": {},
+    "path": "/?q=1",
+    "name": "overview"
+  },
+  {
+    "path": "//?q=1",
+    "redirect": "/?q=1"
+  },
+  {
+    "params": {},
+    "path": "/library",
+    "name": "library"
+  },
+  {
+    "path": "/library/"
+  },
+  {
+    "path": "/./library",
+    "redirect": "/library",
+    "serverOnly": true
+  },
+  {
+    "path": "/x/../library",
+    "redirect": "/library",
+    "serverOnly": true
+  },
+  {
+    "path": "/library/%2e%2e",
+    "serverOnly": true
+  },
+  {
+    "path": "//library",
+    "redirect": "/library"
+  },
+  {
+    "params": {},
+    "path": "/library?q=1",
+    "name": "library"
+  },
+  {
+    "path": "//library?q=1",
+    "redirect": "/library?q=1"
+  },
+  {
+    "params": {
+      "id": "a"
+    },
+    "path": "/entry/a",
+    "name": "entry"
+  },
+  {
+    "path": "/entry/a/"
+  },
+  {
+    "path": "/./entry/a",
+    "redirect": "/entry/a",
+    "serverOnly": true
+  },
+  {
+    "path": "/x/../entry/a",
+    "redirect": "/entry/a",
+    "serverOnly": true
+  },
+  {
+    "params": {
+      "id": ".."
+    },
+    "path": "/entry/%2e%2e",
+    "name": "entry",
+    "serverOnly": true
+  },
+  {
+    "path": "//entry/a",
+    "redirect": "/entry/a"
+  },
+  {
+    "params": {
+      "id": "a"
+    },
+    "path": "/entry/a?q=1",
+    "name": "entry"
+  },
+  {
+    "path": "//entry/a?q=1",
+    "redirect": "/entry/a?q=1"
+  },
+  {
+    "params": {
+      "id": "a/b"
+    },
+    "path": "/entry/a%2Fb",
+    "name": "entry"
+  },
+  {
+    "params": {
+      "id": "é"
+    },
+    "path": "/entry/%C3%A9",
+    "name": "entry"
+  },
+  {
+    "params": {
+      "id": "a b"
+    },
+    "path": "/entry/a%20b",
+    "name": "entry"
+  },
+  {
+    "params": {},
+    "path": "/activity",
+    "name": "activity"
+  },
+  {
+    "path": "/activity/"
+  },
+  {
+    "path": "/./activity",
+    "redirect": "/activity",
+    "serverOnly": true
+  },
+  {
+    "path": "/x/../activity",
+    "redirect": "/activity",
+    "serverOnly": true
+  },
+  {
+    "path": "/activity/%2e%2e",
+    "serverOnly": true
+  },
+  {
+    "path": "//activity",
+    "redirect": "/activity"
+  },
+  {
+    "params": {},
+    "path": "/activity?q=1",
+    "name": "activity"
+  },
+  {
+    "path": "//activity?q=1",
+    "redirect": "/activity?q=1"
+  },
+  {
+    "params": {},
+    "path": "/releases",
+    "name": "releases"
+  },
+  {
+    "path": "/releases/"
+  },
+  {
+    "path": "/./releases",
+    "redirect": "/releases",
+    "serverOnly": true
+  },
+  {
+    "path": "/x/../releases",
+    "redirect": "/releases",
+    "serverOnly": true
+  },
+  {
+    "path": "/releases/%2e%2e",
+    "serverOnly": true
+  },
+  {
+    "path": "//releases",
+    "redirect": "/releases"
+  },
+  {
+    "params": {},
+    "path": "/releases?q=1",
+    "name": "releases"
+  },
+  {
+    "path": "//releases?q=1",
+    "redirect": "/releases?q=1"
+  },
+  {
+    "params": {},
+    "path": "/settings",
+    "name": "settings"
+  },
+  {
+    "path": "/settings/"
+  },
+  {
+    "path": "/./settings",
+    "redirect": "/settings",
+    "serverOnly": true
+  },
+  {
+    "path": "/x/../settings",
+    "redirect": "/settings",
+    "serverOnly": true
+  },
+  {
+    "params": {
+      "part": ".."
+    },
+    "path": "/settings/%2e%2e",
+    "name": "settingsPart",
+    "serverOnly": true
+  },
+  {
+    "path": "//settings",
+    "redirect": "/settings"
+  },
+  {
+    "params": {},
+    "path": "/settings?q=1",
+    "name": "settings"
+  },
+  {
+    "path": "//settings?q=1",
+    "redirect": "/settings?q=1"
+  },
+  {
+    "params": {
+      "part": "a"
+    },
+    "path": "/settings/a",
+    "name": "settingsPart"
+  },
+  {
+    "path": "/settings/a/"
+  },
+  {
+    "path": "/./settings/a",
+    "redirect": "/settings/a",
+    "serverOnly": true
+  },
+  {
+    "path": "/x/../settings/a",
+    "redirect": "/settings/a",
+    "serverOnly": true
+  },
+  {
+    "path": "//settings/a",
+    "redirect": "/settings/a"
+  },
+  {
+    "params": {
+      "part": "a"
+    },
+    "path": "/settings/a?q=1",
+    "name": "settingsPart"
+  },
+  {
+    "path": "//settings/a?q=1",
+    "redirect": "/settings/a?q=1"
+  },
+  {
+    "params": {
+      "part": "a/b"
+    },
+    "path": "/settings/a%2Fb",
+    "name": "settingsPart"
+  },
+  {
+    "params": {
+      "part": "é"
+    },
+    "path": "/settings/%C3%A9",
+    "name": "settingsPart"
+  },
+  {
+    "params": {
+      "part": "a b"
+    },
+    "path": "/settings/a%20b",
+    "name": "settingsPart"
+  },
+  {
+    "params": {},
+    "path": "/setup",
+    "name": "setup"
+  },
+  {
+    "path": "/setup/"
+  },
+  {
+    "path": "/./setup",
+    "redirect": "/setup",
+    "serverOnly": true
+  },
+  {
+    "path": "/x/../setup",
+    "redirect": "/setup",
+    "serverOnly": true
+  },
+  {
+    "params": {
+      "step": ".."
+    },
+    "path": "/setup/%2e%2e",
+    "name": "setupStep",
+    "serverOnly": true
+  },
+  {
+    "path": "//setup",
+    "redirect": "/setup"
+  },
+  {
+    "params": {},
+    "path": "/setup?q=1",
+    "name": "setup"
+  },
+  {
+    "path": "//setup?q=1",
+    "redirect": "/setup?q=1"
+  },
+  {
+    "params": {
+      "step": "a"
+    },
+    "path": "/setup/a",
+    "name": "setupStep"
+  },
+  {
+    "path": "/setup/a/"
+  },
+  {
+    "path": "/./setup/a",
+    "redirect": "/setup/a",
+    "serverOnly": true
+  },
+  {
+    "path": "/x/../setup/a",
+    "redirect": "/setup/a",
+    "serverOnly": true
+  },
+  {
+    "path": "//setup/a",
+    "redirect": "/setup/a"
+  },
+  {
+    "params": {
+      "step": "a"
+    },
+    "path": "/setup/a?q=1",
+    "name": "setupStep"
+  },
+  {
+    "path": "//setup/a?q=1",
+    "redirect": "/setup/a?q=1"
+  },
+  {
+    "params": {
+      "step": "a/b"
+    },
+    "path": "/setup/a%2Fb",
+    "name": "setupStep"
+  },
+  {
+    "params": {
+      "step": "é"
+    },
+    "path": "/setup/%C3%A9",
+    "name": "setupStep"
+  },
+  {
+    "params": {
+      "step": "a b"
+    },
+    "path": "/setup/a%20b",
+    "name": "setupStep"
+  },
+  {
+    "params": {},
+    "path": "/login",
+    "name": "login"
+  },
+  {
+    "path": "/login/"
+  },
+  {
+    "path": "/./login",
+    "redirect": "/login",
+    "serverOnly": true
+  },
+  {
+    "path": "/x/../login",
+    "redirect": "/login",
+    "serverOnly": true
+  },
+  {
+    "path": "/login/%2e%2e",
+    "serverOnly": true
+  },
+  {
+    "path": "//login",
+    "redirect": "/login"
+  },
+  {
+    "params": {},
+    "path": "/login?q=1",
+    "name": "login"
+  },
+  {
+    "path": "//login?q=1",
+    "redirect": "/login?q=1"
+  },
+  {
+    "path": "/no-such-page"
+  },
+  {
+    "path": "/api"
+  },
+  {
+    "path": "/api/x"
+  }
+]

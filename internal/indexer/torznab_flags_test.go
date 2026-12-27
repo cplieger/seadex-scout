@@ -56,10 +56,10 @@ func markerIndexer(t *testing.T, isBest bool) *Indexer {
 			Files: []seadex.File{{Length: 100, Name: "Some Anime - S01E01 (1080p) [PMR].mkv"}},
 		}},
 	}}
-	path := filepath.Join(t.TempDir(), "feed.json")
+	path := filepath.Join(t.TempDir(), "feed")
 	seedEmptyFeed(t, path)
 	info := func(int) EntryInfo { return EntryInfo{Title: "Some Anime"} }
-	if err := newTestWriter(path, "", false).Rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
+	if err := newTestWriter(t, path, "", false).rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -67,7 +67,7 @@ func markerIndexer(t *testing.T, isBest bool) *Indexer {
 		_, _ = io.WriteString(w, strings.ReplaceAll(sampleFeed, "http://prowlarr:9696", "http://"+r.Host))
 	}))
 	t.Cleanup(srv.Close)
-	return warmedIndexer(&Config{APIKey: "k", SnapshotPath: path, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "pk"}, nil, srv.Client())
+	return warmedIndexer(&Config{Keys: envKey("k"), Feed: storeAt(t, path).feed, NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "pk"}, nil, srv.Client())
 }
 
 // TestServedItemsCarryTheMarkerPair decodes served items with the arrs' flag

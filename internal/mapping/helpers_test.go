@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -123,12 +124,16 @@ func seriesEntries(n int) []entry {
 }
 
 // release is a GitHub-shaped release host over TLS: releases/latest answers
-// a 302 to the current tag's page, and each tag serves animap.json and its
-// sidecar. Tests swap the answers through the hooks.
+// a 302 to the current tag's page, the API serves the tag's release record,
+// and each tag serves animap.json and its sidecar. Tests swap the answers
+// through the hooks.
 type release struct {
 	srv *httptest.Server
 	// latest, when set, answers releases/latest instead.
 	latest http.HandlerFunc
+	// author is the release record's creator and uploader; "" is the
+	// publishing workflow's account.
+	author string
 	// asset, when set, answers an asset request instead, returning false to
 	// fall back to the stored assets.
 	asset    func(w http.ResponseWriter, r *http.Request) bool
@@ -193,10 +198,12 @@ func (r *release) downloads() int {
 func (r *release) serve(w http.ResponseWriter, req *http.Request) {
 	r.mu.Lock()
 	r.requests = append(r.requests, req.URL.Path)
-	tag, body, sidecar, latest, asset := r.tag, r.body, r.sidecar, r.latest, r.asset
+	tag, body, sidecar, latest, asset, author := r.tag, r.body, r.sidecar, r.latest, r.asset, r.author
 	r.mu.Unlock()
 	prefix := "/" + DefaultRepo + "/releases/"
 	switch p := req.URL.Path; {
+	case p == recordPath(tag):
+		_, _ = w.Write(releaseRecord(tag, cmp.Or(author, publisher), body))
 	case p == prefix+"latest":
 		if latest != nil {
 			latest(w, req)
@@ -217,4 +224,43 @@ func (r *release) serve(w http.ResponseWriter, req *http.Request) {
 // assetPath is the request path of tag's animap.json, plus suffix.
 func assetPath(tag, suffix string) string {
 	return fmt.Sprintf("/%s/releases/download/%s/animap.json%s", DefaultRepo, tag, suffix)
+}
+
+// publisher is the account GitHub reports for a release its publishing
+// workflow made (mapread's provenance rule).
+const publisher = "github-actions[bot]"
+
+// recordPath is the request path of tag's release record on a GitHub
+// Enterprise-shaped API, which mapread reads for any base but github.com.
+func recordPath(tag string) string {
+	return "/api/v3/repos/" + DefaultRepo + "/releases/tags/" + tag
+}
+
+// releaseRecord is tag's GitHub release record: made by author, who also
+// uploaded animap.json, whose digest is body's, and its sidecar.
+func releaseRecord(tag, author string, body []byte) []byte {
+	sum := sha256.Sum256(body)
+	type login struct {
+		Login string `json:"login"`
+	}
+	type asset struct {
+		Uploader login  `json:"uploader"`
+		Name     string `json:"name"`
+		Digest   string `json:"digest,omitempty"`
+	}
+	b, _ := json.Marshal(struct {
+		Tag    string  `json:"tag_name"`
+		Author login   `json:"author"`
+		Assets []asset `json:"assets"`
+	}{tag, login{author}, []asset{
+		{Name: "animap.json", Uploader: login{author}, Digest: "sha256:" + hex.EncodeToString(sum[:])},
+		{Name: "animap.json.sha256", Uploader: login{author}},
+	}})
+	return b
+}
+
+// reader is the Reader of l's downloads.
+func (l *Loader) reader() Reader {
+	r := l.refresher.Reader()
+	return Reader{Build: r.Build, Limits: r.Limits, Version: r.Version}
 }

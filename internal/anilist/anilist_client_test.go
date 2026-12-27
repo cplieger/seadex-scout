@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/httpx/v5"
+	"github.com/cplieger/go/httpclient"
+	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/appinfo"
-	"github.com/cplieger/slogx/capture"
 )
 
 // verdictName renders a Verdict for a failure message; a bare uint8 tells the
@@ -36,10 +36,10 @@ func verdictName(v Verdict) string {
 }
 
 // TestDoCapsHostileRetryAfterAndPenalizesThrottle proves a pathological server-supplied
-// Retry-After cannot stall the client: the 429 becomes a *httpx.RateLimitError whose hint
-// is clamped, and the shared throttle is penalized so subsequent lookups wait the clamped
+// Retry-After cannot stall the client: the 429 becomes a *httpclient.StatusError whose
+// RetryAfter is clamped, and the shared throttle is penalized so subsequent lookups wait the clamped
 // window too. The ceiling is maxThrottlePenalty, the POLITENESS one. The assertion goes
-// vacuous under httpx.ParseRetryAfter, which caps at 60s inside the library: a hostile
+// vacuous under httpclient.ParseRetryAfter, which caps at 60s inside the library: a hostile
 // header would never reach the app's own ceiling, and the two 429 shapes (Retry-After
 // here, X-RateLimit-Reset in TestDo429WithHostileResetHeaderIsCapped) would disagree by
 // 5x on the same stated window.
@@ -54,9 +54,9 @@ func TestDoCapsHostileRetryAfterAndPenalizesThrottle(t *testing.T) {
 	c := NewClient(srv.Client(), srv.URL, WithRate(60))
 	_, err := c.do(t.Context(), []byte(`{}`))
 
-	var rle *httpx.RateLimitError
-	if !errors.As(err, &rle) {
-		t.Fatalf("do() err = %v, want *httpx.RateLimitError", err)
+	var rle *httpclient.StatusError
+	if !errors.As(err, &rle) || rle.Code != http.StatusTooManyRequests {
+		t.Fatalf("do() err = %v, want a 429 *httpclient.StatusError", err)
 	}
 	if rle.RetryAfter != maxThrottlePenalty {
 		t.Errorf("RetryAfter = %v, want clamped at %v", rle.RetryAfter, maxThrottlePenalty)
@@ -100,8 +100,8 @@ func TestBackOffWarnsFromTheImplausibleWindowEdge(t *testing.T) {
 }
 
 // TestDo429WithoutRetryAfterUsesDefault pins the fallback wait when the 429
-// carries no Retry-After header, and the stable error message the retry loop
-// and degraded-lookup logs carry.
+// carries no Retry-After header, and the stable error message the
+// degraded-lookup logs carry.
 func TestDo429WithoutRetryAfterUsesDefault(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusTooManyRequests)
@@ -111,14 +111,14 @@ func TestDo429WithoutRetryAfterUsesDefault(t *testing.T) {
 	c := NewClient(srv.Client(), srv.URL, WithRate(60))
 	_, err := c.do(t.Context(), []byte(`{}`))
 
-	var rle *httpx.RateLimitError
-	if !errors.As(err, &rle) {
-		t.Fatalf("do() err = %v, want *httpx.RateLimitError", err)
+	var rle *httpclient.StatusError
+	if !errors.As(err, &rle) || rle.Code != http.StatusTooManyRequests {
+		t.Fatalf("do() err = %v, want a 429 *httpclient.StatusError", err)
 	}
 	if rle.RetryAfter != defaultRetryAfter {
 		t.Errorf("RetryAfter = %v, want the %v default", rle.RetryAfter, defaultRetryAfter)
 	}
-	if got, want := rle.Error(), "anilist: rate limited (429)"; got != want {
+	if got, want := err.Error(), "anilist: rate limited: HTTP 429"; got != want {
 		t.Errorf("Error() = %q, want %q", got, want)
 	}
 }
@@ -137,9 +137,9 @@ func TestDoHonorsValidRetryAfterHeader(t *testing.T) {
 	c := NewClient(srv.Client(), srv.URL, WithRate(60))
 	_, err := c.do(t.Context(), []byte(`{}`))
 
-	var rle *httpx.RateLimitError
-	if !errors.As(err, &rle) {
-		t.Fatalf("do() err = %v, want *httpx.RateLimitError", err)
+	var rle *httpclient.StatusError
+	if !errors.As(err, &rle) || rle.Code != http.StatusTooManyRequests {
+		t.Fatalf("do() err = %v, want a 429 *httpclient.StatusError", err)
 	}
 	if got := rle.RetryAfter; got != 17*time.Second {
 		t.Errorf("RetryAfter = %v, want 17s from Retry-After", got)
@@ -161,9 +161,9 @@ func TestDo429WithoutRetryAfterUsesResetHeader(t *testing.T) {
 	c := NewClient(srv.Client(), srv.URL, WithRate(60))
 	_, err := c.do(t.Context(), []byte(`{}`))
 
-	var rle *httpx.RateLimitError
-	if !errors.As(err, &rle) {
-		t.Fatalf("do() err = %v, want *httpx.RateLimitError", err)
+	var rle *httpclient.StatusError
+	if !errors.As(err, &rle) || rle.Code != http.StatusTooManyRequests {
+		t.Fatalf("do() err = %v, want a 429 *httpclient.StatusError", err)
 	}
 	hint := rle.RetryAfter
 	if hint < 25*time.Second || hint > 31*time.Second {
@@ -184,9 +184,9 @@ func TestDo429WithPastResetFallsBackToDefault(t *testing.T) {
 	c := NewClient(srv.Client(), srv.URL, WithRate(60))
 	_, err := c.do(t.Context(), []byte(`{}`))
 
-	var rle *httpx.RateLimitError
-	if !errors.As(err, &rle) {
-		t.Fatalf("do() err = %v, want *httpx.RateLimitError", err)
+	var rle *httpclient.StatusError
+	if !errors.As(err, &rle) || rle.Code != http.StatusTooManyRequests {
+		t.Fatalf("do() err = %v, want a 429 *httpclient.StatusError", err)
 	}
 	if rle.RetryAfter != defaultRetryAfter {
 		t.Errorf("RetryAfter = %v, want the %v default for a past reset", rle.RetryAfter, defaultRetryAfter)
@@ -534,42 +534,36 @@ func TestParseMediaPageUndecodableDuplicateIDExcluded(t *testing.T) {
 }
 
 // TestFetchCountsEveryHTTPAttempt proves Stats().Calls counts outbound HTTP
-// attempts, not logical fetches: two 429s followed by success are three
-// attempts (and two rate-limit waits), so the counter keeps its request-volume
-// signal exactly during rate-limit episodes.
+// attempts: a 429 is one attempt and one rate-limit wait, and the fetch
+// fails on it rather than asking again.
 func TestFetchCountsEveryHTTPAttempt(t *testing.T) {
 	var mu sync.Mutex
 	attempts := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		mu.Lock()
 		attempts++
-		n := attempts
 		mu.Unlock()
-		if n <= 2 {
-			w.Header().Set("Retry-After", "1")
-			w.WriteHeader(http.StatusTooManyRequests)
-			return
-		}
-		fmt.Fprint(w, `{"data":{"Media":{"id":1,"format":"TV","seasonYear":2023,"title":{"romaji":"A"}}}}`)
+		w.Header().Set("Retry-After", "1")
+		w.WriteHeader(http.StatusTooManyRequests)
 	}))
 	defer srv.Close()
 
 	c := NewClient(srv.Client(), srv.URL, WithRate(100000))
-	if _, err := c.Fetch(t.Context(), 1); err != nil {
-		t.Fatalf("Fetch: %v", err)
+	if _, err := c.Fetch(t.Context(), 1); err == nil {
+		t.Fatal("Fetch on a 429 = nil error, want the rate-limit error")
 	}
 	got := c.Stats()
-	if got.Calls != 3 {
-		t.Errorf("Stats().Calls = %d, want 3 (every HTTP attempt counted)", got.Calls)
+	if got.Calls != 1 {
+		t.Errorf("Stats().Calls = %d, want 1", got.Calls)
 	}
-	if got.RateLimitWaits != 2 {
-		t.Errorf("Stats().RateLimitWaits = %d, want 2", got.RateLimitWaits)
+	if got.RateLimitWaits != 1 {
+		t.Errorf("Stats().RateLimitWaits = %d, want 1", got.RateLimitWaits)
 	}
 }
 
 // TestDoBoundsOversizedResponse pins the untrusted-response size boundary: a
-// body larger than maxBodyBytes fails loud as httpx.ReadLimitedBody's distinct
-// *httpx.ResponseTooLargeError (with no bytes returned), so a hostile or
+// body larger than maxBodyBytes fails loud as httpclient.ReadLimitedBody's distinct
+// *httpclient.ResponseTooLargeError (with no bytes returned), so a hostile or
 // broken upstream cannot balloon memory and an over-cap response is never a
 // silently truncated payload that only fails later as a confusing JSON decode
 // error.
@@ -581,9 +575,9 @@ func TestDoBoundsOversizedResponse(t *testing.T) {
 
 	c := NewClient(srv.Client(), srv.URL, WithRate(60))
 	got, err := c.do(t.Context(), []byte(`{}`))
-	var tooLarge *httpx.ResponseTooLargeError
+	var tooLarge *httpclient.ResponseTooLargeError
 	if !errors.As(err, &tooLarge) {
-		t.Fatalf("do() err = %v, want *httpx.ResponseTooLargeError for an over-cap body", err)
+		t.Fatalf("do() err = %v, want *httpclient.ResponseTooLargeError for an over-cap body", err)
 	}
 	if tooLarge.Limit != maxBodyBytes {
 		t.Errorf("ResponseTooLargeError.Limit = %d, want %d", tooLarge.Limit, maxBodyBytes)
@@ -656,12 +650,9 @@ func TestFetchNotFound404ReturnsErrNotFound(t *testing.T) {
 }
 
 // TestFetchErrorStatusClassification pins the non-429 error-status path: a
-// 4xx or 5xx (other than the AniList 404 not-found form) surfaces as the
-// typed httpx error and is never ErrNotFound. It also pins the retry split:
-// a self-healing server-side status (5xx, and 408) is retried inside the
-// bounded budget, while a client-side fault is attempted exactly once. httpx's
-// own HTTPStatusError policy is transient for 502/503/504 only, so a plain 500
-// is retryable here because THIS client classifies it, not httpx.
+// 4xx or 5xx (other than the AniList 404 not-found form) surfaces as a
+// *httpclient.StatusError and is never ErrNotFound, after one request: the
+// gate is the retry policy, so even a self-healing 500 or 408 is sent once.
 func TestFetchErrorStatusClassification(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -670,8 +661,10 @@ func TestFetchErrorStatusClassification(t *testing.T) {
 		wantGeneric bool
 		wantCalls   int
 	}{
-		{name: "500 internal error", status: http.StatusInternalServerError, wantCalls: maxAttempts},
-		{name: "408 request timeout", status: http.StatusRequestTimeout, wantCalls: maxAttempts},
+		{name: "500 internal error", status: http.StatusInternalServerError, wantCalls: 1},
+		{name: "408 request timeout", status: http.StatusRequestTimeout, wantCalls: 1},
+		{name: "501 not implemented", status: http.StatusNotImplemented, wantCalls: 1},
+		{name: "511 network authentication required", status: http.StatusNetworkAuthenticationRequired, wantCalls: 1},
 		{name: "400 bad request", status: http.StatusBadRequest, wantCalls: 1},
 		{name: "401 unauthorized", status: http.StatusUnauthorized, wantAuth: true, wantCalls: 1},
 		{name: "204 unexpected status", status: http.StatusNoContent, wantGeneric: true, wantCalls: 1},
@@ -697,18 +690,18 @@ func TestFetchErrorStatusClassification(t *testing.T) {
 					t.Errorf("Fetch() on 204 error = %q, want %q", err.Error(), want)
 				}
 			case tt.wantAuth:
-				if _, ok := errors.AsType[*httpx.AuthError](err); !ok {
-					t.Errorf("Fetch() on 401 error = %v, want *httpx.AuthError", err)
+				if !errors.Is(err, httpclient.ErrUnauthorized) {
+					t.Errorf("Fetch() on 401 error = %v, want httpclient.ErrUnauthorized", err)
 				}
 			default:
-				if statusErr, ok := errors.AsType[*httpx.HTTPStatusError](err); !ok {
-					t.Errorf("Fetch() on status %d error = %v, want *httpx.HTTPStatusError", tt.status, err)
+				if statusErr, ok := errors.AsType[*httpclient.StatusError](err); !ok {
+					t.Errorf("Fetch() on status %d error = %v, want *httpclient.StatusError", tt.status, err)
 				} else if statusErr.Code != tt.status {
-					t.Errorf("HTTPStatusError.Code = %d, want %d", statusErr.Code, tt.status)
+					t.Errorf("StatusError.Code = %d, want %d", statusErr.Code, tt.status)
 				}
 			}
 			if got := c.Stats().Calls; got != int64(tt.wantCalls) {
-				t.Errorf("Stats().Calls = %d, want %d (a self-healing status retries inside the budget; a client fault does not)", got, tt.wantCalls)
+				t.Errorf("Stats().Calls = %d, want %d", got, tt.wantCalls)
 			}
 		})
 	}
@@ -717,11 +710,10 @@ func TestFetchErrorStatusClassification(t *testing.T) {
 // TestDo429WithHostileResetHeaderIsCapped pins the app-level ceilings on the reset-window
 // fallback: a 429 that omits Retry-After but carries a pathological far-future
 // X-RateLimit-Reset must not stall anything unboundedly. The two ceilings are DIFFERENT
-// numbers and this pins both - the hint the retry loop waits on is bounded by
-// maxRetryAfter (per-attempt responsiveness), the shared throttle penalty by the longer
-// maxThrottlePenalty (politeness, how long a stated window is honoured for every LATER
-// lookup); collapsing them honours a window longer than a minute for 60s and discards the
-// rest. A 24h header is absurd rather than merely long, so clamping it must leave a trace.
+// numbers and this pins both - the hint the gate holds for and the shared throttle
+// penalty are both bounded by maxThrottlePenalty (politeness, how long a stated window
+// is honoured for every LATER lookup). A 24h header is absurd rather than merely long,
+// so clamping it must leave a trace.
 func TestDo429WithHostileResetHeaderIsCapped(t *testing.T) {
 	rec := capture.Default(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -733,21 +725,15 @@ func TestDo429WithHostileResetHeaderIsCapped(t *testing.T) {
 	c := NewClient(srv.Client(), srv.URL, WithRate(60))
 	_, err := c.do(t.Context(), []byte(`{}`))
 
-	var rle *httpx.RateLimitError
-	if !errors.As(err, &rle) {
-		t.Fatalf("do() err = %v, want *httpx.RateLimitError", err)
+	var rle *httpclient.StatusError
+	if !errors.As(err, &rle) || rle.Code != http.StatusTooManyRequests {
+		t.Fatalf("do() err = %v, want a 429 *httpclient.StatusError", err)
 	}
 	if rle.RetryAfter != maxThrottlePenalty {
 		t.Errorf("RetryAfter = %v, want the clamped %v", rle.RetryAfter, maxThrottlePenalty)
 	}
 	if wait := c.throttle.reserve(); wait > maxThrottlePenalty {
 		t.Errorf("throttle wait after the 429 = %v, want capped at the politeness ceiling %v", wait, maxThrottlePenalty)
-	}
-	// httpx enforces the per-attempt ceiling itself (it waits min(hint, maxWait)),
-	// so a hint above maxRetryAfter cannot stall one attempt regardless.
-	if maxRetryAfter >= maxThrottlePenalty {
-		t.Errorf("maxRetryAfter (%v) must stay BELOW maxThrottlePenalty (%v), or the two ceilings have collapsed back into one",
-			maxRetryAfter, maxThrottlePenalty)
 	}
 	if !rec.Contains("anilist stated a rate-limit window too long to be one; honouring the politeness ceiling instead") {
 		t.Errorf("a 24h window was clamped silently; an absurd header must leave a trace. log:\n%s", strings.Join(rec.Messages(), "\n"))
@@ -886,7 +872,7 @@ func TestFetchManyAllNotFoundThenFailureReturnsCompletedEmpty(t *testing.T) {
 // TestFetchManyRequestFailureAfterCompletedChunkReturnsPartial pins the
 // request-layer side of the completion contract: an HTTP-level failure (a
 // non-transient 400) on a later chunk after an earlier chunk completed must
-// return the merged partial result beside the typed httpx status error --
+// return the merged partial result beside the typed httpclient status error --
 // the same partial-result shape the parse-layer tests pin, on the other
 // error path.
 func TestFetchManyRequestFailureAfterCompletedChunkReturnsPartial(t *testing.T) {
@@ -914,8 +900,8 @@ func TestFetchManyRequestFailureAfterCompletedChunkReturnsPartial(t *testing.T) 
 	if err == nil {
 		t.Fatal("FetchMany must surface the second chunk's HTTP failure")
 	}
-	if _, ok := errors.AsType[*httpx.HTTPStatusError](err); !ok {
-		t.Errorf("error = %v, want *httpx.HTTPStatusError from the failed chunk", err)
+	if _, ok := errors.AsType[*httpclient.StatusError](err); !ok {
+		t.Errorf("error = %v, want *httpclient.StatusError from the failed chunk", err)
 	}
 	// The abort path's own contract: the aborting chunk and every chunk after it
 	// are UNREQUESTED, while the completed chunk's absences stay memoizable
@@ -1079,14 +1065,12 @@ func TestDoSendsRequiredHeaders(t *testing.T) {
 	}
 }
 
-// TestTransientEnvelopeStatusRetries pins the class httpx cannot see: AniList
+// TestEnvelopeStatusIsOneRequest pins the class httpclient cannot see: AniList
 // answers a server-side fault as HTTP 200 carrying {"errors":[{"status":500}]},
-// so by the time the parser reaches it the attempt has already been recorded as
-// a success and no retry can ever happen. Classifying it at the retry boundary
-// puts it back inside the bounded budget. A 404 envelope must NOT be caught by
-// that check - it is AniList's genuine not-found and Fetch's ErrNotFound
-// contract depends on it reaching the parser.
-func TestTransientEnvelopeStatusRetries(t *testing.T) {
+// which fails the lookup after one request and is never ErrNotFound. A 404
+// envelope is AniList's genuine not-found, and Fetch's ErrNotFound contract
+// depends on it reaching the parser.
+func TestEnvelopeStatusIsOneRequest(t *testing.T) {
 	for name, tc := range map[string]struct {
 		body      string
 		wantCalls int64
@@ -1094,16 +1078,13 @@ func TestTransientEnvelopeStatusRetries(t *testing.T) {
 	}{
 		"server fault inside a 200 envelope": {
 			body:      `{"errors":[{"message":"Internal Server Error","status":500}]}`,
-			wantCalls: int64(maxAttempts),
+			wantCalls: 1,
 		},
 		"not-found envelope is terminal": {
 			body:      `{"data":{"Media":null},"errors":[{"message":"Not Found.","status":404}]}`,
 			wantCalls: 1,
 			wantFound: true,
 		},
-		// errors[].status is untrusted upstream JSON, not a status line: a value
-		// outside the HTTP range names no self-healing fault, so it must not buy
-		// the full retry budget. 600 is the first such value.
 		"out-of-range envelope status is terminal": {
 			body:      `{"data":{"Media":null},"errors":[{"message":"Internal Server Error","status":600}]}`,
 			wantCalls: 1,
@@ -1178,12 +1159,8 @@ func TestFetchManyScopesRecordErrorToItsChunk(t *testing.T) {
 	}
 }
 
-// TestFetchDoesNotRetryUnparseableBody pins transientEnvelopeError's documented
-// exclusion: an unparseable body is the parser's business, not the retrier's.
-// The envelope classifier runs on EVERY 200 before parsing, so if its
-// json.Unmarshal guard stopped returning nil the same malformed body would be
-// read as an upstream fault and burn all maxAttempts rate-limited AniList
-// requests per lookup on a response that can never succeed.
+// TestFetchDoesNotRetryUnparseableBody pins that an unparseable body is one
+// request and a parse failure, never a negative-memoizable ErrNotFound.
 func TestFetchDoesNotRetryUnparseableBody(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -1200,7 +1177,7 @@ func TestFetchDoesNotRetryUnparseableBody(t *testing.T) {
 		t.Errorf("err = %v, must not be negative-memoizable", err)
 	}
 	if got := c.Stats().Calls; got != 1 {
-		t.Errorf("Stats().Calls = %d, want 1 (a malformed body must not be retried as an upstream fault)", got)
+		t.Errorf("Stats().Calls = %d, want 1", got)
 	}
 }
 
@@ -1231,12 +1208,12 @@ func TestEnvelopeRateLimitCountsOneWait(t *testing.T) {
 	defer srv.Close()
 
 	c := NewClient(srv.Client(), srv.URL, WithRate(100000))
-	if _, err := c.Fetch(t.Context(), 1); err != nil {
-		t.Fatalf("Fetch: %v", err)
+	if _, err := c.Fetch(t.Context(), 1); err == nil {
+		t.Fatal("Fetch on an envelope 429 = nil error, want the rate-limit error")
 	}
 	got := c.Stats()
-	if got.Calls != 2 {
-		t.Errorf("Stats().Calls = %d, want 2 (the envelope 429 is retried once)", got.Calls)
+	if got.Calls != 1 {
+		t.Errorf("Stats().Calls = %d, want 1", got.Calls)
 	}
 	if got.RateLimitWaits != 1 {
 		t.Errorf("Stats().RateLimitWaits = %d, want 1 (one rate-limit response is one wait)", got.RateLimitWaits)
@@ -1306,8 +1283,7 @@ func TestFetchManyJoinsEarlierRecordErrorWithLaterAbort(t *testing.T) {
 // the budget headers on a non-429 ERROR status too: AniList stamps
 // X-RateLimit-Remaining/Reset on a 4xx/5xx as well, and dropping a
 // low-remaining signal there lets the next lookup race into the 429 the
-// pre-emption exists to avoid. A 400 is used so the response is terminal in one
-// attempt, isolating the observation from the retry budget.
+// pre-emption exists to avoid.
 func TestDoObservesRateHeadersOnErrorStatus(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("X-RateLimit-Remaining", "0")

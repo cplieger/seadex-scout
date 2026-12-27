@@ -4,9 +4,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/cplieger/arrapi/v3"
-	"github.com/cplieger/arrapi/v3/radarr"
-	"github.com/cplieger/arrapi/v3/sonarr"
+	"github.com/cplieger/arrapi/v4"
+	"github.com/cplieger/arrapi/v4/radarr"
+	"github.com/cplieger/arrapi/v4/sonarr"
 	"github.com/cplieger/seadex-scout/internal/release"
 )
 
@@ -22,7 +22,7 @@ func walkOneSeries(t *testing.T, files []sonarr.EpisodeFile) Item {
 		series: []sonarr.Series{{ID: 1, Title: "Show"}},
 		files:  map[int][]sonarr.EpisodeFile{1: files},
 	}
-	snap, _, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()}).Walk(t.Context())
+	snap, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()}).Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
@@ -33,8 +33,8 @@ func walkOneSeries(t *testing.T, files []sonarr.EpisodeFile) Item {
 }
 
 func TestWalkSonarrFoldsNewestRevisionPerSeasonAndGroup(t *testing.T) {
-	v2 := release.Revision{Version: 2, Marker: release.RevisionVersion}
-	none1 := release.Revision{Version: 1, Marker: release.RevisionNone}
+	v2 := release.ArrRevision(2, false)
+	none1 := release.ArrRevision(1, false)
 	it := walkOneSeries(t, []sonarr.EpisodeFile{
 		revisedEpFile(1, "G", 1, false),
 		revisedEpFile(1, "G", 1, false),
@@ -68,7 +68,7 @@ func TestWalkSonarrRevisionFallsBackToExplicitNameToken(t *testing.T) {
 	named := epFile(1, "G")
 	named.SceneName = "[G] Show - 03v2 (BD 1080p)"
 	it := walkOneSeries(t, []sonarr.EpisodeFile{named})
-	if got := it.SeasonRevisions[1]["g"]; got != (release.Revision{Version: 2, Marker: release.RevisionVersion}) {
+	if got := it.SeasonRevisions[1]["g"]; got != release.ArrRevision(2, false) {
 		t.Errorf("SeasonRevisions[1][g] with no recorded quality and a v2 scene name = %+v, want explicit v2", got)
 	}
 }
@@ -80,7 +80,7 @@ func TestWalkSonarrUnknownRevisionPoisonsItsUnit(t *testing.T) {
 	if got := it.SeasonRevisions[1]["g"]; got.Known() {
 		t.Errorf("SeasonRevisions[1][g] beside a file with no revision evidence = %+v, want unknown", got)
 	}
-	if got := it.SeasonRevisions[2]["g"]; got != (release.Revision{Version: 1, Marker: release.RevisionNone}) {
+	if got := it.SeasonRevisions[2]["g"]; got != release.ArrRevision(1, false) {
 		t.Errorf("SeasonRevisions[2][g] = %+v, want v1 (the unknown file is in another season)", got)
 	}
 	if got := it.Revisions["g"]; got.Known() {
@@ -94,7 +94,7 @@ func TestWalkSonarrFilelessAndFailedSeriesCarryNoRevisions(t *testing.T) {
 		files:  map[int][]sonarr.EpisodeFile{1: {}, 3: {revisedEpFile(1, "G", 1, false)}},
 		epErr:  map[int]error{2: errors.New("episode fetch boom")},
 	}
-	snap, _, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()}).Walk(t.Context())
+	snap, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()}).Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
@@ -109,7 +109,7 @@ func TestWalkSonarrFilelessAndFailedSeriesCarryNoRevisions(t *testing.T) {
 }
 
 func TestWalkRadarrCarriesRecordedRepackRevision(t *testing.T) {
-	repack := release.Revision{Version: 2, Marker: release.RevisionRepack}
+	repack := release.ArrRevision(2, true)
 	fr := &fakeRadarr{movies: []radarr.Movie{{
 		ID: 1, Title: "Given", HasFile: true,
 		File: &radarr.MovieFile{
@@ -118,7 +118,7 @@ func TestWalkRadarrCarriesRecordedRepackRevision(t *testing.T) {
 			Revision:     &arrapi.Revision{Version: 2, IsRepack: true},
 		},
 	}}}
-	snap, _, err := NewWalker(&Config{Radarr: fr, Logger: discardLogger()}).Walk(t.Context())
+	snap, err := NewWalker(&Config{Radarr: fr, Logger: discardLogger()}).Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}

@@ -1,0 +1,104 @@
+{
+  "components": [
+    {
+      "since": "2026-11-09T12:00:00Z",
+      "episode": {
+        "started": "2026-11-09T12:00:00Z",
+        "failure": {
+          "code": "arr_unreachable",
+          "cause": "refused"
+        },
+        "component": "arr:sonarr",
+        "arr": "sonarr",
+        "reason": "walk_failed",
+        "worst": "failing",
+        "id": 12
+      },
+      "failure": {
+        "code": "arr_unreachable",
+        "cause": "refused"
+      },
+      "id": "arr:sonarr",
+      "kind": "arr",
+      "arr": "sonarr",
+      "state": "failing",
+      "reason": "walk_failed"
+    },
+    {
+      "since": "2026-11-09T12:00:00Z",
+      "id": "indexer",
+      "kind": "indexer",
+      "state": "ok"
+    },
+    {
+      "since": "2026-11-09T12:00:00Z",
+      "gate": {
+        "until": "2026-11-09T14:30:00Z",
+        "pool": {
+          "reset": "2026-11-09T14:30:00Z",
+          "remaining": 0,
+          "limit": 90,
+          "reported": true
+        },
+        "health": "degraded",
+        "code": "slowed"
+      },
+      "id": "anilist",
+      "kind": "anilist",
+      "state": "degraded",
+      "reason": "held"
+    },
+    {
+      "gate": {
+        "health": "ok"
+      },
+      "id": "seadex",
+      "kind": "seadex",
+      "state": "ok"
+    },
+    {
+      "id": "store",
+      "kind": "store",
+      "state": "failing",
+      "reason": "store_corrupt",
+      "corrupt": [
+        "view.copies"
+      ]
+    }
+  ],
+  "notices": [
+    {
+      "at": "2026-11-09T14:30:00Z",
+      "backup_at": "2026-11-09T12:00:00Z",
+      "kind": "store_restored",
+      "keys": [
+        {
+          "created_at": "2026-11-09T12:00:00Z",
+          "kind": "feed",
+          "name": "Sonarr"
+        }
+      ]
+    }
+  ],
+  "work": {
+    "running": {
+      "started": "2026-11-09T14:30:00Z",
+      "kind": "reconcile",
+      "phase": "walking_radarr",
+      "id": 41,
+      "step": 3,
+      "steps": 8
+    },
+    "queued": [
+      {
+        "kind": "tick",
+        "id": 42
+      }
+    ]
+  },
+  "store_epoch": "0123456789abcdeffedcba9876543210",
+  "build": "v3.0.0-dev.3",
+  "rev": 4812,
+  "seq": 90311,
+  "wire": 1
+}

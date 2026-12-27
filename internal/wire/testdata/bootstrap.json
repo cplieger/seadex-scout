@@ -1,0 +1,20 @@
+{
+  "deadline_at": "2026-11-09T14:30:00Z",
+  "public_origin": "https://scout.example",
+  "last_seen": {
+    "at": "2026-11-09T12:00:00Z",
+    "seq": 90200
+  },
+  "display": {
+    "columns": [
+      "verdict"
+    ],
+    "include_alt_upgrades": true,
+    "shortcuts_off": false
+  },
+  "store_epoch": "0123456789abcdeffedcba9876543210",
+  "build": "v3.0.0-dev.3",
+  "rev": 4812,
+  "seq": 90311,
+  "wire": 1
+}

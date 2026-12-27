@@ -276,18 +276,18 @@ func TestPayloadRevision(t *testing.T) {
 		files []seadex.File
 		want  release.Revision
 	}{
-		{"every episode v2", episodes("[G] Show - S01E%02dv2 (BD 1080p).mkv", 12), release.Revision{Version: 2, Marker: release.RevisionVersion}},
-		{"one reissued episode in an otherwise original pack", mixedPack(), release.Revision{Version: 2, Marker: release.RevisionVersion}},
-		{"no episode reissued", episodes("[G] Show - %02d (BD).mkv", 12), release.Revision{Version: 1, Marker: release.RevisionNone}},
-		{"creditless extra never votes", append(episodes("[G] Show - %02d (BD).mkv", 2), seadex.File{Name: "[G] Show - NCOP v3.mkv", Length: 1000}), release.Revision{Version: 1, Marker: release.RevisionNone}},
-		{"every file repack", episodes("86.Eighty.Six.S01E%02d.REPACK.1080p.Blu-ray.Opus2.0.x265-koala.mkv", 3), release.Revision{Version: 2, Marker: release.RevisionRepack}},
+		{"every episode v2", episodes("[G] Show - S01E%02dv2 (BD 1080p).mkv", 12), release.ArrRevision(2, false)},
+		{"one reissued episode in an otherwise original pack", mixedPack(), release.ArrRevision(2, false)},
+		{"no episode reissued", episodes("[G] Show - %02d (BD).mkv", 12), release.ArrRevision(1, false)},
+		{"creditless extra never votes", append(episodes("[G] Show - %02d (BD).mkv", 2), seadex.File{Name: "[G] Show - NCOP v3.mkv", Length: 1000}), release.ArrRevision(1, false)},
+		{"every file repack", episodes("86.Eighty.Six.S01E%02d.REPACK.1080p.Blu-ray.Opus2.0.x265-koala.mkv", 3), release.ArrRevision(2, true)},
 		{"no files", nil, release.Revision{}},
-		{"directory-bearing names", []seadex.File{{Name: "Show v3/[G] Show - 01v2.mkv", Length: 1000}}, release.Revision{Version: 2, Marker: release.RevisionVersion}},
+		{"directory-bearing names", []seadex.File{{Name: "Show v3/[G] Show - 01v2.mkv", Length: 1000}}, release.ArrRevision(2, false)},
 		{"reissued episode beside an over-long premiere", []seadex.File{
 			{Name: "[G] Show - 01 (BD).mkv", Length: 3000},
 			{Name: "[G] Show - 02v2 (BD).mkv", Length: 1000},
 			{Name: "[G] Show - 03 (BD).mkv", Length: 1000},
-		}, release.Revision{Version: 2, Marker: release.RevisionVersion}},
+		}, release.ArrRevision(2, false)},
 	}
 	for _, tc := range tests {
 		if got := PayloadRevision(tc.files); got != tc.want {
@@ -327,14 +327,14 @@ func TestBestRevisions(t *testing.T) {
 		{ReleaseGroup: "", IsBest: true, Files: v2Files},
 		{ReleaseGroup: "Alt", IsBest: false, Files: v2Files},
 	}}
-	got := BestRevisions(entry)
+	got := BestRevisions(entry.Torrents)
 	want := map[string]release.Revision{
-		"udf":   {Version: 2, Marker: release.RevisionVersion},
-		"g":     {Version: 2, Marker: release.RevisionVersion},
-		"o":     {Version: 1, Marker: release.RevisionNone},
-		"k":     {Version: 3, Marker: release.RevisionVersion},
+		"udf":   release.ArrRevision(2, false),
+		"g":     release.ArrRevision(2, false),
+		"o":     release.ArrRevision(1, false),
+		"k":     release.ArrRevision(3, false),
 		"z":     {},
-		"nogrp": {Version: 2, Marker: release.RevisionVersion},
+		"nogrp": release.ArrRevision(2, false),
 	}
 	if len(got) != len(want) {
 		t.Errorf("BestRevisions() = %+v, want %+v", got, want)
@@ -349,11 +349,11 @@ func TestBestRevisions(t *testing.T) {
 func TestTorrentCarriesFileRevisionNeverNotes(t *testing.T) {
 	entry := &seadex.Entry{Notes: "the v3 batch fixes the subtitles; REPACK of episode 4"}
 	torrent := &seadex.Torrent{ReleaseGroup: "G", Files: []seadex.File{{Name: "[G] Show - 01v2 (BD 1080p).mkv", Length: 1000}}}
-	if got := Torrent(entry, torrent).Revision; got != (release.Revision{Version: 2, Marker: release.RevisionVersion}) {
+	if got := Torrent(entry, torrent).Revision; got != release.ArrRevision(2, false) {
 		t.Errorf("Torrent().Revision = %+v, want v2 from the file name", got)
 	}
 	torrent.Files = []seadex.File{{Name: "[G] Show - 01 (BD 1080p).mkv", Length: 1000}}
-	if got := Torrent(entry, torrent).Revision; got != (release.Revision{Version: 1, Marker: release.RevisionNone}) {
+	if got := Torrent(entry, torrent).Revision; got != release.ArrRevision(1, false) {
 		t.Errorf("Torrent().Revision with unversioned files = %+v, want v1 (notes are not evidence)", got)
 	}
 }

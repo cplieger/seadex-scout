@@ -3,10 +3,12 @@ package compare
 import (
 	"log/slog"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
-	"github.com/cplieger/keyenc"
+	"github.com/cplieger/go/keyenc"
+	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/filter"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/mapping"
@@ -15,7 +17,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/tagfilter"
 	"github.com/cplieger/seadex-scout/internal/tracker"
-	"github.com/cplieger/slogx/capture"
 )
 
 // TestCandidateStableKeyBoundsOversizedComponents pins the size bound on the
@@ -56,8 +57,8 @@ func TestCandidateStableKeyBoundsOversizedComponents(t *testing.T) {
 // tie-break key: two candidates differing in any single classified field must key
 // differently. A component dropped from candidateStableKey collapses such a pair onto one
 // key, and betterCandidate's final tie-break then falls through to upstream slice order -
-// the failure the key exists to prevent (a flipped headline emits a different notify dedupe
-// key for an unchanged finding: a duplicate alert plus a false resolution). The bounds and
+// the failure the key exists to prevent (a flipped headline changes the finding identity
+// of an unchanged finding: a duplicate alert plus a false resolution). The bounds and
 // permutation tests vary several fields at once, so neither notices one missing component.
 func TestCandidateStableKeyDistinguishesEveryComponent(t *testing.T) {
 	base := candidate{
@@ -184,186 +185,28 @@ func TestGroupSetNormalizesDedupesSorts(t *testing.T) {
 	}
 }
 
-func TestObtainableLinksDedupesAndPrefixesPrivateURL(t *testing.T) {
+func TestSourceURLsDedupesSortsAndPrefixesPrivateURL(t *testing.T) {
 	cands := []candidate{
 		{rel: release.Release{Tracker: "Nyaa"}, torrent: seadex.Torrent{Tracker: "Nyaa", URL: "https://nyaa.si/view/1"}},
 		{rel: release.Release{Tracker: "AB"}, torrent: seadex.Torrent{Tracker: "AB", URL: "/torrents.php?id=1"}},
-		{rel: release.Release{Tracker: "Nyaa"}, torrent: seadex.Torrent{Tracker: "Nyaa", URL: "https://nyaa.si/view/1"}},
-		// A delimiter-bearing pair: with a string-concatenated dedupe key these
-		// two distinct (tracker, URL) tuples collide
-		// ("Nyaa|https://nyaa.si/t/a" + "https://nyaa.si/t/b" == "Nyaa" +
-		// "https://nyaa.si/t/a|https://nyaa.si/t/b"); the struct key keeps
-		// both. Both URLs stay on the tracker's canonical host AND carry a real
-		// two-segment path, so the publisher passes them through - a
-		// single-segment stand-in ("/a") would now be refused by the shape floor
-		// for naming no target, which has nothing to do with what this test pins.
-		{rel: release.Release{Tracker: "Nyaa|https://nyaa.si/t/a"}, torrent: seadex.Torrent{Tracker: "Nyaa", URL: "https://nyaa.si/t/b"}},
-		{rel: release.Release{Tracker: "Nyaa"}, torrent: seadex.Torrent{Tracker: "Nyaa", URL: "https://nyaa.si/t/a|https://nyaa.si/t/b"}},
+		{rel: release.Release{Tracker: "AnimeTosho"}, torrent: seadex.Torrent{Tracker: "Nyaa", URL: "https://nyaa.si/view/1"}},
 	}
-	links := obtainableLinks(cands, "")
-	if len(links) != 4 {
-		t.Fatalf("expected 4 distinct links, got %d: %+v", len(links), links)
-	}
-	// Links are ordered headline-group-first (no candidate carries the
-	// headline group here) and then by (URL, tracker), so the expectations
-	// below are stated in that total order rather than in pool order.
-	if links[0].URL != "https://animebytes.tv/torrents.php?id=1" {
-		t.Errorf("AB relative URL not prefixed, got %q", links[0].URL)
-	}
-	if links[1] == links[2] {
-		t.Errorf("delimiter-bearing tuples must stay distinct, both = %+v", links[1])
-	}
-	if links[1].URL != "https://nyaa.si/t/a|https://nyaa.si/t/b" || links[2].URL != "https://nyaa.si/t/b" {
-		t.Errorf("delimiter-bearing tuples mangled: %+v, %+v", links[1], links[2])
-	}
-	if links[2].Tracker != "Nyaa|https://nyaa.si/t/a" {
-		t.Errorf("delimiter-bearing tracker mangled: %+v", links[2])
-	}
-	if links[3].URL != "https://nyaa.si/view/1" {
-		t.Errorf("plain Nyaa link missing, got %+v", links[3])
+	want := []string{"https://animebytes.tv/torrents.php?id=1", "https://nyaa.si/view/1"}
+	if got := sourceURLs(cands); !slices.Equal(got, want) {
+		t.Errorf("sourceURLs() = %q, want %q (distinct, sorted, the AnimeBytes page made absolute)", got, want)
 	}
 }
 
-// TestObtainableLinksCarriesRawABEvidence pins the producer half of the app's single
-// AnimeBytes grading site: every link leaves compare carrying the grade
-// classify.ABEvidence read from the RAW SeaDex record, because notify's alert-slot routing
-// reads that field rather than re-grading the published URL, which would grade the value
-// publishing rewrote. The two rows that matter are a plain public source (no AB evidence)
-// and a mislabeled one: a record labeled with a public tracker whose url carries the
-// AnimeBytes torrent-page shape publishes as an animebytes.tv link, so it must arrive
-// graded ABDefinite and route to the AB slot rather than to the clickable public link.
-func TestObtainableLinksCarriesRawABEvidence(t *testing.T) {
-	cands := []candidate{
-		{
-			rel:     release.Release{Tracker: "Nyaa", TrackerType: tracker.Public},
-			torrent: seadex.Torrent{Tracker: "Nyaa", URL: "https://nyaa.si/view/1"},
-		},
-		{
-			rel:     release.Release{Tracker: "Nyaa", TrackerType: tracker.Public},
-			torrent: seadex.Torrent{Tracker: "Nyaa", URL: "/torrents.php?id=1&torrentid=2"},
-		},
-	}
-
-	links := obtainableLinks(cands, "")
-
-	want := map[string]tracker.ABEvidence{
-		"https://nyaa.si/view/1":                              tracker.ABNone,
-		"https://animebytes.tv/torrents.php?id=1&torrentid=2": tracker.ABDefinite,
-	}
-	if len(links) != len(want) {
-		t.Fatalf("link count = %d, want %d: %+v", len(links), len(want), links)
-	}
-	for i := range links {
-		grade, known := want[links[i].URL]
-		if !known {
-			t.Errorf("unexpected link %+v", links[i])
-			continue
-		}
-		if links[i].AB != grade {
-			t.Errorf("link %q AB = %d, want %d (graded from the raw record, not the published URL)", links[i].URL, links[i].AB, grade)
-		}
-	}
-}
-
-// TestObtainableLinksDuplicateKeepsStrongestABEvidence pins the dedupe's
-// fail-closed merge: two records that publish the SAME (tracker, URL) keep the
-// strongest AnimeBytes evidence either of them carried, so record order cannot
-// decide whether the link is announced as AnimeBytes. In production the
-// classified release's tracker IS the record's own label (classify.Torrent
-// copies it), so the two grades agree and this is a structural guard rather
-// than an observed shape - which is exactly why it is pinned here.
-func TestObtainableLinksDuplicateKeepsStrongestABEvidence(t *testing.T) {
-	cands := []candidate{
-		{
-			rel:     release.Release{Tracker: "Nyaa", TrackerType: tracker.Public},
-			torrent: seadex.Torrent{Tracker: "Nyaa", URL: "https://nyaa.si/view/1"},
-		},
-		{
-			rel:     release.Release{Tracker: "Nyaa", TrackerType: tracker.Public},
-			torrent: seadex.Torrent{Tracker: "AB", URL: "https://nyaa.si/view/1"},
-		},
-	}
-
-	links := obtainableLinks(cands, "")
-
-	if len(links) != 1 {
-		t.Fatalf("link count = %d, want the duplicate deduped: %+v", len(links), links)
-	}
-	if links[0].AB != tracker.ABDefinite {
-		t.Errorf("deduped link AB = %d, want the stronger ABDefinite grade the second record carried", links[0].AB)
-	}
-}
-
-// TestObtainableLinksOrdersHeadlineGroupFirst pins the half of the link-order
-// contract no other test reaches: the headline candidate's OWN sources sort
-// ahead of every other group's, which is what makes notify.trackerURLs fill
-// nyaa_url / public_url / ab_url with a link belonging to the group the same
-// alert line names in recommended_group. The permutation check in
-// TestRepresentativePrefersResolutionThenPublic only pins determinism (its
-// headline already owns the lexicographically first URL), so dropping the
-// headline rank leaves the whole suite green.
-func TestObtainableLinksOrdersHeadlineGroupFirst(t *testing.T) {
-	pool := []candidate{
-		{
-			rel:     release.Release{Group: "ZGroup", Resolution: "1080p", Tracker: "Nyaa", TrackerType: tracker.Public},
-			torrent: seadex.Torrent{Tracker: "Nyaa", URL: "https://nyaa.si/view/9"},
-		},
-		{
-			rel:     release.Release{Group: "AGroup", Resolution: "720p", Tracker: "Nyaa", TrackerType: tracker.Public},
-			torrent: seadex.Torrent{Tracker: "Nyaa", URL: "https://nyaa.si/view/1"},
-		},
-	}
-	f := Finding{AniListID: 1}
-	fillBest(&f, pool, groupSet(pool))
-	if f.RecommendedGroup != "ZGroup" {
-		t.Errorf("headline group = %q, want ZGroup (the 1080p candidate)", f.RecommendedGroup)
-	}
-	if len(f.Links) != 2 {
-		t.Fatalf("link count = %d, want 2: %+v", len(f.Links), f.Links)
-	}
-	if f.Links[0].URL != "https://nyaa.si/view/9" {
-		t.Errorf("first link = %q, want the headline group's own source %q (an alert must not link a group recommended_group does not name)", f.Links[0].URL, "https://nyaa.si/view/9")
-	}
-	if !f.Links[0].Headline {
-		t.Error("headline-group link must carry Headline=true")
-	}
-	if f.Links[1].Headline {
-		t.Error("alternate-group link must carry Headline=false")
-	}
-}
-
-// TestObtainableLinksPromotesDuplicateToHeadlineRank pins the dedupe's
-// interaction with the headline rank: the same (tracker, URL) pair can arrive
-// on candidates whose upstream group metadata differs, so the rank must be the
-// best any occurrence earns rather than the first one's. With
-// first-occurrence-wins the shared /9 link stayed a non-headline source and the
-// unrelated /1 link took notify.trackerURLs' first-link slot - the exact
-// headline/link mismatch the ordering contract exists to remove.
-func TestObtainableLinksPromotesDuplicateToHeadlineRank(t *testing.T) {
-	pool := []candidate{
-		{rel: release.Release{Group: "AltGroup", Tracker: "Nyaa"}, torrent: seadex.Torrent{Tracker: "Nyaa", URL: "https://nyaa.si/view/9"}},
-		{rel: release.Release{Group: "Headline", Tracker: "Nyaa"}, torrent: seadex.Torrent{Tracker: "Nyaa", URL: "https://nyaa.si/view/9"}},
-		{rel: release.Release{Group: "AltGroup", Tracker: "Nyaa"}, torrent: seadex.Torrent{Tracker: "Nyaa", URL: "https://nyaa.si/view/1"}},
-	}
-	links := obtainableLinks(pool, release.NormalizeGroup("Headline"))
-	if len(links) != 2 {
-		t.Fatalf("link count = %d, want 2 (the duplicated /9 pair collapses): %+v", len(links), links)
-	}
-	if links[0].URL != "https://nyaa.si/view/9" {
-		t.Errorf("first link = %q, want https://nyaa.si/view/9 (the headline group's occurrence must promote the shared link)", links[0].URL)
-	}
-}
-
-// TestCompareOrdersEqualURLLinksByTracker pins the tracker tie-break of the
-// link order: two reachable best torrents can publish the same canonical URL
-// under different known tracker labels, and without the final tracker
-// comparison Finding.Links (and notify's release_urls rendering) would follow
-// the upstream PocketBase relation order.
-func TestCompareOrdersEqualURLLinksByTracker(t *testing.T) {
+// TestCompareLinksIgnoreTorrentOrderAndTrackerLabels pins that a finding's
+// links are its bests' distinct page URLs in one order: two bests publishing
+// the same page under different tracker labels are one source, and swapping
+// SeaDex's torrent order changes nothing.
+func TestCompareLinksIgnoreTorrentOrderAndTrackerLabels(t *testing.T) {
 	const sharedURL = "https://nyaa.si/view/990"
 	entry := seadex.Entry{AniListID: 990, Torrents: []seadex.Torrent{
 		{IsBest: true, ReleaseGroup: "SubsPlease", Tracker: "Nyaa", URL: sharedURL},
 		{IsBest: true, ReleaseGroup: "SubsPlease", Tracker: "AnimeTosho", URL: sharedURL},
+		{IsBest: true, ReleaseGroup: "SubsPlease", Tracker: "Nyaa", URL: "https://nyaa.si/view/989"},
 	}}
 	m := match.Match{
 		Item:   &library.Item{Title: "Equal URL", SeasonGroups: map[int][]string{1: {"erai-raws"}}},
@@ -372,19 +215,16 @@ func TestCompareOrdersEqualURLLinksByTracker(t *testing.T) {
 		Record: mapping.Record{SeasonTvdb: 1},
 	}
 
-	forward := comparer(filter.Options{}).Compare([]match.Match{m})
-	entry.Torrents[0], entry.Torrents[1] = entry.Torrents[1], entry.Torrents[0]
+	forward := Findings(comparer(filter.Options{}).Compare([]match.Match{m}))
+	slices.Reverse(entry.Torrents)
 	m.Entry = entry
-	reversed := comparer(filter.Options{}).Compare([]match.Match{m})
-	want := []ReleaseLink{
-		{Tracker: "AnimeTosho", URL: sharedURL, Headline: true},
-		{Tracker: "Nyaa", URL: sharedURL, Headline: true},
+	reversed := Findings(comparer(filter.Options{}).Compare([]match.Match{m}))
+	want := []string{"https://nyaa.si/view/989", sharedURL}
+	if len(forward) != 1 || !slices.Equal(forward[0].Links, want) {
+		t.Errorf("forward findings = %+v, want one with links %q", forward, want)
 	}
-	if len(forward) != 1 || !reflect.DeepEqual(forward[0].Links, want) {
-		t.Errorf("forward links = %+v, want %+v", forward, want)
-	}
-	if len(reversed) != 1 || !reflect.DeepEqual(reversed[0].Links, want) {
-		t.Errorf("reversed links = %+v, want %+v", reversed, want)
+	if len(reversed) != 1 || !slices.Equal(reversed[0].Links, want) {
+		t.Errorf("reversed findings = %+v, want one with links %q", reversed, want)
 	}
 }
 
@@ -404,7 +244,7 @@ func TestCompareAlignedProducesNoFinding(t *testing.T) {
 		{IsBest: true, ReleaseGroup: "SubsPlease", Tracker: "Nyaa", URL: "https://nyaa.si/view/1"},
 	}}
 	m := match.Match{Item: item, Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: 1}}
-	if got := comparer(filter.Options{}).Compare([]match.Match{m}); len(got) != 0 {
+	if got := Findings(comparer(filter.Options{}).Compare([]match.Match{m})); len(got) != 0 {
 		t.Errorf("aligned item must produce no finding, got %+v", got)
 	}
 }
@@ -420,7 +260,7 @@ func TestCompareDecoratedSeaDexLabelHeldAsBareGroupIsAligned(t *testing.T) {
 		{IsBest: true, ReleaseGroup: "-ZR-", Tracker: "Nyaa", URL: "https://nyaa.si/view/1"},
 	}}
 	m := match.Match{Item: item, Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: 4}}
-	if got := comparer(filter.Options{}).Compare([]match.Match{m}); len(got) != 0 {
+	if got := Findings(comparer(filter.Options{}).Compare([]match.Match{m})); len(got) != 0 {
 		t.Errorf("Compare(held ZR, SeaDex best -ZR-) = %+v, want no finding", got)
 	}
 }
@@ -431,7 +271,7 @@ func TestCompareBetterRelease(t *testing.T) {
 		{IsBest: true, ReleaseGroup: "SubsPlease", Tracker: "Nyaa", URL: "https://nyaa.si/view/1"},
 	}}
 	m := match.Match{Item: item, Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: 1}}
-	got := comparer(filter.Options{}).Compare([]match.Match{m})
+	got := Findings(comparer(filter.Options{}).Compare([]match.Match{m}))
 	if len(got) != 1 {
 		t.Fatalf("expected 1 finding, got %d", len(got))
 	}
@@ -466,7 +306,7 @@ func TestCompareUnverifiableEvidenceIsInfo(t *testing.T) {
 			}}
 			m := match.Match{Item: item, Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: 1}}
 
-			got := comparer(filter.Options{}).Compare([]match.Match{m})
+			got := Findings(comparer(filter.Options{}).Compare([]match.Match{m}))
 			if len(got) != 1 {
 				t.Fatalf("expected 1 unverifiable finding, got %d: %+v", len(got), got)
 			}
@@ -481,11 +321,9 @@ func TestCompareUnverifiableEvidenceIsInfo(t *testing.T) {
 				t.Errorf("CurrentGroup = %q, want the scoped on-disk group %q", f.CurrentGroup, tt.diskGroup)
 			}
 
-			// A second cycle over the same state produces a byte-identical
-			// finding, so the dedupe key notify derives from it is stable and
-			// the reporter's cross-cycle dedupe suppresses re-emission
-			// exactly like every other finding.
-			again := comparer(filter.Options{}).Compare([]match.Match{m})
+			// A second pass over the same state produces a byte-identical
+			// finding, so its identity, the alert ledger's key, is stable.
+			again := Findings(comparer(filter.Options{}).Compare([]match.Match{m}))
 			if len(again) != 1 || !reflect.DeepEqual(again[0], f) {
 				t.Errorf("finding not stable across cycles: %+v vs %+v", f, again[0])
 			}
@@ -507,7 +345,7 @@ func TestCompareSeasonScopedFindingSeed(t *testing.T) {
 		{IsBest: true, ReleaseGroup: "SubsPlease", Tracker: "Nyaa", URL: "https://nyaa.si/view/200"},
 	}}
 	m := match.Match{Item: item, Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: 2}}
-	got := comparer(filter.Options{}).Compare([]match.Match{m})
+	got := Findings(comparer(filter.Options{}).Compare([]match.Match{m}))
 	if len(got) != 1 {
 		t.Fatalf("expected 1 finding, got %d", len(got))
 	}
@@ -515,7 +353,7 @@ func TestCompareSeasonScopedFindingSeed(t *testing.T) {
 		t.Errorf("CurrentGroup = %q, want season-scoped %q (not whole-series subsplease,erai-raws)", got[0].CurrentGroup, "erai-raws")
 	}
 	if !reflect.DeepEqual(got[0].CurrentGroups, []string{"erai-raws"}) {
-		t.Errorf("CurrentGroups = %v, want the season-scoped [erai-raws] (this structured set seeds notify's dedupe key)", got[0].CurrentGroups)
+		t.Errorf("CurrentGroups = %v, want the season-scoped [erai-raws] (this structured set enters the finding identity)", got[0].CurrentGroups)
 	}
 }
 
@@ -532,7 +370,7 @@ func TestCompareSeasonScopedRecommendationNotMaskedByOtherSeason(t *testing.T) {
 		{IsBest: true, ReleaseGroup: "SubsPlease", Tracker: "Nyaa", URL: "https://nyaa.si/view/202"},
 	}}
 	m := match.Match{Item: item, Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: 2}}
-	got := comparer(filter.Options{}).Compare([]match.Match{m})
+	got := Findings(comparer(filter.Options{}).Compare([]match.Match{m}))
 	if len(got) != 1 {
 		t.Fatalf("season 2 missing a recommended group must produce a finding even when another season has it, got %d", len(got))
 	}
@@ -547,7 +385,7 @@ func TestCompareTheoreticalBestIsInfo(t *testing.T) {
 	item := &library.Item{Title: "X", Arr: library.ArrSonarr, Groups: []string{"whatever"}, SeasonGroups: map[int][]string{1: {"whatever"}}}
 	entry := seadex.Entry{AniListID: 1, TheoreticalBest: "a stated remux"}
 	m := match.Match{Item: item, Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{}}
-	got := comparer(filter.Options{}).Compare([]match.Match{m})
+	got := Findings(comparer(filter.Options{}).Compare([]match.Match{m}))
 	if len(got) != 1 || got[0].Status != StatusTheoretical {
 		t.Fatalf("expected one theoretical_best/info finding, got %+v", got)
 	}
@@ -561,7 +399,7 @@ func TestCompareSeasonNotOnDiskTheoreticalIsSilent(t *testing.T) {
 	item := &library.Item{Title: "Short", Groups: []string{"a"}, SeasonGroups: map[int][]string{1: {"a"}}}
 	entry := seadex.Entry{AniListID: 404, TheoreticalBest: "a stated remux"}
 	m := match.Match{Item: item, Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: 3}}
-	if got := comparer(filter.Options{}).Compare([]match.Match{m}); len(got) != 0 {
+	if got := Findings(comparer(filter.Options{}).Compare([]match.Match{m})); len(got) != 0 {
 		t.Errorf("a theoretical-only entry for a season with no file must be silent, got %+v", got)
 	}
 }
@@ -600,7 +438,7 @@ func TestCompareReportsEveryReportableMatch(t *testing.T) {
 		diverged(13, "Second", "https://nyaa.si/view/13"),
 	}
 
-	got := comparer(filter.Options{}).Compare(batch)
+	got := Findings(comparer(filter.Options{}).Compare(batch))
 
 	if len(got) != 2 {
 		t.Fatalf("finding count = %d, want 2 (one per reportable match): %+v", len(got), got)
@@ -615,7 +453,7 @@ func TestCompareReportsEveryReportableMatch(t *testing.T) {
 
 func TestCompareSkipsNotInLibrary(t *testing.T) {
 	notInLib := match.Match{Arr: library.ArrSonarr, Entry: seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{{IsBest: true, ReleaseGroup: "Y", Tracker: "Nyaa", URL: "https://nyaa.si/view/1"}}}}
-	if got := comparer(filter.Options{}).Compare([]match.Match{notInLib}); len(got) != 0 {
+	if got := Findings(comparer(filter.Options{}).Compare([]match.Match{notInLib})); len(got) != 0 {
 		t.Errorf("a not-in-library match must be skipped, got %+v", got)
 	}
 }
@@ -627,11 +465,11 @@ func TestCompareAnimeBytesRecommendationRequiresOptIn(t *testing.T) {
 	}}
 	m := match.Match{Item: item, Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: 1}}
 
-	if got := comparer(filter.Options{}).Compare([]match.Match{m}); len(got) != 0 {
+	if got := Findings(comparer(filter.Options{}).Compare([]match.Match{m})); len(got) != 0 {
 		t.Fatalf("AnimeBytes off must make AB-only recommendations silent, got %+v", got)
 	}
 
-	got := abComparer().Compare([]match.Match{m})
+	got := Findings(abComparer().Compare([]match.Match{m}))
 	if len(got) != 1 {
 		t.Fatalf("AnimeBytes on should surface the AB recommendation, got %d", len(got))
 	}
@@ -644,7 +482,7 @@ func TestCompareAnimeBytesRecommendationRequiresOptIn(t *testing.T) {
 	if got[0].ReleaseURL != "https://animebytes.tv/torrents.php?id=9&torrentid=10" {
 		t.Errorf("ReleaseURL = %q, want AnimeBytes absolute URL", got[0].ReleaseURL)
 	}
-	if len(got[0].Links) != 1 || got[0].Links[0].URL != got[0].ReleaseURL {
+	if len(got[0].Links) != 1 || got[0].Links[0] != got[0].ReleaseURL {
 		t.Errorf("Links = %+v, want the same obtainable AB release URL", got[0].Links)
 	}
 }
@@ -658,7 +496,7 @@ func TestCompareMixedGroupSeasonIsInfoNudge(t *testing.T) {
 		{IsBest: true, ReleaseGroup: "SubsPlease", Tracker: "Nyaa", URL: "https://nyaa.si/view/400"},
 	}}
 	m := match.Match{Item: item, Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: 1}}
-	got := comparer(filter.Options{}).Compare([]match.Match{m})
+	got := Findings(comparer(filter.Options{}).Compare([]match.Match{m}))
 	if len(got) != 1 {
 		t.Fatalf("expected 1 finding, got %d: %+v", len(got), got)
 	}
@@ -679,7 +517,7 @@ func TestCompareAlignedMixedGroupSeasonIsSilent(t *testing.T) {
 		{IsBest: true, ReleaseGroup: "SubsPlease", Tracker: "Nyaa", URL: "https://nyaa.si/view/405"},
 	}}
 	m := match.Match{Item: item, Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: 1}}
-	if got := comparer(filter.Options{}).Compare([]match.Match{m}); len(got) != 0 {
+	if got := Findings(comparer(filter.Options{}).Compare([]match.Match{m})); len(got) != 0 {
 		t.Errorf("an aligned multi-group season must produce no finding, got %+v", got)
 	}
 }
@@ -693,7 +531,7 @@ func TestCompareSeasonNotOnDiskIsSilent(t *testing.T) {
 		{IsBest: true, ReleaseGroup: "SubsPlease", Tracker: "Nyaa", URL: "https://nyaa.si/view/401"},
 	}}
 	m := match.Match{Item: item, Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: 3}}
-	if got := comparer(filter.Options{}).Compare([]match.Match{m}); len(got) != 0 {
+	if got := Findings(comparer(filter.Options{}).Compare([]match.Match{m})); len(got) != 0 {
 		t.Errorf("a mapped season with no file must produce no finding, got %+v", got)
 	}
 }
@@ -706,7 +544,7 @@ func TestCompareIncompleteSeasonEntryIsInfo(t *testing.T) {
 		{IsBest: true, ReleaseGroup: "SubsPlease", Tracker: "Nyaa", URL: "https://nyaa.si/view/402"},
 	}}
 	m := match.Match{Item: item, Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: 1}}
-	got := comparer(filter.Options{}).Compare([]match.Match{m})
+	got := Findings(comparer(filter.Options{}).Compare([]match.Match{m}))
 	if len(got) != 1 {
 		t.Fatalf("expected 1 finding, got %d", len(got))
 	}
@@ -726,7 +564,7 @@ func TestRecommendedSkipsNonBestAndContentFiltered(t *testing.T) {
 		{IsBest: true, ReleaseGroup: "RemuxGrp", Tracker: "Nyaa", URL: "https://nyaa.si/view/404"},
 	}}
 	m := match.Match{Item: item, Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: 1}}
-	got := comparer(filter.Options{ExcludeRemux: true}).Compare([]match.Match{m})
+	got := Findings(comparer(filter.Options{ExcludeRemux: true}).Compare([]match.Match{m}))
 	if len(got) != 0 {
 		t.Errorf("non-best and remux-filtered releases must yield no finding, got %+v", got)
 	}
@@ -756,10 +594,10 @@ func TestCompareMislabeledAnimeBytesURLRequiresOptIn(t *testing.T) {
 			}}
 			m := match.Match{Item: item, Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: 1}}
 
-			if got := comparer(filter.Options{}).Compare([]match.Match{m}); len(got) != 0 {
+			if got := Findings(comparer(filter.Options{}).Compare([]match.Match{m})); len(got) != 0 {
 				t.Fatalf("AnimeBytes off must hide a mislabeled AB-URL recommendation, got %+v", got)
 			}
-			got := abComparer().Compare([]match.Match{m})
+			got := Findings(abComparer().Compare([]match.Match{m}))
 			if len(got) != tc.wantOn {
 				t.Fatalf("AnimeBytes on: got %d findings, want %d", len(got), tc.wantOn)
 			}
@@ -775,7 +613,7 @@ func TestCompareMislabeledAnimeBytesURLChangesLinkSet(t *testing.T) {
 	// the candidate filter uses (URL-aware, label untrusted): a same-group
 	// best on animebytes.tv mislabeled "Nyaa" is invisible with AnimeBytes
 	// off, and enabling the toggle must CHANGE the finding's link set - the
-	// component notify's dedupe key folds in - so the newly obtainable source
+	// component the finding identity folds in - so the newly obtainable source
 	// re-surfaces instead of staying suppressed as already alerted.
 	item := &library.Item{Title: "Mislabeled Key", Groups: []string{"erai-raws"}, SeasonGroups: map[int][]string{1: {"erai-raws"}}}
 	entry := seadex.Entry{AniListID: 501, Torrents: []seadex.Torrent{
@@ -784,11 +622,11 @@ func TestCompareMislabeledAnimeBytesURLChangesLinkSet(t *testing.T) {
 	}}
 	m := match.Match{Item: item, Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: 1}}
 
-	off := comparer(filter.Options{}).Compare([]match.Match{m})
+	off := Findings(comparer(filter.Options{}).Compare([]match.Match{m}))
 	if len(off) != 1 {
 		t.Fatalf("AnimeBytes off should still surface the public recommendation, got %d", len(off))
 	}
-	on := abComparer().Compare([]match.Match{m})
+	on := Findings(abComparer().Compare([]match.Match{m}))
 	if len(on) != 1 {
 		t.Fatalf("AnimeBytes on should surface the recommendation, got %d", len(on))
 	}
@@ -807,29 +645,23 @@ func TestCompareUnknownTrackerRecommendationIsSilent(t *testing.T) {
 	}}
 	m := match.Match{Item: item, Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: 1}}
 
-	if got := abComparer().Compare([]match.Match{m}); len(got) != 0 {
+	if got := Findings(abComparer().Compare([]match.Match{m})); len(got) != 0 {
 		t.Errorf("an unknown-tracker recommendation is unobtainable and must be silent, got %+v", got)
 	}
 }
 
-func TestObtainableLinksSkipsEmptyURL(t *testing.T) {
+func TestSourceURLsSkipsEmptyURL(t *testing.T) {
 	cands := []candidate{
 		{rel: release.Release{Tracker: "Nyaa"}, torrent: seadex.Torrent{Tracker: "Nyaa"}},
 		{rel: release.Release{Tracker: "Nyaa"}, torrent: seadex.Torrent{Tracker: "Nyaa", URL: "https://nyaa.si/view/2"}},
 	}
-
-	links := obtainableLinks(cands, "")
-
-	if len(links) != 1 || links[0].URL != "https://nyaa.si/view/2" {
-		t.Errorf("obtainableLinks() = %+v, want only the URL-carrying link", links)
+	if got, want := sourceURLs(cands), []string{"https://nyaa.si/view/2"}; !slices.Equal(got, want) {
+		t.Errorf("sourceURLs() = %q, want only the URL-carrying link %q", got, want)
 	}
 }
 
 // TestCompareFindingCarriesArrIdentity pins the match-side identity fields
-// baseFinding projects: the arr the item lives in and its deep-link. The
-// notify tests build findings by hand, so nothing else fails if compare stops
-// carrying them - and the alert then loses both its `sum by (arr)` grouping
-// key and the operator's one-click route into Sonarr/Radarr.
+// baseFinding projects: the arr the item lives in and its deep-link.
 func TestCompareFindingCarriesArrIdentity(t *testing.T) {
 	item := &library.Item{
 		Title:        "Deep Linked",
@@ -843,7 +675,7 @@ func TestCompareFindingCarriesArrIdentity(t *testing.T) {
 	}}
 	m := match.Match{Item: item, Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: 1}}
 
-	got := comparer(filter.Options{}).Compare([]match.Match{m})
+	got := Findings(comparer(filter.Options{}).Compare([]match.Match{m}))
 
 	if len(got) != 1 {
 		t.Fatalf("finding count = %d, want 1: %+v", len(got), got)
@@ -869,7 +701,7 @@ func TestCompareFindingCarriesClassifiedReleaseFields(t *testing.T) {
 	}}}
 	m := match.Match{Item: item, Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: 1}}
 
-	got := comparer(filter.Options{}).Compare([]match.Match{m})
+	got := Findings(comparer(filter.Options{}).Compare([]match.Match{m}))
 
 	if len(got) != 1 {
 		t.Fatalf("expected 1 finding, got %d", len(got))
@@ -911,7 +743,7 @@ func TestCompareBrokenBestRecommendedByDefault(t *testing.T) {
 				{IsBest: true, ReleaseGroup: "SubsPlease", Tracker: "Nyaa", URL: "https://nyaa.si/view/800", Tags: []string{"dual", tag}},
 			}}
 			m := match.Match{Item: newItem(), Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: 1}}
-			got := comparer(filter.Options{}).Compare([]match.Match{m})
+			got := Findings(comparer(filter.Options{}).Compare([]match.Match{m}))
 			if len(got) != 1 || got[0].Status != StatusBetter {
 				t.Fatalf("tag %q: with no exclude_tags configured a warned best must surface as better_release, got %+v", tag, got)
 			}
@@ -927,7 +759,7 @@ func TestCompareBrokenBestRecommendedByDefault(t *testing.T) {
 			{IsBest: true, ReleaseGroup: "SubsPlease", Tracker: "Nyaa", URL: "https://nyaa.si/view/803"},
 		}}
 		m := match.Match{Item: newItem(), Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: 1}}
-		got := comparer(filter.Options{}).Compare([]match.Match{m})
+		got := Findings(comparer(filter.Options{}).Compare([]match.Match{m}))
 		if len(got) != 1 {
 			t.Fatalf("expected 1 finding, got %d", len(got))
 		}
@@ -944,7 +776,7 @@ func TestCompareBrokenBestRecommendedByDefault(t *testing.T) {
 		feedOnly := New(Config{TagFilter: tagfilter.New(map[string][]tagfilter.Surface{
 			"broken": {tagfilter.SurfaceFeed},
 		})})
-		got := feedOnly.Compare([]match.Match{m})
+		got := Findings(feedOnly.Compare([]match.Match{m}))
 		if len(got) != 1 || got[0].Status != StatusBetter {
 			t.Fatalf("broken:[feed] must not affect the findings surface, got %+v", got)
 		}
@@ -972,7 +804,7 @@ func TestCompareExcludedTagBestNotRecommended(t *testing.T) {
 				{IsBest: true, ReleaseGroup: "SubsPlease", Tracker: "Nyaa", URL: "https://nyaa.si/view/800", Tags: []string{"dual", tag}},
 			}}
 			m := match.Match{Item: newItem(), Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: 1}}
-			if got := excluding.Compare([]match.Match{m}); len(got) != 0 {
+			if got := Findings(excluding.Compare([]match.Match{m})); len(got) != 0 {
 				t.Errorf("tag %q: an excluded-only best must produce no finding, got %+v", tag, got)
 			}
 		}
@@ -983,7 +815,7 @@ func TestCompareExcludedTagBestNotRecommended(t *testing.T) {
 			{IsBest: true, ReleaseGroup: "SubsPlease", Tracker: "Nyaa", URL: "https://nyaa.si/view/805", Tags: []string{"brokenish"}},
 		}}
 		m := match.Match{Item: newItem(), Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: 1}}
-		if got := excluding.Compare([]match.Match{m}); len(got) != 1 {
+		if got := Findings(excluding.Compare([]match.Match{m})); len(got) != 1 {
 			t.Fatalf("a tag merely containing an excluded tag must not trip the gate, got %+v", got)
 		}
 	})
@@ -993,7 +825,7 @@ func TestCompareExcludedTagBestNotRecommended(t *testing.T) {
 			{IsBest: true, ReleaseGroup: "SubsPlease", Tracker: "Nyaa", URL: "https://nyaa.si/view/801", Tags: []string{"Broken"}},
 		}}
 		m := match.Match{Item: newItem(), Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: 1}}
-		got := excluding.Compare([]match.Match{m})
+		got := Findings(excluding.Compare([]match.Match{m}))
 		if len(got) != 1 || got[0].Status != StatusTheoretical {
 			t.Fatalf("expected the theoretical_best/info nudge with every best excluded, got %+v", got)
 		}
@@ -1005,14 +837,14 @@ func TestCompareExcludedTagBestNotRecommended(t *testing.T) {
 			{IsBest: true, ReleaseGroup: "SubsPlease", Tracker: "Nyaa", URL: "https://nyaa.si/view/803"},
 		}}
 		m := match.Match{Item: newItem(), Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: 1}}
-		got := excluding.Compare([]match.Match{m})
+		got := Findings(excluding.Compare([]match.Match{m}))
 		if len(got) != 1 {
 			t.Fatalf("expected 1 finding, got %d", len(got))
 		}
 		if !reflect.DeepEqual(got[0].RecommendedGroups, []string{"subsplease"}) {
 			t.Errorf("RecommendedGroups = %v, want only the kept [subsplease]", got[0].RecommendedGroups)
 		}
-		if len(got[0].Links) != 1 || got[0].Links[0].URL != "https://nyaa.si/view/803" {
+		if len(got[0].Links) != 1 || got[0].Links[0] != "https://nyaa.si/view/803" {
 			t.Errorf("Links = %+v, want only the kept release's link", got[0].Links)
 		}
 	})
@@ -1026,7 +858,7 @@ func TestCompareExcludedTagBestNotRecommended(t *testing.T) {
 			{IsBest: true, ReleaseGroup: "BrokenGrp", Tracker: "Nyaa", URL: "https://nyaa.si/view/804", Tags: []string{"Broken"}},
 		}}
 		m := match.Match{Item: item, Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: 1}}
-		if got := comparer(filter.Options{}).Compare([]match.Match{m}); len(got) != 0 {
+		if got := Findings(comparer(filter.Options{}).Compare([]match.Match{m})); len(got) != 0 {
 			t.Errorf("an entry with only a warned best must stay silent, got %+v", got)
 		}
 	})
@@ -1075,7 +907,7 @@ func TestCompareOfferedKindEmitsNothing(t *testing.T) {
 			item := &library.Item{Title: "Offered", Arr: library.ArrSonarr, SeasonGroups: tt.seasons}
 			entry := seadex.Entry{AniListID: 950, TheoreticalBest: "SubsPlease", Torrents: tt.torrents}
 			m := match.Match{Item: item, Arr: library.ArrSonarr, Entry: entry, Record: tt.record}
-			if got := comparer(filter.Options{}).Compare([]match.Match{m}); len(got) != 0 {
+			if got := Findings(comparer(filter.Options{}).Compare([]match.Match{m})); len(got) != 0 {
 				t.Errorf("findings = %+v, want none (an unattributable unit is offered, never compared)", got)
 			}
 		})
@@ -1123,7 +955,7 @@ func TestCompareComparableClassesAreUntouched(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := match.Match{Item: &tt.item, Arr: tt.arr, Entry: entry, Record: tt.record}
-			got := comparer(filter.Options{}).Compare([]match.Match{m})
+			got := Findings(comparer(filter.Options{}).Compare([]match.Match{m}))
 			if len(got) != 1 {
 				t.Fatalf("finding count = %d, want 1 (a comparable class still reports): %+v", len(got), got)
 			}
@@ -1183,7 +1015,7 @@ func TestCompareFindingCarriesScopeAndApprox(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			item := &library.Item{Title: "Scoped", Arr: tt.arr, SeasonGroups: tt.seasons, Groups: []string{"erai-raws"}, HasFile: true}
 			m := match.Match{Item: item, Arr: tt.arr, Entry: best, Record: tt.record}
-			got := comparer(filter.Options{}).Compare([]match.Match{m})
+			got := Findings(comparer(filter.Options{}).Compare([]match.Match{m}))
 			if len(got) != 1 {
 				t.Fatalf("finding count = %d, want 1: %+v", len(got), got)
 			}
@@ -1205,7 +1037,7 @@ func TestCompareFindingSeasonField(t *testing.T) {
 	t.Run("season-scoped finding carries the mapped TVDB season", func(t *testing.T) {
 		item := &library.Item{Title: "Seasoned", Groups: []string{"erai-raws"}, SeasonGroups: map[int][]string{2: {"erai-raws"}}}
 		m := match.Match{Item: item, Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: 2}}
-		got := comparer(filter.Options{}).Compare([]match.Match{m})
+		got := Findings(comparer(filter.Options{}).Compare([]match.Match{m}))
 		if len(got) != 1 {
 			t.Fatalf("expected 1 finding, got %d", len(got))
 		}
@@ -1217,7 +1049,7 @@ func TestCompareFindingSeasonField(t *testing.T) {
 	t.Run("negative mapped season clamps to 0", func(t *testing.T) {
 		item := &library.Item{Title: "Negative Season", Arr: library.ArrSonarr, Groups: []string{"erai-raws"}, SeasonGroups: map[int][]string{1: {"erai-raws"}}}
 		m := match.Match{Item: item, Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: -1}}
-		got := comparer(filter.Options{}).Compare([]match.Match{m})
+		got := Findings(comparer(filter.Options{}).Compare([]match.Match{m}))
 		if len(got) != 1 {
 			t.Fatalf("expected 1 whole-series finding, got %d", len(got))
 		}
@@ -1227,40 +1059,45 @@ func TestCompareFindingSeasonField(t *testing.T) {
 	})
 }
 
-// TestCompareNonAiredOrderSeriesEmitsNothing pins the order rule on the findings
-// path: a series Sonarr numbers in another order is never compared, so a
-// diverged season, an unverifiable one and an empty best set all yield no
-// finding, while the same item in aired order keeps its better_release.
-func TestCompareNonAiredOrderSeriesEmitsNothing(t *testing.T) {
-	best := seadex.Torrent{IsBest: true, ReleaseGroup: "SubsPlease", Tracker: "Nyaa", URL: "https://nyaa.si/view/1"}
-	for _, tc := range []struct {
-		name     string
-		groups   []string
-		torrents []seadex.Torrent
-	}{
-		{name: "diverged", groups: []string{"erai-raws"}, torrents: []seadex.Torrent{best}},
-		{name: "unverifiable", groups: []string{release.NormalizeGroup(release.NoGroup)}, torrents: []seadex.Torrent{best}},
-		{name: "no best listed", groups: []string{"erai-raws"}, torrents: nil},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			item := &library.Item{
-				Arr: library.ArrSonarr, Title: "Monogatari", Groups: tc.groups, HasFile: true,
-				SeasonGroups: map[int][]string{2: tc.groups},
-				Order:        &library.Order{Type: "alternate", Name: "Book Order"},
-			}
-			entry := seadex.Entry{AniListID: 5081, Torrents: tc.torrents}
-			m := match.Match{Item: item, Arr: library.ArrSonarr, Entry: entry, Record: mapping.Record{SeasonTvdb: 2}}
-			if got := comparer(filter.Options{}).Compare([]match.Match{m}); len(got) != 0 {
-				t.Errorf("Compare(non-aired order) = %+v, want no finding", got)
-			}
-		})
+// orderedSeries is a series Sonarr numbers in Book order holding erai-raws
+// on its season 2, each episode carrying TVDB episode id ids[i], 0 before
+// Sonarr refreshes it.
+func orderedSeries(ids ...int) *library.Item {
+	tvdb := map[int]int{}
+	listed := map[int]library.ListedEpisode{}
+	for i, id := range ids {
+		tvdb[i+1] = id
+		listed[i+1] = library.ListedEpisode{Group: "erai-raws", HasFile: true}
 	}
-	t.Run("aired order converse", func(t *testing.T) {
-		item := &library.Item{Arr: library.ArrSonarr, Title: "Monogatari", Groups: []string{"erai-raws"}, HasFile: true, SeasonGroups: map[int][]string{2: {"erai-raws"}}}
-		m := match.Match{Item: item, Arr: library.ArrSonarr, Entry: seadex.Entry{AniListID: 5081, Torrents: []seadex.Torrent{best}}, Record: mapping.Record{SeasonTvdb: 2}}
-		got := comparer(filter.Options{}).Compare([]match.Match{m})
-		if len(got) != 1 || got[0].Status != StatusBetter {
-			t.Errorf("Compare(aired order) = %+v, want one better_release", got)
+	return &library.Item{
+		Arr: library.ArrSonarr, Title: "Monogatari", Groups: []string{"erai-raws"}, HasFile: true,
+		SeasonGroups: map[int][]string{2: {"erai-raws"}}, Listed: map[int]map[int]library.ListedEpisode{2: listed},
+		EpisodeTVDB: map[int]map[int]int{2: tvdb}, Order: &library.Order{Type: "alternate", Name: "Book Order"},
+	}
+}
+
+// TestCompareNonAiredOrderSeries pins the order rule on the findings path: a
+// copy whose placements translate is compared on its translated scope, and
+// one that does not is not judged, with no finding, as not placed.
+func TestCompareNonAiredOrderSeries(t *testing.T) {
+	best := seadex.Torrent{IsBest: true, ReleaseGroup: "SubsPlease", Tracker: "Nyaa", URL: "https://nyaa.si/view/1"}
+	placements := []mapping.Placement{{Season: 2, Episode: 1, TVDBID: 11}, {Season: 2, Episode: 2, TVDBID: 12}}
+	copyOf := func(item *library.Item) match.Match {
+		return match.Match{
+			Item: item, Arr: library.ArrSonarr, Entry: seadex.Entry{AniListID: 5081, Torrents: []seadex.Torrent{best}},
+			Record: mapping.Record{SeasonTvdb: 2, SeasonKind: mapping.SeasonPresent}, Placements: placements,
+		}
+	}
+	t.Run("translated", func(t *testing.T) {
+		got := Findings(comparer(filter.Options{}).Compare([]match.Match{copyOf(orderedSeries(11, 12))}))
+		if len(got) != 1 || got[0].Status != StatusBetter || got[0].Season != 2 || got[0].Scope != "season" {
+			t.Errorf("Compare(translated) = %+v, want one better_release on season 2", got)
+		}
+	})
+	t.Run("not placed", func(t *testing.T) {
+		out := comparer(filter.Options{}).Compare([]match.Match{copyOf(orderedSeries(0, 0))})
+		if len(out) != 1 || out[0].Finding != nil || out[0].NoAction != NoneNotJudged || out[0].NotJudged != NotJudgedNotPlaced {
+			t.Errorf("Compare(not placed) = %+v, want no finding, not judged as not placed", out)
 		}
 	})
 }
@@ -1280,7 +1117,7 @@ func TestCompareAniListExcludedEntryEmitsNothing(t *testing.T) {
 	compareFor := func(aniListID int) ([]Finding, *capture.Recorder) {
 		log, rec := capture.New()
 		m := match.Match{Item: item, Arr: library.ArrSonarr, Entry: seadex.Entry{AniListID: aniListID, Torrents: []seadex.Torrent{best}}, Record: mapping.Record{SeasonTvdb: 2}}
-		return New(Config{Logger: log}).Compare([]match.Match{m}), rec
+		return Findings(New(Config{Logger: log}).Compare([]match.Match{m})), rec
 	}
 
 	got, rec := compareFor(20)
@@ -1290,7 +1127,7 @@ func TestCompareAniListExcludedEntryEmitsNothing(t *testing.T) {
 	if n := rec.CountLevel(slog.LevelDebug, msg); n != 1 {
 		t.Fatalf("Debug records %q = %d, want 1", msg, n)
 	}
-	for key, want := range map[string]string{"anilist_id": "20", "series": "Code Geass", "series_anilist_ids": "[1575 2904]"} {
+	for key, want := range map[capture.AttrName]string{"anilist_id": "20", "series": "Code Geass", "series_anilist_ids": "[1575 2904]"} {
 		if v, _ := rec.AttrValueExact(msg, key); v != want {
 			t.Errorf("%s = %q, want %q", key, v, want)
 		}

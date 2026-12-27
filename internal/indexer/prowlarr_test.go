@@ -10,14 +10,19 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/cplieger/httpx/v5"
-	"github.com/cplieger/slogx/capture"
+	"github.com/cplieger/go/callgate"
+	"github.com/cplieger/go/httpclient"
+	httpclientv2 "github.com/cplieger/go/httpclient/v2"
+	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
 // TestUpstreamSearchPreservesExistingQuery pins the URL-join logic of the
@@ -43,6 +48,7 @@ func TestUpstreamSearchPreservesExistingQuery(t *testing.T) {
 	defer srv.Close()
 
 	u := &upstream{
+		now:  time.Now,
 		http: srv.Client(), log: slog.Default(), name: upstreamNyaa,
 		feed: srv.URL + "/api?indexer=1#client-fragment", apiKey: "prowlarr-key",
 	}
@@ -93,7 +99,7 @@ func TestUpstreamSearchDropsForeignDownloadURLs(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	u := &upstream{http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL + "/api"}
+	u := &upstream{now: time.Now, http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL + "/api"}
 	items, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 	if err != nil {
 		t.Fatalf("search: %v", err)
@@ -162,43 +168,28 @@ func TestSanitizeDisplayURL(t *testing.T) {
 	}
 }
 
-// TestUpstreamSearchRetriesMalformedResponse pins the retry boundary around
-// the WHOLE search attempt: a transient malformed 200 body (truncated/garbled
-// Torznab XML) participates in the same bounded attempt budget as a failed
-// request - the query is an idempotent GET - so one bad response followed by a
-// healthy one succeeds instead of failing the search with two attempts unused.
-func TestUpstreamSearchRetriesMalformedResponse(t *testing.T) {
-	var (
-		mu    sync.Mutex
-		calls int
-	)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		calls++
-		n := calls
-		mu.Unlock()
+// TestUpstreamSearchMalformedResponseIsOneAttempt: a malformed 200 body fails
+// the query after its one request, marked as a result set that would not
+// parse, which the scope's gate reads as an answer, not as a fault.
+func TestUpstreamSearchMalformedResponseIsOneAttempt(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
 		w.Header().Set("Content-Type", "application/rss+xml")
-		if n == 1 {
-			// A truncated response: 200 status, undecodable body.
-			_, _ = io.WriteString(w, "<rss><channel><item><title>trunc")
-			return
-		}
-		_, _ = io.WriteString(w, strings.ReplaceAll(sampleFeed, "http://prowlarr:9696", "http://"+r.Host))
+		_, _ = io.WriteString(w, "<rss><channel><item><title>trunc")
 	}))
 	defer srv.Close()
 
-	u := &upstream{http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
-	items, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
-	if err != nil {
-		t.Fatalf("search after one malformed response: %v (a parse failure must be retried)", err)
+	u := &upstream{now: time.Now, http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
+	_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
+	if !malformedUpstreamBody(err) {
+		t.Fatalf("search on a truncated body = %v, want a malformed-body error", err)
 	}
-	if len(items) != 1 {
-		t.Errorf("got %d items, want 1", len(items))
+	if got := GateAnswer(err).Kind; got != callgate.OK {
+		t.Errorf("GateAnswer kind = %v, want OK", got)
 	}
-	mu.Lock()
-	defer mu.Unlock()
-	if calls != 2 {
-		t.Errorf("upstream called %d times, want 2 (one malformed attempt + one retry)", calls)
+	if got := calls.Load(); got != 1 {
+		t.Errorf("upstream called %d times, want 1", got)
 	}
 }
 
@@ -254,12 +245,12 @@ func TestFetchAndParseClassifiesTorznabErrorDoc(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			u := &upstream{http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
+			u := &upstream{now: time.Now, http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
 			_, err := u.fetchAndParse(t.Context(), srv.URL)
 			if err == nil {
 				t.Fatal("fetchAndParse on an undecodable feed returned nil error")
 			}
-			var transient httpx.Transient
+			var transient httpclient.Transient
 			gotTransient := errors.As(err, &transient) && transient.IsTransient()
 			if gotTransient != tc.wantTransient {
 				t.Errorf("transient = %v, want %v (err = %v)", gotTransient, tc.wantTransient, err)
@@ -274,12 +265,9 @@ func TestFetchAndParseClassifiesTorznabErrorDoc(t *testing.T) {
 	}
 }
 
-// TestUpstreamSearchTorznabErrorDocAttempts pins the retry traffic the error
-// document classification governs: a deterministic auth failure (code 100)
-// fails the search on the FIRST attempt - no retry backoff, no extra upstream
-// load for credentials that stay wrong until a config change - while a
-// generic upstream failure (code 900) stays inside the bounded retry budget,
-// so a healthy response on the next attempt still succeeds the search.
+// TestUpstreamSearchTorznabErrorDocAttempts pins one request per search
+// whatever the error document says: the gate, not the client, decides when
+// the scope is asked again.
 func TestUpstreamSearchTorznabErrorDocAttempts(t *testing.T) {
 	t.Run("auth error code 100 fails after one attempt", func(t *testing.T) {
 		var (
@@ -295,7 +283,7 @@ func TestUpstreamSearchTorznabErrorDocAttempts(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		u := &upstream{http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
+		u := &upstream{now: time.Now, http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
 		_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
 		if err == nil {
 			t.Fatal("search against a code-100 error document returned nil error")
@@ -306,11 +294,11 @@ func TestUpstreamSearchTorznabErrorDocAttempts(t *testing.T) {
 		mu.Lock()
 		defer mu.Unlock()
 		if calls != 1 {
-			t.Errorf("upstream called %d times, want 1 (a credentials error is deterministic, not a transient to retry)", calls)
+			t.Errorf("upstream called %d times, want 1", calls)
 		}
 	})
 
-	t.Run("generic error code 900 is retried", func(t *testing.T) {
+	t.Run("generic error code 900 fails after one attempt", func(t *testing.T) {
 		var (
 			mu    sync.Mutex
 			calls int
@@ -329,18 +317,14 @@ func TestUpstreamSearchTorznabErrorDocAttempts(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		u := &upstream{http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
-		items, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
-		if err != nil {
-			t.Fatalf("search after one code-900 error document: %v (a generic upstream error must be retried)", err)
-		}
-		if len(items) != 1 {
-			t.Errorf("got %d items, want 1", len(items))
+		u := &upstream{now: time.Now, http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
+		if _, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}}); err == nil {
+			t.Fatal("search against a code-900 error document returned nil error")
 		}
 		mu.Lock()
 		defer mu.Unlock()
-		if calls != 2 {
-			t.Errorf("upstream called %d times, want 2 (one code-900 attempt + one retry)", calls)
+		if calls != 1 {
+			t.Errorf("upstream called %d times, want 1", calls)
 		}
 	})
 }
@@ -349,7 +333,7 @@ func TestUpstreamSearchTorznabErrorDocAttempts(t *testing.T) {
 // the parse boundary: a syntactically valid Torznab <error> document's
 // code/description are attacker-influenced text, and the request that produced them
 // carried the Prowlarr API key, so both the terminal and the retryable document paths
-// must scrub the key before the error reaches httpx.Do's retry logger or a caller WARN
+// must scrub the key before the error reaches httpclient.Do's retry logger or a caller WARN
 // (CWE-532). "The key" is every credential the request TRANSMITS: config accepts (with
 // a WARN) one embedded in the feed URL, and there the header key is typically EMPTY,
 // so a header-key-only redaction was inert - hence the two feed-URL cases below.
@@ -420,7 +404,7 @@ func TestUpstreamSearchRedactsAPIKeyInTorznabErrorDoc(t *testing.T) {
 			}
 
 			log, rec := capture.New()
-			u := &upstream{http: srv.Client(), log: log, name: upstreamNyaa, feed: feed, apiKey: key}
+			u := &upstream{now: time.Now, http: srv.Client(), log: log, name: upstreamNyaa, feed: feed, apiKey: key}
 			_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 			if err == nil {
 				t.Fatal("search against an error document returned nil error")
@@ -472,7 +456,7 @@ func TestUpstreamSearchRedactsReflectedBasicAuthorization(t *testing.T) {
 			token := base64.StdEncoding.EncodeToString([]byte(userinfo.Username() + ":" + password))
 
 			log, rec := capture.New()
-			u := &upstream{http: srv.Client(), log: log, name: upstreamNyaa, feed: parsed.String()}
+			u := &upstream{now: time.Now, http: srv.Client(), log: log, name: upstreamNyaa, feed: parsed.String()}
 			if _, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}}); err == nil {
 				t.Fatal("search against an error document returned nil error")
 			} else if strings.Contains(err.Error(), token[:8]) {
@@ -489,7 +473,7 @@ func TestUpstreamSearchRedactsReflectedBasicAuthorization(t *testing.T) {
 // on the GENERIC 2xx decode-failure path (sibling of the <error>-document path above):
 // encoding/xml returns the raw strconv error quoting the FULL unparsed <size> value,
 // so a hostile 2xx body can pack a reflection of the Prowlarr API key into the search
-// error that httpx.Do's retry logger and fetchRaw's WARN expand into the log stream.
+// error that httpclient.Do's retry logger and fetchRaw's WARN expand into the log stream.
 // The error must be redacted FIRST and then bounded (a 200-byte cap plus the marker,
 // under the 259-byte ceiling) and must keep the malformedBody marker. The second case
 // covers the feed-URL credential shape, where a header-key-only redaction is inert.
@@ -528,7 +512,7 @@ func TestUpstreamSearchRedactsAndBoundsGenericDecodeError(t *testing.T) {
 			}
 
 			log, rec := capture.New()
-			u := &upstream{http: srv.Client(), log: log, name: upstreamNyaa, feed: feed, apiKey: key}
+			u := &upstream{now: time.Now, http: srv.Client(), log: log, name: upstreamNyaa, feed: feed, apiKey: key}
 			_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 			if err == nil {
 				t.Fatal("search against a garbled <size> body returned nil error")
@@ -551,7 +535,7 @@ func TestUpstreamSearchRedactsAndBoundsGenericDecodeError(t *testing.T) {
 
 // TestUpstreamSearchRedactsAcrossTheSanitizer pins that redaction matches the
 // credential in the sanitized text too, not only in the raw text.
-// runesafe normalizes every unsafe rune to U+0020, and four of this upstream's needles
+// textsafe normalizes every unsafe rune to U+0020, and four of this upstream's needles
 // carry a U+0020 (userinfo decoded from user%20name; a query credential whose '+'
 // decodes to a space, which base64 passkeys hit routinely), so an upstream that splits
 // the credential with an unsafe rune defeats the byte-exact needle and lets the
@@ -592,7 +576,7 @@ func TestUpstreamSearchRedactsAcrossTheSanitizer(t *testing.T) {
 		},
 		// CR and LF are unsafe only under the single-line policy (keepCRLF=false),
 		// which is the policy this site's sanitizer applies - so these two rows pin
-		// that the composition reads the strict preset and not runesafe.Sanitize.
+		// that the composition reads the strict preset and not textsafe.Sanitize.
 		"userinfo password reassembled from CR": {
 			username:    "alice",
 			password:    "correct horse battery",
@@ -638,7 +622,7 @@ func TestUpstreamSearchRedactsAcrossTheSanitizer(t *testing.T) {
 			parsed.RawQuery = tc.rawQuery
 
 			log, rec := capture.New()
-			u := &upstream{http: srv.Client(), log: log, name: upstreamNyaa, feed: parsed.String()}
+			u := &upstream{now: time.Now, http: srv.Client(), log: log, name: upstreamNyaa, feed: parsed.String()}
 			_, _, err = u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 			if err == nil {
 				t.Fatal("search against an error document returned nil error")
@@ -660,7 +644,7 @@ func TestUpstreamSearchRedactsAcrossTheSanitizer(t *testing.T) {
 // sanitized text "a a a" holds the key twice, sharing a rune, and redacting one
 // occurrence before finding the other leaves "a " readable.
 func TestClassifyParseErrorRedactsOverlappingOccurrences(t *testing.T) {
-	u := &upstream{name: upstreamNyaa, apiKey: "a a"}
+	u := &upstream{now: time.Now, name: upstreamNyaa, apiKey: "a a"}
 	err := u.classifyParseError(newUpstreamDocError("100", "a\ra a"))
 	docErr, ok := errors.AsType[*upstreamDocError](err)
 	if !ok {
@@ -668,6 +652,24 @@ func TestClassifyParseErrorRedactsOverlappingOccurrences(t *testing.T) {
 	}
 	if docErr.description != "[redacted]" {
 		t.Errorf("redacted description = %q, want %q", docErr.description, "[redacted]")
+	}
+}
+
+// TestClassifyParseErrorCapsOnce holds the cap agreement: a redacted code and
+// description already fit upstreamTextMaxBytes, so Error()'s own bound leaves
+// each with its one cut marker and no second one.
+func TestClassifyParseErrorCapsOnce(t *testing.T) {
+	u := &upstream{now: time.Now, name: upstreamNyaa, apiKey: "prowlarr-key-6a0f"}
+	long := strings.Repeat("x", 3*upstreamTextMaxBytes) + "prowlarr-key-6a0f"
+	err := u.classifyParseError(newUpstreamDocError("100"+long, long))
+	docErr, ok := errors.AsType[*upstreamDocError](err)
+	if !ok {
+		t.Fatalf("classifyParseError = %T (%v), want the terminal *upstreamDocError", err, err)
+	}
+	for _, field := range []string{docErr.code, docErr.description} {
+		if !strings.HasSuffix(field, "...") || sanitizeUpstreamText(field) != field {
+			t.Errorf("redacted field %q is not one capped value Error() keeps as is", field)
+		}
 	}
 }
 
@@ -684,7 +686,7 @@ func TestUpstreamSearchRedactsQuotedCredential(t *testing.T) {
 	defer srv.Close()
 
 	log, rec := capture.New()
-	u := &upstream{http: srv.Client(), log: log, name: upstreamNyaa, feed: srv.URL, apiKey: apiKey}
+	u := &upstream{now: time.Now, http: srv.Client(), log: log, name: upstreamNyaa, feed: srv.URL, apiKey: apiKey}
 	_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 	if err == nil {
 		t.Fatal("search against a garbled <size> body returned nil error")
@@ -699,11 +701,9 @@ func TestUpstreamSearchRedactsQuotedCredential(t *testing.T) {
 }
 
 // TestFetchAndParseRateLimitCarriesRetryAfterHint pins the status path of the
-// single-attempt fetch: a 429 response's Retry-After survives as a positive
-// RetryAfterHint on the returned transient error (asserted directly, no
-// sleeping), so the enclosing Do honors the upstream-requested
-// delay instead of its jittered backoff. The httpx sentinel chain is
-// preserved for the caller's errors.Is classification.
+// single-attempt fetch: a 429 comes back as the *StatusError GateAnswer reads,
+// its Retry-After intact and not marked transient, with the httpclient
+// sentinel chain preserved for the caller's errors.Is.
 func TestFetchAndParseRateLimitCarriesRetryAfterHint(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Retry-After", "7")
@@ -711,116 +711,57 @@ func TestFetchAndParseRateLimitCarriesRetryAfterHint(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	u := &upstream{http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
+	u := &upstream{now: time.Now, http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
 	_, err := u.fetchAndParse(t.Context(), srv.URL)
 	if err == nil {
 		t.Fatal("fetchAndParse on a 429 returned nil error")
 	}
-	if !errors.Is(err, httpx.ErrRateLimited) {
-		t.Errorf("errors.Is(err, httpx.ErrRateLimited) = false (err = %v), want the sentinel preserved", err)
+	if !errors.Is(err, httpclient.ErrRateLimited) {
+		t.Errorf("errors.Is(err, httpclient.ErrRateLimited) = false (err = %v), want the sentinel preserved", err)
 	}
-	var transient httpx.Transient
-	if !errors.As(err, &transient) || !transient.IsTransient() {
-		t.Errorf("429 error is not transient (err = %v), want retryable", err)
+	if httpclient.IsTransient(err) {
+		t.Errorf("429 error is transient (err = %v), want it left to the rate-limit option", err)
 	}
-	var hint httpx.RetryAfterHint
-	if !errors.As(err, &hint) {
-		t.Fatalf("429 error carries no RetryAfterHint (err = %v)", err)
-	}
-	if got := hint.RetryAfterHint(); got != 7*time.Second {
-		t.Errorf("RetryAfterHint() = %v, want 7s from the upstream Retry-After header", got)
+	statusErr, ok := errors.AsType[*httpclient.StatusError](err)
+	if !ok || statusErr.Code != http.StatusTooManyRequests || statusErr.RetryAfter != 7*time.Second {
+		t.Fatalf("429 error = %v, want a 429 *httpclient.StatusError with RetryAfter 7s", err)
 	}
 }
 
-// TestUpstreamSearchRetriesRetryableStatuses pins the retry taxonomy the app owns
-// while httpx.GetBytes performs the single fetch under WithMaxAttempts(1). GetBytes
-// deliberately does NOT mark its exhaustion error Transient - after a one-attempt
-// budget the retry decision belongs to the caller - so without attemptError
-// re-classifying the *StatusError, every self-healing upstream status fails the search
-// on its first attempt: the three-attempt budget collapses to one, an interactive
-// search fails immediately, and the harvest latches the tracker scope for a whole
-// rebuild. Any other non-2xx must still fail fast, spending exactly one attempt.
-func TestUpstreamSearchRetriesRetryableStatuses(t *testing.T) {
-	newUpstream := func(t *testing.T, first int) (*upstream, func() int) {
-		t.Helper()
-		var (
-			mu    sync.Mutex
-			calls int
-		)
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			mu.Lock()
-			calls++
-			n := calls
-			mu.Unlock()
-			if n == 1 {
-				// A short Retry-After keeps the retried subtests fast; the
-				// hint path itself is pinned by
-				// TestFetchAndParseRateLimitCarriesRetryAfterHint.
-				w.Header().Set("Retry-After", "1")
-				w.WriteHeader(first)
-				return
-			}
-			w.Header().Set("Content-Type", "application/rss+xml")
-			_, _ = io.WriteString(w, strings.ReplaceAll(sampleFeed, "http://prowlarr:9696", "http://"+r.Host))
-		}))
-		t.Cleanup(srv.Close)
-		return &upstream{http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL},
-			func() int {
-				mu.Lock()
-				defer mu.Unlock()
-				return calls
-			}
-	}
-
-	// 408 is the server reporting that IT gave up waiting, 429 a rate limit,
-	// 500/503 a server fault: all self-heal without operator action.
-	for _, status := range []int{
-		http.StatusRequestTimeout,
-		http.StatusTooManyRequests,
-		http.StatusInternalServerError,
-		http.StatusServiceUnavailable,
+// TestUpstreamSearchSendsOnce: no status is sent a second time below the
+// scope's gate, whose hold is the retry policy; a self-healing status still
+// reads transient, so the query's observed outcome says so.
+func TestUpstreamSearchSendsOnce(t *testing.T) {
+	for _, tc := range []struct {
+		status    int
+		transient bool
+	}{
+		{http.StatusRequestTimeout, true},
+		{http.StatusTooManyRequests, false},
+		{http.StatusInternalServerError, true},
+		{http.StatusServiceUnavailable, true},
+		{http.StatusUnauthorized, false},
+		{http.StatusForbidden, false},
+		{http.StatusNotFound, false},
 	} {
-		t.Run("retried/"+http.StatusText(status), func(t *testing.T) {
-			u, calls := newUpstream(t, status)
-			items, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
-			if err != nil {
-				t.Fatalf("search after one HTTP %d: %v (a self-healing status must be retried)", status, err)
-			}
-			if len(items) != 1 {
-				t.Errorf("got %d items, want 1 from the healthy retry", len(items))
-			}
-			if got := calls(); got != 2 {
-				t.Errorf("upstream called %d times, want 2 (one %d + one retry)", got, status)
-			}
-		})
-	}
-
-	// A 401/403 is a wrong Prowlarr API key and a 404 a wrong Torznab path:
-	// both stay wrong on every attempt until the operator fixes config.
-	for _, status := range []int{
-		http.StatusUnauthorized,
-		http.StatusForbidden,
-		http.StatusNotFound,
-	} {
-		t.Run("terminal/"+http.StatusText(status), func(t *testing.T) {
-			u, calls := newUpstream(t, status)
+		t.Run(http.StatusText(tc.status), func(t *testing.T) {
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls.Add(1)
+				w.WriteHeader(tc.status)
+			}))
+			t.Cleanup(srv.Close)
+			u := &upstream{now: time.Now, http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
 			_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
-			if err == nil {
-				t.Fatalf("search against an HTTP %d returned nil error", status)
+			statusErr, ok := errors.AsType[*httpclient.StatusError](err)
+			if !ok || statusErr.Code != tc.status {
+				t.Fatalf("error = %T (%v), want *httpclient.StatusError %d", err, err, tc.status)
 			}
-			statusErr, ok := errors.AsType[*httpx.StatusError](err)
-			if !ok {
-				t.Fatalf("error = %T (%v), want *httpx.StatusError", err, err)
+			if got := httpclient.IsTransient(err); got != tc.transient {
+				t.Errorf("transient = %v, want %v", got, tc.transient)
 			}
-			if statusErr.Code != status {
-				t.Errorf("StatusError.Code = %d, want %d", statusErr.Code, status)
-			}
-			var transient httpx.Transient
-			if errors.As(err, &transient) && transient.IsTransient() {
-				t.Errorf("HTTP %d classified transient; a config fault must not be retried", status)
-			}
-			if got := calls(); got != 1 {
-				t.Errorf("upstream called %d times, want 1 (a config fault is deterministic)", got)
+			if got := calls.Load(); got != 1 {
+				t.Errorf("upstream called %d times, want 1", got)
 			}
 		})
 	}
@@ -828,11 +769,11 @@ func TestUpstreamSearchRetriesRetryableStatuses(t *testing.T) {
 
 // TestUpstreamSearchRedactsUserinfoAcrossRetryLogging is the retry-path half of
 // TestUpstreamSearchStatusErrorOmitsUserinfoAndQuery: a retryable status is logged
-// once per attempt by BOTH httpx.GetBytes (which sees the raw request URL) and the
-// enclosing httpx.Do, so an endpoint carrying a username-only userinfo token and an
+// once per attempt by BOTH httpclient.GetBytes (which sees the raw request URL) and the
+// enclosing httpclient.Do, so an endpoint carrying a username-only userinfo token and an
 // apikey query value gets three chances per search to leak them (CWE-532). The app
 // passes the unscrubbed URL to GetBytes deliberately - only the actual request needs
-// the credentials - which makes httpx's redaction the sole guard across the whole
+// the credentials - which makes httpclient's redaction the sole guard across the whole
 // retry tree.
 func TestUpstreamSearchRedactsUserinfoAcrossRetryLogging(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -842,7 +783,7 @@ func TestUpstreamSearchRedactsUserinfoAcrossRetryLogging(t *testing.T) {
 
 	feed := strings.Replace(srv.URL, "http://", "http://secret-token@", 1) + "/1/api?apikey=secret-value"
 	log, rec := capture.New()
-	u := &upstream{http: srv.Client(), log: log, name: upstreamNyaa, feed: feed}
+	u := &upstream{now: time.Now, http: srv.Client(), log: log, name: upstreamNyaa, feed: feed}
 	_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"Frieren"}})
 	if err == nil {
 		t.Fatal("search against a permanently 503 endpoint returned nil error")
@@ -862,7 +803,7 @@ func TestUpstreamSearchRedactsUserinfoAcrossRetryLogging(t *testing.T) {
 
 // TestUpstreamSearchRejectsOversizedResponse pins the bounded-read guard on the
 // untrusted Torznab response: a 200 body past upstreamMaxBytes fails the search
-// with httpx's *ResponseTooLargeError naming the cap, and the deterministic
+// with httpclient's *ResponseTooLargeError naming the cap, and the deterministic
 // failure is terminal - it must not burn the remaining retry attempts.
 func TestUpstreamSearchRejectsOversizedResponse(t *testing.T) {
 	var (
@@ -883,14 +824,14 @@ func TestUpstreamSearchRejectsOversizedResponse(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	u := &upstream{http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
+	u := &upstream{now: time.Now, http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
 	_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 	if err == nil {
-		t.Fatal("search with an oversized upstream body returned nil, want *httpx.ResponseTooLargeError")
+		t.Fatal("search with an oversized upstream body returned nil, want *httpclient.ResponseTooLargeError")
 	}
-	var tooLarge *httpx.ResponseTooLargeError
+	var tooLarge *httpclient.ResponseTooLargeError
 	if !errors.As(err, &tooLarge) {
-		t.Fatalf("error = %v, want *httpx.ResponseTooLargeError", err)
+		t.Fatalf("error = %v, want *httpclient.ResponseTooLargeError", err)
 	}
 	if tooLarge.Limit != upstreamMaxBytes {
 		t.Errorf("ResponseTooLargeError.Limit = %d, want %d", tooLarge.Limit, int64(upstreamMaxBytes))
@@ -917,14 +858,17 @@ func TestUpstreamSearchRejectsOversizedResponse(t *testing.T) {
 // request-build failure for a URL http.NewRequestWithContext cannot accept.
 func TestSearchRejectsUnparseableUpstreamURLs(t *testing.T) {
 	t.Run("unparseable configured feed URL", func(t *testing.T) {
-		u := &upstream{log: slog.Default(), name: upstreamNyaa, feed: "http://prowlarr:9696/api%zz"}
+		u := &upstream{now: time.Now, log: slog.Default(), name: upstreamNyaa, feed: "http://userinfo-token-3b8d@prowlarr:9696/api%zz"}
 		_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 		if err == nil || !strings.Contains(err.Error(), "invalid upstream feed URL") {
 			t.Errorf("search error = %v, want the invalid-feed-URL error before any HTTP call", err)
 		}
+		if err != nil && strings.Contains(err.Error(), "userinfo-token-3b8d") {
+			t.Errorf("search error = %v carries the configured URL's userinfo", err)
+		}
 	})
 	t.Run("unbuildable request URL", func(t *testing.T) {
-		u := &upstream{http: &http.Client{}, log: slog.Default(), name: upstreamNyaa}
+		u := &upstream{now: time.Now, http: &http.Client{}, log: slog.Default(), name: upstreamNyaa}
 		if _, err := u.fetchAndParse(t.Context(), ":"); err == nil {
 			t.Error("fetchAndParse(\":\") = nil error, want a request-build failure")
 		}
@@ -935,9 +879,9 @@ func TestSearchRejectsUnparseableUpstreamURLs(t *testing.T) {
 // sanitization of the Prowlarr proxy: a configured Torznab endpoint may carry a
 // username-only userinfo token (which validateHTTPURL accepts) and an apikey query
 // value, and both must be absent from the error the search returns and from every line
-// the retry logger emits (CWE-532). The scrub is httpx's - redactURL drops the whole
+// the retry logger emits (CWE-532). The scrub is httpclient's - redactURL drops the whole
 // userinfo component and REDACTs every query value, so *StatusError renders safely on
-// its own. This is the cross-library acceptance test: it fails if httpx regresses to
+// its own. This is the cross-library acceptance test: it fails if httpclient regresses to
 // url.Redacted() semantics, which mask only the password and keep the username.
 func TestUpstreamSearchStatusErrorOmitsUserinfoAndQuery(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -947,7 +891,7 @@ func TestUpstreamSearchStatusErrorOmitsUserinfoAndQuery(t *testing.T) {
 
 	feed := strings.Replace(srv.URL, "http://", "http://secret-token@", 1) + "/1/api?apikey=secret-value"
 	log, rec := capture.New()
-	u := &upstream{http: srv.Client(), log: log, name: upstreamNyaa, feed: feed}
+	u := &upstream{now: time.Now, http: srv.Client(), log: log, name: upstreamNyaa, feed: feed}
 	_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 	if err == nil {
 		t.Fatal("search against a 404 endpoint returned nil error")
@@ -960,9 +904,9 @@ func TestUpstreamSearchStatusErrorOmitsUserinfoAndQuery(t *testing.T) {
 			t.Errorf("log records leak %q: %v", secret, rec.Records())
 		}
 	}
-	var statusErr *httpx.StatusError
+	var statusErr *httpclient.StatusError
 	if !errors.As(err, &statusErr) {
-		t.Fatalf("error = %T (%v), want *httpx.StatusError", err, err)
+		t.Fatalf("error = %T (%v), want *httpclient.StatusError", err, err)
 	}
 	if statusErr.Code != http.StatusNotFound {
 		t.Errorf("StatusError.Code = %d, want 404", statusErr.Code)
@@ -1042,7 +986,7 @@ func TestFilterDownloadURLsWarnsOnDroppedItems(t *testing.T) {
 	defer srv.Close()
 
 	log, rec := capture.New()
-	u := &upstream{http: srv.Client(), log: log, name: upstreamNyaa, feed: srv.URL + "/api"}
+	u := &upstream{now: time.Now, http: srv.Client(), log: log, name: upstreamNyaa, feed: srv.URL + "/api"}
 	items, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 	if err != nil {
 		t.Fatalf("search: %v", err)
@@ -1084,7 +1028,7 @@ func TestFilterDownloadURLsWarnsOnDroppedItems(t *testing.T) {
 		_, _ = io.WriteString(w, strings.ReplaceAll(cleanTmpl, "HOST", r.Host))
 	}))
 	defer cleanSrv.Close()
-	cu := &upstream{http: cleanSrv.Client(), log: cleanLog, name: upstreamNyaa, feed: cleanSrv.URL + "/api"}
+	cu := &upstream{now: time.Now, http: cleanSrv.Client(), log: cleanLog, name: upstreamNyaa, feed: cleanSrv.URL + "/api"}
 	if _, _, err := cu.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}}); err != nil {
 		t.Fatalf("clean search: %v", err)
 	}
@@ -1111,7 +1055,7 @@ func TestUpstreamSearchReportsRawPageCount(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	u := &upstream{http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL + "/api"}
+	u := &upstream{now: time.Now, http: srv.Client(), log: slog.Default(), name: upstreamNyaa, feed: srv.URL + "/api"}
 	items, raw, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
 	if err != nil {
 		t.Fatalf("search: %v", err)
@@ -1134,7 +1078,7 @@ func TestUpstreamSearchReportsRawPageCount(t *testing.T) {
 // clickable links are being stripped.
 func TestFilterDownloadURLsWarnsOnBlankedDisplayURLs(t *testing.T) {
 	log, rec := capture.New()
-	u := &upstream{log: log, name: upstreamNyaa, feed: "http://prowlarr:9696/1/api"}
+	u := &upstream{now: time.Now, log: log, name: upstreamNyaa, feed: "http://prowlarr:9696/1/api"}
 	items := []item{
 		{
 			Title: "both display fields hostile", DownloadURL: "http://prowlarr:9696/1/download?link=a",
@@ -1169,7 +1113,7 @@ func TestFilterDownloadURLsWarnsOnBlankedDisplayURLs(t *testing.T) {
 
 	// A clean response must not warn at all.
 	cleanLog, cleanRec := capture.New()
-	cu := &upstream{log: cleanLog, name: upstreamNyaa, feed: "http://prowlarr:9696/1/api"}
+	cu := &upstream{now: time.Now, log: cleanLog, name: upstreamNyaa, feed: "http://prowlarr:9696/1/api"}
 	cu.filterDownloadURLs([]item{{
 		Title: "clean", DownloadURL: "http://prowlarr:9696/1/download?link=b",
 		InfoURL: "https://nyaa.si/view/1", GUID: "https://nyaa.si/view/1",
@@ -1196,13 +1140,13 @@ func serveRecordedNyaaPage(t *testing.T, edit func(string) string) *upstream {
 	}))
 	t.Cleanup(srv.Close)
 	body = edit(strings.ReplaceAll(string(raw), "@ORIGIN@", srv.URL))
-	return &upstream{http: srv.Client(), name: upstreamNyaa, feed: srv.URL + "/22/api"}
+	return &upstream{now: time.Now, http: srv.Client(), name: upstreamNyaa, feed: srv.URL + "/22/api"}
 }
 
 // TestUpstreamSearchKeepsRecordedNyaaPageLinks pins the recorded Prowlarr Nyaa
 // shape: <comments> is the nyaa.si page and <guid> is a magnet URI. The page
-// link is kept, the magnet is not served as a guid (the infohash attr is), and
-// nothing reports a blanked display URL.
+// link and the infohash attr are kept as curation evidence, the magnet is
+// cleared, and nothing reports a blanked display URL.
 func TestUpstreamSearchKeepsRecordedNyaaPageLinks(t *testing.T) {
 	log, rec := capture.New()
 	u := serveRecordedNyaaPage(t, func(s string) string { return s })
@@ -1227,8 +1171,8 @@ func TestUpstreamSearchKeepsRecordedNyaaPageLinks(t *testing.T) {
 		if items[i].GUID != "" {
 			t.Errorf("item %d GUID = %q, want the magnet cleared", i, items[i].GUID)
 		}
-		if got := items[i].guid(); got != w.infoHash {
-			t.Errorf("item %d guid() = %q, want the infohash %q", i, got, w.infoHash)
+		if items[i].InfoHash != w.infoHash {
+			t.Errorf("item %d InfoHash = %q, want %q", i, items[i].InfoHash, w.infoHash)
 		}
 	}
 	if n := rec.Count("upstream display URLs"); n != 0 {
@@ -1310,14 +1254,25 @@ func timeoutOnFirstCall(t *testing.T, stallBody bool) (*httptest.Server, func() 
 	}
 }
 
-// TestSearchBoundsAttemptWithoutClientTimeout pins that the per-attempt bound
-// is this package's own, not an obligation on whoever built the client: with a
-// client carrying NO http.Client.Timeout at all, a stalled upstream still ends
-// the attempt (fetchAndParse's attempt context) and the search still spends its
-// remaining budget and succeeds. Before the deadline moved in here, the number
-// lived only in an exported constant the composition root had to wire into
-// http.Client.Timeout, so a client built without it made the retry tree - and
-// server.go's writeTimeout, which is sized against it - unbounded in practice.
+// assertAttemptTimedOut: a stalled attempt ends the query after its one
+// request, and the scope's gate reads it as a transient timeout.
+func assertAttemptTimedOut(t *testing.T, u *upstream, calls func() int) {
+	t.Helper()
+	_, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
+	if err == nil {
+		t.Fatal("search on a stalled upstream = nil error")
+	}
+	if a := GateAnswer(err); a.Kind != callgate.Transient || a.Cause != httpclientv2.CauseTimeout {
+		t.Errorf("GateAnswer = %+v (error %v), want Transient with the timeout cause", a, err)
+	}
+	if got := calls(); got != 1 {
+		t.Errorf("upstream requests = %d, want 1", got)
+	}
+}
+
+// TestSearchBoundsAttemptWithoutClientTimeout: the attempt's bound is this
+// package's own, so a client with no http.Client.Timeout still ends a stalled
+// query, which WriteTimeout is sized against.
 func TestSearchBoundsAttemptWithoutClientTimeout(t *testing.T) {
 	srv, calls := timeoutOnFirstCall(t, false)
 	defer srv.Close()
@@ -1327,60 +1282,30 @@ func TestSearchBoundsAttemptWithoutClientTimeout(t *testing.T) {
 	t.Cleanup(func() { upstreamAttemptTimeout = restore })
 
 	client := srv.Client()
-	client.Timeout = 0 // no transport backstop: the package must bound the attempt
-	u := &upstream{http: client, log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
-	if _, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}}); err != nil {
-		t.Fatalf("search with a package-bounded attempt = %v, want the retry to succeed", err)
-	}
-	if got := calls(); got != 2 {
-		t.Errorf("upstream requests = %d, want 2 (the package's own attempt deadline fired and was retried)", got)
-	}
+	client.Timeout = 0
+	assertAttemptTimedOut(t, &upstream{now: time.Now, http: client, log: slog.Default(), name: upstreamNyaa, feed: srv.URL}, calls)
 }
 
-// TestSearchRetriesAttemptTimeoutAwaitingHeaders pins that a per-attempt timeout (the
-// package's own attempt deadline, or a client-level http.Client.Timeout backstop -
-// this test drives the latter, the cheaper timer to shorten) participates in the
-// bounded retry budget instead of ending the search after one attempt. The timer's
-// error matches context.DeadlineExceeded, which httpx.IsTransient treats as terminal,
-// so an unnormalized attempt timeout would fail an interactive search immediately and
-// latch the harvest's tracker scope for the whole rebuild.
-func TestSearchRetriesAttemptTimeoutAwaitingHeaders(t *testing.T) {
+// TestSearchAttemptTimeoutAwaitingHeaders: a client-level timeout before the
+// headers is the same transient timeout.
+func TestSearchAttemptTimeoutAwaitingHeaders(t *testing.T) {
 	srv, calls := timeoutOnFirstCall(t, false)
 	defer srv.Close()
 
 	client := srv.Client()
 	client.Timeout = 150 * time.Millisecond
-	u := &upstream{http: client, log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
-	items, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}})
-	if err != nil {
-		t.Fatalf("search after one header-phase attempt timeout = %v, want the retry to succeed", err)
-	}
-	if len(items) != 0 {
-		t.Errorf("items = %d, want 0 (the second attempt returned an empty feed)", len(items))
-	}
-	if got := calls(); got != 2 {
-		t.Errorf("upstream requests = %d, want 2 (attempt timeout retried within the budget)", got)
-	}
+	assertAttemptTimedOut(t, &upstream{now: time.Now, http: client, log: slog.Default(), name: upstreamNyaa, feed: srv.URL}, calls)
 }
 
-// TestSearchRetriesAttemptTimeoutReadingBody pins the sibling exit: the same
-// per-attempt timer can fire while the body of an already-200 response stalls,
-// which surfaces from httpx.ReadLimitedBody rather than from client.Do. That
-// exit must be normalized identically, or a stalled body ends the search after
-// one attempt.
-func TestSearchRetriesAttemptTimeoutReadingBody(t *testing.T) {
+// TestSearchAttemptTimeoutReadingBody: the same timer firing while an
+// already-200 body stalls surfaces from the body read, and reads the same.
+func TestSearchAttemptTimeoutReadingBody(t *testing.T) {
 	srv, calls := timeoutOnFirstCall(t, true)
 	defer srv.Close()
 
 	client := srv.Client()
 	client.Timeout = 150 * time.Millisecond
-	u := &upstream{http: client, log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
-	if _, _, err := u.search(t.Context(), url.Values{"t": {"search"}, "q": {"x"}}); err != nil {
-		t.Fatalf("search after one body-read attempt timeout = %v, want the retry to succeed", err)
-	}
-	if got := calls(); got != 2 {
-		t.Errorf("upstream requests = %d, want 2 (body-read timeout retried within the budget)", got)
-	}
+	assertAttemptTimedOut(t, &upstream{now: time.Now, http: client, log: slog.Default(), name: upstreamNyaa, feed: srv.URL}, calls)
 }
 
 // TestSearchDoesNotRetryExpiredCallerContext pins the other half of the split:
@@ -1393,7 +1318,7 @@ func TestSearchDoesNotRetryExpiredCallerContext(t *testing.T) {
 
 	client := srv.Client()
 	client.Timeout = time.Minute
-	u := &upstream{http: client, log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
+	u := &upstream{now: time.Now, http: client, log: slog.Default(), name: upstreamNyaa, feed: srv.URL}
 	ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
 	defer cancel()
 	_, _, err := u.search(ctx, url.Values{"t": {"search"}, "q": {"x"}})
@@ -1421,7 +1346,7 @@ func TestFilterDownloadURLsKeepsDisplayOnsetWhenPageFullyDropped(t *testing.T) {
 		recoveryMsg = "upstream display URLs back on the tracker's canonical host"
 	)
 	log, rec := capture.New()
-	u := &upstream{log: log, name: upstreamNyaa, feed: "http://prowlarr:9696/1/api"}
+	u := &upstream{now: time.Now, log: log, name: upstreamNyaa, feed: "http://prowlarr:9696/1/api"}
 
 	// Onset: a kept item carrying a hostile display URL arms displayWarned.
 	u.filterDownloadURLs([]item{{
@@ -1470,7 +1395,7 @@ func TestFilterDownloadURLsKeepsDisplayOnsetWhenSurvivorsCarryNoDisplayURL(t *te
 		recoveryMsg = "upstream display URLs back on the tracker's canonical host"
 	)
 	log, rec := capture.New()
-	u := &upstream{log: log, name: upstreamNyaa, feed: "http://prowlarr:9696/1/api"}
+	u := &upstream{now: time.Now, log: log, name: upstreamNyaa, feed: "http://prowlarr:9696/1/api"}
 
 	// Onset: a kept item carrying a hostile display URL arms displayWarned.
 	u.filterDownloadURLs([]item{{
@@ -1567,7 +1492,7 @@ func TestUpstreamSecretsRedactionScope(t *testing.T) {
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			u := &upstream{name: upstreamNyaa, feed: "http://prowlarr:9696/1/api?" + tc.rawQuery}
+			u := &upstream{now: time.Now, name: upstreamNyaa, feed: "http://prowlarr:9696/1/api?" + tc.rawQuery}
 			got := u.upstreamSecrets()
 			for _, want := range tc.want {
 				if !has(got, want) {
@@ -1583,16 +1508,12 @@ func TestUpstreamSecretsRedactionScope(t *testing.T) {
 	}
 }
 
-// TestSearchCredentialRejectionLogsAtErrorNamingTheRemedy pins the SEARCH path's half
-// of the credential classification, the half whose consequence escalates: every
-// rejected search answers the arr a Torznab <error>, and an arr counts those toward
-// disabling the indexer - RSS included - so a wrong indexer.prowlarr_api_key takes the
-// whole feed down while the container stays healthy. fetchRaw's
-// permanentUpstreamCredentialError arm turns that into one ERROR line naming the
-// remedy, in both its shapes (a 401/403 status, or 200 + an auth-band <error>). The
-// LEVEL is the assertion: alerts/logql.yaml keys SeadexScoutCycleError on level=ERROR.
-func TestSearchCredentialRejectionLogsAtErrorNamingTheRemedy(t *testing.T) {
-	const credentialsMsg = "upstream rejected the credentials"
+// TestSearchCredentialRejectionIsAFailedSearch pins the search path's answer to
+// a refused key, in both its shapes (a 401, or 200 with a credential-band
+// Torznab <error>): a fault for the arr and the one WARN every failed search
+// logs. The key's verdict is the scope gate's, which raises Credentials, so the
+// search logs no ERROR of its own.
+func TestSearchCredentialRejectionIsAFailedSearch(t *testing.T) {
 	tests := map[string]http.HandlerFunc{
 		"401 status": func(w http.ResponseWriter, _ *http.Request) {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -1609,7 +1530,7 @@ func TestSearchCredentialRejectionLogsAtErrorNamingTheRemedy(t *testing.T) {
 
 			log, rec := capture.New()
 			ix := New(&Config{
-				NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k",
+				Feed: servedEmpty(), NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k",
 			}, log, srv.Client())
 
 			items, stats, fault := ix.query(t.Context(),
@@ -1624,14 +1545,81 @@ func TestSearchCredentialRejectionLogsAtErrorNamingTheRemedy(t *testing.T) {
 			if fault == nil {
 				t.Error("fault = nil, want a torznabFault: an empty 200 feed reads as a clean no-match, which records a credential failure as a successful search")
 			}
-			if got := rec.CountLevel(slog.LevelError, credentialsMsg); got != 1 {
-				t.Errorf("credential rejection logged at ERROR %d times, want 1 (alerts/logql.yaml keys on the level, not the message); log output:\n%s",
+			if got := rec.CountLevel(slog.LevelWarn, "upstream query failed"); got != 1 {
+				t.Errorf("the failed search logged its WARN %d times, want 1; log output:\n%s",
 					got, strings.Join(rec.Messages(), "\n"))
 			}
-			if rec.Contains("upstream query failed") {
-				t.Errorf("a credential rejection also logged the generic upstream WARN; the classes must stay distinct; log output:\n%s",
-					strings.Join(rec.Messages(), "\n"))
+			if got := rec.CountLevel(slog.LevelError, ""); got != 0 {
+				t.Errorf("a credential rejection logged %d ERROR records, want none; log output:\n%s",
+					got, strings.Join(rec.Messages(), "\n"))
 			}
 		})
+	}
+}
+
+// TestSearchLogsNoSecretOrRejectedValue captures every record, Debug included,
+// of an AB search whose upstream answers a foreign download URL and hostile
+// display URLs, twice so both rungs of each warning ladder log: no record holds
+// the Prowlarr key, the passkey, the refused download URL or a blanked value.
+func TestSearchLogsNoSecretOrRejectedValue(t *testing.T) {
+	const (
+		apiKey   = "prowlarr-key-4d9e"
+		passkey  = "ab-passkey-81c7"
+		foreign  = "http://evil.internal/refused-download-2f6a"
+		display  = "https://evil.example/blanked-display-5c1b"
+		scripted = "javascript:blanked-guid-9e03"
+	)
+	entries := []seadex.Entry{{
+		AniListID: 154587,
+		Torrents: []seadex.Torrent{{
+			Tracker: "AB", URL: "/torrents.php?id=86576&torrentid=1167293", InfoHash: "<redacted>",
+			IsBest: true, ReleaseGroup: "PMR",
+			Files: []seadex.File{{Length: 1, Name: "Frieren - S01E01 (BD Remux 1080p) [PMR].mkv"}},
+		}},
+	}}
+	path := filepath.Join(t.TempDir(), "feed")
+	if err := seedRebuild(t, path, entries); err != nil {
+		t.Fatalf("Rebuild: %v", err)
+	}
+	const feedTmpl = `<rss xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel>
+<item><title>[PMR] Frieren S01 [BD Remux 1080p]</title><guid>SCRIPTED</guid><comments>DISPLAY</comments>
+<enclosure url="http://HOST/2/download?link=abc" length="1" type="application/x-bittorrent"/></item>
+<item><title>[PMR] Frieren S01 [BD Remux 1080p]</title><enclosure url="FOREIGN" length="1" type="application/x-bittorrent"/></item>
+<item><title>[PMR] Frieren S01 [BD Remux 1080p]</title><guid>https://animebytes.tv/torrent/1167293/group</guid>
+<comments>https://animebytes.tv/torrent/1167293/group</comments>
+<enclosure url="http://HOST/2/download?link=def" length="1" type="application/x-bittorrent"/></item>
+</channel></rss>`
+	var gotKey string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotKey = r.Header.Get("X-Api-Key")
+		w.Header().Set("Content-Type", "application/rss+xml")
+		_, _ = io.WriteString(w, strings.NewReplacer("HOST", r.Host, "FOREIGN", foreign, "DISPLAY", display, "SCRIPTED", scripted).Replace(feedTmpl))
+	}))
+	defer srv.Close()
+
+	log, rec := capture.New()
+	ix := warmedIndexer(&Config{Feed: storeAt(t, path).feed, ABTorznabURL: srv.URL, ProwlarrAPIKey: apiKey, ABPasskey: passkey}, log, srv.Client())
+	for range 2 {
+		if items, _, fault := ix.query(t.Context(), url.Values{"t": {"tvsearch"}, "q": {"Frieren"}}, "ab"); len(items) != 1 || fault != nil {
+			t.Fatalf("ab search = %d items (fault=%+v), want the one curated item", len(items), fault)
+		}
+	}
+	if gotKey != apiKey {
+		t.Fatalf("upstream X-Api-Key = %q, want the configured key sent", gotKey)
+	}
+	if rec.Count("download URL not on the Prowlarr endpoint origin") != 2 || rec.Count("display URLs blanked") != 2 {
+		t.Fatalf("the search did not log both warnings twice; log output:\n%s", strings.Join(rec.Messages(), "\n"))
+	}
+	var out strings.Builder
+	h := slog.NewTextHandler(&out, &slog.HandlerOptions{Level: slog.LevelDebug})
+	for _, r := range rec.Records() {
+		if err := h.Handle(t.Context(), r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, v := range []string{apiKey, passkey, foreign, display, scripted} {
+		if strings.Contains(out.String(), v) {
+			t.Errorf("the log holds %q:\n%s", v, out.String())
+		}
 	}
 }

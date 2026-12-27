@@ -1,0 +1,212 @@
+{
+  "seadex": {
+    "notes": "Best: the BD remux.",
+    "theoretical_best": "BD remux",
+    "url": "https://seadex.moe/154587/",
+    "incomplete": false
+  },
+  "mapping": {
+    "tvdb_id": 424536,
+    "anidb_id": 17617,
+    "season_tvdb": 1
+  },
+  "override": {
+    "saved_at": "2026-11-09T12:00:00Z",
+    "mapping": {
+      "tvdb_id": 424536,
+      "season_tvdb": 2
+    },
+    "version": 2
+  },
+  "override_tag": "9f86d081884c7d65.2",
+  "copies": [
+    {
+      "state_since": "2026-11-09T12:00:00Z",
+      "grab": {
+        "created_at": "2026-11-09T12:00:00Z",
+        "state_at": "2026-11-09T14:30:00Z",
+        "grabbed_at": "2026-11-09T12:00:00Z",
+        "progress": 42,
+        "arr": "sonarr",
+        "source": "feed",
+        "state": "downloading",
+        "step": "downloading",
+        "title": "[Best] Frieren S01",
+        "indexer": "seadex-scout (Nyaa)",
+        "step_message": [
+          "Downloading"
+        ],
+        "id": 7,
+        "seq": 90300,
+        "al_id": 154587,
+        "item": 501,
+        "episode_count": 28,
+        "imported_count": 0,
+        "in_progress": true,
+        "baseline": false
+      },
+      "title": "Frieren",
+      "shape": "judged",
+      "last_change": "found",
+      "verdict": "have_alt",
+      "action": "better_release",
+      "id": "154587:sonarr",
+      "numbering": "same",
+      "arr": "sonarr",
+      "matched_by": "mapping",
+      "release_key": "rk-1",
+      "holds": {
+        "bytes": 1073741824,
+        "episodes": 28,
+        "groups": [
+          "SubsPlease"
+        ]
+      },
+      "alt_titles": [
+        "Sousou no Frieren"
+      ],
+      "seadex": [
+        {
+          "group": "Best",
+          "tracker": "Nyaa",
+          "url": "https://nyaa.si/view/1",
+          "bytes": 68719476736,
+          "best": true
+        },
+        {
+          "group": "SubsPlease",
+          "tracker": "Nyaa",
+          "url": "https://nyaa.si/view/2",
+          "bytes": 1073741824,
+          "current_bytes": 1073741824,
+          "best": false
+        }
+      ],
+      "releases": [
+        {
+          "release_key": "rk-1",
+          "title": "[Best] Frieren S01",
+          "category": 5070
+        }
+      ],
+      "scope": {
+        "kind": "season",
+        "season": 1
+      },
+      "state_seq": 90100,
+      "al_id": 154587,
+      "version": 3,
+      "item": 501,
+      "year": 2023,
+      "offers": {
+        "grab": false,
+        "search": false
+      },
+      "monitored": true,
+      "baseline": false
+    }
+  ],
+  "dismissals": [],
+  "items": [
+    {
+      "arr": "sonarr",
+      "title": "Frieren",
+      "url": "https://sonarr.example/series/frieren",
+      "alt_titles": [
+        "Sousou no Frieren"
+      ],
+      "groups": [
+        "SubsPlease"
+      ],
+      "id": 501,
+      "tvdb_id": 424536,
+      "year": 2023,
+      "has_file": true
+    }
+  ],
+  "grabs": [
+    {
+      "arr": "sonarr",
+      "records": [
+        {
+          "created_at": "2026-11-09T12:00:00Z",
+          "state_at": "2026-11-09T14:30:00Z",
+          "grabbed_at": "2026-11-09T12:00:00Z",
+          "progress": 42,
+          "arr": "sonarr",
+          "source": "feed",
+          "state": "downloading",
+          "step": "downloading",
+          "title": "[Best] Frieren S01",
+          "indexer": "seadex-scout (Nyaa)",
+          "step_message": [
+            "Downloading"
+          ],
+          "id": 7,
+          "seq": 90300,
+          "al_id": 154587,
+          "item": 501,
+          "episode_count": 28,
+          "imported_count": 0,
+          "in_progress": true,
+          "baseline": false
+        },
+        {
+          "created_at": "2026-11-09T12:00:00Z",
+          "state_at": "2026-11-09T12:00:00Z",
+          "grabbed_at": "2026-11-09T12:00:00Z",
+          "ended_at": "2026-11-09T12:00:00Z",
+          "arr": "sonarr",
+          "source": "arr",
+          "state": "imported",
+          "title": "[Old] Frieren S01",
+          "id": 3,
+          "seq": 88000,
+          "al_id": 154587,
+          "item": 501,
+          "episode_count": 28,
+          "imported_count": 28,
+          "in_progress": false,
+          "baseline": true
+        }
+      ]
+    }
+  ],
+  "reports": [
+    {
+      "arr": "sonarr",
+      "links": [
+        {
+          "kind": "wrong_tvdb_placement",
+          "url": "https://github.com/cplieger/animap/issues/new?anidb_id=17617\u0026anilist_id=154587\u0026animap_release=v2026.11.02\u0026arr=sonarr\u0026episode_first=1\u0026episode_last=28\u0026kind=wrong_tvdb_placement\u0026scout_state=have_alt\u0026source=seadex-scout%2Fv3.0.0-dev.3\u0026template=report.yml\u0026title=Report%3A+wrong+TVDB+placement+%C2%B7+AniList+154587\u0026tvdb_id=424536\u0026tvdb_season=1"
+        },
+        {
+          "kind": "wrong_tmdb_movie",
+          "url": "https://github.com/cplieger/animap/issues/new?anidb_id=17617\u0026anilist_id=154587\u0026animap_release=v2026.11.02\u0026arr=sonarr\u0026episode_first=1\u0026episode_last=28\u0026kind=wrong_tmdb_movie\u0026scout_state=have_alt\u0026source=seadex-scout%2Fv3.0.0-dev.3\u0026template=report.yml\u0026title=Report%3A+wrong+TMDB+movie+%C2%B7+AniList+154587\u0026tvdb_id=424536\u0026tvdb_season=1"
+        },
+        {
+          "kind": "missing_tvdb",
+          "url": "https://github.com/cplieger/animap/issues/new?anidb_id=17617\u0026anilist_id=154587\u0026animap_release=v2026.11.02\u0026arr=sonarr\u0026episode_first=1\u0026episode_last=28\u0026kind=missing_tvdb\u0026scout_state=have_alt\u0026source=seadex-scout%2Fv3.0.0-dev.3\u0026template=report.yml\u0026title=Report%3A+missing+TVDB+link+%C2%B7+AniList+154587\u0026tvdb_id=424536\u0026tvdb_season=1"
+        },
+        {
+          "kind": "missing_tmdb",
+          "url": "https://github.com/cplieger/animap/issues/new?anidb_id=17617\u0026anilist_id=154587\u0026animap_release=v2026.11.02\u0026arr=sonarr\u0026episode_first=1\u0026episode_last=28\u0026kind=missing_tmdb\u0026scout_state=have_alt\u0026source=seadex-scout%2Fv3.0.0-dev.3\u0026template=report.yml\u0026title=Report%3A+missing+TMDB+movie+%C2%B7+AniList+154587\u0026tvdb_id=424536\u0026tvdb_season=1"
+        },
+        {
+          "kind": "not_placed",
+          "url": "https://github.com/cplieger/animap/issues/new?anidb_id=17617\u0026anilist_id=154587\u0026animap_release=v2026.11.02\u0026arr=sonarr\u0026episode_first=1\u0026episode_last=28\u0026kind=not_placed\u0026scout_state=have_alt\u0026source=seadex-scout%2Fv3.0.0-dev.3\u0026template=report.yml\u0026title=Report%3A+not+placed+on+episodes+%C2%B7+AniList+154587\u0026tvdb_id=424536\u0026tvdb_season=1"
+        },
+        {
+          "kind": "wrong_parts",
+          "url": "https://github.com/cplieger/animap/issues/new?anidb_id=17617\u0026anilist_id=154587\u0026animap_release=v2026.11.02\u0026arr=sonarr\u0026episode_first=1\u0026episode_last=28\u0026kind=wrong_parts\u0026scout_state=have_alt\u0026source=seadex-scout%2Fv3.0.0-dev.3\u0026template=report.yml\u0026title=Report%3A+wrong+parts+%C2%B7+AniList+154587\u0026tvdb_id=424536\u0026tvdb_season=1"
+        }
+      ]
+    }
+  ],
+  "store_epoch": "0123456789abcdeffedcba9876543210",
+  "build": "v3.0.0-dev.3",
+  "rev": 4812,
+  "seq": 90311,
+  "wire": 1,
+  "al_id": 154587
+}

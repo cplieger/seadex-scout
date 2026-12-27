@@ -1,0 +1,6 @@
+FROM scratch
+# renovate: datasource=npm depName=@cplieger/ui
+ARG CPLIEGER_UI_VERSION=1.1.0
+ARG CPLIEGER_REACTIVE_VERSION=2.4.0
+# renovate: datasource=npm depName=@cplieger/httpwire
+ARG CPLIEGER_HTTPWIRE_VERSION=1.0.0

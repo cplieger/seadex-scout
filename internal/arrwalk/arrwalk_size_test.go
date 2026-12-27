@@ -10,11 +10,11 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/cplieger/arrapi/v3"
-	"github.com/cplieger/arrapi/v3/radarr"
-	"github.com/cplieger/arrapi/v3/sonarr"
+	"github.com/cplieger/arrapi/v4"
+	"github.com/cplieger/arrapi/v4/radarr"
+	"github.com/cplieger/arrapi/v4/sonarr"
+	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/library"
-	"github.com/cplieger/slogx/capture"
 )
 
 func withFile(season, episode, absolute, file int) sonarr.Episode {
@@ -53,7 +53,7 @@ func TestEpisodeFileIDMissingFromFileListIsUnknown(t *testing.T) {
 			episodes: map[int][]sonarr.Episode{1: {withFile(1, 1, 1, 10), withFile(1, 2, 2, 11), withFile(0, 1, 0, 20)}},
 		}
 		logger, rec := capture.New()
-		snap, _, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: logger}).Walk(t.Context())
+		snap, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: logger}).Walk(t.Context())
 		if err != nil {
 			t.Fatalf("Walk: %v", err)
 		}
@@ -76,7 +76,7 @@ func TestEpisodeFileIDMissingFromFileListIsUnknown(t *testing.T) {
 			episodes: map[int][]sonarr.Episode{1: {withFile(1, 1, 1, 10), withFile(0, 1, 0, 20), withFile(0, 2, 0, 21)}},
 		}
 		logger, rec := capture.New()
-		snap, _, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: logger}).Walk(t.Context())
+		snap, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: logger}).Walk(t.Context())
 		if err != nil {
 			t.Fatalf("Walk: %v", err)
 		}
@@ -98,7 +98,7 @@ func TestEpisodeFileIDMissingFromFileListIsUnknown(t *testing.T) {
 			files:    map[int][]sonarr.EpisodeFile{1: files},
 			episodes: map[int][]sonarr.Episode{1: {withFile(1, 1, 1, 10), withFile(0, 1, 0, 20)}},
 		}
-		snap, _, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()}).Walk(t.Context())
+		snap, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()}).Walk(t.Context())
 		if err != nil {
 			t.Fatalf("Walk: %v", err)
 		}
@@ -125,7 +125,7 @@ func TestFileNamedByNoEpisodeIsNotReplaced(t *testing.T) {
 		episodes: map[int][]sonarr.Episode{1: {withFile(1, 1, 1, 10), {Season: 1, Number: 2, Absolute: 2}, specialEp(1, 20), specialEp(2, 0)}},
 	}
 	logger, rec := capture.New()
-	snap, _, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: logger}).Walk(t.Context())
+	snap, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: logger}).Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
@@ -162,7 +162,7 @@ func TestUpgradeBetweenReadsIsUnknown(t *testing.T) {
 			episodes: map[int][]sonarr.Episode{1: {withFile(1, 1, 1, 10), withFile(1, 2, 2, 12), specialEp(1, 20)}},
 		}
 		logger, rec := capture.New()
-		snap, _, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: logger}).Walk(t.Context())
+		snap, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: logger}).Walk(t.Context())
 		if err != nil {
 			t.Fatalf("Walk: %v", err)
 		}
@@ -185,7 +185,7 @@ func TestUpgradeBetweenReadsIsUnknown(t *testing.T) {
 			episodes: map[int][]sonarr.Episode{1: {withFile(1, 1, 1, 10), specialEp(1, 21)}},
 		}
 		logger, rec := capture.New()
-		snap, _, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: logger}).Walk(t.Context())
+		snap, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: logger}).Walk(t.Context())
 		if err != nil {
 			t.Fatalf("Walk: %v", err)
 		}
@@ -225,7 +225,7 @@ func TestFirstSpecialImportedBetweenReadsIsUnknown(t *testing.T) {
 				episodes: map[int][]sonarr.Episode{1: {withFile(1, 1, 1, 10), tc.special}},
 			}
 			logger, rec := capture.New()
-			snap, _, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: logger}).Walk(t.Context())
+			snap, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: logger}).Walk(t.Context())
 			if err != nil {
 				t.Fatalf("Walk: %v", err)
 			}
@@ -256,7 +256,7 @@ func TestWalkSonarrRecordsWhichFileEachEpisodeHolds(t *testing.T) {
 			{Season: 1, Number: 4, Absolute: 4},
 		}},
 	}
-	snap, _, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()}).Walk(t.Context())
+	snap, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()}).Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
@@ -292,7 +292,7 @@ func TestWalkSonarrEpisodeHoldingAnUnplacedFileLeavesSizesUnknown(t *testing.T) 
 				episodes: map[int][]sonarr.Episode{1: {withFile(1, 12, 12, 12), tc.episode}},
 			}
 			logger, rec := capture.New()
-			snap, _, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: logger}).Walk(t.Context())
+			snap, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: logger}).Walk(t.Context())
 			if err != nil {
 				t.Fatalf("Walk: %v", err)
 			}
@@ -318,7 +318,7 @@ func TestWalkSonarrEpisodeListFailureLeavesSizesUnknown(t *testing.T) {
 		episodesErr: map[int]error{1: errors.New("sonarr down")},
 	}
 	logger, rec := capture.New()
-	snap, _, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: logger}).Walk(t.Context())
+	snap, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: logger}).Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk: %v, want a complete walk", err)
 	}
@@ -338,7 +338,7 @@ func TestWalkSonarrEpisodeListFailureLeavesSizesUnknown(t *testing.T) {
 
 func TestWalkRadarrRecordsTheMovieFileSize(t *testing.T) {
 	fr := &fakeRadarr{movies: []radarr.Movie{{ID: 1, Title: "Film", HasFile: true, File: &radarr.MovieFile{ID: 9, Size: 3000, ReleaseGroup: "PMR"}}}}
-	snap, _, err := NewWalker(&Config{Radarr: fr, Logger: discardLogger()}).Walk(t.Context())
+	snap, err := NewWalker(&Config{Radarr: fr, Logger: discardLogger()}).Walk(t.Context())
 	if err != nil {
 		t.Fatalf("Walk: %v", err)
 	}
@@ -402,7 +402,7 @@ func TestWalkSonarrEpisodeListReadStaysInsideTheConcurrencyBound(t *testing.T) {
 		}
 		done := make(chan error, 1)
 		go func() {
-			_, _, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()}).Walk(t.Context())
+			_, err := NewWalker(&Config{Sonarr: onePass{fs}, Logger: discardLogger()}).Walk(t.Context())
 			done <- err
 		}()
 		for range 2 * n {

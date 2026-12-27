@@ -4,7 +4,7 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/cplieger/urlform"
+	"github.com/cplieger/go/urlform"
 )
 
 // TestLookupByHostFailClosed pins the fail-closed guards of the URL-host tracker resolver
@@ -131,7 +131,7 @@ func TestTableBaseURLsAreHTTPS(t *testing.T) {
 // homograph preservation and IsASCIIHost's byte boundary): a fold-laundering homograph
 // host classified by urlform.Classify must be preserved as non-ASCII evidence AND
 // rejected by LookupByHost's ASCII gate. Without the gate both planted subdomains pass
-// HostMatchesDomain (strings.ToLower folds U+0130 to ASCII 'i' and U+212A to 'k'), so
+// Domain.Matches (strings.ToLower folds U+0130 to ASCII 'i' and U+212A to 'k'), so
 // this fails if either side launders or accepts a homograph.
 func TestLookupByHostRejectsClassifiedHomographs(t *testing.T) {
 	tests := []string{
@@ -385,33 +385,6 @@ func TestLookup(t *testing.T) {
 		if _, ok := Lookup(in); ok {
 			t.Errorf("Lookup(%q) found, want not found", in)
 		}
-	}
-}
-
-// TestCanonicalName pins the label ladder both human-facing renderers share
-// (the daemon's alert attributes and the season report's links cell): host
-// evidence outranks the untrusted SeaDex label, the label answers a host-less
-// or unrecognized-host link, an unclaimed host names itself, and only a link
-// with nothing nameable at all yields "".
-func TestCanonicalName(t *testing.T) {
-	cases := map[string]struct {
-		label, rawURL, want string
-	}{
-		"host evidence wins over a blank label":  {"", "https://nyaa.si/view/1", NameNyaa},
-		"host evidence wins over a wrong label":  {"AB", "https://nyaa.si/view/1", NameNyaa},
-		"host evidence wins over an alias label": {"nyaa.si mirror", "https://animebytes.tv/t/1", NameAnimeBytes},
-		"alias label answers a relative URL":     {"ab", "/torrents.php?id=1&torrentid=2", NameAnimeBytes},
-		"odd-cased label answers a bare path":    {"  nYaA ", "/view/1", NameNyaa},
-		"unclaimed host names itself":            {"  ", "https://example.org/t", "example.org"},
-		"unknown label with no host is nameless": {"SomeTracker", "", ""},
-		"no evidence at all is nameless":         {"", "http://", ""},
-	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			if got := CanonicalName(tc.label, tc.rawURL); got != tc.want {
-				t.Errorf("CanonicalName(%q, %q) = %q, want %q", tc.label, tc.rawURL, got, tc.want)
-			}
-		})
 	}
 }
 

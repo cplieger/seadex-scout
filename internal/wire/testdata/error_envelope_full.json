@@ -1,0 +1,21 @@
+{
+  "code": "arr_status",
+  "message": "Sonarr answered 503: a temporary error.",
+  "remediation": "Read detail.status; retry when it is transient.",
+  "reason": "transient",
+  "fields": [
+    {
+      "path": "connections.sonarr.url",
+      "code": "malformed",
+      "message": "The value is not in a form this field takes."
+    }
+  ],
+  "retry_after_ms": 5000,
+  "detail": {
+    "code": "arr_status",
+    "detail": "Service Unavailable",
+    "status": 503,
+    "transient": true
+  },
+  "request_id": "req-01"
+}

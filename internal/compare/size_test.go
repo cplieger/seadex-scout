@@ -119,7 +119,7 @@ func bytesOf(item *library.Item, ids ...int) int64 {
 func sizeOne(t *testing.T, item *library.Item, rec mapping.Record, torrents []seadex.Torrent, siblings ...int) Finding {
 	t.Helper()
 	m := match.Match{Item: item, Arr: item.Arr, Entry: seadex.Entry{AniListID: 1, Torrents: torrents}, Record: rec, SiblingSeasons: siblings}
-	got := comparer(filter.Options{}).Compare([]match.Match{m})
+	got := Findings(comparer(filter.Options{}).Compare([]match.Match{m}))
 	if len(got) != 1 {
 		t.Fatalf("Compare = %d findings, want 1: %+v", len(got), got)
 	}
@@ -345,7 +345,7 @@ func TestSizeOnlyUpgradesCarrySizes(t *testing.T) {
 		t.Errorf("mixed-group finding: status %q, ReleaseBytes %d, CurrentBytes %d, want %q and no size", f.Status, f.ReleaseBytes, f.CurrentBytes, StatusMixedGroup)
 	}
 	m := match.Match{Item: sizedSeries(), Arr: library.ArrSonarr, Entry: seadex.Entry{AniListID: 1, Incomplete: true, Torrents: singles(1, 2)}, Record: mapping.Record{SeasonTvdb: 1}}
-	got := comparer(filter.Options{}).Compare([]match.Match{m})
+	got := Findings(comparer(filter.Options{}).Compare([]match.Match{m}))
 	if len(got) != 1 || got[0].Status != StatusIncomplete || got[0].ReleaseBytes != 0 || got[0].CurrentBytes != 0 {
 		t.Errorf("incomplete entry: %+v, want one incomplete finding with no size", got)
 	}
@@ -370,8 +370,7 @@ func TestSizeOnlyUpgradesCarrySizes(t *testing.T) {
 
 // TestSizeOfANewerRevisionIsTheNewerRelease pins that a newer-revision finding
 // recommends and sizes the release at the listed revision, not an older one of
-// the same group SeaDex still lists, and that it carries no size when no
-// obtainable release is at that revision.
+// the same group SeaDex still lists.
 func TestSizeOfANewerRevisionIsTheNewerRelease(t *testing.T) {
 	film := &library.Item{
 		Title: "Show OVA", Arr: library.ArrRadarr, ArrID: 3, HasFile: true,
@@ -392,22 +391,11 @@ func TestSizeOfANewerRevisionIsTheNewerRelease(t *testing.T) {
 	if f.Status != StatusNewerRevision {
 		t.Fatalf("Compare(held v1, listed v1 and v2) status = %q, want %q", f.Status, StatusNewerRevision)
 	}
-	if f.ReleaseURL != reissue.URL || len(f.Links) != 1 || f.Links[0].URL != reissue.URL {
+	if f.ReleaseURL != reissue.URL || len(f.Links) != 1 || f.Links[0] != reissue.URL {
 		t.Errorf("Compare(held v1, listed v1 and v2) recommends %q with links %+v, want only the v2 release %q", f.ReleaseURL, f.Links, reissue.URL)
 	}
 	if f.ReleaseBytes != newBytes+gib || f.CurrentBytes != heldBytes {
 		t.Errorf("Compare(held v1, listed v1 and v2) ReleaseBytes, CurrentBytes = %d, %d, want %d, %d", f.ReleaseBytes, f.CurrentBytes, newBytes+gib, heldBytes)
-	}
-
-	hidden := reissue
-	hidden.Tracker, hidden.URL, hidden.InfoHash = "AB", "/torrents.php?id=1&torrentid=2", ""
-	f = sizeOne(t, film, rec, []seadex.Torrent{original, hidden})
-	if f.Status != StatusNewerRevision {
-		t.Fatalf("Compare(v2 only on AnimeBytes, toggle off) status = %q, want %q", f.Status, StatusNewerRevision)
-	}
-	if f.ReleaseBytes != 0 || f.CurrentBytes != 0 {
-		t.Errorf("Compare(v2 only on AnimeBytes, toggle off) sizes = ReleaseBytes %d CurrentBytes %d, want none",
-			f.ReleaseBytes, f.CurrentBytes)
 	}
 }
 
@@ -437,7 +425,7 @@ func TestSizeOfAFilmOrSpecialInSeasonZero(t *testing.T) {
 	}
 	compareAll := func(it *library.Item, specials []int) []Finding {
 		m := match.Match{Item: it, Arr: it.Arr, Entry: seadex.Entry{AniListID: 960, Torrents: []seadex.Torrent{special}}, Record: rec, Specials: specials}
-		return comparer(filter.Options{}).Compare([]match.Match{m})
+		return Findings(comparer(filter.Options{}).Compare([]match.Match{m}))
 	}
 	compareOne := func(it *library.Item, specials []int) Finding {
 		t.Helper()

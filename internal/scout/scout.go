@@ -2,51 +2,52 @@
 // refresh the ID map, pull SeaDex, match entries to library items, compare, and
 // report findings, then persist the caches.
 //
-// Cycle health follows the library ingest: a failed arr walk is unhealthy (a
-// restart or config fix could recover it), while a SeaDex, mapping or AniList
-// failure is degraded but healthy and preserves prior findings rather than
-// falsely resolving them - scoped to the affected entries where it is scoped.
+// A pass is healthy (Run reports it not Failed) unless it failed to load or
+// store its state; an arr, SeaDex, mapping or AniList failure is degraded but
+// healthy and preserves prior findings rather than falsely resolving them -
+// scoped to the affected entries where it is scoped. Healthy is the pass's
+// outcome for its submitter, never container health (passes.Executor).
 package scout
 
 import (
 	"context"
 	"errors"
 	"log/slog"
-	"maps"
 	"slices"
-	"strings"
+	"sync/atomic"
 	"time"
 
-	"github.com/cplieger/httpx/v5"
-	"github.com/cplieger/runesafe/v3"
+	"github.com/cplieger/bolttable"
+	"github.com/cplieger/go/textsafe"
 	"github.com/cplieger/seadex-scout/internal/align"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
-	"github.com/cplieger/seadex-scout/internal/audit"
 	"github.com/cplieger/seadex-scout/internal/classify"
-	"github.com/cplieger/seadex-scout/internal/compare"
 	"github.com/cplieger/seadex-scout/internal/degradation"
+	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/match"
-	"github.com/cplieger/seadex-scout/internal/notify"
+	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/seadexapi"
-	"github.com/cplieger/seadex-scout/internal/state"
+	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/trackerlink"
 )
 
-// FeedWriter rebuilds and persists the indexer's Torznab feed from the cycle's
-// shared SeaDex snapshot, so the findings and the RSS feed the arrs grab from are
-// produced by one data engine. Deps.Feed is nil when no Torznab feed is
-// configured. info supplies the per-show metadata the writer synthesizes RSS
-// titles from, built with no arr call (feedInfo), keeping the rebuild
-// arr-independent.
+// FeedWriter builds the indexer's Torznab feed pass from the cycle's shared
+// SeaDex snapshot, so the findings and the RSS feed the arrs grab from are
+// produced by one data engine; the pass is published by the state save that
+// stores the inputs it was built from (State.Feed). Deps.Feed is nil when no
+// Torznab feed is configured. info supplies the per-show metadata the writer
+// synthesizes RSS titles from, built with no arr call (feedInfo), keeping the
+// pass arr-independent.
 type FeedWriter interface {
-	Rebuild(ctx context.Context, entries []seadex.Entry, info indexer.FeedInfo) error
-	// Advance folds a bounded window of recently-changed entries into the
-	// persisted feed without re-deriving what a window cannot speak for.
-	Advance(ctx context.Context, window []seadex.Entry, info indexer.FeedInfo) error
+	Catalogue(ctx context.Context, entries []seadex.Entry, info indexer.FeedInfo) (*indexer.Publication, error)
+	// Rebuild is Catalogue over stored entries with no network call.
+	Rebuild(ctx context.Context, entries []seadex.Entry, info indexer.FeedInfo) (*indexer.Publication, error)
+	// RebuildIn is Rebuild reading the feed through r inside a write.
+	RebuildIn(ctx context.Context, r *bolttable.ReadTx, entries []seadex.Entry, info indexer.FeedInfo) (*indexer.Publication, error)
 }
 
 // SeaDexSource supplies the SeaDex entries snapshot a cycle compares and rebuilds
@@ -62,45 +63,33 @@ type SeaDexSource interface {
 // The concrete PocketBase client must keep satisfying the cycle's seam.
 var _ SeaDexSource = (*seadexapi.Client)(nil)
 
-// StateStore loads and saves the persisted cross-cycle state a cycle reads and
-// writes. It is the consumer-side seam over *state.Store, so orchestration tests
-// can drive state transitions with an in-memory fake.
+// StateStore loads and saves the state one pass hands the next. It is the
+// consumer-side seam over *StoreState, so orchestration tests can drive state
+// transitions with an in-memory fake.
 type StateStore interface {
-	Load(ctx context.Context) (state.State, error)
-	Save(ctx context.Context, st *state.State) error
+	Load(ctx context.Context) (State, error)
+	Save(ctx context.Context, st *State) error
 }
 
-// The concrete file-backed store must keep satisfying the cycle's seam.
-var _ StateStore = (*state.Store)(nil)
-
-// MappingSource supplies the mapping cache and index a cycle (or a one-shot
-// report) loads from the persisted cache. It is the consumer-side seam over
+// MappingSource supplies the mapping cache and index a cycle loads from the
+// stored cache. It is the consumer-side seam over
 // *mapping.Loader, so orchestration tests can supply mapping outcomes with a fake.
 type MappingSource interface {
-	Load(ctx context.Context, prev *mapping.Cache) (mapping.Cache, *mapping.Index, error)
+	Load(ctx context.Context, prev *mapping.Cache, overrides []mapping.Record) (mapping.Cache, *mapping.Index, error)
 }
 
 // The concrete mapping loader must keep satisfying the cycle's seam.
 var _ MappingSource = (*mapping.Loader)(nil)
 
 // Deps are the assembled components a Scout runs a compare CYCLE with. Every
-// field is one the cycle reaches: it compares, notifies, and rebuilds the feed.
-// The read-only one-shot report has its own role struct (ReportDeps) because the
-// two entry points need DISJOINT sets, so the composition root builds only the
-// components the flow it is starting can call, and a mis-wired flow does not
-// compile.
+// field is one the cycle reaches: it compares and rebuilds the feed.
 type Deps struct {
-	Logger   *slog.Logger
-	Store    StateStore
-	Library  *arrwalk.Walker
-	Mapping  MappingSource
-	SeaDex   SeaDexSource
-	Matcher  *match.Matcher
-	Comparer *compare.Comparer
-	Notifier *notify.Notifier
-	// Auditor runs the report's audit over each clean reconcile's match set so
-	// the library lines reach the log daily. Nil skips them.
-	Auditor *audit.Auditor
+	Logger  *slog.Logger
+	Store   StateStore
+	Library *arrwalk.Walker
+	Mapping MappingSource
+	SeaDex  SeaDexSource
+	Matcher *match.Matcher
 	// AniListStats reports the AniList client's cumulative request counters for
 	// the cycle completion logs. A narrow callback rather than the concrete
 	// client; nil when no AniList client is wired (the daemon always wires it).
@@ -108,31 +97,37 @@ type Deps struct {
 	// Feed rebuilds and persists the indexer's Torznab feed. Nil when no Torznab
 	// feed is configured (the cycle then skips all feed work).
 	Feed FeedWriter
-	// PollInterval is the loop's own interval, which decides how many ticks
-	// separate two reconciles (see reconcileEvery). Zero or negative means every
-	// iteration reconciles - the conservative reading.
+	// Now is the clock a pass's fetch windows and publish read; nil is
+	// time.Now.
+	Now func() time.Time
+	// Calls reports the Prowlarr scopes' calls each publish stores; nil
+	// stores no Prowlarr scope.
+	Calls ScopeCallSource
+	// Build is the judgement build the view records.
+	Build string
+	// PollInterval is the quick-check interval, which sizes the tick streaks'
+	// latch (latchTicks). Zero or negative means quick checks only when
+	// triggered.
 	PollInterval time.Duration
+	// ConnectionsVersion is the version of the Connections part Library was
+	// built from.
+	ConnectionsVersion uint64
+	// ABPasskey is whether the AnimeBytes passkey is usable
+	// (indexer.UnusableABPasskey); without it the ab scope is not configured.
+	ABPasskey bool
 }
 
-// ReportDeps are the assembled components a Reporter runs the read-only one-shot
-// report with: it walks the library, loads the mapping cache and AniList memo,
-// fetches SeaDex, matches, and audits. There is deliberately no Comparer,
-// Notifier or Feed field. Store is still needed - the report READS persisted
-// state, and the root injects the read-only store so it cannot write state.json.
-type ReportDeps struct {
-	Logger  *slog.Logger
-	Store   StateStore
-	Library *arrwalk.Walker
-	Mapping MappingSource
-	SeaDex  SeaDexSource
-	Matcher *match.Matcher
-	Auditor *audit.Auditor
+// ScopeCallSource is the Prowlarr scopes' calls since the process started.
+type ScopeCallSource interface {
+	Snapshot() map[string]indexer.ScopeFacts
 }
 
-// core is what BOTH flows need, and nothing else: every field here is one each
-// role genuinely reaches, so a nil value in it is a wiring bug in every role
-// rather than a documented no-op for one of them.
+var _ ScopeCallSource = (*indexer.ScopeCalls)(nil)
+
+// core holds the components every pass reaches, so a nil value in it is a
+// wiring bug rather than a documented no-op.
 type core struct {
+	now     func() time.Time
 	log     *slog.Logger
 	store   StateStore
 	library *arrwalk.Walker
@@ -141,46 +136,51 @@ type core struct {
 	matcher *match.Matcher
 }
 
-// newCore assembles the field set both role constructors project into,
-// resolving the logger default once so the two roles cannot drift on it.
-func newCore(log *slog.Logger, store StateStore, lib *arrwalk.Walker, mapSrc MappingSource, sea SeaDexSource, matcher *match.Matcher) core {
+// newCore assembles core from deps, resolving the logger and clock defaults.
+func newCore(deps *Deps) core {
+	log, now := deps.Logger, deps.Now
 	if log == nil {
 		log = slog.Default()
 	}
-	return core{log: log, store: store, library: lib, mapping: mapSrc, seadex: sea, matcher: matcher}
+	if now == nil {
+		now = time.Now
+	}
+	return core{now: now, log: log, store: deps.Store, library: deps.Library, mapping: deps.Mapping, seadex: deps.SeaDex, matcher: deps.Matcher}
 }
 
-// Every persisted degradation streak escalates its single log site from WARN to
-// ERROR at the shared threshold in internal/degradation, where the count lives
-// because it is CADENCE-RELATIVE: ~2h on the tick, 8 days on the reconcile.
-
-// Scout runs compare cycles from its assembled dependencies, carrying the
-// compare-cycle components only: the one-shot audit is *Reporter's. The tick
+// Scout runs compare cycles from its assembled dependencies. The tick
 // streaks and the retry counter below are per-PROCESS: a restart runs a
-// reconcile, which is the state a fresh count wants. The one exception is the
-// oversize streak of a standing condition, which restoreStanding resumes.
+// reconcile, which is the state a fresh count wants.
 type Scout struct {
 	core
-	comparer *compare.Comparer
-	notifier *notify.Notifier
-	auditor  *audit.Auditor
-	// standing holds the escalated conditions every completed pass re-states.
-	standing standingSet
+	build string
 	// aniListStats reports the AniList client's cumulative request counters; nil
 	// when no AniList client is wired (see Deps.AniListStats).
 	aniListStats func() AniListStats
 	// feed rebuilds and persists the indexer's Torznab feed. Nil when no
 	// Torznab feed is configured (the cycle then skips all feed work).
 	feed FeedWriter
-	// persistedStanding is standing as state.json last held it.
-	persistedStanding []state.StandingCondition
-	// pollInterval is the loop's own interval, which decides how many ticks
-	// separate two reconciles (see reconcileEvery).
+	// req is the request of the running pass, whose finish its publish
+	// writes.
+	req passes.Request
+	// saveErr is the running pass's last failed save, which Run reads for the
+	// failed run's reason.
+	saveErr error
+	// fetchAt is the running pass's fetch time; zero for a pass that
+	// fetches nothing.
+	fetchAt time.Time
+	// degraded is the running pass's degraded reason, which the executor
+	// writes only when the pass stored no finish of its own.
+	degraded string
+	// next is the fetch configuration the next pass reads at its start.
+	next  atomic.Pointer[Fetch]
+	calls ScopeCallSource
+	// skipped are the arrs the running full check skipped, which Run reports.
+	skipped []SkippedArr
+	// pollInterval is the running pass's quick-check interval.
 	pollInterval time.Duration
-	// iterations counts the loop iterations that actually RAN a cycle, so every
-	// reconcileEvery-th one reconciles. Held here rather than in the loop's timer
-	// closure, which also runs on a tick the cross-process lock skipped.
-	iterations int
+	// connections is the running pass's Fetch.ConnectionsVersion.
+	connections uint64
 	// oversizeRun and unreachableRun count consecutive ticks that were too large
 	// to fetch or could not read the upstream at all - diagnostics for a wedged
 	// fast path; a productive tick resets both.
@@ -189,190 +189,173 @@ type Scout struct {
 	// reconcileRetries bounds how hard the loop tries to establish the finding
 	// set (see reconcileRetryLatch and ready).
 	reconcileRetries int
-	// ready reports whether a reconcile has reported a full finding set since this
-	// process started. Until it has, a tick must not publish the partial set:
-	// emitting 2 rows where the truth is 190 resolves 188 live conditions.
-	ready bool
-	// restored reports whether this process has seeded standing from state.json.
-	restored bool
+	// arrsUnread is the running pass's Fetch.ArrsUnread.
+	arrsUnread bool
+	// ready reports whether a full check has published since this process
+	// started. Until one has, a tick judges against a library no walk of
+	// this process read, so it publishes nothing.
+	ready     bool
+	abPasskey bool
+	// overtaken is the running pass's State.Overtaken, which Run reports.
+	overtaken bool
 }
 
 // reconcileRetryLatch bounds the immediate retry of a reconcile that did not
 // establish a finding set. A failed or gated startup reconcile leaves the
-// notifier empty, so waiting a full reconcileInterval means up to 24h in which
-// the app knows nothing and says nothing. It is BOUNDED because the retry is a
-// full catalogue fetch plus a full arr walk: retrying forever against a
+// copies unjudged, so waiting for the next daily full check means up to 24h in
+// which the app knows nothing and says nothing. It is BOUNDED because the retry
+// is a full catalogue fetch plus a full arr walk: retrying forever against a
 // condition that will not clear is 1.67 GiB/day against a community-run
 // upstream. 4 attempts is ~1h at the default interval.
 const reconcileRetryLatch = 4
 
-// reconcileInterval is how often a full pass runs. It is a CONSTANT, not a config
-// key: the tick interval is the operator's tradeoff, while the backstop's own
-// cadence has no reason to tune - and a tunable one admits a 15m full pass, which
-// is 1.67 GiB/day against a community-run upstream.
-const reconcileInterval = 24 * time.Hour
-
-// reconcileEvery reports how many loop iterations separate two reconciles. A zero
-// or negative interval reconciles every iteration, the conservative reading.
-func (s *Scout) reconcileEvery() int {
-	if s.pollInterval <= 0 {
-		return 1
-	}
-	return max(1, int(reconcileInterval/s.pollInterval))
-}
-
-// reconcileCadenceAttr is the value the reconcile's start/complete lines carry
-// for `interval`: how often a full pass ACTUALLY runs. reconcileInterval is the
-// TARGET and reconcileEvery quantizes it to whole loop iterations, so at a 5h
-// interval the real cadence is 20h. An operator sizes the reconcile deadman's
-// absence window off this attribute, so it must name the cadence they will
-// actually see; external mode reports "external".
-func (s *Scout) reconcileCadenceAttr() string {
-	if s.pollInterval <= 0 {
-		return "external"
-	}
-	return (time.Duration(s.reconcileEvery()) * s.pollInterval).String()
-}
-
-// Cycle runs ONE loop iteration and reports whether it was healthy. The FIRST
-// iteration and every reconcileEvery-th one after it is a RECONCILE (whole
-// catalogue, arr walk, compare, feed and curation-index rebuild), because the
-// notifier's set and the tick's cached library both need a complete pass; every
-// other iteration is a TICK over a bounded recent-changes window. A reconcile
-// that established no set is retried next pass. A pass a shutdown did not cut
-// short then re-states the standing conditions it did not observe itself, so
-// the alert rules' lookback spans one pass.
-func (s *Scout) Cycle(ctx context.Context) bool {
-	due := s.iterations%s.reconcileEvery() == 0 || s.reconcileRetryDue()
-	s.iterations++
-	var healthy bool
-	if due {
-		healthy = s.reconcile(ctx)
-		if !s.ready {
-			// The reconcile did not reach finishCompletedCycle, so the finding set
-			// is still empty or stale: charge the attempt against the retry budget.
-			s.reconcileRetries++
-		}
-	} else {
-		healthy = s.tick(ctx)
-	}
-	if ctx.Err() == nil {
-		s.standing.restate(s.log, s.iterations)
-		s.persistStanding(ctx)
+// reconcileCounted runs a reconcile and charges one that did not establish the
+// finding set against the retry budget.
+func (s *Scout) reconcileCounted(ctx context.Context) bool {
+	healthy := s.reconcile(ctx)
+	if !s.ready {
+		s.reconcileRetries++
 	}
 	return healthy
 }
 
-// reconcileRetryDue reports whether a reconcile should run out of cadence because
-// no complete pass has succeeded yet in this process. See reconcileRetryLatch.
+// reconcileRetryDue reports whether a reconcile should run in place of a tick
+// because no complete pass has succeeded yet in this process. See
+// reconcileRetryLatch.
 func (s *Scout) reconcileRetryDue() bool {
 	return !s.ready && s.reconcileRetries < reconcileRetryLatch
 }
 
-// cycleDegraded emits the degraded-cycle completion line. Every cycle that ran to
-// its end without full success closes with this single WARN. The cycle deadman
-// counts completion lines, so it stays satisfied during a long arr or upstream
-// outage instead of firing as if the daemon died - its absence then means only
-// "loop wedged", matching its restart runbook. reason distinguishes the gate; a
-// shutdown-interrupted cycle emits neither, because it did not complete.
-func (s *Scout) cycleDegraded(reason string, attrs ...any) {
-	s.log.Warn("cycle degraded", append([]any{"reason", reason}, attrs...)...)
-}
+// degrade sets the running pass's degraded reason, which its pass finished
+// line carries (Report.Degraded). A shutdown-interrupted pass sets none,
+// because it did not complete.
+func (s *Scout) degrade(reason string) { s.degraded = reason }
 
-// cycleGateDegraded closes a reconcile that was GATED before the compare: it
-// re-states the finding set and then emits the degraded completion line. A pass
-// that compared nothing learned nothing that could resolve a standing finding, so
-// staying silent lets the rules' lookback expire every open row and then re-fire
-// the whole set as new. Only the pre-compare exits use it: the completed-compare
-// paths reached Notifier.Report already. The re-statement is gated on readiness,
-// because an empty "findings reported" summary reads as "no findings".
-func (s *Scout) cycleGateDegraded(reason string, attrs ...any) {
-	if s.ready {
-		s.notifier.Reemit()
-	}
-	s.cycleDegraded(reason, attrs...)
-}
-
-// New builds a Scout for the compare CYCLE from deps. The one-shot audit is not
-// reachable on it at all: Report belongs to *Reporter, which NewReporter builds.
+// New builds a Scout for the compare cycle from deps.
 func New(deps *Deps) *Scout {
-	return &Scout{
-		core:         newCore(deps.Logger, deps.Store, deps.Library, deps.Mapping, deps.SeaDex, deps.Matcher),
-		comparer:     deps.Comparer,
-		notifier:     deps.Notifier,
-		auditor:      deps.Auditor,
+	s := &Scout{
+		core:         newCore(deps),
+		build:        deps.Build,
 		aniListStats: deps.AniListStats,
 		feed:         deps.Feed,
 		pollInterval: deps.PollInterval,
+		calls:        deps.Calls,
+		abPasskey:    deps.ABPasskey,
 	}
+	s.next.Store(&Fetch{Library: deps.Library, PollInterval: deps.PollInterval, ConnectionsVersion: deps.ConnectionsVersion})
+	return s
+}
+
+// Fetch is the configuration a pass fetches under: the arr walk, the
+// version of the Connections part it was built from, and the quick-check
+// interval. ArrsUnread is set while the settings the arr walk is built from
+// cannot be read: a full check then skips every known arr, keeping its
+// stored library and copies, and observes no walk.
+type Fetch struct {
+	Library            *arrwalk.Walker
+	ConnectionsVersion uint64
+	PollInterval       time.Duration
+	ArrsUnread         bool
+}
+
+// Reconfigure makes f the fetch configuration. A running pass keeps the one
+// it began with; the next pass, and an entry check started after this call,
+// read f. It is safe beside a running pass.
+func (s *Scout) Reconfigure(f Fetch) { s.next.Store(&f) }
+
+// beginFetch fixes the running pass's fetch configuration.
+func (s *Scout) beginFetch() {
+	f := s.next.Load()
+	s.library, s.pollInterval, s.arrsUnread, s.connections = f.Library, f.PollInterval, f.ArrsUnread, f.ConnectionsVersion
+}
+
+// load is the stored state with the policy's Connections version the one
+// the running pass's arr walk was built from, so the publish finds a
+// Connections save that committed after the pass took its walk.
+func (s *Scout) load(ctx context.Context) (State, error) {
+	st, err := s.store.Load(ctx)
+	st.Policy.ConnectionsVersion = s.connections
+	return st, err
 }
 
 // reconcile runs one FULL compare pass and reports whether the run was healthy
-// (the library ingest succeeded). It never returns an error: a failed ingest
-// returns false, and an upstream failure returns true but degraded.
+// (its state loaded and its publish committed). It never returns an error: an
+// arr or upstream failure returns true but degraded.
 func (s *Scout) reconcile(ctx context.Context) bool {
 	start := time.Now()
-	// The one line a pass emits BEFORE doing any work, and the reason the scan
-	// deadman can be tight: every other line it counts is a COMPLETION line, and a
-	// cold reconcile takes ~25 minutes.
-	s.log.Info("reconcile started", "interval", s.reconcileCadenceAttr())
-	startStats := s.aniStats()
+	s.log.Debug("reconcile started")
 	st := s.loadState(ctx)
-	if !s.restored {
-		// The first pass of a process is always a reconcile, so this is its first load.
-		s.restored = true
-		s.restoreStanding(st.Standing)
+	if s.arrsUnread {
+		return s.skipUnreadArrs(ctx, &st)
 	}
 
-	snap, orders, walkErr := s.library.Walk(ctx)
-	if ctx.Err() != nil {
+	snap, failures, walkErr := s.library.WalkSides(ctx, s.walking)
+	if walkErr != nil || ctx.Err() != nil {
 		// A shutdown cancelled the cycle during or right after the walk: not an arr
 		// fault, so neither the walk-failed ERROR (it would trip the cycle-error
 		// alert on every redeploy) nor an unhealthy verdict - the rule every later
 		// interruption arm applies.
 		s.log.Warn("cycle interrupted by shutdown during library walk", "cause", context.Cause(ctx))
-		s.saveInterruptedOrders(ctx, &st, &orders)
 		return true
 	}
-	// Only a pass still live here may release ids; every later save of the pass
-	// persists this set.
-	st.NonAiredOrderTvdbIDs = s.nextOrderSet(&st, &snap, &orders)
-	if s.stopAfterWalkFailure(ctx, &st, walkErr) {
-		return false
+	if goOn, healthy := s.skipArrs(ctx, &st, &snap, failures); !goOn {
+		return healthy
 	}
 
 	// The shared SeaDex + animap snapshot feeds BOTH halves: the Torznab feed and
 	// the compare pass, so a notification and what the arrs see stay on one fetch.
+	s.req.Reached(passes.PhaseCheckingMapping)
 	mapCache, idx, mapErr := s.loadMapping(ctx, &st)
+	s.req.Reached(passes.PhaseFetchingCatalogue)
 	entries, seaErr := s.seadex.FetchEntries(ctx, seadexapi.Options{Mode: seadexapi.FetchFull})
 	s.warnCatalogueLinkQuality(entries)
+	if seaErr == nil {
+		st.Catalogue = &CatalogueFetch{FetchedAt: s.now(), Entries: entries}
+	}
 
-	errs := cycleOutcomes{walk: walkErr, mapping: mapErr, seadex: seaErr}
+	errs := cycleOutcomes{mapping: mapErr, seadex: seaErr}
+	if seaErr != nil && ctx.Err() == nil && len(st.StoredCatalogue) > 0 {
+		// A failed fetch re-judges every copy against the stored catalogue,
+		// marked stale; only an arr's own list deletes.
+		entries, errs.staleAt = st.StoredCatalogue, st.StoredCatalogueAt
+	}
+	s.req.Reached(passes.PhaseBuildingFeed)
 	s.rebuildFeed(ctx, entries, idx, &st, errs)
 
-	// From here the compare pass is gated on the arr walk (the health signal), and
-	// the gate also applies the per-arr shrink guard, which MERGES a suspect arr's
-	// prior items into snap rather than skipping the compare.
-	handled, healthy, shrunkArrs := s.handlePreCompareGate(ctx, &st, &snap, &mapCache, entries, errs)
-	if handled {
+	if handled, healthy := s.handlePreCompareGate(ctx, &st, &mapCache, entries, errs); handled {
 		return healthy
 	}
 
-	result := s.matcher.Match(ctx, entries, &snap, idx, st.Memo)
+	feedLib, feedMemo := st.Library, st.Memo
+	s.req.Reached(passes.PhaseMatching)
+	result := st.Policy.matcher(s.matcher).Match(ctx, entries, &snap, idx, st.Memo)
 	// The reconcile is the ONE pass holding a whole catalogue, so it is the one that
 	// may garbage-collect the memo: the tick's 48 hours would delete nearly every
 	// expired entry, including the ones the feed's stale-title tier reads.
-	match.PruneMemo(&result, entries)
+	if errs.staleAt.IsZero() {
+		match.PruneMemo(&result, entries)
+	}
 	if ctx.Err() != nil {
 		// A shutdown arrived during or right after matching. The match set may be
 		// truncated, so comparing it would falsely resolve those entries' findings.
 		// A transient AniList degradation instead flows into the compare below.
-		return s.finishInterruptedMatch(ctx, start, startStats, &st, &snap, &mapCache, &result)
+		return s.finishInterruptedMatch(ctx, start)
 	}
 	return s.finishCompletedCycle(ctx, &completedPass{
-		start: start, startStats: startStats, st: &st, snap: &snap, mapCache: &mapCache,
-		idx: idx, entries: entries, result: &result, mapErr: mapErr, shrunkArrs: shrunkArrs,
+		start: start, st: &st, snap: &snap, mapCache: &mapCache,
+		idx: idx, entries: entries, result: &result, mapErr: mapErr, staleAt: errs.staleAt,
+		feedLib: &feedLib, feedMemo: feedMemo,
 	})
+}
+
+// walking marks the full check's walk of arr as it begins.
+func (s *Scout) walking(arr string) {
+	switch arr {
+	case library.ArrSonarr:
+		s.req.Reached(passes.PhaseWalkingSonarr)
+	case library.ArrRadarr:
+		s.req.Reached(passes.PhaseWalkingRadarr)
+	}
 }
 
 // warnCatalogueLinkQuality emits the catalogue-wide tracker-link diagnostics for
@@ -406,46 +389,164 @@ func (c *core) warnCatalogueLinkQuality(entries []seadex.Entry) {
 	}
 }
 
-// stopAfterWalkFailure logs a failed library walk and reports whether Cycle
-// should stop immediately. A genuine walk failure is unhealthy (a
-// shutdown-cancelled walk never reaches here); an alert-only deployment saves
-// st and stops right away, while a configured feed falls through so the
-// arr-independent feed rebuild still runs.
-func (s *Scout) stopAfterWalkFailure(ctx context.Context, st *state.State, walkErr error) bool {
-	if walkErr == nil {
-		return false
+// skipArrs applies the walk rule and reports whether the full check goes
+// on: each enabled arr whose walk failed or listed no item is skipped, its
+// stored items carried into snap so its copies are judged from them and
+// none is deleted, and st.SkippedArrs keeps its library rows. With every
+// enabled arr skipped the pass cannot establish its set: it stores only the
+// arrs' walks and finishes degraded, because an arr outage is not the app's
+// own fault; it is unhealthy only when that save did not commit.
+func (s *Scout) skipArrs(ctx context.Context, st *State, snap *library.Snapshot, failures []arrwalk.SideFailure) (goOn, healthy bool) {
+	counts := countItemsByArr(snap.Items)
+	enabled := s.library.EnabledArrs()
+	s.skipped = s.skipped[:0]
+	for _, arr := range enabled {
+		i := slices.IndexFunc(failures, func(f arrwalk.SideFailure) bool { return f.Arr == arr })
+		switch {
+		case i >= 0:
+			class, _ := arrwalk.Classify(failures[i].Err)
+			s.skipped = append(s.skipped, SkippedArr{Arr: arr, Reason: SkipWalkFailed, Failure: class})
+			s.log.Warn("library walk failed; that arr's library stays as last read", walkFailureAttrs(arr, failures[i].Err)...)
+		case counts[arr] == 0:
+			s.skipped = append(s.skipped, SkippedArr{Arr: arr, Reason: SkipWalkEmpty})
+			s.log.Warn("library walk listed no item; that arr's library stays as last read", "arr", arr)
+		}
 	}
-	// The arr URL may carry userinfo, so the error must be reduced before it
-	// crosses a log boundary; walkFailureAttrs adds the failed side's identity.
-	attrs := walkFailureAttrs(walkErr)
-	s.log.Error("library walk failed; cycle unhealthy", attrs...)
-	// Alert-only (no Torznab feed): a failed walk is unhealthy and nothing else
-	// remains, so save the order set and emit the completion line here - the
-	// ERROR above carries the fault. With a feed configured, fall through to
-	// refresh it from SeaDex + animap.
-	if s.feed == nil {
-		s.save(ctx, st)
-		s.cycleGateDegraded("walk-failed", attrs...)
-		return true
+	observeWalks(st, snap, enabled, s.skipped)
+	if len(enabled) > 0 && len(s.skipped) == len(enabled) {
+		reason := SkipWalkEmpty
+		if slices.ContainsFunc(failures, func(f arrwalk.SideFailure) bool { return slices.Contains(enabled, f.Arr) }) {
+			reason = SkipWalkFailed
+		}
+		saved := s.saveWalksOnly(ctx, st, string(reason))
+		s.degrade(string(reason))
+		return false, saved
 	}
-	return false
+	st.SkippedArrs = skippedNames(s.skipped)
+	snap.Items = carryStoredItems(snap.Items, st.Library.Items, st.SkippedArrs)
+	return true, true
 }
 
-// attrError is the slog attribute key for an error value, named because the
-// attr-slice builders share it as a slice-literal element (goconst); direct log
-// sites keep the literal.
-const attrError = "error"
-
-// walkFailureAttrs builds the attribute set shared by the walk-failure log
-// boundaries: the LogSafeError-reduced error (defence in depth: arrapi's errors
-// carry no request URL) plus a bounded `arr` attribute naming the failed side. The
-// side must come from the ORIGINAL error: the reduction can discard arrwalk's wrapper.
-func walkFailureAttrs(walkErr error) []any {
-	attrs := []any{attrError, httpx.LogSafeError(walkErr)}
-	if arr := arrwalk.WalkErrArr(walkErr); arr != "" {
-		attrs = append(attrs, "arr", arr)
+// skipUnreadArrs closes a full check whose arr settings cannot be read,
+// before it walks: every known arr is skipped with its stored library and
+// copies kept, and no arr's walk facts change. It reports whether the save
+// committed.
+func (s *Scout) skipUnreadArrs(ctx context.Context, st *State) bool {
+	s.skipped = s.skipped[:0]
+	for _, arr := range libraryArrs(nil) {
+		s.skipped = append(s.skipped, SkippedArr{Arr: arr, Reason: SkipSettingsUnreadable})
 	}
-	return attrs
+	saved := s.saveWalksOnly(ctx, st, string(SkipSettingsUnreadable))
+	s.degrade(string(SkipSettingsUnreadable))
+	return saved
+}
+
+// observeWalks records each known arr's walk of this full check in
+// st.Observed and st.Arrs: skipped as skipped says, partial when one of its
+// items is not Comparable (Item.Failed), with the series whose episode fetch
+// failed and each failure's class, else complete; an arr that is not
+// enabled is not configured. A streak counts consecutive full checks that
+// ended the same way.
+func observeWalks(st *State, snap *library.Snapshot, enabled []string, skipped []SkippedArr) {
+	if st.Arrs == nil {
+		st.Arrs = map[string]healthstate.ArrFacts{}
+	}
+	partial := map[string]bool{}
+	for i := range snap.Items {
+		if !snap.Items[i].Comparable() {
+			partial[snap.Items[i].Arr] = true
+		}
+	}
+	for _, arr := range libraryArrs(nil) {
+		prior := st.Arrs[arr]
+		f := healthstate.ArrFacts{Configured: slices.Contains(enabled, arr)}
+		var failure *arrwalk.ArrFailure
+		i := slices.IndexFunc(skipped, func(sk SkippedArr) bool { return sk.Arr == arr })
+		switch {
+		case !f.Configured:
+		case i >= 0 && skipped[i].Reason == SkipWalkFailed:
+			f.Walk, failure = healthstate.WalkFailed, &skipped[i].Failure
+		case i >= 0:
+			f.Walk, f.EmptyStreak = healthstate.WalkEmpty, prior.EmptyStreak+1
+		case partial[arr]:
+			f.Walk, f.PartialStreak = healthstate.WalkPartial, prior.PartialStreak+1
+			f.Unread = unreadSeries(snap.FetchFailures, arr)
+		default:
+			f.Walk = healthstate.WalkComplete
+		}
+		st.Arrs[arr] = f
+		st.Observed.Arrs = append(st.Observed.Arrs, ArrObserved{Arr: arr, Facts: f, Failure: failure})
+	}
+}
+
+func unreadSeries(failures []library.FetchFailure, arr string) []healthstate.SeriesFailure {
+	var out []healthstate.SeriesFailure
+	for i := range failures {
+		if failures[i].Arr != arr {
+			continue
+		}
+		class, _ := arrwalk.Classify(failures[i].Err)
+		out = append(out, healthstate.SeriesFailure{ArrID: failures[i].ArrID, Failure: class})
+	}
+	return out
+}
+
+// saveWalksOnly stores a full check that skipped every arr: the arrs' walks,
+// the mapping and SeaDex as far as it observed them, and its degraded,
+// uncompared finish, and nothing of its inputs. It reports whether the save
+// committed.
+func (s *Scout) saveWalksOnly(ctx context.Context, st *State, reason string) bool {
+	st.KeepInputs = true
+	st.Finish = s.finishOf(passes.ResultDegraded, reason)
+	st.Finish.Skipped = runSkips(s.skipped)
+	return s.publish(ctx, st, nil)
+}
+
+// runSkips is skipped as the run row records it.
+func runSkips(skipped []SkippedArr) []passes.Skip {
+	out := make([]passes.Skip, 0, len(skipped))
+	for i := range skipped {
+		out = append(out, passes.Skip{Arr: skipped[i].Arr, Reason: string(skipped[i].Reason), Failure: skipped[i].Failure})
+	}
+	return out
+}
+
+// finishOf is a finish with result and its one reason, "" for none.
+func (s *Scout) finishOf(result passes.Result, reason string) *passes.Finish {
+	f := &passes.Finish{Result: result}
+	if reason != "" {
+		f.Reasons = []string{reason}
+	}
+	return f
+}
+
+func skippedNames(skipped []SkippedArr) []string {
+	names := make([]string, 0, len(skipped))
+	for i := range skipped {
+		names = append(names, skipped[i].Arr)
+	}
+	return names
+}
+
+// attrError and attrReason are the slog attribute keys of an error value and
+// of a degraded line's reason, named because the attr-slice builders share
+// them as slice-literal elements (goconst); direct log sites keep the literal.
+const (
+	attrError  = "error"
+	attrReason = "reason"
+)
+
+// walkFailureAttrs is a failed arr walk's attributes: its class attributes
+// and the arr, never the error's text, which can quote the arr's message.
+func walkFailureAttrs(arr string, walkErr error) []any {
+	return append(arrwalk.LogAttrs(arrwalk.Classify(walkErr)), "arr", arr)
+}
+
+// degradedWalkAttrs is walkFailureAttrs for the "entry re-check degraded" line, whose
+// own reason attribute an arr_unsupported failure's reason would collide with,
+// so the class attributes sit in a failure group.
+func degradedWalkAttrs(arr string, walkErr error) []any {
+	return []any{"arr", arr, slog.Group("failure", arrwalk.LogAttrs(arrwalk.Classify(walkErr))...)}
 }
 
 // maxLoggedErrorBytes bounds an upstream error's rendered text before it becomes
@@ -462,88 +563,63 @@ func logSafeUpstreamError(err error) error {
 	if err == nil {
 		return nil
 	}
-	return errors.New(runesafe.SanitizeSingleLineBounded(err.Error(), maxLoggedErrorBytes))
+	return errors.New(textsafe.SanitizeSingleLineBounded(err.Error(), maxLoggedErrorBytes))
 }
 
 // loadMapping refreshes the mapping from the persisted cache, logging a
-// degraded load once. A cancelled load is the shutdown, not a mapping fault. The
-// degraded log is WARN, escalating to ERROR once the loader's acceptance guards
-// have rejected degradation.TickEscalationThreshold consecutive refreshes: that
-// state never self-heals. The streak is read off the returned Cache, so this
-// stays the single log site.
-func (s *Scout) loadMapping(ctx context.Context, st *state.State) (mapping.Cache, *mapping.Index, error) {
-	mapCache, idx, mapErr := s.mapping.Load(ctx, &st.Mapping)
-	key := standingKey{cond: degradation.MappingRefreshRejected}
+// degraded load once at WARN. A cancelled load is the shutdown, not a
+// mapping fault.
+func (s *Scout) loadMapping(ctx context.Context, st *State) (mapping.Cache, *mapping.Index, error) {
+	mapCache, idx, mapErr := s.mapping.Load(ctx, &st.Mapping, st.Policy.Overrides)
+	if ctx.Err() == nil {
+		st.Observed.Mapping = &healthstate.MappingFacts{
+			LastGood: mapCache.FetchedAt, PassInterval: passes.GuaranteedInterval(s.pollInterval),
+			Observed: true, Refused: mapErr != nil,
+		}
+	}
 	if mapErr == nil {
-		s.standing.clear(key)
 		return mapCache, idx, nil
 	}
 	if ctx.Err() == nil {
-		attrs := mappingDegradedAttrs(mapErr, idx.Len(), mapCache.RejectedRefreshes)
-		// Escalate on the PERSISTED streak, not on the error type: a guard that keeps
-		// refusing a fresh body with no usable stale cache to return degrades with a
-		// plain error rather than a *StaleMapError, and never self-heals either.
-		if mapCache.RejectedRefreshes >= degradation.TickEscalationThreshold {
-			// The attrs carry the streak (stale_consecutive_rejections) and,
-			// when a stale map was returned, the rejecting guard (stale_reason).
-			s.log.Error("mapping degraded: refresh rejected repeatedly; inspect upstream, or remove state.json to cold-start if the change is legitimate",
-				append(attrs, degradation.AttrCondition, string(key.cond))...)
-			s.standing.observe(key, s.iterations)
-		} else {
-			s.log.Warn("mapping degraded", attrs...)
-			s.standing.clear(key)
-		}
+		s.log.Warn("mapping degraded", mappingDegradedAttrs(mapErr, idx.Len())...)
 	}
 	return mapCache, idx, mapErr
 }
 
-// mappingDegradedAttrs builds the attribute set shared by the cycle and report
-// mapping-degraded log sites: the error and usable_records attributes, plus
-// StaleMapError's structured fields when the error carries them, so Loki can
-// query the rejection class without parsing the message text. rejections is the
-// persisted streak off the returned Cache and is appended UNCONDITIONALLY,
-// because that is the value escalation reads two lines up.
-func mappingDegradedAttrs(mapErr error, usableRecords, rejections int) []any {
+// mappingDegradedAttrs is the "mapping degraded" line's attributes: the
+// error and usable_records, and StaleMapError's structured fields when the
+// error carries them, so the reason is readable without parsing the message.
+func mappingDegradedAttrs(mapErr error, usableRecords int) []any {
 	attrs := []any{attrError, mapErr, "usable_records", usableRecords}
 	if stale, ok := errors.AsType[*mapping.StaleMapError](mapErr); ok {
 		attrs = append(attrs, stale.LogAttrs()...)
 	}
-	if rejections > 0 {
-		attrs = append(attrs, "stale_consecutive_rejections", rejections)
-	}
 	return attrs
 }
 
-// AniListStats are the AniList request counters the cycle completion line logs
-// cumulatively and per cycle. It is the seam's own named type, so the boundary
-// carries field names rather than a transposable same-typed pair.
+// AniListStats are the AniList request counters the interrupted-matching
+// line logs cumulatively. It is the seam's own named type, so the boundary carries field
+// names rather than a transposable same-typed pair.
 type AniListStats struct {
 	Calls          int64
 	RateLimitWaits int64
 }
 
-// aniListCycleAttrs returns the cumulative and per-cycle AniList counters both
-// cycle completion paths log.
-func (s *Scout) aniListCycleAttrs(startStats AniListStats) []any {
+// aniListCycleAttrs returns the cumulative AniList counters both cycle
+// completion paths log.
+func (s *Scout) aniListCycleAttrs() []any {
 	cur := s.aniStats()
-	return []any{
-		"anilist_calls", cur.Calls,
-		"anilist_calls_cycle", cur.Calls - startStats.Calls,
-		"anilist_waits", cur.RateLimitWaits,
-		"anilist_waits_cycle", cur.RateLimitWaits - startStats.RateLimitWaits,
-	}
+	return []any{"anilist_calls", cur.Calls, "anilist_waits", cur.RateLimitWaits}
 }
 
 // finishInterruptedMatch closes a cycle whose matching was cut short by a
 // shutdown: the match set is truncated, so comparing it would treat the
-// never-attempted entries' absent findings as resolved. Save the refreshed
-// library/mapping/memo but leave the finding table untouched, log the
-// interruption as the shutdown rather than an AniList fault, and emit no
-// completion line. Always healthy: a redeploy is not an ingest fault.
-func (s *Scout) finishInterruptedMatch(ctx context.Context, start time.Time, startStats AniListStats, st *state.State, snap *library.Snapshot, mapCache *mapping.Cache, result *match.Result) bool {
-	st.Library, st.Mapping, st.Memo = *snap, *mapCache, result.Memo
-	s.save(ctx, st)
-	attrs := append(s.aniListCycleAttrs(startStats),
+// never-attempted entries' absent findings as resolved. It stores nothing it
+// fetched (a cancelled pass's inputs are dropped), logs the
+// interruption as the shutdown rather than an AniList fault, and sets no
+// degraded reason. Always healthy: a redeploy is not an ingest fault.
+func (s *Scout) finishInterruptedMatch(ctx context.Context, start time.Time) bool {
+	attrs := append(s.aniListCycleAttrs(),
 		"duration", time.Since(start).Round(time.Millisecond).String())
 	s.log.Warn("cycle interrupted by shutdown during matching",
 		append([]any{"cause", context.Cause(ctx)}, attrs...)...)
@@ -553,169 +629,127 @@ func (s *Scout) finishInterruptedMatch(ctx context.Context, start time.Time, sta
 // completedPass is what a reconcile hands finishCompletedCycle once matching
 // finished, grouped so that no two same-typed values can be transposed.
 type completedPass struct {
-	start      time.Time
-	mapErr     error
-	st         *state.State
-	snap       *library.Snapshot
-	mapCache   *mapping.Cache
-	idx        *mapping.Index
-	result     *match.Result
-	entries    []seadex.Entry
-	shrunkArrs []string
-	startStats AniListStats
+	start    time.Time
+	staleAt  time.Time
+	mapErr   error
+	st       *State
+	snap     *library.Snapshot
+	mapCache *mapping.Cache
+	idx      *mapping.Index
+	result   *match.Result
+	feedLib  *library.Snapshot
+	feedMemo match.Memo
+	entries  []seadex.Entry
 }
 
-// finishCompletedCycle runs the compare over the completed match result, reports
-// the findings, logs the completion line ("cycle complete", or "cycle degraded"
-// for a shrink-guarded arr, a partial walk, an AniList degradation or a
-// stale-but-usable map), and persists the refreshed state. On a partial walk the
-// compare runs on the items that walked cleanly only, and finding resolution is
-// scoped so degraded items' prior findings are preserved rather than resolved.
-// p.shrunkArrs are the arrs whose PRIOR items p.snap already carries; that needs
-// no authority narrowing and only decides the completion line's severity.
+// finishCompletedCycle runs the compare over the completed match result,
+// publishes the refreshed state with its judgement, and degrades the pass
+// for a skipped arr, a partial walk, an AniList degradation or a
+// stale-but-usable map. On a partial walk the compare runs on the items
+// that walked cleanly only, and the copies judged on incomplete evidence
+// are kept, so their prior findings stand. It reports whether the publish
+// committed: a pass that stored nothing is a failed pass.
 func (s *Scout) finishCompletedCycle(ctx context.Context, p *completedPass) bool {
 	st, snap, result := p.st, p.snap, p.result
-	cleanMatches, failedItems := splitFailedMatches(result.Matches)
-	findings := s.comparer.Compare(cleanMatches)
-	// Findings are reported as STATE: the whole set is re-emitted and a condition
-	// resolves by absence. The preserve set scopes what replacement may DELETE, so
-	// an entry with incomplete evidence keeps its prior rows.
-	s.notifier.Report(findings, preserved(failedItems, result))
-	// The in-memory set is now authoritative for the whole catalogue, so ticks may
-	// publish it (see Scout.ready). This is the ONLY site that sets it: every other
-	// reconcile exit gated before the compare or was interrupted.
-	s.ready = true
-	s.logLibrary(p)
+	f := &fetched{
+		result: result, idx: p.idx, entries: p.entries,
+		snap: snap, judged: snap, listed: listedIDs(p.entries), staleAt: p.staleAt,
+		feed: st.Feed, feedLib: p.feedLib, feedMemo: p.feedMemo,
+	}
+	var out judged
+	st.Judge = func(ctx context.Context, r *bolttable.ReadTx, pol *Policy, att *State) (err error) {
+		if out, err = s.judgeFetched(ctx, r, pol, f); err != nil {
+			return err
+		}
+		out.j.Prune, out.j.Sweep, out.j.Stand = true, true, standSet(att.SkippedArrs)
+		att.Judgement, att.Feed = out.j, out.feed
+		att.Finish.Counts.Judged, att.Finish.Counts.Findings = len(out.j.Copies), len(out.findings)
+		return nil
+	}
 
-	diff := library.DiffSnapshots(&st.Library, snap)
-	attrs := make([]any, 0, 28)
-	attrs = append(attrs,
-		"seadex_entries", len(p.entries),
-		"library_items", len(snap.Items),
-		"findings", len(findings),
-		"mapped", sumCounts(result.Coverage.Hits),
-		"unmapped", sumCounts(result.Coverage.Unmapped),
-		"specials_unread", specialsUnread(snap.Items),
-	)
-	attrs = append(attrs, s.aniListCycleAttrs(p.startStats)...)
-	attrs = append(attrs,
-		"added", diff.Added, "removed", diff.Removed, "changed", diff.Changed,
-		"duration", time.Since(p.start).Round(time.Millisecond).String())
 	s.recordAniListDegradation(st, result)
-	s.recordPartialWalk(st, snap)
-	s.logCompletedCycle(snap, result, p.mapErr, failedItems, st.AniListDegraded, p.shrunkArrs, attrs)
-	// A SECOND line, carrying nothing but the fact that a full pass finished: once
-	// most iterations are ticks, the deadman cannot tell "the loop is alive" from
-	// "the backstop still runs". Emitted for every reconcile that ran end to end.
-	s.log.Info("reconcile complete", "interval", s.reconcileCadenceAttr())
-
+	reason := completionReason(p.staleAt, snap, result, p.mapErr, s.skipped)
+	st.Finish = s.fullFinish(reason, p, failedByArr(result.Matches))
 	st.Library, st.Mapping, st.Memo = *snap, *p.mapCache, result.Memo
-	s.save(ctx, st)
-	return true
-}
-
-// logLibrary logs only on a clean walk: a partial or shrink-merged snapshot is
-// the same refusal Reporter.reportSnapshot applies.
-func (s *Scout) logLibrary(p *completedPass) {
-	if s.auditor == nil || p.snap.Partial || len(p.shrunkArrs) > 0 {
-		return
+	saved := s.publish(ctx, st, func() {
+		// The only site that sets ready: every other reconcile exit gated
+		// before the compare, was interrupted, or did not commit.
+		s.ready = true
+	})
+	if reason != "" {
+		s.degrade(reason)
 	}
-	rep := s.auditor.Audit(p.result.Matches, p.snap, p.idx, p.result.IncompleteIDs)
-	rep.LogLibrary(s.log)
+	return saved
 }
 
-// escalate emits a latched degradation at the level its streak has earned: ERROR
-// once the streak has reached threshold, WARN before that, with the SAME attrs
-// either way so a Loki query need not know which level it landed at. WARN is a
-// transient failure, ERROR a condition that has outlasted its tolerance, and the
-// streak tells them apart. Both messages are passed in because they say
-// different things. Only the ERROR names key's condition and keeps it standing.
-func (s *Scout) escalate(key standingKey, streak, threshold int, warnMsg, errMsg string, attrs ...any) {
-	if streak >= threshold {
-		s.log.Error(errMsg, append(attrs, degradation.AttrCondition, string(key.cond))...)
-		s.standing.observe(key, s.iterations)
-		return
+func standSet(arrs []string) map[string]bool {
+	out := make(map[string]bool, len(arrs))
+	for _, arr := range arrs {
+		out[arr] = true
 	}
-	s.log.Warn(warnMsg, attrs...)
-	s.standing.clear(key)
+	return out
 }
 
-// recordAniListDegradation advances or resets the persisted AniList degradation
-// streak and escalates a sustained outage (degradation.Advance is the rule it
-// shares with recordPartialWalk). It runs before the completion line so both
-// levels carry the up-to-date streak, and the escalation fires on EVERY completed
-// AniList-degraded cycle at the threshold - including one whose completion line
-// the partial-walk arm wins.
-func (s *Scout) recordAniListDegradation(st *state.State, result *match.Result) {
-	key := standingKey{cond: degradation.AniListLookupsFailing}
-	if !degradation.Advance(&st.AniListDegraded, result.Degraded, degradation.ReconcileEscalationThreshold) {
-		s.standing.clear(key)
-		return
-	}
-	s.log.Error("anilist lookups degraded repeatedly; matching incomplete and findings frozen for affected entries - inspect graphql.anilist.co reachability and egress",
-		"incomplete_lookups", len(result.IncompleteIDs),
-		"consecutive_anilist_degraded", st.AniListDegraded,
-		degradation.AttrCondition, string(key.cond))
-	s.standing.observe(key, s.iterations)
+// recordAniListDegradation advances or resets the persisted AniList
+// degradation streak and records AniList's facts. It runs on EVERY completed
+// full check, including one whose degraded reason another arm wins, so a
+// sustained AniList outage still turns AniList Failing.
+func (s *Scout) recordAniListDegradation(st *State, result *match.Result) {
+	degradation.Advance(&st.AniListDegraded, result.Degraded)
+	st.Observed.AniList = &healthstate.AniListFacts{DegradedStreak: st.AniListDegraded, Observed: true, PassDegraded: result.Degraded}
 }
 
-// recordPartialWalk advances or resets the persisted partial-walk streak and
-// escalates a sustained partial ingest, sharing degradation.Advance with
-// recordAniListDegradation. The streak is NOT threaded into logCompletedCycle, so
-// consecutive_partial_walks appears on the escalated ERROR only. Without it a
-// single permanently failing series would only ever WARN, while its items'
-// findings are carried forward on evidence that never refreshes.
-func (s *Scout) recordPartialWalk(st *state.State, snap *library.Snapshot) {
-	key := standingKey{cond: degradation.LibraryWalkPartial}
-	if !degradation.Advance(&st.PartialWalks, snap.Partial, degradation.ReconcileEscalationThreshold) {
-		s.standing.clear(key)
-		return
-	}
-	s.log.Error("library walk partial repeatedly; the failing series never compare and the one-shot report refuses a partial snapshot, so those items' findings are carried forward on evidence that never refreshes - inspect the arrs' episode endpoints for the skipped series",
-		"consecutive_partial_walks", st.PartialWalks,
-		degradation.AttrCondition, string(key.cond))
-	s.standing.observe(key, s.iterations)
-}
+// Reasons a completed full check is degraded by, beside the skip reasons.
+const (
+	reasonSeaDexFetchFailed = "seadex-fetch-failed"
+	reasonPartialWalk       = "partial-walk"
+	reasonAniListDegraded   = "anilist-degraded"
+	reasonMappingStale      = "mapping-stale"
+)
 
-// logCompletedCycle emits the one completion line the deadman alert counts:
-// "cycle complete", or "cycle degraded" with the most severe applicable
-// reason (a shrink-guarded arr, then a partial walk, then AniList degradation,
-// then a stale-but-usable map, then an arr side emptied by its tag filter).
-func (s *Scout) logCompletedCycle(snap *library.Snapshot, result *match.Result, mapErr error, failedItems notify.Preserve, aniListStreak int, shrunkArrs []string, attrs []any) {
+// completionReason is a completed full check's most severe degraded reason,
+// "" for a clean one: a stale catalogue, then a skipped arr (every reason
+// after it degrades a subset of entries), a partial walk, AniList
+// degradation, and a stale-but-usable map (unusable and cancelled loads
+// returned at the pre-compare gate).
+func completionReason(staleAt time.Time, snap *library.Snapshot, result *match.Result, mapErr error, skipped []SkippedArr) string {
 	switch {
-	case len(shrunkArrs) > 0:
-		// An arr's walk shrank suspiciously, so the compare ran against that side's
-		// PRIOR items: part of the library model is one reconcile stale. The MOST
-		// severe reason - every reason below degrades a subset of entries.
-		s.cycleDegraded("library-shrunk",
-			append([]any{"shrunk_arrs", strings.Join(shrunkArrs, ",")}, attrs...)...)
+	case !staleAt.IsZero():
+		return reasonSeaDexFetchFailed
+	case len(skipped) > 0:
+		return string(skipped[0].Reason)
 	case snap.Partial:
-		// A partial walk compared only the clean items, so report the degraded
-		// coverage on the completion line the deadman counts.
-		s.cycleDegraded("partial-walk", append([]any{"failed_items", len(failedItems)}, attrs...)...)
+		return reasonPartialWalk
 	case result.Degraded:
-		// A transient AniList failure left some entries' lookups incomplete: the
-		// compare ran on the unaffected majority with those rows carried forward.
-		// The sustained-degradation ERROR lives in recordAniListDegradation.
-		s.cycleDegraded("anilist-degraded",
-			append([]any{
-				"incomplete_lookups", len(result.IncompleteIDs),
-				"consecutive_anilist_degraded", aniListStreak,
-			}, attrs...)...)
+		return reasonAniListDegraded
 	case mapErr != nil:
-		// Only a stale-but-usable mapping error reaches this point; unusable and
-		// cancelled loads returned at the pre-compare gate.
-		s.cycleDegraded("mapping-stale", attrs...)
-	case len(snap.FilteredEmptyArrs) > 0:
-		// arr_tags filtering kept nothing out of a non-empty arr list on every named
-		// arr, so the cycle watched a library the operator did not intend. The list is
-		// what tells one blinded arr from every enabled arr blinded at once. The walk
-		// succeeded, so this is the LEAST severe reason.
-		s.cycleDegraded("tags-emptied-side",
-			append([]any{"emptied_arrs", strings.Join(snap.FilteredEmptyArrs, ",")}, attrs...)...)
-	default:
-		s.log.Info("cycle complete", attrs...)
+		return reasonMappingStale
 	}
+	return ""
+}
+
+// fullFinish is a completed full check's finish, degraded by reason; its
+// publish's judgement counts what it judged.
+func (s *Scout) fullFinish(reason string, p *completedPass, partial map[string]int) *passes.Finish {
+	f := s.finishOf(passes.ResultOK, reason)
+	if reason != "" {
+		f.Result = passes.ResultDegraded
+	}
+	f.Skipped, f.Partial, f.Compared = runSkips(s.skipped), partial, true
+	f.Counts = passes.Counts{Items: len(p.snap.Items), Specials: specialsUnread(p.snap.Items)}
+	return f
+}
+
+// failedByArr counts, per arr, the in-library matches whose item's files
+// the walk could not read.
+func failedByArr(matches []match.Match) map[string]int {
+	out := map[string]int{}
+	for i := range matches {
+		if m := &matches[i]; m.InLibrary() && !m.Item.Comparable() {
+			out[m.Arr]++
+		}
+	}
+	return out
 }
 
 // specialsUnread counts the series whose season-0 files the walk could not
@@ -736,57 +770,23 @@ func specialsUnread(items []library.Item) int {
 // (library.Item.Comparable): a match linked to an item whose file data the walk
 // could not establish is excluded from the compare (its file state is missing,
 // not empty, so comparing would misread every recommendation as unmet), unless
-// align.Withholding withholds it, which needs no file data. Every failed copy is
-// returned, for the partial-walk count and for preserved.
-func splitFailedMatches(matches []match.Match) (compared []match.Match, failedItems notify.Preserve) {
-	compared = make([]match.Match, 0, len(matches))
+// align.Withholding withholds it, which needs no file data.
+func splitFailedMatches(matches []match.Match) []match.Match {
+	compared := make([]match.Match, 0, len(matches))
+	failed := false
 	for i := range matches {
 		if m := &matches[i]; m.InLibrary() && !m.Item.Comparable() {
-			if failedItems == nil {
-				failedItems = make(notify.Preserve)
-			}
-			failedItems[copyOwner(m)] = struct{}{}
+			failed = true
 			if align.Withholding(m.Item, m.AlignEntry()) == align.WithheldNone {
 				continue
 			}
 		}
 		compared = append(compared, matches[i])
 	}
-	if failedItems == nil {
-		return matches, nil
+	if !failed {
+		return matches
 	}
-	return compared, failedItems
-}
-
-func copyOwner(m *match.Match) notify.Owner {
-	return notify.Owner{Arr: m.Item.Arr, AniListID: m.Entry.AniListID}
-}
-
-// preserved is the finding-preservation scope: the owners whose evidence this
-// pass could not establish. A failed item and a placed entry whose season-0
-// files the walk could not read preserve their own arr copy, unless
-// align.Withholding withholds its comparison, which no file evidence changes; a
-// failed AniList lookup preserves every copy of its entry.
-func preserved(failedItems notify.Preserve, result *match.Result) notify.Preserve {
-	p := maps.Clone(failedItems)
-	add := func(o notify.Owner) {
-		if p == nil {
-			p = make(notify.Preserve)
-		}
-		p[o] = struct{}{}
-	}
-	for id := range result.IncompleteIDs {
-		add(notify.Owner{AniListID: id})
-	}
-	for i := range result.Matches {
-		switch m := &result.Matches[i]; {
-		case m.InLibrary() && align.Withholding(m.Item, m.AlignEntry()) != align.WithheldNone:
-			delete(p, copyOwner(m))
-		case m.SpecialsUnknown():
-			add(copyOwner(m))
-		}
-	}
-	return p
+	return compared
 }
 
 // mapUsable reports whether a compare or feed rebuild can proceed on the loaded
@@ -802,132 +802,118 @@ func mapUsable(mapErr error) bool {
 
 // rebuildFeed refreshes the indexer's Torznab feed from the cycle's shared SeaDex
 // snapshot, independent of the arr walk (the feed needs only SeaDex + animap +
-// st: the persisted items and memo and this walk's order set, with no arr call,
+// st: the persisted items and memo, with no arr call,
 // so an arr outage must not freeze it). It is a no-op when no feed is
 // configured, the SeaDex fetch failed, or the map is unusable - the
 // last-good feed is then kept, because rebuilding against an unusable map would
 // categorize every entry as anime and drop all SeaDex movies from Radarr's view.
-func (s *Scout) rebuildFeed(ctx context.Context, entries []seadex.Entry, idx *mapping.Index, st *state.State, errs cycleOutcomes) {
+func (s *Scout) rebuildFeed(ctx context.Context, entries []seadex.Entry, idx *mapping.Index, st *State, errs cycleOutcomes) {
 	if s.feed == nil || errs.seadex != nil || len(entries) == 0 || !mapUsable(errs.mapping) {
 		return
 	}
-	info := feedInfo(idx, &st.Library, st.NonAiredOrderTvdbIDs, st.Memo)
-	if err := s.feed.Rebuild(ctx, entries, info); err != nil && ctx.Err() == nil {
-		// A cancelled rebuild is the shutdown, not a feed fault; the pre-compare
-		// gate logs the interruption (the last-good feed is kept either way).
-		s.log.Warn("indexer feed rebuild failed; keeping previous feed", "error", err)
-	}
-}
-
-// advanceFeed is the tick's half of rebuildFeed: it folds the window into the
-// persisted journal instead of rebuilding it. No feed or nothing to fold means no
-// work, the caller owns the mapping-usability gate, and a failure keeps the
-// last-good feed rather than degrading the tick.
-func (s *Scout) advanceFeed(ctx context.Context, window []seadex.Entry, idx *mapping.Index, st *state.State) {
-	if s.feed == nil || len(window) == 0 {
+	p, err := s.feed.Catalogue(ctx, entries, st.Policy.feedInfo(idx, &st.Library, st.Memo))
+	if err != nil {
+		if ctx.Err() == nil {
+			// A cancelled rebuild is the shutdown, not a feed fault; the pre-compare
+			// gate logs the interruption (the last-good feed is kept either way).
+			s.log.Warn("indexer feed rebuild failed; keeping previous feed", "error", err)
+		}
 		return
 	}
-	info := feedInfo(idx, &st.Library, st.NonAiredOrderTvdbIDs, st.Memo)
-	if err := s.feed.Advance(ctx, window, info); err != nil && ctx.Err() == nil {
-		s.log.Warn("indexer feed advance failed; keeping previous feed", "error", err)
+	st.Feed = p
+}
+
+// advanceFeed is the tick's half of rebuildFeed: it rebuilds the feed over the
+// stored catalogue with the window's entries in place of their stored rows, so
+// a quick check gives the full check's answer. Before the first stored
+// catalogue that rebuild would prune every row the window does not name, so
+// the feed is left as it is. The caller owns the mapping-usability gate, and a
+// failure keeps the last-good feed rather than degrading the tick.
+func (s *Scout) advanceFeed(ctx context.Context, window []seadex.Entry, idx *mapping.Index, st *State) {
+	if s.feed == nil || len(window) == 0 || len(st.StoredCatalogue) == 0 {
+		return
 	}
+	p, err := s.feed.Rebuild(ctx, withEntries(st.StoredCatalogue, window), st.Policy.feedInfo(idx, &st.Library, st.Memo))
+	if err != nil {
+		if ctx.Err() == nil {
+			s.log.Warn("indexer feed advance failed; keeping previous feed", "error", err)
+		}
+		return
+	}
+	st.Feed = p
 }
 
 // cycleOutcomes carries one cycle's three independent ingest/upstream results so
 // the gate helpers read them by NAME: three same-typed positional error
 // parameters compile in any order, and a transposition swaps which gate fires.
 type cycleOutcomes struct {
-	walk    error
+	staleAt time.Time
 	mapping error
 	seadex  error
 }
 
-// handlePreCompareGate applies the pre-compare degradation gate: it reports
-// whether the cycle should stop before the compare pass, the health outcome to
-// return when it should, and the arrs the per-arr shrink guard left SUSPECT
-// (whose prior items the snapshot now carries), which is what makes the
-// completion line read degraded. The library gate runs first, then the shrink
-// guard, then the upstream gate. snap is taken by POINTER because the shrink
-// guard MERGES into it, so every later reader sees one complete library.
-func (s *Scout) handlePreCompareGate(ctx context.Context, st *state.State, snap *library.Snapshot, mapCache *mapping.Cache, entries []seadex.Entry, errs cycleOutcomes) (handled, healthy bool, shrunkArrs []string) {
+// handlePreCompareGate applies the pre-compare degradation gate and reports
+// whether the cycle stops before the compare pass. Every arm is degraded,
+// and healthy unless its save did not commit.
+func (s *Scout) handlePreCompareGate(ctx context.Context, st *State, mapCache *mapping.Cache, entries []seadex.Entry, errs cycleOutcomes) (handled, healthy bool) {
 	// Record the SeaDex fetch outcome exactly once, before the mutually exclusive
-	// gates below pick a winner: gate precedence must not decide whether an
-	// observed SeaDex outage exists in persisted state.
-	s.recordSeaDexFetch(ctx, st, errs.seadex)
-	if walkHandled, walkHealthy := s.handleLibraryGate(ctx, st, mapCache, errs); walkHandled {
-		return true, walkHealthy, nil
-	}
-	// The shrink guard runs BEFORE the upstream gate, and that order is
-	// load-bearing: the upstream arms persist this snapshot, so merging afterwards
-	// would write a shrunken side through as the new baseline.
-	shrunkArrs = s.mergeShrunkSides(st, snap)
-	// Every upstream arm is degraded but HEALTHY (a restart cannot fix an
-	// upstream outage), so only the library gate above can report unhealthy.
-	return s.handleUpstreamGate(ctx, st, snap, mapCache, entries, errs), true, shrunkArrs
+	// gates below act: gate precedence must not decide whether an observed
+	// SeaDex outage exists in persisted state.
+	gate := upstreamGateOf(ctx, entries, errs)
+	s.recordSeaDexFetch(ctx, st, errs, gate == gateNone)
+	return s.handleUpstreamGate(ctx, st, mapCache, gate, errs)
 }
 
 // recordSeaDexFetch records the cycle's SeaDex fetch outcome in the persisted
 // state and, on a failure, emits its single log line - before the mutually
-// exclusive pre-compare gates run. Centralizing it here is what makes the streak
-// independent of which gate closes the cycle, so a double outage still escalates
-// instead of WARNing forever behind a higher-precedence gate. A successful fetch
-// resets the streak; a cancelled fetch is evidence of neither an outage nor a
-// recovery, so it leaves the streak untouched and stays silent.
-func (s *Scout) recordSeaDexFetch(ctx context.Context, st *state.State, seaErr error) {
-	key := standingKey{cond: degradation.SeaDexCatalogueFetchFailing}
+// exclusive pre-compare gates act. compares is the gate's decision, which the
+// line names. Centralizing it here makes the streak independent of which gate
+// closes the cycle, so a double outage still turns SeaDex Failing behind a
+// higher-precedence gate. A successful fetch resets the
+// streak; a cancelled fetch is evidence of neither an outage nor a recovery, so
+// it leaves the streak untouched and stays silent.
+func (s *Scout) recordSeaDexFetch(ctx context.Context, st *State, errs cycleOutcomes, compares bool) {
+	seaErr := errs.seadex
 	if seaErr == nil {
 		st.SeadexFailures = 0
-		s.standing.clear(key)
 		// A full catalogue read is also a successful SeaDex read, so it ends the
 		// fast path's unreachability as surely as a tick read would.
 		s.resetUnreachable()
+		st.Observed.SeaDex = s.seadexFacts(st, false)
 		return
 	}
 	if ctx.Err() != nil {
 		return
 	}
-	// The persisted streak escalates this single log site to ERROR once the outage
-	// has spanned degradation.ReconcileEscalationThreshold consecutive cycles;
-	// below it the WARN keeps a blip off the alert. Both levels carry the streak.
+	defer func() { st.Observed.SeaDex = s.seadexFacts(st, true) }()
 	st.SeadexFailures++
-	attrs := []any{attrError, logSafeUpstreamError(seaErr), "consecutive_seadex_failures", st.SeadexFailures, "feed_kept", s.feed != nil}
-	s.escalate(key, st.SeadexFailures, degradation.ReconcileEscalationThreshold,
-		"seadex fetch failed; skipping comparison, findings re-stated unchanged this cycle",
-		"seadex fetch failed repeatedly; skipping comparison, findings re-stated unchanged this cycle - inspect SeaDex (seadex.moe) reachability and egress",
-		attrs...)
-}
-
-// handleLibraryGate gates the compare pass on the library ingest. A failed arr
-// walk is unhealthy: it saves st with the refreshed mapping cache, the order set
-// and the SeaDex streak recorded before it, and keeps the prior snapshot's
-// items, the findings and the memo. It is the ONLY arm that stops the cycle
-// here: a walk that shrank suspiciously still compares (mergeShrunkSides
-// carries that side's prior items instead), and a partial snapshot is not gated
-// either - the compare proceeds on the clean items with the Failed items' rows
-// carried forward.
-func (s *Scout) handleLibraryGate(ctx context.Context, st *state.State, mapCache *mapping.Cache, errs cycleOutcomes) (handled, healthy bool) {
-	if errs.walk != nil {
-		// Keep the refreshed mapping cache (discarding it re-downloads an updated
-		// animap body next cycle); the failed walk's itemless snapshot must not
-		// replace the prior one.
-		st.Mapping = *mapCache
-		s.save(ctx, st)
-		// The cycle ran to its degraded end, so emit the completion line the deadman
-		// counts; the walk's ERROR already carries the fault. A shutdown that landed
-		// after the walk failure keeps the no-completion-line rule.
-		if ctx.Err() == nil {
-			// Same reduction and failed-side attribution as stopAfterWalkFailure: the
-			// walk error may embed a credential-bearing request URL.
-			s.cycleGateDegraded("walk-failed", walkFailureAttrs(errs.walk)...)
-		}
-		return true, false
+	effect := "skipping comparison, copies kept as stored"
+	if compares {
+		effect = "copies re-judged against the stored catalogue (stale_inputs)"
 	}
-	return false, true
+	s.log.Warn("seadex fetch failed; "+effect,
+		attrError, logSafeUpstreamError(seaErr), "consecutive_seadex_failures", st.SeadexFailures, "feed_kept", s.feed != nil)
 }
 
-// countItemsByArr tallies a snapshot's items per arr. The per-arr counts the
-// shrink guard compares need no new persisted field: library.Item already carries
-// the arr that produced it.
+// seadexFacts is SeaDex's facts: st's catalogue streak, whether this
+// pass's catalogue fetch failed, and the quick check's two latches, each
+// escalated once it spans latchTicks.
+func (s *Scout) seadexFacts(st *State, failed bool) *healthstate.SeaDexFacts {
+	f := s.SeaDexLatches(healthstate.SeaDexFacts{CatalogueFailures: st.SeadexFailures, Fetched: true, LastFailed: failed})
+	return &f
+}
+
+// SeaDexLatches is f with the quick check's two latches as they stand now;
+// a pass that fetched no catalogue keeps f's catalogue facts.
+func (s *Scout) SeaDexLatches(f healthstate.SeaDexFacts) healthstate.SeaDexFacts {
+	n := s.latchTicks()
+	f.Observed = true
+	f.Unreachable, f.UnreachableEscalated = s.unreachableRun > 0, s.unreachableRun >= n
+	f.Oversize, f.OversizeEscalated = s.oversizeRun > 0, s.oversizeRun >= n
+	return f
+}
+
+// countItemsByArr tallies a snapshot's items per arr.
 func countItemsByArr(items []library.Item) map[string]int {
 	counts := make(map[string]int, 2)
 	for i := range items {
@@ -936,121 +922,9 @@ func countItemsByArr(items []library.Item) map[string]int {
 	return counts
 }
 
-// nextOrderSet is the order set this pass's feed and state read: the walk's
-// non-aired orders always join, and its aired orders release ids only on a
-// clean pass, one whose walk read everything and whose snapshot the shrink
-// guard leaves as walked. Any other pass's list may come from a server that no
-// longer answers the URL, so no failure is told apart by its cause.
-func (s *Scout) nextOrderSet(st *state.State, snap *library.Snapshot, orders *arrwalk.SonarrOrders) []int {
-	if !orders.Clean || s.shrinkCarriesPrior(st, snap) {
-		return orders.Joined(st.NonAiredOrderTvdbIDs)
-	}
-	return orders.Released(st.NonAiredOrderTvdbIDs)
-}
-
-// saveInterruptedOrders saves st with only the walk's non-aired orders joined
-// to its order set, when they add an id: a cancelled pass never releases one,
-// and the next process's feed builds start from the persisted set.
-func (s *Scout) saveInterruptedOrders(ctx context.Context, st *state.State, orders *arrwalk.SonarrOrders) {
-	joined := orders.Joined(st.NonAiredOrderTvdbIDs)
-	if slices.Equal(joined, st.NonAiredOrderTvdbIDs) {
-		return
-	}
-	st.NonAiredOrderTvdbIDs = joined
-	s.save(ctx, st)
-}
-
-// shrinkCarriesPrior reports whether mergeShrunkSides will carry any arr's
-// prior items into snap.
-func (s *Scout) shrinkCarriesPrior(st *state.State, snap *library.Snapshot) bool {
-	prior, current := countItemsByArr(st.Library.Items), countItemsByArr(snap.Items)
-	for _, arr := range s.library.EnabledArrs() {
-		if streak := shrinkStreak(st, prior, current, arr); streak > 0 && streak < degradation.ShrunkWalkAcceptThreshold {
-			return true
-		}
-	}
-	return false
-}
-
-// shrinkStreak is arr's shrink-guard streak with this walk counted: 0 when the
-// walk is not a suspicious truncation of arr's own prior count
-// (degradation.Shrunk; a side whose prior count is zero never is), else the
-// consecutive shrunken reconciles including this one.
-func shrinkStreak(st *state.State, prior, current map[string]int, arr string) int {
-	if prior[arr] == 0 || !degradation.Shrunk(current[arr], prior[arr]) {
-		return 0
-	}
-	return st.ShrunkWalksByArr[arr] + 1
-}
-
-// mergeShrunkSides applies the library shrink guard PER ARR and returns the arrs
-// it left suspect: for every ENABLED arr whose fresh item count is a suspicious
-// truncation of its OWN prior count (degradation.Shrunk), it substitutes that
-// side's PRIOR items in snap, advances that side's streak, and emits the
-// escalating diagnostic. Merging keeps snap a COMPLETE library model, so the
-// compare runs at full authority and the shrink test still fires next cycle; a
-// streak at the accept threshold takes the smaller library, loudly. A side whose
-// prior count is ZERO is never suspect.
-func (s *Scout) mergeShrunkSides(st *state.State, snap *library.Snapshot) []string {
-	prior, current := countItemsByArr(st.Library.Items), countItemsByArr(snap.Items)
-	var suspect []string
-	for _, arr := range s.library.EnabledArrs() {
-		key := standingKey{cond: degradation.LibraryWalkShrunk, arr: arr}
-		streak := shrinkStreak(st, prior, current, arr)
-		if streak == 0 {
-			// A recovered (or never-tripped) side ends its OWN streak; deleting rather
-			// than zeroing keeps the map to the sides with evidence against them.
-			delete(st.ShrunkWalksByArr, arr)
-			s.standing.clear(key)
-			continue
-		}
-		attrs := shrunkWalkAttrs(arr, current[arr], prior[arr], streak)
-		if streak >= degradation.ShrunkWalkAcceptThreshold {
-			// The guard has withheld this side for its whole tolerance, so it accepts.
-			// WARN, not ERROR: this is a DESIGNED outcome. But it can never be SILENT
-			// - a mass-resolve nobody was told about is what the guard prevents.
-			delete(st.ShrunkWalksByArr, arr)
-			s.standing.clear(key)
-			s.log.Warn("library walk stayed shrunken for the whole tolerated streak; accepting the smaller library for this arr as the new shape, so its stale findings resolve this cycle - if that is not intended, fix that arr and arr_tags and the next walk re-establishes the larger library", attrs...)
-			continue
-		}
-		if st.ShrunkWalksByArr == nil {
-			st.ShrunkWalksByArr = make(map[string]int, 2)
-		}
-		st.ShrunkWalksByArr[arr] = streak
-		suspect = append(suspect, arr)
-		// One log site, escalating: a shrink that persists for a day is a
-		// misconfiguration rather than a blip. Both arms name the arr, both counts,
-		// the streak, the passes left before acceptance, and the remedy.
-		s.escalate(key, streak, degradation.ReconcileEscalationThreshold,
-			"library walk shrank below half this arr's prior snapshot; carrying that arr's prior items forward, so its findings are recomputed from them and not resolved - inspect that arr and arr_tags, or remove state.json to accept the smaller library immediately; passes_before_accept more consecutive shrunken reconciles and the app accepts it on its own",
-			"library walk shrank repeatedly for this arr; still carrying that arr's prior items forward, so its findings are recomputed from them and not resolved - inspect that arr and arr_tags, or remove state.json to accept the smaller library immediately; passes_before_accept more consecutive shrunken reconciles and the app accepts it on its own",
-			attrs...)
-	}
-	if len(suspect) > 0 {
-		snap.Items = carryPriorItems(snap.Items, st.Library.Items, suspect)
-	}
-	return suspect
-}
-
-// shrunkWalkAttrs is the attribute set every shrink-guard log site carries, so a
-// Loki query reads the same fields whichever arm it landed on: the arr, both
-// counts, the streak, and how many further shrunken reconciles remain before the
-// guard accepts the smaller library.
-func shrunkWalkAttrs(arr string, items, priorItems, streak int) []any {
-	return []any{
-		"arr", arr,
-		"items", items,
-		"prior_items", priorItems,
-		"consecutive_shrunk_walks", streak,
-		"passes_before_accept", max(degradation.ShrunkWalkAcceptThreshold-streak, 0),
-	}
-}
-
-// carryPriorItems merges one walk's items with the prior snapshot's: every
-// healthy side's FRESH items, then every suspect side's PRIOR ones. The result is
-// a complete library model, which is what lets the compare run at full authority.
-func carryPriorItems(fresh, prior []library.Item, suspect []string) []library.Item {
+// carryStoredItems is one walk's items for every arr it read, then the stored
+// items of each skipped arr: the library the full check judges.
+func carryStoredItems(fresh, prior []library.Item, suspect []string) []library.Item {
 	merged := make([]library.Item, 0, len(fresh)+len(prior))
 	for i := range fresh {
 		if !slices.Contains(suspect, fresh[i].Arr) {
@@ -1065,53 +939,78 @@ func carryPriorItems(fresh, prior []library.Item, suspect []string) []library.It
 	return merged
 }
 
-// handleUpstreamGate gates the compare pass on the map's usability and the SeaDex
-// fetch, and reports whether the cycle stopped here. An unusable map (the loader
-// owns that discrimination, so a handful of operator overrides on an empty index
-// cannot defeat the gate), a failed fetch, or a successful-but-empty fetch are
-// each degraded but healthy - which is why the health verdict is the CALLER's
-// constant. They preserve prior findings and save only the refreshed snapshot and
-// map (degradedSave). A shutdown during the load or fetch is the shutdown's.
-func (s *Scout) handleUpstreamGate(ctx context.Context, st *state.State, snap *library.Snapshot, mapCache *mapping.Cache, entries []seadex.Entry, errs cycleOutcomes) (handled bool) {
-	if ctx.Err() != nil && (errs.mapping != nil || errs.seadex != nil) {
+// upstreamGate is the pre-compare arm that closes a cycle; gateNone compares.
+type upstreamGate int
+
+const (
+	gateNone upstreamGate = iota
+	gateShutdown
+	gateMapUnusable
+	gateSeaDexFailed
+	gateZeroEntries
+)
+
+// upstreamGateOf is the one rule, in precedence order, for which arm closes
+// the cycle before the compare pass.
+func upstreamGateOf(ctx context.Context, entries []seadex.Entry, errs cycleOutcomes) upstreamGate {
+	switch {
+	case ctx.Err() != nil && (errs.mapping != nil || errs.seadex != nil):
+		return gateShutdown
+	case !mapUsable(errs.mapping):
+		return gateMapUnusable
+	case errs.seadex != nil && errs.staleAt.IsZero():
+		return gateSeaDexFailed
+	case len(entries) == 0:
+		return gateZeroEntries
+	}
+	return gateNone
+}
+
+// handleUpstreamGate applies gate and reports whether the cycle stopped here,
+// and whether it is healthy. An unusable map (the loader owns that
+// discrimination, so a handful of operator overrides on an empty index cannot
+// defeat the gate), a failed fetch, or a successful-but-empty fetch are each
+// degraded, healthy unless their save did not commit. They write the mapping
+// cache only (degradedSave) and leave the catalogue, library and copies as
+// stored. A shutdown during the load or fetch is the shutdown's.
+func (s *Scout) handleUpstreamGate(ctx context.Context, st *State, mapCache *mapping.Cache, gate upstreamGate, errs cycleOutcomes) (handled, healthy bool) {
+	healthy = true
+	switch gate {
+	case gateNone:
+		return false, true
+	case gateShutdown:
 		// A shutdown cancelled the cycle during the mapping load or SeaDex fetch: the
-		// errors are the cancellation, not an upstream fault. Preserve findings like
-		// an outage but attribute the interruption to the shutdown; no streak moves.
-		s.degradedSave(ctx, st, snap, mapCache)
+		// errors are the cancellation, not an upstream fault. Nothing fetched is
+		// stored and no streak moves.
 		s.log.Warn("cycle interrupted by shutdown before comparison; findings not re-reported this cycle",
 			"cause", context.Cause(ctx))
-		return true
-	}
-	if !mapUsable(errs.mapping) {
-		s.degradedSave(ctx, st, snap, mapCache)
+	case gateMapUnusable:
+		healthy = s.degradedSave(ctx, st, mapCache, "mapping-unusable")
 		// Same feed_kept signal the other arms attach: an unusable map skips the feed
 		// rebuild too, so a configured feed is serving its previous snapshot.
-		s.log.Warn("mapping unusable; skipping comparison, findings re-stated unchanged this cycle",
+		s.log.Warn("mapping unusable; skipping comparison, copies kept as stored",
 			"error", errs.mapping, "feed_kept", s.feed != nil)
-		s.cycleGateDegraded("mapping-unusable", "error", errs.mapping)
-		return true
-	}
-	if errs.seadex != nil {
+		s.degrade("mapping-unusable")
+	case gateSeaDexFailed:
 		// The failure was already recorded and logged once by recordSeaDexFetch, so
-		// this arm only owns the degraded save, the completion line and the verdict.
-		s.degradedSave(ctx, st, snap, mapCache)
-		s.cycleGateDegraded("seadex-fetch-failed", "error", logSafeUpstreamError(errs.seadex))
-		return true
-	}
-	if len(entries) == 0 {
-		s.degradedSave(ctx, st, snap, mapCache)
+		// this arm only owns the degraded save, the reason and the verdict.
+		healthy = s.degradedSave(ctx, st, mapCache, reasonSeaDexFetchFailed)
+		s.degrade(reasonSeaDexFetchFailed)
+	case gateZeroEntries:
+		st.Catalogue = nil
+		healthy = s.degradedSave(ctx, st, mapCache, "seadex-zero-entries")
 		// Same feed_kept signal: a zero-entries response skips the rebuild too, so a
 		// configured feed is serving its previous snapshot.
-		s.log.Warn("seadex returned zero entries; skipping comparison, findings re-stated unchanged this cycle",
+		s.log.Warn("seadex returned zero entries; skipping comparison, copies kept as stored",
 			"feed_kept", s.feed != nil)
-		// A shutdown that landed after a nil-error zero-entry fetch keeps the
-		// no-completion-line rule; the ctx arm above pre-empts only an errored fetch.
+		// A shutdown that landed after a nil-error zero-entry fetch did not
+		// complete, so it sets no reason; the shutdown arm pre-empts only an
+		// errored fetch.
 		if ctx.Err() == nil {
-			s.cycleGateDegraded("seadex-zero-entries")
+			s.degrade("seadex-zero-entries")
 		}
-		return true
 	}
-	return false
+	return true, healthy
 }
 
 // aniStats returns the AniList client's cumulative stats via the injected
@@ -1123,47 +1022,84 @@ func (s *Scout) aniStats() AniListStats {
 	return s.aniListStats()
 }
 
-// loadState loads persisted state, falling back to an empty state on error. A
-// load cut short by shutdown cancellation is not a state fault: it returns empty
-// silently, and the next context-aware stage reports the shutdown once at WARN.
-func (c *core) loadState(ctx context.Context) state.State {
-	st, err := c.store.Load(ctx)
+// loadState loads persisted state, falling back to an empty state on error,
+// which the store then refuses to save (ErrSaveRefused). A load cut short by
+// shutdown cancellation is not a state fault: it returns empty silently, and
+// the next context-aware stage reports the shutdown once at WARN.
+func (s *Scout) loadState(ctx context.Context) State {
+	st, err := s.load(ctx)
 	if err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
-			return state.State{}
+			return State{}
 		}
-		c.log.Error("state load failed; starting from empty state", "error", err)
-		return state.State{}
+		s.warnUnlogged("stored state not read; starting from empty state", err)
+		return State{}
 	}
 	return st
 }
 
-// degradedSave persists the caches refreshed before the compare pass was skipped
-// (library snapshot and map), leaving the AniList memo and finding table
-// untouched, so a degraded upstream or a shutdown cannot falsely resolve findings.
-func (s *Scout) degradedSave(ctx context.Context, st *state.State, snap *library.Snapshot, mapCache *mapping.Cache) {
-	st.Library = *snap
+// degradedSave closes a pass that cannot establish its set, degraded by
+// reason: it writes no catalogue, library or copy row, only the refreshed
+// mapping cache with its refused tag and reason, the components it observed
+// and its finish. It reports whether the save committed.
+func (s *Scout) degradedSave(ctx context.Context, st *State, mapCache *mapping.Cache, reason string) bool {
+	st.Catalogue = nil
+	st.SkippedArrs = libraryArrs(nil)
 	st.Mapping = *mapCache
-	s.save(ctx, st)
+	st.Finish = s.finishOf(passes.ResultDegraded, reason)
+	st.Finish.Skipped = runSkips(s.skipped)
+	return s.publish(ctx, st, nil)
 }
 
 // saveGrace bounds the detached shutdown retry, measured from the cancellation
 // that triggered it - the SIGTERM at which the container stop grace itself
-// starts. It stays inside Docker's default 10s stop grace. atomicfile's
-// temp+rename means a SIGKILL mid-write cannot corrupt state; the only cost of a
-// missed save is the AniList memo, which self-heals over one cold cycle.
+// starts. It stays inside Docker's default 10s stop grace. A SIGKILL mid-write
+// leaves the store's last commit, so a missed save loses the pass's whole
+// publish, its finish included: the next start closes the run interrupted and
+// the next pass fetches and judges again.
 const saveGrace = 5 * time.Second
 
-// save persists state, tolerating a shutdown mid-cycle. When the run context is
-// cancelled (SIGTERM during a redeploy) the atomic write fails with
-// context.Canceled and the caches are lost, so a cancellation is retried once
-// with a detached, briefly-bounded context, letting the expensive AniList memo
-// survive the restart. A cancellation is not a fault, so only a genuine write
-// failure logs at ERROR; a preservation refusal (state.ErrSavePreserved) logs at
-// WARN. Every save carries the current standing set.
-func (s *Scout) save(ctx context.Context, st *state.State) {
-	st.Standing = s.standing.conditions()
+// publish is the pass's publish: it saves st, its finish stamped with the
+// pass's fetch time, and runs after once the save committed what the pass
+// judged; a save that found the pass overtaken (State.Overtaken) runs none.
+// A pass cancelled before its publish began saves nothing.
+func (s *Scout) publish(ctx context.Context, st *State, after func()) bool {
+	if !s.req.Publishing() {
+		return false
+	}
+	if st.Finish != nil && !s.fetchAt.IsZero() {
+		st.Finish.FetchAt = s.fetchAt
+	}
+	saved := s.save(ctx, st)
+	s.overtaken = st.Overtaken
+	if saved && after != nil && !st.Overtaken {
+		after()
+	}
+	return saved
+}
+
+// save persists state, tolerating a shutdown mid-cycle. A store.Write the run
+// context cancelled (SIGTERM during a redeploy) is retried once on a detached,
+// briefly-bounded context, so the pass's publish survives the restart. A Save
+// the store refuses after a failed Load is not retried and logs at WARN, as does any other failure the
+// store did not log itself (warnUnlogged). It reports whether the save
+// committed.
+func (s *Scout) save(ctx context.Context, st *State) bool {
+	st.Run = s.req
+	if st.Observed.At.IsZero() {
+		st.Observed.At = s.now()
+	}
+	if st.Observed.Prowlarr == nil {
+		s.observeProwlarr(&st.Observed)
+	}
 	err := s.store.Save(ctx, st)
+	if err != nil {
+		s.saveErr = err
+	}
+	if errors.Is(err, ErrSaveRefused) {
+		s.log.Warn("state save refused; the last state load failed")
+		return false
+	}
 	if err != nil && (errors.Is(err, context.Canceled) || ctx.Err() != nil) {
 		// The container stop grace starts at the SIGTERM that cancelled ctx, so the
 		// retry budget is anchored HERE rather than shortened by the first attempt.
@@ -1172,24 +1108,19 @@ func (s *Scout) save(ctx context.Context, st *state.State) {
 		cancel()
 	}
 	if err != nil {
-		// A deliberate preservation refusal is not a write fault: nothing is broken
-		// and nothing was lost. Reporting it at ERROR would fire the cycle-error
-		// alert on a routine redeploy, since a SIGTERM in Load's read window sets it.
-		if errors.Is(err, state.ErrSavePreserved) {
-			s.log.Warn("state save skipped; on-disk state preserved", "error", err)
-			return
-		}
-		s.log.Error("state save failed", "error", err)
-		return
+		s.saveErr = err
+		s.warnUnlogged("publish not stored", err)
+		return false
 	}
-	s.persistedStanding = st.Standing
+	return true
 }
 
-// sumCounts totals a per-arr count map for a flat log field.
-func sumCounts(m map[string]int) int {
-	total := 0
-	for _, n := range m {
-		total += n
+// warnUnlogged writes a store call's failure at WARN unless the store wrote
+// its ERROR already (a write fault, the stop after one, or a corrupt row);
+// the pass's own failure is its pass finished line.
+func (c *core) warnUnlogged(msg string, err error) {
+	if errors.Is(err, bolttable.ErrCommit) || errors.Is(err, store.ErrStopping) || errors.Is(err, bolttable.ErrCorrupt) {
+		return
 	}
-	return total
+	c.log.Warn(msg, "error", err)
 }

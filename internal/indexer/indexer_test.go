@@ -1,13 +1,11 @@
 package indexer
 
 import (
-	"context"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -16,9 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/httpx/v5"
+	"github.com/cplieger/go/callgate"
+	"github.com/cplieger/go/httpclient"
+	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/seadex"
-	"github.com/cplieger/slogx/capture"
 )
 
 // sampleFeed is a representative Prowlarr per-indexer Torznab response (one Nyaa
@@ -716,9 +715,9 @@ func TestIndexerEndToEnd(t *testing.T) {
 	// The compare cycle builds + persists the feed snapshot; the server reads it.
 	// The ledger is seeded empty so the pack journals (a fresh install would
 	// baseline and serve an empty journal).
-	path := filepath.Join(t.TempDir(), "feed.json")
+	path := filepath.Join(t.TempDir(), "feed")
 	seedEmptyFeed(t, path)
-	if err := newTestWriter(path, "", false).Rebuild(t.Context(), entries, FeedInfo{}); err != nil {
+	if err := newTestWriter(t, path, "", false).rebuild(t.Context(), entries, FeedInfo{}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 
@@ -736,7 +735,7 @@ func TestIndexerEndToEnd(t *testing.T) {
 	defer torznabSrv.Close()
 
 	ix := warmedIndexer(&Config{
-		SnapshotPath:   path,
+		Feed:           storeAt(t, path).feed,
 		NyaaTorznabURL: torznabSrv.URL,
 		ProwlarrAPIKey: "prowlarr-key",
 	}, nil, torznabSrv.Client())
@@ -827,12 +826,12 @@ func TestWiredUpstreamDoesNotForwardAPIKeyAcrossHost(t *testing.T) {
 	}))
 	defer redirector.Close()
 
-	client := httpx.NewClient(upstreamAttemptTimeout)
-	client.CheckRedirect = httpx.RedirectPolicyFunc(httpx.WithSameOrigin(true))
-	ups := wireUpstreams(client, nil, UpstreamConfig{
+	client := httpclient.New(upstreamAttemptTimeout)
+	client.CheckRedirect = httpclient.RedirectPolicy(httpclient.WithSameOrigin(true))
+	ups := wireUpstreams(client, nil, time.Now, &UpstreamConfig{
 		NyaaTorznabURL: redirector.URL,
 		ProwlarrAPIKey: "prowlarr-key",
-	})
+	}, callgate.Person)
 	if len(ups) != 1 {
 		t.Fatalf("wired %d upstreams, want 1", len(ups))
 	}
@@ -862,7 +861,7 @@ func TestWiredUpstreamDoesNotForwardAPIKeyAcrossHost(t *testing.T) {
 // to forward and no default client to pick a redirect policy for it).
 func TestNilClientProxiesNothing(t *testing.T) {
 	cfg := UpstreamConfig{NyaaTorznabURL: "http://prowlarr.invalid/1/api", ProwlarrAPIKey: "prowlarr-key"}
-	if ups := wireUpstreams(nil, nil, cfg); len(ups) != 0 {
+	if ups := wireUpstreams(nil, nil, time.Now, &cfg, callgate.Person); len(ups) != 0 {
 		t.Errorf("wireUpstreams with a nil client wired %d upstreams, want 0", len(ups))
 	}
 	ix := New(&Config{UpstreamConfig: cfg}, nil, nil)
@@ -918,169 +917,6 @@ func TestConsumerWarningsStayIndependent(t *testing.T) {
 		if got != 2 {
 			t.Errorf("WARN count for %q = %d, want 2 (one onset per consumer)", message, got)
 		}
-	}
-}
-
-// TestUnresolvedFirstLoadFaultsInsteadOfServingEmpty pins the startup window of the
-// cache's reload clock: until its first load resolves, nothing is installed and the
-// empty in-memory snapshot is indistinguishable from a fresh install, so every request
-// must answer the snapshot-unavailable Torznab fault rather than a successful empty feed
-// the arr would record as a clean no-match. It must answer IMMEDIATELY - the request
-// path performs no load and waits on nothing, which is what a wedged /config mount used
-// to break - and serve normally once the load resolves. The unresolved state is set
-// directly, since the loader owns the load and this state machine is what the fault reads.
-func TestUnresolvedFirstLoadFaultsInsteadOfServingEmpty(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "feed.json")
-	seedEmptyFeed(t, path)
-	if err := newTestWriter(path, "", false).Rebuild(t.Context(), nyaaTestEntries(1), FeedInfo{}); err != nil {
-		t.Fatalf("Rebuild: %v", err)
-	}
-	ix := New(&Config{SnapshotPath: path, NyaaTorznabURL: "http://prowlarr/1/api", ProwlarrAPIKey: "k"}, nil, nil)
-	// A loader is running and has not resolved its first load: exactly the state
-	// start leaves behind when the wait expires before the load returns.
-	ix.cache.watchStarted.Store(true)
-
-	served := make(chan *torznabFault, 1)
-	go func() {
-		_, _, fault := ix.query(t.Context(), url.Values{"t": {"search"}}, "nyaa")
-		served <- fault
-	}()
-	select {
-	case fault := <-served:
-		if fault == nil || fault.summary != "feed snapshot unavailable" {
-			t.Errorf("fault while the first load is unresolved = %+v, want the snapshot-unavailable fault", fault)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("request waited on the unresolved first load; want an immediate snapshot-unavailable fault")
-	}
-
-	// The loader resolves: requests serve the loaded snapshot.
-	ix.cache.loader.refresh(t.Context())
-	close(ix.cache.firstLoad)
-	items, _, fault := ix.query(t.Context(), url.Values{"t": {"search"}}, "nyaa")
-	if fault != nil {
-		t.Errorf("post-load fault = %+v, want none", fault)
-	}
-	if len(items) != 1 {
-		t.Errorf("post-load feed = %d items, want 1", len(items))
-	}
-}
-
-// TestFirstLoadWaitIsBounded pins the startup bound on the initial snapshot load:
-// a slow or wedged /config mount cannot be interrupted mid-syscall, so
-// awaitFirstLoad must stop WAITING at warmLoadTimeout rather than hold the whole
-// daemon's startup down behind it. The WARN is the only signal that startup
-// stopped waiting and began serving without the persisted snapshot; unasserted,
-// it can be deleted or dropped to Debug with the whole suite still green.
-func TestFirstLoadWaitIsBounded(t *testing.T) {
-	prev := warmLoadTimeout
-	warmLoadTimeout = 50 * time.Millisecond
-	t.Cleanup(func() { warmLoadTimeout = prev })
-
-	log, rec := capture.New()
-	// firstLoad is never closed: the load is still running, which is the state
-	// the bound exists for.
-	c := newSnapshotCache(filepath.Join(t.TempDir(), "feed.json"), "", log)
-
-	done := make(chan struct{})
-	go func() { defer close(done); c.awaitFirstLoad(t.Context()) }()
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("awaitFirstLoad still waiting on an unresolved load; want the wait bounded by warmLoadTimeout")
-	}
-	if got := rec.CountLevel(slog.LevelWarn, "feed snapshot warm load still running"); got != 1 {
-		t.Errorf("warm-load timeout WARN count = %d, want 1; log output:\n%s", got, strings.Join(rec.Messages(), "\n"))
-	}
-}
-
-// TestStartServesPublishedSnapshotWithoutRequestLoad pins the reload clock's own
-// cadence: start loads the persisted snapshot once, and a snapshot written
-// afterwards by ANOTHER process (the `poll` subcommand) is picked up by the
-// cache's own tick - never by a request, which does one lock-free read of
-// whatever is current.
-func TestStartServesPublishedSnapshotWithoutRequestLoad(t *testing.T) {
-	prev := snapshotWatchInterval
-	snapshotWatchInterval = 10 * time.Millisecond
-	t.Cleanup(func() { snapshotWatchInterval = prev })
-
-	path := filepath.Join(t.TempDir(), "feed.json")
-	seedEmptyFeed(t, path)
-	writer := newTestWriter(path, "", false)
-	if err := writer.Rebuild(t.Context(), nyaaTestEntries(1), FeedInfo{}); err != nil {
-		t.Fatalf("Rebuild: %v", err)
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	ix := New(&Config{SnapshotPath: path, NyaaTorznabURL: "http://prowlarr/1/api", ProwlarrAPIKey: "k"}, nil, nil)
-	ix.cache.start(ctx)
-	if got := ix.feedFor(upstreamNyaa, requesterAny); len(got) != 1 {
-		t.Fatalf("feed after start = %d items, want the persisted snapshot loaded (1)", len(got))
-	}
-
-	// A second process rewrote the snapshot: no request triggers the load, so the
-	// tick is what must pick it up.
-	if err := writer.Rebuild(t.Context(), nyaaTestEntries(3), FeedInfo{}); err != nil {
-		t.Fatalf("second Rebuild: %v", err)
-	}
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if got := ix.feedFor(upstreamNyaa, requesterAny); len(got) == 3 {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("feed = %d items after the out-of-process rewrite, want 3 within a few ticks",
-				len(ix.feedFor(upstreamNyaa, requesterAny)))
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-}
-
-// TestFeedWriterReload verifies the server picks up a newer snapshot a writer in
-// ANOTHER process persists after the server started (the cross-process poll ->
-// resident daemon path, the one case that still goes through the file): an
-// initially-absent snapshot serves an empty feed, and once the file is written
-// the cache's own reload clock installs it. The request path deliberately does
-// not - a request is a lock-free read of whatever is published - so the tick is
-// what makes the new feed servable.
-func TestFeedWriterReload(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "feed.json")
-	ix := warmedIndexer(&Config{SnapshotPath: path, NyaaTorznabURL: "http://prowlarr/1/api", ProwlarrAPIKey: "k"}, nil, nil)
-
-	// No snapshot yet: the empty-q feed over an empty journal is
-	// bootstrap-substituted to the lone ungrabbable placeholder.
-	if got, _, _ := ix.query(t.Context(), url.Values{"t": {"search"}}, "nyaa"); len(got) != 1 || got[0].GUID != bootstrapGUID {
-		t.Fatalf("pre-write feed = %+v, want the lone bootstrap placeholder", got)
-	}
-
-	// A cycle in another process (here, a writer with no in-process server)
-	// persists a snapshot; the cache's next tick installs it. The pre-write
-	// empty-feed assertion above doubles as the fresh-install journal shape, so
-	// the ledger is seeded empty for the rebuild to journal.
-	seedEmptyFeed(t, path)
-	entries := []seadex.Entry{{
-		AniListID: 7,
-		Torrents: []seadex.Torrent{{
-			Tracker: "Nyaa", URL: "https://nyaa.si/view/42", InfoHash: "aa" + strings.Repeat("b", 38),
-			IsBest: true, ReleaseGroup: "GRP",
-			Files: []seadex.File{{Length: 1, Name: "Show - S01E01 (1080p) [GRP].mkv"}},
-		}},
-	}}
-	if err := newTestWriter(path, "", false).Rebuild(t.Context(), entries, FeedInfo{}); err != nil {
-		t.Fatalf("Rebuild: %v", err)
-	}
-	// The in-process cache has not reloaded yet, so the journal is still empty
-	// and the request is bootstrap-substituted rather than loading the file itself.
-	if got, _, _ := ix.query(t.Context(), url.Values{"t": {"search"}}, "nyaa"); len(got) != 1 || got[0].GUID != bootstrapGUID {
-		t.Fatalf("feed before the reload tick = %+v, want the lone bootstrap placeholder: a request must not load the snapshot itself", got)
-	}
-	tick(ix)
-	got, st, _ := ix.query(t.Context(), url.Values{"t": {"search"}}, "nyaa")
-	if len(got) != 1 || !st.feed {
-		t.Fatalf("post-write feed = %d items (feed=%v), want 1 reloaded item", len(got), st.feed)
-	}
-	if got[0].DownloadURL != "https://nyaa.si/download/42.torrent" {
-		t.Errorf("reloaded item download = %q", got[0].DownloadURL)
 	}
 }
 
@@ -1145,91 +981,6 @@ func TestServesQuery(t *testing.T) {
 	for name, q := range skips {
 		if servesQuery(q) {
 			t.Errorf("servesQuery(%s: %v) = true, want false (per-episode query)", name, q)
-		}
-	}
-}
-
-func TestScopeFromPath(t *testing.T) {
-	tests := []struct{ path, want string }{
-		{"/", ""},         // no tracker segment -> 404
-		{"/api", ""},      // bare API path, no tracker -> 404
-		{"", ""},          // empty
-		{"/nyaa", "nyaa"}, // per-tracker base path
-		{"/nyaa/api", "nyaa"},
-		{"/NYAA", "nyaa"}, // case-insensitive
-		{"/ab", "ab"},
-		{"/ab/api", "ab"},
-		{"/about", ""}, // not the "ab" segment
-	}
-	for _, tc := range tests {
-		if got := scopeFromPath(tc.path); got != tc.want {
-			t.Errorf("scopeFromPath(%q) = %q, want %q", tc.path, got, tc.want)
-		}
-	}
-}
-
-func TestUpstreamForScope(t *testing.T) {
-	nyaa := &upstream{name: "nyaa"}
-	ab := &upstream{name: "ab"}
-	all := []*upstream{nyaa, ab}
-
-	if got := upstreamForScope(all, ""); got != nil {
-		t.Errorf("empty scope: got %v, want nil (no combined feed)", got)
-	}
-	if got := upstreamForScope(all, "nyaa"); got != nyaa {
-		t.Errorf("scope nyaa: got %v, want nyaa", got)
-	}
-	if got := upstreamForScope(all, "ab"); got != ab {
-		t.Errorf("scope ab: got %v, want ab", got)
-	}
-}
-
-// TestScopeFromHost pins the Host-fallback routing table. Since the gate reads
-// webhttp.CanonicalHost (the shared strict authority parser) rather than
-// splitting the raw Host on its first dot, a bare tracker host carrying
-// a port routes correctly and malformed authorities no longer route at all.
-func TestScopeFromHost(t *testing.T) {
-	tests := []struct{ host, want string }{
-		{"nyaa.example.org", "nyaa"},
-		{"nyaa.example.org:443", "nyaa"}, // port ignored
-		{"AB.example.com", "ab"},         // case-insensitive
-		{"ab.example.com", "ab"},
-		{"seadex.example.org", ""}, // non-tracker subdomain -> 404
-		{"seadex-scout:9118", ""},  // internal docker name + port
-		{"seadex-scout", ""},       // internal docker name
-		{"", ""},
-		// A bare tracker host with a port: the raw first-dot split left the port
-		// inside the label ("ab:9118"), so this failed to select any scope.
-		{"ab:9118", "ab"},
-		{"nyaa:9118", "nyaa"},
-		{"nyaa.example.com.", "nyaa"}, // one trailing FQDN dot is legal
-		// Malformed authorities the raw split accepted as a tracker.
-		{"ab..example", ""},
-		{"ab.example.com:", ""},
-		{"ab.example.com:notaport", ""},
-		{"nyaa.example.com..", ""},
-		{"[ab.example.com]", ""}, // bracketed non-IPv6
-	}
-	for _, tc := range tests {
-		if got := scopeFromHost(tc.host); got != tc.want {
-			t.Errorf("scopeFromHost(%q) = %q, want %q", tc.host, got, tc.want)
-		}
-	}
-}
-
-func TestScopeFor(t *testing.T) {
-	tests := []struct{ host, path, want string }{
-		{"seadex-scout:9118", "/nyaa/api", "nyaa"},  // path (internal direct use)
-		{"seadex-scout:9118", "/ab", "ab"},          // path
-		{"seadex-scout:9118", "/api", ""},           // neither names a tracker -> 404
-		{"nyaa.example.org", "/api", "nyaa"},        // host fallback (proxy subdomain)
-		{"ab.example.org", "/api", "ab"},            // host fallback
-		{"seadex.example.org", "/nyaa/api", "nyaa"}, // path over aggregate host
-		{"nyaa.example.org", "/ab/api", "ab"},       // explicit path wins over host
-	}
-	for _, tc := range tests {
-		if got := scopeFor(tc.host, tc.path); got != tc.want {
-			t.Errorf("scopeFor(%q,%q) = %q, want %q", tc.host, tc.path, got, tc.want)
 		}
 	}
 }
@@ -1350,7 +1101,7 @@ func TestABFeedRequiresPasskey(t *testing.T) {
 		return rec.Body.String()
 	}
 
-	noKey := New(&Config{APIKey: "k", ABTorznabURL: "http://prowlarr/2/api"}, nil, nil)
+	noKey := New(&Config{Feed: servedEmpty(), Keys: envKey("k"), ABTorznabURL: "http://prowlarr/2/api"}, nil, nil)
 	if body := serve(noKey, "/ab?t=search&apikey=k"); !strings.Contains(body, "<error") || !strings.Contains(body, "passkey") {
 		t.Errorf("ab empty-q without passkey: body = %q, want a Torznab <error> mentioning the passkey", body)
 	}
@@ -1358,7 +1109,7 @@ func TestABFeedRequiresPasskey(t *testing.T) {
 		t.Errorf("nyaa empty-q must not error: %q", body)
 	}
 
-	withKey := New(&Config{APIKey: "k", ABTorznabURL: "http://prowlarr/2/api", ABPasskey: "PASSKEY"}, nil, nil)
+	withKey := New(&Config{Feed: servedEmpty(), Keys: envKey("k"), ABTorznabURL: "http://prowlarr/2/api", ABPasskey: "PASSKEY"}, nil, nil)
 	if body := serve(withKey, "/ab?t=search&apikey=k"); strings.Contains(body, "<error") {
 		t.Errorf("ab empty-q with passkey must not error: %q", body)
 	}
@@ -1366,20 +1117,18 @@ func TestABFeedRequiresPasskey(t *testing.T) {
 
 // TestServeUnconfiguredABServesNoPasskeyItems pins the README's per-tracker off switch
 // on the serve path: with ab_torznab_url EMPTY and ab_passkey still set, an /ab empty-q
-// request (the periodic RSS check) must serve NO passkey-bearing items - even against a
-// stale on-disk snapshot persisted while AnimeBytes was still configured - and must
-// answer with the same empty feed shape as a tracker with no data, never the
-// missing-passkey nudge (that nudge is for a CONFIGURED tracker). The configured sibling
-// subtest proves the same snapshot serves normally once ab_torznab_url is set, so the
-// gate cannot dark-launch an always-off AB feed.
+// request (the periodic RSS check) must serve NO passkey-bearing items - even from a
+// feed stored while AnimeBytes was still configured - and must answer with the same
+// empty feed shape as a tracker with no data, never the missing-passkey nudge (that
+// nudge is for a CONFIGURED tracker). The configured sibling subtest proves the same
+// stored feed serves normally once ab_torznab_url is set, so the gate cannot
+// dark-launch an always-off AB feed.
 func TestServeUnconfiguredABServesNoPasskeyItems(t *testing.T) {
-	// A stale snapshot written before the operator blanked ab_torznab_url: its
-	// AB feed carries a credential-bearing download link.
-	stale := `{"version":2,"owners":{},"published":{},"nyaa_feed":[],"ab_feed":[{"FirstSeen":"2026-07-01T00:00:00Z","Key":"ab:1167293","Title":"Frieren - S01 (BD Remux 1080p) [PMR]","GUID":"https://animebytes.tv/torrents.php?id=86576&torrentid=1167293","DownloadURL":"https://animebytes.tv/torrent/1167293/download/SECRETPASSKEY"}]}`
-	path := filepath.Join(t.TempDir(), "feed.json")
-	if err := os.WriteFile(path, []byte(stale), 0o600); err != nil {
-		t.Fatalf("write stale snapshot: %v", err)
-	}
+	path := filepath.Join(t.TempDir(), "feed")
+	writeSnapshotFile(t, path, &snapshot{Owners: owns(), ABFeed: []journalItem{{
+		Key:   "ab:1167293",
+		Title: "Frieren - S01 (BD Remux 1080p) [PMR]", GUID: "https://animebytes.tv/torrents.php?id=86576&torrentid=1167293",
+	}}})
 	serve := func(ix *Indexer) string {
 		rec := httptest.NewRecorder()
 		ix.serve(rec, httptest.NewRequest(http.MethodGet, "/ab?t=search&apikey=k", nil))
@@ -1387,7 +1136,7 @@ func TestServeUnconfiguredABServesNoPasskeyItems(t *testing.T) {
 	}
 
 	t.Run("unconfigured AB serves the empty-feed shape", func(t *testing.T) {
-		off := warmedIndexer(&Config{APIKey: "k", SnapshotPath: path, ABPasskey: "SECRETPASSKEY"}, nil, nil)
+		off := startedIndexer(t, path, &Config{Keys: envKey("k"), ABPasskey: "SECRETPASSKEY"}, nil)
 		body := serve(off)
 		if strings.Contains(body, "SECRETPASSKEY") {
 			t.Errorf("unconfigured AB response leaks the passkey: %q", body)
@@ -1400,11 +1149,11 @@ func TestServeUnconfiguredABServesNoPasskeyItems(t *testing.T) {
 		}
 	})
 
-	t.Run("configured AB serves the same snapshot", func(t *testing.T) {
-		on := warmedIndexer(&Config{APIKey: "k", SnapshotPath: path, ABTorznabURL: "http://prowlarr/2/api", ABPasskey: "SECRETPASSKEY"}, nil, nil)
+	t.Run("configured AB serves the same stored feed", func(t *testing.T) {
+		on := startedIndexer(t, path, &Config{Keys: envKey("k"), ABTorznabURL: "http://prowlarr/2/api", ABPasskey: "SECRETPASSKEY"}, nil)
 		body := serve(on)
 		if !strings.Contains(body, "<item>") || !strings.Contains(body, "Frieren - S01 (BD Remux 1080p) [PMR]") {
-			t.Errorf("configured AB did not serve the snapshot item: %q", body)
+			t.Errorf("configured AB did not serve the stored item: %q", body)
 		}
 	})
 }
@@ -1448,21 +1197,18 @@ func TestRenderSynthesizedItem(t *testing.T) {
 // missing or wrong apikey before any capabilities document is served, and that a
 // correct key yields the exact caps shape the arrs expect.
 func TestServeRequiresAPIKeyBeforeServingCaps(t *testing.T) {
-	ix := New(&Config{APIKey: "secret"}, nil, nil)
+	ix := New(&Config{Keys: envKey("secret")}, nil, nil)
 
 	bad := httptest.NewRecorder()
 	ix.serve(bad, httptest.NewRequest(http.MethodGet, "/nyaa?t=caps&apikey=wrong", nil))
-	if bad.Code != http.StatusUnauthorized {
-		t.Errorf("bad apikey status = %d, want %d", bad.Code, http.StatusUnauthorized)
-	}
-	if strings.Contains(bad.Body.String(), "<caps>") {
-		t.Errorf("bad apikey body contains caps response: %q", bad.Body.String())
+	if bad.Body.String() != badKeyBody {
+		t.Errorf("bad apikey = %d %q, want the bad-key answer", bad.Code, bad.Body.String())
 	}
 
 	missing := httptest.NewRecorder()
 	ix.serve(missing, httptest.NewRequest(http.MethodGet, "/nyaa?t=caps", nil))
-	if missing.Code != http.StatusUnauthorized {
-		t.Errorf("missing apikey status = %d, want %d", missing.Code, http.StatusUnauthorized)
+	if missing.Body.String() != badKeyBody {
+		t.Errorf("missing apikey = %d %q, want the bad-key answer", missing.Code, missing.Body.String())
 	}
 
 	good := httptest.NewRecorder()
@@ -1555,7 +1301,7 @@ func TestFilterByCatsMatchesAnyTorznabParent(t *testing.T) {
 }
 
 // nyaaTestEntries builds n distinct single-torrent Nyaa SeaDex entries, the
-// minimal input for a synthesized feed of n items in reload tests.
+// minimal input for a synthesized feed of n items.
 func nyaaTestEntries(n int) []seadex.Entry {
 	entries := make([]seadex.Entry, 0, n)
 	for i := range n {
@@ -1570,29 +1316,12 @@ func nyaaTestEntries(n int) []seadex.Entry {
 	return entries
 }
 
-// seedRebuild writes a journaled snapshot of entries at path: an empty-ledger
-// seed followed by one Rebuild, so every entry lands in the feed (the reload
-// tests need populated snapshots, not the first-run baseline).
-func seedRebuild(path string, entries []seadex.Entry) error {
-	if err := os.WriteFile(path, []byte(emptyFeedJSON), 0o600); err != nil {
-		return err
-	}
-	return newTestWriter(path, "", false).Rebuild(context.Background(), entries, FeedInfo{})
-}
-
-// setMtime sets path's mtime to when, the trigger reload's freshness check reads.
-func setMtime(t *testing.T, path string, when time.Time) {
+// seedRebuild stores a journaled feed of entries at path: an empty-ledger
+// seed followed by one catalogue pass, so every entry lands in the feed.
+func seedRebuild(t testing.TB, path string, entries []seadex.Entry) error {
 	t.Helper()
-	if err := os.Chtimes(path, when, when); err != nil {
-		t.Fatalf("chtimes: %v", err)
-	}
-}
-
-// bumpMtime pushes path's mtime an hour into the future so an in-place rewrite
-// (same inode, sub-granularity timestamp) is seen as changed by reload.
-func bumpMtime(t *testing.T, path string) {
-	t.Helper()
-	setMtime(t, path, time.Now().Add(time.Hour))
+	seedEmptyFeed(t, path)
+	return newTestWriter(t, path, "", false).rebuild(t.Context(), entries, FeedInfo{})
 }
 
 // TestDownloadURL pins the download-link builder that produces the AnimeBytes secret link:
@@ -1746,12 +1475,9 @@ func TestParsePubDate(t *testing.T) {
 	}
 }
 
-// TestServeFailsClosedWithoutConfiguredAPIKey pins serve's independent
-// fail-closed guard for an unconfigured feed_api_key: run refuses to bind in
-// that state, but any other construction path reaching serve must get a 503,
-// never a served feed - an absent apikey param also hashes to sha256(""), so
-// skipping straight to the constant-time compare would OPEN the gate and serve
-// the passkey-bearing feed unauthenticated.
+// TestServeFailsClosedWithoutConfiguredAPIKey pins that a server built with no
+// key verifier answers API Disabled and never serves the passkey-bearing feed,
+// an absent or empty apikey included.
 func TestServeFailsClosedWithoutConfiguredAPIKey(t *testing.T) {
 	ix := New(&Config{}, nil, nil)
 	for _, target := range []string{
@@ -1761,8 +1487,8 @@ func TestServeFailsClosedWithoutConfiguredAPIKey(t *testing.T) {
 	} {
 		rec := httptest.NewRecorder()
 		ix.serve(rec, httptest.NewRequest(http.MethodGet, target, nil))
-		if rec.Code != http.StatusServiceUnavailable {
-			t.Errorf("serve(%q) with unconfigured feed_api_key = %d, want 503", target, rec.Code)
+		if !strings.Contains(rec.Body.String(), `<error code="910" description="API Disabled: `) {
+			t.Errorf("serve(%q) with unconfigured feed_api_key = %d %q, want API Disabled", target, rec.Code, rec.Body.String())
 		}
 		if strings.Contains(rec.Body.String(), "<caps>") {
 			t.Errorf("serve(%q) leaked a caps response despite unconfigured feed_api_key", target)
@@ -1789,8 +1515,8 @@ func TestSearchUsesConfiguredABUpstream(t *testing.T) {
 			Files: []seadex.File{{Length: 1, Name: "Frieren - S01E01 (BD Remux 1080p) [PMR].mkv"}},
 		}},
 	}}
-	path := filepath.Join(t.TempDir(), "feed.json")
-	if err := seedRebuild(path, entries); err != nil {
+	path := filepath.Join(t.TempDir(), "feed")
+	if err := seedRebuild(t, path, entries); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 
@@ -1821,7 +1547,7 @@ func TestSearchUsesConfiguredABUpstream(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	ix := warmedIndexer(&Config{SnapshotPath: path, ABTorznabURL: srv.URL, ProwlarrAPIKey: "k"}, nil, srv.Client())
+	ix := warmedIndexer(&Config{Feed: storeAt(t, path).feed, ABTorznabURL: srv.URL, ProwlarrAPIKey: "k"}, nil, srv.Client())
 
 	items, stats, fault := ix.query(t.Context(), url.Values{"t": {"tvsearch"}, "q": {"Frieren"}}, "ab")
 	if len(items) != 1 {
@@ -1915,24 +1641,24 @@ func TestFeedForExpandsAFilmTwinIntoTwoWireItems(t *testing.T) {
 
 // TestNewCopiesConfig pins New's defensive Config snapshot, the invariant the unlocked
 // per-request config reads rest on (server.go's feed_api_key / ab_torznab_url gates,
-// query.go's per-scope upstream checks and reload.go's AB passkey rebuild all read the
-// narrowed ix.apiKey / ix.enablement values with no lock, safe only because they are
+// query.go's per-scope upstream checks and the start snapshot's AB link derivation all read the
+// narrowed ix.keys / ix.enablement values with no lock, safe only because they are
 // by-value copies taken once in New). A caller that reuses or clears its Config after
 // construction must therefore change nothing the server serves: the construction-time
 // feed key still authorizes, and a CONFIGURED AnimeBytes tracker still answers the
 // missing-passkey nudge rather than the unconfigured-tracker empty feed.
 func TestNewCopiesConfig(t *testing.T) {
-	cfg := &Config{APIKey: "k", ABTorznabURL: "http://prowlarr/2/api"}
+	cfg := &Config{Keys: envKey("k"), ABTorznabURL: "http://prowlarr/2/api"}
 	ix := New(cfg, nil, nil)
 
 	// The caller reuses (or clears) its Config after construction.
-	cfg.APIKey = ""
+	cfg.Keys = nil
 	cfg.ABTorznabURL = ""
 
 	rec := httptest.NewRecorder()
 	ix.serve(rec, httptest.NewRequest(http.MethodGet, "/nyaa?t=caps&apikey=k", nil))
 	if rec.Code != http.StatusOK {
-		t.Errorf("caps after the caller blanked its APIKey = %d, want 200 (New must snapshot the config values by value)", rec.Code)
+		t.Errorf("caps after the caller blanked its Keys = %d, want 200 (New must snapshot the config values by value)", rec.Code)
 	}
 
 	rec = httptest.NewRecorder()
@@ -1942,17 +1668,17 @@ func TestNewCopiesConfig(t *testing.T) {
 	}
 }
 
-// TestRejectionLinesNameTheClientIP pins the Loki-visible contract of the two
+// TestRejectionLinesNameTheClientIP pins the caller attribute of the two
 // request-rejection lines: the caller is identified by the `client_ip`
-// attribute (every webhttp consumer's spelling, so one shared query over
-// every webhttp app's security lines includes this one), resolved through
-// webhttp.ClientIP - which strips the port, so the value is an address the
+// attribute (every httpserver consumer's spelling, so one shared query over
+// every httpserver app's security lines includes this one), resolved through
+// httpserver.ClientIP - which strips the port, so the value is an address the
 // operator can match against a firewall or DHCP lease rather than an
 // ephemeral-port socket string.
 func TestRejectionLinesNameTheClientIP(t *testing.T) {
 	log, rec := capture.New()
 	ix := New(&Config{
-		APIKey:         "secret",
+		Keys:           envKey("secret"),
 		NyaaTorznabURL: "http://prowlarr/1/api",
 	}, log, nil)
 
@@ -1983,7 +1709,7 @@ func TestRejectionLinesNameTheClientIP(t *testing.T) {
 		})
 		gotIPs = append(gotIPs, ip)
 	}
-	// Host only, no port: webhttp.ClientIP strips it, so the value matches a
+	// Host only, no port: httpserver.ClientIP strips it, so the value matches a
 	// firewall rule or a DHCP lease instead of an ephemeral socket string.
 	want := []string{"192.0.2.10", "192.0.2.11"}
 	if !slices.Equal(gotIPs, want) {
@@ -1994,18 +1720,14 @@ func TestRejectionLinesNameTheClientIP(t *testing.T) {
 // TestDisabledTrackerFeedIsNotGatedBySnapshotState pins the off switch against the
 // snapshot state machine: an empty per-tracker Torznab URL is that tracker's documented
 // off switch, and its RSS answer is the plain empty feed - so it must hold even while
-// nothing has ever loaded (here a malformed first snapshot, the startup-fault state).
+// no snapshot is installed (the start snapshot could not be read).
 // Answering the snapshot-unavailable Torznab error there would fail an operator's
 // Prowlarr save-test for a tracker they deliberately turned off, on a fault that has
 // nothing to do with it. An ENABLED tracker still gets the fault, which keeps this from
 // reading as "the gate was simply removed".
 func TestDisabledTrackerFeedIsNotGatedBySnapshotState(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "feed.json")
-	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
-		t.Fatalf("write malformed snapshot: %v", err)
-	}
 	// Nyaa on, AnimeBytes off.
-	ix := warmedIndexer(&Config{SnapshotPath: path, NyaaTorznabURL: "http://prowlarr/1/api"}, nil, nil)
+	ix := New(&Config{Feed: &Feed{}, NyaaTorznabURL: "http://prowlarr/1/api"}, nil, nil)
 
 	rss := url.Values{}
 	items, stats, fault := ix.query(t.Context(), rss, upstreamAB)

@@ -1,0 +1,487 @@
+package alerting
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/cplieger/bolttable"
+	"github.com/cplieger/seadex-scout/internal/inputs"
+	"github.com/cplieger/seadex-scout/internal/seadex"
+	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/wire"
+)
+
+var t0 = scrapeAt
+
+func (f *ledgerFixture) write(t *testing.T, fn func(*store.Tx) error) {
+	t.Helper()
+	if err := f.st.Write(t.Context(), opLedgerTest, fn); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *ledgerFixture) gate(t *testing.T, s judgement) {
+	t.Helper()
+	f.write(t, func(tx *store.Tx) error { return f.t.apply(tx, s) })
+}
+
+// fullCheck runs a full check's publish: MarkGone over a fetch listing
+// listed, then Gate over copies, in one transaction.
+func (f *ledgerFixture) fullCheck(t *testing.T, now time.Time, listed []string, copies ...judged) {
+	t.Helper()
+	gone := goneListing(listed...)
+	f.write(t, func(tx *store.Tx) error {
+		if err := f.t.MarkGone(tx, gone, now); err != nil {
+			return err
+		}
+		return f.t.apply(tx, judgement{Now: now, Copies: copies, FullCheck: true})
+	})
+}
+
+func (f *ledgerFixture) rows(t *testing.T) map[Key]row {
+	t.Helper()
+	out := map[Key]row{}
+	err := f.st.View(t.Context(), func(r *store.ReadTx) error {
+		return f.t.alerts.Scan(r, bolttable.Range{}, func(k Key, w *row) (bool, error) {
+			out[k] = *w
+			return true, nil
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func (f *ledgerFixture) dump(t *testing.T) string {
+	t.Helper()
+	return fmt.Sprintf("%+v", f.rows(t))
+}
+
+func (f *ledgerFixture) exported(t *testing.T, at time.Time) []float64 {
+	t.Helper()
+	samples := f.scrape(t, f.st, at)
+	out := make([]float64, 0, len(samples))
+	for i := range samples {
+		out = append(out, samples[i].Value)
+	}
+	return out
+}
+
+func goneListing(listed ...string) inputs.Gone {
+	torrents := make([]seadex.Torrent, 0, len(listed))
+	for _, id := range listed {
+		torrents = append(torrents, seadex.Torrent{InfoHash: id})
+	}
+	return inputs.GoneFrom([]seadex.Entry{{AniListID: 1, Torrents: torrents}},
+		func(tr *seadex.Torrent) []string { return []string{tr.InfoHash} })
+}
+
+// firing is a copy of AniList id 21 in sonarr whose better_release finding
+// names identity and the releases rels.
+func firing(identity string, rels ...string) judged {
+	r := release(21, "sonarr", identity)
+	r.Releases = rels
+	tags := r.SeadexTags
+	return judged{Release: r, Action: string(wire.ActionBetterRelease), tags: func() (string, error) { return tags, nil }}
+}
+
+func quiet(c judged) judged {
+	c.Action = string(wire.ActionNoneAtBest)
+	return c
+}
+
+func deleted(c judged) judged {
+	c.Action = ""
+	return c
+}
+
+func baseline(c judged) judged {
+	c.Baseline = true
+	return c
+}
+
+func ignored(c judged) judged {
+	c.Ignored = true
+	return c
+}
+
+func one(t *testing.T, f *ledgerFixture) (Key, row) {
+	t.Helper()
+	rows := f.rows(t)
+	if len(rows) != 1 {
+		t.Fatalf("ledger holds %d rows, want 1", len(rows))
+	}
+	for k, r := range rows {
+		return k, r
+	}
+	panic("unreachable")
+}
+
+func equalFloats(a, b []float64) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func TestAlertLedger(t *testing.T) {
+	t.Run("a baseline copy's finding is forfeited and never exported", func(t *testing.T) {
+		f := newLedger(t)
+		c := baseline(firing("f1", "r1"))
+		f.gate(t, judgement{Now: t0, Copies: []judged{c}})
+		k, r := one(t, f)
+		if k != c.Release.Key() || !r.Forfeited || r.AnnouncedAt != 0 {
+			t.Errorf("row %+v under %v, want forfeited under the finding's key", r, k)
+		}
+		if got := f.exported(t, t0); len(got) != 0 {
+			t.Errorf("exported %v, want nothing", got)
+		}
+	})
+
+	t.Run("a newly firing finding writes its frozen labels and exports 1", func(t *testing.T) {
+		f := newLedger(t)
+		c := firing("f1", "r1")
+		f.gate(t, judgement{Now: t0, Copies: []judged{c}})
+		_, r := one(t, f)
+		want := c.Release
+		want.Class = BetterRelease
+		if r.Labels != want.Labels() || r.AnnouncedAt != store.MillisOf(t0) || r.Forfeited || r.ResolvedAt != 0 {
+			t.Errorf("row %+v, want announced at %v with %+v", r, t0, want.Labels())
+		}
+		if got := f.exported(t, t0); !equalFloats(got, []float64{1}) {
+			t.Errorf("exported %v, want [1]", got)
+		}
+	})
+
+	t.Run("each alerted action maps to its class", func(t *testing.T) {
+		for action, class := range map[wire.Action]Class{
+			wire.ActionBetterRelease:    BetterRelease,
+			wire.ActionNewerRevision:    BetterRelease,
+			wire.ActionMixedGroupManual: MixedGroup,
+			wire.ActionUnverifiable:     Unverifiable,
+		} {
+			f := newLedger(t)
+			c := firing("f1", "r1")
+			c.Action = string(action)
+			c.Release.ReleaseKey = "rk"
+			f.gate(t, judgement{Now: t0, Copies: []judged{c}})
+			if _, r := one(t, f); r.Labels.Class != string(class) {
+				t.Errorf("action %s: class %q, want %q", action, r.Labels.Class, class)
+			}
+		}
+		for _, action := range []wire.Action{wire.ActionNoneAtBest, wire.ActionIncomplete, wire.ActionTheoreticalBest, wire.ActionNoneFiltered} {
+			f := newLedger(t)
+			c := firing("f1", "r1")
+			c.Action = string(action)
+			f.gate(t, judgement{Now: t0, Copies: []judged{c}})
+			if rows := f.rows(t); len(rows) != 0 {
+				t.Errorf("action %s wrote %d rows, want none", action, len(rows))
+			}
+		}
+	})
+
+	t.Run("a still firing finding writes nothing", func(t *testing.T) {
+		f := newLedger(t)
+		c := firing("f1", "r1")
+		f.gate(t, judgement{Now: t0, Copies: []judged{c}})
+		before := f.dump(t)
+		f.gate(t, judgement{Now: t0.Add(time.Hour), Copies: []judged{c}})
+		if after := f.dump(t); after != before {
+			t.Errorf("ledger changed:\n%s\nwant\n%s", after, before)
+		}
+	})
+
+	t.Run("a dismissal or Show again writes nothing", func(t *testing.T) {
+		f := newLedger(t)
+		c := firing("f1", "r1")
+		f.gate(t, judgement{Now: t0, Copies: []judged{c}})
+		before := f.dump(t)
+		f.gate(t, judgement{Now: t0.Add(time.Minute), Copies: []judged{c}})
+		f.gate(t, judgement{Now: t0.Add(2 * time.Minute), Copies: []judged{c}})
+		if after := f.dump(t); after != before {
+			t.Errorf("ledger changed:\n%s\nwant\n%s", after, before)
+		}
+		if got := f.exported(t, t0.Add(2*time.Minute)); !equalFloats(got, []float64{1}) {
+			t.Errorf("exported %v, want [1]", got)
+		}
+	})
+
+	t.Run("a quiet call writes nothing", func(t *testing.T) {
+		f := newLedger(t)
+		f.gate(t, judgement{Now: t0, Copies: []judged{quiet(firing("f1", "r1")), deleted(firing("f2", "r2"))}})
+		if rows := f.rows(t); len(rows) != 0 {
+			t.Errorf("ledger holds %d rows, want none", len(rows))
+		}
+	})
+
+	for name, leave := range map[string]func(judged) judged{
+		"a state change": quiet, "a deletion": deleted, "an ignore": ignored,
+	} {
+		t.Run("a finding that leaves the firing set by "+name+" resolves and exports 0 for 12 hours", func(t *testing.T) {
+			f := newLedger(t)
+			c := firing("f1", "r1")
+			f.gate(t, judgement{Now: t0, Copies: []judged{c}})
+			at := t0.Add(time.Hour)
+			f.gate(t, judgement{Now: at, Copies: []judged{leave(c)}})
+			if _, r := one(t, f); r.ResolvedAt != store.MillisOf(at) {
+				t.Errorf("resolved_at %v, want %v", r.ResolvedAt.Time(), at)
+			}
+			if got := f.exported(t, at.Add(12*time.Hour-time.Millisecond)); !equalFloats(got, []float64{0}) {
+				t.Errorf("exported %v inside the hold, want [0]", got)
+			}
+			if got := f.exported(t, at.Add(12*time.Hour)); len(got) != 0 {
+				t.Errorf("exported %v after the hold, want nothing", got)
+			}
+		})
+	}
+
+	t.Run("a resolved finding that returns exports nothing", func(t *testing.T) {
+		f := newLedger(t)
+		c := firing("f1", "r1")
+		f.gate(t, judgement{Now: t0, Copies: []judged{c}})
+		f.gate(t, judgement{Now: t0.Add(time.Hour), Copies: []judged{quiet(c)}})
+		before := f.dump(t)
+		f.gate(t, judgement{Now: t0.Add(2 * time.Hour), Copies: []judged{c}})
+		if after := f.dump(t); after != before {
+			t.Errorf("ledger changed:\n%s\nwant\n%s", after, before)
+		}
+		if got := f.exported(t, t0.Add(14*time.Hour)); len(got) != 0 {
+			t.Errorf("exported %v, want nothing", got)
+		}
+	})
+
+	t.Run("a forfeited finding that returns after the baseline exports nothing", func(t *testing.T) {
+		f := newLedger(t)
+		c := firing("f1", "r1")
+		f.gate(t, judgement{Now: t0, Copies: []judged{baseline(c)}})
+		before := f.dump(t)
+		f.gate(t, judgement{Now: t0.Add(time.Hour), Copies: []judged{c}})
+		f.gate(t, judgement{Now: t0.Add(2 * time.Hour), Copies: []judged{quiet(c)}})
+		f.gate(t, judgement{Now: t0.Add(3 * time.Hour), Copies: []judged{c}})
+		if after := f.dump(t); after != before {
+			t.Errorf("ledger changed:\n%s\nwant\n%s", after, before)
+		}
+		if got := f.exported(t, t0.Add(3*time.Hour)); len(got) != 0 {
+			t.Errorf("exported %v, want nothing", got)
+		}
+	})
+
+	t.Run("an ignore resolves and an unignore exports nothing", func(t *testing.T) {
+		f := newLedger(t)
+		c := firing("f1", "r1")
+		f.gate(t, judgement{Now: t0, Copies: []judged{c}})
+		f.gate(t, judgement{Now: t0.Add(time.Hour), Copies: []judged{ignored(c)}})
+		f.gate(t, judgement{Now: t0.Add(2 * time.Hour), Copies: []judged{c}})
+		if _, r := one(t, f); r.ResolvedAt != store.MillisOf(t0.Add(time.Hour)) {
+			t.Errorf("resolved_at %v, want the ignore's time", r.ResolvedAt.Time())
+		}
+		if got := f.exported(t, t0.Add(13*time.Hour)); len(got) != 0 {
+			t.Errorf("exported %v, want nothing", got)
+		}
+	})
+
+	t.Run("a title, arr URL or public URL change keeps the frozen labels", func(t *testing.T) {
+		f := newLedger(t)
+		c := firing("f1", "r1")
+		f.gate(t, judgement{Now: t0, Copies: []judged{c}})
+		_, before := one(t, f)
+		c.Release.Title, c.Release.ArrURL, c.Release.PublicURL, c.Release.EntryURL = "Renamed", "http://new-arr/x", "http://new-public", "http://new-public/entry/21"
+		f.gate(t, judgement{Now: t0.Add(time.Hour), Copies: []judged{c}})
+		if _, after := one(t, f); after.Labels != before.Labels {
+			t.Errorf("labels %+v, want %+v", after.Labels, before.Labels)
+		}
+	})
+
+	t.Run("a new recommendation is a new key, exported once", func(t *testing.T) {
+		f := newLedger(t)
+		f.gate(t, judgement{Now: t0, Copies: []judged{firing("f1", "r1")}})
+		f.gate(t, judgement{Now: t0.Add(time.Hour), Copies: []judged{firing("f2", "r2")}})
+		rows := f.rows(t)
+		old, now := rows[keyOf(21, "sonarr", "f1")], rows[keyOf(21, "sonarr", "f2")]
+		if len(rows) != 2 || old.ResolvedAt != store.MillisOf(t0.Add(time.Hour)) || now.AnnouncedAt != store.MillisOf(t0.Add(time.Hour)) {
+			t.Errorf("rows %+v, want f1 resolved and f2 announced at the second call", rows)
+		}
+	})
+
+	t.Run("a copy's call leaves another copy's keys alone", func(t *testing.T) {
+		f := newLedger(t)
+		other := firing("f9", "r9")
+		other.Release.Arr = "radarr"
+		f.gate(t, judgement{Now: t0, Copies: []judged{firing("f1", "r1"), other}})
+		f.gate(t, judgement{Now: t0.Add(time.Hour), Copies: []judged{quiet(firing("f1", "r1"))}})
+		if r := f.rows(t)[other.Release.Key()]; r.ResolvedAt != 0 {
+			t.Errorf("radarr copy's key resolved by a sonarr call: %+v", r)
+		}
+	})
+
+	t.Run("prune", testAlertPrune)
+}
+
+func testAlertPrune(t *testing.T) {
+	t.Run("a full check that drops an open key's release marks it gone and resolves it, deleting nothing", func(t *testing.T) {
+		f := newLedger(t)
+		c := firing("f1", "r1")
+		f.gate(t, judgement{Now: t0, Copies: []judged{c}})
+		at := t0.Add(time.Hour)
+		f.fullCheck(t, at, []string{"other"}, quiet(c))
+		_, r := one(t, f)
+		if r.GoneAt != store.MillisOf(at) || r.ResolvedAt != store.MillisOf(at) {
+			t.Errorf("row %+v, want gone_at and resolved_at at %v", r, at)
+		}
+	})
+
+	t.Run("an open key marked gone whose copy is out of scope stays open until its copy is read", func(t *testing.T) {
+		f := newLedger(t)
+		c := firing("f1", "r1")
+		f.gate(t, judgement{Now: t0, Copies: []judged{c}})
+		at := t0.Add(time.Hour)
+		f.fullCheck(t, at, []string{"other"})
+		if _, r := one(t, f); r.ResolvedAt != 0 || r.GoneAt != store.MillisOf(at) {
+			t.Errorf("row %+v, want open and marked gone at %v: the view still holds its copy alerted", r, at)
+		}
+		if got := f.exported(t, at); !equalFloats(got, []float64{1}) {
+			t.Errorf("exported %v, want [1] while its copy is unread", got)
+		}
+		read := at.Add(time.Hour)
+		f.fullCheck(t, read, []string{"other"}, deleted(c))
+		if _, r := one(t, f); r.ResolvedAt != store.MillisOf(read) {
+			t.Errorf("row %+v, want resolved at %v by the check that read its deleted copy", r, read)
+		}
+	})
+
+	t.Run("a later full check prunes a gone key only once its 0 window ended", func(t *testing.T) {
+		f := newLedger(t)
+		c := firing("f1", "r1")
+		f.gate(t, judgement{Now: t0, Copies: []judged{c}})
+		resolved := t0.Add(time.Hour)
+		f.fullCheck(t, resolved, nil, quiet(c))
+		f.fullCheck(t, resolved.Add(12*time.Hour-time.Millisecond), nil, quiet(c))
+		if rows := f.rows(t); len(rows) != 1 {
+			t.Fatalf("pruned inside the 0 window: %d rows", len(rows))
+		}
+		f.fullCheck(t, resolved.Add(12*time.Hour), nil, quiet(c))
+		if rows := f.rows(t); len(rows) != 0 {
+			t.Errorf("ledger holds %+v, want the key pruned", rows)
+		}
+	})
+
+	t.Run("a forfeited key marked gone is pruned by that full check", func(t *testing.T) {
+		f := newLedger(t)
+		c := baseline(firing("f1", "r1"))
+		f.gate(t, judgement{Now: t0, Copies: []judged{c}})
+		f.fullCheck(t, t0.Add(time.Hour), nil, quiet(c))
+		if rows := f.rows(t); len(rows) != 0 {
+			t.Errorf("ledger holds %+v, want the key pruned", rows)
+		}
+	})
+
+	t.Run("the prune reads the gone_at MarkGone wrote in the same transaction", func(t *testing.T) {
+		f := newLedger(t)
+		c := firing("f1", "r1")
+		f.gate(t, judgement{Now: t0, Copies: []judged{c}})
+		f.gate(t, judgement{Now: t0.Add(time.Hour), Copies: []judged{quiet(c)}})
+		f.fullCheck(t, t0.Add(14*time.Hour), nil, quiet(c))
+		if rows := f.rows(t); len(rows) != 0 {
+			t.Errorf("ledger holds %+v, want the key pruned in the call that marked it", rows)
+		}
+	})
+
+	t.Run("a key with a release still listed is never marked gone", func(t *testing.T) {
+		f := newLedger(t)
+		c := firing("f1", "r1", "r2")
+		f.gate(t, judgement{Now: t0, Copies: []judged{c}})
+		f.gate(t, judgement{Now: t0.Add(time.Hour), Copies: []judged{quiet(c)}})
+		f.fullCheck(t, t0.Add(14*time.Hour), []string{"r2"}, quiet(c))
+		if _, r := one(t, f); r.GoneAt != 0 {
+			t.Errorf("gone_at %v, want unset while r2 is listed", r.GoneAt.Time())
+		}
+	})
+
+	t.Run("a quick check marks and prunes nothing", func(t *testing.T) {
+		f := newLedger(t)
+		c := firing("f1", "r1")
+		f.gate(t, judgement{Now: t0, Copies: []judged{c}})
+		f.fullCheck(t, t0.Add(time.Hour), nil, quiet(c))
+		before := f.dump(t)
+		f.gate(t, judgement{Now: t0.Add(20 * time.Hour), Copies: []judged{quiet(c)}})
+		if after := f.dump(t); after != before {
+			t.Errorf("a quick check changed the ledger:\n%s\nwant\n%s", after, before)
+		}
+	})
+
+	t.Run("a release restored at the next full check clears gone_at and keeps the key", func(t *testing.T) {
+		f := newLedger(t)
+		c := firing("f1", "r1")
+		f.gate(t, judgement{Now: t0, Copies: []judged{c}})
+		f.fullCheck(t, t0.Add(time.Hour), nil, quiet(c))
+		f.fullCheck(t, t0.Add(14*time.Hour), []string{"r1"}, c)
+		_, r := one(t, f)
+		if r.GoneAt != 0 || r.ResolvedAt != store.MillisOf(t0.Add(time.Hour)) {
+			t.Errorf("row %+v, want gone_at cleared and the key still resolved", r)
+		}
+		if got := f.exported(t, t0.Add(14*time.Hour)); len(got) != 0 {
+			t.Errorf("exported %v, want nothing for the restored release", got)
+		}
+	})
+}
+
+func TestReleaseFindingLines(t *testing.T) {
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	f := newLedger(t)
+	c := firing("f1", "r1")
+	c.Release.Season = 2
+	b1, b2 := baseline(firing("b1", "x")), baseline(firing("b2", "y"))
+	b1.Release.AniListID, b2.Release.AniListID = 30, 31
+	f.gate(t, judgement{Now: t0, Copies: []judged{b1, b2}})
+	f.gate(t, judgement{Now: t0, Copies: []judged{b1, b2}})
+	f.gate(t, judgement{Now: t0, Copies: []judged{c}})
+	f.gate(t, judgement{Now: t0.Add(time.Hour), Copies: []judged{quiet(c)}})
+
+	var lines []map[string]any
+	for l := range strings.SplitSeq(strings.TrimSpace(buf.String()), "\n") {
+		var m map[string]any
+		if err := json.Unmarshal([]byte(l), &m); err != nil {
+			t.Fatalf("line %q: %v", l, err)
+		}
+		lines = append(lines, m)
+	}
+	want := []struct {
+		msg   string
+		attrs map[string]any
+	}{
+		{"release findings baselined", map[string]any{"forfeited": float64(2)}},
+		{"release finding exported", map[string]any{"class": "better_release", "al_id": "21", "arr": "sonarr", "season": "2", "finding": findingLabel("f1")}},
+		{"release finding resolved", map[string]any{"class": "better_release", "al_id": "21", "arr": "sonarr", "season": "2", "finding": findingLabel("f1")}},
+	}
+	if len(lines) != len(want) {
+		t.Fatalf("logged %d lines %v, want %d", len(lines), lines, len(want))
+	}
+	for i, w := range want {
+		if lines[i]["msg"] != w.msg || lines[i]["level"] != "INFO" {
+			t.Errorf("line %d: %v %v, want INFO %q", i, lines[i]["level"], lines[i]["msg"], w.msg)
+		}
+		for k, v := range w.attrs {
+			if lines[i][k] != v {
+				t.Errorf("line %d %s = %v, want %v", i, k, lines[i][k], v)
+			}
+		}
+	}
+	if _, ok := lines[0]["class"]; ok {
+		t.Errorf("baseline line carries finding attributes: %v", lines[0])
+	}
+}

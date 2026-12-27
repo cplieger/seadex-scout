@@ -1,0 +1,22 @@
+{
+  "copies": [
+    {
+      "item": {
+        "arr": "sonarr",
+        "title": "Frieren",
+        "alt_titles": [],
+        "groups": [
+          "Best"
+        ],
+        "id": 501,
+        "has_file": true
+      },
+      "answer": "updated",
+      "arr": "sonarr"
+    },
+    {
+      "answer": "same",
+      "arr": "radarr"
+    }
+  ]
+}

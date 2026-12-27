@@ -1,0 +1,782 @@
+package passes
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/cplieger/bolttable"
+	"github.com/cplieger/go/scheduler/trigger"
+	"github.com/cplieger/go/slogx"
+	"github.com/cplieger/seadex-scout/internal/store"
+)
+
+// QueueCapacity is how many requests may wait behind the running pass.
+const QueueCapacity = 16
+
+// cancelledReason is the result reason of a request cancelled while queued.
+const cancelledReason = "cancelled"
+
+// coveredReason is the run row reason of a request a full check covered.
+const coveredReason = "covered"
+
+// Outcome is one pass's result. OK means the pass finished, degraded or not;
+// Reason names what went wrong or the caveat on an OK pass. Reevaluate asks
+// for a re-evaluate after the pass: the executor queues one from the pass's
+// source before it answers, unless a re-evaluate no full check covers is
+// queued already.
+type Outcome struct {
+	Reason     string
+	OK         bool
+	Reevaluate bool
+}
+
+// Clock is the executor's time: every stamp its run rows store.
+type Clock interface {
+	Now() time.Time
+}
+
+// WallClock is the Clock of package time.
+type WallClock struct{}
+
+// Now is time.Now.
+func (WallClock) Now() time.Time { return time.Now() }
+
+// RunFunc runs one pass. It must return once ctx is done.
+type RunFunc func(ctx context.Context, req Request) Outcome
+
+// Ticket is an accepted request: its run id for Cancel, and its one result.
+type Ticket struct {
+	job *trigger.Job[Request]
+	ID  uint64
+}
+
+// Result receives the request's one outcome.
+func (t *Ticket) Result() <-chan trigger.Result {
+	return t.job.Result()
+}
+
+// Executor runs one pass at a time from a bounded queue. It holds in memory
+// the queued requests, the running pass's phase and step, the run id counter and runs_latest for Deadline and LastFullFinished, and
+// writes a pass's run row when it starts and at its finish. A pass's outcome
+// is its submitter's answer and never container health: an upstream that
+// fails a pass is not a fault a restart fixes.
+type Executor struct {
+	started  time.Time
+	run      RunFunc
+	queue    *trigger.Queue[Request]
+	db       *store.Store
+	runs     *Tables
+	onFinish FinishHook
+	progress func()
+	beat     func()
+	clock    Clock
+
+	// current is the running pass; its ref is nil while none runs.
+	current Request
+	// pending are the requests queued and not yet dequeued, in queue order.
+	pending []Request
+	latest  Latest
+	// lastID is the newest run id given out, seeded from the runs table.
+	lastID uint64
+	// mu guards every field from current to lastID and every runRef's fields.
+	// No holder of mu waits on a store write, so a write's body may take it.
+	mu sync.Mutex
+
+	active atomic.Bool
+}
+
+// Option configures an Executor at NewExecutor.
+type Option func(*Executor)
+
+// WithClock sets the executor's clock, the wall clock by default.
+func WithClock(c Clock) Option { return func(e *Executor) { e.clock = c } }
+
+// WithProgress sets the hook called, outside the executor's lock, after each
+// change of what Work answers: a request queued, dequeued or cancelled, a
+// pass started or ended, and each phase mark and step.
+func WithProgress(f func()) Option { return func(e *Executor) { e.progress = f } }
+
+// WithBeat sets the hook called after each stored finish that moves
+// runs_latest, the executor's health beat; a pass cut short never calls it.
+func WithBeat(f func()) Option { return func(e *Executor) { e.beat = f } }
+
+// NewExecutor builds an executor running each pass through run and writing
+// its run rows to runs on db, with runs_latest and the last run id as db
+// holds them. A read failure is logged and the executor starts as on a new
+// file. Start it with Run.
+func NewExecutor(run RunFunc, db *store.Store, runs *Tables, opts ...Option) *Executor {
+	e := &Executor{
+		run:   run,
+		queue: trigger.NewQueue[Request](QueueCapacity),
+		db:    db,
+		runs:  runs,
+		clock: WallClock{},
+	}
+	for _, o := range opts {
+		o(e)
+	}
+	e.started = e.clock.Now()
+	err := db.View(context.Background(), func(r *bolttable.ReadTx) error {
+		var err error
+		if e.latest, err = runs.Latest(r); err != nil {
+			return err
+		}
+		e.lastID, err = runs.lastID(r)
+		return err
+	})
+	if err != nil {
+		slog.Error("runs unreadable; deadlines count from this start", "error", err)
+	}
+	return e
+}
+
+// FinishHook runs inside the transaction that stores a run's finish f,
+// with l the runs_latest that transaction leaves; its error rolls the finish
+// back.
+type FinishHook func(tx *store.Tx, l *Latest, f *Finish) error
+
+// OnFinish sets the hook every stored finish runs; call it before Run.
+func (e *Executor) OnFinish(h FinishHook) { e.onFinish = h }
+
+// finished runs the finish hook, if any.
+func (e *Executor) finished(tx *store.Tx, l *Latest, f *Finish) error {
+	if e.onFinish == nil {
+		return nil
+	}
+	return e.onFinish(tx, l, f)
+}
+
+// changed calls the progress hook, if any. The caller does not hold e.mu.
+func (e *Executor) changed() {
+	if e.progress != nil {
+		e.progress()
+	}
+}
+
+// Running is the pass the executor runs: its run id, kind, the phase and
+// step it reached, and when it started.
+type Running struct {
+	Started time.Time
+	Kind    Kind
+	Phase   Phase
+	Step    Step
+	ID      uint64
+}
+
+// Queued is a request waiting behind the running pass.
+type Queued struct {
+	Kind Kind
+	ID   uint64
+}
+
+// Work is the executor's in-memory state: the running pass, nil while none
+// runs, and the queued requests in queue order.
+type Work struct {
+	Running *Running
+	Queued  []Queued
+}
+
+func runningOf(req *Request) *Running {
+	ref := req.ref
+	return &Running{Started: ref.started, Kind: req.Kind, Phase: ref.phase, Step: ref.step, ID: ref.id}
+}
+
+// Work answers what runs and what waits now.
+func (e *Executor) Work() Work {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	var w Work
+	if ref := e.current.ref; ref != nil {
+		w.Running = runningOf(&e.current)
+	}
+	for _, p := range e.pending {
+		w.Queued = append(w.Queued, Queued{Kind: p.Kind, ID: p.ref.id})
+	}
+	return w
+}
+
+// Submit queues req, refusing at once with trigger.ErrFull or
+// trigger.ErrClosed. An accepted request gets exactly one result.
+func (e *Executor) Submit(req Request) (*Ticket, error) {
+	req = e.fresh(req)
+	job := trigger.NewJob(string(req.Source), req)
+	e.mu.Lock()
+	err := e.enqueue(job)
+	e.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	e.changed()
+	return &Ticket{ID: req.ref.id, job: job}, nil
+}
+
+// fresh is req as the executor holds it: a fresh run queued now, its ids
+// sorted and unique.
+func (e *Executor) fresh(req Request) Request {
+	req.ref = &runRef{queued: e.clock.Now()}
+	if req.AniListIDs != nil {
+		req.AniListIDs = slices.Compact(slices.Sorted(slices.Values(req.AniListIDs)))
+	}
+	return req
+}
+
+// enqueue queues job, giving its request the next run id. The caller holds
+// e.mu.
+func (e *Executor) enqueue(job *trigger.Job[Request]) error {
+	if err := e.queue.Submit(job); err != nil {
+		return err
+	}
+	req := job.Payload
+	req.ref.job = job
+	e.assign(req.ref)
+	e.pending = append(e.pending, req)
+	return nil
+}
+
+// assign gives ref the next run id unless it has one. The caller holds e.mu.
+func (e *Executor) assign(ref *runRef) {
+	if ref.id == 0 {
+		e.lastID++
+		ref.id = e.lastID
+	}
+}
+
+// track records a request the trigger socket queued, unless dispatch has
+// already taken it.
+func (e *Executor) track(req Request) {
+	e.mu.Lock()
+	ref := req.ref
+	if !ref.dequeued {
+		if ref.queued.IsZero() {
+			ref.queued = e.clock.Now()
+		}
+		e.assign(ref)
+		e.pending = append(e.pending, req)
+	}
+	e.mu.Unlock()
+	e.changed()
+}
+
+// Started answers a route's start: ID is the pass's run id, and Position
+// counts the requests queued ahead of it.
+type Started struct {
+	ID       uint64
+	Position int
+}
+
+// Start queues req as a route asks. It refuses with ErrJobRunning while a
+// request of req's kind, and for KindEntry of its AniList ids, or a full
+// check, which covers every kind, is queued or running; a pass whose
+// publish committed its finish no longer is. A queue refusing with trigger.ErrFull or trigger.ErrClosed
+// refuses req too. A refused req never runs and writes nothing. Submit
+// keeps no such refusal.
+func (e *Executor) Start(req Request) (Started, error) {
+	req = e.fresh(req)
+	e.mu.Lock()
+	if e.blocks(&req) {
+		e.mu.Unlock()
+		return Started{}, ErrJobRunning
+	}
+	err := e.enqueue(trigger.NewJob(string(req.Source), req))
+	s := Started{ID: req.ref.id, Position: len(e.pending) - 1}
+	e.mu.Unlock()
+	if err != nil {
+		return Started{}, err
+	}
+	e.changed()
+	return s, nil
+}
+
+// blocks reports whether a queued or running request refuses req's start.
+// The caller holds e.mu.
+func (e *Executor) blocks(req *Request) bool {
+	covers := func(p *Request) bool { return p.Kind == KindFull || sameRequest(p, req) }
+	if ref := e.current.ref; ref != nil && !ref.stored && covers(&e.current) {
+		return true
+	}
+	return slices.ContainsFunc(e.pending, func(p Request) bool { return covers(&p) })
+}
+
+// sameRequest reports whether a and b ask for the same pass: one kind and,
+// for KindEntry, the same AniList ids.
+func sameRequest(a, b *Request) bool {
+	return a.Kind == b.Kind && slices.Equal(a.AniListIDs, b.AniListIDs)
+}
+
+// Cancel cancels pass id, its run id, for the actor ctx names, who the
+// cancelled row records. A queued request finishes cancelled without
+// running: stopping false. A running pass is stopped and finishes cancelled
+// at the phase it reached: stopping true, and so for a repeat. A pass
+// publishing refuses with ErrPassPublishing; any other id with
+// ErrPassNotFound. Cancel never waits on the pass.
+func (e *Executor) Cancel(ctx context.Context, id uint64) (stopping bool, err error) {
+	by, _ := store.ActorOf(ctx)
+	e.mu.Lock()
+	if ref := e.current.ref; ref != nil && ref.id == id {
+		defer e.mu.Unlock()
+		if ref.publishing {
+			return false, ErrPassPublishing
+		}
+		if !ref.cancelled {
+			ref.cancelled, ref.cancelledBy = true, by
+			ref.stop()
+		}
+		return true, nil
+	}
+	i := slices.IndexFunc(e.pending, func(p Request) bool { return p.ref.id == id })
+	if i < 0 {
+		e.mu.Unlock()
+		return false, ErrPassNotFound
+	}
+	req := e.pending[i]
+	e.pending = slices.Delete(e.pending, i, i+1)
+	ref := req.ref
+	ref.cancelled, ref.cancelledBy = true, by
+	job := ref.job
+	ref.answered = job != nil
+	e.mu.Unlock()
+	e.changed()
+	e.finish(req, &Finish{Result: ResultCancelled})
+	if job != nil {
+		job.Finish(trigger.Result{Reason: cancelledReason})
+	}
+	return false, nil
+}
+
+// Close stops admission; Run then drains the queue and returns.
+func (e *Executor) Close() {
+	e.queue.Close()
+}
+
+// Serve answers trigger socket requests on ln until ctx is done, then closes
+// ln and returns once every accepted request has its final event on the wire.
+// An accepted request waits for its pass, so close the executor and let Run
+// return before waiting on Serve.
+func (e *Executor) Serve(ctx context.Context, ln net.Listener) error {
+	srv := &trigger.Server[Request]{
+		Queue: e.queue,
+		OnAccepted: func(req Request) {
+			slog.Info("poll request queued", "kind", req.Kind)
+			e.track(req)
+		},
+		OnRejected: func(req Request, err error) {
+			slog.Warn("poll request refused", "kind", req.Kind, "reason", err)
+		},
+	}
+	return srv.Serve(ctx, ln)
+}
+
+// LastFinished is when the last pass not cut short finished, whatever its
+// outcome, as runs_latest holds it; zero before the first.
+func (e *Executor) LastFinished() time.Time {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.latest.Finished
+}
+
+// LastFullFinished is when the last full check not cut short finished,
+// whatever its outcome, as runs_latest holds it; zero before the first.
+func (e *Executor) LastFullFinished() time.Time {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.latest.Full
+}
+
+// LastCompletedFull is when the last full check that ended ok or degraded
+// finished, as runs_latest holds it; zero before the first.
+func (e *Executor) LastCompletedFull() time.Time {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.latest.CompletedFull
+}
+
+// Deadline is the time by which the next guaranteed pass on src's live cadence
+// must have finished (deadline owns the rule). It counts from the later of the
+// last finished pass (or full check) and src's last change, so a change to a
+// shorter cadence never finds the deadline already passed. A pass (or full
+// check) that has never finished takes NewExecutor as that pass time, and the
+// deadline is still the later of it and src's last change.
+func (e *Executor) Deadline(src *CadenceSource) time.Time {
+	e.mu.Lock()
+	l := e.latest
+	e.mu.Unlock()
+	return e.DeadlineAt(&l, src)
+}
+
+// DeadlineAt is Deadline as it stands once runs_latest is l.
+func (e *Executor) DeadlineAt(l *Latest, src *CadenceSource) time.Time {
+	c, changed, _ := src.watch()
+	lastFinished, lastFull := l.Finished, l.Full
+	if lastFinished.IsZero() {
+		lastFinished = e.started
+	}
+	if lastFull.IsZero() {
+		lastFull = e.started
+	}
+	return deadline(c, latest(lastFinished, changed), latest(lastFull, changed))
+}
+
+func latest(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
+}
+
+// moved takes l as runs_latest and beats when rec moved it; only a finish's
+// after-commit calls it, so neither the deadline nor the beat counts from a
+// finish the store does not hold.
+func (e *Executor) moved(l *Latest, rec *Record) {
+	e.mu.Lock()
+	e.latest = *l
+	e.mu.Unlock()
+	if e.beat != nil && rec.movesLatest() {
+		e.beat()
+	}
+}
+
+// busy reports whether a pass is running or waiting.
+func (e *Executor) busy() bool {
+	return e.active.Load() || len(e.queue.Jobs()) > 0
+}
+
+// coverage is the last full check's answer to the requests that were queued
+// when it started.
+type coverage struct {
+	out       trigger.Result
+	remaining int
+}
+
+// Run executes queued requests in order until Close drains the queue. A
+// request dequeued after ctx is done finishes with trigger.CancelledReason;
+// the running pass sees ctx's cancellation itself.
+func (e *Executor) Run(ctx context.Context) {
+	var cover coverage
+	for job := range e.queue.Jobs() {
+		cover = e.dispatch(ctx, job, cover)
+	}
+}
+
+// arm is what dispatch does with a dequeued request.
+type arm uint8
+
+const (
+	armRun arm = iota
+	// armAnswered: Cancel took it off the queue and answered its job.
+	armAnswered
+	// armCancelled: Cancel took it off the queue, its job unanswered.
+	armCancelled
+	armInterrupted
+	armCovered
+)
+
+// dispatch answers one dequeued job and returns the coverage the jobs
+// behind it get.
+func (e *Executor) dispatch(ctx context.Context, job *trigger.Job[Request], cover coverage) coverage {
+	req := job.Payload
+	covered := cover.remaining > 0
+	if covered {
+		cover.remaining--
+	}
+	pass, stop := context.WithCancel(ctx)
+	defer stop()
+	a := e.claim(pass, stop, req, covered)
+	e.changed()
+	switch {
+	case a == armAnswered:
+	case a == armCancelled:
+		job.Finish(trigger.Result{Reason: cancelledReason})
+	case a == armInterrupted:
+		e.finish(req, &Finish{Result: ResultInterrupted})
+		job.Finish(trigger.Result{Reason: trigger.CancelledReason})
+	case a == armCovered:
+		e.finish(req, &Finish{Result: ResultSkipped, Reasons: []string{coveredReason}})
+		job.Finish(cover.out)
+	case req.Kind == KindFull:
+		// Every job in the channel now was queued before this full check
+		// started, so its result answers them too, unless a save overtook
+		// it and it published nothing.
+		waiting := len(e.queue.Jobs())
+		out := e.runOne(ctx, job)
+		cover = coverage{}
+		if !out.reevaluate {
+			cover = coverage{remaining: waiting, out: trigger.Result{
+				OK:     out.OK,
+				Reason: "covered by the full check at " + out.started.Format("15:04"),
+			}}
+		}
+		job.Finish(out.Result)
+	default:
+		job.Finish(e.runOne(ctx, job).Result)
+	}
+	return cover
+}
+
+// claim takes req off the queue and decides under e.mu what dispatch does
+// with it; armRun makes it the running pass on pass, which stop cancels. pass
+// is done here only when the executor's context is.
+func (e *Executor) claim(pass context.Context, stop context.CancelFunc, req Request, covered bool) arm {
+	ref := req.ref
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.pending = slices.DeleteFunc(e.pending, func(p Request) bool { return p.ref == ref })
+	ref.dequeued = true
+	if ref.queued.IsZero() {
+		ref.queued = e.clock.Now()
+	}
+	e.assign(ref)
+	switch {
+	case ref.cancelled && ref.answered:
+		return armAnswered
+	case ref.cancelled:
+		ref.answered = true
+		return armCancelled
+	case pass.Err() != nil:
+		return armInterrupted
+	case covered:
+		return armCovered
+	}
+	now := e.clock.Now()
+	ref.ex, ref.pass, ref.stop = e, pass, stop
+	ref.started, ref.phaseAt, ref.phase = now, now, PhaseStarted
+	e.current = req
+	return armRun
+}
+
+type ranOutcome struct {
+	started time.Time
+	trigger.Result
+	// reevaluate: the pass finished asking for a re-evaluate.
+	reevaluate bool
+}
+
+// runOne runs the running pass, writing its start row first, and finishes
+// its run row. A pass shutdown or Cancel cut short did not finish, whatever it returned: it
+// answers trigger.CancelledReason or cancelledReason, its row ends
+// interrupted or cancelled and it moves no deadline. A pass whose publish
+// stored its finish answers its own outcome.
+func (e *Executor) runOne(ctx context.Context, job *trigger.Job[Request]) ranOutcome {
+	e.active.Store(true)
+	defer e.active.Store(false)
+	req := job.Payload
+	ref := req.ref
+	job.Start()
+	ran := time.Now()
+	e.mu.Lock()
+	rec, pass := e.record(req, nil), ref.pass
+	e.mu.Unlock()
+	err := e.write(rec.ID, OpRunStart, func(tx *store.Tx) error { return e.runs.Begin(tx, &rec) })
+	if errors.Is(err, store.ErrStopping) {
+		// The process is exiting after an unknown commit: the pass would fetch
+		// only to have its publish refused, so it ends as a shutdown ends it.
+		e.ended(ctx, req)
+		e.changed()
+		e.finish(req, &Finish{At: e.clock.Now(), Result: ResultInterrupted})
+		return ranOutcome{started: rec.Started, Reason: trigger.CancelledReason}
+	}
+	if err != nil {
+		slog.Warn("run row not written", "run", rec.ID, "phase", PhaseStarted, "error", err)
+	}
+	out := guarded(req.Kind, func() Outcome { return e.run(runContext(pass, rec.ID), req) })
+	finished, took := e.clock.Now(), time.Since(ran)
+	end := e.ended(ctx, req)
+	e.changed()
+	switch end {
+	case endInterrupted:
+		out = Outcome{Reason: trigger.CancelledReason}
+		e.finish(req, &Finish{At: finished, Result: ResultInterrupted})
+	case endCancelled:
+		out = Outcome{Reason: cancelledReason}
+		e.finish(req, &Finish{At: finished, Result: ResultCancelled})
+	case endFinished:
+		e.finish(req, finishOf(out, finished))
+		if out.Reevaluate {
+			e.queueReevaluate(req.Source)
+		}
+	}
+	return ranOutcome{started: rec.Started, OK: out.OK, Reason: out.Reason, Duration: took, reevaluate: end == endFinished && out.Reevaluate}
+}
+
+// queueReevaluate queues a re-evaluate from source unless one is queued.
+func (e *Executor) queueReevaluate(source Source) {
+	req := e.fresh(Request{Kind: KindReevaluate, Source: source})
+	e.mu.Lock()
+	queued := slices.ContainsFunc(e.pending, func(p Request) bool { return p.Kind == KindReevaluate })
+	var err error
+	if !queued {
+		err = e.enqueue(trigger.NewJob(string(source), req))
+	}
+	e.mu.Unlock()
+	switch {
+	case err != nil && !errors.Is(err, trigger.ErrClosed):
+		slog.Warn("re-evaluate not queued", "error", err)
+	case err == nil && !queued:
+		e.changed()
+	}
+}
+
+// ending is how runOne ends a pass that returned.
+type ending uint8
+
+const (
+	endFinished ending = iota
+	endInterrupted
+	endCancelled
+)
+
+// ended decides under e.mu how runOne ends req's pass and ends it as the
+// running pass, so a cancel after it answers from that end.
+func (e *Executor) ended(ctx context.Context, req Request) ending {
+	ref := req.ref
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.current = Request{}
+	switch {
+	case ref.cancelled && !ref.stored:
+		return endCancelled
+	case ctx.Err() != nil && !ref.stored:
+		return endInterrupted
+	}
+	return endFinished
+}
+
+func finishOf(out Outcome, at time.Time) *Finish {
+	f := &Finish{At: at, Result: resultOf(out)}
+	if out.Reason != "" {
+		f.Reasons = []string{out.Reason}
+	}
+	return f
+}
+
+func resultOf(out Outcome) Result {
+	switch {
+	case !out.OK:
+		return ResultFailed
+	case out.Reason != "":
+		return ResultDegraded
+	default:
+		return ResultOK
+	}
+}
+
+// guarded runs a pass of kind, turning a panic into a
+// failed outcome so one bad pass cannot stop the daemon. The line carries the
+// panic's type and frames (slogx.PanicAttrs), never its value.
+func guarded(kind Kind, run func() Outcome) (out Outcome) {
+	defer func() {
+		if v := recover(); v != nil {
+			slog.LogAttrs(context.Background(), slog.LevelError, "pass panicked",
+				append([]slog.Attr{slog.Any("kind", kind)}, slogx.PanicAttrs(v)...)...)
+			out = Outcome{Reason: "panic"}
+		}
+	}()
+	return run()
+}
+
+// runContext is ctx naming scout as the actor of its writes, whatever
+// triggered the pass, and run as the run they belong to.
+func runContext(ctx context.Context, run uint64) context.Context {
+	return store.WithRun(store.WithActor(ctx, store.ActorScout), run)
+}
+
+// write runs fn as one write of run's row, on no request's context, so a
+// pass shutdown interrupted still ends with its row.
+func (e *Executor) write(run uint64, op store.Op, fn func(tx *store.Tx) error) error {
+	return e.db.Write(runContext(context.Background(), run), op, fn)
+}
+
+// record is req's run row as it stands, finishing with f unless f is nil.
+// The caller holds e.mu.
+func (e *Executor) record(req Request, f *Finish) Record {
+	ref := req.ref
+	rec := Record{
+		Queued: ref.queued, Started: ref.started, Kind: req.Kind, Trigger: req.Source,
+		Phase: ref.phase, Step: ref.step, ID: ref.id,
+	}
+	if rec.Phase == "" {
+		rec.Phase = PhaseQueued
+	}
+	if f != nil {
+		rec.Finish = *f
+		if f.Result == ResultCancelled {
+			rec.CancelledBy = ref.cancelledBy
+		}
+	}
+	return rec
+}
+
+// finish writes req's finish in its own transaction unless the publish
+// stored it or another finish of req ran, and logs the pass finished line
+// after the commit, or with stored=false when the finish could not be
+// stored.
+func (e *Executor) finish(req Request, f *Finish) {
+	ref := req.ref
+	e.mu.Lock()
+	if ref.stored || ref.closed {
+		e.mu.Unlock()
+		return
+	}
+	ref.closed = true
+	ref.complete(f, e.clock.Now())
+	rec := e.record(req, f)
+	e.mu.Unlock()
+	err := e.write(rec.ID, OpRunFinish, func(tx *store.Tx) error {
+		l, err := e.runs.Finish(tx, &rec)
+		if err != nil {
+			return err
+		}
+		if err := e.finished(tx, &l, &rec.Finish); err != nil {
+			return err
+		}
+		level, args := finishLine(&rec, true)
+		tx.Line(level, "pass finished", args...)
+		tx.AfterCommit(func() { e.moved(&l, &rec) })
+		return nil
+	})
+	if err != nil {
+		ctx := runContext(context.Background(), rec.ID)
+		level, args := finishLine(&rec, false)
+		slog.Log(ctx, level, "pass finished", append(append(store.LineAttrs(ctx), args...), "error", err)...)
+	}
+}
+
+// finishLine is the pass finished line's level and fields. A degraded pass
+// is INFO: its problem episode's line already carries the WARN or ERROR. A
+// request that never started has no duration, and a pass that compared
+// nothing has no counts.
+func finishLine(rec *Record, stored bool) (level slog.Level, args []any) {
+	level = slog.LevelInfo
+	switch rec.Result {
+	case ResultInterrupted:
+		level = slog.LevelWarn
+	case ResultFailed:
+		level = slog.LevelError
+	case ResultOK, ResultDegraded, ResultCancelled, ResultSkipped:
+	}
+	args = []any{"kind", rec.Kind, "trigger", rec.Trigger, "outcome", rec.Result}
+	if len(rec.Reasons) > 0 {
+		args = append(args, "reasons", rec.Reasons)
+	}
+	if !rec.Started.IsZero() {
+		args = append(args, "duration_ms", rec.At.Sub(rec.Started).Milliseconds())
+	}
+	if len(rec.Skipped) > 0 {
+		arrs := make([]string, len(rec.Skipped))
+		for i := range rec.Skipped {
+			arrs[i] = rec.Skipped[i].Arr
+		}
+		args = append(args, "skipped_arrs", arrs)
+	}
+	if rec.Compared {
+		c := rec.Counts
+		args = append(args, "judged", c.Judged, "changed", c.Changed, "states", c.States, "findings", c.Findings,
+			"items", c.Items, "specials", c.Specials, "removed", c.Removed)
+	}
+	return level, append(args, "stored", stored)
+}

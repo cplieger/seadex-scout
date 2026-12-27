@@ -99,7 +99,7 @@ func TestNewUnionsCaseVariantTagKeys(t *testing.T) {
 	}
 }
 
-// TestNewIgnoresUnusableEntries covers the inputs the config package rejects
+// TestNewIgnoresUnusableEntries covers the inputs the settings validator rejects
 // before New ever sees them: New must still not build a policy that could match
 // a release's blank tag or answer for a non-surface value.
 func TestNewIgnoresUnusableEntries(t *testing.T) {

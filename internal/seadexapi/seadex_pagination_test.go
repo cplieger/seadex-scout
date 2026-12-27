@@ -13,8 +13,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/seadex"
-	"github.com/cplieger/slogx/capture"
 )
 
 // keysetRecords renders count entries records numbered from start, each
@@ -273,27 +273,20 @@ func (tr *staticPageTransport) RoundTrip(req *http.Request) (*http.Response, err
 
 // TestFetchEntriesCancelledBetweenPagesAborts pins the shutdown arm of the
 // "never compare against a truncated view" contract: a context that expires
-// during the inter-page politeness sleep must abort the fetch with an
-// interrupted error and a nil slice, never return the pages accumulated so
-// far. synctest advances exactly 500ms of virtual time, so the timer branch
-// is exercised without real wall-clock waiting.
+// while the second page waits out the gate's spacing aborts the fetch with a
+// nil slice, never the pages accumulated so far.
 func TestFetchEntriesCancelledBetweenPagesAborts(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
 		defer cancel()
-		// The page delay far exceeds the context deadline, so the sleep
-		// between chunk 1 and chunk 2 is where the cancellation lands.
-		client := NewClient(&http.Client{Transport: newStaticPageTransport()}, "https://example.test", WithPageDelay(time.Minute))
+		client := NewClient(&http.Client{Transport: newStaticPageTransport()}, "https://example.test", WithBinding(testGate(t, time.Minute)))
 		started := time.Now()
 		entries, err := client.FetchEntries(ctx, Options{})
-		if err == nil {
-			t.Fatal("FetchEntries returned nil error, want interrupted-between-pages error")
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("error = %v, want the caller's deadline", err)
 		}
 		if entries != nil {
 			t.Errorf("entries = %+v, want nil (partial pages discarded on interruption)", entries)
-		}
-		if !strings.Contains(err.Error(), "interrupted between pages") {
-			t.Errorf("error = %q, want interrupted-between-pages context", err.Error())
 		}
 		if elapsed := time.Since(started); elapsed != 500*time.Millisecond {
 			t.Errorf("elapsed = %s, want virtual 500ms", elapsed)
@@ -304,11 +297,11 @@ func TestFetchEntriesCancelledBetweenPagesAborts(t *testing.T) {
 // TestFetchEntriesWholeWalkDeadlineAborts pins the INTERNAL whole-walk deadline
 // (maxFetchDuration): a slow-but-responsive upstream must not hold the cycle
 // lock indefinitely, so the fetch aborts on the client's own deadline even when
-// the caller supplied none. The caller here has no deadline at all and the page
-// delay exceeds the internal one, so only the wrapper can end the walk.
+// the caller supplied none. The gate's spacing exceeds the internal deadline, so
+// only the wrapper can end the walk.
 func TestFetchEntriesWholeWalkDeadlineAborts(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		client := NewClient(&http.Client{Transport: newStaticPageTransport()}, "https://example.test", WithPageDelay(maxFetchDuration+time.Minute))
+		client := NewClient(&http.Client{Transport: newStaticPageTransport()}, "https://example.test", WithBinding(testGate(t, maxFetchDuration+time.Minute)))
 		started := time.Now()
 		entries, err := client.FetchEntries(t.Context(), Options{})
 		if err == nil {
@@ -317,8 +310,8 @@ func TestFetchEntriesWholeWalkDeadlineAborts(t *testing.T) {
 		if entries != nil {
 			t.Errorf("entries = %+v, want nil after the whole-walk deadline", entries)
 		}
-		if !strings.Contains(err.Error(), "interrupted between pages") {
-			t.Errorf("error = %q, want deadline interruption context", err.Error())
+		if !strings.Contains(err.Error(), "exceeded its 1h0m0s budget on page 2") {
+			t.Errorf("error = %q, want the walk budget named on page 2", err.Error())
 		}
 		if elapsed := time.Since(started); elapsed != maxFetchDuration {
 			t.Errorf("elapsed = %s, want the internal deadline %s", elapsed, maxFetchDuration)
@@ -392,7 +385,7 @@ func TestFetchEntriesHTTPStatusErrorAborts(t *testing.T) {
 
 // flakyStatusTransport answers the first failures requests with status, then
 // serves a one-record catalogue page. It keeps the retry hermetic inside a
-// synctest bubble, where httpx's backoff sleeps advance in virtual time.
+// synctest bubble, where httpclient's backoff sleeps advance in virtual time.
 type flakyStatusTransport struct {
 	status   int
 	failures int
@@ -417,24 +410,16 @@ func (tr *flakyStatusTransport) RoundTrip(req *http.Request) (*http.Response, er
 	}, nil
 }
 
-// TestFetchEntriesRetriesTransientStatus pins the per-page retry budget the
-// client hands httpx: a Cloudflare-fronted community service answers 503 under
-// load, and SeaDex is the one upstream whose failure degrades the cycle while
-// PRESERVING stale findings for a whole poll_interval. A regression that drops
-// WithMaxAttempts turns a single transient blip into that degradation, and no
-// other test looks at the attempt budget at all.
-func TestFetchEntriesRetriesTransientStatus(t *testing.T) {
+// TestFetchEntriesOneAttempt pins one request per page: a 503 with no
+// Retry-After fails the fetch at once, and the next pass asks again.
+func TestFetchEntriesOneAttempt(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		tr := &flakyStatusTransport{status: http.StatusServiceUnavailable, failures: maxAttempts - 1}
-		entries, err := NewClient(&http.Client{Transport: tr}, "https://example.test").FetchEntries(t.Context(), Options{})
-		if err != nil {
-			t.Fatalf("FetchEntries returned error: %v (a transient 503 must be retried, not degrade the cycle)", err)
+		tr := &flakyStatusTransport{status: http.StatusServiceUnavailable, failures: 1}
+		if _, err := NewClient(&http.Client{Transport: tr}, "https://example.test").FetchEntries(t.Context(), Options{}); err == nil {
+			t.Fatal("FetchEntries on a 503 = nil error, want the failed page")
 		}
-		if len(entries) != 1 {
-			t.Errorf("entries = %d, want 1", len(entries))
-		}
-		if tr.requests != maxAttempts {
-			t.Errorf("requests = %d, want %d (the page retried through the configured attempt budget)", tr.requests, maxAttempts)
+		if tr.requests != 1 {
+			t.Errorf("requests = %d, want 1", tr.requests)
 		}
 	})
 }
@@ -494,7 +479,7 @@ func TestFetchEntriesCountMismatchWarnsButSucceeds(t *testing.T) {
 // record impossible, so an ordinary shortfall against the reported totalItems is
 // a handful of mid-fetch deletions and only WARNs; losing more than HALF is not
 // credible and fails the fetch, PRESERVING existing findings. The trigger is
-// degradation.Shrunk, shared with the mapping-refresh and library-walk guards.
+// degradation.Shrunk.
 func TestFetchEntriesBelowHalfShortfallErrors(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprint(w, `{"totalItems":5,"totalPages":1,"items":[{"alID":1,"id":"rec000001","created":"2026-01-02 03:04:05.000Z","expand":{"trs":[]}},{"alID":2,"id":"rec000002","created":"2026-01-02 03:04:05.000Z","expand":{"trs":[]}}]}`)
@@ -565,40 +550,11 @@ func (tr *pagedRecordingTransport) RoundTrip(req *http.Request) (*http.Response,
 	}, nil
 }
 
-// TestFetchEntriesSleepsOnlyBetweenPages pins WHERE the politeness sleep
-// lands, not just that cancellation during it aborts: chunk 1 must be fetched
-// immediately (no delay before the first chunk of a cycle), and exactly one
-// pageDelay must elapse before chunk 2. A guard drift that also sleeps before
-// chunk 1 (or stops sleeping between chunks) shifts every cycle's first fetch
-// by a full pageDelay without failing any existing test.
-func TestFetchEntriesSleepsOnlyBetweenPages(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		tr := &pagedRecordingTransport{started: time.Now()}
-		client := NewClient(&http.Client{Transport: tr}, "https://example.test", WithPageDelay(time.Minute))
-		entries, err := client.FetchEntries(t.Context(), Options{})
-		if err != nil {
-			t.Fatalf("FetchEntries returned error: %v", err)
-		}
-		if len(entries) != perPage+1 {
-			t.Fatalf("entries = %d, want %d", len(entries), perPage+1)
-		}
-		if len(tr.times) != 2 {
-			t.Fatalf("requests = %d, want 2", len(tr.times))
-		}
-		if tr.times[0] != 0 {
-			t.Errorf("chunk 1 fetched after %s of delay, want immediately (no politeness sleep before the first chunk)", tr.times[0])
-		}
-		if tr.times[1] != time.Minute {
-			t.Errorf("chunk 2 fetched after %s, want exactly one pageDelay (1m0s)", tr.times[1])
-		}
-	})
-}
-
 // TestFetchEntriesCleanFetchEmitsNoWarnings pins the OFF state of the client's
 // aggregate degradation gates (count mismatch, the window shortfall, the
 // cross-fetch shrink signal): a fully healthy fetch with counts agreeing must
-// emit none of the alert-stable WARN lines, so the Loki alerts keyed on them can
-// never fire on a clean cycle.
+// emit none of those WARN lines, so none of them reads as a fault on a clean
+// cycle.
 func TestFetchEntriesCleanFetchEmitsNoWarnings(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprint(w, `{"totalItems":1,"totalPages":1,"items":[{"alID":1,"id":"rec000001","created":"2026-01-02 03:04:05.000Z","updated":"2026-01-02 03:04:05.000Z","expand":{"trs":[{"tracker":"Nyaa","url":"https://nyaa.si/view/1"}]}}]}`)

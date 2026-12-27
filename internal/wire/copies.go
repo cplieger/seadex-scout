@@ -1,0 +1,276 @@
+package wire
+
+import (
+	"reflect"
+	"time"
+)
+
+// Entry is GET /api/v1/entries/{al_id}'s answer: one AniList entry with its
+// copies (hidden ones included), dismissals, SeaDex record, mapping record,
+// arr items, override, each copy's newest grab records and each copy's
+// links to animap's report form. OverrideTag is the If-Match a save or
+// removal of the entry's override sends, at version 0 while it has none.
+type Entry struct {
+	SeaDex      *SeaDexRecord `json:"seadex,omitempty"`
+	Mapping     *Mapping      `json:"mapping,omitempty"`
+	Override    *Override     `json:"override,omitempty"`
+	OverrideTag string        `json:"override_tag"`
+	Copies      []Copy        `json:"copies"`
+	Dismissals  []Dismissal   `json:"dismissals"`
+	Items       []ArrItem     `json:"items"`
+	Grabs       []CopyGrabs   `json:"grabs"`
+	Reports     []CopyReport  `json:"reports"`
+	Envelope
+	ALID ALID `json:"al_id"`
+}
+
+// CopyReport is one copy's links to animap's prefilled issue form, one per
+// report kind, the suggested kind's first. Suggested is absent when the
+// copy's state is no gap in animap's mapping.
+type CopyReport struct {
+	Arr       Arr          `json:"arr"`
+	Suggested ReportKind   `json:"suggested,omitzero"`
+	Links     []ReportLink `json:"links"`
+}
+
+// ReportLink is one report kind's form URL, which the person's browser
+// opens; the server never fetches it.
+type ReportLink struct {
+	Kind ReportKind `json:"kind"`
+	URL  string     `json:"url"`
+}
+
+// Copy is one (AniList id, arr) copy as the store judged it. ID is
+// "<al_id>:<arr>", the key the library collection is held by. A hidden copy
+// carries HiddenReason and no judgement; a judged or kept copy carries its
+// Verdict and Action. KeptFrom is set on a kept copy, StaleInputs when the
+// judgement read a stored SeaDex catalogue older than the pass. Grab is the
+// copy's current grab record.
+type Copy struct {
+	StateSince   time.Time       `json:"state_since"`
+	KeptFrom     *time.Time      `json:"kept_from,omitempty"`
+	StaleInputs  *time.Time      `json:"stale_inputs,omitempty"`
+	Grab         *GrabRecord     `json:"grab,omitempty"`
+	Withheld     string          `json:"withheld,omitzero"`
+	OrderName    string          `json:"order_name,omitzero"`
+	Title        string          `json:"title"`
+	Shape        CopyShape       `json:"shape"`
+	LastChange   LastChange      `json:"last_change"`
+	HiddenReason HiddenReason    `json:"hidden_reason,omitzero"`
+	KeptReason   string          `json:"kept_reason,omitzero"`
+	Verdict      Verdict         `json:"verdict,omitzero"`
+	Action       Action          `json:"action,omitzero"`
+	ActionReason string          `json:"action_reason,omitzero"`
+	Tier         string          `json:"tier,omitzero"`
+	Filter       string          `json:"filter,omitzero"`
+	ID           string          `json:"id"`
+	PlaceCause   PlaceCause      `json:"place_cause,omitzero"`
+	Numbering    Numbering       `json:"numbering,omitzero"`
+	Arr          Arr             `json:"arr"`
+	MatchedBy    MatchedBy       `json:"matched_by,omitzero"`
+	ReleaseKey   string          `json:"release_key,omitzero"`
+	Holds        Holds           `json:"holds"`
+	AltTitles    []string        `json:"alt_titles"`
+	SeaDex       []SeaDexRelease `json:"seadex"`
+	Releases     []CopyRelease   `json:"releases"`
+	Scope        CopyScope       `json:"scope"`
+	StateSeq     StoreSeq        `json:"state_seq"`
+	ALID         ALID            `json:"al_id"`
+	Version      RowVersion      `json:"version"`
+	Item         SafeInt         `json:"item"`
+	Year         SafeInt         `json:"year,omitzero"`
+	Offers       CopyOffers      `json:"offers"`
+	Monitored    bool            `json:"monitored"`
+	Baseline     bool            `json:"baseline"`
+}
+
+// CopyOffers says which arr actions a copy offers now.
+type CopyOffers struct {
+	Grab   bool `json:"grab"`
+	Search bool `json:"search"`
+}
+
+// CopyScope is the part of the series a copy was judged for: a season with
+// its number, or a set of episodes. Placed of Of episodes were placed when
+// the copy could not be placed whole.
+type CopyScope struct {
+	Kind     Scope        `json:"kind,omitzero"`
+	Episodes []EpisodeRef `json:"episodes,omitempty"`
+	Season   SafeInt      `json:"season,omitzero"`
+	Of       Count        `json:"of,omitzero"`
+	Placed   Count        `json:"placed,omitzero"`
+}
+
+// EpisodeRef is one Sonarr (season, episode) pair.
+type EpisodeRef struct {
+	Season  SafeInt `json:"season"`
+	Episode SafeInt `json:"episode"`
+}
+
+// Holds is what a copy holds in its scope. A size or count is absent when it
+// is unknown.
+type Holds struct {
+	Bytes    *ByteSize `json:"bytes,omitempty"`
+	Episodes *Count    `json:"episodes,omitempty"`
+	Specials *Count    `json:"specials,omitempty"`
+	Revision string    `json:"revision,omitzero"`
+	Groups   []string  `json:"groups"`
+}
+
+// SeaDexRelease is one best or alt SeaDex lists for the copy's entry, in
+// SeaDex's order. URL is its tracker link, absent when the link failed the
+// display rule.
+type SeaDexRelease struct {
+	Group        string   `json:"group"`
+	Tracker      string   `json:"tracker"`
+	URL          string   `json:"url,omitzero"`
+	Bytes        ByteSize `json:"bytes,omitzero"`
+	CurrentBytes ByteSize `json:"current_bytes,omitzero"`
+	Best         bool     `json:"best"`
+}
+
+// CopyRelease is one release the copy's judgement offers, as the feed
+// renders it for the copy's arr: offered with its title and category, or
+// withheld with the gate's code.
+type CopyRelease struct {
+	ReleaseKey string  `json:"release_key"`
+	Title      string  `json:"title,omitzero"`
+	Withheld   string  `json:"withheld,omitzero"`
+	Category   SafeInt `json:"category,omitzero"`
+}
+
+// Dismissal is one dismissed finding: the copy it hides, the release_key and
+// action it was made against, and its groups.
+type Dismissal struct {
+	At         time.Time `json:"at"`
+	ID         string    `json:"id"`
+	Arr        Arr       `json:"arr"`
+	ReleaseKey string    `json:"release_key"`
+	Action     Action    `json:"action,omitzero"`
+	Groups     []string  `json:"groups"`
+	ALID       ALID      `json:"al_id"`
+}
+
+// GrabRecord is one grab record with its derived state. Ends, grabbed and
+// progress fields are absent until they happen; Failure is the classified
+// arr failure an attempt's answer was chosen from. StepMessage, Rejections
+// and EndMessage are the arr's words.
+type GrabRecord struct {
+	CreatedAt     time.Time   `json:"created_at"`
+	StateAt       time.Time   `json:"state_at"`
+	GrabbedAt     *time.Time  `json:"grabbed_at,omitempty"`
+	EndedAt       *time.Time  `json:"ended_at,omitempty"`
+	Failure       *ArrFailure `json:"failure,omitempty"`
+	Progress      *SafeInt    `json:"progress,omitempty"`
+	Arr           Arr         `json:"arr"`
+	Source        GrabSource  `json:"source"`
+	State         GrabState   `json:"state"`
+	Step          GrabStep    `json:"step,omitzero"`
+	Title         string      `json:"title"`
+	Indexer       string      `json:"indexer,omitzero"`
+	Tier          string      `json:"tier,omitzero"`
+	EndMessage    string      `json:"end_message,omitzero"`
+	StepMessage   []string    `json:"step_message,omitempty"`
+	Rejections    []string    `json:"rejections,omitempty"`
+	ID            RowID       `json:"id"`
+	Seq           StoreSeq    `json:"seq"`
+	ALID          ALID        `json:"al_id,omitzero"`
+	Item          SafeInt     `json:"item,omitzero"`
+	EpisodeCount  Count       `json:"episode_count"`
+	ImportedCount Count       `json:"imported_count"`
+	InProgress    bool        `json:"in_progress"`
+	Baseline      bool        `json:"baseline"`
+}
+
+// CopyGrabs is one copy's grab records, newest first.
+type CopyGrabs struct {
+	Arr     Arr          `json:"arr"`
+	Records []GrabRecord `json:"records"`
+}
+
+// SeaDexRecord is SeaDex's own record of an entry: its notes, its
+// theoretical best when set, and its page.
+type SeaDexRecord struct {
+	Notes           string `json:"notes"`
+	TheoreticalBest string `json:"theoretical_best,omitzero"`
+	URL             string `json:"url"`
+	Incomplete      bool   `json:"incomplete"`
+}
+
+// Mapping is an entry's mapping record: where it routes in each arr.
+type Mapping struct {
+	SeasonKind string    `json:"season_kind,omitzero"`
+	TmdbMovies []SafeInt `json:"tmdb_movies,omitempty"`
+	TvdbID     SafeInt   `json:"tvdb_id,omitzero"`
+	AniDBID    SafeInt   `json:"anidb_id,omitzero"`
+	SeasonTvdb SafeInt   `json:"season_tvdb,omitzero"`
+}
+
+// Override is the owner's mapping override of an entry, with its version and
+// saved-at time.
+type Override struct {
+	SavedAt time.Time  `json:"saved_at"`
+	Mapping Mapping    `json:"mapping"`
+	Version RowVersion `json:"version"`
+}
+
+// ArrItem is one arr item an entry's copies are of, as the last walk read
+// it. URL is the arr's own page for it, absent when it failed the display
+// rule.
+type ArrItem struct {
+	Arr       Arr      `json:"arr"`
+	Title     string   `json:"title"`
+	URL       string   `json:"url,omitzero"`
+	AltTitles []string `json:"alt_titles"`
+	Groups    []string `json:"groups"`
+	ID        SafeInt  `json:"id"`
+	TvdbID    SafeInt  `json:"tvdb_id,omitzero"`
+	TmdbID    SafeInt  `json:"tmdb_id,omitzero"`
+	Year      SafeInt  `json:"year,omitzero"`
+	HasFile   bool     `json:"has_file"`
+}
+
+// EntryChecked is POST /api/v1/entries/{al_id}/verify's answer: one answer per
+// copy of the entry that names an arr item.
+type EntryChecked struct {
+	Copies []CopyChecked `json:"copies"`
+}
+
+// CopyChecked is one copy's entry open check answer, a union on Answer.
+// Item is what the arr returned for an updated copy; Failure is set on every
+// error answer.
+type CopyChecked struct {
+	Item    *ArrItem    `json:"item,omitempty"`
+	Failure *ArrFailure `json:"failure,omitempty"`
+	Answer  OpenCheck   `json:"answer"`
+	Arr     Arr         `json:"arr"`
+}
+
+// The members each CopyChecked answer carries besides its answer, the
+// required ones bare.
+type (
+	checkSameCase struct {
+		Arr Arr `json:"arr"`
+	}
+	checkUpdatedCase struct {
+		Item *ArrItem `json:"item,omitempty"`
+		Arr  Arr      `json:"arr"`
+	}
+	checkGoneCase struct {
+		Arr Arr `json:"arr"`
+	}
+	checkErrorCase struct {
+		Arr     Arr        `json:"arr"`
+		Failure ArrFailure `json:"failure"`
+	}
+)
+
+// Cases names each CopyChecked answer's members, keyed by answer.
+func (CopyChecked) Cases() (tag string, cases map[string]reflect.Type) {
+	return "answer", map[string]reflect.Type{
+		string(CheckSame):    reflect.TypeFor[checkSameCase](),
+		string(CheckUpdated): reflect.TypeFor[checkUpdatedCase](),
+		string(CheckGone):    reflect.TypeFor[checkGoneCase](),
+		string(CheckError):   reflect.TypeFor[checkErrorCase](),
+	}
+}

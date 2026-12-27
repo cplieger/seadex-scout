@@ -3,8 +3,8 @@ package indexer
 import (
 	"net/url"
 
+	"github.com/cplieger/go/urlform"
 	"github.com/cplieger/seadex-scout/internal/tracker"
-	"github.com/cplieger/urlform"
 )
 
 // downloadURLForScope resolves a grabbable .torrent download URL for one curated
@@ -25,10 +25,10 @@ func downloadURLForScope(scope, sourceURL, abPasskey string) (string, bool) {
 	case upstreamNyaa:
 		return base + "/download/" + id + ".torrent", true
 	case upstreamAB:
-		// unusableABPasskey is this package's one home for "can this passkey build a
+		// UnusableABPasskey is this package's one home for "can this passkey build a
 		// grabbable AnimeBytes link" - minting a non-credential would report the
 		// release as resolved while every arr grab failed at the tracker.
-		if unusableABPasskey(abPasskey) {
+		if UnusableABPasskey(abPasskey) {
 			return "", false
 		}
 		return base + "/torrent/" + id + "/download/" + url.PathEscape(abPasskey), true

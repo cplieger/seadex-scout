@@ -26,9 +26,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/cplieger/httpx/v5"
-	"github.com/cplieger/jsoncap/v2"
-	"github.com/cplieger/runesafe/v3"
+	"github.com/cplieger/go/callgate"
+	"github.com/cplieger/go/httpclient"
+	"github.com/cplieger/go/jsonx"
+	"github.com/cplieger/go/textsafe"
 	"github.com/cplieger/seadex-scout/internal/appinfo"
 	"github.com/cplieger/seadex-scout/internal/mediatype"
 	"github.com/cplieger/seadex-scout/internal/titlekey"
@@ -42,8 +43,6 @@ const (
 	DefaultRate = 30
 
 	maxBodyBytes = 1 << 20
-	maxAttempts  = 3
-	baseDelay    = time.Second
 	// lowRemaining is the X-RateLimit-Remaining threshold at or below which
 	// the client proactively waits for the window reset to avoid a 429.
 	lowRemaining = 2
@@ -51,16 +50,10 @@ const (
 	// Retry-After nor a future X-RateLimit-Reset: AniList's budget is per-minute, so
 	// with no upstream evidence the client sits out a whole window.
 	defaultRetryAfter = time.Minute
-	// maxRetryAfter is the PER-ATTEMPT ceiling: the longest one lookup's retry
-	// loop will wait for a rate-limit hint, passed to httpx.WithRateLimitRetry so
-	// a pathological header cannot stall a single request. httpx enforces it
-	maxRetryAfter = time.Minute
 	// maxThrottlePenalty is the POLITENESS ceiling: the longest the shared
 	// process-wide throttle will sit out an upstream-stated window, applied in backOff
-	// before penalize. It is a SEPARATE number from the per-attempt maxRetryAfter
-	// because honouring a stated window and keeping one lookup responsive are different
-	// questions; derived as five times that ceiling rather than invented.
-	maxThrottlePenalty = 5 * maxRetryAfter
+	// before penalize: five of AniList's one-minute windows.
+	maxThrottlePenalty = 5 * time.Minute
 	// implausibleWindow is where an upstream-stated wait stops being a window this
 	// client is merely unwilling to honour in full and becomes evidence the header is
 	// wrong: AniList's budget is per-minute, so an order of magnitude past the
@@ -78,23 +71,8 @@ var ErrNotFound = errors.New("anilist: media not found")
 // total outage. Deliberately unexported: what a CALLER reads is BatchResult.Verdicts.
 var errBatchRecord = errors.New("anilist: batch response")
 
-// --- upstream failure classification ---
-
-// retryableUpstreamStatus reports whether an upstream status is a self-healing
-// server-side failure worth another attempt: httpx.IsRetryableStatus, narrowed twice.
-// 429 is excluded because this client gives a rate limit its own dedicated path (which
-// penalizes the shared throttle), and a status of 600 or more is excluded because this
-// predicate also reads e.Status out of the untrusted GraphQL errors[] envelope.
-func retryableUpstreamStatus(code int) bool {
-	if code == http.StatusTooManyRequests || code >= 600 {
-		return false
-	}
-	return httpx.IsRetryableStatus(code)
-}
-
-// envelopeErrors decodes the untrusted GraphQL errors[] list, the one shape both
-// envelope classifiers read. An undecodable body carries NO envelope error: that
-// failure is the parser's business, and the retry boundary must not invent one.
+// envelopeErrors decodes the untrusted GraphQL errors[] list. An undecodable body
+// carries NO envelope error: that failure is the parser's business.
 func envelopeErrors(raw []byte) gqlErrors {
 	var env struct {
 		Errors gqlErrors `json:"errors"`
@@ -105,27 +83,12 @@ func envelopeErrors(raw []byte) gqlErrors {
 	return env.Errors
 }
 
-// transientEnvelopeError classifies a GraphQL envelope that arrived with a successful
-// HTTP status but reports a SERVER-side failure in its errors[] list. AniList answers
-// such faults as 200, so httpx.Do has already declared the attempt successful and no
-// retry ever happens; returning a transient error here puts that class back inside the
-// budget. Only retryable statuses qualify - a 404 envelope is a genuine not-found.
-func transientEnvelopeError(raw []byte) error {
-	for _, e := range envelopeErrors(raw) {
-		if retryableUpstreamStatus(e.Status) {
-			return httpx.MarkTransient(fmt.Errorf("anilist: upstream reported status %d: %s",
-				e.Status, sanitizeUpstreamMessage(e.Message)))
-		}
-	}
-	return nil
-}
-
 // ErrRecordUnusable marks a rejection determined entirely by the upstream record's OWN
 // CONTENT: after every individually defective title has been dropped, no title remains
 // that normalizes to a usable match key. It is PERMANENT - the same record fails
 // identically on every future cycle - so callers memoize it negatively instead of
-// re-fetching forever and escalating a healthy upstream to a standing ERROR. The
-// operator's real remedy is an overrides.json entry supplying the arr id directly.
+// re-fetching forever and turning a healthy upstream Failing. The
+// operator's real remedy is an override supplying the arr id directly.
 var ErrRecordUnusable = errors.New("anilist: record unusable for matching")
 
 // query fetches the fields needed for a title fallback match, plus the id so
@@ -189,11 +152,24 @@ type BatchResult struct {
 }
 
 // Stats is a snapshot of client activity for cycle observability logs. Calls counts
-// outbound HTTP attempts (retries included), so it exceeds the number of logical
-// fetches during a 429 episode; RateLimitWaits counts 429s plus proactive backoffs.
+// outbound HTTP requests; RateLimitWaits counts 429s plus proactive backoffs.
 type Stats struct {
 	Calls          int64
 	RateLimitWaits int64
+}
+
+// Budget is the client's last view of AniList's rate budget. Remaining, Limit
+// and Reset come from the last response that carried a parsable
+// X-RateLimit-Remaining, X-RateLimit-Limit or X-RateLimit-Reset, each kept until
+// a later response replaces it; Limit is 0 until one reports it. PenaltyUntil is
+// the end of the longest back-off the client has applied, zero before the first;
+// a time in the past means no penalty is active.
+type Budget struct {
+	Reset          time.Time
+	PenaltyUntil   time.Time
+	Remaining      int
+	Limit          int
+	RemainingKnown bool
 }
 
 // --- client, requests, and rate-limit policy ---
@@ -203,15 +179,28 @@ type Client struct {
 	http     *http.Client
 	log      *slog.Logger
 	throttle *throttle
+	observer httpclient.Observer
+	bind     *callgate.Binding
 	url      string
+	budget   budgetHeaders
 	calls    atomic.Int64
 	rlWaits  atomic.Int64
 }
 
+type budgetHeaders struct {
+	reset          time.Time
+	mu             sync.Mutex
+	remaining      int
+	limit          int
+	remainingKnown bool
+}
+
 // cfg holds the resolved tuning knobs for a Client.
 type cfg struct {
-	logger *slog.Logger
-	rate   int
+	logger   *slog.Logger
+	observer httpclient.Observer
+	bind     *callgate.Binding
+	rate     int
 }
 
 // Option tunes a Client built by NewClient.
@@ -227,6 +216,19 @@ func WithRate(rate int) Option {
 // slog.Default().
 func WithLogger(l *slog.Logger) Option {
 	return func(c *cfg) { c.logger = l }
+}
+
+// WithObserver sets the observer each request reports its attempts and
+// outcome to. Defaults to none.
+func WithObserver(o httpclient.Observer) Option {
+	return func(c *cfg) { c.observer = o }
+}
+
+// WithBinding sends each request as one background call on b, so the gate
+// paces, holds and refuses it. Defaults to none: every request is sent at
+// once, ungated.
+func WithBinding(b *callgate.Binding) Option {
+	return func(c *cfg) { c.bind = b }
 }
 
 // NewClient returns an AniList client for url.
@@ -247,59 +249,99 @@ func NewClient(httpClient *http.Client, url string, opts ...Option) *Client {
 		http:     httpClient,
 		log:      c.logger,
 		throttle: &throttle{interval: time.Minute / time.Duration(c.rate)},
+		observer: c.observer,
+		bind:     c.bind,
 		url:      url,
 	}
 }
 
-// Stats returns a snapshot of the cumulative HTTP-attempt and rate-limit-wait
+// Stats returns a snapshot of the cumulative HTTP-request and rate-limit-wait
 // counts.
 func (c *Client) Stats() Stats {
 	return Stats{Calls: c.calls.Load(), RateLimitWaits: c.rlWaits.Load()}
 }
 
-// request marshals the GraphQL payload and performs one retried POST, returning the
-// raw response body. Shared by Fetch and FetchMany. The throttle is claimed INSIDE the
-// retry closure so every actual HTTP attempt reserves its own rate slot; a transient
-// retry would otherwise re-fire after the backoff alone and exceed the configured
-// ceiling. WithRateLimitRetry bounds one attempt's wait at maxRetryAfter while the
-// hint rateLimitError carries keeps the longer shared-throttle penalty.
+// Budget returns a snapshot of the rate budget.
+func (c *Client) Budget() Budget {
+	c.budget.mu.Lock()
+	b := Budget{
+		Reset:          c.budget.reset,
+		Remaining:      c.budget.remaining,
+		Limit:          c.budget.limit,
+		RemainingKnown: c.budget.remainingKnown,
+	}
+	c.budget.mu.Unlock()
+	b.PenaltyUntil = c.throttle.penalty()
+	return b
+}
+
+// Pools is Budget's figures as the client's gate's one pool, none before a
+// response reports the remaining figure.
+func (c *Client) Pools() []callgate.Pool {
+	b := c.Budget()
+	if !b.RemainingKnown {
+		return nil
+	}
+	return []callgate.Pool{{Remaining: b.Remaining, Limit: b.Limit, Reset: b.Reset}}
+}
+
+func (c *Client) recordBudget(h http.Header) {
+	remaining, remErr := strconv.Atoi(h.Get("X-RateLimit-Remaining"))
+	limit, limitErr := strconv.Atoi(h.Get("X-RateLimit-Limit"))
+	reset, resetErr := strconv.ParseInt(h.Get("X-RateLimit-Reset"), 10, 64)
+	c.budget.mu.Lock()
+	defer c.budget.mu.Unlock()
+	if remErr == nil {
+		c.budget.remaining, c.budget.remainingKnown = remaining, true
+	}
+	if limitErr == nil && limit > 0 {
+		c.budget.limit = limit
+	}
+	if resetErr == nil {
+		c.budget.reset = time.Unix(reset, 0)
+	}
+}
+
+// request marshals the GraphQL payload and performs one POST, returning the raw
+// response body. Shared by Fetch and FetchMany. The throttle is claimed inside the
+// call, so a request the gate admits still keeps the throttle's penalty.
 func (c *Client) request(ctx context.Context, gql string, variables any) ([]byte, error) {
 	body, err := json.Marshal(map[string]any{"query": gql, "variables": variables})
 	if err != nil {
 		return nil, fmt.Errorf("anilist: marshal request: %w", err)
 	}
-	return httpx.Do(ctx,
-		func(ctx context.Context) ([]byte, error) {
-			if err := c.throttle.wait(ctx); err != nil {
-				return nil, err
-			}
-			raw, err := c.do(ctx, body)
-			if err != nil {
-				return nil, err
-			}
-			// Classify a server-side failure delivered inside a successful envelope
-			// here, at the retry boundary: past this point httpx has recorded the
-			// attempt as a success and the class can never be retried.
-			if transientErr := transientEnvelopeError(raw); transientErr != nil {
-				return nil, transientErr
-			}
-			return raw, nil
-		},
-		httpx.WithMaxAttempts(maxAttempts),
-		httpx.WithBaseDelay(baseDelay),
-		httpx.WithLabel("anilist"),
-		httpx.WithLogger(c.log),
-		httpx.WithRateLimitRetry(maxRetryAfter),
-		// Demote httpx's terminal "http retries exhausted" line to Debug: every
-		// exhausted request is republished by the matcher with strictly more context,
-		// so leaving both at Warn reports one AniList outage twice. Demoting rather
-		// than dropping the logger keeps the per-attempt retry diagnostics.
-		httpx.WithExhaustedLevel(slog.LevelDebug))
+	var raw []byte
+	err = c.call(ctx, func(ctx context.Context) (err error) {
+		raw, err = httpclient.Do(ctx,
+			func(ctx context.Context) ([]byte, error) {
+				if waitErr := c.throttle.wait(ctx); waitErr != nil {
+					return nil, waitErr
+				}
+				return c.do(ctx, body)
+			},
+			httpclient.WithMaxAttempts(1),
+			httpclient.WithLabel("anilist"),
+			httpclient.WithLogger(c.log),
+			httpclient.WithObserver(c.observer),
+			// The matcher logs every failed lookup with more context.
+			httpclient.WithExhaustedLevel(slog.LevelDebug))
+		return err
+	})
+	return raw, err
+}
+
+// call runs fn once, as a background call on the client's binding when it
+// has one.
+func (c *Client) call(ctx context.Context, fn func(context.Context) error) error {
+	if c.bind == nil {
+		return fn(ctx)
+	}
+	return c.bind.Call(ctx, callgate.Background, fn)
 }
 
 // Fetch returns the AniList media for the given ID, or ErrNotFound when AniList has no
-// such anime. It throttles before the request and retries transient failures and 429s
-// (honoring Retry-After). A non-positive id is rejected without a request.
+// such anime. It throttles before its one request. A non-positive id is rejected
+// without a request.
 func (c *Client) Fetch(ctx context.Context, aniListID int) (Media, error) {
 	if aniListID <= 0 {
 		return Media{}, fmt.Errorf("anilist: invalid media id %d", aniListID)
@@ -312,7 +354,7 @@ func (c *Client) Fetch(ctx context.Context, aniListID int) (Media, error) {
 }
 
 // FetchMany resolves many AniList ids in batched requests (up to batchSize ids each,
-// every batch throttled and retried like Fetch). BatchResult owns what its fields mean.
+// every batch throttled like Fetch). BatchResult owns what its fields mean.
 //
 // A TOTAL failure (no chunk completed) returns a zero BatchResult with the error, so
 // every id reads VerdictUnrequested and an all-not-found batch is distinguishable from
@@ -420,7 +462,7 @@ func retainRequested(page map[int]Media, chunk []int) error {
 	return first
 }
 
-// do performs one GraphQL POST attempt, translating a 429 into a *httpx.RateLimitError
+// do performs one GraphQL POST attempt, translating a 429 into a 429 *httpclient.StatusError
 // carrying a capped Retry-After hint and reading the rate headers on every response
 // that is not itself a rate limit, to pre-empt the next 429.
 func (c *Client) do(ctx context.Context, body []byte) ([]byte, error) {
@@ -437,9 +479,10 @@ func (c *Client) do(ctx context.Context, body []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	c.recordBudget(resp.Header)
 
 	if resp.StatusCode == http.StatusTooManyRequests {
-		httpx.DrainClose(resp.Body)
+		httpclient.DrainClose(resp.Body)
 		return nil, c.rateLimitError(resp)
 	}
 	// The budget headers are read on EVERY response that is not itself a rate limit,
@@ -449,20 +492,17 @@ func (c *Client) do(ctx context.Context, body []byte) ([]byte, error) {
 	// envelope, so that body passes through to the parser for Fetch's ErrNotFound.
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNotFound {
 		c.observeRateHeaders(resp)
-		httpx.DrainClose(resp.Body)
-		statusErr := httpx.CheckHTTPStatus(resp)
+		httpclient.DrainClose(resp.Body)
+		statusErr := httpclient.CheckStatus(resp)
 		if statusErr == nil {
 			statusErr = fmt.Errorf("anilist: unexpected status %d", resp.StatusCode)
-		}
-		if retryableUpstreamStatus(resp.StatusCode) {
-			return nil, httpx.MarkTransient(statusErr)
 		}
 		return nil, statusErr
 	}
 
 	// ReadLimitedBody closes the body and fails loud with a distinct error on an
 	// over-cap body, so an oversized response is not a silently truncated payload.
-	respBody, err := httpx.ReadLimitedBody(resp.Body, maxBodyBytes)
+	respBody, err := httpclient.ReadLimitedBody(resp.Body, maxBodyBytes)
 	if err != nil {
 		c.observeRateHeaders(resp)
 		return nil, fmt.Errorf("anilist: read response: %w", err)
@@ -505,12 +545,12 @@ func resetWait(resp *http.Response) time.Duration {
 
 // rateLimitError handles a 429 response: it derives a capped wait from Retry-After (or
 // X-RateLimit-Reset, or the default), penalizes the throttle, and returns the
-// *httpx.RateLimitError carrying that wait as its retry hint.
+// 429 *httpclient.StatusError carrying that wait as its RetryAfter.
 func (c *Client) rateLimitError(resp *http.Response) error {
 	// ParseRetryAfterResponse, not ParseRetryAfter: the latter caps at 60s INSIDE the
 	// library, so a longer stated window could never reach the politeness ceiling and
 	// the two 429 shapes would disagree for no reason the upstream expressed.
-	wait := httpx.ParseRetryAfterResponse(resp)
+	wait := httpclient.ParseRetryAfterResponse(resp)
 	if wait <= 0 {
 		// A 429 without a usable Retry-After often still carries the window end in
 		// X-RateLimit-Reset, which keeps the bounded attempts out of one rate window.
@@ -524,13 +564,12 @@ func (c *Client) rateLimitError(resp *http.Response) error {
 	c.log.Warn("anilist rate limited (429); backing off",
 		"retry_after", wait.Round(time.Second),
 		"upstream_retry_after", upstream.Round(time.Second))
-	return &httpx.RateLimitError{Msg: "anilist: rate limited (429)", RetryAfter: wait}
+	return fmt.Errorf("anilist: rate limited: %w", &httpclient.StatusError{Code: http.StatusTooManyRequests, RetryAfter: wait})
 }
 
 // backOff caps an upstream-supplied wait at the POLITENESS ceiling
 // (maxThrottlePenalty), counts it, and penalizes the shared throttle, returning the
-// capped value the caller logs. It is deliberately NOT maxRetryAfter, the per-attempt
-// ceiling httpx enforces itself. An absurd value is clamped like any other but also
+// capped value the caller logs. An absurd value is clamped like any other but also
 // warned, since silently rendering a 24h header as minutes leaves no trace.
 func (c *Client) backOff(wait time.Duration) time.Duration {
 	if wait >= implausibleWindow {
@@ -581,8 +620,8 @@ type gqlMedia struct {
 }
 
 // maxTitleBytes is the per-title wire limit. The 1 MiB body cap bounds each response,
-// but a decoded title outlives the request in the matcher's memo and state.json, so a
-// compromised upstream could otherwise inflate state one near-cap title at a time. An
+// but a decoded title outlives the request in the memo row (inputs.anilist_memo), so a
+// compromised upstream could otherwise inflate it one near-cap title at a time. An
 // over-limit title is DROPPED from the record's title set, never truncated (which
 // could forge a false normalized-title match) and never fatal to the record.
 const maxTitleBytes = 1024
@@ -599,7 +638,7 @@ func (m *gqlMedia) toMedia() (Media, error) {
 	// future title field cannot be validated in one place and dropped in the other.
 	// A defective title costs the record THAT TITLE, not its siblings: each of the
 	// three is an independent fact, memoized and republished on its own, and the byte
-	// cap already stops any single title from inflating state.json.
+	// cap already stops any single title from inflating the memo row.
 	wireTitles := make([]string, 0, 3)
 	for _, t := range []string{m.Title.Romaji, m.Title.English, m.Title.Native} {
 		if len(t) > maxTitleBytes || unsafeWireText(t) {
@@ -650,9 +689,9 @@ func knownFormat(format string) string {
 // unsafeWireText reports whether an untrusted AniList TITLE must be rejected rather
 // than sanitized or memoized. JSON escapes are valid UTF-8 wire bytes but may decode to
 // U+FFFD, controls, line separators or bidi controls; titlekey.Normalize would strip
-// those runes into a forged match key, and a title outlives the request in state.json.
+// those runes into a forged match key, and a title outlives the request in the memo row.
 func unsafeWireText(s string) bool {
-	return strings.ContainsRune(s, utf8.RuneError) || runesafe.SanitizeSingleLine(s) != s
+	return strings.ContainsRune(s, utf8.RuneError) || textsafe.SanitizeSingleLine(s) != s
 }
 
 // gqlError is the GraphQL error object shared by both response envelopes.
@@ -677,7 +716,7 @@ type gqlErrors []gqlError
 // no pre-check here, since a nil slice is exactly this field's null contract.
 func (l *gqlErrors) UnmarshalJSON(data []byte) error {
 	*l = nil
-	dec := jsoncap.NewDecoder(bytes.NewReader(data), 0)
+	dec := jsonx.NewDecoder(bytes.NewReader(data), 0)
 	records, err := dec.Array(nil, maxEnvelopeErrors, "errors",
 		func(e *gqlError) error { return dec.Decode(e) })
 	if err != nil {
@@ -700,11 +739,11 @@ type gqlResponse struct {
 // sanitizeUpstreamMessage bounds and cleans an untrusted upstream error message before
 // it is wrapped into an error that reaches the logs: the strict single-line policy
 // (controls, line separators and bidi controls become spaces) plus a 200-byte cap on a
-// rune boundary. The composition lives in runesafe.SanitizeSingleLineBounded, so a fix
+// rune boundary. The composition lives in textsafe.SanitizeSingleLineBounded, so a fix
 // to the preset belongs there rather than in either app-side wrapper.
 func sanitizeUpstreamMessage(s string) string {
 	const maxLen = 200
-	return runesafe.SanitizeSingleLineBounded(s, maxLen)
+	return textsafe.SanitizeSingleLineBounded(s, maxLen)
 }
 
 // mediaQueryError wraps an upstream GraphQL error into the plain
@@ -736,14 +775,14 @@ func classifyNullMedia(errs []gqlError) error {
 // UTF-8: json.Unmarshal replaces malformed UTF-8 inside JSON strings with U+FFFD
 // instead of failing, so a wire title with invalid bytes could lossily normalize to a
 // legitimate title key, be title-matched, and be memoized. That half stays app-side
-// because it is a CONTENT policy. Structure: jsoncap.Preflight owns the rest, because
+// because it is a CONTENT policy. Structure: jsonx.Preflight owns the rest, because
 // encoding/json applies the LAST duplicate object key and discards the earlier value
 // unseen, erasing the evidence every downstream invariant relies on.
 func validateResponse(raw []byte) error {
 	if !utf8.Valid(raw) {
 		return errors.New("anilist: response is not valid UTF-8")
 	}
-	if err := jsoncap.Preflight(bytes.NewReader(raw)); err != nil {
+	if err := jsonx.Preflight(bytes.NewReader(raw)); err != nil {
 		return fmt.Errorf("anilist: ambiguous response JSON: %w", err)
 	}
 	return nil
@@ -835,7 +874,7 @@ func (l *boundedMediaList) UnmarshalJSON(data []byte) error {
 	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
 		return nil
 	}
-	dec := jsoncap.NewDecoder(bytes.NewReader(data), 0)
+	dec := jsonx.NewDecoder(bytes.NewReader(data), 0)
 	records, err := dec.Array(nil, batchSize, "media",
 		func(m *json.RawMessage) error { return dec.Decode(m) })
 	if err != nil {
@@ -1010,7 +1049,7 @@ type throttle struct {
 func (t *throttle) wait(ctx context.Context) error {
 	slot := t.reserveSlot()
 	for {
-		if err := httpx.SleepCtx(ctx, time.Until(slot)); err != nil {
+		if err := httpclient.SleepCtx(ctx, time.Until(slot)); err != nil {
 			return err
 		}
 		t.mu.Lock()
@@ -1040,6 +1079,12 @@ func (t *throttle) reserveSlotLocked(now time.Time) time.Time {
 	}
 	t.next = start.Add(t.interval)
 	return start
+}
+
+func (t *throttle) penalty() time.Time {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.penaltyUntil
 }
 
 // penalize pushes the next slot out by at least d from now and advances the penalty

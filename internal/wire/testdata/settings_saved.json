@@ -1,0 +1,26 @@
+{
+  "changed": 28,
+  "seq": 90312,
+  "saved_at": "2026-11-09T14:30:00Z",
+  "filters": {
+    "exclude_tags": {
+      "remux": [
+        "best"
+      ]
+    },
+    "arr_tags_include": [],
+    "arr_tags_exclude": [
+      "4k"
+    ],
+    "ignore": [
+      21
+    ],
+    "exclude_remux": false,
+    "require_dual_audio": true,
+    "exclude_specials": false,
+    "animebytes": false
+  },
+  "part": "filters",
+  "tag": "9f86d081884c7d65.8",
+  "version": 8
+}

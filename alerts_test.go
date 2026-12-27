@@ -1,0 +1,154 @@
+package main
+
+import (
+	"maps"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"go.yaml.in/yaml/v3"
+)
+
+// shippedAlerts holds every alert name a released rule file has carried:
+// "" for one still in alerts/promql.yaml, else the alert now covering its
+// condition or "removed: <why>". Deleting or renaming a rule fails the test
+// until its entry here records the decision.
+var shippedAlerts = map[string]string{
+	"SeadexScoutDown":                "",
+	"SeadexScoutFault":               "",
+	"SeadexScoutUpstreamUnavailable": "",
+	"SeadexScoutLibraryDegraded":     "",
+	"SeadexScoutFeedNotRead":         "",
+	"SeadexScoutScanStalled":         "",
+	"SeadexScoutReconcileStalled":    "",
+	"SeadexScoutStoreUnavailable":    "",
+	"SeadexScoutRestarting":          "",
+	"SeadexScoutBetterReleaseFound":  "",
+	"SeadexScoutMixedGroupManual":    "",
+	"SeadexScoutReleaseUnverifiable": "",
+	"SeadexScoutCycleError":          "SeadexScoutFault",
+	"SeadexScoutFeedNotPolled":       "SeadexScoutFeedNotRead",
+	"SeadexScoutReportWritten":       "removed: the report command is gone",
+	"SeadexScoutRecoveryMode":        "SeadexScoutStoreUnavailable",
+}
+
+func TestAlertsReadExportedFamilies(t *testing.T) {
+	exported := exportedFamilies(t)
+	for alert, expr := range readPromRules(t) {
+		t.Run(alert, func(t *testing.T) {
+			names := promMetricNames(expr)
+			if len(names) == 0 {
+				t.Fatalf("no metric name found in %q", expr)
+			}
+			for _, name := range names {
+				// up is the scraper's own series, never on the page.
+				if name != "up" && !exported[name] {
+					t.Errorf("reads %s, which /metrics does not export", name)
+				}
+			}
+		})
+	}
+}
+
+func TestShippedAlertsLeaveByARecordedDecision(t *testing.T) {
+	rules := readPromRules(t)
+	for alert := range rules {
+		if _, ok := shippedAlerts[alert]; !ok {
+			t.Errorf("%s is not in shippedAlerts", alert)
+		}
+	}
+	for alert, now := range shippedAlerts {
+		_, inFile := rules[alert]
+		switch {
+		case now == "" && !inFile:
+			t.Errorf("%s left alerts/promql.yaml; record its successor or its removal in shippedAlerts", alert)
+		case now != "" && inFile:
+			t.Errorf("%s is in the file but recorded as %q", alert, now)
+		case now != "" && !strings.HasPrefix(now, "removed: "):
+			if _, ok := rules[now]; !ok {
+				t.Errorf("%s's successor %s is not in the file", alert, now)
+			}
+		}
+	}
+}
+
+// exportedFamilies are the family names of the registry compose builds.
+// Gather lists a declared family with no samples too, so the release
+// family counts with an empty ledger.
+func exportedFamilies(t *testing.T) map[string]bool {
+	t.Helper()
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	fams, err := p.c.metrics.Gather(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]bool{}
+	for i := range fams {
+		out[fams[i].Name] = true
+	}
+	return out
+}
+
+// readPromRules returns alerts/promql.yaml's expressions by alert name.
+func readPromRules(t *testing.T) map[string]string {
+	t.Helper()
+	raw, err := os.ReadFile("alerts/promql.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f struct {
+		Groups []struct {
+			Rules []struct {
+				Alert string `yaml:"alert"`
+				Expr  string `yaml:"expr"`
+			} `yaml:"rules"`
+		} `yaml:"groups"`
+	}
+	if err := yaml.Unmarshal(raw, &f); err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]string{}
+	for _, g := range f.Groups {
+		for _, r := range g.Rules {
+			if _, dup := out[r.Alert]; dup {
+				t.Errorf("alert %s twice", r.Alert)
+			}
+			out[r.Alert] = r.Expr
+		}
+	}
+	if len(out) == 0 {
+		t.Fatal("no rules in alerts/promql.yaml")
+	}
+	return out
+}
+
+var (
+	promString   = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
+	promMatchers = regexp.MustCompile(`\{[^}]*\}|\[[^\]]*\]`)
+	promLabels   = regexp.MustCompile(`\b(?:by|without|on|ignoring|group_left|group_right)\s*\([^)]*\)`)
+	promToken    = regexp.MustCompile(`[A-Za-z_:][A-Za-z0-9_:]*(\s*\()?|[0-9][0-9A-Za-z_.]*`)
+	promKeywords = map[string]bool{
+		"and": true, "or": true, "unless": true, "offset": true, "bool": true,
+		"by": true, "without": true, "on": true, "ignoring": true, "group_left": true, "group_right": true,
+		"inf": true, "nan": true,
+	}
+)
+
+// promMetricNames returns the metric names expr reads, sorted: every name
+// that is not a function call, a keyword, a label or a number.
+func promMetricNames(expr string) []string {
+	expr = promString.ReplaceAllString(expr, `""`)
+	expr = promMatchers.ReplaceAllString(expr, " ")
+	expr = promLabels.ReplaceAllString(expr, " ")
+	names := map[string]bool{}
+	for _, m := range promToken.FindAllStringSubmatch(expr, -1) {
+		tok := m[0]
+		if m[1] != "" || tok[0] >= '0' && tok[0] <= '9' || promKeywords[strings.ToLower(tok)] {
+			continue
+		}
+		names[tok] = true
+	}
+	return slices.Sorted(maps.Keys(names))
+}

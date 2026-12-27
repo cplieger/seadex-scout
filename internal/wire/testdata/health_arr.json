@@ -1,0 +1,57 @@
+{
+  "walk": {
+    "unread": [
+      {
+        "failure": {
+          "code": "arr_timeout",
+          "deadline_ms": 30000
+        },
+        "arr_id": 501
+      }
+    ],
+    "unread_more": 2
+  },
+  "component": {
+    "since": "2026-11-09T12:00:00Z",
+    "episode": {
+      "started": "2026-11-09T12:00:00Z",
+      "failure": {
+        "code": "arr_unreachable",
+        "cause": "refused"
+      },
+      "component": "arr:sonarr",
+      "arr": "sonarr",
+      "reason": "walk_failed",
+      "worst": "failing",
+      "id": 12
+    },
+    "failure": {
+      "code": "arr_unreachable",
+      "cause": "refused"
+    },
+    "id": "arr:sonarr",
+    "kind": "arr",
+    "arr": "sonarr",
+    "state": "failing",
+    "reason": "walk_failed"
+  },
+  "episodes": [
+    {
+      "started": "2026-11-09T12:00:00Z",
+      "failure": {
+        "code": "arr_unreachable",
+        "cause": "refused"
+      },
+      "component": "arr:sonarr",
+      "arr": "sonarr",
+      "reason": "walk_failed",
+      "worst": "failing",
+      "id": 12
+    }
+  ],
+  "store_epoch": "0123456789abcdeffedcba9876543210",
+  "build": "v3.0.0-dev.3",
+  "rev": 4812,
+  "seq": 90311,
+  "wire": 1
+}

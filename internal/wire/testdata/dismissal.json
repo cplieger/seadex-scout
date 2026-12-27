@@ -1,0 +1,11 @@
+{
+  "at": "2026-11-09T12:00:00Z",
+  "id": "154587:sonarr",
+  "arr": "sonarr",
+  "release_key": "0123456789abcdef0123456789abcdef",
+  "action": "better_release",
+  "groups": [
+    "SubsPlease"
+  ],
+  "al_id": 154587
+}

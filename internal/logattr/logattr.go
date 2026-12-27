@@ -1,31 +1,37 @@
-// Package logattr renders untrusted strings as bounded, sanitized slog attribute
-// values, and is the ONE home for the app's structured-attribute volume policy.
-// Sanitization keeps CR/LF, which a JSON sink needs. Capping happens BEFORE
-// sanitizing throughout, so the budget bounds the WORK and not just the output.
+// Package logattr renders untrusted strings as bounded, sanitized slog
+// attribute values: Text and URL for a line, one line each, and Cap, which
+// keeps CR/LF, for a value a later step bounds again. Text, Texts and Cap cap
+// before they sanitize, so the budget bounds the work and not just the output.
 package logattr
 
 import (
+	"net/netip"
+	"net/url"
 	"strings"
 
-	"github.com/cplieger/runesafe/v3"
+	"github.com/cplieger/go/textsafe"
 )
 
-// MaxBytes is the per-attribute volume budget every untrusted value is rendered
-// under. It mirrors keyenc.MaxComponentBytes, the bound the dedupe-key path
-// already applies to the same SeaDex data, so one hostile entry cannot amplify
-// memory in the 256 MiB container.
+// MaxBytes is Cap's volume budget. It mirrors keyenc.MaxComponentBytes, the
+// bound the dedupe-key path already applies to the same SeaDex data, so one
+// hostile entry cannot amplify memory in the 256 MiB container.
 const MaxBytes = 8 << 10
 
 // TruncMarker is the suffix a truncated value carries, so a reader can tell a cut
 // value from an honest one.
 const TruncMarker = "..."
 
-// Cap renders one untrusted single-value attribute: an honest value passes
-// byte-identical, an oversized one is cut on a rune boundary and marked.
+// Cap renders one untrusted value under MaxBytes: an honest value passes
+// byte-identical, an oversized one is cut on a rune boundary and marked, the
+// marker past the budget.
 func Cap(s string) string {
-	j := NewJoiner()
-	j.Write(s)
-	return j.String()
+	b := textsafe.NewBudget(MaxBytes, "")
+	b.Write(s)
+	text, cut := b.Result()
+	if cut {
+		return text + TruncMarker
+	}
+	return text
 }
 
 // linkDestEscaper backs EscapeLinkDestination; built once, safe for concurrent use.
@@ -42,69 +48,72 @@ var linkDestEscaper = strings.NewReplacer(
 // and every ASCII whitespace form.
 func EscapeLinkDestination(s string) string { return linkDestEscaper.Replace(s) }
 
-// Joiner renders a multi-source attribute under Cap's byte budget WITHOUT first
-// materializing the untrusted aggregate: the joined-then-capped shape allocated
-// the full aggregate, a plausible OOM kill of the container. Honest values stay
-// byte-identical to that form, because runesafe.Sanitize is a per-rune map.
-type Joiner struct {
-	b *runesafe.Budget
-	// dropped records a unit WritePair refused whole. Nothing was written, so
-	// runesafe.Budget's own cut stays unlatched and cannot carry the fact.
-	dropped bool
-}
+// MaxTextBytes bounds upstream or user text in a line attribute, and
+// MaxURLBytes a URL's rendering.
+const (
+	MaxTextBytes = 512
+	MaxURLBytes  = 256
+)
 
-// NewJoiner returns a joiner with the full per-attribute budget. The marker is
-// charged OUTSIDE the budget (see String), which is this package's own contract.
-func NewJoiner() *Joiner { return &Joiner{b: runesafe.NewBudget(MaxBytes, "")} }
-
-// Write appends the sanitized prefix of raw that still fits the budget and reports
-// whether the joiner can still accept more. The cap runs first, so the sanitizer
-// never walks an unbounded string; sanitizing can GROW a string (each invalid
-// UTF-8 byte becomes the three-byte U+FFFD), so the result is re-capped.
-func (j *Joiner) Write(raw string) bool { return j.b.Write(raw) }
-
-// WriteSep appends a fixed ASCII separator (never untrusted data) against the same
-// budget, so a hostile piece count cannot grow the attribute past it either.
-func (j *Joiner) WriteSep(sep string) bool { return j.Write(sep) }
-
-// WritePair appends left+sep+right as ONE unit: the triple lands whole or not at
-// all. Charged piece by piece the budget can run out mid-triple, and a reader
-// splitting the attribute on sep then sees a key standing where a value belongs.
-// The refusal marks the aggregate truncated, so the elision stays visible.
-//
-// The fit is measured on the SANITIZED pieces under the remaining budget: a
-// raw-byte estimate would admit a pair the growth Write documents then cuts.
-func (j *Joiner) WritePair(left, sep, right string) bool {
-	room := j.remaining()
-	cleanLeft, leftCut := runesafe.SanitizeBudgeted(left, room, "")
-	cleanRight, rightCut := runesafe.SanitizeBudgeted(right, room, "")
-	if leftCut || rightCut || len(cleanLeft)+len(sep)+len(cleanRight) > room {
-		j.dropped = true
-		return false
-	}
-	// Sanitizing is idempotent and each piece already fits, so these cannot cut.
-	return j.Write(cleanLeft) && j.WriteSep(sep) && j.Write(cleanRight)
-}
-
-// remaining reports the bytes the budget still accepts. Result reads the budget
-// without spending it, so the difference from MaxBytes is its own remainder.
-func (j *Joiner) remaining() int {
-	text, cut := j.b.Result()
-	if cut {
-		return 0
-	}
-	return MaxBytes - len(text)
-}
-
-// String returns the joined attribute, marked with TruncMarker when any source
-// was cut or refused - the same truncation signal a single capped value carries.
-func (j *Joiner) String() string {
-	text, cut := j.b.Result()
-	if cut {
-		return text + TruncMarker
-	}
-	if j.dropped {
-		return runesafe.CapBytes(text, max(0, MaxBytes-len(TruncMarker))) + TruncMarker
-	}
+// Text renders upstream or user text (a title, a group name, a key name)
+// for a line attribute: single-line and at most MaxTextBytes.
+func Text(s string) string {
+	text, _ := textsafe.SanitizeSingleLineCapped(s, MaxTextBytes, TruncMarker)
 	return text
+}
+
+// Texts renders several such values as one attribute joined by ", ", under
+// Text's bound for the whole.
+func Texts(xs []string) string {
+	b := textsafe.NewSingleLineBudget(MaxTextBytes, TruncMarker)
+	for i, x := range xs {
+		if i > 0 && !b.Write(", ") || !b.Write(x) {
+			break
+		}
+	}
+	text, _ := b.Result()
+	return text
+}
+
+// NotShown is URL's rendering of a URL it does not show.
+const NotShown = "(not shown)"
+
+// plainHost is the charset of a host name URL shows (an IP literal is
+// checked as an address): ASCII letters, digits, dots and hyphens, and the
+// underscore Docker allows in a service name.
+const plainHost = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_"
+
+// URL renders a URL for a line attribute as scheme://host[:port], only when
+// the scheme is http or https, the host is a plain DNS name or an IP address
+// without a zone (in canonical form), and the whole fits MaxURLBytes. Any
+// other non-empty value renders as NotShown, so no path, query, fragment or
+// user information reaches a line, in any encoding; "" stays "".
+func URL(s string) string {
+	if s == "" {
+		return ""
+	}
+	u, err := url.Parse(s)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return NotShown
+	}
+	host := u.Hostname()
+	if ip, err := netip.ParseAddr(host); err == nil {
+		if ip.Zone() != "" {
+			return NotShown
+		}
+		host = ip.String()
+		if ip.Is6() {
+			host = "[" + host + "]"
+		}
+	} else if host == "" || strings.Trim(host, plainHost) != "" {
+		return NotShown
+	}
+	shown := u.Scheme + "://" + host
+	if port := u.Port(); port != "" {
+		shown += ":" + port
+	}
+	if len(shown) > MaxURLBytes {
+		return NotShown
+	}
+	return shown
 }
