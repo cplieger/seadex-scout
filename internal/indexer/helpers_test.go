@@ -11,12 +11,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/tagfilter"
 )
 
-// noReads is a read budget that leaves every title read unmade.
-var noReads = readBudget{}
-
-// oneRead is a read budget that lets one title read through per unit.
-var oneRead = readBudget{reads: 1, within: time.Hour}
-
 // showTorrent is a single-episode release and showInfo the entry that places
 // it as Show S01E01.
 func showTorrent() seadex.Torrent {
@@ -27,7 +21,7 @@ func showTorrent() seadex.Torrent {
 }
 
 // bareShowTorrent is showTorrent with no resolution in its file name, so the
-// title built for it does not stand (stands) and a tracker's may be served.
+// title built for it takes that from a tracker's (completeTitle).
 func bareShowTorrent() seadex.Torrent {
 	tor := showTorrent()
 	tor.Files = []seadex.File{{Length: 1 << 30, Name: "Show - S01E01 [G].mkv"}}
@@ -70,9 +64,9 @@ func twinFilmInfo(id int) EntryInfo {
 
 // rebuildWith runs one pass of w over entries under info at now, with the
 // read budget reads.
-func rebuildWith(t *testing.T, w *FeedWriter, reads readBudget, now time.Time, entries []seadex.Entry, info EntryInfoFunc, kind Pass) {
+func rebuildWith(t *testing.T, w *FeedWriter, now time.Time, entries []seadex.Entry, info EntryInfoFunc, kind Pass) {
 	t.Helper()
-	w.reads, w.now = reads, func() time.Time { return now }
+	w.now = func() time.Time { return now }
 	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: info}, kind); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}

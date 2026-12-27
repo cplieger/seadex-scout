@@ -1458,8 +1458,7 @@ func TestServeLogsRSSPollAsFeed(t *testing.T) {
 // TestSeasonSearchMergesBothQueries pins how the two queries' results merge:
 // a pack only the query without the season finds is served; that query's
 // failure costs only its own results, after one attempt, and is warned once; a
-// result both return under one guid is served once, with the season query's
-// title; results under distinct guids are both served, the season query's
+// result both return under one guid is served once; results under distinct guids are both served, the season query's
 // first. The request line's raw count sums both pages.
 func TestSeasonSearchMergesBothQueries(t *testing.T) {
 	const aliasGUID = searchPackURL + "?alias=1"
@@ -1478,15 +1477,15 @@ func TestSeasonSearchMergesBothQueries(t *testing.T) {
 		},
 		"the query without the season fails": {
 			season: packUnder(searchSeasonPick, searchPackURL),
-			want:   []string{searchSeasonPick}, guids: []string{searchPackURL}, warned: 1, fetched: "1",
+			want:   []string{searchPackSynth}, guids: []string{searchPackURL}, warned: 1, fetched: "1",
 		},
 		"one guid, two titles": {
 			season: packUnder(searchSeasonPick, searchPackURL), broad: packUnder(searchPackTitle, searchPackURL),
-			want: []string{searchSeasonPick}, guids: []string{searchPackURL}, fetched: "2",
+			want: []string{searchPackSynth}, guids: []string{searchPackURL}, fetched: "2",
 		},
 		"distinct guids": {
 			season: packUnder(searchSeasonPick, searchPackURL), broad: packUnder(searchPackTitle, aliasGUID),
-			want: []string{searchSeasonPick, searchPackSynth}, guids: []string{searchPackURL, aliasGUID}, fetched: "2",
+			want: []string{searchPackSynth, searchPackSynth}, guids: []string{searchPackURL, aliasGUID}, fetched: "2",
 		},
 	}
 	for name, tt := range tests {
@@ -1608,7 +1607,7 @@ func TestSearchReplyBudget(t *testing.T) {
 			}
 			body := w.Body.String()
 			items, err := parseTorznab([]byte(body))
-			if err != nil || len(items) != 1 || items[0].Title != searchSeasonPick {
+			if err != nil || len(items) != 1 || items[0].Title != searchPackSynth {
 				t.Errorf("season search = %d items (%v), want the season query's result and no error\n%s", len(items), err, body)
 			}
 			if reason, _ := rec.AttrValueExact(broadFailedMsg, "reason"); rec.CountExact(broadFailedMsg) != 1 || reason != "reply budget" {
@@ -1752,7 +1751,7 @@ func TestSlowSeasonQuerySkipsTheSecondQuery(t *testing.T) {
 		})
 		body, _ := serveRaw(ix, "/nyaa", "t=tvsearch&q=Michiko+and+Hatchin&season=1&cat=5070")
 		items, err := parseTorznab([]byte(body))
-		if err != nil || len(items) != 1 || items[0].Title != searchSeasonPick {
+		if err != nil || len(items) != 1 || items[0].Title != searchPackSynth {
 			t.Errorf("season search = %d items (%v), want the season query's result\n%s", len(items), err, body)
 		}
 		if seasonCalls.Load() != 2 || broadCalls.Load() != 0 {
@@ -1814,6 +1813,8 @@ func TestSecondQueryKeepsThePagingDecision(t *testing.T) {
 	result := func(n int) packResult {
 		return packResult{fmt.Sprintf("%s v%d", searchSeasonPick, n), fmt.Sprintf("%s?alias=%d", searchPackURL, n), ""}
 	}
+	// With no title of its own each result keeps the tracker's, which tells them apart.
+	untitled := func(int) EntryInfo { return EntryInfo{TvdbID: 83475, Kind: KindSeries} }
 	page := func(results ...packResult) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			for i := range results {
@@ -1855,7 +1856,7 @@ func TestSecondQueryKeepsThePagingDecision(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var broadCalls atomic.Int64
 			log, rec := capture.New()
-			ix := loggedTwinIndexer(t, searchPackEntries(3080), searchPackInfo, seasonLegUpstream(page(tt.season...), page(tt.broad...), &broadCalls), Config{NyaaTorznabURL: "set"}, log)
+			ix := loggedTwinIndexer(t, searchPackEntries(3080), untitled, seasonLegUpstream(page(tt.season...), page(tt.broad...), &broadCalls), Config{NyaaTorznabURL: "set"}, log)
 			got, _ := serveTitles(t, ix, searchSeason+"&limit="+tt.limit)
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("season search with limit %s = %q, want %q", tt.limit, got, tt.want)

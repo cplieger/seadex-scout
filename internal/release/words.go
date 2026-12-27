@@ -19,6 +19,12 @@ type word struct {
 	text string
 }
 
+// lettered matches pattern with no letter beside it but the x of a count, as in
+// 2xFLAC, so Octopus names no Opus.
+func lettered(pattern string) *regexp.Regexp {
+	return regexp.MustCompile(`(?i)(?:^|[^\pL]|\dx)(?:` + pattern + `)(?:$|[^\pL])`)
+}
+
 // edged matches pattern as a token of its own.
 func edged(pattern string) *regexp.Regexp {
 	return regexp.MustCompile(`(?:^|[^\pL\pN])(?:` + pattern + `)(?:$|[^\pL\pN])`)
@@ -35,18 +41,18 @@ var (
 	}
 	videoWords = []word{
 		{edged(`AV1`), "AV1"},
-		{regexp.MustCompile(`(?i)hevc|[xh][ ._]?265`), "x265"},
-		{regexp.MustCompile(`(?i)avc|[xh][ ._]?264`), "x264"},
+		{lettered(`hevc|[xh][ ._]?265`), "x265"},
+		{lettered(`avc|[xh][ ._]?264`), "x264"},
 	}
 	depthWords = []word{{regexp.MustCompile(`(?i)10[ .\-]?bits?|hi10p?|ma10p`), "10bit"}}
 	audioWords = []word{
-		{regexp.MustCompile(`(?i)truehd`), "TrueHD"},
-		{regexp.MustCompile(`(?i)flac`), "FLAC"},
-		{regexp.MustCompile(`(?i)opus`), "Opus"},
+		{lettered(`truehd`), "TrueHD"},
+		{lettered(`flac`), "FLAC"},
+		{lettered(`opus`), "Opus"},
 		{edged(`(?i:dts(?:[ \-.]?hd)?(?:[ \-.]?ma)?)`), "DTS"},
-		{regexp.MustCompile(`(?i)e-?ac-?3|ddp`), "EAC3"},
+		{lettered(`e-?ac-?3|ddp`), "EAC3"},
 		{edged(`(?i:ac-?3)`), "AC3"},
-		{regexp.MustCompile(`(?i)aac`), "AAC"},
+		{lettered(`aac`), "AAC"},
 	}
 )
 

@@ -42,15 +42,3 @@ func TestParseWords(t *testing.T) {
 		})
 	}
 }
-
-// TestStatesQuality: a resolution or a DVD is a quality Sonarr reads; a source
-// alone is none.
-func TestStatesQuality(t *testing.T) {
-	for title, want := range map[string]bool{
-		"Show S01 1080p BluRay [G]": true, "Show S01 1920x1080 [G]": false, "Show S01 DVD [G]": true, "Show S01 BluRay [G]": false, "Show S01 [G]": false,
-	} {
-		if got := StatesQuality(title); got != want {
-			t.Errorf("StatesQuality(%q) = %v, want %v", title, got, want)
-		}
-	}
-}

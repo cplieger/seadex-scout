@@ -211,12 +211,6 @@ func Classify(in *Input) Release {
 	}
 }
 
-// StatesQuality reports whether title states a resolution, or a DVD source,
-// which Sonarr reads a quality from without one.
-func StatesQuality(title string) bool {
-	return detectResolution(title) != "" || ParseSource(title) == SourceDVD
-}
-
 // detectResolution extracts the normalized resolution height from evidence
 // text via reResolution's capture group (the edge characters the pattern
 // consumes around it are not part of the value), or "" when no marker is

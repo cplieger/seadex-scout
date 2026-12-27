@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,9 +51,10 @@ func TestASeasonByTheEntrysCount(t *testing.T) {
 	}
 }
 
-// TestAPartOfASeasonNeedsItsEpisodes: a pack is labeled with the entry's part of
-// a season only when its files are that many episodes in one run, wherever they
-// count from; any other pack gets the season.
+// TestAPartOfASeasonNeedsItsEpisodes: a pack of an entry that shares its season
+// is labeled with the episodes its files are, wherever they count from, with the
+// season when it holds more than the entry, and with nothing when its numbers do
+// not tell.
 func TestAPartOfASeasonNeedsItsEpisodes(t *testing.T) {
 	info := EntryInfo{
 		Title: "Show", Kind: KindSeries, TvdbID: routedTvdbID, Season: 1, SeasonKnown: true,
@@ -67,7 +69,10 @@ func TestAPartOfASeasonNeedsItsEpisodes(t *testing.T) {
 		"numbers of the whole series":  {files: []string{"Show - 51.mkv", "Show - 52.mkv", "Show - 53.mkv", "Show - 54.mkv"}, want: "Show S01E13-E16 [G]"},
 		"a file of two episodes":       {files: []string{"Show S01E13-E14.mkv", "Show S01E15-E16.mkv"}, want: "Show S01E13-E16 [G]"},
 		"as many files, more episodes": {files: []string{"Show S01E13-E14.mkv", "Show S01E15.mkv", "Show S01E16.mkv", "Show S01E17.mkv"}, want: "Show S01 [G]"},
-		"a gap":                        {files: []string{"Show - 01.mkv", "Show - 02.mkv", "Show - 03.mkv", "Show - 05.mkv"}, want: "Show S01 [G]"},
+		"a part of the part":           {files: []string{"Show S01E14.mkv", "Show S01E15.mkv"}, want: "Show S01E14-E15 [G]"},
+		"the whole season and more":    {files: []string{"Show S01E12.mkv", "Show S01E13.mkv", "Show S01E14.mkv", "Show S01E15.mkv", "Show S01E16.mkv"}, want: "Show S01 [G]"},
+		"beside the part":              {files: []string{"Show S01E14.mkv", "Show S01E15.mkv", "Show S01E16.mkv", "Show S01E17.mkv"}, want: "Show [G]"},
+		"a gap":                        {files: []string{"Show - 01.mkv", "Show - 02.mkv", "Show - 03.mkv", "Show - 05.mkv"}, want: "Show [G]"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			tor := filesTorrent(tc.files...)
@@ -140,7 +145,7 @@ func TestTwoEntriesDisagreeOnAnEpisode(t *testing.T) {
 			}
 			path := filepath.Join(t.TempDir(), "feed.json")
 			seedEmptyFeed(t, path)
-			rebuildWith(t, newTestWriter(path, "", false), testReads, time.Now().UTC(), entries, func(id int) EntryInfo { return tc.infos[id-1] }, QuickPass)
+			rebuildWith(t, newTestWriter(path, "", false), time.Now().UTC(), entries, func(id int) EntryInfo { return tc.infos[id-1] }, QuickPass)
 			if got := titlesOf(served(t, path, requesterTV)); !slices.Equal(got, []string{tc.want}) {
 				t.Errorf("RSS = %q, want %q", got, tc.want)
 			}
@@ -148,28 +153,15 @@ func TestTwoEntriesDisagreeOnAnEpisode(t *testing.T) {
 	}
 }
 
-// TestStands: an own title says all Sonarr needs with a season or episode and a
-// quality; a bare number, which may count the series, is no place.
-func TestStands(t *testing.T) {
-	for title, want := range map[string]bool{
-		"Show S01 1080p BluRay [G]": true, "Show S01E05 1080p [G]": true, "Show S01E13-E24 720p [G]": true, "Show S00E03 DVD [G]": true, "Show S01E100 1080p [G]": true,
-		"Show S01 [G]": false, "Show S01 BluRay [G]": false, "Show 1080p [G]": false, "Show - 05 1080p [G]": false, "S01 1080p": false, "": false,
-	} {
-		if got := stands(title); got != want {
-			t.Errorf("stands(%q) = %v, want %v", title, got, want)
-		}
-	}
-}
-
-// TestAStandingTitleTakesNoTrackerTitle: a full pass asks no tracker about a row
-// whose own title stands, and a tracker title an earlier pass cached does not
-// replace it; a row without a quality is asked about and takes the answer.
-func TestAStandingTitleTakesNoTrackerTitle(t *testing.T) {
-	const cached, asked = "[G] Show S02 [1080p]", "[G] Show - S01E02 (1080p)"
+// TestACompleteTitleTakesNothingFromTheTracker: a full pass asks no tracker about a row
+// whose own title is complete, and a tracker title an earlier pass cached does
+// not change it; a row without a quality is asked about and takes that alone.
+func TestACompleteTitleTakesNothingFromTheTracker(t *testing.T) {
+	const cached, asked = "[G] Show S02 [BD 720p]", "[G] Show S09 (BD 1080p)"
 	mock, srv := newHarvestMock(func(int) string { return torznabBody(torznabItem(asked, "https://nyaa.si/view/2")) })
 	defer srv.Close()
 	entries := []seadex.Entry{
-		nyaaEntry(1, 1, true, "Show - S01E01 (1080p) [G].mkv"),
+		nyaaEntry(1, 1, true, "Show - S01E01 (WEB-DL 1080p) [G].mkv"),
 		nyaaEntry(2, 2, true, "Show - S01E02 [G].mkv"),
 	}
 	path := filepath.Join(t.TempDir(), "feed.json")
@@ -180,13 +172,98 @@ func TestAStandingTitleTakesNoTrackerTitle(t *testing.T) {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	feed := readSnapshotFile(t, path).NyaaFeed
-	if got, want := journalItemForKey(t, feed, "nyaa:1").Title, "Show S01E01 1080p"; got != want {
-		t.Errorf("the standing title = %q, want its own %q", got, want)
+	if got, want := journalItemForKey(t, feed, "nyaa:1").Title, "Show S01E01 1080p WEB-DL"; got != want {
+		t.Errorf("the complete title = %q, want %q", got, want)
 	}
-	if got := journalItemForKey(t, feed, "nyaa:2").Title; got != asked {
-		t.Errorf("the title without a quality = %q, want the tracker's %q", got, asked)
+	if got, want := journalItemForKey(t, feed, "nyaa:2").Title, "Show S01E02 1080p BluRay"; got != want {
+		t.Errorf("the title without a quality = %q, want %q", got, want)
 	}
 	if n := mock.calls(); n != 1 {
-		t.Errorf("the pass sent %d queries, want 1: none for the standing title", n)
+		t.Errorf("the pass sent %d queries, want 1: none for the complete title", n)
+	}
+}
+
+// TestCompleted: a title of this app takes from the tracker's title the
+// resolution, source and Remux it lacks and nothing else, beside its placement,
+// or before the group where it has none.
+func TestCompleted(t *testing.T) {
+	for name, tc := range map[string]struct{ own, tracker, want string }{
+		"a source":                           {"Show S01 1080p FLAC [G]", "[G] Show 2 (BD 1080p HEVC FLAC)", "Show S01 BluRay 1080p FLAC [G]"},
+		"a source and Remux":                 {"Show S01E05 1080p [G]", "[G] Show - 05 [BD Remux 1080p]", "Show S01E05 BluRay Remux 1080p [G]"},
+		"the whole quality":                  {"Show S02 [G]", "Show Season 3 720p WEB-DL-G", "Show S02 720p WEB-DL [G]"},
+		"a DVD":                              {"Show S01 [G]", "[G] Show (DVD)", "Show S01 DVD [G]"},
+		"beside a bare number":               {"Show - 05 [G]", "[G] Show - 05 (WEB 1080p)", "Show - 05 1080p WEB-DL [G]"},
+		"beside a run of specials":           {"Show S00E13-E15 [G]", "[G] Show Movies (BD 1080p)", "Show S00E13-E15 1080p BluRay [G]"},
+		"a name with dots":                   {"Show.S01E15.1080p", "Show.S01E03.1080p.BluRay-G", "Show.S01E15 BluRay.1080p"},
+		"a film":                             {"Film (2014) [G]", "[G] Film (2014) (BD Remux 1080p)", "Film (2014) 1080p BluRay Remux [G]"},
+		"a film with no group":               {"Film (2014)", "Film 1080p BluRay-G", "Film (2014) 1080p BluRay"},
+		"a source with no resolution":        {"Show S01 [G]", "[G] Show (BD)", "Show S01 [G]"},
+		"another resolution":                 {"Show S01 1080p [G]", "[G] Show (BD 720p)", "Show S01 1080p [G]"},
+		"nothing the tracker's title states": {"Show S01 1080p [G]", "[G] Show - 01~12", "Show S01 1080p [G]"},
+		"a complete title":                   {"Show S01 1080p WEB-DL [G]", "[G] Show S04 (BD Remux 1080p)", "Show S01 1080p WEB-DL [G]"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := completed(tc.own, tc.tracker); got != tc.want {
+				t.Errorf("completed(%q, %q) = %q, want %q", tc.own, tc.tracker, got, tc.want)
+			}
+		})
+	}
+	long := "Show S01 " + strings.Repeat("x", maxPersistedFieldBytes-9)
+	if got := completed(long, "[G] Show (BD 1080p)"); got != long {
+		t.Errorf("a title at the field cap grew to %d bytes, want it unchanged", len(got))
+	}
+}
+
+// TestCompleteTitle: a resolution and a source, or a DVD, is a quality; a
+// resolution alone reads as HDTV and a source alone as nothing.
+func TestCompleteTitle(t *testing.T) {
+	for title, want := range map[string]bool{
+		"Show S01 1080p BluRay [G]": true, "Show S01 DVD [G]": true, "Show S01 1080p [G]": false, "Show S01 BluRay [G]": false, "Show S01 [G]": false,
+	} {
+		if got := completeTitle(title); got != want {
+			t.Errorf("completeTitle(%q) = %v, want %v", title, got, want)
+		}
+	}
+}
+
+// TestSearchServesTheAgreedTitle: Sonarr gets the title the holders agree on
+// with the tracker's quality, whatever the tracker's title reads as, else the
+// tracker's; Radarr always the tracker's.
+func TestSearchServesTheAgreedTitle(t *testing.T) {
+	const tracker = "[X] Mob Psycho - 100 (BD 1080p)"
+	for name, tc := range map[string]struct {
+		agreed, want string
+		class        requester
+	}{
+		"Sonarr":                      {agreed: "Mob Psycho 100 S03 x265 [X]", class: requesterTV, want: "Mob Psycho 100 S03 1080p BluRay x265 [X]"},
+		"a request that names no app": {agreed: "Mob Psycho 100 S03 x265 [X]", class: requesterAny, want: "Mob Psycho 100 S03 1080p BluRay x265 [X]"},
+		"no agreed title":             {class: requesterTV, want: tracker},
+		"Radarr":                      {agreed: "Mob Psycho 100 S03 x265 [X]", class: requesterMovies, want: tracker},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := titlesOf(servedResults([]searchResult{{Title: tracker, agreed: tc.agreed, original: true}}, tc.class))
+			if !slices.Equal(got, []string{tc.want}) {
+				t.Errorf("served %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestTakeTracker: a row completes its own titles, the twin's too; a series row
+// that places nothing is served under the tracker's title, a film's never.
+func TestTakeTracker(t *testing.T) {
+	const raw = "[G] Show Season 2 (BD 1080p)"
+	for name, tc := range map[string]struct{ row, want journalItem }{
+		"a series with a place":    {row: journalItem{item: item{Title: "Show S03 [G]"}, NonFilm: true}, want: journalItem{item: item{Title: "Show S03 1080p BluRay [G]"}, NonFilm: true}},
+		"a series with none":       {row: journalItem{item: item{Title: "Show [G]"}, NonFilm: true}, want: journalItem{item: item{Title: raw}, NonFilm: true}},
+		"a film with Sonarr's own": {row: journalItem{item: item{Title: "Film (2014) [G]", GUID: "g", SonarrTitle: "Show S00E05 [G]", SonarrGUID: "g#sonarr"}}, want: journalItem{item: item{Title: "Film (2014) 1080p BluRay [G]", GUID: "g", SonarrTitle: "Show S00E05 1080p BluRay [G]", SonarrGUID: "g#sonarr"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := tc.row
+			got.takeTracker(raw)
+			if got.Title != tc.want.Title || got.SonarrTitle != tc.want.SonarrTitle || got.SonarrGUID != tc.want.SonarrGUID {
+				t.Errorf("row = (%q, %q, %q), want (%q, %q, %q)", got.Title, got.SonarrTitle, got.SonarrGUID, tc.want.Title, tc.want.SonarrTitle, tc.want.SonarrGUID)
+			}
+		})
 	}
 }

@@ -52,13 +52,13 @@ func TestARowWhoseListingMovedKeepsItsStoredTitle(t *testing.T) {
 			seedEmptyFeed(t, path)
 			w := newTestWriter(path, "", false)
 			first := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
-			rebuildWith(t, w, testReads, first, s0Entries(nyaa, ab), s0Infos(offeredSpecial(true, 1, 5), offeredSpecial(true, 1, 5)), FullPass)
+			rebuildWith(t, w, first, s0Entries(nyaa, ab), s0Infos(offeredSpecial(true, 1, 5), offeredSpecial(true, 1, 5)), FullPass)
 			before := served(t, path, requesterTV)
 			if !slices.Equal(titlesOf(before), []string{"Show S00E05 1080p [G]"}) {
 				t.Fatalf("pass 1 served %+v, want the special alone", before)
 			}
 			moved := []seadex.Entry{{AniListID: 2, Torrents: []seadex.Torrent{ab}}}
-			rebuildWith(t, w, testReads, first.Add(time.Hour), moved, s0Infos(offeredSpecial(true, 1, 5), now), FullPass)
+			rebuildWith(t, w, first.Add(time.Hour), moved, s0Infos(offeredSpecial(true, 1, 5), now), FullPass)
 			after := served(t, path, requesterTV)
 			if !slices.Equal(titlesOf(after), titlesOf(before)) || after[0].GUID != before[0].GUID || !after[0].PubDate.Equal(first) {
 				t.Errorf("after the key left, served %+v, want the stored item %+v", after, before)
@@ -173,25 +173,6 @@ func TestAnExtraVideoTheCensusCountsIsNoPartOfTheRun(t *testing.T) {
 	}
 }
 
-// TestAWholeSeasonOverOneEpisodeIsWithheldForEverySeason: a harvested title
-// that reads a whole season, over a file list of one episode no correction
-// can place (an entry with no Sonarr route), is withheld for a positive
-// season as for S00, so the item keeps its own title.
-func TestAWholeSeasonOverOneEpisodeIsWithheldForEverySeason(t *testing.T) {
-	const own, raw = "Show 1080p [G]", "Show S01 1080p [G]"
-	check := testCheck(t)
-	if r := check.read(raw); r.outcome != titleOK || !r.readsSeason(true) {
-		t.Fatalf("%q reads %+v, want a whole season", raw, r)
-	}
-	cur, info := specialHolders(filesTorrent("Show - S01E05 (1080p) [G].mkv"), EntryInfo{Title: "Show", Kind: KindSeries})
-	audit := titleAudit{census: censusOver(cur, info), check: check}
-	items := []journalItem{{Key: "k", Title: own}}
-	applyTitles(items, map[string]string{"k": raw}, audit)
-	if items[0].Title != own {
-		t.Errorf("served %q, want %q kept", items[0].Title, own)
-	}
-}
-
 // specialFeedTargets are the three requests that read a special's season-0
 // decision: Sonarr's RSS (the twin), Sonarr's special search (the
 // catalogue answer and the proxied twin) and a request naming neither arr
@@ -256,52 +237,17 @@ func TestAFileS00NumberOutsideASpecialIsOnlyItsOwn(t *testing.T) {
 	}
 }
 
-// TestAHarvestedS00TitleOnARegularEpisodeIsWithheld: a harvested title that
-// places season 0 on an identity whose scope is a positive season is not
-// served; the item keeps its own title.
-func TestAHarvestedS00TitleOnARegularEpisodeIsWithheld(t *testing.T) {
-	const own = "Show S01E05 1080p [G]"
-	cur, info := specialHolders(filesTorrent("Show - S01E05 (1080p) [G].mkv"), s0Series(routedTvdbID))
-	if got := servedOver(t, cur, info, own, "Show S00E05 1080p [G]"); got != own {
-		t.Errorf("served %q, want %q kept", got, own)
-	}
-}
-
-// TestPlacesSeasonZeroReadsEveryForm: a title that names season 0 by any
-// season number, a part of S00 or a multi-season S00 among them, places
-// season 0; an absolute number, whose season 0 is Sonarr's default, and a
-// marker word with no number do not.
-func TestPlacesSeasonZeroReadsEveryForm(t *testing.T) {
-	check := testCheck(t)
-	for title, want := range map[string]bool{
-		"Show S00E05 1080p":         true,
-		"Show S00 1080p":            true,
-		"Show Season 0 1080p":       true,
-		"Show S00 Part 1 1080p [G]": true,
-		"Show S00-S01 1080p [G]":    true,
-		"Show S00 - 05 1080p":       true,
-		"Show - 05 1080p":           false,
-		"Show OVA 1080p":            false,
-		"Show S01E05 1080p":         false,
-	} {
-		if r := check.read(title); r.outcome != titleOK || r.placesSeasonZero() != want {
-			t.Errorf("%q: read %+v, placesSeasonZero %v, want %v", title, r.outcome, r.placesSeasonZero(), want)
-		}
-	}
-}
-
-// TestATrackerTitleNamingSeasonZeroInAnotherFormIsGated: a tracker title
-// that names season 0 as a part of S00 or as S00-S01, on an identity no
-// season-0 decision lets place a special, is not served to a TV search;
-// the holders' agreed swap stands in.
-func TestATrackerTitleNamingSeasonZeroInAnotherFormIsGated(t *testing.T) {
+// TestATrackerTitleNamingSeasonZeroIsReplaced: a tracker title that names
+// season 0 in any form, for a release the map places on another season, is
+// replaced by the holders' agreed title in a TV search.
+func TestATrackerTitleNamingSeasonZeroIsReplaced(t *testing.T) {
 	for i, tracker := range []string{"Show S00 Part 1 1080p [G]", "Show S00-S01 1080p [G]"} {
 		page := fmt.Sprintf("https://nyaa.si/view/12%02d", i)
 		tor := s0Torrent(page, s0HashB, "G", "Show - S01E03 [G].mkv")
 		ix := twinIndexer(t, s0Entries(tor), s0Infos(s0Series(routedTvdbID)), s0Upstream(s0Item(tracker, page, s0HashB)), Config{NyaaTorznabURL: "set"})
 		got := serveWire(t, ix, "/nyaa?t=tvsearch&q=Show&cat=5070&apikey=k")
-		if len(got) != 1 || got[0].title != "Show S01E03 [G]" {
-			t.Errorf("%q: serve = %+v, want only the agreed swap Show S01E03 [G]", tracker, got)
+		if len(got) != 1 || got[0].title != "Show S01E03 1080p [G]" {
+			t.Errorf("%q: serve = %+v, want only the agreed title Show S01E03 1080p [G]", tracker, got)
 		}
 	}
 }
@@ -351,17 +297,6 @@ func TestASpecialThatPlacesNothingHasNoSwapTitle(t *testing.T) {
 	}
 }
 
-// TestAHarvestedRegularEpisodeOnASpecialIsWithheld: over a specials census a
-// harvested title that places the release on a positive season is not
-// served; the item keeps its own title.
-func TestAHarvestedRegularEpisodeOnASpecialIsWithheld(t *testing.T) {
-	const own = "Show S00E05 1080p [G]"
-	cur, info := specialHolders(filesTorrent("Show OVA - 01 (1080p) [G].mkv"), offeredSpecial(true, 1, 5))
-	if got := servedOver(t, cur, info, own, "Show S01E05 1080p [G]"); got != own {
-		t.Errorf("served %q, want %q kept", got, own)
-	}
-}
-
 // TestABoxOfFilmsIsServed: through a rebuild and a reload, a box of films
 // reaches Sonarr with its specials on RSS and on a search for one of them the
 // tracker answers with nothing, and Radarr under the film's title, though the
@@ -383,11 +318,11 @@ func TestABoxOfFilmsIsServed(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
 	w := newTestWriter(path, "", false)
-	rebuildWith(t, w, testReads, time.Now().UTC(), entries, info, QuickPass)
+	rebuildWith(t, w, time.Now().UTC(), entries, info, QuickPass)
 	snap := readSnapshotFile(t, path)
 	snap.Titles = map[string]string{"nyaa:77": box}
 	writeSnapshotFile(t, path, &snap)
-	rebuildWith(t, w, testReads, time.Now().UTC(), entries, info, QuickPass)
+	rebuildWith(t, w, time.Now().UTC(), entries, info, QuickPass)
 
 	if got := titlesOf(served(t, path, requesterTV)); !slices.Equal(got, []string{box}) {
 		t.Errorf("Sonarr's RSS = %q, want %q", got, box)

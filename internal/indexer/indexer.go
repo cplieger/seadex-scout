@@ -149,9 +149,6 @@ type Indexer struct {
 	authFailures *httpserver.FailureLimiter
 	// upstreams is wired once in New; immutable afterwards.
 	upstreams []*upstream
-	// searchReads is the read budget of one search reply (searchReadBudget),
-	// set once in New.
-	searchReads readBudget
 	// verifyKey is the pre-hashed feed_api_key verifier, built once in New so
 	// per-request verification hashes only the presented value. Immutable.
 	verifyKey httpserver.StaticTokenVerifier
@@ -182,7 +179,6 @@ func New(cfg *Config, log *slog.Logger, client *http.Client) *Indexer {
 		cache:            newSnapshotCache(cfg.SnapshotPath, cfg.ABPasskey, log),
 		upstreams:        wireUpstreams(client, log, cfg.UpstreamConfig),
 		noUpstreamWarned: newScopeLatches(),
-		searchReads:      searchReadBudget,
 	}
 	return ix
 }

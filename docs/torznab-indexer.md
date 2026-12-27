@@ -85,7 +85,7 @@ The flags stay on a file. When SeaDex later picks another release, clear them or
 
 ### Revisions and quality in the titles
 
-An RSS title takes the release's revision, a `v2`, `PROPER` or `REPACK`, by the rule [How seadex-scout works](how-it-works.md#revisions) describes, where the title has a place for it. That holds even when only one reissued episode of a pack carries it. A tracker's own title for a pack gets the revision only when it names the whole season, such as `S01`.
+An RSS title takes the release's revision, a `v2`, `PROPER` or `REPACK`, by the rule [How seadex-scout works](how-it-works.md#revisions) describes, where the title has a place for it. That holds even when only one reissued episode of a pack carries it.
 
 Sonarr or Radarr can then upgrade a v1 it already holds from the same group. Whether it does depends on the **Propers and Repacks** setting under Settings, Media Management. `Prefer and Upgrade` upgrades automatically. The other two choices leave the upgrade to you.
 
@@ -105,7 +105,7 @@ A Sonarr series list that a pass read in full still puts a series under the rule
 
 An item already in the feed for such a series whose release left SeaDex keeps its title when it is a film and loses its second series-titled item. Any other such item leaves the feed for good, since its title may carry an aired season label and seadex-scout cannot write it again. An item whose release SeaDex still lists stays in the feed under the rule.
 
-When the title seadex-scout writes for an RSS item names no season or episode, or no quality, seadex-scout looks the release up on Nyaa in the daily full pass, to take the tracker's real release title. For such a series it searches by the series title alone, without a season, so the lookup returns more results to sort through. Once the lookup finds the release, its RSS item carries the tracker's title as the tracker wrote it, with any season or episode numbers it names. seadex-scout writes no numbers into that title under the rule. It can still add the release's revision, such as `v2`, after the tracker's numbers, and for a season pack only when that title names the whole season. The lookup never changes which releases the feed offers.
+When the title seadex-scout writes for an RSS item names no season or episode, or no quality, seadex-scout looks the release up on Nyaa in the daily full pass, to read the tracker's real release title. For such a series it searches by the series title alone, without a season, so the lookup returns more results to sort through. Once the lookup finds the release, the RSS item of a series carries the tracker's title as the tracker wrote it, with any season or episode numbers it names. A film's item keeps its own title and takes only the quality it lacks. The lookup never changes which releases the feed offers.
 
 ## Per-tracker search gating
 

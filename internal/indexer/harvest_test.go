@@ -19,7 +19,6 @@ import (
 
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/seadex"
-	"github.com/dlclark/regexp2/v2"
 )
 
 // harvestMock is an httptest Prowlarr Torznab endpoint for harvest tests: it
@@ -125,8 +124,8 @@ func TestHarvestMatchesABByTorrentID(t *testing.T) {
 	if len(snap.ABFeed) != 1 {
 		t.Fatalf("ab feed = %d items, want 1", len(snap.ABFeed))
 	}
-	if got, want := snap.ABFeed[0].Title, "[PMR] Frieren S01E01 [BD Remux 1080p]"; got != want {
-		t.Errorf("served title = %q, want the harvested real title with its provably-wrong season token corrected %q", got, want)
+	if got, want := snap.ABFeed[0].Title, "Frieren: Beyond Journey's End S01E01 1080p BluRay Remux [PMR]"; got != want {
+		t.Errorf("served title = %q, want its own title with the resolution the tracker names %q", got, want)
 	}
 	if snap.Titles["ab:1167293"] != "[PMR] Frieren S01 [BD Remux 1080p]" {
 		t.Errorf("title cache = %v, want the RAW harvested title under ab:1167293, so every later decision starts from what the tracker wrote", snap.Titles)
@@ -238,16 +237,7 @@ func TestHarvestCachePersistsAcrossRebuilds(t *testing.T) {
 // (attempt counts, Retry-After hints) are unaffected: none measures elapsed time.
 // Tests exercising the pacer's deadline install their own clock-advancing
 // harvestWait, serially - nothing here runs t.Parallel.
-//
-// It also starts regexp2's match-timeout clock, for longer than the package's
-// tests run: a timed match starts that goroutine when none runs, and one started
-// inside a synctest bubble outlives it, which synctest reports as a deadlock.
 func TestMain(m *testing.M) {
-	re := regexp2.MustCompile("x", regexp2.None)
-	re.MatchTimeout = 24 * time.Hour
-	if _, err := re.MatchString("x"); err != nil {
-		panic(err)
-	}
 	harvestWait = func(context.Context, time.Duration) error { return nil }
 	upstreamBaseDelay = time.Millisecond
 	os.Exit(m.Run())

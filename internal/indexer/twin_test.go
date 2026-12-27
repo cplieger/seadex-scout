@@ -333,7 +333,7 @@ func TestAStoredTwinGUIDMustDerive(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
 	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	rebuildWith(t, newTestWriter(path, "", false), testReads, start, []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{twinTorrent()}}}, twinInfo, QuickPass)
+	rebuildWith(t, newTestWriter(path, "", false), start, []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{twinTorrent()}}}, twinInfo, QuickPass)
 	written, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read snapshot: %v", err)
@@ -448,7 +448,7 @@ func TestATwinOverTheFieldCapIsLeftOffAndTheRowStays(t *testing.T) {
 			w := newTestWriter(path, "", false)
 			start := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
 			for i, row := range []string{"new", "carried"} {
-				rebuildWith(t, w, testReads, start.Add(time.Duration(i)*time.Hour), []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{tor}}}, info, QuickPass)
+				rebuildWith(t, w, start.Add(time.Duration(i)*time.Hour), []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{tor}}}, info, QuickPass)
 				it := journalItemForKey(t, decodedSnapshot(t, path).NyaaFeed, key)
 				wantTitle, wantGUID := "", ""
 				if tc.twin {

@@ -140,6 +140,12 @@ func FileQuality(files []seadex.File) Quality {
 	return Quality{Resolution: rel.Resolution, Source: agreedSource(names), Words: release.ParseWords(names), Remux: rel.Kind == release.KindRemux}
 }
 
+// TitleQuality is the resolution, source and Remux marking a release title states.
+func TitleQuality(title string) Quality {
+	rel := release.Classify(&release.Input{Names: []string{title}})
+	return Quality{Resolution: rel.Resolution, Source: release.ParseSource(title), Remux: rel.Kind == release.KindRemux}
+}
+
 // agreedSource is the one source family the names that state one agree on.
 func agreedSource(names []string) release.Source {
 	var agreed release.Source

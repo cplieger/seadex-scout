@@ -7,17 +7,14 @@ import (
 	"io"
 	"maps"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
@@ -33,13 +30,11 @@ const (
 	broadFailedMsg   = "indexer.second_query.failed"
 	// searchPackSynth is the title the feed synthesizes for the pack, the one
 	// a search serves in place of searchPackTitle.
-	searchPackSynth = "Michiko and Hatchin S01 x264 10bit FLAC Dual Audio [hchcsen]"
+	searchPackSynth = "Michiko and Hatchin S01 1080p BluRay x264 10bit FLAC Dual Audio [hchcsen]"
 )
 
 // searchPackTorrent is a one-season pack whose tracker title carries no
-// season or episode token, the shape of issue 1036. Its files name no
-// resolution, so the title built for it does not stand (stands) and a tracker
-// title that places the pack is served.
+// season or episode token, the shape of issue 1036.
 func searchPackTorrent() seadex.Torrent {
 	episodes := make([]int, 0, 22)
 	for ep := 1; ep <= 22; ep++ {
@@ -52,7 +47,7 @@ func searchPackTorrent() seadex.Torrent {
 func searchPackTorrentOf(episodes []int) seadex.Torrent {
 	files := make([]seadex.File, 0, len(episodes))
 	for _, ep := range episodes {
-		files = append(files, seadex.File{Length: 100, Name: fmt.Sprintf("[hchcsen] Michiko and Hatchin - %02d [BDRip x264 Hi10P 2xFLAC].mkv", ep)})
+		files = append(files, seadex.File{Length: 100, Name: fmt.Sprintf("[hchcsen] Michiko and Hatchin - %02d [BDRip 1080p x264 Hi10P 2xFLAC].mkv", ep)})
 	}
 	return seadex.Torrent{
 		Tracker: "Nyaa", URL: searchPackURL, InfoHash: searchPackHash, IsBest: true,
@@ -312,13 +307,12 @@ func TestBroadQuerySkippedWithoutTime(t *testing.T) {
 	}
 }
 
-// TestSearchServesTheFeedTitleForATokenlessTrackerTitle: a curated result
-// whose tracker title names no season or episode is served under the title
-// the feed synthesizes for it, which carries the mapping's season; a tracker
-// title naming a season or episodes keeps its own, as does every Radarr
-// search, and holders that disagree on the synthesized title leave the
-// tracker title.
-func TestSearchServesTheFeedTitleForATokenlessTrackerTitle(t *testing.T) {
+// TestSearchServesTheFeedTitle: a curated result is served to Sonarr under the
+// title the feed synthesizes for it, which carries the mapping's season,
+// whatever season or episodes its tracker title names or leaves out; a Radarr
+// search keeps the tracker's, and so do holders that disagree on the
+// synthesized title.
+func TestSearchServesTheFeedTitle(t *testing.T) {
 	torrent, info := searchPackTorrent(), searchPackInfo(0)
 	const want = searchPackSynth
 	if got := synthesizeTitle(&torrent, &info, true); got != want {
@@ -326,39 +320,19 @@ func TestSearchServesTheFeedTitleForATokenlessTrackerTitle(t *testing.T) {
 	}
 	const target = "/nyaa?t=search&q=Michiko+and+Hatchin&cat=5070&apikey=k"
 	var calls atomic.Int64
-
-	ix := twinIndexer(t, searchPackEntries(3080), searchPackInfo, searchPackUpstream(searchPackTitle, &calls, nil), Config{NyaaTorznabURL: "set"})
-	if got, _ := serveTitles(t, ix, target); len(got) != 1 || got[0] != want {
-		t.Errorf("tokenless tracker title served as %q, want [%q]", got, want)
-	}
-
-	if got, _ := serveTitles(t, ix, "/nyaa?t=search&q=Michiko+and+Hatchin&cat=2000&apikey=k"); len(got) != 1 || got[0] != searchPackTitle {
-		t.Errorf("Radarr search served %q, want the tracker title [%q]", got, searchPackTitle)
-	}
-
-	for _, kept := range []string{
-		searchSeasonPick,
+	for _, tracker := range []string{
+		searchPackTitle, searchSeasonPick,
 		"[Group] Michiko and Hatchin - 01~13 [1080p]",
-		"[Group] Michiko and Hatchin - S01 05 [1080p]",
-		"[Group] Michiko and Hatchin Season 1 [1080p]",
-		"[Group] Michiko and Hatchin 1x05 [1080p]",
-		// Cour batches Sonarr reads as absolute episode runs.
-		"[Group] Michiko and Hatchin - 01-12 [1080p]",
-		"[Group] Michiko and Hatchin EP01-12 [1080p]",
-		"Michiko and Hatchin EP01-12 [1080p]",
-		"[Group] Michiko and Hatchin - 01 ~ 12 [1080p]",
-		// A season and an episode Sonarr reads apart.
-		"Michiko and Hatchin.S01.E02.1080p.WEB-DL-GRP",
+		"[Group] Michiko and Hatchin Season 2 [1080p]",
 		"Michiko and Hatchin - S01 - E02 [1080p]",
-		"Michiko and Hatchin S01.Ep.02 [1080p]",
-		"Michiko and Hatchin.Season.1.Episode.2.1080p",
-		// One absolute episode, bare and bracketed.
 		"[Group] Michiko and Hatchin - 07 [1080p]",
-		"[Group] Michiko and Hatchin [07] [1080p]",
 	} {
-		ix = twinIndexer(t, searchPackEntries(3080), searchPackInfo, searchPackUpstream(kept, &calls, nil), Config{NyaaTorznabURL: "set"})
-		if got, _ := serveTitles(t, ix, target); len(got) != 1 || got[0] != kept {
-			t.Errorf("tracker title naming a season or episodes served as %q, want [%q]", got, kept)
+		ix := twinIndexer(t, searchPackEntries(3080), searchPackInfo, searchPackUpstream(tracker, &calls, nil), Config{NyaaTorznabURL: "set"})
+		if got, _ := serveTitles(t, ix, target); !slices.Equal(got, []string{want}) {
+			t.Errorf("tracker title %q served as %q, want [%q]", tracker, got, want)
+		}
+		if got, _ := serveTitles(t, ix, "/nyaa?t=search&q=Michiko+and+Hatchin&cat=2000&apikey=k"); !slices.Equal(got, []string{tracker}) {
+			t.Errorf("Radarr search served %q, want the tracker title [%q]", got, tracker)
 		}
 	}
 
@@ -369,64 +343,17 @@ func TestSearchServesTheFeedTitleForATokenlessTrackerTitle(t *testing.T) {
 		}
 		return e
 	}
-	ix = twinIndexer(t, searchPackEntries(3080, 3081), disagree, searchPackUpstream(searchPackTitle, &calls, nil), Config{NyaaTorznabURL: "set"})
-	if got, _ := serveTitles(t, ix, target); len(got) != 1 || got[0] != searchPackTitle {
+	ix := twinIndexer(t, searchPackEntries(3080, 3081), disagree, searchPackUpstream(searchPackTitle, &calls, nil), Config{NyaaTorznabURL: "set"})
+	if got, _ := serveTitles(t, ix, target); !slices.Equal(got, []string{searchPackTitle}) {
 		t.Errorf("contested synthesized title served as %q, want the tracker title [%q]", got, searchPackTitle)
 	}
 }
 
-// TestANumberOfTheShowsNameIsNoEpisode: Sonarr reads the tracker's title of
-// "Mob Psycho 100 III" as episode 100 of "Mob Psycho", so a search serves the
-// title built for the release, wherever the number stands in the show's name. A
-// season or a real episode keeps its title, since no title built here states a
-// quality.
-func TestANumberOfTheShowsNameIsNoEpisode(t *testing.T) {
-	const mob = "Mob Psycho 100 S03 [DIY]"
-	served := func(tracker, built string, budget readBudget, more ...searchResult) []string {
-		results := append([]searchResult{{Title: tracker, agreed: built, original: true}}, more...)
-		var titles []string
-		for _, it := range servedResults(replyCheck(t.Context(), budget), results, requesterTV) {
-			titles = append(titles, it.Title)
-		}
-		return titles
-	}
-	for tracker, title := range map[string]struct{ built, want string }{
-		"[DIY] Mob Psycho 100 III (BD 1080p HEVC FLAC) [Dual-Audio]": {mob, mob},
-		"[MTBB] Mob Psycho 100 S2 (BD 1080p)":                        {mob, "[MTBB] Mob Psycho 100 S2 (BD 1080p)"},
-		"[X] Mob Psycho 100 - 07 [1080p]":                            {mob, "[X] Mob Psycho 100 - 07 [1080p]"},
-		"[X] Mob Psycho - 100 [1080p]":                               {mob, mob},
-		"[X] Mob Psycho - 10 [1080p]":                                {mob, "[X] Mob Psycho - 10 [1080p]"},
-		"[X] Another Show - 100 [1080p]":                             {mob, "[X] Another Show - 100 [1080p]"},
-		"[Y] Mob Psycho - 100 [1080p]":                               {"Show \xff", "[Y] Mob Psycho - 100 [1080p]"},
-		"[X] 86 EIGHTY-SIX (BD 1080p)":                               {"86 EIGHTY-SIX S01 [X]", "86 EIGHTY-SIX S01 [X]"},
-		"[X] 86 EIGHTY-SIX - 05 [1080p]":                             {"86 EIGHTY-SIX S01 [X]", "[X] 86 EIGHTY-SIX - 05 [1080p]"},
-		"[X] Zom 100: Bucket List of the Dead (WEB 1080p)":           {"Zom 100: Bucket List of the Dead S01 [X]", "Zom 100: Bucket List of the Dead S01 [X]"},
-		"[X] Mobile Suit Gundam 00 (BD 1080p)":                       {"Mobile Suit Gundam 00 S01 [X]", "Mobile Suit Gundam 00 S01 [X]"},
-	} {
-		t.Run(tracker, func(t *testing.T) {
-			if got := served(tracker, title.built, testReads); !slices.Equal(got, []string{title.want}) {
-				t.Errorf("served as %q; want %q", got, title.want)
-			}
-		})
-	}
-	const tracker = "[DIY] Mob Psycho 100 III (BD 1080p HEVC FLAC) [Dual-Audio]"
-	if got := served(tracker, "", testReads); !slices.Equal(got, []string{tracker}) {
-		t.Errorf("with no title built for it, %q is served as %q; want it unchanged", tracker, got)
-	}
-	// The built title is read last, and stands in when no read is left for it.
-	const other = "Another Show S01 1080p [G]"
-	for reads, want := range map[int]string{1: mob, 2: mob} {
-		got := served(tracker, mob, readBudget{reads: reads, within: time.Hour}, searchResult{Title: other, original: true})
-		if !slices.Equal(got, []string{want, other}) {
-			t.Errorf("under a budget of %d reads, a full page is served as %q; want %q", reads, got, []string{want, other})
-		}
-	}
-}
-
-// TestSearchReplacesATitleReadByTheShowsNumber is that rule over a whole
-// request: Sonarr gets the title the feed builds, and Radarr the tracker's.
+// TestSearchReplacesATitleReadByTheShowsNumber: Sonarr would read the tracker's
+// title of "Mob Psycho 100 III" as episode 100 of "Mob Psycho", and gets the
+// title the feed builds; Radarr gets the tracker's.
 func TestSearchReplacesATitleReadByTheShowsNumber(t *testing.T) {
-	const tracker, built = "[hchcsen] Mob Psycho 100 III (BD 1080p HEVC FLAC)", "Mob Psycho 100 S03 x264 10bit FLAC Dual Audio [hchcsen]"
+	const tracker, built = "[hchcsen] Mob Psycho 100 III (BD 1080p HEVC FLAC)", "Mob Psycho 100 S03 1080p BluRay x264 10bit FLAC Dual Audio [hchcsen]"
 	info := func(alID int) EntryInfo {
 		e := searchPackInfo(alID)
 		e.Title, e.Season = "Mob Psycho 100", 3
@@ -446,10 +373,10 @@ func TestSearchReplacesATitleReadByTheShowsNumber(t *testing.T) {
 }
 
 // TestTheFeedTakesNoEpisodeFromTheShowsName is the same rule for the RSS
-// feed: the full pass finds the tracker's title and keeps its own, and the
+// feed: the full pass takes the quality from the tracker's title and keeps its own, and the
 // next quick pass corrects an item an earlier build stored under it.
 func TestTheFeedTakesNoEpisodeFromTheShowsName(t *testing.T) {
-	const tracker, built = "[DIY] Mob Psycho 100 III (BD 1080p HEVC FLAC) [Dual-Audio]", "Mob Psycho 100 S03 x265 FLAC [DIY]"
+	const tracker, built = "[DIY] Mob Psycho 100 III (BD 1080p HEVC FLAC) [Dual-Audio]", "Mob Psycho 100 S03 1080p BluRay x265 FLAC [DIY]"
 	_, srv := newHarvestMock(func(int) string { return torznabBody(torznabItem(tracker, "https://nyaa.si/view/500")) })
 	defer srv.Close()
 	entries := []seadex.Entry{{AniListID: 140439, Torrents: []seadex.Torrent{{
@@ -492,57 +419,6 @@ func TestTheFeedTakesNoEpisodeFromTheShowsName(t *testing.T) {
 	}
 }
 
-// TestSearchChecksOnlyTheTitlesItServes: a search reads a tracker title only
-// for a result its reply keeps, once the page trim and the cap have decided,
-// and never one already equal to its swap title. Under a budget of one read,
-// the request line counts no skipped read for a result the reply drops, the
-// read a title equal to its swap would take goes to the next result, and a
-// title the budget leaves unread is served under its swap.
-func TestSearchChecksOnlyTheTitlesItServes(t *testing.T) {
-	// Each result lists the pack under a GUID of its own, the pack's page with
-	// a query, so no two results are one result to the dedupe.
-	page := func(leg string, titles ...string) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			results := make([]packResult, len(titles))
-			for i, title := range titles {
-				results[i] = packResult{title, fmt.Sprintf("%s?r=%s%d", searchPackURL, leg, i), "http://" + r.Host + "/download/1100100.torrent"}
-			}
-			writePackPage(w, results...)
-		}
-	}
-	search := func(t *testing.T, upstream http.HandlerFunc, target string) (titles, skipped []string) {
-		t.Helper()
-		log, rec := capture.New()
-		ix := loggedTwinIndexer(t, searchPackEntries(3080), searchPackInfo, upstream, Config{NyaaTorznabURL: "set"}, log)
-		ix.searchReads = oneRead
-		titles, _ = serveTitles(t, ix, target)
-		return titles, rec.AttrValuesExact("indexer request", "title_reads_skipped")
-	}
-	t.Run("a tracker title equal to its swap", func(t *testing.T) {
-		titles, skipped := search(t, page("g", searchPackSynth, searchPackTitle), "/nyaa?t=search&q=Michiko+and+Hatchin&cat=5070&apikey=k")
-		if want := []string{searchPackSynth, searchPackSynth}; !slices.Equal(titles, want) || !slices.Equal(skipped, []string{"0"}) {
-			t.Errorf("served %q with %v reads skipped, want %q with [0]: the equal title takes no read", titles, skipped, want)
-		}
-	})
-	t.Run("results the page trim drops", func(t *testing.T) {
-		var broad atomic.Int64
-		upstream := seasonLegUpstream(page("s", searchPackTitle), page("b", searchPackTitle, searchPackTitle), &broad)
-		titles, skipped := search(t, upstream, searchSeason+"&limit=2")
-		if !slices.Equal(titles, []string{searchPackSynth}) || !slices.Equal(skipped, []string{"0"}) || broad.Load() != 1 {
-			t.Errorf("served %q with %v reads skipped after %d broad queries, want [%q] with [0] after 1", titles, skipped, broad.Load(), searchPackSynth)
-		}
-	})
-	t.Run("results past the cap", func(t *testing.T) {
-		var broad atomic.Int64
-		upstream := seasonLegUpstream(page("s", slices.Repeat([]string{searchPackTitle}, maxItems-1)...), page("b", searchPackTitle, searchPackTitle), &broad)
-		titles, skipped := search(t, upstream, searchSeason)
-		if len(titles) != maxItems || slices.ContainsFunc(titles, func(title string) bool { return title != searchPackSynth }) || !slices.Equal(skipped, []string{strconv.Itoa(maxItems - 1)}) {
-			t.Errorf("served %d results with %v reads skipped, want %d, each as %q, with [%d]: the result past the cap is not asked",
-				len(titles), skipped, maxItems, searchPackSynth, maxItems-1)
-		}
-	})
-}
-
 // cancelAtEOF is a response body that cancels the caller's context once the
 // whole body is read: the caller leaves the moment the upstream answered.
 type cancelAtEOF struct {
@@ -559,57 +435,6 @@ func (b *cancelAtEOF) Read(p []byte) (int, error) {
 }
 
 func (*cancelAtEOF) Close() error { return nil }
-
-// TestACancelledCallerHoldsNoReadPastTheReadBudget: a caller that leaves
-// during the upstream leg ends the search with no read made. Once the
-// upstream answered, the reply's reads run under the read budget alone
-// (replyCheck): under the caller's done context they stop at the budget's
-// count, none cut by the caller, and with no time for a reader call none is
-// made; every original is served, read or not.
-func TestACancelledCallerHoldsNoReadPastTheReadBudget(t *testing.T) {
-	const n = 6
-	page := make([]packResult, n)
-	results := make([]searchResult, n)
-	for i := range n {
-		title, guid := fmt.Sprintf("[G%d] Michiko and Hatchin [1080p]", i), fmt.Sprintf("%s?r=%d", searchPackURL, i)
-		page[i] = packResult{title, guid, "http://prowlarr.test/download/1100100.torrent"}
-		results[i] = searchResult{Title: title, GUID: guid, agreed: searchPackSynth, original: true}
-	}
-	t.Run("the caller leaves during the upstream leg", func(t *testing.T) {
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-		ix := memIndexer(searchPackFeed(t), nil, func(*http.Request) (*http.Response, error) {
-			rec := httptest.NewRecorder()
-			writePackPage(rec, page...)
-			resp := rec.Result()
-			resp.Body = &cancelAtEOF{Reader: rec.Body, cancel: cancel}
-			return resp, nil
-		})
-		ix.searchReads = testReads
-		items, stats, _ := ix.search(ctx, mustQuery(t, "t=search&q=Michiko+and+Hatchin&cat=5070"), upstreamNyaa, requesterTV, true)
-		if ctx.Err() == nil || len(items) != 0 || stats.upstream != 0 || stats.readsSkipped+stats.readsInterrupted != 0 {
-			t.Errorf("after the caller left during the upstream leg (%v): %d served from %d upstream results, %d reads skipped, %d cut, want nothing read",
-				ctx.Err(), len(items), stats.upstream, stats.readsSkipped, stats.readsInterrupted)
-		}
-	})
-	done, cancel := context.WithCancel(t.Context())
-	cancel()
-	for name, tc := range map[string]struct {
-		budget         readBudget
-		reads, skipped int
-	}{
-		"two reads":    {budget: readBudget{reads: 2, within: time.Hour}, reads: 2, skipped: n - 2},
-		"no read time": {budget: readBudget{reads: 1 << 30}, skipped: n},
-	} {
-		t.Run(name, func(t *testing.T) {
-			c := replyCheck(done, tc.budget)
-			if items := servedResults(c, results, requesterTV); len(items) != n || c.reads != tc.reads || c.skipped != tc.skipped || c.interrupted != 0 {
-				t.Errorf("under the caller's done context: %d served after %d reads, %d skipped, %d cut, want %d after %d, %d skipped, none cut",
-					len(items), c.reads, c.skipped, c.interrupted, n, tc.reads, tc.skipped)
-			}
-		})
-	}
-}
 
 // TestSwapTitleIsBounded: a synthesized title over the persisted field cap
 // is never stored, so the search render serves what a reload would.
@@ -651,40 +476,5 @@ func TestPartialPackInsideOneMappedSeasonReadsAsTheSeason(t *testing.T) {
 				t.Errorf("season search = %q, want [%q]", got, want)
 			}
 		})
-	}
-}
-
-// TestTheSearchReadCountNeverDecides: the search read budget's count covers
-// every item a reply can serve, so with time to read, every curated original
-// within the item cap is read, and keeps the episode it names.
-func TestTheSearchReadCountNeverDecides(t *testing.T) {
-	results := make([]searchResult, maxItems)
-	want := make([]string, maxItems)
-	for i := range results {
-		want[i] = fmt.Sprintf("Show S01E%03d 1080p [G]", i+1)
-		results[i] = searchResult{Title: want[i], agreed: "Show S01 [G]", original: true}
-	}
-	c := replyCheck(t.Context(), readBudget{reads: searchReadBudget.reads, within: time.Hour})
-	if got := titlesOf(servedResults(c, results, requesterTV)); !slices.Equal(got, want) || c.skipped != 0 {
-		t.Errorf("served %d originals with %d reads skipped, want all %d under their own titles with none", len(got), c.skipped, maxItems)
-	}
-}
-
-// TestASearchWithNoReadTimeServesEveryResult: a reply whose read budget is
-// spent serves every curated original: under the swap its holders agree on,
-// else, and for Radarr always, under the tracker's title.
-func TestASearchWithNoReadTimeServesEveryResult(t *testing.T) {
-	const swap = "Show S01E05 [G]"
-	results := []searchResult{
-		{Title: "[A] Show - 05 [1080p]", agreed: swap, original: true},
-		{Title: "[B] Show S00E01 [1080p]", original: true},
-		{Title: "[C] Show S01 [1080p]", original: true, veto: seasonVeto{count: true}},
-	}
-	tracker := []string{results[0].Title, results[1].Title, results[2].Title}
-	swapped := []string{swap, results[1].Title, results[2].Title}
-	for class, want := range map[requester][]string{requesterTV: swapped, requesterAny: swapped, requesterMovies: tracker} {
-		if got := titlesOf(servedResults(replyCheck(t.Context(), noReads), results, class)); !slices.Equal(got, want) {
-			t.Errorf("requester %v is served %q, want %q", class, got, want)
-		}
 	}
 }

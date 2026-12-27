@@ -784,7 +784,7 @@ func pendingHarvestRefusal(it *item, index, titles map[string]string, groupKeys 
 }
 
 // preferredHarvestTitle picks which of a torrent's alias titles is cached for
-// the item's whole journal window, as the audit's input (applyTitles).
+// the item's whole journal window (applyTitles).
 func preferredHarvestTitle(candidates []string, showTitle string) string {
 	if want := titlekey.Normalize(showTitle); want != "" {
 		for _, c := range candidates {
