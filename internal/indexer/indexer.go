@@ -145,7 +145,8 @@ type Indexer struct {
 	// enablement is the per-tracker off switch (a non-empty Torznab URL) plus the AB
 	// passkey gate the request path reads - the same narrowing FeedWriter applies, so
 	// the server retains no ProwlarrAPIKey.
-	enablement UpstreamConfig
+	enablement   UpstreamConfig
+	authFailures *httpserver.FailureLimiter
 	// upstreams is wired once in New; immutable afterwards.
 	upstreams []*upstream
 	// searchReads is the read budget of one search reply (searchReadBudget),
@@ -177,6 +178,7 @@ func New(cfg *Config, log *slog.Logger, client *http.Client) *Indexer {
 		enablement:       cfg.enablementOnly(),
 		verifyKey:        httpserver.NewStaticTokenVerifier(cfg.APIKey),
 		keyUnusable:      unusableFeedKey(cfg.APIKey),
+		authFailures:     newAuthFailures(),
 		cache:            newSnapshotCache(cfg.SnapshotPath, cfg.ABPasskey, log),
 		upstreams:        wireUpstreams(client, log, cfg.UpstreamConfig),
 		noUpstreamWarned: newScopeLatches(),
