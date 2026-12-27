@@ -236,11 +236,11 @@ func (w *FeedWriter) renderJournalItem(key string, ev *passEvidence, infoFor Ent
 	id := ev.identity(key)
 	s0 := ev.seasonZero(id.root, infoFor)
 	mayPlace := s0.mayPlace()
-	// An entry with a title comes first, since only it can name the show. Two
-	// occurrences of one key can share an AniList id (a duplicated trs relation
-	// row); catalogue order breaks a tie on every key below.
+	// An entry with neither a title nor a series comes last, since it can name no
+	// show. Two occurrences of one key can share an AniList id (a duplicated trs
+	// relation row); catalogue order breaks a tie on every key below.
 	nameless := func(ref curatedRef) int {
-		if strings.TrimSpace(infoFor.ref(ref.entry.AniListID).Title) == "" {
+		if info := infoFor.ref(ref.entry.AniListID); strings.TrimSpace(info.Title) == "" && info.TvdbID == 0 {
 			return 1
 		}
 		return 0

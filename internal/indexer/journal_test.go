@@ -3564,17 +3564,31 @@ func TestAnOccurrenceWithAFieldOverTheCapIsPassedOver(t *testing.T) {
 	}
 }
 
-// TestAReleaseIsNamedByTheEntryThatHasATitle: of two entries that list a
-// release, the one with a title names and routes it, whatever their ids.
-func TestAReleaseIsNamedByTheEntryThatHasATitle(t *testing.T) {
-	infos := map[int]EntryInfo{200: {Title: "Show", TvdbID: routedTvdbID, Season: 2, SeasonKnown: true}}
-	path := filepath.Join(t.TempDir(), "feed.json")
-	seedEmptyFeed(t, path)
-	tor := filesTorrent("Show S02E05 (1080p).mkv")
-	tor.Tracker, tor.URL = "Nyaa", "https://nyaa.si/view/5"
-	entries := []seadex.Entry{{AniListID: 100, Torrents: []seadex.Torrent{tor}}, {AniListID: 200, Torrents: []seadex.Torrent{tor}}}
-	rebuildWith(t, newTestWriter(path, "", false), testReads, time.Now().UTC(), entries, func(id int) EntryInfo { return infos[id] }, QuickPass)
-	if snap := readSnapshotFile(t, path); len(snap.NyaaFeed) != 1 || snap.NyaaFeed[0].AniListID != 200 {
-		t.Errorf("nyaa feed = %+v, want one item from entry 200", snap.NyaaFeed)
+// TestTheEntryThatNamesARelease: of two entries that list a release, one with
+// neither a title nor a series names it only when no other does; one with a
+// series and no title still keeps the release with Sonarr beside a film.
+func TestTheEntryThatNamesARelease(t *testing.T) {
+	show := EntryInfo{Title: "Show", TvdbID: routedTvdbID, Season: 2, SeasonKnown: true}
+	film := EntryInfo{Title: "Film", Kind: KindMovie}
+	for name, tc := range map[string]struct {
+		first, second EntryInfo
+		want          int
+	}{
+		"nothing beside a show":             {second: show, want: 200},
+		"a series with no title and a film": {first: EntryInfo{TvdbID: routedTvdbID}, second: film, want: 100},
+		"two shows":                         {first: show, second: show, want: 100},
+	} {
+		t.Run(name, func(t *testing.T) {
+			infos := map[int]EntryInfo{100: tc.first, 200: tc.second}
+			path := filepath.Join(t.TempDir(), "feed.json")
+			seedEmptyFeed(t, path)
+			tor := filesTorrent("Show S02E05 (1080p).mkv")
+			tor.Tracker, tor.URL = "Nyaa", "https://nyaa.si/view/5"
+			entries := []seadex.Entry{{AniListID: 100, Torrents: []seadex.Torrent{tor}}, {AniListID: 200, Torrents: []seadex.Torrent{tor}}}
+			rebuildWith(t, newTestWriter(path, "", false), testReads, time.Now().UTC(), entries, func(id int) EntryInfo { return infos[id] }, QuickPass)
+			if snap := readSnapshotFile(t, path); len(snap.NyaaFeed) != 1 || snap.NyaaFeed[0].AniListID != tc.want {
+				t.Errorf("nyaa feed = %+v, want one item from entry %d", snap.NyaaFeed, tc.want)
+			}
+		})
 	}
 }
