@@ -896,6 +896,32 @@ func TestServeMissingKeyDoesNotLockOut(t *testing.T) {
 	})
 }
 
+// TestServeCountsPrivateIPv6Alone pins which IPv6 peers share one count: two
+// containers of a Docker network, whose private addresses share a /64, do not,
+// and two addresses of one public /64 do.
+func TestServeCountsPrivateIPv6Alone(t *testing.T) {
+	for _, tc := range []struct {
+		name, guesser, neighbour string
+		want                     int
+	}{
+		{"private", "[fd00:1::17]:40001", "[fd00:1::26]:40001", http.StatusOK},
+		{"public", "[2001:db8:1::17]:40001", "[2001:db8:1::26]:40001", http.StatusTooManyRequests},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := New(&Config{APIKey: "k"}, slog.New(slog.DiscardHandler), nil).chain()
+			for range 10 {
+				getCaps(h, tc.guesser, "&apikey=wrong")
+			}
+			if w := getCaps(h, tc.guesser, "&apikey=k"); w.Code != http.StatusTooManyRequests {
+				t.Fatalf("guesser status = %d, want %d", w.Code, http.StatusTooManyRequests)
+			}
+			if w := getCaps(h, tc.neighbour, "&apikey=k"); w.Code != tc.want {
+				t.Errorf("neighbour status = %d, want %d", w.Code, tc.want)
+			}
+		})
+	}
+}
+
 // getCaps asks h for the Nyaa feed's capabilities as the peer addr.
 func getCaps(h http.Handler, addr, query string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(http.MethodGet, "/nyaa?t=caps"+query, nil)
