@@ -2,7 +2,6 @@ package indexer
 
 import (
 	"encoding/json"
-	"net/http"
 	"os"
 	"testing"
 	"time"
@@ -18,14 +17,6 @@ func showTorrent() seadex.Torrent {
 		Tracker: "Nyaa", URL: "https://nyaa.si/view/11", ReleaseGroup: "G",
 		Files: []seadex.File{{Length: 1 << 30, Name: "Show - S01E01 (1080p) [G].mkv"}},
 	}
-}
-
-// bareShowTorrent is showTorrent with no resolution in its file name, so the
-// title built for it takes that from a tracker's (completeTitle).
-func bareShowTorrent() seadex.Torrent {
-	tor := showTorrent()
-	tor.Files = []seadex.File{{Length: 1 << 30, Name: "Show - S01E01 [G].mkv"}}
-	return tor
 }
 
 func showInfo(int) EntryInfo {
@@ -87,11 +78,6 @@ func titlesOf(items []item) []string {
 	return out
 }
 
-// roundTrip is an http.RoundTripper made of a function.
-type roundTrip func(*http.Request) (*http.Response, error)
-
-func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
-
 // decodedSnapshot is the snapshot at path as the decode both the writer and
 // the reader run reads it (decodeSnapshot).
 func decodedSnapshot(t *testing.T, path string) snapshot {
@@ -132,14 +118,6 @@ func editFeedItems(t *testing.T, path string, edit func(item map[string]any)) {
 	if err := os.WriteFile(path, out, 0o600); err != nil {
 		t.Fatalf("write snapshot: %v", err)
 	}
-}
-
-// harvested writes raw into the feed at path as key's harvested title.
-func harvested(t *testing.T, path, key, raw string) {
-	t.Helper()
-	snap := readSnapshotFile(t, path)
-	snap.Titles = map[string]string{key: raw}
-	writeSnapshotFile(t, path, &snap)
 }
 
 // evOf is a pass's evidence over entries, with no tag filter.

@@ -419,23 +419,6 @@ func TestTheFeedTakesNoEpisodeFromTheShowsName(t *testing.T) {
 	}
 }
 
-// cancelAtEOF is a response body that cancels the caller's context once the
-// whole body is read: the caller leaves the moment the upstream answered.
-type cancelAtEOF struct {
-	io.Reader
-	cancel context.CancelFunc
-}
-
-func (b *cancelAtEOF) Read(p []byte) (int, error) {
-	n, err := b.Reader.Read(p)
-	if err == io.EOF {
-		b.cancel()
-	}
-	return n, err
-}
-
-func (*cancelAtEOF) Close() error { return nil }
-
 // TestSwapTitleIsBounded: a synthesized title over the persisted field cap
 // is never stored, so the search render serves what a reload would.
 func TestSwapTitleIsBounded(t *testing.T) {

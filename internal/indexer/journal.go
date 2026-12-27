@@ -442,13 +442,11 @@ func (it *journalItem) filmTitled(info *EntryInfo) bool {
 }
 
 // itemIdentity is a journal item's identity at one pass
-// (passEvidence.identity): its release identity (root), the distinct valid
-// info hashes the identity's listings carry, and its holders, the key's
-// listings and every other listing of the identity, the evidence every fold
-// reads.
+// (passEvidence.identity): its release identity (root) and its holders, the
+// key's listings and every other listing of the identity, the evidence every
+// fold reads.
 type itemIdentity struct {
 	root    string
-	hashes  []string
 	holders []curatedRef
 }
 

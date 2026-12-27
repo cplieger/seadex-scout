@@ -447,18 +447,12 @@ func lastSpan(s string) (EpisodeSpan, bool) {
 func (e Episodes) Files() []FileEpisode { return e.files }
 
 // StatedSeason is the one real season the census files' paths state
-// (FileEpisode.Stated, OneSeason).
-func (e Episodes) StatedSeason() (season int, ok, named bool) {
-	return OneSeason(e.files, (*FileEpisode).Stated)
-}
-
-// OneSeason is the one real season the files' seasons name, each read by
-// season. named and ok hold when any file states a season, and ok fails
-// again when two positive seasons differ. Season 0 abstains beside a
+// (FileEpisode.Stated). named and ok hold when any file states a season, and
+// ok fails again when two positive seasons differ. Season 0 abstains beside a
 // positive season; with no other, the season is 0.
-func OneSeason(files []FileEpisode, season func(*FileEpisode) (int, bool)) (one int, ok, named bool) {
-	for i := range files {
-		s, stated := season(&files[i])
+func (e Episodes) StatedSeason() (one int, ok, named bool) {
+	for i := range e.files {
+		s, stated := e.files[i].Stated()
 		switch {
 		case !stated:
 		case !named:

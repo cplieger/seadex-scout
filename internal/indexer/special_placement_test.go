@@ -1,7 +1,6 @@
 package indexer
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/cplieger/seadex-scout/internal/seadex"
@@ -153,14 +152,4 @@ func TestSpecialRSSTitleNeedsTheHoldersAgreement(t *testing.T) {
 			}
 		})
 	}
-}
-
-// twoPayloads is t held by two specials under two info hashes, keyed "k".
-func twoPayloads(t seadex.Torrent) map[string][]curatedRef {
-	a, b := t, t
-	a.InfoHash, b.InfoHash = strings.Repeat("a", 40), strings.Repeat("b", 40)
-	return map[string][]curatedRef{"k": {
-		{entry: &seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{a}}, torrent: &a},
-		{entry: &seadex.Entry{AniListID: 2, Torrents: []seadex.Torrent{b}}, torrent: &b},
-	}}
 }

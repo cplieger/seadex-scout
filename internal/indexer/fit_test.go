@@ -11,7 +11,7 @@ import (
 // curEvidence is a pass's evidence that holds cur's listings under their
 // keys, each key's listings one release identity with the hashes they carry.
 func curEvidence(cur map[string][]curatedRef) *passEvidence {
-	ev := &passEvidence{cur: cur, ids: newIdentities(), groups: map[string][]curatedRef{}, hashes: map[string][]string{}, s0: map[string]*s0Decision{}}
+	ev := &passEvidence{cur: cur, ids: newIdentities(), groups: map[string][]curatedRef{}, s0: map[string]*s0Decision{}}
 	keys := slices.Sorted(maps.Keys(cur))
 	for _, k := range keys {
 		for _, ref := range cur[k] {

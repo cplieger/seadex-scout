@@ -38,14 +38,13 @@ func (p Pass) name() string {
 // passEvidence is what one pass holds about curation: the tag-filtered entries,
 // indexed by journal key, the release identities of every listing (ids, which
 // the warned walk reads too), each identity's kept listings in catalogue
-// order (groups), with its info hashes and its season-0 decision once a
-// reader asked for them, and the warned closure. The input is the whole
-// catalogue, so a key absent from it is absent from SeaDex.
+// order (groups), with its season-0 decision once a reader asked for it, and
+// the warned closure. The input is the whole catalogue, so a key absent from
+// it is absent from SeaDex.
 type passEvidence struct {
 	cur    map[string][]curatedRef
 	ids    *identities
 	groups map[string][]curatedRef
-	hashes map[string][]string
 	s0     map[string]*s0Decision
 	warned warnedSet
 	kept   []seadex.Entry
@@ -61,7 +60,6 @@ func newEvidence(entries []seadex.Entry, tags tagfilter.Filter) *passEvidence {
 	ids := identitiesOf(entries)
 	kept, warned := splitCurationWarned(entries, tags, ids)
 	ev := &passEvidence{kept: kept, cur: indexCurated(kept), ids: ids, warned: warned, groups: groupListings(kept, ids)}
-	ev.hashes = make(map[string][]string, len(ev.groups))
 	ev.s0 = make(map[string]*s0Decision, len(ev.groups))
 	return ev
 }
@@ -96,8 +94,7 @@ func groupListings(kept []seadex.Entry, ids *identities) map[string][]curatedRef
 
 // identity is the identity of the journal item for key: the key's own
 // listings first, then every other listing of its release identity in
-// catalogue order, and the identity's distinct info hashes. Every fold of an
-// item reads these holders.
+// catalogue order. Every fold of an item reads these holders.
 func (e *passEvidence) identity(key string) itemIdentity {
 	root := e.ids.of(key, "")
 	group := e.groups[root]
@@ -112,18 +109,7 @@ func (e *passEvidence) identity(key string) itemIdentity {
 			holders = append(holders, ref)
 		}
 	}
-	return itemIdentity{root: root, hashes: e.hashesOf(root), holders: holders}
-}
-
-// hashesOf is the distinct valid info hashes of the identity root's kept
-// listings (currentHashes), computed once per pass.
-func (e *passEvidence) hashesOf(root string) []string {
-	h, ok := e.hashes[root]
-	if !ok {
-		h = currentHashes(e.groups[root])
-		e.hashes[root] = h
-	}
-	return h
+	return itemIdentity{root: root, holders: holders}
 }
 
 // seasonZero is the season-0 decision of the identity root names, made on
@@ -132,7 +118,7 @@ func (e *passEvidence) seasonZero(root string, infoFor EntryInfoFunc) *s0Decisio
 	if d, ok := e.s0[root]; ok {
 		return d
 	}
-	d := decideSeasonZero(e.groups[root], len(e.hashesOf(root)) > 1, infoFor)
+	d := decideSeasonZero(e.groups[root], len(currentHashes(e.groups[root])) > 1, infoFor)
 	e.s0[root] = d
 	return d
 }
