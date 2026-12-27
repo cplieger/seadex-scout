@@ -16,9 +16,6 @@ func TestReadLongNames(t *testing.T) {
 	for i, tc := range maxLenNames {
 		for _, set := range []Set{SetSonarrV4, SetSonarrV5} {
 			checkMaxLen(t, i, set, Read(t.Context(), set, tc.name))
-			if key, err := TitleKey(t.Context(), set, tc.name); err != nil || key == "" {
-				t.Errorf("%v row %d: TitleKey %q, %v", set, i, key, err)
-			}
 		}
 	}
 }

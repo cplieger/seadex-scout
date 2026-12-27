@@ -19,6 +19,7 @@ import (
 
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/seadex"
+	"github.com/dlclark/regexp2/v2"
 )
 
 // harvestMock is an httptest Prowlarr Torznab endpoint for harvest tests: it
@@ -237,7 +238,16 @@ func TestHarvestCachePersistsAcrossRebuilds(t *testing.T) {
 // (attempt counts, Retry-After hints) are unaffected: none measures elapsed time.
 // Tests exercising the pacer's deadline install their own clock-advancing
 // harvestWait, serially - nothing here runs t.Parallel.
+//
+// It also starts regexp2's match-timeout clock, for longer than the package's
+// tests run: a timed match starts that goroutine when none runs, and one started
+// inside a synctest bubble outlives it, which synctest reports as a deadlock.
 func TestMain(m *testing.M) {
+	re := regexp2.MustCompile("x", regexp2.None)
+	re.MatchTimeout = 24 * time.Hour
+	if _, err := re.MatchString("x"); err != nil {
+		panic(err)
+	}
 	harvestWait = func(context.Context, time.Duration) error { return nil }
 	upstreamBaseDelay = time.Millisecond
 	os.Exit(m.Run())

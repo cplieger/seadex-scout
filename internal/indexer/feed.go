@@ -406,10 +406,10 @@ func derivedTitle(t *seadex.Torrent, meta *EntryInfo, mayPlace bool) string {
 	base, named := fileNameBase(t)
 	l, sxx := payload.FileToken(base)
 	switch {
-	case named && !placeable(meta):
-		return unplacedName(base, t.ReleaseGroup)
-	case !named || l == nil:
+	case !named:
 		return base
+	case l == nil || !placeable(meta):
+		return unplacedName(base, t.ReleaseGroup)
 	}
 	w, proven := wantedPlacement(t, meta)
 	if proven && mayPlace {
@@ -428,11 +428,12 @@ func derivedTitle(t *seadex.Torrent, meta *EntryInfo, mayPlace bool) string {
 }
 
 // seasonMark is a season on its own in a file name (Show S2 - 05), which without
-// its number would claim the whole season, and danglingDash the dash a removed
-// token leaves before a bracket or the end.
+// its number would claim the whole season; emptyBrackets and danglingDash are what
+// a removed token leaves.
 var (
-	seasonMark   = regexp.MustCompile(`(?i)([\s._-])(?:S\d{1,2}(?:-S?\d{1,2})?|Season[\s._]\d{1,2})([\s._\-\[(]|$)`)
-	danglingDash = regexp.MustCompile(`\s-\s*([\[(]|$)`)
+	seasonMark    = regexp.MustCompile(`(?i)([\s._\-\[(])(?:S|Season[\s._])\d{1,2}(?:-(?:S|Season[\s._])?\d{1,2})*([\s._\-\[\]()]|$)`)
+	emptyBrackets = regexp.MustCompile(`\[\s*\]|\(\s*\)`)
+	danglingDash  = regexp.MustCompile(`\s-\s*([\[(]|$)`)
 )
 
 // unplacedName is base with every episode token and season mark taken out; for a
@@ -449,8 +450,12 @@ func unplacedName(base, group string) string {
 		}
 		name = strings.TrimRightFunc(name[:start], partSeparator) + " " + strings.TrimLeft(name[end:], " ._")
 	}
-	name = danglingDash.ReplaceAllString(seasonMark.ReplaceAllString(name, "$1$2"), " $1")
-	return strings.TrimSpace(multiSpace.ReplaceAllString(name, " "))
+	for seasonMark.MatchString(name) {
+		name = seasonMark.ReplaceAllString(name, "$1$2")
+	}
+	name = emptyBrackets.ReplaceAllString(name, " ")
+	name = strings.TrimSpace(multiSpace.ReplaceAllString(danglingDash.ReplaceAllString(name, " $1"), " "))
+	return cmp.Or(name, strings.TrimSpace(group), base)
 }
 
 // relabel is base with its last episode token, at FileToken's submatches l,

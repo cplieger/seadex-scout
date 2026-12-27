@@ -613,8 +613,8 @@ func (p *journalPass) applyStoredOrder(it *journalItem) (journalItem, bool) {
 // pass's render of the item, with its FirstSeen as its date. An item no
 // occurrence renders keeps its stored render, subject to the GUID gate
 // (storedIdentityHolds) and, under a non-aired order, without its twin and the
-// numbers in its title; it is not dropped as applyStoredOrder drops one, since the never-pruned publication
-// log would make that permanent.
+// numbers in its title; it is not dropped as applyStoredOrder drops one, since
+// the never-pruned publication log would make that permanent.
 func (p *journalPass) refreshCarriedItem(it *journalItem) (journalItem, bool) {
 	rendered, outcome := p.w.renderJournalItem(it.Key, p.ev, p.infoFor, it)
 	if outcome == renderServed {
@@ -626,9 +626,9 @@ func (p *journalPass) refreshCarriedItem(it *journalItem) (journalItem, bool) {
 	}
 	p.js.storedUnrenderable++
 	kept := *it
-	if p.infoFor(it.AniListID).NonAiredOrder || p.nonAired(it.TvdbID) {
+	if info := p.infoFor(it.AniListID); info.NonAiredOrder || p.nonAired(it.TvdbID) {
 		kept.setTwin("")
-		if kept.NonFilm {
+		if kept.NonFilm = kept.NonFilm || info.Kind == KindSeries; kept.NonFilm {
 			kept.Title = unplacedName(kept.Title, "")
 		}
 	}

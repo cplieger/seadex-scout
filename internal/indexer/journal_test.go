@@ -3171,6 +3171,15 @@ func TestRebuildStoredRenderUnderNonAiredOrder(t *testing.T) {
 			wantCount: "journal_stored_unrenderable",
 		},
 		{
+			name:      "unrenderable item stored without NonFilm whose entry is a series loses the numbers",
+			entries:   unrenderable,
+			stored:    journalItem{Title: "Monogatari [Season 2] 1080p [G]"},
+			info:      EntryInfo{Kind: KindSeries, TvdbID: 102261, NonAiredOrder: true},
+			wantKept:  true,
+			wantTitle: "Monogatari 1080p [G]",
+			wantCount: "journal_stored_unrenderable",
+		},
+		{
 			name:   "item stored without NonFilm whose entry is now a series leaves",
 			stored: journalItem{Title: "Monogatari S02 1080p [G]"},
 			info:   EntryInfo{Title: "Monogatari", Kind: KindSeries, TvdbID: 102261, NonAiredOrder: true},
@@ -3452,8 +3461,10 @@ func TestARowAnOlderBuildHidIsDatedAnewOnce(t *testing.T) {
 	}
 	for name, tc := range map[string]struct {
 		stamps [3]int // of listed, gone and other
+		owners map[string][]ownedRelease
 		anew   []string
 	}{
+		"every row hidden, stamped owners":    {owners: map[string][]ownedRelease{ownerKey(1): {{Key: listed, TitlePolicy: 10}}}, anew: []string{listed, gone, other}},
 		"two hidden rows beside a served one": {stamps: [3]int{0, 0, 10}, anew: []string{listed, gone}},
 		"a served row beside a hidden one":    {stamps: [3]int{10, 10, 0}, anew: []string{other}},
 		"a file with no stamp":                {},
@@ -3461,8 +3472,10 @@ func TestARowAnOlderBuildHidIsDatedAnewOnce(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "feed.json")
+			owners := map[string][]ownedRelease{}
+			maps.Copy(owners, tc.owners)
 			data, err := json.Marshal(&snapshot{
-				Version: currentFeedVersion, Owners: map[string][]ownedRelease{}, Published: publishedSignals(listed, gone, other),
+				Version: currentFeedVersion, Owners: owners, Published: publishedSignals(listed, gone, other),
 				NyaaFeed: []journalItem{row(listed, tc.stamps[0]), row(gone, tc.stamps[1]), row(other, tc.stamps[2])},
 			})
 			if err != nil {
@@ -3563,25 +3576,5 @@ func TestAReleaseIsNamedByTheEntryThatHasATitle(t *testing.T) {
 	rebuildWith(t, newTestWriter(path, "", false), testReads, time.Now().UTC(), entries, func(id int) EntryInfo { return infos[id] }, QuickPass)
 	if snap := readSnapshotFile(t, path); len(snap.NyaaFeed) != 1 || snap.NyaaFeed[0].AniListID != 200 {
 		t.Errorf("nyaa feed = %+v, want one item from entry 200", snap.NyaaFeed)
-	}
-}
-
-// TestAFeedOfHiddenRowsAloneIsStamped: where an older build hid every row, the
-// stamps of its owner records still tell that it stamps what it writes.
-func TestAFeedOfHiddenRowsAloneIsStamped(t *testing.T) {
-	hidden := []journalItem{{Key: "nyaa:1"}}
-	for name, tc := range map[string]struct {
-		snap snapshot
-		want bool
-	}{
-		"stamped owners":    {snap: snapshot{NyaaFeed: hidden, Owners: map[string][]ownedRelease{"1": {{TitlePolicy: 10}}}}, want: true},
-		"a stamped row":     {snap: snapshot{ABFeed: []journalItem{{TitlePolicy: 10}}}, want: true},
-		"no stamp anywhere": {snap: snapshot{NyaaFeed: hidden, Owners: map[string][]ownedRelease{"1": {{}}}}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if got := tc.snap.stamped(); got != tc.want {
-				t.Errorf("stamped = %v, want %v", got, tc.want)
-			}
-		})
 	}
 }

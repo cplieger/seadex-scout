@@ -87,7 +87,7 @@ type SetReading struct {
 type Reading struct {
 	Captures []Token // every reported capture of every match, match by match, in group order
 	Title    Text    // the series title as the decode makes it
-	TitleKey string  // the set's CleanSeriesTitle of Title.Value, as TitleKey gives it
+	TitleKey string  // the set's CleanSeriesTitle of Title.Value
 	Info     Info    // Accepted only: the set's own reading, never this package's verdict
 	Rule     int     // index in the set's ReportTitleRegex; -1 for v5's season title
 	Line     int     // the rule's donor line at Commit; ParseSeasonTitle's for the season title
@@ -326,8 +326,7 @@ func portsOf(timeout time.Duration) map[Set]porter {
 	return out
 }
 
-// Refuses reports whether Read and TitleKey refuse name before any engine
-// work, and why: a name over MaxNameLen bytes, not valid UTF-8, or holding a
+// Refuses reports whether Read refuses name before any engine work, and why: a name over MaxNameLen bytes, not valid UTF-8, or holding a
 // rune no set reads the way its Sonarr line does.
 func Refuses(name string) (ReadReason, bool) {
 	switch {

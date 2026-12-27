@@ -33,7 +33,7 @@ var spanSeeds = []string{
 // for the dash and bare forms and otherwise ends where the number does and
 // starts before it, on a rune its form reads, with no digit before the number
 // but an x form's bare season at its start; an absent span holds no text; at
-// most one reading is chosen; a reading's TitleKey is TitleKey of its title.
+// most one reading is chosen; a reading's TitleKey is the clean form of its title.
 func FuzzRead_spans(f *testing.F) {
 	for _, s := range spanSeeds {
 		f.Add(s)

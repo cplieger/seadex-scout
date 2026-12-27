@@ -5,6 +5,7 @@
 package episode
 
 import (
+	"context"
 	"testing"
 )
 
@@ -33,6 +34,22 @@ func TestTitleKey(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestReadStopsWithItsContext: a context done before the read refuses it before
+// the rules compile, and one done during the work refuses its result.
+func TestReadStopsWithItsContext(t *testing.T) {
+	done, cancel := context.WithCancel(t.Context())
+	cancel()
+	cold := &fakePort{}
+	if got := readSet(done, SetSonarrV4, cold, "Show", setBudget); got.Refusal != ReasonCanceled || cold.readied {
+		t.Errorf("a done context: %v %v, rules compiled %t; want refused for canceled before the compile", got.Outcome, got.Refusal, cold.readied)
+	}
+	during, stop := context.WithCancel(t.Context())
+	defer stop()
+	if got := readSet(during, SetSonarrV4, &fakePort{work: stop}, "Show", setBudget); got.Refusal != ReasonCanceled {
+		t.Errorf("a context done during the work: %v %v, want refused for canceled", got.Outcome, got.Refusal)
 	}
 }
 
