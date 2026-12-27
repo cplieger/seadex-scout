@@ -107,6 +107,35 @@ func TestAnEpisodeKeepsTheSeasonThatIsResolved(t *testing.T) {
 	}
 }
 
+// TestAPartOfAWholeSeasonIsItsEpisodes: a pack of some of a season's episodes,
+// one run, is offered as those; with a gap, or with files that do not tell, as
+// the season.
+func TestAPartOfAWholeSeasonIsItsEpisodes(t *testing.T) {
+	info := EntryInfo{Title: "Show", Kind: KindSeries, TvdbID: routedTvdbID, Season: 4, SeasonKnown: true, Seasons: []SeasonRange{{Season: 4, First: 1, Last: 4, Episode: 1}}}
+	unnumbered := info
+	unnumbered.Seasons = nil
+	for name, tc := range map[string]struct {
+		want  string
+		info  EntryInfo
+		files []string
+	}{
+		"the end of it":         {info: info, files: []string{"Show S04E03.mkv", "Show S04E04.mkv"}, want: "Show S04E03-E04 [G]"},
+		"the entry's numbers":   {info: info, files: []string{"Show - 01.mkv", "Show - 02.mkv", "Show - 03.mkv"}, want: "Show S04E01-E03 [G]"},
+		"all of it":             {info: info, files: []string{"Show S04E01.mkv", "Show S04E02.mkv", "Show S04E03.mkv", "Show S04E04.mkv"}, want: "Show S04 [G]"},
+		"more than the map":     {info: info, files: []string{"Show S04E01.mkv", "Show S04E02.mkv", "Show S04E03.mkv", "Show S04E04.mkv", "Show S04E05.mkv"}, want: "Show S04 [G]"},
+		"a gap":                 {info: info, files: []string{"Show S04E01.mkv", "Show S04E03.mkv"}, want: "Show S04 [G]"},
+		"a file with no token":  {info: info, files: []string{"Show S04E01.mkv", "Show S04E02.mkv", "Show Finale.mkv"}, want: "Show S04 [G]"},
+		"no numbers in the map": {info: unnumbered, files: []string{"Show S04E03.mkv", "Show S04E04.mkv"}, want: "Show S04 [G]"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tor := filesTorrent(tc.files...)
+			if got := synthesizeTitle(&tor, &tc.info, true); got != tc.want {
+				t.Errorf("RSS title = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // TestABareNumberCanBeTVDBs: a number above the entry's own count that is one of
 // its TVDB episodes is that episode; one above both counts the whole series.
 func TestABareNumberCanBeTVDBs(t *testing.T) {
@@ -190,6 +219,10 @@ func TestASeasonWithItsSpecialIsTheSeason(t *testing.T) {
 	film.Title, film.Year, film.Kind = "Show the Movie", 2014, KindMovie
 	other := ova
 	other.TvdbID++
+	seasonFilm := film
+	seasonFilm.Season, seasonFilm.TwinEpisodes, seasonFilm.TwinEntryEpisodes = 1, nil, 0
+	long := season
+	long.Seasons = []SeasonRange{{Season: 1, First: 1, Last: 12, Episode: 1}}
 	short := season
 	short.Seasons = []SeasonRange{{Season: 1, First: 1, Last: 2, Episode: 1}}
 	pack := []string{"Show - 01 (1080p).mkv", "Show - 02 (1080p).mkv", "Show OVA (1080p).mkv"}
@@ -203,6 +236,9 @@ func TestASeasonWithItsSpecialIsTheSeason(t *testing.T) {
 		"a film first":             {files: pack, infos: []EntryInfo{film, season}, rss: "Show S01 1080p [G]", movies: "Show the Movie (2014) 1080p [G]", search: "Show S01 1080p [G]"},
 		"a film last":              {files: pack, infos: []EntryInfo{season, film}, rss: "Show S01 1080p [G]", movies: "Show the Movie (2014) 1080p [G]", search: "Show S01 1080p [G]"},
 		"as many specials":         {files: []string{"Show EP01 (1080p).mkv", "Show EP02 (1080p).mkv", "Show OVA (1080p).mkv"}, infos: []EntryInfo{short, offeredSpecial(true, 3, 5, 6, 7)}, rss: "Show S01 1080p [G]", search: "Show S01 1080p [G]"},
+		"a film on the season":     {files: pack, infos: []EntryInfo{seasonFilm, ova, season}, rss: "Show S01 1080p [G]", movies: "Show the Movie (2014) 1080p [G]", search: "Show S01 1080p [G]"},
+		"the special alone":        {files: []string{"Show OVA - 01 (1080p).mkv", "Show OVA - 02 (1080p).mkv"}, infos: []EntryInfo{long, offeredSpecial(true, 2, 5, 6)}, rss: "Show 1080p [G]"},
+		"a special as long":        {files: []string{"Show - 01 (1080p).mkv", "Show - 02 (1080p).mkv"}, infos: []EntryInfo{short, offeredSpecial(true, 2, 5, 6)}, rss: "Show S01 1080p [G]", search: "Show S01 1080p [G]"},
 		"a special of another one": {files: pack, infos: []EntryInfo{other, season}, rss: "Show OVA 1080p [G]"},
 		"two seasons":              {files: pack, infos: []EntryInfo{ova, season, {Title: "Show", Kind: KindSeries, TvdbID: routedTvdbID, Season: 2, SeasonKnown: true}}, rss: "Show OVA 1080p [G]"},
 		"one file":                 {files: []string{"Show - 05 (1080p).mkv"}, infos: []EntryInfo{season, ova}, rss: "Show 1080p [G]"},
@@ -308,6 +344,7 @@ func TestACompleteTitleTakesNothingFromTheTracker(t *testing.T) {
 func TestCompleted(t *testing.T) {
 	for name, tc := range map[string]struct{ own, tracker, want string }{
 		"a source":                           {"Show S01 1080p FLAC [G]", "[G] Show 2 (BD 1080p HEVC FLAC)", "Show S01 BluRay 1080p FLAC [G]"},
+		"AnimeBytes' web field":              {"Show S01 1080p [G]", "[G] Show S01 [Web][MKV][h265 10-bit][1080p]", "Show S01 WEB-DL 1080p [G]"},
 		"a source and Remux":                 {"Show S01E05 1080p [G]", "[G] Show - 05 [BD Remux 1080p]", "Show S01E05 BluRay Remux 1080p [G]"},
 		"the whole quality":                  {"Show S02 [G]", "Show Season 3 720p WEB-DL-G", "Show S02 720p WEB-DL [G]"},
 		"a DVD":                              {"Show S01 [G]", "[G] Show (DVD)", "Show S01 DVD [G]"},

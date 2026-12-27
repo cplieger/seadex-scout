@@ -73,8 +73,10 @@ func decideSeasonZero(holders []curatedRef, ambiguous bool, infoFor EntryInfoFun
 }
 
 // packOf is the entry whose season, or run of episodes, a release of several
-// entries is, when the others are specials of the same series the pack holds
-// beside it; nil when there is none, or when two entries place it differently.
+// entries is, when the others are specials or films of the same series the pack
+// holds beside it; nil when there is none, when two entries place it
+// differently, or when its numbered files are the whole of a special and only
+// a part of the season.
 func packOf(holders []curatedRef, infoFor EntryInfoFunc) *EntryInfo {
 	var pack *EntryInfo
 	var place wanted
@@ -84,7 +86,7 @@ func packOf(holders []curatedRef, infoFor EntryInfoFunc) *EntryInfo {
 		if !placeable(info) || info.TvdbID != series {
 			return nil
 		}
-		if resolvesSpecials(info) {
+		if resolvesSpecials(info) || info.Kind == KindMovie {
 			continue
 		}
 		w, ok := wantedPlacement(ref.torrent, info)
@@ -94,6 +96,14 @@ func packOf(holders []curatedRef, infoFor EntryInfoFunc) *EntryInfo {
 		if pack == nil {
 			pack, place = info, w
 		}
+	}
+	special := func(ref curatedRef) bool {
+		info := infoFor.ref(ref.entry.AniListID)
+		_, _, whole := twinRun(ref.torrent, info)
+		return whole && resolvesSpecials(info) && isPack(ref.torrent)
+	}
+	if place.kind == wantEpisodes && slices.ContainsFunc(holders, special) {
+		return nil
 	}
 	return pack
 }

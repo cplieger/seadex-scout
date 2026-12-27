@@ -8,6 +8,8 @@
 package classify
 
 import (
+	"strings"
+
 	"github.com/cplieger/seadex-scout/internal/filter"
 	"github.com/cplieger/seadex-scout/internal/payload"
 	"github.com/cplieger/seadex-scout/internal/release"
@@ -140,8 +142,10 @@ func FileQuality(files []seadex.File) Quality {
 	return Quality{Resolution: rel.Resolution, Source: agreedSource(names), Words: release.ParseWords(names), Remux: rel.Kind == release.KindRemux}
 }
 
-// TitleQuality is the resolution, source and Remux marking a release title states.
+// TitleQuality is the resolution, source and Remux marking a release title
+// states. [Web] is AnimeBytes' field for a web source, as Prowlarr writes it.
 func TitleQuality(title string) Quality {
+	title = strings.ReplaceAll(title, "[Web]", "[WEB]")
 	rel := release.Classify(&release.Input{Names: []string{title}})
 	return Quality{Resolution: rel.Resolution, Source: release.ParseSource(title), Remux: rel.Kind == release.KindRemux}
 }
