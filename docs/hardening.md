@@ -6,6 +6,10 @@ This page covers how seadex-scout handles its credentials and how to run it with
 
 seadex-scout opens no network port until you configure the [indexer](torznab-indexer.md). The indexer then listens on port `9118`. It checks every request against `feed_api_key`, and a request without the matching `apikey` gets `401`.
 
+After ten wrong keys from one address within 15 minutes, every feed request from that address gets `429` until the oldest of them is 15 minutes old. The right key is refused too, so that an answer never tells a guesser which key is right. Requests without a key do not count. They share a limit of their own, get `429` above it, and also appear as `bad apikey` in the log. Several apps can share one address: behind the same reverse proxy, in the same IPv6 `/64` network, or where Docker forwards the connection. The `client_ip` in the log lines with `bad apikey` shows the address. After you correct a wrong key in Sonarr or Radarr, restart seadex-scout to end the wait at once.
+
+Keep the long random key that the first start generates, or make one with `openssl rand -hex 16`. A short key of your own can be guessed.
+
 Its links are Prowlarr proxy links for searches. For the AnimeBytes RSS feed, they are direct AnimeBytes links that embed your `ab_passkey`. Treat the endpoint as sensitive and keep it on your local network. An internal reverse proxy in front of it is fine, and the per-tracker subdomains in the [setup guide](torznab-indexer.md#per-tracker-search-gating) exist for that. Do not put it on the public internet.
 
 ## Credentials on disk and in logs

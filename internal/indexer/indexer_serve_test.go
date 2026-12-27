@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -817,42 +818,91 @@ func TestHandlerRoutesTorznabEndpoint(t *testing.T) {
 }
 
 // TestServeThrottlesFailedAuth pins the failed-auth throttle at the served
-// middleware chain: past the burst of 10, rapid bad-apikey requests get 429
-// rejected OUTSIDE the access logger - no access line, no domain line, so a
-// wire-speed flood cannot fill the slog/Loki stream - while a correct key is
-// never throttled, so the arrs' happy path is untouched even mid-flood.
+// middleware chain. After ten wrong keys from one address, that address gets the
+// same 429 for a wrong key and for the right one, so an answer never tells which
+// key was right. Another address is not affected. The first is served again when
+// its oldest wrong key is 15 minutes old, and throttled requests do not extend
+// that. They stay outside the access logger, so a flood cannot fill the log.
 func TestServeThrottlesFailedAuth(t *testing.T) {
-	log, rec := capture.New()
-	ix := New(&Config{APIKey: "k"}, log, nil)
-	h := ix.chain()
-	for i := 1; i <= 10; i++ {
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/nyaa?apikey=wrong", nil))
-		if w.Code != http.StatusUnauthorized {
-			t.Errorf("bad-key request %d status = %d, want %d (inside burst)", i, w.Code, http.StatusUnauthorized)
+	synctest.Test(t, func(t *testing.T) {
+		log, rec := capture.New()
+		h := New(&Config{APIKey: "k"}, log, nil).chain()
+		const guesser, other = "192.0.2.10:40001", "192.0.2.20:40001"
+		for i := range 10 {
+			if i > 0 {
+				time.Sleep(time.Minute)
+			}
+			if w := getCaps(h, guesser, "&apikey=wrong"); w.Code != http.StatusUnauthorized {
+				t.Fatalf("wrong key %d status = %d, want %d", i+1, w.Code, http.StatusUnauthorized)
+			}
 		}
-	}
-	accessBefore := rec.CountExact("http")
-	domainBefore := rec.CountExact("indexer request rejected")
+		wrong, right := getCaps(h, guesser, "&apikey=wrong"), getCaps(h, "192.0.2.10:40002", "&apikey=k")
+		if wrong.Code != http.StatusTooManyRequests || right.Code != http.StatusTooManyRequests {
+			t.Errorf("throttled address: wrong key status = %d, right key status = %d, want %d for both", wrong.Code, right.Code, http.StatusTooManyRequests)
+		}
+		if wrong.Body.String() != right.Body.String() || !maps.EqualFunc(wrong.Header(), right.Header(), slices.Equal) {
+			t.Errorf("throttled answers differ:\nwrong key: %v %q\nright key: %v %q", wrong.Header(), wrong.Body, right.Header(), right.Body)
+		}
+		if got := wrong.Header().Get("Retry-After"); got != "360" {
+			t.Errorf("Retry-After = %q, want %q", got, "360")
+		}
+		if got := rec.CountExact("http"); got != 10 {
+			t.Errorf("access lines = %d, want 10, none for a throttled request", got)
+		}
+		if got := rec.CountExact("indexer request rejected"); got != 10 {
+			t.Errorf("rejection lines = %d, want 10, none for a throttled request", got)
+		}
+		if w := getCaps(h, other, "&apikey=k"); w.Code != http.StatusOK {
+			t.Errorf("right key from another address status = %d, want %d", w.Code, http.StatusOK)
+		}
+		if w := getCaps(h, other, "&apikey=wrong"); w.Code != http.StatusUnauthorized {
+			t.Errorf("wrong key from another address status = %d, want %d", w.Code, http.StatusUnauthorized)
+		}
+		time.Sleep(6*time.Minute - time.Second)
+		if w := getCaps(h, guesser, "&apikey=k"); w.Code != http.StatusTooManyRequests {
+			t.Errorf("right key one second before the end status = %d, want %d", w.Code, http.StatusTooManyRequests)
+		}
+		time.Sleep(time.Second)
+		if w := getCaps(h, guesser, "&apikey=k"); w.Code != http.StatusOK {
+			t.Errorf("right key at the end status = %d, want %d", w.Code, http.StatusOK)
+		}
+	})
+}
+
+// TestServeMissingKeyDoesNotLockOut pins that requests without an apikey share
+// one limit of their own, which touches no request that carries a key.
+func TestServeMissingKeyDoesNotLockOut(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		log, rec := capture.New()
+		h := New(&Config{APIKey: "k"}, log, nil).chain()
+		const proxy, other = "192.0.2.10:40001", "192.0.2.20:40001"
+		for i := 1; i <= 10; i++ {
+			if w := getCaps(h, proxy, ""); w.Code != http.StatusUnauthorized {
+				t.Errorf("request %d without a key status = %d, want %d", i, w.Code, http.StatusUnauthorized)
+			}
+		}
+		if w := getCaps(h, other, ""); w.Code != http.StatusTooManyRequests {
+			t.Errorf("request 11 without a key, from another address, status = %d, want %d", w.Code, http.StatusTooManyRequests)
+		}
+		if got := rec.CountExact("http"); got != 10 {
+			t.Errorf("access lines = %d, want 10, none for the throttled request", got)
+		}
+		if w := getCaps(h, proxy, "&apikey=k"); w.Code != http.StatusOK {
+			t.Errorf("right key after requests without one status = %d, want %d", w.Code, http.StatusOK)
+		}
+		if w := getCaps(h, proxy, "&apikey=wrong"); w.Code != http.StatusUnauthorized {
+			t.Errorf("wrong key after requests without one status = %d, want %d", w.Code, http.StatusUnauthorized)
+		}
+	})
+}
+
+// getCaps asks h for the Nyaa feed's capabilities as the peer addr.
+func getCaps(h http.Handler, addr, query string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodGet, "/nyaa?t=caps"+query, nil)
+	r.RemoteAddr = addr
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/nyaa?apikey=wrong", nil))
-	if w.Code != http.StatusTooManyRequests {
-		t.Errorf("bad-key request past burst status = %d, want %d", w.Code, http.StatusTooManyRequests)
-	}
-	if got := w.Header().Get("Retry-After"); got != "6" {
-		t.Errorf("throttled Retry-After = %q, want %q (one token accrued per 6s)", got, "6")
-	}
-	if got := rec.CountExact("http"); got != accessBefore {
-		t.Errorf("throttled 429 emitted an access line (%d -> %d records); the limiter must sit outside the logger", accessBefore, got)
-	}
-	if got := rec.CountExact("indexer request rejected"); got != domainBefore {
-		t.Errorf("throttled 429 emitted a domain rejection line (%d -> %d records)", domainBefore, got)
-	}
-	w = httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/nyaa?t=caps&apikey=k", nil))
-	if w.Code != http.StatusOK {
-		t.Errorf("good-key request during throttle status = %d, want %d (correct callers are never throttled)", w.Code, http.StatusOK)
-	}
+	h.ServeHTTP(w, r)
+	return w
 }
 
 // nyaaFeedIndexer warms an indexer whose snapshot journals n Nyaa items.

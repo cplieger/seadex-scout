@@ -5,10 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -168,7 +171,8 @@ func (ix *Indexer) chain() http.Handler {
 		// a self-contained document with no subresources, so an inert document is the
 		// correct browser reading of the credential-bearing /ab feed.
 		httpserver.SecurityHeaders(httpserver.WithCSP("default-src 'none'")),
-		ix.authFailureLimiter(),
+		ix.missingKeyLimiter(),
+		ix.authFailureLimiter,
 		httpserver.Logging(httpserver.WithLogger(ix.log), httpserver.WithClientIP()),
 		httpserver.Recoverer(
 			httpserver.WithRecoverLogger(ix.log),
@@ -179,15 +183,49 @@ func (ix *Indexer) chain() http.Handler {
 	)
 }
 
-// authFailureLimiter rate-limits bad-apikey requests through httpserver's failed-auth
-// preset, which owns the tuning: a shared token bucket of burst 10 with one token
-// every 6s, and a 429 envelope of code "too_many_auth_failures". Those numbers used
-// to be local constants hand-copied by sibling services. The human message stays
-// caller-owned, because naming the credential is what makes the refusal legible.
-func (ix *Indexer) authFailureLimiter() httpserver.Middleware {
+// newAuthFailures builds the failed-apikey limiter. It has no window across all
+// addresses, because that would let one client lock Sonarr and Radarr out. The
+// two trust fields only serve that window and must be positive all the same.
+func newAuthFailures() *httpserver.FailureLimiter {
+	limiter, err := httpserver.NewFailureLimiter(httpserver.FailureLimits{
+		PerKey:        10,
+		PerKeyWindow:  15 * time.Minute,
+		MaxKeys:       4096,
+		TrustPerGroup: 1,
+		TrustWindow:   time.Minute,
+	})
+	if err != nil {
+		panic("indexer: failed-apikey limits: " + err.Error())
+	}
+	return limiter
+}
+
+// missingKeyLimiter bounds the log lines of requests that carry no apikey. They
+// guess nothing, so they must not count against an address: a monitor behind the
+// same reverse proxy as Sonarr would lock it out.
+func (ix *Indexer) missingKeyLimiter() httpserver.Middleware {
 	return httpserver.FailedAuthRateLimit(func(r *http.Request) bool {
-		return !ix.keyUnusable && !ix.verifyKey.Verify(r.URL.Query().Get("apikey"))
-	}, "too many failed apikey attempts")
+		return !ix.keyUnusable && r.URL.Query().Get("apikey") == ""
+	}, "too many requests without an apikey")
+}
+
+// authFailureLimiter refuses an address that sent too many wrong apikeys. The
+// refusal is the same whatever key the request carries: an answer that let the
+// right key through would tell a guesser which one it is.
+func (ix *Indexer) authFailureLimiter(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := r.URL.Query().Get("apikey")
+		wrong := key != "" && !ix.keyUnusable && !ix.verifyKey.Verify(key)
+		// An unparsable peer yields the zero address, which is one shared key.
+		peer, _ := netip.ParseAddrPort(r.RemoteAddr)
+		throttled, wait := ix.authFailures.Decide(peer.Addr(), wrong)
+		if !throttled {
+			next.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
+		httpserver.WriteError(w, r, http.StatusTooManyRequests, "too_many_auth_failures", "too many failed apikey attempts")
+	})
 }
 
 // serve handles the Torznab endpoint. Every request must address a specific tracker
@@ -236,8 +274,8 @@ func (ix *Indexer) authorizeRequest(w http.ResponseWriter, r *http.Request, q ur
 	// comparing fixed-length SHA-256 digests rather than raw strings, lives in the
 	// shared library; the verifier is built once in New.
 	if !ix.verifyKey.Verify(q.Get("apikey")) {
-		// Volume is bounded upstream: authFailureLimiter 429s over-budget bad-key
-		// requests before the access logger, so this line is capped at its rate.
+		// Volume is bounded upstream: chain's two limiters answer before the access
+		// logger, so this line is capped for each address and for keyless requests.
 		ix.log.Info("indexer request rejected", "reason", "bad apikey", "path", logParam(r.URL.Path), "client_ip", httpserver.ClientIP(r))
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return false
