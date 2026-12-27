@@ -109,15 +109,15 @@ func TestEveryPassReplacesTheOwners(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
 	w := newTestWriter(path, "", false)
-	kept, left := deferralTorrent(), deferralTorrent()
+	kept, left := showTorrent(), showTorrent()
 	left.URL = "https://nyaa.si/view/12"
 	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	both := []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{kept}}, {AniListID: 2, Torrents: []seadex.Torrent{left}}}
-	rebuildWith(t, w, testReads, start, both, deferralInfo, QuickPass)
+	rebuildWith(t, w, testReads, start, both, showInfo, QuickPass)
 	if owners := readSnapshotFile(t, path).Owners; len(owners) != 2 {
 		t.Fatalf("first pass owners = %v, want entries 1 and 2", owners)
 	}
-	rebuildWith(t, w, testReads, start.Add(time.Hour), both[:1], deferralInfo, QuickPass)
+	rebuildWith(t, w, testReads, start.Add(time.Hour), both[:1], showInfo, QuickPass)
 	owners := readSnapshotFile(t, path).Owners
 	if _, ok := owners[ownerKey(2)]; len(owners) != 1 || ok {
 		t.Fatalf("second pass owners = %v, want entry 1 alone", owners)
@@ -199,7 +199,7 @@ func TestProjectCurationFoldsTheTvdbIDPerSignal(t *testing.T) {
 				{AniListID: 10, Torrents: []seadex.Torrent{torrent}},
 				{AniListID: 20, Torrents: []seadex.Torrent{torrent}},
 			}
-			set := projectCuration(ownershipOf(testCheck(t), entries, func(alID int) EntryInfo {
+			set := projectCuration(ownershipOf(entries, func(alID int) EntryInfo {
 				return EntryInfo{TvdbID: tc.ids[alID]}
 			}))
 			if got := set.byKey[key].vote.resolve(); got != tc.want {
@@ -254,7 +254,7 @@ func TestProjectCurationFoldsTheTwinTitlePerSignal(t *testing.T) {
 				{AniListID: 10, Torrents: []seadex.Torrent{torrent}},
 				{AniListID: 20, Torrents: []seadex.Torrent{torrent}},
 			}
-			set := projectCuration(ownershipOf(testCheck(t), entries, func(alID int) EntryInfo {
+			set := projectCuration(ownershipOf(entries, func(alID int) EntryInfo {
 				return EntryInfo{Title: "Minami-ke Special", Kind: KindMovie, TvdbID: 4242, TwinEpisodes: []int{tc.episodes[alID]}, SeriesTitle: "Minami-ke", SeasonKnown: true}
 			}))
 			if got := set.byKey[key].twin.resolve(); got != tc.want {
@@ -268,80 +268,26 @@ func TestProjectCurationFoldsTheTwinTitlePerSignal(t *testing.T) {
 	}
 }
 
-// TestProjectCurationKeepsAnUndecidedTwinUnresolved pins the search fold over
-// the owners of a special whose twin check did not finish: the release's
-// season-0 decision makes one check for all of them, so every owner is
-// undecided and the twin unresolved, and once the check finishes every owner
-// is approved, though each owner's listing is its own (by its entry's year).
-// A decision the owners do not agree on (another run, an owner with none)
-// vetoes with no read. Both signals of one release fold the same owners.
-func TestProjectCurationKeepsAnUndecidedTwinUnresolved(t *testing.T) {
-	const key = "nyaa:42"
-	hash := strings.Repeat("a", 40)
-	torrent := seadex.Torrent{
-		Tracker: "Nyaa", URL: "https://nyaa.si/view/42", InfoHash: hash, ReleaseGroup: "G",
-		Files: []seadex.File{{Length: 1, Name: "Minami-ke Special (1080p) [G].mkv"}},
-	}
-	tests := map[string]struct {
-		episodes map[int]int
-		owners   []int
-		reads    int
-		want     titleOutcome
-		title    string
-	}{
-		"beside an owner that agrees":         {episodes: map[int]int{10: 2, 20: 2}, owners: []int{10, 20}, reads: 1, want: titleOK, title: "Minami-ke S00E02 1080p [G]"},
-		"beside an owner that agrees, unread": {episodes: map[int]int{10: 2, 20: 2}, owners: []int{10, 20}, reads: 0, want: titleDeferred},
-		"its only owner":                      {episodes: map[int]int{20: 2}, owners: []int{20}, reads: 0, want: titleDeferred},
-		"beside another candidate":            {episodes: map[int]int{10: 2, 20: 3}, owners: []int{10, 20}, reads: 1, want: titleRefused},
-		"beside an owner with none":           {episodes: map[int]int{20: 2}, owners: []int{10, 20}, reads: 0, want: titleRefused},
-	}
-	for name, tc := range tests {
-		t.Run(name, func(t *testing.T) {
-			entries := make([]seadex.Entry, 0, len(tc.owners))
-			for _, id := range tc.owners {
-				entries = append(entries, seadex.Entry{AniListID: id, Torrents: []seadex.Torrent{torrent}})
-			}
-			c := newTitleCheck(t.Context(), readBudget{reads: tc.reads, within: time.Hour})
-			set := projectCuration(ownershipOf(c, entries, func(alID int) EntryInfo {
-				return EntryInfo{Title: "Minami-ke Special", Kind: KindMovie, TvdbID: 4242, TwinEpisodes: []int{tc.episodes[alID]}, SeriesTitle: "Minami-ke", Year: 2000 + alID, SeasonKnown: true}
-			}))
-			for signal, sig := range map[string]curatedSignal{"byKey": set.byKey[key], "byHash": set.byHash[hash]} {
-				if title, got := sig.twin.settle(); got != tc.want || title != tc.title {
-					t.Errorf("%s twin = (%q, %v), want (%q, %v)", signal, title, got, tc.title, tc.want)
-				}
-			}
-		})
-	}
-}
-
-// TestLookupFoldsEveryHolderOfASignal: a search result's verdict folds
-// every holder of each identity signal it carries through the twin vote. An
-// undecided holder beside an approval of the same title, or a record no check
-// of this build decided, leaves the twin unresolved, so Sonarr is offered
-// neither item; a different candidate, a holder with no twin or a film holder
-// vetoes the twin, and the original then goes to Sonarr only when a holder is
-// not a film. A key and a hash one record carries are one release, so a
-// result carrying either reaches every holder of both.
+// TestLookupFoldsEveryHolderOfASignal: a search result's verdict folds every
+// holder of each identity signal it carries through the twin vote: a holder
+// with another twin, with none, or a film's vetoes it, and the original goes
+// to Sonarr whenever a holder is not a film. A key and a hash one record
+// carries are one release, so a result carrying either reaches every holder
+// of both.
 func TestLookupFoldsEveryHolderOfASignal(t *testing.T) {
 	const (
 		page = "https://nyaa.si/view/42"
 		twin = "Show S00E02 [G]"
 	)
 	hash := strings.Repeat("b", 40)
-	approved := ownedRelease{Key: "nyaa:42", Hash: hash, SonarrTitle: twin, NonFilm: true, IsBest: true, TitlePolicy: titlePolicyVersion}
-	undecided := func(candidate string) ownedRelease {
-		r := approved
-		r.SonarrTitle, r.TwinUndecided = candidate, true
-		return r
-	}
-	none := approved
+	twinned := ownedRelease{Key: "nyaa:42", Hash: hash, SonarrTitle: twin, NonFilm: true, IsBest: true}
+	other := twinned
+	other.SonarrTitle = "Show S00E03 [G]"
+	none := twinned
 	none.SonarrTitle = ""
 	film := none
 	film.NonFilm = false
-	unstamped := approved
-	unstamped.TitlePolicy = 0
-	unstamped.dropUnapprovedTitles()
-	mirror := undecided(twin)
+	mirror := other
 	mirror.Key = "nyaa:43"
 	type verdict struct {
 		title    string
@@ -352,16 +298,14 @@ func TestLookupFoldsEveryHolderOfASignal(t *testing.T) {
 		hash    string
 		want    verdict
 	}{
-		"an approval alone": {holders: []ownedRelease{approved}, hash: hash, want: verdict{twin, true}},
-		"undecided beside an approval of the same title": {holders: []ownedRelease{approved, undecided(twin)}, hash: hash, want: verdict{"", false}},
-		"undecided beside another candidate":             {holders: []ownedRelease{approved, undecided("Show S00E03 [G]")}, hash: hash, want: verdict{"", true}},
-		"undecided beside a holder with no twin":         {holders: []ownedRelease{none, undecided(twin)}, hash: hash, want: verdict{"", true}},
-		"a record of another policy beside an approval":  {holders: []ownedRelease{approved, unstamped}, hash: hash, want: verdict{"", false}},
-		"two undecided":                           {holders: []ownedRelease{undecided(twin), undecided(twin)}, hash: hash, want: verdict{"", false}},
-		"a film beside a holder that is not one":  {holders: []ownedRelease{film, approved}, hash: hash, want: verdict{"", true}},
+		"one holder":                              {holders: []ownedRelease{twinned}, hash: hash, want: verdict{twin, true}},
+		"two holders of one twin":                 {holders: []ownedRelease{twinned, twinned}, hash: hash, want: verdict{twin, true}},
+		"two twins":                               {holders: []ownedRelease{twinned, other}, hash: hash, want: verdict{"", true}},
+		"a holder with no twin":                   {holders: []ownedRelease{none, twinned}, hash: hash, want: verdict{"", true}},
+		"a film beside a holder that is not one":  {holders: []ownedRelease{film, twinned}, hash: hash, want: verdict{"", true}},
 		"films only":                              {holders: []ownedRelease{film}, hash: hash, want: verdict{"", false}},
-		"a hash holder under another key":         {holders: []ownedRelease{approved, mirror}, hash: hash, want: verdict{"", false}},
-		"a hash holder a hashless result reaches": {holders: []ownedRelease{approved, mirror}, hash: "", want: verdict{"", false}},
+		"a hash holder under another key":         {holders: []ownedRelease{twinned, mirror}, hash: hash, want: verdict{"", true}},
+		"a hash holder a hashless result reaches": {holders: []ownedRelease{twinned, mirror}, hash: "", want: verdict{"", true}},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -390,7 +334,7 @@ func TestCatalogueTwinRowIsTheSameInEveryOrder(t *testing.T) {
 	hash := strings.Repeat("c", 40)
 	hashless := ownedRelease{
 		Key: "nyaa:42", SonarrTitle: "Show S00E02 [G]", TwinSeries: "Show", URL: "https://nyaa.si/view/42", Size: 7,
-		TwinFirst: 2, TwinLast: 2, NonFilm: true, IsBest: true, TitlePolicy: titlePolicyVersion,
+		TwinFirst: 2, TwinLast: 2, NonFilm: true, IsBest: true,
 	}
 	hashed := hashless
 	hashed.Hash, hashed.URL, hashed.Size = hash, "https://nyaa.si/view/42?dl=1", 9
@@ -459,7 +403,7 @@ func TestCatalogueTwinRowIsTheSameInEveryOrder(t *testing.T) {
 			t.Errorf("%s: episode 3 rendered %d catalogue twins, want none (the run is episode 2)", name, len(rendered))
 		}
 	}
-	mirror := ownedRelease{Key: "nyaa:43", Hash: hash, SonarrTitle: "Show S00E03 [G]", TwinUndecided: true, NonFilm: true, IsBest: true, TitlePolicy: titlePolicyVersion}
+	mirror := ownedRelease{Key: "nyaa:43", Hash: hash, SonarrTitle: "Show S00E03 [G]", NonFilm: true, IsBest: true}
 	set := projectCuration(map[string][]ownedRelease{"10": {hashless}, "20": {hashed}, "30": {mirror}})
 	if rendered := set.catalogueAnswer(series, 2, upstreamNyaa, "", nil); len(rendered) != 0 {
 		t.Errorf("beside the hash's holder under another key: %d catalogue twins rendered, want none", len(rendered))
@@ -476,19 +420,19 @@ func TestSpecialAnswerFollowsTheLookup(t *testing.T) {
 	special := func(id, title string, first, last int) ownedRelease {
 		return ownedRelease{
 			Key: "nyaa:" + id, SonarrTitle: title, TwinSeries: "Show", URL: page + id, Size: 1,
-			TwinFirst: first, TwinLast: last, NonFilm: true, TitlePolicy: titlePolicyVersion,
+			TwinFirst: first, TwinLast: last, NonFilm: true,
 		}
 	}
 	result := func(id string) item { return item{Title: "[G] Show " + id, GUID: page + id, InfoURL: page + id} }
 	hash := strings.Repeat("f", 40)
-	plain := ownedRelease{Key: "nyaa:9", NonFilm: true, TitlePolicy: titlePolicyVersion}
+	plain := ownedRelease{Key: "nyaa:9", NonFilm: true}
 	twin := special("1", "Show S00E02 [G]", 2, 2)
 	other := twin
 	other.TwinSeries = "Other"
-	positive := ownedRelease{Key: "nyaa:1", SonarrTitle: "Show S01E02 [G]", NonFilm: true, TitlePolicy: titlePolicyVersion}
+	positive := ownedRelease{Key: "nyaa:1", SonarrTitle: "Show S01E02 [G]", NonFilm: true}
 	longer := special("1", "Show S00E02 [G]", 2, 3)
 	retitled := special("1", "Show S00E02 [H]", 2, 2)
-	veto := ownedRelease{Key: "nyaa:1", NonFilm: true, TitlePolicy: titlePolicyVersion}
+	veto := ownedRelease{Key: "nyaa:1", NonFilm: true}
 	hashOnly := twin
 	hashOnly.Key, hashOnly.Hash, hashOnly.URL, hashOnly.Size = "", hash, "", 0
 	joined := hashOnly
@@ -580,7 +524,7 @@ func TestOwnershipCataloguesOnlyWhatTheDecodeKeeps(t *testing.T) {
 		"a page URL within the cap": {torrent: twinTorrent(), catalogued: true},
 		"a page URL over the cap":   {torrent: long, catalogued: false},
 	} {
-		owners := ownershipOf(testCheck(t), []seadex.Entry{{AniListID: 21519, Torrents: []seadex.Torrent{tc.torrent}}}, twinInfo)
+		owners := ownershipOf([]seadex.Entry{{AniListID: 21519, Torrents: []seadex.Torrent{tc.torrent}}}, twinInfo)
 		r := owners[ownerKey(21519)]
 		if len(r) != 1 {
 			t.Fatalf("%s: %d owner records, want 1", name, len(r))
@@ -593,62 +537,33 @@ func TestOwnershipCataloguesOnlyWhatTheDecodeKeeps(t *testing.T) {
 	}
 }
 
-// TestStampedOwnerRecordShapes: only this build's stamp means what its fields
-// say; any other stamp, and none, loads with no swap title, an undecided twin
-// and both season vetoes set. The stamps are literal, so moving
-// titlePolicyVersion fails here until the rows say what the old stamps mean.
-// Stamp 8's twin and swap title were its own listing's, stamp 9's its
-// identity's one season-0 decision; stamp 9 also labeled an episode 0 or a
-// special beside one episode as a pack, and stamp 10 records both season
-// facts, so a stamp-9 record loads as any old stamp does.
-func TestStampedOwnerRecordShapes(t *testing.T) {
-	if titlePolicyVersion != 10 {
-		t.Fatalf("titlePolicyVersion = %d: record here what a stamp-10 record meant and what the new version means", titlePolicyVersion)
-	}
+// TestOwnerRecordShapes: what a persisted record gives a search, field by
+// field: its twin with the special it answers and its catalogue row, its swap
+// title, and the season claims its files refute.
+func TestOwnerRecordShapes(t *testing.T) {
 	const (
 		page    = "https://nyaa.si/view/42"
 		twin    = "Show S00E02 [G]"
 		special = `,"sonarr_title":"` + twin + `","twin_series":"Show","twin_first":2,"twin_last":2`
-		catalog = special + `,"url":"` + page + `","size":7`
 	)
 	hash := strings.Repeat("e", 40)
 	answers := specialRun{series: seriesQueryKey("Show"), first: 2, last: 2}
-	undecided := seasonVeto{count: true, seasons: true}
 	tests := map[string]struct {
 		fields    string
 		title     string
 		special   specialRun
-		original  bool
 		catalogue int
 		swap      string
 		veto      seasonVeto
 	}{
-		"dev's unstamped record with a twin":                {fields: catalog, title: "", original: false, catalogue: 0, veto: undecided},
-		"stamp 1 with a twin":                               {fields: catalog + `,"title_policy":1`, title: "", original: false, catalogue: 0, veto: undecided},
-		"stamp 2 with a twin":                               {fields: catalog + `,"title_policy":2`, title: "", original: false, catalogue: 0, veto: undecided},
-		"stamp 3 with a twin":                               {fields: catalog + `,"title_policy":3`, title: "", original: false, catalogue: 0, veto: undecided},
-		"stamp 4 with a twin":                               {fields: catalog + `,"title_policy":4`, title: "", original: false, catalogue: 0, veto: undecided},
-		"stamp 5 with a twin":                               {fields: catalog + `,"title_policy":5`, title: "", original: false, catalogue: 0, veto: undecided},
-		"stamp 6 with a twin":                               {fields: catalog + `,"title_policy":6`, title: "", original: false, catalogue: 0, veto: undecided},
-		"stamp 7 with a twin":                               {fields: catalog + `,"title_policy":7`, title: "", original: false, catalogue: 0, veto: undecided},
-		"stamp 7 with a swap title":                         {fields: `,"title":"Show S01 [G]","title_policy":7`, title: "", original: false, catalogue: 0, veto: undecided},
-		"stamp 8 with a twin":                               {fields: catalog + `,"title_policy":8`, title: "", original: false, catalogue: 0, veto: undecided},
-		"stamp 8 with a swap title":                         {fields: `,"title":"Show S01 [G]","title_policy":8`, title: "", original: false, catalogue: 0, veto: undecided},
-		"stamp 9 with a twin":                               {fields: catalog + `,"title_policy":9`, title: "", original: false, catalogue: 0, veto: undecided},
-		"stamp 9 with a swap title":                         {fields: `,"title":"Show S01 [G]","title_policy":9`, title: "", original: false, catalogue: 0, veto: undecided},
-		"a record of another policy":                        {fields: catalog + `,"title_policy":11`, title: "", original: false, catalogue: 0, veto: undecided},
-		"stamp 10 with a twin":                              {fields: catalog + `,"title_policy":10`, title: twin, special: answers, original: true, catalogue: 1},
-		"stamp 10 with a twin and no catalogue fields":      {fields: special + `,"title_policy":10`, title: twin, special: answers, original: true, catalogue: 0},
-		"stamp 10 with no twin":                             {fields: `,"title_policy":10`, title: "", original: true, catalogue: 0},
-		"stamp 5 with a swap title":                         {fields: `,"title":"Show S01 [G]","title_policy":5`, title: "", original: false, catalogue: 0, veto: undecided},
-		"stamp 6 with a swap title":                         {fields: `,"title":"Show S01 [G]","title_policy":6`, title: "", original: false, catalogue: 0, veto: undecided},
-		"stamp 10 with a swap title":                        {fields: `,"title":"Show S01 [G]","title_policy":10`, title: "", original: true, catalogue: 0, swap: "Show S01 [G]"},
-		"stamp 10 with an undecided twin":                   {fields: `,"sonarr_title":"` + twin + `","twin_undecided":true,"title_policy":10`, title: "", original: false, catalogue: 0},
-		"stamp 10 with an undecided twin and its catalogue": {fields: catalog + `,"twin_undecided":true,"title_policy":10`, title: "", original: false, catalogue: 0},
-		"stamp 10 refuting a season":                        {fields: `,"refutes_season":true,"title_policy":10`, title: "", original: true, catalogue: 0, veto: seasonVeto{count: true}},
-		"stamp 10 naming several seasons":                   {fields: `,"several_seasons":true,"title_policy":10`, title: "", original: true, catalogue: 0, veto: seasonVeto{seasons: true}},
-		"another policy with one season fact":               {fields: `,"refutes_season":true,"title_policy":11`, title: "", original: false, catalogue: 0, veto: undecided},
-		"another policy with season facts":                  {fields: `,"refutes_season":true,"several_seasons":true,"title_policy":11`, title: "", original: false, catalogue: 0, veto: undecided},
+		"a twin":                              {fields: special + `,"url":"` + page + `","size":7`, title: twin, special: answers, catalogue: 1},
+		"a twin and no catalogue fields":      {fields: special, title: twin, special: answers},
+		"no twin":                             {},
+		"a swap title":                        {fields: `,"title":"Show S01 [G]"`, swap: "Show S01 [G]"},
+		"files that refute a season":          {fields: `,"refutes_season":true`, veto: seasonVeto{count: true}},
+		"files that name several seasons":     {fields: `,"several_seasons":true`, veto: seasonVeto{seasons: true}},
+		"a twin title over the persisted cap": {fields: `,"sonarr_title":"` + strings.Repeat("s", maxPersistedFieldBytes+1) + `","twin_series":"Show","twin_first":2,"twin_last":2`},
+		"a swap title over the persisted cap": {fields: `,"title":"` + strings.Repeat("s", maxPersistedFieldBytes+1) + `"`},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -659,46 +574,16 @@ func TestStampedOwnerRecordShapes(t *testing.T) {
 				t.Fatalf("decodeSnapshot: %v %q", err, reason)
 			}
 			set := projectCuration(snap.Owners)
-			if v := set.lookup(upstreamNyaa, hash, page, page); !v.matched || v.sonarrTitle != tc.title || v.special != tc.special || v.sonarrOriginal != tc.original ||
+			if v := set.lookup(upstreamNyaa, hash, page, page); !v.matched || !v.sonarrOriginal || v.sonarrTitle != tc.title || v.special != tc.special ||
 				v.title != tc.swap || v.veto != tc.veto {
-				t.Errorf("lookup = %+v, want a match with Sonarr title %q, special %+v, the original offered %v, swap title %q and season veto %+v",
-					v, tc.title, tc.special, tc.original, tc.swap, tc.veto)
+				t.Errorf("lookup = %+v, want a match offering Sonarr the original, with twin %q, special %+v, swap title %q and season veto %+v",
+					v, tc.title, tc.special, tc.swap, tc.veto)
 			}
 			rows := set.twins[seriesQueryKey("Show")]
 			if rendered := set.catalogueAnswer(seriesQueryKey("Show"), 2, upstreamNyaa, "", nil); len(rows) != tc.catalogue || len(rendered) != tc.catalogue {
 				t.Errorf("%d catalogue rows, %d rendered, want %d", len(rows), len(rendered), tc.catalogue)
 			}
 		})
-	}
-}
-
-// TestARecordBeforeTheSeasonFactsWithholdsAWholeSeason: a stamp-9 record,
-// written before the season facts existed, serves no whole-season claim to
-// a search until the next pass decides it, even to a requester that is
-// offered the original; a title naming one episode is served as before.
-func TestARecordBeforeTheSeasonFactsWithholdsAWholeSeason(t *testing.T) {
-	hash, page := strings.Repeat("e", 40), "https://nyaa.si/view/42"
-	doc := `{"version":2,"owners":{"1":[{"key":"nyaa:42","hash":"` + hash + `","best":true,"non_film":true,"title_policy":9}]},` +
-		`"published":{},"nyaa_feed":[],"ab_feed":[]}`
-	snap, _, reason, err := decodeSnapshot([]byte(doc))
-	if err != nil || reason != "" {
-		t.Fatalf("decodeSnapshot: %v %q", err, reason)
-	}
-	set := projectCuration(snap.Owners)
-	v := set.lookup(upstreamNyaa, hash, page, page)
-	original, _ := requesterAny.twinsFor(v.sonarrTitle != "", v.sonarrOriginal)
-	if !v.matched || !original {
-		t.Fatalf("lookup = %+v, offered the original %v, want a match offered to an unattributed request", v, original)
-	}
-	res := &searchResult{agreed: v.title, placed: v.special, original: true, veto: v.veto}
-	for tracker, want := range map[string]string{
-		"Show S01 1080p [G]":     "",
-		"Show S01-S02 1080p [G]": "",
-		"Show S01E05 1080p [G]":  "Show S01E05 1080p [G]",
-	} {
-		if got, served := testCheck(t).searchResultTitle(tracker, res, requesterAny); got != want || served != (want != "") {
-			t.Errorf("searchResultTitle(%q) = (%q, %v), want (%q, %v)", tracker, got, served, want, want != "")
-		}
 	}
 }
 
@@ -762,7 +647,7 @@ func TestBuildSnapshotNeverShrinksThePublicationLog(t *testing.T) {
 func TestSnapshotRoundTripsThroughTheBoundedDecoder(t *testing.T) {
 	in := snapshot{
 		Version:   currentFeedVersion,
-		Owners:    mergeOwners(ownsBy(7, stampedOwner(hashed("nyaa:7", strings.Repeat("b", 40), true)))),
+		Owners:    mergeOwners(ownsBy(7, hashed("nyaa:7", strings.Repeat("b", 40), true))),
 		Published: publishedSignals("nyaa:7"),
 		Titles:    map[string]string{"nyaa:7": "Show - S01"},
 	}
@@ -894,7 +779,7 @@ func TestOwnershipOfUnionsDuplicateRelationRows(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			got := ownershipOf(testCheck(t), entries, noInfo)
+			got := ownershipOf(entries, noInfo)
 			if len(got[ownerKey(5)]) != 2 {
 				t.Errorf("entry 5 owns %d releases, want 2 (both occurrences unioned): %v",
 					len(got[ownerKey(5)]), got)
@@ -931,7 +816,7 @@ func TestOwnershipOfNeedsAKeyOrAHashToOwnARelease(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := ownershipOf(testCheck(t), []seadex.Entry{{AniListID: 9, Torrents: []seadex.Torrent{tc.torrent}}}, noInfo)
+			got := ownershipOf([]seadex.Entry{{AniListID: 9, Torrents: []seadex.Torrent{tc.torrent}}}, noInfo)
 			owned, present := got[ownerKey(9)]
 			if present != (tc.want > 0) {
 				t.Fatalf("ownershipOf(%+v): entry 9 member present %v, want %v", tc.torrent, present, tc.want > 0)
@@ -947,7 +832,7 @@ func TestOwnershipOfNeedsAKeyOrAHashToOwnARelease(t *testing.T) {
 // search can match contributes no owner member, so a pass whose entry lost its
 // releases stores none for it.
 func TestOwnershipOfListsNoEntryWithoutReleases(t *testing.T) {
-	got := ownershipOf(testCheck(t), []seadex.Entry{{AniListID: 9}}, noInfo)
+	got := ownershipOf([]seadex.Entry{{AniListID: 9}}, noInfo)
 	if _, present := got[ownerKey(9)]; present {
 		t.Errorf("owners = %v, want no member for entry 9", got)
 	}

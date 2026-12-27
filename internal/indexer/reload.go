@@ -494,8 +494,8 @@ func (c *snapshotCache) publish(snap *snapshot, info os.FileInfo) {
 	// A shallow copy: its maps and its items' nested slices stay shared with snap,
 	// which the producer never mutates once persisted (the next pass decodes the file).
 	pub := *snap
-	pub.ABFeed = c.rebuildABDownloadURLs(approvedItems(pub.ABFeed))
-	pub.NyaaFeed = c.rebuildNyaaDownloadURLs(approvedItems(pub.NyaaFeed))
+	pub.ABFeed = c.rebuildABDownloadURLs(pub.ABFeed)
+	pub.NyaaFeed = c.rebuildNyaaDownloadURLs(pub.NyaaFeed)
 	if !c.installPublished(info, &pub) {
 		return
 	}
@@ -572,8 +572,8 @@ func (l *snapshotLoader) readSnapshot(ctx context.Context, f *os.File) (snapshot
 		l.log.Warn("indexer feed snapshot: future item timestamps rebased to load time",
 			"path", l.path, "rebased", rebased)
 	}
-	snap.ABFeed = l.cache.rebuildABDownloadURLs(approvedItems(snap.ABFeed))
-	snap.NyaaFeed = l.cache.rebuildNyaaDownloadURLs(approvedItems(snap.NyaaFeed))
+	snap.ABFeed = l.cache.rebuildABDownloadURLs(snap.ABFeed)
+	snap.NyaaFeed = l.cache.rebuildNyaaDownloadURLs(snap.NyaaFeed)
 	l.cache.warnBlankedInfoURLs(scrub)
 	l.cache.warnDroppedItems(scrub)
 	return snap, true, false
@@ -716,34 +716,6 @@ func (c *snapshotCache) rebuildABDownloadURLs(feed []journalItem) []journalItem 
 			"path", c.path, "dropped", dropped, "kept", len(out), "sample_guids", samples)
 	}
 	return out
-}
-
-// approvedItems is the part of a persisted journal the reader serves: the items
-// stamped with the current title policy (journalItem.TitlePolicy). The writer
-// keeps the rest for their GUID and FirstSeen until a render approves them
-// again. It never writes into feed, which may be the writer's own (publish).
-func approvedItems(feed []journalItem) []journalItem {
-	out := feed[:0:0]
-	for i := range feed {
-		if feed[i].TitlePolicy == titlePolicyVersion {
-			out = append(out, feed[i])
-		}
-	}
-	return out
-}
-
-// withheldItems counts the items of the feeds the reader does not serve
-// (approvedItems), for the pass line.
-func withheldItems(feeds ...[]journalItem) int {
-	n := 0
-	for _, feed := range feeds {
-		for i := range feed {
-			if feed[i].TitlePolicy != titlePolicyVersion {
-				n++
-			}
-		}
-	}
-	return n
 }
 
 // rebuildNyaaDownloadURLs derives each persisted Nyaa feed item's download URL from its

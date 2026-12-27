@@ -35,7 +35,7 @@ func TestDerivedTitle_preservesSingleEpisodesAndCollapsesPacksProperty(t *testin
 		secondName := fmt.Sprintf("%s - S%02dE%02d [Grp].mkv", title, season, second)
 
 		single := &seadex.Torrent{Files: []seadex.File{{Name: firstName}}}
-		if got, want := derivedTitle(single, &EntryInfo{}), firstName[:len(firstName)-len(".mkv")]; got != want {
+		if got, want := derivedTitle(single, &EntryInfo{TvdbID: routedTvdbID}, true), firstName[:len(firstName)-len(".mkv")]; got != want {
 			t.Fatalf("derivedTitle(single episode) = %q, want %q", got, want)
 		}
 
@@ -43,7 +43,7 @@ func TestDerivedTitle_preservesSingleEpisodesAndCollapsesPacksProperty(t *testin
 		if got := coveredEpisodes(pack.Files); got != 2 {
 			t.Fatalf("coveredEpisodes(pack) = %d, want 2", got)
 		}
-		if got, want := derivedTitle(pack, &EntryInfo{}), fmt.Sprintf("%s - S%02d [Grp]", title, season); got != want {
+		if got, want := derivedTitle(pack, &EntryInfo{TvdbID: routedTvdbID}, true), fmt.Sprintf("%s - S%02d [Grp]", title, season); got != want {
 			t.Fatalf("derivedTitle(pack) = %q, want %q", got, want)
 		}
 	})

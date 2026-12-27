@@ -91,7 +91,7 @@ func TestSynthesizeTitleCarriesPayloadRevision(t *testing.T) {
 		},
 	}
 	for _, tc := range tests {
-		got := synthesizeTitle(&tc.tor, &tc.meta)
+		got := synthesizeTitle(&tc.tor, &tc.meta, true)
 		if got != tc.want {
 			t.Errorf("synthesizeTitle(%s) = %q, want %q", tc.desc, got, tc.want)
 			continue
@@ -106,7 +106,7 @@ func TestSynthesizeTitleCarriesPayloadRevision(t *testing.T) {
 func TestTwinTitleCarriesPayloadRevision(t *testing.T) {
 	tor := seadex.Torrent{ReleaseGroup: "Grp", Files: []seadex.File{{Name: "[Grp] Show Movie 01v2 [BD 1080p].mkv", Length: 1 << 30}}}
 	info := EntryInfo{TvdbID: routedTvdbID, Title: "Show Movie", SeriesTitle: "Show", TwinEpisodes: []int{3}, TwinEntryEpisodes: 1, SeasonKnown: true}
-	if got, want := twinTitle(testCheck(t), &tor, &info), "Show S00E03 [v2] 1080p BluRay [Grp]"; got != want {
+	if got, want := twinTitle(&tor, &info), "Show S00E03 [v2] 1080p BluRay [Grp]"; got != want {
 		t.Errorf("twinTitle(v2 film) = %q, want %q", got, want)
 	}
 }
@@ -164,12 +164,12 @@ func TestApplyTitlesRevisesHarvestedTitleIdempotently(t *testing.T) {
 	items := []journalItem{{Key: "ab:1"}}
 	audit := titleAudit{census: census, check: testCheck(t)}
 	want := "Show S01 [v2] [Blu-ray / MKV / 1080p]"
-	applyTitles(approvedThisPass(items), titles, audit)
+	applyTitles(items, titles, audit)
 	if items[0].Title != want || titles["ab:1"] != raw {
 		t.Fatalf("applyTitles first pass: item %q, cache %q; want item %q and the raw title cached", items[0].Title, titles["ab:1"], want)
 	}
 	again := []journalItem{{Key: "ab:1"}}
-	applyTitles(approvedThisPass(again), titles, audit)
+	applyTitles(again, titles, audit)
 	if again[0].Title != want {
 		t.Errorf("applyTitles second pass = %q, want the unchanged %q", again[0].Title, want)
 	}
@@ -178,12 +178,12 @@ func TestApplyTitlesRevisesHarvestedTitleIdempotently(t *testing.T) {
 	}, routedInfo)
 	mixedTitles := map[string]string{"ab:2": "Show S01 [Blu-ray / MKV / 1080p]"}
 	mixedItems := []journalItem{{Key: "ab:2"}}
-	applyTitles(approvedThisPass(mixedItems), mixedTitles, titleAudit{census: mixed, check: testCheck(t)})
+	applyTitles(mixedItems, mixedTitles, titleAudit{census: mixed, check: testCheck(t)})
 	if mixedItems[0].Title != "Show S01 [v2] [Blu-ray / MKV / 1080p]" {
 		t.Errorf("applyTitles(pack whose one reissued episode is v2) = %q, want the harvested title carrying [v2]", mixedItems[0].Title)
 	}
 	carried := []journalItem{{Key: "ab:1", Title: want}}
-	applyTitles(approvedThisPass(carried), map[string]string{"ab:1": raw}, titleAudit{})
+	applyTitles(carried, map[string]string{"ab:1": raw}, titleAudit{})
 	if carried[0].Title != want {
 		t.Errorf("applyTitles without census evidence = %q, want the title the item carries %q", carried[0].Title, want)
 	}

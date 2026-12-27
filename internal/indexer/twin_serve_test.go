@@ -11,13 +11,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
@@ -306,11 +304,10 @@ func TestServeCatalogueAnswersThroughAnUpstreamOutage(t *testing.T) {
 }
 
 // TestServeNeverOffersSonarrAFilmWithoutItsTwin pins the wrong-grab guard for
-// a film whose twin was refused, a gapped placement or a torrent that is not
-// the film alone: Sonarr gets neither the film under its own title nor a twin,
-// on RSS and on a proxied search, while Radarr still gets the film, and an
-// unattributed request too unless its title names a whole season the files
-// refute; an OVA without a twin still reaches Sonarr.
+// a film with no twin, a gapped placement or a torrent that is not the film
+// alone: Sonarr gets neither the film under its own title nor a twin, on RSS
+// and on a proxied search, while Radarr and an unattributed request still get
+// the film; an OVA without a twin still reaches Sonarr.
 func TestServeNeverOffersSonarrAFilmWithoutItsTwin(t *testing.T) {
 	const filmTitle, ovaTitle = "Lelouch of the Resurrection (2019) 1080p [PMR]", "Code Geass OVA 1080p [PMR]"
 	const proxiedTitle = "[Group] Some Anime S01 [1080p]"
@@ -333,13 +330,8 @@ func TestServeNeverOffersSonarrAFilmWithoutItsTwin(t *testing.T) {
 	for name, tc := range map[string]struct {
 		entries []seadex.Entry
 		info    EntryInfoFunc
-		// unattributed is what a search with no category gets: the tracker
-		// title, unless it names a whole season the files refute (the film
-		// beside one numbered episode supplies one episode), as any request
-		// that may be Sonarr's.
-		unattributed []string
 	}{
-		"a gapped placement":        {entries: twinFixtureEntries(), info: gapped, unattributed: []string{proxiedTitle}},
+		"a gapped placement":        {entries: twinFixtureEntries(), info: gapped},
 		"a torrent beyond the film": {entries: pack, info: twinFixtureInfo},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -354,7 +346,7 @@ func TestServeNeverOffersSonarrAFilmWithoutItsTwin(t *testing.T) {
 				"/nyaa?t=tvsearch&q=Code+Geass&season=1&cat=5070&apikey=k":       nil,
 				"/nyaa?t=search&cat=2000&apikey=k":                               {filmTitle},
 				"/nyaa?t=search&extended=1&apikey=k":                             {filmTitle},
-				"/nyaa?t=search&q=Lelouch+of+the+Resurrection&apikey=k":          tc.unattributed,
+				"/nyaa?t=search&q=Lelouch+of+the+Resurrection&apikey=k":          {proxiedTitle},
 				"/nyaa?t=search&q=Lelouch+of+the+Resurrection&cat=2000&apikey=k": {proxiedTitle},
 			} {
 				if got, body := serveTitles(t, ix, target); !slices.Equal(got, want) {
@@ -707,30 +699,22 @@ func TestServeSpecialAnswerSurvivesTheItemCap(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			log, recorder := capture.New()
-			ix := loggedTwinIndexer(t, tc.entries, info, func(w http.ResponseWriter, r *http.Request) {
+			ix := twinIndexer(t, tc.entries, info, func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/rss+xml")
 				tail := ""
 				if tc.tail != nil {
 					tail = tc.tail("http://" + r.Host)
 				}
 				_, _ = io.WriteString(w, cappedUpstreamFeed("http://"+r.Host, tc.unrelated, tail))
-			}, Config{NyaaTorznabURL: "set"}, log)
+			}, Config{NyaaTorznabURL: "set"})
 			rec := httptest.NewRecorder()
 			ix.serve(rec, httptest.NewRequest(http.MethodGet, tc.target, nil))
 			items, err := parseTorznab(rec.Body.Bytes())
 			if err != nil {
 				t.Fatalf("parseTorznab(%s): %v", tc.target, err)
 			}
-			// The cap trims the candidates before their titles are read, and the
-			// title reader's own deadline can cut a read, which withholds its item.
-			cut, ok := recorder.AttrValueExact("indexer request", "title_reads_interrupted")
-			interrupted, convErr := strconv.Atoi(cut)
-			if !ok || convErr != nil {
-				t.Fatalf("request line title_reads_interrupted = %q (found=%t), want a count", cut, ok)
-			}
-			if len(items) != maxItems-interrupted {
-				t.Errorf("serve(%s) returned %d items with %d reads cut, want the cap %d less the cut reads", tc.target, len(items), interrupted, maxItems)
+			if len(items) != maxItems {
+				t.Errorf("serve(%s) returned %d items, want the cap %d", tc.target, len(items), maxItems)
 			}
 			// The tracker copy carries 42 seeders; a catalogue twin carries none.
 			i := slices.IndexFunc(items, func(it item) bool { return it.Title == twinFilmTitle && (tc.tail == nil || it.Seeders == 42) })

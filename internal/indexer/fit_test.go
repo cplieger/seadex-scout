@@ -1,11 +1,15 @@
 package indexer
 
 import (
+	"context"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/cplieger/seadex-scout/internal/payload"
+	"github.com/cplieger/seadex-scout/internal/releasename/episode"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
@@ -26,14 +30,6 @@ func curEvidence(cur map[string][]curatedRef) *passEvidence {
 	return ev
 }
 
-// askTwins asks every season-0 decision of ev's identities for its twin,
-// as the ownership does before the journal reads it (s0Decision.settledTwin).
-func askTwins(c *titleCheck, ev *passEvidence, infoFor EntryInfoFunc) {
-	for root := range ev.groups {
-		ev.seasonZero(root, infoFor).twinOf(c, nil)
-	}
-}
-
 // refsEvidence is curEvidence over refs alone, all under key.
 func refsEvidence(key string, refs []curatedRef) *passEvidence {
 	return curEvidence(map[string][]curatedRef{key: refs})
@@ -44,28 +40,6 @@ var testReads = readBudget{reads: 1 << 30, within: 24 * time.Hour}
 
 // testCheck is the title check of one test, under its context.
 func testCheck(t testing.TB) *titleCheck { return newTitleCheck(t.Context(), testReads) }
-
-// approvedTitle is cand's title once its check approves it, "" otherwise.
-func approvedTitle(c *titleCheck, cand *candidate) string {
-	if cand.verdict(c) != titleOK {
-		return ""
-	}
-	return cand.title
-}
-
-// twinTitle is t's twin title (twinCandidate) once its check approves it, ""
-// otherwise.
-func twinTitle(c *titleCheck, t *seadex.Torrent, info *EntryInfo) string {
-	cand, _ := twinCandidate(t, info)
-	return approvedTitle(c, &cand)
-}
-
-// swapTitle is t's swap title (swapCandidate) once its check approves it, ""
-// otherwise.
-func swapTitle(c *titleCheck, t *seadex.Torrent, meta *EntryInfo) string {
-	cand := swapCandidate(t, meta)
-	return approvedTitle(c, &cand)
-}
 
 // censusOver is the census a catalogue pass takes of each key in cur over its
 // key occurrences (journalPass.census, with no hash holders).
@@ -249,70 +223,46 @@ func TestWantedPlacement(t *testing.T) {
 	}
 }
 
-// TestPlacedAs: a written title passes only when both Sonarr lines read
-// exactly what its writer expects: the placement it was built for, its
-// numbers where the writer put them, after the series it names. Each
-// writer's shape is a case: a title headed by the show (the synthesized
-// title and the twin), and an edit of a name whose series stays where the
-// name has it (a derived title, a corrected or revised one).
+// TestPlacedAs: an edited title passes only when both Sonarr lines read
+// exactly what the edit expects: the placement written, its numbers where the
+// edit put them, after the series the original names.
 func TestPlacedAs(t *testing.T) {
-	headed := func(show string, w wanted, at int) func(*testing.T) (expect, bool) {
-		return func(t *testing.T) (expect, bool) {
-			keys, o, _ := showKeys(t.Context(), show)
-			if o != titleOK {
-				t.Fatalf("showKeys(%q) = %v, want titleOK", show, o)
-			}
-			return headedBy(keys, w, at), true
-		}
-	}
-	edited := func(orig string, w wanted, start, end int) func(*testing.T) (expect, bool) {
-		return func(t *testing.T) (expect, bool) {
-			r := readTitle(t.Context(), orig)
-			return editOf(&r, w, start, end)
-		}
-	}
 	season1 := wanted{kind: wantSeason, season: 1}
 	episode5 := wanted{kind: wantEpisodes, season: 1, first: 5, last: 5}
 	tests := []struct {
-		expect      func(*testing.T) (expect, bool)
-		name, title string
-		want        bool
+		name, orig, title string
+		w                 wanted
+		start, end        int
+		want              bool
 	}{
-		{headed("Show", season1, 5), "a whole season", "Show S01 1080p BluRay [Grp]", true},
-		{headed("Show", wanted{kind: wantSeason, season: 2024}, 5), "a year season", "Show S2024 1080p [Grp]", true},
-		{headed("Show", wanted{kind: wantEpisodes, season: 2024, first: 5, last: 5}, 5), "a year season's episode", "Show S2024E05 1080p [Grp]", true},
-		{headed("Other Show", season1, 5), "another series", "Show S01 1080p BluRay [Grp]", false},
-		{headed("Show", wanted{kind: wantSeason, season: 2}, 5), "another season", "Show S01 1080p BluRay [Grp]", false},
-		{headed("Show", season1, 6), "the token elsewhere", "Show S01 1080p BluRay [Grp]", false},
-		{headed("Mob Psycho 100", season1, 15), "a number in the show title", "Mob Psycho 100 S01 1080p [Grp]", true},
-		{headed("Show", episode5, 5), "one episode", "Show S01E05 1080p [Grp]", true},
-		{headed("Show", wanted{kind: wantEpisodes, season: 1, first: 5, last: 6}, 5), "an episode range", "Show S01E05-E06 1080p [Grp]", true},
-		{headed("Show", wanted{kind: wantAbsolute, first: 5, last: 5}, 5), "an absolute number", "Show - 05 1080p [Grp]", true},
-		{headed("Show", episode5, 5), "the revision token after the token", "Show S01E05 [v2] 1080p [Grp]", true},
-		{headed("Show", wanted{kind: wantEpisodes, season: 2}, 5), "row 2041: a possible special", "Show S02E00 Cut - S01 (1080p)", false},
-		{headed("Show", season1, 5), "a season's extras", "Show S01 1080p EXTRAS", false},
-		{headed("Show", episode5, 5), "a split episode", "Show S01E05a 1080p [Grp]", false},
-		{headed("Show", season1, 5), "a second token after the first", "Show S01 x] S02E05 [y 1080p", false},
-		{headed("Show", episode5, 5), "a second token another rule reads", "Show S01E05 1080p [S02E05]", false},
-		{headed("Show", season1, 5), "read by one line only", "Show S01 1440p [Grp]", false},
+		{"a whole season", "Show S01 1080p BluRay [Grp]", "Show S01 1080p BluRay [Grp]", season1, 5, 8, true},
+		{"a year season", "Show S2024 1080p [Grp]", "Show S2024 1080p [Grp]", wanted{kind: wantSeason, season: 2024}, 5, 10, true},
+		{"a number in the show title", "Mob Psycho 100 S01 1080p [Grp]", "Mob Psycho 100 S01 1080p [Grp]", season1, 15, 18, true},
+		{"one episode", "Show S01 1080p [Grp]", "Show S01E05 1080p [Grp]", episode5, 5, 11, true},
+		{"an episode range", "Show S01 1080p [Grp]", "Show S01E05-E06 1080p [Grp]", wanted{kind: wantEpisodes, season: 1, first: 5, last: 6}, 5, 15, true},
+		{"an absolute number", "Show - 05 1080p [Grp]", "Show - 05 1080p [Grp]", wanted{kind: wantAbsolute, first: 5, last: 5}, 7, 9, true},
+		{"the revision token after the token", "Show S01E05 1080p [Grp]", "Show S01E05 [v2] 1080p [Grp]", episode5, 5, 11, true},
+		{"a corrected season after a group prefix", "[Grp] Show S01 1080p", "[Grp] Show S01E05 1080p", episode5, 11, 17, true},
+		{"another series", "Shaw S01 1080p BluRay [Grp]", "Show S01 1080p BluRay [Grp]", season1, 5, 8, false},
+		{"another season", "Show S01 1080p BluRay [Grp]", "Show S01 1080p BluRay [Grp]", wanted{kind: wantSeason, season: 2}, 5, 8, false},
+		{"the token elsewhere", "Show S01 1080p BluRay [Grp]", "Show S01 1080p BluRay [Grp]", season1, 6, 9, false},
+		{"a season's extras", "Show S01 1080p", "Show S01 1080p EXTRAS", season1, 5, 8, false},
+		{"a split episode", "Show S01 1080p [Grp]", "Show S01E05a 1080p [Grp]", episode5, 5, 11, false},
+		{"a second token after the first", "Show S01 1080p", "Show S01 x] S02E05 [y 1080p", season1, 5, 8, false},
+		{"a second token another rule reads", "Show S01 1080p", "Show S01E05 1080p [S02E05]", episode5, 5, 11, false},
+		{"read by one line only", "Show S01 1080p [Grp]", "Show S01 1440p [Grp]", season1, 5, 8, false},
 		{
-			headed("The Disastrous Life of Saiki K.", wanted{kind: wantEpisodes, first: 2, last: 2}, 32),
-			"a twin, rows 1917 and 2478: the series key drops the period", "The Disastrous Life of Saiki K. S00E02 1080p WEB-DL [G]", true,
+			"an E-less range, which v4 reads as an episode and an absolute number", "[Grp] Show - S01 [1080p]", "[Grp] Show - S01E05-06 [1080p]",
+			wanted{kind: wantEpisodes, season: 1, first: 5, last: 6},
+			13, 22, false,
 		},
-		{edited("[Grp] Show - S01E05 [1080p]", season1, 13, 16), "a derived pack's season after a group prefix", "[Grp] Show - S01 [1080p]", true},
-		{edited("[Grp] Show - S01E05v2 [1080p]", episode5, 13, 19), "a derived episode with its version suffix", "[Grp] Show - S01E05v2 [1080p]", true},
-		{
-			edited("[Grp] Show - S01E05-06 [1080p]", wanted{kind: wantEpisodes, season: 1, first: 5, last: 6}, 13, 22),
-			"a derived E-less range, which v4 reads as an episode and an absolute number", "[Grp] Show - S01E05-06 [1080p]", false,
-		},
-		{edited("[Grp] Show S01 1080p", episode5, 11, 17), "a corrected season after a group prefix", "[Grp] Show S01E05 1080p", true},
-		{edited("[Grp] Show S01E05 1080p", episode5, 11, 17), "a revised title", "[Grp] Show S01E05 [v2] 1080p", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			e, ok := tt.expect(t)
+			orig := readTitle(t.Context(), tt.orig)
+			e, ok := editOf(&orig, tt.w, tt.start, tt.end)
 			if !ok {
-				t.Fatalf("no expectation for %q", tt.title)
+				t.Fatalf("no expectation for %q", tt.orig)
 			}
 			r := readTitle(t.Context(), tt.title)
 			if got := r.placedAs(&e); got != tt.want {
@@ -330,7 +280,7 @@ func TestEditOf(t *testing.T) {
 	t.Run("the original's series on each line", func(t *testing.T) {
 		r := readTitle(t.Context(), "[Grp] Show S01 1080p")
 		e, ok := editOf(&r, episode5, 11, 17)
-		want := expect{keys: [2]string{"show", "show"}, seriesStart: [2]int{6, 6}, seriesEnd: [2]int{10, 10}, edit: true, w: episode5, tokenStart: 11, tokenEnd: 17}
+		want := expect{keys: [2]string{"show", "show"}, seriesStart: [2]int{6, 6}, seriesEnd: [2]int{10, 10}, w: episode5, tokenStart: 11, tokenEnd: 17}
 		if !ok || e != want {
 			t.Errorf("editOf = %+v, %v, want %+v, true", e, ok, want)
 		}
@@ -355,13 +305,15 @@ func TestEditOf(t *testing.T) {
 
 // TestReadsAsGuards: each fact readsAs checks refuses on its own.
 func TestReadsAsGuards(t *testing.T) {
-	keys := [2]string{"show", "show"}
 	episode := lineRead{key: "show", read: true, kind: placeEpisodes, season: 1, first: 5, last: 5, tokenStart: 5, tokenEnd: 11, seriesEnd: 4}
 	absolute := lineRead{key: "show", read: true, kind: placeAbsolute, first: 5, last: 5, tokenStart: 7, tokenEnd: 9, seriesEnd: 4}
 	season := lineRead{key: "show", read: true, kind: placeSeason, season: 1, tokenStart: 5, tokenEnd: 8, seriesEnd: 4}
-	episodeE := headedBy(keys, wanted{kind: wantEpisodes, season: 1, first: 5, last: 5}, 5)
-	absoluteE := headedBy(keys, wanted{kind: wantAbsolute, first: 5, last: 5}, 5)
-	seasonE := headedBy(keys, wanted{kind: wantSeason, season: 1}, 5)
+	expected := func(w wanted, start, end int) expect {
+		return expect{keys: [2]string{"show", "show"}, seriesEnd: [2]int{4, 4}, w: w, tokenStart: start, tokenEnd: end}
+	}
+	episodeE := expected(wanted{kind: wantEpisodes, season: 1, first: 5, last: 5}, 5, 11)
+	absoluteE := expected(wanted{kind: wantAbsolute, first: 5, last: 5}, 7, 9)
+	seasonE := expected(wanted{kind: wantSeason, season: 1}, 5, 8)
 	with := func(l lineRead, edit func(*lineRead)) lineRead { edit(&l); return l }
 	tests := []struct {
 		e    *expect
@@ -495,253 +447,111 @@ func TestPlainGuards(t *testing.T) {
 	}
 }
 
-// TestUnplaced: a bare title is approved only when neither Sonarr line
-// places it and each line that reads it names the show.
-func TestUnplaced(t *testing.T) {
-	tests := []struct {
-		name, title, show string
-		want              bool
-	}{
-		{"read by neither line as a placement", "Show [Grp]", "Show", true},
-		{"a tokenless tracker title", "[SubsPlease] Show (1080p) [ABCD1234]", "Show", true},
-		{"row 2024: v5 reads another series", "Show 1080p [Grp]", "Show", false},
-		{"row 3149: an absolute number", "Mob Psycho 100 1080p [Grp]", "Mob Psycho 100", false},
-		{"row 2227: S20E16", "Kizumonogatari 2016 1080p [G]", "Kizumonogatari", false},
-		{"row 3208: a special on v5", "[Grp] Show Ovation [1080p]", "Show", false},
-		{"a date the rules read on a line with no reading", "Show 01.02.2024 1080p [Grp]", "Show", false},
-		{"invalid UTF-8", "Show \xff [Grp]", "Show", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			keys, o, _ := showKeys(t.Context(), tt.show)
-			if o != titleOK {
-				t.Fatalf("showKeys(%q) = %v, want titleOK", tt.show, o)
-			}
-			r := readTitle(t.Context(), tt.title)
-			if got := r.unplaced(keys); got != tt.want {
-				t.Errorf("unplaced(%q, %q) = %v, want %v: %+v", tt.title, tt.show, got, tt.want, r)
-			}
-		})
-	}
-}
-
-// TestRSSTitle: a series' RSS item serves a title seadex-scout wrote only
-// once it reads as built, and a release with no such title is held; a film's
-// title is served unchecked (rssTitle).
-func TestRSSTitle(t *testing.T) {
-	file := func(names ...string) *seadex.Torrent {
-		tor := &seadex.Torrent{ReleaseGroup: "G"}
-		for _, n := range names {
-			tor.Files = append(tor.Files, seadex.File{Name: n, Length: 1 << 30})
-		}
-		return tor
-	}
-	series := func(title string) EntryInfo {
-		return EntryInfo{TvdbID: routedTvdbID, Title: title, Kind: KindSeries, Season: 1, SeasonKnown: true}
-	}
-	tests := []struct {
-		t        *seadex.Torrent
-		meta     EntryInfo
-		name     string
-		want     string
-		approved bool
-	}{
-		{
-			t: file("Show - S01E05 (1080p) [G].mkv"), meta: series("Show"), name: "the synthesized title",
-			want: "Show S01E05 1080p [G]", approved: true,
-		},
-		{
-			t: file("Show - S01E05 (1080p) [G].mkv"), meta: series("The Proper Show"),
-			name: "a title reading revision 2 over a version-1 payload, its bare form v5 reads as another series",
-		},
-		{
-			t: file("Mob Psycho 100 (1080p) [G].mkv"), meta: series("Mob Psycho 100"),
-			name: "row 3149: a bare title Sonarr reads an absolute number in",
-		},
-		{
-			t: &seadex.Torrent{Files: []seadex.File{{Name: "Show.mkv", Length: 1 << 30}}}, meta: series("Show"),
-			name: "a bare title no line places", want: "Show", approved: true,
-		},
-		{t: file("Sh\x1bow - S01E05 (1080p) [G].mkv"), meta: series("Sh\x1bow"), name: "a title the wire would rewrite"},
-		{
-			t: file("Film (1080p) [G].mkv"), meta: EntryInfo{Title: "Film", Year: 2020, Kind: KindMovie},
-			name: "a film, listed only under the film category", want: "Film (2020) 1080p [G]", approved: true,
-		},
-		{
-			t: file("Film S01E01 (1080p) [G].mkv", "Film S01E02 (1080p) [G].mkv"), meta: EntryInfo{Kind: KindMovie},
-			name: "a two-part film with no title drops its part number", want: "Film (1080p) [G]", approved: true,
-		},
-		{
-			t: file("[Grp] Show - S01E05 [1080p].mkv"), meta: EntryInfo{TvdbID: routedTvdbID}, name: "a derived title",
-			want: "[Grp] Show - S01E05 [1080p]", approved: true,
-		},
-		{t: file("[Grp] Show - S01E05 [1080p].mkv"), meta: EntryInfo{}, name: "a derived title with no Sonarr route"},
-		{
-			t: file("Show S02E00 Cut - S01E01 (1080p).mkv", "Show S02E00 Cut - S01E02 (1080p).mkv"), meta: EntryInfo{TvdbID: routedTvdbID},
-			name: "row 2041: a derived pack title reading a possible special",
-		},
-		{
-			t: file("[Grp] Show - 07 [1080p].mkv"), meta: EntryInfo{TvdbID: routedTvdbID, SeasonKnown: true},
-			name: "a derived absolute number under resolved season 0, which Sonarr reads as the series' episode 7",
-		},
-		{
-			t:    &seadex.Torrent{Files: []seadex.File{{Name: "Show - S01E01.mkv", Length: 1 << 30}, {Name: "Show - S02E01.mkv", Length: 1 << 30}}},
-			meta: EntryInfo{TvdbID: routedTvdbID, Title: "Show", Kind: KindSeries}, name: "a pack of two seasons gets no season token",
-			want: "Show", approved: true,
-		},
-		{
-			t:    &seadex.Torrent{Files: []seadex.File{{Name: "Show - S01E12.mkv", Length: 1 << 30}, {Name: "Show - S02E01.mkv", Length: 1 << 30}}},
-			meta: series("Show"), name: "a batch of two seasons gets no season token under a resolved season either",
-			want: "Show", approved: true,
-		},
-		{
-			t:    &seadex.Torrent{Files: []seadex.File{{Name: "Show - S01E12.mkv", Length: 1 << 30}, {Name: "Show - S02E01.mkv", Length: 1 << 30}}},
-			meta: EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}, name: "a derived batch of two seasons is held under a resolved season",
-		},
-		{
-			t:    file("[Grp]  Show - 05 (1080p).mkv", "[Grp]  Show - 06 (1080p).mkv"),
-			meta: EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}, name: "a derived absolute pack keeps the file name's spacing",
-			want: "[Grp]  Show S01 (1080p)", approved: true,
-		},
-		{
-			t:    file("Show S01E01v2 (1080p).mkv", "Show S01E02 (1080p).mkv"),
-			meta: EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}, name: "a derived pack keeps the payload's revision",
-			want: "Show S01 [v2] (1080p)", approved: true,
-		},
-		{
-			t: file("Show S01E01 (1080p) [G].mkv", "Show S01E02 (1080p) [G].mkv", "Making Of [v2] (1080p) [G].mkv"), meta: series("Show"),
-			name: "a full-size bonus's revision is not the pack's", want: "Show S01 1080p [G]", approved: true,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, o := testCheck(t).rssTitle(tt.t, &tt.meta, true)
-			if got != tt.want || (o == titleOK) != tt.approved {
-				t.Errorf("rssTitle = %q, %v, want %q, approved %v", got, o, tt.want, tt.approved)
-			}
-		})
-	}
-}
-
 // TestAMixedNumberingBatchIsOfferedUnderNoSeason: a whole-series batch whose
 // absolute-numbered files sit in season 1's range and whose one SxxExx file
 // names season 2 gets no season label, so a search has no swap title and RSS
-// only the bare one; the same batch with the token file in season 1 is
-// offered as season 1 on both, the fixture's premise.
+// serves the show alone; the same batch with the token file in season 1 is
+// offered as season 1 on both.
 func TestAMixedNumberingBatchIsOfferedUnderNoSeason(t *testing.T) {
 	info := EntryInfo{Title: "Show", Kind: KindSeries, TvdbID: routedTvdbID, Seasons: []SeasonRange{{Season: 1, First: 1, Last: 12}, {Season: 2, First: 13, Last: 24}}}
-	batch := func(token string) *seadex.Torrent {
-		return &seadex.Torrent{ReleaseGroup: "G", Files: []seadex.File{
-			{Length: 1 << 30, Name: "Show - 01 (1080p) [G].mkv"},
-			{Length: 1 << 30, Name: "Show - 02 (1080p) [G].mkv"},
-			{Length: 1 << 30, Name: "Show " + token + " (1080p) [G].mkv"},
-		}}
-	}
-	for _, tc := range []struct{ token, want string }{{"S02E01", ""}, {"S01E03", "Show S01 1080p [G]"}} {
-		tor := batch(tc.token)
-		if got := swapCandidate(tor, &info).title; got != tc.want {
-			t.Errorf("%s: swap candidate = %q, want %q", tc.token, got, tc.want)
+	for token, want := range map[string]struct{ swap, rss string }{
+		"S02E01": {"", "Show 1080p [G]"},
+		"S01E03": {"Show S01 1080p [G]", "Show S01 1080p [G]"},
+	} {
+		tor := filesTorrent("Show - 01 (1080p) [G].mkv", "Show - 02 (1080p) [G].mkv", "Show "+token+" (1080p) [G].mkv")
+		if got := swapTitle(&tor, &info); got != want.swap {
+			t.Errorf("%s: swap title = %q, want %q", token, got, want.swap)
 		}
-		titles := []string{}
-		for _, cand := range rssCandidates(tor, &info, true) {
-			titles = append(titles, cand.title)
-		}
-		want := []string{"Show 1080p [G]"}
-		if tc.want != "" {
-			want = append([]string{tc.want}, want...)
-		}
-		if !slices.Equal(titles, want) {
-			t.Errorf("%s: RSS candidates = %q, want %q", tc.token, titles, want)
+		if got := synthesizeTitle(&tor, &info, true); got != want.rss {
+			t.Errorf("%s: RSS title = %q, want %q", token, got, want.rss)
 		}
 	}
 }
 
-// TestSwapTitle: a search swaps in only a synthesized title that carries a
-// placement and reads as built.
+// TestSwapTitle: the title a search may serve in the tracker's place is a
+// show with a proven placement, whatever a Sonarr line would read in it; a
+// film, an entry with no show title and an unproven placement have none.
 func TestSwapTitle(t *testing.T) {
-	single := &seadex.Torrent{ReleaseGroup: "G", Files: []seadex.File{{Name: "Show - S01E05 (1080p) [G].mkv", Length: 1 << 30}}}
-	bare := &seadex.Torrent{Files: []seadex.File{{Name: "Show.mkv", Length: 1 << 30}}}
+	single := filesTorrent("Show - S01E05 (1080p) [G].mkv")
+	season1 := func(title string) EntryInfo {
+		return EntryInfo{TvdbID: routedTvdbID, Title: title, Kind: KindSeries, Season: 1, SeasonKnown: true}
+	}
 	tests := []struct {
-		t    *seadex.Torrent
-		meta EntryInfo
 		name string
 		want string
+		t    seadex.Torrent
+		meta EntryInfo
 	}{
-		{single, EntryInfo{TvdbID: routedTvdbID, Title: "Show", Season: 1, SeasonKnown: true}, "a placed title", "Show S01E05 1080p [G]"},
-		{single, EntryInfo{TvdbID: routedTvdbID, Title: "The Proper Show", Season: 1, SeasonKnown: true}, "a title reading another revision", ""},
-		{bare, EntryInfo{TvdbID: routedTvdbID, Title: "Show"}, "a bare title, which adds nothing", ""},
-		{single, EntryInfo{Title: "Film", Kind: KindMovie}, "a film", ""},
-		{single, EntryInfo{}, "no show title", ""},
-		{
-			&seadex.Torrent{Files: []seadex.File{{Name: "Show - S01E01.mkv", Length: 1 << 30}, {Name: "Show - S02E01.mkv", Length: 1 << 30}}},
-			EntryInfo{TvdbID: routedTvdbID, Title: "Show", Kind: KindSeries},
-			"a pack of two seasons", "",
-		},
-		{
-			&seadex.Torrent{Files: []seadex.File{{Name: "Show - S01E12.mkv", Length: 1 << 30}, {Name: "Show - S02E01.mkv", Length: 1 << 30}}},
-			EntryInfo{TvdbID: routedTvdbID, Title: "Show", Kind: KindSeries, Season: 1, SeasonKnown: true},
-			"a batch of two seasons under a resolved season", "",
-		},
+		{"a placed title", "Show S01E05 1080p [G]", single, season1("Show")},
+		{"a show title that reads as a revision", "The Proper Show S01E05 1080p [G]", single, season1("The Proper Show")},
+		{"a show title with a rune the reader refuses", "Show \u0130 S01E05 1080p [G]", single, season1("Show \u0130")},
+		{"no proven placement", "", filesTorrent("Show (1080p) [G].mkv"), season1("Show")},
+		{"no Sonarr route", "", single, EntryInfo{Title: "Show", Kind: KindSeries, Season: 1, SeasonKnown: true}},
+		{"a film", "", single, EntryInfo{TvdbID: routedTvdbID, Title: "Film", Kind: KindMovie}},
+		{"no show title", "", single, season1("")},
+		{"a pack of two seasons", "", filesTorrent("Show - S01E12.mkv", "Show - S02E01.mkv"), season1("Show")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := swapTitle(testCheck(t), tt.t, &tt.meta); got != tt.want {
+			if got := swapTitle(&tt.t, &tt.meta); got != tt.want {
 				t.Errorf("swapTitle = %q, want %q", got, tt.want)
 			}
 		})
 	}
 }
 
-// TestSearchResultTitle: a tracker title is swapped only when both lines
-// read it and it places nothing; one placed on season 0 passes only as the
-// identity's authorized run, and one or more whole seasons only over files
-// that do not refute a season; else the swap stands in, else the original is
-// left out of a TV or unattributed reply, as it is when the reader refuses
-// it. Radarr keeps every tracker title.
+// TestSearchResultTitle: a tracker's title gives way to the holders' agreed
+// swap only when it cannot be read, places nothing, places season 0 otherwise
+// than as the agreed run, or claims a season the files refute. With no swap,
+// and for Radarr, it is served as it is.
 func TestSearchResultTitle(t *testing.T) {
-	const swap, special, season = "Show S01E05 1080p [G]", "Show S00E05 1080p [G]", "Show S01 1080p [G]"
+	const (
+		swap, special, season = "Show S01E05 1080p [G]", "Show S00E05 1080p [G]", "Show S01 1080p [G]"
+		tokenless, unreadable = "[SubsPlease] Show (1080p) [ABCD1234]", "[SubsPlease] Show \xff (1080p)"
+	)
 	five := specialRun{series: "show", first: 5, last: 5}
 	count, seasons := seasonVeto{count: true}, seasonVeto{seasons: true}
 	tests := []struct {
-		name, tracker, agreed string
-		placed                specialRun
-		class                 requester
-		want                  string
-		served                bool
-		veto                  seasonVeto
+		name, tracker string
+		placed        specialRun
+		veto          seasonVeto
+		swapped       bool
 	}{
-		{"a tokenless tracker title", "[SubsPlease] Show (1080p) [ABCD1234]", swap, specialRun{}, requesterTV, swap, true, seasonVeto{}},
-		{"R0: Radarr keeps its title", "[SubsPlease] Show (1080p) [ABCD1234]", swap, specialRun{}, requesterMovies, "[SubsPlease] Show (1080p) [ABCD1234]", true, seasonVeto{}},
-		{"R0: no agreed swap", "[SubsPlease] Show (1080p) [ABCD1234]", "", specialRun{}, requesterTV, "[SubsPlease] Show (1080p) [ABCD1234]", true, seasonVeto{}},
-		{"R2: a title the reader refuses", "[SubsPlease] Show \xff (1080p)", swap, specialRun{}, requesterTV, "", false, seasonVeto{}},
-		{"R2: Radarr gets a title the reader refuses", "[SubsPlease] Show \xff (1080p)", swap, specialRun{}, requesterMovies, "[SubsPlease] Show \xff (1080p)", true, seasonVeto{}},
-		{"R3: a placement token", "[Grp] Show - 05 (1080p)", swap, specialRun{}, requesterTV, "[Grp] Show - 05 (1080p)", true, seasonVeto{}},
-		{"R3: an OVA marker", "[Grp] Show OVA [1080p]", swap, specialRun{}, requesterAny, "[Grp] Show OVA [1080p]", true, seasonVeto{}},
-		{"R3: a date a line with no reading reads", "Show 01.02.2024 1080p [Grp]", swap, specialRun{}, requesterTV, "Show 01.02.2024 1080p [Grp]", true, seasonVeto{}},
-		{"S0: the authorized run", special, "", five, requesterTV, special, true, seasonVeto{}},
-		{"S0: another special run", "Show S00E01 1080p [G]", "", five, requesterTV, "", false, seasonVeto{}},
-		{"S0: no authorized run", special, "", specialRun{}, requesterAny, "", false, seasonVeto{}},
-		{"S0: the swap stands in", "Show S00E01 1080p [G]", swap, specialRun{}, requesterTV, swap, true, seasonVeto{}},
-		{"S0: the whole specials season", "Show S00 1080p [G]", "", five, requesterTV, "", false, seasonVeto{}},
-		{"S0: Radarr keeps its title", "Show S00E01 1080p [G]", "", specialRun{}, requesterMovies, "Show S00E01 1080p [G]", true, seasonVeto{}},
-		{"S1: a whole season over files that may be one", season, swap, specialRun{}, requesterTV, season, true, seasonVeto{}},
-		{"S1: a whole season over one episode, the swap stands in", season, swap, specialRun{}, requesterTV, swap, true, count},
-		{"S1: a whole season over one episode, no swap", season, "", specialRun{}, requesterAny, "", false, count},
-		{"S1: two whole seasons over one episode", "Show S01-S02 1080p [G]", "", specialRun{}, requesterTV, "", false, count},
-		{"S1: a tokenless title over one episode", "[SubsPlease] Show (1080p) [ABCD1234]", "", specialRun{}, requesterTV, "[SubsPlease] Show (1080p) [ABCD1234]", true, count},
-		{"S1: one episode over one episode", swap, "", specialRun{}, requesterTV, swap, true, count},
-		{"S1: Radarr keeps a whole season", season, "", specialRun{}, requesterMovies, season, true, count},
-		{"S2: one season over files naming two, the swap stands in", season, swap, specialRun{}, requesterTV, swap, true, seasons},
-		{"S2: one season over files naming two, no swap", season, "", specialRun{}, requesterAny, "", false, seasons},
-		{"S2: two whole seasons over files naming two", "Show S01-S02 1080p [G]", "", specialRun{}, requesterTV, "Show S01-S02 1080p [G]", true, seasons},
-		{"S2: one episode over files naming two", swap, "", specialRun{}, requesterTV, swap, true, seasons},
-		{"S2: Radarr keeps one season", season, "", specialRun{}, requesterMovies, season, true, seasons},
+		{name: "a title that places nothing", tracker: tokenless, swapped: true},
+		{name: "a title the reader refuses", tracker: unreadable, swapped: true},
+		{name: "an absolute number", tracker: "[Grp] Show - 05 (1080p)"},
+		{name: "an OVA marker", tracker: "[Grp] Show OVA [1080p]"},
+		{name: "a date a line with no reading reads", tracker: "Show 01.02.2024 1080p [Grp]"},
+		{name: "the agreed special run", tracker: special, placed: five},
+		{name: "another special run", tracker: "Show S00E01 1080p [G]", placed: five, swapped: true},
+		{name: "a special with no agreed run", tracker: special, swapped: true},
+		{name: "the whole specials season", tracker: "Show S00 1080p [G]", placed: five, swapped: true},
+		{name: "a season the files allow", tracker: season},
+		{name: "a season over one episode", tracker: season, veto: count, swapped: true},
+		{name: "two seasons over one episode", tracker: "Show S01-S02 1080p [G]", veto: count, swapped: true},
+		{name: "one episode over one episode", tracker: "Show S01E06 1080p [G]", veto: count},
+		{name: "one season over files naming two", tracker: season, veto: seasons, swapped: true},
+		{name: "two seasons over files naming two", tracker: "Show S01-S02 1080p [G]", veto: seasons},
+		{name: "one episode over files naming two seasons", tracker: "Show S01E06 1080p [G]", veto: seasons},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			res := &searchResult{agreed: tt.agreed, placed: tt.placed, veto: tt.veto}
-			if got, served := testCheck(t).searchResultTitle(tt.tracker, res, tt.class); got != tt.want || served != tt.served {
-				t.Errorf("searchResultTitle(%q) = (%q, %v), want (%q, %v)", tt.tracker, got, served, tt.want, tt.served)
+			want := tt.tracker
+			if tt.swapped {
+				want = swap
+			}
+			res := &searchResult{agreed: swap, placed: tt.placed, veto: tt.veto}
+			for _, class := range []requester{requesterTV, requesterAny} {
+				if got := testCheck(t).searchResultTitle(tt.tracker, res, class); got != want {
+					t.Errorf("requester %v is served %q, want %q", class, got, want)
+				}
+			}
+			if got := testCheck(t).searchResultTitle(tt.tracker, res, requesterMovies); got != tt.tracker {
+				t.Errorf("Radarr is served %q, want the tracker's %q", got, tt.tracker)
+			}
+			res.agreed = ""
+			if got := testCheck(t).searchResultTitle(tt.tracker, res, requesterTV); got != tt.tracker {
+				t.Errorf("with no swap served %q, want the tracker's %q", got, tt.tracker)
 			}
 		})
 	}
@@ -772,4 +582,184 @@ func TestAnEditKeepsBothSeriesEndpoints(t *testing.T) {
 	if shorter.readsAs(&e, 0) {
 		t.Errorf("an edited reading whose series ends at %d, not %d, reads as made", shorter.seriesEnd, edited.seriesEnd)
 	}
+}
+
+// TestTitleCheckCountsBudgetCutsApartFromInterruptions: a read past the read
+// count or the time bound is skipped, not made; a read the context cut is
+// interrupted; the two are counted apart. A title refused for what it is stays
+// refused under a cancelled context.
+func TestTitleCheckCountsBudgetCutsApartFromInterruptions(t *testing.T) {
+	const title = "Show S01E01 1080p [G]"
+	t.Run("the read count", func(t *testing.T) {
+		c := newTitleCheck(t.Context(), oneRead)
+		if r := c.read(title); r.outcome != titleOK {
+			t.Fatalf("first read = %v, want titleOK", r.outcome)
+		}
+		if r := c.read(title); r.outcome != titleDeferred {
+			t.Errorf("read past the count = %v, want titleDeferred", r.outcome)
+		}
+		if c.skipped != 1 || c.interrupted != 0 {
+			t.Errorf("(skipped, interrupted) = (%d, %d), want (1, 0)", c.skipped, c.interrupted)
+		}
+	})
+	t.Run("the time bound", func(t *testing.T) {
+		c := newTitleCheck(t.Context(), readBudget{reads: 10, within: titleReadWorstCase - time.Millisecond})
+		if r := c.read(title); r.outcome != titleDeferred {
+			t.Errorf("read past the time bound = %v, want titleDeferred", r.outcome)
+		}
+		if c.skipped != 1 || c.interrupted != 0 {
+			t.Errorf("(skipped, interrupted) = (%d, %d), want (1, 0)", c.skipped, c.interrupted)
+		}
+	})
+	t.Run("the reserve", func(t *testing.T) {
+		// A call is made while at least titleReadWorstCase of the allowance is
+		// left, and its time, an interrupted call's included, is charged.
+		c := newTitleCheck(t.Context(), readBudget{reads: 10, within: titleReadWorstCase + time.Millisecond})
+		if !c.spend() {
+			t.Fatal("a call with the reserve and more left was refused")
+		}
+		c.took(time.Now().Add(-time.Millisecond), true)
+		if c.spent < time.Millisecond || c.interrupted != 1 {
+			t.Errorf("(spent, interrupted) = (%v, %d), want at least 1ms charged and one interruption", c.spent, c.interrupted)
+		}
+		if c.spend() || c.skipped != 1 {
+			t.Errorf("a call with less than the reserve left was made (skipped %d)", c.skipped)
+		}
+		at := newTitleCheck(t.Context(), readBudget{reads: 10, within: titleReadWorstCase})
+		if !at.spend() {
+			t.Error("a call with exactly the reserve left was refused")
+		}
+	})
+	t.Run("the time a call took", func(t *testing.T) {
+		// One nanosecond past the reserve admits one call, and any real call
+		// takes longer.
+		c := newTitleCheck(t.Context(), readBudget{reads: 10, within: titleReadWorstCase + time.Nanosecond})
+		c.read(title)
+		if r := c.read(title); r.outcome != titleDeferred {
+			t.Errorf("read after the first spent the allowance = %v, want titleDeferred", r.outcome)
+		}
+		if c.skipped != 1 || c.reads != 1 {
+			t.Errorf("(skipped, reads) = (%d, %d), want (1, 1)", c.skipped, c.reads)
+		}
+	})
+	t.Run("a cancelled context", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		c := newTitleCheck(ctx, testReads)
+		if r := c.read(title); r.outcome != titleDeferred {
+			t.Errorf("read under a cancelled context = %v, want titleDeferred", r.outcome)
+		}
+		if r := c.read("Show \xff S01 1080p"); r.outcome != titleRefused {
+			t.Errorf("invalid UTF-8 under a cancelled context = %v, want titleRefused", r.outcome)
+		}
+		if c.skipped != 0 || c.interrupted != 1 {
+			t.Errorf("(skipped, interrupted) = (%d, %d), want (0, 1)", c.skipped, c.interrupted)
+		}
+	})
+}
+
+// TestTheReadersUpFrontRefusalsCostNoCall: text over episode.MaxNameLen bytes,
+// text that is not UTF-8 and text with a rune the reader refuses are refused
+// with no reader call, for a tracker's title a search checks and for a
+// harvested one alike. The reader's own guard draws the same line; the limit
+// rows run under a done context or with no time, so no clock decides a row.
+func TestTheReadersUpFrontRefusalsCostNoCall(t *testing.T) {
+	noTime := readBudget{reads: 1 << 30, within: 0}
+	long := strings.Repeat("x", episode.MaxNameLen)
+	t.Run("a tracker title", func(t *testing.T) {
+		for name, tracker := range map[string]string{"too long": "Show " + long, "not UTF-8": "Show \xff"} {
+			c := newTitleCheck(t.Context(), noTime)
+			const swap = "Show S01E01 1080p [G]"
+			if got := c.searchResultTitle(tracker, &searchResult{agreed: swap}, requesterTV); got != swap || c.reads+c.skipped != 0 {
+				t.Errorf("%s: searchResultTitle = %.40q after %d reads asked, want the swap %q after none", name, got, c.reads+c.skipped, swap)
+			}
+		}
+	})
+	t.Run("a harvested title", func(t *testing.T) {
+		raw := "Show " + long
+		a := titleAudit{census: map[string]packCensus{"nyaa:11": {}}, check: newTitleCheck(t.Context(), noTime)}
+		if got, judged := a.served("nyaa:11", raw); judged || got != "" || a.check.reads+a.check.skipped != 0 {
+			t.Errorf("served = (%d bytes, judged %v) after %d reads asked, want it unjudged after none: no read proves what it places",
+				len(got), judged, a.check.reads+a.check.skipped)
+		}
+	})
+	t.Run("the length limit is exact", func(t *testing.T) {
+		sized := func(fill string, n int) string {
+			s := "[G] Show - S01E01 "
+			for len(s)+len(fill) <= n {
+				s += fill
+			}
+			return s + strings.Repeat("x", n-len(s))
+		}
+		// The reader runs its guard before it looks at its context, so a done
+		// context shows where both draw the line with no call a clock can cut.
+		done, cancel := context.WithCancel(t.Context())
+		cancel()
+		for _, fill := range []string{"x", "é"} {
+			for _, n := range []int{episode.MaxNameLen, episode.MaxNameLen + 1} {
+				title, fits := sized(fill, n), n <= episode.MaxNameLen
+				reason, want, calls, skipped := episode.ReasonLength, titleRefused, 0, 0
+				if fits {
+					reason, want, calls, skipped = episode.ReasonCanceled, titleDeferred, 1, 1
+				}
+				for _, set := range sonarrLines {
+					if r := episode.Read(done, set, title); r.Outcome != episode.OutcomeRefused || r.Refusal != reason {
+						t.Errorf("%v on %d bytes of %q under a done context: (%v, %v), want refused for %v", set, n, fill, r.Outcome, r.Refusal, reason)
+					}
+				}
+				c := newTitleCheck(done, testReads)
+				if r := c.read(title); r.outcome != want || c.reads != calls || c.skipped != 0 || c.interrupted != calls || !fits && c.spent != 0 {
+					t.Errorf("%d bytes of %q under a done context: %v after %d reads, %d skipped, %d cut, %v spent, want %v after %d reads, none skipped, %d cut, nothing spent when refused",
+						n, fill, r.outcome, c.reads, c.skipped, c.interrupted, c.spent, want, calls, calls)
+				}
+				c = newTitleCheck(t.Context(), noTime)
+				if r := c.read(title); r.outcome != want || c.reads != 0 || c.skipped != skipped {
+					t.Errorf("%d bytes of %q with no time: %v after %d reads, %d skipped, want %v after no reads, %d skipped", n, fill, r.outcome, c.reads, c.skipped, want, skipped)
+				}
+			}
+		}
+		for _, short := range []string{"Show \xff", "Show \u0130 S01E02 720p"} {
+			c := testCheck(t)
+			if r := c.read(short); r.outcome != titleRefused || c.reads+c.skipped+c.interrupted != 0 || c.spent != 0 {
+				t.Errorf("%q with time to read: %v after %d reads, %d skipped, %d cut, %v spent, want titleRefused after none, nothing spent", short, r.outcome, c.reads, c.skipped, c.interrupted, c.spent)
+			}
+		}
+		for _, set := range sonarrLines {
+			if r := episode.Read(done, set, "Show \u0130 S01E02 720p"); r.Outcome != episode.OutcomeRefused || r.Refusal != episode.ReasonRune {
+				t.Errorf("%v on a refused rune under a done context: (%v, %v), want refused for %v", set, r.Outcome, r.Refusal, episode.ReasonRune)
+			}
+		}
+	})
+	t.Run("a harvest edit at the limit", func(t *testing.T) {
+		// raw's reading is supplied: season 1 on both lines, its "S01" token
+		// last. The files name episode 5, so the edit writes S01E05, 3 bytes
+		// longer. Within the limit the edit reaches its read, which a done
+		// context cuts, and nothing is judged; past it the edit is refused
+		// with no call, and raw is reported uncorrected and withheld, a whole
+		// season over one episode, so neither is served.
+		const key, tail = "nyaa:42", " - S01"
+		done, cancel := context.WithCancel(t.Context())
+		cancel()
+		census := factsCensus(fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 5, Last: 5}})
+		type report struct {
+			key                             string
+			titlePack, filesPack, corrected bool
+		}
+		for n, fits := range map[int]bool{episode.MaxNameLen - 3: true, episode.MaxNameLen - 2: false} {
+			raw := strings.Repeat("The Long Show ", 40)[:n-len(tail)] + tail
+			p := lineRead{read: true, key: "thelongshow", seriesEnd: n - len(tail), tokenStart: n - len("S01"), tokenEnd: n, season: 1, kind: placeSeason}
+			r := titleRead{lines: [len(sonarrLines)]lineRead{p, p}, outcome: titleOK}
+			var reports []report
+			a := titleAudit{check: newTitleCheck(done, testReads), report: func(k string, tp, fp, corr bool) { reports = append(reports, report{k, tp, fp, corr}) }}
+			wantReports, calls := []report{{key, true, false, false}}, 0
+			if fits {
+				wantReports, calls = nil, 1
+			}
+			title, judged := a.judge(key, raw, &r, &census)
+			if c := a.check; title != "" || judged || !slices.Equal(reports, wantReports) || c.reads != calls || c.skipped != 0 || c.interrupted != calls {
+				t.Errorf("a %d-byte claim under a done context: (%q, judged %v), reports %+v after %d reads, %d skipped, %d cut; want nothing served, reports %+v after %d reads, none skipped, %d cut",
+					n, title, judged, reports, c.reads, c.skipped, c.interrupted, wantReports, calls, calls)
+			}
+		}
+	})
 }

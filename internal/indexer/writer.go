@@ -253,13 +253,8 @@ func decodeOwnedRelease(d *jsonx.Decoder, r *ownedRelease, perMap, entries *int)
 		return err
 	}
 	r.dropUnservableTwin()
-	r.dropUnapprovedTitles()
-	if len(r.Title) > maxPersistedFieldBytes {
-		r.Title = ""
-	}
-	if len(r.SonarrTitle) > maxPersistedFieldBytes {
-		// No pass writes one, so it is not a decision: the twin is undecided.
-		r.SonarrTitle, r.TwinUndecided = "", true
+	r.Title = fitsRow(r.Title)
+	if r.SonarrTitle = fitsRow(r.SonarrTitle); r.SonarrTitle == "" {
 		r.clearTwinSet()
 	}
 	return nil
@@ -487,8 +482,6 @@ type FeedWriter struct {
 	// in this process (the `poll` subcommand).
 	cache *snapshotCache
 	tags  tagfilter.Filter
-	// memo is the ownership's checks of the last pass (ownershipMemo).
-	memo ownershipMemo
 	// enablement is the operator's per-tracker input, held whole rather than flattened
 	// into derived booleans, mirroring Indexer.enablement: enabled(scope) is the
 	// package's one home for the scope-to-config dispatch (see

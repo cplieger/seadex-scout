@@ -11,8 +11,8 @@ import (
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
-// nyaaEpisode is a Nyaa single episode at view whose synthesized title
-// deferralInfo approves, carrying hash.
+// nyaaEpisode is a Nyaa single episode at view, carrying hash, that showInfo
+// places.
 func nyaaEpisode(view int, hash string) seadex.Torrent {
 	return seadex.Torrent{
 		Tracker: "Nyaa", URL: "https://nyaa.si/view/" + strconv.Itoa(view), InfoHash: hash, IsBest: true,
@@ -30,7 +30,7 @@ func noveltyPass(t *testing.T, path string, now time.Time, entries []seadex.Entr
 	t.Helper()
 	w := newTestWriter(path, "", false)
 	w.now = func() time.Time { return now }
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: deferralInfo}, FullPass); err != nil {
+	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: showInfo}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 }
@@ -42,8 +42,9 @@ func TestAFailedAdmissionRecordsNothing(t *testing.T) {
 	t0 := time.Date(2026, time.December, 1, 12, 0, 0, 0, time.UTC)
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
-	// No files, no release group and no title: nothing renders.
-	unrenderable := seadex.Torrent{Tracker: "Nyaa", URL: "https://nyaa.si/view/42", InfoHash: h, IsBest: true}
+	// A page URL that cannot be published: nothing renders.
+	unrenderable := nyaaEpisode(42, h)
+	unrenderable.URL = "https://nyaa.si:65536/view/42"
 	noveltyPass(t, path, t0, []seadex.Entry{entryOf(7, unrenderable)})
 	snap := readSnapshotFile(t, path)
 	if len(snap.NyaaFeed) != 0 || len(snap.Published) != 0 {
@@ -57,11 +58,9 @@ func TestAFailedAdmissionRecordsNothing(t *testing.T) {
 
 // TestKeylessReleasesCountOncePerRelease: three keyless releases with no URL
 // count apart, one URL counts once, and a keyless listing of a keyed
-// release's hash is that release, counted with it, even when the keyed
-// release's check is deferred (no read budget), which records nothing. A
-// keyless listing of a hash only the publication log holds, its keyed
-// release published by an earlier pass and no longer listed, is that
-// release too.
+// release's hash is that release, counted with it. A keyless listing of a
+// hash only the publication log holds, its keyed release published by an
+// earlier pass and no longer listed, is that release too.
 func TestKeylessReleasesCountOncePerRelease(t *testing.T) {
 	h, logged := strings.Repeat("a", 40), strings.Repeat("c", 40)
 	path := filepath.Join(t.TempDir(), "feed.json")
@@ -85,14 +84,10 @@ func TestKeylessReleasesCountOncePerRelease(t *testing.T) {
 	}
 	log, rec := capture.New()
 	w := newLoggedTestWriter(path, log)
-	w.reads = noReads
-	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: deferralInfo}, FullPass); err != nil {
+	if err := w.Rebuild(t.Context(), entries, FeedInfo{Entry: showInfo}, FullPass); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	if got, ok := rec.AttrValue("indexer feed snapshot written", "skipped_unresolvable"); !ok || got != "4" {
 		t.Errorf("skipped_unresolvable = %q (found=%v), want 4 (three URL-less releases and one URL)", got, ok)
-	}
-	if got, ok := rec.AttrValue("indexer feed snapshot written", "releases_deferred"); !ok || got != "1" {
-		t.Errorf("releases_deferred = %q (found=%v), want 1 (the keyed release)", got, ok)
 	}
 }

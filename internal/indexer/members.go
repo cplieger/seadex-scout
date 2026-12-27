@@ -103,10 +103,7 @@ type ownedRelease struct {
 	// render's carrier and has to be at rest: the server is a pure snapshot reader
 	// with no mapping access. Re-derived every pass, so nothing accumulates.
 	TvdbID int `json:"tvdb_id,omitempty"`
-	// TitlePolicy is the title policy version (titlePolicyVersion) whose
-	// checks decided Title and the twin. A record under another version, or
-	// under none (an older build's), loads with no title and an undecided twin
-	// (dropUnapprovedTitles).
+	// TitlePolicy is the stamp an older build looks for (titlePolicyVersion).
 	TitlePolicy int  `json:"title_policy,omitempty"`
 	IsBest      bool `json:"best,omitempty"`
 	// NonFilm is whether the owning entry is not a film; only then may a
@@ -121,19 +118,10 @@ type ownedRelease struct {
 	// searchResultTitle). Re-derived every pass, so nothing accumulates.
 	RefutesSeason  bool `json:"refutes_season,omitempty"`
 	SeveralSeasons bool `json:"several_seasons,omitempty"`
-	// TwinUndecided is whether this owner's twin is undecided: its check did
-	// not finish on the pass that wrote the record, or no check of this build
-	// decided it (dropUnapprovedTitles). The record then casts an unresolved
-	// vote in the twin vote of each identity signal it holds
-	// (titleVote.addUndecided). The vote settles over every holder
-	// (titleVote.settle: a veto by another holder still settles it), and
-	// twinsFor routes on the verdict lookup settles. Re-derived every pass,
-	// so nothing accumulates.
-	TwinUndecided bool `json:"twin_undecided,omitempty"`
 }
 
 // servableSpecial reports whether a record's special fields can be served
-// from: a decided twin title, a run within 1..maxTwinEpisode and a non-blank
+// from: a twin title, a run within 1..maxTwinEpisode and a non-blank
 // series within the persisted cap. servableRow reports whether its catalogue
 // fields can be too: a page URL within the cap that is the record's own
 // tracker identity, and a non-negative size. They are the one rule for both
@@ -143,7 +131,7 @@ type ownedRelease struct {
 func (r *ownedRelease) servableSpecial() bool {
 	runOK := r.TwinFirst >= 1 && r.TwinFirst <= r.TwinLast && r.TwinLast <= maxTwinEpisode
 	seriesOK := strings.TrimSpace(r.TwinSeries) != "" && len(r.TwinSeries) <= maxPersistedFieldBytes
-	return !r.TwinUndecided && r.SonarrTitle != "" && runOK && seriesOK
+	return r.SonarrTitle != "" && runOK && seriesOK
 }
 
 func (r *ownedRelease) servableRow() bool {
@@ -170,20 +158,6 @@ func (r *ownedRelease) special() specialRun {
 // clearTwinSet clears the special fields set beside a special's SonarrTitle.
 func (r *ownedRelease) clearTwinSet() {
 	r.TwinSeries, r.URL, r.Size, r.TwinFirst, r.TwinLast = "", "", 0, 0, 0
-}
-
-// dropUnapprovedTitles reads a persisted record the current title checks did
-// not decide (TitlePolicy) as one with no swap title, an undecided twin
-// (TwinUndecided) and both season vetoes set, with no candidate and no
-// special fields, until the next pass decides them: a whole-season claim is
-// withheld, never served on a fact the record may lack.
-func (r *ownedRelease) dropUnapprovedTitles() {
-	if r.TitlePolicy == titlePolicyVersion {
-		return
-	}
-	r.Title, r.SonarrTitle, r.TwinUndecided = "", "", true
-	r.RefutesSeason, r.SeveralSeasons = true, true
-	r.clearTwinSet()
 }
 
 // seasonVeto is the record's season veto (seasonVeto).
@@ -314,8 +288,7 @@ func ownerAniListID(owner string) int {
 // foldOwnerIntoSignal folds one owner's stored votes into signals' entry for
 // one key or hash, id: best-wins on the vote, on not being a film and on
 // refuting a season, holders-agree on the tvdb id, unanimity on the twin
-// and swap titles and on the special (tvdbVote, titleVote, specialVote); an
-// undecided twin adds an unresolved vote (titleVote.addUndecided).
+// and swap titles and on the special (tvdbVote, titleVote, specialVote).
 func foldOwnerIntoSignal(signals map[string]curatedSignal, id string, r *ownedRelease) {
 	acc := signals[id]
 	acc.identity = id
@@ -323,11 +296,7 @@ func foldOwnerIntoSignal(signals map[string]curatedSignal, id string, r *ownedRe
 	acc.nonFilm = acc.nonFilm || r.NonFilm
 	acc.veto = acc.veto.or(r.seasonVeto())
 	acc.vote.add(r.TvdbID)
-	if r.TwinUndecided {
-		acc.twin.addUndecided(r.SonarrTitle)
-	} else {
-		acc.twin.add(r.SonarrTitle)
-	}
+	acc.twin.add(r.SonarrTitle)
 	acc.title.add(r.Title)
 	acc.special.add(r.special())
 	signals[id] = acc

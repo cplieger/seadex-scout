@@ -1,6 +1,7 @@
 package indexer
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -8,14 +9,12 @@ import (
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
-// FuzzDerivedTitle_boundedAndTrimmed exercises the title synthesis on arbitrary
-// SeaDex-supplied file names and release groups (untrusted upstream strings the
-// regex pipeline parses). Invariants: it never panics, the result carries no
-// leading/trailing whitespace (every return path trims), and the result never
-// exceeds the longest input (the title is derived from one file name or the
-// group, and every transformation - extension strip, episode collapse,
-// whitespace collapse - only shrinks). A violation would mean the synthesized
-// RSS title leaked padding or grew unboundedly from hostile catalogue data.
+// FuzzDerivedTitle_boundedAndTrimmed exercises the title of an entry with no
+// Sonarr route on arbitrary SeaDex-supplied file names and release groups
+// (untrusted upstream strings the regex pipeline parses): it never panics, is
+// trimmed, never exceeds the longest input, since every transformation only
+// shrinks, and keeps no episode number of a name that says more than one,
+// since nothing proves that place.
 func FuzzDerivedTitle_boundedAndTrimmed(f *testing.F) {
 	f.Add("Frieren Beyond Journey's End - S01E07 (BD Remux 1080p) [PMR].mkv", "Frieren Beyond Journey's End - S01E08 (BD Remux 1080p) [PMR].mkv", "PMR")
 	f.Add("[Grp] Some Show - 07 (1080p).mkv", "[Grp] Some Show - 08 (1080p).mkv", "")
@@ -32,7 +31,10 @@ func FuzzDerivedTitle_boundedAndTrimmed(f *testing.F) {
 			ReleaseGroup: group,
 			Files:        []seadex.File{{Name: name1}, {Name: name2}},
 		}
-		got := derivedTitle(tor, &EntryInfo{})
+		got := derivedTitle(tor, &EntryInfo{}, true)
+		if base, named := fileNameBase(tor); named && hasNonTokenText(base) && payload.HasEpisodeEvidence(got) {
+			t.Errorf("derivedTitle(%q, %q, group %q) = %q, which keeps an unproven number", name1, name2, group, got)
+		}
 		if got != strings.TrimSpace(got) {
 			t.Errorf("derivedTitle(%q, %q, group %q) = %q, not trimmed", name1, name2, group, got)
 		}
@@ -58,10 +60,19 @@ func FuzzDerivedTitle_singleVideoPreservesName(f *testing.F) {
 	f.Add("[Grp] Show S01E01-E12 (1080p)/01")
 	f.Add("S01E01/Movie Cut A")
 	f.Fuzz(func(t *testing.T, base string) {
-		got := derivedTitle(&seadex.Torrent{Files: []seadex.File{{Name: base + ".mkv"}}}, &EntryInfo{})
+		tor, meta := &seadex.Torrent{Files: []seadex.File{{Name: base + ".mkv"}}}, &EntryInfo{TvdbID: routedTvdbID}
+		got, placed := derivedTitle(tor, meta, true), tokenFor(tor, meta) != ""
 		components := strings.Split(base, "/")
+		if slices.ContainsFunc(components, func(c string) bool {
+			// A number that proves no place is taken out or respelled, also one
+			// only the trimmed name shows.
+			trimmed := payload.HasEpisodeEvidence(strings.TrimSpace(c))
+			return !placed && trimmed || trimmed != payload.HasEpisodeEvidence(c)
+		}) {
+			return
+		}
 		own := components[len(components)-1]
-		if payload.EpisodeToken.MatchString(own) || payload.AbsoluteEpisode.MatchString(own) {
+		if payload.HasEpisodeEvidence(own) {
 			if want := strings.TrimSpace(own); got != want {
 				t.Errorf("derivedTitle(single video %q) = %q, want %q (a base name carrying episode evidence headlines)", base, got, want)
 			}
@@ -131,7 +142,7 @@ func FuzzSynthesizeTitle_titledAndTrimmed(f *testing.F) {
 			Files:        []seadex.File{{Name: name1}, {Name: name2}},
 		}
 		meta := EntryInfo{TvdbID: routedTvdbID, Title: title, Year: year, Season: season, SeasonKnown: seasonKnown, Kind: kindOf(isMovie)}
-		got := synthesizeTitle(tor, &meta)
+		got := synthesizeTitle(tor, &meta, true)
 		if got != strings.TrimSpace(got) {
 			t.Errorf("synthesizeTitle(title %q) = %q, not trimmed", title, got)
 		}

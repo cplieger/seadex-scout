@@ -2,7 +2,6 @@ package indexer
 
 import (
 	"context"
-	"errors"
 	"slices"
 
 	"github.com/cplieger/seadex-scout/internal/releasename/episode"
@@ -70,16 +69,14 @@ type lineRead struct {
 type titleOutcome uint8
 
 const (
-	// titleRefused is a definitive no: the text fails readable or a candidate's
-	// precheck, a line refused it for what it is or broke the reader's
-	// contract, a check's reading is not the one it needs, or a vote is
-	// vetoed with no read.
+	// titleRefused is a definitive no: the text fails readable, a line refused
+	// it for what it is or broke the reader's contract, or a check's reading is
+	// not the one it needs.
 	titleRefused titleOutcome = iota
 	// titleOK is a read both lines finished, or a check that approves.
 	titleOK
 	// titleDeferred is a read nobody finished: the unit's read budget left it
-	// unmade, or the reader's own time budget or the context cut it. It is no
-	// refusal: the title is decided on a later pass.
+	// unmade, or the reader's own time budget or the context cut it.
 	titleDeferred
 )
 
@@ -279,32 +276,4 @@ func isDate(c episode.Capture) bool {
 	default:
 		return false
 	}
-}
-
-// showKeys are each line's TitleKey of show, the series title seadex-scout
-// writes, to compare with a reading's key on the same line, under titleOf's
-// rule: a line that refuses show for what it is refuses it whatever the other
-// line gives, and a line that ran out of time or ctx (cutShort) defers it
-// unless the other refuses; cut reports any line cut short, whatever the
-// outcome.
-func showKeys(ctx context.Context, show string) (keys [len(sonarrLines)]string, out titleOutcome, cut bool) {
-	refused := false
-	for i, set := range sonarrLines {
-		k, err := episode.TitleKey(ctx, set, show)
-		switch refusal, ok := errors.AsType[*episode.RefusalError](err); {
-		case err == nil:
-			keys[i] = k
-		case ok && cutShort(refusal.Reason):
-			cut = true
-		default:
-			refused = true
-		}
-	}
-	switch {
-	case refused:
-		return [len(sonarrLines)]string{}, titleRefused, cut
-	case cut:
-		return [len(sonarrLines)]string{}, titleDeferred, true
-	}
-	return keys, titleOK, false
 }
