@@ -10,10 +10,9 @@ import (
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
-// TestSearchSwapsAWholeSeasonOverOneEpisode: a season search serves every
-// tracker title naming one whole season: over files that prove one episode
-// the agreed episode stands in, and over files that prove no placement, though
-// they refute the season, there is no swap and the tracker's title stays.
+// TestSearchSwapsAWholeSeasonOverOneEpisode: over files that prove one episode
+// a season search serves the agreed episode in place of a tracker title naming
+// the whole season; over files that prove no placement that title stays.
 func TestSearchSwapsAWholeSeasonOverOneEpisode(t *testing.T) {
 	file := func(name string) seadex.File { return seadex.File{Length: 1 << 30, Name: name} }
 	entry := func(id int, names ...string) seadex.Entry {
