@@ -119,20 +119,23 @@ func packPlacement(meta *EntryInfo, season int, e *payload.Episodes) (w wanted, 
 // episode of the entry its own and own is all of them; nil when the numbers do
 // not tell. Numbers that name the season (named) are TVDB's before the entry's
 // own count, bare ones after it. As many bare ones in one run that are neither
-// count the whole series.
+// count the whole series. An episode TVDB joins from two of the entry's is only
+// told by all of the entry.
 func partEpisodes(numbers []int, named bool, at map[int]int, own []int) []int {
 	tvdb, local := within(numbers, own), within(numbers, slices.Collect(maps.Keys(at)))
 	_, _, run := oneRun(numbers)
 	switch {
 	case tvdb && (named || !local):
 		return numbers
-	case local:
+	case local && len(numbers) == len(at):
+		return own
+	case local && len(own) == len(at):
 		eps := make([]int, len(numbers))
 		for i, n := range numbers {
 			eps[i] = at[n]
 		}
 		slices.Sort(eps)
-		return slices.Compact(eps)
+		return eps
 	case !named && run && len(numbers) == len(at):
 		return own
 	}
@@ -145,19 +148,19 @@ func within(a, b []int) bool {
 }
 
 // numbersOf is the episode numbers the regular files of census e state, and
-// whether they name season. ok is false when a file states none, or when some
-// name a season and others do not, which count two ways.
+// whether they name season. ok is false when a file states none, or when two
+// name different seasons or only one names any, which count two ways.
 func numbersOf(e *payload.Episodes, season int) (numbers []int, named, ok bool) {
 	spans, ok := e.Spans()
-	bare := false
+	spans = slices.DeleteFunc(slices.Clone(spans), func(sp payload.EpisodeSpan) bool { return sp.Season == 0 })
 	for _, sp := range spans {
-		for n := sp.First; sp.Season != 0 && n <= sp.Last; n++ {
+		ok = ok && sp.Season == spans[0].Season
+		for n := sp.First; n <= sp.Last; n++ {
 			numbers = append(numbers, n)
-			named, bare = named || sp.Season == season, bare || sp.Season != season
 		}
 	}
 	slices.Sort(numbers)
-	return slices.Compact(numbers), named, ok && named != bare
+	return slices.Compact(numbers), len(spans) > 0 && spans[0].Season == season, ok && len(spans) > 0
 }
 
 // oneRun is the first and last of ascending numbers, ok when none is missing
@@ -194,26 +197,28 @@ func singlePlacement(span payload.EpisodeSpan, meta *EntryInfo) (w wanted, ok bo
 		return w, true
 	}
 	r, seasons := reached(ranges, span)
-	tvdb := payload.EpisodeSpan{Season: meta.Season, First: span.First, Last: span.Last}
 	switch {
-	case seasons == 0 && meta.SeasonKnown && slices.ContainsFunc(ranges, func(r SeasonRange) bool { return r.holds(tvdb) }):
-		return wanted{kind: wantEpisodes, season: tvdb.Season, first: tvdb.First, last: tvdb.Last}, true
 	case seasons == 1 && r.Episode > 0:
 		return wanted{kind: wantEpisodes, season: r.Season, first: r.onTVDB(span.First), last: r.onTVDB(span.Last)}, true
 	case !bare:
 		return w, true
 	case seasons > 0:
 		return w, seasons == 1 && r.Season == 1
+	case slices.ContainsFunc(meta.Seasons, func(r SeasonRange) bool { return span.First <= r.Last }):
+		return w, false
 	}
-	return w, countsTheSeries(span.First, meta, ranges)
+	return aboveTheEntry(w, meta, ranges)
 }
 
-// countsTheSeries reports whether the bare number n, which none of ranges holds,
-// can be the whole series' count: above the entry's own episodes, with a mapped
-// range or in the first season.
-func countsTheSeries(n int, meta *EntryInfo, ranges []SeasonRange) bool {
-	return !slices.ContainsFunc(meta.Seasons, func(r SeasonRange) bool { return n <= r.Last }) &&
-		(len(ranges) > 0 || meta.Season <= 1)
+// aboveTheEntry is the placement of a bare number w above the entry's own
+// count: TVDB's on the resolved season when a range holds it, else the whole
+// series', which only a mapped entry or the first season can have.
+func aboveTheEntry(w wanted, meta *EntryInfo, ranges []SeasonRange) (wanted, bool) {
+	on := payload.EpisodeSpan{Season: meta.Season, First: w.first, Last: w.last}
+	if meta.SeasonKnown && slices.ContainsFunc(ranges, func(r SeasonRange) bool { return r.holds(on) }) {
+		return wanted{kind: wantEpisodes, season: on.Season, first: on.First, last: on.Last}, true
+	}
+	return w, len(ranges) > 0 || meta.Season <= 1
 }
 
 // reached is the first of ranges that holds the entry's episodes span, and how

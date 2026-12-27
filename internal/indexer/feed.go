@@ -382,7 +382,7 @@ func releaseFlags(t *seadex.Torrent) []string {
 }
 
 // placeToken is a placement in a title this app writes (renderToken), capture 1.
-var placeToken = regexp.MustCompile(`[\s._](S\d{2,}(?:E\d{2,}(?:-E\d{2,})?)?|- \d{2,3})(?:[\s._()[\]]|$)`)
+var placeToken = regexp.MustCompile(`[\s._](S\d{2,}(?:E\d{2,}(?:-E\d{2,})?)?|- \d{2,3})(?:[\s._(\[]|$)`)
 
 // completeTitle reports whether a title states a quality Sonarr and Radarr read
 // as it is: a resolution and a source, or a DVD.

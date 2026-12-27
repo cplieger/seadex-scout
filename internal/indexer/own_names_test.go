@@ -72,6 +72,7 @@ func TestAPartOfASeasonNeedsItsEpisodes(t *testing.T) {
 		"a part of the part":           {files: []string{"Show S01E14.mkv", "Show S01E15.mkv"}, want: "Show S01E14-E15 [G]"},
 		"the whole season and more":    {files: []string{"Show S01E12.mkv", "Show S01E13.mkv", "Show S01E14.mkv", "Show S01E15.mkv", "Show S01E16.mkv"}, want: "Show S01 [G]"},
 		"numbers that count two ways":  {files: []string{"Show S01E13.mkv", "Show - 03.mkv"}, want: "Show [G]"},
+		"two seasons named":            {files: []string{"Show S02E01.mkv", "Show - 02.mkv", "Show - 03.mkv"}, want: "Show [G]"},
 		"beside the part":              {files: []string{"Show S01E14.mkv", "Show S01E15.mkv", "Show S01E16.mkv", "Show S01E17.mkv"}, want: "Show [G]"},
 		"a gap":                        {files: []string{"Show - 01.mkv", "Show - 02.mkv", "Show - 03.mkv", "Show - 05.mkv"}, want: "Show [G]"},
 	} {
@@ -117,9 +118,27 @@ func TestABareNumberCanBeTVDBs(t *testing.T) {
 	}
 }
 
+// TestANumberInAGapHasNoPlace: an entry episode the map puts nowhere is not
+// TVDB's episode of that number.
+func TestANumberInAGapHasNoPlace(t *testing.T) {
+	info := EntryInfo{Title: "Show", Kind: KindSeries, TvdbID: routedTvdbID, Season: 2, SeasonKnown: true, Seasons: []SeasonRange{{Season: 2, First: 1, Last: 1, Episode: 2}, {Season: 2, First: 3, Last: 3, Episode: 4}}}
+	tor := filesTorrent("Show - 02.mkv")
+	if got, want := synthesizeTitle(&tor, &info, true), "Show [G]"; got != want {
+		t.Errorf("RSS title = %q, want %q", got, want)
+	}
+}
+
 // TestAPartWithTwoEpisodesInOne: two entry episodes on one TVDB episode count
-// it once, and a missing episode is still a gap.
+// it once when the pack is the whole entry; a missing half, and a missing
+// episode, leave no place.
 func TestAPartWithTwoEpisodesInOne(t *testing.T) {
+	half := EntryInfo{Title: "Show", Kind: KindSeries, TvdbID: routedTvdbID, Season: 1, SeasonKnown: true, Seasons: []SeasonRange{
+		{Season: 1, First: 1, Last: 1, Episode: 13, Part: true}, {Season: 1, First: 2, Last: 2, Episode: 13, Part: true}, {Season: 1, First: 3, Last: 3, Episode: 14, Part: true}, {Season: 1, First: 4, Last: 4, Episode: 14, Part: true},
+	}}
+	pack := filesTorrent("Show - 01.mkv", "Show - 02.mkv", "Show - 04.mkv")
+	if got, want := synthesizeTitle(&pack, &half, true), "Show [G]"; got != want {
+		t.Errorf("without a half: RSS title = %q, want %q", got, want)
+	}
 	for next, want := range map[int]string{14: "Show S01E13-E15 [G]", 15: "Show [G]"} {
 		info := EntryInfo{Title: "Show", Kind: KindSeries, TvdbID: routedTvdbID, Season: 1, SeasonKnown: true, Seasons: []SeasonRange{
 			{Season: 1, First: 1, Last: 1, Episode: 13, Part: true}, {Season: 1, First: 2, Last: 2, Episode: 13, Part: true}, {Season: 1, First: 3, Last: 4 - (next - 14), Episode: next, Part: true},
@@ -297,6 +316,7 @@ func TestTakeTracker(t *testing.T) {
 	for name, tc := range map[string]struct{ row, want journalItem }{
 		"a series with a place":    {row: journalItem{item: item{Title: "Show S03 [G]"}, NonFilm: true}, want: journalItem{item: item{Title: "Show S03 1080p BluRay [G]"}, NonFilm: true}},
 		"a place before a bracket": {row: journalItem{item: item{Title: "[G] Show S01E05[1080p]"}, NonFilm: true}, want: journalItem{item: item{Title: "[G] Show S01E05 BluRay[1080p]"}, NonFilm: true}},
+		"a place in the group":     {row: journalItem{item: item{Title: "Show [G S02]"}, NonFilm: true}, want: journalItem{item: item{Title: raw}, NonFilm: true}},
 		"a series with none":       {row: journalItem{item: item{Title: "Show [G]"}, NonFilm: true}, want: journalItem{item: item{Title: raw}, NonFilm: true}},
 		"a film with Sonarr's own": {row: journalItem{item: item{Title: "Film (2014) [G]", GUID: "g", SonarrTitle: "Show S00E05 [G]", SonarrGUID: "g#sonarr"}}, want: journalItem{item: item{Title: "Film (2014) 1080p BluRay [G]", GUID: "g", SonarrTitle: "Show S00E05 1080p BluRay [G]", SonarrGUID: "g#sonarr"}}},
 	} {
