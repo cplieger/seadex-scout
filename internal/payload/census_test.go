@@ -723,8 +723,9 @@ func TestEpisodeSizes(t *testing.T) {
 	if got, want := EpisodeSizes(files), []int64{1000, 1100}; !slices.Equal(got, want) {
 		t.Errorf("EpisodeSizes = %v, want %v", got, want)
 	}
-	files[1].Length = 0
-	if got := EpisodeSizes(files[:2]); got != nil {
-		t.Errorf("EpisodeSizes with an unknown size = %v, want none", got)
+	for name, third := range map[string]int64{"an unknown size": 0, "two of one size": 1100} {
+		if got := EpisodeSizes(append(files[:3:3], seadex.File{Name: "Show - 03.mkv", Length: third})); got != nil {
+			t.Errorf("EpisodeSizes with %s = %v, want none", name, got)
+		}
 	}
 }

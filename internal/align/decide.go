@@ -166,7 +166,8 @@ type Decision struct {
 	Withheld WithholdReason
 	Approx   bool
 	NoBest   bool
-	// BySize reports that file sizes decided the Standing, not the groups' names.
+	// BySize reports that file sizes decided the Standing, not the groups' names:
+	// of a whole series, a season's that is no best, or every season's.
 	BySize bool
 }
 
@@ -215,8 +216,9 @@ func Decide(item *library.Item, e *Entry, listing *Listing) Decision {
 		// whole-series recommendation is judged against every real season on disk,
 		// conservatively: best only when every filed season provenly carries a best group.
 		s := summarizeWholeSeries(item, listing, e.SiblingSeasons, e.Seasons)
-		d.Groups, d.Approx, d.BySize = s.Groups, s.Approx, s.Seasons > 0 && s.BySize == s.Seasons
+		d.Groups, d.Approx = s.Groups, s.Approx
 		d.Standing = wholeSeriesStanding(&s)
+		d.BySize = s.provedBySize(d.Standing)
 		if d.Standing == StandingBestSuperseded {
 			d.setSuperseded(s.superseded, s.held, listing)
 		}

@@ -81,3 +81,37 @@ func TestAFilmIsToldByItsSize(t *testing.T) {
 		}
 	}
 }
+
+// TestAFileOnNoEpisodeLeavesTheUnitToTheGroups: a file Sonarr ties to no episode
+// may be the season's too, so the others' sizes prove nothing about it.
+func TestAFileOnNoEpisodeLeavesTheUnitToTheGroups(t *testing.T) {
+	item := heldSeason([]string{"g"}, 110, 210)
+	item.FileBytes[9] = 777
+	listing := &Listing{Best: []string{"g"}, BestSizes: sizeSet(100, 200), Sizes: sizeSet(100, 200, 110, 210)}
+	if d := Decide(item, &Entry{Record: &mapping.Record{SeasonTvdb: 1, SeasonKind: mapping.SeasonPresent}}, listing); d.Standing != StandingBest || d.BySize {
+		t.Errorf("standing %v, by size %v, want best by the group", d.Standing, d.BySize)
+	}
+}
+
+// TestAWholeSeriesOfSizesAndNames: one season told by its sizes and one by its
+// group make one verdict: a season's alt decides it, and the newest revision
+// held counts over both.
+func TestAWholeSeriesOfSizesAndNames(t *testing.T) {
+	v1, v2 := release.Revision{Version: 1}, release.ParseTitleRevision("Show [v2]")
+	series := func(first int64, inFirst release.Revision) *library.Item {
+		item := heldSeason([]string{"g"}, first)
+		item.SeasonGroups[2] = []string{"g"}
+		item.SeasonEpisodes[2] = map[int]library.Episode{1: {File: 5}}
+		item.FileBytes[5] = 777
+		item.SeasonRevisions = map[int]map[string]release.Revision{1: {"g": inFirst}, 2: {"g": v1}}
+		return item
+	}
+	listing := &Listing{Best: []string{"g"}, BestRevisions: map[string]release.Revision{"g": v2}, BestSizes: sizeSet(100), Sizes: sizeSet(100, 110)}
+	entry := &Entry{Record: &mapping.Record{SeasonKind: mapping.SeasonAbsent}}
+	if d := Decide(series(100, v2), entry, listing); d.Standing != StandingBest || d.BySize {
+		t.Errorf("a v2 told by size beside a v1: standing %v, by size %v, want best by the group", d.Standing, d.BySize)
+	}
+	if d := Decide(series(110, v2), entry, listing); d.Standing != StandingAlt || !d.BySize || d.Outcome != OutcomeDiverged {
+		t.Errorf("an alt told by size: standing %v, outcome %v, by size %v, want a diverged alt by size", d.Standing, d.Outcome, d.BySize)
+	}
+}

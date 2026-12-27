@@ -58,28 +58,42 @@ func unitSizes(item *library.Item, scoped *scopeResult, season int) []int64 {
 	return nil
 }
 
-// episodeSizes is the size of the file on each of season's episodes that has
-// one, only on those of episodes when it is not nil; nil when one is unknown.
+// episodeSizes is the size of each file on season's episodes, only on those of
+// episodes when it is not nil; nil when one is unknown, or when the item has a
+// file on no episode, which may be another of the season's.
 func episodeSizes(item *library.Item, season int, episodes []int) []int64 {
-	held := item.SeasonEpisodes[season]
-	if episodes == nil {
-		for ep := range held {
-			episodes = append(episodes, ep)
+	placed := make(map[int]bool)
+	for _, held := range item.SeasonEpisodes {
+		for _, on := range held {
+			placed[on.File] = true
 		}
 	}
-	var sizes []int64
-	for _, ep := range episodes {
-		on, ok := held[ep]
-		if !ok {
-			continue
+	for file := range item.FileBytes {
+		if !placed[file] {
+			return nil
 		}
-		size := item.FileBytes[on.File]
+	}
+	files := make(map[int]bool)
+	for ep, on := range item.SeasonEpisodes[season] {
+		if episodes == nil || slices.Contains(episodes, ep) {
+			files[on.File] = true
+		}
+	}
+	sizes := make([]int64, 0, len(files))
+	for file := range files {
+		size := item.FileBytes[file]
 		if size <= 0 {
 			return nil
 		}
 		sizes = append(sizes, size)
 	}
 	return sizes
+}
+
+// provedBySize reports whether file sizes decided standing, the series' own: a
+// season's that is an alt, or every season's.
+func (s *summary) provedBySize(standing Standing) bool {
+	return standing == StandingAlt && s.AltBySize || standing == StandingBest && s.BySize == s.Seasons
 }
 
 // MatchedBy names what decided the standing for an operator: "size" or "group".

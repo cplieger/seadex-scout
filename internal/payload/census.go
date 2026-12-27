@@ -538,14 +538,20 @@ func TotalSize(files []seadex.File) int64 {
 }
 
 // EpisodeSizes is the size of each file a torrent's episodes are read from
-// (EpisodesOf), nil when one has none.
+// (EpisodesOf), nil when a file of the torrent has none, since the census may
+// then leave an episode out, or when two are the same.
 func EpisodeSizes(files []seadex.File) []int64 {
+	if slices.ContainsFunc(files, func(f seadex.File) bool { return f.Length <= 0 }) {
+		return nil
+	}
 	census := censusOf(files)
 	sizes := make([]int64, len(census))
 	for i := range census {
-		if sizes[i] = census[i].Length; sizes[i] <= 0 {
-			return nil
-		}
+		sizes[i] = census[i].Length
+	}
+	slices.Sort(sizes)
+	if len(slices.Compact(slices.Clone(sizes))) < len(sizes) {
+		return nil
 	}
 	return sizes
 }
