@@ -170,7 +170,7 @@ func assertPersistedFactKeys(t *testing.T, path string) {
 		t.Fatalf("reading the saved state: %v", err)
 	}
 	var wire struct {
-		Mapping map[string]json.RawMessage `json:"animap_v7"`
+		Mapping map[string]json.RawMessage `json:"animap_v8"`
 	}
 	if err := json.Unmarshal(raw, &wire); err != nil {
 		t.Fatalf("decoding the saved state: %v", err)
@@ -179,11 +179,11 @@ func assertPersistedFactKeys(t *testing.T, path string) {
 	for key, id := range map[string]string{"anidb_facts": "9", "anilist_facts": "154587"} {
 		var facts map[string]map[string]json.RawMessage
 		if err := json.Unmarshal(wire.Mapping[key], &facts); err != nil || facts[id] == nil {
-			t.Errorf("saved animap_v7.%s = %s, want the facts of %s (err %v)", key, wire.Mapping[key], id, err)
+			t.Errorf("saved animap_v8.%s = %s, want the facts of %s (err %v)", key, wire.Mapping[key], id, err)
 			continue
 		}
 		if got := slices.Sorted(maps.Keys(facts[id])); !slices.Equal(got, wantFields) {
-			t.Errorf("saved animap_v7.%s[%s] keys = %v, want %v", key, id, got, wantFields)
+			t.Errorf("saved animap_v8.%s[%s] keys = %v, want %v", key, id, got, wantFields)
 		}
 	}
 }
@@ -1323,7 +1323,7 @@ func TestStoreSaveCommitFailureReturnsError(t *testing.T) {
 
 func TestStoreLoadReadsPersistedTagAndPartialWalk(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.json")
-	body := `{"animap_v7":{"fetched_at":"2026-07-01T00:00:00Z","tag":"v2026.07.01","refused":{"tag":"v2026.07.02","reason":"version","reader":{"build":"v3.0.0-dev.1","limits":{"max_document_bytes":33554432,"max_rows":131072,"max_row_bytes":262144,"max_episodes":2097152},"version":3}}},"library":{"taken_at":"0001-01-01T00:00:00Z","partial":true},"anilist_memo":{}}`
+	body := `{"animap_v8":{"fetched_at":"2026-07-01T00:00:00Z","tag":"v2026.07.01","refused":{"tag":"v2026.07.02","reason":"version","reader":{"build":"v3.0.0-dev.1","limits":{"max_document_bytes":33554432,"max_rows":131072,"max_row_bytes":262144,"max_episodes":2097152},"version":3}}},"library":{"taken_at":"0001-01-01T00:00:00Z","partial":true},"anilist_memo":{}}`
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatalf("write state fixture: %v", err)
 	}

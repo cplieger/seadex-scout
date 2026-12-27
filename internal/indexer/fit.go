@@ -3,6 +3,7 @@ package indexer
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -64,24 +65,76 @@ func wantedPlacement(t *seadex.Torrent, meta *EntryInfo) (wanted, bool) {
 		if !ok {
 			return wanted{}, false
 		}
-		w = wanted{kind: wantSeason, season: s}
+		w = packPlacement(t, meta, s)
 	default:
 		span, ok := episodeSpan(t.Files)
 		if !ok {
 			return wanted{}, false
 		}
-		w = wanted{kind: wantEpisodes, season: span.Season, first: span.First, last: span.Last}
-		switch {
-		case span.Season == payload.AbsoluteSeason:
-			w = wanted{kind: wantAbsolute, first: span.First, last: span.Last}
-		case meta.SeasonKnown:
-			w.season = meta.Season
+		if w, ok = singlePlacement(span, meta); !ok {
+			return wanted{}, false
 		}
 	}
 	if renderToken(w) == "" || w.season == 0 && w.kind != wantAbsolute && !resolvesSpecials(meta) {
 		return wanted{}, false
 	}
 	return w, true
+}
+
+// packPlacement is the placement of a pack of season: the episodes the map gives
+// the entry where the season has others too and the files are as many, since
+// Sonarr would take the whole season for held; else the season.
+func packPlacement(t *seadex.Torrent, meta *EntryInfo, season int) wanted {
+	w := wanted{kind: wantSeason, season: season}
+	var own []SeasonRange
+	for _, r := range meta.Seasons {
+		if r.Season == season {
+			own = append(own, r)
+		}
+	}
+	if len(own) != 1 || !own[0].Part || payload.EpisodesOf(t.Files).Regular() != own[0].Last-own[0].First+1 {
+		return w
+	}
+	first, last := own[0].onTVDB(own[0].First, own[0].Last)
+	return wanted{kind: wantEpisodes, season: season, first: first, last: last}
+}
+
+// singlePlacement is the placement of the one episode span states. A number of
+// the entry's own, which counts its episodes from 1, becomes the map's; a bare
+// number the entry does not reach counts the whole series, and stays. ok is
+// false for a bare number of a later season the map gives no episode for:
+// Sonarr would read it as the first season's.
+func singlePlacement(span payload.EpisodeSpan, meta *EntryInfo) (w wanted, ok bool) {
+	bare := span.Season == payload.AbsoluteSeason
+	w = wanted{kind: wantEpisodes, season: span.Season, first: span.First, last: span.Last}
+	if bare {
+		w.kind, w.season = wantAbsolute, 0
+	} else if meta.SeasonKnown {
+		w.season = meta.Season
+	}
+	i := slices.IndexFunc(meta.Seasons, func(r SeasonRange) bool { return r.contains(span.First, span.Last) })
+	switch {
+	case i < 0:
+		return w, !bare || len(meta.Seasons) > 0 || !meta.SeasonKnown || meta.Season <= 1
+	case meta.Seasons[i].Episode == 0:
+		return w, !bare || meta.Seasons[i].Season == 1
+	case !bare && meta.Seasons[i].holds(span):
+		return w, true
+	}
+	r := meta.Seasons[i]
+	first, last := r.onTVDB(span.First, span.Last)
+	return wanted{kind: wantEpisodes, season: r.Season, first: first, last: last}, true
+}
+
+// onTVDB is the TVDB episodes of entry episodes first to last.
+func (r SeasonRange) onTVDB(first, last int) (from, to int) {
+	return r.Episode + first - r.First, r.Episode + last - r.First
+}
+
+// holds reports whether span already states TVDB episodes of the range.
+func (r SeasonRange) holds(span payload.EpisodeSpan) bool {
+	first, last := r.onTVDB(r.First, r.Last)
+	return span.Season == r.Season && first <= span.First && span.Last <= last
 }
 
 // resolvesSpecials reports whether the entry's resolved season is the

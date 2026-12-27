@@ -94,13 +94,16 @@ const (
 )
 
 // SeasonRange is one TVDB season a run of the entry's episodes falls into:
-// entry episodes First..Last are season Season. This package's own copy of
-// the map's fact (it imports neither mapping nor align, and EntryInfo is its
-// only channel).
+// entry episodes First..Last are season Season, on its episodes from Episode
+// on, 0 where the map does not give one each. Part reports that the season has
+// episodes of other entries. This package's own copy of the map's fact (it
+// imports neither mapping nor align, and EntryInfo is its only channel).
 type SeasonRange struct {
-	Season int
-	First  int
-	Last   int
+	Season  int
+	First   int
+	Last    int
+	Episode int
+	Part    bool
 }
 
 // contains reports whether the whole episode span first..last sits inside the

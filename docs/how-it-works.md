@@ -189,7 +189,9 @@ Otherwise a pack gets the season the mapping resolves for its entry, when the ma
 
 A file inside a folder that names a season, such as `Show S02E01-E12`, lands in that season when it names no episode number itself or its number is one of the folder's episodes. It lands nowhere when the mapping places that number in another season or in two. Any other file that names only an episode number lands in the one TVDB season the mapping places that number in. A file in season 0, by its own name or its folder's, does not count against the others, and a pack whose files all land there gets no label.
 
-Without a resolved season, a pack that mixes seasons, or holds a full-size video file no rule places, gets no label. A pack gets its season even when it holds only part of it, such as one cour of a longer season, and Sonarr then reads it as the whole season.
+Without a resolved season, a pack that mixes seasons, or holds a full-size video file no rule places, gets no label. A pack that holds one part of a season, such as the second cour, is labeled with the episodes the map gives that part, such as `S01E13-E24`. Otherwise Sonarr would read it as the whole season. That needs a season the map divides between several entries, and as many files as the entry has episodes. A pack of any other size gets the season.
+
+A release of one episode carries the number the map gives that episode. SeaDex entries are often numbered from 1 again, so `Show - 10` of an entry the map places on season 2 is labeled `S02E10`, and `Show - 03` of a second cour `S01E15`. A number higher than the entry has episodes counts the whole series and stays as the file has it. When the map gives the episode no number in a later season, the release gets no label, because Sonarr would read a bare `- 10` as season 1.
 
 A release of one episode is labeled with that episode, such as `S01E05`, only when no other video file the episode count reads sits beside it. A copy that differs only by a revision such as `v2` or the file extension does not count. A video file with no number, such as `Show Finale` beside `Show - S01E05`, may be another episode, so that release gets no episode label.
 

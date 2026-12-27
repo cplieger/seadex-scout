@@ -14,11 +14,15 @@ import (
 const DefaultRepo = "cplieger/animap"
 
 // SeasonRange is entry episodes First to Last, all landing on TVDB season
-// Season.
+// Season: on its episodes from Episode on, one each, or, with Episode 0, on
+// episodes the map does not give one each. Part reports that another anime
+// lands on episodes of the season outside the entry's own.
 type SeasonRange struct {
-	Season int `json:"season"`
-	First  int `json:"first"`
-	Last   int `json:"last"`
+	Season  int  `json:"season"`
+	First   int  `json:"first"`
+	Last    int  `json:"last"`
+	Episode int  `json:"episode,omitempty"`
+	Part    bool `json:"part,omitempty"`
 }
 
 // Mapping is where an entry's episodes land on its one TVDB series beyond
@@ -110,7 +114,58 @@ func project(doc *mapread.Document, budget int) (projection, error) {
 	for i := range doc.Entries {
 		p.addEntry(x, doc.Entries[i].AniListID)
 	}
+	p.markParts()
 	return p, nil
+}
+
+// tvdbSeason is one season of a TVDB series, and episodeSpan the episodes from
+// first to last of one, none when first is 0.
+type (
+	tvdbSeason  struct{ series, number int }
+	episodeSpan struct{ first, last int }
+)
+
+func (e episodeSpan) with(o episodeSpan) episodeSpan {
+	if e.first == 0 {
+		return o
+	}
+	return episodeSpan{first: min(e.first, o.first), last: max(e.last, o.last)}
+}
+
+// seasonSpans is the TVDB episodes of each season m's ranges land on.
+func (m *Mapping) seasonSpans() map[tvdbSeason]episodeSpan {
+	out := make(map[tvdbSeason]episodeSpan)
+	for _, r := range m.Seasons {
+		if r.Episode > 0 {
+			s := tvdbSeason{m.SeasonsTvdb, r.Season}
+			out[s] = out[s].with(episodeSpan{first: r.Episode, last: r.Episode + r.Last - r.First})
+		}
+	}
+	return out
+}
+
+// markParts sets Part on every range (SeasonRange).
+func (p *projection) markParts() {
+	all := make(map[tvdbSeason]episodeSpan)
+	each := func(yield func(*Mapping)) {
+		for _, facts := range []map[int]Mapping{p.mappings, p.aniListMappings} {
+			for _, m := range facts {
+				yield(&m)
+			}
+		}
+	}
+	each(func(m *Mapping) {
+		for s, e := range m.seasonSpans() {
+			all[s] = all[s].with(e)
+		}
+	})
+	each(func(m *Mapping) {
+		own := m.seasonSpans()
+		for i := range m.Seasons {
+			s := tvdbSeason{m.SeasonsTvdb, m.Seasons[i].Season}
+			m.Seasons[i].Part = m.Seasons[i].Episode > 0 && own[s] != all[s]
+		}
+	})
 }
 
 // addAnime keys anime aid's facts by its AniDB id.
@@ -301,18 +356,18 @@ func (v *tvdbView) seasons() Mapping {
 }
 
 // ranges splits each positive season's entry episodes into maximal runs, so
-// a range never claims an episode that lands elsewhere, ordered by first
-// episode.
+// a range never claims an episode that lands elsewhere, and its TVDB episodes
+// run beside the entry's, ordered by first episode.
 func (v *tvdbView) ranges() []SeasonRange {
 	var out []SeasonRange
 	for _, s := range v.positive() {
-		eps := v.landings[s]
+		eps, at := v.landings[s], v.episodesOn(s)
 		for i := 0; i < len(eps); {
-			j := i
-			for j+1 < len(eps) && eps[j+1] == eps[j]+1 {
+			j, start := i, at[eps[i]]
+			for j+1 < len(eps) && eps[j+1] == eps[j]+1 && follows(start, at[eps[j]], at[eps[j+1]]) {
 				j++
 			}
-			out = append(out, SeasonRange{Season: s, First: eps[i], Last: eps[j]})
+			out = append(out, SeasonRange{Season: s, First: eps[i], Last: eps[j], Episode: start})
 			i = j + 1
 		}
 	}
@@ -322,23 +377,56 @@ func (v *tvdbView) ranges() []SeasonRange {
 	return out
 }
 
+// follows reports whether a range from TVDB episode start, whose last entry
+// episode is on TVDB episode a, goes on with one on b; unknown ones (0) go
+// together.
+func follows(start, a, b int) bool {
+	if start == 0 {
+		return b == 0
+	}
+	return b == a+1
+}
+
+// episodesOn is the one TVDB episode of season each entry episode lands on,
+// absent for one that lands on several.
+func (v *tvdbView) episodesOn(season int) map[int]int {
+	at := make(map[int]int)
+	for _, ep := range v.episodes {
+		seen := make(map[int]struct{})
+		v.placements(ep, season, func(p mapread.Placement) { seen[p.Episode] = struct{}{} })
+		if len(seen) == 1 {
+			for e := range seen {
+				at[ep.Number] = e
+			}
+		}
+	}
+	return at
+}
+
+// placements calls yield with each placement of ep on season.
+func (v *tvdbView) placements(ep mapread.EntryEpisode, season int, yield func(mapread.Placement)) {
+	for _, ref := range ep.Refs {
+		st, ok := v.x.Episode(ref.Ref)
+		if !ok || st.TVDB == nil {
+			continue
+		}
+		for _, p := range st.TVDB.Placements {
+			if p.Season == season {
+				yield(p)
+			}
+		}
+	}
+}
+
 // targets is every TVDB episode of season on the view's series the entry's
 // episodes land on, ascending, and whether one of those landings is stated.
 func (v *tvdbView) targets(season int) (episodes []int, stated bool) {
 	seen := make(map[int]struct{})
 	for _, ep := range v.episodes {
-		for _, ref := range ep.Refs {
-			st, ok := v.x.Episode(ref.Ref)
-			if !ok || st.TVDB == nil {
-				continue
-			}
-			for _, p := range st.TVDB.Placements {
-				if p.Season == season {
-					seen[p.Episode] = struct{}{}
-					stated = stated || !p.Default
-				}
-			}
-		}
+		v.placements(ep, season, func(p mapread.Placement) {
+			seen[p.Episode] = struct{}{}
+			stated = stated || !p.Default
+		})
 	}
 	return slices.Sorted(maps.Keys(seen)), stated
 }
