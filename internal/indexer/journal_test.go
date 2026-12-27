@@ -1,6 +1,7 @@
 package indexer
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -468,11 +469,10 @@ func TestRenderJournalItemDeterministicSynthesisSource(t *testing.T) {
 	}
 	for name, refs := range orders {
 		t.Run(name, func(t *testing.T) {
-			rendered := w.renderJournalItem(testCheck(t), "nyaa:1234567", refsEvidence("nyaa:1234567", refs), info, nil)
-			if rendered.outcome != renderServed {
+			it, outcome := w.renderJournalItem("nyaa:1234567", refsEvidence("nyaa:1234567", refs), info, nil)
+			if outcome != renderServed {
 				t.Fatal("renderJournalItem: item not rendered")
 			}
-			it := rendered.item
 			if it.AniListID != 1 {
 				t.Errorf("AniListID = %d, want 1 (synthesis source must be the lowest AniList id, not the first occurrence)", it.AniListID)
 			}
@@ -502,11 +502,11 @@ func TestRenderJournalItemUnionsCategoriesWithoutDuplicates(t *testing.T) {
 		{entry: e1, torrent: &e1.Torrents[0]},
 		{entry: e2, torrent: &e2.Torrents[0]},
 	}
-	rendered := w.renderJournalItem(testCheck(t), "nyaa:1234567", refsEvidence("nyaa:1234567", refs), func(int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID} }, nil)
-	if rendered.outcome != renderServed {
+	it, outcome := w.renderJournalItem("nyaa:1234567", refsEvidence("nyaa:1234567", refs), func(int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID} }, nil)
+	if outcome != renderServed {
 		t.Fatal("renderJournalItem: item not rendered")
 	}
-	if it := rendered.item; len(it.Categories) != 1 || it.Categories[0] != catAnime {
+	if len(it.Categories) != 1 || it.Categories[0] != catAnime {
 		t.Errorf("Categories = %v, want exactly [%d] (the union must not repeat a category per sharing entry)", it.Categories, catAnime)
 	}
 }
@@ -532,13 +532,13 @@ func TestRenderJournalItemSortsCategoryUnion(t *testing.T) {
 		{entry: series, torrent: &series.Torrents[0]},
 		{entry: movie, torrent: &movie.Torrents[0]},
 	}
-	rendered := w.renderJournalItem(testCheck(t), "nyaa:1234567", refsEvidence("nyaa:1234567", refs), func(alID int) EntryInfo {
+	it, outcome := w.renderJournalItem("nyaa:1234567", refsEvidence("nyaa:1234567", refs), func(alID int) EntryInfo {
 		return EntryInfo{TvdbID: routedTvdbID, Kind: kindOf(alID == 2)}
 	}, nil)
-	if rendered.outcome != renderServed {
+	if outcome != renderServed {
 		t.Fatal("renderJournalItem: item not rendered")
 	}
-	if it := rendered.item; len(it.Categories) != 2 || it.Categories[0] != catMovies || it.Categories[1] != catAnime {
+	if len(it.Categories) != 2 || it.Categories[0] != catMovies || it.Categories[1] != catAnime {
 		t.Errorf("Categories = %v, want [%d %d] ascending regardless of the occurrence order the catalogue supplied",
 			it.Categories, catMovies, catAnime)
 	}
@@ -563,13 +563,13 @@ func TestRenderJournalItemLabelsNoSeasonOnACoHeldTwoSeasonBatch(t *testing.T) {
 		{entry: first, torrent: &first.Torrents[0]},
 		{entry: second, torrent: &second.Torrents[0]},
 	}
-	rendered := w.renderJournalItem(testCheck(t), "nyaa:1234567", refsEvidence("nyaa:1234567", refs), func(alID int) EntryInfo {
+	it, outcome := w.renderJournalItem("nyaa:1234567", refsEvidence("nyaa:1234567", refs), func(alID int) EntryInfo {
 		return EntryInfo{TvdbID: routedTvdbID, Title: "Show", Kind: KindSeries, Season: alID, SeasonKnown: true}
 	}, nil)
-	if rendered.outcome != renderServed {
+	if outcome != renderServed {
 		t.Fatal("renderJournalItem: item not rendered")
 	}
-	if got, want := rendered.item.Title, "Show"; got != want {
+	if got, want := it.Title, "Show"; got != want {
 		t.Errorf("Title = %q, want %q (no season token over files of two seasons)", got, want)
 	}
 }
@@ -585,17 +585,17 @@ func TestRenderJournalItemOffersATwinlessFilmToRadarrOnly(t *testing.T) {
 	}
 	film := &seadex.Entry{AniListID: 21519, Torrents: []seadex.Torrent{torrent}}
 	refs := []curatedRef{{entry: film, torrent: &film.Torrents[0]}}
-	rendered := w.renderJournalItem(testCheck(t), "nyaa:2133634", refsEvidence("nyaa:2133634", refs), func(int) EntryInfo {
+	it, outcome := w.renderJournalItem("nyaa:2133634", refsEvidence("nyaa:2133634", refs), func(int) EntryInfo {
 		return EntryInfo{Title: "Lelouch of the Resurrection", Kind: KindMovie, TvdbID: 79525}
 	}, nil)
-	if rendered.outcome != renderServed {
+	if outcome != renderServed {
 		t.Fatal("renderJournalItem: item not rendered")
 	}
-	if it := rendered.item; !slices.Equal(it.Categories, []int{catMovies}) {
+	if !slices.Equal(it.Categories, []int{catMovies}) {
 		t.Errorf("Categories = %v, want [%d]", it.Categories, catMovies)
 	}
-	if got := rendered.vote.resolve(); got != 79525 {
-		t.Errorf("tvdb vote = %d, want 79525 (the id rides the render, never the persisted item)", got)
+	if got := it.TvdbID; got != 79525 {
+		t.Errorf("TvdbID = %d, want 79525", got)
 	}
 }
 
@@ -634,19 +634,17 @@ func TestRenderJournalItemFoldsTheTwinPerHolderType(t *testing.T) {
 			w := newTestWriter(filepath.Join(t.TempDir(), "feed.json"), "", false)
 			film := &seadex.Entry{AniListID: 21519, Torrents: []seadex.Torrent{torrent}}
 			refs := []curatedRef{{entry: film, torrent: &film.Torrents[0]}}
-			ev, info, c := refsEvidence("nyaa:2133634", refs), func(int) EntryInfo { return tc.info }, testCheck(t)
-			askTwins(c, ev, info)
-			rendered := w.renderJournalItem(c, "nyaa:2133634", ev, info, nil)
-			if rendered.outcome != renderServed {
+			ev, info := refsEvidence("nyaa:2133634", refs), func(int) EntryInfo { return tc.info }
+			it, outcome := w.renderJournalItem("nyaa:2133634", ev, info, nil)
+			if outcome != renderServed {
 				t.Fatal("renderJournalItem: item not rendered")
 			}
-			if !slices.Equal(rendered.item.Categories, tc.wantCats) {
-				t.Errorf("Categories = %v, want %v", rendered.item.Categories, tc.wantCats)
+			if !slices.Equal(it.Categories, tc.wantCats) {
+				t.Errorf("Categories = %v, want %v", it.Categories, tc.wantCats)
 			}
 			// The render settles the twin over every holder, so it can hold
 			// the twin's fields to the persisted cap with the other fields;
 			// with no twin, no twin GUID is stored either.
-			it := rendered.item
 			wantGUID := ""
 			if tc.wantTitle != "" {
 				wantGUID = twinGUID(it.GUID)
@@ -671,8 +669,7 @@ func TestRenderJournalItemKeepsTheRadarrItemOfABothArrFilm(t *testing.T) {
 		t.Helper()
 		w := newTestWriter(filepath.Join(t.TempDir(), "feed.json"), "", false)
 		entries := []seadex.Entry{{AniListID: 21519, Torrents: []seadex.Torrent{torrent}}}
-		pass := &journalPass{w: w, check: testCheck(t), ev: newEvidence(entries, tagfilter.New(nil)), publish: map[string]bool{}, infoFor: func(int) EntryInfo { return info }, js: &journalStats{}, now: time.Now()}
-		askTwins(pass.check, pass.ev, pass.infoFor)
+		pass := &journalPass{w: w, ev: newEvidence(entries, tagfilter.New(nil)), publish: map[string]bool{}, infoFor: func(int) EntryInfo { return info }, js: &journalStats{}, now: time.Now()}
 		it, ok := pass.newJournalItem("nyaa:2133634")
 		if !ok {
 			t.Fatal("newJournalItem: item not rendered")
@@ -726,8 +723,7 @@ func TestRenderJournalItemFoldsTheTwinAcrossHolders(t *testing.T) {
 				return EntryInfo{Title: "Minami-ke Special", Kind: KindMovie, TvdbID: 80000, TwinEpisodes: []int{episodes[alID]}, SeriesTitle: "Minami-ke", SeasonKnown: true}
 			}
 			w := newTestWriter(filepath.Join(t.TempDir(), "feed.json"), "", false)
-			pass := &journalPass{w: w, check: testCheck(t), ev: newEvidence(entries, tagfilter.New(nil)), publish: map[string]bool{}, infoFor: infoFor, js: &journalStats{}, now: time.Now()}
-			askTwins(pass.check, pass.ev, infoFor)
+			pass := &journalPass{w: w, ev: newEvidence(entries, tagfilter.New(nil)), publish: map[string]bool{}, infoFor: infoFor, js: &journalStats{}, now: time.Now()}
 			it, ok := pass.newJournalItem("nyaa:1234567")
 			if !ok {
 				t.Fatal("newJournalItem: item not rendered")
@@ -799,14 +795,14 @@ func TestRenderJournalItemFoldsTheTvdbIDAcrossHolders(t *testing.T) {
 				{entry: e2, torrent: &e2.Torrents[0]},
 			}
 			ids := map[int]int{1: tc.first, 2: tc.second}
-			rendered := w.renderJournalItem(testCheck(t), "nyaa:1234567", refsEvidence("nyaa:1234567", refs), func(alID int) EntryInfo {
+			it, outcome := w.renderJournalItem("nyaa:1234567", refsEvidence("nyaa:1234567", refs), func(alID int) EntryInfo {
 				return EntryInfo{Title: "Show", Kind: KindSeries, TvdbID: ids[alID]}
 			}, nil)
-			if rendered.outcome != renderServed {
-				t.Fatalf("renderJournalItem outcome = %v, want served (%s)", rendered.outcome, tc.desc)
+			if outcome != renderServed {
+				t.Fatalf("renderJournalItem outcome = %v, want served (%s)", outcome, tc.desc)
 			}
-			if got := rendered.vote.resolve(); got != tc.want {
-				t.Errorf("vote over ids %d and %d = %d, want %d (%s)", tc.first, tc.second, got, tc.want, tc.desc)
+			if got := it.TvdbID; got != tc.want {
+				t.Errorf("TvdbID over holders %d and %d = %d, want %d (%s)", tc.first, tc.second, got, tc.want, tc.desc)
 			}
 		})
 	}
@@ -1608,15 +1604,11 @@ func TestRebuildSkipsTitlelessTorrentAsUnresolvable(t *testing.T) {
 
 // TestRebuildCountsEachSkippedReleaseOnce: a release two entries list is one
 // release on the pass line's skip counters, whichever counter holds it: an
-// in-scope release with no key, one with no title, one held because no
-// title for it reads as built, and an AnimeBytes one with no passkey.
+// in-scope release with no key, one with no title and an AnimeBytes one with
+// no passkey.
 func TestRebuildCountsEachSkippedReleaseOnce(t *testing.T) {
 	media := []seadex.File{{Length: 1 << 30, Name: "Show - S01E01 (1080p) [G].mkv"}}
-	held := func(int) EntryInfo {
-		return EntryInfo{TvdbID: routedTvdbID, Title: "Mob Psycho 100", Kind: KindSeries, Season: 1, SeasonKnown: true}
-	}
 	tests := map[string]struct {
-		info    EntryInfoFunc
 		cfg     FeedWriterConfig
 		attr    capture.AttrName
 		torrent seadex.Torrent
@@ -1630,15 +1622,6 @@ func TestRebuildCountsEachSkippedReleaseOnce(t *testing.T) {
 			torrent: seadex.Torrent{Tracker: "Nyaa", URL: "https://nyaa.si/view/7"},
 			cfg:     FeedWriterConfig{NyaaTorznabURL: "http://prowlarr/1/api"},
 			attr:    "skipped_unresolvable",
-		},
-		"held": {
-			torrent: seadex.Torrent{
-				Tracker: "Nyaa", URL: "https://nyaa.si/view/8", ReleaseGroup: "G",
-				Files: []seadex.File{{Length: 1 << 30, Name: "Mob Psycho 100 (1080p) [G].mkv"}},
-			},
-			info: held,
-			cfg:  FeedWriterConfig{NyaaTorznabURL: "http://prowlarr/1/api"},
-			attr: "releases_held",
 		},
 		"no passkey": {
 			torrent: seadex.Torrent{Tracker: "AB", URL: "/torrents.php?id=86576&torrentid=1167293", InfoHash: "<redacted>", Files: media},
@@ -1654,7 +1637,7 @@ func TestRebuildCountsEachSkippedReleaseOnce(t *testing.T) {
 			log, rec := capture.New()
 			cfg := tc.cfg
 			cfg.Path = path
-			if err := NewFeedWriter(&cfg, log, nil).Rebuild(t.Context(), entries, FeedInfo{Entry: tc.info}, FullPass); err != nil {
+			if err := NewFeedWriter(&cfg, log, nil).Rebuild(t.Context(), entries, FeedInfo{}, FullPass); err != nil {
 				t.Fatalf("Rebuild: %v", err)
 			}
 			if got, ok := rec.AttrValue("indexer feed snapshot written", tc.attr); !ok || got != "1" {
@@ -1741,24 +1724,14 @@ func TestRebuildUnknownTrackerWithHashSilentlyIgnored(t *testing.T) {
 	}
 }
 
-// approvedThisPass stamps items with the current title policy, as a pass's
-// render does for each item it serves, so applyTitles judges them.
-func approvedThisPass(items []journalItem) []journalItem {
-	for i := range items {
-		items[i].TitlePolicy = titlePolicyVersion
-	}
-	return items
-}
-
-// TestRebuildWithholdsCarriedItemBecomingUnresolvable pins carryJournal's
-// withholding of a still-curated item that can no longer render: a journaled
-// torrent whose current SeaDex record has lost its files and release group
-// synthesizes no title, so the carried item is kept in the snapshot with its
-// stored render and withheld from the wire, rather than dropped. A drop would be
+// TestRebuildServesACarriedItemThatNoLongerRenders pins the carry of a
+// still-curated item that can no longer render: a journaled torrent whose
+// current SeaDex record has lost its files and release group synthesizes no
+// title, so the item keeps its stored title and is served. A drop would be
 // permanent, since the never-pruned publication log stops growJournal
 // re-admitting the release once the upstream record is corrected. Nothing is
 // counted as journal_dropped, and nothing as an AB passkey skip either.
-func TestRebuildWithholdsCarriedItemBecomingUnresolvable(t *testing.T) {
+func TestRebuildServesACarriedItemThatNoLongerRenders(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "feed.json")
 	first := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
 	writeSnapshotFile(t, path, &snapshot{
@@ -1780,8 +1753,11 @@ func TestRebuildWithholdsCarriedItemBecomingUnresolvable(t *testing.T) {
 	if len(snap.NyaaFeed) != 1 {
 		t.Fatalf("nyaa feed = %+v, want the carried item kept on its stored render", snap.NyaaFeed)
 	}
-	if got := snap.NyaaFeed[0]; got.Title != "Show - S01 (1080p) [G]" || got.TitlePolicy != 0 {
-		t.Errorf("carried item = (%q, policy %d), want the STORED render kept, withheld", got.Title, got.TitlePolicy)
+	if got := snap.NyaaFeed[0]; !got.FirstSeen.Equal(first) || got.GUID != "https://nyaa.si/view/42" {
+		t.Errorf("carried item = (%q, %v), want its own GUID and date %v", got.GUID, got.FirstSeen, first)
+	}
+	if got := titlesOf(served(t, path, requesterMovies)); !slices.Equal(got, []string{"Show - S01 (1080p) [G]"}) {
+		t.Errorf("RSS serves %q, want the stored title", got)
 	}
 	if !snap.Published["nyaa:42"] {
 		t.Errorf("publication log lost the carried identity: %v", snap.Published)
@@ -1790,7 +1766,7 @@ func TestRebuildWithholdsCarriedItemBecomingUnresolvable(t *testing.T) {
 		t.Errorf("journal_dropped = %q (found=%v), want 0; log:\n%s", got, ok, strings.Join(rec.Messages(), "\n"))
 	}
 	// The carry-path twin of skipped_unresolvable, and the only signal above Debug
-	// that a systematic upstream data change withholds every carried item.
+	// that a systematic upstream data change stops every carried item rendering.
 	if got, ok := rec.AttrValue("indexer feed snapshot written", "journal_stored_unrenderable"); !ok || got != "1" {
 		t.Errorf("journal_stored_unrenderable = %q (found=%v), want 1; log:\n%s", got, ok, strings.Join(rec.Messages(), "\n"))
 	}
@@ -1820,11 +1796,10 @@ func TestRenderJournalItemFallsBackToRenderableOccurrence(t *testing.T) {
 		{entry: partial, torrent: &partial.Torrents[0]},
 		{entry: full, torrent: &full.Torrents[0]},
 	}
-	rendered := w.renderJournalItem(testCheck(t), "nyaa:77", refsEvidence("nyaa:77", refs), func(int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID} }, nil)
-	if rendered.outcome != renderServed {
-		t.Fatalf("renderJournalItem outcome = %v, want served: a renderable sibling must render", rendered.outcome)
+	it, outcome := w.renderJournalItem("nyaa:77", refsEvidence("nyaa:77", refs), func(int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID} }, nil)
+	if outcome != renderServed {
+		t.Fatalf("renderJournalItem outcome = %v, want served: a renderable sibling must render", outcome)
 	}
-	it := rendered.item
 	if it.AniListID != 2 {
 		t.Errorf("AniListID = %d, want 2 (the first RENDERABLE occurrence in AniList-ID order)", it.AniListID)
 	}
@@ -1865,19 +1840,17 @@ func TestRenderJournalItemOrderIndependentForDuplicateRelationRows(t *testing.T)
 	reversed := []curatedRef{forward[1], forward[0]}
 	infoFor := func(int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID} }
 
-	renderedForward := w.renderJournalItem(testCheck(t), "nyaa:77", refsEvidence("nyaa:77", forward), infoFor, nil)
-	if renderedForward.outcome != renderServed {
-		t.Fatalf("renderJournalItem(forward) outcome = %v, want served", renderedForward.outcome)
+	first, outcome := w.renderJournalItem("nyaa:77", refsEvidence("nyaa:77", forward), infoFor, nil)
+	if outcome != renderServed {
+		t.Fatalf("renderJournalItem(forward) outcome = %v, want served", outcome)
 	}
-	first := renderedForward.item
 	if first.Title == "" {
 		t.Fatal("renderJournalItem(forward) Title is empty, want a synthesized title")
 	}
-	renderedReversed := w.renderJournalItem(testCheck(t), "nyaa:77", refsEvidence("nyaa:77", reversed), infoFor, nil)
-	if renderedReversed.outcome != renderServed {
-		t.Fatalf("renderJournalItem(reversed) outcome = %v, want served", renderedReversed.outcome)
+	second, outcome := w.renderJournalItem("nyaa:77", refsEvidence("nyaa:77", reversed), infoFor, nil)
+	if outcome != renderServed {
+		t.Fatalf("renderJournalItem(reversed) outcome = %v, want served", outcome)
 	}
-	second := renderedReversed.item
 	if first.Title != second.Title {
 		t.Errorf("Title = %q under reversed catalogue order, want %q: duplicated relation rows must not depend on catalogue order",
 			second.Title, first.Title)
@@ -1994,21 +1967,21 @@ func TestACarriedItemSeaDexStillListsIsJudgedByItsListing(t *testing.T) {
 			seedEmptyFeed(t, path)
 			w := newExcludingTestWriter(path)
 			start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-			listed := deferralTorrent()
+			listed := showTorrent()
 			listed.InfoHash = old
-			rebuildWith(t, w, testReads, start, []seadex.Entry{{AniListID: 5, Torrents: []seadex.Torrent{listed}}}, deferralInfo, FullPass)
+			rebuildWith(t, w, testReads, start, []seadex.Entry{{AniListID: 5, Torrents: []seadex.Torrent{listed}}}, showInfo, FullPass)
 			if got := journalItemForKey(t, readSnapshotFile(t, path).NyaaFeed, "nyaa:11"); got.InfoHash != old {
 				t.Fatalf("first pass stored InfoHash %q, want %q (the fixture's premise)", got.InfoHash, old)
 			}
 			listed.InfoHash = tc.now
-			tagged := deferralTorrent()
+			tagged := showTorrent()
 			tagged.URL, tagged.InfoHash, tagged.Tags = "https://nyaa.si/view/12", old, []string{"Broken"}
 			log, rec := capture.New()
 			w.log = log
 			rebuildWith(t, w, testReads, start.Add(time.Hour), []seadex.Entry{
 				{AniListID: 5, Torrents: []seadex.Torrent{listed}},
 				{AniListID: 6, Torrents: []seadex.Torrent{tagged}},
-			}, deferralInfo, FullPass)
+			}, showInfo, FullPass)
 			items := served(t, path, requesterTV)
 			if len(items) != 1 {
 				t.Fatalf("served %d items %v, want the one listed release", len(items), titlesOf(items))
@@ -2205,7 +2178,7 @@ func TestApplyTitlesSkipsEmptyCachedTitle(t *testing.T) {
 		{Title: "Synth C", Key: "nyaa:3"},
 	}
 	judged := map[string]packCensus{"nyaa:1": {}, "nyaa:2": {}, "nyaa:3": {}}
-	applyTitles(approvedThisPass(items), map[string]string{"nyaa:1": "", "nyaa:2": "Harvested B"}, titleAudit{census: judged, check: testCheck(t)})
+	applyTitles(items, map[string]string{"nyaa:1": "", "nyaa:2": "Harvested B"}, titleAudit{census: judged, check: testCheck(t)})
 	if items[0].Title != "Synth A" {
 		t.Errorf("empty cached title overwrote the synthesized title: %q, want %q", items[0].Title, "Synth A")
 	}
@@ -2300,7 +2273,7 @@ func TestRebuildBaselineTailTrackerCannotSuppressLaterNyaa(t *testing.T) {
 
 // TestRebuildDropsStoredCarriedItemWithBadGUID pins the GUID-identity gate
 // (storedIdentityHolds) on both arms that carry a stored render with no fresh
-// one: the de-curated carry, and the withheld carry of a still-curated item no
+// one: the de-curated carry, and the carry of a still-curated item no
 // occurrence renders. Reload derives the SERVED download link from the GUID,
 // so a stored GUID that no longer proves the item's identity (foreign-host,
 // cross-key or empty) must drop the item rather than plant a fetch target for
@@ -2311,7 +2284,7 @@ func TestRebuildDropsStoredCarriedItemWithBadGUID(t *testing.T) {
 	for _, arm := range []struct {
 		name    string
 		entries []seadex.Entry
-	}{{"de-curated", nil}, {"withheld", unrenderable}} {
+	}{{"de-curated", nil}, {"unrenderable", unrenderable}} {
 		for _, tc := range []struct {
 			name string
 			guid string
@@ -2407,7 +2380,7 @@ func TestApplyTitlesReportsPackDisagreementOnce(t *testing.T) {
 		"nyaa:3": factsCensus(fileFacts{Grade: packEvidencePack}),
 		"nyaa:4": factsCensus(fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 1, Last: 1}}),
 	}
-	applyTitles(approvedThisPass(items), titles, titleAudit{census: census, check: testCheck(t), report: w.packDisagreementReporter()})
+	applyTitles(items, titles, titleAudit{census: census, check: testCheck(t), report: w.packDisagreementReporter()})
 
 	const msg = "indexer feed title and file list disagree about a season pack"
 	if got := rec.CountLevel(slog.LevelWarn, msg); got != 1 {
@@ -2500,7 +2473,7 @@ func TestApplyTitlesAgreesWithRecordedEpisodeRangeTitles(t *testing.T) {
 		}
 		return routedInfo(alID)
 	}
-	applyTitles(approvedThisPass(items), titles, titleAudit{census: censusOver(cur, infoFor), check: testCheck(t), report: w.packDisagreementReporter()})
+	applyTitles(items, titles, titleAudit{census: censusOver(cur, infoFor), check: testCheck(t), report: w.packDisagreementReporter()})
 
 	for i := range items {
 		if got := items[i].Title; got != want[items[i].Key] {
@@ -2531,7 +2504,7 @@ func TestPackDisagreementWarnsOncePerKey(t *testing.T) {
 			items = append(items, journalItem{Title: "Synth", Key: k})
 			titles[k] = "Show - S01E01 [1080p]"
 		}
-		applyTitles(approvedThisPass(items), titles, titleAudit{census: census, check: testCheck(t), report: w.packDisagreementReporter()})
+		applyTitles(items, titles, titleAudit{census: census, check: testCheck(t), report: w.packDisagreementReporter()})
 	}
 
 	rebuild("nyaa:1")
@@ -2637,7 +2610,7 @@ func TestApplyTitlesAuditSilentWithoutCensus(t *testing.T) {
 		{Title: "Other S01E01", Key: "nyaa:2"},
 	}
 	titles := map[string]string{"nyaa:1": "Show - S01", "nyaa:2": "some unparseable name"}
-	applyTitles(approvedThisPass(items), titles, titleAudit{
+	applyTitles(items, titles, titleAudit{
 		// nyaa:1 absent, nyaa:2's title says nothing about packs.
 		census: map[string]packCensus{"nyaa:2": factsCensus(fileFacts{Grade: packEvidencePack})},
 		check:  testCheck(t),
@@ -2817,7 +2790,7 @@ func TestApplyTitlesCorrectsProvablyWrongSeasonClaim(t *testing.T) {
 		"nyaa:1": "Show - S01 [1080p][x265]-GRP",
 		"nyaa:2": "Show Season 2",
 	}
-	applyTitles(approvedThisPass(items), titles, titleAudit{census: censusOver(cur, routedInfo), check: testCheck(t), report: w.packDisagreementReporter()})
+	applyTitles(items, titles, titleAudit{census: censusOver(cur, routedInfo), check: testCheck(t), report: w.packDisagreementReporter()})
 
 	if got, want := items[0].Title, "Show - S01E07 [1080p][x265]-GRP"; got != want {
 		t.Errorf("served title = %q, want the season token corrected in place %q", got, want)
@@ -2902,7 +2875,7 @@ func TestApplyTitlesLeavesUnknownCensusEvidenceAlone(t *testing.T) {
 		{Title: "Synth 2", Key: "nyaa:2"},
 	}
 	titles := map[string]string{"nyaa:1": "Show - S01", "nyaa:2": "Show - S01"}
-	applyTitles(approvedThisPass(items), titles, titleAudit{census: censusOver(cur, routedInfo), check: testCheck(t), report: w.packDisagreementReporter()})
+	applyTitles(items, titles, titleAudit{census: censusOver(cur, routedInfo), check: testCheck(t), report: w.packDisagreementReporter()})
 
 	for i := range items {
 		if want := titles[items[i].Key]; items[i].Title != want {
@@ -2920,7 +2893,7 @@ func TestApplyTitlesLeavesUnknownCensusEvidenceAlone(t *testing.T) {
 // list proving the episode they are served verbatim and nothing is reported.
 // Sonarr's grouped rule reads "[Grp] Show S01 - E02" as the whole season, but
 // other rules on both lines read its E02 too, so it has no plain reading: it
-// is reported, uncorrected, and withheld, since Sonarr may take the one
+// is reported, uncorrected, and not taken, since Sonarr may take the one
 // episode as the season; the item keeps its own title.
 func TestApplyTitlesServesSeparatedEpisodeFormsVerbatim(t *testing.T) {
 	log, rec := capture.New()
@@ -2945,7 +2918,7 @@ func TestApplyTitlesServesSeparatedEpisodeFormsVerbatim(t *testing.T) {
 		items = append(items, journalItem{Title: "Synth", Key: key})
 		census[key] = factsCensus(fileFacts{Grade: packEvidenceSingle, Span: payload.EpisodeSpan{Season: 1, First: 2, Last: 2}})
 	}
-	applyTitles(approvedThisPass(items), titles, titleAudit{census: census, check: testCheck(t), report: w.packDisagreementReporter()})
+	applyTitles(items, titles, titleAudit{census: census, check: testCheck(t), report: w.packDisagreementReporter()})
 	for i := range items {
 		if got := items[i].Title; got != want[items[i].Key] {
 			t.Errorf("served title for %s = %q, want %q", items[i].Key, got, want[items[i].Key])
@@ -3156,12 +3129,13 @@ func TestRebuildDropsACarriedItemNamingAnotherTrackerScope(t *testing.T) {
 
 // TestRebuildStoredRenderUnderNonAiredOrder pins the carry of a stored render
 // for a series in a non-aired order: a de-curated non-film item leaves the
-// journal, a de-curated film keeps its title and loses only its Sonarr item,
+// journal, one nothing renders loses the numbers in its title, a de-curated film keeps its title and loses only its Sonarr item,
 // and an aired-order series keeps its render. An item with no NonFilm is a
 // film unless the entry's current kind is KindSeries (KindUnknown keeps it).
 // The series is the one the current EntryInfo or the stored TVDB id names. An
-// item SeaDex still lists that no occurrence renders is withheld whole,
-// whatever the order: dropping it would lose it for good.
+// item SeaDex still lists that no occurrence renders keeps its title, since
+// dropping it would lose it for good, and under a non-aired order loses its
+// Sonarr item too.
 func TestRebuildStoredRenderUnderNonAiredOrder(t *testing.T) {
 	const (
 		guid      = "https://nyaa.si/view/42"
@@ -3179,6 +3153,7 @@ func TestRebuildStoredRenderUnderNonAiredOrder(t *testing.T) {
 		info      EntryInfo
 		wantKept  bool
 		wantTwin  string
+		wantTitle string
 		wantCount string
 	}{
 		{
@@ -3187,11 +3162,21 @@ func TestRebuildStoredRenderUnderNonAiredOrder(t *testing.T) {
 			info:   EntryInfo{Title: "Monogatari", TvdbID: 102261, NonAiredOrder: true},
 		},
 		{
-			name:      "unrenderable series item is withheld whole",
+			name:      "unrenderable series item keeps its title without the numbers",
 			entries:   unrenderable,
 			stored:    journalItem{Title: "Monogatari S02 1080p [G]", NonFilm: true},
 			info:      EntryInfo{TvdbID: 102261, NonAiredOrder: true},
 			wantKept:  true,
+			wantTitle: "Monogatari 1080p [G]",
+			wantCount: "journal_stored_unrenderable",
+		},
+		{
+			name:      "unrenderable item stored without NonFilm whose entry is a series loses the numbers",
+			entries:   unrenderable,
+			stored:    journalItem{Title: "Monogatari [Season 2] 1080p [G]"},
+			info:      EntryInfo{Kind: KindSeries, TvdbID: 102261, NonAiredOrder: true},
+			wantKept:  true,
+			wantTitle: "Monogatari 1080p [G]",
 			wantCount: "journal_stored_unrenderable",
 		},
 		{
@@ -3207,12 +3192,11 @@ func TestRebuildStoredRenderUnderNonAiredOrder(t *testing.T) {
 			wantCount: "journal_stored_decurated",
 		},
 		{
-			name:      "unrenderable film is withheld whole",
+			name:      "unrenderable film keeps its title and loses its twin",
 			entries:   unrenderable,
 			stored:    journalItem{Title: "Kizumonogatari 2016 1080p [G]", SonarrTitle: twinTitle, SonarrGUID: guid + "#sonarr"},
 			info:      EntryInfo{Kind: KindMovie, TvdbID: 102261, NonAiredOrder: true},
 			wantKept:  true,
-			wantTwin:  twinTitle,
 			wantCount: "journal_stored_unrenderable",
 		},
 		{
@@ -3230,10 +3214,11 @@ func TestRebuildStoredRenderUnderNonAiredOrder(t *testing.T) {
 			stored: journalItem{Title: "Monogatari S02 1080p [G]", NonFilm: true, TvdbID: 102261},
 		},
 		{
-			name:      "unrenderable series item whose record is gone is withheld whole",
+			name:      "unrenderable series item whose record is gone keeps its title without the numbers",
 			entries:   unrenderable,
 			stored:    journalItem{Title: "Monogatari S02 1080p [G]", NonFilm: true, TvdbID: 102261},
 			wantKept:  true,
+			wantTitle: "Monogatari 1080p [G]",
 			wantCount: "journal_stored_unrenderable",
 		},
 		{
@@ -3242,11 +3227,12 @@ func TestRebuildStoredRenderUnderNonAiredOrder(t *testing.T) {
 			info:   EntryInfo{Title: "Code Geass", TvdbID: 79525},
 		},
 		{
-			name:      "unrenderable series item whose record moved to an aired series is withheld whole",
+			name:      "unrenderable series item whose record moved to an aired series keeps its title without the numbers",
 			entries:   unrenderable,
 			stored:    journalItem{Title: "Monogatari S02 1080p [G]", NonFilm: true, TvdbID: 102261},
 			info:      EntryInfo{TvdbID: 79525},
 			wantKept:  true,
+			wantTitle: "Monogatari 1080p [G]",
 			wantCount: "journal_stored_unrenderable",
 		},
 		{
@@ -3263,20 +3249,18 @@ func TestRebuildStoredRenderUnderNonAiredOrder(t *testing.T) {
 			wantCount: "journal_stored_decurated",
 		},
 		{
-			name:      "unrenderable film whose record is gone with nothing typing it is withheld whole",
+			name:      "unrenderable film whose record is gone with nothing typing it loses its twin",
 			entries:   unrenderable,
 			stored:    journalItem{Title: "Kizumonogatari 2016 1080p [G]", TvdbID: 102261, SonarrTitle: twinTitle, SonarrGUID: guid + "#sonarr"},
 			wantKept:  true,
-			wantTwin:  twinTitle,
 			wantCount: "journal_stored_unrenderable",
 		},
 		{
-			name:      "unrenderable film whose record moved is withheld whole",
+			name:      "unrenderable film whose record moved loses its twin",
 			entries:   unrenderable,
 			stored:    journalItem{Title: "Kizumonogatari 2016 1080p [G]", TvdbID: 102261, SonarrTitle: twinTitle, SonarrGUID: guid + "#sonarr"},
 			info:      EntryInfo{Kind: KindMovie, TvdbID: 79525},
 			wantKept:  true,
-			wantTwin:  twinTitle,
 			wantCount: "journal_stored_unrenderable",
 		},
 		{
@@ -3325,8 +3309,8 @@ func TestRebuildStoredRenderUnderNonAiredOrder(t *testing.T) {
 				t.Fatalf("feed = %+v, want the stored item kept", snap.NyaaFeed)
 			}
 			got := snap.NyaaFeed[0]
-			if got.Title != tc.stored.Title {
-				t.Errorf("Title = %q, want the stored %q", got.Title, tc.stored.Title)
+			if want := cmp.Or(tc.wantTitle, tc.stored.Title); got.Title != want {
+				t.Errorf("Title = %q, want %q", got.Title, want)
 			}
 			wantGUID := ""
 			if tc.wantTwin != "" {
@@ -3338,60 +3322,43 @@ func TestRebuildStoredRenderUnderNonAiredOrder(t *testing.T) {
 			if v, ok := rec.AttrValue("indexer feed snapshot written", capture.AttrName(tc.wantCount)); !ok || v != "1" {
 				t.Errorf("%s = %q (found=%v), want 1", tc.wantCount, v, ok)
 			}
-			wantPolicy := titlePolicyVersion
-			if tc.entries != nil {
-				wantPolicy = 0
-			}
-			if got.TitlePolicy != wantPolicy || got.GUID != guid || !got.FirstSeen.Equal(first) {
-				t.Errorf("stamp %d, GUID %q, FirstSeen %v; want stamp %d under the stored GUID and FirstSeen", got.TitlePolicy, got.GUID, got.FirstSeen, wantPolicy)
+			if got.GUID != guid || !got.FirstSeen.Equal(first) {
+				t.Errorf("GUID %q, FirstSeen %v; want the stored GUID and FirstSeen", got.GUID, got.FirstSeen)
 			}
 		})
 	}
 }
 
-// TestAHeldListedReleaseIsWithheldUntilItsOrderIsAired: a release SeaDex
-// still lists, whose fresh render a non-aired order holds (no show title, so
-// no title places it), stays in the journal withheld under its GUID and
-// FirstSeen across restarts, and the first pass that numbers its series in
-// aired order serves it again.
-func TestAHeldListedReleaseIsWithheldUntilItsOrderIsAired(t *testing.T) {
+// TestAListedReleaseFollowsItsSeriesOrder: a release with no show title is
+// served under its file's name, with its number in aired order and without it
+// while Sonarr numbers the series in another order, as one item throughout.
+func TestAListedReleaseFollowsItsSeriesOrder(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
-	entries := []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{deferralTorrent()}}}
-	aired := func(int) EntryInfo { return EntryInfo{Kind: KindSeries, Season: 1, SeasonKnown: true, TvdbID: 102261} }
+	entries := []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{showTorrent()}}}
+	aired := EntryInfo{Kind: KindSeries, Season: 1, SeasonKnown: true, TvdbID: 102261}
 	// The producer sets no season fact under a non-aired order (EntryInfo.NonAiredOrder).
-	nonAired := func(int) EntryInfo { return EntryInfo{Kind: KindSeries, TvdbID: 102261, NonAiredOrder: true} }
+	nonAired := EntryInfo{Kind: KindSeries, TvdbID: 102261, NonAiredOrder: true}
 	// Within the reader's journal window of the wall clock.
 	first := time.Now().UTC().Add(-3 * time.Hour).Truncate(time.Second)
-	pass := func(now time.Time, info EntryInfoFunc) journalItem {
-		t.Helper()
-		// A new writer each pass: a restart between passes.
+	for i, step := range []struct {
+		info EntryInfo
+		want string
+	}{
+		{aired, "Show - S01E01 (1080p) [G]"}, {nonAired, "Show (1080p) [G]"}, {aired, "Show - S01E01 (1080p) [G]"},
+	} {
 		w := newTestWriter(path, "", false)
-		w.now = func() time.Time { return now }
-		orders := FeedInfo{Entry: info, NonAiredOrder: func(id int) bool { return info(1).NonAiredOrder && id == 102261 }}
+		w.now = func() time.Time { return first.Add(time.Duration(i) * time.Hour) }
+		orders := FeedInfo{Entry: func(int) EntryInfo { return step.info }, NonAiredOrder: func(id int) bool { return step.info.NonAiredOrder && id == 102261 }}
 		if err := w.Rebuild(t.Context(), entries, orders, FullPass); err != nil {
 			t.Fatalf("Rebuild: %v", err)
 		}
-		return journalItemForKey(t, readSnapshotFile(t, path).NyaaFeed, "nyaa:11")
-	}
-	pass(first, aired)
-	before := titlesOf(served(t, path, requesterAny))
-	if len(before) != 1 {
-		t.Fatalf("aired order serves %q, want the release", before)
-	}
-	held := pass(first.Add(time.Hour), nonAired)
-	if got := titlesOf(served(t, path, requesterAny)); len(got) != 0 {
-		t.Errorf("non-aired order serves %q, want nothing", got)
-	}
-	if held.TitlePolicy != 0 || held.GUID != "https://nyaa.si/view/11" || !held.FirstSeen.Equal(first) {
-		t.Errorf("held item = %+v, want it withheld under its GUID and FirstSeen", held)
-	}
-	back := pass(first.Add(2*time.Hour), aired)
-	if got := titlesOf(served(t, path, requesterAny)); !slices.Equal(got, before) {
-		t.Errorf("aired again serves %q, want %q", got, before)
-	}
-	if back.TitlePolicy != titlePolicyVersion || back.GUID != held.GUID || !back.FirstSeen.Equal(first) {
-		t.Errorf("returned item = %+v, want it served under its GUID and FirstSeen", back)
+		if got := titlesOf(served(t, path, requesterTV)); !slices.Equal(got, []string{step.want}) {
+			t.Errorf("pass %d serves %q, want [%q]", i, got, step.want)
+		}
+		if it := journalItemForKey(t, readSnapshotFile(t, path).NyaaFeed, "nyaa:11"); it.GUID != "https://nyaa.si/view/11" || !it.FirstSeen.Equal(first) {
+			t.Errorf("pass %d: item (%q, %v), want its first GUID and date %v", i, it.GUID, it.FirstSeen, first)
+		}
 	}
 }
 
@@ -3399,7 +3366,7 @@ func TestAHeldListedReleaseIsWithheldUntilItsOrderIsAired(t *testing.T) {
 // nyaa:11 under an entry no mapping record names and as nyaa:12 under a
 // series Sonarr numbers in DVD order. With no route of its own, entry 11 gets
 // no app-made numbers though its files name S01E07: a page-only search
-// serves the tracker title, RSS the approved bare title. With a route in
+// serves the tracker title, RSS the show title alone. With a route in
 // aired order, RSS places the item; a search places it only where every
 // listing agrees: the page reaches the DVD-order listing through the shared
 // hash, which vetoes the swap, and an aired-order one does not.
@@ -3454,47 +3421,174 @@ func TestAnEntryWithNoSonarrRoutePlacesNothing(t *testing.T) {
 }
 
 // TestALiveRenderUnderANonAiredOrderPlacesNothing: a live numbered release of
-// a series in a non-aired order gets no app-made placement and no twin,
-// though its files name an episode: RSS serves the approved bare show title,
-// and search the tracker title where aired order would swap it.
+// a series in a non-aired order gets no app-made placement, no swap title and
+// no twin, though its files name an episode: RSS serves the show title alone.
 func TestALiveRenderUnderANonAiredOrderPlacesNothing(t *testing.T) {
-	// No resolution in the file name: Sonarr 5 reads "Show 1080p" as another
-	// series, so only a bare title of the show and the group is approved.
-	tor := deferralTorrent()
-	tor.Files = []seadex.File{{Length: 1 << 30, Name: "Show - S01E01 [G].mkv"}}
-	aired := deferralInfo(7)
-	if _, placed := wantedPlacement(&tor, &aired); !placed {
-		t.Fatalf("the fixture places nothing in aired order: no gap to show")
+	tor, aired := showTorrent(), showInfo(7)
+	const placed = "Show S01E01 1080p [G]"
+	if rss, swap := synthesizeTitle(&tor, &aired, true), swapTitle(&tor, &aired); rss != placed || swap != placed {
+		t.Fatalf("aired order: RSS title %q, swap title %q, want both %q", rss, swap, placed)
 	}
 	nonAired := aired
-	nonAired.NonAiredOrder = true
-	nonAired.SeasonKnown = false
-	if w, placed := wantedPlacement(&tor, &nonAired); placed {
-		t.Errorf("wantedPlacement under a non-aired order = %+v, want no placement", w)
+	nonAired.NonAiredOrder, nonAired.SeasonKnown = true, false
+	if rss, swap := synthesizeTitle(&tor, &nonAired, true), swapTitle(&tor, &nonAired); rss != "Show 1080p [G]" || swap != "" {
+		t.Errorf("non-aired order: RSS title %q, swap title %q, want %q and none", rss, swap, "Show 1080p [G]")
 	}
-	c := testCheck(t)
-	if title, o := c.rssTitle(&tor, &nonAired, true); o != titleOK || title != "Show [G]" {
-		t.Errorf("rssTitle = %q (%v), want the approved bare show title %q", title, o, "Show [G]")
-	}
-	// A tracker title that places nothing, the one a search swaps.
-	const tracker = "Show [G]"
-	searched := func(swap string) string {
-		title, _ := c.searchResultTitle(tracker, &searchResult{agreed: swap}, requesterTV)
-		return title
-	}
-	if swap := swapCandidate(&tor, &aired).title; swap == "" || searched(swap) != swap {
-		t.Fatalf("aired order: swap %q, served %q; want the swap served (the fixture's premise)", swap, searched(swap))
-	}
-	if cand := swapCandidate(&tor, &nonAired); cand.title != "" || searched(cand.title) != tracker {
-		t.Errorf("swap candidate = %q, want none, so search serves the tracker title %q", cand.title, tracker)
-	}
-	special := twinTorrent()
-	twin := twinInfo(7)
-	if _, ok := twinCandidate(&special, &twin); !ok {
-		t.Fatalf("the twin fixture has no candidate in aired order")
+	special, twin := twinTorrent(), twinInfo(7)
+	if got := twinTitle(&special, &twin); got != "Code Geass S00E04 1080p [G]" {
+		t.Fatalf("aired order: twin %q, want one", got)
 	}
 	twin.NonAiredOrder = true
-	if cand, ok := twinCandidate(&special, &twin); ok {
-		t.Errorf("twin candidate under a non-aired order = %q, want none", cand.title)
+	if got := twinTitle(&special, &twin); got != "" {
+		t.Errorf("non-aired order: twin %q, want none", got)
+	}
+}
+
+// TestARowAnOlderBuildHidIsDatedAnewOnce: a row without the stamp, in a file
+// whose build stamped its rows, was hidden: the first pass dates it with
+// itself, so an arr that reads down to its last visit meets it, and no later
+// pass moves it again, whether SeaDex still lists the release or not. A
+// stamped row, and every row of a file with no stamp at all, keeps its date.
+func TestARowAnOlderBuildHidIsDatedAnewOnce(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	seen, first := now.Add(-72*time.Hour), now.Add(-2*time.Hour)
+	const listed, gone, other = "nyaa:11", "nyaa:12", "nyaa:13"
+	row := func(key string, stamp int) journalItem {
+		return journalItem{
+			Key: key, GUID: "https://nyaa.si/view/" + strings.TrimPrefix(key, "nyaa:"), Title: "Stored " + key,
+			FirstSeen: seen, PubDate: seen, AniListID: 1, NonFilm: true, Categories: []int{catAnime}, TitlePolicy: stamp,
+		}
+	}
+	for name, tc := range map[string]struct {
+		stamps [3]int // of listed, gone and other
+		owners map[string][]ownedRelease
+		anew   []string
+	}{
+		"every row hidden, stamped owners":    {owners: map[string][]ownedRelease{ownerKey(1): {{Key: listed, TitlePolicy: 10}}}, anew: []string{listed, gone, other}},
+		"two hidden rows beside a served one": {stamps: [3]int{0, 0, 10}, anew: []string{listed, gone}},
+		"a served row beside a hidden one":    {stamps: [3]int{10, 10, 0}, anew: []string{other}},
+		"a file with no stamp":                {},
+		"a row of an older stamp":             {stamps: [3]int{9, 10, 10}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "feed.json")
+			owners := map[string][]ownedRelease{}
+			maps.Copy(owners, tc.owners)
+			data, err := json.Marshal(&snapshot{
+				Version: currentFeedVersion, Owners: owners, Published: publishedSignals(listed, gone, other),
+				NyaaFeed: []journalItem{row(listed, tc.stamps[0]), row(gone, tc.stamps[1]), row(other, tc.stamps[2])},
+			})
+			if err != nil {
+				t.Fatalf("marshal: %v", err)
+			}
+			if err := os.WriteFile(path, data, 0o600); err != nil {
+				t.Fatalf("write: %v", err)
+			}
+			w := newTestWriter(path, "", false)
+			entries := []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{showTorrent()}}}
+			for i := range 2 {
+				rebuildWith(t, w, testReads, first.Add(time.Duration(i)*time.Hour), entries, showInfo, QuickPass)
+				snap := readSnapshotFile(t, path)
+				for _, key := range []string{listed, gone, other} {
+					want := seen
+					if slices.Contains(tc.anew, key) {
+						want = first
+					}
+					if it := journalItemForKey(t, snap.NyaaFeed, key); !it.FirstSeen.Equal(want) || !it.PubDate.Equal(want) || it.TitlePolicy != 10 {
+						t.Errorf("pass %d: %s is (first seen %v, dated %v, stamp %d), want both %v and stamp 10", i, key, it.FirstSeen, it.PubDate, it.TitlePolicy, want)
+					}
+				}
+				if rs := snap.Owners[ownerKey(1)]; len(rs) != 1 || rs[0].TitlePolicy != 10 {
+					t.Errorf("pass %d: owner records %+v, want one of stamp 10", i, rs)
+				}
+				if got := served(t, path, requesterTV); len(got) != 3 {
+					t.Errorf("pass %d serves %q, want all three rows", i, titlesOf(got))
+				}
+			}
+		})
+	}
+}
+
+// TestAnOccurrenceWithAFieldOverTheCapIsPassedOver: an occurrence whose page
+// URL cannot be published or whose page URL or title is over the persisted cap
+// renders nothing: the next one of the key does, else a new release is
+// unresolvable and unpublished, and a carried row keeps its stored title. A
+// carried row keeps its own page URL, so one over the cap does not stop it.
+func TestAnOccurrenceWithAFieldOverTheCapIsPassedOver(t *testing.T) {
+	long, unpublishable := showTorrent(), showTorrent()
+	long.URL += "?" + strings.Repeat("a", maxPersistedFieldBytes)
+	unpublishable.URL = "https://nyaa.si:65536/view/11"
+	film := func(int) EntryInfo {
+		return EntryInfo{Title: strings.Repeat("F", maxPersistedFieldBytes), Kind: KindMovie}
+	}
+	filmThenShow := func(id int) EntryInfo {
+		if id == 1 {
+			return film(id)
+		}
+		return showInfo(id)
+	}
+	for name, tc := range map[string]struct {
+		info     EntryInfoFunc
+		torrents []seadex.Torrent
+		want     string // of a new release
+		carried  string
+	}{
+		"a page URL over the cap":           {info: showInfo, torrents: []seadex.Torrent{long}, carried: "Show S01E01 1080p [G]"},
+		"an unpublishable page URL":         {info: showInfo, torrents: []seadex.Torrent{unpublishable}, carried: "Stored title"},
+		"a film's title over the cap":       {info: film, torrents: []seadex.Torrent{showTorrent()}, carried: "Stored title"},
+		"beside an occurrence that renders": {info: filmThenShow, torrents: []seadex.Torrent{showTorrent(), showTorrent()}, want: "Show S01E01 1080p [G]", carried: "Show S01E01 1080p [G]"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "feed.json")
+			log, rec := capture.New()
+			w := newLoggedTestWriter(path, log)
+			now, entries := time.Now().UTC().Truncate(time.Second), s0Entries(tc.torrents...)
+			seedEmptyFeed(t, path)
+			rebuildWith(t, w, testReads, now, entries, tc.info, QuickPass)
+			skipped := rec.AttrValuesExact("indexer feed snapshot written", "skipped_unresolvable")
+			titles, unresolvable := []string{}, "1"
+			if tc.want != "" {
+				titles, unresolvable = []string{tc.want}, "0"
+			}
+			if got := titlesOf(served(t, path, requesterTV)); !slices.Equal(got, titles) || readSnapshotFile(t, path).Published["nyaa:11"] != (tc.want != "") || !slices.Equal(skipped, []string{unresolvable}) {
+				t.Errorf("a new release is served as %q with %v unresolvable, want %q with %s, published only when served", got, skipped, titles, unresolvable)
+			}
+			writeSnapshotFile(t, path, &snapshot{Published: publishedSignals("nyaa:11"), NyaaFeed: []journalItem{{
+				Key: "nyaa:11", GUID: "https://nyaa.si/view/11", Title: "Stored title", AniListID: 1, NonFilm: true, Categories: []int{catAnime},
+			}}})
+			rebuildWith(t, w, testReads, now, entries, tc.info, QuickPass)
+			if got, want := titlesOf(served(t, path, requesterTV)), []string{tc.carried}; !slices.Equal(got, want) {
+				t.Errorf("a carried release is served as %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// TestTheEntryThatNamesARelease: of two entries that list a release, one with
+// neither a title nor a series names it only when no other does; one with a
+// series and no title still keeps the release with Sonarr beside a film.
+func TestTheEntryThatNamesARelease(t *testing.T) {
+	show := EntryInfo{Title: "Show", TvdbID: routedTvdbID, Season: 2, SeasonKnown: true}
+	film := EntryInfo{Title: "Film", Kind: KindMovie}
+	for name, tc := range map[string]struct {
+		first, second EntryInfo
+		want          int
+	}{
+		"nothing beside a show":             {second: show, want: 200},
+		"a series with no title and a film": {first: EntryInfo{TvdbID: routedTvdbID}, second: film, want: 100},
+		"two shows":                         {first: show, second: show, want: 100},
+	} {
+		t.Run(name, func(t *testing.T) {
+			infos := map[int]EntryInfo{100: tc.first, 200: tc.second}
+			path := filepath.Join(t.TempDir(), "feed.json")
+			seedEmptyFeed(t, path)
+			tor := filesTorrent("Show S02E05 (1080p).mkv")
+			tor.Tracker, tor.URL = "Nyaa", "https://nyaa.si/view/5"
+			entries := []seadex.Entry{{AniListID: 100, Torrents: []seadex.Torrent{tor}}, {AniListID: 200, Torrents: []seadex.Torrent{tor}}}
+			rebuildWith(t, newTestWriter(path, "", false), testReads, time.Now().UTC(), entries, func(id int) EntryInfo { return infos[id] }, QuickPass)
+			if snap := readSnapshotFile(t, path); len(snap.NyaaFeed) != 1 || snap.NyaaFeed[0].AniListID != tc.want {
+				t.Errorf("nyaa feed = %+v, want one item from entry %d", snap.NyaaFeed, tc.want)
+			}
+		})
 	}
 }

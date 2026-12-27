@@ -19,7 +19,7 @@ import (
 )
 
 // stampJSON is this build's title policy stamp as a snapshot writes it
-// (titlePolicyVersion), for fixtures this build serves.
+// (titlePolicyVersion).
 var stampJSON = strconv.Itoa(titlePolicyVersion)
 
 // TestReloadWarnsOnceOnMissingSnapshotAndRecovers pins the disappeared-snapshot

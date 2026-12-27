@@ -80,30 +80,33 @@ func TestSpecialPlacementWritesOnlyTheMappedRun(t *testing.T) {
 	}
 }
 
-// TestDerivedSpecialTitleWritesTheMappedRun pins derive's formatting under a
-// resolved season 0: the mapped run replaces the last token, single or pack,
-// absolute or SxxExx, keeping the payload's revision; with no run the name is
-// kept whole and unplaced.
+// TestDerivedSpecialTitleWritesTheMappedRun: under a resolved season 0 an
+// entry with no show title is served under its file's name, whose last token
+// becomes the mapped run, single or pack, absolute or SxxExx, keeping the
+// payload's revision; with no run, or where the holders' decision lets it place
+// nothing, an SxxExx number stays as the file's own and an absolute one is
+// taken out.
 func TestDerivedSpecialTitleWritesTheMappedRun(t *testing.T) {
 	tests := map[string]struct {
-		info   EntryInfo
-		want   string
-		files  []string
-		placed bool
+		info     EntryInfo
+		want     string
+		files    []string
+		disputed bool
 	}{
-		"an absolute single":           {files: []string{"[G] Show OVA - 01 (1080p).mkv"}, info: offeredSpecial(false, 1, 5), want: "[G] Show OVA S00E05 (1080p)", placed: true},
-		"an absolute single, revised":  {files: []string{"[G] Show OVA - 01v2 (1080p).mkv"}, info: offeredSpecial(false, 1, 5), want: "[G] Show OVA S00E05 [v2] (1080p)", placed: true},
-		"an SxxExx single":             {files: []string{"Show OVA - S01E01 (1080p) [G].mkv"}, info: offeredSpecial(false, 1, 5), want: "Show OVA - S00E05 (1080p) [G]", placed: true},
-		"an absolute pack":             {files: []string{"[G] Show OVA - 01 (1080p).mkv", "[G] Show OVA - 02 (1080p).mkv"}, info: offeredSpecial(false, 2, 7, 8), want: "[G] Show OVA S00E07-E08 (1080p)", placed: true},
-		"a single with no run":         {files: []string{"[G] Show OVA - 01 (1080p).mkv"}, info: offeredSpecial(false, 1), want: "[G] Show OVA - 01 (1080p)"},
-		"an SxxExx single with no run": {files: []string{"Show OVA - S01E01 (1080p) [G].mkv"}, info: offeredSpecial(false, 1), want: "Show OVA - S01E01 (1080p) [G]"},
-		"a pack with no run":           {files: []string{"[G] Show OVA - 01 (1080p).mkv", "[G] Show OVA - 02 (1080p).mkv"}, info: offeredSpecial(false, 2), want: "[G] Show OVA - 01 (1080p)"},
+		"an absolute single":           {files: []string{"[G] Show OVA - 01 (1080p).mkv"}, info: offeredSpecial(false, 1, 5), want: "[G] Show OVA S00E05 (1080p)"},
+		"an absolute single, revised":  {files: []string{"[G] Show OVA - 01v2 (1080p).mkv"}, info: offeredSpecial(false, 1, 5), want: "[G] Show OVA S00E05 [v2] (1080p)"},
+		"an SxxExx single":             {files: []string{"Show OVA - S01E01 (1080p) [G].mkv"}, info: offeredSpecial(false, 1, 5), want: "Show OVA - S00E05 (1080p) [G]"},
+		"an absolute pack":             {files: []string{"[G] Show OVA - 01 (1080p).mkv", "[G] Show OVA - 02 (1080p).mkv"}, info: offeredSpecial(false, 2, 7, 8), want: "[G] Show OVA S00E07-E08 (1080p)"},
+		"a single with no run":         {files: []string{"[G] Show OVA - 01 (1080p).mkv"}, info: offeredSpecial(false, 1), want: "[G] Show OVA (1080p)"},
+		"an SxxExx single with no run": {files: []string{"Show OVA - S01E01 (1080p) [G].mkv"}, info: offeredSpecial(false, 1), want: "Show OVA (1080p) [G]"},
+		"a pack with no run":           {files: []string{"[G] Show OVA - 01 (1080p).mkv", "[G] Show OVA - 02 (1080p).mkv"}, info: offeredSpecial(false, 2), want: "[G] Show OVA (1080p)"},
+		"a run the holders dispute":    {files: []string{"[G] Show OVA - 01 (1080p).mkv"}, info: offeredSpecial(false, 1, 5), disputed: true, want: "[G] Show OVA (1080p)"},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
 			tor := filesTorrent(tc.files...)
-			if d := derive(&tor, &tc.info); d.title != tc.want || d.placed != tc.placed {
-				t.Errorf("derive = (%q, placed %v), want (%q, placed %v)", d.title, d.placed, tc.want, tc.placed)
+			if got := derivedTitle(&tor, &tc.info, !tc.disputed); got != tc.want {
+				t.Errorf("derivedTitle = %q, want %q", got, tc.want)
 			}
 		})
 	}
@@ -111,8 +114,9 @@ func TestDerivedSpecialTitleWritesTheMappedRun(t *testing.T) {
 
 // TestSpecialRSSTitleNeedsTheHoldersAgreement: a release a special holds is
 // placed only when every holder agrees on its run (s0Decision); one two
-// specials hold on different runs, or a special and a season hold, gets the
-// show title alone on every holder's title, never one holder's placement.
+// specials hold on different runs, or a special and a season hold, gets on
+// every holder's title the SxxExx its file states, else the show alone, never
+// one holder's placement.
 func TestSpecialRSSTitleNeedsTheHoldersAgreement(t *testing.T) {
 	tor := filesTorrent("Show OVA - 01 (1080p) [G].mkv")
 	five, six := offeredSpecial(true, 1, 5), offeredSpecial(true, 1, 6)
@@ -129,8 +133,8 @@ func TestSpecialRSSTitleNeedsTheHoldersAgreement(t *testing.T) {
 		"a holder with no run":       {holders: []EntryInfo{five, offeredSpecial(true, 1)}, want: "Show 1080p [G]"},
 		"a holder on a season":       {holders: []EntryInfo{five, season1}, want: "Show 1080p [G]"},
 		"a holder on a season first": {holders: []EntryInfo{season1, five}, want: "Show 1080p [G]"},
-		"a holder with no season whose file reads the run": {
-			tor: filesTorrent("Show - S00E05 (1080p) [G].mkv"), holders: []EntryInfo{{Title: "Show", Kind: KindSeries, TvdbID: routedTvdbID}, five}, want: "Show 1080p [G]",
+		"disputed, over a file that states an episode": {
+			tor: filesTorrent("Show - S00E05 (1080p) [G].mkv"), holders: []EntryInfo{{Title: "Show", Kind: KindSeries, TvdbID: routedTvdbID}, five}, want: "Show S00E05 1080p [G]",
 		},
 	}
 	for name, tc := range tests {
@@ -140,14 +144,12 @@ func TestSpecialRSSTitleNeedsTheHoldersAgreement(t *testing.T) {
 			}
 			cur, info := specialHolders(tc.tor, tc.holders...)
 			d := decideSeasonZero(cur["k"], false, info)
-			agreed := d.agreed
-			if !d.specials || agreed != tc.agreed {
-				t.Fatalf("decideSeasonZero = (specials %v, agreed %v), want (true, %v)", d.specials, agreed, tc.agreed)
+			if !d.specials || d.agreed != tc.agreed {
+				t.Fatalf("decideSeasonZero = (specials %v, agreed %v), want (true, %v)", d.specials, d.agreed, tc.agreed)
 			}
 			for i := range tc.holders {
-				cands := rssCandidates(&tc.tor, &tc.holders[i], agreed)
-				if len(cands) == 0 || cands[0].title != tc.want {
-					t.Errorf("holder %d: first candidate of %d = %+v, want %q", i+1, len(cands), cands, tc.want)
+				if got := synthesizeTitle(&tc.tor, &tc.holders[i], d.mayPlace()); got != tc.want {
+					t.Errorf("holder %d: RSS title = %q, want %q", i+1, got, tc.want)
 				}
 			}
 		})
@@ -212,7 +214,7 @@ func twoPayloads(t seadex.Torrent) map[string][]curatedRef {
 // applyTitles judges the harvested raw over cur.
 func servedOver(t *testing.T, cur map[string][]curatedRef, info EntryInfoFunc, own, raw string) string {
 	t.Helper()
-	items := []journalItem{{Key: "k", Title: own, TitlePolicy: titlePolicyVersion}}
+	items := []journalItem{{Key: "k", Title: own}}
 	applyTitles(items, map[string]string{"k": raw}, titleAudit{census: censusOver(cur, info), check: testCheck(t)})
 	return items[0].Title
 }
@@ -256,7 +258,7 @@ func TestHarvestedWholeSpecialsOnOneLineIsWithheld(t *testing.T) {
 	var reports []report
 	cur, info := specialHolders(filesTorrent("Show - S01E05 (1080p) [G].mkv"), EntryInfo{Title: "Show", Kind: KindSeries, TvdbID: routedTvdbID})
 	audit := titleAudit{census: censusOver(cur, info), check: check, report: func(k string, tp, fp, c bool) { reports = append(reports, report{k, tp, fp, c}) }}
-	items := []journalItem{{Key: "k", Title: own, TitlePolicy: titlePolicyVersion}}
+	items := []journalItem{{Key: "k", Title: own}}
 	applyTitles(items, map[string]string{"k": raw}, audit)
 	if want := []report{{"k", true, false, false}}; items[0].Title != own || !slices.Equal(reports, want) {
 		t.Errorf("served %q with reports %+v, want %q kept with reports %+v", items[0].Title, reports, own, want)

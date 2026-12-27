@@ -36,11 +36,10 @@ func TestRenderJournalItemOrderInvariantFoldProperty(t *testing.T) {
 		}
 		infoFor := func(alID int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID, Kind: kindOf(movie[alID])} }
 
-		rendered := w.renderJournalItem(testCheck(t), "nyaa:77", refsEvidence("nyaa:77", refs), infoFor, nil)
-		if rendered.outcome != renderServed {
-			rt.Fatalf("renderJournalItem outcome = %v, want served", rendered.outcome)
+		it, outcome := w.renderJournalItem("nyaa:77", refsEvidence("nyaa:77", refs), infoFor, nil)
+		if outcome != renderServed {
+			rt.Fatalf("renderJournalItem outcome = %v, want served", outcome)
 		}
-		it := rendered.item
 
 		wantDVF := dvfAlt
 		if slices.Contains(best, true) {
@@ -64,11 +63,10 @@ func TestRenderJournalItemOrderInvariantFoldProperty(t *testing.T) {
 		}
 
 		perm := rapid.Permutation(refs).Draw(rt, "perm")
-		permuted := w.renderJournalItem(testCheck(t), "nyaa:77", refsEvidence("nyaa:77", perm), infoFor, nil)
-		if permuted.outcome != renderServed {
-			rt.Fatalf("permuted renderJournalItem not rendered")
+		it2, outcome := w.renderJournalItem("nyaa:77", refsEvidence("nyaa:77", perm), infoFor, nil)
+		if outcome != renderServed {
+			rt.Fatalf("permuted renderJournalItem outcome = %v, want served", outcome)
 		}
-		it2 := permuted.item
 		catsOf := func(c []int) []int { c = slices.Clone(c); slices.Sort(c); return c }
 		if it2.Title != it.Title || it2.GUID != it.GUID || it2.InfoURL != it.InfoURL ||
 			it2.DownloadURL != it.DownloadURL || it2.Size != it.Size ||

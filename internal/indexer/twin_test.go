@@ -2,7 +2,11 @@ package indexer
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/cplieger/seadex-scout/internal/align"
 	"github.com/cplieger/seadex-scout/internal/seadex"
@@ -22,6 +26,16 @@ func numberedFiles(format string, first, last int, length int64) map[string]int6
 		out[fmt.Sprintf(format, e)] = length
 	}
 	return out
+}
+
+// twinTitle is t's Sonarr item title where info's entry alone holds it, with
+// the entry's season resolved to its twin's, as the producer resolves it.
+func twinTitle(t *seadex.Torrent, info *EntryInfo) string {
+	in := *info
+	in.Season, in.SeasonKnown = in.TwinSeason, true
+	infoFor := func(int) EntryInfo { return in }
+	holders := []curatedRef{{entry: &seadex.Entry{AniListID: 1}, torrent: t}}
+	return sonarrTwin(decideSeasonZero(holders, false, infoFor), holders, infoFor)
 }
 
 func TestTwinTitle(t *testing.T) {
@@ -223,7 +237,7 @@ func TestTwinTitle(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			tor := &seadex.Torrent{ReleaseGroup: "G", Files: tc.files, DualAudio: tc.dualAudio}
-			if got := twinTitle(testCheck(t), tor, &tc.info); got != tc.want {
+			if got := twinTitle(tor, &tc.info); got != tc.want {
 				t.Errorf("twinTitle(%s, %+v) = %q, want %q", tc.name, tc.info, got, tc.want)
 			}
 		})
@@ -296,18 +310,6 @@ func TestTwinVote(t *testing.T) {
 	if d.resolve() != "" {
 		t.Errorf("merge of an abstention resolve() = %q, want a veto", d.resolve())
 	}
-	// An undecided holder stays unresolved across a merge, as lookup merges
-	// an item's signals; a veto merged beside it still settles the vote.
-	var undecided, merged titleVote
-	undecided.addUndecided("Series S00E02 [G]")
-	merged.merge(undecided)
-	if title, o := merged.settle(); title != "" || o != titleDeferred {
-		t.Errorf("merge of an undecided holder settle() = (%q, %v), want unresolved", title, o)
-	}
-	merged.merge(abstain)
-	if _, o := merged.settle(); o != titleRefused {
-		t.Errorf("merge of a veto beside an undecided holder settle() = %v, want refused", o)
-	}
 }
 
 // TestTwinTokenSpellsTheRunAsTheReportDoes pins one spelling for a run across
@@ -320,5 +322,146 @@ func TestTwinTokenSpellsTheRunAsTheReportDoes(t *testing.T) {
 				t.Errorf("renderToken(%+v) = %q, want align.EpisodeLabel(%d, %v) = %q", w, got, season, run, want)
 			}
 		}
+	}
+}
+
+// TestAStoredTwinGUIDMustDerive: the twin's GUID is never a fact of its
+// own. A snapshot whose stored twin GUID does not derive from the item's
+// GUID, or that stores a twin GUID with no twin title, loads with no twin,
+// and the feed serves the original alone; a derived pair loads unchanged.
+func TestAStoredTwinGUIDMustDerive(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "feed.json")
+	seedEmptyFeed(t, path)
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	rebuildWith(t, newTestWriter(path, "", false), testReads, start, []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{twinTorrent()}}}, twinInfo, QuickPass)
+	written, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read snapshot: %v", err)
+	}
+	it := journalItemForKey(t, decodedSnapshot(t, path).NyaaFeed, "nyaa:2133634")
+	if it.SonarrTitle == "" || it.SonarrGUID != twinGUID(it.GUID) {
+		t.Fatalf("decoded twin (%q, %q), want a twin with its derived GUID", it.SonarrTitle, it.SonarrGUID)
+	}
+	if got := len(served(t, path, requesterAny)); got != 2 {
+		t.Fatalf("a derived pair serves %d items, want the original and its twin", got)
+	}
+	for name, edit := range map[string]func(item map[string]any){
+		"another release's GUID": func(item map[string]any) { item["SonarrGUID"] = "https://nyaa.si/view/1#sonarr" },
+		"no twin title":          func(item map[string]any) { delete(item, "SonarrTitle") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := os.WriteFile(path, written, 0o600); err != nil {
+				t.Fatalf("restore snapshot: %v", err)
+			}
+			editFeedItems(t, path, edit)
+			loaded := journalItemForKey(t, decodedSnapshot(t, path).NyaaFeed, "nyaa:2133634")
+			if loaded.SonarrTitle != "" || loaded.SonarrGUID != "" {
+				t.Errorf("loaded twin (%q, %q), want none", loaded.SonarrTitle, loaded.SonarrGUID)
+			}
+			got := served(t, path, requesterAny)
+			if len(got) != 1 || got[0].GUID != it.GUID {
+				t.Errorf("serves %+v, want the original alone", got)
+			}
+		})
+	}
+}
+
+// TestSonarrTwinIsTheHoldersOwn: a release's Sonarr item title is the one
+// every holder names, on a special and on a film's regular season alike. A
+// holder with no run, two runs, two payloads or a holder with no Sonarr route
+// leaves none; what a Sonarr line reads in the title leaves nothing out.
+func TestSonarrTwinIsTheHoldersOwn(t *testing.T) {
+	film := filesTorrent("Minami-ke Special (1080p) [G].mkv")
+	revised := filesTorrent("Minami-ke Special S00E01v2 (1080p) [G].mkv")
+	infos := func(season int, series string, first, second int) EntryInfoFunc {
+		return func(id int) EntryInfo {
+			run := map[int]int{1: first, 2: second}[id]
+			return EntryInfo{
+				Title: "Minami-ke Special", Kind: KindMovie, TvdbID: routedTvdbID, SeriesTitle: series,
+				TwinEpisodes: []int{run}, TwinSeason: season, Season: season, SeasonKnown: true,
+			}
+		}
+	}
+	unrouted := func(id int) EntryInfo {
+		info := infos(0, "Minami-ke", 2, 2)(id)
+		if id == 2 {
+			info.TvdbID = 0
+		}
+		return info
+	}
+	for name, tc := range map[string]struct {
+		info      EntryInfoFunc
+		want      string
+		second    seadex.Torrent
+		ambiguous bool
+	}{
+		"a special":                              {info: infos(0, "Minami-ke", 2, 2), second: film, want: "Minami-ke S00E02 1080p [G]"},
+		"a special of another revision":          {info: infos(0, "Minami-ke", 2, 2), second: revised, want: "Minami-ke S00E02 1080p [G]"},
+		"a special whose series reads as PROPER": {info: infos(0, "The Proper Show", 2, 2), second: film, want: "The Proper Show S00E02 1080p [G]"},
+		"a special with a holder on no run":      {info: infos(0, "Minami-ke", 2, 0), second: film},
+		"a special on two runs":                  {info: infos(0, "Minami-ke", 2, 3), second: film},
+		"a special of two payloads":              {info: infos(0, "Minami-ke", 2, 2), second: film, ambiguous: true},
+		"a special with an unrouted holder":      {info: unrouted, second: film},
+		"a regular season":                       {info: infos(1, "Minami-ke", 2, 2), second: film, want: "Minami-ke S01E02 1080p [G]"},
+		"a regular season read as PROPER":        {info: infos(1, "The Proper Show", 2, 2), second: film, want: "The Proper Show S01E02 1080p [G]"},
+		"a regular season, a holder on no run":   {info: infos(1, "Minami-ke", 2, 0), second: film},
+		"a regular season on two runs":           {info: infos(1, "Minami-ke", 2, 3), second: film},
+	} {
+		t.Run(name, func(t *testing.T) {
+			entries := s0Entries(film, tc.second)
+			holders := []curatedRef{{entry: &entries[0], torrent: &entries[0].Torrents[0]}, {entry: &entries[1], torrent: &entries[1].Torrents[0]}}
+			if got := sonarrTwin(decideSeasonZero(holders, tc.ambiguous, tc.info), holders, tc.info); got != tc.want {
+				t.Errorf("twin = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestATwinOverTheFieldCapIsLeftOffAndTheRowStays: where the twin's title or
+// its GUID (twinGUID, longer than the row's own) is over the persisted cap,
+// the release is served without it, to a new row and a carried one alike.
+func TestATwinOverTheFieldCapIsLeftOffAndTheRowStays(t *testing.T) {
+	const page, key = "https://nyaa.si/view/2133634?", "nyaa:2133634"
+	room := maxPersistedFieldBytes - len("#"+twinFragment)
+	sized := func(n int) string { return page + strings.Repeat("a", n-len(page)) }
+	token := " S00E04 1080p [G]"
+	for name, tc := range map[string]struct {
+		guid   string
+		series string
+		twin   bool
+	}{
+		"both fit":             {guid: sized(room), series: "Code Geass", twin: true},
+		"a GUID over the cap":  {guid: sized(room + 1), series: "Code Geass"},
+		"a title at the cap":   {guid: sized(100), series: strings.Repeat("s", maxPersistedFieldBytes-len(token)), twin: true},
+		"a title over the cap": {guid: sized(100), series: strings.Repeat("s", maxPersistedFieldBytes-len(token)+1)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tor := twinTorrent()
+			tor.URL = tc.guid
+			info := func(id int) EntryInfo {
+				in := twinInfo(id)
+				in.Title, in.SeriesTitle = "Code Geass OVA", tc.series
+				return in
+			}
+			path := filepath.Join(t.TempDir(), "feed.json")
+			seedEmptyFeed(t, path)
+			w := newTestWriter(path, "", false)
+			start := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
+			for i, row := range []string{"new", "carried"} {
+				rebuildWith(t, w, testReads, start.Add(time.Duration(i)*time.Hour), []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{tor}}}, info, QuickPass)
+				it := journalItemForKey(t, decodedSnapshot(t, path).NyaaFeed, key)
+				wantTitle, wantGUID := "", ""
+				if tc.twin {
+					wantTitle, wantGUID = tc.series+token, tc.guid+"#sonarr"
+				}
+				if it.GUID != tc.guid || it.SonarrTitle != wantTitle || it.SonarrGUID != wantGUID {
+					t.Errorf("the %s row: GUID of %d bytes, twin (%d bytes, %d bytes), want %d and (%d, %d)",
+						row, len(it.GUID), len(it.SonarrTitle), len(it.SonarrGUID), len(tc.guid), len(wantTitle), len(wantGUID))
+				}
+				if got := served(t, path, requesterTV); len(got) != 1 || (got[0].GUID == tc.guid+"#sonarr") != tc.twin {
+					t.Errorf("the %s row: Sonarr is served %d items, want one, the twin %v", row, len(got), tc.twin)
+				}
+			}
+		})
 	}
 }

@@ -112,7 +112,7 @@ func (m *curationMatch) accept(sig *curatedSignal, ok bool) bool {
 // curationVerdict is lookup's answer for one search result: whether the release
 // is curated, best, or rejected by an identity CONTRADICTION rather than by
 // not being curated, whether Sonarr may be offered its original
-// (sonarrOriginal: a holder is not a film, and the holders decided its twin),
+// (sonarrOriginal: a holder is not a film),
 // what a holder's files refute of a whole-season title (veto), the identity, and
 // the facts every holder of every accepted signal agrees on: the TVDB id (0
 // when none or they disagree), the Sonarr item title and the search title
@@ -164,11 +164,9 @@ func (c *curation) lookup(scope, hash, infoURL, guid string) curationVerdict {
 	if !c.acceptsObservedPair(curatedHash, key) {
 		return curationVerdict{conflict: match.matched}
 	}
-	// A twin the holders did not decide decides the Sonarr routing too: the
-	// original is not offered in its place.
-	twin, twinO := match.twin.settle()
+	twin := match.twin.resolve()
 	v := curationVerdict{
-		isBest: match.isBest, matched: match.matched, sonarrOriginal: match.nonFilm && twinO != titleDeferred,
+		isBest: match.isBest, matched: match.matched, sonarrOriginal: match.nonFilm,
 		tvdbID: match.vote.resolve(), sonarrTitle: twin, title: match.title.resolve(), identity: match.identity,
 		veto: match.veto,
 	}
@@ -704,9 +702,8 @@ type searchResult struct {
 
 // servedResults is the reply's items: each curated original under its search
 // title (searchResultTitle), its tracker title read here, once the page
-// trim, the special answer and the item cap have kept it, and left out where
-// that title would carry a season-0 placement its identity does not
-// authorize, and for Sonarr then swapped where it is placed by a number of the
+// trim, the special answer and the item cap have kept it, and for Sonarr then
+// swapped where it is placed by a number of the
 // show's name (swapNumbered); each twin as rendered. renderFeed's byte guard
 // can still drop an item read here.
 func servedResults(c *titleCheck, results []searchResult, class requester) []item {
@@ -714,10 +711,7 @@ func servedResults(c *titleCheck, results []searchResult, class requester) []ite
 	for i := range results {
 		r := results[i]
 		if r.original {
-			var ok bool
-			if r.Title, ok = c.searchResultTitle(r.Title, &r, class); !ok {
-				continue
-			}
+			r.Title = c.searchResultTitle(r.Title, &r, class)
 		}
 		served = append(served, r)
 	}

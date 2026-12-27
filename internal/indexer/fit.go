@@ -7,16 +7,14 @@ import (
 	"time"
 
 	"github.com/cplieger/go/textsafe"
-	"github.com/cplieger/seadex-scout/internal/classify"
 	"github.com/cplieger/seadex-scout/internal/payload"
 	"github.com/cplieger/seadex-scout/internal/release"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
-// titlePolicyVersion names the title checks this build applies.
-// A stored title approved under another version, or under none, is not served
-// until these checks approve it again (journalItem.TitlePolicy,
-// ownedRelease.TitlePolicy): bump it with any change to what they approve.
+// titlePolicyVersion is the stamp on every feed row and owner record
+// (journalItem.TitlePolicy, ownedRelease.TitlePolicy). An older build serves
+// only what carries it, so it stays in the file; this one hides nothing.
 const titlePolicyVersion = 10
 
 // wantKind is the kind of placement a title seadex-scout writes is built for.
@@ -110,35 +108,15 @@ func renderToken(w wanted) string {
 	}
 }
 
-// numberSpan is where a line's placement token of w, written at byte at,
-// starts and ends: the whole token, or the number alone for the absolute
-// dash form, which Sonarr's rule marks so.
-func numberSpan(w wanted, at int) (start, end int) {
-	token := renderToken(w)
-	if w.kind == wantAbsolute {
-		return at + len("- "), at + len(token)
-	}
-	return at, at + len(token)
-}
-
-// expect is the reading a writer expects of a title it wrote: w, its
-// numbers at bytes [tokenStart, tokenEnd), after a series that line i
-// starts at seriesStart[i] and keys keys[i]. An edit (editOf) also expects
-// each line's series to end at seriesEnd[i], where it ended in the original.
+// expect is the reading an edit (editOf) expects of the title it wrote: w, its
+// numbers at bytes [tokenStart, tokenEnd), after a series that line i starts at
+// seriesStart[i], ends at seriesEnd[i] and keys keys[i], as in the original.
 type expect struct {
 	keys                 [len(sonarrLines)]string
 	seriesStart          [len(sonarrLines)]int
 	seriesEnd            [len(sonarrLines)]int
-	edit                 bool
 	w                    wanted
 	tokenStart, tokenEnd int
-}
-
-// headedBy is the expectation of a title that starts with a series title
-// whose keys are keys and carries renderToken(w) at byte at.
-func headedBy(keys [len(sonarrLines)]string, w wanted, at int) expect {
-	start, end := numberSpan(w, at)
-	return expect{keys: keys, w: w, tokenStart: start, tokenEnd: end}
 }
 
 // editOf is the expectation of a title made from orig by writing w's
@@ -149,7 +127,7 @@ func editOf(orig *titleRead, w wanted, start, end int) (expect, bool) {
 	if orig.outcome != titleOK {
 		return expect{}, false
 	}
-	e := expect{w: w, tokenStart: start, tokenEnd: end, edit: true}
+	e := expect{w: w, tokenStart: start, tokenEnd: end}
 	for i := range orig.lines {
 		l := &orig.lines[i]
 		if !l.read || l.rewritten || l.seriesEnd > start {
@@ -161,8 +139,7 @@ func editOf(orig *titleRead, w wanted, start, end int) (expect, bool) {
 }
 
 // readsAs reports whether line i reads exactly e: its numbers at e's
-// token bytes, the series where e starts it (and, for an edit, ends it),
-// ending by the token and keyed as e keys it, and no marker, rewritten span
+// token bytes, the series where e starts and ends it, ending by the token and keyed as e keys it, and no marker, rewritten span
 // or stray number (lineRead).
 func (l *lineRead) readsAs(e *expect, i int) bool {
 	switch {
@@ -172,7 +149,7 @@ func (l *lineRead) readsAs(e *expect, i int) bool {
 		return false
 	case l.seriesStart != e.seriesStart[i] || l.seriesEnd > e.tokenStart || l.key != e.keys[i]:
 		return false
-	case e.edit && l.seriesEnd != e.seriesEnd[i]:
+	case l.seriesEnd != e.seriesEnd[i]:
 		return false
 	}
 	return l.places(e.w)
@@ -241,17 +218,16 @@ func (v seasonVeto) or(o seasonVeto) seasonVeto {
 }
 
 // vetoedBy reports whether t makes a claim v refutes: one or several whole
-// seasons under the count veto, one under the seasons veto. No
-// harvested title, and no searched title but Radarr's, may serve such a
-// claim uncorrected.
+// seasons under the count veto, one under the seasons veto. No harvested
+// title serves such a claim uncorrected, and a searched one only where the
+// holders agree on no swap title.
 func (t *titleRead) vetoedBy(v seasonVeto) bool {
 	return v.count && t.readsSeason(true) || v.seasons && t.readsSeason(false)
 }
 
 // readsSeason reports whether a line reads t, plainly or not, as one whole
 // season, or, with several, as several (lineRead.multiSeason): what Sonarr
-// may take a release for. A whole S00 is withheld by the season-0 rule
-// (seasonZeroAuthorized) as well; the veto then only adds its report.
+// may take a release for.
 func (t *titleRead) readsSeason(several bool) bool {
 	if t.outcome != titleOK {
 		return false
@@ -279,8 +255,7 @@ func (t *titleRead) placesSeasonZero() bool {
 	return false
 }
 
-// seasonZeroAuthorized is the one rule for a title this app serves as
-// written: a finished read that places season 0 nowhere, or, where the
+// seasonZeroAuthorized is the season-0 rule for a tracker's title: a finished read that places season 0 nowhere, or, where the
 // identity's season-0 decision agreed on run, that both lines read plainly
 // as exactly run.
 func (t *titleRead) seasonZeroAuthorized(run wanted, agreed bool) bool {
@@ -371,28 +346,12 @@ func (t *titleRead) keys() (keys [len(sonarrLines)]string) {
 	return keys
 }
 
-// unplaced reports whether t is a title the policy approves with no
-// placement: neither line places it, and each line that reads it names
-// the series by show's key on that line. A line with no reading passes,
-// since it can misfile nothing.
-func (t *titleRead) unplaced(keys [len(sonarrLines)]string) bool {
-	if !t.placesNothing() {
-		return false
-	}
-	for i := range t.lines {
-		if t.lines[i].read && t.lines[i].key != keys[i] {
-			return false
-		}
-	}
-	return true
-}
-
 // readBudget bounds the title reads one unit of work makes: at most reads
-// of them, and no reader call, a show title's keys included, started once
+// of them, and no reader call started once
 // the time the unit's reader calls took leaves less of within than
 // titleReadWorstCase. Only the reader calls spend within: the unit's other
 // work, a harvest's network wait included, never does. A call past either
-// bound is not made: its title is deferred.
+// bound is not made (titleDeferred).
 type readBudget struct {
 	reads  int
 	within time.Duration
@@ -406,22 +365,19 @@ const titleReadWorstCase = 2 * (250 + 200) * time.Millisecond
 
 // The read budgets of the units of work: one search reply, whose count
 // covers every item the reply can serve (maxItems), so only its time
-// decides, and each of a pass's ownership and journal.
+// decides, and a pass's harvested titles.
 var (
 	searchReadBudget = readBudget{reads: maxItems, within: time.Second}
 	passReadBudget   = readBudget{reads: 20_000, within: 30 * time.Second}
 )
 
 // titleCheck reads the titles one unit of work checks (a search reply, a
-// pass's ownership, a pass's journal), under its context and its budget.
-// spent is the time its reader calls took; skipped counts the calls the
-// budget left unmade, interrupted those the reader's own time budget or the
-// context cut. keys holds each show title's keys the unit decided, so no
-// call is made twice for them. done, set on a reply's check (replyCheck),
-// holds its finished reads for reread.
+// pass's harvested titles), under its context and its budget. spent is the
+// time its reader calls took; skipped counts the calls the budget left unmade,
+// interrupted those the reader's own time budget or the context cut. done, set
+// on a reply's check (replyCheck), holds its finished reads for reread.
 type titleCheck struct {
 	ctx         context.Context
-	keys        map[string]showKeyed
 	done        map[string]titleRead
 	budget      readBudget
 	spent       time.Duration
@@ -430,26 +386,18 @@ type titleCheck struct {
 	interrupted int
 }
 
-// showKeyed is a show title's keys and the outcome that decided them.
-type showKeyed struct {
-	keys    [len(sonarrLines)]string
-	outcome titleOutcome
-}
-
 func newTitleCheck(ctx context.Context, budget readBudget) *titleCheck {
 	return &titleCheck{ctx: ctx, budget: budget}
 }
 
-// spend reports whether the budget allows one more reader call, a title
-// read when read, and counts the call as made or skipped.
-func (c *titleCheck) spend(read bool) bool {
-	if (read && c.reads >= c.budget.reads) || c.budget.within-c.spent < titleReadWorstCase {
+// spend reports whether the budget allows one more reader call, and counts the
+// call as made or skipped.
+func (c *titleCheck) spend() bool {
+	if c.reads >= c.budget.reads || c.budget.within-c.spent < titleReadWorstCase {
 		c.skipped++
 		return false
 	}
-	if read {
-		c.reads++
-	}
+	c.reads++
 	return true
 }
 
@@ -468,7 +416,7 @@ func (c *titleCheck) read(title string) titleRead {
 	if !readable(title) {
 		return titleRead{outcome: titleRefused}
 	}
-	if !c.spend(true) {
+	if !c.spend() {
 		return titleRead{outcome: titleDeferred}
 	}
 	began := time.Now()
@@ -486,28 +434,6 @@ func (c *titleCheck) reread(title string) titleRead {
 		return r
 	}
 	return c.read(title)
-}
-
-// showKeys is show's keys on both lines, by a reader call the budget admits
-// once per show title a unit decides. show is the trimmed show text a
-// candidate starts with verbatim, which wireReady passed with it.
-func (c *titleCheck) showKeys(show string) ([len(sonarrLines)]string, titleOutcome) {
-	if k, ok := c.keys[show]; ok {
-		return k.keys, k.outcome
-	}
-	if !c.spend(false) {
-		return [len(sonarrLines)]string{}, titleDeferred
-	}
-	began := time.Now()
-	keys, o, cut := showKeys(c.ctx, show)
-	c.took(began, cut)
-	if o != titleDeferred {
-		if c.keys == nil {
-			c.keys = map[string]showKeyed{}
-		}
-		c.keys[show] = showKeyed{keys: keys, outcome: o}
-	}
-	return keys, o
 }
 
 // outcomeOf is a check's outcome from read r: titleOK when ok holds of it,
@@ -531,16 +457,7 @@ func (c *titleCheck) approved(title string, e *expect) titleOutcome {
 	return outcomeOf(&r, r.placedAs(e))
 }
 
-// approvedBare is whether title, written with no placement after a series
-// title whose keys are keys, may be served: it is unplaced. Its caller
-// checks it is ready for the wire (wireReady) first, with no read.
-func (c *titleCheck) approvedBare(title string, keys [len(sonarrLines)]string) titleOutcome {
-	r := c.read(title)
-	return outcomeOf(&r, r.unplaced(keys))
-}
-
-// wireReady is the read-free precheck of a title seadex-scout writes (a
-// candidate or a harvest edit): it is its own wire text (onWire), within
+// wireReady is the read-free precheck of a harvest edit: it is its own wire text (onWire), within
 // readable's limits, and its version number is rev's.
 func wireReady(title string, rev release.Revision) bool {
 	return onWire(title) && readable(title) && release.ParseTitleRevision(title).Version == rev.Version
@@ -554,158 +471,47 @@ func onWire(title string) bool {
 	return title != "" && len(title) <= maxPersistedFieldBytes && textsafe.Sanitize(title) == title
 }
 
-// candidate is one title seadex-scout writes, built with no read: ready is its
-// precheck (wireReady), and reads decides a ready one (approved, refused or
-// deferred), run only through verdict.
-type candidate struct {
-	reads func(c *titleCheck) titleOutcome
-	title string
-	ready bool
-}
-
-// verdict is cand's check: a refusal with no read unless it is ready.
-func (cand *candidate) verdict(c *titleCheck) titleOutcome {
-	if !cand.ready {
-		return titleRefused
-	}
-	return cand.reads(c)
-}
-
-// headedCandidate is show's title for t placed as w (headedTitle), approved
-// when both lines read it as built after the show's keys.
-func headedCandidate(show string, w wanted, t *seadex.Torrent) candidate {
-	title := headedTitle(show, w, t)
-	return candidate{title: title, ready: wireReady(title, classify.PayloadRevision(t.Files)), reads: func(c *titleCheck) titleOutcome {
-		keys, o := c.showKeys(show)
-		if o != titleOK {
-			return o
-		}
-		e := headedBy(keys, w, len(show)+1)
-		return c.approved(title, &e)
-	}}
-}
-
-// rssCandidates are the titles a non-film's RSS item may be served under, in
-// the order rssTitle tries them: with no show title, the derived title when
-// both the census and the file name place it; else the headed title when the
-// census pins a placement, then the bare title (the show title and flags, no
-// placement token; joinWithRevision decides its revision), approved only
-// when it reads unplaced (titleRead.unplaced). A placed title needs
-// mayPlace: the release's season-0 decision allows one (s0Decision.mayPlace).
-func rssCandidates(t *seadex.Torrent, meta *EntryInfo, mayPlace bool) []candidate {
-	show, rev := strings.TrimSpace(meta.Title), classify.PayloadRevision(t.Files)
-	w, placed := wantedPlacement(t, meta)
-	placed = placed && mayPlace
-	if show == "" {
-		d := derive(t, meta)
-		if !placed || !d.placed {
-			return nil
-		}
-		return []candidate{{title: d.title, ready: wireReady(d.title, rev), reads: func(c *titleCheck) titleOutcome { return c.derivedApproved(&d, w) }}}
-	}
-	var out []candidate
-	if placed {
-		out = append(out, headedCandidate(show, w, t))
-	}
-	bare := joinWithRevision([]string{show}, t)
-	return append(out, candidate{title: bare, ready: wireReady(bare, rev), reads: func(c *titleCheck) titleOutcome {
-		keys, o := c.showKeys(show)
-		if o != titleOK {
-			return o
-		}
-		return c.approvedBare(bare, keys)
-	}})
-}
-
-// rssTitle is the title this occurrence of t offers its RSS item, with the
-// outcome. A film offers its synthesized title unchecked: an item under a
-// film's title is listed under Movies alone (foldHolderCategories), and a TV
-// request gets it only as its twin (twinsFor). Any other occurrence offers
-// the first of its candidates (rssCandidates, with mayPlace) a check approves:
-// titleRefused when every one is refused, and titleDeferred at the first
-// check that did not finish, whatever a later candidate would read.
-func (c *titleCheck) rssTitle(t *seadex.Torrent, meta *EntryInfo, mayPlace bool) (string, titleOutcome) {
-	if meta.Kind == KindMovie {
-		if title := synthesizeTitle(t, meta); title != "" {
-			return title, titleOK
-		}
-		return "", titleRefused
-	}
-	for _, cand := range rssCandidates(t, meta, mayPlace) {
-		switch cand.verdict(c) {
-		case titleOK:
-			return cand.title, titleOK
-		case titleDeferred:
-			return "", titleDeferred
-		}
-	}
-	return "", titleRefused
-}
-
-// derivedApproved is whether d, a derived title ready for the wire, reads as
-// built: its base is read, and derivedAfter decides on that reading.
-func (c *titleCheck) derivedApproved(d *derived, w wanted) titleOutcome {
-	orig := c.read(d.base)
-	return c.derivedAfter(&orig, d, w)
-}
-
-// derivedAfter is whether d reads as built, given orig, its base's reading:
-// the placement w the census pins, at the token derive kept or wrote, after
-// the series orig reads.
-func (c *titleCheck) derivedAfter(orig *titleRead, d *derived, w wanted) titleOutcome {
-	e, ok := editOf(orig, w, d.start, d.end)
-	if o := outcomeOf(orig, ok); o != titleOK {
-		return o
-	}
-	if d.title == d.base {
-		return outcomeOf(orig, orig.placedAs(&e))
-	}
-	return c.approved(d.title, &e)
-}
-
-// swapCandidate is the title a search may serve for t in place of its
-// tracker title (searchResultTitle decides when): for a non-film with a show
-// title and a census placement, the headed title; else no candidate, which
-// verdict refuses with no read.
-func swapCandidate(t *seadex.Torrent, meta *EntryInfo) candidate {
+// swapTitle is the title a search may serve for t in place of its tracker
+// title (searchResultTitle decides when): for a non-film with a show title and
+// a proven placement, that show and placement; else "".
+func swapTitle(t *seadex.Torrent, meta *EntryInfo) string {
 	show := strings.TrimSpace(meta.Title)
 	w, placed := wantedPlacement(t, meta)
 	if show == "" || meta.Kind == KindMovie || !placed {
-		return candidate{}
+		return ""
 	}
-	return headedCandidate(show, w, t)
+	return fitsRow(headedTitle(show, w, t))
 }
 
-// searchResultTitle is the title curated original res is served under, ok
-// false when the reply leaves it out. Radarr gets its tracker title, and so
-// does any request when it equals the agreed swap (the pass's own title).
-// Otherwise its read decides: unfinished, it is left out; with a season-0
-// placement the decision did not authorize (seasonZeroAuthorized, the run
-// placed), or a whole-season claim the files refute (vetoedBy), the agreed
-// swap stands in, else it is left out; placing
-// nothing beside an agreed swap, the swap; else the tracker title.
-func (c *titleCheck) searchResultTitle(tracker string, res *searchResult, class requester) (string, bool) {
+// fitsRow is title, "" when it is over the persisted field cap.
+func fitsRow(title string) string {
+	if len(title) > maxPersistedFieldBytes {
+		return ""
+	}
+	return title
+}
+
+// searchResultTitle is the title curated original res is served under. It is
+// the tracker's, unless the holders agree on a swap title and the tracker's
+// has no finished reading, places nothing, places season 0 otherwise than as
+// the identity's agreed run (seasonZeroAuthorized) or claims a whole season
+// the files refute (vetoedBy). Radarr always gets the tracker's.
+func (c *titleCheck) searchResultTitle(tracker string, res *searchResult, class requester) string {
 	agreed, placed := res.agreed, res.placed
-	if class == requesterMovies || agreed != "" && tracker == agreed {
-		return tracker, true
+	if class == requesterMovies || agreed == "" || tracker == agreed {
+		return tracker
 	}
 	r := c.read(tracker)
-	switch {
-	case r.outcome != titleOK:
-		return "", false
-	case !r.seasonZeroAuthorized(wanted{kind: wantEpisodes, first: placed.first, last: placed.last}, placed.first > 0),
-		r.vetoedBy(res.veto):
-		return agreed, agreed != ""
-	case agreed != "" && r.placesNothing():
-		return agreed, true
+	run := wanted{kind: wantEpisodes, first: placed.first, last: placed.last}
+	if r.placesNothing() || r.vetoedBy(res.veto) || !r.seasonZeroAuthorized(run, placed.first > 0) {
+		return agreed
 	}
-	return tracker, true
+	return tracker
 }
 
 // swapNumbered gives each original that Sonarr places by a number of its
 // show's own name (takesNumberOf) its agreed swap. It runs once every tracker
-// title of the reply is read: it reads the swap as well, and a tracker title
-// the budget leaves unread is left out.
+// title of the reply is read, since it reads the swap as well.
 func (c *titleCheck) swapNumbered(served []searchResult) {
 	for i := range served {
 		res := &served[i]
@@ -713,7 +519,7 @@ func (c *titleCheck) swapNumbered(served []searchResult) {
 			continue
 		}
 		if r := c.reread(res.Title); r.placesByName() {
-			if a := c.reread(res.agreed); r.takesNumberOf(res.Title, a.keys()) {
+			if a := c.reread(res.agreed); a.outcome == titleDeferred || r.takesNumberOf(res.Title, a.keys()) {
 				res.Title = res.agreed
 			}
 		}

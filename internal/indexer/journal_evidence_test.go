@@ -3,8 +3,7 @@ package indexer
 import (
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
+	"slices"
 	"testing"
 	"time"
 
@@ -15,8 +14,7 @@ import (
 
 // These tests pin one rule: a journal decision is taken or undone only on the
 // evidence that entitles it. The cache keeps the tracker's raw title; every
-// pass holds each item's whole holder set and decides its title afresh; a
-// render the current checks refuse is withheld, never served.
+// pass holds each item's whole holder set and decides its title afresh.
 
 // evidenceRaw is the harvested title, evidenceEdit its correction to the
 // torrent's one episode, and evidenceRender the item's own title, which it
@@ -226,7 +224,7 @@ func TestTitleAuditKeepsTheBuiltTitleOverSeveralSeasonsOfOneEpisode(t *testing.T
 		check:  testCheck(t),
 		report: func(_ string, titlePack, _, corrected bool) { reports = append(reports, titlePack && !corrected) },
 	}
-	items := []journalItem{{Key: "k", Title: built, TitlePolicy: titlePolicyVersion}}
+	items := []journalItem{{Key: "k", Title: built}}
 	applyTitles(items, map[string]string{"k": raw}, audit)
 	if items[0].Title != built {
 		t.Errorf("served title = %q, want the built %q kept over %q", items[0].Title, built, raw)
@@ -252,144 +250,44 @@ func TestVetoesFoldsCoverage(t *testing.T) {
 	}
 }
 
-// TestRefusedRefreshWithholdsTheItem: an item whose fresh render the checks
-// refuse keeps its GUID and FirstSeen but is withheld (stamp 0), through a
-// quick pass too, and the first render that approves it serves it again with the
-// same FirstSeen. A refused occurrence beside an approved one withholds
-// nothing.
-func TestRefusedRefreshWithholdsTheItem(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "feed.json")
-	seedEmptyFeed(t, path)
-	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
-	w := clockedWriter(path, now)
-	tor := evidenceTorrent("500", evidenceHash)
-	// "The Proper Show" reads a PROPER revision over a version-1 payload, so
-	// no title for it reads as built (TestRSSTitle).
-	titleOf := map[int]string{1: "Show", 2: "The Proper Show"}
-	info := func(show int) FeedInfo {
-		return FeedInfo{Entry: func(alID int) EntryInfo {
-			title := titleOf[show]
-			if alID == 7 {
-				title = "Show"
-			}
-			return EntryInfo{TvdbID: routedTvdbID, Title: title, Kind: KindSeries, Season: 2, SeasonKnown: true}
-		}}
-	}
-	pass := func(name string, kind Pass, show int, entries ...seadex.Entry) journalItem {
-		t.Helper()
-		if err := w.Rebuild(t.Context(), entries, info(show), kind); err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		return journalItemForKey(t, readSnapshotFile(t, path).NyaaFeed, "nyaa:500")
-	}
-	first := pass("approved", FullPass, 1, evidenceEntry(1, tor))
-	if first.TitlePolicy != titlePolicyVersion || len(approvedItems([]journalItem{first})) != 1 {
-		t.Fatalf("approved render stamp = %d, want %d and served", first.TitlePolicy, titlePolicyVersion)
-	}
-	w.now = func() time.Time { return now.Add(time.Hour) }
-	for _, step := range []struct {
-		name string
-		kind Pass
-	}{{"refused", FullPass}, {"a quick pass after the refusal", QuickPass}} {
-		it := pass(step.name, step.kind, 2, evidenceEntry(1, tor))
-		if it.TitlePolicy != 0 || len(approvedItems([]journalItem{it})) != 0 {
-			t.Errorf("%s: stamp = %d, want 0 and withheld from the reader", step.name, it.TitlePolicy)
-		}
-		if it.GUID != first.GUID || !it.FirstSeen.Equal(first.FirstSeen) {
-			t.Errorf("%s: GUID %q FirstSeen %v, want the item's own %q %v", step.name, it.GUID, it.FirstSeen, first.GUID, first.FirstSeen)
-		}
-	}
-	back := pass("approved again", FullPass, 1, evidenceEntry(1, tor))
-	if back.TitlePolicy != titlePolicyVersion || !back.FirstSeen.Equal(first.FirstSeen) {
-		t.Errorf("approved again: stamp %d FirstSeen %v, want %d and the first FirstSeen %v", back.TitlePolicy, back.FirstSeen, titlePolicyVersion, first.FirstSeen)
-	}
-	sibling := pass("a refused occurrence beside an approved one", FullPass, 2, evidenceEntry(1, tor), evidenceEntry(7, tor))
-	if sibling.TitlePolicy != titlePolicyVersion {
-		t.Errorf("a refused occurrence beside an approved one: stamp = %d, want %d", sibling.TitlePolicy, titlePolicyVersion)
-	}
-}
-
-// TestOlderBuildSnapshotServesNothingUnapproved: a snapshot older builds
-// wrote: records with no stamp, their edited titles under "titles", and
-// records under the previous title policy, such as a Sonarr twin over files
-// this build's checks no longer admit. This build
-// serves none of their journal items, clears their owners' app-written
-// titles, leaves their twins undecided, so Sonarr is offered neither item,
-// and reads none of the old cache as raw; "harvested_titles" is read, and a
-// record of the current policy keeps its title.
-func TestOlderBuildSnapshotServesNothingUnapproved(t *testing.T) {
-	previous := strconv.Itoa(titlePolicyVersion - 1)
+// TestASnapshotIsServedWhateverItsStamps: a snapshot is served as it was
+// written, whichever stamps its rows and records carry: every row, and every
+// record's swap title and twin. Titles under the "titles" key, which older
+// builds edited, are not read as harvested ones.
+func TestASnapshotIsServedWhateverItsStamps(t *testing.T) {
+	seen := time.Now().UTC().Add(-time.Hour).Format(time.RFC3339)
 	doc := `{"version":2,` +
-		`"owners":{"1":[{"key":"nyaa:500","title":"Show S02E05 1080p","sonarr_title":"Show S00E01 1080p",` +
-		`"twin_series":"Show","url":"https://nyaa.si/view/500","size":1,"twin_first":1,"twin_last":1,"non_film":true}],` +
+		`"owners":{"1":[{"key":"nyaa:500","title":"Show S02E05 1080p","non_film":true}],` +
 		`"2":[{"key":"nyaa:501","title":"Other S01E01 1080p","title_policy":` + stampJSON + `,"non_film":true}],` +
-		`"3":[{"key":"nyaa:502","sonarr_title":"Initial D S03E01-E02 1080p [GrpA]","title_policy":` + previous + `}]},` +
+		`"3":[{"key":"nyaa:502","sonarr_title":"Initial D S03E01-E02 1080p [GrpA]","title_policy":9}]},` +
 		`"published":{"nyaa:500":true},` +
 		`"titles":{"nyaa:500":"Show S02E05 1080p","nyaa:501":"old"},"harvested_titles":{"nyaa:501":"Other S01 1080p"},` +
-		`"nyaa_feed":[{"FirstSeen":"2026-12-18T00:00:00Z","Key":"nyaa:500","Title":"Show S02E05 1080p","GUID":"https://nyaa.si/view/500"},` +
-		`{"FirstSeen":"2026-12-18T00:00:00Z","TitlePolicy":` + stampJSON + `,"Key":"nyaa:501","Title":"Other","GUID":"https://nyaa.si/view/501"},` +
-		`{"FirstSeen":"2026-12-20T00:00:00Z","TitlePolicy":` + previous + `,"Key":"nyaa:502","Title":"Initial D Third Stage (2001) 1080p [GrpA]",` +
-		`"GUID":"https://nyaa.si/view/502","SonarrTitle":"Initial D S03E01-E02 1080p [GrpA]","SonarrGUID":"https://nyaa.si/view/502#sonarr"}],` +
+		`"nyaa_feed":[{"FirstSeen":"` + seen + `","Key":"nyaa:500","Title":"Show S02E05 1080p","GUID":"https://nyaa.si/view/500"},` +
+		`{"FirstSeen":"` + seen + `","TitlePolicy":` + stampJSON + `,"Key":"nyaa:501","Title":"Other","GUID":"https://nyaa.si/view/501"},` +
+		`{"FirstSeen":"` + seen + `","TitlePolicy":9,"Key":"nyaa:502","Title":"Initial D Third Stage (2001) 1080p [GrpA]","GUID":"https://nyaa.si/view/502"}],` +
 		`"ab_feed":[]}`
-	snap, _, reason, err := decodeSnapshot([]byte(doc))
-	if err != nil || reason != "" {
-		t.Fatalf("decodeSnapshot: %v %q", err, reason)
-	}
-	if got := snap.Titles; len(got) != 1 || got["nyaa:501"] != "Other S01 1080p" {
-		t.Errorf("cache = %v, want only harvested_titles read", got)
-	}
-	for _, id := range []string{"1", "3"} {
-		if old := snap.Owners[id][0]; old.Title != "" || old.SonarrTitle != "" || old.TwinSeries != "" || old.TwinFirst != 0 || !old.TwinUndecided {
-			t.Errorf("owner record %s of an older policy = %+v, want its titles and twin set cleared and its twin undecided", id, old)
-		}
-	}
-	if got := snap.Owners["2"][0]; got.Title != "Other S01E01 1080p" || got.TwinUndecided {
-		t.Errorf("stamped owner record = %+v, want its title kept and its twin decided", got)
-	}
-	set := projectCuration(snap.Owners)
-	for page, original := range map[string]bool{"https://nyaa.si/view/500": false, "https://nyaa.si/view/501": true, "https://nyaa.si/view/502": false} {
-		if v := set.lookup(upstreamNyaa, "", page, page); !v.matched || v.sonarrTitle != "" || v.sonarrOriginal != original {
-			t.Errorf("lookup(%s) = %+v, want a match with no twin, Sonarr offered the original %v", page, v, original)
-		}
-	}
-	served := approvedItems(snap.NyaaFeed)
-	if len(served) != 1 || served[0].Key != "nyaa:501" {
-		t.Errorf("served items = %v, want only the stamped nyaa:501", feedKeys(served))
-	}
-	if withheldItems(snap.NyaaFeed) != 2 {
-		t.Errorf("withheld = %d, want 2", withheldItems(snap.NyaaFeed))
-	}
-}
-
-// TestReaderWithholdsUnstampedItems: both reader installs (the file load and
-// the in-process publish) serve only stamped items.
-func TestReaderWithholdsUnstampedItems(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "feed.json")
-	doc := `{"version":2,"owners":{},"published":{},"nyaa_feed":[` +
-		`{"FirstSeen":"2026-12-18T00:00:00Z","TitlePolicy":` + stampJSON + `,"Key":"nyaa:1","Title":"kept","GUID":"https://nyaa.si/view/1"},` +
-		`{"FirstSeen":"2026-12-18T00:00:00Z","Key":"nyaa:2","Title":"withheld","GUID":"https://nyaa.si/view/2"}],"ab_feed":[]}`
 	if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
 		t.Fatalf("write snapshot: %v", err)
 	}
-	ix := loadingIndexer(&Config{SnapshotPath: path, NyaaTorznabURL: "http://prowlarr/1/api", ProwlarrAPIKey: "k"}, nil, nil)
-	ix.cache.loader.refresh(t.Context())
-	if got := feedTitles(ix.cache.feed(upstreamNyaa)); got != "kept" {
-		t.Errorf("loaded feed = %q, want only the stamped item", got)
+	snap := decodedSnapshot(t, path)
+	if got := snap.Titles; len(got) != 1 || got["nyaa:501"] != "Other S01 1080p" {
+		t.Errorf("harvested titles = %v, want only harvested_titles read", got)
 	}
-	pub := nyaaFixtureSnapshot("published", "3")
-	pub.NyaaFeed = append(pub.NyaaFeed, journalItem{Title: "unstamped", GUID: "https://nyaa.si/view/4", Key: "nyaa:4", FirstSeen: time.Now().UTC()})
-	ix.cache.publish(pub, nil)
-	if got := feedTitles(ix.cache.feed(upstreamNyaa)); got != "published" {
-		t.Errorf("published feed = %q, want only the stamped item", got)
+	set := projectCuration(snap.Owners)
+	for page, want := range map[string][2]string{
+		"https://nyaa.si/view/500": {"Show S02E05 1080p", ""},
+		"https://nyaa.si/view/501": {"Other S01E01 1080p", ""},
+		"https://nyaa.si/view/502": {"", "Initial D S03E01-E02 1080p [GrpA]"},
+	} {
+		if v := set.lookup(upstreamNyaa, "", page, page); !v.matched || v.title != want[0] || v.sonarrTitle != want[1] {
+			t.Errorf("lookup(%s) = %+v, want a match with swap title %q and twin %q", page, v, want[0], want[1])
+		}
 	}
-}
-
-func feedTitles(feed []journalItem) string {
-	titles := make([]string, 0, len(feed))
-	for i := range feed {
-		titles = append(titles, feed[i].Title)
+	got := titlesOf(served(t, path, requesterMovies))
+	if want := []string{"Show S02E05 1080p", "Other", "Initial D Third Stage (2001) 1080p [GrpA]"}; !slices.Equal(got, want) {
+		t.Errorf("RSS serves %q, want every row %q", got, want)
 	}
-	return strings.Join(titles, ",")
 }
 
 // TestSeasonCountsReadsEachFileOwnKey: a batch directory named for
@@ -415,16 +313,6 @@ func TestRepresentativeFileReadsEachFileOwnKey(t *testing.T) {
 	}
 	if got, want := representativeFile(files), "Show - S01E05 (1080p).mkv"; got != want {
 		t.Errorf("representativeFile = %q, want %q (the file with its own SxxExx token)", got, want)
-	}
-}
-
-// TestDerivedTitleKeepsATwoSeasonPackWhole: a pack whose files
-// name two real seasons is not collapsed to one season's label, whatever the
-// entry resolves to.
-func TestDerivedTitleKeepsATwoSeasonPackWhole(t *testing.T) {
-	tor := &seadex.Torrent{Files: []seadex.File{{Name: "Show - S01E12.mkv"}, {Name: "Show - S02E01.mkv"}}}
-	if got, want := derivedTitle(tor, &EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}), "Show - S01E12"; got != want {
-		t.Errorf("derivedTitle = %q, want %q (no one season speaks for the pack)", got, want)
 	}
 }
 
@@ -628,6 +516,140 @@ func TestAnEditUnderANonAiredOrderPlacesNothing(t *testing.T) {
 		}
 		if got, judged := (titleAudit{census: census, check: testCheck(t)}).served("nyaa:7", raw); judged != (want != "") || got != want {
 			t.Errorf("non-aired %v: served = %q (judged %v), want %q", nonAired, got, judged, want)
+		}
+	}
+}
+
+// TestAuditThatDidNotFinishJudgesNothing: a harvested title is judged only
+// when every read its decision needs finished; one that did not is not
+// judged and reports nothing, so the item keeps its render's title. Two
+// payloads veto every edit, but over one episode the read can still
+// withhold a whole-S00 title, so it is needed there too.
+func TestAuditThatDidNotFinishJudgesNothing(t *testing.T) {
+	const raw, edit = "Show - S01 [1080p][x265]-GRP", "Show - S01E07 [1080p][x265]-GRP"
+	e := &seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{{Files: []seadex.File{{Name: "Show - S01E07.mkv", Length: 1 << 30}}}}}
+	census := censusOver(map[string][]curatedRef{"k": {{entry: e, torrent: &e.Torrents[0]}}}, routedInfo)
+	twoPayloads := map[string]packCensus{"k": census["k"]}
+	c2 := twoPayloads["k"]
+	c2.hashes = 2
+	twoPayloads["k"] = c2
+	// The edit's approval row is judged on a supplied, finished reading of
+	// the raw title, so the one read it skips is the approval's: reads made
+	// and skipped alone cannot tell which of the two reads stopped.
+	tests := map[string]struct {
+		census        map[string]packCensus
+		want          string
+		reads         int
+		made, skipped int
+		judged        bool
+		supplied      bool
+	}{
+		"every read made":                  {reads: 1 << 30, census: census, want: edit, judged: true, made: 2},
+		"the edit's approval did not run":  {reads: 0, census: census, skipped: 1, supplied: true},
+		"the raw title's read did not run": {reads: 0, census: census, skipped: 1},
+		"two payloads":                     {reads: 0, census: twoPayloads, skipped: 1},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			reports := 0
+			audit := titleAudit{
+				census: tc.census, check: newTitleCheck(t.Context(), readBudget{reads: tc.reads, within: time.Hour}),
+				report: func(string, bool, bool, bool) { reports++ },
+			}
+			var (
+				got    string
+				judged bool
+			)
+			if tc.supplied {
+				r := testCheck(t).read(raw)
+				if r.outcome != titleOK {
+					t.Fatalf("the supplied reading of %q is %v, want a finished one", raw, r.outcome)
+				}
+				c := tc.census["k"]
+				got, judged = audit.judge("k", raw, &r, &c)
+			} else {
+				got, judged = audit.served("k", raw)
+			}
+			if judged != tc.judged || judged && got != tc.want {
+				t.Errorf("served = (%q, judged %v), want (%q, judged %v)", got, judged, tc.want, tc.judged)
+			}
+			if c := audit.check; c.reads != tc.made || c.skipped != tc.skipped || c.interrupted != 0 {
+				t.Errorf("(made, skipped, cut) = (%d, %d, %d), want (%d, %d, 0)", c.reads, c.skipped, c.interrupted, tc.made, tc.skipped)
+			}
+			if !judged && reports != 0 {
+				t.Errorf("an unjudged title reported %d disagreements, want none", reports)
+			}
+		})
+	}
+}
+
+// TestAnUnfinishedAuditKeepsTheRendersTitle: when SeaDex corrects a release's
+// files (H1, episode 7, to H2, episode 8, under the same key and harvested
+// title) and the audit's read or its edit's approval does not finish, the
+// item serves the title its render built this pass: never the old edit,
+// nor the season claim the files now disprove. The retry edits from H2.
+func TestAnUnfinishedAuditKeepsTheRendersTitle(t *testing.T) {
+	const raw = "[G] Show - S01 [1080p]"
+	h1 := showTorrent()
+	h1.InfoHash, h1.Files = "1111111111111111111111111111111111111111", []seadex.File{{Length: 1 << 30, Name: "Show - S01E07 (1080p) [G].mkv"}}
+	h2 := h1
+	h2.InfoHash, h2.Files = "2222222222222222222222222222222222222222", []seadex.File{{Length: 1 << 30, Name: "Show - S01E08 (1080p) [G].mkv"}}
+	one := func(t seadex.Torrent) []seadex.Entry {
+		return []seadex.Entry{{AniListID: 5, Torrents: []seadex.Torrent{t}}}
+	}
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+
+	// The title the render builds for H2, from a pass with no harvested title.
+	refPath := filepath.Join(t.TempDir(), "ref.json")
+	seedEmptyFeed(t, refPath)
+	rebuildWith(t, newTestWriter(refPath, "", false), testReads, start, one(h2), showInfo, QuickPass)
+	rendered := journalItemForKey(t, readSnapshotFile(t, refPath).NyaaFeed, "nyaa:11").Title
+
+	for name, reads := range map[string]readBudget{"the raw title's read": noReads, "the edit's approval": oneRead} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "feed.json")
+			seedEmptyFeed(t, path)
+			w := newTestWriter(path, "", false)
+			rebuildWith(t, w, testReads, start, one(h1), showInfo, QuickPass)
+			harvested(t, path, "nyaa:11", raw)
+			rebuildWith(t, w, testReads, start.Add(time.Hour), one(h1), showInfo, QuickPass)
+			if got := journalItemForKey(t, readSnapshotFile(t, path).NyaaFeed, "nyaa:11").Title; got != "[G] Show - S01E07 [1080p]" {
+				t.Fatalf("H1 pass title = %q, want the audit's correction to episode 7", got)
+			}
+
+			rebuildWith(t, w, reads, start.Add(2*time.Hour), one(h2), showInfo, QuickPass)
+			got := journalItemForKey(t, readSnapshotFile(t, path).NyaaFeed, "nyaa:11")
+			if got.Title != rendered || got.TitlePolicy != titlePolicyVersion {
+				t.Errorf("H2 pass, audit unfinished: (%q, policy %d), want the render's %q", got.Title, got.TitlePolicy, rendered)
+			}
+
+			rebuildWith(t, w, testReads, start.Add(3*time.Hour), one(h2), showInfo, QuickPass)
+			if got := journalItemForKey(t, readSnapshotFile(t, path).NyaaFeed, "nyaa:11").Title; got != "[G] Show - S01E08 [1080p]" {
+				t.Errorf("retry title = %q, want the audit's correction to episode 8", got)
+			}
+		})
+	}
+}
+
+// TestHarvestAuditJudgesOnlyAFinishedRead: with two payloads a harvested
+// title is never edited, but whether it places season 0 is its reading's
+// alone, so every census asks the read, and one the budget leaves unmade
+// judges nothing: the item keeps its own title. With the read made, the
+// title is served as written.
+func TestHarvestAuditJudgesOnlyAFinishedRead(t *testing.T) {
+	const raw = "Show - S01E05 [1080p][x265]-GRP"
+	for _, grade := range []packEvidence{packEvidenceUnknown, packEvidenceSingle, packEvidencePack} {
+		census := packCensus{holders: []holderWord{{files: fileFacts{Grade: grade}}}, hashes: 2}
+		for budget, judged := range map[readBudget]bool{noReads: false, testReads: true} {
+			c := newTitleCheck(t.Context(), budget)
+			a := titleAudit{census: map[string]packCensus{"k": census}, check: c, report: func(string, bool, bool, bool) {}}
+			want := ""
+			if judged {
+				want = raw
+			}
+			if got, ok := a.served("k", raw); ok != judged || got != want || c.reads+c.skipped != 1 {
+				t.Errorf("grade %d, judged %v: served (%q, %v) after %d reads asked, want (%q, %v) after one", grade, judged, got, ok, c.reads+c.skipped, want, judged)
+			}
 		}
 	}
 }

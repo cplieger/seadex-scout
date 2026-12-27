@@ -1,5 +1,7 @@
 package indexer
 
+import "github.com/cplieger/seadex-scout/internal/seadex"
+
 // This file holds the fixture vocabulary for the persisted feed contract, so a
 // test says what it is about (this entry owns this release; this identity was
 // published) rather than hand-assembling the store.
@@ -41,13 +43,6 @@ func mergeOwners(sets ...map[string][]ownedRelease) map[string][]ownedRelease {
 // AnimeBytes shape, and the shape most journal fixtures use).
 func keyed(key string, isBest bool) ownedRelease {
 	return ownedRelease{Key: key, IsBest: isBest}
-}
-
-// stampedOwner is r as a pass of this build writes it: stamped with the title
-// policy whose checks decided its titles and twin, so it loads unchanged.
-func stampedOwner(r ownedRelease) ownedRelease {
-	r.TitlePolicy = titlePolicyVersion
-	return r
 }
 
 // hashed is a fixture release identified by both signals, which is what makes
@@ -114,4 +109,9 @@ func publishedSignals(ids ...string) map[string]bool {
 		out[id] = true
 	}
 	return out
+}
+
+// ownershipOf is the ownership of a pass over entries, with no tag filter.
+func ownershipOf(entries []seadex.Entry, infoFor EntryInfoFunc) map[string][]ownedRelease {
+	return ownership(evOf(entries), infoFor)
 }

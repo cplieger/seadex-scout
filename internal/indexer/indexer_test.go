@@ -1326,7 +1326,7 @@ func TestDerivedTitle(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := derivedTitle(&seadex.Torrent{Files: tc.files, ReleaseGroup: tc.group}, &EntryInfo{})
+			got := derivedTitle(&seadex.Torrent{Files: tc.files, ReleaseGroup: tc.group}, &EntryInfo{TvdbID: routedTvdbID}, true)
 			if got != tc.want {
 				t.Errorf("derivedTitle = %q, want %q", got, tc.want)
 			}

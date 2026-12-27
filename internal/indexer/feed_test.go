@@ -12,6 +12,7 @@ import (
 
 	"github.com/cplieger/seadex-scout/internal/payload"
 	"github.com/cplieger/seadex-scout/internal/release"
+	"github.com/cplieger/seadex-scout/internal/releasename/episode"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
@@ -115,7 +116,7 @@ func TestRepresentativeFileSkipsCreditlessForAbsolute(t *testing.T) {
 	if got := representativeFile(files); got != "[Grp] Show - 07 (1080p).mkv" {
 		t.Errorf("representativeFile = %q, want the first absolute-numbered episode", got)
 	}
-	if got := derivedTitle(&seadex.Torrent{Files: files}, &EntryInfo{}); got != "[Grp] Show (1080p)" {
+	if got := derivedTitle(&seadex.Torrent{Files: files}, &EntryInfo{TvdbID: routedTvdbID}, true); got != "[Grp] Show (1080p)" {
 		t.Errorf("derivedTitle = %q, want %q (collapsed from the episode, not the NCED)", got, "[Grp] Show (1080p)")
 	}
 }
@@ -166,7 +167,7 @@ func TestFeedSynthesisIgnoresSubHalfSizeSample(t *testing.T) {
 	if isPack(&seadex.Torrent{Files: files}) {
 		t.Error("isPack = true, want false (one real episode plus a sample is not a pack)")
 	}
-	if got := derivedTitle(&seadex.Torrent{Files: files}, &EntryInfo{}); got != "Show S01E01 [1080p]" {
+	if got := derivedTitle(&seadex.Torrent{Files: files}, &EntryInfo{TvdbID: routedTvdbID}, true); got != "Show S01E01 [1080p]" {
 		t.Errorf("derivedTitle = %q, want the title derived from the real episode", got)
 	}
 }
@@ -227,7 +228,7 @@ func TestFeedSynthesisCollapsesMixedLengthPack(t *testing.T) {
 			if got := seasonVotes(tt.files, 1); got != tt.wantSeen {
 				t.Errorf("season 1 votes = %d, want %d", got, tt.wantSeen)
 			}
-			if got, want := derivedTitle(tor, &EntryInfo{TvdbID: routedTvdbID, Title: "Show", Season: 1, SeasonKnown: true}), "Show S01 [1080p]"; got != want {
+			if got, want := derivedTitle(tor, &EntryInfo{TvdbID: routedTvdbID, Title: "Show", Season: 1, SeasonKnown: true}, true), "Show S01 [1080p]"; got != want {
 				t.Errorf("derivedTitle = %q, want %q (the pack must collapse to the season)", got, want)
 			}
 		})
@@ -244,7 +245,7 @@ func TestCoveredEpisodesCountsExtensionAbuttingAbsoluteForm(t *testing.T) {
 	if got := coveredEpisodes(files); got != 2 {
 		t.Errorf("coveredEpisodes = %d, want 2 (absolute form abutting the extension)", got)
 	}
-	if got := derivedTitle(&seadex.Torrent{Files: files}, &EntryInfo{}); got != "Show" {
+	if got := derivedTitle(&seadex.Torrent{Files: files}, &EntryInfo{TvdbID: routedTvdbID}, true); got != "Show" {
 		t.Errorf("derivedTitle = %q, want %q (two-episode pack collapses)", got, "Show")
 	}
 }
@@ -266,23 +267,23 @@ func TestDerivedTitleKeepsABracketGluedToTheNumber(t *testing.T) {
 		if got := coveredEpisodes(files); got != 2 {
 			t.Errorf("coveredEpisodes(%q) = %d, want 2", tc.first, got)
 		}
-		if got := derivedTitle(&seadex.Torrent{Files: files}, &EntryInfo{Season: 1, SeasonKnown: true}); got != tc.want {
+		if got := derivedTitle(&seadex.Torrent{Files: files}, &EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}, true); got != tc.want {
 			t.Errorf("derivedTitle = %q, want %q", got, tc.want)
 		}
 	}
 	files := []seadex.File{{Name: "[G]Show - 01[BD].mkv", Length: 1 << 30}, {Name: "[G]Show - 02[BD].mkv", Length: 1 << 30}}
-	if got := derivedTitle(&seadex.Torrent{Files: files}, &EntryInfo{}); got != "[G]Show [BD]" {
+	if got := derivedTitle(&seadex.Torrent{Files: files}, &EntryInfo{TvdbID: routedTvdbID}, true); got != "[G]Show [BD]" {
 		t.Errorf("derivedTitle with no season = %q, want %q", got, "[G]Show [BD]")
 	}
 	const single = "[G] Show - 05v2[BD]"
-	if d := deriveEpisode(single, &EntryInfo{}); !d.placed || single[d.start:d.end] != "05" {
-		t.Errorf("deriveEpisode(%q) = %+v, want the number 05 placed", single, d)
+	if got := derivedTitle(&seadex.Torrent{Files: []seadex.File{{Name: single + ".mkv", Length: 1 << 30}}}, &EntryInfo{TvdbID: routedTvdbID}, true); got != single {
+		t.Errorf("derivedTitle(one episode) = %q, want the name with its number %q", got, single)
 	}
 }
 
-// A glued pack reaches RSS under a title both Sonarr lines read as its
-// season, its revision inserted after the label. The revision is spaced:
-// release.ParseRevision reads none glued to a bracket.
+// A glued pack reaches RSS under its season, its revision inserted after the
+// label. The revision is spaced: release.ParseRevision reads none glued to a
+// bracket.
 func TestAGluedPackIsServedOnRSS(t *testing.T) {
 	tor := seadex.Torrent{ReleaseGroup: "neko-raws", Files: []seadex.File{
 		{Name: "[neko-raws]Show - 01[BD][1080p].mkv", Length: 1 << 30},
@@ -295,8 +296,8 @@ func TestAGluedPackIsServedOnRSS(t *testing.T) {
 		{EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}, "[neko-raws]Show S01 [v2] [BD][1080p]"},
 		{EntryInfo{TvdbID: routedTvdbID, Title: "Show", Season: 1, SeasonKnown: true}, "Show S01 [v2] 1080p BluRay [neko-raws]"},
 	} {
-		if got, o := testCheck(t).rssTitle(&tor, &tc.meta, true); o != titleOK || got != tc.want {
-			t.Errorf("rssTitle(title %q) = %q, %v, want %q approved", tc.meta.Title, got, o, tc.want)
+		if got := synthesizeTitle(&tor, &tc.meta, true); got != tc.want {
+			t.Errorf("RSS title for show title %q = %q, want %q", tc.meta.Title, got, tc.want)
 		}
 	}
 }
@@ -327,7 +328,7 @@ func TestCoveredEpisodesRecognizesUnderscoreAbsolutePacks(t *testing.T) {
 	// The synthesized-title path labels the pack from the show title; with a
 	// known title the underscore pack gets a clean assembled title instead of
 	// the first file's name.
-	got := synthesizeTitle(&seadex.Torrent{Files: files, ReleaseGroup: "Grp"}, &EntryInfo{TvdbID: routedTvdbID, Title: "Show", Season: 1, SeasonKnown: true})
+	got := synthesizeTitle(&seadex.Torrent{Files: files, ReleaseGroup: "Grp"}, &EntryInfo{TvdbID: routedTvdbID, Title: "Show", Season: 1, SeasonKnown: true}, true)
 	if want := "Show S01 1080p [Grp]"; got != want {
 		t.Errorf("synthesizeTitle(underscore pack) = %q, want %q", got, want)
 	}
@@ -345,7 +346,7 @@ func TestRepresentativeFileSkipsEpisodeNamedSidecar(t *testing.T) {
 	if got := representativeFile(files); got != files[1].Name {
 		t.Errorf("representativeFile = %q, want media file %q", got, files[1].Name)
 	}
-	if got := derivedTitle(&seadex.Torrent{Files: files}, &EntryInfo{}); got != "Show - S01E01 (1080p) [Grp]" {
+	if got := derivedTitle(&seadex.Torrent{Files: files}, &EntryInfo{TvdbID: routedTvdbID}, true); got != "Show - S01E01 (1080p) [Grp]" {
 		t.Errorf("derivedTitle = %q, want title derived from the media file", got)
 	}
 }
@@ -630,8 +631,8 @@ func TestPackSeasonLabelIsPerTorrentNotPerEntry(t *testing.T) {
 		labels := make(map[string]struct{})
 		for _, r := range meta.Seasons {
 			pack := absolutePack(r.First+10, r.First+20)
-			assembled := synthesizeTitle(pack, &meta)
-			derived := derivedTitle(pack, &meta)
+			assembled := synthesizeTitle(pack, &meta, true)
+			derived := derivedTitle(pack, &meta, true)
 			want := renderToken(wanted{kind: wantSeason, season: r.Season})
 			if !strings.Contains(assembled, " "+want+" ") || !strings.Contains(derived, " "+want+" ") {
 				t.Errorf("%d seasons, pack in S%02d: synthesizeTitle = %q, derivedTitle = %q, want both to carry %s", seasons, r.Season, assembled, derived, want)
@@ -654,7 +655,7 @@ func TestDerivedTitleMixedSeasonPackLabelsRealSeason(t *testing.T) {
 		{Name: "Show - S01E01 (1080p) [Grp].mkv"},
 		{Name: "Show - S01E02 (1080p) [Grp].mkv"},
 	}
-	if got, want := derivedTitle(&seadex.Torrent{Files: files}, &EntryInfo{}), "Show - S01 (1080p) [Grp]"; got != want {
+	if got, want := derivedTitle(&seadex.Torrent{Files: files}, &EntryInfo{TvdbID: routedTvdbID}, true), "Show - S01 (1080p) [Grp]"; got != want {
 		t.Errorf("derivedTitle(S00+S01 pack) = %q, want %q (labeled by its one real season)", got, want)
 	}
 }
@@ -759,13 +760,13 @@ func TestSynthesizeTitle(t *testing.T) {
 				{Name: "Show - S01E01 (1080p) [G].mkv"},
 				{Name: "Show - S01E02 (1080p) [G].mkv"},
 			}},
-			meta: EntryInfo{},
+			meta: EntryInfo{TvdbID: routedTvdbID},
 			want: "Show - S01 (1080p) [G]",
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := synthesizeTitle(&tc.t, &tc.meta); got != tc.want {
+			if got := synthesizeTitle(&tc.t, &tc.meta, true); got != tc.want {
 				t.Errorf("synthesizeTitle = %q, want %q", got, tc.want)
 			}
 		})
@@ -778,11 +779,11 @@ func TestSynthesizeTitle(t *testing.T) {
 // holds, and a marker-less single video file (a movie-shaped OVA under a
 // series typing) gets no episode marker rather than an invented one.
 func TestSynthesizeTitleFilelessAndMarkerlessFallbacks(t *testing.T) {
-	got := synthesizeTitle(&seadex.Torrent{ReleaseGroup: "Grp"}, &EntryInfo{TvdbID: routedTvdbID, Title: "Show"})
+	got := synthesizeTitle(&seadex.Torrent{ReleaseGroup: "Grp"}, &EntryInfo{TvdbID: routedTvdbID, Title: "Show"}, true)
 	if want := "Show [Grp]"; got != want {
 		t.Errorf("synthesizeTitle(file-less) = %q, want %q", got, want)
 	}
-	got = synthesizeTitle(&seadex.Torrent{Files: []seadex.File{{Name: "Show Movie.mkv"}}}, &EntryInfo{TvdbID: routedTvdbID, Title: "Show OVA"})
+	got = synthesizeTitle(&seadex.Torrent{Files: []seadex.File{{Name: "Show Movie.mkv"}}}, &EntryInfo{TvdbID: routedTvdbID, Title: "Show OVA"}, true)
 	if want := "Show OVA"; got != want {
 		t.Errorf("synthesizeTitle(marker-less single file) = %q, want %q", got, want)
 	}
@@ -821,7 +822,7 @@ func TestDerivedTitlePackWithDirectoryOnlyEpisodeTokens(t *testing.T) {
 	if got := coveredEpisodes(files); got != 2 {
 		t.Errorf("coveredEpisodes = %d, want 2 (tokens counted from the full path)", got)
 	}
-	if got := derivedTitle(&seadex.Torrent{Files: files}, &EntryInfo{}); got != "Movie Cut A" {
+	if got := derivedTitle(&seadex.Torrent{Files: files}, &EntryInfo{TvdbID: routedTvdbID}, true); got != "Movie Cut A" {
 		t.Errorf("derivedTitle = %q, want %q (basename fallback when the base carries no episode token)", got, "Movie Cut A")
 	}
 }
@@ -847,7 +848,7 @@ func TestDerivedTitleAbsolutePackUnderSharedEpisodeTokenDirectory(t *testing.T) 
 	if !isPack(tor) {
 		t.Fatalf("isPack = false, want true for a three-episode pack")
 	}
-	if got := derivedTitle(tor, &EntryInfo{}); strings.Contains(got, " - 01") {
+	if got := derivedTitle(tor, &EntryInfo{TvdbID: routedTvdbID}, true); strings.Contains(got, " - 01") {
 		t.Errorf("derivedTitle = %q, want the episode number collapsed out of the pack title", got)
 	}
 }
@@ -866,7 +867,7 @@ func TestDerivedTitleCollapsesOnlyLastEpisodeToken(t *testing.T) {
 	if got := coveredEpisodes(files); got != 2 {
 		t.Errorf("coveredEpisodes = %d, want 2 (episodes keyed on the LAST token; the title's SxxExx-shaped substring must not shadow the real marker)", got)
 	}
-	if got, want := derivedTitle(&seadex.Torrent{Files: files}, &EntryInfo{}), "Show S02E00 Cut - S01 (1080p)"; got != want {
+	if got, want := derivedTitle(&seadex.Torrent{Files: files}, &EntryInfo{TvdbID: routedTvdbID}, true), "Show S02E00 Cut - S01 (1080p)"; got != want {
 		t.Errorf("derivedTitle = %q, want %q (only the LAST episode token collapses; the title's own SxxExx-shaped substring is preserved verbatim)", got, want)
 	}
 }
@@ -884,7 +885,7 @@ func TestDerivedTitleCollapsesOnlyLastAbsoluteEpisodeToken(t *testing.T) {
 	if got := coveredEpisodes(files); got != 2 {
 		t.Errorf("coveredEpisodes = %d, want 2 (absolute episodes keyed on the LAST token)", got)
 	}
-	if got, want := derivedTitle(&seadex.Torrent{Files: files}, &EntryInfo{}), "Show - 07 (WEB)"; got != want {
+	if got, want := derivedTitle(&seadex.Torrent{Files: files}, &EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}, true), "Show - 07 (WEB) S01"; got != want {
 		t.Errorf("derivedTitle = %q, want %q (only the LAST absolute token collapses; the ' - NN'-shaped title segment is preserved)", got, want)
 	}
 }
@@ -897,7 +898,7 @@ func TestDerivedTitleCollapsesOnlyLastAbsoluteEpisodeToken(t *testing.T) {
 func TestSingleEpisodeSpanUsesLastToken(t *testing.T) {
 	got := synthesizeTitle(&seadex.Torrent{Files: []seadex.File{
 		{Name: "Show S02E00 Cut - S01E05 (1080p).mkv"},
-	}}, &EntryInfo{TvdbID: routedTvdbID, Title: "Show", Season: 1, SeasonKnown: true})
+	}}, &EntryInfo{TvdbID: routedTvdbID, Title: "Show", Season: 1, SeasonKnown: true}, true)
 	if want := "Show S01E05 1080p"; got != want {
 		t.Errorf("synthesizeTitle(single episode with a token-shaped title segment) = %q, want %q (the marker is the LAST SxxExx token)", got, want)
 	}
@@ -968,7 +969,7 @@ func TestEpisodeTokenIgnoresDashJoinedResolution(t *testing.T) {
 		{Name: "Show - S01E07-1080p [G].mkv"},
 		{Name: "Show - S01E08-1080p [G].mkv"},
 	}}
-	if got, want := derivedTitle(&pack, &EntryInfo{}), "Show - S01-1080p [G]"; got != want {
+	if got, want := derivedTitle(&pack, &EntryInfo{TvdbID: routedTvdbID}, true), "Show - S01-1080p [G]"; got != want {
 		t.Errorf("pack collapse = %q, want %q (no stray residue)", got, want)
 	}
 	trueRange := seadex.Torrent{Files: []seadex.File{{Name: "Show - S01E01-13 [G].mkv"}}}
@@ -1000,21 +1001,21 @@ func TestWantedPlacementAbsoluteArmUsesLastToken(t *testing.T) {
 // pack collapse alike - while an unmapped entry keeps the file's own season.
 func TestDerivedTitleRelabelsCourLocalSeason(t *testing.T) {
 	single := &seadex.Torrent{Files: []seadex.File{{Name: "Show - S01E07 (1080p) [G].mkv"}}}
-	if got, want := synthesizeTitle(single, &EntryInfo{TvdbID: routedTvdbID, Season: 3, SeasonKnown: true}), "Show - S03E07 (1080p) [G]"; got != want {
+	if got, want := synthesizeTitle(single, &EntryInfo{TvdbID: routedTvdbID, Season: 3, SeasonKnown: true}, true), "Show - S03E07 (1080p) [G]"; got != want {
 		t.Errorf("fallback single = %q, want %q", got, want)
 	}
 	pack := &seadex.Torrent{Files: []seadex.File{
 		{Name: "Show - S01E01 (1080p) [G].mkv"},
 		{Name: "Show - S01E02 (1080p) [G].mkv"},
 	}}
-	if got, want := synthesizeTitle(pack, &EntryInfo{TvdbID: routedTvdbID, Season: 3, SeasonKnown: true}), "Show - S03 (1080p) [G]"; got != want {
+	if got, want := synthesizeTitle(pack, &EntryInfo{TvdbID: routedTvdbID, Season: 3, SeasonKnown: true}, true), "Show - S03 (1080p) [G]"; got != want {
 		t.Errorf("fallback pack = %q, want %q", got, want)
 	}
-	if got, want := synthesizeTitle(single, &EntryInfo{}), "Show - S01E07 (1080p) [G]"; got != want {
+	if got, want := synthesizeTitle(single, &EntryInfo{TvdbID: routedTvdbID}, true), "Show - S01E07 (1080p) [G]"; got != want {
 		t.Errorf("unmapped fallback = %q, want %q (file's own season kept)", got, want)
 	}
-	if got, want := synthesizeTitle(pack, &EntryInfo{TvdbID: routedTvdbID, SeasonKnown: true}), "Show - S01E01 (1080p) [G]"; got != want {
-		t.Errorf("fallback special pack with no mapped run = %q, want %q (kept whole: no S00 label from the files)", got, want)
+	if got, want := synthesizeTitle(pack, &EntryInfo{TvdbID: routedTvdbID, SeasonKnown: true}, true), "Show (1080p) [G]"; got != want {
+		t.Errorf("fallback special pack with no mapped run = %q, want %q (its files state another season)", got, want)
 	}
 }
 
@@ -1023,20 +1024,20 @@ func TestDerivedTitleRelabelsCourLocalSeason(t *testing.T) {
 // whole season, so a pack whose entry resolves a season must SAY which season -
 // the same label the SxxExx arm and wantedPlacement's pack arm emit for the same
 // entry. Without a resolved season (and with no SxxExx evidence in the file
-// list) the token still just drops, leaving a bare title. A resolved season 0
-// with no mapped run keeps the name whole.
+// list), and under a resolved season 0 with no mapped run, the token just
+// drops, leaving a bare title.
 func TestDerivedTitleAbsolutePackLabelsResolvedSeason(t *testing.T) {
 	pack := &seadex.Torrent{Files: []seadex.File{
 		{Name: "[Grp] Frieren - 07 (1080p).mkv"},
 		{Name: "[Grp] Frieren - 08 (1080p).mkv"},
 	}}
-	if got, want := derivedTitle(pack, &EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}), "[Grp] Frieren S01 (1080p)"; got != want {
+	if got, want := derivedTitle(pack, &EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}, true), "[Grp] Frieren S01 (1080p)"; got != want {
 		t.Errorf("derivedTitle(absolute pack, resolved season) = %q, want %q", got, want)
 	}
-	if got, want := derivedTitle(pack, &EntryInfo{TvdbID: routedTvdbID, SeasonKnown: true}), "[Grp] Frieren - 07 (1080p)"; got != want {
+	if got, want := derivedTitle(pack, &EntryInfo{TvdbID: routedTvdbID, SeasonKnown: true}, true), "[Grp] Frieren (1080p)"; got != want {
 		t.Errorf("derivedTitle(absolute pack, specials bucket, no mapped run) = %q, want %q", got, want)
 	}
-	if got, want := derivedTitle(pack, &EntryInfo{}), "[Grp] Frieren (1080p)"; got != want {
+	if got, want := derivedTitle(pack, &EntryInfo{TvdbID: routedTvdbID}, true), "[Grp] Frieren (1080p)"; got != want {
 		t.Errorf("derivedTitle(absolute pack, no season) = %q, want %q (nothing to label)", got, want)
 	}
 }
@@ -1054,11 +1055,11 @@ func TestTitleBasePromotesReleaseNameDirectory(t *testing.T) {
 		{Name: "[Grp] Show S01E01-E12 (1080p)/01.mkv"},
 		{Name: "[Grp] Show S01E01-E12 (1080p)/02.mkv"},
 	}}
-	if got, want := derivedTitle(pack, &EntryInfo{}), "[Grp] Show S01 (1080p)"; got != want {
-		t.Errorf("derivedTitle(directory-named pack) = %q, want %q", got, want)
+	if got, want := derivedTitle(pack, &EntryInfo{TvdbID: routedTvdbID}, true), "[Grp] Show (1080p)"; got != want {
+		t.Errorf("derivedTitle(directory-named pack) = %q, want %q (its files state no season of their own)", got, want)
 	}
 	single := &seadex.Torrent{Files: []seadex.File{{Name: "Show S02E05 [Grp]/video.mkv"}}}
-	if got, want := derivedTitle(single, &EntryInfo{}), "Show S02E05 [Grp]"; got != want {
+	if got, want := derivedTitle(single, &EntryInfo{TvdbID: routedTvdbID}, true), "Show S02E05 [Grp]"; got != want {
 		t.Errorf("derivedTitle(directory-named single) = %q, want %q", got, want)
 	}
 	if got, want := titleBase("Show S02E05 [Grp]/extras/video.mkv"), "Show S02E05 [Grp]"; got != want {
@@ -1067,22 +1068,22 @@ func TestTitleBasePromotesReleaseNameDirectory(t *testing.T) {
 }
 
 // TestDerivedTitleMappedSeasonNeverRelabelsAbsoluteOrMarkerlessNames pins the
-// no-token guard of deriveEpisode (the derived title's single-release arm): a
-// MAPPED season over a single release whose base name carries no
-// SxxExx token - an absolute "- NN" name or a marker-less movie-shaped file -
-// must pass through unchanged, never gain an invented season label.
+// no-token guard of the derived title's single-release arm: a MAPPED season
+// over a single release whose base name carries no SxxExx token - an absolute
+// "- NN" name or a marker-less movie-shaped file - must pass through
+// unchanged, never gain an invented season label.
 func TestDerivedTitleMappedSeasonNeverRelabelsAbsoluteOrMarkerlessNames(t *testing.T) {
 	single := &seadex.Torrent{Files: []seadex.File{{Name: "[Grp] Show - 07 (1080p).mkv"}}}
-	if got, want := synthesizeTitle(single, &EntryInfo{TvdbID: routedTvdbID, Season: 3, SeasonKnown: true}), "[Grp] Show - 07 (1080p)"; got != want {
+	if got, want := synthesizeTitle(single, &EntryInfo{TvdbID: routedTvdbID, Season: 3, SeasonKnown: true}, true), "[Grp] Show - 07 (1080p)"; got != want {
 		t.Errorf("derived absolute single with a mapped season = %q, want %q (nothing to relabel)", got, want)
 	}
 	markerless := &seadex.Torrent{Files: []seadex.File{{Name: "Show Movie.mkv"}}}
-	if got, want := synthesizeTitle(markerless, &EntryInfo{TvdbID: routedTvdbID, Season: 3, SeasonKnown: true}), "Show Movie"; got != want {
+	if got, want := synthesizeTitle(markerless, &EntryInfo{TvdbID: routedTvdbID, Season: 3, SeasonKnown: true}, true), "Show Movie"; got != want {
 		t.Errorf("derived marker-less single with a mapped season = %q, want %q (nothing to relabel)", got, want)
 	}
 	special := &seadex.Torrent{Files: []seadex.File{{Name: "[Grp] Show - 07 (1080p).mkv"}}}
-	if got, want := synthesizeTitle(special, &EntryInfo{TvdbID: routedTvdbID, SeasonKnown: true}), "[Grp] Show - 07 (1080p)"; got != want {
-		t.Errorf("derived absolute single special = %q, want %q (mapped season 0 has no token to relabel)", got, want)
+	if got, want := synthesizeTitle(special, &EntryInfo{TvdbID: routedTvdbID, SeasonKnown: true}, true), "[Grp] Show (1080p)"; got != want {
+		t.Errorf("derived absolute single special = %q, want %q (its number is no proven place)", got, want)
 	}
 }
 
@@ -1131,7 +1132,7 @@ func TestRepresentativeFileFallsBackToFirstFileWhenNoMediaFileSurvives(t *testin
 	if got := representativeFile(sidecars); got != sidecars[0].Name {
 		t.Errorf("representativeFile(sidecar-only) = %q, want the first file %q", got, sidecars[0].Name)
 	}
-	got := synthesizeTitle(&seadex.Torrent{Files: sidecars, ReleaseGroup: "Grp"}, &EntryInfo{TvdbID: routedTvdbID, Title: "Show", Season: 1, SeasonKnown: true})
+	got := synthesizeTitle(&seadex.Torrent{Files: sidecars, ReleaseGroup: "Grp"}, &EntryInfo{TvdbID: routedTvdbID, Title: "Show", Season: 1, SeasonKnown: true}, true)
 	if want := "Show 1080p [Grp]"; got != want {
 		t.Errorf("synthesizeTitle(sidecar-only) = %q, want %q (a list with no census file places no episode)", got, want)
 	}
@@ -1142,7 +1143,7 @@ func TestRepresentativeFileFallsBackToFirstFileWhenNoMediaFileSurvives(t *testin
 	if got := representativeFile(creditless); got != creditless[0].Name {
 		t.Errorf("representativeFile(creditless-only) = %q, want the first file %q", got, creditless[0].Name)
 	}
-	if got, want := derivedTitle(&seadex.Torrent{Files: creditless}, &EntryInfo{}), "[Grp] Show NCED 01 (1080p)"; got != want {
+	if got, want := derivedTitle(&seadex.Torrent{Files: creditless}, &EntryInfo{TvdbID: routedTvdbID}, true), "[Grp] Show NCED 01 (1080p)"; got != want {
 		t.Errorf("derivedTitle(creditless-only) = %q, want %q", got, want)
 	}
 }
@@ -1163,7 +1164,7 @@ func TestRepresentativeFileFindsAbsoluteEpisodeAbuttingTheExtension(t *testing.T
 	if got, want := representativeFile(files), files[1].Name; got != want {
 		t.Errorf("representativeFile = %q, want the absolute-numbered episode %q (the absolute arm matches against the extension-stripped name)", got, want)
 	}
-	if got, want := derivedTitle(&seadex.Torrent{Files: files}, &EntryInfo{}), "Show - 07"; got != want {
+	if got, want := derivedTitle(&seadex.Torrent{Files: files}, &EntryInfo{TvdbID: routedTvdbID}, true), "Show"; got != want {
 		t.Errorf("derivedTitle = %q, want %q (the title must derive from the episode, not the extras file)", got, want)
 	}
 }
@@ -1187,7 +1188,7 @@ func TestCoveredEpisodesTreatsAbsoluteVersionRevisionAsOneEpisode(t *testing.T) 
 	if isPack(&seadex.Torrent{Files: files}) {
 		t.Error("isPack = true, want false (one absolute episode plus its v2 revision is not a pack)")
 	}
-	if got, want := derivedTitle(&seadex.Torrent{Files: files}, &EntryInfo{}), "[Grp] Show - 07 (1080p)"; got != want {
+	if got, want := derivedTitle(&seadex.Torrent{Files: files}, &EntryInfo{TvdbID: routedTvdbID}, true), "[Grp] Show - 07 (1080p)"; got != want {
 		t.Errorf("derivedTitle = %q, want %q (the single episode keeps its absolute marker)", got, want)
 	}
 }
@@ -1300,14 +1301,12 @@ func TestPackEvidenceOf(t *testing.T) {
 	}
 }
 
-// TestRebuildNeverLabelsEpisodeZeroAndOneAsASeason pins, through the served
-// feed, that only tokens stating a valid span outside season 0 admit a pack:
-// one numbered episode beside an episode 0 (either token form), a reversed
-// range, a range past the episode bound or a numbered special gets no season
-// label, nor one beside a video with no number an episode placement, so on
-// either title path it is held; a season with its episode 0 or a special,
-// and a plain pack, keep their label. The absolute pair resolves its season
-// and lists its numbered file first, so a label could rest on that file.
+// TestRebuildNeverLabelsEpisodeZeroAndOneAsASeason: a season label needs two
+// numbered episodes outside season 0. Every release is served, and one whose
+// files prove no season is served without a place: an episode 0 beside episode
+// 1, a range that states none, an episode beside a special or a finale. Entry
+// 2 has a resolved season and lists its numbered file first, so a label could
+// rest on that file.
 func TestRebuildNeverLabelsEpisodeZeroAndOneAsASeason(t *testing.T) {
 	sxx := func(episode int) seadex.File {
 		return seadex.File{Length: 1 << 30, Name: fmt.Sprintf("Show - S01E%02d (WEB 1080p) [G].mkv", episode)}
@@ -1332,11 +1331,14 @@ func TestRebuildNeverLabelsEpisodeZeroAndOneAsASeason(t *testing.T) {
 		entry(9, sxx(5), named("Show Finale (WEB 1080p) [G].mkv")),
 	}
 	for name, tc := range map[string]struct {
-		info   EntryInfo
-		season string
+		info                   EntryInfo
+		season, bare, absolute string
 	}{
-		"derived title": {EntryInfo{TvdbID: routedTvdbID}, "Show - S01 (WEB 1080p) [G]"},
-		"headed title":  {EntryInfo{TvdbID: routedTvdbID, Title: "Show", Kind: KindSeries, Season: 1, SeasonKnown: true}, "Show S01 1080p WEB-DL [G]"},
+		"derived title": {EntryInfo{TvdbID: routedTvdbID}, "Show - S01 (WEB 1080p) [G]", "Show (WEB 1080p) [G]", "[G] Show (WEB 1080p)"},
+		"headed title": {
+			EntryInfo{TvdbID: routedTvdbID, Title: "Show", Kind: KindSeries, Season: 1, SeasonKnown: true},
+			"Show S01 1080p WEB-DL [G]", "Show 1080p WEB-DL [G]", "Show 1080p WEB-DL [G]",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "feed.json")
@@ -1351,12 +1353,15 @@ func TestRebuildNeverLabelsEpisodeZeroAndOneAsASeason(t *testing.T) {
 			if err := newTestWriter(path, "", false).Rebuild(t.Context(), entries, feed, FullPass); err != nil {
 				t.Fatalf("Rebuild: %v", err)
 			}
-			served := map[string]string{}
-			for _, it := range approvedItems(readSnapshotFile(t, path).NyaaFeed) {
-				served[it.GUID] = it.Title
+			got := map[string]string{}
+			for _, it := range served(t, path, requesterTV) {
+				got[strings.TrimPrefix(it.GUID, "https://nyaa.si/view/")] = it.Title
 			}
-			if want := map[string]string{"https://nyaa.si/view/3": tc.season, "https://nyaa.si/view/6": tc.season, "https://nyaa.si/view/8": tc.season}; !maps.Equal(served, want) {
-				t.Errorf("served %v, want %v", served, want)
+			want := map[string]string{
+				"1": tc.bare, "2": tc.absolute, "3": tc.season, "4": tc.bare, "5": tc.bare, "6": tc.season, "7": tc.bare, "8": tc.season, "9": tc.bare,
+			}
+			if !maps.Equal(got, want) {
+				t.Errorf("served %v, want %v", got, want)
 			}
 		})
 	}
@@ -1777,11 +1782,128 @@ func TestSynthesizeTitleKeepsOwnSeasonWithoutSeasonFacts(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			torrent := &seadex.Torrent{Files: tc.files, ReleaseGroup: "Grp"}
-			if got := synthesizeTitle(torrent, &meta); got != tc.want {
+			if got := synthesizeTitle(torrent, &meta, true); got != tc.want {
 				t.Errorf("synthesizeTitle = %q, want %q", got, tc.want)
 			}
-			if twin := twinTitle(testCheck(t), torrent, &meta); twin != "" {
+			if twin := twinTitle(torrent, &meta); twin != "" {
 				t.Errorf("twinTitle = %q, want none", twin)
+			}
+		})
+	}
+}
+
+// TestAShowTitleIsServedWhateverSonarrReadsInIt: an entry with a show title
+// is served under it with the season or episodes its files and mapping prove,
+// else those every file states, else alone, though a Sonarr line reads a
+// revision, an episode, another series or nothing in that title.
+func TestAShowTitleIsServedWhateverSonarrReadsInIt(t *testing.T) {
+	season1 := func(title string) EntryInfo {
+		return EntryInfo{TvdbID: routedTvdbID, Title: title, Kind: KindSeries, Season: 1, SeasonKnown: true}
+	}
+	noRoute, nonAired := season1("Show"), season1("Show")
+	noRoute.TvdbID = 0
+	nonAired.NonAiredOrder = true
+	long := strings.Repeat("x", episode.MaxNameLen)
+	revised := filesTorrent("Show - S01E01v2.mkv")
+	revised.ReleaseGroup = ""
+	for name, tc := range map[string]struct {
+		meta EntryInfo
+		want string
+		tor  seadex.Torrent
+	}{
+		"a word that reads as a revision":            {season1("The Proper Show"), "The Proper Show S01E05 1080p [G]", filesTorrent("Show - S01E05 (1080p) [G].mkv")},
+		"a rune the reader refuses":                  {season1("Show \u0130"), "Show \u0130 S01E05 1080p [G]", filesTorrent("Show - S01E05 (1080p) [G].mkv")},
+		"a title too long to read":                   {season1(long), long + " S01E05 1080p [G]", filesTorrent("Show - S01E05 (1080p) [G].mkv")},
+		"a revision no flag lets the title carry":    {season1("Show"), "Show S01E01", revised},
+		"no place, and a number Sonarr reads as one": {season1("Mob Psycho 100"), "Mob Psycho 100 1080p [G]", filesTorrent("Mob Psycho 100 (1080p) [G].mkv")},
+		"no place, and a name v5 reads as another":   {season1("Three Little Ghosts"), "Three Little Ghosts 1080p [G]", filesTorrent("Three Little Ghosts (1080p) [G].mkv")},
+		"a special only its file states": {
+			EntryInfo{TvdbID: routedTvdbID, Title: "Kill la Kill", Kind: KindSeries, SeasonKnown: true},
+			"Kill la Kill S00E01 1080p BluRay [G]", filesTorrent("[G] Kill la Kill - S00E01 (BD 1080p).mkv"),
+		},
+		"two seasons are no place":       {season1("Show"), "Show 1080p [G]", filesTorrent("Show - S01E12 (1080p).mkv", "Show - S02E01 (1080p).mkv")},
+		"episodes 0 and 1 are no season": {season1("Show"), "Show 1080p [G]", filesTorrent("Show - S01E00 (1080p).mkv", "Show - S01E01 (1080p).mkv")},
+		"no Sonarr route is no place":    {noRoute, "Show 1080p [G]", filesTorrent("Show - S01E05 (1080p) [G].mkv")},
+		"a non-aired order is no place":  {nonAired, "Show 1080p [G]", filesTorrent("Show - S01E05 (1080p) [G].mkv")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := synthesizeTitle(&tc.tor, &tc.meta, true); got != tc.want {
+				t.Errorf("RSS title = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestAFileNameKeepsOnlyAPlaceItCanStand: an entry with no show title is
+// served under its file's name: with the place files and mapping prove, else
+// the one every file states, else with every number and the separators around
+// it taken out and the rest kept. A name that is only its number gives the
+// release group, then the name itself.
+func TestAFileNameKeepsOnlyAPlaceItCanStand(t *testing.T) {
+	routed := EntryInfo{TvdbID: routedTvdbID}
+	season1 := EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}
+	special := EntryInfo{TvdbID: routedTvdbID, SeasonKnown: true}
+	nonAired := EntryInfo{TvdbID: routedTvdbID, NonAiredOrder: true}
+	noGroup := filesTorrent("S01E05.mkv")
+	noGroup.ReleaseGroup = ""
+	for name, tc := range map[string]struct {
+		want     string
+		tor      seadex.Torrent
+		meta     EntryInfo
+		disputed bool
+	}{
+		"one episode":                    {tor: filesTorrent("[Grp] Show - S01E05 [1080p].mkv"), meta: routed, want: "[Grp] Show - S01E05 [1080p]"},
+		"one absolute number":            {tor: filesTorrent("[Grp] Show - 05 [1080p].mkv"), meta: routed, want: "[Grp] Show - 05 [1080p]"},
+		"one episode of another season":  {tor: filesTorrent("Show - S01E05 (1080p).mkv"), meta: EntryInfo{TvdbID: routedTvdbID, Season: 3, SeasonKnown: true}, want: "Show - S03E05 (1080p)"},
+		"a season":                       {tor: filesTorrent("Show - S01E01 (1080p).mkv", "Show - S01E02 (1080p).mkv"), meta: routed, want: "Show - S01 (1080p)"},
+		"a season with its double space": {tor: filesTorrent("[Grp]  Show - 05 (1080p).mkv", "[Grp]  Show - 06 (1080p).mkv"), meta: season1, want: "[Grp]  Show S01 (1080p)"},
+		"a revised season":               {tor: filesTorrent("Show S01E01v2 (1080p).mkv", "Show S01E02 (1080p).mkv"), meta: season1, want: "Show S01 [v2] (1080p)"},
+
+		"a special only its file states": {tor: filesTorrent("Triage.X.S00E01.1080p.BluRay.x265-Headpatter.mkv"), meta: special, want: "Triage.X.S00E01.1080p.BluRay.x265-Headpatter"},
+		"a run of specials only its files state": {
+			tor: filesTorrent(
+				"Mobile.Suit.Gundam.Wing.S00E02.1080p.BluRay-G.mkv", "Mobile.Suit.Gundam.Wing.S00E01.1080p.BluRay-G.mkv",
+				"Mobile.Suit.Gundam.Wing.S00E03.1080p.BluRay-G.mkv", "Mobile.Suit.Gundam.Wing.S00E04.1080p.BluRay-G.mkv",
+			), meta: special, want: "Mobile.Suit.Gundam.Wing.S00E01-E04.1080p.BluRay-G",
+		},
+		"a disputed special its file states": {tor: filesTorrent("Show S00E03 (1080p).mkv"), meta: offeredSpecial(false, 1, 5), disputed: true, want: "Show S00E03 (1080p)"},
+
+		"specials with a gap":               {tor: filesTorrent("Show S00E01 (1080p).mkv", "Show S00E03 (1080p).mkv"), meta: special, want: "Show (1080p)"},
+		"a special beside a file with none": {tor: filesTorrent("Show S00E01 (1080p).mkv", "Show Making Of (1080p).mkv"), meta: special, want: "Show (1080p)"},
+		"episodes 0 and 1":                  {tor: filesTorrent("Show S01E00 (1080p).mkv", "Show S01E01 (1080p).mkv"), meta: season1, want: "Show (1080p)"},
+		"files whose episodes overlap":      {tor: filesTorrent("Show S01E01-E02 (1080p).mkv", "Show S01E02-E03 (1080p).mkv"), meta: routed, want: "Show (1080p)"},
+		"a season in words, no route":       {tor: filesTorrent("[G] Show Season 2 - 05 [1080p].mkv"), meta: EntryInfo{}, want: "[G] Show [1080p]"},
+		"a range of seasons, no route":      {tor: filesTorrent("Show S01-S02 - 05 (1080p).mkv"), meta: EntryInfo{}, want: "Show (1080p)"},
+		"seasons named twice, no route":     {tor: filesTorrent("Show Season 1-Season 2 (1080p).mkv"), meta: EntryInfo{}, want: "Show (1080p)"},
+		"seasons side by side, no route":    {tor: filesTorrent("Show S01 S02 (1080p).mkv"), meta: EntryInfo{}, want: "Show (1080p)"},
+		"another season and no episode":     {tor: filesTorrent("Show S02 Extras (1080p).mkv"), meta: EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}, want: "Show Extras (1080p)"},
+		"a season in brackets, no route":    {tor: filesTorrent("Show [Season 2] - 05 (1080p).mkv"), meta: EntryInfo{}, want: "Show (1080p)"},
+		"nothing but numbers, no route":     {tor: filesTorrent("S01E01 Season 2.mkv"), meta: EntryInfo{}, want: "G"},
+		"a season and no episode, no route": {tor: filesTorrent("Show S02 Extras (1080p).mkv"), meta: EntryInfo{}, want: "Show Extras (1080p)"},
+		"one episode twice":                 {tor: filesTorrent("Show S01E05 (1080p).mkv", "Show S01E05 (720p).mkv"), meta: routed, want: "Show S01E05 (1080p)"},
+		"a season the entry is not on":      {tor: filesTorrent("Show OVA - S01E01 (1080p).mkv"), meta: special, want: "Show OVA (1080p)"},
+		"two seasons": {
+			tor:  filesTorrent("D.Gray-man (2006) - S01E01 - (DVD Remux 480p).mkv", "D.Gray-man (2006) - S02E52 - (DVD Remux 480p).mkv"),
+			meta: season1, want: "D.Gray-man (2006) (DVD Remux 480p)",
+		},
+		"no Sonarr route":                    {tor: filesTorrent("Show S01E05 (1080p).mkv"), meta: EntryInfo{}, want: "Show (1080p)"},
+		"a non-aired order":                  {tor: filesTorrent("Show S01E05 (1080p).mkv"), meta: nonAired, want: "Show (1080p)"},
+		"holders that dispute a special":     {tor: filesTorrent("Show OVA - 01 (1080p).mkv"), meta: offeredSpecial(false, 1, 5), disputed: true, want: "Show OVA (1080p)"},
+		"two numbers apart":                  {tor: filesTorrent("Show S02E00 Cut - S01E05 (1080p).mkv"), meta: EntryInfo{}, want: "Show Cut (1080p)"},
+		"two absolute numbers in a row":      {tor: filesTorrent("Show - 01 - 02 (1080p).mkv"), meta: EntryInfo{}, want: "Show (1080p)"},
+		"a bracket glued to an absolute one": {tor: filesTorrent("[G]Show - 01[BD].mkv"), meta: EntryInfo{}, want: "[G]Show [BD]"},
+		"a bracket glued to an episode":      {tor: filesTorrent("Show S01E05[1080p].mkv"), meta: EntryInfo{}, want: "Show [1080p]"},
+		"a number that starts the subtitle":  {tor: filesTorrent("Show - S01E05 100 Ways (1080p).mkv"), meta: EntryInfo{}, want: "Show 100 Ways (1080p)"},
+		"a season beside an absolute number": {tor: filesTorrent("[Grp] Show S2 - 05 (1080p).mkv"), meta: EntryInfo{}, want: "[Grp] Show (1080p)"},
+		"files with no number": {
+			tor: filesTorrent("Show Part A (1080p).mkv", "Show Part B (1080p).mkv"), meta: special, want: "Show Part A (1080p)",
+		},
+		"only a number, with a release group": {tor: filesTorrent("S01E05.mkv"), meta: EntryInfo{}, want: "G"},
+		"only a number, with none":            {tor: noGroup, meta: EntryInfo{}, want: "S01E05"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := synthesizeTitle(&tc.tor, &tc.meta, !tc.disputed); got != tc.want {
+				t.Errorf("RSS title = %q, want %q", got, tc.want)
 			}
 		})
 	}

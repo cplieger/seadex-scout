@@ -105,12 +105,6 @@ func TestReadTitleFacts(t *testing.T) {
 			t.Errorf("readTitle read invalid UTF-8: %+v", got)
 		}
 	})
-	t.Run("a show title's key on each line", func(t *testing.T) {
-		keys, o, _ := showKeys(t.Context(), "The Disastrous Life of Saiki K.")
-		if o != titleOK || keys != [2]string{"thedisastrouslifesaikik", "thedisastrouslifesaikik"} {
-			t.Errorf("showKeys = %q, %v, want thedisastrouslifesaikik on both lines", keys, o)
-		}
-	})
 }
 
 // TestTitleOfContract: a line that breaks the reader's contract (exactly one
@@ -149,6 +143,37 @@ func TestTitleOfContract(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := titleOf(&tt.rs); (got.outcome == titleOK) != tt.ok {
 				t.Errorf("titleOf outcome = %v, want titleOK %v: %+v", got.outcome, tt.ok, got)
+			}
+		})
+	}
+}
+
+// TestTitleOfDefersOnlyWhenNoLineRefuses: a line the reader cut short (its
+// time budget, the context) defers the title, unless the other line refused
+// it for what it is, which is final. A cut line is reported whatever the
+// outcome, so the interruption is counted beside a refusal too.
+func TestTitleOfDefersOnlyWhenNoLineRefuses(t *testing.T) {
+	refused := func(r episode.ReadReason) episode.SetReading {
+		return episode.SetReading{Outcome: episode.OutcomeRefused, Refusal: r}
+	}
+	none := episode.SetReading{Outcome: episode.OutcomeNoReading}
+	tests := map[string]struct {
+		rs   [2]episode.SetReading
+		want titleOutcome
+		cut  bool
+	}{
+		"both lines read nothing":       {[2]episode.SetReading{none, none}, titleOK, false},
+		"one line out of time":          {[2]episode.SetReading{refused(episode.ReasonBudget), none}, titleDeferred, true},
+		"one line cancelled":            {[2]episode.SetReading{none, refused(episode.ReasonCanceled)}, titleDeferred, true},
+		"a refusal after a cut":         {[2]episode.SetReading{refused(episode.ReasonBudget), refused(episode.ReasonRune)}, titleRefused, true},
+		"a refusal before a cut":        {[2]episode.SetReading{refused(episode.ReasonLength), refused(episode.ReasonCanceled)}, titleRefused, true},
+		"a broken contract after a cut": {[2]episode.SetReading{refused(episode.ReasonBudget), {Outcome: episode.OutcomeRead}}, titleRefused, true},
+		"a refusal with no cut":         {[2]episode.SetReading{refused(episode.ReasonUTF8), none}, titleRefused, false},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			if got := titleOf(&tc.rs); got.outcome != tc.want || got.cut != tc.cut {
+				t.Errorf("titleOf = (%v, cut %v), want (%v, cut %v)", got.outcome, got.cut, tc.want, tc.cut)
 			}
 		})
 	}

@@ -54,29 +54,20 @@ func (it *item) twinDerived() bool {
 // (https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Parser/Parser.cs#L175).
 const maxTwinEpisode = 999
 
-// twinCandidate is the release's Sonarr item title, SeriesTitle with its
-// run's SxxEaa or SxxEaa-Ebb token (Sonarr reads first..last:
-// https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Parser/Parser.cs#L1048-L1057),
-// built with no read; ok is false, with no candidate, when the mapping
-// states no run t can carry or no series to head it, and when the entry has
-// no Sonarr route an app-made placement needs (placeable).
-func twinCandidate(t *seadex.Torrent, info *EntryInfo) (candidate, bool) {
+// listingTwin is one listing's Sonarr item title where its identity is no
+// special (canonicalTwin titles those): SeriesTitle with its run's SxxEaa or
+// SxxEaa-Ebb token (Sonarr reads first..last:
+// https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Parser/Parser.cs#L1048-L1057).
+// It is "" when the mapping states no run t can carry or no series to head it,
+// and when the entry has no Sonarr route an app-made placement needs
+// (placeable).
+func listingTwin(t *seadex.Torrent, info *EntryInfo) string {
 	series := strings.TrimSpace(info.SeriesTitle)
 	first, last, ok := twinRun(t, info)
-	if !ok || series == "" || !placeable(info) {
-		return candidate{}, false
+	if info.TwinSeason == 0 || !ok || series == "" || !placeable(info) {
+		return ""
 	}
-	return headedCandidate(series, wanted{kind: wantEpisodes, season: info.TwinSeason, first: first, last: last}, t), true
-}
-
-// listingTwin is one listing's own twin candidate (twinCandidate) where its
-// identity is no special: a positive season's only, since a season-0 twin
-// is its identity's season-0 decision's (canonicalTwin).
-func listingTwin(t *seadex.Torrent, info *EntryInfo) (candidate, bool) {
-	if info.TwinSeason == 0 {
-		return candidate{}, false
-	}
-	return twinCandidate(t, info)
+	return fitsRow(headedTitle(series, wanted{kind: wantEpisodes, season: info.TwinSeason, first: first, last: last}, t))
 }
 
 // twinRun is the run of TwinSeason episodes torrent t may be labeled as, ok false
@@ -149,20 +140,13 @@ func twinItem(orig *item, title string) item {
 // the search title: every holder must name the same title. A holder with no
 // title on this torrent (abstained) vetoes, because another entry listing the
 // torrent means it holds that entry's content too; two different titles veto.
-// A twin vote can also be unresolved: a holder's twin is undecided (addUndecided),
-// so the vote cannot be unanimous this pass, though a veto still settles it.
 // The fold is in memory at every site, so a contested title can never read as
 // agreement.
 type titleVote struct {
-	title      string
-	conflict   bool
-	abstained  bool
-	unresolved bool
+	title     string
+	conflict  bool
+	abstained bool
 }
-
-// vetoed reports whether a holder already vetoed the vote, so no other
-// holder's title can change its result.
-func (v *titleVote) vetoed() bool { return v.conflict || v.abstained }
 
 func (v *titleVote) add(title string) {
 	switch {
@@ -175,32 +159,9 @@ func (v *titleVote) add(title string) {
 	}
 }
 
-// addUndecided is a holder whose twin is undecided: its check did not
-// finish, or no check of this build decided it (ownedRelease.TwinUndecided).
-// Its candidate, when known, still vetoes a different one.
-func (v *titleVote) addUndecided(candidate string) {
-	if candidate != "" {
-		v.add(candidate)
-	}
-	v.unresolved = true
-}
-
-// addCandidate is a holder whose candidate no check has decided yet, voted
-// as if approved: its title, and a veto when it is not ready (verdict refuses
-// it with no read). A check keeps the title, refuses it or leaves it
-// undecided, and none of these lifts a veto, so a vote this leaves vetoed
-// stays vetoed whatever the checks give.
-func (v *titleVote) addCandidate(cand *candidate) {
-	v.add(cand.title)
-	if !cand.ready {
-		v.add("")
-	}
-}
-
 func (v *titleVote) merge(other titleVote) {
 	v.abstained = v.abstained || other.abstained
 	v.conflict = v.conflict || other.conflict
-	v.unresolved = v.unresolved || other.unresolved
 	if other.title == "" {
 		return
 	}
@@ -214,21 +175,10 @@ func (v *titleVote) merge(other titleVote) {
 
 // resolve is the agreed title, "" unless every holder named it.
 func (v titleVote) resolve() string {
-	title, _ := v.settle()
-	return title
-}
-
-// settle is the vote's title and outcome: titleRefused once a holder vetoed,
-// titleDeferred while a holder is unresolved, else titleOK with the agreed
-// title ("" when no holder voted).
-func (v titleVote) settle() (string, titleOutcome) {
-	switch {
-	case v.vetoed():
-		return "", titleRefused
-	case v.unresolved:
-		return "", titleDeferred
+	if v.conflict || v.abstained {
+		return ""
 	}
-	return v.title, titleOK
+	return v.title
 }
 
 type catalogueTwin struct {

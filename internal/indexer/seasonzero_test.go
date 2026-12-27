@@ -3,71 +3,65 @@ package indexer
 import (
 	"fmt"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/cplieger/seadex-scout/internal/payload"
 	"github.com/cplieger/seadex-scout/internal/seadex"
-	"github.com/cplieger/seadex-scout/internal/tagfilter"
 )
 
-// TestASpecialWhoseHoldersDisagreeIsNotServedItsTrackerNumber: two entries
-// hold one release on two special runs, so its season-0 decision places
-// nothing: no request but Radarr's gets the tracker's own S00E01, which
-// names neither run, and no twin stands in.
-func TestASpecialWhoseHoldersDisagreeIsNotServedItsTrackerNumber(t *testing.T) {
+// TestASpecialWhoseHoldersDisagreeIsServedUnderItsTrackerTitle: two entries
+// hold one release on two special runs, so nothing this app writes places it:
+// RSS serves the show alone, with no twin, and a search the tracker's own
+// title, since the holders agree on no other.
+func TestASpecialWhoseHoldersDisagreeIsServedUnderItsTrackerTitle(t *testing.T) {
 	const page, tracker = "https://nyaa.si/view/100", "Show S00E01 1080p [G]"
 	tor := s0Torrent(page, s0HashA, "G", "Show OVA - 01 (1080p) [G].mkv")
 	ix := twinIndexer(t, s0Entries(tor, tor), s0Infos(offeredSpecial(true, 1, 5), offeredSpecial(true, 1, 6)),
 		s0Upstream(s0Item(tracker, page, s0HashA)), Config{NyaaTorznabURL: "set"})
-	for _, target := range []string{"/nyaa?t=tvsearch&q=Show&cat=5070&apikey=k", "/nyaa?t=search&q=Show&apikey=k"} {
-		if got := serveWire(t, ix, target); len(got) != 0 {
-			t.Errorf("serve(%s) = %+v, want nothing: the holders' runs disagree", target, got)
+	for target, want := range map[string]string{
+		"/nyaa?t=tvsearch&q=Show&cat=5070&apikey=k": tracker,
+		"/nyaa?t=search&q=Show&apikey=k":            tracker,
+		"/nyaa?t=search&q=Show&cat=2000&apikey=k":   tracker,
+		routeSonarrRSS: "Show 1080p [G]",
+	} {
+		if got := serveWire(t, ix, target); len(got) != 1 || got[0].title != want || got[0].twin {
+			t.Errorf("serve(%s) = %+v, want %q alone", target, got, want)
 		}
-	}
-	if got := serveWire(t, ix, "/nyaa?t=search&q=Show&cat=2000&apikey=k"); len(got) != 1 || got[0].title != tracker {
-		t.Errorf("Radarr's search = %+v, want the tracker's own item", got)
 	}
 }
 
-// TestACarriedRowWhoseListingMovedIsNotServedItsOldRun: once SeaDex drops a
-// release's key while another listing of its hash stays, now on another
-// run, the stored row's S00E05 is one the release's decision no longer
-// authorizes, so the row is withheld, after the pass and after a reload; it
-// serves again once its key is listed and its holders agree.
-func TestACarriedRowWhoseListingMovedIsNotServedItsOldRun(t *testing.T) {
-	const page = "https://nyaa.si/view/400"
-	nyaa := s0Torrent(page, s0HashD, "G", "Show OVA - 01 (1080p) [G].mkv")
-	ab := nyaa
-	ab.Tracker, ab.URL = "AB", "https://animebytes.tv/torrents.php?id=1&torrentid=500"
-	path := filepath.Join(t.TempDir(), "feed.json")
-	seedEmptyFeed(t, path)
-	w := newTestWriter(path, "", false)
-	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
-	onFive := s0Infos(offeredSpecial(true, 1, 5), offeredSpecial(true, 1, 5))
-	placedOnFive := func(items []item) bool {
-		return slices.ContainsFunc(items, func(it item) bool { return strings.Contains(it.Title, "S00E05") })
-	}
-	rebuildWith(t, w, testReads, now, s0Entries(nyaa, ab), onFive, FullPass)
-	if before := served(t, path, requesterTV); !placedOnFive(before) {
-		t.Fatalf("pass 1 served %+v, want the S00E05 render", before)
-	}
-	moved := []seadex.Entry{{AniListID: 2, Torrents: []seadex.Torrent{ab}}}
-	rebuildWith(t, w, testReads, now.Add(time.Hour), moved, s0Infos(offeredSpecial(true, 1, 5), offeredSpecial(true, 1, 6)), FullPass)
-	if it := journalItemForKey(t, readSnapshotFile(t, path).NyaaFeed, "nyaa:400"); it.TitlePolicy != 0 {
-		t.Errorf("after the key left the row is %+v, want it kept withheld (policy 0)", it)
-	}
-	if after := served(t, path, requesterTV); placedOnFive(after) {
-		t.Errorf("after the key left a reload serves %+v: its stale run", after)
-	}
-	rebuildWith(t, w, testReads, now.Add(2*time.Hour), s0Entries(nyaa, ab), onFive, FullPass)
-	if again := served(t, path, requesterTV); !placedOnFive(again) {
-		t.Errorf("with the key listed again and the holders agreeing, served %+v, want the S00E05 render", again)
+// TestARowWhoseListingMovedKeepsItsStoredTitle: once SeaDex drops a release's
+// key while another listing of its hash stays, the stored row goes on being
+// served as it was, whatever the listing left behind says now: the same run,
+// another run, another TVDB parent.
+func TestARowWhoseListingMovedKeepsItsStoredTitle(t *testing.T) {
+	other := offeredSpecial(true, 1, 5)
+	other.TvdbID = 5353
+	for name, now := range map[string]EntryInfo{"the same run": offeredSpecial(true, 1, 5), "another run": offeredSpecial(true, 1, 6), "another parent": other} {
+		t.Run(name, func(t *testing.T) {
+			nyaa := s0Torrent("https://nyaa.si/view/400", s0HashD, "G", "Show OVA - 01 (1080p) [G].mkv")
+			ab := nyaa
+			ab.Tracker, ab.URL = "AB", "https://animebytes.tv/torrents.php?id=1&torrentid=500"
+			path := filepath.Join(t.TempDir(), "feed.json")
+			seedEmptyFeed(t, path)
+			w := newTestWriter(path, "", false)
+			first := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
+			rebuildWith(t, w, testReads, first, s0Entries(nyaa, ab), s0Infos(offeredSpecial(true, 1, 5), offeredSpecial(true, 1, 5)), FullPass)
+			before := served(t, path, requesterTV)
+			if !slices.Equal(titlesOf(before), []string{"Show S00E05 1080p [G]"}) {
+				t.Fatalf("pass 1 served %+v, want the special alone", before)
+			}
+			moved := []seadex.Entry{{AniListID: 2, Torrents: []seadex.Torrent{ab}}}
+			rebuildWith(t, w, testReads, first.Add(time.Hour), moved, s0Infos(offeredSpecial(true, 1, 5), now), FullPass)
+			after := served(t, path, requesterTV)
+			if !slices.Equal(titlesOf(after), titlesOf(before)) || after[0].GUID != before[0].GUID || !after[0].PubDate.Equal(first) {
+				t.Errorf("after the key left, served %+v, want the stored item %+v", after, before)
+			}
+		})
 	}
 }
 
@@ -122,29 +116,29 @@ func TestCanonicalTwinLeavesOutWhatTheHoldersDispute(t *testing.T) {
 		"one holder's audio":    {[]curatedRef{listing(1, "G", true), listing(2, "G", false)}, "Show S00E05 1080p [G]"},
 		"both, in either order": {[]curatedRef{listing(2, "G2", false), listing(1, "G", true)}, "Show S00E05 1080p"},
 	} {
-		if got := canonicalTwin(tc.holders, "Show", run).title; got != tc.want {
+		if got := canonicalTwin(tc.holders, "Show", run); got != tc.want {
 			t.Errorf("%s: twin %q, want %q", name, got, tc.want)
 		}
 	}
 }
 
-// TestListingTwinIsAPositiveSeasonsOnly: a listing's own twin candidate is
+// TestListingTwinIsAPositiveSeasonsOnly: a listing's own twin is
 // one on a positive season, for an entry with a Sonarr route of its own; on
 // season 0 the twin is its release's season-0 decision's (canonicalTwin),
 // never one listing's.
 func TestListingTwinIsAPositiveSeasonsOnly(t *testing.T) {
 	tor := s0Torrent("https://nyaa.si/view/720", "", "G", "Show OVA - 01 (1080p) [G].mkv")
 	info := EntryInfo{Kind: KindMovie, TvdbID: routedTvdbID, TwinEpisodes: []int{5}, TwinEntryEpisodes: 1, SeriesTitle: "Show"}
-	if cand, ok := listingTwin(&tor, &info); ok || cand.title != "" {
-		t.Errorf("on season 0: (%q, %v), want no candidate", cand.title, ok)
+	if got := listingTwin(&tor, &info); got != "" {
+		t.Errorf("on season 0: %q, want none", got)
 	}
 	info.TwinSeason, info.Season, info.SeasonKnown = 3, 3, true
-	if cand, ok := listingTwin(&tor, &info); !ok || cand.title != "Show S03E05 1080p [G]" {
-		t.Errorf("on season 3: (%q, %v), want Show S03E05 1080p [G]", cand.title, ok)
+	if got := listingTwin(&tor, &info); got != "Show S03E05 1080p [G]" {
+		t.Errorf("on season 3: %q, want Show S03E05 1080p [G]", got)
 	}
 	info.TvdbID = 0
-	if cand, ok := listingTwin(&tor, &info); ok || cand.title != "" {
-		t.Errorf("on season 3 with no Sonarr route: (%q, %v), want no candidate", cand.title, ok)
+	if got := listingTwin(&tor, &info); got != "" {
+		t.Errorf("on season 3 with no Sonarr route: %q, want none", got)
 	}
 }
 
@@ -189,7 +183,7 @@ func TestAWholeSeasonOverOneEpisodeIsWithheldForEverySeason(t *testing.T) {
 	}
 	cur, info := specialHolders(filesTorrent("Show - S01E05 (1080p) [G].mkv"), EntryInfo{Title: "Show", Kind: KindSeries})
 	audit := titleAudit{census: censusOver(cur, info), check: check}
-	items := []journalItem{{Key: "k", Title: own, TitlePolicy: titlePolicyVersion}}
+	items := []journalItem{{Key: "k", Title: own}}
 	applyTitles(items, map[string]string{"k": raw}, audit)
 	if items[0].Title != own {
 		t.Errorf("served %q, want %q kept", items[0].Title, own)
@@ -244,71 +238,18 @@ func TestAPublishAndAReloadServeOneSpecial(t *testing.T) {
 	}
 }
 
-// TestASnapshotOfAnOlderTitlePolicyPlacesNoSeasonZero: a snapshot an earlier
-// title policy wrote authorizes no season-0 placement: from a cold start
-// until the first pass of this build no request gets the special's twin, its
-// catalogue answer or its tracker title on the run; the first pass makes the
-// decision again and serves them. A snapshot of this build's policy serves
-// what it stamped (TestAPublishAndAReloadServeOneSpecial).
-func TestASnapshotOfAnOlderTitlePolicyPlacesNoSeasonZero(t *testing.T) {
-	srv, tracker := specialFeedServer(t)
-	path := filepath.Join(t.TempDir(), "feed.json")
-	seedEmptyFeed(t, path)
-	entries := []seadex.Entry{{AniListID: 21519, Torrents: []seadex.Torrent{twinTorrent()}}}
-	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	rebuildWith(t, newTestWriter(path, "", false), testReads, start, entries, twinFilmInfo, FullPass)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read: %v", err)
-	}
-	older := strconv.Itoa(titlePolicyVersion - 1)
-	doc := string(data)
-	for _, field := range []string{`"title_policy":`, `"TitlePolicy":`} {
-		if !strings.Contains(doc, field+stampJSON) {
-			t.Fatalf("fixture: the snapshot holds no %s%s", field, stampJSON)
-		}
-		doc = strings.ReplaceAll(doc, field+stampJSON, field+older)
-	}
-	if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-	cfg := Config{APIKey: "k", SnapshotPath: path, ProwlarrAPIKey: "pk", NyaaTorznabURL: srv.URL}
-	ix := warmedIndexer(&cfg, nil, srv.Client())
-	placed := func(items []wireItem) bool {
-		return slices.ContainsFunc(items, func(it wireItem) bool { return it.twin || it.title == tracker })
-	}
-	for _, target := range specialFeedTargets {
-		if got := serveWire(t, ix, target); placed(got) {
-			t.Errorf("cold start: serve(%s) = %+v, want no twin and no tracker title on the run", target, got)
-		}
-	}
-	w := NewFeedWriter(&FeedWriterConfig{Path: path, NyaaTorznabURL: srv.URL, Server: ix}, nil, nil)
-	rebuildWith(t, w, testReads, start.Add(time.Hour), entries, twinFilmInfo, FullPass)
-	for _, target := range specialFeedTargets {
-		if got := serveWire(t, ix, target); !placed(got) {
-			t.Errorf("after the first pass: serve(%s) = %+v, want the special served", target, got)
-		}
-	}
-}
-
-// TestAFileS00NumberOutsideASpecialIsNoPlacement: an entry whose Sonarr
-// scope is not the specials season places nothing on season 0 from its
-// files' own S00 numbers: neither its RSS item nor a search swap writes
-// one, and a TV search leaves out the tracker's own S00 title, which no
-// season-0 decision authorized.
-func TestAFileS00NumberOutsideASpecialIsNoPlacement(t *testing.T) {
-	const page = "https://nyaa.si/view/1100"
+// TestAFileS00NumberOutsideASpecialIsOnlyItsOwn: an entry whose Sonarr scope
+// is not the specials season proves no season-0 placement from its files' own
+// S00 number: RSS serves the number as the file states it, and there is no
+// swap title, so a search serves the tracker's own.
+func TestAFileS00NumberOutsideASpecialIsOnlyItsOwn(t *testing.T) {
+	const page, tracker = "https://nyaa.si/view/1100", "Show - S00E08 [G]"
 	tor := s0Torrent(page, s0HashA, "G", "Show - S00E07 (1080p) [G].mkv")
 	whole := EntryInfo{Title: "Show", Kind: KindSeries, TvdbID: routedTvdbID}
-	if w, ok := wantedPlacement(&tor, &whole); ok {
-		t.Errorf("wantedPlacement = %+v, want none outside a resolved season 0", w)
-	}
-	ix := twinIndexer(t, s0Entries(tor), s0Infos(whole), s0Upstream(s0Item("Show - S00E07 [G]", page, s0HashA)), Config{NyaaTorznabURL: "set"})
-	for _, target := range []string{"/nyaa?t=search&cat=5070,5000&apikey=k", "/nyaa?t=tvsearch&q=Show&cat=5070&apikey=k"} {
-		for _, it := range serveWire(t, ix, target) {
-			if strings.Contains(it.title, "S00E07") {
-				t.Errorf("serve(%s) gives %+v: a season-0 placement no decision authorized", target, it)
-			}
+	ix := twinIndexer(t, s0Entries(tor), s0Infos(whole), s0Upstream(s0Item(tracker, page, s0HashA)), Config{NyaaTorznabURL: "set"})
+	for target, want := range map[string]string{routeSonarrRSS: "Show S00E07 1080p [G]", "/nyaa?t=tvsearch&q=Show&cat=5070&apikey=k": tracker} {
+		if got := serveWire(t, ix, target); len(got) != 1 || got[0].title != want {
+			t.Errorf("serve(%s) = %+v, want %q alone", target, got, want)
 		}
 	}
 }
@@ -363,41 +304,6 @@ func TestATrackerTitleNamingSeasonZeroInAnotherFormIsGated(t *testing.T) {
 	}
 }
 
-// TestAMovedRowOnAnAuthorizedPlacementIsCarried: once SeaDex drops a
-// release's key while another listing of its hash stays, a stored row whose
-// titles place season 0 only as the release's decision still authorizes is
-// carried as stored: on its unchanged special run, and on a positive season.
-func TestAMovedRowOnAnAuthorizedPlacementIsCarried(t *testing.T) {
-	for name, tc := range map[string]struct {
-		file string
-		info EntryInfo
-		want string
-	}{
-		"unchanged run":   {"Show OVA - 01 (1080p) [G].mkv", offeredSpecial(true, 1, 5), "S00E05"},
-		"positive season": {"Show - S01E03 (1080p) [G].mkv", s0Series(routedTvdbID), "S01E03"},
-	} {
-		nyaa := s0Torrent("https://nyaa.si/view/1300", s0HashD, "G", tc.file)
-		ab := nyaa
-		ab.Tracker, ab.URL = "AB", "https://animebytes.tv/torrents.php?id=1&torrentid=1301"
-		path := filepath.Join(t.TempDir(), "feed.json")
-		seedEmptyFeed(t, path)
-		w := newTestWriter(path, "", false)
-		now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
-		infos := s0Infos(tc.info, tc.info)
-		has := func(items []item) bool {
-			return slices.ContainsFunc(items, func(it item) bool { return strings.Contains(it.Title, tc.want) })
-		}
-		rebuildWith(t, w, testReads, now, s0Entries(nyaa, ab), infos, FullPass)
-		if before := served(t, path, requesterTV); !has(before) {
-			t.Fatalf("%s: pass 1 served %+v, want %s", name, before, tc.want)
-		}
-		rebuildWith(t, w, testReads, now.Add(time.Hour), []seadex.Entry{{AniListID: 2, Torrents: []seadex.Torrent{ab}}}, infos, FullPass)
-		if after := served(t, path, requesterTV); !has(after) {
-			t.Errorf("%s: after the key left, served %+v, want the stored %s carried", name, after, tc.want)
-		}
-	}
-}
-
 // TestACatalogueAnswerLeavesOutARowOfAProxiedRelease: two keys of one hash
 // are one release, so a special search whose proxied result reaches it by
 // one key gets no catalogue twin of the other: one twin answers.
@@ -422,24 +328,8 @@ func TestTiedHoldersGiveOneTwin(t *testing.T) {
 	}
 	a, b := listing("Show OVA - 01 (1080p) [G].mkv"), listing("Show OVA - 01 (720p) [G].mkv")
 	run := wanted{kind: wantEpisodes, first: 5, last: 5}
-	if ab, ba := canonicalTwin([]curatedRef{a, b}, "Show", run).title, canonicalTwin([]curatedRef{b, a}, "Show", run).title; ab != ba {
+	if ab, ba := canonicalTwin([]curatedRef{a, b}, "Show", run), canonicalTwin([]curatedRef{b, a}, "Show", run); ab != ba {
 		t.Errorf("twin %q in one order, %q in the other", ab, ba)
-	}
-}
-
-// TestAnUnreadyTwinIsRefusedBeforeTheMemo: a twin not ready for the wire is
-// refused with no read, whatever the memo of earlier passes holds for its
-// title.
-func TestAnUnreadyTwinIsRefusedBeforeTheMemo(t *testing.T) {
-	tor := s0Torrent("https://nyaa.si/view/1600", s0HashA, "G", "Show OVA - 01 (1080p) [G].mkv")
-	cur, info := specialHolders(tor, offeredSpecial(true, 1, 5))
-	d := decideSeasonZero(cur["k"], false, info)
-	if !d.agreed {
-		t.Fatalf("fixture: the decision does not agree: %+v", d)
-	}
-	d.twin.ready = false
-	if title, o := d.twinOf(nil, map[string]titleOutcome{d.memoKey(): titleOK}); o != titleRefused || title != "" {
-		t.Errorf("twinOf = (%q, %d), want a refusal with no read", title, o)
 	}
 }
 
@@ -450,109 +340,12 @@ func TestASpecialThatPlacesNothingHasNoSwapTitle(t *testing.T) {
 	tor := s0Torrent("https://nyaa.si/view/1700", s0HashB, "G", "Show OVA - 01 (1080p) [G].mkv")
 	info := offeredSpecial(true, 1, 5)
 	info.SeriesTitle = ""
-	entries := s0Entries(tor)
-	if cand := swapCandidate(&entries[0].Torrents[0], &info); cand.title == "" {
-		t.Fatal("fixture: the listing builds no swap candidate")
+	if got := swapTitle(&tor, &info); got != "Show S00E05 1080p [G]" {
+		t.Fatalf("fixture: the listing builds swap title %q, want one", got)
 	}
-	ev := newEvidence(entries, tagfilter.New(nil))
-	for _, r := range (&ownershipMemo{}).ownership(testCheck(t), ev, s0Infos(info))[ownerKey(1)] {
-		if r.Title != "" {
-			t.Errorf("record %+v carries a swap title", r)
-		}
-	}
-}
-
-// TestAMovedRowUnderAnotherParentIsWithheld: once SeaDex drops a release's
-// key while another listing of its hash stays, on the same special run under
-// another TVDB parent, the stored S00 row's parent is no longer the release's,
-// so the row is withheld.
-func TestAMovedRowUnderAnotherParentIsWithheld(t *testing.T) {
-	nyaa := s0Torrent("https://nyaa.si/view/1800", s0HashC, "G", "Show OVA - 01 (1080p) [G].mkv")
-	ab := nyaa
-	ab.Tracker, ab.URL = "AB", "https://animebytes.tv/torrents.php?id=1&torrentid=1801"
-	path := filepath.Join(t.TempDir(), "feed.json")
-	seedEmptyFeed(t, path)
-	w := newTestWriter(path, "", false)
-	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
-	placed := func(items []item) bool {
-		return slices.ContainsFunc(items, func(it item) bool { return strings.Contains(it.Title, "S00E05") })
-	}
-	rebuildWith(t, w, testReads, now, s0Entries(nyaa, ab), s0Infos(offeredSpecial(true, 1, 5), offeredSpecial(true, 1, 5)), FullPass)
-	if before := served(t, path, requesterTV); !placed(before) {
-		t.Fatalf("pass 1 served %+v, want the S00E05 render", before)
-	}
-	other := offeredSpecial(true, 1, 5)
-	other.TvdbID = 5353
-	rebuildWith(t, w, testReads, now.Add(time.Hour), []seadex.Entry{{AniListID: 2, Torrents: []seadex.Torrent{ab}}}, s0Infos(offeredSpecial(true, 1, 5), other), FullPass)
-	if it := journalItemForKey(t, readSnapshotFile(t, path).NyaaFeed, "nyaa:1800"); it.TitlePolicy != 0 {
-		t.Errorf("after the key left, the row is %+v, want it withheld: its parent is 4242, the release's now 5353", it)
-	}
-	if after := served(t, path, requesterTV); placed(after) {
-		t.Errorf("after the key left a reload serves %+v under the old parent", after)
-	}
-}
-
-// TestAMovedFilmTitleIsNotRead: a film-titled moved row's own title never
-// reaches Sonarr, so it is not read, though the reader would refuse it: the
-// row is carried for Radarr.
-func TestAMovedFilmTitleIsNotRead(t *testing.T) {
-	nyaa := s0Torrent("https://nyaa.si/view/1900", s0HashD, "G", "Movie (1080p) [G].mkv")
-	ab := nyaa
-	ab.Tracker, ab.URL = "AB", "https://animebytes.tv/torrents.php?id=1&torrentid=1901"
-	film := EntryInfo{Title: "Movie \u0130", Kind: KindMovie, TvdbID: routedTvdbID}
-	if r := testCheck(t).read(synthesizeTitle(&nyaa, &film)); r.outcome != titleRefused {
-		t.Fatalf("fixture: the film title reads %+v, want a refusal", r)
-	}
-	path := filepath.Join(t.TempDir(), "feed.json")
-	seedEmptyFeed(t, path)
-	w := newTestWriter(path, "", false)
-	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
-	rebuildWith(t, w, testReads, now, s0Entries(nyaa, ab), s0Infos(film, film), FullPass)
-	has := func(items []item) bool {
-		return slices.ContainsFunc(items, func(it item) bool { return strings.HasPrefix(it.Title, "Movie \u0130") })
-	}
-	if before := served(t, path, requesterMovies); !has(before) {
-		t.Fatalf("pass 1 served Radarr %+v, want the film", before)
-	}
-	rebuildWith(t, w, testReads, now.Add(time.Hour), []seadex.Entry{{AniListID: 2, Torrents: []seadex.Torrent{ab}}}, s0Infos(film, film), FullPass)
-	if after := served(t, path, requesterMovies); !has(after) {
-		t.Errorf("after the key left, served Radarr %+v, want the film carried", after)
-	}
-}
-
-// TestAMovedRowReadsOnlyWhatDecides: a moved row stamped with another policy
-// is not served, so nothing is read for it; one stamped with this policy
-// whose read is cut is carried as stored, and the next finished read decides:
-// its S00E05 is not the release's run now, so it is withheld, keeping its GUID
-// and first-seen time.
-func TestAMovedRowReadsOnlyWhatDecides(t *testing.T) {
-	nyaa := s0Torrent("https://nyaa.si/view/2000", s0HashE, "G", "Show OVA - 01 (1080p) [G].mkv")
-	ab := nyaa
-	ab.Tracker, ab.URL = "AB", "https://animebytes.tv/torrents.php?id=1&torrentid=2001"
-	entries := []seadex.Entry{{AniListID: 2, Torrents: []seadex.Torrent{ab}}}
-	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
-	passWith := func(budget readBudget) *journalPass {
-		return &journalPass{
-			w: newTestWriter(filepath.Join(t.TempDir(), "feed.json"), "", false), check: newTitleCheck(t.Context(), budget),
-			ev: newEvidence(entries, tagfilter.New(nil)), publish: map[string]bool{}, infoFor: s0Infos(offeredSpecial(true, 1, 6), offeredSpecial(true, 1, 6)),
-			nonAired: func(int) bool { return false }, js: &journalStats{}, now: now,
-		}
-	}
-	for stamp, asked := range map[int]int{titlePolicyVersion - 1: 0, titlePolicyVersion: 1} {
-		pass := passWith(noCalls)
-		stored := journalItem{Key: "nyaa:2000", AniListID: 1, FirstSeen: now.Add(-time.Hour), TitlePolicy: stamp, NonFilm: true}
-		stored.Title, stored.GUID, stored.InfoHash = "Show S00E05 1080p [G]", nyaa.URL, s0HashE
-		it, kept := pass.carryItem(&stored, upstreamNyaa)
-		if !kept || it.TitlePolicy != stamp || pass.check.reads+pass.check.skipped != asked {
-			t.Errorf("stamp %d: (kept %v, policy %d) after %d reads asked, want it carried as stored after %d", stamp, kept, it.TitlePolicy, pass.check.reads+pass.check.skipped, asked)
-		}
-		if stamp != titlePolicyVersion {
-			continue
-		}
-		next, kept := passWith(testReads).carryItem(&it, upstreamNyaa)
-		if !kept || next.TitlePolicy != 0 || next.GUID != stored.GUID || !next.FirstSeen.Equal(stored.FirstSeen) {
-			t.Errorf("the next pass, its read finished: %+v, want it withheld under its GUID and first-seen time", next)
-		}
+	rs := ownershipOf(s0Entries(tor), s0Infos(info))[ownerKey(1)]
+	if len(rs) != 1 || rs[0].Title != "" || rs[0].SonarrTitle != "" {
+		t.Errorf("records %+v, want one with no swap title and no twin", rs)
 	}
 }
 

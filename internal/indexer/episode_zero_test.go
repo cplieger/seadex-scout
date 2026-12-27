@@ -4,69 +4,17 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
-	"os"
-	"path/filepath"
-	"slices"
 	"strconv"
 	"testing"
-	"time"
 
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
-// TestAStamp9JournalIsWithheldBeforeAndAfterTheRebuild: a snapshot a stamp-9
-// build wrote holds the season label stamp 9 gave a torrent of an episode 0
-// and one episode, and the row of a release SeaDex no longer lists. The
-// reader serves neither before the first rebuild, and the rebuild serves
-// neither: it holds the listed release, since no title of it passes, and
-// keeps the other row withheld under its GUID and first-seen time.
-func TestAStamp9JournalIsWithheldBeforeAndAfterTheRebuild(t *testing.T) {
-	seen := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
-	at := seen.Format(time.RFC3339)
-	const listed, gone = "https://nyaa.si/view/1", "https://nyaa.si/view/9"
-	doc := `{"version":2,"owners":{},"published":{"nyaa:1":true,"nyaa:9":true},"nyaa_feed":[` +
-		`{"FirstSeen":"` + at + `","TitlePolicy":9,"Key":"nyaa:1","Title":"Show S01 1080p WEB-DL [G]","GUID":"` + listed + `","NonFilm":true},` +
-		`{"FirstSeen":"` + at + `","TitlePolicy":9,"Key":"nyaa:9","Title":"Gone S01 1080p WEB-DL [G]","GUID":"` + gone + `","NonFilm":true}],"ab_feed":[]}`
-	path := filepath.Join(t.TempDir(), "feed.json")
-	if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
-		t.Fatalf("write snapshot: %v", err)
-	}
-	servedGUIDs := func() []string {
-		var guids []string
-		for _, it := range served(t, path, requesterTV) {
-			guids = append(guids, it.GUID)
-		}
-		return guids
-	}
-	if got := servedGUIDs(); slices.Contains(got, listed) || slices.Contains(got, gone) {
-		t.Errorf("before the rebuild the reader serves %v, want neither stamp-9 item", got)
-	}
-	file := func(episode int) seadex.File {
-		return seadex.File{Length: 1 << 30, Name: fmt.Sprintf("Show - S01E%02d (WEB 1080p) [G].mkv", episode)}
-	}
-	entries := []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{{
-		Tracker: "Nyaa", URL: listed, IsBest: true, ReleaseGroup: "G", Files: []seadex.File{file(0), file(1)},
-	}}}}
-	info := func(int) EntryInfo {
-		return EntryInfo{TvdbID: routedTvdbID, Title: "Show", Kind: KindSeries, Season: 1, SeasonKnown: true}
-	}
-	rebuildWith(t, newTestWriter(path, "", false), testReads, time.Now().UTC(), entries, info, FullPass)
-	feed := readSnapshotFile(t, path).NyaaFeed
-	for key, guid := range map[string]string{"nyaa:1": listed, "nyaa:9": gone} {
-		if it := journalItemForKey(t, feed, key); it.GUID != guid || !it.FirstSeen.Equal(seen) || it.TitlePolicy == titlePolicyVersion {
-			t.Errorf("%s after the rebuild: (GUID, first seen, policy) = (%q, %v, %d), want %q and %v kept, withheld", key, it.GUID, it.FirstSeen, it.TitlePolicy, guid, seen)
-		}
-	}
-	if got := servedGUIDs(); slices.Contains(got, listed) || slices.Contains(got, gone) {
-		t.Errorf("after the rebuild the reader serves %v, want neither item", got)
-	}
-}
-
-// TestSearchWithholdsAWholeSeasonOverOneEpisode: a season search serves a
-// tracker title naming one whole season only over files that do not refute
-// it (payload.Episodes.RefutesSeason), whatever their order, nor over files
-// naming two real seasons; over one episode the swap stands in.
-func TestSearchWithholdsAWholeSeasonOverOneEpisode(t *testing.T) {
+// TestSearchSwapsAWholeSeasonOverOneEpisode: a season search serves every
+// tracker title naming one whole season: over files that prove one episode
+// the agreed episode stands in, and over files that prove no placement, though
+// they refute the season, there is no swap and the tracker's title stays.
+func TestSearchSwapsAWholeSeasonOverOneEpisode(t *testing.T) {
 	file := func(name string) seadex.File { return seadex.File{Length: 1 << 30, Name: name} }
 	entry := func(id int, names ...string) seadex.Entry {
 		files := make([]seadex.File, 0, len(names))
@@ -122,24 +70,20 @@ func TestSearchWithholdsAWholeSeasonOverOneEpisode(t *testing.T) {
 	for _, it := range serveWire(t, ix, "/nyaa?t=tvsearch&q=Show&season=1&cat=5070&apikey=k") {
 		got[it.guid] = it.title
 	}
-	want := map[string]string{
-		"https://nyaa.si/view/3":  "Show S01 [G]",
-		"https://nyaa.si/view/5":  "Show S01E05 [G]",
-		"https://nyaa.si/view/10": "Show S01 [G]",
-		"https://nyaa.si/view/15": "Show S01 [G]",
-		"https://nyaa.si/view/18": "Show S01 [G]",
-		"https://nyaa.si/view/19": "Show S01 [G]",
+	want := map[string]string{}
+	for i := range entries {
+		want["https://nyaa.si/view/"+strconv.Itoa(entries[i].AniListID)] = "Show S01 [G]"
 	}
+	want["https://nyaa.si/view/5"] = "Show S01E05 [G]"
 	if !maps.Equal(got, want) {
 		t.Errorf("search served %v, want %v", got, want)
 	}
 }
 
-// TestSearchWithholdsAOneSeasonTitleOverTwoSeasons: over files naming two
-// real seasons, a season search's tracker title naming one season, either
-// one, is left out (no swap fits such files), while one naming both seasons
-// is served: a multi-season title is judged by its episode count alone.
-func TestSearchWithholdsAOneSeasonTitleOverTwoSeasons(t *testing.T) {
+// TestSearchServesASeasonTitleOverTwoSeasons: no swap fits files naming two
+// real seasons, so a season search serves the tracker's title as it is,
+// naming either season or both.
+func TestSearchServesASeasonTitleOverTwoSeasons(t *testing.T) {
 	titles := map[int]string{1: "Show S01 [G]", 2: "Show S02 [G]", 3: "Show S01-S02 [G]"}
 	var entries []seadex.Entry
 	for id := 1; id <= len(titles); id++ {
@@ -168,7 +112,8 @@ func TestSearchWithholdsAOneSeasonTitleOverTwoSeasons(t *testing.T) {
 	for _, it := range serveWire(t, ix, "/nyaa?t=tvsearch&q=Show&season=1&cat=5070&apikey=k") {
 		got[it.guid] = it.title
 	}
-	if want := map[string]string{"https://nyaa.si/view/3": "Show S01-S02 [G]"}; !maps.Equal(got, want) {
+	want := map[string]string{"https://nyaa.si/view/1": titles[1], "https://nyaa.si/view/2": titles[2], "https://nyaa.si/view/3": titles[3]}
+	if !maps.Equal(got, want) {
 		t.Errorf("search served %v, want %v", got, want)
 	}
 }

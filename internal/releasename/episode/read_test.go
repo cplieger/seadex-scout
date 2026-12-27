@@ -458,8 +458,8 @@ func TestReadRefusals(t *testing.T) {
 }
 
 // TestBudget runs in synctest's bubble, where time moves only by a sleep:
-// work that ends past the set budget is refused for it on both entry points,
-// with no engine call made, work that ends at the budget is not, and an
+// work that ends past the set budget is refused for it, with no engine
+// call made, work that ends at the budget is not, and an
 // engine call after the budget ends is never started.
 func TestBudget(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -467,15 +467,9 @@ func TestBudget(t *testing.T) {
 		if got := readSet(t.Context(), SetSonarrV4, past, "Show", time.Nanosecond); got.Outcome != OutcomeRefused || got.Refusal != ReasonBudget {
 			t.Errorf("Read past the budget: outcome %v %v, want refused for budget", got.Outcome, got.Refusal)
 		}
-		if _, err := titleKeyOf(t.Context(), past, "Show", time.Nanosecond); !isRefusal(err, ReasonBudget) {
-			t.Errorf("TitleKey past the budget: %v, want a refusal for budget", err)
-		}
 		at := &fakePort{work: func() { time.Sleep(time.Nanosecond) }}
 		if got := readSet(t.Context(), SetSonarrV4, at, "Show", time.Nanosecond); got.Outcome != OutcomeRead {
 			t.Errorf("Read at the budget: outcome %v %v, want read", got.Outcome, got.Refusal)
-		}
-		if key, err := titleKeyOf(t.Context(), at, "Show", time.Nanosecond); key != "key" || err != nil {
-			t.Errorf("TitleKey at the budget: %q, %v; want the key", key, err)
 		}
 		c := newClock(t.Context(), time.Nanosecond)
 		time.Sleep(2 * time.Nanosecond)
