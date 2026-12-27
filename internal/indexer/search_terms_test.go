@@ -394,6 +394,7 @@ func TestANumberOfTheShowsNameIsNoEpisode(t *testing.T) {
 		"[X] Mob Psycho - 100 [1080p]":                               {mob, mob},
 		"[X] Mob Psycho - 10 [1080p]":                                {mob, "[X] Mob Psycho - 10 [1080p]"},
 		"[X] Another Show - 100 [1080p]":                             {mob, "[X] Another Show - 100 [1080p]"},
+		"[Y] Mob Psycho - 100 [1080p]":                               {"Show \xff", "[Y] Mob Psycho - 100 [1080p]"},
 		"[X] 86 EIGHTY-SIX (BD 1080p)":                               {"86 EIGHTY-SIX S01 1080p BluRay [X]", "86 EIGHTY-SIX S01 1080p BluRay [X]"},
 		"[X] 86 EIGHTY-SIX - 05 [1080p]":                             {"86 EIGHTY-SIX S01 1080p BluRay [X]", "[X] 86 EIGHTY-SIX - 05 [1080p]"},
 		"[X] Zom 100: Bucket List of the Dead (WEB 1080p)":           {"Zom 100: Bucket List of the Dead S01 1080p WEB-DL [X]", "Zom 100: Bucket List of the Dead S01 1080p WEB-DL [X]"},

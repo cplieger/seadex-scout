@@ -519,7 +519,7 @@ func (c *titleCheck) swapNumbered(served []searchResult) {
 			continue
 		}
 		if r := c.reread(res.Title); r.placesByName() {
-			if a := c.reread(res.agreed); a.outcome != titleOK || r.takesNumberOf(res.Title, a.keys()) {
+			if a := c.reread(res.agreed); a.outcome == titleDeferred || r.takesNumberOf(res.Title, a.keys()) {
 				res.Title = res.agreed
 			}
 		}

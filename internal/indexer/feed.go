@@ -67,7 +67,7 @@ type EntryInfo struct {
 	// NonAiredOrder reports that Sonarr numbers the series TvdbID names in
 	// another order than TheTVDB's aired one. The producer then sets no season
 	// fact, the entry's titles get no placement and no twin (wantedPlacement,
-	// twinCandidate), and a de-curated stored render loses its twin, or leaves
+	// listingTwin), and a de-curated stored render loses its twin, or leaves
 	// the journal when its title is not a film's (applyStoredOrder).
 	NonAiredOrder bool
 }
@@ -366,7 +366,8 @@ var multiSpace = regexp.MustCompile(`\s{2,}`)
 // grabbed, so they stand where wantedPlacement proves nothing. An entry that is
 // not placeable gets none.
 func ownPlacement(t *seadex.Torrent, meta *EntryInfo) (wanted, bool) {
-	files := payload.EpisodesOf(t.Files).Files()
+	census := payload.EpisodesOf(t.Files)
+	files := census.Files()
 	if !placeable(meta) || len(files) == 0 || meta.SeasonKnown && meta.Season != files[0].Season {
 		return wanted{}, false
 	}
@@ -380,7 +381,10 @@ func ownPlacement(t *seadex.Torrent, meta *EntryInfo) (wanted, bool) {
 	slices.SortFunc(spans, func(a, b payload.EpisodeSpan) int {
 		return cmp.Or(cmp.Compare(a.First, b.First), cmp.Compare(a.Last, b.Last))
 	})
-	if spans = slices.Compact(spans); files[0].Season > 0 && len(spans) > 1 {
+	if spans = slices.Compact(spans); len(spans) > 1 && census.Restarts() {
+		return wanted{}, false
+	}
+	if files[0].Season > 0 && len(spans) > 1 {
 		return wanted{kind: wantSeason, season: files[0].Season}, true
 	}
 	w := wanted{kind: wantEpisodes, season: files[0].Season, first: spans[0].First, last: spans[0].Last}
@@ -395,12 +399,16 @@ func ownPlacement(t *seadex.Torrent, meta *EntryInfo) (wanted, bool) {
 
 // derivedTitle is the title of an entry with no show title, from its file
 // name, with the placement synthesizeTitle gives a show in place of the name's
-// last token, else with every token taken out (unplacedName). A single keeps
-// its own token, under the entry's season when that is known.
+// last token, else with every token taken out (unplacedName), as for an entry
+// that is not placeable. A single keeps its own token, under the entry's season
+// when that is known.
 func derivedTitle(t *seadex.Torrent, meta *EntryInfo, mayPlace bool) string {
 	base, named := fileNameBase(t)
 	l, sxx := payload.FileToken(base)
-	if !named || l == nil {
+	switch {
+	case named && !placeable(meta):
+		return unplacedName(base, t.ReleaseGroup)
+	case !named || l == nil:
 		return base
 	}
 	w, proven := wantedPlacement(t, meta)
@@ -416,22 +424,22 @@ func derivedTitle(t *seadex.Torrent, meta *EntryInfo, mayPlace bool) string {
 	if own, ok := ownPlacement(t, meta); ok {
 		return relabel(base, l, sxx, renderToken(own), t)
 	}
-	return unplacedName(base, t)
+	return unplacedName(base, t.ReleaseGroup)
 }
 
 // seasonMark is a season on its own in a file name (Show S2 - 05), which without
 // its number would claim the whole season, and danglingDash the dash a removed
 // token leaves before a bracket or the end.
 var (
-	seasonMark   = regexp.MustCompile(`(?i)([\s._-])S\d{1,2}([\s._-]|$)`)
+	seasonMark   = regexp.MustCompile(`(?i)([\s._-])(?:S\d{1,2}(?:-S?\d{1,2})?|Season[\s._]\d{1,2})([\s._\-\[(]|$)`)
 	danglingDash = regexp.MustCompile(`\s-\s*([\[(]|$)`)
 )
 
 // unplacedName is base with every episode token and season mark taken out; for a
-// name that is nothing else, the release group, else base.
-func unplacedName(base string, t *seadex.Torrent) string {
+// name that is nothing else, group, else base.
+func unplacedName(base, group string) string {
 	if !hasNonTokenText(base) {
-		return cmp.Or(strings.TrimSpace(t.ReleaseGroup), base)
+		return cmp.Or(strings.TrimSpace(group), base)
 	}
 	name := base
 	for l, sxx := payload.FileToken(name); l != nil; l, sxx = payload.FileToken(name) {
@@ -472,7 +480,7 @@ func absoluteSides(base string, l []int) (head, tail string) {
 }
 
 // filmFileTitle is the title of a film with no title: its representative
-// file's own base name, never a folder or a series derivation (derive). A
+// file's own base name, never a folder or a series derivation (derivedTitle). A
 // film in parts (filmParts) drops the base name's last part number, an SxxExx
 // token or an absolute "- NN", and takes the payload's revision token where it
 // was, or before the name's first bracket when the number led it

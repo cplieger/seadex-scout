@@ -217,7 +217,7 @@ func (w *FeedWriter) run(ctx context.Context, entries []seadex.Entry, info FeedI
 		pass := &journalPass{
 			w: w, ev: ev, published: prev.published, publish: writes.published,
 			infoFor: infoFor, nonAired: info.nonAiredOrder, js: &js, now: now,
-			stamped: stamped(prev.nyaaFeed, prev.abFeed),
+			stamped: prev.stamped,
 		}
 		// ONE audit value across both feeds, so its onset latch is per PASS.
 		audit := titleAudit{check: check, report: w.packDisagreementReporter()}

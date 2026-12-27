@@ -32,12 +32,12 @@ var EpisodeToken = regexp.MustCompile(
 // recap) is no token, by design: it is not one of the season's episodes.
 var AbsoluteEpisode = regexp.MustCompile(`[\s_]-[\s_](\d{1,4}(?:` + nametoken.Literal("v") + `\d+)?)(?:[\s_]|$|([\[(]))`)
 
-// EpisodeVersion strips a trailing vN revision from an episode token so a v2
+// episodeVersion strips a trailing vN revision from an episode token so a v2
 // replacement of the same episode never counts as a second episode. The v is
 // the shared case class (nametoken.Literal), which for a letter with no
 // non-ASCII fold is exactly what (?i)v was - it reads from the one home rather
 // than restating the rule.
-var EpisodeVersion = regexp.MustCompile(nametoken.Literal("v") + `\d+$`)
+var episodeVersion = regexp.MustCompile(nametoken.Literal("v") + `\d+$`)
 
 // lastSubmatchIndex returns the submatch index pairs of the LAST non-overlapping match
 // of re in s, or nil when there is none.
@@ -356,7 +356,7 @@ func readFile(name string, under map[string]int) FileEpisode {
 	}
 	at, end := start+l[2], start+l[3]
 	component := strings.LastIndexByte(full[:at], '/') + 1
-	token := EpisodeVersion.ReplaceAllString(full[at:end], "")
+	token := episodeVersion.ReplaceAllString(full[at:end], "")
 	f.Owned, f.Absolute, f.InName = true, !sxx, at >= inName
 	f.Frame = full[:at] + "\x00" + full[end:strings.IndexByte(full[end:]+"/", '/')+end]
 	f.Span, f.SpanOK = spanOf(token, sxx)
@@ -389,7 +389,7 @@ func sharedToken(full string) (valid, found bool) {
 	for end := strings.LastIndexByte(full, '/'); end >= 0; end = strings.LastIndexByte(full[:end], '/') {
 		start := strings.LastIndexByte(full[:end], '/') + 1
 		if l, sxx := FileToken(full[start:]); l != nil {
-			_, valid = spanOf(EpisodeVersion.ReplaceAllString(full[start+l[2]:start+l[3]], ""), sxx)
+			_, valid = spanOf(episodeVersion.ReplaceAllString(full[start+l[2]:start+l[3]], ""), sxx)
 			return valid, true
 		}
 	}
@@ -438,7 +438,7 @@ func lastSeason(s string) (int, bool) {
 	if l == nil {
 		return 0, false
 	}
-	m := seasonEpisodeToken.FindStringSubmatch(EpisodeVersion.ReplaceAllString(strings.ToUpper(s[l[2]:l[3]]), ""))
+	m := seasonEpisodeToken.FindStringSubmatch(episodeVersion.ReplaceAllString(strings.ToUpper(s[l[2]:l[3]]), ""))
 	if m == nil {
 		return 0, false
 	}
@@ -453,7 +453,7 @@ func lastSpan(s string) (EpisodeSpan, bool) {
 	if l == nil {
 		return EpisodeSpan{}, false
 	}
-	return spanOf(EpisodeVersion.ReplaceAllString(s[l[2]:l[3]], ""), true)
+	return spanOf(episodeVersion.ReplaceAllString(s[l[2]:l[3]], ""), true)
 }
 
 // Files is each census file's reading, in census order.

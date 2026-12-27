@@ -36,10 +36,6 @@ func (p sonarr) commit() string { return p.tbl.commit }
 
 func (p sonarr) ready() { p.compiled() }
 
-func (p sonarr) titleKey(c *clock, title string) (string, error) {
-	return p.compiled().cleanSeriesTitle(c, title)
-}
-
 // now is DateTime.Now, Sonarr's clock for the daily cutoff.
 var now = time.Now
 

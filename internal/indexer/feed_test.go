@@ -1871,6 +1871,10 @@ func TestAFileNameKeepsOnlyAPlaceItCanStand(t *testing.T) {
 		"specials with a gap":               {tor: filesTorrent("Show S00E01 (1080p).mkv", "Show S00E03 (1080p).mkv"), meta: special, want: "Show (1080p)"},
 		"a special beside a file with none": {tor: filesTorrent("Show S00E01 (1080p).mkv", "Show Making Of (1080p).mkv"), meta: special, want: "Show (1080p)"},
 		"episodes 0 and 1":                  {tor: filesTorrent("Show S01E00 (1080p).mkv", "Show S01E01 (1080p).mkv"), meta: season1, want: "Show (1080p)"},
+		"files whose episodes overlap":      {tor: filesTorrent("Show S01E01-E02 (1080p).mkv", "Show S01E02-E03 (1080p).mkv"), meta: routed, want: "Show (1080p)"},
+		"a season in words, no route":       {tor: filesTorrent("[G] Show Season 2 - 05 [1080p].mkv"), meta: EntryInfo{}, want: "[G] Show [1080p]"},
+		"a range of seasons, no route":      {tor: filesTorrent("Show S01-S02 - 05 (1080p).mkv"), meta: EntryInfo{}, want: "Show (1080p)"},
+		"a season and no episode, no route": {tor: filesTorrent("Show S02 Extras (1080p).mkv"), meta: EntryInfo{}, want: "Show Extras (1080p)"},
 		"one episode twice":                 {tor: filesTorrent("Show S01E05 (1080p).mkv", "Show S01E05 (720p).mkv"), meta: routed, want: "Show S01E05 (1080p)"},
 		"a season the entry is not on":      {tor: filesTorrent("Show OVA - S01E01 (1080p).mkv"), meta: special, want: "Show OVA (1080p)"},
 		"two seasons": {

@@ -611,6 +611,7 @@ type feedState struct {
 	nyaaFeed  []journalItem
 	abFeed    []journalItem
 	baseline  bool
+	stamped   bool
 }
 
 // loadPrevious reads the persisted feed ONCE and returns the one validated view of it.
@@ -666,6 +667,7 @@ func (w *FeedWriter) loadPrevious(ctx context.Context) (feedState, error) {
 		abFeed:    snap.ABFeed,
 		titles:    titles,
 		cursor:    cursor,
+		stamped:   snap.stamped(),
 	}, nil
 }
 

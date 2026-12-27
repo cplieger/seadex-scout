@@ -1,6 +1,7 @@
 package indexer
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -3128,7 +3129,7 @@ func TestRebuildDropsACarriedItemNamingAnotherTrackerScope(t *testing.T) {
 
 // TestRebuildStoredRenderUnderNonAiredOrder pins the carry of a stored render
 // for a series in a non-aired order: a de-curated non-film item leaves the
-// journal, a de-curated film keeps its title and loses only its Sonarr item,
+// journal, one nothing renders loses the numbers in its title, a de-curated film keeps its title and loses only its Sonarr item,
 // and an aired-order series keeps its render. An item with no NonFilm is a
 // film unless the entry's current kind is KindSeries (KindUnknown keeps it).
 // The series is the one the current EntryInfo or the stored TVDB id names. An
@@ -3152,6 +3153,7 @@ func TestRebuildStoredRenderUnderNonAiredOrder(t *testing.T) {
 		info      EntryInfo
 		wantKept  bool
 		wantTwin  string
+		wantTitle string
 		wantCount string
 	}{
 		{
@@ -3160,11 +3162,12 @@ func TestRebuildStoredRenderUnderNonAiredOrder(t *testing.T) {
 			info:   EntryInfo{Title: "Monogatari", TvdbID: 102261, NonAiredOrder: true},
 		},
 		{
-			name:      "unrenderable series item keeps its title",
+			name:      "unrenderable series item keeps its title without the numbers",
 			entries:   unrenderable,
 			stored:    journalItem{Title: "Monogatari S02 1080p [G]", NonFilm: true},
 			info:      EntryInfo{TvdbID: 102261, NonAiredOrder: true},
 			wantKept:  true,
+			wantTitle: "Monogatari 1080p [G]",
 			wantCount: "journal_stored_unrenderable",
 		},
 		{
@@ -3202,10 +3205,11 @@ func TestRebuildStoredRenderUnderNonAiredOrder(t *testing.T) {
 			stored: journalItem{Title: "Monogatari S02 1080p [G]", NonFilm: true, TvdbID: 102261},
 		},
 		{
-			name:      "unrenderable series item whose record is gone keeps its title",
+			name:      "unrenderable series item whose record is gone keeps its title without the numbers",
 			entries:   unrenderable,
 			stored:    journalItem{Title: "Monogatari S02 1080p [G]", NonFilm: true, TvdbID: 102261},
 			wantKept:  true,
+			wantTitle: "Monogatari 1080p [G]",
 			wantCount: "journal_stored_unrenderable",
 		},
 		{
@@ -3214,11 +3218,12 @@ func TestRebuildStoredRenderUnderNonAiredOrder(t *testing.T) {
 			info:   EntryInfo{Title: "Code Geass", TvdbID: 79525},
 		},
 		{
-			name:      "unrenderable series item whose record moved to an aired series keeps its title",
+			name:      "unrenderable series item whose record moved to an aired series keeps its title without the numbers",
 			entries:   unrenderable,
 			stored:    journalItem{Title: "Monogatari S02 1080p [G]", NonFilm: true, TvdbID: 102261},
 			info:      EntryInfo{TvdbID: 79525},
 			wantKept:  true,
+			wantTitle: "Monogatari 1080p [G]",
 			wantCount: "journal_stored_unrenderable",
 		},
 		{
@@ -3295,8 +3300,8 @@ func TestRebuildStoredRenderUnderNonAiredOrder(t *testing.T) {
 				t.Fatalf("feed = %+v, want the stored item kept", snap.NyaaFeed)
 			}
 			got := snap.NyaaFeed[0]
-			if got.Title != tc.stored.Title {
-				t.Errorf("Title = %q, want the stored %q", got.Title, tc.stored.Title)
+			if want := cmp.Or(tc.wantTitle, tc.stored.Title); got.Title != want {
+				t.Errorf("Title = %q, want %q", got.Title, want)
 			}
 			wantGUID := ""
 			if tc.wantTwin != "" {
@@ -3541,6 +3546,41 @@ func TestAnOccurrenceWithAFieldOverTheCapIsPassedOver(t *testing.T) {
 			rebuildWith(t, w, testReads, now, entries, tc.info, QuickPass)
 			if got, want := titlesOf(served(t, path, requesterTV)), []string{tc.carried}; !slices.Equal(got, want) {
 				t.Errorf("a carried release is served as %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// TestAReleaseIsNamedByTheEntryThatHasATitle: of two entries that list a
+// release, the one with a title names and routes it, whatever their ids.
+func TestAReleaseIsNamedByTheEntryThatHasATitle(t *testing.T) {
+	infos := map[int]EntryInfo{200: {Title: "Show", TvdbID: routedTvdbID, Season: 2, SeasonKnown: true}}
+	path := filepath.Join(t.TempDir(), "feed.json")
+	seedEmptyFeed(t, path)
+	tor := filesTorrent("Show S02E05 (1080p).mkv")
+	tor.Tracker, tor.URL = "Nyaa", "https://nyaa.si/view/5"
+	entries := []seadex.Entry{{AniListID: 100, Torrents: []seadex.Torrent{tor}}, {AniListID: 200, Torrents: []seadex.Torrent{tor}}}
+	rebuildWith(t, newTestWriter(path, "", false), testReads, time.Now().UTC(), entries, func(id int) EntryInfo { return infos[id] }, QuickPass)
+	if snap := readSnapshotFile(t, path); len(snap.NyaaFeed) != 1 || snap.NyaaFeed[0].AniListID != 200 {
+		t.Errorf("nyaa feed = %+v, want one item from entry 200", snap.NyaaFeed)
+	}
+}
+
+// TestAFeedOfHiddenRowsAloneIsStamped: where an older build hid every row, the
+// stamps of its owner records still tell that it stamps what it writes.
+func TestAFeedOfHiddenRowsAloneIsStamped(t *testing.T) {
+	hidden := []journalItem{{Key: "nyaa:1"}}
+	for name, tc := range map[string]struct {
+		snap snapshot
+		want bool
+	}{
+		"stamped owners":    {snap: snapshot{NyaaFeed: hidden, Owners: map[string][]ownedRelease{"1": {{TitlePolicy: 10}}}}, want: true},
+		"a stamped row":     {snap: snapshot{ABFeed: []journalItem{{TitlePolicy: 10}}}, want: true},
+		"no stamp anywhere": {snap: snapshot{NyaaFeed: hidden, Owners: map[string][]ownedRelease{"1": {{}}}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := tc.snap.stamped(); got != tc.want {
+				t.Errorf("stamped = %v, want %v", got, tc.want)
 			}
 		})
 	}

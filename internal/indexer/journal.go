@@ -227,20 +227,28 @@ func journalIdentityMatches(it *journalItem) bool {
 }
 
 // renderJournalItem projects the journal item for key from its curated
-// occurrences in the order below: the first one with a link and a name, with
-// its twin. Its holders are key's identity in ev, its titles carry a placement
-// only where that identity's season-0 decision lets them, and stored, the
+// occurrences in the order below: the first one with a link and a name,
+// with its twin. Its holders are key's identity in ev, its titles carry a
+// placement only where that identity's season-0 decision lets them, and stored, the
 // carried item it refreshes (nil for a new release), keeps its GUID while that
 // still proves the key (keptGUID).
 func (w *FeedWriter) renderJournalItem(key string, ev *passEvidence, infoFor EntryInfoFunc, stored *journalItem) (journalItem, renderOutcome) {
 	id := ev.identity(key)
 	s0 := ev.seasonZero(id.root, infoFor)
 	mayPlace := s0.mayPlace()
-	// Two occurrences of one key can share an AniList id (a duplicated trs
-	// relation row); catalogue order breaks a tie on every key below.
+	// An entry with a title comes first, since only it can name the show. Two
+	// occurrences of one key can share an AniList id (a duplicated trs relation
+	// row); catalogue order breaks a tie on every key below.
+	nameless := func(ref curatedRef) int {
+		if strings.TrimSpace(infoFor.ref(ref.entry.AniListID).Title) == "" {
+			return 1
+		}
+		return 0
+	}
 	ordered := slices.Clone(ev.cur[key])
 	slices.SortStableFunc(ordered, func(a, b curatedRef) int {
 		return cmp.Or(
+			cmp.Compare(nameless(a), nameless(b)),
 			cmp.Compare(a.entry.AniListID, b.entry.AniListID),
 			cmp.Compare(a.torrent.URL, b.torrent.URL),
 			cmp.Compare(a.torrent.InfoHash, b.torrent.InfoHash),
@@ -516,9 +524,15 @@ func (p *journalPass) unhide(it *journalItem) {
 	it.TitlePolicy = titlePolicyVersion
 }
 
-// stamped reports whether a build that stamps its rows wrote feeds.
-func stamped(feeds ...[]journalItem) bool {
-	return slices.ContainsFunc(slices.Concat(feeds...), func(it journalItem) bool { return it.TitlePolicy != 0 })
+// stamped reports whether the build that wrote snap stamps what it writes.
+func (snap *snapshot) stamped() bool {
+	for _, owned := range snap.Owners {
+		if slices.ContainsFunc(owned, func(r ownedRelease) bool { return r.TitlePolicy != 0 }) {
+			return true
+		}
+	}
+	row := func(it journalItem) bool { return it.TitlePolicy != 0 }
+	return slices.ContainsFunc(snap.NyaaFeed, row) || slices.ContainsFunc(snap.ABFeed, row)
 }
 
 // rebaseFutureFirstSeen applies the clock-skew correction both consumers of a persisted
@@ -598,8 +612,8 @@ func (p *journalPass) applyStoredOrder(it *journalItem) (journalItem, bool) {
 // refreshCarriedItem applies carryItem's still-curated carry policy: this
 // pass's render of the item, with its FirstSeen as its date. An item no
 // occurrence renders keeps its stored render, subject to the GUID gate
-// (storedIdentityHolds) and, under a non-aired order, without its twin; it is
-// not dropped as applyStoredOrder drops one, since the never-pruned publication
+// (storedIdentityHolds) and, under a non-aired order, without its twin and the
+// numbers in its title; it is not dropped as applyStoredOrder drops one, since the never-pruned publication
 // log would make that permanent.
 func (p *journalPass) refreshCarriedItem(it *journalItem) (journalItem, bool) {
 	rendered, outcome := p.w.renderJournalItem(it.Key, p.ev, p.infoFor, it)
@@ -614,6 +628,9 @@ func (p *journalPass) refreshCarriedItem(it *journalItem) (journalItem, bool) {
 	kept := *it
 	if p.infoFor(it.AniListID).NonAiredOrder || p.nonAired(it.TvdbID) {
 		kept.setTwin("")
+		if kept.NonFilm {
+			kept.Title = unplacedName(kept.Title, "")
+		}
 	}
 	return kept, true
 }

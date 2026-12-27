@@ -7,8 +7,9 @@ import (
 )
 
 // s0Decision is one release identity's season-0 decision, made once per
-// pass over its holders (passEvidence.seasonZero); no surface writes or
-// passes on a season-0 placement it does not authorize. specials: a holder's
+// pass over its holders (passEvidence.seasonZero): the one source of a
+// season-0 placement taken from the mapping; the files' own is ownPlacement's.
+// specials: a holder's
 // Sonarr scope is season 0. agreed: every holder is on it with a Sonarr
 // route (placeable), one mapped run its files are the whole of (twinRun),
 // one TVDB series and one series title, over one payload; run and twin are

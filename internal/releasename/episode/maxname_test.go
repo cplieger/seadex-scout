@@ -60,9 +60,6 @@ func TestMaxLenNames(t *testing.T) {
 		}
 		for _, set := range []Set{SetSonarrV4, SetSonarrV5} {
 			checkMaxLen(t, i, set, readSet(t.Context(), set, unbounded[set], tc.name, 0))
-			if key, err := titleKeyOf(t.Context(), unbounded[set], tc.name, 0); err != nil || key == "" {
-				t.Errorf("%v row %d: TitleKey %q, %v", set, i, key, err)
-			}
 		}
 	}
 }

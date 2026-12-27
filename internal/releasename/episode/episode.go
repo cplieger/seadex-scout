@@ -6,7 +6,6 @@ package episode
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 	"unicode/utf8"
 )
@@ -69,23 +68,6 @@ const (
 	ReasonBudget                         // the set's time budget ran out
 	ReasonCanceled                       // ctx was done
 )
-
-// String returns the reason in snake_case for a log field.
-func (r ReadReason) String() string {
-	switch r {
-	case ReasonLength:
-		return "length"
-	case ReasonUTF8:
-		return "utf8"
-	case ReasonRune:
-		return "rune"
-	case ReasonBudget:
-		return "budget"
-	case ReasonCanceled:
-		return "canceled"
-	}
-	return none
-}
 
 // MaxNameLen is the longest name, in bytes, that Read reads.
 const MaxNameLen = 512
@@ -303,31 +285,7 @@ func readSet(ctx context.Context, set Set, port porter, name string, budget time
 	return r
 }
 
-// TitleKey is set's CleanSeriesTitle of series text the caller holds, such
-// as its own show title, to compare with a Reading's TitleKey on the same
-// set. ctx bounds the call as it bounds Read. It refuses with a
-// *RefusalError what Refuses refuses, a done ctx and a call over the set's
-// time budget; a set this package does not carry is an error.
-func TitleKey(ctx context.Context, set Set, title string) (string, error) {
-	port, ok := ports[set]
-	if !ok {
-		return "", fmt.Errorf("episode: no set %d", set)
-	}
-	return titleKeyOf(ctx, port, title, setBudget)
-}
-
-func titleKeyOf(ctx context.Context, port porter, title string, budget time.Duration) (string, error) {
-	var key string
-	if reason, refused := timed(ctx, port, title, budget, func(c *clock) (err error) {
-		key, err = port.titleKey(c, title)
-		return err
-	}); refused {
-		return "", &RefusalError{Reason: reason}
-	}
-	return key, nil
-}
-
-// timed is the call Read and TitleKey share. The clock starts after the
+// timed is one bounded call of Read. The clock starts after the
 // set's first-use compile, so the budget bounds the work alone, and it is
 // checked once more after the work, which can return with no engine call.
 func timed(ctx context.Context, port porter, name string, budget time.Duration, work func(*clock) error) (ReadReason, bool) {
@@ -349,20 +307,12 @@ func timed(ctx context.Context, port porter, name string, budget time.Duration, 
 	return 0, false
 }
 
-// RefusalError is TitleKey's refusal of a title, for Reason.
-type RefusalError struct {
-	Reason ReadReason
-}
-
-func (e *RefusalError) Error() string { return "episode: title refused: " + e.Reason.String() }
-
 // porter is one set's port. ready compiles its rules, so a budget measures
 // only the call's own work.
 type porter interface {
 	commit() string
 	ready()
 	read(c *clock, name string) (SetReading, error)
-	titleKey(c *clock, title string) (string, error)
 }
 
 var ports = portsOf(matchTimeout)
