@@ -190,6 +190,8 @@ func TestASeasonWithItsSpecialIsTheSeason(t *testing.T) {
 	film.Title, film.Year, film.Kind = "Show the Movie", 2014, KindMovie
 	other := ova
 	other.TvdbID++
+	short := season
+	short.Seasons = []SeasonRange{{Season: 1, First: 1, Last: 2, Episode: 1}}
 	pack := []string{"Show - 01 (1080p).mkv", "Show - 02 (1080p).mkv", "Show OVA (1080p).mkv"}
 	for name, tc := range map[string]struct {
 		rss, movies, search string
@@ -198,10 +200,12 @@ func TestASeasonWithItsSpecialIsTheSeason(t *testing.T) {
 	}{
 		"the special first":        {files: pack, infos: []EntryInfo{ova, season}, rss: "Show S01 1080p [G]", search: "Show S01 1080p [G]"},
 		"the season first":         {files: pack, infos: []EntryInfo{season, ova}, rss: "Show S01 1080p [G]", search: "Show S01 1080p [G]"},
-		"a film":                   {files: pack, infos: []EntryInfo{film, season}, rss: "Show S01 1080p [G]", movies: "Show the Movie (2014) 1080p [G]", search: "Show S01 1080p [G]"},
+		"a film first":             {files: pack, infos: []EntryInfo{film, season}, rss: "Show S01 1080p [G]", movies: "Show the Movie (2014) 1080p [G]", search: "Show S01 1080p [G]"},
+		"a film last":              {files: pack, infos: []EntryInfo{season, film}, rss: "Show S01 1080p [G]", movies: "Show the Movie (2014) 1080p [G]", search: "Show S01 1080p [G]"},
+		"as many specials":         {files: []string{"Show EP01 (1080p).mkv", "Show EP02 (1080p).mkv", "Show OVA (1080p).mkv"}, infos: []EntryInfo{short, offeredSpecial(true, 3, 5, 6, 7)}, rss: "Show S01 1080p [G]", search: "Show S01 1080p [G]"},
 		"a special of another one": {files: pack, infos: []EntryInfo{other, season}, rss: "Show OVA 1080p [G]"},
 		"two seasons":              {files: pack, infos: []EntryInfo{ova, season, {Title: "Show", Kind: KindSeries, TvdbID: routedTvdbID, Season: 2, SeasonKnown: true}}, rss: "Show OVA 1080p [G]"},
-		"one file":                 {files: []string{"Show - 05 (1080p).mkv"}, infos: []EntryInfo{season, other}, rss: "Show 1080p [G]"},
+		"one file":                 {files: []string{"Show - 05 (1080p).mkv"}, infos: []EntryInfo{season, ova}, rss: "Show 1080p [G]"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			tor := filesTorrent(tc.files...)
@@ -220,7 +224,11 @@ func TestASeasonWithItsSpecialIsTheSeason(t *testing.T) {
 			if got := titlesOf(served(t, path, requesterMovies)); tc.movies != "" && !slices.Equal(got, []string{tc.movies}) {
 				t.Errorf("RSS for Radarr = %q, want %q", got, tc.movies)
 			}
-			for owner, releases := range ownership(evOf(entries), infoFor) {
+			owners := ownership(evOf(entries), infoFor)
+			if len(owners) != len(tc.infos) {
+				t.Errorf("%d owners, want %d", len(owners), len(tc.infos))
+			}
+			for owner, releases := range owners {
 				if got := releases[0].Title; got != tc.search {
 					t.Errorf("owner %s: search title = %q, want %q", owner, got, tc.search)
 				}

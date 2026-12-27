@@ -231,9 +231,12 @@ func journalIdentityMatches(it *journalItem) bool {
 func (w *FeedWriter) renderJournalItem(key string, ev *passEvidence, infoFor EntryInfoFunc, stored *journalItem) (journalItem, renderOutcome) {
 	id := ev.identity(key)
 	s0 := ev.seasonZero(id.root, infoFor)
-	mayPlace := s0.mayPlace() && onePlace(id.holders, infoFor)
+	mayPlace := s0.pack != nil || s0.mayPlace() && onePlace(id.holders, infoFor)
 	titled := s0.titled(infoFor)
 	ordered := slices.SortedStableFunc(slices.Values(ev.cur[key]), occurrenceOrder(titled, mayPlace))
+	if s0.pack != nil {
+		filmsFirst(ordered, titled)
+	}
 	outcome := renderUnresolvable
 	for _, occ := range ordered {
 		it, linkless, ok := w.occurrenceItem(occ, key, &id, infoFor, stored)
@@ -290,6 +293,19 @@ func sonarrTwin(s0 *s0Decision, holders []curatedRef, infoFor EntryInfoFunc) str
 		vote.add(listingTwin(ref.torrent, infoFor.ref(ref.entry.AniListID)))
 	}
 	return vote.resolve()
+}
+
+// filmsFirst moves the films' listings of a season's pack to the front: Radarr
+// gets the film's title, and Sonarr the season's as the second item
+// (filmForSonarr).
+func filmsFirst(ordered []curatedRef, infoFor EntryInfoFunc) {
+	rank := func(ref curatedRef) int {
+		if infoFor(ref.entry.AniListID).Kind == KindMovie {
+			return 0
+		}
+		return 1
+	}
+	slices.SortStableFunc(ordered, func(a, b curatedRef) int { return cmp.Compare(rank(a), rank(b)) })
 }
 
 // occurrenceOrder orders the listings of one journal key. An entry with neither
