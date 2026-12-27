@@ -72,7 +72,7 @@ func TestAPartOfASeasonNeedsItsEpisodes(t *testing.T) {
 		"a part of the part":           {files: []string{"Show S01E14.mkv", "Show S01E15.mkv"}, want: "Show S01E14-E15 [G]"},
 		"the whole season and more":    {files: []string{"Show S01E12.mkv", "Show S01E13.mkv", "Show S01E14.mkv", "Show S01E15.mkv", "Show S01E16.mkv"}, want: "Show S01 [G]"},
 		"numbers that count two ways":  {files: []string{"Show S01E13.mkv", "Show - 03.mkv"}, want: "Show [G]"},
-		"two seasons named":            {files: []string{"Show S02E01.mkv", "Show - 02.mkv", "Show - 03.mkv"}, want: "Show [G]"},
+		"two seasons named":            {files: []string{"Show S02E01.mkv", "Show - 02.mkv"}, want: "Show [G]"},
 		"beside the part":              {files: []string{"Show S01E14.mkv", "Show S01E15.mkv", "Show S01E16.mkv", "Show S01E17.mkv"}, want: "Show [G]"},
 		"a gap":                        {files: []string{"Show - 01.mkv", "Show - 02.mkv", "Show - 03.mkv", "Show - 05.mkv"}, want: "Show [G]"},
 	} {

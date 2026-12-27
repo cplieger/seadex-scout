@@ -105,7 +105,7 @@ A Sonarr series list that a pass read in full still puts a series under the rule
 
 An item already in the feed for such a series whose release left SeaDex keeps its title when it is a film and loses its second series-titled item. Any other such item leaves the feed for good, since its title may carry an aired season label and seadex-scout cannot write it again. An item whose release SeaDex still lists stays in the feed under the rule.
 
-When the title seadex-scout writes for an RSS item names no season or episode, or no quality, seadex-scout looks the release up on its tracker in the daily full pass, to read the tracker's real release title. For such a series it searches by the series title alone, without a season, so the lookup returns more results to sort through. Once the lookup finds the release, the RSS item of such a series carries the tracker's title as the tracker wrote it, with any season or episode numbers it names, because seadex-scout has no number of its own for it. A title that has a season or episode, and a film's, takes only the quality it lacks. The lookup never changes which releases the feed offers.
+An RSS item can lack something in the title seadex-scout writes: any item its quality, and a series item its season or episode. seadex-scout then looks the release up on its tracker in the daily full pass, to read the tracker's real release title. For a series in another order it searches by the series title alone, without a season, so the lookup returns more results to sort through. A series item with no season or episode then carries the tracker's title as the tracker wrote it. Every other item takes only the quality it lacks. The lookup never changes which releases the feed offers.
 
 ## Per-tracker search gating
 
