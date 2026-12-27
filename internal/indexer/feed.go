@@ -256,9 +256,10 @@ func packSeasonNumber(t *seadex.Torrent, meta *EntryInfo) (int, bool) {
 	return packFilesSeason(t.Files, meta.Seasons)
 }
 
-// wholeEntry reports whether an unnumbered pack is the entry: its videos, whose
-// names this app reads no number in, are as many as the episodes the map puts on
-// the entry's one season.
+// wholeEntry reports whether an unnumbered pack holds the entry: its videos,
+// whose names this app reads no number in, are at least as many as the episodes
+// the map puts on the entry's one season, extras counted, and not twice as many,
+// which can be another season.
 func wholeEntry(t *seadex.Torrent, meta *EntryInfo) bool {
 	if !meta.SeasonKnown || meta.Season < 1 {
 		return false
@@ -270,7 +271,8 @@ func wholeEntry(t *seadex.Torrent, meta *EntryInfo) bool {
 		}
 	}
 	e := payload.EpisodesOf(t.Files)
-	return episodes > 1 && e.Bound() == 0 && len(e.Files()) == episodes
+	n := len(e.Files())
+	return episodes > 1 && e.Bound() == 0 && n >= episodes && n < 2*episodes
 }
 
 // packFilesSeason is the one season every census file of a pack is placed

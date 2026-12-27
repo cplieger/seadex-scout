@@ -232,7 +232,8 @@ func (w *FeedWriter) renderJournalItem(key string, ev *passEvidence, infoFor Ent
 	id := ev.identity(key)
 	s0 := ev.seasonZero(id.root, infoFor)
 	mayPlace := s0.mayPlace() && onePlace(id.holders, infoFor)
-	ordered := slices.SortedStableFunc(slices.Values(ev.cur[key]), occurrenceOrder(infoFor, mayPlace))
+	titled := s0.titled(infoFor)
+	ordered := slices.SortedStableFunc(slices.Values(ev.cur[key]), occurrenceOrder(titled, mayPlace))
 	outcome := renderUnresolvable
 	for _, occ := range ordered {
 		it, linkless, ok := w.occurrenceItem(occ, key, &id, infoFor, stored)
@@ -243,13 +244,13 @@ func (w *FeedWriter) renderJournalItem(key string, ev *passEvidence, infoFor Ent
 			// arrives (see journalLink).
 			outcome = renderNoPasskey
 		}
-		it.Title = synthesizeTitle(occ.torrent, infoFor.ref(occ.entry.AniListID), mayPlace)
+		it.Title = synthesizeTitle(occ.torrent, titled.ref(occ.entry.AniListID), mayPlace)
 		if !ok || it.Title == "" || !validPersistedItem(&it) {
 			continue
 		}
 		twin := sonarrTwin(s0, id.holders, infoFor)
 		if twin == "" && !it.NonFilm {
-			twin = fitsRow(filmForSonarr(id.holders, infoFor, mayPlace))
+			twin = fitsRow(filmForSonarr(id.holders, titled, mayPlace))
 		}
 		it.setTwin(twin)
 		if !validPersistedItem(&it) {

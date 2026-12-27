@@ -18,9 +18,11 @@ import (
 // route (placeable), one mapped run its files are the whole of (twinRun),
 // one TVDB series and one series title, over one payload; or the holders are
 // the several specials its files are (boxRun). run and twin
-// are then that run and its one Sonarr title. A specials identity that does not
-// agree places nothing.
+// are then that run and its one Sonarr title. pack is the season's entry of a
+// release that is a season with its specials (packOf). A specials identity that
+// is neither places nothing.
 type s0Decision struct {
+	pack     *EntryInfo
 	series   string
 	twin     string
 	run      wanted
@@ -29,9 +31,24 @@ type s0Decision struct {
 }
 
 // mayPlace reports whether the identity's titles may carry an app-made
-// placement at all: any identity that is not a special, and a special whose
-// holders agree on its run, which is then the only placement written.
-func (d *s0Decision) mayPlace() bool { return !d.specials || d.agreed }
+// placement at all: any identity that is not a special, a special whose holders
+// agree on its run, which is then the only placement written, and a season with
+// its specials.
+func (d *s0Decision) mayPlace() bool { return !d.specials || d.agreed || d.pack != nil }
+
+// titled is infoFor, but with the season's entry for every entry of a season
+// with its specials, a film's kept.
+func (d *s0Decision) titled(infoFor EntryInfoFunc) EntryInfoFunc {
+	if d.pack == nil {
+		return infoFor
+	}
+	return func(alID int) EntryInfo {
+		if info := infoFor(alID); info.Kind == KindMovie {
+			return info
+		}
+		return *d.pack
+	}
+}
 
 // decideSeasonZero is the decision over holders, ambiguous when the identity
 // names two payloads (two info hashes), which agrees on nothing.
@@ -46,12 +63,39 @@ func decideSeasonZero(holders []curatedRef, ambiguous bool, infoFor EntryInfoFun
 		run, ok = boxRun(holders, infoFor)
 	}
 	if !ok {
+		d.pack = packOf(holders, infoFor)
 		return d
 	}
 	lead := infoFor.ref(holders[0].entry.AniListID)
 	d.agreed, d.run, d.series = true, run, strings.TrimSpace(lead.SeriesTitle)
 	d.twin = canonicalTwin(holders, d.series, d.run)
 	return d
+}
+
+// packOf is the entry whose season, or run of episodes, a release of several
+// entries is, when the others are specials of the same series the pack holds
+// beside it; nil when there is none, or when two entries place it differently.
+func packOf(holders []curatedRef, infoFor EntryInfoFunc) *EntryInfo {
+	var pack *EntryInfo
+	var place wanted
+	series := infoFor.ref(holders[0].entry.AniListID).TvdbID
+	for _, ref := range slices.SortedFunc(slices.Values(holders), holderOrder) {
+		info := infoFor.ref(ref.entry.AniListID)
+		if !placeable(info) || info.TvdbID != series {
+			return nil
+		}
+		if resolvesSpecials(info) {
+			continue
+		}
+		w, ok := wantedPlacement(ref.torrent, info)
+		if !ok || w.kind != wantSeason && w.first == w.last || pack != nil && w != place {
+			return nil
+		}
+		if pack == nil {
+			pack, place = info, w
+		}
+	}
+	return pack
 }
 
 // onOneSeries reports whether every holder is on specials of one titled

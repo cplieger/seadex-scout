@@ -37,7 +37,8 @@ func TestASeasonByTheEntrysCount(t *testing.T) {
 		"as many":              {info: whole, files: 12, want: "Show S01 [G]"},
 		"as many, a part":      {info: half, files: 12, want: "Show S01E13-E24 [G]"},
 		"one missing":          {info: whole, files: 11, want: "Show [G]"},
-		"one more":             {info: whole, files: 13, want: "Show [G]"},
+		"with extras":          {info: whole, files: 23, want: "Show S01 [G]"},
+		"twice as many":        {info: whole, files: 24, want: "Show [G]"},
 		"no season resolved":   {info: unresolved, files: 12, want: "Show [G]"},
 		"an entry of one":      {info: entry(SeasonRange{Season: 1, First: 1, Last: 1, Episode: 1}), files: 1, want: "Show [G]"},
 		"no ranges in the map": {info: entry(), files: 12, want: "Show [G]"},
@@ -174,6 +175,57 @@ func TestAFileNameGetsTheMapsEpisode(t *testing.T) {
 		if got := derivedTitle(&tor, &info, true); got != want {
 			t.Errorf("derivedTitle(%q) = %q, want %q", file, got, want)
 		}
+	}
+}
+
+// TestASeasonWithItsSpecialIsTheSeason: a pack that SeaDex lists under a season
+// and under a special of the same series is offered as the season, in RSS and to
+// every owner in a search, whichever entry comes first; a film's own item keeps
+// the film's title.
+func TestASeasonWithItsSpecialIsTheSeason(t *testing.T) {
+	season := EntryInfo{Title: "Show", Kind: KindSeries, TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}
+	ova := offeredSpecial(true, 1, 5)
+	ova.Title = "Show OVA"
+	film := ova
+	film.Title, film.Year, film.Kind = "Show the Movie", 2014, KindMovie
+	other := ova
+	other.TvdbID++
+	pack := []string{"Show - 01 (1080p).mkv", "Show - 02 (1080p).mkv", "Show OVA (1080p).mkv"}
+	for name, tc := range map[string]struct {
+		rss, movies, search string
+		files               []string
+		infos               []EntryInfo
+	}{
+		"the special first":        {files: pack, infos: []EntryInfo{ova, season}, rss: "Show S01 1080p [G]", search: "Show S01 1080p [G]"},
+		"the season first":         {files: pack, infos: []EntryInfo{season, ova}, rss: "Show S01 1080p [G]", search: "Show S01 1080p [G]"},
+		"a film":                   {files: pack, infos: []EntryInfo{film, season}, rss: "Show S01 1080p [G]", movies: "Show the Movie (2014) 1080p [G]", search: "Show S01 1080p [G]"},
+		"a special of another one": {files: pack, infos: []EntryInfo{other, season}, rss: "Show OVA 1080p [G]"},
+		"two seasons":              {files: pack, infos: []EntryInfo{ova, season, {Title: "Show", Kind: KindSeries, TvdbID: routedTvdbID, Season: 2, SeasonKnown: true}}, rss: "Show OVA 1080p [G]"},
+		"one file":                 {files: []string{"Show - 05 (1080p).mkv"}, infos: []EntryInfo{season, other}, rss: "Show 1080p [G]"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tor := filesTorrent(tc.files...)
+			tor.Tracker, tor.URL = "Nyaa", "https://nyaa.si/view/5"
+			var entries []seadex.Entry
+			for i := range tc.infos {
+				entries = append(entries, seadex.Entry{AniListID: i + 1, Torrents: []seadex.Torrent{tor}})
+			}
+			infoFor := func(id int) EntryInfo { return tc.infos[id-1] }
+			path := filepath.Join(t.TempDir(), "feed.json")
+			seedEmptyFeed(t, path)
+			rebuildWith(t, newTestWriter(path, "", false), time.Now().UTC(), entries, infoFor, QuickPass)
+			if got := titlesOf(served(t, path, requesterTV)); !slices.Equal(got, []string{tc.rss}) {
+				t.Errorf("RSS for Sonarr = %q, want %q", got, tc.rss)
+			}
+			if got := titlesOf(served(t, path, requesterMovies)); tc.movies != "" && !slices.Equal(got, []string{tc.movies}) {
+				t.Errorf("RSS for Radarr = %q, want %q", got, tc.movies)
+			}
+			for owner, releases := range ownership(evOf(entries), infoFor) {
+				if got := releases[0].Title; got != tc.search {
+					t.Errorf("owner %s: search title = %q, want %q", owner, got, tc.search)
+				}
+			}
+		})
 	}
 }
 
