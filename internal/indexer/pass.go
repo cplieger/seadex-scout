@@ -1,6 +1,7 @@
 package indexer
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -153,7 +154,7 @@ func ownership(ev *passEvidence, infoFor EntryInfoFunc) map[string][]ownedReleas
 // beside an agreed special's, and the swap title a search may serve.
 func (r *ownedRelease) setTitles(t *seadex.Torrent, info *EntryInfo, s0 *s0Decision) {
 	if s0.mayPlace() {
-		r.Title = swapTitle(t, info)
+		r.Title = swapTitle(t, cmp.Or(s0.pack, info))
 	}
 	if !s0.specials {
 		r.SonarrTitle = listingTwin(t, info)
