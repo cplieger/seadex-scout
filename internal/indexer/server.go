@@ -193,6 +193,7 @@ func newAuthFailures() *httpserver.FailureLimiter {
 		MaxKeys:       4096,
 		TrustPerGroup: 1,
 		TrustWindow:   time.Minute,
+		IPv6Prefix:    128, // countedAs masks
 	})
 	if err != nil {
 		panic("indexer: failed-apikey limits: " + err.Error())
@@ -209,6 +210,17 @@ func (ix *Indexer) missingKeyLimiter() httpserver.Middleware {
 	}, "too many requests without an apikey")
 }
 
+// countedAs is the address a peer's wrong keys count under: a public IPv6 peer's
+// /64, since one client can hold it whole, and any other peer's own address. The
+// containers of a Docker network share one private /64, so a neighbour's wrong
+// key must not lock Sonarr out.
+func countedAs(peer netip.Addr) netip.Addr {
+	if peer = peer.Unmap(); peer.Is6() && peer.IsGlobalUnicast() && !peer.IsPrivate() {
+		return netip.PrefixFrom(peer, 64).Masked().Addr()
+	}
+	return peer
+}
+
 // authFailureLimiter refuses an address that sent too many wrong apikeys. The
 // refusal is the same whatever key the request carries: an answer that let the
 // right key through would tell a guesser which one it is.
@@ -218,7 +230,7 @@ func (ix *Indexer) authFailureLimiter(next http.Handler) http.Handler {
 		wrong := key != "" && !ix.keyUnusable && !ix.verifyKey.Verify(key)
 		// An unparsable peer yields the zero address, which is one shared key.
 		peer, _ := netip.ParseAddrPort(r.RemoteAddr)
-		throttled, wait := ix.authFailures.Decide(peer.Addr(), wrong)
+		throttled, wait := ix.authFailures.Decide(countedAs(peer.Addr()), wrong)
 		if !throttled {
 			next.ServeHTTP(w, r)
 			return
