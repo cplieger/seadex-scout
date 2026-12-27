@@ -101,8 +101,9 @@ type ownedRelease struct {
 	// TitlePolicy is the stamp an older build looks for (titlePolicyVersion).
 	TitlePolicy int  `json:"title_policy,omitempty"`
 	IsBest      bool `json:"best,omitempty"`
-	// NonFilm is whether the owning entry is not a film; only then may a
-	// Sonarr search be served the release under its own title (twinsFor). The
+	// NonFilm is whether the owning entry is not a film, or is one whose
+	// episodes the map names (EntryInfo.namesEpisodes); only then may a Sonarr
+	// search be served the release under its own title (twinsFor). The
 	// polarity is the fail-safe one: a record written without the field reads
 	// as a film. Re-derived every pass, so nothing accumulates.
 	NonFilm bool `json:"non_film,omitempty"`

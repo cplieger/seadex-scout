@@ -112,7 +112,7 @@ func (m *curationMatch) accept(sig *curatedSignal, ok bool) bool {
 // curationVerdict is lookup's answer for one search result: whether the release
 // is curated, best, or rejected by an identity CONTRADICTION rather than by
 // not being curated, whether Sonarr may be offered its original
-// (sonarrOriginal: a holder is not a film),
+// (sonarrOriginal: a holder has NonFilm),
 // what a holder's files refute of a whole-season title (veto), the identity, and
 // the facts every holder of every accepted signal agrees on: the TVDB id (0
 // when none or they disagree), the Sonarr item title and the search title

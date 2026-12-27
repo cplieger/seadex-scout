@@ -274,7 +274,11 @@ func (w *FeedWriter) renderJournalItem(key string, ev *passEvidence, infoFor Ent
 		if !ok || it.Title == "" || !validPersistedItem(&it) {
 			continue
 		}
-		it.setTwin(sonarrTwin(s0, id.holders, infoFor))
+		twin := sonarrTwin(s0, id.holders, infoFor)
+		if twin == "" && !it.NonFilm {
+			twin = fitsRow(filmForSonarr(id.holders, infoFor, mayPlace))
+		}
+		it.setTwin(twin)
 		if !validPersistedItem(&it) {
 			it.setTwin("")
 		}
@@ -294,6 +298,32 @@ func sonarrTwin(s0 *s0Decision, holders []curatedRef, infoFor EntryInfoFunc) str
 		vote.add(listingTwin(ref.torrent, infoFor.ref(ref.entry.AniListID)))
 	}
 	return vote.resolve()
+}
+
+// filmForSonarr is the Sonarr item title of an item under a film's title whose
+// holders agree on no episodes: the title of the first holder that is no film,
+// else that of the first film whose episodes the map names (namesEpisodes),
+// with no episode number of a file's; "" for a film the map names none for,
+// since Sonarr could only guess its episode.
+func filmForSonarr(holders []curatedRef, infoFor EntryInfoFunc, mayPlace bool) string {
+	film := ""
+	for _, ref := range slices.SortedFunc(slices.Values(holders), holderOrder) {
+		info := infoFor.ref(ref.entry.AniListID)
+		if info.Kind == KindMovie && (film != "" || !info.namesEpisodes()) {
+			continue
+		}
+		title := synthesizeTitle(ref.torrent, info, mayPlace)
+		if info.Kind != KindMovie && title != "" {
+			return title
+		}
+		if info.Kind == KindMovie {
+			film = title
+			if strings.TrimSpace(info.Title) == "" {
+				film = unplacedName(title, ref.torrent.ReleaseGroup)
+			}
+		}
+	}
+	return film
 }
 
 // occurrenceItem is occ's journal item but for its titles: its link, its
@@ -588,7 +618,7 @@ func (p *journalPass) storedIdentityHolds(it *journalItem) bool {
 // applyStoredOrder judges a de-curated render under a non-aired order: that of
 // the series the current EntryInfo of the entry whose title it carries names,
 // or that of the series its stored TvdbID names, since the entry's mapping may
-// have moved since the render. Every holder twins identically (titleVote), so
+// have moved since the render. Holders that agree on a twin (titleVote) name one series, so
 // that series is the twin's too. The twin goes; so does an item whose title is
 // not a film's by its stored NonFilm or the entry's current KindSeries, since
 // the title may hold a TheTVDB season and cannot be re-rendered. KindUnknown
@@ -663,6 +693,11 @@ func (p *journalPass) census(feeds ...[]journalItem) map[string]packCensus {
 			c := censusOf(&id, p.ev.seasonZero(id.root, p.infoFor), p.infoFor)
 			own := p.infoFor(feed[i].AniListID)
 			c.unplaceable = census[key].unplaceable || !placeable(&own) || feed[i].filmTitled(&own)
+			if feed[i].filmTitled(&own) {
+				// Radarr reads the row, so no tracker title naming specials
+				// takes the film's place; Sonarr has an item of its own.
+				c.special, c.specialRun = wanted{}, false
+			}
 			c.own = feed[i].Title
 			census[key] = c
 		}

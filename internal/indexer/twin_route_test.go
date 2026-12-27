@@ -79,21 +79,9 @@ func serveWire(t *testing.T, ix *Indexer, target string) []wireItem {
 	return out
 }
 
-// sonarrItemToken is the season and episode token a Sonarr item's title must
-// carry after the series title: SxxEaa, or SxxEaa-Ebb.
+// sonarrItemToken is the season and episode token of a series-titled Sonarr
+// item: SxxEaa, or SxxEaa-Ebb.
 var sonarrItemToken = regexp.MustCompile(`\sS\d{2}E\d{2,3}(-E\d{2,3})?(\s|$)`)
-
-// assertNoBareSonarrItem fails on any #sonarr item whose title names no
-// season and episode: the feed offers Sonarr an entry only where the map
-// states the TVDB episodes it is.
-func assertNoBareSonarrItem(t *testing.T, target string, items []wireItem) {
-	t.Helper()
-	for _, it := range items {
-		if it.twin && !sonarrItemToken.MatchString(it.title) {
-			t.Errorf("serve(%s) ships the Sonarr item %q, which names no TVDB season and episode", target, it.title)
-		}
-	}
-}
 
 // want is one expected served item; title is matched as a prefix, so a
 // series item's own episode marker is not part of the routing contract.
@@ -238,7 +226,7 @@ func feedRouteCases() []feedRouteCase {
 	}, 9135, factsFMA, fmaWhole)
 	add(feedRouteCase{
 		name:   "both, season 0, one file of a three-episode entry (9135)",
-		sonarr: []want{placeholder}, radarr: []want{film(fmaFilmTitle, 85249)}, any: []want{film(fmaFilmTitle, 85249)},
+		sonarr: []want{sonarrItem(fmaFilmTitle, 85249)}, radarr: []want{film(fmaFilmTitle, 85249)}, any: []want{film(fmaFilmTitle, 85249), sonarrItem(fmaFilmTitle, 85249)},
 	}, 9135, factsFMA, fmaFile)
 	add(feedRouteCase{
 		name:   "both, season 0, typed special (399)",
@@ -254,13 +242,13 @@ func feedRouteCases() []feedRouteCase {
 	}, 1089, factsMacross, routeTorrent(1089, "Macross Do You Remember Love (1080p) [GrpA].mkv"))
 	add(feedRouteCase{
 		name:   "both, special episode only, two-file torrent (1089)",
-		sonarr: []want{placeholder}, radarr: []want{film("Macross: Do You Remember Love? (1984) 1080p [GrpA]", 73038)},
-		any: []want{film("Macross: Do You Remember Love? (1984) 1080p [GrpA]", 73038)},
+		sonarr: []want{sonarrItem("Macross: Do You Remember Love? (1984) 1080p [GrpA]", 73038)}, radarr: []want{film("Macross: Do You Remember Love? (1984) 1080p [GrpA]", 73038)},
+		any: []want{film("Macross: Do You Remember Love? (1984) 1080p [GrpA]", 73038), sonarrItem("Macross: Do You Remember Love? (1984) 1080p [GrpA]", 73038)},
 	}, 1089, factsMacross, routeTorrent(1089, "Macross Do You Remember Love (1080p) [GrpA].mkv", "Macross Flash Back 2012 (1080p) [GrpA].mkv"))
 	add(feedRouteCase{
 		name:   "both, season 0, run not consecutive (100049)",
-		sonarr: []want{placeholder}, radarr: []want{film("Film 100049 (2018) 1080p [GrpA]", 305089)},
-		any: []want{film("Film 100049 (2018) 1080p [GrpA]", 305089)},
+		sonarr: []want{sonarrItem("Film 100049 (2018) 1080p [GrpA]", 305089)}, radarr: []want{film("Film 100049 (2018) 1080p [GrpA]", 305089)},
+		any: []want{film("Film 100049 (2018) 1080p [GrpA]", 305089), sonarrItem("Film 100049 (2018) 1080p [GrpA]", 305089)},
 	}, 100049, facts100049, routeTorrent(100049, "Film 100049 (1080p) [GrpA].mkv"))
 	add(feedRouteCase{
 		name:   "both, season 0, unplaced (502)",
@@ -275,17 +263,17 @@ func feedRouteCases() []feedRouteCase {
 	}, 187, factsInitialD, routeTorrent(187, "Initial D Third Stage (1080p) [GrpA].mkv"))
 	add(feedRouteCase{
 		name:   "both, positive season, torrent with two unnumbered files (187)",
-		sonarr: []want{placeholder}, radarr: []want{film("Initial D Third Stage (2001) 1080p [GrpA]", 70900)},
-		any: []want{film("Initial D Third Stage (2001) 1080p [GrpA]", 70900)},
+		sonarr: []want{sonarrItem("Initial D Third Stage (2001) 1080p [GrpA]", 70900)}, radarr: []want{film("Initial D Third Stage (2001) 1080p [GrpA]", 70900)},
+		any: []want{film("Initial D Third Stage (2001) 1080p [GrpA]", 70900), sonarrItem("Initial D Third Stage (2001) 1080p [GrpA]", 70900)},
 	}, 187, factsInitialD, routeTorrent(187, "Initial D Third Stage (1080p) [GrpA].mkv", "Initial D Third Stage Extras (1080p) [GrpA].mkv"))
 	// A positive-season film's map states no entry count: the making-of in the
-	// episodes' folder owns no episode, so Sonarr gets nothing.
+	// episodes' folder owns no episode, so Sonarr gets the film's own title.
 	initialDRun := factsInitialD
 	initialDRun.twinEpisodes = []int{1, 2}
 	add(feedRouteCase{
 		name:   "both, positive season, a film and its making-of in the episodes' folder (187)",
-		sonarr: []want{placeholder}, radarr: []want{film("Initial D Third Stage (2001) 1080p [GrpA]", 70900)},
-		any: []want{film("Initial D Third Stage (2001) 1080p [GrpA]", 70900)},
+		sonarr: []want{sonarrItem("Initial D Third Stage (2001) 1080p [GrpA]", 70900)}, radarr: []want{film("Initial D Third Stage (2001) 1080p [GrpA]", 70900)},
+		any: []want{film("Initial D Third Stage (2001) 1080p [GrpA]", 70900), sonarrItem("Initial D Third Stage (2001) 1080p [GrpA]", 70900)},
 	}, 187, initialDRun, routeTorrent(187,
 		"Initial D Third Stage S03E01-E02 (1080p) [GrpA]/Initial D Third Stage (1080p) [GrpA].mkv",
 		"Initial D Third Stage S03E01-E02 (1080p) [GrpA]/Making Of (1080p) [GrpA].mkv"))
@@ -357,8 +345,8 @@ func feedRouteCases() []feedRouteCase {
 		name:    "both, a torrent a Radarr-only entry also holds (9135 and 416)",
 		facts:   map[int]routeFacts{9135: factsFMA, 416: factsPorco},
 		entries: []seadex.Entry{{AniListID: 9135, Torrents: []seadex.Torrent{shared}}, {AniListID: 416, Torrents: []seadex.Torrent{shared}}},
-		sonarr:  []want{placeholder}, radarr: []want{film("Porco Rosso (1992) 1080p [GrpA]", 85249)},
-		any: []want{film("Porco Rosso (1992) 1080p [GrpA]", 85249)},
+		sonarr:  []want{sonarrItem(fmaFilmTitle, 85249)}, radarr: []want{film("Porco Rosso (1992) 1080p [GrpA]", 85249)},
+		any: []want{film("Porco Rosso (1992) 1080p [GrpA]", 85249), sonarrItem(fmaFilmTitle, 85249)},
 	})
 	return cases
 }
@@ -389,7 +377,6 @@ func TestFeedRoutesByMapping(t *testing.T) {
 				want   []want
 			}{{routeSonarrRSS, tc.sonarr}, {routeRadarrRSS, tc.radarr}, {routeAnyRSS, tc.any}} {
 				got := serveWire(t, ix, req.target)
-				assertNoBareSonarrItem(t, req.target, got)
 				if !matchesWant(got, req.want) {
 					t.Errorf("serve(%s) = %+v, want %+v", req.target, got, req.want)
 				}
@@ -433,8 +420,9 @@ func TestFeedPersistsASonarrTitleOnlyBesideAStatedRun(t *testing.T) {
 
 // TestFeedSearchPairsOnlyAStatedRun pins the proxied search: a tracker result
 // for a curated both-routes film is paired with its Sonarr item on Sonarr's
-// season search when the map states its run, Sonarr gets nothing otherwise,
-// and Radarr's search gets the tracker's own item alone.
+// season search when the map states its run, Sonarr gets the tracker's own item
+// when the map names its episodes and no one run, and nothing otherwise, and
+// Radarr's search gets the tracker's own item alone.
 func TestFeedSearchPairsOnlyAStatedRun(t *testing.T) {
 	const proxied = "[Group] Some Anime S01 [1080p]"
 	torrent := func(name string) seadex.Torrent {
@@ -454,6 +442,11 @@ func TestFeedSearchPairsOnlyAStatedRun(t *testing.T) {
 			sonarr: "/nyaa?t=tvsearch&q=Initial+D&season=3&cat=5070&apikey=k", radarr: "/nyaa?t=movie&q=Initial+D+Third+Stage&cat=2000&apikey=k",
 			want: []want{sonarrItem("Initial D S03E01 1080p [GrpA]", 70900)},
 		},
+		"named episodes and no one run (100049)": {
+			facts: facts100049, file: "Film 100049 (1080p) [GrpA].mkv",
+			sonarr: "/nyaa?t=tvsearch&q=Film&season=1&cat=5070&apikey=k", radarr: "/nyaa?t=movie&q=Film+100049&cat=2000&apikey=k",
+			want: []want{{title: proxied}},
+		},
 		"no stated run (502)": {
 			facts: factsDB502, file: "Dragon Ball Curse of the Blood Rubies (1080p) [GrpA].mkv",
 			sonarr: "/nyaa?t=tvsearch&q=Dragon+Ball&season=1&cat=5070&apikey=k", radarr: "/nyaa?t=movie&q=Dragon+Ball+Curse+of+the+Blood+Rubies&cat=2000&apikey=k",
@@ -466,8 +459,7 @@ func TestFeedSearchPairsOnlyAStatedRun(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ix := routeIndexer(t, oneEntry(1, torrent(tc.file)), map[int]routeFacts{1: tc.facts}, sampleFeed)
 			got := serveWire(t, ix, tc.sonarr)
-			assertNoBareSonarrItem(t, tc.sonarr, got)
-			if len(got) != len(tc.want) || len(got) == 1 && (got[0].title != tc.want[0].title || !got[0].twin) {
+			if len(got) != len(tc.want) || len(got) == 1 && (got[0].title != tc.want[0].title || got[0].twin != tc.want[0].twin) {
 				t.Errorf("serve(%s) = %+v, want %+v", tc.sonarr, got, tc.want)
 			}
 			if got := serveWire(t, ix, tc.radarr); len(got) != 1 || got[0].title != proxied || got[0].twin {

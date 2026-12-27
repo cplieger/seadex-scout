@@ -2,6 +2,8 @@ package indexer
 
 import (
 	"fmt"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
@@ -357,5 +359,106 @@ func TestAHarvestedRegularEpisodeOnASpecialIsWithheld(t *testing.T) {
 	cur, info := specialHolders(filesTorrent("Show OVA - 01 (1080p) [G].mkv"), offeredSpecial(true, 1, 5))
 	if got := servedOver(t, cur, info, own, "Show S01E05 1080p [G]"); got != own {
 		t.Errorf("served %q, want %q kept", got, own)
+	}
+}
+
+// TestABoxOfFilmsIsServed: through a rebuild and a reload, a box of films
+// reaches Sonarr with its specials on RSS and on a search for one of them the
+// tracker answers with nothing, and Radarr under the film's title, though the
+// title harvested for it names the specials.
+func TestABoxOfFilmsIsServed(t *testing.T) {
+	const box = "Show S00E13-E15 1080p [G]"
+	tor := filesTorrent("Film A (1080p) [G].mkv", "Film B (1080p) [G].mkv", "Film C (1080p) [G].mkv")
+	tor.Tracker, tor.URL = "Nyaa", "https://nyaa.si/view/77"
+	var entries []seadex.Entry
+	for i := range 3 {
+		entries = append(entries, seadex.Entry{AniListID: i + 1, Torrents: []seadex.Torrent{tor}})
+	}
+	info := func(id int) EntryInfo {
+		return EntryInfo{
+			Title: "Film " + string(rune('@'+id)), Year: 2019, Kind: KindMovie, TvdbID: routedTvdbID, SeriesTitle: "Show", SeasonKnown: true,
+			TwinEpisodes: []int{12 + id}, TwinEntryEpisodes: 1,
+		}
+	}
+	path := filepath.Join(t.TempDir(), "feed.json")
+	seedEmptyFeed(t, path)
+	w := newTestWriter(path, "", false)
+	rebuildWith(t, w, testReads, time.Now().UTC(), entries, info, QuickPass)
+	snap := readSnapshotFile(t, path)
+	snap.Titles = map[string]string{"nyaa:77": box}
+	writeSnapshotFile(t, path, &snap)
+	rebuildWith(t, w, testReads, time.Now().UTC(), entries, info, QuickPass)
+
+	if got := titlesOf(served(t, path, requesterTV)); !slices.Equal(got, []string{box}) {
+		t.Errorf("Sonarr's RSS = %q, want %q", got, box)
+	}
+	if got := titlesOf(served(t, path, requesterMovies)); !slices.Equal(got, []string{"Film A (2019) 1080p [G]"}) {
+		t.Errorf("Radarr's RSS = %q, want the film's title", got)
+	}
+	ix := twinIndexer(t, entries, info, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, emptyUpstreamFeed) }, Config{NyaaTorznabURL: "set"})
+	if got, body := serveTitles(t, ix, "/nyaa?t=tvsearch&q=Show&season=00&ep=14&cat=5070&apikey=k"); !slices.Equal(got, []string{box}) {
+		t.Errorf("a search for special 14 = %q, want %q:\n%s", got, box, body)
+	}
+}
+
+// TestABoxOfSpecialsCarriesTheirRun: a release several entries hold, one
+// special each, is their run when its files are as many, for every holder; not
+// over a gap, another file, a shared special, another series, a film beside it
+// with no special, one entry alone or an entry of more episodes than specials.
+func TestABoxOfSpecialsCarriesTheirRun(t *testing.T) {
+	box := func(n int) seadex.Torrent {
+		var names []string
+		for i := range n {
+			names = append(names, "Show Film "+string(rune('A'+i))+" (1080p) [G].mkv")
+		}
+		return filesTorrent(names...)
+	}
+	film := func(eps ...int) EntryInfo {
+		return EntryInfo{Title: "Film", Kind: KindMovie, TvdbID: routedTvdbID, SeriesTitle: "Show", SeasonKnown: true, TwinEpisodes: eps, TwinEntryEpisodes: len(eps)}
+	}
+	other, uncounted, manyEpisodes := film(4), film(4), film(4)
+	other.TvdbID, uncounted.TwinEntryEpisodes, manyEpisodes.TwinEntryEpisodes = routedTvdbID+1, 0, 3
+	ova := uncounted
+	ova.Kind = KindSeries
+	const run = "Show S00E03-E05 1080p [G]"
+	for name, tc := range map[string]struct {
+		tor     seadex.Torrent
+		want    string
+		holders []EntryInfo
+	}{
+		"three films":                      {tor: box(3), holders: []EntryInfo{film(5), film(3), film(4)}, want: run},
+		"a film of two parts":              {tor: box(3), holders: []EntryInfo{film(3, 4), film(5)}, want: run},
+		"a film of unknown count":          {tor: box(3), holders: []EntryInfo{film(3), uncounted, film(5)}, want: run},
+		"files numbered as the run":        {tor: filesTorrent("Show S00E03 (1080p).mkv", "Show S00E04 (1080p).mkv", "Show S00E05 (1080p).mkv"), holders: []EntryInfo{film(3), film(4), film(5)}, want: run},
+		"files numbered from 1":            {tor: filesTorrent("Show Film - 01 (1080p).mkv", "Show Film - 02 (1080p).mkv", "Show Film - 03 (1080p).mkv"), holders: []EntryInfo{film(3), film(4), film(5)}, want: run},
+		"a file that is another special":   {tor: filesTorrent("Show S00E03 (1080p).mkv", "Show S00E04 (1080p).mkv", "Show S00E07 (1080p).mkv"), holders: []EntryInfo{film(3), film(4), film(5)}},
+		"an OVA of unknown count":          {tor: box(3), holders: []EntryInfo{film(3), ova, film(5)}},
+		"a gap":                            {tor: box(2), holders: []EntryInfo{film(3), film(5)}},
+		"one more file":                    {tor: box(4), holders: []EntryInfo{film(3), film(4), film(5)}},
+		"a special two entries are":        {tor: box(3), holders: []EntryInfo{film(3, 4), film(4, 5)}},
+		"a special of another series":      {tor: box(3), holders: []EntryInfo{film(3), other, film(5)}},
+		"an entry with no special":         {tor: box(3), holders: []EntryInfo{film(3), film(), film(5)}},
+		"an entry of more episodes":        {tor: box(3), holders: []EntryInfo{film(3), manyEpisodes, film(5)}},
+		"one entry, one file of its three": {tor: box(1), holders: []EntryInfo{manyEpisodes}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cur, info := specialHolders(tc.tor, tc.holders...)
+			if got := decideSeasonZero(cur["k"], false, info).twin; got != tc.want {
+				t.Errorf("Sonarr title = %q, want %q", got, tc.want)
+			}
+			if got := decideSeasonZero(cur["k"], true, info).twin; got != "" {
+				t.Errorf("Sonarr title over two payloads = %q, want none", got)
+			}
+		})
+	}
+}
+
+// TestAFilmWithNoTitleNamesNoEpisode: the title a film with no title gives
+// Sonarr is its file's without the file's number, which counts the film's
+// parts.
+func TestAFilmWithNoTitleNamesNoEpisode(t *testing.T) {
+	cur, info := specialHolders(filesTorrent("Film - 02 [BD].mkv"), EntryInfo{Kind: KindMovie, TvdbID: routedTvdbID, TwinEpisodes: []int{4, 6}})
+	if got := filmForSonarr(cur["k"], info, true); got != "Film [BD]" {
+		t.Errorf("filmForSonarr = %q, want %q", got, "Film [BD]")
 	}
 }

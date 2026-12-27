@@ -154,7 +154,7 @@ func ownership(ev *passEvidence, infoFor EntryInfoFunc) map[string][]ownedReleas
 			veto := seasonVetoOf(t.Files)
 			r := ownedRelease{
 				Key: key, Hash: hash, TvdbID: info.TvdbID,
-				IsBest: t.IsBest, TitlePolicy: titlePolicyVersion, NonFilm: info.Kind != KindMovie,
+				IsBest: t.IsBest, TitlePolicy: titlePolicyVersion, NonFilm: info.Kind != KindMovie || info.namesEpisodes(),
 				RefutesSeason: veto.count, SeveralSeasons: veto.seasons,
 			}
 			r.setTitles(t, &info, ev.seasonZero(ev.ids.of(key, hash), infoFor))

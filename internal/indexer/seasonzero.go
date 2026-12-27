@@ -2,8 +2,12 @@ package indexer
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strings"
+
+	"github.com/cplieger/seadex-scout/internal/payload"
+	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
 // s0Decision is one release identity's season-0 decision, made once per
@@ -12,14 +16,14 @@ import (
 // specials: a holder's
 // Sonarr scope is season 0. agreed: every holder is on it with a Sonarr
 // route (placeable), one mapped run its files are the whole of (twinRun),
-// one TVDB series and one series title, over one payload; run and twin are
-// then that run and its one Sonarr title. A specials identity that does not
+// one TVDB series and one series title, over one payload; or the holders are
+// the several specials its files are (boxRun). run and twin
+// are then that run and its one Sonarr title. A specials identity that does not
 // agree places nothing.
 type s0Decision struct {
 	series   string
 	twin     string
 	run      wanted
-	tvdbID   int
 	specials bool
 	agreed   bool
 }
@@ -30,26 +34,111 @@ type s0Decision struct {
 func (d *s0Decision) mayPlace() bool { return !d.specials || d.agreed }
 
 // decideSeasonZero is the decision over holders, ambiguous when the identity
-// names two payloads (two info hashes).
+// names two payloads (two info hashes), which agrees on nothing.
 func decideSeasonZero(holders []curatedRef, ambiguous bool, infoFor EntryInfoFunc) *s0Decision {
-	d := &s0Decision{}
-	agreed := len(holders) > 0 && !ambiguous
-	for i, ref := range holders {
-		info := infoFor.ref(ref.entry.AniListID)
-		first, last, ok := twinRun(ref.torrent, info)
-		w := wanted{kind: wantEpisodes, first: first, last: last}
-		series := strings.TrimSpace(info.SeriesTitle)
-		d.specials = d.specials || resolvesSpecials(info)
-		agreed = agreed && ok && resolvesSpecials(info) && info.TwinSeason == 0 && placeable(info) && series != "" &&
-			(i == 0 || w == d.run && info.TvdbID == d.tvdbID && series == d.series)
-		d.run, d.tvdbID, d.series = w, info.TvdbID, series
+	special := func(ref curatedRef) bool { return resolvesSpecials(infoFor.ref(ref.entry.AniListID)) }
+	d := &s0Decision{specials: slices.ContainsFunc(holders, special)}
+	if !d.specials || ambiguous {
+		return d
 	}
-	if !d.specials || !agreed {
-		return &s0Decision{specials: d.specials}
+	run, ok := sharedRun(holders, infoFor)
+	if !ok {
+		run, ok = boxRun(holders, infoFor)
 	}
-	d.agreed = true
+	if !ok {
+		return d
+	}
+	lead := infoFor.ref(holders[0].entry.AniListID)
+	d.agreed, d.run, d.series = true, run, strings.TrimSpace(lead.SeriesTitle)
 	d.twin = canonicalTwin(holders, d.series, d.run)
 	return d
+}
+
+// onOneSeries reports whether every holder is on specials of one titled
+// series, with a Sonarr route of its own (placeable).
+func onOneSeries(holders []curatedRef, infoFor EntryInfoFunc) bool {
+	lead := infoFor.ref(holders[0].entry.AniListID)
+	series := strings.TrimSpace(lead.SeriesTitle)
+	return series != "" && !slices.ContainsFunc(holders, func(ref curatedRef) bool {
+		info := infoFor.ref(ref.entry.AniListID)
+		return !resolvesSpecials(info) || info.TwinSeason != 0 || !placeable(info) ||
+			info.TvdbID != lead.TvdbID || strings.TrimSpace(info.SeriesTitle) != series
+	})
+}
+
+// sharedRun is the one mapped run every holder's files are the whole of
+// (twinRun), on one series.
+func sharedRun(holders []curatedRef, infoFor EntryInfoFunc) (wanted, bool) {
+	if !onOneSeries(holders, infoFor) {
+		return wanted{}, false
+	}
+	var run wanted
+	for i, ref := range holders {
+		first, last, ok := twinRun(ref.torrent, infoFor.ref(ref.entry.AniListID))
+		w := wanted{kind: wantEpisodes, first: first, last: last}
+		if !ok || i > 0 && w != run {
+			return wanted{}, false
+		}
+		run = w
+	}
+	return run, true
+}
+
+// boxRun is the run of specials a release of several entries is, such as a box
+// of films: no two entries share a special, together they are one run of one
+// series, and each listing holds one video for each of them.
+func boxRun(holders []curatedRef, infoFor EntryInfoFunc) (wanted, bool) {
+	if !onOneSeries(holders, infoFor) {
+		return wanted{}, false
+	}
+	entries, owner := map[int]bool{}, map[int]int{}
+	for _, ref := range holders {
+		id := ref.entry.AniListID
+		if !ownSpecials(infoFor.ref(id), id, owner) {
+			return wanted{}, false
+		}
+		entries[id] = true
+	}
+	eps := slices.Sorted(maps.Keys(owner))
+	first, last := eps[0], eps[len(eps)-1]
+	if len(entries) < 2 || first < 1 || last > maxTwinEpisode || last-first+1 != len(eps) {
+		return wanted{}, false
+	}
+	if slices.ContainsFunc(holders, func(ref curatedRef) bool { return !holdsVideos(ref.torrent, first, last) }) {
+		return wanted{}, false
+	}
+	return wanted{kind: wantEpisodes, first: first, last: last}, true
+}
+
+// ownSpecials records entry id as the owner of each special it is; false when
+// it is none, another entry owns one, or its episodes and specials do not
+// number the same. Of unknown count only a film is taken, since a row may name
+// one episode of a several-episode OVA.
+func ownSpecials(info *EntryInfo, id int, owner map[int]int) bool {
+	n := info.TwinEntryEpisodes
+	if len(info.TwinEpisodes) == 0 || n != len(info.TwinEpisodes) && (n != 0 || info.Kind != KindMovie) {
+		return false
+	}
+	for _, ep := range info.TwinEpisodes {
+		if other, taken := owner[ep]; taken && other != id {
+			return false
+		}
+		owner[ep] = id
+	}
+	return true
+}
+
+// holdsVideos reports whether t is one video for each special from first to
+// last, numbered all or none, with no special of its own outside them.
+func holdsVideos(t *seadex.Torrent, first, last int) bool {
+	e := payload.EpisodesOf(t.Files)
+	numbered, n := e.Bound(), last-first+1
+	if slices.ContainsFunc(e.Files(), func(f payload.FileEpisode) bool {
+		return f.SpanOK && f.Span.Season == 0 && (f.Span.First < first || f.Span.Last > last)
+	}) {
+		return false
+	}
+	return len(e.Files()) == n && (numbered == 0 || numbered == n) && e.Owned() == numbered && !e.Restarts() && !namesSeasons(t.Files)
 }
 
 // canonicalTwin is the one Sonarr title of an agreed special: the series,
