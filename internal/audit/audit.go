@@ -355,7 +355,7 @@ func uncoveredRows(snap *library.Snapshot, idx *mapping.Index, covered map[strin
 // comparison decision (align.Decide), and render it as verdict and qualifier.
 func (a *Auditor) assess(m *match.Match) reportRow {
 	releases := a.classifyReleases(&m.Entry)
-	best, alt, bests := a.listedSets(&m.Entry)
+	best, alt, bests, alts := a.listedSets(&m.Entry)
 
 	row := reportRow{
 		Releases:    releases,
@@ -378,7 +378,7 @@ func (a *Auditor) assess(m *match.Match) reportRow {
 	}
 	listing := align.Listing{
 		Best: best, Alt: alt, BestRevisions: classify.BestRevisions(&m.Entry),
-		BestSizes: classify.FileSizes(bests), BestEpisodes: classify.EpisodeSizes(bests), Sizes: classify.FileSizes(m.Entry.Torrents),
+		BestSizes: classify.FileSizes(bests), BestEpisodes: classify.EpisodeSizes(bests), Sizes: classify.FileSizes(slices.Concat(bests, alts)),
 	}
 	d := align.Decide(m.Item, m.AlignEntry(), &listing)
 	row.Scope = d.Kind
@@ -510,11 +510,11 @@ func (a *Auditor) hiddenByABToggle(t *seadex.Torrent) bool {
 }
 
 // listedSets returns the distinct normalized groups of the entry's best and
-// non-best torrents, and those bests, for the verdict. A held best counts whatever its tracker or
+// non-best torrents, and those torrents, for the verdict. A held best counts whatever its tracker or
 // link, so the best set leaves out only a release the report's tag policy
 // excludes; the AnimeBytes switch and a missing link decide what is announced,
 // never whether a copy is at best.
-func (a *Auditor) listedSets(entry *seadex.Entry) (best, alt []string, bests []seadex.Torrent) {
+func (a *Auditor) listedSets(entry *seadex.Entry) (best, alt []string, bests, alts []seadex.Torrent) {
 	bestSeen, altSeen := map[string]struct{}{}, map[string]struct{}{}
 	for i := range entry.Torrents {
 		t := &entry.Torrents[i]
@@ -522,12 +522,13 @@ func (a *Auditor) listedSets(entry *seadex.Entry) (best, alt []string, bests []s
 		switch {
 		case !t.IsBest:
 			addUnique(altSeen, &alt, g)
+			alts = append(alts, *t)
 		case !a.tags.Excludes(t.Tags, tagfilter.SurfaceReport):
 			addUnique(bestSeen, &best, g)
 			bests = append(bests, *t)
 		}
 	}
-	return best, alt, bests
+	return best, alt, bests, alts
 }
 
 // announceable reports whether any listed best could be announced: kept by

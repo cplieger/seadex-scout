@@ -126,10 +126,10 @@ func TestAWholeSeriesIsToldBySizeOnlyAsAWhole(t *testing.T) {
 	}
 }
 
-// TestABestFileOfNoSizeProvesNoAlt: a best release's file whose size SeaDex does
-// not give could be the held one.
-func TestABestFileOfNoSizeProvesNoAlt(t *testing.T) {
-	listing := &Listing{Best: []string{"g"}, BestSizes: sizeSet(0, 200), Sizes: sizeSet(0, 200, 110)}
+// TestAListedFileOfNoSizeProvesNoAlt: a file whose size SeaDex does not give could
+// be the held one.
+func TestAListedFileOfNoSizeProvesNoAlt(t *testing.T) {
+	listing := &Listing{Best: []string{"g"}, BestSizes: sizeSet(200), Sizes: sizeSet(0, 200, 110)}
 	if d := Decide(heldSeason([]string{"g"}, 110), &Entry{Record: &mapping.Record{SeasonTvdb: 1, SeasonKind: mapping.SeasonPresent}}, listing); d.Standing != StandingBest || d.BySize {
 		t.Errorf("standing %v, by size %v, want best by the group", d.Standing, d.BySize)
 	}

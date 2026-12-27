@@ -30,8 +30,8 @@ func sizeStanding(sizes []int64, listing *Listing) (standing Standing, ok bool) 
 	case bests == len(sizes):
 		return StandingBest, true
 	case bests == 0:
-		// A best release's file of no size could be any of these.
-		return StandingAlt, !listing.BestSizes[0]
+		// A listed file of no size could be any of these.
+		return StandingAlt, !listing.Sizes[0]
 	}
 	return StandingBest, slices.ContainsFunc(listing.BestEpisodes, func(episodes []int64) bool {
 		return len(episodes) > 0 && !slices.ContainsFunc(episodes, func(size int64) bool { return !held[size] })

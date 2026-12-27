@@ -122,10 +122,14 @@ func BestRevisions(entry *seadex.Entry) map[string]release.Revision {
 	return out
 }
 
-// FileSizes is the size of every file of torrents, 0 for one SeaDex gives none.
+// FileSizes is the size of every file of torrents, 0 for one SeaDex gives none
+// and for a torrent it lists no files of.
 func FileSizes(torrents []seadex.Torrent) map[int64]bool {
 	sizes := make(map[int64]bool)
 	for i := range torrents {
+		if len(torrents[i].Files) == 0 {
+			sizes[0] = true
+		}
 		for _, f := range torrents[i].Files {
 			sizes[max(f.Length, 0)] = true
 		}

@@ -124,7 +124,7 @@ type Listing struct {
 	// unknown revision, which never claims an upgrade.
 	BestRevisions map[string]release.Revision
 	// BestSizes holds the size of every file of the best releases, Sizes that of
-	// every release the entry lists (classify.FileSizes) and BestEpisodes, for
+	// every release the unit may be told as (classify.FileSizes) and BestEpisodes, for
 	// each best release, those of its episodes (classify.EpisodeSizes). They
 	// decide ahead of the groups (sizeStanding).
 	BestSizes    map[int64]bool
