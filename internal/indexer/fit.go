@@ -86,14 +86,13 @@ func regularPlacement(t *seadex.Torrent, meta *EntryInfo) (wanted, bool) {
 }
 
 // packPlacement is the placement of a pack of season with census e: the season,
-// or, for a pack of the entry's part of a season other entries share, its
-// episodes, since Sonarr would take the whole season for held. ok is false when
-// the files do not tell which of the season's episodes they are.
+// or, for a pack of a part of it, its episodes, since Sonarr would take the whole
+// season for held. The part is the entry's of a season other entries share, or
+// what the files show of an entry that is the season alone; there a pack whose
+// files do not tell is the season. ok is false where they do not tell which of a
+// shared season's episodes they are.
 func packPlacement(meta *EntryInfo, season int, e *payload.Episodes) (w wanted, ok bool) {
-	whole := wanted{kind: wantSeason, season: season}
-	if !sharesSeason(meta, season) {
-		return whole, true
-	}
+	whole, shared := wanted{kind: wantSeason, season: season}, sharesSeason(meta, season)
 	at := make(map[int]int)
 	for _, r := range meta.Seasons {
 		for n := r.First; r.Season == season && r.Episode > 0 && n <= r.Last; n++ {
@@ -104,14 +103,17 @@ func packPlacement(meta *EntryInfo, season int, e *payload.Episodes) (w wanted, 
 	eps := own
 	if e.Bound() > 0 {
 		numbers, named, stated := numbersOf(e, season)
-		if !stated {
-			return wanted{}, false
+		if eps = nil; stated {
+			eps = partEpisodes(numbers, named, at, own)
 		}
-		if eps = partEpisodes(numbers, named, at, own); eps == nil && within(own, numbers) {
+		if stated && eps == nil && within(own, numbers) {
 			return whole, true
 		}
 	}
 	first, last, run := oneRun(eps)
+	if !shared && (!run || len(eps) == len(own)) {
+		return whole, true
+	}
 	return wanted{kind: wantEpisodes, season: season, first: first, last: last}, run
 }
 

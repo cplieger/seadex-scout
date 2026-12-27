@@ -193,7 +193,9 @@ A pack whose file names carry no number seadex-scout reads, such as `Show EP01`,
 
 Without a resolved season, a pack that mixes seasons, or holds a full-size video file no rule places, gets no label.
 
-A pack that holds one part of a season other SeaDex entries share, such as the second cour, is labeled with its episodes, such as `S01E13-E24`. Otherwise Sonarr would read it as the whole season. The numbers on its files can be TVDB's, the part's own from 1, or a count through the whole series, and none can be missing between them. When the files hold all of the part and more of the season, the pack gets the season. When they do not show which episodes they are, it gets no label. Any other pack gets the season.
+A pack that holds one part of a season other SeaDex entries share, such as the second cour, is labeled with its episodes, such as `S01E13-E24`. Otherwise Sonarr would read it as the whole season. The numbers on its files can be TVDB's, the part's own from 1, or a count through the whole series, and none can be missing between them. When the files hold all of the part and more of the season, the pack gets the season. When they do not show which episodes they are, it gets no label.
+
+A pack with only some episodes of a season gets those episodes too, such as `S04E08-E12`, when no number is missing between them. Any other pack gets the season.
 
 A release of one episode carries the number the map gives that episode. SeaDex entries are often numbered from 1 again, so `Show - 10` of an entry the map places on season 2 is labeled `S02E10`, and `Show - 03` of a second cour `S01E15`. A number above that count is TVDB's when the entry holds that episode, so `Show S2 - 13` of that season's second cour is `S02E13`. Any higher number counts the whole series and stays as the file has it. When the map gives the episode no number in a later season, the release gets no label, because Sonarr would read a bare `- 10` as season 1.
 
@@ -201,9 +203,9 @@ A release of one episode is labeled with that episode, such as `S01E05`, only wh
 
 A film or special filed under a series' specials is labeled only with the special episodes the map names for it, the ones its series-titled item carries. A file named `OVA - 01` of an entry the map places on `S00E05` is labeled `S00E05`, because the file's number counts the entry's episodes, not the series' specials. A pack never gets the whole `S00`.
 
-A season packed with its OVA or special is offered as the season, such as `Clannad S01`. SeaDex lists such a pack under both entries. The label needs both on the same TVDB series, and files that show the season or the run of episodes. Sonarr imports the special only when its file name says which one it is.
-
 A release gets no such label when it gets no series-titled item or its series is not in Sonarr. It gets none either when SeaDex also lists it under an entry the map does not place on those same special episodes. No other release is labeled on season 0 from the map; its files' own `S00` numbers can still stand.
+
+A season packed with its OVA or special is offered as the season, such as `Clannad S01`. SeaDex lists such a pack under both entries. The label needs both on the same TVDB series, and files that show the season or the run of episodes. Sonarr imports the special only when its file name says which one it is. When one of its entries is a film, Radarr is offered the pack under the film's title.
 
 seadex-scout serves its own title, in RSS and in a search. Only the quality can come from the tracker's title. When its own title lacks the resolution, the source or Remux and the tracker's title names it, that word is added after the season or episode. `Mob Psycho 100 S03 x265 [X]` becomes `Mob Psycho 100 S03 1080p BluRay x265 [X]`. Nothing is added when the two titles name different resolutions.
 

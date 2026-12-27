@@ -73,8 +73,10 @@ func decideSeasonZero(holders []curatedRef, ambiguous bool, infoFor EntryInfoFun
 }
 
 // packOf is the entry whose season, or run of episodes, a release of several
-// entries is, when the others are specials of the same series the pack holds
-// beside it; nil when there is none, or when two entries place it differently.
+// entries is, when the others are specials or films of the same series the pack
+// holds beside it; nil when there is none, when two entries place it
+// differently, or when its numbered files are the whole of a special and only
+// a part of the season.
 func packOf(holders []curatedRef, infoFor EntryInfoFunc) *EntryInfo {
 	var pack *EntryInfo
 	var place wanted
@@ -84,18 +86,29 @@ func packOf(holders []curatedRef, infoFor EntryInfoFunc) *EntryInfo {
 		if !placeable(info) || info.TvdbID != series {
 			return nil
 		}
-		if resolvesSpecials(info) {
+		if resolvesSpecials(info) || info.Kind == KindMovie {
 			continue
 		}
 		w, ok := wantedPlacement(ref.torrent, info)
 		if !ok || w.kind != wantSeason && w.first == w.last || pack != nil && w != place {
 			return nil
 		}
-		if pack == nil {
-			pack, place = info, w
-		}
+		pack, place = cmp.Or(pack, info), w
+	}
+	if place.kind == wantEpisodes && isSpecialPack(holders, infoFor) {
+		return nil
 	}
 	return pack
+}
+
+// isSpecialPack reports whether the numbered files of a holder that is a special
+// are the whole of it.
+func isSpecialPack(holders []curatedRef, infoFor EntryInfoFunc) bool {
+	return slices.ContainsFunc(holders, func(ref curatedRef) bool {
+		info := infoFor.ref(ref.entry.AniListID)
+		_, _, whole := twinRun(ref.torrent, info)
+		return whole && resolvesSpecials(info) && isPack(ref.torrent)
+	})
 }
 
 // onOneSeries reports whether every holder is on specials of one titled
