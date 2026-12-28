@@ -340,7 +340,7 @@ func TestTheLiveIndexerConfiguration(t *testing.T) {
 		t.Fatalf("newGates = %v", err)
 	}
 	keys := &testSecrets{prowlarrKey: "pk-3x", abPasskey: "ab-4y", feedKey: "fk-5z"}
-	f := newFetchConfig(t.Context(), parts, keys.outbound(), time.Now, gs, newProwlarrClient(nil))
+	f := newFetchConfig(t.Context(), parts, keys.outbound(), time.Now, gs, newProwlarrClient(nil), nil)
 	got := f.upstream()
 	if got.NyaaTorznabURL != parts.indexer.NyaaTorznabURL || got.ABTorznabURL != parts.indexer.ABTorznabURL {
 		t.Errorf("URLs = %q, %q, want %q, %q", got.NyaaTorznabURL, got.ABTorznabURL, parts.indexer.NyaaTorznabURL, parts.indexer.ABTorznabURL)
@@ -474,7 +474,7 @@ func TestBuildScout(t *testing.T) {
 	build := func(t *testing.T, parts *fetchParts) (built, *fetchConfig) {
 		t.Helper()
 		client := newProwlarrClient(nil)
-		fetch := newFetchConfig(t.Context(), parts, outboundKeys{}, time.Now, gs, client)
+		fetch := newFetchConfig(t.Context(), parts, outboundKeys{}, time.Now, gs, client, nil)
 		return buildScout(t.Context(), &d, db, &indexer.Feed{}, parts, gs, &aniListBudget{}, fetch, &indexer.Upstreams{Live: fetch.upstream}, client), fetch
 	}
 	t.Run("no arr builds hermetically", func(t *testing.T) {

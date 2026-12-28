@@ -33,9 +33,10 @@ const (
 	LatchNoProgress = "no_progress"
 )
 
-// ScopeFacts are one Prowlarr scope's calls since the process started:
-// LastAt is when the last call was sent, LastClass its failure class ("" when
-// it succeeded) and LastError its text through the upstream's text rule
+// ScopeFacts are one Prowlarr scope's calls: the counts since the process
+// started and, since ScopeCalls.Bind, the last call and the latch. LastAt is
+// when that call was sent, LastClass its failure class ("" when it succeeded)
+// and LastError its text through the upstream's text rule
 // (TestScopeCallsRedactTheRecordedError); HarvestLatch is the latch the
 // last harvest run that queried the scope left on it, "" for none.
 type ScopeFacts struct {
@@ -58,6 +59,8 @@ type ScopeCalls struct {
 }
 
 type scopeState struct {
+	// bind is the binding whose calls set the last call and the latch.
+	bind  *callgate.Binding
 	facts ScopeFacts
 }
 
@@ -91,17 +94,32 @@ func (c *ScopeCalls) state(scope string) *scopeState {
 	return s
 }
 
-// call records one call on scope sent at sent that took latency; redacted is
-// the error text record redacted.
-func (c *ScopeCalls) call(scope string, sent time.Time, latency time.Duration, class, redacted string) {
+// Bind starts scope's last call and latch anew for the calls on b, which
+// alone set them from now on: what a call on the URL or key b replaced still
+// answers is only counted.
+func (c *ScopeCalls) Bind(scope string, b *callgate.Binding) {
 	if c == nil {
 		return
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s := c.state(scope)
+	s.bind, s.facts = b, ScopeFacts{Failures: s.facts.Failures, Successes: s.facts.Successes}
+}
+
+// call records one call of u sent at sent that took latency; redacted is
+// the error text record redacted.
+func (c *ScopeCalls) call(u *upstream, sent time.Time, latency time.Duration, class, redacted string) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s := c.state(u.name)
 	f := &s.facts
-	f.Observed, f.LastAt, f.Latency, f.LastClass, f.LastError = true, sent, latency, class, redacted
+	if s.bind == u.bind {
+		f.Observed, f.LastAt, f.Latency, f.LastClass, f.LastError = true, sent, latency, class, redacted
+	}
 	if class == "" {
 		f.Successes++
 	} else {
@@ -112,14 +130,16 @@ func (c *ScopeCalls) call(scope string, sent time.Time, latency time.Duration, c
 	}
 }
 
-// harvested records the latch one harvest run left on scope.
-func (c *ScopeCalls) harvested(scope, latch string) {
+// harvested records the latch one harvest run left on u's scope.
+func (c *ScopeCalls) harvested(u *upstream, latch string) {
 	if c == nil {
 		return
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.state(scope).facts.HarvestLatch = latch
+	if s := c.state(u.name); s.bind == u.bind {
+		s.facts.HarvestLatch = latch
+	}
 }
 
 // callClass is the failure class err is counted under.
@@ -146,8 +166,8 @@ func (u *upstream) record(sent time.Time, latency time.Duration, err error, aban
 		return
 	}
 	if err == nil {
-		u.calls.call(u.name, sent, latency, "", "")
+		u.calls.call(u, sent, latency, "", "")
 		return
 	}
-	u.calls.call(u.name, sent, latency, callClass(err), u.text(err.Error()))
+	u.calls.call(u, sent, latency, callClass(err), u.text(err.Error()))
 }

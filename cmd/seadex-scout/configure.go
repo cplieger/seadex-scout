@@ -351,8 +351,10 @@ type fetchConfig struct {
 	// root is the composition root's context, each Bind's.
 	root  context.Context
 	gates *gates.Gates
-	// prowlarr is the client every Prowlarr call dials through.
+	// prowlarr is the client every Prowlarr call dials through, and calls
+	// what those calls are recorded in.
 	prowlarr *http.Client
+	calls    *indexer.ScopeCalls
 	// live is the Indexer configuration every Prowlarr caller captures now
 	// (upstream), replaced whole.
 	live atomic.Pointer[indexer.UpstreamConfig]
@@ -368,13 +370,13 @@ type fetchConfig struct {
 
 // newFetchConfig is the fetch configuration of the parts p and the outbound
 // keys read at start, whose arr walks stamp their snapshots with now, whose
-// keys are bound under ctx and whose Prowlarr calls dial through prowlarr;
-// bind hands it to the scout.
-func newFetchConfig(ctx context.Context, p *fetchParts, keys outboundKeys, now func() time.Time, gs *gates.Gates, prowlarr *http.Client) *fetchConfig {
+// keys are bound under ctx and whose Prowlarr calls dial through prowlarr and
+// are recorded in calls; bind hands it to the scout.
+func newFetchConfig(ctx context.Context, p *fetchParts, keys outboundKeys, now func() time.Time, gs *gates.Gates, prowlarr *http.Client, calls *indexer.ScopeCalls) *fetchConfig {
 	c := configured{fetchParts: *p, keys: keys}
 	f := &fetchConfig{
 		cadence: passes.NewCadenceSource(cadenceOf(&p.checks), p.checks.ChangedAt()),
-		now:     now, root: ctx, gates: gs, prowlarr: prowlarr, saved: c, applied: c,
+		now:     now, root: ctx, gates: gs, prowlarr: prowlarr, calls: calls, saved: c, applied: c,
 		arrs: newArrSet(ctx, &p.connections, arrTagsOf(&p.filters), keys, gs, now),
 	}
 	live := c.upstream()
@@ -470,7 +472,8 @@ func gateURLs(conn *settings.Connections, ix *settings.Indexer) gates.URLs {
 
 // bindProwlarr gives each scope of next its gate and binding: live's own while
 // the scope's Torznab URL and key stand, so the work on it goes on, else a new
-// one. It returns the bindings of live that next replaces.
+// one, for which the scope's last verdict starts anew. It returns the bindings
+// of live that next replaces.
 func (f *fetchConfig) bindProwlarr(next, live *indexer.UpstreamConfig) (replaced []*callgate.Binding) {
 	next.Gates = make(map[string]indexer.ScopeGate, len(feedscope.Names()))
 	for _, scope := range feedscope.Names() {
@@ -483,7 +486,9 @@ func (f *fetchConfig) bindProwlarr(next, live *indexer.UpstreamConfig) (replaced
 			replaced = append(replaced, sg.Binding)
 		}
 		g := f.gates.Gate(gates.Prowlarr(scope))
-		next.Gates[scope] = indexer.ScopeGate{Gate: g, Binding: g.Bind(f.root, masked.NewSecret(next.ProwlarrAPIKey))}
+		sg = indexer.ScopeGate{Gate: g, Binding: g.Bind(f.root, masked.NewSecret(next.ProwlarrAPIKey))}
+		f.calls.Bind(scope, sg.Binding)
+		next.Gates[scope] = sg
 	}
 	return replaced
 }

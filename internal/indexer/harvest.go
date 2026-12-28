@@ -158,8 +158,10 @@ func (h *harvester) harvestTitles(ctx context.Context, ups []*upstream, feeds ma
 			break
 		}
 	}
-	for scope := range run.latches.queried {
-		h.calls.harvested(scope, run.latches.kind[scope])
+	for _, u := range ups {
+		if run.latches.queried[u.name] {
+			h.calls.harvested(u, run.latches.kind[u.name])
+		}
 	}
 	// last is the rotation position the run advanced through run.cursor - the last
 	// group that CONSUMED a query - or the loaded value when none did.

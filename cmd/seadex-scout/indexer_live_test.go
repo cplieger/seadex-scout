@@ -402,3 +402,56 @@ func TestASaveCutsOffOnlyTheScopeItMoves(t *testing.T) {
 		})
 	}
 }
+
+// TestASavedTargetStartsTheScopesVerdictAnew: a Prowlarr failure belongs to
+// the Torznab URL and key it came from. Once a save replaced one, the next
+// pass reads the scope Unknown, also after a search already sent to the old
+// one failed later, and the failures stay counted.
+func TestASavedTargetStartsTheScopesVerdictAnew(t *testing.T) {
+	for name, edit := range map[string]func(up *upstreamFakes, x *wire.IndexerSave){
+		"another URL": func(up *upstreamFakes, x *wire.IndexerSave) { x.NyaaTorznabURL = up.prowlarr.URL + "/3/api" },
+		"another key": func(_ *upstreamFakes, x *wire.IndexerSave) { x.ProwlarrKey = new("live-prowlarr-sentinel-2") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			keys := liveKeys
+			up := newUpstreamFakes(t)
+			p := newPassHarness(t, up, harnessOptions{feed: true, keys: &keys})
+			owner := p.ownerSession(t, time.Now())
+			serveFactsLibrary(t, up, p.clock.now(), false)
+			afterAPass := func(t *testing.T) wire.HealthDetail {
+				t.Helper()
+				p.clock.advance(time.Hour)
+				p.run(t.Context(), passes.KindFull)
+				var d wire.HealthDetail
+				p.readAPI(t, owner, "/api/health/prowlarr:nyaa", &d)
+				return d
+			}
+			up.failProwlarr(http.StatusNotFound)
+			p.torznab(t, nyaaSearch, keys.feedKey)
+			if d := afterAPass(t); d.Component.State != wire.HealthDegraded || d.Prowlarr.LastError == "" {
+				t.Fatalf("prowlarr:nyaa after a failed search = %+v %+v, want degraded with its error", d.Component, d.Prowlarr)
+			}
+
+			reached, release := up.hold(fakeProwlarr)
+			done := make(chan string, 1)
+			go func() { done <- p.torznab(t, nyaaSearch, keys.feedKey) }()
+			<-reached
+			p.saveIndexer(t, owner, func(x *wire.IndexerSave) { edit(up, x) })
+			release()
+			<-done
+			d := afterAPass(t)
+			if d.Component.State != wire.HealthUnknown || d.Prowlarr.LastClass != "" || d.Prowlarr.LastError != "" || d.Prowlarr.LastAt != nil {
+				t.Errorf("prowlarr:nyaa after the save = %+v %+v, want unknown with no last call", d.Component, d.Prowlarr)
+			}
+			if f := d.Prowlarr.Failures; len(f) != 1 || f[0].Count != 2 {
+				t.Errorf("the scope's failures after the save = %+v, want both counted", f)
+			}
+
+			up.failProwlarr(0)
+			p.torznab(t, nyaaSearch, keys.feedKey)
+			if d := afterAPass(t); d.Component.State != wire.HealthOK || d.Prowlarr.Successes != 1 {
+				t.Errorf("prowlarr:nyaa after a good search = %+v %+v, want ok", d.Component, d.Prowlarr)
+			}
+		})
+	}
+}

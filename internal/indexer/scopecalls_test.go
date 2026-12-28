@@ -220,3 +220,24 @@ func TestScopeCallsHarvestLatch(t *testing.T) {
 		t.Errorf("after a clean run: latch = %q, want none", got.HarvestLatch)
 	}
 }
+
+// TestScopeCallsBindStartsTheLatchAnew: a harvest latch goes with the binding
+// it was left on, and a run that ends on a replaced binding leaves none.
+func TestScopeCallsBindStartsTheLatchAnew(t *testing.T) {
+	calls, saved := NewScopeCalls(), &callgate.Binding{}
+	latch := func() string { return calls.Snapshot()[upstreamNyaa].HarvestLatch }
+	old := &upstream{name: upstreamNyaa}
+	calls.harvested(old, LatchMalformed)
+	calls.Bind(upstreamNyaa, saved)
+	if got := latch(); got != "" {
+		t.Errorf("the latch after Bind = %q, want none", got)
+	}
+	calls.harvested(old, LatchMalformed)
+	if got := latch(); got != "" {
+		t.Errorf("the latch after a run on the replaced binding = %q, want none", got)
+	}
+	calls.harvested(&upstream{name: upstreamNyaa, bind: saved}, LatchRejected)
+	if got := latch(); got != LatchRejected {
+		t.Errorf("the latch after a run on the saved binding = %q, want %q", got, LatchRejected)
+	}
+}
