@@ -61,11 +61,7 @@ func (s *Scout) recheck(ctx context.Context, ids []int) bool {
 	if ctx.Err() != nil {
 		return true
 	}
-	for i := range reads {
-		if rd := &reads[i]; rd.Kept && rd.Item.ReadWhole() {
-			st.Read = append(st.Read, rd.Ref)
-		}
-	}
+	st.Read = readWhole(reads)
 	lib, gone, failed := refreshItems(&st.Library, reads)
 	if failed != nil {
 		return s.recheckDegraded(reasonItemReadFailed, degradedWalkAttrs(failed.Ref.Arr, failed.Err)...)
@@ -149,6 +145,17 @@ func matchedItems(res *match.Result) []arrwalk.ItemRef {
 	}
 	for i := range res.Hidden {
 		add(res.Hidden[i].Item)
+	}
+	return refs
+}
+
+// readWhole are the items of reads the arr answered whole.
+func readWhole(reads []arrwalk.ItemRead) []arrwalk.ItemRef {
+	var refs []arrwalk.ItemRef
+	for i := range reads {
+		if rd := &reads[i]; rd.Kept && rd.Item.ReadWhole() {
+			refs = append(refs, rd.Ref)
+		}
 	}
 	return refs
 }

@@ -114,15 +114,15 @@ func readListenEnv() listenEnv {
 // upstreams and the listener's public URL are built from, as the start read
 // gives them.
 type fetchParts struct {
-	connections settings.Connections
-	indexer     settings.Indexer
-	filters     settings.Filters
-	security    settings.Security
-	checks      settings.Checks
-	// connectionsVersion and filtersVersion are the parts' stored versions, and
 	// connectionsAt is when connections was saved.
+	connectionsAt time.Time
+	connections   settings.Connections
+	indexer       settings.Indexer
+	filters       settings.Filters
+	security      settings.Security
+	checks        settings.Checks
+	// connectionsVersion and filtersVersion are the parts' stored versions.
 	connectionsVersion, filtersVersion uint64
-	connectionsAt                      time.Time
 }
 
 // unreadEffect is what the daemon does while a part cannot be read.
@@ -353,14 +353,6 @@ func (c *configured) address(gate string) string {
 	}[gate]
 }
 
-// fullCheckOwed reports whether the connections were saved since the last full
-// check that ran, at lastFull: only a full check reads what is there now.
-func (f *fetchConfig) fullCheckOwed(lastFull time.Time) bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.applied.connectionsAt.After(lastFull)
-}
-
 // fetchConfig owns the scout's fetch configuration, the timer's cadence and
 // the live Indexer configuration: it builds them from the parts read at
 // start and then from each committed save's part, so it never reads the
@@ -561,6 +553,14 @@ func (f *fetchConfig) forget(old, now *configured) {
 
 // upstream is the live Indexer configuration.
 func (f *fetchConfig) upstream() *indexer.UpstreamConfig { return f.live.Load() }
+
+// fullCheckOwed reports whether the connections were saved since the last full
+// check that ran, at lastFull: only a full check reads what is there now.
+func (f *fetchConfig) fullCheckOwed(lastFull time.Time) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.applied.connectionsAt.After(lastFull)
+}
 
 // key is the key name's connection sends now, zero for a secret that is no
 // outbound key.

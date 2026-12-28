@@ -38,6 +38,15 @@ func (a ask) waits(imported, now time.Time) bool {
 	return a.imported.Equal(imported) && now.Before(a.at.Add(askAgain<<min(a.before, 10)))
 }
 
+// again is the ask made at now for the title's import at imported.
+func (a ask) again(imported, now time.Time) ask {
+	next := ask{at: now, imported: imported}
+	if a.imported.Equal(imported) {
+		next.before = a.before + 1
+	}
+	return next
+}
+
 // tellImports asks for a check of the entries of each title arr imported a
 // file for since the library last read it, so that a finding goes when it is
 // settled. What was read when is stored, so neither a restart nor a check that
@@ -84,12 +93,11 @@ func (w *Watch) unread(r *store.ReadTx, now time.Time, arr string, newest map[in
 	}
 	next = map[int]ask{}
 	for _, item := range slices.Sorted(maps.Keys(read)) {
-		a, before := asked[item]
-		imported := newest[item]
+		a, imported := asked[item], newest[item]
+		if !a.at.IsZero() {
+			next[item] = a
+		}
 		if a.settled(imported, read[item]) || a.waits(imported, now) {
-			if before {
-				next[item] = a
-			}
 			continue
 		}
 		entries, err := w.entriesOf(r, arr, item)
@@ -97,16 +105,9 @@ func (w *Watch) unread(r *store.ReadTx, now time.Time, arr string, newest map[in
 			return nil, nil, err
 		}
 		if len(ids) > 0 && len(ids)+len(entries) > maxEntries {
-			if before {
-				next[item] = a
-			}
 			continue
 		}
-		times := 0
-		if a.imported.Equal(imported) {
-			times = a.before + 1
-		}
-		ids, next[item] = append(ids, entries...), ask{at: now, imported: imported, before: times}
+		ids, next[item] = append(ids, entries...), a.again(imported, now)
 	}
 	return ids, next, nil
 }
