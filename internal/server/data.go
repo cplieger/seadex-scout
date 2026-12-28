@@ -5,12 +5,11 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"os"
+	"path/filepath"
 	"strconv"
 	"time"
 
 	"github.com/cplieger/go/httpwire"
-	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -54,20 +53,14 @@ func (dr *dataRoutes) verify(ctx context.Context, _ httpwire.Call[none, none, no
 	return wire.StoreVerify{Faults: append([]string{}, faults...)}, err
 }
 
-// backup streams a snapshot of the store taken now as an attachment.
+// backup streams a backup of the store made now as an attachment.
 func (dr *dataRoutes) backup(w http.ResponseWriter, r *http.Request) error {
 	release, err := dr.acquire(r.Context())
 	if err != nil {
 		return err
 	}
 	defer release()
-	at := dr.rd.now()
-	path, remove, err := dr.rd.Store.Snapshot(r.Context())
-	if err != nil {
-		return err
-	}
-	defer remove()
-	f, err := os.Open(path)
+	f, err := dr.rd.Store.Snapshot(r.Context())
 	if err != nil {
 		return err
 	}
@@ -77,12 +70,12 @@ func (dr *dataRoutes) backup(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(downloadWriteTimeout))
-	h := w.Header()
+	h, name := w.Header(), filepath.Base(f.Name())
 	h.Set("Content-Type", "application/octet-stream")
-	h.Set("Content-Disposition", `attachment; filename="`+store.BackupName(at)+`"`)
+	h.Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	h.Set("Content-Length", strconv.FormatInt(fi.Size(), 10))
 	session := principalFrom(r.Context()).SessionID
-	dr.log.InfoContext(r.Context(), "store backup download", "session_id", session, "file", store.BackupName(at))
+	dr.log.InfoContext(r.Context(), "store backup download", "session_id", session, "file", name)
 	if _, err := io.Copy(w, f); err != nil {
 		dr.log.WarnContext(r.Context(), "store backup download ended early", "session_id", session, "err", err)
 	}

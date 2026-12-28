@@ -1,11 +1,13 @@
 package main
 
 import (
+	"io"
 	"testing"
 	"time"
 
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -21,12 +23,9 @@ func TestRestoreNotice(t *testing.T) {
 	f.serve(t, p.up, p.clock.now())
 	p.runExecuted(t, passes.KindFull)
 	p.clock.advance(time.Minute)
-	backup, err := p.c.db.db.Backup(t.Context(), p.clock.now())
-	if err != nil {
-		t.Fatalf("Backup: %v", err)
-	}
+	backup := storetest.Backup(t, p.c.db.db)
 	p.close(t)
-	if code := runStoreCommand([]string{"restore", backup}, p.deps.dir); code != 0 {
+	if code := runStoreCommand([]string{"restore", backup}, p.deps.dir, io.Discard, t.Output()); code != 0 {
 		t.Fatalf("store restore exit = %d, want 0", code)
 	}
 	p.reopen(t, harnessOptions{})
@@ -41,8 +40,8 @@ func TestRestoreNotice(t *testing.T) {
 		return out
 	}
 	n := restored()
-	if len(n) != 1 || n[0].At == nil || time.Since(*n[0].At) > time.Minute {
-		t.Fatalf("store_restored notices = %+v, want one of now", n)
+	if len(n) != 1 || n[0].At == nil || time.Since(*n[0].At) > time.Minute || n[0].BackupAt == nil || time.Since(*n[0].BackupAt) > time.Minute {
+		t.Fatalf("store_restored notices = %+v, want one of now, of a backup of now", n)
 	}
 	wantFullFirstPass(t, p, "a restore")
 	p.reopen(t, harnessOptions{})

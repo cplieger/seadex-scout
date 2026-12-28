@@ -64,11 +64,13 @@ func TestOpen(t *testing.T) {
 		}
 	})
 	t.Run("a store that is gone beside its backups is no first start", func(t *testing.T) {
-		dir, backups := t.TempDir(), t.TempDir()
-		if err := os.WriteFile(filepath.Join(backups, "seadex-scout-20261106T030000.000Z.db"), nil, 0o600); err != nil {
+		dir := t.TempDir()
+		st := open(t, dir, store.Options{})
+		storetest.Backup(t, st)
+		if err := errors.Join(st.Close(), os.RemoveAll(store.LiveDir(dir))); err != nil {
 			t.Fatal(err)
 		}
-		oerr := held(t, dir, store.Options{BackupDir: backups}, store.ReasonUnreadable)
+		oerr := held(t, dir, store.Options{}, store.ReasonUnreadable)
 		defer func() { _ = oerr.Release() }()
 		if !errors.Is(oerr, sqlitestore.ErrMissing) {
 			t.Errorf("Open = %v, want ErrMissing", oerr)
@@ -115,17 +117,6 @@ func TestOpen(t *testing.T) {
 			t.Fatal(err)
 		}
 		_ = held(t, dir, store.Options{}, store.ReasonUnreadable).Release()
-	})
-	t.Run("what a crash left of a download goes", func(t *testing.T) {
-		backups := t.TempDir()
-		left := filepath.Join(backups, ".snapshot-123")
-		if err := os.Mkdir(left, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		storetest.Open(t, func(o *store.Options) { o.BackupDir = backups })
-		if _, err := os.Stat(left); !os.IsNotExist(err) {
-			t.Errorf("the old copy: %v, want gone", err)
-		}
 	})
 }
 

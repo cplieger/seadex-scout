@@ -295,8 +295,9 @@ func Prowlarr(f *ProwlarrFacts) Verdict {
 
 // StoreFacts are the store's facts, all held in memory.
 type StoreFacts struct {
-	Damaged      bool
-	BackupFailed bool
+	// Backup is what is wrong with the backups, one of backup.Conditions.
+	Backup  string
+	Damaged bool
 }
 
 // Store is the store's rule.
@@ -304,8 +305,8 @@ func Store(f StoreFacts) Verdict {
 	switch {
 	case f.Damaged:
 		return Verdict{State: Failing, Reason: "store_corrupt"}
-	case f.BackupFailed:
-		return Verdict{State: Degraded, Reason: "backup_failed"}
+	case f.Backup != "":
+		return Verdict{State: Degraded, Reason: f.Backup}
 	default:
 		return Verdict{State: OK}
 	}

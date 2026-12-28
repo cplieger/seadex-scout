@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/sqlitestore/backup"
 	"github.com/cplieger/seadex-scout/internal/activity"
 	"github.com/cplieger/seadex-scout/internal/grablog"
 	"github.com/cplieger/seadex-scout/internal/library"
@@ -30,12 +31,11 @@ func quiet(b *testing.B) {
 	b.Cleanup(func() { slog.SetDefault(prev) })
 }
 
-// BenchmarkViewDuringBackup measures one point View read while Backup runs
+// BenchmarkViewDuringBackup measures one point View read while backups run
 // in a loop and a writer commits.
 func BenchmarkViewDuringBackup(b *testing.B) {
 	quiet(b)
-	backupDir := b.TempDir()
-	st := storetest.Open(b, func(o *store.Options) { o.BackupDir = backupDir })
+	st := storetest.Open(b)
 	storetest.Write(b, st, func(tx *store.Tx) error {
 		_, err := tx.Exec(`with recursive n(i) as (select 1 union all select i + 1 from n where i < ?)
 			insert into overrides (al_id, record, version, saved_at) select i, '{"title":"Series ' || i || '"}', 1, 1 from n`, benchRows)
@@ -65,7 +65,7 @@ func BenchmarkViewDuringBackup(b *testing.B) {
 		first := sync.OnceFunc(func() { close(started) })
 		defer first()
 		for ctx.Err() == nil {
-			if _, err := st.Backup(ctx, time.Now()); err != nil {
+			if _, err := st.Backups().Run(ctx, backup.ByHand, ""); err != nil {
 				fail(err)
 				return
 			}

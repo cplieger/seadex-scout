@@ -83,7 +83,6 @@ func applyTestHooks() error {
 // moveConfigDir moves every path under /config into dir.
 func moveConfigDir(dir string) {
 	defaultDataDir = dir
-	defaultBackupDir = filepath.Join(dir, "backups")
 	defaultTriggerSocketPath = filepath.Join(dir, "run", "trigger.sock")
 	defaultAdminSocketPath = filepath.Join(dir, "run", "admin.sock")
 	defaultSetupTokenPath = filepath.Join(dir, "run", "setup-token")

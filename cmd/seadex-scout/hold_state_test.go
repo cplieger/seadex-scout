@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -19,6 +20,7 @@ import (
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
 // truncatedStore writes a store file and cuts it to three pages, so the
@@ -32,8 +34,23 @@ func truncatedStore(t *testing.T, dir string) string {
 	return path
 }
 
+// backUp leaves a backup of another store in dir and answers its name.
+func backUp(t *testing.T, dir string) string {
+	t.Helper()
+	st := storetest.Open(t)
+	name := storetest.Backup(t, st)
+	f, err := st.Backups().List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(f.Dir, store.BackupsDir(dir)); err != nil {
+		t.Fatal(err)
+	}
+	return name
+}
+
 // holdCommands are the two offline remedies every hold answer names.
-var holdCommands = []string{"seadex-scout store restore <backup>", "seadex-scout store reset"}
+var holdCommands = []string{"seadex-scout store restore <backup>", "seadex-scout store reset seadex-scout"}
 
 func TestHoldState(t *testing.T) {
 	cases := map[string]struct {
@@ -55,15 +72,10 @@ func TestHoldState(t *testing.T) {
 			marks := healthmark.New()
 			defer marks.Close()
 			d := storeDeps(t, dir, marks)
-			d.open.BackupDir = filepath.Join(dir, "backups")
-			const older, newest = "seadex-scout-20261107T120000.000Z.db", "seadex-scout-20261108T120000.000Z.db"
-			if err := os.MkdirAll(d.open.BackupDir, 0o700); err != nil {
+			newest := backUp(t, dir)
+			damaged := filepath.Join(store.BackupsDir(dir), "seadex-scout-20991231T000000Z.db")
+			if err := os.WriteFile(damaged, nil, 0o600); err != nil {
 				t.Fatal(err)
-			}
-			for _, b := range []string{older, newest} {
-				if err := os.WriteFile(filepath.Join(d.open.BackupDir, b), nil, 0o600); err != nil {
-					t.Fatal(err)
-				}
 			}
 			_, held, err := openOrHold(t.Context(), &d)
 			if err != nil || held == nil || held.Reason != tc.class {
@@ -71,7 +83,7 @@ func TestHoldState(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = held.Release() })
 			sentence := "the store cannot be opened (" + string(tc.class) + "); stop the container and run " +
-				"seadex-scout store restore <backup> or seadex-scout store reset"
+				"seadex-scout store restore <backup> or seadex-scout store reset seadex-scout"
 			if got := failingHealth(marks); !slices.Equal(got, []string{"seadex-scout is starting or stopping", sentence}) {
 				t.Errorf("failing health checks before Ready = %v, want the status's sentence and %q", got, sentence)
 			}
@@ -100,7 +112,7 @@ func TestHoldState(t *testing.T) {
 				ownHealth(ctx, marks)
 				go func() {
 					defer close(done)
-					serveHold(ctx, held, d.open.BackupDir, marks)
+					serveHold(ctx, &d, held)
 				}()
 				synctest.Wait()
 				code, body := getHealthz(t, srv)
@@ -161,16 +173,12 @@ func TestHoldStateKeepsTheLock(t *testing.T) {
 		t.Fatalf("open = hold %v, error %v; want the hold state", held, err)
 	}
 	t.Cleanup(func() { _ = held.Release() })
-	backup := writeStoreFile(t, t.TempDir())
-	rec := capture.Default(t)
-	if code := runStoreCommand([]string{"restore", backup}, dir); code != 1 {
-		t.Errorf("store restore while the daemon holds = exit %d, want 1", code)
-	}
-	if n := rec.CountLevel(slog.LevelError, "stop the container first"); n != 1 {
-		t.Errorf("store restore while the daemon holds: %v, want one ERROR saying to stop the container first", rec.Messages())
+	var said strings.Builder
+	if code := runStoreCommand([]string{"reset", "seadex-scout"}, dir, io.Discard, &said); code != 1 || !strings.Contains(said.String(), "is running. Stop it first.") {
+		t.Errorf("store reset while the daemon holds = exit %d, %q; want 1 and to stop it first", code, said.String())
 	}
 	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(before, after) {
-		t.Errorf("the refused restore changed the store file (read error %v)", err)
+		t.Errorf("the refused reset changed the store file (read error %v)", err)
 	}
 }
 

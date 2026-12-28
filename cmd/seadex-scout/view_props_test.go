@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -1493,10 +1494,7 @@ func TestARestoreTellsNothingAgain(t *testing.T) {
 	if items == "" {
 		t.Fatal("the fixture serves no feed item, so the restore has none to keep")
 	}
-	backup, err := p.c.db.db.Backup(t.Context(), p.clock.now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	backup := storetest.Backup(t, p.c.db.db)
 
 	f.copies[2].Group = otherGroup
 	f.serve(t, up, p.clock.now())
@@ -1507,7 +1505,7 @@ func TestARestoreTellsNothingAgain(t *testing.T) {
 	f.copies[2].Group = bestGroup
 	f.serve(t, up, p.clock.now())
 	p.close(t)
-	if code := runStoreCommand([]string{"restore", backup}, p.dir); code != 0 {
+	if code := runStoreCommand([]string{"restore", backup}, p.dir, io.Discard, t.Output()); code != 0 {
 		t.Fatalf("store restore exit = %d, want 0", code)
 	}
 	p.compose(t, o)

@@ -91,6 +91,7 @@ Settings live in seadex-scout's store, the folder `/config/sqlite-live`, and eac
 | `SEADEX_SCOUT_ALLOWED_HOSTS` | Optional. Extra host names the web UI, the indexer, `/healthz`, `/readyz` and `/metrics` answer on, separated by commas, such as `nas.lan`. An IP address, `localhost` and the public URL in Settings, Security need no entry. A Sonarr, Radarr or Prowlarr that calls the indexer by container name, such as `http://seadex-scout:9118/nyaa`, or by a host name such as `nyaa.example.com`, needs that name here, and so does a scraper or uptime probe that calls the container by name, such as `seadex-scout:8119`. An entry that is not a host name is ignored: the start log names its position, and the Credentials health component is Degraded with `host_setting_refused` until a restart with the variable fixed. | _(unset)_ |
 | `OPS_LISTEN_ADDR` | The address of `/healthz`, `/readyz` and `/metrics`, `host:port`. `seadex-scout health` probes it. It must use another port than `9118`, or the start fails. A blank value uses the default. | `:8119` |
 | `SEADEX_SCOUT_TRUSTED_PROXIES` | Optional. The reverse proxies, as IP addresses separated by commas, whose `X-Forwarded-For` names the client. Each entry is one address; a range, such as a container network's subnet, is ignored with an error. A listed proxy is the only peer whose `X-Forwarded-Proto: https` counts. Behind an HTTPS proxy that is not listed, every request reads as plain HTTP, so setup, sign-in, Settings and the API are refused. | _(unset)_ |
+| `TZ` | Optional. The time zone of the nightly backup at 3 o'clock, such as `Europe/Paris`. The log stays in UTC. | `UTC` |
 | `LOG_LEVEL` | `debug`, `info`, `warn` or `error`. No alert rule reads the log. | `info` |
 | `LOG_FORMAT` | `json` or `text`. | `json` |
 
@@ -111,7 +112,7 @@ The settings most people change:
 
 | Mount | Description |
 | --- | --- |
-| `/config` | The store, the folder `sqlite-live`, which holds the settings, the overrides and the indexer's feed, its backups, and the key file `keys/seadex-scout.key`, which seals the store's secrets. `SEADEX_SCOUT_KEY_PATH` moves the key file. |
+| `/config` | The store, the folder `sqlite-live`, which holds the settings, the overrides and the indexer's feed, its backups in `backups`, your account in `accounts.db`, and the key file `keys/seadex-scout.key`, which seals the store's secrets. `SEADEX_SCOUT_KEY_PATH` moves the key file. |
 
 | Port | Description |
 | --- | --- |
@@ -146,14 +147,38 @@ The image has a Docker healthcheck. [Knowing the app is alive](docs/monitoring.m
 - The container restarts on each save, and the log says `store write failed` with `cause` `ENOSPC`, `EROFS` or `EIO`. `/config` is full, read-only or failing. Free space or fix the volume; the write that failed answered that it may have been saved, so check it once seadex-scout is back.
 - The container restarts in a loop, and the log says `seadex-scout failed`. Another program holds `9118` or `OPS_LISTEN_ADDR`'s `8119`, which happens under host networking, or `OPS_LISTEN_ADDR` uses port `9118`. Stop that program, or give `OPS_LISTEN_ADDR` another port.
 - The browser shows `seadex-scout does not answer on this address`. You opened the web UI by a name it does not know. Open it by IP address, save the name as the public URL in Settings, Security, or add it to `SEADEX_SCOUT_ALLOWED_HOSTS` and restart.
-- The web UI and the indexer answer `503` with `seadex-scout's store cannot be opened`, the log repeats `the store cannot be opened` every 10 minutes, and the container is unhealthy. The store in `/config/sqlite-live` is unreadable, was written by another version, or an update could not change it. seadex-scout holds: it runs no check, keeps the store locked and changes nothing in it. The 503 text and the log's `reason` name the cause. With `store_format`, start the version that wrote the store. With `store_update_failed`, free space on `/config` and restart. Otherwise stop the container and restore a backup or start a new store, as [Backups](#backups) shows.
+- The web UI and the indexer answer `503` with `seadex-scout's store cannot be opened`, the log repeats `the store cannot be opened` every 10 minutes, and the container is unhealthy. The store in `/config/sqlite-live` is unreadable, was written by another version, or an update could not change it. seadex-scout holds: it runs no check, keeps the store locked and changes nothing in it. The 503 text and the log's `reason` name the cause. With `store_format`, start the version that wrote the store. With `store_update_failed`, free space on `/config` and restart. Otherwise stop the container and run `docker compose run --rm seadex-scout store check`, which says what is wrong and what to do. [Backups](#backups) has the other commands.
 
 ### Backups
 
-After each daily full check, seadex-scout writes a backup of its store to `/config/backups/seadex-scout-<UTC time>.db` and keeps the newest 7. Two commands repair the store. Stop the container first, then run either in a one-off container, such as `docker compose run --rm seadex-scout store reset`, and start the container again afterwards. While seadex-scout runs with its store open, both refuse with `stop the container first` and change nothing. When the store cannot be opened, the log's ERROR line names the newest backup in `newest_backup`.
+seadex-scout backs up its store at 3 o'clock every night, by the time zone in `TZ`, and once right after the first start. It makes a missed backup after the next start and tries a failed one again every hour. The backups lie in `/config/backups`, named `seadex-scout-<UTC time>.db`, and the newest 7 stay. When nothing has changed since the night before, the new backup takes the place of that one, so the 7 reach further back. While a backup is made, `/config` needs room for up to two more copies of the store.
 
-- `seadex-scout store restore /config/backups/<file>.db` puts a backup in place. The files it replaces stay in a folder `before-<number>` inside `/config/sqlite-live` for 30 days. The indexer's keys, and the Sonarr, Radarr and Prowlarr keys whose address the backup does not change, are taken over from the current store. It refuses a backup it cannot read and changes nothing. If the current store is damaged, it stops and says so; add `--without-today` to go on without it. Then enter the keys of Sonarr, Radarr and Prowlarr again in Settings, and revoke again any key of the indexer you revoked after the backup, because the backup brings it back.
-- `seadex-scout store reset` moves the current store to `/config/sqlite-live.<UTC time>.old` and starts a new, empty one. Your account stays. You enter the settings again, and the first check reads everything else from Sonarr, Radarr and SeaDex.
+A backup holds your settings, overrides, feed keys, dismissals and history. It holds no API key or other secret, and nothing the next full check reads again. Your account is not in it either. The account lies in `/config/accounts.db`, which none of the commands below changes.
+
+Let your own backup program copy `/config/backups` and leave out `/config/sqlite-live`, whose files are in use. Leave out names that begin with `.partial-` too, which are backups still being made. To save your account and the key file as well, copy `/config` while the container is stopped.
+
+To check, restore or empty the store, first stop the container with `docker compose stop seadex-scout`. Then run one of these commands, and start the container again with `docker compose up -d seadex-scout`.
+
+| Command | What it does |
+| --- | --- |
+| `docker compose run --rm seadex-scout store check` | Reads the whole store and says what is wrong and what to do. |
+| `docker compose run --rm seadex-scout store backup` | Makes a backup now. The newest 7 made this way stay beside the 7 nightly ones. |
+| `docker compose run --rm seadex-scout store backups` | Lists the backups, and the older stores that can come back. |
+| `docker compose run --rm seadex-scout store restore <backup>` | Takes a backup back. Give its name from the list. |
+| `docker compose run --rm seadex-scout store back` | Returns to the store from before the last update, restore or reset. |
+| `docker compose run --rm seadex-scout store reset seadex-scout` | Starts a new, empty store. You enter the settings again. |
+
+While seadex-scout runs, `backups` still lists, and every other command answers `seadex-scout is running. Stop it first.` and changes nothing. What `restore`, `back` and `reset` replace stays in `/config/sqlite-live` for 30 days. After a reset, the backups of the old store stay until you delete them. `store help` lists every command and option.
+
+A restore replaces what was saved since the backup, with these exceptions:
+
+- Your feed keys stay as they are today. Sonarr and Radarr go on reading the feed, and a revoked key stays revoked.
+- The API keys of Sonarr, Radarr and Prowlarr, the AnimeBytes passkey and the OIDC client secret stay when the backup has the same address for them. Enter any other again in Settings.
+- The library and the SeaDex catalogue are empty until the full check that follows the next start.
+
+If the current store is damaged, `restore` says so and changes nothing. Add `--without-today` to go on without it. Then enter every API key and other secret again. Revoke again each feed key you revoked after the backup, because the backup brings it back.
+
+On a new server, put your saved backups into `/config/backups` before the first start. seadex-scout then waits for a restore instead of starting empty. After the restore, create your account again and enter every API key and other secret. A backup you downloaded goes into the same folder.
 
 ## Monitoring
 

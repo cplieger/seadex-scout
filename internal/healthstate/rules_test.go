@@ -189,8 +189,8 @@ func TestStoreRule(t *testing.T) {
 	runRule(t, func(f *healthstate.StoreFacts) healthstate.Verdict { return healthstate.Store(*f) }, map[string]ruleCase[healthstate.StoreFacts]{
 		"ok":                               {healthstate.StoreFacts{}, v(healthstate.OK, "")},
 		"failing on a damaged file":        {healthstate.StoreFacts{Damaged: true}, v(healthstate.Failing, "store_corrupt")},
-		"degraded when the backup failed":  {healthstate.StoreFacts{BackupFailed: true}, v(healthstate.Degraded, "backup_failed")},
-		"a damaged file outranks a backup": {healthstate.StoreFacts{BackupFailed: true, Damaged: true}, v(healthstate.Failing, "store_corrupt")},
+		"degraded when a backup is late":   {healthstate.StoreFacts{Backup: "backup_late"}, v(healthstate.Degraded, "backup_late")},
+		"a damaged file outranks a backup": {healthstate.StoreFacts{Backup: "backup_failed", Damaged: true}, v(healthstate.Failing, "store_corrupt")},
 	})
 }
 

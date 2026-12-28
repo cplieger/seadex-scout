@@ -55,7 +55,7 @@ type holdError struct{ reason string }
 
 func (e *holdError) Error() string {
 	return "the store cannot be opened (" + e.reason + "); stop the container and run " +
-		"seadex-scout store restore <backup> or seadex-scout store reset"
+		"seadex-scout store restore <backup> or seadex-scout store reset seadex-scout"
 }
 
 // The subcommands, each its route's path on the socket.

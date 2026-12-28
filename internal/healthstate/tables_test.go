@@ -2,8 +2,6 @@ package healthstate_test
 
 import (
 	"errors"
-	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -360,32 +358,6 @@ func TestObserveMappingCountsFromTheFailedRun(t *testing.T) {
 
 func TestStoreComponent(t *testing.T) {
 	verdict := func(f *fixture) healthstate.Verdict { return healthstate.Store(healthstate.StoreFactsOf(f.st)) }
-
-	t.Run("backup_failed while the last backup failed, ok after the next", func(t *testing.T) {
-		blocked := filepath.Join(t.TempDir(), "backups")
-		f := openStore(t, func(o *store.Options) { o.BackupDir = blocked })
-		if got := verdict(f); got.State != healthstate.OK {
-			t.Fatalf("before any backup = %+v, want OK", got)
-		}
-		if err := os.WriteFile(blocked, []byte("not a directory"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := f.st.Backup(t.Context(), t0); err == nil {
-			t.Fatal("a backup into a file path succeeded")
-		}
-		if got := verdict(f); got != v(healthstate.Degraded, "backup_failed") {
-			t.Errorf("after a failed backup = %+v, want Degraded backup_failed", got)
-		}
-		if err := os.Remove(blocked); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := f.st.Backup(t.Context(), t0.Add(time.Hour)); err != nil {
-			t.Fatalf("second backup: %v", err)
-		}
-		if got := verdict(f); got.State != healthstate.OK {
-			t.Errorf("after a good backup = %+v, want OK", got)
-		}
-	})
 
 	t.Run("a write nobody knows the end of gives no store verdict", func(t *testing.T) {
 		var db *sqlitestore.DB

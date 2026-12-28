@@ -1,0 +1,109 @@
+package main
+
+import (
+	"context"
+	"os"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/sqlitestore/backup"
+	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/wire"
+)
+
+// blockBackups puts a file in the place of the backups' folder until unblock.
+func (p *passHarness) blockBackups(t harnessT) (unblock func()) {
+	t.Helper()
+	dir := p.backups(t).Dir
+	for _, err := range []error{os.MkdirAll(dir, 0o700), os.Rename(dir, dir+".aside"), os.WriteFile(dir, nil, 0o600)} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	return func() {
+		for _, err := range []error{os.Remove(dir), os.Rename(dir+".aside", dir)} {
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+// backups is the list of the store's backups.
+func (p *passHarness) backups(t harnessT) backup.Folder {
+	t.Helper()
+	f, err := p.c.db.db.Backups().List(t.Context())
+	if err != nil {
+		t.Fatalf("list the backups: %v", err)
+	}
+	return f
+}
+
+// TestNightlyBackup runs the daemon's nights: the first backup is made at
+// once and the next at the hour, a failed one is told on the status page and
+// to the alert rules, and an hour later it is made again.
+func TestNightlyBackup(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		capture.Default(t)
+		p := openPassHarness(t, t.TempDir(), newMemoryFakes(t), harnessOptions{inBubble: true, seed: []settings.Part{&settings.Connections{}}})
+		ctx, cancel := context.WithCancel(t.Context())
+		var loop sync.WaitGroup
+		defer func() { cancel(); loop.Wait() }()
+		loop.Go(func() { p.c.db.db.Backups().Nights(ctx, backupHour) })
+		tonight := time.Date(time.Now().Year(), time.Now().Month(), time.Now().Day()+1, backupHour(), 0, 0, 0, time.Local)
+		change := func(tx *store.Tx) error { _, err := tx.Seq(); return err }
+		at := func(when time.Time, what string, backups int, state wire.HealthState, reason string) {
+			t.Helper()
+			time.Sleep(time.Until(when.Add(time.Minute)))
+			synctest.Wait()
+			wantAPIStore(t, p.c.reads, what, state, reason)
+			page := p.scrape(t)
+			for _, code := range backup.Conditions() {
+				active := 0.0
+				if code == reason {
+					active = 1
+				}
+				page.want(t, what, seriesProblem, map[string]string{"class": "fault", "condition": code}, active)
+			}
+			if state != wire.HealthOK {
+				return
+			}
+			if n := len(p.backups(t).Backups); n != backups {
+				t.Errorf("%s: %d backups, want %d", what, n, backups)
+			}
+		}
+
+		at(time.Now(), "after the start", 1, wire.HealthOK, "")
+		p.write(t, change)
+		at(tonight, "after the first night", 2, wire.HealthOK, "")
+		unblock := p.blockBackups(t)
+		night := tonight.AddDate(0, 0, 1)
+		at(night, "while the folder is a file", 0, wire.HealthDegraded, "backup_failed")
+		at(night.Add(150*time.Minute), "when the night's backup is late too", 0, wire.HealthDegraded, "backup_failed")
+		unblock()
+		p.write(t, change)
+		at(night.Add(4*time.Hour), "an hour after the last failed try", 3, wire.HealthOK, "")
+	})
+}
+
+// TestBackupFaultReachesAnOpenPage: a backup is told outside any write, so
+// the minute's look at the feed tells the open pages of it.
+func TestBackupFaultReachesAnOpenPage(t *testing.T) {
+	capture.Default(t)
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	s := p.openStream(t, p.ownerSession(t, time.Now()))
+	unblock := p.blockBackups(t)
+	defer unblock()
+	if _, err := p.c.db.db.Backups().Run(t.Context(), backup.ByHand, ""); err == nil {
+		t.Fatal("a backup into a file was made")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	var loop sync.WaitGroup
+	defer func() { cancel(); loop.Wait() }()
+	loop.Go(func() { runFeedWatch(ctx, &p.c) })
+	p.wantStoreHealth(t, s, "a failed backup")
+}

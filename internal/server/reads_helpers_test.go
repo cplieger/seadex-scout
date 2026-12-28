@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -44,16 +43,14 @@ type readsFixture struct {
 	// as is the credential each request carries: the owner's session
 	// unless a test sets another; nil sends none.
 	as caller
-	// backupDir is the store's Options.BackupDir.
-	backupDir string
 }
 
 func newReadsFixture(t *testing.T) *readsFixture {
 	t.Helper()
 	same := func(s string) string { return s }
 	now := func() time.Time { return readsT0 }
-	f := &readsFixture{backupDir: filepath.Join(t.TempDir(), "backups"), creds: mustCredentials(t)}
-	f.st = storetest.Open(t, func(o *store.Options) { o.BackupDir = f.backupDir })
+	f := &readsFixture{creds: mustCredentials(t)}
+	f.st = storetest.Open(t)
 	rd := &Reads{
 		Build: "v3.0.0-test", Now: now, Store: f.st, Requests: feedRequests{},
 		Inputs: &inputs.Tables{}, View: &view.Tables{}, Settings: &settings.Tables{}, FeedKeys: &feedkeys.Tables{}, Overrides: &overrides.Tables{},

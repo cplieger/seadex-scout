@@ -13,17 +13,21 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"os"
 	"os/signal"
 	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
 
 	"github.com/cplieger/go/health/v2/probe"
 	"github.com/cplieger/go/scheduler/trigger"
+	"github.com/cplieger/go/slogx"
+	"github.com/cplieger/go/sqlitestore/storecmd"
 	"github.com/cplieger/seadex-scout/internal/admin"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/indexer"
@@ -47,10 +51,9 @@ const (
 // kind only.
 const validArgsHint = "valid invocations are health, daemon, poll [--full | --reevaluate], " +
 	"admin temporary-password [--keep-keys], admin setup-token, " +
-	"store restore <backup>, store reset, or no argument"
+	"store <command>, which store help lists, or no argument"
 
-// modeStore is the separate-process store subcommand: `store restore
-// <backup>` and `store reset`.
+// modeStore is the command for the store of a stopped daemon.
 const modeStore = "store"
 
 func main() {
@@ -64,6 +67,11 @@ func main() {
 	}
 
 	args := os.Args[1:]
+	if len(args) > 0 && args[0] == modeStore {
+		// Its answers are for a person, so no JSON line stands between them.
+		configureLogger(os.Stderr, slog.LevelWarn, slogx.Text)
+		os.Exit(runStoreCommand(args[1:], defaultDataDir, os.Stdout, os.Stderr))
+	}
 	if err := validateInvocation(args); err != nil {
 		logInvalidInvocation(err)
 		os.Exit(2)
@@ -87,12 +95,6 @@ func main() {
 		os.Exit(runAdminClient(args[1:], defaultAdminSocketPath))
 	}
 
-	// The store commands open no store of the daemon's: the file they repair
-	// may be what keeps the daemon from starting.
-	if len(args) > 0 && args[0] == modeStore {
-		os.Exit(runStoreCommand(args[1:], defaultDataDir))
-	}
-
 	setupLogging(os.Stdout)
 	if err := run(); err != nil {
 		level, msg := dispatchOutcome(err)
@@ -109,10 +111,6 @@ func main() {
 func validateInvocation(args []string) error {
 	if len(args) > 0 && args[0] == modePoll {
 		_, err := pollKind(args[1:])
-		return err
-	}
-	if len(args) > 0 && args[0] == modeStore {
-		_, err := parseStoreArgs(args[1:])
 		return err
 	}
 	if len(args) > 0 && args[0] == modeAdmin {
@@ -329,6 +327,7 @@ func run() error {
 		}, first)
 	})
 	loops.Go(func() { runCare(ctx, &c) })
+	loops.Go(func() { c.db.db.Backups().Nights(ctx, backupHour) })
 	loops.Go(func() { runWatch(ctx, &c) })
 	loops.Go(func() { runFeedWatch(ctx, &c) })
 
@@ -411,7 +410,7 @@ func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sock
 	}
 	adminDone := serveAdmin(ctx, sockets.admin, admin.Hold(string(held.Reason)))
 	stopListener := startListener(ctx, listeners)
-	serveHold(ctx, held, deps.open.BackupDir, deps.marks)
+	serveHold(ctx, deps, held)
 	stopListener()
 	<-adminDone
 	return nil
@@ -508,72 +507,17 @@ func logListenerStop(ctx context.Context, err error) {
 	}
 }
 
-// The store subcommands.
-const (
-	storeRestore = "restore"
-	storeReset   = "reset"
-)
-
-// withoutTodayFlag lets a restore go on where the store of today cannot be
-// read.
-const withoutTodayFlag = "--without-today"
-
-// storeArgs is a parsed store subcommand; backup and withoutToday are set
-// for restore only.
-type storeArgs struct {
-	cmd          string
-	backup       string
-	withoutToday bool
-}
-
-// parseStoreArgs is the one rule for the arguments after `store`:
-// `restore <backup> [--without-today]` or `reset`.
-func parseStoreArgs(args []string) (storeArgs, error) {
-	switch {
-	case len(args) == 3 && args[0] == storeRestore && args[2] == withoutTodayFlag:
-		return storeArgs{cmd: storeRestore, backup: args[1], withoutToday: true}, nil
-	case len(args) == 2 && args[0] == storeRestore && args[1] != withoutTodayFlag:
-		return storeArgs{cmd: storeRestore, backup: args[1]}, nil
-	case len(args) == 1 && args[0] == storeReset:
-		return storeArgs{cmd: storeReset}, nil
-	}
-	return storeArgs{}, fmt.Errorf("unknown store arguments %q", args)
-}
-
-// runStoreCommand runs `store restore <backup>` or `store reset` on the
-// store in dir and returns the exit code: 0 with one INFO line, or 1 with one
-// ERROR line.
-func runStoreCommand(args []string, dir string) int {
-	a, err := parseStoreArgs(args)
-	if err != nil {
-		logInvalidInvocation(err)
-		return 2
-	}
+// runStoreCommand runs the command `store` on the stopped app's store in dir
+// and returns its exit code.
+func runStoreCommand(args []string, dir string, out, errs io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	opts := store.Options{Build: buildName(), BackupDir: defaultBackupDir}
-	name := modeStore + " " + a.cmd
-	attrs := []any{"command", name}
-	if a.cmd == storeReset {
-		var aside string
-		aside, err = store.Reset(ctx, dir, opts)
-		attrs = append(attrs, "aside", aside)
-	} else {
-		err = store.Restore(ctx, dir, a.backup, a.withoutToday, opts)
-	}
-	switch {
-	case errors.Is(err, store.ErrLocked):
-		slog.Error("the daemon is running: stop the container first", append(attrs, "error", err)...)
-	case errors.Is(err, store.ErrToday):
-		slog.Error("the store of today cannot be read, so its feed keys and secrets would be lost; run it again with "+withoutTodayFlag+" to go on without them", append(attrs, "error", err)...)
-	case err != nil:
-		if why := store.Why(err); why != "" {
-			attrs = append(attrs, "reason", why)
+	o := store.Options{Build: buildName()}
+	for _, a := range args {
+		// sqlitestore does not tell the store which backup it brings back.
+		if strings.HasSuffix(a, ".db") {
+			o.Restoring = a
 		}
-		slog.Error("the store command failed", append(attrs, "error", err)...)
-	default:
-		slog.Info(name+" done; restart the container", attrs[2:]...)
-		return 0
 	}
-	return 1
+	return storecmd.Run(ctx, store.BackupConfig(dir, &o), args, out, errs)
 }

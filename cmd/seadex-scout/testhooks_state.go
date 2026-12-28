@@ -60,7 +60,7 @@ func runTestCommand(args []string) (int, bool) {
 
 func readTestState(ctx context.Context, dir string) (TestState, error) {
 	s := newStoreSchema(time.Now)
-	db, err := store.Open(ctx, dir, store.Options{Build: buildName(), BackupDir: defaultBackupDir})
+	db, err := store.Open(ctx, dir, store.Options{Build: buildName()})
 	if err != nil {
 		if oerr, ok := errors.AsType[*store.OpenError](err); ok {
 			_ = oerr.Release()

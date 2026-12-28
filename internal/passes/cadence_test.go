@@ -179,7 +179,7 @@ const passesSentence = "the pass executor has stopped finishing passes"
 // unreadableSentence is /healthz's sentence for a store that cannot open as
 // store_unreadable.
 const unreadableSentence = "the store cannot be opened (store_unreadable); stop the container and run " +
-	"seadex-scout store restore <backup> or seadex-scout store reset"
+	"seadex-scout store restore <backup> or seadex-scout store reset seadex-scout"
 
 func startDaemon(t *testing.T, c passes.Cadence, passTime map[passes.Kind]time.Duration, fullDue func(*passes.Executor, time.Time) bool, out passes.Outcome) *daemon {
 	t.Helper()

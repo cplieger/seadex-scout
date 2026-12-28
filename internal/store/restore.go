@@ -4,49 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
-	"io/fs"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/cplieger/go/sqlitestore"
 )
-
-// ErrBackupRefused matches a Restore that refused the backup and touched
-// nothing; it wraps the reason.
-var ErrBackupRefused = errors.New("store: backup refused")
-
-// ErrToday matches a Restore that cannot read the store of today.
-var ErrToday = sqlitestore.ErrToday
-
-// whys are the reasons a store command can fail for that a person can act on.
-var whys = []struct {
-	err  error
-	text string
-}{
-	{sqlitestore.ErrForeign, "somebody has changed this backup: it has tables or triggers the app has not made"},
-	{sqlitestore.ErrNewer, "a newer version of the app wrote it"},
-	{sqlitestore.ErrEdited, "another version of the app wrote it"},
-	{sqlitestore.ErrDamaged, "the file is damaged or no backup"},
-	{sqlitestore.ErrNoRoom, "there is not enough room on the disk"},
-	{sqlitestore.ErrCopied, "it is a copy of a running app's file, use a backup the app made"},
-	{sqlitestore.ErrLogMissing, "it is a copy of a running app's file, use a backup the app made"},
-	{sqlitestore.ErrNetworkFolder, "the folder is on a network share, move it to a local disk"},
-	{fs.ErrNotExist, "there is no such file"},
-}
-
-// Why is the reason err of Restore or Reset gives in words, "" for none a
-// person can act on.
-func Why(err error) string {
-	for _, w := range whys {
-		if errors.Is(err, w.err) {
-			return w.text
-		}
-	}
-	return ""
-}
 
 // RestoreRecord is the newest restore: the backup, when it was taken and
 // when it took the place of the file.
@@ -56,30 +18,6 @@ type RestoreRecord struct {
 	Backup   string
 }
 
-// Restore puts backup in the place of the store in dir, for `store restore`.
-// The files it replaces stay for 30 days, and today's feed keys and today's
-// secrets for unchanged addresses are kept, since a backup holds none. A
-// running daemon gives ErrLocked, and a backup this build cannot take is
-// ErrBackupRefused; the store is as it was after either. withoutToday goes on
-// where the store of today cannot be read (ErrToday): then no key
-// and no secret of it is kept.
-func Restore(ctx context.Context, dir, backup string, withoutToday bool, o Options) error { //nolint:gocritic // hugeParam: like Open
-	backup, err := filepath.Abs(backup)
-	if err != nil {
-		return err
-	}
-	o.restoring = &RestoreRecord{At: o.now(), BackupAt: backupTaken(backup), Backup: filepath.Base(backup)}
-	c := config(dir, &o)
-	if merr := os.MkdirAll(c.Dir, 0o700); merr != nil {
-		return merr
-	}
-	err = sqlitestore.Restore(ctx, c, sqlitestore.Restoring{File: fileName, Backup: backup, WithoutToday: withoutToday})
-	if err == nil || errors.Is(err, sqlitestore.ErrLocked) || errors.Is(err, ErrToday) {
-		return err
-	}
-	return fmt.Errorf("%w: %w", ErrBackupRefused, err)
-}
-
 // restored is the app part's hook of a restore: it records the restore and
 // takes over from the file of today what a backup leaves out.
 func restored(o *Options) func(ctx context.Context, today, tx *sqlitestore.Tx) error {
@@ -87,11 +25,9 @@ func restored(o *Options) func(ctx context.Context, today, tx *sqlitestore.Tx) e
 		if _, err := tx.ExecContext(ctx, emptied); err != nil {
 			return err
 		}
-		if rec := o.restoring; rec != nil {
-			if _, err := tx.ExecContext(ctx, "update meta set restored_at = ?, restored_backup = ?, restored_backup_at = ?, restore_told = 0",
-				MillisOf(rec.At), rec.Backup, MillisOrZero(rec.BackupAt)); err != nil {
-				return err
-			}
+		if _, err := tx.ExecContext(ctx, "update meta set restored_at = ?, restored_backup = ?, restored_backup_at = ?, restore_told = 0",
+			MillisOf(o.now()), o.Restoring, MillisOrZero(backupTaken(o.Restoring))); err != nil {
+			return err
 		}
 		if today == nil {
 			return nil
@@ -100,9 +36,23 @@ func restored(o *Options) func(ctx context.Context, today, tx *sqlitestore.Tx) e
 	}
 }
 
-// keepFeedKeys replaces the backup's feed keys with today's: a key made
-// since still reads the feed, and one revoked since stays revoked.
+// wentBack is the app part's hook of a return to an earlier state.
+func wentBack(ctx context.Context, today, tx *sqlitestore.Tx) error {
+	if today == nil {
+		return nil
+	}
+	return keepFeedKeys(ctx, today, tx)
+}
+
+// keepFeedKeys puts today's feed keys in the place of those of then: one made
+// since still reads the feed, one revoked since stays revoked, and one planted
+// in a backup opens nothing. Those of then stay where today's store has none,
+// as after a reset.
 func keepFeedKeys(ctx context.Context, today, tx *sqlitestore.Tx) error {
+	_, some, err := sqlitestore.One(ctx, today, func(*sql.Rows) (struct{}, error) { return struct{}{}, nil }, "select 1 from feed_keys")
+	if err != nil || !some {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, "delete from feed_keys"); err != nil {
 		return err
 	}
@@ -139,16 +89,11 @@ func keepSecrets(ctx context.Context, today, tx *sqlitestore.Tx) error {
 		"insert into settings_secrets (part, field, sealed) values (?, ?, ?) on conflict (part, field) do update set sealed = excluded.sealed")
 }
 
-// backupTaken is when backup was taken: the time in a backup's name, or the
-// file's modification time for a file named otherwise.
+// backupTaken is the time in backup's name, the zero time for a name a
+// person has given it.
 func backupTaken(backup string) time.Time {
-	if at, ok := backupTime(filepath.Base(backup)); ok {
-		return at
-	}
-	if fi, err := os.Stat(backup); err == nil {
-		return fi.ModTime()
-	}
-	return time.Time{}
+	at, _ := time.Parse(fileName+"-20060102T150405Z.db", backup)
+	return at
 }
 
 // NoticeKept is how long after a restore its record stands as a health
