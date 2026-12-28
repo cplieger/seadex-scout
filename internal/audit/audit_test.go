@@ -1167,12 +1167,12 @@ func TestClassifyReleasesGatesAnimeBytes(t *testing.T) {
 		{Tracker: "AB", ReleaseGroup: "Commie", IsBest: false, URL: "/torrents.php?id=1"},
 	}}
 
-	off := New(Config{}).classifyReleases(entry)
+	off, _ := New(Config{}).classifyReleases(entry)
 	if len(off) != 1 || off[0].Tracker != "Nyaa" {
 		t.Errorf("with AnimeBytes off only the Nyaa release should survive, got %+v", off)
 	}
 
-	on := New(Config{AnimeBytes: true}).classifyReleases(entry)
+	on, _ := New(Config{AnimeBytes: true}).classifyReleases(entry)
 	if len(on) != 2 {
 		t.Errorf("with AnimeBytes on both releases should be present, got %d", len(on))
 	}
@@ -1332,7 +1332,7 @@ func TestClassifyReleasesMapsPublisherRefusalToItsOwnMarker(t *testing.T) {
 				{Tracker: tc.tracker, URL: tc.url, ReleaseGroup: "PMR", IsBest: true},
 			}}
 
-			rels := a.classifyReleases(&entry)
+			rels, _ := a.classifyReleases(&entry)
 
 			if len(rels) != 1 {
 				t.Fatalf("classifyReleases() = %+v, want the release listed", rels)

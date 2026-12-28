@@ -20,6 +20,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/filter"
 	"github.com/cplieger/seadex-scout/internal/logattr"
 	"github.com/cplieger/seadex-scout/internal/match"
+	"github.com/cplieger/seadex-scout/internal/payload"
 	"github.com/cplieger/seadex-scout/internal/release"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/tagfilter"
@@ -206,19 +207,24 @@ type candidate struct {
 // nil when there is nothing to report.
 func (c *Comparer) compareOne(m *match.Match) *Finding {
 	entry := &m.Entry
-	recommended := c.recommended(entry)
-	recGroups := groupSet(recommended)
+	recommended, holdable := c.recommended(entry), c.holdable(entry)
 	// The daemon only distinguishes best-vs-not, so alt is nil: an on-disk unit
 	// told by its groups and lacking a recommended one reads as unlisted (not
 	// aligned).
-	holdable := c.holdable(entry)
 	listing := align.Listing{
-		Best: recGroups, BestRevisions: classify.BestRevisions(entry),
+		Best: groupSet(recommended), BestRevisions: classify.BestRevisions(entry),
 		// A held best counts whatever its tracker, so the sizes are every holdable
-		// best's, here as in judgeHeld.
-		BestSizes: fileSizes(holdable), Sizes: listedSizes(entry, holdable),
+		// best's, here as in held.
+		BestSizes: classify.FileSizes(torrentsOf(holdable)), Sizes: listedSizes(entry, holdable),
+		Downloads: episodeSpans(recommended),
 	}
-	d := align.Decide(m.Item, m.AlignEntry(), &listing)
+	holding := listing
+	holding.Best = groupSet(holdable)
+	d, held := align.Decide(m.Item, m.AlignEntry(), &listing), align.Decide(m.Item, m.AlignEntry(), &holding)
+	if held.PartlyBest {
+		d, listing, recommended = held, holding, at(recommended, held.From)
+	}
+	recGroups := groupSet(recommended)
 	// The gate must stay ahead of the outcome switch: an offered kind linearizes
 	// to OutcomeUnverifiable, or to OutcomeNoBest on an empty best set, and that
 	// arm's emptyResult would publish a theoretical_best row carrying a bucket
@@ -233,7 +239,7 @@ func (c *Comparer) compareOne(m *match.Match) *Finding {
 	if d.Outcome == align.OutcomeNoFile || d.Outcome == align.OutcomeWithheld || d.Outcome == align.OutcomeAligned {
 		return nil
 	}
-	if f, decided := c.judgeHeld(m, &d, &listing, recommended, holdable); decided {
+	if f, decided := c.judgeHeld(m, &d, &held, recommended); decided {
 		return f
 	}
 	base := baseFinding(m, &d)
@@ -268,13 +274,28 @@ func (c *Comparer) compareOne(m *match.Match) *Finding {
 	}
 }
 
-// fileSizes is the size of every file of pool (classify.FileSizes).
-func fileSizes(pool []candidate) map[int64]bool {
+func torrentsOf(pool []candidate) []seadex.Torrent {
 	torrents := make([]seadex.Torrent, len(pool))
 	for i := range pool {
 		torrents[i] = pool[i].torrent
 	}
-	return classify.FileSizes(torrents)
+	return torrents
+}
+
+func episodeSpans(pool []candidate) [][]payload.EpisodeSpan {
+	out := make([][]payload.EpisodeSpan, len(pool))
+	for i := range pool {
+		out[i] = classify.EpisodeSpans(&pool[i].torrent)
+	}
+	return out
+}
+
+func at(pool []candidate, places []int) []candidate {
+	out := make([]candidate, len(places))
+	for i, place := range places {
+		out[i] = pool[place]
+	}
+	return out
 }
 
 // listedSizes is the size of every file of the entry's alts and of holdable. A
@@ -282,7 +303,7 @@ func fileSizes(pool []candidate) map[int64]bool {
 func listedSizes(entry *seadex.Entry, holdable []candidate) map[int64]bool {
 	alts := slices.DeleteFunc(slices.Clone(entry.Torrents), func(t seadex.Torrent) bool { return t.IsBest })
 	sizes := classify.FileSizes(alts)
-	maps.Copy(sizes, fileSizes(holdable))
+	maps.Copy(sizes, classify.FileSizes(torrentsOf(holdable)))
 	return sizes
 }
 
@@ -321,13 +342,11 @@ func (c *Comparer) recommended(entry *seadex.Entry) []candidate {
 	return out
 }
 
-// judgeHeld judges the copy a second time against every best the tag and
-// content filters keep, because a held best counts whatever its tracker: the
-// AnimeBytes switch and a missing link decide only what is announced. decided
-// is false when the announceable decision d stands.
-func (c *Comparer) judgeHeld(m *match.Match, d *align.Decision, listing *align.Listing, recommended, pool []candidate) (f *Finding, decided bool) {
-	holdable := align.Listing{Best: groupSet(pool), BestRevisions: listing.BestRevisions, BestSizes: listing.BestSizes, Sizes: listing.Sizes}
-	held := align.Decide(m.Item, m.AlignEntry(), &holdable)
+// judgeHeld reads held, the copy judged against every best the tag and content
+// filters keep, because a held best counts whatever its tracker: the AnimeBytes
+// switch and a missing link decide only what is announced. decided is false when
+// the announceable decision d stands.
+func (c *Comparer) judgeHeld(m *match.Match, d, held *align.Decision, recommended []candidate) (f *Finding, decided bool) {
 	switch {
 	case held.Outcome == align.OutcomeAligned:
 		return nil, true
@@ -371,7 +390,7 @@ func (c *Comparer) holdable(entry *seadex.Entry) []candidate {
 // proven divergence into an unverifiable comparison, which would change the
 // emission.
 func tierOf(m *match.Match, best *align.Listing, listed []string) findingTier {
-	listing := align.Listing{Best: best.Best, Alt: listed, BestSizes: best.BestSizes, Sizes: best.Sizes}
+	listing := align.Listing{Best: best.Best, Alt: listed, BestSizes: best.BestSizes, Sizes: best.Sizes, Downloads: best.Downloads}
 	switch align.Decide(m.Item, m.AlignEntry(), &listing).Standing {
 	case align.StandingAlt:
 		return TierAlt

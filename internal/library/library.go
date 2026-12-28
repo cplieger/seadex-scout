@@ -143,6 +143,25 @@ func (it *Item) SpecialsUnknown() bool {
 	return it.SpecialsFileUnknown || it.Specials == nil && len(it.SeasonGroups[0]) > 0
 }
 
+// AbsoluteEpisode is the season-relative number of the one episode with a file
+// whose absolute number is n. ok is false when none or several carry n, or the
+// one that does sits outside season: Sonarr numbers episodes per season, so n
+// itself is never a key into season's episodes.
+func (it *Item) AbsoluteEpisode(season, n int) (episode int, ok bool) {
+	for s, eps := range it.SeasonEpisodes {
+		for e, ep := range eps {
+			if ep.Absolute != n {
+				continue
+			}
+			if ok || s != season {
+				return 0, false
+			}
+			episode, ok = e, true
+		}
+	}
+	return episode, ok
+}
+
 // Snapshot is one library walk.
 type Snapshot struct {
 	TakenAt time.Time `json:"taken_at"`

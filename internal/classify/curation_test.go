@@ -1,4 +1,4 @@
-package audit
+package classify
 
 import (
 	"slices"
@@ -6,15 +6,15 @@ import (
 )
 
 // curationWarned reports whether a tag list carries a curation warning. It is the
-// boolean reading of curationWarnings, and it lives HERE because production asks
+// boolean reading of CurationWarnings, and it lives HERE because production asks
 // neither question this way: the report renders the LIST, and whether a release is
 // excluded from a surface is the operator's filters.exclude_tags policy in
 // internal/tagfilter, which by default excludes nothing. Its job is to be this
 // vocabulary's own oracle: the unit table below, the property test and the fuzz
-// target all cross-check it against curationWarnings, which is what pins the
+// target all cross-check it against CurationWarnings, which is what pins the
 // vocabulary discipline (exact, case-insensitive, order-independent).
 func curationWarned(tags []string) bool {
-	return len(curationWarnings(tags)) > 0
+	return len(CurationWarnings(tags)) > 0
 }
 
 // TestCurationWarned pins the gate's vocabulary discipline: exact,
@@ -69,8 +69,8 @@ func TestCurationWarnings(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := curationWarnings(tt.tags); !slices.Equal(got, tt.want) {
-				t.Errorf("curationWarnings(%q) = %v, want %v", tt.tags, got, tt.want)
+			if got := CurationWarnings(tt.tags); !slices.Equal(got, tt.want) {
+				t.Errorf("CurationWarnings(%q) = %v, want %v", tt.tags, got, tt.want)
 			}
 		})
 	}

@@ -1,4 +1,4 @@
-package audit
+package classify
 
 import "strings"
 
@@ -7,12 +7,12 @@ import "strings"
 // which tags remove a release from a surface is the operator's tag policy.
 var curationWarningTags = [...]string{"broken", "incomplete"}
 
-// curationWarnings returns the canonical curation-warning tags present in a
+// CurationWarnings returns the canonical curation-warning tags present in a
 // release's SeaDex tag list: exact, case-insensitive matches against the
 // curationWarningTags vocabulary, deduped, in canonical order. Only the
 // canonical constants are returned, never raw upstream tag bytes. Nil when the
 // release carries no warning.
-func curationWarnings(tags []string) []string {
+func CurationWarnings(tags []string) []string {
 	var out []string
 	for _, w := range curationWarningTags {
 		for _, tag := range tags {

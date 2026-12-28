@@ -6,6 +6,7 @@ import (
 
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/mapping"
+	"github.com/cplieger/seadex-scout/internal/payload"
 	"github.com/cplieger/seadex-scout/internal/release"
 )
 
@@ -128,6 +129,9 @@ type Listing struct {
 	// ahead of the groups (sizeStanding).
 	BestSizes map[int64]bool
 	Sizes     map[int64]bool
+	// Downloads holds, for each release that could be recommended, the episodes it
+	// surely has a file for (classify.EpisodeSpans); its order is the caller's.
+	Downloads [][]payload.EpisodeSpan
 	Best      []string
 	Alt       []string
 }
@@ -147,8 +151,8 @@ type Decision struct {
 	// revision, the NEWEST revision held across them, and the NEWEST revision
 	// SeaDex lists across them.
 	SupersededGroups []string
-	// Episodes and MissingEpisodes are set only for ScopeEpisodes: the placed
-	// episodes of Season judged, and those of them with no file.
+	// Episodes and MissingEpisodes are set only for ScopeEpisodes: the episodes of
+	// Season judged, and the entry's placed ones with no file.
 	Episodes        []int
 	MissingEpisodes []int
 	HeldRevision    release.Revision
@@ -166,6 +170,12 @@ type Decision struct {
 	NoBest   bool
 	// BySize reports that file sizes decided the Standing, not the groups' names.
 	BySize bool
+	// PartlyBest reports that the unit's other files are from a best release: the
+	// decision is about the rest, on ScopeEpisodes with their Episodes and Groups.
+	PartlyBest bool
+	// From is set only with PartlyBest: the places in Listing.Downloads of the
+	// releases that have every one of Episodes.
+	From []int
 }
 
 // Decide resolves the one comparison decision the daemon's compare pass and the
@@ -223,26 +233,41 @@ func Decide(item *library.Item, e *Entry, listing *Listing) Decision {
 			d.setSuperseded(s.superseded, s.held, listing)
 		}
 	default:
-		// Cloned at the edge: scope() takes the single-unit groups verbatim from
-		// the library snapshot a concurrent daemon cycle owns and rebuilds, so
-		// the exported Decision must not be a window into it.
-		d.Groups, d.Approx = slices.Clone(scoped.Groups), scoped.Approx
-		if d.Standing, d.BySize = unitBySize(item, &scoped, d.Season, listing); d.BySize {
-			break
-		}
-		var behind []string
-		d.Standing, behind = unitStanding(&scoped, listing)
-		if d.Standing == StandingBestSuperseded {
-			d.setSuperseded(behind, heldReadings(behind, scoped.Revisions), listing)
-		}
+		d.judgeUnit(item, e, &scoped, listing)
 	}
 	groups := len(d.Groups)
-	if d.BySize {
-		// The files are known releases, however many groups made them.
+	if d.BySize || d.PartlyBest {
+		// Each file is told by itself, however many groups made them.
 		groups = 1
 	}
 	d.Outcome = outcomeOf(d.Standing, groups, d.NoBest)
 	return d
+}
+
+// judgeUnit judges a single unit by its files' sizes, else by their groups. One its
+// groups put at best is judged on its other files when they are upgradable; not a
+// season another entry also maps, since they can be that entry's.
+func (d *Decision) judgeUnit(item *library.Item, e *Entry, scoped *scopeResult, listing *Listing) {
+	// Cloned at the edge: scope() takes the single-unit groups verbatim from
+	// the library snapshot a concurrent daemon cycle owns and rebuilds, so
+	// the exported Decision must not be a window into it.
+	d.Groups, d.Approx = slices.Clone(scoped.Groups), scoped.Approx
+	if d.Standing, d.BySize = unitBySize(item, scoped, d.Season, listing); d.BySize {
+		return
+	}
+	var behind []string
+	d.Standing, behind = unitStanding(scoped, listing)
+	switch {
+	case d.Standing == StandingBestSuperseded:
+		d.setSuperseded(behind, heldReadings(behind, scoped.Revisions), listing)
+		return
+	case d.Standing != StandingBest, d.Kind == ScopeSeason && slices.Contains(e.SiblingSeasons, d.Season):
+		return
+	}
+	if up, ok := upgradable(item, scoped, d.Season, listing); ok {
+		d.PartlyBest, d.From, d.Standing, d.BySize = true, up.from, up.standing, up.bySize
+		d.Kind, d.Episodes, d.Groups = up.scoped.Kind, up.scoped.Episodes, up.scoped.Groups
+	}
 }
 
 // Withholding names why Decide withholds e's comparison on item, WithheldNone

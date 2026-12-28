@@ -5,7 +5,8 @@
 // SeaDex lists, which is superseded rather than aligned), unverifiable evidence
 // (release.OverlapUnknown: a NoGroup member that could hide the membership
 // being tested) before the mixed and diverged claims, mixed only for a
-// not-aligned multi-group unit, and the conservative whole-series aggregation
+// not-aligned multi-group unit, a single unit partly at best on its other files
+// (Decision.PartlyBest), and the conservative whole-series aggregation
 // in which a proven divergence outranks unverifiability and any unverifiable
 // season blocks the best claim.
 package align
@@ -45,10 +46,11 @@ const (
 	// Sonarr's season-0 bucket, which can hold a different work entirely, and
 	// the map does not place it on episodes the item lists.
 	ScopeOffered
-	// ScopeEpisodes is an entry judged on exactly the files on the episodes the
-	// map places it on, like a mapped season: a film or special filed under
-	// season 0 whose season-0 episodes the item lists, or an entry that is part
-	// of a positive season, placed on some of the episodes the item lists there.
+	// ScopeEpisodes is an entry judged on exactly the files on some episodes, like
+	// a mapped season: those the map places it on (a film or special filed under
+	// season 0 whose season-0 episodes the item lists, or an entry placed on some
+	// of the episodes the item lists in a positive season), or those of a unit
+	// partly at best that could be better (Decision.PartlyBest).
 	ScopeEpisodes
 )
 
