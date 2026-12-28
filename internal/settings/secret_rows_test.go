@@ -305,7 +305,7 @@ func TestSecretSaves(t *testing.T) {
 	})
 
 	t.Run("the saved line leaves out a text that holds a held secret", func(t *testing.T) {
-		const held = "sentinel-0123456789abcdef"
+		const held = `sentinel-<0123456789"abcdef`
 		f := openSettings(t)
 		f.holds = func(s string) bool { return strings.Contains(s, held) }
 		rec := capture.Default(t)

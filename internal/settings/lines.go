@@ -2,6 +2,7 @@ package settings
 
 import (
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"reflect"
 	"strings"
@@ -75,8 +76,9 @@ func lineValue(f *reflect.StructField, v reflect.Value, holds func(string) bool)
 	case kind != kindText && holdsString(f.Type):
 		return logattr.NotShown
 	}
-	// Asked before Text cuts it, which could leave a part of a secret.
-	if holds(text) {
+	// Asked before Text cuts it, which could leave a part of a secret, and of the
+	// plain value too, since JSON escapes some characters.
+	if holds(text) || kind != kindURL && holds(fmt.Sprint(v.Interface())) {
 		return logattr.NotShown
 	}
 	return logattr.Text(text)
