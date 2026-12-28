@@ -32,6 +32,7 @@ import (
 
 type fakeSonarr struct {
 	files   map[int][]sonarr.EpisodeFile
+	history []sonarr.HistoryRecord
 	listErr error
 	series  []sonarr.Series
 }
@@ -58,6 +59,26 @@ func (*fakeSonarr) Episodes(context.Context, int) ([]sonarr.Episode, error) {
 
 func (*fakeSonarr) Tags(context.Context) ([]arrapi.Tag, error) {
 	return nil, nil
+}
+
+func (f *fakeSonarr) SeriesByID(ctx context.Context, id int) (sonarr.Series, bool, error) {
+	all, err := f.Series(ctx)
+	for i := range all {
+		if all[i].ID == id {
+			return all[i], true, err
+		}
+	}
+	return sonarr.Series{}, false, err
+}
+
+func (f *fakeSonarr) HistorySince(_ context.Context, since time.Time, types ...sonarr.EventType) ([]sonarr.HistoryRecord, error) {
+	var out []sonarr.HistoryRecord
+	for _, r := range f.history {
+		if !r.Date.Before(since) && slices.Contains(types, r.EventType) {
+			out = append(out, r)
+		}
+	}
+	return out, f.listErr
 }
 
 // onePass gives the walker its SonarrPass as the pass of every walk.
@@ -581,6 +602,26 @@ func TestWalkFailureLogsAndReportErrorAreLogSafe(t *testing.T) {
 type fakeRadarr struct {
 	listErr error
 	movies  []radarr.Movie
+	history []radarr.HistoryRecord
+}
+
+func (f *fakeRadarr) MovieByID(_ context.Context, id int) (radarr.Movie, bool, error) {
+	for i := range f.movies {
+		if f.movies[i].ID == id {
+			return f.movies[i], true, f.listErr
+		}
+	}
+	return radarr.Movie{}, false, f.listErr
+}
+
+func (f *fakeRadarr) HistorySince(_ context.Context, since time.Time, types ...radarr.EventType) ([]radarr.HistoryRecord, error) {
+	var out []radarr.HistoryRecord
+	for _, r := range f.history {
+		if !r.Date.Before(since) && slices.Contains(types, r.EventType) {
+			out = append(out, r)
+		}
+	}
+	return out, f.listErr
 }
 
 func (f *fakeRadarr) Movies(context.Context) ([]radarr.Movie, error) {

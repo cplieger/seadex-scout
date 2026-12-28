@@ -177,9 +177,12 @@ type Scout struct {
 	// feed rebuilds and persists the indexer's Torznab feed. Nil when no
 	// Torznab feed is configured (the cycle then skips all feed work).
 	feed FeedWriter
-	// cat is the SeaDex catalogue the quick checks fold their windows into, nil
+	// cat is the SeaDex catalogue the quick checks fold their windows into and
+	// compare a changed title with, nil
 	// until a full fetch is held (holdCatalogue).
 	cat *catalogue
+	// libraryRead is when the library was last read, whole or what changed.
+	libraryRead time.Time
 	// persistedStanding is standing as state.json last held it.
 	persistedStanding []state.StandingCondition
 	// pollInterval is the loop's own interval, which decides how many ticks
@@ -354,6 +357,7 @@ func (s *Scout) reconcile(ctx context.Context) bool {
 	var shrunkArrs []string
 	var diff library.Diff
 	if walkErr == nil {
+		s.libraryRead = start
 		shrunkArrs, diff = s.acceptWalk(&st, &snap)
 	}
 
@@ -865,10 +869,10 @@ func (s *Scout) rebuildFeed(ctx context.Context, entries []seadex.Entry, idx *ma
 // holdCatalogue makes a full fetch that started at start the catalogue the
 // quick checks fold their windows into. It is held whatever the rest of the
 // pass does with the fetch, and the previous one is kept when the new one
-// cannot be encoded. A scout with no feed, or one that runs no quick check
-// because every pass is a reconcile (reconcileEvery), holds none.
+// cannot be encoded. A scout that runs no quick check, because every pass is a
+// reconcile (reconcileEvery), holds none.
 func (s *Scout) holdCatalogue(entries []seadex.Entry, start time.Time) {
-	if s.feed == nil || s.reconcileEvery() == 1 {
+	if s.reconcileEvery() == 1 {
 		return
 	}
 	c, err := newCatalogue(entries, start)

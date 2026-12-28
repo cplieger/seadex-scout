@@ -54,8 +54,8 @@ func (s *Scout) latchTicks() int {
 // Every exit that RAN emits one completion line the loop deadman counts and
 // re-states the finding set; a tick a SHUTDOWN cancelled emits NEITHER, because
 // publishing its truncated match set would resolve entries it never evaluated.
-// It costs one ~88-byte probe plus one small window fetch and walks no arr; its
-// feed pass folds the held catalogue with the window merged in (quickPass).
+// It costs one ~88-byte probe plus one small window fetch, and of the arrs it
+// reads only what changed there (rereadLibrary); its feed pass folds the held catalogue with the window merged in (quickPass).
 func (s *Scout) tick(ctx context.Context) bool {
 	if !s.ready {
 		// No complete pass has established the finding set yet, so this tick's
@@ -66,6 +66,7 @@ func (s *Scout) tick(ctx context.Context) bool {
 		s.logTickDegraded("awaiting-first-reconcile", "reconcile_attempts", s.reconcileRetries)
 		return true
 	}
+	s.rereadLibrary(ctx)
 	since := time.Now().Add(-changeWindow)
 	count, err := s.seadex.CountWindow(ctx, since)
 	if err != nil {
@@ -237,9 +238,8 @@ func (s *Scout) warnOversizeWindow(count int) {
 // tickChanged runs the tick's work once the probe has said there is something to
 // do and that it fits: fetch the window, run the feed's quick pass with it when
 // one response delivered it whole (seadexapi.Window.Whole), and report the
-// findings its entries produce. It compares against the CACHED library snapshot
-// rather than walking the arrs: an upgrade the operator performs is noticed
-// only by the next reconcile.
+// findings its entries produce. It compares against the stored library, which
+// rereadLibrary keeps up with imports.
 func (s *Scout) tickChanged(ctx context.Context, since time.Time, count int) bool {
 	cat := s.quickCatalogue(since)
 	st := s.loadState(ctx)
@@ -264,6 +264,9 @@ func (s *Scout) tickChanged(ctx context.Context, since time.Time, count int) boo
 		// The gate runs BEFORE the feed pass deliberately; see
 		// tickMappingUnusable for the rule and for all three of its effects.
 		return s.tickMappingUnusable(ctx, mapErr, &st, &mapCache)
+	}
+	if cat == nil && s.cat != nil && window.Whole {
+		s.cat.accept(window.Entries)
 	}
 	if cat != nil {
 		if window.Whole {

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/cplieger/arrapi/v3"
 	"github.com/cplieger/arrapi/v3/radarr"
@@ -50,6 +51,8 @@ type fakeSonarr struct {
 	series        []sonarr.Series
 	tags          []arrapi.Tag
 	seriesCalls   int
+	history       []sonarr.HistoryRecord
+	historySince  []time.Time
 	mu            sync.Mutex
 	rawOrders     bool
 }
@@ -67,6 +70,26 @@ func (f *fakeSonarr) Series(context.Context) ([]sonarr.Series, error) {
 		return slices.Clone(f.series), f.listErr
 	}
 	return airedByDefault(f.series), f.listErr
+}
+
+func (f *fakeSonarr) SeriesByID(_ context.Context, id int) (sonarr.Series, bool, error) {
+	for _, s := range airedByDefault(f.series) {
+		if s.ID == id {
+			return s, true, f.listErr
+		}
+	}
+	return sonarr.Series{}, false, f.listErr
+}
+
+func (f *fakeSonarr) HistorySince(_ context.Context, since time.Time, types ...sonarr.EventType) ([]sonarr.HistoryRecord, error) {
+	f.historySince = append(f.historySince, since)
+	var out []sonarr.HistoryRecord
+	for _, r := range f.history {
+		if !r.Date.Before(since) && slices.Contains(types, r.EventType) {
+			out = append(out, r)
+		}
+	}
+	return out, f.listErr
 }
 
 // airedByDefault gives every series a fake lists with no Order TheTVDB's aired
@@ -387,6 +410,7 @@ func TestKeepByTags(t *testing.T) {
 // number of simultaneous in-flight fetches so a test can prove the walker
 // bounds concurrency at episodeConcurrency.
 type boundedSonarr struct {
+	SonarrPass
 	started   chan int
 	release   chan struct{}
 	series    []sonarr.Series
@@ -490,6 +514,7 @@ func TestWalkSonarrBoundsEpisodeFetchConcurrency(t *testing.T) {
 // cancelingSonarr cancels the walk context from inside EpisodeFiles,
 // simulating a shutdown/timeout during the episode fetch.
 type cancelingSonarr struct {
+	SonarrPass
 	cancel context.CancelFunc
 	series []sonarr.Series
 }
@@ -536,6 +561,26 @@ type fakeRadarr struct {
 	tagErr  error
 	movies  []radarr.Movie
 	tags    []arrapi.Tag
+	history []radarr.HistoryRecord
+}
+
+func (f *fakeRadarr) MovieByID(_ context.Context, id int) (radarr.Movie, bool, error) {
+	for i := range f.movies {
+		if f.movies[i].ID == id {
+			return f.movies[i], true, f.listErr
+		}
+	}
+	return radarr.Movie{}, false, f.listErr
+}
+
+func (f *fakeRadarr) HistorySince(_ context.Context, since time.Time, types ...radarr.EventType) ([]radarr.HistoryRecord, error) {
+	var out []radarr.HistoryRecord
+	for _, r := range f.history {
+		if !r.Date.Before(since) && slices.Contains(types, r.EventType) {
+			out = append(out, r)
+		}
+	}
+	return out, f.listErr
 }
 
 func (f *fakeRadarr) Movies(context.Context) ([]radarr.Movie, error) {
@@ -1109,6 +1154,7 @@ func TestWalkCleanSonarrWalkIsNotPartial(t *testing.T) {
 // test can trip the walk failure budget one fetch at a time and observe how
 // many fetches ever started.
 type budgetSonarr struct {
+	SonarrPass
 	started chan int
 	release chan struct{}
 	series  []sonarr.Series

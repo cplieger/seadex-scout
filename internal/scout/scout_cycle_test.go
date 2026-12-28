@@ -682,7 +682,10 @@ func TestLoadStateCorruptFileStartsCold(t *testing.T) {
 
 // cancellingSonarr cancels the shared cycle context from inside the walk and
 // then fails it, modelling a SIGTERM/redeploy landing mid-walk.
-type cancellingSonarr struct{ cancel context.CancelFunc }
+type cancellingSonarr struct {
+	arrwalk.SonarrPass
+	cancel context.CancelFunc
+}
 
 func (c *cancellingSonarr) Series(context.Context) ([]sonarr.Series, error) {
 	c.cancel()
