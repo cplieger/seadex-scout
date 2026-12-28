@@ -61,8 +61,12 @@ func TestStoreCommands(t *testing.T) {
 	}
 	d = startDaemon(t, u.env(dir))
 	restored := d.logs.all(func(r logRecord) bool { return r.level() == "WARN" && r.msg() == "store restored" })
-	if len(restored) != 1 || restored[0].str("backup") != backup {
-		t.Errorf("WARN lines of the restore = %v, want one naming %s", restored, backup)
+	made, err := time.Parse("seadex-scout-20060102T150405Z.db", backup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(restored) != 1 || restored[0].str("backup_at") != made.Format(time.RFC3339) {
+		t.Errorf("WARN lines of the restore = %v, want one of the backup made at %v", restored, made)
 	}
 	if code, _ := d.get(t, "/api/bootstrap"); code == 503 {
 		t.Error("the daemon does not serve the restored store")
