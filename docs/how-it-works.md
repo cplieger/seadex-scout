@@ -114,7 +114,7 @@ Each SeaDex release and each library file is sorted into one vocabulary. That co
 One group can have several releases of a show, such as a web release and a later Blu-ray, and both carry the group's name. seadex-scout therefore compares the size of each of your files, in bytes, with the files SeaDex lists for the entry.
 
 - Every file has the size of a file in a release SeaDex marks best: you are at best. The files can come from several releases.
-- Every file has the size of a file in another listed release: you have an alternative, also when the best release is by the same group. That needs a size for every file of the entry's alternatives and of the best releases your filters keep.
+- Every file has the size of a file in another listed release: you have an alternative, also when the best release is by the same group. That needs a size for every file of the entry's alternatives and of its best releases, less those that `exclude_tags`, `exclude_remux` or `require_dual_audio` leave out. A best release on AnimeBytes counts here with `animebytes` off too.
 
 In every other case the group's name decides, and an item is aligned when a recommended release group is already on it. That happens when some files are from a best release and some from another one, when a file was changed after the download, when SeaDex lists no sizes, or when Sonarr ties one of the series' files to no episode. For a series compared as a whole, the sizes decide only when they tell the release of every season, and one season with an alternative then makes the series an alternative.
 
