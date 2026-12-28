@@ -464,22 +464,33 @@ func TestCopyReadsTakeTheFeedOffering(t *testing.T) {
 		}
 	})
 
+	t.Run("a full check without SeaDex offers the stored catalogue's releases", func(t *testing.T) {
+		up := newUpstreamFakes(t)
+		p := newPassHarness(t, up, harnessOptions{})
+		routedFixture(t, up, p.clock.now())
+		p.runFull(t, "the first full check with no feed")
+		p.reopen(t, o)
+		up.failLists(http.StatusServiceUnavailable, 0, 0)
+		p.runFull(t, "the full check with SeaDex down")
+		c := entryCopy(t, p, p.ownerSession(t, time.Now()), filmKey)
+		if c.StaleInputs == nil || len(c.Releases) != 1 {
+			t.Errorf("%v releases = %+v (stale at %v), want a stale re-judge offering one", filmKey, c.Releases, c.StaleInputs)
+		}
+	})
+
 	t.Run("a release no feed pass decided shows no offering", func(t *testing.T) {
 		up := newUpstreamFakes(t)
 		p := newPassHarness(t, up, harnessOptions{})
 		routedFixture(t, up, p.clock.now())
 		p.runFull(t, "the first full check with no feed")
-		// The first check ran with every scope off, which offers nothing. The
-		// feed is configured now, but the one pass after it judges against the
-		// stored catalogue with SeaDex down, so no feed pass ran with a scope on.
+		// The check ran with every scope off, which offers nothing, and no pass
+		// has run since the feed was configured.
 		p.reopen(t, o)
-		up.failLists(http.StatusServiceUnavailable, 0, 0)
-		p.runFull(t, "the full check with SeaDex down")
 		owner := p.ownerSession(t, time.Now())
 		for _, k := range []view.Key{ovaKey, filmKey} {
 			c := entryCopy(t, p, owner, k)
-			if c.StaleInputs == nil || len(c.Releases) != 0 {
-				t.Errorf("%v releases = %+v (stale at %v), want a stale re-judge offering none", k, c.Releases, c.StaleInputs)
+			if len(c.Releases) != 0 {
+				t.Errorf("%v releases = %+v, want none", k, c.Releases)
 			}
 		}
 	})
