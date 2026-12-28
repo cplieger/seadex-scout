@@ -2,6 +2,7 @@ package obs
 
 import (
 	"context"
+	"strconv"
 	"time"
 
 	"github.com/cplieger/bolttable"
@@ -23,15 +24,16 @@ var feedClasses = map[string]string{library.ArrSonarr: "tv", library.ArrRadarr: 
 
 // WatchFeed registers the feed's families, read at each scrape: each
 // reader's last read from reads, which lives in the process's memory, and
-// the usable feed keys and the enabled arrs from t in st. Each key is
-// labelled by its name, never its value, and a read is served only while its
-// key is usable.
+// the usable feed keys and the enabled arrs from t in st. A series names a
+// key by its number, since a name can change or go to another key, and
+// feed_key_present alone adds the name. A read is served only while its key
+// is usable.
 func (m *Metrics) WatchFeed(st *store.Store, t *Tables, reads func() []FeedRead) error {
 	last := measure.NewGaugeDesc("seadex_scout_feed_last_read_timestamp_seconds",
 		"Unix time a feed key last read the feed, an RSS check or a search, as tv (Sonarr) or movies (Radarr); absent until it reads after a start.",
-		measure.UnitSeconds, []string{"key", classLabel})
+		measure.UnitSeconds, []string{"key_id", classLabel})
 	present := measure.NewGaugeDesc("seadex_scout_feed_key_present",
-		"1 for each feed key that reads the feed.", measure.UnitNone, []string{"key"})
+		"1 for each feed key that reads the feed.", measure.UnitNone, []string{"key_id", "key"})
 	enabled := measure.NewGaugeDesc("seadex_scout_feed_class_enabled",
 		"1 for each class whose app is on: tv while Sonarr is, movies while Radarr is.", measure.UnitNone, []string{classLabel})
 	return m.Register(measure.NewCollector(func(ctx context.Context, e *measure.Emitter) error {
@@ -39,15 +41,15 @@ func (m *Metrics) WatchFeed(st *store.Store, t *Tables, reads func() []FeedRead)
 		if err != nil {
 			return err
 		}
-		for _, name := range names {
-			e.Emit(present, 1, name)
+		for id, name := range names {
+			e.Emit(present, 1, strconv.FormatUint(id, 10), name)
 		}
 		for _, arr := range arrs {
 			e.Emit(enabled, 1, feedClasses[arr])
 		}
 		for _, read := range reads() {
-			if name, ok := names[read.KeyID]; ok {
-				e.Emit(last, seconds(read.At), name, read.Class)
+			if _, ok := names[read.KeyID]; ok {
+				e.Emit(last, seconds(read.At), strconv.FormatUint(read.KeyID, 10), read.Class)
 			}
 		}
 		return nil

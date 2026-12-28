@@ -53,25 +53,36 @@ func (f *Facts) update(fn func()) {
 
 // use notes that key id was presented at.
 func (f *Facts) use(id uint64, at time.Time) {
-	f.update(func() { f.used[id] = at })
+	f.update(func() { f.used[id] = later(f.used[id], at) })
 }
 
 // refuse notes a request with no known key at.
 func (f *Facts) refuse(at time.Time) {
-	f.update(func() { f.refused, f.lastRefused = f.refused+1, at })
+	f.update(func() { f.refused, f.lastRefused = f.refused+1, later(f.lastRefused, at) })
 }
 
-// answer notes an RSS check or a search answered at with a feed, cut when
-// the answer left items out. A request of no class proves no arr reads.
-func (f *Facts) answer(r Reader, at time.Time, cut bool) {
+// read notes that r got a feed at. A request of no class proves no arr
+// reads.
+func (f *Facts) read(r Reader, at time.Time) {
 	f.update(func() {
 		if r.Class != "" {
-			f.reads[r] = at
-		}
-		if cut {
-			f.lastCut = at
+			f.reads[r] = later(f.reads[r], at)
 		}
 	})
+}
+
+// cut notes an answer that left items out at.
+func (f *Facts) cut(at time.Time) {
+	f.update(func() { f.lastCut = later(f.lastCut, at) })
+}
+
+// later is the later of two requests' times, which end in another order than
+// they began.
+func later(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
 }
 
 // LastReads is each reader's last answered RSS check or search.

@@ -175,7 +175,7 @@ func TestFeedReadOnMetrics(t *testing.T) {
 		out := map[string]float64{}
 		for _, s := range p.scrape(t) {
 			if s.name == last {
-				out[s.labels["key"]+"/"+s.labels["class"]] = s.value
+				out[s.labels["class"]] = s.value
 			}
 		}
 		return out
@@ -194,7 +194,7 @@ func TestFeedReadOnMetrics(t *testing.T) {
 	}
 	get(sonarrIndexerTest)
 	at := p.clock.now()
-	want := map[string]float64{harnessFeedKey + "/tv": float64(at.Unix()) + float64(at.Nanosecond())/1e9}
+	want := map[string]float64{"tv": float64(at.Unix()) + float64(at.Nanosecond())/1e9}
 	if got := reads(); !maps.Equal(got, want) {
 		t.Errorf("after Sonarr's indexer test %s = %v, want %v", last, got, want)
 	}

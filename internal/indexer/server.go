@@ -236,7 +236,14 @@ func (ix *Indexer) serveQuery(w http.ResponseWriter, r *http.Request, q url.Valu
 			"rendered_items", rendered,
 			"max_bytes", maxRenderedFeedBytes)
 	}
-	ix.facts.answer(Reader{Class: requesterOf(q).class(), KeyID: key}, ix.now(), rendered < len(items))
+	if rendered < len(items) {
+		ix.facts.cut(ix.now())
+	}
+	// A tracker that is off answers an empty feed, and a request the feed does
+	// not serve an empty list: neither shows that the arr gets releases.
+	if err == nil && stats.answered && ix.enablement.enabled(scope) {
+		ix.facts.read(Reader{Class: requesterOf(q).class(), KeyID: key}, ix.now())
+	}
 	ix.log.Debug("indexer request",
 		"scope", scope,
 		"t", logParam(q.Get("t")),

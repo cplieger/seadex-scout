@@ -748,8 +748,10 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 func watchMetrics(m *obs.Metrics, s *storeSchema, db *store.Store, facts *indexer.Facts, keysOff func() []string, now func() time.Time) error {
 	t := &obs.Tables{Health: s.health, Settings: s.settings, FeedKeys: s.feedKeys, KeysOff: keysOff}
 	m.WatchProblems(db, t)
-	if err := m.WatchFeed(db, t, func() []obs.FeedRead { return feedReads(facts) }); err != nil {
-		return err
+	if facts != nil {
+		if err := m.WatchFeed(db, t, func() []obs.FeedRead { return feedReads(facts) }); err != nil {
+			return err
+		}
 	}
 	return m.Register(s.alerts.Collector(db, now))
 }
@@ -1479,9 +1481,18 @@ var opObserveFeed = store.Op{Name: "feed.observe", Kind: store.KindObserve}
 
 // runFeedWatch judges the feed at once and then on each tick of c's feed
 // loop until ctx ends, so a state that ends with time alone ends within a
-// minute. With no indexer configured there is no feed, and it returns.
+// minute. With no indexer configured there is no feed, and it returns once
+// it has ended what an earlier process noted of one.
 func runFeedWatch(ctx context.Context, c *composed) {
 	if c.indexer.facts == nil {
+		// A refused key noted before the feed was turned off has no end else.
+		err := c.db.db.Write(ctx, opObserveFeed, func(tx *store.Tx) error {
+			_, err := c.schema.health.ObserveFeedRefusals(tx, false, c.clock.Now())
+			return err
+		})
+		if err != nil && ctx.Err() == nil {
+			slog.Warn("the feed's health could not be stored", "error", err)
+		}
 		return
 	}
 	lp := c.loops.feed

@@ -31,7 +31,7 @@ The image is on GitHub Container Registry and on Docker Hub as `cplieger/seadex-
 ```yaml
 services:
   seadex-scout:
-    image: ghcr.io/cplieger/seadex-scout:latest
+    image: ghcr.io/cplieger/seadex-scout:v3
     container_name: seadex-scout
     restart: unless-stopped  # a failed store write restarts seadex-scout; a capped policy such as on-failure:3 leaves it down after its last retry
     # Create ./config and run "sudo chown 1000:1000 config" before the first start,

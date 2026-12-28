@@ -1,6 +1,7 @@
 package obs_test
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
@@ -12,7 +13,7 @@ import (
 )
 
 // TestFeedSeries: a key's last read is served while the key reads the feed,
-// labelled by its name and class, beside a series per usable key and per
+// labelled by its number and class, beside a series per usable key and per
 // class whose app is on.
 func TestFeedSeries(t *testing.T) {
 	const last, present, enabled = "seadex_scout_feed_last_read_timestamp_seconds", "seadex_scout_feed_key_present", "seadex_scout_feed_class_enabled"
@@ -44,8 +45,9 @@ func TestFeedSeries(t *testing.T) {
 		return err
 	})
 	series := func(name string, labels map[string]string) (float64, bool) { return value(gather(t, m), name, labels) }
-	key, tv := map[string]string{"key": "Sonarr"}, map[string]string{"class": "tv"}
-	read := map[string]string{"key": "Sonarr", "class": "tv"}
+	number := strconv.FormatUint(id, 10)
+	key, tv := map[string]string{"key_id": number, "key": "Sonarr"}, map[string]string{"class": "tv"}
+	read := map[string]string{"key_id": number, "class": "tv"}
 
 	if v, ok := series(present, key); !ok || v != 1 {
 		t.Errorf("%s = %v, %t, want 1", present, v, ok)

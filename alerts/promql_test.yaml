@@ -137,20 +137,31 @@ tests:
               summary: "radarr listed no item on the last 2 full checks"
               description: "On the last 2 full checks, radarr answered its series or movie list with no item, so seadex-scout kept that library as last read. Check the library in radarr and its tag filters."
 
-  - name: SeadexScoutFeedNotRead fires 8 hours after the last read, across a restart, and a week's silence ends it
+  - name: SeadexScoutFeedNotRead fires from 8 hours to a week after a key's last read, across a restart
     interval: 5m
     input_series:
-      # The last read is at 0; the series ends at 4h with a restart.
-      - series: 'seadex_scout_feed_last_read_timestamp_seconds{job="seadex-scout",instance="a:8119",key="Sonarr",class="tv"}'
+      # Key 1 last read at 0; its series ends at 4h with a restart.
+      - series: 'seadex_scout_feed_last_read_timestamp_seconds{job="seadex-scout",instance="a:8119",key_id="1",class="tv"}'
         values: "0x48 stale"
-      # The key Old is revoked, and Radarr is off.
-      - series: 'seadex_scout_feed_last_read_timestamp_seconds{job="seadex-scout",instance="a:8119",key="Old",class="tv"}'
+      # Key 2 last read at 0 too, and its process goes on.
+      - series: 'seadex_scout_feed_last_read_timestamp_seconds{job="seadex-scout",instance="a:8119",key_id="2",class="tv"}'
         values: "0x2200"
-      - series: 'seadex_scout_feed_last_read_timestamp_seconds{job="seadex-scout",instance="a:8119",key="Radarr",class="movies"}'
+      # Key 3 was revoked, and key 4, which has its name now, never read.
+      - series: 'seadex_scout_feed_last_read_timestamp_seconds{job="seadex-scout",instance="a:8119",key_id="3",class="tv"}'
+        values: "0x48 stale"
+      # Key 5 reads as Radarr, which is off.
+      - series: 'seadex_scout_feed_last_read_timestamp_seconds{job="seadex-scout",instance="a:8119",key_id="5",class="movies"}'
         values: "0x2200"
-      - series: 'seadex_scout_feed_key_present{job="seadex-scout",instance="a:8119",key="Sonarr"}'
+      # Key 1 gets another name at 12h.
+      - series: 'seadex_scout_feed_key_present{job="seadex-scout",instance="a:8119",key_id="1",key="Sonarr"}'
+        values: "1x143 stale"
+      - series: 'seadex_scout_feed_key_present{job="seadex-scout",instance="a:8119",key_id="1",key="Sonarr 4K"}'
+        values: "_x144 1x2060"
+      - series: 'seadex_scout_feed_key_present{job="seadex-scout",instance="a:8119",key_id="2",key="Prowlarr"}'
         values: "1x2200"
-      - series: 'seadex_scout_feed_key_present{job="seadex-scout",instance="a:8119",key="Radarr"}'
+      - series: 'seadex_scout_feed_key_present{job="seadex-scout",instance="a:8119",key_id="4",key="Old"}'
+        values: "1x2200"
+      - series: 'seadex_scout_feed_key_present{job="seadex-scout",instance="a:8119",key_id="5",key="Radarr"}'
         values: "1x2200"
       - series: 'seadex_scout_feed_class_enabled{job="seadex-scout",instance="a:8119",class="tv"}'
         values: "1x2200"
@@ -161,11 +172,26 @@ tests:
       - eval_time: 9h
         alertname: SeadexScoutFeedNotRead
         exp_alerts:
-          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", key: Sonarr, class: tv}
+          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", key_id: "1", key: Sonarr, class: tv}
             exp_annotations:
               summary: "Sonarr stopped reading seadex-scout's feed"
               description: "Sonarr read the feed with the key Sonarr before, but not in the last 8 hours, so new releases stop reaching it. Check that RSS is on for its indexer, there and in Prowlarr."
-      - eval_time: 173h
+          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", key_id: "2", key: Prowlarr, class: tv}
+            exp_annotations:
+              summary: "Prowlarr stopped reading seadex-scout's feed"
+              description: "Sonarr read the feed with the key Prowlarr before, but not in the last 8 hours, so new releases stop reaching it. Check that RSS is on for its indexer, there and in Prowlarr."
+      - eval_time: 13h
+        alertname: SeadexScoutFeedNotRead
+        exp_alerts:
+          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", key_id: "1", key: Sonarr 4K, class: tv}
+            exp_annotations:
+              summary: "Sonarr 4K stopped reading seadex-scout's feed"
+              description: "Sonarr read the feed with the key Sonarr 4K before, but not in the last 8 hours, so new releases stop reaching it. Check that RSS is on for its indexer, there and in Prowlarr."
+          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", key_id: "2", key: Prowlarr, class: tv}
+            exp_annotations:
+              summary: "Prowlarr stopped reading seadex-scout's feed"
+              description: "Sonarr read the feed with the key Prowlarr before, but not in the last 8 hours, so new releases stop reaching it. Check that RSS is on for its indexer, there and in Prowlarr."
+      - eval_time: 169h
         alertname: SeadexScoutFeedNotRead
         exp_alerts: []
 

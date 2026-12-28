@@ -27,7 +27,7 @@ The RSS check lists only releases SeaDex picks after seadex-scout first starts. 
 
 Sonarr, Radarr and Prowlarr send a feed key with every request. A missing or wrong key gets `<error code="100" description="Incorrect user credentials"/>`, which Sonarr, Radarr and Prowlarr show as an invalid API key ([When the feed refuses a request](#when-the-feed-refuses-a-request) lists every refusal in order). In Settings, Indexer, press **Create feed key**, name the key after the app that will hold it, such as `Sonarr`, and copy the key the dialog shows. It is shown once. Afterwards the list shows only its first and last characters. You can use one key for every app, or create one per app, so each app's reads are listed apart and one app's key can be revoked alone. A feed added through Prowlarr reaches seadex-scout only from Prowlarr, so it needs one key. Two keys in use cannot have the same name, even in a different case.
 
-A key works from its creation, with no restart. **Revoke** stops it at its next request, which gets the same invalid API key answer. An API key made on the Account page never reads the feed, and a feed key never opens the web UI.
+A key works from its creation, with no restart. **Revoke** stops it at its next request, which gets the same invalid API key answer, or "API Disabled" when no other feed key is left. An API key made on the Account page never reads the feed, and a feed key never opens the web UI.
 
 ## 3. Add the feed to Sonarr and Radarr
 
