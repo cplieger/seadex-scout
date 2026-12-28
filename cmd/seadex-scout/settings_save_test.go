@@ -418,9 +418,9 @@ func testNewPathKeepsTheHold(t *testing.T) {
 	}
 }
 
-// TestABrokenPartFailsTheCheck restarts over a Connections, a Filters or an
-// Indexer part that no longer reads: the start names it, and a full check
-// fails, asks no app for its library and changes nothing that is stored.
+// TestABrokenPartFailsTheCheck restarts over a part that no longer reads: the
+// start names it, and a full check fails, asks no app for its library and
+// changes nothing that is stored.
 func TestABrokenPartFailsTheCheck(t *testing.T) {
 	for part, tc := range map[settings.PartName]struct {
 		save settings.Part
@@ -432,6 +432,10 @@ func TestABrokenPartFailsTheCheck(t *testing.T) {
 			line: "settings part unreadable; every check fails until it is restored",
 		},
 		settings.PartIndexer: {line: "settings part unreadable; every check fails and the Torznab feed is not served until it is restored"},
+		settings.PartSecurity: {
+			save: &settings.Security{PublicURL: "https://seadex.example.com"},
+			line: "settings part unreadable; every check fails and the host check admits no public URL, so the web UI, /healthz and /metrics refuse that name until it is restored",
+		},
 	} {
 		t.Run(string(part), func(t *testing.T) {
 			up := newUpstreamFakes(t)
@@ -461,22 +465,6 @@ func TestABrokenPartFailsTheCheck(t *testing.T) {
 				t.Errorf("the full check changed %s", d)
 			}
 		})
-	}
-}
-
-// TestABrokenSecurityPartStopsNoCheck: a check needs none of what it holds.
-func TestABrokenSecurityPartStopsNoCheck(t *testing.T) {
-	up := newUpstreamFakes(t)
-	p := newPassHarness(t, up, harnessOptions{feed: true})
-	f := skipFixture()
-	firstFullCheck(t, p, &f)
-	p.saveSettings(t, &settings.Security{PublicURL: "https://seadex.example.com"})
-	p.breakPart(t, settings.PartSecurity)
-	p.reopen(t, harnessOptions{feed: true, noSeed: true})
-	p.clock.advance(time.Hour)
-	f.serve(t, up, p.clock.now())
-	if run := p.runExecuted(t, passes.KindFull); run.Result != passes.ResultOK {
-		t.Errorf("the full check = %q %v, want ok", run.Result, run.Reasons)
 	}
 }
 

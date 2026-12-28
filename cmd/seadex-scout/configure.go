@@ -130,7 +130,7 @@ var unreadEffect = map[settings.PartName]string{
 	settings.PartFilters:     "every check fails",
 	settings.PartChecks:      "the default schedule applies",
 	settings.PartIndexer:     "every check fails and the Torznab feed is not served",
-	settings.PartSecurity:    "the host check admits no public URL, so the web UI, /healthz and /metrics refuse that name",
+	settings.PartSecurity:    "every check fails and the host check admits no public URL, so the web UI, /healthz and /metrics refuse that name",
 }
 
 // readFetchParts reads the parts in one read; a part with no row is its

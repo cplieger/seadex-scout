@@ -66,13 +66,13 @@ func (s *StoreState) switches(r *store.ReadTx) (indexer.Switches, error) {
 	if err != nil {
 		return indexer.Switches{}, err
 	}
-	passkey, err := s.t.Settings.Secret(r, settings.SecretABPasskey)
+	secrets, err := s.t.Settings.Secrets(r)
 	if err != nil {
 		return indexer.Switches{}, err
 	}
 	cfg := indexer.UpstreamConfig{
 		NyaaTorznabURL: ix.NyaaTorznabURL, ABTorznabURL: ix.ABTorznabURL,
-		ABPasskey: passkey.Value.Reveal(),
+		ABPasskey: secrets[settings.SecretABPasskey].Value.Reveal(),
 	}
 	return cfg.Switches(), nil
 }
