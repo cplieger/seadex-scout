@@ -730,7 +730,7 @@ func torznabCodeNum(code string) int {
 // the intact key (TestParseErrorDocumentBoundsFields).
 func parseErrorDocument(body []byte) (*upstreamDocError, error) {
 	var e errorXML
-	if err := xml.Unmarshal(body, &e); err != nil { //nolint:gosec // G709: the only code decoding runs is errorXML's own UnmarshalXML, which bounds what it keeps
+	if err := xml.Unmarshal(body, &e); err != nil { //nolint:gosec,nolintlint // G709 comes and goes between runs; the only code decoding runs is errorXML's own UnmarshalXML, which bounds what it keeps
 		return nil, err
 	}
 	return newUpstreamDocError(e.Code, e.Description), nil
@@ -763,7 +763,7 @@ func parseTorznab(body []byte) ([]item, error) {
 		return nil, err
 	}
 	var feed feedXML
-	if err := xml.Unmarshal(body, &feed); err != nil { //nolint:gosec // G709: the body passed preflightTorznab, and the only code decoding runs is the feed types' own UnmarshalXML, which bound what they keep
+	if err := xml.Unmarshal(body, &feed); err != nil { //nolint:gosec,nolintlint // G709 comes and goes between runs; the body passed preflightTorznab, and the only code decoding runs is the feed types' own UnmarshalXML, which bound what they keep
 		// A decode-limit overflow is already a definitive verdict on a well-formed
 		// feed document; skip the <error>-document re-parse it could never match.
 		if limitErr, ok := errors.AsType[*torznabLimitError](err); ok {
