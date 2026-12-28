@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -433,10 +434,11 @@ func scopeFromHost(host string) string {
 }
 
 // scopeFromToken maps a lowercased tracker token (a path segment or DNS
-// label) to its feed scope, or "" for any non-tracker token.
+// label) to its feed scope, or "" for any non-tracker token. The answer is
+// feedScopes' own text, so no log line repeats what a request sent.
 func scopeFromToken(s string) string {
-	if validScope(s) {
-		return s
+	if i := slices.Index(feedScopes, s); i >= 0 {
+		return feedScopes[i]
 	}
 	return ""
 }
