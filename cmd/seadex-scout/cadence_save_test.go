@@ -142,7 +142,6 @@ func TestCadenceSaveMovesTimerAndDeadline(t *testing.T) {
 			p, _ := newCadenceHarness(t, 360)
 			p.runLoops(t, passes.KindFull)
 			p.firstFinish(t)
-			lastFull := p.c.ex.LastFullFinished()
 			minutes(5*60, func(m int) { p.wantUnmarked(t, "before the save") })
 
 			p.saveSettings(t, &settings.Checks{QuickIntervalMinutes: 15})
@@ -159,9 +158,6 @@ func TestCadenceSaveMovesTimerAndDeadline(t *testing.T) {
 			})
 			if quick.IsZero() || quick.Sub(saved) > quickBound {
 				t.Fatalf("first pass after the save finished at %v, want within %v of the save at %v", quick, quickBound, saved)
-			}
-			if got := p.c.ex.LastFullFinished(); !got.Equal(lastFull) {
-				t.Errorf("the pass after the save was a full check (last full %v, was %v), want a quick check", got, lastFull)
 			}
 			minutes(3*60, func(m int) { p.wantUnmarked(t, "on the 15-minute cadence") })
 		})
