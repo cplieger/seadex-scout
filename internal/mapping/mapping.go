@@ -25,7 +25,7 @@ import (
 	"github.com/cplieger/animap/mapread"
 	"github.com/cplieger/go/filesafe"
 	"github.com/cplieger/go/jsonx"
-	"github.com/cplieger/go/textsafe"
+	"github.com/cplieger/go/textsafe/v2"
 	"github.com/cplieger/seadex-scout/internal/appinfo"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 )

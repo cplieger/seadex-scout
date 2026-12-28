@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/go/slogx/capture"
-	"github.com/cplieger/go/textsafe"
+	"github.com/cplieger/go/textsafe/v2"
 	"github.com/cplieger/seadex-scout/internal/compare"
 	"github.com/cplieger/seadex-scout/internal/logattr"
 )
