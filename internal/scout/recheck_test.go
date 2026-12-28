@@ -199,6 +199,21 @@ func TestEntryRecheck(t *testing.T) {
 		}
 	})
 
+	t.Run("an item that cannot be read keeps no other from being checked", func(t *testing.T) {
+		f := newVerifyFixtureWith(t, verifyOptions{shared: true})
+		before, _ := f.copy(t)
+		f.arr.filesErrFor = map[int]error{7: errors.New("sonarr down")}
+		f.arr.files[8] = []sonarr.EpisodeFile{{ID: 80, Season: 1, ReleaseGroup: "NewGroup", Size: 100}}
+		rep := f.recheck(t, frierenCopy.AniListID, sharedCopy.AniListID)
+		if rep.Failed || rep.Degraded != reasonItemReadFailed {
+			t.Errorf("re-check = %+v, want degraded %s", rep, reasonItemReadFailed)
+		}
+		if c, _ := f.copyOf(t, sharedCopy); !slices.Equal(c.Judged.Holds.Groups, []string{release.NormalizeGroup("NewGroup")}) {
+			t.Errorf("the copy of the item that was read holds %v, want its new file's group", c.Judged.Holds.Groups)
+		}
+		f.unchanged(t, frierenCopy, before)
+	})
+
 	t.Run("its publish writes the run's finish", func(t *testing.T) {
 		f := newVerifyFixture(t)
 		f.arr.files[7] = []sonarr.EpisodeFile{{ID: 70, Season: 1, ReleaseGroup: "SubsPlease", Size: 100}}

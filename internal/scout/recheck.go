@@ -27,8 +27,9 @@ const (
 // and every copy naming a re-read item (its entry judged from the stored
 // record). An item the arr answers not found for loses its row and every copy
 // naming it, with their dismissals; every other copy outside the judgement
-// stays as it was. A SeaDex or arr failure, or no stored mapping, writes
-// nothing and is degraded. It reports whether the pass was healthy.
+// stays as it was. An item that could not be read is judged from its stored row,
+// and the re-check is degraded. A SeaDex failure, no item read, or no stored
+// mapping writes nothing. It reports whether the pass was healthy.
 func (s *Scout) recheck(ctx context.Context, ids []int) bool {
 	st, err := s.load(ctx)
 	if err != nil {
@@ -63,7 +64,7 @@ func (s *Scout) recheck(ctx context.Context, ids []int) bool {
 	}
 	st.Read = readWhole(reads)
 	lib, gone, failed := refreshItems(&st.Library, reads)
-	if failed != nil {
+	if failed != nil && !slices.ContainsFunc(reads, func(rd arrwalk.ItemRead) bool { return rd.Err == nil }) {
 		return s.recheckDegraded(reasonItemReadFailed, degradedWalkAttrs(failed.Ref.Arr, failed.Err)...)
 	}
 	s.req.Reached(passes.PhaseMatching)
@@ -84,6 +85,10 @@ func (s *Scout) recheck(ctx context.Context, ids []int) bool {
 	}
 	stored := st.StoredCatalogue
 	st.Finish = s.finishOf(passes.ResultOK, "")
+	if failed != nil {
+		s.recheckDegraded(reasonItemReadFailed, degradedWalkAttrs(failed.Ref.Arr, failed.Err)...)
+		st.Finish = s.finishOf(passes.ResultDegraded, reasonItemReadFailed)
+	}
 	st.Finish.Compared = true
 	st.Finish.Counts = passes.Counts{Items: len(reads)}
 	var out judged
@@ -121,7 +126,7 @@ func widen(ctx context.Context, m *match.Matcher, f *fetched, extra []seadex.Ent
 	return &wide, nil
 }
 
-// recheckDegraded closes an entry re-check that wrote nothing.
+// recheckDegraded makes the entry re-check degraded by reason.
 func (s *Scout) recheckDegraded(reason string, attrs ...any) bool {
 	s.degraded = reason
 	s.log.Warn("entry re-check degraded", append([]any{attrReason, reason}, attrs...)...)
@@ -163,16 +168,16 @@ func readWhole(reads []arrwalk.ItemRead) []arrwalk.ItemRef {
 // refreshItems puts each item reads kept into lib in place of its stored
 // row, and returns the library to judge: lib without the items the arr no
 // longer has or arr_tags excludes. gone are the items the arr answered not
-// found for. failed is the first read that failed, with lib unchanged.
+// found for. failed is the first read that failed, nil for none; the item of a
+// failed read keeps its stored row.
 func refreshItems(lib *library.Snapshot, reads []arrwalk.ItemRead) (rest *library.Snapshot, gone []arrwalk.ItemRef, failed *arrwalk.ItemRead) {
-	for i := range reads {
-		if reads[i].Err != nil {
-			return nil, nil, &reads[i]
-		}
-	}
 	var dropped []arrwalk.ItemRef
 	for i := range reads {
 		rd := &reads[i]
+		if rd.Err != nil {
+			failed = cmp.Or(failed, rd)
+			continue
+		}
 		if !rd.Kept {
 			dropped = append(dropped, rd.Ref)
 			if !rd.Found {
@@ -187,7 +192,7 @@ func refreshItems(lib *library.Snapshot, reads []arrwalk.ItemRead) (rest *librar
 	}
 	out := *lib
 	out.Items = withoutItems(lib.Items, dropped)
-	return &out, gone, nil
+	return &out, gone, failed
 }
 
 // withoutItems is a copy of items without the ones refs name.
