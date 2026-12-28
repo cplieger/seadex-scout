@@ -35,7 +35,7 @@ func openFeed(t *testing.T) *feedFixture {
 	// The fixture stores no copy, so a re-judge judges nothing.
 	ss.settings.Bind(settings.Hooks{
 		Rejudge:     func(*store.Tx) (settings.Rejudged, error) { return settings.Rejudged{}, nil },
-		Unconfigure: unconfigure(ss.health),
+		Unconfigure: unconfigure(ss.health, ss.inputs),
 	})
 	db, err := openStore(t.Context(), &ss, t.TempDir(), store.Options{Build: "test"})
 	if err != nil {

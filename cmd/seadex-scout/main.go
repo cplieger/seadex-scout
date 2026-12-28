@@ -324,7 +324,8 @@ func run() error {
 	var loops sync.WaitGroup
 	loops.Go(func() {
 		passes.RunTimer(ctx, cadence, ex, func(now time.Time) bool {
-			return passes.FullCheckDue(ex.LastFullFinished(), now)
+			last := ex.LastFullFinished()
+			return passes.FullCheckDue(last, now) || c.fetch.fullCheckOwed(last)
 		}, first)
 	})
 	loops.Go(func() { runCare(ctx, &c) })

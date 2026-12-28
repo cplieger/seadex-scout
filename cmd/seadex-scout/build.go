@@ -983,11 +983,11 @@ func buildScout(ctx context.Context, d *composeDeps, db openedStore, served *ind
 		Logger:             c.log,
 		Store:              db.state,
 		Library:            fetch.arrs.walker,
-		ConnectionsVersion: parts.connectionsVersion,
-		Mapping:            c.mapping,
-		SeaDex:             c.seadex,
-		Matcher:            c.matcher,
-		Build:              d.open.Build,
+		ConnectionsVersion: parts.connectionsVersion, FiltersVersion: parts.filtersVersion,
+		Mapping: c.mapping,
+		SeaDex:  c.seadex,
+		Matcher: c.matcher,
+		Build:   d.open.Build,
 		AniListStats: func() scout.AniListStats {
 			st := anilistClient.Stats()
 			return scout.AniListStats{Calls: st.Calls, RateLimitWaits: st.RateLimitWaits}

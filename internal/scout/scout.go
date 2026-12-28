@@ -109,6 +109,8 @@ type Deps struct {
 	// ConnectionsVersion is the version of the Connections part Library was
 	// built from.
 	ConnectionsVersion uint64
+	// FiltersVersion is that of the Filters part, whose arr tags it was built from.
+	FiltersVersion uint64
 }
 
 // ScopeCallSource is the Prowlarr scopes' calls since the process started.
@@ -171,8 +173,8 @@ type Scout struct {
 	skipped []SkippedArr
 	// pollInterval is the running pass's quick-check interval.
 	pollInterval time.Duration
-	// connections is the running pass's Fetch.ConnectionsVersion.
-	connections uint64
+	// connections and filters are the running pass's Fetch versions.
+	connections, filters uint64
 	// oversizeRun and unreachableRun count consecutive ticks that were too large
 	// to fetch or could not read the upstream at all - diagnostics for a wedged
 	// fast path; a productive tick resets both.
@@ -230,7 +232,7 @@ func New(deps *Deps) *Scout {
 		pollInterval: deps.PollInterval,
 		calls:        deps.Calls,
 	}
-	s.next.Store(&Fetch{Library: deps.Library, PollInterval: deps.PollInterval, ConnectionsVersion: deps.ConnectionsVersion})
+	s.next.Store(&Fetch{Library: deps.Library, PollInterval: deps.PollInterval, ConnectionsVersion: deps.ConnectionsVersion, FiltersVersion: deps.FiltersVersion})
 	return s
 }
 
@@ -240,6 +242,7 @@ func New(deps *Deps) *Scout {
 type Fetch struct {
 	Library            *arrwalk.Walker
 	ConnectionsVersion uint64
+	FiltersVersion     uint64
 	PollInterval       time.Duration
 }
 
@@ -251,18 +254,19 @@ func (s *Scout) Reconfigure(f Fetch) { s.next.Store(&f) }
 // beginFetch fixes the running pass's fetch configuration.
 func (s *Scout) beginFetch() {
 	f := s.next.Load()
-	s.library, s.pollInterval, s.connections = f.Library, f.PollInterval, f.ConnectionsVersion
+	s.library, s.pollInterval = f.Library, f.PollInterval
+	s.connections, s.filters = f.ConnectionsVersion, f.FiltersVersion
 }
 
-// load is the stored state with the policy's Connections version the one
-// the running pass's arr walk was built from, so the publish finds a
-// Connections save that committed after the pass took its walk.
+// load is the stored state with the policy's Connections and Filters versions
+// the ones the running pass's arr walk was built from, so the publish finds a
+// save of either that committed after the pass took its walk.
 func (s *Scout) load(ctx context.Context) (State, error) {
 	st, err := s.store.Load(ctx)
 	if err != nil {
 		s.saveErr = err
 	}
-	st.Policy.ConnectionsVersion = s.connections
+	st.Policy.ConnectionsVersion, st.Policy.FiltersVersion = s.connections, s.filters
 	return st, err
 }
 
@@ -287,7 +291,7 @@ func (s *Scout) reconcile(ctx context.Context) bool {
 		return true
 	}
 	for i := range snap.Items {
-		if it := &snap.Items[i]; !it.Failed {
+		if it := &snap.Items[i]; it.ReadWhole() {
 			st.Read = append(st.Read, arrwalk.ItemRef{Arr: it.Arr, ID: it.ArrID})
 		}
 	}
@@ -1023,7 +1027,7 @@ func (s *Scout) loadState(ctx context.Context) (st State, ok bool) {
 // and its finish. It reports whether the save committed.
 func (s *Scout) degradedSave(ctx context.Context, st *State, mapCache *mapping.Cache, reason string) bool {
 	st.Catalogue = nil
-	st.SkippedArrs = libraryArrs(nil)
+	st.SkippedArrs, st.Read = libraryArrs(nil), nil
 	st.Mapping = *mapCache
 	st.Finish = s.finishOf(passes.ResultDegraded, reason)
 	st.Finish.Skipped = runSkips(s.skipped)

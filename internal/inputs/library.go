@@ -78,8 +78,16 @@ func (*Tables) MarkRead(tx *store.Tx, arr string, ids []int, at time.Time) error
 	return err
 }
 
+// ForgetReads forgets when arr's titles were read, for an arr whose address
+// changed: whether what answers there is the same library, the next full check
+// finds out.
+func (*Tables) ForgetReads(tx *store.Tx, arr string) error {
+	_, err := tx.Exec("delete from library_reads where arr = ?", arr)
+	return err
+}
+
 // ReadTimes is when the last whole read of each of arr's stored items ids
-// began, the Unix epoch for one never read whole.
+// began; one never read whole from arr's present address is left out.
 func (*Tables) ReadTimes(r *store.ReadTx, arr string, ids []int) (map[int]time.Time, error) {
 	type readTime struct {
 		id int
@@ -88,8 +96,7 @@ func (*Tables) ReadTimes(r *store.ReadTx, arr string, ids []int) (map[int]time.T
 	rows, err := store.All(r, func(scan store.Scan) (t readTime, err error) {
 		err = scan(&t.id, &t.at)
 		return t, err
-	}, `select id, coalesce(read_at, 0) from library_items left join library_reads using (arr, id)
-		where arr = ? and id in (select value from json_each(?))`, arr, store.JSON(ids))
+	}, "select id, read_at from library_reads where arr = ? and id in (select value from json_each(?))", arr, store.JSON(ids))
 	out := make(map[int]time.Time, len(rows))
 	for _, t := range rows {
 		out[t.id] = t.at.Time()

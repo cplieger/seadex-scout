@@ -29,6 +29,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/gates"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/indexer"
+	"github.com/cplieger/seadex-scout/internal/inputs"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/overrides"
 	"github.com/cplieger/seadex-scout/internal/passes"
@@ -118,8 +119,10 @@ type fetchParts struct {
 	filters     settings.Filters
 	security    settings.Security
 	checks      settings.Checks
-	// connectionsVersion is the stored version of connections.
-	connectionsVersion uint64
+	// connectionsVersion and filtersVersion are the parts' stored versions, and
+	// connectionsAt is when connections was saved.
+	connectionsVersion, filtersVersion uint64
+	connectionsAt                      time.Time
 }
 
 // unreadEffect is what the daemon does while a part cannot be read.
@@ -140,7 +143,10 @@ func readFetchParts(ctx context.Context, db *store.Store, t *settings.Tables) fe
 		f = fetchParts{}
 		readPart(settings.PartConnections, &f.connections, t.Connections, r)
 		if m, err := t.Meta(r, settings.PartConnections); err == nil {
-			f.connectionsVersion = m.Version
+			f.connectionsVersion, f.connectionsAt = m.Version, m.SavedAt
+		}
+		if m, err := t.Meta(r, settings.PartFilters); err == nil {
+			f.filtersVersion = m.Version
 		}
 		readPart(settings.PartChecks, &f.checks, t.Checks, r)
 		readPart(settings.PartFilters, &f.filters, t.Filters, r)
@@ -339,6 +345,22 @@ type configured struct {
 
 func (c *configured) urls() gates.URLs { return gateURLs(&c.connections, &c.indexer) }
 
+// address is the entered URL gate sends to.
+func (c *configured) address(gate string) string {
+	u := c.urls()
+	return map[string]string{
+		gates.Sonarr: u.Sonarr, gates.Radarr: u.Radarr, gates.ProwlarrNyaa: u.NyaaTorznab, gates.ProwlarrAB: u.ABTorznab,
+	}[gate]
+}
+
+// fullCheckOwed reports whether the connections were saved since the last full
+// check that ran, at lastFull: only a full check reads what is there now.
+func (f *fetchConfig) fullCheckOwed(lastFull time.Time) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.applied.connectionsAt.After(lastFull)
+}
+
 // fetchConfig owns the scout's fetch configuration, the timer's cadence and
 // the live Indexer configuration: it builds them from the parts read at
 // start and then from each committed save's part, so it never reads the
@@ -393,7 +415,8 @@ func (f *fetchConfig) bind(sc *scout.Scout) {
 
 func (f *fetchConfig) reconfigureScout() {
 	f.scout.Reconfigure(scout.Fetch{
-		Library: f.arrs.walker, ConnectionsVersion: f.applied.connectionsVersion, PollInterval: pollInterval(&f.applied.checks),
+		Library: f.arrs.walker, PollInterval: pollInterval(&f.applied.checks),
+		ConnectionsVersion: f.applied.connectionsVersion, FiltersVersion: f.applied.filtersVersion,
 	})
 }
 
@@ -405,11 +428,11 @@ func (f *fetchConfig) committed(p settings.Part, version uint64, secrets []setti
 	defer f.mu.Unlock()
 	switch v := p.(type) {
 	case *settings.Connections:
-		f.saved.connections, f.saved.connectionsVersion = *v, version
+		f.saved.connections, f.saved.connectionsVersion, f.saved.connectionsAt = *v, version, f.now()
 	case *settings.Indexer:
 		f.saved.indexer = *v
 	case *settings.Filters:
-		f.saved.filters = *v
+		f.saved.filters, f.saved.filtersVersion = *v, version
 	case *settings.Checks:
 		f.saved.checks = *v
 	}
@@ -457,7 +480,7 @@ func (f *fetchConfig) apply() (offers bool) {
 	f.live.Store(fresh)
 	f.cadence.Store(cadenceOf(&next.checks), next.checks.ChangedAt())
 	f.reconfigureScout()
-	f.forget(&old.keys, &next.keys)
+	f.forget(&old, &next)
 	return fresh.Switches() != live.Switches()
 }
 
@@ -515,15 +538,20 @@ func (f *fetchConfig) retireProwlarr(replaced []*callgate.Binding) {
 	}
 }
 
-// forget forgets each key of old that now no longer holds, on every gate it
-// was bound on. A failure leaves only a record naming a key no binding uses.
-func (f *fetchConfig) forget(old, now *outboundKeys) {
+// forget forgets what each gate knows of a key of old that now replaces, or
+// sends to another address: what refused it there says nothing of it here. A
+// failure leaves only a record naming a key no binding uses, or one a passing
+// call clears.
+func (f *fetchConfig) forget(old, now *configured) {
 	for name, on := range keyGates {
-		key := old.of(name)
-		if key.IsZero() || key.Equal(*now.of(name)) {
+		key := old.keys.of(name)
+		if key.IsZero() {
 			continue
 		}
 		for _, kg := range on {
+			if key.Equal(*now.keys.of(name)) && old.address(kg.gate) == now.address(kg.gate) {
+				continue
+			}
 			if err := f.gates.Gate(kg.gate).Forget(f.root, *key); err != nil {
 				slog.Warn("a replaced key's disable record was not forgotten; it names a key no longer sent", "gate", kg.gate, "error", err)
 			}
@@ -604,8 +632,13 @@ func (f *fetchConfig) watched() []arrwatch.Target {
 // configuration from health: each disabled arr's walk and watch, each tracker
 // whose Prowlarr Torznab URL went, and the indexer listener once the last
 // one went.
-func unconfigure(h *healthstate.Tables) func(*store.Tx, settings.Removed, time.Time) error {
+func unconfigure(h *healthstate.Tables, in *inputs.Tables) func(*store.Tx, settings.Removed, time.Time) error {
 	return func(tx *store.Tx, r settings.Removed, now time.Time) error {
+		for _, arr := range r.Moved {
+			if err := in.ForgetReads(tx, arr); err != nil {
+				return err
+			}
+		}
 		return h.Unconfigure(tx, removedComponents(&r), now)
 	}
 }
@@ -636,7 +669,7 @@ func bindSaves(s *storeSchema, sc *scout.Scout, st *scout.StoreState, h *healths
 			rj, err := sc.Rejudge(tx, st)
 			return settings.Rejudged(rj), err
 		},
-		Unconfigure: unconfigure(h),
+		Unconfigure: unconfigure(h, s.inputs),
 	})
 	s.overrides.Bind(overrides.Hooks{
 		Rejudge: func(tx *store.Tx) (overrides.Rejudged, error) {

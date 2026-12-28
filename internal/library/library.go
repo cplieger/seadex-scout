@@ -114,6 +114,12 @@ func (it *Item) Key() string {
 	return keyenc.Join(it.Arr, strconv.Itoa(it.ArrID))
 }
 
+// ReadWhole reports whether the walk that built it read all it reads of the
+// item: its files, and a series' episode list too.
+func (it *Item) ReadWhole() bool {
+	return !it.Failed && (it.Arr != ArrSonarr || it.EpisodeTVDB != nil)
+}
+
 // Comparable reports whether the item's file state may be compared against a
 // recommendation.
 func (it *Item) Comparable() bool { return !it.Failed }

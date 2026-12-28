@@ -15,6 +15,10 @@ import (
 // costs a few checks in the week its import is told.
 const askAgain = 10 * time.Minute
 
+// maxEntries is the most entries one check is asked for: more go with the
+// ticks after it, since SeaDex answers a check for 100 at once and no more.
+const maxEntries = 100
+
 // ask is a check the watch asked for: at when, how often before, and for the
 // title's import at imported by the arr's clock.
 type ask struct {
@@ -48,11 +52,7 @@ func (w *Watch) tellImports(ctx context.Context, now time.Time, arr string, hist
 	var ids []int
 	var next map[int]ask
 	err := w.st.View(ctx, func(r *store.ReadTx) (err error) {
-		var due []int
-		if due, next, err = w.unread(r, now, arr, newestImports(history), asked); err != nil {
-			return err
-		}
-		ids, err = w.entriesOf(r, arr, due)
+		ids, next, err = w.unread(r, now, arr, newestImports(history), asked)
 		return err
 	})
 	if err != nil || len(ids) > 0 && !w.src.Recheck(ids) {
@@ -75,9 +75,9 @@ func newestImports(history []grablog.HistoryRecord) map[int]time.Time {
 	return newest
 }
 
-// unread are the items of newest to ask a check for now, and the asks that
-// stand once it is taken.
-func (w *Watch) unread(r *store.ReadTx, now time.Time, arr string, newest map[int]time.Time, asked map[int]ask) (due []int, next map[int]ask, err error) {
+// unread are the entries to ask a check for now, those of the items of newest
+// not read since, and the asks that stand once it is taken.
+func (w *Watch) unread(r *store.ReadTx, now time.Time, arr string, newest map[int]time.Time, asked map[int]ask) (ids []int, next map[int]ask, err error) {
 	read, err := w.src.ReadTimes(r, arr, slices.Collect(maps.Keys(newest)))
 	if err != nil {
 		return nil, nil, err
@@ -92,25 +92,30 @@ func (w *Watch) unread(r *store.ReadTx, now time.Time, arr string, newest map[in
 			}
 			continue
 		}
+		entries, err := w.entriesOf(r, arr, item)
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(ids) > 0 && len(ids)+len(entries) > maxEntries {
+			if before {
+				next[item] = a
+			}
+			continue
+		}
 		times := 0
 		if a.imported.Equal(imported) {
 			times = a.before + 1
 		}
-		due, next[item] = append(due, item), ask{at: now, imported: imported, before: times}
+		ids, next[item] = append(ids, entries...), ask{at: now, imported: imported, before: times}
 	}
-	return due, next, nil
+	return ids, next, nil
 }
 
-// entriesOf are the AniList ids of the copies of arr's items.
-func (w *Watch) entriesOf(r *store.ReadTx, arr string, items []int) (ids []int, err error) {
-	for _, item := range items {
-		keys, err := w.src.Copies.ItemKeys(r, arr, uint64(item)) //nolint:gosec // G115: a stored item's id is over 0
-		if err != nil {
-			return nil, err
-		}
-		for _, k := range keys {
-			ids = append(ids, k.AniListID)
-		}
+// entriesOf are the AniList ids of the copies of arr's item.
+func (w *Watch) entriesOf(r *store.ReadTx, arr string, item int) (ids []int, err error) {
+	keys, err := w.src.Copies.ItemKeys(r, arr, uint64(item)) //nolint:gosec // G115: a stored item's id is over 0
+	for _, k := range keys {
+		ids = append(ids, k.AniListID)
 	}
-	return ids, nil
+	return ids, err
 }

@@ -276,6 +276,7 @@ func newVerifyFixtureWith(t *testing.T, o verifyOptions) *verifyFixture {
 		}
 		if o.excludeBroken {
 			saveFilters(t, st, &settings.Filters{ExcludeTags: map[string][]string{"broken": {"feed"}}})
+			deps.FiltersVersion = 1
 		}
 		deps.Feed = indexer.NewFeedWriter(cfg, logger, nil)
 		saveIndexer(t, st, &settings.Indexer{NyaaTorznabURL: feedOn().NyaaTorznabURL})

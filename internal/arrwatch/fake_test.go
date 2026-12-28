@@ -1,6 +1,7 @@
 package arrwatch_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"log/slog"
@@ -63,6 +64,8 @@ type entry struct {
 	message  string
 	id       int
 	episode  int
+	// item is the film a Radarr record names, movieItem when 0.
+	item int
 }
 
 func grabbed(id int, date time.Time, download string, episode int) entry {
@@ -258,7 +261,7 @@ func (a *arrFake) historyBody(since time.Time) []map[string]any {
 		}
 		row := map[string]any{"id": e.id, "date": e.date, "eventType": e.event, "downloadId": e.download, "sourceTitle": "release " + e.download, "data": data}
 		if a.w == radarrWire {
-			row["movieId"] = movieItem
+			row["movieId"] = cmp.Or(e.item, movieItem)
 		} else {
 			row["seriesId"], row["episodeId"] = seriesItem, e.episode
 		}

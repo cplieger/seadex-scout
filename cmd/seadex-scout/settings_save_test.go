@@ -5,6 +5,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -460,5 +461,29 @@ func TestABrokenPartFailsTheCheck(t *testing.T) {
 				t.Errorf("the full check changed %s", d)
 			}
 		})
+	}
+}
+
+// TestACorrectedAddressForgetsTheRefusal: what answered at the old address
+// turned the key off. At the new address the same key is sent again.
+func TestACorrectedAddressForgetsTheRefusal(t *testing.T) {
+	up := newUpstreamFakes(t)
+	p := newPassHarness(t, up, harnessOptions{})
+	owner := p.ownerSession(t, time.Now())
+	f := skipFixture()
+	firstFullCheck(t, p, &f)
+	up.failLists(0, http.StatusUnauthorized, 0)
+	p.clock.advance(time.Hour)
+	p.runExecuted(t, passes.KindFull)
+	if v := p.keyVerdict(t, owner, settings.SecretSonarrAPIKey); v.Verdict != wire.KeyCredentialDisabled {
+		t.Fatalf("Sonarr's key after its refusal = %+v, want it turned off", v)
+	}
+	up.failLists(0, 0, 0)
+	p.saveSettings(t, &settings.Connections{
+		Sonarr: settings.Arr{Enabled: true, URL: strings.Replace(up.sonarr.URL, "127.0.0.1", "localhost", 1)},
+		Radarr: settings.Arr{Enabled: true, URL: up.radarr.URL},
+	})
+	if v := p.keyVerdict(t, owner, settings.SecretSonarrAPIKey); v.Verdict != wire.KeyAccepted {
+		t.Errorf("Sonarr's key at the corrected address = %+v, want accepted", v)
 	}
 }

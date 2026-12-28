@@ -261,6 +261,17 @@ func TestLatest(t *testing.T) {
 		})
 	}
 
+	t.Run("a full check a settings save overtook leaves the next one due", func(t *testing.T) {
+		f := openRuns(t)
+		f.ran(t, passes.KindFull, passes.ResultOK, t0)
+		day := t0.Add(24 * time.Hour)
+		skipped := f.ran(t, passes.KindFull, passes.ResultSkipped, day)
+		want := passes.Latest{Finished: day, FinishedRun: skipped, Full: t0, CompletedFull: t0}
+		if l := f.latest(t); l != want {
+			t.Errorf("latest = %+v, want %+v", l, want)
+		}
+	})
+
 	t.Run("a failed full check counts as finished and not as completed", func(t *testing.T) {
 		f := openRuns(t)
 		f.ran(t, passes.KindFull, passes.ResultOK, t0)

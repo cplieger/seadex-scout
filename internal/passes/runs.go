@@ -221,10 +221,12 @@ func (*Tables) Latest(r *store.ReadTx) (Latest, error) {
 		if cmp.Or(rec.At.Compare(l.Finished), cmp.Compare(rec.ID, l.FinishedRun)) > 0 {
 			l.Finished, l.FinishedRun = rec.At, rec.ID
 		}
-		if kind == KindFull {
-			l.Full = rec.At
-		}
 	}
+	full, err := store.Value[store.Millis](r, "select finished_at from runs "+lastOfKind+ended+"and result <> 'skipped' "+newest, string(KindFull))
+	if err != nil {
+		return Latest{}, err
+	}
+	l.Full = full.TimeOrZero()
 	at, err := store.Value[store.Millis](r, "select finished_at from runs "+lastOfKind+completed+newest, string(KindFull))
 	l.CompletedFull = at.TimeOrZero()
 	return l, err

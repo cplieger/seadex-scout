@@ -89,12 +89,11 @@ func TestASecondImportDoesNotWaitForTheFirst(t *testing.T) {
 	}
 }
 
+// TestARestartForgetsNoImport: the check was asked for and read nothing.
 func TestARestartForgetsNoImport(t *testing.T) {
 	f, a, asked := importFixture(t)
 	a.set(nil, imported(1, minute(1), "H1", 1))
-	f.refuse = true
 	asked(2)
-	f.refuse = false
 	f.restart()
 	if n := asked(3); n != 1 {
 		t.Errorf("after a restart the import asked %d times, want once", n)
@@ -123,5 +122,41 @@ func TestATitleTheLibraryLacksAsksForNothing(t *testing.T) {
 	a.set(nil, imported(1, minute(1), "H1", 1))
 	if n := asked(2); n != 0 {
 		t.Errorf("asked %d times, want never", n)
+	}
+}
+
+// TestABacklogIsAskedForInParts: SeaDex answers one check for 100 entries.
+func TestABacklogIsAskedForInParts(t *testing.T) {
+	f, a := newFixture(t), newArrFake(t, radarrWire)
+	f.readAt = map[int]time.Time{}
+	var films []entry
+	for i := 1; i <= 230; i++ {
+		f.putCopy(view.Key{Arr: a.w.arr, AniListID: 5000 + i}, i, view.Judged{})
+		f.readAt[i] = t0
+		film := imported(i, minute(1), "H", 0)
+		film.item = i
+		films = append(films, film)
+	}
+	a.set(nil, films...)
+	seen := map[int]int{}
+	for n := 2; n <= 5; n++ {
+		f.asked = nil
+		f.tick(a, n)
+		for _, ids := range f.asked {
+			if len(ids) > 100 {
+				t.Errorf("minute %d: one check for %d entries, want 100 at most", n, len(ids))
+			}
+			for _, id := range ids {
+				seen[id]++
+			}
+		}
+	}
+	if len(seen) != 230 {
+		t.Errorf("%d entries were asked for, want all 230", len(seen))
+	}
+	for id, n := range seen {
+		if n != 1 {
+			t.Errorf("entry %d was asked for %d times, want once", id, n)
+		}
 	}
 }

@@ -402,11 +402,15 @@ func TestReadTimes(t *testing.T) {
 		return out
 	}
 	put(first, sonarrItem().ArrID)
-	if got, want := times(), map[int]time.Time{sonarrItem().ArrID: first, 2: time.UnixMilli(0).UTC()}; !maps.Equal(got, want) {
+	if got, want := times(), map[int]time.Time{sonarrItem().ArrID: first}; !maps.Equal(got, want) {
 		t.Errorf("read times %v, want %v", got, want)
 	}
 	put(second, 2)
 	if got, want := times(), map[int]time.Time{sonarrItem().ArrID: first, 2: second}; !maps.Equal(got, want) {
 		t.Errorf("read times %v, want %v", got, want)
+	}
+	f.write(t, func(tx *store.Tx) error { return f.in.ForgetReads(tx, library.ArrSonarr) })
+	if got := times(); len(got) != 0 {
+		t.Errorf("read times %v after the arr moved, want none", got)
 	}
 }

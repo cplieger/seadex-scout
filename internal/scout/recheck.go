@@ -56,10 +56,15 @@ func (s *Scout) recheck(ctx context.Context, ids []int) bool {
 		return true
 	}
 	refs := matchedItems(&first)
-	st.Read, st.ReadFrom = refs, s.now()
+	st.ReadFrom = s.now()
 	reads := s.library.WalkItems(ctx, refs)
 	if ctx.Err() != nil {
 		return true
+	}
+	for i := range reads {
+		if rd := &reads[i]; rd.Kept && rd.Item.ReadWhole() {
+			st.Read = append(st.Read, rd.Ref)
+		}
 	}
 	lib, gone, failed := refreshItems(&st.Library, reads)
 	if failed != nil {

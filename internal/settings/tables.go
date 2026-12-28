@@ -24,6 +24,8 @@ type Rejudged struct {
 type Removed struct {
 	// Arrs are "sonarr" or "radarr", disabled by this save.
 	Arrs []string
+	// Moved are "sonarr" or "radarr", whose address this save replaced.
+	Moved []string
 	// Trackers are "nyaa" or "ab", whose Prowlarr Torznab URL this save
 	// cleared.
 	Trackers []string
@@ -32,7 +34,7 @@ type Removed struct {
 }
 
 func (r *Removed) empty() bool {
-	return len(r.Arrs)+len(r.Trackers) == 0 && !r.Indexer
+	return len(r.Arrs)+len(r.Moved)+len(r.Trackers) == 0 && !r.Indexer
 }
 
 // Hooks are what a save uses inside its own transaction; the composition
@@ -46,7 +48,7 @@ type Hooks struct {
 	// rebuilds the feed.
 	Rejudge func(tx *store.Tx) (Rejudged, error)
 	// Unconfigure deletes the health rows of the removed components, which
-	// ends their problems.
+	// ends their problems, and forgets what was read of a moved arr.
 	Unconfigure func(tx *store.Tx, r Removed, now time.Time) error
 }
 
@@ -249,7 +251,7 @@ func removed(prev, next Part) Removed {
 	switch n := next.(type) {
 	case *Connections:
 		if p, ok := prev.(*Connections); ok {
-			r.Arrs = switchedOff(p, n)
+			r.Arrs, r.Moved = switchedOff(p, n), moved(p, n)
 		}
 	case *Indexer:
 		if p, ok := prev.(*Indexer); ok {
@@ -266,6 +268,17 @@ func switchedOff(prev, next *Connections) []string {
 		out = append(out, "radarr")
 	}
 	if prev.Sonarr.Enabled && !next.Sonarr.Enabled {
+		out = append(out, "sonarr")
+	}
+	return out
+}
+
+func moved(prev, next *Connections) []string {
+	var out []string
+	if prev.Radarr.URL != "" && prev.Radarr.URL != next.Radarr.URL {
+		out = append(out, "radarr")
+	}
+	if prev.Sonarr.URL != "" && prev.Sonarr.URL != next.Sonarr.URL {
 		out = append(out, "sonarr")
 	}
 	return out

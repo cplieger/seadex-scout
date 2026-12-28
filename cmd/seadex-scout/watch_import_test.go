@@ -2,10 +2,12 @@ package main
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/cplieger/seadex-scout/internal/passes"
+	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/view"
 )
 
@@ -90,4 +92,47 @@ func TestAFullCheckThatCouldNotReadTheArrLosesNoImport(t *testing.T) {
 	}
 	h.up.failLists(0, 0, 0)
 	h.roundSettles(t)
+}
+
+// TestAnotherRadarrErasesNothingBeforeAFullCheck: the address was changed to a
+// Radarr without the film. An entry check finds it missing there, which says
+// nothing of the film, and the timer owes a full check that will.
+func TestAnotherRadarrErasesNothingBeforeAFullCheck(t *testing.T) {
+	h := newImportHarness(t)
+	owner := h.ownerSession(t, time.Now())
+	if w := h.dismiss(t, owner, h.film, h.copies(t)[h.film].Judged.ReleaseKey); w.Code != http.StatusOK {
+		t.Fatalf("dismissing the finding = %d %s", w.Code, w.Body)
+	}
+	if h.c.fetch.fullCheckOwed(h.c.ex.LastFullFinished()) {
+		t.Fatal("a full check is owed right after one")
+	}
+	h.clock.advance(time.Minute)
+	h.saveSettings(t, &settings.Connections{
+		Sonarr: settings.Arr{Enabled: true, URL: h.up.sonarr.URL},
+		Radarr: settings.Arr{Enabled: true, URL: strings.Replace(h.up.radarr.URL, "127.0.0.1", "localhost", 1)},
+	})
+	if !h.c.fetch.fullCheckOwed(h.c.ex.LastFullFinished()) {
+		t.Error("no full check is owed after the address changed")
+	}
+	kept := h.lib
+	h.lib.copies = h.lib.copies[1:]
+	h.lib.serve(t, h.up, h.clock.now())
+	h.lib = kept
+	submitAny(t, h.c.ex, passes.Request{Kind: passes.KindEntry, Source: passes.SourceTimer, AniListIDs: []int{h.film.AniListID}})
+	if _, ok := h.copies(t)[h.film]; !ok {
+		t.Error("the entry check erased the film's copy")
+	}
+	if _, ok := h.dismissals(t)[h.film]; !ok {
+		t.Error("the entry check erased the film's dismissal")
+	}
+}
+
+// submitAny runs req to its end, whatever it is.
+func submitAny(t *testing.T, ex *passes.Executor, req passes.Request) {
+	t.Helper()
+	ticket, err := ex.Submit(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-ticket.Result()
 }

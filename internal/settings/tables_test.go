@@ -366,6 +366,15 @@ func TestApplyHooks(t *testing.T) {
 		}
 	})
 
+	t.Run("another address for Sonarr is told, its first one is not", func(t *testing.T) {
+		f := openSettings(t)
+		saved := f.mustApply(t, &settings.Connections{Sonarr: settings.Arr{Enabled: true, URL: "http://sonarr:8989"}}, 0, t0)
+		f.mustApply(t, &settings.Connections{Sonarr: settings.Arr{Enabled: true, URL: "http://other:8989"}}, saved.Version, t0)
+		if len(f.removed) != 1 || !slices.Equal(f.removed[0].Moved, []string{"sonarr"}) || len(f.removed[0].Arrs) > 0 {
+			t.Errorf("Unconfigure calls = %+v, want one naming sonarr as moved", f.removed)
+		}
+	})
+
 	t.Run("a save that removes nothing calls no Unconfigure", func(t *testing.T) {
 		f := openSettings(t)
 		f.mustApply(t, &settings.Connections{Sonarr: settings.Arr{Enabled: true, URL: "http://sonarr:8989"}}, 0, t0)

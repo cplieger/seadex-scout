@@ -175,6 +175,13 @@ func (s *StoreState) publish(ctx context.Context, tx *store.Tx, att *State) erro
 	if !pol.sameVersions(&att.Policy) {
 		return overtaken(tx, att)
 	}
+	moved, err := s.neverRead(tx.Read(), att.Gone)
+	switch {
+	case err != nil:
+		return err
+	case moved:
+		return overtaken(tx, att)
+	}
 	return s.publishUnder(ctx, tx, &pol, att)
 }
 
@@ -500,6 +507,19 @@ func (s *StoreState) saveLibrary(tx *store.Tx, snap *library.Snapshot, skipped [
 		}
 	}
 	return nil
+}
+
+// neverRead reports whether one of gone was never read whole from its arr's
+// present address: the arr that has no such title is then another than the one
+// the title came from, and its answer deletes nothing.
+func (s *StoreState) neverRead(r *store.ReadTx, gone []arrwalk.ItemRef) (bool, error) {
+	for _, ref := range gone {
+		read, err := s.t.Inputs.ReadTimes(r, ref.Arr, []int{ref.ID})
+		if err != nil || len(read) == 0 {
+			return err == nil, err
+		}
+	}
+	return false, nil
 }
 
 // markRead stores that refs were read whole from at on.
