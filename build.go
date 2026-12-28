@@ -164,9 +164,8 @@ type accountStore struct {
 	tables *accounts.Tables
 }
 
-// openAccounts opens the accounts' file. onSaved is told of each write as a
-// change of the security log.
-func openAccounts(dir, build string, onSaved func(store.Change)) (accountStore, error) {
+// openAccounts opens the accounts' file; onSaved runs after each write.
+func openAccounts(dir, build string, onSaved func()) (accountStore, error) {
 	s, err := boltstore.NewSchema()
 	if err != nil {
 		return accountStore{}, err
@@ -175,11 +174,7 @@ func openAccounts(dir, build string, onSaved func(store.Change)) (accountStore, 
 	if err != nil {
 		return accountStore{}, err
 	}
-	db, err := boltstore.Open(filepath.Join(dir, accountsFile), s, boltstore.Options{Build: build, OnCommit: func(c bolttable.Change) {
-		if onSaved != nil {
-			onSaved(store.Change{Epoch: "accounts", Topics: []string{string(wire.KindSecurityLog)}, Rev: c.Rev})
-		}
-	}})
+	db, err := boltstore.Open(filepath.Join(dir, accountsFile), s, boltstore.Options{Build: build, OnCommit: func(bolttable.Change) { onSaved() }})
 	if oerr, ok := errors.AsType[*boltstore.OpenError](err); ok {
 		_ = oerr.Release()
 	}
@@ -698,7 +693,13 @@ func openStore(ctx context.Context, s *storeSchema, dir string, opts store.Optio
 	for name, prune := range map[string]store.RetainFunc{"runs": passes.Prune, "grab attempts": grablog.Prune, "grab batches": arrcmd.Prune} {
 		db.Retain(name, prune)
 	}
-	people, err := openAccounts(dir, opts.Build, opts.OnSaved)
+	people, err := openAccounts(dir, opts.Build, func() {
+		// The accounts have no revision of the store's: a frame without one
+		// says to read the security log again.
+		if opts.OnSaved != nil {
+			opts.OnSaved(store.Change{Epoch: db.Epoch(), Topics: []string{string(wire.KindSecurityLog)}})
+		}
+	})
 	if err != nil {
 		return openedStore{}, errors.Join(err, db.Close())
 	}

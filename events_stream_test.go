@@ -11,6 +11,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/seadex-scout/internal/passes"
+	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
 // closeWithin is how soon an ended credential's stream must end.
@@ -31,6 +32,9 @@ func TestEventsStreamBelowTheGate(t *testing.T) {
 	for name, s := range map[string]*harnessStream{"session": session, "read key": key} {
 		t.Run(name, func(t *testing.T) {
 			c, raw := s.nextChanged(t, 5*time.Second)
+			for slices.Contains(c.Kinds, wire.KindSecurityLog) {
+				c, raw = s.nextChanged(t, 5*time.Second)
+			}
 			if c.StoreEpoch != p.c.db.db.Epoch() {
 				t.Errorf("store_epoch %q, want the open store's", c.StoreEpoch)
 			}

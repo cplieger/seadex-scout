@@ -162,8 +162,8 @@ type Scout struct {
 	// req is the request of the running pass, whose finish its publish
 	// writes.
 	req passes.Request
-	// saveErr is the running pass's last failed save, which Run reads for the
-	// failed run's reason.
+	// saveErr is the running pass's last failed read or save of the store,
+	// which Run reads for the failed run's reason.
 	saveErr error
 	// fetchAt is the running pass's fetch time; zero for a pass that
 	// fetches nothing.
@@ -268,6 +268,9 @@ func (s *Scout) beginFetch() {
 // Connections save that committed after the pass took its walk.
 func (s *Scout) load(ctx context.Context) (State, error) {
 	st, err := s.store.Load(ctx)
+	if err != nil {
+		s.saveErr = err
+	}
 	st.Policy.ConnectionsVersion = s.connections
 	return st, err
 }
