@@ -48,8 +48,10 @@ type Grabs struct {
 // Heard reports whether arr answered its last read, so its grabs are known.
 func (g *Grabs) Heard(arr string) bool { return g.heard[arr] }
 
-// clockSlack is how far an arr's clock may lag this one's before a grab
-// reads as older than the attempt that asked for it.
+// clockSlack is how far an arr's clock may be off this one's: a grab that
+// much older than an attempt still answers it, and one that much older than
+// the queue may not be in it yet, since an arr lists a grab in its history
+// at once and in its queue some seconds later.
 const clockSlack = 2 * time.Minute
 
 // Heard keeps what arr's tick read, nil after a tick that could not read
@@ -201,6 +203,10 @@ func current(of []Grab) (Grab, bool) {
 // ErrInProgress matches Guard's refusal.
 var ErrInProgress = errors.New("grablog: a grab of this copy is in progress")
 
+// ErrUnread is Guard's refusal while the copy's arr has not answered: whether
+// a grab of the copy is running there, nobody knows.
+var ErrUnread = errors.New("grablog: the arr has not answered, so its grabs are not known")
+
 // InProgressError is Guard's refusal: the state of the grab in progress and
 // when it got there.
 type InProgressError struct {
@@ -218,14 +224,16 @@ func (*InProgressError) Is(target error) bool { return target == ErrInProgress }
 // Owner maps Guard's refusal to the error code a route answers.
 var Owner = &httpwire.Owner{
 	Name:      "grablog",
-	Sentinels: map[string]error{"ErrInProgress": ErrInProgress},
+	Sentinels: map[string]error{"ErrInProgress": ErrInProgress, "ErrUnread": ErrUnread},
 	Types:     map[string]reflect.Type{"InProgressError": reflect.TypeFor[*InProgressError]()},
 	Through:   map[string]string{"InProgressError": "it matches ErrInProgress, whose code it answers"},
+	Outside:   map[string]string{"ErrUnread": "the route that sends a grab answers it with the arr's own failure, as the arr watch last stored it"},
 	Codes:     []httpwire.OwnerCode{{Err: ErrInProgress, Code: "grab_in_progress"}},
 }
 
 // Guard refuses a grab of copy k with an *InProgressError while one is in
-// progress; it reads inside the caller's transaction.
+// progress, and with ErrUnread while k's arr has not answered; it reads
+// inside the caller's transaction.
 func (l *Log) Guard(r *store.ReadTx, k view.Key) error {
 	g, err := l.Read(r)
 	if err != nil {
@@ -233,6 +241,9 @@ func (l *Log) Guard(r *store.ReadTx, k view.Key) error {
 	}
 	if cur, found := g.Current(k); found && cur.InProgress {
 		return &InProgressError{State: cur.State, At: cur.At}
+	}
+	if !g.Heard(k.Arr) {
+		return ErrUnread
 	}
 	return nil
 }

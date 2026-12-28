@@ -32,8 +32,6 @@ func (a slowArr) History(ctx context.Context, _ time.Time) ([]grablog.HistoryRec
 	return nil, a.wait(ctx)
 }
 
-func (a slowArr) Commands(ctx context.Context) error { return a.wait(ctx) }
-
 // The watch beats its loop after every wake, with no arr to read too, so an
 // idle watch holds its lease and a stopped one fails once the lease passes.
 func TestRunBeatsAfterEveryWake(t *testing.T) {
@@ -111,7 +109,7 @@ func TestSlowRoundBeatsAfterEveryCall(t *testing.T) {
 				Targets: func() []arrwatch.Target { return []arrwatch.Target{{Name: "sonarr", Arr: slowArr{took}}} },
 			})
 		}()
-		for at := range 3 * took / time.Minute {
+		for at := range 2 * took / time.Minute {
 			time.Sleep(time.Minute)
 			if !lp.Healthy() {
 				t.Fatalf("a round of %v calls read stale %d minutes in", took, at+1)
@@ -169,17 +167,61 @@ func TestRounds(t *testing.T) {
 	})
 }
 
+// TestARoundTellsOfAnAttemptWhoseTimeIsUp: an attempt the arr shows no grab
+// of turns not_seen by the clock alone, and an open page hears of it from the
+// round after, once.
+func TestARoundTellsOfAnAttemptWhoseTimeIsUp(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		storetest.Write(t, f.st, func(tx *store.Tx) error {
+			_, err := f.log.Request(tx, &grablog.Attempt{Copy: sonarr1, GUID: "g1"})
+			return err
+		})
+		ticks := make(chan time.Time)
+		ctx, stop := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			f.watch.Run(ctx, arrwatch.Loop{Ticks: ticks, Beat: func() {}, Targets: func() []arrwatch.Target {
+				return []arrwatch.Target{{Name: "sonarr", Arr: &countingArr{}}}
+			}})
+		}()
+		for _, step := range []struct {
+			at    time.Duration
+			told  int32
+			state grablog.State
+		}{
+			{at: 0, told: 1, state: grablog.Sending}, // the arr's first answer
+			{at: grablog.CallWindow - time.Second, told: 1, state: grablog.Sending},
+			{at: grablog.CallWindow + time.Second, told: 2, state: grablog.NotSeen},
+			{at: grablog.CallWindow + time.Minute, told: 2, state: grablog.NotSeen},
+		} {
+			if step.at > 0 {
+				f.now = t0.Add(step.at)
+				ticks <- f.now
+			}
+			synctest.Wait()
+			if got, told := f.grabs()[0].State, f.changes.Load(); got != step.state || told != step.told {
+				t.Errorf("after %v the attempt is %s and %d changes were told, want %s and %d", step.at, got, told, step.state, step.told)
+			}
+		}
+		stop()
+		<-done
+	})
+}
+
 // countingArr answers every read at once with nothing, and counts its
 // rounds.
 type countingArr struct{ rounds int }
 
-func (*countingArr) Queue(context.Context) ([]grablog.QueueItem, error) { return nil, nil }
+func (a *countingArr) Queue(context.Context) ([]grablog.QueueItem, error) {
+	a.rounds++
+	return nil, nil
+}
 
 func (*countingArr) History(context.Context, time.Time) ([]grablog.HistoryRecord, error) {
 	return nil, nil
 }
-
-func (a *countingArr) Commands(context.Context) error { a.rounds++; return nil }
 
 // A shutdown in the middle of the reads is no failed tick.
 func TestATickThatIsStoppedChangesNothing(t *testing.T) {

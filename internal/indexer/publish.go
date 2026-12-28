@@ -37,8 +37,11 @@ type Publication struct {
 	// published is the identities this pass recorded, new or already known.
 	published map[string]bool
 	offerings map[string]Offering
-	w         *FeedWriter
-	snap      snapshot
+	// offered is every offering the pass decided, rendered by the pass itself:
+	// no save waits for thousands of names.
+	offered map[offerKey]ReleaseOffer
+	w       *FeedWriter
+	snap    snapshot
 	// entries and info are what the pass was built from, which Redo builds
 	// it from again; gen is the feed generation it was built over.
 	entries      []seadex.Entry

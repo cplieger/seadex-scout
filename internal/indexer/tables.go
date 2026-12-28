@@ -191,7 +191,7 @@ func (p *Publication) writeOffers(tx *store.Tx) error {
 	if err != nil {
 		return err
 	}
-	want := p.offers()
+	want := p.offered
 	changed := false
 	for k, o := range want {
 		if old, ok := have[k]; ok && old == o {

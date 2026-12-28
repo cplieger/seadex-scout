@@ -1,6 +1,6 @@
-// Package arrwatch is the arr watch: each enabled arr's queue, last week of
-// history and command list read every 60 seconds and handed to the grab log,
-// and when a failing watch turns its component Degraded.
+// Package arrwatch is the arr watch: each enabled arr's queue and last week
+// of history read every 60 seconds and handed to the grab log, and when a
+// failing watch turns its component Degraded.
 package arrwatch
 
 import (
@@ -15,16 +15,14 @@ import (
 	"github.com/cplieger/seadex-scout/internal/view"
 )
 
-// Arr is what the watch reads of one arr. Commands reads the arr's
-// command list; a tick needs only that the read answered.
+// Arr is what the watch reads of one arr.
 type Arr interface {
 	Queue(ctx context.Context) ([]grablog.QueueItem, error)
 	History(ctx context.Context, since time.Time) ([]grablog.HistoryRecord, error)
-	Commands(ctx context.Context) error
 }
 
 // episodeReader is the extra read a Sonarr gives: its episode ids' season
-// and number, which pick between two copies of one series.
+// and number, which tell whose copy a download is.
 type episodeReader interface {
 	Episodes(ctx context.Context, series int) (map[int]view.Episode, error)
 }
@@ -115,11 +113,6 @@ func (s sonarrReads) History(ctx context.Context, since time.Time) ([]grablog.Hi
 	return out, nil
 }
 
-func (s sonarrReads) Commands(ctx context.Context) error {
-	_, err := gated(ctx, s.b, s.c.Commands)
-	return err
-}
-
 func (s sonarrReads) Episodes(ctx context.Context, series int) (map[int]view.Episode, error) {
 	eps, err := gated(ctx, s.b, func(ctx context.Context) ([]sonarr.Episode, error) { return s.c.Episodes(ctx, series) })
 	if err != nil {
@@ -151,11 +144,6 @@ func (r radarrReads) Queue(ctx context.Context) ([]grablog.QueueItem, error) {
 		out = append(out, grablog.QueueItem{DownloadID: q.DownloadID, Title: q.Title, Tracked: string(q.State), Messages: stepMessages(q.Messages), Size: q.Size, SizeLeft: q.SizeLeft, Item: q.MovieID})
 	}
 	return out, nil
-}
-
-func (r radarrReads) Commands(ctx context.Context) error {
-	_, err := gated(ctx, r.b, r.c.Commands)
-	return err
 }
 
 var radarrEvents = map[radarr.EventType]grablog.Event{

@@ -48,7 +48,9 @@ type Watch struct {
 	episodes    map[string]map[int]view.Episode
 	unknownTold map[string]bool
 	src         Sources
-	mu          sync.Mutex
+	// lapsed is when tellLapsed last looked; only Run's rounds use it.
+	lapsed time.Time
+	mu     sync.Mutex
 }
 
 // New is the watch over st; now is the clock each tick's start is read from.
@@ -56,9 +58,9 @@ func New(st *store.Store, src Sources, now func() time.Time) *Watch {
 	return &Watch{st: st, src: src, now: now, episodes: map[string]map[int]view.Episode{}, unknownTold: map[string]bool{}}
 }
 
-// Tick reads arr through a, the queue, the week's history, then the command
-// list, calling beat after each call answers, and hands the grab log what
-// it read, nothing after a failed read. start is the instant the tick
+// Tick reads arr through a, the queue, then the week's history, calling beat
+// after each call answers, and hands the grab log what it read, nothing after
+// a failed read. start is the instant the tick
 // started, before any call. A tick whose ctx ends during its reads changes
 // nothing.
 func (w *Watch) Tick(ctx context.Context, start time.Time, arr string, a Arr, beat func()) error {
@@ -72,8 +74,7 @@ func (w *Watch) Tick(ctx context.Context, start time.Time, arr string, a Arr, be
 	var history []grablog.HistoryRecord
 	var ds []grablog.Download
 	ok := call(func() (err error) { queue, err = a.Queue(ctx); return err }) &&
-		call(func() (err error) { history, err = a.History(ctx, start.Add(-grablog.Kept)); return err }) &&
-		call(func() error { return a.Commands(ctx) })
+		call(func() (err error) { history, err = a.History(ctx, start.Add(-grablog.Kept)); return err })
 	if ok {
 		w.warnUnknown(arr, queue)
 		ds = grablog.Downloads(start, history, queue)
@@ -119,6 +120,17 @@ func (w *Watch) heard(arr string, ds []grablog.Download) {
 	}
 }
 
+// failureOf is err's class, or prev when the arr's gate did not send the
+// call: the failures that made the gate cool down stand until the arr is
+// asked again.
+func failureOf(err error, prev *arrwalk.ArrFailure) (arrwalk.ArrFailure, bool) {
+	f, ok := arrwalk.Classify(err)
+	if f.Code == arrwalk.FailureNotSent && prev != nil {
+		return *prev, ok
+	}
+	return f, ok
+}
+
 // observe writes arr's watch component when a tick from start, failed for
 // the reason err or good for nil, changes it: a run of failures begins, its
 // failure's class changes, it reaches FailedTicks, or it ends. Both ends of
@@ -137,7 +149,7 @@ func (w *Watch) observe(ctx context.Context, arr string, start time.Time, err er
 	var line func(*store.Tx)
 	switch {
 	case err != nil:
-		f, ok := arrwalk.Classify(err)
+		f, ok := failureOf(err, prev.Failure)
 		next = healthstate.ArrWatchFacts{Failure: &f, FailingSince: prev.FailingSince}
 		if next.FailingSince.IsZero() {
 			next.FailingSince = start

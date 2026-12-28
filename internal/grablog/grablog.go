@@ -221,7 +221,7 @@ func download(queueRead time.Time, g *group) Download {
 	case q != nil:
 		d.State = cmp.Or(step, Grabbed)
 		d.Messages, d.Percent = q.Messages, percent(q)
-	case d.DownloadID == "" || !queueRead.After(d.GrabbedAt):
+	case d.DownloadID == "" || !queueRead.After(d.GrabbedAt.Add(clockSlack)):
 		d.State = Grabbed
 	default:
 		d.State = NotInQueue

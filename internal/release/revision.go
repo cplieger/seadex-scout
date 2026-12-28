@@ -188,10 +188,10 @@ func ParseTitleRevision(title string) Revision {
 		rev = Revision{Version: tokenVersion, Marker: revisionVersion}
 		bumped = tokenVersion + 1
 	}
-	if reProper.MatchString(normalized) {
+	if nametoken.Mentions(normalized, "proper") && reProper.MatchString(normalized) {
 		rev = Revision{Version: bumped, Marker: revisionProper}
 	}
-	if reRepack.MatchString(normalized) {
+	if nametoken.Mentions(normalized, "repack", "rerip") && reRepack.MatchString(normalized) {
 		rev = Revision{Version: bumped, Marker: revisionRepack}
 	}
 	return rev

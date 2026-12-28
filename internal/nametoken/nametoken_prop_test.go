@@ -90,3 +90,26 @@ func TestLiteralIsExactlyToLowerEqualityProperty(t *testing.T) {
 		}
 	})
 }
+
+// TestMentionsSeesWhatLiteralMatchesProperty: a name Literal's pattern finds
+// a word in is never turned away by Mentions, in whatever spelling and
+// surroundings.
+func TestMentionsSeesWhatLiteralMatchesProperty(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		word := rapid.SampledFrom([]string{"sample", "ncop", "creditless", "proper", "repack", "rerip"}).Draw(t, "word")
+		var name strings.Builder
+		name.WriteString(rapid.String().Draw(t, "before"))
+		for _, r := range word {
+			orbit := foldOrbit(r)
+			name.WriteRune(orbit[rapid.IntRange(0, len(orbit)-1).Draw(t, "spelling")])
+		}
+		name.WriteString(rapid.String().Draw(t, "after"))
+		if s := name.String(); !Mentions(s, "other", word) {
+			t.Fatalf("Mentions(%+q, %q) = false", s, word)
+		}
+		other := rapid.String().Draw(t, "other")
+		if regexp.MustCompile(Literal(word)).MatchString(other) != Mentions(other, word) {
+			t.Fatalf("Mentions(%+q, %q) differs from the pattern", other, word)
+		}
+	})
+}

@@ -42,7 +42,6 @@ const (
 const (
 	queueRead    = "/queue/details"
 	historyRead  = "/history/since"
-	commandsRead = "/command"
 	episodesRead = "/episode"
 )
 
@@ -82,12 +81,12 @@ type readFailure struct {
 }
 
 // arrFake answers an arr client in its wire from a queue and a history the
-// test sets, and counts its reads by path. client is the watch's reads of
-// it, each call's on a fresh gate, so a failed tick is the read's own answer
-// and never the gate's cooling, which the composition root's tests cover.
+// test sets, and counts its reads by path. on is the watch's reads of it
+// through a gate's binding, client those through a fresh gate, so a failed
+// tick is the read's own answer and never the gate's cooling.
 type arrFake struct {
 	srv      *httptest.Server
-	client   func() arrwatch.Arr
+	on       func(*callgate.Binding) arrwatch.Arr
 	failures map[string]readFailure
 	read     map[string]int
 	asked    time.Time
@@ -109,17 +108,19 @@ func newArrFake(t *testing.T, w arrWire) *arrFake {
 			t.Fatal(err)
 		}
 		t.Cleanup(c.Close)
-		a.client = func() arrwatch.Arr { return arrwatch.Radarr(c, testBinding(t)) }
+		a.on = func(b *callgate.Binding) arrwatch.Arr { return arrwatch.Radarr(c, b) }
 	} else {
 		c, err := sonarr.New(a.srv.URL, masked.NewSecret("test-key"), sonarr.WithMaxAttempts(1))
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(c.Close)
-		a.client = func() arrwatch.Arr { return arrwatch.Sonarr(c, testBinding(t)) }
+		a.on = func(b *callgate.Binding) arrwatch.Arr { return arrwatch.Sonarr(c, b) }
 	}
 	return a
 }
+
+func (a *arrFake) client(t *testing.T) arrwatch.Arr { return a.on(testBinding(t)) }
 
 func testBinding(t *testing.T) *callgate.Binding {
 	t.Helper()
@@ -175,8 +176,6 @@ func (a *arrFake) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		}
 		a.asked = since
 		body = a.historyBody(since)
-	case commandsRead:
-		body = []any{}
 	default:
 		http.NotFound(rw, r)
 		return

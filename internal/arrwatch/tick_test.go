@@ -69,8 +69,14 @@ func (f *fixture) restart() {
 // tick is a's tick n: n minutes after t0.
 func (f *fixture) tick(a *arrFake, n int) {
 	f.t.Helper()
+	f.tickOn(a, a.client(f.t), n)
+}
+
+// tickOn is tick through reads.
+func (f *fixture) tickOn(a *arrFake, reads arrwatch.Arr, n int) {
+	f.t.Helper()
 	f.now = t0.Add(time.Duration(n) * arrwatch.Interval)
-	if err := f.watch.Tick(f.t.Context(), f.now, a.w.arr, a.client(), func() {}); err != nil {
+	if err := f.watch.Tick(f.t.Context(), f.now, a.w.arr, reads, func() {}); err != nil {
 		f.t.Fatalf("tick %d: %v", n, err)
 	}
 }
@@ -144,6 +150,7 @@ func TestTick(t *testing.T) {
 	for _, w := range []arrWire{sonarr4Wire, sonarr5Wire} {
 		t.Run(w.app+" "+w.version, func(t *testing.T) {
 			f, a := newFixture(t), newArrFake(t, w)
+			a.episodes = []view.Episode{{Season: 1, Episode: 1}, {Season: 1, Episode: 2}, {Season: 1, Episode: 3}, {Season: 1, Episode: 4}}
 			f.putCopy(sonarr1, seriesItem, judged(1, view.FeedRelease{Release: "release-1", Item: "nyaa:PACK"}))
 			f.feedItems["guid-PACK"] = "nyaa:PACK"
 			message := "One or more episodes expected in this release were not imported"
@@ -189,6 +196,10 @@ func TestTick(t *testing.T) {
 				t.Errorf("grabs = %+v, want only the imported one: the arr's history no longer holds the others", all)
 			}
 			a.set(nil, grabbed(6, t0.Add(20*time.Second), "NEXT", 4))
+			f.tick(a, 2)
+			if next := f.grab("NEXT"); next.State != grablog.Grabbed || !next.InProgress {
+				t.Errorf("a grab of 100 seconds ago that the queue does not list yet = %+v, want grabbed, in progress", next)
+			}
 			f.tick(a, 3)
 			if next := f.grab("NEXT"); next.State != grablog.NotInQueue || next.InProgress {
 				t.Errorf("a grab that left the queue = %+v, want not_in_queue", next)
@@ -198,7 +209,7 @@ func TestTick(t *testing.T) {
 
 	t.Run("a film", func(t *testing.T) {
 		f, a := newFixture(t), newArrFake(t, radarrWire)
-		f.putCopy(radarr3, movieItem, judged(0))
+		f.putCopy(radarr3, movieItem, view.Judged{Verdict: "have_best", Action: "none"})
 		a.set([]download{{id: "FILM", state: "downloading", size: 1000, left: 400}}, grabbed(1, t0, "FILM", 0))
 		f.tick(a, 1)
 		if film := f.grab("FILM"); film.State != grablog.Downloading || film.Copy != radarr3 || film.Item != movieItem || film.Percent == nil || *film.Percent != 60 {
@@ -212,44 +223,49 @@ func TestTick(t *testing.T) {
 	})
 }
 
-// TestCopyOfAGrab: a grab is its item's one copy's; of two copies of one
-// series the one placed on its episode, else the one that lists its feed
-// item, else none's.
+// TestCopyOfAGrab: a grab is the copy's that is placed on its episode, else
+// the one's that lists its feed item, else none's, also where the series has
+// one copy: another season of it is nobody's.
 func TestCopyOfAGrab(t *testing.T) {
 	f, a := newFixture(t), newArrFake(t, sonarr5Wire)
 	a.episodes = []view.Episode{{Season: 1, Episode: 1}, {Season: 2, Episode: 1}, {Season: 3, Episode: 1}}
-	f.putCopy(sonarr1, seriesItem, judged(1))
-	a.set(nil, grabbed(1, t0, "J1", 2))
-	f.tick(a, 1)
-	if g := f.grab("J1"); g.Copy != sonarr1 {
-		t.Errorf("a grab of the one copy's series joins %v, want %v", g.Copy, sonarr1)
-	}
-	if n := a.reads(episodesRead); n != 0 {
-		t.Errorf("a series of one copy had its episodes read %d times, want none", n)
+	none := view.Key{Arr: "sonarr"}
+	want := func(copies map[string]view.Key) {
+		t.Helper()
+		for download, want := range copies {
+			if g := f.grab(download); g.Copy != want || g.Item != seriesItem {
+				t.Errorf("%s joins %v (item %d), want %v and item %d", download, g.Copy, g.Item, want, seriesItem)
+			}
+		}
 	}
 
+	f.putCopy(sonarr1, seriesItem, judged(1, view.FeedRelease{Release: "release-1", Item: "nyaa:J3"}))
+	f.feedItems["guid-J3"] = "nyaa:J3"
+	a.set(nil, grabbed(1, t0, "J1", 1), grabbed(2, t0, "J2", 2), grabbed(3, t0, "J3", 3))
+	f.tick(a, 1)
+	f.tick(a, 2)
+	want(map[string]view.Key{"J1": sonarr1, "J2": none, "J3": sonarr1})
+	if n := a.reads(episodesRead); n != 1 {
+		t.Errorf("two ticks read the series' episodes %d times, want once", n)
+	}
+
+	f.putCopy(sonarr1, seriesItem, judged(1))
 	two := judged(2, view.FeedRelease{Release: "release-2", Item: "nyaa:J3"})
 	two.Scope = view.Scope{Kind: string(wire.ScopeEpisodes), Episodes: []view.Episode{{Season: 2, Episode: 1}}}
 	f.putCopy(sonarr2, seriesItem, two)
-	f.feedItems["guid-J3"] = "nyaa:J3"
 	a.set(nil, grabbed(1, t0, "J1", 1), grabbed(2, t0, "J2", 2), grabbed(3, t0, "J3", 3), grabbed(4, t0, "J4", 3), grabbed(5, t0, "J5", 77))
-	f.tick(a, 2)
 	f.tick(a, 3)
-	none := view.Key{Arr: "sonarr"}
-	for download, want := range map[string]view.Key{"J1": sonarr1, "J2": sonarr2, "J3": sonarr2, "J4": none, "J5": none} {
-		if g := f.grab(download); g.Copy != want || g.Item != seriesItem {
-			t.Errorf("%s joins %v (item %d), want %v and item %d", download, g.Copy, g.Item, want, seriesItem)
-		}
-	}
+	f.tick(a, 4)
+	want(map[string]view.Key{"J1": sonarr1, "J2": sonarr2, "J3": sonarr2, "J4": none, "J5": none})
 	if g := f.grab("J3"); g.Release != "release-2" || g.Tier != "best" {
 		t.Errorf("J3 is release %q, tier %q; want release-2, best", g.Release, g.Tier)
 	}
-	if n := a.reads(episodesRead); n != 1 {
-		t.Errorf("two ticks read the series' episodes %d times, want once: one the arr does not list is not asked for again", n)
+	if n := a.reads(episodesRead); n != 2 {
+		t.Errorf("the series' episodes were read %d times, want once more for J5 alone: one the arr does not list is not asked for again", n)
 	}
 	a.set(nil, grabbed(1, t0, "J1", 1), grabbed(6, t0, "J6", 78))
 	a.fail(episodesRead, readFailure{status: http.StatusBadGateway})
-	f.tick(a, 4)
+	f.tick(a, 5)
 	if n := len(f.grabs()); n != 0 {
 		t.Errorf("%d grabs after a tick whose episode read failed, want none", n)
 	}
@@ -259,7 +275,7 @@ func TestFailedTicks(t *testing.T) {
 	broken := readFailure{status: http.StatusBadGateway}
 
 	t.Run("each read's failure empties the arr's grabs and fails the tick", func(t *testing.T) {
-		for _, read := range []string{queueRead, historyRead, commandsRead} {
+		for _, read := range []string{queueRead, historyRead} {
 			t.Run(strings.TrimPrefix(read, "/"), func(t *testing.T) {
 				f, a := newFixture(t), newArrFake(t, sonarr4Wire)
 				a.set([]download{{id: "H1", state: "downloading", episodes: []int{1}}}, grabbed(1, t0, "H1", 1))
@@ -297,6 +313,29 @@ func TestFailedTicks(t *testing.T) {
 		}
 		f.tick(newArrFake(t, sonarr4Wire), 9)
 		f.wantOK("sonarr")
+	})
+
+	t.Run("a gate that cools down after the failures is no failure of its own", func(t *testing.T) {
+		f, a := newFixture(t), newArrFake(t, sonarr4Wire)
+		rec := capture.Default(t)
+		a.srv.Close()
+		cooled := false
+		for outage := range 2 { // the gate opens again and cools down again
+			reads := a.on(testBinding(t))
+			for n := range 8 {
+				f.tickOn(a, reads, 8*outage+n)
+			}
+			_, err := reads.Queue(t.Context())
+			got, _ := arrwalk.Classify(err)
+			cooled = got.Code == arrwalk.FailureNotSent
+		}
+		if !cooled {
+			t.Fatal("the gate still sends after 8 failures, so nothing here is tested")
+		}
+		f.wantFailing("sonarr", t0, arrwalk.FailureUnreachable)
+		if got, want := rec.AttrValuesExact("arr status reads failing", "class"), []string{"arr_unreachable"}; !slices.Equal(got, want) {
+			t.Errorf("lines name the classes %q, want %q", got, want)
+		}
 	})
 
 	t.Run("an arr turned off while a tick read it gets no health back", func(t *testing.T) {

@@ -174,6 +174,7 @@ func (w *FeedWriter) pass(ctx context.Context, prev *feedState, entries []seadex
 	writes.titles = retainTitles(writes.titles, writes.nyaa, writes.ab)
 	p.published = writes.published
 	p.snap = buildSnapshot(prev, &writes)
+	p.offered = p.offers()
 	return p
 }
 

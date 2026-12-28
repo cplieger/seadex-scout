@@ -139,20 +139,22 @@ func isMediaFile(name string) bool {
 // may carry absolute-looking numbers and quality markers but must never
 // identify the release.
 func IsCreditlessExtra(name string) bool {
-	return creditlessExtra.MatchString(name)
+	return nametoken.Mentions(name, creditlessWords...) && creditlessExtra.MatchString(name)
 }
+
+var creditlessWords = []string{"ncop", "nced", "creditless"}
 
 // creditlessExtra matches bonus OP/ED files that may carry absolute-looking
 // numbers ("NCED01v2") which must not read as episodes or classification
 // evidence.
 var creditlessExtra = regexp.MustCompile(
 	`(?:^|` + nametoken.NonWordEdge + `)(?:` +
-		nametoken.Alternation([]string{"ncop", "nced", "creditless"}) +
+		nametoken.Alternation(creditlessWords) +
 		`)\d*(?:` + nametoken.Literal("v") + `\d+)?(?:$|` + nametoken.NonWordEdge + `)`,
 )
 
 func isSampleExtra(name string) bool {
-	return sampleExtra.MatchString(name)
+	return nametoken.Mentions(name, "sample") && sampleExtra.MatchString(name)
 }
 
 // sampleExtra matches sample clips ("sample", "Sample01", a "Sample/"

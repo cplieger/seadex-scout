@@ -84,6 +84,9 @@ func (f *fixture) read() (g *grablog.Grabs) {
 	return g
 }
 
+// unread is what guard answers for a refusal because the arr was not read.
+const unread grablog.State = "the arr's grabs are not known"
+
 // guard is the state Guard refuses a grab of k with, "" when it lets it.
 func (f *fixture) guard(k view.Key) grablog.State {
 	f.t.Helper()
@@ -95,26 +98,33 @@ func (f *fixture) guard(k view.Key) grablog.State {
 	if p, ok := errors.AsType[*grablog.InProgressError](err); ok && errors.Is(err, grablog.ErrInProgress) {
 		return p.State
 	}
+	if errors.Is(err, grablog.ErrUnread) {
+		return unread
+	}
 	if err != nil {
-		f.t.Fatalf("Guard = %v, want an *InProgressError", err)
+		f.t.Fatalf("Guard = %v, want an *InProgressError or ErrUnread", err)
 	}
 	return ""
 }
 
 // want checks copy k's one grab: its state, whether it is in progress, and
-// that Guard refuses exactly while it is.
+// that Guard refuses while it is, and while k's arr was not read.
 func (f *fixture) want(k view.Key, state grablog.State, inProgress bool) grablog.Grab {
 	f.t.Helper()
-	of := f.read().OfCopy(k)
+	g := f.read()
+	of := g.OfCopy(k)
 	if len(of) != 1 {
 		f.t.Fatalf("copy %v has %d grabs, want 1: %+v", k, len(of), of)
 	}
-	if g := of[0]; g.State != state || g.InProgress != inProgress {
-		f.t.Errorf("grab %s is %s, in progress %t; want %s, %t", g.ID, g.State, g.InProgress, state, inProgress)
+	if got := of[0]; got.State != state || got.InProgress != inProgress {
+		f.t.Errorf("grab %s is %s, in progress %t; want %s, %t", got.ID, got.State, got.InProgress, state, inProgress)
 	}
 	refused := grablog.State("")
-	if inProgress {
+	switch {
+	case inProgress:
 		refused = state
+	case !g.Heard(k.Arr):
+		refused = unread
 	}
 	if got := f.guard(k); got != refused {
 		f.t.Errorf("Guard refuses with %q, want %q", got, refused)

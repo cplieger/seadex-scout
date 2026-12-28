@@ -8,6 +8,7 @@ package nametoken
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -64,4 +65,12 @@ func Alternation(tokens []string) string {
 		parts[i] = Literal(t)
 	}
 	return strings.Join(parts, "|")
+}
+
+// Mentions reports whether s holds one of words, each in lower case, in a
+// spelling [Literal] matches. It is a cheap no in front of a pattern that
+// needs the word: most names hold none, and a pattern tries every place.
+func Mentions(s string, words ...string) bool {
+	s = strings.ToLower(s)
+	return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(s, w) })
 }

@@ -366,3 +366,47 @@ func TestPrune(t *testing.T) {
 		}
 	}
 }
+
+// TestGuardWhileAnArrIsUnread: before the first answer of an arr and during
+// its outage nobody knows what it downloads, so no grab goes out.
+func TestGuardWhileAnArrIsUnread(t *testing.T) {
+	f := newFixture(t)
+	for _, step := range []struct {
+		hear func()
+		name string
+		want grablog.State
+	}{
+		{name: "before the first tick", want: unread, hear: func() {}},
+		{name: "after an answer with no grab", hear: func() { f.hear("sonarr", nil) }},
+		{name: "after a failed tick", want: unread, hear: func() { f.log.Heard("sonarr", nil) }},
+		{name: "after another arr's answer", want: unread, hear: func() { f.hear("radarr", nil) }},
+	} {
+		step.hear()
+		if got := f.guard(sonarr1); got != step.want {
+			t.Errorf("%s: Guard refuses with %q, want %q", step.name, got, step.want)
+		}
+	}
+}
+
+func TestLapsed(t *testing.T) {
+	f := newFixture(t)
+	f.request(sonarr1, "g1")
+	end := t0.Add(grablog.CallWindow)
+	for name, tc := range map[string]struct {
+		from, to time.Time
+		want     bool
+	}{
+		"before the window ends": {from: t0, to: end.Add(-time.Millisecond)},
+		"as it ends":             {from: end.Add(-time.Minute), to: end, want: true},
+		"across its end":         {from: end.Add(-time.Second), to: end.Add(time.Minute), want: true},
+		"after it":               {from: end, to: end.Add(time.Minute)},
+	} {
+		storetest.Read(t, f.st, func(r *store.ReadTx) error {
+			got, err := f.log.Lapsed(r, tc.from, tc.to)
+			if got != tc.want {
+				t.Errorf("%s: lapsed = %t, want %t", name, got, tc.want)
+			}
+			return err
+		})
+	}
+}

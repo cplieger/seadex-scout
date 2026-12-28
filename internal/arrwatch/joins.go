@@ -41,9 +41,9 @@ func (w *Watch) joinOne(r *store.ReadTx, arr string, d *grablog.Download) (err e
 	return nil
 }
 
-// copyOf sets the copy download d of arr belongs to: the one copy of its
-// item; of two or more, the one whose placed episodes hold d's episode,
-// else the one whose releases name its feed item, else none.
+// copyOf sets the copy download d of arr belongs to: its item's one copy when
+// that is the whole item's; else the copy whose placed episodes hold d's
+// episode, else the one whose releases name its feed item, else none.
 func (w *Watch) copyOf(r *store.ReadTx, arr string, d *grablog.Download) (view.Copy, bool, error) {
 	if d.Item < 1 {
 		return view.Copy{}, false, nil
@@ -58,7 +58,7 @@ func (w *Watch) copyOf(r *store.ReadTx, arr string, d *grablog.Download) (view.C
 			return view.Copy{}, false, err
 		}
 	}
-	at, found := 0, len(keys) == 1
+	at, found := 0, len(keys) == 1 && !partial(&copies[0].Judged.Scope)
 	if ep, known := w.episode(arr, d.Episode); !found && known {
 		at, found = only(copies, func(c *view.Copy) bool { return places(&c.Judged.Scope, ep) })
 	}
@@ -79,10 +79,10 @@ func (w *Watch) episode(arr string, id int) (view.Episode, bool) {
 	return ep, known
 }
 
-// readEpisodes reads the episodes of each series in ds that two or more
-// copies share, for the downloads whose episode is not known yet.
+// readEpisodes reads the episodes of each series in ds whose copies are
+// parts of it, for the downloads whose episode is not known yet.
 func (w *Watch) readEpisodes(ctx context.Context, arr string, er episodeReader, ds []grablog.Download, call func(func() error) bool) error {
-	series, err := w.sharedSeries(ctx, arr, ds)
+	series, err := w.partedSeries(ctx, arr, ds)
 	if err != nil {
 		return err
 	}
@@ -94,7 +94,7 @@ func (w *Watch) readEpisodes(ctx context.Context, arr string, er episodeReader, 
 	return nil
 }
 
-func (w *Watch) sharedSeries(ctx context.Context, arr string, ds []grablog.Download) ([]int, error) {
+func (w *Watch) partedSeries(ctx context.Context, arr string, ds []grablog.Download) ([]int, error) {
 	var series []int
 	err := w.st.View(ctx, func(r *store.ReadTx) error {
 		for i := range ds {
@@ -102,17 +102,28 @@ func (w *Watch) sharedSeries(ctx context.Context, arr string, ds []grablog.Downl
 			if _, known := w.episode(arr, d.Episode); known || d.Item < 1 || slices.Contains(series, d.Item) {
 				continue
 			}
-			keys, err := w.src.Copies.ItemKeys(r, arr, uint64(d.Item))
+			parted, err := w.parted(r, arr, d.Item)
 			if err != nil {
 				return err
 			}
-			if len(keys) > 1 {
+			if parted {
 				series = append(series, d.Item)
 			}
 		}
 		return nil
 	})
 	return series, err
+}
+
+// parted reports whether arr's item has several copies, or one that is a
+// part of it.
+func (w *Watch) parted(r *store.ReadTx, arr string, item int) (bool, error) {
+	keys, err := w.src.Copies.ItemKeys(r, arr, uint64(item)) //nolint:gosec // both callers' items are above 0
+	if err != nil || len(keys) != 1 {
+		return len(keys) > 1, err
+	}
+	c, _, err := w.src.Copies.Get(r, keys[0])
+	return partial(&c.Judged.Scope), err
 }
 
 // learnEpisodes keeps series' episodes as er lists them. An episode of ds the
@@ -151,6 +162,12 @@ func only(copies []view.Copy, fn func(*view.Copy) bool) (int, bool) {
 		at = i
 	}
 	return at, at >= 0
+}
+
+// partial reports whether a copy judged on scope sc is a part of its item, so
+// a download of the item may be another part's.
+func partial(sc *view.Scope) bool {
+	return sc.Kind == string(wire.ScopeSeason) || sc.Kind == string(wire.ScopeEpisodes)
 }
 
 // places reports whether a copy judged on scope sc was placed on ep: a

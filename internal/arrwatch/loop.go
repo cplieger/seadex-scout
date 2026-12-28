@@ -9,6 +9,7 @@ import (
 
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/seadex-scout/internal/library"
+	"github.com/cplieger/seadex-scout/internal/store"
 )
 
 // callBudget is the longest one arr call may take: the arr clients send it
@@ -53,8 +54,9 @@ func (w *Watch) Run(ctx context.Context, l Loop) {
 	}
 }
 
-// round ticks every target at once, each from its own start time, and
-// forgets what an arr that is no target any more once said.
+// round ticks every target at once, each from its own start time, forgets
+// what an arr that is no target any more once said, and tells of the attempts
+// the clock alone moved on.
 func (w *Watch) round(ctx context.Context, l *Loop) {
 	targets := l.Targets()
 	for _, arr := range []string{library.ArrSonarr, library.ArrRadarr} {
@@ -71,4 +73,28 @@ func (w *Watch) round(ctx context.Context, l *Loop) {
 		})
 	}
 	wg.Wait()
+	w.tellLapsed(ctx)
+}
+
+// tellLapsed tells of an attempt whose CallWindow ended since the round
+// before: no write and no answer of an arr does.
+func (w *Watch) tellLapsed(ctx context.Context) {
+	now := w.now()
+	if w.lapsed.IsZero() {
+		w.lapsed = now
+	}
+	var lapsed bool
+	if err := w.st.View(ctx, func(r *store.ReadTx) (err error) {
+		lapsed, err = w.src.Grabs.Lapsed(r, w.lapsed, now)
+		return err
+	}); err != nil {
+		if ctx.Err() == nil {
+			slog.Error("the arr watch could not use its store", "error", err)
+		}
+		return
+	}
+	w.lapsed = now
+	if lapsed && w.src.Changed != nil {
+		w.src.Changed()
+	}
 }

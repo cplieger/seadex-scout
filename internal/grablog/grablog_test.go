@@ -18,7 +18,8 @@ import (
 )
 
 // TestGrabState: what an arr's history and queue say of one download, read a
-// minute after its grab unless the case says otherwise.
+// minute after its grab unless the case says otherwise. The arr lists a grab
+// in its history at once and in its queue some seconds later.
 func TestGrabState(t *testing.T) {
 	const import1, failed, ignored = grablog.EventImported, grablog.EventFailed, grablog.EventIgnored
 	later := t0.Add(time.Hour)
@@ -43,25 +44,26 @@ func TestGrabState(t *testing.T) {
 		messages   []string
 		inProgress bool
 	}{
-		"grabbed after the queue was read":   {at: t0.Add(-time.Second), history: grab, state: grablog.Grabbed, inProgress: true},
-		"grabbed as the queue was read":      {at: t0, history: grab, state: grablog.Grabbed, inProgress: true},
-		"gone from the queue or never in":    {history: grab, state: grablog.NotInQueue},
-		"with no download id":                {history: []grablog.HistoryRecord{grabbed(1, t0, "", 1), ended(2, later, "Blackhole_ab12", import1, 1)}, state: grablog.Grabbed},
-		"downloading":                        {history: grab, queue: []grablog.QueueItem{third}, state: grablog.Downloading, percent: new(33), inProgress: true},
-		"downloading, no size yet":           {history: grab, queue: []grablog.QueueItem{noSize}, state: grablog.Downloading, inProgress: true},
-		"import pending":                     {history: grab, queue: []grablog.QueueItem{queued("H", "importPending")}, state: grablog.Downloaded, inProgress: true},
-		"importing":                          {history: grab, queue: []grablog.QueueItem{queued("H", "importing")}, state: grablog.Downloaded, inProgress: true},
-		"import blocked":                     {history: grab, queue: []grablog.QueueItem{blocked}, state: grablog.ImportBlocked, messages: blocked.Messages, inProgress: true},
-		"about to be marked failed":          {history: grab, queue: []grablog.QueueItem{queued("H", "failedPending")}, state: grablog.DownloadFailed},
-		"failed in the client":               {history: grab, queue: []grablog.QueueItem{queued("H", "failed")}, state: grablog.DownloadFailed},
-		"in a queue step nobody knows":       {history: grab, queue: []grablog.QueueItem{queued("H", "")}, state: grablog.Grabbed, inProgress: true},
-		"imported by the queue alone":        {history: grab, queue: []grablog.QueueItem{queued("H", "imported")}, state: grablog.Grabbed, inProgress: true},
-		"imported":                           {history: append(grab[:1:1], ended(2, later, "H", import1, 1)), state: grablog.Imported},
-		"imported between the two reads":     {history: append(grab[:1:1], ended(2, later, "H", import1, 1)), queue: []grablog.QueueItem{queued("H", "importing")}, state: grablog.Imported},
-		"failed and blocklisted":             {history: append(grab[:1:1], ended(2, later, "H", failed, 1)), queue: []grablog.QueueItem{queued("H", "failed")}, state: grablog.Failed, message: "the arr's words"},
-		"ignored":                            {history: append(grab[:1:1], ended(2, later, "H", ignored, 1)), state: grablog.Ignored, message: "the arr's words"},
-		"imported, its grab over a week old": {history: []grablog.HistoryRecord{ended(2, later, "H", import1, 1)}, state: grablog.Imported},
-		"a film imported":                    {history: []grablog.HistoryRecord{grabbed(1, t0, "H", 0), ended(2, later, "H", import1, 0)}, state: grablog.Imported},
+		"grabbed after the queue was read":     {at: t0.Add(-time.Second), history: grab, state: grablog.Grabbed, inProgress: true},
+		"grabbed as the queue was read":        {at: t0, history: grab, state: grablog.Grabbed, inProgress: true},
+		"two minutes old and not in the queue": {at: t0.Add(2 * time.Minute), history: grab, state: grablog.Grabbed, inProgress: true},
+		"gone from the queue or never in":      {at: t0.Add(2*time.Minute + time.Second), history: grab, state: grablog.NotInQueue},
+		"with no download id":                  {history: []grablog.HistoryRecord{grabbed(1, t0, "", 1), ended(2, later, "Blackhole_ab12", import1, 1)}, state: grablog.Grabbed},
+		"downloading":                          {history: grab, queue: []grablog.QueueItem{third}, state: grablog.Downloading, percent: new(33), inProgress: true},
+		"downloading, no size yet":             {history: grab, queue: []grablog.QueueItem{noSize}, state: grablog.Downloading, inProgress: true},
+		"import pending":                       {history: grab, queue: []grablog.QueueItem{queued("H", "importPending")}, state: grablog.Downloaded, inProgress: true},
+		"importing":                            {history: grab, queue: []grablog.QueueItem{queued("H", "importing")}, state: grablog.Downloaded, inProgress: true},
+		"import blocked":                       {history: grab, queue: []grablog.QueueItem{blocked}, state: grablog.ImportBlocked, messages: blocked.Messages, inProgress: true},
+		"about to be marked failed":            {history: grab, queue: []grablog.QueueItem{queued("H", "failedPending")}, state: grablog.DownloadFailed},
+		"failed in the client":                 {history: grab, queue: []grablog.QueueItem{queued("H", "failed")}, state: grablog.DownloadFailed},
+		"in a queue step nobody knows":         {history: grab, queue: []grablog.QueueItem{queued("H", "")}, state: grablog.Grabbed, inProgress: true},
+		"imported by the queue alone":          {history: grab, queue: []grablog.QueueItem{queued("H", "imported")}, state: grablog.Grabbed, inProgress: true},
+		"imported":                             {history: append(grab[:1:1], ended(2, later, "H", import1, 1)), state: grablog.Imported},
+		"imported between the two reads":       {history: append(grab[:1:1], ended(2, later, "H", import1, 1)), queue: []grablog.QueueItem{queued("H", "importing")}, state: grablog.Imported},
+		"failed and blocklisted":               {history: append(grab[:1:1], ended(2, later, "H", failed, 1)), queue: []grablog.QueueItem{queued("H", "failed")}, state: grablog.Failed, message: "the arr's words"},
+		"ignored":                              {history: append(grab[:1:1], ended(2, later, "H", ignored, 1)), state: grablog.Ignored, message: "the arr's words"},
+		"imported, its grab over a week old":   {history: []grablog.HistoryRecord{ended(2, later, "H", import1, 1)}, state: grablog.Imported},
+		"a film imported":                      {history: []grablog.HistoryRecord{grabbed(1, t0, "H", 0), ended(2, later, "H", import1, 0)}, state: grablog.Imported},
 
 		"a pack held for two of its episodes": {
 			history: slices.Concat(pack, packImports(16, 1, 14, later)), queue: []grablog.QueueItem{blocked},

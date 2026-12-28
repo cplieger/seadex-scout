@@ -164,6 +164,13 @@ func (*Log) LastAttempt(r *store.ReadTx, k view.Key) (a Attempt, found bool, err
 	return store.One(r, scanAttempt, selectAttempts+"where arr = ? and al_id = ? order by id desc limit 1", k.Arr, k.AniListID)
 }
 
+// Lapsed reports whether the CallWindow of an attempt ended after from and
+// not after to: the clock alone may have changed its state between them.
+func (*Log) Lapsed(r *store.ReadTx, from, to time.Time) (bool, error) {
+	return store.Value[bool](r, "select exists (select 1 from grab_attempts where requested_at > ? and requested_at <= ?)",
+		store.MillisOf(from.Add(-CallWindow)), store.MillisOf(to.Add(-CallWindow)))
+}
+
 // state is a's own state at now, for an attempt the arr shows no grab of;
 // read is whether the arr's history is known.
 func (a *Attempt) state(now time.Time, read bool) (s State, inProgress bool) {
