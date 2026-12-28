@@ -180,6 +180,8 @@ type Scout struct {
 	// cat is the SeaDex catalogue the quick checks fold their windows into, nil
 	// until a full fetch is held (holdCatalogue).
 	cat *catalogue
+	// watch tells a quick check when to run a full pass early (importedSince).
+	watch importWatch
 	// persistedStanding is standing as state.json last held it.
 	persistedStanding []state.StandingCondition
 	// pollInterval is the loop's own interval, which decides how many ticks
@@ -189,6 +191,10 @@ type Scout struct {
 	// reconcileEvery-th one reconciles. Held here rather than in the loop's timer
 	// closure, which also runs on a tick the cross-process lock skipped.
 	iterations int
+	// earlyAt is the iteration an import brought a reconcile forward to, 0 for
+	// none. The next ones count from it, so two of them that count towards a
+	// degradation streak always lie a day apart.
+	earlyAt int
 	// oversizeRun and unreachableRun count consecutive ticks that were too large
 	// to fetch or could not read the upstream at all - diagnostics for a wedged
 	// fast path; a productive tick resets both.
@@ -249,11 +255,15 @@ func (s *Scout) reconcileCadenceAttr() string {
 // catalogue, arr walk, compare, feed and curation-index rebuild), because the
 // notifier's set and the tick's cached library both need a complete pass; every
 // other iteration is a TICK over a bounded recent-changes window. A reconcile
-// that established no set is retried next pass. A pass a shutdown did not cut
+// that established no set is retried next pass, and one runs early when the
+// files of a listed title changed (importedSince). A pass a shutdown did not cut
 // short then re-states the standing conditions it did not observe itself, so
 // the alert rules' lookback spans one pass.
 func (s *Scout) Cycle(ctx context.Context) bool {
-	due := s.iterations%s.reconcileEvery() == 0 || s.reconcileRetryDue()
+	due := (s.iterations-s.earlyAt)%s.reconcileEvery() == 0 || s.reconcileRetryDue()
+	if !due && s.importedSince(ctx) {
+		due, s.earlyAt = true, s.iterations
+	}
 	s.iterations++
 	var healthy bool
 	if due {
@@ -335,6 +345,7 @@ func (s *Scout) reconcile(ctx context.Context) bool {
 		s.restoreStanding(st.Standing)
 	}
 
+	s.watch = importWatch{}
 	snap, orders, walkErr := s.walk(ctx)
 	if ctx.Err() != nil {
 		// A shutdown cancelled the cycle during or right after the walk: not an arr
@@ -650,6 +661,10 @@ func (s *Scout) finishCompletedCycle(ctx context.Context, p *completedPass) bool
 	// most iterations are ticks, the deadman cannot tell "the loop is alive" from
 	// "the backstop still runs". Emitted for every reconcile that ran end to end.
 	s.log.Info("reconcile complete", "interval", s.reconcileCadenceAttr())
+
+	if !snap.Partial && !result.Degraded && p.mapErr == nil && len(p.shrunkArrs) == 0 {
+		s.watch = newImportWatch(p.start, result.Matches)
+	}
 
 	st.Memo = result.Memo
 	s.save(ctx, st)

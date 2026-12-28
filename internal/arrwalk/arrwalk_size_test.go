@@ -351,6 +351,7 @@ func TestWalkRadarrRecordsTheMovieFileSize(t *testing.T) {
 // peak number of reads in flight, so a test can prove the episode list read
 // shares the episode-file fetch's concurrency bound.
 type pairedSonarr struct {
+	SonarrPass
 	release   chan struct{}
 	series    []sonarr.Series
 	mu        sync.Mutex

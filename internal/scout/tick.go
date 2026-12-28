@@ -291,6 +291,7 @@ func (s *Scout) tickChanged(ctx context.Context, since time.Time, count int) boo
 	// a partial pass safe here at all.
 	s.notifier.ReportScoped(findings, evaluatedIDs(&result),
 		preserved(failedItems, &result))
+	s.watch.add(result.Matches)
 	st.Memo = result.Memo
 	return s.tickComplete(ctx, len(entries), len(findings), &st, &mapCache)
 }

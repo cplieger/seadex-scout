@@ -160,6 +160,8 @@ The messages in this table are the log contract. The rules in [`alerts/logql.yam
 | `report written` | a report was written, and `anime` is the number of rows it holds | `anime` |
 | `cycle complete` | a full pass compared, matched by `SeadexScoutScanStalled` | `duration`, `library_items`, `findings`, `specials_unread` |
 | `cycle degraded` | a full pass ran but could not compare, matched by `SeadexScoutScanStalled` | `reason`, `duration`, `library_items`, `findings`, `specials_unread` |
+| `the files of a listed title changed; running the full pass early` | an import or a deletion in Sonarr or Radarr brought the next full pass forward | `arr`, `id` |
+| `import history could not be read; each check tries again` | at `warn`, once when Sonarr or Radarr stops answering the quick checks. The rest of the check runs as usual | `arr`, `error` |
 | `tick complete` | a quick check compared, matched by `SeadexScoutScanStalled` | |
 | `tick degraded` | a quick check ran but could not compare, matched by `SeadexScoutScanStalled` | `reason` |
 | `reconcile started` | a full pass started, also matched by `SeadexScoutScanStalled` | |

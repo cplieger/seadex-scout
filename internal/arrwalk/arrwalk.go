@@ -44,6 +44,7 @@ type SonarrPass interface {
 	EpisodeFiles(ctx context.Context, seriesID int) ([]sonarr.EpisodeFile, error)
 	Episodes(ctx context.Context, seriesID int) ([]sonarr.Episode, error)
 	Tags(ctx context.Context) ([]arrapi.Tag, error)
+	HistorySince(ctx context.Context, since time.Time, types ...sonarr.EventType) ([]sonarr.HistoryRecord, error)
 }
 
 var _ SonarrPass = (*sonarr.Pinned)(nil)
@@ -74,6 +75,7 @@ const specialsSeason = 0
 type RadarrClient interface {
 	Movies(ctx context.Context) ([]radarr.Movie, error)
 	Tags(ctx context.Context) ([]arrapi.Tag, error)
+	HistorySince(ctx context.Context, since time.Time, types ...radarr.EventType) ([]radarr.HistoryRecord, error)
 }
 
 // --- Walker and walk flow ---
