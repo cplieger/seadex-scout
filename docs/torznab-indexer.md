@@ -27,9 +27,7 @@ The RSS check lists only releases SeaDex picks after seadex-scout first starts. 
 
 Sonarr, Radarr and Prowlarr send a feed key with every request. A missing or wrong key gets `<error code="100" description="Incorrect user credentials"/>`, which Sonarr, Radarr and Prowlarr show as an invalid API key ([When the feed refuses a request](#when-the-feed-refuses-a-request) lists every refusal in order). In Settings, Indexer, press **Create feed key**, name the key after the app that will hold it, such as `Sonarr`, and copy the key the dialog shows. It is shown once. Afterwards the list shows only its first and last characters. You can use one key for every app, or create one per app, so each app's reads are listed apart and one app's key can be revoked alone. A feed added through Prowlarr reaches seadex-scout only from Prowlarr, so it needs one key. Two keys in use cannot have the same name, even in a different case.
 
-A key works from its creation, with no restart. **Revoke** stops it at its next request, which gets the same invalid API key answer, and the expected callers that held it wait for a read again. An API key made on the Account page never reads the feed, and a feed key never opens the web UI.
-
-A deployment set up from files can instead set one key in `.env`, such as `SEADEX_SCOUT_FEED_KEY=a-random-string`, generated with `openssl rand -hex 16`. It reads the feed beside the keys made in Settings, is listed there as set in the environment, and is never stored.
+A key works from its creation, with no restart. **Revoke** stops it at its next request, which gets the same invalid API key answer. An API key made on the Account page never reads the feed, and a feed key never opens the web UI.
 
 ## 3. Add the feed to Sonarr and Radarr
 
@@ -44,7 +42,7 @@ The RSS feed lists only the releases SeaDex adds after the feed first starts. On
 
 You can add the feed to Prowlarr instead and let Prowlarr sync it to Sonarr and Radarr. Either works, and there is no search loop. The Anime Standard Format Search option must still end up ticked on the indexer as Sonarr sees it.
 
-To check the connection, use **Test** on the indexer in Sonarr, Radarr or Prowlarr. Their test reads the URL, the port, the proxy and the key the caller really holds. In seadex-scout, Settings, Indexer shows what each caller last read.
+To check the connection, use **Test** on the indexer in Sonarr, Radarr or Prowlarr. Their test reads the URL, the port, the proxy and the key the caller really holds. In seadex-scout, the list of feed keys in Settings, Indexer shows when each key was last used since the last restart.
 
 ## When the feed refuses a request
 

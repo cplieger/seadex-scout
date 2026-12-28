@@ -115,7 +115,6 @@ func TestRetargeted(t *testing.T) {
 		{"both arr URLs beside a switch", conn, &Connections{Sonarr: Arr{URL: "http://a:1", PublicURL: "https://sonarr.example", Enabled: false}, Radarr: Arr{URL: "http://b:2", Enabled: true}}, []string{"radarr.url", "sonarr.url"}},
 		{"the public link and a switch only", conn, &Connections{Sonarr: Arr{URL: "http://sonarr:8989", PublicURL: "https://other.example"}, Radarr: conn.Radarr}, nil},
 		{"a cleared Torznab URL", ix, &Indexer{ABTorznabURL: ix.ABTorznabURL}, []string{"nyaa_torznab_url"}},
-		{"the expected callers only", ix, &Indexer{NyaaTorznabURL: ix.NyaaTorznabURL, ABTorznabURL: ix.ABTorznabURL, ExpectedCallers: []ExpectedCaller{{Arr: "sonarr", EnvKey: true}}}, nil},
 		{"an unchanged part", ix, &Indexer{NyaaTorznabURL: ix.NyaaTorznabURL, ABTorznabURL: ix.ABTorznabURL}, nil},
 		{"a part with no such field", &Filters{}, &Filters{ArrTagsExclude: []string{"4k"}}, nil},
 	}

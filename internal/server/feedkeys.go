@@ -50,7 +50,6 @@ func (fr *feedKeyRoutes) create(ctx context.Context, c httpwire.Call[none, none,
 	if err != nil {
 		return wire.FeedKeyCreated{}, err
 	}
-	// A new id has no request record yet.
 	return wire.FeedKeyCreated{Key: g.Plaintext.Reveal(), FeedKey: projectFeedKey(&k, nil)}, nil
 }
 
@@ -60,7 +59,7 @@ func (fr *feedKeyRoutes) rename(ctx context.Context, c httpwire.Call[wire.FeedKe
 	if err := fr.keys.RenameFeedKey(ctx, id, c.Body.Name, readFeedKey(fr.rd.FeedKeys, &k)); err != nil {
 		return wire.FeedKey{}, err
 	}
-	return fr.rd.withLastUse(ctx, &k)
+	return projectFeedKey(&k, fr.rd.Requests.LastUses()), nil
 }
 
 func (fr *feedKeyRoutes) revoke(ctx context.Context, c httpwire.Call[wire.FeedKeyParams, none, none, none]) (wire.FeedKey, error) {
@@ -69,7 +68,7 @@ func (fr *feedKeyRoutes) revoke(ctx context.Context, c httpwire.Call[wire.FeedKe
 	if err := fr.keys.RevokeFeedKey(ctx, id, readFeedKey(fr.rd.FeedKeys, &k)); err != nil {
 		return wire.FeedKey{}, err
 	}
-	return fr.rd.withLastUse(ctx, &k)
+	return projectFeedKey(&k, fr.rd.Requests.LastUses()), nil
 }
 
 // readFeedKey reads the written key into out, refusing an absent key with
@@ -86,23 +85,6 @@ func readFeedKey(keys *feedkeys.Tables, out *feedkeys.Key) FeedKeyRead {
 		*out = k
 		return nil
 	}
-}
-
-// withLastUse is committed key k as GET /api/v1/feed/keys lists it. The last
-// use is derived telemetry, read after the commit so a fault there fails
-// the answer and never the durable write, on a context the request's end
-// does not cancel.
-func (rd *Reads) withLastUse(ctx context.Context, k *feedkeys.Key) (wire.FeedKey, error) {
-	var used map[uint64]time.Time
-	err := rd.Store.View(context.WithoutCancel(ctx), func(r *store.ReadTx) error {
-		var err error
-		used, err = rd.Telemetry.LastUses(r, []uint64{k.ID})
-		return err
-	})
-	if err != nil {
-		return wire.FeedKey{}, err
-	}
-	return projectFeedKey(k, used), nil
 }
 
 // projectFeedKey is k on the wire, with its last use from used.

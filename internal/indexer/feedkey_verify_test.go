@@ -16,22 +16,19 @@ import (
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/store"
-	"github.com/cplieger/seadex-scout/internal/telemetry"
 )
 
-// envKey verifies only itself, as the environment key, the way
-// feedkeys.Verifier does with SEADEX_SCOUT_FEED_KEY set and no key stored;
-// "" holds no key at all.
+// envKey verifies only itself, as key envKeyID; "" holds no key at all.
 type envKey string
 
-func (k envKey) Verify(_ context.Context, presented string) (telemetry.Key, error) {
+func (k envKey) Verify(_ context.Context, presented string) (uint64, error) {
 	switch {
 	case k == "":
-		return telemetry.Key{}, feedkeys.ErrNoneSet
+		return 0, feedkeys.ErrNoneSet
 	case subtle.ConstantTimeCompare([]byte(k), []byte(presented)) == 1:
-		return telemetry.Key{Env: true}, nil
+		return envKeyID, nil
 	}
-	return telemetry.Key{}, feedkeys.ErrRefused
+	return 0, feedkeys.ErrRefused
 }
 
 // keyStore is a store holding only the feed-key table.
@@ -58,7 +55,7 @@ func openKeyStore(t *testing.T) *keyStore {
 	return &keyStore{st: st, fk: fk}
 }
 
-// create stores key as a v2 seed stores it, the hex SHA-256 of its text.
+// create stores key as the hex SHA-256 of its text.
 func (k *keyStore) create(t *testing.T, name, key string) uint64 {
 	t.Helper()
 	sum := sha256.Sum256([]byte(key))
@@ -85,10 +82,10 @@ func (k *keyStore) revoke(t *testing.T, id uint64) {
 
 // TestFeedKeysOnTheStore serves the feed through the store's verifier.
 func TestFeedKeysOnTheStore(t *testing.T) {
-	served := func(t *testing.T, keys KeyVerifier) (*Indexer, *sinkRecorder) {
+	served := func(t *testing.T, keys KeyVerifier) (*Indexer, *Facts) {
 		t.Helper()
-		sink := &sinkRecorder{}
-		return New(&Config{Keys: keys, Requests: sink, Feed: servedEmpty(), NyaaTorznabURL: "http://prowlarr/1/api"}, nil, nil), sink
+		f := NewFacts()
+		return New(&Config{Keys: keys, Facts: f, Feed: servedEmpty(), NyaaTorznabURL: "http://prowlarr/1/api"}, nil, nil), f
 	}
 	get := func(ix *Indexer, target string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
@@ -96,26 +93,15 @@ func TestFeedKeysOnTheStore(t *testing.T) {
 		return rec
 	}
 
-	t.Run("the seeded v2 key reads the feed as its stored key", func(t *testing.T) {
+	t.Run("a stored key reads the feed under its id", func(t *testing.T) {
 		ks := openKeyStore(t)
-		id := ks.create(t, "from config.yaml", "v2-feed-key")
-		ix, sink := served(t, ks.fk.Verifier(ks.st, ""))
-		if rec := get(ix, "/nyaa?t=caps&apikey=v2-feed-key"); rec.Code != http.StatusOK {
-			t.Errorf("caps with the seeded key = %d, want 200", rec.Code)
+		id := ks.create(t, "Sonarr", "sonarr-key")
+		ix, facts := served(t, ks.fk.Verifier(ks.st))
+		if rec := get(ix, "/nyaa?t=caps&apikey=sonarr-key"); rec.Code != http.StatusOK {
+			t.Errorf("caps with the stored key = %d, want 200", rec.Code)
 		}
-		if got := sink.records(); len(got) != 1 || got[0].Key != (telemetry.Key{ID: id}) {
-			t.Errorf("records = %+v, want one naming key %d", got, id)
-		}
-	})
-
-	t.Run("SEADEX_SCOUT_FEED_KEY reads the feed as the environment key", func(t *testing.T) {
-		ks := openKeyStore(t)
-		ix, sink := served(t, ks.fk.Verifier(ks.st, "env-feed-key"))
-		if rec := get(ix, "/nyaa?t=caps&apikey=env-feed-key"); rec.Code != http.StatusOK {
-			t.Errorf("caps with the environment key = %d, want 200", rec.Code)
-		}
-		if got := sink.records(); len(got) != 1 || got[0].Key != (telemetry.Key{Env: true}) {
-			t.Errorf("records = %+v, want one naming the environment key", got)
+		if _, used := facts.LastUses()[id]; !used {
+			t.Errorf("last uses = %v, want key %d", facts.LastUses(), id)
 		}
 	})
 
@@ -126,12 +112,12 @@ func TestFeedKeysOnTheStore(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ix, sink := served(t, ks.fk.Verifier(ks.st, "env-feed-key"))
+		ix, facts := served(t, ks.fk.Verifier(ks.st))
 		if rec := get(ix, "/nyaa?t=caps&apikey="+ui.Plaintext.Reveal()); rec.Body.String() != badKeyBody {
 			t.Errorf("caps with a UI API key = %d %q, want the bad-key answer", rec.Code, rec.Body.String())
 		}
-		if got := sink.records(); len(got) != 1 || got[0].Reason != telemetry.ReasonBadKey {
-			t.Errorf("records = %+v, want one bad_apikey rejection", got)
+		if n, _ := facts.Refused(); n != 1 {
+			t.Errorf("refused = %d, want 1", n)
 		}
 	})
 
@@ -139,7 +125,7 @@ func TestFeedKeysOnTheStore(t *testing.T) {
 		ks := openKeyStore(t)
 		id := ks.create(t, "Sonarr", "sonarr-key")
 		ks.create(t, "Radarr", "radarr-key")
-		ix, _ := served(t, ks.fk.Verifier(ks.st, ""))
+		ix, _ := served(t, ks.fk.Verifier(ks.st))
 		if rec := get(ix, "/nyaa?t=caps&apikey=sonarr-key"); rec.Code != http.StatusOK {
 			t.Fatalf("caps before the revoke = %d, want 200", rec.Code)
 		}
@@ -156,30 +142,30 @@ func TestFeedKeysOnTheStore(t *testing.T) {
 		ks := openKeyStore(t)
 		id := ks.create(t, "Sonarr", "sonarr-key")
 		ks.revoke(t, id)
-		ix, sink := served(t, ks.fk.Verifier(ks.st, ""))
+		ix, facts := served(t, ks.fk.Verifier(ks.st))
 		if rec := get(ix, "/nyaa?t=caps&apikey=sonarr-key"); !strings.Contains(rec.Body.String(), `<error code="910"`) {
 			t.Errorf("caps with every key revoked = %d %q, want API Disabled", rec.Code, rec.Body.String())
 		}
-		if got := sink.records(); len(got) != 1 || got[0].Reason != telemetry.ReasonFeedKeyNotSet {
-			t.Errorf("records = %+v, want one feed_key_not_set rejection", got)
+		if n, _ := facts.Refused(); n != 0 {
+			t.Errorf("refused = %d with no key to compare, want 0", n)
 		}
 	})
 
 	t.Run("an unreadable key table answers 503 and never the bad-key answer", func(t *testing.T) {
 		ks := openKeyStore(t)
 		ks.create(t, "Sonarr", "sonarr-key")
-		v := ks.fk.Verifier(ks.st, "")
+		v := ks.fk.Verifier(ks.st)
 		if err := ks.st.Close(); err != nil {
 			t.Fatal(err)
 		}
-		ix, sink := served(t, v)
+		ix, facts := served(t, v)
 		for range 12 {
 			if rec := get(ix, "/nyaa?t=caps&apikey=sonarr-key"); rec.Code != http.StatusServiceUnavailable {
 				t.Fatalf("caps over a closed store = %d, want 503", rec.Code)
 			}
 		}
-		if got := sink.records(); len(got) == 0 || got[0].Outcome != telemetry.OutcomeFault || got[0].Reason != telemetry.ReasonFeedKeysUnreadable {
-			t.Errorf("records = %+v, want feed_keys_unreadable faults", got)
+		if n, _ := facts.Refused(); n != 0 {
+			t.Errorf("refused = %d for a key nothing could judge, want 0", n)
 		}
 	})
 
@@ -187,7 +173,7 @@ func TestFeedKeysOnTheStore(t *testing.T) {
 		ks := openKeyStore(t)
 		ks.create(t, "Sonarr", "stored-feed-key")
 		log, rec := capture.New()
-		h := New(&Config{Keys: ks.fk.Verifier(ks.st, ""), Feed: servedEmpty(), NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil).Handler()
+		h := New(&Config{Keys: ks.fk.Verifier(ks.st), Feed: servedEmpty(), NyaaTorznabURL: "http://prowlarr/1/api"}, log, nil).Handler()
 		for _, target := range []string{
 			"/nyaa?t=caps&apikey=stored-feed-key",
 			"/nyaa?t=search&cat=5070&apikey=stored-feed-key",

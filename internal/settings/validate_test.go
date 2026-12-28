@@ -246,25 +246,6 @@ func TestValidate(t *testing.T) {
 		"a Torznab URL query with no credential name is kept": {
 			part: &settings.Indexer{NyaaTorznabURL: "http://prowlarr:9696/1/api?t=search&cat=5070"},
 		},
-		"an expected caller names a known arr, a route and one key": {
-			part: &settings.Indexer{ExpectedCallers: []settings.ExpectedCaller{
-				{Arr: "lidarr", Route: settings.RouteDirect, KeyID: 1},
-				{Arr: "sonarr", Route: "carrier pigeon", KeyID: 1, EnvKey: true},
-				{Arr: "radarr", Route: settings.RouteDirect},
-			}},
-			want: []string{
-				"expected_callers[0].arr=unknown_value",
-				"expected_callers[1].route=unknown_value", "expected_callers[1].key_id=invalid",
-				"expected_callers[2].key_id=required",
-			},
-		},
-		"two expected callers for one arr are refused": {
-			part: &settings.Indexer{ExpectedCallers: []settings.ExpectedCaller{
-				{Arr: "sonarr", Route: settings.RouteDirect, KeyID: 1},
-				{Arr: "sonarr", Route: settings.RouteProwlarr, KeyID: 2},
-			}},
-			want: []string{"expected_callers[1].arr=duplicate"},
-		},
 		"a 30-day absolute limit is kept": {
 			part: &settings.Security{SessionIdleMinutes: 60, SessionAbsoluteMinutes: 43200},
 		},
@@ -407,18 +388,6 @@ func TestOIDCMultiFactorValuesStoredAsASet(t *testing.T) {
 				t.Errorf("stored claim %q values %#v, want amr %#v", o.MultiFactorClaim, o.MultiFactorValues, c.want)
 			}
 		})
-	}
-}
-
-// TestDisplayHasNoDensity pins that Display holds no density: the key is
-// refused like any other field the part does not have.
-func TestDisplayHasNoDensity(t *testing.T) {
-	for _, body := range []string{`{"density":"compact"}`, `{"density":"comfortable","columns":["title"]}`} {
-		_, err := settings.DecodePart(settings.PartDisplay, []byte(body))
-		inv, ok := errors.AsType[*settings.InvalidError](err)
-		if !ok || len(inv.Fields) != 1 || inv.Fields[0].Code != settings.CodeMalformed {
-			t.Errorf("DecodePart(display, %s) = %v, want one malformed field error", body, err)
-		}
 	}
 }
 

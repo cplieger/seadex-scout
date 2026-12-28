@@ -54,12 +54,11 @@ type actorKey struct{}
 const (
 	ActorScout = "scout"
 	ActorOwner = "owner"
-	ActorSeed  = "seed"
 )
 
 type runKey struct{}
 
-// WithActor names who the writes made on ctx act for: scout, owner, seed,
+// WithActor names who the writes made on ctx act for: scout, owner,
 // arr-watch or an API key's name. Write puts it on every line they queued.
 // An empty actor names none.
 func WithActor(ctx context.Context, actor string) context.Context {

@@ -83,7 +83,7 @@ func connectionsSave(c *wire.ConnectionsSettings) wire.ConnectionsSave {
 }
 
 func indexerSave(x *wire.IndexerSettings) wire.IndexerSave {
-	return wire.IndexerSave{NyaaTorznabURL: x.NyaaTorznabURL, ABTorznabURL: x.ABTorznabURL, ExpectedCallers: x.ExpectedCallers}
+	return wire.IndexerSave{NyaaTorznabURL: x.NyaaTorznabURL, ABTorznabURL: x.ABTorznabURL}
 }
 
 func securitySave(s *wire.SecuritySettings) wire.SecuritySave {
@@ -284,9 +284,7 @@ func TestSettingsRoutesKeyGuards(t *testing.T) {
 			return partBody(t, settings.PartConnections, c)
 		}},
 		{settings.PartIndexer, "/api/v1/settings/indexer", func(t harnessT, got *wire.PartSettings) string {
-			x := indexerSave(got.Indexer)
-			x.ExpectedCallers = []wire.ExpectedCaller{{Arr: wire.ArrSonarr, Route: settings.RouteDirect, EnvKey: true}}
-			return partBody(t, settings.PartIndexer, x)
+			return partBody(t, settings.PartIndexer, indexerSave(got.Indexer))
 		}},
 	}
 	for _, e := range settingsEdits(up) {

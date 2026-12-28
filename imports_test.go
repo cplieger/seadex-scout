@@ -16,7 +16,7 @@ var (
 	fetchers  = []string{"./internal/seadexapi", "./internal/anilist", "./internal/arrwalk", "./internal/mapping", "./internal/library"}
 	slicePkgs = []string{
 		"./internal/inputs", "./internal/view", "./internal/healthstate", "./internal/passes", "./internal/indexer",
-		"./internal/grablog", "./internal/arrwatch", "./internal/arrcmd", "./internal/telemetry", "./internal/settings",
+		"./internal/grablog", "./internal/arrwatch", "./internal/arrcmd", "./internal/settings",
 		"./internal/overrides", "./internal/triage", "./internal/feedkeys", "./internal/accounts", "./internal/alerting",
 	}
 	// ioLibraries are the packages that do I/O, which the pure core never

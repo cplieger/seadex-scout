@@ -11,9 +11,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/callgate"
-	"github.com/cplieger/go/httpclient"
 	"github.com/cplieger/seadex-scout/internal/feedscope"
-	"github.com/cplieger/seadex-scout/internal/telemetry"
 )
 
 const (
@@ -56,9 +54,6 @@ func newScopeLatches() map[string]*atomic.Bool {
 type UpstreamConfig struct {
 	// Calls takes every Prowlarr call's outcome; nil records none.
 	Calls *ScopeCalls
-	// Observer is the httpclient observer of a scope's Prowlarr calls; nil
-	// observes none.
-	Observer func(scope string) httpclient.Observer
 	// Gate is a scope's gate and the Prowlarr key's binding on it, which
 	// every query of that scope goes through; nil, or a zero ScopeGate, sends
 	// ungated.
@@ -112,18 +107,18 @@ type ScopeGate struct {
 // feedkeys.ErrNoneSet while no key is set at all and feedkeys.ErrRefused for
 // any other key; any other error is a read fault.
 type KeyVerifier interface {
-	Verify(ctx context.Context, presented string) (telemetry.Key, error)
+	Verify(ctx context.Context, presented string) (id uint64, err error)
 }
 
 // Config is the indexer server's runtime settings: the embedded shared upstream
 // wiring, Keys (the feed's own gate; nil sets no key), Feed, the snapshot the
-// server serves, Requests, which takes each request's record (nil records
+// server serves, Facts, which notes what each request told (nil notes
 // nothing), and TrustedProxies, the listener's trusted reverse proxies.
 type Config struct {
-	Requests RequestSink
-	Keys     KeyVerifier
-	Feed     *Feed
-	// Now ages the served items and stamps each request's record; it must be
+	Facts *Facts
+	Keys  KeyVerifier
+	Feed  *Feed
+	// Now ages the served items and stamps the facts; it must be
 	// the FeedWriterConfig.Now that stamps the items' first_seen. nil is
 	// time.Now.
 	Now func() time.Time
@@ -155,9 +150,6 @@ func wireUpstreams(client *http.Client, log *slog.Logger, now func() time.Time, 
 		}
 		u := newUpstream(client, log, now, scope, cfg.torznabURL(scope), cfg.ProwlarrAPIKey, cfg.Calls)
 		u.class = class
-		if cfg.Observer != nil {
-			u.observer = cfg.Observer(scope)
-		}
 		if cfg.Gate != nil {
 			if g := cfg.Gate(scope); g.Gate != nil {
 				gated := *client
@@ -182,8 +174,8 @@ type Indexer struct {
 	// log is set once in New and read per request without a lock, like enablement
 	// and keys below: none is ever written after construction.
 	log *slog.Logger
-	// requests is set once in New, like log; nil records nothing.
-	requests RequestSink
+	// facts is set once in New, like log.
+	facts *Facts
 	// keys verifies each request's feed key; nil holds none.
 	keys KeyVerifier
 	// Field order below is govet fieldalignment's (pointers, then non-pointer
@@ -212,7 +204,7 @@ func New(cfg *Config, log *slog.Logger, client *http.Client) *Indexer {
 	}
 	ix := &Indexer{
 		log:              log,
-		requests:         cfg.Requests,
+		facts:            cfg.Facts,
 		now:              cfg.Now,
 		enablement:       cfg.enablementOnly(),
 		keys:             cfg.Keys,

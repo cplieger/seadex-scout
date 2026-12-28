@@ -664,93 +664,6 @@
         ],
         "type": "object"
       },
-      "CallBucket": {
-        "additionalProperties": true,
-        "properties": {
-          "attempts": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "calls": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "failures": {
-            "items": {
-              "$ref": "#/components/schemas/CallFailures"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "hour": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "latency": {
-            "items": {
-              "maximum": 9007199254740991,
-              "minimum": 0,
-              "type": "integer"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "retries": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "waits": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "hour",
-          "failures",
-          "latency",
-          "calls",
-          "attempts",
-          "retries",
-          "waits"
-        ],
-        "type": "object"
-      },
-      "CallFailure": {
-        "enum": [
-          "transient",
-          "permanent",
-          "auth",
-          "rate_limit",
-          "too_large"
-        ],
-        "type": "string"
-      },
-      "CallFailures": {
-        "additionalProperties": true,
-        "properties": {
-          "class": {
-            "$ref": "#/components/schemas/CallFailure"
-          },
-          "count": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "class",
-          "count"
-        ],
-        "type": "object"
-      },
       "CancelState": {
         "enum": [
           "dropped",
@@ -1568,10 +1481,14 @@
             },
             "type": "array"
           },
-          "feed_rejected_24h": {
+          "feed_refused": {
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
+          },
+          "feed_refused_at": {
+            "format": "date-time",
+            "type": "string"
           },
           "outside_sign_in": {
             "type": "string"
@@ -1588,7 +1505,7 @@
         },
         "required": [
           "secrets",
-          "feed_rejected_24h"
+          "feed_refused"
         ],
         "type": "object"
       },
@@ -1939,25 +1856,6 @@
         ],
         "type": "object"
       },
-      "EnvSecret": {
-        "additionalProperties": true,
-        "properties": {
-          "env": {
-            "type": "string"
-          },
-          "source": {
-            "$ref": "#/components/schemas/SecretSource"
-          },
-          "state": {
-            "$ref": "#/components/schemas/SecretState"
-          }
-        },
-        "required": [
-          "env",
-          "state"
-        ],
-        "type": "object"
-      },
       "EnvelopeField": {
         "additionalProperties": true,
         "properties": {
@@ -2020,56 +1918,6 @@
         "required": [
           "season",
           "episode"
-        ],
-        "type": "object"
-      },
-      "ExpectedCaller": {
-        "additionalProperties": true,
-        "properties": {
-          "arr": {
-            "$ref": "#/components/schemas/Arr"
-          },
-          "env_key": {
-            "type": "boolean"
-          },
-          "key_id": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "route": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "arr",
-          "route",
-          "env_key"
-        ],
-        "type": "object"
-      },
-      "ExpectedCallerInput": {
-        "additionalProperties": false,
-        "properties": {
-          "arr": {
-            "$ref": "#/components/schemas/Arr"
-          },
-          "env_key": {
-            "type": "boolean"
-          },
-          "key_id": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "route": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "arr",
-          "route",
-          "env_key"
         ],
         "type": "object"
       },
@@ -2785,9 +2633,6 @@
           "build": {
             "type": "string"
           },
-          "calls": {
-            "$ref": "#/components/schemas/UpstreamCalls"
-          },
           "component": {
             "$ref": "#/components/schemas/Component"
           },
@@ -2802,9 +2647,6 @@
               "array",
               "null"
             ]
-          },
-          "indexer": {
-            "$ref": "#/components/schemas/IndexerDetail"
           },
           "prowlarr": {
             "$ref": "#/components/schemas/ProwlarrDetail"
@@ -2919,95 +2761,6 @@
         ],
         "type": "object"
       },
-      "IndexerCaller": {
-        "additionalProperties": true,
-        "properties": {
-          "arr": {
-            "$ref": "#/components/schemas/Arr"
-          },
-          "first_read": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "key": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "last_read": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "route": {
-            "type": "string"
-          },
-          "state": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "arr",
-          "route",
-          "state",
-          "key"
-        ],
-        "type": "object"
-      },
-      "IndexerDetail": {
-        "additionalProperties": true,
-        "properties": {
-          "callers": {
-            "items": {
-              "$ref": "#/components/schemas/IndexerCaller"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "pairs": {
-            "items": {
-              "$ref": "#/components/schemas/IndexerPair"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "callers",
-          "pairs"
-        ],
-        "type": "object"
-      },
-      "IndexerPair": {
-        "additionalProperties": true,
-        "properties": {
-          "class": {
-            "type": "string"
-          },
-          "key": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "last_read": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "state": {
-            "$ref": "#/components/schemas/HealthState"
-          }
-        },
-        "required": [
-          "last_read",
-          "class",
-          "state",
-          "key"
-        ],
-        "type": "object"
-      },
       "IndexerSave": {
         "additionalProperties": false,
         "properties": {
@@ -3026,15 +2779,6 @@
               "null"
             ]
           },
-          "expected_callers": {
-            "items": {
-              "$ref": "#/components/schemas/ExpectedCallerInput"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
           "nyaa_torznab_url": {
             "type": "string"
           },
@@ -3044,8 +2788,7 @@
         },
         "required": [
           "nyaa_torznab_url",
-          "ab_torznab_url",
-          "expected_callers"
+          "ab_torznab_url"
         ],
         "type": "object"
       },
@@ -3055,27 +2798,13 @@
           "ab_torznab_url": {
             "type": "string"
           },
-          "expected_callers": {
-            "items": {
-              "$ref": "#/components/schemas/ExpectedCaller"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "feed_key": {
-            "$ref": "#/components/schemas/EnvSecret"
-          },
           "nyaa_torznab_url": {
             "type": "string"
           }
         },
         "required": [
-          "feed_key",
           "nyaa_torznab_url",
-          "ab_torznab_url",
-          "expected_callers"
+          "ab_torznab_url"
         ],
         "type": "object"
       },
@@ -4760,13 +4489,6 @@
         ],
         "type": "object"
       },
-      "SecretSource": {
-        "enum": [
-          "env",
-          "file"
-        ],
-        "type": "string"
-      },
       "SecretState": {
         "enum": [
           "set",
@@ -5256,36 +4978,6 @@
         "required": [
           "service",
           "message"
-        ],
-        "type": "object"
-      },
-      "UpstreamCalls": {
-        "additionalProperties": true,
-        "properties": {
-          "buckets": {
-            "items": {
-              "$ref": "#/components/schemas/CallBucket"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "latency_bounds_ms": {
-            "items": {
-              "maximum": 9007199254740991,
-              "minimum": 0,
-              "type": "integer"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "latency_bounds_ms",
-          "buckets"
         ],
         "type": "object"
       },
@@ -12989,7 +12681,7 @@
     },
     "/api/v1/feed/keys/{id}": {
       "delete": {
-        "description": "Revokes the key and answers it with revoked_at; the feed refuses it from its next request, and the expected callers reading with it wait for a new key. A repeat answers the first revocation. 404 not_found for an unknown id. The key's last use is read after the revoke commits: 503 store_corrupt when a request record does not decode, with the key revoked.",
+        "description": "Revokes the key and answers it with revoked_at; the feed refuses it from its next request. A repeat answers the first revocation. 404 not_found for an unknown id.",
         "operationId": "feed_keys.revoke",
         "parameters": [
           {
@@ -13780,7 +13472,7 @@
         }
       },
       "patch": {
-        "description": "Sets the key's name, 1 to 64 bytes once trimmed, and answers the key. The key itself is unchanged. 409 feed_key_name_taken when another usable key has the name, ignoring case; 404 not_found for an unknown id. The key's last use is read after the rename commits: 503 store_corrupt when a request record does not decode, with the rename kept.",
+        "description": "Sets the key's name, 1 to 64 bytes once trimmed, and answers the key. The key itself is unchanged. 409 feed_key_name_taken when another usable key has the name, ignoring case; 404 not_found for an unknown id.",
         "operationId": "feed_keys.rename",
         "parameters": [
           {

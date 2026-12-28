@@ -9,10 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/store"
-	"github.com/cplieger/seadex-scout/internal/telemetry"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -71,9 +69,8 @@ func (w *feedKeyWrites) stored(t *testing.T, id uint64) feedkeys.Key {
 }
 
 // TestFeedKeyWritesKeepTheirCommit answers each committed feed key write
-// with what it committed. A request whose context ends at the commit still
-// gets its answer, and a request record that does not decode fails only the
-// key's last use, telemetry's derived read: the durable write stands.
+// with what it committed: a request whose context ends at the commit still
+// gets its answer.
 func TestFeedKeyWritesKeepTheirCommit(t *testing.T) {
 	t.Run("a request that ends at the commit gets the committed key", func(t *testing.T) {
 		w := newFeedKeyWrites(t)
@@ -97,15 +94,9 @@ func TestFeedKeyWritesKeepTheirCommit(t *testing.T) {
 	t.Run("rename and revoke answer the key's last use", func(t *testing.T) {
 		w := newFeedKeyWrites(t)
 		k := decodeAnswer[wire.FeedKeyCreated](t, "create", w.call(t, http.MethodPost, "/api/v1/feed/keys", nameBody("Sonarr"), false), http.StatusCreated)
-		used := w.p.clock.now().Truncate(time.Millisecond)
-		err := w.p.c.db.db.Write(t.Context(), telemetry.OpFlush, func(tx *store.Tx) error {
-			return w.p.c.reads.Telemetry.Append(tx, []telemetry.Request{{
-				At: used, Function: telemetry.FunctionRSS, Outcome: telemetry.OutcomeAnswered,
-				Client: "sonarr", Key: telemetry.Key{ID: uint64(k.ID)},
-			}}, 0, w.p.clock.now())
-		})
-		if err != nil {
-			t.Fatal(err)
+		used := w.p.clock.now()
+		if code := w.p.feedRead(t, k.Key); code != "feed" {
+			t.Fatalf("a feed read with the created key = %s, want the feed", code)
 		}
 		wantUsed := func(t *testing.T, what string, got *wire.FeedKey) {
 			t.Helper()
@@ -122,54 +113,5 @@ func TestFeedKeyWritesKeepTheirCommit(t *testing.T) {
 		if again.RevokedAt == nil || revoked.RevokedAt == nil || !again.RevokedAt.Equal(*revoked.RevokedAt) {
 			t.Errorf("a second revoke answered revoked_at %v, want the first %v", again.RevokedAt, revoked.RevokedAt)
 		}
-	})
-
-	t.Run("a corrupt request record fails only the last use", func(t *testing.T) {
-		w := newFeedKeyWrites(t)
-		k := decodeAnswer[wire.FeedKeyCreated](t, "create", w.call(t, http.MethodPost, "/api/v1/feed/keys", nameBody("Sonarr"), false), http.StatusCreated)
-		other := decodeAnswer[wire.FeedKeyCreated](t, "create another", w.call(t, http.MethodPost, "/api/v1/feed/keys", nameBody("Radarr"), false), http.StatusCreated)
-		err := w.p.c.db.db.Write(t.Context(), telemetry.OpFlush, func(tx *store.Tx) error {
-			return w.p.c.reads.Telemetry.Append(tx, []telemetry.Request{{
-				At: w.p.clock.now(), Function: telemetry.FunctionRSS, Outcome: telemetry.OutcomeAnswered,
-				Client: "corrupt-request", Key: telemetry.Key{ID: uint64(k.ID + 100)},
-			}}, 0, w.p.clock.now())
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		corruptLiveRow(t, w.p.deps.path, `"client":"corrupt-request"`)
-		wantCorrupt := func(t *testing.T, what string, got *httptest.ResponseRecorder) {
-			t.Helper()
-			if env := decodeAnswer[httpwire.Envelope](t, what, got, http.StatusServiceUnavailable); env.Code != wire.CodeStoreCorrupt {
-				t.Errorf("%s answered %q, want store_corrupt", what, env.Code)
-			}
-		}
-
-		for _, ending := range []bool{false, true} {
-			wantCorrupt(t, "rename", w.call(t, http.MethodPatch, feedKeyPath(uint64(k.ID)), nameBody("Sonarr 4K"), ending))
-			if got := w.stored(t, uint64(k.ID)).Name; got != "Sonarr 4K" {
-				t.Errorf("stored name after the rename = %q, want Sonarr 4K", got)
-			}
-		}
-		wantCorrupt(t, "revoke", w.call(t, http.MethodDelete, feedKeyPath(uint64(k.ID)), nil, false))
-		revokedAt := w.stored(t, uint64(k.ID)).RevokedAt
-		if revokedAt.IsZero() {
-			t.Error("the key is not revoked after the revoke")
-		}
-		if code := w.p.feedRead(t, k.Key); code != "100" {
-			t.Errorf("a feed read with the revoked key = %s, want the bad-key answer (100)", code)
-		}
-		if code := w.p.feedRead(t, other.Key); code != "feed" {
-			t.Errorf("a feed read with the other key = %s, want the feed", code)
-		}
-		wantCorrupt(t, "a second revoke", w.call(t, http.MethodDelete, feedKeyPath(uint64(k.ID)), nil, true))
-		if got := w.stored(t, uint64(k.ID)).RevokedAt; !got.Equal(revokedAt) {
-			t.Errorf("revoked_at after a second revoke = %v, want the first %v", got, revokedAt)
-		}
-		next := decodeAnswer[wire.FeedKeyCreated](t, "create beside the corrupt record", w.call(t, http.MethodPost, "/api/v1/feed/keys", nameBody("Prowlarr"), true), http.StatusCreated)
-		if code := w.p.feedRead(t, next.Key); next.Name != "Prowlarr" || code != "feed" {
-			t.Errorf("created %+v whose key reads %s, want Prowlarr reading the feed", next.FeedKey, code)
-		}
-		wantAPIStore(t, w.p.c.reads, "after the corrupt request record", wire.HealthFailing, "store_corrupt", "telemetry.requests")
 	})
 }

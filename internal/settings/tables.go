@@ -48,11 +48,6 @@ func (r *partRow) Canonicalize() {
 	f.Ignore = sortedSet(f.Ignore)
 	r.Display.Columns = sortedSet(r.Display.Columns)
 	r.Security.OIDC.MultiFactorValues = sortedSet(r.Security.OIDC.MultiFactorValues)
-	if len(r.Indexer.ExpectedCallers) == 0 {
-		r.Indexer.ExpectedCallers = nil
-	} else {
-		r.Indexer.ExpectedCallers = slices.SortedFunc(slices.Values(r.Indexer.ExpectedCallers), compareCallers)
-	}
 }
 
 func sortedSet[T cmp.Ordered](xs []T) []T {
@@ -76,15 +71,12 @@ type Removed struct {
 	// Trackers are "nyaa" or "ab", whose Prowlarr Torznab URL this save
 	// cleared.
 	Trackers []string
-	// Callers are the expected callers whose arr and key no caller of the
-	// saved Indexer part names any more.
-	Callers []ExpectedCaller
 	// Indexer is set when this save cleared the last Prowlarr Torznab URL.
 	Indexer bool
 }
 
 func (r *Removed) empty() bool {
-	return len(r.Arrs)+len(r.Trackers)+len(r.Callers) == 0 && !r.Indexer
+	return len(r.Arrs)+len(r.Trackers) == 0 && !r.Indexer
 }
 
 // Hooks are what a save uses inside its own transaction; the composition
@@ -198,7 +190,6 @@ func (t *Tables) ApplySave(tx *store.Tx, s *Save, now time.Time) (Saved, error) 
 	if err != nil {
 		return Saved{}, err
 	}
-	stampCallers(next, prev, now)
 	stampCadence(next, prev, now)
 	row := partRowOf(next)
 	row.Sealed = sealedNext
@@ -207,9 +198,6 @@ func (t *Tables) ApplySave(tx *store.Tx, s *Save, now time.Time) (Saved, error) 
 		return Saved{}, perr
 	}
 	savedLine(tx, name, row.Version, prev, next, outcomes, t.hooks.Holds)
-	if rerr := t.restartEnabled(tx, prev, next, now); rerr != nil {
-		return Saved{}, rerr
-	}
 	saved := Saved{Part: next, Secrets: outcomes, Version: row.Version, SavedAt: row.SavedAt.Time()}
 	if err := t.afterWrite(tx, prev, next, now, &saved); err != nil {
 		return Saved{}, err
@@ -273,26 +261,6 @@ func savedAt(m store.Millis, found bool) time.Time {
 	return m.Time()
 }
 
-// stampCallers sets each expected caller's RecordedAt when next is an
-// Indexer part: the stored one's while the arr's route and key are
-// unchanged, else now, so changing a route starts a new expectation.
-func stampCallers(next, prev Part, now time.Time) {
-	ix, okNext := next.(*Indexer)
-	stored, okPrev := prev.(*Indexer)
-	if !okNext || !okPrev {
-		return
-	}
-	for i := range ix.ExpectedCallers {
-		c := &ix.ExpectedCallers[i]
-		c.RecordedAt = store.MillisOf(now)
-		for _, old := range stored.ExpectedCallers {
-			if old.Arr == c.Arr && old.Route == c.Route && old.KeyID == c.KeyID && old.EnvKey == c.EnvKey {
-				c.RecordedAt = old.RecordedAt
-			}
-		}
-	}
-}
-
 // stampCadence sets a Checks part's CadenceChangedAt: now when its cadence
 // differs from prev's, else prev's.
 func stampCadence(next, prev Part, now time.Time) {
@@ -309,56 +277,6 @@ func stampCadence(next, prev Part, now time.Time) {
 	}
 }
 
-// RestartCallersOfKey restarts, at now, each expected caller naming the
-// stored feed key keyID, raising the Indexer part's version when one names
-// it.
-func (t *Tables) RestartCallersOfKey(tx *store.Tx, keyID uint64, now time.Time) error {
-	return t.restartCallers(tx, func(c *ExpectedCaller) bool { return c.KeyID == keyID }, now)
-}
-
-// restartCallers records a new expectation at now for each stored expected
-// caller restart names: its RecordedAt moves to now, so no read before now
-// counts for it.
-func (t *Tables) restartCallers(tx *store.Tx, restart func(*ExpectedCaller) bool, now time.Time) error {
-	key := []byte(PartIndexer)
-	row, found, err := t.parts.Get(tx.Read(), key)
-	if err != nil || !found {
-		return err
-	}
-	prev := row.Indexer
-	prev.ExpectedCallers = slices.Clone(prev.ExpectedCallers)
-	changed := false
-	for i := range row.Indexer.ExpectedCallers {
-		if c := &row.Indexer.ExpectedCallers[i]; restart(c) {
-			c.RecordedAt, changed = store.MillisOf(now), true
-		}
-	}
-	if !changed {
-		return nil
-	}
-	row.Version, row.SavedAt = row.Version+1, store.MillisOf(now)
-	if err := t.parts.Put(tx.Tx, key, &row); err != nil {
-		return err
-	}
-	savedLine(tx, PartIndexer, row.Version, &prev, &row.Indexer, nil, t.hooks.Holds)
-	return nil
-}
-
-// restartEnabled restarts the expected callers of each arr a Connections
-// save turns on.
-func (t *Tables) restartEnabled(tx *store.Tx, prev, next Part, now time.Time) error {
-	p, okPrev := prev.(*Connections)
-	n, okNext := next.(*Connections)
-	if !okPrev || !okNext {
-		return nil
-	}
-	arrs := switchedOn(p, n)
-	if len(arrs) == 0 {
-		return nil
-	}
-	return t.restartCallers(tx, func(c *ExpectedCaller) bool { return slices.Contains(arrs, c.Arr) }, now)
-}
-
 // removed names what next takes out of the configuration prev had.
 func removed(prev, next Part) Removed {
 	var r Removed
@@ -370,25 +288,10 @@ func removed(prev, next Part) Removed {
 	case *Indexer:
 		if p, ok := prev.(*Indexer); ok {
 			r.Trackers = clearedTrackers(p, n)
-			r.Callers = removedCallers(p, n)
 			r.Indexer = p.Configured() && !n.Configured()
 		}
 	}
 	return r
-}
-
-// removedCallers are prev's callers whose (arr, key) pair no caller of next
-// names; a route change keeps the pair.
-func removedCallers(prev, next *Indexer) []ExpectedCaller {
-	var out []ExpectedCaller
-	for _, c := range prev.ExpectedCallers {
-		if !slices.ContainsFunc(next.ExpectedCallers, func(n ExpectedCaller) bool {
-			return n.Arr == c.Arr && n.KeyID == c.KeyID && n.EnvKey == c.EnvKey
-		}) {
-			out = append(out, c)
-		}
-	}
-	return out
 }
 
 func switchedOff(prev, next *Connections) []string {
@@ -556,6 +459,16 @@ func Default(name PartName) Part {
 	}
 	p, _ = Validate(p)
 	return p
+}
+
+// partIndex is name's place in Parts, -1 for no such part.
+func partIndex(name PartName) int {
+	for i, n := range Parts() {
+		if n == name {
+			return i
+		}
+	}
+	return -1
 }
 
 // newPart is a new zero value of partTypes[i].

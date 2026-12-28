@@ -8,31 +8,12 @@ import (
 	"sync/atomic"
 
 	"github.com/cplieger/bolttable"
-	"github.com/cplieger/go/envx"
 	"github.com/cplieger/go/masked"
 	"github.com/cplieger/seadex-scout/internal/arrtext"
 	"github.com/cplieger/seadex-scout/internal/server"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
-
-// feedKeyEnv is SEADEX_SCOUT_FEED_KEY, read once at start and held in
-// memory only.
-type feedKeyEnv struct {
-	value  string
-	source envx.SecretSource
-}
-
-// readFeedKey reads SEADEX_SCOUT_FEED_KEY. An unreadable _FILE is logged by
-// name and reads as unset, so it never fails boot.
-func readFeedKey() feedKeyEnv {
-	v, src, err := settings.SecretWithSource(settings.SecretFeedKey)
-	if err != nil {
-		slog.Error("secret unreadable; it reads as unset", "name", string(settings.SecretFeedKey), "reason", settings.SecretReadReason(err))
-		return feedKeyEnv{source: envx.SecretSourceNone}
-	}
-	return feedKeyEnv{value: v, source: src}
-}
 
 // heldSecrets is the composition root's one in-memory copy of the stored
 // secrets as Settings holds them: opened at start and swapped by each
@@ -44,17 +25,13 @@ func readFeedKey() feedKeyEnv {
 type heldSecrets struct {
 	secrets map[settings.SecretName]settings.Secret
 	red     *arrtext.Redactor
-	feed    feedKeyEnv
 	values  []string
 	mu      sync.Mutex
 }
 
-func newHeldSecrets(stored map[settings.SecretName]settings.Secret, feed feedKeyEnv) *heldSecrets {
-	h := &heldSecrets{secrets: maps.Clone(stored), feed: feed}
-	if feed.value != "" {
-		h.values = append(h.values, feed.value)
-	}
-	for _, name := range settings.StoredSecrets() {
+func newHeldSecrets(stored map[settings.SecretName]settings.Secret) *heldSecrets {
+	h := &heldSecrets{secrets: maps.Clone(stored)}
+	for _, name := range settings.SecretNames() {
 		if v := h.secrets[name].Value; !v.IsZero() {
 			h.values = append(h.values, v.Reveal())
 		}

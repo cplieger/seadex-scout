@@ -1,8 +1,6 @@
 package settings
 
 import (
-	"errors"
-	"io/fs"
 	"maps"
 	"slices"
 	"strconv"
@@ -10,7 +8,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/cplieger/go/envx"
 	"github.com/cplieger/go/masked"
 	"github.com/cplieger/go/sealed"
 	"github.com/cplieger/seadex-scout/internal/tracker"
@@ -19,16 +16,15 @@ import (
 // SecretName is one of the fixed secrets.
 type SecretName string
 
-// The fixed secret names. They are permanent: no setting renames them.
+// The fixed secret names, which metrics and logs name a secret by.
 //
-//nolint:gosec // G101: environment variable names, not credentials
+//nolint:gosec // G101: names of settings, not credentials
 const (
-	SecretSonarrAPIKey     SecretName = "SONARR_API_KEY"
-	SecretRadarrAPIKey     SecretName = "RADARR_API_KEY"
-	SecretProwlarrKey      SecretName = "SEADEX_SCOUT_PROWLARR_KEY"
-	SecretABPasskey        SecretName = "SEADEX_SCOUT_AB_PASSKEY"
-	SecretOIDCClientSecret SecretName = "SEADEX_SCOUT_OIDC_CLIENT_SECRET"
-	SecretFeedKey          SecretName = "SEADEX_SCOUT_FEED_KEY"
+	SecretSonarrAPIKey     SecretName = "sonarr_api_key"
+	SecretRadarrAPIKey     SecretName = "radarr_api_key"
+	SecretProwlarrKey      SecretName = "prowlarr_key"
+	SecretABPasskey        SecretName = "ab_passkey"
+	SecretOIDCClientSecret SecretName = "oidc_client_secret"
 )
 
 type secretField struct {
@@ -44,26 +40,22 @@ type secretField struct {
 	// outbound marks the secrets the credentials component judges at their
 	// uses, each an API key or passkey whose value takes only keyAlphabet.
 	outbound bool
-	// stored marks a write-only row of its part; SEADEX_SCOUT_FEED_KEY is
-	// read from the environment alone.
-	stored bool
 }
 
 // secretFields are the fixed secrets, each with its part, its field and
 // where it is sent: the one table the save, the seal, the person-only
 // guard and the reads take them from.
 var secretFields = []secretField{
-	{name: SecretSonarrAPIKey, part: PartConnections, field: "sonarr.api_key", targets: []string{"sonarr.url"}, outbound: true, stored: true},
-	{name: SecretRadarrAPIKey, part: PartConnections, field: "radarr.api_key", targets: []string{"radarr.url"}, outbound: true, stored: true},
+	{name: SecretSonarrAPIKey, part: PartConnections, field: "sonarr.api_key", targets: []string{"sonarr.url"}, outbound: true},
+	{name: SecretRadarrAPIKey, part: PartConnections, field: "radarr.api_key", targets: []string{"radarr.url"}, outbound: true},
 	{
 		name: SecretProwlarrKey, part: PartIndexer, field: "prowlarr_key",
-		targets: []string{"nyaa_torznab_url", "ab_torznab_url"}, outbound: true, stored: true,
+		targets: []string{"nyaa_torznab_url", "ab_torznab_url"}, outbound: true,
 	},
 	// The passkey goes only into the AnimeBytes download links the indexer
 	// builds on the tracker's own site.
-	{name: SecretABPasskey, part: PartIndexer, field: "ab_passkey", fixed: animeBytesSite(), outbound: true, stored: true},
-	{name: SecretOIDCClientSecret, part: PartSecurity, field: "oidc.client_secret", targets: []string{"oidc.issuer"}, stored: true},
-	{name: SecretFeedKey, part: PartIndexer, field: "feed_key"},
+	{name: SecretABPasskey, part: PartIndexer, field: "ab_passkey", fixed: animeBytesSite(), outbound: true},
+	{name: SecretOIDCClientSecret, part: PartSecurity, field: "oidc.client_secret", targets: []string{"oidc.issuer"}},
 }
 
 // animeBytesSite is the AnimeBytes site the tracker table names.
@@ -93,18 +85,6 @@ func SecretNames() []SecretName {
 	return out
 }
 
-// StoredSecrets lists the secrets held as rows of their parts, in the fixed
-// order.
-func StoredSecrets() []SecretName {
-	var out []SecretName
-	for _, s := range secretFields {
-		if s.stored {
-			out = append(out, s.name)
-		}
-	}
-	return out
-}
-
 // SecretField is the part and field whose secret state name is; ok is false
 // for a name outside the fixed names.
 func SecretField(name SecretName) (part PartName, field string, ok bool) {
@@ -127,7 +107,7 @@ func secretFieldOf(name SecretName) (secretField, bool) {
 func partSecrets(part PartName) []secretField {
 	var out []secretField
 	for _, s := range secretFields {
-		if s.stored && s.part == part {
+		if s.part == part {
 			out = append(out, s)
 		}
 	}
@@ -142,51 +122,6 @@ func SecretPaths(part PartName) []string {
 		out = append(out, s.field)
 	}
 	return out
-}
-
-// ErrUnknownSecret matches a secret named by a variable outside the fixed
-// names.
-var ErrUnknownSecret = errors.New("settings: not a fixed secret name")
-
-// ParseSecretName resolves name to a fixed secret name, refusing any other
-// variable with ErrUnknownSecret.
-func ParseSecretName(name string) (SecretName, error) {
-	n := SecretName(name)
-	if !slices.Contains(SecretNames(), n) {
-		return "", ErrUnknownSecret
-	}
-	return n, nil
-}
-
-// SecretWithSource reads name's variable, its _FILE form first, with the
-// channel that supplied it: envx.SecretSourceEnv, envx.SecretSourceFile, or
-// envx.SecretSourceNone for an unset secret. An unset secret is "" with a
-// nil error; an unreadable _FILE is an error that names the variable and
-// never the value.
-func SecretWithSource(name SecretName) (string, envx.SecretSource, error) {
-	if _, err := ParseSecretName(string(name)); err != nil {
-		return "", envx.SecretSourceNone, err
-	}
-	v, src, err := envx.SecretWithSource(envx.Key(name))
-	if _, missing := errors.AsType[*envx.MissingError](err); missing {
-		return "", envx.SecretSourceNone, nil
-	}
-	return v, src, err
-}
-
-// SecretReadReason is why reading a secret's variable failed, naming no
-// path: a _FILE read error quotes the variable's value, which is the secret
-// itself when it was set in the _FILE variable by mistake.
-func SecretReadReason(err error) string {
-	switch {
-	case errors.Is(err, envx.ErrBlankSecretFile):
-		return "its _FILE variable names a blank file"
-	case errors.Is(err, fs.ErrNotExist):
-		return "its _FILE variable names no file"
-	case errors.Is(err, fs.ErrPermission):
-		return "its _FILE variable names a file this process may not read"
-	}
-	return "it cannot be read"
 }
 
 // SecretState is a stored secret's state as a read answers it.
@@ -261,7 +196,7 @@ func (e *SecretEdit) check(part PartName, errs *fieldErrors) {
 	paths := SecretPaths(part)
 	for _, path := range slices.Sorted(maps.Keys(e.Set)) {
 		var code, msg string
-		if i := slices.IndexFunc(secretFields, func(s secretField) bool { return s.stored && s.part == part && s.field == path }); i >= 0 {
+		if i := slices.IndexFunc(secretFields, func(s secretField) bool { return s.part == part && s.field == path }); i >= 0 {
 			code, msg = checkSecretValue(&secretFields[i], e.Set[path].Reveal())
 		}
 		switch {

@@ -236,173 +236,29 @@ func Mapping(f MappingFacts) Verdict { //nolint:gocritic // every rule takes its
 	}
 }
 
-// PairID names a (feed key, class) pair: a stored key's id or the env key.
-type PairID struct {
-	Class  string
-	KeyID  uint64
-	EnvKey bool
-}
-
-// ReadPair is one (feed key, class) pair's qualifying reads, oldest first.
-type ReadPair struct {
-	Reads []time.Time
-	ID    PairID
-}
-
-// IndexerFacts are the indexer listener's facts at Now.
+// IndexerFacts are the indexer listener's facts: whether a Prowlarr Torznab
+// URL is set and a feed key exists, and whether, in the last 24 hours, a
+// request presented no known key or an answer left items out.
 type IndexerFacts struct {
-	Now            time.Time
-	Pairs          []ReadPair
-	Callers        []CallerFacts
-	BadAPIKey24h   int
-	Configured     bool
-	ListenerFailed bool
-	NoFeedKey      bool
-	Truncation     bool
-}
-
-// CallerFacts are one expected caller's facts: its arr, the (key, class)
-// pair it reads as, when the owner recorded the expectation, and that pair's
-// qualifying reads in any order. A read before RecordedAt does not count.
-type CallerFacts struct {
-	RecordedAt time.Time
-	Arr        string
-	Reads      []time.Time
-	Pair       PairID
-}
-
-// CallerState is an expected caller's read state.
-type CallerState string
-
-// The caller states. A waiting or read-once caller is Unknown until its
-// deadline, then not-read or read-once-only, each Failing.
-const (
-	CallerWaiting      CallerState = "waiting"
-	CallerReadOnce     CallerState = "read_once"
-	CallerOK           CallerState = "ok"
-	CallerNotRead      CallerState = "not_read"
-	CallerReadOnceOnly CallerState = "read_once_only"
-)
-
-// The expected-caller thresholds. An arr's indexer test reads the feed
-// once, so only a second read secondReadAfter after the first proves the
-// arr's own RSS sync reads it.
-const (
-	secondReadAfter = 10 * time.Minute
-	callerDeadline  = 24 * time.Hour
-)
-
-// callerReads are c's reads from RecordedAt on, oldest first.
-func callerReads(c *CallerFacts) []time.Time {
-	var out []time.Time
-	for _, r := range c.Reads {
-		if !r.Before(c.RecordedAt) {
-			out = append(out, r)
-		}
-	}
-	slices.SortFunc(out, time.Time.Compare)
-	return out
-}
-
-// callerState is c's state at now over reads, callerReads(c).
-func callerState(c *CallerFacts, reads []time.Time, now time.Time) CallerState {
-	if len(reads) > 0 && reads[len(reads)-1].Sub(reads[0]) >= secondReadAfter {
-		return CallerOK
-	}
-	due := now.Sub(c.RecordedAt) >= callerDeadline
-	switch {
-	case len(reads) == 0 && due:
-		return CallerNotRead
-	case due:
-		return CallerReadOnceOnly
-	case len(reads) == 0:
-		return CallerWaiting
-	default:
-		return CallerReadOnce
-	}
+	Configured bool
+	NoFeedKey  bool
+	Refused    bool
+	Cut        bool
 }
 
 // Indexer is the indexer listener's rule.
-func Indexer(f IndexerFacts) Verdict { //nolint:gocritic // every rule takes its facts by value, so one table runner serves them all
+func Indexer(f IndexerFacts) Verdict {
 	switch {
 	case !f.Configured:
 		return Verdict{State: NotConfigured}
-	case f.ListenerFailed:
-		return Verdict{State: Failing, Reason: "listener_failed"}
 	case f.NoFeedKey:
 		return Verdict{State: Failing, Reason: "no_feed_key"}
-	}
-	waiting := false
-	for i := range f.Callers {
-		c := &f.Callers[i]
-		switch callerState(c, callerReads(c), f.Now) {
-		case CallerNotRead:
-			return Verdict{State: Failing, Reason: "caller_not_read"}
-		case CallerReadOnceOnly:
-			return Verdict{State: Failing, Reason: "caller_read_once"}
-		case CallerWaiting, CallerReadOnce:
-			waiting = true
-		case CallerOK:
-		}
-	}
-	gap := OK
-	for _, p := range f.Pairs {
-		gap = worse(gap, readGap(p, f.Now))
-	}
-	switch {
-	case gap == Failing:
-		return Verdict{State: Failing, Reason: "read_gap"}
-	case f.BadAPIKey24h > 0:
+	case f.Refused:
 		return Verdict{State: Degraded, Reason: "bad_apikey"}
-	case f.Truncation:
+	case f.Cut:
 		return Verdict{State: Degraded, Reason: "truncation"}
-	case gap == Degraded:
-		return Verdict{State: Degraded, Reason: "read_gap"}
-	case waiting:
-		return Verdict{State: Unknown}
 	default:
 		return Verdict{State: OK}
-	}
-}
-
-// The read-gap thresholds. assumedReadInterval is the longest RSS
-// interval Sonarr and Radarr accept, taken while a pair has fewer than
-// minReadIntervals intervals to measure.
-const (
-	assumedReadInterval = 120 * time.Minute
-	minReadIntervals    = 3
-	gapDegradedFactor   = 4
-	gapDegradedFloor    = time.Hour
-	gapFailingFactor    = 12
-	gapFailingFloor     = 6 * time.Hour
-)
-
-// readGap is one pair's state from the silence since its last read against
-// its median interval between reads.
-func readGap(p ReadPair, now time.Time) State {
-	if len(p.Reads) == 0 {
-		return OK
-	}
-	median := assumedReadInterval
-	if len(p.Reads)-1 >= minReadIntervals {
-		gaps := make([]time.Duration, 0, len(p.Reads)-1)
-		for i := 1; i < len(p.Reads); i++ {
-			gaps = append(gaps, p.Reads[i].Sub(p.Reads[i-1]))
-		}
-		slices.Sort(gaps)
-		median = gaps[len(gaps)/2]
-		if len(gaps)%2 == 0 {
-			median = (gaps[len(gaps)/2-1] + median) / 2
-		}
-	}
-	silence := now.Sub(p.Reads[len(p.Reads)-1])
-	switch {
-	case silence >= max(gapFailingFactor*median, gapFailingFloor):
-		return Failing
-	case silence >= max(gapDegradedFactor*median, gapDegradedFloor):
-		return Degraded
-	default:
-		return OK
 	}
 }
 
@@ -457,12 +313,12 @@ func Store(f StoreFacts) Verdict {
 	}
 }
 
-// CredentialsFacts are the refused feed requests of the last 24 hours,
-// whether the second factor is off, and the account signed in from outside
-// the LAN while it is.
+// CredentialsFacts are whether a feed request presented no known key in the
+// last 24 hours, whether the second factor is off, and the account signed in
+// from outside the LAN while it is.
 type CredentialsFacts struct {
 	OutsideSignIn   string
-	FeedRejected24h int
+	FeedRefused     bool
 	SecondFactorOff bool
 }
 
@@ -472,7 +328,7 @@ func Credentials(f CredentialsFacts) Verdict {
 	switch {
 	case f.SecondFactorOff && f.OutsideSignIn != "":
 		return Verdict{State: Degraded, Reason: "second_factor_off_public"}
-	case f.FeedRejected24h > 0:
+	case f.FeedRefused:
 		return Verdict{State: Degraded, Reason: "feed_key_rejected"}
 	case f.SecondFactorOff:
 		return Verdict{State: Degraded, Reason: "second_factor_off"}

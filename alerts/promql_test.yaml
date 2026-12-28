@@ -43,7 +43,7 @@ tests:
         values: "1x10"
       - series: 'seadex_scout_problem_active{job="seadex-scout",instance="a:8119",class="fault",condition="walk_failed",arr="radarr"}'
         values: "0x10"
-      - series: 'seadex_scout_problem_active{job="seadex-scout",instance="a:8119",class="fault",condition="secret_rejected",secret="SONARR_API_KEY"}'
+      - series: 'seadex_scout_problem_active{job="seadex-scout",instance="a:8119",class="fault",condition="secret_rejected",secret="sonarr_api_key"}'
         values: "0 1x10"
     alert_rule_test:
       - eval_time: 4m
@@ -63,10 +63,10 @@ tests:
             exp_annotations:
               summary: "seadex-scout could not read the sonarr library"
               description: "The last full check could not read the sonarr list, so it kept that library as last read. The sonarr status block in the web UI's Connections settings names the failure."
-          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", class: fault, condition: secret_rejected, secret: SONARR_API_KEY}
+          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", class: fault, condition: secret_rejected, secret: sonarr_api_key}
             exp_annotations:
-              summary: "An upstream rejected seadex-scout's SONARR_API_KEY"
-              description: "The last use of the SONARR_API_KEY setting was rejected, so the calls that need it fail. Replace its value. The Credentials status block in the web UI's Security settings names the upstream."
+              summary: "An upstream rejected seadex-scout's sonarr_api_key"
+              description: "The last use of the sonarr_api_key setting was rejected, so the calls that need it fail. Replace its value. The Credentials status block in the web UI's Security settings names the upstream."
 
   - name: SeadexScoutFault resolves when the component recovers
     interval: 1m
@@ -137,24 +137,37 @@ tests:
               summary: "radarr listed no item on the last 2 full checks"
               description: "On the last 2 full checks, radarr answered its series or movie list with no item, so seadex-scout kept that library as last read. Check the library in radarr and its tag filters."
 
-  - name: SeadexScoutFeedNotRead fires per caller only after its for
-    interval: 1m
+  - name: SeadexScoutFeedNotRead fires 8 hours after the last read, across a restart, and a week's silence ends it
+    interval: 5m
     input_series:
-      - series: 'seadex_scout_problem_active{job="seadex-scout",instance="a:8119",class="feed",condition="read_gap",caller="prowlarr/tv"}'
-        values: "1x10"
-      - series: 'seadex_scout_problem_active{job="seadex-scout",instance="a:8119",class="feed",condition="caller_not_read",caller="prowlarr/tv"}'
-        values: "0x10"
+      # The last read is at 0; the series ends at 4h with a restart.
+      - series: 'seadex_scout_feed_last_read_timestamp_seconds{job="seadex-scout",instance="a:8119",key="Sonarr",class="tv"}'
+        values: "0x48 stale"
+      # The key Old is revoked, and Radarr is off.
+      - series: 'seadex_scout_feed_last_read_timestamp_seconds{job="seadex-scout",instance="a:8119",key="Old",class="tv"}'
+        values: "0x2200"
+      - series: 'seadex_scout_feed_last_read_timestamp_seconds{job="seadex-scout",instance="a:8119",key="Radarr",class="movies"}'
+        values: "0x2200"
+      - series: 'seadex_scout_feed_key_present{job="seadex-scout",instance="a:8119",key="Sonarr"}'
+        values: "1x2200"
+      - series: 'seadex_scout_feed_key_present{job="seadex-scout",instance="a:8119",key="Radarr"}'
+        values: "1x2200"
+      - series: 'seadex_scout_feed_class_enabled{job="seadex-scout",instance="a:8119",class="tv"}'
+        values: "1x2200"
     alert_rule_test:
-      - eval_time: 4m
+      - eval_time: 8h
         alertname: SeadexScoutFeedNotRead
         exp_alerts: []
-      - eval_time: 5m
+      - eval_time: 9h
         alertname: SeadexScoutFeedNotRead
         exp_alerts:
-          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", class: feed, condition: read_gap, caller: prowlarr/tv}
+          - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119", key: Sonarr, class: tv}
             exp_annotations:
-              summary: "prowlarr/tv stopped reading seadex-scout's feed"
-              description: "prowlarr/tv (feed key name and category) has not read the feed for far longer than its usual interval, so new releases stop reaching its arr. Check its indexer in Prowlarr and the arr."
+              summary: "Sonarr stopped reading seadex-scout's feed"
+              description: "Sonarr read the feed with the key Sonarr before, but not in the last 8 hours, so new releases stop reaching it. Check that RSS is on for its indexer, there and in Prowlarr."
+      - eval_time: 173h
+        alertname: SeadexScoutFeedNotRead
+        exp_alerts: []
 
   - name: SeadexScoutScanStalled fires from the deadline series only after its for
     interval: 1m

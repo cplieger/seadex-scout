@@ -1,7 +1,6 @@
 package settings
 
 import (
-	"cmp"
 	"errors"
 	"maps"
 	"net/url"
@@ -45,12 +44,6 @@ const (
 
 // displayColumns are the Library columns the owner may show.
 var displayColumns = []string{"action", "arr", "group", "monitored", "scope", "since", "size", "title", "verdict"}
-
-// The arrs and trackers a part names.
-var (
-	arrNames     = []string{"radarr", "sonarr"}
-	callerRoutes = []string{RouteDirect, RouteProwlarr}
-)
 
 // Validate checks p and returns its normalized copy: tags in canonical
 // form, every set sorted. A refusal is an *InvalidError. A save validates
@@ -321,50 +314,6 @@ func (x *Indexer) normalize(errs *fieldErrors) {
 	if x.ABTorznabURL != "" {
 		checkURL(errs, "ab_torznab_url", x.ABTorznabURL, false)
 	}
-	if len(x.ExpectedCallers) == 0 {
-		x.ExpectedCallers = nil
-		return
-	}
-	seen := map[string]bool{}
-	for i, c := range x.ExpectedCallers {
-		path := "expected_callers[" + strconv.Itoa(i) + "]"
-		switch {
-		case !slices.Contains(arrNames, c.Arr):
-			errs.add(path+".arr", CodeUnknown, "the arrs are radarr and sonarr")
-		case seen[c.Arr]:
-			errs.add(path+".arr", CodeDuplicate, "one expected caller per arr")
-		}
-		seen[c.Arr] = true
-		if !slices.Contains(callerRoutes, c.Route) {
-			errs.add(path+".route", CodeUnknown, "the routes are direct and prowlarr")
-		}
-		switch {
-		case c.KeyID == 0 && !c.EnvKey:
-			errs.add(path+".key_id", CodeRequired, "name a feed key or the environment key")
-		case c.KeyID != 0 && c.EnvKey:
-			errs.add(path+".key_id", CodeInvalid, "name one key: a feed key or the environment key")
-		}
-	}
-	x.ExpectedCallers = slices.SortedFunc(slices.Values(x.ExpectedCallers), compareCallers)
-}
-
-// compareCallers is a total order, so a canonical row has one encoding
-// whatever order its callers arrived in.
-func compareCallers(a, b ExpectedCaller) int {
-	return cmp.Or(
-		cmp.Compare(a.Arr, b.Arr), cmp.Compare(a.Route, b.Route), cmp.Compare(a.KeyID, b.KeyID),
-		compareBool(a.EnvKey, b.EnvKey), cmp.Compare(a.RecordedAt, b.RecordedAt),
-	)
-}
-
-func compareBool(a, b bool) int {
-	switch {
-	case a == b:
-		return 0
-	case a:
-		return 1
-	}
-	return -1
 }
 
 func (s *Security) normalize(errs *fieldErrors) {

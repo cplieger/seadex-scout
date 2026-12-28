@@ -35,19 +35,18 @@ type TableSpec struct {
 
 // The namespaces of the file.
 var (
-	NSInputs    = NamespaceSpec{Name: "inputs", Class: Derived}
-	NSView      = NamespaceSpec{Name: "view", Class: Derived}
-	NSHealth    = NamespaceSpec{Name: "health", Class: Derived}
-	NSRuns      = NamespaceSpec{Name: "runs", Class: Derived}
-	NSFeed      = NamespaceSpec{Name: "feed", Class: Derived}
-	NSArr       = NamespaceSpec{Name: "arr", Class: Derived}
-	NSTelemetry = NamespaceSpec{Name: "telemetry", Class: Derived}
-	NSLedger    = NamespaceSpec{Name: "ledger", Class: Durable}
-	NSUser      = NamespaceSpec{Name: "user", Class: Durable}
-	NSGrabs     = NamespaceSpec{Name: "grabs", Class: Durable}
-	NSAccounts  = NamespaceSpec{Name: "accounts", Class: Durable}
-	NSSecurity  = NamespaceSpec{Name: "security", Class: Durable}
-	NSUpstream  = NamespaceSpec{Name: "upstream", Class: Durable}
+	NSInputs   = NamespaceSpec{Name: "inputs", Class: Derived}
+	NSView     = NamespaceSpec{Name: "view", Class: Derived}
+	NSHealth   = NamespaceSpec{Name: "health", Class: Derived}
+	NSRuns     = NamespaceSpec{Name: "runs", Class: Derived}
+	NSFeed     = NamespaceSpec{Name: "feed", Class: Derived}
+	NSArr      = NamespaceSpec{Name: "arr", Class: Derived}
+	NSLedger   = NamespaceSpec{Name: "ledger", Class: Durable}
+	NSUser     = NamespaceSpec{Name: "user", Class: Durable}
+	NSGrabs    = NamespaceSpec{Name: "grabs", Class: Durable}
+	NSAccounts = NamespaceSpec{Name: "accounts", Class: Durable}
+	NSSecurity = NamespaceSpec{Name: "security", Class: Durable}
+	NSUpstream = NamespaceSpec{Name: "upstream", Class: Durable}
 	// NSAccountMethods holds access's per-user second-factor, recovery-code
 	// and temporary-password records and the SSO mode, apart from NSAccounts:
 	// a new table changes a durable namespace's stored digest, which an
@@ -88,9 +87,6 @@ var (
 	ArrWatch     = TableSpec{Namespace: NSArr, Name: "watch", Prefix: 0x33, Silent: true}
 	GrabProgress = TableSpec{Namespace: NSArr, Name: "grab_progress", Prefix: 0x34}
 	GrabOpen     = TableSpec{Namespace: NSArr, Name: "grab_open", Prefix: 0x35, Silent: true}
-
-	Requests    = TableSpec{Namespace: NSTelemetry, Name: "requests", Prefix: 0x38, Silent: true}
-	CallBuckets = TableSpec{Namespace: NSTelemetry, Name: "call_buckets", Prefix: 0x39}
 
 	LedgerFeed   = TableSpec{Namespace: NSLedger, Name: "feed", Prefix: 0x40}
 	LedgerAlerts = TableSpec{Namespace: NSLedger, Name: "alerts", Prefix: 0x41}
@@ -137,7 +133,6 @@ func Tables() []TableSpec {
 		Runs, RunsLatest,
 		FeedItems, FeedOwners, FeedTitles, FeedHarvest, FeedGenerations, FeedOffers,
 		GrabBatches, ArrWatch, GrabProgress, GrabOpen,
-		Requests, CallBuckets,
 		LedgerFeed, LedgerAlerts,
 		Settings, Overrides, Dismissals, Seen, FeedKeys,
 		UpstreamDisables,
@@ -153,6 +148,6 @@ func Tables() []TableSpec {
 // Retired names and prefixes are never reused: a file may still hold them.
 // Open resets a stored namespace on retiredNamespaces like a derived one.
 var (
-	retiredNamespaces = []string{"journal"}
-	retiredPrefixes   = []byte{0x08, 0x30, 0x31, 0x50, 0x51}
+	retiredNamespaces = []string{"journal", "telemetry"}
+	retiredPrefixes   = []byte{0x08, 0x30, 0x31, 0x38, 0x39, 0x50, 0x51}
 )

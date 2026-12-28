@@ -247,14 +247,13 @@ func wantAfterPublished(t *testing.T, got publishState) {
 }
 
 // wantOnlyRunAndHealthRows fails t when a change since rev wrote anything
-// but the executor's run rows, the health rows its finish observes and the
-// call buckets of the pass's outbound calls.
+// but the executor's run rows and the health rows its finish observes.
 func wantOnlyRunAndHealthRows(t *testing.T, p *passHarness, rev uint64, what string) {
 	t.Helper()
 	for _, change := range p.changesSince(t, rev) {
 		for _, sub := range change {
-			if (sub[0] < store.Conditions.Prefix || sub[0] > store.RunsLatest.Prefix) && sub[0] != store.CallBuckets.Prefix {
-				t.Errorf("%s wrote subject %x, want only its run, health and call bucket rows", what, sub)
+			if sub[0] < store.Conditions.Prefix || sub[0] > store.RunsLatest.Prefix {
+				t.Errorf("%s wrote subject %x, want only its run and health rows", what, sub)
 			}
 		}
 	}

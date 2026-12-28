@@ -54,17 +54,6 @@ func (k Kind) keyed() (keyed, known bool) {
 	}
 }
 
-// Upstream reports whether k's components are outbound upstreams, whose
-// calls telemetry buckets under the component's id.
-func (k Kind) Upstream() bool {
-	switch k {
-	case KindSeaDex, KindAniList, KindMapping, KindArr, KindProwlarr:
-		return true
-	default:
-		return false
-	}
-}
-
 // ComponentID is the one builder of a component id: the kind alone for a
 // singleton kind, else the kind, ":" and its key ("arr_watch:sonarr").
 func ComponentID(kind Kind, key string) string {
@@ -109,11 +98,4 @@ func (s State) rank() int {
 	default:
 		return 0
 	}
-}
-
-func worse(a, b State) State {
-	if b.rank() > a.rank() {
-		return b
-	}
-	return a
 }

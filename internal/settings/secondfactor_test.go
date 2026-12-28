@@ -13,15 +13,6 @@ func TestSecondFactorSwitch(t *testing.T) {
 			t.Error("the default Security part has the second factor off")
 		}
 	})
-	t.Run("a part that does not name the switch requires a second factor", func(t *testing.T) {
-		p, err := settings.DecodePart(settings.PartSecurity, []byte(`{"public_url":"https://seadex.example.com"}`))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if p.(*settings.Security).SecondFactorOff {
-			t.Error("a part without second_factor_off decoded with the second factor off")
-		}
-	})
 	t.Run("a save turning it off reads back off and names the field", func(t *testing.T) {
 		f := openSettings(t)
 		off := settings.DefaultOf[settings.Security]()

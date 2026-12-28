@@ -53,7 +53,7 @@ func (rd *Reads) projectPart(p settings.Part, version uint64, savedAt time.Time,
 			Columns: nonNil(v.Columns), IncludeAltUpgrades: v.IncludeAltUpgrades, ShortcutsOff: v.ShortcutsOff,
 		}
 	case *settings.Indexer:
-		out.Indexer = rd.projectIndexerPart(v)
+		out.Indexer = projectIndexerPart(v)
 	case *settings.Security:
 		out.Security = &wire.SecuritySettings{
 			PublicURL: v.PublicURL, SessionIdleMinutes: wire.SafeInt(v.SessionIdleMinutes), SessionAbsoluteMinutes: wire.SafeInt(v.SessionAbsoluteMinutes),
@@ -76,7 +76,7 @@ func (rd *Reads) heldEntries(name settings.PartName) map[string]wire.SecretEntry
 	}
 	held := rd.held().Secrets
 	out := make(map[string]wire.SecretEntry, len(paths))
-	for _, secret := range settings.StoredSecrets() {
+	for _, secret := range settings.SecretNames() {
 		if part, path, _ := settings.SecretField(secret); part == name {
 			out[path] = wire.SecretEntry{State: secretState(held[secret].State)}
 		}
@@ -149,27 +149,8 @@ func projectFilters(f *settings.Filters) *wire.FiltersSettings {
 	return out
 }
 
-func (rd *Reads) projectIndexerPart(ix *settings.Indexer) *wire.IndexerSettings {
-	out := &wire.IndexerSettings{
-		NyaaTorznabURL: ix.NyaaTorznabURL, ABTorznabURL: ix.ABTorznabURL, ExpectedCallers: []wire.ExpectedCaller{},
-		FeedKey: rd.feedKey(),
-	}
-	for i := range ix.ExpectedCallers {
-		c := &ix.ExpectedCallers[i]
-		out.ExpectedCallers = append(out.ExpectedCallers, wire.ExpectedCaller{
-			Arr: wire.Arr(c.Arr), Route: c.Route, KeyID: wire.FromStore[wire.FeedKeyRef](c.KeyID), EnvKey: c.EnvKey,
-		})
-	}
-	return out
-}
-
-// feedKey is SEADEX_SCOUT_FEED_KEY's state: set from the channel this
-// process read it from at start.
-func (rd *Reads) feedKey() wire.EnvSecret {
-	if rd.FeedKey == "" {
-		return wire.EnvSecret{Env: string(settings.SecretFeedKey), State: wire.SecretNotSet}
-	}
-	return wire.EnvSecret{Env: string(settings.SecretFeedKey), State: wire.SecretSet, Source: rd.FeedKey}
+func projectIndexerPart(ix *settings.Indexer) *wire.IndexerSettings {
+	return &wire.IndexerSettings{NyaaTorznabURL: ix.NyaaTorznabURL, ABTorznabURL: ix.ABTorznabURL}
 }
 
 // nonNil is xs cloned, empty rather than nil, so a list crosses as [].

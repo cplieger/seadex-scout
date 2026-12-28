@@ -13,8 +13,6 @@ import (
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/feedscope"
-	"github.com/cplieger/seadex-scout/internal/settings"
-	"github.com/cplieger/seadex-scout/internal/telemetry"
 )
 
 // WriteTimeout is the Torznab tree's write deadline, which bounds a stalled
@@ -26,7 +24,7 @@ func WriteTimeout() time.Duration {
 }
 
 // feedKeyNotSet is the API Disabled answer's and its log line's reason.
-var feedKeyNotSet = "no feed key set: create one in Settings → Indexer or set " + string(settings.SecretFeedKey)
+const feedKeyNotSet = "no feed key set: create one in Settings → Indexer"
 
 // UnusableABPasskey reports whether ab_passkey cannot build a grabbable
 // AnimeBytes link, which takes the documented empty-passkey path and leaves
@@ -84,58 +82,43 @@ func (ix *Indexer) authFailureLimiter() httpserver.Middleware {
 	}))
 }
 
-// verifyKey is the presented key's verdict from ix.keys, or ErrNoneSet with
+// verifyKey is the id of the presented key from ix.keys, or ErrNoneSet with
 // no verifier.
-func (ix *Indexer) verifyKey(ctx context.Context, presented string) (telemetry.Key, error) {
+func (ix *Indexer) verifyKey(ctx context.Context, presented string) (uint64, error) {
 	if ix.keys == nil {
-		return telemetry.Key{}, feedkeys.ErrNoneSet
+		return 0, feedkeys.ErrNoneSet
 	}
 	return ix.keys.Verify(ctx, presented)
 }
 
-// serve handles the Torznab endpoint and hands the sink one record of how it
-// answered, a panic included.
-func (ix *Indexer) serve(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	rec := ix.startRecord(r, q)
-	returned := false
-	defer func() { ix.finishRecord(&rec, returned) }()
-	ix.answer(w, r, q, &rec)
-	returned = true
+// clientIP is r's caller resolved over the trusted proxies, the one answer
+// the request log and the refusal lines carry.
+func (ix *Indexer) clientIP(r *http.Request) string {
+	return httpserver.ClientIP(r, ix.trusted...)
 }
 
-// answer applies serve's policies in order, filling rec as each decides.
+// serve handles the Torznab endpoint, applying its policies in order.
 // Every request must address a specific tracker feed - /nyaa or /ab by path,
 // or a nyaa.*/ab.* host - and a function the caps offer. t=caps returns
 // capabilities, everything else proxies that tracker's Prowlarr endpoint
 // filtered to SeaDex's curation. Each response policy lives in a helper.
-func (ix *Indexer) answer(w http.ResponseWriter, r *http.Request, q url.Values, rec *telemetry.Request) {
-	if !ix.authorizeRequest(w, r, q, rec) {
+func (ix *Indexer) serve(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	key, ok := ix.authorizeRequest(w, r, q)
+	if !ok {
 		return
 	}
 	scope, ok := ix.requireScope(w, r)
-	if !ok {
-		reject(rec, telemetry.ReasonNoScope)
+	if !ok || refuseFunction(w, q) || ix.serveCaps(w, q, scope) || ix.rejectMissingABPasskey(w, q, scope) {
 		return
 	}
-	rec.Scope = scope
-	if refuseFunction(w, q) {
-		reject(rec, telemetry.ReasonNoSuchFunction)
-		return
-	}
-	if ix.serveCaps(w, q, scope) {
-		return
-	}
-	if ix.rejectMissingABPasskey(w, q, scope) {
-		reject(rec, telemetry.ReasonABPasskey)
-		return
-	}
-	ix.serveQuery(w, r, q, scope, rec)
+	ix.serveQuery(w, r, q, scope, key)
 }
 
-// authorizeRequest applies serve's authentication policy and reports whether
-// the request may proceed; on rejection the response has been written.
-func (ix *Indexer) authorizeRequest(w http.ResponseWriter, r *http.Request, q url.Values, rec *telemetry.Request) bool {
+// authorizeRequest applies serve's authentication policy and returns the
+// presented key's id and whether the request may proceed; on rejection the
+// response has been written.
+func (ix *Indexer) authorizeRequest(w http.ResponseWriter, r *http.Request, q url.Values) (uint64, bool) {
 	key, err := ix.verifyKey(r.Context(), q.Get("apikey"))
 	switch {
 	case errors.Is(err, feedkeys.ErrNoneSet):
@@ -144,25 +127,23 @@ func (ix *Indexer) authorizeRequest(w http.ResponseWriter, r *http.Request, q ur
 		// an arr shows as an invalid API key.
 		ix.log.Error("indexer request rejected", "reason", feedKeyNotSet, "path", logParam(r.URL.Path))
 		WriteDisabled(w, feedKeyNotSet)
-		reject(rec, telemetry.ReasonFeedKeyNotSet)
-		return false
+		return 0, false
 	case errors.Is(err, feedkeys.ErrRefused):
 		// Volume is bounded upstream: authFailureLimiter 429s over-budget bad-key
 		// requests before the access logger, so this line is capped at its rate.
 		ix.log.Info("indexer request rejected", "reason", "bad apikey", "path", logParam(r.URL.Path), "client_ip", ix.clientIP(r))
 		WriteRefusal(w, http.StatusOK, codeBadCredentials, badCredentials)
-		reject(rec, telemetry.ReasonBadKey)
-		return false
+		ix.facts.refuse(ix.now())
+		return 0, false
 	case err != nil:
 		// A key the table cannot be read for is neither verified nor refused:
 		// the bad-key answer would tell the arr its key is stale.
 		ix.log.Error("indexer request failed: the feed keys could not be read", "path", logParam(r.URL.Path), "error", err)
 		WriteRefusal(w, http.StatusServiceUnavailable, codeUnknown, "the feed keys could not be read")
-		rec.Outcome, rec.Reason = telemetry.OutcomeFault, telemetry.ReasonFeedKeysUnreadable
-		return false
+		return 0, false
 	}
-	rec.Key = key
-	return true
+	ix.facts.use(key, ix.now())
+	return key, true
 }
 
 // requireScope resolves the request's tracker scope and reports whether one
@@ -208,8 +189,8 @@ func (ix *Indexer) rejectMissingABPasskey(w http.ResponseWriter, q url.Values, s
 
 // serveQuery runs the tracker query and renders the feed, translating the two
 // local-fault outcomes (snapshot unavailable, total upstream failure) into Torznab
-// errors, then logs the one DEBUG line per request and fills rec's counts.
-func (ix *Indexer) serveQuery(w http.ResponseWriter, r *http.Request, q url.Values, scope string, rec *telemetry.Request) {
+// errors, then logs the one DEBUG line per request and notes that key read.
+func (ix *Indexer) serveQuery(w http.ResponseWriter, r *http.Request, q url.Values, scope string, key uint64) {
 	items, stats, fault := ix.query(r.Context(), q, scope)
 	// A request that could not answer with a feed at all arrives as a fault carrying
 	// its own Torznab error text: an empty 200 feed would read as a clean no-match,
@@ -218,7 +199,6 @@ func (ix *Indexer) serveQuery(w http.ResponseWriter, r *http.Request, q url.Valu
 	if fault != nil {
 		WriteRefusal(w, fault.status, codeUnknown, fault.detail)
 		ix.log.Info("indexer request rejected", "scope", scope, "reason", fault.summary)
-		rec.Outcome, rec.Reason = telemetry.OutcomeFault, fault.reason
 		return
 	}
 	doc, rendered := renderFeed(items)
@@ -256,10 +236,7 @@ func (ix *Indexer) serveQuery(w http.ResponseWriter, r *http.Request, q url.Valu
 			"rendered_items", rendered,
 			"max_bytes", maxRenderedFeedBytes)
 	}
-	rec.Returned, rec.Truncated = rendered, rendered < len(items)
-	rec.Curated, rec.Catalogue = stats.curated, stats.catalogue
-	rec.Placeholder, rec.IdentityConflicts = stats.placeholder, stats.identityConflicts
-	// The record is the request's store; this line is its debug trace.
+	ix.facts.answer(Reader{Class: requesterOf(q).class(), KeyID: key}, ix.now(), rendered < len(items))
 	ix.log.Debug("indexer request",
 		"scope", scope,
 		"t", logParam(q.Get("t")),

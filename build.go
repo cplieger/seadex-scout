@@ -19,7 +19,6 @@ import (
 	"github.com/cplieger/arrapi/v4/sonarr"
 	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/callgate"
-	"github.com/cplieger/go/envx"
 	"github.com/cplieger/go/health/v2"
 	"github.com/cplieger/go/httpclient"
 	"github.com/cplieger/go/keylock"
@@ -54,7 +53,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/server"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
-	"github.com/cplieger/seadex-scout/internal/telemetry"
 	"github.com/cplieger/seadex-scout/internal/triage"
 	"github.com/cplieger/seadex-scout/internal/view"
 	"github.com/cplieger/seadex-scout/internal/webui"
@@ -86,7 +84,6 @@ type storeSchema struct {
 	runs   *passes.Tables
 	health *healthstate.Tables
 	// telemetry is the Torznab request records.
-	telemetry *telemetry.Tables
 	// grabs is the grab log, batches the Grab selected batches, and watch
 	// the arr watch's rows.
 	grabs   *grablog.Tables
@@ -185,19 +182,10 @@ func declareRecords(s *store.Schema, out *storeSchema, now func() time.Time) err
 	if out.health, err = healthstate.Declare(s, out.secondFactorOff, out.arrText.redact); err != nil {
 		return err
 	}
-	if out.telemetry, err = telemetry.Declare(s); err != nil {
-		return err
-	}
 	if err := store.Retain(s, store.Runs, store.Daily, out.runs.Prune); err != nil {
 		return err
 	}
-	if err := store.Retain(s, store.Problems, store.Daily, out.health.Prune); err != nil {
-		return err
-	}
-	if err := store.Retain(s, store.Requests, store.Hourly, out.telemetry.Prune); err != nil {
-		return err
-	}
-	return store.Retain(s, store.CallBuckets, store.Hourly, out.telemetry.PruneCalls)
+	return store.Retain(s, store.Problems, store.Daily, out.health.Prune)
 }
 
 // secondFactorOff is the credentials component's read of the Security
@@ -347,9 +335,7 @@ type composeDeps struct {
 	// seed, when set, writes to the store after it opens.
 	seed func(ctx context.Context, st *store.Store) error
 	// clock is the passes' time.
-	clock passes.Clock
-	// feed is SEADEX_SCOUT_FEED_KEY as read at start.
-	feed   feedKeyEnv
+	clock  passes.Clock
 	schema storeSchema
 	path   string
 	// keyPath is the key file's path.
@@ -381,7 +367,6 @@ func daemonDeps(marks *healthmark.Status, clock passes.Clock) (composeDeps, erro
 		keyPath:    keyPath,
 		marks:      marks,
 		clock:      clock,
-		feed:       readFeedKey(),
 		listen:     readListenEnv(),
 		schema:     s,
 		path:       defaultStorePath,
@@ -436,8 +421,6 @@ type composed struct {
 	// metrics is /metrics' registry, which the store's writes, the
 	// executor's finishes and the problem loop move.
 	metrics *obs.Metrics
-	// calls folds every outbound call into telemetry.call_buckets.
-	calls   *telemetry.Folder
 	fetch   *fetchConfig
 	cadence *passes.CadenceSource
 	watch   *arrwatch.Watch
@@ -465,15 +448,15 @@ type composed struct {
 	loops   workLoops
 }
 
-// workLoops are the daemon's work loops on /healthz; telemetry is nil when
-// no indexer is configured, since no sink runs.
+// workLoops are the daemon's work loops on /healthz; feed is nil when no
+// indexer is configured, since nothing reads the feed.
 type workLoops struct {
-	passes, watch, care, telemetry *health.Loop
+	passes, watch, care, feed *health.Loop
 }
 
-// addWorkLoops registers the daemon's work loops on marks, telemetry's only
-// when sink is true.
-func addWorkLoops(marks *healthmark.Status, sink bool) (workLoops, error) {
+// addWorkLoops registers the daemon's work loops on marks, the feed's only
+// when feed is true.
+func addWorkLoops(marks *healthmark.Status, feed bool) (workLoops, error) {
 	var w workLoops
 	var err error
 	add := func(lp **health.Loop, id healthmark.LoopID, lease health.Lease) {
@@ -484,8 +467,8 @@ func addWorkLoops(marks *healthmark.Status, sink bool) (workLoops, error) {
 	add(&w.passes, healthmark.LoopPasses, passes.BeatLease)
 	add(&w.watch, healthmark.LoopArrWatch, arrwatch.Lease)
 	add(&w.care, healthmark.LoopStoreCare, careLease)
-	if sink {
-		add(&w.telemetry, healthmark.LoopTelemetry, telemetry.Lease)
+	if feed {
+		add(&w.feed, healthmark.LoopFeed, feedLease)
 	}
 	return w, err
 }
@@ -657,7 +640,7 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 			return composed{}, nil, err
 		}
 	}
-	secrets := newHeldSecrets(storedSecrets(ctx, db.db, d.schema.settings), d.feed)
+	secrets := newHeldSecrets(storedSecrets(ctx, db.db, d.schema.settings))
 	d.schema.arrText.bind(secrets)
 	parts := readFetchParts(ctx, db.db, d.schema.settings)
 	loops, err := addWorkLoops(d.marks, parts.indexer.Configured())
@@ -673,13 +656,13 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 	}
 	prowlarrKey := secrets.get(settings.SecretProwlarrKey)
 	calls := outbound{
-		scopes: indexer.NewScopeCalls(), folder: telemetry.NewFolder(db.db, d.schema.telemetry, d.clock.Now),
+		scopes:   indexer.NewScopeCalls(),
 		prowlarr: prowlarrGates(ctx, gs, prowlarrKey),
 	}
 	bi := buildIndexer(&parts.indexer, secrets, &db, &d.schema, calls, d.upstream.prowlarr, d.clock.Now, d.listen.proxies)
 	b := buildScout(ctx, d, secrets, db, bi.feed, &parts, calls, gs, al)
 	cadence := b.fetch.cadence
-	report := reportPass(b.scout, calls.folder, func(ctx context.Context) { dailyCare(ctx, db.db, d.clock.Now) })
+	report := reportPass(b.scout, func(ctx context.Context) { dailyCare(ctx, db.db, d.clock.Now) })
 	c := composed{
 		clock:    d.clock,
 		db:       db,
@@ -688,7 +671,6 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 		pass:     runPass(report),
 		cleanup:  b.cleanup,
 		metrics:  metrics,
-		calls:    calls.folder,
 		fetch:    b.fetch,
 		cadence:  cadence,
 		schema:   d.schema,
@@ -711,9 +693,9 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 	deadline := func(l *passes.Latest) time.Time { return ex.DeadlineAt(l, cadence) }
 	gr := &gateReader{gates: gs, bound: boundKey(b.fetch, prowlarrKey)}
 	reads := newReads(&d.schema, db.db, &readSources{
-		feed: bi.feed, held: secrets, deadline: deadline, work: ex.Work, gates: gr.read, now: d.clock.Now, build: d.open.Build,
+		feed: bi.feed, requests: bi.facts, held: secrets, deadline: deadline, work: ex.Work, gates: gr.read, now: d.clock.Now, build: d.open.Build,
 	})
-	if err = watchMetrics(metrics, &d.schema, db.db, gr.keysOff, d.clock.Now); err != nil {
+	if err = watchMetrics(metrics, &d.schema, db.db, bi.facts, gr.keysOff, d.clock.Now); err != nil {
 		b.cleanup()
 		bi.cleanup()
 		_ = db.db.Close()
@@ -741,7 +723,6 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 	c.auth, c.cleanup = auth, func() {
 		shutdownAuth(auth)
 		b.cleanup()
-		lastCallsFlush(calls.folder)
 	}
 	srv, err := buildServer(d, &bi, &listenerParts{
 		reads: reads, metrics: metrics, hosts: c.hosts, auth: authTree(auth, authErrs), live: c.live,
@@ -764,8 +745,12 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 	return c, nil, nil
 }
 
-func watchMetrics(m *obs.Metrics, s *storeSchema, db *store.Store, keysOff func() []string, now func() time.Time) error {
-	m.WatchProblems(db, &obs.Tables{Health: s.health, Settings: s.settings, FeedKeys: s.feedKeys, KeysOff: keysOff})
+func watchMetrics(m *obs.Metrics, s *storeSchema, db *store.Store, facts *indexer.Facts, keysOff func() []string, now func() time.Time) error {
+	t := &obs.Tables{Health: s.health, Settings: s.settings, FeedKeys: s.feedKeys, KeysOff: keysOff}
+	m.WatchProblems(db, t)
+	if err := m.WatchFeed(db, t, func() []obs.FeedRead { return feedReads(facts) }); err != nil {
+		return err
+	}
 	return m.Register(s.alerts.Collector(db, now))
 }
 
@@ -997,22 +982,19 @@ func gatedClient(timeout time.Duration, up *upstreams, g *callgate.Gate) *http.C
 	return c
 }
 
-// buildCore wires the scout's upstream inputs, each reporting its calls to
-// folder and sending through its gate in gs, bound under ctx, and gives al
-// the AniList client.
-func buildCore(ctx context.Context, d *composeDeps, folder *telemetry.Folder, gs *gates.Gates, al *aniListBudget) scoutCore {
+// buildCore wires the scout's upstream inputs, each sending through its gate
+// in gs, bound under ctx, and gives al the AniList client.
+func buildCore(ctx context.Context, d *composeDeps, gs *gates.Gates, al *aniListBudget) scoutCore {
 	log := slog.Default()
 	up := &d.upstream
 	sdGate, mapGate, alGate := gs.Gate(gates.SeaDex), gs.Gate(gates.GitHub), gs.Gate(gates.AniList)
 	seadexHTTP := gatedClient(seadexTimeout, up, sdGate)
 	mappingHTTP := upstreamClient(mappingTimeout, up)
-	mappingHTTP.Transport = mapGate.Wrap(folder.Transport(healthstate.ComponentID(healthstate.KindMapping, ""),
-		cmp.Or(mappingHTTP.Transport, http.DefaultTransport)))
+	mappingHTTP.Transport = mapGate.Wrap(cmp.Or(mappingHTTP.Transport, http.DefaultTransport))
 	anilistHTTP := gatedClient(anilistTimeout, up, alGate)
 	anilistClient := anilist.NewClient(anilistHTTP, up.anilist,
 		anilist.WithRate(anilist.DefaultRate), anilist.WithLogger(log),
-		anilist.WithBinding(alGate.Bind(ctx, masked.Secret{})),
-		anilist.WithObserver(folder.Calls(healthstate.ComponentID(healthstate.KindAniList, ""))))
+		anilist.WithBinding(alGate.Bind(ctx, masked.Secret{})))
 	al.client.Store(anilistClient)
 	return scoutCore{
 		log: log,
@@ -1020,8 +1002,7 @@ func buildCore(ctx context.Context, d *composeDeps, folder *telemetry.Folder, gs
 			mapping.WithRefresh(mapping.DefaultRefresh), mapping.WithLogger(log), mapping.WithClock(d.clock.Now),
 			mapping.WithBinding(mapGate.Bind(ctx, masked.Secret{})), mapping.WithBuild(buildName())),
 		seadex: seadexapi.NewClient(seadexHTTP, up.seadex,
-			seadexapi.WithBinding(sdGate.Bind(ctx, masked.Secret{})), seadexapi.WithLogger(log),
-			seadexapi.WithObserver(folder.Calls(healthstate.ComponentID(healthstate.KindSeaDex, "")))),
+			seadexapi.WithBinding(sdGate.Bind(ctx, masked.Secret{})), seadexapi.WithLogger(log)),
 		matcher: match.New(match.Config{AniList: anilistClient, Logger: log, Now: d.clock.Now}),
 		anilist: anilistClient,
 		cleanup: func() {
@@ -1038,8 +1019,8 @@ func buildCore(ctx context.Context, d *composeDeps, folder *telemetry.Folder, gs
 // clients. served is the feed the daemon's Torznab server serves, nil when
 // no feed is configured; each committed publish swaps its snapshot in.
 func buildScout(ctx context.Context, d *composeDeps, held *heldSecrets, db openedStore, served *indexer.Feed, parts *fetchParts, calls outbound, gs *gates.Gates, al *aniListBudget) built {
-	c := buildCore(ctx, d, calls.folder, gs, al)
-	fetch := newFetchConfig(ctx, parts, heldArrKeys(held), calls.folder, d.clock.Now, gs)
+	c := buildCore(ctx, d, gs, al)
+	fetch := newFetchConfig(ctx, parts, heldArrKeys(held), d.clock.Now, gs)
 	reportArrs(ctx, &fetch.arrs)
 	up := upstreamConfig(&parts.indexer, held, calls)
 	feed, feedCleanup := feedWriter(&up, d.upstream.prowlarr, c.log, db, served, d.clock.Now)
@@ -1079,13 +1060,11 @@ func buildScout(ctx context.Context, d *composeDeps, held *heldSecrets, db opene
 // name the cause.
 const failedPassReason = "the pass failed; the daemon's log names the cause"
 
-// reportPass runs each pass kind on sc, then writes the calls folder holds,
-// and runs care after each full check, inside the pass so the long reads
-// never overlap one.
-func reportPass(sc *scout.Scout, folder *telemetry.Folder, care func(context.Context)) func(context.Context, passes.Request) scout.Report {
+// reportPass runs each pass kind on sc, and care after each full check,
+// inside the pass so the long reads never overlap one.
+func reportPass(sc *scout.Scout, care func(context.Context)) func(context.Context, passes.Request) scout.Report {
 	return func(ctx context.Context, req passes.Request) scout.Report {
 		rep := sc.Run(ctx, req)
-		flushCalls(ctx, folder)
 		if req.Kind == passes.KindFull {
 			care(ctx)
 		}
@@ -1151,26 +1130,22 @@ func feedWriter(up *indexer.UpstreamConfig, rt http.RoundTripper, log *slog.Logg
 }
 
 // builtIndexer holds the assembled Torznab feed server, the feed it serves,
-// the sink its request records go to, and the resources to release. A zero
-// value (nil indexer, feed and sink, no-op cleanup) is the not-configured case.
+// what its requests told, and the resources to release. A zero value (nil
+// indexer, feed and facts, no-op cleanup) is the not-configured case.
 type builtIndexer struct {
 	indexer *indexer.Indexer
 	feed    *indexer.Feed
-	sink    *telemetry.Sink
+	facts   *indexer.Facts
 	cleanup func()
 }
 
-var (
-	_ indexer.RequestSink = (*telemetry.Sink)(nil)
-	_ indexer.KeyVerifier = (*feedkeys.Verifier)(nil)
-)
+var _ indexer.KeyVerifier = (*feedkeys.Verifier)(nil)
 
 // buildIndexer wires the Torznab feed server the daemon runs alongside the compare
 // loop, or the zero builtIndexer when ix names no Prowlarr Torznab URL (the
 // listener's Torznab tree then answers API Disabled). The curation set and RSS feeds it serves come from
 // the compare cycle, in-process once wired and from the stored feed on restart.
-// Its request records go to a sink on db, whose flushes observe the indexer
-// listener's component. now is the daemon's clock, which the feed writer
+// now is the daemon's clock, which the feed writer
 // stamps the served items by; trusted are the listener's trusted proxies, which
 // the feed resolves its callers over as the UI tree does.
 func buildIndexer(ix *settings.Indexer, held *heldSecrets, db *openedStore, s *storeSchema, calls outbound, rt http.RoundTripper, now func() time.Time, trusted []netip.Prefix) builtIndexer {
@@ -1182,11 +1157,10 @@ func buildIndexer(ix *settings.Indexer, held *heldSecrets, db *openedStore, s *s
 	prowlarrHTTP := newProwlarrClient(rt)
 
 	feed := &indexer.Feed{}
-	verifier := s.feedKeys.Verifier(db.db, held.feed.value)
-	sink := telemetry.NewSink(db.db, s.telemetry, now, observeIndexer(s, verifier))
+	facts := indexer.NewFacts()
 	srv := indexer.New(&indexer.Config{
-		Requests:       sink,
-		Keys:           verifier,
+		Facts:          facts,
+		Keys:           s.feedKeys.Verifier(db.db),
 		Feed:           feed,
 		TrustedProxies: trusted,
 		Now:            now,
@@ -1195,14 +1169,16 @@ func buildIndexer(ix *settings.Indexer, held *heldSecrets, db *openedStore, s *s
 	cleanup := func() {
 		prowlarrHTTP.CloseIdleConnections()
 	}
-	return builtIndexer{indexer: srv, feed: feed, sink: sink, cleanup: cleanup}
+	return builtIndexer{indexer: srv, feed: feed, facts: facts, cleanup: cleanup}
 }
 
 // readSources are the read endpoints' sources from outside the store.
 type readSources struct {
 	// feed is the served Torznab snapshot, nil with no feed.
 	feed *indexer.Feed
-	held *heldSecrets
+	// requests are what the feed's requests told, nil with no feed.
+	requests *indexer.Facts
+	held     *heldSecrets
 	// deadline is when a missing pass turns the scan stalled; nil leaves
 	// deadline_at out.
 	deadline func(*passes.Latest) time.Time
@@ -1220,17 +1196,11 @@ func newReads(s *storeSchema, db *store.Store, src *readSources) *server.Reads {
 	return &server.Reads{
 		Store: db.Reader(), Inputs: s.inputs, View: s.view, Triage: s.triage, Grabs: s.grabs, Runs: s.runs,
 		Settings: s.settings, Overrides: s.overrides, FeedItems: s.feed, Health: s.health,
-		FeedKeys: s.feedKeys, Telemetry: s.telemetry, Feed: src.feed,
+		FeedKeys: s.feedKeys, Requests: src.requests, Feed: src.feed,
 		Activity: activity.New(s.runs, s.health, s.grabs, backfills(s.watch)),
-		Held:     src.held.held, FeedKey: secretSources[src.held.feed.source],
-		Work: src.work, Gates: src.gates, Deadline: src.deadline, Now: src.now, Build: src.build,
+		Held:     src.held.held,
+		Work:     src.work, Gates: src.gates, Deadline: src.deadline, Now: src.now, Build: src.build,
 	}
-}
-
-// secretSources is each channel SEADEX_SCOUT_FEED_KEY's value can come
-// from, as the wire names it.
-var secretSources = map[envx.SecretSource]wire.SecretSource{
-	envx.SecretSourceEnv: wire.SourceEnv, envx.SecretSourceFile: wire.SourceFile,
 }
 
 // listenerParts are what the listeners serve beside the feed.
@@ -1393,106 +1363,6 @@ func listenerConfig(d *composeDeps) server.Config {
 	}
 }
 
-// observeIndexer is the sink's observer: the indexer listener's component
-// from the stored Indexer and Connections parts and the request records'
-// summary at now. The parts are read inside the observation's write, not
-// with the summary, so a save that unconfigured the indexer or disabled an
-// arr meanwhile is the one observed. The listener is not observed yet, so it
-// never reads failed. The listener reads no_feed_key while keys verifies no
-// key at all.
-func observeIndexer(s *storeSchema, keys *feedkeys.Verifier) telemetry.ObserveFunc {
-	return func(tx *store.Tx, sum *telemetry.Summary, now time.Time) error {
-		part, err := s.settings.Indexer(tx.Read())
-		if err != nil {
-			return err
-		}
-		noFeedKey, err := keys.NoneSet(tx.Read())
-		if err != nil {
-			return err
-		}
-		conn, err := s.settings.Connections(tx.Read())
-		if err != nil {
-			return err
-		}
-		f := healthstate.IndexerFacts{
-			Now: now, Configured: part.Configured(), NoFeedKey: noFeedKey,
-			BadAPIKey24h: sum.BadKey24h, Truncation: sum.Truncated24h,
-		}
-		for p, reads := range sum.Reads {
-			f.Pairs = append(f.Pairs, healthstate.ReadPair{ID: pairID(p), Reads: reads})
-		}
-		for _, c := range part.ExpectedCallers {
-			pair := callerPair(&c)
-			f.Callers = append(f.Callers, healthstate.CallerFacts{
-				RecordedAt: c.RecordedAt.Time(), Arr: c.Arr, Reads: sum.Reads[pair], Pair: pairID(pair),
-			})
-		}
-		if _, err = s.health.ObserveFeedRejections(tx, sum.BadKey24h, now); err != nil {
-			return err
-		}
-		_, err = s.health.ObserveIndexer(tx, &f, enabledClasses(&conn))
-		return err
-	}
-}
-
-// enabledClasses are the feed classes of conn's enabled arrs.
-func enabledClasses(conn *settings.Connections) []string {
-	var classes []string
-	for _, a := range []struct {
-		name    string
-		enabled bool
-	}{{"sonarr", conn.Sonarr.Enabled}, {"radarr", conn.Radarr.Enabled}} {
-		if a.enabled {
-			classes = append(classes, string(arrClass(a.name)))
-		}
-	}
-	return classes
-}
-
-// arrClass is the class arr reads the feed as: Sonarr TV, Radarr Movies.
-func arrClass(arr string) telemetry.Class {
-	if arr == "sonarr" {
-		return telemetry.ClassTV
-	}
-	return telemetry.ClassMovies
-}
-
-// callerPair is the (key, class) pair whose reads are c's.
-func callerPair(c *settings.ExpectedCaller) telemetry.Pair {
-	return telemetry.Pair{Key: telemetry.Key{ID: c.KeyID, Env: c.EnvKey}, Class: arrClass(c.Arr)}
-}
-
-func pairID(p telemetry.Pair) healthstate.PairID {
-	return healthstate.PairID{Class: string(p.Class), KeyID: p.Key.ID, EnvKey: p.Key.Env}
-}
-
-// revokeFeedKey revokes stored feed key id at now in tx, forgets its TV and
-// Movies pairs and restarts the expected callers naming it, so its silence
-// stops failing the indexer listener and its callers wait for their new key.
-// It refuses an absent key with feedkeys.ErrNoKey and leaves a revoked key
-// as it is. The verifier refuses the key from the first request after tx
-// commits.
-func (s *storeSchema) revokeFeedKey(tx *store.Tx, id uint64, now time.Time) error {
-	k, found, err := s.feedKeys.Get(tx.Read(), id)
-	switch {
-	case err != nil:
-		return err
-	case !found:
-		return feedkeys.ErrNoKey
-	case !k.RevokedAt.IsZero():
-		return nil
-	}
-	if err := s.feedKeys.Revoke(tx, id, now); err != nil {
-		return err
-	}
-	for _, class := range []telemetry.Class{telemetry.ClassTV, telemetry.ClassMovies} {
-		if err := s.health.ForgetPair(tx, pairID(telemetry.Pair{Class: class, Key: telemetry.Key{ID: id}}), now); err != nil {
-			return err
-		}
-	}
-	return s.settings.RestartCallersOfKey(tx, id, now)
-}
-
 // reportArrs detects each enabled arr at startup and logs its version, API and
 // features. A failure is not fatal: the first cycle's walk reports the live
 // state, and a temporarily-down arr should not stop the daemon from starting.
@@ -1586,9 +1456,8 @@ func dailyCare(ctx context.Context, db *store.Store, now func() time.Time) {
 // longest gap between two beats in one hour's care, a write.
 var careLease = health.Lease{Interval: time.Hour, Cycles: 1, Timeout: store.WriteAllowance, Attempts: 1}
 
-// runCare writes the calls c's folder holds and runs the hourly retention
-// functions on each tick of c's care loop until ctx ends, beating that loop
-// after the wake and after each write.
+// runCare runs the hourly retention functions on each tick of c's care loop
+// until ctx ends, beating that loop after the wake and after each write.
 func runCare(ctx context.Context, c *composed) {
 	lp := c.loops.care
 	for {
@@ -1597,35 +1466,77 @@ func runCare(ctx context.Context, c *composed) {
 			return
 		case now := <-lp.C():
 			lp.Beat()
-			hourlyCare(ctx, c.db.db, c.calls, now, lp.Beat)
+			c.db.db.RunCare(ctx, store.Hourly, now, lp.Beat)
 		}
 	}
 }
 
-// runSink runs c's request sink until ctx ends, beating c's telemetry loop
-// after each flush tick. With no indexer configured there is no sink, and it
-// returns nil at once.
-func runSink(ctx context.Context, c *composed) error {
-	if c.indexer.sink == nil {
-		return nil
+// feedLease is the feed watch loop's health lease: a minute, then a read and
+// a write.
+var feedLease = health.Lease{Interval: time.Minute, Cycles: 1, Timeout: store.WriteAllowance, Attempts: 3}
+
+var opObserveFeed = store.Op{Name: "feed.observe", Kind: store.KindObserve}
+
+// runFeedWatch judges the feed at once and then on each tick of c's feed
+// loop until ctx ends, so a state that ends with time alone ends within a
+// minute. With no indexer configured there is no feed, and it returns.
+func runFeedWatch(ctx context.Context, c *composed) {
+	if c.indexer.facts == nil {
+		return
 	}
-	return c.indexer.sink.Run(ctx, c.loops.telemetry.Beat)
+	lp := c.loops.feed
+	for {
+		if err := observeFeed(ctx, &c.schema, c.db.db, c.indexer.facts, c.clock.Now()); err != nil && ctx.Err() == nil {
+			slog.Warn("the feed's health could not be stored; the next minute tries again", "error", err)
+		}
+		lp.Beat()
+		select {
+		case <-ctx.Done():
+			return
+		case <-lp.C():
+		}
+	}
 }
 
-// hourlyCare is one hour's care: the calls folder holds are written, then
-// the hourly retention functions run, beat called after each write.
-func hourlyCare(ctx context.Context, db *store.Store, folder *telemetry.Folder, now time.Time, beat func()) {
-	flushCalls(ctx, folder)
-	beat()
-	db.RunCare(ctx, store.Hourly, now, beat)
+// observeFeed judges the indexer listener's and the credentials' components
+// at now from the stored settings and feed keys and what the feed's requests
+// told. The settings are read inside the write, so a save that unconfigured
+// the indexer meanwhile is the one observed.
+func observeFeed(ctx context.Context, s *storeSchema, db *store.Store, facts *indexer.Facts, now time.Time) error {
+	return db.Write(ctx, opObserveFeed, func(tx *store.Tx) error {
+		part, err := s.settings.Indexer(tx.Read())
+		if err != nil {
+			return err
+		}
+		noKey, err := s.feedKeys.NoneUsable(tx.Read())
+		if err != nil {
+			return err
+		}
+		refused := facts.RefusedLately(now)
+		if _, err = s.health.ObserveFeedRefusals(tx, refused, now); err != nil {
+			return err
+		}
+		_, err = s.health.ObserveIndexer(tx, healthstate.IndexerFacts{
+			Configured: part.Configured(), NoFeedKey: noKey, Refused: refused, Cut: facts.CutLately(now),
+		}, now)
+		return err
+	})
 }
 
-// outbound is where the outbound clients report their calls: Prowlarr's
-// per-scope facts and every client's call buckets; prowlarr is each scope's
-// gate with the Prowlarr key bound on it, nil sending ungated.
+// feedReads is each feed reader's last read as the metrics serve it.
+func feedReads(facts *indexer.Facts) []obs.FeedRead {
+	reads := facts.LastReads()
+	out := make([]obs.FeedRead, 0, len(reads))
+	for r, at := range reads {
+		out = append(out, obs.FeedRead{KeyID: r.KeyID, Class: string(r.Class), At: at})
+	}
+	return out
+}
+
+// outbound is where the Prowlarr clients report their calls, per scope, and
+// each scope's gate with the Prowlarr key bound on it, nil sending ungated.
 type outbound struct {
 	scopes   *indexer.ScopeCalls
-	folder   *telemetry.Folder
 	prowlarr func(scope string) indexer.ScopeGate
 }
 
@@ -1794,33 +1705,6 @@ func keyRank(c callgate.StateCode) int {
 		return 1
 	default:
 		return 0
-	}
-}
-
-// prowlarrCalls is the observer of a Prowlarr scope's calls.
-func (o outbound) prowlarrCalls(scope string) httpclient.Observer {
-	return o.folder.Calls(healthstate.ComponentID(healthstate.KindProwlarr, scope))
-}
-
-// flushCalls writes the calls folder holds; a failed write keeps them for
-// the next flush.
-func flushCalls(ctx context.Context, folder *telemetry.Folder) {
-	if err := folder.Flush(ctx); err != nil && ctx.Err() == nil {
-		slog.Warn("call buckets not stored; the next flush retries them", "error", err)
-	}
-}
-
-// lastCallsFlushTimeout bounds the shutdown's flush, which runs once the
-// daemon's context has ended.
-const lastCallsFlushTimeout = 10 * time.Second
-
-// lastCallsFlush writes the calls folded since the last flush at shutdown,
-// after every client has stopped and before the store closes.
-func lastCallsFlush(folder *telemetry.Folder) {
-	ctx, cancel := context.WithTimeout(context.Background(), lastCallsFlushTimeout)
-	defer cancel()
-	if err := folder.Flush(ctx); err != nil {
-		slog.Warn("the last call buckets were not stored", "error", err)
 	}
 }
 

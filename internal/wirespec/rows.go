@@ -269,17 +269,14 @@ func feedEntries() []httpwire.Endpoint {
 			Summary: "Rename a feed key",
 			Description: "Sets the key's name, 1 to 64 bytes once trimmed, and answers the key. The key itself is " +
 				"unchanged. 409 feed_key_name_taken when another usable key has the name, ignoring case; 404 not_found " +
-				"for an unknown id. The key's last use is read after the rename commits: 503 store_corrupt when a " +
-				"request record does not decode, with the rename kept.",
+				"for an unknown id.",
 		},
 		{
 			Name: "feed_keys.revoke", Method: http.MethodDelete, Path: "/feed/keys/{id}", Access: admin, Owners: []*httpwire.Owner{feedkeys.Owner, storeOwner},
 			Params: params, Response: key,
 			Summary: "Revoke a feed key",
-			Description: "Revokes the key and answers it with revoked_at; the feed refuses it from its next request, " +
-				"and the expected callers reading with it wait for a new key. A repeat answers the first revocation. " +
-				"404 not_found for an unknown id. The key's last use is read after the revoke commits: 503 " +
-				"store_corrupt when a request record does not decode, with the key revoked.",
+			Description: "Revokes the key and answers it with revoked_at; the feed refuses it from its next request. " +
+				"A repeat answers the first revocation. 404 not_found for an unknown id.",
 		},
 	}
 }

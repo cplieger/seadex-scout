@@ -57,7 +57,7 @@ func (p *passHarness) runLoops(t *testing.T, first passes.Kind) (stop func()) {
 	return stop
 }
 
-// The composed daemon's arr watch, store care and telemetry loops each beat
+// The composed daemon's arr watch, store care and feed watch loops each beat
 // their own health loop: they hold past the store care lease, and stopping
 // only the arr watch fails /healthz naming that loop alone once its lease
 // passes.
@@ -70,8 +70,8 @@ func TestWorkLoopsBeatTheirOwnHealthLoop(t *testing.T) {
 		}}
 		p := openPassHarness(t, t.TempDir(), newMemoryFakes(t), o)
 		c := &p.c
-		if c.indexer.sink == nil || c.loops.telemetry == nil {
-			t.Fatal("the indexer is not configured, so no telemetry loop runs")
+		if c.indexer.facts == nil || c.loops.feed == nil {
+			t.Fatal("the indexer is not configured, so no feed watch loop runs")
 		}
 		ctx, cancel := context.WithCancel(t.Context())
 		watchCtx, stopWatch := context.WithCancel(ctx)
@@ -80,7 +80,7 @@ func TestWorkLoopsBeatTheirOwnHealthLoop(t *testing.T) {
 		ownHealth(ctx, p.deps.marks)
 		loops.Go(func() { runWatch(watchCtx, c) })
 		loops.Go(func() { runCare(ctx, c) })
-		loops.Go(func() { _ = runSink(ctx, c) })
+		loops.Go(func() { runFeedWatch(ctx, c) })
 		p.deps.marks.Ready()
 		minutes(70, func(m int) {
 			if got := failingHealth(p.deps.marks); len(got) != 0 {

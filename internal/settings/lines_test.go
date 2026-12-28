@@ -3,15 +3,12 @@ package settings_test
 import (
 	"log/slog"
 	"maps"
-	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/logattr"
 	"github.com/cplieger/seadex-scout/internal/settings"
-	"github.com/cplieger/seadex-scout/internal/store"
 )
 
 // savedLines are rec's settings saved lines, each as its attributes with a
@@ -139,27 +136,6 @@ func TestSavedLine(t *testing.T) {
 		}
 		if got := savedLines(rec); len(got) != 0 {
 			t.Errorf("settings saved lines = %v, want none", got)
-		}
-	})
-
-	t.Run("restarting a key's callers logs the Indexer part it rewrote", func(t *testing.T) {
-		f := openSettings(t)
-		f.mustApply(t, &settings.Indexer{ExpectedCallers: []settings.ExpectedCaller{
-			{Arr: "sonarr", Route: settings.RouteDirect, KeyID: 4},
-		}}, 0, t0)
-		later := t0.Add(time.Hour)
-		rec := capture.Default(t)
-		err := f.st.Write(t.Context(), settings.OpSave, func(tx *store.Tx) error {
-			return f.set.RestartCallersOfKey(tx, 4, later)
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		got := savedLines(rec)
-		if len(got) != 1 || got[0]["part"] != "indexer" || got[0]["version"] != "2" ||
-			!slices.Equal(slices.Sorted(maps.Keys(got[0])), []string{"changed.expected_callers", "part", "version"}) ||
-			!strings.Contains(got[0]["changed.expected_callers"], `"key_id":4`) {
-			t.Errorf("settings saved lines = %v, want one for the indexer part at version 2 naming expected_callers", got)
 		}
 	})
 }

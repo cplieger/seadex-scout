@@ -130,9 +130,6 @@ func TestProblemsFromFailingStates(t *testing.T) {
 			c:    cond(healthstate.KindMapping, "", healthstate.Mapping(healthstate.MappingFacts{Observed: true, Refused: true})),
 			want: []obs.Problem{{Class: "upstream", Condition: "mapping-stale"}},
 		},
-		"a failed listener is the Down rule's alone": {
-			c: cond(healthstate.KindIndexer, "", healthstate.Indexer(healthstate.IndexerFacts{Configured: true, ListenerFailed: true})),
-		},
 		"no feed key": {
 			c:    cond(healthstate.KindIndexer, "", healthstate.Indexer(healthstate.IndexerFacts{Configured: true, NoFeedKey: true})),
 			want: []obs.Problem{fault("no_feed_key")},
@@ -160,15 +157,15 @@ func TestProblemsFromFailingStates(t *testing.T) {
 }
 
 func TestProblemsFromRejectedSecrets(t *testing.T) {
-	sonarr := obs.Problem{Class: "fault", Condition: "secret_rejected", Secret: "SONARR_API_KEY"}
-	prowlarr := obs.Problem{Class: "fault", Condition: "secret_rejected", Secret: "SEADEX_SCOUT_PROWLARR_KEY"}
+	sonarr := obs.Problem{Class: "fault", Condition: "secret_rejected", Secret: "sonarr_api_key"}
+	prowlarr := obs.Problem{Class: "fault", Condition: "secret_rejected", Secret: "prowlarr_key"}
 	m := obs.New()
 	p := newProblemStore(t)
 	var off []string
 	p.tables.KeysOff = func() []string { return off }
 	m.WatchProblems(p.st, p.tables)
 	wantProblem(t, m, "no key turned off", sonarr, 0)
-	off = []string{"SONARR_API_KEY"}
+	off = []string{"sonarr_api_key"}
 	wantProblem(t, m, "the Sonarr gate's key turned off", sonarr, 1)
 	wantProblem(t, m, "the Sonarr gate's key turned off", prowlarr, 0)
 	off = nil
@@ -199,46 +196,6 @@ func TestProblemsFromStoreFacts(t *testing.T) {
 				t.Errorf("active = %+v, want %+v", active, tc.want)
 			}
 		})
-	}
-}
-
-func TestProblemsFromFeedCallers(t *testing.T) {
-	sonarr := healthstate.PairID{Class: "tv", KeyID: 7}
-	radarr := healthstate.PairID{Class: "movies", EnvKey: true}
-	stray := healthstate.PairID{Class: "tv", KeyID: 9}
-	in := &obs.Inputs{
-		Conditions: []healthstate.Condition{cond(healthstate.KindIndexer, "", healthstate.Verdict{State: healthstate.Failing, Reason: "caller_not_read"})},
-		Indexer: healthstate.IndexerDetail{
-			Callers: []healthstate.CallerDetail{
-				{Arr: "sonarr", Pair: sonarr, State: healthstate.CallerNotRead},
-				{Arr: "radarr", Pair: radarr, State: healthstate.CallerWaiting},
-			},
-			Pairs: []healthstate.PairDetail{{ID: stray, State: healthstate.Failing}},
-		},
-		KeyNames: map[uint64]string{7: "Sonarr key", 9: "old key"},
-	}
-	known, active := obs.Problems(in)
-	want := []obs.Problem{
-		{Class: "feed", Condition: "caller_not_read", Caller: "Sonarr key/tv"},
-		{Class: "feed", Condition: "read_gap", Caller: "old key/tv"},
-	}
-	if !slices.Equal(active, want) {
-		t.Errorf("active = %+v, want %+v", active, want)
-	}
-	for _, p := range []obs.Problem{
-		{Class: "feed", Condition: "caller_not_read", Caller: "SEADEX_SCOUT_FEED_KEY/movies"},
-		{Class: "feed", Condition: "caller_read_once", Caller: "SEADEX_SCOUT_FEED_KEY/movies"},
-		{Class: "feed", Condition: "caller_read_once", Caller: "Sonarr key/tv"},
-		{Class: "feed", Condition: "read_gap", Caller: "old key/tv"},
-	} {
-		if !slices.Contains(known, p) {
-			t.Errorf("known lacks %+v", p)
-		}
-	}
-
-	in.Indexer.Callers[0].State = healthstate.CallerReadOnceOnly
-	if _, active := obs.Problems(in); !slices.Contains(active, obs.Problem{Class: "feed", Condition: "caller_read_once", Caller: "Sonarr key/tv"}) {
-		t.Errorf("a caller read once only = %+v, want caller_read_once active", active)
 	}
 }
 
@@ -325,33 +282,11 @@ func TestProblemSeries(t *testing.T) {
 	})
 	wantProblem(t, m, "a complete walk", walk, 0)
 
-	secret := obs.Problem{Class: "fault", Condition: "secret_rejected", Secret: "SEADEX_SCOUT_PROWLARR_KEY"}
-	keysOff = []string{"SEADEX_SCOUT_PROWLARR_KEY"}
+	secret := obs.Problem{Class: "fault", Condition: "secret_rejected", Secret: "prowlarr_key"}
+	keysOff = []string{"prowlarr_key"}
 	wantProblem(t, m, "a turned-off key", secret, 1)
 	keysOff = nil
 	wantProblem(t, m, "the key in use again", secret, 0)
-}
-
-func TestProblemsReadFeedKeyNames(t *testing.T) {
-	p := newProblemStore(t)
-	err := p.st.Write(t.Context(), opObserve, func(tx *store.Tx) error {
-		_, err := p.tables.FeedKeys.Create(tx, &feedkeys.New{Name: "Sonarr key", Prefix: "ab", Suffix: "yz", Hash: []byte("hash-1")}, at)
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var in *obs.Inputs
-	err = p.st.View(t.Context(), func(r *bolttable.ReadTx) (err error) {
-		in, err = p.tables.Read(r)
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := in.KeyNames; len(got) != 1 || got[1] != "Sonarr key" {
-		t.Errorf("key names = %v, want key 1 named Sonarr key", got)
-	}
 }
 
 func TestScrapeHoldsNoReadFamilies(t *testing.T) {

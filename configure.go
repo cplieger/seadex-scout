@@ -35,7 +35,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/server"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
-	"github.com/cplieger/seadex-scout/internal/telemetry"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -207,7 +206,6 @@ func upstreamConfig(ix *settings.Indexer, held *heldSecrets, calls outbound) ind
 		ProwlarrAPIKey: held.get(settings.SecretProwlarrKey).Reveal(),
 		ABPasskey:      held.get(settings.SecretABPasskey).Reveal(),
 		Calls:          calls.scopes,
-		Observer:       calls.prowlarrCalls,
 		Gate:           calls.prowlarr,
 	}
 }
@@ -261,15 +259,14 @@ func (k *arrKeys) of(name settings.SecretName) (key *masked.Secret, gate string)
 }
 
 // newArrSet builds the clients of every arr conn enables, each sending once
-// through its gate in gs, its key bound there under ctx, and reporting its
-// calls to folder. An enabled arr with no API key, or one its client refuses,
+// through its gate in gs, its key bound there under ctx. An enabled arr with no API key, or one its client refuses,
 // is logged and left off, so a bad connection never fails boot.
-func newArrSet(ctx context.Context, conn *settings.Connections, tags arrTags, keys arrKeys, gs *gates.Gates, folder *telemetry.Folder, now func() time.Time) arrSet {
+func newArrSet(ctx context.Context, conn *settings.Connections, tags arrTags, keys arrKeys, gs *gates.Gates, now func() time.Time) arrSet {
 	a := arrSet{conn: *conn, tags: tags, keys: keys}
 	if key, ok := arrKey(library.ArrSonarr, &conn.Sonarr, keys.sonarr); ok {
 		g := gs.Gate(gates.Sonarr)
 		c, err := sonarr.New(conn.Sonarr.URL, key,
-			sonarr.WithMaxAttempts(1), sonarr.WithHTTPClient(arrHTTP(folder, g, library.ArrSonarr)))
+			sonarr.WithMaxAttempts(1), sonarr.WithHTTPClient(arrHTTP(g)))
 		if err != nil {
 			slog.Error("sonarr client refused its URL or API key; sonarr is not walked")
 		} else {
@@ -279,7 +276,7 @@ func newArrSet(ctx context.Context, conn *settings.Connections, tags arrTags, ke
 	if key, ok := arrKey(library.ArrRadarr, &conn.Radarr, keys.radarr); ok {
 		g := gs.Gate(gates.Radarr)
 		c, err := radarr.New(conn.Radarr.URL, key,
-			radarr.WithMaxAttempts(1), radarr.WithHTTPClient(arrHTTP(folder, g, library.ArrRadarr)))
+			radarr.WithMaxAttempts(1), radarr.WithHTTPClient(arrHTTP(g)))
 		if err != nil {
 			slog.Error("radarr client refused its URL or API key; radarr is not walked")
 		} else {
@@ -299,13 +296,13 @@ func newArrSet(ctx context.Context, conn *settings.Connections, tags arrTags, ke
 	return a
 }
 
-// arrHTTP is arr's client: a pool sized for one server, as arrapi's own
-// default is, under the folder's transport and g's Wrap, which keeps every
-// attempt and redirect hop inside the arr's saved URL. It sets no Timeout
-// because arrapi bounds each attempt by its context.
-func arrHTTP(folder *telemetry.Folder, g *callgate.Gate, arr string) *http.Client {
+// arrHTTP is an arr's client: a pool sized for one server, as arrapi's own
+// default is, under g's Wrap, which keeps every attempt and redirect hop
+// inside the arr's saved URL. It sets no Timeout because arrapi bounds each
+// attempt by its context.
+func arrHTTP(g *callgate.Gate) *http.Client {
 	pool := &http.Transport{MaxIdleConns: 20, MaxIdleConnsPerHost: 5, IdleConnTimeout: 90 * time.Second}
-	return &http.Client{Transport: g.Wrap(folder.Transport(healthstate.ComponentID(healthstate.KindArr, arr), pool))}
+	return &http.Client{Transport: g.Wrap(pool)}
 }
 
 // arrKey is arr's API key when the arr is enabled with a URL and its key is
@@ -356,8 +353,6 @@ type fetchConfig struct {
 	// start read could not read its part.
 	conn *settings.Connections
 	tags *arrTags
-	// calls is where each arr set's clients report their calls.
-	calls *telemetry.Folder
 	// applied is the version of each part last applied.
 	applied map[settings.PartName]uint64
 	// now is the daemon's clock, each arr walk's.
@@ -380,15 +375,15 @@ type fetchConfig struct {
 // newFetchConfig is the fetch configuration of the parts p and the arr keys
 // read at start, whose arr walks stamp their snapshots with now and whose
 // keys are bound under ctx; bind hands it to the scout.
-func newFetchConfig(ctx context.Context, p *fetchParts, keys arrKeys, folder *telemetry.Folder, now func() time.Time, gs *gates.Gates) *fetchConfig {
+func newFetchConfig(ctx context.Context, p *fetchParts, keys arrKeys, now func() time.Time, gs *gates.Gates) *fetchConfig {
 	f := &fetchConfig{
 		cadence: passes.NewCadenceSource(cadenceOf(&p.checks), p.checks.ChangedAt()),
 		applied: map[settings.PartName]uint64{settings.PartConnections: p.connectionsVersion},
-		keys:    keys, poll: pollInterval(&p.checks), calls: folder, now: now,
+		keys:    keys, poll: pollInterval(&p.checks), now: now,
 		root: ctx, gates: gs, urls: gateURLs(&p.connections, &p.indexer),
 	}
 	tags := arrTagsOf(&p.filters)
-	f.arrs = newArrSet(ctx, &p.connections, tags, keys, gs, folder, now)
+	f.arrs = newArrSet(ctx, &p.connections, tags, keys, gs, now)
 	if !slices.Contains(p.unread, settings.PartConnections) {
 		conn := p.connections
 		f.conn = &conn
@@ -511,7 +506,7 @@ func (f *fetchConfig) install() {
 	unread := f.conn == nil || f.tags == nil
 	if !unread && !f.arrs.same(f.conn, *f.tags, f.keys) {
 		old := f.arrs
-		f.arrs = newArrSet(f.root, f.conn, *f.tags, f.keys, f.gates, f.calls, f.now)
+		f.arrs = newArrSet(f.root, f.conn, *f.tags, f.keys, f.gates, f.now)
 		old.close()
 	}
 	f.scout.Reconfigure(scout.Fetch{
@@ -542,21 +537,20 @@ func (f *fetchConfig) Saved(arr string) server.ArrTarget {
 // still the arr's saved URL and key, a check of that URL is a Probe on the
 // arr's gate, so a pass turns a refused key back on. Any other check runs on
 // a gate of url alone, which keeps every attempt and redirect hop inside it
-// and keeps nothing it learns, and its calls count in no arr's telemetry.
+// and keeps nothing it learns.
 func (f *fetchConfig) TestConnection(ctx context.Context, saved server.ArrTarget, url string, budget time.Duration) (arrwalk.Connection, error) {
 	name, check := gates.Sonarr, arrwalk.CheckSonarr
 	if saved.Arr == library.ArrRadarr {
 		name, check = gates.Radarr, arrwalk.CheckRadarr
 	}
-	g, calls := f.gates.Gate(name), f.calls
+	g := f.gates.Gate(name)
 	if now := f.Saved(saved.Arr); url != now.URL || !saved.Key.Equal(now.Key) {
 		var err error
 		if g, err = f.gates.Candidate(name, url); err != nil {
 			return arrwalk.Connection{}, err
 		}
-		calls = nil
 	}
-	return check(ctx, g, url, saved.Key, arrHTTP(calls, g, saved.Arr), budget)
+	return check(ctx, g, url, saved.Key, arrHTTP(g), budget)
 }
 
 var _ server.ConnectionTester = (*fetchConfig)(nil)
@@ -577,23 +571,11 @@ func (f *fetchConfig) watched() []arrwatch.Target {
 }
 
 // unconfigure is the settings hook that removes what a save took out of the
-// configuration from health: each disabled arr's walk and watch and the
-// indexer pairs and expected callers of its class, each removed expected
-// caller's pair, each tracker whose Prowlarr Torznab URL went, and the
-// indexer listener once the last one went. The forgets run first, so the
-// indexer's unconfigure deletes everything they wrote.
+// configuration from health: each disabled arr's walk and watch, each tracker
+// whose Prowlarr Torznab URL went, and the indexer listener once the last
+// one went.
 func unconfigure(h *healthstate.Tables) func(*store.Tx, settings.Removed, time.Time) error {
 	return func(tx *store.Tx, r settings.Removed, now time.Time) error {
-		for _, arr := range r.Arrs {
-			if err := h.ForgetClass(tx, string(arrClass(arr)), now); err != nil {
-				return err
-			}
-		}
-		for i := range r.Callers {
-			if err := h.ForgetPair(tx, pairID(callerPair(&r.Callers[i])), now); err != nil {
-				return err
-			}
-		}
 		return h.Unconfigure(tx, removedComponents(&r), now)
 	}
 }
@@ -742,10 +724,10 @@ func (c *composed) RenameFeedKey(ctx context.Context, id uint64, name string, re
 	})
 }
 
-// RevokeFeedKey is storeSchema.revokeFeedKey in its own write.
+// RevokeFeedKey is feedkeys.Tables.Revoke in its own write.
 func (c *composed) RevokeFeedKey(ctx context.Context, id uint64, read server.FeedKeyRead) error {
 	return c.db.db.Write(ctx, feedkeys.OpWrite, func(tx *store.Tx) error {
-		if err := c.schema.revokeFeedKey(tx, id, c.clock.Now()); err != nil {
+		if err := c.schema.feedKeys.Revoke(tx, id, c.clock.Now()); err != nil {
 			return err
 		}
 		return read(tx.Read(), id)

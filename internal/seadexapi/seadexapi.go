@@ -146,11 +146,10 @@ var errCumulativeElements = fmt.Errorf("seadex: decoded elements exceeded the re
 
 // Client fetches entries from a SeaDex PocketBase instance.
 type Client struct {
-	http     *http.Client
-	log      *slog.Logger
-	observer httpclient.Observer
-	bind     *callgate.Binding
-	baseURL  string
+	http    *http.Client
+	log     *slog.Logger
+	bind    *callgate.Binding
+	baseURL string
 	// mu guards lastAccepted, the in-process baseline warnCatalogueShrink compares
 	// against. FetchEntries is serialized today, so it only buys a concurrent caller.
 	mu           sync.Mutex
@@ -159,9 +158,8 @@ type Client struct {
 
 // cfg holds the resolved tuning knobs for a Client.
 type cfg struct {
-	logger   *slog.Logger
-	observer httpclient.Observer
-	bind     *callgate.Binding
+	logger *slog.Logger
+	bind   *callgate.Binding
 }
 
 // Option tunes a Client built by NewClient.
@@ -180,12 +178,6 @@ func WithLogger(l *slog.Logger) Option {
 	return func(c *cfg) { c.logger = l }
 }
 
-// WithObserver sets the observer each request reports its attempts and
-// outcome to. Defaults to none.
-func WithObserver(o httpclient.Observer) Option {
-	return func(c *cfg) { c.observer = o }
-}
-
 // NewClient returns a SeaDex client for baseURL (e.g. "https://seadex.moe")
 // using the given HTTP client.
 func NewClient(httpClient *http.Client, baseURL string, opts ...Option) *Client {
@@ -199,11 +191,10 @@ func NewClient(httpClient *http.Client, baseURL string, opts ...Option) *Client 
 		c.logger = slog.Default()
 	}
 	return &Client{
-		http:     httpClient,
-		log:      c.logger,
-		observer: c.observer,
-		bind:     c.bind,
-		baseURL:  baseURL,
+		http:    httpClient,
+		log:     c.logger,
+		bind:    c.bind,
+		baseURL: baseURL,
 	}
 }
 
@@ -512,7 +503,6 @@ func (c *Client) CountWindow(ctx context.Context, since time.Time) (int, error) 
 			httpclient.WithMaxBodyBytes(maxProbeBytes),
 			httpclient.WithHeaders(setHeaders),
 			httpclient.WithLogger(c.log),
-			httpclient.WithObserver(c.observer),
 			httpclient.WithExhaustedLevel(slog.LevelDebug),
 		)
 		return gerr
@@ -876,7 +866,6 @@ func (c *Client) fetchPage(ctx context.Context, cur cursor, wireLimit int64, ele
 		httpclient.WithMaxBodyBytes(wireLimit),
 		httpclient.WithHeaders(setHeaders),
 		httpclient.WithLogger(c.log),
-		httpclient.WithObserver(c.observer),
 		// Demoted to Debug: a failed page aborts the WHOLE walk and the caller
 		// republishes that failure with the streak, so Warn here reports it twice.
 		httpclient.WithExhaustedLevel(slog.LevelDebug),

@@ -44,7 +44,7 @@ func TestStoppedLoopNamesItself(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := healthmark.New()
 		watch := mustLoop(t, s, healthmark.LoopArrWatch, health.Lease{Interval: time.Minute, Cycles: 3})
-		tele := mustLoop(t, s, healthmark.LoopTelemetry, health.Lease{Interval: 2 * time.Second, Cycles: 15})
+		tele := mustLoop(t, s, healthmark.LoopFeed, health.Lease{Interval: 2 * time.Second, Cycles: 15})
 		start(t, s)
 		s.Ready()
 		watchCtx, stopWatch := context.WithCancel(t.Context())

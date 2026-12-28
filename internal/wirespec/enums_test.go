@@ -86,9 +86,7 @@ var wantEnums = map[string][]string{
 	"SecretState":   {"set", "not_set", "unreadable"},
 	"SecretChange":  {"kept", "replaced", "cleared"},
 	"LogLevel":      {"debug", "info", "warn", "error"},
-	"SecretSource":  {"env", "file"},
 	"ProwlarrClass": {"credentials", "rate_limited", "malformed", "rejected", "unavailable"},
-	"CallFailure":   {"transient", "permanent", "auth", "rate_limit", "too_large"},
 	"HarvestLatch":  {"malformed", "rejected", "no_progress"},
 	"SecurityLogKind": {
 		"public_url_changed", "oidc_provider_changed", "second_factor_changed",

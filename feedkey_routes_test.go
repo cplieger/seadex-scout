@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -103,24 +102,10 @@ func TestFeedKeyRoutes(t *testing.T) {
 				t.Errorf("a feed read with %s's key = %s, want the feed", k.Name, got)
 			}
 		}
-		ctx, stop := context.WithCancel(t.Context())
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			if err := p.c.indexer.sink.Run(ctx, func() {}); err != nil {
-				t.Errorf("sink run: %v", err)
-			}
-		}()
-		defer func() { stop(); <-done }()
-		for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(200 * time.Millisecond) {
-			l, _ := list(t)
-			s, _ := feedKeyByID(&l, uint64(sonarr.ID))
-			r, _ := feedKeyByID(&l, uint64(radarr.ID))
-			if s.LastUsed != nil && r.LastUsed != nil {
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("keys %+v have no last use within 15 s of their reads", l.Keys)
+		l, _ := list(t)
+		for _, k := range []wire.FeedKeyCreated{sonarr, radarr} {
+			if got, _ := feedKeyByID(&l, uint64(k.ID)); got.LastUsed == nil || !got.LastUsed.Equal(p.clock.now()) {
+				t.Errorf("%s's last use = %v, want its read at %v", k.Name, got.LastUsed, p.clock.now())
 			}
 		}
 	})

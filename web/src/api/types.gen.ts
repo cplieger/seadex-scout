@@ -14,8 +14,6 @@ export type ArrFailureCode = "arr_changed" | "arr_unsupported" | "arr_unauthoriz
 
 export type ArrFailureReason = "v5_unreachable" | "unsupported_version" | "unknown_generation" | "wrong_app" | "not_api" | "no_version_header" | "unknown" | "upstream_held" | "upstream_cooling" | "upstream_credential_wait" | "upstream_credential_disabled" | "destination_refused";
 
-export type CallFailure = "transient" | "permanent" | "auth" | "rate_limit" | "too_large";
-
 export type CancelState = "dropped" | "stopping";
 
 export type ChangeKind = "copy" | "entry" | "dismissal" | "grabs" | "grab_batch" | "runs" | "health" | "problems" | "last_seen" | "settings" | "overrides" | "feed_keys" | "security_log" | "feed" | "upstream" | "tags" | "arr_tags" | "store_health" | "run_progress" | "gate_state";
@@ -102,8 +100,6 @@ export type SearchNote = "anime_season_query" | "single_episode_season" | "absol
 
 export type SecretChange = "kept" | "replaced" | "cleared";
 
-export type SecretSource = "env" | "file";
-
 export type SecretState = "set" | "not_set" | "unreadable";
 
 export type SecurityLogKind = "public_url_changed" | "oidc_provider_changed" | "second_factor_changed" | "session_limits_changed";
@@ -130,7 +126,6 @@ export const ENUM_VALUES = {
   ArrAPI: ["v3", "v5"],
   ArrFailureCode: ["arr_changed", "arr_unsupported", "arr_unauthorized", "arr_status", "arr_bad_answer", "arr_timeout", "arr_unreachable", "arr_episodes_failed", "arr_not_sent"],
   ArrFailureReason: ["v5_unreachable", "unsupported_version", "unknown_generation", "wrong_app", "not_api", "no_version_header", "unknown", "upstream_held", "upstream_cooling", "upstream_credential_wait", "upstream_credential_disabled", "destination_refused"],
-  CallFailure: ["transient", "permanent", "auth", "rate_limit", "too_large"],
   CancelState: ["dropped", "stopping"],
   ChangeKind: ["copy", "entry", "dismissal", "grabs", "grab_batch", "runs", "health", "problems", "last_seen", "settings", "overrides", "feed_keys", "security_log", "feed", "upstream", "tags", "arr_tags", "store_health", "run_progress", "gate_state"],
   ComponentKind: ["scout", "arr", "arr_watch", "seadex", "anilist", "mapping", "indexer", "prowlarr", "store", "credentials"],
@@ -174,7 +169,6 @@ export const ENUM_VALUES = {
   SeaDexFilter: ["best", "alt"],
   SearchNote: ["anime_season_query", "single_episode_season", "absolute_special"],
   SecretChange: ["kept", "replaced", "cleared"],
-  SecretSource: ["env", "file"],
   SecretState: ["set", "not_set", "unreadable"],
   SecurityLogKind: ["public_url_changed", "oidc_provider_changed", "second_factor_changed", "session_limits_changed"],
   SeenFilter: ["new", "changed", "resolved", "verdict", "cleared", "added", "hidden", "kept"],
@@ -428,28 +422,6 @@ export interface Bootstrap {
 }
 
 /**
- * CallBucket is an upstream's calls in the hour starting at Hour: the
- * calls, their tries, the retries after a first try, the waits a 429 asked
- * for, the failed calls by class in class name order, and the tries'
- * latency counts.
- */
-export interface CallBucket {
-  hour: string;
-  failures: CallFailures[];
-  latency: number[];
-  calls: number;
-  attempts: number;
-  retries: number;
-  waits: number;
-}
-
-/** CallFailures counts an hour's failed calls of one class. */
-export interface CallFailures {
-  class: CallFailure;
-  count: number;
-}
-
-/**
  * Changed is the data of the stream's one event, changed. Rev is absent only
  * on a frame of an in-memory kind, store_health, run_progress or gate_state,
  * which follows no commit.
@@ -671,17 +643,18 @@ export interface CredentialSecret {
 
 /**
  * CredentialsDetail is the credentials component's facts: each outbound
- * secret, the feed requests of the last 24 hours that presented no known
- * key, OutsideSignIn, the account last signed in from an address neither
+ * secret, FeedRefused, the feed requests since the start that presented no
+ * known key, the last at FeedRefusedAt, OutsideSignIn, the account last signed in from an address neither
  * private nor loopback while the second factor is off, and
  * AllowedHostsRefused, the positions counted from 1 of the
  * SEADEX_SCOUT_ALLOWED_HOSTS entries start ignored, never their text.
  */
 export interface CredentialsDetail {
+  feed_refused_at?: string;
   outside_sign_in?: string;
   secrets: CredentialSecret[];
   allowed_hosts_refused?: number[];
-  feed_rejected_24h: number;
+  feed_refused: number;
 }
 
 /**
@@ -804,16 +777,6 @@ export interface EntryParams {
   al_id: number;
 }
 
-/**
- * EnvSecret is SEADEX_SCOUT_FEED_KEY's state: the variable it is read from,
- * whether a value is set and, once set, the channel it came from.
- */
-export interface EnvSecret {
-  env: string;
-  state: SecretState;
-  source?: SecretSource;
-}
-
 /** Envelope is the decoded error body every listener of an app answers. */
 export interface Envelope {
   code: string;
@@ -855,17 +818,6 @@ export interface EnvelopeRange {
 export interface EpisodeRef {
   season: number;
   episode: number;
-}
-
-/**
- * ExpectedCaller is one arr's expected read of the feed: by its route, with
- * a stored feed key (KeyID) or SEADEX_SCOUT_FEED_KEY's (EnvKey).
- */
-export interface ExpectedCaller {
-  arr: Arr;
-  route: string;
-  key_id?: number;
-  env_key: boolean;
 }
 
 /**
@@ -1062,14 +1014,11 @@ export interface Health {
 
 /**
  * HealthDetail is GET /api/v1/health/{component}'s answer: the component, its
- * problem episodes of the last 90 days newest first, an upstream's calls,
- * and its kind's facts: the indexer listener's expected callers and pairs,
+ * problem episodes of the last 90 days newest first, and its kind's facts:
  * the series an arr's last walk could not read, SeaDex's census facts, a
  * Prowlarr scope's calls, or the credentials.
  */
 export interface HealthDetail {
-  calls?: UpstreamCalls;
-  indexer?: IndexerDetail;
   walk?: ArrWalkDetail;
   seadex?: SeaDexDetail;
   prowlarr?: ProwlarrDetail;
@@ -1105,41 +1054,6 @@ export interface IgnoreSaved {
 }
 
 /**
- * IndexerCaller is one expected caller. Its reads are absent before the
- * first counted one. Key names the feed key it reads with: a stored key's
- * id, or 0 for SEADEX_SCOUT_FEED_KEY's.
- */
-export interface IndexerCaller {
-  first_read?: string;
-  last_read?: string;
-  arr: Arr;
-  route: string;
-  state: string;
-  key: number;
-}
-
-/**
- * IndexerDetail is the indexer listener's expected callers with each one's
- * counted reads and read state, and every (feed key, class) pair it keeps
- * with that pair's newest counted read and read-gap state.
- */
-export interface IndexerDetail {
-  callers: IndexerCaller[];
-  pairs: IndexerPair[];
-}
-
-/**
- * IndexerPair is one kept (feed key, class) pair. Key is a stored key's id,
- * or 0 for SEADEX_SCOUT_FEED_KEY's.
- */
-export interface IndexerPair {
-  last_read: string;
-  class: string;
-  state: HealthState;
-  key: number;
-}
-
-/**
  * IndexerSave is the Indexer part as a save sends it, with its write-only
  * secrets as ConnectionsSave's.
  */
@@ -1148,19 +1062,16 @@ export interface IndexerSave {
   ab_passkey?: string;
   nyaa_torznab_url: string;
   ab_torznab_url: string;
-  expected_callers: ExpectedCaller[] | null;
   clear?: string[] | null;
 }
 
 /**
- * IndexerSettings is the Torznab feed's part with SEADEX_SCOUT_FEED_KEY's
- * state; its stored secrets' states are in the part's secrets.
+ * IndexerSettings is the Torznab feed's part; its secrets' states are in the
+ * part's secrets.
  */
 export interface IndexerSettings {
-  feed_key: EnvSecret;
   nyaa_torznab_url: string;
   ab_torznab_url: string;
-  expected_callers: ExpectedCaller[];
 }
 
 /**
@@ -1921,17 +1832,6 @@ export interface Upstream {
    * bytes.
    */
   message: string;
-}
-
-/**
- * UpstreamCalls is an upstream's calls per hour over the kept 14 days,
- * oldest first, an hour with no call left out. Each bucket's Latency
- * counts its attempts by LatencyBoundsMS, each count those at most its
- * bound and above the one before, and one more count for the slower ones.
- */
-export interface UpstreamCalls {
-  latency_bounds_ms: number[];
-  buckets: CallBucket[];
 }
 
 /**

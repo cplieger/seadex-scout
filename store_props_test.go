@@ -31,7 +31,6 @@ import (
 	"github.com/cplieger/arrapi/v4"
 	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/callgate"
-	"github.com/cplieger/go/httpclient"
 	"github.com/cplieger/go/sealed"
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/accounts"
@@ -53,7 +52,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
-	"github.com/cplieger/seadex-scout/internal/telemetry"
 	"github.com/cplieger/seadex-scout/internal/triage"
 	"github.com/cplieger/seadex-scout/internal/view"
 	"github.com/cplieger/seadex-scout/internal/wire"
@@ -668,9 +666,6 @@ func TestFormatGolden(t *testing.T) {
 			if err := writeAlertsFixture(tx, &ss); err != nil {
 				return err
 			}
-			if err := writeTelemetryFixture(tx, ss.telemetry); err != nil {
-				return err
-			}
 			if err := writeGrabFixture(tx, ss.grabs, ss.batches); err != nil {
 				return err
 			}
@@ -697,9 +692,6 @@ func TestFormatGolden(t *testing.T) {
 		})
 		if err != nil {
 			t.Fatal(err)
-		}
-		if err := writeCallsFixture(t.Context(), st, ss.telemetry); err != nil {
-			t.Fatalf("writing the call buckets fixture: %v", err)
 		}
 		acc := accounts.New(st, ss.accounts, ss.triage.InitSeen)
 		written, err := writeAccountsFixture(t.Context(), acc)
@@ -766,14 +758,9 @@ func TestFormatGolden(t *testing.T) {
 			`{"connections":{"sonarr":{"url":"http://sonarr.example.com:8989","public_url":"https://sonarr.example.com","enabled":true}},"version":1,"saved_at":946684800000}`,
 			`"filters":{"exclude_tags":{"broken":["feed","findings"]},"ignore":[5,9],"require_dual_audio":true}`,
 			`{"display":{"columns":["title","verdict"],"include_alt_upgrades":true},"version":1,"saved_at":946684800000}`,
-			`"expected_callers":[{"arr":"sonarr","route":"prowlarr","env_key":true,"recorded_at":946684800000}]`,
 			`"public_url":"https://seadex.example.com"`,
 			`{"tvdb_id":424536,"season_tvdb":1,"version":1,"saved_at":946684800000}`,
 			`"name":"sonarr","prefix":"sxs_","suffix":"a1b2"`,
-			`{"kind":"request","scope":"nyaa","function":"search","class":"movies","outcome":"answered","q":"Frieren","season":"1","ep":"2","client":"192.0.2.10","at":946684800000,"duration_us":1500,"key_id":7,"returned":2,"curated":1,"catalogue":1,"identity_conflicts":1,"placeholder":true,"truncated":true}`,
-			`{"kind":"request","scope":"ab","function":"rss","class":"tv","outcome":"rejected","reason":"bad_apikey","at":946684800000}`,
-			`{"kind":"dropped","at":946684800000,"dropped":3}`,
-			`{"failures":{"auth":1},"latency":[2,1,0,0,0,0,0],"calls":2,"attempts":3,"retries":1,"waits":1}`,
 			`"download_id":"ABCDEF","step":"downloading","queue":"listed","episodes":[1],"rejections":["Custom format score","Not an upgrade"],"answer":{"code":"grabbed"}`,
 			`"created_at":946684800000,"item_id":7,"batch_id":1,"seq":1`,
 			`"grab_anyway":true}`,
@@ -910,38 +897,6 @@ func writeHealthFixture(tx *store.Tx, h *healthstate.Tables) error {
 	return err
 }
 
-// writeTelemetryFixture writes an answered request with every field, a
-// rejected one, and a dropped row.
-func writeTelemetryFixture(tx *store.Tx, tel *telemetry.Tables) error {
-	at := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
-	recs := []telemetry.Request{
-		{
-			At: at, Duration: 1500 * time.Microsecond, Scope: "nyaa", Function: telemetry.FunctionSearch,
-			Class: telemetry.ClassMovies, Key: telemetry.Key{ID: 7}, Outcome: telemetry.OutcomeAnswered,
-			Query: "Frieren", Season: "1", Episode: "2", Returned: 2, Curated: 1, Catalogue: 1,
-			IdentityConflicts: 1, Placeholder: true, Truncated: true, Client: "192.0.2.10",
-		},
-		{
-			At: at, Scope: "ab", Function: telemetry.FunctionRSS, Class: telemetry.ClassTV,
-			Outcome: telemetry.OutcomeRejected, Reason: telemetry.ReasonBadKey,
-		},
-	}
-	return tel.Append(tx, recs, 3, at)
-}
-
-// writeCallsFixture folds two SeaDex calls into the bubble's first hour: one
-// retried after a 429 and answered, one refused with a 401.
-func writeCallsFixture(ctx context.Context, st *store.Store, tel *telemetry.Tables) error {
-	folder := telemetry.NewFolder(st, tel, time.Now)
-	obs := folder.Calls("seadex")
-	obs.Attempt(httpclient.Attempt{Number: 1, Status: http.StatusTooManyRequests, Duration: 120 * time.Millisecond, Wait: time.Second})
-	obs.Attempt(httpclient.Attempt{Number: 2, Status: http.StatusOK, Duration: 80 * time.Millisecond})
-	obs.Outcome(httpclient.Outcome{Attempts: 2})
-	obs.Attempt(httpclient.Attempt{Number: 1, Status: http.StatusUnauthorized, Duration: 20 * time.Millisecond})
-	obs.Outcome(httpclient.Outcome{Attempts: 1, Err: &httpclient.StatusError{Code: http.StatusUnauthorized}})
-	return folder.Flush(ctx)
-}
-
 // writeGrabFixture writes a web UI grab of a batch followed into the queue,
 // an attempt the arr refused, the batch closed interrupted with its grabbed
 // line, and a running batch started by an API key.
@@ -1071,10 +1026,7 @@ func writeUserFixture(tx *store.Tx, ss *storeSchema) error {
 		&settings.Connections{Sonarr: settings.Arr{Enabled: true, URL: "http://sonarr.example.com:8989", PublicURL: "https://sonarr.example.com"}},
 		&settings.Filters{ExcludeTags: map[string][]string{"broken": {"findings", "feed"}}, Ignore: []int{9, 5}, RequireDualAudio: true},
 		&settings.Display{Columns: []string{"verdict", "title"}, IncludeAltUpgrades: true},
-		&settings.Indexer{
-			NyaaTorznabURL:  "http://prowlarr.example.com:9696/1/api",
-			ExpectedCallers: []settings.ExpectedCaller{{Arr: "sonarr", Route: settings.RouteProwlarr, EnvKey: true}},
-		},
+		&settings.Indexer{NyaaTorznabURL: "http://prowlarr.example.com:9696/1/api"},
 		&settings.Security{PublicURL: "https://seadex.example.com"},
 	}
 	for _, part := range parts {
@@ -1348,7 +1300,7 @@ func writeDisableFixture(t *testing.T, st *store.Store, ss storeSchema) error {
 	if err != nil {
 		return err
 	}
-	a := newArrSet(t.Context(), &conn, arrTags{}, harnessKeys.arrKeys(), gs, nil, time.Now)
+	a := newArrSet(t.Context(), &conn, arrTags{}, harnessKeys.arrKeys(), gs, time.Now)
 	defer a.close()
 	if _, failures, err := a.walker.WalkSides(t.Context(), nil); err != nil || len(failures) != 1 {
 		return fmt.Errorf("the walk over a 401 = %v, %w; want sonarr's side failed", failures, err)
@@ -1792,10 +1744,10 @@ func testRestoreRevokedKey(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Backup: %v", err)
 	}
-	if err := h.st.Write(ctx, feedkeys.OpWrite, func(tx *store.Tx) error { return h.app.revokeFeedKey(tx, id, at.Add(2*time.Hour)) }); err != nil {
+	if err := h.st.Write(ctx, feedkeys.OpWrite, func(tx *store.Tx) error { return h.app.feedKeys.Revoke(tx, id, at.Add(2*time.Hour)) }); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.app.feedKeys.Verifier(h.st, "").Verify(ctx, "restored-feed-key"); err == nil {
+	if _, err := h.app.feedKeys.Verifier(h.st).Verify(ctx, "restored-feed-key"); err == nil {
 		t.Fatal("the revoked key still reads the feed before the restore")
 	}
 	h.close(t)
@@ -1807,7 +1759,7 @@ func testRestoreRevokedKey(t *testing.T) {
 	if err := startTransaction(ctx, h.st, &h.app); err != nil {
 		t.Fatalf("the daemon's start transaction: %v", err)
 	}
-	if got, err := h.app.feedKeys.Verifier(h.st, "").Verify(ctx, "restored-feed-key"); err != nil || got != (telemetry.Key{ID: id}) {
+	if got, err := h.app.feedKeys.Verifier(h.st).Verify(ctx, "restored-feed-key"); err != nil || got != id {
 		t.Errorf("Verify(the key revoked after the backup) = %+v, %v; want key %d back", got, err, id)
 	}
 	rec, found := lastRestore(t, h)

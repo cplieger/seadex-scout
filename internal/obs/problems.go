@@ -1,9 +1,7 @@
 package obs
 
 import (
-	"cmp"
 	"slices"
-	"strconv"
 
 	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/degradation"
@@ -18,7 +16,6 @@ const (
 	classFault    = "fault"
 	classUpstream = "upstream"
 	classLibrary  = "library"
-	classFeed     = "feed"
 )
 
 // The Failing reasons that carry a series of their own beside the lasting
@@ -30,9 +27,6 @@ const (
 	reasonNoFeedKey      = "no_feed_key"
 	reasonSecretRejected = "secret_rejected"
 	reasonStoreCorrupt   = "store_corrupt"
-	reasonCallerNotRead  = "caller_not_read"
-	reasonCallerReadOnce = "caller_read_once"
-	reasonReadGap        = "read_gap"
 )
 
 // upstreamConditions are the lasting conditions of the upstream components.
@@ -47,15 +41,12 @@ var libraryConditions = []degradation.Condition{degradation.LibraryWalkPartial, 
 // Inputs are the facts problem_active is computed from: Store from the
 // store's memory, the rest from one read of the committed state.
 type Inputs struct {
-	// KeyNames are the stored feed keys' names by id.
-	KeyNames   map[uint64]string
 	Conditions []healthstate.Condition
 	// KeysOff are the outbound keys a gate has turned off, by setting name.
 	KeysOff []string
 	// Arrs are the enabled arrs.
-	Arrs    []string
-	Indexer healthstate.IndexerDetail
-	Store   healthstate.StoreFacts
+	Arrs  []string
+	Store healthstate.StoreFacts
 }
 
 // Problems is the problem_active family over in: every known combination,
@@ -63,9 +54,6 @@ type Inputs struct {
 // series; a Degraded one yields none.
 func Problems(in *Inputs) (known, active []Problem) {
 	known = fixedProblems(knownArrs(in))
-	feedKnown, feedActive := feedProblems(in)
-	known = append(known, feedKnown...)
-
 	add := func(p Problem) {
 		if !slices.Contains(active, p) {
 			active = append(active, p)
@@ -84,9 +72,6 @@ func Problems(in *Inputs) (known, active []Problem) {
 	}
 	if v := healthstate.Store(in.Store); v.State == healthstate.Failing {
 		add(Problem{Class: classFault, Condition: v.Reason})
-	}
-	for _, p := range feedActive {
-		add(p)
 	}
 	return known, active
 }
@@ -132,8 +117,7 @@ func fixedProblems(arrs []string) []Problem {
 
 // conditionProblem is the series a stored Failing condition sets, false for
 // any other state and for the Failing reasons another series carries: the
-// scout's clocks, the feed's callers and pairs, the store, whose condition
-// is in memory, and a key turned off, whose series names it, so a Prowlarr
+// scout's clocks, the store, whose condition is in memory, and a key turned off, whose series names it, so a Prowlarr
 // key turned off pages once for its secret and not again per scope. A failed
 // listener has none: it also serves /metrics, so SeadexScoutDown is its
 // alert.
@@ -163,44 +147,6 @@ func conditionProblem(c *healthstate.Condition) (Problem, bool) {
 	}
 }
 
-// feedProblems are the feed class's series: two per judged expected caller
-// and one per kept pair, each 1 while its state is Failing.
-func feedProblems(in *Inputs) (known, active []Problem) {
-	for i := range in.Indexer.Callers {
-		c := &in.Indexer.Callers[i]
-		caller := callerLabel(c.Pair, in.KeyNames)
-		notRead := Problem{Class: classFeed, Condition: reasonCallerNotRead, Caller: caller}
-		readOnce := Problem{Class: classFeed, Condition: reasonCallerReadOnce, Caller: caller}
-		known = append(known, notRead, readOnce)
-		switch c.State {
-		case healthstate.CallerNotRead:
-			active = append(active, notRead)
-		case healthstate.CallerReadOnceOnly:
-			active = append(active, readOnce)
-		case healthstate.CallerWaiting, healthstate.CallerReadOnce, healthstate.CallerOK:
-		}
-	}
-	for i := range in.Indexer.Pairs {
-		p := &in.Indexer.Pairs[i]
-		gap := Problem{Class: classFeed, Condition: reasonReadGap, Caller: callerLabel(p.ID, in.KeyNames)}
-		known = append(known, gap)
-		if p.State == healthstate.Failing {
-			active = append(active, gap)
-		}
-	}
-	return known, active
-}
-
-// callerLabel is a (feed key, class) pair as the caller label names it: the
-// key's name, never its value, then the class.
-func callerLabel(p healthstate.PairID, names map[uint64]string) string {
-	name := string(settings.SecretFeedKey)
-	if !p.EnvKey {
-		name = cmp.Or(names[p.KeyID], strconv.FormatUint(p.KeyID, 10))
-	}
-	return name + "/" + p.Class
-}
-
 // Tables are the tables the stored half of problem_active and the read
 // families read, and KeysOff, the outbound keys a gate has turned off, by
 // setting name, which live in the gates' memory; nil names none.
@@ -214,32 +160,29 @@ type Tables struct {
 // Read is problem_active's inputs but the store's own facts: the stored
 // ones as r holds them, and the keys the gates have turned off.
 func (t *Tables) Read(r *bolttable.ReadTx) (*Inputs, error) {
-	in := &Inputs{KeyNames: map[uint64]string{}}
+	in := &Inputs{}
 	var err error
 	if in.Conditions, err = t.Health.Conditions(r); err != nil {
-		return nil, err
-	}
-	if in.Indexer, err = t.Health.IndexerDetail(r); err != nil {
 		return nil, err
 	}
 	if t.KeysOff != nil {
 		in.KeysOff = t.KeysOff()
 	}
+	in.Arrs, err = t.enabledArrs(r)
+	return in, err
+}
+
+// enabledArrs are the arrs the Connections part in r turns on.
+func (t *Tables) enabledArrs(r *bolttable.ReadTx) ([]string, error) {
 	conn, err := t.Settings.Connections(r)
 	if err != nil {
 		return nil, err
 	}
+	var out []string
 	for _, a := range []string{library.ArrSonarr, library.ArrRadarr} {
 		if conn.Enabled(a) {
-			in.Arrs = append(in.Arrs, a)
+			out = append(out, a)
 		}
 	}
-	keys, err := t.FeedKeys.List(r)
-	if err != nil {
-		return nil, err
-	}
-	for i := range keys {
-		in.KeyNames[keys[i].ID] = keys[i].Name
-	}
-	return in, nil
+	return out, nil
 }

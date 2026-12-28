@@ -212,13 +212,10 @@ type GatePool struct {
 }
 
 // HealthDetail is GET /api/v1/health/{component}'s answer: the component, its
-// problem episodes of the last 90 days newest first, an upstream's calls,
-// and its kind's facts: the indexer listener's expected callers and pairs,
+// problem episodes of the last 90 days newest first, and its kind's facts:
 // the series an arr's last walk could not read, SeaDex's census facts, a
 // Prowlarr scope's calls, or the credentials.
 type HealthDetail struct {
-	Calls       *UpstreamCalls     `json:"calls,omitempty"`
-	Indexer     *IndexerDetail     `json:"indexer,omitempty"`
 	Walk        *ArrWalkDetail     `json:"walk,omitempty"`
 	SeaDex      *SeaDexDetail      `json:"seadex,omitempty"`
 	Prowlarr    *ProwlarrDetail    `json:"prowlarr,omitempty"`
@@ -243,35 +240,6 @@ type ProwlarrDetail struct {
 	Successes    Count              `json:"successes"`
 }
 
-// UpstreamCalls is an upstream's calls per hour over the kept 14 days,
-// oldest first, an hour with no call left out. Each bucket's Latency
-// counts its attempts by LatencyBoundsMS, each count those at most its
-// bound and above the one before, and one more count for the slower ones.
-type UpstreamCalls struct {
-	LatencyBoundsMS []Millis     `json:"latency_bounds_ms"`
-	Buckets         []CallBucket `json:"buckets"`
-}
-
-// CallBucket is an upstream's calls in the hour starting at Hour: the
-// calls, their tries, the retries after a first try, the waits a 429 asked
-// for, the failed calls by class in class name order, and the tries'
-// latency counts.
-type CallBucket struct {
-	Hour     time.Time      `json:"hour"`
-	Failures []CallFailures `json:"failures"`
-	Latency  []Count        `json:"latency"`
-	Calls    Count          `json:"calls"`
-	Attempts Count          `json:"attempts"`
-	Retries  Count          `json:"retries"`
-	Waits    Count          `json:"waits"`
-}
-
-// CallFailures counts an hour's failed calls of one class.
-type CallFailures struct {
-	Class CallFailure `json:"class"`
-	Count Count       `json:"count"`
-}
-
 // ProwlarrFailures counts a scope's failed calls of one class.
 type ProwlarrFailures struct {
 	Class ProwlarrClass `json:"class"`
@@ -279,16 +247,17 @@ type ProwlarrFailures struct {
 }
 
 // CredentialsDetail is the credentials component's facts: each outbound
-// secret, the feed requests of the last 24 hours that presented no known
-// key, OutsideSignIn, the account last signed in from an address neither
+// secret, FeedRefused, the feed requests since the start that presented no
+// known key, the last at FeedRefusedAt, OutsideSignIn, the account last signed in from an address neither
 // private nor loopback while the second factor is off, and
 // AllowedHostsRefused, the positions counted from 1 of the
 // SEADEX_SCOUT_ALLOWED_HOSTS entries start ignored, never their text.
 type CredentialsDetail struct {
+	FeedRefusedAt       *time.Time         `json:"feed_refused_at,omitempty"`
 	OutsideSignIn       string             `json:"outside_sign_in,omitzero"`
 	Secrets             []CredentialSecret `json:"secrets"`
 	AllowedHostsRefused []Count            `json:"allowed_hosts_refused,omitempty"`
-	FeedRejected24h     Count              `json:"feed_rejected_24h"`
+	FeedRefused         Count              `json:"feed_refused"`
 }
 
 // CredentialSecret is one outbound secret, named by the settings part and
@@ -324,35 +293,6 @@ type ArrWalkDetail struct {
 type UnreadSeries struct {
 	Failure *ArrFailure `json:"failure,omitempty"`
 	ArrID   SafeInt     `json:"arr_id"`
-}
-
-// IndexerDetail is the indexer listener's expected callers with each one's
-// counted reads and read state, and every (feed key, class) pair it keeps
-// with that pair's newest counted read and read-gap state.
-type IndexerDetail struct {
-	Callers []IndexerCaller `json:"callers"`
-	Pairs   []IndexerPair   `json:"pairs"`
-}
-
-// IndexerPair is one kept (feed key, class) pair. Key is a stored key's id,
-// or 0 for SEADEX_SCOUT_FEED_KEY's.
-type IndexerPair struct {
-	LastRead time.Time   `json:"last_read"`
-	Class    string      `json:"class"`
-	State    HealthState `json:"state"`
-	Key      FeedKeyRef  `json:"key"`
-}
-
-// IndexerCaller is one expected caller. Its reads are absent before the
-// first counted one. Key names the feed key it reads with: a stored key's
-// id, or 0 for SEADEX_SCOUT_FEED_KEY's.
-type IndexerCaller struct {
-	FirstRead *time.Time `json:"first_read,omitempty"`
-	LastRead  *time.Time `json:"last_read,omitempty"`
-	Arr       Arr        `json:"arr"`
-	Route     string     `json:"route"`
-	State     string     `json:"state"`
-	Key       FeedKeyRef `json:"key"`
 }
 
 // Releases is one page of GET /api/v1/releases, newest first. Total counts

@@ -855,7 +855,7 @@ export type FeedKeysRenameFieldCode = FeedKeysRenameError | "malformed" | "requi
 /**
  * Rename a feed key
  *
- * Sets the key's name, 1 to 64 bytes once trimmed, and answers the key. The key itself is unchanged. 409 feed_key_name_taken when another usable key has the name, ignoring case; 404 not_found for an unknown id. The key's last use is read after the rename commits: 503 store_corrupt when a request record does not decode, with the rename kept.
+ * Sets the key's name, 1 to 64 bytes once trimmed, and answers the key. The key itself is unchanged. 409 feed_key_name_taken when another usable key has the name, ignoring case; 404 not_found for an unknown id.
  */
 export const feedKeysRenameEndpoint = {
   name: "feed_keys.rename",
@@ -889,7 +889,7 @@ export const feedKeysRenameEndpoint = {
 /**
  * Rename a feed key
  *
- * Sets the key's name, 1 to 64 bytes once trimmed, and answers the key. The key itself is unchanged. 409 feed_key_name_taken when another usable key has the name, ignoring case; 404 not_found for an unknown id. The key's last use is read after the rename commits: 503 store_corrupt when a request record does not decode, with the rename kept.
+ * Sets the key's name, 1 to 64 bytes once trimmed, and answers the key. The key itself is unchanged. 409 feed_key_name_taken when another usable key has the name, ignoring case; 404 not_found for an unknown id.
  */
 export function feedKeysRename(args: FeedKeysRenameArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<FeedKey, FeedKeysRenameError, 200>> {
   return noDetail(clientRequest<FeedKey, FeedKeysRenameError, 200>(buildSpec(() => feedKeysRenameEndpoint.request(args)), feedKeysRenameEndpoint.decode, opts));
@@ -908,7 +908,7 @@ export type FeedKeysRevokeFieldCode = FeedKeysRevokeError | "malformed" | "requi
 /**
  * Revoke a feed key
  *
- * Revokes the key and answers it with revoked_at; the feed refuses it from its next request, and the expected callers reading with it wait for a new key. A repeat answers the first revocation. 404 not_found for an unknown id. The key's last use is read after the revoke commits: 503 store_corrupt when a request record does not decode, with the key revoked.
+ * Revokes the key and answers it with revoked_at; the feed refuses it from its next request. A repeat answers the first revocation. 404 not_found for an unknown id.
  */
 export const feedKeysRevokeEndpoint = {
   name: "feed_keys.revoke",
@@ -941,7 +941,7 @@ export const feedKeysRevokeEndpoint = {
 /**
  * Revoke a feed key
  *
- * Revokes the key and answers it with revoked_at; the feed refuses it from its next request, and the expected callers reading with it wait for a new key. A repeat answers the first revocation. 404 not_found for an unknown id. The key's last use is read after the revoke commits: 503 store_corrupt when a request record does not decode, with the key revoked.
+ * Revokes the key and answers it with revoked_at; the feed refuses it from its next request. A repeat answers the first revocation. 404 not_found for an unknown id.
  */
 export function feedKeysRevoke(args: FeedKeysRevokeArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<FeedKey, FeedKeysRevokeError, 200>> {
   return noDetail(clientRequest<FeedKey, FeedKeysRevokeError, 200>(buildSpec(() => feedKeysRevokeEndpoint.request(args)), feedKeysRevokeEndpoint.decode, opts));
@@ -2532,4 +2532,4 @@ export const LOGGED_SOURCES = [] as const;
 export const CHANGES = {} as const;
 
 /** The wire version of this client's document, which the transport compares with each answer's Wire-Version. */
-export const WIRE_VERSION = "6d789145aa19e6cf";
+export const WIRE_VERSION = "0330046c6045c76d";

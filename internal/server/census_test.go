@@ -12,7 +12,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/tagfilter"
-	"github.com/cplieger/seadex-scout/internal/telemetry"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -207,17 +206,9 @@ func TestFeedKeysRead(t *testing.T) {
 		if revoked, err = f.rd.FeedKeys.Create(tx, &feedkeys.New{Name: "Old", Prefix: "sx_ef", Suffix: "uv", Hash: []byte{3}}, t1); err != nil {
 			return err
 		}
-		if err := f.rd.FeedKeys.Revoke(tx, revoked, t2); err != nil {
-			return err
-		}
-		reqs := []telemetry.Request{
-			{At: t1, Key: telemetry.Key{ID: used}},
-			{At: t2, Key: telemetry.Key{ID: used}},
-			{At: readsT0, Key: telemetry.Key{Env: true}},
-			{At: t1.Add(time.Minute), Key: telemetry.Key{ID: revoked}},
-		}
-		return f.rd.Telemetry.Append(tx, reqs, 4, readsT0)
+		return f.rd.FeedKeys.Revoke(tx, revoked, t2)
 	})
+	f.rd.Requests = feedRequests{uses: map[uint64]time.Time{used: t2, revoked: t1.Add(time.Minute)}}
 	var got wire.FeedKeys
 	w := f.get(t, "/api/v1/feed/keys", &got)
 	if w.Code != http.StatusOK {

@@ -716,19 +716,6 @@ func (l *LogLevel) UnmarshalText(text []byte) error {
 	return fmt.Errorf("%q is not debug, info, warn or error", text)
 }
 
-// SecretSource is the channel SEADEX_SCOUT_FEED_KEY's value came from: the
-// variable itself, or the file its _FILE form names.
-type SecretSource string
-
-// SecretSource values.
-const (
-	SourceEnv  SecretSource = "env"
-	SourceFile SecretSource = "file"
-)
-
-// Values lists the SecretSource members in wire order.
-func (SecretSource) Values() []string { return []string{string(SourceEnv), string(SourceFile)} }
-
 // ProwlarrClass is the failure class a Prowlarr call is counted under.
 type ProwlarrClass string
 
@@ -749,30 +736,6 @@ func (ProwlarrClass) Values() []string {
 		string(ProwlarrMalformed),
 		string(ProwlarrRejected),
 		string(ProwlarrUnavailable),
-	}
-}
-
-// CallFailure is the class an upstream's failed call is counted under, by
-// httpclient's classification.
-type CallFailure string
-
-// CallFailure values.
-const (
-	CallTransient CallFailure = "transient"
-	CallPermanent CallFailure = "permanent"
-	CallAuth      CallFailure = "auth"
-	CallRateLimit CallFailure = "rate_limit"
-	CallTooLarge  CallFailure = "too_large"
-)
-
-// Values lists the CallFailure members in wire order.
-func (CallFailure) Values() []string {
-	return []string{
-		string(CallTransient),
-		string(CallPermanent),
-		string(CallAuth),
-		string(CallRateLimit),
-		string(CallTooLarge),
 	}
 }
 

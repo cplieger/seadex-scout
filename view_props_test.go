@@ -321,8 +321,6 @@ func TestRestateWritesNothing(t *testing.T) {
 
 		p.run(rt.Context(), kind)
 		for _, subs := range p.changesSince(rt, rev) {
-			// The pass's end writes the calls it made, which is no publish.
-			subs = slices.DeleteFunc(subs, func(s bolttable.Subject) bool { return s[0] == store.CallBuckets.Prefix })
 			if len(subs) != 0 {
 				rt.Errorf("the %s restate recorded %x", kind, subs)
 			}

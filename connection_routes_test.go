@@ -135,26 +135,6 @@ func TestConnectionTestOfAnotherAddress(t *testing.T) {
 	})
 }
 
-// TestConnectionPreTestCountsNowhere: a test of an address other than the
-// saved one adds nothing to the saved arr's call history, which holds every
-// other call the fake answered.
-func TestConnectionPreTestCountsNowhere(t *testing.T) {
-	up := newUpstreamFakes(t)
-	p := newPassHarness(t, up, harnessOptions{})
-	owner := p.ownerSession(t, time.Now())
-	before := up.fakeCalls(fakeRadarr)
-	if status, got, env := p.testConnection(t, owner, "radarr", `{"url":"`+up.radarr.URL+`/"}`); status != http.StatusOK || got.Outcome != wire.ConnectionConnected {
-		t.Fatalf("the pre-test = %d %+v %+v, want connected", status, got, env)
-	}
-	pre := up.fakeCalls(fakeRadarr) - before
-	if rep := p.run(t.Context(), passes.KindFull); rep.Failed {
-		t.Fatalf("the full check failed: %+v", rep)
-	}
-	if got, want := p.calls(t, "arr:radarr"), int64(up.fakeCalls(fakeRadarr)-pre); pre == 0 || got != want {
-		t.Errorf("Radarr's stored calls = %d after a pre-test of %d calls, want the %d other calls alone", got, pre, want)
-	}
-}
-
 // TestConnectionTestTurnsAKeyBackOn: a full check whose Sonarr signs a 401
 // turns the key off; a passing test of the saved URL turns it back on,
 // leaving no disable, and the next check reaches Sonarr again.

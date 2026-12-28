@@ -265,46 +265,6 @@ func TestApplyInvalid(t *testing.T) {
 }
 
 func TestApplyRoundTrip(t *testing.T) {
-	t.Run("the Indexer part round-trips its expected callers", func(t *testing.T) {
-		f := openSettings(t)
-		ix := &settings.Indexer{
-			NyaaTorznabURL: "http://prowlarr:9696/1/api",
-			ExpectedCallers: []settings.ExpectedCaller{
-				{Arr: "sonarr", Route: settings.RouteDirect, KeyID: 4},
-				{Arr: "radarr", Route: settings.RouteProwlarr, EnvKey: true},
-			},
-		}
-		f.mustApply(t, ix, 0, t0)
-		got := read(t, f, (*settings.Tables).Indexer)
-		want := []settings.ExpectedCaller{
-			{Arr: "radarr", Route: settings.RouteProwlarr, EnvKey: true, RecordedAt: store.MillisOf(t0)},
-			{Arr: "sonarr", Route: settings.RouteDirect, KeyID: 4, RecordedAt: store.MillisOf(t0)},
-		}
-		if !slices.Equal(got.ExpectedCallers, want) {
-			t.Errorf("ExpectedCallers = %+v, want %+v", got.ExpectedCallers, want)
-		}
-	})
-
-	t.Run("an unchanged expected caller keeps its time and a changed one restarts", func(t *testing.T) {
-		f := openSettings(t)
-		saved := f.mustApply(t, &settings.Indexer{ExpectedCallers: []settings.ExpectedCaller{
-			{Arr: "sonarr", Route: settings.RouteDirect, KeyID: 4},
-			{Arr: "radarr", Route: settings.RouteDirect, KeyID: 4},
-		}}, 0, t0)
-		later := t0.Add(time.Hour)
-		f.mustApply(t, &settings.Indexer{ExpectedCallers: []settings.ExpectedCaller{
-			{Arr: "sonarr", Route: settings.RouteDirect, KeyID: 4, RecordedAt: store.MillisOf(later)},
-			{Arr: "radarr", Route: settings.RouteProwlarr, KeyID: 4},
-		}}, saved.Version, later)
-		want := []settings.ExpectedCaller{
-			{Arr: "radarr", Route: settings.RouteProwlarr, KeyID: 4, RecordedAt: store.MillisOf(later)},
-			{Arr: "sonarr", Route: settings.RouteDirect, KeyID: 4, RecordedAt: store.MillisOf(t0)},
-		}
-		if got := read(t, f, (*settings.Tables).Indexer).ExpectedCallers; !slices.Equal(got, want) {
-			t.Errorf("ExpectedCallers = %+v, want %+v", got, want)
-		}
-	})
-
 	t.Run("the Filters part keeps every judgement input", func(t *testing.T) {
 		f := openSettings(t)
 		in := &settings.Filters{
@@ -428,116 +388,11 @@ func TestApplyHooks(t *testing.T) {
 		}
 	})
 
-	t.Run("removing an expected caller or changing its key names the old one", func(t *testing.T) {
-		f := openSettings(t)
-		url := "http://prowlarr:9696/1/api"
-		sonarr := settings.ExpectedCaller{Arr: "sonarr", Route: settings.RouteDirect, EnvKey: true}
-		radarr := settings.ExpectedCaller{Arr: "radarr", Route: settings.RouteDirect, KeyID: 7}
-		saved := f.mustApply(t, &settings.Indexer{NyaaTorznabURL: url, ExpectedCallers: []settings.ExpectedCaller{sonarr, radarr}}, 0, t0)
-		viaProwlarr := sonarr
-		viaProwlarr.Route = settings.RouteProwlarr
-		saved = f.mustApply(t, &settings.Indexer{NyaaTorznabURL: url, ExpectedCallers: []settings.ExpectedCaller{viaProwlarr, radarr}}, saved.Version, t0)
-		if len(f.removed) != 0 {
-			t.Errorf("Unconfigure calls after a route change = %+v, want none: the pair is the same", f.removed)
-		}
-		rekeyed := radarr
-		rekeyed.KeyID = 8
-		f.mustApply(t, &settings.Indexer{NyaaTorznabURL: url, ExpectedCallers: []settings.ExpectedCaller{rekeyed}}, saved.Version, t0)
-		if len(f.removed) != 1 || len(f.removed[0].Callers) != 2 {
-			t.Fatalf("Unconfigure calls = %+v, want one naming two callers", f.removed)
-		}
-		got := f.removed[0].Callers
-		if got[0].Arr != "radarr" || got[0].KeyID != 7 || got[1].Arr != "sonarr" || !got[1].EnvKey {
-			t.Errorf("removed callers = %+v, want Radarr's key 7 and Sonarr's env key", got)
-		}
-	})
-
 	t.Run("a save that removes nothing calls no Unconfigure", func(t *testing.T) {
 		f := openSettings(t)
 		f.mustApply(t, &settings.Connections{Sonarr: settings.Arr{Enabled: true, URL: "http://sonarr:8989"}}, 0, t0)
 		if len(f.removed) > 0 {
 			t.Errorf("Unconfigure calls = %+v, want none", f.removed)
-		}
-	})
-}
-
-func TestRestartCallers(t *testing.T) {
-	url := "http://prowlarr:9696/1/api"
-	sonarr := settings.ExpectedCaller{Arr: "sonarr", Route: settings.RouteDirect, KeyID: 4}
-	radarr := settings.ExpectedCaller{Arr: "radarr", Route: settings.RouteDirect, KeyID: 7}
-	sonarrOn := settings.Connections{Sonarr: settings.Arr{Enabled: true, URL: "http://sonarr:8989"}}
-	both := sonarrOn
-	both.Radarr = settings.Arr{Enabled: true, URL: "http://radarr:7878"}
-	recordedAt := func(t *testing.T, f *fixture) map[string]time.Time {
-		t.Helper()
-		out := map[string]time.Time{}
-		for _, c := range read(t, f, (*settings.Tables).Indexer).ExpectedCallers {
-			out[c.Arr] = c.RecordedAt.Time()
-		}
-		return out
-	}
-	indexerVersion := func(t *testing.T, f *fixture) uint64 {
-		t.Helper()
-		return read(t, f, func(s *settings.Tables, r *bolttable.ReadTx) (settings.Meta, error) {
-			return s.Meta(r, settings.PartIndexer)
-		}).Version
-	}
-
-	t.Run("enabling an arr restarts its expected callers", func(t *testing.T) {
-		f := openSettings(t)
-		conn := f.mustApply(t, &sonarrOn, 0, t0)
-		ix := f.mustApply(t, &settings.Indexer{NyaaTorznabURL: url, ExpectedCallers: []settings.ExpectedCaller{sonarr, radarr}}, 0, t0)
-		enabled := t0.Add(time.Hour)
-		f.mustApply(t, &both, conn.Version, enabled)
-		if got := recordedAt(t, f); !got["radarr"].Equal(enabled) || !got["sonarr"].Equal(t0) {
-			t.Errorf("recorded at = %v, want Radarr at the enable (%v) and Sonarr unchanged (%v)", got, enabled, t0)
-		}
-		if got := indexerVersion(t, f); got != ix.Version+1 {
-			t.Errorf("Indexer version = %d, want %d: the restart rewrote its row", got, ix.Version+1)
-		}
-		if _, err := f.apply(t, &settings.Indexer{NyaaTorznabURL: url, ExpectedCallers: []settings.ExpectedCaller{sonarr, radarr}}, ix.Version, enabled); !errors.As(err, new(*settings.StaleError)) {
-			t.Errorf("an Indexer save loaded before the restart: err = %v, want *StaleError", err)
-		}
-		f.mustApply(t, &settings.Indexer{NyaaTorznabURL: url, ExpectedCallers: []settings.ExpectedCaller{sonarr, radarr}}, ix.Version+1, enabled.Add(time.Hour))
-		if got := recordedAt(t, f); !got["radarr"].Equal(enabled) {
-			t.Errorf("Radarr recorded at after an unchanged Indexer save = %v, want the enable's %v", got["radarr"], enabled)
-		}
-	})
-
-	t.Run("a save that keeps or turns off an arr restarts nothing", func(t *testing.T) {
-		f := openSettings(t)
-		conn := f.mustApply(t, &both, 0, t0)
-		ix := f.mustApply(t, &settings.Indexer{NyaaTorznabURL: url, ExpectedCallers: []settings.ExpectedCaller{sonarr, radarr}}, 0, t0)
-		moved := both
-		moved.Sonarr.URL = "http://sonarr.lan:8989"
-		conn = f.mustApply(t, &moved, conn.Version, t0.Add(time.Hour))
-		f.mustApply(t, &sonarrOn, conn.Version, t0.Add(2*time.Hour))
-		if got := recordedAt(t, f); !got["radarr"].Equal(t0) || !got["sonarr"].Equal(t0) {
-			t.Errorf("recorded at = %v, want both unchanged at %v", got, t0)
-		}
-		if got := indexerVersion(t, f); got != ix.Version {
-			t.Errorf("Indexer version = %d, want %d", got, ix.Version)
-		}
-	})
-
-	t.Run("RestartCallersOfKey restarts only the callers naming the key", func(t *testing.T) {
-		f := openSettings(t)
-		ix := f.mustApply(t, &settings.Indexer{NyaaTorznabURL: url, ExpectedCallers: []settings.ExpectedCaller{sonarr, radarr}}, 0, t0)
-		revoked := t0.Add(time.Hour)
-		restart := func(keyID uint64, at time.Time) {
-			t.Helper()
-			err := f.st.Write(t.Context(), settings.OpSave, func(tx *store.Tx) error { return f.set.RestartCallersOfKey(tx, keyID, at) })
-			if err != nil {
-				t.Fatalf("RestartCallersOfKey(%d): %v", keyID, err)
-			}
-		}
-		restart(7, revoked)
-		if got := recordedAt(t, f); !got["radarr"].Equal(revoked) || !got["sonarr"].Equal(t0) {
-			t.Errorf("recorded at = %v, want Radarr at the revoke (%v) and Sonarr unchanged (%v)", got, revoked, t0)
-		}
-		restart(9, revoked.Add(time.Hour))
-		if got := indexerVersion(t, f); got != ix.Version+1 {
-			t.Errorf("Indexer version = %d, want %d: a key no caller names rewrites nothing", got, ix.Version+1)
 		}
 	})
 }

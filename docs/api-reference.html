@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="wire-version" content="6d789145aa19e6cf">
+<meta name="wire-version" content="0330046c6045c76d">
 <meta name="generator" content="wiregen">
 <title>seadex-scout 0</title>
 <!-- [html-validate-disable-next no-style-tag] -->
@@ -61,7 +61,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <h1>seadex-scout 0</h1>
 <dl>
 <dt>Wire version</dt>
-<dd><code>6d789145aa19e6cf</code></dd>
+<dd><code>0330046c6045c76d</code></dd>
 </dl>
 </header>
 <nav aria-label="Contents">
@@ -233,9 +233,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeArrTags">Shape <code>ArrTags</code></a></li>
 <li><a href="#shapeArrWalkDetail">Shape <code>ArrWalkDetail</code></a></li>
 <li><a href="#shapeBootstrap">Shape <code>Bootstrap</code></a></li>
-<li><a href="#shapeCallBucket">Shape <code>CallBucket</code></a></li>
-<li><a href="#shapeCallFailure">Shape <code>CallFailure</code></a></li>
-<li><a href="#shapeCallFailures">Shape <code>CallFailures</code></a></li>
 <li><a href="#shapeCancelState">Shape <code>CancelState</code></a></li>
 <li><a href="#shapeChangeKind">Shape <code>ChangeKind</code></a></li>
 <li><a href="#shapeChanged">Shape <code>Changed</code></a></li>
@@ -280,12 +277,9 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeDisplaySettingsInput">Shape <code>DisplaySettingsInput</code></a></li>
 <li><a href="#shapeEntry">Shape <code>Entry</code></a></li>
 <li><a href="#shapeEntryChecked">Shape <code>EntryChecked</code></a></li>
-<li><a href="#shapeEnvSecret">Shape <code>EnvSecret</code></a></li>
 <li><a href="#shapeEnvelopeField">Shape <code>EnvelopeField</code></a></li>
 <li><a href="#shapeEnvelopeRange">Shape <code>EnvelopeRange</code></a></li>
 <li><a href="#shapeEpisodeRef">Shape <code>EpisodeRef</code></a></li>
-<li><a href="#shapeExpectedCaller">Shape <code>ExpectedCaller</code></a></li>
-<li><a href="#shapeExpectedCallerInput">Shape <code>ExpectedCallerInput</code></a></li>
 <li><a href="#shapeExportFormat">Shape <code>ExportFormat</code></a></li>
 <li><a href="#shapeFeed">Shape <code>Feed</code></a></li>
 <li><a href="#shapeFeedKey">Shape <code>FeedKey</code></a></li>
@@ -313,9 +307,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeHiddenReason">Shape <code>HiddenReason</code></a></li>
 <li><a href="#shapeHolds">Shape <code>Holds</code></a></li>
 <li><a href="#shapeIgnoreSaved">Shape <code>IgnoreSaved</code></a></li>
-<li><a href="#shapeIndexerCaller">Shape <code>IndexerCaller</code></a></li>
-<li><a href="#shapeIndexerDetail">Shape <code>IndexerDetail</code></a></li>
-<li><a href="#shapeIndexerPair">Shape <code>IndexerPair</code></a></li>
 <li><a href="#shapeIndexerSave">Shape <code>IndexerSave</code></a></li>
 <li><a href="#shapeIndexerSettings">Shape <code>IndexerSettings</code></a></li>
 <li><a href="#shapeKeyVerdict">Shape <code>KeyVerdict</code></a></li>
@@ -384,7 +375,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeSearchNote">Shape <code>SearchNote</code></a></li>
 <li><a href="#shapeSecretChange">Shape <code>SecretChange</code></a></li>
 <li><a href="#shapeSecretEntry">Shape <code>SecretEntry</code></a></li>
-<li><a href="#shapeSecretSource">Shape <code>SecretSource</code></a></li>
 <li><a href="#shapeSecretState">Shape <code>SecretState</code></a></li>
 <li><a href="#shapeSecurityLogKind">Shape <code>SecurityLogKind</code></a></li>
 <li><a href="#shapeSecuritySave">Shape <code>SecuritySave</code></a></li>
@@ -405,7 +395,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeUnreachableCause">Shape <code>UnreachableCause</code></a></li>
 <li><a href="#shapeUnreadSeries">Shape <code>UnreadSeries</code></a></li>
 <li><a href="#shapeUpstream">Shape <code>Upstream</code></a></li>
-<li><a href="#shapeUpstreamCalls">Shape <code>UpstreamCalls</code></a></li>
 <li><a href="#shapeVerdict">Shape <code>Verdict</code></a></li>
 <li><a href="#shapeWork">Shape <code>Work</code></a></li>
 </ul>
@@ -1391,7 +1380,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 </table>
 <h3 id="opFeedKeysRename"><code>PATCH /api/v1/feed/keys/{id}</code> feed_keys.rename</h3>
 <p>Rename a feed key</p>
-<p>Sets the key&#39;s name, 1 to 64 bytes once trimmed, and answers the key. The key itself is unchanged. 409 feed_key_name_taken when another usable key has the name, ignoring case; 404 not_found for an unknown id. The key&#39;s last use is read after the rename commits: 503 store_corrupt when a request record does not decode, with the rename kept.</p>
+<p>Sets the key&#39;s name, 1 to 64 bytes once trimmed, and answers the key. The key itself is unchanged. 409 feed_key_name_taken when another usable key has the name, ignoring case; 404 not_found for an unknown id.</p>
 <dl>
 <dt>Access</dt>
 <dd>an API key with scope <code>admin</code></dd>
@@ -1458,7 +1447,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 </table>
 <h3 id="opFeedKeysRevoke"><code>DELETE /api/v1/feed/keys/{id}</code> feed_keys.revoke</h3>
 <p>Revoke a feed key</p>
-<p>Revokes the key and answers it with revoked_at; the feed refuses it from its next request, and the expected callers reading with it wait for a new key. A repeat answers the first revocation. 404 not_found for an unknown id. The key&#39;s last use is read after the revoke commits: 503 store_corrupt when a request record does not decode, with the key revoked.</p>
+<p>Revokes the key and answers it with revoked_at; the feed refuses it from its next request. A repeat answers the first revocation. 404 not_found for an unknown id.</p>
 <dl>
 <dt>Access</dt>
 <dd>an API key with scope <code>admin</code></dd>
@@ -3400,37 +3389,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>wire</code></td><td>integer</td><td>yes</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
 </tbody>
 </table>
-<h3 id="shapeCallBucket">Shape <code>CallBucket</code></h3>
-<p>An answer may carry members not listed here; a client ignores them.</p>
-<table>
-<caption>Members of CallBucket</caption>
-<thead>
-<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
-</thead>
-<tbody>
-<tr><td><code>attempts</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>calls</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>failures</code></td><td>array of <a href="#shapeCallFailures"><code>CallFailures</code></a> or null</td><td>yes</td><td></td></tr>
-<tr><td><code>hour</code></td><td>string</td><td>yes</td><td>format <code>&#34;date-time&#34;</code></td></tr>
-<tr><td><code>latency</code></td><td>array of integer or null</td><td>yes</td><td></td></tr>
-<tr><td><code>retries</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>waits</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-</tbody>
-</table>
-<h3 id="shapeCallFailure">Shape <code>CallFailure</code></h3>
-<p>Type: one of <code>&#34;transient&#34;</code>, <code>&#34;permanent&#34;</code>, <code>&#34;auth&#34;</code>, <code>&#34;rate_limit&#34;</code>, <code>&#34;too_large&#34;</code></p>
-<h3 id="shapeCallFailures">Shape <code>CallFailures</code></h3>
-<p>An answer may carry members not listed here; a client ignores them.</p>
-<table>
-<caption>Members of CallFailures</caption>
-<thead>
-<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
-</thead>
-<tbody>
-<tr><td><code>class</code></td><td><a href="#shapeCallFailure"><code>CallFailure</code></a></td><td>yes</td><td></td></tr>
-<tr><td><code>count</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-</tbody>
-</table>
 <h3 id="shapeCancelState">Shape <code>CancelState</code></h3>
 <p>Type: one of <code>&#34;dropped&#34;</code>, <code>&#34;stopping&#34;</code></p>
 <h3 id="shapeChangeKind">Shape <code>ChangeKind</code></h3>
@@ -3805,7 +3763,8 @@ footer { margin-top: 3rem; color: var(--muted); }
 </thead>
 <tbody>
 <tr><td><code>allowed_hosts_refused</code></td><td>array of integer</td><td>no</td><td></td></tr>
-<tr><td><code>feed_rejected_24h</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
+<tr><td><code>feed_refused</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
+<tr><td><code>feed_refused_at</code></td><td>string</td><td>no</td><td>format <code>&#34;date-time&#34;</code></td></tr>
 <tr><td><code>outside_sign_in</code></td><td>string</td><td>no</td><td></td></tr>
 <tr><td><code>secrets</code></td><td>array of <a href="#shapeCredentialSecret"><code>CredentialSecret</code></a> or null</td><td>yes</td><td></td></tr>
 </tbody>
@@ -3962,19 +3921,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>copies</code></td><td>array of <a href="#shapeCopyChecked"><code>CopyChecked</code></a> or null</td><td>yes</td><td></td></tr>
 </tbody>
 </table>
-<h3 id="shapeEnvSecret">Shape <code>EnvSecret</code></h3>
-<p>An answer may carry members not listed here; a client ignores them.</p>
-<table>
-<caption>Members of EnvSecret</caption>
-<thead>
-<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
-</thead>
-<tbody>
-<tr><td><code>env</code></td><td>string</td><td>yes</td><td></td></tr>
-<tr><td><code>source</code></td><td><a href="#shapeSecretSource"><code>SecretSource</code></a></td><td>no</td><td></td></tr>
-<tr><td><code>state</code></td><td><a href="#shapeSecretState"><code>SecretState</code></a></td><td>yes</td><td></td></tr>
-</tbody>
-</table>
 <h3 id="shapeEnvelopeField">Shape <code>EnvelopeField</code></h3>
 <p>An answer may carry members not listed here; a client ignores them.</p>
 <table>
@@ -4012,34 +3958,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tbody>
 <tr><td><code>episode</code></td><td>integer</td><td>yes</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>season</code></td><td>integer</td><td>yes</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
-</tbody>
-</table>
-<h3 id="shapeExpectedCaller">Shape <code>ExpectedCaller</code></h3>
-<p>An answer may carry members not listed here; a client ignores them.</p>
-<table>
-<caption>Members of ExpectedCaller</caption>
-<thead>
-<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
-</thead>
-<tbody>
-<tr><td><code>arr</code></td><td><a href="#shapeArr"><code>Arr</code></a></td><td>yes</td><td></td></tr>
-<tr><td><code>env_key</code></td><td>boolean</td><td>yes</td><td></td></tr>
-<tr><td><code>key_id</code></td><td>integer</td><td>no</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>route</code></td><td>string</td><td>yes</td><td></td></tr>
-</tbody>
-</table>
-<h3 id="shapeExpectedCallerInput">Shape <code>ExpectedCallerInput</code></h3>
-<p>A member not listed here is refused.</p>
-<table>
-<caption>Members of ExpectedCallerInput</caption>
-<thead>
-<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
-</thead>
-<tbody>
-<tr><td><code>arr</code></td><td><a href="#shapeArr"><code>Arr</code></a></td><td>yes</td><td></td></tr>
-<tr><td><code>env_key</code></td><td>boolean</td><td>yes</td><td></td></tr>
-<tr><td><code>key_id</code></td><td>integer</td><td>no</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>route</code></td><td>string</td><td>yes</td><td></td></tr>
 </tbody>
 </table>
 <h3 id="shapeExportFormat">Shape <code>ExportFormat</code></h3>
@@ -4292,11 +4210,9 @@ footer { margin-top: 3rem; color: var(--muted); }
 </thead>
 <tbody>
 <tr><td><code>build</code></td><td>string</td><td>yes</td><td></td></tr>
-<tr><td><code>calls</code></td><td><a href="#shapeUpstreamCalls"><code>UpstreamCalls</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>component</code></td><td><a href="#shapeComponent"><code>Component</code></a></td><td>yes</td><td></td></tr>
 <tr><td><code>credentials</code></td><td><a href="#shapeCredentialsDetail"><code>CredentialsDetail</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>episodes</code></td><td>array of <a href="#shapeProblemEpisode"><code>ProblemEpisode</code></a> or null</td><td>yes</td><td></td></tr>
-<tr><td><code>indexer</code></td><td><a href="#shapeIndexerDetail"><code>IndexerDetail</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>prowlarr</code></td><td><a href="#shapeProwlarrDetail"><code>ProwlarrDetail</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>rev</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>seadex</code></td><td><a href="#shapeSeaDexDetail"><code>SeaDexDetail</code></a></td><td>no</td><td></td></tr>
@@ -4337,48 +4253,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>version</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
 </tbody>
 </table>
-<h3 id="shapeIndexerCaller">Shape <code>IndexerCaller</code></h3>
-<p>An answer may carry members not listed here; a client ignores them.</p>
-<table>
-<caption>Members of IndexerCaller</caption>
-<thead>
-<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
-</thead>
-<tbody>
-<tr><td><code>arr</code></td><td><a href="#shapeArr"><code>Arr</code></a></td><td>yes</td><td></td></tr>
-<tr><td><code>first_read</code></td><td>string</td><td>no</td><td>format <code>&#34;date-time&#34;</code></td></tr>
-<tr><td><code>key</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>last_read</code></td><td>string</td><td>no</td><td>format <code>&#34;date-time&#34;</code></td></tr>
-<tr><td><code>route</code></td><td>string</td><td>yes</td><td></td></tr>
-<tr><td><code>state</code></td><td>string</td><td>yes</td><td></td></tr>
-</tbody>
-</table>
-<h3 id="shapeIndexerDetail">Shape <code>IndexerDetail</code></h3>
-<p>An answer may carry members not listed here; a client ignores them.</p>
-<table>
-<caption>Members of IndexerDetail</caption>
-<thead>
-<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
-</thead>
-<tbody>
-<tr><td><code>callers</code></td><td>array of <a href="#shapeIndexerCaller"><code>IndexerCaller</code></a> or null</td><td>yes</td><td></td></tr>
-<tr><td><code>pairs</code></td><td>array of <a href="#shapeIndexerPair"><code>IndexerPair</code></a> or null</td><td>yes</td><td></td></tr>
-</tbody>
-</table>
-<h3 id="shapeIndexerPair">Shape <code>IndexerPair</code></h3>
-<p>An answer may carry members not listed here; a client ignores them.</p>
-<table>
-<caption>Members of IndexerPair</caption>
-<thead>
-<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
-</thead>
-<tbody>
-<tr><td><code>class</code></td><td>string</td><td>yes</td><td></td></tr>
-<tr><td><code>key</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>last_read</code></td><td>string</td><td>yes</td><td>format <code>&#34;date-time&#34;</code></td></tr>
-<tr><td><code>state</code></td><td><a href="#shapeHealthState"><code>HealthState</code></a></td><td>yes</td><td></td></tr>
-</tbody>
-</table>
 <h3 id="shapeIndexerSave">Shape <code>IndexerSave</code></h3>
 <p>A member not listed here is refused.</p>
 <table>
@@ -4390,7 +4264,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>ab_passkey</code></td><td>string</td><td>no</td><td></td></tr>
 <tr><td><code>ab_torznab_url</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>clear</code></td><td>array of string or null</td><td>no</td><td></td></tr>
-<tr><td><code>expected_callers</code></td><td>array of <a href="#shapeExpectedCallerInput"><code>ExpectedCallerInput</code></a> or null</td><td>yes</td><td></td></tr>
 <tr><td><code>nyaa_torznab_url</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>prowlarr_key</code></td><td>string</td><td>no</td><td></td></tr>
 </tbody>
@@ -4404,8 +4277,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 </thead>
 <tbody>
 <tr><td><code>ab_torznab_url</code></td><td>string</td><td>yes</td><td></td></tr>
-<tr><td><code>expected_callers</code></td><td>array of <a href="#shapeExpectedCaller"><code>ExpectedCaller</code></a> or null</td><td>yes</td><td></td></tr>
-<tr><td><code>feed_key</code></td><td><a href="#shapeEnvSecret"><code>EnvSecret</code></a></td><td>yes</td><td></td></tr>
 <tr><td><code>nyaa_torznab_url</code></td><td>string</td><td>yes</td><td></td></tr>
 </tbody>
 </table>
@@ -5086,8 +4957,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>state</code></td><td><a href="#shapeSecretState"><code>SecretState</code></a></td><td>yes</td><td></td></tr>
 </tbody>
 </table>
-<h3 id="shapeSecretSource">Shape <code>SecretSource</code></h3>
-<p>Type: one of <code>&#34;env&#34;</code>, <code>&#34;file&#34;</code></p>
 <h3 id="shapeSecretState">Shape <code>SecretState</code></h3>
 <p>Type: one of <code>&#34;set&#34;</code>, <code>&#34;not_set&#34;</code>, <code>&#34;unreadable&#34;</code></p>
 <h3 id="shapeSecurityLogKind">Shape <code>SecurityLogKind</code></h3>
@@ -5297,18 +5166,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>status</code></td><td>integer</td><td>no</td><td><code>100</code> to <code>599</code></td></tr>
 </tbody>
 </table>
-<h3 id="shapeUpstreamCalls">Shape <code>UpstreamCalls</code></h3>
-<p>An answer may carry members not listed here; a client ignores them.</p>
-<table>
-<caption>Members of UpstreamCalls</caption>
-<thead>
-<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
-</thead>
-<tbody>
-<tr><td><code>buckets</code></td><td>array of <a href="#shapeCallBucket"><code>CallBucket</code></a> or null</td><td>yes</td><td></td></tr>
-<tr><td><code>latency_bounds_ms</code></td><td>array of integer or null</td><td>yes</td><td></td></tr>
-</tbody>
-</table>
 <h3 id="shapeVerdict">Shape <code>Verdict</code></h3>
 <p>Type: one of <code>&#34;have_best&#34;</code>, <code>&#34;have_alt&#34;</code>, <code>&#34;have_older_revision&#34;</code>, <code>&#34;have_unlisted&#34;</code>, <code>&#34;unverified&#34;</code>, <code>&#34;unattributed&#34;</code>, <code>&#34;withheld&#34;</code>, <code>&#34;no_file&#34;</code>, <code>&#34;not_on_seadex&#34;</code></p>
 <h3 id="shapeWork">Shape <code>Work</code></h3>
@@ -5326,7 +5183,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 </section>
 </main>
 <footer>
-<p>Generated by wiregen from the OpenAPI document; wire version <code>6d789145aa19e6cf</code>.</p>
+<p>Generated by wiregen from the OpenAPI document; wire version <code>0330046c6045c76d</code>.</p>
 </footer>
 </body>
 </html>

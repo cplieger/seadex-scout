@@ -27,7 +27,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/store"
-	"github.com/cplieger/seadex-scout/internal/telemetry"
 	"github.com/cplieger/seadex-scout/internal/wire"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
@@ -132,8 +131,8 @@ func TestProductPortSplitsIntoTwoTrees(t *testing.T) {
 // keySetNonePresented is a feed with a key set that no request presents.
 type keySetNonePresented struct{}
 
-func (keySetNonePresented) Verify(context.Context, string) (telemetry.Key, error) {
-	return telemetry.Key{}, feedkeys.ErrRefused
+func (keySetNonePresented) Verify(context.Context, string) (uint64, error) {
+	return 0, feedkeys.ErrRefused
 }
 
 func TestTorznabIgnoresASessionCookie(t *testing.T) {
@@ -211,18 +210,18 @@ func TestTorznabHostCheck(t *testing.T) {
 // bustedKeys is a feed whose keys cannot be read.
 type bustedKeys struct{}
 
-func (bustedKeys) Verify(context.Context, string) (telemetry.Key, error) {
-	return telemetry.Key{}, errors.New("the feed keys table cannot be read")
+func (bustedKeys) Verify(context.Context, string) (uint64, error) {
+	return 0, errors.New("the feed keys table cannot be read")
 }
 
-// keyK verifies the key "k" alone, as the environment key.
+// keyK verifies the key "k" alone.
 type keyK struct{}
 
-func (keyK) Verify(_ context.Context, presented string) (telemetry.Key, error) {
+func (keyK) Verify(_ context.Context, presented string) (uint64, error) {
 	if presented != "k" {
-		return telemetry.Key{}, feedkeys.ErrRefused
+		return 0, feedkeys.ErrRefused
 	}
-	return telemetry.Key{Env: true}, nil
+	return 1, nil
 }
 
 // TestTorznabTreeHeaders: every answer of the Torznab tree, the host

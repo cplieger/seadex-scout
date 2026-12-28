@@ -104,15 +104,11 @@ func (rd *Reads) feedKeys(ctx context.Context, _ httpwire.Call[none, none, none,
 		if err != nil {
 			return err
 		}
-		ids := make([]uint64, 0, len(keys))
-		for i := range keys {
-			ids = append(ids, keys[i].ID)
-		}
-		used, err := rd.Telemetry.LastUses(r, ids)
+		used := rd.Requests.LastUses()
 		for i := range keys {
 			out.Keys = append(out.Keys, projectFeedKey(&keys[i], used))
 		}
-		return err
+		return nil
 	})
 	return out, err
 }

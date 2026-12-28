@@ -11,33 +11,24 @@ import (
 // component's own write.
 var OpOutsideSignIn = store.Op{Name: "credentials.outside_sign_in", Kind: store.KindObserve}
 
-// CredentialsDetail is the credentials component's stored facts: the
-// refused feed requests, and the account last signed in from outside the
-// LAN while the second factor is off. An outbound key's verdict is its
-// gate's, read when an answer is built (GateReads).
-type CredentialsDetail struct {
-	OutsideSignIn   string
-	FeedRejected24h int
-}
-
 // SecondFactorSwitch reads whether the Security part, as r holds it, has
 // the second factor off. The part owns the switch; the credentials
 // component reads it at every judgement and stores no copy.
 type SecondFactorSwitch func(r *bolttable.ReadTx) (off bool, err error)
 
 type credentialsObs struct {
-	OutsideSignIn   string `json:"outside_sign_in,omitempty"`
-	FeedRejected24h int    `json:"feed_rejected_24h,omitempty"`
+	OutsideSignIn string `json:"outside_sign_in,omitempty"`
+	FeedRefused   bool   `json:"feed_refused,omitempty"`
 }
 
 func (o *credentialsObs) facts(secondFactorOff bool) CredentialsFacts {
-	return CredentialsFacts{FeedRejected24h: o.FeedRejected24h, SecondFactorOff: secondFactorOff, OutsideSignIn: o.OutsideSignIn}
+	return CredentialsFacts{FeedRefused: o.FeedRefused, SecondFactorOff: secondFactorOff, OutsideSignIn: o.OutsideSignIn}
 }
 
-// ObserveFeedRejections writes the credentials component at now with n, the
-// feed requests of the last 24 hours that presented no known key.
-func (t *Tables) ObserveFeedRejections(tx *store.Tx, n int, now time.Time) (Verdict, error) {
-	return t.observeCredentials(tx, now, func(o *credentialsObs) { o.FeedRejected24h = n })
+// ObserveFeedRefusals writes the credentials component at now, refused when
+// a feed request presented no known key in the last 24 hours.
+func (t *Tables) ObserveFeedRefusals(tx *store.Tx, refused bool, now time.Time) (Verdict, error) {
+	return t.observeCredentials(tx, now, func(o *credentialsObs) { o.FeedRefused = refused })
 }
 
 // ObserveSecondFactor judges the credentials component at now against the
@@ -56,7 +47,7 @@ func (t *Tables) ObserveOutsideSignIn(tx *store.Tx, username string, now time.Ti
 // observeCredentials applies change to the stored credentials facts and
 // judges them at now with the switch as tx reads it, so a reset health
 // namespace is judged right at its first observation. Each writer changes
-// only its own facts, so the feed sink and a sign-in never undo each other.
+// only its own facts, so the feed's watch and a sign-in never undo each other.
 // With a second factor required no outside sign-in is kept.
 func (t *Tables) observeCredentials(tx *store.Tx, now time.Time, change func(*credentialsObs)) (Verdict, error) {
 	off, err := t.secondFactorOff(tx.Read())
@@ -78,12 +69,10 @@ func (t *Tables) observeCredentials(tx *store.Tx, now time.Time, change func(*cr
 	return v, t.observe(tx, id, "", v, nil, &obs, now)
 }
 
-// CredentialsDetail reads the credentials component's stored facts, empty
-// before its first observation.
-func (t *Tables) CredentialsDetail(r *bolttable.ReadTx) (CredentialsDetail, error) {
+// OutsideSignIn reads the account last signed in from outside the LAN while
+// the second factor is off, "" for none. An outbound key's verdict is its
+// gate's, read when an answer is built (GateReads).
+func (t *Tables) OutsideSignIn(r *bolttable.ReadTx) (string, error) {
 	row, _, err := t.observations.Get(r, []byte(ComponentID(KindCredentials, "")))
-	if err != nil {
-		return CredentialsDetail{}, err
-	}
-	return CredentialsDetail{OutsideSignIn: row.Credentials.OutsideSignIn, FeedRejected24h: row.Credentials.FeedRejected24h}, nil
+	return row.Credentials.OutsideSignIn, err
 }

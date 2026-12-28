@@ -44,12 +44,6 @@ var boundCases = map[string]boundCase{
 		body:  `{"items":[{"release_key":"0123456789abcdef0123456789abcdef","arr":"sonarr","al_id":%d}]}`,
 		field: "items[0].al_id", top: topALID,
 	},
-	"settings.save body key_id": {
-		method: http.MethodPut, target: "/api/v1/settings/indexer", ifMatch: `"0"`,
-		body: `{"indexer":{"nyaa_torznab_url":"","ab_torznab_url":"",` +
-			`"expected_callers":[{"arr":"sonarr","route":"nyaa","key_id":%d,"env_key":false}]}}`,
-		field: "indexer.expected_callers[0].key_id", top: topSafe,
-	},
 }
 
 // The decoder's refusals of a value outside its type's range.

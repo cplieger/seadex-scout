@@ -112,9 +112,6 @@ func TestSecretSaves(t *testing.T) {
 		if got[settings.SecretProwlarrKey].Value.Reveal() != "pk" || got[settings.SecretABPasskey].State != settings.SecretSet {
 			t.Errorf("indexer secrets = %v, %v", got[settings.SecretProwlarrKey].State, got[settings.SecretABPasskey].State)
 		}
-		if _, ok := got[settings.SecretFeedKey]; ok {
-			t.Error("the feed key reads as a stored secret; it is read from the environment alone")
-		}
 	})
 
 	t.Run("a save that omits a secret keeps it", func(t *testing.T) {

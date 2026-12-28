@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/cplieger/go/callgate"
-	"github.com/cplieger/go/httpclient"
 	"github.com/cplieger/go/masked"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/indexer"
@@ -21,13 +20,12 @@ import (
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
-	"github.com/cplieger/seadex-scout/internal/telemetry"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
 // seedHealth stores Sonarr's walk Failing on the leaky 500 with one series
 // unread, Radarr OK, an ended Sonarr episode from 100 days ago and one from
-// 10 days ago, and an indexer listener with one expected caller.
+// 10 days ago, and an indexer listener that is OK.
 func seedHealth(t *testing.T, f *readsFixture) {
 	t.Helper()
 	old, recent := readsT0.Add(-100*24*time.Hour), readsT0.Add(-10*24*time.Hour)
@@ -52,23 +50,11 @@ func seedHealth(t *testing.T, f *readsFixture) {
 		_, err := f.rd.Health.ObserveArr(tx, "radarr", healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkComplete}, nil, readsT0)
 		return err
 	})
-	recorded := readsT0.Add(-2 * time.Hour)
 	f.write(t, func(tx *store.Tx) error {
-		ix := &settings.Indexer{
-			NyaaTorznabURL:  "http://prowlarr:9696/1/api",
-			ExpectedCallers: []settings.ExpectedCaller{{Arr: "sonarr", Route: settings.RouteProwlarr, EnvKey: true}},
+		if _, err := f.rd.Settings.Apply(tx, &settings.Indexer{NyaaTorznabURL: "http://prowlarr:9696/1/api"}, 0, readsT0); err != nil {
+			return err
 		}
-		_, err := f.rd.Settings.Apply(tx, ix, 0, recorded)
-		return err
-	})
-	read := readsT0.Add(-time.Hour)
-	f.write(t, func(tx *store.Tx) error {
-		pair := healthstate.PairID{Class: "tv", EnvKey: true}
-		_, err := f.rd.Health.ObserveIndexer(tx, &healthstate.IndexerFacts{
-			Now: readsT0, Configured: true,
-			Pairs:   []healthstate.ReadPair{{ID: pair, Reads: []time.Time{read}}},
-			Callers: []healthstate.CallerFacts{{Arr: "sonarr", RecordedAt: recorded, Pair: pair, Reads: []time.Time{read}}},
-		}, []string{"tv"})
+		_, err := f.rd.Health.ObserveIndexer(tx, healthstate.IndexerFacts{Configured: true}, readsT0)
 		return err
 	})
 }
@@ -154,8 +140,8 @@ func TestHealthDetailRead(t *testing.T) {
 		if want := readsT0.Add(-10 * 24 * time.Hour); !d.Episodes[1].Started.Equal(want) {
 			t.Errorf("older episode started %v, want %v", d.Episodes[1].Started, want)
 		}
-		if d.Component.State != wire.HealthFailing || d.Indexer != nil {
-			t.Errorf("component = %+v, indexer = %+v", d.Component, d.Indexer)
+		if d.Component.State != wire.HealthFailing {
+			t.Errorf("component = %+v, want failing", d.Component)
 		}
 	})
 	t.Run("an arr's unread series with their failures", func(t *testing.T) {
@@ -165,23 +151,6 @@ func TestHealthDetailRead(t *testing.T) {
 		}
 		if fl := d.Walk.Unread[0].Failure; fl == nil || fl.Code != wire.ArrStatus || strings.Contains(fl.Detail, passkeySentinel) {
 			t.Errorf("unread failure = %+v", fl)
-		}
-	})
-	t.Run("the indexer listener's callers and pairs", func(t *testing.T) {
-		d := f.detail(t, "indexer")
-		if d.Indexer == nil || len(d.Indexer.Callers) != 1 || len(d.Indexer.Pairs) != 1 {
-			t.Fatalf("indexer = %+v", d.Indexer)
-		}
-		c, p := d.Indexer.Callers[0], d.Indexer.Pairs[0]
-		read := readsT0.Add(-time.Hour)
-		if c.Arr != wire.ArrSonarr || c.Route != settings.RouteProwlarr || c.Key != 0 || c.LastRead == nil || !c.LastRead.Equal(read) {
-			t.Errorf("caller = %+v", c)
-		}
-		if c.State != string(healthstate.CallerReadOnce) {
-			t.Errorf("caller state = %s, want %s", c.State, healthstate.CallerReadOnce)
-		}
-		if p.Class != "tv" || p.Key != 0 || !p.LastRead.Equal(read) {
-			t.Errorf("pair = %+v", p)
 		}
 	})
 	t.Run("the SeaDex component counts the tags the census left out", func(t *testing.T) {
@@ -293,12 +262,13 @@ func TestHealthDetailCredentials(t *testing.T) {
 	t.Run("each outbound secret's state and verdict", func(t *testing.T) {
 		f := newReadsFixture(t)
 		f.rd.Held = heldOf(map[settings.SecretName]settings.Secret{settings.SecretSonarrAPIKey: set, settings.SecretProwlarrKey: set})
+		f.rd.Requests = feedRequests{refused: 3, last: offAt}
 		f.rd.Gates = gateReads(&healthstate.GateReads{Keys: map[string]healthstate.KeyRead{
 			sonarr:   {Code: callgate.StateCredentialWait, Until: waitUntil, Upstream: "arr:sonarr"},
 			prowlarr: {Code: callgate.StateCredentialDisabled, At: offAt, Upstream: "prowlarr:nyaa"},
 		}})
 		f.write(t, func(tx *store.Tx) error {
-			_, err := f.rd.Health.ObserveFeedRejections(tx, 3, readsT0)
+			_, err := f.rd.Health.ObserveFeedRefusals(tx, true, readsT0)
 			return err
 		})
 		d := f.detail(t, "credentials")
@@ -306,8 +276,8 @@ func TestHealthDetailCredentials(t *testing.T) {
 			t.Fatalf("detail = %+v, want Failing credential_disabled from the gate, with no stored since, and its credentials facts", d)
 		}
 		c := d.Credentials
-		if c.FeedRejected24h != 3 {
-			t.Errorf("feed rejections = %d, want 3", c.FeedRejected24h)
+		if c.FeedRefused != 3 || c.FeedRefusedAt == nil || !c.FeedRefusedAt.Equal(offAt) {
+			t.Errorf("refused feed requests = %d, last %v, want 3, last %v", c.FeedRefused, c.FeedRefusedAt, offAt)
 		}
 		var paths []string
 		for i := range c.Secrets {
@@ -643,83 +613,4 @@ func TestHealthHostSettingRefused(t *testing.T) {
 			t.Errorf("notices = %+v", got.Notices)
 		}
 	})
-}
-
-// TestHealthDetailCalls: an upstream's detail carries its call buckets of
-// the kept 14 days with the latency bounds they count by; a component
-// that is no upstream carries none.
-func TestHealthDetailCalls(t *testing.T) {
-	f := newReadsFixture(t)
-	f.write(t, func(tx *store.Tx) error {
-		_, err := f.rd.Health.ObserveArr(tx, "sonarr", healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkComplete}, nil, readsT0)
-		return err
-	})
-	at := readsT0
-	folder := telemetry.NewFolder(f.st, f.rd.Telemetry, func() time.Time { return at })
-	seadex := folder.Calls("seadex")
-	call := func(obs httpclient.Observer, err error, tries ...httpclient.Attempt) {
-		for _, a := range tries {
-			obs.Attempt(a)
-		}
-		obs.Outcome(httpclient.Outcome{Err: err, Attempts: len(tries)})
-	}
-	hour := readsT0.Add(-3 * time.Hour)
-	at = hour.Add(10 * time.Minute)
-	call(seadex, nil,
-		httpclient.Attempt{Duration: 50 * time.Millisecond, Status: http.StatusTooManyRequests, Wait: time.Second},
-		httpclient.Attempt{Duration: 2 * time.Second, Status: http.StatusOK})
-	call(seadex, httpclient.ErrUnauthorized, httpclient.Attempt{Duration: 100 * time.Millisecond, Status: http.StatusUnauthorized})
-	call(seadex, httpclient.ErrRateLimited, httpclient.Attempt{Duration: 40 * time.Second, Status: http.StatusTooManyRequests})
-	at = readsT0.Add(-telemetry.Kept - time.Minute)
-	call(seadex, nil, httpclient.Attempt{Duration: time.Millisecond})
-	at = readsT0
-	call(folder.Calls("arr:sonarr"), nil, httpclient.Attempt{Duration: time.Millisecond})
-	if err := folder.Flush(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	bounds := []wire.Millis{100, 300, 1000, 3000, 10000, 30000}
-	t.Run("an upstream's hours inside the kept window", func(t *testing.T) {
-		d := f.detail(t, "seadex")
-		if d.Calls == nil {
-			t.Fatalf("seadex's detail carries no calls: %+v", d)
-		}
-		if !slices.Equal(d.Calls.LatencyBoundsMS, bounds) {
-			t.Errorf("latency bounds = %v, want %v", d.Calls.LatencyBoundsMS, bounds)
-		}
-		if len(d.Calls.Buckets) != 1 {
-			t.Fatalf("buckets = %+v, want the hour of %v only (the hour started before the cutoff left out)", d.Calls.Buckets, hour)
-		}
-		b := d.Calls.Buckets[0]
-		if !b.Hour.Equal(hour) || b.Calls != 3 || b.Attempts != 4 || b.Retries != 1 || b.Waits != 1 {
-			t.Errorf("bucket = %+v, want the hour %v: 3 calls, 4 tries, 1 retry, 1 wait", b, hour)
-		}
-		if want := []wire.Count{2, 0, 0, 1, 0, 0, 1}; !slices.Equal(b.Latency, want) {
-			t.Errorf("latency = %v, want %v (50 ms and 100 ms, 2 s, 40 s)", b.Latency, want)
-		}
-		if want := []wire.CallFailures{{Class: wire.CallAuth, Count: 1}, {Class: wire.CallRateLimit, Count: 1}}; !slices.Equal(b.Failures, want) {
-			t.Errorf("failures = %+v, want %+v", b.Failures, want)
-		}
-	})
-	t.Run("an arr's own calls", func(t *testing.T) {
-		d := f.detail(t, "arr:sonarr")
-		if d.Calls == nil || len(d.Calls.Buckets) != 1 || d.Calls.Buckets[0].Calls != 1 || !d.Calls.Buckets[0].Hour.Equal(readsT0) {
-			t.Errorf("sonarr's calls = %+v, want its one call at %v", d.Calls, readsT0)
-		}
-		if b := d.Calls; b != nil && len(b.Buckets) == 1 && b.Buckets[0].Failures == nil {
-			t.Error("a bucket with no failure answers no failures list")
-		}
-	})
-	t.Run("an upstream with no call", func(t *testing.T) {
-		d := f.detail(t, "anilist")
-		if d.Calls == nil || d.Calls.Buckets == nil || len(d.Calls.Buckets) != 0 || !slices.Equal(d.Calls.LatencyBoundsMS, bounds) {
-			t.Errorf("anilist's calls = %+v, want the bounds and no bucket", d.Calls)
-		}
-	})
-	for _, id := range []string{"scout", "credentials", "store"} {
-		t.Run("no calls on "+id, func(t *testing.T) {
-			if d := f.detail(t, id); d.Calls != nil {
-				t.Errorf("%s's detail carries calls %+v", id, d.Calls)
-			}
-		})
-	}
 }

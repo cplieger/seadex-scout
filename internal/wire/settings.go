@@ -67,12 +67,11 @@ type ArrConnectionSave struct {
 // IndexerSave is the Indexer part as a save sends it, with its write-only
 // secrets as ConnectionsSave's.
 type IndexerSave struct {
-	ProwlarrKey     *string          `json:"prowlarr_key,omitempty"`
-	ABPasskey       *string          `json:"ab_passkey,omitempty"`
-	NyaaTorznabURL  string           `json:"nyaa_torznab_url"`
-	ABTorznabURL    string           `json:"ab_torznab_url"`
-	ExpectedCallers []ExpectedCaller `json:"expected_callers"`
-	Clear           []string         `json:"clear,omitempty"`
+	ProwlarrKey    *string  `json:"prowlarr_key,omitempty"`
+	ABPasskey      *string  `json:"ab_passkey,omitempty"`
+	NyaaTorznabURL string   `json:"nyaa_torznab_url"`
+	ABTorznabURL   string   `json:"ab_torznab_url"`
+	Clear          []string `json:"clear,omitempty"`
 }
 
 // SecuritySave is the Security part as a save sends it. ConfirmRPIDMove
@@ -133,14 +132,6 @@ type SecretEntry struct {
 	Change SecretChange `json:"change,omitzero"`
 }
 
-// EnvSecret is SEADEX_SCOUT_FEED_KEY's state: the variable it is read from,
-// whether a value is set and, once set, the channel it came from.
-type EnvSecret struct {
-	Env    string       `json:"env"`
-	State  SecretState  `json:"state"`
-	Source SecretSource `json:"source,omitzero"`
-}
-
 // ConnectionsSettings is the Sonarr and Radarr connections part.
 type ConnectionsSettings struct {
 	Sonarr ArrConnection `json:"sonarr"`
@@ -181,22 +172,11 @@ type DisplaySettings struct {
 	ShortcutsOff       bool     `json:"shortcuts_off"`
 }
 
-// IndexerSettings is the Torznab feed's part with SEADEX_SCOUT_FEED_KEY's
-// state; its stored secrets' states are in the part's secrets.
+// IndexerSettings is the Torznab feed's part; its secrets' states are in the
+// part's secrets.
 type IndexerSettings struct {
-	FeedKey         EnvSecret        `json:"feed_key"`
-	NyaaTorznabURL  string           `json:"nyaa_torznab_url"`
-	ABTorznabURL    string           `json:"ab_torznab_url"`
-	ExpectedCallers []ExpectedCaller `json:"expected_callers"`
-}
-
-// ExpectedCaller is one arr's expected read of the feed: by its route, with
-// a stored feed key (KeyID) or SEADEX_SCOUT_FEED_KEY's (EnvKey).
-type ExpectedCaller struct {
-	Arr    Arr        `json:"arr"`
-	Route  string     `json:"route"`
-	KeyID  FeedKeyRef `json:"key_id,omitzero"`
-	EnvKey bool       `json:"env_key"`
+	NyaaTorznabURL string `json:"nyaa_torznab_url"`
+	ABTorznabURL   string `json:"ab_torznab_url"`
 }
 
 // SecuritySettings is the sign-in and exposure part.

@@ -257,7 +257,7 @@ func TestSwitchOnStoredElsewhereClearsOutsideSignIn(t *testing.T) {
 		if _, err := p.deps.schema.settings.Apply(tx, &on, version, now); err != nil {
 			return err
 		}
-		_, err := p.deps.schema.health.ObserveFeedRejections(tx, 0, now)
+		_, err := p.deps.schema.health.ObserveFeedRefusals(tx, false, now)
 		return err
 	})
 	if err != nil {

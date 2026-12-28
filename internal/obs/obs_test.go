@@ -108,7 +108,7 @@ func TestClocks(t *testing.T) {
 }
 
 func problemLabels(p obs.Problem) map[string]string {
-	return map[string]string{"class": p.Class, "condition": p.Condition, "arr": p.Arr, "secret": p.Secret, "caller": p.Caller}
+	return map[string]string{"class": p.Class, "condition": p.Condition, "arr": p.Arr, "secret": p.Secret}
 }
 
 // TestSeriesTable pins each family obs serves: its name, type, label names in
@@ -126,7 +126,7 @@ func TestSeriesTable(t *testing.T) {
 		{storeOpen, measure.TypeGauge, nil},
 		{deadline, measure.TypeGauge, nil},
 		{fullCheck, measure.TypeGauge, nil},
-		{problem, measure.TypeGauge, []string{"class", "condition", "arr", "secret", "caller"}},
+		{problem, measure.TypeGauge, []string{"class", "condition", "arr", "secret"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f, ok := fams[tc.name]

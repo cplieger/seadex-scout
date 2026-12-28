@@ -5,7 +5,6 @@ import type {
   ActivityKind,
   Arr,
   ArrFailure,
-  CallFailure,
   ComponentKind,
   Envelope,
   FeedWithheld,
@@ -30,7 +29,6 @@ import type {
   Scope,
   SearchNote,
   SecretChange,
-  SecretSource,
   SecretState,
   SecurityLogKind,
   TagState,
@@ -324,9 +322,6 @@ const SECRET_CHANGE: Labels<SecretChange> = {
 };
 export const secretChangeLabel = (v: SecretChange): string => SECRET_CHANGE[v];
 
-const SECRET_SOURCE: Labels<SecretSource> = { env: "environment variable", file: "file" };
-export const secretSourceLabel = (v: SecretSource): string => SECRET_SOURCE[v];
-
 const PROWLARR_CLASS: Labels<ProwlarrClass> = {
   credentials: "Prowlarr refused the key",
   rate_limited: "Prowlarr is limiting requests",
@@ -335,15 +330,6 @@ const PROWLARR_CLASS: Labels<ProwlarrClass> = {
   unavailable: "Prowlarr could not be reached",
 };
 export const prowlarrClassLabel = (v: ProwlarrClass): string => PROWLARR_CLASS[v];
-
-const CALL_FAILURE: Labels<CallFailure> = {
-  transient: "Temporary error",
-  permanent: "Request refused",
-  auth: "Credentials refused",
-  rate_limit: "Rate limited",
-  too_large: "Answer too large",
-};
-export const callFailureLabel = (v: CallFailure): string => CALL_FAILURE[v];
 
 const HARVEST_LATCH: Labels<HarvestLatch> = {
   malformed: "A title search's answer could not be read",

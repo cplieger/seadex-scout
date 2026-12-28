@@ -29,7 +29,7 @@ type LoopID string
 const (
 	LoopPasses    LoopID = "passes"
 	LoopArrWatch  LoopID = "arr_watch"
-	LoopTelemetry LoopID = "telemetry"
+	LoopFeed      LoopID = "feed"
 	LoopStoreCare LoopID = "store_care"
 )
 
@@ -51,7 +51,7 @@ var (
 	}{
 		{LoopPasses, "the pass executor has stopped finishing passes"},
 		{LoopArrWatch, "the arr watch loop has stopped"},
-		{LoopTelemetry, "the telemetry loop has stopped"},
+		{LoopFeed, "the feed watch loop has stopped"},
 		{LoopStoreCare, "the store care loop has stopped"},
 	}
 	openClasses = []OpenClass{ClassUnreadable, ClassFormat, ClassResetFailed}

@@ -230,7 +230,6 @@ var wallClockAllowed = map[string]string{
 	"internal/scout/scout.go:newCore":                         "Deps.Now's nil default; the root passes the daemon's clock",
 	"internal/indexer/indexer.go:New":                         "Config.Now's nil default; the root passes the daemon's clock",
 	"internal/indexer/writer.go:NewFeedWriter":                "FeedWriterConfig.Now's nil default; the root passes the daemon's clock",
-	"internal/telemetry/sink.go:NewSink":                      "the nil now default; the root passes the daemon's clock",
 	"internal/server/reads.go:(*Reads).now":                   "Reads.Now's nil default; the root passes the daemon's clock",
 	"internal/store/open.go:(*Options).now":                   "Options.Now's nil default; the root passes the daemon's clock",
 }

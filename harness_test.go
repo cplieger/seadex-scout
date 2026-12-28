@@ -24,11 +24,11 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/animap/mapread"
 	"github.com/cplieger/bolttable"
-	"github.com/cplieger/go/envx"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/masked"
 	"github.com/cplieger/go/sealed"
 	"github.com/cplieger/go/sse/v2/ssetest"
+	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/mapping"
@@ -96,8 +96,6 @@ type harnessOptions struct {
 	feed bool
 	// abFeed also sets the AnimeBytes Torznab URL over the Prowlarr fake.
 	abFeed bool
-	// expectedCallers are the Indexer part's expected callers.
-	expectedCallers []settings.ExpectedCaller
 	// feedExcludeTags are the SeaDex tags filters.exclude_tags keeps out of
 	// the feed.
 	feedExcludeTags []string
@@ -387,8 +385,8 @@ func storeDeps(t testing.TB, path string, marks *healthmark.Status) composeDeps 
 	}
 }
 
-// testSecrets are a test's secrets: the five stored ones and
-// SEADEX_SCOUT_FEED_KEY, "" for one that is not set.
+// testSecrets are a test's secrets, "" for one that is not set: the five of
+// Settings and feedKey, the text of a feed key named harnessFeedKey.
 type testSecrets struct {
 	sonarrKey, radarrKey, prowlarrKey, abPasskey, feedKey, oidcSecret string
 }
@@ -398,7 +396,7 @@ func (s *testSecrets) byName() map[settings.SecretName]string {
 	return map[settings.SecretName]string{
 		settings.SecretSonarrAPIKey: s.sonarrKey, settings.SecretRadarrAPIKey: s.radarrKey,
 		settings.SecretProwlarrKey: s.prowlarrKey, settings.SecretABPasskey: s.abPasskey,
-		settings.SecretFeedKey: s.feedKey, settings.SecretOIDCClientSecret: s.oidcSecret,
+		settings.SecretOIDCClientSecret: s.oidcSecret,
 	}
 }
 
@@ -406,17 +404,13 @@ func (s *testSecrets) byName() map[settings.SecretName]string {
 func (s *testSecrets) held() *heldSecrets {
 	stored := map[settings.SecretName]settings.Secret{}
 	values := s.byName()
-	for _, name := range settings.StoredSecrets() {
+	for _, name := range settings.SecretNames() {
 		stored[name] = settings.Secret{State: settings.SecretNotSet}
 		if v := values[name]; v != "" {
 			stored[name] = settings.Secret{Value: masked.NewSecret(v), State: settings.SecretSet}
 		}
 	}
-	feed := feedKeyEnv{value: s.feedKey}
-	if s.feedKey != "" {
-		feed.source = envx.SecretSourceEnv
-	}
-	return newHeldSecrets(stored, feed)
+	return newHeldSecrets(stored)
 }
 
 // arrKeys are s's arr keys as an arr set is built with them.
@@ -449,13 +443,33 @@ var harnessKeys = testSecrets{sonarrKey: "test-key", radarrKey: "test-key", prow
 // stored secret.
 func differs(stored map[settings.SecretName]settings.Secret, keys *testSecrets) bool {
 	values := keys.byName()
-	for _, name := range settings.StoredSecrets() {
+	for _, name := range settings.SecretNames() {
 		want, have := values[name], stored[name]
 		if (want == "") != (have.State == settings.SecretNotSet) || (want != "" && have.Value.Reveal() != want) {
 			return true
 		}
 	}
 	return false
+}
+
+// harnessFeedKey names the feed key testSecrets.feedKey is the text of.
+const harnessFeedKey = "Harness"
+
+// seedFeedKey stores text as the feed key harnessFeedKey once; "" stores
+// none.
+func seedFeedKey(ctx context.Context, st *store.Store, t *feedkeys.Tables, at time.Time, text string) error {
+	if text == "" {
+		return nil
+	}
+	hash := []byte(access.APIKeyHash(text).Reveal())
+	err := st.Write(ctx, feedkeys.OpWrite, func(tx *store.Tx) error {
+		_, err := t.Create(tx, &feedkeys.New{Name: harnessFeedKey, Hash: hash}, at)
+		return err
+	})
+	if errors.Is(err, feedkeys.ErrDuplicateHash) {
+		return nil
+	}
+	return err
 }
 
 // seedSecretRows is a compose seed step that saves keys' stored secrets as
@@ -479,7 +493,7 @@ func seedSecretRows(t *settings.Tables, now func() time.Time, keys *testSecrets)
 			}
 			values := keys.byName()
 			edits := map[settings.PartName]*settings.SecretEdit{}
-			for _, name := range settings.StoredSecrets() {
+			for _, name := range settings.SecretNames() {
 				part, path, _ := settings.SecretField(name)
 				want, have := values[name], stored[name]
 				e := edits[part]
@@ -521,7 +535,7 @@ func seedSecretRows(t *settings.Tables, now func() time.Time, keys *testSecrets)
 }
 
 // parts are the settings a pass harness runs under: both arrs on over up,
-// o's filters, o's expected callers, and the Nyaa Torznab URL over up's
+// o's filters, and the Nyaa Torznab URL over up's
 // Prowlarr when o.feed (the AnimeBytes one when o.abFeed).
 func (o *harnessOptions) parts(up *upstreamFakes) []settings.Part {
 	filters := &settings.Filters{ExcludeSpecials: o.excludeSpecials}
@@ -531,7 +545,7 @@ func (o *harnessOptions) parts(up *upstreamFakes) []settings.Part {
 		}
 		filters.ExcludeTags[tag] = []string{"feed"}
 	}
-	ix := &settings.Indexer{ExpectedCallers: o.expectedCallers}
+	ix := &settings.Indexer{}
 	if o.feed {
 		ix.NyaaTorznabURL = up.prowlarr.URL + "/1/api"
 	}
@@ -787,7 +801,6 @@ func (p *passHarness) compose(t harnessT, o harnessOptions) {
 	p.deps.listen.proxies = o.trustedProxies
 	p.deps.keyWait = o.keyWait
 	keys := cmp.Or(o.keys, &harnessKeys)
-	p.deps.feed = keys.held().feed
 	if seed != nil {
 		rows := seedSecretRows(s.settings, now, keys)
 		parts := seed
@@ -795,7 +808,10 @@ func (p *passHarness) compose(t harnessT, o harnessOptions) {
 			if err := parts(ctx, st); err != nil {
 				return err
 			}
-			return rows(ctx, st)
+			if err := rows(ctx, st); err != nil {
+				return err
+			}
+			return seedFeedKey(ctx, st, s.feedKeys, now(), keys.feedKey)
 		}
 	}
 	c, held, err := compose(t.Context(), &p.deps)

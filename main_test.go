@@ -565,7 +565,7 @@ func radarrRoutes() map[string]arrRoute {
 // are conn's.
 func newTestArrSet(t *testing.T, conn *settings.Connections, keys *testSecrets) arrSet {
 	t.Helper()
-	a := newArrSet(t.Context(), conn, arrTags{}, keys.arrKeys(), testGates(t, conn), nil, time.Now)
+	a := newArrSet(t.Context(), conn, arrTags{}, keys.arrKeys(), testGates(t, conn), time.Now)
 	t.Cleanup(a.close)
 	return a
 }
@@ -936,14 +936,14 @@ func TestLogArrStartupFailureClassifies(t *testing.T) {
 // which is what makes the compare cycle's in-process handover nil.
 func TestBuildIndexer(t *testing.T) {
 	bi := indexerOnStore(t, &settings.Indexer{NyaaTorznabURL: "http://prowlarr:9696/22/api"}, &testSecrets{feedKey: "feed-key"})
-	if bi.indexer == nil || bi.sink == nil {
-		t.Fatalf("indexer %v, sink %v; want a wired Torznab feed server and its request sink", bi.indexer, bi.sink)
+	if bi.indexer == nil || bi.facts == nil {
+		t.Fatalf("indexer %v, facts %v; want a wired Torznab feed server and its facts", bi.indexer, bi.facts)
 	}
 	bi.cleanup()
 
 	unconfigured := indexerOnStore(t, &settings.Indexer{}, &testSecrets{})
-	if unconfigured.indexer != nil || unconfigured.sink != nil {
-		t.Error("an unconfigured feed built a server or a sink, want none (the Torznab tree answers 503)")
+	if unconfigured.indexer != nil || unconfigured.facts != nil {
+		t.Error("an unconfigured feed built a server or facts, want none (the Torznab tree answers 503)")
 	}
 	unconfigured.cleanup()
 }
@@ -1324,19 +1324,6 @@ func waitHealthz(t *testing.T, s *server.Server, want int) (int, string) {
 		code, body := getHealthz(t, s)
 		if code == want || time.Now().After(deadline) {
 			return code, body
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-}
-
-// waitFailing polls marks' failing checks until they are want, failing
-// after 10 seconds; it returns the last list.
-func waitFailing(marks *healthmark.Status, want []string) []string {
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		got := failingHealth(marks)
-		if slices.Equal(got, want) || time.Now().After(deadline) {
-			return got
 		}
 		time.Sleep(20 * time.Millisecond)
 	}

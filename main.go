@@ -300,7 +300,7 @@ func run() error {
 	adminDone := serveAdmin(ctx, adminLn, adminCommands{c: &c})
 	defer func() { <-adminDone }()
 
-	stopListener := startListener(ctx, listeners, &c)
+	stopListener := startListener(ctx, listeners)
 	defer func() {
 		stopListener()
 		c.indexer.cleanup()
@@ -329,6 +329,7 @@ func run() error {
 	})
 	loops.Go(func() { runCare(ctx, &c) })
 	loops.Go(func() { runWatch(ctx, &c) })
+	loops.Go(func() { runFeedWatch(ctx, &c) })
 
 	<-ctx.Done()
 	loops.Wait()
@@ -408,7 +409,7 @@ func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sock
 		return err
 	}
 	adminDone := serveAdmin(ctx, sockets.admin, admin.Hold(string(held.Reason)))
-	stopListener := startListener(ctx, listeners, nil)
+	stopListener := startListener(ctx, listeners)
 	serveHold(ctx, held, deps.open.BackupDir, deps.marks)
 	stopListener()
 	<-adminDone
@@ -472,23 +473,9 @@ func ownHealth(ctx context.Context, marks *healthmark.Status) {
 	}()
 }
 
-// startListener serves ls and runs c's request sink (runSink) in goroutines,
-// returning the func that stops both listeners, waits up to stopWait for
-// their drain, then stops the sink after its last flush. The sink outlives
-// ctx so the requests the drain answers are still stored; a nil c runs no
-// sink.
-func startListener(ctx context.Context, ls *server.Listeners, c *composed) func() {
-	sinkCtx, stopSink := context.WithCancel(context.WithoutCancel(ctx))
-	sinkDone := make(chan struct{})
-	go func() {
-		defer close(sinkDone)
-		if c == nil {
-			return
-		}
-		if err := runSink(sinkCtx, c); err != nil {
-			slog.Warn("telemetry's last flush failed; its request records are lost", "error", err)
-		}
-	}()
+// startListener serves ls in a goroutine, returning the func that stops both
+// listeners and waits up to stopWait for their drain.
+func startListener(ctx context.Context, ls *server.Listeners) func() {
 	listenCtx, stopServer := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
@@ -500,14 +487,12 @@ func startListener(ctx context.Context, ls *server.Listeners, c *composed) func(
 	return func() {
 		stopServer()
 		t := time.NewTimer(stopWait)
+		defer t.Stop()
 		select {
 		case <-done:
 		case <-t.C:
 			slog.Warn("the listener did not drain within the shutdown budget; continuing shutdown", "wait", stopWait)
 		}
-		t.Stop()
-		stopSink()
-		<-sinkDone
 	}
 }
 

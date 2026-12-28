@@ -44,7 +44,6 @@ type Problem struct {
 	Condition string
 	Arr       string
 	Secret    string
-	Caller    string
 }
 
 // classLabel is the label name of problem_active's problem class.
@@ -60,8 +59,8 @@ func New() *Metrics {
 			"Unix time the last full check completed; 0 before the first.", measure.UnitSeconds),
 		problemsD: measure.NewGaugeDesc("seadex_scout_problem_active",
 			"1 while the app reports this problem, else 0.", measure.UnitNone,
-			[]string{classLabel, "condition", "arr", "secret", "caller"},
-			measure.WithValues(classLabel, classFault, classUpstream, classLibrary, classFeed),
+			[]string{classLabel, "condition", "arr", "secret"},
+			measure.WithValues(classLabel, classFault, classUpstream, classLibrary),
 			measure.WithValues("secret", append([]string{""}, names(settings.SecretNames())...)...)),
 		requests: measure.NewLabeledCounter("seadex_scout_http_requests_total",
 			"Requests the web UI port answered outside the Torznab feed and the event stream, by route, status and gate refusal.", measure.UnitCount,
@@ -153,7 +152,7 @@ func (m *Metrics) collectProblems(ctx context.Context, e *measure.Emitter) error
 		if slices.Contains(active, p) {
 			v = 1
 		}
-		e.Emit(m.problemsD, v, p.Class, p.Condition, p.Arr, p.Secret, p.Caller)
+		e.Emit(m.problemsD, v, p.Class, p.Condition, p.Arr, p.Secret)
 	}
 	return nil
 }

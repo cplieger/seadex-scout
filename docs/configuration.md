@@ -29,11 +29,10 @@ The five secrets, the Sonarr, Radarr and Prowlarr API keys, the AnimeBytes passk
 
 seadex-scout never logs a secret. A setting URL that carries a credential, as a `user:password@` or a query parameter such as `apikey=`, is refused with "must not carry a credential; enter it in its own secret field".
 
-The environment holds only what seadex-scout needs before anyone can sign in, and one optional feed key:
+The environment holds only what seadex-scout needs before anyone can sign in:
 
 | Variable | Description | Default |
 | --- | --- | --- |
-| `SEADEX_SCOUT_FEED_KEY` | Optional. A feed key the Torznab feed accepts beside the ones made in Settings, Indexer, for a deployment set up from files. It is held in memory and never stored. | _(unset)_ |
 | `SEADEX_SCOUT_ALLOWED_HOSTS` | Optional. Extra host names the web UI, the indexer, `/healthz`, `/readyz` and `/metrics` answer on, separated by commas, such as `nas.lan`. An IP address, `localhost` and the host of the Security part's `public_url` need no entry. A Sonarr, Radarr or Prowlarr that calls the indexer by container name, such as `http://seadex-scout:9118/nyaa`, or by a host name such as `nyaa.example.com`, needs that name here, and so does a scraper or uptime probe that calls the container by name, such as `seadex-scout:8119`. | _(unset)_ |
 | `OPS_LISTEN_ADDR` | The address of `/healthz`, `/readyz` and `/metrics`, as `host:port`, such as `127.0.0.1:9200`. `seadex-scout health`, the image's healthcheck, probes the same address. Spaces at either end are cut, and a blank value uses the default. | `:8119` |
 | `SEADEX_SCOUT_TRUSTED_PROXIES` | Optional. The reverse proxies, as IP addresses separated by commas, whose `X-Forwarded-For` header names the client. Each entry is one address; a range, such as a container network's subnet, is ignored with an error. A listed proxy is the only peer whose `X-Forwarded-Proto: https` counts. Behind an HTTPS proxy that is not listed, every request reads as plain HTTP, so setup, sign-in, Settings and the API are refused. | _(unset)_ |
@@ -98,9 +97,8 @@ With no `exclude_tags`, nothing is filtered. A release SeaDex tagged `Broken` is
 | --- | --- | --- |
 | `nyaa_torznab_url` | _(empty)_ | Prowlarr's Nyaa Torznab URL, such as `http://192.0.2.10:9696/1/api`. Empty turns Nyaa off. |
 | `ab_torznab_url` | _(empty)_ | Prowlarr's AnimeBytes Torznab URL. Empty turns AnimeBytes off. |
-| `expected_callers` | none | For each arr, the route it reads the feed by (`direct` or `prowlarr`) and the feed key it sends, so a missed read can be noticed. |
 
-The feed is served while either Torznab URL is set. A request needs a feed key: one made in the Indexer page's key list, which also renames and revokes them, or `SEADEX_SCOUT_FEED_KEY`. With neither, the feed answers with an "API Disabled" error saying no feed key is set. A request with a wrong or revoked key gets `<error code="100" description="Incorrect user credentials"/>`, which Sonarr, Radarr and Prowlarr show as an invalid API key. [The Torznab guide](torznab-indexer.md#when-the-feed-refuses-a-request) lists every refusal and the order the checks run in. A key created or revoked counts from the next request, with no restart. Clearing a Torznab URL also clears that Prowlarr indexer's problems.
+The feed is served while either Torznab URL is set. A request needs a feed key, made in the Indexer page's key list, which also renames and revokes them. With none, the feed answers with an "API Disabled" error saying no feed key is set. A request with a wrong or revoked key gets `<error code="100" description="Incorrect user credentials"/>`, which Sonarr, Radarr and Prowlarr show as an invalid API key. [The Torznab guide](torznab-indexer.md#when-the-feed-refuses-a-request) lists every refusal and the order the checks run in. A key created or revoked counts from the next request, with no restart. Clearing a Torznab URL also clears that Prowlarr indexer's problems.
 
 ### Security
 

@@ -1,9 +1,9 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -14,7 +14,6 @@ import (
 	"github.com/cplieger/animap/mapread"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/seadex"
-	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -152,10 +151,7 @@ func component(h *wire.Health, id string) (wire.Component, bool) {
 func TestMonitoringFacts(t *testing.T) {
 	keys := harnessKeys
 	keys.feedKey = "test-key"
-	o := harnessOptions{feed: true, keys: &keys, expectedCallers: []settings.ExpectedCaller{
-		{Arr: "sonarr", Route: settings.RouteDirect, EnvKey: true},
-		{Arr: "radarr", Route: settings.RouteDirect, EnvKey: true},
-	}}
+	o := harnessOptions{feed: true, keys: &keys}
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, o)
 	owner := p.ownerSession(t, time.Now())
@@ -371,8 +367,8 @@ func TestMonitoringFacts(t *testing.T) {
 		}
 	})
 
-	t.Run("each expected caller's last read, a search included", func(t *testing.T) {
-		torznab := func(target string) time.Time {
+	t.Run("each arr's last read of the feed, a search included", func(t *testing.T) {
+		torznab := func(target string) float64 {
 			t.Helper()
 			at := p.clock.now()
 			w := httptest.NewRecorder()
@@ -380,59 +376,19 @@ func TestMonitoringFacts(t *testing.T) {
 			if w.Code != http.StatusOK {
 				t.Fatalf("GET %s = %d %s", target, w.Code, w.Body)
 			}
-			return at
+			return float64(at.Unix()) + float64(at.Nanosecond())/1e9
 		}
-		// The sink observes at most once a minute, so every read is buffered
-		// before it runs and its first flush observes them together. Sonarr's
-		// second read, 10 minutes after its first, proves its RSS sync.
-		torznab(sonarrIndexerTest)
+		want := map[string]float64{"tv": torznab(sonarrIndexerTest)}
 		p.clock.advance(10 * time.Minute)
-		tvAt := torznab(sonarrIndexerTest)
-		moviesAt := torznab("/nyaa/api?t=movie&q=Movie&cat=2000&apikey=test-key")
-		ctx, stop := context.WithCancel(t.Context())
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			if err := p.c.indexer.sink.Run(ctx, func() {}); err != nil {
-				t.Errorf("sink run: %v", err)
-			}
-		}()
-		defer func() { stop(); <-done }()
-
-		read := func(d *wire.IndexerDetail, arr wire.Arr) *time.Time {
-			i := slices.IndexFunc(d.Callers, func(c wire.IndexerCaller) bool { return c.Arr == arr })
-			if i < 0 {
-				return nil
-			}
-			return d.Callers[i].LastRead
-		}
-		var d wire.HealthDetail
-		for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(200 * time.Millisecond) {
-			p.readAPI(t, owner, "/api/v1/health/indexer", &d)
-			if d.Indexer != nil && read(d.Indexer, wire.ArrSonarr) != nil && read(d.Indexer, wire.ArrRadarr) != nil {
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("the expected callers have no last reads within 15 s: %+v", d.Indexer)
+		want["movies"] = torznab("/nyaa/api?t=movie&q=Movie&cat=2000&apikey=test-key")
+		got := map[string]float64{}
+		for _, s := range p.scrape(t) {
+			if s.name == "seadex_scout_feed_last_read_timestamp_seconds" && s.labels["key"] == harnessFeedKey {
+				got[s.labels["class"]] = s.value
 			}
 		}
-		for _, c := range []struct {
-			arr   wire.Arr
-			at    time.Time
-			state string
-		}{{wire.ArrSonarr, tvAt, "ok"}, {wire.ArrRadarr, moviesAt, "read_once"}} {
-			if got := read(d.Indexer, c.arr); !got.Equal(c.at.Truncate(time.Millisecond)) {
-				t.Errorf("%s's last read = %v, want its request's time %v", c.arr, got, c.at)
-			}
-			i := slices.IndexFunc(d.Indexer.Callers, func(e wire.IndexerCaller) bool { return e.Arr == c.arr })
-			if got := d.Indexer.Callers[i].State; got != c.state {
-				t.Errorf("%s's expectation is %q, want %q", c.arr, got, c.state)
-			}
-		}
-		for _, class := range []string{"tv", "movies"} {
-			if !slices.ContainsFunc(d.Indexer.Pairs, func(pr wire.IndexerPair) bool { return pr.Class == class && !pr.LastRead.IsZero() }) {
-				t.Errorf("pairs = %+v, want the %s pair with its last read", d.Indexer.Pairs, class)
-			}
+		if !maps.Equal(got, want) {
+			t.Errorf("last reads = %v, want each request's time %v", got, want)
 		}
 	})
 }

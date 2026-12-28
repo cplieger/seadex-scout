@@ -253,13 +253,7 @@ func filtersOf(f *wire.FiltersSettings) *settings.Filters {
 }
 
 func indexerOf(ix *wire.IndexerSave) *settings.Indexer {
-	out := &settings.Indexer{NyaaTorznabURL: ix.NyaaTorznabURL, ABTorznabURL: ix.ABTorznabURL}
-	for _, c := range ix.ExpectedCallers {
-		out.ExpectedCallers = append(out.ExpectedCallers, settings.ExpectedCaller{
-			Arr: string(c.Arr), Route: c.Route, KeyID: wire.ToStore(c.KeyID), EnvKey: c.EnvKey,
-		})
-	}
-	return out
+	return &settings.Indexer{NyaaTorznabURL: ix.NyaaTorznabURL, ABTorznabURL: ix.ABTorznabURL}
 }
 
 func securityOf(s *wire.SecuritySave) *settings.Security {

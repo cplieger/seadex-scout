@@ -8,8 +8,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"github.com/cplieger/seadex-scout/internal/telemetry"
 )
 
 const (
@@ -21,20 +19,20 @@ const (
 // unreadableKeys is a key table that cannot be read.
 type unreadableKeys struct{}
 
-func (unreadableKeys) Verify(context.Context, string) (telemetry.Key, error) {
-	return telemetry.Key{}, errors.New("the key table could not be read")
+func (unreadableKeys) Verify(context.Context, string) (uint64, error) {
+	return 0, errors.New("the key table could not be read")
 }
 
 // panicsOnServe verifies for the limiter's call and panics on the handler's,
 // the second Verify of a request.
 type panicsOnServe struct{ calls int }
 
-func (p *panicsOnServe) Verify(context.Context, string) (telemetry.Key, error) {
+func (p *panicsOnServe) Verify(context.Context, string) (uint64, error) {
 	p.calls++
 	if p.calls%2 == 0 {
 		panic("boom")
 	}
-	return telemetry.Key{Env: true}, nil
+	return envKeyID, nil
 }
 
 func refusalIndexer(cfg *Config) *Indexer {
@@ -120,17 +118,6 @@ func TestFeedRefusals(t *testing.T) {
 			t.Errorf("t=caps = %q, want the caps document", rec.Body.String())
 		}
 		wantRefusal(t, "t=details with a bad key", handle(ix, "/nyaa?t=details&apikey=wrong", nil), http.StatusOK, "100", "Incorrect user credentials")
-	})
-
-	t.Run("an unserved function records a rejection with its reason", func(t *testing.T) {
-		sink := &sinkRecorder{}
-		ix := refusalIndexer(&Config{Keys: envKey("k"), Requests: sink})
-		for _, target := range []string{"/nyaa?t=bogus&apikey=k", "/nyaa?t=details&apikey=k"} {
-			got := one(t, ix, sink, target)
-			if got.Outcome != telemetry.OutcomeRejected || got.Reason != telemetry.ReasonNoSuchFunction {
-				t.Errorf("GET %s recorded %q, reason %q; want rejected, %q", target, got.Outcome, got.Reason, telemetry.ReasonNoSuchFunction)
-			}
-		}
 	})
 
 	t.Run("no tracker scope answers code 300", func(t *testing.T) {

@@ -52,7 +52,6 @@ func TestSettingsRead(t *testing.T) {
 		settings.SecretSonarrAPIKey: {Value: masked.NewSecret(keySentinel), State: settings.SecretSet},
 		settings.SecretABPasskey:    {State: settings.SecretUnreadable},
 	})
-	f.rd.FeedKey = wire.SourceFile
 	f.write(t, func(tx *store.Tx) error {
 		c := &settings.Connections{Sonarr: settings.Arr{URL: "http://sonarr:8989", Enabled: true}}
 		if _, err := f.rd.Settings.Apply(tx, c, 0, readsT0); err != nil {
@@ -90,9 +89,6 @@ func TestSettingsRead(t *testing.T) {
 		s, _ := f.part(t, "indexer")
 		if s.Version != 0 || s.SavedAt != nil || s.Indexer == nil {
 			t.Fatalf("indexer = %+v", s)
-		}
-		if fk := s.Indexer.FeedKey; fk != (wire.EnvSecret{Env: "SEADEX_SCOUT_FEED_KEY", State: wire.SecretSet, Source: wire.SourceFile}) {
-			t.Errorf("feed key = %+v", fk)
 		}
 		want := map[string]wire.SecretEntry{"prowlarr_key": {State: wire.SecretNotSet}, "ab_passkey": {State: wire.SecretUnreadable}}
 		if !maps.Equal(s.Secrets, want) {

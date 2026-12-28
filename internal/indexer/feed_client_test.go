@@ -12,15 +12,14 @@ import (
 )
 
 // TestFeedNamesTheCallerOverTheTrustedProxies: behind a trusted proxy, the
-// request log, the bad-key refusal line and the request record all name the
-// client the proxy forwarded, as the UI tree does; an untrusted peer's
-// forwarding header names nobody, so all three name the peer.
+// request log and the bad-key refusal line name the client the proxy
+// forwarded, as the UI tree does; an untrusted peer's forwarding header
+// names nobody, so both name the peer.
 func TestFeedNamesTheCallerOverTheTrustedProxies(t *testing.T) {
 	const proxy, client, other = "192.0.2.1", "198.51.100.7", "203.0.113.9"
 	var buf bytes.Buffer
-	sink := &sinkRecorder{}
 	ix := New(&Config{
-		Keys: envKey("k"), Feed: servedEmpty(), Requests: sink,
+		Keys: envKey("k"), Feed: servedEmpty(),
 		TrustedProxies: []netip.Prefix{netip.MustParsePrefix(proxy + "/32")},
 	}, slog.New(slog.NewJSONHandler(&buf, nil)), nil)
 	for peer, want := range map[string]string{proxy: client, other: other} {
@@ -29,10 +28,6 @@ func TestFeedNamesTheCallerOverTheTrustedProxies(t *testing.T) {
 		r.RemoteAddr = peer + ":40000"
 		r.Header.Set("X-Forwarded-For", client)
 		ix.Handler().ServeHTTP(httptest.NewRecorder(), r)
-		recs := sink.records()
-		if len(recs) == 0 || recs[len(recs)-1].Client != want {
-			t.Errorf("from %s, the request records are %+v, want the last naming %s", peer, recs, want)
-		}
 		named := map[string]string{}
 		for sc := bufio.NewScanner(&buf); sc.Scan(); {
 			var line struct {

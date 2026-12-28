@@ -99,12 +99,6 @@ type Display struct {
 	ShortcutsOff       bool     `json:"shortcuts_off,omitempty"`
 }
 
-// The routes an expected caller reads the feed by.
-const (
-	RouteDirect   = "direct"
-	RouteProwlarr = "prowlarr"
-)
-
 // NamesTag reports whether ExcludeTags names tag, a tagfilter.Canonical
 // tag, on any surface.
 func (f *Filters) NamesTag(tag string) bool {
@@ -140,23 +134,10 @@ func (f *Filters) IgnoreSet() map[int]struct{} {
 	return out
 }
 
-// ExpectedCaller is one arr's expected read of the feed.
-type ExpectedCaller struct {
-	Arr   string `json:"arr"`
-	Route string `json:"route"`
-	// KeyID names a stored feed key; EnvKey names SEADEX_SCOUT_FEED_KEY's
-	// instead. Exactly one is set.
-	KeyID  uint64 `json:"key_id,omitempty"`
-	EnvKey bool   `json:"env_key,omitempty"`
-	// RecordedAt is set by Apply, not by the caller.
-	RecordedAt store.Millis `json:"recorded_at,omitempty"`
-}
-
 // Indexer is the Torznab feed's part.
 type Indexer struct {
-	NyaaTorznabURL  string           `json:"nyaa_torznab_url,omitempty" settings:"url"`
-	ABTorznabURL    string           `json:"ab_torznab_url,omitempty" settings:"url"`
-	ExpectedCallers []ExpectedCaller `json:"expected_callers,omitempty" settings:"text"`
+	NyaaTorznabURL string `json:"nyaa_torznab_url,omitempty" settings:"url"`
+	ABTorznabURL   string `json:"ab_torznab_url,omitempty" settings:"url"`
 }
 
 // Configured reports whether ix names a Prowlarr Torznab URL, so the Torznab

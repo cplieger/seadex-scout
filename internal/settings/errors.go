@@ -37,23 +37,6 @@ const (
 	CodeInvalid    = "invalid"
 )
 
-// fieldCodeMessages are the field error codes' messages for a reader who
-// sees the code but not the refusal that carried it.
-var fieldCodeMessages = map[string]string{
-	CodeRequired:   "a value is required",
-	CodeInvalidURL: "not a usable http or https URL",
-	CodeOutOfRange: "outside the allowed range",
-	CodeTooMany:    "lists more values than allowed",
-	CodeTooLong:    "longer than allowed",
-	CodeUnknown:    "not one of the allowed values",
-	CodeDuplicate:  "named twice",
-	CodeMalformed:  "cannot be read",
-	CodeInvalid:    "not a value the setting accepts",
-}
-
-// FieldCodeMessage is code's message, "" for a code no validator answers.
-func FieldCodeMessage(code string) string { return fieldCodeMessages[code] }
-
 // InvalidError is a part's validation refusal.
 type InvalidError struct {
 	Part   PartName
@@ -92,14 +75,11 @@ func (e *fieldErrors) add(path, code, msg string) {
 var Owner = &httpwire.Owner{
 	Name: "settings",
 	Sentinels: map[string]error{
-		"ErrInvalid": ErrInvalid, "ErrStaleVersion": ErrStaleVersion, "ErrUnknownSecret": ErrUnknownSecret,
+		"ErrInvalid": ErrInvalid, "ErrStaleVersion": ErrStaleVersion,
 	},
 	Types: map[string]reflect.Type{
 		"InvalidError": reflect.TypeFor[*InvalidError](),
 		"StaleError":   reflect.TypeFor[*StaleError](),
-	},
-	Outside: map[string]string{
-		"ErrUnknownSecret": "a secret named by an environment variable is read at start, never by a request",
 	},
 	Through: map[string]string{
 		"InvalidError": "it matches ErrInvalid, whose code it answers",

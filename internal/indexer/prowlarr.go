@@ -39,8 +39,7 @@ var upstreamAttemptTimeout = 60 * time.Second
 // The feed proxies these to source real release data (title, seeders, size,
 // Prowlarr-proxied download URL) and never talks to the trackers directly.
 type upstream struct {
-	observer httpclient.Observer
-	http     *http.Client
+	http *http.Client
 	// bind is the scope's gate binding each query is one call on, of class;
 	// nil sends ungated.
 	bind   *callgate.Binding
@@ -117,8 +116,7 @@ func (u *upstream) search(ctx context.Context, params url.Values) ([]item, int, 
 			httpclient.WithExhaustedLevel(slog.LevelDebug),
 			// The attempt's bound is Do's, which marks its expiry apart from the
 			// caller's own deadline (httpclient.AttemptTimeout).
-			httpclient.WithAttemptTimeout(upstreamAttemptTimeout),
-			httpclient.WithObserver(u.observer))
+			httpclient.WithAttemptTimeout(upstreamAttemptTimeout))
 		return err
 	})
 	u.record(sent, time.Since(start), err, err != nil && ctx.Err() != nil)

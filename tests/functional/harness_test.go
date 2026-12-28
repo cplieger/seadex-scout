@@ -56,7 +56,6 @@ const waitTimeout = 90 * time.Second
 // The secrets the fakes accept and the environment hands the daemon.
 const (
 	sonarrKey   = "sonarr-test-key"
-	feedKey     = "feed-test-key"
 	prowlarrKey = "prowlarr-test-key"
 )
 

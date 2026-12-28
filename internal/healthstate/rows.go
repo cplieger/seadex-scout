@@ -74,7 +74,6 @@ func (*conditionRow) Canonicalize() {}
 // latest attempt. Read is the component's last upstream read, which is not
 // a fact: a whole read moves its time without moving ChangedAt.
 type observationRow struct {
-	Indexer     indexerObs     `json:"indexer,omitzero"`
 	Read        readObs        `json:"read,omitzero"`
 	Scout       scoutObs       `json:"scout,omitzero"`
 	Credentials credentialsObs `json:"credentials,omitzero"`
@@ -89,21 +88,6 @@ type observationRow struct {
 
 func (o *observationRow) Canonicalize() {
 	o.Prowlarr.canonicalize()
-	if len(o.Indexer.Callers) == 0 {
-		o.Indexer.Callers = nil
-	} else {
-		o.Indexer.Callers = slices.SortedFunc(slices.Values(o.Indexer.Callers), compareCallers)
-	}
-	if len(o.Indexer.Pairs) == 0 {
-		o.Indexer.Pairs = nil
-	} else {
-		o.Indexer.Pairs = slices.SortedFunc(slices.Values(o.Indexer.Pairs), comparePairs)
-	}
-	if len(o.Indexer.Forgotten) == 0 {
-		o.Indexer.Forgotten = nil
-	} else {
-		o.Indexer.Forgotten = slices.SortedFunc(slices.Values(o.Indexer.Forgotten), compareForgotten)
-	}
 	if len(o.Arr.Unread) == 0 {
 		o.Arr.Unread = nil
 		return
@@ -114,8 +98,7 @@ func (o *observationRow) Canonicalize() {
 // sameFacts reports whether o and p hold the same facts, their times aside.
 func (o *observationRow) sameFacts(p *observationRow) bool {
 	return o.Scout == p.Scout && o.Arr.equal(&p.Arr) && o.SeaDex == p.SeaDex &&
-		o.AniList == p.AniList && o.Mapping == p.Mapping && slices.Equal(o.Indexer.Callers, p.Indexer.Callers) &&
-		slices.Equal(o.Indexer.Pairs, p.Indexer.Pairs) && slices.Equal(o.Indexer.Forgotten, p.Indexer.Forgotten) &&
+		o.AniList == p.AniList && o.Mapping == p.Mapping &&
 		o.Credentials == p.Credentials && o.Prowlarr.equal(&p.Prowlarr)
 }
 
@@ -217,78 +200,6 @@ type anilistObs struct {
 	PassDegraded   bool `json:"pass_degraded,omitempty"`
 	PenaltyActive  bool `json:"penalty_active,omitempty"`
 }
-
-// indexerObs keeps each expected caller's state and the reads that decided
-// it, and each pair's newest read, so the states and the read gap outlive
-// the request records' retention.
-type indexerObs struct {
-	Callers   []callerObs `json:"callers,omitempty"`
-	Pairs     []pairObs   `json:"pairs,omitempty"`
-	Forgotten []forgotObs `json:"forgotten,omitempty"`
-}
-
-// forgotObs is a forgotten pair, kept while the request records still hold
-// a read of it from At or before, which no longer counts.
-type forgotObs struct {
-	Class  string       `json:"class"`
-	KeyID  uint64       `json:"key_id,omitempty"`
-	At     store.Millis `json:"at"`
-	EnvKey bool         `json:"env_key,omitempty"`
-}
-
-func (g *forgotObs) id() PairID { return PairID{Class: g.Class, KeyID: g.KeyID, EnvKey: g.EnvKey} }
-
-func compareForgotten(a, b forgotObs) int {
-	return cmp.Or(
-		cmp.Compare(a.Class, b.Class), cmp.Compare(a.KeyID, b.KeyID),
-		boolCompare(a.EnvKey, b.EnvKey), cmp.Compare(a.At, b.At),
-	)
-}
-
-// pairObs is one (feed key, class) pair's newest qualifying read and its
-// read-gap state at the observation.
-type pairObs struct {
-	Class    string       `json:"class"`
-	State    State        `json:"state"`
-	KeyID    uint64       `json:"key_id,omitempty"`
-	LastRead store.Millis `json:"last_read"`
-	EnvKey   bool         `json:"env_key,omitempty"`
-}
-
-func (p *pairObs) id() PairID { return PairID{Class: p.Class, KeyID: p.KeyID, EnvKey: p.EnvKey} }
-
-func comparePairs(a, b pairObs) int {
-	return cmp.Or(
-		cmp.Compare(a.Class, b.Class), cmp.Compare(a.KeyID, b.KeyID),
-		boolCompare(a.EnvKey, b.EnvKey), cmp.Compare(a.LastRead, b.LastRead), cmp.Compare(a.State, b.State),
-	)
-}
-
-// callerObs is one expected caller, keyed by its arr and RecordedAt: a new
-// recording starts over. Class, KeyID and EnvKey are the pair it reads as,
-// which a forget matches. OKRead is the read that made it OK.
-type callerObs struct {
-	Arr        string       `json:"arr"`
-	Class      string       `json:"class"`
-	State      CallerState  `json:"state"`
-	KeyID      uint64       `json:"key_id,omitempty"`
-	RecordedAt store.Millis `json:"recorded_at"`
-	FirstRead  store.Millis `json:"first_read,omitempty"`
-	OKRead     store.Millis `json:"ok_read,omitempty"`
-	LastRead   store.Millis `json:"last_read,omitempty"`
-	EnvKey     bool         `json:"env_key,omitempty"`
-}
-
-func (c *callerObs) pair() PairID { return PairID{Class: c.Class, KeyID: c.KeyID, EnvKey: c.EnvKey} }
-
-func compareCallers(a, b callerObs) int { //nolint:gocritic // slices.SortedFunc passes its comparator values
-	return cmp.Or(
-		cmp.Compare(a.Arr, b.Arr), cmp.Compare(a.RecordedAt, b.RecordedAt), cmp.Compare(a.Class, b.Class),
-		cmp.Compare(a.KeyID, b.KeyID), boolCompare(a.EnvKey, b.EnvKey), cmp.Compare(a.State, b.State),
-		cmp.Compare(a.FirstRead, b.FirstRead), cmp.Compare(a.OKRead, b.OKRead), cmp.Compare(a.LastRead, b.LastRead),
-	)
-}
-
 type mappingObs struct {
 	Refused bool `json:"refused,omitempty"`
 }

@@ -23,11 +23,5 @@ var genPartRow = rapid.Custom(func(t *rapid.T) partRow {
 			Ignore: rapid.SliceOfN(rapid.Int(), 0, 4).Draw(t, "ignore"),
 		},
 		Display: Display{Columns: strs.Draw(t, "columns")},
-		Indexer: Indexer{ExpectedCallers: rapid.SliceOfN(rapid.Custom(func(t *rapid.T) ExpectedCaller {
-			return ExpectedCaller{
-				Arr: rapid.SampledFrom([]string{"sonarr", "radarr"}).Draw(t, "arr"), Route: rapid.String().Draw(t, "route"),
-				KeyID: rapid.Uint64().Draw(t, "key"), RecordedAt: store.Millis(rapid.Int64().Draw(t, "at")),
-			}
-		}), 0, 3).Draw(t, "callers")},
 	}
 })

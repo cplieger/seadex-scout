@@ -27,7 +27,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
-	"github.com/cplieger/seadex-scout/internal/telemetry"
 	"github.com/cplieger/seadex-scout/internal/triage"
 	"github.com/cplieger/seadex-scout/internal/view"
 )
@@ -89,8 +88,7 @@ func newReadsFixture(t *testing.T) *readsFixture {
 	must(err)
 	rd.FeedKeys, err = feedkeys.Declare(s)
 	must(err)
-	rd.Telemetry, err = telemetry.Declare(s)
-	must(err)
+	rd.Requests = feedRequests{}
 	rd.Settings.BindKeys(sealed.NewEphemeral())
 	rd.Settings.Bind(settings.Hooks{
 		Rejudge:     func(*store.Tx) (settings.Rejudged, error) { return settings.Rejudged{}, nil },
@@ -194,3 +192,14 @@ func (f *readsFixture) get(t *testing.T, target string, out any) *httptest.Respo
 func redacting(values ...string) func() Held {
 	return func() Held { return Held{Redactor: arrtext.New(values...)} }
 }
+
+// feedRequests are feed requests a test names.
+type feedRequests struct {
+	uses    map[uint64]time.Time
+	last    time.Time
+	refused int
+}
+
+func (f feedRequests) LastUses() map[uint64]time.Time { return f.uses }
+
+func (f feedRequests) Refused() (n int, last time.Time) { return f.refused, f.last }

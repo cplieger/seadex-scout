@@ -35,7 +35,7 @@ func TestGatedRoutesOverHTTP(t *testing.T) {
 	owner := site.setUp(t)
 	public := strings.TrimPrefix(site.public, "https://")
 	owner.savePart(t, public, "connections", wire.ConnectionsSave{Sonarr: wire.ArrConnectionSave{APIKey: new(sonarrKey), URL: u.Sonarr.URL(), Enabled: true}})
-	owner.savePart(t, public, "indexer", wire.IndexerSave{ProwlarrKey: new(prowlarrKey), NyaaTorznabURL: u.Prowlarr.URL() + "/1/api", ExpectedCallers: []wire.ExpectedCaller{}})
+	owner.savePart(t, public, "indexer", wire.IndexerSave{ProwlarrKey: new(prowlarrKey), NyaaTorznabURL: u.Prowlarr.URL() + "/1/api"})
 	// The Torznab feed is set up at the start.
 	site.d.stop(t)
 	site.d = startDaemonAt(t, site.env, site.d.addr)

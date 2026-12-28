@@ -22,15 +22,13 @@ func (c *commits) options() store.Options {
 	}}
 }
 
-func (f *fixture) credentialsDetail(t *testing.T) healthstate.CredentialsDetail {
+func (f *fixture) outsideSignIn(t *testing.T) (username string) {
 	t.Helper()
-	var d healthstate.CredentialsDetail
-	f.read(t, func(r *bolttable.ReadTx) error {
-		var err error
-		d, err = f.h.CredentialsDetail(r)
+	f.read(t, func(r *bolttable.ReadTx) (err error) {
+		username, err = f.h.OutsideSignIn(r)
 		return err
 	})
-	return d
+	return username
 }
 
 func TestCredentialsInbound(t *testing.T) {
@@ -41,18 +39,15 @@ func TestCredentialsInbound(t *testing.T) {
 		var v healthstate.Verdict
 		f.write(t, func(tx *store.Tx) error {
 			var err error
-			v, err = f.h.ObserveFeedRejections(tx, 2, t0)
+			v, err = f.h.ObserveFeedRefusals(tx, true, t0)
 			return err
 		})
 		if v.State != healthstate.Degraded || v.Reason != "feed_key_rejected" {
 			t.Errorf("verdict = %+v, want degraded feed_key_rejected", v)
 		}
-		if d := f.credentialsDetail(t); d.FeedRejected24h != 2 {
-			t.Errorf("feed rejections = %d, want 2", d.FeedRejected24h)
-		}
 		f.write(t, func(tx *store.Tx) error {
 			var err error
-			v, err = f.h.ObserveFeedRejections(tx, 0, t0.Add(25*time.Hour))
+			v, err = f.h.ObserveFeedRefusals(tx, false, t0.Add(25*time.Hour))
 			return err
 		})
 		if v.State != healthstate.OK {
@@ -190,18 +185,18 @@ func TestCredentialsSecondFactor(t *testing.T) {
 		if v := f.observeOutsideSignIn(t, "owner", t0.Add(time.Minute)); v.State != healthstate.Degraded || v.Reason != "second_factor_off_public" {
 			t.Errorf("verdict = %+v, want degraded second_factor_off_public", v)
 		}
-		if d := f.credentialsDetail(t); d.OutsideSignIn != "owner" {
-			t.Errorf("detail = %+v, want owner's outside sign-in", d)
+		if d := f.outsideSignIn(t); d != "owner" {
+			t.Errorf("outside sign-in = %q, want owner's outside sign-in", d)
 		}
 		f.observeSecondFactor(t, true, t0.Add(2*time.Minute))
-		if d := f.credentialsDetail(t); d.OutsideSignIn != "owner" {
-			t.Errorf("a repeated off cleared the outside sign-in: %+v", d)
+		if d := f.outsideSignIn(t); d != "owner" {
+			t.Errorf("a repeated off cleared the outside sign-in: %q", d)
 		}
 		if v := f.observeSecondFactor(t, false, t0.Add(3*time.Minute)); v.State != healthstate.OK {
 			t.Errorf("verdict after the switch is on = %+v, want ok", v)
 		}
-		if d := f.credentialsDetail(t); d.OutsideSignIn != "" {
-			t.Errorf("detail after the switch is on = %+v, want no outside sign-in", d)
+		if d := f.outsideSignIn(t); d != "" {
+			t.Errorf("outside sign-in after the switch is on = %q, want no outside sign-in", d)
 		}
 	})
 
@@ -210,8 +205,8 @@ func TestCredentialsSecondFactor(t *testing.T) {
 		if v := f.observeOutsideSignIn(t, "owner", t0); v.State != healthstate.OK {
 			t.Errorf("verdict = %+v, want ok", v)
 		}
-		if d := f.credentialsDetail(t); d.OutsideSignIn != "" {
-			t.Errorf("outside sign-in = %q while the switch is on, want none", d.OutsideSignIn)
+		if d := f.outsideSignIn(t); d != "" {
+			t.Errorf("outside sign-in = %q while the switch is on, want none", d)
 		}
 	})
 
@@ -219,7 +214,7 @@ func TestCredentialsSecondFactor(t *testing.T) {
 		f := openStore(t, store.Options{})
 		f.secondFactorOff = true
 		f.write(t, func(tx *store.Tx) error {
-			v, err := f.h.ObserveFeedRejections(tx, 0, t0)
+			v, err := f.h.ObserveFeedRefusals(tx, false, t0)
 			if v.State != healthstate.Degraded || v.Reason != "second_factor_off" {
 				t.Errorf("feed observation with the part off = %+v, want degraded second_factor_off", v)
 			}
@@ -236,8 +231,8 @@ func TestCredentialsSecondFactor(t *testing.T) {
 			}
 			return err
 		})
-		if d := f.credentialsDetail(t); d.OutsideSignIn != "" {
-			t.Errorf("outside sign-in = %q once the part is on, want none", d.OutsideSignIn)
+		if d := f.outsideSignIn(t); d != "" {
+			t.Errorf("outside sign-in = %q once the part is on, want none", d)
 		}
 	})
 }

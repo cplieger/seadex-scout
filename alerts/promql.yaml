@@ -156,42 +156,25 @@ groups:
             settings names the cause.
             {{- end }}
 
-      # caller is a feed key's name and a category, never the key itself.
+      # The app keeps a feed key's last read in memory, so the rule reads it
+      # back over a week: a restart neither resolves nor hides a silence. key
+      # is the feed key's name, never the key itself.
       - alert: SeadexScoutFeedNotRead
-        expr: seadex_scout_problem_active{class="feed"} == 1
+        expr: >-
+          time() - max_over_time(seadex_scout_feed_last_read_timestamp_seconds[7d])
+          > 8 * 3600
+          and on (job, instance, key) seadex_scout_feed_key_present
+          and on (job, instance, class) seadex_scout_feed_class_enabled
         for: 5m
         labels:
           severity: warning
         annotations:
-          summary: >-
-            {{ if eq $labels.condition "caller_not_read" -}}
-            {{ $labels.caller }} has not read seadex-scout's feed since setup
-            {{- else if eq $labels.condition "caller_read_once" -}}
-            {{ $labels.caller }} read seadex-scout's feed only once since setup
-            {{- else if eq $labels.condition "read_gap" -}}
-            {{ $labels.caller }} stopped reading seadex-scout's feed
-            {{- else -}}
-            seadex-scout's feed is not read: {{ $labels.condition }}
-            {{- end }}
+          summary: "{{ $labels.key }} stopped reading seadex-scout's feed"
           description: >-
-            {{ if eq $labels.condition "caller_not_read" -}}
-            The expected caller {{ $labels.caller }} (feed key name and
-            category) made no read in the 24 hours after it was set up, so its
-            arr gets no SeaDex releases. Check its indexer in Prowlarr and the
-            arr.
-            {{- else if eq $labels.condition "caller_read_once" -}}
-            The expected caller {{ $labels.caller }} (feed key name and
-            category) read the feed once but not again since, so new releases
-            do not reach its arr. Check that RSS sync is on for its indexer.
-            {{- else if eq $labels.condition "read_gap" -}}
-            {{ $labels.caller }} (feed key name and category) has not read the
-            feed for far longer than its usual interval, so new releases stop
-            reaching its arr. Check its indexer in Prowlarr and the arr.
-            {{- else -}}
-            seadex-scout reports the feed condition {{ $labels.condition }}
-            for {{ $labels.caller }}. The Indexer status block in the web UI
-            names the cause.
-            {{- end }}
+            {{ if eq $labels.class "tv" }}Sonarr{{ else }}Radarr{{ end }} read
+            the feed with the key {{ $labels.key }} before, but not in the last
+            8 hours, so new releases stop reaching it. Check that RSS is on for
+            its indexer, there and in Prowlarr.
 
       # The deadline is the pass executor's own, so a wedged check loop
       # whose /metrics still answers fires this rule.

@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/cplieger/go/keyenc"
-	"github.com/cplieger/seadex-scout/internal/telemetry"
 )
 
 const (
@@ -214,9 +213,7 @@ func (c *curation) acceptScopedKeys(scope string, urls []string, m *curationMatc
 type torznabFault struct {
 	summary string
 	detail  string
-	// reason is the request record's reason code.
-	reason string
-	status int
+	status  int
 }
 
 // snapshotUnavailableFault is the one fault for "no snapshot to serve from": the
@@ -224,7 +221,6 @@ type torznabFault struct {
 func snapshotUnavailableFault() *torznabFault {
 	return &torznabFault{
 		summary: "feed snapshot unavailable",
-		reason:  telemetry.ReasonSnapshotUnavailable,
 		status:  http.StatusServiceUnavailable,
 		detail:  "feed snapshot unavailable: the stored SeaDex feed could not be read; results unavailable until the next pass publishes",
 	}
@@ -349,7 +345,6 @@ func (ix *Indexer) search(ctx context.Context, q url.Values, scope string, class
 	// answered, keeps the degraded-but-successful feed.
 	return items, stats, &torznabFault{
 		summary: "upstream query failed",
-		reason:  telemetry.ReasonUpstreamFailed,
 		status:  http.StatusOK,
 		detail:  "upstream Prowlarr query failed; search results unavailable",
 	}
@@ -706,6 +701,21 @@ const (
 	requesterTV
 	requesterMovies
 )
+
+// class is r's reader class, "" for a request no arr is named by.
+func (r requester) class() Class {
+	switch r {
+	case requesterTV:
+		return ClassTV
+	case requesterMovies:
+		return ClassMovies
+	default:
+		return ""
+	}
+}
+
+// isCaps reports a t=caps capabilities request.
+func isCaps(q url.Values) bool { return strings.EqualFold(strings.TrimSpace(q.Get("t")), "caps") }
 
 // requesterOf classifies a request by its categories, every one TV (5000-5999)
 // or every one Movies (2000-2999), and only without any by its search type.

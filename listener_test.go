@@ -103,7 +103,7 @@ func TestStartListener(t *testing.T) {
 	t.Run("serves until stop and stops clean", func(t *testing.T) {
 		rec := capture.Default(t)
 		ls, product, ops := listen(t, &server.Config{})
-		stop := startListener(t.Context(), ls, nil)
+		stop := startListener(t.Context(), ls)
 		resp := waitServing(t, "http://"+ops+"/healthz")
 		_ = resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
@@ -145,7 +145,7 @@ func TestStartListener(t *testing.T) {
 		ownHealth(ctx, marks)
 		marks.Ready()
 		ls, product, ops := listen(t, &server.Config{Torznab: feed, Deps: server.Deps{Health: marks.Checks()}})
-		stop := startListener(ctx, ls, nil)
+		stop := startListener(ctx, ls)
 		resp := waitServing(t, "http://"+ops+"/healthz")
 		_ = resp.Body.Close()
 		go func() {

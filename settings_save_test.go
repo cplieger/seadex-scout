@@ -563,14 +563,3 @@ func TestCorruptFiltersWalksNoArr(t *testing.T) {
 		t.Errorf("the full check over the corrupt Filters row made %d upstream calls, want none", n)
 	}
 }
-
-// findingsOf is the finding identity of each copy in copies that holds one.
-func findingsOf(copies map[view.Key]view.Copy) map[view.Key]string {
-	out := map[view.Key]string{}
-	for k, c := range copies {
-		if c.Judged.Finding != "" {
-			out[k] = c.Judged.Finding
-		}
-	}
-	return out
-}

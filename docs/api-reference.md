@@ -1,6 +1,6 @@
 # seadex-scout 0
 
-Wire version\: `6d789145aa19e6cf`
+Wire version\: `0330046c6045c76d`
 
 - [Overview](#overview)
 - [Shared concepts](#shared-concepts)
@@ -105,9 +105,6 @@ Wire version\: `6d789145aa19e6cf`
   - [Shape `ArrTags`](#shape-arrtags)
   - [Shape `ArrWalkDetail`](#shape-arrwalkdetail)
   - [Shape `Bootstrap`](#shape-bootstrap)
-  - [Shape `CallBucket`](#shape-callbucket)
-  - [Shape `CallFailure`](#shape-callfailure)
-  - [Shape `CallFailures`](#shape-callfailures)
   - [Shape `CancelState`](#shape-cancelstate)
   - [Shape `ChangeKind`](#shape-changekind)
   - [Shape `Changed`](#shape-changed)
@@ -152,12 +149,9 @@ Wire version\: `6d789145aa19e6cf`
   - [Shape `DisplaySettingsInput`](#shape-displaysettingsinput)
   - [Shape `Entry`](#shape-entry)
   - [Shape `EntryChecked`](#shape-entrychecked)
-  - [Shape `EnvSecret`](#shape-envsecret)
   - [Shape `EnvelopeField`](#shape-envelopefield)
   - [Shape `EnvelopeRange`](#shape-enveloperange)
   - [Shape `EpisodeRef`](#shape-episoderef)
-  - [Shape `ExpectedCaller`](#shape-expectedcaller)
-  - [Shape `ExpectedCallerInput`](#shape-expectedcallerinput)
   - [Shape `ExportFormat`](#shape-exportformat)
   - [Shape `Feed`](#shape-feed)
   - [Shape `FeedKey`](#shape-feedkey)
@@ -185,9 +179,6 @@ Wire version\: `6d789145aa19e6cf`
   - [Shape `HiddenReason`](#shape-hiddenreason)
   - [Shape `Holds`](#shape-holds)
   - [Shape `IgnoreSaved`](#shape-ignoresaved)
-  - [Shape `IndexerCaller`](#shape-indexercaller)
-  - [Shape `IndexerDetail`](#shape-indexerdetail)
-  - [Shape `IndexerPair`](#shape-indexerpair)
   - [Shape `IndexerSave`](#shape-indexersave)
   - [Shape `IndexerSettings`](#shape-indexersettings)
   - [Shape `KeyVerdict`](#shape-keyverdict)
@@ -256,7 +247,6 @@ Wire version\: `6d789145aa19e6cf`
   - [Shape `SearchNote`](#shape-searchnote)
   - [Shape `SecretChange`](#shape-secretchange)
   - [Shape `SecretEntry`](#shape-secretentry)
-  - [Shape `SecretSource`](#shape-secretsource)
   - [Shape `SecretState`](#shape-secretstate)
   - [Shape `SecurityLogKind`](#shape-securitylogkind)
   - [Shape `SecuritySave`](#shape-securitysave)
@@ -277,7 +267,6 @@ Wire version\: `6d789145aa19e6cf`
   - [Shape `UnreachableCause`](#shape-unreachablecause)
   - [Shape `UnreadSeries`](#shape-unreadseries)
   - [Shape `Upstream`](#shape-upstream)
-  - [Shape `UpstreamCalls`](#shape-upstreamcalls)
   - [Shape `Verdict`](#shape-verdict)
   - [Shape `Work`](#shape-work)
 
@@ -1209,7 +1198,7 @@ Errors of feed\_keys.list
 
 Rename a feed key
 
-Sets the key's name, 1 to 64 bytes once trimmed, and answers the key. The key itself is unchanged. 409 feed\_key\_name\_taken when another usable key has the name, ignoring case; 404 not\_found for an unknown id. The key's last use is read after the rename commits\: 503 store\_corrupt when a request record does not decode, with the rename kept.
+Sets the key's name, 1 to 64 bytes once trimmed, and answers the key. The key itself is unchanged. 409 feed\_key\_name\_taken when another usable key has the name, ignoring case; 404 not\_found for an unknown id.
 
 Access\: an API key with scope `admin`
 
@@ -1268,7 +1257,7 @@ Errors of feed\_keys.rename
 
 Revoke a feed key
 
-Revokes the key and answers it with revoked\_at; the feed refuses it from its next request, and the expected callers reading with it wait for a new key. A repeat answers the first revocation. 404 not\_found for an unknown id. The key's last use is read after the revoke commits\: 503 store\_corrupt when a request record does not decode, with the key revoked.
+Revokes the key and answers it with revoked\_at; the feed refuses it from its next request. A repeat answers the first revocation. 404 not\_found for an unknown id.
 
 Access\: an API key with scope `admin`
 
@@ -3006,37 +2995,6 @@ Members of Bootstrap
 | `store_epoch` | string | yes | |
 | `wire` | integer | yes | `-9007199254740991` to `9007199254740991` |
 
-### Shape `CallBucket`
-
-An answer may carry members not listed here; a client ignores them.
-
-Members of CallBucket
-
-| Member | Type | Required | Constraints |
-| --- | --- | --- | --- |
-| `attempts` | integer | yes | `0` to `9007199254740991` |
-| `calls` | integer | yes | `0` to `9007199254740991` |
-| `failures` | array of [`CallFailures`](#shape-callfailures) or null | yes | |
-| `hour` | string | yes | format `"date-time"` |
-| `latency` | array of integer or null | yes | |
-| `retries` | integer | yes | `0` to `9007199254740991` |
-| `waits` | integer | yes | `0` to `9007199254740991` |
-
-### Shape `CallFailure`
-
-Type\: one of `"transient"`, `"permanent"`, `"auth"`, `"rate_limit"`, `"too_large"`
-
-### Shape `CallFailures`
-
-An answer may carry members not listed here; a client ignores them.
-
-Members of CallFailures
-
-| Member | Type | Required | Constraints |
-| --- | --- | --- | --- |
-| `class` | [`CallFailure`](#shape-callfailure) | yes | |
-| `count` | integer | yes | `0` to `9007199254740991` |
-
 ### Shape `CancelState`
 
 Type\: one of `"dropped"`, `"stopping"`
@@ -3404,7 +3362,8 @@ Members of CredentialsDetail
 | Member | Type | Required | Constraints |
 | --- | --- | --- | --- |
 | `allowed_hosts_refused` | array of integer | no | |
-| `feed_rejected_24h` | integer | yes | `0` to `9007199254740991` |
+| `feed_refused` | integer | yes | `0` to `9007199254740991` |
+| `feed_refused_at` | string | no | format `"date-time"` |
 | `outside_sign_in` | string | no | |
 | `secrets` | array of [`CredentialSecret`](#shape-credentialsecret) or null | yes | |
 
@@ -3551,18 +3510,6 @@ Members of EntryChecked
 | --- | --- | --- | --- |
 | `copies` | array of [`CopyChecked`](#shape-copychecked) or null | yes | |
 
-### Shape `EnvSecret`
-
-An answer may carry members not listed here; a client ignores them.
-
-Members of EnvSecret
-
-| Member | Type | Required | Constraints |
-| --- | --- | --- | --- |
-| `env` | string | yes | |
-| `source` | [`SecretSource`](#shape-secretsource) | no | |
-| `state` | [`SecretState`](#shape-secretstate) | yes | |
-
 ### Shape `EnvelopeField`
 
 An answer may carry members not listed here; a client ignores them.
@@ -3598,32 +3545,6 @@ Members of EpisodeRef
 | --- | --- | --- | --- |
 | `episode` | integer | yes | `-9007199254740991` to `9007199254740991` |
 | `season` | integer | yes | `-9007199254740991` to `9007199254740991` |
-
-### Shape `ExpectedCaller`
-
-An answer may carry members not listed here; a client ignores them.
-
-Members of ExpectedCaller
-
-| Member | Type | Required | Constraints |
-| --- | --- | --- | --- |
-| `arr` | [`Arr`](#shape-arr) | yes | |
-| `env_key` | boolean | yes | |
-| `key_id` | integer | no | `0` to `9007199254740991` |
-| `route` | string | yes | |
-
-### Shape `ExpectedCallerInput`
-
-A member not listed here is refused.
-
-Members of ExpectedCallerInput
-
-| Member | Type | Required | Constraints |
-| --- | --- | --- | --- |
-| `arr` | [`Arr`](#shape-arr) | yes | |
-| `env_key` | boolean | yes | |
-| `key_id` | integer | no | `0` to `9007199254740991` |
-| `route` | string | yes | |
 
 ### Shape `ExportFormat`
 
@@ -3880,11 +3801,9 @@ Members of HealthDetail
 | Member | Type | Required | Constraints |
 | --- | --- | --- | --- |
 | `build` | string | yes | |
-| `calls` | [`UpstreamCalls`](#shape-upstreamcalls) | no | |
 | `component` | [`Component`](#shape-component) | yes | |
 | `credentials` | [`CredentialsDetail`](#shape-credentialsdetail) | no | |
 | `episodes` | array of [`ProblemEpisode`](#shape-problemepisode) or null | yes | |
-| `indexer` | [`IndexerDetail`](#shape-indexerdetail) | no | |
 | `prowlarr` | [`ProwlarrDetail`](#shape-prowlarrdetail) | no | |
 | `rev` | integer | yes | `0` to `9007199254740991` |
 | `seadex` | [`SeaDexDetail`](#shape-seadexdetail) | no | |
@@ -3926,45 +3845,6 @@ Members of IgnoreSaved
 | `changed` | integer | yes | `0` to `9007199254740991` |
 | `version` | integer | yes | `0` to `9007199254740991` |
 
-### Shape `IndexerCaller`
-
-An answer may carry members not listed here; a client ignores them.
-
-Members of IndexerCaller
-
-| Member | Type | Required | Constraints |
-| --- | --- | --- | --- |
-| `arr` | [`Arr`](#shape-arr) | yes | |
-| `first_read` | string | no | format `"date-time"` |
-| `key` | integer | yes | `0` to `9007199254740991` |
-| `last_read` | string | no | format `"date-time"` |
-| `route` | string | yes | |
-| `state` | string | yes | |
-
-### Shape `IndexerDetail`
-
-An answer may carry members not listed here; a client ignores them.
-
-Members of IndexerDetail
-
-| Member | Type | Required | Constraints |
-| --- | --- | --- | --- |
-| `callers` | array of [`IndexerCaller`](#shape-indexercaller) or null | yes | |
-| `pairs` | array of [`IndexerPair`](#shape-indexerpair) or null | yes | |
-
-### Shape `IndexerPair`
-
-An answer may carry members not listed here; a client ignores them.
-
-Members of IndexerPair
-
-| Member | Type | Required | Constraints |
-| --- | --- | --- | --- |
-| `class` | string | yes | |
-| `key` | integer | yes | `0` to `9007199254740991` |
-| `last_read` | string | yes | format `"date-time"` |
-| `state` | [`HealthState`](#shape-healthstate) | yes | |
-
 ### Shape `IndexerSave`
 
 A member not listed here is refused.
@@ -3976,7 +3856,6 @@ Members of IndexerSave
 | `ab_passkey` | string | no | |
 | `ab_torznab_url` | string | yes | |
 | `clear` | array of string or null | no | |
-| `expected_callers` | array of [`ExpectedCallerInput`](#shape-expectedcallerinput) or null | yes | |
 | `nyaa_torznab_url` | string | yes | |
 | `prowlarr_key` | string | no | |
 
@@ -3989,8 +3868,6 @@ Members of IndexerSettings
 | Member | Type | Required | Constraints |
 | --- | --- | --- | --- |
 | `ab_torznab_url` | string | yes | |
-| `expected_callers` | array of [`ExpectedCaller`](#shape-expectedcaller) or null | yes | |
-| `feed_key` | [`EnvSecret`](#shape-envsecret) | yes | |
 | `nyaa_torznab_url` | string | yes | |
 
 ### Shape `KeyVerdict`
@@ -4679,10 +4556,6 @@ Members of SecretEntry
 | `change` | [`SecretChange`](#shape-secretchange) | no | |
 | `state` | [`SecretState`](#shape-secretstate) | yes | |
 
-### Shape `SecretSource`
-
-Type\: one of `"env"`, `"file"`
-
 ### Shape `SecretState`
 
 Type\: one of `"set"`, `"not_set"`, `"unreadable"`
@@ -4896,17 +4769,6 @@ Members of Upstream
 | `service` | string | yes | |
 | `status` | integer | no | `100` to `599` |
 
-### Shape `UpstreamCalls`
-
-An answer may carry members not listed here; a client ignores them.
-
-Members of UpstreamCalls
-
-| Member | Type | Required | Constraints |
-| --- | --- | --- | --- |
-| `buckets` | array of [`CallBucket`](#shape-callbucket) or null | yes | |
-| `latency_bounds_ms` | array of integer or null | yes | |
-
 ### Shape `Verdict`
 
 Type\: one of `"have_best"`, `"have_alt"`, `"have_older_revision"`, `"have_unlisted"`, `"unverified"`, `"unattributed"`, `"withheld"`, `"no_file"`, `"not_on_seadex"`
@@ -4922,4 +4784,4 @@ Members of Work
 | `queued` | array of [`QueuedPass`](#shape-queuedpass) or null | yes | |
 | `running` | [`RunningPass`](#shape-runningpass) | no | |
 
-Generated by wiregen from the OpenAPI document; wire version `6d789145aa19e6cf`.
+Generated by wiregen from the OpenAPI document; wire version `0330046c6045c76d`.

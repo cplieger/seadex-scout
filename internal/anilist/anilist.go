@@ -179,7 +179,6 @@ type Client struct {
 	http     *http.Client
 	log      *slog.Logger
 	throttle *throttle
-	observer httpclient.Observer
 	bind     *callgate.Binding
 	url      string
 	budget   budgetHeaders
@@ -197,10 +196,9 @@ type budgetHeaders struct {
 
 // cfg holds the resolved tuning knobs for a Client.
 type cfg struct {
-	logger   *slog.Logger
-	observer httpclient.Observer
-	bind     *callgate.Binding
-	rate     int
+	logger *slog.Logger
+	bind   *callgate.Binding
+	rate   int
 }
 
 // Option tunes a Client built by NewClient.
@@ -216,12 +214,6 @@ func WithRate(rate int) Option {
 // slog.Default().
 func WithLogger(l *slog.Logger) Option {
 	return func(c *cfg) { c.logger = l }
-}
-
-// WithObserver sets the observer each request reports its attempts and
-// outcome to. Defaults to none.
-func WithObserver(o httpclient.Observer) Option {
-	return func(c *cfg) { c.observer = o }
 }
 
 // WithBinding sends each request as one background call on b, so the gate
@@ -249,7 +241,6 @@ func NewClient(httpClient *http.Client, url string, opts ...Option) *Client {
 		http:     httpClient,
 		log:      c.logger,
 		throttle: &throttle{interval: time.Minute / time.Duration(c.rate)},
-		observer: c.observer,
 		bind:     c.bind,
 		url:      url,
 	}
@@ -322,7 +313,6 @@ func (c *Client) request(ctx context.Context, gql string, variables any) ([]byte
 			httpclient.WithMaxAttempts(1),
 			httpclient.WithLabel("anilist"),
 			httpclient.WithLogger(c.log),
-			httpclient.WithObserver(c.observer),
 			// The matcher logs every failed lookup with more context.
 			httpclient.WithExhaustedLevel(slog.LevelDebug))
 		return err

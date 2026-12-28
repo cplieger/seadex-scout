@@ -260,40 +260,18 @@ var goldens = map[string]any{
 			UnreadMore: 2,
 		},
 	},
-	"health_indexer": wire.HealthDetail{
-		Envelope:  wire.NewEnvelope(wire.Position{Epoch: epoch, Rev: 4812, Seq: 90311}, "v3.0.0-dev.3"),
-		Component: wire.Component{Since: &at1, ID: "indexer", Kind: wire.ComponentIndexer, State: wire.HealthOK},
-		Episodes:  []wire.ProblemEpisode{},
-		Indexer: &wire.IndexerDetail{
-			Callers: []wire.IndexerCaller{
-				{FirstRead: &at1, LastRead: &at2, Arr: wire.ArrSonarr, Route: "prowlarr", State: "ok", Key: 3},
-				{Arr: wire.ArrRadarr, Route: "direct", State: "waiting"},
-			},
-			Pairs: []wire.IndexerPair{{LastRead: at2, Class: "tv", State: wire.HealthOK, Key: 3}},
-		},
-	},
 	"health_seadex": wire.HealthDetail{
 		Envelope:  wire.NewEnvelope(wire.Position{Epoch: epoch, Rev: 4812, Seq: 90311}, "v3.0.0-dev.3"),
 		Component: wire.Component{Since: &at1, ID: "seadex", Kind: wire.ComponentSeaDex, State: wire.HealthOK},
 		Episodes:  []wire.ProblemEpisode{},
 		SeaDex:    &wire.SeaDexDetail{TagsDropped: 4},
-		Calls: &wire.UpstreamCalls{
-			LatencyBoundsMS: []wire.Millis{100, 300, 1000, 3000, 10000, 30000},
-			Buckets: []wire.CallBucket{
-				{Hour: at1.Truncate(time.Hour), Failures: []wire.CallFailures{}, Latency: []wire.Count{3, 1, 0, 0, 0, 0, 0}, Calls: 4, Attempts: 4},
-				{
-					Hour: at2.Truncate(time.Hour), Failures: []wire.CallFailures{{Class: wire.CallTransient, Count: 1}},
-					Latency: []wire.Count{1, 0, 2, 0, 0, 0, 1}, Calls: 2, Attempts: 4, Retries: 2, Waits: 1,
-				},
-			},
-		},
 	},
 	"health_credentials": wire.HealthDetail{
 		Envelope:  wire.NewEnvelope(wire.Position{Epoch: epoch, Rev: 4812, Seq: 90311}, "v3.0.0-dev.3"),
 		Component: wire.Component{ID: "credentials", Kind: wire.ComponentCredentials, State: wire.HealthFailing, Reason: "credential_disabled"},
 		Episodes:  []wire.ProblemEpisode{},
 		Credentials: &wire.CredentialsDetail{
-			FeedRejected24h: 3, OutsideSignIn: "owner", AllowedHostsRefused: []wire.Count{2, 4},
+			FeedRefused: 3, FeedRefusedAt: &at2, OutsideSignIn: "owner", AllowedHostsRefused: []wire.Count{2, 4},
 			Secrets: []wire.CredentialSecret{
 				{Verdict: wire.KeyCredentialWait, Until: &at2, Upstream: "arr:sonarr", Part: "connections", Path: "sonarr.api_key", State: wire.SecretSet},
 				{Part: "connections", Path: "radarr.api_key", State: wire.SecretUnreadable},

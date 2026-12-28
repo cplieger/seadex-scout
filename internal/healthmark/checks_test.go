@@ -64,7 +64,7 @@ const otherSentence = "the store cannot be opened; stop the container and run " 
 var loopSentences = map[healthmark.LoopID]string{
 	healthmark.LoopPasses:    "the pass executor has stopped finishing passes",
 	healthmark.LoopArrWatch:  "the arr watch loop has stopped",
-	healthmark.LoopTelemetry: "the telemetry loop has stopped",
+	healthmark.LoopFeed:      "the feed watch loop has stopped",
 	healthmark.LoopStoreCare: "the store care loop has stopped",
 }
 
@@ -119,7 +119,7 @@ func TestLoopIDs(t *testing.T) {
 	want := map[healthmark.LoopID]string{
 		healthmark.LoopPasses:    "passes",
 		healthmark.LoopArrWatch:  "arr_watch",
-		healthmark.LoopTelemetry: "telemetry",
+		healthmark.LoopFeed:      "feed",
 		healthmark.LoopStoreCare: "store_care",
 	}
 	for id, code := range want {

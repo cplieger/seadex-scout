@@ -19,14 +19,13 @@ import (
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
-	"github.com/cplieger/seadex-scout/internal/telemetry"
 	"github.com/cplieger/seadex-scout/internal/triage"
 	"github.com/cplieger/seadex-scout/internal/view"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
 // Reads is what the read endpoints answer from. Every field but Feed,
-// Held, FeedKey, Hosts, Deadline and Now must be set before a read is served.
+// Held, Hosts, Deadline and Now must be set before a read is served.
 type Reads struct {
 	Store     *store.Reader
 	Inputs    *inputs.Tables
@@ -39,7 +38,8 @@ type Reads struct {
 	FeedItems *indexer.Tables
 	Health    *healthstate.Tables
 	FeedKeys  *feedkeys.Tables
-	Telemetry *telemetry.Tables
+	// Requests are what the Torznab feed's requests told since the start.
+	Requests FeedRequests
 	// Feed is the served Torznab snapshot; nil while the indexer is not set
 	// up.
 	Feed *indexer.Feed
@@ -47,9 +47,6 @@ type Reads struct {
 	Activity *activity.Log
 	// Held reads the secrets the app holds now; nil holds none.
 	Held func() Held
-	// FeedKey is the channel SEADEX_SCOUT_FEED_KEY's value came from, ""
-	// while it is unset.
-	FeedKey wire.SecretSource
 	// Hosts is the UI host check, whose ignored allowed entries turn
 	// Credentials Degraded host_setting_refused; nil ignores none.
 	Hosts *Hosts
@@ -69,6 +66,14 @@ type Reads struct {
 	Now func() time.Time
 	// Build names this build in every answer's envelope.
 	Build string
+}
+
+// FeedRequests are what the Torznab feed's requests told since the process
+// started: when each key was last presented, by its id, and how many
+// requests presented no known key, the last at last.
+type FeedRequests interface {
+	LastUses() map[uint64]time.Time
+	Refused() (n int, last time.Time)
 }
 
 // Held is the secrets the app holds at one moment: each stored secret, and

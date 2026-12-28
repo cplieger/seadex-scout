@@ -381,7 +381,7 @@ func TestHoldStateAdmitsAnAllowedHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(startListener(t.Context(), ls, nil))
+	t.Cleanup(startListener(t.Context(), ls))
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+ls.OpsAddr().String()+"/metrics", nil)
 	if err != nil {
 		t.Fatal(err)

@@ -9,13 +9,6 @@ type RowID int64
 // Range bounds a RowID for the generated decoder and the server's binder.
 func (RowID) Range() (lo, hi int64) { return 1, jsonx.MaxSafeInteger }
 
-// FeedKeyRef names the feed key an indexer read uses: a stored key's id, or
-// 0 for SEADEX_SCOUT_FEED_KEY's.
-type FeedKeyRef int64
-
-// Range bounds a FeedKeyRef for the generated decoder and the server's binder.
-func (FeedKeyRef) Range() (lo, hi int64) { return 0, jsonx.MaxSafeInteger }
-
 // RowVersion is a row's optimistic-concurrency version, the value an
 // If-Match names.
 type RowVersion int64

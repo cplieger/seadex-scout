@@ -16,39 +16,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/gates"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/settings"
-	"github.com/cplieger/seadex-scout/internal/store"
-	"github.com/cplieger/seadex-scout/internal/telemetry"
 )
-
-// credentials is the stored credentials condition's verdict.
-func (f *listenerFixture) credentials(t *testing.T) healthstate.Verdict {
-	t.Helper()
-	var c healthstate.Condition
-	err := f.db.db.View(t.Context(), func(r *bolttable.ReadTx) (err error) {
-		c, _, err = f.ss.health.Condition(r, healthstate.ComponentID(healthstate.KindCredentials, ""))
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return c.Verdict
-}
-
-func TestCredentialsFeedRejections(t *testing.T) {
-	now := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
-	f := openListener(t)
-	f.save(t, &settings.Indexer{NyaaTorznabURL: "http://prowlarr.example.com:9696/1/api"}, now.Add(-time.Hour))
-	sum := telemetry.Summary{BadKey24h: 3}
-	f.write(t, opTestObserve, func(tx *store.Tx) error { return observeIndexer(&f.ss, f.keys)(tx, &sum, now) })
-	if got := f.credentials(t); got != (healthstate.Verdict{State: healthstate.Degraded, Reason: "feed_key_rejected"}) {
-		t.Errorf("credentials after a flush with 3 rejected feed requests = %+v, want Degraded feed_key_rejected", got)
-	}
-	sum.BadKey24h = 0
-	f.write(t, opTestObserve, func(tx *store.Tx) error { return observeIndexer(&f.ss, f.keys)(tx, &sum, now.Add(time.Minute)) })
-	if got := f.credentials(t); got.State != healthstate.OK {
-		t.Errorf("credentials once no feed request was rejected in 24 h = %+v, want OK", got)
-	}
-}
 
 // TestTurningAnArrOffAndOnKeepsItsKeyOff: a key Sonarr's gate turned off
 // stays off when Connections saves turn Sonarr off and on again, since
@@ -179,38 +147,39 @@ func TestSignInRefusalsLeaveCredentialsOK(t *testing.T) {
 // as after a health reset, counts at the next observation of any kind.
 func TestCredentialsReadTheStoredSwitch(t *testing.T) {
 	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
-	f := openListener(t)
+	f := openFeed(t)
 	observe := func(at time.Time) {
 		t.Helper()
-		var sum telemetry.Summary
-		f.write(t, opTestObserve, func(tx *store.Tx) error { return observeIndexer(&f.ss, f.keys)(tx, &sum, at) })
+		if err := observeFeed(t.Context(), &f.ss, f.db.db, f.feed.facts, at); err != nil {
+			t.Fatal(err)
+		}
 	}
 	outside := func() string {
 		t.Helper()
-		var d healthstate.CredentialsDetail
+		var username string
 		err := f.db.db.View(t.Context(), func(r *bolttable.ReadTx) (err error) {
-			d, err = f.ss.health.CredentialsDetail(r)
+			username, err = f.ss.health.OutsideSignIn(r)
 			return err
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return d.OutsideSignIn
+		return username
 	}
 
-	f.save(t, securityOff(""), now)
+	f.save(t, securityOff(""))
 	observe(now.Add(time.Minute))
-	if got := f.credentials(t); got != (healthstate.Verdict{State: healthstate.Degraded, Reason: "second_factor_off"}) {
+	if got := f.condition(t, healthstate.KindCredentials); got != (healthstate.Verdict{State: healthstate.Degraded, Reason: "second_factor_off"}) {
 		t.Errorf("credentials with the stored switch off = %+v, want Degraded second_factor_off", got)
 	}
 	outsideSignIn(f.db.db, f.ss.health, func() time.Time { return now.Add(2 * time.Minute) })("owner")
-	if got := f.credentials(t); got != (healthstate.Verdict{State: healthstate.Degraded, Reason: "second_factor_off_public"}) || outside() != "owner" {
+	if got := f.condition(t, healthstate.KindCredentials); got != (healthstate.Verdict{State: healthstate.Degraded, Reason: "second_factor_off_public"}) || outside() != "owner" {
 		t.Errorf("credentials after an outside sign-in = %+v naming %q, want Degraded second_factor_off_public naming owner", got, outside())
 	}
 	on := settings.DefaultOf[settings.Security]()
-	f.save(t, &on, now.Add(3*time.Minute))
+	f.save(t, &on)
 	observe(now.Add(4 * time.Minute))
-	if got := f.credentials(t); got.State != healthstate.OK || outside() != "" {
+	if got := f.condition(t, healthstate.KindCredentials); got.State != healthstate.OK || outside() != "" {
 		t.Errorf("credentials with the stored switch on = %+v naming %q, want OK naming no account", got, outside())
 	}
 }

@@ -132,7 +132,7 @@ func TestLineSanitize(t *testing.T) {
 	if err := p.feedKeyWrite(t, func(tx *store.Tx) (err error) { key, err = p.createFeedKey(tx, hostileKeyName); return err }); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.feedKeyWrite(t, func(tx *store.Tx) error { return p.deps.schema.revokeFeedKey(tx, key, p.clock.now()) }); err != nil {
+	if err := p.feedKeyWrite(t, func(tx *store.Tx) error { return p.deps.schema.feedKeys.Revoke(tx, key, p.clock.now()) }); err != nil {
 		t.Fatal(err)
 	}
 

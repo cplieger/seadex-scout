@@ -162,107 +162,12 @@ func TestMappingRule(t *testing.T) {
 }
 
 func TestIndexerRule(t *testing.T) {
-	now := t0
-	// lastReadAgo builds a pair whose reads are spaced by every and whose
-	// last read was silence before now.
-	lastReadAgo := func(silence time.Duration, intervals int, every time.Duration) healthstate.ReadPair {
-		last := now.Add(-silence)
-		out := make([]time.Time, intervals+1)
-		for i := range out {
-			out[i] = last.Add(-time.Duration(intervals-i) * every)
-		}
-		return healthstate.ReadPair{Reads: out}
-	}
-	f := func(pairs ...healthstate.ReadPair) healthstate.IndexerFacts {
-		return healthstate.IndexerFacts{Now: now, Configured: true, Pairs: pairs}
-	}
 	runRule(t, healthstate.Indexer, map[string]ruleCase[healthstate.IndexerFacts]{
-		"not configured":                                                {healthstate.IndexerFacts{Now: now}, v(healthstate.NotConfigured, "")},
-		"ok with no pair yet":                                           {f(), v(healthstate.OK, "")},
-		"failing when the listener failed":                              {healthstate.IndexerFacts{Now: now, Configured: true, ListenerFailed: true}, v(healthstate.Failing, "listener_failed")},
-		"failing with no feed key":                                      {healthstate.IndexerFacts{Now: now, Configured: true, NoFeedKey: true}, v(healthstate.Failing, "no_feed_key")},
-		"degraded on a rejected bad key":                                {healthstate.IndexerFacts{Now: now, Configured: true, BadAPIKey24h: 1}, v(healthstate.Degraded, "bad_apikey")},
-		"degraded on a truncation fault":                                {healthstate.IndexerFacts{Now: now, Configured: true, Truncation: true}, v(healthstate.Degraded, "truncation")},
-		"one read takes the assumed median: ok just under 8 h":          {f(lastReadAgo(8*time.Hour-time.Second, 0, 0)), v(healthstate.OK, "")},
-		"one read takes the assumed median: degraded at 8 h":            {f(lastReadAgo(8*time.Hour, 0, 0)), v(healthstate.Degraded, "read_gap")},
-		"one read takes the assumed median: failing at 24 h":            {f(lastReadAgo(24*time.Hour, 0, 0)), v(healthstate.Failing, "read_gap")},
-		"two intervals take the assumed median: degraded at 8 h":        {f(lastReadAgo(8*time.Hour, 2, 15*time.Minute)), v(healthstate.Degraded, "read_gap")},
-		"two intervals take the assumed median: failing at 24 h":        {f(lastReadAgo(24*time.Hour, 2, 15*time.Minute)), v(healthstate.Failing, "read_gap")},
-		"three intervals take their median: ok under the 1 h floor":     {f(lastReadAgo(time.Hour-time.Second, 3, 15*time.Minute)), v(healthstate.OK, "")},
-		"three intervals take their median: degraded at the 1 h floor":  {f(lastReadAgo(time.Hour, 3, 15*time.Minute)), v(healthstate.Degraded, "read_gap")},
-		"three intervals take their median: failing at the 6 h floor":   {f(lastReadAgo(6*time.Hour, 3, 15*time.Minute)), v(healthstate.Failing, "read_gap")},
-		"three 30 m intervals: degraded at 4 x median (2 h)":            {f(lastReadAgo(2*time.Hour, 3, 30*time.Minute)), v(healthstate.Degraded, "read_gap")},
-		"three 1 h intervals: degraded at 4 h, not failing before 12 h": {f(lastReadAgo(12*time.Hour-time.Second, 3, time.Hour)), v(healthstate.Degraded, "read_gap")},
-		"three 1 h intervals: failing at 12 x median":                   {f(lastReadAgo(12*time.Hour, 3, time.Hour)), v(healthstate.Failing, "read_gap")},
-		"the worst pair decides": {
-			f(lastReadAgo(time.Minute, 3, 15*time.Minute), lastReadAgo(24*time.Hour, 0, 0)), v(healthstate.Failing, "read_gap"),
-		},
-	})
-}
-
-func TestIndexerExpectedCallers(t *testing.T) {
-	now := t0
-	sonarr := func(recorded time.Duration, reads ...time.Duration) healthstate.CallerFacts {
-		c := healthstate.CallerFacts{Arr: "sonarr", RecordedAt: now.Add(-recorded)}
-		for _, ago := range reads {
-			c.Reads = append(c.Reads, now.Add(-ago))
-		}
-		return c
-	}
-	f := func(callers ...healthstate.CallerFacts) healthstate.IndexerFacts {
-		x := healthstate.IndexerFacts{Now: now, Configured: true, Callers: callers}
-		for _, c := range callers {
-			if len(c.Reads) > 0 {
-				x.Pairs = append(x.Pairs, healthstate.ReadPair{Reads: c.Reads})
-			}
-		}
-		return x
-	}
-	with := func(x healthstate.IndexerFacts, mod func(*healthstate.IndexerFacts)) healthstate.IndexerFacts {
-		mod(&x)
-		return x
-	}
-	day := 24 * time.Hour
-	runRule(t, healthstate.Indexer, map[string]ruleCase[healthstate.IndexerFacts]{
-		"unknown before the first read":                     {f(sonarr(time.Hour)), v(healthstate.Unknown, "")},
-		"unknown after one read (probably the test)":        {f(sonarr(time.Hour, 50*time.Minute)), v(healthstate.Unknown, "")},
-		"unknown at a second read 9 m 59 s after the first": {f(sonarr(time.Hour, 50*time.Minute, 50*time.Minute-(9*time.Minute+59*time.Second))), v(healthstate.Unknown, "")},
-		"ok at a second read exactly 10 minutes later":      {f(sonarr(time.Hour, 50*time.Minute, 40*time.Minute)), v(healthstate.OK, "")},
-		"ok once read twice, in any order":                  {f(sonarr(time.Hour, 40*time.Minute, 50*time.Minute)), v(healthstate.OK, "")},
-		"unknown just inside the day with no read":          {f(sonarr(day - time.Second)), v(healthstate.Unknown, "")},
-		"failing at exactly 24 h with no read":              {f(sonarr(day)), v(healthstate.Failing, "caller_not_read")},
-		"failing at exactly 24 h with one read":             {f(sonarr(day, day-5*time.Minute)), v(healthstate.Failing, "caller_read_once")},
-		"a read before the recording does not count":        {f(sonarr(time.Hour, 2*time.Hour, 30*time.Minute)), v(healthstate.Unknown, "")},
-		"ok reads before a new recording do not carry":      {f(sonarr(day, 2*day, 2*day-15*time.Minute)), v(healthstate.Failing, "caller_not_read")},
-		"an ok caller still follows the read gap":           {f(sonarr(3*day, 2*day, 2*day-15*time.Minute)), v(healthstate.Failing, "read_gap")},
-		"a failing caller outranks a failing read gap": {
-			with(f(sonarr(day)), func(x *healthstate.IndexerFacts) {
-				x.Pairs = []healthstate.ReadPair{{Reads: []time.Time{now.Add(-day)}}}
-			}),
-			v(healthstate.Failing, "caller_not_read"),
-		},
-		"a waiting caller does not hide a bad key": {
-			with(f(sonarr(time.Hour)), func(x *healthstate.IndexerFacts) { x.BadAPIKey24h = 1 }),
-			v(healthstate.Degraded, "bad_apikey"),
-		},
-		"a waiting caller does not hide a degraded read gap": {
-			with(f(sonarr(time.Hour)), func(x *healthstate.IndexerFacts) {
-				x.Pairs = []healthstate.ReadPair{{Reads: []time.Time{now.Add(-8 * time.Hour)}}}
-			}),
-			v(healthstate.Degraded, "read_gap"),
-		},
-		"the listener outranks a failing caller": {
-			with(f(sonarr(day)), func(x *healthstate.IndexerFacts) { x.ListenerFailed = true }),
-			v(healthstate.Failing, "listener_failed"),
-		},
-		"one caller failing among ok ones": {
-			f(sonarr(time.Hour, 50*time.Minute, 30*time.Minute), healthstate.CallerFacts{Arr: "radarr", RecordedAt: now.Add(-day)}),
-			v(healthstate.Failing, "caller_not_read"),
-		},
-		"not configured whatever the callers": {
-			with(f(sonarr(day)), func(x *healthstate.IndexerFacts) { x.Configured = false }),
-			v(healthstate.NotConfigured, ""),
-		},
+		"not configured, whatever else holds": {healthstate.IndexerFacts{NoFeedKey: true, Refused: true, Cut: true}, v(healthstate.NotConfigured, "")},
+		"ok while nothing stands against it":  {healthstate.IndexerFacts{Configured: true}, v(healthstate.OK, "")},
+		"failing with no feed key":            {healthstate.IndexerFacts{Configured: true, NoFeedKey: true, Refused: true}, v(healthstate.Failing, "no_feed_key")},
+		"degraded on a refused key":           {healthstate.IndexerFacts{Configured: true, Refused: true, Cut: true}, v(healthstate.Degraded, "bad_apikey")},
+		"degraded on a cut answer":            {healthstate.IndexerFacts{Configured: true, Cut: true}, v(healthstate.Degraded, "truncation")},
 	})
 }
 
@@ -289,11 +194,11 @@ func TestStoreRule(t *testing.T) {
 func TestCredentialsRule(t *testing.T) {
 	runRule(t, healthstate.Credentials, map[string]ruleCase[healthstate.CredentialsFacts]{
 		"ok":                                 {healthstate.CredentialsFacts{}, v(healthstate.OK, "")},
-		"degraded on rejected feed requests": {healthstate.CredentialsFacts{FeedRejected24h: 3}, v(healthstate.Degraded, "feed_key_rejected")},
+		"degraded on rejected feed requests": {healthstate.CredentialsFacts{FeedRefused: true}, v(healthstate.Degraded, "feed_key_rejected")},
 		"degraded while the second factor is off":  {healthstate.CredentialsFacts{SecondFactorOff: true}, v(healthstate.Degraded, "second_factor_off")},
 		"degraded on a sign-in from outside":       {healthstate.CredentialsFacts{SecondFactorOff: true, OutsideSignIn: "owner"}, v(healthstate.Degraded, "second_factor_off_public")},
-		"an outside sign-in outranks the feed":     {healthstate.CredentialsFacts{SecondFactorOff: true, OutsideSignIn: "owner", FeedRejected24h: 3}, v(healthstate.Degraded, "second_factor_off_public")},
-		"refused feed requests outrank the switch": {healthstate.CredentialsFacts{SecondFactorOff: true, FeedRejected24h: 3}, v(healthstate.Degraded, "feed_key_rejected")},
+		"an outside sign-in outranks the feed":     {healthstate.CredentialsFacts{SecondFactorOff: true, OutsideSignIn: "owner", FeedRefused: true}, v(healthstate.Degraded, "second_factor_off_public")},
+		"refused feed requests outrank the switch": {healthstate.CredentialsFacts{SecondFactorOff: true, FeedRefused: true}, v(healthstate.Degraded, "feed_key_rejected")},
 	})
 }
 
@@ -446,24 +351,6 @@ func TestComponentIDs(t *testing.T) {
 		t.Run("refused: "+name, func(t *testing.T) {
 			if _, _, err := healthstate.ParseComponentID(id); err == nil {
 				t.Errorf("ParseComponentID(%q) accepted it", id)
-			}
-		})
-	}
-}
-
-// TestKindUpstream: the upstreams are the per-call clients, SeaDex,
-// AniList, the animap mapping, the arrs and Prowlarr's scopes; the arr
-// watch reads through its arr's client, so its calls are the arr's.
-func TestKindUpstream(t *testing.T) {
-	for kind, want := range map[healthstate.Kind]bool{
-		healthstate.KindSeaDex: true, healthstate.KindAniList: true, healthstate.KindMapping: true,
-		healthstate.KindArr: true, healthstate.KindProwlarr: true,
-		healthstate.KindScout: false, healthstate.KindIndexer: false, healthstate.KindCredentials: false,
-		healthstate.KindStore: false, healthstate.KindArrWatch: false,
-	} {
-		t.Run(string(kind), func(t *testing.T) {
-			if got := kind.Upstream(); got != want {
-				t.Errorf("%s.Upstream() = %t, want %t", kind, got, want)
 			}
 		})
 	}

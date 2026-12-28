@@ -36,7 +36,7 @@ func fullSchema(t *testing.T) *store.Schema {
 func TestNamespaceClassification(t *testing.T) {
 	want := map[string]store.NamespaceClass{
 		"inputs": store.Derived, "view": store.Derived, "health": store.Derived, "runs": store.Derived,
-		"feed": store.Derived, "arr": store.Derived, "telemetry": store.Derived,
+		"feed": store.Derived, "arr": store.Derived,
 		"ledger": store.Durable, "user": store.Durable, "grabs": store.Durable,
 		"accounts": store.Durable, "account_methods": store.Durable, "security": store.Durable, "upstream": store.Durable, "meta": store.Durable,
 	}

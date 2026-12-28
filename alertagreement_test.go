@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"slices"
@@ -10,7 +9,6 @@ import (
 
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/seadex"
-	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -19,18 +17,15 @@ import (
 type problemLabels struct{ class, condition, arr, secret string }
 
 // failingSeries are the problem_active series a Failing component holds at
-// 1, none for the components another series reports: the scout's clocks and
-// the listener's own outage, which SeadexScoutDown reads from the scrape,
+// 1, none for the components another series reports: the scout's clocks,
 // and a Prowlarr scope's key turned off, which its secret's series reports.
 // The credentials component holds one secret_rejected series per key turned
 // off, a lasting condition an upstream or library series named by its
-// condition code, a feed caller's state a feed series, and every other
-// Failing reason a fault series named by that reason.
+// condition code, and every other Failing reason a fault series named by that reason.
 func (p *passHarness) failingSeries(t *testing.T, owner credential, c *wire.Component) []problemLabels {
 	t.Helper()
 	switch {
 	case c.Kind == wire.ComponentScout && c.Reason != "pass_failed",
-		c.Kind == wire.ComponentIndexer && c.Reason == "listener_failed",
 		c.Kind == wire.ComponentProwlarr:
 		return nil
 	case c.Kind == wire.ComponentCredentials:
@@ -47,14 +42,11 @@ func (p *passHarness) failingSeries(t *testing.T, owner credential, c *wire.Comp
 		return []problemLabels{{class: "library", condition: c.Condition, arr: string(c.Arr)}}
 	case c.Condition != "":
 		return []problemLabels{{class: "upstream", condition: c.Condition}}
-	case c.Kind == wire.ComponentIndexer && slices.Contains([]string{"caller_not_read", "caller_read_once", "read_gap"}, c.Reason):
-		return []problemLabels{{class: "feed", condition: c.Reason}}
 	}
 	return []problemLabels{{class: "fault", condition: c.Reason, arr: string(c.Arr)}}
 }
 
-// activeProblems are the page's problem_active series at 1. A feed series's
-// caller is left out: every caller's series reads the one indexer component.
+// activeProblems are the page's problem_active series at 1.
 func (pg metricsPage) activeProblems() []problemLabels {
 	var out []problemLabels
 	for _, s := range pg {
@@ -144,10 +136,7 @@ func (p *passHarness) stateIn(t *testing.T, owner credential, id string, state w
 func TestUIAndAlertsAgree(t *testing.T) {
 	keys := harnessKeys
 	keys.feedKey = "test-key"
-	o := harnessOptions{feed: true, keys: &keys, expectedCallers: []settings.ExpectedCaller{
-		{Arr: "sonarr", Route: settings.RouteDirect, EnvKey: true},
-		{Arr: "radarr", Route: settings.RouteDirect, EnvKey: true},
-	}}
+	o := harnessOptions{feed: true, keys: &keys}
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, o)
 	owner := p.ownerSession(t, time.Now())
@@ -246,14 +235,15 @@ func TestUIAndAlertsAgree(t *testing.T) {
 		full(t)
 		p.wantAgreement(t, owner, "after Prowlarr would accept the key again")
 	})
-	t.Run("a feed nobody reads", func(t *testing.T) {
-		p.clock.advance(24 * time.Hour)
-		ctx, stop := context.WithCancel(t.Context())
-		stop()
-		if err := p.c.indexer.sink.Run(ctx, func() {}); err != nil {
-			t.Fatalf("sink run: %v", err)
+	t.Run("a feed whose only key is revoked", func(t *testing.T) {
+		keys := decodeAnswer[wire.FeedKeys](t, "GET feed keys", p.call(t, owner, http.MethodGet, "/api/v1/feed/keys", nil), http.StatusOK).Keys
+		for i := range keys {
+			decodeAnswer[wire.FeedKey](t, "revoke", p.call(t, owner, http.MethodDelete, feedKeyPath(uint64(keys[i].ID)), nil), http.StatusOK)
 		}
-		p.failingIn(t, owner, "indexer", "caller_not_read")
-		p.wantAgreement(t, owner, "after a day with no read")
+		if err := observeFeed(t.Context(), &p.deps.schema, p.c.db.db, p.c.indexer.facts, p.clock.now()); err != nil {
+			t.Fatal(err)
+		}
+		p.failingIn(t, owner, "indexer", "no_feed_key")
+		p.wantAgreement(t, owner, "after the only feed key was revoked")
 	})
 }

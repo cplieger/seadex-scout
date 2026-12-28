@@ -11,7 +11,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
-	"github.com/cplieger/seadex-scout/internal/telemetry"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -257,44 +256,13 @@ func (rd *Reads) unobserved(r *store.ReadTx, id string, g *healthstate.GateReads
 	}
 }
 
-// detailFacts adds id's episodes, an upstream's calls and its kind's facts,
+// detailFacts adds id's episodes and its kind's facts,
 // the credentials' with their keys' verdicts in g, to out.
 func (rd *Reads) detailFacts(r *store.ReadTx, id string, g *healthstate.GateReads, out *wire.HealthDetail) error {
 	if err := rd.episodes(r, id, out); err != nil {
 		return err
 	}
-	if healthstate.Kind(out.Component.Kind).Upstream() {
-		calls, err := rd.calls(r, id)
-		if err != nil {
-			return err
-		}
-		out.Calls = calls
-	}
 	return rd.componentFacts(r, g, out)
-}
-
-// calls is upstream's call buckets of the kept window.
-func (rd *Reads) calls(r *store.ReadTx, upstream string) (*wire.UpstreamCalls, error) {
-	buckets, err := rd.Telemetry.UpstreamCalls(r, upstream, rd.now())
-	if err != nil {
-		return nil, err
-	}
-	out := &wire.UpstreamCalls{LatencyBoundsMS: make([]wire.Millis, 0, len(telemetry.LatencyBounds)), Buckets: []wire.CallBucket{}}
-	for _, b := range telemetry.LatencyBounds {
-		out.LatencyBoundsMS = append(out.LatencyBoundsMS, wire.Millis(b.Milliseconds()))
-	}
-	for i := range buckets {
-		b := &buckets[i]
-		w := wire.CallBucket{
-			Hour: b.Hour, Failures: []wire.CallFailures{}, Latency: counts(b.Latency[:]),
-			Calls: wire.Count(b.Calls), Attempts: wire.Count(b.Attempts), Retries: wire.Count(b.Retries), Waits: wire.Count(b.Waits),
-		}
-		for _, class := range slices.Sorted(maps.Keys(b.Failures)) {
-			w.Failures = append(w.Failures, wire.CallFailures{Class: wire.CallFailure(class), Count: wire.Count(b.Failures[class])})
-		}
-		out.Buckets = append(out.Buckets, w)
-	}
-	return out, nil
 }
 
 // episodes adds id's problem episodes of the kept window to out, newest
@@ -314,7 +282,7 @@ func (rd *Reads) episodes(r *store.ReadTx, id string, out *wire.HealthDetail) er
 }
 
 // componentFacts adds the facts a component's own kind keeps: an arr's
-// unread series, the indexer listener's callers and pairs, SeaDex's census
+// unread series, SeaDex's census
 // tags left out, a Prowlarr scope's calls, the credentials' secrets with
 // their verdicts in g and inbound signals.
 func (rd *Reads) componentFacts(r *store.ReadTx, g *healthstate.GateReads, out *wire.HealthDetail) error {
@@ -328,8 +296,8 @@ func (rd *Reads) componentFacts(r *store.ReadTx, g *healthstate.GateReads, out *
 		out.Prowlarr = projectProwlarr(&f)
 		return err
 	case wire.ComponentCredentials:
-		d, err := rd.Health.CredentialsDetail(r)
-		out.Credentials = rd.projectCredentials(&d, g)
+		outside, err := rd.Health.OutsideSignIn(r)
+		out.Credentials = rd.projectCredentials(outside, g)
 		return err
 	case wire.ComponentArr:
 		f, err := rd.Health.ArrFacts(r, string(out.Component.Arr))
@@ -342,51 +310,15 @@ func (rd *Reads) componentFacts(r *store.ReadTx, g *healthstate.GateReads, out *
 			w.Unread = append(w.Unread, wire.UnreadSeries{ArrID: wire.SafeInt(u.ArrID), Failure: failurePtr(rd.redactor(), &u.Failure)})
 		}
 		out.Walk = &w
-	case wire.ComponentIndexer:
-		d, err := rd.Health.IndexerDetail(r)
-		if err != nil {
-			return err
-		}
-		ix, err := rd.Settings.Indexer(r)
-		if err != nil {
-			return err
-		}
-		out.Indexer = projectIndexer(&d, ix.ExpectedCallers)
 	case wire.ComponentSeaDex:
 		meta, _, err := rd.Inputs.CatalogueMetaOf(r)
 		if err != nil {
 			return err
 		}
 		out.SeaDex = &wire.SeaDexDetail{TagsDropped: wire.Count(meta.TagsDropped)}
-	case wire.ComponentScout, wire.ComponentArrWatch, wire.ComponentAniList, wire.ComponentMapping, wire.ComponentStore:
+	case wire.ComponentScout, wire.ComponentIndexer, wire.ComponentArrWatch, wire.ComponentAniList, wire.ComponentMapping, wire.ComponentStore:
 	}
 	return nil
-}
-
-// projectIndexer is d with each judged caller's route from the expected
-// caller it was recorded as.
-func projectIndexer(d *healthstate.IndexerDetail, expected []settings.ExpectedCaller) *wire.IndexerDetail {
-	out := &wire.IndexerDetail{Callers: []wire.IndexerCaller{}, Pairs: []wire.IndexerPair{}}
-	for i := range d.Callers {
-		c := &d.Callers[i]
-		w := wire.IndexerCaller{
-			FirstRead: timePtr(c.FirstRead), LastRead: timePtr(c.LastRead), Arr: wire.Arr(c.Arr),
-			State: string(c.State), Key: wire.FromStore[wire.FeedKeyRef](c.Pair.KeyID),
-		}
-		for j := range expected {
-			if e := &expected[j]; e.Arr == c.Arr && e.RecordedAt.Time().Equal(c.RecordedAt) {
-				w.Route = e.Route
-			}
-		}
-		out.Callers = append(out.Callers, w)
-	}
-	for i := range d.Pairs {
-		p := &d.Pairs[i]
-		out.Pairs = append(out.Pairs, wire.IndexerPair{
-			LastRead: p.LastRead, Class: p.ID.Class, State: wire.HealthState(p.State), Key: wire.FromStore[wire.FeedKeyRef](p.ID.KeyID),
-		})
-	}
-	return out
 }
 
 // projectProwlarr is f with its failures by class, in class order.
@@ -404,12 +336,13 @@ func projectProwlarr(f *healthstate.ProwlarrFacts) *wire.ProwlarrDetail {
 
 // projectCredentials is every outbound secret's saved state with the
 // verdict g gives the key its gates send now, which differs from the saved
-// one only until an Indexer secret applies at the next start; d's refused
-// feed requests and its outside sign-in; and the allowed host entries start
+// one only until an Indexer secret applies at the next start; the refused
+// feed requests; the outside sign-in; and the allowed host entries start
 // ignored.
-func (rd *Reads) projectCredentials(d *healthstate.CredentialsDetail, g *healthstate.GateReads) *wire.CredentialsDetail {
+func (rd *Reads) projectCredentials(outside string, g *healthstate.GateReads) *wire.CredentialsDetail {
+	refused, at := rd.Requests.Refused()
 	out := &wire.CredentialsDetail{
-		Secrets: []wire.CredentialSecret{}, FeedRejected24h: wire.Count(d.FeedRejected24h), OutsideSignIn: d.OutsideSignIn,
+		Secrets: []wire.CredentialSecret{}, FeedRefused: wire.Count(refused), FeedRefusedAt: timePtr(at), OutsideSignIn: outside,
 	}
 	for _, p := range rd.hostsRefused() {
 		out.AllowedHostsRefused = append(out.AllowedHostsRefused, wire.Count(p))
@@ -436,12 +369,4 @@ func (rd *Reads) projectCredentials(d *healthstate.CredentialsDetail, g *healths
 // keyVerdicts is each key verdict code's wire value.
 var keyVerdicts = map[callgate.StateCode]wire.KeyVerdict{
 	"": wire.KeyAccepted, callgate.StateCredentialWait: wire.KeyCredentialWait, callgate.StateCredentialDisabled: wire.KeyCredentialDisabled,
-}
-
-func counts(ns []int64) []wire.Count {
-	out := make([]wire.Count, len(ns))
-	for i, n := range ns {
-		out[i] = wire.Count(n)
-	}
-	return out
 }
