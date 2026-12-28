@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/seadex-scout/internal/audit"
+	"github.com/cplieger/seadex-scout/internal/filter"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/match"
@@ -149,5 +150,32 @@ func TestTheReportNamesTheSameEpisodesAsTheFinding(t *testing.T) {
 	}
 	if row.Verdict != audit.VerdictUnlisted || row.Qualifier != "" || row.Season != f.Season || !slices.Equal(episodes, f.Episodes) || !slices.Equal(row.Groups, f.CurrentGroups) {
 		t.Errorf("row %q %q of season %d %v from %v, want the finding's season %d %v from %v, unlisted", row.Verdict, row.Qualifier, row.Season, episodes, row.Groups, f.Season, f.Episodes, f.CurrentGroups)
+	}
+}
+
+// TestAPartlyBestSeasonNamesWhatHidesTheRest: the only best release with the other
+// episodes is kept out, so there is no finding, and the copy is not called at best.
+func TestAPartlyBestSeasonNamesWhatHidesTheRest(t *testing.T) {
+	remux := from("MTBB", "Nyaa", "https://nyaa.si/view/7", pack(6, 12, 2))
+	for i := range remux.Files {
+		remux.Files[i].Name = strings.Replace(remux.Files[i].Name, "(1080p", "(BD Remux 1080p", 1)
+	}
+	for name, tc := range map[string]struct {
+		cfg    Config
+		rest   seadex.Torrent
+		code   string
+		filter Filter
+	}{
+		"a remux, left out":                                          {cfg: Config{Filter: filter.Options{ExcludeRemux: true}}, rest: remux, code: "none_filtered", filter: FilterRemux},
+		"on AnimeBytes, which is off":                                {rest: from("PMR", "AB", "/torrents.php?id=1&torrentid=2", pack(6, 12, 2)), code: "none_filtered", filter: FilterAnimeBytes},
+		"on a tracker with no link":                                  {cfg: Config{AnimeBytes: true}, rest: from("X", "Unknown", "https://example.invalid/7", pack(6, 12, 2)), code: "none_unobtainable"},
+		"in no release: the rest is at best as far as anybody knows": {rest: from("X", "Nyaa", "https://nyaa.si/view/8", pack(6, 11, 2)), code: "none_at_best"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := New(tc.cfg).Compare(seasonMatch(partlyHeld("subsplease"), pack(1, 5, 1), tc.rest))
+			if len(got) != 1 || got[0].Code() != tc.code || got[0].Filter != tc.filter {
+				t.Errorf("outcomes %+v, want %s by %q", got, tc.code, tc.filter)
+			}
+		})
 	}
 }

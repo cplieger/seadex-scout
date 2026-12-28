@@ -14,9 +14,9 @@ var mapTopics = []string{store.TopicEntry}
 // check time is not stored here.
 func (*Tables) MappingCache(r *store.ReadTx) (mapping.Cache, error) {
 	c, _, err := store.One(r, func(scan store.Scan) (c mapping.Cache, err error) {
-		err = scan(&c.Tag, &c.RefusedTag, &c.RefusedReason, store.JSON(&c.RefusedBy))
+		err = scan(&c.Tag, &c.Build, &c.RefusedTag, &c.RefusedReason, store.JSON(&c.RefusedBy))
 		return c, err
-	}, "select tag, refused_tag, refused_reason, refused_by from map_release")
+	}, "select tag, build, refused_tag, refused_reason, refused_by from map_release")
 	if err != nil {
 		return c, err
 	}
@@ -101,22 +101,22 @@ func (*Tables) MappingTag(r *store.ReadTx) (string, error) {
 }
 
 // ReplaceMappingCache stores c: records and facts it no longer holds are
-// deleted. A release's content never changes under its tag, so one already
-// stored is not written again. Of several records for one AniList id, the
+// deleted. A release's content never changes under its tag, so one the same
+// build has stored is not written again. Of several records for one AniList id, the
 // last is the one kept, as the loader's index keeps it.
 func (t *Tables) ReplaceMappingCache(tx *store.Tx, c *mapping.Cache) error {
-	stored, err := t.MappingTag(tx.Read())
+	same, err := store.Value[bool](tx.Read(), "select tag <> '' and tag = ? and build = ? from map_release", c.Tag, c.Build)
 	if err != nil {
 		return err
 	}
-	if stored == "" || stored != c.Tag {
+	if !same {
 		if rerr := replaceMap(tx, c); rerr != nil {
 			return rerr
 		}
 	}
-	_, err = tx.ExecFor([]string{store.TopicUpstream}, `update map_release set tag = ?1, refused_tag = ?2, refused_reason = ?3, refused_by = ?4
-		where (tag, refused_tag, refused_reason, refused_by) <> (?1, ?2, ?3, ?4)`,
-		c.Tag, c.RefusedTag, c.RefusedReason, store.JSON(c.RefusedBy))
+	_, err = tx.ExecFor([]string{store.TopicUpstream}, `update map_release set tag = ?1, build = ?2, refused_tag = ?3, refused_reason = ?4, refused_by = ?5
+		where (tag, build, refused_tag, refused_reason, refused_by) <> (?1, ?2, ?3, ?4, ?5)`,
+		c.Tag, c.Build, c.RefusedTag, c.RefusedReason, store.JSON(c.RefusedBy))
 	return err
 }
 

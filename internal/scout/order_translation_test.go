@@ -387,6 +387,15 @@ func TestAnUnreadOrderKeepsTheLastAnswer(t *testing.T) {
 	if !partial(&m) {
 		t.Error("the copy is judged, want it kept as last judged")
 	}
+	item.AniListIDs, item.EpisodeTVDB, item.Listed = nil, map[int]map[int]int{1: {1: 11}, 2: {1: 21}}, map[int]map[int]library.ListedEpisode{1: {1: {}}}
+	m.Placements = []mapping.Placement{{Season: 1, Episode: 1, TVDBID: 21}}
+	if !partial(&m) {
+		t.Error("placed on a season with an unread file the copy is judged, want it kept")
+	}
+	m.Placements[0].TVDBID = 11
+	if partial(&m) {
+		t.Error("placed on a season that was read the copy is kept, want it judged")
+	}
 }
 
 // TestPublishLogsACopyNotPlacedInSeriesOrder pins the order diagnostic: each

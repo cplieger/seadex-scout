@@ -8,6 +8,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/classify"
 	"github.com/cplieger/seadex-scout/internal/filter"
 	"github.com/cplieger/seadex-scout/internal/match"
+	"github.com/cplieger/seadex-scout/internal/payload"
 	"github.com/cplieger/seadex-scout/internal/release"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/tagfilter"
@@ -114,8 +115,15 @@ func (c *Comparer) silentOutcome(m *match.Match, heldAtBest bool) (NoAction, Fil
 	// Judged against every best, whatever keeps one out of recommended, so a copy
 	// on a best gets none_at_best rather than a code saying a better release exists.
 	bests := slices.DeleteFunc(slices.Clone(m.Entry.Torrents), func(t seadex.Torrent) bool { return !t.IsBest })
+	downloads := make([][]payload.EpisodeSpan, len(m.Entry.Torrents))
+	for i := range m.Entry.Torrents {
+		if t := &m.Entry.Torrents[i]; t.IsBest {
+			downloads[i] = classify.EpisodeSpans(t)
+		}
+	}
 	every := align.Listing{
-		Best: slices.Sorted(maps.Keys(revisions)), BestRevisions: revisions,
+		Downloads: downloads,
+		Best:      slices.Sorted(maps.Keys(revisions)), BestRevisions: revisions,
 		BestSizes: classify.FileSizes(bests), Sizes: classify.FileSizes(m.Entry.Torrents),
 	}
 	ed := align.Decide(m.Item, m.AlignEntry(), &every)
@@ -131,9 +139,13 @@ func (c *Comparer) silentOutcome(m *match.Match, heldAtBest bool) (NoAction, Fil
 // hidingFilter returns the first filter, in torrent order, that hid a best
 // better than the copy ed decides, or "" when no filter hid one: a torrent of
 // one of ed's superseded groups only above that group's own held revision,
-// and another group's best only when heldAtBest is false.
+// and another group's best only when heldAtBest is false. Of a copy partly at
+// best, the bests with its other episodes are better.
 func (c *Comparer) hidingFilter(entry *seadex.Entry, ed *align.Decision, heldAtBest bool) Filter {
-	better := func(t *seadex.Torrent) bool {
+	better := func(i int, t *seadex.Torrent) bool {
+		if ed.PartlyBest {
+			return slices.Contains(ed.From, i)
+		}
 		if held, superseded := ed.SupersededHeld[release.NormalizeGroup(t.ReleaseGroup)]; superseded {
 			return release.RevisionBehind(held, classify.PayloadRevision(t.Files))
 		}
@@ -147,7 +159,7 @@ func (c *Comparer) hidingFilter(entry *seadex.Entry, ed *align.Decision, heldAtB
 	}
 	for i := range entry.Torrents {
 		t := &entry.Torrents[i]
-		if !t.IsBest || !better(t) {
+		if !t.IsBest || !better(i, t) {
 			continue
 		}
 		if _, by, _ := c.bestFate(entry, t); by != "" {

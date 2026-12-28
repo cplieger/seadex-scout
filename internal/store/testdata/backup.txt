@@ -22,7 +22,7 @@ library_reads: no rows
 map_anidb: no rows
 map_entries: no rows
 map_release: no rows
-meta: id, seq, overrides_version, restored_at, restored_backup, restored_backup_at, restore_told
+meta: id, seq, overrides_version, restore_told
 overrides: al_id, record, version, saved_at
 runs: id, kind, result, started_at, finished_at, body
 seen: user_id, seq, at, prev_seq, prev_at

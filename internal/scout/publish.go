@@ -167,14 +167,13 @@ func (j *Judgement) judgeNotListed(uncovered []*audit.CopyVerdict, r routes, lis
 }
 
 // partial reports whether m's copy is judged on files the walk could not
-// read: the item's own, or its season-0 files for an entry placed there, or on
-// an episode order whose list it could not read.
+// read (align.FilesUnknown), or its season-0 files for an entry placed there.
 // A copy align withholds needs no file and is judged.
 func partial(m *match.Match) bool {
 	if align.Withholding(m.Item, m.AlignEntry()) != align.WithheldNone {
 		return false
 	}
-	return !m.Item.Comparable() || align.OrderUnread(m.Item) || m.SpecialsUnknown()
+	return align.FilesUnknown(m.Item, m.AlignEntry()) || m.SpecialsUnknown()
 }
 
 // feedReleases is each release m's entry lists with SeaDex's best mark and,

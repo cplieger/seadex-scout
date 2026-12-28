@@ -32,6 +32,7 @@ type Store interface {
 	Epoch() string
 	Damaged() bool
 	BackupFault() string
+	Restored() store.Restore
 	Check(ctx context.Context) (faults []string, err error)
 	Snapshot(ctx context.Context) (*os.File, error)
 }

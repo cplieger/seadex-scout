@@ -24,7 +24,7 @@ type namer struct {
 // its listings, both filled as they are asked for.
 type identityNames struct {
 	rows     map[string]namedRow
-	records  map[listingAt]ownedRelease
+	records  map[int]ownedRelease // by the listing's place among the identity's
 	madeFrom uint64
 }
 
@@ -32,9 +32,6 @@ type namedRow struct {
 	item    journalItem
 	outcome renderOutcome
 }
-
-// listingAt is a listing's place: its entry and its number there.
-type listingAt struct{ alID, n int }
 
 func newNamer(ev *curationEvidence, infoFor EntryInfoFunc, passkey bool, last map[string]*identityNames) *namer {
 	return &namer{ev: ev, infoFor: infoFor, passkey: passkey, last: last, names: make(map[string]*identityNames, len(ev.groups))}
@@ -45,7 +42,7 @@ func (n *namer) of(root string) *identityNames {
 	if have := n.names[root]; have != nil {
 		return have
 	}
-	have := &identityNames{madeFrom: n.madeFrom(root), rows: map[string]namedRow{}, records: map[listingAt]ownedRelease{}}
+	have := &identityNames{madeFrom: n.madeFrom(root), rows: map[string]namedRow{}, records: map[int]ownedRelease{}}
 	if last := n.last[root]; last != nil && last.madeFrom == have.madeFrom {
 		// Copies, since another pass may be reading the last one's.
 		have.rows, have.records = maps.Clone(last.rows), maps.Clone(last.records)
@@ -86,6 +83,7 @@ func (n *namer) row(key string) (journalItem, renderOutcome) {
 func (n *namer) ownership() map[string][]ownedRelease {
 	kept := n.ev.kept
 	out := make(map[string][]ownedRelease, len(kept))
+	seen := make(map[string]int, len(n.ev.groups))
 	for i := range kept {
 		id := kept[i].AniListID
 		info := n.infoFor(id)
@@ -95,7 +93,8 @@ func (n *namer) ownership() map[string][]ownedRelease {
 			if root == "" {
 				continue
 			}
-			names, at := n.of(root), listingAt{alID: id, n: j}
+			names, at := n.of(root), seen[root]
+			seen[root]++
 			r, ok := names.records[at]
 			if !ok {
 				r = ownerRecord(t, &info, n.ev.seasonZero(root, n.infoFor))

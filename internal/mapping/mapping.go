@@ -166,8 +166,10 @@ type Cache struct {
 	// id: part of an anime, or several anime.
 	AniListMappings map[int]Mapping `json:"anilist_facts,omitempty"`
 	// Tag is the release the records came from; a refresh downloads only
-	// another tag.
-	Tag string `json:"tag,omitempty"`
+	// another tag, or the same one when another build read it: what a record
+	// says is worked out by the build.
+	Tag   string `json:"tag,omitempty"`
+	Build string `json:"build,omitempty"`
 	// RefusedTag is the latest release the current or an earlier reader
 	// refused, and RefusedReason the refusal's stale_reason. While the
 	// latest release is still a tag the current reader refused, it is not
@@ -438,9 +440,8 @@ func WithLogger(l *slog.Logger) Option {
 	return func(c *cfg) { c.logger = l }
 }
 
-// WithBuild names the app build whose rules judge each release, which a
-// refusal records: a refusal recorded by another build is downloaded once
-// more. It should name the app version and nothing that changes per run.
+// WithBuild names the app build whose rules judge and read each release: a
+// release another build refused or read is downloaded once more. It should name the app version and nothing that changes per run.
 // Defaults to "".
 func WithBuild(name string) Option {
 	return func(c *cfg) { c.build = name }
@@ -626,18 +627,19 @@ func (l *Loader) refreshCache(ctx context.Context, prev *Cache) (Cache, error) {
 	// age >= 0 rejects a future FetchedAt (clock skew or a corrupt state file): a
 	// negative age is never fresh, forcing a check.
 	usable := prev.IndexedRecords() > 0
-	if age >= 0 && age < l.refresh && usable {
+	current := usable && prev.Build == l.refresher.BuildID
+	if age >= 0 && age < l.refresh && current {
 		l.log.Debug("mapping: cache fresh, skipping fetch", "records", indexedRecordCount(prev.Records), "age", age.Round(time.Second))
 		return *prev, nil
 	}
-	held, p, out, err := l.refreshHeld(ctx, heldOf(prev, usable))
+	held, p, out, err := l.refreshHeld(ctx, heldOf(prev, current))
 	switch out {
 	case mapread.Unchanged:
 		return l.reuseCachedRecords(prev), nil
 	case mapread.Loaded:
 		l.log.Info("mapping: refreshed", "tag", held.Tag, "records", len(p.records), "previous_records", prev.IndexedRecords())
 		return Cache{
-			FetchedAt: l.now(), Tag: held.Tag, Records: p.records,
+			FetchedAt: l.now(), Tag: held.Tag, Build: l.refresher.BuildID, Records: p.records,
 			Mappings: p.mappings, AniListMappings: p.aniListMappings,
 		}, nil
 	case mapread.StillRefused:
@@ -654,13 +656,13 @@ func (l *Loader) refreshCache(ctx context.Context, prev *Cache) (Cache, error) {
 	}
 }
 
-// heldOf is what prev holds for the refresher. An empty cache holds no tag,
-// so an unchanged latest release is not affirmed as a map with nothing to
-// serve; its refusal is still held, so a latest release this reader refused
+// heldOf is what prev holds for the refresher. A cache that is empty or read by
+// another build holds no tag, so an unchanged latest release is not affirmed as
+// a map with nothing to serve or with older rules; its refusal is still held, so a latest release this reader refused
 // is not downloaded again.
-func heldOf(prev *Cache, usable bool) mapread.Held {
+func heldOf(prev *Cache, current bool) mapread.Held {
 	var h mapread.Held
-	if usable {
+	if current {
 		h.Tag = prev.Tag
 	}
 	if by := prev.RefusedBy; prev.RefusedTag != "" && by != (Reader{}) {

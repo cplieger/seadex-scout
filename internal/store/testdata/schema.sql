@@ -145,6 +145,7 @@ CREATE TABLE map_entries (
 CREATE TABLE map_release (
   id integer primary key check (id = 1),
   tag text not null default '',
+  build text not null default '',
   refused_tag text not null default '',
   refused_reason text not null default '',
   refused_by text not null default '{}'
@@ -153,9 +154,6 @@ CREATE TABLE meta (
   id integer primary key check (id = 1),
   seq integer not null default 0,
   overrides_version integer not null default 0,
-  restored_at integer not null default 0,
-  restored_backup text not null default '',
-  restored_backup_at integer not null default 0,
   restore_told integer not null default 1
 ) strict;
 CREATE TABLE overrides (

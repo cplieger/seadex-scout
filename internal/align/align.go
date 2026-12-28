@@ -446,6 +446,21 @@ func OrderUnread(item *library.Item) bool {
 	return item.Order != nil && item.EpisodeTVDB == nil
 }
 
+// FilesUnknown reports whether the files Decide would judge e by on item were not
+// all read: the item's own, or those of the season or episodes its own order
+// places e on.
+func FilesUnknown(item *library.Item, e *Entry) bool {
+	if !item.Comparable() || OrderUnread(item) {
+		return true
+	}
+	t := Translate(item, e)
+	if t == nil || t.Cause != Placed {
+		return false
+	}
+	_, known := translatedScope(item, t)
+	return !known
+}
+
 // seriesEpisodes is every episode item lists, ordered by season and
 // episode, so a TVDB episode id Sonarr repeats resolves the same way on
 // every pass.

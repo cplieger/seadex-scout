@@ -2,14 +2,11 @@
 -- is a JSON text that is always read and written whole. Times are
 -- milliseconds in UTC, 0 for none.
 
--- meta is one row: the change sequence and the newest restore.
+-- meta is one row: the change sequence, and whether the newest restore was told.
 create table meta (
   id integer primary key check (id = 1),
   seq integer not null default 0,
   overrides_version integer not null default 0,
-  restored_at integer not null default 0,
-  restored_backup text not null default '',
-  restored_backup_at integer not null default 0,
   restore_told integer not null default 1
 ) strict;
 insert into meta (id) values (1);
@@ -156,10 +153,12 @@ create table map_anidb (
   facts text not null
 ) strict;
 
--- map_release is one row: the map's release, and the newest one refused.
+-- map_release is one row: the map's release with the build that read it, and the
+-- newest one refused.
 create table map_release (
   id integer primary key check (id = 1),
   tag text not null default '',
+  build text not null default '',
   refused_tag text not null default '',
   refused_reason text not null default '',
   refused_by text not null default '{}'

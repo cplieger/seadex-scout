@@ -13,7 +13,9 @@ const WriterArrWatch = "arr-watch"
 // ArrWatchFacts are an arr watch's facts: Failing is whether its reads have
 // failed for as many ticks in a row as the watch tolerates, FailingSince
 // the first failed tick's start and Failure the last failed read's class.
+// AnswersSince is the start of the tick that ended the last such run.
 type ArrWatchFacts struct {
+	AnswersSince time.Time           `json:"answers_since,omitzero"`
 	FailingSince time.Time           `json:"failing_since,omitzero"`
 	Failure      *arrwalk.ArrFailure `json:"failure,omitempty"`
 	Failing      bool                `json:"failing,omitempty"`

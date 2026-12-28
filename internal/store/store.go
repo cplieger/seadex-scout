@@ -88,9 +88,6 @@ type Options struct {
 	Opened func(*sqlitestore.DB)
 	// Now is the clock of the times the store writes. nil is time.Now.
 	Now func() time.Time
-	// Restoring names the backup a restore under these options takes back, for
-	// its record.
-	Restoring string
 	// Build names this build.
 	Build string
 	// Known says that the app has run here before, so a missing file is an
@@ -114,8 +111,9 @@ type Change struct {
 
 // Store is the open file.
 type Store struct {
-	set *sqlitestore.Set
-	db  *sqlitestore.DB
+	restored Restore
+	set      *sqlitestore.Set
+	db       *sqlitestore.DB
 	// turn is held by the write that runs, until what follows it has run.
 	turn     chan struct{}
 	backups  *backup.Backups
@@ -130,20 +128,20 @@ type Store struct {
 func config(dir string, o *Options) sqlitestore.Config {
 	return sqlitestore.Config{
 		Dir: LiveDir(dir), Version: o.Build,
-		Files: []sqlitestore.File{{Name: fileName, Parts: []sqlitestore.Part{appPart(o)}}},
+		Files: []sqlitestore.File{{Name: fileName, Parts: []sqlitestore.Part{appPart()}}},
 	}
 }
 
 // appPart is the app's tables. Before the app's 1.0 with this store, a
 // change of schema.sql needs a new file and the release note says so; from
 // then on it is a new step.
-func appPart(o *Options) sqlitestore.Part {
+func appPart() sqlitestore.Part {
 	return sqlitestore.Part{
 		Name:     "app",
 		Steps:    []sqlitestore.Step{{SQL: schema}},
 		NoBackup: noBackup,
 		Secret:   []string{"settings_secrets.sealed"},
-		Restored: restored(o),
+		Restored: restored,
 		WentBack: wentBack,
 	}
 }
@@ -173,12 +171,17 @@ func Open(ctx context.Context, dir string, o Options) (*Store, error) { //nolint
 	if st.db, err = st.set.DB(fileName); err != nil {
 		return nil, classifyOpen(err, st.set)
 	}
-	if err := st.db.Read(ctx, func(ctx context.Context, tx *sqlitestore.Tx) (err error) {
+	if err = st.db.Read(ctx, func(ctx context.Context, tx *sqlitestore.Tx) (err error) {
 		st.epoch, _, err = tx.Numbers(ctx)
 		return err
 	}); err != nil {
 		return nil, classifyOpen(err, st.set)
 	}
+	from, at, _, err := st.backups.Source(ctx, fileName)
+	if err != nil {
+		return nil, classifyOpen(err, st.set)
+	}
+	st.restored = Restore{At: at, BackupAt: from.Made}
 	st.db.OnSaved(st.saved)
 	if o.Opened != nil {
 		o.Opened(st.db)

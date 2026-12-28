@@ -13,7 +13,8 @@ import (
 
 // TestASeasonPartlyAtBestIsARowOfItsOtherEpisodes: a season with one file of the best
 // release and two of the alternative is a have_alt row naming those two, and
-// have_best while no best release that can be had surely has both.
+// have_best while no best release surely has both. One that cannot be had counts
+// too, and the copy's action says so.
 func TestASeasonPartlyAtBestIsARowOfItsOtherEpisodes(t *testing.T) {
 	torrent := func(group string, best bool, size int64, names ...string) seadex.Torrent {
 		tor := seadex.Torrent{Tracker: "Nyaa", URL: "https://nyaa.si/view/" + group, ReleaseGroup: group, IsBest: best}
@@ -44,7 +45,7 @@ func TestASeasonPartlyAtBestIsARowOfItsOtherEpisodes(t *testing.T) {
 		},
 		"the one that has them is on AnimeBytes, which is off": {
 			best: []seadex.Torrent{torrent("H", true, 2000, "Show - S01E01 [H].mkv"), hidden},
-			want: VerdictBest, groups: []string{"g", "x"},
+			want: verdictAlt, bySize: true, pairs: []align.Pair{{Season: 1, Episode: 2}, {Season: 1, Episode: 3}}, groups: []string{"x"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -130,10 +130,10 @@ func TestAnotherRadarrErasesNothingBeforeAFullCheck(t *testing.T) {
 	}
 }
 
-// TestAnArrThatAnswersAgainGetsOneFullCheckEarly: Radarr was down at the full
-// check. The next one comes once the watch hears Radarr again, not a day later,
-// and when that one cannot read it either the daily one is the next.
-func TestAnArrThatAnswersAgainGetsOneFullCheckEarly(t *testing.T) {
+// TestAnArrThatAnswersAgainGetsAFullCheckEarly: the next full check comes once the
+// watch has heard Radarr again since the one that could not read it, and not a day
+// later. When that one cannot read it either, another waits for the next return.
+func TestAnArrThatAnswersAgainGetsAFullCheckEarly(t *testing.T) {
 	h := newImportHarness(t)
 	want := func(when string, want bool) {
 		t.Helper()
@@ -141,29 +141,45 @@ func TestAnArrThatAnswersAgainGetsOneFullCheckEarly(t *testing.T) {
 			t.Errorf("%s: a full check is due = %t, want %t", when, got, want)
 		}
 	}
+	later := func(lists int, down bool) {
+		t.Helper()
+		h.clock.advance(5 * time.Minute)
+		h.up.failLists(0, 0, lists)
+		if !down {
+			h.watchRound(t)
+			return
+		}
+		h.write(t, func(tx *store.Tx) error {
+			return h.c.schema.health.ObserveArrWatch(tx, "radarr", healthstate.ArrWatchFacts{
+				Failure: &arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable}, FailingSince: h.clock.now(),
+			}, h.clock.now())
+		})
+	}
+	full := func() {
+		t.Helper()
+		h.clock.advance(5 * time.Minute)
+		submit(t, h.c.ex, passes.KindFull)
+	}
 	h.watchRound(t)
 	want("after a full check that read Radarr", false)
 
-	h.clock.advance(time.Minute)
 	h.up.failLists(0, 0, http.StatusServiceUnavailable)
-	submit(t, h.c.ex, passes.KindFull)
-	h.write(t, func(tx *store.Tx) error {
-		return h.c.schema.health.ObserveArrWatch(tx, "radarr", healthstate.ArrWatchFacts{
-			Failure: &arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable}, FailingSince: h.clock.now(),
-		}, h.clock.now())
-	})
-	want("while Radarr is down", false)
+	full()
+	want("right after one that could not, before the watch has looked", false)
+	later(http.StatusServiceUnavailable, false)
+	want("once the watch still hears it", true)
+	full()
+	later(http.StatusServiceUnavailable, false)
+	want("after a second one that could not read it", false)
 
-	h.clock.advance(time.Minute)
-	h.watchRound(t)
-	want("once Radarr answers", true)
-
-	submit(t, h.c.ex, passes.KindFull)
-	want("after a second full check that could not read it", false)
-
-	h.up.failLists(0, 0, 0)
-	submit(t, h.c.ex, passes.KindFull)
-	want("after a full check that read it again", false)
+	later(http.StatusServiceUnavailable, true)
+	want("while it is down", false)
+	full()
+	want("after a full check while it is down", false)
+	later(0, false)
+	want("once it is back", true)
+	full()
+	want("after a full check that read it", false)
 }
 
 // submitAny runs req to its end, whatever it is.

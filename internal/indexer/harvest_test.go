@@ -2802,3 +2802,21 @@ func TestHarvestShowThatTitledSomethingIsNotChargedForALaterRejection(t *testing
 			strings.Join(rec.Messages(), "\n"))
 	}
 }
+
+// TestHarvestKeepsNoTitleThatQuotesAKey: harvested titles are stored and served, so
+// one that holds a key the app sends stays out, and the release keeps the title
+// seadex-scout writes.
+func TestHarvestKeepsNoTitleThatQuotesAKey(t *testing.T) {
+	const key = "made-up-prowlarr-key"
+	_, srv := newHarvestMock(func(int) string {
+		return torznabBody(torznabItem("Show S01 "+key+" [G]", "https://nyaa.si/view/42"), torznabItem("Show S02 1080p [G]", "https://nyaa.si/view/43"))
+	})
+	defer srv.Close()
+	feeds := map[string][]journalItem{upstreamNyaa: {{Title: "Show S01", Key: "nyaa:42", AniListID: 7}, {Title: "Show S02", Key: "nyaa:43", AniListID: 7}}}
+	w := NewFeedWriter(&FeedWriterConfig{Upstreams: on(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: key})}, nil, srv.Client())
+	titles := map[string]string{}
+	w.harvest.harvestTitles(t.Context(), w.liveUpstreams(), feeds, titles, func(int) EntryInfo { return EntryInfo{Title: "Show"} }, "")
+	if len(titles) != 1 || titles["nyaa:43"] != "Show S02 1080p [G]" {
+		t.Errorf("titles = %v, want the one without the key alone", titles)
+	}
+}

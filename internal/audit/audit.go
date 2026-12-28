@@ -178,10 +178,16 @@ func uncoveredItems(snap *library.Snapshot, idx *mapping.Index, covered map[stri
 // qualifier.
 func (a *Auditor) assess(m *match.Match) CopyVerdict {
 	best, alt, bests, alts := a.listedSets(&m.Entry)
+	// Every best counts, also one that cannot be had: the copy's action says what
+	// keeps it out.
+	downloads := make([][]payload.EpisodeSpan, len(bests))
+	for i := range bests {
+		downloads[i] = classify.EpisodeSpans(&bests[i])
+	}
 	listing := align.Listing{
 		Best: best, Alt: alt, BestRevisions: classify.BestRevisions(m.Entry.Torrents),
 		BestSizes: classify.FileSizes(bests), Sizes: classify.FileSizes(slices.Concat(bests, alts)),
-		Downloads: a.downloads(&m.Entry),
+		Downloads: downloads,
 	}
 	d := align.Decide(m.Item, m.AlignEntry(), &listing)
 	// align.Decision.Groups is caller-owned, so the verdict takes it without cloning.
@@ -294,34 +300,19 @@ func (a *Auditor) listedSets(entry *seadex.Entry) (best, alt []string, bests, al
 	return best, alt, bests, alts
 }
 
-// announceable reports whether t is a best that can be announced: kept by the
-// report tag policy and obtainable under the AnimeBytes toggle.
-func (a *Auditor) announceable(t *seadex.Torrent) bool {
-	if !t.IsBest || a.tags.Excludes(t.Tags, tagfilter.SurfaceReport) {
-		return false
-	}
-	rel := classify.Labels(t)
-	return classify.Obtainable(&rel, t, a.includeAnimeBytes)
-}
-
+// announceableBest reports whether any listed best can be announced: kept by
+// the report tag policy and obtainable under the AnimeBytes toggle.
 func (a *Auditor) announceableBest(entry *seadex.Entry) bool {
 	for i := range entry.Torrents {
-		if a.announceable(&entry.Torrents[i]) {
+		t := &entry.Torrents[i]
+		if !t.IsBest || a.tags.Excludes(t.Tags, tagfilter.SurfaceReport) {
+			continue
+		}
+		if rel := classify.Labels(t); classify.Obtainable(&rel, t, a.includeAnimeBytes) {
 			return true
 		}
 	}
 	return false
-}
-
-// downloads is align.Listing's: the episodes of each best that can be announced.
-func (a *Auditor) downloads(entry *seadex.Entry) [][]payload.EpisodeSpan {
-	var out [][]payload.EpisodeSpan
-	for i := range entry.Torrents {
-		if t := &entry.Torrents[i]; a.announceable(t) {
-			out = append(out, classify.EpisodeSpans(t))
-		}
-	}
-	return out
 }
 
 // addUnique appends g to out if not already seen.

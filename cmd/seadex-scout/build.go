@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -1642,27 +1643,53 @@ func keyRank(c callgate.StateCode) int {
 // failed to read answers again.
 func (c *composed) fullDue(ctx context.Context, now time.Time) bool {
 	last := c.ex.LastFullFinished()
-	return passes.FullCheckDue(last, now) || c.fetch.fullCheckOwed(last) || c.arrBack(ctx)
+	return passes.FullCheckDue(last, now) || c.fetch.fullCheckOwed(last) || c.arrBack(ctx, now)
 }
 
 // arrBack reports whether an arr whose library read failed in the last full
-// check answers the arr watch now. A read that failed in the check before it
-// too waits for the daily one, so a library that cannot be read while its arr
-// answers is not walked at every wake.
-func (c *composed) arrBack(ctx context.Context) (back bool) {
+// check answers now: the arr watch heard it come back since, or that read was
+// its first to fail and the watch, which has looked since, hears it. So a
+// library that cannot be read while its arr answers is read once more and then
+// waits for the daily check.
+func (c *composed) arrBack(ctx context.Context, now time.Time) (back bool) {
 	err := c.db.db.View(ctx, func(r *store.ReadTx) error {
-		arrs, err := c.schema.runs.NewlySkipped(r, string(scout.SkipWalkFailed))
-		for _, arr := range arrs {
-			f, known, ferr := c.schema.health.ArrWatchFacts(r, arr)
-			back = back || known && f.Failure == nil
-			err = cmp.Or(err, ferr)
+		fulls, err := c.schema.runs.LastFulls(r)
+		if err != nil || len(fulls) == 0 {
+			return err
 		}
-		return err
+		last := fulls[0].At
+		for _, arr := range unreadArrs(&fulls[0]) {
+			first := len(fulls) == 1 || !slices.Contains(unreadArrs(&fulls[1]), arr)
+			answers, err := c.answers(r, arr, last, first && now.Sub(last) >= 2*arrwatch.Interval)
+			if err != nil {
+				return err
+			}
+			back = back || answers
+		}
+		return nil
 	})
 	if err != nil && ctx.Err() == nil {
 		slog.Warn("could not tell whether a full check is due early", "error", err)
 	}
 	return err == nil && back
+}
+
+// answers reports whether the arr watch hears arr now and, unless always, has heard
+// it come back after since.
+func (c *composed) answers(r *store.ReadTx, arr string, since time.Time, always bool) (bool, error) {
+	f, known, err := c.schema.health.ArrWatchFacts(r, arr)
+	return known && f.Failure == nil && (always || f.AnswersSince.After(since)), err
+}
+
+// unreadArrs are the arrs whose library the full check rec failed to read.
+func unreadArrs(rec *passes.Record) []string {
+	var out []string
+	for i := range rec.Skipped {
+		if s := &rec.Skipped[i]; s.Reason == string(scout.SkipWalkFailed) {
+			out = append(out, s.Arr)
+		}
+	}
+	return out
 }
 
 // runWatch runs c's arr watch on its loop's 60-second beat tick over the

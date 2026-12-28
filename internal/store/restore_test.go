@@ -30,7 +30,6 @@ func newRestoring(t *testing.T) *restoring {
 	st := r.open(t)
 	fill(t, st)
 	r.backup = storetest.Backup(t, st)
-	r.o.Restoring = r.backup
 	storetest.Write(t, st, func(tx *store.Tx) error {
 		_, err := tx.Exec("delete from overrides")
 		return errors.Join(err, saveKey("after")(tx))
@@ -99,10 +98,8 @@ func TestRestore(t *testing.T) {
 		if storetest.Count(t, st, "map_release", "tag = ''") != 1 {
 			t.Error("the map is still called loaded")
 		}
-		var got store.RestoreRecord
-		storetest.Read(t, st, func(r *store.ReadTx) (err error) { got, _, err = r.LastRestore(); return err })
-		if got.At != restoreT0 || got.Backup != r.backup || time.Since(got.BackupAt) > time.Hour {
-			t.Errorf("the record %+v, want a restore at %v of %s", got, restoreT0, r.backup)
+		if got := st.Restored(); time.Since(got.At) > time.Hour || time.Since(got.BackupAt) > time.Hour || got.At.Before(got.BackupAt) {
+			t.Errorf("the restore %+v, want one of now of a backup made before it", got)
 		}
 		for range 2 {
 			if err := st.Start(t.Context()); err != nil {

@@ -32,8 +32,7 @@ func (st *Store) BackupFault() string {
 	if len(all) == 0 {
 		return ""
 	}
-	// Of several the first is that one is late, and the last says why.
-	return all[len(all)-1]
+	return all[0]
 }
 
 // Snapshot makes a backup for a download, which is none of the kept ones. Its

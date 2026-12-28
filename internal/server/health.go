@@ -29,7 +29,8 @@ func (rd *Reads) HealthList(ctx context.Context, _ httpwire.Call[none, none, non
 			return err
 		}
 		out.Components = append(out.Components, rd.storeComponent())
-		return rd.storeNotices(r, &out)
+		rd.storeNotices(&out)
+		return nil
 	})
 	return out, err
 }
@@ -109,14 +110,13 @@ func (rd *Reads) judge(id string, v healthstate.Verdict, g *healthstate.GateRead
 
 // storeNotices adds the newest restore's notice while it is inside
 // store.NoticeKept.
-func (rd *Reads) storeNotices(r *store.ReadTx, out *wire.Health) error {
+func (rd *Reads) storeNotices(out *wire.Health) {
 	cutoff := rd.now().Add(-store.NoticeKept)
-	restore, found, err := r.LastRestore()
-	if err != nil || !found || !restore.At.After(cutoff) {
-		return err
+	restore := rd.Store.Restored()
+	if !restore.At.After(cutoff) {
+		return
 	}
 	out.Notices = append(out.Notices, wire.Notice{Kind: wire.NoticeStoreRestored, At: timePtr(restore.At), BackupAt: timePtr(restore.BackupAt)})
-	return nil
 }
 
 // gateReads is the gates' states now, nil with no gates.

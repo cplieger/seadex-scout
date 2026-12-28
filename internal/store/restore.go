@@ -10,30 +10,23 @@ import (
 	"github.com/cplieger/go/sqlitestore"
 )
 
-// RestoreRecord is the newest restore: the backup, when it was taken and
-// when it took the place of the file.
-type RestoreRecord struct {
-	At       time.Time
-	BackupAt time.Time
-	Backup   string
-}
+// Restore is when a backup took the place of the file and when that backup was
+// made, both zero for a store no backup was restored into.
+type Restore struct{ At, BackupAt time.Time }
 
-// restored is the app part's hook of a restore: it records the restore and
-// takes over from the file of today what a backup leaves out.
-func restored(o *Options) func(ctx context.Context, today, tx *sqlitestore.Tx) error {
-	return func(ctx context.Context, today, tx *sqlitestore.Tx) error {
-		if _, err := tx.ExecContext(ctx, emptied); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, "update meta set restored_at = ?, restored_backup = ?, restored_backup_at = ?, restore_told = 0",
-			MillisOf(o.now()), o.Restoring, MillisOrZero(backupTaken(o.Restoring))); err != nil {
-			return err
-		}
-		if today == nil {
-			return nil
-		}
-		return errors.Join(keepFeedKeys(ctx, today, tx), keepSecrets(ctx, today, tx))
+// restored is the app part's hook of a restore: it leaves the restore to be told
+// at the next start, and takes over from the file of today what a backup leaves out.
+func restored(ctx context.Context, today, tx *sqlitestore.Tx) error {
+	if _, err := tx.ExecContext(ctx, emptied); err != nil {
+		return err
 	}
+	if _, err := tx.ExecContext(ctx, "update meta set restore_told = 0"); err != nil {
+		return err
+	}
+	if today == nil {
+		return nil
+	}
+	return errors.Join(keepFeedKeys(ctx, today, tx), keepSecrets(ctx, today, tx))
 }
 
 // wentBack is the app part's hook of a return to an earlier state.
@@ -89,45 +82,26 @@ func keepSecrets(ctx context.Context, today, tx *sqlitestore.Tx) error {
 		"insert into settings_secrets (part, field, sealed) values (?, ?, ?) on conflict (part, field) do update set sealed = excluded.sealed")
 }
 
-// backupTaken is the time in backup's name, the zero time for a name a
-// person has given it.
-func backupTaken(backup string) time.Time {
-	at, _ := time.Parse(fileName+"-20060102T150405Z.db", backup)
-	return at
-}
-
 // NoticeKept is how long after a restore its record stands as a health
 // notice.
 const NoticeKept = 7 * 24 * time.Hour
 
-// LastRestore reads the newest restore; found is false when the store was
-// never restored.
-func (r *ReadTx) LastRestore() (rec RestoreRecord, found bool, err error) {
-	var at, backupAt Millis
-	_, _, err = One(r, func(scan Scan) (struct{}, error) {
-		return struct{}{}, scan(&at, &rec.Backup, &backupAt)
-	}, "select restored_at, restored_backup, restored_backup_at from meta")
-	rec.At, rec.BackupAt = at.TimeOrZero(), backupAt.TimeOrZero()
-	return rec, at != 0, err
-}
+// Restored is the newest restore, as the store was opened with it.
+func (st *Store) Restored() Restore { return st.restored }
 
 // OpStart is the start transaction's op.
 var OpStart = Op{Name: "start.close"}
 
 // Start runs closers in the first write after Open: each closes what the
-// last process left open. After a restore one WARN names the backup.
+// last process left open. After a restore one WARN says when the backup was made.
 func (st *Store) Start(ctx context.Context, closers ...func(*Tx) error) error {
 	return st.Write(ctx, OpStart, func(tx *Tx) error {
-		rec, found, err := tx.Read().LastRestore()
-		if err != nil {
-			return err
-		}
 		n, err := tx.Exec("update meta set restore_told = 1 where restore_told = 0")
 		if err != nil {
 			return err
 		}
-		if found && n > 0 {
-			tx.Line(slog.LevelWarn, "store restored", "backup", rec.Backup, "backup_at", rec.BackupAt)
+		if n > 0 {
+			tx.Line(slog.LevelWarn, "store restored", "backup_at", st.restored.BackupAt)
 		}
 		for _, c := range closers {
 			if err := c(tx); err != nil {

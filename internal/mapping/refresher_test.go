@@ -125,6 +125,26 @@ func TestLoader_refreshCache_aNewBuildRetriesARefusal(t *testing.T) {
 	}
 }
 
+// TestLoader_refreshCache_aNewBuildReadsTheSameReleaseAgain: what a record says is
+// worked out by the build, so another build's records are replaced under the same
+// tag, however fresh the last check was, and this build's are not.
+func TestLoader_refreshCache_aNewBuildReadsTheSameReleaseAgain(t *testing.T) {
+	for name, tc := range map[string]struct {
+		readBy    string
+		downloads int
+	}{"another build": {"v3.0.0-dev.1", 1}, "this build": {"v3.0.0-dev.2", 0}} {
+		t.Run(name, func(t *testing.T) {
+			rel := newRelease(t, testTag, entriesBody(t, seriesEntries(1)...))
+			prev := staleCache(testTag)
+			prev.FetchedAt, prev.Build = time.Now(), tc.readBy
+			next, err := rel.loader(WithBuild("v3.0.0-dev.2")).refreshCache(t.Context(), prev)
+			if err != nil || rel.downloads() != tc.downloads || next.Build != "v3.0.0-dev.2" || next.Tag != testTag {
+				t.Errorf("%v, downloads %d, read by %q, tag %q; want %d by this build", err, rel.downloads(), next.Build, next.Tag, tc.downloads)
+			}
+		})
+	}
+}
+
 // TestLoader_refreshCache_theProjectionRefusesAsABuild pins the loader's own
 // acceptance step: a document the projection refuses is a refusal recorded
 // under the current reader, with the projection's stale_reason.

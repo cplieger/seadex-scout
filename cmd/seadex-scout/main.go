@@ -19,7 +19,6 @@ import (
 	"os"
 	"os/signal"
 	"slices"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -510,11 +509,5 @@ func runStoreCommand(args []string, dir string, out, errs io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	o := store.Options{Build: buildName()}
-	for _, a := range args {
-		// sqlitestore does not tell the store which backup it brings back.
-		if strings.HasSuffix(a, ".db") {
-			o.Restoring = a
-		}
-	}
 	return storecmd.Run(ctx, store.BackupConfig(dir, &o), args, out, errs)
 }
