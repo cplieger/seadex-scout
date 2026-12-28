@@ -151,7 +151,7 @@ The image has a Docker healthcheck. [Knowing the app is alive](docs/monitoring.m
 
 ### Backups
 
-seadex-scout backs up its store at 3 o'clock every night, by the time zone in `TZ`, and once right after the first start. It makes a missed backup after the next start and tries a failed one again every hour. The backups lie in `/config/backups`, named `seadex-scout-<UTC time>.db`, and the newest 7 stay. When nothing has changed since the night before, the new backup takes the place of that one, so the 7 reach further back.
+seadex-scout backs up its store at 3 o'clock every night, by the time zone in `TZ`, and once right after the first start. It makes a missed backup after the next start and tries a failed one again every hour. The backups lie in `/config/backups`, named `seadex-scout-<UTC time>.db`, and the newest 7 stay. When nothing has changed since the night before, the new backup takes the place of that one, so the 7 reach further back. While a backup is made, `/config` needs room for up to two more copies of the store.
 
 A backup holds your settings, overrides, feed keys, dismissals and history. It holds no API key or other secret, and nothing the next full check reads again. Your account is not in it either. The account lies in `/config/accounts.db`, which none of the commands below changes.
 
