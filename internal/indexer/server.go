@@ -29,11 +29,11 @@ const feedKeyNotSet = "no feed key set: create one in Settings → Indexer"
 // notSetUp is the API Disabled reason while no Prowlarr Torznab URL is set.
 const notSetUp = "the Torznab feed is not set up; set a Prowlarr Torznab URL in Settings → Indexer"
 
-// UnusableABPasskey reports whether ab_passkey cannot build a grabbable
+// unusableABPasskey reports whether ab_passkey cannot build a grabbable
 // AnimeBytes link, which takes the documented empty-passkey path and leaves
 // the ab scope not configured. Only emptiness is checked: a save refuses a
 // passkey of any other form.
-func UnusableABPasskey(passkey string) bool { return passkey == "" }
+func unusableABPasskey(passkey string) bool { return passkey == "" }
 
 // limitReached is the limiter's description, the one the arrs' Newznab parsers
 // read as a request limit.
@@ -214,7 +214,7 @@ func (ix *Indexer) serveCaps(w http.ResponseWriter, q url.Values, scope string) 
 // Prowlarr's save-test fails with a reason. An AB search is unaffected (it proxies
 // Prowlarr), and an UNCONFIGURED AB tracker is not nudged at all.
 func (ix *Indexer) rejectMissingABPasskey(w http.ResponseWriter, q url.Values, scope string, cfg *UpstreamConfig) bool {
-	if scope != upstreamAB || !cfg.Enabled(upstreamAB) || !UnusableABPasskey(cfg.ABPasskey) || !isFeedRequest(q) {
+	if scope != upstreamAB || !cfg.Enabled(upstreamAB) || !unusableABPasskey(cfg.ABPasskey) || !isFeedRequest(q) {
 		return false
 	}
 	WriteError(w, "AnimeBytes passkey not set: save it in Settings → Indexer to serve the AnimeBytes feed")

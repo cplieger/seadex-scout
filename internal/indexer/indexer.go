@@ -34,16 +34,13 @@ const (
 	upstreamAB   = feedscope.AB
 )
 
-// UpstreamConfig is one Indexer configuration as a save applies it: both
-// Prowlarr Torznab URLs, the Prowlarr key, the AnimeBytes passkey and each
-// scope's gate with the key's binding there. It is never changed once
-// published: a request or a harvest captures one (Upstreams.Live) and runs on
-// it to its end. ProwlarrAPIKey and ABPasskey are secrets;
-// TestSearchLogsNoSecretOrRejectedValue holds that a search logs neither. An
-// empty Torznab URL turns its scope off. ABPasskey builds the AnimeBytes RSS
-// download links (search links go through Prowlarr); while it is empty a
-// configured /ab feed answers a Torznab <error> naming the missing passkey,
-// so Prowlarr's save-test fails with a reason.
+// UpstreamConfig is one Indexer configuration as a save applies it. It is
+// never changed once published: a request or a harvest captures one
+// (Upstreams.Live) and runs on it to its end. ProwlarrAPIKey and ABPasskey are
+// secrets; TestSearchLogsNoSecretOrRejectedValue holds that a search logs
+// neither. An empty Torznab URL turns its scope off. ABPasskey builds the
+// AnimeBytes RSS download links (search links go through Prowlarr); what an
+// empty one does: rejectMissingABPasskey.
 type UpstreamConfig struct {
 	// Gates is each scope's gate and the key's binding on it, which every
 	// query of that scope goes through; a scope with none sends ungated.
@@ -94,7 +91,7 @@ type Switches struct{ Nyaa, AB, Passkey bool }
 
 // Switches are c's.
 func (c *UpstreamConfig) Switches() Switches {
-	return Switches{Nyaa: c.Enabled(upstreamNyaa), AB: c.Enabled(upstreamAB), Passkey: !UnusableABPasskey(c.ABPasskey)}
+	return Switches{Nyaa: c.Enabled(upstreamNyaa), AB: c.Enabled(upstreamAB), Passkey: !unusableABPasskey(c.ABPasskey)}
 }
 
 // On reports whether scope is on; an unknown one never is.
