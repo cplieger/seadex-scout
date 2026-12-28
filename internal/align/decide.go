@@ -27,19 +27,19 @@ const (
 	// be determined", not "nothing is known") and a placeholder whose file
 	// state could not be read at all (library.Item.Comparable false).
 	StandingUnverified
-	// StandingBest means a known best group, or by its files' sizes a best release,
-	// is proven present on the scoped
-	// unit at a revision at least as new as the one SeaDex lists, or with
-	// revision evidence missing on either side.
+	// StandingBest means a known best group, or by its files' sizes a best
+	// release, is proven present on the scoped unit, a group at a revision at
+	// least as new as the one SeaDex lists or with revision evidence missing on
+	// either side.
 	StandingBest
 	// StandingBestSuperseded means a known best group is proven present, but
 	// for every best group the unit holds, the newest revision held is provably
 	// older than the newest one SeaDex lists for it (release.RevisionBehind): an
 	// upgrade within the same group.
 	StandingBestSuperseded
-	// StandingAlt means a known alt group is proven present on the scoped
-	// unit, the best comparison having proven divergent (all evidence known,
-	// no best group on disk).
+	// StandingAlt means a known alt group, or by its files' sizes an alt, is
+	// proven present on the scoped unit, the best comparison having proven
+	// divergent (all evidence known, no best group on disk).
 	StandingAlt
 	// StandingUnlisted means every group on both sides is known evidence and
 	// the unit's groups match neither prepared set: a proven divergence.
@@ -231,18 +231,7 @@ func Decide(item *library.Item, e *Entry, listing *Listing) Decision {
 		}
 		d.Standing = StandingUnverified
 	case scoped.Kind == ScopeWholeSeries:
-		// An absolute-numbered run has no per-season mapping, so its single
-		// whole-series recommendation is judged against every real season on disk,
-		// conservatively: best only when every filed season provenly carries a best group.
-		s := summarizeWholeSeries(item, listing, e.SiblingSeasons, e.Seasons)
-		d.Groups, d.Approx, d.Held = s.Groups, s.Approx, seasonsHeld(item, s.seasons)
-		if d.Standing, d.BySize = seriesBySize(item, s.seasons, listing); d.BySize {
-			break
-		}
-		d.Standing = wholeSeriesStanding(&s)
-		if d.Standing == StandingBestSuperseded {
-			d.setSuperseded(s.superseded, s.held, listing)
-		}
+		d.judgeSeries(item, e, listing)
 	default:
 		d.judgeUnit(item, &scoped, listing)
 	}
@@ -253,6 +242,22 @@ func Decide(item *library.Item, e *Entry, listing *Listing) Decision {
 	}
 	d.Outcome = outcomeOf(d.Standing, groups, d.NoBest)
 	return d
+}
+
+// judgeSeries judges a whole series. An absolute-numbered run has no per-season
+// mapping, so its single whole-series recommendation is judged against every
+// real season on disk, conservatively: best only when every filed season
+// provenly carries a best release.
+func (d *Decision) judgeSeries(item *library.Item, e *Entry, listing *Listing) {
+	s := summarizeWholeSeries(item, listing, e.SiblingSeasons, e.Seasons)
+	d.Groups, d.Approx, d.Held = s.Groups, s.Approx, seasonsHeld(item, s.seasons)
+	if d.Standing, d.BySize = seriesBySize(item, s.seasons, listing); d.BySize {
+		return
+	}
+	d.Standing = wholeSeriesStanding(&s)
+	if d.Standing == StandingBestSuperseded {
+		d.setSuperseded(s.superseded, s.held, listing)
+	}
 }
 
 // judgeUnit judges a single unit whole, then again on its other files when it is

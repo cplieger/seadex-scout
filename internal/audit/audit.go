@@ -4,6 +4,8 @@
 package audit
 
 import (
+	"slices"
+
 	"github.com/cplieger/seadex-scout/internal/align"
 	"github.com/cplieger/seadex-scout/internal/classify"
 	"github.com/cplieger/seadex-scout/internal/library"
@@ -12,7 +14,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/release"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/tagfilter"
-	"slices"
 )
 
 // Verdict is the SeaDex-alignment classification of a library item's release.
