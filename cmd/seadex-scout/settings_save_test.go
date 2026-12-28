@@ -464,6 +464,22 @@ func TestABrokenPartFailsTheCheck(t *testing.T) {
 	}
 }
 
+// TestABrokenSecurityPartStopsNoCheck: a check needs none of what it holds.
+func TestABrokenSecurityPartStopsNoCheck(t *testing.T) {
+	up := newUpstreamFakes(t)
+	p := newPassHarness(t, up, harnessOptions{feed: true})
+	f := skipFixture()
+	firstFullCheck(t, p, &f)
+	p.saveSettings(t, &settings.Security{PublicURL: "https://seadex.example.com"})
+	p.breakPart(t, settings.PartSecurity)
+	p.reopen(t, harnessOptions{feed: true, noSeed: true})
+	p.clock.advance(time.Hour)
+	f.serve(t, up, p.clock.now())
+	if run := p.runExecuted(t, passes.KindFull); run.Result != passes.ResultOK {
+		t.Errorf("the full check = %q %v, want ok", run.Result, run.Reasons)
+	}
+}
+
 // TestACorrectedAddressForgetsTheRefusal: what answered at the old address
 // turned the key off. At the new address the same key is sent again.
 func TestACorrectedAddressForgetsTheRefusal(t *testing.T) {

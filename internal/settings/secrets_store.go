@@ -117,6 +117,17 @@ func (t *Tables) Secrets(r *store.ReadTx) (map[SecretName]Secret, error) {
 	return out, errors.Join(errs...)
 }
 
+// Secret reads the stored secret name as Secrets does, from its part's row
+// alone.
+func (t *Tables) Secret(r *store.ReadTx, name SecretName) (Secret, error) {
+	f := &secretFields[slices.IndexFunc(secretFields, func(f secretField) bool { return f.name == name })]
+	s, err := t.read(r, f.part)
+	if err != nil {
+		return Secret{State: SecretUnreadable}, err
+	}
+	return openSecret(t.keys, f, s.part, s.sealed[f.field]), nil
+}
+
 // secretParts are the parts holding a stored secret, in Parts order.
 func secretParts() []PartName {
 	var out []PartName
