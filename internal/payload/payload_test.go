@@ -168,33 +168,43 @@ func TestNamesLayeredRule(t *testing.T) {
 	}
 }
 
-// TestIsSampleExtraMarkers pins the sample marker's token boundaries and its
-// ASCII case classes. It is the census's sample guard now that the size floor
-// deliberately admits a strongly skewed real episode, so a missed spelling
-// ("sample" lowercase, an underscore-delimited marker, a "Sample/" directory)
-// would let a sample clip count as an episode and inflate a lone episode into
-// a "pack"; a false positive ("Samples" as a title word) would delete real
-// evidence.
+// TestIsSampleExtraMarkers pins the sample marker's places and its ASCII case
+// classes; the word after the file name's episode token reads that token with
+// the census's selector (FileToken). A missed marker lets a sample clip count
+// as an episode; the word before the token, a series title such as "Shomin
+// Sample", is no marker, or every episode of that series would leave the
+// census.
 func TestIsSampleExtraMarkers(t *testing.T) {
 	cases := map[string]bool{
-		"Show S01E01 Sample.mkv":      true,
-		"show s01e01 sample.mkv":      true,
-		"Show S01E01 SaMpLe.mkv":      true,
-		"Show_sample_01.mkv":          true,
-		"Show S01E01 Sample01.mkv":    true,
-		"Sample/Show S01E01.mkv":      true,
-		"sample.mkv":                  true,
-		"Show S01E01 [1080p].mkv":     false,
-		"Show Samples Collection.mkv": false,
-		"Resampled Show - 01.mkv":     false,
+		"Show S01E01 Sample.mkv":                      true,
+		"show s01e01 sample.mkv":                      true,
+		"Show S01E01 SaMpLe.mkv":                      true,
+		"Show_sample_01.mkv":                          false,
+		"Show S01E01 Sample01.mkv":                    true,
+		"Sample/Show S01E01.mkv":                      true,
+		"sample.mkv":                                  true,
+		"Show S01E01 [1080p].mkv":                     false,
+		"Show Samples Collection.mkv":                 false,
+		"Resampled Show - 01.mkv":                     false,
+		"[KH] Shomin Sample - 01 - The Tea Party.mkv": false,
+		"Show - 01 [Sample].mkv":                      true,
+		"Show - 01 (1080p) sample.mkv":                true,
+		"Shomin Sample/Shomin Sample - 01.mkv":        false,
+		"Show - 01V2 SAMPLE.mkv":                      true,
+		"Show S08E01 Sample - 130.mkv":                true,
+		"Show - 130 S08E01 Sample.mkv":                true,
+		"Show - 130 Sample S08E01.mkv":                false,
+		"[G] Show - 01[1080p][Sample].mkv":            true,
+		"[G] Show - 13(BD) Sample.mkv":                true,
+		"[G] Show - 01[Sample Encode].mkv":            true,
 	}
 	for name, want := range cases {
 		t.Run(name, func(t *testing.T) {
 			if got := isSampleExtra(name); got != want {
 				t.Errorf("isSampleExtra(%q) = %t, want %t", name, got, want)
 			}
-			if want && ContentMediaFile(name) {
-				t.Errorf("ContentMediaFile(%q) = true, want false (a sample is not content evidence)", name)
+			if got := contentMediaFile(name); got == want {
+				t.Errorf("contentMediaFile(%q) = %t, want %t (a sample is not content evidence, every other video here is)", name, got, !want)
 			}
 		})
 	}
@@ -257,7 +267,7 @@ func TestPopulationMedianAnchoredFloor(t *testing.T) {
 		"sample-only list still yields evidence": {
 			// The type-gate fallback keeps the rule total: an all-sample record
 			// falls back to every named file rather than losing its evidence.
-			files:          []seadex.File{{Name: "Show sample.mkv", Length: gib}},
+			files:          []seadex.File{{Name: "Show S01E01 sample.mkv", Length: gib}},
 			wantPopulation: 1,
 			wantPayload:    1,
 		},

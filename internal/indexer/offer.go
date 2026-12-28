@@ -37,39 +37,35 @@ func (p *Publication) offers() map[offerKey]ReleaseOffer {
 	return out
 }
 
-// offer is the pass's offering of the release key to Sonarr's and Radarr's
-// copies, false when the pass's switches turn key's scope off, which
-// serves it nowhere, or when the journal holds no item for key (it is nil) and
-// no occurrence of key renders one. A release the pass withholds from the
-// whole feed is offered withheld; a journaled one as its stored item serves
-// it; any other on search, as the item renderJournalItem renders for it, so
-// the occurrence and title match what the journal would serve.
+// offer is how the feed offers key to the copies of each arr; ok is false for
+// a tracker that is off and for a release no link can be built for. it is the
+// release's row in the feed, nil when it has none.
 func (p *Publication) offer(key string, it *journalItem) (sonarr, radarr ReleaseOffer, ok bool) {
-	if !p.info.Switches.On(scopeOfKey(key)) {
+	scope := scopeOfKey(key)
+	if !p.info.Switches.On(scope) {
 		return ReleaseOffer{}, ReleaseOffer{}, false
 	}
-	o := p.offerings[key]
-	if o.Feed != "" {
-		w := ReleaseOffer{Withheld: o.Feed}
+	kept := func(why Withheld) (sonarr, radarr ReleaseOffer, ok bool) {
+		w := ReleaseOffer{Withheld: why}
 		return w, w, true
 	}
-	if it != nil {
-		return journaledOffer(it, true), journaledOffer(it, false), true
+	if _, filtered := p.ev.warned.keys[key]; filtered {
+		return kept(WithheldFiltered)
 	}
-	rendered, ok := p.w.renderJournalItem(key, p.ev.refs(key), p.ev.hashRefs, p.infoFor, p.info.Switches.Passkey)
-	if !ok {
-		return ReleaseOffer{}, ReleaseOffer{}, false
+	if scope == upstreamAB && !p.info.Switches.Passkey {
+		return kept(WithheldUnobtainable)
 	}
-	item := rendered.item
-	stampTwin(&item, rendered.twin)
-	if harvested := p.snap.Titles[key]; harvested != "" {
-		item.Title = harvested
+	if it == nil {
+		rendered, outcome := renderJournalItem(key, p.ev, p.infoFor, nil, p.info.Switches.Passkey)
+		if outcome != renderServed {
+			return ReleaseOffer{}, ReleaseOffer{}, false
+		}
+		if tracker := p.snap.Titles[key]; tracker != "" {
+			rendered.takeTracker(tracker)
+		}
+		it = &rendered
 	}
-	sonarr, radarr = journaledOffer(&item, true), journaledOffer(&item, false)
-	if o.Sonarr != "" {
-		sonarr = ReleaseOffer{Withheld: o.Sonarr}
-	}
-	return sonarr, radarr, true
+	return journaledOffer(it, true), journaledOffer(it, false), true
 }
 
 // decidedKeys are the feed keys of every release whose offering the
@@ -77,12 +73,12 @@ func (p *Publication) offer(key string, it *journalItem) (sonarr, radarr Release
 // withheld.
 func (p *Publication) decidedKeys() []string {
 	seen := map[string]bool{}
-	for key := range p.ev.filtered() {
+	for key := range p.ev.warned.keys {
 		if key != "" {
 			seen[key] = true
 		}
 	}
-	entries := p.ev.entries()
+	entries := p.ev.kept
 	for i := range entries {
 		for j := range entries[i].Torrents {
 			if key := journalKey(&entries[i].Torrents[j]); key != "" {
@@ -100,7 +96,7 @@ func ItemKey(t *seadex.Torrent) string { return journalKey(t) }
 func journaledOffer(it *journalItem, sonarr bool) ReleaseOffer {
 	switch {
 	case sonarr && it.SonarrTitle != "":
-		return ReleaseOffer{Title: it.SonarrTitle, Category: twinCategory}
+		return ReleaseOffer{Title: it.SonarrTitle, Category: catAnime}
 	case sonarr && it.SonarrWithheld != "":
 		return ReleaseOffer{Withheld: it.SonarrWithheld}
 	}

@@ -4,58 +4,101 @@ import (
 	"cmp"
 	"slices"
 	"strconv"
+	"strings"
 )
-
-// This file is the feed pass's contract: two facts (the present ownership and
-// the past publication identities), two projections (the search index and the
-// journals), and one fixed write rule per fact.
 
 // ownedRelease is one release an AniList entry contributes to the curation index:
 // its tracker key, its info hash, and whether that entry votes the release BEST.
-// Persisting the vote PER OWNER is what makes the isBest fold across owners
-// recomputable exactly, for the shared-torrent case (4.4% of torrents have
-// several entries).
+// Keeping the vote PER OWNER is what makes the isBest fold across owners exact
+// for the shared-torrent case (4.4% of torrents have several entries).
 type ownedRelease struct {
 	Key  string `json:"key,omitempty"`
 	Hash string `json:"hash,omitempty"`
 	// SonarrTitle is the title of the release's Sonarr item THIS owner gives
-	// it (twinOffer), "" when the owner gives it none. At rest for the same
-	// reason TvdbID is: the search render reads it here. Re-derived every
-	// pass, so nothing accumulates.
+	// it, "" when it gives none: its identity's season-0 decision's for a special
+	// (s0Decision), else its listing's (listingTwin). At rest because the search
+	// render reads it here; re-derived every pass.
 	SonarrTitle string `json:"sonarr_title,omitempty"`
-	// TwinSeries, URL, Size, TwinFirst and TwinLast are set beside a special's
-	// SonarrTitle: the Sonarr series, the published page URL, the payload size
-	// and the season-0 run, which is what a special search is answered with
-	// from the curation alone (answerSpecial). Re-derived every pass, so
-	// nothing accumulates.
+	// Title is THIS owner's swap title vote (swapTitle), "" when it has none or
+	// its identity's season-0 decision lets it place nothing
+	// (s0Decision.mayPlace). Re-derived every pass, so nothing accumulates.
+	Title string `json:"title,omitempty"`
+	// TwinSeries, TwinFirst and TwinLast are set beside a special's
+	// SonarrTitle: the Sonarr series and the season-0 run, which decide the
+	// special searches its twin answers (special). URL and Size, the published
+	// page URL and the payload size, are set beside them where they qualify
+	// the record to supply a catalogue row (servableRow, addTwin); whether the
+	// row renders is the row's own lookup's. Re-derived every pass, so nothing
+	// accumulates; the decode drops what cannot be served (dropUnservableTwin).
 	TwinSeries string `json:"twin_series,omitempty"`
 	URL        string `json:"url,omitempty"`
 	Size       int64  `json:"size,omitempty"`
 	TwinFirst  int    `json:"twin_first,omitempty"`
 	TwinLast   int    `json:"twin_last,omitempty"`
 	// TvdbID is the owning entry's TVDB id, 0 when it has none. It is the SEARCH
-	// render's carrier and has to be stored: the server is a pure snapshot reader
+	// render's carrier and has to be at rest: the server is a pure snapshot reader
 	// with no mapping access. Re-derived every pass, so nothing accumulates.
 	TvdbID int  `json:"tvdb_id,omitempty"`
 	IsBest bool `json:"best,omitempty"`
-	// NonFilm is whether the owning entry is not a film; only then may a
-	// Sonarr search be served the release under its own title (twinsFor). The
-	// polarity is the fail-safe one: the zero value reads as a film.
-	// Re-derived every pass, so nothing accumulates.
+	// NonFilm is whether the owning entry is not a film, or is one whose
+	// episodes the map names (EntryInfo.namesEpisodes); only then may a Sonarr
+	// search be served the release under its own title (twinsFor). The
+	// polarity is the fail-safe one: a record written without the field reads
+	// as a film. Re-derived every pass, so nothing accumulates.
 	NonFilm bool `json:"non_film,omitempty"`
 }
 
-// ownerKey is an AniList entry id in its owners map-key form, its decimal
-// spelling (feed_owners keys it as a uint64).
+// servableSpecial reports whether a record's special fields can be served
+// from: a twin title, a run within 1..maxTwinEpisode and a non-blank
+// series within the persisted cap. servableRow reports whether its catalogue
+// fields can be too: a page URL within the cap that is the record's own
+// tracker identity, and a non-negative size. They are the one rule for both
+// the pass that writes the fields (ownership) and the decode
+// (dropUnservableTwin), so the in-process install and a reload serve the
+// same specials.
+func (r *ownedRelease) servableSpecial() bool {
+	runOK := r.TwinFirst >= 1 && r.TwinFirst <= r.TwinLast && r.TwinLast <= maxTwinEpisode
+	seriesOK := strings.TrimSpace(r.TwinSeries) != "" && len(r.TwinSeries) <= maxPersistedFieldBytes
+	return r.SonarrTitle != "" && runOK && seriesOK
+}
+
+func (r *ownedRelease) servableRow() bool {
+	return r.servableSpecial() && len(r.URL) <= maxPersistedFieldBytes && r.Size >= 0 && r.Key != "" && trackerKeyFromURL(r.URL) == r.Key
+}
+
+// dropUnservableTwin clears every special field of a record whose special
+// cannot be served from, else its catalogue fields alone when only they
+// cannot be. SonarrTitle stays, since the proxied search folds it apart.
+func (r *ownedRelease) dropUnservableTwin() {
+	switch {
+	case !r.servableSpecial():
+		r.clearTwinSet()
+	case !r.servableRow():
+		r.URL, r.Size = "", 0
+	}
+}
+
+// special is the special the record's twin answers, none without one.
+func (r *ownedRelease) special() specialRun {
+	return specialRun{series: seriesQueryKey(r.TwinSeries), first: r.TwinFirst, last: r.TwinLast}
+}
+
+// clearTwinSet clears the special fields set beside a special's SonarrTitle.
+func (r *ownedRelease) clearTwinSet() {
+	r.TwinSeries, r.URL, r.Size, r.TwinFirst, r.TwinLast = "", "", 0, 0, 0
+}
+
+// ownerKey is an AniList entry id in its persisted map-key form: JSON object keys
+// are strings, so the id is written as its decimal spelling.
 func ownerKey(alID int) string { return strconv.Itoa(alID) }
 
 // projectCuration derives the search maps and the twin catalogue from the
-// owner-keyed ownership fact, so they can never drift from it or be tampered
-// with independently. Every fold is recomputed from every owner's vote rather
-// than accumulated, which makes a best-to-alt demotion expressible and puts
-// holders-agree on the tvdb id here. byPair is always allocated, never absent.
-// A twin several entries share is owned by the lowest AniList id, so its entry
-// link does not follow map order.
+// owner-keyed ownership fact, recomputing every fold from every owner's vote
+// (so a best release can be demoted to alt). Every record is folded into its
+// release identity's signal (identities), and each key and hash of the
+// identity maps to that one signal, so a result carrying either, or both,
+// reads every holder of the release. The catalogue holds one row per series
+// and tracker key (addTwin). byPair is derived, never persisted.
 func projectCuration(owners map[string][]ownedRelease) curation {
 	set := curation{
 		byHash: make(map[string]curatedSignal, len(owners)),
@@ -63,45 +106,98 @@ func projectCuration(owners map[string][]ownedRelease) curation {
 		byPair: make(map[string]bool, len(owners)),
 		twins:  make(map[string][]catalogueTwin),
 	}
-	for owner, releases := range owners {
+	ids := newIdentities()
+	for _, releases := range owners {
 		for i := range releases {
-			r := &releases[i]
-			if r.Hash != "" {
-				set.byHash[r.Hash] = foldOwnerIntoSignal(set.byHash[r.Hash], r)
-			}
-			if r.Key != "" {
-				set.byKey[r.Key] = foldOwnerIntoSignal(set.byKey[r.Key], r)
-			}
-			if r.Hash != "" && r.Key != "" {
-				set.byPair[pairKey(r.Hash, r.Key)] = true
-			}
-			set.addTwin(ownerAniListID(owner), r)
+			ids.add(releases[i].Key, releases[i].Hash)
 		}
 	}
-	for series := range set.twins {
-		// Map iteration order must not reach the rendered order.
-		slices.SortFunc(set.twins[series], func(a, b catalogueTwin) int { return cmp.Compare(a.key, b.key) })
+	signals, hashes := set.foldOwners(owners, ids)
+	for _, releases := range owners {
+		for i := range releases {
+			r := &releases[i]
+			if r.Key != "" {
+				set.byKey[r.Key] = signals[ids.of(r.Key, "")]
+			}
+			if r.Hash != "" {
+				set.byHash[r.Hash] = signals[ids.of("", r.Hash)]
+			}
+		}
 	}
+	set.settleTwinRows(hashes)
 	return set
 }
 
-func (c *curation) addTwin(alID int, r *ownedRelease) {
-	series := seriesQueryKey(r.TwinSeries)
-	if r.SonarrTitle == "" || r.TwinFirst < 1 || series == "" {
-		return
-	}
-	for i := range c.twins[series] {
-		have := &c.twins[series][i]
-		if have.key == r.Key {
-			if alID > 0 && (have.alID == 0 || alID < have.alID) {
-				have.alID = alID
+// foldOwners folds every record into its identity's signal, records each
+// key and hash pair a record carries (byPair) with each key's lowest hash,
+// and files each record's catalogue row (addTwin).
+func (c *curation) foldOwners(owners map[string][]ownedRelease, ids *identities) (signals map[string]curatedSignal, hashes map[string]string) {
+	signals, hashes = make(map[string]curatedSignal, len(owners)), make(map[string]string)
+	for owner, releases := range owners {
+		for i := range releases {
+			r := &releases[i]
+			if root := ids.of(r.Key, r.Hash); root != "" {
+				foldOwnerIntoSignal(signals, root, r)
 			}
-			return
+			if r.Hash != "" && r.Key != "" {
+				c.byPair[pairKey(r.Hash, r.Key)] = true
+				if h := hashes[r.Key]; h == "" || r.Hash < h {
+					hashes[r.Key] = r.Hash
+				}
+			}
+			c.addTwin(ownerAniListID(owner), r)
 		}
 	}
-	c.twins[series] = append(c.twins[series], catalogueTwin{
-		key: r.Key, hash: r.Hash, url: r.URL, size: r.Size, alID: alID, first: r.TwinFirst, last: r.TwinLast,
-	})
+	return signals, hashes
+}
+
+// settleTwinRows gives every catalogue row its tracker key's info hash and
+// release identity, and sorts each series' rows by key, so map iteration
+// order reaches neither. A key with two hashes is an identity no season-0
+// decision agrees, whose records carry no special fields; any other record
+// set gives the lowest, whatever the order.
+func (c *curation) settleTwinRows(hashes map[string]string) {
+	for _, rows := range c.twins {
+		for i := range rows {
+			rows[i].hash, rows[i].identity = hashes[rows[i].key], c.byKey[rows[i].key].identity
+		}
+		slices.SortFunc(rows, func(a, b catalogueTwin) int { return cmp.Compare(a.key, b.key) })
+	}
+}
+
+// addTwin files r's twin in the catalogue under its series when r has
+// catalogue fields (servableRow), one row per tracker key whatever order the
+// owners come in: the row's URL and size are those of the record that sorts
+// first (rowBefore), the lowest AniList id's, the entry it links to.
+// projectCuration sets the row's hash.
+func (c *curation) addTwin(alID int, r *ownedRelease) {
+	series := seriesQueryKey(r.TwinSeries)
+	if r.URL == "" || series == "" {
+		return
+	}
+	row := catalogueTwin{key: r.Key, url: r.URL, size: r.Size, alID: alID}
+	for i := range c.twins[series] {
+		have := &c.twins[series][i]
+		if have.key != r.Key {
+			continue
+		}
+		if rowBefore(&row, have) {
+			*have = row
+		}
+		return
+	}
+	c.twins[series] = append(c.twins[series], row)
+}
+
+// rowBefore orders two records' rows of one tracker key: a positive AniList
+// id before none, the lower id first, then the served fields, so records
+// that share an id (two spellings of one owner key, or one entry listing the
+// key twice) still give one row whatever their order.
+func rowBefore(a, b *catalogueTwin) bool {
+	if (a.alID > 0) != (b.alID > 0) {
+		return a.alID > 0
+	}
+	return cmp.Or(cmp.Compare(a.alID, b.alID), cmp.Compare(a.url, b.url), cmp.Compare(a.size, b.size)) < 0
 }
 
 func ownerAniListID(owner string) int {
@@ -112,42 +208,29 @@ func ownerAniListID(owner string) int {
 	return id
 }
 
-// foldOwnerIntoSignal folds one owner's stored contribution into the accumulated
-// verdict for one identity signal: best-wins on the vote and on not being a
-// film, holders-agree on the tvdb id and unanimity on the Sonarr item title,
-// through the same folds the RSS render uses (tvdbVote, twinVote), so the two
-// render paths cannot disagree about a contested id or title.
-func foldOwnerIntoSignal(acc curatedSignal, r *ownedRelease) curatedSignal {
+// foldOwnerIntoSignal folds one owner's stored votes into signals' entry for
+// one key or hash, id: best-wins on the vote and on not being a film,
+// holders-agree on the tvdb id, unanimity on the twin
+// and swap titles and on the special (tvdbVote, titleVote, specialVote).
+func foldOwnerIntoSignal(signals map[string]curatedSignal, id string, r *ownedRelease) {
+	acc := signals[id]
+	acc.identity = id
 	acc.isBest = acc.isBest || r.IsBest
 	acc.nonFilm = acc.nonFilm || r.NonFilm
 	acc.vote.add(r.TvdbID)
 	acc.twin.add(r.SonarrTitle)
-	return acc
+	acc.title.add(r.Title)
+	acc.special.add(r.special())
+	signals[id] = acc
 }
 
-// ownersOf applies the PRESENT-fact rule to one pass's evaluation: every
-// entry the pass evaluated has its contribution set to what the pass observed,
-// and, because the evaluated set is the whole catalogue, every other entry's
-// is deleted.
-func ownersOf(evaluated map[string][]ownedRelease) map[string][]ownedRelease {
-	out := make(map[string][]ownedRelease, len(evaluated))
-	for id, releases := range evaluated {
-		// An entry the pass evaluated down to nothing contributes nothing: an
-		// empty list would persist a member the projection cannot use.
-		if len(releases) > 0 {
-			out[id] = releases
-		}
-	}
-	return out
-}
-
-// passWrites is what one pass PRODUCED, fact by fact: buildSnapshot applies
-// each one's own rule instead of mutating a few and implicitly carrying the
-// rest, so a pass cannot drop one by omission.
+// passWrites is what one pass PRODUCED, member by member: the persist path
+// walks each member applying its own rule instead of mutating a few and
+// implicitly carrying the rest.
 type passWrites struct {
-	// evaluated is the ownership contribution of every entry this pass
-	// evaluated, keyed by ownerKey.
-	evaluated map[string][]ownedRelease
+	// owners is the ownership contribution of every entry this pass holds,
+	// keyed by ownerKey.
+	owners map[string][]ownedRelease
 	// published is the identities that ENTERED a feed on this pass, plus the two
 	// deliberate FORFEITURES that write it without publishing: the fresh-journal
 	// baseline (so a new install starts quiet instead of broadcasting everything
@@ -167,7 +250,7 @@ type passWrites struct {
 // constructor of a pass's snapshot.
 func buildSnapshot(prev *feedState, w *passWrites) snapshot {
 	return snapshot{
-		Owners:        ownersOf(w.evaluated),
+		Owners:        w.owners,
 		Published:     appendPublished(prev.published, w.published),
 		Titles:        w.titles,
 		HarvestCursor: w.cursor,

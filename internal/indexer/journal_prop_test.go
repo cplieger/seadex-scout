@@ -11,16 +11,12 @@ import (
 	"pgregory.net/rapid"
 )
 
-// TestRenderJournalItemOrderInvariantFoldProperty pins the documented
-// order-independent fold contract of renderJournalItem across arbitrary
-// occurrence counts and orders: for a torrent attached to N SeaDex entries,
-// the rendered item is identical under any permutation of the refs (category
-// union compared as a set), the marker is best-wins (dvfBest iff ANY
-// occurrence is best), the synthesis source is the lowest AniList id, and the
-// category union contains Movies iff any occurrence is a movie and Anime iff
-// any is a series.
+// TestRenderJournalItemOrderInvariantFoldProperty samples one to six eligible
+// occurrences with distinct AniList ids. It checks the lowest-id source, the
+// best-wins marker and category membership, then compares selected render
+// fields after permuting the occurrences.
 func TestRenderJournalItemOrderInvariantFoldProperty(t *testing.T) {
-	w := newTestWriter(t, filepath.Join(t.TempDir(), "feed"), "", false)
+	w := newTestWriter(t, filepath.Join(t.TempDir(), "feed.json"), "", false)
 	rapid.Check(t, func(rt *rapid.T) {
 		n := rapid.IntRange(1, 6).Draw(rt, "n")
 		ids := rapid.SliceOfNDistinct(rapid.IntRange(1, 1_000_000), n, n, rapid.ID[int]).Draw(rt, "ids")
@@ -36,13 +32,12 @@ func TestRenderJournalItemOrderInvariantFoldProperty(t *testing.T) {
 			}}}
 			refs[i] = curatedRef{entry: e, torrent: &e.Torrents[0]}
 		}
-		infoFor := func(alID int) EntryInfo { return EntryInfo{Kind: kindOf(movie[alID])} }
+		infoFor := func(alID int) EntryInfo { return EntryInfo{TvdbID: routedTvdbID, Kind: kindOf(movie[alID])} }
 
-		rendered, ok := w.renderJournalItem("nyaa:77", refs, nil, infoFor, w.liveConfig().Switches().Passkey)
-		if !ok || rendered.noPasskey {
-			rt.Fatalf("renderJournalItem = (ok=%v, noPasskey=%v), want (true, false)", ok, rendered.noPasskey)
+		it, outcome := w.render("nyaa:77", refsEvidence("nyaa:77", refs), infoFor, nil)
+		if outcome != renderServed {
+			rt.Fatalf("renderJournalItem outcome = %v, want served", outcome)
 		}
-		it := rendered.item
 
 		wantDVF := dvfAlt
 		if slices.Contains(best, true) {
@@ -54,27 +49,22 @@ func TestRenderJournalItemOrderInvariantFoldProperty(t *testing.T) {
 		if want := slices.Min(ids); it.AniListID != want {
 			rt.Errorf("AniListID = %d, want the lowest id %d (deterministic synthesis source)", it.AniListID, want)
 		}
-		anyMovie, anySeries := false, false
+		anyMovie := false
 		for _, id := range ids {
-			if movie[id] {
-				anyMovie = true
-			} else {
-				anySeries = true
-			}
+			anyMovie = anyMovie || movie[id]
 		}
 		if got := slices.Contains(it.Categories, catMovies); got != anyMovie {
 			rt.Errorf("Categories %v contains Movies = %v, want %v", it.Categories, got, anyMovie)
 		}
-		if got := slices.Contains(it.Categories, catAnime); got != anySeries {
-			rt.Errorf("Categories %v contains Anime = %v, want %v", it.Categories, got, anySeries)
+		if got, want := slices.Contains(it.Categories, catAnime), !movie[slices.Min(ids)]; got != want {
+			rt.Errorf("Categories %v contains Anime = %v, want %v", it.Categories, got, want)
 		}
 
 		perm := rapid.Permutation(refs).Draw(rt, "perm")
-		permuted, ok2 := w.renderJournalItem("nyaa:77", perm, nil, infoFor, w.liveConfig().Switches().Passkey)
-		if !ok2 {
-			rt.Fatalf("permuted renderJournalItem not rendered")
+		it2, outcome := w.render("nyaa:77", refsEvidence("nyaa:77", perm), infoFor, nil)
+		if outcome != renderServed {
+			rt.Fatalf("permuted renderJournalItem outcome = %v, want served", outcome)
 		}
-		it2 := permuted.item
 		catsOf := func(c []int) []int { c = slices.Clone(c); slices.Sort(c); return c }
 		if it2.Title != it.Title || it2.GUID != it.GUID || it2.InfoURL != it.InfoURL ||
 			it2.DownloadURL != it.DownloadURL || it2.Size != it.Size ||

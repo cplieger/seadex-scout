@@ -86,11 +86,8 @@ func emptyTorznab() string { return torznabBody() }
 // TestHarvestMatchesABByTorrentID pins the AnimeBytes harvest end to end: one
 // series-level Prowlarr query (t=search, q = the synthesis title source), the
 // returned item matched back by the AB torrent id in its permalink page URL (AB
-// exposes no info hash), the real title cached and served on this rebuild's write.
-// The fixture is also the class the title audit CORRECTS: the harvested title
-// claims a whole season while the release ships one proven episode. The CACHE holds
-// the SERVED title, not the raw claim: the correction derives from a file census a
-// later pass may not hold, so caching the claim re-serves it forever.
+// exposes no info hash), the raw title cached and its quality alone served on
+// this rebuild's write: it claims a whole season, the release is one episode.
 func TestHarvestMatchesABByTorrentID(t *testing.T) {
 	mock, srv := newHarvestMock(func(int) string {
 		return torznabBody(torznabItem("[PMR] Frieren S01 [BD Remux 1080p]", "https://animebytes.tv/torrent/1167293/group"))
@@ -102,13 +99,13 @@ func TestHarvestMatchesABByTorrentID(t *testing.T) {
 		Torrents: []seadex.Torrent{{
 			Tracker: "AB", URL: "/torrents.php?id=86576&torrentid=1167293", InfoHash: "<redacted>",
 			IsBest: true, ReleaseGroup: "PMR",
-			Files: []seadex.File{{Length: 1, Name: "Frieren - S01E01 (BD Remux 1080p) [PMR].mkv"}},
+			Files: []seadex.File{{Length: 1, Name: "Frieren - S01E01 (BD Remux) [PMR].mkv"}},
 		}},
 	}}
 	info := func(int) EntryInfo {
-		return EntryInfo{Title: "Frieren: Beyond Journey's End", Season: 1, SeasonKnown: true}
+		return EntryInfo{TvdbID: routedTvdbID, Title: "Frieren: Beyond Journey's End", Season: 1, SeasonKnown: true}
 	}
-	path := filepath.Join(t.TempDir(), "feed")
+	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
 	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{Upstreams: on(UpstreamConfig{ABPasskey: "PK", ABTorznabURL: srv.URL, ProwlarrAPIKey: "k"})}),
 		nil, srv.Client())
@@ -126,11 +123,11 @@ func TestHarvestMatchesABByTorrentID(t *testing.T) {
 	if len(snap.ABFeed) != 1 {
 		t.Fatalf("ab feed = %d items, want 1", len(snap.ABFeed))
 	}
-	if got, want := snap.ABFeed[0].Title, "[PMR] Frieren S01E01 [BD Remux 1080p]"; got != want {
-		t.Errorf("served title = %q, want the harvested real title with its provably-wrong season token corrected %q", got, want)
+	if got, want := snap.ABFeed[0].Title, "Frieren: Beyond Journey's End S01E01 1080p BluRay Remux [PMR]"; got != want {
+		t.Errorf("served title = %q, want its own title with the resolution the tracker names %q", got, want)
 	}
-	if snap.Titles["ab:1167293"] != "[PMR] Frieren S01E01 [BD Remux 1080p]" {
-		t.Errorf("title cache = %v, want the SERVED (season-corrected) title under ab:1167293 so a pass holding no file census carries it instead of re-serving the whole-season claim", snap.Titles)
+	if snap.Titles["ab:1167293"] != "[PMR] Frieren S01 [BD Remux 1080p]" {
+		t.Errorf("title cache = %v, want the RAW harvested title under ab:1167293, so every later decision starts from what the tracker wrote", snap.Titles)
 	}
 	if snap.ABFeed[0].GUID != "https://animebytes.tv/torrents.php?id=86576&torrentid=1167293" {
 		t.Errorf("GUID = %q, want the tracker page URL unchanged by the title upgrade", snap.ABFeed[0].GUID)
@@ -330,9 +327,11 @@ func TestHarvestQueryFailureKeepsSynthetic(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	entries := []seadex.Entry{nyaaEntry(7, 42, true, "Show - S01E01 (1080p) [G].mkv", "Show - S01E02 (1080p) [G].mkv")}
-	info := func(int) EntryInfo { return EntryInfo{Title: "Show", Season: 1, SeasonKnown: true} }
-	path := filepath.Join(t.TempDir(), "feed")
+	entries := []seadex.Entry{nyaaEntry(7, 42, true, "Show - S01E01 [G].mkv", "Show - S01E02 [G].mkv")}
+	info := func(int) EntryInfo {
+		return EntryInfo{TvdbID: routedTvdbID, Title: "Show", Season: 1, SeasonKnown: true}
+	}
+	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
 	log, rec := capture.New()
 	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{Upstreams: on(UpstreamConfig{NyaaTorznabURL: srv.URL, ProwlarrAPIKey: "k"})}),
@@ -344,7 +343,7 @@ func TestHarvestQueryFailureKeepsSynthetic(t *testing.T) {
 		t.Errorf("harvest failure not warned; log output:\n%s", strings.Join(rec.Messages(), "\n"))
 	}
 	snap := readSnapshotFile(t, path)
-	if len(snap.NyaaFeed) != 1 || snap.NyaaFeed[0].Title != "Show S01 1080p" {
+	if len(snap.NyaaFeed) != 1 || snap.NyaaFeed[0].Title != "Show S01" {
 		t.Errorf("feed = %+v, want the synthesized title kept on harvest failure", snap.NyaaFeed)
 	}
 	if len(snap.Titles) != 0 {

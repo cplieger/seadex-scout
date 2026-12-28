@@ -18,9 +18,9 @@ import (
 // WriteTimeout is the Torznab tree's write deadline, which bounds a stalled
 // response consumer. It is armed when the request is routed, so it must
 // cover everything the handler can spend before writing the body: the
-// Prowlarr query's one attempt plus a one-minute render margin.
+// search's budget plus a one-minute render margin.
 func WriteTimeout() time.Duration {
-	return upstreamAttemptTimeout + time.Minute
+	return searchReplyBudget + time.Minute
 }
 
 // feedKeyNotSet is the API Disabled answer's and its log line's reason.

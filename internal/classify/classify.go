@@ -8,6 +8,8 @@
 package classify
 
 import (
+	"strings"
+
 	"github.com/cplieger/seadex-scout/internal/filter"
 	"github.com/cplieger/seadex-scout/internal/payload"
 	"github.com/cplieger/seadex-scout/internal/release"
@@ -73,15 +75,26 @@ func Torrent(entry *seadex.Entry, t *seadex.Torrent) release.Release {
 func Labels(t *seadex.Torrent) release.Release { return release.Labelled(t.ReleaseGroup, t.Tracker) }
 
 // PayloadRevision is the NEWEST revision among a torrent's episode files, or
-// unknown when the torrent lists none or any of them reads unknown. Newest,
-// because a group reissuing one fixed episode re-posts the whole pack with
-// only that file renamed vN. It reads payload.Population, the episode census,
-// so creditless extras and samples never vote.
+// unknown when it lists none or any of them reads unknown. When the census
+// files own two or more episodes (payload.Episodes.Owned), the episode files
+// are the ones that own a token, so an unnumbered bonus beside a pack never
+// votes; otherwise every census-population file votes (payload.Population),
+// since one numbered file beside an unnumbered one may be a film's extra.
+// Newest, because a group reissuing one fixed episode re-posts the whole pack
+// with only that file renamed vN.
 func PayloadRevision(files []seadex.File) release.Revision {
-	population := payload.Population(files)
-	revs := make([]release.Revision, len(population))
-	for i := range population {
-		revs[i] = release.ParseRevision(population[i].Name)
+	episodes := payload.EpisodesOf(files)
+	var revs []release.Revision
+	if episodes.Owned() >= 2 {
+		for _, f := range episodes.Files() {
+			if f.Owned {
+				revs = append(revs, release.ParseRevision(f.Name))
+			}
+		}
+		return release.NewestRevision(revs...)
+	}
+	for _, f := range payload.Population(files) {
+		revs = append(revs, release.ParseRevision(f.Name))
 	}
 	return release.NewestRevision(revs...)
 }
@@ -107,11 +120,27 @@ func BestRevisions(torrents []seadex.Torrent) map[string]release.Revision {
 	return out
 }
 
+// FileSizes is the size of every file of torrents, 0 for one SeaDex gives none
+// and for a torrent it lists no files of.
+func FileSizes(torrents []seadex.Torrent) map[int64]bool {
+	sizes := make(map[int64]bool)
+	for i := range torrents {
+		if len(torrents[i].Files) == 0 {
+			sizes[0] = true
+		}
+		for _, f := range torrents[i].Files {
+			sizes[max(f.Length, 0)] = true
+		}
+	}
+	return sizes
+}
+
 // Quality is what a torrent's own file names state about its quality; a
 // zero field is a fact the names do not state.
 type Quality struct {
 	Resolution string
 	Source     release.Source
+	Words      release.Words
 	Remux      bool
 }
 
@@ -123,7 +152,15 @@ type Quality struct {
 func FileQuality(files []seadex.File) Quality {
 	names := payload.Names(files)
 	rel := release.Classify(&release.Input{Names: names})
-	return Quality{Resolution: rel.Resolution, Source: agreedSource(names), Remux: rel.Kind == release.KindRemux}
+	return Quality{Resolution: rel.Resolution, Source: agreedSource(names), Words: release.ParseWords(names), Remux: rel.Kind == release.KindRemux}
+}
+
+// TitleQuality is the resolution, source and Remux marking a release title
+// states. [Web] is AnimeBytes' field for a web source, as Prowlarr writes it.
+func TitleQuality(title string) Quality {
+	title = strings.ReplaceAll(title, "[Web]", "[WEB]")
+	rel := release.Classify(&release.Input{Names: []string{title}})
+	return Quality{Resolution: rel.Resolution, Source: release.ParseSource(title), Remux: rel.Kind == release.KindRemux}
 }
 
 // agreedSource is the one source family the names that state one agree on.

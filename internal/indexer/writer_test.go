@@ -16,15 +16,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/tagfilter"
 )
 
-// Abort vs report in this file: a t.Fatal* that reports a VALUE MISMATCH is a
-// t.Errorf, so one run names every wrong value in the cluster instead of stopping
-// at the first. It stays a t.Fatal* when (a) a later line indexes or dereferences
-// what the check guards, so converting would trade a named failure for a panic;
-// (b) the check establishes the object its siblings read, so continuing asserts
-// against a known-bad fixture; (c) a sibling would pass VACUOUSLY once it fails;
-// (d) the body is a rapid property or a fuzz target, whose harness re-runs it
-// while shrinking; or (e) continuing risks a synctest deadlock or a blocked send.
-
 // TestRebuildPersistsPairRelation pins that the persisted curation set
 // carries the hash/key pair relation lookup's cross-torrent gate reads: a
 // torrent with both identity signals records its exact pair, and the map is
@@ -59,7 +50,7 @@ func TestRebuildPersistsPairRelation(t *testing.T) {
 // the feed has one row, and the publication log records the release's own
 // identity only - the twin GUID is never a publication of its own.
 func TestRebuildJournalsAFilmTwinAsOneRecord(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "feed")
+	path := filepath.Join(t.TempDir(), "feed.json")
 	seedEmptyFeed(t, path)
 	entries := []seadex.Entry{{
 		AniListID: 21519,
@@ -69,7 +60,7 @@ func TestRebuildJournalsAFilmTwinAsOneRecord(t *testing.T) {
 		}},
 	}}
 	info := func(int) EntryInfo {
-		return EntryInfo{Title: "Lelouch of the Resurrection", Kind: KindMovie, TvdbID: 79525, TwinEpisodes: []int{4}, SeriesTitle: "Code Geass"}
+		return EntryInfo{Title: "Lelouch of the Resurrection", Kind: KindMovie, TvdbID: 79525, TwinEpisodes: []int{4}, SeriesTitle: "Code Geass", SeasonKnown: true}
 	}
 	if err := newTestWriter(t, path, "", false).rebuild(t.Context(), entries, FeedInfo{Entry: info}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
@@ -87,27 +78,6 @@ func TestRebuildJournalsAFilmTwinAsOneRecord(t *testing.T) {
 	}
 	if got := slices.Sorted(maps.Keys(snap.Published)); !slices.Equal(got, []string{"nyaa:2133634"}) {
 		t.Errorf("published = %v, want exactly the release's own identity [nyaa:2133634]", got)
-	}
-}
-
-// TestApplyTitlesLeavesTheTwinTitleAlone pins that the title harvest writes
-// Title only: a harvested real title upgrades the served title while the film
-// twin's SonarrTitle, which Sonarr's parser needs in its exact "<Series> S00Exx"
-// shape, is untouched.
-func TestApplyTitlesLeavesTheTwinTitleAlone(t *testing.T) {
-	items := []journalItem{{
-		Title: "Lelouch of the Resurrection 1080p [G]", Key: "nyaa:2133634",
-		SonarrTitle: "Code Geass S00E04 1080p [G]", SonarrGUID: "https://nyaa.si/view/2133634#sonarr",
-	}}
-	applyTitles(items, map[string]string{"nyaa:2133634": "[G] Code Geass Lelouch of the Re;surrection [1080p]"}, titleAudit{})
-	if items[0].Title != "[G] Code Geass Lelouch of the Re;surrection [1080p]" {
-		t.Errorf("Title = %q, want the harvested title applied", items[0].Title)
-	}
-	if items[0].SonarrTitle != "Code Geass S00E04 1080p [G]" {
-		t.Errorf("SonarrTitle = %q, want it unchanged by the harvest", items[0].SonarrTitle)
-	}
-	if items[0].SonarrGUID != "https://nyaa.si/view/2133634#sonarr" {
-		t.Errorf("SonarrGUID = %q, want it unchanged by the harvest", items[0].SonarrGUID)
 	}
 }
 
@@ -622,7 +592,7 @@ func TestValidPersistedItemAcceptsMaxFieldLength(t *testing.T) {
 // expanding after the directly warned nodes) leaves it serving warned bytes on RSS
 // while every existing warned-exclusion test still passes.
 func TestRebuildWarnedIdentityPropagatesTransitively(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "feed")
+	path := filepath.Join(t.TempDir(), "feed.json")
 	h1 := strings.Repeat("a", 40)
 	h2 := strings.Repeat("b", 40)
 	now := time.Now().UTC().Truncate(time.Second)
@@ -641,7 +611,7 @@ func TestRebuildWarnedIdentityPropagatesTransitively(t *testing.T) {
 		{AniListID: 2, Torrents: []seadex.Torrent{{Tracker: "Nyaa", URL: "https://nyaa.si/view/2", InfoHash: h1, IsBest: true, Files: mkv}}},
 		{AniListID: 1, Torrents: []seadex.Torrent{{Tracker: "Nyaa", URL: "https://nyaa.si/view/1", InfoHash: h1, IsBest: true, Tags: []string{"Broken"}, Files: mkv}}},
 	}
-	if err := newExcludingTestWriter(t, path).rebuild(t.Context(), entries, FeedInfo{}); err != nil {
+	if err := newExcludingTestWriter(t, path).rebuild(t.Context(), entries, routedFeed); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 	snap := readSnapshotFile(t, path)
@@ -870,7 +840,7 @@ func TestSplitCurationWarnedLeavesInputUnmutated(t *testing.T) {
 		{Tracker: "Nyaa", URL: "https://nyaa.si/view/41", IsBest: true, Tags: []string{"Broken"}, Files: mkv},
 		{Tracker: "Nyaa", URL: "https://nyaa.si/view/42", IsBest: true, Files: mkv},
 	}}}
-	kept, ws := splitCurationWarned(entries, feedExcludesWarnings())
+	kept, ws := splitCurationWarned(entries, feedExcludesWarnings(), identitiesOf(entries))
 	if len(entries[0].Torrents) != 2 || entries[0].Torrents[0].URL != "https://nyaa.si/view/41" {
 		t.Errorf("splitCurationWarned mutated the shared input: %+v", entries[0].Torrents)
 	}
@@ -908,7 +878,7 @@ func TestCollectWarnedIdentitiesClosesReverseOrderedChain(t *testing.T) {
 		entries = append(entries, seadex.Entry{AniListID: i + 1, Torrents: torrents})
 	}
 
-	keys, all := collectWarnedIdentities(entries, feedExcludesWarnings())
+	keys, all, _ := collectWarnedIdentities(entries, feedExcludesWarnings(), identitiesOf(entries))
 	for i := range links {
 		key := "nyaa:" + strconv.Itoa(i)
 		if _, warned := keys[key]; !warned {
@@ -943,5 +913,32 @@ func TestPassPublishesToTheInProcessServer(t *testing.T) {
 	}
 	if items[0].DownloadURL == "" {
 		t.Error("published item has no download URL; the start-snapshot derivation must run on the published render too")
+	}
+}
+
+// TestSplitCurationWarnedPreservesUnwarnedListingsPerEntry: entries of
+// unequal sizes, one with no listing, each keep exactly their unwarned
+// listings.
+func TestSplitCurationWarnedPreservesUnwarnedListingsPerEntry(t *testing.T) {
+	listing := func(id int, hash string, tags ...string) seadex.Torrent {
+		return seadex.Torrent{Tracker: "Nyaa", URL: "https://nyaa.si/view/" + strconv.Itoa(id), InfoHash: hash, IsBest: true, Tags: tags}
+	}
+	shared, other := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	entries := []seadex.Entry{
+		{AniListID: 1, Torrents: []seadex.Torrent{listing(11, ""), listing(12, shared, "Broken"), listing(13, "")}},
+		{AniListID: 2},
+		{AniListID: 3, Torrents: []seadex.Torrent{listing(31, other), listing(32, shared)}},
+		{AniListID: 4, Torrents: []seadex.Torrent{listing(41, other), listing(42, ""), listing(43, ""), listing(44, "", "Incomplete")}},
+	}
+	kept, _ := splitCurationWarned(entries, feedExcludesWarnings(), identitiesOf(entries))
+	want := [][]string{{"nyaa:11", "nyaa:13"}, {}, {"nyaa:31"}, {"nyaa:41", "nyaa:42", "nyaa:43"}}
+	for i := range entries {
+		got := []string{}
+		for j := range kept[i].Torrents {
+			got = append(got, journalKey(&kept[i].Torrents[j]))
+		}
+		if !slices.Equal(got, want[i]) {
+			t.Errorf("entry %d keeps %q, want %q", entries[i].AniListID, got, want[i])
+		}
 	}
 }

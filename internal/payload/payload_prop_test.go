@@ -33,7 +33,7 @@ func TestPopulationProperty(t *testing.T) {
 		// content files when any exist, every named file otherwise.
 		var pool []seadex.File
 		for i := range files {
-			if files[i].Name != "" && ContentMediaFile(files[i].Name) {
+			if files[i].Name != "" && contentMediaFile(files[i].Name) {
 				pool = append(pool, files[i])
 			}
 		}
@@ -128,7 +128,7 @@ func TestNamesProperty(t *testing.T) {
 
 		var pool []seadex.File
 		for i := range files {
-			if files[i].Name != "" && ContentMediaFile(files[i].Name) {
+			if files[i].Name != "" && contentMediaFile(files[i].Name) {
 				pool = append(pool, files[i])
 			}
 		}
@@ -210,8 +210,8 @@ func TestTypeGateASCIICaseInsensitiveProperty(t *testing.T) {
 		if got, want := isSampleExtra(swapped), isSampleExtra(name); got != want {
 			t.Errorf("isSampleExtra(%q) = %v, but isSampleExtra(%q) = %v", swapped, got, name, want)
 		}
-		if got, want := ContentMediaFile(swapped), ContentMediaFile(name); got != want {
-			t.Errorf("ContentMediaFile(%q) = %v, but ContentMediaFile(%q) = %v", swapped, got, name, want)
+		if got, want := contentMediaFile(swapped), contentMediaFile(name); got != want {
+			t.Errorf("contentMediaFile(%q) = %v, but contentMediaFile(%q) = %v", swapped, got, name, want)
 		}
 	})
 }

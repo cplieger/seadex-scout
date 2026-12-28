@@ -218,7 +218,7 @@ func TestMarkAndDedupe(t *testing.T) {
 		{Title: "not curated", InfoURL: "https://nyaa.si/view/999", GUID: "g3"},
 		{Title: "dup of best", InfoHash: "abcdef1234567890abcdef1234567890abcdef12", GUID: "g1"},
 	}
-	out, _ := markAndDedupe(raw, set, upstreamNyaa, requesterAny)
+	out, _ := markItems(raw, set, upstreamNyaa, requesterAny)
 	if len(out) != 2 {
 		t.Fatalf("got %d items, want 2 (best + alt, dup dropped, uncurated dropped)", len(out))
 	}
@@ -254,7 +254,7 @@ func TestMarkAndDedupeRejectsConflictingIdentity(t *testing.T) {
 				InfoURL:  "https://nyaa.si/view/999",
 			},
 		}
-		if out, _ := markAndDedupe(raw, set, upstreamNyaa, requesterAny); len(out) != 0 {
+		if out, _ := markItems(raw, set, upstreamNyaa, requesterAny); len(out) != 0 {
 			t.Errorf("got %d items, want 0 (conflicting identity signals must drop the item)", len(out))
 		}
 	})
@@ -274,7 +274,7 @@ func TestMarkAndDedupeRejectsConflictingIdentity(t *testing.T) {
 			InfoURL: "https://nyaa.si/view/100",
 			GUID:    "https://nyaa.si/view/200",
 		}}
-		if out, _ := markAndDedupe(conflicting, bothBest, upstreamNyaa, requesterAny); len(out) != 0 {
+		if out, _ := markItems(conflicting, bothBest, upstreamNyaa, requesterAny); len(out) != 0 {
 			t.Errorf("got %d items, want 0 (distinct tracker identities must drop the item even when both are best)", len(out))
 		}
 	})
@@ -349,7 +349,7 @@ func TestMarkAndDedupeRejectsCrossTorrentPair(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if out, _ := markAndDedupe(tc.items, tc.set, upstreamNyaa, requesterAny); len(out) != tc.want {
+			if out, _ := markItems(tc.items, tc.set, upstreamNyaa, requesterAny); len(out) != tc.want {
 				t.Errorf("got %d items, want %d (%s)", len(out), tc.want, tc.why)
 			}
 		})
@@ -371,7 +371,7 @@ func TestMarkAndDedupeKeyOnlyABNeedsNoPair(t *testing.T) {
 		InfoURL: "https://animebytes.tv/torrent/300/group",
 		GUID:    "https://animebytes.tv/torrent/300/group",
 	}}
-	out, _ := markAndDedupe(raw, set, upstreamAB, requesterAny)
+	out, _ := markItems(raw, set, upstreamAB, requesterAny)
 	if len(out) != 1 {
 		t.Fatalf("got %d items, want 1 (a key-only AB item needs no pair)", len(out))
 	}
@@ -396,11 +396,11 @@ func TestMarkAndDedupeRejectsCrossScopeKey(t *testing.T) {
 		{Title: "nyaa key under ab scope", InfoURL: "https://nyaa.si/view/1143533", GUID: "g1"},
 		{Title: "curated hash only under ab scope", InfoHash: "abcdef1234567890abcdef1234567890abcdef12", GUID: "g2"},
 	}
-	if out, _ := markAndDedupe(raw, set, upstreamAB, requesterAny); len(out) != 0 {
+	if out, _ := markItems(raw, set, upstreamAB, requesterAny); len(out) != 0 {
 		t.Fatalf("got %d items, want 0 (cross-scope key and hash-only items must not match under /ab)", len(out))
 	}
 	abOnly := []item{{Title: "ab key under nyaa scope", InfoURL: "https://animebytes.tv/torrents.php?id=1&torrentid=1143533", GUID: "g3"}}
-	if out, _ := markAndDedupe(abOnly, set, upstreamNyaa, requesterAny); len(out) != 0 {
+	if out, _ := markItems(abOnly, set, upstreamNyaa, requesterAny); len(out) != 0 {
 		t.Fatalf("got %d items, want 0 (an AnimeBytes key must not match under /nyaa)", len(out))
 	}
 }
@@ -416,7 +416,7 @@ func TestMarkAndDedupeRejectsUncuratedHash(t *testing.T) {
 		byKey:  bestVotes(map[string]bool{}),
 	}
 	raw := []item{{Title: "uncurated hash", InfoHash: "0123456789012345678901234567890123456789", GUID: "g1"}}
-	out, conflicts := markAndDedupe(raw, set, upstreamNyaa, requesterAny)
+	out, conflicts := markItems(raw, set, upstreamNyaa, requesterAny)
 	if len(out) != 0 {
 		t.Errorf("got %d items, want 0 (a valid but uncurated info hash must not match)", len(out))
 	}
@@ -445,7 +445,7 @@ func TestMarkAndDedupeAdmitsUnknownHashBesideCuratedKey(t *testing.T) {
 		InfoURL:  "https://nyaa.si/view/1143533",
 		GUID:     "https://nyaa.si/view/1143533",
 	}}
-	out, conflicts := markAndDedupe(raw, set, upstreamNyaa, requesterAny)
+	out, conflicts := markItems(raw, set, upstreamNyaa, requesterAny)
 	if len(out) != 1 {
 		t.Fatalf("got %d items, want 1 (an unknown hash must not veto a curated tracker key)", len(out))
 	}
@@ -477,7 +477,7 @@ func TestMarkAndDedupeCountsIdentityConflicts(t *testing.T) {
 		},
 		{Title: "nothing curated", InfoURL: "https://nyaa.si/view/999", GUID: "g2"},
 	}
-	out, conflicts := markAndDedupe(raw, set, upstreamNyaa, requesterAny)
+	out, conflicts := markItems(raw, set, upstreamNyaa, requesterAny)
 	if len(out) != 0 {
 		t.Errorf("got %d items, want 0", len(out))
 	}
@@ -545,7 +545,7 @@ func TestMarkAndDedupeStampsTheAgreedTvdbID(t *testing.T) {
 				byKey:  map[string]curatedSignal{key: tc.keySig},
 				byPair: map[string]bool{pairKey(hash, key): true},
 			}
-			out, conflicts := markAndDedupe(dualSignal, set, upstreamNyaa, requesterAny)
+			out, conflicts := markItems(dualSignal, set, upstreamNyaa, requesterAny)
 			if len(out) != 1 {
 				t.Fatalf("got %d items, want the 1 curated result (%s): a contested id vetoes the ATTRIBUTE, never the match", len(out), tc.desc)
 			}
@@ -619,7 +619,7 @@ func TestMarkAndDedupeAppendsTheFilmTwin(t *testing.T) {
 				byKey:  map[string]curatedSignal{key: tc.keySig},
 				byPair: map[string]bool{pairKey(hash, key): true},
 			}
-			out, conflicts := markAndDedupe(dualSignal, set, upstreamNyaa, requesterAny)
+			out, conflicts := markItems(dualSignal, set, upstreamNyaa, requesterAny)
 			if conflicts != 0 {
 				t.Errorf("identity conflicts = %d, want 0: a contested twin vetoes the TWIN, never the match", conflicts)
 			}
@@ -678,7 +678,7 @@ func TestSearchRenderAgreesWithTheMirrorIdentityRSSRender(t *testing.T) {
 		Title: "Mirror Show S01", InfoHash: mirrorHash,
 		InfoURL: "https://nyaa.si/view/777", GUID: "https://nyaa.si/view/777",
 	}}
-	out, _ := markAndDedupe(raw, &set, upstreamNyaa, requesterAny)
+	out, _ := markItems(raw, &set, upstreamNyaa, requesterAny)
 	if len(out) != 1 {
 		t.Fatalf("got %d items, want the 1 curated result: the holders agree on the best vote, so nothing drops the match", len(out))
 	}
@@ -717,7 +717,7 @@ func TestIndexerEndToEnd(t *testing.T) {
 	// baseline and serve an empty journal).
 	path := filepath.Join(t.TempDir(), "feed")
 	seedEmptyFeed(t, path)
-	if err := newTestWriter(t, path, "", false).rebuild(t.Context(), entries, FeedInfo{}); err != nil {
+	if err := newTestWriter(t, path, "", false).rebuild(t.Context(), entries, routedFeed); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}
 
@@ -867,7 +867,7 @@ func TestNilClientProxiesNothing(t *testing.T) {
 	if len(ix.liveUpstreams()) != 0 {
 		t.Errorf("a nil client wired %d upstreams, want 0", len(ix.liveUpstreams()))
 	}
-	items, fetched, failed := ix.fetchRaw(t.Context(), url.Values{"q": {"anything"}}, upstreamNyaa, ix.liveConfig())
+	items, _, fetched, failed := ix.fetchRaw(t.Context(), url.Values{"q": {"anything"}}, upstreamNyaa, ix.liveConfig())
 	if items != nil || fetched != 0 || failed {
 		t.Errorf("fetchRaw with no wired upstream = (%v, %d, %v), want (nil, 0, false)", items, fetched, failed)
 	}
@@ -941,7 +941,7 @@ func TestAnimeBytesMatching(t *testing.T) {
 	// End to end: an AB item (no info hash) matches the SeaDex set by tracker key.
 	set := &curation{byHash: bestVotes(map[string]bool{}), byKey: bestVotes(map[string]bool{"ab:1167293": true})}
 	raw := []item{{Title: "[Momonoki] Frieren S01", InfoURL: prowlarrComments, GUID: prowlarrGUID}}
-	out, _ := markAndDedupe(raw, set, upstreamAB, requesterAny)
+	out, _ := markItems(raw, set, upstreamAB, requesterAny)
 	if len(out) != 1 || out[0].DownloadVolumeFactor != dvfBest {
 		t.Fatalf("AB item did not match/mark best: %+v", out)
 	}
@@ -1016,20 +1016,20 @@ func TestDerivedTitle(t *testing.T) {
 			want:  "Scum.of.the.Brave.S01E05.A.Brave.Sensei.1080p.CR.WEB-DL.AAC2.0.H.264-VARYG",
 		},
 		{
-			name: "versioned episode in a pack still collapses to the season",
+			name: "versioned episode in a pack collapses to the season and keeps the payload's revision",
 			files: []seadex.File{
 				{Name: "[LostYears] Frieren Beyond Journey's End - S01E15v2 (WEB 1080p x265 10-bit AAC Opus) [3564C0AD].mkv"},
 				{Name: "[LostYears] Frieren Beyond Journey's End - S01E16 (WEB 1080p x265 10-bit AAC Opus) [06E8039D].mkv"},
 			},
-			want: "[LostYears] Frieren Beyond Journey's End - S01 (WEB 1080p x265 10-bit AAC Opus) [3564C0AD]",
+			want: "[LostYears] Frieren Beyond Journey's End - S01 [v2] (WEB 1080p x265 10-bit AAC Opus) [3564C0AD]",
 		},
 		{
-			name: "a v2 revision of the same episode is one episode, not a pack",
+			name: "a v2 revision of the same episode is one episode, not a pack, and keeps the payload's revision",
 			files: []seadex.File{
 				{Name: "Show - S01E01 (1080p) [G].mkv"},
 				{Name: "Show - S01E01v2 (1080p) [G].mkv"},
 			},
-			want: "Show - S01E01 (1080p) [G]",
+			want: "Show - S01E01 [v2] (1080p) [G]",
 		},
 		{
 			name: "creditless extras skipped; a lone episode keeps its SxxExx",
@@ -1079,7 +1079,7 @@ func TestDerivedTitle(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := derivedTitle(&seadex.Torrent{Files: tc.files, ReleaseGroup: tc.group}, &EntryInfo{})
+			got := derivedTitle(&seadex.Torrent{Files: tc.files, ReleaseGroup: tc.group}, &EntryInfo{TvdbID: routedTvdbID}, true)
 			if got != tc.want {
 				t.Errorf("derivedTitle = %q, want %q", got, tc.want)
 			}

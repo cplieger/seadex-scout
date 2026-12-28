@@ -288,6 +288,16 @@ func TestPayloadRevision(t *testing.T) {
 			{Name: "[G] Show - 02v2 (BD).mkv", Length: 1000},
 			{Name: "[G] Show - 03 (BD).mkv", Length: 1000},
 		}, release.ArrRevision(2, false)},
+		{"a full-size bonus beside the episodes never votes", append(episodes("[G] Show - S01E%02d (BD 1080p).mkv", 2), seadex.File{Name: "[G] Making Of [v2] (BD 1080p).mkv", Length: 1000}), release.ParseRevision("[G] Show - 01 (BD 1080p).mkv")},
+		{"one numbered file beside an unnumbered video: every video votes", []seadex.File{{Name: "[G] Film (2020) [v2] (BD 1080p).mkv", Length: 1000}, {Name: "[G] Making Of - 01 (BD 1080p).mkv", Length: 1000}}, release.ArrRevision(2, false)},
+		{"with no episode number read, every video votes", episodes("[G] Show %02dv2 (BD 1080p).mkv", 2), release.ArrRevision(2, false)},
+		{"with no episode number read, the second video votes", []seadex.File{{Name: "[G] Show 01 (BD 1080p).mkv", Length: 1000}, {Name: "[G] Show 02v2 (BD 1080p).mkv", Length: 1000}}, release.ArrRevision(2, false)},
+		{"one episode owned twice beside an unnumbered video: every video votes", []seadex.File{
+			{Name: "[G] Show - S01E01 (BD 1080p).mkv", Length: 1000},
+			{Name: "[G] Show - S01E01 (BD 1080p).mp4", Length: 1000},
+			{Name: "[G] Making Of [v3] (BD 1080p).mkv", Length: 1000},
+		}, release.ArrRevision(3, false)},
+		{"with no census video, the population votes", []seadex.File{{Name: "[G] Show - NCED02v3.mkv", Length: 1000}}, release.ArrRevision(3, false)},
 	}
 	for _, tc := range tests {
 		if got := PayloadRevision(tc.files); got != tc.want {

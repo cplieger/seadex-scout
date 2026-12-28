@@ -2,7 +2,10 @@ package indexer
 
 import (
 	"fmt"
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
@@ -31,11 +34,16 @@ func TestTwinTitle(t *testing.T) {
 		"[G] Lelouch of the Resurrection (BD 1080p).ass":         1 << 20,
 		"Extras/[G] Lelouch of the Resurrection - Menu (BD).mkv": 10 << 20,
 	})
+	// lone is the film alone, beside its subtitles: no other video.
+	lone := twinFiles(map[string]int64{
+		"[G] Lelouch of the Resurrection (BD 1080p).mkv": 8 << 30,
+		"[G] Lelouch of the Resurrection (BD 1080p).ass": 1 << 20,
+	})
 	filmWithSeries := numberedFiles("[Arid] Steins;Gate - %02d (BD 1080p).mkv", 1, 24, 3<<29)
 	filmWithSeries["[Arid] Steins;Gate - The Movie - Load Region of Deja Vu (BD 1080p).mkv"] = 8 << 30
 	hyoukaPack := numberedFiles("[MTBB] Hyouka - %02d (BD 1080p).mkv", 1, 22, 1<<30)
 	hyoukaPack["[MTBB] Hyouka - 11.5 (OVA) (BD 1080p).mkv"] = 1 << 30
-	geass := EntryInfo{Kind: KindMovie, TwinEpisodes: []int{4}, TwinEntryEpisodes: 1, SeriesTitle: "Code Geass"}
+	geass := EntryInfo{TvdbID: routedTvdbID, Kind: KindMovie, TwinEpisodes: []int{4}, TwinEntryEpisodes: 1, SeriesTitle: "Code Geass"}
 	fallback := geass
 	fallback.TwinEntryEpisodes = 0
 	ovaFallback := fallback
@@ -47,22 +55,25 @@ func TestTwinTitle(t *testing.T) {
 		want      string
 		dualAudio bool
 	}{
-		{name: "a film with BD extras", files: film, info: geass, dualAudio: true, want: "Code Geass S00E04 1080p BluRay Dual Audio [G]"},
+		{name: "a film alone", files: lone, info: geass, dualAudio: true, want: "Code Geass S00E04 1080p BluRay Dual Audio [G]"},
+		// The census counts every video: a creditless opening, a trailer and
+		// a menu beside the film are more files than the one-episode run.
+		{name: "a film with BD extras", files: film, info: geass, dualAudio: true},
 		{
 			name: "a whole-season pack holding the OVA", files: twinFiles(hyoukaPack),
-			info: EntryInfo{TwinEpisodes: []int{1}, TwinEntryEpisodes: 1, SeriesTitle: "Hyouka"},
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{1}, TwinEntryEpisodes: 1, SeriesTitle: "Hyouka"},
 		},
 		{
 			name: "a film shipped with the series it follows", files: twinFiles(filmWithSeries),
-			info: EntryInfo{Kind: KindMovie, TwinEpisodes: []int{2}, TwinEntryEpisodes: 1, SeriesTitle: "Steins;Gate"},
+			info: EntryInfo{TvdbID: routedTvdbID, Kind: KindMovie, TwinEpisodes: []int{2}, TwinEntryEpisodes: 1, SeriesTitle: "Steins;Gate"},
 		},
 		{
 			name: "one episode of a four-episode ONA", files: twinFiles(map[string]int64{"[AtlasSubbed] Mini Yuri - 01 1080p.mkv": 1 << 28}),
-			info: EntryInfo{TwinEpisodes: []int{5, 6, 7, 8}, TwinEntryEpisodes: 4, SeriesTitle: "Mini Yuri"},
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{5, 6, 7, 8}, TwinEntryEpisodes: 4, SeriesTitle: "Mini Yuri"},
 		},
 		{
 			name: "two of five episodes of an OVA", files: twinFiles(numberedFiles("[G] Food Wars - S00E%02d (BD 1080p).mkv", 2, 3, 1<<30)),
-			info: EntryInfo{TwinEpisodes: []int{2, 3, 4, 5, 6}, TwinEntryEpisodes: 5, SeriesTitle: "Food Wars!"},
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{2, 3, 4, 5, 6}, TwinEntryEpisodes: 5, SeriesTitle: "Food Wars!"},
 		},
 		{
 			name: "two placed episodes beside three unrecognised videos",
@@ -73,21 +84,21 @@ func TestTwinTitle(t *testing.T) {
 				"[sam] Kuroshitsuji - Book of Circus [BD 1080p].mkv":       3 << 30,
 				"[sam] Kuroshitsuji - Lucifer [BD 1080p].mkv":              3 << 30,
 			}),
-			info: EntryInfo{TwinEpisodes: []int{9, 10}, TwinEntryEpisodes: 2, SeriesTitle: "Black Butler"},
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{9, 10}, TwinEntryEpisodes: 2, SeriesTitle: "Black Butler"},
 		},
 		{
 			name: "a two-part special in two files", files: twinFiles(numberedFiles("[sam] Kuroshitsuji - Book of Murder - %02d [BD 1080p FLAC].mkv", 1, 2, 3<<30)),
-			info: EntryInfo{TwinEpisodes: []int{9, 10}, TwinEntryEpisodes: 2, SeriesTitle: "Black Butler"},
-			want: "Black Butler S00E09-E10 1080p BluRay [G]",
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{9, 10}, TwinEntryEpisodes: 2, SeriesTitle: "Black Butler"},
+			want: "Black Butler S00E09-E10 1080p BluRay FLAC [G]",
 		},
 		{
 			name: "one file answering one AniDB episode over three TVDB specials", files: twinFiles(map[string]int64{"[G] Film (BD 1080p).mkv": 6 << 30}),
-			info: EntryInfo{Kind: KindMovie, TwinEpisodes: []int{4, 5, 6}, TwinEntryEpisodes: 1, SeriesTitle: "Series"},
+			info: EntryInfo{TvdbID: routedTvdbID, Kind: KindMovie, TwinEpisodes: []int{4, 5, 6}, TwinEntryEpisodes: 1, SeriesTitle: "Series"},
 			want: "Series S00E04-E06 1080p BluRay [G]",
 		},
 		{
 			name: "one film of a three-film entry", files: twinFiles(map[string]int64{"Mononoke The Movie The Phantom in the Rain (2024) (1080p).mkv": 6 << 30}),
-			info: EntryInfo{Kind: KindMovie, TwinEpisodes: []int{4, 5, 6}, TwinEntryEpisodes: 3, SeriesTitle: "Mononoke"},
+			info: EntryInfo{TvdbID: routedTvdbID, Kind: KindMovie, TwinEpisodes: []int{4, 5, 6}, TwinEntryEpisodes: 3, SeriesTitle: "Mononoke"},
 		},
 		{
 			name: "two placed episodes padded to the run by unrecognised videos",
@@ -98,30 +109,124 @@ func TestTwinTitle(t *testing.T) {
 				"[G] Food Wars - The Second Plate.mkv":   1 << 30,
 				"[G] Food Wars - Totsuki Autumn Fes.mkv": 1 << 30,
 			}),
-			info: EntryInfo{TwinEpisodes: []int{2, 3, 4, 5, 6}, TwinEntryEpisodes: 5, SeriesTitle: "Food Wars!"},
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{2, 3, 4, 5, 6}, TwinEntryEpisodes: 5, SeriesTitle: "Food Wars!"},
 		},
 		{
+			// A run of one stands for a known entry of several episodes only
+			// where the files number the whole entry: two of three may be
+			// two parts of it.
 			name: "two files of a special answering three AniDB episodes", files: twinFiles(numberedFiles("[G] Saiki Kusuo no Psi Nan - Kanketsu-hen - %02d (WEB 1080p).mkv", 1, 2, 1<<30)),
-			info: EntryInfo{TwinEpisodes: []int{2}, TwinEntryEpisodes: 3, SeriesTitle: "The Disastrous Life of Saiki K."},
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{2}, TwinEntryEpisodes: 3, SeriesTitle: "The Disastrous Life of Saiki K."},
+		},
+		{
+			name: "three files of a special answering three AniDB episodes", files: twinFiles(numberedFiles("[G] Saiki Kusuo no Psi Nan - Kanketsu-hen - %02d (WEB 1080p).mkv", 1, 3, 1<<30)),
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{2}, TwinEntryEpisodes: 3, SeriesTitle: "The Disastrous Life of Saiki K."},
 			want: "The Disastrous Life of Saiki K. S00E02 1080p WEB-DL [G]",
 		},
 		{
-			name: "a gapped placement", files: twinFiles(numberedFiles("[G] Overlord Movie - %02d (BD 1080p).mkv", 1, 3, 4<<30)),
-			info: EntryInfo{Kind: KindMovie, TwinEpisodes: []int{9, 12, 13}, TwinEntryEpisodes: 3, SeriesTitle: "Overlord"},
+			name:  "a batch naming two real seasons over a two-episode special",
+			files: twinFiles(map[string]int64{"[G] Show - S01E12 (BD 1080p).mkv": 1 << 30, "[G] Show - S02E01 (BD 1080p).mkv": 1 << 30}),
+			info:  EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{9, 10}, TwinEntryEpisodes: 2, SeriesTitle: "Show"},
 		},
-		{name: "episode 999", files: film, info: EntryInfo{Kind: KindMovie, TwinEpisodes: []int{999}, TwinEntryEpisodes: 1, SeriesTitle: "S"}, dualAudio: true, want: "S S00E999 1080p BluRay Dual Audio [G]"},
-		{name: "episode 1000", files: film, info: EntryInfo{Kind: KindMovie, TwinEpisodes: []int{1000}, TwinEntryEpisodes: 1, SeriesTitle: "S"}},
-		{name: "the single-special fallback on one file", files: film, info: fallback, dualAudio: true, want: "Code Geass S00E04 1080p BluRay Dual Audio [G]"},
-		{name: "the single-special fallback for an OVA on one file", files: film, info: ovaFallback},
+		{
+			name:  "a special beside one real season over a two-episode special",
+			files: twinFiles(map[string]int64{"[G] Show - S00E09 (BD 1080p).mkv": 1 << 30, "[G] Show - S01E01 (BD 1080p).mkv": 1 << 30}),
+			info:  EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{9, 10}, TwinEntryEpisodes: 2, SeriesTitle: "Show"},
+			want:  "Show S00E09-E10 1080p BluRay [G]",
+		},
+		{
+			name:  "a film and its making-of under the run's folder",
+			files: twinFiles(map[string]int64{"Film S01E07-E08/Movie (1080p).mkv": 1 << 30, "Film S01E07-E08/Making Of (1080p).mkv": 300 << 20}),
+			info:  EntryInfo{TvdbID: routedTvdbID, Kind: KindMovie, TwinSeason: 1, TwinEpisodes: []int{7, 8}, TwinEntryEpisodes: 1, SeriesTitle: "Initial D"},
+		},
+		{
+			name:  "a film and its making-of under the run's folder, the entry's count unknown",
+			files: twinFiles(map[string]int64{"Film S01E07-E09/Movie (1080p).mkv": 1 << 30, "Film S01E07-E09/Making Of (1080p).mkv": 300 << 20}),
+			info:  EntryInfo{TvdbID: routedTvdbID, Kind: KindMovie, TwinSeason: 1, TwinEpisodes: []int{7, 8, 9}, SeriesTitle: "Initial D"},
+		},
+		{
+			name: "a film in one folder per episode, the entry's count unknown",
+			files: twinFiles(map[string]int64{
+				"Film S01E07 (BD 1080p)/Film (BD 1080p).mkv": 1 << 30,
+				"Film S01E08 (BD 1080p)/Film (BD 1080p).mkv": 1 << 30,
+				"Film S01E09 (BD 1080p)/Film (BD 1080p).mkv": 1 << 30,
+			}),
+			info: EntryInfo{TvdbID: routedTvdbID, Kind: KindMovie, TwinSeason: 1, TwinEpisodes: []int{7, 8, 9}, SeriesTitle: "Initial D"},
+			want: "Initial D S01E07-E09 1080p BluRay [G]",
+		},
+		{
+			// Two folders carrying one number may be one split special or two
+			// numbered alike: no count tells them apart, so no twin.
+			name: "one number on two folders",
+			files: twinFiles(map[string]int64{
+				"[G] Show S00E05 Part A (BD 1080p)/[G] Show Part A (BD 1080p).mkv": 1 << 30,
+				"[G] Show S00E05 Part B (BD 1080p)/[G] Show Part B (BD 1080p).mkv": 1 << 30,
+			}),
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{5, 6}, TwinEntryEpisodes: 1, SeriesTitle: "Show"},
+		},
+		{
+			name: "one number on two discs, a run of one",
+			files: twinFiles(map[string]int64{
+				"Disc 1/[G] Show - 01 (BD 1080p).mkv": 1 << 30,
+				"Disc 2/[G] Show - 01 (BD 1080p).mkv": 1 << 30,
+			}),
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{5}, TwinEntryEpisodes: 2, SeriesTitle: "Show"},
+		},
+		{
+			name: "a disc's number in each folder, a run of two",
+			files: twinFiles(map[string]int64{
+				"[G] Show Disc 1 - 01 (BD 1080p)/Episode One.mkv": 1 << 30,
+				"[G] Show Disc 2 - 01 (BD 1080p)/Episode Two.mkv": 1 << 30,
+			}),
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{5, 6}, TwinEntryEpisodes: 2, SeriesTitle: "Show"},
+		},
+		{
+			name: "two overlapping spans",
+			files: twinFiles(map[string]int64{
+				"[G] Show S00E01-E03 (BD 1080p).mkv": 1 << 30,
+				"[G] Show S00E02 (BD 1080p).mkv":     1 << 30,
+			}),
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{1, 2}, TwinEntryEpisodes: 2, SeriesTitle: "Show"},
+		},
+		{
+			name: "an owned number beside a file under its folder",
+			files: twinFiles(map[string]int64{
+				"[G] Show S00E01/[G] Show S00E01/video.mkv": 1 << 30,
+				"[G] Show S00E01/v2.mkv":                    1 << 30,
+			}),
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{9, 10}, TwinEntryEpisodes: 1, SeriesTitle: "Show"},
+		},
+		{
+			name: "a two-episode special over four TVDB episodes", files: twinFiles(numberedFiles("[G] Show - %02d (BD 1080p).mkv", 1, 2, 1<<30)),
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{1, 2, 3, 4}, TwinEntryEpisodes: 2, SeriesTitle: "Show"},
+			want: "Show S00E01-E04 1080p BluRay [G]",
+		},
+		{
+			name: "two numbered parts beside an unnumbered film under the run's folder",
+			files: twinFiles(map[string]int64{
+				"Show S00E01-E04/Show - 01 (BD 1080p).mkv":  1 << 30,
+				"Show S00E01-E04/Show - 02 (BD 1080p).mkv":  1 << 30,
+				"Show S00E01-E04/Other Film (BD 1080p).mkv": 1 << 30,
+			}),
+			info: EntryInfo{TvdbID: routedTvdbID, TwinEpisodes: []int{1, 2, 3, 4}, TwinEntryEpisodes: 2, SeriesTitle: "Show"},
+		},
+		{
+			name: "a gapped placement", files: twinFiles(numberedFiles("[G] Overlord Movie - %02d (BD 1080p).mkv", 1, 3, 4<<30)),
+			info: EntryInfo{TvdbID: routedTvdbID, Kind: KindMovie, TwinEpisodes: []int{9, 12, 13}, TwinEntryEpisodes: 3, SeriesTitle: "Overlord"},
+		},
+		{name: "episode 999", files: lone, info: EntryInfo{TvdbID: routedTvdbID, Kind: KindMovie, TwinEpisodes: []int{999}, TwinEntryEpisodes: 1, SeriesTitle: "S"}, dualAudio: true, want: "S S00E999 1080p BluRay Dual Audio [G]"},
+		{name: "episode 1000", files: lone, info: EntryInfo{TvdbID: routedTvdbID, Kind: KindMovie, TwinEpisodes: []int{1000}, TwinEntryEpisodes: 1, SeriesTitle: "S"}},
+		{name: "the single-special fallback on one file", files: lone, info: fallback, dualAudio: true, want: "Code Geass S00E04 1080p BluRay Dual Audio [G]"},
+		{name: "the single-special fallback for an OVA on one file", files: lone, info: ovaFallback},
 		{name: "the single-special fallback on two files", files: twinFiles(numberedFiles("[G] Code Geass Akito - %02d (BD 1080p).mkv", 1, 2, 3<<30)), info: fallback},
-		{name: "no episode", files: film, info: EntryInfo{Kind: KindMovie, SeriesTitle: "Code Geass"}},
-		{name: "blank series title", files: film, info: EntryInfo{Kind: KindMovie, TwinEpisodes: []int{4}, TwinEntryEpisodes: 1, SeriesTitle: "  "}},
+		{name: "no episode", files: film, info: EntryInfo{TvdbID: routedTvdbID, Kind: KindMovie, SeriesTitle: "Code Geass"}},
+		{name: "blank series title", files: film, info: EntryInfo{TvdbID: routedTvdbID, Kind: KindMovie, TwinEpisodes: []int{4}, TwinEntryEpisodes: 1, SeriesTitle: "  "}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			tor := &seadex.Torrent{ReleaseGroup: "G", Files: tc.files, DualAudio: tc.dualAudio}
-			if got, _ := twinOffer(tor, &tc.info); got != tc.want {
-				t.Errorf("twinOffer(%s, %+v) = %q, want %q", tc.name, tc.info, got, tc.want)
+			if got := twinTitle(tor, &tc.info); got != tc.want {
+				t.Errorf("twinTitle(%s, %+v) = %q, want %q", tc.name, tc.info, got, tc.want)
 			}
 		})
 	}
@@ -166,23 +271,23 @@ func TestTwinVote(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			var v twinVote
+			var v titleVote
 			for _, title := range tc.titles {
 				v.add(title)
 			}
 			if got := v.resolve(); got != tc.want {
-				t.Errorf("twinVote over %q resolve() = %q, want %q", tc.titles, got, tc.want)
+				t.Errorf("titleVote over %q resolve() = %q, want %q", tc.titles, got, tc.want)
 			}
 		})
 	}
-	var a, b twinVote
+	var a, b titleVote
 	a.add("Series S00E02 [G]")
 	b.add("Series S00E03 [G]")
 	a.merge(b)
 	if a.resolve() != "" {
 		t.Errorf("merge of two different titles resolve() = %q, want a veto", a.resolve())
 	}
-	var c, d, abstain twinVote
+	var c, d, abstain titleVote
 	c.add("Series S00E02 [G]")
 	d.merge(c)
 	if d.resolve() != "Series S00E02 [G]" {
@@ -195,21 +300,112 @@ func TestTwinVote(t *testing.T) {
 	}
 }
 
-// TestTwinToken pins the run's spelling, SxxEaa for one episode and SxxEaa-Ebb
-// for a run, the form Sonarr expands to first..last.
-func TestTwinToken(t *testing.T) {
-	for _, tc := range []struct {
-		want                string
-		season, first, last int
-	}{
-		{"S00E01", 0, 1, 1},
-		{"S03E09-E10", 3, 9, 10},
-		{"S12E04-E06", 12, 4, 6},
-		{"S00E21-E32", 0, 21, 32},
-		{"S03E999", 3, 999, 999},
-	} {
-		if got := twinToken(tc.season, tc.first, tc.last); got != tc.want {
-			t.Errorf("twinToken(%d, %d, %d) = %q, want %q", tc.season, tc.first, tc.last, got, tc.want)
+// twinTitle is t's Sonarr item title where info's entry alone holds it, with
+// the entry's season resolved to its twin's, as the producer resolves it.
+func twinTitle(t *seadex.Torrent, info *EntryInfo) string {
+	in := *info
+	in.Season, in.SeasonKnown = in.TwinSeason, true
+	infoFor := func(int) EntryInfo { return in }
+	holders := []curatedRef{{entry: &seadex.Entry{AniListID: 1}, torrent: t}}
+	return sonarrTwin(decideSeasonZero(holders, false, infoFor), holders, infoFor)
+}
+
+// TestSonarrTwinIsTheHoldersOwn: a release's Sonarr item title is the one
+// every holder names, on a special and on a film's regular season alike. A
+// holder with no run, two runs, two payloads or a holder with no Sonarr route
+// leaves none; what a Sonarr line reads in the title leaves nothing out.
+func TestSonarrTwinIsTheHoldersOwn(t *testing.T) {
+	film := filesTorrent("Minami-ke Special (1080p) [G].mkv")
+	revised := filesTorrent("Minami-ke Special S00E01v2 (1080p) [G].mkv")
+	infos := func(season int, series string, first, second int) EntryInfoFunc {
+		return func(id int) EntryInfo {
+			run := map[int]int{1: first, 2: second}[id]
+			return EntryInfo{
+				Title: "Minami-ke Special", Kind: KindMovie, TvdbID: routedTvdbID, SeriesTitle: series,
+				TwinEpisodes: []int{run}, TwinSeason: season, Season: season, SeasonKnown: true,
+			}
 		}
+	}
+	unrouted := func(id int) EntryInfo {
+		info := infos(0, "Minami-ke", 2, 2)(id)
+		if id == 2 {
+			info.TvdbID = 0
+		}
+		return info
+	}
+	for name, tc := range map[string]struct {
+		info      EntryInfoFunc
+		want      string
+		second    seadex.Torrent
+		ambiguous bool
+	}{
+		"a special":                              {info: infos(0, "Minami-ke", 2, 2), second: film, want: "Minami-ke S00E02 1080p [G]"},
+		"a special of another revision":          {info: infos(0, "Minami-ke", 2, 2), second: revised, want: "Minami-ke S00E02 1080p [G]"},
+		"a special whose series reads as PROPER": {info: infos(0, "The Proper Show", 2, 2), second: film, want: "The Proper Show S00E02 1080p [G]"},
+		"a special with a holder on no run":      {info: infos(0, "Minami-ke", 2, 0), second: film},
+		"a special on two runs":                  {info: infos(0, "Minami-ke", 2, 3), second: film},
+		"a special of two payloads":              {info: infos(0, "Minami-ke", 2, 2), second: film, ambiguous: true},
+		"a special with an unrouted holder":      {info: unrouted, second: film},
+		"a regular season":                       {info: infos(1, "Minami-ke", 2, 2), second: film, want: "Minami-ke S01E02 1080p [G]"},
+		"a regular season read as PROPER":        {info: infos(1, "The Proper Show", 2, 2), second: film, want: "The Proper Show S01E02 1080p [G]"},
+		"a regular season, a holder on no run":   {info: infos(1, "Minami-ke", 2, 0), second: film},
+		"a regular season on two runs":           {info: infos(1, "Minami-ke", 2, 3), second: film},
+	} {
+		t.Run(name, func(t *testing.T) {
+			entries := s0Entries(film, tc.second)
+			holders := []curatedRef{{entry: &entries[0], torrent: &entries[0].Torrents[0]}, {entry: &entries[1], torrent: &entries[1].Torrents[0]}}
+			if got := sonarrTwin(decideSeasonZero(holders, tc.ambiguous, tc.info), holders, tc.info); got != tc.want {
+				t.Errorf("twin = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestATwinOverTheFieldCapIsLeftOffAndTheRowStays: where the twin's title or
+// its GUID (twinGUID, longer than the row's own) is over the persisted cap,
+// the release is served without it, to a new row and a carried one alike.
+func TestATwinOverTheFieldCapIsLeftOffAndTheRowStays(t *testing.T) {
+	const page, key = "https://nyaa.si/view/2133634?", "nyaa:2133634"
+	room := maxPersistedFieldBytes - len("#"+twinFragment)
+	sized := func(n int) string { return page + strings.Repeat("a", n-len(page)) }
+	token := " S00E04 1080p [G]"
+	for name, tc := range map[string]struct {
+		guid   string
+		series string
+		twin   bool
+	}{
+		"both fit":             {guid: sized(room), series: "Code Geass", twin: true},
+		"a GUID over the cap":  {guid: sized(room + 1), series: "Code Geass"},
+		"a title at the cap":   {guid: sized(100), series: strings.Repeat("s", maxPersistedFieldBytes-len(token)), twin: true},
+		"a title over the cap": {guid: sized(100), series: strings.Repeat("s", maxPersistedFieldBytes-len(token)+1)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tor := twinTorrent()
+			tor.URL = tc.guid
+			info := func(id int) EntryInfo {
+				in := twinInfo(id)
+				in.Title, in.SeriesTitle = "Code Geass OVA", tc.series
+				return in
+			}
+			path := filepath.Join(t.TempDir(), "feed.json")
+			seedEmptyFeed(t, path)
+			w := newTestWriter(t, path, "", false)
+			start := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
+			for i, row := range []string{"new", "carried"} {
+				rebuildWith(t, w, start.Add(time.Duration(i)*time.Hour), []seadex.Entry{{AniListID: 1, Torrents: []seadex.Torrent{tor}}}, info)
+				it := journalItemForKey(t, readSnapshotFile(t, path).NyaaFeed, key)
+				wantTitle, wantGUID := "", ""
+				if tc.twin {
+					wantTitle, wantGUID = tc.series+token, tc.guid+"#sonarr"
+				}
+				if it.GUID != tc.guid || it.SonarrTitle != wantTitle || it.SonarrGUID != wantGUID {
+					t.Errorf("the %s row: GUID of %d bytes, twin (%d bytes, %d bytes), want %d and (%d, %d)",
+						row, len(it.GUID), len(it.SonarrTitle), len(it.SonarrGUID), len(tc.guid), len(wantTitle), len(wantGUID))
+				}
+				if got := served(t, path, requesterTV); len(got) != 1 || (got[0].GUID == tc.guid+"#sonarr") != tc.twin {
+					t.Errorf("the %s row: Sonarr is served %d items, want one, the twin %v", row, len(got), tc.twin)
+				}
+			}
+		})
 	}
 }

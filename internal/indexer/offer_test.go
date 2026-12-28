@@ -23,35 +23,6 @@ func (fs *feedStore) offering(t testing.TB, key, arr string) (ReleaseOffer, bool
 	return got, found
 }
 
-// TestJournaledOffer pins what a journaled release offers a copy: the twin's
-// title and category to Sonarr when the item has one, else the withhold code
-// the item stores for Sonarr, else the item's own title and first category;
-// Radarr always gets the item's own title.
-func TestJournaledOffer(t *testing.T) {
-	twinned := &journalItem{Title: "Show 01", SonarrTitle: "Show S01E01", Categories: []int{catMovies}}
-	plain := &journalItem{Title: "Film", Categories: []int{catMovies, catAnime}}
-	coded := &journalItem{SonarrWithheld: WithheldNotEntryAlone, Title: "Pack", Categories: []int{catAnime}}
-	cases := []struct {
-		name   string
-		it     *journalItem
-		want   ReleaseOffer
-		sonarr bool
-	}{
-		{name: "a Sonarr copy of an item with a twin", it: twinned, sonarr: true, want: ReleaseOffer{Title: "Show S01E01", Category: twinCategory}},
-		{name: "a Radarr copy of an item with a twin", it: twinned, want: ReleaseOffer{Title: "Show 01", Category: catMovies}},
-		{name: "a Sonarr copy of an item with no twin and no code", it: plain, sonarr: true, want: ReleaseOffer{Title: "Film", Category: catMovies}},
-		{name: "a Sonarr copy of an item storing a code", it: coded, sonarr: true, want: ReleaseOffer{Withheld: WithheldNotEntryAlone}},
-		{name: "a Radarr copy of an item storing a Sonarr code", it: coded, want: ReleaseOffer{Title: "Pack", Category: catAnime}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := journaledOffer(tc.it, tc.sonarr); got != tc.want {
-				t.Errorf("journaledOffer = %+v, want %+v", got, tc.want)
-			}
-		})
-	}
-}
-
 // TestOffersKeepWhatACopyNames: a feed pass writes an offering per arr for
 // every release it decides, and deletes the offerings of a release it no
 // longer decides unless a stored copy names it, which keeps the last one.
@@ -98,6 +69,35 @@ func TestOffersKeepWhatACopyNames(t *testing.T) {
 	}
 }
 
+// TestJournaledOffer pins what a journaled release offers a copy: the twin's
+// title and category to Sonarr when the item has one, else the withhold code
+// the item stores for Sonarr, else the item's own title and first category;
+// Radarr always gets the item's own title.
+func TestJournaledOffer(t *testing.T) {
+	twinned := &journalItem{Title: "Show 01", SonarrTitle: "Show S01E01", Categories: []int{catMovies}}
+	plain := &journalItem{Title: "Film", Categories: []int{catMovies, catAnime}}
+	coded := &journalItem{SonarrWithheld: WithheldNoMapping, Title: "Lone film", Categories: []int{catMovies}}
+	cases := []struct {
+		name   string
+		it     *journalItem
+		want   ReleaseOffer
+		sonarr bool
+	}{
+		{name: "a Sonarr copy of an item with a twin", it: twinned, sonarr: true, want: ReleaseOffer{Title: "Show S01E01", Category: catAnime}},
+		{name: "a Radarr copy of an item with a twin", it: twinned, want: ReleaseOffer{Title: "Show 01", Category: catMovies}},
+		{name: "a Sonarr copy of an item with no twin and no code", it: plain, sonarr: true, want: ReleaseOffer{Title: "Film", Category: catMovies}},
+		{name: "a Sonarr copy of an item storing a code", it: coded, sonarr: true, want: ReleaseOffer{Withheld: WithheldNoMapping}},
+		{name: "a Radarr copy of an item storing a Sonarr code", it: coded, want: ReleaseOffer{Title: "Lone film", Category: catMovies}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := journaledOffer(tc.it, tc.sonarr); got != tc.want {
+				t.Errorf("journaledOffer = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
 // TestSearchOfferRendersTheJournalsOccurrence: a release the journal does
 // not hold is offered from the occurrence the journal would render, so an
 // occurrence with no title of its own (no files, no group) is passed over.
@@ -106,8 +106,8 @@ func TestSearchOfferRendersTheJournalsOccurrence(t *testing.T) {
 	const url = "https://nyaa.si/view/9"
 	bare := seadex.Entry{AniListID: 1, Torrents: []seadex.Torrent{{Tracker: "Nyaa", URL: url, IsBest: true}}}
 	titled := curatedNyaa(2, url, "")
-	want := synthesizeTitle(&titled.Torrents[0], &EntryInfo{})
-	if want == "" || synthesizeTitle(&bare.Torrents[0], &EntryInfo{}) != "" {
+	want := synthesizeTitle(&titled.Torrents[0], &EntryInfo{}, true)
+	if want == "" || synthesizeTitle(&bare.Torrents[0], &EntryInfo{}, true) != "" {
 		t.Fatalf("fixture: titled renders %q, bare must render none", want)
 	}
 	fs := newFeedStore(t)

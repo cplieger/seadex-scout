@@ -37,7 +37,6 @@ type Publication struct {
 	forfeited map[string]bool
 	// published is the identities this pass recorded, new or already known.
 	published map[string]bool
-	offerings map[string]Offering
 	// offered is every offering the pass decided, rendered by the pass itself:
 	// no save waits for thousands of names.
 	offered map[offerKey]ReleaseOffer
@@ -183,7 +182,6 @@ func (p *Publication) Write(tx *store.Tx, gone Pruner) error {
 		if p.w.feed != nil {
 			p.w.feed.Swap(next)
 		}
-		p.committed()
 	})
 	return nil
 }

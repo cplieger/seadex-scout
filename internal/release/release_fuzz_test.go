@@ -1,11 +1,16 @@
 package release
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/cplieger/seadex-scout/internal/tracker"
 )
+
+// reFrameOnly is a name with 1920x1080 and no other digit pair a resolution
+// could be read from.
+var reFrameOnly = regexp.MustCompile(`^[^0-9]*[0-9]{0,2}[^0-9]* \(BDRip 1920x1080 [^0-9]*[0-9]{0,2}[^0-9]*\)$`)
 
 // FuzzClassify fuzzes the pure classifier over untrusted SeaDex/arr strings (release
 // names, entry notes, group, tracker, MediaInfo codec) and asserts the bounded-output and
@@ -26,6 +31,8 @@ func FuzzClassify(f *testing.F) {
 	f.Add("[-ZR-] Show - 01 [1080p].mkv", "", "-ZR-", "Nyaa", "")
 	f.Add("Show 2160p", "", "Baws (4k HDR)", "AB", "HEVC")
 	f.Add("Show", "", "-__-'", "Nyaa", "")
+	f.Add("Show - 01 (BDRip 1920x1080 Hi10 FLAC)", "", "Arid", "Nyaa", "")
+	f.Add("Show - 01 [Source 720x480 1920x1080]", "1280x720", "Grp", "Nyaa", "")
 	f.Fuzz(func(t *testing.T, name, notes, group, trackerName, codec string) {
 		rel := Classify(&Input{Names: []string{name}, Notes: notes, Group: group, Tracker: trackerName, VideoCodec: codec})
 
@@ -49,6 +56,16 @@ func FuzzClassify(f *testing.F) {
 		}
 		if rel.Resolution != "" && ResolutionRank(rel.Resolution) <= 0 {
 			t.Errorf("ResolutionRank(%q) = %d, want > 0 for a parsed resolution", rel.Resolution, ResolutionRank(rel.Resolution))
+		}
+		// A lone frame size gives its resolution, and a stated one wins over it.
+		if reFrameOnly.MatchString(name) {
+			if rel.Resolution != "1080p" {
+				t.Errorf("Resolution = %q for the frame size alone in %q, want 1080p", rel.Resolution, name)
+			}
+			stated := Classify(&Input{Names: []string{name, "[720p]"}, Notes: notes})
+			if stated.Resolution != "720p" {
+				t.Errorf("Resolution = %q for %q beside a stated 720p, want 720p", stated.Resolution, name)
+			}
 		}
 		if rel.Group == "" {
 			t.Errorf("Group is empty for raw group %q; the NOGRP fallback must always apply", group)

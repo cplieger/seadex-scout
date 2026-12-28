@@ -23,7 +23,7 @@ func TestFileQuality(t *testing.T) {
 		{"nameless files only", []seadex.File{{Length: 100}}, Quality{}},
 		{"resolution from the primary payload", []seadex.File{
 			{Name: "Show - 01 [1080p][HEVC].mkv", Length: 1_400_000_000},
-		}, Quality{Resolution: "1080p"}},
+		}, Quality{Resolution: "1080p", Words: release.Words{Video: "x265"}}},
 		// The excluded file is listed FIRST in every eligibility case:
 		// release.Classify keeps the first observed resolution and a disagreeing
 		// family drops the source, so a regression that lets every raw name vote
@@ -44,7 +44,7 @@ func TestFileQuality(t *testing.T) {
 		}, Quality{Resolution: "1080p", Source: release.SourceBluray, Remux: true}},
 		{"Remux with no source word", []seadex.File{
 			{Name: "Show.S01E01.1080p.FLAC.2.0.AVC.REMUX-FraMeSToR.mkv", Length: 1000},
-		}, Quality{Resolution: "1080p", Remux: true}},
+		}, Quality{Resolution: "1080p", Words: release.Words{Video: "x264", Audio: "FLAC"}, Remux: true}},
 		{"a sourceless name abstains", []seadex.File{
 			{Name: "Show - 01 (1080p).mkv", Length: 1000},
 			{Name: "Show - 02 (BD 1080p).mkv", Length: 1000},

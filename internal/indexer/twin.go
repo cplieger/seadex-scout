@@ -3,7 +3,6 @@ package indexer
 import (
 	"net/url"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -21,9 +20,8 @@ import (
 // string, and Sonarr, which groups by GUID, keep the two items apart.
 const twinFragment = "sonarr"
 
-// twinGUID derives the Sonarr item's GUID from the original's: the one home of the
-// fragment rule, used by the journal write and derived again at search render
-// time from the GUID searchIdentity serves. Empty for an empty GUID.
+// twinGUID is the Sonarr item's GUID: the original's GUID, "#" and
+// twinFragment; empty for an empty GUID. It is the one home of that rule.
 func twinGUID(guid string) string {
 	if guid == "" {
 		return ""
@@ -31,113 +29,95 @@ func twinGUID(guid string) string {
 	return guid + "#" + twinFragment
 }
 
-func isTwinGUID(guid string) bool { return strings.HasSuffix(guid, "#"+twinFragment) }
+// setTwin gives it the twin titled name, none for "", with the twin's GUID
+// derived from its own: the one writer of the pair, so the stored twin GUID
+// is never a fact of its own.
+func (it *item) setTwin(name string) {
+	it.SonarrTitle, it.SonarrGUID = name, ""
+	if name != "" {
+		it.SonarrGUID = twinGUID(it.GUID)
+	}
+}
 
 // maxTwinEpisode is the highest episode a twin token may name: Sonarr's
 // episode capture is \d{2,3}
 // (https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Parser/Parser.cs#L175).
 const maxTwinEpisode = 999
 
-// Withheld names the gate that kept a release out of the feed or its Sonarr
-// item; "" is offered.
+// Withheld is why a release is not offered, "" when it is.
 type Withheld string
 
-// The Withheld codes, one per gate of the feed offering.
+// The reasons a release is kept out of the feed, for every requester or for
+// Sonarr alone. Only a film is ever kept from Sonarr: it may be no part of any
+// series there.
 const (
 	WithheldNoMapping         Withheld = "no_mapping"
 	WithheldSeriesNotInSonarr Withheld = "series_not_in_sonarr"
 	WithheldNoStatedRun       Withheld = "no_stated_run"
-	WithheldRunNotConsecutive Withheld = "run_not_consecutive"
-	WithheldRunOutOfRange     Withheld = "run_out_of_range"
-	WithheldNotEntryAlone     Withheld = "torrent_not_entry_alone"
-	WithheldContestedTitle    Withheld = "contested_title"
 	WithheldFiltered          Withheld = "filtered"
 	WithheldUnobtainable      Withheld = "unobtainable"
 )
 
-// Offering is one release's feed offering: Feed is the gate that kept it out
-// of the feed for every arr, Sonarr the gate that kept only its Sonarr item.
-// The zero value is offered.
-type Offering struct {
-	Feed   Withheld
-	Sonarr Withheld
-}
-
-// offerTwin is the release's Sonarr item title and run, or the gate that
-// withheld it: the producer's code when the mapping states no run, else the
-// twin rule's own. A series entry with no stated run and no producer code is
-// neither offered nor withheld.
-func offerTwin(t *seadex.Torrent, info *EntryInfo) (title string, first, last int, why Withheld) {
+// listingTwin is one listing's Sonarr item title where its identity is no
+// special (canonicalTwin titles those): SeriesTitle with its run's SxxEaa or
+// SxxEaa-Ebb token (Sonarr reads first..last:
+// https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Parser/Parser.cs#L1048-L1057).
+// It is "" when the mapping states no run t can carry or no series to head it,
+// and when the entry has no Sonarr route an app-made placement needs
+// (placeable).
+func listingTwin(t *seadex.Torrent, info *EntryInfo) string {
 	series := strings.TrimSpace(info.SeriesTitle)
-	first, last, why = twinRun(t, info)
-	switch {
-	case why == "" && len(info.TwinEpisodes) > 0 && series != "":
-		return joinWithRevision([]string{series, twinToken(info.TwinSeason, first, last)}, t), first, last, ""
-	case why == "" && info.Withheld != "":
-		return "", 0, 0, info.Withheld
+	first, last, ok := twinRun(t, info)
+	if info.TwinSeason == 0 || !ok || series == "" || !placeable(info) {
+		return ""
 	}
-	return "", 0, 0, why
+	return fitsRow(headedTitle(series, wanted{kind: wantEpisodes, season: info.TwinSeason, first: first, last: last}, t))
 }
 
-// twinOffer is offerTwin's title and gate, the holder's vote in a twinVote.
-func twinOffer(t *seadex.Torrent, info *EntryInfo) (title string, why Withheld) {
-	title, _, _, why = offerTwin(t, info)
-	return title, why
-}
-
-// twinToken is the token for one consecutive run of a season: SxxEaa, or
-// SxxEaa-Ebb, which Sonarr parses as exactly first..last: its multi-episode
-// regexes take the first and last capture and expand the range between them
-// (https://github.com/Sonarr/Sonarr/blob/cab419ade8ac7fcab5bf80394ee492abd35d5f5a/src/NzbDrone.Core/Parser/Parser.cs#L1048-L1057).
-func twinToken(season, first, last int) string {
-	token := seasonLabel(season) + episodeLabel(first)
-	if last > first {
-		token += "-" + episodeLabel(last)
-	}
-	return token
-}
-
-// twinRun is the run of TwinSeason episodes torrent t may be labeled as, or
-// the gate it fails: the entry's episodes must be one consecutive run Sonarr
-// can parse and t must hold exactly that entry, because a token claims the
-// whole torrent is those episodes, so a season pack carrying the special, or
-// one file of a multi-episode special, must not get it. An empty run fails no
-// gate: the mapping stated none.
-func twinRun(t *seadex.Torrent, info *EntryInfo) (first, last int, why Withheld) {
+// twinRun is the run of TwinSeason episodes torrent t may be labeled as, ok false
+// when the entry's episodes are not one consecutive run Sonarr can parse or t
+// does not hold exactly that entry: a token claims the whole torrent is those
+// episodes, so a season pack carrying the special, one file of a
+// multi-episode special, or files naming two real seasons (packSeason) must
+// not get it.
+func twinRun(t *seadex.Torrent, info *EntryInfo) (first, last int, ok bool) {
 	run := info.TwinEpisodes
-	if len(run) == 0 {
-		return 0, 0, ""
+	if len(run) == 0 || run[0] < 1 || run[len(run)-1] > maxTwinEpisode {
+		return 0, 0, false
 	}
-	if run[0] < 1 || run[len(run)-1] > maxTwinEpisode {
-		return 0, 0, WithheldRunOutOfRange
+	if namesSeasons(t.Files) {
+		return 0, 0, false
 	}
 	for i := 1; i < len(run); i++ {
 		if run[i] != run[i-1]+1 {
-			return 0, 0, WithheldRunNotConsecutive
+			return 0, 0, false
 		}
 	}
 	if !holdsOnlyTheEntry(t, info, len(run)) {
-		return 0, 0, WithheldNotEntryAlone
+		return 0, 0, false
 	}
-	return run[0], run[len(run)-1], ""
+	return run[0], run[len(run)-1], true
 }
 
-// holdsOnlyTheEntry reports whether t's files are the entry's whole content and
-// nothing else, for a run of runLen TVDB episodes answering entry episodes
-// (0 when unknown). For a run, the episode census must count one episode per
-// entry or per TVDB episode, and only a census that recognised none falls back
-// to the primary payload count: unrecognised files must not pad a partial run
-// to its length. With the count unknown only a film can prove one file is the
-// whole entry: a row may name one episode of a several-episode OVA.
+// holdsOnlyTheEntry reports whether t's files are the entry's whole content,
+// for a run of runLen TVDB episodes answering entry episodes (0: unknown),
+// counting the census's videos, unnumbered extras included, which must own
+// every episode they bound. A run of one stands for a known entry of several
+// episodes only when the files or the owned episodes number the entry; past
+// a run of one the episodes, else the files, must number entry or runLen.
+// With the count unknown only a film proves one file is the whole entry: a
+// row may name one episode of a several-episode OVA.
 func holdsOnlyTheEntry(t *seadex.Torrent, info *EntryInfo, runLen int) bool {
 	entry := info.TwinEntryEpisodes
-	files := len(payload.Names(t.Files))
-	episodes := payload.DistinctEpisodes(payload.Census(t.Files))
+	e := payload.EpisodesOf(t.Files)
+	files, episodes := len(e.Files()), e.Bound()
 	switch {
-	case files < 1 || files > max(entry, runLen, 1) || episodes > max(entry, runLen):
+	case files < 1 || files > max(entry, runLen, 1) || episodes > max(entry, runLen) || e.Owned() != episodes || e.Restarts():
 		return false
 	case entry == 0 && info.Kind != KindMovie:
 		return false
+	case runLen == 1 && entry > 1:
+		return files == entry || episodes == entry
 	case runLen == 1:
 		return true
 	case episodes > 0:
@@ -146,60 +126,33 @@ func holdsOnlyTheEntry(t *seadex.Torrent, info *EntryInfo, runLen int) bool {
 	return files == entry || files == runLen
 }
 
-// twinCategory is the one category every Sonarr twin is served in; Offer
-// reports a twin's offering under it too.
-const twinCategory = catAnime
-
-// sonarrTwin expands a stored item carrying a Sonarr title into the second wire
-// item the RSS render serves: a copy under the twin's title and GUID, Anime only
-// (the category the series' Sonarr subscribes to), with the two twin fields
-// blank so the copy is not itself expandable. Everything else - the tvdb id (the
-// same series id), size, download URL, info hash, marker, peers, dates - is
-// inherited, which is what lets Sonarr's quality parser read it.
-func sonarrTwin(orig *item) item {
+// twinItem is orig's Sonarr item, titled title, for the RSS feed and a
+// proxied search result: a copy with the GUID derived from orig's at render
+// time, Anime only (the category the series' Sonarr subscribes to), and its
+// twin fields blank so it is not expandable; every other field is orig's.
+// twinsFor decides which requester gets it.
+func twinItem(orig *item, title string) item {
 	twin := *orig
-	twin.Title = orig.SonarrTitle
-	twin.GUID = orig.SonarrGUID
-	twin.Categories = []int{twinCategory}
+	twin.Title = title
+	twin.GUID = twinGUID(orig.GUID)
+	twin.Categories = []int{catAnime}
 	twin.SonarrTitle, twin.SonarrGUID = "", ""
 	return twin
 }
 
-// searchTwin is sonarrTwin's search-side counterpart for a proxied Prowlarr
-// result whose owners agree on a twin title: a copy under that title, Anime only,
-// with the twin GUID derived from the GUID the original is served under
-// (searchIdentity). The original keeps Prowlarr's own categories; the
-// Movies-only fold is the app's and does not apply to a tracker's.
-func searchTwin(orig *item, title string) item {
-	twin := *orig
-	twin.Title = title
-	twin.GUID = twinGUID(orig.GUID)
-	twin.Categories = []int{twinCategory}
-	return twin
-}
-
-// twinVote is the unanimous fold over the twin title of one identity: every
-// holder must name the same title. A holder with no title on this torrent
-// vetoes, because another entry listing the torrent means it holds that
-// entry's content too; two different titles veto. The fold is in memory at
-// every site, so a contested title can never read as agreement.
-type twinVote struct {
-	title string
-	// gate is the first gate a holder with no title named.
-	gate      Withheld
+// titleVote is the unanimous fold over one title of an identity, the twin's or
+// the search title: every holder must name the same title. A holder with no
+// title on this torrent (abstained) vetoes, because another entry listing the
+// torrent means it holds that entry's content too; two different titles veto.
+// The fold is in memory at every site, so a contested title can never read as
+// agreement.
+type titleVote struct {
+	title     string
 	conflict  bool
 	abstained bool
 }
 
-// offer adds one holder's vote: its title, or the gate that gave it none.
-func (v *twinVote) offer(title string, why Withheld) {
-	v.add(title)
-	if title == "" && v.gate == "" {
-		v.gate = why
-	}
-}
-
-func (v *twinVote) add(title string) {
+func (v *titleVote) add(title string) {
 	switch {
 	case title == "":
 		v.abstained = true
@@ -210,12 +163,9 @@ func (v *twinVote) add(title string) {
 	}
 }
 
-func (v *twinVote) merge(other twinVote) {
+func (v *titleVote) merge(other titleVote) {
 	v.abstained = v.abstained || other.abstained
 	v.conflict = v.conflict || other.conflict
-	if v.gate == "" {
-		v.gate = other.gate
-	}
 	if other.title == "" {
 		return
 	}
@@ -227,19 +177,8 @@ func (v *twinVote) merge(other twinVote) {
 	}
 }
 
-// why is the gate that leaves the vote with no title: contested_title when a
-// holder named one the others did not all name, else the first holder's gate.
-func (v twinVote) why() Withheld {
-	switch {
-	case v.title != "" && (v.conflict || v.abstained):
-		return WithheldContestedTitle
-	case v.title == "":
-		return v.gate
-	}
-	return ""
-}
-
-func (v twinVote) resolve() string {
+// resolve is the agreed title, "" unless every holder named it.
+func (v titleVote) resolve() string {
 	if v.conflict || v.abstained {
 		return ""
 	}
@@ -248,9 +187,55 @@ func (v twinVote) resolve() string {
 
 type catalogueTwin struct {
 	key, hash, url string
-	size           int64
-	alID           int
-	first, last    int
+	// identity is the release identity of key (identities), which
+	// catalogueAnswer suppresses by.
+	identity string
+	size     int64
+	alID     int
+}
+
+// specialRun is the special a twin answers: its series' query key
+// (seriesQueryKey) and its season-0 run. The zero value answers nothing.
+type specialRun struct {
+	series      string
+	first, last int
+}
+
+// answers reports whether the twin answers a special search for series's
+// episode ep, 0 asking for every special (specialsRequest).
+func (s specialRun) answers(series string, ep int) bool {
+	return s.series != "" && s.series == series && (ep == 0 || s.first <= ep && ep <= s.last)
+}
+
+// specialVote is the unanimous fold of one identity's holders' specials, as
+// titleVote folds their twin titles: a holder naming another special, or
+// none, leaves the vote none.
+type specialVote struct {
+	run          specialRun
+	voted, split bool
+}
+
+func (v *specialVote) add(run specialRun) {
+	switch {
+	case !v.voted:
+		v.run, v.voted = run, true
+	case run != v.run:
+		v.split = true
+	}
+}
+
+func (v *specialVote) merge(other specialVote) {
+	if other.voted {
+		v.add(other.run)
+	}
+	v.split = v.split || other.split
+}
+
+func (v specialVote) resolve() specialRun {
+	if v.split {
+		return specialRun{}
+	}
+	return v.run
 }
 
 // seriesQueryKey is Sonarr's clean title, case-folded, of a series title or a
@@ -329,73 +314,68 @@ func specialsRequest(q url.Values) (series string, ep int, ok bool) {
 }
 
 // answerSpecial answers a Sonarr special search ahead of proxied, so the item
-// cap cannot crowd it out: first the proxied twins of curated releases whose
-// run holds the episode, which carry live peers, then the twins only the
-// curation holds, since a tracker query for "<Series> S00Exx" cannot find a
-// release named after its film. A catalogue twin is folded by lookup like a
-// proxied result and needs a link this scope can build. added counts those.
-func (c *curation) answerSpecial(q url.Values, scope, abPasskey string, proxied []item) (out []item, added int) {
+// cap cannot crowd it out: first the proxied twins whose special answers it
+// (searchResult.special), which carry live peers, then the twins only the
+// curation holds (catalogueAnswer), since a tracker query for
+// "<Series> S00Exx" cannot find a release named after its film. added counts
+// those.
+func (c *curation) answerSpecial(q url.Values, scope, abPasskey string, proxied []searchResult) (out []searchResult, added int) {
 	series, ep, ok := specialsRequest(q)
 	if !ok {
 		return proxied, 0
 	}
-	candidates := c.twins[seriesQueryKey(series)]
-	if len(candidates) == 0 {
-		return proxied, 0
-	}
-	promoted, rendered := c.specialAnswer(candidates, ep, scope, abPasskey, proxied)
-	return frontLoad(proxied, promoted, rendered), len(rendered)
-}
-
-func (c *curation) specialAnswer(candidates []catalogueTwin, ep int, scope, abPasskey string, proxied []item) (promoted []bool, rendered []item) {
-	byIdentity := proxiedIdentities(proxied)
-	promoted = make([]bool, len(proxied))
-	for i := range candidates {
-		ct := &candidates[i]
-		if scopeOfKey(ct.key) != scope || (ep > 0 && (ep < ct.first || ep > ct.last)) {
-			continue
-		}
-		served := slices.Concat(byIdentity[ct.key], byIdentity[ct.hash])
-		for _, j := range served {
-			promoted[j] = promoted[j] || isTwinGUID(proxied[j].GUID)
-		}
-		if len(served) > 0 {
-			continue
-		}
-		if it, ok := c.renderCatalogueTwin(ct, scope, abPasskey); ok {
-			rendered = append(rendered, it)
-		}
-	}
-	return promoted, rendered
-}
-
-func frontLoad(proxied []item, promoted []bool, rendered []item) []item {
-	out := make([]item, 0, len(proxied)+len(rendered))
+	key := seriesQueryKey(series)
+	rendered := c.catalogueAnswer(key, ep, scope, abPasskey, proxied)
+	out = make([]searchResult, 0, len(proxied)+len(rendered))
 	for j := range proxied {
-		if promoted[j] {
+		if proxied[j].special.answers(key, ep) {
 			out = append(out, proxied[j])
 		}
 	}
-	out = append(out, rendered...)
+	for j := range rendered {
+		out = append(out, searchResult{item: rendered[j]})
+	}
 	for j := range proxied {
-		if !promoted[j] {
+		if !proxied[j].special.answers(key, ep) {
 			out = append(out, proxied[j])
+		}
+	}
+	return out, len(rendered)
+}
+
+// catalogueAnswer is the catalogue twins of series that answer its episode
+// ep: each row of this scope a lookup folds like a proxied result into a twin
+// that answers it (renderCatalogueTwin), unless a proxied result is of the
+// row's release identity (searchResult.identity).
+func (c *curation) catalogueAnswer(series string, ep int, scope, abPasskey string, proxied []searchResult) []item {
+	held := make(map[string]bool, len(proxied))
+	for j := range proxied {
+		held[proxied[j].identity] = true
+	}
+	var out []item
+	for i := range c.twins[series] {
+		ct := &c.twins[series][i]
+		if scopeOfKey(ct.key) != scope || held[ct.identity] {
+			continue
+		}
+		if it, ok := c.renderCatalogueTwin(ct, series, ep, scope, abPasskey); ok {
+			out = append(out, it)
 		}
 	}
 	return out
 }
 
-func (c *curation) renderCatalogueTwin(ct *catalogueTwin, scope, abPasskey string) (item, bool) {
+func (c *curation) renderCatalogueTwin(ct *catalogueTwin, series string, ep int, scope, abPasskey string) (item, bool) {
 	verdict := c.lookup(scope, ct.hash, ct.url, ct.url)
 	dl, resolved := downloadURLForScope(scope, ct.url, abPasskey)
-	if !verdict.matched || verdict.sonarrTitle == "" || !resolved {
+	if !verdict.special.answers(series, ep) || !resolved {
 		return item{}, false
 	}
 	// No PubDate: the curation holds no torrent date, and the zero date renders
 	// as the epoch, which neither moves between snapshots nor holds a delay profile.
 	it := item{
 		Title: verdict.sonarrTitle, GUID: twinGUID(ct.url), DownloadURL: dl, InfoHash: ct.hash,
-		Size: ct.size, TvdbID: verdict.tvdbID, Categories: []int{twinCategory},
+		Size: ct.size, TvdbID: verdict.tvdbID, Categories: []int{catAnime},
 		DownloadVolumeFactor: dvfAlt,
 	}
 	if verdict.isBest {
@@ -405,19 +385,4 @@ func (c *curation) renderCatalogueTwin(ct *catalogueTwin, scope, abPasskey strin
 		it.InfoURL = entryURL(ct.alID)
 	}
 	return it, true
-}
-
-// proxiedIdentities indexes items by tracker key and info hash; a twin keys to
-// its original's identity (twinFragment).
-func proxiedIdentities(items []item) map[string][]int {
-	ids := make(map[string][]int, 2*len(items))
-	for i := range items {
-		it := &items[i]
-		for _, id := range []string{trackerKeyFromURL(it.InfoURL), trackerKeyFromURL(it.GUID), validInfoHash(it.InfoHash)} {
-			if id != "" && !slices.Contains(ids[id], i) {
-				ids[id] = append(ids[id], i)
-			}
-		}
-	}
-	return ids
 }

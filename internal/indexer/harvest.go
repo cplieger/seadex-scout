@@ -128,7 +128,7 @@ func (h *harvester) harvestTitles(ctx context.Context, ups []*upstream, feeds ma
 		h.log.Warn("indexer title harvest checkpoint degraded; the unusable part was dropped and restarts at its baseline (rotation at the head)",
 			"reason", degraded, "cursor_bytes", len(prevCursor))
 	}
-	defer func() { stats.pending = syntheticCount(feeds, titles) }()
+	defer func() { stats.pending = unharvestedCount(feeds, titles) }()
 	groups, index, showTitles := pendingHarvest(feeds, titles, infoFor)
 	if len(groups) == 0 || len(ups) == 0 {
 		// No group can consume a query, so the persisted rotation position is
@@ -891,11 +891,11 @@ func groupPending(g harvestGroup, titles map[string]string) bool {
 	return false
 }
 
-// syntheticCount totals the journal items across all feeds still serving a
+// unharvestedCount totals the journal items across all feeds still serving a
 // synthesized title (no cached harvested title), for the snapshot log line -
 // whatever the reason: over budget, unmatched, no query source, or no
 // configured upstream for their tracker.
-func syntheticCount(feeds map[string][]journalItem, titles map[string]string) int {
+func unharvestedCount(feeds map[string][]journalItem, titles map[string]string) int {
 	n := 0
 	for _, feed := range feeds {
 		for i := range feed {

@@ -1,9 +1,10 @@
 package indexer
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
-	"strings"
+	"slices"
 
 	"github.com/cplieger/seadex-scout/internal/classify"
 	"github.com/cplieger/seadex-scout/internal/payload"
@@ -12,97 +13,140 @@ import (
 	"github.com/cplieger/seadex-scout/internal/tagfilter"
 )
 
-// curationEvidence is what one pass holds about curation: the whole stored
-// SeaDex catalogue with the pass's fetched entries merged in, tag-filtered,
-// and the catalogue-wide warned-identity closure. Because it holds every
-// occurrence of every curated key, a key absent from it has left SeaDex.
+// curationEvidence is what one pass holds about curation: the tag-filtered entries,
+// indexed by journal key, the release identities of every listing (ids, which
+// the warned walk reads too), each identity's kept listings in catalogue
+// order (groups), with its season-0 decision once a reader asked for it, and
+// the warned closure. The input is the whole catalogue, so a key absent from
+// it is absent from SeaDex.
 type curationEvidence struct {
 	cur    map[string][]curatedRef
-	byHash map[string][]curatedRef
+	ids    *identities
+	groups map[string][]curatedRef
+	s0     map[string]*s0Decision
 	warned warnedSet
 	kept   []seadex.Entry
 }
 
-// newEvidence builds the evidence for one pass over entries. The closure
-// matters because warning identity is transitive across occurrences: SeaDex
-// lists one release on two trackers with a shared info hash and the `broken`
-// tag on one occurrence only, and filtering each torrent in isolation would
-// journal the untagged twin.
+// newEvidence builds the evidence for one pass over entries. The warned closure
+// spans every entry because warning identity is transitive across occurrences:
+// SeaDex lists one release on two trackers with a shared info hash and the
+// `broken` tag on one occurrence only, and filtering each torrent alone would
+// journal the untagged twin and record its identity in the never-pruned
+// publication log, after which it can never be re-admitted.
 func newEvidence(entries []seadex.Entry, tags tagfilter.Filter) *curationEvidence {
-	kept, warned := splitCurationWarned(entries, tags)
-	// The by-hash index is built beside the key-grouped one, over the SAME kept set,
-	// so the RSS folds and the search projection see one owner set per identity.
-	return &curationEvidence{kept: kept, cur: indexCurated(kept), byHash: indexCuratedByHash(kept), warned: warned}
+	ids := identitiesOf(entries)
+	kept, warned := splitCurationWarned(entries, tags, ids)
+	ev := &curationEvidence{kept: kept, cur: indexCurated(kept), ids: ids, warned: warned, groups: groupListings(kept, ids)}
+	ev.s0 = make(map[string]*s0Decision, len(ev.groups))
+	return ev
 }
 
-// entries returns the evaluated entries, tag-filtered.
-func (e *curationEvidence) entries() []seadex.Entry { return e.kept }
-
-// filtered is the journal keys the tag policy excluded.
-func (e *curationEvidence) filtered() map[string]struct{} { return e.warned.keys }
-
-// refs is every curated occurrence of key, nil when SeaDex no longer
-// curates it.
-func (e *curationEvidence) refs(key string) []curatedRef { return e.cur[key] }
-
-// census is the file-census verdict for every curated key.
-func (e *curationEvidence) census() map[string]packCensus { return censusPacks(e.cur) }
-
-// retracts reports whether a carried item shares a warned identity.
-func (e *curationEvidence) retracts(it *journalItem) bool { return e.warned.retracts(it) }
-
-// hashRefs returns the occurrences carrying one bare info hash, the identity
-// signal a key-grouped index cannot see.
-func (e *curationEvidence) hashRefs(hash string) []curatedRef { return e.byHash[hash] }
-
-// ownership is the per-entry curation contribution the pass writes. It takes
-// the entry-info lookup because each contribution carries its entry's TVDB
-// id: the search render has no mapping access of its own.
-func (e *curationEvidence) ownership(infoFor EntryInfoFunc) map[string][]ownedRelease {
-	return ownershipOf(e.kept, infoFor)
-}
-
-// ownershipOf reads the PRESENT fact off the entries a pass evaluated: for each
-// entry, the set of releases it contributes, with that entry's OWN isBest vote and
-// its OWN TVDB id. Two entries listing the same torrent produce two owner records,
-// which is what makes the cross-owner fold recomputable, a demotion representable,
-// and a contested id detectable at the projection's fold.
-func ownershipOf(entries []seadex.Entry, infoFor EntryInfoFunc) map[string][]ownedRelease {
-	out := make(map[string][]ownedRelease, len(entries))
+// identitiesOf joins every listing of entries into release identities.
+func identitiesOf(entries []seadex.Entry) *identities {
+	ids := newIdentities()
 	for i := range entries {
-		id := ownerKey(entries[i].AniListID)
-		info := infoFor(entries[i].AniListID)
-		torrents := entries[i].Torrents
-		for j := range torrents {
-			t := &torrents[j]
-			r := ownedRelease{
-				Key:     trackerKey(t.Tracker, t.URL),
-				Hash:    validInfoHash(t.InfoHash),
-				TvdbID:  info.TvdbID,
-				IsBest:  t.IsBest,
-				NonFilm: info.Kind != KindMovie,
+		ts := entries[i].Torrents
+		for j := range ts {
+			ids.add(journalKey(&ts[j]), validInfoHash(ts[j].InfoHash))
+		}
+	}
+	return ids
+}
+
+// groupListings groups kept's listings by release identity, in catalogue
+// order; a listing with no key and no hash is no identity's. A warned walk
+// removes whole identities, so the kept ones are those of kept alone.
+func groupListings(kept []seadex.Entry, ids *identities) map[string][]curatedRef {
+	groups := make(map[string][]curatedRef)
+	for i := range kept {
+		for j := range kept[i].Torrents {
+			t := &kept[i].Torrents[j]
+			if root := ids.of(journalKey(t), validInfoHash(t.InfoHash)); root != "" {
+				groups[root] = append(groups[root], curatedRef{entry: &kept[i], torrent: t})
 			}
-			var first, last int
-			r.SonarrTitle, first, last, _ = offerTwin(t, &info)
-			// Only a special is catalogued: answerSpecial serves season-0
-			// searches, and a positive-season item answers none.
-			if r.SonarrTitle != "" && info.TwinSeason == 0 {
-				r.TwinFirst, r.TwinLast = first, last
-				r.TwinSeries, r.URL, r.Size = strings.TrimSpace(info.SeriesTitle), classify.PublishURL(t), payload.TotalSize(t.Files)
-			}
-			if r.Key == "" && r.Hash == "" {
-				// Nothing a search can match on, so nothing to own.
+		}
+	}
+	return groups
+}
+
+// identity is the identity of the journal item for key: the key's own
+// listings first, then every other listing of its release identity in
+// catalogue order. Every fold of an item reads these holders.
+func (e *curationEvidence) identity(key string) itemIdentity {
+	root := e.ids.of(key, "")
+	group := e.groups[root]
+	own := e.cur[key]
+	mine := make(map[*seadex.Torrent]bool, len(own))
+	for _, ref := range own {
+		mine[ref.torrent] = true
+	}
+	holders := slices.Clone(own)
+	for _, ref := range group {
+		if !mine[ref.torrent] {
+			holders = append(holders, ref)
+		}
+	}
+	return itemIdentity{root: root, holders: holders}
+}
+
+// seasonZero is the season-0 decision of the identity root names, made on
+// its first use in the pass over every listing of the identity.
+func (e *curationEvidence) seasonZero(root string, infoFor EntryInfoFunc) *s0Decision {
+	if d, ok := e.s0[root]; ok {
+		return d
+	}
+	d := decideSeasonZero(e.groups[root], len(currentHashes(e.groups[root])) > 1, infoFor)
+	e.s0[root] = d
+	return d
+}
+
+// ownership reads the PRESENT fact off a pass's entries (ev.kept): each
+// entry's records, one per release it contributes, with that entry's OWN
+// isBest vote, TVDB id and titles. A torrent with no tracker key and no hash
+// gives no record: nothing a search can match on, so nothing to own.
+func ownership(ev *curationEvidence, infoFor EntryInfoFunc) map[string][]ownedRelease {
+	out := make(map[string][]ownedRelease, len(ev.kept))
+	for i := range ev.kept {
+		owner, info := ownerKey(ev.kept[i].AniListID), infoFor(ev.kept[i].AniListID)
+		for j := range ev.kept[i].Torrents {
+			t := &ev.kept[i].Torrents[j]
+			key, hash := trackerKey(t.Tracker, t.URL), validInfoHash(t.InfoHash)
+			if key == "" && hash == "" {
 				continue
 			}
-			out[id] = append(out[id], r)
-		}
-		if _, present := out[id]; !present {
-			// An entry evaluated down to nothing still has to APPEAR in the evaluated
-			// set, so upsertOwners can clear a contribution that is no longer curated.
-			out[id] = nil
+			r := ownedRelease{
+				Key: key, Hash: hash, TvdbID: info.TvdbID,
+				IsBest: t.IsBest, NonFilm: info.Kind != KindMovie || info.namesEpisodes(),
+			}
+			r.setTitles(t, &info, ev.seasonZero(ev.ids.of(key, hash), infoFor))
+			out[owner] = append(out[owner], r)
 		}
 	}
 	return out
+}
+
+// setTitles gives r the titles this owner names for its release under its
+// identity's season-0 decision: the Sonarr item's, with the special fields
+// beside an agreed special's, and the swap title a search may serve.
+func (r *ownedRelease) setTitles(t *seadex.Torrent, info *EntryInfo, s0 *s0Decision) {
+	if s0.mayPlace() {
+		r.Title = swapTitle(t, cmp.Or(s0.pack, info))
+	}
+	if !s0.specials {
+		r.SonarrTitle = listingTwin(t, info)
+		return
+	}
+	if r.SonarrTitle = s0.twin; r.SonarrTitle == "" {
+		return
+	}
+	// Only a special gets special fields: answerSpecial serves season-0
+	// searches, and a positive-season item answers none. The decode's rule
+	// (dropUnservableTwin) decides what is kept, so a reload serves the
+	// specials this pass installs.
+	r.TwinFirst, r.TwinLast, r.TwinSeries = s0.run.first, s0.run.last, s0.series
+	r.URL, r.Size = classify.PublishURL(t), payload.TotalSize(t.Files)
+	r.dropUnservableTwin()
 }
 
 // pass builds one pass over prev from entries, the whole catalogue, running
@@ -114,10 +158,9 @@ func (w *FeedWriter) pass(ctx context.Context, prev *feedState, entries []seadex
 		entries: entries, info: info, gen: prev.gen,
 	}
 	ev := newEvidence(entries, info.Tags)
-	p.offerings = (&journalPass{w: w, on: info.Switches, ev: ev, infoFor: infoFor}).offerings()
 	p.ev, p.baseline, p.now = ev, prev.baseline, w.now()
 	writes := passWrites{
-		evaluated: ev.ownership(infoFor),
+		owners:    ownership(ev, infoFor),
 		titles:    prev.titles,
 		cursor:    prev.cursor,
 		published: map[string]bool{},
@@ -127,29 +170,28 @@ func (w *FeedWriter) pass(ctx context.Context, prev *feedState, entries []seadex
 		// The whole current curation set is FORFEITED into the publication log
 		// and the journal starts empty, growing only from genuinely new
 		// curation: backfill is search's job.
-		writes.published = baselinePublications(ev.entries())
+		writes.published = baselinePublications(ev.kept)
 		writes.titles = map[string]string{}
 	} else {
 		pass := &journalPass{
 			w: w, on: info.Switches, ev: ev, published: prev.published, publish: writes.published,
-			infoFor: infoFor, js: &p.js, now: p.now, forfeited: p.forfeited,
+			infoFor: infoFor, js: &p.js, now: p.now, forfeited: p.forfeited, counted: map[string]bool{},
 		}
 		// The file-census pack verdict per journal key, so applyTitles can tell
 		// when a harvested title contradicts the payload it names. A de-curated
 		// key has no census entry and keeps the title the app already serves.
-		census := ev.census()
 		// Carry BOTH journals regardless of configuration: a tracker's off switch must
 		// be reversible.
 		carriedNyaa := pass.carryJournal(prev.nyaaFeed, upstreamNyaa)
 		carriedAB := pass.carryJournal(prev.abFeed, upstreamAB)
 		// newJournalItem returns early for an unconfigured tracker, so an off
 		// tracker's journal shrinks but never grows.
-		newNyaa, newAB := pass.growJournal(ev.entries())
+		newNyaa, newAB := pass.growJournal(ev.kept)
 		carriedNyaa = append(carriedNyaa, newNyaa...)
 		carriedAB = append(carriedAB, newAB...)
 		writes.nyaa, writes.ab = carriedNyaa, carriedAB
 
-		feeds := map[string][]journalItem{upstreamNyaa: writes.nyaa, upstreamAB: writes.ab}
+		feeds := map[string][]journalItem{upstreamNyaa: pass.wanting(writes.nyaa), upstreamAB: pass.wanting(writes.ab)}
 		if harvest {
 			// The Prowlarr title harvest is rate-paced and rotates over the whole
 			// journal, so only a full check runs it.
@@ -159,12 +201,10 @@ func (w *FeedWriter) pass(ctx context.Context, prev *feedState, entries []seadex
 		} else {
 			// The other three harvest counters are ACTIONS, so a pass that harvests
 			// nothing reports true zeros.
-			p.js.harvest.pending = syntheticCount(feeds, writes.titles)
+			p.js.harvest.pending = unharvestedCount(feeds, writes.titles)
 		}
-		// ONE audit value across both feeds, so its onset latch is per PASS.
-		audit := titleAudit{census: census, report: w.packDisagreementReporter()}
-		applyTitles(writes.nyaa, writes.titles, audit)
-		applyTitles(writes.ab, writes.titles, audit)
+		pass.applyTitles(writes.nyaa, writes.titles)
+		pass.applyTitles(writes.ab, writes.titles)
 	}
 
 	// The reader serves the stored order with no sort of its own, and an arr walking an RSS feed stops at the first
@@ -176,12 +216,6 @@ func (w *FeedWriter) pass(ctx context.Context, prev *feedState, entries []seadex
 	p.snap = buildSnapshot(prev, &writes)
 	p.offered = p.offers()
 	return p
-}
-
-// committed runs once the pass's writes are durable: a refused write leaves
-// the previous journal served, and a key still in it must stay reported.
-func (p *Publication) committed() {
-	p.w.retainPackWarned(p.snap.NyaaFeed, p.snap.ABFeed)
 }
 
 // queueLines queues on tx feed published for a publish that added
@@ -196,10 +230,10 @@ func (p *Publication) queueLines(tx *store.Tx) {
 			"ab_held", js.abSkippedNoPasskey, "forfeited", forfeited)
 	}
 	tx.LineTo(w.log, slog.LevelDebug, "feed journal counts",
-		"input_entries", p.inputEntries, "curated_entries", len(p.ev.entries()),
+		"input_entries", p.inputEntries, "curated_entries", len(p.ev.kept),
 		"owners", len(snap.Owners),
 		"nyaa_feed", servedCount(snap.NyaaFeed, now), "ab_feed", servedCount(snap.ABFeed, now),
-		"warned_excluded", len(p.ev.filtered()),
+		"warned_excluded", len(p.ev.warned.keys),
 		"journal_new", js.added, "journal_pruned", js.pruned, "journal_dropped", js.dropped,
 		"journal_warned_dropped", js.warned,
 		"journal_stored_decurated", js.storedDecurated,

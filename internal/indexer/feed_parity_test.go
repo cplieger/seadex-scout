@@ -122,7 +122,7 @@ func (in *recInputs) info(id int) EntryInfo {
 		ei.Kind = KindMovie
 	}
 	for _, r := range ri.Seasons {
-		ei.Seasons = append(ei.Seasons, SeasonRange(r))
+		ei.Seasons = append(ei.Seasons, SeasonRange{Season: r.Season, First: r.First, Last: r.Last})
 	}
 	return ei
 }
@@ -178,11 +178,9 @@ func TestServedRSSMatchesV2(t *testing.T) {
 	}
 }
 
-// TestNonAiredOrderSeriesServedAsLabelled is order translation's feed rule:
-// the feed takes no episode order, so a journaled item a later
-// pass carries is served with the labels it was journaled with, where v2
-// dropped a non-aired-order series' carried item.
-func TestNonAiredOrderSeriesServedAsLabelled(t *testing.T) {
+// TestACarriedRowKeepsItsLabels : a row SeaDex no longer lists is served with the
+// labels it was journaled with.
+func TestACarriedRowKeepsItsLabels(t *testing.T) {
 	in := loadRecording(t)
 	const kaguya = 112641
 	var rest []seadex.Entry
@@ -192,7 +190,7 @@ func TestNonAiredOrderSeriesServedAsLabelled(t *testing.T) {
 		}
 	}
 	want, _ := serveRaw(replayRecording(t, &in, in.info), "/nyaa", "")
-	if !strings.Contains(want, "Kaguya-sama: Love is War - 05 1080p [SubsPlease]") {
+	if !strings.Contains(want, "Kaguya-sama: Love is War") {
 		t.Fatalf("the replay serves no Kaguya item:\n%s", want)
 	}
 	got, _ := serveRaw(replayRecording(t, &in, in.info, rest), "/nyaa", "")

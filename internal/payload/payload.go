@@ -3,8 +3,8 @@
 // the SeaDex file model - the type gate (a video container that is neither a
 // creditless extra nor a sample clip), the primary-payload size rule the
 // quality classification votes on (Names), the episode-census size rule a
-// file COUNT runs over (Population), and the episode census itself (Census,
-// DistinctEpisodes) with the token patterns it keys on.
+// file COUNT runs over (Population), and the episode census itself
+// (EpisodesOf) with the token patterns it keys on.
 package payload
 
 import (
@@ -108,7 +108,7 @@ func medianLength(pool []seadex.File) int64 {
 func eligiblePool(files []seadex.File) []seadex.File {
 	pool := make([]seadex.File, 0, len(files))
 	for i := range files {
-		if files[i].Name != "" && ContentMediaFile(files[i].Name) {
+		if files[i].Name != "" && contentMediaFile(files[i].Name) {
 			pool = append(pool, files[i])
 		}
 	}
@@ -123,10 +123,10 @@ func eligiblePool(files []seadex.File) []seadex.File {
 	return pool
 }
 
-// ContentMediaFile reports whether name is eligible BY TYPE to identify
+// contentMediaFile reports whether name is eligible BY TYPE to identify
 // release content: a known video container that is neither a creditless extra
 // (IsCreditlessExtra) nor a sample clip.
-func ContentMediaFile(name string) bool {
+func contentMediaFile(name string) bool {
 	return isMediaFile(name) && !IsCreditlessExtra(name) && !isSampleExtra(name)
 }
 
@@ -153,15 +153,31 @@ var creditlessExtra = regexp.MustCompile(
 		`)\d*(?:` + nametoken.Literal("v") + `\d+)?(?:$|` + nametoken.NonWordEdge + `)`,
 )
 
+// isSampleExtra reports whether name marks a sample clip, which nothing but
+// its name tells from a real episode: a folder or a file named sample, or the
+// word anywhere after the file name's episode token (FileToken). Before the
+// token it is a title's ("Shomin Sample - 01.mkv").
 func isSampleExtra(name string) bool {
-	return nametoken.Mentions(name, "sample") && sampleExtra.MatchString(name)
+	if !nametoken.Mentions(name, "sample") {
+		return false
+	}
+	dir, base := path.Split(name)
+	if slices.ContainsFunc(strings.Split(dir, "/"), sampleName.MatchString) {
+		return true
+	}
+	stem := StripExt(base)
+	if sampleName.MatchString(stem) {
+		return true
+	}
+	if l, _ := FileToken(stem); l != nil {
+		return sampleWord.MatchString(stem[l[3]:])
+	}
+	return false
 }
 
-// sampleExtra matches sample clips ("sample", "Sample01", a "Sample/"
-// directory): a short excerpt that carries the payload's own episode token and
-// quality markers, so nothing but its name tells it from a real episode.
-var sampleExtra = regexp.MustCompile(
-	`(?:^|` + nametoken.NonWordEdge + `)` + nametoken.Literal("sample") + `\d*(?:$|` + nametoken.NonWordEdge + `)`,
+var (
+	sampleName = regexp.MustCompile(`^` + nametoken.Literal("sample") + `\d*$`)
+	sampleWord = regexp.MustCompile(`(?:^|` + nametoken.NonWordEdge + `)` + nametoken.Literal("sample") + `\d*(?:$|` + nametoken.NonWordEdge + `)`)
 )
 
 // mediaExts are the video container extensions used to tell an episode/movie
