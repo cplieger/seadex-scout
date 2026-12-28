@@ -1,9 +1,10 @@
 package store
 
 // noBackup are the tables a backup leaves out: the next full check fills
-// them again from SeaDex, Sonarr, Radarr and the ID map.
+// them again from SeaDex, Sonarr, Radarr and the ID map, and a key an upstream
+// refused before the backup may be good again.
 var noBackup = []string{
-	"catalogue", "catalogue_fetch", "libraries", "library_items", "library_reads", "map_entries", "map_anidb", "map_release", "anilist_memo", "health",
+	"catalogue", "catalogue_fetch", "libraries", "library_items", "library_reads", "map_entries", "map_anidb", "map_release", "anilist_memo", "health", "gate_disables",
 }
 
 // emptied gives the tables of one row that a backup leaves out their row.
