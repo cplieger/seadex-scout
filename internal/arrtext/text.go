@@ -37,21 +37,25 @@ func New(secrets ...string) *Redactor {
 
 // Text returns s as one line of at most 300 bytes: every http or https URL,
 // which runs to the next white space or control rune, cut to its scheme and
-// host, followed by "…" when it had more; every occurrence of a secret
-// replaced by "[redacted]"; every unsafe rune a space; and a longer result
-// cut, ending in "…". A secret holding white space can take the white space
-// that ended a URL, and the URL then runs on through the mark, so it is cut
-// again. A result in which a mark and its neighbours spell a secret is
-// "[redacted]" whole, or empty when "[redacted]" itself holds a secret; so no
-// result holds a secret, and Text of a result is that result. TestText and
+// host, followed by "…" when it had more; every occurrence of a secret, r's or
+// one of extra, replaced by "[redacted]"; every unsafe rune a space; and a
+// longer result cut, ending in "…". A secret holding white space can take the
+// white space that ended a URL, and the URL then runs on through the mark, so
+// it is cut again. A result in which a mark and its neighbours spell a secret
+// is "[redacted]" whole, or empty when "[redacted]" itself holds a secret; so
+// no result holds a secret, and Text of a result is that result. TestText and
 // FuzzText hold each rule.
-func (r *Redactor) Text(s string) string {
-	text, _ := textsafe.RedactSingleLineCapped(cutURLs(s), maxBytes, cutMark, r.secrets...)
+func (r *Redactor) Text(s string, extra ...string) string {
+	secrets := r.secrets
+	if len(extra) > 0 {
+		secrets = append(slices.Clip(secrets), extra...)
+	}
+	text, _ := textsafe.RedactSingleLineCapped(cutURLs(s), maxBytes, cutMark, secrets...)
 	if recut := cutURLs(text); recut != text {
 		text, _ = textsafe.RedactSingleLineCapped(recut, maxBytes, cutMark)
 	}
-	if r.Holds(text) {
-		if r.Holds(redactedMark) {
+	if holds(text, secrets) {
+		if holds(redactedMark, secrets) {
 			return ""
 		}
 		return redactedMark
@@ -60,8 +64,10 @@ func (r *Redactor) Text(s string) string {
 }
 
 // Holds reports whether s contains a secret r replaces.
-func (r *Redactor) Holds(s string) bool {
-	for _, secret := range r.secrets {
+func (r *Redactor) Holds(s string) bool { return holds(s, r.secrets) }
+
+func holds(s string, secrets []string) bool {
+	for _, secret := range secrets {
 		if secret != "" && strings.Contains(s, secret) {
 			return true
 		}

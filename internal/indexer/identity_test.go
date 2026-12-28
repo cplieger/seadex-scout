@@ -61,7 +61,7 @@ func TestSearchServesTheAcceptedIdentity(t *testing.T) {
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			ix := twinFixtureIndexer(t, twinFixtureEntries(), identityFeed(tc.guid, tc.comments, tc.infoHash), Config{NyaaTorznabURL: "set"})
+			ix := twinFixtureIndexer(t, twinFixtureEntries(), identityFeed(tc.guid, tc.comments, tc.infoHash), Config{Upstreams: on(UpstreamConfig{NyaaTorznabURL: "set"})})
 			got, body := serveTitles(t, ix, "/nyaa?t=search&q=Lelouch&apikey=k")
 			if len(got) != 2 {
 				t.Fatalf("served %q, want the result and its Sonarr twin:\n%s", got, body)

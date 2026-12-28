@@ -60,7 +60,7 @@ func (s *Scout) judgeEntry(ctx context.Context, pol *Policy, in *storedInputs, i
 	j := s.judgeUnder(pol, &JudgeInputs{
 		Result: &result, Library: in.library, Index: idx, Listed: listedIDs(in.catalogue),
 		Outcomes: pol.comparer(s.log).Compare(splitFailedMatches(result.Matches)),
-		Now:      now, StaleAt: in.staleAt, FeedConfigured: s.feed != nil,
+		Now:      now, StaleAt: in.staleAt, FeedConfigured: s.feedConfigured(),
 	})
 	out := map[view.Key]view.Copy{}
 	for k := range j.Copies {

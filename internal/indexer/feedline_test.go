@@ -72,7 +72,7 @@ func TestFeedPublishedLine(t *testing.T) {
 			},
 		}}
 		cfg := func(path, passkey string) *FeedWriterConfig {
-			return onStore(t, path, &FeedWriterConfig{NyaaTorznabURL: "http://prowlarr/1/api", ABTorznabURL: "http://prowlarr/2/api", ABPasskey: passkey})
+			return onStore(t, path, &FeedWriterConfig{Upstreams: on(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api", ABTorznabURL: "http://prowlarr/2/api", ABPasskey: passkey})})
 		}
 		path := filepath.Join(t.TempDir(), "feed")
 		seedEmptyFeed(t, path)

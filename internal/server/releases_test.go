@@ -31,8 +31,10 @@ func newFeedPublisher(f *readsFixture) *feedPublisher {
 	p := &feedPublisher{f: f}
 	p.w = indexer.NewFeedWriter(&indexer.FeedWriterConfig{
 		Store: f.st, Tables: &indexer.Tables{}, Feed: &indexer.Feed{},
-		Now:            func() time.Time { return p.now },
-		NyaaTorznabURL: "http://prowlarr/1/api", ABTorznabURL: "http://prowlarr/2/api", ABPasskey: "test-passkey",
+		Now: func() time.Time { return p.now },
+		Live: func() *indexer.UpstreamConfig {
+			return &indexer.UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api", ABTorznabURL: "http://prowlarr/2/api", ABPasskey: "test-passkey"}
+		},
 	}, slog.New(slog.DiscardHandler), nil)
 	return p
 }

@@ -6,7 +6,7 @@ This page shows how to turn on seadex-scout's optional indexer, a [Torznab feed]
 
 In Prowlarr, add **Nyaa** and **AnimeBytes** as indexers if you have not. Each indexer's page shows its **Torznab Url**, such as `http://192.0.2.10:9696/1/api`. Its host must be an address seadex-scout can reach, such as Prowlarr's LAN address, not `localhost`. Copy both, and copy Prowlarr's API key from Prowlarr, Settings, General. Save the key and your AnimeBytes passkey in Settings, Indexer. The passkey is needed for the AnimeBytes RSS feed, and leaving it empty keeps that feed off.
 
-Then set the Nyaa and AnimeBytes Torznab URLs in Settings, Indexer, such as `http://192.0.2.10:9696/1/api` and `http://192.0.2.10:9696/2/api`. An empty URL turns that tracker off. Restart the container, because the feed reads the Indexer part, its key and passkey included, at start.
+Then set the Nyaa and AnimeBytes Torznab URLs in Settings, Indexer, such as `http://192.0.2.10:9696/1/api` and `http://192.0.2.10:9696/2/api`. An empty URL turns that tracker off. A save applies from the next request, with no restart.
 
 The port is fixed at `9118`, the port of the web UI. It is not a setting. The [`compose.yaml`](../compose.yaml) in the quick start already publishes it, so Sonarr and Radarr can reach the feed. A compose file from an earlier version needs these lines in the seadex-scout service:
 
@@ -17,9 +17,9 @@ The port is fixed at `9118`, the port of the web UI. It is not a setting. The [`
 
 While you are in Prowlarr, change one setting on the **Nyaa** indexer. Under its advanced settings, set **Sort requested from site** to `seeders` instead of the default created date. Nyaa returns a single page of results and Prowlarr never asks for the pages behind it. Date-sorted results therefore bury older, well-seeded BD and batch releases beyond that first page. Sorting by seeders brings those up, so a search returns more SeaDex picks for older shows.
 
-For searches, the download links are Prowlarr's own proxy links, so no passkey is needed. Prowlarr grabs with the credentials it holds. A search for a special episode also returns SeaDex's own releases for it, which link straight to Nyaa, or to AnimeBytes through your passkey. Without the passkey, an `/ab` special search returns only what Prowlarr finds. The AnimeBytes RSS feed is the one exception. SeaDex never publishes AnimeBytes download links, so the feed builds them from the AnimeBytes passkey in Settings, Indexer, the token in your AnimeBytes RSS or announce URL. A passkey saved in Settings applies at the next start, so restart the container before you retry Prowlarr's save test. Leave it empty and the `/ab` feed has nothing to offer, so it returns a clear error and Prowlarr's save test fails until you set it. Nyaa is public and needs nothing.
+For searches, the download links are Prowlarr's own proxy links, so no passkey is needed. Prowlarr grabs with the credentials it holds. A search for a special episode also returns SeaDex's own releases for it, which link straight to Nyaa, or to AnimeBytes through your passkey. Without the passkey, an `/ab` special search returns only what Prowlarr finds. The AnimeBytes RSS feed is the one exception. SeaDex never publishes AnimeBytes download links, so the feed builds them from the AnimeBytes passkey in Settings, Indexer, the token in your AnimeBytes RSS or announce URL. A passkey saved in Settings applies from the next request. Leave it empty and the `/ab` feed has nothing to offer, so it returns a clear error and Prowlarr's save test fails until you set it. Nyaa is public and needs nothing.
 
-The passkey rides in the AnimeBytes feed's links, so keep the feed on your local network, as [Security](../README.md#security) explains.
+The AnimeBytes feed's links contain your passkey, and Prowlarr's own links contain your Prowlarr API key. Keep the feed on your local network, as [Security](../README.md#security) explains.
 
 The RSS check lists only releases SeaDex picks after seadex-scout first starts. Older ones reach Sonarr and Radarr through search. While a tracker's RSS check has nothing in the requested category, it returns one placeholder item titled `seadex-scout online - no curated releases yet`, so the save test in Prowlarr, Sonarr and Radarr passes on a fresh install. RSS sync skips it. Do not grab it from Prowlarr's search page, because the download fails and counts as an indexer failure. When real releases first replace it, Sonarr logs one warning that the RSS sync did not cover the period since 1970. You can ignore it.
 
@@ -61,7 +61,7 @@ The feed runs its checks in the order of this table, and the first check that fa
 | Function | No `t` parameter | `200` | `Missing parameter: t` | `200` |
 | Function | A `t` the feed does not offer, such as `music` or `details` | `203` | `Function not available` | `200` |
 | Function | A `t` the Newznab API does not define | `202` | `No such function` | `200` |
-| Passkey | An AnimeBytes RSS check with no passkey set | `900` | names the missing passkey | `200` |
+| Passkey | An AnimeBytes RSS check with no passkey set, while the AnimeBytes Torznab URL is set | `900` | names the missing passkey | `200` |
 | Answer | A search Prowlarr failed to answer, or an internal error while answering | `900` | names the failure | `200` |
 | Answer | A search or RSS check while the stored feed is unreadable and no check has published since | `900` | names what could not be read | `503`, with `Retry-After: 5` |
 

@@ -175,9 +175,9 @@ func newPhaseFixture(t *testing.T) *phaseFixture {
 	f.sd.entries = append(f.sd.entries, seadex.Entry{AniListID: 900001})
 	f.sd.windowEntries = append(seadexFrierenEntry(), seadex.Entry{AniListID: 900002})
 	feed := indexer.NewFeedWriter(&indexer.FeedWriterConfig{
-		Store: st.db, Tables: &indexer.Tables{}, Feed: &indexer.Feed{}, NyaaTorznabURL: "http://prowlarr/1/api",
+		Store: st.db, Tables: &indexer.Tables{}, Feed: &indexer.Feed{}, Live: feedOn,
 	}, logger, nil)
-	sc := New(&Deps{
+	sc := newScout(&Deps{
 		Logger:             logger,
 		Store:              f.store,
 		Library:            arrwalk.NewWalker(&arrwalk.Config{Sonarr: timedSonarr{arr}, Radarr: f.radarr, Logger: logger}),
@@ -186,6 +186,7 @@ func newPhaseFixture(t *testing.T) *phaseFixture {
 		SeaDex:             f.sd,
 		Matcher:            match.New(match.Config{AniList: timedAniList{}, Logger: logger}),
 		Feed:               timedFeed{feed},
+		Indexer:            feedOn,
 	})
 	f.ex = passes.NewExecutor(func(ctx context.Context, req passes.Request) passes.Outcome {
 		rep := sc.Run(ctx, req)

@@ -314,7 +314,7 @@ func run() error {
 	// Healthy on boot: the first pass runs as the timer's first wake, so a slow
 	// first pass never gates startup health.
 	marks.Ready()
-	slog.Info("seadex-scout started", "cadence", cadenceLabel(cadence.Load()), "indexer", c.indexer.indexer != nil)
+	slog.Info("seadex-scout started", "cadence", cadenceLabel(cadence.Load()), "indexer", c.fetch.upstream().Configured())
 
 	executorDone := make(chan struct{})
 	go func() {
@@ -442,11 +442,8 @@ func cadenceLabel(c passes.Cadence) string {
 // installStartSnapshot serves the stored feed from the first request, read in
 // one View before the listener accepts. A read failure never fails boot: the
 // feed answers a Torznab error until the next publish swaps a snapshot in.
-func installStartSnapshot(ctx context.Context, abPasskey string, db openedStore, served *indexer.Feed) {
-	if served == nil {
-		return
-	}
-	snap, err := (&indexer.Tables{}).LoadSnapshot(ctx, db.db, abPasskey, slog.Default())
+func installStartSnapshot(ctx context.Context, db openedStore, served *indexer.Feed) {
+	snap, err := (&indexer.Tables{}).LoadSnapshot(ctx, db.db, slog.Default())
 	if err != nil {
 		slog.Error("stored feed unreadable; the Torznab feed answers an error until the next pass publishes", "error", err)
 		return

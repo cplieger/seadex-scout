@@ -730,7 +730,7 @@ func torznabCodeNum(code string) int {
 // the intact key (TestParseErrorDocumentBoundsFields).
 func parseErrorDocument(body []byte) (*upstreamDocError, error) {
 	var e errorXML
-	if err := xml.Unmarshal(body, &e); err != nil {
+	if err := xml.Unmarshal(body, &e); err != nil { //nolint:gosec // G709: the only code decoding runs is errorXML's own UnmarshalXML, which bounds what it keeps
 		return nil, err
 	}
 	return newUpstreamDocError(e.Code, e.Description), nil
@@ -748,19 +748,11 @@ func capLogText(s string, maxLen int) string {
 	return textsafe.SanitizeSingleLineBounded(s, maxLen)
 }
 
-// upstreamTextMaxBytes bounds one untrusted upstream text value on its way to a log
-// line or an error message. It is named because TWO compositions must agree on it:
-// sanitizeUpstreamText below (upstreamDocError's emit boundary) and the upstream's
-// classifyParseError (prowlarr.go), which bounds the same text while redacting it. A
-// drift between the two would earn a second truncation marker at the emit boundary
-// (TestClassifyParseErrorCapsOnce).
-const upstreamTextMaxBytes = 200
-
 // sanitizeUpstreamText bounds and cleans an untrusted Torznab <error>
 // code/description before it is carried into an error that reaches slog: single-line
-// rune safety, then an upstreamTextMaxBytes cap on a rune boundary, so a multi-MB or
+// rune safety, then a 200-byte cap on a rune boundary, so a multi-MB or
 // control-laden <error> body can never spoof or flood a log line.
-func sanitizeUpstreamText(s string) string { return capLogText(s, upstreamTextMaxBytes) }
+func sanitizeUpstreamText(s string) string { return capLogText(s, 200) }
 
 // parseTorznab decodes a Prowlarr Torznab response into feed items. The lexical
 // preflight runs over the raw bytes BEFORE either xml.Unmarshal, so an
@@ -771,7 +763,7 @@ func parseTorznab(body []byte) ([]item, error) {
 		return nil, err
 	}
 	var feed feedXML
-	if err := xml.Unmarshal(body, &feed); err != nil {
+	if err := xml.Unmarshal(body, &feed); err != nil { //nolint:gosec // G709: the body passed preflightTorznab, and the only code decoding runs is the feed types' own UnmarshalXML, which bound what they keep
 		// A decode-limit overflow is already a definitive verdict on a well-formed
 		// feed document; skip the <error>-document re-parse it could never match.
 		if limitErr, ok := errors.AsType[*torznabLimitError](err); ok {

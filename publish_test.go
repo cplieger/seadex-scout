@@ -19,6 +19,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/scout"
 	"github.com/cplieger/seadex-scout/internal/seadex"
+	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/view"
@@ -315,6 +316,61 @@ func (p *passHarness) runFull(t harnessT, label string) {
 	p.clock.advance(time.Hour)
 }
 
+// TestAScopeSaveMovesTheOfferings: a save that turns the Nyaa scope off
+// beside a live AnimeBytes scope queues a re-evaluate, which takes its
+// offerings from every stored copy, and one that turns it on again queues
+// one that brings them back. A save that only moves the scope's URL queues
+// none.
+func TestAScopeSaveMovesTheOfferings(t *testing.T) {
+	up := newUpstreamFakes(t)
+	p := newPassHarness(t, up, harnessOptions{feed: true, abFeed: true})
+	routedFixture(t, up, p.clock.now())
+	p.runFull(t, "the first full check")
+	p.runFull(t, "the second full check")
+	offered := func() (n int) {
+		for _, c := range p.copies(t) {
+			n += len(c.Judged.Feed)
+		}
+		return n
+	}
+	before := offered()
+	if before == 0 {
+		t.Fatal("no copy shows an offering with the scope on, so the save has nothing to take away")
+	}
+	p.c.ex = p.liveExecutor(t)
+	save := func(url string) {
+		p.saveSettings(t, &settings.Indexer{NyaaTorznabURL: url, ABTorznabURL: up.prowlarr.URL + "/2/api"})
+	}
+	reevaluates := 0
+	wait := func() {
+		reevaluates++
+		p.waitRuns(t, func(runs []passes.Record) bool {
+			n := 0
+			for _, r := range runs {
+				if r.Kind == passes.KindReevaluate && !r.At.IsZero() {
+					n++
+				}
+			}
+			return n == reevaluates
+		})
+	}
+
+	save(up.prowlarr.URL + "/3/api")
+	if w := p.c.ex.Work(); w.Running != nil || len(w.Queued) != 0 {
+		t.Errorf("the executor's work after a moved URL = %+v, want none", w)
+	}
+	save("")
+	wait()
+	if got := offered(); got != 0 {
+		t.Errorf("the copies show %d offerings with the scope off, want none", got)
+	}
+	save(up.prowlarr.URL + "/1/api")
+	wait()
+	if got := offered(); got != before {
+		t.Errorf("the copies show %d offerings with the scope on again, want the %d of before", got, before)
+	}
+}
+
 // TestCopyReadsTakeTheFeedOffering runs full checks over routedFixture with
 // the feed configured: every read of a copy renders each release its entry
 // lists from the release's feed_offers row for the copy's arr, so a copy
@@ -415,8 +471,9 @@ func TestCopyReadsTakeTheFeedOffering(t *testing.T) {
 		p := newPassHarness(t, up, harnessOptions{})
 		routedFixture(t, up, p.clock.now())
 		p.runFull(t, "the first full check with no feed")
-		// The feed is configured now, but the one pass after it judges against
-		// the stored catalogue with SeaDex down, so no feed pass ran.
+		// The first check ran with every scope off, which offers nothing. The
+		// feed is configured now, but the one pass after it judges against the
+		// stored catalogue with SeaDex down, so no feed pass ran with a scope on.
 		p.reopen(t, o)
 		up.failLists(http.StatusServiceUnavailable, 0, 0)
 		p.runFull(t, "the full check with SeaDex down")

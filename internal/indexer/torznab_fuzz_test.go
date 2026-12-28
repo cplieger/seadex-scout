@@ -43,7 +43,8 @@ func FuzzParseTorznab(f *testing.F) {
 			// An input accepted near the decode limits can re-render
 			// slightly larger than it parsed (the renderer writes its own
 			// fixed attr names), so a fail-closed limit rejection on
-			// re-parse is a valid outcome. Any other re-parse failure is a fidelity bug.
+			// re-parse is a valid outcome. Any other re-parse failure is
+			// a fidelity bug.
 			if _, ok := errors.AsType[*torznabLimitError](err); ok {
 				return
 			}

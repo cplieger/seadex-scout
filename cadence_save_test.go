@@ -70,9 +70,6 @@ func TestWorkLoopsBeatTheirOwnHealthLoop(t *testing.T) {
 		}}
 		p := openPassHarness(t, t.TempDir(), newMemoryFakes(t), o)
 		c := &p.c
-		if c.indexer.facts == nil || c.loops.feed == nil {
-			t.Fatal("the indexer is not configured, so no feed watch loop runs")
-		}
 		ctx, cancel := context.WithCancel(t.Context())
 		watchCtx, stopWatch := context.WithCancel(ctx)
 		var loops sync.WaitGroup

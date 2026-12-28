@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cplieger/access/account"
@@ -24,6 +25,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/arrwatch"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
+	"github.com/cplieger/seadex-scout/internal/feedscope"
 	"github.com/cplieger/seadex-scout/internal/gates"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/indexer"
@@ -187,21 +189,6 @@ func pollInterval(c *settings.Checks) time.Duration {
 	return interval
 }
 
-// upstreamConfig is the feed's Prowlarr upstreams under ix and the secrets
-// held at start, the one place the feed writer and the server take them
-// from, both reporting their calls to calls. The Indexer part and its two
-// secrets apply at the next start.
-func upstreamConfig(ix *settings.Indexer, held *heldSecrets, calls outbound) indexer.UpstreamConfig {
-	return indexer.UpstreamConfig{
-		NyaaTorznabURL: ix.NyaaTorznabURL,
-		ABTorznabURL:   ix.ABTorznabURL,
-		ProwlarrAPIKey: held.get(settings.SecretProwlarrKey).Reveal(),
-		ABPasskey:      held.get(settings.SecretABPasskey).Reveal(),
-		Calls:          calls.scopes,
-		Gate:           calls.prowlarr,
-	}
-}
-
 // arrTags are the arr tags the walk keeps and drops.
 type arrTags struct {
 	include []string
@@ -217,7 +204,7 @@ func arrTagsOf(f *settings.Filters) arrTags {
 // its binding.
 type arrSet struct {
 	// keys are the API keys the clients were built with.
-	keys       arrKeys
+	keys       outboundKeys
 	walker     *arrwalk.Walker
 	sonarr     *sonarr.Client
 	radarr     *radarr.Client
@@ -227,33 +214,42 @@ type arrSet struct {
 	tags       arrTags
 }
 
-// arrKeys are the arrs' API keys an arr set is built with.
-type arrKeys struct {
-	sonarr, radarr masked.Secret
+// outboundKeys are the keys the fetch configuration sends.
+type outboundKeys struct {
+	sonarr, radarr, prowlarr, passkey masked.Secret
 }
 
-// heldArrKeys are the arrs' API keys held now.
-func heldArrKeys(held *heldSecrets) arrKeys {
-	return arrKeys{sonarr: held.get(settings.SecretSonarrAPIKey), radarr: held.get(settings.SecretRadarrAPIKey)}
+// heldKeys are the outbound keys held now.
+func heldKeys(held *heldSecrets) (k outboundKeys) {
+	for _, name := range settings.SecretNames() {
+		if key := k.of(name); key != nil {
+			*key = held.get(name)
+		}
+	}
+	return k
 }
 
-// of is name's key in k and the gate it is bound on, nil for a secret that
-// is no arr key.
-func (k *arrKeys) of(name settings.SecretName) (key *masked.Secret, gate string) {
+// of is name's key in k, nil for a secret that is no outbound key.
+func (k *outboundKeys) of(name settings.SecretName) *masked.Secret {
 	switch name {
 	case settings.SecretSonarrAPIKey:
-		return &k.sonarr, gates.Sonarr
+		return &k.sonarr
 	case settings.SecretRadarrAPIKey:
-		return &k.radarr, gates.Radarr
+		return &k.radarr
+	case settings.SecretProwlarrKey:
+		return &k.prowlarr
+	case settings.SecretABPasskey:
+		return &k.passkey
 	default:
-		return nil, ""
+		return nil
 	}
 }
 
 // newArrSet builds the clients of every arr conn enables, each sending once
-// through its gate in gs, its key bound there under ctx. An enabled arr with no API key, or one its client refuses,
-// is logged and left off, so a bad connection never fails boot.
-func newArrSet(ctx context.Context, conn *settings.Connections, tags arrTags, keys arrKeys, gs *gates.Gates, now func() time.Time) arrSet {
+// through its gate in gs, its key bound there under ctx. An enabled arr with
+// no API key, or one its client refuses, is logged and left off, so a bad
+// connection never fails boot.
+func newArrSet(ctx context.Context, conn *settings.Connections, tags arrTags, keys outboundKeys, gs *gates.Gates, now func() time.Time) arrSet {
 	a := arrSet{conn: *conn, tags: tags, keys: keys}
 	if key, ok := arrKey(library.ArrSonarr, &conn.Sonarr, keys.sonarr); ok {
 		g := gs.Gate(gates.Sonarr)
@@ -319,7 +315,7 @@ func webBase(a *settings.Arr) string {
 }
 
 // same reports whether conn, tags and keys configure the arrs as a does.
-func (a *arrSet) same(conn *settings.Connections, tags arrTags, keys arrKeys) bool {
+func (a *arrSet) same(conn *settings.Connections, tags arrTags, keys *outboundKeys) bool {
 	return a.conn == *conn && reflect.DeepEqual(a.tags, tags) && a.keys.sonarr.Equal(keys.sonarr) && a.keys.radarr.Equal(keys.radarr)
 }
 
@@ -334,102 +330,136 @@ func (a *arrSet) close() {
 	}
 }
 
-// fetchConfig owns the scout's fetch configuration and the timer's
-// cadence: it builds them from the parts read at start and then from each
-// committed save's part, so it never reads the store and a failed read
-// never reconfigures anything.
+// configured is what a fetch configuration is built from: the parts as saved
+// and the keys they send.
+type configured struct {
+	keys outboundKeys
+	fetchParts
+}
+
+func (c *configured) urls() gates.URLs { return gateURLs(&c.connections, &c.indexer) }
+
+// fetchConfig owns the scout's fetch configuration, the timer's cadence and
+// the live Indexer configuration: it builds them from the parts read at
+// start and then from each committed save's part, so it never reads the
+// store and a failed read never reconfigures anything.
 type fetchConfig struct {
 	scout   *scout.Scout
 	cadence *passes.CadenceSource
-	// conn and tags are what the arrs are built from.
-	conn settings.Connections
-	tags arrTags
-	// applied is the version of each part last applied.
-	applied map[settings.PartName]uint64
 	// now is the daemon's clock, each arr walk's.
 	now func() time.Time
 	// root is the composition root's context, each Bind's.
-	root context.Context
-	// gates follow urls, the entered URLs of the parts last applied.
+	root  context.Context
 	gates *gates.Gates
-	urls  gates.URLs
-	// keys are the arr keys of the Connections part applied, each sent only
-	// to its arr's URL in urls; both change together under mu.
-	keys arrKeys
+	// prowlarr is the client every Prowlarr call dials through.
+	prowlarr *http.Client
+	// live is the Indexer configuration every Prowlarr caller captures now
+	// (upstream), replaced whole.
+	live atomic.Pointer[indexer.UpstreamConfig]
+	// arrs are the arr clients of applied.
 	arrs arrSet
-	poll time.Duration
-	// forgets are the gate forgets of replaced keys still running.
-	forgets sync.WaitGroup
-	mu      sync.Mutex
+	// saved is what the saves so far committed, applied what is in force.
+	saved, applied configured
+	// mu guards saved, applied and arrs. Nothing waits while it is held.
+	mu sync.Mutex
+	// applying is held for a whole apply.
+	applying sync.Mutex
 }
 
-// newFetchConfig is the fetch configuration of the parts p and the arr keys
-// read at start, whose arr walks stamp their snapshots with now and whose
-// keys are bound under ctx; bind hands it to the scout.
-func newFetchConfig(ctx context.Context, p *fetchParts, keys arrKeys, now func() time.Time, gs *gates.Gates) *fetchConfig {
+// newFetchConfig is the fetch configuration of the parts p and the outbound
+// keys read at start, whose arr walks stamp their snapshots with now, whose
+// keys are bound under ctx and whose Prowlarr calls dial through prowlarr;
+// bind hands it to the scout.
+func newFetchConfig(ctx context.Context, p *fetchParts, keys outboundKeys, now func() time.Time, gs *gates.Gates, prowlarr *http.Client) *fetchConfig {
+	c := configured{fetchParts: *p, keys: keys}
 	f := &fetchConfig{
 		cadence: passes.NewCadenceSource(cadenceOf(&p.checks), p.checks.ChangedAt()),
-		applied: map[settings.PartName]uint64{settings.PartConnections: p.connectionsVersion},
-		keys:    keys, poll: pollInterval(&p.checks), now: now,
-		root: ctx, gates: gs, urls: gateURLs(&p.connections, &p.indexer),
+		now:     now, root: ctx, gates: gs, prowlarr: prowlarr, saved: c, applied: c,
+		arrs: newArrSet(ctx, &p.connections, arrTagsOf(&p.filters), keys, gs, now),
 	}
-	tags := arrTagsOf(&p.filters)
-	f.arrs = newArrSet(ctx, &p.connections, tags, keys, gs, now)
-	f.conn, f.tags = p.connections, tags
+	f.live.Store(c.upstream(f.bindProwlarr(keys.prowlarr)))
 	return f
 }
 
-// bind installs f in sc; every later committed part reconfigures sc.
+// bind installs f in sc; every later apply reconfigures sc.
 func (f *fetchConfig) bind(sc *scout.Scout) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.scout = sc
-	f.install()
+	f.reconfigureScout()
 }
 
-// committed applies part p, committed at version with secrets: a
-// Connections part, its URLs and arr keys together, or the Filters part's
-// arr tags swap the arr walk in for the next pass, a Checks part the
-// cadence at once, and a Connections or Indexer part the gates'
-// destinations. A save's after-commit calls it; the store runs those one at
-// a time in commit order, and a version at or below the one applied is
-// ignored.
+func (f *fetchConfig) reconfigureScout() {
+	f.scout.Reconfigure(scout.Fetch{
+		Library: f.arrs.walker, ConnectionsVersion: f.applied.connectionsVersion, PollInterval: pollInterval(&f.applied.checks),
+	})
+}
+
+// committed notes part p, committed at version with secrets, for the apply
+// its save makes. A save's after-commit calls it, so in the order of the
+// saves, and it does no more: the store runs no other write meanwhile.
 func (f *fetchConfig) committed(p settings.Part, version uint64, secrets []settings.SecretOutcome) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	name := p.PartName()
-	if version <= f.applied[name] {
-		return
-	}
-	f.applied[name] = version
 	switch v := p.(type) {
 	case *settings.Connections:
-		f.conn = *v
-		f.urls.Sonarr, f.urls.Radarr = v.Sonarr.URL, v.Radarr.URL
-		f.takeKeys(secrets)
-		f.reconfigureGates()
+		f.saved.connections, f.saved.connectionsVersion = *v, version
 	case *settings.Indexer:
-		f.urls.NyaaTorznab, f.urls.ABTorznab = v.NyaaTorznabURL, v.ABTorznabURL
-		f.reconfigureGates()
-		return
+		f.saved.indexer = *v
 	case *settings.Filters:
-		f.tags = arrTagsOf(v)
+		f.saved.filters = *v
 	case *settings.Checks:
-		f.poll = pollInterval(v)
-		f.cadence.Store(cadenceOf(v), v.ChangedAt())
-	default:
-		return
+		f.saved.checks = *v
 	}
-	f.install()
+	for _, o := range secrets {
+		if key := f.saved.keys.of(o.Name); key != nil {
+			*key = o.Secret.Value
+		}
+	}
 }
 
-// reconfigureGates moves the gates onto f's URLs. It fails only on a gate
-// configuration the code built wrong, so the save stands and the line names
-// the fault.
-func (f *fetchConfig) reconfigureGates() {
-	if err := f.gates.Reconfigure(f.urls); err != nil {
-		slog.Error("the upstream gates kept their destinations after a settings save", "error", err)
+// apply puts in force what the saves so far committed. Each save calls it
+// once its write has returned and before it answers, so a save's own part is
+// in force by then, and every earlier one's. It binds and forgets keys, which
+// takes a gate's records lock, and that lock's holder may be waiting for the
+// store: never call it from inside a write. It reports whether what the feed
+// offers changed.
+func (f *fetchConfig) apply() (offers bool) {
+	f.applying.Lock()
+	defer f.applying.Unlock()
+	f.mu.Lock()
+	next, old, arrs := f.saved, f.applied, f.arrs
+	f.mu.Unlock()
+
+	moved := next.urls() != old.urls()
+	if moved {
+		// It fails only on a gate configuration the code built wrong, so the
+		// save stands and the line names the fault.
+		if err := f.gates.Reconfigure(next.urls()); err != nil {
+			slog.Error("the upstream gates kept their destinations after a settings save", "error", err)
+		}
 	}
+	oldArrs := arrs
+	if tags := arrTagsOf(&next.filters); !arrs.same(&next.connections, tags, &next.keys) {
+		arrs = newArrSet(f.root, &next.connections, tags, next.keys, f.gates, f.now)
+		// Its bindings stay unreleased: a walk or a watch still on them would
+		// read the refusal as the arr's.
+		defer oldArrs.close()
+	}
+	live := f.live.Load()
+	bound := live.Gates
+	if moved || !next.keys.prowlarr.Equal(old.keys.prowlarr) {
+		bound = f.bindProwlarr(next.keys.prowlarr)
+		defer f.retireProwlarr(live)
+	}
+
+	f.mu.Lock()
+	f.applied, f.arrs = next, arrs
+	f.mu.Unlock()
+	fresh := next.upstream(bound)
+	f.live.Store(fresh)
+	f.cadence.Store(cadenceOf(&next.checks), next.checks.ChangedAt())
+	f.reconfigureScout()
+	f.forget(&old.keys, &next.keys)
+	return offered(fresh) != offered(live)
 }
 
 // gateURLs are the entered URLs of conn and ix the gates' destinations
@@ -441,64 +471,67 @@ func gateURLs(conn *settings.Connections, ix *settings.Indexer) gates.URLs {
 	}
 }
 
-// takeKeys takes in a Connections save's arr keys; each key it replaced with
-// another value, or cleared, is forgotten on its gate.
-func (f *fetchConfig) takeKeys(secrets []settings.SecretOutcome) {
-	for _, o := range secrets {
-		key, gate := f.keys.of(o.Name)
-		if key == nil {
-			continue
-		}
-		if !key.IsZero() && !key.Equal(o.Secret.Value) {
-			f.forget(o.Name, gate, *key)
-		}
-		*key = o.Secret.Value
+// bindProwlarr binds key on every Prowlarr scope's gate.
+func (f *fetchConfig) bindProwlarr(key masked.Secret) map[string]indexer.ScopeGate {
+	out := make(map[string]indexer.ScopeGate, len(feedscope.Names()))
+	for _, scope := range feedscope.Names() {
+		g := f.gates.Gate(gates.Prowlarr(scope))
+		out[scope] = indexer.ScopeGate{Gate: g, Binding: g.Bind(f.root, key)}
+	}
+	return out
+}
+
+// upstream is c's Indexer configuration, sent through bound.
+func (c *configured) upstream(bound map[string]indexer.ScopeGate) *indexer.UpstreamConfig {
+	return &indexer.UpstreamConfig{
+		NyaaTorznabURL: c.indexer.NyaaTorznabURL, ABTorznabURL: c.indexer.ABTorznabURL,
+		ProwlarrAPIKey: c.keys.prowlarr.Reveal(), ABPasskey: c.keys.passkey.Reveal(), Gates: bound,
 	}
 }
 
-// forget forgets key, no longer name's, on gate's records in its own
-// goroutine, since a forget writes the store and the save's answer need not
-// wait for it. A key saved as name again
-// before it runs keeps its records; a failure leaves only a record naming a
-// key no binding uses.
-func (f *fetchConfig) forget(name settings.SecretName, gate string, key masked.Secret) {
-	f.forgets.Go(func() {
-		if f.key(name).Equal(key) {
-			return
-		}
-		if err := f.gates.Gate(gate).Forget(f.root, key); err != nil {
-			slog.Warn("a replaced key's disable record was not forgotten; it names a key no longer sent", "gate", gate, "error", err)
-		}
-	})
+// retireProwlarr releases the bindings old's operations hold, so one still
+// running ends refused at its next call and a late refusal of the old key
+// turns nothing off (callgate Binding.Release), and closes the idle
+// connections to the old destinations.
+func (f *fetchConfig) retireProwlarr(old *indexer.UpstreamConfig) {
+	for _, sg := range old.Gates {
+		sg.Binding.Release()
+	}
+	f.prowlarr.CloseIdleConnections()
 }
 
-// key is the arr key name the arr walk and the connection test send now,
-// zero for a secret that is no arr key.
+// forget forgets each key of old that now no longer holds, on every gate it
+// was bound on. A failure leaves only a record naming a key no binding uses.
+func (f *fetchConfig) forget(old, now *outboundKeys) {
+	for name, on := range keyGates {
+		key := old.of(name)
+		if key.IsZero() || key.Equal(*now.of(name)) {
+			continue
+		}
+		for _, kg := range on {
+			if err := f.gates.Gate(kg.gate).Forget(f.root, *key); err != nil {
+				slog.Warn("a replaced key's disable record was not forgotten; it names a key no longer sent", "gate", kg.gate, "error", err)
+			}
+		}
+	}
+}
+
+// upstream is the live Indexer configuration.
+func (f *fetchConfig) upstream() *indexer.UpstreamConfig { return f.live.Load() }
+
+// key is the key name's connection sends now, zero for a secret that is no
+// outbound key.
 func (f *fetchConfig) key(name settings.SecretName) masked.Secret {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if key, _ := f.keys.of(name); key != nil {
+	if key := f.applied.keys.of(name); key != nil {
 		return *key
 	}
 	return masked.Secret{}
 }
 
-// install hands the scout the configuration f holds; the arr walk is
-// rebuilt only when its parts or keys changed.
-func (f *fetchConfig) install() {
-	if !f.arrs.same(&f.conn, f.tags, f.keys) {
-		old := f.arrs
-		f.arrs = newArrSet(f.root, &f.conn, f.tags, f.keys, f.gates, f.now)
-		old.close()
-	}
-	f.scout.Reconfigure(scout.Fetch{
-		Library: f.arrs.walker, ConnectionsVersion: f.applied[settings.PartConnections], PollInterval: f.poll,
-	})
-}
-
-// close releases the arr clients once the running forgets end.
+// close releases the arr clients.
 func (f *fetchConfig) close() {
-	f.forgets.Wait()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.arrs.close()
@@ -510,9 +543,9 @@ func (f *fetchConfig) Saved(arr string) server.ArrTarget {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if arr == library.ArrRadarr {
-		return server.ArrTarget{Arr: arr, URL: f.urls.Radarr, Key: f.keys.radarr}
+		return server.ArrTarget{Arr: arr, URL: f.applied.connections.Radarr.URL, Key: f.applied.keys.radarr}
 	}
-	return server.ArrTarget{Arr: arr, URL: f.urls.Sonarr, Key: f.keys.sonarr}
+	return server.ArrTarget{Arr: arr, URL: f.applied.connections.Sonarr.URL, Key: f.applied.keys.sonarr}
 }
 
 // TestConnection checks saved's arr at url with saved's key. While saved is
@@ -624,9 +657,9 @@ func (b *saveBy) user() int64 {
 // *settings.InvalidError when p does not validate. A Security save is also
 // refused with an *accounts.LastMethodError or an *accounts.RPIDMoveError,
 // decided in its own transaction, which also appends its security log
-// entries and ends the sessions a raised limit would revive. Once it
-// committed, the committed part reconfigures the fetch, and a Security part
-// is published.
+// entries and ends the sessions a raised limit would revive. A Security part
+// is published as it commits, and the committed part is in force once
+// saveSettings returns.
 func (c *composed) saveSettings(ctx context.Context, p settings.Part, edit settings.SecretEdit, loaded uint64, by *saveBy) (settings.Saved, error) {
 	p, cand, err := c.prepareSecurity(ctx, p, by)
 	if err != nil {
@@ -647,10 +680,26 @@ func (c *composed) saveSettings(ctx context.Context, p settings.Part, edit setti
 	if err != nil {
 		return settings.Saved{}, err
 	}
+	c.applySaved()
 	if _, ok := saved.Part.(*settings.Checks); ok {
 		c.observeSchedule()
 	}
 	return saved, nil
+}
+
+// applySaved puts the saves so far committed in force. A pass writes what the
+// feed offers each copy, so it queues a re-evaluate when that changed; where
+// the queue has no room, the next full check brings it.
+func (c *composed) applySaved() {
+	if c.fetch.apply() {
+		c.ex.QueueReevaluate(passes.SourceUI)
+	}
+}
+
+// offered is what of an Indexer configuration decides what a copy is
+// offered: which scopes are on, and whether the AnimeBytes passkey is usable.
+func offered(c *indexer.UpstreamConfig) [3]bool {
+	return [3]bool{c.Enabled(feedscope.Nyaa), c.Enabled(feedscope.AB), !indexer.UnusableABPasskey(c.ABPasskey)}
 }
 
 // SetIgnored adds aniListID to the Filters part's ignore list, or removes
@@ -680,6 +729,9 @@ func (c *composed) SetIgnored(ctx context.Context, aniListID int, ignored bool) 
 		saved, err = c.applySave(ctx, tx, &partSave{part: &f, loaded: meta.Version})
 		return err
 	})
+	if err == nil {
+		c.applySaved()
+	}
 	return saved, err
 }
 

@@ -358,14 +358,14 @@ func TestChecksSaveSwapsTheCadence(t *testing.T) {
 
 // TestSavesReconfigureFromTheCommittedPart: the fetch configuration and
 // the cadence move only with what a save committed. A Connections row that
-// stops decoding after its save changes neither, and a part applied out of
-// commit order is ignored. A save that moves an arr to a new path moves its
-// gate's destinations there and keeps the gate's running hold.
+// stops decoding after its save changes neither. A save that moves an arr to
+// a new path moves its gate's destinations there and keeps the gate's
+// running hold.
 func TestSavesReconfigureFromTheCommittedPart(t *testing.T) {
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	p.saveSettings(t, &settings.Checks{TriggerOnly: true})
-	conn := p.saveSettings(t, &settings.Connections{
+	p.saveSettings(t, &settings.Connections{
 		Sonarr: settings.Arr{Enabled: true, URL: up.sonarr.URL},
 		Radarr: settings.Arr{URL: up.radarr.URL},
 	})
@@ -376,14 +376,6 @@ func TestSavesReconfigureFromTheCommittedPart(t *testing.T) {
 	}
 	if got := p.c.cadence.Load(); got != passes.TriggerOnly() {
 		t.Errorf("the cadence after a Filters save = %v, want the committed trigger-only", got)
-	}
-
-	p.c.fetch.committed(&settings.Connections{
-		Sonarr: settings.Arr{Enabled: true, URL: up.sonarr.URL},
-		Radarr: settings.Arr{Enabled: true, URL: up.radarr.URL},
-	}, conn.Version-1, nil)
-	if got := p.c.fetch.arrs.walker.EnabledArrs(); !slices.Equal(got, []string{library.ArrSonarr}) {
-		t.Errorf("the arrs walked after an older Connections version applied late = %v, want the newer [sonarr]", got)
 	}
 
 	t.Run("a save to a new path keeps the hold", func(t *testing.T) {

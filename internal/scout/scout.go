@@ -93,15 +93,17 @@ type Deps struct {
 	// the cycle completion logs. A narrow callback rather than the concrete
 	// client; nil when no AniList client is wired (the daemon always wires it).
 	AniListStats func() AniListStats
-	// Feed rebuilds and persists the indexer's Torznab feed. Nil when no Torznab
-	// feed is configured (the cycle then skips all feed work).
+	// Feed rebuilds and persists the indexer's Torznab feed.
 	Feed FeedWriter
 	// Now is the clock a pass's fetch windows and publish read; nil is
 	// time.Now.
 	Now func() time.Time
-	// Calls reports the Prowlarr scopes' calls each publish stores; nil
-	// stores no Prowlarr scope.
+	// Calls reports the Prowlarr scopes' calls each publish stores.
 	Calls ScopeCallSource
+	// Indexer is the Indexer configuration now, which decides whether the
+	// feed is configured and the ab scope's passkey is usable
+	// (indexer.UnusableABPasskey).
+	Indexer func() *indexer.UpstreamConfig
 	// Build is the judgement build the view records.
 	Build string
 	// PollInterval is the quick-check interval, which sizes the tick streaks'
@@ -111,9 +113,6 @@ type Deps struct {
 	// ConnectionsVersion is the version of the Connections part Library was
 	// built from.
 	ConnectionsVersion uint64
-	// ABPasskey is whether the AnimeBytes passkey is usable
-	// (indexer.UnusableABPasskey); without it the ab scope is not configured.
-	ABPasskey bool
 }
 
 // ScopeCallSource is the Prowlarr scopes' calls since the process started.
@@ -156,9 +155,7 @@ type Scout struct {
 	// aniListStats reports the AniList client's cumulative request counters; nil
 	// when no AniList client is wired (see Deps.AniListStats).
 	aniListStats func() AniListStats
-	// feed rebuilds and persists the indexer's Torznab feed. Nil when no
-	// Torznab feed is configured (the cycle then skips all feed work).
-	feed FeedWriter
+	feed         FeedWriter
 	// req is the request of the running pass, whose finish its publish
 	// writes.
 	req passes.Request
@@ -172,8 +169,9 @@ type Scout struct {
 	// writes only when the pass stored no finish of its own.
 	degraded string
 	// next is the fetch configuration the next pass reads at its start.
-	next  atomic.Pointer[Fetch]
-	calls ScopeCallSource
+	next    atomic.Pointer[Fetch]
+	calls   ScopeCallSource
+	indexer func() *indexer.UpstreamConfig
 	// skipped are the arrs the running full check skipped, which Run reports.
 	skipped []SkippedArr
 	// pollInterval is the running pass's quick-check interval.
@@ -191,8 +189,7 @@ type Scout struct {
 	// ready reports whether a full check has published since this process
 	// started. Until one has, a tick judges against a library no walk of
 	// this process read, so it publishes nothing.
-	ready     bool
-	abPasskey bool
+	ready bool
 	// overtaken is the running pass's State.Overtaken, which Run reports.
 	overtaken bool
 }
@@ -237,11 +234,15 @@ func New(deps *Deps) *Scout {
 		feed:         deps.Feed,
 		pollInterval: deps.PollInterval,
 		calls:        deps.Calls,
-		abPasskey:    deps.ABPasskey,
+		indexer:      deps.Indexer,
 	}
 	s.next.Store(&Fetch{Library: deps.Library, PollInterval: deps.PollInterval, ConnectionsVersion: deps.ConnectionsVersion})
 	return s
 }
+
+// feedConfigured reports whether the Indexer configuration turns a scope on
+// now, so a pass's feed work serves something.
+func (s *Scout) feedConfigured() bool { return s.indexer().Configured() }
 
 // Fetch is the configuration a pass fetches under: the arr walk, the
 // version of the Connections part it was built from, and the quick-check
@@ -785,12 +786,12 @@ func mapUsable(mapErr error) bool {
 // rebuildFeed refreshes the indexer's Torznab feed from the cycle's shared SeaDex
 // snapshot, independent of the arr walk (the feed needs only SeaDex + animap +
 // st: the persisted items and memo, with no arr call,
-// so an arr outage must not freeze it). It is a no-op when no feed is
-// configured, the SeaDex fetch failed, or the map is unusable - the
-// last-good feed is then kept, because rebuilding against an unusable map would
-// categorize every entry as anime and drop all SeaDex movies from Radarr's view.
+// so an arr outage must not freeze it). It is a no-op when the SeaDex fetch
+// failed or the map is unusable - the last-good feed is then kept, because
+// rebuilding against an unusable map would categorize every entry as anime and
+// drop all SeaDex movies from Radarr's view.
 func (s *Scout) rebuildFeed(ctx context.Context, entries []seadex.Entry, idx *mapping.Index, st *State, errs cycleOutcomes) {
-	if s.feed == nil || errs.seadex != nil || len(entries) == 0 || !mapUsable(errs.mapping) {
+	if errs.seadex != nil || len(entries) == 0 || !mapUsable(errs.mapping) {
 		return
 	}
 	p, err := s.feed.Catalogue(ctx, entries, st.Policy.feedInfo(idx, &st.Library, st.Memo))
@@ -812,7 +813,7 @@ func (s *Scout) rebuildFeed(ctx context.Context, entries []seadex.Entry, idx *ma
 // the feed is left as it is. The caller owns the mapping-usability gate, and a
 // failure keeps the last-good feed rather than degrading the tick.
 func (s *Scout) advanceFeed(ctx context.Context, window []seadex.Entry, idx *mapping.Index, st *State) {
-	if s.feed == nil || len(window) == 0 || len(st.StoredCatalogue) == 0 {
+	if len(window) == 0 || len(st.StoredCatalogue) == 0 {
 		return
 	}
 	p, err := s.feed.Rebuild(ctx, withEntries(st.StoredCatalogue, window), st.Policy.feedInfo(idx, &st.Library, st.Memo))
@@ -874,7 +875,7 @@ func (s *Scout) recordSeaDexFetch(ctx context.Context, st *State, errs cycleOutc
 		effect = "copies re-judged against the stored catalogue (stale_inputs)"
 	}
 	s.log.Warn("seadex fetch failed; "+effect,
-		attrError, logSafeUpstreamError(seaErr), "consecutive_seadex_failures", st.SeadexFailures, "feed_kept", s.feed != nil)
+		attrError, logSafeUpstreamError(seaErr), "consecutive_seadex_failures", st.SeadexFailures, "feed_kept", s.feedConfigured())
 }
 
 // seadexFacts is SeaDex's facts: st's catalogue streak, whether this
@@ -971,7 +972,7 @@ func (s *Scout) handleUpstreamGate(ctx context.Context, st *State, mapCache *map
 		// Same feed_kept signal the other arms attach: an unusable map skips the feed
 		// rebuild too, so a configured feed is serving its previous snapshot.
 		s.log.Warn("mapping unusable; skipping comparison, copies kept as stored",
-			"error", errs.mapping, "feed_kept", s.feed != nil)
+			"error", errs.mapping, "feed_kept", s.feedConfigured())
 		s.degrade("mapping-unusable")
 	case gateSeaDexFailed:
 		// The failure was already recorded and logged once by recordSeaDexFetch, so
@@ -984,7 +985,7 @@ func (s *Scout) handleUpstreamGate(ctx context.Context, st *State, mapCache *map
 		// Same feed_kept signal: a zero-entries response skips the rebuild too, so a
 		// configured feed is serving its previous snapshot.
 		s.log.Warn("seadex returned zero entries; skipping comparison, copies kept as stored",
-			"feed_kept", s.feed != nil)
+			"feed_kept", s.feedConfigured())
 		// A shutdown that landed after a nil-error zero-entry fetch did not
 		// complete, so it sets no reason; the shutdown arm pre-empts only an
 		// errored fetch.

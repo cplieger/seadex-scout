@@ -10,14 +10,14 @@ A save is checked before anything is stored. A value that fails a check is refus
 
 A part that cannot be read never stops the container from starting. The log names the part. While Connections, Filters or the overrides cannot be read, every check fails and changes nothing, and a save that judges the copies again is refused. While Checks cannot be read, the default schedule applies, and while Indexer cannot be read, the feed is not served. Restore the store from a backup to clear it.
 
-A save takes effect without a restart, except for the Indexer part:
+A save takes effect without a restart:
 
 - A Filters save judges every copy again in the same write, so the library never shows a new filter beside a verdict made under the old one.
 - A Connections save, or a change to the arr tags, applies from the next check. A save that turns an arr on or off judges every copy again in the same write, so a turned-off arr's copies go at once; its stored library goes when the next full check that walks an arr finishes.
 - A check that is running when a Filters, Connections or override save commits stores nothing it fetched. It finishes `skipped` with the reason `settings-changed`, and a re-evaluate follows at once, judging the stored library and catalogue under the saved settings without calling an arr or SeaDex. The next scheduled check fetches again.
 - A Checks save moves the schedule, and the check deadline the alert rules read, at once. A restart keeps both.
 - A new Sonarr or Radarr API key applies from the next check. A new OIDC client secret starts a rebuild of the sign-in provider in the background, and applies once the provider is ready.
-- The Indexer part, its Prowlarr API key and AnimeBytes passkey included, is read at start. Restart the container after changing it.
+- An Indexer save, its Prowlarr API key and AnimeBytes passkey included, applies from the next feed request and the next check. A search or title harvest already running finishes on the settings it started with, or stops at its next Prowlarr call when the save moved its URL or key; a refusal of the old key then turns nothing off. A save that turns a tracker on or off, or sets or clears the passkey, also starts a re-evaluate, so each copy shows what the feed offers now.
 
 An API key with the `admin` scope saves settings over the HTTP API as the web UI does, with three exceptions. It cannot change any Security setting, it cannot set or clear a secret, and it cannot change an address seadex-scout sends a secret to: `sonarr.url`, `radarr.url`, `nyaa_torznab_url` and `ab_torznab_url`. Such a save is refused with `403` and `person_required`, with the reason `secret_retarget` and the fields named, or `security_part`, and changes nothing ([The HTTP API](api.md#person-only-changes)). Make those changes signed in to the web UI.
 

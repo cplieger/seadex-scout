@@ -190,7 +190,7 @@ func TestCondition(t *testing.T) {
 				f.h.ObserveAniList(tx, ani, t0),
 				f.h.ObserveMapping(tx, healthstate.MappingFacts{Observed: true, Refused: true, LastGood: t0.Add(-time.Hour), PassInterval: 15 * time.Minute}, t0),
 				f.h.ObserveScout(tx, &healthstate.ScoutFacts{Started: t0, Deadline: t0.Add(time.Hour), LastRun: healthstate.RunFailed}, t0),
-				f.h.ObserveIndexer(tx, healthstate.IndexerFacts{Configured: true, NoFeedKey: true}, t0),
+				f.h.ObserveIndexer(tx, healthstate.IndexerFacts{NoFeedKey: true}, t0),
 				f.h.ObserveArr(tx, "sonarr", &walkFailed, &refused, t0),
 				f.h.ObserveArr(tx, "radarr", &walkEmpty1, nil, t0),
 			)

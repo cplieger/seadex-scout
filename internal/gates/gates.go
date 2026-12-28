@@ -162,18 +162,6 @@ func (gs *Gates) Reconfigure(urls URLs) error {
 	return errors.Join(errs...)
 }
 
-// Replace binds fresh on name's gate, then forgets old, so old's disable
-// records go and a late refusal of it turns off only its own binding. The
-// binding is returned even when forgetting fails.
-func (gs *Gates) Replace(ctx context.Context, name string, old, fresh masked.Secret) (*callgate.Binding, error) {
-	g := gs.gates[name]
-	if g == nil {
-		return nil, fmt.Errorf("gates: no gate %q", name)
-	}
-	b := g.Bind(ctx, fresh)
-	return b, g.Forget(ctx, old)
-}
-
 // Candidate is a gate configured as arr gate name is, over the URL raw
 // alone: a connection test of an address that is not saved runs on it, so
 // every attempt and redirect hop stays inside raw. It shares no hold, count or

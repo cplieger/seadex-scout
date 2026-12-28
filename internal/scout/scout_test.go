@@ -189,6 +189,21 @@ type fakeFeed struct {
 	advanceEntries int
 }
 
+// newScout is New over deps, with the feed off and no Prowlarr call made
+// where deps sets neither.
+func newScout(deps *Deps) *Scout {
+	if deps.Feed == nil {
+		deps.Feed = &fakeFeed{}
+	}
+	if deps.Indexer == nil {
+		deps.Indexer = func() *indexer.UpstreamConfig { return &indexer.UpstreamConfig{} }
+	}
+	if deps.Calls == nil {
+		deps.Calls = indexer.NewScopeCalls()
+	}
+	return New(deps)
+}
+
 func (f *fakeFeed) Catalogue(_ context.Context, entries []seadex.Entry, _ indexer.FeedInfo) (*indexer.Publication, error) {
 	f.calls++
 	f.entries = len(entries)
@@ -365,7 +380,7 @@ func TestLoadStateCanceledContextIsNotAFault(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	s := New(&Deps{Logger: logger, Store: store})
+	s := newScout(&Deps{Logger: logger, Store: store})
 	st, _ := s.loadState(ctx)
 
 	if st.SeadexFailures != 0 {
@@ -383,7 +398,7 @@ func TestLoadStateCanceledContextIsNotAFault(t *testing.T) {
 func TestCycleLibraryWalkFailureIsDegraded(t *testing.T) {
 	logger, recorder := capture.New()
 	store := &fakeStore{}
-	s := New(&Deps{
+	s := newScout(&Deps{
 		Logger:  logger,
 		Store:   store,
 		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{&fakeSonarr{listErr: errors.New("sonarr down")}}, Logger: scoutTestLogger()}),
@@ -413,7 +428,7 @@ func TestCycleSeaDexFailureIsHealthyAndReportsNothing(t *testing.T) {
 			7: {{Season: 1, ReleaseGroup: "Erai-raws"}},
 		},
 	}
-	s := New(&Deps{
+	s := newScout(&Deps{
 		Logger:  logger,
 		Store:   store,
 		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
@@ -441,7 +456,7 @@ func TestCycleSeaDexFailureIsHealthyAndReportsNothing(t *testing.T) {
 // default logger, so this test must not call t.Parallel.
 func TestNewNilLoggerFallsBackToDefault(t *testing.T) {
 	recorder := capture.Default(t)
-	s := New(&Deps{Store: &fakeStore{loadErr: errors.New("boom")}})
+	s := newScout(&Deps{Store: &fakeStore{loadErr: errors.New("boom")}})
 
 	s.loadState(t.Context())
 
@@ -460,7 +475,7 @@ func TestSaveRetriesDetachedOnCancelledContext(t *testing.T) {
 
 	logger := scoutTestLogger()
 	store := newStoreState(t)
-	s := New(&Deps{Logger: logger, Store: store})
+	s := newScout(&Deps{Logger: logger, Store: store})
 	want := State{SeadexFailures: 1, Observed: Observed{SeaDex: &healthstate.SeaDexFacts{CatalogueFailures: 1, Observed: true, LastFailed: true}}}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -539,7 +554,7 @@ func TestWalkFailureLogsAndReportErrorAreLogSafe(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			logger, recorder := capture.New()
-			s := New(&Deps{
+			s := newScout(&Deps{
 				Logger:  logger,
 				Store:   &fakeStore{},
 				Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{tc.sonarr}, Logger: scoutTestLogger()}),
@@ -555,13 +570,14 @@ func TestWalkFailureLogsAndReportErrorAreLogSafe(t *testing.T) {
 			assertNoSentinel(t, recorder, tc.sentinels)
 
 			feedLogger, feedRecorder := capture.New()
-			sFeed := New(&Deps{
+			sFeed := newScout(&Deps{
 				Logger:  feedLogger,
 				Store:   &fakeStore{st: State{Mapping: frierenMappingCache()}},
 				Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{tc.sonarr}, Logger: scoutTestLogger()}),
 				Mapping: fakeMapping{},
 				SeaDex:  &fakeSeaDex{entries: seadexFrierenEntry()},
 				Feed:    &fakeFeed{},
+				Indexer: feedOn,
 			})
 			if healthy := timerPass(t.Context(), sFeed); !healthy {
 				t.Fatal("feed-configured Cycle returned healthy=false, want true: a failed arr walk is degraded, not the app's fault")
@@ -673,7 +689,7 @@ func TestWalkFailureLogsCarryArrIdentity(t *testing.T) {
 	// pass's skipped arrs name it too.
 	t.Run("sonarr alert-only", func(t *testing.T) {
 		logger, recorder := capture.New()
-		s := New(&Deps{
+		s := newScout(&Deps{
 			Logger:  logger,
 			Store:   &fakeStore{},
 			Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{&fakeSonarr{listErr: transportErr("sonarr.local")}}, Logger: scoutTestLogger()}),
@@ -693,7 +709,7 @@ func TestWalkFailureLogsCarryArrIdentity(t *testing.T) {
 	// handleLibraryGate.
 	t.Run("radarr with feed", func(t *testing.T) {
 		logger, recorder := capture.New()
-		s := New(&Deps{
+		s := newScout(&Deps{
 			Logger: logger,
 			Store: &fakeStore{st: State{
 				Mapping: frierenMappingCache(),
@@ -702,6 +718,7 @@ func TestWalkFailureLogsCarryArrIdentity(t *testing.T) {
 			Mapping: fakeMapping{},
 			SeaDex:  &fakeSeaDex{entries: seadexFrierenEntry()},
 			Feed:    &fakeFeed{},
+			Indexer: feedOn,
 		})
 		if healthy := timerPass(t.Context(), s); !healthy {
 			t.Fatal("feed-configured Cycle returned healthy=false, want true: a failed arr walk is degraded, not the app's fault")
@@ -743,7 +760,7 @@ func (f *failOnceStore) Save(_ context.Context, st *State) error {
 func TestSaveGenuineFailureOnLiveContextIsNotRetried(t *testing.T) {
 	logger, recorder := capture.New()
 	store := &failOnceStore{}
-	s := New(&Deps{Logger: logger, Store: store})
+	s := newScout(&Deps{Logger: logger, Store: store})
 
 	s.save(t.Context(), &State{SeadexFailures: 1})
 
@@ -763,7 +780,7 @@ func TestSaveRefusedAfterAFailedLoadWarnsOnly(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			logger, recorder := capture.New()
 			store := newStoreState(t)
-			s := New(&Deps{Logger: logger, Store: store})
+			s := newScout(&Deps{Logger: logger, Store: store})
 			dead, cancel := context.WithCancel(t.Context())
 			cancel()
 			s.loadState(dead)
@@ -790,7 +807,7 @@ func TestSaveRefusedAfterAFailedLoadWarnsOnly(t *testing.T) {
 // no line - even when the cycle context itself is still live.
 func TestLoadStateDeadlineExceededIsNotAFault(t *testing.T) {
 	logger, recorder := capture.New()
-	s := New(&Deps{Logger: logger, Store: &fakeStore{loadErr: context.DeadlineExceeded}})
+	s := newScout(&Deps{Logger: logger, Store: &fakeStore{loadErr: context.DeadlineExceeded}})
 
 	st, _ := s.loadState(t.Context())
 
@@ -836,7 +853,7 @@ func (s *slowCancelStore) Save(ctx context.Context, _ *State) error {
 func TestSaveRetryAlwaysGetsTheAnchoredGrace(t *testing.T) {
 	const spend = saveGrace / 100
 	store := &slowCancelStore{spend: spend}
-	s := New(&Deps{Logger: slog.New(slog.DiscardHandler), Store: store})
+	s := newScout(&Deps{Logger: slog.New(slog.DiscardHandler), Store: store})
 
 	s.save(t.Context(), &State{SeadexFailures: 1})
 

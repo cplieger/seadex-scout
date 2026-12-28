@@ -82,7 +82,10 @@ type harnessOptions struct {
 // writes that came to their end and the store's OnUnknown calls, which
 // replace the daemon's cancel.
 type armedFault struct {
-	err     error
+	err error
+	// atEnd, while set, runs at the end of each write, by its op's name, the
+	// write holding the store's turn. Set it before the writes it sees.
+	atEnd   func(op string)
 	db      *sqlitestore.DB
 	op      string
 	mu      sync.Mutex
@@ -105,6 +108,9 @@ func (a *armedFault) disarm() { a.arm(nil) }
 
 func (a *armedFault) refuse(op string) error {
 	a.writes.Add(1)
+	if a.atEnd != nil {
+		a.atEnd(op)
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.op != "" && op != a.op {
@@ -195,10 +201,8 @@ func (s *testSecrets) held() *heldSecrets {
 	return newHeldSecrets(stored)
 }
 
-// arrKeys are s's arr keys as an arr set is built with them.
-func (s *testSecrets) arrKeys() arrKeys {
-	return heldArrKeys(s.held())
-}
+// outbound are s's keys as a fetch configuration sends them.
+func (s *testSecrets) outbound() outboundKeys { return heldKeys(s.held()) }
 
 // isSecret reports whether s is name's line in a credentials detail.
 func isSecret(s *wire.CredentialSecret, name settings.SecretName) bool {

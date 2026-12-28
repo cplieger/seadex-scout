@@ -290,10 +290,8 @@ func projectProwlarr(f *healthstate.ProwlarrFacts) *wire.ProwlarrDetail {
 }
 
 // projectCredentials is every outbound secret's saved state with the
-// verdict g gives the key its gates send now, which differs from the saved
-// one only until an Indexer secret applies at the next start; the refused
-// feed requests; the outside sign-in; and the allowed host entries start
-// ignored.
+// verdict g gives the key its gates send now; the refused feed requests; the
+// outside sign-in; and the allowed host entries start ignored.
 func (rd *Reads) projectCredentials(outside string, g *healthstate.GateReads) *wire.CredentialsDetail {
 	refused, at := rd.Requests.Refused()
 	out := &wire.CredentialsDetail{

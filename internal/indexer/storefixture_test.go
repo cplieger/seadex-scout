@@ -167,7 +167,7 @@ func pathOf(ix *Indexer) string {
 // daemon reads its start snapshot.
 func loadStored(ix *Indexer) {
 	fs, _ := storeOf(ix)
-	snap, err := fs.tables.LoadSnapshot(context.Background(), fs.st, ix.enablement.ABPasskey, ix.log)
+	snap, err := fs.tables.LoadSnapshot(context.Background(), fs.st, ix.log)
 	if err != nil {
 		panic(err)
 	}

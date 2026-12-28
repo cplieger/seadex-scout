@@ -11,6 +11,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
+	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
@@ -44,9 +45,9 @@ func openFeed(t *testing.T) *feedFixture {
 	f := &feedFixture{db: db, ss: ss, versions: map[settings.PartName]uint64{}}
 	part := &settings.Indexer{NyaaTorznabURL: "http://prowlarr.example.com:9696/1/api"}
 	f.save(t, part)
-	f.feed = buildIndexer(part, (&testSecrets{}).held(), &f.db, &f.ss, outbound{}, nil, time.Now, nil)
+	f.feed = buildIndexer(&f.db, &f.ss, &indexer.Upstreams{Live: nyaaOn}, newProwlarrClient(nil), time.Now, nil)
 	t.Cleanup(f.feed.cleanup)
-	installStartSnapshot(t.Context(), "", f.db, f.feed.feed)
+	installStartSnapshot(t.Context(), f.db, f.feed.feed)
 	return f
 }
 
@@ -150,8 +151,8 @@ func TestFeedHealth(t *testing.T) {
 		if got := f.condition(t, healthstate.KindIndexer); got != (healthstate.Verdict{}) {
 			t.Errorf("the save that cleared every Torznab URL left %+v", got)
 		}
-		if got := f.judged(t, healthstate.KindIndexer); got.State != healthstate.NotConfigured {
-			t.Errorf("observed with no Torznab URL = %+v, want not configured", got)
+		if got := f.judged(t, healthstate.KindIndexer); got != (healthstate.Verdict{}) {
+			t.Errorf("observed with no Torznab URL = %+v, want no component", got)
 		}
 	})
 }
@@ -181,7 +182,7 @@ func TestFeedReadOnMetrics(t *testing.T) {
 			t.Fatalf("GET %s = %d %s", target, w.Code, w.Body)
 		}
 	}
-	installStartSnapshot(t.Context(), "", p.c.db, p.c.indexer.feed)
+	installStartSnapshot(t.Context(), p.c.db, p.c.indexer.feed)
 	get("/nyaa/api?t=caps&cat=5070&apikey=test-key")
 	if got := reads(); len(got) != 0 {
 		t.Errorf("after a capabilities request %s = %v, want none", last, got)

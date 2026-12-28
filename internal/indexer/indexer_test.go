@@ -735,15 +735,14 @@ func TestIndexerEndToEnd(t *testing.T) {
 	defer torznabSrv.Close()
 
 	ix := warmedIndexer(&Config{
-		Feed:           storeAt(t, path).feed,
-		NyaaTorznabURL: torznabSrv.URL,
-		ProwlarrAPIKey: "prowlarr-key",
+		Feed:      storeAt(t, path).feed,
+		Upstreams: on(UpstreamConfig{NyaaTorznabURL: torznabSrv.URL, ProwlarrAPIKey: "prowlarr-key"}),
 	}, nil, torznabSrv.Client())
 
 	// A real search (non-empty q) filters to the curation set loaded from the
 	// snapshot: the sample item matches by info hash, gets the best marker, and
 	// its real seeders pass through.
-	items, stats, _ := ix.query(t.Context(), url.Values{"t": {"tvsearch"}, "q": {"Some Anime"}}, "nyaa")
+	items, stats, _ := ix.query(t.Context(), url.Values{"t": {"tvsearch"}, "q": {"Some Anime"}}, "nyaa", ix.liveConfig())
 	if len(items) != 1 {
 		t.Fatalf("got %d items, want 1", len(items))
 	}
@@ -766,13 +765,13 @@ func TestIndexerEndToEnd(t *testing.T) {
 	// forwarded to Prowlarr. Re-applying the local filter here emptied every
 	// Movies search after a successful fetch and a successful curation match.
 	movieSearch := url.Values{"t": {"search"}, "q": {"Some Anime 2011"}, "cat": {"2000"}}
-	if got, st, _ := ix.query(t.Context(), movieSearch, "nyaa"); len(got) != 1 || st.feed {
+	if got, st, _ := ix.query(t.Context(), movieSearch, "nyaa", ix.liveConfig()); len(got) != 1 || st.feed {
 		t.Errorf("movie-category search returned %d items (feed=%v), want the 1 curated proxied item", len(got), st.feed)
 	}
 
 	// Per-tracker scoping (real search): the ab scope has no configured
 	// upstream, so it serves nothing (the nyaa scope is exercised above).
-	if got, _, _ := ix.query(t.Context(), url.Values{"t": {"tvsearch"}, "q": {"Some Anime"}}, "ab"); len(got) != 0 {
+	if got, _, _ := ix.query(t.Context(), url.Values{"t": {"tvsearch"}, "q": {"Some Anime"}}, "ab", ix.liveConfig()); len(got) != 0 {
 		t.Errorf("ab scope returned %d items, want 0 (no ab upstream)", len(got))
 	}
 
@@ -780,7 +779,7 @@ func TestIndexerEndToEnd(t *testing.T) {
 	// the live search path: an empty-q request (an RSS "latest" fetch, or
 	// Prowlarr's save test) returns the curated Nyaa release, its title collapsed
 	// to the season, a directly-built .torrent link, and the best marker.
-	got, st, _ := ix.query(t.Context(), url.Values{"t": {"search"}}, "nyaa")
+	got, st, _ := ix.query(t.Context(), url.Values{"t": {"search"}}, "nyaa", ix.liveConfig())
 	if len(got) != 1 || !st.feed {
 		t.Fatalf("empty-q feed returned %d items (feed=%v), want 1 synthesized item", len(got), st.feed)
 	}
@@ -828,10 +827,10 @@ func TestWiredUpstreamDoesNotForwardAPIKeyAcrossHost(t *testing.T) {
 
 	client := httpclient.New(upstreamAttemptTimeout)
 	client.CheckRedirect = httpclient.RedirectPolicy(httpclient.WithSameOrigin(true))
-	ups := wireUpstreams(client, nil, time.Now, &UpstreamConfig{
+	ups := newWiring(client, nil, time.Now, &Upstreams{}, callgate.Person).upstreams(&UpstreamConfig{
 		NyaaTorznabURL: redirector.URL,
 		ProwlarrAPIKey: "prowlarr-key",
-	}, callgate.Person)
+	})
 	if len(ups) != 1 {
 		t.Fatalf("wired %d upstreams, want 1", len(ups))
 	}
@@ -861,14 +860,14 @@ func TestWiredUpstreamDoesNotForwardAPIKeyAcrossHost(t *testing.T) {
 // to forward and no default client to pick a redirect policy for it).
 func TestNilClientProxiesNothing(t *testing.T) {
 	cfg := UpstreamConfig{NyaaTorznabURL: "http://prowlarr.invalid/1/api", ProwlarrAPIKey: "prowlarr-key"}
-	if ups := wireUpstreams(nil, nil, time.Now, &cfg, callgate.Person); len(ups) != 0 {
-		t.Errorf("wireUpstreams with a nil client wired %d upstreams, want 0", len(ups))
+	if ups := newWiring(nil, nil, time.Now, &Upstreams{}, callgate.Person).upstreams(&cfg); len(ups) != 0 {
+		t.Errorf("a wiring with a nil client wired %d upstreams, want 0", len(ups))
 	}
-	ix := New(&Config{UpstreamConfig: cfg}, nil, nil)
-	if len(ix.upstreams) != 0 {
-		t.Errorf("a nil client wired %d upstreams, want 0", len(ix.upstreams))
+	ix := New(&Config{Upstreams: on(cfg)}, nil, nil)
+	if len(ix.liveUpstreams()) != 0 {
+		t.Errorf("a nil client wired %d upstreams, want 0", len(ix.liveUpstreams()))
 	}
-	items, fetched, failed := ix.fetchRaw(t.Context(), url.Values{"q": {"anything"}}, upstreamNyaa)
+	items, fetched, failed := ix.fetchRaw(t.Context(), url.Values{"q": {"anything"}}, upstreamNyaa, ix.liveConfig())
 	if items != nil || fetched != 0 || failed {
 		t.Errorf("fetchRaw with no wired upstream = (%v, %d, %v), want (nil, 0, false)", items, fetched, failed)
 	}
@@ -888,16 +887,16 @@ func TestConsumerWarningsStayIndependent(t *testing.T) {
 	log, rec := capture.New()
 	cfg := UpstreamConfig{NyaaTorznabURL: "http://prowlarr:9696/1/api"}
 	client := &http.Client{}
-	ix := New(&Config{UpstreamConfig: cfg}, log, client)
-	writer := NewFeedWriter(&FeedWriterConfig{UpstreamConfig: cfg}, log, client)
-	if len(ix.upstreams) != 1 || len(writer.harvest.upstreams) != 1 {
-		t.Fatalf("consumer upstream counts = (%d, %d), want (1, 1)", len(ix.upstreams), len(writer.harvest.upstreams))
+	ix := New(&Config{Upstreams: on(cfg)}, log, client)
+	writer := NewFeedWriter(&FeedWriterConfig{Upstreams: on(cfg)}, log, client)
+	if len(ix.liveUpstreams()) != 1 || len(writer.liveUpstreams()) != 1 {
+		t.Fatalf("consumer upstream counts = (%d, %d), want (1, 1)", len(ix.liveUpstreams()), len(writer.liveUpstreams()))
 	}
-	if ix.upstreams[0] == writer.harvest.upstreams[0] {
+	if ix.liveUpstreams()[0] == writer.liveUpstreams()[0] {
 		t.Fatal("the two consumers share one upstream instance, so they share its WARN-onset latches")
 	}
 
-	for _, u := range []*upstream{ix.upstreams[0], writer.harvest.upstreams[0]} {
+	for _, u := range []*upstream{ix.liveUpstreams()[0], writer.liveUpstreams()[0]} {
 		u.filterDownloadURLs([]item{
 			{Title: "foreign download", DownloadURL: "https://evil.example/steal"},
 			{
@@ -1097,11 +1096,11 @@ func TestDerivedTitle(t *testing.T) {
 func TestABFeedRequiresPasskey(t *testing.T) {
 	serve := func(ix *Indexer, target string) string {
 		rec := httptest.NewRecorder()
-		ix.serve(rec, httptest.NewRequest(http.MethodGet, target, nil))
+		ix.answer(rec, httptest.NewRequest(http.MethodGet, target, nil))
 		return rec.Body.String()
 	}
 
-	noKey := New(&Config{Feed: servedEmpty(), Keys: envKey("k"), ABTorznabURL: "http://prowlarr/2/api"}, nil, nil)
+	noKey := New(&Config{Feed: servedEmpty(), Keys: envKey("k"), Upstreams: on(UpstreamConfig{ABTorznabURL: "http://prowlarr/2/api"})}, nil, nil)
 	if body := serve(noKey, "/ab?t=search&apikey=k"); !strings.Contains(body, "<error") || !strings.Contains(body, "passkey") {
 		t.Errorf("ab empty-q without passkey: body = %q, want a Torznab <error> mentioning the passkey", body)
 	}
@@ -1109,7 +1108,7 @@ func TestABFeedRequiresPasskey(t *testing.T) {
 		t.Errorf("nyaa empty-q must not error: %q", body)
 	}
 
-	withKey := New(&Config{Feed: servedEmpty(), Keys: envKey("k"), ABTorznabURL: "http://prowlarr/2/api", ABPasskey: "PASSKEY"}, nil, nil)
+	withKey := New(&Config{Feed: servedEmpty(), Keys: envKey("k"), Upstreams: on(UpstreamConfig{ABTorznabURL: "http://prowlarr/2/api", ABPasskey: "PASSKEY"})}, nil, nil)
 	if body := serve(withKey, "/ab?t=search&apikey=k"); strings.Contains(body, "<error") {
 		t.Errorf("ab empty-q with passkey must not error: %q", body)
 	}
@@ -1131,12 +1130,12 @@ func TestServeUnconfiguredABServesNoPasskeyItems(t *testing.T) {
 	}}})
 	serve := func(ix *Indexer) string {
 		rec := httptest.NewRecorder()
-		ix.serve(rec, httptest.NewRequest(http.MethodGet, "/ab?t=search&apikey=k", nil))
+		ix.answer(rec, httptest.NewRequest(http.MethodGet, "/ab?t=search&apikey=k", nil))
 		return rec.Body.String()
 	}
 
 	t.Run("unconfigured AB serves the empty-feed shape", func(t *testing.T) {
-		off := startedIndexer(t, path, &Config{Keys: envKey("k"), ABPasskey: "SECRETPASSKEY"}, nil)
+		off := startedIndexer(t, path, &Config{Keys: envKey("k"), Upstreams: on(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api", ABPasskey: "SECRETPASSKEY"})}, nil)
 		body := serve(off)
 		if strings.Contains(body, "SECRETPASSKEY") {
 			t.Errorf("unconfigured AB response leaks the passkey: %q", body)
@@ -1150,7 +1149,7 @@ func TestServeUnconfiguredABServesNoPasskeyItems(t *testing.T) {
 	})
 
 	t.Run("configured AB serves the same stored feed", func(t *testing.T) {
-		on := startedIndexer(t, path, &Config{Keys: envKey("k"), ABTorznabURL: "http://prowlarr/2/api", ABPasskey: "SECRETPASSKEY"}, nil)
+		on := startedIndexer(t, path, &Config{Keys: envKey("k"), Upstreams: on(UpstreamConfig{ABTorznabURL: "http://prowlarr/2/api", ABPasskey: "SECRETPASSKEY"})}, nil)
 		body := serve(on)
 		if !strings.Contains(body, "<item>") || !strings.Contains(body, "Frieren - S01 (BD Remux 1080p) [PMR]") {
 			t.Errorf("configured AB did not serve the stored item: %q", body)
@@ -1197,22 +1196,22 @@ func TestRenderSynthesizedItem(t *testing.T) {
 // missing or wrong apikey before any capabilities document is served, and that a
 // correct key yields the exact caps shape the arrs expect.
 func TestServeRequiresAPIKeyBeforeServingCaps(t *testing.T) {
-	ix := New(&Config{Keys: envKey("secret")}, nil, nil)
+	ix := New(&Config{Keys: envKey("secret"), Upstreams: on(nyaaOnly)}, nil, nil)
 
 	bad := httptest.NewRecorder()
-	ix.serve(bad, httptest.NewRequest(http.MethodGet, "/nyaa?t=caps&apikey=wrong", nil))
+	ix.answer(bad, httptest.NewRequest(http.MethodGet, "/nyaa?t=caps&apikey=wrong", nil))
 	if bad.Body.String() != badKeyBody {
 		t.Errorf("bad apikey = %d %q, want the bad-key answer", bad.Code, bad.Body.String())
 	}
 
 	missing := httptest.NewRecorder()
-	ix.serve(missing, httptest.NewRequest(http.MethodGet, "/nyaa?t=caps", nil))
+	ix.answer(missing, httptest.NewRequest(http.MethodGet, "/nyaa?t=caps", nil))
 	if missing.Body.String() != badKeyBody {
 		t.Errorf("missing apikey = %d %q, want the bad-key answer", missing.Code, missing.Body.String())
 	}
 
 	good := httptest.NewRecorder()
-	ix.serve(good, httptest.NewRequest(http.MethodGet, "/nyaa?t=caps&apikey=secret", nil))
+	ix.answer(good, httptest.NewRequest(http.MethodGet, "/nyaa?t=caps&apikey=secret", nil))
 	if good.Code != http.StatusOK {
 		t.Errorf("good apikey status = %d, want %d; body=%q", good.Code, http.StatusOK, good.Body.String())
 	}
@@ -1479,14 +1478,14 @@ func TestParsePubDate(t *testing.T) {
 // key verifier answers API Disabled and never serves the passkey-bearing feed,
 // an absent or empty apikey included.
 func TestServeFailsClosedWithoutConfiguredAPIKey(t *testing.T) {
-	ix := New(&Config{}, nil, nil)
+	ix := New(&Config{Upstreams: on(UpstreamConfig{})}, nil, nil)
 	for _, target := range []string{
 		"/nyaa?t=caps",
 		"/nyaa?t=caps&apikey=",
 		"/ab?t=search&apikey=x",
 	} {
 		rec := httptest.NewRecorder()
-		ix.serve(rec, httptest.NewRequest(http.MethodGet, target, nil))
+		ix.answer(rec, httptest.NewRequest(http.MethodGet, target, nil))
 		if !strings.Contains(rec.Body.String(), `<error code="910" description="API Disabled: `) {
 			t.Errorf("serve(%q) with unconfigured feed_api_key = %d %q, want API Disabled", target, rec.Code, rec.Body.String())
 		}
@@ -1547,9 +1546,9 @@ func TestSearchUsesConfiguredABUpstream(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	ix := warmedIndexer(&Config{Feed: storeAt(t, path).feed, ABTorznabURL: srv.URL, ProwlarrAPIKey: "k"}, nil, srv.Client())
+	ix := warmedIndexer(&Config{Feed: storeAt(t, path).feed, Upstreams: on(UpstreamConfig{ABTorznabURL: srv.URL, ProwlarrAPIKey: "k"})}, nil, srv.Client())
 
-	items, stats, fault := ix.query(t.Context(), url.Values{"t": {"tvsearch"}, "q": {"Frieren"}}, "ab")
+	items, stats, fault := ix.query(t.Context(), url.Values{"t": {"tvsearch"}, "q": {"Frieren"}}, "ab", ix.liveConfig())
 	if len(items) != 1 {
 		t.Fatalf("ab search returned %d items, want 1 (the AB upstream must be wired)", len(items))
 	}
@@ -1562,7 +1561,7 @@ func TestSearchUsesConfiguredABUpstream(t *testing.T) {
 
 	// The nyaa scope has no configured upstream: an empty result (a standing
 	// misconfiguration), never reported as an upstream failure.
-	nyaaItems, _, nyaaFault := ix.query(t.Context(), url.Values{"t": {"tvsearch"}, "q": {"Frieren"}}, "nyaa")
+	nyaaItems, _, nyaaFault := ix.query(t.Context(), url.Values{"t": {"tvsearch"}, "q": {"Frieren"}}, "nyaa", ix.liveConfig())
 	if len(nyaaItems) != 0 || nyaaFault != nil {
 		t.Errorf("nyaa scope = %d items (fault=%+v), want 0 items and no fault", len(nyaaItems), nyaaFault)
 	}
@@ -1574,16 +1573,14 @@ func TestSearchUsesConfiguredABUpstream(t *testing.T) {
 // in-memory credential-bearing AB items) under an unrecognized scope.
 func TestFeedForUnknownScopeServesNothing(t *testing.T) {
 	ix := New(&Config{
-		NyaaTorznabURL: "http://prowlarr/1/api",
-		ABTorznabURL:   "http://prowlarr/2/api",
-		ABPasskey:      "PK",
+		Upstreams: on(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api", ABTorznabURL: "http://prowlarr/2/api", ABPasskey: "PK"}),
 	}, nil, nil)
 	seedJournal(t, ix, upstreamNyaa, journalItem{Title: "n"})
 	seedJournal(t, ix, upstreamAB, journalItem{Title: "a"})
-	if got := ix.feedFor("other", requesterAny); got != nil {
+	if got := ix.feedFor("other", requesterAny, ix.liveConfig()); got != nil {
 		t.Errorf("feedFor(unknown scope) = %+v, want nil", got)
 	}
-	if got := ix.feedFor("", requesterAny); got != nil {
+	if got := ix.feedFor("", requesterAny, ix.liveConfig()); got != nil {
 		t.Errorf("feedFor(empty scope) = %+v, want nil", got)
 	}
 }
@@ -1615,10 +1612,10 @@ func TestFeedForExpandsAFilmTwinIntoTwoWireItems(t *testing.T) {
 	plain.SonarrTitle, plain.SonarrGUID = "", ""
 	plain.GUID, plain.Key = "https://nyaa.si/view/99", "nyaa:99"
 
-	ix := New(&Config{NyaaTorznabURL: "http://prowlarr/1/api"}, nil, nil)
+	ix := New(&Config{Upstreams: on(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"})}, nil, nil)
 	seedJournal(t, ix, upstreamNyaa, stored, plain)
 
-	got := ix.feedFor(upstreamNyaa, requesterAny)
+	got := ix.feedFor(upstreamNyaa, requesterAny, ix.liveConfig())
 	if len(got) != 3 {
 		t.Fatalf("feedFor = %d items, want 3 (the twin-bearing record expands to two, the plain one to itself)", len(got))
 	}
@@ -1639,30 +1636,27 @@ func TestFeedForExpandsAFilmTwinIntoTwoWireItems(t *testing.T) {
 	}
 }
 
-// TestNewCopiesConfig pins New's defensive Config snapshot, the invariant the unlocked
-// per-request config reads rest on (server.go's feed_api_key / ab_torznab_url gates,
-// query.go's per-scope upstream checks and the start snapshot's AB link derivation all read the
-// narrowed ix.keys / ix.enablement values with no lock, safe only because they are
-// by-value copies taken once in New). A caller that reuses or clears its Config after
-// construction must therefore change nothing the server serves: the construction-time
-// feed key still authorizes, and a CONFIGURED AnimeBytes tracker still answers the
-// missing-passkey nudge rather than the unconfigured-tracker empty feed.
+// TestNewCopiesConfig pins New's copy of its Config, which the unlocked
+// per-request reads of ix.keys and ix.wire rest on: a caller that reuses or
+// clears its Config after construction changes nothing the server serves.
+// The construction-time feed key still authorizes, and a CONFIGURED
+// AnimeBytes tracker still answers the missing-passkey nudge rather than the
+// unconfigured-tracker empty feed.
 func TestNewCopiesConfig(t *testing.T) {
-	cfg := &Config{Keys: envKey("k"), ABTorznabURL: "http://prowlarr/2/api"}
+	cfg := &Config{Keys: envKey("k"), Upstreams: on(UpstreamConfig{ABTorznabURL: "http://prowlarr/2/api"})}
 	ix := New(cfg, nil, nil)
 
 	// The caller reuses (or clears) its Config after construction.
-	cfg.Keys = nil
-	cfg.ABTorznabURL = ""
+	cfg.Keys, cfg.Live = nil, nil
 
 	rec := httptest.NewRecorder()
-	ix.serve(rec, httptest.NewRequest(http.MethodGet, "/nyaa?t=caps&apikey=k", nil))
+	ix.answer(rec, httptest.NewRequest(http.MethodGet, "/nyaa?t=caps&apikey=k", nil))
 	if rec.Code != http.StatusOK {
 		t.Errorf("caps after the caller blanked its Keys = %d, want 200 (New must snapshot the config values by value)", rec.Code)
 	}
 
 	rec = httptest.NewRecorder()
-	ix.serve(rec, httptest.NewRequest(http.MethodGet, "/ab?t=search&apikey=k", nil))
+	ix.answer(rec, httptest.NewRequest(http.MethodGet, "/ab?t=search&apikey=k", nil))
 	if body := rec.Body.String(); !strings.Contains(body, "<error") || !strings.Contains(body, "passkey") {
 		t.Errorf("ab empty-q body after the caller blanked ab_torznab_url = %q, want the configured-tracker missing-passkey <error>", body)
 	}
@@ -1678,17 +1672,17 @@ func TestNewCopiesConfig(t *testing.T) {
 func TestRejectionLinesNameTheClientIP(t *testing.T) {
 	log, rec := capture.New()
 	ix := New(&Config{
-		Keys:           envKey("secret"),
-		NyaaTorznabURL: "http://prowlarr/1/api",
+		Keys:      envKey("secret"),
+		Upstreams: on(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"}),
 	}, log, nil)
 
 	badKey := httptest.NewRequest(http.MethodGet, "/nyaa?t=caps&apikey=wrong", nil)
 	badKey.RemoteAddr = "192.0.2.10:54321"
-	ix.serve(httptest.NewRecorder(), badKey)
+	ix.answer(httptest.NewRecorder(), badKey)
 
 	noScope := httptest.NewRequest(http.MethodGet, "/other?t=caps&apikey=secret", nil)
 	noScope.RemoteAddr = "192.0.2.11:12345"
-	ix.serve(httptest.NewRecorder(), noScope)
+	ix.answer(httptest.NewRecorder(), noScope)
 
 	// Both rejections share one message, so read the attrs record by record
 	// rather than through the first-match accessors.
@@ -1727,10 +1721,10 @@ func TestRejectionLinesNameTheClientIP(t *testing.T) {
 // reading as "the gate was simply removed".
 func TestDisabledTrackerFeedIsNotGatedBySnapshotState(t *testing.T) {
 	// Nyaa on, AnimeBytes off.
-	ix := New(&Config{Feed: &Feed{}, NyaaTorznabURL: "http://prowlarr/1/api"}, nil, nil)
+	ix := New(&Config{Feed: &Feed{}, Upstreams: on(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"})}, nil, nil)
 
 	rss := url.Values{}
-	items, stats, fault := ix.query(t.Context(), rss, upstreamAB)
+	items, stats, fault := ix.query(t.Context(), rss, upstreamAB, ix.liveConfig())
 	if fault != nil {
 		t.Errorf("disabled tracker RSS fault = %+v, want none (the off switch is config, not snapshot state)", fault)
 	}
@@ -1740,7 +1734,7 @@ func TestDisabledTrackerFeedIsNotGatedBySnapshotState(t *testing.T) {
 	if !stats.answered || !stats.feed {
 		t.Errorf("disabled tracker RSS stats = %+v, want an answered feed request", stats)
 	}
-	if _, _, fault := ix.query(t.Context(), rss, upstreamNyaa); fault == nil {
+	if _, _, fault := ix.query(t.Context(), rss, upstreamNyaa, ix.liveConfig()); fault == nil {
 		t.Error("configured tracker RSS fault = nil while nothing has loaded, want the snapshot-unavailable fault")
 	}
 }

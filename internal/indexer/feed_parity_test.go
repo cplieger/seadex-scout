@@ -144,8 +144,9 @@ func replayRecording(tb testing.TB, in *recInputs, info func(int) EntryInfo, lat
 	}
 	srv := emptyRSSUpstream(tb)
 	ix := New(&Config{
-		Keys: envKey("k"), Feed: fs.feed,
-		NyaaTorznabURL: srv.URL + "/1/api", ABTorznabURL: srv.URL + "/2/api", ProwlarrAPIKey: "pk", ABPasskey: in.ABPasskey,
+		Keys:      envKey("k"),
+		Feed:      fs.feed,
+		Upstreams: on(UpstreamConfig{NyaaTorznabURL: srv.URL + "/1/api", ABTorznabURL: srv.URL + "/2/api", ProwlarrAPIKey: "pk", ABPasskey: in.ABPasskey}),
 	}, slog.New(slog.DiscardHandler), srv.Client())
 	ix.now = func() time.Time { return at }
 	return ix
@@ -209,7 +210,7 @@ func TestStartSnapshotServesTheStoredFeed(t *testing.T) {
 	fs.seedLedger(t, "nyaa:0")
 	up := UpstreamConfig{NyaaTorznabURL: in.NyaaURL, ABTorznabURL: in.ABURL, ABPasskey: in.ABPasskey}
 	fs.publish(t, fs.writer(up, in.Now), in.entries(), FeedInfo{Entry: in.info}, nil)
-	snap, err := fs.tables.LoadSnapshot(t.Context(), fs.st, in.ABPasskey, nil)
+	snap, err := fs.tables.LoadSnapshot(t.Context(), fs.st, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,8 +222,9 @@ func TestStartSnapshotServesTheStoredFeed(t *testing.T) {
 	srv := emptyRSSUpstream(t)
 	server := func(f *Feed) *Indexer {
 		return New(&Config{
-			Keys: envKey("k"), Feed: f,
-			NyaaTorznabURL: srv.URL + "/1/api", ABTorznabURL: srv.URL + "/2/api", ProwlarrAPIKey: "pk", ABPasskey: in.ABPasskey,
+			Keys:      envKey("k"),
+			Feed:      f,
+			Upstreams: on(UpstreamConfig{NyaaTorznabURL: srv.URL + "/1/api", ABTorznabURL: srv.URL + "/2/api", ProwlarrAPIKey: "pk", ABPasskey: in.ABPasskey}),
 		}, slog.New(slog.DiscardHandler), srv.Client())
 	}
 	published, restarted := server(fs.feed), server(started)
@@ -265,7 +267,7 @@ func BenchmarkTorznabRSS(b *testing.B) {
 		b.Fatalf("the feed serves %d items, want %d", n, benchFeedItems)
 	}
 	srv := emptyRSSUpstream(b)
-	ix := New(&Config{Keys: envKey("k"), Feed: fs.feed, NyaaTorznabURL: srv.URL + "/1/api", ProwlarrAPIKey: "pk"},
+	ix := New(&Config{Keys: envKey("k"), Feed: fs.feed, Upstreams: on(UpstreamConfig{NyaaTorznabURL: srv.URL + "/1/api", ProwlarrAPIKey: "pk"})},
 		slog.New(slog.DiscardHandler), srv.Client())
 	b.ReportAllocs()
 	for b.Loop() {

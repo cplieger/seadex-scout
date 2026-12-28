@@ -15,13 +15,20 @@ import (
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
+// nyaaOn is a live Indexer configuration with only the Nyaa scope on.
+func nyaaOn() *indexer.UpstreamConfig {
+	return &indexer.UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"}
+}
+
 // publishFeed runs one catalogue pass of the feed over entries and writes it
 // in its own publish transaction.
 func publishFeed(t *testing.T, st *store.Store, ss storeSchema, entries []seadex.Entry, info indexer.FeedInfo) {
 	t.Helper()
 	w := indexer.NewFeedWriter(&indexer.FeedWriterConfig{
-		Store: st, Tables: ss.feed, Feed: &indexer.Feed{},
-		NyaaTorznabURL: "http://prowlarr/1/api",
+		Store:  st,
+		Tables: ss.feed,
+		Feed:   &indexer.Feed{},
+		Live:   nyaaOn,
 	}, nil, nil)
 	p, err := w.Catalogue(t.Context(), entries, info)
 	if err != nil {
@@ -205,8 +212,7 @@ func TestStateSavePrunesTheFeedLedgerByTheFullCheck(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = db.Close() })
 			w := indexer.NewFeedWriter(&indexer.FeedWriterConfig{
-				Store: db.db, Tables: d.schema.feed, Feed: &indexer.Feed{},
-				NyaaTorznabURL: "http://prowlarr/1/api",
+				Store: db.db, Tables: d.schema.feed, Feed: &indexer.Feed{}, Live: nyaaOn,
 			}, nil, nil)
 			stored := []seadex.Entry{gone, listed}
 			save := func(entries []seadex.Entry, window, fetched bool) {

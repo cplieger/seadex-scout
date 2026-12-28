@@ -36,10 +36,8 @@ func TestGatedRoutesOverHTTP(t *testing.T) {
 	public := strings.TrimPrefix(site.public, "https://")
 	owner.savePart(t, public, "connections", wire.ConnectionsSave{Sonarr: wire.ArrConnectionSave{APIKey: new(sonarrKey), URL: u.Sonarr.URL(), Enabled: true}})
 	owner.savePart(t, public, "indexer", wire.IndexerSave{ProwlarrKey: new(prowlarrKey), NyaaTorznabURL: u.Prowlarr.URL() + "/1/api"})
-	// The Torznab feed is set up at the start.
-	site.d.stop(t)
-	site.d = startDaemonAt(t, site.env, site.d.addr)
-	site.d.waitPass(t, passes.KindQuick, 1)
+	// The save turned the Nyaa feed on, so a re-evaluate follows it.
+	site.d.waitPass(t, passes.KindReevaluate, 1)
 	reader, readerID := owner.mintScoped(t, "reader", "read")
 	operator, _ := owner.mintScoped(t, "operator", "operate")
 	admin, _ := owner.mintScoped(t, "admin", "admin")
@@ -82,7 +80,7 @@ func TestGatedRoutesOverHTTP(t *testing.T) {
 		if resp.StatusCode != http.StatusAccepted || decodeAs[wire.PassCancelled](t, "the cancel", body).State != wire.CancelStopping {
 			t.Fatalf("DELETE the running pass with the operate key = %d %s, want 202 stopping", resp.StatusCode, body)
 		}
-		site.d.waitPass(t, passes.KindFull, 1)
+		site.d.waitPass(t, passes.KindFull, 2)
 	})
 
 	t.Run("an admin key manages feed keys: shown once, revoked from the next read", func(t *testing.T) {

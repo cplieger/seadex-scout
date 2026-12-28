@@ -87,7 +87,7 @@ func TestCyclePartialWalkStreak(t *testing.T) {
 				},
 				failEpisodes: map[int]bool{8: true},
 			}
-			s := New(&Deps{
+			s := newScout(&Deps{
 				Logger:       logger,
 				Store:        store,
 				Library:      arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
@@ -143,7 +143,7 @@ func TestCycleSeaDexFailureSanitizesLoggedError(t *testing.T) {
 		Mapping: frierenMappingCache(),
 	}}
 	sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
-	s := New(&Deps{
+	s := newScout(&Deps{
 		Logger:  logger,
 		Store:   store,
 		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
@@ -185,7 +185,7 @@ func TestCycleSeaDexFailureSanitizesLoggedError(t *testing.T) {
 // reason that does not say which arr leaves an operator with nothing to fix.
 func TestCycleTagFilterEmptiedSideClosesDegraded(t *testing.T) {
 	newScout := func(logger *slog.Logger, sonarr *fakeSonarr, include []string) *Scout {
-		return New(&Deps{
+		return newScout(&Deps{
 			Logger: logger,
 			Store: &fakeStore{st: State{
 				Mapping: twoRecordMappingCache(),
@@ -251,7 +251,7 @@ func TestWarnCatalogueLinkQuality(t *testing.T) {
 	}
 
 	logger, recorder := capture.New()
-	New(&Deps{Logger: logger}).warnCatalogueLinkQuality(entries)
+	newScout(&Deps{Logger: logger}).warnCatalogueLinkQuality(entries)
 
 	const (
 		aggregate = "seadex torrent URLs unusable; affected findings and feed items carry no release link"
@@ -304,7 +304,7 @@ func TestWarnCatalogueLinkQualitySilentWhenEveryLinkPublishes(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			logger, recorder := capture.New()
-			New(&Deps{Logger: logger}).warnCatalogueLinkQuality(entries)
+			newScout(&Deps{Logger: logger}).warnCatalogueLinkQuality(entries)
 			for _, msg := range []string{
 				"seadex torrent URLs unusable; affected findings and feed items carry no release link",
 				"seadex trackers unknown to this build; add them to seadex-scout's tracker table to publish their links",
