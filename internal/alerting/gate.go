@@ -82,9 +82,9 @@ func (t *Tables) gateCopy(tx *store.Tx, c *judged, now store.Millis) (forfeit bo
 		rel.Class = class
 		k := rel.Key()
 		firing = k.Finding
-		wrote, err := t.announce(tx, k, &rel, c, now)
-		if err != nil {
-			return false, err
+		wrote, aerr := t.announce(tx, k, &rel, c, now)
+		if aerr != nil {
+			return false, aerr
 		}
 		forfeit = wrote && c.Baseline
 	}
@@ -99,7 +99,7 @@ func (t *Tables) gateCopy(tx *store.Tx, c *judged, now store.Millis) (forfeit bo
 
 // announce writes k's finding when the ledger has none, and reports whether
 // it wrote.
-func (t *Tables) announce(tx *store.Tx, k Key, rel *Release, c *judged, now store.Millis) (bool, error) {
+func (*Tables) announce(tx *store.Tx, k Key, rel *Release, c *judged, now store.Millis) (bool, error) {
 	known, err := store.Value[bool](tx.Read(), "select exists (select 1 from alerts where al_id = ? and arr = ? and finding = ?)",
 		k.AniListID, k.Arr, k.Finding)
 	if err != nil || known {
@@ -107,7 +107,7 @@ func (t *Tables) announce(tx *store.Tx, k Key, rel *Release, c *judged, now stor
 	}
 	releases := slices.Compact(slices.Sorted(slices.Values(rel.Releases)))
 	if c.Baseline {
-		_, err := tx.Exec("insert into alerts (al_id, arr, finding, releases, forfeited) values (?, ?, ?, ?, 1)",
+		_, err = tx.Exec("insert into alerts (al_id, arr, finding, releases, forfeited) values (?, ?, ?, ?, 1)",
 			k.AniListID, k.Arr, k.Finding, store.JSON(releases))
 		return true, err
 	}

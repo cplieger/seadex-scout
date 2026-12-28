@@ -30,7 +30,7 @@ type feedPublisher struct {
 func newFeedPublisher(f *readsFixture) *feedPublisher {
 	p := &feedPublisher{f: f}
 	p.w = indexer.NewFeedWriter(&indexer.FeedWriterConfig{
-		Store: f.st, Tables: f.rd.FeedItems, Feed: &indexer.Feed{},
+		Store: f.st, Tables: &indexer.Tables{}, Feed: &indexer.Feed{},
 		Now:            func() time.Time { return p.now },
 		NyaaTorznabURL: "http://prowlarr/1/api", ABTorznabURL: "http://prowlarr/2/api", ABPasskey: "test-passkey",
 	}, slog.New(slog.DiscardHandler), nil)
@@ -99,19 +99,22 @@ func seedReleases(t *testing.T, f *readsFixture) {
 				return err
 			}
 		}
-		at := readsT0.Add(-90 * time.Minute)
-		for _, g := range []grablog.HistoryGrab{
-			{Arr: "sonarr", FeedItem: "nyaa:1", Copy: view.Key{Arr: "sonarr", AniListID: 1}, DownloadID: "dl-1", GUID: "g-1", Episode: 1},
-			{Arr: "radarr", FeedItem: "nyaa:2", Copy: view.Key{Arr: "radarr", AniListID: 2}, DownloadID: "dl-2", GUID: "g-2"},
-		} {
-			g.Date, g.TickStart, g.ItemID, g.Title = at, at, g.Copy.AniListID, "grabbed "+g.FeedItem
-			if _, err := f.rd.Grabs.Apply(tx, g); err != nil {
-				return err
-			}
-		}
-		_, err := f.rd.Grabs.Apply(tx, grablog.HistoryEnd{Date: at.Add(time.Minute), Arr: "sonarr", DownloadID: "dl-1", End: grablog.EndImported, Episode: 1})
-		return err
+		return nil
 	})
+	frieren, lookBack := releaseGrab("nyaa:1", "sonarr", 1), releaseGrab("nyaa:2", "radarr", 2)
+	frieren.State = grablog.Imported
+	f.rd.Grabs.Heard("sonarr", []grablog.Download{frieren})
+	f.rd.Grabs.Heard("radarr", []grablog.Download{lookBack})
+}
+
+// releaseGrab is arr's grab of the feed item for its copy of alID, 90
+// minutes ago.
+func releaseGrab(item, arr string, alID int) grablog.Download {
+	at := readsT0.Add(-90 * time.Minute)
+	return grablog.Download{
+		RecordID: alID, At: at, GrabbedAt: at, State: grablog.Grabbed, FeedItem: item, GUID: "g-" + item, DownloadID: "dl-" + item,
+		Copy: view.Key{Arr: arr, AniListID: alID}, Item: alID, Title: "grabbed " + item,
+	}
 }
 
 func releaseKeys(items []wire.ReleaseItem) []string {
@@ -218,6 +221,23 @@ func TestReleasesFilters(t *testing.T) {
 	}
 }
 
+// TestReleasesUnheardArr: with no answer of an arr, its lines are unknown,
+// never not_grabbed.
+func TestReleasesUnheardArr(t *testing.T) {
+	f := newReadsFixture(t)
+	seedReleases(t, f)
+	f.rd.Grabs.Heard("sonarr", nil)
+	for query, want := range map[string][]string{
+		"status=unknown":     {"nyaa:4", "ab:3", "nyaa:1"},
+		"status=not_grabbed": {},
+		"status=grabbed":     {"nyaa:2"},
+	} {
+		if got := releaseKeys(f.releasesPage(t, query).Items); !slices.Equal(got, want) {
+			t.Errorf("%s = %v, want %v", query, got, want)
+		}
+	}
+}
+
 // TestReleasesPaging pins the route's pager: one item a page walks every
 // item once with its offset, a newer cursor pages back, and a commit
 // between two reads shifts no page.
@@ -248,15 +268,10 @@ func TestReleasesPaging(t *testing.T) {
 	if !slices.Equal(releaseKeys(back.Items), []string{"nyaa:4"}) || back.Offset != 0 {
 		t.Errorf("newer than page 2 = %v, offset %d", releaseKeys(back.Items), back.Offset)
 	}
-	f.write(t, func(tx *store.Tx) error {
-		_, err := f.rd.Grabs.Apply(tx, grablog.HistoryGrab{
-			Date: readsT0, TickStart: readsT0, Arr: "sonarr", FeedItem: "nyaa:4", DownloadID: "dl-4", GUID: "g-4",
-		})
-		return err
-	})
+	f.rd.Grabs.Heard("sonarr", []grablog.Download{releaseGrab("nyaa:4", "sonarr", 4), releaseGrab("nyaa:1", "sonarr", 1)})
 	again := f.releasesPage(t, "limit=1&cursor="+url.QueryEscape(second.NextCursor))
 	if !slices.Equal(releaseKeys(again.Items), []string{"nyaa:2"}) || again.Offset != 2 {
-		t.Errorf("after a new grab record = %v, offset %d", releaseKeys(again.Items), again.Offset)
+		t.Errorf("after a new grab = %v, offset %d", releaseKeys(again.Items), again.Offset)
 	}
 }
 
@@ -320,7 +335,7 @@ func TestReleasesRefusals(t *testing.T) {
 }
 
 // TestReleasesTwinLines pins a film served to Sonarr through its twin: one
-// line per arr, each with its own copy and grab record, and a filter that
+// line per arr, each with its own copy and grab, and a filter that
 // matches when either line does.
 func TestReleasesTwinLines(t *testing.T) {
 	f := newReadsFixture(t)
@@ -331,18 +346,13 @@ func TestReleasesTwinLines(t *testing.T) {
 	k := view.Key{Arr: "radarr", AniListID: 5}
 	f.write(t, func(tx *store.Tx) error {
 		c := &view.Copy{Shape: view.ShapeJudged, Title: "Kizumonogatari", Item: 5, Judged: view.Judged{Verdict: "have_best", Monitored: true}}
-		if _, err := f.rd.View.Put(tx, k, c, view.PutOptions{Now: readsT0}); err != nil {
-			return err
-		}
-		at := readsT0.Add(-30 * time.Minute)
-		if _, err := f.rd.Grabs.Apply(tx, grablog.HistoryGrab{
-			Date: at, TickStart: at, Arr: "radarr", FeedItem: "nyaa:5", Copy: k, ItemID: 5, DownloadID: "dl-5", GUID: "g-5",
-		}); err != nil {
-			return err
-		}
-		_, err := f.rd.Grabs.Apply(tx, grablog.HistoryEnd{Date: at.Add(time.Minute), Arr: "radarr", DownloadID: "dl-5", End: grablog.EndImported})
+		_, err := f.rd.View.Put(tx, k, c, view.PutOptions{Now: readsT0})
 		return err
 	})
+	grab := releaseGrab("nyaa:5", "radarr", 5)
+	grab.State = grablog.Imported
+	f.rd.Grabs.Heard("sonarr", []grablog.Download{})
+	f.rd.Grabs.Heard("radarr", []grablog.Download{grab})
 
 	got := f.releasesPage(t, "")
 	if len(got.Items) != 1 {

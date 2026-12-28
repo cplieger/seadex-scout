@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"maps"
-	"path/filepath"
 	"slices"
 	"testing"
 	"testing/synctest"
@@ -13,29 +12,12 @@ import (
 
 	"github.com/cplieger/go/scheduler/trigger"
 	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/sqlitestore"
+	sqlitetest "github.com/cplieger/go/sqlitestore/storetest"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
-
-// openRunsWith opens a runs store with o.
-func openRunsWith(t *testing.T, o store.Options) *runsFixture {
-	t.Helper()
-	s, err := store.NewSchema()
-	if err != nil {
-		t.Fatal(err)
-	}
-	runs, err := passes.Declare(s, time.Now, func(s string) string { return s })
-	if err != nil {
-		t.Fatal(err)
-	}
-	o.Build = "test"
-	st, err := store.Open(filepath.Join(t.TempDir(), "seadex-scout.db"), s, o)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
-	return &runsFixture{st: st, runs: runs}
-}
 
 func (f *runsFixture) executor(t *testing.T, run passes.RunFunc) *passes.Executor {
 	t.Helper()
@@ -62,7 +44,7 @@ func TestExecutor_RunRows(t *testing.T) {
 			if rec.Kind != passes.KindFull || rec.Trigger != passes.SourceUI || !rec.Queued.Equal(queued) {
 				t.Errorf("record = %+v, want a full check from the UI queued at %v", rec, queued)
 			}
-			if !rec.Started.Equal(queued) || !rec.At.Equal(queued.Add(time.Minute)) || rec.Result != passes.ResultOK || rec.Seq == 0 {
+			if !rec.Started.Equal(queued) || !rec.At.Equal(queued.Add(time.Minute)) || rec.Result != passes.ResultOK {
 				t.Errorf("record = %+v, want started at once, finished ok a minute later with a seq", rec)
 			}
 			if got := ex.LastFinished(); !got.Equal(rec.At) {
@@ -279,15 +261,14 @@ func TestExecutor_RunRows(t *testing.T) {
 }
 
 func TestExecutor_FinishInThePublish(t *testing.T) {
-	opPublish := store.Op{Name: "test.publish", Kind: store.KindPublish}
-
 	t.Run("the publish's finish is the run's one finish and moves the deadline after its commit", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			lines := capture.Default(t)
 			f := openRuns(t)
 			var inTx, before time.Time
+			var published uint64
 			ex := f.executor(t, func(ctx context.Context, req passes.Request) passes.Outcome {
-				err := f.st.Write(ctx, opPublish, func(tx *store.Tx) error {
+				err := f.st.Write(ctx, opTestPublish, func(tx *store.Tx) error {
 					if err := req.FinishIn(tx, &passes.Finish{Result: passes.ResultOK, Counts: passes.Counts{Judged: 7}, Compared: true}); err != nil {
 						return err
 					}
@@ -297,6 +278,7 @@ func TestExecutor_FinishInThePublish(t *testing.T) {
 				if err != nil {
 					t.Errorf("publish: %v", err)
 				}
+				published = storetest.Rev(t, f.st)
 				time.Sleep(time.Second)
 				return passes.Outcome{OK: true}
 			})
@@ -314,8 +296,8 @@ func TestExecutor_FinishInThePublish(t *testing.T) {
 			if got := lines.AttrValuesExact("pass finished", "stored"); !slices.Equal(got, []string{"true"}) {
 				t.Errorf("pass finished lines' stored = %q, want one line, [true]", got)
 			}
-			if h := f.head(t); h != row.Seq {
-				t.Errorf("head = %d, want the publish's seq %d: the executor wrote a second finish", h, row.Seq)
+			if rev := storetest.Rev(t, f.st); rev != published {
+				t.Errorf("revision = %d, want the publish's %d: the executor wrote a second finish", rev, published)
 			}
 		})
 	})
@@ -326,7 +308,7 @@ func TestExecutor_FinishInThePublish(t *testing.T) {
 			f := openRuns(t)
 			refused := errors.New("refused")
 			ex := f.executor(t, func(ctx context.Context, req passes.Request) passes.Outcome {
-				_ = f.st.Write(ctx, opPublish, func(tx *store.Tx) error {
+				_ = f.st.Write(ctx, opTestPublish, func(tx *store.Tx) error {
 					if err := req.FinishIn(tx, &passes.Finish{Result: passes.ResultOK}); err != nil {
 						return err
 					}
@@ -365,7 +347,6 @@ func passFinished(t *testing.T, rec *capture.Recorder, keys ...string) map[strin
 var countKeys = []string{"judged", "changed", "states", "findings", "items", "specials", "removed"}
 
 func TestExecutor_PassFinishedLine(t *testing.T) {
-	opPublish := store.Op{Name: "test.publish", Kind: store.KindPublish}
 	keys := append([]string{"outcome", "result", "reasons", "duration_ms", "skipped_arrs"}, countKeys...)
 
 	t.Run("a published finish names its outcome, duration, skipped arrs and counts", func(t *testing.T) {
@@ -376,7 +357,7 @@ func TestExecutor_PassFinishedLine(t *testing.T) {
 				time.Sleep(30 * time.Second)
 				req.Reached("catalogue_fetched")
 				time.Sleep(time.Minute)
-				err := f.st.Write(ctx, opPublish, func(tx *store.Tx) error {
+				err := f.st.Write(ctx, opTestPublish, func(tx *store.Tx) error {
 					return req.FinishIn(tx, &passes.Finish{
 						Result: passes.ResultDegraded, Reasons: []string{"arr-skipped"},
 						Skipped:  []passes.Skip{{Arr: "sonarr-anime", Reason: "unreachable"}, {Arr: "radarr", Reason: "unreachable"}},
@@ -457,20 +438,21 @@ func TestExecutor_PassFinishedLine(t *testing.T) {
 func TestExecutor_AFinishThatCannotCommit(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rec := capture.Default(t)
-		var failFinish bool
-		f := openRunsWith(t, store.Options{CommitFault: func(ctx context.Context) error {
-			if op, _ := store.OpOf(ctx); failFinish && op == passes.OpRunFinish.Name {
-				return errors.New("disk full")
+		var db *sqlitestore.DB
+		f := openRuns(t, storetest.File(&db))
+		full := false
+		ex := f.executor(t, func(context.Context, passes.Request) passes.Outcome {
+			if full {
+				sqlitetest.RefuseSaves(t, db, errors.New("disk full"))
 			}
-			return nil
-		}})
-		ex := f.executor(t, func(context.Context, passes.Request) passes.Outcome { return passes.Outcome{OK: true} })
+			return passes.Outcome{OK: true}
+		})
 		tk := submit(t, ex, passes.KindFull)
 		synctest.Wait()
 		result(t, tk)
 		first := ex.LastFinished()
 
-		failFinish = true
+		full = true
 		time.Sleep(time.Hour)
 		tk = submit(t, ex, passes.KindFull)
 		synctest.Wait()
@@ -522,9 +504,9 @@ func TestFirstPass(t *testing.T) {
 		facts passes.StartFacts
 		want  passes.Kind
 	}{
-		"a new file":                                {passes.StartFacts{Now: now, Rebuilt: true}, passes.KindFull},
+		"a new file":                                {passes.StartFacts{Now: now, NoCatalogue: true}, passes.KindFull},
 		"no completed full check yet":               {passes.StartFacts{Now: now}, passes.KindFull},
-		"a rebuilt namespace with a recent full":    {passes.StartFacts{Now: now, CompletedFull: now.Add(-time.Hour), Rebuilt: true}, passes.KindFull},
+		"no catalogue with a recent full":           {passes.StartFacts{Now: now, CompletedFull: now.Add(-time.Hour), NoCatalogue: true}, passes.KindFull},
 		"a completed full check just over 24 h old": {passes.StartFacts{Now: now, CompletedFull: now.Add(-24*time.Hour - time.Millisecond)}, passes.KindFull},
 		"a completed full check exactly 24 h old":   {passes.StartFacts{Now: now, CompletedFull: now.Add(-24 * time.Hour)}, passes.KindQuick},
 		"a stale full check and a new build":        {passes.StartFacts{Now: now, CompletedFull: now.Add(-25 * time.Hour), BuildChanged: true}, passes.KindFull},

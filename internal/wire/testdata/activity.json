@@ -1,53 +1,44 @@
 {
   "totals": {
-    "grabs": 1,
-    "problems_open": 1,
-    "problems_ended": 0,
+    "grabs": 3,
     "copies_removed": 2
   },
   "items": [
     {
       "grab": {
-        "created_at": "2026-11-09T12:00:00Z",
-        "state_at": "2026-11-09T14:30:00Z",
+        "at": "2026-11-09T14:30:00Z",
         "grabbed_at": "2026-11-09T12:00:00Z",
         "progress": 42,
+        "id": "sonarr-7",
         "arr": "sonarr",
         "source": "feed",
         "state": "downloading",
-        "step": "downloading",
         "title": "[Best] Frieren S01",
         "indexer": "seadex-scout (Nyaa)",
         "step_message": [
           "Downloading"
         ],
-        "id": 7,
-        "seq": 90300,
         "al_id": 154587,
         "item": 501,
-        "episode_count": 28,
-        "imported_count": 0,
-        "in_progress": true,
-        "baseline": false
+        "in_progress": true
       },
-      "kind": "grab",
-      "seq": 90300
+      "kind": "grab"
     },
     {
-      "problem": {
-        "started": "2026-11-09T12:00:00Z",
-        "failure": {
-          "code": "arr_unreachable",
-          "cause": "refused"
-        },
-        "component": "arr:sonarr",
-        "arr": "sonarr",
-        "reason": "walk_failed",
-        "worst": "failing",
-        "id": 12
+      "grab": {
+        "at": "2026-11-09T14:30:00Z",
+        "grabbed_at": "2026-11-09T12:00:00Z",
+        "id": "radarr-9",
+        "arr": "radarr",
+        "source": "feed",
+        "state": "failed",
+        "title": "A special",
+        "message": "The download was stalled",
+        "al_id": 2,
+        "item": 77,
+        "in_progress": false
       },
-      "kind": "problem",
-      "seq": 90200
+      "kind": "grab"
     },
     {
       "run": {
@@ -111,8 +102,29 @@
         "new_items": 4,
         "baseline": false
       },
-      "kind": "pass",
-      "seq": 90100
+      "kind": "pass"
+    },
+    {
+      "grab": {
+        "at": "2026-11-09T12:00:00Z",
+        "failure": {
+          "code": "arr_status",
+          "detail": "bad title",
+          "status": 400
+        },
+        "id": "attempt-5",
+        "arr": "sonarr",
+        "source": "ui",
+        "state": "refused",
+        "title": "[Best] Frieren S01",
+        "tier": "best",
+        "rejections": [
+          "Not enough free space"
+        ],
+        "al_id": 154587,
+        "in_progress": false
+      },
+      "kind": "grab"
     }
   ],
   "next_cursor": "c2VhbGVkLW5leHQ",

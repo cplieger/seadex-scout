@@ -210,6 +210,26 @@ func TestExecutor_CancelledFinishDoesNotBeat(t *testing.T) {
 	})
 }
 
+// A clock set back leaves an older run's finish the newest one; the loop is
+// alive all the same.
+func TestExecutor_BeatsAfterTheClockWasSetBack(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		capture.Default(t)
+		f := openRuns(t)
+		f.ran(t, passes.KindQuick, passes.ResultOK, time.Now().Add(time.Hour))
+		var beats atomic.Int32
+		ex := passes.NewExecutor(func(context.Context, passes.Request) passes.Outcome { return passes.Outcome{OK: true} },
+			f.st, f.runs, passes.WithBeat(func() { beats.Add(1) }))
+		startExecutor(t, ex)
+		tk := submit(t, ex, passes.KindQuick)
+		synctest.Wait()
+		result(t, tk)
+		if n := beats.Load(); n != 1 {
+			t.Errorf("%d beats after one OK finish, want 1", n)
+		}
+	})
+}
+
 func TestExecutor_CancelSocketRequest(t *testing.T) {
 	capture.Default(t)
 	f := openRuns(t)

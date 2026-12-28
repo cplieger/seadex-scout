@@ -61,7 +61,7 @@ export function createReleasesStore(): ReleasesStore {
   const items = createCollection<ReleaseItem>((i) => i.key);
   const page = signal<ReleasesPage | null>(null);
   const at = signal<At | null>(null);
-  const kinds: readonly ChangeKind[] = ["feed", "grabs"];
+  const kinds: readonly ChangeKind[] = ["feed", "copy", "grabs"];
   let asked: ReleasesListArgs = {};
   const fetchPage = latest(releasesList, (r) => {
     if (r.ok) {

@@ -76,7 +76,7 @@ func copyID(k view.Key) string { return strconv.Itoa(k.AniListID) + ":" + k.Arr 
 func offers(*view.Copy) wire.CopyOffers { return wire.CopyOffers{} }
 
 // projectCopy is c as the wire carries it, with its arr item's alternative
-// titles and its current grab record.
+// titles and its current grab.
 func projectCopy(k view.Key, c *view.Copy, alt []string, grab *wire.GrabRecord) wire.Copy {
 	j := &c.Judged
 	out := wire.Copy{

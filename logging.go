@@ -13,13 +13,11 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/envx"
 	"github.com/cplieger/go/filesafe"
 	"github.com/cplieger/go/httpclient"
 	httpclientv2 "github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/slogx"
-	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
 
@@ -127,10 +125,6 @@ type namedSentinel struct {
 	kind string
 }
 
-// storeSentinelNames names the store's sentinels, which wirespec's store
-// owner keys by position, by their variable.
-var storeSentinelNames = map[error]string{bolttable.ErrCommit: "ErrCommit", store.ErrStopping: "ErrStopping", bolttable.ErrCorrupt: "ErrCorrupt"}
-
 // ownerSentinels is every sentinel the product table's owners declare, as
 // <owner>.<name>, in a fixed order so one error always logs one kind.
 var ownerSentinels = sync.OnceValue(func() []namedSentinel {
@@ -143,9 +137,6 @@ var ownerSentinels = sync.OnceValue(func() []namedSentinel {
 	seen := map[string]bool{}
 	for _, o := range owners {
 		for name, err := range o.Sentinels {
-			if n, ok := storeSentinelNames[err]; ok && o.Name == "store" {
-				name = n
-			}
 			kind := o.Name + "." + name
 			if !seen[kind] {
 				seen[kind] = true
@@ -169,7 +160,6 @@ var filesafeSentinels = []namedSentinel{
 	{filesafe.ErrNotRegular, "filesafe.ErrNotRegular"},
 	{filesafe.ErrNotDirectory, "filesafe.ErrNotDirectory"},
 	{filesafe.ErrNotOwned, "filesafe.ErrNotOwned"},
-	{filesafe.ErrModeTooOpen, "filesafe.ErrModeTooOpen"},
 	{filesafe.ErrLeaseHeld, "filesafe.ErrLeaseHeld"},
 	{filesafe.ErrModeNotStored, "filesafe.ErrModeNotStored"},
 	{filesafe.ErrParentNotSynced, "filesafe.ErrParentNotSynced"},

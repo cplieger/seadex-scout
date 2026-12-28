@@ -2,10 +2,8 @@ package scout
 
 import (
 	"context"
-	"encoding/binary"
 	"errors"
 	"net/http"
-	"path/filepath"
 	"slices"
 	"sync"
 	"testing"
@@ -14,7 +12,6 @@ import (
 
 	"github.com/cplieger/arrapi/v4"
 	"github.com/cplieger/arrapi/v4/sonarr"
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/finding"
@@ -27,6 +24,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/view"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
@@ -147,9 +145,6 @@ var (
 	otherShowCopy = view.Key{Arr: library.ArrSonarr, AniListID: otherShow.AniListID}
 )
 
-// opFixtureWrite is a test's own write to the fixture's store.
-var opFixtureWrite = store.Op{Name: "test.fixture", Kind: store.KindAction}
-
 // verifyFixture is a scout whose one full check stored Frieren's Sonarr
 // copy holding Erai-raws, against SeaDex's SubsPlease best.
 type verifyFixture struct {
@@ -157,7 +152,6 @@ type verifyFixture struct {
 	st     *StoreState
 	arr    *verifyArr
 	served *indexer.Feed
-	feed   *indexer.Tables
 	sd     *fakeSeaDex
 	// feedAge moves the feed writer's clock ahead of the wall clock.
 	feedAge time.Duration
@@ -182,6 +176,8 @@ var (
 
 // verifyOptions shape a verifyFixture.
 type verifyOptions struct {
+	// onSaved receives each write's topics, in a goroutine of its own.
+	onSaved func(store.Change)
 	// feed serves a Nyaa feed whose journal holds frierenAlt and otherShow's
 	// release (and frierenS2Alt with sibling).
 	feed bool
@@ -252,13 +248,7 @@ func newVerifyFixtureWith(t *testing.T, o verifyOptions) *verifyFixture {
 			Placements: []mapping.Placement{{Season: 1, Episode: 1, TVDBID: 9001}, {Season: 1, Episode: 2, TVDBID: 9002}}, PlacementsTvdb: 123,
 		}}
 	}
-	var feedTables *indexer.Tables
-	var st *StoreState
-	if o.feed {
-		st, feedTables = openFeedStoreState(t, filepath.Join(t.TempDir(), "seadex-scout.db"))
-	} else {
-		st = openStoreState(t, filepath.Join(t.TempDir(), "seadex-scout.db"))
-	}
+	st := newStoreState(t, func(so *store.Options) { so.OnSaved = o.onSaved })
 	if err := st.Save(t.Context(), asLoaded(t, st, &State{Mapping: cache})); err != nil {
 		t.Fatal(err)
 	}
@@ -276,11 +266,11 @@ func newVerifyFixtureWith(t *testing.T, o verifyOptions) *verifyFixture {
 	if o.dvdOrder {
 		deps.Mapping = placedMapping{}
 	}
-	f := &verifyFixture{st: st, arr: arr, sd: sd, feed: feedTables}
+	f := &verifyFixture{st: st, arr: arr, sd: sd}
 	if o.feed {
 		f.served = &indexer.Feed{}
 		cfg := &indexer.FeedWriterConfig{
-			Store: st.db, Tables: feedTables, Feed: f.served,
+			Store: st.db, Tables: &indexer.Tables{}, Feed: f.served,
 			Now:            func() time.Time { return time.Now().Add(f.feedAge) },
 			NyaaTorznabURL: "http://prowlarr/1/api",
 		}
@@ -311,10 +301,9 @@ func newVerifyFixtureWith(t *testing.T, o verifyOptions) *verifyFixture {
 			}
 		}
 		full("journaling")
-		items, _ := feedSubjects(t, st, 0)
 		for _, tr := range journaled {
-			if !slices.Contains(items, indexer.Identities(tr)[0]) {
-				t.Fatalf("the journal holds %q, want %s journaled", items, tr.URL)
+			if storetest.Count(t, st.db, "feed_items", "item = ?", indexer.Identities(tr)[0]) != 1 {
+				t.Fatalf("the journal does not hold %s", tr.URL)
 			}
 		}
 	}
@@ -334,47 +323,6 @@ func newVerifyFixtureWith(t *testing.T, o verifyOptions) *verifyFixture {
 	return f
 }
 
-// revHead is the store's newest commit revision.
-func revHead(t *testing.T, s *StoreState) uint64 {
-	t.Helper()
-	var rev uint64
-	err := s.db.View(t.Context(), func(r *bolttable.ReadTx) error {
-		page, err := r.Since(0, 1<<20)
-		for _, c := range page.Changes {
-			rev = max(rev, c.Rev)
-		}
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return rev
-}
-
-// feedSubjects are the feed.items keys and feed.owners AniList ids the
-// commits after revision after wrote.
-func feedSubjects(t *testing.T, s *StoreState, after uint64) (items []string, owners []uint64) {
-	t.Helper()
-	err := s.db.View(t.Context(), func(r *bolttable.ReadTx) error {
-		page, err := r.Since(after, 1<<20)
-		for _, c := range page.Changes {
-			for _, sub := range c.Subjects {
-				switch sub[0] {
-				case store.FeedItems.Prefix:
-					items = append(items, string(sub[1:]))
-				case store.FeedOwners.Prefix:
-					owners = append(owners, binary.BigEndian.Uint64(sub[1:]))
-				}
-			}
-		}
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return items, owners
-}
-
 func (f *verifyFixture) copy(t *testing.T) (view.Copy, bool) {
 	t.Helper()
 	return f.copyOf(t, frierenCopy)
@@ -384,9 +332,7 @@ func (f *verifyFixture) copyOf(t *testing.T, k view.Key) (view.Copy, bool) {
 	t.Helper()
 	var c view.Copy
 	var found bool
-	if err := f.st.db.View(t.Context(), func(r *bolttable.ReadTx) (err error) { c, found, err = f.st.t.View.Get(r, k); return err }); err != nil {
-		t.Fatal(err)
-	}
+	storetest.Read(t, f.st.db, func(r *store.ReadTx) (err error) { c, found, err = f.st.t.View.Get(r, k); return err })
 	return c, found
 }
 
@@ -395,12 +341,9 @@ func (f *verifyFixture) dismiss(t *testing.T, keys ...view.Key) {
 	t.Helper()
 	for _, k := range keys {
 		c, _ := f.copyOf(t, k)
-		err := f.st.db.Write(t.Context(), opFixtureWrite, func(tx *store.Tx) error {
+		storetest.Write(t, f.st.db, func(tx *store.Tx) error {
 			return f.st.t.Triage.Dismiss(tx, k, c.Judged.ReleaseKey, time.Now())
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
 	}
 }
 
@@ -408,18 +351,14 @@ func (f *verifyFixture) dismiss(t *testing.T, keys ...view.Key) {
 func (f *verifyFixture) dismissed(t *testing.T, k view.Key) bool {
 	t.Helper()
 	var found bool
-	if err := f.st.db.View(t.Context(), func(r *bolttable.ReadTx) (err error) { _, found, err = f.st.t.Triage.Dismissal(r, k); return err }); err != nil {
-		t.Fatal(err)
-	}
+	storetest.Read(t, f.st.db, func(r *store.ReadTx) (err error) { _, found, err = f.st.t.Triage.Dismissal(r, k); return err })
 	return found
 }
 
 func (f *verifyFixture) head(t *testing.T) uint64 {
 	t.Helper()
 	var head uint64
-	if err := f.st.db.View(t.Context(), func(r *bolttable.ReadTx) (err error) { head, err = f.st.db.SeqHead(r); return err }); err != nil {
-		t.Fatal(err)
-	}
+	storetest.Read(t, f.st.db, func(r *store.ReadTx) (err error) { head, err = r.SeqHead(); return err })
 	return head
 }
 
@@ -536,14 +475,14 @@ func TestVerifyEntry(t *testing.T) {
 		f := newVerifyFixture(t)
 		before, _ := f.copy(t)
 		f.arr.files[7] = []sonarr.EpisodeFile{{Season: 1, ReleaseGroup: "SubsPlease"}}
-		changes := storeChanges(t, f.st)
+		rev := storetest.Rev(t, f.st.db)
 		got := f.verify(t)
 		subsPlease := release.NormalizeGroup("SubsPlease")
 		if got.Answer != CheckUpdated || !slices.Contains(got.Item.Groups, subsPlease) {
 			t.Errorf("answer = %+v, want updated with the arr's groups", got)
 		}
-		if after := storeChanges(t, f.st); after != changes {
-			t.Errorf("the open check recorded %d changes, want none", after-changes)
+		if after := storetest.Rev(t, f.st.db); after != rev {
+			t.Errorf("the open check changed the store: rev %d, want %d", after, rev)
 		}
 		if items := libraryRows(t, f.st); len(items) != 1 || slices.Contains(items[0].Groups, subsPlease) {
 			t.Errorf("stored library = %+v, want the row the full check stored", items)
@@ -558,12 +497,12 @@ func TestVerifyEntry(t *testing.T) {
 		f := newVerifyFixtureWith(t, verifyOptions{sibling: true})
 		f.dismiss(t, frierenCopy, frierenS2Copy)
 		f.arr.gone = true
-		changes := storeChanges(t, f.st)
+		rev := storetest.Rev(t, f.st.db)
 		if got := f.verify(t); got.Answer != CheckGone {
 			t.Errorf("answer = %+v, want gone", got)
 		}
-		if after := storeChanges(t, f.st); after != changes {
-			t.Errorf("the open check recorded %d changes, want none", after-changes)
+		if after := storetest.Rev(t, f.st.db); after != rev {
+			t.Errorf("the open check changed the store: rev %d, want %d", after, rev)
 		}
 		for _, k := range []view.Key{frierenCopy, frierenS2Copy} {
 			if _, found := f.copyOf(t, k); !found || !f.dismissed(t, k) {
@@ -577,13 +516,13 @@ func TestVerifyEntry(t *testing.T) {
 
 	t.Run("an unchanged aired-order series answers same and writes nothing", func(t *testing.T) {
 		f := newVerifyFixture(t)
-		changes := storeChanges(t, f.st)
+		rev := storetest.Rev(t, f.st.db)
 		got := f.verify(t)
 		if got.Answer != CheckSame {
 			t.Errorf("answer = %+v, want same", got)
 		}
-		if after := storeChanges(t, f.st); after != changes {
-			t.Errorf("a same answer recorded %d changes", after-changes)
+		if after := storetest.Rev(t, f.st.db); after != rev {
+			t.Errorf("a same answer changed the store: rev %d, want %d", after, rev)
 		}
 		f.readsOnly(t)
 	})
@@ -626,13 +565,13 @@ func TestVerifyEntry(t *testing.T) {
 		t.Run(tc.name+" answers error and stores nothing", func(t *testing.T) {
 			f := newVerifyFixture(t)
 			tc.arr(f.arr)
-			changes := storeChanges(t, f.st)
+			rev := storetest.Rev(t, f.st.db)
 			got := f.verify(t)
 			if got.Answer != CheckError || got.Failure.Code != tc.want.Code || got.Failure.Status != tc.want.Status {
 				t.Errorf("answer = %+v, want error with %+v", got, tc.want)
 			}
-			if after := storeChanges(t, f.st); after != changes {
-				t.Errorf("an error answer recorded %d changes", after-changes)
+			if after := storetest.Rev(t, f.st.db); after != rev {
+				t.Errorf("an error answer changed the store: rev %d, want %d", after, rev)
 			}
 			if _, found := f.copy(t); !found {
 				t.Error("an error answer deleted the copy")

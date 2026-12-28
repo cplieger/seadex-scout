@@ -10,7 +10,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
-var holdClasses = []store.Reason{store.ReasonUnreadable, store.ReasonFormat, store.ReasonResetFailed}
+var holdClasses = []store.Reason{store.ReasonUnreadable, store.ReasonFormat, store.ReasonUpdateFailed}
 
 // holdServer is a server in the hold state for class, admitting allowed
 // beside the host check's built-in arms.
@@ -76,9 +76,9 @@ func TestHoldAnswersEveryPathWithOneText(t *testing.T) {
 
 func TestHoldTextNamesEachClassRemedy(t *testing.T) {
 	for class, want := range map[store.Reason]string{
-		store.ReasonUnreadable:  "Restore a backup or reset the store",
-		store.ReasonFormat:      "Start the build of seadex-scout that wrote the file",
-		store.ReasonResetFailed: "Free space on /config and restart",
+		store.ReasonUnreadable:   "Restore a backup or reset the store",
+		store.ReasonFormat:       "Start the build of seadex-scout that wrote the file",
+		store.ReasonUpdateFailed: "Free space on /config and restart",
 	} {
 		s := holdServer(t, class)
 		if body := serve(s.Handler(), http.MethodGet, "192.0.2.10:9118", "/", nil).Body.String(); !strings.Contains(body, want) {

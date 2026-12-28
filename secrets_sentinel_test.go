@@ -118,14 +118,19 @@ func quotingSecrets(passkey string) string {
 		"; passkey " + passkey + ", radarr " + sentinelKeys.radarrKey
 }
 
-// storeFile is the bytes of p's store file as they stand.
+// storeFile is the bytes of p's store as they stand: its file, the log beside
+// it that holds what is not in the file yet, and the accounts' file.
 func storeFile(t *testing.T, p *passHarness) string {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(p.dir, "seadex-scout.db"))
-	if err != nil {
-		t.Fatalf("read the store file: %v", err)
+	var out strings.Builder
+	for _, path := range []string{liveFile(p.dir), liveFile(p.dir) + "-wal", filepath.Join(p.dir, "accounts.db")} {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read the store file: %v", err)
+		}
+		out.Write(raw)
 	}
-	return string(raw)
+	return out.String()
 }
 
 // TestARotatedQuotedSecretStaysRedacted: Sonarr's failure quotes the

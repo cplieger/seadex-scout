@@ -9,12 +9,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/jsonx"
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/overrides"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
 func parsedIDs(p *overrides.Parsed) []int {
@@ -177,31 +177,23 @@ type snapshot struct {
 func (f *fixture) snapshot(t testing.TB) snapshot {
 	t.Helper()
 	var s snapshot
-	err := f.st.View(t.Context(), func(r *bolttable.ReadTx) error {
-		var err error
+	storetest.Read(t, f.st, func(r *store.ReadTx) (err error) {
 		if s.list, err = f.ov.List(r); err != nil {
 			return err
 		}
 		s.set, err = f.ov.SetVersion(r)
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	return s
 }
 
 func (f *fixture) export(t testing.TB) []byte {
 	t.Helper()
 	var out []byte
-	err := f.st.View(t.Context(), func(r *bolttable.ReadTx) error {
-		var err error
+	storetest.Read(t, f.st, func(r *store.ReadTx) (err error) {
 		out, err = f.ov.Export(r)
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	return out
 }
 
@@ -400,7 +392,7 @@ func (f *fixture) planFile(t *testing.T, body string, replace bool) (overrides.I
 		return overrides.Imported{}, err
 	}
 	var out overrides.Imported
-	err = f.st.View(t.Context(), func(r *bolttable.ReadTx) error {
+	err = f.st.View(t.Context(), func(r *store.ReadTx) error {
 		var err error
 		out, err = f.ov.PlanImport(r, &overrides.Import{File: file, Replace: replace, Now: t0})
 		return err

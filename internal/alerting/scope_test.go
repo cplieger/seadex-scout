@@ -79,7 +79,7 @@ func TestGateReadsTheStoredCopy(t *testing.T) {
 	t.Run("a firing copy's labels come from its row, its arr item and the public URL", func(t *testing.T) {
 		f := newLedger(t)
 		f.write(t, func(tx *store.Tx) error {
-			return f.in.PutLibraryItem(tx, &library.Item{Arr: "sonarr", ArrID: 7, Title: "One Piece", ArrURL: "http://sonarr:8989/series/one-piece"})
+			return f.src.Inputs.PutLibraryItem(tx, &library.Item{Arr: "sonarr", ArrID: 7, Title: "One Piece", ArrURL: "http://sonarr:8989/series/one-piece"})
 		})
 		f.save(t, &settings.Security{PublicURL: "https://scout.example"})
 		c := storedCopy(wire.ActionBetterRelease)
@@ -137,7 +137,7 @@ func TestGateReadsTheStoredCopy(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				f := newLedger(t)
 				f.write(t, func(tx *store.Tx) error {
-					_, err := f.in.PutEntries(tx, []seadex.Entry{{AniListID: 21, Torrents: tc.catalogue}})
+					_, err := f.src.Inputs.PutEntries(tx, []seadex.Entry{{AniListID: 21, Torrents: tc.catalogue}})
 					return err
 				})
 				c := storedCopy(tc.action)
@@ -265,10 +265,10 @@ func labelledCopy(headlineTracker, headlineLink string) view.Copy {
 func TestFrozenLabelSources(t *testing.T) {
 	f := newLedger(t)
 	f.write(t, func(tx *store.Tx) error {
-		if err := f.in.PutLibraryItem(tx, &library.Item{Arr: "sonarr", ArrID: 7, Title: "One Piece", ArrURL: "http://sonarr:8989/series/one-piece"}); err != nil {
+		if err := f.src.Inputs.PutLibraryItem(tx, &library.Item{Arr: "sonarr", ArrID: 7, Title: "One Piece", ArrURL: "http://sonarr:8989/series/one-piece"}); err != nil {
 			return err
 		}
-		_, err := f.in.PutEntries(tx, []seadex.Entry{{AniListID: 21, Torrents: []seadex.Torrent{
+		_, err := f.src.Inputs.PutEntries(tx, []seadex.Entry{{AniListID: 21, Torrents: []seadex.Torrent{
 			{ReleaseGroup: "Alpha", Tracker: "Nyaa", URL: "https://nyaa.si/view/1", IsBest: true, Files: []seadex.File{{Name: "[Alpha] One Piece - 01 (WEB 720p HEVC).mkv", Length: 1}}},
 			{ReleaseGroup: "Head", Tracker: "Nyaa", URL: "https://nyaa.si/view/9", IsBest: true, DualAudio: true, Files: []seadex.File{{Name: "[Head] One Piece - 01 (BD Remux 1080p FLAC).mkv", Length: 1}}},
 		}}})

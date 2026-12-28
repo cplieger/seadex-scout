@@ -426,7 +426,7 @@ func (w *written) add(ch view.Change) {
 	}
 }
 
-// copyWriter is how scout writes view.copies: each Put and Delete is
+// copyWriter is how scout writes the copies: each Put and Delete is
 // remembered for the one alert ledger call that write ends with (gate).
 type copyWriter struct {
 	v       *view.Tables

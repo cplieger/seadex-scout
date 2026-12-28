@@ -126,21 +126,20 @@ func (s *StoreState) Load(ctx context.Context) (State, error) {
 
 // Save writes st in one transaction, the publish: when a settings save
 // committed since Load read st.Policy, only st.Run's finish (st.Overtaken);
-// else, unless st.KeepInputs, st's inputs (the catalogue fetch, each arr's library but
-// st.SkippedArrs', the mapping cache and memo), the judgement st.Judge makes
-// under the policy the transaction holds, and st.Feed. A retried st decides
-// again (State.attempt); the in-memory fields change only once it committed.
+// else, unless st.KeepInputs, st's inputs (the catalogue fetch, each arr's
+// library but st.SkippedArrs', the mapping cache and memo), the judgement
+// st.Judge makes under the policy the transaction holds, and st.Feed. The
+// in-memory fields change only once it committed.
 // It returns ErrSaveRefused while the last Load failed.
 func (s *StoreState) Save(ctx context.Context, st *State) error {
 	if s.loadErr != nil {
 		return fmt.Errorf("%w: %w", ErrSaveRefused, s.loadErr)
 	}
-	var att *State
-	err := s.db.Write(ctx, OpPublish, func(tx *store.Tx) error {
-		att = st.attempt()
-		return s.publish(ctx, tx, att)
-	})
-	if err != nil {
+	att := st.attempt()
+	if err := s.judgeAhead(ctx, att); err != nil {
+		return err
+	}
+	if err := s.db.Write(ctx, OpPublish, func(tx *store.Tx) error { return s.publish(ctx, tx, att) }); err != nil {
 		return err
 	}
 	st.Feed, st.Judgement, st.Judge, st.Observed, st.Finish = nil, nil, nil, Observed{}, nil
@@ -148,6 +147,23 @@ func (s *StoreState) Save(ctx context.Context, st *State) error {
 		s.remember(st)
 	}
 	return nil
+}
+
+// judgeAhead makes att's judgement in front of its write, from one read, so
+// no other save waits while it judges. The write takes it when the policy and
+// the feed it was made over still stand (judge). A re-read of items is judged
+// in the write alone, which knows the copies that name them.
+func (s *StoreState) judgeAhead(ctx context.Context, att *State) error {
+	if att.Judge == nil || len(att.Reread) > 0 {
+		return nil
+	}
+	return s.db.View(ctx, func(r *store.ReadTx) error {
+		pol, err := s.policy(r)
+		if err != nil || !pol.sameVersions(&att.Policy) {
+			return err
+		}
+		return att.Judge(ctx, r, &pol, att)
+	})
 }
 
 // publish is Save's transaction over att, one attempt at its state.
@@ -203,10 +219,23 @@ func overtaken(tx *store.Tx, att *State) error {
 	return att.Run.FinishIn(tx, f)
 }
 
-// judge runs att.Judge, when set, under pol, the policy tx holds.
+// judge runs att.Judge, when set, under pol, the policy tx holds, unless
+// judgeAhead did so over the feed tx still holds.
 func (s *StoreState) judge(ctx context.Context, tx *store.Tx, pol *Policy, att *State) error {
 	if att.Judge == nil {
 		return nil
+	}
+	if att.Judgement != nil {
+		fresh := att.Feed == nil
+		if !fresh {
+			var err error
+			if fresh, err = att.Feed.Fresh(tx.Read()); err != nil {
+				return err
+			}
+		}
+		if fresh {
+			return nil
+		}
 	}
 	var err error
 	if att.RereadCopies, err = s.itemCopies(tx.Read(), att.Reread); err != nil {
@@ -511,9 +540,9 @@ func (s *StoreState) remember(st *State) {
 	}
 }
 
-// attempt is st as one publish attempt edits it. What an attempt decides
-// from its own transaction (the judgement, the finish's counts) lands on
-// copies, so a retry of st decides it again.
+// attempt is st as one publish attempt edits it: what the attempt decides
+// (the judgement, the finish's counts) lands on copies, so st saved again
+// decides it again.
 func (st *State) attempt() *State {
 	a := *st
 	a.Arrs = maps.Clone(st.Arrs)

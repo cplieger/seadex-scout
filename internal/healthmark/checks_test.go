@@ -49,7 +49,7 @@ const statusSentence = "seadex-scout is starting or stopping"
 const ownerSentence = "seadex-scout's health check has stopped updating"
 
 // openClasses are the hold state's classes, each with its own sentence.
-var openClasses = []healthmark.OpenClass{healthmark.ClassUnreadable, healthmark.ClassFormat, healthmark.ClassResetFailed}
+var openClasses = []healthmark.OpenClass{healthmark.ClassUnreadable, healthmark.ClassFormat, healthmark.ClassUpdateFailed}
 
 func unavailableSentence(c healthmark.OpenClass) string {
 	return "the store cannot be opened (" + string(c) + "); stop the container and run " +
@@ -103,9 +103,9 @@ func running(t *testing.T) *healthmark.Status {
 
 func TestReasonCodes(t *testing.T) {
 	for c, code := range map[healthmark.OpenClass]string{
-		healthmark.ClassUnreadable:  "store_unreadable",
-		healthmark.ClassFormat:      "store_format",
-		healthmark.ClassResetFailed: "store_reset_failed",
+		healthmark.ClassUnreadable:   "store_unreadable",
+		healthmark.ClassFormat:       "store_format",
+		healthmark.ClassUpdateFailed: "store_update_failed",
 	} {
 		if string(c) != code {
 			t.Errorf("open class %q, want %q", c, code)

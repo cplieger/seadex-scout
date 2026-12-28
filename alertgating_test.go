@@ -14,34 +14,9 @@ import (
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/settings"
-	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/view"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
-
-// alertLedgerFile closes the daemon, lists its file, and composes it again
-// over the same file with o, as a restart does. ledger.alerts is left out of
-// the change feed, so the file is the one place its writes show.
-func (p *passHarness) alertLedgerFile(t *testing.T, o harnessOptions) []byte {
-	t.Helper()
-	p.close(t)
-	dump := dumpFile(t, p.deps.path)
-	p.compose(t, o)
-	return dump
-}
-
-func ledgerLines(dump []byte) string { return bucketLines(dump, bucketOf(store.LedgerAlerts)) }
-
-// rowsOf are a listing's ledger.alerts rows by "arr/al_id".
-func rowsOf(t *testing.T, dump []byte) map[string][]alertRow {
-	t.Helper()
-	out := map[string][]alertRow{}
-	for _, r := range alertRows(t, dump) {
-		k := fmt.Sprintf("%s/%d", r.Arr, r.AniListID)
-		out[k] = append(out[k], r)
-	}
-	return out
-}
 
 func findingKey(k view.Key) string { return fmt.Sprintf("%s/%d", k.Arr, k.AniListID) }
 
@@ -49,8 +24,7 @@ var findingLabel = regexp.MustCompile(`^[0-9a-f]{12}$`)
 
 // TestAlertGating drives each case of the export gating through the
 // composed daemon: the publish and the settings and triage routes write
-// ledger.alerts, and each case is read back from /metrics and from the
-// file's rows.
+// the alert ledger, and each case is read back from /metrics and from its rows.
 func TestAlertGating(t *testing.T) {
 	o := harnessOptions{}
 	up := newUpstreamFakes(t)
@@ -101,14 +75,15 @@ func TestAlertGating(t *testing.T) {
 	})
 
 	t.Run("a quiet pass writes nothing", func(t *testing.T) {
-		before := ledgerLines(p.alertLedgerFile(t, o))
+		before := p.rows(t, "alerts")
+		p.reopen(t, o)
 		full(t)
 		p.clock.advance(time.Hour)
 		if rep := p.run(t.Context(), passes.KindQuick); rep.Failed {
 			t.Fatalf("the quick check = %+v, want a clean pass", rep)
 		}
-		if after := ledgerLines(p.alertLedgerFile(t, o)); after != before {
-			t.Errorf("ledger.alerts after a full and a quick check that judged nothing new:\n%s\nwant it unchanged:\n%s", after, before)
+		if after := p.rows(t, "alerts"); after != before {
+			t.Errorf("the alert ledger after a full and a quick check that judged nothing new:\n%s\nwant it unchanged:\n%s", after, before)
 		}
 	})
 
@@ -177,7 +152,7 @@ func TestAlertGating(t *testing.T) {
 	})
 
 	t.Run("a resolved finding that returns exports nothing", func(t *testing.T) {
-		before := ledgerLines(p.alertLedgerFile(t, o))
+		before := p.rows(t, "alerts")
 		hold(s1, bestGroup)
 		full(t)
 		if a := p.copies(t)[s1].Judged.Action; !alerted(a) {
@@ -186,13 +161,13 @@ func TestAlertGating(t *testing.T) {
 		if s, ok := series(t, s1); ok {
 			t.Errorf("the returned finding exports %+v, want nothing", s)
 		}
-		if after := ledgerLines(p.alertLedgerFile(t, o)); after != before {
-			t.Errorf("ledger.alerts after the finding returned:\n%s\nwant it unchanged:\n%s", after, before)
+		if after := p.rows(t, "alerts"); after != before {
+			t.Errorf("the alert ledger after the finding returned:\n%s\nwant it unchanged:\n%s", after, before)
 		}
 	})
 
 	t.Run("a forfeited finding that returns exports nothing", func(t *testing.T) {
-		before := ledgerLines(p.alertLedgerFile(t, o))
+		before := p.rows(t, "alerts")
 		hold(s2, bestGroup)
 		full(t)
 		hold(s2, otherGroup)
@@ -203,8 +178,8 @@ func TestAlertGating(t *testing.T) {
 		if s, ok := series(t, s2); ok {
 			t.Errorf("the returned forfeited finding exports %+v, want nothing", s)
 		}
-		if after := ledgerLines(p.alertLedgerFile(t, o)); after != before {
-			t.Errorf("ledger.alerts after the forfeited finding left and returned:\n%s\nwant it unchanged:\n%s", after, before)
+		if after := p.rows(t, "alerts"); after != before {
+			t.Errorf("the alert ledger after the forfeited finding left and returned:\n%s\nwant it unchanged:\n%s", after, before)
 		}
 	})
 
@@ -225,10 +200,10 @@ func TestAlertGating(t *testing.T) {
 		if s, ok := series(t, m1); !ok || s.value != 0 {
 			t.Errorf("after the ignore: %+v (present %t), want 0", s, ok)
 		}
-		before := ledgerLines(p.alertLedgerFile(t, o))
+		before := p.rows(t, "alerts")
 		decodeAnswer[wire.IgnoreSaved](t, "DELETE ignore", p.call(t, owner, http.MethodDelete, ignore, nil), http.StatusOK)
-		if after := ledgerLines(p.alertLedgerFile(t, o)); after != before {
-			t.Errorf("ledger.alerts after the unignore:\n%s\nwant it unchanged:\n%s", after, before)
+		if after := p.rows(t, "alerts"); after != before {
+			t.Errorf("the alert ledger after the unignore:\n%s\nwant it unchanged:\n%s", after, before)
 		}
 		full(t)
 		if a := p.copies(t)[m1].Judged.Action; !alerted(a) {
@@ -245,19 +220,18 @@ func TestAlertGating(t *testing.T) {
 		if s, ok := series(t, s2); !ok || s.value != 1 {
 			t.Fatalf("series 2's new finding = %+v (present %t), want 1", s, ok)
 		}
-		dump := p.alertLedgerFile(t, o)
-		rows := rowsOf(t, dump)[findingKey(s2)]
+		rows := p.alertRows(t)[s2]
 		if len(rows) != 1 || rows[0].Forfeited || rows[0].AnnouncedAt != p.clock.now().UnixMilli() {
 			t.Errorf("series 2's rows = %+v, want only its new finding, announced now: the full check that found the forfeited release gone pruned its key", rows)
 		}
-		before := ledgerLines(dump)
+		before := p.rows(t, "alerts")
 		c2 := p.copies(t)[s2]
 		decodeAnswer[wire.Dismissal](t, "PUT dismissal", p.dismiss(t, owner, s2, c2.ReleaseKey()), http.StatusOK)
 		if w := p.call(t, owner, http.MethodDelete, dismissalPath(s2), nil); w.Code != http.StatusNoContent {
 			t.Fatalf("Show again = %d %s, want 204", w.Code, w.Body)
 		}
-		if after := ledgerLines(p.alertLedgerFile(t, o)); after != before {
-			t.Errorf("ledger.alerts after a dismissal and a Show again:\n%s\nwant it unchanged:\n%s", after, before)
+		if after := p.rows(t, "alerts"); after != before {
+			t.Errorf("the alert ledger after a dismissal and a Show again:\n%s\nwant it unchanged:\n%s", after, before)
 		}
 		if s, ok := series(t, s2); !ok || s.value != 1 {
 			t.Errorf("after the dismissal and Show again: %+v (present %t), want 1", s, ok)
@@ -268,8 +242,8 @@ func TestAlertGating(t *testing.T) {
 		up.editEntry(m1.AniListID, p.clock.now(), func(e *seadex.Entry) { *e = fixtureEntry(m1.AniListID, gib) })
 		full(t)
 		goneAt := p.clock.now()
-		rows := rowsOf(t, p.alertLedgerFile(t, o))
-		if r := rows[findingKey(m1)]; len(r) != 1 || r[0].ResolvedAt != ignoredAt.UnixMilli() || r[0].GoneAt != goneAt.UnixMilli() {
+		rows := p.alertRows(t)
+		if r := rows[m1]; len(r) != 1 || r[0].ResolvedAt != ignoredAt.UnixMilli() || r[0].GoneAt != goneAt.UnixMilli() {
 			t.Errorf("movie 1001's rows = %+v, want its key resolved at the ignore (%d) and marked gone now (%d), kept", r, ignoredAt.UnixMilli(), goneAt.UnixMilli())
 		}
 		p.clock.advance(ignoredAt.Add(12*time.Hour - time.Minute).Sub(p.clock.now()))
@@ -279,15 +253,14 @@ func TestAlertGating(t *testing.T) {
 		}
 		p.clock.advance(time.Minute)
 		check(t)
-		p.close(t)
-		rows = rowsOf(t, dumpFile(t, p.deps.path))
-		if r, ok := rows[findingKey(m1)]; ok {
+		rows = p.alertRows(t)
+		if r, ok := rows[m1]; ok {
 			t.Errorf("movie 1001's rows = %+v, want none: a full check 12 hours after the resolve found its release gone", r)
 		}
-		if r := rows[findingKey(s1)]; len(r) != 1 || r[0].ResolvedAt == 0 || r[0].GoneAt != 0 {
+		if r := rows[s1]; len(r) != 1 || r[0].ResolvedAt == 0 || r[0].GoneAt != 0 {
 			t.Errorf("series 1's rows = %+v, want its resolved key kept: SeaDex still lists its release", r)
 		}
-		if r := rows[findingKey(m2)]; len(r) != 1 || !r[0].Forfeited {
+		if r := rows[m2]; len(r) != 1 || !r[0].Forfeited {
 			t.Errorf("movie 1002's rows = %+v, want its baseline forfeit kept: SeaDex still lists its release", r)
 		}
 	})
@@ -313,7 +286,7 @@ func TestAlertGatingKeepsAStoodCopysFinding(t *testing.T) {
 	}
 	row := func(t *testing.T) alertRow {
 		t.Helper()
-		rows := rowsOf(t, p.alertLedgerFile(t, harnessOptions{}))[findingKey(s1)]
+		rows := p.alertRows(t)[s1]
 		if len(rows) != 1 {
 			t.Fatalf("series 1's rows = %+v, want its one finding", rows)
 		}
@@ -521,8 +494,8 @@ func TestAlertGatingNewerRevisionBehindAFilter(t *testing.T) {
 		if s, ok := p.scrape(t).releaseFindings()[findingKey(onAB)]; ok {
 			t.Errorf("series 1 exports %+v, want nothing", s)
 		}
-		if rows := rowsOf(t, p.alertLedgerFile(t, o))[findingKey(onAB)]; len(rows) != 0 {
-			t.Errorf("series 1's ledger.alerts rows = %+v, want none", rows)
+		if rows := p.alertRows(t)[onAB]; len(rows) != 0 {
+			t.Errorf("series 1's alert ledger rows = %+v, want none", rows)
 		}
 	})
 	t.Run("a newer revision that is a remux with remux kept", func(t *testing.T) {

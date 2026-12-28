@@ -5,6 +5,7 @@ package store
 
 import (
 	"context"
+	_ "embed"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -12,8 +13,6 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"time"
-
-	_ "embed"
 
 	"github.com/cplieger/go/sqlitestore"
 )
@@ -72,7 +71,8 @@ type Options struct {
 	// BeforeLines runs after a write is on the disk and before its queued
 	// diagnostics lines are written.
 	BeforeLines func(ctx context.Context)
-	// OnSaved receives the topics each write changed, in the writes' order,
+	// OnSaved receives the topics the writes changed, in their order and on a
+	// goroutine of its own, several writes in one call where they come fast,
 	// and must not write.
 	OnSaved func(Change)
 	// OnUnknown runs once, after the first write nobody knows the end of: the
@@ -81,16 +81,19 @@ type Options struct {
 	// OnFactsChanged runs after Damaged or BackupHealth changed. It must not
 	// write.
 	OnFactsChanged func()
+	// Refuse, when set, is asked at the end of each write, by its op's name;
+	// its error refuses the write as a full disk does. Tests set it.
+	Refuse func(op string) error
 	// Opened receives the open file, for a test that lets its saves fail.
 	Opened func(*sqlitestore.DB)
 	// Now is the clock of the times the store writes. nil is time.Now.
 	Now func() time.Time
+	// restoring is the restore this configuration is for.
+	restoring *RestoreRecord
 	// Build names this build.
 	Build string
 	// BackupDir is where Backup writes; "" when the store keeps no backups.
 	BackupDir string
-	// restoring is the restore this configuration is for.
-	restoring *RestoreRecord
 }
 
 func (o *Options) now() time.Time {
@@ -146,6 +149,9 @@ func Open(ctx context.Context, dir string, o Options) (*Store, error) { //nolint
 	c := config(dir, &o)
 	if err := os.MkdirAll(c.Dir, 0o700); err != nil {
 		return nil, &OpenError{Reason: ReasonUnreadable, Err: err}
+	}
+	if o.BackupDir != "" {
+		removeSnapshots(o.BackupDir)
 	}
 	set, err := sqlitestore.Open(ctx, c)
 	if errors.Is(err, sqlitestore.ErrMissing) && !errors.Is(err, sqlitestore.ErrLogAlone) && firstStart(o.BackupDir) {

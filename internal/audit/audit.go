@@ -272,7 +272,7 @@ func (a *Auditor) listedSets(entry *seadex.Entry) (best, alt []string) {
 	bestSeen, altSeen := map[string]struct{}{}, map[string]struct{}{}
 	for i := range entry.Torrents {
 		t := &entry.Torrents[i]
-		g := release.NormalizeGroup(classify.Torrent(entry, t).Group)
+		g := release.NormalizeGroup(t.ReleaseGroup)
 		switch {
 		case !t.IsBest:
 			addUnique(altSeen, &alt, g)
@@ -291,7 +291,7 @@ func (a *Auditor) announceableBest(entry *seadex.Entry) bool {
 		if !t.IsBest || a.tags.Excludes(t.Tags, tagfilter.SurfaceReport) {
 			continue
 		}
-		if rel := classify.Torrent(entry, t); classify.Obtainable(&rel, t, a.includeAnimeBytes) {
+		if rel := classify.Labels(t); classify.Obtainable(&rel, t, a.includeAnimeBytes) {
 			return true
 		}
 	}

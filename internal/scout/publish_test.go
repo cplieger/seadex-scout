@@ -18,6 +18,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/release"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/view"
 )
 
@@ -215,14 +216,11 @@ func holdsJSON(t *testing.T, h view.Holds) string {
 
 func TestCancelledPassPublishesNothing(t *testing.T) {
 	f := newVerifyFixture(t)
-	err := f.st.db.Write(t.Context(), opFixtureWrite, func(tx *store.Tx) error {
+	storetest.Write(t, f.st.db, func(tx *store.Tx) error {
 		f.eraiBest()
 		_, err := f.st.t.Inputs.PutEntries(tx, f.sd.entries)
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	ids := make(chan uint64, 1)
 	var ex *passes.Executor
 	cancelling := &cancelOnLoad{StoreState: f.st, cancel: func() {

@@ -17,6 +17,9 @@ import (
 // nothing; it wraps the reason.
 var ErrBackupRefused = errors.New("store: backup refused")
 
+// ErrToday matches a Restore that cannot read the store of today.
+var ErrToday = sqlitestore.ErrToday
+
 // RestoreRecord is the newest restore: the backup, when it was taken and
 // when it took the place of the file.
 type RestoreRecord struct {
@@ -30,7 +33,7 @@ type RestoreRecord struct {
 // secrets for unchanged addresses are kept, since a backup holds none. A
 // running daemon gives ErrLocked, and a backup this build cannot take is
 // ErrBackupRefused; the store is as it was after either. withoutToday goes on
-// where the store of today cannot be read (sqlitestore.ErrToday): then no key
+// where the store of today cannot be read (ErrToday): then no key
 // and no secret of it is kept.
 func Restore(ctx context.Context, dir, backup string, withoutToday bool, o Options) error { //nolint:gocritic // hugeParam: like Open
 	backup, err := filepath.Abs(backup)
@@ -39,11 +42,11 @@ func Restore(ctx context.Context, dir, backup string, withoutToday bool, o Optio
 	}
 	o.restoring = &RestoreRecord{At: o.now(), BackupAt: backupTaken(backup), Backup: filepath.Base(backup)}
 	c := config(dir, &o)
-	if err := os.MkdirAll(c.Dir, 0o700); err != nil {
-		return err
+	if merr := os.MkdirAll(c.Dir, 0o700); merr != nil {
+		return merr
 	}
 	err = sqlitestore.Restore(ctx, c, sqlitestore.Restoring{File: fileName, Backup: backup, WithoutToday: withoutToday})
-	if err == nil || errors.Is(err, sqlitestore.ErrLocked) || errors.Is(err, sqlitestore.ErrToday) {
+	if err == nil || errors.Is(err, sqlitestore.ErrLocked) || errors.Is(err, ErrToday) {
 		return err
 	}
 	return fmt.Errorf("%w: %w", ErrBackupRefused, err)

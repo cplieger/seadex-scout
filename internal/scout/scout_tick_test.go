@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/cplieger/arrapi/v4/sonarr"
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/degradation"
@@ -22,6 +21,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/seadexapi"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/view"
 )
 
@@ -227,7 +227,7 @@ func TestTickOversizeWindowSkipsFetchAndLatches(t *testing.T) {
 		if i >= latch {
 			want = healthstate.Verdict{State: healthstate.Failing, Reason: "window_oversize", Condition: degradation.SeaDexWindowOversize}
 		}
-		if got := healthstate.SeaDex(s.SeaDexLatches(healthstate.SeaDexFacts{})); got != want {
+		if got := healthstate.SeaDex(new(s.SeaDexLatches(healthstate.SeaDexFacts{}))); got != want {
 			t.Errorf("after %d oversize ticks SeaDex verdict = %+v, want %+v", i, got, want)
 		}
 	}
@@ -596,7 +596,7 @@ func TestTickUpstreamFailuresAreHealthyAndReportNothing(t *testing.T) {
 // TestTickUnreachableWarnsAtEveryTick pins the unreachable quick check's one
 // line: every tick whose probe fails logs one WARN with its streak, also at
 // and past the latch, and never an ERROR; at the latch SeaDex turns Failing
-// with seadex-unreachable, which its problem episode logs.
+// with seadex-unreachable, which its problem's line logs.
 func TestTickUnreachableWarnsAtEveryTick(t *testing.T) {
 	logger, recorder := capture.New()
 	sea := &fakeSeaDex{
@@ -623,7 +623,7 @@ func TestTickUnreachableWarnsAtEveryTick(t *testing.T) {
 		if i >= latch {
 			want = healthstate.Verdict{State: healthstate.Failing, Reason: "unreachable", Condition: degradation.SeaDexUnreachable}
 		}
-		if got := healthstate.SeaDex(s.SeaDexLatches(healthstate.SeaDexFacts{})); got != want {
+		if got := healthstate.SeaDex(new(s.SeaDexLatches(healthstate.SeaDexFacts{}))); got != want {
 			t.Errorf("after %d unreachable ticks SeaDex verdict = %+v, want %+v", i, got, want)
 		}
 	}
@@ -1039,7 +1039,7 @@ func (r *refreshingMapping) Load(_ context.Context, prev *mapping.Cache, _ []map
 // TestProductiveTickRecordsNothingWhenNothingChanged pins the tick's save over
 // the real store: a tick stores its window's entries, so it always saves once
 // it fetched one, but a tick whose window, mapping release and memo are
-// unchanged records no change but its fetch time in runs_latest. The loader
+// unchanged changes nothing a page shows. The loader
 // returns the cached map with a fresh FetchedAt, which the store does not
 // keep, so that alone changes no row.
 func TestProductiveTickRecordsNothingWhenNothingChanged(t *testing.T) {
@@ -1068,7 +1068,7 @@ func TestProductiveTickRecordsNothingWhenNothingChanged(t *testing.T) {
 			if healthy := timerPass(t.Context(), s); !healthy {
 				t.Fatal("reconcile healthy=false, want true")
 			}
-			afterReconcile := storeChanges(t, store)
+			afterReconcile := storetest.Rev(t, store.db)
 
 			if healthy := timerPass(t.Context(), s); !healthy {
 				t.Fatal("tick healthy=false, want true")
@@ -1076,10 +1076,10 @@ func TestProductiveTickRecordsNothingWhenNothingChanged(t *testing.T) {
 			if _, window := countWindowModes(sea); window != 1 {
 				t.Errorf("window fetches = %d, want 1 (the tick must have done its work)", window)
 			}
-			got := storeChanges(t, store) > afterReconcile
+			got := storetest.Rev(t, store.db) > afterReconcile
 			if got != tc.wantChanges {
-				t.Errorf("tick recorded a change = %v, want %v (changes %d after the reconcile's %d)",
-					got, tc.wantChanges, storeChanges(t, store), afterReconcile)
+				t.Errorf("tick recorded a change = %v, want %v (rev %d after the reconcile's %d)",
+					got, tc.wantChanges, storetest.Rev(t, store.db), afterReconcile)
 			}
 		})
 	}
@@ -1117,34 +1117,19 @@ func TestTickAfterAFailedLoadLeavesTheStoredInputs(t *testing.T) {
 	if items := libraryRows(t, real); len(items) != 1 {
 		t.Fatalf("stored library after the reconcile = %+v, want the walk's one item", items)
 	}
-	before := storeChanges(t, real)
+	before := storetest.Rev(t, real.db)
 
 	store.failLoads = true
 	timerPass(t.Context(), s)
 	if _, window := countWindowModes(sea); window != 1 {
 		t.Fatalf("window fetches = %d, want 1 (the tick must reach its save)", window)
 	}
-	if after := storeChanges(t, real); after != before {
-		t.Errorf("the tick after a failed Load recorded %d changes, want none", after-before)
+	if after := storetest.Rev(t, real.db); after != before {
+		t.Errorf("the tick after a failed Load changed the store: rev %d, want %d", after, before)
 	}
 	if items := libraryRows(t, real); len(items) != 1 || items[0].Title != "Frieren" {
 		t.Errorf("stored library after the tick = %+v, want the reconcile's Frieren item", items)
 	}
-}
-
-// storeChanges counts the changes the store has recorded.
-func storeChanges(t *testing.T, s *StoreState) int {
-	t.Helper()
-	var n int
-	err := s.db.View(t.Context(), func(r *bolttable.ReadTx) error {
-		page, err := r.Since(0, 1<<20)
-		n = len(page.Changes)
-		return err
-	})
-	if err != nil {
-		t.Fatalf("read changes: %v", err)
-	}
-	return n
 }
 
 // TestMappingWorthPersisting pins the tick's write skip: a changed release

@@ -38,7 +38,7 @@ In Sonarr or Radarr, open Settings, Indexers, Add, and pick **Torznab** under Cu
 - Set **Categories** to `5070` (Anime) in Sonarr and `2000` (Movies) in Radarr. The feed tells Sonarr and Radarr apart by them, so keep each app to its own. An entry with a TMDB movie ID reaches Radarr under its own title. When it also has a TVDB ID and you have its series in Sonarr, Sonarr gets a second item under the series title and the episodes the map names, such as `Code Geass S00E04` or `Initial D S03E01`. When the map names no single run of its episodes, the entry reaches Radarr only, and it reaches Sonarr once animap places its episodes on TVDB.
 - Tick **Anime Standard Format Search**. This is required. It makes Sonarr send the whole-season search the feed answers. Without it, Sonarr sends only single-episode searches, which the feed answers only for specials, and you get nothing else.
 
-The RSS feed lists only the releases SeaDex adds after the feed first starts. On that first start, and again if you delete the store file `seadex-scout.db`, the feed records every release SeaDex lists at that moment as already offered and serves none of them over RSS, so Sonarr and Radarr do not grab the whole SeaDex list at once. Searches still find those releases. The feed is kept in the store, so after a restart it serves at once what it served before.
+The RSS feed lists only the releases SeaDex adds after the feed first starts. On that first start, and again if you start a new store, the feed records every release SeaDex lists at that moment as already offered and serves none of them over RSS, so Sonarr and Radarr do not grab the whole SeaDex list at once. Searches still find those releases. The feed is kept in the store, so after a restart it serves at once what it served before.
 
 You can add the feed to Prowlarr instead and let Prowlarr sync it to Sonarr and Radarr. Either works, and there is no search loop. The Anime Standard Format Search option must still end up ticked on the indexer as Sonarr sees it.
 
@@ -52,7 +52,7 @@ The feed runs its checks in the order of this table, and the first check that fa
 | --- | --- | --- | --- | --- |
 | Host | A host name the feed does not answer on | `900` | names the IP address and `SEADEX_SCOUT_ALLOWED_HOSTS` | `200` |
 | Path | A path with a doubled slash or a `.` or `..` segment, such as `/nyaa//api` | `900` | `request path is not canonical` | `200` |
-| Store | Any request while the store file cannot be opened | none: plain text, not a Torznab answer | names the fault | `503` |
+| Store | Any request while the store cannot be opened | none: plain text, not a Torznab answer | names the fault | `503` |
 | Setup | Any request while no Prowlarr Torznab URL is set | `910` | `API Disabled:` and the step to take | `200` |
 | Key | A wrong key past the first 10 in a burst | `900` | `Request limit reached` | `429`, with `Retry-After` |
 | Key | Any request while no feed key exists | `910` | `API Disabled:` and the step to take | `200` |

@@ -12,8 +12,7 @@ import (
 
 // rowTag is the If-Match tag of a row at version in the store open whose
 // epoch is given: "<16 hex>.<version>", the hex being the first 8 bytes of
-// SHA-256 over "httpwire tag\x00" and the epoch, the shape bolttable's
-// settingstore answers. Every open draws a new epoch, so a tag read before
+// SHA-256 over "httpwire tag\x00" and the epoch. Every open draws a new epoch, so a tag read before
 // a restart or a restore never matches after it.
 func rowTag(epoch string, version uint64) string {
 	return openToken(epoch) + "." + strconv.FormatUint(version, 10)

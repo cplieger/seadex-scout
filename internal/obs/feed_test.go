@@ -8,6 +8,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/obs"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
 // TestFeedSeries: each class's last read is served once there is one, beside
@@ -29,14 +30,11 @@ func TestFeedSeries(t *testing.T) {
 	var version uint64
 	sonarr := func(on bool) {
 		t.Helper()
-		err := p.st.Write(t.Context(), opObserve, func(tx *store.Tx) error {
+		storetest.Write(t, p.st, func(tx *store.Tx) error {
 			saved, err := p.tables.Settings.Apply(tx, &settings.Connections{Sonarr: settings.Arr{URL: "http://sonarr:8989", Enabled: on}}, version, at)
 			version = saved.Version
 			return err
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
 	}
 	tv, movies := map[string]string{"class": "tv"}, map[string]string{"class": "movies"}
 	series := func(name string, labels map[string]string) (float64, bool) { return value(gather(t, m), name, labels) }

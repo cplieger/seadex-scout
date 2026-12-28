@@ -10,9 +10,9 @@ import (
 )
 
 // ListenTrigger binds the owner-only trigger socket at path, in a directory
-// filesafe.EnsurePrivateDir creates or proves owned and owner-only: that
-// directory is what scopes the trigger and admin sockets to the container's
-// user. A refused directory's error names no path. Call it during
+// filesafe.EnsurePrivateDir creates owner-only or proves owned; a directory
+// open to others is only warned of, and the socket's own mode still keeps
+// them out. A refused directory's error names no path. Call it during
 // single-threaded boot: trigger.Listen swaps the process umask while it binds.
 func ListenTrigger(path string) (net.Listener, error) {
 	if _, err := filesafe.EnsurePrivateDir(filepath.Dir(path)); err != nil {

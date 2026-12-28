@@ -26,9 +26,8 @@ import (
 
 // Deps are what the composition is built from at start.
 type Deps struct {
-	Store    *Store
-	Settings *settings.Tables
-	Errors   access.ErrorWriter
+	Store  *Store
+	Errors access.ErrorWriter
 	// ClientFrom reads the resolution the UI chain's client-address
 	// middleware stored on a request's context.
 	ClientFrom func(context.Context) (httpserver.ClientResolution, bool)
@@ -66,7 +65,6 @@ type Auth struct {
 	limiter  *ratelimit.Limiter
 	handler  *accesshttp.Handler
 	clients  *clients
-	settings *settings.Tables
 	log      *slog.Logger
 	setup    *setupToken
 	builder  *oidcBuilder
@@ -157,7 +155,7 @@ func compose(ctx context.Context, d *Deps, o composeOptions) (*Auth, error) {
 		log = slog.Default()
 	}
 	a := &Auth{
-		settings: d.Settings, store: d.Store, log: log, scopes: d.Scopes, closers: slices.Clone(d.Closers), outside: d.OutsideSignIn,
+		store: d.Store, log: log, scopes: d.Scopes, closers: slices.Clone(d.Closers), outside: d.OutsideSignIn,
 		setup: &setupToken{log: log, path: d.SetupTokenPath, ticks: o.setupTicks},
 	}
 	a.clients = newClients(d.Trusted, d.ClientFrom)
@@ -284,12 +282,17 @@ func (a *Auth) publish(sec *settings.Security) (*published, error) {
 	if err != nil {
 		return nil, err
 	}
+	part := *sec
 	return &published{
 		rp: rp,
 		// SetupTokenRequired stays nil, which asks every setup for the
 		// token: no client address, loopback or LAN, sets up without it.
 		rules: account.Rules{
-			MethodUsable:        a.methodUsable,
+			// The rules judge by the part they were made from, whichever is
+			// published meanwhile.
+			MethodUsable: func(_ context.Context, _ account.Tx, _ *access.User, m access.Method) bool {
+				return a.usableMethod(&part, m)
+			},
 			SessionCaps:         sessionCaps,
 			KeyPrefix:           keyPrefix,
 			ForbiddenWords:      forbiddenWords,
@@ -320,32 +323,6 @@ func sessionCaps(_ context.Context, _ account.Client, m access.Method) (idle, ab
 		return 0, ssoSessionCap
 	}
 	return 0, 0
-}
-
-// methodUsable is Rules.MethodUsable: whether the Security part tx reads
-// lets m sign in under the published relying party and provider. A tx of
-// any other type is a wiring fault, answered false so the guard refuses.
-func (a *Auth) methodUsable(ctx context.Context, tx account.Tx, _ *access.User, m access.Method) bool {
-	var sec settings.Security
-	var err error
-	switch v := tx.(type) {
-	case *txView:
-		sec, err = a.settings.Security(v.r)
-	case *Store:
-		err = v.read(ctx, func(v *txView) error {
-			var rerr error
-			sec, rerr = a.settings.Security(v.r)
-			return rerr
-		})
-	default:
-		a.log.Error("MethodUsable was passed a transaction of another store", "type", fmt.Sprintf("%T", tx))
-		return false
-	}
-	if err != nil {
-		a.log.Error("MethodUsable could not read the Security part", "error", err)
-		return false
-	}
-	return a.usableMethod(&sec, m)
 }
 
 // issuerOf is the issuer of sec's OIDC spec, "" while OIDC is off.

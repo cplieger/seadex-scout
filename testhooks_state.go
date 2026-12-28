@@ -28,9 +28,16 @@ type TestState struct {
 	Connections settings.Connections
 	Indexer     settings.Indexer
 	Overrides   []overrides.Override
-	Runs        []passes.Record
+	Runs        []TestRun
 	Filters     settings.Filters
 	Checks      settings.Checks
+}
+
+// TestRun is one run: its kind, what asked for it and how it ended.
+type TestRun struct {
+	Kind    passes.Kind
+	Trigger passes.Source
+	Result  passes.Result
 }
 
 // runTestCommand runs test-state when args name it and reports whether they
@@ -40,7 +47,7 @@ func runTestCommand(args []string) (int, bool) {
 	if len(args) != 1 || args[0] != testStateCommand {
 		return 0, false
 	}
-	st, err := readTestState(context.Background(), defaultStorePath)
+	st, err := readTestState(context.Background(), defaultDataDir)
 	if err == nil {
 		err = json.NewEncoder(os.Stdout).Encode(st)
 	}
@@ -51,12 +58,9 @@ func runTestCommand(args []string) (int, bool) {
 	return 0, true
 }
 
-func readTestState(ctx context.Context, path string) (TestState, error) {
-	s, err := newStoreSchema(time.Now)
-	if err != nil {
-		return TestState{}, err
-	}
-	db, err := store.Open(path, s.schema, store.Options{Build: buildName()})
+func readTestState(ctx context.Context, dir string) (TestState, error) {
+	s := newStoreSchema(time.Now)
+	db, err := store.Open(ctx, dir, store.Options{Build: buildName(), BackupDir: defaultBackupDir})
 	if err != nil {
 		if oerr, ok := errors.AsType[*store.OpenError](err); ok {
 			_ = oerr.Release()
@@ -105,13 +109,13 @@ func readTestSettings(r *store.ReadTx, t *settings.Tables, out *TestState) (err 
 }
 
 // readTestRuns reads every run row, by id from 1.
-func readTestRuns(r *store.ReadTx, t *passes.Tables) ([]passes.Record, error) {
-	var out []passes.Record
+func readTestRuns(r *store.ReadTx, t *passes.Tables) ([]TestRun, error) {
+	var out []TestRun
 	for id := uint64(1); ; id++ {
 		rec, found, err := t.Run(r, id)
 		if err != nil || !found {
 			return out, err
 		}
-		out = append(out, rec)
+		out = append(out, TestRun{Kind: rec.Kind, Trigger: rec.Trigger, Result: rec.Result})
 	}
 }

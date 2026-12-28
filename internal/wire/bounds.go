@@ -2,13 +2,6 @@ package wire
 
 import "github.com/cplieger/go/jsonx"
 
-// RowID is a stored row's id: a grab record, a grab batch or a problem
-// episode. Row ids start at 1.
-type RowID int64
-
-// Range bounds a RowID for the generated decoder and the server's binder.
-func (RowID) Range() (lo, hi int64) { return 1, jsonx.MaxSafeInteger }
-
 // RowVersion is a row's optimistic-concurrency version, the value an
 // If-Match names.
 type RowVersion int64

@@ -8,12 +8,11 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/cplieger/animap/mapread"
-	"github.com/cplieger/bolttable"
+	sqltest "github.com/cplieger/go/sqlitestore/storetest"
 	"github.com/cplieger/seadex-scout/internal/finding"
 	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/library"
@@ -21,6 +20,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/scout"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/view"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
@@ -30,10 +30,10 @@ import (
 // in: every fetch before it is done, and none after it has started.
 var heldFetches = []string{fakeSeaDex, fakeSonarr, fakeRadarr, fakeAnimap, fakeProwlarr}
 
-// cancelledNamespaces are what a cancelled full check leaves byte-identical:
-// the inputs it fetched are dropped, and the view, the feed, both ledgers,
-// health and the grab log stand.
-var cancelledNamespaces = []store.NamespaceSpec{store.NSInputs, store.NSView, store.NSFeed, store.NSLedger, store.NSHealth, store.NSGrabs}
+// publishedTables are what a cancelled full check leaves as they were: the
+// inputs it fetched are dropped, and the view, the feed, both ledgers, health
+// and the grabs stand.
+var publishedTables = append(slices.Clone(judgedTables), "anilist_memo", "feed_titles", "feed_offers", "health", "grab_attempts")
 
 // publishFixture is skipFixture plus series 3, which SeaDex does not list
 // yet.
@@ -72,9 +72,7 @@ func TestCancelledFullCheckChangesNothing(t *testing.T) {
 			p := newPassHarness(t, up, o)
 			f := publishFixture()
 			firstFullCheck(t, p, &f)
-			p.close(t)
-			before := dumpFile(t, p.deps.path)
-			p.reopen(t, o)
+			before := p.rows(t, publishedTables...)
 
 			next := nextFixture(&f)
 			p.clock.advance(time.Hour)
@@ -84,30 +82,15 @@ func TestCancelledFullCheckChangesNothing(t *testing.T) {
 			cancel()
 			release()
 			<-done
-			p.close(t)
-
-			after := dumpFile(t, p.deps.path)
-			for _, ns := range cancelledNamespaces {
-				if b, a := bucketLines(before, ns.Name), bucketLines(after, ns.Name); a != b {
-					t.Errorf("namespace %s changed:\n%s", ns.Name, lineDiff([]byte(b), []byte(a)))
-				}
+			if after := p.rows(t, publishedTables...); after != before {
+				t.Errorf("the cancelled full check changed the store:\n%s", lineDiff(before, after))
 			}
 		})
 	}
 
 	t.Run("a cancel during the publish lets it commit", func(t *testing.T) {
-		var cancelPublish atomic.Pointer[context.CancelFunc]
-		po := o
-		po.commitFault = func(ctx context.Context) error {
-			if op, _ := store.OpOf(ctx); op == scout.OpPublish.Name {
-				if c := cancelPublish.Load(); c != nil {
-					(*c)()
-				}
-			}
-			return nil
-		}
 		up := newUpstreamFakes(t)
-		p := newPassHarness(t, up, po)
+		p := newPassHarness(t, up, o)
 		f := publishFixture()
 		firstFullCheck(t, p, &f)
 
@@ -116,9 +99,9 @@ func TestCancelledFullCheckChangesNothing(t *testing.T) {
 		next.serve(t, up, p.clock.now())
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		cancelPublish.Store(&cancel)
+		undo := sqltest.AtCommit(t, p.armed.db, cancel, nil)
 		rep := p.run(ctx, passes.KindFull)
-		cancelPublish.Store(nil)
+		undo()
 
 		if ctx.Err() == nil {
 			t.Fatal("the publish's commit was never reached, so nothing cancelled the pass")
@@ -153,17 +136,21 @@ type publishRead struct {
 	copies    map[view.Key]view.Copy
 	libraries map[string][]int
 	catalogue []int
-	rev       uint64
+	// rev and head are the store's revision and change sequence.
+	rev, head uint64
 }
 
-// readPublish reads the head, every copy, both arrs' library item ids and
+// readPublish reads the revision, the head, every copy, both arrs' library item ids and
 // the catalogue's AniList ids in one read transaction.
 func (p *passHarness) readPublish(t *testing.T) publishRead {
 	t.Helper()
 	out := publishRead{copies: map[view.Key]view.Copy{}, libraries: map[string][]int{}}
-	err := p.c.db.db.View(t.Context(), func(r *bolttable.ReadTx) error {
+	err := p.c.db.db.View(t.Context(), func(r *store.ReadTx) error {
 		var err error
 		if out.rev, err = r.Rev(); err != nil {
+			return err
+		}
+		if out.head, err = r.SeqHead(); err != nil {
 			return err
 		}
 		err = p.deps.schema.view.Each(r, func(k view.Key, c *view.Copy) bool {
@@ -203,8 +190,8 @@ func checkOneSeq(t *testing.T, label string, r *publishRead, floor uint64) uint6
 	t.Helper()
 	var seq uint64
 	for k, c := range r.copies {
-		if c.StateSeq > r.rev {
-			t.Errorf("%s: %v has state_seq %d above the head %d its read saw", label, k, c.StateSeq, r.rev)
+		if c.StateSeq > r.head {
+			t.Errorf("%s: %v has state_seq %d above the head %d its read saw", label, k, c.StateSeq, r.head)
 		}
 		if c.StateSeq <= floor {
 			continue
@@ -238,7 +225,7 @@ func TestOnePublishNeverAMix(t *testing.T) {
 
 			mid := p.readPublish(t)
 			if mid.rev != prev.rev {
-				t.Errorf("parked at %s: the head moved from %d to %d before the publish", at, prev.rev, mid.rev)
+				t.Errorf("parked at %s: the store moved from rev %d to %d before the publish", at, prev.rev, mid.rev)
 			}
 			if !reflect.DeepEqual(mid, prev) {
 				t.Errorf("parked at %s: the store reads\n %+v\nwant the previous publish whole\n %+v", at, mid, prev)
@@ -270,21 +257,8 @@ func TestOnePublishNeverAMix(t *testing.T) {
 				t.Errorf("catalogue = %v, want %v", after.catalogue, want)
 			}
 
-			var withCopies [][]bolttable.Subject
-			for _, subs := range p.changesSince(t, prev.rev) {
-				if slices.ContainsFunc(subs, func(s bolttable.Subject) bool { return s[0] == store.Copies.Prefix }) {
-					withCopies = append(withCopies, subs)
-				}
-			}
-			if len(withCopies) != 1 {
-				t.Fatalf("%d changes wrote copies, want the one publish", len(withCopies))
-			}
-			if !slices.ContainsFunc(withCopies[0], func(s bolttable.Subject) bool { return s[0] == store.CatalogueMeta.Prefix }) {
-				t.Errorf("the change that judged the copies wrote no catalogue_meta row: the catalogue it judged is not in it")
-			}
-			inputs := []byte{store.Catalogue.Prefix, store.Mapping.Prefix, store.Library.Prefix}
-			if !slices.ContainsFunc(withCopies[0], func(s bolttable.Subject) bool { return slices.Contains(inputs, s[0]) }) {
-				t.Errorf("the change that judged the copies records no input row: the inputs it judged are not in it")
+			if after.rev != prev.rev+1 {
+				t.Errorf("the publish moved the store from rev %d to %d, want one write of the inputs and what it judged from them", prev.rev, after.rev)
 			}
 		})
 	}
@@ -343,7 +317,7 @@ func (p *passHarness) runFull(t harnessT, label string) {
 
 // TestCopyReadsTakeTheFeedOffering runs full checks over routedFixture with
 // the feed configured: every read of a copy renders each release its entry
-// lists from the release's feed.offers row for the copy's arr, so a copy
+// lists from the release's feed_offers row for the copy's arr, so a copy
 // keeps its offering across a reopen and a pass that does not rebuild the
 // feed, and a feed pass that moves an offering moves it for every copy
 // naming the release without rewriting the copy's row.
@@ -495,7 +469,7 @@ func TestCopyReadsTakeTheFeedOffering(t *testing.T) {
 }
 
 // searchOnlyOVA is routedFixture with the feed configured past the journal
-// age, so the special's release has no feed.items row and is offered on
+// age, so the special's release has no feed_items row and is offered on
 // search only, withheld from Sonarr by the twin rule; it returns the harness
 // and the owner's session.
 func searchOnlyOVA(t *testing.T) (*passHarness, credential) {
@@ -619,27 +593,20 @@ func TestPublishWritesViewMeta(t *testing.T) {
 	firstFullCheck(t, p, &f)
 	meta := func() view.Meta {
 		var m view.Meta
-		err := p.c.db.db.View(t.Context(), func(r *bolttable.ReadTx) (err error) { m, err = p.deps.schema.view.Meta(r); return err })
-		if err != nil {
-			t.Fatal(err)
-		}
+		p.read(t, func(r *store.ReadTx) (err error) { m, err = p.deps.schema.view.Meta(r); return err })
 		return m
 	}
 	first := meta()
 	if first.Build != p.deps.open.Build || first.Build == "" {
 		t.Fatalf("view_meta build = %q, want the store's build %q", first.Build, p.deps.open.Build)
 	}
-	rev := p.rev(t)
+	before := p.rows(t, "view_inputs")
 	p.runFull(t, "the restate")
 	if got := meta(); !reflect.DeepEqual(got, first) {
 		t.Errorf("view_meta after a restate = %+v, want %+v", got, first)
 	}
-	for _, subs := range p.changesSince(t, rev) {
-		for _, sub := range subs {
-			if sub[0] == store.ViewMeta.Prefix {
-				t.Errorf("the restate wrote view_meta")
-			}
-		}
+	if after := p.rows(t, "view_inputs"); after != before {
+		t.Errorf("the restate wrote the row:\n%s", lineDiff(before, after))
 	}
 }
 
@@ -703,9 +670,8 @@ func TestReevaluateRebuildsTheFeedFromStoredInputs(t *testing.T) {
 	f.entries[3] = gib
 	f.serve(t, up, p.clock.now())
 	p.runFull(t, "the second full check")
-	p.close(t)
-	if owners := bucketKeys(dumpFile(t, p.deps.path), bucketOf(store.FeedOwners)); len(owners) != 5 {
-		t.Fatalf("the feed curates the releases of %d entries, want the catalogue's 5", len(owners))
+	if n := storetest.Count(t, p.c.db.db, "feed_owners", ""); n != 5 {
+		t.Fatalf("the feed curates the releases of %d entries, want the catalogue's 5", n)
 	}
 
 	p.reopen(t, o)
@@ -715,12 +681,7 @@ func TestReevaluateRebuildsTheFeedFromStoredInputs(t *testing.T) {
 		entries = append(entries, fixtureEntry(id, gib))
 	}
 	entries[0].Torrents[0].Tags = []string{"Broken"}
-	err := p.c.db.db.Write(t.Context(), opTestInputs, func(tx *store.Tx) error {
-		return p.deps.schema.inputs.ReplaceCatalogue(tx, entries, 0, p.clock.now())
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	p.write(t, func(tx *store.Tx) error { return p.deps.schema.inputs.ReplaceCatalogue(tx, entries, p.clock.now()) })
 	reached, release := up.hold(fakeProwlarr)
 	defer release()
 	done := make(chan scout.Report, 1)
@@ -738,11 +699,10 @@ func TestReevaluateRebuildsTheFeedFromStoredInputs(t *testing.T) {
 		t.Fatal("the re-evaluate did not finish within a minute")
 	}
 	after := p.copies(t)
-	p.close(t)
 	// The stored catalogue lists 4 entries, and the feed excludes series 1's
 	// one release.
-	if owners := bucketKeys(dumpFile(t, p.deps.path), bucketOf(store.FeedOwners)); len(owners) != 3 {
-		t.Errorf("the feed curates the releases of %d entries after the re-evaluate, want 3", len(owners))
+	if n := storetest.Count(t, p.c.db.db, "feed_owners", ""); n != 3 {
+		t.Errorf("the feed curates the releases of %d entries after the re-evaluate, want 3", n)
 	}
 	// Series 1's release turned Broken in the stored catalogue, so the copy
 	// row takes the offering the rebuilt feed decides; series 2's stands.

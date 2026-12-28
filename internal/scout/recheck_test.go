@@ -9,12 +9,13 @@ import (
 	"time"
 
 	"github.com/cplieger/arrapi/v4/sonarr"
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/scheduler/trigger"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/release"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/seadexapi"
+	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/view"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
@@ -29,13 +30,10 @@ func (f *verifyFixture) recheck(t *testing.T, ids ...int) Report {
 func (f *verifyFixture) stored(t *testing.T, aniListID int) seadex.Entry {
 	t.Helper()
 	var e seadex.Entry
-	err := f.st.db.View(t.Context(), func(r *bolttable.ReadTx) (err error) {
+	storetest.Read(t, f.st.db, func(r *store.ReadTx) (err error) {
 		e, _, err = f.st.t.Inputs.CatalogueEntry(r, aniListID)
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	return e
 }
 
@@ -171,13 +169,13 @@ func TestEntryRecheck(t *testing.T) {
 		f := newVerifyFixture(t)
 		f.arr.files[7] = []sonarr.EpisodeFile{{ID: 70, Season: 1, ReleaseGroup: "SubsPlease", Size: 100}}
 		f.sd.idsErr = errors.New("seadex down")
-		changes := storeChanges(t, f.st)
+		rev := storetest.Rev(t, f.st.db)
 		rep := f.recheck(t, frierenCopy.AniListID)
 		if rep.Failed || rep.Degraded != reasonSeaDexFetchFailed {
 			t.Errorf("re-check = %+v, want degraded %s", rep, reasonSeaDexFetchFailed)
 		}
-		if after := storeChanges(t, f.st); after != changes {
-			t.Errorf("the re-check recorded %d changes, want none", after-changes)
+		if after := storetest.Rev(t, f.st.db); after != rev {
+			t.Errorf("the re-check changed the store: rev %d, want %d", after, rev)
 		}
 		if n := f.arr.callCount("SeriesByID"); n != 0 {
 			t.Errorf("SeriesByID calls = %d, want none after SeaDex failed", n)
@@ -188,13 +186,13 @@ func TestEntryRecheck(t *testing.T) {
 		f := newVerifyFixture(t)
 		f.eraiBest()
 		f.arr.byIDErr = errors.New("sonarr down")
-		changes := storeChanges(t, f.st)
+		rev := storetest.Rev(t, f.st.db)
 		rep := f.recheck(t, frierenCopy.AniListID)
 		if rep.Failed || rep.Degraded != reasonItemReadFailed {
 			t.Errorf("re-check = %+v, want degraded %s", rep, reasonItemReadFailed)
 		}
-		if after := storeChanges(t, f.st); after != changes {
-			t.Errorf("the re-check recorded %d changes, want none", after-changes)
+		if after := storetest.Rev(t, f.st.db); after != rev {
+			t.Errorf("the re-check changed the store: rev %d, want %d", after, rev)
 		}
 		if e := f.stored(t, frierenCopy.AniListID); len(e.Torrents) == 0 || e.Torrents[0].ReleaseGroup != "SubsPlease" {
 			t.Errorf("stored catalogue row = %+v, want the one stored before", e.Torrents)
@@ -254,14 +252,18 @@ func awaitResult(t *testing.T, tk *passes.Ticket) trigger.Result {
 // run is the stored run row id.
 func (f *verifyFixture) run(t *testing.T, id uint64) passes.Record {
 	t.Helper()
-	var rec passes.Record
-	var found bool
-	err := f.st.db.View(t.Context(), func(r *bolttable.ReadTx) (err error) {
-		rec, found, err = f.st.t.Runs.Run(r, id)
+	return storedRun(t, f.st, id)
+}
+
+func storedRun(t *testing.T, st *StoreState, id uint64) (rec passes.Record) {
+	t.Helper()
+	found := false
+	storetest.Read(t, st.db, func(r *store.ReadTx) (err error) {
+		rec, found, err = st.t.Runs.Run(r, id)
 		return err
 	})
-	if err != nil || !found {
-		t.Fatalf("run %d: found %v, %v", id, found, err)
+	if !found {
+		t.Fatalf("run %d is not stored", id)
 	}
 	return rec
 }

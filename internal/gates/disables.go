@@ -23,10 +23,9 @@ var _ callgate.DisableStore = (*disableStore)(nil)
 
 func (d *disableStore) Disables(ctx context.Context, gate string) (out []callgate.Record, err error) {
 	err = d.st.View(ctx, func(r *store.ReadTx) (err error) {
-		out, err = store.All(r, func(scan store.Scan) (callgate.Record, error) {
-			var rec callgate.Record
+		out, err = store.All(r, func(scan store.Scan) (rec callgate.Record, err error) {
 			var at store.Millis
-			err := scan(&rec.Fingerprint, &rec.Reason, &at)
+			err = scan(&rec.Fingerprint, &rec.Reason, &at)
 			rec.At = at.Time()
 			return rec, err
 		}, "select fingerprint, reason, at from gate_disables where gate = ? order by fingerprint", gate)

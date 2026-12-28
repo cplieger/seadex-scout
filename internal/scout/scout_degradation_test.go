@@ -103,7 +103,7 @@ func TestCyclePartialWalkStreak(t *testing.T) {
 			if got := store.st.Arrs[library.ArrSonarr].PartialStreak; got != tc.priorStreak+1 {
 				t.Errorf("persisted sonarr PartialStreak = %d, want %d (the streak must advance and persist)", got, tc.priorStreak+1)
 			}
-			if got := healthstate.Arr(store.st.Arrs[library.ArrSonarr]); got != tc.want {
+			if got := healthstate.Arr(new(store.st.Arrs[library.ArrSonarr])); got != tc.want {
 				t.Errorf("sonarr verdict = %+v, want %+v", got, tc.want)
 			}
 			if n := recorder.CountLevel(slog.LevelError, ""); n != 0 {

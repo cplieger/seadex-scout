@@ -29,7 +29,6 @@
     "state": "degraded",
     "reason": "harvest_latched"
   },
-  "episodes": [],
   "store_epoch": "0123456789abcdeffedcba9876543210",
   "build": "v3.0.0-dev.3",
   "rev": 4812,

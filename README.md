@@ -46,7 +46,7 @@ services:
       # bind it to a LAN address, such as "192.0.2.10:8119:8119".
       - "127.0.0.1:8119:8119"
     volumes:
-      - "./config:/config"  # the store file, its backups, and the key file that seals the store's secrets
+      - "./config:/config"  # the store, its backups, and the key file that seals the store's secrets
 ```
 
 1. In the folder that holds `compose.yaml`, create the config folder: `mkdir config && sudo chown 1000:1000 config`. If your `.env` sets `PUID` and `PGID`, use those numbers instead of `1000`. The first start writes the key file `config/keys/seadex-scout.key`, which seals the store's secrets, so a backup of `config` carries the key with them: encrypt it as you would an export ([Security](docs/hardening.md#the-key-file)).
@@ -84,7 +84,7 @@ Right after setup, the indexer's RSS list is empty. It lists only picks SeaDex a
 
 ## Configuration reference
 
-Settings live in seadex-scout's store, `/config/seadex-scout.db`, and each part has its own page under Settings in the web UI. A save takes effect without a restart, except for the Indexer part. A part reads as its defaults until it is first saved, so a new install checks nothing and serves no feed. The Sonarr, Radarr and Prowlarr API keys, the AnimeBytes passkey and the OIDC client secret are write-only fields of their Settings part. The environment holds only what seadex-scout needs before you can sign in.
+Settings live in seadex-scout's store, the folder `/config/sqlite-live`, and each part has its own page under Settings in the web UI. A save takes effect without a restart, except for the Indexer part. A part reads as its defaults until it is first saved, so a new install checks nothing and serves no feed. The Sonarr, Radarr and Prowlarr API keys, the AnimeBytes passkey and the OIDC client secret are write-only fields of their Settings part. The environment holds only what seadex-scout needs before you can sign in.
 
 | Variable | Description | Default |
 | --- | --- | --- |
@@ -111,7 +111,7 @@ The settings most people change:
 
 | Mount | Description |
 | --- | --- |
-| `/config` | The store file `seadex-scout.db`, which holds the settings, the overrides and the indexer's feed, its backups, and the key file `keys/seadex-scout.key`, which seals the store's secrets. `SEADEX_SCOUT_KEY_PATH` moves the key file. |
+| `/config` | The store, the folder `sqlite-live`, which holds the settings, the overrides and the indexer's feed, its backups, and the key file `keys/seadex-scout.key`, which seals the store's secrets. `SEADEX_SCOUT_KEY_PATH` moves the key file. |
 
 | Port | Description |
 | --- | --- |
@@ -146,14 +146,14 @@ The image has a Docker healthcheck. [Knowing the app is alive](docs/monitoring.m
 - The container restarts on each save, and the log says `store write failed` with `cause` `ENOSPC`, `EROFS` or `EIO`. `/config` is full, read-only or failing. Free space or fix the volume; the write that failed answered that it may have been saved, so check it once seadex-scout is back.
 - The container restarts in a loop, and the log says `seadex-scout failed`. Another program holds `9118` or `OPS_LISTEN_ADDR`'s `8119`, which happens under host networking, or `OPS_LISTEN_ADDR` uses port `9118`. Stop that program, or give `OPS_LISTEN_ADDR` another port.
 - The browser shows `seadex-scout does not answer on this address`. You opened the web UI by a name it does not know. Open it by IP address, save the name as the public URL in Settings, Security, or add it to `SEADEX_SCOUT_ALLOWED_HOSTS` and restart.
-- The web UI and the indexer answer `503` with `seadex-scout's store cannot be opened`, the log repeats `the store cannot be opened` every 10 minutes, and the container is unhealthy. `/config/seadex-scout.db` is unreadable, was written by another build, or part of it could not be reset. seadex-scout holds: it runs no check, keeps the file locked and changes nothing in it. The 503 text and the log's `reason` name the cause. With `store_format`, start the build that wrote the file. With `store_reset_failed`, free space on `/config` and restart. Otherwise stop the container and restore a backup or start a new file, as [Backups](#backups) shows.
+- The web UI and the indexer answer `503` with `seadex-scout's store cannot be opened`, the log repeats `the store cannot be opened` every 10 minutes, and the container is unhealthy. The store in `/config/sqlite-live` is unreadable, was written by another version, or an update could not change it. seadex-scout holds: it runs no check, keeps the store locked and changes nothing in it. The 503 text and the log's `reason` name the cause. With `store_format`, start the version that wrote the store. With `store_update_failed`, free space on `/config` and restart. Otherwise stop the container and restore a backup or start a new store, as [Backups](#backups) shows.
 
 ### Backups
 
 After each daily full check, seadex-scout writes a backup of its store to `/config/backups/seadex-scout-<UTC time>.db` and keeps the newest 7. Two commands repair the store. Stop the container first, then run either in a one-off container, such as `docker compose run --rm seadex-scout store reset`, and start the container again afterwards. While seadex-scout runs, even while it holds a store it cannot open, both refuse with `stop the container first` and change nothing. When the store cannot be opened, the log's ERROR line names the newest backup in `newest_backup`.
 
-- `seadex-scout store restore /config/backups/<file>.db` puts a backup in place. It first copies the current file to `seadex-scout.db.<UTC time>.pre-restore.old`. It refuses a backup it cannot read and changes nothing.
-- `seadex-scout store reset` moves the current file to `seadex-scout.db.corrupt-<UTC time>` and starts a new, empty one. The next start rebuilds everything from Sonarr, Radarr and SeaDex.
+- `seadex-scout store restore /config/backups/<file>.db` puts a backup in place. The files it replaces stay in a folder `before-<number>` inside `/config/sqlite-live` for 30 days. The indexer's keys, and the Sonarr, Radarr and Prowlarr keys whose address the backup does not change, are taken over from the current store. It refuses a backup it cannot read and changes nothing. If the current store is damaged, it stops and says so; add `--without-today` to go on without those keys, then enter them again in Settings.
+- `seadex-scout store reset` moves the current store to `/config/sqlite-live.<UTC time>.old` and starts a new, empty one. You set seadex-scout up again, and the first check reads everything else from Sonarr, Radarr and SeaDex.
 
 ## Monitoring
 

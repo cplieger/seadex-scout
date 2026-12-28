@@ -2,17 +2,17 @@ package live_test
 
 import (
 	"context"
-	"path/filepath"
 	"slices"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
+	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
 // TestPassProgressFrames: a pass's queue, start and phase marks live in the
@@ -24,31 +24,8 @@ func TestPassProgressFrames(t *testing.T) {
 		capture.Default(t)
 		f := newFeed(t)
 		f.SetEpoch(testEpoch)
-		s, err := store.NewSchema()
-		if err != nil {
-			t.Fatal(err)
-		}
-		runs, err := passes.Declare(s, time.Now, func(s string) string { return s })
-		if err != nil {
-			t.Fatal(err)
-		}
-		st, err := store.Open(filepath.Join(t.TempDir(), "seadex-scout.db"), s, store.Options{Build: "test", OnCommit: f.OnCommit})
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = st.Close() })
-		rev := func() uint64 {
-			var at uint64
-			err := st.View(t.Context(), func(r *bolttable.ReadTx) error {
-				var err error
-				at, err = r.Rev()
-				return err
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			return at
-		}
+		st := storetest.Open(t, func(o *store.Options) { o.OnSaved = f.OnSaved })
+		runs := passes.New(time.Now, func(s string) string { return s })
 		stream := f.open(session("s1", time.Hour, time.Hour))
 		synctest.Wait()
 
@@ -56,7 +33,7 @@ func TestPassProgressFrames(t *testing.T) {
 		marks := []passes.Phase{passes.PhaseProbing, passes.PhaseCheckingMapping, passes.PhaseFetchingWindow}
 		marked, next := make(chan struct{}), make(chan struct{})
 		var beforePublish uint64
-		opPublish := store.Op{Name: "test.publish", Kind: store.KindPublish}
+		opPublish := store.Op{Name: "test.publish"}
 		ex := passes.NewExecutor(func(ctx context.Context, req passes.Request) passes.Outcome {
 			req.Follow(passes.PipelineQuick)
 			for _, p := range marks {
@@ -64,7 +41,7 @@ func TestPassProgressFrames(t *testing.T) {
 				marked <- struct{}{}
 				<-next
 			}
-			beforePublish = rev()
+			beforePublish = storetest.Rev(t, st)
 			req.Publishing()
 			err := st.Write(ctx, opPublish, func(tx *store.Tx) error {
 				return req.FinishIn(tx, &passes.Finish{Result: passes.ResultOK})
@@ -72,7 +49,7 @@ func TestPassProgressFrames(t *testing.T) {
 			return passes.Outcome{OK: err == nil}
 		}, st, runs, passes.WithProgress(func() {
 			calls.Add(1)
-			f.RunProgress()
+			f.Notify(wire.KindRunProgress)
 		}))
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan struct{})
@@ -95,7 +72,7 @@ func TestPassProgressFrames(t *testing.T) {
 			<-marked
 			synctest.Wait()
 			if i == 0 {
-				started = rev()
+				started = storetest.Rev(t, st)
 			} else if got := calls.Load() - before; got != 1 {
 				t.Errorf("the %s mark called the progress hook %d times, want 1", p, got)
 			}
@@ -103,7 +80,7 @@ func TestPassProgressFrames(t *testing.T) {
 			if w.Running == nil || w.Running.ID != tk.ID || w.Running.Phase != p || w.Running.Step != (passes.Step{N: i + 1, Of: 6}) {
 				t.Errorf("Work after the %s mark = %+v, want run %d at %s, step %d of 6", p, w.Running, tk.ID, p, i+1)
 			}
-			if got := rev(); got != started {
+			if got := storetest.Rev(t, st); got != started {
 				t.Errorf("the store is at rev %d after the %s mark, want the start row's %d", got, p, started)
 			}
 			before = calls.Load()

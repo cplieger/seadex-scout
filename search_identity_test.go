@@ -49,8 +49,8 @@ func TestSearchStoresNoUpstreamCredential(t *testing.T) {
 	}
 
 	stored := map[string]string{}
-	for _, rec := range p.grabRows(t) {
-		stored[rec.DownloadID] = rec.GUID
+	for _, g := range p.grabs(t) {
+		stored[g.DownloadID] = g.GUID
 	}
 	for i, guid := range servedGUIDs {
 		id := fmt.Sprintf("download-%d", i)

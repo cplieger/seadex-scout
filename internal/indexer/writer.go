@@ -126,7 +126,7 @@ func NewFeedWriter(cfg *FeedWriterConfig, log *slog.Logger, client *http.Client)
 }
 
 // feedState is the previous pass's state as the store holds it (Tables.load).
-// baseline is an empty the ledger.
+// baseline is an empty ledger.
 type feedState struct {
 	owners    map[string][]ownedRelease
 	published map[string]bool

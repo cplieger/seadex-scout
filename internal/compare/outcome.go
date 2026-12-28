@@ -205,7 +205,7 @@ func (c *Comparer) options(m *match.Match, d *align.Decision, judged bool) []Opt
 		if c.hiddenByToggle(t) {
 			continue
 		}
-		cand := candidate{rel: classify.Torrent(entry, t), torrent: *t}
+		cand := candidate{rel: classify.Labels(t), torrent: *t}
 		o := Option{Group: cand.rel.Group, Tracker: cand.rel.Tracker, URL: classify.PublishURL(t), Best: t.IsBest}
 		set, ok := downloadSet([]candidate{cand})
 		if !ok {

@@ -1,13 +1,11 @@
 package obs_test
 
 import (
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/measure/v3"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/degradation"
@@ -15,6 +13,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/obs"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
 var at = time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
@@ -22,6 +21,9 @@ var at = time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 func cond(kind healthstate.Kind, arr string, v healthstate.Verdict) healthstate.Condition {
 	return healthstate.Condition{ID: healthstate.ComponentID(kind, arr), Arr: arr, Verdict: v, Since: at}
 }
+
+// clocked is the verdict of a rule that also answers when its clock ran out.
+func clocked(v healthstate.Verdict, _ time.Time) healthstate.Verdict { return v }
 
 func fault(condition string) obs.Problem {
 	return obs.Problem{Class: "fault", Condition: condition}
@@ -85,52 +87,52 @@ func TestProblemsFromFailingStates(t *testing.T) {
 		want []obs.Problem
 	}{
 		"a failed pass": {
-			c:    cond(healthstate.KindScout, "", healthstate.Scout(healthstate.ScoutFacts{Now: at, Started: at, LastRun: healthstate.RunFailed})),
+			c:    cond(healthstate.KindScout, "", clocked(healthstate.Scout(&healthstate.ScoutFacts{Started: at, LastRun: healthstate.RunFailed}, at))),
 			want: []obs.Problem{fault("pass_failed")},
 		},
 		"a passed deadline is the clock series' alone": {
-			c: cond(healthstate.KindScout, "", healthstate.Scout(healthstate.ScoutFacts{Now: at, Started: at, Deadline: at.Add(-time.Minute)})),
+			c: cond(healthstate.KindScout, "", clocked(healthstate.Scout(&healthstate.ScoutFacts{Started: at, Deadline: at.Add(-time.Minute)}, at))),
 		},
 		"a stale full check is the clock series' alone": {
-			c: cond(healthstate.KindScout, "", healthstate.Scout(healthstate.ScoutFacts{Now: at, Started: at.Add(-73 * time.Hour), LastRun: healthstate.RunOK})),
+			c: cond(healthstate.KindScout, "", clocked(healthstate.Scout(&healthstate.ScoutFacts{Started: at.Add(-73 * time.Hour), LastRun: healthstate.RunOK}, at))),
 		},
 		"a failed walk": {
-			c:    cond(healthstate.KindArr, "sonarr", healthstate.Arr(healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkFailed})),
+			c:    cond(healthstate.KindArr, "sonarr", healthstate.Arr(&healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkFailed})),
 			want: []obs.Problem{{Class: "fault", Condition: "walk_failed", Arr: "sonarr"}},
 		},
 		"an escalated empty walk": {
-			c:    cond(healthstate.KindArr, "sonarr", healthstate.Arr(healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkEmpty, EmptyStreak: esc})),
+			c:    cond(healthstate.KindArr, "sonarr", healthstate.Arr(&healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkEmpty, EmptyStreak: esc})),
 			want: []obs.Problem{{Class: "library", Condition: "library-walk-empty", Arr: "sonarr"}},
 		},
 		"an escalated partial walk": {
-			c:    cond(healthstate.KindArr, "radarr", healthstate.Arr(healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkPartial, PartialStreak: esc})),
+			c:    cond(healthstate.KindArr, "radarr", healthstate.Arr(&healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkPartial, PartialStreak: esc})),
 			want: []obs.Problem{{Class: "library", Condition: "library-walk-partial", Arr: "radarr"}},
 		},
 		"a first empty walk is Degraded": {
-			c: cond(healthstate.KindArr, "sonarr", healthstate.Arr(healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkEmpty, EmptyStreak: 1})),
+			c: cond(healthstate.KindArr, "sonarr", healthstate.Arr(&healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkEmpty, EmptyStreak: 1})),
 		},
 		"SeaDex unreachable": {
-			c:    cond(healthstate.KindSeaDex, "", healthstate.SeaDex(healthstate.SeaDexFacts{Observed: true, Unreachable: true, UnreachableEscalated: true})),
+			c:    cond(healthstate.KindSeaDex, "", healthstate.SeaDex(&healthstate.SeaDexFacts{Observed: true, Unreachable: true, UnreachableEscalated: true})),
 			want: []obs.Problem{{Class: "upstream", Condition: "seadex-unreachable"}},
 		},
 		"SeaDex window oversize": {
-			c:    cond(healthstate.KindSeaDex, "", healthstate.SeaDex(healthstate.SeaDexFacts{Observed: true, Oversize: true, OversizeEscalated: true})),
+			c:    cond(healthstate.KindSeaDex, "", healthstate.SeaDex(&healthstate.SeaDexFacts{Observed: true, Oversize: true, OversizeEscalated: true})),
 			want: []obs.Problem{{Class: "upstream", Condition: "seadex-window-oversize"}},
 		},
 		"SeaDex catalogue failing": {
-			c:    cond(healthstate.KindSeaDex, "", healthstate.SeaDex(healthstate.SeaDexFacts{Observed: true, CatalogueFailures: esc})),
+			c:    cond(healthstate.KindSeaDex, "", healthstate.SeaDex(&healthstate.SeaDexFacts{Observed: true, CatalogueFailures: esc})),
 			want: []obs.Problem{{Class: "upstream", Condition: "seadex-catalogue-fetch-failing"}},
 		},
 		"AniList lookups failing": {
-			c:    cond(healthstate.KindAniList, "", healthstate.AniList(healthstate.AniListFacts{Observed: true, DegradedStreak: esc})),
+			c:    cond(healthstate.KindAniList, "", healthstate.AniList(&healthstate.AniListFacts{Observed: true, DegradedStreak: esc})),
 			want: []obs.Problem{{Class: "upstream", Condition: "anilist-lookups-failing"}},
 		},
 		"the mapping stale": {
-			c:    cond(healthstate.KindMapping, "", healthstate.Mapping(healthstate.MappingFacts{Observed: true, Refused: true})),
+			c:    cond(healthstate.KindMapping, "", clocked(healthstate.Mapping(&healthstate.MappingFacts{Observed: true, Refused: true}, at))),
 			want: []obs.Problem{{Class: "upstream", Condition: "mapping-stale"}},
 		},
 		"no feed key": {
-			c:    cond(healthstate.KindIndexer, "", healthstate.Indexer(healthstate.IndexerFacts{Configured: true, NoFeedKey: true})),
+			c:    cond(healthstate.KindIndexer, "", healthstate.Indexer(&healthstate.IndexerFacts{Configured: true, NoFeedKey: true})),
 			want: []obs.Problem{fault("no_feed_key")},
 		},
 		"a Prowlarr scope whose key is off is its secret's series alone": {
@@ -187,7 +189,7 @@ func TestProblemsFromStoreFacts(t *testing.T) {
 		want  []obs.Problem
 	}{
 		"healthy":                     {},
-		"corrupt":                     {facts: healthstate.StoreFacts{Corrupt: []string{"inputs.library"}}, want: []obs.Problem{fault("store_corrupt")}},
+		"damaged":                     {facts: healthstate.StoreFacts{Damaged: true}, want: []obs.Problem{fault("store_corrupt")}},
 		"a failed backup is Degraded": {facts: healthstate.StoreFacts{BackupFailed: true}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -207,34 +209,13 @@ type problemStore struct {
 
 func newProblemStore(t *testing.T) *problemStore {
 	t.Helper()
-	s, err := store.NewSchema()
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := &problemStore{tables: &obs.Tables{}}
-	if p.tables.Health, err = healthstate.Declare(s, func(r *bolttable.ReadTx) (bool, error) {
-		sec, err := p.tables.Settings.Security(r)
-		return sec.SecondFactorOff, err
-	}, func(s string) string { return s }); err != nil {
-		t.Fatal(err)
-	}
-	if p.tables.Settings, err = settings.Declare(s); err != nil {
-		t.Fatal(err)
-	}
+	p := &problemStore{st: storetest.Open(t), tables: &obs.Tables{Settings: &settings.Tables{}, Now: func() time.Time { return at }}}
+	p.tables.Health = healthstate.New(func(*store.ReadTx) (bool, error) { return false, nil }, func(s string) string { return s })
 	// A Connections save that turns an arr on re-judges; this store holds no
 	// copy.
 	p.tables.Settings.Bind(settings.Hooks{Rejudge: func(*store.Tx) (settings.Rejudged, error) { return settings.Rejudged{}, nil }})
-	p.st, err = store.Open(filepath.Join(t.TempDir(), "obs.db"), s, store.Options{
-		Build: "test",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = p.st.Close() })
 	return p
 }
-
-var opObserve = store.Op{Name: "test.observe", Kind: store.KindObserve}
 
 func wantProblem(t *testing.T, m *obs.Metrics, what string, p obs.Problem, want float64) {
 	t.Helper()
@@ -260,21 +241,13 @@ func TestProblemSeries(t *testing.T) {
 		t.Errorf("a walk series for an arr nobody configured = %v, want none", v)
 	}
 
-	write := func(fn func(*store.Tx) error) {
-		t.Helper()
-		if err := p.st.Write(t.Context(), opObserve, fn); err != nil {
-			t.Fatal(err)
-		}
-	}
 	failed := arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable}
-	write(func(tx *store.Tx) error {
-		_, err := p.tables.Health.ObserveArr(tx, "sonarr", healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkFailed}, &failed, at)
-		return err
+	storetest.Write(t, p.st, func(tx *store.Tx) error {
+		return p.tables.Health.ObserveArr(tx, "sonarr", &healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkFailed}, &failed, at)
 	})
 	wantProblem(t, m, "a failed walk", walk, 1)
-	write(func(tx *store.Tx) error {
-		_, err := p.tables.Health.ObserveArr(tx, "sonarr", healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkComplete}, nil, at.Add(time.Hour))
-		return err
+	storetest.Write(t, p.st, func(tx *store.Tx) error {
+		return p.tables.Health.ObserveArr(tx, "sonarr", &healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkComplete}, nil, at.Add(time.Hour))
 	})
 	wantProblem(t, m, "a complete walk", walk, 0)
 
@@ -285,25 +258,40 @@ func TestProblemSeries(t *testing.T) {
 	wantProblem(t, m, "the key in use again", secret, 0)
 }
 
+// TestAComponentAgesBetweenWrites: a map refused since the facts were
+// written turns stale by the clock of the scrape alone.
+func TestAComponentAgesBetweenWrites(t *testing.T) {
+	m, p := obs.New(), newProblemStore(t)
+	now := at
+	p.tables.Now = func() time.Time { return now }
+	m.WatchProblems(p.st, p.tables)
+	storetest.Write(t, p.st, func(tx *store.Tx) error {
+		if err := p.tables.Health.ObserveMapping(tx, healthstate.MappingFacts{Observed: true, PassInterval: time.Hour}, at); err != nil {
+			return err
+		}
+		return p.tables.Health.ObserveMapping(tx, healthstate.MappingFacts{Observed: true, Refused: true, PassInterval: time.Hour}, at)
+	})
+	stale := obs.Problem{Class: "upstream", Condition: string(degradation.MappingStale)}
+	wantProblem(t, m, "the first refused load", stale, 0)
+	now = at.Add(degradation.TickEscalationThreshold*time.Hour + time.Second)
+	wantProblem(t, m, "the escalation threshold passed with no write", stale, 1)
+}
+
 func TestScrapeHoldsNoReadFamilies(t *testing.T) {
 	m := obs.New()
 	p := newProblemStore(t)
 	m.WatchProblems(p.st, p.tables)
-	err := p.st.Write(t.Context(), opObserve, func(tx *store.Tx) error {
+	storetest.Write(t, p.st, func(tx *store.Tx) error {
 		if _, err := p.tables.Settings.Apply(tx, &settings.Connections{Sonarr: settings.Arr{URL: "http://sonarr:8989", Enabled: true}}, 0, at); err != nil {
 			return err
 		}
 		cut := healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkPartial, PartialStreak: degradation.ReconcileEscalationThreshold}
-		if _, err := p.tables.Health.ObserveArr(tx, "sonarr", cut, nil, at); err != nil {
+		if err := p.tables.Health.ObserveArr(tx, "sonarr", &cut, nil, at); err != nil {
 			return err
 		}
-		failed := healthstate.SeaDexFacts{Observed: true, Fetched: true, LastFailed: true, CatalogueFailures: degradation.ReconcileEscalationThreshold}
-		_, err := p.tables.Health.ObserveSeaDex(tx, failed, at)
-		return err
+		failed := healthstate.SeaDexFacts{Observed: true, LastFailed: true, CatalogueFailures: degradation.ReconcileEscalationThreshold}
+		return p.tables.Health.ObserveSeaDex(tx, failed, at)
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	fams := gather(t, m)
 	for name := range fams {
 		if strings.HasPrefix(name, "seadex_scout_read_") {
@@ -325,16 +313,12 @@ func TestFailedReadServesTheLastRun(t *testing.T) {
 	p := newProblemStore(t)
 	m.WatchProblems(p.st, p.tables)
 	walk := obs.Problem{Class: "fault", Condition: "walk_failed", Arr: "sonarr"}
-	err := p.st.Write(t.Context(), opObserve, func(tx *store.Tx) error {
+	storetest.Write(t, p.st, func(tx *store.Tx) error {
 		if _, err := p.tables.Settings.Apply(tx, &settings.Connections{Sonarr: settings.Arr{URL: "http://sonarr:8989", Enabled: true}}, 0, at); err != nil {
 			return err
 		}
-		_, err := p.tables.Health.ObserveArr(tx, "sonarr", healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkFailed}, nil, at)
-		return err
+		return p.tables.Health.ObserveArr(tx, "sonarr", &healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkFailed}, nil, at)
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	if v := mustValue(t, gather(t, m), problem, problemLabels(walk)); v != 1 {
 		t.Fatalf("%+v after a good read = %v, want 1", walk, v)
 	}

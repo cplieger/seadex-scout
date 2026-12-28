@@ -13,65 +13,41 @@ import (
 // Tables is the one writer of the copies.
 type Tables struct{}
 
-// selectCopies reads copies with their offerings: one row per release the
-// feed has an offering of, or one with none.
-const selectCopies = `select c.al_id, c.arr, c.body, coalesce(o.item, ''), coalesce(o.title, ''), coalesce(o.withheld, ''), coalesce(o.category, 0)
-	from copies c
-	left join copy_items i on i.al_id = c.al_id and i.arr = c.arr
-	left join feed_offers o on o.item = i.item and o.arr = c.arr `
+// selectCopies reads each copy with what the feed offers its app for each
+// feed item the copy names, by item.
+const selectCopies = `select c.al_id, c.arr, c.body, (
+		select json_group_object(o.item, json_object('Title', o.title, 'Withheld', o.withheld, 'Category', o.category))
+		from copy_items i join feed_offers o on o.item = i.item and o.arr = i.arr
+		where i.al_id = c.al_id and i.arr = c.arr)
+	from copies c `
 
-const inKeyOrder = " order by c.al_id, c.arr, o.item"
+const inKeyOrder = " order by c.al_id, c.arr"
 
-// each calls fn for each copy of query, a selectCopies in key order, until
-// it returns false.
+// each calls fn for each copy of query, a selectCopies, until it returns
+// false.
 func each(r *store.ReadTx, fn func(Key, *Copy) bool, query string, args ...any) error {
-	var key Key
-	var text string
-	var offers map[string]FeedOffering
-	flush := func() (bool, error) {
-		if key == (Key{}) {
-			return true, nil
-		}
+	err := store.Each(r, func(scan store.Scan) error {
+		var k Key
 		var row copyRow
-		if err := json.Unmarshal([]byte(text), &row); err != nil {
-			return false, err
+		var offers map[string]FeedOffering
+		if err := scan(&k.AniListID, &k.Arr, store.JSON(&row), store.JSON(&offers)); err != nil {
+			return err
 		}
 		c := copyOf(&row)
-		for i := range c.Judged.Releases {
-			rel := &c.Judged.Releases[i]
+		for _, rel := range c.Judged.Releases {
 			if o, ok := offers[rel.Item]; ok {
-				o.Release = rel.Release
+				o.Release, o.Item = rel.Release, rel.Item
 				c.Judged.Feed = append(c.Judged.Feed, o)
 			}
 		}
-		return fn(key, &c), nil
-	}
-	err := store.Each(r, func(scan store.Scan) error {
-		var k Key
-		var body string
-		var o FeedOffering
-		if err := scan(&k.AniListID, &k.Arr, &body, &o.Item, &o.Title, &o.Withheld, &o.Category); err != nil {
-			return err
-		}
-		if k != key {
-			if more, err := flush(); err != nil || !more {
-				key = Key{}
-				return errors.Join(err, errEnough)
-			}
-			key, text, offers = k, body, map[string]FeedOffering{}
-		}
-		if o.Item != "" {
-			offers[o.Item] = o
+		if !fn(k, &c) {
+			return errEnough
 		}
 		return nil
 	}, query, args...)
-	switch {
-	case err == errEnough: //nolint:errorlint // returned as it is
+	if errors.Is(err, errEnough) {
 		return nil
-	case err != nil:
-		return err
 	}
-	_, err = flush()
 	return err
 }
 
@@ -95,7 +71,7 @@ func (*Tables) Get(r *store.ReadTx, k Key) (out Copy, found bool, err error) {
 	err = each(r, func(_ Key, c *Copy) bool {
 		out, found = *c, true
 		return true
-	}, selectCopies+"where c.al_id = ? and c.arr = ?"+inKeyOrder, k.AniListID, k.Arr)
+	}, selectCopies+"where c.al_id = ? and c.arr = ?", k.AniListID, k.Arr)
 	return out, found, err
 }
 
@@ -191,14 +167,14 @@ func (*Tables) Empty(r *store.ReadTx) (bool, error) {
 // publish.
 func (*Tables) Meta(r *store.ReadTx) (Meta, error) {
 	row, _, err := store.One(r, store.Body[metaRow], "select body from view_inputs")
-	return Meta{Parts: row.Parts, Build: row.Build, Overrides: row.Overrides}, err
+	return Meta(row), err
 }
 
 // PutMeta writes m when it changed.
 func (*Tables) PutMeta(tx *store.Tx, m *Meta) error {
 	_, err := tx.ExecFor([]string{store.TopicSettings}, `insert into view_inputs (id, body) values (1, ?)
 		on conflict (id) do update set body = excluded.body where body <> excluded.body`,
-		store.JSON(metaRow{Parts: m.Parts, Build: m.Build, Overrides: m.Overrides}))
+		store.JSON(metaRow(*m)))
 	return err
 }
 

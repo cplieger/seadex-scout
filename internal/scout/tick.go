@@ -179,7 +179,10 @@ func (s *Scout) warnOversizeWindow(count int) {
 // walk pages it rather than refusing evidence the upstream already sent.
 func (s *Scout) tickChanged(ctx context.Context, since time.Time) bool {
 	s.req.Reached(passes.PhaseCheckingMapping)
-	st := s.loadState(ctx)
+	st, ok := s.loadState(ctx)
+	if !ok {
+		return false
+	}
 	mapCache, idx, mapErr := s.loadMapping(ctx, &st)
 	s.req.Reached(passes.PhaseFetchingWindow)
 	entries, err := s.seadex.FetchEntries(ctx,

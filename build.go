@@ -32,6 +32,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/arrcmd"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/arrwatch"
+	"github.com/cplieger/seadex-scout/internal/boltstore"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/feedscope"
 	"github.com/cplieger/seadex-scout/internal/gates"
@@ -40,6 +41,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/inputs"
+	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/live"
 	"github.com/cplieger/seadex-scout/internal/logattr"
 	"github.com/cplieger/seadex-scout/internal/mapping"
@@ -74,79 +76,41 @@ const (
 	prowlarrTimeout = 2 * time.Minute
 )
 
-// storeSchema is the daemon's schema with each slice's table handles.
+// storeSchema is each slice's tables over the daemon's store.
 type storeSchema struct {
-	schema *store.Schema
-	inputs *inputs.Tables
-	feed   *indexer.Tables
-	view   *view.Tables
-	triage *triage.Tables
-	runs   *passes.Tables
-	health *healthstate.Tables
-	// grabs is the grab log, batches the Grab selected batches, and watch
-	// the arr watch's rows.
-	grabs   *grablog.Tables
+	inputs  *inputs.Tables
+	feed    *indexer.Tables
+	view    *view.Tables
+	triage  *triage.Tables
+	runs    *passes.Tables
+	health  *healthstate.Tables
+	grabs   *grablog.Log
 	batches *arrcmd.Tables
-	watch   *arrwatch.Tables
-	// settings, overrides and feedKeys are the user tables the owner edits.
+	// settings, overrides and feedKeys are what the owner edits.
 	settings  *settings.Tables
 	overrides *overrides.Tables
 	feedKeys  *feedkeys.Tables
-	// accounts is the account store's tables and the app's key pair.
-	accounts *accounts.Tables
-	alerts   *alerting.Tables
-	gates    *gates.Tables
+	alerts    *alerting.Tables
 	// arrText is the one rule arr-written text is stored through, bound to
 	// the held secrets once the store is open.
 	arrText *arrTextRule
 }
 
-// newStoreSchema builds the schema: the store's own tables, then each
-// slice's Declare. The run rows', the grab log's and the grab batches' writes
-// stamp their times from now, which in the daemon is its clock's Now
-// (daemonDeps).
-func newStoreSchema(now func() time.Time) (storeSchema, error) {
-	s, err := store.NewSchema()
-	if err != nil {
-		return storeSchema{}, err
+// newStoreSchema builds each slice's tables. The runs, the attempts and the
+// grab batches stamp their times from now, which in the daemon is its
+// clock's Now (daemonDeps).
+func newStoreSchema(now func() time.Time) storeSchema {
+	s := storeSchema{
+		inputs: &inputs.Tables{}, feed: &indexer.Tables{}, view: &view.Tables{}, settings: &settings.Tables{},
+		overrides: &overrides.Tables{}, feedKeys: &feedkeys.Tables{}, arrText: &arrTextRule{},
 	}
-	in, err := inputs.Declare(s)
-	if err != nil {
-		return storeSchema{}, err
-	}
-	feed, err := indexer.Declare(s)
-	if err != nil {
-		return storeSchema{}, err
-	}
-	v, err := view.Declare(s, feed)
-	if err != nil {
-		return storeSchema{}, err
-	}
-	feed.KeepNamed(v.NamesFeedItem)
-	tr, err := triage.Declare(s, v)
-	if err != nil {
-		return storeSchema{}, err
-	}
-	out := storeSchema{schema: s, inputs: in, feed: feed, view: v, triage: tr, arrText: &arrTextRule{}}
-	if derr := declareRecords(s, &out, now); derr != nil {
-		return storeSchema{}, derr
-	}
-	if gerr := declareGrabs(s, &out, now); gerr != nil {
-		return storeSchema{}, gerr
-	}
-	if uerr := declareUser(s, &out); uerr != nil {
-		return storeSchema{}, uerr
-	}
-	if out.accounts, err = accounts.Declare(s); err != nil {
-		return storeSchema{}, err
-	}
-	if out.alerts, err = alerting.Declare(s, alerting.Sources{View: v, Settings: out.settings, Inputs: in}); err != nil {
-		return storeSchema{}, err
-	}
-	if out.gates, err = gates.Declare(s); err != nil {
-		return storeSchema{}, err
-	}
-	return out, nil
+	s.triage = triage.New(s.view)
+	s.runs = passes.New(now, s.arrText.redact)
+	s.health = healthstate.New(s.secondFactorOff, s.arrText.redact)
+	s.grabs = grablog.New(s.arrText.redact, now)
+	s.batches = arrcmd.New(s.grabs, now, s.arrText.redact)
+	s.alerts = alerting.New(alerting.Sources{View: s.view, Settings: s.settings, Inputs: s.inputs})
+	return s
 }
 
 // alertLedger is the alert ledger the scout's copy writes end with.
@@ -171,114 +135,71 @@ func dismissalGate(a *alerting.Tables, st *scout.StoreState) func(*store.Tx, vie
 	}
 }
 
-// declareRecords declares the run and health tables into out,
-// each with its retention.
-func declareRecords(s *store.Schema, out *storeSchema, now func() time.Time) error {
-	var err error
-	if out.runs, err = passes.Declare(s, now, out.arrText.redact); err != nil {
-		return err
-	}
-	if out.health, err = healthstate.Declare(s, out.secondFactorOff, out.arrText.redact); err != nil {
-		return err
-	}
-	if err := store.Retain(s, store.Runs, store.Daily, out.runs.Prune); err != nil {
-		return err
-	}
-	return store.Retain(s, store.Problems, store.Daily, out.health.Prune)
-}
-
 // secondFactorOff is the credentials component's read of the Security
-// part's switch. declareUser sets s.settings, which this reads only once a
-// store is open.
+// part's switch.
 func (s *storeSchema) secondFactorOff(r *store.ReadTx) (bool, error) {
 	sec, err := s.settings.Security(r)
 	return sec.SecondFactorOff, err
 }
 
-// declareGrabs declares the grab log, the grab batches and the arr watch
-// into out, the log and the batches each with its daily retention, both on
-// the clock now.
-func declareGrabs(s *store.Schema, out *storeSchema, now func() time.Time) error {
-	var err error
-	if out.grabs, err = grablog.Declare(s, now, out.arrText.redact); err != nil {
-		return err
-	}
-	if out.batches, err = arrcmd.Declare(s, out.grabs, now, out.arrText.redact); err != nil {
-		return err
-	}
-	src := arrwatch.Sources{Grabs: out.grabs, Copies: out.view, Health: out.health, FeedItem: grabItem(out.feed), Redact: out.arrText.redact}
-	if out.watch, err = arrwatch.Declare(s, src); err != nil {
-		return err
-	}
-	if err := store.Retain(s, store.GrabsLog, store.Daily, out.grabs.Prune); err != nil {
-		return err
-	}
-	// After the prune: the trim waits for the prune to remove a backfill's
-	// last record, so this order empties the summary in that same care run.
-	if err := store.Retain(s, store.GrabsCursors, store.Daily, out.watch.TrimBackfill); err != nil {
-		return err
-	}
-	return store.Retain(s, store.GrabBatches, store.Daily, out.batches.Prune)
-}
-
-// backfills is the activity log's read of the arr watch's first-read
-// summaries.
-func backfills(w *arrwatch.Tables) activity.Backfills {
-	return func(r *store.ReadTx) ([]activity.Backfill, error) {
-		var out []activity.Backfill
-		err := w.Backfills(r, func(arr string, b arrwatch.Backfill) (bool, error) {
-			out = append(out, activity.Backfill{At: b.At, Oldest: b.Oldest, Arr: arr, Seq: b.Seq, TopID: b.TopID, Count: b.Count})
-			return true, nil
-		})
-		return out, err
-	}
-}
-
 // grabItem is the watch's feed join over feed's items.
-func grabItem(feed *indexer.Tables) func(*store.ReadTx, string, *arrwatch.HistoryRecord) (string, error) {
-	return func(r *store.ReadTx, arr string, h *arrwatch.HistoryRecord) (string, error) {
-		return feed.GrabItem(r, &indexer.Grabbed{GUID: h.GUID, InfoURL: h.InfoURL, Title: h.Title, Sonarr: arr == string(wire.ArrSonarr)})
+func grabItem(feed *indexer.Tables) func(*store.ReadTx, string, *grablog.Download) (string, error) {
+	return func(r *store.ReadTx, arr string, d *grablog.Download) (string, error) {
+		return feed.GrabItem(r, &indexer.Grabbed{GUID: d.GUID, InfoURL: d.InfoURL, Title: d.Title, Sonarr: arr == library.ArrSonarr})
 	}
 }
 
-// declareUser declares the user tables the owner edits into out.
-func declareUser(s *store.Schema, out *storeSchema) error {
-	var err error
-	if out.settings, err = settings.Declare(s); err != nil {
-		return err
-	}
-	if out.overrides, err = overrides.Declare(s); err != nil {
-		return err
-	}
-	out.feedKeys, err = feedkeys.Declare(s)
-	return err
-}
-
-// startTransaction closes what the previous process left open. After a
-// restore it deletes every session and lists the API keys. RebuildOpen runs
-// before G5, which finds the sending records through the open set.
+// startTransaction closes what the previous process left open, the
+// attempts before the batches that look at them.
 func startTransaction(ctx context.Context, st *store.Store, s *storeSchema) error {
-	interrupted := func(tx *store.Tx) error {
-		_, err := s.grabs.Apply(tx, grablog.Interrupted{})
-		return err
+	return st.Start(store.WithActor(ctx, store.ActorScout), s.runs.CloseInterrupted, s.grabs.Interrupt, s.batches.CloseInterrupted)
+}
+
+// accountsFile is the accounts' file in the data folder.
+const accountsFile = "accounts.db"
+
+// accountStore is the file the accounts lie in, apart from the app's own.
+type accountStore struct {
+	db     *boltstore.Store
+	tables *accounts.Tables
+}
+
+// openAccounts opens the accounts' file. onSaved is told of each write as a
+// change of the security log.
+func openAccounts(dir, build string, onSaved func(store.Change)) (accountStore, error) {
+	s, err := boltstore.NewSchema()
+	if err != nil {
+		return accountStore{}, err
 	}
-	restore := store.RestoreSteps{
-		DeleteSessions: s.accounts.DeleteSessions,
-		Keys:           []func(*store.Tx) ([]store.RestoredKey, error){s.accounts.KeyNames, s.feedKeys.KeyNames},
+	t, err := accounts.Declare(s)
+	if err != nil {
+		return accountStore{}, err
 	}
-	return st.Start(store.WithActor(ctx, store.ActorScout), restore, s.runs.CloseInterrupted, s.batches.CloseInterrupted, s.grabs.RebuildOpen, interrupted)
+	db, err := boltstore.Open(filepath.Join(dir, accountsFile), s, boltstore.Options{Build: build, OnCommit: func(c bolttable.Change) {
+		if onSaved != nil {
+			onSaved(store.Change{Epoch: "accounts", Topics: []string{string(wire.KindSecurityLog)}, Rev: c.Rev})
+		}
+	}})
+	if oerr, ok := errors.AsType[*boltstore.OpenError](err); ok {
+		_ = oerr.Release()
+	}
+	return accountStore{db: db, tables: t}, err
 }
 
 // ensureSecrets creates the accounts key pair under keys on a file without
 // one, in its own transaction.
-func ensureSecrets(ctx context.Context, st *store.Store, s *storeSchema, keys *sealed.Sealer) error {
-	return st.Write(ctx, accounts.OpSecrets, func(tx *store.Tx) error { return s.accounts.EnsureSecrets(tx, keys) })
+func (a *accountStore) ensureSecrets(ctx context.Context, keys *sealed.Sealer) error {
+	return a.db.Write(ctx, accounts.OpSecrets, func(tx *boltstore.Tx) error { return a.tables.EnsureSecrets(tx, keys) })
 }
 
-// newAccounts is the account store over st, whose creation hook writes the
-// new owner's first seen mark through triage.
-func newAccounts(st *store.Store, s *storeSchema) *accounts.Store {
-	return accounts.New(st, s.accounts, s.triage.InitSeen)
+var opSeen = store.Op{Name: "accounts.seen"}
+
+// newAccounts is the account store over a, whose creation hook writes the
+// new owner's first seen mark into st.
+func newAccounts(a *accountStore, st *store.Store, s *storeSchema) *accounts.Store {
+	return accounts.New(a.db, a.tables, func(ctx context.Context, userID string, now time.Time) error {
+		return st.Write(ctx, opSeen, func(tx *store.Tx) error { return s.triage.InitSeen(tx, userID, now) })
+	})
 }
 
 // buildVersion is the release tag the image build stamps with -X; an image
@@ -286,8 +207,7 @@ func newAccounts(st *store.Store, s *storeSchema) *accounts.Store {
 var buildVersion string
 
 // buildName is this binary's build: the stamped tag, else the module version.
-// meta.store records it for a file this build creates, and the animap refusal
-// record compares it, so each release retries a tag an earlier one refused.
+// The animap refusal record compares it, so each release retries a tag an earlier one refused.
 func buildName() string {
 	if buildVersion != "" {
 		return buildVersion
@@ -336,7 +256,8 @@ type composeDeps struct {
 	// clock is the passes' time.
 	clock  passes.Clock
 	schema storeSchema
-	path   string
+	// dir is the folder everything the daemon keeps lies in.
+	dir string
 	// keyPath is the key file's path.
 	keyPath string
 	// setupToken is the file the setup token is written to while no
@@ -358,17 +279,13 @@ func daemonDeps(marks *healthmark.Status, clock passes.Clock) (composeDeps, erro
 	if err != nil {
 		return composeDeps{}, err
 	}
-	s, err := newStoreSchema(clock.Now)
-	if err != nil {
-		return composeDeps{}, err
-	}
 	d := composeDeps{
 		keyPath:    keyPath,
 		marks:      marks,
 		clock:      clock,
 		listen:     readListenEnv(),
-		schema:     s,
-		path:       defaultStorePath,
+		schema:     newStoreSchema(clock.Now),
+		dir:        defaultDataDir,
 		setupToken: defaultSetupTokenPath,
 		open:       store.Options{Build: buildName(), BackupDir: defaultBackupDir},
 		upstream: upstreams{
@@ -409,6 +326,8 @@ func daemonClock() passes.Clock {
 // owns indexer.cleanup) and runs ex, which runs pass at cadence. report is
 // pass with the pass's report.
 type composed struct {
+	// started is when this process was composed.
+	started time.Time
 	clock   passes.Clock
 	ex      *passes.Executor
 	scout   *scout.Scout
@@ -438,7 +357,7 @@ type composed struct {
 	// shutdown ends its streams.
 	live *live.Live
 	// keyFile is the key file every sealed value opens under; the caller
-	// closes it with closeKeyFile after db.db.
+	// closes it with closeKeyFile after db.
 	keyFile *sealed.KeyFile
 	// gates are the upstream gates every client sends through.
 	gates *gates.Gates
@@ -532,9 +451,9 @@ type liveHooks struct {
 	l atomic.Pointer[live.Live]
 }
 
-func (h *liveHooks) onCommit(c bolttable.Change) {
+func (h *liveHooks) onSaved(c store.Change) {
 	if l := h.l.Load(); l != nil {
-		l.OnCommit(c)
+		l.OnSaved(c)
 	}
 }
 
@@ -544,23 +463,20 @@ func (h *liveHooks) onHealth() {
 	}
 }
 
-func (h *liveHooks) onProgress() {
-	if l := h.l.Load(); l != nil {
-		l.RunProgress()
-	}
-}
-
-func (h *liveHooks) onGate() {
-	if l := h.l.Load(); l != nil {
-		l.GateState()
+// notify is the hook of a kind whose facts live in memory.
+func (h *liveHooks) notify(kind wire.ChangeKind) func() {
+	return func() {
+		if l := h.l.Load(); l != nil {
+			l.Notify(kind)
+		}
 	}
 }
 
 // storeOptions are d's open hooks plus the composition root's own: each
-// commit and each change of the store's facts to the change feed.
+// write and each change of the store's facts to the change feed.
 func storeOptions(d *composeDeps, lh *liveHooks) store.Options {
 	o := d.open
-	o.OnCommit = lh.onCommit
+	o.OnSaved = lh.onSaved
 	o.OnFactsChanged = lh.onHealth
 	return o
 }
@@ -572,7 +488,7 @@ var errUnknownCommit = errors.New("a store commit's outcome is unknown")
 // stopOnUnknownCommit sets d's store to end the daemon through cancel with
 // errUnknownCommit at the first unknown commit.
 func stopOnUnknownCommit(d *composeDeps, cancel context.CancelCauseFunc) {
-	d.open.OnCommitUnknown = func() { cancel(errUnknownCommit) }
+	d.open.OnUnknown = func() { cancel(errUnknownCommit) }
 }
 
 // authRecheck re-validates a stream's principal through the account
@@ -595,7 +511,7 @@ func (a *authRecheck) Recheck(ctx context.Context, p access.Principal) (access.P
 func newLive(db *store.Store, recheck live.Rechecker) (*live.Live, error) {
 	l, err := live.New(live.Config{
 		Log: slog.Default(), Recheck: recheck,
-		StoreFacts: func() healthstate.StoreFacts { return healthstate.StoreFactsOf(db.Reader()) },
+		StoreFacts: func() healthstate.StoreFacts { return healthstate.StoreFactsOf(db) },
 	})
 	if err != nil {
 		return nil, err
@@ -611,7 +527,7 @@ func newLive(db *store.Store, recheck live.Rechecker) (*live.Live, error) {
 // An open that fails answers its *store.OpenError with nothing left open but
 // the file's lock, which the error keeps, and a listener whose endpoint table
 // does not bind is an error. On success the caller calls cleanup, which
-// releases the upstream clients, then closes db.db, then closeKeyFile(keyFile)
+// releases the upstream clients, then closes db, then closeKeyFile(keyFile)
 // last.
 func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, error) {
 	metrics := obs.New()
@@ -631,11 +547,11 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 	if err != nil || held != nil {
 		return composed{}, held, err
 	}
-	keys := settleKeys(ctx, db.db, &d.schema, d.keyPath, kf, kerr)
+	keys := settleKeys(ctx, &db, d.schema.settings, d.keyPath, kf, kerr)
 	d.schema.settings.BindKeys(keys)
 	if d.seed != nil {
 		if err = d.seed(ctx, db.db); err != nil {
-			_ = db.db.Close()
+			_ = db.Close()
 			return composed{}, nil, err
 		}
 	}
@@ -644,13 +560,13 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 	parts := readFetchParts(ctx, db.db, d.schema.settings)
 	loops, err := addWorkLoops(d.marks, parts.indexer.Configured())
 	if err != nil {
-		_ = db.db.Close()
+		_ = db.Close()
 		return composed{}, nil, err
 	}
 	al := &aniListBudget{}
-	gs, err := newGates(d, db.db, &parts, al.pools, lh.onGate)
+	gs, err := newGates(d, db.db, &parts, al.pools, lh.notify(wire.KindGateState))
 	if err != nil {
-		_ = db.db.Close()
+		_ = db.Close()
 		return composed{}, nil, err
 	}
 	prowlarrKey := secrets.get(settings.SecretProwlarrKey)
@@ -663,6 +579,7 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 	cadence := b.fetch.cadence
 	report := reportPass(b.scout, func(ctx context.Context) { dailyCare(ctx, db.db, d.clock.Now) })
 	c := composed{
+		started:  d.clock.Now(),
 		clock:    d.clock,
 		db:       db,
 		scout:    b.scout,
@@ -675,7 +592,7 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 		schema:   d.schema,
 		indexer:  bi,
 		locks:    newLockSets(),
-		accounts: newAccounts(db.db, &d.schema),
+		accounts: newAccounts(&db.accounts, db.db, &d.schema),
 		keyFile:  kf,
 		loops:    loops,
 		gates:    gs,
@@ -686,9 +603,13 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 	}
 	// Built before the reads, so every read the listener serves has the
 	// executor's deadline.
-	ex := newPassExecutor(&c, cadence, lh.onProgress)
+	ex := newPassExecutor(&c, cadence, lh.notify(wire.KindRunProgress))
 	c.ex = ex
-	c.watch = arrwatch.New(db.db, d.schema.watch, d.clock.Now)
+	c.observeSchedule()
+	c.watch = arrwatch.New(db.db, arrwatch.Sources{
+		Grabs: d.schema.grabs, Copies: d.schema.view, Health: d.schema.health, FeedItem: grabItem(d.schema.feed),
+		Changed: lh.notify(wire.KindGrabs),
+	}, d.clock.Now)
 	deadline := func(l *passes.Latest) time.Time { return ex.DeadlineAt(l, cadence) }
 	gr := &gateReader{gates: gs, bound: boundKey(b.fetch, prowlarrKey)}
 	reads := newReads(&d.schema, db.db, &readSources{
@@ -697,14 +618,14 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 	if err = watchMetrics(metrics, &d.schema, db.db, bi.facts, gr.keysOff, d.clock.Now); err != nil {
 		b.cleanup()
 		bi.cleanup()
-		_ = db.db.Close()
+		_ = db.Close()
 		return composed{}, nil, err
 	}
 	recheck := &authRecheck{}
 	if c.live, err = newLive(db.db, recheck); err != nil {
 		b.cleanup()
 		bi.cleanup()
-		_ = db.db.Close()
+		_ = db.Close()
 		return composed{}, nil, err
 	}
 	lh.l.Store(c.live)
@@ -712,7 +633,7 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 	c.hosts = server.NewHosts(server.HostsConfig{Log: slog.Default(), Allowed: d.listen.hosts, PublicURL: parts.security.PublicURL})
 	reads.Hosts = c.hosts
 	auth := composeAuth(ctx, d, &authInputs{
-		db: db.db, accounts: c.accounts, security: &parts.security, errors: authErrs,
+		db: &db, accounts: c.accounts, security: &parts.security, errors: authErrs,
 		closers: []accounts.Closer{c.live}, keys: keys, oidcSecret: secrets.get(settings.SecretOIDCClientSecret),
 	})
 	recheck.auth = auth
@@ -734,18 +655,18 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 	if err != nil {
 		c.cleanup()
 		bi.cleanup()
-		_ = db.db.Close()
+		_ = db.Close()
 		return composed{}, nil, err
 	}
 	c.server, c.reads = srv, reads
-	bindSaves(&d.schema, b.scout, db.state, db.health, secrets)
+	bindSaves(&d.schema, b.scout, db.state, d.schema.health, secrets)
 	installStartSnapshot(ctx, secrets.get(settings.SecretABPasskey).Reveal(), db, bi.feed)
 	built = true
 	return c, nil, nil
 }
 
 func watchMetrics(m *obs.Metrics, s *storeSchema, db *store.Store, facts *indexer.Facts, keysOff func() []string, now func() time.Time) error {
-	t := &obs.Tables{Health: s.health, Settings: s.settings, KeysOff: keysOff}
+	t := &obs.Tables{Health: s.health, Settings: s.settings, KeysOff: keysOff, Now: now}
 	m.WatchProblems(db, t)
 	if facts != nil {
 		if err := m.WatchFeed(db, t, func() map[string]time.Time { return feedReads(facts) }); err != nil {
@@ -755,24 +676,31 @@ func watchMetrics(m *obs.Metrics, s *storeSchema, db *store.Store, facts *indexe
 	return m.Register(s.alerts.Collector(db, now))
 }
 
-// openedStore is the daemon's open store, the scout's state over it and the
-// feed's tables.
+// openedStore is the daemon's two open files and the scout's state over its
+// own.
 type openedStore struct {
-	db     *store.Store
-	state  *scout.StoreState
-	feed   *indexer.Tables
-	runs   *passes.Tables
-	health *healthstate.Tables
-	view   *view.Tables
+	accounts accountStore
+	db       *store.Store
+	state    *scout.StoreState
 }
 
-// openStore opens the store file at path over s with opts and runs the start
+// Close closes both files.
+func (o *openedStore) Close() error { return errors.Join(o.db.Close(), o.accounts.db.Close()) }
+
+// openStore opens the store in dir with opts and runs the start
 // transaction, whose failure is logged and does not stop the daemon. The
-// caller closes db.
-func openStore(ctx context.Context, s *storeSchema, path string, opts store.Options) (openedStore, error) { //nolint:gocritic // hugeParam: store.Options by value, like store.Open
-	db, err := store.Open(path, s.schema, opts)
+// caller closes what it answers.
+func openStore(ctx context.Context, s *storeSchema, dir string, opts store.Options) (openedStore, error) { //nolint:gocritic // hugeParam: store.Options by value, like store.Open
+	db, err := store.Open(ctx, dir, opts)
 	if err != nil {
 		return openedStore{}, err
+	}
+	for name, prune := range map[string]store.RetainFunc{"runs": passes.Prune, "grab attempts": grablog.Prune, "grab batches": arrcmd.Prune} {
+		db.Retain(name, prune)
+	}
+	people, err := openAccounts(dir, opts.Build, opts.OnSaved)
+	if err != nil {
+		return openedStore{}, errors.Join(err, db.Close())
 	}
 	if err := startTransaction(ctx, db, s); err != nil {
 		slog.Error("start transaction failed; the next start closes what it left open", "error", err)
@@ -782,7 +710,7 @@ func openStore(ctx context.Context, s *storeSchema, path string, opts store.Opti
 		Settings: s.settings, Overrides: s.overrides, Alerts: alertLedger(s.alerts),
 	})
 	s.triage.Bind(triage.Hooks{Gate: dismissalGate(s.alerts, state)})
-	return openedStore{db: db, state: state, feed: s.feed, runs: s.runs, health: s.health, view: s.view}, nil
+	return openedStore{db: db, state: state, accounts: people}, nil
 }
 
 // settleKeys settles the key file once the store is open: on a first start
@@ -792,26 +720,29 @@ func openStore(ctx context.Context, s *storeSchema, path string, opts store.Opti
 // stored values. A key file that did not open is one ERROR naming path, and
 // the returned Sealer then holds no key. Then it creates the accounts key
 // pair under the key.
-func settleKeys(ctx context.Context, db *store.Store, s *storeSchema, path string, kf *sealed.KeyFile, openErr error) *sealed.Sealer {
+func settleKeys(ctx context.Context, db *openedStore, t *settings.Tables, path string, kf *sealed.KeyFile, openErr error) *sealed.Sealer {
 	keys := kf.Sealer()
 	if openErr != nil {
 		slog.Error("key file unreadable; sign-in and every stored secret are unavailable until it is fixed", "path", path, "error", openErr)
 		return keys
 	}
 	if keys.KeyIDs().Current == "" {
-		var held bool
-		err := db.View(ctx, func(r *store.ReadTx) (err error) {
-			if held, err = s.accounts.HasSecrets(r); err != nil || held {
+		var held, sealedPart bool
+		err := errors.Join(
+			db.accounts.db.View(ctx, func(r *bolttable.ReadTx) (err error) {
+				held, err = db.accounts.tables.HasSecrets(r)
 				return err
-			}
-			held, err = s.settings.HasSealed(r)
-			return err
-		})
+			}),
+			db.db.View(ctx, func(r *store.ReadTx) (err error) {
+				sealedPart, err = t.HasSealed(r)
+				return err
+			}),
+		)
 		switch {
 		case err != nil:
 			slog.Error("key file missing and the store's sealed values unreadable; no key file is made", "path", path, "error", err)
 			return keys
-		case held:
+		case held || sealedPart:
 			slog.Error("key file missing beside a store holding sealed values; restore it from your copy", "path", path, "error", sealed.ErrNoKey)
 			return keys
 		}
@@ -821,10 +752,7 @@ func settleKeys(ctx context.Context, db *store.Store, s *storeSchema, path strin
 		}
 		slog.Info("key file created; copy it to a separate place now, because losing every copy loses every stored secret", "path", path)
 	}
-	switch err := ensureSecrets(ctx, db, s, keys); {
-	case errors.Is(err, bolttable.ErrCorrupt):
-		slog.Error("accounts key pair does not decode; stop the container, then run `seadex-scout store restore <backup>` in a one-off container", "error", err)
-	case err != nil:
+	if err := db.accounts.ensureSecrets(ctx, keys); err != nil {
 		slog.Error("accounts key pair not created", "error", err)
 	}
 	return keys
@@ -846,20 +774,40 @@ func closeKeyFile(kf *sealed.KeyFile) {
 	}
 }
 
-// startFacts are the facts of the first pass after this start: a namespace
-// this open reset or a restore it found (store.ResetAtOpen), and a judgement
-// build view_meta names other than build, as of now. An unreadable view_meta gives no build change.
-func startFacts(ctx context.Context, db *openedStore, now, completedFull time.Time, build string) passes.StartFacts {
-	f := passes.StartFacts{Now: now, CompletedFull: completedFull, Rebuilt: db.db.ResetAtOpen()}
-	err := db.db.View(ctx, func(r *store.ReadTx) error {
-		m, err := db.view.Meta(r)
-		f.BuildChanged = m.Build != "" && m.Build != build
+// startFacts are the facts of the first pass after this start: whether the
+// store holds no catalogue, as after a restore, and whether another build
+// judged the copies. Unreadable, they say neither.
+func startFacts(ctx context.Context, db *store.Store, s *storeSchema, now, completedFull time.Time, build string) passes.StartFacts {
+	f := passes.StartFacts{Now: now, CompletedFull: completedFull}
+	err := db.View(ctx, func(r *store.ReadTx) error {
+		fetched, err := s.inputs.CatalogueFetchedAt(r)
+		if err != nil {
+			return err
+		}
+		m, err := s.view.Meta(r)
+		f.NoCatalogue, f.BuildChanged = fetched.IsZero() && !completedFull.IsZero(), m.Build != "" && m.Build != build
 		return err
 	})
 	if err != nil {
-		slog.Error("view meta unreadable; the first pass ignores a build change", "error", err)
+		slog.Error("the store's start facts are unreadable; the first pass goes by the clock alone", "error", err)
 	}
 	return f
+}
+
+var opSchedule = store.Op{Name: "scout.schedule"}
+
+// observeSchedule tells the metrics and the scout component what the pass
+// clocks run against now: at a start, and when a save changed the cadence.
+func (c *composed) observeSchedule() {
+	deadline, full := c.ex.Deadline(c.cadence), c.ex.LastCompletedFull()
+	c.metrics.SetScanDeadline(deadline)
+	c.metrics.SetLastFullCheck(full)
+	err := c.db.db.Write(context.Background(), opSchedule, func(tx *store.Tx) error {
+		return c.schema.health.ObserveSchedule(tx, c.started, deadline, full, c.clock.Now())
+	})
+	if err != nil {
+		slog.Warn("the scout's schedule was not stored; the next finished pass stores it", "error", err)
+	}
 }
 
 // newPassExecutor is the executor that runs c's passes on c's clock, whose
@@ -867,19 +815,17 @@ func startFacts(ctx context.Context, db *openedStore, now, completedFull time.Ti
 // progress on each change of its queue or running pass, and which beats c's
 // passes loop.
 func newPassExecutor(c *composed, cadence *passes.CadenceSource, progress func()) *passes.Executor {
-	ex := passes.NewExecutor(c.pass, c.db.db, c.db.runs,
+	ex := passes.NewExecutor(c.pass, c.db.db, c.schema.runs,
 		passes.WithClock(c.clock), passes.WithProgress(progress), passes.WithBeat(c.loops.passes.Beat))
-	ex.OnFinish(observeFinish(c.db.health, c.scout, ex, cadence, c.metrics, c.clock.Now()))
-	c.metrics.SetScanDeadline(ex.Deadline(cadence))
-	c.metrics.SetLastFullCheck(ex.LastCompletedFull())
+	ex.OnFinish(observeFinish(c.schema.health, c.scout, ex, cadence, c.metrics, c.started))
 	return ex
 }
 
 // observeFinish is the executor's finish hook: the scout component from the
-// finish and the runs_latest it leaves, with the executor's deadline on
+// finish and the last runs it leaves, with the executor's deadline on
 // cadence, and SeaDex's stored facts with the quick check's latches as sc
 // holds them. A skipped or cancelled request did no work and observes
-// nothing. Once the finish commits, m's clocks follow the runs_latest it
+// nothing. Once the finish commits, m's clocks follow the last runs it
 // left.
 func observeFinish(h *healthstate.Tables, sc *scout.Scout, ex *passes.Executor, cadence *passes.CadenceSource, m *obs.Metrics, started time.Time) passes.FinishHook {
 	return func(tx *store.Tx, l *passes.Latest, f *passes.Finish) error {
@@ -891,10 +837,10 @@ func observeFinish(h *healthstate.Tables, sc *scout.Scout, ex *passes.Executor, 
 		if f.Result == passes.ResultSkipped || f.Result == passes.ResultCancelled {
 			return nil
 		}
-		_, err := h.ObserveScout(tx, &healthstate.ScoutFacts{
-			Now: f.At, Started: started, Deadline: ex.DeadlineAt(l, cadence),
+		err := h.ObserveScout(tx, &healthstate.ScoutFacts{
+			Started: started, Deadline: ex.DeadlineAt(l, cadence),
 			LastCompletedFull: l.CompletedFull, LastRun: healthstate.RunResult(f.Result),
-		})
+		}, f.At)
 		if err != nil {
 			return err
 		}
@@ -902,8 +848,7 @@ func observeFinish(h *healthstate.Tables, sc *scout.Scout, ex *passes.Executor, 
 		if err != nil {
 			return err
 		}
-		_, err = h.ObserveSeaDex(tx, sc.SeaDexLatches(stored), f.At)
-		return err
+		return h.ObserveSeaDex(tx, sc.SeaDexLatches(stored), f.At)
 	}
 }
 
@@ -940,7 +885,7 @@ func upstreamClient(timeout time.Duration, up *upstreams) *http.Client {
 // from aniList; onState hears each change of a gate's state.
 func newGates(d *composeDeps, db *store.Store, parts *fetchParts, aniList func() []callgate.Pool, onState func()) (*gates.Gates, error) {
 	return gates.New(&gates.Options{
-		Store: db, Tables: d.schema.gates, Logger: slog.Default(), OnState: func(string, callgate.State) { onState() },
+		Store: db, Logger: slog.Default(), OnState: func(string, callgate.State) { onState() },
 		Bases: gateBases(&d.upstream), URLs: gateURLs(&parts.connections, &parts.indexer),
 		SeaDexSpacing: d.upstream.seadexSpacing, AniListSpacing: d.upstream.aniListSpacing, AniListBudget: aniList,
 	})
@@ -1122,7 +1067,7 @@ func feedWriter(up *indexer.UpstreamConfig, rt http.RoundTripper, log *slog.Logg
 	log = indexerLogger(log)
 	writer := indexer.NewFeedWriter(&indexer.FeedWriterConfig{
 		Store:          db.db,
-		Tables:         db.feed,
+		Tables:         &indexer.Tables{},
 		Feed:           served,
 		Now:            now,
 		UpstreamConfig: *up,
@@ -1195,10 +1140,10 @@ type readSources struct {
 // secrets src.held holds now (TestSecretsNeverLeave).
 func newReads(s *storeSchema, db *store.Store, src *readSources) *server.Reads {
 	return &server.Reads{
-		Store: db.Reader(), Inputs: s.inputs, View: s.view, Triage: s.triage, Grabs: s.grabs, Runs: s.runs,
-		Settings: s.settings, Overrides: s.overrides, FeedItems: s.feed, Health: s.health,
+		Store: db, Inputs: s.inputs, View: s.view, Triage: s.triage, Grabs: s.grabs, Runs: s.runs,
+		Settings: s.settings, Overrides: s.overrides, Health: s.health,
 		FeedKeys: s.feedKeys, Requests: src.requests, Feed: src.feed,
-		Activity: activity.New(s.runs, s.health, s.grabs, backfills(s.watch)),
+		Activity: activity.New(s.runs, s.grabs),
 		Held:     src.held.held,
 		Work:     src.work, Gates: src.gates, Deadline: src.deadline, Now: src.now, Build: src.build,
 	}
@@ -1250,7 +1195,7 @@ func buildServer(d *composeDeps, bi *builtIndexer, p *listenerParts) (*server.Se
 
 // authInputs are what the account composition is built over.
 type authInputs struct {
-	db       *store.Store
+	db       *openedStore
 	accounts *accounts.Store
 	security *settings.Security
 	errors   access.ErrorWriter
@@ -1268,9 +1213,9 @@ type authInputs struct {
 func composeAuth(ctx context.Context, d *composeDeps, in *authInputs) *accounts.Auth {
 	var keys accounts.Secrets
 	var found bool
-	err := in.db.View(ctx, func(r *store.ReadTx) error {
+	err := in.db.accounts.db.View(ctx, func(r *bolttable.ReadTx) error {
 		var rerr error
-		keys, found, rerr = d.schema.accounts.Secrets(r, in.keys)
+		keys, found, rerr = in.db.accounts.tables.Secrets(r, in.keys)
 		return rerr
 	})
 	if err == nil && !found {
@@ -1279,12 +1224,12 @@ func composeAuth(ctx context.Context, d *composeDeps, in *authInputs) *accounts.
 	if err == nil {
 		var auth *accounts.Auth
 		auth, err = accounts.Compose(ctx, &accounts.Deps{
-			Store: in.accounts, Settings: d.schema.settings, Errors: in.errors, ClientFrom: server.ClientFrom,
+			Store: in.accounts, Errors: in.errors, ClientFrom: server.ClientFrom,
 			Logger: slog.Default(), SignInPath: server.SignInPath, Trusted: d.listen.proxies,
 			Scopes: wirespec.Scopes, Secrets: keys,
 			SetupTokenPath: d.setupToken, Security: *in.security,
 			OIDCClient: oidcClient(&d.upstream), OIDCClientSecret: in.oidcSecret,
-			Closers: in.closers, OutsideSignIn: outsideSignIn(in.db, d.schema.health, d.clock.Now),
+			Closers: in.closers, OutsideSignIn: outsideSignIn(in.db.db, d.schema.health, d.clock.Now),
 		})
 		if err == nil {
 			return auth
@@ -1408,7 +1353,7 @@ func sonarrReachableAttrs(info *sonarr.Info) []any {
 
 // logArrStartupFailure logs one arr's failed startup detection with its class
 // attributes. A shutdown is routine (Debug); any other failure is a WARN,
-// since the arr's problem episode, opened by the first full check's walk, is
+// since the arr's problem, opened by the first full check's walk, is
 // the ERROR.
 func logArrStartupFailure(arr string, err error) {
 	f, ok := arrwalk.Classify(err)
@@ -1441,23 +1386,26 @@ func radarrClient(r *radarr.Client, b *callgate.Binding) arrwalk.RadarrClient {
 	return arrwalk.FromRadarr(r, b)
 }
 
-// dailyCare is the care after a full check: the backup, Verify, then the
-// daily retention functions. A failure is logged and the next one still runs.
+// dailyCare is the care after a full check: the backup, then a read of the
+// whole file. A failure is logged and the other still runs.
 func dailyCare(ctx context.Context, db *store.Store, now func() time.Time) {
 	if _, err := db.Backup(ctx, now()); err != nil && ctx.Err() == nil {
 		slog.Error("store backup failed", "error", err)
 	}
-	if err := db.Verify(ctx); err != nil && ctx.Err() == nil {
-		slog.Error("store verify failed", "error", err)
+	if _, err := db.Check(ctx); err != nil && ctx.Err() == nil {
+		slog.Error("store check failed", "error", err)
 	}
-	db.RunCare(ctx, store.Daily, now(), func() {})
 }
+
+// writeAllowance is the longest one write takes, its wait for the one
+// before it included.
+const writeAllowance = 30 * time.Second
 
 // careLease is the hourly care loop's health lease: an hour, then the
 // longest gap between two beats in one hour's care, a write.
-var careLease = health.Lease{Interval: time.Hour, Cycles: 1, Timeout: store.WriteAllowance, Attempts: 1}
+var careLease = health.Lease{Interval: time.Hour, Cycles: 1, Timeout: writeAllowance, Attempts: 1}
 
-// runCare runs the hourly retention functions on each tick of c's care loop
+// runCare deletes what is kept long enough on each tick of c's care loop
 // until ctx ends, beating that loop after the wake and after each write.
 func runCare(ctx context.Context, c *composed) {
 	lp := c.loops.care
@@ -1467,14 +1415,14 @@ func runCare(ctx context.Context, c *composed) {
 			return
 		case now := <-lp.C():
 			lp.Beat()
-			c.db.db.RunCare(ctx, store.Hourly, now, lp.Beat)
+			c.db.db.RunCare(ctx, now, lp.Beat)
 		}
 	}
 }
 
 // feedLease is the feed watch loop's health lease: a minute, then a read and
 // a write.
-var feedLease = health.Lease{Interval: time.Minute, Cycles: 1, Timeout: store.WriteAllowance, Attempts: 3}
+var feedLease = health.Lease{Interval: time.Minute, Cycles: 1, Timeout: writeAllowance, Attempts: 3}
 
 var opObserveFeed = store.Op{Name: "feed.observe"}
 
@@ -1486,8 +1434,7 @@ func runFeedWatch(ctx context.Context, c *composed) {
 	if c.indexer.facts == nil {
 		// A refused key noted before the feed was turned off has no end else.
 		err := c.db.db.Write(ctx, opObserveFeed, func(tx *store.Tx) error {
-			_, err := c.schema.health.ObserveFeedRefusals(tx, false, c.clock.Now())
-			return err
+			return c.schema.health.ObserveFeedRefusals(tx, false, c.clock.Now())
 		})
 		if err != nil && ctx.Err() == nil {
 			slog.Warn("the feed's health could not be stored", "error", err)
@@ -1523,13 +1470,12 @@ func observeFeed(ctx context.Context, s *storeSchema, db *store.Store, facts *in
 			return err
 		}
 		refused := facts.RefusedLately(now)
-		if _, err = s.health.ObserveFeedRefusals(tx, refused, now); err != nil {
+		if err := s.health.ObserveFeedRefusals(tx, refused, now); err != nil {
 			return err
 		}
-		_, err = s.health.ObserveIndexer(tx, healthstate.IndexerFacts{
+		return s.health.ObserveIndexer(tx, healthstate.IndexerFacts{
 			Configured: part.Configured(), NoFeedKey: noKey, Refused: refused, Cut: facts.CutLately(now),
 		}, now)
-		return err
 	})
 }
 
@@ -1718,8 +1664,7 @@ func keyRank(c callgate.StateCode) int {
 }
 
 // runWatch runs c's arr watch on its loop's 60-second beat tick over the
-// arrs the fetch configuration holds until ctx ends, holding every round
-// until a full check has completed.
+// arrs the fetch configuration holds until ctx ends.
 func runWatch(ctx context.Context, c *composed) {
 	c.watch.Run(ctx, watchLoop(c, c.loops.watch.C()))
 }
@@ -1728,7 +1673,6 @@ func runWatch(ctx context.Context, c *composed) {
 func watchLoop(c *composed, ticks <-chan time.Time) arrwatch.Loop {
 	return arrwatch.Loop{
 		Ticks: ticks, Beat: c.loops.watch.Beat, Targets: c.fetch.watched,
-		Ready: func() bool { return !c.ex.LastCompletedFull().IsZero() },
 	}
 }
 
@@ -1742,7 +1686,7 @@ const holdLogInterval = 10 * time.Minute
 func openOrHold(ctx context.Context, d *composeDeps) (openedStore, *store.OpenError, error) {
 	opts := d.open
 	opts.Now = d.clock.Now
-	db, err := openStore(ctx, &d.schema, d.path, opts)
+	db, err := openStore(ctx, &d.schema, d.dir, opts)
 	if err == nil {
 		return db, nil, nil
 	}

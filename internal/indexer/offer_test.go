@@ -1,15 +1,14 @@
 package indexer
 
 import (
-	"path/filepath"
-	"slices"
+	"errors"
 	"testing"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
 // offering is fs's feed_offers row of the release key for arr.
@@ -17,13 +16,10 @@ func (fs *feedStore) offering(t testing.TB, key, arr string) (ReleaseOffer, bool
 	t.Helper()
 	var got ReleaseOffer
 	var found bool
-	err := fs.st.View(t.Context(), func(r *bolttable.ReadTx) (err error) {
+	storetest.Read(t, fs.st, func(r *store.ReadTx) (err error) {
 		got, found, err = fs.tables.Offering(r, key, arr)
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	return got, found
 }
 
@@ -56,35 +52,17 @@ func TestJournaledOffer(t *testing.T) {
 	}
 }
 
-// openNamingStore is a feed store whose stored copies name exactly the feed
-// item keys in named.
-func openNamingStore(t *testing.T, named ...string) *feedStore {
-	t.Helper()
-	s, err := store.NewSchema()
-	if err != nil {
-		t.Fatal(err)
-	}
-	tables, err := Declare(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tables.KeepNamed(func(_ *bolttable.ReadTx, key []byte) (bool, error) {
-		return slices.Contains(named, string(key)), nil
-	})
-	st, err := store.Open(filepath.Join(t.TempDir(), "seadex-scout.db"), s, store.Options{Build: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
-	return &feedStore{st: st, tables: tables, feed: &Feed{}}
-}
-
 // TestOffersKeepWhatACopyNames: a feed pass writes an offering per arr for
 // every release it decides, and deletes the offerings of a release it no
 // longer decides unless a stored copy names it, which keeps the last one.
 func TestOffersKeepWhatACopyNames(t *testing.T) {
 	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-	fs := openNamingStore(t, "nyaa:2")
+	fs := newFeedStore(t)
+	storetest.Write(t, fs.st, func(tx *store.Tx) error {
+		_, copyErr := tx.Exec("insert into copies (al_id, arr, item, body) values (2, 'sonarr', 1, '{}')")
+		_, itemErr := tx.Exec("insert into copy_items (item, al_id, arr) values ('nyaa:2', 2, 'sonarr')")
+		return errors.Join(copyErr, itemErr)
+	})
 	w := fs.writer(nyaaOnly, now)
 	one, two, three := curatedNyaa(1, "https://nyaa.si/view/1", ""), curatedNyaa(2, "https://nyaa.si/view/2", ""), curatedNyaa(3, "https://nyaa.si/view/3", "")
 	fs.publish(t, w, []seadex.Entry{one, two, three}, FeedInfo{}, nil)

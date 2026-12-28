@@ -21,7 +21,6 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/filesafe"
 	"github.com/cplieger/go/httpclient"
 	httpclientv2 "github.com/cplieger/go/httpclient/v2"
@@ -29,6 +28,7 @@ import (
 	"github.com/cplieger/go/slogx"
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/store"
 )
 
 // TestErrorAttrIsKind: through the composition root's
@@ -43,14 +43,6 @@ func TestErrorAttrIsKind(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"apikey": SECRET}`), new(any)); err != nil {
 		syntaxErr = fmt.Errorf("decode /config/x.json: %w", err)
 	}
-	openDir := t.TempDir()
-	if err := os.Chmod(openDir, 0o777); err != nil {
-		t.Fatal(err)
-	}
-	modeRefusal := filesafe.CheckPrivateDir(openDir)
-	if _, ok := errors.AsType[*filesafe.ModeTooOpenError](modeRefusal); !ok {
-		t.Fatalf("CheckPrivateDir on a 0o777 directory = %v, want a *filesafe.ModeTooOpenError", modeRefusal)
-	}
 	cases := []struct {
 		name string
 		log  func(*slog.Logger)
@@ -59,9 +51,9 @@ func TestErrorAttrIsKind(t *testing.T) {
 	}{
 		{"an upstream URL error names its cause", func(l *slog.Logger) { l.Warn("probe", "error", refused) }, "error_kind", "upstream_refused"},
 		{"a path error names its op and errno", func(l *slog.Logger) { l.Error("probe", "error", pathErr) }, "error_kind", "open: permission denied"},
-		{"stored bytes around ErrCommit name the store's sentinel", func(l *slog.Logger) {
-			l.Error("probe", "error", fmt.Errorf("put row %q at /config/seadex-scout.db: %w", "stored-bytes-SECRET", bolttable.ErrCommit))
-		}, "error_kind", "store.ErrCommit"},
+		{"stored bytes around ErrFull name the store's sentinel", func(l *slog.Logger) {
+			l.Error("probe", "error", fmt.Errorf("put row %q at /config/seadex-scout.db: %w", "stored-bytes-SECRET", store.ErrFull))
+		}, "error_kind", "store.ErrFull"},
 		{"a wrapped deadline", func(l *slog.Logger) {
 			l.Warn("probe", "error", fmt.Errorf("GET https://h/api?apikey=SECRET: %w", context.DeadlineExceeded))
 		}, "error_kind", "deadline_exceeded"},
@@ -82,9 +74,6 @@ func TestErrorAttrIsKind(t *testing.T) {
 		{"an httpclient/v2 cause", func(l *slog.Logger) {
 			l.Warn("probe", "error", fmt.Errorf("SECRET: %w", httpclientv2.NewResponseTooLargeError(1)))
 		}, "error_kind", "upstream_too_large"},
-		{"a filesafe mode refusal names filesafe's sentinel", func(l *slog.Logger) {
-			l.Error("probe", "error", fmt.Errorf("socket directory /config/run: %w", modeRefusal))
-		}, "error_kind", "filesafe.ErrModeTooOpen"},
 		{"a filesafe owner refusal comes before its permission error", func(l *slog.Logger) {
 			l.Error("probe", "error", refusal(filesafe.ErrNotOwned, pathErr))
 		}, "error_kind", "filesafe.ErrNotOwned"},
@@ -103,7 +92,6 @@ func TestErrorAttrIsKind(t *testing.T) {
 		{"filesafe.ErrNotRegular", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrNotRegular, nil)) }, "error_kind", "filesafe.ErrNotRegular"},
 		{"filesafe.ErrNotDirectory", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrNotDirectory, nil)) }, "error_kind", "filesafe.ErrNotDirectory"},
 		{"filesafe.ErrNotOwned", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrNotOwned, nil)) }, "error_kind", "filesafe.ErrNotOwned"},
-		{"filesafe.ErrModeTooOpen", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrModeTooOpen, nil)) }, "error_kind", "filesafe.ErrModeTooOpen"},
 		{"filesafe.ErrLeaseHeld", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrLeaseHeld, nil)) }, "error_kind", "filesafe.ErrLeaseHeld"},
 		{"filesafe.ErrModeNotStored", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrModeNotStored, nil)) }, "error_kind", "filesafe.ErrModeNotStored"},
 		{"filesafe.ErrParentNotSynced", func(l *slog.Logger) { l.Error("probe", "error", refusal(filesafe.ErrParentNotSynced, nil)) }, "error_kind", "filesafe.ErrParentNotSynced"},

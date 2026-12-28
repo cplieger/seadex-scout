@@ -175,16 +175,18 @@ func settingsEntries() []httpwire.Endpoint {
 			Response: reflect.TypeFor[wire.StoreVerify](),
 			Codes:    []errcode.Code{wire.CodeJobRunning},
 			Summary:  "Verify the store",
-			Description: "Rescans every table and lists each table, index or counter whose stored state differs from " +
-				"its rows, repairing nothing. One verify or backup download runs at a time: a verify sent while one " +
+			Description: "Reads the whole store and lists each fault it finds, none in a sound one, " +
+				"repairing nothing. One verify or backup download runs at a time: a verify sent while one " +
 				"runs answers 409 job_running at once and changes nothing.",
 		},
 		{
 			Name: "store.backup", Method: http.MethodGet, Path: "/store/backup", Access: person,
 			Kind: httpwire.Raw, ContentTypes: []string{"application/octet-stream"},
 			Summary: "Download a backup of the store",
-			Description: "A consistent copy of the store file, taken now, as an attachment named " +
-				"`seadex-scout-<UTC>.db`. It holds the device keys and every credential hash, so only the owner's session, signed in or " +
+			Description: "A consistent copy of the store, taken now, as an attachment named " +
+				"`seadex-scout-<UTC>.db`: the settings, the overrides, the dismissals, the feed and the history, and each feed key's name, hash " +
+				"and first and last characters. It holds no account and no sign-in, which lie in a file of their own, no stored " +
+				"secret, and nothing the next full check reads again. Only the owner's session, signed in or " +
 				"confirmed within the last 10 minutes, may download it. One verify or backup download runs at a time; a download waits for the running one.",
 		},
 	}
@@ -435,19 +437,19 @@ func reads() []httpwire.Endpoint {
 		return ep
 	}
 	activityList := get("activity.list", "/activity", read, reflect.TypeFor[wire.Activity](), "The activity log",
-		"Finished runs, problem episodes and grab records, newest first in change order, one page at a time. "+
-			"kind, given once per kind, keeps pass, problem or grab rows; entry keeps one AniList id's grab records; "+
-			"since=mark keeps the rows above the owner's mark and adds totals.")
+		"Finished runs and the grabs of the last week, newest first, one page at a time. "+
+			"kind, given once per kind, keeps pass or grab rows; entry keeps one AniList id's grabs; "+
+			"since=mark keeps the rows after the time of the owner's mark and adds totals.")
 	activityList.List, activityList.Query = true, reflect.TypeFor[wire.ActivityQuery]()
 	activityList.Owners = []*httpwire.Owner{storeOwner}
 	releases := get("releases.list", "/releases", read, reflect.TypeFor[wire.Releases](), "The releases the feed served",
-		"Feed items of the last 14 days with each copy they are for and that arr's current grab record, newest first, "+
-			"one page at a time; total and offset are counted over the same filters. A status naming no grab state, "+
-			"not_grabbed or unknown answers 400 bad_query.")
+		"Feed items of the last 14 days with each copy they are for and that arr's current grab, newest first, "+
+			"one page at a time; total and offset are counted over the same filters. A copy is unknown "+
+			"while its arr has not answered. A status naming no grab state, not_grabbed or unknown answers 400 bad_query.")
 	releases.List, releases.Query, releases.Codes = true, reflect.TypeFor[wire.ReleasesQuery](), []errcode.Code{wire.CodeBadQuery}
 	library := get("library.get", "/library", read, reflect.TypeFor[wire.Library](), "The library",
-		"One page of the copies the query matches, in its order, each with its judgement, offers, current grab "+
-			"record, its dismissal while one is in force and whether it is new since the owner's mark. need, seen, "+
+		"One page of the copies the query matches, in its order, each with its judgement, offers, current grab, "+
+			"its dismissal while one is in force and whether it is new since the owner's mark. need, seen, "+
 			"arr, verdict and action are given once per value; alt absent reads the owner's Display setting. "+
 			"With q and no sort the rows come by rank: an equal AniList id, then a title prefix, then other matches.")
 	library.List, library.Query, library.Codes = true, reflect.TypeFor[wire.LibraryQuery](), []errcode.Code{wire.CodeBadQuery}
@@ -470,7 +472,8 @@ func reads() []httpwire.Endpoint {
 		Description: "A text/event-stream sending one changed frame per commit that changes a kind, " +
 			"{store_epoch, rev, kinds}, and {store_epoch, kinds} with no rev naming an in-memory kind: store_health when " +
 			"the store's own health changes, run_progress when the pass queue or the running pass's phase or step " +
-			"changes, after either of which GET /api/v1/health is read again. A caller holding (E, R) ignores a frame of epoch E with " +
+			"changes, gate_state when an upstream's gate changes, after each of which GET /api/v1/health is read again, and grabs when " +
+			"what an arr says of its downloads changes. A caller holding (E, R) ignores a frame of epoch E with " +
 			"rev <= R and otherwise reads again each view holding a kind the frame names; a frame of another epoch means reading every view again. " +
 			"Holding the stream is not session activity. It ends with its session or key: at a sign-out, revoke or expiry.",
 	}
@@ -481,21 +484,21 @@ func reads() []httpwire.Endpoint {
 		library, libraryCounts, libraryExport,
 		byPath(get("entries.get", "/entries/{al_id}", read, reflect.TypeFor[wire.Entry](), "One AniList entry",
 			"The entry's copies (hidden ones included), dismissals, SeaDex record, mapping, arr items, override "+
-				"and each copy's newest 20 grab records. 404 not_found when nothing the store holds names the id."),
+				"and each copy's grabs of the last week. 404 not_found when nothing the store holds names the id."),
 			reflect.TypeFor[wire.EntryParams]()),
 		activityList,
 		get("feed.get", "/feed", read, reflect.TypeFor[wire.Feed](), "The feed snapshot",
 			"What the Torznab feed serves now: each scope's setup and served item count, and the publish that built it."),
 		releases,
 		get("health.list", "/health", read, reflect.TypeFor[wire.Health](), "Every health component",
-			"Each component's state, reason, since and open problem episode, with its arr failure where it has one, "+
-				"and the notices that stand, a store reset or restore of the last 7 days; and the executor's work from its memory: "+
+			"Each component's state, reason and since, with its arr failure where it has one, "+
+				"and the notices that stand, such as a store restore of the last 7 days; and the executor's work from its memory: "+
 				"the running pass's id, kind, phase, step and start, and each queued request's id and kind."),
 		byPath(get("health.get", "/health/{component}", read, reflect.TypeFor[wire.HealthDetail](), "One health component",
-			"The component named by an id from GET /api/v1/health, escaped as one path segment, with its problem episodes "+
-				"of the last 90 days. 404 not_found for an id the configuration does not hold."),
+			"The component named by an id from GET /api/v1/health, escaped as one path segment, with the facts "+
+				"of its kind. 404 not_found for an id the configuration does not hold."),
 			reflect.TypeFor[wire.ComponentParams]()),
-		get("tags.list", "/tags", read, reflect.TypeFor[wire.Tags](), "The SeaDex tag census",
+		get("tags.list", "/tags", read, reflect.TypeFor[wire.Tags](), "SeaDex's tags",
 			"Every SeaDex tag with its torrent count and state, most used first, and each tag the filters name."),
 		get("arr_tags.list", "/arr-tags", read, reflect.TypeFor[wire.ArrTags](), "The arrs' tags",
 			"The union of the arrs' tag labels as each arr's last walk returned them, each label with the arrs that have it."),

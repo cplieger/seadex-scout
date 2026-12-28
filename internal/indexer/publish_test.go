@@ -4,21 +4,17 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
-var (
-	opTestPublish = store.Op{Name: "test.publish", Kind: store.KindPublish}
-	opTestSeed    = store.Op{Name: "test.seed", Kind: store.KindAction}
-)
+var opTestPublish = store.Op{Name: "test.publish"}
 
-// feedStore is a store over the store's own tables and the feed's.
+// feedStore is a store with a feed served from it.
 type feedStore struct {
 	st     *store.Store
 	tables *Tables
@@ -27,25 +23,17 @@ type feedStore struct {
 
 func newFeedStore(t testing.TB) *feedStore {
 	t.Helper()
-	return openFeedStore(t, filepath.Join(t.TempDir(), "seadex-scout.db"))
+	return openFeedStore(t, t.TempDir())
 }
 
-func openFeedStore(t testing.TB, path string) *feedStore {
+func openFeedStore(t testing.TB, dir string) *feedStore {
 	t.Helper()
-	s, err := store.NewSchema()
-	if err != nil {
-		t.Fatal(err)
-	}
-	tables, err := Declare(s)
-	if err != nil {
-		t.Fatalf("Declare: %v", err)
-	}
-	st, err := store.Open(path, s, store.Options{Build: "test"})
+	st, err := store.Open(t.Context(), dir, store.Options{Build: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	return &feedStore{st: st, tables: tables, feed: &Feed{}}
+	return &feedStore{st: st, tables: &Tables{}, feed: &Feed{}}
 }
 
 // writer is a Nyaa-and-AB feed writer over fs with the clock pinned to now.
@@ -76,47 +64,30 @@ func (fs *feedStore) publish(t testing.TB, w passBuilder, entries []seadex.Entry
 // seedLedger writes the ledger rows, so the next pass is not a first boot.
 func (fs *feedStore) seedLedger(t testing.TB, keys ...string) {
 	t.Helper()
-	err := fs.st.Write(t.Context(), opTestSeed, func(tx *store.Tx) error {
-		for _, k := range keys {
-			if err := fs.tables.ledger.Put(tx.Tx, []byte(k), &ledgerRow{Tracker: "Nyaa", PublishedAt: 1}); err != nil {
-				return err
-			}
-		}
-		return nil
+	storetest.Write(t, fs.st, func(tx *store.Tx) error {
+		return (&Publication{published: publishedSignals(keys...), now: time.UnixMilli(1)}).writeLedger(tx, nil)
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 }
 
-func (fs *feedStore) ledgerKeys(t testing.TB) map[string]ledgerRow {
+// ledgerKeys are the ledger's identities, each with whether it is forfeited.
+func (fs *feedStore) ledgerKeys(t testing.TB) map[string]bool {
 	t.Helper()
-	out := map[string]ledgerRow{}
-	err := fs.st.View(t.Context(), func(r *bolttable.ReadTx) error {
-		return fs.tables.ledger.Scan(r, bolttable.Range{}, func(k []byte, v *ledgerRow) (bool, error) {
-			out[string(k)] = *v
-			return true, nil
-		})
+	out := map[string]bool{}
+	storetest.Read(t, fs.st, func(r *store.ReadTx) error {
+		return store.Each(r, func(scan store.Scan) error {
+			var id string
+			var forfeited bool
+			err := scan(&id, &forfeited)
+			out[id] = forfeited
+			return err
+		}, "select identity, forfeited from feed_ledger")
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	return out
 }
 
 func (fs *feedStore) itemCount(t testing.TB) int {
 	t.Helper()
-	n := 0
-	err := fs.st.View(t.Context(), func(r *bolttable.ReadTx) error {
-		return fs.tables.items.Scan(r, bolttable.Range{}, func([]byte, *itemRow) (bool, error) {
-			n++
-			return true, nil
-		})
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return n
+	return storetest.Count(t, fs.st, "feed_items", "")
 }
 
 // goneSet is a Pruner over a fixed set of identities.
@@ -201,6 +172,28 @@ func TestPublishSwapsAfterCommit(t *testing.T) {
 	}
 }
 
+// TestAnUnchangedPassKeepsTheFeedNumber: the served feed's number and the
+// change feed move only with the items and the owners.
+func TestAnUnchangedPassKeepsTheFeedNumber(t *testing.T) {
+	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	fs := newFeedStore(t)
+	fs.seedLedger(t, "nyaa:seed")
+	entries := []seadex.Entry{curatedNyaa(1, "https://nyaa.si/view/1", "")}
+	fs.publish(t, fs.writer(nyaaOnly, now), entries, FeedInfo{}, nil)
+	gen, rev := fs.feed.Current().Generation(), storetest.Rev(t, fs.st)
+	if gen == 0 || rev == 0 {
+		t.Fatalf("the first publish is feed %d at rev %d, want both above 0", gen, rev)
+	}
+	fs.publish(t, fs.writer(nyaaOnly, now.Add(time.Hour)), entries, FeedInfo{}, nil)
+	if got, at := fs.feed.Current().Generation(), storetest.Rev(t, fs.st); got != gen || at != rev {
+		t.Errorf("after the same pass again: feed %d at rev %d, want still %d at %d", got, at, gen, rev)
+	}
+	fs.publish(t, fs.writer(nyaaOnly, now.Add(2*time.Hour)), nil, FeedInfo{}, nil)
+	if got, at := fs.feed.Current().Generation(), storetest.Rev(t, fs.st); got != gen+1 || at <= rev {
+		t.Errorf("after an entry left: feed %d at rev %d, want %d above rev %d", got, at, gen+1, rev)
+	}
+}
+
 // TestFirstBootServesOnlyThePlaceholder pins the baseline: an empty
 // ledger forfeits every current release, stores no item and serves only the
 // bootstrap placeholder.
@@ -217,8 +210,8 @@ func TestFirstBootServesOnlyThePlaceholder(t *testing.T) {
 		ledger := fs.ledgerKeys(t)
 		for i := range entries {
 			for _, id := range Identities(&entries[i].Torrents[0]) {
-				if row, ok := ledger[id]; !ok || !row.Forfeited {
-					t.Errorf("ledger[%q] = %+v, %v; want a forfeited row", id, row, ok)
+				if !ledger[id] {
+					t.Errorf("ledger = %v; want %q forfeited", ledger, id)
 				}
 			}
 		}

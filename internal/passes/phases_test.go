@@ -83,8 +83,6 @@ func TestPipelines(t *testing.T) {
 }
 
 func TestExecutor_Phases(t *testing.T) {
-	opPublish := store.Op{Name: "test.publish", Kind: store.KindPublish}
-
 	t.Run("each phase lasts from its mark to the next one, the last to the finish", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			capture.Default(t)
@@ -116,7 +114,7 @@ func TestExecutor_Phases(t *testing.T) {
 					t.Error("Publishing = false for a pass nobody cancelled")
 				}
 				look()
-				err := f.st.Write(ctx, opPublish, func(tx *store.Tx) error {
+				err := f.st.Write(ctx, opTestPublish, func(tx *store.Tx) error {
 					time.Sleep(5 * time.Second)
 					return req.FinishIn(tx, &passes.Finish{Result: passes.ResultOK})
 				})

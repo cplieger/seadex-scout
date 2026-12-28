@@ -3,6 +3,7 @@ package arrwatch
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -39,16 +40,17 @@ type Sources struct {
 type Watch struct {
 	st  *store.Store
 	now func() time.Time
-	// episodes is each arr's episode ids as readEpisodes learned them; mu
-	// guards it.
-	episodes map[string]map[int]view.Episode
-	src      Sources
-	mu       sync.Mutex
+	// episodes is each arr's episode ids as readEpisodes learned them, and
+	// unknownTold the arrs warnUnknown told of; mu guards both.
+	episodes    map[string]map[int]view.Episode
+	unknownTold map[string]bool
+	src         Sources
+	mu          sync.Mutex
 }
 
 // New is the watch over st; now is the clock each tick's start is read from.
 func New(st *store.Store, src Sources, now func() time.Time) *Watch {
-	return &Watch{st: st, src: src, now: now, episodes: map[string]map[int]view.Episode{}}
+	return &Watch{st: st, src: src, now: now, episodes: map[string]map[int]view.Episode{}, unknownTold: map[string]bool{}}
 }
 
 // Tick reads arr through a, the queue, the week's history, then the command
@@ -70,6 +72,7 @@ func (w *Watch) Tick(ctx context.Context, start time.Time, arr string, a Arr, be
 		call(func() (err error) { history, err = a.History(ctx, start.Add(-grablog.Kept)); return err }) &&
 		call(func() error { return a.Commands(ctx) })
 	if ok {
+		w.warnUnknown(arr, queue)
 		ds = grablog.Downloads(start, history, queue)
 		if er, sonarr := a.(episodeReader); sonarr {
 			if err := w.readEpisodes(ctx, arr, er, ds, call); err != nil {
@@ -89,6 +92,22 @@ func (w *Watch) Tick(ctx context.Context, start time.Time, arr string, a Arr, be
 	}
 	w.heard(arr, ds)
 	return w.observe(ctx, arr, start, failed)
+}
+
+// warnUnknown tells the log, once for arr in this process, that its queue
+// lists a download at a step arrapi does not know, which reads as grabbed. A
+// release the arr still holds back has no step and no download id.
+func (w *Watch) warnUnknown(arr string, queue []grablog.QueueItem) {
+	if !slices.ContainsFunc(queue, func(q grablog.QueueItem) bool { return q.DownloadID != "" && q.Tracked == "" }) {
+		return
+	}
+	w.mu.Lock()
+	told := w.unknownTold[arr]
+	w.unknownTold[arr] = true
+	w.mu.Unlock()
+	if !told {
+		slog.Warn("arr queue state unknown", "arr", arr)
+	}
 }
 
 func (w *Watch) heard(arr string, ds []grablog.Download) {

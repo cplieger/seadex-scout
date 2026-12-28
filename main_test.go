@@ -27,7 +27,6 @@ import (
 	"github.com/cplieger/arrapi/v4"
 	"github.com/cplieger/arrapi/v4/radarr"
 	"github.com/cplieger/arrapi/v4/sonarr"
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/go/masked"
 	"github.com/cplieger/go/slogx"
@@ -38,6 +37,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/server"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
 // TestValidateInvocation covers the gate that runs before the health fast
@@ -479,12 +479,12 @@ func TestArrClientHelpersPassThrough(t *testing.T) {
 // and an enabled arr whose API key is not set is left off rather than failing
 // the build.
 func TestBuildScout(t *testing.T) {
-	d := storeDeps(t, filepath.Join(t.TempDir(), "seadex-scout.db"), nil)
-	db, err := openStore(t.Context(), &d.schema, d.path, d.open)
+	d := storeDeps(t, t.TempDir(), nil)
+	db, err := openStore(t.Context(), &d.schema, d.dir, d.open)
 	if err != nil {
 		t.Fatalf("openStore = %v", err)
 	}
-	t.Cleanup(func() { _ = db.db.Close() })
+	t.Cleanup(func() { _ = db.Close() })
 	gs, err := newGates(&d, db.db, &fetchParts{}, nil, func() {})
 	if err != nil {
 		t.Fatalf("newGates = %v", err)
@@ -581,12 +581,12 @@ func testGates(t *testing.T, conn *settings.Connections) *gates.Gates {
 // destinations the URLs parts holds.
 func testPartGates(t *testing.T, parts *fetchParts) *gates.Gates {
 	t.Helper()
-	d := storeDeps(t, filepath.Join(t.TempDir(), "seadex-scout.db"), nil)
-	db, err := openStore(t.Context(), &d.schema, d.path, d.open)
+	d := storeDeps(t, t.TempDir(), nil)
+	db, err := openStore(t.Context(), &d.schema, d.dir, d.open)
 	if err != nil {
 		t.Fatalf("openStore = %v", err)
 	}
-	t.Cleanup(func() { _ = db.db.Close() })
+	t.Cleanup(func() { _ = db.Close() })
 	gs, err := newGates(&d, db.db, parts, nil, func() {})
 	if err != nil {
 		t.Fatalf("newGates = %v", err)
@@ -736,7 +736,7 @@ func TestSonarrReachableAttrsNamesEachFeature(t *testing.T) {
 // a server arrapi refuses with an *arrapi.UnsupportedAPIError, whatever the
 // reason, logs one WARN "<arr> API unsupported" carrying class and the
 // reason's code and no error text, and no reachable or ping-failed line. The
-// start-up probe is an attempt, so WARN at most: the arr's problem episode,
+// start-up probe is an attempt, so WARN at most: the arr's problem,
 // opened by the first full check's walk, is the ERROR. Each fake reproduces
 // the detection arm arrapi's internal/detect tests drive for that reason; the
 // test first confirms the fake yields it. Serial (swaps slog.Default).
@@ -952,15 +952,12 @@ func TestBuildIndexer(t *testing.T) {
 // test's end.
 func indexerOnStore(t *testing.T, ix *settings.Indexer, keys *testSecrets) builtIndexer {
 	t.Helper()
-	ss, err := newStoreSchema(time.Now)
+	ss := newStoreSchema(time.Now)
+	db, err := openStore(t.Context(), &ss, t.TempDir(), store.Options{Build: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := openStore(t.Context(), &ss, filepath.Join(t.TempDir(), "seadex-scout.db"), store.Options{Build: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.db.Close() })
+	t.Cleanup(func() { _ = db.Close() })
 	return buildIndexer(ix, keys.held(), &db, &ss, outbound{}, nil, time.Now, nil)
 }
 
@@ -1004,10 +1001,15 @@ func TestDispatchOutcome(t *testing.T) {
 // arguments.
 const mainHelperArgsEnv = "SEADEX_SCOUT_TEST_MAIN_ARGS"
 
+// childGORACE is the GORACE entry for a re-exec'd test binary: a race-built
+// child that exits 0 sleeps atexit_sleep_ms (1 s by default) first, so it is
+// zeroed after the parent's own options
+// (https://go.dev/doc/articles/race_detector#Options).
+func childGORACE() string {
+	return "GORACE=" + strings.TrimSpace(os.Getenv("GORACE")+" atexit_sleep_ms=0")
+}
+
 func TestMain(m *testing.M) {
-	if point := os.Getenv(crashPointEnv); point != "" {
-		os.Exit(runCrashChild(point, os.Getenv(crashPathEnv)))
-	}
 	if args, ok := os.LookupEnv(mainHelperArgsEnv); ok {
 		os.Args = append([]string{"seadex-scout"}, strings.Fields(args)...)
 		main()
@@ -1028,16 +1030,13 @@ type fileState struct {
 // test ends.
 func startPollDaemon(t *testing.T, sock string, run passes.RunFunc) {
 	t.Helper()
-	ss, err := newStoreSchema(time.Now)
+	ss := newStoreSchema(time.Now)
+	db, err := openStore(t.Context(), &ss, t.TempDir(), store.Options{Build: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := openStore(t.Context(), &ss, filepath.Join(t.TempDir(), "seadex-scout.db"), store.Options{Build: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.db.Close() })
-	ex := passes.NewExecutor(run, db.db, db.runs)
+	t.Cleanup(func() { _ = db.Close() })
+	ex := passes.NewExecutor(run, db.db, ss.runs)
 	ln, err := passes.ListenTrigger(sock)
 	if err != nil {
 		t.Fatalf("ListenTrigger(%q) = %v", sock, err)
@@ -1058,27 +1057,6 @@ func startPollDaemon(t *testing.T, sock string, run passes.RunFunc) {
 			t.Errorf("Serve = %v, want nil after the context ended", err)
 		}
 	})
-}
-
-// writeStoreFile leaves a store file with one committed write in dir.
-func writeStoreFile(t *testing.T, dir string) string {
-	t.Helper()
-	path := filepath.Join(dir, "seadex-scout.db")
-	s, err := productionSchema()
-	if err != nil {
-		t.Fatal(err)
-	}
-	st, err := store.Open(path, s, store.Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := st.Write(t.Context(), opGoldenSeq, func(tx *store.Tx) error { _, err := tx.Seq(); return err }); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return path
 }
 
 // TestPollExitCode pins the client's verdict on the pass the daemon ran:
@@ -1219,7 +1197,7 @@ func configState(t *testing.T) map[string]fileState {
 	t.Helper()
 	out := map[string]fileState{}
 	for _, path := range []string{
-		defaultStorePath, defaultBackupDir,
+		store.LiveDir(defaultDataDir), defaultBackupDir,
 		filepath.Dir(defaultAdminSocketPath), defaultAdminSocketPath, defaultTriggerSocketPath, defaultSetupTokenPath,
 	} {
 		fi, err := os.Lstat(path)
@@ -1232,78 +1210,6 @@ func configState(t *testing.T) map[string]fileState {
 		out[path] = fileState{modTime: fi.ModTime(), size: fi.Size(), mode: fi.Mode()}
 	}
 	return out
-}
-
-// garbageStore writes a file at dir/seadex-scout.db that is no bbolt file.
-func garbageStore(t *testing.T, dir string) string {
-	t.Helper()
-	path := filepath.Join(dir, "seadex-scout.db")
-	if err := os.WriteFile(path, bytes.Repeat([]byte("not a store "), 4096), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
-// foreignMetaStore writes a file whose durable meta namespace holds a
-// table this build does not declare, as another build would.
-func foreignMetaStore(t *testing.T, dir string) string {
-	t.Helper()
-	path := filepath.Join(dir, "seadex-scout.db")
-	s, err := productionSchema()
-	if err != nil {
-		t.Fatal(err)
-	}
-	spec := store.TableSpec{Namespace: store.NSMeta, Name: "foreign", Prefix: 0xD4}
-	tbl, err := store.Define[uint64, harnessRow](s, spec, bolttable.Uint64Key{}, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	st, err := store.Open(path, s, store.Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := st.Write(t.Context(), opTestAction, func(tx *store.Tx) error { return tbl.Put(tx.Tx, 1, &harnessRow{N: 1}) }); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
-// failingResetStore writes a file whose derived view namespace holds a
-// table this build does not declare, so opening it resets view, beside two
-// older kept copies, the oldest a non-empty directory, so the prune past the
-// two kept fails even as root.
-func failingResetStore(t *testing.T, dir string) string {
-	t.Helper()
-	path := filepath.Join(dir, "seadex-scout.db")
-	s, err := productionSchema()
-	if err != nil {
-		t.Fatal(err)
-	}
-	spec := store.TableSpec{Namespace: store.NSView, Name: "foreign", Prefix: 0xD5}
-	tbl, err := store.Define[uint64, harnessRow](s, spec, bolttable.Uint64Key{}, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	st, err := store.Open(path, s, store.Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := st.Write(t.Context(), opTestAction, func(tx *store.Tx) error { return tbl.Put(tx.Tx, 1, &harnessRow{N: 1}) }); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(path+".0000000a.20010101T000000.000000000Z.old", "x"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path+".0000000b.20010102T000000.000000000Z.old", nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return path
 }
 
 // getHealthz is s's ops answer to GET /healthz: the status and the trimmed
@@ -1340,115 +1246,231 @@ func failingHealth(marks *healthmark.Status) []string {
 	return out
 }
 
-func TestStoreCommand(t *testing.T) {
-	t.Run("store reset moves the file aside and exits 0", func(t *testing.T) {
-		rec := capture.Default(t)
-		dir := t.TempDir()
-		path := garbageStore(t, dir)
-		garbage, err := os.ReadFile(path)
+// filledStore leaves a store in dir that a backup was taken of between two
+// changes: the backup holds the override of entry 1 and the feed key Before,
+// the store the override of entry 2 and both keys. It returns the backup.
+func filledStore(t *testing.T, dir string) (backup string) {
+	t.Helper()
+	st, err := store.Open(t.Context(), dir, store.Options{Build: "test", BackupDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	change := func(entry int, key string) {
+		storetest.Write(t, st, func(tx *store.Tx) error {
+			_, gone := tx.Exec("delete from overrides")
+			_, saved := tx.Exec("insert into overrides (al_id, record, version, saved_at) values (?, '{}', 1, 1)", entry)
+			_, made := tx.Exec("insert into feed_keys (name, prefix, suffix, hash, created_at) values (?, 'p', 's', ?, 1)", key, key)
+			return errors.Join(gone, saved, made)
+		})
+	}
+	change(1, "Before")
+	if backup, err = st.Backup(t.Context(), time.Date(2026, 11, 6, 3, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	change(2, "After")
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return backup
+}
+
+// wantStore fails t unless the store in dir opens and holds the override of
+// entry, 0 for none, and the feed keys named.
+func wantStore(t *testing.T, dir string, entry int, keys ...string) {
+	t.Helper()
+	st, err := store.Open(t.Context(), dir, store.Options{Build: "test"})
+	if err != nil {
+		t.Fatalf("the store does not open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	storetest.Read(t, st, func(r *store.ReadTx) error {
+		id, err := store.Value[int](r, "select al_id from overrides")
 		if err != nil {
-			t.Fatal(err)
-		}
-		if code := runStoreCommand([]string{"reset"}, path); code != 0 {
-			t.Fatalf("exit = %d, want 0: %v", code, rec.Messages())
-		}
-		aside, _ := filepath.Glob(path + ".corrupt-*")
-		if len(aside) != 1 {
-			t.Fatalf("moved-aside files = %v, want one", aside)
-		}
-		if b, err := os.ReadFile(aside[0]); err != nil || !bytes.Equal(b, garbage) {
-			t.Errorf("the moved-aside file does not hold the old bytes (read error %v)", err)
-		}
-		if v, _ := rec.AttrValue("store reset", "aside"); v != aside[0] {
-			t.Errorf("store reset line aside = %q, want %s: %v", v, aside[0], rec.Messages())
-		}
-		if rec.Len() != 1 {
-			t.Errorf("lines = %v, want one", rec.Messages())
-		}
-		s, err := productionSchema()
-		if err != nil {
-			t.Fatal(err)
-		}
-		st, err := store.Open(path, s, store.Options{})
-		if err != nil {
-			t.Fatalf("the reset file does not open: %v", err)
-		}
-		defer st.Close()
-		var origin string
-		if err := st.View(t.Context(), func(r *bolttable.ReadTx) (err error) {
-			origin, err = st.Origin(r)
 			return err
-		}); err != nil || origin != store.OriginReset {
-			t.Errorf("origin = %q, %v; want %s", origin, err, store.OriginReset)
 		}
+		names, err := store.All(r, store.Column[string], "select name from feed_keys order by id")
+		if id != entry || !slices.Equal(names, keys) {
+			t.Errorf("the store holds the override of %d and the feed keys %q, want %d and %q", id, names, entry, keys)
+		}
+		return err
+	})
+}
+
+// treeOf is every file below dir with its content.
+func treeOf(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		out[path] = string(b)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// storeCommand runs a store command on the store in dir and fails t unless
+// it exits code with one line at that exit's level whose message holds msg,
+// beside the store library's own warnings; it returns the line's attribute
+// key.
+func storeCommand(t *testing.T, dir string, code int, msg string, key capture.AttrName, args ...string) string {
+	t.Helper()
+	rec := capture.Default(t)
+	if got := runStoreCommand(args, dir); got != code {
+		t.Fatalf("store %q exits %d, want %d: %v", args, got, code, rec.Messages())
+	}
+	level := slog.LevelInfo
+	if code != 0 {
+		level = slog.LevelError
+	}
+	if n := rec.CountLevel(slog.LevelInfo, "") + rec.CountLevel(slog.LevelError, ""); n != 1 || rec.CountLevel(level, msg) != 1 {
+		t.Errorf("store %q writes %v, want one line at %v holding %q", args, rec.Messages(), level, msg)
+	}
+	v, _ := rec.AttrValue(capture.Message(msg), key)
+	return v
+}
+
+// damage puts text in the place of the store's file in dir.
+func damage(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.WriteFile(liveFile(dir), []byte("not a store"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStoreReset(t *testing.T) {
+	// Each case leaves a store in dir and answers the check that it stands
+	// whole in the folder it was moved to.
+	sameBytes := func(make func(t *testing.T, dir string) string) func(t *testing.T, dir string) func(*testing.T, string) {
+		return func(t *testing.T, dir string) func(*testing.T, string) {
+			old, err := os.ReadFile(make(t, dir))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return func(t *testing.T, aside string) {
+				t.Helper()
+				if kept, err := os.ReadFile(filepath.Join(aside, "seadex-scout.db")); err != nil || !bytes.Equal(kept, old) {
+					t.Errorf("the old file after the reset: %v, same bytes %t", err, bytes.Equal(kept, old))
+				}
+			}
+		}
+	}
+	for name, leave := range map[string]func(t *testing.T, dir string) func(*testing.T, string){
+		"a damaged store":       sameBytes(garbageStore),
+		"another build's store": sameBytes(otherBuildStore),
+		"a store in use before": func(t *testing.T, dir string) func(*testing.T, string) {
+			filledStore(t, dir)
+			return func(t *testing.T, aside string) {
+				t.Helper()
+				back := t.TempDir()
+				if err := os.Rename(aside, store.LiveDir(back)); err != nil {
+					t.Fatal(err)
+				}
+				wantStore(t, back, 2, "Before", "After")
+			}
+		},
+	} {
+		t.Run(name+" is moved aside and an empty one takes its place", func(t *testing.T) {
+			dir := t.TempDir()
+			check := leave(t, dir)
+			aside := storeCommand(t, dir, 0, "store reset done; restart the container", "aside", "reset")
+			if filepath.Dir(aside) != dir {
+				t.Errorf("the old store stands at %q, want it in %s", aside, dir)
+			}
+			check(t, aside)
+			wantStore(t, dir, 0)
+		})
+	}
+
+	t.Run("no store yet: an empty one is made", func(t *testing.T) {
+		dir := t.TempDir()
+		if aside := storeCommand(t, dir, 0, "store reset done", "aside", "reset"); aside != "" {
+			t.Errorf("aside = %q, want none", aside)
+		}
+		wantStore(t, dir, 0)
+	})
+}
+
+func TestStoreRestore(t *testing.T) {
+	t.Run("the backup's data comes back beside today's feed keys", func(t *testing.T) {
+		dir := t.TempDir()
+		backup := filledStore(t, dir)
+		storeCommand(t, dir, 0, "store restore done; restart the container", "", "restore", backup)
+		wantStore(t, dir, 1, "Before", "After")
 	})
 
-	t.Run("store restore of a refused backup exits 1 with one line", func(t *testing.T) {
-		rec := capture.Default(t)
+	t.Run("a store that cannot be read asks for the flag, which gives its keys up", func(t *testing.T) {
 		dir := t.TempDir()
-		path := writeStoreFile(t, dir)
-		before, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
+		backup := filledStore(t, dir)
+		damage(t, dir)
+		before := treeOf(t, dir)
+		if msg := storeCommand(t, dir, 1, "the store of today cannot be read", "error", "restore", backup); msg == "" {
+			t.Error("the refusal names no error")
 		}
-		backup := garbageStore(t, t.TempDir())
-		if code := runStoreCommand([]string{"restore", backup}, path); code != 1 {
-			t.Errorf("exit = %d, want 1", code)
+		if after := treeOf(t, dir); !maps.Equal(before, after) {
+			t.Error("the refused restore changed the files")
 		}
-		if n := rec.CountLevel(slog.LevelError, "store restore"); n != 1 || rec.Len() != 1 {
-			t.Errorf("lines = %v, want one ERROR naming store restore", rec.Messages())
-		}
-		if v, _ := rec.AttrValue("store restore", "error"); !strings.Contains(v, store.ErrBackupRefused.Error()) {
-			t.Errorf("store restore line error = %q, want the refusal", v)
-		}
-		if after, err := os.ReadFile(path); err != nil || !bytes.Equal(before, after) {
-			t.Errorf("the refused restore changed the live file (read error %v)", err)
-		}
+		storeCommand(t, dir, 0, "store restore done; restart the container", "", "restore", backup, "--without-today")
+		wantStore(t, dir, 1, "Before")
 	})
 
-	t.Run("a running daemon's lock exits 1 naming it", func(t *testing.T) {
-		rec := capture.Default(t)
+	t.Run("the flag beside a readable store keeps its keys all the same", func(t *testing.T) {
 		dir := t.TempDir()
-		path := writeStoreFile(t, dir)
-		s, err := productionSchema()
-		if err != nil {
-			t.Fatal(err)
-		}
-		holder, err := store.Open(path, s, store.Options{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer holder.Close()
-		if code := runStoreCommand([]string{"reset"}, path); code != 1 {
-			t.Errorf("exit = %d, want 1", code)
-		}
-		if n := rec.CountLevel(slog.LevelError, "stop the container first"); n != 1 || rec.Len() != 1 {
-			t.Errorf("lines = %v, want one ERROR saying to stop the container first", rec.Messages())
-		}
-		if aside, _ := filepath.Glob(path + ".corrupt-*"); len(aside) != 0 {
-			t.Errorf("moved-aside files = %v, want none", aside)
-		}
+		backup := filledStore(t, dir)
+		storeCommand(t, dir, 0, "store restore done", "", "restore", backup, "--without-today")
+		wantStore(t, dir, 1, "Before", "After")
 	})
 
-	t.Run("arguments the store parser refuses exit 2 and touch nothing", func(t *testing.T) {
-		rec := capture.Default(t)
+	for name, bad := range map[string]func(t *testing.T) string{
+		"a file that is no backup": func(t *testing.T) string { return garbageStore(t, t.TempDir()) },
+		"another build's backup":   func(t *testing.T) string { return otherBuildStore(t, t.TempDir()) },
+		"a backup that is not there": func(t *testing.T) string {
+			return filepath.Join(t.TempDir(), "seadex-scout-20261106T030000.000Z.db")
+		},
+	} {
+		t.Run(name+" is refused and nothing changes", func(t *testing.T) {
+			dir := t.TempDir()
+			filledStore(t, dir)
+			if v := storeCommand(t, dir, 1, "the store command failed", "error", "restore", bad(t)); !strings.Contains(v, store.ErrBackupRefused.Error()) {
+				t.Errorf("error = %q, want the refusal", v)
+			}
+			wantStore(t, dir, 2, "Before", "After")
+		})
+	}
+}
+
+func TestStoreCommandLeavesTheStoreAlone(t *testing.T) {
+	t.Run("while the daemon runs", func(t *testing.T) {
 		dir := t.TempDir()
-		path := writeStoreFile(t, dir)
-		before, err := os.ReadFile(path)
+		backup := filledStore(t, dir)
+		daemon, err := store.Open(t.Context(), dir, store.Options{Build: "test"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if code := runStoreCommand([]string{"reset", "now"}, path); code != 2 {
-			t.Errorf("exit = %d, want 2", code)
+		for _, args := range [][]string{{"reset"}, {"restore", backup}, {"restore", backup, "--without-today"}} {
+			storeCommand(t, dir, 1, "stop the container first", "error", args...)
 		}
-		if n := rec.CountLevel(slog.LevelError, "invalid invocation"); n != 1 || rec.Len() != 1 {
-			t.Errorf("lines = %v, want one ERROR invalid invocation", rec.Messages())
+		if err := daemon.Close(); err != nil {
+			t.Fatal(err)
 		}
-		if after, err := os.ReadFile(path); err != nil || !bytes.Equal(before, after) {
-			t.Errorf("the refused command changed the file (read error %v)", err)
+		if aside, _ := filepath.Glob(filepath.Join(dir, "*.old")); len(aside) != 0 {
+			t.Errorf("moved aside: %v, want nothing", aside)
 		}
-		if aside, _ := filepath.Glob(path + ".corrupt-*"); len(aside) != 0 {
-			t.Errorf("moved-aside files = %v, want none", aside)
+		wantStore(t, dir, 2, "Before", "After")
+	})
+
+	t.Run("on arguments it does not know", func(t *testing.T) {
+		dir := t.TempDir()
+		filledStore(t, dir)
+		before := treeOf(t, dir)
+		storeCommand(t, dir, 2, "invalid invocation", "error", "reset", "now")
+		if after := treeOf(t, dir); !maps.Equal(before, after) {
+			t.Error("the refused command changed the files")
 		}
 	})
 }
@@ -1461,7 +1483,10 @@ func TestParseStoreArgs(t *testing.T) {
 		ok   bool
 	}{
 		{"restore a backup", []string{"restore", "/config/backups/b.db"}, storeArgs{cmd: "restore", backup: "/config/backups/b.db"}, true},
+		{"restore without today's store", []string{"restore", "b.db", "--without-today"}, storeArgs{cmd: "restore", backup: "b.db", withoutToday: true}, true},
 		{"reset", []string{"reset"}, storeArgs{cmd: "reset"}, true},
+		{"the flag before the backup", []string{"restore", "--without-today", "b.db"}, storeArgs{}, false},
+		{"restore with another flag", []string{"restore", "b.db", "--force"}, storeArgs{}, false},
 		{"nothing", nil, storeArgs{}, false},
 		{"restore without a backup", []string{"restore"}, storeArgs{}, false},
 		{"reset with an argument", []string{"reset", "now"}, storeArgs{}, false},

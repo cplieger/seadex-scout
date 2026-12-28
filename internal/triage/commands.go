@@ -108,12 +108,10 @@ type bulkStep struct {
 }
 
 // bulk runs apply over n items in one transaction and logs msg with the
-// counts once a row was written. Each run builds its outcomes afresh,
-// because a grouped commit may run the body more than once.
+// counts once a row was written.
 func (c *Commands) bulk(ctx context.Context, n int, msg string, apply func(tx *store.Tx, i int) (bulkStep, error)) ([]error, error) {
-	var out []error
+	out := make([]error, n)
 	err := c.st.Write(ctx, OpDismissals, func(tx *store.Tx) error {
-		out = make([]error, n)
 		wrote, skipped := 0, 0
 		for i := range n {
 			step, err := apply(tx, i)

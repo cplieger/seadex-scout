@@ -5,13 +5,13 @@ import (
 	"time"
 
 	"github.com/cplieger/arrapi/v4/sonarr"
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
 // fakeScopeCalls is a ScopeCallSource answering fixed facts.
@@ -92,10 +92,7 @@ func saveIndexer(t *testing.T, st *StoreState, ix *settings.Indexer) {
 func condition(t *testing.T, st *StoreState, id string) healthstate.Verdict {
 	t.Helper()
 	var c healthstate.Condition
-	err := st.db.View(t.Context(), func(r *bolttable.ReadTx) (err error) { c, _, err = st.t.Health.Condition(r, id); return err })
-	if err != nil {
-		t.Fatal(err)
-	}
+	storetest.Read(t, st.db, func(r *store.ReadTx) (err error) { c, _, err = st.t.Health.Condition(r, id, time.Now()); return err })
 	return c.Verdict
 }
 

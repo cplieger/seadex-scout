@@ -22,7 +22,7 @@ var (
 	// ioLibraries are the packages that do I/O, which the pure core never
 	// imports itself.
 	ioLibraries = []string{
-		"net", "net/http", "os/exec", "github.com/cplieger/bolttable/...", "go.etcd.io/bbolt/...",
+		"net", "net/http", "os/exec", "github.com/cplieger/go/sqlitestore/...", "modernc.org/sqlite/...",
 		"github.com/cplieger/arrapi/...", "github.com/cplieger/go/httpclient/...",
 		"github.com/cplieger/go/filesafe/...", "github.com/cplieger/animap/mapread/...",
 	}
@@ -44,7 +44,7 @@ func importRules() []importrules.Rule {
 	rules := []importrules.Rule{
 		importrules.NeverReach("./internal/store/storetest", "./...").Production(),
 		importrules.NeverReach("./internal/store", fetchers...).Production(),
-		importrules.NeverReach("github.com/cplieger/bolttable/...", fetchers...).Production(),
+		importrules.NeverReach("github.com/cplieger/go/sqlitestore/...", fetchers...).Production(),
 		importrules.NeverReach("./internal/triage", "./internal/alerting", "./internal/accounts").Production().
 			Because("a dismissal never silences an alert"),
 		importrules.NeverReach("./internal/healthstate", "./internal/alerting").Production(),
@@ -65,9 +65,9 @@ func importRules() []importrules.Rule {
 			Because("the root builds the one Redactor and hands its Text to the tables as an arrwalk.Redact; the server applies Text on the way out"),
 		importrules.OnlyFrom("./internal/webui", ".", "./internal/webui/bundle").Production().
 			Because("the API packages know nothing of the UI"),
-		importrules.NotFrom("github.com/cplieger/bolttable/...", "./internal/server", "./internal/admin").Production(),
+		importrules.NotFrom("github.com/cplieger/go/sqlitestore/...", "./internal/server", "./internal/admin").Production(),
 
-		importrules.OnlyImports("./internal/store", "github.com/cplieger/bolttable", "github.com/cplieger/go/slogx").Production(),
+		importrules.OnlyImports("./internal/store", "github.com/cplieger/go/sqlitestore", "github.com/cplieger/go/slogx").Production(),
 		importrules.OnlyImports("./internal/healthmark", "github.com/cplieger/go/health/v2").Production(),
 		importrules.OnlyImports("./internal/arrtext", "github.com/cplieger/go/textsafe").Production(),
 		// A List row's query embeds httpwire.Page and its answer httpwire.List;

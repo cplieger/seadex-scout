@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -39,20 +38,12 @@ type keyStore struct {
 
 func openKeyStore(t *testing.T) *keyStore {
 	t.Helper()
-	s, err := store.NewSchema()
-	if err != nil {
-		t.Fatal(err)
-	}
-	fk, err := feedkeys.Declare(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	st, err := store.Open(filepath.Join(t.TempDir(), "keys.db"), s, store.Options{Build: "test"})
+	st, err := store.Open(t.Context(), t.TempDir(), store.Options{Build: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	return &keyStore{st: st, fk: fk}
+	return &keyStore{st: st, fk: &feedkeys.Tables{}}
 }
 
 // create stores key as the hex SHA-256 of its text.

@@ -266,8 +266,8 @@ func unattributed2xx(err error) bool {
 // GateAnswer is the arr gate's switch (its Config.Classify): a 401 is
 // Refused, attributed as arrapi attributes it; a 429, or a 503 with a
 // Retry-After, is Limited on the whole gate; a 502, 503 or 504 is Transient;
-// a transport error is Transient with its cause; anything else, a 403
-// included, is OK. ErrCommandOutcomeUnknown sets Unsure.
+// a transport error is Transient with its cause; anything else, a 403 or a
+// walk that got its series but not their episodes included, is OK. ErrCommandOutcomeUnknown sets Unsure.
 func GateAnswer(err error) callgate.Answer {
 	a := callgate.Answer{Unsure: errors.Is(err, arrapi.ErrCommandOutcomeUnknown)}
 	var retryAfter time.Duration
@@ -275,13 +275,14 @@ func GateAnswer(err error) callgate.Answer {
 	_, unsupported := errors.AsType[*arrapi.UnsupportedAPIError](err)
 	_, undecoded := errors.AsType[*arrapi.DecodeError](err)
 	_, tooLarge := errors.AsType[*arrapi.ResponseTooLargeError](err)
+	_, episodes := errors.AsType[*EpisodeBudgetError](err)
 	if ae, ok := errors.AsType[*arrapi.StatusError](err); ok && !changed {
 		a.Status, a.Attributed, retryAfter = ae.Code, ae.Attributed, ae.RetryAfterHint()
 	} else if he, ok := errors.AsType[*httpclient.StatusError](err); ok {
 		a.Status, retryAfter = he.Code, he.RetryAfter()
 	}
 	switch {
-	case a.Status == 0 && (changed || unsupported || undecoded || tooLarge || errors.Is(err, context.Canceled)):
+	case a.Status == 0 && (changed || unsupported || undecoded || tooLarge || episodes || errors.Is(err, context.Canceled)):
 		a.Kind = callgate.OK
 	case a.Status == 0:
 		a.Kind, a.Cause = callgate.Transient, httpclient.CauseOf(err)

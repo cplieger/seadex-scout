@@ -13,7 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 
 	"github.com/cplieger/go/masked"
 	"github.com/cplieger/seadex-scout/internal/passes"
@@ -42,9 +41,6 @@ const (
 	testSecurityEnv    = "SEADEX_SCOUT_TEST_SECURITY"
 	testConnectionsEnv = "SEADEX_SCOUT_TEST_CONNECTIONS"
 	testSecretsEnv     = "SEADEX_SCOUT_TEST_SECRETS"
-	// testCommitFaultEnv names a file: while it exists, every store commit
-	// fails with ENOSPC, as on a full disk.
-	testCommitFaultEnv = "SEADEX_SCOUT_TEST_COMMIT_FAULT"
 )
 
 // applyTestHooks points the daemon's paths, product port and upstreams at what
@@ -63,7 +59,6 @@ func applyTestHooks() error {
 		return err
 	}
 	listen, seadex, anilist := os.Getenv(testListenEnv), os.Getenv(testSeaDexEnv), os.Getenv(testAniListEnv)
-	fault := os.Getenv(testCommitFaultEnv)
 	testDeps = func(d *composeDeps) {
 		if listen != "" {
 			d.listen.addr = listen
@@ -80,27 +75,14 @@ func applyTestHooks() error {
 		if transport != nil {
 			d.upstream.transport = transport
 		}
-		if fault != "" {
-			d.open.CommitFault = commitFault(fault)
-		}
 		d.seed = seedSaves(d.schema.settings, d.clock, saves)
 	}
 	return applyE2EHooks()
 }
 
-// commitFault fails each commit with ENOSPC while the file armed exists.
-func commitFault(armed string) func(context.Context) error {
-	return func(context.Context) error {
-		if _, err := os.Stat(armed); err == nil { //nolint:gosec // G703: the test's own fault file
-			return syscall.ENOSPC
-		}
-		return nil
-	}
-}
-
 // moveConfigDir moves every path under /config into dir.
 func moveConfigDir(dir string) {
-	defaultStorePath = filepath.Join(dir, "seadex-scout.db")
+	defaultDataDir = dir
 	defaultBackupDir = filepath.Join(dir, "backups")
 	defaultTriggerSocketPath = filepath.Join(dir, "run", "trigger.sock")
 	defaultAdminSocketPath = filepath.Join(dir, "run", "admin.sock")

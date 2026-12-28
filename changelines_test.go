@@ -8,15 +8,16 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/sqlitestore/storetest"
 	"github.com/cplieger/seadex-scout/internal/arrcmd"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/grablog"
+	"github.com/cplieger/seadex-scout/internal/overrides"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/scout"
 	"github.com/cplieger/seadex-scout/internal/settings"
@@ -83,7 +84,7 @@ var changeMessages = map[string]bool{
 	"copy state changed": true, "baseline judged": true, "copy removed": true,
 	"problem started": true, "problem worsened": true, "problem ended": true,
 	"pass finished": true, "feed published": true,
-	"grab requested": true, "grab answered": true, "grab state": true,
+	"grab requested": true, "grab answered": true,
 	"release finding exported": true, "release finding resolved": true, "release findings baselined": true,
 	"settings saved": true, "override saved": true, "override removed": true,
 	"dismissed": true, "shown again": true, "dismissals swept": true,
@@ -187,7 +188,7 @@ func (p *passHarness) createFeedKey(tx *store.Tx, name string) (uint64, error) {
 
 // TestChangeLinesFollowCommit pins, on the composed daemon's writers,
 // that a line about a committed change is written by the write helper
-// after its commit, outside bolttable's callback chain, so a slow log
+// after its commit, outside the save, so a slow log
 // handler never holds another write, and a write that does not commit
 // writes none.
 func TestChangeLinesFollowCommit(t *testing.T) {
@@ -258,7 +259,7 @@ func TestChangeLinesFollowCommit(t *testing.T) {
 		firstFullCheck(t, p, &f)
 		k, other := f.copies[0].key(), f.copies[2].key()
 		var batch uint64
-		err := p.c.db.db.Write(t.Context(), opTestGrab, func(tx *store.Tx) (err error) {
+		err := p.c.db.db.Write(t.Context(), opHarness, func(tx *store.Tx) (err error) {
 			if batch, err = p.deps.schema.batches.Begin(tx, arrcmd.Credential{Kind: arrcmd.CredentialSession, ID: "s"}, []view.Key{k, other}); err != nil {
 				return err
 			}
@@ -267,17 +268,17 @@ func TestChangeLinesFollowCommit(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		applyGrabs(t, p.c.db.db, p.deps.schema.grabs, grablog.Request{Copy: other, GUID: "other-guid", Attempt: grablog.Attempt{BatchID: batch}})
+		p.sendGrab(t, &grablog.Attempt{Copy: other, GUID: "other-guid", BatchID: batch})
 		lines.wantWritten(t, "grab requested")
 
 		p.reopen(t, harnessOptions{noSeed: true})
-		lines.wantWritten(t, "pass finished", "grab state", "grab batch finished")
+		lines.wantWritten(t, "pass finished", "grab batch finished")
 	})
 
-	t.Run("a write whose commit fails writes no change line", func(t *testing.T) {
+	t.Run("a write whose end nobody knows writes no change line", func(t *testing.T) {
 		lines := watchChangeLines(hookDefault(t))
 		up := newUpstreamFakes(t)
-		p := newPassHarness(t, up, harnessOptions{feed: true, testTables: true})
+		p := newPassHarness(t, up, harnessOptions{feed: true})
 		f := sweepLibrary()
 		copies := firstFullCheck(t, p, &f)
 		finding := f.copies[0].key()
@@ -285,31 +286,31 @@ func TestChangeLinesFollowCommit(t *testing.T) {
 		releaseKey := judged.ReleaseKey()
 		owner := p.ownerSession(t, time.Now())
 		lines.take()
+		filters := p.settingsMeta(t, settings.PartFilters).Version
 
-		p.armed.arm(syscall.ENOSPC)
+		storetest.LoseTrack(t, p.armed.db, storetest.Lost)
 		if w := p.dismiss(t, owner, finding, releaseKey); w.Code != http.StatusBadGateway {
-			t.Errorf("PUT whose commit failed = %d %s, want 502", w.Code, w.Body)
+			t.Errorf("PUT whose end nobody knows = %d %s, want 502", w.Code, w.Body)
 		}
-		p.armed.disarm()
-		if _, err := p.trySaveSettings(t, &settings.Filters{RequireDualAudio: true}); !errors.Is(err, store.ErrStopping) {
-			t.Errorf("settings save after the unknown commit = %v, want ErrStopping", err)
+		if _, err := p.c.saveSettings(t.Context(), &settings.Filters{RequireDualAudio: true}, settings.SecretEdit{}, filters, &saveBy{}); !errors.Is(err, store.ErrStopping) {
+			t.Errorf("settings save after the unknown end = %v, want ErrStopping", err)
 		}
-		if _, err := p.trySaveOverride(t, 1001, movieOverride(1001, movedTMDB(1001))); !errors.Is(err, store.ErrStopping) {
-			t.Errorf("override save after the unknown commit = %v, want ErrStopping", err)
+		if _, err := p.c.SaveOverride(t.Context(), &overrides.Save{AniListID: 1001, Body: []byte(movieOverride(1001, movedTMDB(1001))), Now: p.clock.now()}); !errors.Is(err, store.ErrStopping) {
+			t.Errorf("override save after the unknown end = %v, want ErrStopping", err)
 		}
 		if err := p.feedKeyWrite(t, func(tx *store.Tx) error { _, err := p.createFeedKey(tx, "Sonarr"); return err }); !errors.Is(err, store.ErrStopping) {
-			t.Errorf("feed key create after the unknown commit = %v, want ErrStopping", err)
+			t.Errorf("feed key create after the unknown end = %v, want ErrStopping", err)
 		}
 		f.copies[0].Group = bestGroup
 		f.copies = append(f.copies, fixtureCopy{ID: 3, Group: otherGroup, Size: gib})
 		p.clock.advance(time.Hour)
 		f.serve(t, up, p.clock.now())
 		if rep := p.run(t.Context(), passes.KindFull); !rep.Failed {
-			t.Errorf("the full check after the unknown commit = %+v, want it failed", rep)
+			t.Errorf("the full check after the unknown end = %+v, want it failed", rep)
 		}
 		lines.wantNone(t)
 
-		p.reopen(t, harnessOptions{feed: true, testTables: true})
+		p.reopen(t, harnessOptions{feed: true})
 		owner = p.ownerSession(t, time.Now())
 		if w := p.dismiss(t, owner, finding, releaseKey); w.Code != http.StatusOK {
 			t.Errorf("PUT after the fault = %d %s, want 200", w.Code, w.Body)
@@ -321,7 +322,7 @@ func TestChangeLinesFollowCommit(t *testing.T) {
 		const blockFor = time.Second
 		h := hookDefault(t)
 		up := newUpstreamFakes(t)
-		p := newPassHarness(t, up, harnessOptions{feed: true, testTables: true})
+		p := newPassHarness(t, up, harnessOptions{feed: true})
 		f := publishFixture()
 		f.serve(t, up, p.clock.now())
 
@@ -347,7 +348,7 @@ func TestChangeLinesFollowCommit(t *testing.T) {
 			t.Fatalf("the first full check = %+v and wrote no feed published line", rep)
 		}
 
-		_, err := p.h.write(t.Context(), opTestAction, 1)
+		err := p.c.db.db.Write(t.Context(), opHarness, func(tx *store.Tx) error { _, err := tx.Seq(); return err })
 		close(release)
 		if err != nil {
 			t.Errorf("the next write = %v", err)

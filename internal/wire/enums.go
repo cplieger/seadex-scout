@@ -594,7 +594,7 @@ func (ActivityKind) Values() []string {
 	}
 }
 
-// TagState is a SeaDex tag's place in the census.
+// TagState is whether SeaDex uses a tag now.
 type TagState string
 
 // TagState values.

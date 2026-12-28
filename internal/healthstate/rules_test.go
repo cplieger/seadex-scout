@@ -15,14 +15,22 @@ type ruleCase[F any] struct {
 	want  healthstate.Verdict
 }
 
-func runRule[F any](t *testing.T, rule func(F) healthstate.Verdict, cases map[string]ruleCase[F]) {
+func runRule[F any](t *testing.T, rule func(*F) healthstate.Verdict, cases map[string]ruleCase[F]) {
 	t.Helper()
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			if got := rule(tc.facts); got != tc.want {
+			if got := rule(&tc.facts); got != tc.want {
 				t.Errorf("verdict = %+v, want %+v", got, tc.want)
 			}
 		})
+	}
+}
+
+// atT0 is a rule that reads the clock, at t0.
+func atT0[F any](rule func(*F, time.Time) (healthstate.Verdict, time.Time)) func(*F) healthstate.Verdict {
+	return func(f *F) healthstate.Verdict {
+		got, _ := rule(f, t0)
+		return got
 	}
 }
 
@@ -39,7 +47,7 @@ var t0 = time.Date(2026, 11, 1, 3, 0, 0, 0, time.UTC)
 func TestScoutRule(t *testing.T) {
 	fresh := func(run healthstate.RunResult) healthstate.ScoutFacts {
 		return healthstate.ScoutFacts{
-			Now: t0, Started: t0.Add(-time.Hour), Deadline: t0.Add(time.Hour),
+			Started: t0.Add(-time.Hour), Deadline: t0.Add(time.Hour),
 			LastCompletedFull: t0.Add(-time.Hour), LastRun: run,
 		}
 	}
@@ -51,7 +59,7 @@ func TestScoutRule(t *testing.T) {
 	atStale.LastCompletedFull = t0.Add(-healthstate.FullCheckStale)
 	neverSinceStart := fresh(healthstate.RunNone)
 	neverSinceStart.LastCompletedFull, neverSinceStart.Started = time.Time{}, t0.Add(-healthstate.FullCheckStale-time.Second)
-	runRule(t, healthstate.Scout, map[string]ruleCase[healthstate.ScoutFacts]{
+	runRule(t, atT0(healthstate.Scout), map[string]ruleCase[healthstate.ScoutFacts]{
 		"unknown before the first pass":                          {fresh(healthstate.RunNone), v(healthstate.Unknown, "")},
 		"ok after an ok pass":                                    {fresh(healthstate.RunOK), v(healthstate.OK, "")},
 		"degraded after a degraded pass":                         {fresh(healthstate.RunDegraded), v(healthstate.Degraded, "pass_degraded")},
@@ -142,22 +150,18 @@ func TestMappingRule(t *testing.T) {
 	pass := 15 * time.Minute
 	limit := degradation.TickEscalationThreshold * pass
 	run := func(lastGood, runAge time.Duration) healthstate.MappingFacts {
-		f := healthstate.MappingFacts{Observed: true, Refused: true, Now: t0, LastGood: t0.Add(-lastGood), PassInterval: pass}
-		if runAge > 0 {
-			f.RunStart = t0.Add(-runAge)
-		}
-		return f
+		return healthstate.MappingFacts{Observed: true, Refused: true, LastGood: t0.Add(-lastGood), RunStart: t0.Add(-runAge), PassInterval: pass}
 	}
 	stale := vc(healthstate.Failing, "mapping_stale", degradation.MappingStale)
-	runRule(t, healthstate.Mapping, map[string]ruleCase[healthstate.MappingFacts]{
+	runRule(t, atT0(healthstate.Mapping), map[string]ruleCase[healthstate.MappingFacts]{
 		"unknown before the first load":                 {healthstate.MappingFacts{}, v(healthstate.Unknown, "")},
-		"ok on a good check":                            {healthstate.MappingFacts{Observed: true, Now: t0, LastGood: t0, PassInterval: pass}, v(healthstate.OK, "")},
+		"ok on a good check":                            {healthstate.MappingFacts{Observed: true, LastGood: t0, PassInterval: pass}, v(healthstate.OK, "")},
 		"degraded on one failure after a quiet stretch": {run(3*time.Hour, 0), v(healthstate.Degraded, "mapping_stale")},
 		"degraded eight intervals into the run":         {run(3*time.Hour, limit), v(healthstate.Degraded, "mapping_stale")},
 		"failing past eight intervals into the run":     {run(3*time.Hour, limit+time.Second), stale},
 		"a later good check restarts the count":         {run(pass, limit+time.Second), v(healthstate.Degraded, "mapping_stale")},
-		"trigger-only one failure is degraded":          {healthstate.MappingFacts{Observed: true, Refused: true, Now: t0, LastGood: t0.Add(-3 * time.Hour)}, v(healthstate.Degraded, "mapping_stale")},
-		"failing with no good check known":              {healthstate.MappingFacts{Observed: true, Refused: true, Now: t0, PassInterval: pass}, stale},
+		"trigger-only one failure is degraded":          {healthstate.MappingFacts{Observed: true, Refused: true, RunStart: t0, LastGood: t0.Add(-3 * time.Hour)}, v(healthstate.Degraded, "mapping_stale")},
+		"failing with no good check known":              {healthstate.MappingFacts{Observed: true, Refused: true, RunStart: t0, PassInterval: pass}, stale},
 	})
 }
 
@@ -183,11 +187,11 @@ func TestProwlarrRule(t *testing.T) {
 }
 
 func TestStoreRule(t *testing.T) {
-	runRule(t, healthstate.Store, map[string]ruleCase[healthstate.StoreFacts]{
-		"ok":                                {healthstate.StoreFacts{}, v(healthstate.OK, "")},
-		"failing on a corrupt table":        {healthstate.StoreFacts{Corrupt: []string{"inputs.library"}}, v(healthstate.Failing, "store_corrupt")},
-		"degraded when the backup failed":   {healthstate.StoreFacts{BackupFailed: true}, v(healthstate.Degraded, "backup_failed")},
-		"a corrupt table outranks a backup": {healthstate.StoreFacts{BackupFailed: true, Corrupt: []string{"inputs.library"}}, v(healthstate.Failing, "store_corrupt")},
+	runRule(t, func(f *healthstate.StoreFacts) healthstate.Verdict { return healthstate.Store(*f) }, map[string]ruleCase[healthstate.StoreFacts]{
+		"ok":                               {healthstate.StoreFacts{}, v(healthstate.OK, "")},
+		"failing on a damaged file":        {healthstate.StoreFacts{Damaged: true}, v(healthstate.Failing, "store_corrupt")},
+		"degraded when the backup failed":  {healthstate.StoreFacts{BackupFailed: true}, v(healthstate.Degraded, "backup_failed")},
+		"a damaged file outranks a backup": {healthstate.StoreFacts{BackupFailed: true, Damaged: true}, v(healthstate.Failing, "store_corrupt")},
 	})
 }
 

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/cplieger/arrapi/v4/sonarr"
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/anilist"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
@@ -21,6 +20,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/match"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/seadex"
+	"github.com/cplieger/seadex-scout/internal/store"
 )
 
 // TestCycleWalkFailureOfEveryArrStoresOnlyItsWalks pins the walk rule's
@@ -67,7 +67,7 @@ func TestCycleWalkFailureOfEveryArrStoresOnlyItsWalks(t *testing.T) {
 		t.Errorf("walk-failure WARN count = %d, want 1", n)
 	}
 	if n := recorder.CountLevel(slog.LevelError, ""); n != 0 {
-		t.Errorf("ERROR lines = %d, want 0 (a failed walk is WARN; the arr's problem episode is the ERROR)", n)
+		t.Errorf("ERROR lines = %d, want 0 (a failed walk is WARN; the arr's problem is the ERROR)", n)
 	}
 	if reasons := degradedReasons(t, s); len(reasons) != 1 || reasons[0] != "walk-failed" {
 		t.Errorf("degraded reasons = %v, want [walk-failed]", reasons)
@@ -97,7 +97,7 @@ func TestCycleEmptyWalkWarnsAtEveryPass(t *testing.T) {
 		t.Fatal("Cycle healthy=false, want true: an empty walk is degraded")
 	}
 	want := healthstate.Verdict{State: healthstate.Failing, Reason: "walk_empty", Condition: degradation.LibraryWalkEmpty}
-	if got := healthstate.Arr(store.st.Arrs[library.ArrSonarr]); got != want {
+	if got := healthstate.Arr(new(store.st.Arrs[library.ArrSonarr])); got != want {
 		t.Errorf("sonarr verdict = %+v, want %+v", got, want)
 	}
 	if n := recorder.CountLevel(slog.LevelWarn, "library walk listed no item"); n != 1 {
@@ -228,7 +228,7 @@ func (*probingFeed) Rebuild(context.Context, []seadex.Entry, indexer.FeedInfo) (
 	return nil, nil
 }
 
-func (*probingFeed) RebuildIn(context.Context, *bolttable.ReadTx, []seadex.Entry, indexer.FeedInfo) (*indexer.Publication, error) {
+func (*probingFeed) RebuildIn(context.Context, *store.ReadTx, []seadex.Entry, indexer.FeedInfo) (*indexer.Publication, error) {
 	return nil, nil
 }
 
@@ -288,7 +288,7 @@ func (c *cancellingFeed) Rebuild(context.Context, []seadex.Entry, indexer.FeedIn
 	return nil, context.Canceled
 }
 
-func (c *cancellingFeed) RebuildIn(context.Context, *bolttable.ReadTx, []seadex.Entry, indexer.FeedInfo) (*indexer.Publication, error) {
+func (c *cancellingFeed) RebuildIn(context.Context, *store.ReadTx, []seadex.Entry, indexer.FeedInfo) (*indexer.Publication, error) {
 	c.cancel()
 	return nil, context.Canceled
 }

@@ -3,28 +3,31 @@ package indexer
 import (
 	"bytes"
 	"context"
+	"errors"
+	"maps"
 	"os"
+	"path/filepath"
 	"slices"
-	"strconv"
 	"sync"
 	"testing"
+	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
 // pathStores maps a test's feed path to the store behind it, so a restarted
 // writer and the server built over the same path share one store and one Feed.
 var pathStores sync.Map
 
-// storeAt is the feed store for path, opened on first use.
+// storeAt is the feed store in the folder path, opened on first use.
 func storeAt(t testing.TB, path string) *feedStore {
 	t.Helper()
 	if fs, ok := pathStores.Load(path); ok {
 		return fs.(*feedStore)
 	}
-	fs := openFeedStore(t, path+".db")
+	fs := openFeedStore(t, path)
 	pathStores.Store(path, fs)
 	t.Cleanup(func() { pathStores.Delete(path) })
 	return fs
@@ -61,7 +64,7 @@ func (w *FeedWriter) publishPass(ctx context.Context, build func(context.Context
 	return w.store.Write(ctx, opTestPublish, func(tx *store.Tx) error { return p.Write(tx, nil) })
 }
 
-// seedKey is the the ledger row that takes a test past the first-boot
+// seedKey is the ledger row that takes a test past the first-boot
 // baseline; readSnapshotFile hides it.
 const seedKey = "test:seed"
 
@@ -83,14 +86,10 @@ func readSnapshotFile(t testing.TB, path string) snapshot {
 	t.Helper()
 	fs := storeAt(t, path)
 	var st feedState
-	err := fs.st.View(t.Context(), func(r *bolttable.ReadTx) error {
-		var err error
+	storetest.Read(t, fs.st, func(r *store.ReadTx) (err error) {
 		st, err = fs.tables.load(r)
 		return err
 	})
-	if err != nil {
-		t.Fatalf("read the stored feed: %v", err)
-	}
 	published := map[string]bool{}
 	for k := range st.published {
 		if k != seedKey {
@@ -111,65 +110,36 @@ func writeSnapshotFile(t testing.TB, path string, snap *snapshot) {
 	fs := storeAt(t, path)
 	stampFixtureFirstSeen(snap.NyaaFeed)
 	stampFixtureFirstSeen(snap.ABFeed)
-	err := fs.st.Write(t.Context(), opTestSeed, func(tx *store.Tx) error {
-		tb := fs.tables
-		for _, feed := range [][]journalItem{snap.NyaaFeed, snap.ABFeed} {
-			for i := range feed {
-				if err := tb.items.Put(tx.Tx, []byte(feed[i].Key), itemRowOf(&feed[i], i)); err != nil {
-					return err
-				}
-			}
-		}
-		for id, releases := range snap.Owners {
-			n, err := strconv.ParseUint(id, 10, 64)
-			if err != nil {
-				return err
-			}
-			if err := tb.owners.Put(tx.Tx, n, ownersRowOf(releases)); err != nil {
-				return err
-			}
-		}
-		for k, title := range snap.Titles {
-			if err := tb.titles.Put(tx.Tx, []byte(k), &titleRow{Title: title}); err != nil {
-				return err
-			}
-		}
-		if err := tb.harvest.Put(tx.Tx, harvestKey, &harvestRow{Cursor: snap.HarvestCursor}); err != nil {
-			return err
-		}
-		gen, err := tb.generations.NextID(tx.Tx)
-		if err != nil {
-			return err
-		}
-		if err := tb.generations.Put(tx.Tx, gen, &generationRow{At: 1}); err != nil {
-			return err
-		}
-		keys := []string{seedKey}
-		for k := range snap.Published {
-			keys = append(keys, k)
-		}
-		for _, k := range keys {
-			if err := tb.ledger.Put(tx.Tx, []byte(k), &ledgerRow{Tracker: scopeOfKey(k), PublishedAt: 1}); err != nil {
-				return err
-			}
-		}
-		return nil
+	published := publishedSignals(seedKey)
+	maps.Copy(published, snap.Published)
+	p := &Publication{snap: *snap, published: published, now: time.UnixMilli(1)}
+	storetest.Write(t, fs.st, func(tx *store.Tx) error {
+		_, itemsErr := p.writeItems(tx)
+		_, ownersErr := p.writeOwners(tx)
+		_, stateErr := tx.Exec("update feed_state set harvest_cursor = ?, generation = generation + 1", snap.HarvestCursor)
+		return errors.Join(itemsErr, ownersErr, stateErr, p.writeTitles(tx), p.writeLedger(tx, nil))
 	})
-	if err != nil {
-		t.Fatalf("store the fixture feed: %v", err)
-	}
 }
 
-// storedBytesContain reports whether the store file behind path holds needle
-// anywhere; bolttable's codec is JSON, so a stored string appears verbatim.
+// storedBytesContain reports whether a file of the store at path holds needle
+// anywhere: SQLite keeps a text as it is.
 func storedBytesContain(t testing.TB, path, needle string) bool {
 	t.Helper()
 	storeAt(t, path)
-	data, err := os.ReadFile(path + ".db")
-	if err != nil {
-		t.Fatalf("read the store file: %v", err)
+	files, err := filepath.Glob(filepath.Join(store.LiveDir(path), "*"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("the store's files: %v, %v", files, err)
 	}
-	return bytes.Contains(data, []byte(needle))
+	for _, f := range files {
+		data, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatalf("read the store file: %v", err)
+		}
+		if bytes.Contains(data, []byte(needle)) {
+			return true
+		}
+	}
+	return false
 }
 
 // storeOf is the store behind ix's Feed and the path it was opened for.

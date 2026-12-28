@@ -58,7 +58,7 @@ var hostRefusal = httpserver.HostRefusalSpecs(wire.AllowedHostsVar,
 var appCodes = map[errcode.Code]httpwire.Spec{
 	wire.CodeHostNotAllowed:     {Status: hostRefusal.Status, NoEffect: hostRefusal.NoEffect, Remediation: hostRefusal.Remediation},
 	wire.CodeUIUnbuilt:          mayHaveRun(503, "Run an image that ships the web UI, or build it with go generate ./internal/webui/... and restart; the API under /api/ answers meanwhile."),
-	wire.CodeStoreCorrupt:       refused(503, "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists."),
+	wire.CodeStoreCorrupt:       refused(503, "Stop the container and restore a backup of the store."),
 	wire.CodeArrUnauthorized:    failure(502, true, "Check the arr's API key in the environment; the arr refused it."),
 	wire.CodeArrUnreachable:     failure(502, true, "Check the arr's URL in Settings → Connections and that the arr is up."),
 	wire.CodeArrTimeout:         failure(504, false, "Retry later; the arr did not answer in time and the request may have reached it."),

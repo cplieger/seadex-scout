@@ -117,17 +117,47 @@ var steps = map[string]State{
 	"failedPending": DownloadFailed, "failed": DownloadFailed,
 }
 
+// group is what one tick read of one download: its history records, the
+// newest grab among them, its newest record and its queue entry, each nil for
+// none.
+type group struct {
+	grab    *HistoryRecord
+	newest  *HistoryRecord
+	queued  *QueueItem
+	records []*HistoryRecord
+}
+
+func (g *group) add(h *HistoryRecord) {
+	g.records = append(g.records, h)
+	if h.Event == EventGrabbed && (g.grab == nil || newer(h, g.grab)) {
+		g.grab = h
+	}
+	if g.newest == nil || newer(h, g.newest) {
+		g.newest = h
+	}
+}
+
+// whole reports whether the arr imported as many episodes since the newest
+// grab as it grabbed. It counts them and compares no ids, as Sonarr does: a
+// pack's file may turn out to be another episode.
+func (g *group) whole() bool {
+	grabbed, imported := map[int]bool{}, map[int]bool{}
+	for _, h := range g.records {
+		switch {
+		case h.Event == EventGrabbed:
+			grabbed[h.Episode] = true
+		case h.Event == EventImported && (g.grab == nil || !h.Date.Before(g.grab.Date)):
+			imported[h.Episode] = true
+		}
+	}
+	return len(imported) >= len(grabbed)
+}
+
 // Downloads is one tick's answers of an arr as downloads, newest first:
 // queue as read after queueRead, and the history of the last week.
 func Downloads(queueRead time.Time, history []HistoryRecord, queue []QueueItem) []Download {
-	type group struct {
-		grab   *HistoryRecord
-		newest *HistoryRecord
-		queued *QueueItem
-	}
 	groups := map[string]*group{}
 	out := []Download{}
-	add := func(g *group) { out = append(out, download(queueRead, g.grab, g.newest, g.queued)) }
 	at := func(id string) *group {
 		if groups[id] == nil {
 			groups[id] = &group{}
@@ -136,18 +166,10 @@ func Downloads(queueRead time.Time, history []HistoryRecord, queue []QueueItem) 
 	}
 	for i := range history {
 		h := &history[i]
-		if h.DownloadID == "" {
-			if h.Event == EventGrabbed {
-				add(&group{grab: h, newest: h})
-			}
-			continue
-		}
-		g := at(h.DownloadID)
-		if h.Event == EventGrabbed && (g.grab == nil || newer(h, g.grab)) {
-			g.grab = h
-		}
-		if g.newest == nil || newer(h, g.newest) {
-			g.newest = h
+		if h.DownloadID != "" {
+			at(h.DownloadID).add(h)
+		} else if h.Event == EventGrabbed {
+			out = append(out, download(queueRead, &group{grab: h, newest: h}))
 		}
 	}
 	for i := range queue {
@@ -156,7 +178,7 @@ func Downloads(queueRead time.Time, history []HistoryRecord, queue []QueueItem) 
 		}
 	}
 	for _, g := range groups {
-		add(g)
+		out = append(out, download(queueRead, g))
 	}
 	slices.SortFunc(out, func(a, b Download) int {
 		return cmp.Or(b.At.Compare(a.At), cmp.Compare(b.RecordID, a.RecordID), cmp.Compare(a.DownloadID, b.DownloadID))
@@ -168,34 +190,36 @@ func newer(a, b *HistoryRecord) bool {
 	return cmp.Or(a.Date.Compare(b.Date), cmp.Compare(a.ID, b.ID)) > 0
 }
 
-// download is one group of records and its queue entry, each nil for none.
-func download(queueRead time.Time, grab, newest *HistoryRecord, q *QueueItem) Download {
+func download(queueRead time.Time, g *group) Download {
 	var d Download
-	for _, h := range []*HistoryRecord{newest, grab} {
+	for _, h := range []*HistoryRecord{g.newest, g.grab} {
 		if h != nil {
 			d.GUID, d.InfoURL, d.DownloadID, d.Title, d.Indexer = h.GUID, h.InfoURL, h.DownloadID, h.Title, h.Indexer
 			d.RecordID, d.Item, d.Episode = h.ID, h.Item, h.Episode
 		}
 	}
-	if grab != nil {
-		d.GrabbedAt = grab.Date
+	if g.grab != nil {
+		d.GrabbedAt = g.grab.Date
 	}
-	event := EventGrabbed
-	if newest != nil {
-		d.At, event = newest.Date, newest.Event
-	}
-	if q != nil && newest == nil {
+	event, q := EventGrabbed, g.queued
+	if g.newest != nil {
+		d.At, event = g.newest.Date, g.newest.Event
+	} else {
 		d.DownloadID, d.Title, d.Item, d.Episode = q.DownloadID, q.Title, q.Item, q.Episode
 	}
+	var step State
+	if q != nil {
+		step = steps[q.Tracked]
+	}
 	switch {
-	case event == EventImported:
+	case event == EventImported && (step == "" || g.whole()):
 		d.State = Imported
 	case event == EventFailed:
-		d.State, d.Message = Failed, newest.Message
+		d.State, d.Message = Failed, g.newest.Message
 	case event == EventIgnored:
-		d.State, d.Message = Ignored, newest.Message
+		d.State, d.Message = Ignored, g.newest.Message
 	case q != nil:
-		d.State = cmp.Or(steps[q.Tracked], Grabbed)
+		d.State = cmp.Or(step, Grabbed)
 		d.Messages, d.Percent = q.Messages, percent(q)
 	case d.DownloadID == "" || !queueRead.After(d.GrabbedAt):
 		d.State = Grabbed

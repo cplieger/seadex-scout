@@ -1,13 +1,11 @@
 package inputs_test
 
 import (
-	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
 
 	"github.com/cplieger/animap/mapread"
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/inputs"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/mapping"
@@ -15,9 +13,8 @@ import (
 	"github.com/cplieger/seadex-scout/internal/release"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
-
-var opTest = store.Op{Name: "test.inputs", Kind: store.KindPublish}
 
 type fixture struct {
 	st *store.Store
@@ -26,46 +23,17 @@ type fixture struct {
 
 func openStore(t *testing.T) *fixture {
 	t.Helper()
-	s, err := store.NewSchema()
-	if err != nil {
-		t.Fatal(err)
-	}
-	in, err := inputs.Declare(s)
-	if err != nil {
-		t.Fatalf("Declare: %v", err)
-	}
-	st, err := store.Open(filepath.Join(t.TempDir(), "seadex-scout.db"), s, store.Options{Build: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
-	return &fixture{st: st, in: in}
+	return &fixture{st: storetest.Open(t), in: &inputs.Tables{}}
 }
 
 func (f *fixture) write(t *testing.T, fn func(*store.Tx) error) {
 	t.Helper()
-	if err := f.st.Write(t.Context(), opTest, fn); err != nil {
-		t.Fatalf("write: %v", err)
-	}
+	storetest.Write(t, f.st, fn)
 }
 
-func (f *fixture) read(t *testing.T, fn func(*bolttable.ReadTx) error) {
+func (f *fixture) read(t *testing.T, fn func(*store.ReadTx) error) {
 	t.Helper()
-	if err := f.st.View(t.Context(), fn); err != nil {
-		t.Fatalf("read: %v", err)
-	}
-}
-
-// changes counts the recorded changes so far.
-func (f *fixture) changes(t *testing.T) int {
-	t.Helper()
-	var n int
-	f.read(t, func(r *bolttable.ReadTx) error {
-		page, err := r.Since(0, 1<<20)
-		n = len(page.Changes)
-		return err
-	})
-	return n
+	storetest.Read(t, f.st, fn)
 }
 
 func ms(s string) time.Time {
@@ -97,42 +65,47 @@ func TestCatalogue(t *testing.T) {
 	frieren := frierenEntry()
 	other := seadex.Entry{AniListID: 21, Incomplete: true}
 	t1 := ms("2026-11-01T10:00:00.123Z")
-	f.write(t, func(tx *store.Tx) error { return f.in.ReplaceCatalogue(tx, []seadex.Entry{frieren, other}, 3, t1) })
+	f.write(t, func(tx *store.Tx) error { return f.in.ReplaceCatalogue(tx, []seadex.Entry{frieren, other}, t1) })
 
-	t.Run("entries read back ascending and whole", func(t *testing.T) {
-		var got []seadex.Entry
-		var meta inputs.CatalogueMeta
-		var found bool
-		f.read(t, func(r *bolttable.ReadTx) (err error) {
+	read := func(t *testing.T) (got []seadex.Entry, fetchedAt time.Time) {
+		t.Helper()
+		f.read(t, func(r *store.ReadTx) (err error) {
 			if got, err = f.in.Catalogue(r); err != nil {
 				return err
 			}
-			meta, found, err = f.in.CatalogueMetaOf(r)
+			fetchedAt, err = f.in.CatalogueFetchedAt(r)
 			return err
 		})
+		return got, fetchedAt
+	}
+
+	t.Run("entries read back ascending and whole", func(t *testing.T) {
+		got, fetchedAt := read(t)
 		if want := []seadex.Entry{other, frieren}; !reflect.DeepEqual(got, want) {
 			t.Errorf("Catalogue = %+v, want %+v", got, want)
 		}
-		if want := (inputs.CatalogueMeta{Entries: 2, Pages: 3, FetchedAt: t1}); !found || meta != want {
-			t.Errorf("CatalogueMetaOf = %+v, %t, want %+v", meta, found, want)
+		if !fetchedAt.Equal(t1) {
+			t.Errorf("CatalogueFetchedAt = %v, want %v", fetchedAt, t1)
 		}
 	})
 
 	t.Run("the same catalogue fetched later writes nothing", func(t *testing.T) {
-		before := f.changes(t)
+		before := storetest.Rev(t, f.st)
 		f.write(t, func(tx *store.Tx) error {
-			return f.in.ReplaceCatalogue(tx, []seadex.Entry{frieren, other}, 3, t1.Add(time.Hour))
+			return f.in.ReplaceCatalogue(tx, []seadex.Entry{frieren, other}, t1.Add(time.Hour))
 		})
-		if after := f.changes(t); after != before {
-			t.Errorf("an unchanged catalogue recorded %d changes", after-before)
+		if after := storetest.Rev(t, f.st); after != before {
+			t.Errorf("an unchanged catalogue moved rev %d -> %d", before, after)
+		}
+		if _, fetchedAt := read(t); !fetchedAt.Equal(t1) {
+			t.Errorf("CatalogueFetchedAt = %v, want the last change's %v", fetchedAt, t1)
 		}
 	})
 
 	t.Run("a window adds and deletes nothing else", func(t *testing.T) {
 		added := seadex.Entry{AniListID: 99, Notes: "new"}
 		f.write(t, func(tx *store.Tx) error { _, err := f.in.PutEntries(tx, []seadex.Entry{added}); return err })
-		var got []seadex.Entry
-		f.read(t, func(r *bolttable.ReadTx) (err error) { got, err = f.in.Catalogue(r); return err })
+		got, _ := read(t)
 		if want := []seadex.Entry{other, added, frieren}; !reflect.DeepEqual(got, want) {
 			t.Errorf("Catalogue = %+v, want %+v", got, want)
 		}
@@ -140,21 +113,13 @@ func TestCatalogue(t *testing.T) {
 
 	t.Run("a complete catalogue deletes what it no longer lists", func(t *testing.T) {
 		t2 := ms("2026-11-02T10:00:00Z")
-		f.write(t, func(tx *store.Tx) error { return f.in.ReplaceCatalogue(tx, []seadex.Entry{frieren}, 1, t2) })
-		var got []seadex.Entry
-		var meta inputs.CatalogueMeta
-		f.read(t, func(r *bolttable.ReadTx) (err error) {
-			if got, err = f.in.Catalogue(r); err != nil {
-				return err
-			}
-			meta, _, err = f.in.CatalogueMetaOf(r)
-			return err
-		})
+		f.write(t, func(tx *store.Tx) error { return f.in.ReplaceCatalogue(tx, []seadex.Entry{frieren}, t2) })
+		got, fetchedAt := read(t)
 		if want := []seadex.Entry{frieren}; !reflect.DeepEqual(got, want) {
 			t.Errorf("Catalogue = %+v, want %+v", got, want)
 		}
-		if want := (inputs.CatalogueMeta{Entries: 1, Pages: 1, FetchedAt: t2}); meta != want {
-			t.Errorf("CatalogueMetaOf = %+v, want %+v", meta, want)
+		if !fetchedAt.Equal(t2) {
+			t.Errorf("CatalogueFetchedAt = %v, want %v", fetchedAt, t2)
 		}
 	})
 }
@@ -188,7 +153,7 @@ func radarrItem() library.Item {
 
 func TestLibrary(t *testing.T) {
 	f := openStore(t)
-	unknown := library.Item{Arr: library.ArrSonarr, ArrID: 2, Title: "Unread", Failed: true}
+	unknown := library.Item{Arr: library.ArrSonarr, ArrID: 2, Title: "Unread", Failed: true, SpecialsFileUnknown: true}
 	f.write(t, func(tx *store.Tx) error {
 		if err := f.in.ReplaceLibrary(tx, library.ArrSonarr, []library.Item{sonarrItem(), unknown}); err != nil {
 			return err
@@ -198,7 +163,7 @@ func TestLibrary(t *testing.T) {
 
 	libraryOf := func(t *testing.T, arr string) []library.Item {
 		var got []library.Item
-		f.read(t, func(r *bolttable.ReadTx) (err error) { got, err = f.in.Library(r, arr); return err })
+		f.read(t, func(r *store.ReadTx) (err error) { got, err = f.in.Library(r, arr); return err })
 		return got
 	}
 
@@ -208,18 +173,6 @@ func TestLibrary(t *testing.T) {
 		}
 		if got, want := libraryOf(t, library.ArrRadarr), []library.Item{radarrItem()}; !reflect.DeepEqual(got, want) {
 			t.Errorf("Library(radarr) = %+v\nwant %+v", got, want)
-		}
-	})
-
-	t.Run("the meta row counts the items", func(t *testing.T) {
-		var meta inputs.LibraryMeta
-		var found bool
-		f.read(t, func(r *bolttable.ReadTx) (err error) {
-			meta, found, err = f.in.LibraryMetaOf(r, library.ArrSonarr)
-			return err
-		})
-		if !found || meta.Items != 2 {
-			t.Errorf("LibraryMetaOf(sonarr) = %+v, %t, want 2 items", meta, found)
 		}
 	})
 
@@ -236,23 +189,31 @@ func TestLibrary(t *testing.T) {
 	})
 
 	t.Run("an unchanged list writes nothing", func(t *testing.T) {
-		before := f.changes(t)
+		before := storetest.Rev(t, f.st)
 		f.write(t, func(tx *store.Tx) error {
 			return f.in.ReplaceLibrary(tx, library.ArrSonarr, []library.Item{sonarrItem()})
 		})
-		if after := f.changes(t); after != before {
-			t.Errorf("an unchanged library recorded %d changes", after-before)
+		if after := storetest.Rev(t, f.st); after != before {
+			t.Errorf("an unchanged library moved rev %d -> %d", before, after)
 		}
 	})
 
-	t.Run("an episode list with no TVDB ids reads back empty, not unread", func(t *testing.T) {
-		item := library.Item{Arr: library.ArrSonarr, ArrID: 9, Title: "Listed", EpisodeTVDB: map[int]map[int]int{}}
+	t.Run("an answer that is empty reads back empty, not unread", func(t *testing.T) {
+		unread := library.Item{Arr: library.ArrSonarr, ArrID: 9, Title: "Listed"}
+		item := unread
+		item.AniListIDs = []int{}
+		item.SeasonEpisodes = map[int]map[int]library.Episode{}
+		item.Specials = map[int]library.ListedEpisode{}
+		item.Listed = map[int]map[int]library.ListedEpisode{}
+		item.EpisodeTVDB = map[int]map[int]int{}
 		f.write(t, func(tx *store.Tx) error {
 			return f.in.ReplaceLibrary(tx, library.ArrSonarr, []library.Item{item})
 		})
-		got := libraryOf(t, library.ArrSonarr)
-		if len(got) != 1 || got[0].EpisodeTVDB == nil || len(got[0].EpisodeTVDB) != 0 {
-			t.Errorf("Library(sonarr) = %+v, want one item with an empty, non-nil EpisodeTVDB", got)
+		if got, want := libraryOf(t, library.ArrSonarr), []library.Item{item}; !reflect.DeepEqual(got, want) {
+			t.Errorf("Library(sonarr) = %#v\nwant %#v", got, want)
+		}
+		if inputs.SameItem(&item, &unread) {
+			t.Error("SameItem holds an empty answer and an unread one for the same")
 		}
 	})
 }
@@ -293,7 +254,7 @@ func TestMappingCache(t *testing.T) {
 
 	read := func(t *testing.T) mapping.Cache {
 		var got mapping.Cache
-		f.read(t, func(r *bolttable.ReadTx) (err error) { got, err = f.in.MappingCache(r); return err })
+		f.read(t, func(r *store.ReadTx) (err error) { got, err = f.in.MappingCache(r); return err })
 		return got
 	}
 
@@ -309,6 +270,21 @@ func TestMappingCache(t *testing.T) {
 		}
 		if got := read(t); !reflect.DeepEqual(got, want) {
 			t.Errorf("MappingCache = %+v\nwant %+v", got, want)
+		}
+	})
+
+	t.Run("a stored release is not written again, a new refusal is", func(t *testing.T) {
+		again := mappingFixture()
+		again.Records = again.Records[:1]
+		before := storetest.Rev(t, f.st)
+		f.write(t, func(tx *store.Tx) error { return f.in.ReplaceMappingCache(tx, &again) })
+		if after := storetest.Rev(t, f.st); after != before {
+			t.Errorf("the stored release moved rev %d -> %d", before, after)
+		}
+		again.RefusedTag = "v2026.11.02"
+		f.write(t, func(tx *store.Tx) error { return f.in.ReplaceMappingCache(tx, &again) })
+		if got := read(t); len(got.Records) != 2 || got.RefusedTag != again.RefusedTag {
+			t.Errorf("MappingCache = %+v, want the stored records and refused tag %s", got, again.RefusedTag)
 		}
 	})
 
@@ -338,7 +314,7 @@ func TestMappingFactsJoinAsTheIndexJoins(t *testing.T) {
 	f := openStore(t)
 	t.Run("no stored map has no tag", func(t *testing.T) {
 		var tag string
-		f.read(t, func(r *bolttable.ReadTx) (err error) { tag, err = f.in.MappingTag(r); return err })
+		f.read(t, func(r *store.ReadTx) (err error) { tag, err = f.in.MappingTag(r); return err })
 		if tag != "" {
 			t.Errorf("MappingTag = %q, want empty", tag)
 		}
@@ -361,7 +337,7 @@ func TestMappingFactsJoinAsTheIndexJoins(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			want, _ := idx.MappingFor(&tc.rec)
 			var got mapping.Mapping
-			f.read(t, func(r *bolttable.ReadTx) (err error) { got, err = f.in.MappingFacts(r, &tc.rec); return err })
+			f.read(t, func(r *store.ReadTx) (err error) { got, err = f.in.MappingFacts(r, &tc.rec); return err })
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("MappingFacts = %+v\nwant %+v", got, want)
 			}
@@ -369,7 +345,7 @@ func TestMappingFactsJoinAsTheIndexJoins(t *testing.T) {
 	}
 	t.Run("the tag is the stored map's release", func(t *testing.T) {
 		var tag string
-		f.read(t, func(r *bolttable.ReadTx) (err error) { tag, err = f.in.MappingTag(r); return err })
+		f.read(t, func(r *store.ReadTx) (err error) { tag, err = f.in.MappingTag(r); return err })
 		if tag != c.Tag {
 			t.Errorf("MappingTag = %q, want %q", tag, c.Tag)
 		}
@@ -386,7 +362,7 @@ func TestMemo(t *testing.T) {
 
 	read := func(t *testing.T) match.Memo {
 		var got match.Memo
-		f.read(t, func(r *bolttable.ReadTx) (err error) { got, err = f.in.Memo(r); return err })
+		f.read(t, func(r *store.ReadTx) (err error) { got, err = f.in.Memo(r); return err })
 		return got
 	}
 	t.Run("entries read back with their title order", func(t *testing.T) {

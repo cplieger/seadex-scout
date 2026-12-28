@@ -13,6 +13,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/logattr"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
 const (
@@ -138,6 +139,24 @@ func TestSecretSaves(t *testing.T) {
 		}
 		if s := f.secrets(t)[settings.SecretSonarrAPIKey]; s.State != settings.SecretNotSet || !s.Value.IsZero() {
 			t.Errorf("sonarr = %v, want not_set", s.State)
+		}
+	})
+
+	t.Run("a secret a restored backup holds no value of reads not set", func(t *testing.T) {
+		f := openSettings(t)
+		f.mustSave(t, &settings.Save{Part: conn("http://sonarr:8989", ""), Secrets: settings.SecretEdit{Set: set("sonarr.api_key", sonarrKey)}})
+		if !read(t, f, (*settings.Tables).HasSealed) {
+			t.Error("HasSealed = false with a stored secret")
+		}
+		storetest.Write(t, f.st, func(tx *store.Tx) error {
+			_, err := tx.Exec("update settings_secrets set sealed = null")
+			return err
+		})
+		if s := f.secrets(t)[settings.SecretSonarrAPIKey]; s.State != settings.SecretNotSet {
+			t.Errorf("sonarr = %v, want not_set", s.State)
+		}
+		if read(t, f, (*settings.Tables).HasSealed) {
+			t.Error("HasSealed = true with no value left")
 		}
 	})
 

@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/errcode"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/library"
@@ -143,8 +142,8 @@ func (p *passHarness) runRow(t harnessT, id uint64) (passes.Record, bool) {
 	t.Helper()
 	var rec passes.Record
 	var found bool
-	err := p.c.db.db.View(t.Context(), func(r *bolttable.ReadTx) (err error) {
-		rec, found, err = p.c.db.runs.Run(r, id)
+	err := p.c.db.db.View(t.Context(), func(r *store.ReadTx) (err error) {
+		rec, found, err = p.deps.schema.runs.Run(r, id)
 		return err
 	})
 	if err != nil {

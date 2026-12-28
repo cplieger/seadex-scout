@@ -475,7 +475,13 @@ type storeState struct {
 	Filters     settings.Filters
 	Indexer     settings.Indexer
 	Overrides   []overrides.Override
-	Runs        []passes.Record
+	Runs        []storedRun
+}
+
+type storedRun struct {
+	Kind    passes.Kind
+	Trigger passes.Source
+	Result  passes.Result
 }
 
 // readState reads the stopped daemon's store in dir.

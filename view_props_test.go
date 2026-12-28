@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -18,9 +17,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/keyenc"
 	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/sqlitestore"
+	sqltest "github.com/cplieger/go/sqlitestore/storetest"
 	"github.com/cplieger/go/textsafe"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/degradation"
@@ -35,16 +35,11 @@ import (
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/triage"
 	"github.com/cplieger/seadex-scout/internal/view"
 	"github.com/cplieger/seadex-scout/internal/wire"
-	"go.etcd.io/bbolt"
 	"pgregory.net/rapid"
-)
-
-var (
-	opTestCopies = store.Op{Name: "test.copies", Kind: store.KindPublish}
-	opTestInputs = store.Op{Name: "test.inputs", Kind: store.KindPublish}
 )
 
 func judgedCopy(item int) view.Copy {
@@ -56,14 +51,10 @@ func judgedCopy(item int) view.Copy {
 
 const gib = int64(1) << 30
 
-// inputSubjects are the table prefixes of every input, copy, feed and ledger
-// row, which a pass that cannot establish its set writes none of.
-var inputSubjects = []byte{
-	store.Catalogue.Prefix, store.CatalogueMeta.Prefix, store.Library.Prefix, store.LibraryMeta.Prefix,
-	store.Mapping.Prefix, store.MappingMeta.Prefix, store.SeadexTags.Prefix,
-	store.Copies.Prefix, store.ViewMeta.Prefix,
-	store.FeedItems.Prefix, store.FeedGenerations.Prefix, store.LedgerFeed.Prefix, store.LedgerAlerts.Prefix,
-}
+// judgedTables hold every input, copy, feed and ledger row, which a pass that
+// cannot establish its set writes none of.
+var judgedTables = append(slices.Clone(inputTables),
+	"copies", "copy_items", "view_inputs", "feed_state", "feed_items", "feed_owners", "feed_ledger", "alerts")
 
 // skipFixture is two series and two movies, one of each at SeaDex's best.
 func skipFixture() libraryFixture {
@@ -173,7 +164,7 @@ func TestFullCheckSkipsArr(t *testing.T) {
 		p := newPassHarness(t, up, harnessOptions{})
 		f := skipFixture()
 		before := firstFullCheck(t, p, &f)
-		rev := p.rev(t)
+		rows := p.rows(t, judgedTables...)
 		up.failLists(0, http.StatusServiceUnavailable, http.StatusServiceUnavailable)
 		p.clock.advance(time.Hour)
 		rep := p.run(t.Context(), passes.KindFull)
@@ -184,12 +175,8 @@ func TestFullCheckSkipsArr(t *testing.T) {
 		if slices.Sort(arrs); !slices.Equal(arrs, []string{library.ArrRadarr, library.ArrSonarr}) {
 			t.Errorf("skipped arrs = %v, want both", arrs)
 		}
-		for _, subs := range p.changesSince(t, rev) {
-			for _, sub := range subs {
-				if slices.Contains(inputSubjects, sub[0]) {
-					t.Errorf("the pass wrote the row %x", sub)
-				}
-			}
+		if after := p.rows(t, judgedTables...); after != rows {
+			t.Errorf("the pass wrote a row:\n%s", lineDiff(rows, after))
 		}
 		if after := p.copies(t); !reflect.DeepEqual(after, before) {
 			t.Errorf("copies = %v, want them as they were", after)
@@ -292,7 +279,7 @@ func drawFixture(t *rapid.T, label string) libraryFixture {
 
 // TestRestateWritesNothing reaches a store state through one or two full
 // checks, then runs a pass over the same fetched inputs at the same fake
-// time: the publish changes no row the change feed records.
+// time: the publish changes no row of what it judged and tells no open page.
 func TestRestateWritesNothing(t *testing.T) {
 	base := t.TempDir()
 	rapid.Check(t, func(rt *rapid.T) {
@@ -318,12 +305,14 @@ func TestRestateWritesNothing(t *testing.T) {
 			p.run(rt.Context(), passes.KindFull)
 		}
 		copies, sonarr, radarr, rev := p.copies(rt), p.libraryItems(rt, library.ArrSonarr), p.libraryItems(rt, library.ArrRadarr), p.rev(rt)
+		rows := p.rows(rt, judgedTables...)
 
 		p.run(rt.Context(), kind)
-		for _, subs := range p.changesSince(rt, rev) {
-			if len(subs) != 0 {
-				rt.Errorf("the %s restate recorded %x", kind, subs)
-			}
+		if got := p.rev(rt); got != rev {
+			rt.Errorf("the %s restate moved the store from rev %d to %d", kind, rev, got)
+		}
+		if got := p.rows(rt, judgedTables...); got != rows {
+			rt.Errorf("the %s restate wrote a row:\n%s", kind, lineDiff(rows, got))
 		}
 		if got := p.copies(rt); !reflect.DeepEqual(got, copies) {
 			rt.Errorf("the %s restate changed the copies:\n got %v\nwant %v", kind, got, copies)
@@ -338,8 +327,8 @@ func TestRestateWritesNothing(t *testing.T) {
 }
 
 // TestRestateYieldsOnlyRealChanges judges a library, changes it in k
-// generated places, and reads the copy subjects of the next full check's
-// change: exactly the copies whose held release, file size or SeaDex offer
+// generated places, and reads which copy rows the next full check wrote:
+// exactly the copies whose held release, file size or SeaDex offer
 // changed, or that left their arr's list.
 func TestRestateYieldsOnlyRealChanges(t *testing.T) {
 	base := t.TempDir()
@@ -401,7 +390,7 @@ func TestRestateYieldsOnlyRealChanges(t *testing.T) {
 		}
 
 		before := p.copies(rt)
-		rev := p.rev(rt)
+		told := p.told(rt, store.TopicCopy)
 		next.serve(rt, up, p.clock.now())
 		p.clock.advance(time.Hour)
 		p.run(rt.Context(), passes.KindFull)
@@ -415,16 +404,8 @@ func TestRestateYieldsOnlyRealChanges(t *testing.T) {
 		if !maps.Equal(got, want) {
 			rt.Errorf("changed copies = %v, want %v", slices.Collect(maps.Keys(got)), slices.Collect(maps.Keys(want)))
 		}
-		subjects := map[string]bool{}
-		for _, subs := range p.changesSince(rt, rev) {
-			for _, sub := range subs {
-				if sub[0] == store.Copies.Prefix {
-					subjects[string(sub)] = true
-				}
-			}
-		}
-		if len(subjects) != len(want) {
-			rt.Errorf("the change feed holds %d copy subjects, want one per changed copy, %d", len(subjects), len(want))
+		if n := p.told(rt, store.TopicCopy) - told; n != uint64(min(len(want), 1)) {
+			rt.Errorf("the check told of its copies %d times, want once with a copy changed and never without: %d changed", n, len(want))
 		}
 	})
 }
@@ -884,7 +865,7 @@ func keySet[V any](m map[view.Key]V) map[view.Key]bool {
 }
 
 // feedMovedOnly reports whether c is prev with at most the offerings a read
-// renders from feed.offers moved: no pass rewrites a copy row for its
+// renders from feed_offers moved: no pass rewrites a copy row for its
 // offerings.
 func feedMovedOnly(c, prev *view.Copy) bool {
 	a, b := *c, *prev
@@ -893,13 +874,13 @@ func feedMovedOnly(c, prev *view.Copy) bool {
 }
 
 // wantOfferingsOffered checks every judged and kept copy's offering of each
-// release its stored entry lists against the release's feed.offers row for
+// release its stored entry lists against the release's feed_offers row for
 // the copy's arr, which must be stored for a key in decided, the keys the
 // last committed feed pass decided. It also checks that a judged copy lists
 // exactly its entry's one release, unless SeaDex does not list it.
 func (p *passHarness) wantOfferingsOffered(t *rapid.T, what string, copies map[view.Key]view.Copy, m *passModel, decided map[string]bool) {
 	feed := p.deps.schema.feed
-	err := p.c.db.db.View(t.Context(), func(r *bolttable.ReadTx) error {
+	err := p.c.db.db.View(t.Context(), func(r *store.ReadTx) error {
 		catalogue, err := p.deps.schema.inputs.Catalogue(r)
 		if err != nil {
 			return err
@@ -939,7 +920,7 @@ func (p *passHarness) wantOfferingsOffered(t *rapid.T, what string, copies map[v
 
 // wantEntryOffered is wantOfferingsOffered for each release of e that c
 // lists.
-func wantEntryOffered(t *rapid.T, what string, r *bolttable.ReadTx, feed *indexer.Tables, decided map[string]bool, k view.Key, c *view.Copy, e *seadex.Entry) error {
+func wantEntryOffered(t *rapid.T, what string, r *store.ReadTx, feed *indexer.Tables, decided map[string]bool, k view.Key, c *view.Copy, e *seadex.Entry) error {
 	for i := range e.Torrents {
 		tr := &e.Torrents[i]
 		id, key := finding.ReleaseIdentity(tr.InfoHash, tr.URL), indexer.ItemKey(tr)
@@ -958,7 +939,7 @@ func wantEntryOffered(t *rapid.T, what string, r *bolttable.ReadTx, feed *indexe
 		case found:
 			want = append(want, view.FeedOffering{Release: id, Title: row.Title, Withheld: string(row.Withheld), Item: key, Category: row.Category})
 		case decided[key]:
-			t.Errorf("%s: %v names %s, which the last feed pass decided, and no feed.offers row is stored", what, k, key)
+			t.Errorf("%s: %v names %s, which the last feed pass decided, and no feed_offers row is stored", what, k, key)
 		}
 		var got []view.FeedOffering
 		for _, o := range c.Judged.Feed {
@@ -973,57 +954,27 @@ func wantEntryOffered(t *rapid.T, what string, r *bolttable.ReadTx, feed *indexe
 	return nil
 }
 
-// wantChangesRecorded checks that every copy whose read moved since the
-// step began, deleted ones included, is named by the step's changes: its
-// own row, or the feed.offers row of a release it names in its arr, the two
-// tables whose frames name copy.
-func (p *passHarness) wantChangesRecorded(t *rapid.T, what string, rev uint64, before, after map[view.Key]view.Copy) {
-	recorded := map[string]bool{}
-	err := p.c.db.db.View(t.Context(), func(r *bolttable.ReadTx) error {
-		page, err := r.Since(rev, 1<<20)
-		for _, c := range page.Changes {
-			for _, sub := range c.Subjects {
-				recorded[string(sub)] = true
-			}
-		}
+// told is how many writes named topic, so an open page read again what it
+// stands for.
+func (p *passHarness) told(t harnessT, topic string) (n uint64) {
+	t.Helper()
+	err := p.armed.db.Read(t.Context(), func(ctx context.Context, tx *sqlitestore.Tx) error {
+		_, numbers, err := tx.Numbers(ctx, topic)
+		n = numbers[topic]
 		return err
 	})
 	if err != nil {
-		t.Fatalf("%s: reading the changes: %v", what, err)
+		t.Fatalf("reading how often %s was told: %v", topic, err)
 	}
-	for _, k := range slices.SortedFunc(maps.Keys(keySetOf(before, after)), compareCopyKeys) {
-		b, had := before[k]
-		a, has := after[k]
-		if had == has && reflect.DeepEqual(a, b) {
-			continue
-		}
-		own := append([]byte{store.Copies.Prefix}, view.KeyCodec{}.AppendKey(nil, k)...)
-		if !recorded[string(own)] && !offerRecorded(recorded, k.Arr, &a, &b) {
-			t.Errorf("%s: %v moved, but no change since revision %d records it", what, k, rev)
-		}
-	}
+	return n
 }
 
-// offerRecorded reports whether recorded holds the feed.offers row, in arr,
-// of a release either copy names.
-func offerRecorded(recorded map[string]bool, arr string, copies ...*view.Copy) bool {
-	for _, c := range copies {
-		for _, r := range c.Judged.Releases {
-			key := append(append(append([]byte{store.FeedOffers.Prefix}, r.Item...), 0), arr...)
-			if r.Item != "" && recorded[string(key)] {
-				return true
-			}
-		}
+// wantMovesTold checks that an open page heard of the copies when the read of
+// one moved since the step began, deleted ones and moved offerings included.
+func (p *passHarness) wantMovesTold(t *rapid.T, what string, told uint64, before, after map[view.Key]view.Copy) {
+	if p.told(t, store.TopicCopy) == told && !reflect.DeepEqual(before, after) {
+		t.Errorf("%s: the copies moved from %v to %v, and no write told of it", what, before, after)
 	}
-	return false
-}
-
-func keySetOf(a, b map[view.Key]view.Copy) map[view.Key]bool {
-	out := keySet(a)
-	for k := range b {
-		out[k] = true
-	}
-	return out
 }
 
 // feedJournalAge is how long the RSS feed serves a journaled release, the
@@ -1059,7 +1010,7 @@ const (
 // whose SeaDex fetch, map or feed rebuild fails, and full checks a filters
 // save overtakes, which store nothing they fetched. Every step must leave the
 // store as the model says, with every judged and kept copy offering what the
-// feed offers, every moved copy recorded, and only standing dismissals read.
+// feed offers, every moved copy told, and only standing dismissals read.
 func TestPassesAgainstModel(t *testing.T) {
 	base := t.TempDir()
 	ids := []int{1, 2, 3, 4, 1001, 1002, 1003}
@@ -1099,7 +1050,8 @@ func TestPassesAgainstModel(t *testing.T) {
 			label := fmt.Sprintf("step %d", i)
 			step := rapid.SampledFrom([]string{"full", "full", "quick", "quick", "reevaluate", "cancel", "fault", "dismiss", "verify", "filters", "overtaken", "override", "entry"}).Draw(rt, label)
 			var changed, began map[view.Key]bool
-			rev := p.rev(rt)
+			told := p.told(rt, store.TopicCopy)
+			var raw []*indexer.Publication
 
 			switch step {
 			case "full", "cancel", "fault":
@@ -1138,12 +1090,12 @@ func TestPassesAgainstModel(t *testing.T) {
 						partial = append(partial, c.ID)
 					}
 				}
-				up.failEpisodes(http.StatusInternalServerError, partial...)
 				// A walk in which every listed series' episode files fail is a
 				// failed walk, not a partial one (arrwalk's failure policy).
 				if listed := countArr(f.copies, library.ArrSonarr); listed > 0 && len(partial) == listed {
 					outcomes[library.ArrSonarr] = walkError
 				}
+				up.failEpisodes(http.StatusInternalServerError, partial...)
 
 				ctx := rt.Context()
 				if step == "cancel" {
@@ -1151,10 +1103,21 @@ func TestPassesAgainstModel(t *testing.T) {
 					cancel()
 					ctx = cctx
 				}
+				// A fault refuses the publish or leaves its end unknown, and the
+				// restart after an unknown one finds it stored or not. The publish
+				// is the pass's one write, so the end it loses track of is its.
+				stored := step == "full"
 				if step == "fault" {
-					p.armed.armOp(scout.OpPublish.Name, syscall.ENOSPC)
+					end := rapid.SampledFrom([]string{"refused", "lost", "stored"}).Draw(rt, label+" publish")
+					stored = end == "stored"
+					if end == "refused" {
+						p.armed.armOp(scout.OpPublish.Name, syscall.ENOSPC)
+					} else {
+						sqltest.LoseTrack(t, p.armed.db, stored)
+					}
 				}
 				rep := p.run(ctx, passes.KindFull)
+				raw = p.feed.take()
 				if step == "fault" {
 					p.armed.disarm()
 					// The file holds the seeded parts and any later save, which a
@@ -1175,9 +1138,9 @@ func TestPassesAgainstModel(t *testing.T) {
 				}
 				// With no stored map to fall back on, a failed map is unusable
 				// and the check compares nothing.
-				if step == "full" && (fault != faultMap || mapStored) {
+				if stored && (fault != faultMap || mapStored) {
 					changed, began = m.fullCheck(now, fetched, f.copies, outcomes, partial)
-					if fault == faultSeaDex && changed != nil && rep.Failed {
+					if step == "full" && fault == faultSeaDex && changed != nil && rep.Failed {
 						rt.Fatalf("%s: a full check with SeaDex down failed (%+v), want it published on the stored catalogue", label, rep)
 					}
 				}
@@ -1296,7 +1259,7 @@ func TestPassesAgainstModel(t *testing.T) {
 					rt.Errorf("%s: the override save of %d changed %d copies, want %d", label, id, rj.Changed, len(began))
 				}
 			case "dismiss":
-				err := p.c.db.db.Write(rt.Context(), opTestDismiss, func(tx *store.Tx) error {
+				err := p.c.db.db.Write(rt.Context(), opHarness, func(tx *store.Tx) error {
 					for _, k := range slices.SortedFunc(maps.Keys(observed), compareCopyKeys) {
 						c := observed[k]
 						if c.Judged.Finding == "" || c.Shape == view.ShapeHidden || !rapid.Bool().Draw(rt, label+" dismiss") {
@@ -1450,16 +1413,15 @@ func TestPassesAgainstModel(t *testing.T) {
 				}
 			}
 			wantDismissalsHold(rt, label+" ("+step+")", got, ds)
-			raw := p.feed.take()
-			built := slices.DeleteFunc(slices.Clone(raw), func(pub *indexer.Publication) bool { return pub == nil })
+			built := slices.DeleteFunc(append(raw, p.feed.take()...), func(pub *indexer.Publication) bool { return pub == nil })
 			switch {
-			case step == "cancel" || step == "fault" || changed == nil:
+			case changed == nil:
 			case len(built) == 0:
 			default:
 				decided = p.catalogueKeys(rt)
 			}
 			p.wantOfferingsOffered(rt, label+" ("+step+")", got, m, decided)
-			p.wantChangesRecorded(rt, label+" ("+step+")", rev, observed, got)
+			p.wantMovesTold(rt, label+" ("+step+")", told, observed, got)
 			observed = got
 		}
 	})
@@ -1492,65 +1454,12 @@ func (p *passHarness) saveDuringModelCheck(t *rapid.T, part settings.Part) (full
 	return p.awaitFinished(t, ticket.ID), saved, calls
 }
 
-// bucketOf is the bucket dumpFile names for spec's table.
-func bucketOf(spec store.TableSpec) string {
-	return fmt.Sprintf("%s/%02x", spec.Namespace.Name, spec.Prefix)
-}
-
-// bucketLines are the lines dumpFile writes for bucket and its nested
-// buckets.
-func bucketLines(dump []byte, bucket string) string {
-	var b strings.Builder
-	in := false
-	for line := range strings.Lines(string(dump)) {
-		if name, ok := strings.CutPrefix(line, "bucket "); ok {
-			name = strings.TrimSpace(name)
-			in = name == bucket || strings.HasPrefix(name, bucket+"/")
-		}
-		if in {
-			b.WriteString(line)
-		}
-	}
-	return b.String()
-}
-
-// corruptCopyRow overwrites one view.copies row with bytes no codec
-// decodes, through raw bbolt on the closed file.
-func corruptCopyRow(t *testing.T, path string) {
-	t.Helper()
-	db, err := bbolt.Open(path, 0o600, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	err = db.Update(func(tx *bbolt.Tx) error {
-		ns := tx.Bucket([]byte(store.Copies.Namespace.Name))
-		if ns == nil {
-			return errors.New("no view bucket")
-		}
-		b := ns.Bucket([]byte{store.Copies.Prefix})
-		if b == nil {
-			return errors.New("no view.copies bucket")
-		}
-		k, _ := b.Cursor().First()
-		if k == nil {
-			return errors.New("view.copies is empty")
-		}
-		return b.Put(slices.Clone(k), []byte{0xff, 0x00, 0xff})
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-// TestViewResetBaselines judges a library with standing findings, one of
-// them exported, serves a release the feed curated after its baseline,
-// records a grab of a series behind a newer refused attempt and an imported
-// grab of a movie, resets the view through a corrupt row, and runs the next
-// full check: every copy is a baseline state begun by that publish, the
-// exported finding is served as it was, and the durable announcement state
-// and grab log are untouched, each copy's grab still read as it was.
-func TestViewResetBaselines(t *testing.T) {
+// TestARestoreTellsNothingAgain judges a library with standing findings, one of
+// them exported, serves a release the feed curated after its baseline, sends
+// a grab, backs the store up, judges on, and restores the backup: the next
+// full check, which reads every input again, changes no copy, exports what was
+// exported, and leaves the announcements, the grabs and the feed as they were.
+func TestARestoreTellsNothingAgain(t *testing.T) {
 	up := newUpstreamFakes(t)
 	o := harnessOptions{feed: true}
 	p := newPassHarness(t, up, o)
@@ -1562,107 +1471,70 @@ func TestViewResetBaselines(t *testing.T) {
 	f.copies[0].Group = otherGroup
 	p.clock.advance(time.Hour)
 	f.serve(t, up, p.clock.now())
-	if rep := p.run(t.Context(), passes.KindFull); rep.Failed || len(rep.Skipped) != 0 {
-		t.Fatalf("the second full check = %+v, want a clean pass", rep)
-	}
-	findings := 0
-	for _, c := range p.copies(t) {
-		if c.Judged.Finding != "" {
-			findings++
-		}
-	}
-	if findings == 0 {
-		t.Fatal("the fixture judged no standing finding")
-	}
-	exported := p.scrape(t).releaseFindings()
-	if s, ok := exported[fmt.Sprintf("%s/%d", f.copies[0].arr(), f.copies[0].ID)]; !ok || s.value != 1 || len(exported) != 1 {
-		t.Fatalf("release findings before the reset = %v, want series 1's alone at 1", exported)
-	}
+	p.runFull(t, "the second full check")
 	series, movie := f.copies[0].key(), f.copies[2].key()
-	grabs := p.deps.schema.grabs
-	ids := applyGrabs(t, p.c.db.db, grabs,
-		grablog.Request{Copy: series, GUID: "series-guid"}, grablog.Request{Copy: movie, GUID: "movie-guid"})
-	grabbedAt := p.clock.now()
-	applyGrabs(t, p.c.db.db, grabs,
-		grablog.Answered{ID: ids[0], Answer: grablog.Answer{Code: grablog.AnswerGrabbed}},
-		grablog.Answered{ID: ids[1], Answer: grablog.Answer{Code: grablog.AnswerGrabbed}},
-		grablog.HistoryGrab{Date: grabbedAt, TickStart: grabbedAt, Copy: series, Arr: series.Arr, GUID: "series-guid", DownloadID: "D1", Episode: 1},
-		grablog.HistoryGrab{Date: grabbedAt, TickStart: grabbedAt, Copy: movie, Arr: movie.Arr, GUID: "movie-guid", DownloadID: "D2"},
-		grablog.HistoryEnd{Date: grabbedAt, Arr: movie.Arr, DownloadID: "D2", End: grablog.EndImported})
-	// A newer attempt the arr refused, so only the open set says the
-	// series' grab is the one in progress.
-	refused := applyGrabs(t, p.c.db.db, grabs, grablog.Request{Copy: series, GUID: "series-other"})[0]
-	applyGrabs(t, p.c.db.db, grabs, grablog.Answered{ID: refused, Answer: grablog.Answer{Code: "release_unavailable"}})
-	p.close(t)
-	durable := []store.TableSpec{store.LedgerFeed, store.LedgerAlerts, store.GrabsLog}
-	before := dumpFile(t, p.deps.path)
-	if bucketLines(before, bucketOf(store.LedgerFeed)) == "" || len(bucketKeys(before, bucketOf(store.FeedItems))) == 0 {
-		t.Fatal("the fixture served no feed item, so the reset has nothing to keep")
+	exported := p.scrape(t).releaseFindings()
+	if s, ok := exported[findingKey(series)]; !ok || s.value != 1 || len(exported) != 1 {
+		t.Fatalf("release findings before the restore = %v, want series 1's alone at 1", exported)
 	}
-	if len(bucketKeys(before, bucketOf(store.GrabsLog))) != 3 {
-		t.Fatal("the fixture holds no grab record, so the reset has none to keep")
-	}
-
-	corruptCopyRow(t, p.deps.path)
-	p.clock.advance(time.Hour)
-	at := p.clock.now()
-	rec := capture.Default(t)
-	p.reopen(t, o)
-	if got := resetNamespaces(rec); !slices.Contains(got, store.Copies.Namespace.Name) {
-		t.Fatalf("the reopen reset %v, want the view reset", got)
-	}
-	if rep := p.run(t.Context(), passes.KindFull); rep.Failed || len(rep.Skipped) != 0 {
-		t.Fatalf("the full check after the reset = %+v, want a clean pass", rep)
-	}
-	got := p.copies(t)
-	if len(got) != len(f.copies) {
-		t.Fatalf("the full check after the reset judged %d copies, want %d", len(got), len(f.copies))
-	}
-	var seq uint64
-	for k, c := range got {
-		if !c.Baseline || c.LastChange != view.ChangeAdded || !c.StateSince.Equal(at) {
-			t.Errorf("%v after the reset = baseline %v, %q since %v; want a baseline added at %v", k, c.Baseline, c.LastChange, c.StateSince, at)
-		}
-		if seq == 0 {
-			seq = c.StateSeq
-		} else if c.StateSeq != seq {
-			t.Errorf("%v has state_seq %d, want the publish's one value %d", k, c.StateSeq, seq)
-		}
-	}
-	served := p.scrape(t).releaseFindings()
-	if !maps.EqualFunc(served, exported, func(a, b metricSample) bool { return a.value == b.value && maps.Equal(a.labels, b.labels) }) {
-		t.Errorf("release findings after the reset = %v, want the ones before it %v: the reset's baseline exports nothing new and resolves nothing", served, exported)
-	}
-	grabs = p.deps.schema.grabs
-	err := p.c.db.db.View(t.Context(), func(r *bolttable.ReadTx) error {
-		cur, found, err := grabs.Current(r, series)
-		if err != nil {
-			return err
-		}
-		if !found || cur.ID != ids[0] || grablog.StateOf(&cur) != grablog.Grabbed {
-			t.Errorf("the series' grab after the reset = %+v (found %t), want record %d still grabbed", cur, found, ids[0])
-		}
-		if err := grabs.Guard(r, series); !errors.Is(err, grablog.ErrInProgress) {
-			t.Errorf("Guard(%v) after the reset = %v, want its grab in progress", series, err)
-		}
-		cur, found, err = grabs.Current(r, movie)
-		if err == nil && (!found || cur.ID != ids[1] || grablog.StateOf(&cur) != grablog.Imported) {
-			t.Errorf("the movie's grab after the reset = %+v (found %t), want record %d imported", cur, found, ids[1])
-		}
-		return err
+	id := p.sendGrab(t, &grablog.Attempt{Copy: series, GUID: "series-guid"})
+	p.write(t, func(tx *store.Tx) error {
+		return p.deps.schema.grabs.Answer(tx, id, grablog.Answer{Code: grablog.AnswerGrabbed})
 	})
+	told := []string{"feed_ledger", "alerts", "grab_attempts"}
+	feedItems := func() (items string) {
+		p.read(t, func(r *store.ReadTx) (err error) {
+			items, err = store.Value[string](r, "select coalesce(group_concat(item || ' at ' || first_seen_at), '') from (select * from feed_items order by item)")
+			return err
+		})
+		return items
+	}
+	copies, before, items := p.copies(t), p.rows(t, told...), feedItems()
+	if items == "" {
+		t.Fatal("the fixture serves no feed item, so the restore has none to keep")
+	}
+	backup, err := p.c.db.db.Backup(t.Context(), p.clock.now())
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	f.copies[2].Group = otherGroup
+	f.serve(t, up, p.clock.now())
+	p.runFull(t, "the full check after the backup")
+	if p.copies(t)[movie].Judged.Finding == "" {
+		t.Fatal("the check after the backup judged no new finding, so the restore takes nothing back")
+	}
+	f.copies[2].Group = bestGroup
+	f.serve(t, up, p.clock.now())
 	p.close(t)
-	after := dumpFile(t, p.deps.path)
-	for _, spec := range durable {
-		if b, a := bucketLines(before, bucketOf(spec)), bucketLines(after, bucketOf(spec)); a != b {
-			t.Errorf("%s changed across the reset:\n%s", bucketOf(spec), lineDiff([]byte(b), []byte(a)))
+	if code := runStoreCommand([]string{"restore", backup}, p.dir); code != 0 {
+		t.Fatalf("store restore exit = %d, want 0", code)
+	}
+	p.compose(t, o)
+	if n := storetest.Count(t, p.c.db.db, "library_items", ""); n != 0 {
+		t.Fatalf("the restored store holds %d library items, want none before a check", n)
+	}
+	p.runFull(t, "the full check after the restore")
+
+	got := p.copies(t)
+	if !maps.Equal(keySet(got), keySet(copies)) {
+		t.Fatalf("copies after the restore = %v, want the backup's %v", keySet(got), keySet(copies))
+	}
+	for k, c := range got {
+		// The first check renders its feed before Sonarr's titles are stored.
+		if was := copies[k]; !feedMovedOnly(&c, &was) {
+			t.Errorf("%v after the restore = %+v\nwant the backup's %+v", k, c, was)
 		}
 	}
-	if b, a := bucketKeys(before, bucketOf(store.FeedItems)), bucketKeys(after, bucketOf(store.FeedItems)); !slices.Equal(a, b) {
-		t.Errorf("the feed serves %v after the reset, want the items it served before, %v", a, b)
+	if after := feedItems(); after != items {
+		t.Errorf("the feed holds %s after the restore, want the items of the backup %s", after, items)
+	}
+	served := p.scrape(t).releaseFindings()
+	if !maps.EqualFunc(served, exported, func(a, b metricSample) bool { return a.value == b.value && maps.Equal(a.labels, b.labels) }) {
+		t.Errorf("release findings after the restore = %v, want the ones of the backup %v", served, exported)
+	}
+	if after := p.rows(t, told...); after != before {
+		t.Errorf("the restore and its full check changed what was told:\n%s", lineDiff(before, after))
 	}
 }
 
@@ -1816,7 +1688,7 @@ func TestPublishKeepsUpstreamTextRaw(t *testing.T) {
 			}
 		}
 		var stored []seadex.Entry
-		err = p.c.db.db.View(rt.Context(), func(r *bolttable.ReadTx) (err error) {
+		err = p.c.db.db.View(rt.Context(), func(r *store.ReadTx) (err error) {
 			stored, err = p.deps.schema.inputs.Catalogue(r)
 			return err
 		})
@@ -1855,14 +1727,12 @@ func countArr(copies []fixtureCopy, arr string) int {
 	return n
 }
 
-var opTestDismiss = store.Op{Name: "test.dismiss", Kind: store.KindAction}
-
 // mappingStored reports whether the store holds a mapping cache with
 // records, the stale map a failed animap lookup falls back on.
 func (p *passHarness) mappingStored(t harnessT) bool {
 	t.Helper()
 	var n int
-	err := p.c.db.db.View(t.Context(), func(r *bolttable.ReadTx) error {
+	err := p.c.db.db.View(t.Context(), func(r *store.ReadTx) error {
 		c, err := p.deps.schema.inputs.MappingCache(r)
 		n = len(c.Records)
 		return err
@@ -1877,7 +1747,7 @@ func (p *passHarness) mappingStored(t harnessT) bool {
 func (p *passHarness) dismissals(t harnessT) map[view.Key]triage.Dismissal {
 	t.Helper()
 	var out map[view.Key]triage.Dismissal
-	err := p.c.db.db.View(t.Context(), func(r *bolttable.ReadTx) (err error) {
+	err := p.c.db.db.View(t.Context(), func(r *store.ReadTx) (err error) {
 		out, err = p.deps.schema.triage.Dismissals(r)
 		return err
 	})
@@ -1949,7 +1819,7 @@ func TestDismissalInvariant(t *testing.T) {
 			t.Fatalf("%v under an entry listing no best = %q, want %q", k, c.Judged.Action, action)
 		}
 	}
-	err := p.c.db.db.Write(t.Context(), opTestDismiss, func(tx *store.Tx) error {
+	err := p.c.db.db.Write(t.Context(), opHarness, func(tx *store.Tx) error {
 		for k, c := range first {
 			if err := p.deps.schema.triage.Dismiss(tx, k, c.ReleaseKey(), p.clock.now()); err != nil {
 				return fmt.Errorf("%v: %w", k, err)
@@ -2005,7 +1875,7 @@ func TestDismissalInvariant(t *testing.T) {
 	t.Run("a dismissal ended by the publish is swept with it", func(t *testing.T) {
 		c := copies[newBest]
 		c.Judged.ReleaseKey = was.ReleaseKey()
-		if err := p.c.db.db.Write(t.Context(), opTestCopies, func(tx *store.Tx) error {
+		if err := p.c.db.db.Write(t.Context(), opHarness, func(tx *store.Tx) error {
 			_, err := p.deps.schema.view.Put(tx, newBest, &c, view.PutOptions{Now: p.clock.now()})
 			return err
 		}); err != nil {
@@ -2021,7 +1891,7 @@ func TestDismissalInvariant(t *testing.T) {
 		rk := c.ReleaseKey()
 		put := func(key string) error {
 			c.Judged.ReleaseKey = key
-			return p.c.db.db.Write(t.Context(), opTestCopies, func(tx *store.Tx) error {
+			return p.c.db.db.Write(t.Context(), opHarness, func(tx *store.Tx) error {
 				_, err := p.deps.schema.view.Put(tx, untouched, &c, view.PutOptions{Now: p.clock.now()})
 				return err
 			})
@@ -2089,7 +1959,7 @@ func TestDismissalInvariant(t *testing.T) {
 		if !ok || c.Judged.Finding == "" {
 			t.Fatalf("%v with the filter off = %+v, want its finding back", untouched, c)
 		}
-		err := p.c.db.db.Write(t.Context(), opTestDismiss, func(tx *store.Tx) error {
+		err := p.c.db.db.Write(t.Context(), opHarness, func(tx *store.Tx) error {
 			return p.deps.schema.triage.Dismiss(tx, untouched, c.ReleaseKey(), p.clock.now())
 		})
 		if err != nil {
@@ -2107,10 +1977,10 @@ func TestDismissalInvariant(t *testing.T) {
 	})
 }
 
-// TestSkippedArrKeepsDismissals dismisses a Sonarr copy, restarts over a
-// format reset of inputs and view, runs a full check with Sonarr's list
-// failing and then one with Sonarr back: the dismissal stands under its
-// release_key, since the skipped arr's absent copy is no evidence it ended.
+// TestSkippedArrKeepsDismissals dismisses a Sonarr copy, takes every copy and
+// what it was judged from out of the store, runs a full check with Sonarr's list failing and then one with
+// Sonarr back: the dismissal stands under its release_key, since the skipped
+// arr's absent copy is no evidence it ended.
 func TestSkippedArrKeepsDismissals(t *testing.T) {
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
@@ -2120,22 +1990,25 @@ func TestSkippedArrKeepsDismissals(t *testing.T) {
 	}
 	k := f.copies[0].key()
 	c := firstFullCheck(t, p, &f)[k]
-	if err := p.c.db.db.Write(t.Context(), opTestDismiss, func(tx *store.Tx) error {
-		return p.deps.schema.triage.Dismiss(tx, k, c.ReleaseKey(), p.clock.now())
-	}); err != nil {
-		t.Fatal(err)
-	}
-	p.close(t)
-	resetFormats(t, p.deps.path, store.NSInputs, store.NSView)
-	p.compose(t, harnessOptions{})
-	if n := len(p.copies(t)); n != 0 {
-		t.Fatalf("copies after the reset = %d, want 0", n)
-	}
+	p.write(t, func(tx *store.Tx) error {
+		if err := p.deps.schema.triage.Dismiss(tx, k, c.ReleaseKey(), p.clock.now()); err != nil {
+			return err
+		}
+		for _, table := range []string{"copies", "catalogue", "library_items", "libraries"} {
+			if _, err := tx.Exec("delete from " + table); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 
 	up.failLists(0, http.StatusServiceUnavailable, 0)
 	p.clock.advance(time.Hour)
 	if rep := p.run(t.Context(), passes.KindFull); len(rep.Skipped) != 1 || rep.Skipped[0].Arr != library.ArrSonarr {
 		t.Fatalf("the full check with Sonarr down skipped %+v, want Sonarr", rep.Skipped)
+	}
+	if _, ok := p.copies(t)[k]; ok {
+		t.Fatalf("%v is judged while Sonarr is down, so its dismissal had a copy to stand on", k)
 	}
 	up.failLists(0, 0, 0)
 	p.clock.advance(time.Hour)
@@ -2147,27 +2020,5 @@ func TestSkippedArrKeepsDismissals(t *testing.T) {
 	}
 	if d, ok := p.dismissals(t)[k]; !ok || d.ReleaseKey != c.ReleaseKey() {
 		t.Errorf("%v's dismissal = %+v (found %v), want it standing under %q", k, d, ok, c.ReleaseKey())
-	}
-}
-
-// resetFormats zeroes each namespace's stored format digest on the closed
-// file at path, so the next open resets them as a release changing their
-// format does.
-func resetFormats(t *testing.T, path string, nss ...store.NamespaceSpec) {
-	t.Helper()
-	db, err := bbolt.Open(path, 0o600, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = db.Update(func(tx *bbolt.Tx) error {
-		for _, ns := range nss {
-			if err := tx.Bucket([]byte(ns.Name)).Put([]byte("digest"), make([]byte, 32)); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if cerr := db.Close(); err != nil || cerr != nil {
-		t.Fatal(err, cerr)
 	}
 }

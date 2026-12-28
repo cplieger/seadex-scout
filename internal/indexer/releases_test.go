@@ -2,37 +2,30 @@ package indexer
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
 var releasesNow = time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)
 
-// putItems writes rows under their keys in one transaction.
-func putItems(t *testing.T, fs *feedStore, rows map[string]*itemRow) {
+// putItems stores items beside what the feed holds.
+func putItems(t *testing.T, fs *feedStore, items ...journalItem) {
 	t.Helper()
-	err := fs.st.Write(t.Context(), opTestSeed, func(tx *store.Tx) error {
-		for k, row := range rows {
-			if err := fs.tables.items.Put(tx.Tx, []byte(k), row); err != nil {
+	storetest.Write(t, fs.st, func(tx *store.Tx) error {
+		for i := range items {
+			if _, err := tx.Exec("insert into feed_items (item, first_seen_at, place, body) values (?, ?, ?, ?)",
+				items[i].Key, store.MillisOf(items[i].FirstSeen), i, store.JSON(&items[i])); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 }
 
 // page reads one Releases page of every served item's key.
@@ -45,14 +38,10 @@ func pageOf(t *testing.T, fs *feedStore, q ReleaseQuery, keep func(*Release) boo
 	t.Helper()
 	q.Now = releasesNow
 	var out ReleasePage[string]
-	err := fs.st.View(t.Context(), func(r *store.ReadTx) error {
-		var err error
-		out, err = Releases(fs.tables, r, &q, func(rel *Release) (string, bool, error) { return rel.Key, keep(rel), nil })
+	storetest.Read(t, fs.st, func(r *store.ReadTx) (err error) {
+		out, err = Releases(r, &q, func(rel *Release) (string, bool, error) { return rel.Key, keep(rel), nil })
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	return out
 }
 
@@ -68,7 +57,7 @@ func keysOf(first, last int) []string {
 }
 
 func cursorOf(key string, at time.Time) []byte {
-	return firstSeenKey([]byte(key), store.MillisOf(at))
+	return firstSeenKey(&journalItem{Key: key, FirstSeen: at})
 }
 
 // TestReleasesPages pins the Releases pager over 120 served items: the
@@ -77,13 +66,12 @@ func cursorOf(key string, at time.Time) []byte {
 // two reads.
 func TestReleasesPages(t *testing.T) {
 	fs := newFeedStore(t)
-	rows := map[string]*itemRow{}
+	var items []journalItem
 	at := func(i int) time.Time { return releasesNow.Add(-time.Duration(i) * time.Minute) }
 	for i := 1; i <= 120; i++ {
-		rows[nyaaKey(i)] = &itemRow{Title: "r" + strconv.Itoa(i), FirstSeen: store.MillisOf(at(i)), Pos: i}
+		items = append(items, journalItem{Key: nyaaKey(i), Title: "r" + strconv.Itoa(i), FirstSeen: at(i)})
 	}
-	rows["nyaa:500"] = &itemRow{FirstSeen: store.MillisOf(releasesNow.Add(-15 * 24 * time.Hour))}
-	putItems(t, fs, rows)
+	putItems(t, fs, append(items, journalItem{Key: "nyaa:500", FirstSeen: releasesNow.Add(-15 * 24 * time.Hour)})...)
 
 	first := page(t, fs, ReleaseQuery{Limit: 50})
 	t.Run("newest page", func(t *testing.T) {
@@ -121,7 +109,7 @@ func TestReleasesPages(t *testing.T) {
 		}
 	})
 	t.Run("a commit between two reads", func(t *testing.T) {
-		putItems(t, fs, map[string]*itemRow{"nyaa:999": {FirstSeen: store.MillisOf(releasesNow.Add(time.Second))}})
+		putItems(t, fs, journalItem{Key: "nyaa:999", FirstSeen: releasesNow.Add(time.Second)})
 		again := page(t, fs, ReleaseQuery{Limit: 50, Before: first.Older})
 		if !slices.Equal(again.Rows, second.Rows) || again.Offset != 51 || again.Total != 121 {
 			t.Errorf("rows %v, offset %d, total %d", again.Rows, again.Offset, again.Total)
@@ -141,11 +129,9 @@ func TestReleasesPages(t *testing.T) {
 // seen in one instant, paged one at a time, each answer once.
 func TestReleasesOneInstant(t *testing.T) {
 	fs := newFeedStore(t)
-	same := store.MillisOf(releasesNow.Add(-time.Hour))
-	putItems(t, fs, map[string]*itemRow{
-		"nyaa:1": {FirstSeen: same}, "nyaa:2": {FirstSeen: same},
-		"nyaa:3": {FirstSeen: store.MillisOf(releasesNow.Add(-2 * time.Hour))},
-	})
+	same := releasesNow.Add(-time.Hour)
+	putItems(t, fs, journalItem{Key: "nyaa:1", FirstSeen: same}, journalItem{Key: "nyaa:2", FirstSeen: same},
+		journalItem{Key: "nyaa:3", FirstSeen: releasesNow.Add(-2 * time.Hour)})
 	var got []string
 	q := ReleaseQuery{Limit: 1}
 	for range 4 {
@@ -159,7 +145,7 @@ func TestReleasesOneInstant(t *testing.T) {
 	if want := []string{"nyaa:2", "nyaa:1", "nyaa:3"}; !slices.Equal(got, want) {
 		t.Errorf("paged = %v, want %v", got, want)
 	}
-	back := page(t, fs, ReleaseQuery{Limit: 1, After: cursorOf("nyaa:1", same.Time())})
+	back := page(t, fs, ReleaseQuery{Limit: 1, After: cursorOf("nyaa:1", same)})
 	if !slices.Equal(back.Rows, []string{"nyaa:2"}) || back.Offset != 0 {
 		t.Errorf("after nyaa:1 = %+v", back)
 	}
@@ -169,24 +155,20 @@ func TestReleasesOneInstant(t *testing.T) {
 // tracker, the best marker and the arrs whose copy it is for.
 func TestReleaseFields(t *testing.T) {
 	fs := newFeedStore(t)
-	seen := store.MillisOf(releasesNow)
-	putItems(t, fs, map[string]*itemRow{
-		"nyaa:1": {Title: "series", NonFilm: true, AniListID: 1, Size: 10, DownloadVolumeFactor: dvfBest, FirstSeen: seen},
-		"nyaa:2": {Title: "film", AniListID: 2, FirstSeen: seen},
-		"ab:3":   {Title: "film twin", AniListID: 3, SonarrTitle: "Show S00E01", FirstSeen: seen},
-	})
+	putItems(t, fs,
+		journalItem{Key: "nyaa:1", Title: "series", NonFilm: true, AniListID: 1, Size: 10, DownloadVolumeFactor: dvfBest, FirstSeen: releasesNow},
+		journalItem{Key: "nyaa:2", Title: "film", AniListID: 2, FirstSeen: releasesNow},
+		journalItem{Key: "ab:3", Title: "film twin", AniListID: 3, SonarrTitle: "Show S00E01", FirstSeen: releasesNow},
+	)
 	got := map[string]Release{}
 	q := ReleaseQuery{Now: releasesNow, Limit: 50}
-	err := fs.st.View(t.Context(), func(r *store.ReadTx) error {
-		_, err := Releases(fs.tables, r, &q, func(rel *Release) (struct{}, bool, error) {
+	storetest.Read(t, fs.st, func(r *store.ReadTx) error {
+		_, err := Releases(r, &q, func(rel *Release) (struct{}, bool, error) {
 			got[rel.Key] = *rel
 			return struct{}{}, true, nil
 		})
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	want := map[string]Release{
 		"nyaa:1": {FirstSeen: releasesNow, Key: "nyaa:1", Title: "series", Size: 10, AniListID: 1, Best: true, Sonarr: true},
 		"nyaa:2": {FirstSeen: releasesNow, Key: "nyaa:2", Title: "film", AniListID: 2, Radarr: true},
@@ -207,150 +189,16 @@ func TestReleaseFields(t *testing.T) {
 	}
 }
 
-// ghostFeedStore is a feed store whose by_first_seen index names an item
-// feed_items lacks. bolttable writes an index with its table in one
-// transaction and Open's Verify repairs a stale entry, so the disagreement
-// is built from a second table's index: ghost holds every key, items only
-// those in kept.
-func ghostFeedStore(t *testing.T, rows map[string]*itemRow, kept ...string) (*store.Store, *Tables) {
-	t.Helper()
-	s, err := store.NewSchema()
-	if err != nil {
-		t.Fatal(err)
-	}
-	tables, err := Declare(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ghost, err := store.Define[[]byte, itemRow](s, store.TableSpec{Namespace: store.NSFeed, Name: "ghost", Prefix: 0x2F}, bolttable.BytesKey{}, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ghostIndex, err := bolttable.DefineIndex(ghost, "ghost.by_first_seen", bolttable.IndexOptions{Unique: true, Version: 1}, firstSeenEntries)
-	if err != nil {
-		t.Fatal(err)
-	}
-	st, err := store.Open(filepath.Join(t.TempDir(), "seadex-scout.db"), s, store.Options{Build: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
-	err = st.Write(t.Context(), opTestSeed, func(tx *store.Tx) error {
-		for k, row := range rows {
-			if err := ghost.Put(tx.Tx, []byte(k), row); err != nil {
-				return err
-			}
-			if slices.Contains(kept, k) {
-				if err := tables.items.Put(tx.Tx, []byte(k), row); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	broken := *tables
-	broken.byFirstSeen = ghostIndex
-	return st, &broken
-}
-
-// TestReleasesMissingItem pins that an index entry naming an absent
-// feed_items row fails the read as a corrupt feed_items, never a short
-// page whose total and offset disagree with its rows.
-func TestReleasesMissingItem(t *testing.T) {
-	seen := func(m int) store.Millis { return store.MillisOf(releasesNow.Add(-time.Duration(m) * time.Minute)) }
-	st, tables := ghostFeedStore(t, map[string]*itemRow{
-		"nyaa:1": {FirstSeen: seen(1)}, "nyaa:2": {FirstSeen: seen(2)}, "nyaa:3": {FirstSeen: seen(3)},
-	}, "nyaa:1", "nyaa:3")
-	q := ReleaseQuery{Now: releasesNow, Limit: 50}
-	var got ReleasePage[string]
-	err := st.View(t.Context(), func(r *store.ReadTx) error {
-		var err error
-		got, err = Releases(tables, r, &q, func(rel *Release) (string, bool, error) { return rel.Key, true, nil })
-		return err
-	})
-	if !errors.Is(err, bolttable.ErrCorrupt) {
-		t.Fatalf("err = %v, page %+v; want ErrCorrupt", err, got)
-	}
-	if c := st.Corrupt(); !slices.Equal(c, []string{"feed_items"}) {
-		t.Errorf("corrupt = %v, want [feed_items]", c)
-	}
-}
-
-// TestReleasesMatchError pins that match's error ends the read as itself,
-// marking no table corrupt.
+// TestReleasesMatchError pins that match's error ends the read as itself.
 func TestReleasesMatchError(t *testing.T) {
 	fs := newFeedStore(t)
-	putItems(t, fs, map[string]*itemRow{"nyaa:1": {FirstSeen: store.MillisOf(releasesNow)}})
+	putItems(t, fs, journalItem{Key: "nyaa:1", FirstSeen: releasesNow})
 	boom := errors.New("boom")
-	q := ReleaseQuery{Now: releasesNow, Limit: 50}
 	err := fs.st.View(t.Context(), func(r *store.ReadTx) error {
-		_, err := Releases(fs.tables, r, &q, func(*Release) (string, bool, error) { return "", false, boom })
+		_, err := Releases(r, &ReleaseQuery{Now: releasesNow, Limit: 50}, func(*Release) (string, bool, error) { return "", false, boom })
 		return err
 	})
-	if !errors.Is(err, boom) || errors.Is(err, bolttable.ErrCorrupt) {
+	if !errors.Is(err, boom) {
 		t.Errorf("err = %v, want boom", err)
-	}
-	if c := fs.st.Corrupt(); len(c) != 0 {
-		t.Errorf("corrupt = %v, want none", c)
-	}
-}
-
-// TestReleasesUndecodableItem pins that a stored item that does not
-// decode ends the read with bolttable's own corrupt-row error for that key,
-// not the missing-row error, and no page. Open's Verify resets a derived
-// row corrupted while closed, so the row is broken in the file under the
-// open store; bbolt reads through a shared mmap and sees the write.
-func TestReleasesUndecodableItem(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "seadex-scout.db")
-	fs := openFeedStore(t, path)
-	putItems(t, fs, map[string]*itemRow{"nyaa:1": {Title: "UndecodableMarker", FirstSeen: store.MillisOf(releasesNow)}})
-	breakStoredRow(t, path, []byte(`{"title":"UndecodableMarker"`))
-	q := ReleaseQuery{Now: releasesNow, Limit: 50}
-	var got ReleasePage[string]
-	err := fs.st.View(t.Context(), func(r *store.ReadTx) error {
-		var err error
-		got, err = Releases(fs.tables, r, &q, func(rel *Release) (string, bool, error) { return rel.Key, true, nil })
-		return err
-	})
-	// bolttable names a corrupt row by 8 bytes of SHA-256 over its encoded
-	// key, in hex (bolttable corrupt.go).
-	sum := sha256.Sum256([]byte("nyaa:1"))
-	fp := hex.EncodeToString(sum[:8])
-	if !errors.Is(err, bolttable.ErrCorrupt) || errors.Is(err, errMissingItem) || !strings.Contains(err.Error(), "key "+fp) {
-		t.Fatalf("err = %v; want ErrCorrupt naming key %s, not the missing-row error", err, fp)
-	}
-	if len(got.Rows) != 0 || got.Total != 0 {
-		t.Errorf("page = %+v, want none", got)
-	}
-}
-
-// breakStoredRow overwrites the first byte of every copy of row in the
-// store file at path, so the row no longer decodes.
-func breakStoredRow(t *testing.T, path string, row []byte) {
-	t.Helper()
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Contains(b, row) {
-		t.Fatalf("no stored row %q in %s", row, path)
-	}
-	f, err := os.OpenFile(path, os.O_WRONLY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	for off := 0; ; {
-		i := bytes.Index(b[off:], row)
-		if i < 0 {
-			break
-		}
-		if _, err := f.WriteAt([]byte("x"), int64(off+i)); err != nil {
-			t.Fatal(err)
-		}
-		off += i + len(row)
 	}
 }

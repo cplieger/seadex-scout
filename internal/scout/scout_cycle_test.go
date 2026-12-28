@@ -335,7 +335,7 @@ func TestCyclePartialWalkComparesCleanSubset(t *testing.T) {
 // TestCycleSeaDexFailureWarnsOncePerPass pins the failed SeaDex fetch's one
 // line: a WARN carrying the persisted streak at every failed pass, also past
 // the threshold, with no condition and no ERROR. A failed attempt is WARN at
-// most; SeaDex turning Failing is its problem episode's line.
+// most; SeaDex turning Failing is its problem's line.
 func TestCycleSeaDexFailureWarnsOncePerPass(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -376,7 +376,7 @@ func TestCycleSeaDexFailureWarnsOncePerPass(t *testing.T) {
 				t.Errorf("consecutive_seadex_failures = %q (found=%t), want %d", got, ok, tc.priorStreak+1)
 			}
 			if got, ok := recorder.AttrValue("seadex fetch failed", "condition"); ok {
-				t.Errorf("condition = %q, want none (the problem episode names the condition)", got)
+				t.Errorf("condition = %q, want none (the problem's line names the condition)", got)
 			}
 			if reasons := degradedReasons(t, s); len(reasons) != 1 || reasons[0] != "seadex-fetch-failed" {
 				t.Errorf("degraded reasons = %v, want [seadex-fetch-failed]", reasons)
@@ -412,7 +412,7 @@ func TestHandlePreCompareGateSeaDexStreakAdvancesBehindWinningMappingGate(t *tes
 	if n := recorder.CountLevel(slog.LevelWarn, "seadex fetch failed"); n != 1 {
 		t.Errorf("seadex fetch failed WARN lines = %d, want 1 behind the mapping gate", n)
 	}
-	if got := healthstate.SeaDex(*st.Observed.SeaDex); got.State != healthstate.Failing || got.Condition != degradation.SeaDexCatalogueFetchFailing {
+	if got := healthstate.SeaDex(st.Observed.SeaDex); got.State != healthstate.Failing || got.Condition != degradation.SeaDexCatalogueFetchFailing {
 		t.Errorf("SeaDex verdict = %+v, want Failing with seadex-catalogue-fetch-failing at the threshold", got)
 	}
 	if s.degraded != "mapping-unusable" {
@@ -564,7 +564,7 @@ func TestLoadStateCorruptFileStartsCold(t *testing.T) {
 	logger := scoutTestLogger()
 	s := New(&Deps{Logger: logger, Store: &fakeStore{loadErr: errors.New("store: read: unexpected end of input")}})
 
-	st := s.loadState(t.Context())
+	st, _ := s.loadState(t.Context())
 
 	if len(st.Library.Items) != 0 || len(st.Mapping.Records) != 0 || len(st.Memo.Entries) != 0 {
 		t.Errorf("loadState on corrupt file = %+v, want empty state", st)
@@ -925,7 +925,7 @@ func TestLoadMappingWarnsOncePerRefusedRefresh(t *testing.T) {
 		t.Errorf("mapping degraded carries no stale_reason: %v", recorder.Messages())
 	}
 	if got, ok := recorder.AttrValue("mapping degraded", "condition"); ok {
-		t.Errorf("condition = %q, want none (the problem episode names the condition)", got)
+		t.Errorf("condition = %q, want none (the problem's line names the condition)", got)
 	}
 }
 
@@ -1231,7 +1231,7 @@ func TestCycleAniListDegradedStreakTurnsFailing(t *testing.T) {
 	if got := store.st.AniListDegraded; got != degradation.ReconcileEscalationThreshold-1 {
 		t.Errorf("persisted streak = %d, want %d", got, degradation.ReconcileEscalationThreshold-1)
 	}
-	if got := healthstate.AniList(*store.st.Observed.AniList); got.State != healthstate.Degraded {
+	if got := healthstate.AniList(store.st.Observed.AniList); got.State != healthstate.Degraded {
 		t.Errorf("AniList verdict below the threshold = %+v, want Degraded", got)
 	}
 	if n := recorder.CountLevel(slog.LevelError, ""); n != 0 {
@@ -1246,11 +1246,11 @@ func TestCycleAniListDegradedStreakTurnsFailing(t *testing.T) {
 	if got := store.st.AniListDegraded; got != degradation.ReconcileEscalationThreshold {
 		t.Errorf("persisted streak = %d, want %d", got, degradation.ReconcileEscalationThreshold)
 	}
-	if got := healthstate.AniList(*store.st.Observed.AniList); got.State != healthstate.Failing || got.Condition != degradation.AniListLookupsFailing {
+	if got := healthstate.AniList(store.st.Observed.AniList); got.State != healthstate.Failing || got.Condition != degradation.AniListLookupsFailing {
 		t.Errorf("AniList verdict at the threshold = %+v, want Failing with anilist-lookups-failing", got)
 	}
 	if n := recorder.CountLevel(slog.LevelError, ""); n != 0 {
-		t.Errorf("ERROR lines at the threshold = %d, want 0 (the problem episode writes it)", n)
+		t.Errorf("ERROR lines at the threshold = %d, want 0 (the problem's line is it)", n)
 	}
 	if got := lastReport(t, s).Degraded; got == "" {
 		t.Errorf("Report.Degraded is empty, want a degraded pass")
@@ -1371,7 +1371,7 @@ func TestCycleAniListFailsWhenPartialWalkWinsTheReason(t *testing.T) {
 	if reasons := degradedReasons(t, s); len(reasons) != 1 || reasons[0] != "partial-walk" {
 		t.Errorf("degraded reasons = %v, want [partial-walk] (the switch's first arm wins the reason)", reasons)
 	}
-	if got := healthstate.AniList(*store.st.Observed.AniList); got.State != healthstate.Failing || got.Condition != degradation.AniListLookupsFailing {
+	if got := healthstate.AniList(store.st.Observed.AniList); got.State != healthstate.Failing || got.Condition != degradation.AniListLookupsFailing {
 		t.Errorf("AniList verdict = %+v, want Failing with anilist-lookups-failing", got)
 	}
 	if n := recorder.CountLevel(slog.LevelError, ""); n != 0 {
@@ -1428,8 +1428,8 @@ func TestLoadMappingOneFailureIsDegraded(t *testing.T) {
 			if f.PassInterval != tc.interval {
 				t.Errorf("PassInterval = %v, want %v", f.PassInterval, tc.interval)
 			}
-			f.Now = now
-			if got := healthstate.Mapping(f); got.State != healthstate.Degraded || got.Reason != "mapping_stale" {
+			f.RunStart = now // as the publish of a first failed load stores it
+			if got, _ := healthstate.Mapping(&f, now); got.State != healthstate.Degraded || got.Reason != "mapping_stale" {
 				t.Errorf("mapping verdict = %+v, want Degraded, reason mapping_stale", got)
 			}
 		})
@@ -1455,39 +1455,22 @@ func TestLoadMappingCountsDailyRefreshesOnALongInterval(t *testing.T) {
 		t.Fatal("loadMapping with a failed refresh returned nil error, want the degraded stale map")
 	}
 	f := *st.Observed.Mapping
-	f.Now, f.RunStart = now, now.Add(-8*24*time.Hour-time.Minute)
+	f.RunStart = now.Add(-8*24*time.Hour - time.Minute)
 	want := healthstate.Verdict{State: healthstate.Failing, Reason: "mapping_stale", Condition: degradation.MappingStale}
-	if got := healthstate.Mapping(f); got != want {
+	if got, _ := healthstate.Mapping(&f, now); got != want {
 		t.Errorf("mapping verdict 8 days and a minute into the failed run = %+v, want %+v", got, want)
 	}
 }
 
-// TestSeaDexFactsMarkTheCatalogueFetch pins that only a pass's catalogue
-// fetch says it fetched, so a quick check's latches never move the
-// catalogue's read.
-func TestSeaDexFactsMarkTheCatalogueFetch(t *testing.T) {
-	store := &fakeStore{}
-	s := New(&Deps{
-		Logger:  scoutTestLogger(),
-		Store:   store,
-		Feed:    &fakeFeed{},
-		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{&fakeSonarr{}}, Logger: scoutTestLogger()}),
-	})
-	for _, tc := range []struct {
-		err        error
-		name       string
-		wantFailed bool
-	}{
-		{name: "a fetched catalogue"},
-		{name: "a failed fetch", err: errors.New("seadex down"), wantFailed: true},
-	} {
+// TestSeaDexFactsMarkAFailedFetch pins that a pass's SeaDex facts say whether
+// its catalogue fetch failed, beside the streak.
+func TestSeaDexFactsMarkAFailedFetch(t *testing.T) {
+	s := New(&Deps{Logger: scoutTestLogger(), Store: &fakeStore{}, Feed: &fakeFeed{}})
+	for name, err := range map[string]error{"a fetched catalogue": nil, "a failed fetch": errors.New("seadex down")} {
 		var st State
-		s.recordSeaDexFetch(t.Context(), &st, cycleOutcomes{seadex: tc.err}, true)
-		if got := st.Observed.SeaDex; got == nil || !got.Fetched || got.LastFailed != tc.wantFailed {
-			t.Errorf("%s: SeaDex facts = %+v, want Fetched with LastFailed %t", tc.name, got, tc.wantFailed)
+		s.recordSeaDexFetch(t.Context(), &st, cycleOutcomes{seadex: err}, true)
+		if got := st.Observed.SeaDex; got == nil || got.LastFailed != (err != nil) {
+			t.Errorf("%s: SeaDex facts = %+v, want LastFailed %t", name, got, err != nil)
 		}
-	}
-	if got := s.SeaDexLatches(healthstate.SeaDexFacts{}); got.Fetched {
-		t.Errorf("the quick check's latches = %+v, want no fetch", got)
 	}
 }

@@ -1,6 +1,7 @@
 package inputs
 
 import (
+	"database/sql"
 	"encoding/json"
 
 	"github.com/cplieger/seadex-scout/internal/mapping"
@@ -21,46 +22,48 @@ func (*Tables) MappingCache(r *store.ReadTx) (mapping.Cache, error) {
 	}
 	err = store.Each(r, func(scan store.Scan) error {
 		var id int
-		var record, facts string
-		if err := scan(&id, &record, &facts); err != nil {
-			return err
+		var record, facts sql.NullString
+		if serr := scan(&id, &record, &facts); serr != nil {
+			return serr
 		}
-		if record != "" {
+		if record.Valid {
 			var rec mapping.Record
-			if err := json.Unmarshal([]byte(record), &rec); err != nil {
-				return err
+			if jerr := json.Unmarshal([]byte(record.String), &rec); jerr != nil {
+				return jerr
 			}
 			c.Records = append(c.Records, rec)
 		}
-		if facts == "" {
+		if !facts.Valid {
 			return nil
 		}
-		return addFacts(&c.AniListMappings, id, facts)
-	}, "select al_id, coalesce(record, ''), coalesce(facts, '') from map_entries order by al_id")
+		c.AniListMappings, err = addFacts(c.AniListMappings, id, facts.String)
+		return err
+	}, "select al_id, record, facts from map_entries order by al_id")
 	if err != nil {
 		return c, err
 	}
 	err = store.Each(r, func(scan store.Scan) error {
 		var id int
 		var facts string
-		if err := scan(&id, &facts); err != nil {
-			return err
+		if serr := scan(&id, &facts); serr != nil {
+			return serr
 		}
-		return addFacts(&c.Mappings, id, facts)
+		c.Mappings, err = addFacts(c.Mappings, id, facts)
+		return err
 	}, "select anidb_id, facts from map_anidb")
 	return c, err
 }
 
-func addFacts(to *map[int]mapping.Mapping, id int, text string) error {
+func addFacts(to map[int]mapping.Mapping, id int, text string) (map[int]mapping.Mapping, error) {
 	var m mapping.Mapping
 	if err := json.Unmarshal([]byte(text), &m); err != nil {
-		return err
+		return to, err
 	}
-	if *to == nil {
-		*to = map[int]mapping.Mapping{}
+	if to == nil {
+		to = map[int]mapping.Mapping{}
 	}
-	(*to)[id] = m
-	return nil
+	to[id] = m
+	return to, nil
 }
 
 // MappingRecord reads aniListID's stored animap record; found is false when
@@ -107,8 +110,8 @@ func (t *Tables) ReplaceMappingCache(tx *store.Tx, c *mapping.Cache) error {
 		return err
 	}
 	if stored == "" || stored != c.Tag {
-		if err := replaceMap(tx, c); err != nil {
-			return err
+		if rerr := replaceMap(tx, c); rerr != nil {
+			return rerr
 		}
 	}
 	_, err = tx.ExecFor([]string{store.TopicUpstream}, `update map_release set tag = ?1, refused_tag = ?2, refused_reason = ?3, refused_by = ?4

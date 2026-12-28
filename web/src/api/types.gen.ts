@@ -2,9 +2,9 @@
 
 export type Action = "better_release" | "newer_revision" | "mixed_group_manual" | "unverifiable" | "incomplete" | "theoretical_best" | "none_at_best" | "none_filtered" | "none_unobtainable" | "none_not_judged";
 
-export type ActivityFilter = "pass" | "problem" | "grab";
+export type ActivityFilter = "pass" | "grab";
 
-export type ActivityKind = "pass" | "problem" | "grab" | "grab_backfill";
+export type ActivityKind = "pass" | "grab";
 
 export type Arr = "sonarr" | "radarr";
 
@@ -16,7 +16,7 @@ export type ArrFailureReason = "v5_unreachable" | "unsupported_version" | "unkno
 
 export type CancelState = "dropped" | "stopping";
 
-export type ChangeKind = "copy" | "entry" | "dismissal" | "grabs" | "grab_batch" | "runs" | "health" | "problems" | "last_seen" | "settings" | "overrides" | "feed_keys" | "security_log" | "feed" | "upstream" | "tags" | "arr_tags" | "store_health" | "run_progress" | "gate_state";
+export type ChangeKind = "copy" | "entry" | "dismissal" | "grabs" | "grab_batch" | "runs" | "health" | "last_seen" | "settings" | "overrides" | "feed_keys" | "security_log" | "feed" | "upstream" | "arr_tags" | "store_health" | "run_progress" | "gate_state";
 
 export type ComponentKind = "scout" | "arr" | "arr_watch" | "seadex" | "anilist" | "mapping" | "indexer" | "prowlarr" | "store" | "credentials";
 
@@ -40,9 +40,7 @@ export type GateHealth = "ok" | "degraded" | "disabled";
 
 export type GrabSource = "ui" | "feed" | "arr";
 
-export type GrabState = "sending" | "unconfirmed" | "grabbed" | "downloading" | "downloaded" | "import_blocked" | "download_failed" | "not_in_queue" | "never_queued" | "untracked" | "imported" | "failed" | "ignored" | "replaced" | "refused" | "not_seen";
-
-export type GrabStep = "downloading" | "downloaded" | "import_blocked" | "download_failed";
+export type GrabState = "sending" | "unconfirmed" | "grabbed" | "downloading" | "downloaded" | "import_blocked" | "download_failed" | "not_in_queue" | "imported" | "failed" | "ignored" | "refused" | "not_seen";
 
 export type HarvestLatch = "malformed" | "rejected" | "no_progress";
 
@@ -86,7 +84,7 @@ export type ProwlarrClass = "credentials" | "rate_limited" | "malformed" | "reje
 
 export type RangeUnit = "value" | "characters" | "bytes" | "items";
 
-export type ReleaseStatus = "not_grabbed" | "sending" | "unconfirmed" | "grabbed" | "downloading" | "downloaded" | "import_blocked" | "download_failed" | "not_in_queue" | "never_queued" | "untracked" | "imported" | "failed" | "ignored" | "replaced" | "refused" | "not_seen" | "unknown";
+export type ReleaseStatus = "not_grabbed" | "sending" | "unconfirmed" | "grabbed" | "downloading" | "downloaded" | "import_blocked" | "download_failed" | "not_in_queue" | "imported" | "failed" | "ignored" | "refused" | "not_seen" | "unknown";
 
 export type ReportKind = "wrong_tvdb_placement" | "wrong_tmdb_movie" | "missing_tvdb" | "missing_tmdb" | "not_placed" | "wrong_parts";
 
@@ -110,7 +108,7 @@ export type SinceMark = "mark";
 
 export type StartKind = "tick" | "reconcile" | "reevaluate";
 
-export type TagState = "in_use" | "no_longer_used" | "not_seen";
+export type TagState = "in_use" | "not_in_seadex";
 
 export type TrackerFilter = "nyaa" | "ab";
 
@@ -120,14 +118,14 @@ export type Verdict = "have_best" | "have_alt" | "have_older_revision" | "have_u
 
 export const ENUM_VALUES = {
   Action: ["better_release", "newer_revision", "mixed_group_manual", "unverifiable", "incomplete", "theoretical_best", "none_at_best", "none_filtered", "none_unobtainable", "none_not_judged"],
-  ActivityFilter: ["pass", "problem", "grab"],
-  ActivityKind: ["pass", "problem", "grab", "grab_backfill"],
+  ActivityFilter: ["pass", "grab"],
+  ActivityKind: ["pass", "grab"],
   Arr: ["sonarr", "radarr"],
   ArrAPI: ["v3", "v5"],
   ArrFailureCode: ["arr_changed", "arr_unsupported", "arr_unauthorized", "arr_status", "arr_bad_answer", "arr_timeout", "arr_unreachable", "arr_episodes_failed", "arr_not_sent"],
   ArrFailureReason: ["v5_unreachable", "unsupported_version", "unknown_generation", "wrong_app", "not_api", "no_version_header", "unknown", "upstream_held", "upstream_cooling", "upstream_credential_wait", "upstream_credential_disabled", "destination_refused"],
   CancelState: ["dropped", "stopping"],
-  ChangeKind: ["copy", "entry", "dismissal", "grabs", "grab_batch", "runs", "health", "problems", "last_seen", "settings", "overrides", "feed_keys", "security_log", "feed", "upstream", "tags", "arr_tags", "store_health", "run_progress", "gate_state"],
+  ChangeKind: ["copy", "entry", "dismissal", "grabs", "grab_batch", "runs", "health", "last_seen", "settings", "overrides", "feed_keys", "security_log", "feed", "upstream", "arr_tags", "store_health", "run_progress", "gate_state"],
   ComponentKind: ["scout", "arr", "arr_watch", "seadex", "anilist", "mapping", "indexer", "prowlarr", "store", "credentials"],
   ConnectionOutcome: ["connected", "failed"],
   ConnectionReason: ["key", "base_path", "url", "wrong_app", "unsupported", "not_arr_api", "server"],
@@ -139,8 +137,7 @@ export const ENUM_VALUES = {
   GateCode: ["held", "slowed", "unreachable", "credential_wait", "credential_disabled", "paced"],
   GateHealth: ["ok", "degraded", "disabled"],
   GrabSource: ["ui", "feed", "arr"],
-  GrabState: ["sending", "unconfirmed", "grabbed", "downloading", "downloaded", "import_blocked", "download_failed", "not_in_queue", "never_queued", "untracked", "imported", "failed", "ignored", "replaced", "refused", "not_seen"],
-  GrabStep: ["downloading", "downloaded", "import_blocked", "download_failed"],
+  GrabState: ["sending", "unconfirmed", "grabbed", "downloading", "downloaded", "import_blocked", "download_failed", "not_in_queue", "imported", "failed", "ignored", "refused", "not_seen"],
   HarvestLatch: ["malformed", "rejected", "no_progress"],
   HealthState: ["ok", "degraded", "failing", "unknown", "not_configured"],
   HiddenReason: ["specials_off", "not_placed_in_series", "other_copy_judged"],
@@ -162,7 +159,7 @@ export const ENUM_VALUES = {
   PlaceCause: ["not_placed", "order_no_mapping_id", "order_no_sonarr_id", "order_not_in_order"],
   ProwlarrClass: ["credentials", "rate_limited", "malformed", "rejected", "unavailable"],
   RangeUnit: ["value", "characters", "bytes", "items"],
-  ReleaseStatus: ["not_grabbed", "sending", "unconfirmed", "grabbed", "downloading", "downloaded", "import_blocked", "download_failed", "not_in_queue", "never_queued", "untracked", "imported", "failed", "ignored", "replaced", "refused", "not_seen", "unknown"],
+  ReleaseStatus: ["not_grabbed", "sending", "unconfirmed", "grabbed", "downloading", "downloaded", "import_blocked", "download_failed", "not_in_queue", "imported", "failed", "ignored", "refused", "not_seen", "unknown"],
   ReportKind: ["wrong_tvdb_placement", "wrong_tmdb_movie", "missing_tvdb", "missing_tmdb", "not_placed", "wrong_parts"],
   RunOutcome: ["ok", "degraded", "failed", "cancelled", "skipped", "interrupted"],
   Scope: ["season", "episodes"],
@@ -174,7 +171,7 @@ export const ENUM_VALUES = {
   SeenFilter: ["new", "changed", "resolved", "verdict", "cleared", "added", "hidden", "kept"],
   SinceMark: ["mark"],
   StartKind: ["tick", "reconcile", "reevaluate"],
-  TagState: ["in_use", "no_longer_used", "not_seen"],
+  TagState: ["in_use", "not_in_seadex"],
   TrackerFilter: ["nyaa", "ab"],
   UnreachableCause: ["dns", "refused", "reset", "tls", "unknown"],
   Verdict: ["have_best", "have_alt", "have_older_revision", "have_unlisted", "unverified", "unattributed", "withheld", "no_file", "not_on_seadex"],
@@ -304,8 +301,8 @@ export interface Activity {
 /**
  * ActivityQuery is GET /api/v1/activity's query, one page of the log. Kind
  * narrows the rows to the kinds it lists; Entry keeps only that AniList
- * id's grab records; Since mark keeps the rows above the owner's mark and
- * adds the totals.
+ * id's grabs; Since mark keeps the rows after the time of the owner's mark
+ * and adds the totals.
  */
 export interface ActivityQuery {
   entry?: number;
@@ -316,23 +313,18 @@ export interface ActivityQuery {
 }
 
 /**
- * ActivityRow is one activity row: a finished run, a problem episode, a
- * grab record or an arr's first history read, by Kind.
+ * ActivityRow is one activity row: a finished run or a grab of the last
+ * week, by Kind.
  */
 export interface ActivityRow {
   run?: RunRow;
-  problem?: ProblemEpisode;
   grab?: GrabRecord;
-  backfill?: GrabBackfill;
   kind: ActivityKind;
-  seq: number;
 }
 
 /** ActivityTotals counts the rows above the owner's mark. */
 export interface ActivityTotals {
   grabs: number;
-  problems_open: number;
-  problems_ended: number;
   copies_removed: number;
 }
 
@@ -440,14 +432,12 @@ export interface ChecksSettings {
 
 /**
  * Component is one health component's state. ID is the string a client
- * passes back to GET /api/v1/health/{component}. Episode is its open problem
- * episode; Failure the arr failure behind an arr's state; Gate the state of
- * the upstream gate its calls go through, read when the answer is built;
- * Corrupt the tables holding a corrupt row, on the store component.
+ * passes back to GET /api/v1/health/{component}. Failure is the arr
+ * failure behind an arr's state, Gate the state of the upstream gate its
+ * calls go through, read when the answer is built.
  */
 export interface Component {
   since?: string;
-  episode?: ProblemEpisode;
   failure?: ArrFailure;
   gate?: GateState;
   id: string;
@@ -456,7 +446,6 @@ export interface Component {
   state: HealthState;
   reason?: string;
   condition?: string;
-  corrupt?: string[];
 }
 
 /** ComponentParams is GET /api/v1/health/{component}'s path. */
@@ -500,7 +489,7 @@ export interface ConnectionsSettings {
  * carries HiddenReason and no judgement; a judged or kept copy carries its
  * Verdict and Action. KeptFrom is set on a kept copy, StaleInputs when the
  * judgement read a stored SeaDex catalogue older than the pass. Grab is the
- * copy's current grab record.
+ * copy's current grab.
  */
 export interface Copy {
   state_since: string;
@@ -548,7 +537,7 @@ export interface CopyDismissal {
   held_groups: string[];
 }
 
-/** CopyGrabs is one copy's grab records, newest first. */
+/** CopyGrabs is one copy's grabs, newest first. */
 export interface CopyGrabs {
   arr: Arr;
   records: GrabRecord[];
@@ -742,7 +731,7 @@ export interface DisplaySettingsInput {
 /**
  * Entry is GET /api/v1/entries/{al_id}'s answer: one AniList entry with its
  * copies (hidden ones included), dismissals, SeaDex record, mapping record,
- * arr items, override, each copy's newest grab records and each copy's
+ * arr items, override, each copy's grabs and each copy's
  * links to animap's report form. OverrideTag is the If-Match a save or
  * removal of the entry's override sends, at version 0 while it has none.
  */
@@ -951,50 +940,32 @@ export interface GateState {
 }
 
 /**
- * GrabBackfill is an arr's first history read: the Count grabs it recorded,
- * each listed only under entry=, written At, the earliest grabbed Oldest.
- * TopID is the row's place among its seq's grab records, as the cursor
- * names it.
- */
-export interface GrabBackfill {
-  at: string;
-  oldest: string;
-  arr: Arr;
-  top_id: number;
-  count: number;
-}
-
-/**
- * GrabRecord is one grab record with its derived state. Ends, grabbed and
- * progress fields are absent until they happen; Failure is the classified
- * arr failure an attempt's answer was chosen from. StepMessage, Rejections
- * and EndMessage are the arr's words.
+ * GrabRecord is one grab of the last week as its arr's history and queue
+ * show it, or an attempt of the web UI the arr shows no grab of. At is when
+ * it got into State, absent for an older download the queue still lists.
+ * Progress is the downloaded percentage. Failure is the classified arr
+ * failure an attempt's answer was chosen from. Message, StepMessage and
+ * Rejections are the arr's words: how the download ended, what its queue says
+ * now, and why it would have refused the release.
  */
 export interface GrabRecord {
-  created_at: string;
-  state_at: string;
+  at?: string;
   grabbed_at?: string;
-  ended_at?: string;
   failure?: ArrFailure;
   progress?: number;
+  id: string;
   arr: Arr;
   source: GrabSource;
   state: GrabState;
-  step?: GrabStep;
   title: string;
   indexer?: string;
   tier?: string;
-  end_message?: string;
+  message?: string;
   step_message?: string[];
   rejections?: string[];
-  id: number;
-  seq: number;
   al_id?: number;
   item?: number;
-  episode_count: number;
-  imported_count: number;
   in_progress: boolean;
-  baseline: boolean;
 }
 
 /**
@@ -1013,18 +984,15 @@ export interface Health {
 }
 
 /**
- * HealthDetail is GET /api/v1/health/{component}'s answer: the component, its
- * problem episodes of the last 90 days newest first, and its kind's facts:
- * the series an arr's last walk could not read, SeaDex's census facts, a
- * Prowlarr scope's calls, or the credentials.
+ * HealthDetail is GET /api/v1/health/{component}'s answer: the component and
+ * its kind's facts: the series an arr's last walk could not read, a Prowlarr
+ * scope's calls, or the credentials.
  */
 export interface HealthDetail {
   walk?: ArrWalkDetail;
-  seadex?: SeaDexDetail;
   prowlarr?: ProwlarrDetail;
   credentials?: CredentialsDetail;
   component: Component;
-  episodes: ProblemEpisode[];
   store_epoch: string;
   build: string;
   rev: number;
@@ -1268,14 +1236,12 @@ export interface Mapping {
 
 /**
  * Notice is a past event the owner should read, which changes no
- * component's state. A store_restored notice carries the backup's time and
- * the keys it brought back.
+ * component's state. A store_restored notice carries the backup's time.
  */
 export interface Notice {
   at?: string;
   backup_at?: string;
   kind: NoticeKind;
-  keys?: RestoredKey[];
 }
 
 /**
@@ -1441,22 +1407,6 @@ export interface PhaseDuration {
 }
 
 /**
- * ProblemEpisode is one problem episode of a health component. Ended is
- * absent while it is open; Failure is set on an arr's.
- */
-export interface ProblemEpisode {
-  started: string;
-  ended?: string;
-  failure?: ArrFailure;
-  component: string;
-  arr?: Arr;
-  reason?: string;
-  condition?: string;
-  worst: HealthState;
-  id: number;
-}
-
-/**
  * ProwlarrDetail is one Prowlarr scope's calls since the process started,
  * searches and title harvests alike. LastAt is when the last call was sent,
  * LastClass its failure class (absent when it succeeded) and LastError its
@@ -1559,16 +1509,6 @@ export interface RestoreItem {
 }
 
 /**
- * RestoredKey is a key a restored backup holds: its kind (api or feed),
- * name and creation time.
- */
-export interface RestoredKey {
-  created_at: string;
-  kind: string;
-  name: string;
-}
-
-/**
  * RunRow is one pass run. Started is absent while it is queued; Finished
  * and Outcome are absent while it is open. Phase is the phase it is in or
  * ended in, at Step of its pipeline's Steps (both absent outside one).
@@ -1610,15 +1550,6 @@ export interface RunningPass {
   id: number;
   step?: number;
   steps?: number;
-}
-
-/**
- * SeaDexDetail is the SeaDex component's catalogue facts: TagsDropped
- * counts the least-used tags the stored tag census leaves out past its
- * row limit.
- */
-export interface SeaDexDetail {
-  tags_dropped: number;
 }
 
 /**
@@ -1763,33 +1694,18 @@ export interface SkippedArr {
 }
 
 /**
- * StoreMismatch is one mismatch, named namespace.name: Undecodable counts a
- * table's rows that do not decode, Missing and Extra an index's entries, and
- * a counter whose total differs counts one of each.
- */
-export interface StoreMismatch {
-  name: string;
-  missing: number;
-  extra: number;
-  undecodable: number;
-}
-
-/**
- * StoreVerify answers POST /api/v1/store/verify: each table, index or counter
- * whose stored state differs from a rescan of its rows, none on a sound
- * store. The verify repairs nothing.
+ * StoreVerify answers POST /api/v1/store/verify: each fault a read of the
+ * whole store found, none in a sound one. The check repairs nothing.
  */
 export interface StoreVerify {
-  mismatches: StoreMismatch[];
+  faults: string[];
 }
 
 /**
- * Tag is one SeaDex tag. State is in_use, no_longer_used or, for a tag the
- * filters name that SeaDex has not listed, not_seen.
+ * Tag is one SeaDex tag. State is in_use, or not_in_seadex for a tag the
+ * filters name that no SeaDex release carries now.
  */
 export interface Tag {
-  first_seen?: string;
-  gone_since?: string;
   tag: string;
   label: string;
   state: TagState;
@@ -1797,8 +1713,8 @@ export interface Tag {
 }
 
 /**
- * Tags is GET /api/v1/tags's answer: the SeaDex tag census, most used first,
- * with every tag the filters name.
+ * Tags is GET /api/v1/tags's answer: how often SeaDex uses each tag now, most
+ * used first, with every tag the filters name.
  */
 export interface Tags {
   tags: Tag[];

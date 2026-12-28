@@ -17,7 +17,6 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/seadex-scout/internal/accounts"
 	"github.com/cplieger/seadex-scout/internal/settings"
-	store "github.com/cplieger/seadex-scout/internal/boltstore"
 )
 
 func defaultSecurity() settings.Security { return settings.DefaultOf[settings.Security]() }
@@ -213,7 +212,7 @@ func TestComposedRelyingParty(t *testing.T) {
 	t.Run("a stored URL that is no origin starts with passkeys off", func(t *testing.T) {
 		sec := defaultSecurity()
 		sec.PublicURL = "https://seadex.example.com/scout"
-		c := composeWith(t, sec, composeConfig{unsaved: true})
+		c := compose(t, sec)
 		if id, off := c.auth.Passkeys(); id != "" || off != accounts.PasskeysNoPublicURL {
 			t.Errorf("Passkeys() = %q, %q; want off", id, off)
 		}
@@ -343,119 +342,72 @@ func registerPasskey(t *testing.T, c *composition, p access.Principal, at string
 	return reg
 }
 
+// TestMethodUsable: the rules made from a Security part count a sign-in
+// method only when that part lets it in under the published relying party and
+// provider.
 func TestMethodUsable(t *testing.T) {
 	sec := withOIDC("https://localhost:9118")
 	c := compose(t, sec)
 	owner := c.setUp(t)
 	registerPasskey(t, c, owner, "https://localhost:9118")
-	published := account.MethodState{Rules: accounts.RulesOf(c.auth), RPID: "localhost"}
-	// countedUnder is what UsableMethods counts for the owner under st in
-	// one write that first stores part as the Security part.
-	countedUnder := func(t *testing.T, part *settings.Security, st account.MethodState) access.MethodAvailability {
+	with := func(edit func(*settings.Security)) *settings.Security {
+		part := sec
+		edit(&part)
+		return &part
+	}
+	rules := func(t *testing.T, part *settings.Security) account.Rules {
 		t.Helper()
-		var got access.MethodAvailability
-		err := c.st.Write(t.Context(), settings.OpSave, func(tx *store.Tx) error {
-			if err := c.applyPart(tx, part); err != nil {
-				return err
-			}
-			var err error
-			got, err = c.auth.Service().UsableMethods(t.Context(), c.store.TxFor(tx), owner.User.ID, st)
-			if err != nil {
-				return err
-			}
-			return errRollback
-		})
-		if !errors.Is(err, errRollback) {
-			t.Fatalf("write: %v", err)
+		r, err := accounts.RulesFor(c.auth, part)
+		if err != nil {
+			t.Fatalf("rules: %v", err)
+		}
+		return r
+	}
+	counted := func(t *testing.T, part *settings.Security, issuer string) access.MethodAvailability {
+		t.Helper()
+		got, err := c.auth.Service().UsableMethods(t.Context(), c.store, owner.User.ID,
+			account.MethodState{Rules: rules(t, part), RPID: "localhost", OIDCIssuer: issuer})
+		if err != nil {
+			t.Fatalf("UsableMethods: %v", err)
 		}
 		return got
 	}
-	counted := func(t *testing.T, part *settings.Security) access.MethodAvailability {
-		t.Helper()
-		return countedUnder(t, part, published)
-	}
-	t.Run("the stored part counts both", func(t *testing.T) {
-		got := counted(t, &sec)
-		if !got.HasPassword || got.PasskeyCount != 1 {
-			t.Errorf("= %+v, want the password and one passkey", got)
-		}
-	})
-	t.Run("a public URL that moves the RP ID in the transaction", func(t *testing.T) {
-		moved := sec
-		moved.PublicURL = "https://seadex.example.com"
-		if got := counted(t, &moved); !got.HasPassword || got.PasskeyCount != 0 {
-			t.Errorf("= %+v, want the password and no passkey", got)
-		}
-	})
-	t.Run("a port change keeps the RP ID", func(t *testing.T) {
-		port := sec
-		port.PublicURL = "https://localhost:9200"
-		if got := counted(t, &port); got.PasskeyCount != 1 {
-			t.Errorf("= %+v, want the passkey", got)
-		}
-	})
-	t.Run("the store reads the committed part", func(t *testing.T) {
-		moved := sec
-		moved.PublicURL = "https://seadex.example.com"
-		c.savePart(t, &moved)
-		got, err := c.auth.Service().UsableMethods(t.Context(), c.store, owner.User.ID, published)
-		if err != nil || !got.HasPassword || got.PasskeyCount != 0 {
-			t.Errorf("= %+v, %v; want the password and no passkey", got, err)
-		}
-		c.savePart(t, &sec)
-	})
-	t.Run("OIDC is usable while the part keeps the published issuer", func(t *testing.T) {
-		usable := accounts.MethodUsableOf(c.auth)
-		oidcUnder := func(t *testing.T, part *settings.Security) bool {
-			t.Helper()
-			var got bool
-			err := c.st.Write(t.Context(), settings.OpSave, func(tx *store.Tx) error {
-				if err := c.applyPart(tx, part); err != nil {
-					return err
-				}
-				got = usable(t.Context(), c.store.TxFor(tx), owner.User, access.MethodOIDC)
-				return errRollback
-			})
-			if !errors.Is(err, errRollback) {
-				t.Fatalf("write: %v", err)
+	for name, tc := range map[string]struct {
+		edit     func(*settings.Security)
+		passkeys int
+	}{
+		"the published part counts both":    {func(*settings.Security) {}, 1},
+		"a public URL that moves the RP ID": {func(s *settings.Security) { s.PublicURL = "https://seadex.example.com" }, 0},
+		"a port change keeps the RP ID":     {func(s *settings.Security) { s.PublicURL = "https://localhost:9200" }, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := counted(t, with(tc.edit), ""); !got.HasPassword || got.PasskeyCount != tc.passkeys {
+				t.Errorf("= %+v, want the password and %d passkeys", got, tc.passkeys)
 			}
-			return got
-		}
-		if !oidcUnder(t, &sec) {
-			t.Error("the stored part does not let OIDC sign in")
-		}
-		off := sec
-		off.OIDC.Enabled = false
-		if oidcUnder(t, &off) {
-			t.Error("OIDC off in the transaction lets OIDC sign in")
-		}
-		moved := sec
-		moved.OIDC.Issuer = "https://other-id.example.com"
-		if oidcUnder(t, &moved) {
-			t.Error("an issuer other than the published one lets OIDC sign in")
-		}
-	})
+		})
+	}
+	for name, tc := range map[string]struct {
+		edit func(*settings.Security)
+		want bool
+	}{
+		"OIDC under the published issuer": {func(*settings.Security) {}, true},
+		"OIDC turned off":                 {func(s *settings.Security) { s.OIDC.Enabled = false }, false},
+		"OIDC under another issuer":       {func(s *settings.Security) { s.OIDC.Issuer = "https://other-id.example.com" }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := rules(t, with(tc.edit)).MethodUsable(t.Context(), c.store, owner.User, access.MethodOIDC); got != tc.want {
+				t.Errorf("usable %v, want %v", got, tc.want)
+			}
+		})
+	}
 	t.Run("the owner's OIDC link is never counted", func(t *testing.T) {
 		u := *owner.User
 		u.OIDC = access.OIDCIdentity{Issuer: sec.OIDC.Issuer, Subject: "owner-sub"}
 		if err := c.store.UpdateUser(t.Context(), &u); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
 		}
-		withIssuer := published
-		withIssuer.OIDCIssuer = sec.OIDC.Issuer
-		if got := countedUnder(t, &sec, withIssuer); got.OIDCLinked || got.OIDCEnabled || !got.HasPassword {
+		if got := counted(t, &sec, sec.OIDC.Issuer); got.OIDCLinked || got.OIDCEnabled || !got.HasPassword {
 			t.Errorf("= %+v, want the password and no link: the owner keeps local access", got)
 		}
 	})
-	t.Run("another store's transaction counts nothing", func(t *testing.T) {
-		usable := accounts.MethodUsableOf(c.auth)
-		if usable(t.Context(), accesstest.NewMemStore(), owner.User, access.MethodPassword) {
-			t.Error("a foreign transaction counted the password")
-		}
-		if !strings.Contains(c.logs.String(), "level=ERROR") {
-			t.Errorf("no ERROR for the wiring fault:\n%s", c.logs)
-		}
-	})
 }
-
-var errRollback = errors.New("test: roll back")

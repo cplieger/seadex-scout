@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
@@ -51,15 +50,6 @@ func TestOneClock(t *testing.T) {
 	if !st.Mapping.FetchedAt.Equal(far) {
 		t.Errorf("the mapping's fetched at = %v, want %v", st.Mapping.FetchedAt, far)
 	}
-
-	p.close(t)
-	var meta struct {
-		CreatedAt int64 `json:"created_at"`
-	}
-	dumpRow(t, dumpFile(t, p.deps.path), store.MetaStore, make([]byte, 8), &meta)
-	if got := time.UnixMilli(meta.CreatedAt).UTC(); !got.Equal(far) {
-		t.Errorf("meta.store's created at = %v, want %v", got, far)
-	}
 }
 
 // TestDaemonDepsOneClock checks the daemon's composition: the run a previous
@@ -74,7 +64,7 @@ func TestDaemonDepsOneClock(t *testing.T) {
 	if got := d.clock.Now(); !got.Equal(far) {
 		t.Fatalf("composeDeps.clock reads %v, want %v", got, far)
 	}
-	db, err := store.Open(filepath.Join(t.TempDir(), "seadex-scout.db"), d.schema.schema, store.Options{Build: "test"})
+	db, err := store.Open(t.Context(), t.TempDir(), store.Options{Build: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +80,7 @@ func TestDaemonDepsOneClock(t *testing.T) {
 		t.Fatal(err)
 	}
 	var rec passes.Record
-	if err := db.View(t.Context(), func(r *bolttable.ReadTx) error {
+	if err := db.View(t.Context(), func(r *store.ReadTx) error {
 		rec, _, err = d.schema.runs.Run(r, id)
 		return err
 	}); err != nil {
@@ -231,7 +221,9 @@ var wallClockAllowed = map[string]string{
 	"internal/indexer/indexer.go:New":                         "Config.Now's nil default; the root passes the daemon's clock",
 	"internal/indexer/writer.go:NewFeedWriter":                "FeedWriterConfig.Now's nil default; the root passes the daemon's clock",
 	"internal/server/reads.go:(*Reads).now":                   "Reads.Now's nil default; the root passes the daemon's clock",
-	"internal/store/open.go:(*Options).now":                   "Options.Now's nil default; the root passes the daemon's clock",
+	"internal/boltstore/open.go:(*Options).now":               "Options.Now's nil default; it stamps no app row",
+	"internal/obs/problems.go:(*Tables).Read":                 "Tables.Now's nil default; the root passes the daemon's clock",
+	"internal/store/store.go:(*Options).now":                  "Options.Now's nil default; the root passes the daemon's clock",
 }
 
 // TestClockSingleSource checks that daemon state takes its time from the

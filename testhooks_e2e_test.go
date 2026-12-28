@@ -3,12 +3,12 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/arrcmd"
 	"github.com/cplieger/seadex-scout/internal/fakeup"
 	"github.com/cplieger/seadex-scout/internal/grablog"
@@ -47,24 +47,27 @@ func TestE2EDaemonOneClock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := store.Open(filepath.Join(t.TempDir(), "seadex-scout.db"), d.schema.schema, store.Options{Build: "test"})
+	db, err := store.Open(t.Context(), t.TempDir(), store.Options{Build: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	k := view.Key{Arr: "sonarr", AniListID: 1}
-	var run, batch uint64
-	if err := db.Write(t.Context(), opTestGrab, func(tx *store.Tx) (werr error) {
+	var run, batch, grab uint64
+	if err := db.Write(t.Context(), opHarness, func(tx *store.Tx) (werr error) {
 		rec := startedRun(passes.KindFull, passes.SourceTimer, d.clock.Now())
 		if run, werr = rec.ID, d.schema.runs.Begin(tx, rec); werr != nil {
 			return werr
 		}
 		batch, werr = d.schema.batches.Begin(tx, arrcmd.Credential{Kind: arrcmd.CredentialSession, ID: "s"}, []view.Key{k})
+		if werr != nil {
+			return werr
+		}
+		grab, werr = d.schema.grabs.Request(tx, &grablog.Attempt{Copy: k, GUID: "guid", BatchID: batch})
 		return werr
 	}); err != nil {
 		t.Fatal(err)
 	}
-	grab := applyGrabs(t, db, d.schema.grabs, grablog.Request{Copy: k, GUID: "guid", Attempt: grablog.Attempt{BatchID: batch}})[0]
 	if d.seed == nil {
 		t.Fatal("the Security part from the environment gives no seed")
 	}
@@ -76,17 +79,17 @@ func TestE2EDaemonOneClock(t *testing.T) {
 	}
 
 	stamps := map[string]time.Time{}
-	if err := db.View(t.Context(), func(r *bolttable.ReadTx) error {
+	if err := db.View(t.Context(), func(r *store.ReadTx) error {
 		rec, _, rerr := d.schema.runs.Run(r, run)
 		if rerr != nil {
 			return rerr
 		}
 		stamps["the interrupted run's close"] = rec.At
-		g, _, rerr := d.schema.grabs.Record(r, grab)
-		if rerr != nil {
-			return rerr
+		g, found, rerr := d.schema.grabs.LastAttempt(r, k)
+		if rerr != nil || !found || g.ID != grab {
+			return fmt.Errorf("the grab %d reads %+v (found %t): %w", grab, g, found, rerr)
 		}
-		stamps["the grab's creation"], stamps["the grab's interrupted answer"] = g.CreatedAt, g.AnsweredAt
+		stamps["the grab's request"], stamps["the grab's interrupted answer"] = g.RequestedAt, g.AnsweredAt
 		b, _, rerr := d.schema.batches.Batch(r, batch)
 		if rerr != nil {
 			return rerr

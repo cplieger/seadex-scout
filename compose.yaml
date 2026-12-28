@@ -16,7 +16,7 @@ services:
       # bind it to a LAN address, such as "192.0.2.10:8119:8119".
       - "127.0.0.1:8119:8119"
     volumes:
-      # The store file, which holds settings and saved state, its backups, and the key
+      # The store, which holds settings and saved state, its backups, and the key
       # file keys/seadex-scout.key that seals the store's secrets. A backup of ./config
       # carries the key with them, so encrypt it as you would an export.
       - "./config:/config"

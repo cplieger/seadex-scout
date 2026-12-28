@@ -7,15 +7,9 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
-	"time"
 
 	"github.com/cplieger/go/sqlitestore"
 )
-
-// WriteAllowance is the time one write may take, its wait for the writer
-// included: the health lease of a loop that writes between beats. It is an
-// allowance the store does not enforce.
-const WriteAllowance = 5 * time.Minute
 
 // Op is one domain operation, declared once by the package that owns it.
 type Op struct{ Name string }
@@ -84,6 +78,9 @@ var ErrUnknown = sqlitestore.ErrUnknown
 // ErrDamaged is a read or a write that met damage in the file.
 var ErrDamaged = sqlitestore.ErrDamaged
 
+// ErrFull is a write there was no room for; nothing was saved.
+var ErrFull = sqlitestore.ErrFull
+
 // ErrStopping is every Write's and View's answer after an ErrUnknown.
 var ErrStopping = errors.New("store: stopping after a write whose end nobody knows")
 
@@ -104,16 +101,15 @@ func (st *Store) Write(ctx context.Context, op Op, fn func(*Tx) error) error {
 	var tx *Tx
 	err := st.db.Save(ctx, func(ctx context.Context, sq *sqlitestore.Tx) error {
 		tx = &Tx{r: ReadTx{ctx: ctx, tx: sq}, op: op}
-		if err := fn(tx); err != nil || len(tx.topics) == 0 {
+		if err := fn(tx); err != nil {
 			return err
 		}
-		for _, t := range slices.Sorted(maps.Keys(tx.topics)) {
-			if _, err := sq.Changed(ctx, t); err != nil {
+		if st.opts.Refuse != nil {
+			if err := st.opts.Refuse(op.Name); err != nil {
 				return err
 			}
 		}
-		_, err := sq.Changed(ctx, revKind)
-		return err
+		return tx.number(ctx)
 	})
 	if err != nil {
 		st.classify(ctx, op, err)
@@ -125,12 +121,30 @@ func (st *Store) Write(ctx context.Context, op Op, fn func(*Tx) error) error {
 	if st.opts.BeforeLines != nil {
 		st.opts.BeforeLines(ctx)
 	}
+	tx.writeLines(ctx)
+	return nil
+}
+
+// number raises the number of each topic the write changed, and Rev with
+// them.
+func (tx *Tx) number(ctx context.Context) error {
+	if len(tx.topics) == 0 {
+		return nil
+	}
+	for _, t := range append(slices.Sorted(maps.Keys(tx.topics)), revKind) {
+		if _, err := tx.r.tx.Changed(ctx, t); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (tx *Tx) writeLines(ctx context.Context) {
 	common := LineAttrs(ctx)
 	for _, l := range tx.lines {
 		log := cmp.Or(l.log, slog.Default())
 		log.Log(ctx, l.level, l.msg, append(slices.Clip(common), l.args...)...)
 	}
-	return nil
 }
 
 func (st *Store) classify(ctx context.Context, op Op, err error) {

@@ -17,9 +17,6 @@ type SkipReason string
 const (
 	SkipWalkFailed SkipReason = "walk-failed"
 	SkipWalkEmpty  SkipReason = "walk-empty"
-	// SkipSettingsUnreadable skips every arr while the settings the arr walk
-	// is built from cannot be read.
-	SkipSettingsUnreadable SkipReason = "settings-unreadable"
 )
 
 // SkippedArr is one arr a pass skipped: its stored library rows and its
@@ -33,7 +30,7 @@ type SkippedArr struct {
 // Report is what one pass did, for its run row.
 type Report struct {
 	// Reason is a failed pass's run reason when the scout knows it:
-	// passes.ReasonStoreCorrupt when its publish met a corrupt row.
+	// passes.ReasonStoreCorrupt when its publish met a damaged file.
 	Reason string
 	// Degraded is a healthy pass's degraded reason, which the executor
 	// writes only when the pass stored no finish of its own; "" for a clean

@@ -241,8 +241,8 @@ func TestOutsideSignInWhileOff(t *testing.T) {
 }
 
 // TestSwitchOnStoredElsewhereClearsOutsideSignIn: the switch turned on by a
-// write other than the Security save, as a restore of the user namespace
-// is, clears the named account at the next credentials observation.
+// write other than the Security save, as a restore is,
+// clears the named account at the next credentials observation.
 func TestSwitchOnStoredElsewhereClearsOutsideSignIn(t *testing.T) {
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	p.saveSettings(t, securityOff(""))
@@ -257,8 +257,7 @@ func TestSwitchOnStoredElsewhereClearsOutsideSignIn(t *testing.T) {
 		if _, err := p.deps.schema.settings.Apply(tx, &on, version, now); err != nil {
 			return err
 		}
-		_, err := p.deps.schema.health.ObserveFeedRefusals(tx, false, now)
-		return err
+		return p.deps.schema.health.ObserveFeedRefusals(tx, false, now)
 	})
 	if err != nil {
 		t.Fatal(err)

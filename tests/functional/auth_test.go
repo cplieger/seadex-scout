@@ -65,9 +65,8 @@ func startAuthSite(t *testing.T, idp *accesstest.IdP) *authSite {
 	return startAuthSiteOver(t, startUpstream(t), idp)
 }
 
-// startAuthSiteOver is startAuthSite over u's fakes, with vars added to
-// the daemon's environment.
-func startAuthSiteOver(t *testing.T, u *upstream, idp *accesstest.IdP, vars ...string) *authSite {
+// startAuthSiteOver is startAuthSite over u's fakes.
+func startAuthSiteOver(t *testing.T, u *upstream, idp *accesstest.IdP) *authSite {
 	t.Helper()
 	addr := freeAddr(t)
 	_, port, err := net.SplitHostPort(addr)
@@ -89,10 +88,8 @@ func startAuthSiteOver(t *testing.T, u *upstream, idp *accesstest.IdP, vars ...s
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	env := u.env(dir, append([]string{
-		"SEADEX_SCOUT_TEST_SECURITY=" + string(security),
-		testSecret(settings.SecretOIDCClientSecret, idp.ClientSecret()), "SEADEX_SCOUT_TRUSTED_PROXIES=127.0.0.1/32",
-	}, vars...)...)
+	env := u.env(dir, "SEADEX_SCOUT_TEST_SECURITY="+string(security),
+		testSecret(settings.SecretOIDCClientSecret, idp.ClientSecret()), "SEADEX_SCOUT_TRUSTED_PROXIES=127.0.0.1/32")
 	return &authSite{d: startDaemonAt(t, env, addr), env: env, public: public, dir: dir}
 }
 

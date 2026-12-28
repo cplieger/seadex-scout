@@ -28,7 +28,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
 
-var opContractFixture = store.Op{Name: "test.contract", Kind: store.KindAction}
+var opContractFixture = store.Op{Name: "test.contract"}
 
 // feedKeyTables commits each feed key write straight through the feed key
 // table, as the composition's writer does.

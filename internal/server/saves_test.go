@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -20,13 +21,14 @@ import (
 
 	"github.com/cplieger/go/errcode"
 	"github.com/cplieger/go/httpwire"
+	"github.com/cplieger/go/masked"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/wire"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
 
-var opSavesFixture = store.Op{Name: "test.saves", Kind: store.KindAction}
+var opSavesFixture = store.Op{Name: "test.saves"}
 
 // applyWriter commits a save straight through the settings table, its guard
 // first, the way the composition's writer does.
@@ -150,7 +152,6 @@ func TestSettingsSaveCarriesTheRejudge(t *testing.T) {
 	f.rd.Settings.Bind(settings.Hooks{
 		Rejudge:     func(*store.Tx) (settings.Rejudged, error) { return settings.Rejudged{Changed: 3, Seq: 77}, nil },
 		Unconfigure: func(*store.Tx, settings.Removed, time.Time) error { return nil },
-		PruneTags:   f.rd.Inputs.PruneTags,
 	})
 	saved := decodeSaved(t, f.send(t, http.MethodPut, "/api/v1/settings/filters", f.tag(0),
 		`{"filters":{"exclude_tags":{},"arr_tags_include":[],"arr_tags_exclude":[],"ignore":[],`+
@@ -401,7 +402,7 @@ func TestStoreVerifyRepairsNothing(t *testing.T) {
 	if err := decodeStrict(w.Body.Bytes(), &v); err != nil {
 		t.Fatal(err)
 	}
-	if v.Mismatches == nil || len(v.Mismatches) != 0 {
+	if v.Faults == nil || len(v.Faults) != 0 {
 		t.Errorf("a sound store's verify = %+v, want an empty list", v)
 	}
 }
@@ -487,6 +488,13 @@ func TestStoreBackupDownload(t *testing.T) {
 	if w := f.send(t, http.MethodPut, "/api/v1/settings/checks", f.tag(0), checksBody); w.Code != http.StatusOK {
 		t.Fatalf("checks save = %d %s", w.Code, w.Body)
 	}
+	f.write(t, func(tx *store.Tx) error {
+		_, err := f.rd.Settings.ApplySave(tx, &settings.Save{
+			Part:    settings.Default(settings.PartConnections),
+			Secrets: settings.SecretEdit{Set: map[string]masked.Secret{"sonarr.api_key": masked.NewSecret(keySentinel)}},
+		}, readsT0)
+		return err
+	})
 	var sessionID string
 	f.as, sessionID = f.creds.newSession(t, time.Now(), time.Time{})
 	r := httptest.NewRequest(http.MethodGet, "/api/v1/store/backup", nil)
@@ -506,20 +514,23 @@ func TestStoreBackupDownload(t *testing.T) {
 		if err := os.WriteFile(path, w.Body.Bytes(), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		dl, err := store.Open(path, f.schema, store.Options{Build: "test"})
+		dl, err := sql.Open("sqlite", path)
 		if err != nil {
-			t.Fatalf("the download does not open: %v", err)
-		}
-		defer func() { _ = dl.Close() }()
-		var c settings.Checks
-		if err := dl.View(t.Context(), func(r *store.ReadTx) (err error) {
-			c, err = f.rd.Settings.Checks(r)
-			return err
-		}); err != nil {
 			t.Fatal(err)
 		}
-		if c.QuickIntervalMinutes != 60 {
-			t.Errorf("the download's checks part = %+v, want the saved 60 minutes", c)
+		defer func() { _ = dl.Close() }()
+		var body string
+		var sealed int
+		if err := dl.QueryRowContext(t.Context(), `select (select body from settings where part = 'checks'),
+			(select count(*) from settings_secrets where sealed is not null)`).Scan(&body, &sealed); err != nil {
+			t.Fatalf("the download does not open: %v", err)
+		}
+		var c settings.Checks
+		if err := json.Unmarshal([]byte(body), &c); err != nil || c.QuickIntervalMinutes != 60 {
+			t.Errorf("the download's checks part = %s, %v; want the saved 60 minutes", body, err)
+		}
+		if sealed != 0 {
+			t.Errorf("the download holds %d stored secrets, want none", sealed)
 		}
 	})
 	t.Run("an INFO line names the session", func(t *testing.T) {

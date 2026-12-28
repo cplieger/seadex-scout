@@ -6,18 +6,18 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/passes"
+	"github.com/cplieger/seadex-scout/internal/store"
 )
 
-// TestStoreFaultsAreLoggedOnce: a write fault and a corrupt row already
+// TestStoreFaultsAreLoggedOnce: an unknown write and a damaged file already
 // have the store's ERROR, so the scout adds no line; any other store error
 // is one WARN naming it, never an ERROR.
 func TestStoreFaultsAreLoggedOnce(t *testing.T) {
 	loggedByStore := map[string]error{
-		"a write fault": fmt.Errorf("publish: %w", bolttable.ErrCommit),
-		"a corrupt row": fmt.Errorf("publish: %w", bolttable.ErrCorrupt),
+		"a write fault":  fmt.Errorf("publish: %w", store.ErrUnknown),
+		"a damaged file": fmt.Errorf("publish: %w", store.ErrDamaged),
 	}
 	for name, err := range loggedByStore {
 		t.Run(name+" on save", func(t *testing.T) {
@@ -63,7 +63,7 @@ func TestStoreFaultsAreLoggedOnce(t *testing.T) {
 		logger, rec := capture.New()
 		s := New(&Deps{Logger: logger, Store: &fakeStore{loadErr: plain}})
 		s.loadState(t.Context())
-		if n := rec.CountLevel(slog.LevelWarn, "stored state not read; starting from empty state"); n != 1 {
+		if n := rec.CountLevel(slog.LevelWarn, "stored state not read; the check ends"); n != 1 {
 			t.Errorf("stored state not read WARN = %d, want 1 (%v)", n, rec.Messages())
 		}
 		if n := rec.CountLevel(slog.LevelError, ""); n != 0 {

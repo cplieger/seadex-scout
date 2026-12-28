@@ -3,30 +3,18 @@ package passes_test
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
 func ownerCtx(t *testing.T) context.Context { return store.WithActor(t.Context(), store.ActorOwner) }
-
-func (f *runsFixture) rev(t *testing.T) uint64 {
-	t.Helper()
-	var rev uint64
-	f.read(t, func(r *bolttable.ReadTx) error {
-		var err error
-		rev, err = r.Rev()
-		return err
-	})
-	return rev
-}
 
 // progress records the executor's Work at each call of its progress hook.
 type progress struct {
@@ -71,13 +59,13 @@ func TestExecutor_ProgressInMemory(t *testing.T) {
 				})
 				return passes.Outcome{OK: err == nil}
 			})
-			before := f.rev(t)
+			before := storetest.Rev(t, f.st)
 			tk := submit(t, ex, passes.KindFull)
 			synctest.Wait()
 			if out := result(t, tk); !out.OK {
 				t.Fatalf("result = %+v, want ok", out)
 			}
-			if got := f.rev(t) - before; got != 2 {
+			if got := storetest.Rev(t, f.st) - before; got != 2 {
 				t.Errorf("the full check committed %d revisions, want 2", got)
 			}
 			if rec := f.record(t, tk.ID); rec.Result != passes.ResultOK || rec.Phase != passes.PhasePublishing {
@@ -161,7 +149,7 @@ func TestExecutor_CancelInMemory(t *testing.T) {
 			submit(t, ex, passes.KindFull)
 			synctest.Wait()
 			queued := submit(t, ex, passes.KindQuick)
-			before := f.rev(t)
+			before := storetest.Rev(t, f.st)
 			stopping, err := ex.Cancel(ownerCtx(t), queued.ID)
 			if err != nil || stopping {
 				t.Fatalf("Cancel = %v, %v, want false, nil", stopping, err)
@@ -169,7 +157,7 @@ func TestExecutor_CancelInMemory(t *testing.T) {
 			if out := result(t, queued); out.OK || out.Reason != "cancelled" {
 				t.Errorf("result = %+v, want not ok, cancelled", out)
 			}
-			if got := f.rev(t) - before; got != 1 {
+			if got := storetest.Rev(t, f.st) - before; got != 1 {
 				t.Errorf("the cancel committed %d revisions, want 1", got)
 			}
 			rec := f.record(t, queued.ID)
@@ -242,22 +230,14 @@ func TestExecutor_CancelInMemory(t *testing.T) {
 	})
 }
 
-// openRunsFile opens the runs store at path; the caller closes it.
-func openRunsFile(t *testing.T, path string) *runsFixture {
+// openRunsIn opens the runs store in dir; the caller closes it.
+func openRunsIn(t *testing.T, dir string) *runsFixture {
 	t.Helper()
-	s, err := store.NewSchema()
+	st, err := store.Open(t.Context(), dir, store.Options{Build: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	runs, err := passes.Declare(s, time.Now, func(s string) string { return s })
-	if err != nil {
-		t.Fatal(err)
-	}
-	st, err := store.Open(path, s, store.Options{Build: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &runsFixture{st: st, runs: runs}
+	return &runsFixture{st: st, runs: runsAt(time.Now)}
 }
 
 func TestExecutor_AcrossARestart(t *testing.T) {
@@ -290,8 +270,8 @@ func TestExecutor_AcrossARestart(t *testing.T) {
 	t.Run("ids keep rising across a restart", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			capture.Default(t)
-			path := filepath.Join(t.TempDir(), "seadex-scout.db")
-			first := openRunsFile(t, path)
+			dir := t.TempDir()
+			first := openRunsIn(t, dir)
 			held := make(chan struct{})
 			ex := passes.NewExecutor(func(_ context.Context, req passes.Request) passes.Outcome {
 				if req.Kind == passes.KindFull {
@@ -318,7 +298,7 @@ func TestExecutor_AcrossARestart(t *testing.T) {
 			if err := first.st.Close(); err != nil {
 				t.Fatal(err)
 			}
-			second := openRunsFile(t, path)
+			second := openRunsIn(t, dir)
 			t.Cleanup(func() { _ = second.st.Close() })
 			if rec := second.record(t, last); rec.Result != passes.ResultInterrupted {
 				t.Errorf("the request queued at shutdown = %s, want interrupted", rec.Result)

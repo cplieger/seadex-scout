@@ -117,16 +117,14 @@ func TestLineSanitize(t *testing.T) {
 	up.failEpisodes(0, 1)
 
 	var batch uint64
-	err := p.c.db.db.Write(t.Context(), opTestGrab, func(tx *store.Tx) (err error) {
+	err := p.c.db.db.Write(t.Context(), opHarness, func(tx *store.Tx) (err error) {
 		batch, err = p.deps.schema.batches.Begin(tx, arrcmd.Credential{Kind: arrcmd.CredentialSession, ID: "s"}, []view.Key{finding})
 		return err
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	applyGrabs(t, p.c.db.db, p.deps.schema.grabs, grablog.Request{
-		Copy: finding, GUID: "hostile-guid", Title: hostileTorrent, Indexer: hostileIndexer, Attempt: grablog.Attempt{BatchID: batch},
-	})
+	p.sendGrab(t, &grablog.Attempt{Copy: finding, GUID: "hostile-guid", Title: hostileTorrent, Indexer: hostileIndexer, BatchID: batch})
 
 	var key uint64
 	if err := p.feedKeyWrite(t, func(tx *store.Tx) (err error) { key, err = p.createFeedKey(tx, hostileKeyName); return err }); err != nil {
@@ -173,6 +171,6 @@ func TestLineSanitize(t *testing.T) {
 		t.Fatalf("read %s: %v; regenerate with UPDATE_GOLDEN=1 go test -run '^TestLineSanitize$' .", golden, err)
 	}
 	if !bytes.Equal(got, want) {
-		t.Errorf("the sanitized lines differ from %s; regenerate with UPDATE_GOLDEN=1 go test -run '^TestLineSanitize$' . if the change is a reword\n%s", golden, lineDiff(want, got))
+		t.Errorf("the sanitized lines differ from %s; regenerate with UPDATE_GOLDEN=1 go test -run '^TestLineSanitize$' . if the change is a reword\n%s", golden, lineDiff(string(want), string(got)))
 	}
 }

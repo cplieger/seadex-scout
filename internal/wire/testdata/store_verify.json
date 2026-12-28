@@ -1,16 +1,5 @@
 {
-  "mismatches": [
-    {
-      "name": "derived.copies",
-      "missing": 0,
-      "extra": 0,
-      "undecodable": 1
-    },
-    {
-      "name": "derived.copies.by_feed_item",
-      "missing": 2,
-      "extra": 1,
-      "undecodable": 0
-    }
+  "faults": [
+    "row 3 missing from index copies_by_item"
   ]
 }

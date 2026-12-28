@@ -13,7 +13,7 @@ import { atOf, coalesced, cursorRefused, type At, type SyncedStore } from "./syn
 /** The activity query a store is made with; the page cursor is the store's own. */
 export type ActivityQuery = Omit<ActivityListArgs, "cursor">;
 
-/** The activity log, newest first, paged backwards by `seq`. */
+/** The activity log, newest first, paged backwards. */
 export interface ActivityStore extends SyncedStore {
   readonly rows: Collection<ActivityRow>;
   /** The cursor of the next older page, undefined once the oldest page is held. */
@@ -36,27 +36,16 @@ export interface ActivityStore extends SyncedStore {
   older(): ReturnType<typeof activityList> | null;
 }
 
-const kinds: readonly ChangeKind[] = ["runs", "problems", "grabs", "last_seen"];
+const kinds: readonly ChangeKind[] = ["runs", "grabs", "last_seen"];
 
-const sources: Record<ActivityRow["kind"], string> = {
-  pass: "run",
-  problem: "problem",
-  grab: "grab",
-  grab_backfill: "grab",
-};
-
-// A first read's row stands in the place of its top record id.
-function recordId(r: ActivityRow): number {
-  return r.run?.id ?? r.problem?.id ?? r.grab?.id ?? r.backfill?.top_id ?? 0;
+// A grab's place moves with its state, so a row is keyed by what it is, never by when.
+function rowKey(r: ActivityRow): string {
+  return r.grab?.id ?? `run.${String(r.run?.id ?? 0)}`;
 }
 
-// A grab's seq moves with its state, so a row is keyed by its record, never by its seq. A first
-// read's row is one per arr, and its top record can later be a grab row of its own.
-function rowKey(r: ActivityRow): string {
-  if (r.kind === "grab_backfill") {
-    return `grab_backfill.${r.backfill?.arr ?? ""}`;
-  }
-  return `${sources[r.kind]}.${String(recordId(r))}`;
+// The log's order. A grab the arr no longer dates is its oldest row.
+function timeOf(r: ActivityRow | undefined): number {
+  return Date.parse(r?.grab?.at ?? r?.run?.finished ?? "") || 0;
 }
 
 /** An activity store over `query`, holding nothing until its first load. */
@@ -103,8 +92,17 @@ export function createActivityStore(query: ActivityQuery = {}): ActivityStore {
     }
     const page = r.data.items;
     const fresh = new Set(page.map(rowKey));
+    const last = timeOf(page.at(-1));
+    // A held row the page would show and does not is gone: a grab's id changes once its arr shows it.
+    const older =
+      r.data.next_cursor === undefined
+        ? []
+        : rows.items().filter((h) => !fresh.has(rowKey(h)) && timeOf(h) <= last);
     batch(() => {
-      rows.setAll([...page, ...rows.items().filter((h) => !fresh.has(rowKey(h)))]);
+      rows.setAll([...page, ...older]);
+      if (r.data.next_cursor === undefined) {
+        next.value = undefined;
+      }
       totals.value = r.data.totals;
       at.value = atOf(r.data);
     });

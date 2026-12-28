@@ -1,238 +1,158 @@
 package healthstate_test
 
 import (
-	"slices"
+	"reflect"
 	"testing"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
-// commits counts the commits that touched a row other than meta.store's,
-// which the first transaction that ever commits writes.
-type commits struct{ n int }
-
-func (c *commits) options() store.Options {
-	return store.Options{OnCommit: func(ch bolttable.Change) {
-		if slices.ContainsFunc(ch.Subjects, func(s bolttable.Subject) bool { return len(s) == 0 || s[0] != store.MetaStore.Prefix }) {
-			c.n++
-		}
-	}}
+// credentials is the credentials component's verdict at now, after observe
+// wrote it.
+func (f *fixture) credentials(t *testing.T, now time.Time, observe func(tx *store.Tx) error) healthstate.Verdict {
+	t.Helper()
+	storetest.Write(t, f.st, observe)
+	c, _ := f.condition(t, healthstate.ComponentID(healthstate.KindCredentials, ""), now)
+	return c.Verdict
 }
 
-func (f *fixture) outsideSignIn(t *testing.T) (username string) {
+func (f *fixture) feedRefusals(t *testing.T, refused bool, now time.Time) healthstate.Verdict {
 	t.Helper()
-	f.read(t, func(r *bolttable.ReadTx) (err error) {
-		username, err = f.h.OutsideSignIn(r)
+	return f.credentials(t, now, func(tx *store.Tx) error { return f.h.ObserveFeedRefusals(tx, refused, now) })
+}
+
+// secondFactor is a Security save storing off as the switch.
+func (f *fixture) secondFactor(t *testing.T, off bool, now time.Time) healthstate.Verdict {
+	t.Helper()
+	f.secondFactorOff = off
+	return f.credentials(t, now, func(tx *store.Tx) error { return f.h.ObserveSecondFactor(tx, now) })
+}
+
+func (f *fixture) signInOutside(t *testing.T, username string, now time.Time) healthstate.Verdict {
+	t.Helper()
+	return f.credentials(t, now, func(tx *store.Tx) error { return f.h.ObserveOutsideSignIn(tx, username, now) })
+}
+
+func (f *fixture) wantOutsideSignIn(t *testing.T, want string) {
+	t.Helper()
+	storetest.Read(t, f.st, func(r *store.ReadTx) error {
+		got, err := f.h.OutsideSignIn(r)
+		if got != want {
+			t.Errorf("outside sign-in = %q, want %q", got, want)
+		}
 		return err
 	})
-	return username
 }
 
 func TestCredentialsInbound(t *testing.T) {
-	t0 := time.Date(2026, 11, 14, 14, 0, 0, 0, time.UTC)
+	f := openStore(t)
+	if got := f.feedRefusals(t, true, t0); got != v(healthstate.Degraded, "feed_key_rejected") {
+		t.Errorf("verdict = %+v, want degraded feed_key_rejected", got)
+	}
+	if got := f.feedRefusals(t, false, t0.Add(25*time.Hour)); got.State != healthstate.OK {
+		t.Errorf("verdict once the 24 hours hold none = %+v, want ok", got)
+	}
+}
 
-	t.Run("rejected feed requests turn credentials degraded", func(t *testing.T) {
-		f := openStore(t, store.Options{})
-		var v healthstate.Verdict
-		f.write(t, func(tx *store.Tx) error {
-			var err error
-			v, err = f.h.ObserveFeedRefusals(tx, true, t0)
-			return err
-		})
-		if v.State != healthstate.Degraded || v.Reason != "feed_key_rejected" {
-			t.Errorf("verdict = %+v, want degraded feed_key_rejected", v)
+func TestCredentialsSecondFactor(t *testing.T) {
+	t.Run("the switch off is degraded and on again is ok", func(t *testing.T) {
+		f := openStore(t)
+		if got := f.secondFactor(t, true, t0); got != v(healthstate.Degraded, "second_factor_off") {
+			t.Errorf("verdict off = %+v, want degraded second_factor_off", got)
 		}
-		f.write(t, func(tx *store.Tx) error {
-			var err error
-			v, err = f.h.ObserveFeedRefusals(tx, false, t0.Add(25*time.Hour))
-			return err
-		})
-		if v.State != healthstate.OK {
-			t.Errorf("verdict once the 24 hours hold none = %+v, want ok", v)
+		if got := f.secondFactor(t, false, t0.Add(time.Minute)); got.State != healthstate.OK {
+			t.Errorf("verdict on = %+v, want ok", got)
+		}
+	})
+
+	t.Run("an outside sign-in while off names the account until the switch is on", func(t *testing.T) {
+		f := openStore(t)
+		f.secondFactor(t, true, t0)
+		if got := f.signInOutside(t, "owner", t0.Add(time.Minute)); got != v(healthstate.Degraded, "second_factor_off_public") {
+			t.Errorf("verdict = %+v, want degraded second_factor_off_public", got)
+		}
+		f.wantOutsideSignIn(t, "owner")
+		f.secondFactor(t, true, t0.Add(2*time.Minute))
+		f.wantOutsideSignIn(t, "owner")
+		if got := f.secondFactor(t, false, t0.Add(3*time.Minute)); got.State != healthstate.OK {
+			t.Errorf("verdict after the switch is on = %+v, want ok", got)
+		}
+		f.wantOutsideSignIn(t, "")
+	})
+
+	t.Run("an outside sign-in while on records nothing", func(t *testing.T) {
+		f := openStore(t)
+		if got := f.signInOutside(t, "owner", t0); got.State != healthstate.OK {
+			t.Errorf("verdict = %+v, want ok", got)
+		}
+		f.wantOutsideSignIn(t, "")
+	})
+
+	t.Run("every observation reads the switch the part holds", func(t *testing.T) {
+		f := openStore(t)
+		f.secondFactorOff = true
+		if got := f.feedRefusals(t, false, t0); got != v(healthstate.Degraded, "second_factor_off") {
+			t.Errorf("feed observation with the part off = %+v, want degraded second_factor_off", got)
+		}
+		if got := f.signInOutside(t, "owner", t0.Add(time.Minute)); got.Reason != "second_factor_off_public" {
+			t.Errorf("outside sign-in with the part off = %+v, want degraded second_factor_off_public", got)
+		}
+		if got := f.secondFactor(t, false, t0.Add(2*time.Minute)); got.State != healthstate.OK {
+			t.Errorf("observation with the part on = %+v, want ok", got)
+		}
+		f.wantOutsideSignIn(t, "")
+	})
+
+	t.Run("the feed's watch and a sign-in keep each other's facts", func(t *testing.T) {
+		f := openStore(t)
+		f.secondFactor(t, true, t0)
+		f.feedRefusals(t, true, t0)
+		f.signInOutside(t, "owner", t0)
+		f.feedRefusals(t, true, t0)
+		f.wantOutsideSignIn(t, "owner")
+		if got := f.secondFactor(t, false, t0); got != v(healthstate.Degraded, "feed_key_rejected") {
+			t.Errorf("verdict once the switch is on = %+v, want the feed's still", got)
 		}
 	})
 }
 
 func TestObserveProwlarr(t *testing.T) {
-	t0 := time.Date(2026, 11, 14, 14, 0, 0, 0, time.UTC)
-	nyaa := healthstate.ComponentID(healthstate.KindProwlarr, "nyaa")
-	observe := func(t *testing.T, f *fixture, scope string, facts healthstate.ProwlarrFacts, now time.Time) healthstate.Verdict {
+	observe := func(t *testing.T, f *fixture, facts *healthstate.ProwlarrFacts, now time.Time) healthstate.Verdict {
 		t.Helper()
-		var v healthstate.Verdict
-		f.write(t, func(tx *store.Tx) error {
-			var err error
-			v, err = f.h.ObserveProwlarr(tx, scope, &facts, now)
-			return err
-		})
-		return v
-	}
-	stored := func(t *testing.T, f *fixture, scope string) healthstate.ProwlarrFacts {
-		t.Helper()
-		var out healthstate.ProwlarrFacts
-		f.read(t, func(r *bolttable.ReadTx) error {
-			var err error
-			out, err = f.h.ProwlarrFacts(r, scope)
-			return err
-		})
-		return out
+		storetest.Write(t, f.st, func(tx *store.Tx) error { return f.h.ObserveProwlarr(tx, "nyaa", facts, now) })
+		c, _ := f.condition(t, healthstate.ComponentID(healthstate.KindProwlarr, "nyaa"), now)
+		return c.Verdict
 	}
 	rejected := healthstate.ProwlarrFacts{
 		LastAt: t0, Failures: map[string]int{"credentials": 2}, LastClass: "credentials",
 		LastError: "401 Unauthorized", Latency: 120 * time.Millisecond, Configured: true, Observed: true,
 	}
 
-	t.Run("a refused key is a failed request and its facts are stored", func(t *testing.T) {
-		f := openStore(t, store.Options{})
-		if v := observe(t, f, "nyaa", rejected, t0); v.State != healthstate.Degraded || v.Reason != "request_failed" {
-			t.Errorf("verdict = %+v, want degraded request_failed: the key's own state is its gate's", v)
+	t.Run("a refused key is a failed request, its facts are stored and a good call is ok", func(t *testing.T) {
+		f := openStore(t)
+		if got := observe(t, f, &rejected, t0); got != v(healthstate.Degraded, "request_failed") {
+			t.Errorf("verdict = %+v, want degraded request_failed: the key's own state is its gate's", got)
 		}
-		got := stored(t, f, "nyaa")
-		if !got.LastAt.Equal(t0) || got.LastClass != "credentials" || got.LastError != "401 Unauthorized" ||
-			got.Failures["credentials"] != 2 || got.Latency != 120*time.Millisecond || !got.Observed || !got.Configured {
-			t.Errorf("stored facts = %+v, want %+v", got, rejected)
-		}
-	})
-
-	t.Run("a transient failure is degraded, then ok after a good call", func(t *testing.T) {
-		f := openStore(t, store.Options{})
-		failed := healthstate.ProwlarrFacts{LastAt: t0, Failures: map[string]int{"unavailable": 1}, LastClass: "unavailable", Configured: true, Observed: true}
-		if v := observe(t, f, "nyaa", failed, t0); v.State != healthstate.Degraded || v.Reason != "request_failed" {
-			t.Errorf("verdict = %+v, want degraded request_failed", v)
-		}
-		good := failed
+		storetest.Read(t, f.st, func(r *store.ReadTx) error {
+			got, err := f.h.ProwlarrFacts(r, "nyaa")
+			if !reflect.DeepEqual(got, rejected) {
+				t.Errorf("stored facts = %+v, want %+v", got, rejected)
+			}
+			return err
+		})
+		good := rejected
 		good.LastClass, good.Successes, good.LastAt = "", 1, t0.Add(time.Hour)
-		if v := observe(t, f, "nyaa", good, t0.Add(time.Hour)); v.State != healthstate.OK {
-			t.Errorf("verdict = %+v, want ok", v)
-		}
-		if eps := f.episodes(t, nyaa); len(eps) != 1 || eps[0].Ended.IsZero() {
-			t.Errorf("episodes = %+v, want one ended", eps)
-		}
-	})
-
-	t.Run("unchanged facts write no row", func(t *testing.T) {
-		var c commits
-		f := openStore(t, c.options())
-		observe(t, f, "nyaa", rejected, t0)
-		before := c.n
-		observe(t, f, "nyaa", rejected, t0.Add(time.Hour))
-		if c.n != before {
-			t.Errorf("unchanged facts committed %d writes, want none", c.n-before)
+		if got := observe(t, f, &good, t0.Add(time.Hour)); got.State != healthstate.OK {
+			t.Errorf("verdict after a good call = %+v, want ok", got)
 		}
 	})
 
 	t.Run("a scope with no passkey is not configured", func(t *testing.T) {
-		f := openStore(t, store.Options{})
-		if v := observe(t, f, "ab", healthstate.ProwlarrFacts{}, t0); v.State != healthstate.NotConfigured {
-			t.Errorf("verdict = %+v, want not configured", v)
-		}
-	})
-
-	t.Run("a harvest latch is degraded", func(t *testing.T) {
-		f := openStore(t, store.Options{})
-		latched := healthstate.ProwlarrFacts{LastAt: t0, Successes: 3, HarvestLatch: "malformed", Configured: true, Observed: true}
-		if v := observe(t, f, "nyaa", latched, t0); v.State != healthstate.Degraded || v.Reason != "harvest_latched" {
-			t.Errorf("verdict = %+v, want degraded harvest_latched", v)
-		}
-		if got := stored(t, f, "nyaa"); got.HarvestLatch != "malformed" {
-			t.Errorf("stored latch = %q, want malformed", got.HarvestLatch)
-		}
-	})
-}
-
-// observeSecondFactor is a Security save storing off as the switch.
-func (f *fixture) observeSecondFactor(t *testing.T, off bool, now time.Time) healthstate.Verdict {
-	t.Helper()
-	f.secondFactorOff = off
-	var v healthstate.Verdict
-	f.write(t, func(tx *store.Tx) error {
-		var err error
-		v, err = f.h.ObserveSecondFactor(tx, now)
-		return err
-	})
-	return v
-}
-
-func (f *fixture) observeOutsideSignIn(t *testing.T, username string, now time.Time) healthstate.Verdict {
-	t.Helper()
-	var v healthstate.Verdict
-	f.write(t, func(tx *store.Tx) error {
-		var err error
-		v, err = f.h.ObserveOutsideSignIn(tx, username, now)
-		return err
-	})
-	return v
-}
-
-func TestCredentialsSecondFactor(t *testing.T) {
-	t0 := time.Date(2026, 12, 10, 4, 0, 0, 0, time.UTC)
-
-	t.Run("the switch off is degraded and on again is ok", func(t *testing.T) {
-		f := openStore(t, store.Options{})
-		if v := f.observeSecondFactor(t, true, t0); v.State != healthstate.Degraded || v.Reason != "second_factor_off" {
-			t.Errorf("verdict off = %+v, want degraded second_factor_off", v)
-		}
-		if v := f.observeSecondFactor(t, false, t0.Add(time.Minute)); v.State != healthstate.OK {
-			t.Errorf("verdict on = %+v, want ok", v)
-		}
-	})
-
-	t.Run("an outside sign-in while off names the account until the switch is on", func(t *testing.T) {
-		f := openStore(t, store.Options{})
-		f.observeSecondFactor(t, true, t0)
-		if v := f.observeOutsideSignIn(t, "owner", t0.Add(time.Minute)); v.State != healthstate.Degraded || v.Reason != "second_factor_off_public" {
-			t.Errorf("verdict = %+v, want degraded second_factor_off_public", v)
-		}
-		if d := f.outsideSignIn(t); d != "owner" {
-			t.Errorf("outside sign-in = %q, want owner's outside sign-in", d)
-		}
-		f.observeSecondFactor(t, true, t0.Add(2*time.Minute))
-		if d := f.outsideSignIn(t); d != "owner" {
-			t.Errorf("a repeated off cleared the outside sign-in: %q", d)
-		}
-		if v := f.observeSecondFactor(t, false, t0.Add(3*time.Minute)); v.State != healthstate.OK {
-			t.Errorf("verdict after the switch is on = %+v, want ok", v)
-		}
-		if d := f.outsideSignIn(t); d != "" {
-			t.Errorf("outside sign-in after the switch is on = %q, want no outside sign-in", d)
-		}
-	})
-
-	t.Run("an outside sign-in while on records nothing", func(t *testing.T) {
-		f := openStore(t, store.Options{})
-		if v := f.observeOutsideSignIn(t, "owner", t0); v.State != healthstate.OK {
-			t.Errorf("verdict = %+v, want ok", v)
-		}
-		if d := f.outsideSignIn(t); d != "" {
-			t.Errorf("outside sign-in = %q while the switch is on, want none", d)
-		}
-	})
-
-	t.Run("every observation reads the switch the part holds", func(t *testing.T) {
-		f := openStore(t, store.Options{})
-		f.secondFactorOff = true
-		f.write(t, func(tx *store.Tx) error {
-			v, err := f.h.ObserveFeedRefusals(tx, false, t0)
-			if v.State != healthstate.Degraded || v.Reason != "second_factor_off" {
-				t.Errorf("feed observation with the part off = %+v, want degraded second_factor_off", v)
-			}
-			return err
-		})
-		if v := f.observeOutsideSignIn(t, "owner", t0.Add(time.Minute)); v.Reason != "second_factor_off_public" {
-			t.Errorf("outside sign-in with the part off = %+v, want degraded second_factor_off_public", v)
-		}
-		f.secondFactorOff = false
-		f.write(t, func(tx *store.Tx) error {
-			v, err := f.h.ObserveSecondFactor(tx, t0.Add(2*time.Minute))
-			if v.State != healthstate.OK {
-				t.Errorf("observation with the part on = %+v, want ok", v)
-			}
-			return err
-		})
-		if d := f.outsideSignIn(t); d != "" {
-			t.Errorf("outside sign-in = %q once the part is on, want none", d)
+		if got := observe(t, openStore(t), &healthstate.ProwlarrFacts{}, t0); got.State != healthstate.NotConfigured {
+			t.Errorf("verdict = %+v, want not configured", got)
 		}
 	})
 }

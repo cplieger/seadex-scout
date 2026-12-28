@@ -293,4 +293,4 @@ func (t *Tables) CloseInterrupted(tx *store.Tx) error {
 const RunsKept = 90 * 24 * time.Hour
 
 // Prune deletes runs that finished RunsKept ago; an open one has no finish.
-var Prune = store.Prune("delete from runs where id in (select id from runs where finished_at > 0 and finished_at < ? limit ?)", RunsKept)
+var Prune = store.Prune("delete from runs where id in (select id from runs where finished_at > 0 and finished_at < ? limit ?)", RunsKept, store.TopicRuns)

@@ -50,11 +50,11 @@ func (st *Store) RunCare(ctx context.Context, now time.Time, beat func()) {
 	}
 }
 
-// Prune is the RetainFunc of statement, a delete that takes the oldest time
-// kept and the most rows it may delete.
-func Prune(statement string, kept time.Duration) RetainFunc {
+// Prune is the RetainFunc of statement, a delete of rows topics name, that
+// takes the oldest time kept and the most rows it may delete.
+func Prune(statement string, kept time.Duration, topics ...string) RetainFunc {
 	return func(tx *Tx, now time.Time) (bool, error) {
-		n, err := tx.Exec(statement, MillisOf(now.Add(-kept)), pruneBatch)
+		n, err := tx.ExecFor(topics, statement, MillisOf(now.Add(-kept)), pruneBatch)
 		return n == pruneBatch, err
 	}
 }

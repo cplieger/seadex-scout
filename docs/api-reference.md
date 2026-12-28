@@ -1,6 +1,6 @@
 # seadex-scout 0
 
-Wire version\: `0330046c6045c76d`
+Wire version\: `b59ac541bd340372`
 
 - [Overview](#overview)
 - [Shared concepts](#shared-concepts)
@@ -167,11 +167,9 @@ Wire version\: `0330046c6045c76d`
   - [Shape `GateHealth`](#shape-gatehealth)
   - [Shape `GatePool`](#shape-gatepool)
   - [Shape `GateState`](#shape-gatestate)
-  - [Shape `GrabBackfill`](#shape-grabbackfill)
   - [Shape `GrabRecord`](#shape-grabrecord)
   - [Shape `GrabSource`](#shape-grabsource)
   - [Shape `GrabState`](#shape-grabstate)
-  - [Shape `GrabStep`](#shape-grabstep)
   - [Shape `HarvestLatch`](#shape-harvestlatch)
   - [Shape `Health`](#shape-health)
   - [Shape `HealthDetail`](#shape-healthdetail)
@@ -222,7 +220,6 @@ Wire version\: `0330046c6045c76d`
   - [Shape `PassStarted`](#shape-passstarted)
   - [Shape `PhaseDuration`](#shape-phaseduration)
   - [Shape `PlaceCause`](#shape-placecause)
-  - [Shape `ProblemEpisode`](#shape-problemepisode)
   - [Shape `ProwlarrClass`](#shape-prowlarrclass)
   - [Shape `ProwlarrDetail`](#shape-prowlarrdetail)
   - [Shape `ProwlarrFailures`](#shape-prowlarrfailures)
@@ -235,12 +232,10 @@ Wire version\: `0330046c6045c76d`
   - [Shape `ReportKind`](#shape-reportkind)
   - [Shape `ReportLink`](#shape-reportlink)
   - [Shape `RestoreItem`](#shape-restoreitem)
-  - [Shape `RestoredKey`](#shape-restoredkey)
   - [Shape `RunOutcome`](#shape-runoutcome)
   - [Shape `RunRow`](#shape-runrow)
   - [Shape `RunningPass`](#shape-runningpass)
   - [Shape `Scope`](#shape-scope)
-  - [Shape `SeaDexDetail`](#shape-seadexdetail)
   - [Shape `SeaDexFilter`](#shape-seadexfilter)
   - [Shape `SeaDexRecord`](#shape-seadexrecord)
   - [Shape `SeaDexRelease`](#shape-seadexrelease)
@@ -258,7 +253,6 @@ Wire version\: `0330046c6045c76d`
   - [Shape `SinceMark`](#shape-sincemark)
   - [Shape `SkippedArr`](#shape-skippedarr)
   - [Shape `StartKind`](#shape-startkind)
-  - [Shape `StoreMismatch`](#shape-storemismatch)
   - [Shape `StoreVerify`](#shape-storeverify)
   - [Shape `Tag`](#shape-tag)
   - [Shape `TagState`](#shape-tagstate)
@@ -400,13 +394,13 @@ A body read that fails after the headers, under rule 6 or 7, is `truncated`, or 
 
 ## Area `activity`
 
-The activity log\: passes, problems and grab records, newest first, one page at a time.
+The activity log\: passes and the grabs of the last week, newest first, one page at a time.
 
 ### `GET /api/v1/activity` activity.list
 
 The activity log
 
-Finished runs, problem episodes and grab records, newest first in change order, one page at a time. kind, given once per kind, keeps pass, problem or grab rows; entry keeps one AniList id's grab records; since=mark keeps the rows above the owner's mark and adds totals.
+Finished runs and the grabs of the last week, newest first, one page at a time. kind, given once per kind, keeps pass or grab rows; entry keeps one AniList id's grabs; since=mark keeps the rows after the time of the owner's mark and adds totals.
 
 Access\: an API key with scope `read`
 
@@ -418,7 +412,7 @@ Parameters of activity.list
 | --- | --- | --- | --- | --- | --- |
 | `entry` | query | no | integer | `1` to `2147483647` | |
 | `since` | query | no | [`SinceMark`](#shape-sincemark) | | |
-| `kind` | query | no | array of [`ActivityFilter`](#shape-activityfilter) | `1` to `3` items; unique items; one name=value per element | |
+| `kind` | query | no | array of [`ActivityFilter`](#shape-activityfilter) | `1` to `2` items; unique items; one name=value per element | |
 | `cursor` | query | no | string | at most `1416` bytes | |
 | `limit` | query | no | integer | `1` to `200` | |
 
@@ -452,7 +446,7 @@ Errors of activity.list
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
 | 503 | `sealing_key_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Wait for the server's sealing key to load, then retry. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ## Area `arr_tags`
@@ -496,7 +490,7 @@ Errors of arr\_tags.list
 | 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ## Area `bootstrap`
@@ -540,7 +534,7 @@ Errors of bootstrap.get
 | 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ## Area `dismissals`
@@ -600,7 +594,7 @@ Errors of dismissals.bulk\_clear
 | 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ### `POST /api/v1/triage/dismissals` dismissals.bulk\_set
@@ -657,7 +651,7 @@ Errors of dismissals.bulk\_set
 | 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ### `DELETE /api/v1/triage/dismissals/{al_id}/{arr}` dismissals.clear
@@ -709,7 +703,7 @@ Errors of dismissals.clear
 | 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ### `PUT /api/v1/triage/dismissals/{al_id}/{arr}` dismissals.set
@@ -771,7 +765,7 @@ Errors of dismissals.set
 | 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ## Area `display`
@@ -835,7 +829,7 @@ Errors of display.save
 | 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ## Area `entries`
@@ -846,7 +840,7 @@ One AniList entry with its copies, a re-check of that entry, and a read-only che
 
 One AniList entry
 
-The entry's copies (hidden ones included), dismissals, SeaDex record, mapping, arr items, override and each copy's newest 20 grab records. 404 not\_found when nothing the store holds names the id.
+The entry's copies (hidden ones included), dismissals, SeaDex record, mapping, arr items, override and each copy's grabs of the last week. 404 not\_found when nothing the store holds names the id.
 
 Access\: an API key with scope `read`
 
@@ -886,7 +880,7 @@ Errors of entries.get
 | 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ### `POST /api/v1/entries/{al_id}/recheck` entries.recheck
@@ -941,7 +935,7 @@ Errors of entries.recheck
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
 | 503 | `queue_full` | yes | no | | [the error envelope](#the-error-envelope) | Retry after the running passes finish. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ### `POST /api/v1/entries/{al_id}/verify` entries.verify
@@ -996,7 +990,7 @@ Errors of entries.verify
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
 | 503 | `queue_full` | yes | no | | [the error envelope](#the-error-envelope) | Retry after the running passes finish. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ## Area `events`
@@ -1007,7 +1001,7 @@ The live stream of change events that tell the web UI which views to read again.
 
 Live change events
 
-A text/event-stream sending one changed frame per commit that changes a kind, {store\_epoch, rev, kinds}, and {store\_epoch, kinds} with no rev naming an in-memory kind\: store\_health when the store's own health changes, run\_progress when the pass queue or the running pass's phase or step changes, after either of which GET /api/v1/health is read again. A caller holding (E, R) ignores a frame of epoch E with rev \<= R and otherwise reads again each view holding a kind the frame names; a frame of another epoch means reading every view again. Holding the stream is not session activity. It ends with its session or key\: at a sign-out, revoke or expiry.
+A text/event-stream sending one changed frame per commit that changes a kind, {store\_epoch, rev, kinds}, and {store\_epoch, kinds} with no rev naming an in-memory kind\: store\_health when the store's own health changes, run\_progress when the pass queue or the running pass's phase or step changes, gate\_state when an upstream's gate changes, after each of which GET /api/v1/health is read again, and grabs when what an arr says of its downloads changes. A caller holding (E, R) ignores a frame of epoch E with rev \<= R and otherwise reads again each view holding a kind the frame names; a frame of another epoch means reading every view again. Holding the stream is not session activity. It ends with its session or key\: at a sign-out, revoke or expiry.
 
 Access\: an API key with scope `read`, not counted as session activity
 
@@ -1088,7 +1082,7 @@ Errors of feed.get
 | 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ## Area `feed_keys`
@@ -1151,7 +1145,7 @@ Errors of feed\_keys.create
 | 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ### `GET /api/v1/feed/keys` feed\_keys.list
@@ -1191,7 +1185,7 @@ Errors of feed\_keys.list
 | 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ### `PATCH /api/v1/feed/keys/{id}` feed\_keys.rename
@@ -1250,7 +1244,7 @@ Errors of feed\_keys.rename
 | 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ### `DELETE /api/v1/feed/keys/{id}` feed\_keys.revoke
@@ -1303,18 +1297,18 @@ Errors of feed\_keys.revoke
 | 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ## Area `health`
 
-Each health component's state and problem episodes, the notices that stand, and the pass queue.
+Each health component's state, the notices that stand, and the pass queue.
 
 ### `GET /api/v1/health/{component}` health.get
 
 One health component
 
-The component named by an id from GET /api/v1/health, escaped as one path segment, with its problem episodes of the last 90 days. 404 not\_found for an id the configuration does not hold.
+The component named by an id from GET /api/v1/health, escaped as one path segment, with the facts of its kind. 404 not\_found for an id the configuration does not hold.
 
 Access\: an API key with scope `read`
 
@@ -1354,14 +1348,14 @@ Errors of health.get
 | 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ### `GET /api/v1/health` health.list
 
 Every health component
 
-Each component's state, reason, since and open problem episode, with its arr failure where it has one, and the notices that stand, a store reset or restore of the last 7 days; and the executor's work from its memory\: the running pass's id, kind, phase, step and start, and each queued request's id and kind.
+Each component's state, reason and since, with its arr failure where it has one, and the notices that stand, such as a store restore of the last 7 days; and the executor's work from its memory\: the running pass's id, kind, phase, step and start, and each queued request's id and kind.
 
 Access\: an API key with scope `read`
 
@@ -1394,7 +1388,7 @@ Errors of health.list
 | 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ## Area `ignore`
@@ -1449,7 +1443,7 @@ Errors of ignore.clear
 | 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ### `PUT /api/v1/settings/filters/ignore/{al_id}` ignore.set
@@ -1502,7 +1496,7 @@ Errors of ignore.set
 | 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ## Area `last_seen`
@@ -1561,7 +1555,7 @@ Errors of last\_seen.set
 | 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ### `POST /api/v1/me/last-seen/undo` last\_seen.undo
@@ -1619,7 +1613,7 @@ Errors of last\_seen.undo
 | 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ## Area `library`
@@ -1681,7 +1675,7 @@ Errors of library.counts
 | 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ### `GET /api/v1/library/export` library.export
@@ -1743,14 +1737,14 @@ Errors of library.export
 | 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ### `GET /api/v1/library` library.get
 
 The library
 
-One page of the copies the query matches, in its order, each with its judgement, offers, current grab record, its dismissal while one is in force and whether it is new since the owner's mark. need, seen, arr, verdict and action are given once per value; alt absent reads the owner's Display setting. With q and no sort the rows come by rank\: an equal AniList id, then a title prefix, then other matches.
+One page of the copies the query matches, in its order, each with its judgement, offers, current grab, its dismissal while one is in force and whether it is new since the owner's mark. need, seen, arr, verdict and action are given once per value; alt absent reads the owner's Display setting. With q and no sort the rows come by rank\: an equal AniList id, then a title prefix, then other matches.
 
 Access\: an API key with scope `read`
 
@@ -1806,7 +1800,7 @@ Errors of library.get
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
 | 503 | `sealing_key_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Wait for the server's sealing key to load, then retry. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ## Area `meta`
@@ -1897,7 +1891,7 @@ Errors of overrides.delete
 | 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ### `GET /api/v1/overrides/export` overrides.export
@@ -1938,7 +1932,7 @@ Errors of overrides.export
 | 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ### `POST /api/v1/overrides/import` overrides.import
@@ -1996,7 +1990,7 @@ Errors of overrides.import
 | 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ### `GET /api/v1/overrides` overrides.list
@@ -2036,7 +2030,7 @@ Errors of overrides.list
 | 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ### `POST /api/v1/overrides/{al_id}/preview` overrides.preview
@@ -2096,7 +2090,7 @@ Errors of overrides.preview
 | 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ### `PUT /api/v1/overrides/{al_id}` overrides.save
@@ -2159,7 +2153,7 @@ Errors of overrides.save
 | 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ## Area `passes`
@@ -2274,7 +2268,7 @@ Errors of passes.start
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
 | 503 | `queue_full` | yes | no | | [the error envelope](#the-error-envelope) | Retry after the running passes finish. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ## Area `releases`
@@ -2285,7 +2279,7 @@ The releases the feed served, with each one's grab state, newest first, one page
 
 The releases the feed served
 
-Feed items of the last 14 days with each copy they are for and that arr's current grab record, newest first, one page at a time; total and offset are counted over the same filters. A status naming no grab state, not\_grabbed or unknown answers 400 bad\_query.
+Feed items of the last 14 days with each copy they are for and that arr's current grab, newest first, one page at a time; total and offset are counted over the same filters. A copy is unknown while its arr has not answered. A status naming no grab state, not\_grabbed or unknown answers 400 bad\_query.
 
 Access\: an API key with scope `read`
 
@@ -2298,7 +2292,7 @@ Parameters of releases.list
 | `q` | query | no | string | at most `200` bytes | |
 | `tracker` | query | no | [`TrackerFilter`](#shape-trackerfilter) | | |
 | `library` | query | no | [`LibraryFilter`](#shape-libraryfilter) | | |
-| `status` | query | no | array of [`ReleaseStatus`](#shape-releasestatus) | `1` to `18` items; unique items; one name=value per element | |
+| `status` | query | no | array of [`ReleaseStatus`](#shape-releasestatus) | `1` to `15` items; unique items; one name=value per element | |
 | `arr` | query | no | [`Arr`](#shape-arr) | | |
 | `seadex` | query | no | [`SeaDexFilter`](#shape-seadexfilter) | | |
 | `cursor` | query | no | string | at most `1416` bytes | |
@@ -2334,7 +2328,7 @@ Errors of releases.list
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
 | 503 | `sealing_key_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Wait for the server's sealing key to load, then retry. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ## Area `settings`
@@ -2385,7 +2379,7 @@ Errors of settings.get
 | 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ### `PUT /api/v1/log-level` settings.log\_level
@@ -2507,7 +2501,7 @@ Errors of settings.save
 | 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ### `POST /api/v1/settings/connections/{arr}/test` settings.test\_connection
@@ -2572,13 +2566,13 @@ Errors of settings.test\_connection
 
 ## Area `store`
 
-A read-only check of the store, and a backup download, which holds every credential hash and needs a recent sign-in.
+A read-only check of the store, and a backup download, which needs a recent sign-in.
 
 ### `GET /api/v1/store/backup` store.backup
 
 Download a backup of the store
 
-A consistent copy of the store file, taken now, as an attachment named `seadex-scout-<UTC>.db`. It holds the device keys and every credential hash, so only the owner's session, signed in or confirmed within the last 10 minutes, may download it. One verify or backup download runs at a time; a download waits for the running one.
+A consistent copy of the store, taken now, as an attachment named `seadex-scout-<UTC>.db`\: the settings, the overrides, the dismissals, the feed and the history, and each feed key's name, hash and first and last characters. It holds no account and no sign-in, which lie in a file of their own, no stored secret, and nothing the next full check reads again. Only the owner's session, signed in or confirmed within the last 10 minutes, may download it. One verify or backup download runs at a time; a download waits for the running one.
 
 Access\: a signed-in session, authenticated recently, a person's own session and never an API key
 
@@ -2618,7 +2612,7 @@ Errors of store.backup
 
 Verify the store
 
-Rescans every table and lists each table, index or counter whose stored state differs from its rows, repairing nothing. One verify or backup download runs at a time\: a verify sent while one runs answers 409 job\_running at once and changes nothing.
+Reads the whole store and lists each fault it finds, none in a sound one, repairing nothing. One verify or backup download runs at a time\: a verify sent while one runs answers 409 job\_running at once and changes nothing.
 
 Access\: an API key with scope `admin`
 
@@ -2661,7 +2655,7 @@ Errors of store.verify
 | 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ## Area `tags`
@@ -2670,7 +2664,7 @@ Every SeaDex tag with its torrent count and state.
 
 ### `GET /api/v1/tags` tags.list
 
-The SeaDex tag census
+SeaDex's tags
 
 Every SeaDex tag with its torrent count and state, most used first, and each tag the filters name.
 
@@ -2705,7 +2699,7 @@ Errors of tags.list
 | 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
 | 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
-| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Restart seadex-scout to rebuild derived state; restore /config from backup if it persists. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
 ## Shapes
@@ -2736,11 +2730,11 @@ Members of Activity
 
 ### Shape `ActivityFilter`
 
-Type\: one of `"pass"`, `"problem"`, `"grab"`
+Type\: one of `"pass"`, `"grab"`
 
 ### Shape `ActivityKind`
 
-Type\: one of `"pass"`, `"problem"`, `"grab"`, `"grab_backfill"`
+Type\: one of `"pass"`, `"grab"`
 
 ### Shape `ActivityRow`
 
@@ -2750,12 +2744,9 @@ Members of ActivityRow
 
 | Member | Type | Required | Constraints |
 | --- | --- | --- | --- |
-| `backfill` | [`GrabBackfill`](#shape-grabbackfill) | no | |
 | `grab` | [`GrabRecord`](#shape-grabrecord) | no | |
 | `kind` | [`ActivityKind`](#shape-activitykind) | yes | |
-| `problem` | [`ProblemEpisode`](#shape-problemepisode) | no | |
 | `run` | [`RunRow`](#shape-runrow) | no | |
-| `seq` | integer | yes | `0` to `9007199254740991` |
 
 ### Shape `ActivityTotals`
 
@@ -2767,8 +2758,6 @@ Members of ActivityTotals
 | --- | --- | --- | --- |
 | `copies_removed` | integer | yes | `0` to `9007199254740991` |
 | `grabs` | integer | yes | `0` to `9007199254740991` |
-| `problems_ended` | integer | yes | `0` to `9007199254740991` |
-| `problems_open` | integer | yes | `0` to `9007199254740991` |
 
 ### Shape `Arr`
 
@@ -3001,7 +2990,7 @@ Type\: one of `"dropped"`, `"stopping"`
 
 ### Shape `ChangeKind`
 
-Type\: one of `"copy"`, `"entry"`, `"dismissal"`, `"grabs"`, `"grab_batch"`, `"runs"`, `"health"`, `"problems"`, `"last_seen"`, `"settings"`, `"overrides"`, `"feed_keys"`, `"security_log"`, `"feed"`, `"upstream"`, `"tags"`, `"arr_tags"`, `"store_health"`, `"run_progress"`, `"gate_state"`
+Type\: one of `"copy"`, `"entry"`, `"dismissal"`, `"grabs"`, `"grab_batch"`, `"runs"`, `"health"`, `"last_seen"`, `"settings"`, `"overrides"`, `"feed_keys"`, `"security_log"`, `"feed"`, `"upstream"`, `"arr_tags"`, `"store_health"`, `"run_progress"`, `"gate_state"`
 
 ### Shape `Changed`
 
@@ -3047,8 +3036,6 @@ Members of Component
 | --- | --- | --- | --- |
 | `arr` | [`Arr`](#shape-arr) | no | |
 | `condition` | string | no | |
-| `corrupt` | array of string | no | |
-| `episode` | [`ProblemEpisode`](#shape-problemepisode) | no | |
 | `failure` | [`ArrFailure`](#shape-arrfailure) | no | |
 | `gate` | [`GateState`](#shape-gatestate) | no | |
 | `id` | string | yes | |
@@ -3712,20 +3699,6 @@ Members of GateState
 | `pool` | [`GatePool`](#shape-gatepool) | no | |
 | `until` | string | no | format `"date-time"` |
 
-### Shape `GrabBackfill`
-
-An answer may carry members not listed here; a client ignores them.
-
-Members of GrabBackfill
-
-| Member | Type | Required | Constraints |
-| --- | --- | --- | --- |
-| `arr` | [`Arr`](#shape-arr) | yes | |
-| `at` | string | yes | format `"date-time"` |
-| `count` | integer | yes | `0` to `9007199254740991` |
-| `oldest` | string | yes | format `"date-time"` |
-| `top_id` | integer | yes | `1` to `9007199254740991` |
-
 ### Shape `GrabRecord`
 
 An answer may carry members not listed here; a client ignores them.
@@ -3736,25 +3709,18 @@ Members of GrabRecord
 | --- | --- | --- | --- |
 | `al_id` | integer | no | `1` to `2147483647` |
 | `arr` | [`Arr`](#shape-arr) | yes | |
-| `baseline` | boolean | yes | |
-| `created_at` | string | yes | format `"date-time"` |
-| `end_message` | string | no | |
-| `ended_at` | string | no | format `"date-time"` |
-| `episode_count` | integer | yes | `0` to `9007199254740991` |
+| `at` | string | no | format `"date-time"` |
 | `failure` | [`ArrFailure`](#shape-arrfailure) | no | |
 | `grabbed_at` | string | no | format `"date-time"` |
-| `id` | integer | yes | `1` to `9007199254740991` |
-| `imported_count` | integer | yes | `0` to `9007199254740991` |
+| `id` | string | yes | |
 | `in_progress` | boolean | yes | |
 | `indexer` | string | no | |
 | `item` | integer | no | `-9007199254740991` to `9007199254740991` |
+| `message` | string | no | |
 | `progress` | integer | no | `-9007199254740991` to `9007199254740991` |
 | `rejections` | array of string | no | |
-| `seq` | integer | yes | `0` to `9007199254740991` |
 | `source` | [`GrabSource`](#shape-grabsource) | yes | |
 | `state` | [`GrabState`](#shape-grabstate) | yes | |
-| `state_at` | string | yes | format `"date-time"` |
-| `step` | [`GrabStep`](#shape-grabstep) | no | |
 | `step_message` | array of string | no | |
 | `tier` | string | no | |
 | `title` | string | yes | |
@@ -3765,11 +3731,7 @@ Type\: one of `"ui"`, `"feed"`, `"arr"`
 
 ### Shape `GrabState`
 
-Type\: one of `"sending"`, `"unconfirmed"`, `"grabbed"`, `"downloading"`, `"downloaded"`, `"import_blocked"`, `"download_failed"`, `"not_in_queue"`, `"never_queued"`, `"untracked"`, `"imported"`, `"failed"`, `"ignored"`, `"replaced"`, `"refused"`, `"not_seen"`
-
-### Shape `GrabStep`
-
-Type\: one of `"downloading"`, `"downloaded"`, `"import_blocked"`, `"download_failed"`
+Type\: one of `"sending"`, `"unconfirmed"`, `"grabbed"`, `"downloading"`, `"downloaded"`, `"import_blocked"`, `"download_failed"`, `"not_in_queue"`, `"imported"`, `"failed"`, `"ignored"`, `"refused"`, `"not_seen"`
 
 ### Shape `HarvestLatch`
 
@@ -3803,10 +3765,8 @@ Members of HealthDetail
 | `build` | string | yes | |
 | `component` | [`Component`](#shape-component) | yes | |
 | `credentials` | [`CredentialsDetail`](#shape-credentialsdetail) | no | |
-| `episodes` | array of [`ProblemEpisode`](#shape-problemepisode) or null | yes | |
 | `prowlarr` | [`ProwlarrDetail`](#shape-prowlarrdetail) | no | |
 | `rev` | integer | yes | `0` to `9007199254740991` |
-| `seadex` | [`SeaDexDetail`](#shape-seadexdetail) | no | |
 | `seq` | integer | yes | `0` to `9007199254740991` |
 | `store_epoch` | string | yes | |
 | `walk` | [`ArrWalkDetail`](#shape-arrwalkdetail) | no | |
@@ -4063,7 +4023,6 @@ Members of Notice
 | --- | --- | --- | --- |
 | `at` | string | no | format `"date-time"` |
 | `backup_at` | string | no | format `"date-time"` |
-| `keys` | array of [`RestoredKey`](#shape-restoredkey) | no | |
 | `kind` | [`NoticeKind`](#shape-noticekind) | yes | |
 
 ### Shape `NoticeKind`
@@ -4287,24 +4246,6 @@ Members of PhaseDuration
 
 Type\: one of `"not_placed"`, `"order_no_mapping_id"`, `"order_no_sonarr_id"`, `"order_not_in_order"`
 
-### Shape `ProblemEpisode`
-
-An answer may carry members not listed here; a client ignores them.
-
-Members of ProblemEpisode
-
-| Member | Type | Required | Constraints |
-| --- | --- | --- | --- |
-| `arr` | [`Arr`](#shape-arr) | no | |
-| `component` | string | yes | |
-| `condition` | string | no | |
-| `ended` | string | no | format `"date-time"` |
-| `failure` | [`ArrFailure`](#shape-arrfailure) | no | |
-| `id` | integer | yes | `1` to `9007199254740991` |
-| `reason` | string | no | |
-| `started` | string | yes | format `"date-time"` |
-| `worst` | [`HealthState`](#shape-healthstate) | yes | |
-
 ### Shape `ProwlarrClass`
 
 Type\: one of `"credentials"`, `"rate_limited"`, `"malformed"`, `"rejected"`, `"unavailable"`
@@ -4384,7 +4325,7 @@ Members of ReleaseItem
 
 ### Shape `ReleaseStatus`
 
-Type\: one of `"not_grabbed"`, `"sending"`, `"unconfirmed"`, `"grabbed"`, `"downloading"`, `"downloaded"`, `"import_blocked"`, `"download_failed"`, `"not_in_queue"`, `"never_queued"`, `"untracked"`, `"imported"`, `"failed"`, `"ignored"`, `"replaced"`, `"refused"`, `"not_seen"`, `"unknown"`
+Type\: one of `"not_grabbed"`, `"sending"`, `"unconfirmed"`, `"grabbed"`, `"downloading"`, `"downloaded"`, `"import_blocked"`, `"download_failed"`, `"not_in_queue"`, `"imported"`, `"failed"`, `"ignored"`, `"refused"`, `"not_seen"`, `"unknown"`
 
 ### Shape `Releases`
 
@@ -4430,18 +4371,6 @@ Members of RestoreItem
 | --- | --- | --- | --- |
 | `al_id` | integer | yes | `1` to `2147483647` |
 | `arr` | [`Arr`](#shape-arr) | yes | |
-
-### Shape `RestoredKey`
-
-An answer may carry members not listed here; a client ignores them.
-
-Members of RestoredKey
-
-| Member | Type | Required | Constraints |
-| --- | --- | --- | --- |
-| `created_at` | string | yes | format `"date-time"` |
-| `kind` | string | yes | |
-| `name` | string | yes | |
 
 ### Shape `RunOutcome`
 
@@ -4494,16 +4423,6 @@ Members of RunningPass
 ### Shape `Scope`
 
 Type\: one of `"season"`, `"episodes"`
-
-### Shape `SeaDexDetail`
-
-An answer may carry members not listed here; a client ignores them.
-
-Members of SeaDexDetail
-
-| Member | Type | Required | Constraints |
-| --- | --- | --- | --- |
-| `tags_dropped` | integer | yes | `0` to `9007199254740991` |
 
 ### Shape `SeaDexFilter`
 
@@ -4681,19 +4600,6 @@ Members of SkippedArr
 
 Type\: one of `"tick"`, `"reconcile"`, `"reevaluate"`
 
-### Shape `StoreMismatch`
-
-An answer may carry members not listed here; a client ignores them.
-
-Members of StoreMismatch
-
-| Member | Type | Required | Constraints |
-| --- | --- | --- | --- |
-| `extra` | integer | yes | `0` to `9007199254740991` |
-| `missing` | integer | yes | `0` to `9007199254740991` |
-| `name` | string | yes | |
-| `undecodable` | integer | yes | `0` to `9007199254740991` |
-
 ### Shape `StoreVerify`
 
 An answer may carry members not listed here; a client ignores them.
@@ -4702,7 +4608,7 @@ Members of StoreVerify
 
 | Member | Type | Required | Constraints |
 | --- | --- | --- | --- |
-| `mismatches` | array of [`StoreMismatch`](#shape-storemismatch) or null | yes | |
+| `faults` | array of string or null | yes | |
 
 ### Shape `Tag`
 
@@ -4713,15 +4619,13 @@ Members of Tag
 | Member | Type | Required | Constraints |
 | --- | --- | --- | --- |
 | `count` | integer | yes | `0` to `9007199254740991` |
-| `first_seen` | string | no | format `"date-time"` |
-| `gone_since` | string | no | format `"date-time"` |
 | `label` | string | yes | |
 | `state` | [`TagState`](#shape-tagstate) | yes | |
 | `tag` | string | yes | |
 
 ### Shape `TagState`
 
-Type\: one of `"in_use"`, `"no_longer_used"`, `"not_seen"`
+Type\: one of `"in_use"`, `"not_in_seadex"`
 
 ### Shape `Tags`
 
@@ -4784,4 +4688,4 @@ Members of Work
 | `queued` | array of [`QueuedPass`](#shape-queuedpass) or null | yes | |
 | `running` | [`RunningPass`](#shape-runningpass) | no | |
 
-Generated by wiregen from the OpenAPI document; wire version `0330046c6045c76d`.
+Generated by wiregen from the OpenAPI document; wire version `b59ac541bd340372`.

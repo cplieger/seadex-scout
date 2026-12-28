@@ -68,13 +68,6 @@ func (*Tables) PutLibraryItem(tx *store.Tx, it *library.Item) error {
 	return err
 }
 
-// DeleteLibraryItem deletes arr's stored item id, keeping the arr's other
-// items; it reports whether one was stored.
-func (*Tables) DeleteLibraryItem(tx *store.Tx, arr string, id int) (bool, error) {
-	n, err := tx.ExecFor(itemTopics, "delete from library_items where arr = ? and id = ?", arr, id)
-	return n > 0, err
-}
-
 // SameItem reports whether a and b store as the same library row.
 func SameItem(a, b *library.Item) bool {
 	ja, erra := json.Marshal(a)

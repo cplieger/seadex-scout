@@ -40,6 +40,9 @@ func (a *Answer) doubt() bool {
 	return a.Code == AnswerUnknown || a.Code == AnswerInterrupted || a.Failure.MayHaveRun
 }
 
+// refusal reports whether the arr did not take the release.
+func (a *Answer) refusal() bool { return a.Code != AnswerGrabbed && !a.doubt() }
+
 // Attempt is one grab the scout sent. Verdict and Rejections are the arr's
 // word on the release when it was offered; Answer is nil while none came.
 type Attempt struct {
@@ -86,21 +89,27 @@ func (l *Log) Request(tx *store.Tx, a *Attempt) (uint64, error) {
 	kept.Rejections = l.redact.All(a.Rejections)
 	id, err := tx.Insert("insert into grab_attempts (arr, al_id, requested_at, body) values (?, ?, ?, ?)",
 		a.Copy.Arr, a.Copy.AniListID, store.MillisOf(l.now()), store.JSON(&kept))
+	if err != nil {
+		return 0, err
+	}
 	tx.Changed(topicGrabs...)
-	return id, err
+	tx.Line(slog.LevelInfo, "grab requested", "attempt", id, "arr", a.Copy.Arr, "al_id", a.Copy.AniListID,
+		"title", logattr.Text(a.Title), "indexer", logattr.Text(a.Indexer))
+	return id, nil
 }
 
 // Answer stores the arr's answer to attempt id, and wakes the watch, which
-// reads what the arr made of it.
-func (l *Log) Answer(tx *store.Tx, id uint64, a Answer) error {
+// reads what the arr made of it. An attempt already answered keeps its answer.
+func (l *Log) Answer(tx *store.Tx, id uint64, a Answer) error { //nolint:gocritic // hugeParam: a is a copy, so the caller keeps its own words
 	a.Failure = a.Failure.Redacted(l.redact)
-	if _, err := tx.ExecFor(topicGrabs, "update grab_attempts set answer = ?, answered_at = ? where id = ? and answer is null",
-		store.JSON(&a), store.MillisOf(l.now()), id); err != nil {
+	n, err := tx.ExecFor(topicGrabs, "update grab_attempts set answer = ?, answered_at = ? where id = ? and answer is null",
+		store.JSON(&a), store.MillisOf(l.now()), id)
+	if err != nil || n == 0 {
 		return err
 	}
 	level := slog.LevelInfo
 	args := []any{"attempt", id, "answer", logattr.Text(a.Code)}
-	if a.Code != AnswerGrabbed {
+	if a.refusal() {
 		level = slog.LevelWarn
 	}
 	if a.Failure.Code != "" {
@@ -129,16 +138,18 @@ func (l *Log) Interrupt(tx *store.Tx) error {
 }
 
 // Prune deletes attempts older than Kept.
-var Prune = store.Prune("delete from grab_attempts where id in (select id from grab_attempts where requested_at < ? limit ?)", Kept)
+var Prune = store.Prune("delete from grab_attempts where id in (select id from grab_attempts where requested_at < ? limit ?)", Kept, store.TopicGrabs)
 
 const selectAttempts = "select id, arr, al_id, requested_at, answered_at, body, answer from grab_attempts "
 
-func scanAttempt(scan store.Scan) (a Attempt, err error) {
+func scanAttempt(scan store.Scan) (Attempt, error) {
+	var a Attempt
 	var requested, answered store.Millis
 	var id uint64
 	var k view.Key
 	var answer *string
-	if err = scan(&id, &k.Arr, &k.AniListID, &requested, &answered, store.JSON(&a), &answer); err != nil {
+	err := scan(&id, &k.Arr, &k.AniListID, &requested, &answered, store.JSON(&a), &answer)
+	if err != nil {
 		return a, err
 	}
 	a.ID, a.Copy, a.RequestedAt, a.AnsweredAt = id, k, requested.Time(), answered.TimeOrZero()
@@ -158,7 +169,7 @@ func (*Log) LastAttempt(r *store.ReadTx, k view.Key) (a Attempt, found bool, err
 func (a *Attempt) state(now time.Time, read bool) (s State, inProgress bool) {
 	open := now.Sub(a.RequestedAt) < CallWindow
 	switch {
-	case a.Answer != nil && a.Answer.Code != AnswerGrabbed && !a.Answer.doubt():
+	case a.Answer != nil && a.Answer.refusal():
 		return Refused, false
 	case !open && read:
 		return NotSeen, false

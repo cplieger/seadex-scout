@@ -9,7 +9,7 @@ import type {
   Envelope,
   FeedWithheld,
   GrabSource,
-  GrabStep,
+  GrabState,
   HarvestLatch,
   HealthState,
   HiddenReason,
@@ -58,9 +58,7 @@ export const arrLabel = (v: Arr): string => ARR_LABELS[v];
 
 const ACTIVITY_KIND: Labels<ActivityKind> = {
   pass: "Check",
-  problem: "Problem",
   grab: "Grab",
-  grab_backfill: "Earlier grabs",
 };
 export const activityKindLabel = (v: ActivityKind): string => ACTIVITY_KIND[v];
 
@@ -197,13 +195,22 @@ const GRAB_SOURCE: Labels<GrabSource> = {
 };
 export const grabSourceLabel = (v: GrabSource): string => GRAB_SOURCE[v];
 
-const GRAB_STEP: Labels<GrabStep> = {
+const GRAB_STATE: Labels<GrabState> = {
+  sending: "Sending",
+  unconfirmed: "Not confirmed",
+  refused: "Refused",
+  not_seen: "Not grabbed",
+  grabbed: "Grabbed",
   downloading: "Downloading",
   downloaded: "Downloaded, importing",
   import_blocked: "Import blocked",
   download_failed: "Download failed",
+  not_in_queue: "Not in the queue",
+  imported: "Imported",
+  failed: "Failed",
+  ignored: "Ignored",
 };
-export const grabStepLabel = (v: GrabStep): string => GRAB_STEP[v];
+export const grabStateLabel = (v: GrabState): string => GRAB_STATE[v];
 
 const HEALTH_STATE: Labels<HealthState> = {
   ok: "OK",
@@ -356,8 +363,7 @@ export const securityLogKindLabel = (v: SecurityLogKind): string => SECURITY_LOG
 
 const TAG_STATE: Labels<TagState> = {
   in_use: "in use",
-  no_longer_used: "no longer used",
-  not_seen: "not seen in SeaDex yet",
+  not_in_seadex: "not used in SeaDex now",
 };
 export const tagStateLabel = (v: TagState): string => TAG_STATE[v];
 

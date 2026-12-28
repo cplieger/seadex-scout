@@ -146,8 +146,8 @@ func (rd *Reads) releasesIn(r *store.ReadTx, q *indexer.ReleaseQuery, f *release
 			if !f.item(&it) {
 				return it, false, nil
 			}
-			err := rd.releaseCopies(r, grabs, rel, &it)
-			return it, err == nil && f.lines(it.Copies, grabs), err
+			cerr := rd.releaseCopies(r, grabs, rel, &it)
+			return it, cerr == nil && f.lines(it.Copies, grabs), cerr
 		})
 	}
 	p, err := page(q)

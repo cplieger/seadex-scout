@@ -18,6 +18,8 @@ import (
 	"github.com/cplieger/seadex-scout/internal/passes"
 )
 
+func storeFile(dir string) string { return filepath.Join(dir, "sqlite-live", "seadex-scout.db") }
+
 func socketPath(dir string) string { return filepath.Join(dir, "run", "trigger.sock") }
 
 // errorLines counts the ERROR lines of out whose message starts with prefix.
@@ -35,8 +37,7 @@ func TestPollWithoutADaemon(t *testing.T) {
 	u := startUpstream(t)
 	stopped := t.TempDir()
 	startDaemon(t, u.env(stopped, u.sonarrEnv()...)).stop(t)
-	storeFile := filepath.Join(stopped, "seadex-scout.db")
-	if _, err := os.Stat(storeFile); err != nil {
+	if _, err := os.Stat(storeFile(stopped)); err != nil {
 		t.Fatalf("the stopped daemon left no store file: %v", err)
 	}
 
@@ -47,7 +48,7 @@ func TestPollWithoutADaemon(t *testing.T) {
 		for _, args := range [][]string{{"poll"}, {"poll", "--full"}} {
 			t.Run(dir.name+" "+strings.Join(args, " "), func(t *testing.T) {
 				before := treeState(t, dir.path)
-				storeBefore, storeErr := os.ReadFile(filepath.Join(dir.path, "seadex-scout.db"))
+				storeBefore, storeErr := os.ReadFile(storeFile(dir.path))
 
 				code, out := run(t, binary, cliEnv(dir.path), nil, args...)
 				if code != 1 {
@@ -62,7 +63,7 @@ func TestPollWithoutADaemon(t *testing.T) {
 				if after := treeState(t, dir.path); !maps.Equal(before, after) {
 					t.Errorf("poll changed the config directory: before %v, after %v", before, after)
 				}
-				storeAfter, err := os.ReadFile(filepath.Join(dir.path, "seadex-scout.db"))
+				storeAfter, err := os.ReadFile(storeFile(dir.path))
 				if (storeErr == nil) != (err == nil) || !bytes.Equal(storeBefore, storeAfter) {
 					t.Errorf("poll changed the store file: before (%v) %d bytes, after (%v) %d bytes", storeErr, len(storeBefore), err, len(storeAfter))
 				}

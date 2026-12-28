@@ -1,0 +1,434 @@
+package arrwatch_test
+
+import (
+	"fmt"
+	"log/slog"
+	"net/http"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/seadex-scout/internal/arrwalk"
+	"github.com/cplieger/seadex-scout/internal/arrwatch"
+	"github.com/cplieger/seadex-scout/internal/degradation"
+	"github.com/cplieger/seadex-scout/internal/grablog"
+	"github.com/cplieger/seadex-scout/internal/healthstate"
+	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
+	"github.com/cplieger/seadex-scout/internal/view"
+	"github.com/cplieger/seadex-scout/internal/wire"
+)
+
+var t0 = time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+
+var (
+	sonarr1 = view.Key{Arr: "sonarr", AniListID: 1}
+	sonarr2 = view.Key{Arr: "sonarr", AniListID: 2}
+	radarr3 = view.Key{Arr: "radarr", AniListID: 3}
+)
+
+// fixture is the watch and what it writes through, over one store.
+// feedItems is the feed's item of a download, by its guid, and changes how
+// often the watch told of something new.
+type fixture struct {
+	t         *testing.T
+	st        *store.Store
+	copies    *view.Tables
+	health    *healthstate.Tables
+	log       *grablog.Log
+	watch     *arrwatch.Watch
+	feedItems map[string]string
+	now       time.Time
+	changes   atomic.Int32
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	f := &fixture{t: t, st: storetest.Open(t), copies: &view.Tables{}, feedItems: map[string]string{}, now: t0}
+	f.health = healthstate.New(nil, func(s string) string { return s })
+	f.restart()
+	return f
+}
+
+// restart is the watch and the grab log of a new process over the store.
+func (f *fixture) restart() {
+	now := func() time.Time { return f.now }
+	f.log = grablog.New(func(s string) string { return s }, now)
+	f.watch = arrwatch.New(f.st, arrwatch.Sources{
+		Grabs: f.log, Copies: f.copies, Health: f.health, Changed: func() { f.changes.Add(1) },
+		FeedItem: func(_ *store.ReadTx, _ string, d *grablog.Download) (string, error) { return f.feedItems[d.GUID], nil },
+	}, now)
+}
+
+// tick is a's tick n: n minutes after t0.
+func (f *fixture) tick(a *arrFake, n int) {
+	f.t.Helper()
+	f.now = t0.Add(time.Duration(n) * arrwatch.Interval)
+	if err := f.watch.Tick(f.t.Context(), f.now, a.w.arr, a.client(), func() {}); err != nil {
+		f.t.Fatalf("tick %d: %v", n, err)
+	}
+}
+
+func (f *fixture) putCopy(k view.Key, item int, j view.Judged) {
+	f.t.Helper()
+	storetest.Write(f.t, f.st, func(tx *store.Tx) error {
+		_, err := f.copies.Put(tx, k, &view.Copy{Shape: view.ShapeJudged, Title: "Show", Item: item, Judged: j}, view.PutOptions{Now: t0})
+		return err
+	})
+}
+
+func (f *fixture) grabs() (out []grablog.Grab) {
+	f.t.Helper()
+	storetest.Read(f.t, f.st, func(r *store.ReadTx) error {
+		g, err := f.log.Read(r)
+		if err == nil {
+			out = g.Since(time.Time{})
+		}
+		return err
+	})
+	return out
+}
+
+// grab is the one grab of download.
+func (f *fixture) grab(download string) grablog.Grab {
+	f.t.Helper()
+	all := f.grabs()
+	i := slices.IndexFunc(all, func(g grablog.Grab) bool { return g.DownloadID == download })
+	if i < 0 {
+		f.t.Fatalf("no grab of download %s in %+v", download, all)
+	}
+	return all[i]
+}
+
+// watchCondition is arr's watch as the health page reads it.
+func (f *fixture) watchCondition(arr string) (c healthstate.Condition, found bool) {
+	f.t.Helper()
+	storetest.Read(f.t, f.st, func(r *store.ReadTx) (err error) {
+		c, found, err = f.health.Condition(r, healthstate.ComponentID(healthstate.KindArrWatch, arr), f.now)
+		return err
+	})
+	return c, found
+}
+
+func (f *fixture) wantOK(arr string) {
+	f.t.Helper()
+	if c, found := f.watchCondition(arr); !found || c.Verdict.State != healthstate.OK {
+		f.t.Errorf("%s's watch = %+v (found %t), want OK", arr, c, found)
+	}
+}
+
+func (f *fixture) wantFailing(arr string, since time.Time, code arrwalk.FailureCode) {
+	f.t.Helper()
+	want := healthstate.Verdict{State: healthstate.Degraded, Reason: "watch_failed", Condition: degradation.ArrWatchFailing}
+	if c, _ := f.watchCondition(arr); c.Verdict != want || !c.Since.Equal(since) || c.Failure.Code != code {
+		f.t.Errorf("%s's watch = %+v, want %+v since %v with %s", arr, c, want, since, code)
+	}
+}
+
+func judged(season int, releases ...view.FeedRelease) view.Judged {
+	return view.Judged{
+		Verdict: "have_best", Action: "none", Tier: "best", Releases: releases,
+		Scope: view.Scope{Kind: string(wire.ScopeSeason), Season: season},
+	}
+}
+
+// TestTick drives the watch's reads through arrapi's clients over each arr
+// API: what it lists of a download is what the arr answered.
+func TestTick(t *testing.T) {
+	for _, w := range []arrWire{sonarr4Wire, sonarr5Wire} {
+		t.Run(w.app+" "+w.version, func(t *testing.T) {
+			f, a := newFixture(t), newArrFake(t, w)
+			f.putCopy(sonarr1, seriesItem, judged(1, view.FeedRelease{Release: "release-1", Item: "nyaa:PACK"}))
+			f.feedItems["guid-PACK"] = "nyaa:PACK"
+			message := "One or more episodes expected in this release were not imported"
+			a.set([]download{
+				{id: "PACK", state: "importBlocked", episodes: []int{1, 2, 3}, size: 300, messages: []string{message}},
+				{id: "NEXT", state: "downloading", episodes: []int{4}, size: 1000, left: 750},
+			},
+				grabbed(1, t0, "PACK", 1), grabbed(2, t0, "PACK", 2), grabbed(3, t0, "PACK", 3),
+				imported(4, t0.Add(30*time.Second), "PACK", 1), imported(5, t0.Add(30*time.Second), "PACK", 2),
+				grabbed(6, t0.Add(20*time.Second), "NEXT", 4), grabbed(7, t0.Add(10*time.Second), "BAD", 1),
+				entry{id: 8, date: t0.Add(50 * time.Second), event: "downloadFailed", download: "BAD", episode: 1, message: "not enough seeds"},
+				entry{id: 9, date: t0.Add(5 * time.Second), event: "downloadIgnored", download: "OUT", episode: 1, message: "removed by hand"},
+			)
+			f.tick(a, 1)
+
+			pack := f.grab("PACK")
+			if pack.State != grablog.ImportBlocked || !pack.InProgress || !slices.Equal(pack.Messages, []string{message}) {
+				t.Errorf("the pack held for one episode = %+v, want import_blocked with the arr's message", pack)
+			}
+			if pack.Copy != sonarr1 || pack.Item != seriesItem || pack.FeedItem != "nyaa:PACK" || pack.Release != "release-1" || pack.Tier != "best" || pack.Source != grablog.SourceFeed {
+				t.Errorf("the pack = %+v, want copy %v's, from the feed as release-1", pack, sonarr1)
+			}
+			if pack.GUID != "guid-PACK" || pack.Title != "release PACK" || pack.Indexer != "seadex-scout (Nyaa)" || pack.InfoURL != "https://nyaa.si/view/PACK" ||
+				!pack.GrabbedAt.Equal(t0) || !pack.At.Equal(t0.Add(30*time.Second)) {
+				t.Errorf("the pack = %+v, want the names and times of the arr's history", pack)
+			}
+			if next := f.grab("NEXT"); next.State != grablog.Downloading || next.Percent == nil || *next.Percent != 25 || next.Source != grablog.SourceArr {
+				t.Errorf("the next episode = %+v, want downloading, 25 %%, by the arr's own search", next)
+			}
+			if bad := f.grab("BAD"); bad.State != grablog.Failed || bad.Message != "not enough seeds" {
+				t.Errorf("the failed download = %+v, want failed for lack of seeds", bad)
+			}
+			if out := f.grab("OUT"); out.State != grablog.Ignored || out.Message != "removed by hand" {
+				t.Errorf("the ignored download = %+v, want ignored, removed by hand", out)
+			}
+			if want := f.now.Add(-7 * 24 * time.Hour); !a.asked.Equal(want) {
+				t.Errorf("the history was asked from %v, want a week before the tick, %v", a.asked, want)
+			}
+
+			a.set(nil, grabbed(6, t0.Add(20*time.Second), "NEXT", 4), imported(10, t0.Add(90*time.Second), "NEXT", 4))
+			f.tick(a, 2)
+			if all := f.grabs(); len(all) != 1 || all[0].State != grablog.Imported {
+				t.Errorf("grabs = %+v, want only the imported one: the arr's history no longer holds the others", all)
+			}
+			a.set(nil, grabbed(6, t0.Add(20*time.Second), "NEXT", 4))
+			f.tick(a, 3)
+			if next := f.grab("NEXT"); next.State != grablog.NotInQueue || next.InProgress {
+				t.Errorf("a grab that left the queue = %+v, want not_in_queue", next)
+			}
+		})
+	}
+
+	t.Run("a film", func(t *testing.T) {
+		f, a := newFixture(t), newArrFake(t, radarrWire)
+		f.putCopy(radarr3, movieItem, judged(0))
+		a.set([]download{{id: "FILM", state: "downloading", size: 1000, left: 400}}, grabbed(1, t0, "FILM", 0))
+		f.tick(a, 1)
+		if film := f.grab("FILM"); film.State != grablog.Downloading || film.Copy != radarr3 || film.Item != movieItem || film.Percent == nil || *film.Percent != 60 {
+			t.Errorf("film = %+v, want movie %d's, downloading, 60 %%", film, movieItem)
+		}
+		a.set([]download{{id: "FILM", state: "importing", size: 1000}}, grabbed(1, t0, "FILM", 0), imported(2, t0.Add(time.Minute), "FILM", 0))
+		f.tick(a, 2)
+		if film := f.grab("FILM"); film.State != grablog.Imported {
+			t.Errorf("film = %+v, want imported: the history was read after the queue", film)
+		}
+	})
+}
+
+// TestCopyOfAGrab: a grab is its item's one copy's; of two copies of one
+// series the one placed on its episode, else the one that lists its feed
+// item, else none's.
+func TestCopyOfAGrab(t *testing.T) {
+	f, a := newFixture(t), newArrFake(t, sonarr5Wire)
+	a.episodes = []view.Episode{{Season: 1, Episode: 1}, {Season: 2, Episode: 1}, {Season: 3, Episode: 1}}
+	f.putCopy(sonarr1, seriesItem, judged(1))
+	a.set(nil, grabbed(1, t0, "J1", 2))
+	f.tick(a, 1)
+	if g := f.grab("J1"); g.Copy != sonarr1 {
+		t.Errorf("a grab of the one copy's series joins %v, want %v", g.Copy, sonarr1)
+	}
+	if n := a.reads(episodesRead); n != 0 {
+		t.Errorf("a series of one copy had its episodes read %d times, want none", n)
+	}
+
+	two := judged(2, view.FeedRelease{Release: "release-2", Item: "nyaa:J3"})
+	two.Scope = view.Scope{Kind: string(wire.ScopeEpisodes), Episodes: []view.Episode{{Season: 2, Episode: 1}}}
+	f.putCopy(sonarr2, seriesItem, two)
+	f.feedItems["guid-J3"] = "nyaa:J3"
+	a.set(nil, grabbed(1, t0, "J1", 1), grabbed(2, t0, "J2", 2), grabbed(3, t0, "J3", 3), grabbed(4, t0, "J4", 3), grabbed(5, t0, "J5", 77))
+	f.tick(a, 2)
+	f.tick(a, 3)
+	none := view.Key{Arr: "sonarr"}
+	for download, want := range map[string]view.Key{"J1": sonarr1, "J2": sonarr2, "J3": sonarr2, "J4": none, "J5": none} {
+		if g := f.grab(download); g.Copy != want || g.Item != seriesItem {
+			t.Errorf("%s joins %v (item %d), want %v and item %d", download, g.Copy, g.Item, want, seriesItem)
+		}
+	}
+	if g := f.grab("J3"); g.Release != "release-2" || g.Tier != "best" {
+		t.Errorf("J3 is release %q, tier %q; want release-2, best", g.Release, g.Tier)
+	}
+	if n := a.reads(episodesRead); n != 1 {
+		t.Errorf("two ticks read the series' episodes %d times, want once: one the arr does not list is not asked for again", n)
+	}
+	a.set(nil, grabbed(1, t0, "J1", 1), grabbed(6, t0, "J6", 78))
+	a.fail(episodesRead, readFailure{status: http.StatusBadGateway})
+	f.tick(a, 4)
+	if n := len(f.grabs()); n != 0 {
+		t.Errorf("%d grabs after a tick whose episode read failed, want none", n)
+	}
+}
+
+func TestFailedTicks(t *testing.T) {
+	broken := readFailure{status: http.StatusBadGateway}
+
+	t.Run("each read's failure empties the arr's grabs and fails the tick", func(t *testing.T) {
+		for _, read := range []string{queueRead, historyRead, commandsRead} {
+			t.Run(strings.TrimPrefix(read, "/"), func(t *testing.T) {
+				f, a := newFixture(t), newArrFake(t, sonarr4Wire)
+				a.set([]download{{id: "H1", state: "downloading", episodes: []int{1}}}, grabbed(1, t0, "H1", 1))
+				f.tick(a, 0)
+				if n, told := len(f.grabs()), f.changes.Load(); n != 1 || told != 1 {
+					t.Fatalf("%d grabs and %d changes told after a good tick, want 1 and 1", n, told)
+				}
+				a.fail(read, broken)
+				for n := 1; n <= 8; n++ {
+					f.tick(a, n)
+				}
+				if n, told := len(f.grabs()), f.changes.Load(); n != 0 || told != 2 {
+					t.Errorf("%d grabs and %d changes told after failed ticks, want none and 2", n, told)
+				}
+				f.wantFailing("sonarr", t0.Add(time.Minute), arrwalk.FailureStatus)
+			})
+		}
+	})
+
+	t.Run("the 8th failed tick in a row turns the watch Degraded, a good one OK", func(t *testing.T) {
+		f, a := newFixture(t), newArrFake(t, sonarr4Wire)
+		f.tick(a, 0)
+		a.srv.Close()
+		for n := 1; n <= 7; n++ {
+			f.tick(a, n)
+			f.wantOK("sonarr")
+		}
+		f.tick(a, 8)
+		f.wantFailing("sonarr", t0.Add(time.Minute), arrwalk.FailureUnreachable)
+		if c, _ := f.watchCondition("sonarr"); c.Failure.Cause != "refused" {
+			t.Errorf("failure cause = %q, want refused", c.Failure.Cause)
+		}
+		if n := storetest.Count(t, f.st, "health", ""); n != 1 {
+			t.Errorf("%d components were written, want the watch's alone: neither the arr's own nor its key's", n)
+		}
+		f.tick(newArrFake(t, sonarr4Wire), 9)
+		f.wantOK("sonarr")
+	})
+
+	t.Run("a good tick starts the count again", func(t *testing.T) {
+		f, a := newFixture(t), newArrFake(t, sonarr4Wire)
+		for n := range 10 {
+			if a.fail(queueRead, broken); n == 5 {
+				a.mend()
+			}
+			f.tick(a, n)
+			f.wantOK("sonarr")
+		}
+	})
+
+	t.Run("a restart keeps since when it fails", func(t *testing.T) {
+		f, a := newFixture(t), newArrFake(t, sonarr4Wire)
+		a.srv.Close()
+		for n := 1; n <= 7; n++ {
+			if n == 5 {
+				f.restart()
+			}
+			f.tick(a, n)
+			f.wantOK("sonarr")
+		}
+		f.tick(a, 8)
+		f.wantFailing("sonarr", t0.Add(time.Minute), arrwalk.FailureUnreachable)
+	})
+
+	t.Run("each arr's watch fails apart", func(t *testing.T) {
+		f, s, r := newFixture(t), newArrFake(t, sonarr4Wire), newArrFake(t, radarrWire)
+		r.set(nil, grabbed(1, t0, "FILM", 0))
+		s.srv.Close()
+		for n := range 8 {
+			f.tick(s, n)
+			f.tick(r, n)
+		}
+		f.wantFailing("sonarr", t0, arrwalk.FailureUnreachable)
+		f.wantOK("radarr")
+		f.grab("FILM")
+	})
+}
+
+// TestTicksWriteOnlyWhenTheHealthChanges: the watch's row changes at its
+// first tick, a first failure, a new class of it, the eighth failed tick and
+// the end, and the log hears of the failure, each new class and the end.
+func TestTicksWriteOnlyWhenTheHealthChanges(t *testing.T) {
+	const sentinel = "s3ntinel-7f3a"
+	f, a := newFixture(t), newArrFake(t, sonarr4Wire)
+	rec := capture.Default(t)
+	stored := func() (row string) {
+		storetest.Read(t, f.st, func(r *store.ReadTx) (err error) {
+			row, err = store.Value[string](r, "select facts || since_at || told from health")
+			return err
+		})
+		return row
+	}
+	last := stored()
+	for n, step := range []struct {
+		status int
+		wrote  bool
+	}{
+		{wrote: true},
+		{},
+		{status: 500, wrote: true},
+		{status: 500},
+		{status: 500},
+		{status: 401, wrote: true},
+		{status: 401},
+		{status: 401},
+		{status: 401},
+		{status: 401, wrote: true},
+		{status: 401},
+		{status: 500, wrote: true},
+		{status: 500},
+		{wrote: true},
+		{},
+	} {
+		a.mend()
+		if step.status != 0 {
+			a.fail(queueRead, readFailure{status: step.status, message: fmt.Sprintf("tick %d of https://tracker.example/%s failed", n, sentinel)})
+		}
+		a.set(nil, grabbed(n+1, t0, fmt.Sprintf("H%d", n), 1))
+		f.tick(a, n)
+		now := stored()
+		if wrote := now != last; wrote != step.wrote {
+			t.Errorf("tick %d (status %d) wrote = %t, want %t:\n%s\n%s", n, step.status, wrote, step.wrote, last, now)
+		}
+		last = now
+	}
+	var got []string
+	for _, r := range rec.Records() {
+		attrs := map[string]string{}
+		text := r.Message
+		r.Attrs(func(at slog.Attr) bool {
+			attrs[at.Key] = at.Value.String()
+			text += " " + at.Value.String()
+			return true
+		})
+		if strings.Contains(text, sentinel) || strings.Contains(text, "https://") {
+			t.Errorf("a line holds the arr's words: %q", text)
+		}
+		if strings.HasPrefix(r.Message, "arr status reads") {
+			got = append(got, strings.TrimSpace(fmt.Sprintf("%s %s %s %s", r.Level, r.Message, attrs["arr"], attrs["class"])))
+		}
+	}
+	want := []string{
+		"WARN arr status reads failing sonarr arr_status",
+		"WARN arr status reads failing sonarr " + string(arrwalk.FailureUnauthorized),
+		"WARN arr status reads failing sonarr arr_status",
+		"INFO arr status reads answer again sonarr",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("lines =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// TestAnUnknownQueueStepIsToldOnce: arrapi reads a step it does not know as
+// none; the log hears of it once for each arr in a process.
+func TestAnUnknownQueueStepIsToldOnce(t *testing.T) {
+	f, s, r := newFixture(t), newArrFake(t, sonarr4Wire), newArrFake(t, radarrWire)
+	rec := capture.Default(t)
+	s.set([]download{{id: "H1", state: "downloading", episodes: []int{1}}, {state: "delay", episodes: []int{2}}}, grabbed(1, t0, "H1", 1))
+	f.tick(s, 0)
+	if n := rec.CountExact("arr queue state unknown"); n != 0 {
+		t.Errorf("%d lines for a known step and a release the arr holds back, want none", n)
+	}
+	s.set([]download{{id: "H1", state: "paused", episodes: []int{1}}}, grabbed(1, t0, "H1", 1))
+	r.set([]download{{id: "H2", state: "paused"}})
+	for n := 1; n <= 2; n++ {
+		f.tick(s, n)
+		f.tick(r, n)
+	}
+	if got, want := rec.AttrValuesExact("arr queue state unknown", "arr"), []string{"sonarr", "radarr"}; !slices.Equal(got, want) {
+		t.Errorf("lines for %q, want one each for %q", got, want)
+	}
+	if g := f.grab("H1"); g.State != grablog.Grabbed || !g.InProgress {
+		t.Errorf("a grab in an unknown step = %+v, want grabbed, in progress", g)
+	}
+}

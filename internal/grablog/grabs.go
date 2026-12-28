@@ -87,7 +87,11 @@ func (l *Log) Read(r *store.ReadTx) (*Grabs, error) {
 		_, read := l.arrs[a.Copy.Arr]
 		s, inProgress := a.state(now, read)
 		if s == Refused || !g.join(a) {
-			g.all = append(g.all, a.grab(s, inProgress))
+			row := a.grab(s, inProgress)
+			if d := g.downloadOf(a); d != nil && s != Refused {
+				row.share(d)
+			}
+			g.all = append(g.all, row)
 		}
 	}
 	slices.SortFunc(g.all, func(a, b Grab) int { return cmp.Or(b.At.Compare(a.At), strings.Compare(b.ID, a.ID)) })
@@ -109,9 +113,7 @@ func grabOf(arr string, d *Download) Grab {
 // join gives a the download its release became, when the arr shows one that
 // no newer attempt asked for.
 func (g *Grabs) join(a *Attempt) bool {
-	i := slices.IndexFunc(g.all, func(d Grab) bool {
-		return d.Attempt == nil && d.Copy.Arr == a.Copy.Arr && d.GUID == a.GUID && d.GrabbedAt.After(a.RequestedAt.Add(-clockSlack))
-	})
+	i := slices.IndexFunc(g.all, func(d Grab) bool { return d.Attempt == nil && a.became(&d) })
 	if i < 0 {
 		return false
 	}
@@ -121,13 +123,33 @@ func (g *Grabs) join(a *Attempt) bool {
 	return true
 }
 
+// downloadOf is the download a became though a newer attempt has its row:
+// the same torrent grabbed again keeps its download id. It is nil for none.
+func (g *Grabs) downloadOf(a *Attempt) *Grab {
+	i := slices.IndexFunc(g.all, func(d Grab) bool { return a.became(&d) })
+	if i < 0 {
+		return nil
+	}
+	return &g.all[i]
+}
+
+// became reports whether d is a grab of a's release made for a or after it.
+func (a *Attempt) became(d *Grab) bool {
+	return d.Copy.Arr == a.Copy.Arr && d.GUID == a.GUID && d.GrabbedAt.After(a.RequestedAt.Add(-clockSlack))
+}
+
+// share shows on g, an attempt's own row, what became of download d; the
+// newer attempt's row is the one in progress.
+func (g *Grab) share(d *Grab) {
+	g.At, g.GrabbedAt, g.State, g.Percent = d.At, d.GrabbedAt, d.State, d.Percent
+	g.Message, g.Messages, g.InProgress = d.Message, d.Messages, false
+}
+
 func (a *Attempt) grab(s State, inProgress bool) Grab {
 	g := Grab{
 		Attempt: a, Source: SourceUI, ID: "attempt-" + strconv.FormatUint(a.ID, 10), InProgress: inProgress, At: a.AnsweredAt,
-		Download: Download{
-			State: s, GUID: a.GUID, Title: a.Title, Indexer: a.Indexer, FeedItem: a.FeedItem, Release: a.Release, Tier: a.Tier,
-			Copy: a.Copy, Item: a.Item,
-		},
+		State: s, GUID: a.GUID, Title: a.Title, Indexer: a.Indexer, FeedItem: a.FeedItem, Release: a.Release, Tier: a.Tier,
+		Copy: a.Copy, Item: a.Item,
 	}
 	if g.At.IsZero() {
 		g.At = a.RequestedAt

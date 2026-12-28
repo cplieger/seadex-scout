@@ -5,16 +5,17 @@ import (
 	"maps"
 	"net/http"
 	"slices"
-	"syscall"
+	"strconv"
 	"testing"
 	"time"
 
-	"github.com/cplieger/bolttable"
+	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/scout"
+	"github.com/cplieger/seadex-scout/internal/store"
 )
 
 // runExecuted runs one pass of kind through an executor over p, as the
@@ -43,64 +44,41 @@ func (p *passHarness) runExecutedOn(t *testing.T, cadence *passes.CadenceSource,
 	if err != nil {
 		t.Fatalf("Submit(%s) = %v", kind, err)
 	}
-	select {
-	case <-ticket.Result():
-	case <-time.After(time.Minute):
-		t.Fatalf("the %s pass did not finish within a minute", kind)
-	}
-	var rec passes.Record
-	var found bool
-	err = p.c.db.db.View(t.Context(), func(r *bolttable.ReadTx) error {
-		l, err := p.c.db.runs.Latest(r)
-		if err != nil {
-			return err
-		}
-		rec, found, err = p.c.db.runs.Run(r, l.FinishedRun)
-		return err
-	})
-	if err != nil || !found || rec.Kind != kind || rec.At.IsZero() {
-		t.Fatalf("the newest finished run = %+v, found %v, error %v; want the %s pass", rec, found, err, kind)
+	answer(t, ticket)
+	rec := p.runByID(t, p.latest(t).FinishedRun)
+	if rec.Kind != kind || rec.At.IsZero() {
+		t.Fatalf("the newest finished run = %+v, want the %s pass", rec, kind)
 	}
 	return rec
 }
 
-// condition reads component id's condition through healthstate.
-func (p *passHarness) condition(t *testing.T, id string) healthstate.Condition {
+// condition reads component id's condition through healthstate, at the
+// harness's time.
+func (p *passHarness) condition(t *testing.T, id string) (c healthstate.Condition) {
 	t.Helper()
-	var c healthstate.Condition
-	err := p.c.db.db.View(t.Context(), func(r *bolttable.ReadTx) error {
-		var err error
-		c, _, err = p.c.db.health.Condition(r, id)
+	p.read(t, func(r *store.ReadTx) (err error) {
+		c, _, err = p.c.schema.health.Condition(r, id, p.clock.now())
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	return c
-}
-
-// openEpisode reads component id's open problem episode.
-func (p *passHarness) openEpisode(t *testing.T, id string) (healthstate.Episode, bool) {
-	t.Helper()
-	var e healthstate.Episode
-	var found bool
-	err := p.c.db.db.View(t.Context(), func(r *bolttable.ReadTx) error {
-		var err error
-		e, found, err = p.c.db.health.OpenEpisode(r, id)
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return e, found
 }
 
 // TestPublishStoresHealthAndTheFinish runs full checks over a Sonarr that
 // lists a series and a Radarr that lists nothing (an empty list is
 // Degraded, Failing as library-walk-empty at the second consecutive full
 // check), with a restart between them so the streak can only come from the
-// health rows.
+// health rows. The log tells of radarr's problem in each run's own finish.
 func TestPublishStoresHealthAndTheFinish(t *testing.T) {
+	log := capture.Default(t)
+	wantTold := func(msg capture.Message, run uint64) {
+		t.Helper()
+		for i, id := range log.AttrValuesExact(msg, "component") {
+			if id == "arr:radarr" && log.AttrValuesExact(msg, "run_id")[i] == strconv.FormatUint(run, 10) {
+				return
+			}
+		}
+		t.Errorf("no %q line names arr:radarr and run %d: %v", msg, run, log.Messages())
+	}
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
 	f := libraryFixture{entries: map[int]int64{1: gib}, copies: []fixtureCopy{{ID: 1, Group: bestGroup, Size: gib}}}
@@ -125,10 +103,7 @@ func TestPublishStoresHealthAndTheFinish(t *testing.T) {
 			}
 		})
 	}
-	ep, open := p.openEpisode(t, "arr:radarr")
-	if !open || ep.Seq != run.Seq {
-		t.Errorf("radarr's open episode = %+v (open %v), want one stamped in the run's finish transaction, seq %d", ep, open, run.Seq)
-	}
+	wantTold("problem started", run.ID)
 
 	p.reopen(t, harnessOptions{})
 	second := p.runExecuted(t, passes.KindFull)
@@ -136,17 +111,14 @@ func TestPublishStoresHealthAndTheFinish(t *testing.T) {
 	if wantV := (healthstate.Verdict{State: healthstate.Failing, Reason: "walk_empty", Condition: degradation.LibraryWalkEmpty}); got != wantV {
 		t.Errorf("radarr after the second empty list = %+v, want %+v", got, wantV)
 	}
-	worse, open := p.openEpisode(t, "arr:radarr")
-	if !open || worse.ID != ep.ID || worse.Worst != healthstate.Failing || worse.Seq != second.Seq {
-		t.Errorf("radarr's episode = %+v (open %v), want episode %d worsened to failing at seq %d", worse, open, ep.ID, second.Seq)
-	}
+	wantTold("problem worsened", second.ID)
 	if got := p.condition(t, "arr:sonarr").Verdict.State; got != healthstate.OK {
 		t.Errorf("sonarr = %q, want ok", got)
 	}
 }
 
 // TestComposedDeadlineBeforeAnyPass pins the composition's order: the reads
-// compose builds answer bootstrap's deadline_at from the stored runs_latest
+// compose builds answer bootstrap's deadline_at from the stored runs
 // before the daemon runs any pass, so a read served from the listener's
 // start carries it.
 func TestComposedDeadlineBeforeAnyPass(t *testing.T) {
@@ -157,14 +129,9 @@ func TestComposedDeadlineBeforeAnyPass(t *testing.T) {
 	p.runExecuted(t, passes.KindFull)
 	p.reopen(t, harnessOptions{})
 
-	var l passes.Latest
-	err := p.c.db.db.View(t.Context(), func(r *bolttable.ReadTx) error {
-		var err error
-		l, err = p.c.db.runs.Latest(r)
-		return err
-	})
-	if err != nil || l.Finished.IsZero() {
-		t.Fatalf("runs_latest = %+v, %v; want the stored full check", l, err)
+	l := p.latest(t)
+	if l.Finished.IsZero() {
+		t.Fatal("no finished run is stored, want the full check")
 	}
 	if p.c.reads.Deadline == nil {
 		t.Fatal("compose's reads have no deadline")
@@ -175,12 +142,12 @@ func TestComposedDeadlineBeforeAnyPass(t *testing.T) {
 }
 
 // TestFirstPassAfterAStart reopens a store after an executed full check and
-// reads the start's choice of pass: a quick check on the same build, a
-// re-evaluate when view_meta names another build, which fetches nothing, and
-// a full check when the open reset a derived namespace.
+// reads the start's choice of pass: a quick check on the same build, and a
+// re-evaluate when the last publish was another build's, which fetches
+// nothing. TestRestoreNotice has the full check after a restore.
 func TestFirstPassAfterAStart(t *testing.T) {
 	up := newUpstreamFakes(t)
-	p := newPassHarness(t, up, harnessOptions{testTables: true})
+	p := newPassHarness(t, up, harnessOptions{})
 	f := libraryFixture{entries: map[int]int64{1: gib}, copies: []fixtureCopy{{ID: 1, Group: bestGroup, Size: gib}}}
 	f.serve(t, up, p.clock.now())
 	p.runExecuted(t, passes.KindFull)
@@ -189,15 +156,15 @@ func TestFirstPassAfterAStart(t *testing.T) {
 		t.Helper()
 		p.reopen(t, o)
 		ex := newPassExecutor(&p.c, passes.NewCadenceSource(passes.Scheduled(time.Hour), time.Time{}), nil)
-		return passes.FirstPass(startFacts(t.Context(), &p.c.db, p.c.clock.Now(), ex.LastCompletedFull(), p.deps.open.Build))
+		return passes.FirstPass(startFacts(t.Context(), p.c.db.db, &p.c.schema, p.c.clock.Now(), ex.LastCompletedFull(), p.deps.open.Build))
 	}
 	t.Run("same build", func(t *testing.T) {
-		if got := first(t, harnessOptions{testTables: true}); got != passes.KindQuick {
+		if got := first(t, harnessOptions{}); got != passes.KindQuick {
 			t.Errorf("first pass = %q, want quick", got)
 		}
 	})
 	t.Run("another build", func(t *testing.T) {
-		if got := first(t, harnessOptions{testTables: true, build: "next"}); got != passes.KindReevaluate {
+		if got := first(t, harnessOptions{build: "next"}); got != passes.KindReevaluate {
 			t.Fatalf("first pass = %q, want reevaluate", got)
 		}
 		before := up.networkCalls()
@@ -208,25 +175,15 @@ func TestFirstPassAfterAStart(t *testing.T) {
 			t.Errorf("the re-evaluate made %d upstream calls, want 0", n)
 		}
 	})
-	t.Run("a derived reset", func(t *testing.T) {
-		if got := first(t, harnessOptions{testTables: true, build: "next", derivedVersion: 2}); got != passes.KindFull {
-			t.Errorf("first pass = %q, want full", got)
-		}
-	})
 }
 
-// latest reads runs_latest.
-func (p *passHarness) latest(t *testing.T) passes.Latest {
+// latest reads the last runs that ended.
+func (p *passHarness) latest(t *testing.T) (l passes.Latest) {
 	t.Helper()
-	var l passes.Latest
-	err := p.c.db.db.View(t.Context(), func(r *bolttable.ReadTx) error {
-		var err error
-		l, err = p.c.db.runs.Latest(r)
+	p.read(t, func(r *store.ReadTx) (err error) {
+		l, err = p.c.schema.runs.Latest(r)
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	return l
 }
 
@@ -255,16 +212,15 @@ func TestEveryArrWalkFailingIsDegraded(t *testing.T) {
 	if got := p.condition(t, "scout").Verdict; got != (healthstate.Verdict{State: healthstate.Degraded, Reason: "pass_degraded"}) {
 		t.Errorf("scout = %+v, want degraded pass_degraded", got)
 	}
-	if l := p.latest(t); l.CompletedFullRun != run.ID {
-		t.Errorf("runs_latest's completed full check = run %d, want this run %d", l.CompletedFullRun, run.ID)
+	if l := p.latest(t); !l.CompletedFull.Equal(run.At) {
+		t.Errorf("the last completed full check ended %v, want this one's end, %v", l.CompletedFull, run.At)
 	}
 }
 
 // TestUnstoredFinishesCarryTheirOutcome reads the run rows the executor
 // writes for passes whose finish the publish did not store: a
 // quick check whose probe fails finishes degraded probe-failed and
-// uncompared, and a re-evaluate whose publish cannot commit is left started,
-// for the next start to close as interrupted.
+// uncompared, and a re-evaluate whose publish is refused finishes failed.
 func TestUnstoredFinishesCarryTheirOutcome(t *testing.T) {
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
@@ -284,13 +240,10 @@ func TestUnstoredFinishesCarryTheirOutcome(t *testing.T) {
 		}
 	})
 	t.Run("a re-evaluate whose publish fails", func(t *testing.T) {
-		p.armed.armOp(scout.OpPublish.Name, syscall.ENOSPC)
+		p.armed.armOp(scout.OpPublish.Name, store.ErrFull)
 		defer p.armed.disarm()
-		if out := submit(t, p.liveExecutor(t), passes.KindReevaluate); out.OK {
-			t.Errorf("the re-evaluate whose publish failed answered %+v, want not ok", out)
-		}
-		if run := p.lastRun(t); run.Kind != passes.KindReevaluate || !run.At.IsZero() {
-			t.Errorf("newest run = %s, result %q at %v; want the re-evaluate left started: the store stops at the failed commit", run.Kind, run.Result, run.At)
+		if run := p.runExecuted(t, passes.KindReevaluate); run.Result != passes.ResultFailed || run.Compared {
+			t.Errorf("run = result %q, compared %v; want failed, uncompared", run.Result, run.Compared)
 		}
 	})
 }
@@ -314,14 +267,10 @@ func TestPartialWalkStoresItsUnreadSeries(t *testing.T) {
 		t.Errorf("run partial = %v, want sonarr 1", run.Partial)
 	}
 	var facts healthstate.ArrFacts
-	err := p.c.db.db.View(t.Context(), func(r *bolttable.ReadTx) error {
-		var err error
-		facts, err = p.c.db.health.ArrFacts(r, "sonarr")
+	p.read(t, func(r *store.ReadTx) (err error) {
+		facts, err = p.c.schema.health.ArrFacts(r, "sonarr")
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	if len(facts.Unread) != 1 || facts.Unread[0].ArrID != 2 || facts.Unread[0].Failure.Code != arrwalk.FailureStatus ||
 		facts.Unread[0].Failure.Status != http.StatusInternalServerError || facts.UnreadMore != 0 || facts.Walk != healthstate.WalkPartial {
 		t.Errorf("sonarr's facts = %+v, want partial with series 2 unread as arr_status 500", facts)

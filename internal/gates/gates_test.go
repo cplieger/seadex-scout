@@ -6,7 +6,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,7 +16,6 @@ import (
 	"time"
 
 	"github.com/cplieger/arrapi/v4/sonarr"
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/go/httpclient"
 	"github.com/cplieger/go/masked"
@@ -26,6 +24,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
 const arrVersion = "4.0.20.3014"
@@ -99,42 +98,21 @@ func reply(r *http.Request, code int, version, body string) *http.Response {
 }
 
 type fixture struct {
-	st   *store.Store
-	tb   *Tables
-	gs   *Gates
-	path string
-}
-
-func openStore(t *testing.T, path string) (*store.Store, *Tables) {
-	t.Helper()
-	s, err := store.NewSchema()
-	if err != nil {
-		t.Fatal(err)
-	}
-	tb, err := Declare(s)
-	if err != nil {
-		t.Fatalf("Declare: %v", err)
-	}
-	st, err := store.Open(path, s, store.Options{Build: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return st, tb
+	st *store.Store
+	gs *Gates
 }
 
 func newFixture(t *testing.T, urls URLs, opts ...func(*Options)) *fixture {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "seadex-scout.db")
-	f := &fixture{path: path}
-	f.open(t, urls, opts...)
+	f := &fixture{st: storetest.Open(t)}
+	f.build(t, urls, opts...)
 	return f
 }
 
-func (f *fixture) open(t *testing.T, urls URLs, opts ...func(*Options)) {
+// build makes the gates over f's store, as each start of the app does.
+func (f *fixture) build(t *testing.T, urls URLs, opts ...func(*Options)) {
 	t.Helper()
-	st, tb := openStore(t, f.path)
-	t.Cleanup(func() { _ = st.Close() })
-	o := Options{Store: st, Tables: tb, URLs: urls, Bases: liveBases, Logger: slog.New(slog.DiscardHandler)}
+	o := Options{Store: f.st, URLs: urls, Bases: liveBases, Logger: slog.New(slog.DiscardHandler)}
 	for _, opt := range opts {
 		opt(&o)
 	}
@@ -142,21 +120,13 @@ func (f *fixture) open(t *testing.T, urls URLs, opts ...func(*Options)) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	f.st, f.tb, f.gs = st, tb, gs
-}
-
-func (f *fixture) restart(t *testing.T, urls URLs) {
-	t.Helper()
-	if err := f.st.Close(); err != nil {
-		t.Fatal(err)
-	}
-	f.open(t, urls)
+	f.gs = gs
 }
 
 // records is the stored disable rows of gate.
 func (f *fixture) records(t *testing.T, gate string) int {
 	t.Helper()
-	recs, err := f.tb.store(f.st).Disables(t.Context(), gate)
+	recs, err := f.gs.disables.Disables(t.Context(), gate)
 	if err != nil {
 		t.Fatalf("Disables: %v", err)
 	}
@@ -247,7 +217,7 @@ func TestKeyLadderAttributed(t *testing.T) {
 		t.Errorf("DisabledAt on another gate = %v, %v, want zero: a record is its gate's", at, err)
 	}
 
-	fixture.restart(t, sonarrURLs)
+	fixture.build(t, sonarrURLs)
 	g = fixture.gs.Gate(Sonarr)
 	b = g.Bind(t.Context(), key)
 	if s := fixture.gs.State(Sonarr); s.Code != callgate.StateCredentialDisabled {
@@ -599,7 +569,7 @@ func TestAniListBudget(t *testing.T) {
 
 func TestDisableStore(t *testing.T) {
 	f := newFixture(t, URLs{})
-	ds := f.tb.store(f.st)
+	ds := f.gs.disables
 	ctx := t.Context()
 	key := masked.NewSecret("test-key")
 	fp, err := ds.Hash(ctx, key)
@@ -632,18 +602,5 @@ func TestDisableStore(t *testing.T) {
 	}
 	if n := f.records(t, ProwlarrNyaa); n != 1 {
 		t.Errorf("prowlarr_nyaa records = %d, want 1: a delete reaches its own gate only", n)
-	}
-	if err := f.st.Reader().View(ctx, func(r *bolttable.ReadTx) error {
-		n := 0
-		err := f.tb.disables.Scan(r, bolttable.Range{}, func(disableKey, *disableRow) (bool, error) {
-			n++
-			return true, nil
-		})
-		if n != 1 {
-			t.Errorf("rows in upstream.disables = %d, want 1", n)
-		}
-		return err
-	}); err != nil {
-		t.Fatal(err)
 	}
 }

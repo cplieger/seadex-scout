@@ -269,7 +269,7 @@ func harvestCursorKey(g harvestGroup) string {
 	return g.scope + ":" + strconv.Itoa(g.alID)
 }
 
-// decodeHarvestCursor reads the stored feed.harvest cursor: the
+// decodeHarvestCursor reads the stored harvest cursor: the
 // "<scope>:<alID>" rotation cursor harvestCursorKey produces, or "" (restart
 // the rotation at the head) for anything else. The cursor is carried forward
 // verbatim - a pass with no pending group never overwrites it - so a garbage

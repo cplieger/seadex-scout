@@ -2,16 +2,15 @@ package overrides_test
 
 import (
 	"errors"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"testing"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/overrides"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
 var t0 = time.Date(2026, 11, 8, 14, 0, 0, 0, time.UTC)
@@ -24,21 +23,8 @@ type fixture struct {
 
 func openOverrides(t testing.TB) *fixture {
 	t.Helper()
-	s, err := store.NewSchema()
-	if err != nil {
-		t.Fatal(err)
-	}
-	ov, err := overrides.Declare(s)
-	if err != nil {
-		t.Fatalf("Declare: %v", err)
-	}
-	st, err := store.Open(filepath.Join(t.TempDir(), "seadex-scout.db"), s, store.Options{Build: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
-	f := &fixture{st: st, ov: ov}
-	ov.Bind(overrides.Hooks{Rejudge: func(tx *store.Tx) (overrides.Rejudged, error) {
+	f := &fixture{st: storetest.Open(t), ov: &overrides.Tables{}}
+	f.ov.Bind(overrides.Hooks{Rejudge: func(tx *store.Tx) (overrides.Rejudged, error) {
 		f.rejudged++
 		seq, err := tx.Seq()
 		return overrides.Rejudged{Changed: 1, Seq: seq}, err
@@ -72,14 +58,10 @@ func (f *fixture) get(t *testing.T, id int) (overrides.Override, bool) {
 	t.Helper()
 	var o overrides.Override
 	var found bool
-	err := f.st.View(t.Context(), func(r *bolttable.ReadTx) error {
-		var err error
+	storetest.Read(t, f.st, func(r *store.ReadTx) (err error) {
 		o, found, err = f.ov.Get(r, id)
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	return o, found
 }
 
@@ -203,19 +185,16 @@ func TestRecords(t *testing.T) {
 		}
 	}
 	var got []mapping.Record
-	err := f.st.View(t.Context(), func(r *bolttable.ReadTx) (err error) {
+	storetest.Read(t, f.st, func(r *store.ReadTx) (err error) {
 		got, err = f.ov.Records(r)
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	ids := make([]int, 0, len(got))
 	for _, r := range got {
 		ids = append(ids, r.AniListID)
 	}
 	if !slices.Equal(ids, []int{1, 30}) {
-		t.Errorf("Records ids = %v, want [1 30], without the set-version row", ids)
+		t.Errorf("Records ids = %v, want [1 30]", ids)
 	}
 }
 
@@ -253,13 +232,10 @@ func TestSetVersion(t *testing.T) {
 	version := func() uint64 {
 		t.Helper()
 		var v uint64
-		err := f.st.View(t.Context(), func(r *bolttable.ReadTx) (err error) {
+		storetest.Read(t, f.st, func(r *store.ReadTx) (err error) {
 			v, err = f.ov.SetVersion(r)
 			return err
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
 		return v
 	}
 	if v := version(); v != 0 {

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -95,8 +96,13 @@ func Text(v any) (string, error) {
 
 type jsonColumn struct{ v any }
 
+var (
+	_ driver.Valuer = jsonColumn{}
+	_ sql.Scanner   = jsonColumn{}
+)
+
 // Value implements driver.Valuer.
-func (c jsonColumn) Value() (any, error) { return Text(c.v) }
+func (c jsonColumn) Value() (driver.Value, error) { return Text(c.v) }
 
 // Scan implements sql.Scanner.
 func (c jsonColumn) Scan(src any) error {
@@ -120,11 +126,11 @@ func (r *ReadTx) SeqHead() (uint64, error) { return Value[uint64](r, "select seq
 
 // Tx is the transaction a Write body runs in.
 type Tx struct {
+	topics  map[string]bool
 	r       ReadTx
 	op      Op
 	after   []func()
 	lines   []line
-	topics  map[string]bool
 	seq     uint64
 	stamped bool
 }

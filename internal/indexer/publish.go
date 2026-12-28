@@ -148,13 +148,16 @@ func (p *Publication) Write(tx *store.Tx, gone Pruner) error {
 	if err != nil {
 		return err
 	}
-	if err := p.writeOffers(tx); err != nil {
+	err = p.writeOffers(tx)
+	if err != nil {
 		return err
 	}
-	if err := p.writeTitles(tx); err != nil {
+	err = p.writeTitles(tx)
+	if err != nil {
 		return err
 	}
-	if err := p.writeLedger(tx, gone); err != nil {
+	err = p.writeLedger(tx, gone)
+	if err != nil {
 		return err
 	}
 	if items || owners {

@@ -42,8 +42,7 @@ func TestHoldState(t *testing.T) {
 	}{
 		"a truncated file":   {truncatedStore, store.ReasonUnreadable},
 		"an unreadable file": {garbageStore, store.ReasonUnreadable},
-		"a durable format":   {foreignMetaStore, store.ReasonFormat},
-		"a failed reset":     {failingResetStore, store.ReasonResetFailed},
+		"another build's":    {otherBuildStore, store.ReasonFormat},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -55,7 +54,7 @@ func TestHoldState(t *testing.T) {
 			}
 			marks := healthmark.New()
 			defer marks.Close()
-			d := storeDeps(t, path, marks)
+			d := storeDeps(t, dir, marks)
 			d.open.BackupDir = filepath.Join(dir, "backups")
 			const older, newest = "seadex-scout-20261107T120000.000Z.db", "seadex-scout-20261108T120000.000Z.db"
 			if err := os.MkdirAll(d.open.BackupDir, 0o700); err != nil {
@@ -145,7 +144,7 @@ func TestHoldState(t *testing.T) {
 	}
 }
 
-// The hold state keeps the file's lock, so an offline command run beside the
+// The hold state keeps the store's lock, so an offline command run beside the
 // daemon refuses and the file stays as it was.
 func TestHoldStateKeepsTheLock(t *testing.T) {
 	dir := t.TempDir()
@@ -156,7 +155,7 @@ func TestHoldStateKeepsTheLock(t *testing.T) {
 	}
 	marks := healthmark.New()
 	defer marks.Close()
-	d := storeDeps(t, path, marks)
+	d := storeDeps(t, dir, marks)
 	_, held, err := openOrHold(t.Context(), &d)
 	if err != nil || held == nil {
 		t.Fatalf("open = hold %v, error %v; want the hold state", held, err)
@@ -164,7 +163,7 @@ func TestHoldStateKeepsTheLock(t *testing.T) {
 	t.Cleanup(func() { _ = held.Release() })
 	backup := writeStoreFile(t, t.TempDir())
 	rec := capture.Default(t)
-	if code := runStoreCommand([]string{"restore", backup}, path); code != 1 {
+	if code := runStoreCommand([]string{"restore", backup}, dir); code != 1 {
 		t.Errorf("store restore while the daemon holds = exit %d, want 1", code)
 	}
 	if n := rec.CountLevel(slog.LevelError, "stop the container first"); n != 1 {
@@ -178,19 +177,14 @@ func TestHoldStateKeepsTheLock(t *testing.T) {
 // A held lock is no hold state: the daemon exits.
 func TestHoldStateNotOnAHeldLock(t *testing.T) {
 	dir := t.TempDir()
-	path := writeStoreFile(t, dir)
-	s, err := productionSchema()
-	if err != nil {
-		t.Fatal(err)
-	}
-	holder, err := store.Open(path, s, store.Options{})
+	holder, err := store.Open(t.Context(), dir, store.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer holder.Close()
 	marks := healthmark.New()
 	defer marks.Close()
-	d := storeDeps(t, path, marks)
+	d := storeDeps(t, dir, marks)
 	_, held, err := openOrHold(t.Context(), &d)
 	if !errors.Is(err, store.ErrLocked) || held != nil {
 		t.Errorf("openOrHold = hold %v, error %v; want ErrLocked and no hold state", held, err)

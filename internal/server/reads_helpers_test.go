@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/sealed"
 	"github.com/cplieger/seadex-scout/internal/activity"
@@ -21,17 +20,15 @@ import (
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/grablog"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
-	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/inputs"
 	"github.com/cplieger/seadex-scout/internal/overrides"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/triage"
 	"github.com/cplieger/seadex-scout/internal/view"
 )
-
-var opReadsFixture = store.Op{Name: "test.reads", Kind: store.KindPublish}
 
 // readsT0 is the fixture's clock.
 var readsT0 = time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)
@@ -41,74 +38,41 @@ var readsT0 = time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)
 type readsFixture struct {
 	rd *Reads
 	// st is the store rd reads, for the fixture's own writes.
-	st     *store.Store
-	srv    *Server
-	schema *store.Schema
-	creds  *credentials
+	st    *store.Store
+	srv   *Server
+	creds *credentials
 	// as is the credential each request carries: the owner's session
 	// unless a test sets another; nil sends none.
 	as caller
-	// folds are the first-read summaries the activity log reads.
-	folds *[]activity.Backfill
 	// backupDir is the store's Options.BackupDir.
 	backupDir string
 }
 
 func newReadsFixture(t *testing.T) *readsFixture {
 	t.Helper()
-	s, err := store.NewSchema()
-	if err != nil {
-		t.Fatal(err)
+	same := func(s string) string { return s }
+	now := func() time.Time { return readsT0 }
+	f := &readsFixture{backupDir: filepath.Join(t.TempDir(), "backups"), creds: mustCredentials(t)}
+	f.st = storetest.Open(t, func(o *store.Options) { o.BackupDir = f.backupDir })
+	rd := &Reads{
+		Build: "v3.0.0-test", Now: now, Store: f.st, Requests: feedRequests{},
+		Inputs: &inputs.Tables{}, View: &view.Tables{}, Settings: &settings.Tables{}, FeedKeys: &feedkeys.Tables{}, Overrides: &overrides.Tables{},
+		Runs: passes.New(now, same), Grabs: grablog.New(same, now),
 	}
-	rd := &Reads{Build: "v3.0.0-test", Now: func() time.Time { return readsT0 }}
-	must := func(err error) {
-		t.Helper()
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	rd.Inputs, err = inputs.Declare(s)
-	must(err)
-	rd.FeedItems, err = indexer.Declare(s)
-	must(err)
-	rd.View, err = view.Declare(s, rd.FeedItems)
-	must(err)
-	rd.Triage, err = triage.Declare(s, rd.View)
-	must(err)
-	rd.Runs, err = passes.Declare(s, time.Now, func(s string) string { return s })
-	must(err)
-	rd.Grabs, err = grablog.Declare(s, time.Now, func(s string) string { return s })
-	must(err)
-	rd.Settings, err = settings.Declare(s)
-	must(err)
-	rd.Health, err = healthstate.Declare(s, func(r *bolttable.ReadTx) (bool, error) {
+	rd.Triage = triage.New(rd.View)
+	rd.Health = healthstate.New(func(r *store.ReadTx) (bool, error) {
 		sec, err := rd.Settings.Security(r)
 		return sec.SecondFactorOff, err
-	}, func(s string) string { return s })
-	must(err)
-	rd.FeedKeys, err = feedkeys.Declare(s)
-	must(err)
-	rd.Requests = feedRequests{}
+	}, same)
+	rd.Activity = activity.New(rd.Runs, rd.Grabs)
 	rd.Settings.BindKeys(sealed.NewEphemeral())
 	rd.Settings.Bind(settings.Hooks{
 		Rejudge:     func(*store.Tx) (settings.Rejudged, error) { return settings.Rejudged{}, nil },
 		Unconfigure: func(*store.Tx, settings.Removed, time.Time) error { return nil },
-		PruneTags:   rd.Inputs.PruneTags,
 	})
-	rd.Overrides, err = overrides.Declare(s)
-	must(err)
 	rd.Overrides.Bind(overrides.Hooks{Rejudge: func(*store.Tx) (overrides.Rejudged, error) { return overrides.Rejudged{}, nil }})
-	dir := t.TempDir()
-	backups := filepath.Join(dir, "backups")
-	st, err := store.Open(filepath.Join(dir, "seadex-scout.db"), s, store.Options{Build: "test", BackupDir: backups})
-	must(err)
-	t.Cleanup(func() { _ = st.Close() })
-	rd.Store = st.Reader()
-	folds := &[]activity.Backfill{}
-	rd.Activity = activity.New(rd.Runs, rd.Health, rd.Grabs, func(*bolttable.ReadTx) ([]activity.Backfill, error) { return *folds, nil })
-	creds := mustCredentials(t)
-	f := &readsFixture{rd: rd, st: st, schema: s, folds: folds, backupDir: backups, creds: creds, as: creds.ownerCaller(t)}
-	f.srv = f.server(t, &Config{Log: slog.New(slog.DiscardHandler), Deps: Deps{Reads: rd, Dismissals: rd.Triage.Commands(st, rd.now)}})
+	f.rd, f.as = rd, f.creds.ownerCaller(t)
+	f.srv = f.server(t, &Config{Log: slog.New(slog.DiscardHandler), Deps: Deps{Reads: rd, Dismissals: rd.Triage.Commands(f.st, rd.now)}})
 	return f
 }
 
@@ -122,9 +86,7 @@ func (f *readsFixture) server(t *testing.T, cfg *Config) *Server {
 
 func (f *readsFixture) write(t *testing.T, fn func(tx *store.Tx) error) {
 	t.Helper()
-	if err := f.st.Write(t.Context(), opReadsFixture, fn); err != nil {
-		t.Fatal(err)
-	}
+	storetest.Write(t, f.st, fn)
 }
 
 // decodeStrict decodes body, one JSON value, into out, refusing a field

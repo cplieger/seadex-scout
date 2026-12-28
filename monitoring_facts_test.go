@@ -244,20 +244,13 @@ func TestMonitoringFacts(t *testing.T) {
 		var h wire.Health
 		p.readAPI(t, owner, "/api/v1/health", &h)
 		c, ok := component(&h, "arr:sonarr")
-		if !ok || c.State != wire.HealthFailing || c.Reason != "walk_failed" || c.Episode == nil || c.Failure == nil {
-			t.Fatalf("sonarr's component = %+v (found %v), want failing walk_failed with its open episode and failure", c, ok)
+		if !ok || c.State != wire.HealthFailing || c.Reason != "walk_failed" || c.Since == nil || c.Failure == nil {
+			t.Fatalf("sonarr's component = %+v (found %v), want failing walk_failed with its start and failure", c, ok)
 		}
 		var d wire.HealthDetail
 		p.readAPI(t, owner, "/api/v1/health/arr:sonarr", &d)
-		if !slices.ContainsFunc(d.Episodes, func(e wire.ProblemEpisode) bool { return e.ID == c.Episode.ID && e.Ended == nil }) {
-			t.Errorf("sonarr's episodes = %+v, want the open episode %d", d.Episodes, c.Episode.ID)
-		}
-		var a wire.Activity
-		p.readAPI(t, owner, "/api/v1/activity", &a)
-		if !slices.ContainsFunc(a.Items, func(r wire.ActivityRow) bool {
-			return r.Kind == wire.ActivityProblem && r.Problem != nil && r.Problem.ID == c.Episode.ID
-		}) {
-			t.Errorf("the activity log does not list sonarr's problem episode %d", c.Episode.ID)
+		if d.Component.State != c.State || d.Component.Since == nil || !d.Component.Since.Equal(*c.Since) {
+			t.Errorf("sonarr's detail = %+v, want the list's %+v", d.Component, c)
 		}
 		row, _ := runRowOf(p.passRows(t, owner), run.ID)
 		if !slices.ContainsFunc(row.Skipped, func(s wire.SkippedArr) bool {
@@ -278,8 +271,8 @@ func TestMonitoringFacts(t *testing.T) {
 		}
 		full()
 		p.readAPI(t, owner, "/api/v1/health", &h)
-		if c, _ := component(&h, "seadex"); c.State != wire.HealthFailing || c.Condition != "seadex-catalogue-fetch-failing" || c.Episode == nil {
-			t.Errorf("after two failed catalogue fetches, seadex = %+v, want failing seadex-catalogue-fetch-failing with its episode", c)
+		if c, _ := component(&h, "seadex"); c.State != wire.HealthFailing || c.Condition != "seadex-catalogue-fetch-failing" || c.Since == nil {
+			t.Errorf("after two failed catalogue fetches, seadex = %+v, want failing seadex-catalogue-fetch-failing with its start", c)
 		}
 	})
 

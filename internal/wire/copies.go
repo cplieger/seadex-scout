@@ -7,7 +7,7 @@ import (
 
 // Entry is GET /api/v1/entries/{al_id}'s answer: one AniList entry with its
 // copies (hidden ones included), dismissals, SeaDex record, mapping record,
-// arr items, override, each copy's newest grab records and each copy's
+// arr items, override, each copy's grabs and each copy's
 // links to animap's report form. OverrideTag is the If-Match a save or
 // removal of the entry's override sends, at version 0 while it has none.
 type Entry struct {
@@ -45,7 +45,7 @@ type ReportLink struct {
 // carries HiddenReason and no judgement; a judged or kept copy carries its
 // Verdict and Action. KeptFrom is set on a kept copy, StaleInputs when the
 // judgement read a stored SeaDex catalogue older than the pass. Grab is the
-// copy's current grab record.
+// copy's current grab.
 type Copy struct {
 	StateSince   time.Time       `json:"state_since"`
 	KeptFrom     *time.Time      `json:"kept_from,omitempty"`
@@ -178,7 +178,7 @@ type GrabRecord struct {
 	InProgress  bool        `json:"in_progress"`
 }
 
-// CopyGrabs is one copy's grab records, newest first.
+// CopyGrabs is one copy's grabs, newest first.
 type CopyGrabs struct {
 	Arr     Arr          `json:"arr"`
 	Records []GrabRecord `json:"records"`

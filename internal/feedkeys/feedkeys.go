@@ -1,4 +1,4 @@
-// Package feedkeys owns the store's user.feed_keys table: the keys an arr
+// Package feedkeys owns the feed_keys table: the keys an arr
 // or Prowlarr reads the Torznab feed with, stored as hashes and keyed by id,
 // so no diagnostics line carries a hash.
 package feedkeys
@@ -109,14 +109,15 @@ func (t *Tables) Create(tx *store.Tx, k *New, now time.Time) (uint64, error) {
 	if len(k.Hash) == 0 {
 		return 0, fmt.Errorf("%w: a key needs its hash", ErrInvalid)
 	}
-	switch dup, err := store.Value[bool](tx.Read(), "select true from feed_keys where hash = ?", string(k.Hash)); {
+	dup, err := store.Value[bool](tx.Read(), "select true from feed_keys where hash = ?", string(k.Hash))
+	switch {
 	case err != nil:
 		return 0, err
 	case dup:
 		return 0, ErrDuplicateHash
 	}
-	if err := t.refuseTakenName(tx.Read(), name, 0); err != nil {
-		return 0, err
+	if taken := t.refuseTakenName(tx.Read(), name, 0); taken != nil {
+		return 0, taken
 	}
 	id, err := tx.Insert("insert into feed_keys (name, prefix, suffix, hash, created_at) values (?, ?, ?, ?, ?)",
 		name, k.Prefix, k.Suffix, string(k.Hash), store.MillisOf(now))
@@ -145,15 +146,11 @@ func (t *Tables) Rename(tx *store.Tx, id uint64, name string) error {
 	case k.Name == name:
 		return nil
 	}
-	if k.RevokedAt.IsZero() {
-		if err := t.refuseTakenName(tx.Read(), name, id); err != nil {
-			return err
-		}
+	if taken := t.refuseTakenName(tx.Read(), name, id); taken != nil {
+		return taken
 	}
-	if _, err := tx.ExecFor([]string{store.TopicFeedKeys}, "update feed_keys set name = ? where id = ?", name, id); err != nil {
-		return err
-	}
-	return nil
+	_, err = tx.ExecFor([]string{store.TopicFeedKeys}, "update feed_keys set name = ? where id = ?", name, id)
+	return err
 }
 
 // Revoke marks key id revoked at now, refusing an absent key with ErrNoKey;

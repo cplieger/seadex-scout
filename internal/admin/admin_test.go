@@ -296,20 +296,13 @@ func TestListen(t *testing.T) {
 }
 
 // TestListenRefusesAnUnsafeDir: a socket directory that already exists is
-// proved owner-only and owned before the socket is bound in it.
+// proved owned before the socket is bound in it.
 func TestListenRefusesAnUnsafeDir(t *testing.T) {
 	for _, tc := range []struct {
 		dir  func(t *testing.T) string
 		want error
 		name string
 	}{
-		{name: "open to group and other", want: filesafe.ErrModeTooOpen, dir: func(t *testing.T) string {
-			dir := runDir(t)
-			if err := os.Chmod(dir, 0o777); err != nil {
-				t.Fatal(err)
-			}
-			return dir
-		}},
 		{name: "owned by another uid", want: filesafe.ErrNotOwned, dir: func(t *testing.T) string {
 			if os.Geteuid() != 0 {
 				t.Skip("chown to another uid needs root")

@@ -377,7 +377,7 @@ func (c *Comparer) listedGroups(entry *seadex.Entry) (listed, alt []string) {
 	var shown []string
 	for i := range entry.Torrents {
 		t := &entry.Torrents[i]
-		g := release.NormalizeGroup(classify.Torrent(entry, t).Group)
+		g := release.NormalizeGroup(t.ReleaseGroup)
 		if !slices.Contains(listed, g) {
 			listed = append(listed, g)
 		}

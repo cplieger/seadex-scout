@@ -50,10 +50,12 @@ type row struct {
 
 const selectRows = "select component, facts, since_at, told, told_at from health "
 
-func scanRow(scan store.Scan) (w row, err error) {
+func scanRow(scan store.Scan) (row, error) {
+	var w row
 	var facts string
 	var since, toldAt store.Millis
-	if err = scan(&w.id, &facts, &since, &w.told, &toldAt); err != nil {
+	err := scan(&w.id, &facts, &since, &w.told, &toldAt)
+	if err != nil {
 		return w, err
 	}
 	w.since, w.toldAt = since.Time(), toldAt.TimeOrZero()
@@ -123,7 +125,7 @@ func observe(tx *store.Tx, id string, f Facts, now time.Time) error {
 	}
 	j := f.judge(now)
 	next := row{id: id, facts: f, since: now, told: old.told, toldAt: old.toldAt}
-	was := judged{Verdict: Verdict{State: Unknown}}
+	was := judged{State: Unknown}
 	if had {
 		if was = old.facts.judge(now); was.Verdict == j.Verdict {
 			next.since = old.since
@@ -144,11 +146,23 @@ func observe(tx *store.Tx, id string, f Facts, now time.Time) error {
 		old.ended(tx, &was, now)
 		next.told, next.toldAt = "", time.Time{}
 	}
-	_, err = tx.ExecFor([]string{store.TopicHealth}, `insert into health (component, facts, since_at, told, told_at) values (?, ?, ?, ?, ?)
+	n, err := tx.Exec(`insert into health (component, facts, since_at, told, told_at) values (?, ?, ?, ?, ?)
 		on conflict (component) do update set facts = excluded.facts, since_at = excluded.since_at, told = excluded.told, told_at = excluded.told_at
 		where (facts, since_at, told, told_at) <> (excluded.facts, excluded.since_at, excluded.told, excluded.told_at)`,
 		id, store.JSON(f), store.MillisOf(next.since), string(next.told), store.MillisOrZero(next.toldAt))
+	// Facts that move with every pass, such as when the map was last good, are
+	// no news for an open page.
+	if n > 0 && (!had || was.Verdict != j.Verdict || !sameFailure(was.failure, j.failure)) {
+		tx.Changed(store.TopicHealth)
+	}
 	return err
+}
+
+func sameFailure(a, b *arrwalk.ArrFailure) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.SameClass(b)
 }
 
 // ended tells the log at now that w's trouble, last judged was, is over,

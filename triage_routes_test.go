@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/errcode"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/accounts"
 	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/triage"
 	"github.com/cplieger/seadex-scout/internal/view"
 	"github.com/cplieger/seadex-scout/internal/wire"
@@ -309,10 +309,10 @@ func TestDismissalBulkRoutes(t *testing.T) {
 	})
 }
 
-// readRev is the store's change log revision.
+// readRev is the store's revision.
 func (p *passHarness) readRev(t harnessT, out *uint64) {
 	t.Helper()
-	err := p.c.db.db.View(t.Context(), func(r *bolttable.ReadTx) (err error) {
+	err := p.c.db.db.View(t.Context(), func(r *store.ReadTx) (err error) {
 		*out, err = r.Rev()
 		return err
 	})
@@ -324,7 +324,7 @@ func (p *passHarness) readRev(t harnessT, out *uint64) {
 func (p *passHarness) seqHead(t harnessT) uint64 {
 	t.Helper()
 	var head uint64
-	err := p.c.db.db.View(t.Context(), func(r *bolttable.ReadTx) (err error) { head, err = p.c.db.db.SeqHead(r); return err })
+	err := p.c.db.db.View(t.Context(), func(r *store.ReadTx) (err error) { head, err = r.SeqHead(); return err })
 	if err != nil {
 		t.Fatalf("reading the sequence head: %v", err)
 	}
@@ -449,7 +449,7 @@ func (p *passHarness) creationMark(t *testing.T, userID int64) triage.Mark {
 	var m triage.Mark
 	waitFor(t, "the creation hook's seen mark", func() bool {
 		var found bool
-		err := p.c.db.db.View(t.Context(), func(r *bolttable.ReadTx) (err error) {
+		err := p.c.db.db.View(t.Context(), func(r *store.ReadTx) (err error) {
 			m, found, err = p.deps.schema.triage.Seen(r, accounts.UserKey(userID))
 			return err
 		})
@@ -492,7 +492,7 @@ func TestIgnoreRoutes(t *testing.T) {
 			t.Errorf("after ignore: filters %+v at version %d, answer %+v; want id %d at version %d", got.Filters.Ignore, got.Version, saved, finding.AniListID, start.Version+1)
 		}
 		var stored settings.Filters
-		err := p.c.db.db.View(t.Context(), func(r *bolttable.ReadTx) (err error) { stored, err = p.deps.schema.settings.Filters(r); return err })
+		err := p.c.db.db.View(t.Context(), func(r *store.ReadTx) (err error) { stored, err = p.deps.schema.settings.Filters(r); return err })
 		if err != nil || !slices.Contains(stored.Ignore, finding.AniListID) {
 			t.Errorf("stored ignore list = %v (%v), want %d", stored.Ignore, err, finding.AniListID)
 		}

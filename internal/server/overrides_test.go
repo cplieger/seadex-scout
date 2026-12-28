@@ -21,7 +21,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
-var opOverridesFixture = store.Op{Name: "test.overrides", Kind: store.KindAction}
+var opOverridesFixture = store.Op{Name: "test.overrides"}
 
 // tableWriter commits each override write straight through the overrides
 // table, as the composition's writer does without its locks.

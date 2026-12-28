@@ -1,7 +1,6 @@
 package settings
 
 import (
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -11,51 +10,35 @@ import (
 	"github.com/cplieger/go/masked/maskedtest"
 	"github.com/cplieger/go/sealed"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
 // TestSealedValueOpensOnlyInItsPlace: a sealed value copied to another
 // field, or left beside a destination it was not sealed for, does not
 // open (access rule 7.4), and the stored row never holds the secret's text.
 func TestSealedValueOpensOnlyInItsPlace(t *testing.T) {
-	s, err := store.NewSchema()
-	if err != nil {
-		t.Fatal(err)
-	}
-	tables, err := Declare(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	st, err := store.Open(filepath.Join(t.TempDir(), "seadex-scout.db"), s, store.Options{Build: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
+	st, tables := storetest.Open(t), &Tables{}
 	keys := sealed.NewEphemeral()
 	tables.BindKeys(keys)
 	tables.Bind(Hooks{
 		Rejudge:     func(*store.Tx) (Rejudged, error) { return Rejudged{}, nil },
 		Unconfigure: func(*store.Tx, Removed, time.Time) error { return nil },
-		PruneTags:   func(*store.Tx, func(string) bool) error { return nil },
 	})
 	const key = "sonarr-key-0123456789abcdef"
 	conn := &Connections{Sonarr: Arr{URL: "http://sonarr:8989", Enabled: true}, Radarr: Arr{URL: "http://sonarr:8989", Enabled: true}}
-	err = st.Write(t.Context(), OpSave, func(tx *store.Tx) error {
+	storetest.Write(t, st, func(tx *store.Tx) error {
 		_, err := tables.ApplySave(tx, &Save{Part: conn, Secrets: SecretEdit{Set: map[string]masked.Secret{"sonarr.api_key": masked.NewSecret(key)}}}, time.Now())
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
+	if n := storetest.Count(t, st, "settings", "instr(body, ?) > 0", key); n != 0 {
+		t.Error("the part's body holds the secret")
 	}
-	var row partRow
-	err = st.View(t.Context(), func(r *store.ReadTx) error {
-		var gerr error
-		row, _, gerr = tables.parts.Get(r, []byte(PartConnections))
-		return gerr
+	var v string
+	storetest.Read(t, st, func(r *store.ReadTx) error {
+		row, err := tables.read(r, PartConnections)
+		v = row.sealed["sonarr.api_key"]
+		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	v := row.Sealed["sonarr.api_key"]
 	if v == "" || strings.Contains(v, key) {
 		t.Fatalf("stored value %q, want sealed text", v)
 	}

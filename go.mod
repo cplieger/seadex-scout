@@ -25,13 +25,13 @@ require (
 	github.com/cplieger/go/scheduler v1.1.0
 	github.com/cplieger/go/sealed v1.1.0-dev.3
 	github.com/cplieger/go/slogx v1.2.0-dev.7
+	github.com/cplieger/go/sqlitestore v1.0.0-dev.2
 	github.com/cplieger/go/sse/v2 v2.3.0-dev.28
 	github.com/cplieger/go/textsafe v1.2.0-dev.2
 	github.com/cplieger/go/urlform v1.3.0-dev.2
 	github.com/cplieger/go/webbundle v1.0.0-dev.56
 	github.com/cplieger/go/wiregen/v3 v3.0.0-dev.49
 	github.com/cplieger/go/xmlx v1.1.0
-	go.etcd.io/bbolt v1.5.0
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/mod v0.44.0
 	golang.org/x/net v0.65.0
@@ -42,7 +42,6 @@ require (
 require (
 	github.com/cplieger/go/httpserver/v2 v2.0.0-dev.16 // indirect
 	github.com/cplieger/go/pathinside v1.1.0 // indirect
-	github.com/cplieger/go/sqlitestore v1.0.0-dev.2 // indirect
 	github.com/cplieger/go/sse/v3 v3.0.0-dev.21 // indirect
 	github.com/cplieger/go/ssrf v1.1.0 // indirect
 	github.com/cplieger/go/ssrf/v2 v2.0.0-dev.9 // indirect
@@ -55,6 +54,7 @@ require (
 	github.com/srwiley/oksvg v0.1.0 // indirect
 	github.com/srwiley/rasterx v0.0.0-20261128054241-78f2104be592 // indirect
 	github.com/stretchr/testify v1.12.1 // indirect
+	go.etcd.io/bbolt v1.5.0 // indirect
 	golang.org/x/crypto v0.61.0 // indirect
 	golang.org/x/image v0.49.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect

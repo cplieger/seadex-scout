@@ -2,7 +2,6 @@ package live_test
 
 import (
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"log/slog"
 	"maps"
@@ -17,11 +16,11 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/sse/v2/ssetest"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/live"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
 // rechecks is a Rechecker answering each call with the next of its
@@ -99,7 +98,7 @@ type feed struct {
 	mu      *sync.Mutex
 }
 
-var testEpoch = [16]byte{0xde, 0xad, 0xbe, 0xef}
+const testEpoch = "deadbeef"
 
 func newFeed(t *testing.T, answers ...recheck) *feed {
 	t.Helper()
@@ -221,13 +220,8 @@ func TestNewRefusesAnIncompleteConfig(t *testing.T) {
 	}
 }
 
-// sub is the subject of row n of the table spec names.
-func sub(spec store.TableSpec, n uint64) bolttable.Subject {
-	return bolttable.Subject{spec.Prefix, byte(n >> 24), byte(n >> 16), byte(n >> 8), byte(n)}
-}
-
-func change(rev uint64, subs ...bolttable.Subject) bolttable.Change {
-	return bolttable.Change{Rev: rev, Subjects: subs}
+func change(rev uint64, topics ...string) store.Change {
+	return store.Change{Epoch: testEpoch, Rev: rev, Topics: topics}
 }
 
 func TestChangedFrames(t *testing.T) {
@@ -235,22 +229,19 @@ func TestChangedFrames(t *testing.T) {
 		f := newFeed(t)
 		s := f.open(session("s1", time.Hour, time.Hour))
 		synctest.Wait()
-		f.OnCommit(change(3, sub(store.Copies, 1)))
-		f.SetEpoch(testEpoch)
-		f.OnCommit(change(4, sub(store.Copies, 1), sub(store.Settings, 2), sub(store.Copies, 7)))
-		f.OnCommit(change(5, bolttable.Subject{store.LedgerAlerts.Prefix, 1}))
-		f.OnCommit(change(6))
-		f.OnCommit(change(7, sub(store.Runs, 1)))
+		f.OnSaved(store.Change{Rev: 3, Topics: []string{store.TopicCopy}})
+		f.OnSaved(change(4, store.TopicCopy, store.TopicDismissal, store.TopicSettings))
+		f.OnSaved(change(6))
+		f.OnSaved(change(7, store.TopicRuns))
 		synctest.Wait()
 		f.CloseSessions([]string{"s1"})
 		got := s.changed(t)
-		epoch := hex.EncodeToString(testEpoch[:])
 		want := []map[string]any{
-			{"store_epoch": epoch, "rev": float64(4), "kinds": []any{"copy", "dismissal", "settings"}},
-			{"store_epoch": epoch, "rev": float64(7), "kinds": []any{"runs"}},
+			{"store_epoch": testEpoch, "rev": float64(4), "kinds": []any{"copy", "dismissal", "settings"}},
+			{"store_epoch": testEpoch, "rev": float64(7), "kinds": []any{"runs"}},
 		}
 		if !framesEqual(got, want) {
-			t.Errorf("frames %v, want %v: none before the epoch, one per commit naming a kind", got, want)
+			t.Errorf("frames %v, want %v: none without an epoch, one per write naming a topic", got, want)
 		}
 	})
 }
@@ -265,56 +256,41 @@ func TestStoreHealthFrames(t *testing.T) {
 		f.setFacts(healthstate.StoreFacts{BackupFailed: true})
 		f.StoreHealthChanged()
 		f.StoreHealthChanged()
-		f.setFacts(healthstate.StoreFacts{BackupFailed: true, Corrupt: []string{"inputs.library"}})
+		f.setFacts(healthstate.StoreFacts{BackupFailed: true, Damaged: true})
 		f.StoreHealthChanged()
 		f.setFacts(healthstate.StoreFacts{})
 		f.StoreHealthChanged()
 		synctest.Wait()
 		f.CloseSessions([]string{"s1"})
 		got := s.changed(t)
-		frame := map[string]any{"store_epoch": hex.EncodeToString(testEpoch[:]), "kinds": []any{"store_health"}}
+		frame := map[string]any{"store_epoch": testEpoch, "kinds": []any{"store_health"}}
 		if want := []map[string]any{frame, frame, frame}; !framesEqual(got, want) {
 			t.Errorf("frames %v, want one store_health frame with no rev per change of the facts", got)
 		}
 	})
 }
 
-func TestRunProgressFrames(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		f := newFeed(t)
-		s := f.open(session("s1", time.Hour, time.Hour))
-		synctest.Wait()
-		f.RunProgress()
-		f.SetEpoch(testEpoch)
-		f.RunProgress()
-		f.RunProgress()
-		synctest.Wait()
-		f.CloseSessions([]string{"s1"})
-		got := s.changed(t)
-		frame := map[string]any{"store_epoch": hex.EncodeToString(testEpoch[:]), "kinds": []any{"run_progress"}}
-		if want := []map[string]any{frame, frame}; !framesEqual(got, want) {
-			t.Errorf("frames %v, want none before the epoch, then one run_progress frame with no rev per call", got)
-		}
-	})
-}
-
-func TestGateStateFrames(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		f := newFeed(t)
-		s := f.open(session("s1", time.Hour, time.Hour))
-		synctest.Wait()
-		f.GateState()
-		f.SetEpoch(testEpoch)
-		f.GateState()
-		f.GateState()
-		synctest.Wait()
-		f.CloseSessions([]string{"s1"})
-		got := s.changed(t)
-		frame := map[string]any{"store_epoch": hex.EncodeToString(testEpoch[:]), "kinds": []any{"gate_state"}}
-		if want := []map[string]any{frame, frame}; !framesEqual(got, want) {
-			t.Errorf("frames %v, want none before the epoch, then one gate_state frame with no rev per call", got)
-		}
-	})
+func TestNotifyFrames(t *testing.T) {
+	for _, kind := range []wire.ChangeKind{wire.KindRunProgress, wire.KindGateState, wire.KindGrabs} {
+		t.Run(string(kind), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFeed(t)
+				s := f.open(session("s1", time.Hour, time.Hour))
+				synctest.Wait()
+				f.Notify(kind)
+				f.SetEpoch(testEpoch)
+				f.Notify(kind)
+				f.Notify(kind)
+				synctest.Wait()
+				f.CloseSessions([]string{"s1"})
+				got := s.changed(t)
+				frame := map[string]any{"store_epoch": testEpoch, "kinds": []any{string(kind)}}
+				if want := []map[string]any{frame, frame}; !framesEqual(got, want) {
+					t.Errorf("frames %v, want none before the epoch, then one %s frame with no rev per call", got, kind)
+				}
+			})
+		})
+	}
 }
 
 func framesEqual(a, b []map[string]any) bool {
@@ -593,6 +569,10 @@ func (o *owner) key(t *testing.T, scope string) access.Principal {
 	return p
 }
 
+// topicSecurityLog is the one topic the store does not name: the security log
+// has its own file.
+const topicSecurityLog = string(wire.KindSecurityLog)
+
 var keyScopes = []string{"read", "operate", "admin"}
 
 // frame is the changed frame at rev naming kinds, under testEpoch.
@@ -601,7 +581,7 @@ func frame(rev uint64, kinds ...string) map[string]any {
 	for i, k := range kinds {
 		ks[i] = k
 	}
-	return map[string]any{"store_epoch": hex.EncodeToString(testEpoch[:]), "rev": float64(rev), "kinds": ks}
+	return map[string]any{"store_epoch": testEpoch, "rev": float64(rev), "kinds": ks}
 }
 
 func TestSecurityLogReachesOnlySessionStreams(t *testing.T) {
@@ -619,8 +599,8 @@ func TestSecurityLogReachesOnlySessionStreams(t *testing.T) {
 			keys[scope] = f.open(p)
 		}
 		synctest.Wait()
-		f.OnCommit(change(4, sub(store.SecurityLog, 1)))
-		f.OnCommit(change(5, sub(store.Settings, 1)))
+		f.OnSaved(change(4, topicSecurityLog))
+		f.OnSaved(change(5, store.TopicSettings))
 		synctest.Wait()
 		f.CloseSessions([]string{sp.SessionID})
 		f.CloseKeys(ids)
@@ -650,7 +630,7 @@ func TestSecurityLogSplitFromOtherKinds(t *testing.T) {
 			keys[scope] = f.open(p)
 		}
 		synctest.Wait()
-		f.OnCommit(change(6, sub(store.Settings, 2), sub(store.SecurityLog, 1), sub(store.SecurityLogClasses, 1)))
+		f.OnSaved(change(6, topicSecurityLog, store.TopicSettings))
 		synctest.Wait()
 		f.CloseSessions([]string{sp.SessionID})
 		f.CloseKeys(ids)
@@ -673,12 +653,12 @@ func TestResumeReplaysSecurityLogOnlyToSessions(t *testing.T) {
 		sp, kp := o.session(t), o.key(t, "read")
 		s, k := f.open(sp), f.open(kp)
 		synctest.Wait()
-		f.OnCommit(change(1, sub(store.Settings, 1)))
+		f.OnSaved(change(1, store.TopicSettings))
 		synctest.Wait()
 		f.CloseSessions([]string{sp.SessionID})
 		f.CloseKeys([]int64{kp.KeyID})
 		sID, kID := s.lastID(t), k.lastID(t)
-		f.OnCommit(change(2, sub(store.SecurityLog, 1), sub(store.Settings, 1)))
+		f.OnSaved(change(2, topicSecurityLog, store.TopicSettings))
 		s = f.openWith(sp, http.Header{"Last-Event-Id": {sID}})
 		k = f.openWith(kp, http.Header{"Last-Event-Id": {kID}})
 		synctest.Wait()
@@ -700,8 +680,8 @@ func TestKeyStreamIgnoresRequestedTopics(t *testing.T) {
 		kp := newOwner(t).key(t, "admin")
 		k := f.openWith(kp, http.Header{"Sse-Topics": {`["session"]`}})
 		synctest.Wait()
-		f.OnCommit(change(3, sub(store.SecurityLog, 1)))
-		f.OnCommit(change(4, sub(store.Settings, 1)))
+		f.OnSaved(change(3, topicSecurityLog))
+		f.OnSaved(change(4, store.TopicSettings))
 		synctest.Wait()
 		f.CloseKeys([]int64{kp.KeyID})
 		if got, want := k.changed(t), []map[string]any{frame(4, "settings")}; !framesEqual(got, want) {
@@ -717,8 +697,8 @@ func TestNoSecurityLogForAnUnsourcedPrincipal(t *testing.T) {
 		p := access.Principal{Method: access.MethodBypass, User: &access.User{Role: access.RoleAdmin, Enabled: true}}
 		s := f.open(p)
 		synctest.Wait()
-		f.OnCommit(change(3, sub(store.SecurityLog, 1)))
-		f.OnCommit(change(4, sub(store.Settings, 1)))
+		f.OnSaved(change(3, topicSecurityLog))
+		f.OnSaved(change(4, store.TopicSettings))
 		synctest.Wait()
 		if err := f.Shutdown(t.Context()); err != nil {
 			t.Fatal(err)
@@ -739,16 +719,17 @@ func TestInMemoryFramesReachEveryStream(t *testing.T) {
 		synctest.Wait()
 		f.setFacts(healthstate.StoreFacts{BackupFailed: true})
 		f.StoreHealthChanged()
-		f.RunProgress()
-		f.GateState()
+		f.Notify(wire.KindRunProgress)
+		f.Notify(wire.KindGateState)
+		f.Notify(wire.KindGrabs)
 		synctest.Wait()
 		f.CloseSessions([]string{sp.SessionID})
 		f.CloseKeys([]int64{kp.KeyID})
-		epoch := hex.EncodeToString(testEpoch[:])
 		want := []map[string]any{
-			{"store_epoch": epoch, "kinds": []any{"store_health"}},
-			{"store_epoch": epoch, "kinds": []any{"run_progress"}},
-			{"store_epoch": epoch, "kinds": []any{"gate_state"}},
+			{"store_epoch": testEpoch, "kinds": []any{"store_health"}},
+			{"store_epoch": testEpoch, "kinds": []any{"run_progress"}},
+			{"store_epoch": testEpoch, "kinds": []any{"gate_state"}},
+			{"store_epoch": testEpoch, "kinds": []any{"grabs"}},
 		}
 		if got := s.changed(t); !framesEqual(got, want) {
 			t.Errorf("session frames %v, want %v", got, want)

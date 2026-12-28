@@ -1,0 +1,301 @@
+package store_test
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/sqlitestore"
+	libtest "github.com/cplieger/go/sqlitestore/storetest"
+	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
+)
+
+var opTest = store.Op{Name: "test.write"}
+
+// saveKey writes a feed key, the plainest row there is.
+func saveKey(name string) func(*store.Tx) error {
+	return func(tx *store.Tx) error {
+		_, err := tx.ExecFor([]string{store.TopicFeedKeys}, "insert into feed_keys (name, prefix, suffix, hash, created_at) values (?, 'a', 'b', ?, 1)", name, name)
+		return err
+	}
+}
+
+func live(dir string) string { return filepath.Join(store.LiveDir(dir), "seadex-scout.db") }
+
+func TestOpen(t *testing.T) {
+	open := func(t *testing.T, dir string, o store.Options) *store.Store {
+		t.Helper()
+		st, err := store.Open(t.Context(), dir, o)
+		if err != nil {
+			t.Fatalf("Open: %v", err)
+		}
+		return st
+	}
+	held := func(t *testing.T, dir string, o store.Options, want store.Reason) *store.OpenError {
+		t.Helper()
+		_, err := store.Open(t.Context(), dir, o)
+		oerr, ok := errors.AsType[*store.OpenError](err)
+		if !ok || oerr.Reason != want {
+			t.Fatalf("Open = %v, want an OpenError for %s", err, want)
+		}
+		return oerr
+	}
+	t.Run("a new folder gets a store that keeps what it is given", func(t *testing.T) {
+		dir := t.TempDir()
+		st := open(t, dir, store.Options{})
+		first := st.Epoch()
+		storetest.Write(t, st, saveKey("one"))
+		if err := st.Close(); err != nil {
+			t.Fatal(err)
+		}
+		st = open(t, dir, store.Options{})
+		defer func() { _ = st.Close() }()
+		if n := storetest.Count(t, st, "feed_keys", ""); n != 1 {
+			t.Errorf("%d keys after a restart, want 1", n)
+		}
+		if st.Epoch() == first {
+			t.Error("two openings have one epoch")
+		}
+	})
+	t.Run("a store that is gone beside its backups is no first start", func(t *testing.T) {
+		dir, backups := t.TempDir(), t.TempDir()
+		if err := os.WriteFile(filepath.Join(backups, "seadex-scout-20261106T030000.000Z.db"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		oerr := held(t, dir, store.Options{BackupDir: backups}, store.ReasonUnreadable)
+		defer func() { _ = oerr.Release() }()
+		if !errors.Is(oerr, sqlitestore.ErrMissing) {
+			t.Errorf("Open = %v, want ErrMissing", oerr)
+		}
+	})
+	t.Run("a damaged file is left as it is", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := open(t, dir, store.Options{}).Close(); err != nil {
+			t.Fatal(err)
+		}
+		garbage := []byte("this is no database, only a text that is long enough to be read as a page header")
+		if err := os.WriteFile(live(dir), garbage, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_ = held(t, dir, store.Options{}, store.ReasonUnreadable).Release()
+		if got, err := os.ReadFile(live(dir)); err != nil || !slices.Equal(got, garbage) {
+			t.Errorf("the file after the refused opening: %d bytes, %v", len(got), err)
+		}
+	})
+	t.Run("one process at a time, also in the hold state", func(t *testing.T) {
+		dir := t.TempDir()
+		st := open(t, dir, store.Options{})
+		if _, err := store.Open(t.Context(), dir, store.Options{}); !errors.Is(err, store.ErrLocked) {
+			t.Errorf("a second opening = %v, want ErrLocked", err)
+		}
+		if err := st.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(live(dir), []byte("damaged"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		oerr := held(t, dir, store.Options{}, store.ReasonUnreadable)
+		if _, err := store.Open(t.Context(), dir, store.Options{}); !errors.Is(err, store.ErrLocked) {
+			t.Errorf("an opening beside the hold state = %v, want ErrLocked", err)
+		}
+		if err := oerr.Release(); err != nil {
+			t.Fatal(err)
+		}
+		_ = held(t, dir, store.Options{}, store.ReasonUnreadable).Release()
+	})
+	t.Run("what a crash left of a download goes", func(t *testing.T) {
+		backups := t.TempDir()
+		left := filepath.Join(backups, ".snapshot-123")
+		if err := os.Mkdir(left, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		storetest.Open(t, func(o *store.Options) { o.BackupDir = backups })
+		if _, err := os.Stat(left); !os.IsNotExist(err) {
+			t.Errorf("the old copy: %v, want gone", err)
+		}
+	})
+}
+
+func TestWrite(t *testing.T) {
+	t.Run("an error takes everything back and tells nobody", func(t *testing.T) {
+		rec := capture.Default(t)
+		st := storetest.Open(t, func(o *store.Options) { o.OnSaved = func(c store.Change) { t.Errorf("heard %+v", c) } })
+		mine, after := errors.New("mine"), false
+		err := st.Write(t.Context(), opTest, func(tx *store.Tx) error {
+			tx.Line(slog.LevelInfo, "saved")
+			tx.AfterCommit(func() { after = true })
+			return errors.Join(saveKey("one")(tx), mine)
+		})
+		if !errors.Is(err, mine) || after || rec.Count("saved") != 0 {
+			t.Errorf("Write = %v, after the commit %t, lines %v", err, after, rec.Messages())
+		}
+		if n := storetest.Count(t, st, "feed_keys", ""); n != 0 {
+			t.Errorf("%d keys, want none", n)
+		}
+	})
+	t.Run("a page hears the topics of a write under its number", func(t *testing.T) {
+		heard := make(chan store.Change, 9)
+		st := storetest.Open(t, func(o *store.Options) { o.OnSaved = func(c store.Change) { heard <- c } })
+		storetest.Write(t, st, func(tx *store.Tx) error {
+			tx.Changed(store.TopicRuns, store.TopicRuns)
+			return saveKey("one")(tx)
+		})
+		first, rev := <-heard, storetest.Rev(t, st)
+		if first.Rev != rev || rev == 0 || first.Epoch != st.Epoch() ||
+			!slices.Equal(slices.Sorted(slices.Values(first.Topics)), []string{store.TopicFeedKeys, store.TopicRuns}) {
+			t.Errorf("heard %+v at rev %d", first, rev)
+		}
+		storetest.Write(t, st, func(tx *store.Tx) error {
+			_, err := tx.ExecFor([]string{store.TopicFeedKeys}, "update feed_keys set name = 'x' where id = 99")
+			return err
+		})
+		storetest.Write(t, st, func(tx *store.Tx) error { tx.Changed(store.TopicRuns); return nil })
+		if next := <-heard; next.Rev != rev+1 || !slices.Equal(next.Topics, []string{store.TopicRuns}) {
+			t.Errorf("heard %+v, want only the write that changed something, at %d", next, rev+1)
+		}
+	})
+	t.Run("a write knows its op, and its lines come after it, with who it was for", func(t *testing.T) {
+		rec := capture.Default(t)
+		st := storetest.Open(t)
+		ctx := store.WithActor(store.WithRun(store.WithActor(t.Context(), store.ActorScout), 7), store.ActorOwner)
+		err := st.Write(ctx, opTest, func(tx *store.Tx) error {
+			tx.Line(slog.LevelInfo, "saved", "k", "v")
+			if tx.Op() != opTest || rec.Count("saved") != 0 {
+				t.Errorf("op %v, lines before the commit %v", tx.Op(), rec.Messages())
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for attr, want := range map[capture.AttrName]string{"actor": "owner", "run_id": "7", "k": "v"} {
+			if got, _ := rec.AttrValueExact("saved", attr); got != want {
+				t.Errorf("%s = %q, want %q", attr, got, want)
+			}
+		}
+		if got := store.LineAttrs(store.WithActor(store.WithRun(t.Context(), 0), "")); len(got) != 0 {
+			t.Errorf("no actor and run 0 give %v", got)
+		}
+	})
+	t.Run("one number for everything a write changed", func(t *testing.T) {
+		st := storetest.Open(t)
+		var a, b, c uint64
+		storetest.Write(t, st, func(tx *store.Tx) (err error) {
+			if a, err = tx.Seq(); err != nil {
+				return err
+			}
+			b, err = tx.Seq()
+			return err
+		})
+		storetest.Write(t, st, func(tx *store.Tx) (err error) { c, err = tx.Seq(); return err })
+		if a == 0 || a != b || c != a+1 {
+			t.Errorf("numbers %d, %d, then %d", a, b, c)
+		}
+	})
+	t.Run("a full disk refuses and the store goes on", func(t *testing.T) {
+		rec := capture.Default(t)
+		var db *sqlitestore.DB
+		st := storetest.Open(t, storetest.File(&db))
+		undo := libtest.RefuseSaves(t, db, store.ErrFull)
+		if err := st.Write(t.Context(), opTest, saveKey("one")); !errors.Is(err, store.ErrFull) {
+			t.Errorf("Write = %v, want ErrFull", err)
+		}
+		if rec.CountLevel(slog.LevelError, "the store has no room to save; nothing was saved") != 1 {
+			t.Errorf("lines %v", rec.Messages())
+		}
+		undo()
+		storetest.Write(t, st, saveKey("one"))
+	})
+	t.Run("a write nobody knows the end of stops the store, once", func(t *testing.T) {
+		rec := capture.Default(t)
+		var db *sqlitestore.DB
+		stopped := 0
+		st, err := store.Open(t.Context(), t.TempDir(), store.Options{
+			OnUnknown: func() { stopped++ }, Opened: func(f *sqlitestore.DB) { db = f },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = st.Close() }()
+		libtest.LoseTrack(t, db, libtest.Stored)
+		if err := st.Write(t.Context(), opTest, saveKey("one")); !errors.Is(err, store.ErrUnknown) {
+			t.Fatalf("Write = %v, want ErrUnknown", err)
+		}
+		if err := st.Write(t.Context(), opTest, saveKey("two")); !errors.Is(err, store.ErrStopping) {
+			t.Errorf("the next write = %v, want ErrStopping", err)
+		}
+		if err := st.View(t.Context(), func(*store.ReadTx) error { return nil }); !errors.Is(err, store.ErrStopping) {
+			t.Errorf("the next read = %v, want ErrStopping", err)
+		}
+		if stopped != 1 || rec.CountLevel(slog.LevelError, "store write failed") != 1 {
+			t.Errorf("stopped %d times, lines %v", stopped, rec.Messages())
+		}
+	})
+	t.Run("damage is told once", func(t *testing.T) {
+		rec := capture.Default(t)
+		var db *sqlitestore.DB
+		changed := 0
+		st := storetest.Open(t, storetest.File(&db), func(o *store.Options) { o.OnFactsChanged = func() { changed++ } })
+		libtest.FailReads(t, db, sqlitestore.ErrDamaged)
+		for range 2 {
+			if err := st.View(t.Context(), func(*store.ReadTx) error { return nil }); !errors.Is(err, store.ErrDamaged) {
+				t.Fatalf("View = %v, want ErrDamaged", err)
+			}
+		}
+		if !st.Damaged() || changed != 1 || rec.CountLevel(slog.LevelError, "the store is damaged; stop the container and restore a backup") != 1 {
+			t.Errorf("damaged %t, told %d times, lines %v", st.Damaged(), changed, rec.Messages())
+		}
+	})
+}
+
+func TestCodes(t *testing.T) {
+	code := func(err error) string {
+		for _, c := range store.Codes {
+			if errors.Is(err, c.Err) {
+				return c.Code
+			}
+		}
+		return ""
+	}
+	for err, want := range map[error]string{
+		store.ErrUnknown: "outcome_unknown", store.ErrStopping: "store_unavailable", store.ErrFull: "store_unavailable",
+		sqlitestore.ErrBusy: "store_unavailable", sqlitestore.ErrClosed: "store_unavailable", store.ErrDamaged: "store_corrupt",
+		context.Canceled: "",
+	} {
+		if got := code(err); got != want {
+			t.Errorf("%v answers %q, want %q", err, got, want)
+		}
+	}
+}
+
+// TestJSONColumn: a value comes back as it was, also into a variable that
+// held another one.
+func TestJSONColumn(t *testing.T) {
+	type body struct {
+		List []string `json:"list,omitzero"`
+		N    int      `json:"n,omitempty"`
+	}
+	st := storetest.Open(t)
+	storetest.Read(t, st, func(r *store.ReadTx) error {
+		for _, want := range []body{{N: 1, List: []string{"b", "a"}}, {List: []string{}}, {}} {
+			got := body{N: 9, List: []string{"old"}}
+			_, _, err := store.One(r, func(scan store.Scan) (struct{}, error) { return struct{}{}, scan(store.JSON(&got)) }, "select ?", store.JSON(want))
+			if err != nil {
+				return err
+			}
+			if got.N != want.N || !slices.Equal(got.List, want.List) || (got.List == nil) != (want.List == nil) {
+				t.Errorf("%+v came back as %+v", want, got)
+			}
+		}
+		if _, _, err := store.One(r, store.Body[body], "select 5"); err == nil {
+			t.Error("a number was read as JSON text")
+		}
+		return nil
+	})
+}

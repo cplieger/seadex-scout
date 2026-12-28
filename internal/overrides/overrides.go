@@ -1,4 +1,4 @@
-// Package overrides owns the store's user.overrides table: the owner's
+// Package overrides owns the overrides table: the owner's
 // mapping override records, each with the version every save raises and its
 // saved-at time, validated through mapping.ParseOverride.
 package overrides

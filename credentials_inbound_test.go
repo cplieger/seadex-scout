@@ -9,13 +9,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/arrwatch"
 	"github.com/cplieger/seadex-scout/internal/gates"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/store"
 )
 
 // TestTurningAnArrOffAndOnKeepsItsKeyOff: a key Sonarr's gate turned off
@@ -89,8 +89,8 @@ func TestSignInRefusalsLeaveCredentialsOK(t *testing.T) {
 		t.Helper()
 		var c healthstate.Condition
 		var found bool
-		err := p.c.db.db.View(t.Context(), func(r *bolttable.ReadTx) (err error) {
-			c, found, err = p.deps.schema.health.Condition(r, healthstate.ComponentID(healthstate.KindCredentials, ""))
+		err := p.c.db.db.View(t.Context(), func(r *store.ReadTx) (err error) {
+			c, found, err = p.deps.schema.health.Condition(r, healthstate.ComponentID(healthstate.KindCredentials, ""), p.clock.now())
 			return err
 		})
 		if err != nil {
@@ -143,8 +143,8 @@ func TestSignInRefusalsLeaveCredentialsOK(t *testing.T) {
 }
 
 // TestCredentialsReadTheStoredSwitch: every credentials judgement reads the
-// Security part's switch, so a part the health namespace never heard of,
-// as after a health reset, counts at the next observation of any kind.
+// Security part's switch, so one the health facts never heard of, as after a
+// restore, counts at the next observation of any kind.
 func TestCredentialsReadTheStoredSwitch(t *testing.T) {
 	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
 	f := openFeed(t)
@@ -157,7 +157,7 @@ func TestCredentialsReadTheStoredSwitch(t *testing.T) {
 	outside := func() string {
 		t.Helper()
 		var username string
-		err := f.db.db.View(t.Context(), func(r *bolttable.ReadTx) (err error) {
+		err := f.db.db.View(t.Context(), func(r *store.ReadTx) (err error) {
 			username, err = f.ss.health.OutsideSignIn(r)
 			return err
 		})

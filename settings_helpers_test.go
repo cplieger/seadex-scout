@@ -7,9 +7,9 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/overrides"
 	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/view"
 )
 
@@ -17,7 +17,7 @@ import (
 func (p *passHarness) settingsMeta(t harnessT, name settings.PartName) settings.Meta {
 	t.Helper()
 	var m settings.Meta
-	err := p.c.db.db.View(t.Context(), func(r *bolttable.ReadTx) (err error) {
+	err := p.c.db.db.View(t.Context(), func(r *store.ReadTx) (err error) {
 		m, err = p.deps.schema.settings.Meta(r, name)
 		return err
 	})
@@ -65,7 +65,7 @@ func (p *passHarness) storedOverride(t harnessT, id int) (overrides.Override, bo
 	t.Helper()
 	var o overrides.Override
 	var found bool
-	err := p.c.db.db.View(t.Context(), func(r *bolttable.ReadTx) (err error) {
+	err := p.c.db.db.View(t.Context(), func(r *store.ReadTx) (err error) {
 		o, found, err = p.deps.schema.overrides.Get(r, id)
 		return err
 	})
@@ -110,7 +110,7 @@ func (p *passHarness) removeOverride(t harnessT, id int) overrides.Rejudged {
 func (p *passHarness) viewMeta(t harnessT) view.Meta {
 	t.Helper()
 	var m view.Meta
-	err := p.c.db.db.View(t.Context(), func(r *bolttable.ReadTx) (err error) {
+	err := p.c.db.db.View(t.Context(), func(r *store.ReadTx) (err error) {
 		m, err = p.deps.schema.view.Meta(r)
 		return err
 	})

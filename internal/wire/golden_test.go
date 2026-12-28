@@ -24,7 +24,7 @@ import (
 
 const regenerate = "UPDATE_GOLDEN=1 go test ./internal/wire/ -run TestGolden"
 
-var epoch = [16]byte{0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0xfe, 0xdc, 0xba, 0x98, 0x76, 0x54, 0x32, 0x10}
+const epoch = "0123456789abcdeffedcba9876543210"
 
 var (
 	at1 = time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)
@@ -36,15 +36,22 @@ var (
 	rejudgeSeq = wire.StoreSeq(90312)
 
 	downloading = wire.GrabRecord{
-		ID: 7, Seq: 90300, Arr: wire.ArrSonarr, ALID: 154587, Item: 501, Source: wire.GrabSource("feed"),
-		State: wire.GrabState("downloading"), InProgress: true, Step: wire.GrabStep("downloading"),
-		Title: "[Best] Frieren S01", Indexer: "seadex-scout (Nyaa)", CreatedAt: at1, StateAt: at2, GrabbedAt: &at1,
-		Progress: &pct, EpisodeCount: 28, StepMessage: []string{"Downloading"},
+		ID: "sonarr-7", Arr: wire.ArrSonarr, ALID: 154587, Item: 501, Source: wire.SourceFeed,
+		State: wire.GrabDownloading, InProgress: true, Title: "[Best] Frieren S01", Indexer: "seadex-scout (Nyaa)",
+		At: &at2, GrabbedAt: &at1, Progress: &pct, StepMessage: []string{"Downloading"},
 	}
 	imported = wire.GrabRecord{
-		ID: 3, Seq: 88000, Arr: wire.ArrSonarr, ALID: 154587, Item: 501, Source: wire.GrabSource("arr"),
-		State: wire.GrabState("imported"), Title: "[Old] Frieren S01", CreatedAt: at1, StateAt: at1,
-		GrabbedAt: &at1, EndedAt: &at1, EpisodeCount: 28, ImportedCount: 28, Baseline: true,
+		ID: "sonarr-3", Arr: wire.ArrSonarr, ALID: 154587, Item: 501, Source: wire.SourceArr,
+		State: wire.GrabImported, Title: "[Old] Frieren S01", At: &at1, GrabbedAt: &at1,
+	}
+	refused = wire.GrabRecord{
+		ID: "attempt-5", Arr: wire.ArrSonarr, ALID: 154587, Source: wire.SourceUI, State: wire.GrabRefused,
+		Title: "[Best] Frieren S01", Tier: "best", At: &at1, Rejections: []string{"Not enough free space"},
+		Failure: &wire.ArrFailure{Code: wire.ArrStatus, Status: 400, Detail: "bad title"},
+	}
+	failed = wire.GrabRecord{
+		ID: "radarr-9", Arr: wire.ArrRadarr, ALID: 2, Item: 77, Source: wire.SourceFeed, State: wire.GrabFailed,
+		Title: "A special", At: &at2, GrabbedAt: &at1, Message: "The download was stalled",
 	}
 	judgedCopy = wire.Copy{
 		ID: "154587:sonarr", Arr: wire.ArrSonarr, ALID: 154587, Item: 501, Year: 2023, Title: "Frieren",
@@ -60,13 +67,9 @@ var (
 		Releases: []wire.CopyRelease{{ReleaseKey: "rk-1", Title: "[Best] Frieren S01", Category: 5070}},
 		Grab:     &downloading,
 	}
-	sonarrEpisode = wire.ProblemEpisode{
-		Started: at1, Component: "arr:sonarr", Arr: wire.ArrSonarr, Reason: "walk_failed", Worst: wire.HealthFailing, ID: 12,
-		Failure: &wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.CauseRefused},
-	}
 	sonarrWalk = wire.Component{
 		Since: &at1, ID: "arr:sonarr", Kind: wire.ComponentArr, Arr: wire.ArrSonarr, State: wire.HealthFailing,
-		Reason: "walk_failed", Episode: &sonarrEpisode, Failure: &wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.CauseRefused},
+		Reason: "walk_failed", Failure: &wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.CauseRefused},
 	}
 	hiddenCopy = wire.Copy{
 		ID: "2:radarr", Arr: wire.ArrRadarr, ALID: 2, Item: 77, Title: "A special", Shape: wire.ShapeHidden,
@@ -181,11 +184,11 @@ var goldens = map[string]any{
 	},
 	"activity": wire.Activity{
 		Envelope: wire.NewEnvelope(wire.Position{Epoch: epoch, Rev: 4812, Seq: 90311}, "v3.0.0-dev.3"),
-		Totals:   &wire.ActivityTotals{Grabs: 1, ProblemsOpen: 1, CopiesRemoved: 2},
+		Totals:   &wire.ActivityTotals{Grabs: 3, CopiesRemoved: 2},
 		List: httpwire.List[wire.ActivityRow]{Items: []wire.ActivityRow{
-			{Kind: wire.ActivityGrab, Seq: 90300, Grab: &downloading},
-			{Kind: wire.ActivityProblem, Seq: 90200, Problem: &sonarrEpisode},
-			{Kind: wire.ActivityPass, Seq: 90100, Run: &wire.RunRow{
+			{Kind: wire.ActivityGrab, Grab: &downloading},
+			{Kind: wire.ActivityGrab, Grab: &failed},
+			{Kind: wire.ActivityPass, Run: &wire.RunRow{
 				Queued: at1, Started: &at1, Finished: &at2, Kind: wire.PassReconcile, Trigger: "timer", Outcome: wire.RunDegraded,
 				Phase: wire.PhasePublishing, Step: 8, Steps: 8,
 				PhaseDurations: []wire.PhaseDuration{
@@ -200,6 +203,7 @@ var goldens = map[string]any{
 				Reasons: []string{"walk-failed"}, ID: 88, Judged: 700, Changed: 3, Removed: 2, Findings: 1, NewItems: 4,
 				Skipped: []wire.SkippedArr{{Arr: wire.ArrSonarr, Reason: "walk-failed", Failure: &wire.ArrFailure{Code: wire.ArrUnreachable, Cause: wire.CauseRefused}}},
 			}},
+			{Kind: wire.ActivityGrab, Grab: &refused},
 		}, NextCursor: "c2VhbGVkLW5leHQ", Total: 120},
 	},
 	"health": wire.Health{
@@ -215,10 +219,10 @@ var goldens = map[string]any{
 				},
 			},
 			{ID: "seadex", Kind: wire.ComponentSeaDex, State: wire.HealthOK, Gate: &wire.GateState{Health: wire.GateOK}},
-			{ID: "store", Kind: wire.ComponentStore, State: wire.HealthFailing, Reason: "store_corrupt", Corrupt: []string{"view.copies"}},
+			{ID: "store", Kind: wire.ComponentStore, State: wire.HealthFailing, Reason: "store_corrupt"},
 		},
 		Notices: []wire.Notice{
-			{Kind: wire.NoticeStoreRestored, At: &at2, BackupAt: &at1, Keys: []wire.RestoredKey{{CreatedAt: at1, Kind: "feed", Name: "Sonarr"}}},
+			{Kind: wire.NoticeStoreRestored, At: &at2, BackupAt: &at1},
 		},
 		Work: wire.Work{
 			Running: &wire.RunningPass{Started: at2, Kind: wire.PassReconcile, Phase: wire.PhaseWalkingRadarr, ID: 41, Step: 3, Steps: 8},
@@ -228,9 +232,8 @@ var goldens = map[string]any{
 	"tags": wire.Tags{
 		Envelope: wire.NewEnvelope(wire.Position{Epoch: epoch, Rev: 4812, Seq: 90311}, "v3.0.0-dev.3"),
 		Tags: []wire.Tag{
-			{FirstSeen: &at1, Tag: "dual audio", Label: "Dual Audio", State: wire.TagInUse, Count: 2104},
-			{FirstSeen: &at1, GoneSince: &at2, Tag: "hdr", Label: "HDR", State: wire.TagNoLongerUsed},
-			{Tag: "dub", Label: "dub", State: wire.TagNotSeen},
+			{Tag: "dual audio", Label: "Dual Audio", State: wire.TagInUse, Count: 2104},
+			{Tag: "dub", Label: "dub", State: wire.TagNotInSeaDex},
 		},
 	},
 	"arr_tags": wire.ArrTags{
@@ -254,22 +257,14 @@ var goldens = map[string]any{
 	"health_arr": wire.HealthDetail{
 		Envelope:  wire.NewEnvelope(wire.Position{Epoch: epoch, Rev: 4812, Seq: 90311}, "v3.0.0-dev.3"),
 		Component: sonarrWalk,
-		Episodes:  []wire.ProblemEpisode{sonarrEpisode},
 		Walk: &wire.ArrWalkDetail{
 			Unread:     []wire.UnreadSeries{{ArrID: 501, Failure: &wire.ArrFailure{Code: wire.ArrTimeout, DeadlineMS: 30000}}},
 			UnreadMore: 2,
 		},
 	},
-	"health_seadex": wire.HealthDetail{
-		Envelope:  wire.NewEnvelope(wire.Position{Epoch: epoch, Rev: 4812, Seq: 90311}, "v3.0.0-dev.3"),
-		Component: wire.Component{Since: &at1, ID: "seadex", Kind: wire.ComponentSeaDex, State: wire.HealthOK},
-		Episodes:  []wire.ProblemEpisode{},
-		SeaDex:    &wire.SeaDexDetail{TagsDropped: 4},
-	},
 	"health_credentials": wire.HealthDetail{
 		Envelope:  wire.NewEnvelope(wire.Position{Epoch: epoch, Rev: 4812, Seq: 90311}, "v3.0.0-dev.3"),
 		Component: wire.Component{ID: "credentials", Kind: wire.ComponentCredentials, State: wire.HealthFailing, Reason: "credential_disabled"},
-		Episodes:  []wire.ProblemEpisode{},
 		Credentials: &wire.CredentialsDetail{
 			FeedRefused: 3, FeedRefusedAt: &at2, OutsideSignIn: "owner", AllowedHostsRefused: []wire.Count{2, 4},
 			Secrets: []wire.CredentialSecret{
@@ -289,7 +284,6 @@ var goldens = map[string]any{
 			Since: &at2, ID: "prowlarr:nyaa", Kind: wire.ComponentProwlarr, State: wire.HealthDegraded, Reason: "harvest_latched",
 			Gate: &wire.GateState{Until: &at2, Health: wire.GateDegraded, Code: wire.GateCredentialWait},
 		},
-		Episodes: []wire.ProblemEpisode{},
 		Prowlarr: &wire.ProwlarrDetail{
 			LastAt: &at2, Failures: []wire.ProwlarrFailures{{Class: wire.ProwlarrMalformed, Count: 3}, {Class: wire.ProwlarrUnavailable, Count: 1}},
 			LastClass: wire.ProwlarrMalformed, LastError: "decode torznab: unexpected EOF", HarvestLatch: wire.HarvestMalformed,
@@ -391,15 +385,13 @@ var goldens = map[string]any{
 		Part: "display", Version: 4, Tag: "9f86d081884c7d65.4", SavedAt: &at2,
 		Display: &wire.DisplaySettings{Columns: []string{"verdict"}, ShortcutsOff: true},
 	}},
-	"store_verify": wire.StoreVerify{Mismatches: []wire.StoreMismatch{
-		{Name: "derived.copies", Undecodable: 1}, {Name: "derived.copies.by_feed_item", Missing: 2, Extra: 1},
-	}},
+	"store_verify": wire.StoreVerify{Faults: []string{"row 3 missing from index copies_by_item"}},
 	"changed": wire.Changed{
-		StoreEpoch: "0123456789abcdeffedcba9876543210", Rev: 4813,
+		StoreEpoch: epoch, Rev: 4813,
 		Kinds: []wire.ChangeKind{wire.KindCopy, wire.KindRuns},
 	},
 	"changed_store_health": wire.Changed{
-		StoreEpoch: "0123456789abcdeffedcba9876543210",
+		StoreEpoch: epoch,
 		Kinds:      []wire.ChangeKind{wire.KindStoreHealth},
 	},
 }
@@ -544,8 +536,8 @@ func TestEnvelopeCarriesWireAndBuild(t *testing.T) {
 	if got := m["build"]; got != "v3.0.0-dev.3" {
 		t.Errorf("build = %v, want v3.0.0-dev.3", got)
 	}
-	if got := m["store_epoch"]; got != "0123456789abcdeffedcba9876543210" {
-		t.Errorf("store_epoch = %v, want the epoch's 32 hex digits", got)
+	if got := m["store_epoch"]; got != epoch {
+		t.Errorf("store_epoch = %v, want %s", got, epoch)
 	}
 	for _, k := range []string{"rev", "seq"} {
 		if _, ok := m[k]; !ok {

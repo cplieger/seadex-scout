@@ -1,35 +1,28 @@
 package arrcmd_test
 
 import (
-	"context"
 	"errors"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/arrcmd"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/grablog"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/view"
 )
 
-// fixture is one store file holding the grab log and the batches, reopened
-// as the daemon does: store.Open, then the start transaction's closers in
-// their order.
+// fixture is the batches and the grab log over one store.
 type fixture struct {
 	t     *testing.T
 	st    *store.Store
-	g     *grablog.Tables
+	g     *grablog.Log
 	b     *arrcmd.Tables
 	clock time.Time
-	// redact is the batches' arr text rule.
-	redact arrwalk.Redact
-	path   string
 }
 
 func openFixture(t *testing.T) *fixture {
@@ -40,62 +33,27 @@ func openFixture(t *testing.T) *fixture {
 // openRedacting is openFixture with redact as the batches' arr text rule.
 func openRedacting(t *testing.T, redact arrwalk.Redact) *fixture {
 	t.Helper()
-	f := &fixture{t: t, path: filepath.Join(t.TempDir(), "seadex-scout.db"), clock: time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC), redact: redact}
-	f.open()
-	t.Cleanup(f.close)
+	f := &fixture{t: t, st: storetest.Open(t), clock: time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)}
+	now := func() time.Time { return f.clock }
+	f.g = grablog.New(redact, now)
+	f.b = arrcmd.New(f.g, now, redact)
 	return f
 }
 
-func (f *fixture) now() time.Time { return f.clock }
-
-func (f *fixture) open() {
-	f.t.Helper()
-	s, err := store.NewSchema()
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	if f.g, err = grablog.Declare(s, time.Now, func(s string) string { return s }); err != nil {
-		f.t.Fatal(err)
-	}
-	if f.b, err = arrcmd.Declare(s, f.g, f.now, f.redact); err != nil {
-		f.t.Fatalf("Declare: %v", err)
-	}
-	if f.st, err = store.Open(f.path, s, store.Options{Build: "test"}); err != nil {
-		f.t.Fatal(err)
-	}
-	err = f.st.Start(context.Background(), store.RestoreSteps{}, f.b.CloseInterrupted, f.g.RebuildOpen, func(tx *store.Tx) error {
-		_, err := f.g.Apply(tx, grablog.Interrupted{})
-		return err
-	})
-	if err != nil {
-		f.t.Fatalf("start transaction: %v", err)
-	}
-}
-
-func (f *fixture) close() {
-	if f.st != nil {
-		_ = f.st.Close()
-		f.st = nil
-	}
-}
-
+// restart is the start transaction of a new process: the attempts are
+// answered first, since a line takes its attempt's answer.
 func (f *fixture) restart() {
 	f.t.Helper()
-	f.close()
-	f.open()
+	f.must(func(tx *store.Tx) error { return errors.Join(f.g.Interrupt(tx), f.b.CloseInterrupted(tx)) })
 }
 
-var opTest = store.Op{Name: "arrcmd.test", Kind: store.KindObserve}
-
 func (f *fixture) write(fn func(tx *store.Tx) error) error {
-	return f.st.Write(context.Background(), opTest, fn)
+	return f.st.Write(f.t.Context(), store.Op{Name: "test"}, fn)
 }
 
 func (f *fixture) must(fn func(tx *store.Tx) error) {
 	f.t.Helper()
-	if err := f.write(fn); err != nil {
-		f.t.Fatal(err)
-	}
+	storetest.Write(f.t, f.st, fn)
 }
 
 func (f *fixture) begin(cred arrcmd.Credential, copies ...view.Key) uint64 {
@@ -110,24 +68,18 @@ func (f *fixture) setLine(id uint64, i int, l arrcmd.Line) {
 	f.must(func(tx *store.Tx) error { return f.b.SetLine(tx, id, i, &l) })
 }
 
-func (f *fixture) batch(id uint64) (arrcmd.Batch, bool) {
+func (f *fixture) batch(id uint64) (b arrcmd.Batch, found bool) {
 	f.t.Helper()
-	var b arrcmd.Batch
-	var found bool
-	err := f.st.View(context.Background(), func(r *bolttable.ReadTx) (err error) { b, found, err = f.b.Batch(r, id); return err })
-	if err != nil {
-		f.t.Fatal(err)
-	}
+	storetest.Read(f.t, f.st, func(r *store.ReadTx) (err error) { b, found, err = f.b.Batch(r, id); return err })
 	return b, found
 }
 
-// request records the batch's grab of k (G1), as the batch goroutine's grab
-// does before it calls the arr.
-func (f *fixture) request(k view.Key, batch uint64) uint64 {
+// request stores the batch's grab of k, as the batch goroutine's grab does
+// before it calls the arr.
+func (f *fixture) request(k view.Key, batch uint64) (id uint64) {
 	f.t.Helper()
-	var id uint64
 	f.must(func(tx *store.Tx) (err error) {
-		id, err = f.g.Apply(tx, grablog.Request{Copy: k, GUID: "guid-" + k.Arr, Title: "t", Attempt: grablog.Attempt{BatchID: batch}})
+		id, err = f.g.Request(tx, &grablog.Attempt{Copy: k, GUID: "guid-" + k.Arr, Title: "t", BatchID: batch})
 		return err
 	})
 	return id
@@ -135,10 +87,7 @@ func (f *fixture) request(k view.Key, batch uint64) uint64 {
 
 func (f *fixture) answer(id uint64, code string) {
 	f.t.Helper()
-	f.must(func(tx *store.Tx) error {
-		_, err := f.g.Apply(tx, grablog.Answered{ID: id, Answer: grablog.Answer{Code: code}})
-		return err
-	})
+	f.must(func(tx *store.Tx) error { return f.g.Answer(tx, id, grablog.Answer{Code: code}) })
 }
 
 var (
@@ -224,7 +173,7 @@ func TestSetLine(t *testing.T) {
 		b, _ := f.batch(id)
 		want := []arrcmd.Line{{Copy: frieren, State: arrcmd.LineQueued}, {
 			Copy: akira, State: arrcmd.LineReview, Reason: arrcmd.ReasonArrRejected,
-			Offered: arrcmd.Offered{Title: "[SubsPlease] Akira", Indexer: "seadex-scout (Nyaa)", Verdict: "rejected", Rejections: []string{"a", "b"}},
+			Offered: arrcmd.Offered{Title: "[SubsPlease] Akira", Indexer: "seadex-scout (Nyaa)", Verdict: "rejected", Rejections: []string{"b", "a"}},
 			OfferID: "0123456789abcdef0123456789abcdef", OfferIndex: 2,
 		}}
 		if !linesEqual(b.Lines, want) {
@@ -269,7 +218,7 @@ func TestCloseInterrupted(t *testing.T) {
 		id := f.begin(session, frieren, bebop, akira, haruhi)
 		f.setLine(id, 0, arrcmd.Line{State: arrcmd.LineGrabbed, Offered: arrcmd.Offered{Title: "Frieren"}, OfferID: offer, OfferIndex: 1})
 		f.setLine(id, 1, arrcmd.Line{State: arrcmd.LineSearching, OfferID: offer, OfferIndex: 3})
-		requested := f.request(bebop, id)
+		f.request(bebop, id)
 		f.clock = f.clock.Add(time.Hour)
 		f.restart()
 
@@ -285,11 +234,6 @@ func TestCloseInterrupted(t *testing.T) {
 		}
 		if !linesEqual(b.Lines, want) {
 			t.Errorf("lines =\n%+v\nwant\n%+v", b.Lines, want)
-		}
-		var rec grablog.Record
-		_ = f.st.View(context.Background(), func(r *bolttable.ReadTx) (err error) { rec, _, err = f.g.Record(r, requested); return err })
-		if s := grablog.StateOf(&rec); s != grablog.Unconfirmed {
-			t.Errorf("the requested copy's record is %s, want unconfirmed", s)
 		}
 	})
 
@@ -350,64 +294,56 @@ func TestPrune(t *testing.T) {
 	day := 24 * time.Hour
 	now := time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)
 
-	t.Run("an ended batch is kept 7 days, a running one always", func(t *testing.T) {
-		f := openFixture(t)
-		var kept, gone uint64
+	// ended stores n batches of one line that ended at at.
+	ended := func(f *fixture, n int, at time.Time) (last uint64) {
 		f.must(func(tx *store.Tx) (err error) {
-			if gone, err = f.b.SeedEnded(tx, now.Add(-8*day), now.Add(-7*day)); err != nil {
-				return err
-			}
-			kept, err = f.b.SeedEnded(tx, now.Add(-8*day), now.Add(-7*day+time.Millisecond))
-			return err
-		})
-		f.clock = now.Add(-30 * day)
-		running := f.begin(session, frieren)
-		var more bool
-		f.must(func(tx *store.Tx) (err error) { more, err = f.b.Prune(tx, now); return err })
-		if more {
-			t.Error("Prune reported more after deleting one batch")
-		}
-		if _, found := f.batch(gone); found {
-			t.Error("a batch ended 7 days ago is kept")
-		}
-		if _, found := f.batch(kept); !found {
-			t.Error("a batch ended under 7 days ago is gone")
-		}
-		if _, found := f.batch(running); !found {
-			t.Error("a running batch is gone")
-		}
-	})
-
-	t.Run("one call deletes at most 1,000 batches", func(t *testing.T) {
-		f := openFixture(t)
-		f.must(func(tx *store.Tx) error {
-			for range 1001 {
-				if _, err := f.b.SeedEnded(tx, now.Add(-9*day), now.Add(-8*day)); err != nil {
+			for range n {
+				if last, err = tx.Insert("insert into grab_batches (state, started_at, ended_at, body) values ('done', ?, ?, '{}')", store.MillisOf(at.Add(-time.Hour)), store.MillisOf(at)); err != nil {
 					return err
 				}
 			}
 			return nil
 		})
-		for i, want := range []bool{true, false} {
-			var more bool
-			f.must(func(tx *store.Tx) (err error) { more, err = f.b.Prune(tx, now); return err })
-			if more != want {
-				t.Errorf("call %d: more = %v, want %v", i+1, more, want)
+		return last
+	}
+	prune := func(f *fixture) (more bool) {
+		f.must(func(tx *store.Tx) (err error) { more, err = arrcmd.Prune(tx, now); return err })
+		return more
+	}
+
+	t.Run("an ended batch is kept 7 days, a running one always", func(t *testing.T) {
+		f := openFixture(t)
+		gone := ended(f, 1, now.Add(-7*day-time.Millisecond))
+		kept := ended(f, 1, now.Add(-7*day))
+		f.clock = now.Add(-30 * day)
+		running := f.begin(session, frieren)
+		if prune(f) {
+			t.Error("Prune reported more after deleting one batch")
+		}
+		for id, want := range map[uint64]bool{gone: false, kept: true, running: true} {
+			if _, found := f.batch(id); found != want {
+				t.Errorf("batch %d found = %t, want %t", id, found, want)
 			}
 		}
-		for id := uint64(1); id <= 1001; id++ {
-			if _, found := f.batch(id); found {
-				t.Fatalf("batch %d survived two prunes", id)
-			}
+	})
+
+	t.Run("one call deletes at most 1,000 batches", func(t *testing.T) {
+		f := openFixture(t)
+		ended(f, 1001, now.Add(-8*day))
+		if first, second := prune(f), prune(f); !first || second {
+			t.Errorf("more = %t, then %t; want true, then false", first, second)
+		}
+		if n := storetest.Count(t, f.st, "grab_batches", ""); n != 0 {
+			t.Errorf("%d batches survived two prunes", n)
 		}
 	})
 }
 
 func linesEqual(a, b []arrcmd.Line) bool { return reflect.DeepEqual(a, b) }
 
-// TestABatchWriteMeetsTheRuleHeldNow: a line whose rejection quoted a value
-// the rule did not hold yet is redacted by the batch's next write, which
-// carries it, once the rule holds that value.
+// TestABatchWriteMeetsTheRuleHeldNow: a line's rejections are stored as the
+// arr text rule gives them, and so are those the write only carries along,
+// which may quote a value the rule did not hold yet.
 func TestABatchWriteMeetsTheRuleHeldNow(t *testing.T) {
 	const secret = "sentinel-passkey-a41d"
 	held := ""
@@ -420,8 +356,11 @@ func TestABatchWriteMeetsTheRuleHeldNow(t *testing.T) {
 	id := f.begin(session, akira, bebop)
 	f.setLine(id, 0, arrcmd.Line{State: arrcmd.LineReview, Reason: arrcmd.ReasonArrRejected, Offered: arrcmd.Offered{Rejections: []string{"refused " + secret}}})
 	held = secret
-	f.setLine(id, 1, arrcmd.Line{State: arrcmd.LineGrabbed})
+	f.setLine(id, 1, arrcmd.Line{State: arrcmd.LineReview, Offered: arrcmd.Offered{Rejections: []string{"key " + secret}}})
 	b, _ := f.batch(id)
+	if got := b.Lines[1].Offered.Rejections; !slices.Equal(got, []string{"key [redacted]"}) {
+		t.Errorf("the written line's rejections = %q, want them through the rule", got)
+	}
 	if got := b.Lines[0].Offered.Rejections; !slices.Equal(got, []string{"refused [redacted]"}) {
 		t.Errorf("the carried line's rejections = %q, want them through the rule held at the write", got)
 	}

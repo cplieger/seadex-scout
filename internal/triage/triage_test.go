@@ -2,18 +2,17 @@ package triage_test
 
 import (
 	"errors"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/triage"
 	"github.com/cplieger/seadex-scout/internal/view"
 )
 
-var opTest = store.Op{Name: "test.triage", Kind: store.KindAction}
+var opTest = store.Op{Name: "test.triage"}
 
 type fixture struct {
 	st *store.Store
@@ -23,24 +22,8 @@ type fixture struct {
 
 func openStore(t *testing.T) *fixture {
 	t.Helper()
-	s, err := store.NewSchema()
-	if err != nil {
-		t.Fatal(err)
-	}
-	v, err := view.Declare(s, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tr, err := triage.Declare(s, v)
-	if err != nil {
-		t.Fatal(err)
-	}
-	st, err := store.Open(filepath.Join(t.TempDir(), "seadex-scout.db"), s, store.Options{Build: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
-	return &fixture{st: st, v: v, tr: tr}
+	v := &view.Tables{}
+	return &fixture{st: storetest.Open(t), v: v, tr: triage.New(v)}
 }
 
 func (f *fixture) write(t *testing.T, fn func(tx *store.Tx) error) error {
@@ -50,9 +33,7 @@ func (f *fixture) write(t *testing.T, fn func(tx *store.Tx) error) error {
 
 func (f *fixture) mustWrite(t *testing.T, fn func(tx *store.Tx) error) {
 	t.Helper()
-	if err := f.write(t, fn); err != nil {
-		t.Fatal(err)
-	}
+	storetest.Write(t, f.st, fn)
 }
 
 // publish writes c as k's copy, with no triage call, as every copy writer
@@ -69,13 +50,10 @@ func (f *fixture) publish(t *testing.T, k view.Key, c view.Copy) {
 func (f *fixture) dismissals(t *testing.T) map[view.Key]triage.Dismissal {
 	t.Helper()
 	var out map[view.Key]triage.Dismissal
-	err := f.st.View(t.Context(), func(r *bolttable.ReadTx) (err error) {
+	storetest.Read(t, f.st, func(r *store.ReadTx) (err error) {
 		out, err = f.tr.Dismissals(r)
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	return out
 }
 
@@ -83,13 +61,10 @@ func (f *fixture) dismissal(t *testing.T, k view.Key) (triage.Dismissal, bool) {
 	t.Helper()
 	var d triage.Dismissal
 	var found bool
-	err := f.st.View(t.Context(), func(r *bolttable.ReadTx) (err error) {
+	storetest.Read(t, f.st, func(r *store.ReadTx) (err error) {
 		d, found, err = f.tr.Dismissal(r, k)
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	return d, found
 }
 
@@ -288,9 +263,7 @@ func TestSeenMark(t *testing.T) {
 		t.Helper()
 		var m triage.Mark
 		var found bool
-		if err := f.st.View(t.Context(), func(r *bolttable.ReadTx) (err error) { m, found, err = f.tr.Seen(r, owner); return err }); err != nil {
-			t.Fatal(err)
-		}
+		storetest.Read(t, f.st, func(r *store.ReadTx) (err error) { m, found, err = f.tr.Seen(r, owner); return err })
 		if !found {
 			t.Fatal("no seen mark stored")
 		}

@@ -102,9 +102,9 @@ type FeedOffering struct {
 }
 
 // FeedRelease is one release a judged copy's entry lists, as the judgement
-// records it. Item is its feed item key (index copies.by_feed_item), empty
-// for a release the feed can journal no row for, and a read renders its
-// offering from that key's feed.offers row for the copy's arr, else none.
+// records it. Item is its feed item key, empty for a release the feed can
+// journal no row for, and a read renders what the feed offers the copy's app
+// under that key, else none.
 // Best marks a release SeaDex recommends.
 type FeedRelease struct {
 	Release string `json:"release"`

@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/sealed"
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/accounts"
+	"github.com/cplieger/seadex-scout/internal/boltstore"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/settings"
@@ -29,8 +29,8 @@ func (p *passHarness) keyPair(t *testing.T) accounts.Secrets {
 	t.Helper()
 	var sec accounts.Secrets
 	var found bool
-	err := p.c.db.db.View(t.Context(), func(r *bolttable.ReadTx) (err error) {
-		sec, found, err = p.c.schema.accounts.Secrets(r, p.c.keyFile.Sealer())
+	err := p.c.db.accounts.db.View(t.Context(), func(r *boltstore.ReadTx) (err error) {
+		sec, found, err = p.c.db.accounts.tables.Secrets(r, p.c.keyFile.Sealer())
 		return err
 	})
 	if err != nil || !found {
@@ -80,7 +80,7 @@ func TestFirstStartCreatesTheKeyFile(t *testing.T) {
 		t.Errorf("creation lines after a restart = %d, want 1: the restart made a new key", n)
 	}
 	p.close(t)
-	data, err := os.ReadFile(p.deps.path)
+	data, err := os.ReadFile(filepath.Join(p.deps.dir, "accounts.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,37 +163,13 @@ func TestHeldKeyFileIsAnOutage(t *testing.T) {
 	}
 }
 
-// TestUnsafeKeyDirectory: a key directory open to other users is a key
-// outage, never a reason to write a key there: one ERROR naming the path,
-// no key file, and sign-in unavailable.
-func TestUnsafeKeyDirectory(t *testing.T) {
-	rec := capture.Default(t)
-	dir := t.TempDir()
-	if err := os.Mkdir(filepath.Join(dir, "keys"), 0o755); err != nil { // the unsafe directory under test
-		t.Fatal(err)
-	}
-	p := openPassHarness(t, dir, newUpstreamFakes(t), harnessOptions{})
-	if _, err := os.Stat(p.deps.keyPath); !os.IsNotExist(err) {
-		t.Errorf("the key path reads %v, want nothing there", err)
-	}
-	if n := rec.CountLevel(slog.LevelError, "key file"); n != 1 {
-		t.Errorf("ERROR lines naming the key file = %d, want 1: %v", n, rec.Messages())
-	}
-	if !rec.HasAttr("key file", "path", p.deps.keyPath) {
-		t.Errorf("no key file line names %s: %v", p.deps.keyPath, rec.Messages())
-	}
-	if p.c.auth != nil {
-		t.Error("the account service composed with no key")
-	}
-}
-
 // TestStoreResetDrawsNewKeys: the first start after a store reset, with the
 // key file kept, draws a new failure key and device generation.
 func TestStoreResetDrawsNewKeys(t *testing.T) {
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	before := p.keyPair(t)
 	p.close(t)
-	if code := runStoreCommand([]string{"reset"}, p.deps.path); code != 0 {
+	if code := runStoreCommand([]string{"reset"}, p.deps.dir); code != 0 {
 		t.Fatalf("store reset exit = %d, want 0", code)
 	}
 	p.compose(t, harnessOptions{})
@@ -207,8 +183,8 @@ func TestStoreResetDrawsNewKeys(t *testing.T) {
 // folder beside the store file, logs no warning about where the key sits,
 // and a relative path ends the start with an error naming the variable.
 func TestKeyPath(t *testing.T) {
-	if got, want := filepath.Dir(filepath.Dir(defaultKeyPath)), filepath.Dir(defaultStorePath); got != want {
-		t.Errorf("the default key file's folder is in %s, want %s beside the store file", got, want)
+	if got, want := filepath.Dir(filepath.Dir(defaultKeyPath)), defaultDataDir; got != want {
+		t.Errorf("the default key file's folder is in %s, want %s, the data folder", got, want)
 	}
 	for _, c := range []struct{ name, env, want string }{
 		{name: "unset", want: "/config/keys/seadex-scout.key"},

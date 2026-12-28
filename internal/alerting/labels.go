@@ -30,7 +30,7 @@ func LabelNames() []string {
 	}
 }
 
-// Labels is one finding's 18 label values, frozen in its ledger.alerts row at
+// Labels is one finding's 18 label values, frozen in its alerts row at
 // first export. An absent value is "".
 type Labels struct {
 	Class            string `json:"class,omitempty"`
@@ -101,7 +101,7 @@ func (r *Release) identity() string {
 	return r.FindingIdentity
 }
 
-// Key returns the finding's ledger.alerts key.
+// Key returns the finding's key in the ledger.
 func (r *Release) Key() Key {
 	sum := sha256.Sum256([]byte(r.identity()))
 	return Key{AniListID: r.AniListID, Arr: r.Arr, Finding: hex.EncodeToString(sum[:])}

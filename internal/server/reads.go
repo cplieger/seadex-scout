@@ -23,10 +23,21 @@ import (
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
+// Store is what the server asks of the store: its reads, its state and a
+// copy of it. It has no write, which only the owner packages make.
+type Store interface {
+	View(ctx context.Context, fn func(*store.ReadTx) error) error
+	Epoch() string
+	Damaged() bool
+	BackupHealth() store.BackupHealth
+	Check(ctx context.Context) (faults []string, err error)
+	Snapshot(ctx context.Context) (path string, remove func(), err error)
+}
+
 // Reads is what the read endpoints answer from. Every field but Feed,
 // Held, Hosts, Deadline and Now must be set before a read is served.
 type Reads struct {
-	Store     *store.Store
+	Store     Store
 	Inputs    *inputs.Tables
 	View      *view.Tables
 	Triage    *triage.Tables
@@ -55,7 +66,7 @@ type Reads struct {
 	// outside any read transaction; nil answers no gate.
 	Gates func(context.Context) *healthstate.GateReads
 	// Deadline is when a missing pass turns the scan stalled, given the
-	// stored runs_latest; nil or a zero answer leaves deadline_at out.
+	// newest stored runs; nil or a zero answer leaves deadline_at out.
 	Deadline func(*passes.Latest) time.Time
 	// OIDCError is the OIDC provider's refusal of the published Security
 	// configuration, "" while none; nil answers "".

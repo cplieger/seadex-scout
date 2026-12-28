@@ -51,7 +51,15 @@ export interface LibraryStore extends SyncedStore {
   previous(): Promise<PageRead> | null;
 }
 
-const kinds: readonly ChangeKind[] = ["copy", "entry", "dismissal", "grabs"];
+// Settings holds the ignored entries and the default filter, and `last_seen` the owner's mark.
+const kinds: readonly ChangeKind[] = [
+  "copy",
+  "entry",
+  "dismissal",
+  "grabs",
+  "last_seen",
+  "settings",
+];
 
 function pageOf(p: Library): LibraryPage {
   return { offset: p.offset, total: p.total, next: p.next_cursor, prev: p.prev_cursor };

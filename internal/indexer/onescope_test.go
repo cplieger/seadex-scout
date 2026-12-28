@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
@@ -65,43 +64,24 @@ func feedKeys(feed []journalItem) []string {
 	return keys
 }
 
-// newestGeneration reads the newest feed.generations row behind path.
-func newestGeneration(t testing.TB, path string) generationRow {
-	t.Helper()
-	fs := storeAt(t, path)
-	var row generationRow
-	err := fs.st.View(t.Context(), func(r *bolttable.ReadTx) error {
-		return fs.tables.generations.Scan(r, bolttable.Range{Reverse: true}, func(_ uint64, v *generationRow) (bool, error) {
-			row = *v
-			return false, nil
-		})
-	})
-	if err != nil {
-		t.Fatalf("read the generations: %v", err)
-	}
-	return row
-}
-
-// TestGenerationRowCountsServedItems: the feed.generations row a quick check
-// writes counts what the RSS read serves, as Counts does, so an aged item
-// the check prunes is not counted.
-func TestGenerationRowCountsServedItems(t *testing.T) {
+// TestCountsAreOfServedItems: a pass counts what the RSS read serves, so an
+// aged item the check prunes is not counted.
+func TestCountsAreOfServedItems(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "feed")
 	now := time.Date(2026, time.July, 1, 12, 0, 0, 0, time.UTC)
 	writeSnapshotFile(t, path, storedFeedFixture(now.Add(-feedJournalMaxAge-time.Minute)))
-	stored := []seadex.Entry{nyaaEntry(7, 42, true, "Harvested Show - S01E01 (1080p) [G].mkv")}
-	fresh := nyaaEntry(8, 77, true, "New Show - S01E01 (1080p) [G].mkv")
-
+	entries := []seadex.Entry{
+		nyaaEntry(7, 42, true, "Harvested Show - S01E01 (1080p) [G].mkv"),
+		nyaaEntry(8, 77, true, "New Show - S01E01 (1080p) [G].mkv"),
+	}
 	w := newExcludingTestWriter(t, path)
 	w.now = func() time.Time { return now }
-	if err := w.quick(t.Context(), stored, []seadex.Entry{fresh}, FeedInfo{}); err != nil {
-		t.Fatalf("quick check: %v", err)
-	}
+	p := storeAt(t, path).publish(t, w, entries, FeedInfo{}, nil)
 	if keys := feedKeys(readSnapshotFile(t, path).NyaaFeed); !slices.Equal(keys, []string{"nyaa:77"}) {
 		t.Errorf("nyaa feed = %v, want only nyaa:77 once the aged nyaa:42 is pruned", keys)
 	}
-	if row := newestGeneration(t, path); row.Nyaa != 1 || row.AB != 0 {
-		t.Errorf("generation row counts nyaa=%d ab=%d, want nyaa=1 ab=0", row.Nyaa, row.AB)
+	if got := p.Counts().PerTracker; got[upstreamNyaa] != 1 || got[upstreamAB] != 0 {
+		t.Errorf("counts = %v, want nyaa 1 and ab 0", got)
 	}
 }
 

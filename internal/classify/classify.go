@@ -68,6 +68,10 @@ func Torrent(entry *seadex.Entry, t *seadex.Torrent) release.Release {
 	return rel
 }
 
+// Labels is [Torrent] without what the file names tell: the group and the
+// tracker, for the many places that ask for no more.
+func Labels(t *seadex.Torrent) release.Release { return release.Labelled(t.ReleaseGroup, t.Tracker) }
+
 // PayloadRevision is the NEWEST revision among a torrent's episode files, or
 // unknown when the torrent lists none or any of them reads unknown. Newest,
 // because a group reissuing one fixed episode re-posts the whole pack with

@@ -4,13 +4,11 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/settings"
@@ -32,17 +30,13 @@ type feedFixture struct {
 
 func openFeed(t *testing.T) *feedFixture {
 	t.Helper()
-	ss, err := newStoreSchema(time.Now)
-	if err != nil {
-		t.Fatal(err)
-	}
+	ss := newStoreSchema(time.Now)
 	// The fixture stores no copy, so a re-judge judges nothing.
 	ss.settings.Bind(settings.Hooks{
 		Rejudge:     func(*store.Tx) (settings.Rejudged, error) { return settings.Rejudged{}, nil },
 		Unconfigure: unconfigure(ss.health),
-		PruneTags:   ss.inputs.PruneTags,
 	})
-	db, err := openStore(t.Context(), &ss, filepath.Join(t.TempDir(), "seadex-scout.db"), store.Options{Build: "test"})
+	db, err := openStore(t.Context(), &ss, t.TempDir(), store.Options{Build: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,8 +98,8 @@ func (f *feedFixture) judged(t *testing.T, kind healthstate.Kind) healthstate.Ve
 func (f *feedFixture) condition(t *testing.T, kind healthstate.Kind) healthstate.Verdict {
 	t.Helper()
 	var c healthstate.Condition
-	err := f.db.db.View(t.Context(), func(r *bolttable.ReadTx) (err error) {
-		c, _, err = f.ss.health.Condition(r, healthstate.ComponentID(kind, ""))
+	err := f.db.db.View(t.Context(), func(r *store.ReadTx) (err error) {
+		c, _, err = f.ss.health.Condition(r, healthstate.ComponentID(kind, ""), time.Now())
 		return err
 	})
 	if err != nil {

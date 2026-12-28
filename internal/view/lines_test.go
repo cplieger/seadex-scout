@@ -8,6 +8,7 @@ import (
 
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/view"
 )
 
@@ -148,12 +149,10 @@ func TestCopyLines(t *testing.T) {
 		f.put(t, frieren, c, view.PutOptions{Now: t0})
 		rec := capture.Default(t)
 		del := func() {
-			if err := f.st.Write(t.Context(), opTest, func(tx *store.Tx) error {
+			storetest.Write(t, f.st, func(tx *store.Tx) error {
 				_, err := f.v.Delete(tx, frieren)
 				return err
-			}); err != nil {
-				t.Fatal(err)
-			}
+			})
 		}
 		del()
 		level, attrs := lineOf(t, rec, "copy removed")

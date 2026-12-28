@@ -8,31 +8,25 @@ import (
 	"time"
 
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
-	"github.com/cplieger/seadex-scout/internal/inputs"
+	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
-	"github.com/cplieger/seadex-scout/internal/tagfilter"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
 func TestTagsRead(t *testing.T) {
 	f := newReadsFixture(t)
-	t1 := readsT0.Add(-48 * time.Hour)
+	tagged := func(alID int, tags ...string) seadex.Entry {
+		return seadex.Entry{AniListID: alID, Torrents: []seadex.Torrent{{Tags: tags}}}
+	}
 	f.write(t, func(tx *store.Tx) error {
-		census := []inputs.TagCount{
-			{Tag: "best release", Label: "Best Release", Torrents: 9},
-			{Tag: "dub", Label: "Dub", Torrents: 40},
-			{Tag: tagfilter.Canonical("Deband\u202erecommended"), Label: "Deband\u202erecommended", Torrents: 9},
-			{Tag: "gone", Label: "Gone", Torrents: 3},
-		}
 		filters := &settings.Filters{ExcludeTags: map[string][]string{"gone": {"feed"}, "typed": {"feed"}, "dub": {"feed"}}}
 		if _, err := f.rd.Settings.Apply(tx, filters, 0, readsT0); err != nil {
 			return err
 		}
-		if err := f.rd.Inputs.ApplyCensus(tx, census, filters.NamesTag, t1); err != nil {
-			return err
-		}
-		return f.rd.Inputs.ApplyCensus(tx, census[:3], filters.NamesTag, readsT0)
+		return f.rd.Inputs.ReplaceCatalogue(tx, []seadex.Entry{
+			tagged(1, "Dub", "Best Release"), tagged(2, "Dub", "Best Release", "Deband\u202erecommended"), tagged(3, "Dub", "Deband\u202erecommended"),
+		}, readsT0)
 	})
 	var got wire.Tags
 	if w := f.get(t, "/api/v1/tags", &got); w.Code != http.StatusOK {
@@ -52,22 +46,14 @@ func TestTagsRead(t *testing.T) {
 	for _, tg := range got.Tags {
 		byTag[tg.Tag] = tg
 	}
-	t.Run("a counted tag is in use with its first-seen time", func(t *testing.T) {
-		d := byTag["dub"]
-		if d.State != wire.TagInUse || d.Count != 40 || d.Label != "Dub" || d.FirstSeen == nil || !d.FirstSeen.Equal(t1) || d.GoneSince != nil {
-			t.Errorf("dub = %+v", d)
+	t.Run("a tag SeaDex uses is in use with its count and label", func(t *testing.T) {
+		if want := (wire.Tag{Tag: "dub", Label: "Dub", State: wire.TagInUse, Count: 3}); byTag["dub"] != want {
+			t.Errorf("dub = %+v, want %+v", byTag["dub"], want)
 		}
 	})
-	t.Run("a tag at count 0 is no longer used since it went", func(t *testing.T) {
-		g := byTag["gone"]
-		if g.State != wire.TagNoLongerUsed || g.Count != 0 || g.GoneSince == nil || !g.GoneSince.Equal(readsT0) {
-			t.Errorf("gone = %+v", g)
-		}
-	})
-	t.Run("a filter-named tag with no row is not seen", func(t *testing.T) {
-		ty := byTag["typed"]
-		if ty.State != wire.TagNotSeen || ty.Count != 0 || ty.Label != "typed" || ty.FirstSeen != nil {
-			t.Errorf("typed = %+v", ty)
+	t.Run("a filter-named tag no release carries is not in SeaDex", func(t *testing.T) {
+		if want := (wire.Tag{Tag: "typed", Label: "typed", State: wire.TagNotInSeaDex}); byTag["typed"] != want {
+			t.Errorf("typed = %+v, want %+v", byTag["typed"], want)
 		}
 	})
 	t.Run("a label crosses through textsafe", func(t *testing.T) {
@@ -82,7 +68,7 @@ func TestTagsRead(t *testing.T) {
 			}
 		}
 	})
-	t.Run("an answered key saved as an exclusion names its census row", func(t *testing.T) {
+	t.Run("an answered key saved as an exclusion names its tag in use", func(t *testing.T) {
 		f.write(t, func(tx *store.Tx) error {
 			cur, err := f.rd.Settings.Filters(tx.Read())
 			if err != nil {
@@ -98,7 +84,7 @@ func TestTagsRead(t *testing.T) {
 		}
 		for _, tg := range again.Tags {
 			if strings.HasPrefix(tg.Tag, "deband") && tg.State != wire.TagInUse {
-				t.Errorf("tag %q = %s, want the census row in use", tg.Tag, tg.State)
+				t.Errorf("tag %q = %s, want it in use", tg.Tag, tg.State)
 			}
 		}
 	})

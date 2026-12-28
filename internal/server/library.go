@@ -60,16 +60,10 @@ func (rd *Reads) readLibrary(ctx context.Context, r *store.ReadTx, f *wire.Libra
 	if out.dismissals, err = rd.Triage.Dismissals(r); err != nil {
 		return out, err
 	}
-	altTitles := map[view.Key][]string{}
+	titles := map[arrItem][]string{}
 	if q.Q != "" {
-		for _, arr := range arrs {
-			items, err := rd.Inputs.Library(r, string(arr))
-			if err != nil {
-				return out, err
-			}
-			for i := range items {
-				altTitles[view.Key{Arr: items[i].Arr, AniListID: items[i].ArrID}] = items[i].AltTitles
-			}
+		if titles, err = rd.altTitles(r); err != nil {
+			return out, err
 		}
 	}
 	eachErr := rd.View.Each(r, func(k view.Key, c *view.Copy) bool {
@@ -77,15 +71,32 @@ func (rd *Reads) readLibrary(ctx context.Context, r *store.ReadTx, f *wire.Libra
 		row := rowOf(k, c)
 		_, row.Dismissed = out.dismissals[k]
 		_, row.Ignored = ignored[k.AniListID]
-		row.AltTitles = altTitles[view.Key{Arr: k.Arr, AniListID: c.Item}]
+		row.AltTitles = titles[arrItem{k.Arr, c.Item}]
 		out.rows = append(out.rows, row)
 		return true
 	})
 	out.q = q
-	if eachErr != nil {
-		return out, eachErr
+	return out, eachErr
+}
+
+type arrItem struct {
+	arr string
+	id  int
+}
+
+// altTitles are the alternative titles of every stored arr item.
+func (rd *Reads) altTitles(r *store.ReadTx) (map[arrItem][]string, error) {
+	out := map[arrItem][]string{}
+	for _, arr := range arrs {
+		items, err := rd.Inputs.Library(r, string(arr))
+		if err != nil {
+			return nil, err
+		}
+		for i := range items {
+			out[arrItem{items[i].Arr, items[i].ArrID}] = items[i].AltTitles
+		}
 	}
-	return out, rerr
+	return out, nil
 }
 
 // rowOf is c as the copy rule reads it. A special is a copy hidden as a

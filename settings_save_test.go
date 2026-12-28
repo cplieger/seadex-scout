@@ -4,12 +4,10 @@ import (
 	"errors"
 	"maps"
 	"net/http"
-	"reflect"
 	"slices"
 	"testing"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/go/scheduler/trigger"
 	"github.com/cplieger/go/slogx/capture"
@@ -19,7 +17,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/scout"
 	"github.com/cplieger/seadex-scout/internal/settings"
-	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/view"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
@@ -111,18 +108,8 @@ func TestASaveDuringAPassPublishesNothing(t *testing.T) {
 			t.Errorf("sonarr copies after the re-evaluate = %v, want the first check's %v", sonarr, copiesOf(first, library.ArrSonarr))
 		}
 		radarr := healthstate.ComponentID(healthstate.KindArr, library.ArrRadarr)
-		if _, open := p.openEpisode(t, radarr); open {
-			t.Error("radarr has an open problem episode, want none for a disabled arr")
-		}
-		err := p.c.db.db.View(t.Context(), func(r *bolttable.ReadTx) error {
-			facts, err := p.c.db.health.ArrFacts(r, library.ArrRadarr)
-			if err == nil && facts.Configured {
-				t.Errorf("radarr's walk facts = %+v, want not configured: the skipped check writes back no walk", facts)
-			}
-			return err
-		})
-		if err != nil {
-			t.Fatal(err)
+		if c, found := p.component(t, radarr); found {
+			t.Errorf("radarr's health = %+v, want none: the skipped check writes back no walk", c)
 		}
 	})
 
@@ -146,12 +133,12 @@ func TestASaveDuringAPassPublishesNothing(t *testing.T) {
 	})
 }
 
-// overtaken is a full check a save overtook: the check's run row, the
-// revision after the save, and the upstream calls counted once it answered.
+// overtaken is a full check a save overtook: the check's run row, the pass
+// inputs stored after the save, and the upstream calls counted once it answered.
 type overtaken struct {
-	full  passes.Record
-	rev   uint64
-	calls int
+	full   passes.Record
+	inputs string
+	calls  int
 }
 
 // saveDuringFullCheck runs a full check on a live executor, runs save
@@ -167,7 +154,7 @@ func (p *passHarness) saveDuringFullCheck(t *testing.T, held string, save func()
 	within(t, reached, "the full check did not call "+held+" within a minute")
 	var s overtaken
 	save()
-	s.rev = p.rev(t)
+	s.inputs = p.rows(t, inputTables...)
 	release()
 	if out := <-answered; !out.OK {
 		t.Errorf("the overtaken full check answered %+v, want OK", out)
@@ -214,12 +201,8 @@ func wantSkippedForTheSave(t *testing.T, p *passHarness, s *overtaken) {
 		t.Errorf("the overtaken full check = %q %v compared %t judged %d, want skipped [%s] that judged nothing",
 			r.Result, r.Reasons, r.Compared, r.Counts.Judged, passes.ReasonSettingsChanged)
 	}
-	for _, change := range p.changesSince(t, s.rev) {
-		for _, sub := range change {
-			if sub[0] >= store.Catalogue.Prefix && sub[0] <= store.SeadexTags.Prefix {
-				t.Errorf("a write after the save put pass input subject %x, want the fetched inputs dropped", sub)
-			}
-		}
+	if d := lineDiff(s.inputs, p.rows(t, inputTables...)); d != "" {
+		t.Errorf("a write after the save changed a pass input, want the fetched inputs dropped: %s", d)
 	}
 }
 
@@ -291,11 +274,11 @@ func TestATurnedOffArrKeepsItsLibraryUntilAFullCheckWalks(t *testing.T) {
 		f.entries[1] += gib
 		p.clock.advance(time.Hour)
 		f.serve(t, up, p.clock.now())
-		rev := p.rev(t)
+		before := p.rows(t, "catalogue")
 		if rep := p.c.report(t.Context(), pass); rep.Failed || rep.Degraded != "" {
 			t.Fatalf("the %s pass = %+v, want a clean pass", pass.Kind, rep)
 		}
-		if !wroteSubject(p.changesSince(t, rev), store.Catalogue.Prefix) {
+		if p.rows(t, "catalogue") == before {
 			t.Fatalf("the %s pass stored no catalogue entry, want it to publish the entry SeaDex changed", pass.Kind)
 		}
 		if got := slices.Sorted(maps.Keys(p.libraryItems(t, library.ArrRadarr))); !slices.Equal(got, stored) {
@@ -320,20 +303,9 @@ func TestATurnedOffArrKeepsItsLibraryUntilAFullCheckWalks(t *testing.T) {
 	}
 }
 
-// wroteSubject reports whether any change of changes put a subject of the
-// table prefix names.
-func wroteSubject(changes [][]bolttable.Subject, prefix byte) bool {
-	for _, change := range changes {
-		if slices.ContainsFunc(change, func(sub bolttable.Subject) bool { return sub[0] == prefix }) {
-			return true
-		}
-	}
-	return false
-}
-
 // TestDisablingAnArrEndsItsProblem turns Radarr off while its walk is
-// failing: the save's own revision deletes the arr's health rows and ends
-// its open problem episode, and the next pass walks Radarr no more.
+// failing: the save itself deletes Radarr's health row, which ends the
+// problem, and the next pass walks Radarr no more.
 func TestDisablingAnArrEndsItsProblem(t *testing.T) {
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
@@ -341,19 +313,9 @@ func TestDisablingAnArrEndsItsProblem(t *testing.T) {
 	f.serve(t, up, p.clock.now())
 	up.failLists(0, 0, http.StatusServiceUnavailable)
 	p.run(t.Context(), passes.KindFull)
-	health := p.c.db.health
 	radarr := healthstate.ComponentID(healthstate.KindArr, library.ArrRadarr)
-	var open healthstate.Episode
-	err := p.c.db.db.View(t.Context(), func(r *bolttable.ReadTx) error {
-		var found bool
-		var err error
-		if open, found, err = health.OpenEpisode(r, radarr); err == nil && !found {
-			t.Fatal("radarr's failed walk opened no problem episode")
-		}
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
+	if c, _ := p.component(t, radarr); c.Verdict.State != healthstate.Failing {
+		t.Fatalf("radarr's health after its failed walk = %+v, want failing", c)
 	}
 
 	rev := p.rev(t)
@@ -361,52 +323,19 @@ func TestDisablingAnArrEndsItsProblem(t *testing.T) {
 		Sonarr: settings.Arr{Enabled: true, URL: up.sonarr.URL},
 		Radarr: settings.Arr{URL: up.radarr.URL},
 	})
-	changes := p.changesSince(t, rev)
-	if len(changes) != 1 {
-		t.Fatalf("the save committed %d revisions, want one", len(changes))
+	if got := p.rev(t); got != rev+1 {
+		t.Fatalf("the save made %d writes, want one", got-rev)
 	}
-	var wrote []byte
-	for _, sub := range changes[0] {
-		wrote = append(wrote, sub[0])
-	}
-	for _, want := range []store.TableSpec{store.Settings, store.Conditions, store.Problems} {
-		if !slices.Contains(wrote, want.Prefix) {
-			t.Errorf("the save's revision wrote no %s.%s row, want the part, the deleted condition and the ended episode in one", want.Namespace.Name, want.Name)
-		}
-	}
-	err = p.c.db.db.View(t.Context(), func(r *bolttable.ReadTx) error {
-		if _, found, err := health.Condition(r, radarr); err != nil || found {
-			t.Errorf("radarr's condition after the save: found %t, %v; want none", found, err)
-		}
-		if _, found, err := health.OpenEpisode(r, radarr); err != nil || found {
-			t.Errorf("radarr's open episode after the save: found %t, %v; want none", found, err)
-		}
-		eps, err := health.Episodes(r, radarr)
-		if err != nil {
-			return err
-		}
-		i := slices.IndexFunc(eps, func(e healthstate.Episode) bool { return e.ID == open.ID })
-		if i < 0 || eps[i].Ended.IsZero() {
-			t.Errorf("radarr's episode %d after the save = %+v, want it ended", open.ID, eps)
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
+	if c, found := p.component(t, radarr); found {
+		t.Errorf("radarr's health after the save = %+v, want none", c)
 	}
 
 	rep := p.run(t.Context(), passes.KindFull)
 	if slices.ContainsFunc(rep.Skipped, func(s scout.SkippedArr) bool { return s.Arr == library.ArrRadarr }) {
 		t.Errorf("the pass after the save skipped radarr (%+v), want radarr no longer walked", rep.Skipped)
 	}
-	err = p.c.db.db.View(t.Context(), func(r *bolttable.ReadTx) error {
-		if _, found, err := health.OpenEpisode(r, radarr); err != nil || found {
-			t.Errorf("radarr's open episode after the next pass: found %t, %v; want none", found, err)
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
+	if c, _ := p.component(t, radarr); c.Verdict.State != healthstate.NotConfigured {
+		t.Errorf("radarr's health after the next pass = %+v, want not configured", c)
 	}
 }
 
@@ -440,10 +369,10 @@ func TestSavesReconfigureFromTheCommittedPart(t *testing.T) {
 		Sonarr: settings.Arr{Enabled: true, URL: up.sonarr.URL},
 		Radarr: settings.Arr{URL: up.radarr.URL},
 	})
-	corruptLiveRow(t, p.deps.path, `"connections":{`)
+	p.breakPart(t, settings.PartConnections)
 	p.saveSettings(t, &settings.Filters{ArrTagsExclude: []string{"4k"}})
 	if got := p.c.fetch.arrs.walker.EnabledArrs(); !slices.Equal(got, []string{library.ArrSonarr}) {
-		t.Errorf("the arrs walked after a Filters save beside the corrupt Connections row = %v, want the committed [sonarr]", got)
+		t.Errorf("the arrs walked after a Filters save beside the broken Connections row = %v, want the committed [sonarr]", got)
 	}
 	if got := p.c.cadence.Load(); got != passes.TriggerOnly() {
 		t.Errorf("the cadence after a Filters save = %v, want the committed trigger-only", got)
@@ -496,70 +425,41 @@ func testNewPathKeepsTheHold(t *testing.T) {
 	}
 }
 
-// TestCorruptConnectionsSkipsEveryArr restarts over a Connections row that
-// no longer decodes: boot succeeds, and a full check skips both arrs, the
-// way an arr whose walk fails is skipped, keeping their copies, the feed
-// and their walk facts, instead of reading them as turned off.
-func TestCorruptConnectionsSkipsEveryArr(t *testing.T) {
-	up := newUpstreamFakes(t)
-	p := newPassHarness(t, up, harnessOptions{feed: true})
-	f := skipFixture()
-	stored := firstFullCheck(t, p, &f)
-	corruptLiveRow(t, p.deps.path, `"connections":{`)
-
-	p.close(t)
-	rec := capture.Default(t)
-	p.reopen(t, harnessOptions{feed: true, noSeed: true})
-	if got, ok := rec.AttrValueExact("settings part unreadable; every arr is skipped and keeps its last library until it is restored", "table"); !ok || got != "user.settings" {
-		t.Errorf("start ERROR names table %q (logged %t), want user.settings", got, ok)
-	}
-	p.clock.advance(time.Hour)
-	f.serve(t, up, p.clock.now())
-	rev := p.rev(t)
-	run := p.runExecuted(t, passes.KindFull)
-	if run.Result != passes.ResultDegraded || !slices.Equal(run.Reasons, []string{string(scout.SkipSettingsUnreadable)}) || len(run.Skipped) != 2 {
-		t.Errorf("the full check over the corrupt Connections row = %q %v skipping %+v, want degraded settings-unreadable skipping both arrs", run.Result, run.Reasons, run.Skipped)
-	}
-	wantOnlyRunAndHealthRows(t, p, rev, "the full check over the corrupt Connections row")
-	if got := p.copies(t); !maps.EqualFunc(got, stored, func(a, b view.Copy) bool { return reflect.DeepEqual(a, b) }) {
-		t.Errorf("copies after the full check = %v, want the last publish's %v", got, stored)
-	}
-	err := p.c.db.db.View(t.Context(), func(r *bolttable.ReadTx) error {
-		for _, arr := range []string{library.ArrRadarr, library.ArrSonarr} {
-			facts, err := p.c.db.health.ArrFacts(r, arr)
-			if err != nil {
-				return err
+// TestABrokenPartFailsTheCheck restarts over a Connections or a Filters part
+// that no longer reads: the start names it, and a full check fails, asks no
+// app for its library and changes nothing that is stored.
+func TestABrokenPartFailsTheCheck(t *testing.T) {
+	for part, save := range map[settings.PartName]settings.Part{
+		settings.PartConnections: nil,
+		settings.PartFilters:     &settings.Filters{ArrTagsExclude: []string{"4k"}},
+	} {
+		t.Run(string(part), func(t *testing.T) {
+			up := newUpstreamFakes(t)
+			p := newPassHarness(t, up, harnessOptions{feed: true})
+			f := skipFixture()
+			firstFullCheck(t, p, &f)
+			if save != nil {
+				p.saveSettings(t, save)
 			}
-			if !facts.Configured || facts.Walk != healthstate.WalkComplete {
-				t.Errorf("%s's walk facts = %+v, want the last full check's: configured, complete", arr, facts)
+			p.breakPart(t, part)
+			rec := capture.Default(t)
+			p.reopen(t, harnessOptions{feed: true, noSeed: true})
+			if got, ok := rec.AttrValueExact("settings part unreadable; every check fails until it is restored", "part"); !ok || got != string(part) {
+				t.Errorf("start ERROR names part %q (logged %t), want %s", got, ok, part)
 			}
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := healthstate.StoreFactsOf(p.c.db.db.Reader()).Corrupt; !slices.Equal(got, []string{"user.settings"}) {
-		t.Errorf("the store component's corrupt tables = %v, want [user.settings]", got)
-	}
-}
-
-// TestCorruptFiltersWalksNoArr restarts over a Filters row that no longer
-// decodes: a full check closes before its walk, so no arr is asked for its
-// list while the walk's settings are unread.
-func TestCorruptFiltersWalksNoArr(t *testing.T) {
-	up := newUpstreamFakes(t)
-	p := newPassHarness(t, up, harnessOptions{})
-	f := skipFixture()
-	firstFullCheck(t, p, &f)
-	p.saveSettings(t, &settings.Filters{ArrTagsExclude: []string{"4k"}})
-	corruptLiveRow(t, p.deps.path, `"arr_tags_exclude":["4k"]`)
-	p.reopen(t, harnessOptions{noSeed: true})
-	p.clock.advance(time.Hour)
-	f.serve(t, up, p.clock.now())
-	calls := up.networkCalls()
-	p.runExecuted(t, passes.KindFull)
-	if n := up.networkCalls() - calls; n != 0 {
-		t.Errorf("the full check over the corrupt Filters row made %d upstream calls, want none", n)
+			p.clock.advance(time.Hour)
+			f.serve(t, up, p.clock.now())
+			kept := append([]string{"copies", "feed_items", "feed_owners", "feed_offers", "alerts"}, inputTables...)
+			before, lists := p.rows(t, kept...), up.fakeCalls(fakeSonarr)+up.fakeCalls(fakeRadarr)
+			if run := p.runExecuted(t, passes.KindFull); run.Result != passes.ResultFailed {
+				t.Errorf("the full check = %q %v, want failed", run.Result, run.Reasons)
+			}
+			if n := up.fakeCalls(fakeSonarr) + up.fakeCalls(fakeRadarr) - lists; n != 0 {
+				t.Errorf("the full check made %d calls to Sonarr and Radarr, want none", n)
+			}
+			if d := lineDiff(before, p.rows(t, kept...)); d != "" {
+				t.Errorf("the full check changed %s", d)
+			}
+		})
 	}
 }

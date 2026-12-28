@@ -115,38 +115,38 @@ func (l *Log) Read(r *store.ReadTx, q *Query) (Page, error) {
 		return Page{}, err
 	}
 	totals := Totals{CopiesRemoved: n.Removed}
-	var rows []Row
 	if !q.wants(KindPass) {
 		n = passes.Tally{}
-	} else if rows, err = l.runRows(r, q, since, at); err != nil {
-		return Page{}, err
 	}
 	grabs, err := l.grabs.Read(r)
 	if err != nil {
 		return Page{}, err
 	}
-	for _, g := range grabs.Since(since) {
-		totals.Grabs++
-		if !q.wants(KindGrab) || q.Entry != 0 && g.Copy.AniListID != q.Entry {
-			continue
+	recent := grabs.Since(since)
+	totals.Grabs = len(recent)
+	rows := grabRows(recent, q, at, &n)
+	if q.wants(KindPass) {
+		runs, rerr := l.runRows(r, q, since, at)
+		if rerr != nil {
+			return Page{}, rerr
 		}
-		n.Total++
-		row := Row{Grab: &g}
-		c := row.Place().compare(at)
-		if c > 0 {
-			n.Above++
-		} else if c < 0 {
-			n.Below++
-		}
-		if q.Backward && c > 0 || !q.Backward && c < 0 {
-			rows = append(rows, row)
-		}
+		rows = append(rows, runs...)
 	}
 	if q.Backward && n.Above < q.Limit {
 		first := *q
 		first.At, first.Backward = nil, false
 		return l.Read(r, &first)
 	}
+	p := pageOf(rows, q, &n)
+	if q.Since != nil {
+		p.Totals = &totals
+	}
+	return p, nil
+}
+
+// pageOf is q's page of rows, which are all on its side of its place, with n
+// counting every row on either side.
+func pageOf(rows []Row, q *Query, n *passes.Tally) Page {
 	slices.SortFunc(rows, func(a, b Row) int { return b.Place().compare(a.Place()) })
 	p := Page{Total: n.Total}
 	if q.Backward {
@@ -156,10 +156,32 @@ func (l *Log) Read(r *store.ReadTx, q *Query) (Page, error) {
 		p.Rows = rows[:min(len(rows), q.Limit)]
 		p.Offset = n.Total - n.Below
 	}
-	if q.Since != nil {
-		p.Totals = &totals
+	return p
+}
+
+// grabRows are those of grabs a page of q at the place at can hold; it
+// counts each that q wants into n.
+func grabRows(grabs []grablog.Grab, q *Query, at Cursor, n *passes.Tally) []Row {
+	var rows []Row
+	for i := range grabs {
+		g := &grabs[i]
+		if !q.wants(KindGrab) || q.Entry != 0 && g.Copy.AniListID != q.Entry {
+			continue
+		}
+		n.Total++
+		row := Row{Grab: g}
+		c := row.Place().compare(at)
+		switch {
+		case c > 0:
+			n.Above++
+		case c < 0:
+			n.Below++
+		}
+		if q.Backward && c > 0 || !q.Backward && c < 0 {
+			rows = append(rows, row)
+		}
 	}
-	return p, nil
+	return rows
 }
 
 // runRows are the runs a page of q at the place at can hold.

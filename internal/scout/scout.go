@@ -188,8 +188,6 @@ type Scout struct {
 	// reconcileRetries bounds how hard the loop tries to establish the finding
 	// set (see reconcileRetryLatch and ready).
 	reconcileRetries int
-	// arrsUnread is the running pass's Fetch.ArrsUnread.
-	arrsUnread bool
 	// ready reports whether a full check has published since this process
 	// started. Until one has, a tick judges against a library no walk of
 	// this process read, so it publishes nothing.
@@ -247,14 +245,11 @@ func New(deps *Deps) *Scout {
 
 // Fetch is the configuration a pass fetches under: the arr walk, the
 // version of the Connections part it was built from, and the quick-check
-// interval. ArrsUnread is set while the settings the arr walk is built from
-// cannot be read: a full check then skips every known arr, keeping its
-// stored library and copies, and observes no walk.
+// interval.
 type Fetch struct {
 	Library            *arrwalk.Walker
 	ConnectionsVersion uint64
 	PollInterval       time.Duration
-	ArrsUnread         bool
 }
 
 // Reconfigure makes f the fetch configuration. A running pass keeps the one
@@ -265,7 +260,7 @@ func (s *Scout) Reconfigure(f Fetch) { s.next.Store(&f) }
 // beginFetch fixes the running pass's fetch configuration.
 func (s *Scout) beginFetch() {
 	f := s.next.Load()
-	s.library, s.pollInterval, s.arrsUnread, s.connections = f.Library, f.PollInterval, f.ArrsUnread, f.ConnectionsVersion
+	s.library, s.pollInterval, s.connections = f.Library, f.PollInterval, f.ConnectionsVersion
 }
 
 // load is the stored state with the policy's Connections version the one
@@ -283,11 +278,10 @@ func (s *Scout) load(ctx context.Context) (State, error) {
 func (s *Scout) reconcile(ctx context.Context) bool {
 	start := time.Now()
 	s.log.Debug("reconcile started")
-	st := s.loadState(ctx)
-	if s.arrsUnread {
-		return s.skipUnreadArrs(ctx, &st)
+	st, ok := s.loadState(ctx)
+	if !ok {
+		return false
 	}
-
 	snap, failures, walkErr := s.library.WalkSides(ctx, s.walking)
 	if walkErr != nil || ctx.Err() != nil {
 		// A shutdown cancelled the cycle during or right after the walk: not an arr
@@ -424,20 +418,6 @@ func (s *Scout) skipArrs(ctx context.Context, st *State, snap *library.Snapshot,
 	st.SkippedArrs = skippedNames(s.skipped)
 	snap.Items = carryStoredItems(snap.Items, st.Library.Items, st.SkippedArrs)
 	return true, true
-}
-
-// skipUnreadArrs closes a full check whose arr settings cannot be read,
-// before it walks: every known arr is skipped with its stored library and
-// copies kept, and no arr's walk facts change. It reports whether the save
-// committed.
-func (s *Scout) skipUnreadArrs(ctx context.Context, st *State) bool {
-	s.skipped = s.skipped[:0]
-	for _, arr := range libraryArrs(nil) {
-		s.skipped = append(s.skipped, SkippedArr{Arr: arr, Reason: SkipSettingsUnreadable})
-	}
-	saved := s.saveWalksOnly(ctx, st, string(SkipSettingsUnreadable))
-	s.degrade(string(SkipSettingsUnreadable))
-	return saved
 }
 
 // observeWalks records each known arr's walk of this full check in
@@ -1021,20 +1001,20 @@ func (s *Scout) aniStats() AniListStats {
 	return s.aniListStats()
 }
 
-// loadState loads persisted state, falling back to an empty state on error,
-// which the store then refuses to save (ErrSaveRefused). A load cut short by
-// shutdown cancellation is not a state fault: it returns empty silently, and
-// the next context-aware stage reports the shutdown once at WARN.
-func (s *Scout) loadState(ctx context.Context) State {
+// loadState loads the stored state; ok is false when it cannot be read, and
+// the pass then ends, since nothing it found could be saved. A load cut short
+// by the shutdown is no fault: it returns an empty state, and the next
+// context-aware stage reports the shutdown once at WARN.
+func (s *Scout) loadState(ctx context.Context) (st State, ok bool) {
 	st, err := s.load(ctx)
-	if err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
-			return State{}
-		}
-		s.warnUnlogged("stored state not read; starting from empty state", err)
-		return State{}
+	switch {
+	case err == nil:
+		return st, true
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded), ctx.Err() != nil:
+		return State{}, true
 	}
-	return st
+	s.warnUnlogged("stored state not read; the check ends", err)
+	return State{}, false
 }
 
 // degradedSave closes a pass that cannot establish its set, degraded by
@@ -1115,7 +1095,7 @@ func (s *Scout) save(ctx context.Context, st *State) bool {
 }
 
 // warnUnlogged writes a store call's failure at WARN unless the store wrote
-// its ERROR already (a write fault, the stop after one, or a corrupt row);
+// its ERROR already (an unknown write, the stop after one, or a damaged file);
 // the pass's own failure is its pass finished line.
 func (c *core) warnUnlogged(msg string, err error) {
 	if errors.Is(err, store.ErrUnknown) || errors.Is(err, store.ErrStopping) || errors.Is(err, store.ErrDamaged) {

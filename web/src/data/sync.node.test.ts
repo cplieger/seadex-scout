@@ -6,6 +6,7 @@ import { createActivityStore } from "./activity.js";
 import { createFeedStore } from "./feed.js";
 import { createHealthStore } from "./health.js";
 import { createLibraryStore } from "./library.js";
+import { createSettingsStore } from "./settings.js";
 import { planFrame, planReconnect } from "./sync.js";
 import type { SyncedStore } from "./synced.js";
 
@@ -24,6 +25,10 @@ function serveGoldens(): void {
   server().answer(ENDPOINTS["health.list"], golden(ENDPOINTS["health.list"], "health"));
   server().answer(ENDPOINTS["activity.list"], golden(ENDPOINTS["activity.list"], "activity"));
   server().answer(ENDPOINTS["feed.get"], golden(ENDPOINTS["feed.get"], "feed"));
+  server().answer(
+    ENDPOINTS["settings.get"],
+    golden(ENDPOINTS["settings.get"], "settings_connections"),
+  );
 }
 
 // How many requests each row received.
@@ -40,12 +45,14 @@ async function loaded(): Promise<{
   health: ReturnType<typeof createHealthStore>;
   activity: ReturnType<typeof createActivityStore>;
   feed: ReturnType<typeof createFeedStore>;
+  settings: ReturnType<typeof createSettingsStore>;
 }> {
   const stores = {
     library: createLibraryStore(),
     health: createHealthStore(),
     activity: createActivityStore(),
     feed: createFeedStore(),
+    settings: createSettingsStore("connections"),
   };
   await Promise.all(Object.values(stores).map((s) => s.load()));
   return stores;
@@ -74,6 +81,7 @@ describe("planFrame", () => {
         ["health.list", 1],
         ["activity.list", 1],
         ["feed.get", 1],
+        ["settings.get", 1],
       ]),
     );
   });
@@ -108,13 +116,14 @@ describe("planFrame", () => {
     ).toEqual([library]);
   });
 
-  it("refetches only the stores following an in-memory kind its frame names", async () => {
+  it("refetches the stores listing the kind of a frame with no revision", async () => {
     serveGoldens();
     const { library, health, activity, feed } = await loaded();
     const all = [library, health, activity, feed];
     expect(planFrame({ store_epoch: EPOCH, kinds: ["store_health"] }, all)).toEqual([health]);
     expect(planFrame({ store_epoch: EPOCH, kinds: ["run_progress"] }, all)).toEqual([health]);
     expect(planFrame({ store_epoch: EPOCH, kinds: ["gate_state"] }, all)).toEqual([health]);
+    expect(planFrame({ store_epoch: EPOCH, kinds: ["grabs"] }, all)).toEqual([library, activity]);
   });
 });
 
@@ -196,17 +205,23 @@ describe("refetch", () => {
 describe("planReconnect", () => {
   it("refetches a view whose held kind's floor is above its position, and only that view", async () => {
     serveGoldens();
-    const { library, feed } = await loaded();
+    const { settings, feed } = await loaded();
     expect(
-      planReconnect({ store_epoch: EPOCH, floors: { copy: 4900, feed: 4812 } }, [library, feed]),
-    ).toEqual([library]);
+      planReconnect({ store_epoch: EPOCH, floors: { feed: 4900, settings: 4812 } }, [
+        settings,
+        feed,
+      ]),
+    ).toEqual([feed]);
   });
 
   it("refetches nothing when every held kind's floor is at or below the views' positions", async () => {
     serveGoldens();
-    const { library, feed } = await loaded();
+    const { settings, feed } = await loaded();
     expect(
-      planReconnect({ store_epoch: EPOCH, floors: { copy: 4812, feed: 4000 } }, [library, feed]),
+      planReconnect({ store_epoch: EPOCH, floors: { feed: 4812, settings: 4000 } }, [
+        settings,
+        feed,
+      ]),
     ).toEqual([]);
   });
 
@@ -218,6 +233,7 @@ describe("planReconnect", () => {
       planReconnect({ store_epoch: OTHER_EPOCH, floors: {} }, [library, feed, unloaded]),
     ).toEqual([library, feed]);
     expect(planReconnect({ store_epoch: EPOCH, floors: {} }, [library, health, feed])).toEqual([
+      library,
       health,
     ]);
   });

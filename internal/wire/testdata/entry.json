@@ -23,27 +23,21 @@
     {
       "state_since": "2026-11-09T12:00:00Z",
       "grab": {
-        "created_at": "2026-11-09T12:00:00Z",
-        "state_at": "2026-11-09T14:30:00Z",
+        "at": "2026-11-09T14:30:00Z",
         "grabbed_at": "2026-11-09T12:00:00Z",
         "progress": 42,
+        "id": "sonarr-7",
         "arr": "sonarr",
         "source": "feed",
         "state": "downloading",
-        "step": "downloading",
         "title": "[Best] Frieren S01",
         "indexer": "seadex-scout (Nyaa)",
         "step_message": [
           "Downloading"
         ],
-        "id": 7,
-        "seq": 90300,
         "al_id": 154587,
         "item": 501,
-        "episode_count": 28,
-        "imported_count": 0,
-        "in_progress": true,
-        "baseline": false
+        "in_progress": true
       },
       "title": "Frieren",
       "shape": "judged",
@@ -129,45 +123,33 @@
       "arr": "sonarr",
       "records": [
         {
-          "created_at": "2026-11-09T12:00:00Z",
-          "state_at": "2026-11-09T14:30:00Z",
+          "at": "2026-11-09T14:30:00Z",
           "grabbed_at": "2026-11-09T12:00:00Z",
           "progress": 42,
+          "id": "sonarr-7",
           "arr": "sonarr",
           "source": "feed",
           "state": "downloading",
-          "step": "downloading",
           "title": "[Best] Frieren S01",
           "indexer": "seadex-scout (Nyaa)",
           "step_message": [
             "Downloading"
           ],
-          "id": 7,
-          "seq": 90300,
           "al_id": 154587,
           "item": 501,
-          "episode_count": 28,
-          "imported_count": 0,
-          "in_progress": true,
-          "baseline": false
+          "in_progress": true
         },
         {
-          "created_at": "2026-11-09T12:00:00Z",
-          "state_at": "2026-11-09T12:00:00Z",
+          "at": "2026-11-09T12:00:00Z",
           "grabbed_at": "2026-11-09T12:00:00Z",
-          "ended_at": "2026-11-09T12:00:00Z",
+          "id": "sonarr-3",
           "arr": "sonarr",
           "source": "arr",
           "state": "imported",
           "title": "[Old] Frieren S01",
-          "id": 3,
-          "seq": 88000,
           "al_id": 154587,
           "item": 501,
-          "episode_count": 28,
-          "imported_count": 28,
-          "in_progress": false,
-          "baseline": true
+          "in_progress": false
         }
       ]
     }

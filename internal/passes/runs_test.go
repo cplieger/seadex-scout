@@ -1,17 +1,17 @@
 package passes_test
 
 import (
-	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
 // newExecutor builds an executor over a new store of its own.
@@ -21,36 +21,26 @@ func newExecutor(t *testing.T, run passes.RunFunc) *passes.Executor {
 	return passes.NewExecutor(run, f.st, f.runs)
 }
 
-var opTestPublish = store.Op{Name: "test.publish", Kind: store.KindPublish}
+var opTestPublish = store.Op{Name: "test.publish"}
 
 type runsFixture struct {
 	st   *store.Store
 	runs *passes.Tables
 }
 
-func openRuns(t *testing.T) *runsFixture {
+func openRuns(t *testing.T, with ...func(*store.Options)) *runsFixture {
 	t.Helper()
-	s, err := store.NewSchema()
-	if err != nil {
-		t.Fatal(err)
-	}
-	runs, err := passes.Declare(s, time.Now, func(s string) string { return s })
-	if err != nil {
-		t.Fatalf("Declare: %v", err)
-	}
-	st, err := store.Open(filepath.Join(t.TempDir(), "seadex-scout.db"), s, store.Options{Build: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
-	return &runsFixture{st: st, runs: runs}
+	return &runsFixture{st: storetest.Open(t, with...), runs: runsAt(time.Now)}
+}
+
+// runsAt are runs whose own stamps are now's.
+func runsAt(now func() time.Time) *passes.Tables {
+	return passes.New(now, func(s string) string { return s })
 }
 
 func (f *runsFixture) write(t *testing.T, fn func(tx *store.Tx) error) {
 	t.Helper()
-	if err := f.st.Write(t.Context(), passes.OpRunStart, fn); err != nil {
-		t.Fatalf("write: %v", err)
-	}
+	storetest.Write(t, f.st, fn)
 }
 
 // nextID is the first run id the store holds no row for.
@@ -80,24 +70,13 @@ func (f *runsFixture) finish(t *testing.T, id uint64, fin *passes.Finish) passes
 	return f.finishRecord(t, &rec)
 }
 
-func (f *runsFixture) finishRecord(t *testing.T, rec *passes.Record) passes.Latest {
+func (f *runsFixture) finishRecord(t *testing.T, rec *passes.Record) (l passes.Latest) {
 	t.Helper()
-	var l passes.Latest
-	f.write(t, func(tx *store.Tx) error {
-		var err error
+	f.write(t, func(tx *store.Tx) (err error) {
 		l, err = f.runs.Finish(tx, rec)
 		return err
 	})
 	return l
-}
-
-// never writes the one row of a timer request of kind queued at queued that
-// never started and finished with fin, and returns its id.
-func (f *runsFixture) never(t *testing.T, kind passes.Kind, queued time.Time, fin *passes.Finish) uint64 {
-	t.Helper()
-	rec := passes.Record{ID: f.nextID(t), Kind: kind, Trigger: passes.SourceTimer, Queued: queued, Phase: passes.PhaseQueued, Finish: *fin}
-	f.finishRecord(t, &rec)
-	return rec.ID
 }
 
 // ran starts and finishes one pass of kind ending res at at.
@@ -108,15 +87,18 @@ func (f *runsFixture) ran(t *testing.T, kind passes.Kind, res passes.Result, at 
 	return id
 }
 
-func (f *runsFixture) record(t *testing.T, id uint64) passes.Record {
+func (f *runsFixture) run(t *testing.T, id uint64) (rec passes.Record, found bool) {
 	t.Helper()
-	var rec passes.Record
-	var found bool
-	f.read(t, func(r *bolttable.ReadTx) error {
-		var err error
+	storetest.Read(t, f.st, func(r *store.ReadTx) (err error) {
 		rec, found, err = f.runs.Run(r, id)
 		return err
 	})
+	return rec, found
+}
+
+func (f *runsFixture) record(t *testing.T, id uint64) passes.Record {
+	t.Helper()
+	rec, found := f.run(t, id)
 	if !found {
 		t.Fatalf("run %d not found", id)
 	}
@@ -125,42 +107,17 @@ func (f *runsFixture) record(t *testing.T, id uint64) passes.Record {
 
 func (f *runsFixture) found(t *testing.T, id uint64) bool {
 	t.Helper()
-	var found bool
-	f.read(t, func(r *bolttable.ReadTx) error {
-		var err error
-		_, found, err = f.runs.Run(r, id)
-		return err
-	})
+	_, found := f.run(t, id)
 	return found
 }
 
-func (f *runsFixture) latest(t *testing.T) passes.Latest {
+func (f *runsFixture) latest(t *testing.T) (l passes.Latest) {
 	t.Helper()
-	var l passes.Latest
-	f.read(t, func(r *bolttable.ReadTx) error {
-		var err error
+	storetest.Read(t, f.st, func(r *store.ReadTx) (err error) {
 		l, err = f.runs.Latest(r)
 		return err
 	})
 	return l
-}
-
-func (f *runsFixture) head(t *testing.T) uint64 {
-	t.Helper()
-	var h uint64
-	f.read(t, func(r *bolttable.ReadTx) error {
-		var err error
-		h, err = f.st.SeqHead(r)
-		return err
-	})
-	return h
-}
-
-func (f *runsFixture) read(t *testing.T, fn func(r *bolttable.ReadTx) error) {
-	t.Helper()
-	if err := f.st.View(t.Context(), fn); err != nil {
-		t.Fatalf("read: %v", err)
-	}
 }
 
 var t0 = time.Date(2026, 11, 7, 10, 0, 0, 0, time.UTC)
@@ -173,15 +130,15 @@ func TestRunRows(t *testing.T) {
 		if rec.Kind != passes.KindFull || rec.Trigger != passes.SourceTimer || !rec.Queued.Equal(t0) || !rec.Started.Equal(t0.Add(time.Second)) {
 			t.Errorf("record = %+v, want full from the timer queued at %v, started a second later", rec, t0)
 		}
-		if rec.Phase != passes.PhaseStarted || !rec.At.IsZero() || rec.Result != "" || rec.Seq != 0 {
+		if rec.Phase != passes.PhaseStarted || !rec.At.IsZero() || rec.Result != "" {
 			t.Errorf("record = %+v, want phase started, not finished", rec)
 		}
 	})
 
-	t.Run("a finish writes the phase and step the run reached and closes it with its seq", func(t *testing.T) {
+	t.Run("a finish writes the phase and step the run reached and closes it", func(t *testing.T) {
 		f := openRuns(t)
 		id := f.open(t, passes.KindFull, t0, t0.Add(time.Second))
-		before := f.head(t)
+		before := storetest.Rev(t, f.st)
 		rec := f.record(t, id)
 		rec.Phase, rec.Step = "arrs_walked", passes.Step{N: 3, Of: 8}
 		rec.Finish = passes.Finish{
@@ -199,8 +156,11 @@ func TestRunRows(t *testing.T) {
 		}
 		f.finishRecord(t, &rec)
 		rec = f.record(t, id)
-		if rec.Seq != before+1 || f.head(t) != before+1 {
-			t.Errorf("seq = %d, head = %d, want both %d", rec.Seq, f.head(t), before+1)
+		if rev := storetest.Rev(t, f.st); rev != before+1 {
+			t.Errorf("revision = %d, want %d: an open page hears of the finish once", rev, before+1)
+		}
+		if rec.Result != passes.ResultDegraded || !rec.At.Equal(t0.Add(time.Minute)) {
+			t.Errorf("record = %+v, want degraded after a minute", rec)
 		}
 		if rec.Phase != "arrs_walked" || rec.Step != (passes.Step{N: 3, Of: 8}) {
 			t.Errorf("phase = %q %v, want the phase and step it reached, arrs_walked 3 of 8", rec.Phase, rec.Step)
@@ -239,20 +199,17 @@ func TestRunRows(t *testing.T) {
 		}
 	})
 
-	t.Run("two finishes in two transactions take rising seqs", func(t *testing.T) {
+	t.Run("a skipped arr's failure keeps the arr's words as the rule gives them", func(t *testing.T) {
+		const secret = "sentinel-passkey-6c2e"
 		f := openRuns(t)
-		a, b := f.ran(t, passes.KindQuick, passes.ResultOK, t0), f.ran(t, passes.KindQuick, passes.ResultOK, t0.Add(time.Minute))
-		if sa, sb := f.record(t, a).Seq, f.record(t, b).Seq; sa == 0 || sb <= sa {
-			t.Errorf("seqs = %d, %d, want rising and set", sa, sb)
-		}
-	})
-
-	t.Run("a start write stamps no seq", func(t *testing.T) {
-		f := openRuns(t)
-		before := f.head(t)
-		f.open(t, passes.KindQuick, t0, t0)
-		if h := f.head(t); h != before {
-			t.Errorf("head = %d, want %d: only the finish is an activity row", h, before)
+		f.runs = passes.New(time.Now, func(s string) string { return strings.ReplaceAll(s, secret, "[redacted]") })
+		id := f.open(t, passes.KindFull, t0, t0)
+		f.finish(t, id, &passes.Finish{At: t0, Result: passes.ResultDegraded, Skipped: []passes.Skip{{Arr: "sonarr", Failure: arrwalk.ArrFailure{
+			Code: arrwalk.FailureUnsupported, Reason: "unknown", Detail: "failed: " + secret,
+			App: "Sonarr " + secret, Version: "4.0 " + secret, Current: "v3 " + secret,
+		}}}})
+		if storetest.Count(t, f.st, "runs", "body like '%[redacted]%' and body not like ?", "%"+secret+"%") != 1 {
+			t.Error("the row holds the secret, or not the rule's text")
 		}
 	})
 
@@ -285,76 +242,64 @@ func TestRunRows(t *testing.T) {
 
 func TestLatest(t *testing.T) {
 	t.Run("an empty store has no latest run", func(t *testing.T) {
-		f := openRuns(t)
-		if l := f.latest(t); l != (passes.Latest{}) {
+		if l := openRuns(t).latest(t); l != (passes.Latest{}) {
 			t.Errorf("latest = %+v, want zero", l)
 		}
 	})
 
-	t.Run("a completed full check moves the finished, full and completed full times", func(t *testing.T) {
-		f := openRuns(t)
-		id := f.ran(t, passes.KindFull, passes.ResultOK, t0)
-		want := passes.Latest{Finished: t0, FinishedRun: id, Full: t0, FullRun: id, CompletedFull: t0, CompletedFullRun: id}
-		if l := f.latest(t); l != want {
-			t.Errorf("latest = %+v, want %+v", l, want)
-		}
-	})
-
-	t.Run("a degraded full check is completed", func(t *testing.T) {
-		f := openRuns(t)
-		id := f.ran(t, passes.KindFull, passes.ResultDegraded, t0)
-		if l := f.latest(t); l.CompletedFullRun != id || !l.CompletedFull.Equal(t0) {
-			t.Errorf("latest = %+v, want completed full %d at %v", l, id, t0)
-		}
-	})
+	for name, res := range map[string]passes.Result{
+		"a completed full check moves the finished, full and completed full times": passes.ResultOK,
+		"a degraded full check is completed":                                       passes.ResultDegraded,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := openRuns(t)
+			id := f.ran(t, passes.KindFull, res, t0)
+			want := passes.Latest{Finished: t0, FinishedRun: id, Full: t0, CompletedFull: t0}
+			if l := f.latest(t); l != want {
+				t.Errorf("latest = %+v, want %+v", l, want)
+			}
+		})
+	}
 
 	t.Run("a failed full check counts as finished and not as completed", func(t *testing.T) {
 		f := openRuns(t)
-		ok := f.ran(t, passes.KindFull, passes.ResultOK, t0)
-		failed := f.ran(t, passes.KindFull, passes.ResultFailed, t0.Add(24*time.Hour))
-		l := f.latest(t)
-		if l.FullRun != failed || !l.Full.Equal(t0.Add(24*time.Hour)) {
-			t.Errorf("full = %d at %v, want the failed one %d", l.FullRun, l.Full, failed)
-		}
-		if l.CompletedFullRun != ok || !l.CompletedFull.Equal(t0) {
-			t.Errorf("completed full = %d at %v, want the ok one %d", l.CompletedFullRun, l.CompletedFull, ok)
-		}
-	})
-
-	t.Run("a quick check moves the finished time and not the full check's", func(t *testing.T) {
-		f := openRuns(t)
-		full := f.ran(t, passes.KindFull, passes.ResultOK, t0)
-		quick := f.ran(t, passes.KindQuick, passes.ResultFailed, t0.Add(15*time.Minute))
-		l := f.latest(t)
-		if l.FinishedRun != quick || !l.Finished.Equal(t0.Add(15*time.Minute)) || l.FullRun != full {
-			t.Errorf("latest = %+v, want finished %d and full %d", l, quick, full)
-		}
-	})
-
-	t.Run("a skipped pass finished and moves the finished time", func(t *testing.T) {
-		f := openRuns(t)
-		id := f.ran(t, passes.KindQuick, passes.ResultSkipped, t0)
-		if l := f.latest(t); l.FinishedRun != id {
-			t.Errorf("latest = %+v, want finished %d", l, id)
-		}
-	})
-
-	t.Run("a run that never started moves nothing, whatever its result", func(t *testing.T) {
-		f := openRuns(t)
-		full := f.ran(t, passes.KindFull, passes.ResultOK, t0)
-		f.never(t, passes.KindQuick, t0, &passes.Finish{At: t0.Add(time.Minute), Result: passes.ResultSkipped, Reasons: []string{"covered"}})
-		want := passes.Latest{Finished: t0, FinishedRun: full, Full: t0, FullRun: full, CompletedFull: t0, CompletedFullRun: full}
+		f.ran(t, passes.KindFull, passes.ResultOK, t0)
+		day := t0.Add(24 * time.Hour)
+		failed := f.ran(t, passes.KindFull, passes.ResultFailed, day)
+		want := passes.Latest{Finished: day, FinishedRun: failed, Full: day, CompletedFull: t0}
 		if l := f.latest(t); l != want {
 			t.Errorf("latest = %+v, want %+v", l, want)
 		}
 	})
 
-	t.Run("a cancelled or interrupted pass moves nothing", func(t *testing.T) {
+	// A skipped pass that started did finish: a settings save overtook it.
+	for name, res := range map[string]passes.Result{
+		"a quick check moves the finished time and not the full check's": passes.ResultFailed,
+		"a skipped pass finished and moves the finished time":            passes.ResultSkipped,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := openRuns(t)
+			f.ran(t, passes.KindFull, passes.ResultOK, t0)
+			at := t0.Add(15 * time.Minute)
+			quick := f.ran(t, passes.KindQuick, res, at)
+			want := passes.Latest{Finished: at, FinishedRun: quick, Full: t0, CompletedFull: t0}
+			if l := f.latest(t); l != want {
+				t.Errorf("latest = %+v, want %+v", l, want)
+			}
+		})
+	}
+
+	t.Run("a run still open, never started, cancelled or interrupted moves nothing", func(t *testing.T) {
 		f := openRuns(t)
 		full := f.ran(t, passes.KindFull, passes.ResultOK, t0)
+		f.finishRecord(t, &passes.Record{
+			ID: f.nextID(t), Kind: passes.KindQuick, Trigger: passes.SourceTimer, Queued: t0, Phase: passes.PhaseQueued,
+			At: t0.Add(time.Minute), Result: passes.ResultSkipped, Reasons: []string{"covered"},
+		})
 		f.ran(t, passes.KindFull, passes.ResultCancelled, t0.Add(time.Hour))
 		f.ran(t, passes.KindQuick, passes.ResultInterrupted, t0.Add(2*time.Hour))
-		want := passes.Latest{Finished: t0, FinishedRun: full, Full: t0, FullRun: full, CompletedFull: t0, CompletedFullRun: full}
+		f.open(t, passes.KindFull, t0.Add(3*time.Hour), t0.Add(3*time.Hour))
+		want := passes.Latest{Finished: t0, FinishedRun: full, Full: t0, CompletedFull: t0}
 		if l := f.latest(t); l != want {
 			t.Errorf("latest = %+v, want %+v", l, want)
 		}
@@ -364,11 +309,80 @@ func TestLatest(t *testing.T) {
 		f := openRuns(t)
 		f.ran(t, passes.KindFull, passes.ResultOK, t0)
 		id := f.open(t, passes.KindQuick, t0.Add(time.Minute), t0.Add(time.Minute))
-		got := f.finish(t, id, &passes.Finish{At: t0.Add(2 * time.Minute), Result: passes.ResultOK})
-		if want := f.latest(t); got != want {
-			t.Errorf("Finish returned %+v, the store holds %+v", got, want)
+		at := t0.Add(2 * time.Minute)
+		got := f.finish(t, id, &passes.Finish{At: at, Result: passes.ResultOK})
+		if want := (passes.Latest{Finished: at, FinishedRun: id, Full: t0, CompletedFull: t0}); got != want {
+			t.Errorf("Finish returned %+v, want %+v", got, want)
 		}
 	})
+}
+
+// TestRunPlaces: the activity log walks the finished runs from any place, by
+// their finish and then their id, whatever order they started in.
+func TestRunPlaces(t *testing.T) {
+	f := openRuns(t)
+	late := f.ran(t, passes.KindFull, passes.ResultOK, t0.Add(2*time.Hour))
+	early := f.ran(t, passes.KindQuick, passes.ResultOK, t0)
+	twinA := f.open(t, passes.KindQuick, t0, t0)
+	twinB := f.open(t, passes.KindQuick, t0, t0)
+	f.open(t, passes.KindQuick, t0, t0)
+	for _, id := range []uint64{twinA, twinB} {
+		f.finish(t, id, &passes.Finish{At: t0.Add(time.Hour), Result: passes.ResultOK, Counts: passes.Counts{Removed: 2}})
+	}
+	end := passes.Place{At: t0.Add(1000 * time.Hour)}
+	for name, tc := range map[string]struct {
+		below, above []uint64
+		at           passes.Place
+		limit        int
+	}{
+		"above everything":       {at: end, limit: 9, below: []uint64{late, twinB, twinA, early}},
+		"a limit":                {at: end, limit: 2, below: []uint64{late, twinB}},
+		"below everything":       {at: passes.Place{}, limit: 3, above: []uint64{early, twinA, twinB}},
+		"at the lower of a pair": {at: passes.Place{At: t0.Add(time.Hour), ID: twinA}, limit: 9, below: []uint64{early}, above: []uint64{twinB, late}},
+		"at the upper of a pair": {at: passes.Place{At: t0.Add(time.Hour), ID: twinB}, limit: 9, below: []uint64{twinA, early}, above: []uint64{late}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			storetest.Read(t, f.st, func(r *store.ReadTx) error {
+				for way, w := range map[string]struct {
+					read func(*store.ReadTx, passes.Place, int) ([]passes.Record, error)
+					want []uint64
+				}{"below": {f.runs.Below, tc.below}, "above": {f.runs.Above, tc.above}} {
+					recs, err := w.read(r, tc.at, tc.limit)
+					if err != nil {
+						return err
+					}
+					var ids []uint64
+					for i := range recs {
+						ids = append(ids, recs[i].ID)
+					}
+					if !slices.Equal(ids, w.want) {
+						t.Errorf("%s = %v, want %v", way, ids, w.want)
+					}
+				}
+				return nil
+			})
+		})
+	}
+
+	at := passes.Place{At: t0.Add(time.Hour), ID: twinA}
+	for name, tc := range map[string]struct {
+		since time.Time
+		want  passes.Tally
+	}{
+		"every finished run":        {want: passes.Tally{Total: 4, Above: 2, Below: 1, Removed: 4}},
+		"those after a mark's time": {since: t0, want: passes.Tally{Total: 3, Above: 2, Removed: 4}},
+		"none after the newest one": {since: t0.Add(2 * time.Hour)},
+	} {
+		t.Run("tally of "+name, func(t *testing.T) {
+			storetest.Read(t, f.st, func(r *store.ReadTx) error {
+				got, err := f.runs.Tally(r, tc.since, at)
+				if got != tc.want {
+					t.Errorf("tally = %+v, want %+v", got, tc.want)
+				}
+				return err
+			})
+		})
+	}
 }
 
 func TestCloseInterrupted(t *testing.T) {
@@ -377,12 +391,9 @@ func TestCloseInterrupted(t *testing.T) {
 	quick := f.open(t, passes.KindQuick, t0.Add(time.Minute), t0.Add(time.Minute))
 	full := f.open(t, passes.KindFull, t0.Add(2*time.Minute), t0.Add(3*time.Minute))
 	before := f.latest(t)
-	head := f.head(t)
 	lines := capture.Default(t)
 
-	if err := f.st.Start(t.Context(), store.RestoreSteps{}, f.runs.CloseInterrupted); err != nil {
-		t.Fatalf("Start: %v", err)
-	}
+	f.write(t, f.runs.CloseInterrupted)
 
 	t.Run("each closed run logs one pass finished line with outcome interrupted", func(t *testing.T) {
 		if got := lines.AttrValuesExact("pass finished", "outcome"); !slices.Equal(got, []string{"interrupted", "interrupted"}) {
@@ -406,9 +417,6 @@ func TestCloseInterrupted(t *testing.T) {
 			if rec.Result != passes.ResultInterrupted || rec.At.IsZero() || rec.Phase != passes.PhaseStarted {
 				t.Errorf("run %d = %+v, want interrupted at phase %s", id, rec, passes.PhaseStarted)
 			}
-			if rec.Seq != head+1 {
-				t.Errorf("run %d seq = %d, want the start transaction's %d", id, rec.Seq, head+1)
-			}
 		}
 	})
 
@@ -418,31 +426,27 @@ func TestCloseInterrupted(t *testing.T) {
 		}
 	})
 
-	t.Run("runs_latest does not move", func(t *testing.T) {
+	t.Run("the latest runs do not move", func(t *testing.T) {
 		if l := f.latest(t); l != before {
 			t.Errorf("latest = %+v, want %+v", l, before)
 		}
 	})
 
 	t.Run("a second start closes nothing", func(t *testing.T) {
-		h := f.head(t)
-		if err := f.st.Start(t.Context(), store.RestoreSteps{}, f.runs.CloseInterrupted); err != nil {
-			t.Fatalf("Start: %v", err)
-		}
-		if got := f.head(t); got != h {
-			t.Errorf("head = %d, want %d", got, h)
+		rev := storetest.Rev(t, f.st)
+		f.write(t, f.runs.CloseInterrupted)
+		if got := storetest.Rev(t, f.st); got != rev {
+			t.Errorf("revision = %d, want %d", got, rev)
 		}
 	})
 }
 
 func TestPruneRuns(t *testing.T) {
 	now := t0.Add(200 * 24 * time.Hour)
-	prune := func(t *testing.T, f *runsFixture) bool {
+	prune := func(t *testing.T, f *runsFixture) (more bool) {
 		t.Helper()
-		var more bool
-		f.write(t, func(tx *store.Tx) error {
-			var err error
-			more, err = f.runs.Prune(tx, now)
+		f.write(t, func(tx *store.Tx) (err error) {
+			more, err = passes.Prune(tx, now)
 			return err
 		})
 		return more
@@ -450,8 +454,8 @@ func TestPruneRuns(t *testing.T) {
 
 	t.Run("a run finished exactly 90 days ago is kept, an older one pruned, an open one never", func(t *testing.T) {
 		f := openRuns(t)
-		kept := f.ran(t, passes.KindQuick, passes.ResultOK, now.Add(-passes.RunsKept))
-		old := f.ran(t, passes.KindQuick, passes.ResultOK, now.Add(-passes.RunsKept-time.Millisecond))
+		kept := f.ran(t, passes.KindQuick, passes.ResultOK, now.Add(-90*24*time.Hour))
+		old := f.ran(t, passes.KindQuick, passes.ResultOK, now.Add(-90*24*time.Hour-time.Millisecond))
 		open := f.open(t, passes.KindQuick, t0, t0)
 		if more := prune(t, f); more {
 			t.Error("more = true, want false")
@@ -463,40 +467,31 @@ func TestPruneRuns(t *testing.T) {
 
 	t.Run("one call deletes at most 1,000 runs and says more remain", func(t *testing.T) {
 		f := openRuns(t)
-		var ids []uint64
 		f.write(t, func(tx *store.Tx) error {
 			for i := range 1001 {
-				id := uint64(i + 1)
 				rec := passes.Record{
-					ID: id, Kind: passes.KindQuick, Trigger: passes.SourceTimer, Queued: t0, Started: t0,
+					ID: uint64(i + 1), Kind: passes.KindQuick, Trigger: passes.SourceTimer, Queued: t0, Started: t0,
 					At: t0.Add(time.Duration(i) * time.Second), Result: passes.ResultOK,
 				}
 				if _, err := f.runs.Finish(tx, &rec); err != nil {
 					return err
 				}
-				ids = append(ids, id)
 			}
 			return nil
 		})
 		if more := prune(t, f); !more {
 			t.Error("first call more = false, want true")
 		}
-		left := 0
-		for _, id := range ids {
-			if f.found(t, id) {
-				left++
-			}
-		}
-		if left != 1 {
+		if left := storetest.Count(t, f.st, "runs", ""); left != 1 {
 			t.Errorf("%d runs left after one call, want 1", left)
 		}
-		if !f.found(t, ids[len(ids)-1]) {
+		if !f.found(t, 1001) {
 			t.Error("the newest run was pruned before the older ones")
 		}
 		if more := prune(t, f); more {
 			t.Error("second call more = true, want false")
 		}
-		if f.found(t, ids[len(ids)-1]) {
+		if f.found(t, 1001) {
 			t.Error("the last expired run survived the second call")
 		}
 	})

@@ -8,7 +8,6 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -16,7 +15,6 @@ import (
 	"github.com/cplieger/arrapi/v4"
 	"github.com/cplieger/arrapi/v4/radarr"
 	"github.com/cplieger/arrapi/v4/sonarr"
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/go/masked"
 	"github.com/cplieger/go/slogx/capture"
@@ -33,6 +31,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/seadexapi"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/triage"
 	"github.com/cplieger/seadex-scout/internal/view"
 	"github.com/cplieger/seadex-scout/internal/wire"
@@ -196,7 +195,7 @@ func (f *fakeFeed) Catalogue(_ context.Context, entries []seadex.Entry, _ indexe
 	return nil, f.err
 }
 
-func (f *fakeFeed) RebuildIn(_ context.Context, _ *bolttable.ReadTx, entries []seadex.Entry, _ indexer.FeedInfo) (*indexer.Publication, error) {
+func (f *fakeFeed) RebuildIn(_ context.Context, _ *store.ReadTx, entries []seadex.Entry, _ indexer.FeedInfo) (*indexer.Publication, error) {
 	f.rebuildCalls++
 	f.entries = len(entries)
 	return nil, f.err
@@ -367,7 +366,7 @@ func TestLoadStateCanceledContextIsNotAFault(t *testing.T) {
 	cancel()
 
 	s := New(&Deps{Logger: logger, Store: store})
-	st := s.loadState(ctx)
+	st, _ := s.loadState(ctx)
 
 	if st.SeadexFailures != 0 {
 		t.Error("loadState under a canceled context returned loaded state, want empty state")
@@ -446,7 +445,7 @@ func TestNewNilLoggerFallsBackToDefault(t *testing.T) {
 
 	s.loadState(t.Context())
 
-	if n := recorder.CountExact("stored state not read; starting from empty state"); n != 1 {
+	if n := recorder.CountExact("stored state not read; the check ends"); n != 1 {
 		t.Errorf("state-load failure logged through the default logger %d times, want 1", n)
 	}
 }
@@ -793,7 +792,7 @@ func TestLoadStateDeadlineExceededIsNotAFault(t *testing.T) {
 	logger, recorder := capture.New()
 	s := New(&Deps{Logger: logger, Store: &fakeStore{loadErr: context.DeadlineExceeded}})
 
-	st := s.loadState(t.Context())
+	st, _ := s.loadState(t.Context())
 
 	if st.SeadexFailures != 0 || len(st.Memo.Entries) != 0 {
 		t.Errorf("loadState on a deadline-exceeded load = %+v, want empty state", st)
@@ -858,86 +857,27 @@ func writeJudgementAt(tx *store.Tx, st *StoreState, j *Judgement) error {
 	return err
 }
 
-// newStoreState opens a StoreState over a store in t.TempDir().
-func newStoreState(t *testing.T) *StoreState {
+// newStoreState is a StoreState over a store of its own, opened under each of
+// with. Its feed tables are read as the copies are.
+func newStoreState(t *testing.T, with ...func(*store.Options)) *StoreState {
 	t.Helper()
-	return openStoreState(t, filepath.Join(t.TempDir(), "seadex-scout.db"))
-}
-
-// storeT is what openStoreState needs of a test: a *testing.T, or a
-// *rapid.T inside a property.
-type storeT interface {
-	Helper()
-	Fatal(args ...any)
-	Cleanup(f func())
-}
-
-// openStoreState opens a StoreState over the store at path, closed at the
-// test's end.
-func openStoreState(t storeT, path string) *StoreState {
-	t.Helper()
-	st, _ := openFeedStoreState(t, path)
-	return st
-}
-
-// openFeedStoreState is openStoreState with the feed tables it reads
-// copies through, wired as build.go wires them.
-func openFeedStoreState(t storeT, path string) (*StoreState, *indexer.Tables) {
-	t.Helper()
-	s, err := store.NewSchema()
-	if err != nil {
-		t.Fatal(err)
-	}
-	in, err := inputs.Declare(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ft, err := indexer.Declare(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	v, err := view.Declare(s, ft)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ft.KeepNamed(v.NamesFeedItem)
-	tr, err := triage.Declare(s, v)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h, err := healthstate.Declare(s, func(*bolttable.ReadTx) (bool, error) { return false, nil }, func(s string) string { return s })
-	if err != nil {
-		t.Fatal(err)
-	}
-	runs, err := passes.Declare(s, time.Now, func(s string) string { return s })
-	if err != nil {
-		t.Fatal(err)
-	}
-	set, err := settings.Declare(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ov, err := overrides.Declare(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	db, err := store.Open(path, s, store.Options{Build: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	st := NewStoreState(db, StoreTables{Inputs: in, View: v, Health: h, Runs: runs, Triage: tr, Settings: set, Overrides: ov})
+	text := func(s string) string { return s }
+	v := &view.Tables{}
+	st := NewStoreState(storetest.Open(t, with...), StoreTables{
+		Inputs: &inputs.Tables{}, View: v, Triage: triage.New(v), Settings: &settings.Tables{}, Overrides: &overrides.Tables{},
+		Health: healthstate.New(func(*store.ReadTx) (bool, error) { return false, nil }, text), Runs: passes.New(time.Now, text),
+	})
 	enableBothArrs(t, st)
-	return st, ft
+	return st
 }
 
 // enableBothArrs stores a Connections part with both arrs on, as the
 // fixtures' walkers walk both: a publish takes out every arr the stored
 // part has off. A part already stored is left as it is.
-func enableBothArrs(t storeT, st *StoreState) {
+func enableBothArrs(t *testing.T, st *StoreState) {
 	t.Helper()
 	bindNoHooks(st)
-	err := st.db.Write(context.Background(), settings.OpSave, func(tx *store.Tx) error {
+	storetest.Write(t, st.db, func(tx *store.Tx) error {
 		m, err := st.t.Settings.Meta(tx.Read(), settings.PartConnections)
 		if err != nil || m.Version > 0 {
 			return err
@@ -948,38 +888,29 @@ func enableBothArrs(t storeT, st *StoreState) {
 		}, 0, time.Now())
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 }
 
 // storedConnections is the version of the Connections part st holds: the
 // part a fixture's arr walk is built from.
-func storedConnections(t storeT, st *StoreState) uint64 {
+func storedConnections(t *testing.T, st *StoreState) uint64 {
 	t.Helper()
 	var m settings.Meta
-	err := st.db.View(context.Background(), func(r *bolttable.ReadTx) (err error) {
+	storetest.Read(t, st.db, func(r *store.ReadTx) (err error) {
 		m, err = st.t.Settings.Meta(r, settings.PartConnections)
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	return m.Version
 }
 
 // asLoaded is st with the policy s holds, as a pass whose Load read it
 // saves st: a publish under any other policy versions finds the pass
 // overtaken by a save.
-func asLoaded(t storeT, s *StoreState, st *State) *State {
+func asLoaded(t *testing.T, s *StoreState, st *State) *State {
 	t.Helper()
-	err := s.db.View(context.Background(), func(r *bolttable.ReadTx) (err error) {
-		st.Policy, err = s.policy(r, nil, policyHeld)
+	storetest.Read(t, s.db, func(r *store.ReadTx) (err error) {
+		st.Policy, err = s.policy(r)
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	return st
 }
 
@@ -987,7 +918,6 @@ func bindNoHooks(st *StoreState) {
 	st.t.Settings.Bind(settings.Hooks{
 		Rejudge:     func(*store.Tx) (settings.Rejudged, error) { return settings.Rejudged{}, nil },
 		Unconfigure: func(*store.Tx, settings.Removed, time.Time) error { return nil },
-		PruneTags:   func(*store.Tx, func(string) bool) error { return nil },
 	})
 }
 

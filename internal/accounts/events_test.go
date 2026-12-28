@@ -24,8 +24,8 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/seadex-scout/internal/accounts"
-	"github.com/cplieger/seadex-scout/internal/settings"
 	store "github.com/cplieger/seadex-scout/internal/boltstore"
+	"github.com/cplieger/seadex-scout/internal/settings"
 )
 
 // declaredEventKinds reads every EventKind constant from the pinned access

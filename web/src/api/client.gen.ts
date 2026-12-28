@@ -84,7 +84,7 @@ export type ActivityListFieldCode = ActivityListError | "malformed" | "required"
 /**
  * The activity log
  *
- * Finished runs, problem episodes and grab records, newest first in change order, one page at a time. kind, given once per kind, keeps pass, problem or grab rows; entry keeps one AniList id's grab records; since=mark keeps the rows above the owner's mark and adds totals.
+ * Finished runs and the grabs of the last week, newest first, one page at a time. kind, given once per kind, keeps pass or grab rows; entry keeps one AniList id's grabs; since=mark keeps the rows after the time of the owner's mark and adds totals.
  */
 export const activityListEndpoint = {
   name: "activity.list",
@@ -94,7 +94,7 @@ export const activityListEndpoint = {
   statuses: [200],
   request(args: ActivityListArgs): EndpointSpec<200, "GET"> | undefined {
     const qry2 = globalThis.Object.hasOwn(args, "kind") ? args.kind : undefined;
-    if (qry2 !== undefined && qry2.length > 0 && unsendable(() => checkUnique(checkCount(qry2, 1, 3, "$"), "$"))) {
+    if (qry2 !== undefined && qry2.length > 0 && unsendable(() => checkUnique(checkCount(qry2, 1, 2, "$"), "$"))) {
       return undefined;
     }
     return {
@@ -120,7 +120,7 @@ export const activityListEndpoint = {
 /**
  * The activity log
  *
- * Finished runs, problem episodes and grab records, newest first in change order, one page at a time. kind, given once per kind, keeps pass, problem or grab rows; entry keeps one AniList id's grab records; since=mark keeps the rows above the owner's mark and adds totals.
+ * Finished runs and the grabs of the last week, newest first, one page at a time. kind, given once per kind, keeps pass or grab rows; entry keeps one AniList id's grabs; since=mark keeps the rows after the time of the owner's mark and adds totals.
  */
 export function activityList(args: ActivityListArgs = {}, opts?: ClientOpts): globalThis.Promise<ClientResult<Activity, ActivityListError, 200>> {
   return noDetail(clientRequest<Activity, ActivityListError, 200>(buildSpec(() => activityListEndpoint.request(args)), activityListEndpoint.decode, opts));
@@ -514,7 +514,7 @@ export type EntriesGetFieldCode = EntriesGetError | "malformed" | "required" | "
 /**
  * One AniList entry
  *
- * The entry's copies (hidden ones included), dismissals, SeaDex record, mapping, arr items, override and each copy's newest 20 grab records. 404 not_found when nothing the store holds names the id.
+ * The entry's copies (hidden ones included), dismissals, SeaDex record, mapping, arr items, override and each copy's grabs of the last week. 404 not_found when nothing the store holds names the id.
  */
 export const entriesGetEndpoint = {
   name: "entries.get",
@@ -547,7 +547,7 @@ export const entriesGetEndpoint = {
 /**
  * One AniList entry
  *
- * The entry's copies (hidden ones included), dismissals, SeaDex record, mapping, arr items, override and each copy's newest 20 grab records. 404 not_found when nothing the store holds names the id.
+ * The entry's copies (hidden ones included), dismissals, SeaDex record, mapping, arr items, override and each copy's grabs of the last week. 404 not_found when nothing the store holds names the id.
  */
 export function entriesGet(args: EntriesGetArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<Entry, EntriesGetError, 200>> {
   return noDetail(clientRequest<Entry, EntriesGetError, 200>(buildSpec(() => entriesGetEndpoint.request(args)), entriesGetEndpoint.decode, opts));
@@ -666,7 +666,7 @@ export type EventsStreamFieldCode = EventsStreamError | "malformed" | "required"
 /**
  * Live change events
  *
- * A text/event-stream sending one changed frame per commit that changes a kind, {store_epoch, rev, kinds}, and {store_epoch, kinds} with no rev naming an in-memory kind: store_health when the store's own health changes, run_progress when the pass queue or the running pass's phase or step changes, after either of which GET /api/v1/health is read again. A caller holding (E, R) ignores a frame of epoch E with rev <= R and otherwise reads again each view holding a kind the frame names; a frame of another epoch means reading every view again. Holding the stream is not session activity. It ends with its session or key: at a sign-out, revoke or expiry.
+ * A text/event-stream sending one changed frame per commit that changes a kind, {store_epoch, rev, kinds}, and {store_epoch, kinds} with no rev naming an in-memory kind: store_health when the store's own health changes, run_progress when the pass queue or the running pass's phase or step changes, gate_state when an upstream's gate changes, after each of which GET /api/v1/health is read again, and grabs when what an arr says of its downloads changes. A caller holding (E, R) ignores a frame of epoch E with rev <= R and otherwise reads again each view holding a kind the frame names; a frame of another epoch means reading every view again. Holding the stream is not session activity. It ends with its session or key: at a sign-out, revoke or expiry.
  */
 export const eventsStreamEndpoint = {
   name: "events.stream",
@@ -960,7 +960,7 @@ export type HealthGetFieldCode = HealthGetError | "malformed" | "required" | "un
 /**
  * One health component
  *
- * The component named by an id from GET /api/v1/health, escaped as one path segment, with its problem episodes of the last 90 days. 404 not_found for an id the configuration does not hold.
+ * The component named by an id from GET /api/v1/health, escaped as one path segment, with the facts of its kind. 404 not_found for an id the configuration does not hold.
  */
 export const healthGetEndpoint = {
   name: "health.get",
@@ -996,7 +996,7 @@ export const healthGetEndpoint = {
 /**
  * One health component
  *
- * The component named by an id from GET /api/v1/health, escaped as one path segment, with its problem episodes of the last 90 days. 404 not_found for an id the configuration does not hold.
+ * The component named by an id from GET /api/v1/health, escaped as one path segment, with the facts of its kind. 404 not_found for an id the configuration does not hold.
  */
 export function healthGet(args: HealthGetArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<HealthDetail, HealthGetError, 200>> {
   return noDetail(clientRequest<HealthDetail, HealthGetError, 200>(buildSpec(() => healthGetEndpoint.request(args)), healthGetEndpoint.decode, opts));
@@ -1011,7 +1011,7 @@ export type HealthListFieldCode = HealthListError | "malformed" | "required" | "
 /**
  * Every health component
  *
- * Each component's state, reason, since and open problem episode, with its arr failure where it has one, and the notices that stand, a store reset or restore of the last 7 days; and the executor's work from its memory: the running pass's id, kind, phase, step and start, and each queued request's id and kind.
+ * Each component's state, reason and since, with its arr failure where it has one, and the notices that stand, such as a store restore of the last 7 days; and the executor's work from its memory: the running pass's id, kind, phase, step and start, and each queued request's id and kind.
  */
 export const healthListEndpoint = {
   name: "health.list",
@@ -1043,7 +1043,7 @@ export const healthListEndpoint = {
 /**
  * Every health component
  *
- * Each component's state, reason, since and open problem episode, with its arr failure where it has one, and the notices that stand, a store reset or restore of the last 7 days; and the executor's work from its memory: the running pass's id, kind, phase, step and start, and each queued request's id and kind.
+ * Each component's state, reason and since, with its arr failure where it has one, and the notices that stand, such as a store restore of the last 7 days; and the executor's work from its memory: the running pass's id, kind, phase, step and start, and each queued request's id and kind.
  */
 export function healthList(opts?: ClientOpts): globalThis.Promise<ClientResult<Health, HealthListError, 200>> {
   return noDetail(clientRequest<Health, HealthListError, 200>(buildSpec(() => healthListEndpoint.request()), healthListEndpoint.decode, opts));
@@ -1451,7 +1451,7 @@ export type LibraryGetFieldCode = LibraryGetError | "malformed" | "required" | "
 /**
  * The library
  *
- * One page of the copies the query matches, in its order, each with its judgement, offers, current grab record, its dismissal while one is in force and whether it is new since the owner's mark. need, seen, arr, verdict and action are given once per value; alt absent reads the owner's Display setting. With q and no sort the rows come by rank: an equal AniList id, then a title prefix, then other matches.
+ * One page of the copies the query matches, in its order, each with its judgement, offers, current grab, its dismissal while one is in force and whether it is new since the owner's mark. need, seen, arr, verdict and action are given once per value; alt absent reads the owner's Display setting. With q and no sort the rows come by rank: an equal AniList id, then a title prefix, then other matches.
  */
 export const libraryGetEndpoint = {
   name: "library.get",
@@ -1503,7 +1503,7 @@ export const libraryGetEndpoint = {
 /**
  * The library
  *
- * One page of the copies the query matches, in its order, each with its judgement, offers, current grab record, its dismissal while one is in force and whether it is new since the owner's mark. need, seen, arr, verdict and action are given once per value; alt absent reads the owner's Display setting. With q and no sort the rows come by rank: an equal AniList id, then a title prefix, then other matches.
+ * One page of the copies the query matches, in its order, each with its judgement, offers, current grab, its dismissal while one is in force and whether it is new since the owner's mark. need, seen, arr, verdict and action are given once per value; alt absent reads the owner's Display setting. With q and no sort the rows come by rank: an equal AniList id, then a title prefix, then other matches.
  */
 export function libraryGet(args: LibraryGetArgs = {}, opts?: ClientOpts): globalThis.Promise<ClientResult<Library, LibraryGetError, 200>> {
   return noDetail(clientRequest<Library, LibraryGetError, 200>(buildSpec(() => libraryGetEndpoint.request(args)), libraryGetEndpoint.decode, opts));
@@ -2004,7 +2004,7 @@ export type ReleasesListFieldCode = ReleasesListError | "malformed" | "required"
 /**
  * The releases the feed served
  *
- * Feed items of the last 14 days with each copy they are for and that arr's current grab record, newest first, one page at a time; total and offset are counted over the same filters. A status naming no grab state, not_grabbed or unknown answers 400 bad_query.
+ * Feed items of the last 14 days with each copy they are for and that arr's current grab, newest first, one page at a time; total and offset are counted over the same filters. A copy is unknown while its arr has not answered. A status naming no grab state, not_grabbed or unknown answers 400 bad_query.
  */
 export const releasesListEndpoint = {
   name: "releases.list",
@@ -2014,7 +2014,7 @@ export const releasesListEndpoint = {
   statuses: [200],
   request(args: ReleasesListArgs): EndpointSpec<200, "GET"> | undefined {
     const qry3 = globalThis.Object.hasOwn(args, "status") ? args.status : undefined;
-    if (qry3 !== undefined && qry3.length > 0 && unsendable(() => checkUnique(checkCount(qry3, 1, 18, "$"), "$"))) {
+    if (qry3 !== undefined && qry3.length > 0 && unsendable(() => checkUnique(checkCount(qry3, 1, 15, "$"), "$"))) {
       return undefined;
     }
     return {
@@ -2040,7 +2040,7 @@ export const releasesListEndpoint = {
 /**
  * The releases the feed served
  *
- * Feed items of the last 14 days with each copy they are for and that arr's current grab record, newest first, one page at a time; total and offset are counted over the same filters. A status naming no grab state, not_grabbed or unknown answers 400 bad_query.
+ * Feed items of the last 14 days with each copy they are for and that arr's current grab, newest first, one page at a time; total and offset are counted over the same filters. A copy is unknown while its arr has not answered. A status naming no grab state, not_grabbed or unknown answers 400 bad_query.
  */
 export function releasesList(args: ReleasesListArgs = {}, opts?: ClientOpts): globalThis.Promise<ClientResult<Releases, ReleasesListError, 200>> {
   return noDetail(clientRequest<Releases, ReleasesListError, 200>(buildSpec(() => releasesListEndpoint.request(args)), releasesListEndpoint.decode, opts));
@@ -2285,7 +2285,7 @@ export type StoreBackupFieldCode = StoreBackupError | "malformed" | "required" |
 /**
  * Download a backup of the store
  *
- * A consistent copy of the store file, taken now, as an attachment named `seadex-scout-<UTC>.db`. It holds the device keys and every credential hash, so only the owner's session, signed in or confirmed within the last 10 minutes, may download it. One verify or backup download runs at a time; a download waits for the running one.
+ * A consistent copy of the store, taken now, as an attachment named `seadex-scout-<UTC>.db`: the settings, the overrides, the dismissals, the feed and the history, and each feed key's name, hash and first and last characters. It holds no account and no sign-in, which lie in a file of their own, no stored secret, and nothing the next full check reads again. Only the owner's session, signed in or confirmed within the last 10 minutes, may download it. One verify or backup download runs at a time; a download waits for the running one.
  */
 export const storeBackupEndpoint = {
   name: "store.backup",
@@ -2317,7 +2317,7 @@ export const storeBackupEndpoint = {
 /**
  * Download a backup of the store
  *
- * A consistent copy of the store file, taken now, as an attachment named `seadex-scout-<UTC>.db`. It holds the device keys and every credential hash, so only the owner's session, signed in or confirmed within the last 10 minutes, may download it. One verify or backup download runs at a time; a download waits for the running one.
+ * A consistent copy of the store, taken now, as an attachment named `seadex-scout-<UTC>.db`: the settings, the overrides, the dismissals, the feed and the history, and each feed key's name, hash and first and last characters. It holds no account and no sign-in, which lie in a file of their own, no stored secret, and nothing the next full check reads again. Only the owner's session, signed in or confirmed within the last 10 minutes, may download it. One verify or backup download runs at a time; a download waits for the running one.
  */
 export function storeBackup(opts?: ClientOpts): globalThis.Promise<ClientResult<globalThis.Blob, StoreBackupError, 200>> {
   return noDetail(clientRequest<globalThis.Blob, StoreBackupError, 200>(buildSpec(() => storeBackupEndpoint.request()), storeBackupEndpoint.decode, opts));
@@ -2332,7 +2332,7 @@ export type StoreVerifyFieldCode = StoreVerifyError | "malformed" | "required" |
 /**
  * Verify the store
  *
- * Rescans every table and lists each table, index or counter whose stored state differs from its rows, repairing nothing. One verify or backup download runs at a time: a verify sent while one runs answers 409 job_running at once and changes nothing.
+ * Reads the whole store and lists each fault it finds, none in a sound one, repairing nothing. One verify or backup download runs at a time: a verify sent while one runs answers 409 job_running at once and changes nothing.
  */
 export const storeVerifyEndpoint = {
   name: "store.verify",
@@ -2364,7 +2364,7 @@ export const storeVerifyEndpoint = {
 /**
  * Verify the store
  *
- * Rescans every table and lists each table, index or counter whose stored state differs from its rows, repairing nothing. One verify or backup download runs at a time: a verify sent while one runs answers 409 job_running at once and changes nothing.
+ * Reads the whole store and lists each fault it finds, none in a sound one, repairing nothing. One verify or backup download runs at a time: a verify sent while one runs answers 409 job_running at once and changes nothing.
  */
 export function storeVerify(opts?: ClientOpts): globalThis.Promise<ClientResult<StoreVerify, StoreVerifyError, 200>> {
   return noDetail(clientRequest<StoreVerify, StoreVerifyError, 200>(buildSpec(() => storeVerifyEndpoint.request()), storeVerifyEndpoint.decode, opts));
@@ -2377,7 +2377,7 @@ export type TagsListError = (typeof tagsListCodes)[number];
 export type TagsListFieldCode = TagsListError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
 
 /**
- * The SeaDex tag census
+ * SeaDex's tags
  *
  * Every SeaDex tag with its torrent count and state, most used first, and each tag the filters name.
  */
@@ -2409,7 +2409,7 @@ export const tagsListEndpoint = {
 } as const;
 
 /**
- * The SeaDex tag census
+ * SeaDex's tags
  *
  * Every SeaDex tag with its torrent count and state, most used first, and each tag the filters name.
  */
@@ -2468,7 +2468,7 @@ export const ENDPOINTS = {
 export const ERROR_CODES = {
   "outcome_unknown": { status: 502, remediation: "The write may have been saved: check its result once seadex-scout is back before you send it again.", noEffect: false, preLookup: false },
   "store_unavailable": { status: 503, remediation: "Wait for the server's data store to open, then retry.", noEffect: true, preLookup: false },
-  "store_corrupt": { status: 503, remediation: "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.", noEffect: true, preLookup: false },
+  "store_corrupt": { status: 503, remediation: "Stop the container and restore a backup of the store.", noEffect: true, preLookup: false },
   "bad_query": { status: 400, remediation: "Fix the query parameters as the fields describe, then resend the request.", noEffect: true, preLookup: false },
   "cursor_invalid": { status: 400, remediation: "Read the list again from its first page, without a cursor.", noEffect: true, preLookup: true },
   "sealing_key_unavailable": { status: 503, remediation: "Wait for the server's sealing key to load, then retry.", noEffect: true, preLookup: true },
@@ -2532,4 +2532,4 @@ export const LOGGED_SOURCES = [] as const;
 export const CHANGES = {} as const;
 
 /** The wire version of this client's document, which the transport compares with each answer's Wire-Version. */
-export const WIRE_VERSION = "0330046c6045c76d";
+export const WIRE_VERSION = "b59ac541bd340372";

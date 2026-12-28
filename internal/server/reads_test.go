@@ -1,7 +1,6 @@
 package server
 
 import (
-	"encoding/hex"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -20,6 +19,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/view"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
@@ -27,15 +27,12 @@ import (
 const (
 	frieren    = 154587
 	hiddenALID = 2
-	// grabCount is one in-progress grab and 21 newer ended ones, so the
-	// copy's current record is older than its newest 20.
-	grabCount = 22
 )
 
 var frierenKey = view.Key{Arr: "sonarr", AniListID: frieren}
 
 // seedLibrary writes a judged Sonarr copy of Frieren holding a finding, its
-// series, its dismissal and its grab records, a hidden Radarr copy,
+// series, its dismissal and its grabs, a hidden Radarr copy,
 // Frieren's SeaDex, animap and override records, and a feed pass offering
 // its best release. Upstream strings carry a
 // bidi override or a control character, and two links fail the display
@@ -56,7 +53,7 @@ func seedLibrary(t *testing.T, f *readsFixture) {
 		if err := f.rd.Inputs.ReplaceCatalogue(tx, []seadex.Entry{
 			{AniListID: frieren, Notes: "Best: the BD remux.\x1b[31m\nAlt: the web release.", TheoreticalBest: "BD remux"},
 			{AniListID: 7, Notes: "only on SeaDex"},
-		}, 1, readsT0); err != nil {
+		}, readsT0); err != nil {
 			return err
 		}
 		if err := f.rd.Inputs.ReplaceMappingCache(tx, &mapping.Cache{Records: []mapping.Record{
@@ -78,33 +75,14 @@ func seedLibrary(t *testing.T, f *readsFixture) {
 		}
 		return f.rd.Triage.Dismiss(tx, frierenKey, "rk-best", readsT0)
 	})
-	f.write(t, func(tx *store.Tx) error {
-		for i := range grabCount {
-			at := readsT0.Add(time.Duration(i) * time.Hour)
-			name, title := fmt.Sprintf("grab-%02d", i), fmt.Sprintf("grab-%02d", i)
-			if i == 0 {
-				title += "\u202e"
-			}
-			if _, err := f.rd.Grabs.Apply(tx, grablog.HistoryGrab{
-				Date: at, TickStart: at, Arr: "sonarr", Copy: frierenKey, ItemID: 501, Episode: 1,
-				GUID: "guid-" + name, DownloadID: "dl-" + name, Title: title, Release: "rk-best",
-			}); err != nil {
-				return err
-			}
-			if i == 0 {
-				continue
-			}
-			if _, err := f.rd.Grabs.Apply(tx, grablog.HistoryEnd{
-				Date: at.Add(time.Minute), Arr: "sonarr", DownloadID: "dl-" + name, End: grablog.EndImported, Episode: 1,
-			}); err != nil {
-				return err
-			}
-		}
-		_, err := f.rd.Grabs.Apply(tx, grablog.Listed{
-			Arr: "sonarr", DownloadID: "dl-grab-00", Tracked: "downloading", Size: 100, SizeLeft: 58,
-		})
-		return err
-	})
+	grabs := make([]grablog.Download, 3)
+	for i := range grabs {
+		grabs[i] = frierenGrab(3-i, readsT0.Add(-time.Duration(i)*time.Hour))
+		grabs[i].State = grablog.Imported
+	}
+	oldest := &grabs[2]
+	oldest.State, oldest.Percent, oldest.Messages = grablog.Downloading, new(42), []string{"Downloading"}
+	f.rd.Grabs.Heard("sonarr", grabs)
 }
 
 func frierenCopy() *view.Copy {
@@ -144,6 +122,9 @@ func TestBootstrapRead(t *testing.T) {
 		return err
 	})
 	f.write(t, func(tx *store.Tx) error {
+		if _, err := tx.Seq(); err != nil {
+			return err
+		}
 		if _, err := f.rd.Triage.MarkSeen(tx, ownerKey(), 1, readsT0.Add(time.Hour)); err != nil {
 			return err
 		}
@@ -167,7 +148,7 @@ func TestBootstrapRead(t *testing.T) {
 			t.Errorf("last_seen = %d at %v, want 1 at %v", got.LastSeen.Seq, got.LastSeen.At, readsT0.Add(time.Hour))
 		}
 	})
-	t.Run("the deadline over the stored runs_latest", func(t *testing.T) {
+	t.Run("the deadline over the newest stored run", func(t *testing.T) {
 		if want := finished.Add(2 * time.Hour); got.DeadlineAt == nil || !got.DeadlineAt.Equal(want) {
 			t.Errorf("deadline_at = %v, want %v", got.DeadlineAt, want)
 		}
@@ -182,19 +163,14 @@ func TestBootstrapRead(t *testing.T) {
 	})
 	t.Run("the envelope is the read's position", func(t *testing.T) {
 		var rev, seq uint64
-		err := f.rd.Store.View(t.Context(), func(r *store.ReadTx) error {
-			var err error
+		storetest.Read(t, f.st, func(r *store.ReadTx) (err error) {
 			if rev, err = r.Rev(); err != nil {
 				return err
 			}
-			seq, err = f.rd.Store.SeqHead(r)
+			seq, err = r.SeqHead()
 			return err
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		epoch := f.rd.Store.Epoch()
-		want := wire.Envelope{StoreEpoch: hex.EncodeToString(epoch[:]), Rev: wire.StoreSeq(rev), Seq: wire.StoreSeq(seq), Wire: wire.Version, Build: "v3.0.0-test"}
+		want := wire.Envelope{StoreEpoch: f.rd.Store.Epoch(), Rev: wire.StoreSeq(rev), Seq: wire.StoreSeq(seq), Wire: wire.Version, Build: "v3.0.0-test"}
 		if got.Envelope != want {
 			t.Errorf("envelope = %+v, want %+v", got.Envelope, want)
 		}
@@ -239,6 +215,11 @@ func TestLibraryRead(t *testing.T) {
 			t.Errorf("title %q alt_titles %q, want the arr's text with its bidi and control runes cut", judged.Title, judged.AltTitles)
 		}
 	})
+	t.Run("q finds a copy by its arr item's alternative title", func(t *testing.T) {
+		if got := page("?q=sousou")[0].ID; got != judged.ID {
+			t.Errorf("q=sousou = %s, want %s", got, judged.ID)
+		}
+	})
 	t.Run("unknown sizes are absent", func(t *testing.T) {
 		h := judged.Holds
 		if h.Bytes == nil || *h.Bytes != 1<<30 || h.Episodes == nil || *h.Episodes != 28 || h.Specials != nil {
@@ -258,16 +239,16 @@ func TestLibraryRead(t *testing.T) {
 			t.Errorf("releases = %+v, want %+v", judged.Releases, wantRel)
 		}
 	})
-	t.Run("the current grab record is the one in progress", func(t *testing.T) {
+	t.Run("the current grab is the one in progress", func(t *testing.T) {
 		g := judged.Grab
 		if g == nil {
-			t.Fatal("no grab record")
+			t.Fatal("no grab")
 		}
-		if g.Title != "grab-00 " || g.State != wire.GrabState(grablog.Downloading) || !g.InProgress {
-			t.Errorf("grab = %q %s in_progress %v, want grab-00 downloading in progress", g.Title, g.State, g.InProgress)
+		if g.ID != "sonarr-1" || g.State != wire.GrabDownloading || !g.InProgress {
+			t.Errorf("grab = %q %s in_progress %v, want sonarr-1 downloading in progress", g.ID, g.State, g.InProgress)
 		}
-		if g.Progress == nil || *g.Progress != 42 || g.EpisodeCount != 1 || g.ImportedCount != 0 {
-			t.Errorf("progress %v, %d of %d imported", g.Progress, g.ImportedCount, g.EpisodeCount)
+		if g.Progress == nil || *g.Progress != 42 || !slices.Equal(g.StepMessage, []string{"Downloading"}) {
+			t.Errorf("progress %v, step_message %q; want 42 and the queue's word", g.Progress, g.StepMessage)
 		}
 	})
 	t.Run("a hidden copy carries its reason and no judgement", func(t *testing.T) {
@@ -343,20 +324,19 @@ func TestEntryRead(t *testing.T) {
 			t.Errorf("override = %+v", e.Override)
 		}
 	})
-	t.Run("the newest 20 grab records, then the current one older than them", func(t *testing.T) {
-		if len(e.Grabs) != 1 {
-			t.Fatalf("grabs = %d copies, want 1", len(e.Grabs))
+	t.Run("its grabs, newest first, the current one in progress among them", func(t *testing.T) {
+		if len(e.Grabs) != 1 || e.Grabs[0].Arr != wire.ArrSonarr {
+			t.Fatalf("grabs = %+v, want sonarr's", e.Grabs)
 		}
-		recs := e.Grabs[0].Records
-		if len(recs) != entryGrabs+1 {
-			t.Fatalf("records = %d, want %d", len(recs), entryGrabs+1)
+		var ids []string
+		for _, g := range e.Grabs[0].Records {
+			ids = append(ids, g.ID)
 		}
-		if recs[0].Title != fmt.Sprintf("grab-%02d", grabCount-1) || recs[entryGrabs-1].Title != "grab-02" {
-			t.Errorf("records run %q to %q, want grab-21 to grab-02", recs[0].Title, recs[entryGrabs-1].Title)
+		if want := []string{"sonarr-3", "sonarr-2", "sonarr-1"}; !slices.Equal(ids, want) {
+			t.Errorf("records = %v, want %v", ids, want)
 		}
-		last := recs[entryGrabs]
-		if last.Title != "grab-00 " || e.Copies[0].Grab == nil || last.ID != e.Copies[0].Grab.ID || !last.InProgress {
-			t.Errorf("the 21st record = %q in_progress %v, want the copy's current grab-00", last.Title, last.InProgress)
+		if cur := e.Copies[0].Grab; cur == nil || cur.ID != "sonarr-1" || !cur.InProgress {
+			t.Errorf("the copy's current grab = %+v, want sonarr-1 in progress", cur)
 		}
 	})
 }
@@ -387,29 +367,29 @@ func TestFeedRead(t *testing.T) {
 	}
 }
 
-// TestProjectGrabArrText pins that the arr's own words on a grab record
+// TestProjectGrabArrText pins that the arr's own words on a grab
 // cross the wire through the one redactor: a passkey link cut to its host,
 // the configured secret replaced, the failure built by wireFailure.
 func TestProjectGrabArrText(t *testing.T) {
 	const sentinel = "passkey-sentinel"
 	red := arrtext.New(sentinel)
-	rec := &grablog.Record{
-		ID: 9, Arr: "sonarr", Source: grablog.SourceUI, Title: "a release", CreatedAt: readsT0,
-		Answer: grablog.Answer{Code: "arr_status", Failure: arrwalk.ArrFailure{
-			Code: arrwalk.FailureStatus, Status: 500, Detail: "boom at https://tracker.example/rss/" + sentinel + "/feed",
-		}},
-		Attempt:     grablog.Attempt{Rejections: []string{"key " + sentinel + " refused"}},
-		StepMessage: []string{"see https://tracker.example/" + sentinel},
-		EndMessage:  sentinel,
-	}
-	got := projectGrab(red, rec, nil)
+	got := projectGrab(red, &grablog.Grab{
+		ID: "attempt-9", Source: grablog.SourceUI, InProgress: true, Copy: frierenKey,
+		State: grablog.Unconfirmed, Title: "a release", Message: sentinel, Messages: []string{"see https://tracker.example/" + sentinel},
+		Attempt: &grablog.Attempt{
+			Rejections: []string{"key " + sentinel + " refused"},
+			Answer: &grablog.Answer{Code: "arr_status", Failure: arrwalk.ArrFailure{
+				Code: arrwalk.FailureStatus, Status: 500, Detail: "boom at https://tracker.example/rss/" + sentinel + "/feed",
+			}},
+		},
+	})
 	want := wire.ArrFailure{Code: wire.ArrStatus, Status: 500, Detail: "boom at https://tracker.example…"}
 	if got.Failure == nil || *got.Failure != want {
 		t.Errorf("failure = %+v, want %+v", got.Failure, want)
 	}
 	if !slices.Equal(got.Rejections, []string{"key [redacted] refused"}) ||
-		!slices.Equal(got.StepMessage, []string{"see https://tracker.example…"}) || got.EndMessage != "[redacted]" {
-		t.Errorf("rejections %q step_message %q end_message %q", got.Rejections, got.StepMessage, got.EndMessage)
+		!slices.Equal(got.StepMessage, []string{"see https://tracker.example…"}) || got.Message != "[redacted]" {
+		t.Errorf("rejections %q step_message %q message %q", got.Rejections, got.StepMessage, got.Message)
 	}
 	if got.State != wire.GrabState(grablog.Unconfirmed) || !got.InProgress {
 		t.Errorf("state = %s in_progress %v, want an answered, unconfirmed attempt in progress", got.State, got.InProgress)

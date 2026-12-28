@@ -7,10 +7,10 @@ import (
 	"time"
 
 	"github.com/cplieger/animap/mapread"
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/seadex"
+	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/view"
 )
 
@@ -245,7 +245,7 @@ func (u *upstreamFakes) setTaggedEntries(sizes map[int]int64, updated map[int]ti
 func (p *passHarness) copies(t harnessT) map[view.Key]view.Copy {
 	t.Helper()
 	out := map[view.Key]view.Copy{}
-	err := p.c.db.db.View(t.Context(), func(r *bolttable.ReadTx) error {
+	err := p.c.db.db.View(t.Context(), func(r *store.ReadTx) error {
 		return p.deps.schema.view.Each(r, func(k view.Key, c *view.Copy) bool {
 			out[k] = *c
 			return true
@@ -261,7 +261,7 @@ func (p *passHarness) copies(t harnessT) map[view.Key]view.Copy {
 func (p *passHarness) libraryItems(t harnessT, arr string) map[int]library.Item {
 	t.Helper()
 	out := map[int]library.Item{}
-	err := p.c.db.db.View(t.Context(), func(r *bolttable.ReadTx) error {
+	err := p.c.db.db.View(t.Context(), func(r *store.ReadTx) error {
 		items, err := p.deps.schema.inputs.Library(r, arr)
 		for i := range items {
 			out[items[i].ArrID] = items[i]
@@ -280,7 +280,7 @@ func (p *passHarness) libraryItems(t harnessT, arr string) map[int]library.Item 
 func (p *passHarness) catalogueKeys(t harnessT) map[string]bool {
 	t.Helper()
 	out := map[string]bool{}
-	err := p.c.db.db.View(t.Context(), func(r *bolttable.ReadTx) error {
+	err := p.c.db.db.View(t.Context(), func(r *store.ReadTx) error {
 		entries, err := p.deps.schema.inputs.Catalogue(r)
 		for i := range entries {
 			for j := range entries[i].Torrents {
@@ -297,34 +297,11 @@ func (p *passHarness) catalogueKeys(t harnessT) map[string]bool {
 	return out
 }
 
-// rev is the store's change-log head.
+// rev is the store's revision, which grows with every write that changed
+// something a page shows.
 func (p *passHarness) rev(t harnessT) uint64 {
 	t.Helper()
 	var rev uint64
-	err := p.c.db.db.View(t.Context(), func(r *bolttable.ReadTx) (err error) { rev, err = r.Rev(); return err })
-	if err != nil {
-		t.Fatal(err)
-	}
+	p.read(t, func(r *store.ReadTx) (err error) { rev, err = r.Rev(); return err })
 	return rev
-}
-
-// changesSince returns the subjects of every change after rev, one slice
-// per revision.
-func (p *passHarness) changesSince(t harnessT, rev uint64) [][]bolttable.Subject {
-	t.Helper()
-	var out [][]bolttable.Subject
-	err := p.c.db.db.View(t.Context(), func(r *bolttable.ReadTx) error {
-		page, err := r.Since(rev, 1000)
-		if err != nil {
-			return err
-		}
-		for _, c := range page.Changes {
-			out = append(out, slices.Clone(c.Subjects))
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return out
 }

@@ -78,9 +78,9 @@ type Executor struct {
 
 	// current is the running pass; its ref is nil while none runs.
 	current Request
+	latest  Latest
 	// pending are the requests queued and not yet dequeued, in queue order.
 	pending []Request
-	latest  Latest
 	// lastID is the newest run id given out, seeded from the runs table.
 	lastID uint64
 	// mu guards every field from current to lastID and every runRef's fields.
@@ -101,8 +101,8 @@ func WithClock(c Clock) Option { return func(e *Executor) { e.clock = c } }
 // pass started or ended, and each phase mark and step.
 func WithProgress(f func()) Option { return func(e *Executor) { e.progress = f } }
 
-// WithBeat sets the hook called after each stored finish that moves
-// runs_latest, the executor's health beat; a pass cut short never calls it.
+// WithBeat sets the hook called after each stored finish, the executor's
+// health beat; a pass cut short never calls it.
 func WithBeat(f func()) Option { return func(e *Executor) { e.beat = f } }
 
 // NewExecutor builds an executor running each pass through run and writing
@@ -428,14 +428,15 @@ func latest(a, b time.Time) time.Time {
 	return b
 }
 
-// moved takes l as runs_latest and beats when rec moved it; only a finish's
+// moved takes l as runs_latest and beats unless rec was cut short; only a finish's
 // after-commit calls it, so neither the deadline nor the beat counts from a
 // finish the store does not hold.
 func (e *Executor) moved(l *Latest, rec *Record) {
 	e.mu.Lock()
 	e.latest = *l
 	e.mu.Unlock()
-	if e.beat != nil && l.FinishedRun == rec.ID {
+	cut := rec.Started.IsZero() || rec.Result == ResultCancelled || rec.Result == ResultInterrupted
+	if e.beat != nil && !cut {
 		e.beat()
 	}
 }
@@ -746,7 +747,7 @@ func (e *Executor) finish(req Request, f *Finish) {
 }
 
 // finishLine is the pass finished line's level and fields. A degraded pass
-// is INFO: its problem episode's line already carries the WARN or ERROR. A
+// is INFO: its problem's line already carries the WARN or ERROR. A
 // request that never started has no duration, and a pass that compared
 // nothing has no counts.
 func finishLine(rec *Record, stored bool) (level slog.Level, args []any) {

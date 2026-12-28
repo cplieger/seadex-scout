@@ -44,7 +44,7 @@ type SettingsParams struct {
 type ActivityKinds []ActivityFilter
 
 // Count bounds an ActivityKinds for the generated decoder and the binder.
-func (ActivityKinds) Count() (lo, hi int) { return 1, 3 }
+func (ActivityKinds) Count() (lo, hi int) { return 1, 2 }
 
 // Set makes the filter a set: the binder sorts it and drops repeats, so a
 // page cursor opens under the same kinds in any order.
@@ -55,18 +55,17 @@ type ActivityFilter string
 
 // ActivityFilter values.
 const (
-	ActivityFilterPass    ActivityFilter = "pass"
-	ActivityFilterProblem ActivityFilter = "problem"
-	ActivityFilterGrab    ActivityFilter = "grab"
+	ActivityFilterPass ActivityFilter = "pass"
+	ActivityFilterGrab ActivityFilter = "grab"
 )
 
 // Values lists the ActivityFilter members in wire order.
 func (ActivityFilter) Values() []string {
-	return []string{string(ActivityFilterPass), string(ActivityFilterProblem), string(ActivityFilterGrab)}
+	return []string{string(ActivityFilterPass), string(ActivityFilterGrab)}
 }
 
 // Bytes bounds an ActivityFilter for the generated decoder and the binder.
-func (ActivityFilter) Bytes() (lo, hi int) { return 4, 7 }
+func (ActivityFilter) Bytes() (lo, hi int) { return 4, 4 }
 
 // SinceMark is the since parameter, whose one value is mark.
 type SinceMark string
@@ -82,8 +81,8 @@ func (SinceMark) Bytes() (lo, hi int) { return 4, 4 }
 
 // ActivityQuery is GET /api/v1/activity's query, one page of the log. Kind
 // narrows the rows to the kinds it lists; Entry keeps only that AniList
-// id's grab records; Since mark keeps the rows above the owner's mark and
-// adds the totals.
+// id's grabs; Since mark keeps the rows after the time of the owner's mark
+// and adds the totals.
 type ActivityQuery struct {
 	Entry *ALID         `json:"entry,omitempty"`
 	Since *SinceMark    `json:"since,omitempty"`

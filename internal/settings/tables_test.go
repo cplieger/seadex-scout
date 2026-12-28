@@ -2,15 +2,15 @@ package settings_test
 
 import (
 	"errors"
-	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/sealed"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
 var t0 = time.Date(2026, 11, 8, 14, 0, 0, 0, time.UTC)
@@ -20,27 +20,13 @@ type fixture struct {
 	set      *settings.Tables
 	keys     *sealed.Sealer
 	holds    func(string) bool
-	pruned   []func(string) bool
 	rejudged int
 	removed  []settings.Removed
 }
 
 func openSettings(t *testing.T) *fixture {
 	t.Helper()
-	s, err := store.NewSchema()
-	if err != nil {
-		t.Fatal(err)
-	}
-	set, err := settings.Declare(s)
-	if err != nil {
-		t.Fatalf("Declare: %v", err)
-	}
-	st, err := store.Open(filepath.Join(t.TempDir(), "seadex-scout.db"), s, store.Options{Build: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
-	f := &fixture{st: st, set: set, keys: sealed.NewEphemeral()}
+	f := &fixture{st: storetest.Open(t), set: &settings.Tables{}, keys: sealed.NewEphemeral()}
 	f.bind()
 	return f
 }
@@ -57,10 +43,6 @@ func (f *fixture) bind() {
 		},
 		Unconfigure: func(_ *store.Tx, r settings.Removed, _ time.Time) error {
 			f.removed = append(f.removed, r)
-			return nil
-		},
-		PruneTags: func(_ *store.Tx, named func(string) bool) error {
-			f.pruned = append(f.pruned, named)
 			return nil
 		},
 	})
@@ -86,17 +68,12 @@ func (f *fixture) mustApply(t *testing.T, p settings.Part, loaded uint64, now ti
 	return saved
 }
 
-func read[V any](t *testing.T, f *fixture, get func(*settings.Tables, *bolttable.ReadTx) (V, error)) V {
+func read[V any](t *testing.T, f *fixture, get func(*settings.Tables, *store.ReadTx) (V, error)) (v V) {
 	t.Helper()
-	var v V
-	err := f.st.View(t.Context(), func(r *bolttable.ReadTx) error {
-		var err error
+	storetest.Read(t, f.st, func(r *store.ReadTx) (err error) {
 		v, err = get(f.set, r)
 		return err
 	})
-	if err != nil {
-		t.Fatalf("read: %v", err)
-	}
 	return v
 }
 
@@ -104,7 +81,7 @@ func TestDefaults(t *testing.T) {
 	f := openSettings(t)
 
 	t.Run("a part with no row reads its default at version 0", func(t *testing.T) {
-		m := read(t, f, func(s *settings.Tables, r *bolttable.ReadTx) (settings.Meta, error) {
+		m := read(t, f, func(s *settings.Tables, r *store.ReadTx) (settings.Meta, error) {
 			return s.Meta(r, settings.PartChecks)
 		})
 		if m.Version != 0 || !m.SavedAt.IsZero() {
@@ -188,7 +165,7 @@ func TestApplyVersions(t *testing.T) {
 		if first.Version != 1 || second.Version != 2 {
 			t.Errorf("versions = %d, %d, want 1, 2", first.Version, second.Version)
 		}
-		m := read(t, f, func(s *settings.Tables, r *bolttable.ReadTx) (settings.Meta, error) {
+		m := read(t, f, func(s *settings.Tables, r *store.ReadTx) (settings.Meta, error) {
 			return s.Meta(r, settings.PartChecks)
 		})
 		if m.Version != 2 || !m.SavedAt.Equal(t0.Add(time.Minute)) {
@@ -257,7 +234,7 @@ func TestApplyInvalid(t *testing.T) {
 			t.Errorf("Fields[%d] = %+v, want path %s, code %s and a message", i, got, w.Path, w.Code)
 		}
 	}
-	if m := read(t, f, func(s *settings.Tables, r *bolttable.ReadTx) (settings.Meta, error) {
+	if m := read(t, f, func(s *settings.Tables, r *store.ReadTx) (settings.Meta, error) {
 		return s.Meta(r, settings.PartConnections)
 	}); m.Version != 0 {
 		t.Errorf("a refused save wrote version %d", m.Version)
@@ -285,6 +262,31 @@ func TestApplyRoundTrip(t *testing.T) {
 			t.Error("IgnoreSet misses 7")
 		}
 	})
+
+	t.Run("every part reads back as its save answered it", func(t *testing.T) {
+		for _, in := range []settings.Part{
+			conn("http://sonarr:8989", "http://radarr:7878"),
+			&settings.Checks{QuickIntervalMinutes: 90, TriggerOnly: true},
+			&settings.Filters{ExcludeTags: map[string][]string{"deband required": {"feed"}}, ArrTagsExclude: []string{"b", "a"}, Ignore: []int{7, 3}, RequireDualAudio: true},
+			&settings.Filters{ExcludeTags: map[string][]string{}, ArrTagsInclude: []string{}, ArrTagsExclude: []string{}, Ignore: []int{}},
+			&settings.Display{Columns: []string{"title"}, IncludeAltUpgrades: true},
+			&settings.Indexer{NyaaTorznabURL: "http://prowlarr:9696/1/api", ABTorznabURL: "http://prowlarr:9696/2/api"},
+			&settings.Security{
+				PublicURL: "https://seadex.example.com", SessionIdleMinutes: 30, SessionAbsoluteMinutes: 600,
+				OIDC: settings.OIDC{
+					Issuer: "https://id.example.com", ClientID: "scout", Label: "Sign in", Enabled: true,
+					MultiFactorClaim: "amr", MultiFactorValues: []string{"otp", "hwk"},
+				},
+			},
+		} {
+			f := openSettings(t)
+			saved := f.mustApply(t, in, 0, t0)
+			got := read(t, f, func(s *settings.Tables, r *store.ReadTx) (settings.Part, error) { return s.Part(r, in.PartName()) })
+			if !reflect.DeepEqual(got, saved.Part) {
+				t.Errorf("%s = %+v, want %+v", in.PartName(), got, saved.Part)
+			}
+		}
+	})
 }
 
 func TestApplyHooks(t *testing.T) {
@@ -302,30 +304,6 @@ func TestApplyHooks(t *testing.T) {
 		again := f.mustApply(t, &settings.Filters{ExcludeRemux: true}, saved.Version, t0)
 		if f.rejudged != 1 || again.Rejudges {
 			t.Errorf("rejudged %d times, second Saved = %+v, want only the first save to re-judge", f.rejudged, again)
-		}
-	})
-
-	t.Run("a Filters save dropping a tag prunes the census under the saved tags", func(t *testing.T) {
-		f := openSettings(t)
-		saved := f.mustApply(t, &settings.Filters{ExcludeTags: map[string][]string{"gone": {"feed"}, "kept": {"report"}}}, 0, t0)
-		if len(f.pruned) != 0 {
-			t.Fatalf("pruned %d times after a save adding tags, want 0", len(f.pruned))
-		}
-		f.mustApply(t, &settings.Filters{ExcludeTags: map[string][]string{"kept": {"report"}}}, saved.Version, t0)
-		if len(f.pruned) != 1 {
-			t.Fatalf("pruned %d times, want once", len(f.pruned))
-		}
-		if named := f.pruned[0]; named("gone") || !named("kept") {
-			t.Errorf("the prune's names hold gone %t and kept %t, want only kept", named("gone"), named("kept"))
-		}
-	})
-
-	t.Run("a Filters save keeping every tag prunes nothing", func(t *testing.T) {
-		f := openSettings(t)
-		saved := f.mustApply(t, &settings.Filters{ExcludeTags: map[string][]string{"kept": {"report"}}}, 0, t0)
-		f.mustApply(t, &settings.Filters{ExcludeRemux: true, ExcludeTags: map[string][]string{"kept": {"feed"}}}, saved.Version, t0)
-		if len(f.pruned) != 0 {
-			t.Errorf("pruned %d times, want 0", len(f.pruned))
 		}
 	})
 
@@ -443,7 +421,7 @@ func TestApplyStampsTheCadenceChange(t *testing.T) {
 func TestPartReadsTheStoredOrDefaultPart(t *testing.T) {
 	f := openSettings(t)
 	part := func(name settings.PartName) settings.Part {
-		return read(t, f, func(s *settings.Tables, r *bolttable.ReadTx) (settings.Part, error) { return s.Part(r, name) })
+		return read(t, f, func(s *settings.Tables, r *store.ReadTx) (settings.Part, error) { return s.Part(r, name) })
 	}
 	if c, ok := part(settings.PartChecks).(*settings.Checks); !ok || c.QuickIntervalMinutes != 15 {
 		t.Errorf("Part(checks) before any save = %#v, want the default 15-minute Checks part", part(settings.PartChecks))

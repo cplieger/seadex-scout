@@ -7,26 +7,26 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/finding"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/view"
 )
 
 // TestCopyOfferingsReadTheFeed: a copy's offering of a release is read from
-// its feed.offers row, whichever feed write last touched the row, and a
+// its feed_offers row, whichever feed write last touched the row, and a
 // judged copy lists only the releases its entry lists.
 func TestCopyOfferingsReadTheFeed(t *testing.T) {
 	const stored = "Other S01E02 1080p [SubsPlease]"
 
-	t.Run("a feed write that re-renders a release shows it on every holder and records its offering row", func(t *testing.T) {
-		f := newVerifyFixtureWith(t, verifyOptions{feed: true, shared: true})
+	t.Run("a feed write that re-renders a release shows it on every holder and tells the open pages of the copies", func(t *testing.T) {
+		saved := make(chan store.Change, 64)
+		f := newVerifyFixtureWith(t, verifyOptions{feed: true, shared: true, onSaved: func(c store.Change) { saved <- c }})
 		frieren, _ := f.copyOf(t, frierenCopy)
-		before := revHead(t, f.st)
-		err := f.st.db.Write(t.Context(), opFixtureWrite, func(tx *store.Tx) error {
+		storetest.Write(t, f.st.db, func(tx *store.Tx) error {
 			r := tx.Read()
 			it, _, err := f.st.t.Inputs.LibraryItem(r, library.ArrSonarr, 8)
 			if err != nil {
@@ -40,7 +40,7 @@ func TestCopyOfferingsReadTheFeed(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			pol, err := f.st.policy(r, nil, policyHeld)
+			pol, err := f.st.policy(r)
 			if err != nil {
 				return err
 			}
@@ -50,9 +50,6 @@ func TestCopyOfferingsReadTheFeed(t *testing.T) {
 			}
 			return feed.Write(tx, nil)
 		})
-		if err != nil {
-			t.Fatalf("the feed-only write = %v, want it stored", err)
-		}
 		for _, k := range []view.Key{frierenCopy, sharedCopy} {
 			if o := f.offering(t, k, &frierenAlt); o == nil || !strings.HasPrefix(o.Title, "Another Name ") {
 				t.Errorf("copy %v's offering = %+v, want the re-rendered title", k, o)
@@ -61,14 +58,12 @@ func TestCopyOfferingsReadTheFeed(t *testing.T) {
 		if c, _ := f.copyOf(t, frierenCopy); c.Version != frieren.Version {
 			t.Errorf("Frieren's copy row is at version %d, want %d: the read renders the row, no write rewrites the copy", c.Version, frieren.Version)
 		}
-		id := finding.ReleaseIdentity(frierenAlt.InfoHash, frierenAlt.URL)
-		i := slices.IndexFunc(frieren.Judged.Releases, func(r view.FeedRelease) bool { return r.Release == id })
-		if i < 0 || frieren.Judged.Releases[i].Item == "" {
-			t.Fatalf("Frieren's copy names no feed item for frierenAlt: %+v", frieren.Judged.Releases)
+		rev, c := storetest.Rev(t, f.st.db), store.Change{}
+		for c.Rev < rev {
+			c = <-saved
 		}
-		want := frieren.Judged.Releases[i].Item + "\x00" + library.ArrSonarr
-		if got := offerSubjects(t, f.st, before); !slices.Contains(got, want) {
-			t.Errorf("the write records the feed.offers rows %q, want %q, which every holder renders", got, want)
+		if !slices.Contains(c.Topics, store.TopicCopy) {
+			t.Errorf("the write tells of %v, want %s among them", c.Topics, store.TopicCopy)
 		}
 	})
 
@@ -229,7 +224,7 @@ func TestCopyOfferingsReadTheFeed(t *testing.T) {
 }
 
 // feedJournalAge is how long the feed journals a release, the indexer's
-// feedJournalMaxAge; frierenAltItem is frierenAlt's feed.items key, and
+// feedJournalMaxAge; frierenAltItem is frierenAlt's feed key, and
 // frierenAltOnSearch the title search offers it under to Frieren's copy:
 // Frieren's episode, resolution and group.
 const (
@@ -237,25 +232,3 @@ const (
 	frierenAltItem     = "nyaa:3"
 	frierenAltOnSearch = "Frieren S01E02 1080p [SubsPlease]"
 )
-
-// offerSubjects are the feed.offers keys the commits after revision after
-// recorded.
-func offerSubjects(t *testing.T, s *StoreState, after uint64) []string {
-	t.Helper()
-	var out []string
-	err := s.db.View(t.Context(), func(r *bolttable.ReadTx) error {
-		page, err := r.Since(after, 1<<20)
-		for _, c := range page.Changes {
-			for _, sub := range c.Subjects {
-				if sub[0] == store.FeedOffers.Prefix {
-					out = append(out, string(sub[1:]))
-				}
-			}
-		}
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return out
-}

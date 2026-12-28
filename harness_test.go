@@ -16,23 +16,21 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/animap/mapread"
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/masked"
 	"github.com/cplieger/go/sealed"
+	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/go/sse/v2/ssetest"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/mapping"
-	"github.com/cplieger/seadex-scout/internal/obs"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/scout"
 	"github.com/cplieger/seadex-scout/internal/seadex"
@@ -43,53 +41,14 @@ import (
 	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
 
-// productionSchema is the daemon's schema.
-func productionSchema() (*store.Schema, error) {
-	s, err := newStoreSchema(time.Now)
-	return s.schema, err
-}
-
-// harnessRow is the row of the harness's test tables.
-type harnessRow struct {
-	Seq uint64 `json:"seq"`
-	N   int    `json:"n"`
-}
-
-func (*harnessRow) Canonicalize() {}
-
-var (
-	harnessDerivedNS = store.NamespaceSpec{Name: "harness_derived", Class: store.Derived}
-	harnessDurableNS = store.NamespaceSpec{Name: "harness_durable", Class: store.Durable}
-	harnessDerived   = store.TableSpec{Namespace: harnessDerivedNS, Name: "rows", Prefix: 0xD0}
-	harnessDurable   = store.TableSpec{Namespace: harnessDurableNS, Name: "rows", Prefix: 0xD1}
-)
-
-// The harness's test writers, one per transaction kind.
-var (
-	opTestPublish  = store.Op{Name: "test.publish", Kind: store.KindPublish}
-	opTestProgress = store.Op{Name: "test.progress", Kind: store.KindProgress}
-	opTestAction   = store.Op{Name: "test.action", Kind: store.KindAction}
-	opTestObserve  = store.Op{Name: "test.observe", Kind: store.KindObserve, Batch: true}
-	opTestCare     = store.Op{Name: "test.care", Kind: store.KindCare}
-	harnessOps     = []store.Op{opTestPublish, opTestProgress, opTestAction, opTestObserve, opTestCare}
-)
+// opHarness is a test's own write.
+var opHarness = store.Op{Name: "test.write"}
 
 // harnessOptions shapes one harness store.
 type harnessOptions struct {
-	// commitFault runs after the armed fault; nil passes.
-	commitFault func(ctx context.Context) error
 	beforeLines func(ctx context.Context)
-	openStarted func()
 	// backupDir is Options.BackupDir; "" keeps no backups.
 	backupDir string
-	// derivedVersion is the derived test table's codec version; a change
-	// between two opens of one file is a derived format change.
-	derivedVersion uint32
-	// pruneDerived registers pruneAll over the derived test table, hourly.
-	pruneDerived bool
-	// testTables adds the derived and durable test tables to a pass
-	// harness's schema, which passHarness.h then writes.
-	testTables bool
 	// trustedProxies are the listener's trusted proxies.
 	trustedProxies []netip.Prefix
 	// feed configures the Torznab feed over the Prowlarr fake.
@@ -119,36 +78,23 @@ type harnessOptions struct {
 	seed     []settings.Part
 }
 
-// harness is a store in a test directory, opened through store.Open, over
-// the daemon's schema plus a derived and a durable test table.
-type harness struct {
-	st *store.Store
-	// metrics is the registry the store's writes move, as compose wires it.
-	metrics *obs.Metrics
-	app     storeSchema
-	derived *bolttable.Table[uint64, harnessRow]
-	durable *bolttable.Table[uint64, harnessRow]
-	armed   *armedFault
-	path    string
-	opts    harnessOptions
-}
-
-// armedFault fails every commit, or only one op's, while armed and counts
-// the commits begun and the store's OnCommitUnknown calls, which replace the
-// daemon's cancel.
+// armedFault refuses every write, or only one op's, while armed, counts the
+// writes that came to their end and the store's OnUnknown calls, which
+// replace the daemon's cancel.
 type armedFault struct {
 	err     error
+	db      *sqlitestore.DB
 	op      string
 	mu      sync.Mutex
-	commits atomic.Int64
+	writes  atomic.Int64
 	unknown atomic.Int64
 }
 
 func (a *armedFault) arm(err error) { a.armOp("", err) }
 
-// armOp fails only the commits of the op named op, every commit for "".
-// A pass's run-start write commits before its publish, so a publish fault
-// needs the run row stored to leave it started.
+// armOp refuses only the writes of the op named op, every write for "". A
+// pass's run-start write comes before its publish, so a publish fault needs
+// the run row stored to leave it started.
 func (a *armedFault) armOp(op string, err error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -157,153 +103,22 @@ func (a *armedFault) armOp(op string, err error) {
 
 func (a *armedFault) disarm() { a.arm(nil) }
 
-func (a *armedFault) fault(ctx context.Context) error {
-	a.commits.Add(1)
+func (a *armedFault) refuse(op string) error {
+	a.writes.Add(1)
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if name, _ := store.OpOf(ctx); a.op != "" && name != a.op {
+	if a.op != "" && op != a.op {
 		return nil
 	}
 	return a.err
 }
 
-func harnessSchema(derivedVersion uint32) (storeSchema, *bolttable.Table[uint64, harnessRow], *bolttable.Table[uint64, harnessRow], error) {
-	s, err := newStoreSchema(time.Now)
-	if err != nil {
-		return storeSchema{}, nil, nil, err
-	}
-	derived, durable, err := defineHarnessTables(s.schema, derivedVersion)
-	return s, derived, durable, err
-}
-
-// defineHarnessTables adds the derived and durable test tables to s.
-func defineHarnessTables(s *store.Schema, derivedVersion uint32) (derived, durable *bolttable.Table[uint64, harnessRow], err error) {
-	if derived, err = store.Define[uint64, harnessRow](s, harnessDerived, bolttable.Uint64Key{}, derivedVersion); err != nil {
-		return nil, nil, err
-	}
-	durable, err = store.Define[uint64, harnessRow](s, harnessDurable, bolttable.Uint64Key{}, 1)
-	return derived, durable, err
-}
-
-// newHarness opens a new store under t.TempDir().
-func newHarness(t testing.TB, o harnessOptions) *harness {
-	t.Helper()
-	return openHarness(t, filepath.Join(t.TempDir(), "seadex-scout.db"), o)
-}
-
-// openHarness opens the store at path and closes it when the test ends.
-func openHarness(t testing.TB, path string, o harnessOptions) *harness {
-	t.Helper()
-	h, err := tryOpenHarness(path, o)
-	if err != nil {
-		t.Fatalf("store.Open(%s): %v", path, err)
-	}
-	t.Cleanup(func() { h.close(t) })
-	return h
-}
-
-// tryOpenHarness opens the store at path; the caller closes it.
-func tryOpenHarness(path string, o harnessOptions) (*harness, error) {
-	if o.derivedVersion == 0 {
-		o.derivedVersion = 1
-	}
-	h := &harness{path: path, opts: o, armed: &armedFault{}}
-	var err error
-	if h.app, h.derived, h.durable, err = harnessSchema(o.derivedVersion); err != nil {
-		return nil, err
-	}
-	if o.pruneDerived {
-		if err := store.Retain(h.app.schema, harnessDerived, store.Hourly, pruneAll(h.derived)); err != nil {
-			return nil, err
-		}
-	}
-	h.metrics = obs.New()
-	st, err := store.Open(path, h.app.schema, o.storeOptions(h.armed))
-	if err != nil {
-		return nil, err
-	}
-	h.st = st
-	return h, nil
-}
-
-// storeOptions are o's open hooks, with armed's fault checked before
-// o.commitFault and the unknown commit counted on armed.
+// storeOptions are o's open hooks over armed.
 func (o *harnessOptions) storeOptions(armed *armedFault) store.Options {
 	return store.Options{
-		Build: cmp.Or(o.build, "harness"),
-		CommitFault: func(ctx context.Context) error {
-			if err := armed.fault(ctx); err != nil {
-				return err
-			}
-			if o.commitFault != nil {
-				return o.commitFault(ctx)
-			}
-			return nil
-		},
-		OnCommitUnknown: func() { armed.unknown.Add(1) },
-		BeforeLines:     o.beforeLines,
-		OpenStarted:     o.openStarted,
-		BackupDir:       o.backupDir,
+		Build: cmp.Or(o.build, "harness"), Refuse: armed.refuse, OnUnknown: func() { armed.unknown.Add(1) },
+		Opened: func(db *sqlitestore.DB) { armed.db = db }, BeforeLines: o.beforeLines, BackupDir: o.backupDir,
 	}
-}
-
-func (h *harness) close(t testing.TB) {
-	t.Helper()
-	if h.st == nil {
-		return
-	}
-	if err := h.st.Close(); err != nil {
-		t.Errorf("store.Close: %v", err)
-	}
-	h.st = nil
-}
-
-// reopen closes the store and opens the same file again with o.
-func (h *harness) reopen(t testing.TB, o harnessOptions) {
-	t.Helper()
-	h.close(t)
-	nh, err := tryOpenHarness(h.path, o)
-	if err != nil {
-		t.Fatalf("reopen %s: %v", h.path, err)
-	}
-	armed := h.armed
-	*h = *nh
-	h.armed = armed
-}
-
-// armENOSPC fails every commit with ENOSPC until disarmed.
-func (h *harness) armENOSPC() { h.armed.arm(syscall.ENOSPC) }
-
-// write stamps the transaction's seq, asked once per row, on keys of the
-// derived test table and on key 1 of the durable one, and returns each
-// key's stamp.
-func (h *harness) write(ctx context.Context, op store.Op, keys ...uint64) ([]uint64, error) {
-	var seqs []uint64
-	err := h.st.Write(ctx, op, func(tx *store.Tx) error {
-		seqs = seqs[:0]
-		for i, k := range keys {
-			s, err := tx.Seq()
-			if err != nil {
-				return err
-			}
-			seqs = append(seqs, s)
-			if err := h.derived.Put(tx.Tx, k, &harnessRow{Seq: s, N: i}); err != nil {
-				return err
-			}
-		}
-		s, err := tx.Seq()
-		if err != nil {
-			return err
-		}
-		return h.durable.Put(tx.Tx, 1, &harnessRow{Seq: s})
-	})
-	return seqs, err
-}
-
-// reads is the read endpoints' sources over h's store, as compose builds
-// them, with no secret and no feed.
-func (h *harness) reads() *server.Reads {
-	return newReads(&h.app, h.st, &readSources{held: (&testSecrets{}).held(), now: time.Now, build: cmp.Or(h.opts.build, "harness")})
 }
 
 // noCall is the call of a read entry that takes no parameter.
@@ -320,66 +135,33 @@ func apiHealth(t harnessT, rd *server.Reads) wire.Health {
 }
 
 // wantAPIStore fails t unless the store component GET /api/v1/health answers
-// from rd is in state for reason, naming the corrupt tables.
-func wantAPIStore(t harnessT, rd *server.Reads, what string, state wire.HealthState, reason string, corrupt ...string) {
+// from rd is in state for reason.
+func wantAPIStore(t harnessT, rd *server.Reads, what string, state wire.HealthState, reason string) {
 	t.Helper()
 	for _, c := range apiHealth(t, rd).Components {
 		if c.Kind != wire.ComponentStore {
 			continue
 		}
-		if c.State != state || c.Reason != reason || !slices.Equal(c.Corrupt, corrupt) {
-			t.Errorf("%s: GET /api/v1/health's store = %s %q corrupt %v, want %s %q corrupt %v", what, c.State, c.Reason, c.Corrupt, state, reason, corrupt)
+		if c.State != state || c.Reason != reason {
+			t.Errorf("%s: GET /api/v1/health's store = %s %q, want %s %q", what, c.State, c.Reason, state, reason)
 		}
 		return
 	}
 	t.Errorf("%s: GET /api/v1/health lists no store component", what)
 }
 
-// pruneAll is a retention function that deletes every row of t, at most
-// pruneBatch per call.
-func pruneAll(t *bolttable.Table[uint64, harnessRow]) store.RetainFunc {
-	return func(tx *store.Tx, _ time.Time) (bool, error) {
-		var keys []uint64
-		more := false
-		err := t.Scan(tx.Read(), bolttable.Range{}, func(k uint64, _ *harnessRow) (bool, error) {
-			if len(keys) == pruneBatch {
-				more = true
-				return false, nil
-			}
-			keys = append(keys, k)
-			return true, nil
-		})
-		if err != nil {
-			return false, err
-		}
-		for _, k := range keys {
-			if _, err := t.Delete(tx.Tx, k); err != nil {
-				return false, err
-			}
-		}
-		return more, nil
-	}
-}
-
-// pruneBatch is the most rows one retention call deletes.
-const pruneBatch = 1000
-
-// storeDeps is a composeDeps over the daemon's schema and the store at path
+// storeDeps is a composeDeps over the store in dir
 // with no settings and no secrets, whose upstreams are unset, so nothing it
 // builds reaches a network until a pass runs.
-func storeDeps(t testing.TB, path string, marks *healthmark.Status) composeDeps {
+func storeDeps(t testing.TB, dir string, marks *healthmark.Status) composeDeps {
 	t.Helper()
-	s, err := newStoreSchema(time.Now)
-	if err != nil {
-		t.Fatal(err)
-	}
 	return composeDeps{
 		marks:      marks,
 		clock:      passes.WallClock{},
-		schema:     s,
-		path:       path,
-		setupToken: filepath.Join(filepath.Dir(path), "run", "setup-token"),
-		keyPath:    filepath.Join(filepath.Dir(path), "keys", "seadex-scout.key"),
+		schema:     newStoreSchema(time.Now),
+		dir:        dir,
+		setupToken: filepath.Join(dir, "run", "setup-token"),
+		keyPath:    filepath.Join(dir, "keys", "seadex-scout.key"),
 		open:       store.Options{Build: "harness"},
 		upstream:   upstreams{mapping: mapread.Source{Repo: mapping.DefaultRepo}, oidc: noIdP{}},
 	}
@@ -479,7 +261,7 @@ func seedFeedKey(ctx context.Context, st *store.Store, t *feedkeys.Tables, at ti
 func seedSecretRows(t *settings.Tables, now func() time.Time, keys *testSecrets) func(context.Context, *store.Store) error {
 	return func(ctx context.Context, st *store.Store) error {
 		var stored map[settings.SecretName]settings.Secret
-		err := st.View(ctx, func(r *bolttable.ReadTx) (err error) {
+		err := st.View(ctx, func(r *store.ReadTx) (err error) {
 			stored, err = t.Secrets(r)
 			return err
 		})
@@ -568,7 +350,7 @@ func seedParts(t *settings.Tables, now func() time.Time, parts []settings.Part) 
 	return func(ctx context.Context, st *store.Store) error {
 		var changed []settings.Part
 		var loaded []uint64
-		err := st.View(ctx, func(r *bolttable.ReadTx) error {
+		err := st.View(ctx, func(r *store.ReadTx) error {
 			for _, p := range parts {
 				want, err := settings.Validate(p)
 				if err != nil {
@@ -595,7 +377,6 @@ func seedParts(t *settings.Tables, now func() time.Time, parts []settings.Part) 
 		t.Bind(settings.Hooks{
 			Rejudge:     func(*store.Tx) (settings.Rejudged, error) { return settings.Rejudged{}, nil },
 			Unconfigure: func(*store.Tx, settings.Removed, time.Time) error { return nil },
-			PruneTags:   func(*store.Tx, func(string) bool) error { return nil },
 		})
 		return st.Write(ctx, settings.OpSave, func(tx *store.Tx) error {
 			for i, p := range changed {
@@ -609,7 +390,7 @@ func seedParts(t *settings.Tables, now func() time.Time, parts []settings.Part) 
 }
 
 // storedPart reads part name as r holds it.
-func storedPart(t *settings.Tables, r *bolttable.ReadTx, name settings.PartName) (settings.Part, error) {
+func storedPart(t *settings.Tables, r *store.ReadTx, name settings.PartName) (settings.Part, error) {
 	switch name {
 	case settings.PartConnections:
 		p, err := t.Connections(r)
@@ -639,11 +420,8 @@ type passHarness struct {
 	up    *upstreamFakes
 	clock *harnessClock
 	armed *armedFault
-	// h writes the test tables over the composed store when
-	// harnessOptions.testTables is set; nil otherwise.
-	h   *harness
-	dir string
-	c   composed
+	dir   string
+	c     composed
 	// feed is the composed scout's feed writer, nil with no feed.
 	feed *faultyFeed
 	// feedFault, while set, fails every full check's feed rebuild.
@@ -689,7 +467,7 @@ func (f *faultyFeed) Rebuild(ctx context.Context, entries []seadex.Entry, info i
 	return f.record(f.FeedWriter.Rebuild(ctx, entries, info))
 }
 
-func (f *faultyFeed) RebuildIn(ctx context.Context, r *bolttable.ReadTx, entries []seadex.Entry, info indexer.FeedInfo) (*indexer.Publication, error) {
+func (f *faultyFeed) RebuildIn(ctx context.Context, r *store.ReadTx, entries []seadex.Entry, info indexer.FeedInfo) (*indexer.Publication, error) {
 	return f.record(f.FeedWriter.RebuildIn(ctx, r, entries, info))
 }
 
@@ -749,19 +527,7 @@ func (p *passHarness) compose(t harnessT, o harnessOptions) {
 	} else {
 		parts, up = o.parts(p.up), p.up.upstreams()
 	}
-	s, err := newStoreSchema(now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if o.derivedVersion == 0 {
-		o.derivedVersion = 1
-	}
-	var derived, durable *bolttable.Table[uint64, harnessRow]
-	if o.testTables {
-		if derived, durable, err = defineHarnessTables(s.schema, o.derivedVersion); err != nil {
-			t.Fatal(err)
-		}
-	}
+	s := newStoreSchema(now)
 	if o.backupDir == "" {
 		o.backupDir = filepath.Join(p.dir, "backups")
 	}
@@ -774,7 +540,7 @@ func (p *passHarness) compose(t harnessT, o harnessOptions) {
 		marks:      healthmark.New(),
 		clock:      clock,
 		schema:     s,
-		path:       filepath.Join(p.dir, "seadex-scout.db"),
+		dir:        p.dir,
 		setupToken: filepath.Join(p.dir, "run", "setup-token"),
 		keyPath:    filepath.Join(p.dir, "keys", "seadex-scout.key"),
 		open:       o.storeOptions(p.armed),
@@ -819,10 +585,6 @@ func (p *passHarness) compose(t harnessT, o harnessOptions) {
 		t.Fatalf("compose = hold %v, error %v", held, err)
 	}
 	p.c, p.closed = c, false
-	p.h = nil
-	if o.testTables {
-		p.h = &harness{st: c.db.db, metrics: c.metrics, app: s, derived: derived, durable: durable, armed: p.armed, path: p.deps.path, opts: o}
-	}
 }
 
 // close releases what compose built and closes the store; a second call
@@ -835,7 +597,7 @@ func (p *passHarness) close(t harnessT) {
 	p.closed = true
 	p.c.cleanup()
 	p.c.indexer.cleanup()
-	if err := p.c.db.db.Close(); err != nil {
+	if err := p.c.db.Close(); err != nil {
 		t.Errorf("store.Close: %v", err)
 	}
 	closeKeyFile(p.c.keyFile)
@@ -1172,7 +934,7 @@ func (p *passHarness) wantStoreHealth(t harnessT, s *harnessStream, what string)
 			if !ok {
 				continue
 			}
-			want := wire.Changed{StoreEpoch: wire.StoreEpoch(p.c.db.db.Epoch()), Kinds: []wire.ChangeKind{wire.KindStoreHealth}}
+			want := wire.Changed{StoreEpoch: p.c.db.db.Epoch(), Kinds: []wire.ChangeKind{wire.KindStoreHealth}}
 			if c.StoreEpoch != want.StoreEpoch || c.Rev != 0 || !slices.Equal(c.Kinds, want.Kinds) {
 				t.Errorf("%s: store_health frame %s, want %+v", what, f.Data, want)
 			}
@@ -1184,8 +946,7 @@ func (p *passHarness) wantStoreHealth(t harnessT, s *harnessStream, what string)
 }
 
 // noStoreHealth fails t when a store_health frame arrives within
-// storeHealthWithin. A frame is published before the write that caused it
-// returns, so one window after the last write covers every write before it.
+// storeHealthWithin.
 func (s *harnessStream) noStoreHealth(t harnessT, what string) {
 	t.Helper()
 	timer := time.NewTimer(storeHealthWithin)

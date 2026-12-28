@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"testing"
 	"testing/synctest"
@@ -12,7 +11,6 @@ import (
 
 	"github.com/cplieger/arrapi/v4/radarr"
 	"github.com/cplieger/arrapi/v4/sonarr"
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/scheduler/trigger"
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/anilist"
@@ -23,6 +21,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/seadexapi"
+	"github.com/cplieger/seadex-scout/internal/store"
 )
 
 // work is how long each fake upstream, the store and the feed take to
@@ -156,7 +155,7 @@ type phaseFixture struct {
 
 func newPhaseFixture(t *testing.T) *phaseFixture {
 	t.Helper()
-	st, feedTables := openFeedStoreState(t, filepath.Join(t.TempDir(), "seadex-scout.db"))
+	st := newStoreState(t)
 	if err := st.Save(t.Context(), asLoaded(t, st, &State{Mapping: frierenMappingCache()})); err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +175,7 @@ func newPhaseFixture(t *testing.T) *phaseFixture {
 	f.sd.entries = append(f.sd.entries, seadex.Entry{AniListID: 900001})
 	f.sd.windowEntries = append(seadexFrierenEntry(), seadex.Entry{AniListID: 900002})
 	feed := indexer.NewFeedWriter(&indexer.FeedWriterConfig{
-		Store: st.db, Tables: feedTables, Feed: &indexer.Feed{}, NyaaTorznabURL: "http://prowlarr/1/api",
+		Store: st.db, Tables: &indexer.Tables{}, Feed: &indexer.Feed{}, NyaaTorznabURL: "http://prowlarr/1/api",
 	}, logger, nil)
 	sc := New(&Deps{
 		Logger:             logger,
@@ -224,16 +223,7 @@ func (f *phaseFixture) pass(t *testing.T, kind passes.Kind) (trigger.Result, pas
 
 func (f *phaseFixture) run(t *testing.T, id uint64) passes.Record {
 	t.Helper()
-	var rec passes.Record
-	var found bool
-	err := f.st.db.View(t.Context(), func(r *bolttable.ReadTx) (err error) {
-		rec, found, err = f.st.t.Runs.Run(r, id)
-		return err
-	})
-	if err != nil || !found {
-		t.Fatalf("run %d: found %v, %v", id, found, err)
-	}
-	return rec
+	return storedRun(t, f.st, id)
 }
 
 // cancelled submits a pass of kind, cancels it once reached closes and
@@ -395,10 +385,13 @@ func TestPassPhases(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			capture.Default(t)
 			f := newPhaseFixture(t)
-			f.store.failSave = fmt.Errorf("publish: %w", bolttable.ErrCorrupt)
+			f.store.failSave = fmt.Errorf("publish: %w", store.ErrDamaged)
 			out, rec := f.pass(t, passes.KindFull)
 			if out.OK || rec.Result != passes.ResultFailed {
 				t.Fatalf("full check = %+v, run %s, want failed", out, rec.Result)
+			}
+			if !slices.Equal(rec.Reasons, []string{passes.ReasonStoreCorrupt}) {
+				t.Errorf("reasons = %v, want %s for a damaged file", rec.Reasons, passes.ReasonStoreCorrupt)
 			}
 			if got := phasesOf(&rec); !slices.Equal(got, passes.PipelineFull.Phases()) {
 				t.Errorf("phases = %v, want every full check phase through the failed publish", got)

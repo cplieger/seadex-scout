@@ -7,7 +7,7 @@ import (
 )
 
 // FuzzHarvestCheckpointCodec exercises the stored harvest cursor decoder on arbitrary
-// strings (its contract covers a corrupted feed.harvest row). Invariants:
+// strings (its contract covers a corrupted stored cursor). Invariants:
 // decode never panics, the surviving rotation cursor is always either empty or exactly
 // the "<scope>:<alID>" shape harvestCursorKey produces (a garbage value must never be
 // carried forward verbatim into every future snapshot), and decode is its own fixpoint.

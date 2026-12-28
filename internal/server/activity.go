@@ -21,9 +21,9 @@ func (rd *Reads) activity(ctx context.Context, c httpwire.Call[none, wire.Activi
 	var p activity.Page
 	err = rd.read(ctx, &out.Envelope, func(r *store.ReadTx) (err error) {
 		if c.Query.Since != nil {
-			mark, err := rd.mark(r, userIDOf(ctx))
-			if err != nil {
-				return err
+			mark, merr := rd.mark(r, userIDOf(ctx))
+			if merr != nil {
+				return merr
 			}
 			// Before the first mark nothing reads as new.
 			q.Since = new(cmp.Or(mark.At, rd.now()))

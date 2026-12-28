@@ -20,13 +20,7 @@ export interface HealthStore extends SyncedStore {
   refetch(): ReturnType<typeof healthList>;
 }
 
-const kinds: readonly ChangeKind[] = [
-  "health",
-  "problems",
-  "store_health",
-  "run_progress",
-  "gate_state",
-];
+const kinds: readonly ChangeKind[] = ["health", "store_health", "run_progress", "gate_state"];
 
 /** A status store holding nothing until its first load. */
 export function createHealthStore(): HealthStore {

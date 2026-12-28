@@ -146,12 +146,6 @@ func (p *passHarness) scrape(t harnessT) metricsPage {
 	return scrapeHandler(t, p.c.server.OpsHandler())
 }
 
-// scrape is the page of the harness store's registry.
-func (h *harness) scrape(t harnessT) metricsPage {
-	t.Helper()
-	return scrapeHandler(t, h.metrics.Handler())
-}
-
 const (
 	seriesProblem   = "seadex_scout_problem_active"
 	seriesDeadline  = "seadex_scout_scan_deadline_timestamp_seconds"
@@ -209,8 +203,8 @@ func TestMetricsFollowThePasses(t *testing.T) {
 
 	run := p.runExecutedOn(t, cadence, passes.KindFull)
 	l := p.latest(t)
-	if l.CompletedFullRun != run.ID {
-		t.Fatalf("runs_latest's completed full check = run %d, want %d", l.CompletedFullRun, run.ID)
+	if !l.CompletedFull.Equal(run.At) {
+		t.Fatalf("the last completed full check ended %v, want %v", l.CompletedFull, run.At)
 	}
 	pg := p.scrape(t)
 	pg.want(t, "after a full check", seriesFullCheck, nil, unixSeconds(l.CompletedFull))

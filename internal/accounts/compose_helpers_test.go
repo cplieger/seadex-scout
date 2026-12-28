@@ -19,19 +19,17 @@ import (
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/sealed"
 	"github.com/cplieger/seadex-scout/internal/accounts"
-	"github.com/cplieger/seadex-scout/internal/settings"
 	store "github.com/cplieger/seadex-scout/internal/boltstore"
+	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
 
-// composition is one composed Auth over a fresh store holding the accounts
-// and settings tables.
+// composition is one composed Auth over a fresh store of the accounts.
 type composition struct {
 	auth      *accounts.Auth
 	st        *store.Store
 	store     *accounts.Store
 	tables    *accounts.Tables
-	settings  *settings.Tables
 	marks     *bolttable.Table[uint64, markRow]
 	logs      *syncBuffer
 	deps      accounts.Deps
@@ -57,9 +55,6 @@ type composeConfig struct {
 	oidc http.RoundTripper
 	// deps changes the composition's Deps before it starts.
 	deps func(*accounts.Deps)
-	// unsaved hands Compose the part without storing it, as a part an
-	// older build stored arrives.
-	unsaved bool
 	// seen runs in each run of the seen mark's write, before it writes.
 	seen func(userID string)
 }
@@ -91,7 +86,7 @@ func (b *syncBuffer) String() string {
 	return b.b.String()
 }
 
-// compose builds the composition over sec as the stored Security part.
+// compose builds the composition over sec, the Security part it starts with.
 func compose(t *testing.T, sec settings.Security) *composition {
 	t.Helper()
 	return composeWith(t, sec, composeConfig{})
@@ -107,18 +102,10 @@ func composeWith(t *testing.T, sec settings.Security, cfg composeConfig) *compos
 	if err != nil {
 		t.Fatal(err)
 	}
-	parts, err := settings.Declare(s)
-	if err != nil {
-		t.Fatal(err)
-	}
 	marks, err := store.Define[uint64, markRow](s, markTable, bolttable.Uint64Key{}, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	parts.Bind(settings.Hooks{
-		Rejudge:     func(*store.Tx) (settings.Rejudged, error) { return settings.Rejudged{}, nil },
-		Unconfigure: func(*store.Tx, settings.Removed, time.Time) error { return nil },
-	})
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "accounts.db"), s, cfg.store)
 	if err != nil {
@@ -139,11 +126,8 @@ func composeWith(t *testing.T, sec settings.Security, cfg composeConfig) *compos
 	}); err != nil {
 		t.Fatal(err)
 	}
-	c := &composition{st: st, settings: parts, marks: marks, logs: &syncBuffer{}, cfg: cfg, setupPath: filepath.Join(dir, "run", "setup-token")}
-	c.store, c.tables = accounts.New(st, tables, markWriter(marks, cfg.seen)), tables
-	if !cfg.unsaved {
-		c.savePart(t, &sec)
-	}
+	c := &composition{st: st, marks: marks, logs: &syncBuffer{}, cfg: cfg, setupPath: filepath.Join(dir, "run", "setup-token")}
+	c.store, c.tables = accounts.New(st, tables, markWriter(st, marks, cfg.seen)), tables
 	level := slog.LevelInfo
 	if cfg.debug {
 		level = slog.LevelDebug
@@ -158,7 +142,7 @@ func composeWith(t *testing.T, sec settings.Security, cfg composeConfig) *compos
 	}
 	c.deps = accounts.Deps{
 		OIDCClient: &http.Client{Transport: transport, Timeout: 10 * time.Second},
-		Store:      c.store, Settings: parts, Errors: recordErrors, Security: sec, Secrets: keys,
+		Store:      c.store, Errors: recordErrors, Security: sec, Secrets: keys,
 		ClientFrom: func(context.Context) (httpserver.ClientResolution, bool) { return httpserver.ClientResolution{}, false },
 		Logger:     slog.New(h),
 		SignInPath: "/login", Scopes: wirespec.Scopes, Closers: cfg.closers, SetupTokenPath: c.setupPath,
@@ -209,25 +193,6 @@ func (c *composition) seenMarks(t *testing.T) []markRow {
 func recordErrors(w http.ResponseWriter, _ *http.Request, e access.Error) {
 	w.WriteHeader(e.Status)
 	_, _ = w.Write([]byte(e.Code))
-}
-
-// savePart stores sec as the Security part, over whatever version is stored.
-func (c *composition) savePart(t *testing.T, sec *settings.Security) {
-	t.Helper()
-	err := c.st.Write(t.Context(), settings.OpSave, func(tx *store.Tx) error { return c.applyPart(tx, sec) })
-	if err != nil {
-		t.Fatalf("save Security: %v", err)
-	}
-}
-
-func (c *composition) applyPart(tx *store.Tx, sec *settings.Security) error {
-	meta, err := c.settings.Meta(tx.Read(), settings.PartSecurity)
-	if err != nil {
-		return err
-	}
-	part := *sec
-	_, err = c.settings.Apply(tx, &part, meta.Version, time.Now())
-	return err
 }
 
 const ownerPassword = "a long owner passphrase for tests"

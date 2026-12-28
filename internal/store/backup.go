@@ -123,6 +123,16 @@ func (st *Store) Snapshot(ctx context.Context) (path string, remove func(), err 
 	return path, remove, nil
 }
 
+// removeSnapshots deletes the copies of downloads that a crash cut short.
+func removeSnapshots(dir string) {
+	left, _ := filepath.Glob(filepath.Join(dir, snapshotDirPrefix+"*")) // the pattern is well formed
+	for _, path := range left {
+		if err := os.RemoveAll(path); err != nil {
+			slog.Warn("store could not remove a download's old copy", "path", path, "error", err)
+		}
+	}
+}
+
 // rotateBackups keeps written and the newest other backups in dir, backupsKept
 // in all, and returns how many it removed: a backup stamped older than the
 // others (a clock set back) is still the one Backup just returned. A removal

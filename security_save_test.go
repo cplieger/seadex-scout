@@ -2,13 +2,11 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,7 +15,6 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/seadex-scout/internal/accounts"
 	"github.com/cplieger/seadex-scout/internal/settings"
-	"github.com/cplieger/seadex-scout/internal/store"
 )
 
 // The public URLs the Security save cases move between: localhost over https
@@ -285,16 +282,9 @@ func samePublished(a, b published) bool {
 }
 
 // TestSecuritySaveRefusedSwapsNothing pins that a save refused before its
-// commit, or whose commit fails, leaves every published value as it was; a
-// failed commit also stops the store's writes.
+// end, or that a full disk refuses, leaves every published value as it was.
 func TestSecuritySaveRefusedSwapsNothing(t *testing.T) {
-	var failSaves atomic.Bool
-	fault := harnessOptions{commitFault: func(ctx context.Context) error {
-		if op, _ := store.OpOf(ctx); op == settings.OpSave.Name && failSaves.Load() {
-			return errors.New("test: the save's commit fails")
-		}
-		return nil
-	}}
+	errSave := errors.New("test: the save fails")
 	moved := func(s *settings.Security) {
 		s.PublicURL, s.SessionIdleMinutes, s.SessionAbsoluteMinutes = domainURL, 90, 600
 	}
@@ -305,10 +295,10 @@ func TestSecuritySaveRefusedSwapsNothing(t *testing.T) {
 		"a parser refusal": {edit: func(s *settings.Security) { moved(s); s.PublicURL = "http://seadex.example.com" }},
 		"last_method":      {edit: func(s *settings.Security) { moved(s); s.OIDC.Enabled = false }},
 		"rp_id_moves":      {edit: moved},
-		"a failed commit":  {edit: moved, fail: true},
+		"a full disk":      {edit: moved, fail: true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			p, sec := securityHarness(t, localURL, fault)
+			p, sec := securityHarness(t, localURL, harnessOptions{})
 			switch name {
 			case "rp_id_moves":
 				p.registerPasskey(t, localURL)
@@ -319,21 +309,15 @@ func TestSecuritySaveRefusedSwapsNothing(t *testing.T) {
 			if before.oldHost == http.StatusForbidden || before.newHost != http.StatusForbidden {
 				t.Fatalf("before the save: localhost %d, new host %d", before.oldHost, before.newHost)
 			}
-			failSaves.Store(tc.fail)
+			if tc.fail {
+				p.armed.armOp(settings.OpSave.Name, errSave)
+			}
 			_, err := p.trySaveSettings(t, with(sec, tc.edit))
-			failSaves.Store(false)
+			p.armed.disarm()
 			if err == nil {
 				t.Fatal("the save committed")
 			}
 			after := p.published(t)
-			if tc.fail {
-				// The failed commit stopped the store, so the sign-in's session
-				// write is refused; the in-memory values must still be the old ones.
-				if !errors.Is(after.signIn, store.ErrStopping) {
-					t.Errorf("a sign-in after the failed commit = %v, want store.ErrStopping", after.signIn)
-				}
-				after.signIn = before.signIn
-			}
 			if !samePublished(before, after) {
 				t.Errorf("published after the refused save = %+v, was %+v", after, before)
 			}

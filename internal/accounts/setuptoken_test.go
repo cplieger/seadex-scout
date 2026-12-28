@@ -12,7 +12,6 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/go/filesafe"
 	"github.com/cplieger/seadex-scout/internal/accounts"
 	"github.com/cplieger/seadex-scout/internal/settings"
 )
@@ -152,15 +151,18 @@ func TestSetupTokenWriteFails(t *testing.T) {
 	}
 }
 
-// TestSetupTokenRefusesAnOpenDirectory: a token directory another uid can
-// write is refused before the token lands in it, with no path in the error,
-// and the ERROR names the folder fix: the admin socket shares that folder.
-func TestSetupTokenRefusesAnOpenDirectory(t *testing.T) {
+// TestSetupTokenRefusesAnotherUsersDirectory: a token folder of another user
+// is refused before the token lands in it, with no path in the error, and the
+// ERROR names the folder's repair: the admin socket shares that folder.
+func TestSetupTokenRefusesAnotherUsersDirectory(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("chown to another uid needs root")
+	}
 	dir := filepath.Join(t.TempDir(), "run")
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(dir, 0o777); err != nil {
+	if err := os.Chown(dir, 65534, 65534); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "setup-token")
@@ -171,15 +173,10 @@ func TestSetupTokenRefusesAnOpenDirectory(t *testing.T) {
 	}
 	got := grepLines(c.logs.String(), "could not write the setup token file")
 	_, errText, _ := strings.Cut(got, " error=")
-	if !strings.Contains(got, "level=ERROR") || !strings.Contains(errText, strings.TrimPrefix(filesafe.ErrModeTooOpen.Error(), "filesafe: ")) ||
-		strings.Contains(errText, dir) {
-		t.Errorf("write failure line = %q, want one ERROR whose error is filesafe's mode refusal with no path", got)
+	if !strings.Contains(got, "level=ERROR") || errText == "" || strings.Contains(errText, dir) {
+		t.Errorf("write failure line = %q, want one ERROR whose error names no path", got)
 	}
-	if !strings.Contains(got, "chmod 700") || !strings.Contains(got, "chown") || !strings.Contains(got, "restart") ||
-		strings.Contains(got, "admin setup-token") {
-		t.Errorf("write failure line = %q, want the folder's chmod or chown remedy and no admin setup-token", got)
-	}
-	if fi, err := os.Stat(dir); err != nil || fi.Mode().Perm() != 0o777 {
-		t.Errorf("directory mode %v (%v), want it left at 0777", fi.Mode().Perm(), err)
+	if !strings.Contains(got, "chown") || !strings.Contains(got, "restart") || strings.Contains(got, "admin setup-token") {
+		t.Errorf("write failure line = %q, want the folder's chown and no admin setup-token", got)
 	}
 }

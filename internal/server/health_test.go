@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -16,46 +15,35 @@ import (
 	"github.com/cplieger/go/masked"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/indexer"
-	"github.com/cplieger/seadex-scout/internal/inputs"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
-// seedHealth stores Sonarr's walk Failing on the leaky 500 with one series
-// unread, Radarr OK, an ended Sonarr episode from 100 days ago and one from
-// 10 days ago, and an indexer listener that is OK.
+// seedHealth stores Sonarr's walk Failing on the leaky 500 since readsT0,
+// after a walk that was OK, with one series unread, Radarr OK, and an
+// indexer listener that is OK.
 func seedHealth(t *testing.T, f *readsFixture) {
 	t.Helper()
-	old, recent := readsT0.Add(-100*24*time.Hour), readsT0.Add(-10*24*time.Hour)
-	for _, at := range []time.Time{old, recent} {
-		f.write(t, func(tx *store.Tx) error {
-			_, err := f.rd.Health.ObserveArr(tx, "sonarr", healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkFailed}, leakyFailure(), at)
-			return err
-		})
-		f.write(t, func(tx *store.Tx) error {
-			_, err := f.rd.Health.ObserveArr(tx, "sonarr", healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkComplete}, nil, at.Add(time.Hour))
-			return err
-		})
-	}
+	ok := &healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkComplete}
 	f.write(t, func(tx *store.Tx) error {
-		facts := healthstate.ArrFacts{
+		if err := f.rd.Health.ObserveArr(tx, "radarr", ok, nil, readsT0); err != nil {
+			return err
+		}
+		return f.rd.Health.ObserveArr(tx, "sonarr", ok, nil, readsT0.Add(-time.Hour))
+	})
+	f.write(t, func(tx *store.Tx) error {
+		return f.rd.Health.ObserveArr(tx, "sonarr", &healthstate.ArrFacts{
 			Configured: true, Walk: healthstate.WalkFailed, UnreadMore: 4,
 			Unread: []healthstate.SeriesFailure{{ArrID: 501, Failure: *leakyFailure()}},
-		}
-		if _, err := f.rd.Health.ObserveArr(tx, "sonarr", facts, leakyFailure(), readsT0); err != nil {
-			return err
-		}
-		_, err := f.rd.Health.ObserveArr(tx, "radarr", healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkComplete}, nil, readsT0)
-		return err
+		}, leakyFailure(), readsT0)
 	})
 	f.write(t, func(tx *store.Tx) error {
 		if _, err := f.rd.Settings.Apply(tx, &settings.Indexer{NyaaTorznabURL: "http://prowlarr:9696/1/api"}, 0, readsT0); err != nil {
 			return err
 		}
-		_, err := f.rd.Health.ObserveIndexer(tx, healthstate.IndexerFacts{Configured: true}, readsT0)
-		return err
+		return f.rd.Health.ObserveIndexer(tx, healthstate.IndexerFacts{Configured: true}, readsT0)
 	})
 }
 
@@ -82,7 +70,7 @@ func TestHealthRead(t *testing.T) {
 			}
 		}
 	})
-	t.Run("a failing arr with its open episode and failure cut to the host", func(t *testing.T) {
+	t.Run("a failing arr with its failure cut to the host", func(t *testing.T) {
 		c := componentByID(got.Components, "arr:sonarr")
 		if c == nil {
 			t.Fatal("no arr:sonarr")
@@ -93,15 +81,12 @@ func TestHealthRead(t *testing.T) {
 		if c.Failure == nil || c.Failure.Detail != cutDetail {
 			t.Errorf("failure = %+v, want detail %q", c.Failure, cutDetail)
 		}
-		if c.Episode == nil || c.Episode.Ended != nil || c.Episode.Failure == nil || c.Episode.Failure.Detail != cutDetail {
-			t.Errorf("episode = %+v", c.Episode)
-		}
 		if c.Since == nil || !c.Since.Equal(readsT0) {
 			t.Errorf("since = %v, want %v", c.Since, readsT0)
 		}
 	})
-	t.Run("an OK component has no episode", func(t *testing.T) {
-		if c := componentByID(got.Components, "arr:radarr"); c == nil || c.State != wire.HealthOK || c.Episode != nil || c.Failure != nil {
+	t.Run("an OK component has no failure", func(t *testing.T) {
+		if c := componentByID(got.Components, "arr:radarr"); c == nil || c.State != wire.HealthOK || c.Failure != nil {
 			t.Errorf("radarr = %+v", c)
 		}
 	})
@@ -129,21 +114,6 @@ func (f *readsFixture) detail(t *testing.T, id string) wire.HealthDetail {
 func TestHealthDetailRead(t *testing.T) {
 	f := newReadsFixture(t)
 	seedHealth(t, f)
-	t.Run("an arr's episodes of the last 90 days, newest first", func(t *testing.T) {
-		d := f.detail(t, "arr:sonarr")
-		if len(d.Episodes) != 2 {
-			t.Fatalf("episodes = %+v, want the open one and the one 10 days ago", d.Episodes)
-		}
-		if d.Episodes[0].Ended != nil || d.Episodes[1].Ended == nil {
-			t.Errorf("order = %+v, want the open episode first", d.Episodes)
-		}
-		if want := readsT0.Add(-10 * 24 * time.Hour); !d.Episodes[1].Started.Equal(want) {
-			t.Errorf("older episode started %v, want %v", d.Episodes[1].Started, want)
-		}
-		if d.Component.State != wire.HealthFailing {
-			t.Errorf("component = %+v, want failing", d.Component)
-		}
-	})
 	t.Run("an arr's unread series with their failures", func(t *testing.T) {
 		d := f.detail(t, "arr:sonarr")
 		if d.Walk == nil || d.Walk.UnreadMore != 4 || len(d.Walk.Unread) != 1 || d.Walk.Unread[0].ArrID != 501 {
@@ -153,32 +123,14 @@ func TestHealthDetailRead(t *testing.T) {
 			t.Errorf("unread failure = %+v", fl)
 		}
 	})
-	t.Run("the SeaDex component counts the tags the census left out", func(t *testing.T) {
-		if d := f.detail(t, "seadex"); d.SeaDex == nil || d.SeaDex.TagsDropped != 0 {
-			t.Fatalf("before a catalogue, seadex = %+v, want no tag dropped", d.SeaDex)
-		}
-		census := make([]inputs.TagCount, inputs.MaxTags+3)
-		for i := range census {
-			census[i] = inputs.TagCount{Tag: fmt.Sprintf("tag %03d", i), Label: "T", Torrents: len(census) - i}
-		}
-		f.write(t, func(tx *store.Tx) error {
-			if err := f.rd.Inputs.ReplaceCatalogue(tx, nil, 0, readsT0); err != nil {
-				return err
-			}
-			return f.rd.Inputs.ApplyCensus(tx, census, func(string) bool { return false }, readsT0)
-		})
-		if d := f.detail(t, "seadex"); d.SeaDex == nil || d.SeaDex.TagsDropped != 3 {
-			t.Errorf("seadex = %+v, want 3 tags dropped", d.SeaDex)
-		}
-	})
 	t.Run("the store component", func(t *testing.T) {
-		if d := f.detail(t, "store"); d.Component.Kind != wire.ComponentStore || d.Episodes == nil {
+		if d := f.detail(t, "store"); d.Component.Kind != wire.ComponentStore || d.Component.State != wire.HealthOK {
 			t.Errorf("store = %+v", d)
 		}
 	})
 	t.Run("a configured tracker nothing has observed is unknown", func(t *testing.T) {
 		d := f.detail(t, "prowlarr:nyaa")
-		if c := d.Component; c.ID != "prowlarr:nyaa" || c.Kind != wire.ComponentProwlarr || c.State != wire.HealthUnknown || c.Episode != nil || c.Since != nil {
+		if c := d.Component; c.ID != "prowlarr:nyaa" || c.Kind != wire.ComponentProwlarr || c.State != wire.HealthUnknown || c.Since != nil {
 			t.Errorf("component = %+v", c)
 		}
 	})
@@ -226,7 +178,7 @@ func TestHealthDetailUnobserved(t *testing.T) {
 			{"credentials", wire.ComponentCredentials, ""},
 		} {
 			d := f.detail(t, tc.id)
-			if c := d.Component; c.ID != tc.id || c.Kind != tc.kind || c.Arr != tc.arr || c.State != wire.HealthUnknown || c.Episode != nil {
+			if c := d.Component; c.ID != tc.id || c.Kind != tc.kind || c.Arr != tc.arr || c.State != wire.HealthUnknown {
 				t.Errorf("%s: component = %+v", tc.id, c)
 			}
 		}
@@ -268,8 +220,7 @@ func TestHealthDetailCredentials(t *testing.T) {
 			prowlarr: {Code: callgate.StateCredentialDisabled, At: offAt, Upstream: "prowlarr:nyaa"},
 		}})
 		f.write(t, func(tx *store.Tx) error {
-			_, err := f.rd.Health.ObserveFeedRefusals(tx, true, readsT0)
-			return err
+			return f.rd.Health.ObserveFeedRefusals(tx, true, readsT0)
 		})
 		d := f.detail(t, "credentials")
 		if d.Component.State != wire.HealthFailing || d.Component.Reason != "credential_disabled" || d.Component.Since != nil || d.Credentials == nil {
@@ -355,11 +306,10 @@ func TestHealthGates(t *testing.T) {
 	f := newReadsFixture(t)
 	seedHealth(t, f)
 	f.write(t, func(tx *store.Tx) error {
-		if _, err := f.rd.Health.ObserveProwlarr(tx, "nyaa", &healthstate.ProwlarrFacts{Configured: true, Observed: true, Successes: 1}, readsT0); err != nil {
+		if err := f.rd.Health.ObserveProwlarr(tx, "nyaa", &healthstate.ProwlarrFacts{Configured: true, Observed: true, Successes: 1}, readsT0); err != nil {
 			return err
 		}
-		_, err := f.rd.Health.ObserveSeaDex(tx, healthstate.SeaDexFacts{Observed: true}, readsT0)
-		return err
+		return f.rd.Health.ObserveSeaDex(tx, healthstate.SeaDexFacts{Observed: true}, readsT0)
 	})
 	held := callgate.State{Health: callgate.HealthDegraded, Code: callgate.StateSlowed, Until: until}
 	f.rd.Gates = gateReads(&healthstate.GateReads{Gates: map[string]callgate.State{
@@ -456,17 +406,16 @@ func TestHealthDetailProwlarr(t *testing.T) {
 	})
 	last := readsT0.Add(-30 * time.Minute)
 	f.write(t, func(tx *store.Tx) error {
-		if _, err := f.rd.Health.ObserveProwlarr(tx, "nyaa", &healthstate.ProwlarrFacts{
+		if err := f.rd.Health.ObserveProwlarr(tx, "nyaa", &healthstate.ProwlarrFacts{
 			LastAt: last, Failures: map[string]int{indexer.ClassUnavailable: 1, indexer.ClassCredentials: 2},
 			LastClass: indexer.ClassCredentials, LastError: "401 Unauthorized", Successes: 5,
 			Latency: 1500 * time.Millisecond, Configured: true, Observed: true,
 		}, readsT0); err != nil {
 			return err
 		}
-		_, err := f.rd.Health.ObserveProwlarr(tx, "ab", &healthstate.ProwlarrFacts{
+		return f.rd.Health.ObserveProwlarr(tx, "ab", &healthstate.ProwlarrFacts{
 			LastAt: last, HarvestLatch: indexer.LatchNoProgress, Successes: 1, Configured: true, Observed: true,
 		}, readsT0)
-		return err
 	})
 	t.Run("a refused key's facts", func(t *testing.T) {
 		d := f.detail(t, "prowlarr:nyaa")

@@ -98,9 +98,9 @@ func (s *setupToken) refresh(ctx context.Context) {
 		// The issue voided the file's token, so a file left in place
 		// would hand the owner a token setup refuses.
 		remedy := "run `docker exec <container> seadex-scout admin setup-token` for a token"
-		if errors.Is(fe.err, filesafe.ErrModeTooOpen) || errors.Is(fe.err, filesafe.ErrNotOwned) {
+		if errors.Is(fe.err, filesafe.ErrNotOwned) {
 			// The admin socket shares this folder, so `admin setup-token` fails too.
-			remedy = "its folder must be owned by this container's user and open to it alone: run `chmod 700` or `chown` on it, then restart"
+			remedy = "its folder must be owned by this container's user: run `chown` on it, then restart"
 		}
 		s.log.Error("could not write the setup token file; "+remedy, "setup_token_file", s.path, "error", fe.err)
 		if rmErr := os.Remove(s.path); rmErr != nil && !errors.Is(rmErr, fs.ErrNotExist) {

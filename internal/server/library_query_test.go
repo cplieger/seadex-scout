@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/view"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
@@ -502,12 +503,10 @@ func TestAbsentMarkReadsAsTheHead(t *testing.T) {
 	seedActivity(t, f)
 	seedCopies(t, f, []libCopy{upgrade(1, "Alpha"), upgrade(2, "Bravo")})
 	var head uint64
-	if err := f.rd.Store.View(t.Context(), func(r *store.ReadTx) (err error) {
-		head, err = f.rd.Store.SeqHead(r)
+	storetest.Read(t, f.st, func(r *store.ReadTx) (err error) {
+		head, err = r.SeqHead()
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})
 	t.Run("library", func(t *testing.T) {
 		for _, query := range []string{"seen=new", "seen=changed", "seen=added"} {
 			if p := f.libPage(t, query); *p.Total != 0 {

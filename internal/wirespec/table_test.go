@@ -403,7 +403,7 @@ func TestNoUnionListsTheOpenReasons(t *testing.T) {
 		}
 	}
 	for name, union := range unions {
-		for _, code := range []errcode.Code{"store_unreadable", "store_format", "store_reset_failed"} {
+		for _, code := range []errcode.Code{"store_unreadable", "store_format", "store_update_failed"} {
 			if slices.Contains(union, code) {
 				t.Errorf("%s's union lists %s", name, code)
 			}

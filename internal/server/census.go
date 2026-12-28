@@ -3,10 +3,12 @@ package server
 import (
 	"cmp"
 	"context"
+	"iter"
 	"slices"
 	"strings"
 
 	"github.com/cplieger/go/httpwire"
+	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/tagfilter"
 	"github.com/cplieger/seadex-scout/internal/wire"
@@ -25,15 +27,7 @@ func (rd *Reads) tags(ctx context.Context, _ httpwire.Call[none, none, none, non
 		if err != nil {
 			return err
 		}
-		counts := tagfilter.Census(func(yield func([]string) bool) {
-			for i := range entries {
-				for j := range entries[i].Torrents {
-					if !yield(entries[i].Torrents[j].Tags) {
-						return
-					}
-				}
-			}
-		})
+		counts := tagfilter.Census(tagLists(entries))
 		used := make(map[string]bool, len(counts))
 		for _, c := range counts {
 			used[c.Key] = true
@@ -50,6 +44,19 @@ func (rd *Reads) tags(ctx context.Context, _ httpwire.Call[none, none, none, non
 		return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.Label, b.Label), cmp.Compare(a.Tag, b.Tag))
 	})
 	return out, err
+}
+
+// tagLists yields the tags of each release in entries.
+func tagLists(entries []seadex.Entry) iter.Seq[[]string] {
+	return func(yield func([]string) bool) {
+		for i := range entries {
+			for j := range entries[i].Torrents {
+				if !yield(entries[i].Torrents[j].Tags) {
+					return
+				}
+			}
+		}
+	}
 }
 
 func (rd *Reads) arrTags(ctx context.Context, _ httpwire.Call[none, none, none, none]) (wire.ArrTags, error) {

@@ -15,16 +15,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/slogx"
 	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/sqlitestore/storetest"
 	"github.com/cplieger/seadex-scout/internal/gates"
-	"github.com/cplieger/seadex-scout/internal/inputs"
 	"github.com/cplieger/seadex-scout/internal/overrides"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/settings"
@@ -187,52 +185,6 @@ func TestSettingsSaveRejudgeAnswer(t *testing.T) {
 		t.Fatalf("the save answered changed %v and seq %v, want the copies require_dual_audio re-judged", saved.Changed, saved.Seq)
 	}
 	wantRejudgeStamped(t, "the Filters save", before, p.copies(t), int(*saved.Changed), uint64(*saved.Seq))
-}
-
-// TestFiltersSavePrunesTheTagCensus: a Filters save that removes the last
-// filter naming a gone tag deletes its census row in the save's own
-// transaction, so the next read no longer lists it.
-func TestFiltersSavePrunesTheTagCensus(t *testing.T) {
-	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
-	owner := p.ownerSession(t, time.Now())
-	got := p.getPart(t, owner, settings.PartFilters)
-	f := *got.Filters
-	f.ExcludeTags = map[string][]string{"old tag": {"feed"}, "kept tag": {"report"}}
-	decodeAnswer[wire.SettingsSaved](t, "the first Filters save", p.putVersioned(t, owner, "/api/v1/settings/filters", uint64(got.Version), partBody(t, settings.PartFilters, f)), http.StatusOK)
-	named := func(tag string) bool { return tag == "old tag" || tag == "kept tag" }
-	err := p.c.db.db.Write(t.Context(), opTestInputs, func(tx *store.Tx) error {
-		census := []inputs.TagCount{{Tag: "old tag", Label: "Old Tag", Torrents: 3}, {Tag: "kept tag", Label: "Kept Tag", Torrents: 1}}
-		if err := p.deps.schema.inputs.ApplyCensus(tx, census, named, p.clock.now()); err != nil {
-			return err
-		}
-		return p.deps.schema.inputs.ApplyCensus(tx, nil, named, p.clock.now())
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	tags := func(t *testing.T) map[string]wire.TagState {
-		t.Helper()
-		out := map[string]wire.TagState{}
-		for _, tag := range decodeAnswer[wire.Tags](t, "GET /api/v1/tags", p.call(t, owner, http.MethodGet, "/api/v1/tags", nil), http.StatusOK).Tags {
-			out[tag.Tag] = tag.State
-		}
-		return out
-	}
-	if before := tags(t); before["old tag"] != wire.TagNoLongerUsed || before["kept tag"] != wire.TagNoLongerUsed {
-		t.Fatalf("before the save, /api/v1/tags = %v, want both tags no longer used", before)
-	}
-
-	got = p.getPart(t, owner, settings.PartFilters)
-	f = *got.Filters
-	delete(f.ExcludeTags, "old tag")
-	decodeAnswer[wire.SettingsSaved](t, "the Filters save", p.putVersioned(t, owner, "/api/v1/settings/filters", uint64(got.Version), partBody(t, settings.PartFilters, f)), http.StatusOK)
-	after := tags(t)
-	if state, listed := after["old tag"]; listed {
-		t.Errorf("after the save, old tag is listed %s, want its row deleted", state)
-	}
-	if after["kept tag"] != wire.TagNoLongerUsed {
-		t.Errorf("after the save, kept tag = %q, want it no longer used: a filter still names it", after["kept tag"])
-	}
 }
 
 func TestSettingsRoutesKeyGuards(t *testing.T) {
@@ -485,11 +437,11 @@ func TestStoreRoutes(t *testing.T) {
 	checks := p.getPart(t, owner, settings.PartChecks)
 	p.putVersioned(t, owner, "/api/v1/settings/checks", uint64(checks.Version), partBody(t, settings.PartChecks, wire.ChecksSettings{QuickIntervalMinutes: 60}))
 
-	t.Run("verify answers no mismatch on a sound store", func(t *testing.T) {
+	t.Run("verify answers no fault on a sound store", func(t *testing.T) {
 		for name, c := range map[string]credential{"the session": owner, "an admin key": p.ownerKey(t, wirespec.ScopeAdmin)} {
 			got := decodeAnswer[wire.StoreVerify](t, "verify as "+name, p.call(t, c, http.MethodPost, "/api/v1/store/verify", nil), http.StatusOK)
-			if len(got.Mismatches) != 0 {
-				t.Errorf("verify as %s = %+v, want no mismatch", name, got.Mismatches)
+			if len(got.Faults) != 0 {
+				t.Errorf("verify as %s = %+v, want no fault", name, got.Faults)
 			}
 		}
 	})
@@ -518,11 +470,11 @@ func TestStoreRoutes(t *testing.T) {
 		if err := os.WriteFile(path, w.Body.Bytes(), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		s, err := newStoreSchema(time.Now)
-		if err != nil {
-			t.Fatal(err)
+		s, dir := newStoreSchema(time.Now), t.TempDir()
+		if err := store.Restore(t.Context(), dir, path, false, store.Options{Build: "test"}); err != nil {
+			t.Fatalf("the download does not restore: %v", err)
 		}
-		dl, err := store.Open(path, s.schema, store.Options{Build: "test"})
+		dl, err := store.Open(t.Context(), dir, store.Options{Build: "test"})
 		if err != nil {
 			t.Fatalf("the download does not open: %v", err)
 		}
@@ -547,7 +499,7 @@ func TestStoreRoutes(t *testing.T) {
 }
 
 // TestRejudgingWriteNamesOneOp: a Filters save that re-judges, and an
-// override removal, are each one op whose failed commit answers
+// override removal, are each one op whose unknown end answers
 // outcome_unknown and logs one ERROR naming it.
 func TestRejudgingWriteNamesOneOp(t *testing.T) {
 	t.Run("a Filters save that re-judges", func(t *testing.T) {
@@ -558,10 +510,10 @@ func TestRejudgingWriteNamesOneOp(t *testing.T) {
 		filters := p.getPart(t, owner, settings.PartFilters)
 		f := *filters.Filters
 		f.RequireDualAudio = true
-		p.armed.arm(syscall.ENOSPC)
+		storetest.LoseTrack(t, p.armed.db, storetest.Lost)
 		wantRouteError(t, "the re-judging save", p.putVersioned(t, owner, "/api/v1/settings/filters", uint64(filters.Version), partBody(t, settings.PartFilters, f)),
 			http.StatusBadGateway, wire.CodeOutcomeUnknown)
-		wantOneWriteFailed(t, rec, settings.OpSave, "ENOSPC")
+		wantOneWriteFailed(t, rec, settings.OpSave)
 	})
 	t.Run("an override removal", func(t *testing.T) {
 		rec := capture.Default(t)
@@ -569,10 +521,10 @@ func TestRejudgingWriteNamesOneOp(t *testing.T) {
 		triageFixture(t, p)
 		p.saveOverride(t, 1001, movieOverride(1001, movedTMDB(1001)))
 		o, _ := p.storedOverride(t, 1001)
-		p.armed.arm(syscall.ENOSPC)
-		if _, err := p.c.RemoveOverride(t.Context(), 1001, o.Version); !errors.Is(err, bolttable.ErrCommit) {
-			t.Fatalf("the removal whose commit failed = %v, want ErrCommit", err)
+		storetest.LoseTrack(t, p.armed.db, storetest.Lost)
+		if _, err := p.c.RemoveOverride(t.Context(), 1001, o.Version); !errors.Is(err, store.ErrUnknown) {
+			t.Fatalf("the removal whose end nobody knows = %v, want ErrUnknown", err)
 		}
-		wantOneWriteFailed(t, rec, overrides.OpRemove, "ENOSPC")
+		wantOneWriteFailed(t, rec, overrides.OpRemove)
 	})
 }

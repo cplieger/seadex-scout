@@ -1,4 +1,4 @@
-// Package store is seadex-scout's one bolttable file: its namespaces and
+// Package boltstore is the accounts' bolttable file: its namespaces and
 // tables, the open and format policy, and the one write helper every write
 // goes through.
 package boltstore

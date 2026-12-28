@@ -16,7 +16,6 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/arrapi/v4/radarr"
 	"github.com/cplieger/arrapi/v4/sonarr"
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/go/envx"
 	"github.com/cplieger/go/httpserver/v3"
@@ -41,7 +40,7 @@ import (
 // The daemon's fixed paths under /config. Vars only so the functional and
 // e2e builds' applyTestHooks can move them.
 var (
-	defaultStorePath         = "/config/seadex-scout.db"
+	defaultDataDir           = "/config"
 	defaultBackupDir         = "/config/backups"
 	defaultTriggerSocketPath = "/config/run/trigger.sock"
 	defaultAdminSocketPath   = "/config/run/admin.sock"
@@ -114,49 +113,43 @@ func readListenEnv() listenEnv {
 type fetchParts struct {
 	connections settings.Connections
 	indexer     settings.Indexer
-	// unread are the parts the start read could not read; each holds its
-	// default.
-	unread   []settings.PartName
-	filters  settings.Filters
-	security settings.Security
-	checks   settings.Checks
-	// connectionsVersion is the stored version of connections, 0 while it
-	// is unread.
+	filters     settings.Filters
+	security    settings.Security
+	checks      settings.Checks
+	// connectionsVersion is the stored version of connections.
 	connectionsVersion uint64
 }
 
 // unreadEffect is what the daemon does while a part cannot be read.
 var unreadEffect = map[settings.PartName]string{
-	settings.PartConnections: "every arr is skipped and keeps its last library",
-	settings.PartFilters:     "every check fails as store-corrupt",
+	settings.PartConnections: "every check fails",
+	settings.PartFilters:     "every check fails",
 	settings.PartChecks:      "the default schedule applies",
 	settings.PartIndexer:     "the Torznab feed is not served",
 	settings.PartSecurity:    "the host check admits no public URL, so the web UI, /healthz and /metrics refuse that name",
 }
 
 // readFetchParts reads the parts in one read; a part with no row is its
-// default. A part that cannot be read is logged, holds its default and is
-// named in unread, so a corrupt row never fails boot.
+// default. A part that cannot be read is logged and holds its default: the
+// start goes on, and a check reads the part again and fails.
 func readFetchParts(ctx context.Context, db *store.Store, t *settings.Tables) fetchParts {
 	var f fetchParts
 	err := db.View(ctx, func(r *store.ReadTx) error {
 		f = fetchParts{}
-		readPart(&f, settings.PartConnections, &f.connections, t.Connections, r)
-		// Meta decodes the row Connections read, so it fails only where that
-		// read did, which unread names.
+		readPart(settings.PartConnections, &f.connections, t.Connections, r)
 		if m, err := t.Meta(r, settings.PartConnections); err == nil {
 			f.connectionsVersion = m.Version
 		}
-		readPart(&f, settings.PartChecks, &f.checks, t.Checks, r)
-		readPart(&f, settings.PartFilters, &f.filters, t.Filters, r)
-		readPart(&f, settings.PartIndexer, &f.indexer, t.Indexer, r)
-		readPart(&f, settings.PartSecurity, &f.security, t.Security, r)
+		readPart(settings.PartChecks, &f.checks, t.Checks, r)
+		readPart(settings.PartFilters, &f.filters, t.Filters, r)
+		readPart(settings.PartIndexer, &f.indexer, t.Indexer, r)
+		readPart(settings.PartSecurity, &f.security, t.Security, r)
 		return nil
 	})
 	if err != nil {
 		f = fetchParts{}
 		for _, name := range []settings.PartName{settings.PartConnections, settings.PartChecks, settings.PartFilters, settings.PartIndexer, settings.PartSecurity} {
-			unreadPart(&f, name, err)
+			unreadPart(name, err)
 		}
 	}
 	return f
@@ -165,20 +158,19 @@ func readFetchParts(ctx context.Context, db *store.Store, t *settings.Tables) fe
 func readPart[P any, PP interface {
 	*P
 	settings.Part
-}](f *fetchParts, name settings.PartName, dst *P, read func(*store.ReadTx) (P, error), r *store.ReadTx) {
+}](name settings.PartName, dst *P, read func(*store.ReadTx) (P, error), r *store.ReadTx) {
 	p, err := read(r)
 	if err != nil {
 		*dst = settings.DefaultOf[P, PP]()
-		unreadPart(f, name, err)
+		unreadPart(name, err)
 		return
 	}
 	*dst = p
 }
 
-func unreadPart(f *fetchParts, name settings.PartName, err error) {
-	f.unread = append(f.unread, name)
+func unreadPart(name settings.PartName, err error) {
 	slog.Error("settings part unreadable; "+unreadEffect[name]+" until it is restored",
-		"table", settings.TableName, "part", string(name), "error", err)
+		"table", "settings", "part", string(name), "error", err)
 }
 
 // cadenceOf is the timer's cadence under c.
@@ -349,10 +341,9 @@ func (a *arrSet) close() {
 type fetchConfig struct {
 	scout   *scout.Scout
 	cadence *passes.CadenceSource
-	// conn and tags are what the arrs are built from; each is nil while the
-	// start read could not read its part.
-	conn *settings.Connections
-	tags *arrTags
+	// conn and tags are what the arrs are built from.
+	conn settings.Connections
+	tags arrTags
 	// applied is the version of each part last applied.
 	applied map[settings.PartName]uint64
 	// now is the daemon's clock, each arr walk's.
@@ -384,13 +375,7 @@ func newFetchConfig(ctx context.Context, p *fetchParts, keys arrKeys, now func()
 	}
 	tags := arrTagsOf(&p.filters)
 	f.arrs = newArrSet(ctx, &p.connections, tags, keys, gs, now)
-	if !slices.Contains(p.unread, settings.PartConnections) {
-		conn := p.connections
-		f.conn = &conn
-	}
-	if !slices.Contains(p.unread, settings.PartFilters) {
-		f.tags = &tags
-	}
+	f.conn, f.tags = p.connections, tags
 	return f
 }
 
@@ -406,7 +391,7 @@ func (f *fetchConfig) bind(sc *scout.Scout) {
 // Connections part, its URLs and arr keys together, or the Filters part's
 // arr tags swap the arr walk in for the next pass, a Checks part the
 // cadence at once, and a Connections or Indexer part the gates'
-// destinations. A save's after-commit calls it; bolttable runs those one at
+// destinations. A save's after-commit calls it; the store runs those one at
 // a time in commit order, and a version at or below the one applied is
 // ignored.
 func (f *fetchConfig) committed(p settings.Part, version uint64, secrets []settings.SecretOutcome) {
@@ -419,8 +404,7 @@ func (f *fetchConfig) committed(p settings.Part, version uint64, secrets []setti
 	f.applied[name] = version
 	switch v := p.(type) {
 	case *settings.Connections:
-		c := *v
-		f.conn = &c
+		f.conn = *v
 		f.urls.Sonarr, f.urls.Radarr = v.Sonarr.URL, v.Radarr.URL
 		f.takeKeys(secrets)
 		f.reconfigureGates()
@@ -429,8 +413,7 @@ func (f *fetchConfig) committed(p settings.Part, version uint64, secrets []setti
 		f.reconfigureGates()
 		return
 	case *settings.Filters:
-		tags := arrTagsOf(v)
-		f.tags = &tags
+		f.tags = arrTagsOf(v)
 	case *settings.Checks:
 		f.poll = pollInterval(v)
 		f.cadence.Store(cadenceOf(v), v.ChangedAt())
@@ -474,8 +457,8 @@ func (f *fetchConfig) takeKeys(secrets []settings.SecretOutcome) {
 }
 
 // forget forgets key, no longer name's, on gate's records in its own
-// goroutine, since a forget writes the store and a save's after-commit must
-// not start a write (bolttable Options.OnCommit). A key saved as name again
+// goroutine, since a forget writes the store and the save's answer need not
+// wait for it. A key saved as name again
 // before it runs keeps its records; a failure leaves only a record naming a
 // key no binding uses.
 func (f *fetchConfig) forget(name settings.SecretName, gate string, key masked.Secret) {
@@ -503,14 +486,13 @@ func (f *fetchConfig) key(name settings.SecretName) masked.Secret {
 // install hands the scout the configuration f holds; the arr walk is
 // rebuilt only when its parts or keys changed.
 func (f *fetchConfig) install() {
-	unread := f.conn == nil || f.tags == nil
-	if !unread && !f.arrs.same(f.conn, *f.tags, f.keys) {
+	if !f.arrs.same(&f.conn, f.tags, f.keys) {
 		old := f.arrs
-		f.arrs = newArrSet(f.root, f.conn, *f.tags, f.keys, f.gates, f.now)
+		f.arrs = newArrSet(f.root, &f.conn, f.tags, f.keys, f.gates, f.now)
 		old.close()
 	}
 	f.scout.Reconfigure(scout.Fetch{
-		Library: f.arrs.walker, ConnectionsVersion: f.applied[settings.PartConnections], PollInterval: f.poll, ArrsUnread: unread,
+		Library: f.arrs.walker, ConnectionsVersion: f.applied[settings.PartConnections], PollInterval: f.poll,
 	})
 }
 
@@ -607,7 +589,6 @@ func bindSaves(s *storeSchema, sc *scout.Scout, st *scout.StoreState, h *healths
 			return settings.Rejudged(rj), err
 		},
 		Unconfigure: unconfigure(h),
-		PruneTags:   s.inputs.PruneTags,
 	})
 	s.overrides.Bind(overrides.Hooks{
 		Rejudge: func(tx *store.Tx) (overrides.Rejudged, error) {
@@ -652,10 +633,17 @@ func (c *composed) saveSettings(ctx context.Context, p settings.Part, edit setti
 		return settings.Saved{}, err
 	}
 	var saved settings.Saved
-	err = c.db.db.Write(ctx, settings.OpSave, func(tx *store.Tx) (err error) {
-		saved, err = c.applySave(ctx, tx, &partSave{part: p, secrets: edit, loaded: loaded, by: *by, cand: cand})
-		return err
-	})
+	save := func(accounts account.Tx) error {
+		return c.db.db.Write(ctx, settings.OpSave, func(tx *store.Tx) (err error) {
+			saved, err = c.applySave(ctx, tx, &partSave{part: p, secrets: edit, loaded: loaded, by: *by, cand: cand, accounts: accounts})
+			return err
+		})
+	}
+	if cand != nil {
+		err = c.accounts.Update(ctx, save)
+	} else {
+		err = save(nil)
+	}
 	if err != nil {
 		return settings.Saved{}, err
 	}
@@ -741,8 +729,10 @@ type partSave struct {
 	part    settings.Part
 	secrets settings.SecretEdit
 	cand    *accounts.SecuritySave
-	by      saveBy
-	loaded  uint64
+	// accounts is the write of the accounts a Security save is part of.
+	accounts account.Tx
+	by       saveBy
+	loaded   uint64
 }
 
 // applySave writes s in tx and registers what follows its commit. A
@@ -764,12 +754,12 @@ func (c *composed) applySave(ctx context.Context, tx *store.Tx, s *partSave) (se
 		return settings.Saved{}, err
 	}
 	if s.cand != nil {
-		if err := c.securityWritten(ctx, tx, s, &prior); err != nil {
+		if err := c.securityWritten(ctx, s, &prior); err != nil {
 			return settings.Saved{}, err
 		}
 	}
 	if _, ok := saved.Part.(*settings.Security); ok {
-		if _, err := c.schema.health.ObserveSecondFactor(tx, c.clock.Now()); err != nil {
+		if err := c.schema.health.ObserveSecondFactor(tx, c.clock.Now()); err != nil {
 			return settings.Saved{}, err
 		}
 	}
@@ -783,19 +773,19 @@ func (c *composed) applySave(ctx context.Context, tx *store.Tx, s *partSave) (se
 		case *settings.Security:
 			c.publishSecurity(p, saved.Version, cand)
 		case *settings.Checks:
-			c.metrics.SetScanDeadline(c.ex.Deadline(c.cadence))
+			c.observeSchedule()
 		}
 	})
 	return saved, nil
 }
 
-// securityWritten is a Security save's work in tx after its row is
-// written over prior: the account checks and the security log entries.
-func (c *composed) securityWritten(ctx context.Context, tx *store.Tx, s *partSave, prior *settings.Security) error {
-	if err := c.auth.CheckSecurity(ctx, tx, s.by.user(), prior, s.cand, s.by.confirmRPIDMove); err != nil {
+// securityWritten is a Security save's work after its row is written over
+// prior: the account checks and the security log entries.
+func (c *composed) securityWritten(ctx context.Context, s *partSave, prior *settings.Security) error {
+	if err := c.auth.CheckSecurity(ctx, s.accounts, s.by.user(), prior, s.cand, s.by.confirmRPIDMove); err != nil {
 		return err
 	}
-	return c.auth.LogSecurity(ctx, tx, &s.by.actor, prior, s.cand)
+	return c.auth.LogSecurity(ctx, s.accounts, &s.by.actor, prior, s.cand)
 }
 
 // guardSave runs s's guard, if any, on the stored part and s's part
@@ -847,8 +837,7 @@ func (c *composed) prepareSecurity(ctx context.Context, p settings.Part, by *sav
 func outsideSignIn(db *store.Store, h *healthstate.Tables, now func() time.Time) func(username string) {
 	return func(username string) {
 		err := db.Write(context.Background(), healthstate.OpOutsideSignIn, func(tx *store.Tx) error {
-			_, err := h.ObserveOutsideSignIn(tx, username, now())
-			return err
+			return h.ObserveOutsideSignIn(tx, username, now())
 		})
 		if err != nil {
 			slog.Warn("a sign-in from outside the LAN was not recorded", "error", err)

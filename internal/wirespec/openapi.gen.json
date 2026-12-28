@@ -84,7 +84,6 @@
       "ActivityFilter": {
         "enum": [
           "pass",
-          "problem",
           "grab"
         ],
         "type": "string"
@@ -92,39 +91,25 @@
       "ActivityKind": {
         "enum": [
           "pass",
-          "problem",
-          "grab",
-          "grab_backfill"
+          "grab"
         ],
         "type": "string"
       },
       "ActivityRow": {
         "additionalProperties": true,
         "properties": {
-          "backfill": {
-            "$ref": "#/components/schemas/GrabBackfill"
-          },
           "grab": {
             "$ref": "#/components/schemas/GrabRecord"
           },
           "kind": {
             "$ref": "#/components/schemas/ActivityKind"
           },
-          "problem": {
-            "$ref": "#/components/schemas/ProblemEpisode"
-          },
           "run": {
             "$ref": "#/components/schemas/RunRow"
-          },
-          "seq": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
           }
         },
         "required": [
-          "kind",
-          "seq"
+          "kind"
         ],
         "type": "object"
       },
@@ -140,22 +125,10 @@
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
-          },
-          "problems_ended": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "problems_open": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
           }
         },
         "required": [
           "grabs",
-          "problems_open",
-          "problems_ended",
           "copies_removed"
         ],
         "type": "object"
@@ -680,7 +653,6 @@
           "grab_batch",
           "runs",
           "health",
-          "problems",
           "last_seen",
           "settings",
           "overrides",
@@ -688,7 +660,6 @@
           "security_log",
           "feed",
           "upstream",
-          "tags",
           "arr_tags",
           "store_health",
           "run_progress",
@@ -767,15 +738,6 @@
           },
           "condition": {
             "type": "string"
-          },
-          "corrupt": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "episode": {
-            "$ref": "#/components/schemas/ProblemEpisode"
           },
           "failure": {
             "$ref": "#/components/schemas/ArrFailure"
@@ -2373,40 +2335,6 @@
         ],
         "type": "object"
       },
-      "GrabBackfill": {
-        "additionalProperties": true,
-        "properties": {
-          "arr": {
-            "$ref": "#/components/schemas/Arr"
-          },
-          "at": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "count": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "oldest": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "top_id": {
-            "maximum": 9007199254740991,
-            "minimum": 1,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "at",
-          "oldest",
-          "arr",
-          "top_id",
-          "count"
-        ],
-        "type": "object"
-      },
       "GrabRecord": {
         "additionalProperties": true,
         "properties": {
@@ -2418,24 +2346,9 @@
           "arr": {
             "$ref": "#/components/schemas/Arr"
           },
-          "baseline": {
-            "type": "boolean"
-          },
-          "created_at": {
+          "at": {
             "format": "date-time",
             "type": "string"
-          },
-          "end_message": {
-            "type": "string"
-          },
-          "ended_at": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "episode_count": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
           },
           "failure": {
             "$ref": "#/components/schemas/ArrFailure"
@@ -2445,14 +2358,7 @@
             "type": "string"
           },
           "id": {
-            "maximum": 9007199254740991,
-            "minimum": 1,
-            "type": "integer"
-          },
-          "imported_count": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
+            "type": "string"
           },
           "in_progress": {
             "type": "boolean"
@@ -2465,6 +2371,9 @@
             "minimum": -9007199254740991,
             "type": "integer"
           },
+          "message": {
+            "type": "string"
+          },
           "progress": {
             "maximum": 9007199254740991,
             "minimum": -9007199254740991,
@@ -2476,23 +2385,11 @@
             },
             "type": "array"
           },
-          "seq": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          },
           "source": {
             "$ref": "#/components/schemas/GrabSource"
           },
           "state": {
             "$ref": "#/components/schemas/GrabState"
-          },
-          "state_at": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "step": {
-            "$ref": "#/components/schemas/GrabStep"
           },
           "step_message": {
             "items": {
@@ -2508,18 +2405,12 @@
           }
         },
         "required": [
-          "created_at",
-          "state_at",
+          "id",
           "arr",
           "source",
           "state",
           "title",
-          "id",
-          "seq",
-          "episode_count",
-          "imported_count",
-          "in_progress",
-          "baseline"
+          "in_progress"
         ],
         "type": "object"
       },
@@ -2541,23 +2432,11 @@
           "import_blocked",
           "download_failed",
           "not_in_queue",
-          "never_queued",
-          "untracked",
           "imported",
           "failed",
           "ignored",
-          "replaced",
           "refused",
           "not_seen"
-        ],
-        "type": "string"
-      },
-      "GrabStep": {
-        "enum": [
-          "downloading",
-          "downloaded",
-          "import_blocked",
-          "download_failed"
         ],
         "type": "string"
       },
@@ -2639,15 +2518,6 @@
           "credentials": {
             "$ref": "#/components/schemas/CredentialsDetail"
           },
-          "episodes": {
-            "items": {
-              "$ref": "#/components/schemas/ProblemEpisode"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
           "prowlarr": {
             "$ref": "#/components/schemas/ProwlarrDetail"
           },
@@ -2655,9 +2525,6 @@
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
-          },
-          "seadex": {
-            "$ref": "#/components/schemas/SeaDexDetail"
           },
           "seq": {
             "maximum": 9007199254740991,
@@ -2678,7 +2545,6 @@
         },
         "required": [
           "component",
-          "episodes",
           "store_epoch",
           "build",
           "rev",
@@ -3379,12 +3245,6 @@
             "format": "date-time",
             "type": "string"
           },
-          "keys": {
-            "items": {
-              "$ref": "#/components/schemas/RestoredKey"
-            },
-            "type": "array"
-          },
           "kind": {
             "$ref": "#/components/schemas/NoticeKind"
           }
@@ -3854,49 +3714,6 @@
         ],
         "type": "string"
       },
-      "ProblemEpisode": {
-        "additionalProperties": true,
-        "properties": {
-          "arr": {
-            "$ref": "#/components/schemas/Arr"
-          },
-          "component": {
-            "type": "string"
-          },
-          "condition": {
-            "type": "string"
-          },
-          "ended": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "failure": {
-            "$ref": "#/components/schemas/ArrFailure"
-          },
-          "id": {
-            "maximum": 9007199254740991,
-            "minimum": 1,
-            "type": "integer"
-          },
-          "reason": {
-            "type": "string"
-          },
-          "started": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "worst": {
-            "$ref": "#/components/schemas/HealthState"
-          }
-        },
-        "required": [
-          "started",
-          "component",
-          "worst",
-          "id"
-        ],
-        "type": "object"
-      },
       "ProwlarrClass": {
         "enum": [
           "credentials",
@@ -4079,12 +3896,9 @@
           "import_blocked",
           "download_failed",
           "not_in_queue",
-          "never_queued",
-          "untracked",
           "imported",
           "failed",
           "ignored",
-          "replaced",
           "refused",
           "not_seen",
           "unknown"
@@ -4195,27 +4009,6 @@
         "required": [
           "arr",
           "al_id"
-        ],
-        "type": "object"
-      },
-      "RestoredKey": {
-        "additionalProperties": true,
-        "properties": {
-          "created_at": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "kind": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "created_at",
-          "kind",
-          "name"
         ],
         "type": "object"
       },
@@ -4380,20 +4173,6 @@
           "episodes"
         ],
         "type": "string"
-      },
-      "SeaDexDetail": {
-        "additionalProperties": true,
-        "properties": {
-          "tags_dropped": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "tags_dropped"
-        ],
-        "type": "object"
       },
       "SeaDexFilter": {
         "enum": [
@@ -4792,42 +4571,12 @@
         ],
         "type": "string"
       },
-      "StoreMismatch": {
-        "additionalProperties": true,
-        "properties": {
-          "extra": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "missing": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "name": {
-            "type": "string"
-          },
-          "undecodable": {
-            "maximum": 9007199254740991,
-            "minimum": 0,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "name",
-          "missing",
-          "extra",
-          "undecodable"
-        ],
-        "type": "object"
-      },
       "StoreVerify": {
         "additionalProperties": true,
         "properties": {
-          "mismatches": {
+          "faults": {
             "items": {
-              "$ref": "#/components/schemas/StoreMismatch"
+              "type": "string"
             },
             "type": [
               "array",
@@ -4836,7 +4585,7 @@
           }
         },
         "required": [
-          "mismatches"
+          "faults"
         ],
         "type": "object"
       },
@@ -4847,14 +4596,6 @@
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
-          },
-          "first_seen": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "gone_since": {
-            "format": "date-time",
-            "type": "string"
           },
           "label": {
             "type": "string"
@@ -4877,8 +4618,7 @@
       "TagState": {
         "enum": [
           "in_use",
-          "no_longer_used",
-          "not_seen"
+          "not_in_seadex"
         ],
         "type": "string"
       },
@@ -5038,7 +4778,7 @@
   "paths": {
     "/api/v1/activity": {
       "get": {
-        "description": "Finished runs, problem episodes and grab records, newest first in change order, one page at a time. kind, given once per kind, keeps pass, problem or grab rows; entry keeps one AniList id's grab records; since=mark keeps the rows above the owner's mark and adds totals.",
+        "description": "Finished runs and the grabs of the last week, newest first, one page at a time. kind, given once per kind, keeps pass or grab rows; entry keeps one AniList id's grabs; since=mark keeps the rows after the time of the owner's mark and adds totals.",
         "operationId": "activity.list",
         "parameters": [
           {
@@ -5068,7 +4808,7 @@
               "items": {
                 "$ref": "#/components/schemas/ActivityFilter"
               },
-              "maxItems": 3,
+              "maxItems": 2,
               "minItems": 1,
               "type": "array",
               "uniqueItems": true
@@ -5806,7 +5546,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -6533,7 +6273,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -7260,7 +7000,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -7295,7 +7035,7 @@
     },
     "/api/v1/entries/{al_id}": {
       "get": {
-        "description": "The entry's copies (hidden ones included), dismissals, SeaDex record, mapping, arr items, override and each copy's newest 20 grab records. 404 not_found when nothing the store holds names the id.",
+        "description": "The entry's copies (hidden ones included), dismissals, SeaDex record, mapping, arr items, override and each copy's grabs of the last week. 404 not_found when nothing the store holds names the id.",
         "operationId": "entries.get",
         "parameters": [
           {
@@ -8005,7 +7745,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -8810,7 +8550,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -9615,7 +9355,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -9650,7 +9390,7 @@
     },
     "/api/v1/events": {
       "get": {
-        "description": "A text/event-stream sending one changed frame per commit that changes a kind, {store_epoch, rev, kinds}, and {store_epoch, kinds} with no rev naming an in-memory kind: store_health when the store's own health changes, run_progress when the pass queue or the running pass's phase or step changes, after either of which GET /api/v1/health is read again. A caller holding (E, R) ignores a frame of epoch E with rev <= R and otherwise reads again each view holding a kind the frame names; a frame of another epoch means reading every view again. Holding the stream is not session activity. It ends with its session or key: at a sign-out, revoke or expiry.",
+        "description": "A text/event-stream sending one changed frame per commit that changes a kind, {store_epoch, rev, kinds}, and {store_epoch, kinds} with no rev naming an in-memory kind: store_health when the store's own health changes, run_progress when the pass queue or the running pass's phase or step changes, gate_state when an upstream's gate changes, after each of which GET /api/v1/health is read again, and grabs when what an arr says of its downloads changes. A caller holding (E, R) ignores a frame of epoch E with rev <= R and otherwise reads again each view holding a kind the frame names; a frame of another epoch means reading every view again. Holding the stream is not session activity. It ends with its session or key: at a sign-out, revoke or expiry.",
         "operationId": "events.stream",
         "responses": {
           "200": {
@@ -10996,7 +10736,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -11723,7 +11463,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -12645,7 +12385,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -13439,7 +13179,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -14377,7 +14117,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -14412,7 +14152,7 @@
     },
     "/api/v1/health": {
       "get": {
-        "description": "Each component's state, reason, since and open problem episode, with its arr failure where it has one, and the notices that stand, a store reset or restore of the last 7 days; and the executor's work from its memory: the running pass's id, kind, phase, step and start, and each queued request's id and kind.",
+        "description": "Each component's state, reason and since, with its arr failure where it has one, and the notices that stand, such as a store restore of the last 7 days; and the executor's work from its memory: the running pass's id, kind, phase, step and start, and each queued request's id and kind.",
         "operationId": "health.list",
         "responses": {
           "200": {
@@ -15104,7 +14844,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -15139,7 +14879,7 @@
     },
     "/api/v1/health/{component}": {
       "get": {
-        "description": "The component named by an id from GET /api/v1/health, escaped as one path segment, with its problem episodes of the last 90 days. 404 not_found for an id the configuration does not hold.",
+        "description": "The component named by an id from GET /api/v1/health, escaped as one path segment, with the facts of its kind. 404 not_found for an id the configuration does not hold.",
         "operationId": "health.get",
         "parameters": [
           {
@@ -15850,7 +15590,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -15885,7 +15625,7 @@
     },
     "/api/v1/library": {
       "get": {
-        "description": "One page of the copies the query matches, in its order, each with its judgement, offers, current grab record, its dismissal while one is in force and whether it is new since the owner's mark. need, seen, arr, verdict and action are given once per value; alt absent reads the owner's Display setting. With q and no sort the rows come by rank: an equal AniList id, then a title prefix, then other matches.",
+        "description": "One page of the copies the query matches, in its order, each with its judgement, offers, current grab, its dismissal while one is in force and whether it is new since the owner's mark. need, seen, arr, verdict and action are given once per value; alt absent reads the owner's Display setting. With q and no sort the rows come by rank: an equal AniList id, then a title prefix, then other matches.",
         "operationId": "library.get",
         "parameters": [
           {
@@ -16767,7 +16507,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -17642,7 +17382,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -18588,7 +18328,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -20531,7 +20271,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -21443,7 +21183,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -22428,7 +22168,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -23552,7 +23292,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -24324,7 +24064,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -25309,7 +25049,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -26295,7 +26035,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -27371,7 +27111,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -28372,7 +28112,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -29308,7 +29048,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -30075,7 +29815,7 @@
     },
     "/api/v1/releases": {
       "get": {
-        "description": "Feed items of the last 14 days with each copy they are for and that arr's current grab record, newest first, one page at a time; total and offset are counted over the same filters. A status naming no grab state, not_grabbed or unknown answers 400 bad_query.",
+        "description": "Feed items of the last 14 days with each copy they are for and that arr's current grab, newest first, one page at a time; total and offset are counted over the same filters. A copy is unknown while its arr has not answered. A status naming no grab state, not_grabbed or unknown answers 400 bad_query.",
         "operationId": "releases.list",
         "parameters": [
           {
@@ -30113,7 +29853,7 @@
               "items": {
                 "$ref": "#/components/schemas/ReleaseStatus"
               },
-              "maxItems": 18,
+              "maxItems": 15,
               "minItems": 1,
               "type": "array",
               "uniqueItems": true
@@ -30867,7 +30607,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -32588,7 +32328,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -33489,7 +33229,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -34235,7 +33975,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -35399,7 +35139,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -35441,7 +35181,7 @@
     },
     "/api/v1/store/backup": {
       "get": {
-        "description": "A consistent copy of the store file, taken now, as an attachment named `seadex-scout-<UTC>.db`. It holds the device keys and every credential hash, so only the owner's session, signed in or confirmed within the last 10 minutes, may download it. One verify or backup download runs at a time; a download waits for the running one.",
+        "description": "A consistent copy of the store, taken now, as an attachment named `seadex-scout-<UTC>.db`: the settings, the overrides, the dismissals, the feed and the history, and each feed key's name, hash and first and last characters. It holds no account and no sign-in, which lie in a file of their own, no stored secret, and nothing the next full check reads again. Only the owner's session, signed in or confirmed within the last 10 minutes, may download it. One verify or backup download runs at a time; a download waits for the running one.",
         "operationId": "store.backup",
         "responses": {
           "200": {
@@ -36083,7 +35823,7 @@
     },
     "/api/v1/store/verify": {
       "post": {
-        "description": "Rescans every table and lists each table, index or counter whose stored state differs from its rows, repairing nothing. One verify or backup download runs at a time: a verify sent while one runs answers 409 job_running at once and changes nothing.",
+        "description": "Reads the whole store and lists each fault it finds, none in a sound one, repairing nothing. One verify or backup download runs at a time: a verify sent while one runs answers 409 job_running at once and changes nothing.",
         "operationId": "store.verify",
         "parameters": [
           {
@@ -36819,7 +36559,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -37546,7 +37286,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -37569,7 +37309,7 @@
             ]
           }
         ],
-        "summary": "The SeaDex tag census",
+        "summary": "SeaDex's tags",
         "tags": [
           "tags"
         ],
@@ -38470,7 +38210,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -39388,7 +39128,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -40170,7 +39910,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -41183,7 +40923,7 @@
               },
               "store_corrupt": {
                 "no_effect": true,
-                "remediation": "Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.",
+                "remediation": "Stop the container and restore a backup of the store.",
                 "status": 503
               },
               "store_unavailable": {
@@ -41219,7 +40959,7 @@
   },
   "tags": [
     {
-      "description": "The activity log: passes, problems and grab records, newest first, one page at a time.",
+      "description": "The activity log: passes and the grabs of the last week, newest first, one page at a time.",
       "name": "activity"
     },
     {
@@ -41255,7 +40995,7 @@
       "name": "feed_keys"
     },
     {
-      "description": "Each health component's state and problem episodes, the notices that stand, and the pass queue.",
+      "description": "Each health component's state, the notices that stand, and the pass queue.",
       "name": "health"
     },
     {
@@ -41291,7 +41031,7 @@
       "name": "settings"
     },
     {
-      "description": "A read-only check of the store, and a backup download, which holds every credential hash and needs a recent sign-in.",
+      "description": "A read-only check of the store, and a backup download, which needs a recent sign-in.",
       "name": "store"
     },
     {

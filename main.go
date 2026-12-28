@@ -13,10 +13,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"slices"
 	"sync"
 	"syscall"
@@ -90,7 +92,7 @@ func main() {
 	// The store commands open no store of the daemon's: the file they repair
 	// may be what keeps the daemon from starting.
 	if len(args) > 0 && args[0] == modeStore {
-		os.Exit(runStoreCommand(args[1:], defaultStorePath))
+		os.Exit(runStoreCommand(args[1:], defaultDataDir))
 	}
 
 	setupLogging(os.Stdout)
@@ -284,7 +286,7 @@ func run() error {
 	// Registered before every cleanup below, so the store closes last but for
 	// the key file, after the executor stopped writing.
 	defer func() {
-		if cerr := c.db.db.Close(); cerr != nil {
+		if cerr := c.db.Close(); cerr != nil {
 			slog.Error("store close failed", "error", cerr)
 		}
 	}()
@@ -309,7 +311,7 @@ func run() error {
 	cadence, ex := c.cadence, c.ex
 	defer startTestControl(ctx, ex)()
 	triggerDone := serveTrigger(ctx, ex, triggerLn)
-	first := passes.FirstPass(startFacts(ctx, &c.db, c.clock.Now(), ex.LastCompletedFull(), deps.open.Build))
+	first := passes.FirstPass(startFacts(ctx, c.db.db, &c.schema, c.clock.Now(), ex.LastCompletedFull(), deps.open.Build))
 
 	// Healthy on boot: the first pass runs as the timer's first wake, so a slow
 	// first pass never gates startup health.
@@ -446,7 +448,7 @@ func installStartSnapshot(ctx context.Context, abPasskey string, db openedStore,
 	if served == nil {
 		return
 	}
-	snap, err := db.feed.LoadSnapshot(ctx, db.db, abPasskey, slog.Default())
+	snap, err := (&indexer.Tables{}).LoadSnapshot(ctx, db.db, abPasskey, slog.Default())
 	if err != nil {
 		slog.Error("stored feed unreadable; the Torznab feed answers an error until the next pass publishes", "error", err)
 		return
@@ -516,17 +518,25 @@ const (
 	storeReset   = "reset"
 )
 
-// storeArgs is a parsed store subcommand; backup is set for restore only.
+// withoutTodayFlag lets a restore go on where the store of today cannot be
+// read.
+const withoutTodayFlag = "--without-today"
+
+// storeArgs is a parsed store subcommand; backup and withoutToday are set
+// for restore only.
 type storeArgs struct {
-	cmd    string
-	backup string
+	cmd          string
+	backup       string
+	withoutToday bool
 }
 
 // parseStoreArgs is the one rule for the arguments after `store`:
-// `restore <backup>` or `reset`.
+// `restore <backup> [--without-today]` or `reset`.
 func parseStoreArgs(args []string) (storeArgs, error) {
 	switch {
-	case len(args) == 2 && args[0] == storeRestore:
+	case len(args) == 3 && args[0] == storeRestore && args[2] == withoutTodayFlag:
+		return storeArgs{cmd: storeRestore, backup: args[1], withoutToday: true}, nil
+	case len(args) == 2 && args[0] == storeRestore && args[1] != withoutTodayFlag:
 		return storeArgs{cmd: storeRestore, backup: args[1]}, nil
 	case len(args) == 1 && args[0] == storeReset:
 		return storeArgs{cmd: storeReset}, nil
@@ -534,49 +544,50 @@ func parseStoreArgs(args []string) (storeArgs, error) {
 	return storeArgs{}, fmt.Errorf("unknown store arguments %q", args)
 }
 
+// moveAccounts moves the accounts' file of dir into aside, where the store
+// it belongs to lies now.
+func moveAccounts(dir, aside string) error {
+	err := os.Rename(filepath.Join(dir, accountsFile), filepath.Join(aside, accountsFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
 // runStoreCommand runs `store restore <backup>` or `store reset` on the
-// file at path and returns the exit code.
-func runStoreCommand(args []string, path string) int {
+// store in dir and returns the exit code: 0 with one INFO line, or 1 with one
+// ERROR line.
+func runStoreCommand(args []string, dir string) int {
 	a, err := parseStoreArgs(args)
 	if err != nil {
 		logInvalidInvocation(err)
 		return 2
 	}
-	s, err := newStoreSchema(time.Now)
-	if err != nil {
-		slog.Error("store command failed", "error", err)
-		return 1
-	}
-	return storeCommand(a, path, s.schema)
-}
-
-// storeCommand runs a store subcommand over schema s: exit 0 with one INFO
-// line naming where the old file went, or 1 with one ERROR line, which names
-// the old file too when the command left it moved aside.
-func storeCommand(a storeArgs, path string, s *store.Schema) int {
-	opts := store.Options{Build: buildName()}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	opts := store.Options{Build: buildName(), BackupDir: defaultBackupDir}
 	name := modeStore + " " + a.cmd
-	var (
-		aside string
-		err   error
-	)
+	attrs := []any{"command", name}
 	if a.cmd == storeReset {
-		aside, err = store.Reset(path, s, opts)
+		var aside string
+		aside, err = store.Reset(ctx, dir, opts)
+		attrs = append(attrs, "aside", aside)
+		if err == nil && aside != "" {
+			err = moveAccounts(dir, aside)
+		}
 	} else {
-		aside, err = store.Restore(path, a.backup, s, opts)
+		err = store.Restore(ctx, dir, a.backup, a.withoutToday, opts)
 	}
 	switch {
 	case errors.Is(err, store.ErrLocked):
-		slog.Error("the daemon is running: stop the container first", "command", name, "error", err)
-		return 1
+		slog.Error("the daemon is running: stop the container first", append(attrs, "error", err)...)
+	case errors.Is(err, store.ErrToday):
+		slog.Error("the store of today cannot be read, so its feed keys and secrets would be lost; run it again with "+withoutTodayFlag+" to go on without them", append(attrs, "error", err)...)
 	case err != nil:
-		attrs := []any{"error", err}
-		if aside != "" {
-			attrs = append(attrs, "aside", aside)
-		}
-		slog.Error(name+" failed", attrs...)
-		return 1
+		slog.Error("the store command failed", append(attrs, "error", err)...)
+	default:
+		slog.Info(name+" done; restart the container", attrs[2:]...)
+		return 0
 	}
-	slog.Info(name+" done; restart the container", "aside", aside)
-	return 0
+	return 1
 }

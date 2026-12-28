@@ -1,7 +1,6 @@
 package settings
 
 import (
-	"cmp"
 	"maps"
 	"reflect"
 	"slices"
@@ -13,13 +12,6 @@ import (
 
 // OpSave is a settings save, one transaction whether or not it re-judges.
 var OpSave = store.Op{Name: "settings.save"}
-
-func sortedSet[T cmp.Ordered](xs []T) []T {
-	if len(xs) == 0 {
-		return nil
-	}
-	return slices.Compact(slices.Sorted(slices.Values(xs)))
-}
 
 // Rejudged is what a save's re-judge changed: how many copies changed state,
 // and the transaction's seq those copies carry as their state_seq.
@@ -53,12 +45,9 @@ type Hooks struct {
 	// settings tx now holds, ends the dismissals it makes stale and
 	// rebuilds the feed.
 	Rejudge func(tx *store.Tx) (Rejudged, error)
-	// Unconfigure deletes the health rows of the removed components and
-	// ends their open problem episodes.
+	// Unconfigure deletes the health rows of the removed components, which
+	// ends their problems.
 	Unconfigure func(tx *store.Tx, r Removed, now time.Time) error
-	// PruneTags deletes the census rows of the gone tags named no longer
-	// holds.
-	PruneTags func(tx *store.Tx, named func(tag string) bool) error
 }
 
 // Saved is a committed save's answer.
@@ -198,7 +187,7 @@ func (t *Tables) ApplySave(tx *store.Tx, s *Save, now time.Time) (Saved, error) 
 		return Saved{}, err
 	}
 	stampCadence(next, prev, now)
-	row := stored{part: next, sealed: sealedNext, Meta: Meta{Version: old.Version + 1, SavedAt: store.MillisOf(now).Time()}}
+	row := stored{part: next, sealed: sealedNext, Version: old.Version + 1, SavedAt: store.MillisOf(now).Time()}
 	if werr := t.write(tx, &row); werr != nil {
 		return Saved{}, werr
 	}
@@ -220,11 +209,6 @@ func (t *Tables) afterWrite(tx *store.Tx, prev, next Part, now time.Time, saved 
 		}
 		saved.Rejudged, saved.Rejudges = n, true
 	}
-	if f, ok := droppedTag(prev, next); ok {
-		if err := t.hooks.PruneTags(tx, f.NamesTag); err != nil {
-			return err
-		}
-	}
 	if r := removed(prev, next); !r.empty() {
 		return t.hooks.Unconfigure(tx, r, now)
 	}
@@ -241,22 +225,6 @@ func rejudges(prev, next Part) bool {
 		return len(switchedOn(p, n))+len(switchedOff(p, n)) > 0
 	}
 	return next.PartName() == PartFilters && !reflect.DeepEqual(prev, next)
-}
-
-// droppedTag is next when it is a Filters part that no longer names a tag
-// prev named.
-func droppedTag(prev, next Part) (*Filters, bool) {
-	p, okPrev := prev.(*Filters)
-	n, okNext := next.(*Filters)
-	if !okPrev || !okNext {
-		return nil, false
-	}
-	for tag := range p.ExcludeTags {
-		if !n.NamesTag(tag) {
-			return n, true
-		}
-	}
-	return nil, false
 }
 
 // stampCadence sets a Checks part's CadenceChangedAt: now when its cadence
@@ -337,11 +305,11 @@ func partOf[P any, PP interface {
 	Part
 }](t *Tables, r *store.ReadTx) (P, error) {
 	p, err := t.Part(r, PP(new(P)).PartName())
-	if err != nil {
-		var zero P
-		return zero, err
+	if v, ok := p.(PP); ok && err == nil {
+		return *v, nil
 	}
-	return *p.(PP), nil
+	var zero P
+	return zero, err
 }
 
 // Connections reads the Connections part.

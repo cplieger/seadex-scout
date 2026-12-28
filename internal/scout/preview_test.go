@@ -11,6 +11,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/overrides"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/view"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
@@ -118,11 +119,11 @@ func TestPreviewOverride(t *testing.T) {
 
 	t.Run("a preview writes nothing", func(t *testing.T) {
 		f := newVerifyFixture(t)
-		changes, head := storeChanges(t, f.st), f.head(t)
+		rev, head := storetest.Rev(t, f.st.db), f.head(t)
 		stored, _ := f.copy(t)
 		f.preview(t, frierenOn(999, 1))
-		if got := storeChanges(t, f.st); got != changes {
-			t.Errorf("the preview recorded %d changes", got-changes)
+		if got := storetest.Rev(t, f.st.db); got != rev {
+			t.Errorf("the preview changed the store: rev %d, want %d", got, rev)
 		}
 		if got := f.head(t); got != head {
 			t.Errorf("seq head = %d, want %d", got, head)
@@ -134,7 +135,7 @@ func TestPreviewOverride(t *testing.T) {
 
 	t.Run("a copy whose files are unread previews as kept on both sides", func(t *testing.T) {
 		f := newVerifyFixture(t)
-		err := f.st.db.Write(t.Context(), opFixtureWrite, func(tx *store.Tx) error {
+		storetest.Write(t, f.st.db, func(tx *store.Tx) error {
 			it, _, err := f.st.t.Inputs.LibraryItem(tx.Read(), library.ArrSonarr, 7)
 			if err != nil {
 				return err
@@ -142,9 +143,6 @@ func TestPreviewOverride(t *testing.T) {
 			it.Failed = true
 			return f.st.t.Inputs.PutLibraryItem(tx, &it)
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
 		p := f.preview(t, frierenOn(123, 2))
 		for side, c := range map[string]view.Copy{"before": p.Before[frierenCopy], "after": p.After[frierenCopy]} {
 			if c.Shape != view.ShapeKept {
@@ -155,12 +153,9 @@ func TestPreviewOverride(t *testing.T) {
 
 	t.Run("a draft leaving the entry to a title lookup the memo cannot answer keeps both arrs", func(t *testing.T) {
 		f := newVerifyFixture(t)
-		err := f.st.db.Write(t.Context(), opFixtureWrite, func(tx *store.Tx) error {
+		storetest.Write(t, f.st.db, func(tx *store.Tx) error {
 			return f.st.t.Inputs.ReplaceMemo(tx, &match.Memo{})
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
 		p := f.preview(t, &mapping.Record{AniListID: frierenCopy.AniListID, SeasonKind: mapping.SeasonAbsent})
 		if b := p.Before[frierenCopy]; b.Shape != view.ShapeJudged {
 			t.Errorf("before shape = %q, want judged", b.Shape)

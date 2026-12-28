@@ -2,7 +2,7 @@ package arrwatch_test
 
 import (
 	"context"
-	"path/filepath"
+	"errors"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -11,33 +11,8 @@ import (
 	"github.com/cplieger/seadex-scout/internal/arrwatch"
 	"github.com/cplieger/seadex-scout/internal/grablog"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
-
-// openWatch is a watch over a store file in a temporary folder.
-func openWatch(t *testing.T) *arrwatch.Watch {
-	t.Helper()
-	s, err := store.NewSchema()
-	if err != nil {
-		t.Fatal(err)
-	}
-	g, err := grablog.Declare(s, time.Now, func(s string) string { return s })
-	if err != nil {
-		t.Fatal(err)
-	}
-	tables, err := arrwatch.Declare(s, arrwatch.Sources{Grabs: g, Redact: func(s string) string { return s }})
-	if err != nil {
-		t.Fatal(err)
-	}
-	st, err := store.Open(filepath.Join(t.TempDir(), "seadex-scout.db"), s, store.Options{Build: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
-	if err := st.Start(t.Context(), store.RestoreSteps{}, g.RebuildOpen); err != nil {
-		t.Fatalf("start transaction: %v", err)
-	}
-	return arrwatch.New(st, tables, time.Now)
-}
 
 // slowArr answers each read after took, or once ctx ends.
 type slowArr struct{ took time.Duration }
@@ -51,34 +26,16 @@ func (a slowArr) wait(ctx context.Context) error {
 	}
 }
 
-func (a slowArr) Queue(ctx context.Context) ([]arrwatch.QueueItem, error) { return nil, a.wait(ctx) }
+func (a slowArr) Queue(ctx context.Context) ([]grablog.QueueItem, error) { return nil, a.wait(ctx) }
 
-func (a slowArr) History(ctx context.Context, _ time.Time) ([]arrwatch.HistoryRecord, error) {
+func (a slowArr) History(ctx context.Context, _ time.Time) ([]grablog.HistoryRecord, error) {
 	return nil, a.wait(ctx)
 }
 
 func (a slowArr) Commands(ctx context.Context) error { return a.wait(ctx) }
 
-func idleWatch(t *testing.T) *arrwatch.Watch {
-	t.Helper()
-	s, err := store.NewSchema()
-	if err != nil {
-		t.Fatal(err)
-	}
-	g, err := grablog.Declare(s, time.Now, func(s string) string { return s })
-	if err != nil {
-		t.Fatal(err)
-	}
-	tables, err := arrwatch.Declare(s, arrwatch.Sources{Grabs: g, Redact: func(s string) string { return s }})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return arrwatch.New(nil, tables, time.Now)
-}
-
-// The watch beats its loop after every wake, before a full check has
-// completed too, so an idle watch holds its lease and a stopped one fails
-// once the lease passes.
+// The watch beats its loop after every wake, with no arr to read too, so an
+// idle watch holds its lease and a stopped one fails once the lease passes.
 func TestRunBeatsAfterEveryWake(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		loops, err := health.NewLoops(health.NewStatus(), health.LoopsOptions{})
@@ -93,15 +50,15 @@ func TestRunBeatsAfterEveryWake(t *testing.T) {
 		defer stopOwner()
 		go func() { _ = loops.Run(ownerCtx) }()
 
+		watch := newFixture(t).watch
 		ctx, stop := context.WithCancel(t.Context())
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			idleWatch(t).Run(ctx, arrwatch.Loop{
+			watch.Run(ctx, arrwatch.Loop{
 				Ticks:   lp.C(),
 				Beat:    lp.Beat,
 				Targets: func() []arrwatch.Target { return nil },
-				Ready:   func() bool { return false },
 			})
 		}()
 		time.Sleep(10 * arrwatch.Lease.Duration())
@@ -143,15 +100,15 @@ func TestSlowRoundBeatsAfterEveryCall(t *testing.T) {
 		go func() { _ = loops.Run(ownerCtx) }()
 
 		took := arrwatch.Lease.Duration() - 2*time.Minute
+		watch := newFixture(t).watch
 		ctx, stop := context.WithCancel(t.Context())
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			openWatch(t).Run(ctx, arrwatch.Loop{
+			watch.Run(ctx, arrwatch.Loop{
 				Ticks:   lp.C(),
 				Beat:    lp.Beat,
 				Targets: func() []arrwatch.Target { return []arrwatch.Target{{Name: "sonarr", Arr: slowArr{took}}} },
-				Ready:   func() bool { return true },
 			})
 		}()
 		for at := range 3 * took / time.Minute {
@@ -162,5 +119,80 @@ func TestSlowRoundBeatsAfterEveryCall(t *testing.T) {
 		}
 		stop()
 		<-done
+	})
+}
+
+// TestRounds: a round reads every enabled arr at once at the start, on a
+// tick and after a stored answer, and forgets what an arr turned off said.
+func TestRounds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		son, rad := &countingArr{}, &countingArr{}
+		targets := []arrwatch.Target{{Name: "sonarr", Arr: son}, {Name: "radarr", Arr: rad}}
+		ticks := make(chan time.Time)
+		ctx, stop := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			f.watch.Run(ctx, arrwatch.Loop{Ticks: ticks, Beat: func() {}, Targets: func() []arrwatch.Target { return targets }})
+		}()
+		want := func(why string, sonarrRounds, radarrRounds int, radarrHeard bool) {
+			t.Helper()
+			synctest.Wait()
+			if son.rounds != sonarrRounds || rad.rounds != radarrRounds {
+				t.Errorf("%s: sonarr was read %d times and radarr %d, want %d and %d", why, son.rounds, rad.rounds, sonarrRounds, radarrRounds)
+			}
+			storetest.Read(t, f.st, func(r *store.ReadTx) error {
+				g, err := f.log.Read(r)
+				if err == nil && (!g.Heard("sonarr") || g.Heard("radarr") != radarrHeard) {
+					t.Errorf("%s: heard sonarr %t, radarr %t; want true, %t", why, g.Heard("sonarr"), g.Heard("radarr"), radarrHeard)
+				}
+				return err
+			})
+		}
+		want("the start", 1, 1, true)
+		ticks <- time.Time{}
+		want("a tick", 2, 2, true)
+		storetest.Write(t, f.st, func(tx *store.Tx) error {
+			id, err := f.log.Request(tx, &grablog.Attempt{Copy: sonarr1, GUID: "g1"})
+			if err != nil {
+				return err
+			}
+			return f.log.Answer(tx, id, grablog.Answer{Code: grablog.AnswerGrabbed})
+		})
+		want("a stored answer", 3, 3, true)
+		targets = targets[:1]
+		ticks <- time.Time{}
+		want("a tick after radarr was turned off", 4, 3, false)
+		stop()
+		<-done
+	})
+}
+
+// countingArr answers every read at once with nothing, and counts its
+// rounds.
+type countingArr struct{ rounds int }
+
+func (*countingArr) Queue(context.Context) ([]grablog.QueueItem, error) { return nil, nil }
+
+func (*countingArr) History(context.Context, time.Time) ([]grablog.HistoryRecord, error) {
+	return nil, nil
+}
+
+func (a *countingArr) Commands(context.Context) error { a.rounds++; return nil }
+
+// A shutdown in the middle of the reads is no failed tick.
+func TestATickThatIsStoppedChangesNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.log.Heard("sonarr", []grablog.Download{{DownloadID: "H1", At: t0}})
+		ctx, stop := context.WithTimeout(t.Context(), 90*time.Second)
+		defer stop()
+		if err := f.watch.Tick(ctx, t0, "sonarr", slowArr{time.Minute}, func() {}); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("Tick = %v, want its context's end", err)
+		}
+		if n := storetest.Count(t, f.st, "health", ""); n != 0 || len(f.grabs()) != 1 {
+			t.Errorf("the stopped tick wrote %d components and left %d grabs, want none written and the one kept", n, len(f.grabs()))
+		}
 	})
 }

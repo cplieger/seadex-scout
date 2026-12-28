@@ -3,7 +3,6 @@ package storetest
 
 import (
 	"testing"
-	"time"
 
 	"github.com/cplieger/go/sqlitestore"
 	"github.com/cplieger/seadex-scout/internal/store"
@@ -27,11 +26,6 @@ func Open(t testing.TB, with ...func(*store.Options)) *store.Store {
 		}
 	})
 	return st
-}
-
-// Clock makes the store take its times from now.
-func Clock(now func() time.Time) func(*store.Options) {
-	return func(o *store.Options) { o.Now = now }
 }
 
 // File hands db the open file, for the faults of sqlitestore's storetest.

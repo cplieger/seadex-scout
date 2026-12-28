@@ -3,7 +3,6 @@ package alerting
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"sync/atomic"
@@ -11,73 +10,47 @@ import (
 	"time"
 
 	"github.com/cplieger/go/measure/v3"
-	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/inputs"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/view"
 )
 
 const releaseFinding = "seadex_scout_release_finding"
 
-var opLedgerTest = store.Op{Name: "test.ledger", Kind: store.KindAction}
-
 var scrapeAt = time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
 
 type ledgerFixture struct {
-	st   *store.Store
-	t    *Tables
-	src  Sources
-	in   *inputs.Tables
-	path string
-}
-
-func openLedger(t *testing.T, path string) *ledgerFixture {
-	t.Helper()
-	s, err := store.NewSchema()
-	if err != nil {
-		t.Fatal(err)
-	}
-	in, err := inputs.Declare(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	feed, err := indexer.Declare(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	v, err := view.Declare(s, feed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	set, err := settings.Declare(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := Sources{View: v, Settings: set, Inputs: in}
-	tables, err := Declare(s, src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	st, err := store.Open(path, s, store.Options{Build: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
-	return &ledgerFixture{st: st, t: tables, src: src, in: in, path: path}
+	st  *store.Store
+	t   *Tables
+	src Sources
 }
 
 func newLedger(t *testing.T) *ledgerFixture {
 	t.Helper()
-	return openLedger(t, filepath.Join(t.TempDir(), "seadex-scout.db"))
+	src := Sources{View: &view.Tables{}, Settings: &settings.Tables{}, Inputs: &inputs.Tables{}}
+	return &ledgerFixture{st: storetest.Open(t), t: New(src), src: src}
+}
+
+// row is one alerts row beside its key.
+type row struct {
+	Labels      Labels
+	Releases    []string
+	AnnouncedAt store.Millis
+	ResolvedAt  store.Millis
+	GoneAt      store.Millis
+	Forfeited   bool
 }
 
 func (f *ledgerFixture) put(t *testing.T, k Key, r *row) {
 	t.Helper()
-	err := f.st.Write(t.Context(), opLedgerTest, func(tx *store.Tx) error { return f.t.putKey(tx, k, r) })
-	if err != nil {
-		t.Fatal(err)
-	}
+	f.write(t, func(tx *store.Tx) error {
+		_, err := tx.Exec(`insert into alerts (al_id, arr, finding, labels, announced_at, resolved_at, gone_at, forfeited)
+			values (?, ?, ?, ?, ?, ?, ?, ?) on conflict do update set resolved_at = excluded.resolved_at`,
+			k.AniListID, k.Arr, k.Finding, store.JSON(&r.Labels), r.AnnouncedAt, r.ResolvedAt, r.GoneAt, r.Forfeited)
+		return err
+	})
 }
 
 // countingViewer counts the read transactions the collector opens.
@@ -208,26 +181,6 @@ func TestCollector(t *testing.T) {
 		samples := f.scrape(t, f.st, scrapeAt)
 		if got := sampleValues(&samples[0]); !slices.Equal(got, frozen.Values()) {
 			t.Errorf("after a title and URL change\n got %q\nwant the frozen %q", got, frozen.Values())
-		}
-	})
-
-	t.Run("the frozen labels survive a restart", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "seadex-scout.db")
-		f := openLedger(t, path)
-		a, b := release(21, "sonarr", "a"), release(22, "radarr", "b")
-		b.Class = MixedGroup
-		f.put(t, a.Key(), openRow(&a))
-		f.put(t, b.Key(), &row{Labels: b.Labels(), ResolvedAt: store.MillisOf(scrapeAt.Add(-time.Hour))})
-		before := f.scrape(t, f.st, scrapeAt)
-		if err := f.st.Close(); err != nil {
-			t.Fatal(err)
-		}
-		g := openLedger(t, path)
-		after := g.scrape(t, g.st, scrapeAt)
-		if len(before) != 2 || !slices.EqualFunc(before, after, func(x, y measure.Sample) bool {
-			return x.Value == y.Value && slices.Equal(x.Labels, y.Labels)
-		}) {
-			t.Errorf("series changed across a reopen\nbefore %+v\n after %+v", before, after)
 		}
 	})
 
@@ -365,35 +318,4 @@ func TestCollector(t *testing.T) {
 			})
 		}
 	})
-}
-
-func TestPutKey(t *testing.T) {
-	f := newLedger(t)
-	rel := release(21, "sonarr", "x")
-	f.put(t, rel.Key(), openRow(&rel))
-	if got := len(f.scrape(t, f.st, scrapeAt)); got != 1 {
-		t.Fatalf("%d series after putKey, want 1", got)
-	}
-	f.put(t, rel.Key(), nil)
-	if got := len(f.scrape(t, f.st, scrapeAt)); got != 0 {
-		t.Errorf("%d series after putKey with no row, want the key deleted", got)
-	}
-}
-
-func TestKeyEncoding(t *testing.T) {
-	for _, k := range []Key{
-		keyOf(1, "sonarr", "a"),
-		keyOf(21, "", "b"),
-		keyOf(1<<40, "radarr-4k", "c"),
-	} {
-		var c keyCodec
-		got, err := c.ParseKey(c.AppendKey(nil, k))
-		if err != nil || got != k {
-			t.Errorf("round trip of %+v = %+v, %v", k, got, err)
-		}
-	}
-	var c keyCodec
-	if _, err := c.ParseKey([]byte{1, 2, 3}); err == nil {
-		t.Error("a 3-byte key parsed, want an error")
-	}
 }

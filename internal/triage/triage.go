@@ -48,6 +48,16 @@ type Hooks struct {
 	Gate func(tx *store.Tx, k view.Key, now time.Time) error
 }
 
+// Tables is the one writer of the dismissals and the seen marks, over the
+// copies they guard.
+type Tables struct {
+	view  *view.Tables
+	hooks Hooks
+}
+
+// New returns the writer over v's copies.
+func New(v *view.Tables) *Tables { return &Tables{view: v} }
+
 // Bind sets the hooks every later Dismiss and ShowAgain calls; bind them
 // before the first one.
 func (t *Tables) Bind(h Hooks) { t.hooks = h }
@@ -66,16 +76,6 @@ func holdsFinding(c *view.Copy) bool {
 	}
 	return finding.Holds(c.Judged.Action)
 }
-
-// Tables is the one writer of the dismissals and the seen marks, over the
-// copies they guard.
-type Tables struct {
-	view  *view.Tables
-	hooks Hooks
-}
-
-// New returns the writer over v's copies.
-func New(v *view.Tables) *Tables { return &Tables{view: v} }
 
 const selectDismissals = "select al_id, arr, release_key, action, held_groups, at from dismissals "
 
@@ -239,7 +239,7 @@ func (t *Tables) MarkSeen(tx *store.Tx, userID string, seq uint64, now time.Time
 	if err != nil {
 		return Mark{}, err
 	}
-	if _, err := tx.ExecFor([]string{store.TopicLastSeen}, `insert into seen (user_id, seq, at) values (?, ?, ?)
+	if _, err = tx.ExecFor([]string{store.TopicLastSeen}, `insert into seen (user_id, seq, at) values (?, ?, ?)
 		on conflict (user_id) do update set prev_seq = seq, prev_at = at, seq = excluded.seq, at = excluded.at where excluded.seq > seq`,
 		userID, min(seq, head), store.MillisOf(now)); err != nil {
 		return Mark{}, err

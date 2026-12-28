@@ -22,9 +22,9 @@ import (
 	store "github.com/cplieger/seadex-scout/internal/boltstore"
 )
 
-// InitSeen writes a new account's seen mark in tx, the mark's own write.
-// userID is [UserKey] of the new account's ID.
-type InitSeen func(tx *store.Tx, userID string, now time.Time) error
+// InitSeen writes a new account's seen mark. userID is [UserKey] of the new
+// account's ID.
+type InitSeen func(ctx context.Context, userID string, now time.Time) error
 
 // UserKey is the form of a user's ID that keys the user's own rows in other
 // slices, triage's seen mark among them.
@@ -63,11 +63,6 @@ func (s *Store) write(ctx context.Context, fn func(v *txView) error) error {
 	})
 }
 
-// opSeen is a new account's seen mark, written apart from its creation:
-// the accounts tables are to move to a file of their own, and no write
-// spans two files.
-var opSeen = store.Op{Name: "accounts.seen", Kind: store.KindAction, Batch: true}
-
 // writeSeen writes userID's seen mark at the account's creation time, read
 // from the account: a setup that signs in stamps its event with the
 // session's time.
@@ -79,7 +74,7 @@ func (s *Store) writeSeen(ctx context.Context, userID int64) error {
 	if !found {
 		return fmt.Errorf("no account %d", userID)
 	}
-	return s.st.Write(ctx, opSeen, func(tx *store.Tx) error { return s.initSeen(tx, UserKey(userID), u.CreatedAt) })
+	return s.initSeen(ctx, UserKey(userID), u.CreatedAt)
 }
 
 func (s *Store) read(ctx context.Context, fn func(v *txView) error) error {

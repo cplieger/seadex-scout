@@ -43,7 +43,7 @@ func newCapRig(t *testing.T) *capRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l.SetEpoch([16]byte{0xca, 0xfe})
+	l.SetEpoch("epoch")
 	s, _ := testServer(t, &Config{Log: slog.New(slog.DiscardHandler), Deps: Deps{Live: l}, Auth: creds.tree()})
 	srv := httptest.NewTLSServer(s.Handler())
 	t.Cleanup(func() {
@@ -195,7 +195,7 @@ func TestStreamCapPerCredential(t *testing.T) {
 	held := rig.openN(t, streamsPerCredential, session)
 
 	wantHeldLimit(t, rig.connect(t, session))
-	rig.feed.RunProgress()
+	rig.feed.Notify(wire.KindRunProgress)
 	wantRunProgress(t, held)
 
 	t.Run("another credential opens", func(t *testing.T) {
@@ -222,7 +222,7 @@ func TestStreamCapInTotal(t *testing.T) {
 	key, _ := rig.creds.bearer(t, time.Time{}, wirespec.ScopeRead)
 	wantHeldLimit(t, rig.connect(t, key))
 	wantHeldLimit(t, rig.connect(t, rig.creds.ownerCaller(t)))
-	rig.feed.RunProgress()
+	rig.feed.Notify(wire.KindRunProgress)
 	wantRunProgress(t, held)
 
 	held[len(held)-1].close()

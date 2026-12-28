@@ -1,10 +1,8 @@
 package indexer
 
 import (
-	"path/filepath"
 	"testing"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
 
@@ -20,15 +18,10 @@ func TestGrabItem(t *testing.T) {
 		t.Fatalf("no tracker key for %s", guid)
 	}
 	entry := entryURL(154587)
-	fs := openFeedStore(t, filepath.Join(t.TempDir(), "feed.db"))
-	err := fs.st.Write(t.Context(), opTestPublish, func(tx *store.Tx) error {
-		return fs.tables.items.Put(tx.Tx, []byte(key), &itemRow{
-			Title: "[Group] Show - 01", GUID: guid, InfoURL: entry, SonarrTitle: "[Group] Show S01E01", SonarrGUID: twinGUID(guid),
-		})
+	fs := newFeedStore(t)
+	putItems(t, fs, journalItem{
+		Key: key, Title: "[Group] Show - 01", GUID: guid, InfoURL: entry, SonarrTitle: "[Group] Show S01E01", SonarrGUID: twinGUID(guid),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	cases := []struct {
 		name string
 		g    Grabbed
@@ -51,7 +44,7 @@ func TestGrabItem(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			var got string
-			err := fs.st.View(t.Context(), func(r *bolttable.ReadTx) (err error) {
+			err := fs.st.View(t.Context(), func(r *store.ReadTx) (err error) {
 				got, err = fs.tables.GrabItem(r, &tc.g)
 				return err
 			})

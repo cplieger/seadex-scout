@@ -117,7 +117,7 @@ type Batch struct {
 const BatchesKept = 7 * 24 * time.Hour
 
 // Prune deletes batches that ended BatchesKept ago; a running one has no end.
-var Prune = store.Prune("delete from grab_batches where id in (select id from grab_batches where ended_at > 0 and ended_at < ? limit ?)", BatchesKept)
+var Prune = store.Prune("delete from grab_batches where id in (select id from grab_batches where ended_at > 0 and ended_at < ? limit ?)", BatchesKept, store.TopicGrabBatch)
 
 // Tables is the one writer of the batches.
 type Tables struct {
@@ -190,9 +190,8 @@ func (t *Tables) SetLine(tx *store.Tx, id uint64, i int, l *Line) error {
 	}
 	next := *l
 	next.Copy = b.Lines[i].Copy
-	next.Offered.Rejections = t.redact.All(l.Offered.Rejections)
 	b.Lines[i] = next
-	return write(tx, &b)
+	return t.write(tx, &b)
 }
 
 const selectBatches = "select id, state, started_at, ended_at, body from grab_batches "
@@ -206,7 +205,12 @@ func scanBatch(scan store.Scan) (b Batch, err error) {
 	return b, err
 }
 
-func write(tx *store.Tx, b *Batch) error {
+// write stores b, every line's rejections through the rule held now: a line
+// carried along may quote what an earlier write did not know as a secret.
+func (t *Tables) write(tx *store.Tx, b *Batch) error {
+	for i := range b.Lines {
+		b.Lines[i].Offered.Rejections = t.redact.All(b.Lines[i].Offered.Rejections)
+	}
 	_, err := tx.ExecFor([]string{store.TopicGrabBatch}, "update grab_batches set state = ?, ended_at = ?, body = ? where id = ?",
 		string(b.State), store.MillisOrZero(b.Ended), store.JSON(b), b.ID)
 	return err
@@ -259,5 +263,5 @@ func (t *Tables) closeInterrupted(tx *store.Tx, b *Batch) error {
 	b.State, b.Ended = BatchInterrupted, t.now()
 	tx.Line(slog.LevelInfo, "grab batch finished", "batch", b.ID, "state", BatchInterrupted,
 		"copies", len(b.Lines), "interrupted", moved)
-	return write(tx, b)
+	return t.write(tx, b)
 }

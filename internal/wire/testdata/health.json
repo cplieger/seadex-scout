@@ -2,18 +2,6 @@
   "components": [
     {
       "since": "2026-11-09T12:00:00Z",
-      "episode": {
-        "started": "2026-11-09T12:00:00Z",
-        "failure": {
-          "code": "arr_unreachable",
-          "cause": "refused"
-        },
-        "component": "arr:sonarr",
-        "arr": "sonarr",
-        "reason": "walk_failed",
-        "worst": "failing",
-        "id": 12
-      },
       "failure": {
         "code": "arr_unreachable",
         "cause": "refused"
@@ -60,24 +48,14 @@
       "id": "store",
       "kind": "store",
       "state": "failing",
-      "reason": "store_corrupt",
-      "corrupt": [
-        "view.copies"
-      ]
+      "reason": "store_corrupt"
     }
   ],
   "notices": [
     {
       "at": "2026-11-09T14:30:00Z",
       "backup_at": "2026-11-09T12:00:00Z",
-      "kind": "store_restored",
-      "keys": [
-        {
-          "created_at": "2026-11-09T12:00:00Z",
-          "kind": "feed",
-          "name": "Sonarr"
-        }
-      ]
+      "kind": "store_restored"
     }
   ],
   "work": {

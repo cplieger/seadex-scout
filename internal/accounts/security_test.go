@@ -5,32 +5,10 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/account"
 	"github.com/cplieger/go/masked"
 	"github.com/cplieger/seadex-scout/internal/accounts"
 	"github.com/cplieger/seadex-scout/internal/settings"
 )
-
-// TestJudgedBetweenCommitAndSwaps pins the window a Security save leaves
-// between its commit and its swaps: a method judged there is judged on the
-// saved part, not on the values still published.
-func TestJudgedBetweenCommitAndSwaps(t *testing.T) {
-	sec := withOIDC("https://localhost:9118")
-	c := compose(t, sec)
-	owner := c.setUp(t)
-	registerPasskey(t, c, owner, "https://localhost:9118")
-	moved := sec
-	moved.PublicURL = "https://seadex.example.com"
-	c.savePart(t, &moved)
-	if id, _ := c.auth.Passkeys(); id != "localhost" {
-		t.Fatalf("the committed part is already published: RP ID %q", id)
-	}
-	got, err := c.auth.Service().UsableMethods(t.Context(), c.store, owner.User.ID,
-		account.MethodState{Rules: accounts.RulesOf(c.auth), RPID: "localhost"})
-	if err != nil || !got.HasPassword || got.PasskeyCount != 0 {
-		t.Errorf("UsableMethods before the swaps = %+v, %v; want the password and no passkey", got, err)
-	}
-}
 
 // TestPublishSecurity pins that a publish is one swap: every later
 // operation reads the new values, and one holding the old ones keeps them.

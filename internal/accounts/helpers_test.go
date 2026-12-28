@@ -1,6 +1,7 @@
 package accounts_test
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
 	"time"
@@ -23,16 +24,18 @@ func (*markRow) Canonicalize() {}
 
 // markWriter is an InitSeen that writes a mark row, calling before, when
 // set, in each run of the write.
-func markWriter(marks *bolttable.Table[uint64, markRow], before func(userID string)) accounts.InitSeen {
-	return func(tx *store.Tx, userID string, now time.Time) error {
-		if before != nil {
-			before(userID)
-		}
-		id, err := marks.NextID(tx.Tx)
-		if err != nil {
-			return err
-		}
-		return marks.Put(tx.Tx, id, &markRow{UserID: userID, At: store.MillisOf(now)})
+func markWriter(st *store.Store, marks *bolttable.Table[uint64, markRow], before func(userID string)) accounts.InitSeen {
+	return func(ctx context.Context, userID string, now time.Time) error {
+		return st.Write(ctx, store.Op{Name: "test.mark", Kind: store.KindAction}, func(tx *store.Tx) error {
+			if before != nil {
+				before(userID)
+			}
+			id, err := marks.NextID(tx.Tx)
+			if err != nil {
+				return err
+			}
+			return marks.Put(tx.Tx, id, &markRow{UserID: userID, At: store.MillisOf(now)})
+		})
 	}
 }
 
@@ -67,7 +70,7 @@ func openAt(t testing.TB, path string, opts store.Options) *opened {
 		t.Fatal(err)
 	}
 	o := &opened{st: st, t: tables, marks: marks, path: path}
-	o.s = accounts.New(st, tables, markWriter(marks, nil))
+	o.s = accounts.New(st, tables, markWriter(st, marks, nil))
 	t.Cleanup(func() { o.close(t) })
 	return o
 }

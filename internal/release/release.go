@@ -189,16 +189,15 @@ func Classify(in *Input) Release {
 	kind, reason := classifyKind(&nameEv, &notesEv)
 	resolution := cmp.Or(nameEv.resolution, notesEv.resolution)
 
-	return Release{
-		Group:       groupOrNoGroup(in.Group),
-		Tracker:     strings.TrimSpace(in.Tracker),
-		Resolution:  resolution,
-		Codec:       codec,
-		Kind:        kind,
-		TrackerType: tracker.TypeOf(in.Tracker),
-		Reason:      reason,
-		DualAudio:   in.DualAudio,
-	}
+	r := Labelled(in.Group, in.Tracker)
+	r.Resolution, r.Codec, r.Kind, r.Reason, r.DualAudio = resolution, codec, kind, reason, in.DualAudio
+	return r
+}
+
+// Labelled is a Release by its two labels alone, its group and its tracker:
+// what [Classify] says of them, without reading a file name.
+func Labelled(group, trackerName string) Release {
+	return Release{Group: groupOrNoGroup(group), Tracker: strings.TrimSpace(trackerName), TrackerType: tracker.TypeOf(trackerName)}
 }
 
 // detectResolution extracts the normalized resolution height from evidence

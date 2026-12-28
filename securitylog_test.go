@@ -1,14 +1,12 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 	"unicode"
@@ -18,7 +16,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/accounts"
 	"github.com/cplieger/seadex-scout/internal/accounts/authmount"
 	"github.com/cplieger/seadex-scout/internal/settings"
-	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -164,13 +161,7 @@ func TestSecurityLogAppend(t *testing.T) {
 }
 
 func TestSecurityLogRefusedSaveAppendsNothing(t *testing.T) {
-	var failSaves atomic.Bool
-	fault := harnessOptions{commitFault: func(ctx context.Context) error {
-		if op, _ := store.OpOf(ctx); op == settings.OpSave.Name && failSaves.Load() {
-			return errors.New("test: the save's commit fails")
-		}
-		return nil
-	}}
+	errSave := errors.New("test: the save fails")
 	moved := func(s *settings.Security) { s.PublicURL = domainURL }
 	t.Run("last_method", func(t *testing.T) {
 		p, sec := securityHarness(t, localURL, harnessOptions{})
@@ -201,46 +192,35 @@ func TestSecurityLogRefusedSaveAppendsNothing(t *testing.T) {
 		}
 		sameAppended(t, p.securityEntries(t)[before:])
 	})
-	t.Run("a failed commit", func(t *testing.T) {
-		p, sec := securityHarness(t, localURL, fault)
+	t.Run("a full disk", func(t *testing.T) {
+		p, sec := securityHarness(t, localURL, harnessOptions{})
 		before := len(p.securityEntries(t))
-		failSaves.Store(true)
+		p.armed.armOp(settings.OpSave.Name, errSave)
 		_, err := p.trySaveSettings(t, with(sec, moved))
-		failSaves.Store(false)
+		p.armed.disarm()
 		if err == nil {
 			t.Fatal("the save committed")
 		}
-		// The failed commit stopped the store; the log is read after the
-		// restart, from the file the next start opens.
-		restart := fault
-		restart.noSeed = true
-		p.reopen(t, restart)
+		p.reopen(t, harnessOptions{noSeed: true})
 		sameAppended(t, p.securityEntries(t)[before:])
 	})
 }
 
 func TestSecurityLogChangedFrame(t *testing.T) {
-	// settingsFrame is the next changed frame naming settings: the save's own
-	// commit, which also holds its appends.
-	settingsFrame := func(t *testing.T, s *harnessStream) []wire.ChangeKind {
+	// The save and its entry are two writes, each with a frame of its own.
+	next := func(t *testing.T, s *harnessStream, kind wire.ChangeKind) {
 		t.Helper()
 		for {
-			c, _ := s.nextChanged(t, 5*time.Second)
-			if slices.Contains(c.Kinds, wire.KindSettings) {
-				return c.Kinds
+			if c, _ := s.nextChanged(t, 5*time.Second); slices.Contains(c.Kinds, kind) {
+				return
 			}
 		}
 	}
 	p, sec := securityHarness(t, localURL, harnessOptions{})
 	s := p.openStream(t, p.ownerSession(t, time.Now()))
 	p.saveSettings(t, with(sec, func(s *settings.Security) { s.PublicURL = domainURL }))
-	if kinds := settingsFrame(t, s); !slices.Contains(kinds, wire.KindSecurityLog) {
-		t.Errorf("a save appending an entry sent kinds %v, want security_log among them", kinds)
-	}
-	p.saveSettings(t, with(sec, func(s *settings.Security) { s.PublicURL, s.SessionIdleMinutes = domainURL, 60 }))
-	if kinds := settingsFrame(t, s); slices.Contains(kinds, wire.KindSecurityLog) {
-		t.Errorf("a save appending nothing sent kinds %v, want no security_log", kinds)
-	}
+	next(t, s, wire.KindSettings)
+	next(t, s, wire.KindSecurityLog)
 }
 
 func TestSecurityLogRoute(t *testing.T) {

@@ -362,7 +362,7 @@ func (o *OIDC) normalizeMultiFactor() {
 			values = append(values, v)
 		}
 	}
-	o.MultiFactorValues = sortedSet(values)
+	o.MultiFactorValues = slices.Compact(slices.Sorted(slices.Values(values)))
 }
 
 // normalizeLabel stores the button label in its enforced form, the words

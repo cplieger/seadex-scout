@@ -3,42 +3,25 @@ package feedkeys_test
 import (
 	"bytes"
 	"errors"
-	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
 var t0 = time.Date(2026, 11, 8, 14, 0, 0, 0, time.UTC)
 
 type fixture struct {
-	st   *store.Store
-	fk   *feedkeys.Tables
-	path string
+	st *store.Store
+	fk *feedkeys.Tables
 }
 
 func openKeys(t *testing.T) *fixture {
 	t.Helper()
-	s, err := store.NewSchema()
-	if err != nil {
-		t.Fatal(err)
-	}
-	fk, err := feedkeys.Declare(s)
-	if err != nil {
-		t.Fatalf("Declare: %v", err)
-	}
-	path := filepath.Join(t.TempDir(), "seadex-scout.db")
-	st, err := store.Open(path, s, store.Options{Build: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
-	return &fixture{st: st, fk: fk, path: path}
+	return &fixture{st: storetest.Open(t), fk: &feedkeys.Tables{}}
 }
 
 func (f *fixture) write(t *testing.T, fn func(tx *store.Tx) error) error {
@@ -57,17 +40,12 @@ func (f *fixture) create(t *testing.T, k feedkeys.New, now time.Time) (uint64, e
 	return id, err
 }
 
-func (f *fixture) get(t *testing.T, id uint64) (feedkeys.Key, bool) {
+func (f *fixture) get(t *testing.T, id uint64) (k feedkeys.Key, found bool) {
 	t.Helper()
-	var k feedkeys.Key
-	var found bool
-	if err := f.st.View(t.Context(), func(r *bolttable.ReadTx) error {
-		var err error
+	storetest.Read(t, f.st, func(r *store.ReadTx) (err error) {
 		k, found, err = f.fk.Get(r, id)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})
 	return k, found
 }
 
@@ -150,14 +128,18 @@ func TestNamesUnique(t *testing.T) {
 			t.Errorf("Rename to its own name in another case = %v", err)
 		}
 	})
-	t.Run("a revoked key's name is free", func(t *testing.T) {
+	t.Run("a revoked key's name is free, and the revoked key cannot take a usable one's", func(t *testing.T) {
 		f := openKeys(t)
 		id, _ := f.create(t, sonarrKey(), t0)
-		if err := f.write(t, func(tx *store.Tx) error { return f.fk.Revoke(tx, id, t0) }); err != nil {
-			t.Fatal(err)
-		}
+		f.revoke(t, id)
 		if _, err := f.create(t, feedkeys.New{Name: "Sonarr", Hash: []byte("hash-2")}, t0); err != nil {
 			t.Errorf("Create after the revoke = %v", err)
+		}
+		if err := f.write(t, func(tx *store.Tx) error { return f.fk.Rename(tx, id, "Radarr") }); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.write(t, func(tx *store.Tx) error { return f.fk.Rename(tx, id, "sonarr") }); !errors.Is(err, feedkeys.ErrNameTaken) {
+			t.Errorf("Rename of the revoked key to the new key's name = %v, want ErrNameTaken", err)
 		}
 	})
 }
@@ -174,7 +156,7 @@ func TestRenameRevoke(t *testing.T) {
 		}
 	})
 
-	t.Run("revoke keeps the first revocation time and the hash still finds the key", func(t *testing.T) {
+	t.Run("revoke keeps the first revocation time and the hash", func(t *testing.T) {
 		f := openKeys(t)
 		id, _ := f.create(t, sonarrKey(), t0)
 		for _, at := range []time.Time{t0.Add(time.Hour), t0.Add(2 * time.Hour)} {
@@ -182,17 +164,11 @@ func TestRenameRevoke(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		var k feedkeys.Key
-		var found bool
-		if err := f.st.View(t.Context(), func(r *bolttable.ReadTx) error {
-			var err error
-			k, found, err = f.fk.ByHash(r, []byte("hash-1"))
-			return err
-		}); err != nil {
-			t.Fatal(err)
+		if k, _ := f.get(t, id); !k.RevokedAt.Equal(t0.Add(time.Hour)) {
+			t.Errorf("revoked at %v, want the first revocation %v", k.RevokedAt, t0.Add(time.Hour))
 		}
-		if !found || k.ID != id || !k.RevokedAt.Equal(t0.Add(time.Hour)) {
-			t.Errorf("ByHash = %+v, %v, want key %d revoked at %v", k, found, id, t0.Add(time.Hour))
+		if _, err := f.create(t, sonarrKey(), t0); !errors.Is(err, feedkeys.ErrDuplicateHash) {
+			t.Errorf("Create with the revoked key's hash = %v, want ErrDuplicateHash", err)
 		}
 	})
 
@@ -212,34 +188,9 @@ func TestRenameRevoke(t *testing.T) {
 		second := sonarrKey()
 		second.Name, second.Hash = "Radarr", []byte("hash-2")
 		b, _ := f.create(t, second, t0.Add(time.Minute))
-		var keys []feedkeys.Key
-		if err := f.st.View(t.Context(), func(r *bolttable.ReadTx) error {
-			var err error
-			keys, err = f.fk.List(r)
-			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
+		keys := f.keys(t)
 		if len(keys) != 2 || keys[0].ID != a || keys[1].ID != b {
 			t.Errorf("List = %+v, want %d then %d", keys, a, b)
 		}
 	})
-}
-
-func TestKeyNames(t *testing.T) {
-	f := openKeys(t)
-	kept, _ := f.create(t, feedkeys.New{Name: "Sonarr", Hash: storedHash("sonarr-key")}, t0)
-	revoked, _ := f.create(t, feedkeys.New{Name: "Radarr", Hash: storedHash("radarr-key")}, t0.Add(time.Hour))
-	f.revoke(t, revoked)
-	var names []store.RestoredKey
-	if err := f.write(t, func(tx *store.Tx) (err error) {
-		names, err = f.fk.KeyNames(tx)
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	want := []store.RestoredKey{{Kind: "feed", Name: "Sonarr", CreatedAt: t0}}
-	if !slices.Equal(names, want) {
-		t.Errorf("KeyNames = %v, want %v: only key %d reads the feed", names, want, kept)
-	}
 }

@@ -5,43 +5,44 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"path/filepath"
 	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/cplieger/arrapi/v4"
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/activity"
-	"github.com/cplieger/seadex-scout/internal/arrwalk"
-	"github.com/cplieger/seadex-scout/internal/arrwatch"
 	"github.com/cplieger/seadex-scout/internal/grablog"
-	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/view"
 )
 
-// benchRows fills the store so that one backup walk spans many point reads.
+// benchRows fills the store so that one backup spans many point reads.
 const benchRows = 200_000
+
+// quiet discards the log until b ends.
+func quiet(b *testing.B) {
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.DiscardHandler))
+	b.Cleanup(func() { slog.SetDefault(prev) })
+}
 
 // BenchmarkViewDuringBackup measures one point View read while Backup runs
 // in a loop and a writer commits.
 func BenchmarkViewDuringBackup(b *testing.B) {
-	dir := b.TempDir()
-	h := openHarness(b, filepath.Join(dir, "seadex-scout.db"), harnessOptions{backupDir: filepath.Join(dir, "backups")})
-	ctx := context.Background()
-	next := uint64(1)
-	for range benchRows / 10_000 {
-		if _, err := h.write(ctx, opTestPublish, keyRange(&next, 10_000)...); err != nil {
-			b.Fatal(err)
-		}
-	}
+	quiet(b)
+	backupDir := b.TempDir()
+	st := storetest.Open(b, func(o *store.Options) { o.BackupDir = backupDir })
+	storetest.Write(b, st, func(tx *store.Tx) error {
+		_, err := tx.Exec(`with recursive n(i) as (select 1 union all select i + 1 from n where i < ?)
+			insert into overrides (al_id, record, version, saved_at) select i, '{"title":"Series ' || i || '"}', 1, 1 from n`, benchRows)
+		return err
+	})
 
-	ctx, cancel := context.WithCancel(ctx)
+	ctx, cancel := context.WithCancel(b.Context())
 	var (
 		loops   sync.WaitGroup
 		backups atomic.Int64
@@ -57,30 +58,27 @@ func BenchmarkViewDuringBackup(b *testing.B) {
 		errMu.Unlock()
 		cancel()
 	}
-	// Timing starts after the first backup, so the loop's next walk is in
+	// Timing starts after the first backup, so the loop's next one is in
 	// flight from the first read on, even at -benchtime 1x.
 	started := make(chan struct{})
 	loops.Go(func() {
-		defer func() {
-			select {
-			case <-started:
-			default:
-				close(started)
-			}
-		}()
+		first := sync.OnceFunc(func() { close(started) })
+		defer first()
 		for ctx.Err() == nil {
-			if _, err := h.st.Backup(ctx, time.Now()); err != nil {
+			if _, err := st.Backup(ctx, time.Now()); err != nil {
 				fail(err)
 				return
 			}
-			if backups.Add(1) == 1 {
-				close(started)
-			}
+			backups.Add(1)
+			first()
 		}
 	})
 	loops.Go(func() {
-		for k := uint64(1); ctx.Err() == nil; k = k%benchRows + 1 {
-			if _, err := h.write(ctx, opTestProgress, k); err != nil {
+		for k := 1; ctx.Err() == nil; k = k%benchRows + 1 {
+			if err := st.Write(ctx, opHarness, func(tx *store.Tx) error {
+				_, err := tx.Exec("update overrides set version = version + 1 where al_id = ?", k)
+				return err
+			}); err != nil {
 				fail(err)
 				return
 			}
@@ -92,10 +90,10 @@ func BenchmarkViewDuringBackup(b *testing.B) {
 		b.Fatal(loopErr)
 	}
 
-	k := uint64(1)
+	k := 1
 	for b.Loop() {
-		err := h.st.View(ctx, func(r *bolttable.ReadTx) error {
-			_, _, err := h.derived.Get(r, k)
+		err := st.View(ctx, func(r *store.ReadTx) error {
+			_, err := store.Value[string](r, "select record from overrides where al_id = ?", k)
 			return err
 		})
 		if err != nil && ctx.Err() == nil {
@@ -127,9 +125,7 @@ func BenchmarkPublish(b *testing.B) {
 			name = "mapping release"
 		}
 		b.Run(name, func(b *testing.B) {
-			prev := slog.Default()
-			slog.SetDefault(slog.New(slog.DiscardHandler))
-			b.Cleanup(func() { slog.SetDefault(prev) })
+			quiet(b)
 			up := newUpstreamFakes(b)
 			p := newPassHarness(b, up, harnessOptions{})
 			f := libraryFixture{entries: map[int]int64{}}
@@ -170,117 +166,58 @@ func BenchmarkPublish(b *testing.B) {
 	}
 }
 
-// The activity benchmark's history: Sonarr's first read of 90 days, then a
-// year of grab records, and runs and problem episodes over its last 90 days.
+// The activity benchmark's history: every run the store keeps, one an hour,
+// and a busy week of grabs.
 const (
-	benchFirstReadDays = 90
-	benchGrabDays      = 365
-	benchGrabsADay     = 10
-	benchRunDays       = 90
+	benchRunDays   = 90
+	benchGrabsADay = 100
 )
 
 // BenchmarkActivity pages the read GET /api/v1/activity serves, from the head
-// to the end at the default limit, over the history above: the first read's
-// records folded into one row, hourly runs and a Sonarr problem episode
-// opened and ended every other day (tracked, never asserted).
+// to the end at the default limit, over the history above (tracked, never
+// asserted).
 func BenchmarkActivity(b *testing.B) {
-	prev := slog.Default()
-	slog.SetDefault(slog.New(slog.DiscardHandler))
-	b.Cleanup(func() { slog.SetDefault(prev) })
-	h := newHarness(b, harnessOptions{})
-	rd := h.reads()
-	ctx := context.Background()
-	start := time.Date(2025, 11, 1, 0, 0, 0, 0, time.UTC)
-	err := h.st.Write(ctx, opTestPublish, func(tx *store.Tx) error {
-		return h.app.watch.Commit(tx, library.ArrSonarr, benchFirstRead(start))
-	})
-	if err != nil {
-		b.Fatal(err)
-	}
-	for day := range benchGrabDays {
-		at := start.AddDate(0, 0, day)
-		err := h.st.Write(ctx, opTestPublish, func(tx *store.Tx) error {
-			if err := benchGrabs(tx, h.app.grabs, day, at); err != nil {
+	quiet(b)
+	now := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	same := func(s string) string { return s }
+	clock := func() time.Time { return now }
+	runs, grabs, st := passes.New(clock, same), grablog.New(same, clock), storetest.Open(b)
+	storetest.Write(b, st, func(tx *store.Tx) error {
+		for hour := range benchRunDays * 24 {
+			at := now.Add(-time.Duration(hour) * time.Hour)
+			if err := finishedRun(tx, runs, startedRun(passes.KindQuick, passes.SourceTimer, at), &passes.Finish{At: at, Result: passes.ResultOK}); err != nil {
 				return err
 			}
-			if day < benchGrabDays-benchRunDays {
-				return nil
-			}
-			return benchRunsAndProblem(tx, &h.app, day, at)
-		})
-		if err != nil {
-			b.Fatal(err)
 		}
+		return nil
+	})
+	var history []grablog.HistoryRecord
+	for i := range 7 * benchGrabsADay {
+		name := fmt.Sprintf("d%04d", i)
+		history = append(history, grablog.HistoryRecord{
+			Date: now.Add(-time.Duration(i) * 24 * time.Hour / benchGrabsADay), Event: grablog.EventGrabbed, ID: i + 1,
+			GUID: "guid-" + name, DownloadID: "dl-" + name, Title: "Title " + name, Item: 1 + i, Episode: 1,
+		})
 	}
+	ds := grablog.Downloads(now, history, nil)
+	for i := range ds {
+		ds[i].Copy = view.Key{Arr: library.ArrSonarr, AniListID: 1 + i}
+	}
+	grabs.Heard(library.ArrSonarr, ds)
+
+	log := activity.New(runs, grabs)
 	b.ReportAllocs()
 	rows := 0
 	for b.Loop() {
 		rows = 0
-		q := activity.Query{Limit: 50}
-		for {
+		for q := (activity.Query{Limit: 50}); ; {
 			var page activity.Page
-			err := h.st.View(ctx, func(r *bolttable.ReadTx) (err error) {
-				page, err = rd.Activity.Read(r, &q)
-				return err
-			})
-			if err != nil {
-				b.Fatal(err)
-			}
+			storetest.Read(b, st, func(r *store.ReadTx) (err error) { page, err = log.Read(r, &q); return err })
 			rows += len(page.Rows)
-			if page.Next() == nil {
+			if q.At = page.Next(); q.At == nil {
 				break
 			}
-			q.At = page.Next()
 		}
 	}
 	b.ReportMetric(float64(rows), "rows")
-}
-
-// benchFirstRead is a Sonarr first read at start whose history holds
-// benchGrabsADay grabs a day over the benchFirstReadDays before it.
-func benchFirstRead(start time.Time) *arrwatch.Reads {
-	rd := &arrwatch.Reads{Start: start}
-	from := start.AddDate(0, 0, -benchFirstReadDays)
-	for i := range benchFirstReadDays * benchGrabsADay {
-		name := fmt.Sprintf("b%04d", i)
-		rd.History = append(rd.History, arrwatch.HistoryRecord{
-			Date: from.Add(time.Duration(i) * 24 * time.Hour / benchGrabsADay), GUID: "guid-" + name, DownloadID: "dl-" + name,
-			Title: "Title " + name, Source: arrapi.SourceRSS, Event: arrwatch.EventGrabbed, ID: i + 1, Item: 1 + i%benchGrabsADay, Episode: 1,
-		})
-	}
-	return rd
-}
-
-// benchGrabs writes day's grab records, each of its own copy.
-func benchGrabs(tx *store.Tx, g *grablog.Tables, day int, at time.Time) error {
-	for i := range benchGrabsADay {
-		name := fmt.Sprintf("d%03d-%d", day, i)
-		_, err := g.Apply(tx, grablog.HistoryGrab{
-			Date: at, TickStart: at, Arr: "sonarr", Copy: view.Key{Arr: "sonarr", AniListID: 1 + day*benchGrabsADay + i},
-			GUID: "guid-" + name, DownloadID: "dl-" + name, Title: "Title " + name, Release: "release-" + name,
-		})
-		if err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// benchRunsAndProblem writes day's 24 hourly runs, and opens Sonarr's problem
-// episode on an even day and ends it on an odd one.
-func benchRunsAndProblem(tx *store.Tx, s *storeSchema, day int, at time.Time) error {
-	for hour := range 24 {
-		t := at.Add(time.Duration(hour) * time.Hour)
-		if err := finishedRun(tx, s.runs, startedRun(passes.KindQuick, passes.SourceTimer, t), &passes.Finish{At: t, Result: passes.ResultOK}); err != nil {
-			return err
-		}
-	}
-	facts := healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkComplete}
-	var fail *arrwalk.ArrFailure
-	if day%2 == 0 {
-		facts.Walk = healthstate.WalkFailed
-		fail = &arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable}
-	}
-	_, err := s.health.ObserveArr(tx, "sonarr", facts, fail, at)
-	return err
 }

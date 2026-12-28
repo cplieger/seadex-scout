@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="wire-version" content="0330046c6045c76d">
+<meta name="wire-version" content="b59ac541bd340372">
 <meta name="generator" content="wiregen">
 <title>seadex-scout 0</title>
 <!-- [html-validate-disable-next no-style-tag] -->
@@ -61,7 +61,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <h1>seadex-scout 0</h1>
 <dl>
 <dt>Wire version</dt>
-<dd><code>0330046c6045c76d</code></dd>
+<dd><code>b59ac541bd340372</code></dd>
 </dl>
 </header>
 <nav aria-label="Contents">
@@ -295,11 +295,9 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeGateHealth">Shape <code>GateHealth</code></a></li>
 <li><a href="#shapeGatePool">Shape <code>GatePool</code></a></li>
 <li><a href="#shapeGateState">Shape <code>GateState</code></a></li>
-<li><a href="#shapeGrabBackfill">Shape <code>GrabBackfill</code></a></li>
 <li><a href="#shapeGrabRecord">Shape <code>GrabRecord</code></a></li>
 <li><a href="#shapeGrabSource">Shape <code>GrabSource</code></a></li>
 <li><a href="#shapeGrabState">Shape <code>GrabState</code></a></li>
-<li><a href="#shapeGrabStep">Shape <code>GrabStep</code></a></li>
 <li><a href="#shapeHarvestLatch">Shape <code>HarvestLatch</code></a></li>
 <li><a href="#shapeHealth">Shape <code>Health</code></a></li>
 <li><a href="#shapeHealthDetail">Shape <code>HealthDetail</code></a></li>
@@ -350,7 +348,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapePassStarted">Shape <code>PassStarted</code></a></li>
 <li><a href="#shapePhaseDuration">Shape <code>PhaseDuration</code></a></li>
 <li><a href="#shapePlaceCause">Shape <code>PlaceCause</code></a></li>
-<li><a href="#shapeProblemEpisode">Shape <code>ProblemEpisode</code></a></li>
 <li><a href="#shapeProwlarrClass">Shape <code>ProwlarrClass</code></a></li>
 <li><a href="#shapeProwlarrDetail">Shape <code>ProwlarrDetail</code></a></li>
 <li><a href="#shapeProwlarrFailures">Shape <code>ProwlarrFailures</code></a></li>
@@ -363,12 +360,10 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeReportKind">Shape <code>ReportKind</code></a></li>
 <li><a href="#shapeReportLink">Shape <code>ReportLink</code></a></li>
 <li><a href="#shapeRestoreItem">Shape <code>RestoreItem</code></a></li>
-<li><a href="#shapeRestoredKey">Shape <code>RestoredKey</code></a></li>
 <li><a href="#shapeRunOutcome">Shape <code>RunOutcome</code></a></li>
 <li><a href="#shapeRunRow">Shape <code>RunRow</code></a></li>
 <li><a href="#shapeRunningPass">Shape <code>RunningPass</code></a></li>
 <li><a href="#shapeScope">Shape <code>Scope</code></a></li>
-<li><a href="#shapeSeaDexDetail">Shape <code>SeaDexDetail</code></a></li>
 <li><a href="#shapeSeaDexFilter">Shape <code>SeaDexFilter</code></a></li>
 <li><a href="#shapeSeaDexRecord">Shape <code>SeaDexRecord</code></a></li>
 <li><a href="#shapeSeaDexRelease">Shape <code>SeaDexRelease</code></a></li>
@@ -386,7 +381,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeSinceMark">Shape <code>SinceMark</code></a></li>
 <li><a href="#shapeSkippedArr">Shape <code>SkippedArr</code></a></li>
 <li><a href="#shapeStartKind">Shape <code>StartKind</code></a></li>
-<li><a href="#shapeStoreMismatch">Shape <code>StoreMismatch</code></a></li>
 <li><a href="#shapeStoreVerify">Shape <code>StoreVerify</code></a></li>
 <li><a href="#shapeTag">Shape <code>Tag</code></a></li>
 <li><a href="#shapeTagState">Shape <code>TagState</code></a></li>
@@ -477,10 +471,10 @@ footer { margin-top: 3rem; color: var(--muted); }
 </section>
 <section aria-labelledby="areaActivity">
 <h2 id="areaActivity">Area <code>activity</code></h2>
-<p>The activity log: passes, problems and grab records, newest first, one page at a time.</p>
+<p>The activity log: passes and the grabs of the last week, newest first, one page at a time.</p>
 <h3 id="opActivityList"><code>GET /api/v1/activity</code> activity.list</h3>
 <p>The activity log</p>
-<p>Finished runs, problem episodes and grab records, newest first in change order, one page at a time. kind, given once per kind, keeps pass, problem or grab rows; entry keeps one AniList id&#39;s grab records; since=mark keeps the rows above the owner&#39;s mark and adds totals.</p>
+<p>Finished runs and the grabs of the last week, newest first, one page at a time. kind, given once per kind, keeps pass or grab rows; entry keeps one AniList id&#39;s grabs; since=mark keeps the rows after the time of the owner&#39;s mark and adds totals.</p>
 <dl>
 <dt>Access</dt>
 <dd>an API key with scope <code>read</code></dd>
@@ -495,7 +489,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tbody>
 <tr><td><code>entry</code></td><td>query</td><td>no</td><td>integer</td><td><code>1</code> to <code>2147483647</code></td><td></td></tr>
 <tr><td><code>since</code></td><td>query</td><td>no</td><td><a href="#shapeSinceMark"><code>SinceMark</code></a></td><td></td><td></td></tr>
-<tr><td><code>kind</code></td><td>query</td><td>no</td><td>array of <a href="#shapeActivityFilter"><code>ActivityFilter</code></a></td><td><code>1</code> to <code>3</code> items; unique items; one name=value per element</td><td></td></tr>
+<tr><td><code>kind</code></td><td>query</td><td>no</td><td>array of <a href="#shapeActivityFilter"><code>ActivityFilter</code></a></td><td><code>1</code> to <code>2</code> items; unique items; one name=value per element</td><td></td></tr>
 <tr><td><code>cursor</code></td><td>query</td><td>no</td><td>string</td><td>at most <code>1416</code> bytes</td><td></td></tr>
 <tr><td><code>limit</code></td><td>query</td><td>no</td><td>integer</td><td><code>1</code> to <code>200</code></td><td></td></tr>
 </tbody>
@@ -535,7 +529,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
 <tr><td>503</td><td><code>sealing_key_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s sealing key to load, then retry.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
@@ -584,7 +578,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>500</td><td><code>internal_not_run</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.</td></tr>
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
@@ -633,7 +627,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>500</td><td><code>internal_not_run</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.</td></tr>
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
@@ -701,7 +695,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>500</td><td><code>internal_not_run</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.</td></tr>
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
@@ -766,7 +760,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>500</td><td><code>internal_not_run</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.</td></tr>
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
@@ -826,7 +820,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>500</td><td><code>internal_not_run</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.</td></tr>
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
@@ -896,7 +890,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>500</td><td><code>internal_not_run</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.</td></tr>
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
@@ -968,7 +962,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>500</td><td><code>internal_not_run</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.</td></tr>
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
@@ -978,7 +972,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <p>One AniList entry with its copies, a re-check of that entry, and a read-only check of its copies against their arrs.</p>
 <h3 id="opEntriesGet"><code>GET /api/v1/entries/{al_id}</code> entries.get</h3>
 <p>One AniList entry</p>
-<p>The entry&#39;s copies (hidden ones included), dismissals, SeaDex record, mapping, arr items, override and each copy&#39;s newest 20 grab records. 404 not_found when nothing the store holds names the id.</p>
+<p>The entry&#39;s copies (hidden ones included), dismissals, SeaDex record, mapping, arr items, override and each copy&#39;s grabs of the last week. 404 not_found when nothing the store holds names the id.</p>
 <dl>
 <dt>Access</dt>
 <dd>an API key with scope <code>read</code></dd>
@@ -1027,7 +1021,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>500</td><td><code>internal_not_run</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.</td></tr>
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
@@ -1090,7 +1084,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
 <tr><td>503</td><td><code>queue_full</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the running passes finish.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
@@ -1153,7 +1147,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
 <tr><td>503</td><td><code>queue_full</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the running passes finish.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
@@ -1163,7 +1157,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <p>The live stream of change events that tell the web UI which views to read again.</p>
 <h3 id="opEventsStream"><code>GET /api/v1/events</code> events.stream</h3>
 <p>Live change events</p>
-<p>A text/event-stream sending one changed frame per commit that changes a kind, {store_epoch, rev, kinds}, and {store_epoch, kinds} with no rev naming an in-memory kind: store_health when the store&#39;s own health changes, run_progress when the pass queue or the running pass&#39;s phase or step changes, after either of which GET /api/v1/health is read again. A caller holding (E, R) ignores a frame of epoch E with rev &lt;= R and otherwise reads again each view holding a kind the frame names; a frame of another epoch means reading every view again. Holding the stream is not session activity. It ends with its session or key: at a sign-out, revoke or expiry.</p>
+<p>A text/event-stream sending one changed frame per commit that changes a kind, {store_epoch, rev, kinds}, and {store_epoch, kinds} with no rev naming an in-memory kind: store_health when the store&#39;s own health changes, run_progress when the pass queue or the running pass&#39;s phase or step changes, gate_state when an upstream&#39;s gate changes, after each of which GET /api/v1/health is read again, and grabs when what an arr says of its downloads changes. A caller holding (E, R) ignores a frame of epoch E with rev &lt;= R and otherwise reads again each view holding a kind the frame names; a frame of another epoch means reading every view again. Holding the stream is not session activity. It ends with its session or key: at a sign-out, revoke or expiry.</p>
 <dl>
 <dt>Access</dt>
 <dd>an API key with scope <code>read</code>, not counted as session activity</dd>
@@ -1258,7 +1252,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>500</td><td><code>internal_not_run</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.</td></tr>
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
@@ -1329,7 +1323,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>500</td><td><code>internal_not_run</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.</td></tr>
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
@@ -1374,7 +1368,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>500</td><td><code>internal_not_run</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.</td></tr>
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
@@ -1441,7 +1435,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>500</td><td><code>internal_not_run</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.</td></tr>
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
@@ -1502,17 +1496,17 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>500</td><td><code>internal_not_run</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.</td></tr>
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
 </section>
 <section aria-labelledby="areaHealth">
 <h2 id="areaHealth">Area <code>health</code></h2>
-<p>Each health component&#39;s state and problem episodes, the notices that stand, and the pass queue.</p>
+<p>Each health component&#39;s state, the notices that stand, and the pass queue.</p>
 <h3 id="opHealthGet"><code>GET /api/v1/health/{component}</code> health.get</h3>
 <p>One health component</p>
-<p>The component named by an id from GET /api/v1/health, escaped as one path segment, with its problem episodes of the last 90 days. 404 not_found for an id the configuration does not hold.</p>
+<p>The component named by an id from GET /api/v1/health, escaped as one path segment, with the facts of its kind. 404 not_found for an id the configuration does not hold.</p>
 <dl>
 <dt>Access</dt>
 <dd>an API key with scope <code>read</code></dd>
@@ -1561,13 +1555,13 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>500</td><td><code>internal_not_run</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.</td></tr>
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
 <h3 id="opHealthList"><code>GET /api/v1/health</code> health.list</h3>
 <p>Every health component</p>
-<p>Each component&#39;s state, reason, since and open problem episode, with its arr failure where it has one, and the notices that stand, a store reset or restore of the last 7 days; and the executor&#39;s work from its memory: the running pass&#39;s id, kind, phase, step and start, and each queued request&#39;s id and kind.</p>
+<p>Each component&#39;s state, reason and since, with its arr failure where it has one, and the notices that stand, such as a store restore of the last 7 days; and the executor&#39;s work from its memory: the running pass&#39;s id, kind, phase, step and start, and each queued request&#39;s id and kind.</p>
 <dl>
 <dt>Access</dt>
 <dd>an API key with scope <code>read</code></dd>
@@ -1606,7 +1600,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>500</td><td><code>internal_not_run</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.</td></tr>
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
@@ -1669,7 +1663,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>500</td><td><code>internal_not_run</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.</td></tr>
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
@@ -1730,7 +1724,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>500</td><td><code>internal_not_run</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.</td></tr>
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
@@ -1797,7 +1791,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>500</td><td><code>internal_not_run</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.</td></tr>
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
@@ -1863,7 +1857,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>500</td><td><code>internal_not_run</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.</td></tr>
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
@@ -1933,7 +1927,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>500</td><td><code>internal_not_run</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.</td></tr>
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
@@ -2003,13 +1997,13 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>500</td><td><code>internal_not_run</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.</td></tr>
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
 <h3 id="opLibraryGet"><code>GET /api/v1/library</code> library.get</h3>
 <p>The library</p>
-<p>One page of the copies the query matches, in its order, each with its judgement, offers, current grab record, its dismissal while one is in force and whether it is new since the owner&#39;s mark. need, seen, arr, verdict and action are given once per value; alt absent reads the owner&#39;s Display setting. With q and no sort the rows come by rank: an equal AniList id, then a title prefix, then other matches.</p>
+<p>One page of the copies the query matches, in its order, each with its judgement, offers, current grab, its dismissal while one is in force and whether it is new since the owner&#39;s mark. need, seen, arr, verdict and action are given once per value; alt absent reads the owner&#39;s Display setting. With q and no sort the rows come by rank: an equal AniList id, then a title prefix, then other matches.</p>
 <dl>
 <dt>Access</dt>
 <dd>an API key with scope <code>read</code></dd>
@@ -2074,7 +2068,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
 <tr><td>503</td><td><code>sealing_key_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s sealing key to load, then retry.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
@@ -2178,7 +2172,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>500</td><td><code>internal_not_run</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.</td></tr>
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
@@ -2224,7 +2218,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>500</td><td><code>internal_not_run</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.</td></tr>
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
@@ -2290,7 +2284,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>500</td><td><code>internal_not_run</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.</td></tr>
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
@@ -2335,7 +2329,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>500</td><td><code>internal_not_run</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.</td></tr>
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
@@ -2403,7 +2397,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>500</td><td><code>internal_not_run</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.</td></tr>
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
@@ -2474,7 +2468,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>500</td><td><code>internal_not_run</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.</td></tr>
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
@@ -2605,7 +2599,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
 <tr><td>503</td><td><code>queue_full</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the running passes finish.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
@@ -2615,7 +2609,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <p>The releases the feed served, with each one&#39;s grab state, newest first, one page at a time.</p>
 <h3 id="opReleasesList"><code>GET /api/v1/releases</code> releases.list</h3>
 <p>The releases the feed served</p>
-<p>Feed items of the last 14 days with each copy they are for and that arr&#39;s current grab record, newest first, one page at a time; total and offset are counted over the same filters. A status naming no grab state, not_grabbed or unknown answers 400 bad_query.</p>
+<p>Feed items of the last 14 days with each copy they are for and that arr&#39;s current grab, newest first, one page at a time; total and offset are counted over the same filters. A copy is unknown while its arr has not answered. A status naming no grab state, not_grabbed or unknown answers 400 bad_query.</p>
 <dl>
 <dt>Access</dt>
 <dd>an API key with scope <code>read</code></dd>
@@ -2631,7 +2625,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>q</code></td><td>query</td><td>no</td><td>string</td><td>at most <code>200</code> bytes</td><td></td></tr>
 <tr><td><code>tracker</code></td><td>query</td><td>no</td><td><a href="#shapeTrackerFilter"><code>TrackerFilter</code></a></td><td></td><td></td></tr>
 <tr><td><code>library</code></td><td>query</td><td>no</td><td><a href="#shapeLibraryFilter"><code>LibraryFilter</code></a></td><td></td><td></td></tr>
-<tr><td><code>status</code></td><td>query</td><td>no</td><td>array of <a href="#shapeReleaseStatus"><code>ReleaseStatus</code></a></td><td><code>1</code> to <code>18</code> items; unique items; one name=value per element</td><td></td></tr>
+<tr><td><code>status</code></td><td>query</td><td>no</td><td>array of <a href="#shapeReleaseStatus"><code>ReleaseStatus</code></a></td><td><code>1</code> to <code>15</code> items; unique items; one name=value per element</td><td></td></tr>
 <tr><td><code>arr</code></td><td>query</td><td>no</td><td><a href="#shapeArr"><code>Arr</code></a></td><td></td><td></td></tr>
 <tr><td><code>seadex</code></td><td>query</td><td>no</td><td><a href="#shapeSeaDexFilter"><code>SeaDexFilter</code></a></td><td></td><td></td></tr>
 <tr><td><code>cursor</code></td><td>query</td><td>no</td><td>string</td><td>at most <code>1416</code> bytes</td><td></td></tr>
@@ -2673,7 +2667,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
 <tr><td>503</td><td><code>sealing_key_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s sealing key to load, then retry.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
@@ -2732,7 +2726,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>500</td><td><code>internal_not_run</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.</td></tr>
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
@@ -2870,7 +2864,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>500</td><td><code>internal_not_run</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.</td></tr>
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
@@ -2945,10 +2939,10 @@ footer { margin-top: 3rem; color: var(--muted); }
 </section>
 <section aria-labelledby="areaStore">
 <h2 id="areaStore">Area <code>store</code></h2>
-<p>A read-only check of the store, and a backup download, which holds every credential hash and needs a recent sign-in.</p>
+<p>A read-only check of the store, and a backup download, which needs a recent sign-in.</p>
 <h3 id="opStoreBackup"><code>GET /api/v1/store/backup</code> store.backup</h3>
 <p>Download a backup of the store</p>
-<p>A consistent copy of the store file, taken now, as an attachment named <code>seadex-scout-&lt;UTC&gt;.db</code>. It holds the device keys and every credential hash, so only the owner&#39;s session, signed in or confirmed within the last 10 minutes, may download it. One verify or backup download runs at a time; a download waits for the running one.</p>
+<p>A consistent copy of the store, taken now, as an attachment named <code>seadex-scout-&lt;UTC&gt;.db</code>: the settings, the overrides, the dismissals, the feed and the history, and each feed key&#39;s name, hash and first and last characters. It holds no account and no sign-in, which lie in a file of their own, no stored secret, and nothing the next full check reads again. Only the owner&#39;s session, signed in or confirmed within the last 10 minutes, may download it. One verify or backup download runs at a time; a download waits for the running one.</p>
 <dl>
 <dt>Access</dt>
 <dd>a signed-in session, authenticated recently, a person&#39;s own session and never an API key</dd>
@@ -2993,7 +2987,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 </table>
 <h3 id="opStoreVerify"><code>POST /api/v1/store/verify</code> store.verify</h3>
 <p>Verify the store</p>
-<p>Rescans every table and lists each table, index or counter whose stored state differs from its rows, repairing nothing. One verify or backup download runs at a time: a verify sent while one runs answers 409 job_running at once and changes nothing.</p>
+<p>Reads the whole store and lists each fault it finds, none in a sound one, repairing nothing. One verify or backup download runs at a time: a verify sent while one runs answers 409 job_running at once and changes nothing.</p>
 <dl>
 <dt>Access</dt>
 <dd>an API key with scope <code>admin</code></dd>
@@ -3045,7 +3039,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>500</td><td><code>internal_not_run</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.</td></tr>
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
@@ -3054,7 +3048,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <h2 id="areaTags">Area <code>tags</code></h2>
 <p>Every SeaDex tag with its torrent count and state.</p>
 <h3 id="opTagsList"><code>GET /api/v1/tags</code> tags.list</h3>
-<p>The SeaDex tag census</p>
+<p>SeaDex&#39;s tags</p>
 <p>Every SeaDex tag with its torrent count and state, most used first, and each tag the filters name.</p>
 <dl>
 <dt>Access</dt>
@@ -3094,7 +3088,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>500</td><td><code>internal_not_run</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.</td></tr>
 <tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
-<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Restart seadex-scout to rebuild derived state; restore /config from backup if it persists.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
@@ -3125,9 +3119,9 @@ footer { margin-top: 3rem; color: var(--muted); }
 </tbody>
 </table>
 <h3 id="shapeActivityFilter">Shape <code>ActivityFilter</code></h3>
-<p>Type: one of <code>&#34;pass&#34;</code>, <code>&#34;problem&#34;</code>, <code>&#34;grab&#34;</code></p>
+<p>Type: one of <code>&#34;pass&#34;</code>, <code>&#34;grab&#34;</code></p>
 <h3 id="shapeActivityKind">Shape <code>ActivityKind</code></h3>
-<p>Type: one of <code>&#34;pass&#34;</code>, <code>&#34;problem&#34;</code>, <code>&#34;grab&#34;</code>, <code>&#34;grab_backfill&#34;</code></p>
+<p>Type: one of <code>&#34;pass&#34;</code>, <code>&#34;grab&#34;</code></p>
 <h3 id="shapeActivityRow">Shape <code>ActivityRow</code></h3>
 <p>An answer may carry members not listed here; a client ignores them.</p>
 <table>
@@ -3136,12 +3130,9 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
 </thead>
 <tbody>
-<tr><td><code>backfill</code></td><td><a href="#shapeGrabBackfill"><code>GrabBackfill</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>grab</code></td><td><a href="#shapeGrabRecord"><code>GrabRecord</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>kind</code></td><td><a href="#shapeActivityKind"><code>ActivityKind</code></a></td><td>yes</td><td></td></tr>
-<tr><td><code>problem</code></td><td><a href="#shapeProblemEpisode"><code>ProblemEpisode</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>run</code></td><td><a href="#shapeRunRow"><code>RunRow</code></a></td><td>no</td><td></td></tr>
-<tr><td><code>seq</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
 </tbody>
 </table>
 <h3 id="shapeActivityTotals">Shape <code>ActivityTotals</code></h3>
@@ -3154,8 +3145,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tbody>
 <tr><td><code>copies_removed</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>grabs</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>problems_ended</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>problems_open</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
 </tbody>
 </table>
 <h3 id="shapeArr">Shape <code>Arr</code></h3>
@@ -3392,7 +3381,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <h3 id="shapeCancelState">Shape <code>CancelState</code></h3>
 <p>Type: one of <code>&#34;dropped&#34;</code>, <code>&#34;stopping&#34;</code></p>
 <h3 id="shapeChangeKind">Shape <code>ChangeKind</code></h3>
-<p>Type: one of <code>&#34;copy&#34;</code>, <code>&#34;entry&#34;</code>, <code>&#34;dismissal&#34;</code>, <code>&#34;grabs&#34;</code>, <code>&#34;grab_batch&#34;</code>, <code>&#34;runs&#34;</code>, <code>&#34;health&#34;</code>, <code>&#34;problems&#34;</code>, <code>&#34;last_seen&#34;</code>, <code>&#34;settings&#34;</code>, <code>&#34;overrides&#34;</code>, <code>&#34;feed_keys&#34;</code>, <code>&#34;security_log&#34;</code>, <code>&#34;feed&#34;</code>, <code>&#34;upstream&#34;</code>, <code>&#34;tags&#34;</code>, <code>&#34;arr_tags&#34;</code>, <code>&#34;store_health&#34;</code>, <code>&#34;run_progress&#34;</code>, <code>&#34;gate_state&#34;</code></p>
+<p>Type: one of <code>&#34;copy&#34;</code>, <code>&#34;entry&#34;</code>, <code>&#34;dismissal&#34;</code>, <code>&#34;grabs&#34;</code>, <code>&#34;grab_batch&#34;</code>, <code>&#34;runs&#34;</code>, <code>&#34;health&#34;</code>, <code>&#34;last_seen&#34;</code>, <code>&#34;settings&#34;</code>, <code>&#34;overrides&#34;</code>, <code>&#34;feed_keys&#34;</code>, <code>&#34;security_log&#34;</code>, <code>&#34;feed&#34;</code>, <code>&#34;upstream&#34;</code>, <code>&#34;arr_tags&#34;</code>, <code>&#34;store_health&#34;</code>, <code>&#34;run_progress&#34;</code>, <code>&#34;gate_state&#34;</code></p>
 <h3 id="shapeChanged">Shape <code>Changed</code></h3>
 <p>An answer may carry members not listed here; a client ignores them.</p>
 <table>
@@ -3440,8 +3429,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tbody>
 <tr><td><code>arr</code></td><td><a href="#shapeArr"><code>Arr</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>condition</code></td><td>string</td><td>no</td><td></td></tr>
-<tr><td><code>corrupt</code></td><td>array of string</td><td>no</td><td></td></tr>
-<tr><td><code>episode</code></td><td><a href="#shapeProblemEpisode"><code>ProblemEpisode</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>failure</code></td><td><a href="#shapeArrFailure"><code>ArrFailure</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>gate</code></td><td><a href="#shapeGateState"><code>GateState</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>id</code></td><td>string</td><td>yes</td><td></td></tr>
@@ -4126,21 +4113,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>until</code></td><td>string</td><td>no</td><td>format <code>&#34;date-time&#34;</code></td></tr>
 </tbody>
 </table>
-<h3 id="shapeGrabBackfill">Shape <code>GrabBackfill</code></h3>
-<p>An answer may carry members not listed here; a client ignores them.</p>
-<table>
-<caption>Members of GrabBackfill</caption>
-<thead>
-<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
-</thead>
-<tbody>
-<tr><td><code>arr</code></td><td><a href="#shapeArr"><code>Arr</code></a></td><td>yes</td><td></td></tr>
-<tr><td><code>at</code></td><td>string</td><td>yes</td><td>format <code>&#34;date-time&#34;</code></td></tr>
-<tr><td><code>count</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>oldest</code></td><td>string</td><td>yes</td><td>format <code>&#34;date-time&#34;</code></td></tr>
-<tr><td><code>top_id</code></td><td>integer</td><td>yes</td><td><code>1</code> to <code>9007199254740991</code></td></tr>
-</tbody>
-</table>
 <h3 id="shapeGrabRecord">Shape <code>GrabRecord</code></h3>
 <p>An answer may carry members not listed here; a client ignores them.</p>
 <table>
@@ -4151,25 +4123,18 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tbody>
 <tr><td><code>al_id</code></td><td>integer</td><td>no</td><td><code>1</code> to <code>2147483647</code></td></tr>
 <tr><td><code>arr</code></td><td><a href="#shapeArr"><code>Arr</code></a></td><td>yes</td><td></td></tr>
-<tr><td><code>baseline</code></td><td>boolean</td><td>yes</td><td></td></tr>
-<tr><td><code>created_at</code></td><td>string</td><td>yes</td><td>format <code>&#34;date-time&#34;</code></td></tr>
-<tr><td><code>end_message</code></td><td>string</td><td>no</td><td></td></tr>
-<tr><td><code>ended_at</code></td><td>string</td><td>no</td><td>format <code>&#34;date-time&#34;</code></td></tr>
-<tr><td><code>episode_count</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
+<tr><td><code>at</code></td><td>string</td><td>no</td><td>format <code>&#34;date-time&#34;</code></td></tr>
 <tr><td><code>failure</code></td><td><a href="#shapeArrFailure"><code>ArrFailure</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>grabbed_at</code></td><td>string</td><td>no</td><td>format <code>&#34;date-time&#34;</code></td></tr>
-<tr><td><code>id</code></td><td>integer</td><td>yes</td><td><code>1</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>imported_count</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
+<tr><td><code>id</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>in_progress</code></td><td>boolean</td><td>yes</td><td></td></tr>
 <tr><td><code>indexer</code></td><td>string</td><td>no</td><td></td></tr>
 <tr><td><code>item</code></td><td>integer</td><td>no</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
+<tr><td><code>message</code></td><td>string</td><td>no</td><td></td></tr>
 <tr><td><code>progress</code></td><td>integer</td><td>no</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>rejections</code></td><td>array of string</td><td>no</td><td></td></tr>
-<tr><td><code>seq</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>source</code></td><td><a href="#shapeGrabSource"><code>GrabSource</code></a></td><td>yes</td><td></td></tr>
 <tr><td><code>state</code></td><td><a href="#shapeGrabState"><code>GrabState</code></a></td><td>yes</td><td></td></tr>
-<tr><td><code>state_at</code></td><td>string</td><td>yes</td><td>format <code>&#34;date-time&#34;</code></td></tr>
-<tr><td><code>step</code></td><td><a href="#shapeGrabStep"><code>GrabStep</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>step_message</code></td><td>array of string</td><td>no</td><td></td></tr>
 <tr><td><code>tier</code></td><td>string</td><td>no</td><td></td></tr>
 <tr><td><code>title</code></td><td>string</td><td>yes</td><td></td></tr>
@@ -4178,9 +4143,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <h3 id="shapeGrabSource">Shape <code>GrabSource</code></h3>
 <p>Type: one of <code>&#34;ui&#34;</code>, <code>&#34;feed&#34;</code>, <code>&#34;arr&#34;</code></p>
 <h3 id="shapeGrabState">Shape <code>GrabState</code></h3>
-<p>Type: one of <code>&#34;sending&#34;</code>, <code>&#34;unconfirmed&#34;</code>, <code>&#34;grabbed&#34;</code>, <code>&#34;downloading&#34;</code>, <code>&#34;downloaded&#34;</code>, <code>&#34;import_blocked&#34;</code>, <code>&#34;download_failed&#34;</code>, <code>&#34;not_in_queue&#34;</code>, <code>&#34;never_queued&#34;</code>, <code>&#34;untracked&#34;</code>, <code>&#34;imported&#34;</code>, <code>&#34;failed&#34;</code>, <code>&#34;ignored&#34;</code>, <code>&#34;replaced&#34;</code>, <code>&#34;refused&#34;</code>, <code>&#34;not_seen&#34;</code></p>
-<h3 id="shapeGrabStep">Shape <code>GrabStep</code></h3>
-<p>Type: one of <code>&#34;downloading&#34;</code>, <code>&#34;downloaded&#34;</code>, <code>&#34;import_blocked&#34;</code>, <code>&#34;download_failed&#34;</code></p>
+<p>Type: one of <code>&#34;sending&#34;</code>, <code>&#34;unconfirmed&#34;</code>, <code>&#34;grabbed&#34;</code>, <code>&#34;downloading&#34;</code>, <code>&#34;downloaded&#34;</code>, <code>&#34;import_blocked&#34;</code>, <code>&#34;download_failed&#34;</code>, <code>&#34;not_in_queue&#34;</code>, <code>&#34;imported&#34;</code>, <code>&#34;failed&#34;</code>, <code>&#34;ignored&#34;</code>, <code>&#34;refused&#34;</code>, <code>&#34;not_seen&#34;</code></p>
 <h3 id="shapeHarvestLatch">Shape <code>HarvestLatch</code></h3>
 <p>Type: one of <code>&#34;malformed&#34;</code>, <code>&#34;rejected&#34;</code>, <code>&#34;no_progress&#34;</code></p>
 <h3 id="shapeHealth">Shape <code>Health</code></h3>
@@ -4212,10 +4175,8 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>build</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>component</code></td><td><a href="#shapeComponent"><code>Component</code></a></td><td>yes</td><td></td></tr>
 <tr><td><code>credentials</code></td><td><a href="#shapeCredentialsDetail"><code>CredentialsDetail</code></a></td><td>no</td><td></td></tr>
-<tr><td><code>episodes</code></td><td>array of <a href="#shapeProblemEpisode"><code>ProblemEpisode</code></a> or null</td><td>yes</td><td></td></tr>
 <tr><td><code>prowlarr</code></td><td><a href="#shapeProwlarrDetail"><code>ProwlarrDetail</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>rev</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>seadex</code></td><td><a href="#shapeSeaDexDetail"><code>SeaDexDetail</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>seq</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>store_epoch</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>walk</code></td><td><a href="#shapeArrWalkDetail"><code>ArrWalkDetail</code></a></td><td>no</td><td></td></tr>
@@ -4468,7 +4429,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tbody>
 <tr><td><code>at</code></td><td>string</td><td>no</td><td>format <code>&#34;date-time&#34;</code></td></tr>
 <tr><td><code>backup_at</code></td><td>string</td><td>no</td><td>format <code>&#34;date-time&#34;</code></td></tr>
-<tr><td><code>keys</code></td><td>array of <a href="#shapeRestoredKey"><code>RestoredKey</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>kind</code></td><td><a href="#shapeNoticeKind"><code>NoticeKind</code></a></td><td>yes</td><td></td></tr>
 </tbody>
 </table>
@@ -4690,25 +4650,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 </table>
 <h3 id="shapePlaceCause">Shape <code>PlaceCause</code></h3>
 <p>Type: one of <code>&#34;not_placed&#34;</code>, <code>&#34;order_no_mapping_id&#34;</code>, <code>&#34;order_no_sonarr_id&#34;</code>, <code>&#34;order_not_in_order&#34;</code></p>
-<h3 id="shapeProblemEpisode">Shape <code>ProblemEpisode</code></h3>
-<p>An answer may carry members not listed here; a client ignores them.</p>
-<table>
-<caption>Members of ProblemEpisode</caption>
-<thead>
-<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
-</thead>
-<tbody>
-<tr><td><code>arr</code></td><td><a href="#shapeArr"><code>Arr</code></a></td><td>no</td><td></td></tr>
-<tr><td><code>component</code></td><td>string</td><td>yes</td><td></td></tr>
-<tr><td><code>condition</code></td><td>string</td><td>no</td><td></td></tr>
-<tr><td><code>ended</code></td><td>string</td><td>no</td><td>format <code>&#34;date-time&#34;</code></td></tr>
-<tr><td><code>failure</code></td><td><a href="#shapeArrFailure"><code>ArrFailure</code></a></td><td>no</td><td></td></tr>
-<tr><td><code>id</code></td><td>integer</td><td>yes</td><td><code>1</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>reason</code></td><td>string</td><td>no</td><td></td></tr>
-<tr><td><code>started</code></td><td>string</td><td>yes</td><td>format <code>&#34;date-time&#34;</code></td></tr>
-<tr><td><code>worst</code></td><td><a href="#shapeHealthState"><code>HealthState</code></a></td><td>yes</td><td></td></tr>
-</tbody>
-</table>
 <h3 id="shapeProwlarrClass">Shape <code>ProwlarrClass</code></h3>
 <p>Type: one of <code>&#34;credentials&#34;</code>, <code>&#34;rate_limited&#34;</code>, <code>&#34;malformed&#34;</code>, <code>&#34;rejected&#34;</code>, <code>&#34;unavailable&#34;</code></p>
 <h3 id="shapeProwlarrDetail">Shape <code>ProwlarrDetail</code></h3>
@@ -4788,7 +4729,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 </tbody>
 </table>
 <h3 id="shapeReleaseStatus">Shape <code>ReleaseStatus</code></h3>
-<p>Type: one of <code>&#34;not_grabbed&#34;</code>, <code>&#34;sending&#34;</code>, <code>&#34;unconfirmed&#34;</code>, <code>&#34;grabbed&#34;</code>, <code>&#34;downloading&#34;</code>, <code>&#34;downloaded&#34;</code>, <code>&#34;import_blocked&#34;</code>, <code>&#34;download_failed&#34;</code>, <code>&#34;not_in_queue&#34;</code>, <code>&#34;never_queued&#34;</code>, <code>&#34;untracked&#34;</code>, <code>&#34;imported&#34;</code>, <code>&#34;failed&#34;</code>, <code>&#34;ignored&#34;</code>, <code>&#34;replaced&#34;</code>, <code>&#34;refused&#34;</code>, <code>&#34;not_seen&#34;</code>, <code>&#34;unknown&#34;</code></p>
+<p>Type: one of <code>&#34;not_grabbed&#34;</code>, <code>&#34;sending&#34;</code>, <code>&#34;unconfirmed&#34;</code>, <code>&#34;grabbed&#34;</code>, <code>&#34;downloading&#34;</code>, <code>&#34;downloaded&#34;</code>, <code>&#34;import_blocked&#34;</code>, <code>&#34;download_failed&#34;</code>, <code>&#34;not_in_queue&#34;</code>, <code>&#34;imported&#34;</code>, <code>&#34;failed&#34;</code>, <code>&#34;ignored&#34;</code>, <code>&#34;refused&#34;</code>, <code>&#34;not_seen&#34;</code>, <code>&#34;unknown&#34;</code></p>
 <h3 id="shapeReleases">Shape <code>Releases</code></h3>
 <p>An answer may carry members not listed here; a client ignores them.</p>
 <table>
@@ -4833,19 +4774,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tbody>
 <tr><td><code>al_id</code></td><td>integer</td><td>yes</td><td><code>1</code> to <code>2147483647</code></td></tr>
 <tr><td><code>arr</code></td><td><a href="#shapeArr"><code>Arr</code></a></td><td>yes</td><td></td></tr>
-</tbody>
-</table>
-<h3 id="shapeRestoredKey">Shape <code>RestoredKey</code></h3>
-<p>An answer may carry members not listed here; a client ignores them.</p>
-<table>
-<caption>Members of RestoredKey</caption>
-<thead>
-<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
-</thead>
-<tbody>
-<tr><td><code>created_at</code></td><td>string</td><td>yes</td><td>format <code>&#34;date-time&#34;</code></td></tr>
-<tr><td><code>kind</code></td><td>string</td><td>yes</td><td></td></tr>
-<tr><td><code>name</code></td><td>string</td><td>yes</td><td></td></tr>
 </tbody>
 </table>
 <h3 id="shapeRunOutcome">Shape <code>RunOutcome</code></h3>
@@ -4898,17 +4826,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 </table>
 <h3 id="shapeScope">Shape <code>Scope</code></h3>
 <p>Type: one of <code>&#34;season&#34;</code>, <code>&#34;episodes&#34;</code></p>
-<h3 id="shapeSeaDexDetail">Shape <code>SeaDexDetail</code></h3>
-<p>An answer may carry members not listed here; a client ignores them.</p>
-<table>
-<caption>Members of SeaDexDetail</caption>
-<thead>
-<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
-</thead>
-<tbody>
-<tr><td><code>tags_dropped</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-</tbody>
-</table>
 <h3 id="shapeSeaDexFilter">Shape <code>SeaDexFilter</code></h3>
 <p>Type: one of <code>&#34;best&#34;</code>, <code>&#34;alt&#34;</code></p>
 <h3 id="shapeSeaDexRecord">Shape <code>SeaDexRecord</code></h3>
@@ -5078,20 +4995,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 </table>
 <h3 id="shapeStartKind">Shape <code>StartKind</code></h3>
 <p>Type: one of <code>&#34;tick&#34;</code>, <code>&#34;reconcile&#34;</code>, <code>&#34;reevaluate&#34;</code></p>
-<h3 id="shapeStoreMismatch">Shape <code>StoreMismatch</code></h3>
-<p>An answer may carry members not listed here; a client ignores them.</p>
-<table>
-<caption>Members of StoreMismatch</caption>
-<thead>
-<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
-</thead>
-<tbody>
-<tr><td><code>extra</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>missing</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>name</code></td><td>string</td><td>yes</td><td></td></tr>
-<tr><td><code>undecodable</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-</tbody>
-</table>
 <h3 id="shapeStoreVerify">Shape <code>StoreVerify</code></h3>
 <p>An answer may carry members not listed here; a client ignores them.</p>
 <table>
@@ -5100,7 +5003,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
 </thead>
 <tbody>
-<tr><td><code>mismatches</code></td><td>array of <a href="#shapeStoreMismatch"><code>StoreMismatch</code></a> or null</td><td>yes</td><td></td></tr>
+<tr><td><code>faults</code></td><td>array of string or null</td><td>yes</td><td></td></tr>
 </tbody>
 </table>
 <h3 id="shapeTag">Shape <code>Tag</code></h3>
@@ -5112,15 +5015,13 @@ footer { margin-top: 3rem; color: var(--muted); }
 </thead>
 <tbody>
 <tr><td><code>count</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
-<tr><td><code>first_seen</code></td><td>string</td><td>no</td><td>format <code>&#34;date-time&#34;</code></td></tr>
-<tr><td><code>gone_since</code></td><td>string</td><td>no</td><td>format <code>&#34;date-time&#34;</code></td></tr>
 <tr><td><code>label</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>state</code></td><td><a href="#shapeTagState"><code>TagState</code></a></td><td>yes</td><td></td></tr>
 <tr><td><code>tag</code></td><td>string</td><td>yes</td><td></td></tr>
 </tbody>
 </table>
 <h3 id="shapeTagState">Shape <code>TagState</code></h3>
-<p>Type: one of <code>&#34;in_use&#34;</code>, <code>&#34;no_longer_used&#34;</code>, <code>&#34;not_seen&#34;</code></p>
+<p>Type: one of <code>&#34;in_use&#34;</code>, <code>&#34;not_in_seadex&#34;</code></p>
 <h3 id="shapeTags">Shape <code>Tags</code></h3>
 <p>An answer may carry members not listed here; a client ignores them.</p>
 <table>
@@ -5183,7 +5084,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 </section>
 </main>
 <footer>
-<p>Generated by wiregen from the OpenAPI document; wire version <code>0330046c6045c76d</code>.</p>
+<p>Generated by wiregen from the OpenAPI document; wire version <code>b59ac541bd340372</code>.</p>
 </footer>
 </body>
 </html>

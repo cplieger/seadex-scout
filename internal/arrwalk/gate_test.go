@@ -52,6 +52,7 @@ func TestGateAnswer(t *testing.T) {
 		{name: "dns", err: dnsErr(), want: callgate.Answer{Kind: callgate.Transient, Cause: httpclient.CauseDNS}},
 		{name: "deadline", err: context.DeadlineExceeded, want: callgate.Answer{Kind: callgate.Transient, Cause: httpclient.CauseTimeout}},
 		{name: "unnamed transport error", err: errors.New("boom"), want: callgate.Answer{Kind: callgate.Transient, Cause: httpclient.CauseUnknown}},
+		{name: "no episode list of any series", err: fmt.Errorf("walking sonarr: %w", &EpisodeBudgetError{Failed: 5, Kept: 9}), want: callgate.Answer{Kind: callgate.OK}},
 		{name: "canceled", err: context.Canceled, want: callgate.Answer{Kind: callgate.OK}},
 	}
 	for _, tc := range cases {

@@ -1,17 +1,16 @@
 package view_test
 
 import (
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/view"
 )
 
-var opTest = store.Op{Name: "test.view", Kind: store.KindPublish}
+var opTest = store.Op{Name: "test.view"}
 
 type fixture struct {
 	st *store.Store
@@ -20,82 +19,34 @@ type fixture struct {
 
 func openStore(t *testing.T) *fixture {
 	t.Helper()
-	s, err := store.NewSchema()
-	if err != nil {
-		t.Fatal(err)
-	}
-	v, err := view.Declare(s, nil)
-	if err != nil {
-		t.Fatalf("Declare: %v", err)
-	}
-	st, err := store.Open(filepath.Join(t.TempDir(), "seadex-scout.db"), s, store.Options{Build: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
-	return &fixture{st: st, v: v}
+	return &fixture{st: storetest.Open(t), v: &view.Tables{}}
 }
 
-// put writes c as k's row at now in its own transaction and returns the
-// change and the transaction's seq, 0 when it stamped none.
-func (f *fixture) put(t *testing.T, k view.Key, c view.Copy, o view.PutOptions) (view.Change, uint64) {
+// put writes c as k's row in its own transaction and returns the change and
+// the change sequence's head after it.
+func (f *fixture) put(t *testing.T, k view.Key, c view.Copy, o view.PutOptions) (ch view.Change, seq uint64) {
 	t.Helper()
-	var ch view.Change
-	var seq uint64
-	err := f.st.Write(t.Context(), opTest, func(tx *store.Tx) error {
-		var err error
-		ch, err = f.v.Put(tx, k, &c, o)
+	storetest.Write(t, f.st, func(tx *store.Tx) (err error) {
+		if ch, err = f.v.Put(tx, k, &c, o); err != nil {
+			return err
+		}
+		seq, err = tx.Head()
 		return err
 	})
-	if err != nil {
-		t.Fatalf("Put: %v", err)
-	}
-	if ch.StateChanged {
-		seq = f.head(t)
-	}
 	return ch, seq
 }
 
-func (f *fixture) head(t *testing.T) uint64 {
+func (f *fixture) get(t *testing.T, k view.Key) (c view.Copy) {
 	t.Helper()
-	var head uint64
-	err := f.st.Write(t.Context(), opTest, func(tx *store.Tx) error {
-		s, err := tx.Seq()
-		head = s - 1
+	storetest.Read(t, f.st, func(r *store.ReadTx) error {
+		got, found, err := f.v.Get(r, k)
+		if err == nil && !found {
+			t.Fatalf("Get %v: not found", k)
+		}
+		c = got
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return head
-}
-
-func (f *fixture) get(t *testing.T, k view.Key) view.Copy {
-	t.Helper()
-	var c view.Copy
-	var found bool
-	err := f.st.View(t.Context(), func(r *bolttable.ReadTx) error {
-		var err error
-		c, found, err = f.v.Get(r, k)
-		return err
-	})
-	if err != nil || !found {
-		t.Fatalf("Get %v: found %v, %v", k, found, err)
-	}
 	return c
-}
-
-func (f *fixture) rev(t *testing.T) uint64 {
-	t.Helper()
-	var rev uint64
-	if err := f.st.View(t.Context(), func(r *bolttable.ReadTx) error {
-		var err error
-		rev, err = r.Rev()
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	return rev
 }
 
 var (
@@ -137,19 +88,37 @@ func TestPutStateFields(t *testing.T) {
 			t.Errorf("Put kept the caller's state fields: %+v", got)
 		}
 	})
-	t.Run("byte-equal writes nothing", func(t *testing.T) {
+	t.Run("an equal row writes nothing", func(t *testing.T) {
 		f := openStore(t)
 		f.put(t, frieren, judged("have_alt", "better", "f1", "k1"), view.PutOptions{Now: t0})
-		before := f.rev(t)
+		before := storetest.Rev(t, f.st)
 		ch, _ := f.put(t, frieren, judged("have_alt", "better", "f1", "k1"), view.PutOptions{Now: t1})
 		if ch.Wrote || ch.StateChanged {
 			t.Errorf("change = %+v, want nothing written", ch)
 		}
-		if after := f.rev(t); after != before {
+		if after := storetest.Rev(t, f.st); after != before {
 			t.Errorf("rev moved %d -> %d on an unchanged row", before, after)
 		}
 		if got := f.get(t, frieren); !got.StateSince.Equal(t0) || got.Version != 1 {
 			t.Errorf("unchanged row rewritten: %+v", got)
+		}
+	})
+	t.Run("its lists in another order are the same row", func(t *testing.T) {
+		f := openStore(t)
+		c := judged("have_alt", "better", "f1", "k1")
+		c.Judged.Holds.Groups = []string{"ASW", "Judas"}
+		c.Judged.Offers = []view.Offer{{Group: "A", Pos: 0}, {Group: "B", Pos: 1}}
+		c.Judged.Releases = []view.FeedRelease{{Release: "r1"}, {Release: "r2"}}
+		c.Judged.Aired = []view.Episode{{Season: 1, Episode: 9}, {Season: 2, Episode: 1}}
+		c.Judged.Scope.Episodes = slices.Clone(c.Judged.Aired)
+		f.put(t, frieren, c, view.PutOptions{Now: t0})
+		slices.Reverse(c.Judged.Holds.Groups)
+		slices.Reverse(c.Judged.Offers)
+		slices.Reverse(c.Judged.Releases)
+		slices.Reverse(c.Judged.Aired)
+		slices.Reverse(c.Judged.Scope.Episodes)
+		if ch, _ := f.put(t, frieren, c, view.PutOptions{Now: t1}); ch.Wrote {
+			t.Errorf("change = %+v, want no write", ch)
 		}
 	})
 	t.Run("an unknown size or count has one encoding", func(t *testing.T) {
@@ -294,45 +263,90 @@ func TestPutStateFields(t *testing.T) {
 	})
 }
 
-// TestPutStoresNoOffering: Put stores a copy's release records and none of
-// its rendered offerings, and with no feed tables a read renders none.
-func TestPutStoresNoOffering(t *testing.T) {
+// TestOfferings: a read renders what the feed offers the copy's app for each
+// of its releases, never what Put was given.
+func TestOfferings(t *testing.T) {
 	f := openStore(t)
 	c := judged("have_best", "none_at_best", "", "k1")
-	c.Judged.Releases = []view.FeedRelease{{Release: "r1", Item: "nyaa:1", Best: true}, {Release: "r2"}}
-	c.Judged.Feed = []view.FeedOffering{{Release: "r1", Item: "nyaa:1", Title: "a rendered title", Category: 5070}}
+	c.Judged.Releases = []view.FeedRelease{{Release: "r1", Item: "nyaa:1", Best: true}, {Release: "r2"}, {Release: "r3", Item: "nyaa:3"}, {Release: "r4", Item: "nyaa:1"}}
+	c.Judged.Feed = []view.FeedOffering{{Release: "r1", Item: "nyaa:1", Title: "not stored", Category: 5070}}
 	f.put(t, frieren, c, view.PutOptions{Now: t0})
 	got := f.get(t, frieren)
 	if len(got.Judged.Feed) != 0 {
-		t.Errorf("Feed = %+v, want none", got.Judged.Feed)
+		t.Errorf("with no offer: Feed = %+v, want none", got.Judged.Feed)
 	}
 	if !slices.Equal(got.Judged.Releases, c.Judged.Releases) {
 		t.Errorf("Releases = %+v, want %+v", got.Judged.Releases, c.Judged.Releases)
 	}
+
+	storetest.Write(t, f.st, func(tx *store.Tx) error {
+		_, err := tx.Exec(`insert into feed_offers (item, arr, title, withheld, category) values
+			('nyaa:1', 'sonarr', 'Frieren S01', '', 5070), ('nyaa:1', 'radarr', 'for Radarr', '', 2000),
+			('nyaa:2', 'sonarr', 'of no release', '', 5070), ('nyaa:3', 'sonarr', '', 'no_title', 0)`)
+		return err
+	})
+	want := []view.FeedOffering{
+		{Release: "r1", Item: "nyaa:1", Title: "Frieren S01", Category: 5070},
+		{Release: "r3", Item: "nyaa:3", Withheld: "no_title"},
+		{Release: "r4", Item: "nyaa:1", Title: "Frieren S01", Category: 5070},
+	}
+	if got := f.get(t, frieren).Judged.Feed; !slices.Equal(got, want) {
+		t.Errorf("Feed = %+v, want %+v", got, want)
+	}
+
+	c.Judged.Releases = []view.FeedRelease{{Release: "r3", Item: "nyaa:3"}}
+	f.put(t, frieren, c, view.PutOptions{Now: t1})
+	if got := f.get(t, frieren).Judged.Feed; !slices.Equal(got, want[1:2]) {
+		t.Errorf("Feed once two releases left = %+v, want %+v", got, want[1:2])
+	}
+}
+
+func TestReadCopies(t *testing.T) {
+	f := openStore(t)
+	film := view.Key{AniListID: frieren.AniListID, Arr: "radarr"}
+	first := view.Key{AniListID: 999, Arr: "sonarr"}
+	for _, k := range []view.Key{frieren, film, first} {
+		f.put(t, k, judged("have_alt", "better", "f1", "k1"), view.PutOptions{Now: t0})
+	}
+	storetest.Read(t, f.st, func(r *store.ReadTx) error {
+		for n, want := range map[int][]view.Key{1: {first}, 2: {first, film}, 4: {first, film, frieren}} {
+			var keys []view.Key
+			err := f.v.Each(r, func(k view.Key, _ *view.Copy) bool {
+				keys = append(keys, k)
+				return len(keys) < n
+			})
+			if err != nil || !slices.Equal(keys, want) {
+				t.Errorf("Each stopped at %d = %v, %v; want %v", n, keys, err, want)
+			}
+		}
+		entry, err := f.v.Entry(r, frieren.AniListID)
+		if _, tv := entry[frieren]; err != nil || len(entry) != 2 || !tv {
+			t.Errorf("Entry(%d) = %v, %v; want its two copies", frieren.AniListID, entry, err)
+		}
+		return nil
+	})
 }
 
 func TestDelete(t *testing.T) {
 	f := openStore(t)
-	f.put(t, frieren, judged("have_alt", "better", "f1", "k1"), view.PutOptions{Now: t0})
-	var ch view.Change
-	err := f.st.Write(t.Context(), opTest, func(tx *store.Tx) error {
-		var err error
-		ch, err = f.v.Delete(tx, frieren)
-		return err
+	c := judged("have_alt", "better", "f1", "k1")
+	c.Judged.Releases = []view.FeedRelease{{Release: "r1", Item: "nyaa:1"}}
+	f.put(t, frieren, c, view.PutOptions{Now: t0})
+	for _, want := range []bool{true, false} {
+		storetest.Write(t, f.st, func(tx *store.Tx) error {
+			ch, err := f.v.Delete(tx, frieren)
+			if ch.Wrote != want {
+				t.Errorf("Delete = %+v, want Wrote %t", ch, want)
+			}
+			return err
+		})
+	}
+	storetest.Read(t, f.st, func(r *store.ReadTx) error {
+		if named, err := f.v.NamesFeedItem(r, "nyaa:1"); err != nil || named {
+			t.Errorf("NamesFeedItem after the delete = %t, %v; want false", named, err)
+		}
+		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !ch.Wrote {
-		t.Errorf("Delete = %+v, want the row deleted", ch)
-	}
-	err = f.st.Write(t.Context(), opTest, func(tx *store.Tx) error {
-		ch, err = f.v.Delete(tx, frieren)
-		return err
-	})
-	if err != nil || ch.Wrote {
-		t.Errorf("second Delete = %+v, %v", ch, err)
-	}
 }
 
 func TestItemKeysAndFeedItemNames(t *testing.T) {
@@ -342,7 +356,7 @@ func TestItemKeysAndFeedItemNames(t *testing.T) {
 	f.put(t, frieren, c, view.PutOptions{Now: t0})
 	other := view.Key{AniListID: 999, Arr: "sonarr"}
 	f.put(t, other, judged("have_alt", "better", "f1", "k1"), view.PutOptions{Now: t0})
-	err := f.st.View(t.Context(), func(r *bolttable.ReadTx) error {
+	storetest.Read(t, f.st, func(r *store.ReadTx) error {
 		keys, err := f.v.ItemKeys(r, "sonarr", 42)
 		if err != nil {
 			return err
@@ -354,15 +368,12 @@ func TestItemKeysAndFeedItemNames(t *testing.T) {
 			t.Errorf("ItemKeys(radarr, 42) = %v, want none", keys)
 		}
 		for key, want := range map[string]bool{"nyaa:1": true, "nyaa:2": false, "": false} {
-			if got, err := f.v.NamesFeedItem(r, []byte(key)); err != nil || got != want {
+			if got, err := f.v.NamesFeedItem(r, key); err != nil || got != want {
 				t.Errorf("NamesFeedItem(%q) = %t, %v; want %t", key, got, err, want)
 			}
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 }
 
 func TestMeta(t *testing.T) {
@@ -370,17 +381,15 @@ func TestMeta(t *testing.T) {
 	m := view.Meta{Build: "b1", Parts: map[string]uint64{"filters": 3}, Overrides: 2}
 	write := func() {
 		t.Helper()
-		if err := f.st.Write(t.Context(), opTest, func(tx *store.Tx) error { return f.v.PutMeta(tx, &m) }); err != nil {
-			t.Fatal(err)
-		}
+		storetest.Write(t, f.st, func(tx *store.Tx) error { return f.v.PutMeta(tx, &m) })
 	}
 	write()
-	before := f.rev(t)
+	before := storetest.Rev(t, f.st)
 	write()
-	if after := f.rev(t); after != before {
+	if after := storetest.Rev(t, f.st); after != before {
 		t.Errorf("an unchanged meta row moved rev %d -> %d", before, after)
 	}
-	err := f.st.View(t.Context(), func(r *bolttable.ReadTx) error {
+	storetest.Read(t, f.st, func(r *store.ReadTx) error {
 		got, err := f.v.Meta(r)
 		if err != nil {
 			return err
@@ -394,7 +403,4 @@ func TestMeta(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 }

@@ -5,14 +5,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/inputs"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -20,9 +21,7 @@ var t0 = scrapeAt
 
 func (f *ledgerFixture) write(t *testing.T, fn func(*store.Tx) error) {
 	t.Helper()
-	if err := f.st.Write(t.Context(), opLedgerTest, fn); err != nil {
-		t.Fatal(err)
-	}
+	storetest.Write(t, f.st, fn)
 }
 
 func (f *ledgerFixture) gate(t *testing.T, s judgement) {
@@ -46,15 +45,15 @@ func (f *ledgerFixture) fullCheck(t *testing.T, now time.Time, listed []string, 
 func (f *ledgerFixture) rows(t *testing.T) map[Key]row {
 	t.Helper()
 	out := map[Key]row{}
-	err := f.st.View(t.Context(), func(r *store.ReadTx) error {
-		return f.t.alerts.Scan(r, bolttable.Range{}, func(k Key, w *row) (bool, error) {
-			out[k] = *w
-			return true, nil
-		})
+	storetest.Read(t, f.st, func(r *store.ReadTx) error {
+		return store.Each(r, func(scan store.Scan) error {
+			var k Key
+			var w row
+			err := scan(&k.AniListID, &k.Arr, &k.Finding, store.JSON(&w.Labels), store.JSON(&w.Releases), &w.AnnouncedAt, &w.ResolvedAt, &w.GoneAt, &w.Forfeited)
+			out[k] = w
+			return err
+		}, "select al_id, arr, finding, labels, releases, announced_at, resolved_at, gone_at, forfeited from alerts")
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	return out
 }
 
@@ -123,18 +122,6 @@ func one(t *testing.T, f *ledgerFixture) (Key, row) {
 	panic("unreachable")
 }
 
-func equalFloats(a, b []float64) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
 func TestAlertLedger(t *testing.T) {
 	t.Run("a baseline copy's finding is forfeited and never exported", func(t *testing.T) {
 		f := newLedger(t)
@@ -159,7 +146,7 @@ func TestAlertLedger(t *testing.T) {
 		if r.Labels != want.Labels() || r.AnnouncedAt != store.MillisOf(t0) || r.Forfeited || r.ResolvedAt != 0 {
 			t.Errorf("row %+v, want announced at %v with %+v", r, t0, want.Labels())
 		}
-		if got := f.exported(t, t0); !equalFloats(got, []float64{1}) {
+		if got := f.exported(t, t0); !slices.Equal(got, []float64{1}) {
 			t.Errorf("exported %v, want [1]", got)
 		}
 	})
@@ -212,7 +199,7 @@ func TestAlertLedger(t *testing.T) {
 		if after := f.dump(t); after != before {
 			t.Errorf("ledger changed:\n%s\nwant\n%s", after, before)
 		}
-		if got := f.exported(t, t0.Add(2*time.Minute)); !equalFloats(got, []float64{1}) {
+		if got := f.exported(t, t0.Add(2*time.Minute)); !slices.Equal(got, []float64{1}) {
 			t.Errorf("exported %v, want [1]", got)
 		}
 	})
@@ -237,7 +224,7 @@ func TestAlertLedger(t *testing.T) {
 			if _, r := one(t, f); r.ResolvedAt != store.MillisOf(at) {
 				t.Errorf("resolved_at %v, want %v", r.ResolvedAt.Time(), at)
 			}
-			if got := f.exported(t, at.Add(12*time.Hour-time.Millisecond)); !equalFloats(got, []float64{0}) {
+			if got := f.exported(t, at.Add(12*time.Hour-time.Millisecond)); !slices.Equal(got, []float64{0}) {
 				t.Errorf("exported %v inside the hold, want [0]", got)
 			}
 			if got := f.exported(t, at.Add(12*time.Hour)); len(got) != 0 {
@@ -350,7 +337,7 @@ func testAlertPrune(t *testing.T) {
 		if _, r := one(t, f); r.ResolvedAt != 0 || r.GoneAt != store.MillisOf(at) {
 			t.Errorf("row %+v, want open and marked gone at %v: the view still holds its copy alerted", r, at)
 		}
-		if got := f.exported(t, at); !equalFloats(got, []float64{1}) {
+		if got := f.exported(t, at); !slices.Equal(got, []float64{1}) {
 			t.Errorf("exported %v, want [1] while its copy is unread", got)
 		}
 		read := at.Add(time.Hour)

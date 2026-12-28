@@ -1,24 +1,15 @@
 {
   "tags": [
     {
-      "first_seen": "2026-11-09T12:00:00Z",
       "tag": "dual audio",
       "label": "Dual Audio",
       "state": "in_use",
       "count": 2104
     },
     {
-      "first_seen": "2026-11-09T12:00:00Z",
-      "gone_since": "2026-11-09T14:30:00Z",
-      "tag": "hdr",
-      "label": "HDR",
-      "state": "no_longer_used",
-      "count": 0
-    },
-    {
       "tag": "dub",
       "label": "dub",
-      "state": "not_seen",
+      "state": "not_in_seadex",
       "count": 0
     }
   ],

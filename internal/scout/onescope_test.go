@@ -49,12 +49,12 @@ func TestEntryPassesGiveTheFullCheckFeedAnswer(t *testing.T) {
 			for _, k := range []view.Key{frierenCopy, sharedCopy} {
 				before[k] = f.offering(t, k, &frierenAlt)
 			}
-			rev := revHead(t, f.st)
+			feed := f.served.Current().Generation()
 			if !timerPass(t.Context(), f.scout) {
 				t.Fatal("the full check failed")
 			}
-			if items, owners := feedSubjects(t, f.st, rev); len(items)+len(owners) != 0 {
-				t.Errorf("the full check after %s wrote feed.items %q and feed.owners %v, want none", name, items, owners)
+			if got := f.served.Current().Generation(); got != feed {
+				t.Errorf("the full check after %s wrote feed %d, want feed %d left as it is", name, got, feed)
 			}
 			for k, want := range before {
 				if got := f.offering(t, k, &frierenAlt); !reflect.DeepEqual(got, want) {

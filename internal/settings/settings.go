@@ -1,4 +1,4 @@
-// Package settings owns the store's user.settings table: one typed row per
+// Package settings owns the settings tables: one typed row per
 // settings part, each with the version every save raises and its saved-at
 // time, validated on save into values the rest of the app reads as given.
 package settings
@@ -97,13 +97,6 @@ type Display struct {
 	Columns            []string `json:"columns,omitempty" settings:"text"`
 	IncludeAltUpgrades bool     `json:"include_alt_upgrades,omitempty"`
 	ShortcutsOff       bool     `json:"shortcuts_off,omitempty"`
-}
-
-// NamesTag reports whether ExcludeTags names tag, a tagfilter.Canonical
-// tag, on any surface.
-func (f *Filters) NamesTag(tag string) bool {
-	_, ok := f.ExcludeTags[tag]
-	return ok
 }
 
 // TagFilter is ExcludeTags as the one policy every surface asks.

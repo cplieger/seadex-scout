@@ -7,9 +7,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -17,13 +15,12 @@ import (
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
-// TestShutdownAnswersUnknownCommit: over the built binary, a
-// settings save whose commit fails answers 502 outcome_unknown with no
-// detail before the process exits with status 1, and a request sent after
-// it is refused, never served from memory.
+// TestShutdownAnswersUnknownCommit: a settings save the disk fails in the
+// middle of answers 502 outcome_unknown with no detail before the process
+// exits with status 1, and a request sent after it is refused, never served
+// from memory.
 func TestShutdownAnswersUnknownCommit(t *testing.T) {
-	fault := filepath.Join(t.TempDir(), "commit-fault")
-	site := startAuthSiteOver(t, startUpstream(t), mfaIdP(t), "SEADEX_SCOUT_TEST_COMMIT_FAULT="+fault)
+	site := startAuthSiteOver(t, startUpstream(t), mfaIdP(t))
 	owner := site.setUp(t)
 
 	resp, body := owner.send(t, http.MethodGet, "/api/v1/settings/filters", nil, nil)
@@ -36,8 +33,10 @@ func TestShutdownAnswersUnknownCommit(t *testing.T) {
 		ExcludeTags: map[string][]string{}, ArrTagsInclude: []string{}, ArrTagsExclude: []string{},
 		Ignore: []wire.SafeInt{entryID}, ExcludeSpecials: true,
 	}})
-	if err := os.WriteFile(fault, nil, 0o600); err != nil {
-		t.Fatal(err)
+	// From here on the kernel refuses each write past a file's first byte.
+	pid := strconv.Itoa(site.d.cmd.Process.Pid)
+	if out, err := exec.CommandContext(t.Context(), "prlimit", "--fsize=1:", "--pid", pid).CombinedOutput(); err != nil {
+		t.Fatalf("prlimit: %v %s", err, out)
 	}
 
 	resp, body = owner.send(t, http.MethodPut, "/api/v1/settings/filters", save, http.Header{

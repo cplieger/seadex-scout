@@ -9,11 +9,14 @@ import (
 	"testing/synctest"
 
 	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/sqlitestore"
+	sqlitetest "github.com/cplieger/go/sqlitestore/storetest"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
-var opTestWork = store.Op{Name: "test.work", Kind: store.KindAction}
+var opTestWork = store.Op{Name: "test.work"}
 
 func TestPassLinesNameScoutAndTheirRun(t *testing.T) {
 	t.Run("a write on the pass's context names scout and the pass's run", func(t *testing.T) {
@@ -84,13 +87,11 @@ func TestPassLinesNameScoutAndTheirRun(t *testing.T) {
 	t.Run("a pass finished the store could not hold still names scout and its run", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			rec := capture.Default(t)
-			f := openRunsWith(t, store.Options{CommitFault: func(ctx context.Context) error {
-				if op, _ := store.OpOf(ctx); op == passes.OpRunFinish.Name {
-					return errors.New("disk full")
-				}
-				return nil
-			}})
-			ex := f.executor(t, func(context.Context, passes.Request) passes.Outcome { return passes.Outcome{OK: true} })
+			var db *sqlitestore.DB
+			ex := openRuns(t, storetest.File(&db)).executor(t, func(context.Context, passes.Request) passes.Outcome {
+				sqlitetest.RefuseSaves(t, db, errors.New("disk full"))
+				return passes.Outcome{OK: true}
+			})
 			tk := submit(t, ex, passes.KindQuick)
 			synctest.Wait()
 			result(t, tk)

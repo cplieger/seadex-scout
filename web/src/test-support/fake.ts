@@ -69,19 +69,17 @@ export function refuseCursors<T>(fake: FakeServer, ep: GeneratedEndpoint<T>, hea
   });
 }
 
-/** The activity golden's page moved `by` down the log: older seqs, and other records' ids. */
-export function olderActivity(by: number): Activity {
+/** The activity golden's page a day down the log: other rows, and the oldest. */
+export function olderActivity(): Activity {
   const page = golden(ENDPOINTS["activity.list"], "activity");
+  const dayBefore = (at: string): string => new Date(Date.parse(at) - 86_400_000).toISOString();
   const items = page.items.map((r) => {
-    const out = { ...r, seq: r.seq - by };
-    if (out.run !== undefined) {
-      out.run = { ...out.run, id: out.run.id + by };
+    const out = { ...r };
+    if (out.run?.finished !== undefined) {
+      out.run = { ...out.run, id: out.run.id - 1, finished: dayBefore(out.run.finished) };
     }
-    if (out.problem !== undefined) {
-      out.problem = { ...out.problem, id: out.problem.id + by };
-    }
-    if (out.grab !== undefined) {
-      out.grab = { ...out.grab, id: out.grab.id + by, seq: r.seq - by };
+    if (out.grab?.at !== undefined) {
+      out.grab = { ...out.grab, id: `${out.grab.id}0`, at: dayBefore(out.grab.at) };
     }
     return out;
   });

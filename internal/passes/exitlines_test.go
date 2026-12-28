@@ -10,8 +10,11 @@ import (
 	"time"
 
 	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/sqlitestore"
+	sqlitetest "github.com/cplieger/go/sqlitestore/storetest"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
 // runExit is the pass finished line a run's end must write: its outcome,
@@ -154,13 +157,11 @@ func TestEveryLoopExitLogs(t *testing.T) {
 		"a finish whose commit fails": {
 			script: func(t *testing.T) *capture.Recorder {
 				rec := capture.Default(t)
-				f := openRunsWith(t, store.Options{CommitFault: func(ctx context.Context) error {
-					if op, _ := store.OpOf(ctx); op == passes.OpRunFinish.Name {
-						return errors.New("disk full")
-					}
-					return nil
-				}})
-				ex := f.executor(t, func(context.Context, passes.Request) passes.Outcome { return passes.Outcome{OK: true} })
+				var db *sqlitestore.DB
+				ex := openRuns(t, storetest.File(&db)).executor(t, func(context.Context, passes.Request) passes.Outcome {
+					sqlitetest.RefuseSaves(t, db, errors.New("disk full"))
+					return passes.Outcome{OK: true}
+				})
 				tk := submit(t, ex, passes.KindQuick)
 				synctest.Wait()
 				result(t, tk)
@@ -258,9 +259,7 @@ func TestEveryLoopExitLogs(t *testing.T) {
 				f := openRuns(t)
 				f.open(t, passes.KindFull, time.Now(), time.Now())
 				rec := capture.Default(t)
-				if err := f.st.Start(t.Context(), store.RestoreSteps{}, f.runs.CloseInterrupted); err != nil {
-					t.Fatalf("Start: %v", err)
-				}
+				f.write(t, f.runs.CloseInterrupted)
 				return rec
 			},
 			want: map[uint64]runExit{1: {outcome: passes.ResultInterrupted}},

@@ -25,7 +25,7 @@ Each route belongs to one class, which the OpenAPI document names:
 | `read` | the owner's session, or a key of any scope | every read: the library, an entry, activity, releases, the feed, health, tags, the overrides and their export, an override preview, the live events |
 | `operate` | the owner's session, or an `operate` or `admin` key | starting and cancelling checks, re-checking and verifying an entry, dismissals, the ignore list, the last-seen mark |
 | `admin` | the owner's session, or an `admin` key | reading and saving settings, the log level, saving, removing and importing overrides, the feed keys, the store check |
-| `person` | the owner's session alone, signed in or confirmed within the last 10 minutes | the store backup download, which holds every credential hash |
+| `person` | the owner's session alone, signed in or confirmed within the last 10 minutes | the store backup download |
 
 A key below the route's class gets `403` `auth_scope_required`. Any key on a `person` route gets `403` `person_required`, and a session that has not signed in or confirmed its identity within 10 minutes gets `403` `auth_recent_auth_required`; confirm it in the web UI and resend.
 
@@ -74,7 +74,7 @@ The activity log (`GET /api/v1/activity`) and the releases list (`GET /api/v1/re
 
 To read the next or the previous page, send the same query with `cursor` set to that value. Rows added while you page, and rows that change (a grab whose state moves on), arrive above the first page; the pages you follow never repeat a row. A cursor opens only on the list and the query it was read for, for the owner's sessions or the key that read it, and stops opening when seadex-scout restarts and after 24 hours. Any other cursor gets `400` `cursor_invalid`: read the list again without one.
 
-The activity log's `kind` takes `pass`, `problem` or `grab`, one `kind=` per kind, in any order: `kind=pass&kind=grab` keeps runs and grab records. A value outside these, or a parameter the route does not list, gets `400` `bad_query`. The releases list's `status` works the same way, one `status=` per status: `status=not_grabbed&status=unknown` keeps copies with no grab record and copies whose arr's history cannot be read.
+The activity log's `kind` takes `pass` or `grab`, one `kind=` per kind, in any order: `kind=pass&kind=grab` keeps runs and grab records. A value outside these, or a parameter the route does not list, gets `400` `bad_query`. The releases list's `status` works the same way, one `status=` per status: `status=not_grabbed&status=unknown` keeps copies with no grab record and copies whose arr's history cannot be read.
 
 ## The library
 

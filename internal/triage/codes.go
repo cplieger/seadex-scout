@@ -5,8 +5,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/store"
 )
 
-// The triage writes: a dismissal write and a seen mark are small, and
-// concurrent dismissal writes share one commit.
+// The triage writes.
 var (
 	OpDismissals = store.Op{Name: "triage.dismissals"}
 	OpSeen       = store.Op{Name: "triage.seen"}

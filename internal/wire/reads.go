@@ -124,8 +124,7 @@ type QueuedPass struct {
 }
 
 // Notice is a past event the owner should read, which changes no
-// component's state. A store_restored notice carries the backup's time and
-// the keys it brought back.
+// component's state. A store_restored notice carries the backup's time.
 type Notice struct {
 	At       *time.Time `json:"at,omitempty"`
 	BackupAt *time.Time `json:"backup_at,omitempty"`
@@ -305,8 +304,8 @@ type FeedKey struct {
 	ID        FeedKeyID  `json:"id"`
 }
 
-// Tags is GET /api/v1/tags's answer: how often SeaDex uses each tag now, most used first,
-// with every tag the filters name.
+// Tags is GET /api/v1/tags's answer: how often SeaDex uses each tag now, most
+// used first, with every tag the filters name.
 type Tags struct {
 	Tags []Tag `json:"tags"`
 	Envelope

@@ -1,5 +1,5 @@
 // Package gates owns the upstream gates, one callgate gate per rate unit
-// built once for the process, and the upstream.disables table their one
+// built once for the process, and the gate_disables table their one
 // DisableStore keeps.
 package gates
 

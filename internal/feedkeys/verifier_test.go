@@ -7,9 +7,9 @@ import (
 	"testing"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
 // storedHash is a key's stored form, the hex SHA-256 of its text, as
@@ -26,16 +26,12 @@ func (f *fixture) revoke(t *testing.T, id uint64) {
 	}
 }
 
-func (f *fixture) keys(t *testing.T) []feedkeys.Key {
+func (f *fixture) keys(t *testing.T) (keys []feedkeys.Key) {
 	t.Helper()
-	var keys []feedkeys.Key
-	if err := f.st.View(t.Context(), func(r *bolttable.ReadTx) error {
-		var err error
+	storetest.Read(t, f.st, func(r *store.ReadTx) (err error) {
 		keys, err = f.fk.List(r)
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})
 	return keys
 }
 
@@ -128,12 +124,10 @@ func TestVerifier(t *testing.T) {
 		f := openKeys(t)
 		none := func() (none bool) {
 			t.Helper()
-			if err := f.st.View(t.Context(), func(r *bolttable.ReadTx) (err error) {
+			storetest.Read(t, f.st, func(r *store.ReadTx) (err error) {
 				none, err = f.fk.NoneUsable(r)
 				return err
-			}); err != nil {
-				t.Fatal(err)
-			}
+			})
 			return none
 		}
 		if !none() {

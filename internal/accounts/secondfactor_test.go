@@ -16,7 +16,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/accounts"
 	"github.com/cplieger/seadex-scout/internal/accounts/authmount"
 	"github.com/cplieger/seadex-scout/internal/settings"
-	store "github.com/cplieger/seadex-scout/internal/boltstore"
 )
 
 // totpCode is the code of the enrolment key text at step.
@@ -116,7 +115,7 @@ func TestSecondFactorSignIn(t *testing.T) {
 }
 
 // turnOn runs the Security save turning the switch on as the owner
-// principal, before and inside its transaction, committing nothing.
+// principal up to its write.
 func turnOn(t *testing.T, c *composition, owner access.Principal) error {
 	t.Helper()
 	prior, next := switchedOff(), switchedOn()
@@ -125,20 +124,7 @@ func turnOn(t *testing.T, c *composition, owner access.Principal) error {
 	if err != nil {
 		return err
 	}
-	errRollback := errors.New("test: roll back")
-	err = c.st.Write(t.Context(), settings.OpSave, func(tx *store.Tx) error {
-		if err := c.applyPart(tx, &next); err != nil {
-			return err
-		}
-		if err := c.auth.CheckSecurity(t.Context(), tx, owner.User.ID, &prior, cand, false); err != nil {
-			return err
-		}
-		return errRollback
-	})
-	if errors.Is(err, errRollback) {
-		return nil
-	}
-	return err
+	return c.auth.CheckSecurity(t.Context(), c.store, owner.User.ID, &prior, cand, false)
 }
 
 func TestTurningTheSwitchOn(t *testing.T) {

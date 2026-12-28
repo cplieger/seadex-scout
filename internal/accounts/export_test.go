@@ -14,6 +14,7 @@ import (
 	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/sealed"
 	store "github.com/cplieger/seadex-scout/internal/boltstore"
+	"github.com/cplieger/seadex-scout/internal/settings"
 )
 
 type armedKey struct{}
@@ -137,9 +138,13 @@ func Held(a *Auth) func() (account.Rules, *webauthn.RelyingParty, access.Session
 	}
 }
 
-// MethodUsableOf is a's Rules.MethodUsable.
-func MethodUsableOf(a *Auth) func(context.Context, account.Tx, *access.User, access.Method) bool {
-	return a.methodUsable
+// RulesFor are the rules a would publish for sec, publishing nothing.
+func RulesFor(a *Auth, sec *settings.Security) (account.Rules, error) {
+	p, err := a.publish(sec)
+	if err != nil {
+		return account.Rules{}, err
+	}
+	return p.rules, nil
 }
 
 // TestOptions are the clocks ComposeWith replaces; a zero field keeps the

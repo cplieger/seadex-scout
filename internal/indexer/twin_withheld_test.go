@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/seadex"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
 // TestOfferTwinNamesTheGate: each case fails one gate of the twin rule and expects that gate's code.
@@ -214,15 +214,8 @@ func TestOfferingFollowsTheReRenderedRow(t *testing.T) {
 		{Name: "[G] Code Geass - 01 (BD 1080p).mkv", Length: 1 << 30}, {Name: "[G] Code Geass - 02 (BD 1080p).mkv", Length: 1 << 30},
 	}
 	fs.publish(t, w, edited, info, nil)
-	err := fs.st.View(t.Context(), func(r *bolttable.ReadTx) error {
-		row, found, err := fs.tables.items.Get(r, []byte(ItemKey(tor)))
-		if err == nil && (!found || row.SonarrWithheld != WithheldNotEntryAlone) {
-			t.Errorf("feed_items row %+v found %v, want it re-rendered withheld %q", row, found, WithheldNotEntryAlone)
-		}
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
+	if n := storetest.Count(t, fs.st, "feed_items", "item = ? and body ->> 'sonarr_withheld' = ?", ItemKey(tor), string(WithheldNotEntryAlone)); n != 1 {
+		t.Errorf("%d stored items of %s are withheld from Sonarr as %q, want 1", n, ItemKey(tor), WithheldNotEntryAlone)
 	}
 	if got, _ := fs.offering(t, ItemKey(tor), library.ArrSonarr); got != (ReleaseOffer{Withheld: WithheldNotEntryAlone}) {
 		t.Errorf("offering = %+v, want withheld %q", got, WithheldNotEntryAlone)

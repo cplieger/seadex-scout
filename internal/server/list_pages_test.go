@@ -11,16 +11,19 @@ import (
 	"github.com/cplieger/go/errcode"
 	"github.com/cplieger/seadex-scout/internal/grablog"
 	"github.com/cplieger/seadex-scout/internal/seadex"
-	"github.com/cplieger/seadex-scout/internal/store"
-	"github.com/cplieger/seadex-scout/internal/view"
 )
 
 // listPage is the page every List row answers, its items left raw.
 type listPage struct {
 	Items []struct {
-		Seq  json.Number `json:"seq"`
-		Kind string      `json:"kind"`
-		Key  string      `json:"key"`
+		Run *struct {
+			ID json.Number `json:"id"`
+		} `json:"run"`
+		Grab *struct {
+			ID string `json:"id"`
+		} `json:"grab"`
+		Kind string `json:"kind"`
+		Key  string `json:"key"`
 	} `json:"items"`
 	NextCursor string `json:"next_cursor"`
 	PrevCursor string `json:"prev_cursor"`
@@ -28,16 +31,19 @@ type listPage struct {
 	Total      *int64 `json:"total"`
 }
 
-// rows are p's items as "<seq> <kind>" for the activity log and as the
-// item key for Releases.
+// rows are p's items as "<kind> <id>" for the activity log and as the item
+// key for Releases.
 func (p *listPage) rows() []string {
 	out := []string{}
 	for _, it := range p.Items {
-		if it.Key != "" {
+		switch {
+		case it.Run != nil:
+			out = append(out, it.Kind+" "+it.Run.ID.String())
+		case it.Grab != nil:
+			out = append(out, it.Kind+" "+it.Grab.ID)
+		default:
 			out = append(out, it.Key)
-			continue
 		}
-		out = append(out, it.Seq.String()+" "+it.Kind)
 	}
 	return out
 }
@@ -79,29 +85,23 @@ func refusedAs(t *testing.T, f *readsFixture, target string, code errcode.Code) 
 }
 
 // TestActivityListPages: the activity log is one cursor page whose cursor
-// holds its place while rows commit and opens only for its own query and
+// holds its place while rows arrive and opens only for its own query and
 // caller.
 func TestActivityListPages(t *testing.T) {
 	f := newReadsFixture(t)
 	seedActivity(t, f)
 	first := f.listPage(t, "/api/v1/activity", "limit=1")
-	checkPage(t, "the first page", &first, []string{"3 grab"}, 0, 3)
+	checkPage(t, "the first page", &first, allActivity[:1], 0, 3)
 	if first.NextCursor == "" {
 		return
 	}
-	f.write(t, func(tx *store.Tx) error {
-		_, err := f.rd.Grabs.Apply(tx, grablog.HistoryGrab{
-			Date: readsT0.Add(time.Hour), TickStart: readsT0.Add(time.Hour), Arr: "sonarr", Copy: view.Key{Arr: "sonarr", AniListID: frieren},
-			ItemID: 501, Episode: 2, GUID: "guid-c", DownloadID: "dl-c", Title: "[Best] Frieren 02", Release: "rk-best",
-		})
-		return err
-	})
+	f.rd.Grabs.Heard("sonarr", []grablog.Download{frierenGrab(4, readsT0), frierenGrab(3, readsT0.Add(-time.Minute))})
 	second := f.listPage(t, "/api/v1/activity", "limit=1&cursor="+url.QueryEscape(first.NextCursor))
-	checkPage(t, "the page after a commit at the head", &second, []string{"2 problem"}, 2, 4)
+	checkPage(t, "the page after a grab at the head", &second, allActivity[1:2], 2, 4)
 	third := f.listPage(t, "/api/v1/activity", "limit=1&cursor="+url.QueryEscape(second.NextCursor))
-	checkPage(t, "the last page", &third, []string{"1 pass"}, 3, 4)
+	checkPage(t, "the last page", &third, allActivity[2:], 3, 4)
 	back := f.listPage(t, "/api/v1/activity", "limit=1&cursor="+url.QueryEscape(third.PrevCursor))
-	checkPage(t, "the page before the last", &back, []string{"2 problem"}, 2, 4)
+	checkPage(t, "the page before the last", &back, allActivity[1:2], 2, 4)
 
 	t.Run("a cursor opens only for its own query and caller", func(t *testing.T) {
 		refusedAs(t, f, "/api/v1/activity?limit=1&kind=grab&cursor="+url.QueryEscape(first.NextCursor), "cursor_invalid")
@@ -116,11 +116,10 @@ func TestActivityListQuery(t *testing.T) {
 	f := newReadsFixture(t)
 	seedActivity(t, f)
 	for query, want := range map[string][]string{
-		"kind=pass&kind=grab":              {"3 grab", "1 pass"},
-		"kind=grab&kind=pass":              {"3 grab", "1 pass"},
-		"kind=problem":                     {"2 problem"},
-		"kind=problem&kind=problem":        {"2 problem"},
-		"kind=pass&kind=problem&kind=grab": {"3 grab", "2 problem", "1 pass"},
+		"kind=pass&kind=grab": allActivity,
+		"kind=grab&kind=pass": allActivity,
+		"kind=pass":           allActivity[1:],
+		"kind=pass&kind=pass": allActivity[1:],
 	} {
 		t.Run(query, func(t *testing.T) {
 			p := f.listPage(t, "/api/v1/activity", query)
@@ -128,14 +127,14 @@ func TestActivityListQuery(t *testing.T) {
 		})
 	}
 	for _, query := range []string{
-		"kind=pass&kind=problem&kind=grab&kind=other", "kind=grab,pass", "before=3.grab.1", "next=3.grab.1", "limit=201",
+		"kind=pass&kind=grab&kind=problem", "kind=grab,pass", "before=3.grab.1", "next=3.grab.1", "limit=201",
 	} {
 		t.Run(query, func(t *testing.T) { refusedAs(t, f, "/api/v1/activity?"+query, "bad_query") })
 	}
 	t.Run("a cursor opens under its kinds in any order", func(t *testing.T) {
 		first := f.listPage(t, "/api/v1/activity", "limit=1&kind=pass&kind=grab")
 		next := f.listPage(t, "/api/v1/activity", "limit=1&kind=grab&kind=pass&kind=grab&cursor="+url.QueryEscape(first.NextCursor))
-		checkPage(t, "the next page under the other order", &next, []string{"1 pass"}, 1, 2)
+		checkPage(t, "the next page under the other order", &next, allActivity[1:2], 1, 3)
 	})
 	t.Run("limit reaches 200", func(t *testing.T) {
 		if p := f.listPage(t, "/api/v1/activity", "limit=200"); len(p.Items) != 3 {

@@ -10,13 +10,10 @@ import (
 	"time"
 
 	"github.com/cplieger/go/errcode"
-	"github.com/cplieger/seadex-scout/internal/activity"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/grablog"
-	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/store"
-	"github.com/cplieger/seadex-scout/internal/view"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -34,35 +31,37 @@ func leakyFailure() *arrwalk.ArrFailure {
 
 const cutDetail = "indexer failed: https://tracker.example…"
 
-// seedActivity commits, seq 1 to 3: a full check that skipped Sonarr on a
-// failed walk and removed two copies; Sonarr's walk failing, which opens its
-// problem episode; and a grab record.
+// seedActivity stores a full check that skipped Sonarr on a failed walk and
+// removed two copies, three minutes ago, and a quick check that removed one,
+// two minutes ago; Sonarr says of a grab a minute ago.
 func seedActivity(t *testing.T, f *readsFixture) {
 	t.Helper()
 	f.write(t, func(tx *store.Tx) error {
-		rec := passes.Record{Queued: readsT0, Started: readsT0, Kind: passes.KindFull, Trigger: passes.SourceTimer, Phase: passes.PhaseStarted, ID: 1}
-		if err := f.rd.Runs.Begin(tx, &rec); err != nil {
-			return err
+		for _, rec := range []passes.Record{
+			{
+				ID: 1, Kind: passes.KindFull,
+				At: readsT0.Add(-3 * time.Minute), Result: passes.ResultDegraded, Reasons: []string{"walk-failed"},
+				Skipped: []passes.Skip{{Arr: "sonarr", Reason: "walk-failed", Failure: *leakyFailure()}},
+				Counts:  passes.Counts{Judged: 5, Changed: 1, Removed: 2, Findings: 1}, Feed: passes.FeedCounts{New: 3},
+			},
+			{ID: 2, Kind: passes.KindQuick, At: readsT0.Add(-2 * time.Minute), Result: passes.ResultOK, Counts: passes.Counts{Removed: 1}},
+		} {
+			rec.Trigger, rec.Queued, rec.Started = passes.SourceTimer, readsT0.Add(-5*time.Minute), readsT0.Add(-5*time.Minute)
+			if _, err := f.rd.Runs.Finish(tx, &rec); err != nil {
+				return err
+			}
 		}
-		rec.Finish = passes.Finish{
-			At: readsT0.Add(time.Minute), Result: passes.ResultDegraded, Reasons: []string{"walk-failed"},
-			Skipped: []passes.Skip{{Arr: "sonarr", Reason: "walk-failed", Failure: *leakyFailure()}},
-			Counts:  passes.Counts{Judged: 5, Changed: 1, Removed: 2, Findings: 1}, Feed: passes.FeedCounts{New: 3},
-		}
-		_, err := f.rd.Runs.Finish(tx, &rec)
-		return err
+		return nil
 	})
-	f.write(t, func(tx *store.Tx) error {
-		_, err := f.rd.Health.ObserveArr(tx, "sonarr", healthstate.ArrFacts{Configured: true, Walk: healthstate.WalkFailed}, leakyFailure(), readsT0)
-		return err
-	})
-	f.write(t, func(tx *store.Tx) error {
-		_, err := f.rd.Grabs.Apply(tx, grablog.HistoryGrab{
-			Date: readsT0, TickStart: readsT0, Arr: "sonarr", Copy: view.Key{Arr: "sonarr", AniListID: frieren}, ItemID: 501,
-			Episode: 1, GUID: "guid-a", DownloadID: "dl-a", Title: "[Best] Frieren\u202e", Release: "rk-best",
-		})
-		return err
-	})
+	f.rd.Grabs.Heard("sonarr", []grablog.Download{frierenGrab(3, readsT0.Add(-time.Minute))})
+}
+
+// frierenGrab is Sonarr's history record id of a grab of Frieren at at.
+func frierenGrab(id int, at time.Time) grablog.Download {
+	return grablog.Download{
+		RecordID: id, At: at, GrabbedAt: at, State: grablog.Grabbed, Copy: frierenKey, Item: 501,
+		GUID: fmt.Sprint("guid-", id), DownloadID: fmt.Sprint("dl-", id), Title: "[Best] Frieren\u202e", Release: "rk-best",
+	}
 }
 
 func (f *readsFixture) activityPage(t *testing.T, query string) wire.Activity {
@@ -77,17 +76,25 @@ func (f *readsFixture) activityPage(t *testing.T, query string) wire.Activity {
 func kinds(p *wire.Activity) []string {
 	out := make([]string, 0, len(p.Items))
 	for _, r := range p.Items {
-		out = append(out, fmt.Sprintf("%d %s", r.Seq, r.Kind))
+		switch {
+		case r.Run != nil:
+			out = append(out, fmt.Sprintf("%s %d", r.Kind, r.Run.ID))
+		case r.Grab != nil:
+			out = append(out, fmt.Sprintf("%s %s", r.Kind, r.Grab.ID))
+		}
 	}
 	return out
 }
+
+// allActivity are seedActivity's rows, newest first.
+var allActivity = []string{"grab sonarr-3", "pass 2", "pass 1"}
 
 func TestActivityRead(t *testing.T) {
 	f := newReadsFixture(t)
 	seedActivity(t, f)
 	p := f.activityPage(t, "")
-	t.Run("newest first, one row per source", func(t *testing.T) {
-		if got, want := kinds(&p), []string{"3 grab", "2 problem", "1 pass"}; !slices.Equal(got, want) {
+	t.Run("newest first", func(t *testing.T) {
+		if got, want := kinds(&p), allActivity; !slices.Equal(got, want) {
 			t.Fatalf("rows = %v, want %v", got, want)
 		}
 		if p.NextCursor != "" || p.Totals != nil {
@@ -112,18 +119,10 @@ func TestActivityRead(t *testing.T) {
 			t.Errorf("skipped failure detail = %q, want %q", d, cutDetail)
 		}
 	})
-	t.Run("the problem row carries its failure cut to the host", func(t *testing.T) {
-		e := p.Items[1].Problem
-		if e == nil || e.Component != "arr:sonarr" || e.Worst != wire.HealthFailing || e.Ended != nil || e.Failure == nil {
-			t.Fatalf("problem = %+v", e)
-		}
-		if e.Failure.Code != wire.ArrStatus || e.Failure.Status != 500 || e.Failure.Detail != cutDetail {
-			t.Errorf("failure = %+v", e.Failure)
-		}
-	})
-	t.Run("the grab row is the wire's grab record", func(t *testing.T) {
+	t.Run("the grab row is the wire's grab", func(t *testing.T) {
 		g := p.Items[0].Grab
-		if g == nil || g.State != wire.GrabState(grablog.Grabbed) || g.Title != "[Best] Frieren " || g.ALID != frieren {
+		if g == nil || g.State != wire.GrabGrabbed || g.Title != "[Best] Frieren " || g.ALID != frieren || g.Item != 501 ||
+			g.Arr != wire.ArrSonarr || g.Source != wire.SourceArr || !g.InProgress || g.At == nil || !g.At.Equal(readsT0.Add(-time.Minute)) {
 			t.Errorf("grab = %+v", g)
 		}
 	})
@@ -148,16 +147,15 @@ func TestActivityPagingAndKinds(t *testing.T) {
 			}
 			p = f.activityPage(t, "limit=1&cursor="+url.QueryEscape(p.NextCursor))
 		}
-		if want := []string{"3 grab", "2 problem", "1 pass"}; !slices.Equal(got, want) {
+		if want := allActivity; !slices.Equal(got, want) {
 			t.Errorf("pages = %v, want %v", got, want)
 		}
 	})
 	for query, want := range map[string][]string{
-		"kind=pass":              {"1 pass"},
-		"kind=problem":           {"2 problem"},
-		"kind=grab":              {"3 grab"},
-		"kind=grab&kind=pass":    {"3 grab", "1 pass"},
-		"entry=154587":           {"3 grab"},
+		"kind=pass":              allActivity[1:],
+		"kind=grab":              allActivity[:1],
+		"kind=grab&kind=pass":    allActivity,
+		"entry=154587":           allActivity[:1],
 		"entry=7":                {},
 		"entry=154587&kind=pass": {},
 	} {
@@ -174,17 +172,17 @@ func TestActivitySinceMark(t *testing.T) {
 	f := newReadsFixture(t)
 	seedActivity(t, f)
 	f.write(t, func(tx *store.Tx) error {
-		_, err := f.rd.Triage.MarkSeen(tx, ownerKey(), 1, readsT0)
+		_, err := f.rd.Triage.MarkSeen(tx, ownerKey(), 1, readsT0.Add(-150*time.Second))
 		return err
 	})
 	p := f.activityPage(t, "since=mark")
-	t.Run("only the rows above the owner's mark", func(t *testing.T) {
-		if got, want := kinds(&p), []string{"3 grab", "2 problem"}; !slices.Equal(got, want) {
+	t.Run("only the rows after the owner's mark", func(t *testing.T) {
+		if got, want := kinds(&p), allActivity[:2]; !slices.Equal(got, want) {
 			t.Errorf("rows = %v, want %v", got, want)
 		}
 	})
-	t.Run("the totals above the mark", func(t *testing.T) {
-		want := wire.ActivityTotals{Grabs: 1, ProblemsOpen: 1}
+	t.Run("the totals after the mark", func(t *testing.T) {
+		want := wire.ActivityTotals{Grabs: 1, CopiesRemoved: 1}
 		if p.Totals == nil || *p.Totals != want {
 			t.Errorf("totals = %+v, want %+v", p.Totals, want)
 		}
@@ -195,64 +193,9 @@ func TestActivitySinceMark(t *testing.T) {
 			return err
 		})
 		if p := f.activityPage(t, "since=mark"); len(p.Items) != 2 {
-			t.Errorf("rows = %v, want the two above the owner's mark", kinds(&p))
+			t.Errorf("rows = %v, want the two after the owner's mark", kinds(&p))
 		}
 	})
-}
-
-// TestActivityFoldsAFirstRead seeds, at seq 4, a first read's one baseline
-// record of Frieren and its summary, under an owner's mark at 0.
-func TestActivityFoldsAFirstRead(t *testing.T) {
-	f := newReadsFixture(t)
-	seedActivity(t, f)
-	at, oldest := readsT0.Add(time.Hour), readsT0.Add(-60*24*time.Hour)
-	var top uint64
-	f.write(t, func(tx *store.Tx) (err error) {
-		if _, err = f.rd.Triage.MarkSeen(tx, ownerKey(), 0, readsT0); err != nil {
-			return err
-		}
-		top, err = f.rd.Grabs.Apply(tx, grablog.HistoryGrab{
-			Date: oldest, TickStart: at, Arr: "sonarr", Copy: view.Key{Arr: "sonarr", AniListID: frieren}, ItemID: 501,
-			Episode: 2, GUID: "guid-b", DownloadID: "dl-b", Title: "[Best] Frieren 02", FirstRead: true,
-		})
-		return err
-	})
-	*f.folds = []activity.Backfill{{At: at, Oldest: oldest, Arr: "sonarr", Seq: 4, TopID: top, Count: 1}}
-
-	p := f.activityPage(t, "")
-	t.Run("the head answers the read as one grab_backfill row", func(t *testing.T) {
-		if got, want := kinds(&p), []string{"4 grab_backfill", "3 grab", "2 problem", "1 pass"}; !slices.Equal(got, want) {
-			t.Fatalf("rows = %v, want %v", got, want)
-		}
-		r := p.Items[0]
-		want := wire.GrabBackfill{At: at, Oldest: oldest, Arr: wire.ArrSonarr, TopID: wire.RowID(top), Count: 1}
-		if r.Grab != nil || r.Backfill == nil || *r.Backfill != want {
-			t.Errorf("row = grab %+v, backfill %+v; want no grab and backfill %+v", r.Grab, r.Backfill, want)
-		}
-	})
-	t.Run("limit=1 continues below the row", func(t *testing.T) {
-		first := f.activityPage(t, "limit=1")
-		next := f.activityPage(t, "limit=1&cursor="+url.QueryEscape(first.NextCursor))
-		if got, want := append(kinds(&first), kinds(&next)...), []string{"4 grab_backfill", "3 grab"}; !slices.Equal(got, want) {
-			t.Errorf("rows = %v, want %v", got, want)
-		}
-	})
-	for query, want := range map[string][]string{
-		"kind=grab":                      {"4 grab_backfill", "3 grab"},
-		"entry=154587":                   {"4 grab", "3 grab"},
-		"since=mark":                     {"3 grab", "2 problem", "1 pass"},
-		"since=mark&kind=grab":           {"3 grab"},
-		"since=mark&entry=154587":        {"3 grab"},
-		"kind=grab&entry=154587":         {"4 grab", "3 grab"},
-		"kind=problem&kind=pass&limit=5": {"2 problem", "1 pass"},
-	} {
-		t.Run(query, func(t *testing.T) {
-			p := f.activityPage(t, query)
-			if got := kinds(&p); !slices.Equal(got, want) {
-				t.Errorf("rows = %v, want %v", got, want)
-			}
-		})
-	}
 }
 
 func TestActivityRefusals(t *testing.T) {
@@ -262,6 +205,7 @@ func TestActivityRefusals(t *testing.T) {
 		"cursor=garbage": wire.CodeCursorInvalid,
 		"limit=0":        wire.CodeBadQuery,
 		"kind=runs":      wire.CodeBadQuery,
+		"kind=problem":   wire.CodeBadQuery,
 		"kind=pass,":     wire.CodeBadQuery,
 		"since=always":   wire.CodeBadQuery,
 		"entry=0":        wire.CodeBadQuery,

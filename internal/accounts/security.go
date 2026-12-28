@@ -11,7 +11,6 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/go/masked"
 	"github.com/cplieger/seadex-scout/internal/settings"
-	store "github.com/cplieger/seadex-scout/internal/boltstore"
 )
 
 // ErrLastMethod matches a Security save refused because the owner would
@@ -125,14 +124,13 @@ func multiFactorRefusal(err error, oidc *settings.OIDC) error {
 	return &settings.InvalidError{Part: settings.PartSecurity, Fields: []settings.FieldError{f}}
 }
 
-// CheckSecurity is the save's check in its own transaction tx, after s's
-// row is written and before the commit: the working-method rule over the
-// owner's credentials as tx reads them, then the RP-move check against
+// CheckSecurity is the save's check in view, a write of the accounts
+// that ends after the save's: the working-method rule over the
+// owner's credentials as view reads them, then the RP-move check against
 // prior, the part as stored before the write. owner is the saving
 // principal's user, 0 for none: a save by no user strands no one.
-func (a *Auth) CheckSecurity(ctx context.Context, tx *store.Tx, owner int64, prior *settings.Security, s *SecuritySave, confirmRPMove bool) error {
+func (a *Auth) CheckSecurity(ctx context.Context, view account.Tx, owner int64, prior *settings.Security, s *SecuritySave, confirmRPMove bool) error {
 	from := rpIDOf(prior.PublicURL)
-	view := a.store.TxFor(tx)
 	if field := shrinking(prior, &s.part, from, s.pub.rp.id()); field != "" {
 		avail, err := a.svc.UsableMethods(ctx, view, owner, account.MethodState{
 			Rules: s.pub.rules, RPID: s.pub.rp.id(), OIDCIssuer: issuerOf(&s.part),
@@ -204,14 +202,13 @@ var securityKinds = []account.EventKind{kindPublicURL, kindOIDCProvider, kindSec
 // census and the security-log tests read it.
 func SecurityKinds() []account.EventKind { return slices.Clone(securityKinds) }
 
-// LogSecurity appends to the security log, in the save's own transaction
-// tx and after CheckSecurity passed, one entry naming actor per security
+// LogSecurity appends to the security log, in view
+// and after CheckSecurity passed, one entry naming actor per security
 // field s changes from prior, the part as stored before the write. Its
 // error is the save's: the save returns it from its callback, so nothing
 // commits without its entries.
-func (a *Auth) LogSecurity(ctx context.Context, tx *store.Tx, actor *account.Actor, prior *settings.Security, s *SecuritySave) error {
+func (a *Auth) LogSecurity(ctx context.Context, view account.Tx, actor *account.Actor, prior *settings.Security, s *SecuritySave) error {
 	entries := securityEntries(prior, &s.part)
-	view := a.store.TxFor(tx)
 	for i := range entries {
 		entries[i].Actor = *actor
 		if _, err := a.svc.AppendLog(ctx, view, entries[i]); err != nil {

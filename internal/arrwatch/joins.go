@@ -16,27 +16,29 @@ import (
 func (w *Watch) join(ctx context.Context, arr string, ds []grablog.Download) error {
 	return w.st.View(ctx, func(r *store.ReadTx) error {
 		for i := range ds {
-			d := &ds[i]
-			var err error
-			if d.FeedItem, err = w.src.FeedItem(r, arr, d); err != nil {
+			if err := w.joinOne(r, arr, &ds[i]); err != nil {
 				return err
-			}
-			c, found, err := w.copyOf(r, arr, d)
-			if err != nil {
-				return err
-			}
-			if !found || d.FeedItem == "" {
-				continue
-			}
-			for _, rel := range c.Judged.Releases {
-				if rel.Item == d.FeedItem {
-					d.Release, d.Tier = rel.Release, c.Judged.Tier
-					break
-				}
 			}
 		}
 		return nil
 	})
+}
+
+func (w *Watch) joinOne(r *store.ReadTx, arr string, d *grablog.Download) (err error) {
+	if d.FeedItem, err = w.src.FeedItem(r, arr, d); err != nil {
+		return err
+	}
+	c, found, err := w.copyOf(r, arr, d)
+	if err != nil || !found || d.FeedItem == "" {
+		return err
+	}
+	for _, rel := range c.Judged.Releases {
+		if rel.Item == d.FeedItem {
+			d.Release, d.Tier = rel.Release, c.Judged.Tier
+			break
+		}
+	}
+	return nil
 }
 
 // copyOf sets the copy download d of arr belongs to: the one copy of its
@@ -80,6 +82,19 @@ func (w *Watch) episode(arr string, id int) (view.Episode, bool) {
 // readEpisodes reads the episodes of each series in ds that two or more
 // copies share, for the downloads whose episode is not known yet.
 func (w *Watch) readEpisodes(ctx context.Context, arr string, er episodeReader, ds []grablog.Download, call func(func() error) bool) error {
+	series, err := w.sharedSeries(ctx, arr, ds)
+	if err != nil {
+		return err
+	}
+	for _, id := range series {
+		if !call(func() error { return w.learnEpisodes(ctx, arr, er, id, ds) }) {
+			break
+		}
+	}
+	return nil
+}
+
+func (w *Watch) sharedSeries(ctx context.Context, arr string, ds []grablog.Download) ([]int, error) {
 	var series []int
 	err := w.st.View(ctx, func(r *store.ReadTx) error {
 		for i := range ds {
@@ -97,32 +112,29 @@ func (w *Watch) readEpisodes(ctx context.Context, arr string, er episodeReader, 
 		}
 		return nil
 	})
-	for _, id := range series {
-		ok := call(func() error {
-			eps, err := er.Episodes(ctx, id)
-			if err != nil {
-				return err
-			}
-			w.mu.Lock()
-			defer w.mu.Unlock()
-			if w.episodes[arr] == nil {
-				w.episodes[arr] = map[int]view.Episode{}
-			}
-			// An episode the arr no longer lists is known to be nowhere, so it
-			// is not asked for again every minute.
-			for i := range ds {
-				if ds[i].Item == id {
-					w.episodes[arr][ds[i].Episode] = view.Episode{Season: -1}
-				}
-			}
-			maps.Copy(w.episodes[arr], eps)
-			return nil
-		})
-		if !ok {
-			break
+	return series, err
+}
+
+// learnEpisodes keeps series' episodes as er lists them. An episode of ds the
+// arr no longer lists is known to be nowhere, so it is not asked for again
+// every minute.
+func (w *Watch) learnEpisodes(ctx context.Context, arr string, er episodeReader, series int, ds []grablog.Download) error {
+	eps, err := er.Episodes(ctx, series)
+	if err != nil {
+		return err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.episodes[arr] == nil {
+		w.episodes[arr] = map[int]view.Episode{}
+	}
+	for i := range ds {
+		if ds[i].Item == series {
+			w.episodes[arr][ds[i].Episode] = view.Episode{Season: -1}
 		}
 	}
-	return err
+	maps.Copy(w.episodes[arr], eps)
+	return nil
 }
 
 // only is the index of the one copy fn holds for, ok false for none or

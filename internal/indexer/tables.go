@@ -17,7 +17,7 @@ type Tables struct{}
 // big-endian, then its item key, so two items first seen in one instant sort
 // apart and a page cursor names exactly one row.
 func firstSeenKey(it *journalItem) []byte {
-	return append(binary.BigEndian.AppendUint64(nil, uint64(it.FirstSeen.UnixMilli())), it.Key...) //nolint:gosec // a stored time is after the epoch
+	return append(binary.BigEndian.AppendUint64(nil, uint64(it.FirstSeen.UnixMilli())), it.Key...)
 }
 
 const selectItems = "select item, first_seen_at, body from feed_items "
@@ -48,9 +48,9 @@ func (t *Tables) load(r *store.ReadTx) (feedState, error) {
 	err = store.Each(r, func(scan store.Scan) error {
 		var id string
 		var releases []ownedRelease
-		err := scan(&id, store.JSON(&releases))
+		scanErr := scan(&id, store.JSON(&releases))
 		st.owners[id] = releases
-		return err
+		return scanErr
 	}, "select cast(al_id as text), body from feed_owners")
 	if err != nil {
 		return feedState{}, err
@@ -148,8 +148,8 @@ func (p *Publication) writeTitles(tx *store.Tx) error {
 		return err
 	}
 	_, err = replace(tx, have, p.snap.Titles, func(item, title string) error {
-		_, err := tx.Exec("insert into feed_titles (item, title) values (?, ?) on conflict (item) do update set title = excluded.title", item, title)
-		return err
+		_, putErr := tx.Exec("insert into feed_titles (item, title) values (?, ?) on conflict (item) do update set title = excluded.title", item, title)
+		return putErr
 	}, "delete from feed_titles where item in (select value from json_each(?))")
 	return err
 }
@@ -157,7 +157,7 @@ func (p *Publication) writeTitles(tx *store.Tx) error {
 // replace turns the stored rows have into want: put writes each new or
 // changed one, and drop, over a JSON list of keys, deletes the others. It
 // reports whether it changed any.
-func replace[K comparable, V comparable](tx *store.Tx, have, want map[K]V, put func(K, V) error, drop string) (bool, error) {
+func replace[K, V comparable](tx *store.Tx, have, want map[K]V, put func(K, V) error, drop string) (bool, error) {
 	changed := false
 	for k, v := range want {
 		if old, ok := have[k]; ok && old == v {
@@ -198,7 +198,7 @@ func (p *Publication) writeOffers(tx *store.Tx) error {
 			continue
 		}
 		changed = true
-		if _, err := tx.Exec(`insert into feed_offers (item, arr, title, withheld, category) values (?, ?, ?, ?, ?)
+		if _, err = tx.Exec(`insert into feed_offers (item, arr, title, withheld, category) values (?, ?, ?, ?, ?)
 			on conflict (item, arr) do update set title = excluded.title, withheld = excluded.withheld, category = excluded.category`,
 			k.item, k.arr, o.Title, string(o.Withheld), o.Category); err != nil {
 			return err
