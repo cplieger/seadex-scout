@@ -64,9 +64,9 @@ type Live struct {
 	sessions map[string]map[*stream]struct{}
 	keys     map[int64]map[*stream]struct{}
 	epoch    string
+	sent     healthstate.StoreFacts
 	mu       sync.Mutex
 	serving  sync.WaitGroup
-	sent     healthstate.StoreFacts
 	closed   bool
 }
 
