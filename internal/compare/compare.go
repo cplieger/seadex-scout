@@ -216,20 +216,13 @@ func (c *Comparer) compareOne(m *match.Match) *Finding {
 		// A held best counts whatever its tracker, so the sizes are every holdable
 		// best's, here as in held.
 		BestSizes: classify.FileSizes(torrentsOf(holdable)), Sizes: listedSizes(entry, holdable),
-		Downloads: make([][]payload.EpisodeSpan, len(recommended)),
-	}
-	for i := range recommended {
-		listing.Downloads[i] = classify.EpisodeSpans(&recommended[i].torrent)
+		Downloads: episodeSpans(recommended),
 	}
 	holding := listing
 	holding.Best = groupSet(holdable)
 	d, held := align.Decide(m.Item, m.AlignEntry(), &listing), align.Decide(m.Item, m.AlignEntry(), &holding)
 	if held.PartlyBest {
-		pool := make([]candidate, len(held.From))
-		for i, at := range held.From {
-			pool[i] = recommended[at]
-		}
-		d, listing, recommended = held, holding, pool
+		d, listing, recommended = held, holding, at(recommended, held.From)
 	}
 	recGroups := groupSet(recommended)
 	// The gate must stay ahead of the outcome switch: an offered kind linearizes
@@ -287,6 +280,22 @@ func torrentsOf(pool []candidate) []seadex.Torrent {
 		torrents[i] = pool[i].torrent
 	}
 	return torrents
+}
+
+func episodeSpans(pool []candidate) [][]payload.EpisodeSpan {
+	out := make([][]payload.EpisodeSpan, len(pool))
+	for i := range pool {
+		out[i] = classify.EpisodeSpans(&pool[i].torrent)
+	}
+	return out
+}
+
+func at(pool []candidate, places []int) []candidate {
+	out := make([]candidate, len(places))
+	for i, place := range places {
+		out[i] = pool[place]
+	}
+	return out
 }
 
 // listedSizes is the size of every file of the entry's alts and of holdable. A
