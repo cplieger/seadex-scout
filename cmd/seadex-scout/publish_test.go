@@ -425,7 +425,7 @@ func TestCopyReadsTakeTheFeedOffering(t *testing.T) {
 		}
 	}
 
-	t.Run("a search-only release's new Sonarr gate reaches the copy of a skipped Sonarr", func(t *testing.T) {
+	t.Run("a search-only release's new Sonarr title reaches the copy of a skipped Sonarr", func(t *testing.T) {
 		p, owner := searchOnlyOVA(t)
 		before := entryCopy(t, p, owner, ovaKey)
 		up := p.up
@@ -454,7 +454,7 @@ func TestCopyReadsTakeTheFeedOffering(t *testing.T) {
 		}
 		up.editEntry(5, p.clock.now(), toOneFilePack)
 		if rep := p.run(t.Context(), passes.KindFull); rep.Failed {
-			t.Fatalf("the full check that moves the Sonarr gate = %+v, want a pass", rep)
+			t.Fatalf("the full check that moves the Sonarr title = %+v, want a pass", rep)
 		}
 		after := entryCopy(t, p, owner, ovaKey)
 		if after.Shape != wire.ShapeKept {
@@ -567,17 +567,17 @@ func entryCopy(t *testing.T, p *passHarness, owner credential, k view.Key) wire.
 }
 
 // toOneFilePack makes the special's best a one-file pack of the same size,
-// so the pass moves its Sonarr gate and no field of the judged copy.
+// so the pass moves its title in Sonarr and no field of the judged copy.
 func toOneFilePack(e *seadex.Entry) {
 	e.Torrents[0].Files = []seadex.File{{Name: "[Best] Show OVA - 01.mkv", Length: 2 * gib}}
 }
 
 // wantOfferedToSonarr checks that the one-file pack, now the entry alone,
-// reaches Sonarr through its twin, where before it was withheld.
+// reaches Sonarr under the title that names its special.
 func wantOfferedToSonarr(t *testing.T, after, before wire.Copy) {
 	t.Helper()
-	if len(after.Releases) != 1 || after.Releases[0].Withheld != "" || after.Releases[0].Title == "" || after.Releases[0].Category != 5070 {
-		t.Errorf("%v releases = %+v after the feed pass, want the twin offered in category 5070 (was %+v)", ovaKey, after.Releases, before.Releases)
+	if len(after.Releases) != 1 || after.Releases[0].Withheld != "" || after.Releases[0].Title == before.Releases[0].Title || after.Releases[0].Category != 5070 {
+		t.Errorf("%v releases = %+v after the feed pass, want its special named in category 5070 (was %+v)", ovaKey, after.Releases, before.Releases)
 	}
 }
 
