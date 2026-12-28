@@ -107,25 +107,33 @@ func (w *Walker) readSeries(ctx context.Context, id int) (library.Item, bool, er
 	if err != nil || !found {
 		return library.Item{}, false, err
 	}
+	item, err := w.wholeSeries(ctx, pass, &s)
+	return item, err == nil, err
+}
+
+// wholeSeries is the item of s with its files and its episode list, both read
+// through pass.
+func (w *Walker) wholeSeries(ctx context.Context, pass SonarrPass, s *sonarr.Series) (library.Item, error) {
 	files, err := pass.EpisodeFiles(ctx, s.ID)
 	if err != nil {
-		return library.Item{}, false, err
+		return library.Item{}, err
 	}
 	episodes, err := pass.Episodes(ctx, s.ID)
 	if err != nil {
-		return library.Item{}, false, err
+		return library.Item{}, err
 	}
-	item := w.seriesItem(&s, files)
-	w.joinEpisodes(&s, files, episodes, &item)
-	return item, true, nil
+	item := w.seriesItem(s, files)
+	w.joinEpisodes(s, files, episodes, &item)
+	return item, nil
 }
 
-// WalkItems is the single-item walk of the entry re-check: it reads each ref by id and builds its item as the full walk
-// does, arr_tags applied, and returns one ItemRead per ref in ref order. Each
-// arr's refs are read in one background call on its binding, and its pass and
-// tag list once for the call; a failure in either, or the gate's refusal of
-// the call, fails every ref of that arr, and any other failure only its own
-// ref. Nothing is sent twice, and every request is a GET.
+// WalkItems is the single-item walk of the entry re-check: it reads each ref by
+// id and builds its item as the full walk does, arr_tags applied, and returns
+// one ItemRead per ref in ref order. Each arr's refs are read in one background
+// call on its binding, and its pass and tag list once for the call; a failure in
+// either, or the gate's refusal of the call, fails every ref of that arr, and
+// any other failure, a failed episode list included, only its own ref. Nothing
+// is sent twice, and every request is a GET.
 func (w *Walker) WalkItems(ctx context.Context, refs []ItemRef) []ItemRead {
 	out := make([]ItemRead, len(refs))
 	var son, rad []int
@@ -216,12 +224,12 @@ func (w *Walker) walkSeries(ctx context.Context, b *seriesBatch, r *ItemRead) {
 		r.Found = true
 		return
 	}
-	files, err := b.pass.EpisodeFiles(ctx, s.ID)
+	item, err := w.wholeSeries(ctx, b.pass, &s)
 	if err != nil {
 		r.Err = err
 		return
 	}
-	r.Item, r.Found, r.Kept = w.buildSeries(ctx, b.pass, &s, files), true, true
+	r.Item, r.Found, r.Kept = item, true, true
 }
 
 func (w *Walker) walkMovie(ctx context.Context, b *movieBatch, r *ItemRead) {

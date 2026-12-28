@@ -266,17 +266,20 @@ func TestReadItemSeriesDeletedBetweenItsReadsIsAnError(t *testing.T) {
 	}
 }
 
-func TestReadItemEpisodeListFailureIsAnError(t *testing.T) {
+func TestAnEpisodeListFailureIsAnError(t *testing.T) {
 	f := sonarr4Fake(map[string]arrAnswer{
 		"GET /api/v3/series/7":               ok200(series7V4),
 		"GET /api/v3/episodefile?seriesId=7": ok200(files7V4),
 		"GET /api/v3/episode?seriesId=7":     {status: http.StatusInternalServerError, body: `{"message":"boom"}`},
 	})
 	w := NewWalker(&Config{Sonarr: sonarrAt(t, serve(t, f)), Logger: discardLogger()})
-	_, _, err := w.ReadItem(t.Context(), ItemRef{Arr: library.ArrSonarr, ID: 7}, readDeadline)
-	failure, ok := Classify(err)
-	if !ok || failure.Code != FailureStatus || failure.Status != http.StatusInternalServerError {
-		t.Errorf("Classify(ReadItem error %v) = (%+v, %t), want arr_status 500", err, failure, ok)
+	ref := ItemRef{Arr: library.ArrSonarr, ID: 7}
+	_, _, readErr := w.ReadItem(t.Context(), ref, readDeadline)
+	for what, err := range map[string]error{"ReadItem": readErr, "WalkItems": w.WalkItems(t.Context(), []ItemRef{ref})[0].Err} {
+		failure, ok := Classify(err)
+		if !ok || failure.Code != FailureStatus || failure.Status != http.StatusInternalServerError {
+			t.Errorf("Classify(%s error %v) = (%+v, %t), want arr_status 500", what, err, failure, ok)
+		}
 	}
 }
 
