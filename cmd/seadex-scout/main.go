@@ -237,7 +237,7 @@ func dispatchOutcome(err error) (level slog.Level, msg string) {
 // run wires up the daemon and runs passes until a signal or an unknown
 // commit ends it. It returns a startup failure, or errUnknownCommit after the
 // shutdown's drain wrote the answers in flight.
-func run() error {
+func run() (err error) {
 	sig, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	ctx, cancel := context.WithCancelCause(sig)
@@ -264,7 +264,7 @@ func run() error {
 		sockets.close()
 		return err
 	}
-	stopOnUnknownCommit(&deps, cancel)
+	unknownCommit := stopOnUnknownCommit(&deps, cancel)
 	c, held, err := compose(ctx, &deps)
 	if err != nil {
 		sockets.close()
@@ -283,6 +283,9 @@ func run() error {
 	defer func() {
 		if cerr := c.db.Close(); cerr != nil {
 			slog.Error("store close failed", "error", cerr)
+		}
+		if err == nil && unknownCommit.Load() {
+			err, normalShutdown = errUnknownCommit, false
 		}
 	}()
 	defer c.cleanup()
@@ -332,9 +335,6 @@ func run() error {
 	ex.Close()
 	<-executorDone
 	<-triggerDone
-	if cause := context.Cause(ctx); errors.Is(cause, errUnknownCommit) {
-		return cause
-	}
 	normalShutdown = true
 	return nil
 }

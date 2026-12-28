@@ -480,9 +480,15 @@ func storeOptions(d *composeDeps, lh *liveHooks) store.Options {
 var errUnknownCommit = errors.New("a store commit's outcome is unknown")
 
 // stopOnUnknownCommit sets d's store to end the daemon through cancel with
-// errUnknownCommit at the first unknown commit.
-func stopOnUnknownCommit(d *composeDeps, cancel context.CancelCauseFunc) {
-	d.open.OnUnknown = func() { cancel(errUnknownCommit) }
+// errUnknownCommit at the first unknown commit, which happened reports. A
+// commit during a stop comes after ctx has its cause.
+func stopOnUnknownCommit(d *composeDeps, cancel context.CancelCauseFunc) (happened *atomic.Bool) {
+	happened = &atomic.Bool{}
+	d.open.OnUnknown = func() {
+		happened.Store(true)
+		cancel(errUnknownCommit)
+	}
+	return happened
 }
 
 // authRecheck re-validates a stream's principal through the account
