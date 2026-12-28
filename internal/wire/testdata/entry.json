@@ -154,37 +154,7 @@
       ]
     }
   ],
-  "reports": [
-    {
-      "arr": "sonarr",
-      "links": [
-        {
-          "kind": "wrong_tvdb_placement",
-          "url": "https://github.com/cplieger/animap/issues/new?anidb_id=17617\u0026anilist_id=154587\u0026animap_release=v2026.11.02\u0026arr=sonarr\u0026episode_first=1\u0026episode_last=28\u0026kind=wrong_tvdb_placement\u0026scout_state=have_alt\u0026source=seadex-scout%2Fv3.0.0-dev.3\u0026template=report.yml\u0026title=Report%3A+wrong+TVDB+placement+%C2%B7+AniList+154587\u0026tvdb_id=424536\u0026tvdb_season=1"
-        },
-        {
-          "kind": "wrong_tmdb_movie",
-          "url": "https://github.com/cplieger/animap/issues/new?anidb_id=17617\u0026anilist_id=154587\u0026animap_release=v2026.11.02\u0026arr=sonarr\u0026episode_first=1\u0026episode_last=28\u0026kind=wrong_tmdb_movie\u0026scout_state=have_alt\u0026source=seadex-scout%2Fv3.0.0-dev.3\u0026template=report.yml\u0026title=Report%3A+wrong+TMDB+movie+%C2%B7+AniList+154587\u0026tvdb_id=424536\u0026tvdb_season=1"
-        },
-        {
-          "kind": "missing_tvdb",
-          "url": "https://github.com/cplieger/animap/issues/new?anidb_id=17617\u0026anilist_id=154587\u0026animap_release=v2026.11.02\u0026arr=sonarr\u0026episode_first=1\u0026episode_last=28\u0026kind=missing_tvdb\u0026scout_state=have_alt\u0026source=seadex-scout%2Fv3.0.0-dev.3\u0026template=report.yml\u0026title=Report%3A+missing+TVDB+link+%C2%B7+AniList+154587\u0026tvdb_id=424536\u0026tvdb_season=1"
-        },
-        {
-          "kind": "missing_tmdb",
-          "url": "https://github.com/cplieger/animap/issues/new?anidb_id=17617\u0026anilist_id=154587\u0026animap_release=v2026.11.02\u0026arr=sonarr\u0026episode_first=1\u0026episode_last=28\u0026kind=missing_tmdb\u0026scout_state=have_alt\u0026source=seadex-scout%2Fv3.0.0-dev.3\u0026template=report.yml\u0026title=Report%3A+missing+TMDB+movie+%C2%B7+AniList+154587\u0026tvdb_id=424536\u0026tvdb_season=1"
-        },
-        {
-          "kind": "not_placed",
-          "url": "https://github.com/cplieger/animap/issues/new?anidb_id=17617\u0026anilist_id=154587\u0026animap_release=v2026.11.02\u0026arr=sonarr\u0026episode_first=1\u0026episode_last=28\u0026kind=not_placed\u0026scout_state=have_alt\u0026source=seadex-scout%2Fv3.0.0-dev.3\u0026template=report.yml\u0026title=Report%3A+not+placed+on+episodes+%C2%B7+AniList+154587\u0026tvdb_id=424536\u0026tvdb_season=1"
-        },
-        {
-          "kind": "wrong_parts",
-          "url": "https://github.com/cplieger/animap/issues/new?anidb_id=17617\u0026anilist_id=154587\u0026animap_release=v2026.11.02\u0026arr=sonarr\u0026episode_first=1\u0026episode_last=28\u0026kind=wrong_parts\u0026scout_state=have_alt\u0026source=seadex-scout%2Fv3.0.0-dev.3\u0026template=report.yml\u0026title=Report%3A+wrong+parts+%C2%B7+AniList+154587\u0026tvdb_id=424536\u0026tvdb_season=1"
-        }
-      ]
-    }
-  ],
+  "report_url": "https://github.com/cplieger/animap/issues/new?anime=https%3A%2F%2Fanilist.co%2Fanime%2F154587\u0026template=mapping.yml",
   "store_epoch": "0123456789abcdeffedcba9876543210",
   "build": "v3.0.0-dev.3",
   "rev": 4812,

@@ -2,11 +2,12 @@ package server
 
 import (
 	"context"
+	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/activity"
-	"github.com/cplieger/seadex-scout/internal/animapreport"
 	"github.com/cplieger/seadex-scout/internal/arrtext"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/feedscope"
@@ -194,7 +195,7 @@ func (rd *Reads) entry(ctx context.Context, c httpwire.Call[wire.EntryParams, no
 	id := int(c.Params.ALID)
 	out := wire.Entry{
 		ALID: wire.ALID(id), Copies: []wire.Copy{}, Dismissals: []wire.Dismissal{}, Items: []wire.ArrItem{},
-		Grabs: []wire.CopyGrabs{}, Reports: []wire.CopyReport{},
+		Grabs: []wire.CopyGrabs{}, ReportURL: reportURL(id),
 	}
 	held := false
 	err := rd.read(ctx, &out.Envelope, func(r *store.ReadTx) error {
@@ -208,10 +209,7 @@ func (rd *Reads) entry(ctx context.Context, c httpwire.Call[wire.EntryParams, no
 		}
 		found, err := rd.entryRecords(r, id, &out)
 		held = len(copies) > 0 || dismissed || found
-		if err != nil {
-			return err
-		}
-		return rd.entryReports(r, id, &out)
+		return err
 	})
 	if err == nil && !held {
 		return wire.Entry{}, &httpwire.Error{Code: wire.CodeNotFound, Message: "the store holds nothing for this AniList id"}
@@ -310,37 +308,12 @@ func (rd *Reads) entryRecords(r *store.ReadTx, id int, out *wire.Entry) (bool, e
 	return seen || found, nil
 }
 
-// entryReports adds each of out's copies' links to animap's report form.
-// They describe animap's own stored record, never an override of it,
-// because the report asks animap to correct its mapping.
-func (rd *Reads) entryReports(r *store.ReadTx, id int, out *wire.Entry) error {
-	in := animapreport.Copy{AniListID: id}
-	rec, found, err := rd.Inputs.MappingRecord(r, id)
-	if err != nil {
-		return err
-	}
-	if found {
-		in.Record = &rec
-		if in.Facts, err = rd.Inputs.MappingFacts(r, &rec); err != nil {
-			return err
-		}
-	}
-	if in.Release, err = rd.Inputs.MappingTag(r); err != nil {
-		return err
-	}
-	b := animapreport.New(rd.Build)
-	for i := range out.Copies {
-		c := &out.Copies[i]
-		in.Arr, in.Verdict, in.PlaceCause, in.MatchedBy = c.Arr, c.Verdict, c.PlaceCause, c.MatchedBy
-		in.Withheld = animapreport.FeedWithheld(c.Releases)
-		rep := b.For(&in)
-		w := wire.CopyReport{Arr: c.Arr, Suggested: rep.Suggested, Links: make([]wire.ReportLink, len(rep.Links))}
-		for j, l := range rep.Links {
-			w.Links[j] = wire.ReportLink{Kind: l.Kind, URL: l.URL}
-		}
-		out.Reports = append(out.Reports, w)
-	}
-	return nil
+// reportURL is animap's form for a wrong or missing match, filled in with the
+// entry id. The person's browser opens it; the server never fetches it.
+func reportURL(id int) string {
+	return "https://github.com/cplieger/animap/issues/new?" + url.Values{
+		"template": {"mapping.yml"}, "anime": {"https://anilist.co/anime/" + strconv.Itoa(id)},
+	}.Encode()
 }
 
 var feedScopes = []string{feedscope.Nyaa, feedscope.AB}

@@ -16,8 +16,6 @@ import (
 	"github.com/cplieger/go/errcode"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
-	"github.com/cplieger/seadex-scout/internal/animapreport"
-	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/wire"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
@@ -160,8 +158,8 @@ var goldens = map[string]any{
 			Arr: wire.ArrSonarr, ID: 501, Title: "Frieren", URL: "https://sonarr.example/series/frieren",
 			AltTitles: []string{"Sousou no Frieren"}, Groups: []string{"SubsPlease"}, TvdbID: 424536, Year: 2023, HasFile: true,
 		}},
-		Grabs:   []wire.CopyGrabs{{Arr: wire.ArrSonarr, Records: []wire.GrabRecord{downloading, imported}}},
-		Reports: []wire.CopyReport{reportOf(&judgedCopy)},
+		Grabs:     []wire.CopyGrabs{{Arr: wire.ArrSonarr, Records: []wire.GrabRecord{downloading, imported}}},
+		ReportURL: "https://github.com/cplieger/animap/issues/new?anime=https%3A%2F%2Fanilist.co%2Fanime%2F154587&template=mapping.yml",
 	},
 	"feed": wire.Feed{
 		Envelope:   wire.NewEnvelope(wire.Position{Epoch: epoch, Rev: 4812, Seq: 90311}, "v3.0.0-dev.3"),
@@ -394,21 +392,6 @@ var goldens = map[string]any{
 		StoreEpoch: epoch,
 		Kinds:      []wire.ChangeKind{wire.KindStoreHealth},
 	},
-}
-
-// reportOf is c's report links as the entry route builds them.
-func reportOf(c *wire.Copy) wire.CopyReport {
-	r := animapreport.New("v3.0.0-dev.3").For(&animapreport.Copy{
-		Record:  &mapping.Record{AniListID: int(c.ALID), AniDBID: 17617, TvdbID: 424536, SeasonKind: mapping.SeasonPresent, SeasonTvdb: 1},
-		Facts:   mapping.Mapping{Seasons: []mapping.SeasonRange{{Season: 1, First: 1, Last: 28}}, SeasonsTvdb: 424536},
-		Release: "v2026.11.02", Arr: c.Arr, Verdict: c.Verdict, PlaceCause: c.PlaceCause, MatchedBy: c.MatchedBy,
-		Withheld: animapreport.FeedWithheld(c.Releases), AniListID: int(c.ALID),
-	})
-	out := wire.CopyReport{Arr: c.Arr, Suggested: r.Suggested}
-	for _, l := range r.Links {
-		out.Links = append(out.Links, wire.ReportLink{Kind: l.Kind, URL: l.URL})
-	}
-	return out
 }
 
 // written is e's body as the catalog writes it, indented as the goldens are.

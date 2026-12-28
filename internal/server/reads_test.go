@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
 	"strconv"
 	"testing"
@@ -396,149 +397,25 @@ func TestProjectGrabArrText(t *testing.T) {
 	}
 }
 
-// reportValues are the query of each of r's links, by kind, in link order.
-func reportValues(t *testing.T, r wire.CopyReport) ([]wire.ReportKind, map[wire.ReportKind]url.Values) {
-	t.Helper()
-	var kinds []wire.ReportKind
-	values := map[wire.ReportKind]url.Values{}
-	for _, l := range r.Links {
-		u, err := url.Parse(l.URL)
-		if err != nil {
-			t.Fatalf("%s link %q: %v", l.Kind, l.URL, err)
-		}
-		if u.Host != "github.com" || u.Path != "/cplieger/animap/issues/new" {
-			t.Errorf("%s link opens %s%s, want animap's new-issue form", l.Kind, u.Host, u.Path)
-		}
-		kinds = append(kinds, l.Kind)
-		values[l.Kind] = u.Query()
-	}
-	return kinds, values
-}
-
-func TestEntryReports(t *testing.T) {
+// TestEntryReportURL: the link opens animap's own form with the entry's
+// address, and with nothing else, so no title and no file name leaves the app.
+func TestEntryReportURL(t *testing.T) {
 	f := newReadsFixture(t)
 	f.write(t, func(tx *store.Tx) error {
-		if err := f.rd.Inputs.ReplaceMappingCache(tx, &mapping.Cache{
-			Tag: "v2026.11.02",
-			Records: []mapping.Record{
-				{AniListID: frieren, TvdbID: 424536, SeasonKind: mapping.SeasonPresent, SeasonTvdb: 1, AniDBID: 17617},
-			},
-			Mappings: map[int]mapping.Mapping{17617: {Seasons: []mapping.SeasonRange{{Season: 1, First: 1, Last: 28}}, SeasonsTvdb: 424536}},
-		}); err != nil {
-			return err
-		}
-		if _, err := f.rd.Overrides.Apply(tx, &overrides.Save{
-			AniListID: frieren, Now: readsT0,
-			Body: fmt.Appendf(nil, `{"anilist_id":%d,"tvdb_id":1,"season_kind":"present","season_tvdb":2}`, frieren),
-		}); err != nil {
-			return err
-		}
-		sonarr := &view.Copy{Shape: view.ShapeJudged, Title: "Frieren", Item: 501, Judged: view.Judged{
-			Verdict: "unattributed", PlaceCause: "not_placed", MatchedBy: "mapping", Scope: view.Scope{Kind: "season", Season: 1},
-		}}
-		if _, err := f.rd.View.Put(tx, frierenKey, sonarr, view.PutOptions{Now: readsT0}); err != nil {
-			return err
-		}
-		radarr := &view.Copy{Shape: view.ShapeJudged, Title: "Frieren", Item: 9, Judged: view.Judged{
-			Verdict: "have_best", Action: "none_at_best", MatchedBy: "title",
-		}}
-		_, err := f.rd.View.Put(tx, view.Key{Arr: "radarr", AniListID: frieren}, radarr, view.PutOptions{Now: readsT0})
+		c := &view.Copy{Shape: view.ShapeJudged, Title: "Frieren", Item: 9, Judged: view.Judged{Verdict: "have_best", Action: "none_at_best", MatchedBy: "title"}}
+		_, err := f.rd.View.Put(tx, view.Key{Arr: "radarr", AniListID: frieren}, c, view.PutOptions{Now: readsT0})
 		return err
 	})
 	var e wire.Entry
-	if w := f.get(t, "/api/entries/154587", &e); w.Code != http.StatusOK {
-		t.Fatalf("GET /api/entries/154587 = %d %s", w.Code, w.Body)
+	if w := f.get(t, "/api/entries/"+strconv.Itoa(frieren), &e); w.Code != http.StatusOK {
+		t.Fatalf("the entry = %d %s", w.Code, w.Body)
 	}
-	if len(e.Reports) != 2 || e.Reports[0].Arr != wire.ArrSonarr || e.Reports[1].Arr != wire.ArrRadarr {
-		t.Fatalf("reports = %+v, want one per copy, Sonarr then Radarr", e.Reports)
+	u, err := url.Parse(e.ReportURL)
+	if err != nil || u.Scheme != "https" || u.Host != "github.com" || u.Path != "/cplieger/animap/issues/new" {
+		t.Fatalf("report_url = %q, %v; want animap's new-issue form", e.ReportURL, err)
 	}
-	cases := []struct {
-		name      string
-		r         wire.CopyReport
-		suggested wire.ReportKind
-		arr       string
-		state     string
-	}{
-		{"a copy not placed on its episodes", e.Reports[0], wire.ReportNotPlaced, "sonarr", "unattributed"},
-		{"a film the title fallback matched", e.Reports[1], wire.ReportMissingTMDB, "radarr", "have_best"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if tc.r.Suggested != tc.suggested {
-				t.Errorf("suggested = %q, want %q", tc.r.Suggested, tc.suggested)
-			}
-			kinds, values := reportValues(t, tc.r)
-			if len(kinds) != 6 || kinds[0] != tc.suggested {
-				t.Fatalf("links = %v, want six with %s first", kinds, tc.suggested)
-			}
-			for k, q := range values {
-				want := map[string]string{
-					"kind": string(k), "anilist_id": "154587", "anidb_id": "17617", "arr": tc.arr, "tvdb_id": "424536",
-					"tvdb_season": "1", "episode_first": "1", "episode_last": "28", "scout_state": tc.state,
-					"animap_release": "v2026.11.02", "source": "seadex-scout/v3.0.0-test", "template": "report.yml",
-				}
-				for field, v := range want {
-					if got := q.Get(field); got != v {
-						t.Errorf("%s link: %s = %q, want %q (animap's own record)", k, field, got, v)
-					}
-				}
-			}
-		})
-	}
-
-	feedCases := []struct {
-		name      string
-		releases  []view.FeedRelease
-		suggested wire.ReportKind
-		state     string
-		id        int
-	}{
-		{
-			"a copy whose one release the feed withholds for no stated run",
-			[]view.FeedRelease{{Release: "rk-1", Item: "nyaa:21"}},
-			wire.ReportNotPlaced, "no_file,no_stated_run", 200001,
-		},
-		{
-			"a copy the feed offers one release of and withholds another",
-			[]view.FeedRelease{
-				{Release: "rk-1", Item: "nyaa:22"},
-				{Release: "rk-2", Item: "nyaa:23"},
-			},
-			"", "no_file", 200002,
-		},
-	}
-	newFeedPublisher(f).publish(t, readsT0, []seadex.Entry{
-		release(200001, "Nyaa", "https://nyaa.si/view/21", "[G] Show - 01 (1080p).mkv", true),
-		release(200002, "Nyaa", "https://nyaa.si/view/22", "[Best] Show - 01 (1080p).mkv", true),
-		release(200003, "Nyaa", "https://nyaa.si/view/23", "[G] Show - 01 (1080p).mkv", true),
-	})
-	for _, tc := range feedCases {
-		t.Run(tc.name, func(t *testing.T) {
-			f.write(t, func(tx *store.Tx) error {
-				c := &view.Copy{Shape: view.ShapeJudged, Title: "Show", Item: 600 + tc.id%10, Judged: view.Judged{
-					Verdict: "no_file", Action: "better_release", MatchedBy: "mapping", Scope: view.Scope{Kind: "season", Season: 1},
-					Releases: tc.releases,
-				}}
-				_, err := f.rd.View.Put(tx, view.Key{Arr: "sonarr", AniListID: tc.id}, c, view.PutOptions{Now: readsT0})
-				return err
-			})
-			var got wire.Entry
-			path := "/api/entries/" + strconv.Itoa(tc.id)
-			if w := f.get(t, path, &got); w.Code != http.StatusOK {
-				t.Fatalf("GET %s = %d %s", path, w.Code, w.Body)
-			}
-			if len(got.Reports) != 1 {
-				t.Fatalf("reports = %+v, want one", got.Reports)
-			}
-			if got.Reports[0].Suggested != tc.suggested {
-				t.Errorf("suggested = %q, want %q", got.Reports[0].Suggested, tc.suggested)
-			}
-			_, values := reportValues(t, got.Reports[0])
-			for k, q := range values {
-				if s := q.Get("scout_state"); s != tc.state {
-					t.Errorf("%s link: scout_state = %q, want %q", k, s, tc.state)
-				}
-			}
-		})
+	want := url.Values{"template": {"mapping.yml"}, "anime": {"https://anilist.co/anime/154587"}}
+	if got := u.Query(); !reflect.DeepEqual(got, want) {
+		t.Errorf("report_url fills in %v, want %v", got, want)
 	}
 }

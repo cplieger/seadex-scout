@@ -86,8 +86,6 @@ export type RangeUnit = "value" | "characters" | "bytes" | "items";
 
 export type ReleaseStatus = "not_grabbed" | "sending" | "unconfirmed" | "grabbed" | "downloading" | "downloaded" | "import_blocked" | "download_failed" | "not_in_queue" | "imported" | "failed" | "ignored" | "refused" | "not_seen" | "unknown";
 
-export type ReportKind = "wrong_tvdb_placement" | "wrong_tmdb_movie" | "missing_tvdb" | "missing_tmdb" | "not_placed" | "wrong_parts";
-
 export type RunOutcome = "ok" | "degraded" | "failed" | "cancelled" | "skipped" | "interrupted";
 
 export type Scope = "season" | "episodes";
@@ -160,7 +158,6 @@ export const ENUM_VALUES = {
   ProwlarrClass: ["credentials", "rate_limited", "malformed", "rejected", "unavailable"],
   RangeUnit: ["value", "characters", "bytes", "items"],
   ReleaseStatus: ["not_grabbed", "sending", "unconfirmed", "grabbed", "downloading", "downloaded", "import_blocked", "download_failed", "not_in_queue", "imported", "failed", "ignored", "refused", "not_seen", "unknown"],
-  ReportKind: ["wrong_tvdb_placement", "wrong_tmdb_movie", "missing_tvdb", "missing_tmdb", "not_placed", "wrong_parts"],
   RunOutcome: ["ok", "degraded", "failed", "cancelled", "skipped", "interrupted"],
   Scope: ["season", "episodes"],
   SeaDexFilter: ["best", "alt"],
@@ -590,17 +587,6 @@ export interface CopyRelease {
 }
 
 /**
- * CopyReport is one copy's links to animap's prefilled issue form, one per
- * report kind, the suggested kind's first. Suggested is absent when the
- * copy's state is no gap in animap's mapping.
- */
-export interface CopyReport {
-  arr: Arr;
-  suggested?: ReportKind;
-  links: ReportLink[];
-}
-
-/**
  * CopyScope is the part of the series a copy was judged for: a season with
  * its number, or a set of episodes. Placed of Of episodes were placed when
  * the copy could not be placed whole.
@@ -731,8 +717,8 @@ export interface DisplaySettingsInput {
 /**
  * Entry is GET /api/entries/{al_id}'s answer: one AniList entry with its
  * copies (hidden ones included), dismissals, SeaDex record, mapping record,
- * arr items, override, each copy's grabs and each copy's
- * links to animap's report form. OverrideTag is the If-Match a save or
+ * arr items, override, each copy's grabs and the
+ * address of animap's form for a wrong or missing match. OverrideTag is the If-Match a save or
  * removal of the entry's override sends, at version 0 while it has none.
  */
 export interface Entry {
@@ -744,7 +730,7 @@ export interface Entry {
   dismissals: Dismissal[];
   items: ArrItem[];
   grabs: CopyGrabs[];
-  reports: CopyReport[];
+  report_url: string;
   store_epoch: string;
   build: string;
   rev: number;
@@ -1407,11 +1393,12 @@ export interface PhaseDuration {
 }
 
 /**
- * ProwlarrDetail is one Prowlarr scope's calls since the process started,
- * searches and title harvests alike. LastAt is when the last call was sent,
- * LastClass its failure class (absent when it succeeded) and LastError its
- * text with the key redacted; HarvestLatch is the latch the last harvest run
- * that queried the scope left on it.
+ * ProwlarrDetail is one Prowlarr scope's calls, searches and title harvests
+ * alike: Failures and Successes count them since the process started. LastAt is
+ * when the last call was sent to the scope's present URL with its present key,
+ * LastClass its failure class (absent when it succeeded) and LastError its text
+ * with the key redacted; HarvestLatch is the latch the last harvest run that
+ * queried the scope so left on it.
  */
 export interface ProwlarrDetail {
   last_at?: string;
@@ -1491,15 +1478,6 @@ export interface ReleasesQuery {
   seadex?: SeaDexFilter;
   cursor?: string;
   limit?: number;
-}
-
-/**
- * ReportLink is one report kind's form URL, which the person's browser
- * opens; the server never fetches it.
- */
-export interface ReportLink {
-  kind: ReportKind;
-  url: string;
 }
 
 /** RestoreItem is one copy of a bulk Show again. */

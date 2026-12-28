@@ -24,7 +24,6 @@ import type {
   PassPhase,
   PlaceCause,
   ProwlarrClass,
-  ReportKind,
   RunOutcome,
   Scope,
   SearchNote,
@@ -284,16 +283,6 @@ const PLACE_CAUSE: Labels<PlaceCause> = {
   order_not_in_order: "The episode order does not contain these episodes",
 };
 export const placeCauseLabel = (v: PlaceCause): string => PLACE_CAUSE[v];
-
-const REPORT_KIND: Labels<ReportKind> = {
-  wrong_tvdb_placement: "Wrong TVDB placement",
-  wrong_tmdb_movie: "Wrong TMDB movie",
-  missing_tvdb: "Missing TVDB link",
-  missing_tmdb: "Missing TMDB movie",
-  not_placed: "Not placed on episodes",
-  wrong_parts: "Wrong parts",
-};
-export const reportKindLabel = (v: ReportKind): string => REPORT_KIND[v];
 
 const RUN_OUTCOME: Labels<RunOutcome> = {
   ok: "Completed",

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="wire-version" content="28b072f53750eaf9">
+<meta name="wire-version" content="b8a1c90cc25a6b12">
 <meta name="generator" content="wiregen">
 <title>seadex-scout 0</title>
 <!-- [html-validate-disable-next no-style-tag] -->
@@ -61,7 +61,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <h1>seadex-scout 0</h1>
 <dl>
 <dt>Wire version</dt>
-<dd><code>28b072f53750eaf9</code></dd>
+<dd><code>b8a1c90cc25a6b12</code></dd>
 </dl>
 </header>
 <nav aria-label="Contents">
@@ -261,7 +261,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeCopyOffers">Shape <code>CopyOffers</code></a></li>
 <li><a href="#shapeCopyPreview">Shape <code>CopyPreview</code></a></li>
 <li><a href="#shapeCopyRelease">Shape <code>CopyRelease</code></a></li>
-<li><a href="#shapeCopyReport">Shape <code>CopyReport</code></a></li>
 <li><a href="#shapeCopyScope">Shape <code>CopyScope</code></a></li>
 <li><a href="#shapeCopyShape">Shape <code>CopyShape</code></a></li>
 <li><a href="#shapeCredentialSecret">Shape <code>CredentialSecret</code></a></li>
@@ -358,8 +357,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeReleaseItem">Shape <code>ReleaseItem</code></a></li>
 <li><a href="#shapeReleaseStatus">Shape <code>ReleaseStatus</code></a></li>
 <li><a href="#shapeReleases">Shape <code>Releases</code></a></li>
-<li><a href="#shapeReportKind">Shape <code>ReportKind</code></a></li>
-<li><a href="#shapeReportLink">Shape <code>ReportLink</code></a></li>
 <li><a href="#shapeRestoreItem">Shape <code>RestoreItem</code></a></li>
 <li><a href="#shapeRunOutcome">Shape <code>RunOutcome</code></a></li>
 <li><a href="#shapeRunRow">Shape <code>RunRow</code></a></li>
@@ -3726,19 +3723,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>withheld</code></td><td>string</td><td>no</td><td></td></tr>
 </tbody>
 </table>
-<h3 id="shapeCopyReport">Shape <code>CopyReport</code></h3>
-<p>An answer may carry members not listed here; a client ignores them.</p>
-<table>
-<caption>Members of CopyReport</caption>
-<thead>
-<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
-</thead>
-<tbody>
-<tr><td><code>arr</code></td><td><a href="#shapeArr"><code>Arr</code></a></td><td>yes</td><td></td></tr>
-<tr><td><code>links</code></td><td>array of <a href="#shapeReportLink"><code>ReportLink</code></a> or null</td><td>yes</td><td></td></tr>
-<tr><td><code>suggested</code></td><td><a href="#shapeReportKind"><code>ReportKind</code></a></td><td>no</td><td></td></tr>
-</tbody>
-</table>
 <h3 id="shapeCopyScope">Shape <code>CopyScope</code></h3>
 <p>An answer may carry members not listed here; a client ignores them.</p>
 <table>
@@ -3921,7 +3905,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>mapping</code></td><td><a href="#shapeMapping"><code>Mapping</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>override</code></td><td><a href="#shapeOverride"><code>Override</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>override_tag</code></td><td>string</td><td>yes</td><td></td></tr>
-<tr><td><code>reports</code></td><td>array of <a href="#shapeCopyReport"><code>CopyReport</code></a> or null</td><td>yes</td><td></td></tr>
+<tr><td><code>report_url</code></td><td>string</td><td>yes</td><td></td></tr>
 <tr><td><code>rev</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
 <tr><td><code>seadex</code></td><td><a href="#shapeSeaDexRecord"><code>SeaDexRecord</code></a></td><td>no</td><td></td></tr>
 <tr><td><code>seq</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
@@ -4782,20 +4766,6 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td><code>wire</code></td><td>integer</td><td>yes</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
 </tbody>
 </table>
-<h3 id="shapeReportKind">Shape <code>ReportKind</code></h3>
-<p>Type: one of <code>&#34;wrong_tvdb_placement&#34;</code>, <code>&#34;wrong_tmdb_movie&#34;</code>, <code>&#34;missing_tvdb&#34;</code>, <code>&#34;missing_tmdb&#34;</code>, <code>&#34;not_placed&#34;</code>, <code>&#34;wrong_parts&#34;</code></p>
-<h3 id="shapeReportLink">Shape <code>ReportLink</code></h3>
-<p>An answer may carry members not listed here; a client ignores them.</p>
-<table>
-<caption>Members of ReportLink</caption>
-<thead>
-<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
-</thead>
-<tbody>
-<tr><td><code>kind</code></td><td><a href="#shapeReportKind"><code>ReportKind</code></a></td><td>yes</td><td></td></tr>
-<tr><td><code>url</code></td><td>string</td><td>yes</td><td></td></tr>
-</tbody>
-</table>
 <h3 id="shapeRestoreItem">Shape <code>RestoreItem</code></h3>
 <p>A member not listed here is refused.</p>
 <table>
@@ -5116,7 +5086,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 </section>
 </main>
 <footer>
-<p>Generated by wiregen from the OpenAPI document; wire version <code>28b072f53750eaf9</code>.</p>
+<p>Generated by wiregen from the OpenAPI document; wire version <code>b8a1c90cc25a6b12</code>.</p>
 </footer>
 </body>
 </html>

@@ -31,7 +31,6 @@ func Enums() []reflect.Type {
 		reflect.TypeFor[wire.HiddenReason](),
 		reflect.TypeFor[wire.PlaceCause](),
 		reflect.TypeFor[wire.FeedWithheld](),
-		reflect.TypeFor[wire.ReportKind](),
 		reflect.TypeFor[wire.HealthState](),
 		reflect.TypeFor[wire.ComponentKind](),
 		reflect.TypeFor[wire.PassKind](),

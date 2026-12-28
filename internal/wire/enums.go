@@ -241,31 +241,6 @@ func (FeedWithheld) Values() []string {
 	}
 }
 
-// ReportKind is one kind of report animap's issue form takes.
-type ReportKind string
-
-// ReportKind values.
-const (
-	ReportWrongTVDBPlacement ReportKind = "wrong_tvdb_placement"
-	ReportWrongTMDBMovie     ReportKind = "wrong_tmdb_movie"
-	ReportMissingTVDB        ReportKind = "missing_tvdb"
-	ReportMissingTMDB        ReportKind = "missing_tmdb"
-	ReportNotPlaced          ReportKind = "not_placed"
-	ReportWrongParts         ReportKind = "wrong_parts"
-)
-
-// Values lists the ReportKind members in wire order.
-func (ReportKind) Values() []string {
-	return []string{
-		string(ReportWrongTVDBPlacement),
-		string(ReportWrongTMDBMovie),
-		string(ReportMissingTVDB),
-		string(ReportMissingTMDB),
-		string(ReportNotPlaced),
-		string(ReportWrongParts),
-	}
-}
-
 // HealthState is a health component's state.
 type HealthState string
 

@@ -47,9 +47,6 @@ var wantEnums = map[string][]string{
 		"no_stated_run", "run_not_consecutive", "run_out_of_range", "torrent_not_entry_alone",
 		"contested_title", "series_not_in_sonarr", "no_mapping", "filtered", "unobtainable",
 	},
-	"ReportKind": {
-		"wrong_tvdb_placement", "wrong_tmdb_movie", "missing_tvdb", "missing_tmdb", "not_placed", "wrong_parts",
-	},
 	"HealthState": {"ok", "degraded", "failing", "unknown", "not_configured"},
 	"ComponentKind": {
 		"scout", "arr", "arr_watch", "seadex", "anilist", "mapping", "indexer", "prowlarr",

@@ -7,8 +7,8 @@ import (
 
 // Entry is GET /api/entries/{al_id}'s answer: one AniList entry with its
 // copies (hidden ones included), dismissals, SeaDex record, mapping record,
-// arr items, override, each copy's grabs and each copy's
-// links to animap's report form. OverrideTag is the If-Match a save or
+// arr items, override, each copy's grabs and the
+// address of animap's form for a wrong or missing match. OverrideTag is the If-Match a save or
 // removal of the entry's override sends, at version 0 while it has none.
 type Entry struct {
 	SeaDex      *SeaDexRecord `json:"seadex,omitempty"`
@@ -19,25 +19,9 @@ type Entry struct {
 	Dismissals  []Dismissal   `json:"dismissals"`
 	Items       []ArrItem     `json:"items"`
 	Grabs       []CopyGrabs   `json:"grabs"`
-	Reports     []CopyReport  `json:"reports"`
+	ReportURL   string        `json:"report_url"`
 	Envelope
 	ALID ALID `json:"al_id"`
-}
-
-// CopyReport is one copy's links to animap's prefilled issue form, one per
-// report kind, the suggested kind's first. Suggested is absent when the
-// copy's state is no gap in animap's mapping.
-type CopyReport struct {
-	Arr       Arr          `json:"arr"`
-	Suggested ReportKind   `json:"suggested,omitzero"`
-	Links     []ReportLink `json:"links"`
-}
-
-// ReportLink is one report kind's form URL, which the person's browser
-// opens; the server never fetches it.
-type ReportLink struct {
-	Kind ReportKind `json:"kind"`
-	URL  string     `json:"url"`
 }
 
 // Copy is one (AniList id, arr) copy as the store judged it. ID is

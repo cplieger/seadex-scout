@@ -118,26 +118,15 @@ If any record is refused, nothing is imported. Each error names the record's pos
 
 ## Getting it fixed for everyone
 
-animap keeps its own mapping of each AniList entry to its AniDB episodes, and of each AniDB episode to TVDB and TMDB, and publishes `animap.json` from it. Report a wrong or missing mapping on [animap](https://github.com/cplieger/animap/issues).
+animap keeps its own mapping of each AniList entry to its AniDB episodes, and of each AniDB episode to TVDB and TMDB, and publishes `animap.json` from it. Report a wrong or missing mapping with [animap's form](https://github.com/cplieger/animap/issues/new?template=mapping.yml).
 
 ### Report to animap
 
-An entry's Mapping tab has a Report to animap menu with one link for each kind of report: wrong TVDB placement, wrong TMDB movie, missing TVDB link, missing TMDB movie, not placed on episodes, and wrong parts. Each link opens animap's report form on GitHub in a new tab, already filled in from animap's own record for the entry, not from your override:
+An entry's Mapping tab has a Report to animap link. It opens animap's form for a wrong or missing match on GitHub in a new tab, with the entry's AniList address filled in. The link carries nothing else, so no title and no file name leaves seadex-scout. You file the report under your own GitHub account.
 
-- the kind, the AniList ID, the record's AniDB and TVDB IDs, its TMDB movie ID when it names one film, and whether the report is about the Sonarr or the Radarr copy;
-- the TVDB season and the first and last episode the record states, only when it names one season and states the episodes in it;
-- the copy's state in seadex-scout, as its verdict and, when the indexer leaves the copy out, the reason;
-- the animap release the record came from, and your seadex-scout version.
+Add the episode when only one is wrong, and say in your own words what the file says and what it should say. A link to the AniDB, TVDB or TMDB page that shows it helps. For a TVDB placement, link the season page in Aired Order.
 
-The link carries only IDs and fixed codes, never a title, a group or a file name. You file the report under your own GitHub account. seadex-scout files nothing itself and keeps no record of a report.
-
-The kind that fits the copy's state is listed first and marked suggested: not placed on episodes for an `unattributed` copy whose episodes animap does not place, and for a Sonarr copy the indexer offers only to Radarr because the map states no episodes for it; missing TVDB link for a Sonarr copy matched by title, and missing TMDB movie for a Radarr one. Such a copy is a gap in animap's map, so its card on the entry page also shows Report to animap with that kind.
-
-To report without the menu, or to add what the link cannot fill in, look the entry up in `animap.json` as shown above and open the `anidb_id` its part names at anidb.net. Then give in the report:
-
-- The AniList ID, and the AniDB ID of each anime the entry is.
-- What the file says and what it should say: the AniDB anime and episodes the entry is, the TVDB series, season and episode each one lands on, or the TMDB movie it is.
-- The AniDB, TVDB or TMDB page that shows it. For a TVDB placement, link the season page in Aired Order and give the air dates that line the episodes up.
+animap reads the reports in its weekly run, checks those matches again and answers in the report how many it checked and changed. That takes one to five weeks.
 
 If the anime's `episodes` put the entry's episodes on season 0 only with `"default": true`, or carry no `tvdb` for them, the map does not say which TVDB special episode each of them is. Until animap states it, the report does not compare the entry, and the indexer names it to Sonarr only when it is a film and every episode lands on the one special episode a written mapping names. Name the TVDB specials it is in the report.
 
