@@ -25,7 +25,7 @@ require (
 	github.com/cplieger/go/scheduler v1.1.0
 	github.com/cplieger/go/sealed v1.1.0-dev.3
 	github.com/cplieger/go/slogx v1.2.0-dev.7
-	github.com/cplieger/go/sqlitestore v1.0.0-dev.6
+	github.com/cplieger/go/sqlitestore v1.0.0-dev.8
 	github.com/cplieger/go/sse/v2 v2.3.0-dev.28
 	github.com/cplieger/go/textsafe v1.2.0-dev.2
 	github.com/cplieger/go/urlform v1.3.0-dev.2
