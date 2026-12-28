@@ -142,6 +142,7 @@ const annotationLegend = "Scope annotations: `approx` - the comparison used a co
 	"season-0 bucket to one entry; " +
 	"a scope such as `S00E09-E10` means the film or special was compared on exactly those season-0 episodes, " +
 	"and `missing S00E10` names the ones with no file; " +
+	"`by file size` - the exact file sizes show an alternative, which can be by the same group as the SeaDex best; " +
 	"`mixed` - the scoped groups span more than one group and none of them is a SeaDex best (a manual review); " +
 	"`theoretical` - SeaDex names only a theoretical best, so there is nothing concrete to compare against; " +
 	"`incomplete` - the SeaDex entry itself is incomplete; " +
@@ -304,6 +305,9 @@ func scopeCell(row *reportRow) string {
 	}
 	if row.Approx {
 		notes = append(notes, "approx")
+	}
+	if row.BySize && row.Verdict == verdictAlt {
+		notes = append(notes, "by file size")
 	}
 	if row.Qualifier != "" {
 		notes = append(notes, string(row.Qualifier))

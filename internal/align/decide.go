@@ -27,8 +27,8 @@ const (
 	// be determined", not "nothing is known") and a placeholder whose file
 	// state could not be read at all (library.Item.Comparable false).
 	StandingUnverified
-	// StandingBest means a known best group is proven present on the scoped
-	// unit at a revision at least as new as the one SeaDex lists, or with
+	// StandingBest means a known best group, or by its files' sizes a best release,
+	// is proven present on the scoped unit, a group at a revision at least as new as the one SeaDex lists, or with
 	// revision evidence missing on either side.
 	StandingBest
 	// StandingBestSuperseded means a known best group is proven present, but
@@ -36,8 +36,8 @@ const (
 	// older than the newest one SeaDex lists for it (release.RevisionBehind): an
 	// upgrade within the same group.
 	StandingBestSuperseded
-	// StandingAlt means a known alt group is proven present on the scoped
-	// unit, the best comparison having proven divergent (all evidence known,
+	// StandingAlt means a known alt group, or by its files' sizes an alt, is proven
+	// present on the scoped unit, the best comparison having proven divergent (all evidence known,
 	// no best group on disk).
 	StandingAlt
 	// StandingUnlisted means every group on both sides is known evidence and
@@ -123,8 +123,13 @@ type Listing struct {
 	// best group (classify.BestRevisions). A group missing from it reads as an
 	// unknown revision, which never claims an upgrade.
 	BestRevisions map[string]release.Revision
-	Best          []string
-	Alt           []string
+	// BestSizes holds the size of every file of the best releases, and Sizes that
+	// of every release the unit may be told as (classify.FileSizes). They decide
+	// ahead of the groups (sizeStanding).
+	BestSizes map[int64]bool
+	Sizes     map[int64]bool
+	Best      []string
+	Alt       []string
 }
 
 // Decision is the shared comparison decision for one matched (item, record):
@@ -159,6 +164,8 @@ type Decision struct {
 	Withheld WithholdReason
 	Approx   bool
 	NoBest   bool
+	// BySize reports that file sizes decided the Standing, not the groups' names.
+	BySize bool
 }
 
 // Decide resolves the one comparison decision the daemon's compare pass and the
@@ -207,6 +214,10 @@ func Decide(item *library.Item, e *Entry, listing *Listing) Decision {
 		// conservatively: best only when every filed season provenly carries a best group.
 		s := summarizeWholeSeries(item, listing, e.SiblingSeasons, e.Seasons)
 		d.Groups, d.Approx = s.Groups, s.Approx
+		if standing, ok := seriesBySize(item, e, listing); ok {
+			d.Standing, d.BySize = standing, true
+			break
+		}
 		d.Standing = wholeSeriesStanding(&s)
 		if d.Standing == StandingBestSuperseded {
 			d.setSuperseded(s.superseded, s.held, listing)
@@ -216,13 +227,21 @@ func Decide(item *library.Item, e *Entry, listing *Listing) Decision {
 		// the library snapshot a concurrent daemon cycle owns and rebuilds, so
 		// the exported Decision must not be a window into it.
 		d.Groups, d.Approx = slices.Clone(scoped.Groups), scoped.Approx
+		if d.Standing, d.BySize = unitBySize(item, &scoped, d.Season, listing); d.BySize {
+			break
+		}
 		var behind []string
 		d.Standing, behind = unitStanding(&scoped, listing)
 		if d.Standing == StandingBestSuperseded {
 			d.setSuperseded(behind, heldReadings(behind, scoped.Revisions), listing)
 		}
 	}
-	d.Outcome = outcomeOf(d.Standing, len(d.Groups), d.NoBest)
+	groups := len(d.Groups)
+	if d.BySize {
+		// The files are known releases, however many groups made them.
+		groups = 1
+	}
+	d.Outcome = outcomeOf(d.Standing, groups, d.NoBest)
 	return d
 }
 

@@ -24,7 +24,7 @@ The report has a row for each SeaDex entry in your library. Each SeaDex entry co
 | Verdict | Meaning |
 | --- | --- |
 | `have_best` | You have a release SeaDex marks best. |
-| `have_alt` | You have a listed alternative, and SeaDex marks a different release best. |
+| `have_alt` | You have a listed alternative, and SeaDex marks a different release best, which can be by the same group. |
 | `have_older_revision` | You have SeaDex's best group, but an older revision, such as v1 against SeaDex's v2. The Scope cell shows both, as `revision v1, SeaDex v2`. |
 | `have_unlisted` | You have a release SeaDex does not list. |
 | `no_file` | Season not found. No files sit where the entry maps, because they are missing or Sonarr files that season under specials. For an entry compared on its own episodes, such as a film or special, none of those episodes has a file. |
@@ -107,7 +107,16 @@ When an entry is not in the ID map, seadex-scout fetches its titles and format f
 
 ## Release classification
 
-Each SeaDex release and each library file is sorted into one vocabulary. That covers the release group, the tracker, the resolution, the codec, dual audio, and the kind, which is `remux`, `encode` or `unknown`. Nyaa is a public tracker and AnimeBytes a private one. A release that cannot be classified is `unknown` and is never silently dropped. The comparison works by group. An item is aligned when a recommended release group is already on it.
+Each SeaDex release and each library file is sorted into one vocabulary. That covers the release group, the tracker, the resolution, the codec, dual audio, and the kind, which is `remux`, `encode` or `unknown`. Nyaa is a public tracker and AnimeBytes a private one. A release that cannot be classified is `unknown` and is never silently dropped.
+
+### Which release you have
+
+One group can have several releases of a show, such as a web release and a later Blu-ray, and both carry the group's name. seadex-scout therefore compares the size of each of your files, in bytes, with the files SeaDex lists for the entry.
+
+- Every file has the size of a file in a release SeaDex marks best: you are at best. The files can come from several releases.
+- Every file has the size of a file in another listed release: you have an alternative, also when the best release is by the same group. That needs a size for every file of the entry's alternatives and of its best releases, less those that `exclude_tags`, `exclude_remux` or `require_dual_audio` leave out. A best release on AnimeBytes counts here with `animebytes` off too.
+
+In every other case the group's name decides, and an item is aligned when a recommended release group is already on it. That happens when some files are from a best release and some from another one, when a file was changed after the download, when SeaDex lists no sizes, or when Sonarr ties one of the series' files to no episode. For a series compared as a whole, the sizes decide only when they tell the release of every season, and one season with an alternative then makes the series an alternative.
 
 ### Revisions
 
@@ -119,7 +128,7 @@ Both sides compare their newest revision. Your side is the newest revision your 
 
 The files that can vote are the release's content videos, or every named file when it has none, less those under half the median size of that set (for an even count, the lower of the two middle sizes), such as a bonus clip. When those files own two or more distinct episode numbers, from their names or from a folder of their own, only the files that own one vote, so a bonus video without a number never votes. A file holding a range such as `S01E01-E02` owns one. A bonus with a number of its own, such as `PV - 02`, votes like an episode. A reissued episode named in a form seadex-scout does not read as an episode number, such as `EP03v2` beside `S01E01` and `S01E02`, counts as a bonus, so its revision is missed. With fewer than two, as in a film or a single episode, every one of those files votes.
 
-When your newest revision is older than SeaDex's for every SeaDex best group you hold, the item is not aligned. The daemon logs a `newer_revision` finding and the report says `have_older_revision`. That includes a library that holds the pack without the reissued episode. The finding recommends and links the group's releases at that newer revision when you can get one, not the older ones SeaDex still lists beside them. Holding the listed revision or a newer one stays aligned. So does missing revision evidence on either side, such as a library file with neither a recorded revision nor a revision token in its scene name or path, or a SeaDex release that lists no files. A SeaDex file name with no revision token is not missing evidence: it reads as the first release, `v1`.
+When the group's name decided which release you have, and your newest revision is older than SeaDex's for every SeaDex best group you hold, the item is not aligned. The daemon logs a `newer_revision` finding and the report says `have_older_revision`. That includes a library that holds the pack without the reissued episode. The finding recommends and links the group's releases at that newer revision when you can get one, not the older ones SeaDex still lists beside them. Holding the listed revision or a newer one stays aligned. So does missing revision evidence on either side, such as a library file with neither a recorded revision nor a revision token in its scene name or path, or a SeaDex release that lists no files. A SeaDex file name with no revision token is not missing evidence: it reads as the first release, `v1`.
 
 ## Filters
 

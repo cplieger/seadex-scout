@@ -1152,7 +1152,7 @@ func TestListedSets(t *testing.T) {
 		{ReleaseGroup: "LinklessAlt", Tracker: "beyondhd"},
 	}}
 	a := New(Config{TagFilter: tagfilter.New(map[string][]tagfilter.Surface{"broken": {tagfilter.SurfaceReport}})})
-	best, alt := a.listedSets(&entry)
+	best, alt, _, _ := a.listedSets(&entry)
 	if want := []string{"subsplease", "pmr", "linklessbest"}; !reflect.DeepEqual(best, want) {
 		t.Errorf("best = %v, want %v", best, want)
 	}
@@ -1350,7 +1350,7 @@ func TestClassifyReleasesMapsPublisherRefusalToItsOwnMarker(t *testing.T) {
 			if !rel.Unobtainable {
 				t.Error("Unobtainable = false, want true: the publisher refused the release, so it is no grab link")
 			}
-			if best, _ := a.listedSets(&entry); !reflect.DeepEqual(best, []string{"pmr"}) {
+			if best, _, _, _ := a.listedSets(&entry); !reflect.DeepEqual(best, []string{"pmr"}) {
 				t.Errorf("listedSets best = %v, want [pmr]: a copy holding a refused best is at best", best)
 			}
 		})
