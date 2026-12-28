@@ -71,6 +71,7 @@ var untold = map[string]string{
 	"health":        "its states are " + healthRead,
 	"meta":          "counters of the store, and the restore a start tells of",
 	"view_inputs":   "what the copies were judged from, for the next start",
+	"library_reads": "when a title was read, for the next look at the imports",
 	"anilist_memo":  "AniList's titles, for the next check",
 	"feed_state":    "its generation moves only with feed_items or feed_owners; the cursor is the title search's own",
 	"feed_titles":   "titles of the trackers, which a served item carries",

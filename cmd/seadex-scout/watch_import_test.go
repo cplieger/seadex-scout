@@ -38,7 +38,7 @@ func newImportHarness(t *testing.T) *importHarness {
 
 func (h *importHarness) action(t *testing.T, k view.Key) string {
 	t.Helper()
-	return string(h.copies(t)[k].Judged.Action)
+	return h.copies(t)[k].Judged.Action
 }
 
 // importBest is Radarr importing the listed release of the first film now.

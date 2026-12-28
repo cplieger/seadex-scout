@@ -69,11 +69,12 @@ func (*Tables) PutLibraryItem(tx *store.Tx, it *library.Item) error {
 	return err
 }
 
-// MarkRead stores that arr's items ids were read whole by a read that began at.
-// It tells no page of it: what the read changed is the rows' own write.
+// MarkRead stores that those of arr's items ids it holds were read whole by a
+// read that began at.
 func (*Tables) MarkRead(tx *store.Tx, arr string, ids []int, at time.Time) error {
-	_, err := tx.Exec("update library_items set read_at = ? where arr = ? and id in (select value from json_each(?))",
-		store.MillisOf(at), arr, store.JSON(ids))
+	_, err := tx.Exec(`insert into library_reads (arr, id, read_at)
+		select arr, id, ? from library_items where arr = ? and id in (select value from json_each(?))
+		on conflict (arr, id) do update set read_at = excluded.read_at`, store.MillisOf(at), arr, store.JSON(ids))
 	return err
 }
 
@@ -87,7 +88,8 @@ func (*Tables) ReadTimes(r *store.ReadTx, arr string, ids []int) (map[int]time.T
 	rows, err := store.All(r, func(scan store.Scan) (t readTime, err error) {
 		err = scan(&t.id, &t.at)
 		return t, err
-	}, "select id, read_at from library_items where arr = ? and id in (select value from json_each(?))", arr, store.JSON(ids))
+	}, `select id, coalesce(read_at, 0) from library_items left join library_reads using (arr, id)
+		where arr = ? and id in (select value from json_each(?))`, arr, store.JSON(ids))
 	out := make(map[int]time.Time, len(rows))
 	for _, t := range rows {
 		out[t.id] = t.at.Time()

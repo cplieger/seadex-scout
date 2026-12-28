@@ -124,8 +124,14 @@ CREATE TABLE library_items (
   arr text not null check (arr <> ''),
   id integer not null check (id > 0),
   body text not null,
-  read_at integer not null default 0,
   primary key (arr, id)
+) strict, without rowid;
+CREATE TABLE library_reads (
+  arr text not null,
+  id integer not null,
+  read_at integer not null,
+  primary key (arr, id),
+  foreign key (arr, id) references library_items (arr, id) on delete cascade
 ) strict, without rowid;
 CREATE TABLE map_anidb (
   anidb_id integer primary key check (anidb_id > 0),

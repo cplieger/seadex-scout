@@ -95,7 +95,7 @@ func lineDiff(want, got string) string {
 }
 
 // inputTables are the tables of what the checks fetched.
-var inputTables = []string{"catalogue", "catalogue_fetch", "libraries", "library_items", "map_entries", "map_anidb", "map_release"}
+var inputTables = []string{"catalogue", "catalogue_fetch", "libraries", "library_items", "library_reads", "map_entries", "map_anidb", "map_release"}
 
 // component is the health of component id now; found is false when nothing
 // was observed of it.
