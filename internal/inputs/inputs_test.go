@@ -1,6 +1,7 @@
 package inputs_test
 
 import (
+	"maps"
 	"reflect"
 	"testing"
 	"time"
@@ -377,4 +378,35 @@ func TestMemo(t *testing.T) {
 			t.Errorf("Memo = %+v, want %+v", got.Entries, pruned.Entries)
 		}
 	})
+}
+
+// TestReadTimes: a title's read time moves when its read is stored, not when
+// its row is written, and a row's write leaves it alone.
+func TestReadTimes(t *testing.T) {
+	f := openStore(t)
+	first, second := time.UnixMilli(1000).UTC(), time.UnixMilli(2000).UTC()
+	put := func(at time.Time, ids ...int) {
+		t.Helper()
+		f.write(t, func(tx *store.Tx) error {
+			if err := f.in.ReplaceLibrary(tx, library.ArrSonarr, []library.Item{sonarrItem(), {Arr: library.ArrSonarr, ArrID: 2, Title: at.String(), Failed: true}}); err != nil {
+				return err
+			}
+			return f.in.MarkRead(tx, library.ArrSonarr, ids, at)
+		})
+	}
+	times := func() (out map[int]time.Time) {
+		f.read(t, func(r *store.ReadTx) (err error) {
+			out, err = f.in.ReadTimes(r, library.ArrSonarr, []int{sonarrItem().ArrID, 2, 99})
+			return err
+		})
+		return out
+	}
+	put(first, sonarrItem().ArrID)
+	if got, want := times(), map[int]time.Time{sonarrItem().ArrID: first, 2: time.UnixMilli(0).UTC()}; !maps.Equal(got, want) {
+		t.Errorf("read times %v, want %v", got, want)
+	}
+	put(second, 2)
+	if got, want := times(), map[int]time.Time{sonarrItem().ArrID: first, 2: second}; !maps.Equal(got, want) {
+		t.Errorf("read times %v, want %v", got, want)
+	}
 }

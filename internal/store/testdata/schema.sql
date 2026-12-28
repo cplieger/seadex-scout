@@ -124,6 +124,7 @@ CREATE TABLE library_items (
   arr text not null check (arr <> ''),
   id integer not null check (id > 0),
   body text not null,
+  read_at integer not null default 0,
   primary key (arr, id)
 ) strict, without rowid;
 CREATE TABLE map_anidb (

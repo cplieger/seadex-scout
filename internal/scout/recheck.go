@@ -56,6 +56,7 @@ func (s *Scout) recheck(ctx context.Context, ids []int) bool {
 		return true
 	}
 	refs := matchedItems(&first)
+	st.Read, st.ReadFrom = refs, s.now()
 	reads := s.library.WalkItems(ctx, refs)
 	if ctx.Err() != nil {
 		return true

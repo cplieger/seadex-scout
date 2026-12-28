@@ -602,7 +602,7 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 			conn, rerr := d.schema.settings.Connections(r)
 			return conn.Enabled(arr), rerr
 		},
-		Changed: lh.notify(wire.KindGrabs), LibraryRead: ex.LastCompletedFull,
+		Changed: lh.notify(wire.KindGrabs), ReadTimes: d.schema.inputs.ReadTimes,
 		Recheck: func(ids []int) bool {
 			_, serr := ex.Submit(passes.Request{Kind: passes.KindEntry, Source: passes.SourceTimer, AniListIDs: ids})
 			return serr == nil

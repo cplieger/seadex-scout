@@ -8,51 +8,120 @@ import (
 	"github.com/cplieger/seadex-scout/internal/view"
 )
 
-// TestAnImportAsksForACheckOfItsEntries: each import is told once, for the
-// entries of its title, and again while nobody takes it.
-func TestAnImportAsksForACheckOfItsEntries(t *testing.T) {
-	f, a := newFixture(t), newArrFake(t, sonarr4Wire)
+// importFixture is a library holding one series with two entries, item 100,
+// read at t0, and a watch that has not ticked.
+func importFixture(t *testing.T) (f *fixture, a *arrFake, asked func(minute int) int) {
+	t.Helper()
+	f, a = newFixture(t), newArrFake(t, sonarr4Wire)
 	f.putCopy(sonarr1, 100, view.Judged{})
 	f.putCopy(sonarr2, 100, view.Judged{})
-	at := t0.Add(-time.Hour)
-	told := func(n int) [][]int {
+	f.readAt = map[int]time.Time{100: t0}
+	return f, a, func(minute int) int {
 		t.Helper()
 		f.asked = nil
-		f.tick(a, n)
-		return f.asked
-	}
-	both := [][]int{{sonarr1.AniListID, sonarr2.AniListID}}
-
-	f.libraryRead = at.Add(-time.Minute)
-	a.set(nil, imported(1, at.Add(-2*time.Minute), "OLD", 1), imported(2, at, "H1", 1), grabbed(3, at, "H2", 2))
-	if got := told(0); !slices.EqualFunc(got, both, slices.Equal) {
-		t.Errorf("the first tick asked for %v, want %v: an import after the last full check", got, both)
-	}
-	if got := told(1); len(got) != 0 {
-		t.Errorf("the next tick asked for %v, want nothing", got)
-	}
-
-	f.refuse = true
-	a.set(nil, imported(4, at, "H2", 2))
-	if got := told(2); len(got) != 1 {
-		t.Errorf("a new import asked %d times, want once", len(got))
-	}
-	f.refuse = false
-	if got := told(3); !slices.EqualFunc(got, both, slices.Equal) {
-		t.Errorf("after a refusal the next tick asked for %v, want %v", got, both)
-	}
-	if got := told(4); len(got) != 0 {
-		t.Errorf("once taken it was asked again: %v", got)
+		f.tick(a, minute)
+		for _, ids := range f.asked {
+			if !slices.Equal(ids, []int{sonarr1.AniListID, sonarr2.AniListID}) {
+				t.Errorf("minute %d: asked for %v, want both entries of the series", minute, ids)
+			}
+		}
+		return len(f.asked)
 	}
 }
 
-// TestNoFullCheckYetAsksForNothing: the full check to come reads everything.
-func TestNoFullCheckYetAsksForNothing(t *testing.T) {
-	f, a := newFixture(t), newArrFake(t, sonarr4Wire)
-	f.putCopy(sonarr1, 100, view.Judged{})
-	a.set(nil, imported(1, t0.Add(-time.Hour), "H1", 1))
-	f.tick(a, 0)
-	if len(f.asked) != 0 {
-		t.Errorf("asked for %v, want nothing", f.asked)
+func minute(n int) time.Time { return t0.Add(time.Duration(n) * time.Minute) }
+
+func TestAnImportAsksUntilItsTitleIsRead(t *testing.T) {
+	f, a, asked := importFixture(t)
+	a.set(nil, imported(1, minute(-5), "OLD", 1), grabbed(2, minute(1), "H1", 1))
+	if n := asked(1); n != 0 {
+		t.Errorf("an import from before the read asked %d times, want never", n)
+	}
+	a.set(nil, imported(3, minute(1), "H1", 1))
+	if n := asked(2); n != 1 {
+		t.Fatalf("an import after the read asked %d times, want once", n)
+	}
+	if n := asked(3); n != 0 {
+		t.Errorf("while its check is on its way it asked %d times more", n)
+	}
+	f.readAt[100] = minute(3)
+	if n := asked(30); n != 0 {
+		t.Errorf("once the title was read it asked %d times more", n)
+	}
+}
+
+// TestACheckThatReadNothingIsAskedForAgain: it was skipped, or the arr did
+// not answer it. The wait doubles, so a title nothing can read stays cheap.
+func TestACheckThatReadNothingIsAskedForAgain(t *testing.T) {
+	_, a, asked := importFixture(t)
+	a.set(nil, imported(1, minute(1), "H1", 1))
+	var at []int
+	for m := 2; m < 120; m++ {
+		for range asked(m) {
+			at = append(at, m)
+		}
+	}
+	if want := []int{2, 12, 32, 72}; !slices.Equal(at, want) {
+		t.Errorf("asked in the minutes %v, want %v", at, want)
+	}
+}
+
+func TestARefusedAskIsMadeAgainAtTheNextTick(t *testing.T) {
+	f, a, asked := importFixture(t)
+	a.set(nil, imported(1, minute(1), "H1", 1))
+	f.refuse = true
+	first, second := asked(2), asked(3)
+	f.refuse = false
+	if third, fourth := asked(4), asked(5); first != 1 || second != 1 || third != 1 || fourth != 0 {
+		t.Errorf("asks per tick %d %d %d %d, want one a tick until it is taken", first, second, third, fourth)
+	}
+}
+
+// TestASecondImportDoesNotWaitForTheFirst: an episode a minute, each read by
+// the check the one before asked for, or not.
+func TestASecondImportDoesNotWaitForTheFirst(t *testing.T) {
+	_, a, asked := importFixture(t)
+	a.set(nil, imported(1, minute(1), "H1", 1))
+	first := asked(2)
+	a.set(nil, imported(1, minute(1), "H1", 1), imported(2, minute(3), "H2", 1))
+	if second := asked(3); first != 1 || second != 1 {
+		t.Errorf("the imports asked %d and %d times, want once each", first, second)
+	}
+}
+
+func TestARestartForgetsNoImport(t *testing.T) {
+	f, a, asked := importFixture(t)
+	a.set(nil, imported(1, minute(1), "H1", 1))
+	f.refuse = true
+	asked(2)
+	f.refuse = false
+	f.restart()
+	if n := asked(3); n != 1 {
+		t.Errorf("after a restart the import asked %d times, want once", n)
+	}
+}
+
+// TestAnArrWhoseClockRunsAheadAsksOnce: it dates the import after every read
+// for hours, and the read that followed the ask settles it all the same.
+func TestAnArrWhoseClockRunsAheadAsksOnce(t *testing.T) {
+	f, a, asked := importFixture(t)
+	a.set(nil, imported(1, minute(180), "H1", 1))
+	n := asked(1)
+	f.readAt[100] = minute(1).Add(time.Second)
+	for m := 2; m < 60; m++ {
+		n += asked(m)
+	}
+	if n != 1 {
+		t.Errorf("one import asked %d times, want once", n)
+	}
+}
+
+// TestATitleTheLibraryLacksAsksForNothing: the next full check reads it.
+func TestATitleTheLibraryLacksAsksForNothing(t *testing.T) {
+	f, a, asked := importFixture(t)
+	f.readAt = nil
+	a.set(nil, imported(1, minute(1), "H1", 1))
+	if n := asked(2); n != 0 {
+		t.Errorf("asked %d times, want never", n)
 	}
 }

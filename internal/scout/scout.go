@@ -286,6 +286,7 @@ func (s *Scout) reconcile(ctx context.Context) bool {
 	if !ok {
 		return false
 	}
+	st.ReadFrom = s.now()
 	snap, failures, walkErr := s.library.WalkSides(ctx, s.walking)
 	if walkErr != nil || ctx.Err() != nil {
 		// A shutdown cancelled the cycle during or right after the walk: not an arr
@@ -294,6 +295,11 @@ func (s *Scout) reconcile(ctx context.Context) bool {
 		// interruption arm applies.
 		s.log.Warn("cycle interrupted by shutdown during library walk", "cause", context.Cause(ctx))
 		return true
+	}
+	for i := range snap.Items {
+		if it := &snap.Items[i]; !it.Failed {
+			st.Read = append(st.Read, arrwalk.ItemRef{Arr: it.Arr, ID: it.ArrID})
+		}
 	}
 	if goOn, healthy := s.skipArrs(ctx, &st, &snap, failures); !goOn {
 		return healthy

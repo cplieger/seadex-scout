@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/store"
@@ -66,6 +67,32 @@ func (*Tables) PutLibraryItem(tx *store.Tx, it *library.Item) error {
 	_, err := tx.ExecFor(itemTopics, `insert into library_items (arr, id, body) values (?, ?, ?)
 		on conflict (arr, id) do update set body = excluded.body where body <> excluded.body`, it.Arr, it.ArrID, store.JSON(it))
 	return err
+}
+
+// MarkRead stores that arr's items ids were read whole by a read that began at.
+// It tells no page of it: what the read changed is the rows' own write.
+func (*Tables) MarkRead(tx *store.Tx, arr string, ids []int, at time.Time) error {
+	_, err := tx.Exec("update library_items set read_at = ? where arr = ? and id in (select value from json_each(?))",
+		store.MillisOf(at), arr, store.JSON(ids))
+	return err
+}
+
+// ReadTimes is when the last whole read of each of arr's stored items ids
+// began, the Unix epoch for one never read whole.
+func (*Tables) ReadTimes(r *store.ReadTx, arr string, ids []int) (map[int]time.Time, error) {
+	type readTime struct {
+		id int
+		at store.Millis
+	}
+	rows, err := store.All(r, func(scan store.Scan) (t readTime, err error) {
+		err = scan(&t.id, &t.at)
+		return t, err
+	}, "select id, read_at from library_items where arr = ? and id in (select value from json_each(?))", arr, store.JSON(ids))
+	out := make(map[int]time.Time, len(rows))
+	for _, t := range rows {
+		out[t.id] = t.at.Time()
+	}
+	return out, err
 }
 
 // SameItem reports whether a and b store as the same library row.

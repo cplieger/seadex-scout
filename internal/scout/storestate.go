@@ -434,6 +434,9 @@ func (s *StoreState) saveInputs(tx *store.Tx, st *State) error {
 	if err := s.saveLibrary(tx, &st.Library, st.SkippedArrs); err != nil {
 		return err
 	}
+	if err := s.markRead(tx, st.Read, st.ReadFrom); err != nil {
+		return err
+	}
 	if err := s.t.Inputs.ReplaceMappingCache(tx, &st.Mapping); err != nil {
 		return err
 	}
@@ -493,6 +496,20 @@ func (s *StoreState) saveLibrary(tx *store.Tx, snap *library.Snapshot, skipped [
 			continue
 		}
 		if err := s.saveArrLibrary(tx, arr, byArr[arr], snap.ArrTags); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// markRead stores that refs were read whole from at on.
+func (s *StoreState) markRead(tx *store.Tx, refs []arrwalk.ItemRef, at time.Time) error {
+	byArr := map[string][]int{}
+	for _, ref := range refs {
+		byArr[ref.Arr] = append(byArr[ref.Arr], ref.ID)
+	}
+	for arr, ids := range byArr {
+		if err := s.t.Inputs.MarkRead(tx, arr, ids, at); err != nil {
 			return err
 		}
 	}

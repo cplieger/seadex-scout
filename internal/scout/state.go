@@ -55,6 +55,9 @@ type State struct {
 	// before Judge runs.
 	Reread       []arrwalk.ItemRef
 	RereadCopies []view.Key
+	// Read are the arr items this pass read whole, from ReadFrom on.
+	Read     []arrwalk.ItemRef
+	ReadFrom time.Time
 	// Gone are the items of Reread the arr answered not found for. After
 	// the judgement's writes, Save deletes every copy still naming one,
 	// with its dismissal; their library rows go with Library.

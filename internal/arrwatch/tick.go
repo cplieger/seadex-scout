@@ -31,8 +31,8 @@ const FailedTicks = 8
 // key of the release a download of arr is when the arr took it from the
 // scout's own feed, "" otherwise. Changed is called after a tick that heard
 // something new; nil is no one to tell. Recheck asks for an entry check of
-// AniList ids and reports whether it was taken, and LibraryRead is when a full
-// check last read the whole library; a nil Recheck asks for none.
+// AniList ids and reports whether it was taken, and ReadTimes is when each of
+// arr's stored items ids was last read; a nil Recheck asks for none.
 type Sources struct {
 	Grabs    *grablog.Log
 	Copies   *view.Tables
@@ -42,7 +42,7 @@ type Sources struct {
 	Changed  func()
 	Recheck  func(aniListIDs []int) bool
 
-	LibraryRead func() time.Time
+	ReadTimes func(r *store.ReadTx, arr string, ids []int) (map[int]time.Time, error)
 }
 
 // Watch makes the arr watch's ticks over st.
@@ -50,11 +50,11 @@ type Watch struct {
 	st  *store.Store
 	now func() time.Time
 	// episodes is each arr's episode ids as readEpisodes learned them,
-	// unknownTold the arrs warnUnknown told of, and imports the id of each
-	// arr's newest import told; mu guards them.
+	// unknownTold the arrs warnUnknown told of, and asked each
+	// arr's checks asked for, by item; mu guards them.
 	episodes    map[string]map[int]view.Episode
 	unknownTold map[string]bool
-	imports     map[string]int
+	asked       map[string]map[int]ask
 	src         Sources
 	// lapsed is when tellLapsed last looked; only Run's rounds use it.
 	lapsed time.Time
@@ -63,7 +63,7 @@ type Watch struct {
 
 // New is the watch over st; now is the clock each tick's start is read from.
 func New(st *store.Store, src Sources, now func() time.Time) *Watch {
-	return &Watch{st: st, src: src, now: now, episodes: map[string]map[int]view.Episode{}, unknownTold: map[string]bool{}, imports: map[string]int{}}
+	return &Watch{st: st, src: src, now: now, episodes: map[string]map[int]view.Episode{}, unknownTold: map[string]bool{}, asked: map[string]map[int]ask{}}
 }
 
 // Tick reads arr through a, the queue, then the week's history, calling beat
@@ -96,7 +96,7 @@ func (w *Watch) Tick(ctx context.Context, start time.Time, arr string, a Arr, be
 		return err
 	}
 	if failed == nil {
-		if err := errors.Join(w.join(ctx, arr, ds), w.tellImports(ctx, arr, history)); err != nil {
+		if err := errors.Join(w.join(ctx, arr, ds), w.tellImports(ctx, start, arr, history)); err != nil {
 			return err
 		}
 	} else {
