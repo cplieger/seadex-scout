@@ -382,9 +382,7 @@ func TestCopyReadsTakeTheFeedOffering(t *testing.T) {
 	o := harnessOptions{feed: true}
 	p := newPassHarness(t, up, o)
 	routedFixture(t, up, p.clock.now())
-	// The feed reads the stored library, so the second check sees Sonarr's series.
-	p.runFull(t, "the first full check")
-	p.runFull(t, "the second full check")
+	p.runFull(t, "the full check")
 	got := p.copies(t)
 
 	// A two-file pack is not the one-episode entry alone, so Sonarr is offered

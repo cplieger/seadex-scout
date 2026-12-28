@@ -317,13 +317,13 @@ func (s *Scout) reconcile(ctx context.Context) bool {
 		entries, errs.staleAt = st.StoredCatalogue, st.StoredCatalogueAt
 	}
 	s.req.Reached(passes.PhaseBuildingFeed)
-	s.rebuildFeed(ctx, entries, idx, &st, errs)
+	s.rebuildFeed(ctx, entries, idx, &snap, &st, errs)
 
 	if handled, healthy := s.handlePreCompareGate(ctx, &st, &mapCache, entries, errs); handled {
 		return healthy
 	}
 
-	feedLib, feedMemo := st.Library, st.Memo
+	feedMemo := st.Memo
 	s.req.Reached(passes.PhaseMatching)
 	result := st.Policy.matcher(s.matcher).Match(ctx, entries, &snap, idx, st.Memo)
 	// The reconcile is the ONE pass holding a whole catalogue, so it is the one that
@@ -341,7 +341,7 @@ func (s *Scout) reconcile(ctx context.Context) bool {
 	return s.finishCompletedCycle(ctx, &completedPass{
 		start: start, st: &st, snap: &snap, mapCache: &mapCache,
 		idx: idx, entries: entries, result: &result, mapErr: mapErr, staleAt: errs.staleAt,
-		feedLib: &feedLib, feedMemo: feedMemo,
+		feedLib: &snap, feedMemo: feedMemo,
 	})
 }
 
@@ -784,17 +784,16 @@ func mapUsable(mapErr error) bool {
 }
 
 // rebuildFeed refreshes the indexer's Torznab feed from the cycle's shared SeaDex
-// snapshot, independent of the arr walk (the feed needs only SeaDex + animap +
-// st: the persisted items and memo, with no arr call,
-// so an arr outage must not freeze it). It is a no-op when the SeaDex fetch
-// failed or the map is unusable - the last-good feed is then kept, because
-// rebuilding against an unusable map would categorize every entry as anime and
-// drop all SeaDex movies from Radarr's view.
-func (s *Scout) rebuildFeed(ctx context.Context, entries []seadex.Entry, idx *mapping.Index, st *State, errs cycleOutcomes) {
+// snapshot and lib, the library this check has just read, with the stored items
+// of an arr that could not be read, so an arr outage does not freeze it. It is
+// a no-op when the SeaDex fetch failed or the map is unusable: the last-good feed
+// is then kept, because rebuilding against an unusable map would categorize every
+// entry as anime and drop all SeaDex movies from Radarr's view.
+func (s *Scout) rebuildFeed(ctx context.Context, entries []seadex.Entry, idx *mapping.Index, lib *library.Snapshot, st *State, errs cycleOutcomes) {
 	if errs.seadex != nil || len(entries) == 0 || !mapUsable(errs.mapping) {
 		return
 	}
-	p, err := s.feed.Catalogue(ctx, entries, st.Policy.feedInfo(idx, &st.Library, st.Memo))
+	p, err := s.feed.Catalogue(ctx, entries, st.Policy.feedInfo(idx, lib, st.Memo))
 	if err != nil {
 		if ctx.Err() == nil {
 			// A cancelled rebuild is the shutdown, not a feed fault; the pre-compare

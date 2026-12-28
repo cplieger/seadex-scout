@@ -305,9 +305,6 @@ func TestRestateWritesNothing(t *testing.T) {
 		if kind == passes.KindFull {
 			p.run(rt.Context(), passes.KindFull)
 		}
-		// The feed names releases by the library the check before stored, so one
-		// more pass brings it level with the last library read.
-		p.run(rt.Context(), passes.KindReevaluate)
 		copies, sonarr, radarr, rev := p.copies(rt), p.libraryItems(rt, library.ArrSonarr), p.libraryItems(rt, library.ArrRadarr), p.rev(rt)
 		rows := p.rows(rt, judgedTables...)
 
