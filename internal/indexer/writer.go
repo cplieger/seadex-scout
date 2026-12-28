@@ -14,7 +14,7 @@ import (
 
 const (
 	// maxPersistedFieldBytes caps each feed item's string field (title,
-	// GUID/info/download URL, journal key).
+	// GUID/info URL, journal key).
 	maxPersistedFieldBytes = maxUpstreamFieldBytes
 	// maxPersistedCategories caps one item's category list. The writer unions
 	// at most the three Torznab ids the feed uses (TV, Anime, Movies).
@@ -30,7 +30,7 @@ func validPersistedItem(it *journalItem) bool {
 	if it.Size < 0 || it.Seeders < 0 || it.Leechers < 0 || it.TvdbID < 0 {
 		return false
 	}
-	for _, f := range []string{it.Title, it.GUID, it.InfoURL, it.DownloadURL, it.InfoHash, it.DownloadVolumeFactor, it.Key, it.SonarrTitle, it.SonarrGUID} {
+	for _, f := range []string{it.Title, it.GUID, it.InfoURL, it.InfoHash, it.DownloadVolumeFactor, it.Key, it.SonarrTitle, it.SonarrGUID} {
 		if len(f) > maxPersistedFieldBytes {
 			return false
 		}
@@ -79,13 +79,13 @@ type FeedWriterConfig struct {
 // own - the compare cycle owns the shared fetch - and no Prowlarr clients
 // either: the title harvest is its own component (harvester, see harvest.go),
 // held here as a single collaborator because the catalogue pass is where it
-// runs. Each pass captures the Indexer configuration once and runs on it to
-// its end: journal admission, the harvest and the forfeiture of an off scope.
+// runs. A pass journals, forfeits and offers under its FeedInfo's Switches;
+// only the harvest reads the live Indexer configuration.
 type FeedWriter struct {
 	log     *slog.Logger
 	now     func() time.Time
 	harvest *harvester
-	// wire builds each pass's upstreams from its captured configuration.
+	// wire builds each harvest's upstreams from the configuration it captures.
 	wire   *wiring
 	store  *store.Store
 	tables *Tables

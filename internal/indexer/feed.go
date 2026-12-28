@@ -104,6 +104,8 @@ type FeedInfo struct {
 	// Tags is the exclude-tags policy the pass asks about the feed surface;
 	// its zero value excludes nothing.
 	Tags tagfilter.Filter
+	// Switches are the Indexer settings' the pass journals and offers under.
+	Switches Switches
 }
 
 // ref resolves one show's metadata to a fresh addressable value, for the title

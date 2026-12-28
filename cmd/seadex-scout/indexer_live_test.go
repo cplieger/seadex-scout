@@ -1,15 +1,19 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/go/masked"
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/feedscope"
@@ -17,6 +21,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -24,7 +29,7 @@ import (
 // arr keys, and an own Prowlarr key, passkey and feed key each test can
 // tell apart from a saved one.
 var liveKeys = testSecrets{
-	sonarrKey: "test-key", radarrKey: "test-key", prowlarrKey: "live-prowlarr-key-1",
+	sonarrKey: "test-key", radarrKey: "test-key", prowlarrKey: "live-prowlarr-sentinel-1",
 	abPasskey: "live-ab-passkey-1", feedKey: "live-feed-key-1",
 }
 
@@ -109,11 +114,11 @@ func TestIndexerSavesApplyAtOnce(t *testing.T) {
 		wantSent(t, "/3/api", keys.prowlarrKey)
 	})
 	t.Run("another Prowlarr key is the next search's", func(t *testing.T) {
-		p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.ProwlarrKey = new("live-prowlarr-key-2") })
+		p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.ProwlarrKey = new("live-prowlarr-sentinel-2") })
 		if got := p.torznab(t, nyaaSearch, keys.feedKey); got != "feed" {
 			t.Errorf("the search after the key save = %s, want a feed", got)
 		}
-		wantSent(t, "/3/api", "live-prowlarr-key-2")
+		wantSent(t, "/3/api", "live-prowlarr-sentinel-2")
 	})
 	t.Run("clearing every URL answers API Disabled", func(t *testing.T) {
 		p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.NyaaTorznabURL, x.ABTorznabURL = "", "" })
@@ -129,7 +134,7 @@ func TestIndexerSavesApplyAtOnce(t *testing.T) {
 		if got := p.torznab(t, nyaaSearch, keys.feedKey); got != "feed" {
 			t.Errorf("the search after the URL came back = %s, want a feed", got)
 		}
-		wantSent(t, "/1/api", "live-prowlarr-key-2")
+		wantSent(t, "/1/api", "live-prowlarr-sentinel-2")
 	})
 }
 
@@ -256,14 +261,14 @@ func TestAKeySaveOverAWaitingProwlarrKey(t *testing.T) {
 	}
 	up.failProwlarr(0)
 	up.prowlarrRequests()
-	p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.ProwlarrKey = new("live-prowlarr-key-2") })
+	p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.ProwlarrKey = new("live-prowlarr-sentinel-2") })
 	if v := p.keyVerdict(t, owner, settings.SecretProwlarrKey); v.Verdict != wire.KeyAccepted {
 		t.Errorf("the saved Prowlarr key = %+v, want accepted", v)
 	}
 	if got := p.torznab(t, nyaaSearch, keys.feedKey); got != "feed" {
 		t.Errorf("the search after the save = %s, want a feed", got)
 	}
-	if seen := up.prowlarrRequests(); len(seen) != 1 || seen[0].key != "live-prowlarr-key-2" {
+	if seen := up.prowlarrRequests(); len(seen) != 1 || seen[0].key != "live-prowlarr-sentinel-2" {
 		t.Errorf("Prowlarr answered %+v, want one search with the saved key", seen)
 	}
 	for _, scope := range feedscope.Names() {
@@ -333,7 +338,7 @@ func TestALateRefusalOfARetiredKeyTurnsNothingOff(t *testing.T) {
 	done := make(chan string, 1)
 	go func() { done <- p.torznab(t, nyaaSearch, keys.feedKey) }()
 	<-reached
-	p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.ProwlarrKey = new("live-prowlarr-key-2") })
+	p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.ProwlarrKey = new("live-prowlarr-sentinel-2") })
 	up.failProwlarr(http.StatusUnauthorized)
 	release()
 	<-done
@@ -350,7 +355,7 @@ func TestALateRefusalOfARetiredKeyTurnsNothingOff(t *testing.T) {
 	if got := p.torznab(t, nyaaSearch, keys.feedKey); got != "feed" {
 		t.Errorf("the search with the saved key = %s, want a feed", got)
 	}
-	if seen := up.prowlarrRequests(); len(seen) != 1 || seen[0].key != "live-prowlarr-key-2" {
+	if seen := up.prowlarrRequests(); len(seen) != 1 || seen[0].key != "live-prowlarr-sentinel-2" {
 		t.Errorf("Prowlarr answered %+v, want one search with the saved key", seen)
 	}
 	p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.ProwlarrKey = new(keys.prowlarrKey) })
@@ -362,5 +367,162 @@ func TestALateRefusalOfARetiredKeyTurnsNothingOff(t *testing.T) {
 	}
 	if seen := up.prowlarrRequests(); len(seen) != 1 || seen[0].key != keys.prowlarrKey {
 		t.Errorf("Prowlarr answered %+v, want one search with the first key", seen)
+	}
+}
+
+// TestASaveCutsOffOnlyTheScopeItMoves: work that holds the configuration from
+// before a save goes on at each Prowlarr scope whose Torznab URL and key the
+// save left alone, and is refused at one it moved.
+func TestASaveCutsOffOnlyTheScopeItMoves(t *testing.T) {
+	up := newUpstreamFakes(t)
+	p := newPassHarness(t, up, harnessOptions{feed: true, abFeed: true})
+	owner := p.ownerSession(t, time.Now())
+	for _, tc := range []struct {
+		name    string
+		save    func()
+		refused map[string]bool
+	}{
+		{"Sonarr's address", func() {
+			p.saveSettings(t, &settings.Connections{Sonarr: settings.Arr{Enabled: true, URL: up.sonarr.URL + "/sonarr"}})
+		}, nil},
+		{"the AnimeBytes URL", func() {
+			p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.ABTorznabURL = up.prowlarr.URL + "/3/api" })
+		}, map[string]bool{feedscope.AB: true}},
+		{"the Prowlarr key", func() {
+			p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.ProwlarrKey = new("live-prowlarr-sentinel-2") })
+		}, map[string]bool{feedscope.AB: true, feedscope.Nyaa: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := p.c.fetch.upstream()
+			tc.save()
+			for _, scope := range feedscope.Names() {
+				err := before.Gates[scope].Binding.Call(t.Context(), callgate.Person, func(context.Context) error { return nil })
+				if refused := errors.Is(err, callgate.ErrReleased); refused != tc.refused[scope] || (err != nil && !refused) {
+					t.Errorf("a %s call after the save = %v, want it refused: %t", scope, err, tc.refused[scope])
+				}
+			}
+		})
+	}
+}
+
+// TestASavedTargetStartsTheScopesVerdictAnew: a Prowlarr failure belongs to
+// the Torznab URL and key it came from. Once a save replaced one, the next
+// pass reads the scope Unknown, also after a search already sent to the old
+// one failed later, and the failures stay counted.
+func TestASavedTargetStartsTheScopesVerdictAnew(t *testing.T) {
+	for name, edit := range map[string]func(up *upstreamFakes, x *wire.IndexerSave){
+		"another URL": func(up *upstreamFakes, x *wire.IndexerSave) { x.NyaaTorznabURL = up.prowlarr.URL + "/3/api" },
+		"another key": func(_ *upstreamFakes, x *wire.IndexerSave) { x.ProwlarrKey = new("live-prowlarr-sentinel-2") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			keys := liveKeys
+			up := newUpstreamFakes(t)
+			p := newPassHarness(t, up, harnessOptions{feed: true, keys: &keys})
+			owner := p.ownerSession(t, time.Now())
+			serveFactsLibrary(t, up, p.clock.now(), false)
+			afterAPass := func(t *testing.T) wire.HealthDetail {
+				t.Helper()
+				p.clock.advance(time.Hour)
+				p.run(t.Context(), passes.KindFull)
+				var d wire.HealthDetail
+				p.readAPI(t, owner, "/api/health/prowlarr:nyaa", &d)
+				return d
+			}
+			up.failProwlarr(http.StatusNotFound)
+			p.torznab(t, nyaaSearch, keys.feedKey)
+			if d := afterAPass(t); d.Component.State != wire.HealthDegraded || d.Prowlarr.LastError == "" {
+				t.Fatalf("prowlarr:nyaa after a failed search = %+v %+v, want degraded with its error", d.Component, d.Prowlarr)
+			}
+
+			reached, release := up.hold(fakeProwlarr)
+			done := make(chan string, 1)
+			go func() { done <- p.torznab(t, nyaaSearch, keys.feedKey) }()
+			<-reached
+			p.saveIndexer(t, owner, func(x *wire.IndexerSave) { edit(up, x) })
+			release()
+			<-done
+			d := afterAPass(t)
+			if d.Component.State != wire.HealthUnknown || d.Prowlarr.LastClass != "" || d.Prowlarr.LastError != "" || d.Prowlarr.LastAt != nil {
+				t.Errorf("prowlarr:nyaa after the save = %+v %+v, want unknown with no last call", d.Component, d.Prowlarr)
+			}
+			if f := d.Prowlarr.Failures; len(f) != 1 || f[0].Count != 2 {
+				t.Errorf("the scope's failures after the save = %+v, want both counted", f)
+			}
+
+			up.failProwlarr(0)
+			p.torznab(t, nyaaSearch, keys.feedKey)
+			if d := afterAPass(t); d.Component.State != wire.HealthOK || d.Prowlarr.Successes != 1 {
+				t.Errorf("prowlarr:nyaa after a good search = %+v %+v, want ok", d.Component, d.Prowlarr)
+			}
+		})
+	}
+}
+
+// TestAnIndexerSaveDuringAFullCheckIsWhatItPublishes: the Indexer part is
+// saved while a full check harvests titles. The check stores all it fetched,
+// and its feed is the one the saved part serves: a release new since the last
+// check is journaled while its tracker is on, given up for good while it is
+// off, and left for later while its passkey is not set.
+func TestAnIndexerSaveDuringAFullCheckIsWhatItPublishes(t *testing.T) {
+	const nyaa, ab = "nyaa:9001", "ab:70"
+	for _, tc := range []struct {
+		name            string
+		nyaaOff         bool
+		edit            func(up *upstreamFakes, x *wire.IndexerSave)
+		journaled, lost []string
+	}{
+		{
+			name: "Nyaa turned off", journaled: []string{ab}, lost: []string{nyaa},
+			edit: func(_ *upstreamFakes, x *wire.IndexerSave) { x.NyaaTorznabURL = "" },
+		},
+		{
+			name: "Nyaa turned on", nyaaOff: true, journaled: []string{ab, nyaa},
+			edit: func(up *upstreamFakes, x *wire.IndexerSave) { x.NyaaTorznabURL = up.prowlarr.URL + "/1/api" },
+		},
+		{
+			name: "the passkey cleared", journaled: []string{nyaa},
+			edit: func(_ *upstreamFakes, x *wire.IndexerSave) { x.Clear = []string{"ab_passkey"} },
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			keys := liveKeys
+			up := newUpstreamFakes(t)
+			p := newPassHarness(t, up, harnessOptions{feed: !tc.nyaaOff, abFeed: true, keys: &keys})
+			owner := p.ownerSession(t, time.Now())
+			serveFactsLibrary(t, up, p.clock.now(), false)
+			p.runFull(t, "the first full check")
+			up.editEntry(1, p.clock.now(), func(e *seadex.Entry) {
+				e.Torrents[0].URL, e.Torrents[0].ReleaseGroup = "https://nyaa.si/view/9001", "Newer"
+				other := e.Torrents[0]
+				other.Tracker, other.URL, other.InfoHash = "AnimeBytes", "https://animebytes.tv/torrents.php?id=7&torrentid=70", ""
+				e.Torrents = append(e.Torrents, other)
+			})
+
+			release, done := p.runHeld(t, t.Context(), fakeProwlarr)
+			p.saveIndexer(t, owner, func(x *wire.IndexerSave) { tc.edit(up, x) })
+			release()
+			if rep := <-done; rep.Failed || rep.Degraded != "" || rep.Reevaluate {
+				t.Fatalf("the full check over the save = %+v, want a clean one that published", rep)
+			}
+			var journaled, lost []string
+			for _, item := range []string{ab, nyaa} {
+				if storetest.Count(t, p.c.db.db, "feed_items", "item = ?", item) == 1 {
+					journaled = append(journaled, item)
+				}
+				if storetest.Count(t, p.c.db.db, "feed_ledger", "identity = ? and forfeited", item) == 1 {
+					lost = append(lost, item)
+				}
+			}
+			if !slices.Equal(journaled, tc.journaled) || !slices.Equal(lost, tc.lost) {
+				t.Errorf("the check journaled %q and gave up %q, want %q and %q", journaled, lost, tc.journaled, tc.lost)
+			}
+			offered := storetest.Count(t, p.c.db.db, "feed_offers", "item = ?", nyaa) > 0
+			if want := slices.Contains(tc.journaled, nyaa); offered != want {
+				t.Errorf("the check stored an offering of %s: %t, want %t", nyaa, offered, want)
+			}
+			if storetest.Count(t, p.c.db.db, "catalogue", "body like '%/view/9001%'") != 1 {
+				t.Error("the check lost the entry it fetched")
+			}
+		})
 	}
 }

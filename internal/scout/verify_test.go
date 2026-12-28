@@ -278,7 +278,7 @@ func newVerifyFixtureWith(t *testing.T, o verifyOptions) *verifyFixture {
 			saveFilters(t, st, &settings.Filters{ExcludeTags: map[string][]string{"broken": {"feed"}}})
 		}
 		deps.Feed = indexer.NewFeedWriter(cfg, logger, nil)
-		deps.Indexer = feedOn
+		saveIndexer(t, st, &settings.Indexer{NyaaTorznabURL: feedOn().NyaaTorznabURL})
 		sd.entries = append(sd.entries, seadex.Entry{AniListID: otherShow.AniListID})
 	}
 	f.scout = newScout(deps)

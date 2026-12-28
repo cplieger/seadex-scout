@@ -66,10 +66,10 @@ type State struct {
 	// it or StoredCatalogueAt.
 	StoredCatalogue []seadex.Entry
 	Library         library.Snapshot
+	Mapping         mapping.Cache
 	// Policy is the judgement policy as Load read it, which the fetch half
 	// matches and builds the feed under.
-	Policy  Policy
-	Mapping mapping.Cache
+	Policy Policy
 	// SeadexFailures counts consecutive cycles whose SeaDex fetch failed,
 	// whichever pre-compare gate closed the cycle; Load reads it from SeaDex's
 	// health row.
@@ -93,10 +93,9 @@ type Observed struct {
 	SeaDex  *healthstate.SeaDexFacts
 	AniList *healthstate.AniListFacts
 	Mapping *healthstate.MappingFacts
-	// Prowlarr is each Prowlarr scope's calls by scope. Configured is false
-	// only for a scope its own secret leaves off: the publish writes just
-	// the scopes the Indexer part it holds sets a Torznab URL for.
-	Prowlarr map[string]healthstate.ProwlarrFacts
+	// Prowlarr is each Prowlarr scope's calls by scope: the publish writes
+	// just the scopes its policy's switches turn on.
+	Prowlarr map[string]indexer.ScopeFacts
 	Arrs     []ArrObserved
 }
 

@@ -210,7 +210,7 @@ func (p *Publication) writeOffers(tx *store.Tx) error {
 		if _, ok := want[k]; ok {
 			continue
 		}
-		if p.cfg.Enabled(scopeOfKey(k.item)) {
+		if p.info.Switches.On(scopeOfKey(k.item)) {
 			gone = append(gone, k.item)
 		} else {
 			off = append(off, k.item)

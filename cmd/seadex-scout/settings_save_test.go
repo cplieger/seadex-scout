@@ -417,26 +417,33 @@ func testNewPathKeepsTheHold(t *testing.T) {
 	}
 }
 
-// TestABrokenPartFailsTheCheck restarts over a Connections or a Filters part
-// that no longer reads: the start names it, and a full check fails, asks no
-// app for its library and changes nothing that is stored.
+// TestABrokenPartFailsTheCheck restarts over a Connections, a Filters or an
+// Indexer part that no longer reads: the start names it, and a full check
+// fails, asks no app for its library and changes nothing that is stored.
 func TestABrokenPartFailsTheCheck(t *testing.T) {
-	for part, save := range map[settings.PartName]settings.Part{
-		settings.PartConnections: nil,
-		settings.PartFilters:     &settings.Filters{ArrTagsExclude: []string{"4k"}},
+	for part, tc := range map[settings.PartName]struct {
+		save settings.Part
+		line capture.Message
+	}{
+		settings.PartConnections: {line: "settings part unreadable; every check fails until it is restored"},
+		settings.PartFilters: {
+			save: &settings.Filters{ArrTagsExclude: []string{"4k"}},
+			line: "settings part unreadable; every check fails until it is restored",
+		},
+		settings.PartIndexer: {line: "settings part unreadable; every check fails and the Torznab feed is not served until it is restored"},
 	} {
 		t.Run(string(part), func(t *testing.T) {
 			up := newUpstreamFakes(t)
 			p := newPassHarness(t, up, harnessOptions{feed: true})
 			f := skipFixture()
 			firstFullCheck(t, p, &f)
-			if save != nil {
-				p.saveSettings(t, save)
+			if tc.save != nil {
+				p.saveSettings(t, tc.save)
 			}
 			p.breakPart(t, part)
 			rec := capture.Default(t)
 			p.reopen(t, harnessOptions{feed: true, noSeed: true})
-			if got, ok := rec.AttrValueExact("settings part unreadable; every check fails until it is restored", "part"); !ok || got != string(part) {
+			if got, ok := rec.AttrValueExact(tc.line, "part"); !ok || got != string(part) {
 				t.Errorf("start ERROR names part %q (logged %t), want %s", got, ok, part)
 			}
 			p.clock.advance(time.Hour)

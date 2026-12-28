@@ -53,6 +53,33 @@ func TestASettingsSaveAfterTheJudgingOvertakesThePass(t *testing.T) {
 	f.unchanged(t, frierenCopy, before)
 }
 
+// TestAnIndexerSaveAfterTheJudgingIsJudgedAgain: the Nyaa scope is turned off
+// between a full check's judging and its write. The check publishes, and
+// neither its feed nor its copies offer what the saved part serves nowhere.
+func TestAnIndexerSaveAfterTheJudgingIsJudgedAgain(t *testing.T) {
+	f := newFeedVerifyFixture(t)
+	items := func() (n int) {
+		c, _ := f.copy(t)
+		for _, r := range c.Judged.Releases {
+			if r.Item != "" {
+				n++
+			}
+		}
+		return n + storetest.Count(t, f.st.db, "feed_offers", "")
+	}
+	if items() == 0 {
+		t.Fatal("nothing is offered before the save, so it has nothing to take away")
+	}
+	b := &betweenStore{StoreState: f.st, between: func() { saveIndexer(t, f.st, &settings.Indexer{}) }}
+	f.scout.store = b
+	if rep := f.scout.Run(t.Context(), passes.Request{Kind: passes.KindFull}); rep.Failed || rep.Reevaluate || b.judged != 2 {
+		t.Fatalf("full check = %+v after %d judgings, want it published after 2", rep, b.judged)
+	}
+	if n := items(); n != 0 {
+		t.Errorf("the check stored %d offerings and feed items of a scope that is off, want none", n)
+	}
+}
+
 func TestAFeedThatMovedAfterTheJudgingIsJudgedAgain(t *testing.T) {
 	f := newFeedVerifyFixture(t)
 	fresh := seadex.Entry{AniListID: 998, Torrents: []seadex.Torrent{{
@@ -60,7 +87,7 @@ func TestAFeedThatMovedAfterTheJudgingIsJudgedAgain(t *testing.T) {
 		Files: []seadex.File{{Name: "Late Show S01E01 1080p.mkv", Length: 1}},
 	}}}
 	b := &betweenStore{StoreState: f.st, between: func() {
-		p, err := f.scout.feed.Rebuild(t.Context(), append(slices.Clone(f.sd.entries), fresh), indexer.FeedInfo{})
+		p, err := f.scout.feed.Rebuild(t.Context(), append(slices.Clone(f.sd.entries), fresh), indexer.FeedInfo{Switches: feedOn().Switches()})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -178,11 +178,12 @@ type HealthDetail struct {
 	Envelope
 }
 
-// ProwlarrDetail is one Prowlarr scope's calls since the process started,
-// searches and title harvests alike. LastAt is when the last call was sent,
-// LastClass its failure class (absent when it succeeded) and LastError its
-// text with the key redacted; HarvestLatch is the latch the last harvest run
-// that queried the scope left on it.
+// ProwlarrDetail is one Prowlarr scope's calls, searches and title harvests
+// alike: Failures and Successes count them since the process started. LastAt is
+// when the last call was sent to the scope's present URL with its present key,
+// LastClass its failure class (absent when it succeeded) and LastError its text
+// with the key redacted; HarvestLatch is the latch the last harvest run that
+// queried the scope so left on it.
 type ProwlarrDetail struct {
 	LastAt       *time.Time         `json:"last_at,omitempty"`
 	LastClass    ProwlarrClass      `json:"last_class,omitzero"`

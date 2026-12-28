@@ -562,8 +562,9 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 		return composed{}, nil, err
 	}
 	prowlarr := newProwlarrClient(d.upstream.prowlarr)
-	fetch := newFetchConfig(ctx, &parts, heldKeys(secrets), d.clock.Now, gs, prowlarr)
-	ups := indexer.Upstreams{Live: fetch.upstream, Calls: indexer.NewScopeCalls(), Redact: secrets.text}
+	calls := indexer.NewScopeCalls()
+	fetch := newFetchConfig(ctx, &parts, heldKeys(secrets), d.clock.Now, gs, prowlarr, calls)
+	ups := indexer.Upstreams{Live: fetch.upstream, Calls: calls, Redact: secrets.text}
 	bi := buildIndexer(&db, &d.schema, &ups, prowlarr, d.clock.Now, d.listen.proxies)
 	b := buildScout(ctx, d, db, bi.feed, &parts, gs, al, fetch, &ups, prowlarr)
 	cadence := fetch.cadence
@@ -995,7 +996,6 @@ func buildScout(ctx context.Context, d *composeDeps, db openedStore, served *ind
 		Now:          d.clock.Now,
 		PollInterval: pollInterval(&parts.checks),
 		Calls:        ups.Calls,
-		Indexer:      fetch.upstream,
 	})
 	fetch.bind(sc)
 	cleanup := func() {

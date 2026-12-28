@@ -398,7 +398,6 @@ func TestHandlePreCompareGateSeaDexStreakAdvancesBehindWinningMappingGate(t *tes
 		Logger:  logger,
 		Store:   store,
 		Feed:    &fakeFeed{},
-		Indexer: feedOn,
 		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{&fakeSonarr{}}, Logger: scoutTestLogger()}),
 	})
 	mapCache := mapping.Cache{}
@@ -853,7 +852,6 @@ func TestCycleStaleMapStillComparesAndRebuildsFeed(t *testing.T) {
 		Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: scoutTestLogger()}),
 		AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(scoutTestLogger()))),
 		Feed:         feed,
-		Indexer:      feedOn,
 	})
 
 	if healthy := timerPass(t.Context(), s); !healthy {

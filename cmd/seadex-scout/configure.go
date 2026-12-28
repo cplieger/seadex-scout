@@ -127,7 +127,7 @@ var unreadEffect = map[settings.PartName]string{
 	settings.PartConnections: "every check fails",
 	settings.PartFilters:     "every check fails",
 	settings.PartChecks:      "the default schedule applies",
-	settings.PartIndexer:     "the Torznab feed is not served",
+	settings.PartIndexer:     "every check fails and the Torznab feed is not served",
 	settings.PartSecurity:    "the host check admits no public URL, so the web UI, /healthz and /metrics refuse that name",
 }
 
@@ -351,8 +351,10 @@ type fetchConfig struct {
 	// root is the composition root's context, each Bind's.
 	root  context.Context
 	gates *gates.Gates
-	// prowlarr is the client every Prowlarr call dials through.
+	// prowlarr is the client every Prowlarr call dials through, and calls
+	// what those calls are recorded in.
 	prowlarr *http.Client
+	calls    *indexer.ScopeCalls
 	// live is the Indexer configuration every Prowlarr caller captures now
 	// (upstream), replaced whole.
 	live atomic.Pointer[indexer.UpstreamConfig]
@@ -368,16 +370,18 @@ type fetchConfig struct {
 
 // newFetchConfig is the fetch configuration of the parts p and the outbound
 // keys read at start, whose arr walks stamp their snapshots with now, whose
-// keys are bound under ctx and whose Prowlarr calls dial through prowlarr;
-// bind hands it to the scout.
-func newFetchConfig(ctx context.Context, p *fetchParts, keys outboundKeys, now func() time.Time, gs *gates.Gates, prowlarr *http.Client) *fetchConfig {
+// keys are bound under ctx and whose Prowlarr calls dial through prowlarr and
+// are recorded in calls; bind hands it to the scout.
+func newFetchConfig(ctx context.Context, p *fetchParts, keys outboundKeys, now func() time.Time, gs *gates.Gates, prowlarr *http.Client, calls *indexer.ScopeCalls) *fetchConfig {
 	c := configured{fetchParts: *p, keys: keys}
 	f := &fetchConfig{
 		cadence: passes.NewCadenceSource(cadenceOf(&p.checks), p.checks.ChangedAt()),
-		now:     now, root: ctx, gates: gs, prowlarr: prowlarr, saved: c, applied: c,
+		now:     now, root: ctx, gates: gs, prowlarr: prowlarr, calls: calls, saved: c, applied: c,
 		arrs: newArrSet(ctx, &p.connections, arrTagsOf(&p.filters), keys, gs, now),
 	}
-	f.live.Store(c.upstream(f.bindProwlarr(keys.prowlarr)))
+	live := c.upstream()
+	f.bindProwlarr(live, &indexer.UpstreamConfig{})
+	f.live.Store(live)
 	return f
 }
 
@@ -429,8 +433,7 @@ func (f *fetchConfig) apply() (offers bool) {
 	next, old, arrs := f.saved, f.applied, f.arrs
 	f.mu.Unlock()
 
-	moved := next.urls() != old.urls()
-	if moved {
+	if next.urls() != old.urls() {
 		// It fails only on a gate configuration the code built wrong, so the
 		// save stands and the line names the fault.
 		if err := f.gates.Reconfigure(next.urls()); err != nil {
@@ -444,22 +447,18 @@ func (f *fetchConfig) apply() (offers bool) {
 		// read the refusal as the arr's.
 		defer oldArrs.close()
 	}
-	live := f.live.Load()
-	bound := live.Gates
-	if moved || !next.keys.prowlarr.Equal(old.keys.prowlarr) {
-		bound = f.bindProwlarr(next.keys.prowlarr)
-		defer f.retireProwlarr(live)
-	}
+	live, fresh := f.live.Load(), next.upstream()
+	replaced := f.bindProwlarr(fresh, live)
+	defer f.retireProwlarr(replaced)
 
 	f.mu.Lock()
 	f.applied, f.arrs = next, arrs
 	f.mu.Unlock()
-	fresh := next.upstream(bound)
 	f.live.Store(fresh)
 	f.cadence.Store(cadenceOf(&next.checks), next.checks.ChangedAt())
 	f.reconfigureScout()
 	f.forget(&old.keys, &next.keys)
-	return offered(fresh) != offered(live)
+	return fresh.Switches() != live.Switches()
 }
 
 // gateURLs are the entered URLs of conn and ix the gates' destinations
@@ -471,33 +470,49 @@ func gateURLs(conn *settings.Connections, ix *settings.Indexer) gates.URLs {
 	}
 }
 
-// bindProwlarr binds key on every Prowlarr scope's gate.
-func (f *fetchConfig) bindProwlarr(key masked.Secret) map[string]indexer.ScopeGate {
-	out := make(map[string]indexer.ScopeGate, len(feedscope.Names()))
+// bindProwlarr gives each scope of next its gate and binding: live's own while
+// the scope's Torznab URL and key stand, so the work on it goes on, else a new
+// one, for which the scope's last verdict starts anew. It returns the bindings
+// of live that next replaces.
+func (f *fetchConfig) bindProwlarr(next, live *indexer.UpstreamConfig) (replaced []*callgate.Binding) {
+	next.Gates = make(map[string]indexer.ScopeGate, len(feedscope.Names()))
 	for _, scope := range feedscope.Names() {
+		sg, bound := live.Gates[scope]
+		if bound && next.SameTarget(live, scope) {
+			next.Gates[scope] = sg
+			continue
+		}
+		if bound {
+			replaced = append(replaced, sg.Binding)
+		}
 		g := f.gates.Gate(gates.Prowlarr(scope))
-		out[scope] = indexer.ScopeGate{Gate: g, Binding: g.Bind(f.root, key)}
+		sg = indexer.ScopeGate{Gate: g, Binding: g.Bind(f.root, masked.NewSecret(next.ProwlarrAPIKey))}
+		f.calls.Bind(scope, sg.Binding)
+		next.Gates[scope] = sg
 	}
-	return out
+	return replaced
 }
 
-// upstream is c's Indexer configuration, sent through bound.
-func (c *configured) upstream(bound map[string]indexer.ScopeGate) *indexer.UpstreamConfig {
+// upstream is c's Indexer configuration, its scopes not yet bound
+// (bindProwlarr).
+func (c *configured) upstream() *indexer.UpstreamConfig {
 	return &indexer.UpstreamConfig{
 		NyaaTorznabURL: c.indexer.NyaaTorznabURL, ABTorznabURL: c.indexer.ABTorznabURL,
-		ProwlarrAPIKey: c.keys.prowlarr.Reveal(), ABPasskey: c.keys.passkey.Reveal(), Gates: bound,
+		ProwlarrAPIKey: c.keys.prowlarr.Reveal(), ABPasskey: c.keys.passkey.Reveal(),
 	}
 }
 
-// retireProwlarr releases the bindings old's operations hold, so one still
-// running ends refused at its next call and a late refusal of the old key
-// turns nothing off (callgate Binding.Release), and closes the idle
-// connections to the old destinations.
-func (f *fetchConfig) retireProwlarr(old *indexer.UpstreamConfig) {
-	for _, sg := range old.Gates {
-		sg.Binding.Release()
+// retireProwlarr releases replaced, so an operation still on one ends refused
+// at its next call and a late refusal of the old key turns nothing off
+// (callgate Binding.Release), and closes the idle connections to the old
+// destinations.
+func (f *fetchConfig) retireProwlarr(replaced []*callgate.Binding) {
+	for _, b := range replaced {
+		b.Release()
 	}
-	f.prowlarr.CloseIdleConnections()
+	if len(replaced) > 0 {
+		f.prowlarr.CloseIdleConnections()
+	}
 }
 
 // forget forgets each key of old that now no longer holds, on every gate it
@@ -694,12 +709,6 @@ func (c *composed) applySaved() {
 	if c.fetch.apply() {
 		c.ex.QueueReevaluate(passes.SourceUI)
 	}
-}
-
-// offered is what of an Indexer configuration decides what a copy is
-// offered: which scopes are on, and whether the AnimeBytes passkey is usable.
-func offered(c *indexer.UpstreamConfig) [3]bool {
-	return [3]bool{c.Enabled(feedscope.Nyaa), c.Enabled(feedscope.AB), !indexer.UnusableABPasskey(c.ABPasskey)}
 }
 
 // SetIgnored adds aniListID to the Filters part's ignore list, or removes

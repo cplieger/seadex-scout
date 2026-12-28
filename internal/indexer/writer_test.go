@@ -668,7 +668,6 @@ func TestValidPersistedItemRejectsOversizedFields(t *testing.T) {
 		"title":                  {item: item{Title: over}},
 		"guid":                   {item: item{Title: "x", GUID: over}},
 		"info url":               {item: item{Title: "x", InfoURL: over}},
-		"download url":           {item: item{Title: "x", DownloadURL: over}},
 		"info hash":              {item: item{Title: "x", InfoHash: over}},
 		"download volume factor": {item: item{Title: "x", DownloadVolumeFactor: over}},
 		"sonarr twin title":      {item: item{Title: "x", SonarrTitle: over}},

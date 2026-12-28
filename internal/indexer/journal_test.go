@@ -357,7 +357,7 @@ func TestRenderJournalItemDeterministicSynthesisSource(t *testing.T) {
 	}
 	for name, refs := range orders {
 		t.Run(name, func(t *testing.T) {
-			rendered, ok := w.renderJournalItem("nyaa:1234567", refs, nil, info, w.liveConfig().ABPasskey)
+			rendered, ok := w.renderJournalItem("nyaa:1234567", refs, nil, info, w.liveConfig().Switches().Passkey)
 			if !ok {
 				t.Fatal("renderJournalItem: item not rendered")
 			}
@@ -391,7 +391,7 @@ func TestRenderJournalItemUnionsCategoriesWithoutDuplicates(t *testing.T) {
 		{entry: e1, torrent: &e1.Torrents[0]},
 		{entry: e2, torrent: &e2.Torrents[0]},
 	}
-	rendered, ok := w.renderJournalItem("nyaa:1234567", refs, nil, func(int) EntryInfo { return EntryInfo{} }, w.liveConfig().ABPasskey)
+	rendered, ok := w.renderJournalItem("nyaa:1234567", refs, nil, func(int) EntryInfo { return EntryInfo{} }, w.liveConfig().Switches().Passkey)
 	if !ok {
 		t.Fatal("renderJournalItem: item not rendered")
 	}
@@ -423,7 +423,7 @@ func TestRenderJournalItemSortsCategoryUnion(t *testing.T) {
 	}
 	rendered, ok := w.renderJournalItem("nyaa:1234567", refs, nil, func(alID int) EntryInfo {
 		return EntryInfo{Kind: kindOf(alID == 2)}
-	}, w.liveConfig().ABPasskey)
+	}, w.liveConfig().Switches().Passkey)
 	if !ok {
 		t.Fatal("renderJournalItem: item not rendered")
 	}
@@ -446,7 +446,7 @@ func TestRenderJournalItemOffersATwinlessFilmToRadarrOnly(t *testing.T) {
 	refs := []curatedRef{{entry: film, torrent: &film.Torrents[0]}}
 	rendered, ok := w.renderJournalItem("nyaa:2133634", refs, nil, func(int) EntryInfo {
 		return EntryInfo{Title: "Lelouch of the Resurrection", Kind: KindMovie, TvdbID: 79525}
-	}, w.liveConfig().ABPasskey)
+	}, w.liveConfig().Switches().Passkey)
 	if !ok {
 		t.Fatal("renderJournalItem: item not rendered")
 	}
@@ -493,7 +493,7 @@ func TestRenderJournalItemFoldsTheTwinPerHolderType(t *testing.T) {
 			w := newTestWriter(t, filepath.Join(t.TempDir(), "feed"), "", false)
 			film := &seadex.Entry{AniListID: 21519, Torrents: []seadex.Torrent{torrent}}
 			refs := []curatedRef{{entry: film, torrent: &film.Torrents[0]}}
-			rendered, ok := w.renderJournalItem("nyaa:2133634", refs, nil, func(int) EntryInfo { return tc.info }, w.liveConfig().ABPasskey)
+			rendered, ok := w.renderJournalItem("nyaa:2133634", refs, nil, func(int) EntryInfo { return tc.info }, w.liveConfig().Switches().Passkey)
 			if !ok {
 				t.Fatal("renderJournalItem: item not rendered")
 			}
@@ -523,7 +523,7 @@ func TestRenderJournalItemKeepsTheRadarrItemOfABothArrFilm(t *testing.T) {
 		t.Helper()
 		w := newTestWriter(t, filepath.Join(t.TempDir(), "feed"), "", false)
 		entries := []seadex.Entry{{AniListID: 21519, Torrents: []seadex.Torrent{torrent}}}
-		pass := &journalPass{w: w, cfg: w.liveConfig(), ev: newEvidence(entries, tagfilter.New(nil)), publish: map[string]bool{}, forfeited: map[string]bool{}, infoFor: func(int) EntryInfo { return info }, js: &journalStats{}, now: time.Now()}
+		pass := &journalPass{w: w, on: w.liveConfig().Switches(), ev: newEvidence(entries, tagfilter.New(nil)), publish: map[string]bool{}, forfeited: map[string]bool{}, infoFor: func(int) EntryInfo { return info }, js: &journalStats{}, now: time.Now()}
 		it, ok := pass.newJournalItem("nyaa:2133634")
 		if !ok {
 			t.Fatal("newJournalItem: item not rendered")
@@ -577,7 +577,7 @@ func TestRenderJournalItemFoldsTheTwinAcrossHolders(t *testing.T) {
 				return EntryInfo{Title: "Minami-ke Special", Kind: KindMovie, TvdbID: 80000, TwinEpisodes: []int{episodes[alID]}, SeriesTitle: "Minami-ke"}
 			}
 			w := newTestWriter(t, filepath.Join(t.TempDir(), "feed"), "", false)
-			pass := &journalPass{w: w, cfg: w.liveConfig(), ev: newEvidence(entries, tagfilter.New(nil)), publish: map[string]bool{}, forfeited: map[string]bool{}, infoFor: infoFor, js: &journalStats{}, now: time.Now()}
+			pass := &journalPass{w: w, on: w.liveConfig().Switches(), ev: newEvidence(entries, tagfilter.New(nil)), publish: map[string]bool{}, forfeited: map[string]bool{}, infoFor: infoFor, js: &journalStats{}, now: time.Now()}
 			it, ok := pass.newJournalItem("nyaa:1234567")
 			if !ok {
 				t.Fatal("newJournalItem: item not rendered")
@@ -649,7 +649,7 @@ func TestRenderJournalItemFoldsTheTvdbIDAcrossHolders(t *testing.T) {
 			ids := map[int]int{1: tc.first, 2: tc.second}
 			rendered, ok := w.renderJournalItem("nyaa:1234567", refs, nil, func(alID int) EntryInfo {
 				return EntryInfo{TvdbID: ids[alID]}
-			}, w.liveConfig().ABPasskey)
+			}, w.liveConfig().Switches().Passkey)
 			if !ok {
 				t.Fatal("renderJournalItem: item not rendered")
 			}
@@ -1554,7 +1554,7 @@ func TestRenderJournalItemFallsBackToRenderableOccurrence(t *testing.T) {
 		{entry: partial, torrent: &partial.Torrents[0]},
 		{entry: full, torrent: &full.Torrents[0]},
 	}
-	rendered, ok := w.renderJournalItem("nyaa:77", refs, nil, func(int) EntryInfo { return EntryInfo{} }, w.liveConfig().ABPasskey)
+	rendered, ok := w.renderJournalItem("nyaa:77", refs, nil, func(int) EntryInfo { return EntryInfo{} }, w.liveConfig().Switches().Passkey)
 	if !ok || rendered.noPasskey {
 		t.Fatalf("renderJournalItem = (ok=%v, noPasskey=%v), want (true, false): a renderable sibling must render", ok, rendered.noPasskey)
 	}
@@ -1599,7 +1599,7 @@ func TestRenderJournalItemOrderIndependentForDuplicateRelationRows(t *testing.T)
 	reversed := []curatedRef{forward[1], forward[0]}
 	infoFor := func(int) EntryInfo { return EntryInfo{} }
 
-	renderedForward, ok := w.renderJournalItem("nyaa:77", forward, nil, infoFor, w.liveConfig().ABPasskey)
+	renderedForward, ok := w.renderJournalItem("nyaa:77", forward, nil, infoFor, w.liveConfig().Switches().Passkey)
 	if !ok || renderedForward.noPasskey {
 		t.Fatalf("renderJournalItem(forward) = (ok=%v, noPasskey=%v), want (true, false)", ok, renderedForward.noPasskey)
 	}
@@ -1607,7 +1607,7 @@ func TestRenderJournalItemOrderIndependentForDuplicateRelationRows(t *testing.T)
 	if first.Title == "" {
 		t.Fatal("renderJournalItem(forward) Title is empty, want a synthesized title")
 	}
-	renderedReversed, ok := w.renderJournalItem("nyaa:77", reversed, nil, infoFor, w.liveConfig().ABPasskey)
+	renderedReversed, ok := w.renderJournalItem("nyaa:77", reversed, nil, infoFor, w.liveConfig().Switches().Passkey)
 	if !ok || renderedReversed.noPasskey {
 		t.Fatalf("renderJournalItem(reversed) = (ok=%v, noPasskey=%v), want (true, false)", ok, renderedReversed.noPasskey)
 	}

@@ -189,14 +189,11 @@ type fakeFeed struct {
 	advanceEntries int
 }
 
-// newScout is New over deps, with the feed off and no Prowlarr call made
+// newScout is New over deps, with a fake feed and no Prowlarr call made
 // where deps sets neither.
 func newScout(deps *Deps) *Scout {
 	if deps.Feed == nil {
 		deps.Feed = &fakeFeed{}
-	}
-	if deps.Indexer == nil {
-		deps.Indexer = func() *indexer.UpstreamConfig { return &indexer.UpstreamConfig{} }
 	}
 	if deps.Calls == nil {
 		deps.Calls = indexer.NewScopeCalls()
@@ -577,7 +574,6 @@ func TestWalkFailureLogsAndReportErrorAreLogSafe(t *testing.T) {
 				Mapping: fakeMapping{},
 				SeaDex:  &fakeSeaDex{entries: seadexFrierenEntry()},
 				Feed:    &fakeFeed{},
-				Indexer: feedOn,
 			})
 			if healthy := timerPass(t.Context(), sFeed); !healthy {
 				t.Fatal("feed-configured Cycle returned healthy=false, want true: a failed arr walk is degraded, not the app's fault")
@@ -718,7 +714,6 @@ func TestWalkFailureLogsCarryArrIdentity(t *testing.T) {
 			Mapping: fakeMapping{},
 			SeaDex:  &fakeSeaDex{entries: seadexFrierenEntry()},
 			Feed:    &fakeFeed{},
-			Indexer: feedOn,
 		})
 		if healthy := timerPass(t.Context(), s); !healthy {
 			t.Fatal("feed-configured Cycle returned healthy=false, want true: a failed arr walk is degraded, not the app's fault")
