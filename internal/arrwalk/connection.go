@@ -84,10 +84,9 @@ func CheckRadarr(ctx context.Context, g Prober, baseURL string, key masked.Secre
 func check(ctx context.Context, g Prober, key masked.Secret, budget time.Duration, detect func(context.Context, *Connection) error,
 	list func(context.Context) (int, error),
 ) (Connection, error) {
-	pctx, cancel := context.WithTimeout(ctx, budget+ClearReserve)
+	end := time.Now().Add(budget)
+	pctx, cancel := context.WithDeadline(ctx, end.Add(ClearReserve))
 	defer cancel()
-	deadline, _ := pctx.Deadline()
-	end := deadline.Add(-ClearReserve)
 	var c Connection
 	detected, cut := false, false
 	_, err := g.Probe(pctx, key, func(ctx context.Context) error {

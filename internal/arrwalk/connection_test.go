@@ -128,6 +128,19 @@ func TestCheckBudgetCutsTheDetection(t *testing.T) {
 	}
 }
 
+// TestCheckUnderAnEarlierDeadline: a caller's own deadline, sooner than the
+// budget, does not shorten the budget.
+func TestCheckUnderAnEarlierDeadline(t *testing.T) {
+	base := serve(t, sonarr4Fake(map[string]arrAnswer{"GET /api/v3/series": ok200(checkedSeries)}))
+	g := probeGate(t, base)
+	ctx, cancel := context.WithTimeout(t.Context(), ClearReserve)
+	defer cancel()
+	c, err := CheckSonarr(ctx, g, base, checkKey(), &http.Client{Transport: g.Wrap(plainClient().Transport)}, testBudget)
+	if err != nil || c.Failure != nil || c.Items != 2 {
+		t.Errorf("check = %+v (failure %+v), %v; want a pass with 2 series", c, c.Failure, err)
+	}
+}
+
 func TestCheckListFailureKeepsTheDetection(t *testing.T) {
 	fake := sonarr4Fake(map[string]arrAnswer{"GET /api/v3/series": {status: http.StatusInternalServerError, body: `{"message":"boom"}`}})
 	c, _ := checkSonarrAt(t, serve(t, fake), plainClient())
@@ -269,6 +282,7 @@ func TestFailingChecksCountNothingOnTheKey(t *testing.T) {
 	fake := sonarr4Fake(map[string]arrAnswer{"GET /api": {status: http.StatusUnauthorized, body: `{"message":"Unauthorized"}`}})
 	base := serve(t, fake)
 	g := probeGate(t, base)
+	g.Bind(t.Context(), checkKey()) // State names only a bound key's trouble
 	for range 3 {
 		c, err := CheckSonarr(t.Context(), g, base, checkKey(), &http.Client{Transport: g.Wrap(plainClient().Transport)}, testBudget)
 		if err != nil || c.Failure == nil || c.Failure.Code != FailureUnauthorized {
