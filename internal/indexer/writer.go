@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/cplieger/go/callgate"
@@ -90,6 +91,16 @@ type FeedWriter struct {
 	store  *store.Store
 	tables *Tables
 	feed   *Feed
+	// names are those of the last pass (namer.last).
+	names atomic.Pointer[map[string]*identityNames]
+}
+
+// lastNames is the names of the last pass, nil before one.
+func (w *FeedWriter) lastNames() map[string]*identityNames {
+	if last := w.names.Load(); last != nil {
+		return *last
+	}
+	return nil
 }
 
 // NewFeedWriter returns a FeedWriter for cfg. client is the HTTP client the title

@@ -101,31 +101,6 @@ func (e *curationEvidence) seasonZero(root string, infoFor EntryInfoFunc) *s0Dec
 	return d
 }
 
-// ownership reads the PRESENT fact off a pass's entries (ev.kept): each
-// entry's records, one per release it contributes, with that entry's OWN
-// isBest vote, TVDB id and titles. A torrent with no tracker key and no hash
-// gives no record: nothing a search can match on, so nothing to own.
-func ownership(ev *curationEvidence, infoFor EntryInfoFunc) map[string][]ownedRelease {
-	out := make(map[string][]ownedRelease, len(ev.kept))
-	for i := range ev.kept {
-		owner, info := ownerKey(ev.kept[i].AniListID), infoFor(ev.kept[i].AniListID)
-		for j := range ev.kept[i].Torrents {
-			t := &ev.kept[i].Torrents[j]
-			key, hash := trackerKey(t.Tracker, t.URL), validInfoHash(t.InfoHash)
-			if key == "" && hash == "" {
-				continue
-			}
-			r := ownedRelease{
-				Key: key, Hash: hash, TvdbID: info.TvdbID,
-				IsBest: t.IsBest, NonFilm: info.Kind != KindMovie || info.namesEpisodes(),
-			}
-			r.setTitles(t, &info, ev.seasonZero(ev.ids.of(key, hash), infoFor))
-			out[owner] = append(out[owner], r)
-		}
-	}
-	return out
-}
-
 // setTitles gives r the titles this owner names for its release under its
 // identity's season-0 decision: the Sonarr item's, with the special fields
 // beside an agreed special's, and the swap title a search may serve.
@@ -154,13 +129,14 @@ func (r *ownedRelease) setTitles(t *seadex.Torrent, info *EntryInfo, s0 *s0Decis
 func (w *FeedWriter) pass(ctx context.Context, prev *feedState, entries []seadex.Entry, info FeedInfo, harvest bool) *Publication {
 	infoFor := entryInfoFunc(info.Entry)
 	p := &Publication{
-		w: w, inputEntries: len(entries), forfeited: map[string]bool{}, infoFor: infoFor,
+		w: w, inputEntries: len(entries), forfeited: map[string]bool{},
 		entries: entries, info: info, gen: prev.gen,
 	}
 	ev := newEvidence(entries, info.Tags)
 	p.ev, p.baseline, p.now = ev, prev.baseline, w.now()
+	p.names = newNamer(ev, infoFor, info.Switches.Passkey, w.lastNames())
 	writes := passWrites{
-		owners:    ownership(ev, infoFor),
+		owners:    p.names.ownership(),
 		titles:    prev.titles,
 		cursor:    prev.cursor,
 		published: map[string]bool{},
@@ -177,9 +153,6 @@ func (w *FeedWriter) pass(ctx context.Context, prev *feedState, entries []seadex
 			w: w, on: info.Switches, ev: ev, published: prev.published, publish: writes.published,
 			infoFor: infoFor, js: &p.js, now: p.now, forfeited: p.forfeited, counted: map[string]bool{},
 		}
-		// The file-census pack verdict per journal key, so applyTitles can tell
-		// when a harvested title contradicts the payload it names. A de-curated
-		// key has no census entry and keeps the title the app already serves.
 		// Carry BOTH journals regardless of configuration: a tracker's off switch must
 		// be reversible.
 		carriedNyaa := pass.carryJournal(prev.nyaaFeed, upstreamNyaa)
@@ -215,6 +188,7 @@ func (w *FeedWriter) pass(ctx context.Context, prev *feedState, entries []seadex
 	p.published = writes.published
 	p.snap = buildSnapshot(prev, &writes)
 	p.offered = p.offers()
+	w.names.Store(&p.names.names)
 	return p
 }
 

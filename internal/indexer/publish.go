@@ -33,7 +33,7 @@ type Publication struct {
 	now       time.Time
 	ev        *curationEvidence
 	info      FeedInfo
-	infoFor   EntryInfoFunc
+	names     *namer
 	forfeited map[string]bool
 	// published is the identities this pass recorded, new or already known.
 	published map[string]bool

@@ -56,7 +56,7 @@ func (p *Publication) offer(key string, it *journalItem) (sonarr, radarr Release
 		return kept(WithheldUnobtainable)
 	}
 	if it == nil {
-		rendered, outcome := renderJournalItem(key, p.ev, p.infoFor, nil, p.info.Switches.Passkey)
+		rendered, outcome := p.names.row(key)
 		if outcome != renderServed {
 			return ReleaseOffer{}, ReleaseOffer{}, false
 		}

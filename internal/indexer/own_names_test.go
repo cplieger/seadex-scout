@@ -260,7 +260,7 @@ func TestASeasonWithItsSpecialIsTheSeason(t *testing.T) {
 			if got := titlesOf(served(t, path, requesterMovies)); tc.movies != "" && !slices.Equal(got, []string{tc.movies}) {
 				t.Errorf("RSS for Radarr = %q, want %q", got, tc.movies)
 			}
-			owners := ownership(evOf(entries), infoFor)
+			owners := ownershipOf(entries, infoFor)
 			if len(owners) != len(tc.infos) {
 				t.Errorf("%d owners, want %d", len(owners), len(tc.infos))
 			}

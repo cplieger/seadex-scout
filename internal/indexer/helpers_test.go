@@ -74,7 +74,7 @@ func (w *FeedWriter) render(key string, ev *curationEvidence, infoFor EntryInfoF
 
 // ownershipOf is ownership over entries with no tag filter.
 func ownershipOf(entries []seadex.Entry, infoFor EntryInfoFunc) map[string][]ownedRelease {
-	return ownership(evOf(entries), infoFor)
+	return newNamer(evOf(entries), infoFor, true, nil).ownership()
 }
 
 // markItems is markAndDedupe over one query's answer, as items.
