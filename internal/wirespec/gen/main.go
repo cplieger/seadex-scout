@@ -54,7 +54,7 @@ func run(ctx context.Context) error {
 		Enums:  enums(),
 		Unions: unions(),
 	}
-	if err := reg.Generate(ctx,
+	if err = reg.Generate(ctx,
 		wiregen.WithTSDir(tsDir),
 		wiregen.WithArbitraries(true),
 		wiregen.WithRequireJSONTags(true),
