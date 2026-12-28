@@ -12,7 +12,8 @@ import (
 
 // TestASeasonPartlyAtBestIsARowOfItsOtherEpisodes: a season with one file of the best
 // release and two of the alternative is a have_alt row naming those two, and
-// have_best while the best release does not surely have both.
+// have_best while no best release that can be had surely has both. It lists no best
+// release without them.
 func TestASeasonPartlyAtBestIsARowOfItsOtherEpisodes(t *testing.T) {
 	torrent := func(group string, best bool, size int64, names ...string) seadex.Torrent {
 		tor := seadex.Torrent{Tracker: "Nyaa", URL: "https://nyaa.si/view/" + group, ReleaseGroup: group, IsBest: best}
@@ -23,25 +24,42 @@ func TestASeasonPartlyAtBestIsARowOfItsOtherEpisodes(t *testing.T) {
 	}
 	x := library.ListedEpisode{Group: "x", HasFile: true}
 	alt := torrent("X", false, 500, "Show - S01E01 [X].mkv", "Show - S01E02 [X].mkv", "Show - S01E03 [X].mkv")
+	all := torrent("G", true, 1000, "Show - S01E01 [G].mkv", "Show - S01E02 [G].mkv", "Show - S01E03 [G].mkv")
+	unlinked, hidden := all, all
+	unlinked.URL = ""
+	hidden.Tracker, hidden.URL = "AB", "/torrents.php?id=1&torrentid=2"
 	for name, tc := range map[string]struct {
-		best     seadex.Torrent
+		best     []seadex.Torrent
 		want     Verdict
 		cell     string
 		episodes []int
 		groups   []string
+		linked   []string
 	}{
 		"the best release has them": {
-			best: torrent("G", true, 1000, "Show - S01E01 [G].mkv", "Show - S01E02 [G].mkv", "Show - S01E03 [G].mkv"),
-			want: verdictAlt, cell: "S01E02-E03 (by file size)", episodes: []int{2, 3}, groups: []string{"x"},
+			best: []seadex.Torrent{all},
+			want: verdictAlt, cell: "S01E02-E03 (by file size)", episodes: []int{2, 3}, groups: []string{"x"}, linked: []string{"G"},
+		},
+		"another best release has only the first": {
+			best: []seadex.Torrent{torrent("H", true, 2000, "Show - S01E01 [H].mkv"), all},
+			want: verdictAlt, cell: "S01E02-E03 (by file size)", episodes: []int{2, 3}, groups: []string{"x"}, linked: []string{"G"},
+		},
+		"the one that has them has no link": {
+			best: []seadex.Torrent{torrent("H", true, 2000, "Show - S01E01 [H].mkv"), unlinked},
+			want: VerdictBest, cell: "S1", groups: []string{"g", "x"}, linked: []string{"H", "G"},
+		},
+		"the one that has them is on AnimeBytes, which is off": {
+			best: []seadex.Torrent{torrent("H", true, 2000, "Show - S01E01 [H].mkv"), hidden},
+			want: VerdictBest, cell: "S1", groups: []string{"g", "x"}, linked: []string{"H"},
 		},
 		"it lacks the last one": {
-			best: torrent("G", true, 1000, "Show - S01E01 [G].mkv", "Show - S01E02 [G].mkv"),
-			want: VerdictBest, cell: "S1", groups: []string{"g", "x"},
+			best: []seadex.Torrent{torrent("G", true, 1000, "Show - S01E01 [G].mkv", "Show - S01E02 [G].mkv")},
+			want: VerdictBest, cell: "S1", groups: []string{"g", "x"}, linked: []string{"G"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			row := New(Config{}).assess(&match.Match{
-				Entry: seadex.Entry{AniListID: 7, Torrents: []seadex.Torrent{tc.best, alt}},
+				Entry: seadex.Entry{AniListID: 7, Torrents: append(tc.best, alt)},
 				Item: &library.Item{
 					Arr: library.ArrSonarr, Title: "Show", HasFile: true, SeasonGroups: map[int][]string{1: {"g", "x"}},
 					SeasonEpisodes: map[int]map[int]library.Episode{1: {1: {File: 1}, 2: {File: 2}, 3: {File: 3}}},
@@ -56,6 +74,9 @@ func TestASeasonPartlyAtBestIsARowOfItsOtherEpisodes(t *testing.T) {
 			}
 			if got := scopeCell(&row); got != tc.cell {
 				t.Errorf("scope cell %q, want %q", got, tc.cell)
+			}
+			if got := displayBestGroups(row.Releases); !slices.Equal(got, tc.linked) {
+				t.Errorf("best releases of %v, want %v", got, tc.linked)
 			}
 		})
 	}

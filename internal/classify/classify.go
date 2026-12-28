@@ -137,18 +137,24 @@ func FileSizes(torrents []seadex.Torrent) map[int64]bool {
 	return sizes
 }
 
-// EpisodeSpans is the episodes torrents surely have a file for: those of each one
-// whose every file states its episode once, and of no more than one real season.
-func EpisodeSpans(torrents []seadex.Torrent) []payload.EpisodeSpan {
-	var out []payload.EpisodeSpan
-	for i := range torrents {
-		episodes := payload.EpisodesOf(torrents[i].Files)
-		spans, ok := episodes.Spans()
-		if _, one, named := episodes.StatedSeason(); ok && (one || !named) {
-			out = append(out, spans...)
+// EpisodeSpans is the episodes t surely has a file for: none unless every file
+// states its episode once, all in one numbering and of no more than one real season.
+func EpisodeSpans(t *seadex.Torrent) []payload.EpisodeSpan {
+	episodes := payload.EpisodesOf(t.Files)
+	spans, ok := episodes.Spans()
+	if _, one, named := episodes.StatedSeason(); !ok || named && !one {
+		return nil
+	}
+	counted := 0
+	for _, s := range spans {
+		if s.Season == payload.AbsoluteSeason {
+			counted++
 		}
 	}
-	return out
+	if counted > 0 && counted < len(spans) {
+		return nil
+	}
+	return spans
 }
 
 // Quality is what a torrent's own file names state about its quality; a

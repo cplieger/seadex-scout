@@ -8,48 +8,98 @@ import (
 	"github.com/cplieger/seadex-scout/internal/release"
 )
 
-// upgradable scopes a unit its groups put at best to the files that are from no
-// best release, by size or by group, when a best release surely has every episode
-// of theirs. ok is false when there is no such file, and when one is in doubt: a
-// missed upgrade is better than a wrong one.
-func upgradable(item *library.Item, scoped *scopeResult, season int, listing *Listing) (rest scopeResult, ok bool) {
+// upgrade is what a unit partly at best could still get.
+type upgrade struct {
+	// from is Decision.From.
+	from []int
+	// scoped is the unit's files that are from no best release.
+	scoped scopeResult
+	// standing is unlisted when one of them is, else unverified when one is, else alt.
+	standing Standing
+	bySize   bool
+}
+
+// upgradable finds the upgrade of a unit its groups put at best. ok is false when
+// every file is from a best release, by its size or its group, when one is in doubt
+// or also holds an episode outside the unit, and when no best release surely has all
+// the episodes: a missed upgrade is better than a wrong one.
+func upgradable(item *library.Item, scoped *scopeResult, season int, listing *Listing) (up upgrade, ok bool) {
 	if !everyFilePlaced(item) {
-		return scopeResult{}, false
+		return upgrade{}, false
 	}
 	listed := item.Listed[season]
 	if season == specialSeason {
 		listed = item.Specials
 	}
+	up.standing, up.bySize = StandingAlt, true
 	var episodes []int
+	files := make(map[int]bool)
 	for ep, on := range item.SeasonEpisodes[season] {
 		if scoped.Episodes != nil && !slices.Contains(scoped.Episodes, ep) {
 			continue
 		}
-		size, group := item.FileBytes[on.File], release.GroupsOverlap([]string{listed[ep].Group}, listing.Best)
+		size, group := item.FileBytes[on.File], []string{listed[ep].Group}
+		best := release.GroupsOverlap(group, listing.Best)
 		switch {
-		case group == release.OverlapKnown, size > 0 && listing.BestSizes[size]:
+		case best == release.OverlapKnown, size > 0 && listing.BestSizes[size]:
 			continue
-		case group == release.OverlapUnknown, size <= 0, !listing.HasEpisode(item, season, ep):
-			return scopeResult{}, false
+		case best == release.OverlapUnknown, size <= 0:
+			return upgrade{}, false
 		}
-		episodes = append(episodes, ep)
+		episodes, files[on.File] = append(episodes, ep), true
+		standing, bySize := sizeStanding([]int64{size}, listing)
+		if !bySize {
+			standing, up.bySize = groupLadder(group, listing), false
+		}
+		if up.standing != StandingUnlisted && standing != StandingAlt {
+			up.standing = standing
+		}
+	}
+	if !holdOnly(item, files, season, episodes) {
+		return upgrade{}, false
 	}
 	slices.Sort(episodes)
-	return episodesScope(listed, season, episodes)
+	for i, spans := range listing.Downloads {
+		if hasEpisodes(item, scoped, season, episodes, spans) {
+			up.from = append(up.from, i)
+		}
+	}
+	if up.scoped, ok = episodesScope(listed, season, episodes); !ok || len(up.from) == 0 {
+		return upgrade{}, false
+	}
+	return up, true
 }
 
-// HasEpisode reports whether a best release surely has a file for an episode item
-// holds, by its number in season or by its absolute one. The absolute one places
-// nothing where season has an episode of that number itself: "- 13" can be episode
-// 13 of season 2 as well as the series' 13th.
-func (l *Listing) HasEpisode(item *library.Item, season, episode int) bool {
-	absolute := item.SeasonEpisodes[season][episode].Absolute
-	_, alone := item.AbsoluteEpisode(season, absolute)
-	_, own := item.Listed[season][absolute]
-	return slices.ContainsFunc(l.BestEpisodes, func(s payload.EpisodeSpan) bool {
-		if s.Season == payload.AbsoluteSeason {
-			return alone && (absolute == episode || !own) && s.First <= absolute && absolute <= s.Last
+// holdOnly reports whether files hold no episode but episodes of season.
+func holdOnly(item *library.Item, files map[int]bool, season int, episodes []int) bool {
+	for s, held := range item.SeasonEpisodes {
+		for ep, on := range held {
+			if files[on.File] && (s != season || !slices.Contains(episodes, ep)) {
+				return false
+			}
 		}
-		return s.Season == season && s.First <= episode && episode <= s.Last
-	})
+	}
+	return true
+}
+
+// hasEpisodes reports whether a release with the files spans surely has each of
+// episodes of season. A number without a season counts through the series, and
+// places nothing where it can count something else: among the specials, in an entry
+// that begins later in its season, and where season has an episode of that number.
+func hasEpisodes(item *library.Item, scoped *scopeResult, season int, episodes []int, spans []payload.EpisodeSpan) bool {
+	counted := season != specialSeason && (len(scoped.Episodes) == 0 || slices.Min(scoped.Episodes) == 1)
+	for _, ep := range episodes {
+		absolute := item.SeasonEpisodes[season][ep].Absolute
+		_, alone := item.AbsoluteEpisode(season, absolute)
+		_, own := item.Listed[season][absolute]
+		if !slices.ContainsFunc(spans, func(s payload.EpisodeSpan) bool {
+			if s.Season == payload.AbsoluteSeason {
+				return counted && alone && (absolute == ep || !own) && s.First <= absolute && absolute <= s.Last
+			}
+			return s.Season == season && s.First <= ep && ep <= s.Last
+		}) {
+			return false
+		}
+	}
+	return true
 }

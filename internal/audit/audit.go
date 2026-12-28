@@ -15,6 +15,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/match"
+	"github.com/cplieger/seadex-scout/internal/payload"
 	"github.com/cplieger/seadex-scout/internal/release"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/tagfilter"
@@ -354,11 +355,10 @@ func uncoveredRows(snap *library.Snapshot, idx *mapping.Index, covered map[strin
 // assess builds one row: classify the entry's releases, resolve the shared
 // comparison decision (align.Decide), and render it as verdict and qualifier.
 func (a *Auditor) assess(m *match.Match) reportRow {
-	releases := a.classifyReleases(&m.Entry)
+	releases, downloads := a.classifyReleases(&m.Entry)
 	best, alt, bests, alts := a.listedSets(&m.Entry)
 
 	row := reportRow{
-		Releases:    releases,
 		Title:       m.Item.Title,
 		Arr:         m.Arr,
 		ArrURL:      m.Item.ArrURL,
@@ -379,9 +379,13 @@ func (a *Auditor) assess(m *match.Match) reportRow {
 	listing := align.Listing{
 		Best: best, Alt: alt, BestRevisions: classify.BestRevisions(&m.Entry),
 		BestSizes: classify.FileSizes(bests), Sizes: classify.FileSizes(slices.Concat(bests, alts)),
-		BestEpisodes: classify.EpisodeSpans(bests),
+		Downloads: downloads,
 	}
 	d := align.Decide(m.Item, m.AlignEntry(), &listing)
+	if d.PartlyBest {
+		releases = withEpisodes(releases, d.From)
+	}
+	row.Releases = releases
 	row.Scope = d.Kind
 	row.Season = d.Season
 	row.Episodes, row.MissingEpisodes = d.Episodes, d.MissingEpisodes
@@ -474,8 +478,10 @@ func rowQualifier(entry *seadex.Entry, d *align.Decision, announceable bool) Qua
 // torrents are dropped when the operator has AnimeBytes off. A public-labeled
 // release whose URL evidence is malformed or ambiguous is NOT dropped: it stays
 // listed with Unobtainable set, so a release that drove no verdict is explained.
-func (a *Auditor) classifyReleases(entry *seadex.Entry) []rowRelease {
-	out := make([]rowRelease, 0, len(entry.Torrents))
+// downloads is align.Listing's, one for each of out, and only an offered one's
+// (rowRelease.offered) is filled.
+func (a *Auditor) classifyReleases(entry *seadex.Entry) (out []rowRelease, downloads [][]payload.EpisodeSpan) {
+	out = make([]rowRelease, 0, len(entry.Torrents))
 	for i := range entry.Torrents {
 		t := &entry.Torrents[i]
 		// Hide only a DEFINITIVELY AB torrent when the toggle is off; ambiguous
@@ -499,6 +505,22 @@ func (a *Auditor) classifyReleases(entry *seadex.Entry) []rowRelease {
 			Filtered:       a.tags.Excludes(t.Tags, tagfilter.SurfaceReport),
 			Unobtainable:   !classify.Obtainable(&rel, t, a.includeAnimeBytes),
 		})
+		downloads = append(downloads, nil)
+		if last := len(out) - 1; out[last].offered() {
+			downloads[last] = classify.EpisodeSpans(t)
+		}
+	}
+	return out, downloads
+}
+
+// withEpisodes leaves out of releases each offered best not at one of the places
+// from: a row about some episodes must not link a release without them.
+func withEpisodes(releases []rowRelease, from []int) []rowRelease {
+	out := make([]rowRelease, 0, len(releases))
+	for i := range releases {
+		if !releases[i].offered() || slices.Contains(from, i) {
+			out = append(out, releases[i])
+		}
 	}
 	return out
 }
@@ -532,10 +554,13 @@ func (a *Auditor) listedSets(entry *seadex.Entry) (best, alt []string, bests, al
 	return best, alt, bests, alts
 }
 
-// announceable reports whether any listed best could be announced: kept by
-// the tag policy and obtainable.
+// offered reports whether r is a best that could be announced: kept by the tag
+// policy and obtainable.
+func (r *rowRelease) offered() bool { return r.Best && !r.Filtered && !r.Unobtainable }
+
+// announceable reports whether any listed best could be announced.
 func announceable(releases []rowRelease) bool {
-	return slices.ContainsFunc(releases, func(r rowRelease) bool { return r.Best && !r.Filtered && !r.Unobtainable })
+	return slices.ContainsFunc(releases, func(r rowRelease) bool { return r.offered() })
 }
 
 // addUnique appends g to out if not already seen.

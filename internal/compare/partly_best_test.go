@@ -40,7 +40,7 @@ func seasonMatch(item *library.Item, torrents ...seadex.Torrent) []match.Match {
 }
 
 // TestAPartlyBestSeasonIsReportedForItsOtherEpisodes: the finding names the episodes
-// that could be better, their group, and only releases that have one of them. Its
+// that could be better, their group, and only releases that have all of them. Its
 // sizes stay what the download brings and which files it covers.
 func TestAPartlyBestSeasonIsReportedForItsOtherEpisodes(t *testing.T) {
 	const abURL = "/torrents.php?id=1&torrentid=2"
@@ -115,11 +115,12 @@ func TestAPartlyBestSeasonInDoubtStaysSilent(t *testing.T) {
 		unnumbered.Files[i].Name = "[SubsPlease] Show " + string(rune('A'+i)) + " (1080p x264).mkv"
 	}
 	for name, torrents := range map[string][]seadex.Torrent{
-		"the best release has no more": {pack(1, 5, 1)},
-		"it lacks the last episode":    {pack(1, 11, 1)},
-		"an episode in two cuts":       {twoCuts},
-		"names without numbers":        {unnumbered},
-		"the rest only on AnimeBytes":  {pack(1, 5, 1), from("PMR", "AB", "/torrents.php?id=1&torrentid=2", pack(6, 12, 2))},
+		"the best release has no more":     {pack(1, 5, 1)},
+		"it lacks the last episode":        {pack(1, 11, 1)},
+		"two best releases share the rest": {pack(1, 9, 1), from("MTBB", "Nyaa", "https://nyaa.si/view/7", pack(10, 12, 2))},
+		"an episode in two cuts":           {twoCuts},
+		"names without numbers":            {unnumbered},
+		"the rest only on AnimeBytes":      {pack(1, 5, 1), from("PMR", "AB", "/torrents.php?id=1&torrentid=2", pack(6, 12, 2))},
 		"only an alternative has it all": {pack(1, 5, 1), func() seadex.Torrent {
 			a := from("X", "Nyaa", "https://nyaa.si/view/9", pack(1, 12, 3))
 			a.IsBest = false

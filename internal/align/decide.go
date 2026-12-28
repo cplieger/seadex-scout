@@ -129,11 +129,11 @@ type Listing struct {
 	// ahead of the groups (sizeStanding).
 	BestSizes map[int64]bool
 	Sizes     map[int64]bool
-	// BestEpisodes is the episodes the best releases surely have a file for
-	// (classify.EpisodeSpans).
-	BestEpisodes []payload.EpisodeSpan
-	Best         []string
-	Alt          []string
+	// Downloads holds, for each release that could be recommended, the episodes it
+	// surely has a file for (classify.EpisodeSpans); its order is the caller's.
+	Downloads [][]payload.EpisodeSpan
+	Best      []string
+	Alt       []string
 }
 
 // Decision is the shared comparison decision for one matched (item, record):
@@ -173,6 +173,9 @@ type Decision struct {
 	// PartlyBest reports that the unit's other files are from a best release: the
 	// decision is about the rest, on ScopeEpisodes with their Episodes and Groups.
 	PartlyBest bool
+	// From is set only with PartlyBest: the places in Listing.Downloads of the
+	// releases that have every one of Episodes.
+	From []int
 }
 
 // Decide resolves the one comparison decision the daemon's compare pass and the
@@ -230,7 +233,7 @@ func Decide(item *library.Item, e *Entry, listing *Listing) Decision {
 			d.setSuperseded(s.superseded, s.held, listing)
 		}
 	default:
-		d.judgeUnit(item, &scoped, listing)
+		d.judgeUnit(item, e, &scoped, listing)
 	}
 	groups := len(d.Groups)
 	if d.BySize || d.PartlyBest {
@@ -241,21 +244,10 @@ func Decide(item *library.Item, e *Entry, listing *Listing) Decision {
 	return d
 }
 
-// judgeUnit judges a single unit whole, then again on its other files when it is
-// partly at best (upgradable).
-func (d *Decision) judgeUnit(item *library.Item, scoped *scopeResult, listing *Listing) {
-	d.judgeFiles(item, scoped, listing)
-	if d.Standing != StandingBest || d.BySize {
-		return
-	}
-	if rest, ok := upgradable(item, scoped, d.Season, listing); ok {
-		d.PartlyBest, d.Kind, d.Episodes = true, rest.Kind, rest.Episodes
-		d.judgeFiles(item, &rest, listing)
-	}
-}
-
-// judgeFiles sets what the files of a unit say: their sizes, else their groups.
-func (d *Decision) judgeFiles(item *library.Item, scoped *scopeResult, listing *Listing) {
+// judgeUnit judges a single unit by its files' sizes, else by their groups. One its
+// groups put at best is judged on its other files when they are upgradable; not a
+// season another entry also maps, since they can be that entry's.
+func (d *Decision) judgeUnit(item *library.Item, e *Entry, scoped *scopeResult, listing *Listing) {
 	// Cloned at the edge: scope() takes the single-unit groups verbatim from
 	// the library snapshot a concurrent daemon cycle owns and rebuilds, so
 	// the exported Decision must not be a window into it.
@@ -265,8 +257,16 @@ func (d *Decision) judgeFiles(item *library.Item, scoped *scopeResult, listing *
 	}
 	var behind []string
 	d.Standing, behind = unitStanding(scoped, listing)
-	if d.Standing == StandingBestSuperseded {
+	switch {
+	case d.Standing == StandingBestSuperseded:
 		d.setSuperseded(behind, heldReadings(behind, scoped.Revisions), listing)
+		return
+	case d.Standing != StandingBest, d.Kind == ScopeSeason && slices.Contains(e.SiblingSeasons, d.Season):
+		return
+	}
+	if up, ok := upgradable(item, scoped, d.Season, listing); ok {
+		d.PartlyBest, d.From, d.Standing, d.BySize = true, up.from, up.standing, up.bySize
+		d.Kind, d.Episodes, d.Groups = up.scoped.Kind, up.scoped.Episodes, up.scoped.Groups
 	}
 }
 

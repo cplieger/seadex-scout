@@ -18,9 +18,9 @@ import (
 	"github.com/cplieger/seadex-scout/internal/align"
 	"github.com/cplieger/seadex-scout/internal/classify"
 	"github.com/cplieger/seadex-scout/internal/filter"
-	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/logattr"
 	"github.com/cplieger/seadex-scout/internal/match"
+	"github.com/cplieger/seadex-scout/internal/payload"
 	"github.com/cplieger/seadex-scout/internal/release"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/tagfilter"
@@ -216,13 +216,20 @@ func (c *Comparer) compareOne(m *match.Match) *Finding {
 		// A held best counts whatever its tracker, so the sizes are every holdable
 		// best's, here as in held.
 		BestSizes: classify.FileSizes(torrentsOf(holdable)), Sizes: listedSizes(entry, holdable),
-		BestEpisodes: classify.EpisodeSpans(torrentsOf(recommended)),
+		Downloads: make([][]payload.EpisodeSpan, len(recommended)),
+	}
+	for i := range recommended {
+		listing.Downloads[i] = classify.EpisodeSpans(&recommended[i].torrent)
 	}
 	holding := listing
 	holding.Best = groupSet(holdable)
 	d, held := align.Decide(m.Item, m.AlignEntry(), &listing), align.Decide(m.Item, m.AlignEntry(), &holding)
 	if held.PartlyBest {
-		d, listing, recommended = held, holding, withEpisodes(m.Item, &held, recommended)
+		pool := make([]candidate, len(held.From))
+		for i, at := range held.From {
+			pool[i] = recommended[at]
+		}
+		d, listing, recommended = held, holding, pool
 	}
 	recGroups := groupSet(recommended)
 	// The gate must stay ahead of the outcome switch: an offered kind linearizes
@@ -280,19 +287,6 @@ func torrentsOf(pool []candidate) []seadex.Torrent {
 		torrents[i] = pool[i].torrent
 	}
 	return torrents
-}
-
-// withEpisodes is the candidates of pool that surely have one of d's episodes: of a
-// season partly at best, another best release may be the one already held.
-func withEpisodes(item *library.Item, d *align.Decision, pool []candidate) []candidate {
-	var out []candidate
-	for i := range pool {
-		of := align.Listing{BestEpisodes: classify.EpisodeSpans(torrentsOf(pool[i : i+1]))}
-		if slices.ContainsFunc(d.Episodes, func(ep int) bool { return of.HasEpisode(item, d.Season, ep) }) {
-			out = append(out, pool[i])
-		}
-	}
-	return out
 }
 
 // listedSizes is the size of every file of the entry's alts and of holdable. A
@@ -387,7 +381,7 @@ func (c *Comparer) holdable(entry *seadex.Entry) []candidate {
 // proven divergence into an unverifiable comparison, which would change the
 // emission.
 func tierOf(m *match.Match, best *align.Listing, listed []string) findingTier {
-	listing := align.Listing{Best: best.Best, Alt: listed, BestSizes: best.BestSizes, Sizes: best.Sizes, BestEpisodes: best.BestEpisodes}
+	listing := align.Listing{Best: best.Best, Alt: listed, BestSizes: best.BestSizes, Sizes: best.Sizes, Downloads: best.Downloads}
 	switch align.Decide(m.Item, m.AlignEntry(), &listing).Standing {
 	case align.StandingAlt:
 		return TierAlt

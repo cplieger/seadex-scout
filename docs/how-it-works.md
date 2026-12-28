@@ -122,15 +122,15 @@ One group can have several releases of a show, such as a web release and a later
 
 In every other case the group's name decides, and an item is aligned when a recommended release group is already on it. That happens when some files are from a best release and some from another one, when a file was changed after the download, when SeaDex lists no sizes, or when Sonarr ties one of the series' files to no episode. For a series compared as a whole, the sizes decide only when they tell the release of every season, and one season with an alternative then makes the series an alternative.
 
-A season can hold files of a best release beside files of another one. seadex-scout then looks at each file, also for an entry compared on its own episodes. A file is at best when its size or its group is that of a best release. When the best releases have every episode of the other files, those episodes could be better. The finding and the report row then name them, such as `S01E01-E13`, and give the group and the verdict of their files alone.
+A season can hold files of a best release beside files of another one. seadex-scout then looks at each file, also for an entry compared on its own episodes. A file is at best when its size or its group is that of a best release. When one best release you can get has every episode of the other files, those episodes could be better. The finding and the report row then name them, such as `S01E01-E13`, with the group and the verdict of their files alone, and link only the best releases that have all of them. One file from a release SeaDex does not list makes that verdict unlisted.
 
 In doubt, the season stays at best. That happens in these cases:
 
-- One of those episodes is in no best release. A release counts only when every episode file has a clear number in its name, no number comes twice, and all are of one season. Specials beside them do not matter.
-- The size or the group of one of the other files is unknown.
+- No best release you can get has all of those episodes. A release counts only when every episode file has a clear number in its name, no two different files share one, and all are of one season. Specials beside them do not matter.
+- The best release counts its episodes without a season, such as `- 14`, and that number can mean another episode of the season or the entry.
+- The size or the group of one of the other files is unknown, or the file also holds an episode that is not part of the entry.
 - Sonarr ties one of the series' files to no episode.
-
-A finding needs best releases you can get for all of those episodes. The report row does not.
+- Another SeaDex entry covers part of the same season, and the map does not say which episodes are whose.
 
 ### Revisions
 
