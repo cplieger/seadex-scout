@@ -217,6 +217,7 @@ var wallClockAllowed = map[string]string{
 	"internal/live/live.go:(*watcher).arm":                    "a stream's credential deadline timer",
 	"internal/live/live.go:passed":                            "whether a stream's credential deadline passed",
 	"internal/server/guard.go:NewGuard":                       "the recent sign-in window, against access's wall-clock sign-in times",
+	"internal/arrwalk/connection.go:check":                    "a connection test's deadline",
 	"internal/arrwalk/arrwalk.go:NewWalker":                   "Config.Now's nil default; the root passes the daemon's clock",
 	"internal/mapping/mapping.go:NewLoader":                   "WithClock's default; the root passes the daemon's clock",
 	"internal/match/match.go:New":                             "Config.Now's nil default; the root passes the daemon's clock",
