@@ -43,7 +43,7 @@ func seedHealth(t *testing.T, f *readsFixture) {
 		if _, err := f.rd.Settings.Apply(tx, &settings.Indexer{NyaaTorznabURL: "http://prowlarr:9696/1/api"}, 0, readsT0); err != nil {
 			return err
 		}
-		return f.rd.Health.ObserveIndexer(tx, healthstate.IndexerFacts{Configured: true}, readsT0)
+		return f.rd.Health.ObserveIndexer(tx, healthstate.IndexerFacts{}, readsT0)
 	})
 }
 

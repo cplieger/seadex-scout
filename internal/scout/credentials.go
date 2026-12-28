@@ -6,22 +6,20 @@ import (
 
 	"github.com/cplieger/seadex-scout/internal/feedscope"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
+	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
 
 // observeProwlarr records in o every Prowlarr scope's calls, in scope order.
 func (s *Scout) observeProwlarr(o *Observed) {
-	if s.calls == nil {
-		return
-	}
-	facts := s.calls.Snapshot()
+	facts, passkey := s.calls.Snapshot(), !indexer.UnusableABPasskey(s.indexer().ABPasskey)
 	o.Prowlarr = map[string]healthstate.ProwlarrFacts{}
 	for _, scope := range feedscope.Names() {
 		f := facts[scope]
 		o.Prowlarr[scope] = healthstate.ProwlarrFacts{
 			LastAt: f.LastAt, Failures: maps.Clone(f.Failures), LastClass: f.LastClass, LastError: f.LastError,
 			HarvestLatch: f.HarvestLatch, Successes: f.Successes, Latency: f.Latency,
-			Configured: scope != feedscope.AB || s.abPasskey, Observed: f.Observed,
+			Configured: scope != feedscope.AB || passkey, Observed: f.Observed,
 		}
 	}
 }

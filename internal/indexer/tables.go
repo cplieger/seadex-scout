@@ -177,8 +177,9 @@ func replace[K, V comparable](tx *store.Tx, have, want map[K]V, put func(K, V) e
 }
 
 // writeOffers writes every offering the pass decided and deletes each stored
-// one of a release it did not decide that no stored copy names, so a copy
-// naming a release SeaDex dropped keeps the last offering.
+// one of a scope that is off, or of a release it did not decide that no stored
+// copy names, so a copy naming a release SeaDex dropped keeps the last
+// offering.
 func (p *Publication) writeOffers(tx *store.Tx) error {
 	have := map[offerKey]ReleaseOffer{}
 	err := store.Each(tx.Read(), func(scan store.Scan) error {
@@ -204,13 +205,19 @@ func (p *Publication) writeOffers(tx *store.Tx) error {
 			return err
 		}
 	}
-	gone := []string{}
+	off, gone := []string{}, []string{}
 	for k := range have {
-		if _, ok := want[k]; !ok {
+		if _, ok := want[k]; ok {
+			continue
+		}
+		if p.cfg.Enabled(scopeOfKey(k.item)) {
 			gone = append(gone, k.item)
+		} else {
+			off = append(off, k.item)
 		}
 	}
-	n, err := tx.Exec("delete from feed_offers where item in (select value from json_each(?)) and item not in (select item from copy_items)", store.JSON(gone))
+	n, err := tx.Exec(`delete from feed_offers where item in (select value from json_each(?))
+		or item in (select value from json_each(?)) and item not in (select item from copy_items)`, store.JSON(off), store.JSON(gone))
 	if changed || n > 0 {
 		tx.Changed(store.TopicCopy)
 	}

@@ -57,7 +57,7 @@ func TestFactsOfRequests(t *testing.T) {
 
 	t.Run("a feed with no snapshot is no read", func(t *testing.T) {
 		f := NewFacts()
-		ix := New(&Config{Keys: envKey("k"), Facts: f, Feed: &Feed{}, NyaaTorznabURL: "http://prowlarr/1/api"}, nil, nil)
+		ix := New(&Config{Keys: envKey("k"), Facts: f, Feed: &Feed{}, Upstreams: on(nyaaOnly)}, nil, nil)
 		ix.Handler().ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/nyaa?t=search&cat=5070&apikey=k", nil))
 		if got := f.LastReads(); len(got) != 0 {
 			t.Errorf("last reads = %v, want none", got)
@@ -109,7 +109,7 @@ func TestFactsCutAnswer(t *testing.T) {
 	}
 	writeSnapshotFile(t, path, &snapshot{Owners: owns(), Published: map[string]bool{}, NyaaFeed: feed})
 	f := NewFacts()
-	ix := warmedIndexer(&Config{Keys: envKey("k"), Facts: f, Feed: storeAt(t, path).feed, NyaaTorznabURL: "http://prowlarr/1/api", Now: func() time.Time { return now }}, nil, nil)
+	ix := warmedIndexer(&Config{Keys: envKey("k"), Facts: f, Feed: storeAt(t, path).feed, Upstreams: on(nyaaOnly), Now: func() time.Time { return now }}, nil, nil)
 	ix.Handler().ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/nyaa?t=search&apikey=k&limit=1000", nil))
 	if !f.CutLately(now.Add(24*time.Hour-time.Second)) || f.CutLately(now.Add(24*time.Hour)) {
 		t.Errorf("cut within the day = %t, a day later = %t, want true, false", f.CutLately(now.Add(24*time.Hour-time.Second)), f.CutLately(now.Add(24*time.Hour)))

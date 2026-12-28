@@ -101,7 +101,7 @@ func TestCycleResolvesAnAniListExcludedFindingWhileFilesAreUnread(t *testing.T) 
 			logger, recorder := capture.New()
 			fs := newSeasonSonarr()
 			store := &fakeStore{st: State{Mapping: seasonCache(tc.placed)}}
-			s := New(&Deps{
+			s := newScout(&Deps{
 				Logger:       logger,
 				Store:        store,
 				Library:      arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{fs}, Logger: scoutTestLogger()}),

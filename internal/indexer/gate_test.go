@@ -72,19 +72,18 @@ func TestHeldScopeSendsNothing(t *testing.T) {
 		upstreamAB:   scopeGate(t, ab, 0, "test-key"),
 	}
 	ix := New(&Config{
-		NyaaTorznabURL: nyaa, ABTorznabURL: ab, ProwlarrAPIKey: "test-key",
-		Gate: func(scope string) ScopeGate { return gs[scope] },
+		Upstreams: on(UpstreamConfig{NyaaTorznabURL: nyaa, ABTorznabURL: ab, ProwlarrAPIKey: "test-key", Gates: gs}),
 	}, slog.New(slog.DiscardHandler), srv.Client())
 	params := url.Values{"t": {"search"}, "q": {"Frieren"}}
 
-	if _, _, err := upstreamForScope(ix.upstreams, upstreamNyaa).search(t.Context(), params); err == nil {
+	if _, _, err := upstreamForScope(ix.liveUpstreams(), upstreamNyaa).search(t.Context(), params); err == nil {
 		t.Fatal("search on a 429 = nil error")
 	}
-	_, _, err := upstreamForScope(ix.upstreams, upstreamNyaa).search(t.Context(), params)
+	_, _, err := upstreamForScope(ix.liveUpstreams(), upstreamNyaa).search(t.Context(), params)
 	if !errors.Is(err, callgate.ErrHeld) {
 		t.Errorf("search while the scope is held = %v, want upstream_held", err)
 	}
-	if _, _, err := upstreamForScope(ix.upstreams, upstreamAB).search(t.Context(), params); err != nil {
+	if _, _, err := upstreamForScope(ix.liveUpstreams(), upstreamAB).search(t.Context(), params); err != nil {
 		t.Errorf("search on the other scope = %v, want it sent", err)
 	}
 	mu.Lock()
@@ -113,7 +112,7 @@ func TestSearchesArePersonCallsAndTheHarvestIsBackground(t *testing.T) {
 		g := scopeGate(t, nyaa, time.Minute, "test-key")
 		up := UpstreamConfig{
 			NyaaTorznabURL: nyaa, ProwlarrAPIKey: "test-key",
-			Gate: func(string) ScopeGate { return g },
+			Gates: map[string]ScopeGate{upstreamNyaa: g},
 		}
 		client := &http.Client{Transport: rt}
 		params := url.Values{"t": {"search"}, "q": {"Frieren"}}
@@ -122,8 +121,8 @@ func TestSearchesArePersonCallsAndTheHarvestIsBackground(t *testing.T) {
 			u    *upstream
 			want string
 		}{
-			{"the server's search", New(&Config{UpstreamConfig: up}, nil, client).upstreams[0], "[0s 0s]"},
-			{"the writer's harvest", NewFeedWriter(&FeedWriterConfig{UpstreamConfig: up}, nil, client).harvest.upstreams[0], "[0s 1m0s]"},
+			{"the server's search", New(&Config{Upstreams: on(up)}, nil, client).liveUpstreams()[0], "[0s 0s]"},
+			{"the writer's harvest", NewFeedWriter(&FeedWriterConfig{Upstreams: on(up)}, nil, client).liveUpstreams()[0], "[0s 1m0s]"},
 		} {
 			time.Sleep(time.Hour)
 			start, starts = time.Now(), nil

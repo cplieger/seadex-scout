@@ -56,7 +56,9 @@ func (it *journalItem) servedAt(now time.Time) bool {
 // pass holds, the loaded publication log, this pass's own publications, the entry-info lookup, the
 // transition counters, and the pass clock.
 type journalPass struct {
-	w         *FeedWriter
+	w *FeedWriter
+	// cfg is the configuration the pass captured.
+	cfg       *UpstreamConfig
 	ev        *curationEvidence
 	published map[string]bool
 	publish   map[string]bool
@@ -234,7 +236,7 @@ func scopeOfKey(key string) string {
 // proves its journal identity: a non-empty Key that the GUID resolves back
 // to via trackerKeyFromURL. It is the ONE home of the journal's GUID-to-Key
 // invariant, shared by the writer's carry gates and the reader's snapshot
-// rebuild (rebuildDownloadURLs): a cross-key, foreign-host, empty, or
+// rebuild (servableItems): a cross-key, foreign-host, empty, or
 // undecodable GUID must never authorize serving - or deriving a download
 // link for - a different torrent than the persisted curation binding names.
 func journalIdentityMatches(it *journalItem) bool {
@@ -245,7 +247,7 @@ func journalIdentityMatches(it *journalItem) bool {
 // occurrences: synthesis from the first RENDERABLE occurrence in ascending AniList-ID
 // order, then best-wins on the marker and category union across all of them (a torrent
 // attached to several entries must not render conflicting duplicates).
-func (w *FeedWriter) renderJournalItem(key string, refs []curatedRef, hashRefs hashLookup, infoFor EntryInfoFunc) (rendered renderedItem, ok bool) {
+func (w *FeedWriter) renderJournalItem(key string, refs []curatedRef, hashRefs hashLookup, infoFor EntryInfoFunc, passkey string) (rendered renderedItem, ok bool) {
 	ordered := slices.Clone(refs)
 	// The order must be total: two occurrences of one key can share an AniList id
 	// (a duplicated trs relation row on one record), and a stable sort would then
@@ -264,7 +266,7 @@ func (w *FeedWriter) renderJournalItem(key string, refs []curatedRef, hashRefs h
 		)
 	})
 	for _, occ := range ordered {
-		dl, resolved, linkless := w.journalLink(occ.torrent)
+		dl, resolved, linkless := journalLink(occ.torrent, passkey)
 		if linkless {
 			// Reported for the operator nudge; nothing is published, so the
 			// release journals as new once the passkey arrives.
@@ -309,16 +311,17 @@ func (w *FeedWriter) renderJournalItem(key string, refs []curatedRef, hashRefs h
 	return rendered, false
 }
 
-// journalLink resolves the download link for one journal render, splitting the
-// AnimeBytes-passkey case out of plain unresolvability.
-func (w *FeedWriter) journalLink(t *seadex.Torrent) (dl string, ok, linkless bool) {
+// journalLink resolves the download link for one journal render under the
+// pass's passkey, splitting the AnimeBytes-passkey case out of plain
+// unresolvability.
+func journalLink(t *seadex.Torrent, passkey string) (dl string, ok, linkless bool) {
 	// UnusableABPasskey owns the passkey test; downloadURLForScope applies it for
 	// the first arm.
 	scope := trackerScope(t.Tracker)
-	if dl, resolved := downloadURLForScope(scope, t.URL, w.enablement.ABPasskey); resolved {
+	if dl, resolved := downloadURLForScope(scope, t.URL, passkey); resolved {
 		return dl, true, false
 	}
-	if scope == upstreamAB && UnusableABPasskey(w.enablement.ABPasskey) && resolvableForScope(scope, t.URL) {
+	if scope == upstreamAB && UnusableABPasskey(passkey) && resolvableForScope(scope, t.URL) {
 		return "", false, true
 	}
 	return "", false, false
@@ -528,7 +531,7 @@ func (p *journalPass) refreshCarriedItem(it *journalItem, refs []curatedRef) (jo
 // key, keeping its FirstSeen and, while it still proves its key, its GUID;
 // false when no occurrence renders.
 func (p *journalPass) rerender(it *journalItem, refs []curatedRef) (journalItem, bool) {
-	rendered, ok := p.w.renderJournalItem(it.Key, refs, p.ev.hashRefs, p.infoFor)
+	rendered, ok := p.w.renderJournalItem(it.Key, refs, p.ev.hashRefs, p.infoFor, p.cfg.ABPasskey)
 	if !ok {
 		if !rendered.noPasskey {
 			// The fresh render failed for an upstream DATA reason on every occurrence
@@ -629,7 +632,7 @@ func (p *journalPass) journalIfNew(t *seadex.Torrent) (it journalItem, scope str
 		// DATA defect on a supported tracker (a URL that fails the
 		// tracker-ownership gate, or no stable identity at all - a configured
 		// AnimeBytes record whose hash SeaDex redacts lands exactly here).
-		if p.w.enablement.enabled(scope) {
+		if p.cfg.Enabled(scope) {
 			p.js.unresolvable++
 		}
 		return journalItem{}, "", false
@@ -643,7 +646,7 @@ func (p *journalPass) journalIfNew(t *seadex.Torrent) (it journalItem, scope str
 		p.record(ids)
 		return journalItem{}, "", false
 	}
-	if !p.w.enablement.enabled(scope) {
+	if !p.cfg.Enabled(scope) {
 		// BASELINING a disabled scope, not recording a refusal - see
 		// growJournal's doc for why this write is the one that keeps
 		// re-enabling a tracker from re-broadcasting its whole catalogue. The
@@ -680,7 +683,7 @@ func (p *journalPass) journalIfNew(t *seadex.Torrent) (it journalItem, scope str
 // torrent with no parseable title counts as unresolvable so an upstream data
 // change surfaces on the pass log line instead of silently shrinking the feed.
 func (p *journalPass) newJournalItem(key string) (journalItem, bool) {
-	rendered, ok := p.w.renderJournalItem(key, p.ev.refs(key), p.ev.hashRefs, p.infoFor)
+	rendered, ok := p.w.renderJournalItem(key, p.ev.refs(key), p.ev.hashRefs, p.infoFor, p.cfg.ABPasskey)
 	if rendered.noPasskey {
 		p.js.abSkippedNoPasskey++
 	}
@@ -905,7 +908,7 @@ func (p *journalPass) offerings() map[string]Offering {
 			}
 			seen[key] = true
 			var o Offering
-			if _, _, linkless := p.w.journalLink(t); linkless {
+			if _, _, linkless := journalLink(t, p.cfg.ABPasskey); linkless {
 				o.Feed = WithheldUnobtainable
 			} else {
 				o.Sonarr = p.sonarrWithheld(key, validInfoHash(t.InfoHash))

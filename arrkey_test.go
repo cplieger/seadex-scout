@@ -22,7 +22,7 @@ type keyHolder struct {
 // renders no key through fmt, slog or JSON, alone or held in a struct.
 func TestArrKeyPrintsNoKey(t *testing.T) {
 	arr := settings.Arr{Enabled: true, URL: "http://sonarr.example:8989"}
-	key, ok := arrKey("sonarr", &arr, sentinelKeys.arrKeys().sonarr)
+	key, ok := arrKey("sonarr", &arr, sentinelKeys.outbound().sonarr)
 	if !ok {
 		t.Fatal("arrKey refused an enabled arr with a URL and a key")
 	}

@@ -71,7 +71,7 @@ type FeedWriterConfig struct {
 	Feed   *Feed
 	// Now is the clock a pass journals and ages items by; nil is time.Now.
 	Now func() time.Time
-	UpstreamConfig
+	Upstreams
 }
 
 // FeedWriter builds each feed pass from a SeaDex fetch (Catalogue, Rebuild) for
@@ -79,20 +79,17 @@ type FeedWriterConfig struct {
 // own - the compare cycle owns the shared fetch - and no Prowlarr clients
 // either: the title harvest is its own component (harvester, see harvest.go),
 // held here as a single collaborator because the catalogue pass is where it
-// runs.
+// runs. Each pass captures the Indexer configuration once and runs on it to
+// its end: journal admission, the harvest and the forfeiture of an off scope.
 type FeedWriter struct {
 	log     *slog.Logger
 	now     func() time.Time
 	harvest *harvester
-	// enablement is the operator's per-tracker input, held whole rather than flattened
-	// into derived booleans, mirroring Indexer.enablement: enabled(scope) is the
-	// package's one home for the scope-to-config dispatch (see
-	// UpstreamConfig.torznabURL), so the writer evaluates the same expression the
-	// server's gates do and a third tracker stays one case.
-	enablement UpstreamConfig
-	store      *store.Store
-	tables     *Tables
-	feed       *Feed
+	// wire builds each pass's upstreams from its captured configuration.
+	wire   *wiring
+	store  *store.Store
+	tables *Tables
+	feed   *Feed
 	// packWarned holds the journal keys whose uncorrected pack disagreement has
 	// WARNed in this process (packDisagreementReporter).
 	packWarned keySet
@@ -106,12 +103,11 @@ func NewFeedWriter(cfg *FeedWriterConfig, log *slog.Logger, client *http.Client)
 		log = slog.Default()
 	}
 	w := &FeedWriter{
-		log:        log,
-		now:        cfg.Now,
-		enablement: cfg.enablementOnly(),
-		store:      cfg.Store,
-		tables:     cfg.Tables,
-		feed:       cfg.Feed,
+		log:    log,
+		now:    cfg.Now,
+		store:  cfg.Store,
+		tables: cfg.Tables,
+		feed:   cfg.Feed,
 	}
 	if w.now == nil {
 		w.now = time.Now
@@ -121,7 +117,8 @@ func NewFeedWriter(cfg *FeedWriterConfig, log *slog.Logger, client *http.Client)
 	// test suite replaces AFTER construction (the pacing/time-slice tests drive
 	// a fake clock).
 	now := func() time.Time { return w.now() }
-	w.harvest = newHarvester(log, now, wireUpstreams(client, log, now, &cfg.UpstreamConfig, callgate.Background), cfg.Calls)
+	w.wire = newWiring(client, log, now, &cfg.Upstreams, callgate.Background)
+	w.harvest = newHarvester(log, now, cfg.Calls)
 	return w
 }
 

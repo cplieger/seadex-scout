@@ -335,8 +335,7 @@ func TestSettingsSecretsCrossAsStates(t *testing.T) {
 	if v := p.keyVerdict(t, owner, settings.SecretSonarrAPIKey); v.Verdict != wire.KeyAccepted || v.DisabledAt != nil {
 		t.Errorf("the saved key = %+v, want accepted", v)
 	}
-	p.c.fetch.forgets.Wait()
-	at, err := p.c.gates.DisabledAt(t.Context(), gates.Sonarr, harnessKeys.arrKeys().sonarr)
+	at, err := p.c.gates.DisabledAt(t.Context(), gates.Sonarr, harnessKeys.outbound().sonarr)
 	if err != nil || !at.IsZero() {
 		t.Errorf("the replaced key's disable record = %v, %v, want none", at, err)
 	}
@@ -364,8 +363,7 @@ func TestAKeySavedAgainKeepsItsRecord(t *testing.T) {
 	c.Sonarr.APIKey = new(harnessKeys.sonarrKey)
 	w := p.putVersioned(t, owner, "/api/settings/connections", uint64(got.Version), partBody(t, settings.PartConnections, c))
 	decodeAnswer[wire.SettingsSaved](t, "the Connections save", w, http.StatusOK)
-	p.c.fetch.forgets.Wait()
-	at, err := p.c.gates.DisabledAt(t.Context(), gates.Sonarr, harnessKeys.arrKeys().sonarr)
+	at, err := p.c.gates.DisabledAt(t.Context(), gates.Sonarr, harnessKeys.outbound().sonarr)
 	if err != nil || at.IsZero() {
 		t.Errorf("the key saved again has disable record %v, %v; want it kept", at, err)
 	}
@@ -374,10 +372,10 @@ func TestAKeySavedAgainKeepsItsRecord(t *testing.T) {
 	}
 }
 
-// TestAClearedIndexerKeyKeepsItsVerdict: the Prowlarr key applies at the
-// next start, so once it is cleared in Settings the credentials detail
-// still judges the key the Prowlarr gates send, beside its saved state.
-func TestAClearedIndexerKeyKeepsItsVerdict(t *testing.T) {
+// TestAClearedIndexerKeyIsNoLongerJudged: an Indexer save applies at once,
+// so once the Prowlarr key is cleared in Settings no gate sends a key and
+// the credentials detail shows it not set, with no verdict.
+func TestAClearedIndexerKeyIsNoLongerJudged(t *testing.T) {
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{feed: true})
 	owner := p.ownerSession(t, time.Now())
@@ -389,8 +387,8 @@ func TestAClearedIndexerKeyKeepsItsVerdict(t *testing.T) {
 	if e := saved.Secrets["prowlarr_key"]; e.Change != wire.SecretCleared {
 		t.Fatalf("the save answered the Prowlarr key as %+v, want cleared", e)
 	}
-	if v := p.keyVerdict(t, owner, settings.SecretProwlarrKey); v.State != wire.SecretNotSet || v.Verdict != wire.KeyAccepted || v.Upstream == "" {
-		t.Errorf("the cleared Prowlarr key's line = %+v, want not_set with the bound key's accepted verdict", v)
+	if v := p.keyVerdict(t, owner, settings.SecretProwlarrKey); v.State != wire.SecretNotSet || v.Verdict != "" || v.Upstream != "" {
+		t.Errorf("the cleared Prowlarr key's line = %+v, want not_set with no verdict", v)
 	}
 }
 

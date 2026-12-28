@@ -41,7 +41,9 @@ type Publication struct {
 	// no save waits for thousands of names.
 	offered map[offerKey]ReleaseOffer
 	w       *FeedWriter
-	snap    snapshot
+	// cfg is the configuration the pass captured.
+	cfg  *UpstreamConfig
+	snap snapshot
 	// entries and info are what the pass was built from, which Redo builds
 	// it from again; gen is the feed generation it was built over.
 	entries      []seadex.Entry
@@ -192,21 +194,15 @@ func (p *Publication) forfeitedCount() int {
 }
 
 // serving is the snapshot the Torznab handler serves for this pass: the
-// stored journals with their download URLs derived, and the search index
-// projected from the ownership.
+// stored journals' servable items (servableItems), and the search index
+// projected from the ownership. It holds no credential: feedFor builds each
+// AnimeBytes link from the request's passkey.
 func (p *Publication) serving(gen uint64) *Snapshot {
-	passkey := p.w.enablement.ABPasskey
-	nyaa, nyaaDropped, samples := rebuildDownloadURLs(p.snap.NyaaFeed, upstreamNyaa, "")
-	var ab []journalItem
-	abDropped := 0
-	if !UnusableABPasskey(passkey) {
-		var abSamples []string
-		ab, abDropped, abSamples = rebuildDownloadURLs(p.snap.ABFeed, upstreamAB, passkey)
-		samples = append(samples, abSamples...)
-	}
+	nyaa, nyaaDropped := servableItems(p.snap.NyaaFeed, upstreamNyaa)
+	ab, abDropped := servableItems(p.snap.ABFeed, upstreamAB)
 	if nyaaDropped+abDropped > 0 {
 		p.w.log.Warn("indexer feed items dropped; no download URL derivable from tracker page URL",
-			"nyaa_dropped", nyaaDropped, "ab_dropped", abDropped, "sample_guids", samples)
+			"nyaa_dropped", nyaaDropped, "ab_dropped", abDropped)
 	}
 	snap := snapshot{Owners: p.snap.Owners, NyaaFeed: nyaa, ABFeed: ab}
 	return &Snapshot{snap: snap, cur: projectCuration(snap.Owners), gen: gen}
@@ -215,7 +211,7 @@ func (p *Publication) serving(gen uint64) *Snapshot {
 // LoadSnapshot reads the stored feed into the snapshot to serve before the
 // listener accepts, logging to log (slog.Default() when nil) the items it
 // cannot serve.
-func (t *Tables) LoadSnapshot(ctx context.Context, st *store.Store, abPasskey string, log *slog.Logger) (*Snapshot, error) {
+func (t *Tables) LoadSnapshot(ctx context.Context, st *store.Store, log *slog.Logger) (*Snapshot, error) {
 	var prev feedState
 	err := st.View(ctx, func(r *store.ReadTx) (err error) {
 		prev, err = t.load(r)
@@ -227,41 +223,27 @@ func (t *Tables) LoadSnapshot(ctx context.Context, st *store.Store, abPasskey st
 	if log == nil {
 		log = slog.Default()
 	}
-	p := &Publication{w: &FeedWriter{enablement: UpstreamConfig{ABPasskey: abPasskey}, log: log}}
+	p := &Publication{w: &FeedWriter{log: log}}
 	p.snap = snapshot{Owners: prev.owners, NyaaFeed: prev.nyaaFeed, ABFeed: prev.abFeed}
 	return p.serving(prev.gen), nil
 }
 
-// rebuildDownloadURLs derives each stored feed item's download URL from its
-// tracker page URL (the GUID, SeaDex's public catalogue link) and, for
-// AnimeBytes, the currently configured passkey, via downloadURLForScope, which
-// enforces the tracker-ownership gate internally (trackerOwnForm, the same
-// fail-closed check journal admission runs through trackerKey). An item's
-// JSON leaves the download URL out, so no stored feed row holds the
-// AnimeBytes download link or the passkey in it.
-func rebuildDownloadURLs(feed []journalItem, scope, passkey string) (out []journalItem, dropped int, samples []string) {
+// servableItems are feed's items a serving snapshot keeps, and dropped counts
+// the others: an item is kept when its identity matches its key and its
+// tracker page URL (the GUID) gives a download target, through the
+// tracker-ownership gate journal admission runs (downloadTarget). A Nyaa item
+// gets its download URL here; an AnimeBytes one has none, since its link holds
+// the passkey (feedFor).
+func servableItems(feed []journalItem, scope string) (out []journalItem, dropped int) {
 	out = make([]journalItem, 0, len(feed))
-	// The sample GUIDs are SeaDex's public catalogue links, bounded through the
-	// shared emit-boundary policy before they reach the log.
-	drop := func(guid string) {
-		dropped++
-		if len(samples) < 3 {
-			samples = append(samples, capLogText(guid, 256))
-		}
-	}
 	for i := range feed {
 		it := feed[i]
-		if !journalIdentityMatches(&it) {
-			drop(it.GUID)
+		if !journalIdentityMatches(&it) || !resolvableForScope(scope, it.GUID) {
+			dropped++
 			continue
 		}
-		dl, ok := downloadURLForScope(scope, it.GUID, passkey)
-		if !ok {
-			drop(it.GUID)
-			continue
-		}
-		it.DownloadURL = dl
+		it.DownloadURL, _ = downloadURLForScope(scope, it.GUID, "")
 		out = append(out, it)
 	}
-	return out, dropped, samples
+	return out, dropped
 }

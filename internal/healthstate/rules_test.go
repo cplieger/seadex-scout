@@ -167,11 +167,10 @@ func TestMappingRule(t *testing.T) {
 
 func TestIndexerRule(t *testing.T) {
 	runRule(t, healthstate.Indexer, map[string]ruleCase[healthstate.IndexerFacts]{
-		"not configured, whatever else holds": {healthstate.IndexerFacts{NoFeedKey: true, Refused: true, Cut: true}, v(healthstate.NotConfigured, "")},
-		"ok while nothing stands against it":  {healthstate.IndexerFacts{Configured: true}, v(healthstate.OK, "")},
-		"failing with no feed key":            {healthstate.IndexerFacts{Configured: true, NoFeedKey: true, Refused: true}, v(healthstate.Failing, "no_feed_key")},
-		"degraded on a refused key":           {healthstate.IndexerFacts{Configured: true, Refused: true, Cut: true}, v(healthstate.Degraded, "bad_apikey")},
-		"degraded on a cut answer":            {healthstate.IndexerFacts{Configured: true, Cut: true}, v(healthstate.Degraded, "truncation")},
+		"ok while nothing stands against it": {healthstate.IndexerFacts{}, v(healthstate.OK, "")},
+		"failing with no feed key":           {healthstate.IndexerFacts{NoFeedKey: true, Refused: true}, v(healthstate.Failing, "no_feed_key")},
+		"degraded on a refused key":          {healthstate.IndexerFacts{Refused: true, Cut: true}, v(healthstate.Degraded, "bad_apikey")},
+		"degraded on a cut answer":           {healthstate.IndexerFacts{Cut: true}, v(healthstate.Degraded, "truncation")},
 	})
 }
 

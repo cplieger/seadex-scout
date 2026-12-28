@@ -109,12 +109,13 @@ func ownershipOf(entries []seadex.Entry, infoFor EntryInfoFunc) map[string][]own
 // the title harvest when harvest is set.
 func (w *FeedWriter) pass(ctx context.Context, prev *feedState, entries []seadex.Entry, info FeedInfo, harvest bool) *Publication {
 	infoFor := entryInfoFunc(info.Entry)
+	cfg := w.wire.ups.Live()
 	p := &Publication{
-		w: w, inputEntries: len(entries), forfeited: map[string]bool{}, infoFor: infoFor,
+		w: w, cfg: cfg, inputEntries: len(entries), forfeited: map[string]bool{}, infoFor: infoFor,
 		entries: entries, info: info, gen: prev.gen,
 	}
 	ev := newEvidence(entries, info.Tags)
-	p.offerings = (&journalPass{w: w, ev: ev, infoFor: infoFor}).offerings()
+	p.offerings = (&journalPass{w: w, cfg: cfg, ev: ev, infoFor: infoFor}).offerings()
 	p.ev, p.baseline, p.now = ev, prev.baseline, w.now()
 	writes := passWrites{
 		evaluated: ev.ownership(infoFor),
@@ -131,7 +132,7 @@ func (w *FeedWriter) pass(ctx context.Context, prev *feedState, entries []seadex
 		writes.titles = map[string]string{}
 	} else {
 		pass := &journalPass{
-			w: w, ev: ev, published: prev.published, publish: writes.published,
+			w: w, cfg: cfg, ev: ev, published: prev.published, publish: writes.published,
 			infoFor: infoFor, js: &p.js, now: p.now, forfeited: p.forfeited,
 		}
 		// The file-census pack verdict per journal key, so applyTitles can tell
@@ -153,7 +154,7 @@ func (w *FeedWriter) pass(ctx context.Context, prev *feedState, entries []seadex
 		if harvest {
 			// The Prowlarr title harvest is rate-paced and rotates over the whole
 			// journal, so only a full check runs it.
-			hs, cursor := w.harvest.harvestTitles(ctx, feeds, writes.titles, infoFor, prev.cursor)
+			hs, cursor := w.harvest.harvestTitles(ctx, w.wire.upstreams(cfg), feeds, writes.titles, infoFor, prev.cursor)
 			writes.cursor = cursor
 			p.js.harvest = hs
 		} else {
@@ -210,7 +211,7 @@ func (p *Publication) queueLines(tx *store.Tx) {
 		"published", len(snap.Published),
 		"harvest_queries", js.harvest.queries, "harvest_matched", js.harvest.matched,
 		"harvest_rejected", js.harvest.rejected, "harvest_pending", js.harvest.pending)
-	if js.abSkippedNoPasskey > 0 && w.enablement.enabled(upstreamAB) {
+	if js.abSkippedNoPasskey > 0 && p.cfg.Enabled(upstreamAB) {
 		// The nudge fires on BOTH paths so the operator learns why the AB feed is
 		// empty from the pass that met the releases. Nothing is published for a
 		// release the app could not hand an arr, so the count is recoverable: the

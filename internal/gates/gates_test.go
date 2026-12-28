@@ -230,9 +230,9 @@ func TestKeyLadderAttributed(t *testing.T) {
 	}
 
 	fresh := masked.NewSecret("test-key-2")
-	nb, err := fixture.gs.Replace(t.Context(), Sonarr, key, fresh)
-	if err != nil {
-		t.Fatalf("Replace: %v", err)
+	nb := g.Bind(t.Context(), fresh)
+	if err := g.Forget(t.Context(), key); err != nil {
+		t.Fatalf("Forget: %v", err)
 	}
 	fake.set(nil)
 	if err := walk(t.Context(), nb, sonarrClient(t, g, fake, fresh)); err != nil {

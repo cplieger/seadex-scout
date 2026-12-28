@@ -362,15 +362,13 @@ type composed struct {
 	loops   workLoops
 }
 
-// workLoops are the daemon's work loops on /healthz; feed is nil when no
-// indexer is configured, since nothing reads the feed.
+// workLoops are the daemon's work loops on /healthz.
 type workLoops struct {
 	passes, watch, care, feed *health.Loop
 }
 
-// addWorkLoops registers the daemon's work loops on marks, the feed's only
-// when feed is true.
-func addWorkLoops(marks *healthmark.Status, feed bool) (workLoops, error) {
+// addWorkLoops registers the daemon's work loops on marks.
+func addWorkLoops(marks *healthmark.Status) (workLoops, error) {
 	var w workLoops
 	var err error
 	add := func(lp **health.Loop, id healthmark.LoopID, lease health.Lease) {
@@ -381,9 +379,7 @@ func addWorkLoops(marks *healthmark.Status, feed bool) (workLoops, error) {
 	add(&w.passes, healthmark.LoopPasses, passes.BeatLease)
 	add(&w.watch, healthmark.LoopArrWatch, arrwatch.Lease)
 	add(&w.care, healthmark.LoopStoreCare, careLease)
-	if feed {
-		add(&w.feed, healthmark.LoopFeed, feedLease)
-	}
+	add(&w.feed, healthmark.LoopFeed, feedLease)
 	return w, err
 }
 
@@ -554,7 +550,7 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 	secrets := newHeldSecrets(storedSecrets(ctx, db.db, d.schema.settings))
 	d.schema.arrText.bind(secrets)
 	parts := readFetchParts(ctx, db.db, d.schema.settings)
-	loops, err := addWorkLoops(d.marks, parts.indexer.Configured())
+	loops, err := addWorkLoops(d.marks)
 	if err != nil {
 		_ = db.Close()
 		return composed{}, nil, err
@@ -565,14 +561,12 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 		_ = db.Close()
 		return composed{}, nil, err
 	}
-	prowlarrKey := secrets.get(settings.SecretProwlarrKey)
-	calls := outbound{
-		scopes:   indexer.NewScopeCalls(),
-		prowlarr: prowlarrGates(ctx, gs, prowlarrKey),
-	}
-	bi := buildIndexer(&parts.indexer, secrets, &db, &d.schema, calls, d.upstream.prowlarr, d.clock.Now, d.listen.proxies)
-	b := buildScout(ctx, d, secrets, db, bi.feed, &parts, calls, gs, al)
-	cadence := b.fetch.cadence
+	prowlarr := newProwlarrClient(d.upstream.prowlarr)
+	fetch := newFetchConfig(ctx, &parts, heldKeys(secrets), d.clock.Now, gs, prowlarr)
+	ups := indexer.Upstreams{Live: fetch.upstream, Calls: indexer.NewScopeCalls(), Redact: secrets.text}
+	bi := buildIndexer(&db, &d.schema, &ups, prowlarr, d.clock.Now, d.listen.proxies)
+	b := buildScout(ctx, d, db, bi.feed, &parts, gs, al, fetch, &ups, prowlarr)
+	cadence := fetch.cadence
 	report := reportPass(b.scout, func(ctx context.Context) { dailyCare(ctx, db.db, d.clock.Now) })
 	c := composed{
 		started:  d.clock.Now(),
@@ -583,7 +577,7 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 		pass:     runPass(report),
 		cleanup:  b.cleanup,
 		metrics:  metrics,
-		fetch:    b.fetch,
+		fetch:    fetch,
 		cadence:  cadence,
 		schema:   d.schema,
 		indexer:  bi,
@@ -615,7 +609,7 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 		},
 	}, d.clock.Now)
 	deadline := func(l *passes.Latest) time.Time { return ex.DeadlineAt(l, cadence) }
-	gr := &gateReader{gates: gs, bound: boundKey(b.fetch, prowlarrKey)}
+	gr := &gateReader{gates: gs, bound: fetch.key, live: fetch.upstream}
 	reads := newReads(&d.schema, db.db, &readSources{
 		feed: bi.feed, requests: bi.facts, held: secrets, deadline: deadline, work: ex.Work, gates: gr.read, now: d.clock.Now, build: d.open.Build,
 	})
@@ -654,7 +648,7 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 		verify:     entryVerifier{scout: b.scout, state: db.state},
 		preview:    overridePreviewer{scout: b.scout, state: db.state},
 		dismissals: d.schema.triage.Commands(db.db, d.clock.Now),
-		conn:       b.fetch,
+		conn:       fetch,
 	})
 	if err != nil {
 		c.cleanup()
@@ -664,7 +658,7 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 	}
 	c.server, c.reads = srv, reads
 	bindSaves(&d.schema, b.scout, db.state, d.schema.health, secrets)
-	installStartSnapshot(ctx, secrets.get(settings.SecretABPasskey).Reveal(), db, bi.feed)
+	installStartSnapshot(ctx, db, bi.feed)
 	built = true
 	return c, nil, nil
 }
@@ -672,10 +666,8 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 func watchMetrics(m *obs.Metrics, s *storeSchema, db *store.Store, facts *indexer.Facts, keysOff func() []string, now func() time.Time) error {
 	t := &obs.Tables{Health: s.health, Settings: s.settings, KeysOff: keysOff, Now: now}
 	m.WatchProblems(db, t)
-	if facts != nil {
-		if err := m.WatchFeed(db, t, func() map[string]time.Time { return feedReads(facts) }); err != nil {
-			return err
-		}
+	if err := m.WatchFeed(db, t, func() map[string]time.Time { return feedReads(facts) }); err != nil {
+		return err
 	}
 	return m.Register(s.alerts.Collector(db, now))
 }
@@ -870,7 +862,6 @@ func observeFinish(h *healthstate.Tables, sc *scout.Scout, ex *passes.Executor, 
 // on shutdown.
 type built struct {
 	scout   *scout.Scout
-	fetch   *fetchConfig
 	cleanup func()
 }
 
@@ -974,17 +965,16 @@ func buildCore(ctx context.Context, d *composeDeps, gs *gates.Gates, al *aniList
 }
 
 // buildScout wires d's upstreams and the stored parts into the compare-cycle
-// components over db and returns the runnable scout, the fetch configuration
-// that later saves swap, and a cleanup func that releases the HTTP and arr
-// clients. served is the feed the daemon's Torznab server serves, nil when
-// no feed is configured; each committed publish swaps its snapshot in.
-func buildScout(ctx context.Context, d *composeDeps, held *heldSecrets, db openedStore, served *indexer.Feed, parts *fetchParts, calls outbound, gs *gates.Gates, al *aniListBudget) built {
+// components over db and returns the runnable scout, which later saves
+// reconfigure through fetch, and a cleanup func that releases the HTTP and arr
+// clients. served is the feed the daemon's Torznab server serves; each
+// committed publish swaps its snapshot in. The feed writer reaches Prowlarr
+// through ups and prowlarr.
+func buildScout(ctx context.Context, d *composeDeps, db openedStore, served *indexer.Feed, parts *fetchParts, gs *gates.Gates, al *aniListBudget, fetch *fetchConfig, ups *indexer.Upstreams, prowlarr *http.Client) built {
 	c := buildCore(ctx, d, gs, al)
-	fetch := newFetchConfig(ctx, parts, heldArrKeys(held), d.clock.Now, gs)
 	reportArrs(ctx, &fetch.arrs)
-	up := upstreamConfig(&parts.indexer, held, calls)
-	feed, feedCleanup := feedWriter(&up, d.upstream.prowlarr, c.log, db, served, d.clock.Now)
-	if feed != nil && d.wrapFeed != nil {
+	feed := feedWriter(ups, prowlarr, c.log, db, served, d.clock.Now)
+	if d.wrapFeed != nil {
 		feed = d.wrapFeed(feed)
 	}
 	anilistClient := c.anilist
@@ -1003,17 +993,16 @@ func buildScout(ctx context.Context, d *composeDeps, held *heldSecrets, db opene
 		},
 		Feed:         feed,
 		Now:          d.clock.Now,
-		PollInterval: fetch.poll,
-		Calls:        calls.scopes,
-		ABPasskey:    !indexer.UnusableABPasskey(up.ABPasskey),
+		PollInterval: pollInterval(&parts.checks),
+		Calls:        ups.Calls,
+		Indexer:      fetch.upstream,
 	})
 	fetch.bind(sc)
 	cleanup := func() {
-		feedCleanup()
 		c.cleanup()
 		fetch.close()
 	}
-	return built{scout: sc, fetch: fetch, cleanup: cleanup}
+	return built{scout: sc, cleanup: cleanup}
 }
 
 // failedPassReason is a failed pass's result reason; the daemon's own lines
@@ -1067,31 +1056,23 @@ func newProwlarrClient(rt http.RoundTripper) *http.Client {
 	return c
 }
 
-// feedWriter returns the indexer feed writer the compare cycle drives when the
-// Torznab feed is configured (served is set) - plus the cleanup releasing its
-// Prowlarr HTTP client - else a nil writer (the cycle then does no feed work)
-// and a no-op. Its passes read db's feed tables, journal by now and swap
-// served, so one cycle feeds both the findings and the feed from a single
-// SeaDex fetch.
-func feedWriter(up *indexer.UpstreamConfig, rt http.RoundTripper, log *slog.Logger, db openedStore, served *indexer.Feed, now func() time.Time) (fw scout.FeedWriter, cleanup func()) {
-	if served == nil {
-		return nil, func() {}
-	}
-	prowlarrHTTP := newProwlarrClient(rt)
-	log = indexerLogger(log)
-	writer := indexer.NewFeedWriter(&indexer.FeedWriterConfig{
-		Store:          db.db,
-		Tables:         &indexer.Tables{},
-		Feed:           served,
-		Now:            now,
-		UpstreamConfig: *up,
-	}, log, prowlarrHTTP)
-	return writer, func() { prowlarrHTTP.CloseIdleConnections() }
+// feedWriter returns the indexer feed writer the compare cycle drives, whose
+// title harvest reaches Prowlarr through ups and prowlarr. Its passes read
+// db's feed tables, journal by now and swap served, so one cycle feeds both
+// the findings and the feed from a single SeaDex fetch; a pass while every
+// scope is off journals nothing and forfeits what each off scope curates.
+func feedWriter(ups *indexer.Upstreams, prowlarr *http.Client, log *slog.Logger, db openedStore, served *indexer.Feed, now func() time.Time) scout.FeedWriter {
+	return indexer.NewFeedWriter(&indexer.FeedWriterConfig{
+		Store:     db.db,
+		Tables:    &indexer.Tables{},
+		Feed:      served,
+		Now:       now,
+		Upstreams: *ups,
+	}, indexerLogger(log), prowlarr)
 }
 
 // builtIndexer holds the assembled Torznab feed server, the feed it serves,
-// what its requests told, and the resources to release. A zero value (nil
-// indexer, feed and facts, no-op cleanup) is the not-configured case.
+// what its requests told, and the resources to release.
 type builtIndexer struct {
 	indexer *indexer.Indexer
 	feed    *indexer.Feed
@@ -1101,21 +1082,15 @@ type builtIndexer struct {
 
 var _ indexer.KeyVerifier = (*feedkeys.Verifier)(nil)
 
-// buildIndexer wires the Torznab feed server the daemon runs alongside the compare
-// loop, or the zero builtIndexer when ix names no Prowlarr Torznab URL (the
-// listener's Torznab tree then answers API Disabled). The curation set and RSS feeds it serves come from
-// the compare cycle, in-process once wired and from the stored feed on restart.
-// now is the daemon's clock, which the feed writer
-// stamps the served items by; trusted are the listener's trusted proxies, which
-// the feed resolves its callers over as the UI tree does.
-func buildIndexer(ix *settings.Indexer, held *heldSecrets, db *openedStore, s *storeSchema, calls outbound, rt http.RoundTripper, now func() time.Time, trusted []netip.Prefix) builtIndexer {
-	if !ix.Configured() {
-		return builtIndexer{cleanup: func() {}}
-	}
-	log := indexerLogger(slog.Default())
-	up := upstreamConfig(ix, held, calls)
-	prowlarrHTTP := newProwlarrClient(rt)
-
+// buildIndexer wires the Torznab feed server the daemon runs alongside the
+// compare loop; it answers API Disabled while the live Indexer configuration
+// in ups turns every scope off. The curation set and RSS feeds it serves come
+// from the compare cycle, in-process once wired and from the stored feed on
+// restart. now is the daemon's clock, which the feed writer stamps the served
+// items by; trusted are the listener's trusted proxies, which the feed
+// resolves its callers over as the UI tree does. Its cleanup releases
+// prowlarr's idle connections, the one Prowlarr client.
+func buildIndexer(db *openedStore, s *storeSchema, ups *indexer.Upstreams, prowlarr *http.Client, now func() time.Time, trusted []netip.Prefix) builtIndexer {
 	feed := &indexer.Feed{}
 	facts := indexer.NewFacts()
 	srv := indexer.New(&indexer.Config{
@@ -1124,19 +1099,16 @@ func buildIndexer(ix *settings.Indexer, held *heldSecrets, db *openedStore, s *s
 		Feed:           feed,
 		TrustedProxies: trusted,
 		Now:            now,
-		UpstreamConfig: up,
-	}, log, prowlarrHTTP)
-	cleanup := func() {
-		prowlarrHTTP.CloseIdleConnections()
-	}
-	return builtIndexer{indexer: srv, feed: feed, facts: facts, cleanup: cleanup}
+		Upstreams:      *ups,
+	}, indexerLogger(slog.Default()), prowlarr)
+	return builtIndexer{indexer: srv, feed: feed, facts: facts, cleanup: prowlarr.CloseIdleConnections}
 }
 
 // readSources are the read endpoints' sources from outside the store.
 type readSources struct {
-	// feed is the served Torznab snapshot, nil with no feed.
+	// feed is the served Torznab snapshot.
 	feed *indexer.Feed
-	// requests are what the feed's requests told, nil with no feed.
+	// requests are what the feed's requests told.
 	requests *indexer.Facts
 	held     *heldSecrets
 	// deadline is when a missing pass turns the scan stalled; nil leaves
@@ -1201,9 +1173,7 @@ func buildServer(d *composeDeps, bi *builtIndexer, p *listenerParts) (*server.Se
 	cfg.Deps.Settings, cfg.Deps.FeedKeys, cfg.Deps.LogLevel = p.saves, p.keyRW, logLevel
 	cfg.Deps.Overrides, cfg.Deps.Previewer = p.overrides, p.preview
 	cfg.Deps.Metrics, cfg.Deps.RecordHTTP = p.metrics.Handler(), p.metrics.RecordHTTP
-	if bi.indexer != nil {
-		cfg.Torznab = bi.indexer.Handler()
-	}
+	cfg.Torznab = bi.indexer.Handler()
 	return server.New(&cfg)
 }
 
@@ -1442,19 +1412,8 @@ var opObserveFeed = store.Op{Name: "feed.observe"}
 
 // runFeedWatch judges the feed at once and then on each tick of c's feed
 // loop until ctx ends, so a state that ends with time alone ends within a
-// minute. With no indexer configured there is no feed, and it returns once
-// it has ended what an earlier process noted of one.
+// minute.
 func runFeedWatch(ctx context.Context, c *composed) {
-	if c.indexer.facts == nil {
-		// A refused key noted before the feed was turned off has no end else.
-		err := c.db.db.Write(ctx, opObserveFeed, func(tx *store.Tx) error {
-			return c.schema.health.ObserveFeedRefusals(tx, false, c.clock.Now())
-		})
-		if err != nil && ctx.Err() == nil {
-			slog.Warn("the feed's health could not be stored", "error", err)
-		}
-		return
-	}
 	lp := c.loops.feed
 	for {
 		if err := observeFeed(ctx, &c.schema, c.db.db, c.indexer.facts, c.clock.Now()); err != nil && ctx.Err() == nil {
@@ -1472,12 +1431,16 @@ func runFeedWatch(ctx context.Context, c *composed) {
 // observeFeed judges the indexer listener's and the credentials' components
 // at now from the stored settings and feed keys and what the feed's requests
 // told. The settings are read inside the write, so a save that unconfigured
-// the indexer meanwhile is the one observed.
+// the indexer meanwhile is the one observed: with no scope on there is no
+// feed, and what was noted of a refused key ends.
 func observeFeed(ctx context.Context, s *storeSchema, db *store.Store, facts *indexer.Facts, now time.Time) error {
 	return db.Write(ctx, opObserveFeed, func(tx *store.Tx) error {
 		part, err := s.settings.Indexer(tx.Read())
 		if err != nil {
 			return err
+		}
+		if !part.Configured() {
+			return s.health.ObserveFeedRefusals(tx, false, now)
 		}
 		noKey, err := s.feedKeys.NoneUsable(tx.Read())
 		if err != nil {
@@ -1488,7 +1451,7 @@ func observeFeed(ctx context.Context, s *storeSchema, db *store.Store, facts *in
 			return err
 		}
 		return s.health.ObserveIndexer(tx, healthstate.IndexerFacts{
-			Configured: part.Configured(), NoFeedKey: noKey, Refused: refused, Cut: facts.CutLately(now),
+			NoFeedKey: noKey, Refused: refused, Cut: facts.CutLately(now),
 		}, now)
 	})
 }
@@ -1500,24 +1463,6 @@ func feedReads(facts *indexer.Facts) map[string]time.Time {
 		out[string(class)] = at
 	}
 	return out
-}
-
-// outbound is where the Prowlarr clients report their calls, per scope, and
-// each scope's gate with the Prowlarr key bound on it, nil sending ungated.
-type outbound struct {
-	scopes   *indexer.ScopeCalls
-	prowlarr func(scope string) indexer.ScopeGate
-}
-
-// prowlarrGates binds key once on each Prowlarr scope's gate in gs, under
-// ctx, so the server's searches and the feed writer's harvest share it.
-func prowlarrGates(ctx context.Context, gs *gates.Gates, key masked.Secret) func(scope string) indexer.ScopeGate {
-	bound := make(map[string]indexer.ScopeGate, len(feedscope.Names()))
-	for _, scope := range feedscope.Names() {
-		g := gs.Gate(gates.Prowlarr(scope))
-		bound[scope] = indexer.ScopeGate{Gate: g, Binding: g.Bind(ctx, key)}
-	}
-	return func(scope string) indexer.ScopeGate { return bound[scope] }
 }
 
 // gatedComponents names the gate each upstream component's calls go
@@ -1534,19 +1479,20 @@ var gatedComponents = map[string]string{
 	healthstate.ComponentID(healthstate.KindMapping, ""):                      gates.GitHub,
 }
 
-// keyGate is a gate an outbound key is bound on, and the component it
-// shows on.
-type keyGate struct{ gate, component string }
+// keyGate is a gate an outbound key is bound on, the component it shows on,
+// and the Prowlarr scope it serves ("" for an arr's).
+type keyGate struct{ gate, component, scope string }
 
 // keyGates are the gates each outbound key is bound on, each with its
 // connection's component. The Prowlarr key is bound on both scopes' gates,
-// and its verdict is the worse of the two.
+// and its verdict is the worse of the two the live Indexer configuration
+// turns on (gateReader.on).
 var keyGates = map[settings.SecretName][]keyGate{
-	settings.SecretSonarrAPIKey: {{gates.Sonarr, healthstate.ComponentID(healthstate.KindArr, string(wire.ArrSonarr))}},
-	settings.SecretRadarrAPIKey: {{gates.Radarr, healthstate.ComponentID(healthstate.KindArr, string(wire.ArrRadarr))}},
+	settings.SecretSonarrAPIKey: {{gates.Sonarr, healthstate.ComponentID(healthstate.KindArr, string(wire.ArrSonarr)), ""}},
+	settings.SecretRadarrAPIKey: {{gates.Radarr, healthstate.ComponentID(healthstate.KindArr, string(wire.ArrRadarr)), ""}},
 	settings.SecretProwlarrKey: {
-		{gates.ProwlarrNyaa, healthstate.ComponentID(healthstate.KindProwlarr, feedscope.Nyaa)},
-		{gates.ProwlarrAB, healthstate.ComponentID(healthstate.KindProwlarr, feedscope.AB)},
+		{gates.ProwlarrNyaa, healthstate.ComponentID(healthstate.KindProwlarr, feedscope.Nyaa), feedscope.Nyaa},
+		{gates.ProwlarrAB, healthstate.ComponentID(healthstate.KindProwlarr, feedscope.AB), feedscope.AB},
 	},
 }
 
@@ -1554,47 +1500,58 @@ var keyGates = map[settings.SecretName][]keyGate{
 // answers, and the keys they turned off for /metrics.
 type gateReader struct {
 	gates *gates.Gates
-	// bound is the key each outbound secret's gates send now (boundKey).
+	// bound is the key each arr's gate sends now (fetchConfig.key).
 	bound func(settings.SecretName) masked.Secret
-}
-
-// boundKey is the key each outbound secret's gates send now: an arr key as
-// the fetch configuration sends it, which follows each Connections save,
-// and the Prowlarr key bound at start, which applies at the next start with
-// the rest of the Indexer part.
-func boundKey(fetch *fetchConfig, prowlarr masked.Secret) func(settings.SecretName) masked.Secret {
-	return func(name settings.SecretName) masked.Secret {
-		if name == settings.SecretProwlarrKey {
-			return prowlarr
-		}
-		return fetch.key(name)
-	}
+	// live is the Indexer configuration now (fetchConfig.upstream).
+	live func() *indexer.UpstreamConfig
 }
 
 // states is every gated component's gate state, every bound key's verdict and
 // every connection whose URL its gate refused, read from the gates' memory
 // alone.
-func (gr *gateReader) states() *healthstate.GateReads { return gr.statesOf(gr.boundKeys()) }
+func (gr *gateReader) states() *healthstate.GateReads {
+	cfg := gr.live()
+	return gr.statesOf(gr.boundKeys(cfg), cfg)
+}
 
-// boundKeys is each outbound key bound now, read once for one answer.
-func (gr *gateReader) boundKeys() map[settings.SecretName]masked.Secret {
+// on are the gates name's key is sent through under cfg: every gate keyGates
+// names but a Prowlarr scope's that cfg turns off, whose answers no longer
+// judge the key.
+func on(name settings.SecretName, cfg *indexer.UpstreamConfig) []keyGate {
+	var out []keyGate
+	for _, kg := range keyGates[name] {
+		if kg.scope == "" || cfg.Enabled(kg.scope) {
+			out = append(out, kg)
+		}
+	}
+	return out
+}
+
+// boundKeys is each outbound key bound now and sent through a gate under
+// cfg, read once for one answer. The Prowlarr key is cfg's own, so the key
+// and the scopes that judge it come from one configuration.
+func (gr *gateReader) boundKeys(cfg *indexer.UpstreamConfig) map[settings.SecretName]masked.Secret {
 	out := make(map[settings.SecretName]masked.Secret, len(keyGates))
 	for name := range keyGates {
-		if key := gr.bound(name); !key.IsZero() {
+		key := gr.bound(name)
+		if name == settings.SecretProwlarrKey {
+			key = masked.NewSecret(cfg.ProwlarrAPIKey)
+		}
+		if !key.IsZero() && len(on(name, cfg)) > 0 {
 			out[name] = key
 		}
 	}
 	return out
 }
 
-// statesOf is states over keys.
-func (gr *gateReader) statesOf(keys map[settings.SecretName]masked.Secret) *healthstate.GateReads {
+// statesOf is states over keys under cfg.
+func (gr *gateReader) statesOf(keys map[settings.SecretName]masked.Secret, cfg *indexer.UpstreamConfig) *healthstate.GateReads {
 	out := &healthstate.GateReads{Gates: make(map[string]callgate.State, len(gatedComponents)), Keys: map[string]healthstate.KeyRead{}}
 	for id, name := range gatedComponents {
 		out.Gates[id] = gr.gates.State(name)
 	}
 	for name := range keys {
-		out.Keys[string(name)] = keyRead(keyGates[name], out.Gates)
+		out.Keys[string(name)] = keyRead(on(name, cfg), out.Gates)
 	}
 	for _, refused := range gr.gates.Refused() {
 		out.Refused = append(out.Refused, refusedComponents(refused)...)
@@ -1635,8 +1592,9 @@ func refusedComponents(gate string) []string {
 // read is states with the time each key turned off was turned off, from its
 // gate's stored record; a record it cannot read leaves the time out.
 func (gr *gateReader) read(ctx context.Context) *healthstate.GateReads {
-	keys := gr.boundKeys()
-	out := gr.statesOf(keys)
+	cfg := gr.live()
+	keys := gr.boundKeys(cfg)
+	out := gr.statesOf(keys, cfg)
 	for name, k := range out.Keys {
 		if k.Code != callgate.StateCredentialDisabled {
 			continue

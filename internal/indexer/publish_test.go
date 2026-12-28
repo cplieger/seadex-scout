@@ -38,7 +38,7 @@ func openFeedStore(t testing.TB, dir string) *feedStore {
 
 // writer is a Nyaa-and-AB feed writer over fs with the clock pinned to now.
 func (fs *feedStore) writer(up UpstreamConfig, now time.Time) *FeedWriter {
-	w := NewFeedWriter(&FeedWriterConfig{Store: fs.st, Tables: fs.tables, Feed: fs.feed, UpstreamConfig: up}, nil, nil)
+	w := NewFeedWriter(&FeedWriterConfig{Store: fs.st, Tables: fs.tables, Feed: fs.feed, Upstreams: on(up)}, nil, nil)
 	w.now = func() time.Time { return now }
 	return w
 }
@@ -224,7 +224,9 @@ func TestFirstBootServesOnlyThePlaceholder(t *testing.T) {
 	t.Run("only the placeholder is served", func(t *testing.T) {
 		srv := emptyRSSUpstream(t)
 		ix := New(&Config{
-			Keys: envKey("k"), Feed: fs.feed, NyaaTorznabURL: srv.URL + "/1/api", ProwlarrAPIKey: "pk",
+			Keys:      envKey("k"),
+			Feed:      fs.feed,
+			Upstreams: on(UpstreamConfig{NyaaTorznabURL: srv.URL + "/1/api", ProwlarrAPIKey: "pk"}),
 		}, slog.New(slog.DiscardHandler), srv.Client())
 		feed := serveFeed(t, ix, "/nyaa", "")
 		if len(feed.Items) != 1 || feed.Items[0].GUID != bootstrapGUID {

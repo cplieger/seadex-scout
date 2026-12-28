@@ -597,14 +597,14 @@ func (e *Executor) runOne(ctx context.Context, job *trigger.Job[Request]) ranOut
 	case endFinished:
 		e.finish(req, finishOf(out, finished))
 		if out.Reevaluate {
-			e.queueReevaluate(req.Source)
+			e.QueueReevaluate(req.Source)
 		}
 	}
 	return ranOutcome{started: rec.Started, OK: out.OK, Reason: out.Reason, Duration: took, reevaluate: end == endFinished && out.Reevaluate}
 }
 
-// queueReevaluate queues a re-evaluate from source unless one is queued.
-func (e *Executor) queueReevaluate(source Source) {
+// QueueReevaluate queues a re-evaluate from source unless one is queued.
+func (e *Executor) QueueReevaluate(source Source) {
 	req := e.fresh(Request{Kind: KindReevaluate, Source: source})
 	e.mu.Lock()
 	queued := slices.ContainsFunc(e.pending, func(p Request) bool { return p.Kind == KindReevaluate })

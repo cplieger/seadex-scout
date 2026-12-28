@@ -9,12 +9,10 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/go/httpclient"
-	"github.com/cplieger/go/textsafe"
 	"github.com/cplieger/go/urlform"
 	"github.com/cplieger/seadex-scout/internal/appinfo"
 	"github.com/cplieger/seadex-scout/internal/credname"
@@ -42,29 +40,24 @@ type upstream struct {
 	http *http.Client
 	// bind is the scope's gate binding each query is one call on, of class;
 	// nil sends ungated.
-	bind   *callgate.Binding
-	log    *slog.Logger
-	calls  *ScopeCalls
-	now    func() time.Time
+	bind  *callgate.Binding
+	log   *slog.Logger
+	calls *ScopeCalls
+	now   func() time.Time
+	// warns are the scope's onset latches (scopeWarns).
+	warns *scopeWarns
+	// redact is Upstreams.Redact (text).
+	redact func(text string, extra ...string) string
 	name   string
 	feed   string
 	apiKey string
-	// dropWarned / displayWarned bound the two filterDownloadURLs diagnostics to one
-	// WARN per onset (plus one recovery INFO), so a SYSTEMATIC condition - a Prowlarr
-	// endpoint whose emitted download links sit on a different origin than the
-	// configured Torznab URL, or an upstream emitting non-tracker display URLs - cannot
-	// WARN once per query.
-	dropWarned    atomic.Bool
-	displayWarned atomic.Bool
-	class         callgate.Class
+	class  callgate.Class
 }
 
-// newUpstream builds one Prowlarr per-indexer Torznab endpoint. It is the ONE
-// construction site for the type, and wireUpstreams is its only caller, so
-// every consumer's upstreams are built the same way from the same fields.
-func newUpstream(client *http.Client, log *slog.Logger, now func() time.Time, name, feed, apiKey string, calls *ScopeCalls) *upstream {
-	return &upstream{http: client, log: log, now: now, name: name, feed: feed, apiKey: apiKey, calls: calls, class: callgate.Background}
-}
+// text is s, upstream-written text, as a log line or a stored row may carry
+// it: through the one rule for such text, with u's own wire credentials
+// replaced too.
+func (u *upstream) text(s string) string { return u.redact(s, u.upstreamSecrets()...) }
 
 // call runs fn once, as a call of u's class on its binding when it has one.
 func (u *upstream) call(ctx context.Context, fn func(context.Context) error) error {
@@ -241,19 +234,17 @@ func credentialParamName(name string) bool {
 	return credname.ContainsWord(decoded)
 }
 
-// classifyParseError maps a parseTorznab failure onto the transient taxonomy. Every
-// redaction caps at upstreamTextMaxBytes with the marker counted inside it, so
-// upstreamDocError.Error()'s own sanitize pass is a no-op on its output
-// (TestClassifyParseErrorCapsOnce).
+// classifyParseError maps a parseTorznab failure onto the transient taxonomy,
+// with every upstream-written text in it through u.text.
 func (u *upstream) classifyParseError(err error) error {
-	secrets := u.upstreamSecrets()
 	if docErr, ok := errors.AsType[*upstreamDocError](err); ok {
-		// A compromised upstream can reflect the key into the document's code or
-		// description, and this error reaches httpclient.Do's logger and the
-		// harvest WARN (TestUpstreamSearchRedactsAPIKeyInTorznabErrorDoc; CWE-532).
+		// A compromised upstream can reflect a secret into the document's code or
+		// description, and a Prowlarr error can quote a tracker link holding the
+		// AnimeBytes passkey; this error reaches httpclient.Do's logger, the
+		// search and harvest lines and the scope's stored last error
+		// (TestUpstreamSearchRedactsAPIKeyInTorznabErrorDoc; CWE-532).
 		terminal := terminalTorznabCode(docErr.codeNum)
-		docErr.code, _ = textsafe.RedactSingleLineCapped(docErr.code, upstreamTextMaxBytes, "...", secrets...)
-		docErr.description, _ = textsafe.RedactSingleLineCapped(docErr.description, upstreamTextMaxBytes, "...", secrets...)
+		docErr.code, docErr.description = u.text(docErr.code), u.text(docErr.description)
 		if terminal {
 			return docErr
 		}
@@ -264,11 +255,10 @@ func (u *upstream) classifyParseError(err error) error {
 		return &transientUpstreamError{err: limitErr, malformedBody: true}
 	}
 	// A generic decode failure can echo body text verbatim (encoding/xml quotes the
-	// unparsed <size>/length value), so the key is redacted from it before it reaches
+	// unparsed <size>/length value), so it goes through u.text before it reaches
 	// httpclient.Do's logger or fetchRaw's WARN
 	// (TestUpstreamSearchRedactsAndBoundsGenericDecodeError).
-	msg, _ := textsafe.RedactSingleLineCapped(err.Error(), upstreamTextMaxBytes, "...", secrets...)
-	return &transientUpstreamError{err: errors.New(msg), malformedBody: true}
+	return &transientUpstreamError{err: errors.New(u.text(err.Error())), malformedBody: true}
 }
 
 // terminalTorznabCode reports whether a Torznab <error> document's parsed code
@@ -390,13 +380,13 @@ func (u *upstream) sanitizeItemDisplayURLs(it *item) (observed, blanked int) {
 func (u *upstream) reportDroppedDownloadURLs(dropped, kept int, feedURL *url.URL) {
 	const msg = "upstream items dropped: download URL not on the Prowlarr endpoint origin"
 	if dropped == 0 {
-		if u.dropWarned.CompareAndSwap(true, false) {
+		if u.warns.drop.CompareAndSwap(true, false) {
 			u.log.Info("upstream download URLs back on the Prowlarr endpoint origin", "upstream", u.name)
 		}
 		return
 	}
 	log := u.log.Debug
-	if u.dropWarned.CompareAndSwap(false, true) {
+	if u.warns.drop.CompareAndSwap(false, true) {
 		log = u.log.Warn
 	}
 	log(msg, "upstream", u.name, "dropped", dropped, "kept", kept,
@@ -409,13 +399,13 @@ func (u *upstream) reportDroppedDownloadURLs(dropped, kept int, feedURL *url.URL
 func (u *upstream) reportBlankedDisplayURLs(blanked, kept int) {
 	const msg = "upstream display URLs blanked: not the tracker's own canonical http(s) page URL"
 	if blanked == 0 {
-		if u.displayWarned.CompareAndSwap(true, false) {
+		if u.warns.display.CompareAndSwap(true, false) {
 			u.log.Info("upstream display URLs back on the tracker's canonical host", "upstream", u.name)
 		}
 		return
 	}
 	log := u.log.Debug
-	if u.displayWarned.CompareAndSwap(false, true) {
+	if u.warns.display.CompareAndSwap(false, true) {
 		log = u.log.Warn
 	}
 	log(msg, "upstream", u.name, "blanked", blanked, "kept_items", kept)

@@ -1,0 +1,366 @@
+package main
+
+import (
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/seadex-scout/internal/feedscope"
+	"github.com/cplieger/seadex-scout/internal/gates"
+	"github.com/cplieger/seadex-scout/internal/passes"
+	"github.com/cplieger/seadex-scout/internal/seadex"
+	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/wire"
+)
+
+// liveKeys are the secrets the Indexer save tests start with: the fakes'
+// arr keys, and an own Prowlarr key, passkey and feed key each test can
+// tell apart from a saved one.
+var liveKeys = testSecrets{
+	sonarrKey: "test-key", radarrKey: "test-key", prowlarrKey: "live-prowlarr-key-1",
+	abPasskey: "live-ab-passkey-1", feedKey: "live-feed-key-1",
+}
+
+// torznab is one Torznab request to the product port with key, as an arr
+// sends it: "feed" for an RSS answer, else the Torznab error code.
+func (p *passHarness) torznab(t harnessT, target, key string) string {
+	t.Helper()
+	w := p.torznabAnswer(t, target, key)
+	body := w.Body.String()
+	if w.Code == http.StatusOK && strings.Contains(body, "<rss") {
+		return "feed"
+	}
+	if m := torznabErrorCode.FindStringSubmatch(body); w.Code == http.StatusOK && m != nil {
+		return m[1]
+	}
+	return fmt.Sprintf("%d %s", w.Code, body)
+}
+
+func (p *passHarness) torznabAnswer(t harnessT, target, key string) *httptest.ResponseRecorder {
+	t.Helper()
+	w := httptest.NewRecorder()
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://192.0.2.10:9118"+target+"&apikey="+url.QueryEscape(key), nil)
+	p.c.server.Handler().ServeHTTP(w, r)
+	return w
+}
+
+// saveIndexer saves the stored Indexer part as the owner c, changed by edit.
+func (p *passHarness) saveIndexer(t harnessT, c credential, edit func(*wire.IndexerSave)) {
+	t.Helper()
+	got := p.getPart(t, c, settings.PartIndexer)
+	x := indexerSave(got.Indexer)
+	edit(&x)
+	w := p.putVersioned(t, c, "/api/settings/indexer", uint64(got.Version), partBody(t, settings.PartIndexer, x))
+	decodeAnswer[wire.SettingsSaved](t, "the Indexer save", w, http.StatusOK)
+}
+
+const nyaaSearch = "/nyaa/api?t=search&q=Series"
+
+// TestIndexerSavesApplyAtOnce walks one daemon from a start with no Torznab
+// URL through Indexer saves, each used by the next request with no restart:
+// the first URL serves the feed, a moved URL and another Prowlarr key are
+// the next search's, clearing every URL answers API Disabled and sends
+// Prowlarr nothing, and setting one again serves the feed again.
+func TestIndexerSavesApplyAtOnce(t *testing.T) {
+	keys := liveKeys
+	up := newUpstreamFakes(t)
+	p := newPassHarness(t, up, harnessOptions{keys: &keys})
+	owner := p.ownerSession(t, time.Now())
+	at := func(path string) string { return up.prowlarr.URL + path }
+	wantSent := func(t *testing.T, path, key string) {
+		t.Helper()
+		seen := up.prowlarrRequests()
+		if len(seen) != 1 || seen[0].path != path || seen[0].key != key {
+			t.Errorf("Prowlarr answered %+v, want one request to %s with the key %q", seen, path, key)
+		}
+	}
+
+	t.Run("a blank start answers API Disabled and sends nothing", func(t *testing.T) {
+		if got := p.torznab(t, nyaaSearch, keys.feedKey); got != "910" {
+			t.Errorf("a search before any Torznab URL = %s, want 910 API Disabled", got)
+		}
+		body := p.torznabAnswer(t, nyaaSearch, keys.feedKey).Body.String()
+		if !strings.Contains(body, "Prowlarr Torznab URL") || strings.Contains(body, "restart") {
+			t.Errorf("the API Disabled answer = %q, want the Torznab URL to set and no restart", body)
+		}
+		if seen := up.prowlarrRequests(); len(seen) != 0 {
+			t.Errorf("Prowlarr answered %+v, want nothing sent", seen)
+		}
+	})
+	t.Run("the first URL serves the feed", func(t *testing.T) {
+		p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.NyaaTorznabURL = at("/1/api") })
+		if got := p.torznab(t, nyaaSearch, keys.feedKey); got != "feed" {
+			t.Errorf("the search after the first save = %s, want a feed", got)
+		}
+		wantSent(t, "/1/api", keys.prowlarrKey)
+	})
+	t.Run("a moved URL is the next search's", func(t *testing.T) {
+		p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.NyaaTorznabURL = at("/3/api") })
+		if got := p.torznab(t, nyaaSearch, keys.feedKey); got != "feed" {
+			t.Errorf("the search after the move = %s, want a feed", got)
+		}
+		wantSent(t, "/3/api", keys.prowlarrKey)
+	})
+	t.Run("another Prowlarr key is the next search's", func(t *testing.T) {
+		p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.ProwlarrKey = new("live-prowlarr-key-2") })
+		if got := p.torznab(t, nyaaSearch, keys.feedKey); got != "feed" {
+			t.Errorf("the search after the key save = %s, want a feed", got)
+		}
+		wantSent(t, "/3/api", "live-prowlarr-key-2")
+	})
+	t.Run("clearing every URL answers API Disabled", func(t *testing.T) {
+		p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.NyaaTorznabURL, x.ABTorznabURL = "", "" })
+		if got := p.torznab(t, nyaaSearch, keys.feedKey); got != "910" {
+			t.Errorf("the search with every URL cleared = %s, want 910 API Disabled", got)
+		}
+		if seen := up.prowlarrRequests(); len(seen) != 0 {
+			t.Errorf("Prowlarr answered %+v, want nothing sent", seen)
+		}
+	})
+	t.Run("setting a URL again serves the feed again", func(t *testing.T) {
+		p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.NyaaTorznabURL = at("/1/api") })
+		if got := p.torznab(t, nyaaSearch, keys.feedKey); got != "feed" {
+			t.Errorf("the search after the URL came back = %s, want a feed", got)
+		}
+		wantSent(t, "/1/api", "live-prowlarr-key-2")
+	})
+}
+
+// TestATorznabURLSaveMovesTheHarvest: after a save that moves the Nyaa
+// Torznab URL, the next full check's title harvest asks the new URL, and
+// nothing goes to the old one.
+func TestATorznabURLSaveMovesTheHarvest(t *testing.T) {
+	up := newUpstreamFakes(t)
+	p := newPassHarness(t, up, harnessOptions{feed: true})
+	owner := p.ownerSession(t, time.Now())
+	serveFactsLibrary(t, up, p.clock.now(), false)
+	full := func() {
+		p.clock.advance(time.Hour)
+		p.run(t.Context(), passes.KindFull)
+	}
+	full()
+	up.editEntry(1, p.clock.now(), func(e *seadex.Entry) {
+		b := &e.Torrents[0]
+		b.ReleaseGroup, b.URL = "Newer", "https://nyaa.si/view/9001"
+		b.Files[0].Name = "Series 1 - 01 [Newer].mkv"
+	})
+	p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.NyaaTorznabURL = up.prowlarr.URL + "/3/api" })
+	up.prowlarrRequests()
+	full()
+	seen := up.prowlarrRequests()
+	if len(seen) == 0 {
+		t.Fatal("the full check after the move asked Prowlarr nothing, want its title harvest")
+	}
+	for _, r := range seen {
+		if r.path != "/3/api" {
+			t.Errorf("the harvest asked %s, want only the saved /3/api", r.path)
+		}
+	}
+}
+
+// TestAPasskeySaveAppliesToTheNextRead: the AnimeBytes RSS feed links its
+// items with the passkey held when it is read, so a saved passkey is the
+// next read's with no pass between, and a cleared one makes the feed answer
+// the missing-passkey error at once.
+func TestAPasskeySaveAppliesToTheNextRead(t *testing.T) {
+	keys := liveKeys
+	up := newUpstreamFakes(t)
+	p := newPassHarness(t, up, harnessOptions{feed: true, abFeed: true, keys: &keys})
+	owner := p.ownerSession(t, time.Now())
+	serveFactsLibrary(t, up, p.clock.now(), false)
+	full := func() {
+		p.clock.advance(time.Hour)
+		p.run(t.Context(), passes.KindFull)
+	}
+	full()
+	up.editEntry(1, p.clock.now(), func(e *seadex.Entry) {
+		ab := e.Torrents[0]
+		ab.Tracker, ab.URL, ab.ReleaseGroup, ab.InfoHash = "AnimeBytes", "https://animebytes.tv/torrents.php?id=7&torrentid=70", "Newer", ""
+		ab.Files = []seadex.File{{Name: "Series 1 - 01 [Newer].mkv", Length: ab.Files[0].Length}}
+		e.Torrents = append(e.Torrents, ab)
+	})
+	full()
+	const abRSS = "/ab/api?t=tvsearch&cat=5070&limit=100"
+	read := func(t *testing.T) string {
+		t.Helper()
+		w := p.torznabAnswer(t, abRSS, keys.feedKey)
+		if w.Code != http.StatusOK {
+			t.Fatalf("the AnimeBytes RSS read = %d %s, want 200", w.Code, w.Body)
+		}
+		return w.Body.String()
+	}
+	if body := read(t); !strings.Contains(body, "/download/"+keys.abPasskey) {
+		t.Fatalf("the AnimeBytes feed before the save = %s, want a link with the held passkey", body)
+	}
+	p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.ABPasskey = new("live-ab-passkey-2") })
+	if body := read(t); !strings.Contains(body, "/download/live-ab-passkey-2") || strings.Contains(body, keys.abPasskey) {
+		t.Errorf("the AnimeBytes feed after the save = %s, want its links under the saved passkey only", body)
+	}
+	p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.Clear = []string{"ab_passkey"} })
+	if body := read(t); !strings.Contains(body, "<error") || !strings.Contains(body, "passkey") || strings.Contains(body, "live-ab-passkey") {
+		t.Errorf("the AnimeBytes feed after the clear = %s, want the missing-passkey error and no passkey", body)
+	}
+}
+
+// TestAProwlarrErrorQuotingThePasskeyIsKeptOut: a Prowlarr Torznab error
+// that quotes the AnimeBytes passkey, bare and inside a tracker link, leaves
+// it in no log line and no stored scope row; the scope's last error says
+// what failed with the passkey replaced.
+func TestAProwlarrErrorQuotingThePasskeyIsKeptOut(t *testing.T) {
+	logs := &lockedBuffer{}
+	capture.SwapDefault(t, slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	keys := liveKeys
+	up := newUpstreamFakes(t)
+	p := newPassHarness(t, up, harnessOptions{feed: true, abFeed: true, keys: &keys})
+	owner := p.ownerSession(t, time.Now())
+	serveFactsLibrary(t, up, p.clock.now(), false)
+	up.mu.Lock()
+	up.prowlarrBody = `<?xml version="1.0" encoding="UTF-8"?><error code="900" description="AnimeBytes failed for ` +
+		keys.abPasskey + `: https://animebytes.tv/scrape.php?torrent_pass=` + keys.abPasskey + `"/>`
+	up.mu.Unlock()
+	p.torznab(t, nyaaSearch, keys.feedKey)
+	p.clock.advance(time.Hour)
+	p.run(t.Context(), passes.KindFull)
+	var d wire.HealthDetail
+	p.readAPI(t, owner, "/api/health/prowlarr:nyaa", &d)
+	if d.Prowlarr == nil || !strings.Contains(d.Prowlarr.LastError, "AnimeBytes failed for [redacted]") {
+		t.Errorf("prowlarr:nyaa's detail = %+v, want the failure with the passkey replaced", d.Prowlarr)
+	}
+	if strings.Contains(fmt.Sprint(d), keys.abPasskey) {
+		t.Errorf("prowlarr:nyaa's detail carries the passkey: %+v", d)
+	}
+	if strings.Contains(string(logs.take()), keys.abPasskey) {
+		t.Error("the passkey appears in a log record")
+	}
+}
+
+// TestAKeySaveOverAWaitingProwlarrKey: a Prowlarr key the scope's gate makes
+// wait is replaced by a save; the saved key reads accepted at once, the next
+// search sends it with no wait, and the old key leaves no disable record.
+func TestAKeySaveOverAWaitingProwlarrKey(t *testing.T) {
+	keys := liveKeys
+	up := newUpstreamFakes(t)
+	p := newPassHarness(t, up, harnessOptions{feed: true, keys: &keys})
+	owner := p.ownerSession(t, time.Now())
+	up.failProwlarr(http.StatusUnauthorized)
+	p.torznab(t, nyaaSearch, keys.feedKey)
+	if v := p.keyVerdict(t, owner, settings.SecretProwlarrKey); v.Verdict != wire.KeyCredentialWait {
+		t.Fatalf("the Prowlarr key after a 401 = %+v, want credential_wait", v)
+	}
+	up.failProwlarr(0)
+	up.prowlarrRequests()
+	p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.ProwlarrKey = new("live-prowlarr-key-2") })
+	if v := p.keyVerdict(t, owner, settings.SecretProwlarrKey); v.Verdict != wire.KeyAccepted {
+		t.Errorf("the saved Prowlarr key = %+v, want accepted", v)
+	}
+	if got := p.torznab(t, nyaaSearch, keys.feedKey); got != "feed" {
+		t.Errorf("the search after the save = %s, want a feed", got)
+	}
+	if seen := up.prowlarrRequests(); len(seen) != 1 || seen[0].key != "live-prowlarr-key-2" {
+		t.Errorf("Prowlarr answered %+v, want one search with the saved key", seen)
+	}
+	for _, scope := range feedscope.Names() {
+		if at, err := p.c.gates.DisabledAt(t.Context(), gates.Prowlarr(scope), masked.NewSecret(keys.prowlarrKey)); err != nil || !at.IsZero() {
+			t.Errorf("%s's record of the replaced key = %v, %v, want none", scope, at, err)
+		}
+	}
+}
+
+// TestAClearedScopeNoLongerJudgesTheKey: the AnimeBytes scope's gate makes
+// the Prowlarr key wait; a save that clears the AnimeBytes Torznab URL
+// leaves the key judged by the Nyaa scope alone, which accepts it.
+func TestAClearedScopeNoLongerJudgesTheKey(t *testing.T) {
+	keys := liveKeys
+	up := newUpstreamFakes(t)
+	p := newPassHarness(t, up, harnessOptions{feed: true, abFeed: true, keys: &keys})
+	owner := p.ownerSession(t, time.Now())
+	up.mu.Lock()
+	up.prowlarrPathStatus = map[string]int{"/2/api": http.StatusUnauthorized}
+	up.mu.Unlock()
+	p.torznab(t, "/ab/api?t=search&q=Series", keys.feedKey)
+	if v := p.keyVerdict(t, owner, settings.SecretProwlarrKey); v.Verdict != wire.KeyCredentialWait || v.Upstream != "prowlarr:ab" {
+		t.Fatalf("the Prowlarr key after the AnimeBytes scope's 401 = %+v, want credential_wait at prowlarr:ab", v)
+	}
+	p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.ABTorznabURL = "" })
+	if v := p.keyVerdict(t, owner, settings.SecretProwlarrKey); v.Verdict != wire.KeyAccepted || v.Upstream != "prowlarr:nyaa" {
+		t.Errorf("the Prowlarr key with the AnimeBytes URL cleared = %+v, want accepted at prowlarr:nyaa", v)
+	}
+}
+
+// TestThePassReadsThePasskeySwitch: with no passkey the AnimeBytes scope is
+// Not configured; once a passkey is saved, the next pass reads it so.
+func TestThePassReadsThePasskeySwitch(t *testing.T) {
+	keys := liveKeys
+	keys.abPasskey = ""
+	up := newUpstreamFakes(t)
+	p := newPassHarness(t, up, harnessOptions{feed: true, abFeed: true, keys: &keys})
+	owner := p.ownerSession(t, time.Now())
+	serveFactsLibrary(t, up, p.clock.now(), false)
+	state := func(t *testing.T) wire.HealthState {
+		t.Helper()
+		p.clock.advance(time.Hour)
+		p.run(t.Context(), passes.KindFull)
+		var h wire.Health
+		p.readAPI(t, owner, "/api/health", &h)
+		c, _ := component(&h, "prowlarr:ab")
+		return c.State
+	}
+	if got := state(t); got != wire.HealthNotConfigured {
+		t.Fatalf("prowlarr:ab with no passkey = %s, want not_configured", got)
+	}
+	p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.ABPasskey = new("live-ab-passkey-2") })
+	if got := state(t); got == wire.HealthNotConfigured {
+		t.Errorf("prowlarr:ab after the passkey save = %s, want configured", got)
+	}
+}
+
+// TestALateRefusalOfARetiredKeyTurnsNothingOff: a search sent with key A is
+// answered 401 only after a save replaced A with B. The refusal leaves A no
+// record, B is the next search's, and A saved again is accepted and sent.
+func TestALateRefusalOfARetiredKeyTurnsNothingOff(t *testing.T) {
+	keys := liveKeys
+	up := newUpstreamFakes(t)
+	p := newPassHarness(t, up, harnessOptions{feed: true, keys: &keys})
+	owner := p.ownerSession(t, time.Now())
+	reached, release := up.hold(fakeProwlarr)
+	done := make(chan string, 1)
+	go func() { done <- p.torznab(t, nyaaSearch, keys.feedKey) }()
+	<-reached
+	p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.ProwlarrKey = new("live-prowlarr-key-2") })
+	up.failProwlarr(http.StatusUnauthorized)
+	release()
+	<-done
+	up.failProwlarr(0)
+	up.prowlarrRequests()
+	for _, scope := range feedscope.Names() {
+		if at, err := p.c.gates.DisabledAt(t.Context(), gates.Prowlarr(scope), masked.NewSecret(keys.prowlarrKey)); err != nil || !at.IsZero() {
+			t.Errorf("%s's record of the retired key = %v, %v, want none", scope, at, err)
+		}
+	}
+	if v := p.keyVerdict(t, owner, settings.SecretProwlarrKey); v.Verdict != wire.KeyAccepted {
+		t.Errorf("the saved key after the late refusal = %+v, want accepted", v)
+	}
+	if got := p.torznab(t, nyaaSearch, keys.feedKey); got != "feed" {
+		t.Errorf("the search with the saved key = %s, want a feed", got)
+	}
+	if seen := up.prowlarrRequests(); len(seen) != 1 || seen[0].key != "live-prowlarr-key-2" {
+		t.Errorf("Prowlarr answered %+v, want one search with the saved key", seen)
+	}
+	p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.ProwlarrKey = new(keys.prowlarrKey) })
+	if v := p.keyVerdict(t, owner, settings.SecretProwlarrKey); v.Verdict != wire.KeyAccepted {
+		t.Errorf("the first key saved again = %+v, want accepted", v)
+	}
+	if got := p.torznab(t, nyaaSearch, keys.feedKey); got != "feed" {
+		t.Errorf("the search with the first key again = %s, want a feed", got)
+	}
+	if seen := up.prowlarrRequests(); len(seen) != 1 || seen[0].key != keys.prowlarrKey {
+		t.Errorf("Prowlarr answered %+v, want one search with the first key", seen)
+	}
+}

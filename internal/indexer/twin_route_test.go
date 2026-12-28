@@ -290,7 +290,7 @@ func routeIndexer(t *testing.T, entries []seadex.Entry, facts map[int]routeFacts
 	return twinIndexer(t, entries, info, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/rss+xml")
 		_, _ = io.WriteString(w, strings.ReplaceAll(upstream, "http://prowlarr:9696", "http://"+r.Host))
-	}, Config{NyaaTorznabURL: "set"})
+	}, Config{Upstreams: on(UpstreamConfig{NyaaTorznabURL: "set"})})
 }
 
 // TestFeedRoutesByMapping is the feed half of the routing table: an entry with

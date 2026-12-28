@@ -38,7 +38,7 @@ func TestFailedSaveIsNotReady(t *testing.T) {
 	deps := placedOVADeps(scoutTestLogger(), placedOVASonarr(), sea, 96)
 	st := deps.Store.(*fakeStore)
 	st.saveErr = errors.New("disk full")
-	s := New(deps)
+	s := newScout(deps)
 	s.Run(t.Context(), passes.Request{Kind: passes.KindFull})
 	if s.ready {
 		t.Error("ready after a full check whose save failed, want the finding set not established")
@@ -229,7 +229,7 @@ func TestCancelledPassPublishesNothing(t *testing.T) {
 		}
 	}}
 	logger := scoutTestLogger()
-	sc := New(&Deps{
+	sc := newScout(&Deps{
 		Logger: logger, Store: cancelling, Library: f.scout.library, ConnectionsVersion: storedConnections(t, f.st),
 		Mapping: fakeMapping{}, SeaDex: f.sd, Matcher: f.scout.matcher,
 	})

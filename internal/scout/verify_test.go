@@ -271,16 +271,17 @@ func newVerifyFixtureWith(t *testing.T, o verifyOptions) *verifyFixture {
 		f.served = &indexer.Feed{}
 		cfg := &indexer.FeedWriterConfig{
 			Store: st.db, Tables: &indexer.Tables{}, Feed: f.served,
-			Now:            func() time.Time { return time.Now().Add(f.feedAge) },
-			NyaaTorznabURL: "http://prowlarr/1/api",
+			Now:  func() time.Time { return time.Now().Add(f.feedAge) },
+			Live: feedOn,
 		}
 		if o.excludeBroken {
 			saveFilters(t, st, &settings.Filters{ExcludeTags: map[string][]string{"broken": {"feed"}}})
 		}
 		deps.Feed = indexer.NewFeedWriter(cfg, logger, nil)
+		deps.Indexer = feedOn
 		sd.entries = append(sd.entries, seadex.Entry{AniListID: otherShow.AniListID})
 	}
-	f.scout = New(deps)
+	f.scout = newScout(deps)
 	full := func(what string) {
 		if f.scout.Run(t.Context(), passes.Request{Kind: passes.KindFull}).Failed {
 			t.Fatalf("the %s full check failed", what)

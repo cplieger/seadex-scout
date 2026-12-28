@@ -62,7 +62,7 @@ func TestCycleMappingUnusableReportsNothing(t *testing.T) {
 	logger := scoutTestLogger()
 	store := &fakeStore{}
 	sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
-	s := New(&Deps{
+	s := newScout(&Deps{
 		Logger:  logger,
 		Store:   store,
 		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
@@ -94,7 +94,7 @@ func TestCycleSavePersistsSanitizedArrURL(t *testing.T) {
 		t.Fatalf("seed state: %v", err)
 	}
 	sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", TitleSlug: "frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
-	s := New(&Deps{
+	s := newScout(&Deps{
 		Logger: logger,
 		Store:  store,
 		Library: arrwalk.NewWalker(&arrwalk.Config{
@@ -148,7 +148,7 @@ func TestAPassComparesTheConnectionsItsWalkWasBuiltFrom(t *testing.T) {
 				saveConnections(t, store, &settings.Connections{Sonarr: settings.Arr{Enabled: true, URL: "http://sonarr.example.net"}})
 			}
 			sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", TitleSlug: "frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
-			s := New(&Deps{
+			s := newScout(&Deps{
 				Logger:             logger,
 				Store:              store,
 				Library:            arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: logger}),
@@ -210,7 +210,7 @@ func TestCycleAniListDegradedComparesMajority(t *testing.T) {
 			Files:        []seadex.File{{Name: "Idless Show S01E01 1080p.mkv", Length: 1}},
 		}},
 	})
-	s := New(&Deps{
+	s := newScout(&Deps{
 		Logger:       logger,
 		Store:        store,
 		Library:      arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
@@ -243,7 +243,7 @@ func TestCycleEmptySeaDexEntriesReportsNothing(t *testing.T) {
 		Mapping: frierenMappingCache(),
 	}}
 	sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
-	s := New(&Deps{
+	s := newScout(&Deps{
 		Logger:       logger,
 		Store:        store,
 		Library:      arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: logger}),
@@ -301,7 +301,7 @@ func TestCyclePartialWalkComparesCleanSubset(t *testing.T) {
 			Files:        []seadex.File{{Name: "Broken Series S01E01 1080p.mkv", Length: 1}},
 		}},
 	})
-	s := New(&Deps{
+	s := newScout(&Deps{
 		Logger:       logger,
 		Store:        store,
 		Library:      arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
@@ -352,7 +352,7 @@ func TestCycleSeaDexFailureWarnsOncePerPass(t *testing.T) {
 				SeadexFailures: tc.priorStreak,
 			}}
 			sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
-			s := New(&Deps{
+			s := newScout(&Deps{
 				Logger:  logger,
 				Store:   store,
 				Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
@@ -394,10 +394,11 @@ func TestHandlePreCompareGateSeaDexStreakAdvancesBehindWinningMappingGate(t *tes
 	logger, recorder := capture.New()
 	st := State{SeadexFailures: degradation.ReconcileEscalationThreshold - 1}
 	store := &fakeStore{st: st}
-	s := New(&Deps{
+	s := newScout(&Deps{
 		Logger:  logger,
 		Store:   store,
 		Feed:    &fakeFeed{},
+		Indexer: feedOn,
 		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{&fakeSonarr{}}, Logger: scoutTestLogger()}),
 	})
 	mapCache := mapping.Cache{}
@@ -437,7 +438,7 @@ func TestCycleSuccessfulSeaDexFetchResetsFailureStreak(t *testing.T) {
 			7: {{Season: 1, ReleaseGroup: "Erai-raws"}},
 		},
 	}
-	s := New(&Deps{
+	s := newScout(&Deps{
 		Logger:       logger,
 		Store:        store,
 		Library:      arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: logger}),
@@ -469,7 +470,7 @@ func TestCycleZeroEntriesFetchResetsSeaDexFailureStreak(t *testing.T) {
 		SeadexFailures: 3,
 	}}
 	sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
-	s := New(&Deps{
+	s := newScout(&Deps{
 		Logger:  logger,
 		Store:   store,
 		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: logger}),
@@ -498,7 +499,7 @@ func TestCycleSteadyStateReportsAndSaves(t *testing.T) {
 			7: {{Season: 1, ReleaseGroup: "Erai-raws"}},
 		},
 	}
-	s := New(&Deps{
+	s := newScout(&Deps{
 		Logger:       logger,
 		Store:        store,
 		Library:      arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
@@ -538,7 +539,7 @@ func TestCycleCompletedCyclePersistsAniListMemo(t *testing.T) {
 		},
 	}
 	entries := append(seadexFrierenEntry(), seadex.Entry{AniListID: 999})
-	s := New(&Deps{
+	s := newScout(&Deps{
 		Logger:       logger,
 		Store:        store,
 		Library:      arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: logger}),
@@ -562,7 +563,7 @@ func TestCycleCompletedCyclePersistsAniListMemo(t *testing.T) {
 // crashing the cycle or carrying poisoned data forward.
 func TestLoadStateCorruptFileStartsCold(t *testing.T) {
 	logger := scoutTestLogger()
-	s := New(&Deps{Logger: logger, Store: &fakeStore{loadErr: errors.New("store: read: unexpected end of input")}})
+	s := newScout(&Deps{Logger: logger, Store: &fakeStore{loadErr: errors.New("store: read: unexpected end of input")}})
 
 	st, _ := s.loadState(t.Context())
 
@@ -604,7 +605,7 @@ func TestCycleShutdownDuringWalkWarnsNotErrors(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	store := &fakeStore{}
-	s := New(&Deps{
+	s := newScout(&Deps{
 		Logger:  logger,
 		Store:   store,
 		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{&cancellingSonarr{cancel: cancel}}, Logger: scoutTestLogger()}),
@@ -657,7 +658,7 @@ func TestCycleShutdownDuringMatchingWarnsShutdownNotAniList(t *testing.T) {
 		Mapping: seasonlessMappingCache(),
 	}}
 	sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
-	s := New(&Deps{
+	s := newScout(&Deps{
 		Logger:  logger,
 		Store:   store,
 		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
@@ -725,7 +726,7 @@ func TestCycleShutdownDuringZeroEntryFetchReportsNoReason(t *testing.T) {
 	logger, recorder := capture.New()
 	store := &fakeStore{st: State{Mapping: frierenMappingCache()}}
 	sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
-	s := New(&Deps{
+	s := newScout(&Deps{
 		Logger:  logger,
 		Store:   store,
 		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
@@ -764,7 +765,7 @@ func TestCycleShutdownDuringSeaDexFetchWarnsShutdownNotSeaDex(t *testing.T) {
 		Mapping: seasonlessMappingCache(),
 	}}
 	sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
-	s := New(&Deps{
+	s := newScout(&Deps{
 		Logger:  logger,
 		Store:   store,
 		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
@@ -805,7 +806,7 @@ func TestCycleCancelledSeaDexFetchLeavesFailureStreakUntouched(t *testing.T) {
 		SeadexFailures: 5,
 	}}
 	sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
-	s := New(&Deps{
+	s := newScout(&Deps{
 		Logger:  logger,
 		Store:   store,
 		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: logger}),
@@ -843,7 +844,7 @@ func TestCycleStaleMapStillComparesAndRebuildsFeed(t *testing.T) {
 			7: {{Season: 1, ReleaseGroup: "Erai-raws"}},
 		},
 	}
-	s := New(&Deps{
+	s := newScout(&Deps{
 		Logger:       logger,
 		Store:        store,
 		Library:      arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
@@ -852,6 +853,7 @@ func TestCycleStaleMapStillComparesAndRebuildsFeed(t *testing.T) {
 		Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: scoutTestLogger()}),
 		AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(scoutTestLogger()))),
 		Feed:         feed,
+		Indexer:      feedOn,
 	})
 
 	if healthy := timerPass(t.Context(), s); !healthy {
@@ -878,7 +880,7 @@ func TestCycleStaleMapStillComparesAndRebuildsFeed(t *testing.T) {
 func TestSaveGenuineFailureLogsOnce(t *testing.T) {
 	logger, recorder := capture.New()
 	store := &fakeStore{saveErr: errors.New("disk full")}
-	s := New(&Deps{Logger: logger, Store: store})
+	s := newScout(&Deps{Logger: logger, Store: store})
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
@@ -903,7 +905,7 @@ func TestLoadMappingWarnsOncePerRefusedRefresh(t *testing.T) {
 		FetchedAt: time.Now().Add(-2 * time.Hour),
 		Records:   []mapping.Record{{AniListID: 1, TvdbID: 100}, {AniListID: 2, TvdbID: 200}},
 	}}
-	s := New(&Deps{
+	s := newScout(&Deps{
 		Logger:  logger,
 		Mapping: mapping.NewLoader(client, src, mapping.WithRefresh(time.Hour), mapping.WithLogger(scoutTestLogger())),
 	})
@@ -1000,7 +1002,7 @@ func TestCycleDegradedEarlyReturnsReportTheirGate(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			logger, _ := capture.New()
-			s := New(tc.deps(t, logger))
+			s := newScout(tc.deps(t, logger))
 
 			if healthy := timerPass(t.Context(), s); !healthy {
 				t.Fatal("Cycle healthy=false, want true (a degraded upstream is not an ingest failure)")
@@ -1091,7 +1093,7 @@ func TestCycleReportCarriesForwardIncompleteEvidence(t *testing.T) {
 			}},
 		})
 	scout := func(anilistClient match.AniListClient) *Scout {
-		return New(&Deps{
+		return newScout(&Deps{
 			Logger:  logger,
 			Store:   store,
 			Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
@@ -1162,7 +1164,7 @@ func TestCycleShutdownDuringMappingLoadWarnsShutdownNotMapping(t *testing.T) {
 		Mapping: mapping.Cache{FetchedAt: time.Now().Add(-2 * time.Hour), Records: []mapping.Record{{AniListID: 111, TvdbID: 123}}},
 	}}
 	sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
-	s := New(&Deps{
+	s := newScout(&Deps{
 		Logger:  logger,
 		Store:   store,
 		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
@@ -1194,7 +1196,7 @@ func TestCycleShutdownDuringMappingLoadWarnsShutdownNotMapping(t *testing.T) {
 // egress to graphql.anilist.co does not stay degraded forever. The scout
 // writes no ERROR for it at either side of the threshold.
 func TestCycleAniListDegradedStreakTurnsFailing(t *testing.T) {
-	newScout := func(store *fakeStore) (*Scout, *capture.Recorder) {
+	build := func(store *fakeStore) (*Scout, *capture.Recorder) {
 		logger, recorder := capture.New()
 		sonarr := &fakeSonarr{
 			series: []sonarr.Series{{ID: 8, Title: "Idless Show", IDs: sonarr.ExternalIDs{TVDB: 124}, Year: 2024}},
@@ -1208,7 +1210,7 @@ func TestCycleAniListDegradedStreakTurnsFailing(t *testing.T) {
 				Files: []seadex.File{{Name: "Idless Show S01E01 1080p.mkv", Length: 1}},
 			}},
 		}}
-		return New(&Deps{
+		return newScout(&Deps{
 			Logger:       logger,
 			Store:        store,
 			Library:      arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
@@ -1224,7 +1226,7 @@ func TestCycleAniListDegradedStreakTurnsFailing(t *testing.T) {
 		AniListDegraded: degradation.ReconcileEscalationThreshold - 2,
 		Mapping:         mapping.Cache{FetchedAt: time.Now(), Records: []mapping.Record{{AniListID: 222}}},
 	}}
-	s, recorder := newScout(store)
+	s, recorder := build(store)
 	if healthy := timerPass(t.Context(), s); !healthy {
 		t.Fatal("Cycle healthy=false, want true (degraded, not failed)")
 	}
@@ -1239,7 +1241,7 @@ func TestCycleAniListDegradedStreakTurnsFailing(t *testing.T) {
 	}
 
 	// The threshold cycle: AniList turns Failing and the reason is unchanged.
-	s, recorder = newScout(store)
+	s, recorder = build(store)
 	if healthy := timerPass(t.Context(), s); !healthy {
 		t.Fatal("threshold Cycle healthy=false, want true")
 	}
@@ -1276,7 +1278,7 @@ func TestCycleUndegradedCycleResetsAniListDegradedStreak(t *testing.T) {
 			7: {{Season: 1, ReleaseGroup: "Erai-raws"}},
 		},
 	}
-	s := New(&Deps{
+	s := newScout(&Deps{
 		Logger:       logger,
 		Store:        store,
 		Library:      arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: logger}),
@@ -1310,7 +1312,7 @@ func TestCycleAniListDegradedWinsMappingStale(t *testing.T) {
 		Mapping: mapping.Cache{FetchedAt: time.Now().Add(-2 * time.Hour), Records: []mapping.Record{{AniListID: 111, TvdbID: 123}}},
 	}}
 	sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
-	s := New(&Deps{
+	s := newScout(&Deps{
 		Logger:  logger,
 		Store:   store,
 		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
@@ -1356,7 +1358,7 @@ func TestCycleAniListFailsWhenPartialWalkWinsTheReason(t *testing.T) {
 		},
 		failEpisodes: map[int]bool{8: true},
 	}
-	s := New(&Deps{
+	s := newScout(&Deps{
 		Logger:  logger,
 		Store:   store,
 		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
@@ -1409,7 +1411,7 @@ func TestLoadMappingOneFailureIsDegraded(t *testing.T) {
 				FetchedAt: now.Add(-tc.age),
 				Records:   []mapping.Record{{AniListID: 1, TvdbID: 100}},
 			}}
-			s := New(&Deps{
+			s := newScout(&Deps{
 				Logger:       logger,
 				PollInterval: tc.poll,
 				Mapping:      mapping.NewLoader(client, src, mapping.WithRefresh(time.Hour), mapping.WithLogger(scoutTestLogger())),
@@ -1446,7 +1448,7 @@ func TestLoadMappingCountsDailyRefreshesOnALongInterval(t *testing.T) {
 		FetchedAt: now.Add(-9 * 24 * time.Hour),
 		Records:   []mapping.Record{{AniListID: 1, TvdbID: 100}},
 	}}
-	s := New(&Deps{
+	s := newScout(&Deps{
 		Logger:       scoutTestLogger(),
 		PollInterval: 48 * time.Hour,
 		Mapping:      mapping.NewLoader(client, src, mapping.WithRefresh(time.Hour), mapping.WithLogger(scoutTestLogger())),
@@ -1465,7 +1467,7 @@ func TestLoadMappingCountsDailyRefreshesOnALongInterval(t *testing.T) {
 // TestSeaDexFactsMarkAFailedFetch pins that a pass's SeaDex facts say whether
 // its catalogue fetch failed, beside the streak.
 func TestSeaDexFactsMarkAFailedFetch(t *testing.T) {
-	s := New(&Deps{Logger: scoutTestLogger(), Store: &fakeStore{}, Feed: &fakeFeed{}})
+	s := newScout(&Deps{Logger: scoutTestLogger(), Store: &fakeStore{}, Feed: &fakeFeed{}})
 	for name, err := range map[string]error{"a fetched catalogue": nil, "a failed fetch": errors.New("seadex down")} {
 		var st State
 		s.recordSeaDexFetch(t.Context(), &st, cycleOutcomes{seadex: err}, true)

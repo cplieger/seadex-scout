@@ -237,21 +237,18 @@ func Mapping(f *MappingFacts, now time.Time) (Verdict, time.Time) {
 	return escalated(false, reasonMappingStale, degradation.MappingStale), f.RunStart
 }
 
-// IndexerFacts are the indexer listener's facts: whether a Prowlarr Torznab
-// URL is set and a feed key exists, and whether, in the last 24 hours, a
-// request presented no known key or an answer left items out.
+// IndexerFacts are the facts of an indexer with a Prowlarr Torznab URL set:
+// whether no feed key exists, and whether, in the last 24 hours, a request
+// presented no known key or an answer left items out.
 type IndexerFacts struct {
-	Configured bool `json:"configured,omitempty"`
-	NoFeedKey  bool `json:"no_feed_key,omitempty"`
-	Refused    bool `json:"refused,omitempty"`
-	Cut        bool `json:"cut,omitempty"`
+	NoFeedKey bool `json:"no_feed_key,omitempty"`
+	Refused   bool `json:"refused,omitempty"`
+	Cut       bool `json:"cut,omitempty"`
 }
 
 // Indexer is the indexer listener's rule.
 func Indexer(f *IndexerFacts) Verdict {
 	switch {
-	case !f.Configured:
-		return Verdict{State: NotConfigured}
 	case f.NoFeedKey:
 		return Verdict{State: Failing, Reason: "no_feed_key"}
 	case f.Refused:

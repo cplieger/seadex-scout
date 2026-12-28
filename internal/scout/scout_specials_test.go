@@ -91,7 +91,7 @@ func TestCycleKeepsAPlacedSpecialFindingWhileSeasonZeroIsUnread(t *testing.T) {
 	fs := placedOVASonarr()
 	deps := placedOVADeps(scoutTestLogger(), fs, &fakeSeaDex{entries: []seadex.Entry{placedOVAEntry()}}, 1)
 	store := deps.Store.(*fakeStore)
-	s := New(deps)
+	s := newScout(deps)
 	var specials []int
 
 	if healthy := timerPass(t.Context(), s); !healthy {
@@ -130,7 +130,7 @@ func TestCycleKeepsAPlacedSpecialFindingWhileSeasonZeroIsUnread(t *testing.T) {
 func TestCycleSizesAPlacedSpecialByItsDownloadOnly(t *testing.T) {
 	deps := placedOVADeps(scoutTestLogger(), placedOVASonarr(), &fakeSeaDex{entries: []seadex.Entry{placedOVAEntry()}}, 1)
 	store := deps.Store.(*fakeStore)
-	if healthy := timerPass(t.Context(), New(deps)); !healthy {
+	if healthy := timerPass(t.Context(), newScout(deps)); !healthy {
 		t.Fatal("Cycle healthy=false, want true")
 	}
 	c, ok := store.st.Judgement.Copies[placedOVAKey]
@@ -153,7 +153,7 @@ func TestTickKeepsAPlacedSpecialFindingWhileSeasonZeroIsUnread(t *testing.T) {
 	sea := &fakeSeaDex{entries: []seadex.Entry{placedOVAEntry()}, windowEntries: []seadex.Entry{placedOVAEntry()}}
 	deps := placedOVADeps(scoutTestLogger(), fs, sea, 96)
 	store := deps.Store.(*fakeStore)
-	s := New(deps)
+	s := newScout(deps)
 
 	if healthy := timerPass(t.Context(), s); !healthy {
 		t.Fatal("reconcile healthy=false, want true")
@@ -251,7 +251,7 @@ func TestCycleResolvesAFindingOnceTheCopyIsNotPlacedInSeriesOrder(t *testing.T) 
 	}
 	store := &fakeStore{st: State{Mapping: cache}}
 	deps.Store = store
-	s := New(deps)
+	s := newScout(deps)
 
 	timerPass(t.Context(), s)
 	if got := judgedFindings(store.st.Judgement); len(got) != 1 {

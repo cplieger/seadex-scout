@@ -41,7 +41,7 @@ func TestMappingExhaustionWarnsOnceWithAppContext(t *testing.T) {
 		"cycle": {
 			load: func(t *testing.T, logger *slog.Logger, loader *mapping.Loader, st *State) {
 				t.Helper()
-				s := New(&Deps{Logger: logger, Mapping: loader})
+				s := newScout(&Deps{Logger: logger, Mapping: loader})
 				if _, _, err := s.loadMapping(t.Context(), st); err == nil {
 					t.Fatal("loadMapping against a permanently-503 mapping upstream = nil error, want a degraded error")
 				}

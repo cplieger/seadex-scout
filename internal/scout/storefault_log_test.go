@@ -22,7 +22,7 @@ func TestStoreFaultsAreLoggedOnce(t *testing.T) {
 	for name, err := range loggedByStore {
 		t.Run(name+" on save", func(t *testing.T) {
 			logger, rec := capture.New()
-			s := New(&Deps{Logger: logger, Store: &fakeStore{saveErr: err}})
+			s := newScout(&Deps{Logger: logger, Store: &fakeStore{saveErr: err}})
 			s.save(t.Context(), &State{})
 			if rec.Len() != 0 {
 				t.Errorf("save logged %v, want nothing beside the store's ERROR", rec.Messages())
@@ -30,7 +30,7 @@ func TestStoreFaultsAreLoggedOnce(t *testing.T) {
 		})
 		t.Run(name+" on load", func(t *testing.T) {
 			logger, rec := capture.New()
-			s := New(&Deps{Logger: logger, Store: &fakeStore{loadErr: err}})
+			s := newScout(&Deps{Logger: logger, Store: &fakeStore{loadErr: err}})
 			s.loadState(t.Context())
 			if rec.Len() != 0 {
 				t.Errorf("loadState logged %v, want nothing beside the store's ERROR", rec.Messages())
@@ -39,7 +39,7 @@ func TestStoreFaultsAreLoggedOnce(t *testing.T) {
 		for kind, msg := range map[passes.Kind]string{passes.KindReevaluate: "re-evaluate", passes.KindEntry: "entry re-check"} {
 			t.Run(name+" on a "+msg+" load", func(t *testing.T) {
 				logger, rec := capture.New()
-				s := New(&Deps{Logger: logger, Store: &fakeStore{loadErr: err}})
+				s := newScout(&Deps{Logger: logger, Store: &fakeStore{loadErr: err}})
 				s.Run(t.Context(), passes.Request{Kind: kind, AniListIDs: []int{1}})
 				if n := rec.CountLevel(slog.LevelError, ""); n != 0 {
 					t.Errorf("%s logged %d ERROR lines (%v), want none beside the store's", msg, n, rec.Messages())
@@ -50,7 +50,7 @@ func TestStoreFaultsAreLoggedOnce(t *testing.T) {
 	plain := errors.New("disk said no")
 	t.Run("another error on save", func(t *testing.T) {
 		logger, rec := capture.New()
-		s := New(&Deps{Logger: logger, Store: &fakeStore{saveErr: plain}})
+		s := newScout(&Deps{Logger: logger, Store: &fakeStore{saveErr: plain}})
 		s.save(t.Context(), &State{})
 		if n := rec.CountLevel(slog.LevelWarn, "publish not stored"); n != 1 {
 			t.Errorf("publish not stored WARN = %d, want 1 (%v)", n, rec.Messages())
@@ -61,7 +61,7 @@ func TestStoreFaultsAreLoggedOnce(t *testing.T) {
 	})
 	t.Run("another error on load", func(t *testing.T) {
 		logger, rec := capture.New()
-		s := New(&Deps{Logger: logger, Store: &fakeStore{loadErr: plain}})
+		s := newScout(&Deps{Logger: logger, Store: &fakeStore{loadErr: plain}})
 		s.loadState(t.Context())
 		if n := rec.CountLevel(slog.LevelWarn, "stored state not read; the check ends"); n != 1 {
 			t.Errorf("stored state not read WARN = %d, want 1 (%v)", n, rec.Messages())

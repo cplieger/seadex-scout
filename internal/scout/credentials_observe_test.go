@@ -23,15 +23,19 @@ func (f *fakeScopeCalls) Snapshot() map[string]indexer.ScopeFacts { return f.fac
 
 func observingScout(t *testing.T, st StateStore, son arrwalk.SonarrPass, calls ScopeCallSource, abPasskey bool, now time.Time) *Scout {
 	t.Helper()
-	return New(&Deps{
-		Logger:    scoutTestLogger(),
-		Store:     st,
-		Library:   arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{son}, Logger: scoutTestLogger()}),
-		Mapping:   refusedReleaseMapLoader(t, scoutTestLogger()),
-		SeaDex:    &fakeSeaDex{entries: []seadex.Entry{{AniListID: 154587}}},
-		Calls:     calls,
-		ABPasskey: abPasskey,
-		Now:       func() time.Time { return now },
+	cfg := &indexer.UpstreamConfig{}
+	if abPasskey {
+		cfg.ABPasskey = "pk"
+	}
+	return newScout(&Deps{
+		Logger:  scoutTestLogger(),
+		Store:   st,
+		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{son}, Logger: scoutTestLogger()}),
+		Mapping: refusedReleaseMapLoader(t, scoutTestLogger()),
+		SeaDex:  &fakeSeaDex{entries: []seadex.Entry{{AniListID: 154587}}},
+		Calls:   calls,
+		Indexer: func() *indexer.UpstreamConfig { return cfg },
+		Now:     func() time.Time { return now },
 	})
 }
 
@@ -164,4 +168,10 @@ func saveConnections(t *testing.T, st *StoreState, c *settings.Connections) {
 	if err != nil {
 		t.Fatalf("saving the connections: %v", err)
 	}
+}
+
+// feedOn is an Indexer configuration with the Nyaa scope on, the feed a
+// test's Deps.Feed serves.
+func feedOn() *indexer.UpstreamConfig {
+	return &indexer.UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"}
 }

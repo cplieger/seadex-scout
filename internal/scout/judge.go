@@ -45,7 +45,7 @@ func (s *Scout) judgeFetched(ctx context.Context, r *store.ReadTx, pol *Policy, 
 	outcomes := pol.comparer(s.log).Compare(clean)
 	j := s.judgeUnder(pol, &JudgeInputs{
 		Result: f.result, Library: f.judged, Index: f.idx, Listed: f.listed, Outcomes: outcomes,
-		Now: s.now(), StaleAt: f.staleAt, FeedConfigured: s.feed != nil,
+		Now: s.now(), StaleAt: f.staleAt, FeedConfigured: s.feedConfigured(),
 	})
 	return judged{j: j, feed: feed, result: f.result, idx: f.idx, policy: *pol, findings: compare.Findings(outcomes)}, nil
 }
@@ -69,10 +69,10 @@ func (s *Scout) feedUnder(ctx context.Context, r *store.ReadTx, pol *Policy, f *
 }
 
 // storedFeedIn is the feed rebuilt over in's catalogue inside a write, read
-// through r once the write put the inputs it judges. It is nil when no feed
-// is served or idx is empty, and the write then decides no offering.
+// through r once the write put the inputs it judges. It is nil when
+// idx is empty, and the write then decides no offering.
 func (s *Scout) storedFeedIn(ctx context.Context, r *store.ReadTx, pol *Policy, in *storedInputs, idx *mapping.Index) (*indexer.Publication, error) {
-	if s.feed == nil || idx.Len() == 0 {
+	if idx.Len() == 0 {
 		return nil, nil
 	}
 	return s.feed.RebuildIn(ctx, r, in.catalogue, pol.feedInfo(idx, in.library, in.memo))
@@ -98,7 +98,7 @@ func (s *Scout) judgeStored(ctx context.Context, r *store.ReadTx, pol *Policy, i
 		return judged{}, err
 	}
 	var feed *indexer.Publication
-	if s.feed != nil && idx.Len() > 0 {
+	if idx.Len() > 0 {
 		var err error
 		if feed, err = s.feed.RebuildIn(ctx, r, in.catalogue, pol.feedInfo(idx, in.library, in.memo)); err != nil {
 			return judged{}, err
@@ -108,7 +108,7 @@ func (s *Scout) judgeStored(ctx context.Context, r *store.ReadTx, pol *Policy, i
 	outcomes := pol.comparer(s.log).Compare(clean)
 	j := s.judgeUnder(pol, &JudgeInputs{
 		Result: &result, Library: in.library, Index: idx, Listed: listedIDs(in.catalogue), Outcomes: outcomes,
-		Now: s.now(), StaleAt: in.staleAt, FeedConfigured: s.feed != nil,
+		Now: s.now(), StaleAt: in.staleAt, FeedConfigured: s.feedConfigured(),
 	})
 	j.Prune = true
 	return judged{j: j, feed: feed, result: &result, idx: idx, policy: *pol, findings: compare.Findings(outcomes)}, nil

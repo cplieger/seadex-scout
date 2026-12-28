@@ -97,6 +97,7 @@ func tickDeps(logger *slog.Logger, sea *fakeSeaDex, feed FeedWriter, every int) 
 		SeaDex:       sea,
 		Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: scoutTestLogger()}),
 		Feed:         feed,
+		Indexer:      feedOn,
 		PollInterval: pollIntervalForEvery(every),
 	}, store
 }
@@ -104,7 +105,7 @@ func tickDeps(logger *slog.Logger, sea *fakeSeaDex, feed FeedWriter, every int) 
 // newTickScout is tickDeps assembled into a Scout.
 func newTickScout(logger *slog.Logger, sea *fakeSeaDex, feed FeedWriter, every int) (*Scout, *fakeStore) {
 	deps, store := tickDeps(logger, sea, feed, every)
-	return New(deps), store
+	return newScout(deps), store
 }
 
 // windowEntry is a SeaDex entry for a window: a curated Nyaa release under an
@@ -405,7 +406,7 @@ func TestTickResolvesTheFindingOfACopyTheSpecialsSwitchHides(t *testing.T) {
 		{ID: 8, Title: "HAIKYU!!", IDs: sonarr.ExternalIDs{TVDB: 278157}, Year: 2014},
 	}}}, Logger: scoutTestLogger()})
 	store.st.Policy.Filters.ExcludeSpecials = true
-	s := New(deps)
+	s := newScout(deps)
 	if healthy := timerPass(t.Context(), s); !healthy {
 		t.Fatal("reconcile healthy=false, want true")
 	}
@@ -442,7 +443,7 @@ func TestTickInterruptedDuringMatchingPublishesNothing(t *testing.T) {
 	// saveTick's own skip fires and the assertion could not tell a declined save
 	// from a vacuous one.
 	deps.Mapping = &refreshingMapping{}
-	s := New(deps)
+	s := newScout(deps)
 
 	if healthy := timerPass(ctx, s); !healthy {
 		t.Fatal("reconcile healthy=false, want true")
@@ -729,7 +730,7 @@ func TestEveryTickExitReportsItsOutcome(t *testing.T) {
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
 			deps, _ := tickDeps(scoutTestLogger(), tc.sea(), &fakeFeed{}, 96)
-			s := New(deps)
+			s := newScout(deps)
 
 			if healthy := timerPass(t.Context(), s); !healthy {
 				t.Fatal("reconcile healthy=false, want true")
@@ -862,7 +863,7 @@ func TestReconcilePrunesTheMemoAndTickDoesNot(t *testing.T) {
 	store.st.Memo = match.Memo{Entries: map[int]match.MemoEntry{
 		deadID: {NotFound: true, Expiry: time.Now().Add(-time.Hour)},
 	}}
-	s := New(deps)
+	s := newScout(deps)
 
 	if healthy := timerPass(t.Context(), s); !healthy {
 		t.Fatal("reconcile healthy=false, want true")
@@ -981,7 +982,7 @@ func TestTickWithAnUnusableMapSkipsComparisonAndKeepsEveryRow(t *testing.T) {
 	}
 	deps, store := tickDeps(logger, sea, nil, 96)
 	deps.Mapping = &rejectingAfterFirstMapping{}
-	s := New(deps)
+	s := newScout(deps)
 
 	if healthy := timerPass(t.Context(), s); !healthy {
 		t.Fatal("reconcile healthy=false, want true")
@@ -1063,7 +1064,7 @@ func TestProductiveTickRecordsNothingWhenNothingChanged(t *testing.T) {
 				t.Fatalf("seed: %v", err)
 			}
 			deps.Store, deps.Mapping, deps.ConnectionsVersion = store, tc.mapping, storedConnections(t, store)
-			s := New(deps)
+			s := newScout(deps)
 
 			if healthy := timerPass(t.Context(), s); !healthy {
 				t.Fatal("reconcile healthy=false, want true")
@@ -1110,7 +1111,7 @@ func TestTickAfterAFailedLoadLeavesTheStoredInputs(t *testing.T) {
 	}
 	store := &cancelledLoad{StoreState: real}
 	deps.Store, deps.ConnectionsVersion = store, storedConnections(t, real)
-	s := New(deps)
+	s := newScout(deps)
 	if healthy := timerPass(t.Context(), s); !healthy {
 		t.Fatal("reconcile healthy=false, want true")
 	}

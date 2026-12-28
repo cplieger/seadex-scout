@@ -31,8 +31,10 @@ import (
 	"github.com/cplieger/go/masked"
 	"github.com/cplieger/go/slogx"
 	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/seadex-scout/internal/feedscope"
 	"github.com/cplieger/seadex-scout/internal/gates"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
+	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/server"
 	"github.com/cplieger/seadex-scout/internal/settings"
@@ -320,56 +322,36 @@ func TestInstallLoggerInitialLevel(t *testing.T) {
 	}
 }
 
-// TestFeedWriter pins the nil-when-unconfigured contract through the real
-// composition-root gate: the compare cycle does feed work iff at least one
-// Prowlarr Torznab URL is set in the Indexer part, so buildIndexer builds the
-// served feed, and the returned cleanup is a callable no-op when it is not.
-func TestFeedWriter(t *testing.T) {
-	tests := []struct {
-		name    string
-		nyaaURL string
-		abURL   string
-		wantNil bool
-	}{
-		{name: "both empty skips feed work", wantNil: true},
-		{name: "Nyaa URL enables feed work", nyaaURL: "http://prowlarr:9696/22/api"},
-		{name: "AnimeBytes URL enables feed work", abURL: "http://prowlarr:9696/2/api"},
-		{name: "both URLs enable feed work", nyaaURL: "http://prowlarr:9696/22/api", abURL: "http://prowlarr:9696/2/api"},
+// TestTheLiveIndexerConfiguration pins the settings-and-secrets mapping onto
+// the live Indexer configuration the feed writer and the feed server capture,
+// so a swapped or dropped field cannot route Nyaa searches at the AB endpoint
+// or hand the wrong credential to an upstream, and each scope's gate carries
+// the Prowlarr key's binding.
+func TestTheLiveIndexerConfiguration(t *testing.T) {
+	d := storeDeps(t, t.TempDir(), nil)
+	db, err := openStore(t.Context(), &d.schema, d.dir, d.open)
+	if err != nil {
+		t.Fatalf("openStore = %v", err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			ix := &settings.Indexer{NyaaTorznabURL: tt.nyaaURL, ABTorznabURL: tt.abURL}
-			bi := indexerOnStore(t, ix, &testSecrets{})
-			t.Cleanup(bi.cleanup)
-			up := upstreamConfig(ix, (&testSecrets{}).held(), outbound{})
-			fw, cleanup := feedWriter(&up, nil, slog.Default(), openedStore{}, bi.feed, time.Now)
-			t.Cleanup(cleanup)
-			if gotNil := fw == nil; gotNil != tt.wantNil {
-				t.Errorf("feedWriter(nyaa=%q, ab=%q) nil = %v, want %v", tt.nyaaURL, tt.abURL, gotNil, tt.wantNil)
-			}
-		})
+	t.Cleanup(func() { _ = db.db.Close() })
+	parts := &fetchParts{indexer: settings.Indexer{NyaaTorznabURL: "http://prowlarr:9696/22/api", ABTorznabURL: "http://prowlarr:9696/2/api"}}
+	gs, err := newGates(&d, db.db, parts, nil, func() {})
+	if err != nil {
+		t.Fatalf("newGates = %v", err)
 	}
-}
-
-// TestUpstreamConfig pins the settings-and-secrets mapping onto the indexer's
-// upstreams, shared by the feed writer and the feed server, so a swapped or
-// dropped field in the wiring cannot route Nyaa searches at the AB endpoint or
-// hand the wrong credential to an upstream.
-func TestUpstreamConfig(t *testing.T) {
-	ix := &settings.Indexer{NyaaTorznabURL: "http://prowlarr:9696/22/api", ABTorznabURL: "http://prowlarr:9696/2/api"}
 	keys := &testSecrets{prowlarrKey: "pk-3x", abPasskey: "ab-4y", feedKey: "fk-5z"}
-	got := upstreamConfig(ix, keys.held(), outbound{})
-	if got.NyaaTorznabURL != ix.NyaaTorznabURL {
-		t.Errorf("NyaaTorznabURL = %q, want %q", got.NyaaTorznabURL, ix.NyaaTorznabURL)
+	f := newFetchConfig(t.Context(), parts, keys.outbound(), time.Now, gs, newProwlarrClient(nil))
+	got := f.upstream()
+	if got.NyaaTorznabURL != parts.indexer.NyaaTorznabURL || got.ABTorznabURL != parts.indexer.ABTorznabURL {
+		t.Errorf("URLs = %q, %q, want %q, %q", got.NyaaTorznabURL, got.ABTorznabURL, parts.indexer.NyaaTorznabURL, parts.indexer.ABTorznabURL)
 	}
-	if got.ABTorznabURL != ix.ABTorznabURL {
-		t.Errorf("ABTorznabURL = %q, want %q", got.ABTorznabURL, ix.ABTorznabURL)
+	if got.ProwlarrAPIKey != keys.prowlarrKey || got.ABPasskey != keys.abPasskey {
+		t.Errorf("keys = %q, %q, want %q, %q", got.ProwlarrAPIKey, got.ABPasskey, keys.prowlarrKey, keys.abPasskey)
 	}
-	if got.ProwlarrAPIKey != keys.prowlarrKey {
-		t.Errorf("ProwlarrAPIKey = %q, want %q", got.ProwlarrAPIKey, keys.prowlarrKey)
-	}
-	if got.ABPasskey != keys.abPasskey {
-		t.Errorf("ABPasskey = %q, want %q", got.ABPasskey, keys.abPasskey)
+	for _, scope := range feedscope.Names() {
+		if g := got.Gates[scope]; g.Gate != gs.Gate(gates.Prowlarr(scope)) || g.Binding == nil {
+			t.Errorf("%s's gate = %+v, want its own gate with the key bound", scope, g)
+		}
 	}
 }
 
@@ -489,8 +471,14 @@ func TestBuildScout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newGates = %v", err)
 	}
+	build := func(t *testing.T, parts *fetchParts) (built, *fetchConfig) {
+		t.Helper()
+		client := newProwlarrClient(nil)
+		fetch := newFetchConfig(t.Context(), parts, outboundKeys{}, time.Now, gs, client)
+		return buildScout(t.Context(), &d, db, &indexer.Feed{}, parts, gs, &aniListBudget{}, fetch, &indexer.Upstreams{Live: fetch.upstream}, client), fetch
+	}
 	t.Run("no arr builds hermetically", func(t *testing.T) {
-		b := buildScout(t.Context(), &d, (&testSecrets{}).held(), db, nil, &fetchParts{}, outbound{}, gs, &aniListBudget{})
+		b, _ := build(t, &fetchParts{})
 		if b.scout == nil {
 			t.Fatal("scout = nil, want a wired scout")
 		}
@@ -498,10 +486,10 @@ func TestBuildScout(t *testing.T) {
 	})
 	t.Run("an enabled arr with no API key is left off", func(t *testing.T) {
 		parts := &fetchParts{connections: settings.Connections{Sonarr: settings.Arr{Enabled: true, URL: "http://sonarr:8989"}}}
-		b := buildScout(t.Context(), &d, (&testSecrets{}).held(), db, nil, parts, outbound{}, gs, &aniListBudget{})
+		b, fetch := build(t, parts)
 		defer b.cleanup()
-		if got := b.fetch.arrs.walker.EnabledArrs(); len(got) != 0 {
-			t.Errorf("walked arrs = %v, want none while SONARR_API_KEY is unset", got)
+		if got := fetch.arrs.walker.EnabledArrs(); len(got) != 0 {
+			t.Errorf("walked arrs = %v, want none while its API key is not set", got)
 		}
 	})
 }
@@ -565,7 +553,7 @@ func radarrRoutes() map[string]arrRoute {
 // are conn's.
 func newTestArrSet(t *testing.T, conn *settings.Connections, keys *testSecrets) arrSet {
 	t.Helper()
-	a := newArrSet(t.Context(), conn, arrTags{}, keys.arrKeys(), testGates(t, conn), time.Now)
+	a := newArrSet(t.Context(), conn, arrTags{}, keys.outbound(), testGates(t, conn), time.Now)
 	t.Cleanup(a.close)
 	return a
 }
@@ -930,27 +918,20 @@ func TestLogArrStartupFailureClassifies(t *testing.T) {
 	}
 }
 
-// TestBuildIndexer pins the Torznab feed server wiring hermetically: a
-// configured feed builds a non-nil server (New is pure assembly, so nothing is
-// loaded yet) and cleanup is callable; an unconfigured one builds nothing,
-// which is what makes the compare cycle's in-process handover nil.
+// TestBuildIndexer pins the Torznab feed server wiring hermetically: the
+// server and its request facts are built whatever the Indexer part holds (New
+// is pure assembly, so nothing is loaded yet), and cleanup is callable.
 func TestBuildIndexer(t *testing.T) {
-	bi := indexerOnStore(t, &settings.Indexer{NyaaTorznabURL: "http://prowlarr:9696/22/api"}, &testSecrets{feedKey: "feed-key"})
+	bi := indexerOnStore(t)
 	if bi.indexer == nil || bi.facts == nil {
 		t.Fatalf("indexer %v, facts %v; want a wired Torznab feed server and its facts", bi.indexer, bi.facts)
 	}
 	bi.cleanup()
-
-	unconfigured := indexerOnStore(t, &settings.Indexer{}, &testSecrets{})
-	if unconfigured.indexer != nil || unconfigured.facts != nil {
-		t.Error("an unconfigured feed built a server or facts, want none (the Torznab tree answers 503)")
-	}
-	unconfigured.cleanup()
 }
 
-// indexerOnStore is buildIndexer for ix over a fresh store, closed at the
-// test's end.
-func indexerOnStore(t *testing.T, ix *settings.Indexer, keys *testSecrets) builtIndexer {
+// indexerOnStore is buildIndexer with every scope off over a fresh store,
+// closed at the test's end.
+func indexerOnStore(t *testing.T) builtIndexer {
 	t.Helper()
 	ss := newStoreSchema(time.Now)
 	db, err := openStore(t.Context(), &ss, t.TempDir(), store.Options{Build: "test"})
@@ -958,7 +939,8 @@ func indexerOnStore(t *testing.T, ix *settings.Indexer, keys *testSecrets) built
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	return buildIndexer(ix, keys.held(), &db, &ss, outbound{}, nil, time.Now, nil)
+	off := &indexer.UpstreamConfig{}
+	return buildIndexer(&db, &ss, &indexer.Upstreams{Live: func() *indexer.UpstreamConfig { return off }}, newProwlarrClient(nil), time.Now, nil)
 }
 
 // TestDispatchOutcome pins the level and message of the daemon's start error

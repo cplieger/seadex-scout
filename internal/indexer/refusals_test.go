@@ -23,24 +23,20 @@ func (unreadableKeys) Verify(context.Context, string) (uint64, error) {
 	return 0, errors.New("the key table could not be read")
 }
 
-// panicsOnServe verifies for the limiter's call and panics on the handler's,
-// the second Verify of a request.
-type panicsOnServe struct{ calls int }
+// panicsOnVerify panics at the request's one key verification, which the
+// outermost Recoverer answers.
+type panicsOnVerify struct{}
 
-func (p *panicsOnServe) Verify(context.Context, string) (uint64, error) {
-	p.calls++
-	if p.calls%2 == 0 {
-		panic("boom")
-	}
-	return envKeyID, nil
+func (panicsOnVerify) Verify(context.Context, string) (uint64, error) {
+	panic("boom")
 }
 
 func refusalIndexer(cfg *Config) *Indexer {
 	if cfg.Feed == nil {
 		cfg.Feed = servedEmpty()
 	}
-	if cfg.NyaaTorznabURL == "" {
-		cfg.NyaaTorznabURL = "http://prowlarr/1/api"
+	if u := liveOf(&cfg.Upstreams); u.NyaaTorznabURL == "" {
+		u.NyaaTorznabURL = "http://prowlarr/1/api"
 	}
 	return New(cfg, nil, nil)
 }
@@ -126,12 +122,12 @@ func TestFeedRefusals(t *testing.T) {
 	})
 
 	t.Run("an AnimeBytes RSS request with no passkey answers code 900", func(t *testing.T) {
-		ix := refusalIndexer(&Config{Keys: envKey("k"), ABTorznabURL: "http://prowlarr/2/api"})
-		wantRefusal(t, "ab without passkey", handle(ix, "/ab?t=search&apikey=k", nil), http.StatusOK, "900", "AnimeBytes passkey not configured")
+		ix := refusalIndexer(&Config{Keys: envKey("k"), Upstreams: on(UpstreamConfig{ABTorznabURL: "http://prowlarr/2/api"})})
+		wantRefusal(t, "ab without passkey", handle(ix, "/ab?t=search&apikey=k", nil), http.StatusOK, "900", "AnimeBytes passkey not set")
 	})
 
 	t.Run("a recovered panic answers code 900 at 200", func(t *testing.T) {
-		rec := handle(refusalIndexer(&Config{Keys: &panicsOnServe{}}), "/nyaa?t=caps&apikey=k", nil)
+		rec := handle(refusalIndexer(&Config{Keys: panicsOnVerify{}}), "/nyaa?t=caps&apikey=k", nil)
 		wantRefusal(t, "panic", rec, http.StatusOK, "900", "")
 	})
 

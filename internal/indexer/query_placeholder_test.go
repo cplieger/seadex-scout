@@ -85,10 +85,11 @@ func freshNyaaIndexer(t *testing.T, cfg *Config, log *slog.Logger) *Indexer {
 	if cfg.Feed == nil {
 		cfg.Feed = storeAt(t, filepath.Join(t.TempDir(), "feed")).feed
 	}
-	if cfg.NyaaTorznabURL == "" {
-		cfg.NyaaTorznabURL = srv.URL
+	u := liveOf(&cfg.Upstreams)
+	if u.NyaaTorznabURL == "" {
+		u.NyaaTorznabURL = srv.URL
 	}
-	cfg.Keys, cfg.ProwlarrAPIKey = envKey("k"), "pk"
+	cfg.Keys, u.ProwlarrAPIKey = envKey("k"), "pk"
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
@@ -121,7 +122,7 @@ func serveRaw(ix *Indexer, path, query string) (body string, code int) {
 	if query != "" {
 		target += "&" + query
 	}
-	ix.mux().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
+	ix.answer(rec, httptest.NewRequest(http.MethodGet, target, nil))
 	return rec.Body.String(), rec.Code
 }
 
@@ -172,13 +173,13 @@ func TestServePlaceholderParsesLikeServarr(t *testing.T) {
 		"sonarr add test":       {path: "/nyaa", query: sonarrTestQuery},
 		"radarr add test":       {path: "/nyaa", query: radarrTestQuery},
 		"prowlarr add test":     {path: "/nyaa", query: prowlarrTestQuery},
-		"animebytes with a key": {path: "/ab", query: prowlarrTestQuery, cfg: Config{ABPasskey: "pk"}},
+		"animebytes with a key": {path: "/ab", query: prowlarrTestQuery, cfg: Config{Upstreams: on(UpstreamConfig{ABPasskey: "pk"})}},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
 			cfg := tc.cfg
 			if tc.path == "/ab" {
-				cfg.ABTorznabURL = "http://prowlarr.invalid/2/api"
+				liveOf(&cfg.Upstreams).ABTorznabURL = "http://prowlarr.invalid/2/api"
 			}
 			feed := serveFeed(t, freshNyaaIndexer(t, &cfg, nil), tc.path, tc.query)
 			if len(feed.Items) != 1 {
@@ -304,10 +305,10 @@ func TestServePlaceholderRequestMatrix(t *testing.T) {
 // answers a Torznab error with its reason rather than a placeholder that would
 // let the save-test pass on a feed that can never carry a link.
 func TestServePlaceholderGates(t *testing.T) {
-	ix := freshNyaaIndexer(t, &Config{ABTorznabURL: "http://prowlarr.invalid/2/api"}, nil)
+	ix := freshNyaaIndexer(t, &Config{Upstreams: on(UpstreamConfig{ABTorznabURL: "http://prowlarr.invalid/2/api"})}, nil)
 
 	rec := httptest.NewRecorder()
-	ix.mux().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/nyaa?t=search&apikey=wrong&"+prowlarrTestQuery, nil))
+	ix.answer(rec, httptest.NewRequest(http.MethodGet, "/nyaa?t=search&apikey=wrong&"+prowlarrTestQuery, nil))
 	if rec.Body.String() != badKeyBody {
 		t.Errorf("wrong apikey = %d %s, want the bad-key answer with no placeholder", rec.Code, rec.Body.String())
 	}
@@ -524,7 +525,7 @@ func TestPlaceholderNeverReachesPersistence(t *testing.T) {
 	if got := placeholderCount(serveFeed(t, ix, "/nyaa", sonarrTestQuery)); got != 1 {
 		t.Fatalf("served %d placeholders, want 1 before the rebuild", got)
 	}
-	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{NyaaTorznabURL: "http://prowlarr/1/api"}), nil, nil)
+	w := NewFeedWriter(onStore(t, path, &FeedWriterConfig{Upstreams: on(UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api"})}), nil, nil)
 	if err := w.rebuild(t.Context(), []seadex.Entry{nyaaEntry(7, 42, true, "Show - S01E01 (1080p) [G].mkv")}, FeedInfo{}); err != nil {
 		t.Fatalf("Rebuild: %v", err)
 	}

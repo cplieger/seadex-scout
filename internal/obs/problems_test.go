@@ -132,7 +132,7 @@ func TestProblemsFromFailingStates(t *testing.T) {
 			want: []obs.Problem{{Class: "upstream", Condition: "mapping-stale"}},
 		},
 		"no feed key": {
-			c:    cond(healthstate.KindIndexer, "", healthstate.Indexer(&healthstate.IndexerFacts{Configured: true, NoFeedKey: true})),
+			c:    cond(healthstate.KindIndexer, "", healthstate.Indexer(&healthstate.IndexerFacts{NoFeedKey: true})),
 			want: []obs.Problem{fault("no_feed_key")},
 		},
 		"a Prowlarr scope whose key is off is its secret's series alone": {

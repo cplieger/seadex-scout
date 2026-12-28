@@ -35,13 +35,14 @@ func TestCycleWalkFailureOfEveryArrStoresOnlyItsWalks(t *testing.T) {
 		Mapping: frierenMappingCache(),
 		Library: library.Snapshot{Items: []library.Item{{Arr: library.ArrSonarr, ArrID: 7, Title: "Frieren", TvdbID: 123}}},
 	}}
-	s := New(&Deps{
+	s := newScout(&Deps{
 		Logger:  logger,
 		Store:   store,
 		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{&fakeSonarr{listErr: errors.New("sonarr down")}}, Logger: scoutTestLogger()}),
 		Mapping: fakeMapping{},
 		SeaDex:  &fakeSeaDex{entries: seadexFrierenEntry()},
 		Feed:    feed,
+		Indexer: feedOn,
 	})
 
 	if healthy := timerPass(t.Context(), s); !healthy {
@@ -85,7 +86,7 @@ func TestCycleEmptyWalkWarnsAtEveryPass(t *testing.T) {
 			library.ArrSonarr: {Walk: healthstate.WalkEmpty, EmptyStreak: degradation.ReconcileEscalationThreshold - 1, Configured: true},
 		},
 	}}
-	s := New(&Deps{
+	s := newScout(&Deps{
 		Logger:  logger,
 		Store:   store,
 		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{&fakeSonarr{}}, Logger: scoutTestLogger()}),
@@ -118,13 +119,14 @@ func TestCycleSeaDexFailureSkipsFeedRebuild(t *testing.T) {
 	// The echoed mapping cache loads usable, so the ONLY reason the rebuild is
 	// skipped is the failed fetch (the unusable-map arm is
 	// TestCycleUnusableMapSkipsFeedRebuild's).
-	s := New(&Deps{
+	s := newScout(&Deps{
 		Logger:  logger,
 		Store:   &fakeStore{st: State{Mapping: frierenMappingCache()}},
 		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: logger}),
 		Mapping: fakeMapping{},
 		SeaDex:  &fakeSeaDex{err: errors.New("seadex down")},
 		Feed:    feed,
+		Indexer: feedOn,
 	})
 
 	if healthy := timerPass(t.Context(), s); !healthy {
@@ -144,7 +146,7 @@ func TestCycleUnusableMapSkipsFeedRebuild(t *testing.T) {
 	logger := scoutTestLogger()
 	feed := &fakeFeed{}
 	sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
-	s := New(&Deps{
+	s := newScout(&Deps{
 		Logger:  logger,
 		Store:   &fakeStore{},
 		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: logger}),
@@ -153,6 +155,7 @@ func TestCycleUnusableMapSkipsFeedRebuild(t *testing.T) {
 		Mapping: unreachableMapLoader(t, logger),
 		SeaDex:  &fakeSeaDex{entries: seadexFrierenEntry()},
 		Feed:    feed,
+		Indexer: feedOn,
 	})
 
 	if healthy := timerPass(t.Context(), s); !healthy {
@@ -179,7 +182,7 @@ func TestCycleFeedRebuildErrorIsNonFatal(t *testing.T) {
 			7: {{Season: 1, ReleaseGroup: "Erai-raws"}},
 		},
 	}
-	s := New(&Deps{
+	s := newScout(&Deps{
 		Logger:       logger,
 		Store:        store,
 		Library:      arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: logger}),
@@ -188,6 +191,7 @@ func TestCycleFeedRebuildErrorIsNonFatal(t *testing.T) {
 		Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: logger}),
 		AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(logger))),
 		Feed:         feed,
+		Indexer:      feedOn,
 	})
 
 	if healthy := timerPass(t.Context(), s); !healthy {
@@ -249,7 +253,7 @@ func TestCycleFeedInfoClassifiesViaMappingIndex(t *testing.T) {
 			{AniListID: 200, TvdbID: 123, SeasonTvdb: 2},
 		}},
 	}}
-	s := New(&Deps{
+	s := newScout(&Deps{
 		Logger:  logger,
 		Store:   store,
 		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{frierenSonarr()}, Logger: logger}),
@@ -257,6 +261,7 @@ func TestCycleFeedInfoClassifiesViaMappingIndex(t *testing.T) {
 		SeaDex:  &fakeSeaDex{entries: seadexFrierenEntry()},
 		Matcher: match.New(match.Config{AniList: notFoundAniList{}, Logger: logger}),
 		Feed:    feed,
+		Indexer: feedOn,
 	})
 
 	timerPass(t.Context(), s)
@@ -309,7 +314,7 @@ func TestCycleShutdownDuringFeedRebuildStaysSilent(t *testing.T) {
 		Mapping: seasonlessMappingCache(),
 	}}
 	sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
-	s := New(&Deps{
+	s := newScout(&Deps{
 		Logger:  logger,
 		Store:   store,
 		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
@@ -317,6 +322,7 @@ func TestCycleShutdownDuringFeedRebuildStaysSilent(t *testing.T) {
 		SeaDex:  &fakeSeaDex{entries: []seadex.Entry{{AniListID: 999}}},
 		Matcher: match.New(match.Config{AniList: degradedMatcherAniList{}, Logger: scoutTestLogger()}),
 		Feed:    feed,
+		Indexer: feedOn,
 	})
 
 	if healthy := timerPass(ctx, s); !healthy {
@@ -365,7 +371,7 @@ func TestCycleUnusableMapWithSeaDexOutageWarnsFeedKept(t *testing.T) {
 			logger, recorder := capture.New()
 			feed := &fakeFeed{}
 			sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
-			s := New(&Deps{
+			s := newScout(&Deps{
 				Logger:  logger,
 				Store:   &fakeStore{st: tc.stored},
 				Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
@@ -374,6 +380,7 @@ func TestCycleUnusableMapWithSeaDexOutageWarnsFeedKept(t *testing.T) {
 				Mapping: unreachableMapLoader(t, scoutTestLogger()),
 				SeaDex:  tc.seadex,
 				Feed:    feed,
+				Indexer: feedOn,
 			})
 
 			if healthy := timerPass(t.Context(), s); !healthy {
@@ -409,24 +416,24 @@ func TestCycleUnusableMapWithSeaDexOutageWarnsFeedKept(t *testing.T) {
 // else in the line to contradict it.
 func TestSeaDexFailureLogCarriesFeedKept(t *testing.T) {
 	tests := []struct {
-		feed FeedWriter
-		name string
-		want string
+		indexer func() *indexer.UpstreamConfig
+		name    string
+		want    string
 	}{
-		{name: "feed configured", feed: &fakeFeed{}, want: "true"},
-		{name: "alert-only deployment", feed: nil, want: "false"},
+		{name: "feed configured", indexer: feedOn, want: "true"},
+		{name: "alert-only deployment", want: "false"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			logger, recorder := capture.New()
 			sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
-			s := New(&Deps{
+			s := newScout(&Deps{
 				Logger:  logger,
 				Store:   &fakeStore{st: State{Mapping: frierenMappingCache()}},
 				Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
 				Mapping: fakeMapping{},
 				SeaDex:  &fakeSeaDex{err: errors.New("seadex down")},
-				Feed:    tc.feed,
+				Indexer: tc.indexer,
 			})
 
 			if healthy := timerPass(t.Context(), s); !healthy {

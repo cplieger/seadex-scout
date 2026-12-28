@@ -206,21 +206,19 @@ func TestSecurityLogRefusedSaveAppendsNothing(t *testing.T) {
 	})
 }
 
+// TestSecurityLogChangedFrame: the save and its entry are writes of two files,
+// so an open page hears of both, in either order.
 func TestSecurityLogChangedFrame(t *testing.T) {
-	// The save and its entry are two writes, each with a frame of its own.
-	next := func(t *testing.T, s *harnessStream, kind wire.ChangeKind) {
-		t.Helper()
-		for {
-			if c, _ := s.nextChanged(t, 5*time.Second); slices.Contains(c.Kinds, kind) {
-				return
-			}
-		}
-	}
 	p, sec := securityHarness(t, localURL, harnessOptions{})
 	s := p.openStream(t, p.ownerSession(t, time.Now()))
 	p.saveSettings(t, with(sec, func(s *settings.Security) { s.PublicURL = domainURL }))
-	next(t, s, wire.KindSettings)
-	next(t, s, wire.KindSecurityLog)
+	heard := map[wire.ChangeKind]bool{}
+	for !heard[wire.KindSettings] || !heard[wire.KindSecurityLog] {
+		c, _ := s.nextChanged(t, 5*time.Second)
+		for _, k := range c.Kinds {
+			heard[k] = true
+		}
+	}
 }
 
 func TestSecurityLogRoute(t *testing.T) {
