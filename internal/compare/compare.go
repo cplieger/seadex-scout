@@ -214,7 +214,9 @@ func (c *Comparer) compareOne(m *match.Match) *Finding {
 	holdable := c.holdable(entry)
 	listing := align.Listing{
 		Best: recGroups, BestRevisions: classify.BestRevisions(entry),
-		BestSizes: fileSizes(recommended), Sizes: listedSizes(entry, holdable),
+		// A held best counts whatever its tracker, so the sizes are every holdable
+		// best's, here as in judgeHeld.
+		BestSizes: fileSizes(holdable), Sizes: listedSizes(entry, holdable),
 	}
 	d := align.Decide(m.Item, m.AlignEntry(), &listing)
 	// The gate must stay ahead of the outcome switch: an offered kind linearizes
@@ -324,7 +326,7 @@ func (c *Comparer) recommended(entry *seadex.Entry) []candidate {
 // AnimeBytes switch and a missing link decide only what is announced. decided
 // is false when the announceable decision d stands.
 func (c *Comparer) judgeHeld(m *match.Match, d *align.Decision, listing *align.Listing, recommended, pool []candidate) (f *Finding, decided bool) {
-	holdable := align.Listing{Best: groupSet(pool), BestRevisions: listing.BestRevisions, BestSizes: fileSizes(pool), Sizes: listing.Sizes}
+	holdable := align.Listing{Best: groupSet(pool), BestRevisions: listing.BestRevisions, BestSizes: listing.BestSizes, Sizes: listing.Sizes}
 	held := align.Decide(m.Item, m.AlignEntry(), &holdable)
 	switch {
 	case held.Outcome == align.OutcomeAligned:

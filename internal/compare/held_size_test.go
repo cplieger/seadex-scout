@@ -81,28 +81,32 @@ func TestABestTheFiltersLeaveOutIsNoAlternative(t *testing.T) {
 }
 
 // TestAnOlderFileBesideAWholeBestReleaseIsReported: SeaDex can list the best in
-// one torrent an episode, so all of one of them says nothing about the others.
+// one torrent an episode, so all of one of them says nothing about the others,
+// also when that one is on AnimeBytes and the switch is off.
 func TestAnOlderFileBesideAWholeBestReleaseIsReported(t *testing.T) {
-	single := func(id string, best bool, name string, size int64) seadex.Torrent {
-		return seadex.Torrent{
-			Tracker: "Nyaa", URL: "https://nyaa.si/view/" + id, ReleaseGroup: "G", IsBest: best,
-			Files: []seadex.File{{Name: name, Length: size}},
-		}
-	}
-	m := match.Match{
-		Entry: seadex.Entry{AniListID: 7, Torrents: []seadex.Torrent{
-			single("1", true, "Show - S01E01 (1080p) [G].mkv", 1000), single("2", true, "Show - S01E02v2 (1080p) [G].mkv", 1100),
-			single("3", false, "Show - S01E02 (1080p) [G].mkv", 1050),
-		}},
-		Item: &library.Item{
-			Arr: library.ArrSonarr, Title: "Show", HasFile: true, Groups: []string{"g"}, SeasonGroups: map[int][]string{1: {"g"}},
-			SeasonRevisions: map[int]map[string]release.Revision{1: {"g": revOriginal}},
-			SeasonEpisodes:  map[int]map[int]library.Episode{1: {1: {File: 1}, 2: {File: 2}}}, FileBytes: map[int]int64{1: 1000, 2: 1050},
-		},
-		Arr:    library.ArrSonarr,
-		Record: mapping.Record{AniListID: 7, SeasonTvdb: 1, SeasonKind: mapping.SeasonPresent},
-	}
-	if got := New(Config{}).Compare([]match.Match{m}); len(got) != 1 || got[0].Status != StatusNewerRevision || got[0].MatchedBy != "group" {
-		t.Errorf("findings = %+v, want one newer revision told by the group", got)
+	for tracker, url := range map[string]string{"Nyaa": "https://nyaa.si/view/1", "AB": "https://animebytes.tv/torrents.php?id=1&torrentid=1"} {
+		t.Run(tracker, func(t *testing.T) {
+			single := func(tracker, url string, best bool, name string, size int64) seadex.Torrent {
+				return seadex.Torrent{Tracker: tracker, URL: url, ReleaseGroup: "G", IsBest: best, Files: []seadex.File{{Name: name, Length: size}}}
+			}
+			m := match.Match{
+				Entry: seadex.Entry{AniListID: 7, Torrents: []seadex.Torrent{
+					single(tracker, url, true, "Show - S01E01 (1080p) [G].mkv", 1000),
+					single("Nyaa", "https://nyaa.si/view/2", true, "Show - S01E02v2 (1080p) [G].mkv", 1100),
+					single("Nyaa", "https://nyaa.si/view/3", false, "Show - S01E02 (1080p) [G].mkv", 1050),
+				}},
+				Item: &library.Item{
+					Arr: library.ArrSonarr, Title: "Show", HasFile: true, Groups: []string{"g"}, SeasonGroups: map[int][]string{1: {"g"}},
+					SeasonRevisions: map[int]map[string]release.Revision{1: {"g": revOriginal}},
+					SeasonEpisodes:  map[int]map[int]library.Episode{1: {1: {File: 1}, 2: {File: 2}}}, FileBytes: map[int]int64{1: 1000, 2: 1050},
+				},
+				Arr:    library.ArrSonarr,
+				Record: mapping.Record{AniListID: 7, SeasonTvdb: 1, SeasonKind: mapping.SeasonPresent},
+			}
+			got := New(Config{}).Compare([]match.Match{m})
+			if len(got) != 1 || got[0].Status != StatusNewerRevision || got[0].MatchedBy != "group" || len(got[0].Links) != 1 || got[0].Links[0].URL != "https://nyaa.si/view/2" {
+				t.Errorf("findings = %+v, want one newer revision told by the group, with the one link that can be had", got)
+			}
+		})
 	}
 }
