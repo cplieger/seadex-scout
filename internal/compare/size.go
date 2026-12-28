@@ -183,12 +183,12 @@ func replacedBytes(m *match.Match, d *align.Decision, set []candidate) (int64, b
 		return 0, false
 	}
 	var files []int
-	switch d.Kind {
-	case align.ScopeMovie:
+	switch {
+	case d.Kind == align.ScopeMovie:
 		for id := range item.FileBytes {
 			files = append(files, id)
 		}
-	case align.ScopeSeason:
+	case d.Kind == align.ScopeSeason, d.PartlyBest && d.Season > 0:
 		if slices.Contains(m.SiblingSeasons, d.Season) {
 			return 0, false
 		}
