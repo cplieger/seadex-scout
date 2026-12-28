@@ -58,8 +58,8 @@ func FromHost(host string) string {
 }
 
 func fromToken(s string) string {
-	if Valid(s) {
-		return s
+	if i := slices.Index(names, s); i >= 0 {
+		return names[i] // the own text, so no log line repeats what a request sent
 	}
 	return ""
 }
