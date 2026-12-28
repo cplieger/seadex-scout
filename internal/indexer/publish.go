@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"time"
 
 	"github.com/cplieger/seadex-scout/internal/passes"
@@ -41,9 +42,7 @@ type Publication struct {
 	// no save waits for thousands of names.
 	offered map[offerKey]ReleaseOffer
 	w       *FeedWriter
-	// cfg is the configuration the pass captured.
-	cfg  *UpstreamConfig
-	snap snapshot
+	snap    snapshot
 	// entries and info are what the pass was built from, which Redo builds
 	// it from again; gen is the feed generation it was built over.
 	entries      []seadex.Entry
@@ -53,23 +52,28 @@ type Publication struct {
 	baseline     bool
 }
 
-// Fresh reports whether the feed r holds is the one p was built over: no
-// feed write has committed a new generation since.
-func (p *Publication) Fresh(r *store.ReadTx) (bool, error) {
+// Fresh reports whether p still stands over the feed r holds, under on: no
+// feed write has committed a new generation since p was built, and it was
+// built under the same switches.
+func (p *Publication) Fresh(r *store.ReadTx, on Switches) (bool, error) {
 	if p.w.tables == nil {
 		return false, errNoStore
 	}
 	gen, err := p.w.tables.generation(r)
-	return gen == p.gen, err
+	return gen == p.gen && on == p.info.Switches, err
 }
 
-// Redo builds p's pass again over the feed r holds, under info, with no
-// title harvest: the pass a publish writes when the feed or the policy p
-// was built under changed before its transaction.
+// Redo builds p's pass again over the feed r holds, under info, asking
+// Prowlarr nothing and keeping the titles p harvested: the pass a publish
+// writes when p is no longer Fresh.
 func (p *Publication) Redo(ctx context.Context, r *store.ReadTx, info FeedInfo) (*Publication, error) {
 	prev, err := p.w.tables.load(r)
 	if err != nil {
 		return nil, fmt.Errorf("indexer: read the feed: %w", err)
+	}
+	if !prev.baseline && !p.baseline {
+		maps.Copy(prev.titles, p.snap.Titles)
+		prev.cursor = p.snap.HarvestCursor
 	}
 	return p.w.pass(ctx, &prev, p.entries, info, false), nil
 }

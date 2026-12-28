@@ -57,6 +57,7 @@ func (w *FeedWriter) quick(ctx context.Context, stored, window []seadex.Entry, i
 }
 
 func (w *FeedWriter) publishPass(ctx context.Context, build func(context.Context, []seadex.Entry, FeedInfo) (*Publication, error), entries []seadex.Entry, info FeedInfo) error {
+	info.Switches = w.liveConfig().Switches()
 	p, err := build(ctx, entries, info)
 	if err != nil {
 		return err

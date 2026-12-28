@@ -996,7 +996,6 @@ func buildScout(ctx context.Context, d *composeDeps, db openedStore, served *ind
 		Now:          d.clock.Now,
 		PollInterval: pollInterval(&parts.checks),
 		Calls:        ups.Calls,
-		Indexer:      fetch.upstream,
 	})
 	fetch.bind(sc)
 	cleanup := func() {

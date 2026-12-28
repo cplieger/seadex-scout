@@ -42,7 +42,6 @@ func TestCycleWalkFailureOfEveryArrStoresOnlyItsWalks(t *testing.T) {
 		Mapping: fakeMapping{},
 		SeaDex:  &fakeSeaDex{entries: seadexFrierenEntry()},
 		Feed:    feed,
-		Indexer: feedOn,
 	})
 
 	if healthy := timerPass(t.Context(), s); !healthy {
@@ -126,7 +125,6 @@ func TestCycleSeaDexFailureSkipsFeedRebuild(t *testing.T) {
 		Mapping: fakeMapping{},
 		SeaDex:  &fakeSeaDex{err: errors.New("seadex down")},
 		Feed:    feed,
-		Indexer: feedOn,
 	})
 
 	if healthy := timerPass(t.Context(), s); !healthy {
@@ -155,7 +153,6 @@ func TestCycleUnusableMapSkipsFeedRebuild(t *testing.T) {
 		Mapping: unreachableMapLoader(t, logger),
 		SeaDex:  &fakeSeaDex{entries: seadexFrierenEntry()},
 		Feed:    feed,
-		Indexer: feedOn,
 	})
 
 	if healthy := timerPass(t.Context(), s); !healthy {
@@ -191,7 +188,6 @@ func TestCycleFeedRebuildErrorIsNonFatal(t *testing.T) {
 		Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: logger}),
 		AniListStats: aniStatsFn(anilist.NewClient(noNetworkClient(), "http://unused.invalid/gql", anilist.WithRate(1), anilist.WithLogger(logger))),
 		Feed:         feed,
-		Indexer:      feedOn,
 	})
 
 	if healthy := timerPass(t.Context(), s); !healthy {
@@ -261,7 +257,6 @@ func TestCycleFeedInfoClassifiesViaMappingIndex(t *testing.T) {
 		SeaDex:  &fakeSeaDex{entries: seadexFrierenEntry()},
 		Matcher: match.New(match.Config{AniList: notFoundAniList{}, Logger: logger}),
 		Feed:    feed,
-		Indexer: feedOn,
 	})
 
 	timerPass(t.Context(), s)
@@ -322,7 +317,6 @@ func TestCycleShutdownDuringFeedRebuildStaysSilent(t *testing.T) {
 		SeaDex:  &fakeSeaDex{entries: []seadex.Entry{{AniListID: 999}}},
 		Matcher: match.New(match.Config{AniList: degradedMatcherAniList{}, Logger: scoutTestLogger()}),
 		Feed:    feed,
-		Indexer: feedOn,
 	})
 
 	if healthy := timerPass(ctx, s); !healthy {
@@ -369,18 +363,18 @@ func TestCycleUnusableMapWithSeaDexOutageWarnsFeedKept(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			logger, recorder := capture.New()
-			feed := &fakeFeed{}
+			feed, stored := &fakeFeed{}, tc.stored
+			stored.Policy.Switches.Nyaa = true
 			sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
 			s := newScout(&Deps{
 				Logger:  logger,
-				Store:   &fakeStore{st: tc.stored},
+				Store:   &fakeStore{st: stored},
 				Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
 				// No mapping cache + unreachable mapping: the load fails with
 				// nothing stale to fall back on, so the map is unusable.
 				Mapping: unreachableMapLoader(t, scoutTestLogger()),
 				SeaDex:  tc.seadex,
 				Feed:    feed,
-				Indexer: feedOn,
 			})
 
 			if healthy := timerPass(t.Context(), s); !healthy {
@@ -416,11 +410,11 @@ func TestCycleUnusableMapWithSeaDexOutageWarnsFeedKept(t *testing.T) {
 // else in the line to contradict it.
 func TestSeaDexFailureLogCarriesFeedKept(t *testing.T) {
 	tests := []struct {
-		indexer func() *indexer.UpstreamConfig
-		name    string
-		want    string
+		name     string
+		want     string
+		switches indexer.Switches
 	}{
-		{name: "feed configured", indexer: feedOn, want: "true"},
+		{name: "feed configured", switches: indexer.Switches{Nyaa: true}, want: "true"},
 		{name: "alert-only deployment", want: "false"},
 	}
 	for _, tc := range tests {
@@ -429,11 +423,10 @@ func TestSeaDexFailureLogCarriesFeedKept(t *testing.T) {
 			sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
 			s := newScout(&Deps{
 				Logger:  logger,
-				Store:   &fakeStore{st: State{Mapping: frierenMappingCache()}},
+				Store:   &fakeStore{st: State{Mapping: frierenMappingCache(), Policy: Policy{Switches: tc.switches}}},
 				Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
 				Mapping: fakeMapping{},
 				SeaDex:  &fakeSeaDex{err: errors.New("seadex down")},
-				Indexer: tc.indexer,
 			})
 
 			if healthy := timerPass(t.Context(), s); !healthy {

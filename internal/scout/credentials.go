@@ -1,7 +1,6 @@
 package scout
 
 import (
-	"maps"
 	"time"
 
 	"github.com/cplieger/seadex-scout/internal/feedscope"
@@ -10,36 +9,23 @@ import (
 	"github.com/cplieger/seadex-scout/internal/store"
 )
 
-// observeProwlarr records in o every Prowlarr scope's calls, in scope order.
-func (s *Scout) observeProwlarr(o *Observed) {
-	facts, passkey := s.calls.Snapshot(), !indexer.UnusableABPasskey(s.indexer().ABPasskey)
-	o.Prowlarr = map[string]healthstate.ProwlarrFacts{}
-	for _, scope := range feedscope.Names() {
-		f := facts[scope]
-		o.Prowlarr[scope] = healthstate.ProwlarrFacts{
-			LastAt: f.LastAt, Failures: maps.Clone(f.Failures), LastClass: f.LastClass, LastError: f.LastError,
-			HarvestLatch: f.HarvestLatch, Successes: f.Successes, Latency: f.Latency,
-			Configured: scope != feedscope.AB || passkey, Observed: f.Observed,
-		}
-	}
-}
-
-// observeProwlarr writes each scope in facts the Indexer part tx holds sets
-// a Torznab URL for.
-func (s *StoreState) observeProwlarr(tx *store.Tx, facts map[string]healthstate.ProwlarrFacts, now time.Time) error {
-	if len(facts) == 0 {
+// observeProwlarr writes the calls of each scope on turns on. The AnimeBytes
+// scope is not configured without its passkey.
+func (s *StoreState) observeProwlarr(tx *store.Tx, on indexer.Switches, calls map[string]indexer.ScopeFacts, now time.Time) error {
+	if calls == nil {
 		return nil
 	}
-	ix, err := s.t.Settings.Indexer(tx.Read())
-	if err != nil {
-		return err
-	}
-	for _, scope := range ix.Trackers() {
-		f, ok := facts[scope]
-		if !ok {
+	for _, scope := range feedscope.Names() {
+		if !on.On(scope) {
 			continue
 		}
-		if err := s.t.Health.ObserveProwlarr(tx, scope, &f, now); err != nil {
+		f := calls[scope]
+		err := s.t.Health.ObserveProwlarr(tx, scope, &healthstate.ProwlarrFacts{
+			LastAt: f.LastAt, Failures: f.Failures, LastClass: f.LastClass, LastError: f.LastError,
+			HarvestLatch: f.HarvestLatch, Successes: f.Successes, Latency: f.Latency,
+			Configured: scope != feedscope.AB || on.Passkey, Observed: f.Observed,
+		}, now)
+		if err != nil {
 			return err
 		}
 	}

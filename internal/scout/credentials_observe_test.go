@@ -1,6 +1,7 @@
 package scout
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -21,12 +22,8 @@ type fakeScopeCalls struct {
 
 func (f *fakeScopeCalls) Snapshot() map[string]indexer.ScopeFacts { return f.facts }
 
-func observingScout(t *testing.T, st StateStore, son arrwalk.SonarrPass, calls ScopeCallSource, abPasskey bool, now time.Time) *Scout {
+func observingScout(t *testing.T, st StateStore, son arrwalk.SonarrPass, calls ScopeCallSource, now time.Time) *Scout {
 	t.Helper()
-	cfg := &indexer.UpstreamConfig{}
-	if abPasskey {
-		cfg.ABPasskey = "pk"
-	}
 	return newScout(&Deps{
 		Logger:  scoutTestLogger(),
 		Store:   st,
@@ -34,14 +31,14 @@ func observingScout(t *testing.T, st StateStore, son arrwalk.SonarrPass, calls S
 		Mapping: refusedReleaseMapLoader(t, scoutTestLogger()),
 		SeaDex:  &fakeSeaDex{entries: []seadex.Entry{{AniListID: 154587}}},
 		Calls:   calls,
-		Indexer: func() *indexer.UpstreamConfig { return cfg },
 		Now:     func() time.Time { return now },
 	})
 }
 
+// TestPassObservesProwlarrScopes: a pass hands its publish what the recorder
+// holds of each scope.
 func TestPassObservesProwlarrScopes(t *testing.T) {
 	sent := time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC)
-	now := sent.Add(5 * time.Minute)
 	calls := &fakeScopeCalls{
 		facts: map[string]indexer.ScopeFacts{
 			"nyaa": {
@@ -52,27 +49,9 @@ func TestPassObservesProwlarrScopes(t *testing.T) {
 	}
 	son := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
 	fs := &fakeStore{}
-	timerPass(t.Context(), observingScout(t, fs, son, calls, false, now))
-	got := fs.st.Observed
-
-	want := map[string]healthstate.ProwlarrFacts{
-		"nyaa": {
-			LastAt: sent, Failures: map[string]int{indexer.ClassCredentials: 2}, LastClass: indexer.ClassCredentials,
-			LastError: "status 401", Successes: 3, Latency: 120 * time.Millisecond,
-			Configured: true, Observed: true,
-		},
-		"ab": {},
-	}
-	if len(got.Prowlarr) != len(want) {
-		t.Fatalf("Observed.Prowlarr = %+v, want every scope: %+v", got.Prowlarr, want)
-	}
-	for scope, w := range want {
-		g := got.Prowlarr[scope]
-		if !g.LastAt.Equal(w.LastAt) || g.LastClass != w.LastClass || g.LastError != w.LastError || g.Successes != w.Successes ||
-			g.Latency != w.Latency || g.Configured != w.Configured || g.Observed != w.Observed ||
-			len(g.Failures) != len(w.Failures) || g.Failures[indexer.ClassCredentials] != w.Failures[indexer.ClassCredentials] {
-			t.Errorf("Observed.Prowlarr[%s] = %+v, want %+v (ab is not configured without its passkey)", scope, g, w)
-		}
+	timerPass(t.Context(), observingScout(t, fs, son, calls, sent.Add(5*time.Minute)))
+	if got := fs.st.Observed.Prowlarr; !reflect.DeepEqual(got, calls.facts) {
+		t.Errorf("Observed.Prowlarr = %+v, want the recorder's %+v", got, calls.facts)
 	}
 }
 
@@ -104,9 +83,9 @@ func TestPublishWritesProwlarr(t *testing.T) {
 	at := time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC)
 	nyaa := healthstate.ComponentID(healthstate.KindProwlarr, "nyaa")
 	ab := healthstate.ComponentID(healthstate.KindProwlarr, "ab")
-	failed := healthstate.ProwlarrFacts{
+	failed := indexer.ScopeFacts{
 		LastAt: at, Failures: map[string]int{indexer.ClassUnavailable: 1}, LastClass: indexer.ClassUnavailable,
-		LastError: "upstream status 503", Configured: true, Observed: true,
+		LastError: "upstream status 503", Observed: true,
 	}
 	publish := func(t *testing.T, st *StoreState, o Observed) {
 		t.Helper()
@@ -123,13 +102,13 @@ func TestPublishWritesProwlarr(t *testing.T) {
 
 	t.Run("a transient failure is Degraded, then OK on the next good pass", func(t *testing.T) {
 		st := newState(t)
-		publish(t, st, Observed{At: at, Prowlarr: map[string]healthstate.ProwlarrFacts{"nyaa": failed}})
+		publish(t, st, Observed{At: at, Prowlarr: map[string]indexer.ScopeFacts{"nyaa": failed}})
 		if got := condition(t, st, nyaa); got.State != healthstate.Degraded {
 			t.Errorf("after a 503, %s = %+v, want Degraded", nyaa, got)
 		}
 		good := failed
 		good.LastAt, good.LastClass, good.LastError, good.Successes = at.Add(time.Hour), "", "", 1
-		publish(t, st, Observed{At: at.Add(time.Hour), Prowlarr: map[string]healthstate.ProwlarrFacts{"nyaa": good}})
+		publish(t, st, Observed{At: at.Add(time.Hour), Prowlarr: map[string]indexer.ScopeFacts{"nyaa": good}})
 		if got := condition(t, st, nyaa); got.State != healthstate.OK {
 			t.Errorf("after a good call, %s = %+v, want OK", nyaa, got)
 		}
@@ -137,7 +116,7 @@ func TestPublishWritesProwlarr(t *testing.T) {
 
 	t.Run("an AnimeBytes scope without its passkey is Not configured", func(t *testing.T) {
 		st := newState(t)
-		publish(t, st, Observed{At: at, Prowlarr: map[string]healthstate.ProwlarrFacts{"ab": {Observed: true}, "nyaa": {Configured: true}}})
+		publish(t, st, Observed{At: at, Prowlarr: map[string]indexer.ScopeFacts{"ab": {Observed: true}, "nyaa": {}}})
 		if got := condition(t, st, ab); got.State != healthstate.NotConfigured {
 			t.Errorf("%s = %+v, want Not configured", ab, got)
 		}
@@ -146,7 +125,7 @@ func TestPublishWritesProwlarr(t *testing.T) {
 	t.Run("a scope with no Torznab URL is not written", func(t *testing.T) {
 		st := newStoreState(t)
 		saveIndexer(t, st, &settings.Indexer{NyaaTorznabURL: "http://prowlarr.example.com/1/api"})
-		publish(t, st, Observed{At: at, Prowlarr: map[string]healthstate.ProwlarrFacts{"ab": {Configured: true, Observed: true}, "nyaa": failed}})
+		publish(t, st, Observed{At: at, Prowlarr: map[string]indexer.ScopeFacts{"ab": {Observed: true}, "nyaa": failed}})
 		if got := condition(t, st, ab); got.State != "" {
 			t.Errorf("%s = %+v, want no condition for a scope the settings do not set", ab, got)
 		}

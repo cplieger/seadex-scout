@@ -32,9 +32,6 @@ func newFeedPublisher(f *readsFixture) *feedPublisher {
 	p.w = indexer.NewFeedWriter(&indexer.FeedWriterConfig{
 		Store: f.st, Tables: &indexer.Tables{}, Feed: &indexer.Feed{},
 		Now: func() time.Time { return p.now },
-		Live: func() *indexer.UpstreamConfig {
-			return &indexer.UpstreamConfig{NyaaTorznabURL: "http://prowlarr/1/api", ABTorznabURL: "http://prowlarr/2/api", ABPasskey: "test-passkey"}
-		},
 	}, slog.New(slog.DiscardHandler), nil)
 	return p
 }
@@ -51,7 +48,7 @@ var entryInfos = map[int]indexer.EntryInfo{
 func (p *feedPublisher) publish(t *testing.T, at time.Time, entries []seadex.Entry) {
 	t.Helper()
 	p.now = at
-	info := indexer.FeedInfo{Entry: func(id int) indexer.EntryInfo {
+	info := indexer.FeedInfo{Switches: indexer.Switches{Nyaa: true, AB: true, Passkey: true}, Entry: func(id int) indexer.EntryInfo {
 		if info, ok := entryInfos[id]; ok {
 			return info
 		}

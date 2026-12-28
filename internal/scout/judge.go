@@ -45,14 +45,14 @@ func (s *Scout) judgeFetched(ctx context.Context, r *store.ReadTx, pol *Policy, 
 	outcomes := pol.comparer(s.log).Compare(clean)
 	j := s.judgeUnder(pol, &JudgeInputs{
 		Result: f.result, Library: f.judged, Index: f.idx, Listed: f.listed, Outcomes: outcomes,
-		Now: s.now(), StaleAt: f.staleAt, FeedConfigured: s.feedConfigured(),
+		Now: s.now(), StaleAt: f.staleAt,
 	})
 	return judged{j: j, feed: feed, result: f.result, idx: f.idx, policy: *pol, findings: compare.Findings(outcomes)}, nil
 }
 
 // feedUnder is f's feed pass as the publish writes it: rebuilt over
 // f.catalogue when it names one; f.feed while it was built over the feed r
-// holds, else built again over that feed.
+// holds and under pol's switches, else built again.
 func (s *Scout) feedUnder(ctx context.Context, r *store.ReadTx, pol *Policy, f *fetched) (*indexer.Publication, error) {
 	if f.catalogue != nil {
 		in := storedInputs{catalogue: f.catalogue, library: f.feedLib, memo: f.feedMemo}
@@ -61,7 +61,7 @@ func (s *Scout) feedUnder(ctx context.Context, r *store.ReadTx, pol *Policy, f *
 	if f.feed == nil {
 		return nil, nil
 	}
-	fresh, err := f.feed.Fresh(r)
+	fresh, err := f.feed.Fresh(r, pol.Switches)
 	if err != nil || fresh {
 		return f.feed, err
 	}
@@ -108,7 +108,7 @@ func (s *Scout) judgeStored(ctx context.Context, r *store.ReadTx, pol *Policy, i
 	outcomes := pol.comparer(s.log).Compare(clean)
 	j := s.judgeUnder(pol, &JudgeInputs{
 		Result: &result, Library: in.library, Index: idx, Listed: listedIDs(in.catalogue), Outcomes: outcomes,
-		Now: s.now(), StaleAt: in.staleAt, FeedConfigured: s.feedConfigured(),
+		Now: s.now(), StaleAt: in.staleAt,
 	})
 	j.Prune = true
 	return judged{j: j, feed: feed, result: &result, idx: idx, policy: *pol, findings: compare.Findings(outcomes)}, nil
@@ -117,7 +117,7 @@ func (s *Scout) judgeStored(ctx context.Context, r *store.ReadTx, pol *Policy, i
 // judgeUnder is Judge under pol with the scout's build, recording the
 // versions pol was read at.
 func (s *Scout) judgeUnder(pol *Policy, in *JudgeInputs) *Judgement {
-	in.Build = s.build
+	in.Build, in.FeedConfigured = s.build, pol.Switches.Configured()
 	j := Judge(pol.auditor(), in)
 	j.FiltersVersion, j.OverridesVersion = pol.FiltersVersion, pol.OverridesVersion
 	j.Ignore = pol.Filters.IgnoreSet()

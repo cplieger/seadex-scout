@@ -127,7 +127,7 @@ var unreadEffect = map[settings.PartName]string{
 	settings.PartConnections: "every check fails",
 	settings.PartFilters:     "every check fails",
 	settings.PartChecks:      "the default schedule applies",
-	settings.PartIndexer:     "the Torznab feed is not served",
+	settings.PartIndexer:     "every check fails and the Torznab feed is not served",
 	settings.PartSecurity:    "the host check admits no public URL, so the web UI, /healthz and /metrics refuse that name",
 }
 
@@ -458,7 +458,7 @@ func (f *fetchConfig) apply() (offers bool) {
 	f.cadence.Store(cadenceOf(&next.checks), next.checks.ChangedAt())
 	f.reconfigureScout()
 	f.forget(&old.keys, &next.keys)
-	return offered(fresh) != offered(live)
+	return fresh.Switches() != live.Switches()
 }
 
 // gateURLs are the entered URLs of conn and ix the gates' destinations
@@ -709,12 +709,6 @@ func (c *composed) applySaved() {
 	if c.fetch.apply() {
 		c.ex.QueueReevaluate(passes.SourceUI)
 	}
-}
-
-// offered is what of an Indexer configuration decides what a copy is
-// offered: which scopes are on, and whether the AnimeBytes passkey is usable.
-func offered(c *indexer.UpstreamConfig) [3]bool {
-	return [3]bool{c.Enabled(feedscope.Nyaa), c.Enabled(feedscope.AB), !indexer.UnusableABPasskey(c.ABPasskey)}
 }
 
 // SetIgnored adds aniListID to the Filters part's ignore list, or removes
