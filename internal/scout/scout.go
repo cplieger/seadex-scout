@@ -783,14 +783,14 @@ func mapUsable(mapErr error) bool {
 	return stale
 }
 
-// rebuildFeed refreshes the indexer's Torznab feed from the cycle's shared SeaDex
-// snapshot and lib, the library this check has just read, with the stored items
-// of an arr that could not be read, so an arr outage does not freeze it. It is
-// a no-op when the SeaDex fetch failed or the map is unusable: the last-good feed
-// is then kept, because rebuilding against an unusable map would categorize every
+// rebuildFeed refreshes the indexer's Torznab feed from the cycle's SeaDex
+// entries, the stored ones when the fetch failed, and lib, the library this
+// check has just read, with the stored items of an arr that could not be read.
+// So the feed and the copies are judged from the same rows. An unusable map
+// keeps the feed as it is, because rebuilding against one would categorize every
 // entry as anime and drop all SeaDex movies from Radarr's view.
 func (s *Scout) rebuildFeed(ctx context.Context, entries []seadex.Entry, idx *mapping.Index, lib *library.Snapshot, st *State, errs cycleOutcomes) {
-	if errs.seadex != nil || len(entries) == 0 || !mapUsable(errs.mapping) {
+	if len(entries) == 0 || !mapUsable(errs.mapping) {
 		return
 	}
 	p, err := s.feed.Catalogue(ctx, entries, st.Policy.feedInfo(idx, lib, st.Memo))

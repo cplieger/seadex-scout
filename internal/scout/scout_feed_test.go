@@ -108,30 +108,37 @@ func TestCycleEmptyWalkWarnsAtEveryPass(t *testing.T) {
 	}
 }
 
-// TestCycleSeaDexFailureSkipsFeedRebuild pins the keep-last-good-feed arm: when
-// the SeaDex fetch fails there is no snapshot to rebuild from, so Rebuild must
-// not run (the previous persisted feed is kept, never replaced with nothing).
-func TestCycleSeaDexFailureSkipsFeedRebuild(t *testing.T) {
-	logger := scoutTestLogger()
-	feed := &fakeFeed{}
-	sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
-	// The echoed mapping cache loads usable, so the ONLY reason the rebuild is
-	// skipped is the failed fetch (the unusable-map arm is
-	// TestCycleUnusableMapSkipsFeedRebuild's).
-	s := newScout(&Deps{
-		Logger:  logger,
-		Store:   &fakeStore{st: State{Mapping: frierenMappingCache()}},
-		Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: logger}),
-		Mapping: fakeMapping{},
-		SeaDex:  &fakeSeaDex{err: errors.New("seadex down")},
-		Feed:    feed,
-	})
+// TestCycleSeaDexFailureFeedsFromTheStoredCatalogue: with SeaDex down the feed is
+// built from the entries the copies are judged from, the stored ones, and before
+// any were stored it is left as it is.
+func TestCycleSeaDexFailureFeedsFromTheStoredCatalogue(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		stored []seadex.Entry
+	}{
+		{name: "a stored catalogue", stored: seadexFrierenEntry()},
+		{name: "none stored yet"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logger := scoutTestLogger()
+			feed := &fakeFeed{}
+			sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
+			s := newScout(&Deps{
+				Logger:  logger,
+				Store:   &fakeStore{st: State{Mapping: frierenMappingCache(), StoredCatalogue: tc.stored}},
+				Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: logger}),
+				Mapping: fakeMapping{},
+				SeaDex:  &fakeSeaDex{err: errors.New("seadex down")},
+				Feed:    feed,
+			})
 
-	if healthy := timerPass(t.Context(), s); !healthy {
-		t.Fatal("Cycle healthy=false, want true (a SeaDex failure is degraded, not unhealthy)")
-	}
-	if feed.calls != 0 {
-		t.Errorf("feed Rebuild calls = %d, want 0 (a failed fetch keeps the previous feed)", feed.calls)
+			if healthy := timerPass(t.Context(), s); !healthy {
+				t.Fatal("Cycle healthy=false, want true (a SeaDex failure is degraded, not unhealthy)")
+			}
+			if want := min(1, len(tc.stored)); feed.calls != want || feed.entries != len(tc.stored) {
+				t.Errorf("the feed was built %d times, last from %d entries; want %d from %d", feed.calls, feed.entries, want, len(tc.stored))
+			}
+		})
 	}
 }
 

@@ -240,8 +240,9 @@ func (*Tables) NewlySkipped(r *store.ReadTx, reason string) ([]string, error) {
 	var skipped [2]map[string]bool
 	for i := range fulls {
 		skipped[i] = map[string]bool{}
-		for _, s := range fulls[i].Skipped {
-			skipped[i][s.Arr] = s.Reason == reason
+		for j := range fulls[i].Skipped {
+			skip := &fulls[i].Skipped[j]
+			skipped[i][skip.Arr] = skip.Reason == reason
 		}
 	}
 	maps.DeleteFunc(skipped[0], func(arr string, failed bool) bool { return !failed || skipped[1][arr] })
