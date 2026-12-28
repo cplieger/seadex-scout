@@ -269,8 +269,11 @@ func rowQualifier(entry *seadex.Entry, d *align.Decision, announceable bool) Qua
 }
 
 // holdsOrMayHold reports whether d places a best on the unit or cannot rule one
-// out: aligned, a held best's older revision, or unverifiable.
+// out: aligned, partly so, a held best's older revision, or unverifiable.
 func holdsOrMayHold(d *align.Decision) bool {
+	if d.PartlyBest {
+		return true
+	}
 	switch d.Outcome {
 	case align.OutcomeAligned, align.OutcomeSuperseded, align.OutcomeUnverifiable:
 		return true

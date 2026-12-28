@@ -116,9 +116,7 @@ func (r *ownedRelease) setTitles(t *seadex.Torrent, info *EntryInfo, s0 *s0Decis
 		return
 	}
 	// Only a special gets special fields: answerSpecial serves season-0
-	// searches, and a positive-season item answers none. The decode's rule
-	// (dropUnservableTwin) decides what is kept, so a reload serves the
-	// specials this pass installs.
+	// searches, and a positive-season item answers none.
 	r.TwinFirst, r.TwinLast, r.TwinSeries = s0.run.first, s0.run.last, s0.series
 	r.URL, r.Size = classify.PublishURL(t), payload.TotalSize(t.Files)
 	r.dropUnservableTwin()

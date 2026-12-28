@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -151,7 +152,7 @@ func TestAnArrThatAnswersAgainGetsAFullCheckEarly(t *testing.T) {
 		}
 		h.write(t, func(tx *store.Tx) error {
 			return h.c.schema.health.ObserveArrWatch(tx, "radarr", healthstate.ArrWatchFacts{
-				Failure: &arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable}, FailingSince: h.clock.now(),
+				Failure: &arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable}, FailingSince: h.clock.now(), Failing: down,
 			}, h.clock.now())
 		})
 	}
@@ -180,6 +181,28 @@ func TestAnArrThatAnswersAgainGetsAFullCheckEarly(t *testing.T) {
 	want("once it is back", true)
 	full()
 	want("after a full check that read it", false)
+}
+
+// TestAQuickCheckThatRanAFullOneCountsAsOne: the first check after a restart is a
+// quick one that walks the library in its place. When Radarr was still starting then,
+// the next full check comes as soon as it answers.
+func TestAQuickCheckThatRanAFullOneCountsAsOne(t *testing.T) {
+	h := newImportHarness(t)
+	h.reopen(t, harnessOptions{})
+	h.runComposedExecutor(t)
+	h.clock.advance(time.Hour)
+	h.up.failLists(0, 0, http.StatusServiceUnavailable)
+	submit(t, h.c.ex, passes.KindQuick)
+	runs := h.runRows(t)
+	if last := runs[len(runs)-1]; last.Kind != passes.KindFull || !slices.Equal(unreadArrs(&last), []string{"radarr"}) {
+		t.Fatalf("the first check after the restart is recorded as %s with %v skipped, want a full one that could not read Radarr", last.Kind, last.Skipped)
+	}
+	h.clock.advance(5 * time.Minute)
+	h.up.failLists(0, 0, 0)
+	h.watchRound(t)
+	if !h.c.fullDue(t.Context(), h.clock.now()) {
+		t.Error("no full check is due once Radarr answers")
+	}
 }
 
 // submitAny runs req to its end, whatever it is.

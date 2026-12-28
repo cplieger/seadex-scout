@@ -34,6 +34,8 @@ func TestASeasonPartlyAtBestIsARowOfItsOtherEpisodes(t *testing.T) {
 		pairs  []align.Pair
 		groups []string
 		bySize bool
+
+		incomplete bool
 	}{
 		"the best release has them": {
 			best: []seadex.Torrent{all},
@@ -44,13 +46,13 @@ func TestASeasonPartlyAtBestIsARowOfItsOtherEpisodes(t *testing.T) {
 			want: VerdictBest, groups: []string{"g", "x"},
 		},
 		"the one that has them is on AnimeBytes, which is off": {
-			best: []seadex.Torrent{torrent("H", true, 2000, "Show - S01E01 [H].mkv"), hidden},
+			best: []seadex.Torrent{hidden}, incomplete: true,
 			want: verdictAlt, bySize: true, pairs: []align.Pair{{Season: 1, Episode: 2}, {Season: 1, Episode: 3}}, groups: []string{"x"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			row := New(Config{}).assess(&match.Match{
-				Entry: seadex.Entry{AniListID: 7, Torrents: append(tc.best, alt)},
+				Entry: seadex.Entry{AniListID: 7, Incomplete: tc.incomplete, Torrents: append(tc.best, alt)},
 				Item: &library.Item{
 					Arr: library.ArrSonarr, Title: "Show", HasFile: true, SeasonGroups: map[int][]string{1: {"g", "x"}},
 					SeasonEpisodes: map[int]map[int]library.Episode{1: {1: {File: 1}, 2: {File: 2}, 3: {File: 3}}},
@@ -60,6 +62,9 @@ func TestASeasonPartlyAtBestIsARowOfItsOtherEpisodes(t *testing.T) {
 				Arr:    library.ArrSonarr,
 				Record: mapping.Record{AniListID: 7, SeasonTvdb: 1, SeasonKind: mapping.SeasonPresent},
 			})
+			if row.Qualifier != "" {
+				t.Errorf("qualifier %q, want none: the copy holds a part of a best", row.Qualifier)
+			}
 			if row.Verdict != tc.want || row.BySize != tc.bySize || !slices.Equal(row.Pairs, tc.pairs) || !slices.Equal(row.Groups, tc.groups) {
 				t.Errorf("verdict %q of episodes %v from %v by size %v, want %q of %v from %v, %v", row.Verdict, row.Pairs, row.Groups, row.BySize, tc.want, tc.pairs, tc.groups, tc.bySize)
 			}

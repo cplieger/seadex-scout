@@ -106,6 +106,15 @@ type runRef struct {
 	closed bool
 }
 
+// runs is the kind of check r is: a quick check can run a full one in its place,
+// and is recorded as that.
+func (r Request) runs() Kind {
+	if r.ref != nil && r.ref.pipeline == PipelineFull {
+		return KindFull
+	}
+	return r.Kind
+}
+
 // Follow names the pipeline whose steps the pass runs, so each phase it
 // reaches gets its step and a phase in it its duration. A pass calls it
 // once, before its first Reached. A request the executor did not run

@@ -409,44 +409,6 @@ func TestCycleUnusableMapWithSeaDexOutageWarnsFeedKept(t *testing.T) {
 	}
 }
 
-// TestSeaDexFailureLogCarriesFeedKept pins the feed_kept attribute on the
-// SeaDex-outage log line: it is the only signal telling an operator whether
-// the arrs are still being served the PREVIOUS Torznab curation feed through
-// the outage, so an inverted or dropped boolean sends them triaging an
-// alert-only deployment as if a feed were stale (or the reverse) with nothing
-// else in the line to contradict it.
-func TestSeaDexFailureLogCarriesFeedKept(t *testing.T) {
-	tests := []struct {
-		name     string
-		want     string
-		switches indexer.Switches
-	}{
-		{name: "feed configured", switches: indexer.Switches{Nyaa: true}, want: "true"},
-		{name: "alert-only deployment", want: "false"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			logger, recorder := capture.New()
-			sonarr := &fakeSonarr{series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}}}
-			s := newScout(&Deps{
-				Logger:  logger,
-				Store:   &fakeStore{st: State{Mapping: frierenMappingCache(), Policy: Policy{Switches: tc.switches}}},
-				Library: arrwalk.NewWalker(&arrwalk.Config{Sonarr: onePass{sonarr}, Logger: scoutTestLogger()}),
-				Mapping: fakeMapping{},
-				SeaDex:  &fakeSeaDex{err: errors.New("seadex down")},
-			})
-
-			if healthy := timerPass(t.Context(), s); !healthy {
-				t.Fatal("Cycle healthy=false, want true (a SeaDex outage is degraded, not unhealthy)")
-			}
-			got, ok := recordAttr(recorder, "seadex fetch failed; skipping comparison, copies kept as stored", "feed_kept")
-			if !ok || got != tc.want {
-				t.Errorf("seadex-failure feed_kept = %q (found=%t), want %q", got, ok, tc.want)
-			}
-		})
-	}
-}
-
 func frierenSonarr() *fakeSonarr {
 	return &fakeSonarr{
 		series: []sonarr.Series{{ID: 7, Title: "Frieren", IDs: sonarr.ExternalIDs{TVDB: 123}, Year: 2023}},

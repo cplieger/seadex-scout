@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/cplieger/go/textsafe"
-	"github.com/cplieger/seadex-scout/internal/align"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/classify"
 	"github.com/cplieger/seadex-scout/internal/degradation"
@@ -749,27 +748,15 @@ func specialsUnread(items []library.Item) int {
 	return n
 }
 
-// splitFailedMatches partitions the match set around the model's placeholder rule
-// (library.Item.Comparable): a match linked to an item whose file data the walk
-// could not establish is excluded from the compare (its file state is missing,
-// not empty, so comparing would misread every recommendation as unmet), unless
-// align.Withholding withholds it, which needs no file data.
+// splitFailedMatches leaves out the matches whose copy the publish keeps as last
+// judged (partial): their file state is missing, not empty, so comparing would
+// misread every recommendation as unmet.
 func splitFailedMatches(matches []match.Match) []match.Match {
-	compared := make([]match.Match, 0, len(matches))
-	failed := false
-	for i := range matches {
-		if m := &matches[i]; m.InLibrary() && !m.Item.Comparable() {
-			failed = true
-			if align.Withholding(m.Item, m.AlignEntry()) == align.WithheldNone {
-				continue
-			}
-		}
-		compared = append(compared, matches[i])
-	}
-	if !failed {
+	keptAsJudged := func(m match.Match) bool { return m.InLibrary() && partial(&m) } //nolint:gocritic // hugeParam: slices' signature
+	if !slices.ContainsFunc(matches, keptAsJudged) {
 		return matches
 	}
-	return compared
+	return slices.DeleteFunc(slices.Clone(matches), keptAsJudged)
 }
 
 // mapUsable reports whether a compare or feed rebuild can proceed on the loaded
@@ -874,7 +861,7 @@ func (s *Scout) recordSeaDexFetch(ctx context.Context, st *State, errs cycleOutc
 		effect = "copies re-judged against the stored catalogue (stale_inputs)"
 	}
 	s.log.Warn("seadex fetch failed; "+effect,
-		attrError, logSafeUpstreamError(seaErr), "consecutive_seadex_failures", st.SeadexFailures, "feed_kept", st.Policy.Switches.Configured())
+		attrError, logSafeUpstreamError(seaErr), "consecutive_seadex_failures", st.SeadexFailures)
 }
 
 // seadexFacts is SeaDex's facts: st's catalogue streak, whether this

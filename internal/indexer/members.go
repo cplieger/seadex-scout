@@ -29,7 +29,7 @@ type ownedRelease struct {
 	// page URL and the payload size, are set beside them where they qualify
 	// the record to supply a catalogue row (servableRow, addTwin); whether the
 	// row renders is the row's own lookup's. Re-derived every pass, so nothing
-	// accumulates; the decode drops what cannot be served (dropUnservableTwin).
+	// accumulates; what cannot be served is dropped (dropUnservableTwin).
 	TwinSeries string `json:"twin_series,omitempty"`
 	URL        string `json:"url,omitempty"`
 	Size       int64  `json:"size,omitempty"`
@@ -52,10 +52,7 @@ type ownedRelease struct {
 // from: a twin title, a run within 1..maxTwinEpisode and a non-blank
 // series within the persisted cap. servableRow reports whether its catalogue
 // fields can be too: a page URL within the cap that is the record's own
-// tracker identity, and a non-negative size. They are the one rule for both
-// the pass that writes the fields (ownership) and the decode
-// (dropUnservableTwin), so the in-process install and a reload serve the
-// same specials.
+// tracker identity, and a non-negative size.
 func (r *ownedRelease) servableSpecial() bool {
 	runOK := r.TwinFirst >= 1 && r.TwinFirst <= r.TwinLast && r.TwinLast <= maxTwinEpisode
 	seriesOK := strings.TrimSpace(r.TwinSeries) != "" && len(r.TwinSeries) <= maxPersistedFieldBytes
@@ -88,8 +85,7 @@ func (r *ownedRelease) clearTwinSet() {
 	r.TwinSeries, r.URL, r.Size, r.TwinFirst, r.TwinLast = "", "", 0, 0, 0
 }
 
-// ownerKey is an AniList entry id in its persisted map-key form: JSON object keys
-// are strings, so the id is written as its decimal spelling.
+// ownerKey is an AniList entry id as the owner maps are keyed, its decimal spelling.
 func ownerKey(alID int) string { return strconv.Itoa(alID) }
 
 // projectCuration derives the search maps and the twin catalogue from the

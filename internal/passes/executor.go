@@ -183,7 +183,7 @@ type Work struct {
 
 func runningOf(req *Request) *Running {
 	ref := req.ref
-	return &Running{Started: ref.started, Kind: req.Kind, Phase: ref.phase, Step: ref.step, ID: ref.id}
+	return &Running{Started: ref.started, Kind: req.runs(), Phase: ref.phase, Step: ref.step, ID: ref.id}
 }
 
 // Work answers what runs and what waits now.
@@ -696,7 +696,7 @@ func (e *Executor) write(run uint64, op store.Op, fn func(tx *store.Tx) error) e
 func (e *Executor) record(req Request, f *Finish) Record {
 	ref := req.ref
 	rec := Record{
-		Queued: ref.queued, Started: ref.started, Kind: req.Kind, Trigger: req.Source,
+		Queued: ref.queued, Started: ref.started, Kind: req.runs(), Trigger: req.Source,
 		Phase: ref.phase, Step: ref.step, ID: ref.id,
 	}
 	if rec.Phase == "" {

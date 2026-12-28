@@ -178,7 +178,7 @@ var errFinished = errors.New("passes: the run is already finished")
 // it; the caller publishes that value only after tx commits. It refuses a
 // run already finished.
 func (t *Tables) Finish(tx *store.Tx, rec *Record) (Latest, error) {
-	n, err := t.write(tx, rec, `on conflict (id) do update set result = excluded.result, started_at = excluded.started_at,
+	n, err := t.write(tx, rec, `on conflict (id) do update set kind = excluded.kind, result = excluded.result, started_at = excluded.started_at,
 		finished_at = excluded.finished_at, body = excluded.body where finished_at = 0`)
 	if err == nil && n == 0 {
 		err = fmt.Errorf("%w: run %d", errFinished, rec.ID)

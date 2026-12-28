@@ -1153,6 +1153,7 @@ func TestMappingWorthPersisting(t *testing.T) {
 	}{
 		{name: "unchanged", mutate: func(*mapping.Cache) {}, want: false},
 		{name: "only_fetched_at_moved", mutate: func(c *mapping.Cache) { c.FetchedAt = time.Now() }, want: false},
+		{name: "read_by_another_build", mutate: func(c *mapping.Cache) { c.Build = "v3.0.0-dev.2" }, want: true},
 		{name: "tag_changed", mutate: func(c *mapping.Cache) { c.Tag = "v2026.10.17" }, want: true},
 		{name: "record_count_changed", mutate: func(c *mapping.Cache) { c.Records = append(c.Records, mapping.Record{AniListID: 2}) }, want: true},
 		{name: "refused_tag_moved", mutate: func(c *mapping.Cache) { c.RefusedTag = "v2026.10.17" }, want: true},

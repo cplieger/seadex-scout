@@ -260,12 +260,12 @@ func (s *Scout) saveTick(ctx context.Context, st *State, mapCache *mapping.Cache
 }
 
 // mappingWorthPersisting reports whether a refreshed mapping cache differs from
-// the persisted one in a way a future load would miss: the release tag plus a
-// size, and the refused tag with its reason. The fetch timestamp is excluded:
+// the persisted one in a way a future load would miss: the release tag with the
+// build that read it and a size, and the refused tag with its reason. The fetch timestamp is excluded:
 // almost every tick finds the same release and a fresh timestamp, so comparing
 // whole Cache values would persist on every tick.
 func mappingWorthPersisting(prev, next *mapping.Cache) bool {
-	return prev.Tag != next.Tag ||
+	return prev.Tag != next.Tag || prev.Build != next.Build ||
 		len(prev.Records) != len(next.Records) ||
 		prev.RefusedTag != next.RefusedTag ||
 		prev.RefusedReason != next.RefusedReason

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -58,6 +59,12 @@ type upstream struct {
 // it: through the one rule for such text, with u's own wire credentials
 // replaced too.
 func (u *upstream) text(s string) string { return u.redact(s, u.upstreamSecrets()...) }
+
+// quoted reports whether s, upstream-written text, holds one of u's own wire
+// credentials or an address, which can hold another.
+func (u *upstream) quoted(s string) bool {
+	return strings.Contains(s, "://") || slices.ContainsFunc(u.upstreamSecrets(), func(secret string) bool { return secret != "" && strings.Contains(s, secret) })
+}
 
 // call runs fn once, as a call of u's class on its binding when it has one.
 func (u *upstream) call(ctx context.Context, fn func(context.Context) error) error {

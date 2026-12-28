@@ -133,6 +133,11 @@ func (c *Comparer) silentOutcome(m *match.Match, heldAtBest bool) (NoAction, Fil
 	if by := c.hidingFilter(&m.Entry, &ed, heldAtBest); by != "" {
 		return NoneFiltered, by
 	}
+	if slices.ContainsFunc(ed.From, func(i int) bool { _, _, kept := c.bestFate(&m.Entry, &m.Entry.Torrents[i]); return kept }) {
+		// One that can be had has some of the episodes at least, and the copy is at
+		// best among those the filters keep.
+		return NoneAtBest, ""
+	}
 	return NoneUnobtainable, ""
 }
 

@@ -1,6 +1,7 @@
 package compare
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"testing"
@@ -160,19 +161,31 @@ func TestAPartlyBestSeasonNamesWhatHidesTheRest(t *testing.T) {
 	for i := range remux.Files {
 		remux.Files[i].Name = strings.Replace(remux.Files[i].Name, "(1080p", "(BD Remux 1080p", 1)
 	}
+	first := remux
+	first.Files = slices.Clone(remux.Files[:1])
+	first.Files[0].Length++
+	fromRemux := partlyHeld("subsplease")
+	fromRemux.FileBytes[106] = first.Files[0].Length
 	for name, tc := range map[string]struct {
+		item   *library.Item
 		cfg    Config
 		rest   seadex.Torrent
+		more   []seadex.Torrent
 		code   string
 		filter Filter
 	}{
+		"one that can be had has all but the episode held from a remux, which is left out": {
+			item: fromRemux, cfg: Config{Filter: filter.Options{ExcludeRemux: true}}, rest: first,
+			more: []seadex.Torrent{from("MTBB", "Nyaa", "https://nyaa.si/view/9", pack(7, 12, 3))}, code: "none_at_best",
+		},
 		"a remux, left out":                                          {cfg: Config{Filter: filter.Options{ExcludeRemux: true}}, rest: remux, code: "none_filtered", filter: FilterRemux},
 		"on AnimeBytes, which is off":                                {rest: from("PMR", "AB", "/torrents.php?id=1&torrentid=2", pack(6, 12, 2)), code: "none_filtered", filter: FilterAnimeBytes},
 		"on a tracker with no link":                                  {cfg: Config{AnimeBytes: true}, rest: from("X", "Unknown", "https://example.invalid/7", pack(6, 12, 2)), code: "none_unobtainable"},
 		"in no release: the rest is at best as far as anybody knows": {rest: from("X", "Nyaa", "https://nyaa.si/view/8", pack(6, 11, 2)), code: "none_at_best"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := New(tc.cfg).Compare(seasonMatch(partlyHeld("subsplease"), pack(1, 5, 1), tc.rest))
+			item := cmp.Or(tc.item, partlyHeld("subsplease"))
+			got := New(tc.cfg).Compare(seasonMatch(item, append(tc.more, pack(1, 5, 1), tc.rest)...))
 			if len(got) != 1 || got[0].Code() != tc.code || got[0].Filter != tc.filter {
 				t.Errorf("outcomes %+v, want %s by %q", got, tc.code, tc.filter)
 			}

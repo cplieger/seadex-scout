@@ -498,8 +498,8 @@ func (h *harvester) harvestCandidate(ctx context.Context, u *upstream, g harvest
 		return failure, true
 	}
 	for i := range results {
-		if title := results[i].Title; u.text(title) != title {
-			results[i].Title = "" // unusable: it quotes a secret or an address, and titles are stored
+		if u.quoted(results[i].Title) {
+			results[i].Title = "" // unusable, since titles are stored
 		}
 	}
 	matched, rejected, pendingRejected, unusable := matchHarvest(results, g.scope, r.index, r.titles, r.showTitles, g.keys)

@@ -1651,10 +1651,10 @@ func (c *composed) fullDue(ctx context.Context, now time.Time) bool {
 }
 
 // arrBack reports whether an arr whose library read failed in the last full
-// check answers now: the arr watch heard it come back since, or that read was
-// its first to fail and the watch, which has looked since, hears it. So a
-// library that cannot be read while its arr answers is read once more and then
-// waits for the daily check.
+// check answers now: the arr watch heard it come back since, after minutes of
+// silence, or that read was its first to fail and the watch, which has looked
+// since, hears it. So a library that cannot be read while its arr answers is read
+// once more and then waits for the daily check.
 func (c *composed) arrBack(ctx context.Context, now time.Time) (back bool) {
 	err := c.db.db.View(ctx, func(r *store.ReadTx) error {
 		fulls, err := c.schema.runs.LastFulls(r)

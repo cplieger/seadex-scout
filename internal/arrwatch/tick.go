@@ -173,7 +173,9 @@ func (w *Watch) observe(ctx context.Context, arr string, start time.Time, err er
 	case known && prev.Failure == nil:
 		return nil
 	case known:
-		next.AnswersSince = start
+		if prev.Failing {
+			next.AnswersSince = start
+		}
 		line = func(tx *store.Tx) { tx.Line(slog.LevelInfo, "arr status reads answer again", "arr", arr) }
 	}
 	return w.st.Write(ctx, OpTick, func(tx *store.Tx) error {
