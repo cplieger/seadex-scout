@@ -57,7 +57,7 @@ func (m *Metrics) WatchFeed(st *store.Store, t *Tables, reads func() []FeedRead)
 // feedSources are the usable feed keys' names by id and the enabled arrs,
 // from one read of st.
 func (t *Tables) feedSources(ctx context.Context, st *store.Store) (names map[uint64]string, arrs []string, err error) {
-	err = st.View(ctx, func(r *bolttable.ReadTx) error {
+	err = st.View(ctx, func(r *store.ReadTx) error {
 		keys, kerr := t.FeedKeys.List(r)
 		if kerr != nil {
 			return kerr

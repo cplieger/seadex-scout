@@ -1,22 +1,17 @@
 package healthstate
 
 import (
-	"encoding/binary"
-	"errors"
-	"fmt"
 	"log/slog"
 	"time"
 
-	"github.com/cplieger/bolttable"
-	"github.com/cplieger/go/measure/v3"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 	"github.com/cplieger/seadex-scout/internal/logattr"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
 
-// Condition is a component's stored condition. Failure is the arr failure
-// that set the state or last changed its class, for an arr component.
+// Condition is a component's state as its facts give it at one moment.
+// Failure is the arr failure behind it, for an arr component.
 type Condition struct {
 	Since   time.Time
 	ID      string
@@ -25,510 +20,190 @@ type Condition struct {
 	Failure arrwalk.ArrFailure
 }
 
-// Episode is one problem episode. Ended is zero while it is open.
-type Episode struct {
-	Started   time.Time
-	Ended     time.Time
-	Component string
-	Arr       string
-	Reason    string
-	Condition degradation.Condition
-	Worst     State
-	Failure   arrwalk.ArrFailure
-	ID        uint64
-	Seq       uint64
-}
+// SecondFactorSwitch reads whether the Security part, as r holds it, has
+// the second factor off.
+type SecondFactorSwitch func(r *store.ReadTx) (off bool, err error)
 
-// Tables are the health namespace's tables, defined by Declare.
+// Tables is the one writer of the health facts.
 type Tables struct {
-	conditions   *bolttable.Table[[]byte, conditionRow]
-	observations *bolttable.Table[[]byte, observationRow]
-	problems     *bolttable.Table[uint64, problemRow]
-	byOpen       *bolttable.Index[uint64, problemRow]
-	byEnded      *bolttable.Index[uint64, problemRow]
-	byComponent  *bolttable.Index[uint64, problemRow]
-	bySeq        *bolttable.Index[uint64, problemRow]
-
 	secondFactorOff SecondFactorSwitch
 	// redact is the arr text rule every stored failure goes through.
 	redact arrwalk.Redact
 }
 
-// Declare defines the health tables on s. The credentials component reads
-// the second-factor switch through secondFactorOff, and every arr failure
-// is stored with its arr text through redact.
-func Declare(s *store.Schema, secondFactorOff SecondFactorSwitch, redact arrwalk.Redact) (*Tables, error) {
-	if secondFactorOff == nil {
-		return nil, errors.New("healthstate: nil second-factor switch")
-	}
-	if redact == nil {
-		return nil, errors.New("healthstate: nil arr text rule")
-	}
-	t := &Tables{secondFactorOff: secondFactorOff, redact: redact}
-	var err error
-	if t.conditions, err = store.Define[[]byte, conditionRow](s, store.Conditions, bolttable.BytesKey{}, 1); err != nil {
-		return nil, err
-	}
-	if t.observations, err = store.Define[[]byte, observationRow](s, store.Observations, bolttable.BytesKey{}, 1); err != nil {
-		return nil, err
-	}
-	if t.problems, err = store.Define[uint64, problemRow](s, store.Problems, bolttable.Uint64Key{}, 1); err != nil {
-		return nil, err
-	}
-	if t.byOpen, err = bolttable.DefineIndex(t.problems, "problems.by_open", bolttable.IndexOptions{Unique: true, Version: 1}, openEntries); err != nil {
-		return nil, err
-	}
-	if t.byEnded, err = bolttable.DefineIndex(t.problems, "problems.by_ended", bolttable.IndexOptions{Version: 1}, endedEntries); err != nil {
-		return nil, err
-	}
-	if t.byComponent, err = bolttable.DefineIndex(t.problems, "problems.by_component", bolttable.IndexOptions{Version: 1}, componentEntries); err != nil {
-		return nil, err
-	}
-	if t.bySeq, err = bolttable.DefineIndex(t.problems, "problems.by_seq", bolttable.IndexOptions{Unique: true, Version: 1}, seqEntries); err != nil {
-		return nil, err
-	}
-	return t, nil
+// New returns the health tables. The credentials component reads the
+// second-factor switch through secondFactorOff, and every arr failure is
+// stored with its arr text through redact.
+func New(secondFactorOff SecondFactorSwitch, redact arrwalk.Redact) *Tables {
+	return &Tables{secondFactorOff: secondFactorOff, redact: redact}
 }
 
-func openEntries(_ uint64, v *problemRow) []bolttable.Entry {
-	if v.Ended != 0 {
-		return nil
-	}
-	return []bolttable.Entry{{Key: []byte(v.Component)}}
+// row is one component as stored: since is when its facts first gave the
+// state they give, and told with toldAt the trouble a log line has told of.
+type row struct {
+	facts  Facts
+	since  time.Time
+	toldAt time.Time
+	id     string
+	told   State
 }
 
-func endedEntries(_ uint64, v *problemRow) []bolttable.Entry {
-	if v.Ended == 0 {
-		return nil
+const selectRows = "select component, facts, since_at, told, told_at from health "
+
+func scanRow(scan store.Scan) (w row, err error) {
+	var facts string
+	var since, toldAt store.Millis
+	if err = scan(&w.id, &facts, &since, &w.told, &toldAt); err != nil {
+		return w, err
 	}
-	return []bolttable.Entry{{Key: be64(uint64(v.Ended))}} //nolint:gosec // a stored time is after the epoch
+	w.since, w.toldAt = since.Time(), toldAt.TimeOrZero()
+	w.facts, err = decodeFacts(w.id, facts)
+	return w, err
 }
 
-func componentEntries(_ uint64, v *problemRow) []bolttable.Entry {
-	return []bolttable.Entry{{Key: append(componentPrefix(v.Component), be64(uint64(v.Started))...)}} //nolint:gosec // as above
+func load(r *store.ReadTx, id string) (row, bool, error) {
+	return store.One(r, scanRow, selectRows+"where component = ?", id)
 }
 
-func seqEntries(id uint64, v *problemRow) []bolttable.Entry {
-	return []bolttable.Entry{{Key: store.SeqKey(store.SeqPos{Seq: v.Seq, ID: id})}}
+// factsOf reads component id's stored facts, the zero F for none.
+func factsOf[F any](r *store.ReadTx, id string) (F, error) {
+	f, _, err := store.One(r, store.Body[F], "select facts from health where component = ?", id)
+	return f, err
 }
 
-// errMissingEpisode is a by_seq entry naming no health.problems row. Its
-// text carries bolttable's ": table <name>," shape, which store.View reads
-// to mark health.problems corrupt (store corruptTable).
-var errMissingEpisode = fmt.Errorf("%w: table %s.%s, an index entry names no row", bolttable.ErrCorrupt, store.Problems.Namespace.Name, store.Problems.Name)
-
-// BySeq calls fn for each problem episode in rg, a store.SeqRange, in its
-// order, until fn returns false. An index entry whose row is gone fails
-// the scan with bolttable.ErrCorrupt naming health.problems.
-func (t *Tables) BySeq(r *bolttable.ReadTx, rg *bolttable.Range, fn func(*Episode) (bool, error)) error {
-	return t.bySeq.Scan(r, *rg, func(_ []byte, epID uint64, _ []byte) (bool, error) {
-		e, found, err := t.Episode(r, epID)
-		if err != nil {
-			return false, err
-		}
-		if !found {
-			return false, errMissingEpisode
-		}
-		return fn(&e)
-	})
+// condition is what w's facts give at now.
+func (w *row) condition(now time.Time) Condition {
+	j := w.facts.judge(now)
+	c := Condition{Since: w.since, ID: w.id, Verdict: j.Verdict, Arr: arrOf(w.id)}
+	if !j.since.IsZero() {
+		c.Since = j.since
+	}
+	if j.failure != nil {
+		c.Failure = *j.failure
+	}
+	return c
 }
 
-// componentPrefix is a by_component key's component part, length-prefixed
-// so one id's scan never meets a longer id it prefixes.
-func componentPrefix(id string) []byte {
-	return append(binary.BigEndian.AppendUint16(nil, uint16(len(id))), id...) //nolint:gosec // ids are short
+// arrOf is the arr component id is about, "" for none.
+func arrOf(id string) string {
+	if kind, key, err := ParseComponentID(id); err == nil && (kind == KindArr || kind == KindArrWatch) {
+		return key
+	}
+	return ""
 }
 
-func be64(v uint64) []byte { return binary.BigEndian.AppendUint64(nil, v) }
-
-// ObserveScout writes the scout component from f at f.Now.
-func (t *Tables) ObserveScout(tx *store.Tx, f *ScoutFacts) (Verdict, error) {
-	v := Scout(*f)
-	obs := observationRow{Scout: scoutObs{LastRun: f.LastRun, LastCompletedFull: millisOrZero(f.LastCompletedFull)}}
-	return v, t.observe(tx, ComponentID(KindScout, ""), "", v, nil, &obs, f.Now)
-}
-
-// ObserveArr writes arr's walk component from f at now; failure is the
-// failed walk's class, nil when the walk did not fail.
-func (t *Tables) ObserveArr(tx *store.Tx, arr string, f ArrFacts, failure *arrwalk.ArrFailure, now time.Time) (Verdict, error) {
-	v := Arr(f)
-	obs := observationRow{Arr: arrObsOf(&f, t.redact), Read: arrRead(&f)}
-	return v, t.observe(tx, ComponentID(KindArr, arr), arr, v, failure, &obs, now)
-}
-
-// ObserveSeaDex writes SeaDex's component from f at now.
-func (t *Tables) ObserveSeaDex(tx *store.Tx, f SeaDexFacts, now time.Time) (Verdict, error) {
-	v := SeaDex(f)
-	obs := observationRow{SeaDex: seadexObs{
-		CatalogueFailures: f.CatalogueFailures, LastFailed: f.LastFailed,
-		Unreachable: f.Unreachable, UnreachableEscalated: f.UnreachableEscalated,
-		Oversize: f.Oversize, OversizeEscalated: f.OversizeEscalated,
-	}, Read: seadexRead(&f)}
-	return v, t.observe(tx, ComponentID(KindSeaDex, ""), "", v, nil, &obs, now)
-}
-
-// ObserveAniList writes AniList's component from f at now.
-func (t *Tables) ObserveAniList(tx *store.Tx, f AniListFacts, now time.Time) (Verdict, error) {
-	v := AniList(f)
-	obs := observationRow{AniList: anilistObs{DegradedStreak: f.DegradedStreak, PassDegraded: f.PassDegraded, PenaltyActive: f.PenaltyActive}, Read: readWhole}
-	if f.PassDegraded {
-		obs.Read = readObs{State: measure.ReadPartial, Reason: reasonLookupsIncomplete}
-	}
-	return v, t.observe(tx, ComponentID(KindAniList, ""), "", v, nil, &obs, now)
-}
-
-// ObserveMapping writes the mapping component from facts at now, which is the
-// rule's Now. The stored read's time is the last good check a restarted
-// process knows, so LastGood is the later of the two, and the open problem
-// episode's start is the rule's RunStart, which survives a restart and the
-// Degraded-to-Failing step.
-func (t *Tables) ObserveMapping(tx *store.Tx, facts *MappingFacts, now time.Time) (Verdict, error) {
-	f := *facts
-	id := ComponentID(KindMapping, "")
-	old, found, err := t.observations.Get(tx.Read(), []byte(id))
-	if err != nil {
-		return Verdict{}, err
-	}
-	if at := timeOrZero(old.Read.AsOf); found && at.After(f.LastGood) {
-		f.LastGood = at
-	}
-	ep, open, err := t.OpenEpisode(tx.Read(), id)
-	if err != nil {
-		return Verdict{}, err
-	}
-	f.RunStart = time.Time{}
-	if open {
-		f.RunStart = ep.Started
-	}
-	f.Now = now
-	v := Mapping(f)
-	obs := observationRow{Mapping: mappingObs{Refused: f.Refused}, Read: readWhole}
-	if f.Refused {
-		obs.Read = readObs{State: measure.ReadBlind, Reason: reasonMappingStale}
-	}
-	return v, t.observe(tx, id, "", v, nil, &obs, now)
-}
-
-// ObserveIndexer writes the indexer listener's component from f at now.
-func (t *Tables) ObserveIndexer(tx *store.Tx, f IndexerFacts, now time.Time) (Verdict, error) {
-	v := Indexer(f)
-	return v, t.observe(tx, ComponentID(KindIndexer, ""), "", v, nil, &observationRow{}, now)
-}
-
-// observe stores v as component id's state at now. The condition is
-// rewritten when the verdict changes (since moves to now), or while it
-// stands when the failure's class changes (since stays); the problem episode
-// opens, worsens or ends in the same transaction. obs replaces the
-// observation row only when a fact other than its two times differs (arch
-// 3.3), so the times are those of the write that last changed a fact.
-func (t *Tables) observe(tx *store.Tx, id, arr string, v Verdict, failure *arrwalk.ArrFailure, obs *observationRow, now time.Time) error {
-	r := tx.Read()
-	key := []byte(id)
-	var fail failureRow
-	if v.State.Problem() && failure != nil {
-		fail = failureRowOf(failure, t.redact)
-	}
-	cur, found, err := t.conditions.Get(r, key)
-	if err != nil {
-		return err
-	}
-	next := conditionRow{
-		State: v.State, Reason: v.Reason, Condition: string(v.Condition),
-		Arr: arr, Failure: fail, Since: store.MillisOf(now),
-	}
-	switch {
-	case !found || cur.State != next.State || cur.Reason != next.Reason || cur.Condition != next.Condition:
-		err = t.conditions.Put(tx.Tx, key, &next)
-	case cur.Failure.class() != fail.class():
-		next.Since = cur.Since
-		err = t.conditions.Put(tx.Tx, key, &next)
-	}
-	if err != nil {
-		return err
-	}
-	if epErr := t.episode(tx, id, arr, v, &fail, now); epErr != nil {
-		return epErr
-	}
-	old, found, err := t.observations.Get(r, key)
-	if err != nil {
-		return err
-	}
-	if !obs.stamp(&old, found, v, store.MillisOf(now)) {
-		return nil
-	}
-	return t.observations.Put(tx.Tx, key, obs)
-}
-
-// stamp sets o's read and times as stored over old at now and reports
-// whether o must be written: only a changed fact moves ChangedAt and OKAt.
-func (o *observationRow) stamp(old *observationRow, found bool, v Verdict, now store.Millis) bool {
-	o.Read = o.Read.next(old.Read, now)
-	if found && old.sameFacts(o) {
-		o.ChangedAt, o.OKAt = old.ChangedAt, old.OKAt
-		return old.Read != o.Read
-	}
-	o.ChangedAt, o.OKAt = now, old.OKAt
-	if v.State == OK {
-		o.OKAt = now
-	}
-	return true
-}
-
-// episode opens component id's problem episode when v is a problem and none
-// is open, worsens the open one when v is worse than its worst, and ends it
-// when v is no problem. Each write stamps the transaction's seq; nothing
-// else changes an episode.
-func (t *Tables) episode(tx *store.Tx, id, arr string, v Verdict, fail *failureRow, now time.Time) error {
-	r := tx.Read()
-	epID, _, open, err := t.byOpen.Lookup(r, []byte(id))
-	if err != nil {
-		return err
-	}
-	var row problemRow
-	msg := "problem started"
-	switch {
-	case !open && !v.State.Problem():
-		return nil
-	case !open:
-		if epID, err = t.problems.NextID(tx.Tx); err != nil {
-			return err
-		}
-		row = problemRow{
-			Component: id, Arr: arr, Reason: v.Reason, Condition: string(v.Condition),
-			Worst: v.State, Failure: *fail, Started: store.MillisOf(now),
-		}
-	default:
-		var found bool
-		if row, found, err = t.problems.Get(r, epID); err != nil {
-			return err
-		}
-		if !found {
-			return fmt.Errorf("healthstate: open episode %d of %s has no row", epID, id)
-		}
-		switch {
-		case !v.State.Problem():
-			row.Ended, msg = store.MillisOf(now), "problem ended"
-		case v.State.rank() > row.Worst.rank():
-			row.Worst, row.Reason, row.Condition, row.Failure = v.State, v.Reason, string(v.Condition), *fail
-			msg = "problem worsened"
-		default:
-			return nil
-		}
-	}
-	if row.Seq, err = tx.Seq(); err != nil {
-		return err
-	}
-	row.Failure = row.Failure.redacted(t.redact)
-	if err := t.problems.Put(tx.Tx, epID, &row); err != nil {
-		return err
-	}
-	problemLine(tx, msg, &row)
-	return nil
-}
-
-// problemLine queues msg about episode row: WARN while it is Degraded,
-// ERROR while Failing, INFO once it ended, with how long it lasted. The
-// episode names its lasting condition by the problem_active label's code,
-// any other reason as its fault, and an arr failure by its class
-// attributes, so an unsupported arr API reads as class
-// arr_unsupported with its reason.
-func problemLine(tx *store.Tx, msg string, row *problemRow) {
-	level := slog.LevelInfo
-	switch {
-	case row.Ended != 0:
-	case row.Worst == Failing:
-		level = slog.LevelError
-	default:
-		level = slog.LevelWarn
-	}
-	args := []any{"component", row.Component}
-	if row.Arr != "" {
-		args = append(args, "arr", logattr.Text(row.Arr))
-	}
-	if row.Condition != "" {
-		args = append(args, degradation.AttrCondition, row.Condition)
-	} else {
-		args = append(args, "fault", row.Reason)
-	}
-	if row.Failure.Code != "" {
-		args = append(args, slog.Group("failure", arrwalk.LogAttrs(row.Failure.failure(), true)...))
-	}
-	if row.Ended != 0 {
-		args = append(args, "duration_ms", int64(row.Ended-row.Started))
-	}
-	tx.Line(level, msg, args...)
-}
-
-func millisOrZero(t time.Time) store.Millis {
-	if t.IsZero() {
-		return 0
-	}
-	return store.MillisOf(t)
-}
-
-func timeOrZero(m store.Millis) time.Time {
-	if m == 0 {
-		return time.Time{}
-	}
-	return m.Time()
-}
-
-// Condition reads component id's condition.
-func (t *Tables) Condition(r *bolttable.ReadTx, id string) (c Condition, found bool, err error) {
-	row, found, err := t.conditions.Get(r, []byte(id))
+// Condition is component id's condition at now; found is false while it was
+// never observed.
+func (*Tables) Condition(r *store.ReadTx, id string, now time.Time) (c Condition, found bool, err error) {
+	w, found, err := load(r, id)
 	if err != nil || !found {
 		return Condition{}, found, err
 	}
-	return row.condition(id), true, nil
+	return w.condition(now), true, nil
 }
 
-// Conditions reads every stored condition, ascending by component id: one
-// per component the configuration holds that has been observed.
-func (t *Tables) Conditions(r *bolttable.ReadTx) ([]Condition, error) {
-	var out []Condition
-	err := t.conditions.Scan(r, bolttable.Range{}, func(k []byte, row *conditionRow) (bool, error) {
-		out = append(out, row.condition(string(k)))
-		return true, nil
-	})
-	return out, err
-}
-
-func (row *conditionRow) condition(id string) Condition {
-	return Condition{
-		Since: row.Since.Time(), ID: id, Arr: row.Arr,
-		Verdict: Verdict{State: row.State, Reason: row.Reason, Condition: degradation.Condition(row.Condition)},
-		Failure: row.Failure.failure(),
-	}
-}
-
-// OpenEpisode reads component id's open problem episode.
-func (t *Tables) OpenEpisode(r *bolttable.ReadTx, id string) (e Episode, found bool, err error) {
-	epID, _, found, err := t.byOpen.Lookup(r, []byte(id))
-	if err != nil || !found {
-		return Episode{}, false, err
-	}
-	return t.Episode(r, epID)
-}
-
-// Episodes reads component id's problem episodes, newest first.
-func (t *Tables) Episodes(r *bolttable.ReadTx, id string) ([]Episode, error) {
-	var ids []uint64
-	err := t.byComponent.Scan(r, bolttable.Range{Prefix: componentPrefix(id), Reverse: true}, func(_ []byte, epID uint64, _ []byte) (bool, error) {
-		ids = append(ids, epID)
-		return true, nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]Episode, 0, len(ids))
-	for _, epID := range ids {
-		e, found, err := t.Episode(r, epID)
+// Conditions is every observed component's condition at now, ascending by
+// component id.
+func (*Tables) Conditions(r *store.ReadTx, now time.Time) ([]Condition, error) {
+	return store.All(r, func(scan store.Scan) (Condition, error) {
+		w, err := scanRow(scan)
 		if err != nil {
-			return nil, err
+			return Condition{}, err
 		}
-		if found {
-			out = append(out, e)
-		}
-	}
-	return out, nil
+		return w.condition(now), nil
+	}, selectRows+"order by component")
 }
 
-// Episode reads problem episode epID, found false once the prune removed it.
-func (t *Tables) Episode(r *bolttable.ReadTx, epID uint64) (Episode, bool, error) {
-	row, found, err := t.problems.Get(r, epID)
-	if err != nil || !found {
-		return Episode{}, found, err
-	}
-	return Episode{
-		Started: row.Started.Time(), Ended: timeOrZero(row.Ended), Component: row.Component, Arr: row.Arr,
-		Reason: row.Reason, Condition: degradation.Condition(row.Condition), Worst: row.Worst,
-		Failure: row.Failure.failure(), ID: epID, Seq: row.Seq,
-	}, true, nil
-}
-
-// ArrFacts reads arr's stored walk facts, the zero value before its first
-// full check.
-func (t *Tables) ArrFacts(r *bolttable.ReadTx, arr string) (ArrFacts, error) {
-	row, _, err := t.observations.Get(r, []byte(ComponentID(KindArr, arr)))
+// observe stores f as component id's facts at now, and tells the log of a
+// trouble that starts, worsens or ends with them.
+func observe(tx *store.Tx, id string, f Facts, now time.Time) error {
+	old, had, err := load(tx.Read(), id)
 	if err != nil {
-		return ArrFacts{}, err
+		return err
 	}
-	return row.Arr.facts(), nil
-}
-
-// SeaDexFacts reads SeaDex's stored facts.
-func (t *Tables) SeaDexFacts(r *bolttable.ReadTx) (SeaDexFacts, error) {
-	row, found, err := t.observations.Get(r, []byte(ComponentID(KindSeaDex, "")))
-	if err != nil || !found {
-		return SeaDexFacts{}, err
-	}
-	o := row.SeaDex
-	return SeaDexFacts{
-		CatalogueFailures: o.CatalogueFailures, Observed: true, LastFailed: o.LastFailed,
-		Unreachable: o.Unreachable, UnreachableEscalated: o.UnreachableEscalated,
-		Oversize: o.Oversize, OversizeEscalated: o.OversizeEscalated,
-	}, nil
-}
-
-// AniListFacts reads AniList's stored facts.
-func (t *Tables) AniListFacts(r *bolttable.ReadTx) (AniListFacts, error) {
-	row, found, err := t.observations.Get(r, []byte(ComponentID(KindAniList, "")))
-	if err != nil || !found {
-		return AniListFacts{}, err
-	}
-	o := row.AniList
-	return AniListFacts{DegradedStreak: o.DegradedStreak, Observed: true, PassDegraded: o.PassDegraded, PenaltyActive: o.PenaltyActive}, nil
-}
-
-// ProblemsKept is how long an ended problem episode is kept.
-const ProblemsKept = 90 * 24 * time.Hour
-
-// pruneBatch is the most rows one retention call deletes.
-const pruneBatch = 1000
-
-// Prune is health.problems' retention function: it deletes up to pruneBatch
-// episodes that ended more than ProblemsKept before now, and never an open
-// one.
-func (t *Tables) Prune(tx *store.Tx, now time.Time) (more bool, err error) {
-	cutoff := store.MillisOf(now.Add(-ProblemsKept))
-	if cutoff <= 0 {
-		return false, nil
-	}
-	ids := make([]uint64, 0, pruneBatch)
-	to := be64(uint64(cutoff))
-	err = t.byEnded.Scan(tx.Read(), bolttable.Range{To: to}, func(_ []byte, epID uint64, _ []byte) (bool, error) {
-		if len(ids) == pruneBatch {
-			more = true
-			return false, nil
-		}
-		ids = append(ids, epID)
-		return true, nil
-	})
-	if err != nil {
-		return false, err
-	}
-	for _, epID := range ids {
-		if _, err := t.problems.Delete(tx.Tx, epID); err != nil {
-			return false, err
+	j := f.judge(now)
+	next := row{id: id, facts: f, since: now, told: old.told, toldAt: old.toldAt}
+	was := judged{Verdict: Verdict{State: Unknown}}
+	if had {
+		if was = old.facts.judge(now); was.Verdict == j.Verdict {
+			next.since = old.since
 		}
 	}
-	return more, nil
+	switch {
+	case j.State.rank() > old.told.rank():
+		msg := "problem worsened"
+		if old.told == "" {
+			msg, next.toldAt = "problem started", now
+			if !j.since.IsZero() {
+				next.toldAt = j.since
+			}
+		}
+		next.told = j.State
+		problemLine(tx, msg, id, &j)
+	case !j.State.Problem():
+		old.ended(tx, &was, now)
+		next.told, next.toldAt = "", time.Time{}
+	}
+	_, err = tx.ExecFor([]string{store.TopicHealth}, `insert into health (component, facts, since_at, told, told_at) values (?, ?, ?, ?, ?)
+		on conflict (component) do update set facts = excluded.facts, since_at = excluded.since_at, told = excluded.told, told_at = excluded.told_at
+		where (facts, since_at, told, told_at) <> (excluded.facts, excluded.since_at, excluded.told, excluded.told_at)`,
+		id, store.JSON(f), store.MillisOf(next.since), string(next.told), store.MillisOrZero(next.toldAt))
+	return err
 }
 
-// Unconfigure removes each component in ids from the health tables: its
-// condition and observation rows are deleted and its open problem episode
-// ends at now. The settings save that takes a component out of the
-// configuration calls it inside its own transaction.
-func (t *Tables) Unconfigure(tx *store.Tx, ids []string, now time.Time) error {
+// ended tells the log at now that w's trouble, last judged was, is over,
+// when a line told of one.
+func (w *row) ended(tx *store.Tx, was *judged, now time.Time) {
+	if w.told != "" {
+		tx.Line(slog.LevelInfo, "problem ended", append(problemArgs(w.id, was), "duration_ms", now.Sub(w.toldAt).Milliseconds())...)
+	}
+}
+
+// problemLine queues msg about component id: WARN while it is Degraded,
+// ERROR while Failing.
+func problemLine(tx *store.Tx, msg, id string, j *judged) {
+	level := slog.LevelWarn
+	if j.State == Failing {
+		level = slog.LevelError
+	}
+	tx.Line(level, msg, problemArgs(id, j)...)
+}
+
+// problemArgs names a component's trouble: its lasting condition by the
+// problem_active label's code, any other reason as its fault, and an arr
+// failure by its class attributes, so an unsupported arr API reads as class
+// arr_unsupported with its reason.
+func problemArgs(id string, j *judged) []any {
+	args := []any{"component", id}
+	if arr := arrOf(id); arr != "" {
+		args = append(args, "arr", logattr.Text(arr))
+	}
+	if j.Condition != "" {
+		args = append(args, degradation.AttrCondition, string(j.Condition))
+	} else {
+		args = append(args, "fault", j.Reason)
+	}
+	if j.failure != nil {
+		args = append(args, slog.Group("failure", arrwalk.LogAttrs(*j.failure, true)...))
+	}
+	return args
+}
+
+// Unconfigure removes each component in ids at now, telling the log that a
+// trouble it had is over. The settings save that takes a component out of
+// the configuration calls it inside its own transaction.
+func (*Tables) Unconfigure(tx *store.Tx, ids []string, now time.Time) error {
 	for _, id := range ids {
-		key := []byte(id)
-		if _, err := t.conditions.Delete(tx.Tx, key); err != nil {
+		old, found, err := load(tx.Read(), id)
+		if err != nil {
 			return err
 		}
-		if _, err := t.observations.Delete(tx.Tx, key); err != nil {
-			return err
+		if !found {
+			continue
 		}
-		if err := t.episode(tx, id, "", Verdict{State: NotConfigured}, &failureRow{}, now); err != nil {
+		was := old.facts.judge(now)
+		old.ended(tx, &was, now)
+		if _, err := tx.ExecFor([]string{store.TopicHealth}, "delete from health where component = ?", id); err != nil {
 			return err
 		}
 	}

@@ -48,33 +48,33 @@ const badCredentials = "Incorrect user credentials"
 // item is one Torznab feed release in the WIRE vocabulary - the fields parsed from
 // a Prowlarr result plus the SeaDex download-volume-factor marker this feed adds.
 type item struct {
-	PubDate time.Time
-	Title   string
+	PubDate time.Time `json:"pub_date,omitzero"`
+	Title   string    `json:"title,omitempty"`
 	// GUID is the identity the arrs record: a journal item's SeaDex tracker
 	// link, a served search result's searchIdentity, a twin's twinGUID of its
 	// original's or, for a catalogue twin, of the SeaDex tracker link. A parsed
 	// upstream GUID and InfoURL are only curation evidence until markAndDedupe
 	// replaces both.
-	GUID                 string
-	InfoURL              string
-	DownloadURL          string
-	InfoHash             string
-	DownloadVolumeFactor string
+	GUID                 string `json:"guid,omitempty"`
+	InfoURL              string `json:"info_url,omitempty"`
+	DownloadURL          string `json:"-"`
+	InfoHash             string `json:"info_hash,omitempty"`
+	DownloadVolumeFactor string `json:"dvf,omitempty"`
 	// SonarrTitle and SonarrGUID are the twin's two facts, set on a release every
 	// holder twins identically (twinVote): the "<Series> SxxEyy <flags>" title
 	// Sonarr's parser can match, and the original GUID with a fragment. The
 	// render expands a stored item carrying them into a second wire item
 	// (sonarrTwin); nothing is journaled twice. Re-derived every reconcile, so
 	// nothing accumulates.
-	SonarrTitle string
-	SonarrGUID  string
-	Categories  []int
-	Size        int64
-	Seeders     int
-	Leechers    int
+	SonarrTitle string `json:"sonarr_title,omitempty"`
+	SonarrGUID  string `json:"sonarr_guid,omitempty"`
+	Categories  []int  `json:"categories,omitempty"`
+	Size        int64  `json:"size,omitempty"`
+	Seeders     int    `json:"seeders,omitempty"`
+	Leechers    int    `json:"leechers,omitempty"`
 	// TvdbID is the series id the rendered tvdbid attr carries, 0 when the entry
 	// has none.
-	TvdbID int
+	TvdbID int `json:"tvdb_id,omitempty"`
 }
 
 // renderCaps returns the t=caps response. The categories and search modes match the

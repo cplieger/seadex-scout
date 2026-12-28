@@ -12,20 +12,20 @@ import (
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
-// journalItem is one RSS-journal record (a feed.items row): the served wire
+// journalItem is one RSS-journal record (a stored item): the served wire
 // item plus the journal bookkeeping the wire never carries.
 type journalItem struct {
-	FirstSeen time.Time
-	Key       string
+	FirstSeen time.Time `json:"-"`
+	Key       string    `json:"-"`
 	// SonarrWithheld is the gate that left the item with no Sonarr title when
 	// it was rendered; "" when it has one or Sonarr takes the plain title.
-	SonarrWithheld Withheld
+	SonarrWithheld Withheld `json:"sonarr_withheld,omitempty"`
 	item
-	AniListID int
+	AniListID int `json:"al_id,omitempty"`
 	// NonFilm is whether the entry whose title the item carries is not a film,
 	// the one case the original reaches Sonarr (twinsFor). A stored item without
 	// it reads as a film's title.
-	NonFilm bool
+	NonFilm bool `json:"non_film,omitempty"`
 }
 
 // feedJournalMaxAge bounds how long the RSS feed serves a newly curated
@@ -33,7 +33,7 @@ type journalItem struct {
 // survives a week-long arr outage while keeping the feed a recent-additions
 // journal. The feed stops serving an item at this age (servedAt), and the next
 // catalogue pass (a full check, a re-evaluate or a save re-judge's rebuild)
-// deletes it and its harvested title; its identity stays in ledger.feed while
+// deletes it and its harvested title; its identity stays in the ledger while
 // SeaDex lists the release, so it re-enters as new only after SeaDex stops
 // listing it and lists it again.
 const feedJournalMaxAge = 14 * 24 * time.Hour
@@ -94,7 +94,7 @@ func identitySignals(t *seadex.Torrent) []string {
 	return ids
 }
 
-// publicationSignals returns the identity forms the publication log (ledger.feed)
+// publicationSignals returns the identity forms the publication log (the ledger)
 // records for one curated torrent: its tracker key (already scope-namespaced) and its
 // info hash NAMESPACED BY SCOPE.
 func publicationSignals(scope string, t *seadex.Torrent) []string {
@@ -509,7 +509,7 @@ func (p *journalPass) carryStoredItem(it *journalItem) (journalItem, bool) {
 
 // refreshCarriedItem applies carryItem's still-curated carry policy: a fresh
 // render (rerender). When it fails - for either reason - the item keeps its
-// STORED render (carryStoredItem) rather than being dropped, since ledger.feed
+// STORED render (carryStoredItem) rather than being dropped, since the ledger
 // keeps the identity while SeaDex lists it, which makes a drop permanent.
 func (p *journalPass) refreshCarriedItem(it *journalItem, refs []curatedRef) (journalItem, bool) {
 	if fresh, ok := p.rerender(it, refs); ok {

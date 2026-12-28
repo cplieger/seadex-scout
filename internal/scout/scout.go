@@ -47,7 +47,7 @@ type FeedWriter interface {
 	// Rebuild is Catalogue over stored entries with no network call.
 	Rebuild(ctx context.Context, entries []seadex.Entry, info indexer.FeedInfo) (*indexer.Publication, error)
 	// RebuildIn is Rebuild reading the feed through r inside a write.
-	RebuildIn(ctx context.Context, r *bolttable.ReadTx, entries []seadex.Entry, info indexer.FeedInfo) (*indexer.Publication, error)
+	RebuildIn(ctx context.Context, r *store.ReadTx, entries []seadex.Entry, info indexer.FeedInfo) (*indexer.Publication, error)
 }
 
 // SeaDexSource supplies the SeaDex entries snapshot a cycle compares and rebuilds
@@ -657,7 +657,7 @@ func (s *Scout) finishCompletedCycle(ctx context.Context, p *completedPass) bool
 		feed: st.Feed, feedLib: p.feedLib, feedMemo: p.feedMemo,
 	}
 	var out judged
-	st.Judge = func(ctx context.Context, r *bolttable.ReadTx, pol *Policy, att *State) (err error) {
+	st.Judge = func(ctx context.Context, r *store.ReadTx, pol *Policy, att *State) (err error) {
 		if out, err = s.judgeFetched(ctx, r, pol, f); err != nil {
 			return err
 		}

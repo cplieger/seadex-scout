@@ -55,7 +55,7 @@ type snapshot struct {
 	// of releases that entry contributes.
 	Owners map[string][]ownedRelease
 	// Published is the past fact: every release identity the feed ever
-	// recorded (ledger.feed).
+	// recorded (the ledger).
 	Published     map[string]bool
 	Titles        map[string]string
 	HarvestCursor string
@@ -126,7 +126,7 @@ func NewFeedWriter(cfg *FeedWriterConfig, log *slog.Logger, client *http.Client)
 }
 
 // feedState is the previous pass's state as the store holds it (Tables.load).
-// baseline is an empty ledger.feed.
+// baseline is an empty the ledger.
 type feedState struct {
 	owners    map[string][]ownedRelease
 	published map[string]bool
@@ -134,7 +134,7 @@ type feedState struct {
 	cursor    string
 	nyaaFeed  []journalItem
 	abFeed    []journalItem
-	// gen is the newest feed.generations id when the state was read.
+	// gen is the newest feed number when the state was read.
 	gen      uint64
 	baseline bool
 }

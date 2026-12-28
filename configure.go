@@ -139,7 +139,7 @@ var unreadEffect = map[settings.PartName]string{
 // named in unread, so a corrupt row never fails boot.
 func readFetchParts(ctx context.Context, db *store.Store, t *settings.Tables) fetchParts {
 	var f fetchParts
-	err := db.View(ctx, func(r *bolttable.ReadTx) error {
+	err := db.View(ctx, func(r *store.ReadTx) error {
 		f = fetchParts{}
 		readPart(&f, settings.PartConnections, &f.connections, t.Connections, r)
 		// Meta decodes the row Connections read, so it fails only where that
@@ -165,7 +165,7 @@ func readFetchParts(ctx context.Context, db *store.Store, t *settings.Tables) fe
 func readPart[P any, PP interface {
 	*P
 	settings.Part
-}](f *fetchParts, name settings.PartName, dst *P, read func(*bolttable.ReadTx) (P, error), r *bolttable.ReadTx) {
+}](f *fetchParts, name settings.PartName, dst *P, read func(*store.ReadTx) (P, error), r *store.ReadTx) {
 	p, err := read(r)
 	if err != nil {
 		*dst = settings.DefaultOf[P, PP]()
@@ -824,7 +824,7 @@ func (c *composed) prepareSecurity(ctx context.Context, p settings.Part, by *sav
 		return p, nil, nil
 	}
 	var prior settings.Security
-	err := c.db.db.View(ctx, func(r *bolttable.ReadTx) (err error) {
+	err := c.db.db.View(ctx, func(r *store.ReadTx) (err error) {
 		prior, err = c.schema.settings.Security(r)
 		return err
 	})

@@ -12,7 +12,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/store"
 )
 
-// offering is fs's feed.offers row of the release key for arr.
+// offering is fs's feed_offers row of the release key for arr.
 func (fs *feedStore) offering(t testing.TB, key, arr string) (ReleaseOffer, bool) {
 	t.Helper()
 	var got ReleaseOffer

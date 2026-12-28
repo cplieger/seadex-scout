@@ -530,7 +530,7 @@ func TestRenderFeedTruncatesOversizedDocument(t *testing.T) {
 // textsafe.Untrusted, so any emission of the WIRE form (a bare slog attr,
 // an fmt.Errorf) is sanitized automatically, while toItem unwraps via Raw()
 // into the plain persisted/compute form — textsafe's machine-read
-// persistence rule (feed.items must round-trip raw bytes; the XML render's
+// persistence rule (feed_items must round-trip raw bytes; the XML render's
 // escTo belt and capLogText own the emit-side policy there).
 func TestItemXMLTitleProvenance(t *testing.T) {
 	t.Parallel()

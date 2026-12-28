@@ -191,7 +191,7 @@ func declareRecords(s *store.Schema, out *storeSchema, now func() time.Time) err
 // secondFactorOff is the credentials component's read of the Security
 // part's switch. declareUser sets s.settings, which this reads only once a
 // store is open.
-func (s *storeSchema) secondFactorOff(r *bolttable.ReadTx) (bool, error) {
+func (s *storeSchema) secondFactorOff(r *store.ReadTx) (bool, error) {
 	sec, err := s.settings.Security(r)
 	return sec.SecondFactorOff, err
 }
@@ -225,7 +225,7 @@ func declareGrabs(s *store.Schema, out *storeSchema, now func() time.Time) error
 // backfills is the activity log's read of the arr watch's first-read
 // summaries.
 func backfills(w *arrwatch.Tables) activity.Backfills {
-	return func(r *bolttable.ReadTx) ([]activity.Backfill, error) {
+	return func(r *store.ReadTx) ([]activity.Backfill, error) {
 		var out []activity.Backfill
 		err := w.Backfills(r, func(arr string, b arrwatch.Backfill) (bool, error) {
 			out = append(out, activity.Backfill{At: b.At, Oldest: b.Oldest, Arr: arr, Seq: b.Seq, TopID: b.TopID, Count: b.Count})
@@ -236,8 +236,8 @@ func backfills(w *arrwatch.Tables) activity.Backfills {
 }
 
 // grabItem is the watch's feed join over feed's items.
-func grabItem(feed *indexer.Tables) func(*bolttable.ReadTx, string, *arrwatch.HistoryRecord) (string, error) {
-	return func(r *bolttable.ReadTx, arr string, h *arrwatch.HistoryRecord) (string, error) {
+func grabItem(feed *indexer.Tables) func(*store.ReadTx, string, *arrwatch.HistoryRecord) (string, error) {
+	return func(r *store.ReadTx, arr string, h *arrwatch.HistoryRecord) (string, error) {
 		return feed.GrabItem(r, &indexer.Grabbed{GUID: h.GUID, InfoURL: h.InfoURL, Title: h.Title, Sonarr: arr == string(wire.ArrSonarr)})
 	}
 }
@@ -799,7 +799,7 @@ func settleKeys(ctx context.Context, db *store.Store, s *storeSchema, path strin
 	}
 	if keys.KeyIDs().Current == "" {
 		var held bool
-		err := db.View(ctx, func(r *bolttable.ReadTx) (err error) {
+		err := db.View(ctx, func(r *store.ReadTx) (err error) {
 			if held, err = s.accounts.HasSecrets(r); err != nil || held {
 				return err
 			}
@@ -850,7 +850,7 @@ func closeKeyFile(kf *sealed.KeyFile) {
 // build view_meta names other than build, as of now. An unreadable view_meta gives no build change.
 func startFacts(ctx context.Context, db *openedStore, now, completedFull time.Time, build string) passes.StartFacts {
 	f := passes.StartFacts{Now: now, CompletedFull: completedFull, Rebuilt: db.db.ResetAtOpen()}
-	err := db.db.View(ctx, func(r *bolttable.ReadTx) error {
+	err := db.db.View(ctx, func(r *store.ReadTx) error {
 		m, err := db.view.Meta(r)
 		f.BuildChanged = m.Build != "" && m.Build != build
 		return err
@@ -1267,7 +1267,7 @@ type authInputs struct {
 func composeAuth(ctx context.Context, d *composeDeps, in *authInputs) *accounts.Auth {
 	var keys accounts.Secrets
 	var found bool
-	err := in.db.View(ctx, func(r *bolttable.ReadTx) error {
+	err := in.db.View(ctx, func(r *store.ReadTx) error {
 		var rerr error
 		keys, found, rerr = d.schema.accounts.Secrets(r, in.keys)
 		return rerr
@@ -1475,7 +1475,7 @@ func runCare(ctx context.Context, c *composed) {
 // a write.
 var feedLease = health.Lease{Interval: time.Minute, Cycles: 1, Timeout: store.WriteAllowance, Attempts: 3}
 
-var opObserveFeed = store.Op{Name: "feed.observe", Kind: store.KindObserve}
+var opObserveFeed = store.Op{Name: "feed.observe"}
 
 // runFeedWatch judges the feed at once and then on each tick of c's feed
 // loop until ctx ends, so a state that ends with time alone ends within a

@@ -185,9 +185,9 @@ type Cache struct {
 // limits it ran under, each zero limit filled with mapread's default, and the
 // app build (WithBuild). The zero Reader is no recorded reader.
 type Reader struct {
-	Build   string
-	Limits  mapread.Limits
-	Version int
+	Build   string         `json:"build,omitempty"`
+	Limits  mapread.Limits `json:"limits"`
+	Version int            `json:"version"`
 }
 
 // fetchLimits are the decode limits every download passes to mapread.

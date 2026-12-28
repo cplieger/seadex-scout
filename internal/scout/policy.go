@@ -67,7 +67,7 @@ const (
 // a guessed policy. Inside a write, pass its AfterCommit as afterCommit: a
 // value the write may still roll back is kept only once it committed. A
 // read-only r passes nil.
-func (s *StoreState) policy(r *bolttable.ReadTx, afterCommit func(func()), mode policyMode) (Policy, error) {
+func (s *StoreState) policy(r *store.ReadTx, afterCommit func(func()), mode policyMode) (Policy, error) {
 	f, err := s.filters.read(afterCommit, mode, func() (filtersRead, error) { return s.readFilters(r) })
 	if err != nil {
 		return Policy{}, err
@@ -89,7 +89,7 @@ func (s *StoreState) policy(r *bolttable.ReadTx, afterCommit func(func()), mode 
 // connectionsVersion is the version of the Connections part r holds, 0
 // while its row does not decode: no save can commit over that row, so a
 // corrupt part never reads as a save.
-func (s *StoreState) connectionsVersion(r *bolttable.ReadTx) (uint64, error) {
+func (s *StoreState) connectionsVersion(r *store.ReadTx) (uint64, error) {
 	meta, err := s.t.Settings.Meta(r, settings.PartConnections)
 	if errors.Is(err, bolttable.ErrCorrupt) {
 		return 0, nil
@@ -109,7 +109,7 @@ func (s *StoreState) IgnoreSet(tx *store.Tx) (map[int]struct{}, error) {
 	return f.filters.IgnoreSet(), nil
 }
 
-func (s *StoreState) readFilters(r *bolttable.ReadTx) (filtersRead, error) {
+func (s *StoreState) readFilters(r *store.ReadTx) (filtersRead, error) {
 	f, err := s.t.Settings.Filters(r)
 	if err != nil {
 		return filtersRead{}, err
@@ -118,7 +118,7 @@ func (s *StoreState) readFilters(r *bolttable.ReadTx) (filtersRead, error) {
 	return filtersRead{filters: f, version: meta.Version}, err
 }
 
-func (s *StoreState) readOverrides(r *bolttable.ReadTx) (overrideSet, error) {
+func (s *StoreState) readOverrides(r *store.ReadTx) (overrideSet, error) {
 	recs, err := s.t.Overrides.Records(r)
 	if err != nil {
 		return overrideSet{}, err

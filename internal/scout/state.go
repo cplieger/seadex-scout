@@ -33,7 +33,7 @@ type State struct {
 	// the policy the publish's transaction holds, read through r, for att,
 	// the publish attempt: it sets att.Judgement, and att.Feed when the feed
 	// pass must be built again. Load never fills it.
-	Judge func(ctx context.Context, r *bolttable.ReadTx, p *Policy, att *State) error
+	Judge func(ctx context.Context, r *store.ReadTx, p *Policy, att *State) error
 	// Finish, when set, is the finish of Run, the request this pass runs,
 	// which Save writes in the publish. Load never fills either.
 	Finish *passes.Finish

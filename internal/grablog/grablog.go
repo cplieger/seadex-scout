@@ -1,294 +1,228 @@
-// Package grablog owns the grab log: one record per release grabbed through
-// the web UI, the feed or an arr's own search, and per web UI attempt,
-// followed through the arr's download to its import, failure or ignore. It
-// owns grabs.log, arr.grab_progress and arr.grab_open. Apply is the only
-// writer of grabs.log and arr.grab_progress, and syncOpen the one encoder of
-// an arr.grab_open row; every reader asks the derived fields here.
+// Package grablog is the grabs of the last week: what each arr's history
+// and queue say of a download, held in memory as the arr watch last read it,
+// with the attempts the scout sent itself, the one part it stores.
 package grablog
 
 import (
+	"cmp"
 	"slices"
 	"time"
 
-	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/view"
 )
 
-// State is a record's place in the grab lifecycle; StateOf computes it from
-// the record's fields.
+// State is what a grab looks like now.
 type State string
 
-// The states.
+// The states. The first four are an attempt's own, while the arr shows no
+// grab of it.
 const (
 	Sending        State = "sending"
 	Unconfirmed    State = "unconfirmed"
+	Refused        State = "refused"
+	NotSeen        State = "not_seen"
 	Grabbed        State = "grabbed"
 	Downloading    State = "downloading"
 	Downloaded     State = "downloaded"
 	ImportBlocked  State = "import_blocked"
 	DownloadFailed State = "download_failed"
 	NotInQueue     State = "not_in_queue"
-	NeverQueued    State = "never_queued"
-	Untracked      State = "untracked"
 	Imported       State = "imported"
 	Failed         State = "failed"
 	Ignored        State = "ignored"
-	Replaced       State = "replaced"
-	Refused        State = "refused"
-	NotSeen        State = "not_seen"
 )
 
 // States lists every state.
 func States() []State {
 	return []State{
-		Sending, Unconfirmed, Grabbed, Downloading, Downloaded, ImportBlocked, DownloadFailed,
-		NotInQueue, NeverQueued, Untracked, Imported, Failed, Ignored, Replaced, Refused, NotSeen,
+		Sending, Unconfirmed, Refused, NotSeen, Grabbed, Downloading, Downloaded, ImportBlocked,
+		DownloadFailed, NotInQueue, Imported, Failed, Ignored,
 	}
 }
 
-// Source is where a grab came from: the web UI, the arr reading the feed, or
-// the arr's own search.
-type Source string
+// Kept is how far back grabs are read and how long an attempt is kept.
+const Kept = 7 * 24 * time.Hour
 
-// The sources.
+// Event is the kind of a history record.
+type Event int
+
+// The history events that say something of a grab.
 const (
-	SourceUI   Source = "ui"
-	SourceFeed Source = "feed"
-	SourceArr  Source = "arr"
+	EventGrabbed Event = iota + 1
+	EventImported
+	EventFailed
+	EventIgnored
 )
 
-// Origin is what made the arr grab a HistoryGrab's release, as its history
-// record names it.
-type Origin string
-
-// The origins. OriginUnknown is a record that names no origin, or one this
-// list does not name.
-const (
-	OriginUnknown     Origin = ""
-	OriginInteractive Origin = "interactive" // picked from a release search, as a web UI grab is
-	OriginAutomatic   Origin = "automatic"   // RSS sync, an automatic search or a release push
-)
-
-// mayJoin reports whether a grab of origin o may be a web UI attempt's: the
-// web UI grabs through the arr's release search, and an unknown origin keeps
-// the join an arr that names none needs.
-func (o Origin) mayJoin() bool { return o == OriginUnknown || o == OriginInteractive }
-
-// Step is a download's step as the arr's queue last listed it.
-type Step string
-
-// The steps.
-const (
-	StepDownloading    Step = "downloading"
-	StepDownloaded     Step = "downloaded"
-	StepImportBlocked  Step = "import_blocked"
-	StepDownloadFailed Step = "download_failed"
-)
-
-// Queue is what the good queue reads have said of a record's download: empty
-// until one decides, Listed while the newest lists it, Gone once a read
-// stopped listing a download an earlier read listed, Never when no read
-// listed it within QueueGrace.
-type Queue string
-
-// The queue facts.
-const (
-	QueueListed Queue = "listed"
-	QueueGone   Queue = "gone"
-	QueueNever  Queue = "never"
-)
-
-// End is how a record ended; empty while it has not.
-type End string
-
-// The ends: Imported, Failed and Ignored from the arr's history, Replaced by
-// a later grab of the same download id, Refused and NotSeen for an attempt.
-const (
-	EndImported End = "imported"
-	EndFailed   End = "failed"
-	EndIgnored  End = "ignored"
-	EndReplaced End = "replaced"
-	EndRefused  End = "refused"
-	EndNotSeen  End = "not_seen"
-)
-
-// The answer codes Apply reads itself: the arr's 200, and the start
-// transaction's answer for a call whose process died.
-const (
-	AnswerGrabbed     = "grabbed"
-	AnswerInterrupted = "interrupted"
-)
-
-// CallWindow is how long after its request an attempt with no grab can still
-// turn out to have grabbed: the arr's slowest grab call with one qBittorrent
-// client, every request on the call's path hanging to its 100-second
-// timeout, is 30 min 12 s (Sonarr ManagedHttpDispatcher.cs:70,
-// DownloadClientBase.cs:30-42, QBittorrent.cs:167-257).
-const CallWindow = 31 * time.Minute
-
-// QueueGrace is how long after the tick that read its grabbed record a grab
-// the queue never listed stays in progress: both arrs refresh their tracked
-// downloads 5 s after a grab and every minute by default (Sonarr
-// DownloadMonitoringService.cs:56, TaskManager.cs:71-75), so a second tick
-// is the margin.
-const QueueGrace = 2 * time.Minute
-
-// Kept is how long a record is kept from its created_at, in any state.
-const Kept = 365 * 24 * time.Hour
-
-// Answer is the grab route's answer to an attempt: its code (AnswerGrabbed,
-// a refusal code, outcome_unknown, a failure class or AnswerInterrupted) and,
-// where it has one, the classified arr failure it was chosen from.
-type Answer struct {
-	Code    string
-	Failure arrwalk.ArrFailure
+// HistoryRecord is one history record of an arr. Item is the Sonarr series
+// or Radarr movie it names; Episode is the Sonarr episode id, 0 for a film.
+type HistoryRecord struct {
+	Date       time.Time
+	GUID       string
+	DownloadID string
+	Title      string
+	Indexer    string
+	InfoURL    string
+	Message    string
+	Event      Event
+	ID         int
+	Item       int
+	Episode    int
 }
 
-// Attempt is what only the scout knows of a web UI attempt.
-type Attempt struct {
-	Verdict    string
-	Rejections []string
-	BatchID    uint64
-	GrabAnyway bool
+// QueueItem is one download the arr's queue lists. Tracked is the
+// trackedDownloadState token, empty for one arrapi does not know.
+type QueueItem struct {
+	DownloadID string
+	Title      string
+	Tracked    string
+	Messages   []string
+	Size       int64
+	SizeLeft   int64
+	Item       int
+	Episode    int
 }
 
-// Record is one grab record. Copy has a zero AniListID when the record joins
-// no copy, FeedItem is empty when it joins no feed item, and Episodes is
-// empty for a film's grab.
-type Record struct {
-	CreatedAt        time.Time
-	StateAt          time.Time
-	AnsweredAt       time.Time
-	GrabbedAt        time.Time
-	DownloadSeenAt   time.Time
-	ImportedAt       time.Time
-	EndedAt          time.Time
-	EndMessage       string
-	Step             Step
-	Source           Source
-	Arr              string
-	FeedItem         string
-	Release          string
-	Tier             string
-	Title            string
-	Indexer          string
-	GUID             string
-	DownloadID       string
-	End              End
-	Queue            Queue
-	Copy             view.Key
-	Episodes         []int
-	ImportedEpisodes []int
-	StepMessage      []string
-	Attempt          Attempt
-	Answer           Answer
-	ID               uint64
-	ItemID           int
-	Seq              uint64
-	Baseline         bool
+// Download is what an arr says of one download: its history records, which
+// share a download id, and its queue entry. At is the newest record's date,
+// zero for a download older than Kept that only the queue still lists;
+// GrabbedAt is the newest grab's. Message is the arr's word on how it ended,
+// Messages what its queue says now. Copy, FeedItem, Release and Tier are the
+// watch's joins.
+type Download struct {
+	At         time.Time
+	GrabbedAt  time.Time
+	Percent    *int
+	State      State
+	GUID       string
+	InfoURL    string
+	DownloadID string
+	Title      string
+	Indexer    string
+	Message    string
+	FeedItem   string
+	Release    string
+	Tier       string
+	Messages   []string
+	Copy       view.Key
+	RecordID   int
+	Item       int
+	Episode    int
 }
 
-// StateOf returns rec's state by the lifecycle's States table; readers
-// outside grablog derive a state only through it.
-func StateOf(rec *Record) State {
-	return stateOf(rec.End, rec.Source, rec.Answer.Code, !rec.GrabbedAt.IsZero(), rec.DownloadID, rec.Queue, rec.Step)
+// steps is the state of a download the queue lists, by its
+// trackedDownloadState.
+var steps = map[string]State{
+	"downloading": Downloading, "importPending": Downloaded, "importing": Downloaded, "importBlocked": ImportBlocked,
+	"failedPending": DownloadFailed, "failed": DownloadFailed,
 }
 
-// endStates is the state of a record with each end.
-var endStates = map[End]State{
-	EndImported: Imported, EndFailed: Failed, EndIgnored: Ignored,
-	EndReplaced: Replaced, EndRefused: Refused, EndNotSeen: NotSeen,
-}
-
-func stateOf(end End, src Source, answer string, grabbed bool, downloadID string, q Queue, step Step) State {
-	if s, ok := endStates[end]; ok {
-		return s
+// Downloads is one tick's answers of an arr as downloads, newest first:
+// queue as read after queueRead, and the history of the last week.
+func Downloads(queueRead time.Time, history []HistoryRecord, queue []QueueItem) []Download {
+	type group struct {
+		grab   *HistoryRecord
+		newest *HistoryRecord
+		queued *QueueItem
 	}
-	if !grabbed {
-		switch {
-		case src != SourceUI:
-			return Grabbed
-		case answer == "":
-			return Sending
-		case answer == AnswerGrabbed:
-			return Grabbed
+	groups := map[string]*group{}
+	out := []Download{}
+	add := func(g *group) { out = append(out, download(queueRead, g.grab, g.newest, g.queued)) }
+	at := func(id string) *group {
+		if groups[id] == nil {
+			groups[id] = &group{}
 		}
-		return Unconfirmed
+		return groups[id]
 	}
-	if downloadID == "" {
-		return Untracked
-	}
-	switch q {
-	case QueueListed:
-		switch step {
-		case StepDownloaded:
-			return Downloaded
-		case StepImportBlocked:
-			return ImportBlocked
-		case StepDownloadFailed:
-			return DownloadFailed
-		case StepDownloading:
+	for i := range history {
+		h := &history[i]
+		if h.DownloadID == "" {
+			if h.Event == EventGrabbed {
+				add(&group{grab: h, newest: h})
+			}
+			continue
 		}
-		return Downloading
-	case QueueGone:
-		return NotInQueue
-	case QueueNever:
-		return NeverQueued
+		g := at(h.DownloadID)
+		if h.Event == EventGrabbed && (g.grab == nil || newer(h, g.grab)) {
+			g.grab = h
+		}
+		if g.newest == nil || newer(h, g.newest) {
+			g.newest = h
+		}
 	}
-	return Grabbed
+	for i := range queue {
+		if q := &queue[i]; q.DownloadID != "" && at(q.DownloadID).queued == nil {
+			at(q.DownloadID).queued = q
+		}
+	}
+	for _, g := range groups {
+		add(g)
+	}
+	slices.SortFunc(out, func(a, b Download) int {
+		return cmp.Or(b.At.Compare(a.At), cmp.Compare(b.RecordID, a.RecordID), cmp.Compare(a.DownloadID, b.DownloadID))
+	})
+	return out
 }
 
-// InProgress reports whether a release in state s may be on its way to the
-// download client, or is: while it holds, the copy offers no Grab and Guard
-// refuses one.
-func InProgress(s State) bool {
-	switch s {
-	case Sending, Unconfirmed, Grabbed, Downloading, Downloaded, ImportBlocked:
+func newer(a, b *HistoryRecord) bool {
+	return cmp.Or(a.Date.Compare(b.Date), cmp.Compare(a.ID, b.ID)) > 0
+}
+
+// download is one group of records and its queue entry, each nil for none.
+func download(queueRead time.Time, grab, newest *HistoryRecord, q *QueueItem) Download {
+	var d Download
+	for _, h := range []*HistoryRecord{newest, grab} {
+		if h != nil {
+			d.GUID, d.InfoURL, d.DownloadID, d.Title, d.Indexer = h.GUID, h.InfoURL, h.DownloadID, h.Title, h.Indexer
+			d.RecordID, d.Item, d.Episode = h.ID, h.Item, h.Episode
+		}
+	}
+	if grab != nil {
+		d.GrabbedAt = grab.Date
+	}
+	event := EventGrabbed
+	if newest != nil {
+		d.At, event = newest.Date, newest.Event
+	}
+	if q != nil && newest == nil {
+		d.DownloadID, d.Title, d.Item, d.Episode = q.DownloadID, q.Title, q.Item, q.Episode
+	}
+	switch {
+	case event == EventImported:
+		d.State = Imported
+	case event == EventFailed:
+		d.State, d.Message = Failed, newest.Message
+	case event == EventIgnored:
+		d.State, d.Message = Ignored, newest.Message
+	case q != nil:
+		d.State = cmp.Or(steps[q.Tracked], Grabbed)
+		d.Messages, d.Percent = q.Messages, percent(q)
+	case d.DownloadID == "" || !queueRead.After(d.GrabbedAt):
+		d.State = Grabbed
+	default:
+		d.State = NotInQueue
+	}
+	return d
+}
+
+// percent is how much of q the client has, nil while it has not reported a
+// size.
+func percent(q *QueueItem) *int {
+	if q.Size <= 0 || steps[q.Tracked] != Downloading {
+		return nil
+	}
+	return new(int(100 * float64(max(q.Size-q.SizeLeft, 0)) / float64(q.Size)))
+}
+
+// inProgress reports whether the arr may still bring the release: while it
+// does, the copy offers no Grab and Guard refuses one.
+func (d *Download) inProgress() bool {
+	switch d.State {
+	case Downloading, Downloaded, ImportBlocked:
 		return true
-	case DownloadFailed, NotInQueue, NeverQueued, Untracked, Imported, Failed, Ignored, Replaced, Refused, NotSeen:
+	case Grabbed:
+		return d.DownloadID != ""
+	default:
+		return false
 	}
-	return false
-}
-
-// Covered reports whether the arr has finished importing rec's grab by its
-// own rule (Sonarr CompletedDownloadService.cs:216-288 VerifyImport): a film
-// once any import record arrived (Radarr's allMoviesImported is .Any()); a
-// series once every grabbed episode is imported, or once at least as many
-// episodes as it grabbed, and one, are imported, inside the grabbed set or
-// not.
-func Covered(rec *Record) bool {
-	return covered(rec.Episodes, rec.ImportedEpisodes, !rec.ImportedAt.IsZero())
-}
-
-func covered(episodes, imported []int, importedAt bool) bool {
-	if len(episodes) == 0 {
-		return importedAt
-	}
-	if len(imported) >= len(episodes) {
-		return true
-	}
-	for _, e := range episodes {
-		if !slices.Contains(imported, e) {
-			return false
-		}
-	}
-	return true
-}
-
-// Counts returns how many episodes rec's grab named (1 for a film) and how
-// many of those the arr has imported; an imported episode outside the
-// grabbed set counts for Covered, not here.
-func Counts(rec *Record) (episodes, imported int) {
-	if len(rec.Episodes) == 0 {
-		if rec.ImportedAt.IsZero() {
-			return 1, 0
-		}
-		return 1, 1
-	}
-	for _, e := range rec.Episodes {
-		if slices.Contains(rec.ImportedEpisodes, e) {
-			imported++
-		}
-	}
-	return len(rec.Episodes), imported
 }

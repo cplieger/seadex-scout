@@ -16,37 +16,37 @@ import (
 // recomputable exactly, for the shared-torrent case (4.4% of torrents have
 // several entries).
 type ownedRelease struct {
-	Key  string
-	Hash string
+	Key  string `json:"key,omitempty"`
+	Hash string `json:"hash,omitempty"`
 	// SonarrTitle is the title of the release's Sonarr item THIS owner gives
 	// it (twinOffer), "" when the owner gives it none. At rest for the same
 	// reason TvdbID is: the search render reads it here. Re-derived every
 	// pass, so nothing accumulates.
-	SonarrTitle string
+	SonarrTitle string `json:"sonarr_title,omitempty"`
 	// TwinSeries, URL, Size, TwinFirst and TwinLast are set beside a special's
 	// SonarrTitle: the Sonarr series, the published page URL, the payload size
 	// and the season-0 run, which is what a special search is answered with
 	// from the curation alone (answerSpecial). Re-derived every pass, so
 	// nothing accumulates.
-	TwinSeries string
-	URL        string
-	Size       int64
-	TwinFirst  int
-	TwinLast   int
+	TwinSeries string `json:"twin_series,omitempty"`
+	URL        string `json:"url,omitempty"`
+	Size       int64  `json:"size,omitempty"`
+	TwinFirst  int    `json:"twin_first,omitempty"`
+	TwinLast   int    `json:"twin_last,omitempty"`
 	// TvdbID is the owning entry's TVDB id, 0 when it has none. It is the SEARCH
 	// render's carrier and has to be stored: the server is a pure snapshot reader
 	// with no mapping access. Re-derived every pass, so nothing accumulates.
-	TvdbID int
-	IsBest bool
+	TvdbID int  `json:"tvdb_id,omitempty"`
+	IsBest bool `json:"best,omitempty"`
 	// NonFilm is whether the owning entry is not a film; only then may a
 	// Sonarr search be served the release under its own title (twinsFor). The
 	// polarity is the fail-safe one: the zero value reads as a film.
 	// Re-derived every pass, so nothing accumulates.
-	NonFilm bool
+	NonFilm bool `json:"non_film,omitempty"`
 }
 
 // ownerKey is an AniList entry id in its owners map-key form, its decimal
-// spelling (feed.owners keys it as a uint64).
+// spelling (feed_owners keys it as a uint64).
 func ownerKey(alID int) string { return strconv.Itoa(alID) }
 
 // projectCuration derives the search maps and the twin catalogue from the

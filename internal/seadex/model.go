@@ -47,11 +47,11 @@ func ValidInfoHash(h string) string {
 
 // Entry is a SeaDex entry: one anime (by AniList ID) and its tracked releases.
 type Entry struct {
-	Notes           string
-	TheoreticalBest string
-	Torrents        []Torrent
-	AniListID       int
-	Incomplete      bool
+	Notes           string    `json:"notes,omitempty"`
+	TheoreticalBest string    `json:"theoreticalBest,omitempty"`
+	Torrents        []Torrent `json:"torrents,omitempty"`
+	AniListID       int       `json:"alID"`
+	Incomplete      bool      `json:"incomplete,omitempty"`
 }
 
 // HasTheoreticalBest reports whether the entry names a theoretical-best release

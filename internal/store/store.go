@@ -1,0 +1,235 @@
+// Package store opens the app's SQLite files and is the one way to save to
+// them and read from them. The tables stand in schema.sql; the package that
+// owns a table holds its SQL.
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"sync/atomic"
+	"time"
+
+	_ "embed"
+
+	"github.com/cplieger/go/sqlitestore"
+)
+
+//go:embed schema.sql
+var schema string
+
+// fileName names the app's file in the live folder.
+const fileName = "seadex-scout"
+
+// LiveDir is the live files' folder below dir, which nothing but the app
+// opens and no backup tool copies.
+func LiveDir(dir string) string { return filepath.Join(dir, "sqlite-live") }
+
+// Reason is why the store could not be opened: the class of the daemon's
+// hold state.
+type Reason string
+
+// The open failures' reasons.
+const (
+	// ReasonUnreadable is a file that is gone, damaged or not readable.
+	ReasonUnreadable Reason = "store_unreadable"
+	// ReasonFormat is a file another version of the app wrote.
+	ReasonFormat Reason = "store_format"
+	// ReasonUpdateFailed is an update of the tables that did not go through.
+	// The files are as they were.
+	ReasonUpdateFailed Reason = "store_update_failed"
+)
+
+// OpenError is an Open failure the daemon answers with its hold state. The
+// files are left as they were, and their folder stays locked until Release,
+// so a store command run beside the daemon refuses.
+type OpenError struct {
+	Err    error
+	set    *sqlitestore.Set
+	Reason Reason
+}
+
+func (e *OpenError) Error() string { return fmt.Sprintf("store: %s: %v", e.Reason, e.Err) }
+func (e *OpenError) Unwrap() error { return e.Err }
+
+// Release unlocks the folder.
+func (e *OpenError) Release() error {
+	if e.set == nil {
+		return nil
+	}
+	return e.set.Close(context.Background())
+}
+
+// ErrLocked matches an Open refused because another process has the store
+// open; the daemon exits 1 on it.
+var ErrLocked = sqlitestore.ErrLocked
+
+// Options configures Open. Every hook is nil in the daemon.
+type Options struct {
+	// BeforeLines runs after a write is on the disk and before its queued
+	// diagnostics lines are written.
+	BeforeLines func(ctx context.Context)
+	// OnSaved receives the topics each write changed, in the writes' order,
+	// and must not write.
+	OnSaved func(Change)
+	// OnUnknown runs once, after the first write nobody knows the end of: the
+	// process must stop. It must not write.
+	OnUnknown func()
+	// OnFactsChanged runs after Damaged or BackupHealth changed. It must not
+	// write.
+	OnFactsChanged func()
+	// Opened receives the open file, for a test that lets its saves fail.
+	Opened func(*sqlitestore.DB)
+	// Now is the clock of the times the store writes. nil is time.Now.
+	Now func() time.Time
+	// Build names this build.
+	Build string
+	// BackupDir is where Backup writes; "" when the store keeps no backups.
+	BackupDir string
+	// restoring is the restore this configuration is for.
+	restoring *RestoreRecord
+}
+
+func (o *Options) now() time.Time {
+	if o.Now != nil {
+		return o.Now()
+	}
+	return time.Now()
+}
+
+// Change is what one write changed.
+type Change struct {
+	Epoch  string
+	Topics []string
+	Rev    uint64
+}
+
+// Store is the open file.
+type Store struct {
+	set      *sqlitestore.Set
+	db       *sqlitestore.DB
+	epoch    string
+	opts     Options
+	backups  backupHealth
+	care     []retention
+	stopping atomic.Bool
+	damaged  atomic.Bool
+}
+
+func config(dir string, o *Options) sqlitestore.Config {
+	return sqlitestore.Config{
+		Dir: LiveDir(dir), Version: o.Build,
+		Files: []sqlitestore.File{{Name: fileName, Parts: []sqlitestore.Part{appPart(o)}}},
+	}
+}
+
+// appPart is the app's tables. Before the app's 1.0 with this store, a
+// change of schema.sql needs a new file and the release note says so; from
+// then on it is a new step.
+func appPart(o *Options) sqlitestore.Part {
+	return sqlitestore.Part{
+		Name:     "app",
+		Steps:    []sqlitestore.Step{{SQL: schema}},
+		NoBackup: noBackup,
+		Secret:   []string{"settings_secrets.sealed"},
+		Restored: restored(o),
+	}
+}
+
+// Open opens the store in dir and, when dir holds no store and no backup,
+// makes it. Its error matches ErrLocked when another process has the store
+// open and is an *OpenError for every other failure.
+func Open(ctx context.Context, dir string, o Options) (*Store, error) { //nolint:gocritic // hugeParam: the store keeps a copy
+	c := config(dir, &o)
+	if err := os.MkdirAll(c.Dir, 0o700); err != nil {
+		return nil, &OpenError{Reason: ReasonUnreadable, Err: err}
+	}
+	set, err := sqlitestore.Open(ctx, c)
+	if errors.Is(err, sqlitestore.ErrMissing) && !errors.Is(err, sqlitestore.ErrLogAlone) && firstStart(o.BackupDir) {
+		set, err = sqlitestore.Create(ctx, c)
+	}
+	if err != nil {
+		return nil, classifyOpen(err, nil)
+	}
+	db, err := set.DB(fileName)
+	if err != nil {
+		return nil, classifyOpen(err, set)
+	}
+	st := &Store{set: set, db: db, opts: o}
+	if err := db.Read(ctx, func(ctx context.Context, tx *sqlitestore.Tx) (err error) {
+		st.epoch, _, err = tx.Numbers(ctx)
+		return err
+	}); err != nil {
+		return nil, classifyOpen(err, set)
+	}
+	db.OnSaved(st.saved)
+	if o.Opened != nil {
+		o.Opened(db)
+	}
+	return st, nil
+}
+
+// firstStart reports that no backup lies in dir: a store that is gone beside
+// its backups is an outage, never a new install.
+func firstStart(dir string) bool {
+	files, err := Backups(dir)
+	return dir == "" || err == nil && len(files) == 0
+}
+
+func classifyOpen(err error, set *sqlitestore.Set) error {
+	switch {
+	case errors.Is(err, sqlitestore.ErrLocked):
+		return err
+	case errors.Is(err, sqlitestore.ErrNewer), errors.Is(err, sqlitestore.ErrEdited):
+		return &OpenError{Reason: ReasonFormat, Err: err, set: set}
+	case errors.Is(err, sqlitestore.ErrRule), errors.Is(err, sqlitestore.ErrNoRoom):
+		return &OpenError{Reason: ReasonUpdateFailed, Err: err, set: set}
+	default:
+		return &OpenError{Reason: ReasonUnreadable, Err: err, set: set}
+	}
+}
+
+// saved hands each save's topics on.
+func (st *Store) saved(changes []sqlitestore.Change) {
+	if st.opts.OnSaved == nil {
+		return
+	}
+	var c Change
+	for _, ch := range changes {
+		if ch.Kind == revKind {
+			c.Epoch, c.Rev = ch.Epoch, ch.Number
+			continue
+		}
+		c.Topics = append(c.Topics, ch.Kind)
+	}
+	if len(c.Topics) > 0 {
+		st.opts.OnSaved(c)
+	}
+}
+
+// Epoch is new at every opening: a position a client read under another one
+// cannot be continued.
+func (st *Store) Epoch() string { return st.epoch }
+
+// Close waits for every write and read and closes the store.
+func (st *Store) Close() error { return st.set.Close(context.Background()) }
+
+// Damaged reports that a read or a write met damage in the file.
+func (st *Store) Damaged() bool { return st.damaged.Load() }
+
+func (st *Store) noteDamage(op string, err error) {
+	if !errors.Is(err, sqlitestore.ErrDamaged) || !st.damaged.CompareAndSwap(false, true) {
+		return
+	}
+	slog.Error("the store is damaged; stop the container and restore a backup", "op", op, "error", err)
+	st.factsChanged()
+}
+
+func (st *Store) factsChanged() {
+	if st.opts.OnFactsChanged != nil {
+		st.opts.OnFactsChanged()
+	}
+}

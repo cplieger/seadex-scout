@@ -138,7 +138,7 @@ func (m *Metrics) collectProblems(ctx context.Context, e *measure.Emitter) error
 		return nil
 	}
 	var in *Inputs
-	err := src.st.View(ctx, func(r *bolttable.ReadTx) (err error) {
+	err := src.st.View(ctx, func(r *store.ReadTx) (err error) {
 		in, err = src.tables.Read(r)
 		return err
 	})

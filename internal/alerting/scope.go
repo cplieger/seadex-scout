@@ -27,8 +27,7 @@ type Sources struct {
 
 // Scope is one Gate call: the copies its write put or deleted, at the
 // transaction's time Now. Ignore is the ignore set of the Filters part the
-// copies were judged under, which the caller owns, since a pass beside a
-// corrupt Filters row judges under the copy it last decoded. FullCheck marks
+// copies were judged under. FullCheck marks
 // the publish of a completed full check, which alone prunes, after its
 // MarkGone.
 type Scope struct {
@@ -38,9 +37,9 @@ type Scope struct {
 	FullCheck bool
 }
 
-// Gate applies the firing set of s's copies to ledger.alerts inside tx, after
+// Gate applies the firing set of s's copies to the ledger inside tx, after
 // the caller's view writes: each copy is read back as tx holds it, so the
-// ledger never disagrees with view.copies. A copy fires while its action is
+// ledger never disagrees with the copies. A copy fires while its action is
 // alerted and its entry is not ignored; a dismissal changes neither.
 func (t *Tables) Gate(tx *store.Tx, s Scope) error {
 	j, err := t.judge(tx.Read(), s)

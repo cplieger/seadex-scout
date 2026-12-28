@@ -2,12 +2,8 @@ package healthstate
 
 import "github.com/cplieger/seadex-scout/internal/store"
 
-// StoreFactsOf reads st's in-memory corrupt set and backup outcome: the
-// store component is never a row, because a corrupt table cannot be trusted
-// to record its own fault.
-func StoreFactsOf(st *store.Reader) StoreFacts {
-	return StoreFacts{
-		Corrupt:      st.Corrupt(),
-		BackupFailed: st.BackupHealth().Err != nil,
-	}
+// StoreFactsOf reads st's in-memory state: the store component is never a
+// row, because a damaged file cannot be trusted to record its own fault.
+func StoreFactsOf(st *store.Store) StoreFacts {
+	return StoreFacts{Damaged: st.Damaged(), BackupFailed: st.BackupHealth().Err != nil}
 }

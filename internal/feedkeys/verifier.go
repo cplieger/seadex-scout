@@ -7,7 +7,6 @@ import (
 	"sync/atomic"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
 
@@ -74,13 +73,8 @@ func (v *Verifier) Verify(ctx context.Context, presented string) (uint64, error)
 
 // NoneUsable is whether no stored key reads the feed, when Verify answers
 // ErrNoneSet.
-func (t *Tables) NoneUsable(r *bolttable.ReadTx) (bool, error) {
-	none := true
-	err := t.keys.Scan(r, bolttable.Range{}, func(_ uint64, row *keyRow) (bool, error) {
-		none = !row.usable()
-		return none, nil
-	})
-	return none, err
+func (*Tables) NoneUsable(r *store.ReadTx) (bool, error) {
+	return store.Value[bool](r, "select not exists (select 1 from feed_keys where revoked_at = 0)")
 }
 
 // current returns the set read at the table's latest generation. The
@@ -97,13 +91,14 @@ func (v *Verifier) current(ctx context.Context) (*keySet, error) {
 		return s, nil
 	}
 	s := &keySet{keys: map[access.HashKey]setEntry{}, gen: gen}
-	err := v.st.View(ctx, func(r *bolttable.ReadTx) error {
-		return v.t.keys.Scan(r, bolttable.Range{}, func(id uint64, row *keyRow) (bool, error) {
-			if row.usable() {
-				s.add(access.NewHash(string(row.Hash)), id)
+	err := v.st.View(ctx, func(r *store.ReadTx) error {
+		keys, err := v.t.List(r)
+		for i := range keys {
+			if keys[i].RevokedAt.IsZero() {
+				s.add(access.NewHash(string(keys[i].Hash)), keys[i].ID)
 			}
-			return true, nil
-		})
+		}
+		return err
 	})
 	if err != nil {
 		return nil, err

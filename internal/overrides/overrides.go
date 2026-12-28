@@ -7,12 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"reflect"
 	"slices"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/store"
@@ -21,8 +19,8 @@ import (
 // The override ops: a save and a removal, each one transaction whether or not
 // its re-judge writes the copies and the feed.
 var (
-	OpSave   = store.Op{Name: "overrides.save", Kind: store.KindAction}
-	OpRemove = store.Op{Name: "overrides.remove", Kind: store.KindAction}
+	OpSave   = store.Op{Name: "overrides.save"}
+	OpRemove = store.Op{Name: "overrides.remove"}
 )
 
 // The refusals of Apply and Remove.
@@ -108,58 +106,37 @@ type Saved struct {
 	Rejudged Rejudged
 }
 
-type overrideRow struct {
-	SeasonKind string       `json:"season_kind,omitempty"`
-	TmdbMovies []int        `json:"tmdb_movies,omitempty"`
-	TvdbID     int          `json:"tvdb_id,omitempty"`
-	AniDBID    int          `json:"anidb_id,omitempty"`
-	SeasonTvdb int          `json:"season_tvdb,omitempty"`
-	Version    uint64       `json:"version"`
-	SavedAt    store.Millis `json:"saved_at"`
+// record is the stored form of an override's mapping.Record.
+type record struct {
+	SeasonKind string `json:"season_kind,omitempty"`
+	TmdbMovies []int  `json:"tmdb_movies,omitempty"`
+	TvdbID     int    `json:"tvdb_id,omitempty"`
+	AniDBID    int    `json:"anidb_id,omitempty"`
+	SeasonTvdb int    `json:"season_tvdb,omitempty"`
 }
 
-func (r *overrideRow) Canonicalize() {
-	if len(r.TmdbMovies) == 0 {
-		r.TmdbMovies = nil
-		return
-	}
-	r.TmdbMovies = slices.Compact(slices.Sorted(slices.Values(r.TmdbMovies)))
-}
-
-func rowOf(rec *mapping.Record) overrideRow {
-	return overrideRow{
-		SeasonKind: string(rec.SeasonKind), TmdbMovies: slices.Clone(rec.TmdbMovies),
+func recordOf(rec *mapping.Record) record {
+	return record{
+		SeasonKind: string(rec.SeasonKind), TmdbMovies: slices.Compact(slices.Sorted(slices.Values(rec.TmdbMovies))),
 		TvdbID: rec.TvdbID, AniDBID: rec.AniDBID, SeasonTvdb: rec.SeasonTvdb,
 	}
 }
 
-func (r *overrideRow) override(id uint64) Override {
-	return Override{
-		SavedAt: r.SavedAt.Time(), Version: r.Version,
-		Record: mapping.Record{
-			AniListID: int(id), SeasonKind: mapping.SeasonKind(r.SeasonKind), TmdbMovies: slices.Clone(r.TmdbMovies), //nolint:gosec // keys are positive AniList ids
-			TvdbID: r.TvdbID, AniDBID: r.AniDBID, SeasonTvdb: r.SeasonTvdb,
-		},
-	}
+const selectOverrides = "select al_id, record, version, saved_at from overrides "
+
+func scanOverride(scan store.Scan) (Override, error) {
+	var o Override
+	var rec record
+	var saved store.Millis
+	err := scan(&o.Record.AniListID, store.JSON(&rec), &o.Version, &saved)
+	o.SavedAt = saved.Time()
+	o.Record.SeasonKind, o.Record.TmdbMovies = mapping.SeasonKind(rec.SeasonKind), rec.TmdbMovies
+	o.Record.TvdbID, o.Record.AniDBID, o.Record.SeasonTvdb = rec.TvdbID, rec.AniDBID, rec.SeasonTvdb
+	return o, err
 }
 
-// setKey is the row whose version is the override set's: every save and
-// removal raises it. No AniList id is 0, so no override is keyed there.
-const setKey uint64 = 0
-
-// Tables is the overrides table, defined by Declare.
-type Tables struct {
-	hooks Hooks
-	rows  *bolttable.Table[uint64, overrideRow]
-}
-
-// Declare defines user.overrides on s.
-func Declare(s *store.Schema) (*Tables, error) {
-	t := &Tables{}
-	var err error
-	t.rows, err = store.Define[uint64, overrideRow](s, store.Overrides, bolttable.Uint64Key{}, 1)
-	return t, err
-}
+// Tables is the overrides table's one writer.
+type Tables struct{ hooks Hooks }
 
 // Bind sets the hooks every later Apply and Remove calls. Call it once,
 // before the first.
@@ -189,87 +166,64 @@ func (t *Tables) Apply(tx *store.Tx, s *Save) (Saved, error) {
 	if err != nil {
 		return Saved{}, err
 	}
-	key := uint64(s.AniListID) //nolint:gosec // ParseOverride refuses a non-positive id
-	stored, found, err := t.rows.Get(tx.Read(), key)
+	stored, found, err := t.Get(tx.Read(), s.AniListID)
 	if err != nil {
 		return Saved{}, err
 	}
 	if stored.Version != s.Loaded {
 		return Saved{}, staleOf(&stored, found)
 	}
-	c := change{now: s.Now, puts: map[uint64]put{key: {row: rowOf(&rec), prior: stored.Version}}}
-	if cerr := t.commit(tx, &c); cerr != nil {
-		return Saved{}, cerr
+	saved := Override{Record: rec, Version: stored.Version + 1, SavedAt: s.Now}
+	if werr := write(tx, []Override{saved}, nil); werr != nil {
+		return Saved{}, werr
 	}
-	row := c.puts[key].row
-	tx.Line(slog.LevelInfo, "override saved", "al_id", s.AniListID, "version", row.Version)
+	tx.Line(slog.LevelInfo, "override saved", "al_id", s.AniListID, "version", saved.Version)
 	rj, err := t.hooks.Rejudge(tx)
 	if err != nil {
 		return Saved{}, err
 	}
-	return Saved{SavedAt: row.SavedAt.Time(), Version: row.Version, Rejudged: rj}, nil
+	return Saved{SavedAt: store.MillisOf(s.Now).Time(), Version: saved.Version, Rejudged: rj}, nil
 }
 
-func staleOf(stored *overrideRow, found bool) *StaleError {
+func staleOf(stored *Override, found bool) *StaleError {
 	if !found {
 		return &StaleError{}
 	}
-	return &StaleError{SavedAt: stored.SavedAt.Time()}
+	return &StaleError{SavedAt: stored.SavedAt}
 }
 
-// change is one write of the override set: the rows to put at now, each
-// over the stored version it replaces, and the ids to delete.
-type change struct {
-	now     time.Time
-	puts    map[uint64]put
-	deletes []uint64
-}
-
-type put struct {
-	row   overrideRow
-	prior uint64
-}
-
-// commit writes c in tx and raises the set's version: each put one version
-// above its prior, saved at c.now, and set in c to the row written. Every
-// write of user.overrides goes through it.
-func (t *Tables) commit(tx *store.Tx, c *change) error {
-	for _, key := range slices.Sorted(maps.Keys(c.puts)) {
-		p := c.puts[key]
-		p.row.Version, p.row.SavedAt = p.prior+1, store.MillisOf(c.now)
-		if err := t.rows.Put(tx.Tx, key, &p.row); err != nil {
-			return err
-		}
-		c.puts[key] = p
-	}
-	for _, key := range c.deletes {
-		if _, err := t.rows.Delete(tx.Tx, key); err != nil {
+// write puts each of puts, deletes the entries of deletes and raises the
+// set's version. Every write of overrides goes through it.
+func write(tx *store.Tx, puts []Override, deletes []int) error {
+	for i := range puts {
+		o := &puts[i]
+		if _, err := tx.Exec(`insert into overrides (al_id, record, version, saved_at) values (?, ?, ?, ?)
+			on conflict (al_id) do update set record = excluded.record, version = excluded.version, saved_at = excluded.saved_at`,
+			o.Record.AniListID, store.JSON(recordOf(&o.Record)), o.Version, store.MillisOf(o.SavedAt)); err != nil {
 			return err
 		}
 	}
-	set, _, err := t.rows.Get(tx.Read(), setKey)
-	if err != nil {
-		return err
+	for _, id := range deletes {
+		if _, err := tx.Exec("delete from overrides where al_id = ?", id); err != nil {
+			return err
+		}
 	}
-	return t.rows.Put(tx.Tx, setKey, &overrideRow{Version: set.Version + 1})
+	tx.Changed(store.TopicOverrides)
+	_, err := tx.Exec("update meta set overrides_version = overrides_version + 1")
+	return err
 }
 
 // SetVersion is the override set's version: 0 before the first save, and
 // raised by every save and removal since.
-func (t *Tables) SetVersion(r *bolttable.ReadTx) (uint64, error) {
-	set, _, err := t.rows.Get(r, setKey)
-	return set.Version, err
+func (*Tables) SetVersion(r *store.ReadTx) (uint64, error) {
+	return store.Value[uint64](r, "select overrides_version from meta")
 }
 
 // Remove deletes aniListID's override, loaded at version loaded, and
 // re-judges in tx. It refuses an id with no override with
 // ErrNoOverride and another version with a *StaleError.
 func (t *Tables) Remove(tx *store.Tx, aniListID int, loaded uint64) (Rejudged, error) {
-	if aniListID <= 0 {
-		return Rejudged{}, ErrNoOverride
-	}
-	key := uint64(aniListID)
-	stored, found, err := t.rows.Get(tx.Read(), key)
+	stored, found, err := t.Get(tx.Read(), aniListID)
 	switch {
 	case err != nil:
 		return Rejudged{}, err
@@ -278,7 +232,7 @@ func (t *Tables) Remove(tx *store.Tx, aniListID int, loaded uint64) (Rejudged, e
 	case stored.Version != loaded:
 		return Rejudged{}, staleOf(&stored, true)
 	}
-	if err := t.commit(tx, &change{deletes: []uint64{key}}); err != nil {
+	if err := write(tx, nil, []int{aniListID}); err != nil {
 		return Rejudged{}, err
 	}
 	tx.Line(slog.LevelInfo, "override removed", "al_id", aniListID)
@@ -286,39 +240,22 @@ func (t *Tables) Remove(tx *store.Tx, aniListID int, loaded uint64) (Rejudged, e
 }
 
 // Get reads aniListID's override.
-func (t *Tables) Get(r *bolttable.ReadTx, aniListID int) (o Override, found bool, err error) {
-	if aniListID <= 0 {
-		return Override{}, false, nil
-	}
-	key := uint64(aniListID)
-	row, found, err := t.rows.Get(r, key)
-	if err != nil || !found {
-		return Override{}, false, err
-	}
-	return row.override(key), true, nil
+func (*Tables) Get(r *store.ReadTx, aniListID int) (o Override, found bool, err error) {
+	return store.One(r, scanOverride, selectOverrides+"where al_id = ?", aniListID)
 }
 
 // List reads every override, by AniList id.
-func (t *Tables) List(r *bolttable.ReadTx) ([]Override, error) {
-	var out []Override
-	err := t.rows.Scan(r, bolttable.Range{}, func(id uint64, row *overrideRow) (bool, error) {
-		if id != setKey {
-			out = append(out, row.override(id))
-		}
-		return true, nil
-	})
-	return out, err
+func (*Tables) List(r *store.ReadTx) ([]Override, error) {
+	return store.All(r, scanOverride, selectOverrides+"order by al_id")
 }
 
 // Records reads every override's record, by AniList id: the overlay the
 // mapping index applies.
-func (t *Tables) Records(r *bolttable.ReadTx) ([]mapping.Record, error) {
-	var out []mapping.Record
-	err := t.rows.Scan(r, bolttable.Range{}, func(id uint64, row *overrideRow) (bool, error) {
-		if id != setKey {
-			out = append(out, row.override(id).Record)
-		}
-		return true, nil
-	})
+func (t *Tables) Records(r *store.ReadTx) ([]mapping.Record, error) {
+	all, err := t.List(r)
+	out := make([]mapping.Record, len(all))
+	for i := range all {
+		out[i] = all[i].Record
+	}
 	return out, err
 }

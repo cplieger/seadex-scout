@@ -223,7 +223,7 @@ func (e *SecretEdit) check(part PartName, errs *fieldErrors) {
 // each part length-prefixed so no two lists share an encoding (rule 7.4).
 func secretPurpose(f *secretField, p Part) sealed.Purpose {
 	parts := make([]string, 0, 5+len(f.targets))
-	parts = append(parts, "seadex-scout", TableName, string(f.part), f.field)
+	parts = append(parts, "seadex-scout", "settings", string(f.part), f.field)
 	for _, t := range f.targets {
 		parts = append(parts, valueAt(p, t))
 	}

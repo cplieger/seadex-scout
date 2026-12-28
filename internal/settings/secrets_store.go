@@ -5,7 +5,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/cplieger/bolttable"
+	"github.com/cplieger/seadex-scout/internal/store"
 )
 
 // SecretOutcome is one stored secret after a save: its name, its path in
@@ -99,19 +99,15 @@ func withFieldErrors(name PartName, err error, extra []FieldError) error {
 // Secrets reads every stored secret, each opened with the bound key file:
 // not set while its row never held one or it was cleared, unreadable while
 // its value does not open.
-func (t *Tables) Secrets(r *bolttable.ReadTx) (map[SecretName]Secret, error) {
+func (t *Tables) Secrets(r *store.ReadTx) (map[SecretName]Secret, error) {
 	out := make(map[SecretName]Secret, len(secretFields))
 	for _, name := range secretParts() {
-		row, found, err := t.parts.Get(r, []byte(name))
+		s, err := t.read(r, name)
 		if err != nil {
 			return nil, err
 		}
-		p := row.part(name)
-		if !found {
-			p = Default(name)
-		}
 		for _, f := range partSecrets(name) {
-			out[f.name] = openSecret(t.keys, &f, p, row.Sealed[f.field])
+			out[f.name] = openSecret(t.keys, &f, s.part, s.sealed[f.field])
 		}
 	}
 	return out, nil
@@ -128,19 +124,8 @@ func secretParts() []PartName {
 	return out
 }
 
-// HasSealed reports whether any part row holds a sealed secret, which only
-// the key file that sealed it opens.
-func (t *Tables) HasSealed(r *bolttable.ReadTx) (bool, error) {
-	for _, name := range secretParts() {
-		row, _, err := t.parts.Get(r, []byte(name))
-		if err != nil {
-			return false, err
-		}
-		for _, v := range row.Sealed {
-			if v != "" {
-				return true, nil
-			}
-		}
-	}
-	return false, nil
+// HasSealed reports whether a secret is stored, which only the key file that
+// sealed it opens.
+func (*Tables) HasSealed(r *store.ReadTx) (bool, error) {
+	return store.Value[bool](r, "select exists (select 1 from settings_secrets where sealed is not null)")
 }

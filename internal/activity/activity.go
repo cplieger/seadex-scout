@@ -85,7 +85,7 @@ type Backfill struct {
 }
 
 // Backfills reads every arr's first-read summary.
-type Backfills func(r *bolttable.ReadTx) ([]Backfill, error)
+type Backfills func(r *store.ReadTx) ([]Backfill, error)
 
 // Totals are the Since box's counts above the mark.
 type Totals struct {
@@ -141,7 +141,7 @@ func New(runs *passes.Tables, problems *healthstate.Tables, grabs *grablog.Table
 // Read answers q in r, counting Total and Offset over every row the query
 // matches in r, so a page holds its place while rows commit; a row
 // restamped with a newer seq moves above it.
-func (l *Log) Read(r *bolttable.ReadTx, q *Query) (Page, error) {
+func (l *Log) Read(r *store.ReadTx, q *Query) (Page, error) {
 	want := sourcesOf(q)
 	pg := newPager(q)
 	var after uint64
@@ -173,7 +173,7 @@ func (l *Log) Read(r *bolttable.ReadTx, q *Query) (Page, error) {
 }
 
 // scan hands add every row of each wanted source above after.
-func (l *Log) scan(r *bolttable.ReadTx, want map[Source]bool, after uint64, keep func(*grablog.Record) bool, add func(Row)) error {
+func (l *Log) scan(r *store.ReadTx, want map[Source]bool, after uint64, keep func(*grablog.Record) bool, add func(Row)) error {
 	rg := store.SeqRange(store.SeqPos{Seq: math.MaxUint64, ID: math.MaxUint64}, after)
 	if want[SourceRun] {
 		err := l.runs.BySeq(r, &rg, func(rec *passes.Record) (bool, error) {
@@ -207,7 +207,7 @@ func (l *Log) scan(r *bolttable.ReadTx, want map[Source]bool, after uint64, keep
 // fold hands add each first read with a baseline record as one grab row at
 // its seq and top id. The baseline records themselves are left out by
 // grabFilter.
-func (l *Log) fold(r *bolttable.ReadTx, add func(Row)) error {
+func (l *Log) fold(r *store.ReadTx, add func(Row)) error {
 	bs, err := l.backfills(r)
 	if err != nil {
 		return err
@@ -293,7 +293,7 @@ func grabFilter(q *Query) func(*grablog.Record) bool {
 }
 
 // totals counts every row above mark, whatever the page holds.
-func (l *Log) totals(r *bolttable.ReadTx, mark uint64) (Totals, error) {
+func (l *Log) totals(r *store.ReadTx, mark uint64) (Totals, error) {
 	var t Totals
 	all := store.SeqRange(store.SeqPos{Seq: math.MaxUint64, ID: math.MaxUint64}, mark)
 	err := l.runs.BySeq(r, &all, func(rec *passes.Record) (bool, error) {

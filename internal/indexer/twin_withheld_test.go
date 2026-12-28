@@ -217,7 +217,7 @@ func TestOfferingFollowsTheReRenderedRow(t *testing.T) {
 	err := fs.st.View(t.Context(), func(r *bolttable.ReadTx) error {
 		row, found, err := fs.tables.items.Get(r, []byte(ItemKey(tor)))
 		if err == nil && (!found || row.SonarrWithheld != WithheldNotEntryAlone) {
-			t.Errorf("feed.items row %+v found %v, want it re-rendered withheld %q", row, found, WithheldNotEntryAlone)
+			t.Errorf("feed_items row %+v found %v, want it re-rendered withheld %q", row, found, WithheldNotEntryAlone)
 		}
 		return err
 	})

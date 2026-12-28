@@ -70,7 +70,6 @@ type Bases struct {
 // Options builds the gates.
 type Options struct {
 	Store  *store.Store
-	Tables *Tables
 	Logger *slog.Logger
 	// OnState hears each gate's State change, a hold's end included.
 	OnState func(gate string, s callgate.State)
@@ -96,7 +95,7 @@ type Gates struct {
 // New builds the seven gates from o. A URL callgate refuses as a
 // destination fails nothing: its gate sends nowhere, and Refused names it.
 func New(o *Options) (*Gates, error) {
-	gs := &Gates{opts: *o, disables: o.Tables.store(o.Store), gates: make(map[string]*callgate.Gate, len(names))}
+	gs := &Gates{opts: *o, disables: &disableStore{st: o.Store}, gates: make(map[string]*callgate.Gate, len(names))}
 	cfgs, refused := gs.configs(&o.URLs)
 	for _, name := range names {
 		g, err := callgate.New(cfgs[name])

@@ -44,7 +44,7 @@ type CopyCheck struct {
 // answers, when ctx ends; it is safe to call while a pass runs.
 func (s *Scout) VerifyEntry(ctx context.Context, st *StoreState, aniListID int) ([]CopyCheck, error) {
 	var copies map[view.Key]view.Copy
-	err := st.db.View(ctx, func(r *bolttable.ReadTx) (err error) {
+	err := st.db.View(ctx, func(r *store.ReadTx) (err error) {
 		copies, err = st.t.View.Entry(r, aniListID)
 		return err
 	})
@@ -70,7 +70,7 @@ func (s *Scout) VerifyEntry(ctx context.Context, st *StoreState, aniListID int) 
 func (s *Scout) verifyCopy(ctx context.Context, st *StoreState, k view.Key, item int) (CopyCheck, error) {
 	var before library.Item
 	var had bool
-	err := st.db.View(ctx, func(r *bolttable.ReadTx) (err error) {
+	err := st.db.View(ctx, func(r *store.ReadTx) (err error) {
 		before, had, err = st.t.Inputs.LibraryItem(r, k.Arr, item)
 		return err
 	})

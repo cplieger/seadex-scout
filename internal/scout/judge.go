@@ -36,7 +36,7 @@ type fetched struct {
 // judgeFetched judges f under pol, the policy the publish's transaction
 // holds, read through r; the publish has shown it is the policy f was
 // fetched under.
-func (s *Scout) judgeFetched(ctx context.Context, r *bolttable.ReadTx, pol *Policy, f *fetched) (judged, error) {
+func (s *Scout) judgeFetched(ctx context.Context, r *store.ReadTx, pol *Policy, f *fetched) (judged, error) {
 	feed, err := s.feedUnder(ctx, r, pol, f)
 	if err != nil {
 		return judged{}, err
@@ -53,7 +53,7 @@ func (s *Scout) judgeFetched(ctx context.Context, r *bolttable.ReadTx, pol *Poli
 // feedUnder is f's feed pass as the publish writes it: rebuilt over
 // f.catalogue when it names one; f.feed while it was built over the feed r
 // holds, else built again over that feed.
-func (s *Scout) feedUnder(ctx context.Context, r *bolttable.ReadTx, pol *Policy, f *fetched) (*indexer.Publication, error) {
+func (s *Scout) feedUnder(ctx context.Context, r *store.ReadTx, pol *Policy, f *fetched) (*indexer.Publication, error) {
 	if f.catalogue != nil {
 		in := storedInputs{catalogue: f.catalogue, library: f.feedLib, memo: f.feedMemo}
 		return s.storedFeedIn(ctx, r, pol, &in, f.idx)
@@ -71,7 +71,7 @@ func (s *Scout) feedUnder(ctx context.Context, r *bolttable.ReadTx, pol *Policy,
 // storedFeedIn is the feed rebuilt over in's catalogue inside a write, read
 // through r once the write put the inputs it judges. It is nil when no feed
 // is served or idx is empty, and the write then decides no offering.
-func (s *Scout) storedFeedIn(ctx context.Context, r *bolttable.ReadTx, pol *Policy, in *storedInputs, idx *mapping.Index) (*indexer.Publication, error) {
+func (s *Scout) storedFeedIn(ctx context.Context, r *store.ReadTx, pol *Policy, in *storedInputs, idx *mapping.Index) (*indexer.Publication, error) {
 	if s.feed == nil || idx.Len() == 0 {
 		return nil, nil
 	}
@@ -91,7 +91,7 @@ type storedInputs struct {
 // the feed rebuilt from in through r. An entry whose title the memo does not
 // hold is kept. An empty mapping index would type every entry as anime, so
 // it rebuilds no feed and the served one stays.
-func (s *Scout) judgeStored(ctx context.Context, r *bolttable.ReadTx, pol *Policy, in *storedInputs) (judged, error) {
+func (s *Scout) judgeStored(ctx context.Context, r *store.ReadTx, pol *Policy, in *storedInputs) (judged, error) {
 	idx := in.cache.Index(pol.Overrides)
 	result := pol.matcher(s.matcher).Offline().Match(ctx, in.catalogue, in.library, idx, in.memo)
 	if err := ctx.Err(); err != nil {

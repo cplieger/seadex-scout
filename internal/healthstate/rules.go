@@ -14,7 +14,7 @@ import (
 // scout is Failing: three daily full checks.
 const FullCheckStale = 72 * time.Hour
 
-// The reasons a component's verdict and its stored read share.
+// The reasons more than one rule or test names.
 const (
 	reasonWalkFailed        = "walk_failed"
 	reasonWalkEmpty         = "walk_empty"
@@ -40,36 +40,37 @@ const (
 // ScoutFacts are the scout and scheduler component's facts. Started stands in
 // for LastCompletedFull before the first one.
 type ScoutFacts struct {
-	Now               time.Time
-	Started           time.Time
-	Deadline          time.Time
-	LastCompletedFull time.Time
-	LastRun           RunResult
+	Started           time.Time `json:"started"`
+	Deadline          time.Time `json:"deadline,omitzero"`
+	LastCompletedFull time.Time `json:"last_completed_full,omitzero"`
+	LastRun           RunResult `json:"last_run,omitempty"`
 }
 
-// Scout is the scout and scheduler component's rule.
-func Scout(f ScoutFacts) Verdict { //nolint:gocritic // every rule takes its facts by value, so one table runner serves them all
-	full := f.LastCompletedFull
-	if full.IsZero() {
-		full = f.Started
+// Scout is the scout and scheduler component's rule at now. The time it
+// returns is when a clock gave its verdict, zero for any other verdict.
+func Scout(f *ScoutFacts, now time.Time) (Verdict, time.Time) {
+	stale := f.Started
+	if !f.LastCompletedFull.IsZero() {
+		stale = f.LastCompletedFull
 	}
+	stale = stale.Add(FullCheckStale)
 	switch {
-	case !f.Deadline.IsZero() && f.Now.After(f.Deadline):
-		return Verdict{State: Failing, Reason: "deadline_passed"}
-	case f.Now.Sub(full) > FullCheckStale:
-		return Verdict{State: Failing, Reason: "full_check_stale"}
+	case !f.Deadline.IsZero() && now.After(f.Deadline):
+		return Verdict{State: Failing, Reason: "deadline_passed"}, f.Deadline
+	case now.After(stale):
+		return Verdict{State: Failing, Reason: "full_check_stale"}, stale
 	}
 	switch f.LastRun {
 	case RunOK:
-		return Verdict{State: OK}
+		return Verdict{State: OK}, time.Time{}
 	case RunDegraded:
-		return Verdict{State: Degraded, Reason: "pass_degraded"}
+		return Verdict{State: Degraded, Reason: "pass_degraded"}, time.Time{}
 	case RunInterrupted:
-		return Verdict{State: Degraded, Reason: "pass_interrupted"}
+		return Verdict{State: Degraded, Reason: "pass_interrupted"}, time.Time{}
 	case RunFailed:
-		return Verdict{State: Failing, Reason: "pass_failed"}
+		return Verdict{State: Failing, Reason: "pass_failed"}, time.Time{}
 	default:
-		return Verdict{State: Unknown}
+		return Verdict{State: Unknown}, time.Time{}
 	}
 }
 
@@ -89,28 +90,30 @@ const (
 // and the consecutive full checks that ended walk-empty and partial. Unread
 // are the series that walk could not fetch episodes for; the stored facts
 // keep the UnreadKept lowest item ids and count the rest in UnreadMore.
+// Failure is a failed walk's own class.
 type ArrFacts struct {
-	Walk          WalkOutcome
-	Unread        []SeriesFailure
-	EmptyStreak   int
-	PartialStreak int
-	UnreadMore    int
-	Configured    bool
+	Failure       *arrwalk.ArrFailure `json:"failure,omitempty"`
+	Walk          WalkOutcome         `json:"walk,omitempty"`
+	Unread        []SeriesFailure     `json:"unread,omitempty"`
+	EmptyStreak   int                 `json:"empty_streak,omitempty"`
+	PartialStreak int                 `json:"partial_streak,omitempty"`
+	UnreadMore    int                 `json:"unread_more,omitempty"`
+	Configured    bool                `json:"configured,omitempty"`
 }
 
 // SeriesFailure is one series whose episode fetch failed: its arr item id
 // and the fetch's failure class.
 type SeriesFailure struct {
-	Failure arrwalk.ArrFailure
-	ArrID   int
+	Failure arrwalk.ArrFailure `json:"failure"`
+	ArrID   int                `json:"arr_id"`
 }
 
-// UnreadKept bounds the unread series an arr's observation row keeps, so the
-// row stays a few kilobytes whatever the walk met.
+// UnreadKept bounds the unread series an arr's stored facts keep, so they
+// stay a few kilobytes whatever the walk met.
 const UnreadKept = 50
 
 // Arr is an arr's walk component's rule.
-func Arr(f ArrFacts) Verdict {
+func Arr(f *ArrFacts) Verdict {
 	esc := degradation.ReconcileEscalationThreshold
 	switch {
 	case !f.Configured:
@@ -141,20 +144,17 @@ func escalated(reached bool, reason string, c degradation.Condition) Verdict {
 // checks whose catalogue fetch failed; the two latches and whether each has
 // outlasted its tolerance are the quick check's.
 type SeaDexFacts struct {
-	CatalogueFailures int
-	Observed          bool
-	// Fetched is an observation that carries a catalogue fetch's outcome,
-	// LastFailed; the quick check's latches carry none.
-	Fetched              bool
-	LastFailed           bool
-	Unreachable          bool
-	UnreachableEscalated bool
-	Oversize             bool
-	OversizeEscalated    bool
+	CatalogueFailures    int  `json:"catalogue_failures,omitempty"`
+	Observed             bool `json:"observed,omitempty"`
+	LastFailed           bool `json:"last_failed,omitempty"`
+	Unreachable          bool `json:"unreachable,omitempty"`
+	UnreachableEscalated bool `json:"unreachable_escalated,omitempty"`
+	Oversize             bool `json:"oversize,omitempty"`
+	OversizeEscalated    bool `json:"oversize_escalated,omitempty"`
 }
 
 // SeaDex is SeaDex's rule.
-func SeaDex(f SeaDexFacts) Verdict {
+func SeaDex(f *SeaDexFacts) Verdict {
 	switch {
 	case !f.Observed:
 		return Verdict{State: Unknown}
@@ -178,14 +178,14 @@ func SeaDex(f SeaDexFacts) Verdict {
 // AniListFacts are AniList's facts. DegradedStreak counts consecutive full
 // checks whose matching left lookups incomplete.
 type AniListFacts struct {
-	DegradedStreak int
-	Observed       bool
-	PassDegraded   bool
-	PenaltyActive  bool
+	DegradedStreak int  `json:"degraded_streak,omitempty"`
+	Observed       bool `json:"observed,omitempty"`
+	PassDegraded   bool `json:"pass_degraded,omitempty"`
+	PenaltyActive  bool `json:"penalty_active,omitempty"`
 }
 
 // AniList is AniList's rule.
-func AniList(f AniListFacts) Verdict {
+func AniList(f *AniListFacts) Verdict {
 	switch {
 	case !f.Observed:
 		return Verdict{State: Unknown}
@@ -203,51 +203,52 @@ func AniList(f AniListFacts) Verdict {
 // MappingFacts are the animap mapping's facts: whether the last load failed
 // or was refused, so the kept map serves; the time of the last good refresh
 // check (a release loaded, or the check confirmed the tag in use), zero when
-// none is known; and RunStart, when the current run of failed loads began,
-// zero on its first failure. The map is stale once the later of the two is
-// older than degradation.TickEscalationThreshold pass intervals, so a quiet
-// stretch with no load never counts.
+// none is known; and RunStart, when the current run of failed loads began.
+// The map is stale once the later of the two is older than
+// degradation.TickEscalationThreshold pass intervals, so a quiet stretch
+// with no load never counts.
 type MappingFacts struct {
-	Now          time.Time
-	LastGood     time.Time
-	RunStart     time.Time
-	PassInterval time.Duration
-	Observed     bool
-	Refused      bool
+	LastGood     time.Time     `json:"last_good,omitzero"`
+	RunStart     time.Time     `json:"run_start,omitzero"`
+	PassInterval time.Duration `json:"pass_interval_ns"`
+	Observed     bool          `json:"observed,omitempty"`
+	Refused      bool          `json:"refused,omitempty"`
 }
 
-// Mapping is the animap mapping's rule.
-func Mapping(f MappingFacts) Verdict { //nolint:gocritic // every rule takes its facts by value, so one table runner serves them all
+// Mapping is the animap mapping's rule at now. The time it returns is when
+// the map turned stale, or when the loads began to fail while it is not.
+func Mapping(f *MappingFacts, now time.Time) (Verdict, time.Time) {
 	switch {
 	case !f.Observed:
-		return Verdict{State: Unknown}
-	case f.Refused:
-		since := f.RunStart
-		if since.IsZero() {
-			since = f.Now
-		}
-		if f.LastGood.After(since) {
-			since = f.LastGood
-		}
-		stale := f.LastGood.IsZero() || f.Now.Sub(since) > degradation.TickEscalationThreshold*f.PassInterval
-		return escalated(stale, reasonMappingStale, degradation.MappingStale)
-	default:
-		return Verdict{State: OK}
+		return Verdict{State: Unknown}, time.Time{}
+	case !f.Refused:
+		return Verdict{State: OK}, time.Time{}
+	case f.LastGood.IsZero():
+		return escalated(true, reasonMappingStale, degradation.MappingStale), f.RunStart
 	}
+	from := f.RunStart
+	if f.LastGood.After(from) {
+		from = f.LastGood
+	}
+	stale := from.Add(degradation.TickEscalationThreshold * f.PassInterval)
+	if now.After(stale) {
+		return escalated(true, reasonMappingStale, degradation.MappingStale), stale
+	}
+	return escalated(false, reasonMappingStale, degradation.MappingStale), f.RunStart
 }
 
 // IndexerFacts are the indexer listener's facts: whether a Prowlarr Torznab
 // URL is set and a feed key exists, and whether, in the last 24 hours, a
 // request presented no known key or an answer left items out.
 type IndexerFacts struct {
-	Configured bool
-	NoFeedKey  bool
-	Refused    bool
-	Cut        bool
+	Configured bool `json:"configured,omitempty"`
+	NoFeedKey  bool `json:"no_feed_key,omitempty"`
+	Refused    bool `json:"refused,omitempty"`
+	Cut        bool `json:"cut,omitempty"`
 }
 
 // Indexer is the indexer listener's rule.
-func Indexer(f IndexerFacts) Verdict {
+func Indexer(f *IndexerFacts) Verdict {
 	switch {
 	case !f.Configured:
 		return Verdict{State: NotConfigured}
@@ -268,19 +269,19 @@ func Indexer(f IndexerFacts) Verdict {
 // HarvestLatch names the latch the last harvest run set on the scope, ""
 // for none. The key's state is the scope's gate's (GateReads).
 type ProwlarrFacts struct {
-	LastAt       time.Time
-	Failures     map[string]int
-	LastClass    string
-	LastError    string
-	HarvestLatch string
-	Successes    int
-	Latency      time.Duration
-	Configured   bool
-	Observed     bool
+	LastAt       time.Time      `json:"last_at,omitzero"`
+	Failures     map[string]int `json:"failures,omitempty"`
+	LastClass    string         `json:"last_class,omitempty"`
+	LastError    string         `json:"last_error,omitempty"`
+	HarvestLatch string         `json:"harvest_latch,omitempty"`
+	Successes    int            `json:"successes,omitempty"`
+	Latency      time.Duration  `json:"latency_ns,omitempty"`
+	Configured   bool           `json:"configured,omitempty"`
+	Observed     bool           `json:"observed,omitempty"`
 }
 
 // Prowlarr is a Prowlarr scope's rule.
-func Prowlarr(f ProwlarrFacts) Verdict { //nolint:gocritic // every rule takes its facts by value, so one table runner serves them all
+func Prowlarr(f *ProwlarrFacts) Verdict {
 	switch {
 	case !f.Configured:
 		return Verdict{State: NotConfigured}
@@ -297,14 +298,14 @@ func Prowlarr(f ProwlarrFacts) Verdict { //nolint:gocritic // every rule takes i
 
 // StoreFacts are the store's facts, all held in memory.
 type StoreFacts struct {
-	Corrupt      []string
+	Damaged      bool
 	BackupFailed bool
 }
 
 // Store is the store's rule.
 func Store(f StoreFacts) Verdict {
 	switch {
-	case len(f.Corrupt) > 0:
+	case f.Damaged:
 		return Verdict{State: Failing, Reason: "store_corrupt"}
 	case f.BackupFailed:
 		return Verdict{State: Degraded, Reason: "backup_failed"}
@@ -317,14 +318,14 @@ func Store(f StoreFacts) Verdict {
 // last 24 hours, whether the second factor is off, and the account signed in
 // from outside the LAN while it is.
 type CredentialsFacts struct {
-	OutsideSignIn   string
-	FeedRefused     bool
-	SecondFactorOff bool
+	OutsideSignIn   string `json:"outside_sign_in,omitempty"`
+	FeedRefused     bool   `json:"feed_refused,omitempty"`
+	SecondFactorOff bool   `json:"second_factor_off,omitempty"`
 }
 
 // Credentials is the credentials component's rule over its stored facts;
 // GateReads.Judge adds its outbound keys' verdicts.
-func Credentials(f CredentialsFacts) Verdict {
+func Credentials(f *CredentialsFacts) Verdict {
 	switch {
 	case f.SecondFactorOff && f.OutsideSignIn != "":
 		return Verdict{State: Degraded, Reason: "second_factor_off_public"}

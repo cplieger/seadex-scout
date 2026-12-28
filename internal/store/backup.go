@@ -62,7 +62,7 @@ func (st *Store) BackupHealth() BackupHealth {
 }
 
 // Backup writes a backup of the file taken at now into Options.BackupDir,
-// then removes all but the newest 7 backups there, never the one it wrote,
+// with no secret and no row a check finds again, then removes all but the newest 7 backups there, never the one it wrote,
 // and returns its path. A failed backup removes nothing. Either outcome is
 // what BackupHealth reads next.
 func (st *Store) Backup(ctx context.Context, now time.Time) (string, error) {
@@ -179,4 +179,13 @@ func backupTime(name string) (time.Time, bool) {
 	}
 	at, err := time.Parse(backupStamp, stamp)
 	return at, err == nil
+}
+
+// fileSize is the size of the file at path, 0 when it cannot be read.
+func fileSize(path string) int64 {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return 0
+	}
+	return fi.Size()
 }

@@ -3,10 +3,12 @@ package arrwatch
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/cplieger/go/health/v2"
+	"github.com/cplieger/seadex-scout/internal/library"
 )
 
 // callBudget is the longest one arr call may take: the arr clients send it
@@ -27,43 +29,44 @@ type Target struct {
 
 // Loop is what Run reads its rounds from. Ticks is the watch's ticker,
 // which the caller owns; Beat records a turn of the loop's health lease;
-// Targets are the arrs enabled now; Ready is whether a full check has
-// completed, before which no round reads, so a first read's records can
-// join the copies that check judged.
+// Targets are the arrs enabled now.
 type Loop struct {
 	Ticks   <-chan time.Time
 	Beat    func()
 	Targets func() []Target
-	Ready   func() bool
 }
 
-// Run starts a round on each of l.Ticks and after each commit grablog's
-// Answered signals, until ctx ends; it returns once the round in flight
-// has. It calls l.Beat after every wake and after every arr call a round
-// makes. A round ticks every target at once, each from its own start time,
-// and logs a tick it could not store.
+// Run makes a round at once, then on each of l.Ticks and after each stored
+// answer to an attempt, until ctx ends; it returns once the round in flight
+// has. It calls l.Beat before every round and after every arr call one
+// makes.
 func (w *Watch) Run(ctx context.Context, l Loop) {
 	for {
+		l.Beat()
+		w.round(ctx, &l)
 		select {
 		case <-ctx.Done():
 			return
 		case <-l.Ticks:
-		case <-w.t.src.Grabs.Answered():
+		case <-w.src.Grabs.Answered():
 		}
-		l.Beat()
-		w.round(ctx, &l)
 	}
 }
 
+// round ticks every target at once, each from its own start time, and
+// forgets what an arr that is no target any more once said.
 func (w *Watch) round(ctx context.Context, l *Loop) {
-	if !l.Ready() {
-		return
+	targets := l.Targets()
+	for _, arr := range []string{library.ArrSonarr, library.ArrRadarr} {
+		if !slices.ContainsFunc(targets, func(t Target) bool { return t.Name == arr }) {
+			w.heard(arr, nil)
+		}
 	}
 	var wg sync.WaitGroup
-	for _, tg := range l.Targets() {
+	for _, tg := range targets {
 		wg.Go(func() {
 			if err := w.Tick(ctx, w.now(), tg.Name, tg.Arr, l.Beat); err != nil && ctx.Err() == nil {
-				slog.Error("arr watch tick not stored", "arr", tg.Name, "error", err)
+				slog.Error("the arr watch could not use its store", "arr", tg.Name, "error", err)
 			}
 		})
 	}

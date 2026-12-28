@@ -406,7 +406,7 @@ func TestRenderJournalItemUnionsCategoriesWithoutDuplicates(t *testing.T) {
 // in. The order-invariance property compares categories as a SET (it sorts both
 // sides before comparing), so dropping the production sort keeps every existing test
 // green while the stored rows and the served <category> order start flapping
-// with catalogue order - rewriting feed.items on passes that changed nothing.
+// with catalogue order - rewriting feed_items on passes that changed nothing.
 func TestRenderJournalItemSortsCategoryUnion(t *testing.T) {
 	w := newTestWriter(t, filepath.Join(t.TempDir(), "feed"), "", false)
 	torrent := seadex.Torrent{

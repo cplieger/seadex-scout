@@ -126,7 +126,7 @@ func TestQuickCheckDeletesTheRowOfAnIdentityItWarns(t *testing.T) {
 		t.Fatalf("quick check: %v", err)
 	}
 	if keys := feedKeys(readSnapshotFile(t, path).NyaaFeed); slices.Contains(keys, "nyaa:42") {
-		t.Errorf("feed.items = %v after the quick check that warns nyaa:42, want its row deleted", keys)
+		t.Errorf("feed_items = %v after the quick check that warns nyaa:42, want its row deleted", keys)
 	}
 	if keys := servedKeys(t, path, now); slices.Contains(keys, "nyaa:42") {
 		t.Errorf("the RSS answer serves %v, want nyaa:42 omitted", keys)
@@ -150,7 +150,7 @@ func TestQuickCheckDeletesAWarnedThenDeCuratedRow(t *testing.T) {
 		t.Fatalf("the quick check that de-curates nyaa:42: %v", err)
 	}
 	if keys := feedKeys(readSnapshotFile(t, path).NyaaFeed); slices.Contains(keys, "nyaa:42") {
-		t.Errorf("feed.items = %v after the quick check that de-curates the warned nyaa:42, want its row deleted", keys)
+		t.Errorf("feed_items = %v after the quick check that de-curates the warned nyaa:42, want its row deleted", keys)
 	}
 }
 

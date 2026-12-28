@@ -10,7 +10,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/scheduler/trigger"
 	"github.com/cplieger/go/slogx"
 	"github.com/cplieger/seadex-scout/internal/store"
@@ -122,7 +121,7 @@ func NewExecutor(run RunFunc, db *store.Store, runs *Tables, opts ...Option) *Ex
 		o(e)
 	}
 	e.started = e.clock.Now()
-	err := db.View(context.Background(), func(r *bolttable.ReadTx) error {
+	err := db.View(context.Background(), func(r *store.ReadTx) error {
 		var err error
 		if e.latest, err = runs.Latest(r); err != nil {
 			return err
@@ -436,7 +435,7 @@ func (e *Executor) moved(l *Latest, rec *Record) {
 	e.mu.Lock()
 	e.latest = *l
 	e.mu.Unlock()
-	if e.beat != nil && rec.movesLatest() {
+	if e.beat != nil && l.FinishedRun == rec.ID {
 		e.beat()
 	}
 }

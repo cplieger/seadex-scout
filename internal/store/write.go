@@ -5,14 +5,11 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"slices"
-	"strings"
-	"sync"
-	"syscall"
 	"time"
 
-	"github.com/cplieger/bolttable"
-	"github.com/cplieger/go/slogx"
+	"github.com/cplieger/go/sqlitestore"
 )
 
 // WriteAllowance is the time one write may take, its wait for the writer
@@ -20,25 +17,8 @@ import (
 // allowance the store does not enforce.
 const WriteAllowance = 5 * time.Minute
 
-// Kind is a write's transaction kind.
-type Kind string
-
-// The transaction kinds.
-const (
-	KindPublish  Kind = "publish"
-	KindProgress Kind = "progress"
-	KindAction   Kind = "action"
-	KindObserve  Kind = "observe"
-	KindCare     Kind = "care"
-)
-
-// Op is one domain operation, declared once by the slice that owns it.
-// Batch groups the op's concurrent calls into one commit.
-type Op struct {
-	Name  string
-	Kind  Kind
-	Batch bool
-}
+// Op is one domain operation, declared once by the package that owns it.
+type Op struct{ Name string }
 
 type opKey struct{}
 
@@ -84,8 +64,8 @@ func RunOf(ctx context.Context) (uint64, bool) {
 }
 
 // LineAttrs is what Write puts before the own attributes of every line a
-// write on ctx queued; a line logged directly about such a write, as when its
-// commit failed, carries them too.
+// write on ctx queued; a line logged directly about such a write, as when it
+// failed, carries them too.
 func LineAttrs(ctx context.Context) []any {
 	var out []any
 	if a, ok := ActorOf(ctx); ok {
@@ -97,110 +77,53 @@ func LineAttrs(ctx context.Context) []any {
 	return out
 }
 
-// Tx is the transaction a Write body runs in. Tx.AfterCommit is
-// bolttable's: it runs only after this transaction committed.
-type Tx struct {
-	*bolttable.Tx
-	meta    *metaTables
-	lines   []line
-	op      Op
-	seq     uint64
-	stamped bool
-}
+// ErrUnknown is a write nobody knows the end of; the process is shutting
+// down, and every later write and read is refused.
+var ErrUnknown = sqlitestore.ErrUnknown
 
-type line struct {
-	log   *slog.Logger
-	msg   string
-	args  []any
-	level slog.Level
-}
+// ErrStopping is every Write's and View's answer after an ErrUnknown.
+var ErrStopping = errors.New("store: stopping after a write whose end nobody knows")
 
-// Op returns the op this transaction runs.
-func (tx *Tx) Op() Op { return tx.op }
+// revKind is the kind whose number grows with every write that changed a
+// topic, so an answer and a change can be put in order.
+const revKind = "rev"
 
-// Seq returns this transaction's change sequence value, one above the head
-// the transaction started from; every call in one transaction returns the
-// same value.
-func (tx *Tx) Seq() (uint64, error) {
-	if tx.stamped {
-		return tx.seq, nil
-	}
-	row, _, err := tx.meta.seq.Get(tx.Read(), metaKey)
-	if err != nil {
-		return 0, err
-	}
-	row.Head++
-	if err := tx.meta.seq.Put(tx.Tx, metaKey, &row); err != nil {
-		return 0, err
-	}
-	tx.seq, tx.stamped = row.Head, true
-	return tx.seq, nil
-}
-
-// Head returns the change sequence's head as this transaction sees it: the
-// value Seq stamped when it did, else the committed head. It stamps nothing.
-func (tx *Tx) Head() (uint64, error) {
-	if tx.stamped {
-		return tx.seq, nil
-	}
-	row, _, err := tx.meta.seq.Get(tx.Read(), metaKey)
-	return row.Head, err
-}
-
-// Line queues a diagnostics line, written only once this transaction
-// committed.
-func (tx *Tx) Line(level slog.Level, msg string, args ...any) {
-	tx.lines = append(tx.lines, line{level: level, msg: msg, args: args})
-}
-
-// LineTo is Line through log rather than the default logger, for a
-// component that logs through its own.
-func (tx *Tx) LineTo(log *slog.Logger, level slog.Level, msg string, args ...any) {
-	tx.lines = append(tx.lines, line{log: log, level: level, msg: msg, args: args})
-}
-
-// ErrStopping is every Write's answer once a commit's outcome was unknown:
-// the process is shutting down, and the write ran nothing.
-var ErrStopping = errors.New("store: stopping after an unknown commit")
-
-// Write runs fn in one transaction for op and returns the transaction's
-// error unchanged. A write fault (bolttable.ErrCommit) leaves the commit's
-// outcome unknown: the first logs one ERROR and calls
-// Options.OnCommitUnknown, and every Write starting after that returns
-// ErrStopping without a transaction. bolttable v1 frees the writer before
-// Write sees the fault, so a Write that started before it still runs fn,
-// and can commit once. A corrupt row marks its table corrupt; anything else is the caller's
-// refusal.
+// Write runs fn in one transaction for op and returns nil once it is on the
+// disk. An error of fn is returned unchanged and nothing is saved. The first
+// write whose end nobody knows (ErrUnknown) logs one ERROR and calls
+// Options.OnUnknown. A write inside another, or a View inside one, is
+// refused.
 func (st *Store) Write(ctx context.Context, op Op, fn func(*Tx) error) error {
 	if st.stopping.Load() {
 		return ErrStopping
 	}
 	ctx = context.WithValue(ctx, opKey{}, op)
-	var last *Tx
-	run := func(btx *bolttable.Tx) error {
-		tx := &Tx{Tx: btx, op: op, meta: &st.schema.meta}
-		last = tx
-		if err := st.ensureCreated(btx, OriginFresh); err != nil {
+	var tx *Tx
+	err := st.db.Save(ctx, func(ctx context.Context, sq *sqlitestore.Tx) error {
+		tx = &Tx{r: ReadTx{ctx: ctx, tx: sq}, op: op}
+		if err := fn(tx); err != nil || len(tx.topics) == 0 {
 			return err
 		}
-		return fn(tx)
-	}
-	var err error
-	if op.Batch {
-		err = st.db.Batch(ctx, run)
-	} else {
-		err = st.db.Update(ctx, run)
-	}
+		for _, t := range slices.Sorted(maps.Keys(tx.topics)) {
+			if _, err := sq.Changed(ctx, t); err != nil {
+				return err
+			}
+		}
+		_, err := sq.Changed(ctx, revKind)
+		return err
+	})
 	if err != nil {
 		st.classify(ctx, op, err)
 		return err
 	}
-	st.created.Store(true)
+	for _, fn := range tx.after {
+		fn()
+	}
 	if st.opts.BeforeLines != nil {
 		st.opts.BeforeLines(ctx)
 	}
 	common := LineAttrs(ctx)
-	for _, l := range last.lines {
+	for _, l := range tx.lines {
 		log := cmp.Or(l.log, slog.Default())
 		log.Log(ctx, l.level, l.msg, append(slices.Clip(common), l.args...)...)
 	}
@@ -209,123 +132,32 @@ func (st *Store) Write(ctx context.Context, op Op, fn func(*Tx) error) error {
 
 func (st *Store) classify(ctx context.Context, op Op, err error) {
 	switch {
-	case errors.Is(err, bolttable.ErrCommit):
-		// One Batch commit fails every caller it grouped: only the first stops the store.
+	case errors.Is(err, sqlitestore.ErrUnknown):
 		if !st.stopping.CompareAndSwap(false, true) {
 			return
 		}
-		attrs := append(LineAttrs(ctx), "op", op.Name, "kind", string(op.Kind), "cause", causeOf(err))
-		if reason := slogx.Reason(err); reason != "" {
-			attrs = append(attrs, "reason", reason)
+		slog.Error("store write failed", append(LineAttrs(ctx), "op", op.Name, "error", err)...)
+		if st.opts.OnUnknown != nil {
+			st.opts.OnUnknown()
 		}
-		slog.Error("store write failed", append(attrs, "error", err)...)
-		if st.opts.OnCommitUnknown != nil {
-			st.opts.OnCommitUnknown()
-		}
-	case errors.Is(err, bolttable.ErrCorrupt):
-		st.markCorrupt(op.Name, err)
+	case errors.Is(err, sqlitestore.ErrFull):
+		slog.Error("the store has no room to save; nothing was saved", append(LineAttrs(ctx), "op", op.Name)...)
+	default:
+		st.noteDamage(op.Name, err)
 	}
 }
 
-// causeOf names a write fault's errno from a fixed list, so the value stays a
-// small closed set; the line's reason carries the system's own text. bbolt
-// passes a failure to grow the file as text only
-// (https://github.com/etcd-io/bbolt/blob/v1.5.0/db.go#L1245), so that one is
-// "other".
-func causeOf(err error) string {
-	for _, c := range []struct {
-		name  string
-		errno syscall.Errno
-	}{{"ENOSPC", syscall.ENOSPC}, {"EROFS", syscall.EROFS}, {"EIO", syscall.EIO}} {
-		if errors.Is(err, c.errno) {
-			return c.name
-		}
+// View runs fn on one moment of the file. It has 30 seconds: read what is
+// needed and return.
+func (st *Store) View(ctx context.Context, fn func(*ReadTx) error) error {
+	if st.stopping.Load() {
+		return ErrStopping
 	}
-	return "other"
-}
-
-// factsChanged runs Options.OnFactsChanged.
-func (st *Store) factsChanged() {
-	if st.opts.OnFactsChanged != nil {
-		st.opts.OnFactsChanged()
+	err := st.db.Read(ctx, func(ctx context.Context, tx *sqlitestore.Tx) error {
+		return fn(&ReadTx{ctx: ctx, tx: tx})
+	})
+	if err != nil {
+		st.noteDamage("read", err)
 	}
-}
-
-// Kinds returns every transaction kind.
-func Kinds() []Kind {
-	return []Kind{KindPublish, KindProgress, KindAction, KindObserve, KindCare}
-}
-
-type corruptSet struct {
-	tables map[string]bool
-	mu     sync.Mutex
-}
-
-// note adds table and reports whether this is its first meeting.
-func (c *corruptSet) note(table string) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.tables == nil {
-		c.tables = map[string]bool{}
-	}
-	first := !c.tables[table]
-	c.tables[table] = true
-	return first
-}
-
-// Corrupt lists the tables a read or write found a corrupt row in, by
-// "namespace.table".
-func (st *Store) Corrupt() []string {
-	st.corrupt.mu.Lock()
-	defer st.corrupt.mu.Unlock()
-	out := make([]string, 0, len(st.corrupt.tables))
-	for t := range st.corrupt.tables {
-		out = append(out, t)
-	}
-	slices.Sort(out)
-	return out
-}
-
-// markCorrupt records the table ErrCorrupt names. A table logs ERROR at its
-// first meeting only (an error naming no table, at each); nothing is
-// written, since the next start's Verify resets a derived namespace.
-func (st *Store) markCorrupt(op string, err error) {
-	st.noteCorrupt(op, corruptTable(err), err)
-}
-
-// noteCorrupt is markCorrupt for a table already named.
-func (st *Store) noteCorrupt(op, table string, err error) {
-	if table == "" {
-		slog.Error("store row does not decode", "op", op, "table", table, "error", err)
-		return
-	}
-	if !st.corrupt.note(table) {
-		return
-	}
-	attrs := []any{"op", op, "table", table, "error", err}
-	if ns, _, _ := strings.Cut(table, "."); st.schema.class[ns] == Derived {
-		attrs = append(attrs, "fix", "restart: the start-time check resets derived data")
-	}
-	slog.Error("store row does not decode", attrs...)
-	st.factsChanged()
-}
-
-// corruptTable reads "namespace.table" out of ErrCorrupt's message, which
-// bolttable formats as "...: table <ns>.<name>, key <fp>" or "...: index
-// <ns>.<table>.<index>, key <fp>" (bolttable corrupt.go).
-func corruptTable(err error) string {
-	msg := err.Error()
-	for _, kind := range []string{": table ", ": index "} {
-		_, rest, ok := strings.Cut(msg, kind)
-		if !ok {
-			continue
-		}
-		name, _, _ := strings.Cut(rest, ",")
-		parts := strings.SplitN(name, ".", 3)
-		if len(parts) < 2 {
-			return ""
-		}
-		return parts[0] + "." + parts[1]
-	}
-	return ""
+	return err
 }

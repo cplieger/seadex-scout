@@ -2,53 +2,17 @@ package settings
 
 import (
 	"cmp"
+	"maps"
 	"reflect"
 	"slices"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/sealed"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
 
 // OpSave is a settings save, one transaction whether or not it re-judges.
-var OpSave = store.Op{Name: "settings.save", Kind: store.KindAction}
-
-// partRow is one part's row: exactly the field of its own part is set.
-type partRow struct {
-	// Sealed holds the part's stored secrets by field path: present once the
-	// seed, a save or a clear wrote one, "" once cleared, otherwise the value
-	// sealed under the key file for its row, field and destination.
-	Sealed      map[string]string `json:"sealed,omitempty"`
-	Connections Connections       `json:"connections,omitzero"`
-	Indexer     Indexer           `json:"indexer,omitzero"`
-	Filters     Filters           `json:"filters,omitzero"`
-	Display     Display           `json:"display,omitzero"`
-	Security    Security          `json:"security,omitzero"`
-	Checks      Checks            `json:"checks,omitzero"`
-	Version     uint64            `json:"version"`
-	SavedAt     store.Millis      `json:"saved_at"`
-}
-
-func (r *partRow) Canonicalize() {
-	if len(r.Sealed) == 0 {
-		r.Sealed = nil
-	}
-	f := &r.Filters
-	if len(f.ExcludeTags) == 0 {
-		f.ExcludeTags = nil
-	} else {
-		tags := make(map[string][]string, len(f.ExcludeTags))
-		for tag, surfaces := range f.ExcludeTags {
-			tags[tag] = sortedSet(surfaces)
-		}
-		f.ExcludeTags = tags
-	}
-	f.ArrTagsInclude, f.ArrTagsExclude = sortedSet(f.ArrTagsInclude), sortedSet(f.ArrTagsExclude)
-	f.Ignore = sortedSet(f.Ignore)
-	r.Display.Columns = sortedSet(r.Display.Columns)
-	r.Security.OIDC.MultiFactorValues = sortedSet(r.Security.OIDC.MultiFactorValues)
-}
+var OpSave = store.Op{Name: "settings.save"}
 
 func sortedSet[T cmp.Ordered](xs []T) []T {
 	if len(xs) == 0 {
@@ -118,15 +82,70 @@ type Meta struct {
 	Version uint64
 }
 
-// TableName names the settings table as a corrupt row's error does.
-var TableName = store.Settings.Namespace.Name + "." + store.Settings.Name
-
-// Tables is the settings table, defined by Declare.
+// Tables is the one writer of the settings and their secrets.
 type Tables struct {
 	hooks Hooks
 	// keys seals and opens the stored secrets (BindKeys).
-	keys  *sealed.Sealer
-	parts *bolttable.Table[[]byte, partRow]
+	keys *sealed.Sealer
+}
+
+// stored is one part as the store holds it: its value, its default while it
+// was never saved, and its sealed secrets by field path.
+type stored struct {
+	part   Part
+	sealed map[string]string
+	Meta
+}
+
+// read reads part name with its secrets.
+func (*Tables) read(r *store.ReadTx, name PartName) (stored, error) {
+	s := stored{part: Default(name), sealed: map[string]string{}}
+	i := partIndex(name)
+	if i < 0 {
+		return s, nil
+	}
+	saved, found, err := store.One(r, func(scan store.Scan) (stored, error) {
+		var out stored
+		var at store.Millis
+		out.part, _ = newPart(i)
+		err := scan(&out.Version, &at, store.JSON(out.part))
+		out.SavedAt, out.sealed = at.Time(), s.sealed
+		return out, err
+	}, "select version, saved_at, body from settings where part = ?", string(name))
+	if err != nil {
+		return s, err
+	}
+	if found {
+		s = saved
+	}
+	return s, store.Each(r, func(scan store.Scan) error {
+		var field, value string
+		err := scan(&field, &value)
+		s.sealed[field] = value
+		return err
+	}, "select field, sealed from settings_secrets where part = ? and sealed is not null", string(name))
+}
+
+// write stores s's part and secrets.
+func (*Tables) write(tx *store.Tx, s *stored) error {
+	name := string(s.part.PartName())
+	if _, err := tx.ExecFor([]string{store.TopicSettings}, `insert into settings (part, version, saved_at, body) values (?, ?, ?, ?)
+		on conflict (part) do update set version = excluded.version, saved_at = excluded.saved_at, body = excluded.body`,
+		name, s.Version, store.MillisOf(s.SavedAt), store.JSON(s.part)); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("delete from settings_secrets where part = ?", name); err != nil {
+		return err
+	}
+	for _, field := range slices.Sorted(maps.Keys(s.sealed)) {
+		if s.sealed[field] == "" {
+			continue
+		}
+		if _, err := tx.Exec("insert into settings_secrets (part, field, sealed) values (?, ?, ?)", name, field, s.sealed[field]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // BindKeys sets the key file's Sealer the stored secrets seal and open
@@ -134,14 +153,6 @@ type Tables struct {
 // with a nil Sealer, no secret can be written and every stored one reads
 // unreadable.
 func (t *Tables) BindKeys(keys *sealed.Sealer) { t.keys = keys }
-
-// Declare defines user.settings on s.
-func Declare(s *store.Schema) (*Tables, error) {
-	t := &Tables{}
-	var err error
-	t.parts, err = store.Define[[]byte, partRow](s, store.Settings, bolttable.BytesKey{}, 1)
-	return t, err
-}
 
 // Bind sets the hooks every later Apply calls; bind them before the first
 // Apply.
@@ -168,37 +179,31 @@ func (t *Tables) Apply(tx *store.Tx, p Part, loaded uint64, now time.Time) (Save
 // change calls run in the same tx (afterWrite).
 func (t *Tables) ApplySave(tx *store.Tx, s *Save, now time.Time) (Saved, error) {
 	name := s.Part.PartName()
-	key := []byte(name)
-	stored, found, err := t.parts.Get(tx.Read(), key)
+	old, err := t.read(tx.Read(), name)
 	if err != nil {
 		return Saved{}, err
 	}
-	prev := stored.part(name)
-	if !found {
-		prev = Default(name)
-	}
+	prev := old.part
 	var errs fieldErrors
 	s.Secrets.check(name, &errs)
 	next, err := ValidateOver(prev, s.Part)
 	if err != nil || len(errs.list) > 0 {
 		return Saved{}, withFieldErrors(name, err, errs.list)
 	}
-	if stored.Version != s.Loaded {
-		return Saved{}, &StaleError{Part: name, SavedAt: savedAt(stored.SavedAt, found)}
+	if old.Version != s.Loaded {
+		return Saved{}, &StaleError{Part: name, SavedAt: old.SavedAt}
 	}
-	sealedNext, outcomes, err := t.sealSecrets(stored.Sealed, prev, next, &s.Secrets)
+	sealedNext, outcomes, err := t.sealSecrets(old.sealed, prev, next, &s.Secrets)
 	if err != nil {
 		return Saved{}, err
 	}
 	stampCadence(next, prev, now)
-	row := partRowOf(next)
-	row.Sealed = sealedNext
-	row.Version, row.SavedAt = stored.Version+1, store.MillisOf(now)
-	if perr := t.parts.Put(tx.Tx, key, &row); perr != nil {
-		return Saved{}, perr
+	row := stored{part: next, sealed: sealedNext, Meta: Meta{Version: old.Version + 1, SavedAt: store.MillisOf(now).Time()}}
+	if werr := t.write(tx, &row); werr != nil {
+		return Saved{}, werr
 	}
 	savedLine(tx, name, row.Version, prev, next, outcomes, t.hooks.Holds)
-	saved := Saved{Part: next, Secrets: outcomes, Version: row.Version, SavedAt: row.SavedAt.Time()}
+	saved := Saved{Part: next, Secrets: outcomes, Version: row.Version, SavedAt: row.SavedAt}
 	if err := t.afterWrite(tx, prev, next, now, &saved); err != nil {
 		return Saved{}, err
 	}
@@ -252,13 +257,6 @@ func droppedTag(prev, next Part) (*Filters, bool) {
 		}
 	}
 	return nil, false
-}
-
-func savedAt(m store.Millis, found bool) time.Time {
-	if !found {
-		return time.Time{}
-	}
-	return m.Time()
 }
 
 // stampCadence sets a Checks part's CadenceChangedAt: now when its cadence
@@ -320,120 +318,49 @@ func clearedTrackers(prev, next *Indexer) []string {
 	return out
 }
 
-func partRowOf(p Part) partRow {
-	var row partRow
-	switch v := p.(type) {
-	case *Connections:
-		row.Connections = *v
-	case *Checks:
-		row.Checks = *v
-	case *Filters:
-		row.Filters = *v
-	case *Display:
-		row.Display = *v
-	case *Indexer:
-		row.Indexer = *v
-	case *Security:
-		row.Security = *v
-	}
-	return row
-}
-
-// part is the row's value of part name, a copy.
-func (r *partRow) part(name PartName) Part {
-	switch name {
-	case PartConnections:
-		v := r.Connections
-		return &v
-	case PartChecks:
-		v := r.Checks
-		return &v
-	case PartFilters:
-		v := r.Filters
-		return &v
-	case PartDisplay:
-		v := r.Display
-		return &v
-	case PartIndexer:
-		v := r.Indexer
-		return &v
-	case PartSecurity:
-		v := r.Security
-		return &v
-	}
-	return nil
-}
-
 // Meta reads part name's version and saved-at time.
-func (t *Tables) Meta(r *bolttable.ReadTx, name PartName) (Meta, error) {
-	row, found, err := t.parts.Get(r, []byte(name))
-	if err != nil || !found {
-		return Meta{}, err
-	}
-	return Meta{Version: row.Version, SavedAt: row.SavedAt.Time()}, nil
+func (t *Tables) Meta(r *store.ReadTx, name PartName) (Meta, error) {
+	s, err := t.read(r, name)
+	return s.Meta, err
 }
 
-// Part reads part name, its default while it has no row; nil and no error
-// for a name that is no part.
-func (t *Tables) Part(r *bolttable.ReadTx, name PartName) (Part, error) {
-	if partIndex(name) < 0 {
-		return nil, nil
-	}
-	row, found, err := t.parts.Get(r, []byte(name))
-	switch {
-	case err != nil:
-		return nil, err
-	case !found:
-		return Default(name), nil
-	}
-	return row.part(name), nil
+// Part reads part name, its default while it was never saved; nil and no
+// error for a name that is no part.
+func (t *Tables) Part(r *store.ReadTx, name PartName) (Part, error) {
+	s, err := t.read(r, name)
+	return s.part, err
 }
 
-// readPart reads part name through field, its default while it has no row.
-func readPart[P any, PP interface {
+// partOf reads part P, its default while it was never saved.
+func partOf[P any, PP interface {
 	*P
 	Part
-}](t *Tables, r *bolttable.ReadTx, name PartName, field func(*partRow) P) (P, error) {
-	row, found, err := t.parts.Get(r, []byte(name))
-	switch {
-	case err != nil:
+}](t *Tables, r *store.ReadTx) (P, error) {
+	p, err := t.Part(r, PP(new(P)).PartName())
+	if err != nil {
 		var zero P
 		return zero, err
-	case !found:
-		return DefaultOf[P, PP](), nil
 	}
-	return field(&row), nil
+	return *p.(PP), nil
 }
 
-// Connections reads the Connections part, its default while it has no row.
-func (t *Tables) Connections(r *bolttable.ReadTx) (Connections, error) {
-	return readPart(t, r, PartConnections, func(row *partRow) Connections { return row.Connections })
-}
+// Connections reads the Connections part.
+func (t *Tables) Connections(r *store.ReadTx) (Connections, error) { return partOf[Connections](t, r) }
 
-// Checks reads the Checks part, its default while it has no row.
-func (t *Tables) Checks(r *bolttable.ReadTx) (Checks, error) {
-	return readPart(t, r, PartChecks, func(row *partRow) Checks { return row.Checks })
-}
+// Checks reads the Checks part.
+func (t *Tables) Checks(r *store.ReadTx) (Checks, error) { return partOf[Checks](t, r) }
 
-// Filters reads the Filters part, its default while it has no row.
-func (t *Tables) Filters(r *bolttable.ReadTx) (Filters, error) {
-	return readPart(t, r, PartFilters, func(row *partRow) Filters { return row.Filters })
-}
+// Filters reads the Filters part.
+func (t *Tables) Filters(r *store.ReadTx) (Filters, error) { return partOf[Filters](t, r) }
 
-// Display reads the Display part, its default while it has no row.
-func (t *Tables) Display(r *bolttable.ReadTx) (Display, error) {
-	return readPart(t, r, PartDisplay, func(row *partRow) Display { return row.Display })
-}
+// Display reads the Display part.
+func (t *Tables) Display(r *store.ReadTx) (Display, error) { return partOf[Display](t, r) }
 
-// Indexer reads the Indexer part, its default while it has no row.
-func (t *Tables) Indexer(r *bolttable.ReadTx) (Indexer, error) {
-	return readPart(t, r, PartIndexer, func(row *partRow) Indexer { return row.Indexer })
-}
+// Indexer reads the Indexer part.
+func (t *Tables) Indexer(r *store.ReadTx) (Indexer, error) { return partOf[Indexer](t, r) }
 
-// Security reads the Security part, its default while it has no row.
-func (t *Tables) Security(r *bolttable.ReadTx) (Security, error) {
-	return readPart(t, r, PartSecurity, func(row *partRow) Security { return row.Security })
-}
+// Security reads the Security part.
+func (t *Tables) Security(r *store.ReadTx) (Security, error) { return partOf[Security](t, r) }
 
 // DefaultOf is part P's value before its first save.
 func DefaultOf[P any, PP interface {

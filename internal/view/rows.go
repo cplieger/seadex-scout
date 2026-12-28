@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
-	"time"
 
 	"github.com/cplieger/seadex-scout/internal/store"
 )
@@ -28,8 +27,6 @@ type copyRow struct {
 	Baseline     bool         `json:"baseline,omitempty"`
 }
 
-func (r *copyRow) Canonicalize() { r.Judged.canonicalize() }
-
 // rowOf is next's row with the caller's state fields dropped and every
 // field its shape does not carry cleared.
 func rowOf(next *Copy) (copyRow, error) {
@@ -42,7 +39,7 @@ func rowOf(next *Copy) (copyRow, error) {
 	case ShapeHidden:
 		r.HiddenReason, r.Judged = next.HiddenReason, Judged{}
 	case ShapeKept:
-		r.KeptReason, r.KeptFrom = next.KeptReason, millisOf(next.KeptFrom)
+		r.KeptReason, r.KeptFrom = next.KeptReason, store.MillisOrZero(next.KeptFrom)
 	default:
 		return copyRow{}, fmt.Errorf("view: copy shape %q is not judged, hidden or kept", next.Shape)
 	}
@@ -51,7 +48,7 @@ func rowOf(next *Copy) (copyRow, error) {
 
 func copyOf(r *copyRow) Copy {
 	return Copy{
-		StateSince: timeOf(r.StateSince), KeptFrom: timeOf(r.KeptFrom), Shape: r.Shape, LastChange: r.LastChange,
+		StateSince: r.StateSince.TimeOrZero(), KeptFrom: r.KeptFrom.TimeOrZero(), Shape: r.Shape, LastChange: r.LastChange,
 		Title: r.Title, HiddenReason: r.HiddenReason, KeptReason: r.KeptReason, Judged: r.Judged,
 		StateSeq: r.StateSeq, Version: r.Version, Item: int(r.Item), Year: r.Year, Baseline: r.Baseline, //nolint:gosec // rowOf refuses a negative item
 	}
@@ -62,21 +59,6 @@ func releaseKeyOf(s Shape, j *Judged) string {
 		return ""
 	}
 	return j.ReleaseKey
-}
-
-// millisOf stores the zero time as 0, so it reads back as the zero time.
-func millisOf(t time.Time) store.Millis {
-	if t.IsZero() {
-		return 0
-	}
-	return store.MillisOf(t)
-}
-
-func timeOf(m store.Millis) time.Time {
-	if m == 0 {
-		return time.Time{}
-	}
-	return m.Time()
 }
 
 func (j *Judged) canonicalize() {
@@ -112,12 +94,6 @@ type metaRow struct {
 	Parts     map[string]uint64 `json:"parts,omitempty"`
 	Build     string            `json:"build,omitempty"`
 	Overrides uint64            `json:"overrides,omitempty"`
-}
-
-func (r *metaRow) Canonicalize() {
-	if len(r.Parts) == 0 {
-		r.Parts = nil
-	}
 }
 
 // sortedBy returns a sorted clone of xs, nil when xs is empty, so the

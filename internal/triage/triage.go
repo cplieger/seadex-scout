@@ -1,4 +1,4 @@
-// Package triage owns the store's user.dismissals and user.seen tables: a
+// Package triage owns the store's dismissals and seen tables: a
 // dismissal hides one copy's finding until SeaDex's recommendation for that
 // copy changes, and the seen mark is the change sequence value up to which
 // the owner marked things seen.
@@ -10,7 +10,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/finding"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/view"
@@ -39,41 +38,6 @@ type Mark struct {
 	Seq uint64
 }
 
-type dismissalRow struct {
-	ReleaseKey string       `json:"release_key"`
-	Action     string       `json:"action"`
-	Groups     []string     `json:"groups,omitempty"`
-	At         store.Millis `json:"at"`
-}
-
-func (r *dismissalRow) Canonicalize() {
-	if len(r.Groups) == 0 {
-		r.Groups = nil
-		return
-	}
-	r.Groups = slices.Compact(slices.Sorted(slices.Values(r.Groups)))
-}
-
-// seenRow keeps the mark it replaced for one Undo; PrevAt 0 is no mark to
-// restore, because every stored mark carries its wall time.
-type seenRow struct {
-	Seq     uint64       `json:"seq"`
-	At      store.Millis `json:"at"`
-	PrevSeq uint64       `json:"prev_seq,omitempty"`
-	PrevAt  store.Millis `json:"prev_at,omitempty"`
-}
-
-func (*seenRow) Canonicalize() {}
-
-// Tables are the triage tables, defined by Declare over the view they
-// guard.
-type Tables struct {
-	dismissals *bolttable.Table[view.Key, dismissalRow]
-	seen       *bolttable.Table[[]byte, seenRow]
-	view       *view.Tables
-	hooks      Hooks
-}
-
 // Hooks are the functions a dismissal write calls inside its own
 // transaction; the composition root passes them, so this package imports
 // no alerting.
@@ -95,25 +59,46 @@ func (t *Tables) gate(tx *store.Tx, k view.Key, now time.Time) error {
 	return t.hooks.Gate(tx, k, now)
 }
 
-// Declare defines the triage tables on s.
-func Declare(s *store.Schema, v *view.Tables) (*Tables, error) {
-	t := &Tables{view: v}
-	var err error
-	if t.dismissals, err = store.Define[view.Key, dismissalRow](s, store.Dismissals, view.KeyCodec{}, 1); err != nil {
-		return nil, err
-	}
-	if t.seen, err = store.Define[[]byte, seenRow](s, store.Seen, bolttable.BytesKey{}, 1); err != nil {
-		return nil, err
-	}
-	return t, nil
-}
-
 // holdsFinding reports whether c has a finding a dismissal can hide.
 func holdsFinding(c *view.Copy) bool {
 	if c.Shape == view.ShapeHidden {
 		return false
 	}
 	return finding.Holds(c.Judged.Action)
+}
+
+// Tables is the one writer of the dismissals and the seen marks, over the
+// copies they guard.
+type Tables struct {
+	view  *view.Tables
+	hooks Hooks
+}
+
+// New returns the writer over v's copies.
+func New(v *view.Tables) *Tables { return &Tables{view: v} }
+
+const selectDismissals = "select al_id, arr, release_key, action, held_groups, at from dismissals "
+
+type row struct {
+	key view.Key
+	Dismissal
+}
+
+func scanRow(scan store.Scan) (r row, err error) {
+	var at store.Millis
+	err = scan(&r.key.AniListID, &r.key.Arr, &r.ReleaseKey, &r.Action, store.JSON(&r.Groups), &at)
+	r.At = at.Time()
+	return r, err
+}
+
+// one reads k's dismissal, whether it stands or not.
+func (*Tables) one(r *store.ReadTx, k view.Key) (row, bool, error) {
+	return store.One(r, scanRow, selectDismissals+"where al_id = ? and arr = ?", k.AniListID, k.Arr)
+}
+
+func remove(tx *store.Tx, k view.Key) error {
+	_, err := tx.ExecFor([]string{store.TopicDismissal}, "delete from dismissals where al_id = ? and arr = ?", k.AniListID, k.Arr)
+	return err
 }
 
 // Dismiss writes k's dismissal against releaseKey, keeping an earlier
@@ -132,15 +117,12 @@ func (t *Tables) Dismiss(tx *store.Tx, k view.Key, releaseKey string, now time.T
 	case c.ReleaseKey() != releaseKey:
 		return ErrFindingChanged
 	}
-	prev, had, err := t.dismissals.Get(tx.Read(), k)
-	if err != nil || had && prev.ReleaseKey == releaseKey {
-		return err
-	}
-	row := dismissalRow{
-		ReleaseKey: releaseKey, Action: c.Judged.Action,
-		Groups: slices.Clone(c.Judged.Holds.Groups), At: store.MillisOf(now),
-	}
-	if err := t.dismissals.Put(tx.Tx, k, &row); err != nil {
+	groups := slices.Compact(slices.Sorted(slices.Values(c.Judged.Holds.Groups)))
+	n, err := tx.ExecFor([]string{store.TopicDismissal}, `insert into dismissals (al_id, arr, release_key, action, held_groups, at) values (?, ?, ?, ?, ?, ?)
+		on conflict (al_id, arr) do update set release_key = excluded.release_key, action = excluded.action, held_groups = excluded.held_groups, at = excluded.at
+		where release_key <> excluded.release_key`,
+		k.AniListID, k.Arr, releaseKey, c.Judged.Action, store.JSON(groups), store.MillisOf(now))
+	if err != nil || n == 0 {
 		return err
 	}
 	return t.gate(tx, k, now)
@@ -149,7 +131,7 @@ func (t *Tables) Dismiss(tx *store.Tx, k view.Key, releaseKey string, now time.T
 // ShowAgain deletes k's dismissal at now and reports whether it stood; an
 // ended row is deleted as unseen.
 func (t *Tables) ShowAgain(tx *store.Tx, k view.Key, now time.Time) (bool, error) {
-	row, found, err := t.dismissals.Get(tx.Read(), k)
+	d, found, err := t.one(tx.Read(), k)
 	if err != nil || !found {
 		return false, err
 	}
@@ -157,17 +139,33 @@ func (t *Tables) ShowAgain(tx *store.Tx, k view.Key, now time.Time) (bool, error
 	if err != nil {
 		return false, err
 	}
-	if _, err := t.dismissals.Delete(tx.Tx, k); err != nil || !stands(&row, &c, exists) {
+	if err := remove(tx, k); err != nil || !stands(&d.Dismissal, &c, exists) {
 		return false, err
 	}
 	return true, t.gate(tx, k, now)
 }
 
-// stands reports whether row still applies to c: the copy exists, holds a
-// finding and carries row's release_key. Every read and the sweep decide
-// by it, so no writer of a copy calls into triage.
-func stands(row *dismissalRow, c *view.Copy, exists bool) bool {
-	return exists && holdsFinding(c) && c.ReleaseKey() == row.ReleaseKey
+// stands reports whether d still applies to c: the copy exists, holds a
+// finding and carries d's release_key. Every read and the sweep decide by
+// it, so no writer of a copy calls into triage.
+func stands(d *Dismissal, c *view.Copy, exists bool) bool {
+	return exists && holdsFinding(c) && c.ReleaseKey() == d.ReleaseKey
+}
+
+// each calls fn for every dismissal with its copy, exists false for none.
+func (t *Tables) each(r *store.ReadTx, fn func(d *row, c *view.Copy, exists bool)) error {
+	all, err := store.All(r, scanRow, selectDismissals+"order by al_id, arr")
+	if err != nil {
+		return err
+	}
+	for i := range all {
+		c, exists, err := t.view.Get(r, all[i].key)
+		if err != nil {
+			return err
+		}
+		fn(&all[i], &c, exists)
+	}
+	return nil
 }
 
 // Sweep deletes every dismissal that no longer stands, but for one whose
@@ -176,19 +174,16 @@ func stands(row *dismissalRow, c *view.Copy, exists bool) bool {
 // deletes.
 func (t *Tables) Sweep(tx *store.Tx, held func(view.Key) bool) error {
 	var ended []view.Key
-	r := tx.Read()
-	err := t.dismissals.Scan(r, bolttable.Range{}, func(k view.Key, row *dismissalRow) (bool, error) {
-		c, exists, err := t.view.Get(r, k)
-		if err == nil && !stands(row, &c, exists) && (exists || !held(k)) {
-			ended = append(ended, k)
+	err := t.each(tx.Read(), func(d *row, c *view.Copy, exists bool) {
+		if !stands(&d.Dismissal, c, exists) && (exists || !held(d.key)) {
+			ended = append(ended, d.key)
 		}
-		return err == nil, err
 	})
 	if err != nil {
 		return err
 	}
 	for _, k := range ended {
-		if _, err := t.dismissals.Delete(tx.Tx, k); err != nil {
+		if err := remove(tx, k); err != nil {
 			return err
 		}
 	}
@@ -199,97 +194,76 @@ func (t *Tables) Sweep(tx *store.Tx, held func(view.Key) bool) error {
 }
 
 // Dismissal reads k's dismissal while it stands.
-func (t *Tables) Dismissal(r *bolttable.ReadTx, k view.Key) (d Dismissal, found bool, err error) {
-	row, found, err := t.dismissals.Get(r, k)
+func (t *Tables) Dismissal(r *store.ReadTx, k view.Key) (Dismissal, bool, error) {
+	d, found, err := t.one(r, k)
 	if err != nil || !found {
 		return Dismissal{}, false, err
 	}
 	c, exists, err := t.view.Get(r, k)
-	if err != nil || !stands(&row, &c, exists) {
+	if err != nil || !stands(&d.Dismissal, &c, exists) {
 		return Dismissal{}, false, err
 	}
-	return dismissalOf(&row), true, nil
+	return d.Dismissal, true, nil
 }
 
 // Dismissals reads every dismissal that stands.
-func (t *Tables) Dismissals(r *bolttable.ReadTx) (map[view.Key]Dismissal, error) {
+func (t *Tables) Dismissals(r *store.ReadTx) (map[view.Key]Dismissal, error) {
 	out := map[view.Key]Dismissal{}
-	err := t.dismissals.Scan(r, bolttable.Range{}, func(k view.Key, row *dismissalRow) (bool, error) {
-		c, exists, err := t.view.Get(r, k)
-		if err != nil {
-			return false, err
+	err := t.each(r, func(d *row, c *view.Copy, exists bool) {
+		if stands(&d.Dismissal, c, exists) {
+			out[d.key] = d.Dismissal
 		}
-		if stands(row, &c, exists) {
-			out[k] = dismissalOf(row)
-		}
-		return true, nil
 	})
 	return out, err
 }
 
-func dismissalOf(row *dismissalRow) Dismissal {
-	return Dismissal{At: row.At.Time(), ReleaseKey: row.ReleaseKey, Action: row.Action, Groups: slices.Clone(row.Groups)}
+func scanMark(scan store.Scan) (m Mark, err error) {
+	var at store.Millis
+	err = scan(&m.Seq, &at)
+	m.At = at.Time()
+	return m, err
 }
 
-// InitSeen sets a new account's mark to the sequence head, in its own write
-// after the account's creation. A mark the owner set before that write
-// committed stays.
-func (t *Tables) InitSeen(tx *store.Tx, userID string, now time.Time) error {
-	_, found, err := t.seen.Get(tx.Read(), []byte(userID))
-	if err != nil || found {
-		return err
-	}
-	head, err := tx.Head()
-	if err != nil {
-		return err
-	}
-	return t.seen.Put(tx.Tx, []byte(userID), &seenRow{Seq: head, At: store.MillisOf(now)})
+// InitSeen sets a new account's mark to the sequence head. A mark the owner
+// set before stays.
+func (*Tables) InitSeen(tx *store.Tx, userID string, now time.Time) error {
+	_, err := tx.ExecFor([]string{store.TopicLastSeen},
+		"insert into seen (user_id, seq, at) select ?, seq, ? from meta where true on conflict (user_id) do nothing", userID, store.MillisOf(now))
+	return err
 }
 
 // MarkSeen raises the mark to min(seq, head) when that is above the stored
 // mark, keeping the replaced mark for one Undo, and returns the stored mark.
 func (t *Tables) MarkSeen(tx *store.Tx, userID string, seq uint64, now time.Time) (Mark, error) {
-	row, found, err := t.seen.Get(tx.Read(), []byte(userID))
-	if err != nil {
-		return Mark{}, err
-	}
 	head, err := tx.Head()
 	if err != nil {
 		return Mark{}, err
 	}
-	if next := min(seq, head); !found || next > row.Seq {
-		row = seenRow{Seq: next, At: store.MillisOf(now), PrevSeq: row.Seq, PrevAt: row.At}
-		if err := t.seen.Put(tx.Tx, []byte(userID), &row); err != nil {
-			return Mark{}, err
-		}
+	if _, err := tx.ExecFor([]string{store.TopicLastSeen}, `insert into seen (user_id, seq, at) values (?, ?, ?)
+		on conflict (user_id) do update set prev_seq = seq, prev_at = at, seq = excluded.seq, at = excluded.at where excluded.seq > seq`,
+		userID, min(seq, head), store.MillisOf(now)); err != nil {
+		return Mark{}, err
 	}
-	return markOf(&row), nil
+	m, _, err := t.Seen(tx.Read(), userID)
+	return m, err
 }
 
 // UndoSeen restores the replaced mark while the stored mark's seq is
 // undoOf, and refuses with ErrStaleVersion otherwise.
 func (t *Tables) UndoSeen(tx *store.Tx, userID string, undoOf uint64) (Mark, error) {
-	row, found, err := t.seen.Get(tx.Read(), []byte(userID))
+	n, err := tx.ExecFor([]string{store.TopicLastSeen},
+		"update seen set seq = prev_seq, at = prev_at, prev_seq = 0, prev_at = 0 where user_id = ? and seq = ? and prev_at > 0", userID, undoOf)
 	if err != nil {
 		return Mark{}, err
 	}
-	if !found || row.Seq != undoOf || row.PrevAt == 0 {
+	if n == 0 {
 		return Mark{}, ErrStaleVersion
 	}
-	row = seenRow{Seq: row.PrevSeq, At: row.PrevAt}
-	if err := t.seen.Put(tx.Tx, []byte(userID), &row); err != nil {
-		return Mark{}, err
-	}
-	return markOf(&row), nil
+	m, _, err := t.Seen(tx.Read(), userID)
+	return m, err
 }
 
 // Seen reads the owner's mark.
-func (t *Tables) Seen(r *bolttable.ReadTx, userID string) (m Mark, found bool, err error) {
-	row, found, err := t.seen.Get(r, []byte(userID))
-	if err != nil || !found {
-		return Mark{}, false, err
-	}
-	return markOf(&row), true, nil
+func (*Tables) Seen(r *store.ReadTx, userID string) (m Mark, found bool, err error) {
+	return store.One(r, scanMark, "select seq, at from seen where user_id = ?", userID)
 }
-
-func markOf(row *seenRow) Mark { return Mark{Seq: row.Seq, At: row.At.Time()} }

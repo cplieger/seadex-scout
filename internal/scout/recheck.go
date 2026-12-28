@@ -85,7 +85,7 @@ func (s *Scout) recheck(ctx context.Context, ids []int) bool {
 	st.Finish.Compared = true
 	st.Finish.Counts = passes.Counts{Items: len(reads)}
 	var out judged
-	st.Judge = func(ctx context.Context, r *bolttable.ReadTx, pol *Policy, att *State) (err error) {
+	st.Judge = func(ctx context.Context, r *store.ReadTx, pol *Policy, att *State) (err error) {
 		g, err := widen(ctx, matcher, f, namedEntries(stored, att.RereadCopies, ids))
 		if err != nil {
 			return err

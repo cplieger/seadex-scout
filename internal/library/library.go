@@ -33,7 +33,7 @@ type Item struct {
 	// number. It is nil when the walk could not read the series' episode list,
 	// or the list holds a file it does not tie to an episode, which leaves
 	// every size built on it unknown.
-	SeasonEpisodes map[int]map[int]Episode `json:"season_episodes,omitempty"`
+	SeasonEpisodes map[int]map[int]Episode `json:"season_episodes,omitzero"`
 	// FileBytes maps each of the item's file ids to the size the arr reported.
 	// A size of 0 or less is unknown: the arrs decode an absent size as 0.
 	FileBytes map[int]int64 `json:"file_bytes,omitempty"`
@@ -43,16 +43,16 @@ type Item struct {
 	// Specials is, per Sonarr season-0 episode number, the file on it. It is
 	// read only for a series holding a season-0 file, so nil means unknown,
 	// never "no specials".
-	Specials map[int]ListedEpisode `json:"specials,omitempty"`
+	Specials map[int]ListedEpisode `json:"specials,omitzero"`
 	// Listed is, per positive season and episode number, every episode Sonarr
 	// lists and the file on it. A season missing from it, or a nil Listed, is
 	// unknown: the episode list was not read, or it holds a file it sent no
 	// payload for.
-	Listed map[int]map[int]ListedEpisode `json:"listed,omitempty"`
+	Listed map[int]map[int]ListedEpisode `json:"listed,omitzero"`
 	// EpisodeTVDB is, per season and episode number in the series' order,
 	// every episode Sonarr lists with its TVDB episode id, 0 when Sonarr has
 	// none: order translation's input. Nil when the episode list was not read.
-	EpisodeTVDB map[int]map[int]int `json:"episode_tvdb,omitempty"`
+	EpisodeTVDB map[int]map[int]int `json:"episode_tvdb,omitzero"`
 	// Order is the series' episode order when Sonarr numbers it in another
 	// order than TheTVDB's aired one, and nil otherwise.
 	Order *Order `json:"order,omitempty"`
@@ -65,7 +65,7 @@ type Item struct {
 	AltTitles []string `json:"alt_titles,omitempty"`
 	// AniListIDs are the AniList entries Sonarr links the series to: empty
 	// when it links none, nil on Sonarr 4, which cannot say.
-	AniListIDs []int           `json:"anilist_ids,omitempty"`
+	AniListIDs []int           `json:"anilist_ids,omitzero"`
 	Groups     []string        `json:"groups,omitempty"`
 	Current    release.Release `json:"current"`
 	ArrID      int             `json:"arr_id"`

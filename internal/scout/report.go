@@ -116,7 +116,7 @@ func (s *Scout) reevaluate(ctx context.Context) bool {
 	st.Finish.Compared = true
 	st.Finish.Counts = passes.Counts{Items: len(st.Library.Items), Specials: specialsUnread(st.Library.Items)}
 	var out judged
-	st.Judge = func(ctx context.Context, r *bolttable.ReadTx, pol *Policy, att *State) (err error) {
+	st.Judge = func(ctx context.Context, r *store.ReadTx, pol *Policy, att *State) (err error) {
 		if out, err = s.judgeStored(ctx, r, pol, in); err != nil {
 			return err
 		}

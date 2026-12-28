@@ -2,75 +2,44 @@ package store
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"log/slog"
 	"time"
 )
 
-// Schedule is when the care driver runs a retention function.
-type Schedule string
-
-// The care schedules.
-const (
-	Hourly Schedule = "hourly"
-	Daily  Schedule = "daily"
-)
-
-// OpCarePrune is the op of each retention function's transaction.
-var OpCarePrune = Op{Name: "care.prune", Kind: KindCare}
+// OpCarePrune is the op of each retention function's writes.
+var OpCarePrune = Op{Name: "care.prune"}
 
 // RetainFunc deletes at most 1,000 of its table's expired rows and reports
-// whether more remain.
+// whether more remain, so a person's save never waits long.
 type RetainFunc func(tx *Tx, now time.Time) (more bool, err error)
 
 type retention struct {
-	fn    RetainFunc
-	table string
-	sched Schedule
+	fn   RetainFunc
+	name string
 }
 
-// Retain registers fn as the retention function of table t, run on sched.
-// It refuses a registration after Open, an unknown schedule and a table s
-// does not declare.
-func Retain(s *Schema, t TableSpec, sched Schedule, fn RetainFunc) error {
-	if s.sealed {
-		return errSealed
-	}
-	if sched != Hourly && sched != Daily {
-		return fmt.Errorf("store: unknown care schedule %q", sched)
-	}
-	if fn == nil {
-		return errors.New("store: nil retention function")
-	}
-	qname := t.Namespace.Name + "." + t.Name
-	if s.names[t.Prefix] != qname {
-		return fmt.Errorf("store: retention for undeclared table %s", qname)
-	}
-	s.care = append(s.care, retention{table: qname, sched: sched, fn: fn})
-	return nil
+// Retain registers fn as the retention function of the rows name says, which
+// RunCare runs. Call it before the first RunCare.
+func (st *Store) Retain(name string, fn RetainFunc) {
+	st.care = append(st.care, retention{name: name, fn: fn})
 }
 
-// RunCare runs every retention function registered for sched, each in its
-// own care.prune writes, repeated while it answers more and ctx is live,
-// and calls beat after each of those writes returns. A function that fails
-// is logged and the others still run; the driver deletes nothing itself.
-func (st *Store) RunCare(ctx context.Context, sched Schedule, now time.Time, beat func()) {
-	for _, r := range st.schema.care {
-		if r.sched != sched {
-			continue
-		}
+// RunCare runs every retention function, each in writes of its own,
+// repeated while it answers more and ctx is live, and calls beat after each
+// of those writes returns. A function that fails is logged and the others
+// still run.
+func (st *Store) RunCare(ctx context.Context, now time.Time, beat func()) {
+	for _, r := range st.care {
 		for ctx.Err() == nil {
 			var more bool
-			err := st.Write(ctx, OpCarePrune, func(tx *Tx) error {
-				var err error
+			err := st.Write(ctx, OpCarePrune, func(tx *Tx) (err error) {
 				more, err = r.fn(tx, now)
 				return err
 			})
 			beat()
 			if err != nil {
 				if ctx.Err() == nil {
-					slog.Error("store retention failed", "table", r.table, "error", err)
+					slog.Error("store retention failed", "rows", r.name, "error", err)
 				}
 				break
 			}
@@ -79,4 +48,33 @@ func (st *Store) RunCare(ctx context.Context, sched Schedule, now time.Time, bea
 			}
 		}
 	}
+}
+
+// Prune is the RetainFunc of statement, a delete that takes the oldest time
+// kept and the most rows it may delete.
+func Prune(statement string, kept time.Duration) RetainFunc {
+	return func(tx *Tx, now time.Time) (bool, error) {
+		n, err := tx.Exec(statement, MillisOf(now.Add(-kept)), pruneBatch)
+		return n == pruneBatch, err
+	}
+}
+
+// pruneBatch is the most rows one retention write deletes.
+const pruneBatch = 1000
+
+// Check reads the whole file and logs each fault found in it; one makes
+// Damaged true.
+func (st *Store) Check(ctx context.Context) error {
+	faults, err := st.db.Check(ctx)
+	if err != nil {
+		st.noteDamage("check", err)
+		return err
+	}
+	for _, f := range faults {
+		slog.Error("the store's check found a fault", "fault", f)
+	}
+	if len(faults) > 0 && st.damaged.CompareAndSwap(false, true) {
+		st.factsChanged()
+	}
+	return nil
 }

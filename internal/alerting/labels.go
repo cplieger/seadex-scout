@@ -103,7 +103,8 @@ func (r *Release) identity() string {
 
 // Key returns the finding's ledger.alerts key.
 func (r *Release) Key() Key {
-	return Key{AniListID: r.AniListID, Arr: r.Arr, Finding: sha256.Sum256([]byte(r.identity()))}
+	sum := sha256.Sum256([]byte(r.identity()))
+	return Key{AniListID: r.AniListID, Arr: r.Arr, Finding: hex.EncodeToString(sum[:])}
 }
 
 // Labels returns the finding's 18 label values: community text through

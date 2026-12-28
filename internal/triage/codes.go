@@ -8,8 +8,8 @@ import (
 // The triage writes: a dismissal write and a seen mark are small, and
 // concurrent dismissal writes share one commit.
 var (
-	OpDismissals = store.Op{Name: "triage.dismissals", Kind: store.KindAction, Batch: true}
-	OpSeen       = store.Op{Name: "triage.seen", Kind: store.KindAction}
+	OpDismissals = store.Op{Name: "triage.dismissals"}
+	OpSeen       = store.Op{Name: "triage.seen"}
 )
 
 // Owner maps a dismissal's and an Undo of the seen mark's refusals to the

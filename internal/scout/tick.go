@@ -221,7 +221,7 @@ func (s *Scout) tickChanged(ctx context.Context, since time.Time) bool {
 		snap: &st.Library, feed: st.Feed, feedLib: &st.Library, feedMemo: feedMemo,
 	}
 	var out judged
-	st.Judge = func(ctx context.Context, r *bolttable.ReadTx, pol *Policy, att *State) (err error) {
+	st.Judge = func(ctx context.Context, r *store.ReadTx, pol *Policy, att *State) (err error) {
 		if out, err = s.judgeFetched(ctx, r, pol, f); err != nil {
 			return err
 		}

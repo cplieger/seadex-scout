@@ -61,7 +61,7 @@ func (w *FeedWriter) publishPass(ctx context.Context, build func(context.Context
 	return w.store.Write(ctx, opTestPublish, func(tx *store.Tx) error { return p.Write(tx, nil) })
 }
 
-// seedKey is the ledger.feed row that takes a test past the first-boot
+// seedKey is the the ledger row that takes a test past the first-boot
 // baseline; readSnapshotFile hides it.
 const seedKey = "test:seed"
 

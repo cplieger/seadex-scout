@@ -1,3 +1,6 @@
+// Package arrwatch is the arr watch: each enabled arr's queue, last week of
+// history and command list read every 60 seconds and handed to the grab log,
+// and when a failing watch turns its component Degraded.
 package arrwatch
 
 import (
@@ -8,54 +11,15 @@ import (
 	"github.com/cplieger/arrapi/v4/radarr"
 	"github.com/cplieger/arrapi/v4/sonarr"
 	"github.com/cplieger/go/callgate"
+	"github.com/cplieger/seadex-scout/internal/grablog"
 	"github.com/cplieger/seadex-scout/internal/view"
 )
-
-// Event is the kind of a history record the watch applies.
-type Event int
-
-// The history events the watch reads, by arrapi's named constants: each
-// arr numbers them differently.
-const (
-	EventGrabbed Event = iota + 1
-	EventImported
-	EventFailed
-	EventIgnored
-)
-
-// HistoryRecord is one history record of an arr, either wire. Item is the
-// Sonarr series or Radarr movie it names; Episode is the Sonarr episode id,
-// 0 for a film.
-type HistoryRecord struct {
-	Date       time.Time
-	GUID       string
-	DownloadID string
-	Title      string
-	Indexer    string
-	InfoURL    string
-	Message    string
-	Source     arrapi.ReleaseSource
-	Event      Event
-	ID         int
-	Item       int
-	Episode    int
-}
-
-// QueueItem is one download the arr's queue lists. Tracked is the
-// trackedDownloadState token, empty for one arrapi does not know.
-type QueueItem struct {
-	DownloadID string
-	Tracked    string
-	Messages   []string
-	Size       int64
-	SizeLeft   int64
-}
 
 // Arr is what the watch reads of one arr. Commands reads the arr's
 // command list; a tick needs only that the read answered.
 type Arr interface {
-	Queue(ctx context.Context) ([]QueueItem, error)
-	History(ctx context.Context, since time.Time) ([]HistoryRecord, error)
+	Queue(ctx context.Context) ([]grablog.QueueItem, error)
+	History(ctx context.Context, since time.Time) ([]grablog.HistoryRecord, error)
 	Commands(ctx context.Context) error
 }
 
@@ -63,6 +27,13 @@ type Arr interface {
 // and number, which pick between two copies of one series.
 type episodeReader interface {
 	Episodes(ctx context.Context, series int) (map[int]view.Episode, error)
+}
+
+func firstOf(ids []int) int {
+	if len(ids) == 0 {
+		return 0
+	}
+	return ids[0]
 }
 
 // maxStepMessages is how many of a queue item's status lines a record keeps.
@@ -108,37 +79,37 @@ type sonarrReads struct {
 
 var _ episodeReader = sonarrReads{}
 
-func (s sonarrReads) Queue(ctx context.Context) ([]QueueItem, error) {
+func (s sonarrReads) Queue(ctx context.Context) ([]grablog.QueueItem, error) {
 	items, err := gated(ctx, s.b, s.c.Queue)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]QueueItem, 0, len(items))
+	out := make([]grablog.QueueItem, 0, len(items))
 	for i := range items {
 		q := &items[i]
-		out = append(out, QueueItem{DownloadID: q.DownloadID, Tracked: string(q.State), Messages: stepMessages(q.Messages), Size: q.Size, SizeLeft: q.SizeLeft})
+		out = append(out, grablog.QueueItem{DownloadID: q.DownloadID, Title: q.Title, Tracked: string(q.State), Messages: stepMessages(q.Messages), Size: q.Size, SizeLeft: q.SizeLeft, Item: q.SeriesID, Episode: firstOf(q.EpisodeIDs)})
 	}
 	return out, nil
 }
 
-var sonarrEvents = map[sonarr.EventType]Event{
-	sonarr.EventGrabbed: EventGrabbed, sonarr.EventDownloadImported: EventImported,
-	sonarr.EventDownloadFailed: EventFailed, sonarr.EventDownloadIgnored: EventIgnored,
+var sonarrEvents = map[sonarr.EventType]grablog.Event{
+	sonarr.EventGrabbed: grablog.EventGrabbed, sonarr.EventDownloadImported: grablog.EventImported,
+	sonarr.EventDownloadFailed: grablog.EventFailed, sonarr.EventDownloadIgnored: grablog.EventIgnored,
 }
 
-func (s sonarrReads) History(ctx context.Context, since time.Time) ([]HistoryRecord, error) {
+func (s sonarrReads) History(ctx context.Context, since time.Time) ([]grablog.HistoryRecord, error) {
 	recs, err := gated(ctx, s.b, func(ctx context.Context) ([]sonarr.HistoryRecord, error) {
 		return s.c.HistorySince(ctx, since, sonarr.EventGrabbed, sonarr.EventDownloadImported, sonarr.EventDownloadFailed, sonarr.EventDownloadIgnored)
 	})
 	if err != nil {
 		return nil, err
 	}
-	out := make([]HistoryRecord, 0, len(recs))
+	out := make([]grablog.HistoryRecord, 0, len(recs))
 	for i := range recs {
 		h := &recs[i]
-		out = append(out, HistoryRecord{
+		out = append(out, grablog.HistoryRecord{
 			Date: h.Date, GUID: h.GUID, DownloadID: h.DownloadID, Title: h.SourceTitle, Indexer: h.Indexer, InfoURL: h.InfoURL,
-			Message: h.Message, Source: h.Source, Event: sonarrEvents[h.EventType], ID: h.ID, Item: h.SeriesID, Episode: h.EpisodeID,
+			Message: h.Message, Event: sonarrEvents[h.EventType], ID: h.ID, Item: h.SeriesID, Episode: h.EpisodeID,
 		})
 	}
 	return out, nil
@@ -169,15 +140,15 @@ type radarrReads struct {
 	b *callgate.Binding
 }
 
-func (r radarrReads) Queue(ctx context.Context) ([]QueueItem, error) {
+func (r radarrReads) Queue(ctx context.Context) ([]grablog.QueueItem, error) {
 	items, err := gated(ctx, r.b, r.c.Queue)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]QueueItem, 0, len(items))
+	out := make([]grablog.QueueItem, 0, len(items))
 	for i := range items {
 		q := &items[i]
-		out = append(out, QueueItem{DownloadID: q.DownloadID, Tracked: string(q.State), Messages: stepMessages(q.Messages), Size: q.Size, SizeLeft: q.SizeLeft})
+		out = append(out, grablog.QueueItem{DownloadID: q.DownloadID, Title: q.Title, Tracked: string(q.State), Messages: stepMessages(q.Messages), Size: q.Size, SizeLeft: q.SizeLeft, Item: q.MovieID})
 	}
 	return out, nil
 }
@@ -187,24 +158,24 @@ func (r radarrReads) Commands(ctx context.Context) error {
 	return err
 }
 
-var radarrEvents = map[radarr.EventType]Event{
-	radarr.EventGrabbed: EventGrabbed, radarr.EventDownloadImported: EventImported,
-	radarr.EventDownloadFailed: EventFailed, radarr.EventDownloadIgnored: EventIgnored,
+var radarrEvents = map[radarr.EventType]grablog.Event{
+	radarr.EventGrabbed: grablog.EventGrabbed, radarr.EventDownloadImported: grablog.EventImported,
+	radarr.EventDownloadFailed: grablog.EventFailed, radarr.EventDownloadIgnored: grablog.EventIgnored,
 }
 
-func (r radarrReads) History(ctx context.Context, since time.Time) ([]HistoryRecord, error) {
+func (r radarrReads) History(ctx context.Context, since time.Time) ([]grablog.HistoryRecord, error) {
 	recs, err := gated(ctx, r.b, func(ctx context.Context) ([]radarr.HistoryRecord, error) {
 		return r.c.HistorySince(ctx, since, radarr.EventGrabbed, radarr.EventDownloadImported, radarr.EventDownloadFailed, radarr.EventDownloadIgnored)
 	})
 	if err != nil {
 		return nil, err
 	}
-	out := make([]HistoryRecord, 0, len(recs))
+	out := make([]grablog.HistoryRecord, 0, len(recs))
 	for i := range recs {
 		h := &recs[i]
-		out = append(out, HistoryRecord{
+		out = append(out, grablog.HistoryRecord{
 			Date: h.Date, GUID: h.GUID, DownloadID: h.DownloadID, Title: h.SourceTitle, Indexer: h.Indexer, InfoURL: h.InfoURL,
-			Message: h.Message, Source: h.Source, Event: radarrEvents[h.EventType], ID: h.ID, Item: h.MovieID,
+			Message: h.Message, Event: radarrEvents[h.EventType], ID: h.ID, Item: h.MovieID,
 		})
 	}
 	return out, nil

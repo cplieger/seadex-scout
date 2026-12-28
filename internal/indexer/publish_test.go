@@ -73,7 +73,7 @@ func (fs *feedStore) publish(t testing.TB, w passBuilder, entries []seadex.Entry
 	return p
 }
 
-// seedLedger writes ledger.feed rows, so the next pass is not a first boot.
+// seedLedger writes the ledger rows, so the next pass is not a first boot.
 func (fs *feedStore) seedLedger(t testing.TB, keys ...string) {
 	t.Helper()
 	err := fs.st.Write(t.Context(), opTestSeed, func(tx *store.Tx) error {
@@ -225,7 +225,7 @@ func TestFirstBootServesOnlyThePlaceholder(t *testing.T) {
 	})
 	t.Run("no item is stored", func(t *testing.T) {
 		if n := fs.itemCount(t); n != 0 {
-			t.Errorf("feed.items holds %d rows, want 0", n)
+			t.Errorf("feed_items holds %d rows, want 0", n)
 		}
 	})
 	t.Run("only the placeholder is served", func(t *testing.T) {
@@ -242,7 +242,7 @@ func TestFirstBootServesOnlyThePlaceholder(t *testing.T) {
 		next := append(entries, curatedNyaa(3, "https://nyaa.si/view/3", ""))
 		fs.publish(t, fs.writer(nyaaOnly, now.Add(time.Hour)), next, FeedInfo{}, nil)
 		if n := fs.itemCount(t); n != 1 {
-			t.Errorf("feed.items holds %d rows after one new release, want 1", n)
+			t.Errorf("feed_items holds %d rows after one new release, want 1", n)
 		}
 	})
 }
@@ -276,11 +276,11 @@ func TestRelistedReleaseIsJournaledOnce(t *testing.T) {
 		t.Errorf("relisted item FirstSeen %v GUID %q, want the carried %v and %q", it.FirstSeen, it.GUID, first, "https://nyaa.si/view/1")
 	}
 	if stored := fs.itemCount(t); stored != len(served) {
-		t.Errorf("feed.items holds %d rows, the served snapshot %d items", stored, len(served))
+		t.Errorf("feed_items holds %d rows, the served snapshot %d items", stored, len(served))
 	}
 	for _, id := range relistedIDs {
 		if _, ok := fs.ledgerKeys(t)[id]; !ok {
-			t.Errorf("ledger.feed did not take back %q", id)
+			t.Errorf("the ledger did not take back %q", id)
 		}
 	}
 }

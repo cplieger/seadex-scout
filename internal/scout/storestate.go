@@ -27,7 +27,7 @@ import (
 )
 
 // OpPublish is the pass's write of what it fetched.
-var OpPublish = store.Op{Name: "pass.publish", Kind: store.KindPublish}
+var OpPublish = store.Op{Name: "pass.publish"}
 
 // ErrSaveRefused is Save's answer, with nothing written, while the last Load
 // failed: the state a failed Load leaves is empty, and saving it would delete
@@ -101,7 +101,7 @@ func NewStoreState(db *store.Store, t StoreTables) *StoreState {
 // included, makes Save refuse until a Load succeeds.
 func (s *StoreState) Load(ctx context.Context) (State, error) {
 	st := s.memory()
-	err := s.db.View(ctx, func(r *bolttable.ReadTx) error {
+	err := s.db.View(ctx, func(r *store.ReadTx) error {
 		meta, _, err := s.t.Inputs.CatalogueMetaOf(r)
 		if err != nil {
 			return err
@@ -229,7 +229,7 @@ func (s *StoreState) judge(ctx context.Context, tx *store.Tx, pol *Policy, att *
 
 // itemCopies are the keys of the copies naming any of refs, each once, in
 // key order.
-func (s *StoreState) itemCopies(r *bolttable.ReadTx, refs []arrwalk.ItemRef) ([]view.Key, error) {
+func (s *StoreState) itemCopies(r *store.ReadTx, refs []arrwalk.ItemRef) ([]view.Key, error) {
 	var out []view.Key
 	for _, ref := range refs {
 		if ref.ID <= 0 {
@@ -272,7 +272,7 @@ func (s *StoreState) dropGone(tx *store.Tx, cw copyWriter, gone []arrwalk.ItemRe
 // Connections part r holds enables, or of every arr while that part does
 // not decode, and names the arrs it left out. A disabled arr's rows judge
 // no copy.
-func (s *StoreState) storedLibrary(r *bolttable.ReadTx) ([]library.Item, []string, error) {
+func (s *StoreState) storedLibrary(r *store.ReadTx) ([]library.Item, []string, error) {
 	conn, err := s.t.Settings.Connections(r)
 	corrupt := errors.Is(err, bolttable.ErrCorrupt)
 	if err != nil && !corrupt {
@@ -355,7 +355,7 @@ func (s *StoreState) settleAlerts(tx *store.Tx, cw copyWriter, j *Judgement, gon
 
 // loadStreaks reads the streaks and each arr's walk facts from the health
 // rows into st.
-func (s *StoreState) loadStreaks(r *bolttable.ReadTx, st *State) error {
+func (s *StoreState) loadStreaks(r *store.ReadTx, st *State) error {
 	sd, err := s.t.Health.SeaDexFacts(r)
 	if err != nil {
 		return err

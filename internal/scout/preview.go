@@ -25,7 +25,7 @@ type Preview struct {
 // are empty.
 func (s *Scout) PreviewOverride(ctx context.Context, st *StoreState, draft *mapping.Record) (Preview, error) {
 	p := Preview{Before: map[view.Key]view.Copy{}, After: map[view.Key]view.Copy{}}
-	err := st.db.View(ctx, func(r *bolttable.ReadTx) error {
+	err := st.db.View(ctx, func(r *store.ReadTx) error {
 		in, found, err := st.storedInputs(r)
 		if err != nil || !found {
 			return err

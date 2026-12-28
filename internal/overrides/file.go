@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"reflect"
 	"slices"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/jsonx"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/store"
@@ -26,7 +26,7 @@ const (
 )
 
 // OpImport is an overrides.json import, one transaction as a save is.
-var OpImport = store.Op{Name: "overrides.import", Kind: store.KindAction}
+var OpImport = store.Op{Name: "overrides.import"}
 
 // ErrTooLarge is an overrides.json over MaxFileBytes.
 var ErrTooLarge = errors.New("overrides: overrides.json is over 4 MiB")
@@ -129,9 +129,7 @@ func parseRecord(body []byte) (mapping.Record, error) {
 	}
 	// The record in the form its row stores, so an accepted record equals
 	// the stored one.
-	row := rowOf(&rec)
-	row.Canonicalize()
-	rec.TmdbMovies = row.TmdbMovies
+	rec.TmdbMovies = recordOf(&rec).TmdbMovies
 	return rec, nil
 }
 
@@ -172,52 +170,52 @@ type Imported struct {
 
 // importPlan is what an import writes, with its counts.
 type importPlan struct {
-	change change
-	out    Imported
+	puts    []Override
+	deletes []int
+	out     Imported
 }
 
 // plan is im against the overrides r holds. A file with a refused record
 // answers a *FileError listing every refusal.
-func (t *Tables) plan(r *bolttable.ReadTx, im *Import) (importPlan, error) {
+func (t *Tables) plan(r *store.ReadTx, im *Import) (importPlan, error) {
 	if len(im.File.Refused) > 0 {
 		return importPlan{}, &FileError{Records: im.File.Refused}
 	}
-	stored := make(map[uint64]overrideRow)
-	if err := t.rows.Scan(r, bolttable.Range{}, func(id uint64, row *overrideRow) (bool, error) {
-		if id != setKey {
-			stored[id] = *row
-		}
-		return true, nil
-	}); err != nil {
+	all, err := t.List(r)
+	if err != nil {
 		return importPlan{}, err
 	}
-	p := importPlan{change: change{now: im.Now, puts: make(map[uint64]put)}}
+	stored := make(map[int]*Override, len(all))
+	for i := range all {
+		stored[all[i].Record.AniListID] = &all[i]
+	}
+	var p importPlan
 	for i := range im.File.Records {
-		key := uint64(im.File.Records[i].AniListID) //nolint:gosec // Parse keeps positive ids only
-		row := rowOf(&im.File.Records[i])
-		old, found := stored[key]
-		delete(stored, key)
-		switch {
-		case found && sameRecord(&old, &row):
-			p.out.Unchanged++
-			continue
-		case found:
+		rec := &im.File.Records[i]
+		put := Override{Record: *rec, Version: 1, SavedAt: im.Now}
+		if old, found := stored[rec.AniListID]; found {
+			delete(stored, rec.AniListID)
+			if reflect.DeepEqual(recordOf(&old.Record), recordOf(rec)) {
+				p.out.Unchanged++
+				continue
+			}
 			p.out.Changed++
-		default:
+			put.Version = old.Version + 1
+		} else {
 			p.out.Added++
 		}
-		p.change.puts[key] = put{row: row, prior: old.Version}
+		p.puts = append(p.puts, put)
 	}
 	if im.Replace {
-		p.change.deletes = slices.Sorted(maps.Keys(stored))
-		p.out.Removed = len(p.change.deletes)
+		p.deletes = slices.Sorted(maps.Keys(stored))
+		p.out.Removed = len(p.deletes)
 	}
 	return p, nil
 }
 
 // PlanImport is the counts Import would answer for im over the overrides r
 // holds, refused as Import refuses it, writing nothing.
-func (t *Tables) PlanImport(r *bolttable.ReadTx, im *Import) (Imported, error) {
+func (t *Tables) PlanImport(r *store.ReadTx, im *Import) (Imported, error) {
 	p, err := t.plan(r, im)
 	return p.out, err
 }
@@ -236,8 +234,8 @@ func (t *Tables) Import(tx *store.Tx, im *Import) (Imported, error) {
 	if out.Added+out.Changed+out.Removed == 0 {
 		return out, nil
 	}
-	if cerr := t.commit(tx, &p.change); cerr != nil {
-		return Imported{}, cerr
+	if werr := write(tx, p.puts, p.deletes); werr != nil {
+		return Imported{}, werr
 	}
 	tx.Line(slog.LevelInfo, "overrides imported", "added", out.Added, "changed", out.Changed, "removed", out.Removed, "replace", im.Replace)
 	if out.Rejudged, err = t.hooks.Rejudge(tx); err != nil {
@@ -246,16 +244,9 @@ func (t *Tables) Import(tx *store.Tx, im *Import) (Imported, error) {
 	return out, nil
 }
 
-// sameRecord reports whether a and b hold the same record, whatever their
-// versions and saved-at times.
-func sameRecord(a, b *overrideRow) bool {
-	return a.SeasonKind == b.SeasonKind && slices.Equal(a.TmdbMovies, b.TmdbMovies) &&
-		a.TvdbID == b.TvdbID && a.AniDBID == b.AniDBID && a.SeasonTvdb == b.SeasonTvdb
-}
-
 // Export is every override in the overrides.json shape, by AniList id, one
 // record per line. Import reads it back as the same set.
-func (t *Tables) Export(r *bolttable.ReadTx) ([]byte, error) {
+func (t *Tables) Export(r *store.ReadTx) ([]byte, error) {
 	recs, err := t.Records(r)
 	if err != nil {
 		return nil, err

@@ -116,7 +116,7 @@ func (h *heldSecrets) commit(outcomes []settings.SecretOutcome) {
 // read holds none.
 func storedSecrets(ctx context.Context, db *store.Store, t *settings.Tables) map[settings.SecretName]settings.Secret {
 	var stored map[settings.SecretName]settings.Secret
-	err := db.View(ctx, func(r *bolttable.ReadTx) (rerr error) {
+	err := db.View(ctx, func(r *store.ReadTx) (rerr error) {
 		stored, rerr = t.Secrets(r)
 		return rerr
 	})

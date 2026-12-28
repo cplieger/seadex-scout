@@ -1,7 +1,6 @@
-// Package healthstate owns the store's health namespace: each component's
-// condition, its observed facts and its problem episodes, and the pure rule
-// per component that maps facts to a state. Only this package writes
-// health.conditions, health.observations and health.problems.
+// Package healthstate keeps what was last seen of each component the app
+// depends on, and holds the pure rule per component that maps those facts to
+// a state. A state is never stored: every reader works it out.
 package healthstate
 
 import (
@@ -23,7 +22,7 @@ const (
 	NotConfigured State = "not_configured"
 )
 
-// Problem reports whether s opens or holds a problem episode.
+// Problem reports whether s is a trouble.
 func (s State) Problem() bool { return s == Degraded || s == Failing }
 
 // Kind is a component's kind, the first part of its id.
@@ -88,7 +87,7 @@ type Verdict struct {
 	Condition degradation.Condition
 }
 
-// rank orders the states a problem episode can hold.
+// rank orders the states by how bad they are.
 func (s State) rank() int {
 	switch s {
 	case Failing:

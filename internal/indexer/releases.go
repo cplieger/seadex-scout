@@ -2,14 +2,12 @@ package indexer
 
 import (
 	"bytes"
-	"fmt"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
 
-// Release is one served feed.items row as the Releases read lists it, its
+// Release is one served item as the Releases read lists it, its
 // text raw as stored.
 type Release struct {
 	FirstSeen time.Time
@@ -36,7 +34,7 @@ func releaseOf(it *journalItem) Release {
 }
 
 // ReleaseQuery is one page of the Releases read. Before and After are
-// by_first_seen keys, at most one of them: Before pages the matching items
+// firstSeenKey places, at most one of them: Before pages the matching items
 // older than it, After those newer. Now is the feed window's clock.
 type ReleaseQuery struct {
 	Now    time.Time
@@ -46,7 +44,7 @@ type ReleaseQuery struct {
 }
 
 // ReleasePage is one page of matching releases, newest first. Newer and
-// Older are its first and last row's by_first_seen keys, nil on an empty
+// Older are its first and last row's firstSeenKey places, nil on an empty
 // page; Total counts every matching release, Offset those newer than the
 // page's first row.
 type ReleasePage[T any] struct {
@@ -57,40 +55,25 @@ type ReleasePage[T any] struct {
 	Offset int
 }
 
-// errMissingItem is a by_first_seen entry naming no feed.items row. Its
-// text carries bolttable's ": table <name>," shape, which store.View reads
-// to mark feed.items corrupt (store corruptTable).
-var errMissingItem = fmt.Errorf("%w: table %s.%s, an index entry names no row", bolttable.ErrCorrupt, store.FeedItems.Namespace.Name, store.FeedItems.Name)
-
 // Releases reads one page of the releases the feed serves at q.Now, newest
-// first, in one scan of feed.items by first seen. match decides whether a
-// release is listed and answers its row; total and offset count the same
-// matches, so they agree with the pages. An index entry whose row is gone
-// fails the read with bolttable.ErrCorrupt naming feed.items.
-func Releases[T any](t *Tables, r *bolttable.ReadTx, q *ReleaseQuery, match func(*Release) (T, bool, error)) (ReleasePage[T], error) {
-	p := releasePager[T]{q: q}
-	err := t.byFirstSeen.Scan(r, bolttable.Range{Reverse: true}, func(ikey, key, _ []byte) (bool, error) {
-		row, found, err := t.items.Get(r, key)
-		if err != nil {
-			return false, err
-		}
-		if !found {
-			return false, errMissingItem
-		}
-		it := row.journalItem(string(key))
-		if !it.servedAt(q.Now) {
-			return true, nil
-		}
-		rel := releaseOf(&it)
-		v, ok, err := match(&rel)
-		if err != nil || !ok {
-			return err == nil, err
-		}
-		p.add(v, ikey)
-		return true, nil
-	})
+// first. match decides whether a release is listed and answers its row;
+// total and offset count the same matches, so they agree with the pages.
+func Releases[T any](r *store.ReadTx, q *ReleaseQuery, match func(*Release) (T, bool, error)) (ReleasePage[T], error) {
+	items, err := store.All(r, scanItem, selectItems+"where first_seen_at >= ? order by first_seen_at desc, item desc",
+		store.MillisOf(q.Now.Add(-feedJournalMaxAge)))
 	if err != nil {
 		return ReleasePage[T]{}, err
+	}
+	p := releasePager[T]{q: q}
+	for i := range items {
+		rel := releaseOf(&items[i])
+		v, ok, err := match(&rel)
+		if err != nil {
+			return ReleasePage[T]{}, err
+		}
+		if ok {
+			p.add(v, firstSeenKey(&items[i]))
+		}
 	}
 	return p.result(), nil
 }

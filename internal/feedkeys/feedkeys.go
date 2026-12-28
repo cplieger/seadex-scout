@@ -7,19 +7,17 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/logattr"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
 
 // OpWrite is a feed key's create, rename or revoke.
-var OpWrite = store.Op{Name: "feedkeys.write", Kind: store.KindAction}
+var OpWrite = store.Op{Name: "feedkeys.write"}
 
 // The refusals of the writes.
 var (
@@ -53,66 +51,27 @@ type Key struct {
 	ID        uint64
 }
 
-type keyRow struct {
-	Name      string       `json:"name"`
-	Prefix    string       `json:"prefix,omitempty"`
-	Suffix    string       `json:"suffix,omitempty"`
-	Hash      []byte       `json:"hash,omitempty"`
-	CreatedAt store.Millis `json:"created_at"`
-	RevokedAt store.Millis `json:"revoked_at,omitempty"`
-}
-
-func (r *keyRow) Canonicalize() {
-	if len(r.Hash) == 0 {
-		r.Hash = nil
-	}
-}
-
-// usable is whether the key reads the feed.
-func (r *keyRow) usable() bool {
-	return r.RevokedAt == 0 && len(r.Hash) > 0
-}
-
-func (r *keyRow) key(id uint64) Key {
-	return Key{
-		CreatedAt: r.CreatedAt.Time(), RevokedAt: timeOrZero(r.RevokedAt),
-		Name: r.Name, Prefix: r.Prefix, Suffix: r.Suffix, Hash: slices.Clone(r.Hash), ID: id,
-	}
-}
-
-func timeOrZero(m store.Millis) time.Time {
-	if m == 0 {
-		return time.Time{}
-	}
-	return m.Time()
-}
-
-// Tables is the feed-key table and its hash index, defined by Declare.
+// Tables is the feed_keys table's one writer. The zero value is ready.
 type Tables struct {
-	keys   *bolttable.Table[uint64, keyRow]
-	byHash *bolttable.Index[uint64, keyRow]
 	// gen counts the committed writes that change which keys verify; a
 	// Verifier reloads when it differs from the one its set was read at.
 	gen atomic.Uint64
 }
 
 func (t *Tables) changed(tx *store.Tx) {
+	tx.Changed(store.TopicFeedKeys)
 	tx.AfterCommit(func() { t.gen.Add(1) })
 }
 
-// Declare defines user.feed_keys on s.
-func Declare(s *store.Schema) (*Tables, error) {
-	t := &Tables{}
-	var err error
-	if t.keys, err = store.Define[uint64, keyRow](s, store.FeedKeys, bolttable.Uint64Key{}, 1); err != nil {
-		return nil, err
-	}
-	t.byHash, err = bolttable.DefineIndex(t.keys, "feed_keys.by_hash", bolttable.IndexOptions{Unique: true, Version: 1}, hashEntries)
-	return t, err
-}
+const selectKeys = "select id, name, prefix, suffix, hash, created_at, revoked_at from feed_keys "
 
-func hashEntries(_ uint64, v *keyRow) []bolttable.Entry {
-	return []bolttable.Entry{{Key: v.Hash}}
+func scanKey(scan store.Scan) (Key, error) {
+	var k Key
+	var hash string
+	var created, revoked store.Millis
+	err := scan(&k.ID, &k.Name, &k.Prefix, &k.Suffix, &hash, &created, &revoked)
+	k.Hash, k.CreatedAt, k.RevokedAt = []byte(hash), created.Time(), revoked.TimeOrZero()
+	return k, err
 }
 
 func validName(name string) (string, error) {
@@ -126,16 +85,17 @@ func validName(name string) (string, error) {
 // refuseTakenName refuses name with ErrNameTaken when a usable key other
 // than self holds it, compared case-folded, so two keys an owner tells
 // apart only by case cannot both read the feed.
-func (t *Tables) refuseTakenName(r *bolttable.ReadTx, name string, self uint64) error {
-	taken := false
-	err := t.keys.Scan(r, bolttable.Range{}, func(id uint64, row *keyRow) (bool, error) {
-		taken = id != self && row.usable() && strings.EqualFold(row.Name, name)
-		return !taken, nil
-	})
-	if err == nil && taken {
-		err = ErrNameTaken
+func (t *Tables) refuseTakenName(r *store.ReadTx, name string, self uint64) error {
+	keys, err := t.List(r)
+	if err != nil {
+		return err
 	}
-	return err
+	for i := range keys {
+		if k := &keys[i]; k.ID != self && k.RevokedAt.IsZero() && strings.EqualFold(k.Name, name) {
+			return ErrNameTaken
+		}
+	}
+	return nil
 }
 
 // Create writes k as a new key at now and answers its id, refusing a blank
@@ -149,22 +109,18 @@ func (t *Tables) Create(tx *store.Tx, k *New, now time.Time) (uint64, error) {
 	if len(k.Hash) == 0 {
 		return 0, fmt.Errorf("%w: a key needs its hash", ErrInvalid)
 	}
-	_, _, dup, err := t.byHash.Lookup(tx.Read(), k.Hash)
-	switch {
+	switch dup, err := store.Value[bool](tx.Read(), "select true from feed_keys where hash = ?", string(k.Hash)); {
 	case err != nil:
 		return 0, err
 	case dup:
 		return 0, ErrDuplicateHash
 	}
-	if taken := t.refuseTakenName(tx.Read(), name, 0); taken != nil {
-		return 0, taken
-	}
-	id, err := t.keys.NextID(tx.Tx)
-	if err != nil {
+	if err := t.refuseTakenName(tx.Read(), name, 0); err != nil {
 		return 0, err
 	}
-	row := keyRow{Name: name, Prefix: k.Prefix, Suffix: k.Suffix, Hash: slices.Clone(k.Hash), CreatedAt: store.MillisOf(now)}
-	if err := t.keys.Put(tx.Tx, id, &row); err != nil {
+	id, err := tx.Insert("insert into feed_keys (name, prefix, suffix, hash, created_at) values (?, ?, ?, ?, ?)",
+		name, k.Prefix, k.Suffix, string(k.Hash), store.MillisOf(now))
+	if err != nil {
 		return 0, err
 	}
 	t.changed(tx)
@@ -180,83 +136,54 @@ func (t *Tables) Rename(tx *store.Tx, id uint64, name string) error {
 	if err != nil {
 		return err
 	}
-	row, found, err := t.keys.Get(tx.Read(), id)
+	k, found, err := t.Get(tx.Read(), id)
 	switch {
 	case err != nil:
 		return err
 	case !found:
 		return ErrNoKey
+	case k.Name == name:
+		return nil
 	}
-	if taken := t.refuseTakenName(tx.Read(), name, id); taken != nil {
-		return taken
+	if k.RevokedAt.IsZero() {
+		if err := t.refuseTakenName(tx.Read(), name, id); err != nil {
+			return err
+		}
 	}
-	row.Name = name
-	return t.keys.Put(tx.Tx, id, &row)
+	if _, err := tx.ExecFor([]string{store.TopicFeedKeys}, "update feed_keys set name = ? where id = ?", name, id); err != nil {
+		return err
+	}
+	return nil
 }
 
 // Revoke marks key id revoked at now, refusing an absent key with ErrNoKey;
 // a revoked key keeps its first revocation time.
 func (t *Tables) Revoke(tx *store.Tx, id uint64, now time.Time) error {
-	row, found, err := t.keys.Get(tx.Read(), id)
+	k, found, err := t.Get(tx.Read(), id)
 	switch {
 	case err != nil:
 		return err
 	case !found:
 		return ErrNoKey
-	case row.RevokedAt != 0:
+	case !k.RevokedAt.IsZero():
 		return nil
 	}
-	row.RevokedAt = store.MillisOf(now)
-	if err := t.keys.Put(tx.Tx, id, &row); err != nil {
+	if _, err := tx.Exec("update feed_keys set revoked_at = ? where id = ?", store.MillisOf(now), id); err != nil {
 		return err
 	}
 	t.changed(tx)
-	tx.Line(slog.LevelInfo, "feed key revoked", "key_id", id, "name", logattr.Text(row.Name))
+	tx.Line(slog.LevelInfo, "feed key revoked", "key_id", id, "name", logattr.Text(k.Name))
 	return nil
 }
 
 // Get reads key id.
-func (t *Tables) Get(r *bolttable.ReadTx, id uint64) (k Key, found bool, err error) {
-	row, found, err := t.keys.Get(r, id)
-	if err != nil || !found {
-		return Key{}, false, err
-	}
-	return row.key(id), true, nil
-}
-
-// ByHash reads the key whose hash is hash, revoked or not.
-func (t *Tables) ByHash(r *bolttable.ReadTx, hash []byte) (k Key, found bool, err error) {
-	if len(hash) == 0 {
-		return Key{}, false, nil
-	}
-	id, _, found, err := t.byHash.Lookup(r, hash)
-	if err != nil || !found {
-		return Key{}, false, err
-	}
-	return t.Get(r, id)
+func (*Tables) Get(r *store.ReadTx, id uint64) (k Key, found bool, err error) {
+	return store.One(r, scanKey, selectKeys+"where id = ?", id)
 }
 
 // List reads every key, oldest first.
-func (t *Tables) List(r *bolttable.ReadTx) ([]Key, error) {
-	var out []Key
-	err := t.keys.Scan(r, bolttable.Range{}, func(id uint64, row *keyRow) (bool, error) {
-		out = append(out, row.key(id))
-		return true, nil
-	})
-	return out, err
-}
-
-// KeyNames lists every key that reads the feed, oldest first, by name and
-// creation time, for the restore record.
-func (t *Tables) KeyNames(tx *store.Tx) ([]store.RestoredKey, error) {
-	var out []store.RestoredKey
-	err := t.keys.Scan(tx.Read(), bolttable.Range{}, func(_ uint64, row *keyRow) (bool, error) {
-		if row.usable() {
-			out = append(out, store.RestoredKey{Kind: "feed", Name: row.Name, CreatedAt: row.CreatedAt.Time()})
-		}
-		return true, nil
-	})
-	return out, err
+func (*Tables) List(r *store.ReadTx) ([]Key, error) {
+	return store.All(r, scanKey, selectKeys+"order by id")
 }
 
 // Owner maps the writes' refusals to the error codes their routes answer.

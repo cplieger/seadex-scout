@@ -1,14 +1,11 @@
 package indexer
 
 import (
-	"bytes"
 	"maps"
 	"slices"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/seadex"
-	"github.com/cplieger/seadex-scout/internal/store"
 )
 
 // ReleaseOffer is one release's feed offering to one arr's copies: Withheld
@@ -20,37 +17,22 @@ type ReleaseOffer struct {
 	Category int
 }
 
-// offerKey is a feed.offers key: the feed item key, 0x00, then the arr.
-func offerKey(item, arr string) []byte {
-	return append(append([]byte(item), 0), arr...)
-}
+// offerKey names one offering: the release's feed key and the arr.
+type offerKey struct{ item, arr string }
 
-// offerItem is the feed item key of the feed.offers key k.
-func offerItem(k []byte) []byte {
-	if before, _, found := bytes.CutLast(k, []byte{0}); found {
-		return before
-	}
-	return k
-}
-
-// offerRows are the feed.offers rows of every release the pass decided, by
-// key.
-func (p *Publication) offerRows() map[string]*offerRow {
+// offers are the offerings of every release the pass decided.
+func (p *Publication) offers() map[offerKey]ReleaseOffer {
 	journal := map[string]*journalItem{}
 	for _, feed := range [][]journalItem{p.snap.NyaaFeed, p.snap.ABFeed} {
 		for i := range feed {
 			journal[feed[i].Key] = &feed[i]
 		}
 	}
-	out := map[string]*offerRow{}
+	out := map[offerKey]ReleaseOffer{}
 	for _, key := range p.decidedKeys() {
-		sonarr, radarr, ok := p.offer(key, journal[key])
-		if !ok {
-			continue
+		if sonarr, radarr, ok := p.offer(key, journal[key]); ok {
+			out[offerKey{key, library.ArrSonarr}], out[offerKey{key, library.ArrRadarr}] = sonarr, radarr
 		}
-		s, r := offerRow(sonarr), offerRow(radarr)
-		out[string(offerKey(key, library.ArrSonarr))] = &s
-		out[string(offerKey(key, library.ArrRadarr))] = &r
 	}
 	return out
 }
@@ -58,7 +40,7 @@ func (p *Publication) offerRows() map[string]*offerRow {
 // offer is the pass's offering of the release key to Sonarr's and Radarr's
 // copies, false when the journal holds no item for key (it is nil) and no
 // occurrence of key renders one. A release the pass withholds from the
-// whole feed is offered withheld; a journaled one as its feed.items row
+// whole feed is offered withheld; a journaled one as its stored item
 // serves it; any other on search, as the item renderJournalItem renders for
 // it, so the occurrence and title match what the journal would serve.
 func (p *Publication) offer(key string, it *journalItem) (sonarr, radarr ReleaseOffer, ok bool) {
@@ -86,7 +68,7 @@ func (p *Publication) offer(key string, it *journalItem) (sonarr, radarr Release
 	return sonarr, radarr, true
 }
 
-// decidedKeys are the feed.items keys of every release whose offering the
+// decidedKeys are the feed keys of every release whose offering the
 // pass decided: each one its evidence holds, and each the tag policy
 // withheld.
 func (p *Publication) decidedKeys() []string {
@@ -107,7 +89,7 @@ func (p *Publication) decidedKeys() []string {
 	return slices.Sorted(maps.Keys(seen))
 }
 
-// ItemKey is the key of t's feed.items row, empty when the feed can journal
+// ItemKey is the key of t's stored item, empty when the feed can journal
 // no row for t.
 func ItemKey(t *seadex.Torrent) string { return journalKey(t) }
 
@@ -123,63 +105,4 @@ func journaledOffer(it *journalItem, sonarr bool) ReleaseOffer {
 		out.Category = it.Categories[0]
 	}
 	return out
-}
-
-// Offering is the offering to arr's copies of the release whose feed.items
-// key is key, as the last feed pass that decided it wrote it; found is
-// false when none did.
-func (t *Tables) Offering(r *bolttable.ReadTx, key, arr string) (ReleaseOffer, bool, error) {
-	row, found, err := t.offers.Get(r, offerKey(key, arr))
-	if err != nil || !found {
-		return ReleaseOffer{}, false, err
-	}
-	return ReleaseOffer(row), true, nil
-}
-
-// writeOffers puts every offering the pass decided and deletes each
-// feed.offers row of a release it did not decide that no stored copy
-// names, so a copy naming a release SeaDex dropped keeps the last offering.
-func (p *Publication) writeOffers(tx *store.Tx, r *bolttable.ReadTx) error {
-	t := p.w.tables
-	want := p.offerRows()
-	for k, row := range want {
-		if _, err := putChanged(tx, r, t.offers, []byte(k), row); err != nil {
-			return err
-		}
-	}
-	var drop [][]byte
-	err := t.offers.Scan(r, bolttable.Range{}, func(k []byte, _ *offerRow) (bool, error) {
-		if _, ok := want[string(k)]; ok {
-			return true, nil
-		}
-		named, err := t.named(r, offerItem(k))
-		if !named {
-			drop = append(drop, slices.Clone(k))
-		}
-		return err == nil, err
-	})
-	if err != nil {
-		return err
-	}
-	for _, k := range drop {
-		if _, err := t.offers.Delete(tx.Tx, k); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// NamesFunc reports whether a stored copy names a feed item key.
-type NamesFunc func(r *bolttable.ReadTx, key []byte) (bool, error)
-
-// KeepNamed makes the feed pass keep the feed.offers rows of a release it no
-// longer decides while copyNames reports a stored copy naming its item key.
-func (t *Tables) KeepNamed(copyNames NamesFunc) { t.copyNames = copyNames }
-
-// named reports whether a stored copy names the feed item key.
-func (t *Tables) named(r *bolttable.ReadTx, key []byte) (bool, error) {
-	if t.copyNames == nil {
-		return false, nil
-	}
-	return t.copyNames(r, key)
 }

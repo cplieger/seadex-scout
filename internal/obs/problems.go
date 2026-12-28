@@ -159,7 +159,7 @@ type Tables struct {
 
 // Read is problem_active's inputs but the store's own facts: the stored
 // ones as r holds them, and the keys the gates have turned off.
-func (t *Tables) Read(r *bolttable.ReadTx) (*Inputs, error) {
+func (t *Tables) Read(r *store.ReadTx) (*Inputs, error) {
 	in := &Inputs{}
 	var err error
 	if in.Conditions, err = t.Health.Conditions(r); err != nil {
@@ -173,7 +173,7 @@ func (t *Tables) Read(r *bolttable.ReadTx) (*Inputs, error) {
 }
 
 // enabledArrs are the arrs the Connections part in r turns on.
-func (t *Tables) enabledArrs(r *bolttable.ReadTx) ([]string, error) {
+func (t *Tables) enabledArrs(r *store.ReadTx) ([]string, error) {
 	conn, err := t.Settings.Connections(r)
 	if err != nil {
 		return nil, err

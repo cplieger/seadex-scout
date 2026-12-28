@@ -13,7 +13,7 @@ type Snapshot struct {
 	gen  uint64
 }
 
-// Generation is the feed.generations id of the publish that built s.
+// Generation is the feed number of the publish that built s.
 func (s *Snapshot) Generation() uint64 { return s.gen }
 
 // Served counts the items scope serves at now: first seen inside the feed's

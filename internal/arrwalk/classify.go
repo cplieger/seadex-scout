@@ -39,20 +39,20 @@ const (
 // (TestClassifyDetailHoldsNoKey), for a 403 and FailureStatus. DeadlineMS is the caller's to set on a FailureTimeout when
 // its own deadline passed. MayHaveRun is set by ClassifyCommand only.
 type ArrFailure struct {
-	Until      time.Time
-	Code       FailureCode
-	Reason     string
-	App        string
-	Version    string
-	Current    string
-	Detail     string
-	Cause      string
-	Status     int
-	DeadlineMS int64
-	Failed     int
-	Kept       int
-	Transient  bool
-	MayHaveRun bool
+	Until      time.Time   `json:"until,omitzero"`
+	Code       FailureCode `json:"code"`
+	Reason     string      `json:"reason,omitempty"`
+	App        string      `json:"app,omitempty"`
+	Version    string      `json:"version,omitempty"`
+	Current    string      `json:"current,omitempty"`
+	Detail     string      `json:"detail,omitempty"`
+	Cause      string      `json:"cause,omitempty"`
+	Status     int         `json:"status,omitempty"`
+	DeadlineMS int64       `json:"deadline_ms,omitempty"`
+	Failed     int         `json:"failed,omitempty"`
+	Kept       int         `json:"kept,omitempty"`
+	Transient  bool        `json:"transient,omitempty"`
+	MayHaveRun bool        `json:"may_have_run,omitempty"`
 }
 
 // Redact makes arr-written text fit to store. The composition root hands
@@ -80,6 +80,14 @@ func (f *ArrFailure) Redacted(redact Redact) ArrFailure {
 	g := *f
 	g.Detail, g.App, g.Version, g.Current = redact(g.Detail), redact(g.App), redact(g.Version), redact(g.Current)
 	return g
+}
+
+// SameClass reports whether f and g are one kind of failure: a new Detail or
+// Until alone is not a change.
+func (f *ArrFailure) SameClass(g *ArrFailure) bool {
+	a, b := *f, *g
+	a.Detail, b.Detail, a.Until, b.Until = "", "", time.Time{}, time.Time{}
+	return a == b
 }
 
 // EpisodeBudgetError is a Sonarr walk stopped by its own episode reads: Failed

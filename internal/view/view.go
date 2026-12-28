@@ -1,21 +1,16 @@
-// Package view owns the store's view namespace: one row per (AniList id,
-// arr) copy with its state against SeaDex, and the view_meta row. Put and
+// Package view owns the store's copies: one row per (AniList id, arr) copy
+// with its state against SeaDex, and what they were last judged from. Put and
 // Delete are the only writers of a copy row and the only code that sets its
 // state fields. A copy row names the feed item key of each release it lists,
-// and every read renders a release's offering from feed.offers.
+// and every read renders a release's offering from the feed's offers.
 package view
 
 import (
-	"bytes"
-	"encoding/binary"
 	"fmt"
 	"log/slog"
-	"maps"
 	"slices"
 	"time"
 
-	"github.com/cplieger/bolttable"
-	"github.com/cplieger/seadex-scout/internal/indexer"
 	"github.com/cplieger/seadex-scout/internal/logattr"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/wire"
@@ -47,8 +42,8 @@ const (
 
 // Key names one copy.
 type Key struct {
-	Arr       string
-	AniListID int
+	Arr       string `json:"arr"`
+	AniListID int    `json:"al_id"`
 }
 
 // Episode is one Sonarr (season, episode) pair.
@@ -202,62 +197,6 @@ type Meta struct {
 	Overrides uint64
 }
 
-// Tables are the view namespace's tables, defined by Declare.
-type Tables struct {
-	copies     *bolttable.Table[Key, copyRow]
-	byItem     *bolttable.Index[Key, copyRow]
-	byFeedItem *bolttable.Index[Key, copyRow]
-	meta       *bolttable.Table[uint64, metaRow]
-	feed       *indexer.Tables
-}
-
-// Declare defines the view tables on s. A read renders each offering from
-// feed's rows; with feed nil, none.
-func Declare(s *store.Schema, feed *indexer.Tables) (*Tables, error) {
-	t := &Tables{feed: feed}
-	var err error
-	if t.copies, err = store.Define[Key, copyRow](s, store.Copies, KeyCodec{}, 2); err != nil {
-		return nil, err
-	}
-	if t.byItem, err = bolttable.DefineIndex(t.copies, "copies.by_item", bolttable.IndexOptions{Version: 1}, itemEntries); err != nil {
-		return nil, err
-	}
-	if t.byFeedItem, err = bolttable.DefineIndex(t.copies, "copies.by_feed_item", bolttable.IndexOptions{Version: 2}, feedItemEntries); err != nil {
-		return nil, err
-	}
-	if t.meta, err = store.Define[uint64, metaRow](s, store.ViewMeta, bolttable.Uint64Key{}, 1); err != nil {
-		return nil, err
-	}
-	return t, nil
-}
-
-// itemEntries indexes a copy by its arr item; a row naming no item has none.
-func itemEntries(k Key, v *copyRow) []bolttable.Entry {
-	if v.Item == 0 {
-		return nil
-	}
-	return []bolttable.Entry{{Key: itemKey(k.Arr, v.Item)}}
-}
-
-func feedItemEntries(_ Key, v *copyRow) []bolttable.Entry {
-	var out []bolttable.Entry
-	seen := map[string]bool{}
-	for i := range v.Judged.Releases {
-		if item := v.Judged.Releases[i].Item; item != "" && !seen[item] {
-			seen[item] = true
-			out = append(out, bolttable.Entry{Key: []byte(item)})
-		}
-	}
-	return out
-}
-
-func itemKey(arr string, item uint64) []byte {
-	b := append([]byte{byte(len(arr))}, arr...) //nolint:gosec // Put refuses an arr over 255 bytes
-	return binary.BigEndian.AppendUint64(b, item)
-}
-
-var copyCodec = store.Canon[copyRow](0)
-
 func validKey(k Key) error {
 	if k.AniListID < 1 {
 		return fmt.Errorf("view: copy key has AniList id %d, not a positive id", k.AniListID)
@@ -266,45 +205,6 @@ func validKey(k Key) error {
 		return fmt.Errorf("view: copy key has an arr of %d bytes, not 1 to 255", len(k.Arr))
 	}
 	return nil
-}
-
-// Put writes next as k's row and sets its state fields by the stored row:
-// a byte-equal row writes nothing, and a kept row stays as it was written.
-func (t *Tables) Put(tx *store.Tx, k Key, next *Copy, o PutOptions) (Change, error) {
-	if err := validKey(k); err != nil {
-		return Change{}, err
-	}
-	row, err := rowOf(next)
-	if err != nil {
-		return Change{}, err
-	}
-	old, found, err := t.copies.Get(tx.Read(), k)
-	if err != nil {
-		return Change{}, err
-	}
-	var ch Change
-	if found && old.Shape == ShapeKept && row.Shape == ShapeKept {
-		row = old
-	}
-	if ch.StateChanged, err = stamp(tx, &row, &old, found, o); err != nil {
-		return Change{}, err
-	}
-	if found {
-		row.Version = old.Version
-		same, err := sameBytes(&old, &row)
-		if err != nil || same {
-			return ch, err
-		}
-	}
-	row.Version++
-	if err := t.copies.Put(tx.Tx, k, &row); err != nil {
-		return Change{}, err
-	}
-	ch.Wrote = true
-	if ch.StateChanged && !o.Baseline {
-		stateLine(tx, k, &row)
-	}
-	return ch, nil
 }
 
 // stateLine queues the line for a copy whose state began. A baseline
@@ -338,21 +238,9 @@ func stamp(tx *store.Tx, row, old *copyRow, found bool, o PutOptions) (bool, err
 	if err != nil {
 		return false, err
 	}
-	row.StateSince, row.StateSeq, row.Baseline = millisOf(o.Now), seq, o.Baseline
+	row.StateSince, row.StateSeq, row.Baseline = store.MillisOrZero(o.Now), seq, o.Baseline
 	row.LastChange = lastChange(old, found, row)
 	return true, nil
-}
-
-func sameBytes(a, b *copyRow) (bool, error) {
-	ab, err := copyCodec.Append(nil, a)
-	if err != nil {
-		return false, err
-	}
-	bb, err := copyCodec.Append(nil, b)
-	if err != nil {
-		return false, err
-	}
-	return bytes.Equal(ab, bb), nil
 }
 
 // state is what decides state_since.
@@ -409,179 +297,6 @@ func lastChange(old *copyRow, found bool, next *copyRow) LastChange {
 		return ChangeCleared
 	}
 	return ChangeVerdict
-}
-
-// Delete deletes k's row.
-func (t *Tables) Delete(tx *store.Tx, k Key) (Change, error) {
-	old, found, err := t.copies.Get(tx.Read(), k)
-	if err != nil || !found {
-		return Change{}, err
-	}
-	if _, err := t.copies.Delete(tx.Tx, k); err != nil {
-		return Change{}, err
-	}
-	tx.Line(slog.LevelInfo, "copy removed", "al_id", k.AniListID, "arr", logattr.Text(k.Arr), "title", logattr.Text(old.Title))
-	return Change{Wrote: true}, nil
-}
-
-// Get reads k's row.
-func (t *Tables) Get(r *bolttable.ReadTx, k Key) (c Copy, found bool, err error) {
-	row, found, err := t.copies.Get(r, k)
-	if err != nil || !found {
-		return Copy{}, false, err
-	}
-	c, err = t.read(r, k, &row)
-	return c, err == nil, err
-}
-
-// Each calls fn for every copy in key order until fn returns false.
-func (t *Tables) Each(r *bolttable.ReadTx, fn func(Key, *Copy) bool) error {
-	return t.copies.Scan(r, bolttable.Range{}, func(k Key, row *copyRow) (bool, error) {
-		c, err := t.read(r, k, row)
-		return err == nil && fn(k, &c), err
-	})
-}
-
-// Entry returns the copies of one AniList id.
-func (t *Tables) Entry(r *bolttable.ReadTx, aniListID int) (map[Key]Copy, error) {
-	out := map[Key]Copy{}
-	if aniListID < 1 {
-		return out, nil
-	}
-	err := t.copies.Scan(r, entryRange(uint64(aniListID)), func(k Key, row *copyRow) (bool, error) {
-		c, err := t.read(r, k, row)
-		out[k] = c
-		return err == nil, err
-	})
-	return out, err
-}
-
-// read is row as k's Copy, its offerings rendered in r.
-func (t *Tables) read(r *bolttable.ReadTx, k Key, row *copyRow) (Copy, error) {
-	c := copyOf(row)
-	for _, rel := range row.Judged.Releases {
-		o, ok, err := t.offering(r, &rel, k.Arr)
-		if err != nil {
-			return Copy{}, err
-		}
-		if ok {
-			c.Judged.Feed = append(c.Judged.Feed, o)
-		}
-	}
-	return c, nil
-}
-
-func (t *Tables) offering(r *bolttable.ReadTx, rel *FeedRelease, arr string) (FeedOffering, bool, error) {
-	if rel.Item == "" || t.feed == nil {
-		return FeedOffering{}, false, nil
-	}
-	served, found, err := t.feed.Offering(r, rel.Item, arr)
-	if err != nil || !found {
-		return FeedOffering{}, false, err
-	}
-	return FeedOffering{
-		Release: rel.Release, Item: rel.Item, Title: served.Title, Withheld: string(served.Withheld), Category: served.Category,
-	}, true, nil
-}
-
-func entryRange(aniListID uint64) bolttable.Range {
-	return bolttable.Range{Prefix: binary.BigEndian.AppendUint64(nil, aniListID)}
-}
-
-// Empty reports whether the view holds no copy.
-func (t *Tables) Empty(r *bolttable.ReadTx) (bool, error) {
-	empty := true
-	err := t.copies.Scan(r, bolttable.Range{}, func(Key, *copyRow) (bool, error) {
-		empty = false
-		return false, nil
-	})
-	return empty, err
-}
-
-const metaKey uint64 = 0
-
-// Meta reads the view_meta row.
-func (t *Tables) Meta(r *bolttable.ReadTx) (Meta, error) {
-	row, _, err := t.meta.Get(r, metaKey)
-	if err != nil {
-		return Meta{}, err
-	}
-	return Meta{Parts: maps.Clone(row.Parts), Build: row.Build, Overrides: row.Overrides}, nil
-}
-
-// PutMeta writes the view_meta row when it changed.
-func (t *Tables) PutMeta(tx *store.Tx, m *Meta) error {
-	next := metaRow{Parts: maps.Clone(m.Parts), Build: m.Build, Overrides: m.Overrides}
-	old, found, err := t.meta.Get(tx.Read(), metaKey)
-	if err != nil {
-		return err
-	}
-	if found {
-		codec := store.Canon[metaRow](0)
-		ob, err := codec.Append(nil, &old)
-		if err != nil {
-			return err
-		}
-		nb, err := codec.Append(nil, &next)
-		if err != nil {
-			return err
-		}
-		if bytes.Equal(ob, nb) {
-			return nil
-		}
-	}
-	return t.meta.Put(tx.Tx, metaKey, &next)
-}
-
-// ItemKeys is the key of each copy whose row names that arr item, in key
-// order (index copies.by_item).
-func (t *Tables) ItemKeys(r *bolttable.ReadTx, arr string, item uint64) ([]Key, error) {
-	if arr == "" || len(arr) > 255 {
-		return nil, nil
-	}
-	var out []Key
-	err := t.byItem.Scan(r, bolttable.Exact(itemKey(arr, item)), func(_ []byte, k Key, _ []byte) (bool, error) {
-		out = append(out, k)
-		return true, nil
-	})
-	return out, err
-}
-
-// NamesFeedItem reports whether a stored copy has a release naming the feed
-// item key (index copies.by_feed_item).
-func (t *Tables) NamesFeedItem(r *bolttable.ReadTx, key []byte) (bool, error) {
-	if len(key) == 0 {
-		return false, nil
-	}
-	named := false
-	err := t.byFeedItem.Scan(r, bolttable.Exact(key), func([]byte, Key, []byte) (bool, error) {
-		named = true
-		return false, nil
-	})
-	return named, err
-}
-
-// KeyCodec encodes a copy key: the AniList id big-endian, then the arr
-// length-prefixed. A table keyed per copy uses it, so a touched subject of
-// either table parses with ParseKey.
-type KeyCodec struct{}
-
-// Version is the codec's format version.
-func (KeyCodec) Version() uint32 { return 1 }
-
-// AppendKey appends k's bytes to dst.
-func (KeyCodec) AppendKey(dst []byte, k Key) []byte {
-	dst = binary.BigEndian.AppendUint64(dst, uint64(k.AniListID)) //nolint:gosec // Put refuses an id below 1
-	dst = append(dst, byte(len(k.Arr)))                           //nolint:gosec // Put refuses an arr over 255 bytes
-	return append(dst, k.Arr...)
-}
-
-// ParseKey parses the bytes AppendKey wrote.
-func (KeyCodec) ParseKey(b []byte) (Key, error) {
-	if len(b) < 9 || len(b) != 9+int(b[8]) {
-		return Key{}, fmt.Errorf("copies key is %d bytes, not an id and a length-prefixed arr", len(b))
-	}
-	return Key{AniListID: int(binary.BigEndian.Uint64(b)), Arr: string(b[9:])}, nil //nolint:gosec // the bits AppendKey wrote
 }
 
 // RecommendedGroup is the group of the finding's headline release, else of

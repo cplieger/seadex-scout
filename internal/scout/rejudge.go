@@ -59,7 +59,7 @@ func (s *Scout) Rejudge(tx *store.Tx, st *StoreState) (Rejudged, error) {
 // storedInputs reads the stored catalogue, library, memo and mapping cache
 // through r, with the stored catalogue's fetch time when SeaDex's last
 // catalogue fetch failed; found is false with no stored catalogue.
-func (s *StoreState) storedInputs(r *bolttable.ReadTx) (in storedInputs, found bool, err error) {
+func (s *StoreState) storedInputs(r *store.ReadTx) (in storedInputs, found bool, err error) {
 	if in.catalogue, err = s.t.Inputs.Catalogue(r); err != nil || len(in.catalogue) == 0 {
 		return storedInputs{}, false, err
 	}

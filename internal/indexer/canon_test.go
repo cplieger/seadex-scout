@@ -9,12 +9,12 @@ import (
 )
 
 func TestCanonicalEncoding(t *testing.T) {
-	t.Run("feed.items", func(t *testing.T) { storetest.CanonicalProperty[itemRow](t, genItemRow) })
-	t.Run("feed.owners", func(t *testing.T) { storetest.CanonicalProperty[ownersRow](t, genOwnersRow) })
+	t.Run("feed_items", func(t *testing.T) { storetest.CanonicalProperty[itemRow](t, genItemRow) })
+	t.Run("feed_owners", func(t *testing.T) { storetest.CanonicalProperty[ownersRow](t, genOwnersRow) })
 	t.Run("feed.titles", func(t *testing.T) { storetest.CanonicalProperty[titleRow](t, nil) })
 	t.Run("feed.harvest", func(t *testing.T) { storetest.CanonicalProperty[harvestRow](t, nil) })
 	t.Run("feed.generations", func(t *testing.T) { storetest.CanonicalProperty[generationRow](t, nil) })
-	t.Run("ledger.feed", func(t *testing.T) { storetest.CanonicalProperty[ledgerRow](t, nil) })
+	t.Run("the ledger", func(t *testing.T) { storetest.CanonicalProperty[ledgerRow](t, nil) })
 }
 
 // numbered draws a list and numbers its elements in draw order, as a row

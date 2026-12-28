@@ -208,7 +208,7 @@ func TestReleaseFields(t *testing.T) {
 }
 
 // ghostFeedStore is a feed store whose by_first_seen index names an item
-// feed.items lacks. bolttable writes an index with its table in one
+// feed_items lacks. bolttable writes an index with its table in one
 // transaction and Open's Verify repairs a stale entry, so the disagreement
 // is built from a second table's index: ghost holds every key, items only
 // those in kept.
@@ -257,7 +257,7 @@ func ghostFeedStore(t *testing.T, rows map[string]*itemRow, kept ...string) (*st
 }
 
 // TestReleasesMissingItem pins that an index entry naming an absent
-// feed.items row fails the read as a corrupt feed.items, never a short
+// feed_items row fails the read as a corrupt feed_items, never a short
 // page whose total and offset disagree with its rows.
 func TestReleasesMissingItem(t *testing.T) {
 	seen := func(m int) store.Millis { return store.MillisOf(releasesNow.Add(-time.Duration(m) * time.Minute)) }
@@ -274,8 +274,8 @@ func TestReleasesMissingItem(t *testing.T) {
 	if !errors.Is(err, bolttable.ErrCorrupt) {
 		t.Fatalf("err = %v, page %+v; want ErrCorrupt", err, got)
 	}
-	if c := st.Corrupt(); !slices.Equal(c, []string{"feed.items"}) {
-		t.Errorf("corrupt = %v, want [feed.items]", c)
+	if c := st.Corrupt(); !slices.Equal(c, []string{"feed_items"}) {
+		t.Errorf("corrupt = %v, want [feed_items]", c)
 	}
 }
 
@@ -298,7 +298,7 @@ func TestReleasesMatchError(t *testing.T) {
 	}
 }
 
-// TestReleasesUndecodableItem pins that a feed.items row that does not
+// TestReleasesUndecodableItem pins that a stored item that does not
 // decode ends the read with bolttable's own corrupt-row error for that key,
 // not the missing-row error, and no page. Open's Verify resets a derived
 // row corrupted while closed, so the row is broken in the file under the

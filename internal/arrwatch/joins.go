@@ -1,44 +1,128 @@
 package arrwatch
 
 import (
+	"context"
+	"maps"
 	"slices"
 
-	"github.com/cplieger/bolttable"
+	"github.com/cplieger/seadex-scout/internal/grablog"
+	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/view"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
-// copyOf is the copy grabbed record h of arr joins: the one copy of its
-// item; of two or more, the one whose placed episodes hold h's episode,
-// else the one whose releases name feed item item, else none.
-func (t *Tables) copyOf(r *bolttable.ReadTx, arr string, h *HistoryRecord, item string, eps map[int]view.Episode) (view.Key, view.Copy, bool, error) {
-	if h.Item < 1 {
-		return view.Key{}, view.Copy{}, false, nil
+// join names in each of ds, arr's downloads, the feed item it is and the
+// copy it belongs to.
+func (w *Watch) join(ctx context.Context, arr string, ds []grablog.Download) error {
+	return w.st.View(ctx, func(r *store.ReadTx) error {
+		for i := range ds {
+			d := &ds[i]
+			var err error
+			if d.FeedItem, err = w.src.FeedItem(r, arr, d); err != nil {
+				return err
+			}
+			c, found, err := w.copyOf(r, arr, d)
+			if err != nil {
+				return err
+			}
+			if !found || d.FeedItem == "" {
+				continue
+			}
+			for _, rel := range c.Judged.Releases {
+				if rel.Item == d.FeedItem {
+					d.Release, d.Tier = rel.Release, c.Judged.Tier
+					break
+				}
+			}
+		}
+		return nil
+	})
+}
+
+// copyOf sets the copy download d of arr belongs to: the one copy of its
+// item; of two or more, the one whose placed episodes hold d's episode,
+// else the one whose releases name its feed item, else none.
+func (w *Watch) copyOf(r *store.ReadTx, arr string, d *grablog.Download) (view.Copy, bool, error) {
+	if d.Item < 1 {
+		return view.Copy{}, false, nil
 	}
-	keys, err := t.src.Copies.ItemKeys(r, arr, uint64(h.Item))
+	keys, err := w.src.Copies.ItemKeys(r, arr, uint64(d.Item))
 	if err != nil || len(keys) == 0 {
-		return view.Key{}, view.Copy{}, false, err
+		return view.Copy{}, false, err
 	}
 	copies := make([]view.Copy, len(keys))
 	for i, k := range keys {
-		if copies[i], _, err = t.src.Copies.Get(r, k); err != nil {
-			return view.Key{}, view.Copy{}, false, err
+		if copies[i], _, err = w.src.Copies.Get(r, k); err != nil {
+			return view.Copy{}, false, err
 		}
 	}
-	if len(keys) == 1 {
-		return keys[0], copies[0], true, nil
+	at, found := 0, len(keys) == 1
+	if ep, known := w.episode(arr, d.Episode); !found && known {
+		at, found = only(copies, func(c *view.Copy) bool { return places(&c.Judged.Scope, ep) })
 	}
-	if ep, ok := eps[h.Episode]; ok {
-		if i, ok := only(copies, func(c *view.Copy) bool { return places(&c.Judged.Scope, ep) }); ok {
-			return keys[i], copies[i], true, nil
+	if !found && d.FeedItem != "" {
+		at, found = only(copies, func(c *view.Copy) bool { return names(c, d.FeedItem) })
+	}
+	if !found {
+		return view.Copy{}, false, nil
+	}
+	d.Copy = keys[at]
+	return copies[at], true, nil
+}
+
+func (w *Watch) episode(arr string, id int) (view.Episode, bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	ep, known := w.episodes[arr][id]
+	return ep, known
+}
+
+// readEpisodes reads the episodes of each series in ds that two or more
+// copies share, for the downloads whose episode is not known yet.
+func (w *Watch) readEpisodes(ctx context.Context, arr string, er episodeReader, ds []grablog.Download, call func(func() error) bool) error {
+	var series []int
+	err := w.st.View(ctx, func(r *store.ReadTx) error {
+		for i := range ds {
+			d := &ds[i]
+			if _, known := w.episode(arr, d.Episode); known || d.Item < 1 || slices.Contains(series, d.Item) {
+				continue
+			}
+			keys, err := w.src.Copies.ItemKeys(r, arr, uint64(d.Item))
+			if err != nil {
+				return err
+			}
+			if len(keys) > 1 {
+				series = append(series, d.Item)
+			}
+		}
+		return nil
+	})
+	for _, id := range series {
+		ok := call(func() error {
+			eps, err := er.Episodes(ctx, id)
+			if err != nil {
+				return err
+			}
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			if w.episodes[arr] == nil {
+				w.episodes[arr] = map[int]view.Episode{}
+			}
+			// An episode the arr no longer lists is known to be nowhere, so it
+			// is not asked for again every minute.
+			for i := range ds {
+				if ds[i].Item == id {
+					w.episodes[arr][ds[i].Episode] = view.Episode{Season: -1}
+				}
+			}
+			maps.Copy(w.episodes[arr], eps)
+			return nil
+		})
+		if !ok {
+			break
 		}
 	}
-	if item != "" {
-		if i, ok := only(copies, func(c *view.Copy) bool { return names(c, item) }); ok {
-			return keys[i], copies[i], true, nil
-		}
-	}
-	return view.Key{}, view.Copy{}, false, nil
+	return err
 }
 
 // only is the index of the one copy fn holds for, ok false for none or

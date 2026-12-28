@@ -657,7 +657,7 @@ func pendingHarvest(feeds map[string][]journalItem, titles map[string]string, in
 // serves a synthesized title, carries its journal bookkeeping, and its show
 // has a title source to query with.
 func harvestable(it *journalItem, titles map[string]string, infoFor EntryInfoFunc) bool {
-	// A journal item's Key is established before it can get here - feed.items is
+	// A journal item's Key is established before it can get here - feed_items is
 	// keyed by it, and creation (journalIdentityMatches) refuses a key-less item -
 	// so only the AniList id, which no gate in front of this one tests, is checked
 	// here.
