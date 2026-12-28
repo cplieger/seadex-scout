@@ -129,7 +129,7 @@ func TestLoader_Load_factsTravelWithTheirRecords(t *testing.T) {
 	}{
 		{name: "accepted release", serve: func(*release) {}, want: map[int]Mapping{
 			1: {Specials: []int{3}, SpecialsTvdb: 100, SpecialsEpisodes: 1},
-			2: {Seasons: []SeasonRange{{Season: 2, First: 1, Last: 1}}, SeasonsTvdb: 200, Episodes: []int{5}, EpisodesTvdb: 200, EpisodesSeason: 2},
+			2: {Seasons: []SeasonRange{{Season: 2, First: 1, Last: 1, Episode: 5}}, SeasonsTvdb: 200, Episodes: []int{5}, EpisodesTvdb: 200, EpisodesSeason: 2},
 		}, wantAniLst: map[int]Mapping{3: {Specials: []int{3}, SpecialsTvdb: 100, SpecialsEpisodes: 1}}},
 		{name: "release unchanged", serve: func(r *release) { r.publish("v2026.10.16", body) }, want: prevMappings, wantAniLst: prevAniList},
 		{name: "server error", serve: func(r *release) {

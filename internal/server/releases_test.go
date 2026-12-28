@@ -40,7 +40,7 @@ func newFeedPublisher(f *readsFixture) *feedPublisher {
 // it does not list is a series.
 var entryInfos = map[int]indexer.EntryInfo{
 	2:      {Kind: indexer.KindMovie},
-	5:      {Kind: indexer.KindMovie, SeriesTitle: "Monogatari", TwinEpisodes: []int{1}, TwinEntryEpisodes: 1},
+	5:      {Kind: indexer.KindMovie, SeriesTitle: "Monogatari", TvdbID: 102261, SeasonKnown: true, TwinEpisodes: []int{1}, TwinEntryEpisodes: 1},
 	200001: {Kind: indexer.KindSeries, Withheld: indexer.WithheldNoStatedRun},
 	200003: {Kind: indexer.KindSeries, Withheld: indexer.WithheldNoStatedRun},
 }

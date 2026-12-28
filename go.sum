@@ -1,7 +1,7 @@
 github.com/cplieger/access v1.0.0-dev.29 h1:m1Q4mjWsO7K1ERjkN0Bq15M99W5pZS0a2mI1zAKCj4g=
 github.com/cplieger/access v1.0.0-dev.29/go.mod h1:bG1Y/7wohOsHqhi3JXt6rtoNIvl/mcDNxdfPZSbGmGM=
-github.com/cplieger/animap/mapread v0.4.0-dev.3 h1:MUOniGAk/1WXC7bQ/eGlZtWsI44T35T1Na0+VnYAsiE=
-github.com/cplieger/animap/mapread v0.4.0-dev.3/go.mod h1:r2Kg+WK1tgOagT9CbVmkcTGTBbqODmGrUQVxodohbKQ=
+github.com/cplieger/animap/mapread v0.7.0-dev.1 h1:dG4mIszXTOzgsFPzZ7oP/wgWOGujIws03N0fKkyrrpw=
+github.com/cplieger/animap/mapread v0.7.0-dev.1/go.mod h1:YUtISUrAfFMJtlWqHX8oRDtFl1hT8uxudb680qhpwgA=
 github.com/cplieger/arrapi/v4 v4.0.0-dev.2 h1:KBbdzVN2w4AlrV16t+bYiSa0ST92BYYtaAkIjyPaZBo=
 github.com/cplieger/arrapi/v4 v4.0.0-dev.2/go.mod h1:8cTHQX1Ts6ldnFMxUfQeHv0me+QZqRZKfQgYbt7nC6Y=
 github.com/cplieger/bolttable v1.1.0 h1:3nXc5p+GoOB1lYsvMhjG+PBOsIdYgZgIiDClF0EiqN4=
@@ -20,8 +20,8 @@ github.com/cplieger/go/health/v2 v2.1.0-dev.7 h1:Er2uip+9LFB+H9R+9j6MnNtXdWi8cBy
 github.com/cplieger/go/health/v2 v2.1.0-dev.7/go.mod h1:X9I5HLjT+ENlg61hNPZWNDldiW3wXPG3anNmcBRNPPM=
 github.com/cplieger/go/httpclient v1.2.0 h1:E+lbIpiNkUkcq3fxdMDYn116cwx6tU1XWmn4mDdBGU0=
 github.com/cplieger/go/httpclient v1.2.0/go.mod h1:couTQSCNdgNwOotbaQREGcM4CjUKZJ4Bdb7FSkNwL8U=
-github.com/cplieger/go/httpclient/v2 v2.0.0-dev.15 h1:SJWCwGbXIzL+aJ0aEecuKufX6tABADrG9PVyh9usTP4=
-github.com/cplieger/go/httpclient/v2 v2.0.0-dev.15/go.mod h1:4ODeKfJS8cS76rgyLiLGkJkVsupSaQzcR0MW5RYg+Ys=
+github.com/cplieger/go/httpclient/v2 v2.0.0-dev.26 h1:AkwHDejYrcJdRRpfKIWKYH0IqP4P10bxAJVfmgfNSyw=
+github.com/cplieger/go/httpclient/v2 v2.0.0-dev.26/go.mod h1:mJo26aQDsnIw/P7Y4qm0smlLjvZ3lSrBgLXDFawpOqw=
 github.com/cplieger/go/httpserver/v2 v2.0.0-dev.16 h1:cY0c40shHSwzcNFfA/WSATVvnwyLWjCJGRD2ro6qiCs=
 github.com/cplieger/go/httpserver/v2 v2.0.0-dev.16/go.mod h1:9hLy9zR2SLEC/2SNIjcJNbqDFlS54THthyUQ5gIB3rk=
 github.com/cplieger/go/httpserver/v3 v3.0.0-dev.45 h1:khLUmIEtU9wUNGj1RCvvZNQxJKY8/O6DgHpuy79t0eQ=

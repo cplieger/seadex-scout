@@ -7295,16 +7295,6 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "WithheldContestedTitle"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "FeedWithheld"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "WithheldFiltered"
       },
       "ts": {
@@ -7335,37 +7325,7 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "WithheldRunNotConsecutive"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "FeedWithheld"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "WithheldRunOutOfRange"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "FeedWithheld"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "WithheldSeriesNotInSonarr"
-      },
-      "ts": {
-        "file": "types.gen.ts",
-        "export": "FeedWithheld"
-      }
-    },
-    {
-      "go": {
-        "package": "github.com/cplieger/seadex-scout/internal/wire",
-        "name": "WithheldTorrentNotEntryAlone"
       },
       "ts": {
         "file": "types.gen.ts",

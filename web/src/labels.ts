@@ -176,10 +176,6 @@ export function failureLabel(code: string | undefined): string | undefined {
 
 const FEED_WITHHELD: Labels<FeedWithheld> = {
   no_stated_run: "The mapping states no episode run",
-  run_not_consecutive: "The episode run has gaps",
-  run_out_of_range: "The episode run is outside the season",
-  torrent_not_entry_alone: "The torrent holds more than this entry",
-  contested_title: "Another entry claims the same title",
   series_not_in_sonarr: "The series is not in Sonarr",
   no_mapping: "animap has no episode facts for it",
   filtered: "Hidden by your filter",

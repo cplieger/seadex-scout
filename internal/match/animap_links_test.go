@@ -30,7 +30,7 @@ func linksDocument() *mapread.Document {
 		return []mapread.Part{{AniDBID: aid, Kind: kind, Start: start, End: end}}
 	}
 	return &mapread.Document{
-		Version: mapread.Version, GeneratedAt: "2026-10-17T00:00:00Z",
+		Version: 2, GeneratedAt: "2026-10-17T00:00:00Z",
 		Sources:     mapread.Sources{Mapping: mapread.MappingSource{Revision: "r"}, AniDB: mapread.AniDBSource{TitlesDump: "2026-10-17"}},
 		Attribution: mapread.Attribution{License: "ODbL-1.0", LicenseURL: "u", ContentsLicense: "DbCL-1.0", ContentsLicenseURL: "u", Notice: "n"},
 		Anime: []mapread.Anime{
@@ -127,7 +127,7 @@ func TestAnimapLinksDecode(t *testing.T) {
 		t.Errorf("6090 = %+v, facts %+v ok=%v; want AniDB 1466 with its film and the AniDB join, which holds no facts", rec, m, ok)
 	}
 	if rec, m, ok := facts(1563); rec.AniDBID != 0 || rec.TvdbID != 71634 || rec.SeasonKind != mapping.SeasonPresent || rec.SeasonTvdb != 2 || !ok ||
-		!slices.Equal(m.Seasons, []mapping.SeasonRange{{Season: 2, First: 1, Last: 29}}) {
+		!slices.Equal(m.Seasons, []mapping.SeasonRange{{Season: 2, First: 1, Last: 29, Episode: 1}}) {
 		t.Errorf("1563 = %+v, facts %+v ok=%v; want a link on TVDB 71634 season 2, its entry episodes 1 to 29", rec, m, ok)
 	}
 }

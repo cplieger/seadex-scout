@@ -48,7 +48,7 @@ func document(anime []mapread.Anime, entries []mapread.Entry) *mapread.Document 
 	slices.SortFunc(anime, func(a, b mapread.Anime) int { return cmp.Compare(a.AniDBID, b.AniDBID) })
 	slices.SortFunc(entries, func(a, b mapread.Entry) int { return cmp.Compare(a.AniListID, b.AniListID) })
 	return &mapread.Document{
-		Version:     mapread.Version,
+		Version:     2,
 		GeneratedAt: "2026-10-17T00:00:00Z",
 		Sources:     mapread.Sources{Mapping: mapread.MappingSource{Revision: "r"}, AniDB: mapread.AniDBSource{TitlesDump: "2026-10-17"}},
 		Attribution: mapread.Attribution{License: "ODbL-1.0", LicenseURL: "u", ContentsLicense: "DbCL-1.0", ContentsLicenseURL: "u", Notice: "n"},

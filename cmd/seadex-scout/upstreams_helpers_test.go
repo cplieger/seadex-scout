@@ -367,7 +367,7 @@ func (u *upstreamFakes) editEntry(aniListID int, updated time.Time, edit func(*s
 func (u *upstreamFakes) setMapping(t harnessT, doc *mapread.Document) {
 	t.Helper()
 	d := *doc
-	d.Version = mapread.Version
+	d.Version = 2 // the format animap publishes
 	if d.GeneratedAt == "" {
 		d.GeneratedAt = "2026-10-17T00:00:00Z"
 	}

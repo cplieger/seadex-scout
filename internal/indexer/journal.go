@@ -84,8 +84,7 @@ func journalKey(t *seadex.Torrent) string { return trackerKey(t.Tracker, t.URL) 
 
 // identitySignals returns the CROSS-SCOPE identity forms of a curated
 // torrent: its tracker key and its BARE info hash. This is the identity the
-// curation-warned exclusion graph is built over (splitCurationWarned /
-// sharesWarnedIdentity), where a warning against the bytes must retract every
+// curation-warned exclusion is built over (splitCurationWarned), where a warning against the bytes must retract every
 // tracker listing of them - so the hash deliberately stays un-namespaced.
 func identitySignals(t *seadex.Torrent) []string {
 	var ids []string
@@ -223,8 +222,8 @@ func scopeOfKey(key string) string {
 // journalIdentityMatches reports whether a journal item's stored GUID still
 // proves its journal identity: a non-empty Key that the GUID resolves back
 // to via trackerKeyFromURL. It is the ONE home of the journal's GUID-to-Key
-// invariant, shared by the writer's carry gates and the reader's snapshot
-// rebuild (rebuildDownloadURLs): a cross-key, foreign-host, empty, or
+// invariant, shared by the writer's carry gates and what is served
+// (servableItems): a cross-key, foreign-host, empty, or
 // undecodable GUID must never authorize serving - or deriving a download
 // link for - a different torrent than the persisted curation binding names.
 func journalIdentityMatches(it *journalItem) bool {
@@ -430,7 +429,7 @@ func journalLink(t *seadex.Torrent, passkey bool) (ok, linkless bool) {
 }
 
 // foldHolders applies the read-free, order-independent folds across every
-// HOLDER of this torrent's identity (passEvidence.identity): best-wins on the
+// HOLDER of this torrent's identity (curationEvidence.identity): best-wins on the
 // download-volume-factor marker, the category union, and the tvdb id vote it
 // returns for the caller to collapse once every holder has been seen.
 func foldHolders(it *journalItem, id *itemIdentity, infoFor EntryInfoFunc) tvdbVote {
@@ -469,7 +468,7 @@ func (it *journalItem) filmTitled(info *EntryInfo) bool {
 }
 
 // itemIdentity is a journal item's identity at one pass
-// (passEvidence.identity): its release identity (root) and its holders, the
+// (curationEvidence.identity): its release identity (root) and its holders, the
 // key's listings and every other listing of the identity, the evidence every
 // fold reads.
 type itemIdentity struct {

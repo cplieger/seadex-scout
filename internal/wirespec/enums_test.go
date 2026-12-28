@@ -44,8 +44,7 @@ var wantEnums = map[string][]string{
 		"not_placed", "order_no_mapping_id", "order_no_sonarr_id", "order_not_in_order",
 	},
 	"FeedWithheld": {
-		"no_stated_run", "run_not_consecutive", "run_out_of_range", "torrent_not_entry_alone",
-		"contested_title", "series_not_in_sonarr", "no_mapping", "filtered", "unobtainable",
+		"no_stated_run", "series_not_in_sonarr", "no_mapping", "filtered", "unobtainable",
 	},
 	"HealthState": {"ok", "degraded", "failing", "unknown", "not_configured"},
 	"ComponentKind": {

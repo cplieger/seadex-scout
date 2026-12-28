@@ -88,7 +88,7 @@ func withHeader(doc *mapread.Document) *mapread.Document {
 	if doc != nil {
 		d = *doc
 	}
-	d.Version = mapread.Version
+	d.Version = 2 // the format animap publishes
 	d.GeneratedAt = cmp.Or(d.GeneratedAt, "2026-10-17T00:00:00Z")
 	if d.Sources == (mapread.Sources{}) {
 		d.Sources = mapread.Sources{

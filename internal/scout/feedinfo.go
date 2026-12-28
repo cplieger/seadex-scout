@@ -56,17 +56,22 @@ func entryInfo(idx *mapping.Index, lib *library.Snapshot, memo match.Memo) index
 // copy whose title the original item carries: the Radarr film for an entry
 // with a Radarr route, else the Sonarr series.
 func applyRecordFacts(idx *mapping.Index, rec *mapping.Record, li *match.LibIndex, info *indexer.EntryInfo) *library.Item {
-	film := rec.RadarrRoute()
+	film, series := rec.RadarrRoute(), li.Sonarr(rec)
 	info.Kind = recordKind(rec)
 	info.TvdbID = rec.TvdbID
-	if !film {
+	if series != nil && series.Order != nil {
+		info.NonAiredOrder, info.Withheld = true, indexer.WithheldNoStatedRun
+	} else {
 		info.Season, info.SeasonKnown = resolvedSeason(rec)
+		info.Withheld = applyEpisodeFacts(idx, rec, series, info)
 	}
-	applyEpisodeFacts(idx, rec, film, li, info)
+	if !film || !rec.SonarrRoute() {
+		info.Withheld = ""
+	}
 	if film {
 		return li.Radarr(rec)
 	}
-	return li.Sonarr(rec)
+	return series
 }
 
 // recordKind is the kind rec's routes give: a Radarr route is a film, a
@@ -82,51 +87,40 @@ func recordKind(rec *mapping.Record) indexer.MediaKind {
 	}
 }
 
-// applyEpisodeFacts projects the map's episode facts onto the feed metadata:
-// the season ranges for a series (the indexer picks each pack's season token;
-// a film pins none), and the Sonarr item's run with the titled series it is
-// filed under where the map states one, an offered entry's season-0 run or a
-// film's episodes on its one positive season. A Sonarr-only entry on a
-// positive season needs none, its original already carrying the series and
-// season. An entry that wants a Sonarr item and gets none names the gate.
-func applyEpisodeFacts(idx *mapping.Index, rec *mapping.Record, film bool, li *match.LibIndex, info *indexer.EntryInfo) {
-	kind, season := align.RecordSeason(rec)
-	withhold := func(why indexer.Withheld) {
-		if rec.SonarrRoute() && (film || kind == align.ScopeOffered) {
-			info.Withheld = why
-		}
-	}
+// applyEpisodeFacts stamps where the map places the entry's episodes on its
+// TVDB series: the season runs, for a series' entry, and the special or film
+// run Sonarr can be offered the release under, once the library names the
+// series. why is what keeps a film's release from Sonarr, "" for nothing.
+func applyEpisodeFacts(idx *mapping.Index, rec *mapping.Record, series *library.Item, info *indexer.EntryInfo) (why indexer.Withheld) {
+	film := info.Kind == indexer.KindMovie
 	m, mapped := idx.MappingFor(rec)
 	if !mapped {
-		withhold(indexer.WithheldNoMapping)
-		return
+		return indexer.WithheldNoMapping
 	}
 	if len(m.Seasons) > 0 && !film {
 		info.Seasons = make([]indexer.SeasonRange, len(m.Seasons))
 		for i, r := range m.Seasons {
-			info.Seasons[i] = indexer.SeasonRange{Season: r.Season, First: r.First, Last: r.Last}
+			info.Seasons[i] = indexer.SeasonRange(r)
 		}
 	}
-	series := li.Sonarr(rec)
 	if series == nil || strings.TrimSpace(series.Title) == "" {
-		withhold(indexer.WithheldSeriesNotInSonarr)
-		return
+		return indexer.WithheldSeriesNotInSonarr
 	}
-	switch {
+	switch kind, season := align.RecordSeason(rec); {
 	case kind == align.ScopeOffered:
 		run, entryEpisodes := m.SpecialRun()
 		if len(run) == 0 {
-			withhold(indexer.WithheldNoStatedRun)
-			return
+			info.SomeSpecials = film && len(m.Specials) > 0
+			return indexer.WithheldNoStatedRun
 		}
 		info.TwinSeason, info.TwinEpisodes, info.TwinEntryEpisodes = 0, run, entryEpisodes
 	case film && kind == align.ScopeSeason && len(m.Episodes) > 0:
 		info.TwinSeason, info.TwinEpisodes, info.TwinEntryEpisodes = season, slices.Clone(m.Episodes), 0
 	default:
-		withhold(indexer.WithheldNoStatedRun)
-		return
+		return indexer.WithheldNoStatedRun
 	}
 	info.SeriesTitle = series.Title
+	return ""
 }
 
 // applyMemoTyping types an entry the mapping routes nothing for from the

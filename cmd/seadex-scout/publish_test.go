@@ -387,10 +387,10 @@ func TestCopyReadsTakeTheFeedOffering(t *testing.T) {
 	p.runFull(t, "the second full check")
 	got := p.copies(t)
 
-	// A two-file pack is not the one-episode entry alone, so the twin rule
-	// keeps the release from Sonarr.
+	// A two-file pack is not the one-episode entry alone, so Sonarr is offered
+	// it under the show's name with no episode.
 	wantOVA := []view.FeedOffering{{
-		Release: finding.ReleaseIdentity("", "https://nyaa.si/view/5"), Withheld: string(wire.WithheldTorrentNotEntryAlone), Item: "nyaa:5",
+		Release: finding.ReleaseIdentity("", "https://nyaa.si/view/5"), Title: "Show [Best]", Item: "nyaa:5", Category: 5070,
 	}}
 	if c := got[ovaKey]; !reflect.DeepEqual(c.Judged.Feed, wantOVA) {
 		t.Errorf("%v feed = %+v, want %+v", ovaKey, c.Judged.Feed, wantOVA)
@@ -527,7 +527,7 @@ func TestCopyReadsTakeTheFeedOffering(t *testing.T) {
 
 // searchOnlyOVA is routedFixture with the feed configured past the journal
 // age, so the special's release has no feed_items row and is offered on
-// search only, withheld from Sonarr by the twin rule; it returns the harness
+// search only, with no episode in its title; it returns the harness
 // and the owner's session.
 func searchOnlyOVA(t *testing.T) (*passHarness, credential) {
 	t.Helper()
@@ -545,7 +545,7 @@ func searchOnlyOVA(t *testing.T) (*passHarness, credential) {
 		t.Fatalf("the feed past the journal age serves %+v, want no item", served.Items)
 	}
 	c := entryCopy(t, p, owner, ovaKey)
-	want := []wire.CopyRelease{{ReleaseKey: finding.ReleaseIdentity("", "https://nyaa.si/view/5"), Withheld: string(wire.WithheldTorrentNotEntryAlone)}}
+	want := []wire.CopyRelease{{ReleaseKey: finding.ReleaseIdentity("", "https://nyaa.si/view/5"), Title: "Show [Best]", Category: 5070}}
 	if !reflect.DeepEqual(c.Releases, want) {
 		t.Fatalf("%v releases on search only = %+v, want %+v", ovaKey, c.Releases, want)
 	}

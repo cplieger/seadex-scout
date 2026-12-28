@@ -4,7 +4,7 @@ package indexer
 // tracker keys and info hashes, into release identities: a key and a hash
 // are one release wherever one listing carries both, and the join is
 // transitive. It is the one rule of which listings are one release: the
-// pass's holders (passEvidence.identity) and the search projection
+// pass's holders (curationEvidence.identity) and the search projection
 // (projectCuration) both read it, so RSS, search and the
 // catalogue fold the same holders.
 type identities struct {

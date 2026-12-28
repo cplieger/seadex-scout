@@ -1,6 +1,7 @@
 package scout
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -405,8 +406,10 @@ func TestFeedEntryInfoSeriesRecordResolvedToAFilmIsServedAsAFilm(t *testing.T) {
 	if got.Kind != indexer.KindMovie {
 		t.Errorf("info(1).Kind = %d, want KindMovie: the entry resolved to a Radarr film", got.Kind)
 	}
-	if got.SeasonKnown || got.Season != 0 || got.Seasons != nil {
-		t.Errorf("info(1) = %+v, want no season and no season ranges for a film", got)
+	// A film's resolved season is its TVDB route's Sonarr scope: its own
+	// titles never carry it, and it states no season ranges.
+	if !got.SeasonKnown || got.Season != 6 || got.Seasons != nil {
+		t.Errorf("info(1) = %+v, want the route's season 6 and no season ranges for a film", got)
 	}
 	// Ranges state no episode of season 6, so no Sonarr item may be offered.
 	if got.SeriesTitle != "" || got.TwinEpisodes != nil {
@@ -522,84 +525,47 @@ func TestFeedEntryInfoProjectsTheEpisodeFacts(t *testing.T) {
 // arrapi's recorded testdata/sonarr/v5-api-v5/series-monogatari.json has it.
 var monogatariOrder = &library.Order{Type: "alternate", Name: "Book Order"}
 
-// TestFeedEntryInfoKeepsSeasonPlacementWhateverTheSeriesOrder pins the feed
-// rule: the feed is labelled as served, so a record keeps its season,
-// ranges and specials bucket whether Sonarr lists its series in TheTVDB's aired
-// order or another, a series arr_tags leaves out of the items included.
-func TestFeedEntryInfoKeepsSeasonPlacementWhateverTheSeriesOrder(t *testing.T) {
-	ranges := []mapping.SeasonRange{{Season: 2, First: 1, Last: 26}}
+// TestFeedEntryInfoPlacesNothingInAnotherOrder: animap places episodes in
+// TheTVDB's aired order, so an entry of a series Sonarr numbers in another one
+// states no season, no range and no run, and a film among them why Sonarr is
+// not offered it. A series in the aired order keeps its facts.
+func TestFeedEntryInfoPlacesNothingInAnotherOrder(t *testing.T) {
+	ranges := []mapping.SeasonRange{{Season: 2, First: 1, Last: 26, Episode: 1}}
 	idx := mapping.NewIndex(mapping.Source{Records: []mapping.Record{
 		{AniListID: 1, TvdbID: 102261, AniDBID: 9001, SeasonKind: mapping.SeasonPresent, SeasonTvdb: 2},
-		{AniListID: 2, TvdbID: 102261, AniDBID: 9002, SeasonKind: mapping.SeasonPresent},
+		{AniListID: 2, TvdbID: 102261, TmdbMovies: []int{5528}, AniDBID: 6008, SeasonKind: mapping.SeasonPresent},
 		{AniListID: 3, TvdbID: 79525, AniDBID: 9003, SeasonKind: mapping.SeasonPresent, SeasonTvdb: 2},
 	}, Mappings: map[int]mapping.Mapping{
 		9001: {Seasons: ranges, SeasonsTvdb: 102261},
+		6008: {Specials: []int{4}, SpecialsTvdb: 102261, SpecialsEpisodes: 1},
 		9003: {Seasons: ranges, SeasonsTvdb: 79525},
 	}})
-	lib := &library.Snapshot{
-		Items: []library.Item{
-			{Arr: library.ArrSonarr, ArrID: 2189, TvdbID: 102261, Title: "Monogatari", Year: 2009, Order: monogatariOrder},
-		},
-	}
+	lib := &library.Snapshot{Items: []library.Item{
+		{Arr: library.ArrSonarr, ArrID: 2189, TvdbID: 102261, Title: "Monogatari", Year: 2009, Order: monogatariOrder},
+		{Arr: library.ArrSonarr, ArrID: 3, TvdbID: 79525, Title: "Code Geass", Year: 2006},
+		{Arr: library.ArrRadarr, ArrID: 11, TmdbID: 5528, Title: "Kizumonogatari", Year: 2016},
+	}}
 	info := feedInfo(idx, lib, match.Memo{}).Entry
-
-	for _, alID := range []int{1, 3} {
-		got := info(alID)
-		if got.Season != 2 || !got.SeasonKnown || !slices.Equal(got.Seasons, []indexer.SeasonRange{{Season: 2, First: 1, Last: 26}}) {
-			t.Errorf("info(%d) = Season (%d, %v) Seasons %+v, want season 2 and its range", alID, got.Season, got.SeasonKnown, got.Seasons)
-		}
-	}
-	if special := info(2); special.Season != 0 || !special.SeasonKnown {
-		t.Errorf("info(2) Season = (%d, %v), want the specials bucket (0, true)", special.Season, special.SeasonKnown)
-	}
-}
-
-// TestFeedEntryInfoKeepsTwinWhateverTheSeriesOrder pins the twin arm of the
-// same rule: an offered record's season-0 run, count and series title are
-// stated whatever order Sonarr lists the specials series in, and a film also
-// in Radarr keeps its Radarr title and typing.
-func TestFeedEntryInfoKeepsTwinWhateverTheSeriesOrder(t *testing.T) {
 	for _, tc := range []struct {
-		order *library.Order
-		name  string
+		name string
+		want indexer.EntryInfo
+		alID int
 	}{
-		{name: "non-official order", order: monogatariOrder},
-		{name: "official order"},
+		{name: "a season", alID: 1, want: indexer.EntryInfo{Title: "Monogatari", Year: 2009, Kind: indexer.KindSeries, TvdbID: 102261, NonAiredOrder: true}},
+		{name: "a film", alID: 2, want: indexer.EntryInfo{Title: "Kizumonogatari", Year: 2016, Kind: indexer.KindMovie, TvdbID: 102261, NonAiredOrder: true, Withheld: indexer.WithheldNoStatedRun}},
+		{name: "a season in the aired order", alID: 3, want: indexer.EntryInfo{
+			Title: "Code Geass", Year: 2006, Kind: indexer.KindSeries, TvdbID: 79525, Season: 2, SeasonKnown: true, Seasons: []indexer.SeasonRange{{Season: 2, First: 1, Last: 26, Episode: 1}},
+		}},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			idx := mapping.NewIndex(mapping.Source{Records: []mapping.Record{
-				{AniListID: 1, TvdbID: 102261, AniDBID: 6008, SeasonKind: mapping.SeasonPresent},
-				{AniListID: 2, TvdbID: 102261, TmdbMovies: []int{5528}, AniDBID: 6008, SeasonKind: mapping.SeasonPresent},
-				{AniListID: 3, TvdbID: 102261, AniDBID: 6008, SeasonKind: mapping.SeasonPresent},
-			}, Mappings: map[int]mapping.Mapping{
-				6008: {Specials: []int{4}, SpecialsTvdb: 102261, SpecialsEpisodes: 1},
-			}})
-			lib := &library.Snapshot{
-				Items: []library.Item{
-					{Arr: library.ArrSonarr, ArrID: 2189, TvdbID: 102261, Title: "Monogatari", Year: 2009, Order: tc.order},
-					{Arr: library.ArrRadarr, ArrID: 11, TmdbID: 5528, Title: "Kizumonogatari", Year: 2016},
-				},
-			}
-			memo := match.Memo{Entries: map[int]match.MemoEntry{1: {Titles: []string{"Kizumonogatari"}, Year: 2016, Format: "MOVIE"}}}
-			info := feedInfo(idx, lib, memo).Entry
-			for _, alID := range []int{1, 2, 3} {
-				got := info(alID)
-				if !slices.Equal(got.TwinEpisodes, []int{4}) || got.TwinEntryEpisodes != 1 || got.SeriesTitle != "Monogatari" {
-					t.Errorf("info(%d) = TwinEpisodes %v (count %d) SeriesTitle %q, want [4] (count 1) \"Monogatari\"",
-						alID, got.TwinEpisodes, got.TwinEntryEpisodes, got.SeriesTitle)
-				}
-			}
-			if film := info(2); film.Kind != indexer.KindMovie || film.Title != "Kizumonogatari" || film.TvdbID != 102261 {
-				t.Errorf("info(2) = Kind %d Title %q TvdbID %d, want the Radarr film with its TVDB id", film.Kind, film.Title, film.TvdbID)
-			}
-		})
+		if got := info(tc.alID); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: %+v, want %+v", tc.name, got, tc.want)
+		}
 	}
 }
 
 // TestFeedEntryInfoNamesTheProducerGate is the producer half of the feed
-// offering: an entry whose release wants a Sonarr item (a film with a
-// TVDB series, or a special) and gets none names the gate, and an entry that
-// wants none names nothing.
+// offering: a film with a TVDB series Sonarr is not offered names why, and
+// every other entry names nothing.
 func TestFeedEntryInfoNamesTheProducerGate(t *testing.T) {
 	const series = 102261
 	idx := mapping.NewIndex(mapping.Source{Records: []mapping.Record{
@@ -627,7 +593,7 @@ func TestFeedEntryInfoNamesTheProducerGate(t *testing.T) {
 	}{
 		{name: "a film animap has no facts for", alID: 1, want: indexer.WithheldNoMapping},
 		{name: "a film whose series is not in Sonarr", alID: 2, want: indexer.WithheldSeriesNotInSonarr},
-		{name: "a special with no stated run", alID: 3, want: indexer.WithheldNoStatedRun},
+		{name: "a special with no stated run goes under its own title", alID: 3},
 		{name: "a film on the whole series", alID: 4, want: indexer.WithheldNoStatedRun},
 		{name: "a film with no TVDB series wants no Sonarr item", alID: 5},
 		{name: "a series season wants no Sonarr item", alID: 6},

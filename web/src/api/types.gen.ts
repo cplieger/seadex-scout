@@ -30,7 +30,7 @@ export type DismissalOutcome = "dismissed" | "restored" | "changed" | "nothing_t
 
 export type ExportFormat = "md" | "csv" | "json";
 
-export type FeedWithheld = "no_stated_run" | "run_not_consecutive" | "run_out_of_range" | "torrent_not_entry_alone" | "contested_title" | "series_not_in_sonarr" | "no_mapping" | "filtered" | "unobtainable";
+export type FeedWithheld = "no_stated_run" | "series_not_in_sonarr" | "no_mapping" | "filtered" | "unobtainable";
 
 export type Flag = "1" | "0";
 
@@ -130,7 +130,7 @@ export const ENUM_VALUES = {
   CopyShape: ["judged", "hidden", "kept"],
   DismissalOutcome: ["dismissed", "restored", "changed", "nothing_to_dismiss", "not_found"],
   ExportFormat: ["md", "csv", "json"],
-  FeedWithheld: ["no_stated_run", "run_not_consecutive", "run_out_of_range", "torrent_not_entry_alone", "contested_title", "series_not_in_sonarr", "no_mapping", "filtered", "unobtainable"],
+  FeedWithheld: ["no_stated_run", "series_not_in_sonarr", "no_mapping", "filtered", "unobtainable"],
   Flag: ["1", "0"],
   GateCode: ["held", "slowed", "unreachable", "credential_wait", "credential_disabled", "paced"],
   GateHealth: ["ok", "degraded", "disabled"],

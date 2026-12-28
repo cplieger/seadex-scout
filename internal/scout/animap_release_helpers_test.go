@@ -20,7 +20,7 @@ const animapTestTag = "v2026.10.17"
 func seriesDocument(t *testing.T, ids ...int) []byte {
 	t.Helper()
 	doc := &mapread.Document{
-		Version: mapread.Version, GeneratedAt: "2026-10-17T00:00:00Z",
+		Version: 2, GeneratedAt: "2026-10-17T00:00:00Z",
 		Sources:     mapread.Sources{Mapping: mapread.MappingSource{Revision: "r"}, AniDB: mapread.AniDBSource{TitlesDump: "2026-10-17"}},
 		Attribution: mapread.Attribution{License: "ODbL-1.0", LicenseURL: "u", ContentsLicense: "DbCL-1.0", ContentsLicenseURL: "u", Notice: "n"},
 		Anime:       []mapread.Anime{},

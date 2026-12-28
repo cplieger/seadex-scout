@@ -17,11 +17,8 @@ import (
 )
 
 // defaultSeaDexBaseURL is the SeaDex site base the writer builds per-item
-// info links under (entryURL) and the reader's InfoURL allowlist is derived
-// from (reload.go's seadexInfoHost) - the ONE source for both ends of the
-// persisted feed.json contract. It references the canonical constant in
-// internal/seadex (the package that owns the SeaDex contract) so it
-// cannot drift from it.
+// info links under (entryURL): the constant of internal/seadex, which owns
+// the SeaDex contract.
 const defaultSeaDexBaseURL = seadex.DefaultBaseURL
 
 // EntryInfo is the per-show (per-AniList-id) metadata the compare cycle hands
@@ -84,8 +81,7 @@ func (info *EntryInfo) namesEpisodes() bool {
 }
 
 // MediaKind is what the producer's typing says an entry is. KindUnknown means
-// nothing typed it: it renders as a series does, but is no evidence that a
-// stored title is not a film's (applyStoredOrder).
+// nothing typed it: it renders as a series does.
 type MediaKind uint8
 
 // The media kinds.
@@ -780,13 +776,11 @@ func validInfoHash(h string) string {
 }
 
 // sortFeed orders a journal feed newest-first by first-seen time (stable, so
-// items journaled in the same rebuild keep catalogue order). The persisted
-// journal is deliberately bounded by AGE alone (feedJournalMaxAge,
-// journal.go), never by count: growJournal marks every new identity seen
-// before this runs, so evicting an item here would permanently deny it RSS
-// exposure (the publication log can never re-admit it). Size caps apply only at
-// render/serve time (applyPaging + maxItems, query.go), evicting from the
-// rendered view, and maxFeedBytes bounds the persisted snapshot as a whole.
+// items journaled in the same rebuild keep catalogue order). The journal is
+// bounded by AGE alone (feedJournalMaxAge), never by count: growJournal marks
+// every new identity seen before this runs, so an item evicted here would
+// never reach RSS again. A size cap applies only as the feed is served
+// (applyPaging, maxItems).
 func sortFeed(items []journalItem) []journalItem {
 	slices.SortStableFunc(items, func(a, b journalItem) int {
 		return b.FirstSeen.Compare(a.FirstSeen)

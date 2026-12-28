@@ -235,7 +235,7 @@ func TestLibraryRead(t *testing.T) {
 		if !slices.Equal(judged.SeaDex, want) {
 			t.Errorf("seadex = %+v, want %+v", judged.SeaDex, want)
 		}
-		wantRel := []wire.CopyRelease{{ReleaseKey: "rk-best", Title: "[Best] Frieren  - 01 (1080p)", Category: 5070}}
+		wantRel := []wire.CopyRelease{{ReleaseKey: "rk-best", Title: "[Best] Frieren  (1080p)", Category: 5070}}
 		if !slices.Equal(judged.Releases, wantRel) {
 			t.Errorf("releases = %+v, want %+v", judged.Releases, wantRel)
 		}

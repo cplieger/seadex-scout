@@ -215,25 +215,17 @@ type FeedWithheld string
 
 // FeedWithheld values.
 const (
-	WithheldNoStatedRun          FeedWithheld = "no_stated_run"
-	WithheldRunNotConsecutive    FeedWithheld = "run_not_consecutive"
-	WithheldRunOutOfRange        FeedWithheld = "run_out_of_range"
-	WithheldTorrentNotEntryAlone FeedWithheld = "torrent_not_entry_alone"
-	WithheldContestedTitle       FeedWithheld = "contested_title"
-	WithheldSeriesNotInSonarr    FeedWithheld = "series_not_in_sonarr"
-	WithheldNoMapping            FeedWithheld = "no_mapping"
-	WithheldFiltered             FeedWithheld = "filtered"
-	WithheldUnobtainable         FeedWithheld = "unobtainable"
+	WithheldNoStatedRun       FeedWithheld = "no_stated_run"
+	WithheldSeriesNotInSonarr FeedWithheld = "series_not_in_sonarr"
+	WithheldNoMapping         FeedWithheld = "no_mapping"
+	WithheldFiltered          FeedWithheld = "filtered"
+	WithheldUnobtainable      FeedWithheld = "unobtainable"
 )
 
 // Values lists the FeedWithheld members in wire order.
 func (FeedWithheld) Values() []string {
 	return []string{
 		string(WithheldNoStatedRun),
-		string(WithheldRunNotConsecutive),
-		string(WithheldRunOutOfRange),
-		string(WithheldTorrentNotEntryAlone),
-		string(WithheldContestedTitle),
 		string(WithheldSeriesNotInSonarr),
 		string(WithheldNoMapping),
 		string(WithheldFiltered),
