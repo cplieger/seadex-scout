@@ -139,6 +139,14 @@ func failureOf(err error, prev *arrwalk.ArrFailure) (arrwalk.ArrFailure, bool) {
 	return f, ok
 }
 
+// recovered are the facts of a watch that answers again at at.
+func recovered(prev *healthstate.ArrWatchFacts, at time.Time) healthstate.ArrWatchFacts {
+	if prev.Failing {
+		return healthstate.ArrWatchFacts{AnswersSince: at}
+	}
+	return healthstate.ArrWatchFacts{}
+}
+
 // observe writes arr's watch component when a tick from start, failed for
 // the reason err or good for nil, changes it: a run of failures begins, its
 // failure's class changes, it reaches FailedTicks, or it ends. Both ends of
@@ -173,9 +181,7 @@ func (w *Watch) observe(ctx context.Context, arr string, start time.Time, err er
 	case known && prev.Failure == nil:
 		return nil
 	case known:
-		if prev.Failing {
-			next.AnswersSince = start
-		}
+		next = recovered(&prev, start)
 		line = func(tx *store.Tx) { tx.Line(slog.LevelInfo, "arr status reads answer again", "arr", arr) }
 	}
 	return w.st.Write(ctx, OpTick, func(tx *store.Tx) error {

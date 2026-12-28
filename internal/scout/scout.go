@@ -752,7 +752,7 @@ func specialsUnread(items []library.Item) int {
 // judged (partial): their file state is missing, not empty, so comparing would
 // misread every recommendation as unmet.
 func splitFailedMatches(matches []match.Match) []match.Match {
-	keptAsJudged := func(m match.Match) bool { return m.InLibrary() && partial(&m) } //nolint:gocritic // hugeParam: slices' signature
+	keptAsJudged := func(m match.Match) bool { return m.InLibrary() && partial(&m) }
 	if !slices.ContainsFunc(matches, keptAsJudged) {
 		return matches
 	}
