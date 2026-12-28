@@ -61,7 +61,7 @@ Put in the entry's AniList ID, the right TVDB ID and the season the entry covers
 }
 ```
 
-Keep the TVDB ID animap has and change `season_tvdb`. For an entry that covers a whole series, write `"season_kind": "absent"` and leave out `season_tvdb`. seadex-scout then compares it with every season you have.
+Keep the TVDB ID animap has and change `season_tvdb`. For an entry that covers a whole series, write `"season_kind": "absent"` and leave out `season_tvdb`. seadex-scout then compares it with every season you have, except the specials and the seasons another entry of the series has. An entry that is one whole AniDB anime can also keep its `anidb_id`. If animap names that anime's seasons under the same TVDB ID, only those are compared.
 
 ### A film or special filed under a series
 
