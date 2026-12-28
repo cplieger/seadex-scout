@@ -137,7 +137,7 @@ func (g *Grabs) downloadOf(a *Attempt) *Grab {
 
 // became reports whether d is a grab of a's release made for a or after it.
 func (a *Attempt) became(d *Grab) bool {
-	return d.Copy.Arr == a.Copy.Arr && d.GUID == a.GUID && d.GrabbedAt.After(a.RequestedAt.Add(-clockSlack))
+	return d.Copy.Arr == a.Copy.Arr && fingerprint(d.GUID) == a.Fingerprint && d.GrabbedAt.After(a.RequestedAt.Add(-clockSlack))
 }
 
 // share shows on g, an attempt's own row, what became of download d; the
@@ -150,7 +150,7 @@ func (g *Grab) share(d *Grab) {
 func (a *Attempt) grab(s State, inProgress bool) Grab {
 	g := Grab{
 		Attempt: a, Source: SourceUI, ID: "attempt-" + strconv.FormatUint(a.ID, 10), InProgress: inProgress, At: a.AnsweredAt,
-		State: s, GUID: a.GUID, Title: a.Title, Indexer: a.Indexer, FeedItem: a.FeedItem, Release: a.Release, Tier: a.Tier,
+		State: s, Title: a.Title, Indexer: a.Indexer, FeedItem: a.FeedItem, Release: a.Release, Tier: a.Tier,
 		Copy: a.Copy, Item: a.Item,
 	}
 	if g.At.IsZero() {

@@ -286,14 +286,14 @@ func TestAnswerLines(t *testing.T) {
 }
 
 // TestStoredAttemptsKeepTheRulesText: no word of the arr reaches the file
-// but through the arr text rule.
+// but through the arr text rule, and a release's guid only as its fingerprint.
 func TestStoredAttemptsKeepTheRulesText(t *testing.T) {
 	const secret = "sentinel-passkey-5b19"
 	f := newFixture(t)
 	f.restart(func(s string) string { return strings.ReplaceAll(s, secret, "[redacted]") })
 	quote := "Couldn't download https://tracker.example/torrent/1/download/" + secret
 	hidden := strings.ReplaceAll(quote, secret, "[redacted]")
-	sent := &grablog.Attempt{Copy: sonarr1, GUID: "g1", Rejections: []string{quote}}
+	sent := &grablog.Attempt{Copy: sonarr1, GUID: "https://tracker.example/dl?passkey=" + secret, Rejections: []string{quote}}
 	f.answer(f.requestAs(sent), grablog.Answer{Code: "arr_refused", Failure: arrwalk.ArrFailure{
 		Code: arrwalk.FailureStatus, Status: 500, Detail: quote, App: secret, Version: secret, Current: secret,
 	}})
@@ -335,7 +335,7 @@ func TestLastAttempt(t *testing.T) {
 		t.Errorf("rejections = %q, want them as the arr sent them, %q", got.Rejections, want.Rejections)
 	}
 	got.Rejections, want.Rejections = nil, nil
-	if got.GUID != want.GUID || got.ID != want.ID || got.BatchID != 7 || !got.GrabAnyway || got.Verdict != "rejected" || !got.RequestedAt.Equal(t0) || got.Answer != nil || got.Item != 100 {
+	if got.GUID != "" || got.ID != want.ID || got.BatchID != 7 || !got.GrabAnyway || got.Verdict != "rejected" || !got.RequestedAt.Equal(t0) || got.Answer != nil || got.Item != 100 {
 		t.Errorf("attempt = %+v, want %+v", got, want)
 	}
 	if a, found := last(radarr3); found {

@@ -1,6 +1,8 @@
 package grablog
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"log/slog"
 	"sync"
@@ -44,13 +46,16 @@ func (a *Answer) doubt() bool {
 func (a *Answer) refusal() bool { return a.Code != AnswerGrabbed && !a.doubt() }
 
 // Attempt is one grab the scout sent. Verdict and Rejections are the arr's
-// word on the release when it was offered; Answer is nil while none came.
+// word on the release when it was offered; Answer is nil while none came. GUID
+// can be a tracker's link with a passkey in it, so only its fingerprint is
+// stored, by which a download is known again.
 type Attempt struct {
 	RequestedAt time.Time `json:"-"`
 	AnsweredAt  time.Time `json:"-"`
 	Answer      *Answer   `json:"-"`
 	FeedItem    string    `json:"feed_item,omitempty"`
-	GUID        string    `json:"guid"`
+	GUID        string    `json:"-"`
+	Fingerprint string    `json:"guid_sha256,omitempty"`
 	Title       string    `json:"title"`
 	Indexer     string    `json:"indexer,omitempty"`
 	Release     string    `json:"release,omitempty"`
@@ -80,13 +85,22 @@ func New(redact arrwalk.Redact, now func() time.Time) *Log {
 	return &Log{arrs: map[string][]Download{}, redact: redact, now: now, wake: make(chan struct{}, 1)}
 }
 
+// fingerprint is guid's SHA-256 in hexadecimal, "" for none.
+func fingerprint(guid string) string {
+	if guid == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(guid))
+	return hex.EncodeToString(sum[:])
+}
+
 var topicGrabs = []string{store.TopicGrabs}
 
 // Request stores a, a grab about to be sent, and returns its id. The caller
 // asked Guard in the same transaction.
 func (l *Log) Request(tx *store.Tx, a *Attempt) (uint64, error) {
 	kept := *a
-	kept.Rejections = l.redact.All(a.Rejections)
+	kept.Rejections, kept.Fingerprint = l.redact.All(a.Rejections), fingerprint(a.GUID)
 	id, err := tx.Insert("insert into grab_attempts (arr, al_id, requested_at, body) values (?, ?, ?, ?)",
 		a.Copy.Arr, a.Copy.AniListID, store.MillisOf(l.now()), store.JSON(&kept))
 	if err != nil {
