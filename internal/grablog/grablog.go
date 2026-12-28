@@ -54,6 +54,10 @@ const (
 	EventIgnored
 )
 
+// EventFilesChanged is a file of the item imported from a folder or deleted,
+// which says nothing of a grab.
+const EventFilesChanged = EventIgnored + 1
+
 // HistoryRecord is one history record of an arr. Item is the Sonarr series
 // or Radarr movie it names; Episode is the Sonarr episode id, 0 for a film.
 type HistoryRecord struct {
@@ -166,6 +170,9 @@ func Downloads(queueRead time.Time, history []HistoryRecord, queue []QueueItem) 
 	}
 	for i := range history {
 		h := &history[i]
+		if h.Event == EventFilesChanged {
+			continue
+		}
 		if h.DownloadID != "" {
 			at(h.DownloadID).add(h)
 		} else if h.Event == EventGrabbed {

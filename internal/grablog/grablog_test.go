@@ -119,13 +119,14 @@ func TestGrabState(t *testing.T) {
 }
 
 // TestDownloads: one row for each download, newest first, each with the
-// times and names of its own records.
+// times and names of its own records. A file deleted since is not one of them.
 func TestDownloads(t *testing.T) {
 	got := grablog.Downloads(t0.Add(time.Hour), []grablog.HistoryRecord{
 		grabbed(1, t0, "A", 1), grabbed(2, t0, "A", 2),
 		ended(3, t0.Add(30*time.Minute), "A", grablog.EventImported, 1),
 		grabbed(4, t0.Add(10*time.Minute), "B", 3),
 		grabbed(5, t0.Add(20*time.Minute), "", 4), grabbed(6, t0.Add(20*time.Minute), "", 5),
+		ended(7, t0.Add(40*time.Minute), "A", grablog.EventFilesChanged, 1), ended(8, t0.Add(40*time.Minute), "C", grablog.EventFilesChanged, 1),
 	}, []grablog.QueueItem{
 		queued("A", "importing"), queued("A", "importing"), queued("OLD", "downloading"), {Title: "not tracked yet"},
 	})

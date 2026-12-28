@@ -5,6 +5,8 @@ package arrwatch
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/cplieger/arrapi/v4"
@@ -93,11 +95,12 @@ func (s sonarrReads) Queue(ctx context.Context) ([]grablog.QueueItem, error) {
 var sonarrEvents = map[sonarr.EventType]grablog.Event{
 	sonarr.EventGrabbed: grablog.EventGrabbed, sonarr.EventDownloadImported: grablog.EventImported,
 	sonarr.EventDownloadFailed: grablog.EventFailed, sonarr.EventDownloadIgnored: grablog.EventIgnored,
+	sonarr.EventFolderImported: grablog.EventFilesChanged, sonarr.EventFileDeleted: grablog.EventFilesChanged,
 }
 
 func (s sonarrReads) History(ctx context.Context, since time.Time) ([]grablog.HistoryRecord, error) {
 	recs, err := gated(ctx, s.b, func(ctx context.Context) ([]sonarr.HistoryRecord, error) {
-		return s.c.HistorySince(ctx, since, sonarr.EventGrabbed, sonarr.EventDownloadImported, sonarr.EventDownloadFailed, sonarr.EventDownloadIgnored)
+		return s.c.HistorySince(ctx, since, slices.Collect(maps.Keys(sonarrEvents))...)
 	})
 	if err != nil {
 		return nil, err
@@ -149,11 +152,12 @@ func (r radarrReads) Queue(ctx context.Context) ([]grablog.QueueItem, error) {
 var radarrEvents = map[radarr.EventType]grablog.Event{
 	radarr.EventGrabbed: grablog.EventGrabbed, radarr.EventDownloadImported: grablog.EventImported,
 	radarr.EventDownloadFailed: grablog.EventFailed, radarr.EventDownloadIgnored: grablog.EventIgnored,
+	radarr.EventFolderImported: grablog.EventFilesChanged, radarr.EventFileDeleted: grablog.EventFilesChanged,
 }
 
 func (r radarrReads) History(ctx context.Context, since time.Time) ([]grablog.HistoryRecord, error) {
 	recs, err := gated(ctx, r.b, func(ctx context.Context) ([]radarr.HistoryRecord, error) {
-		return r.c.HistorySince(ctx, since, radarr.EventGrabbed, radarr.EventDownloadImported, radarr.EventDownloadFailed, radarr.EventDownloadIgnored)
+		return r.c.HistorySince(ctx, since, slices.Collect(maps.Keys(radarrEvents))...)
 	})
 	if err != nil {
 		return nil, err

@@ -47,9 +47,9 @@ func (a ask) again(imported, now time.Time) ask {
 	return next
 }
 
-// tellImports asks for a check of the entries of each title arr imported a
-// file for since the library last read it, so that a finding goes when it is
-// settled. What was read when is stored, so neither a restart nor a check that
+// tellImports asks for a check of the entries of each title arr imported or
+// deleted a file of since the library last read it, so that a finding goes when
+// it is settled. What was read when is stored, so neither a restart nor a check that
 // failed loses an import. An ask nobody takes is made again by the next tick.
 func (w *Watch) tellImports(ctx context.Context, now time.Time, arr string, history []grablog.HistoryRecord) error {
 	if w.src.Recheck == nil {
@@ -61,7 +61,7 @@ func (w *Watch) tellImports(ctx context.Context, now time.Time, arr string, hist
 	var ids []int
 	var next map[int]ask
 	err := w.st.View(ctx, func(r *store.ReadTx) (err error) {
-		ids, next, err = w.unread(r, now, arr, newestImports(history), asked)
+		ids, next, err = w.unread(r, now, arr, newestChanges(history), asked)
 		return err
 	})
 	if err != nil || len(ids) > 0 && !w.src.Recheck(ids) {
@@ -73,11 +73,11 @@ func (w *Watch) tellImports(ctx context.Context, now time.Time, arr string, hist
 	return nil
 }
 
-// newestImports is the time of each item's newest import in history.
-func newestImports(history []grablog.HistoryRecord) map[int]time.Time {
+// newestChanges is when each item's files last changed by history.
+func newestChanges(history []grablog.HistoryRecord) map[int]time.Time {
 	newest := map[int]time.Time{}
 	for i := range history {
-		if h := &history[i]; h.Event == grablog.EventImported && h.Item > 0 && h.Date.After(newest[h.Item]) {
+		if h := &history[i]; (h.Event == grablog.EventImported || h.Event == grablog.EventFilesChanged) && h.Item > 0 && h.Date.After(newest[h.Item]) {
 			newest[h.Item] = h.Date
 		}
 	}

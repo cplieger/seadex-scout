@@ -314,8 +314,8 @@ func principalOf(ap *access.Principal) (httpwire.Principal, string, bool) {
 const accountHintLabel = "seadex-scout account hint\x00"
 
 // accountHint names u's account without a secret: 128 bits of SHA-256 over
-// its id and creation time, so an account recreated by a store reset gets a
-// new hint and a view read before the reset is refused account_mismatch.
+// its id and creation time, so an account made anew under an old id gets a new
+// hint and a view read before it is refused account_mismatch.
 func accountHint(u *access.User) string {
 	b := strconv.AppendInt([]byte(accountHintLabel), u.ID, 10)
 	b = append(b, 0)

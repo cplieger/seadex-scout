@@ -50,6 +50,33 @@ func TestAnImportAsksUntilItsTitleIsRead(t *testing.T) {
 	}
 }
 
+// TestAFileThatCameOrWentAnotherWayAsks: one imported from a folder or deleted
+// belongs to no grab, and changes what the title holds all the same.
+func TestAFileThatCameOrWentAnotherWayAsks(t *testing.T) {
+	for _, tc := range []struct {
+		w      arrWire
+		item   int
+		events []string
+	}{
+		{w: sonarr4Wire, item: seriesItem, events: []string{"seriesFolderImported", "episodeFileDeleted"}},
+		{w: radarrWire, item: movieItem, events: []string{"movieFolderImported", "movieFileDeleted"}},
+	} {
+		for _, event := range tc.events {
+			t.Run(event, func(t *testing.T) {
+				f, a := newFixture(t), newArrFake(t, tc.w)
+				key := view.Key{Arr: tc.w.arr, AniListID: 5001}
+				f.putCopy(key, tc.item, view.Judged{})
+				f.readAt = map[int]time.Time{tc.item: t0}
+				a.set(nil, entry{id: 1, date: minute(1), event: event, episode: 1})
+				f.tick(a, 2)
+				if len(f.asked) != 1 || !slices.Equal(f.asked[0], []int{5001}) {
+					t.Errorf("asked for %v, want the title's entry once", f.asked)
+				}
+			})
+		}
+	}
+}
+
 // TestACheckThatReadNothingIsAskedForAgain: it was skipped, or the arr did
 // not answer it. The wait doubles, so a title nothing can read stays cheap.
 func TestACheckThatReadNothingIsAskedForAgain(t *testing.T) {

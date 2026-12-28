@@ -172,11 +172,10 @@ func (s *Scout) warnOversizeWindow(count int) {
 // tickChanged runs the tick's work once the probe has said there is something to
 // do and that it fits: fetch the window, fold it into the feed (advanceFeed), and
 // report the findings its entries produce. It compares against the CACHED
-// library snapshot rather than walking the arrs - the whole reason a tick is
-// cheap, and the source of one accepted regression: an upgrade the operator
-// performs is noticed only by the next reconcile. A bulk upstream edit landing
-// between the two requests can make the window multi-page after all, and the
-// walk pages it rather than refusing evidence the upstream already sent.
+// library snapshot rather than walking the arrs, the whole reason a tick is
+// cheap: a file that changed is the arr watch's to tell. A bulk upstream edit
+// landing between the two requests can make the window multi-page after all, and
+// the walk pages it rather than refusing evidence the upstream already sent.
 func (s *Scout) tickChanged(ctx context.Context, since time.Time) bool {
 	s.req.Reached(passes.PhaseCheckingMapping)
 	st, ok := s.loadState(ctx)
