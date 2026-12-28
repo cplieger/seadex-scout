@@ -57,8 +57,7 @@ func (or *overrideRoutes) list(ctx context.Context, _ httpwire.Call[none, none, 
 	return out, err
 }
 
-// exportName is the export's attachment name, the file the v2 seed and an
-// import read.
+// exportName is the export's attachment name, the file an import reads.
 const exportName = "overrides.json"
 
 func (or *overrideRoutes) export(w http.ResponseWriter, r *http.Request) error {

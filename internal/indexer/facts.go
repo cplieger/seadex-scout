@@ -16,12 +16,6 @@ const (
 	ClassMovies Class = "movies"
 )
 
-// Reader is one (feed key, class) pair that reads the feed.
-type Reader struct {
-	Class Class
-	KeyID uint64
-}
-
 // noticeKept is how long a refused request or a cut answer counts.
 const noticeKept = 24 * time.Hour
 
@@ -29,7 +23,7 @@ const noticeKept = 24 * time.Hour
 // are never stored. A nil Facts keeps nothing; every method is safe for
 // concurrent use.
 type Facts struct {
-	reads       map[Reader]time.Time
+	reads       map[Class]time.Time
 	used        map[uint64]time.Time
 	lastRefused time.Time
 	lastCut     time.Time
@@ -39,7 +33,7 @@ type Facts struct {
 
 // NewFacts returns the facts of a process that has answered no request.
 func NewFacts() *Facts {
-	return &Facts{reads: map[Reader]time.Time{}, used: map[uint64]time.Time{}}
+	return &Facts{reads: map[Class]time.Time{}, used: map[uint64]time.Time{}}
 }
 
 func (f *Facts) update(fn func()) {
@@ -61,12 +55,12 @@ func (f *Facts) refuse(at time.Time) {
 	f.update(func() { f.refused, f.lastRefused = f.refused+1, later(f.lastRefused, at) })
 }
 
-// read notes that r got a feed at. A request of no class proves no arr
+// read notes that c's arr got a feed at. A request of no class proves no arr
 // reads.
-func (f *Facts) read(r Reader, at time.Time) {
+func (f *Facts) read(c Class, at time.Time) {
 	f.update(func() {
-		if r.Class != "" {
-			f.reads[r] = later(f.reads[r], at)
+		if c != "" {
+			f.reads[c] = later(f.reads[c], at)
 		}
 	})
 }
@@ -85,8 +79,8 @@ func later(a, b time.Time) time.Time {
 	return b
 }
 
-// LastReads is each reader's last answered RSS check or search.
-func (f *Facts) LastReads() (out map[Reader]time.Time) {
+// LastReads is each arr's last answered RSS check or search.
+func (f *Facts) LastReads() (out map[Class]time.Time) {
 	f.update(func() { out = maps.Clone(f.reads) })
 	return out
 }

@@ -62,7 +62,7 @@ services:
 
 The findings appear in the web UI once the next check finishes. If **Test** in Settings, Connections fails, the address or the key is wrong, or Sonarr is down.
 
-On Unraid, open the **Apps** tab, search for seadex-scout and click **Install**, then start it and continue with step 3.
+On Unraid, open the **Apps** tab, search for seadex-scout and click **Install**. Set `SEADEX_SCOUT_TRUSTED_PROXIES` to the address of your reverse proxy, as in step 2, then start it and continue with step 3.
 
 The web UI on port 9118 supports the current and the previous release of Chrome, Edge and the other Chromium browsers, Firefox and Safari, on desktop and mobile. Every browser on iOS runs Safari's engine, so on an iPhone or iPad the Safari release is what counts.
 

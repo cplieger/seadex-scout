@@ -16,7 +16,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/store"
 )
 
-// The overrides.json bounds, the import route's and the v2 seed's.
+// The overrides.json bounds, the import route's.
 const (
 	// MaxFileBytes bounds an overrides.json body.
 	MaxFileBytes = 4 << 20

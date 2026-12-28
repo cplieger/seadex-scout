@@ -11,7 +11,6 @@ import (
 	"github.com/cplieger/go/measure/v3"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/degradation"
-	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/obs"
 	"github.com/cplieger/seadex-scout/internal/settings"
@@ -225,9 +224,6 @@ func newProblemStore(t *testing.T) *problemStore {
 	// A Connections save that turns an arr on re-judges; this store holds no
 	// copy.
 	p.tables.Settings.Bind(settings.Hooks{Rejudge: func(*store.Tx) (settings.Rejudged, error) { return settings.Rejudged{}, nil }})
-	if p.tables.FeedKeys, err = feedkeys.Declare(s); err != nil {
-		t.Fatal(err)
-	}
 	p.st, err = store.Open(filepath.Join(t.TempDir(), "obs.db"), s, store.Options{
 		Build: "test",
 	})

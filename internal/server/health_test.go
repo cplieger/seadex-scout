@@ -526,13 +526,6 @@ func TestHealthWork(t *testing.T) {
 	})
 }
 
-// TestSeedRouteGone: the v2 seed keeps no record, so no route reads one.
-func TestSeedRouteGone(t *testing.T) {
-	if w := newReadsFixture(t).get(t, "/api/v1/seed", nil); w.Code != http.StatusNotFound {
-		t.Errorf("GET /api/v1/seed = %d %s, want 404", w.Code, w.Body)
-	}
-}
-
 // TestHealthHostSettingRefused: an allowed-hosts entry start refused is no
 // notice: it turns Credentials Degraded host_setting_refused, and the
 // credentials detail lists each refused entry's position from 1. Neither

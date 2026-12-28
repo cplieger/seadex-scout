@@ -83,7 +83,6 @@ type storeSchema struct {
 	triage *triage.Tables
 	runs   *passes.Tables
 	health *healthstate.Tables
-	// telemetry is the Torznab request records.
 	// grabs is the grab log, batches the Grab selected batches, and watch
 	// the arr watch's rows.
 	grabs   *grablog.Tables
@@ -172,7 +171,7 @@ func dismissalGate(a *alerting.Tables, st *scout.StoreState) func(*store.Tx, vie
 	}
 }
 
-// declareRecords declares the run, health and telemetry tables into out,
+// declareRecords declares the run and health tables into out,
 // each with its retention.
 func declareRecords(s *store.Schema, out *storeSchema, now func() time.Time) error {
 	var err error
@@ -746,10 +745,10 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 }
 
 func watchMetrics(m *obs.Metrics, s *storeSchema, db *store.Store, facts *indexer.Facts, keysOff func() []string, now func() time.Time) error {
-	t := &obs.Tables{Health: s.health, Settings: s.settings, FeedKeys: s.feedKeys, KeysOff: keysOff}
+	t := &obs.Tables{Health: s.health, Settings: s.settings, KeysOff: keysOff}
 	m.WatchProblems(db, t)
 	if facts != nil {
-		if err := m.WatchFeed(db, t, func() []obs.FeedRead { return feedReads(facts) }); err != nil {
+		if err := m.WatchFeed(db, t, func() map[string]time.Time { return feedReads(facts) }); err != nil {
 			return err
 		}
 	}
@@ -1534,12 +1533,11 @@ func observeFeed(ctx context.Context, s *storeSchema, db *store.Store, facts *in
 	})
 }
 
-// feedReads is each feed reader's last read as the metrics serve it.
-func feedReads(facts *indexer.Facts) []obs.FeedRead {
-	reads := facts.LastReads()
-	out := make([]obs.FeedRead, 0, len(reads))
-	for r, at := range reads {
-		out = append(out, obs.FeedRead{KeyID: r.KeyID, Class: string(r.Class), At: at})
+// feedReads is each class's last read of the feed as the metrics serve it.
+func feedReads(facts *indexer.Facts) map[string]time.Time {
+	out := map[string]time.Time{}
+	for class, at := range facts.LastReads() {
+		out[string(class)] = at
 	}
 	return out
 }
