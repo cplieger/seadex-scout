@@ -101,7 +101,8 @@ func TestAFullCheckThatCouldNotReadTheArrLosesNoImport(t *testing.T) {
 
 // TestAnotherRadarrErasesNothingBeforeAFullCheck: the address was changed to a
 // Radarr without the film. An entry check finds it missing there, which says
-// nothing of the film, and the timer owes a full check that will.
+// nothing of the film, and the timer owes a full check that will. A quick check
+// in between lists nothing of that Radarr and changes nothing about it.
 func TestAnotherRadarrErasesNothingBeforeAFullCheck(t *testing.T) {
 	h := newImportHarness(t)
 	owner := h.ownerSession(t, time.Now())
@@ -123,6 +124,10 @@ func TestAnotherRadarrErasesNothingBeforeAFullCheck(t *testing.T) {
 	h.lib.copies = h.lib.copies[1:]
 	h.lib.serve(t, h.up, h.clock.now())
 	h.lib = kept
+	submit(t, h.c.ex, passes.KindQuick)
+	if last := h.lastRun(t); last.Kind != passes.KindQuick || last.Result != passes.ResultOK {
+		t.Fatalf("the quick check ended %s %q %v, want a quick check that is ok", last.Kind, last.Result, last.Reasons)
+	}
 	submitAny(t, h.c.ex, passes.Request{Kind: passes.KindEntry, Source: passes.SourceTimer, AniListIDs: []int{h.film.AniListID}})
 	if _, ok := h.copies(t)[h.film]; !ok {
 		t.Error("the entry check erased the film's copy")

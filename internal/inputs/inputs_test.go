@@ -392,6 +392,9 @@ func TestReadTimes(t *testing.T) {
 			if err := f.in.ReplaceLibrary(tx, library.ArrSonarr, []library.Item{sonarrItem(), {Arr: library.ArrSonarr, ArrID: 2, Title: at.String(), Failed: true}}); err != nil {
 				return err
 			}
+			if err := f.in.MarkListed(tx, library.ArrSonarr); err != nil {
+				return err
+			}
 			return f.in.MarkRead(tx, library.ArrSonarr, ids, at)
 		})
 	}

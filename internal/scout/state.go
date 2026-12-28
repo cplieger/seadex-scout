@@ -55,6 +55,8 @@ type State struct {
 	// before Judge runs.
 	Reread       []arrwalk.ItemRef
 	RereadCopies []view.Key
+	// Listed are the arrs whose whole list this pass read.
+	Listed []string
 	// Read are the arr items this pass read whole, from ReadFrom on.
 	Read     []arrwalk.ItemRef
 	ReadFrom time.Time

@@ -441,6 +441,11 @@ func (s *StoreState) saveInputs(tx *store.Tx, st *State) error {
 	if err := s.saveLibrary(tx, &st.Library, st.SkippedArrs); err != nil {
 		return err
 	}
+	for _, arr := range st.Listed {
+		if err := s.t.Inputs.MarkListed(tx, arr); err != nil {
+			return err
+		}
+	}
 	if err := s.markRead(tx, st.Read, st.ReadFrom); err != nil {
 		return err
 	}

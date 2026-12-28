@@ -419,6 +419,7 @@ func (s *Scout) skipArrs(ctx context.Context, st *State, snap *library.Snapshot,
 		return false, saved
 	}
 	st.SkippedArrs = skippedNames(s.skipped)
+	st.Listed = slices.DeleteFunc(enabled, func(arr string) bool { return slices.Contains(st.SkippedArrs, arr) })
 	snap.Items = carryStoredItems(snap.Items, st.Library.Items, st.SkippedArrs)
 	return true, true
 }
@@ -1013,7 +1014,7 @@ func (s *Scout) loadState(ctx context.Context) (st State, ok bool) {
 // and its finish. It reports whether the save committed.
 func (s *Scout) degradedSave(ctx context.Context, st *State, mapCache *mapping.Cache, reason string) bool {
 	st.Catalogue = nil
-	st.SkippedArrs, st.Read = libraryArrs(nil), nil
+	st.SkippedArrs, st.Listed, st.Read = libraryArrs(nil), nil, nil
 	st.Mapping = *mapCache
 	st.Finish = s.finishOf(passes.ResultDegraded, reason)
 	st.Finish.Skipped = runSkips(s.skipped)
