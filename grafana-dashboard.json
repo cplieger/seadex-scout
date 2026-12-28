@@ -125,7 +125,7 @@
         "spec": {
           "id": 20,
           "title": "Upgrades available",
-          "description": "Up to 200 upgrades SeaDex recommends for your library, newer versions of a group you have first, then by size change, from most added to most freed. Season names the episodes when an upgrade is about some of a season. The title opens Sonarr or Radarr, and the Upgrades tile above counts every upgrade. Size is the download and Size change what your library gains, or frees when negative, with - for an unknown size. First seen is when seadex-scout first saw the upgrade since it started, and No upgrades available means SeaDex lists nothing better than what you have.",
+          "description": "Up to 200 upgrades SeaDex recommends for your library, newer versions of a group you have first, then by size change, from most added to most freed. The title opens Sonarr or Radarr, Season names the episodes when an upgrade is about some of a season, and the Upgrades tile above counts every upgrade. Size is the download and Size change what your library gains, or frees when negative, with - for an unknown size. First seen is when seadex-scout first saw the upgrade since it started, and No upgrades available means SeaDex lists nothing better than what you have.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
