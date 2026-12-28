@@ -27,6 +27,8 @@ var (
 	// the reasons list sits one level up.
 	reasonsFile = filepath.Join("..", "..", "web", "src", "reasons.gen.ts")
 	labelsFile  = filepath.Join("..", "..", "web", "src", "labels.gen.ts")
+	// The served copy: an embed pattern cannot climb to docs.
+	refServed   = "reference.gen.html"
 	refHTML     = filepath.Join("..", "..", "docs", "api-reference.html")
 	refMarkdown = filepath.Join("..", "..", "docs", "api-reference.md")
 )
@@ -60,6 +62,13 @@ func run(ctx context.Context) error {
 		wiregen.WithReferenceFiles(refHTML, refMarkdown),
 	); err != nil {
 		return fmt.Errorf("product table: %w", err)
+	}
+	page, err := os.ReadFile(refHTML)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(refServed, page, 0o644); err != nil { //nolint:gosec // G306: a source file the repository commits
+		return err
 	}
 	if err := os.WriteFile(reasonsFile, reasonsTS(accesshttp.Reasons()), 0o644); err != nil { //nolint:gosec // G306: a source file the repository commits
 		return err

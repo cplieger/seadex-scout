@@ -139,8 +139,8 @@ func TestBootstrapRead(t *testing.T) {
 		t.Fatalf("GET /api/bootstrap = %d %s", w.Code, w.Body)
 	}
 	t.Run("it links the OpenAPI document", func(t *testing.T) {
-		if l := w.Header().Values("Link"); !slices.Equal(l, []string{serviceDescLink}) {
-			t.Errorf("Link = %q, want only %q", l, serviceDescLink)
+		if l := w.Header().Values("Link"); !slices.Equal(l, []string{descriptionLinks}) {
+			t.Errorf("Link = %q, want only %q", l, descriptionLinks)
 		}
 	})
 	t.Run("the owner's own mark", func(t *testing.T) {

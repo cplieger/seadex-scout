@@ -25,6 +25,15 @@ var productDocument []byte
 // ProductDocument is the product table's committed OpenAPI document.
 func ProductDocument() []byte { return slices.Clone(productDocument) }
 
+// referencePage is the page people read, which ./gen renders from the same
+// table.
+//
+//go:embed reference.gen.html
+var referencePage []byte
+
+// ReferencePage is the product table's committed reference page.
+func ReferencePage() []byte { return slices.Clone(referencePage) }
+
 // EventChanged is the stream's one event.
 const EventChanged = "changed"
 

@@ -82,6 +82,7 @@ func bindings(d *Deps, rows map[string]*httpwire.Endpoint, person func(context.C
 	or := &overrideRoutes{rd: rd, w: d.Overrides, p: d.Previewer}
 	return []httpwire.Binding{
 		httpwire.DocumentBinding("meta.openapi"),
+		httpwire.ReferenceBinding("meta.reference"),
 		bindJSON(b, "bootstrap.get", rd.bootstrap),
 		bindJSON(b, "library.get", rd.LibraryGet),
 		bindJSON(b, "library.counts", rd.libraryCounts),

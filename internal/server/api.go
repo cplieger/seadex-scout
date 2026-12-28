@@ -36,6 +36,7 @@ func newAPI(cfg *Config, log *slog.Logger) (*httpwire.API, error) {
 		httpwire.WithCursorOwner(cursorOwner),
 		httpwire.WithKeyRate(keyRate),
 		httpwire.WithSchema(wirespec.ProductDocument()),
+		httpwire.WithReference(wirespec.ReferencePage()),
 		httpwire.WithLogger(log))
 }
 

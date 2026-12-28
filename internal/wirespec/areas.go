@@ -6,7 +6,7 @@ import "github.com/cplieger/go/httpwire"
 // per area a row uses: httpwire's Derive refuses a missing or an unused one.
 func areas() []httpwire.Area {
 	return []httpwire.Area{
-		{Name: "meta", Description: "The API's own description, readable with no credential."},
+		{Name: "meta", Description: "The API's own description, for a program and for a person, readable with no credential."},
 		{Name: "bootstrap", Description: "What every web UI page reads first: the owner's display settings, last-visit mark, the scan deadline and the public origin."},
 		{Name: "library", Description: "The copies seadex-scout judged against SeaDex, filtered and paged, their counts, and the same query exported as one file."},
 		{Name: "entries", Description: "One AniList entry with its copies, a re-check of that entry, and a read-only check of its copies against their arrs."},

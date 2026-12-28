@@ -3,6 +3,7 @@
 # (field). A person row is person-only whole. The auth routes join from
 # access's descriptors; the ops listener's rows are their own table.
 meta.openapi GET /api/openapi.json public
+meta.reference GET /api/reference public
 bootstrap.get GET /api/bootstrap read
 library.get GET /api/library read
 library.counts GET /api/library/counts read

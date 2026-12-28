@@ -188,10 +188,15 @@ func productCases(t *testing.T, f *readsFixture, dropped uint64) []productCase {
 		add(row, want, as, http.MethodGet, target, "", "")
 	}
 
-	get("meta.openapi", "", nil, "/api/openapi.json")
-	keyed := httptest.NewRequest(http.MethodGet, "/api/openapi.json", nil)
-	keyed.Header.Set("Idempotency-Key", "contract-1")
-	out = append(out, productCase{row: "meta.openapi", want: codeKeyUnsupported, req: keyed})
+	for _, open := range []struct{ row, target string }{
+		{"meta.openapi", "/api/openapi.json"},
+		{"meta.reference", "/api/reference"},
+	} {
+		get(open.row, "", nil, open.target)
+		keyed := httptest.NewRequest(http.MethodGet, open.target, nil)
+		keyed.Header.Set("Idempotency-Key", "contract-1")
+		out = append(out, productCase{row: open.row, want: codeKeyUnsupported, req: keyed})
+	}
 
 	for _, read := range []struct{ row, target string }{
 		{"bootstrap.get", "/api/bootstrap"},

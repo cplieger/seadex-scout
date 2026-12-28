@@ -89,7 +89,10 @@ func Product() *httpwire.Table {
 		Schemes: slices.Clone(schemes),
 		Areas:   areas(),
 		Endpoints: slices.Concat(
-			[]httpwire.Endpoint{httpwire.DocumentEndpoint("meta.openapi")},
+			[]httpwire.Endpoint{
+				httpwire.DocumentEndpoint("meta.openapi"),
+				httpwire.ReferenceEndpoint("meta.reference"),
+			},
 			reads(), actions(), triageEntries(), settingsEntries(), overrideEntries(), feedEntries(),
 		),
 	}
@@ -109,7 +112,7 @@ func settingsEntries() []httpwire.Endpoint {
 			Summary: "Save a settings part",
 			Description: "Validates the whole part, sent in the body's field named by the path, and saves it with its " +
 				"version raised; If-Match names the tag the part was read with, else 412 stale_version. Answers the part as " +
-				"GET /api/settings/{part} then answers it; a Filters save that changed the judgement, and a Connections " +
+				"GET " + Prefix + "/settings/{part} then answers it; a Filters save that changed the judgement, and a Connections " +
 				"save that turned an arr on or off, adds changed, the " +
 				"copies its re-judge changed, and seq, the state_seq they carry. 422 settings_invalid lists the refused " +
 				"fields. An API key's Connections or Indexer save that sets or clears a stored secret, or changes a URL one " +
@@ -125,7 +128,7 @@ func settingsEntries() []httpwire.Endpoint {
 				"oidc.multi_factor_claim answers a claim other than amr or acr, values with no claim, and a save " +
 				"that newly requires a second factor with no claim named; on oidc.multi_factor_values, a claim " +
 				"with no values. " +
-				"404 not_found for display, whose route is PUT /api/me/display, and for a name that is no part.",
+				"404 not_found for display, whose route is PUT " + Prefix + "/me/display, and for a name that is no part.",
 		},
 		{
 			Name: "settings.test_connection", Method: http.MethodPost, Path: "/settings/connections/{arr}/test", Access: admin,
@@ -167,7 +170,7 @@ func settingsEntries() []httpwire.Endpoint {
 			Request: reflect.TypeFor[wire.DisplaySettings](), Response: saved,
 			Summary: "Save the display settings",
 			Description: "Saves the Display part with its version raised; If-Match names the tag the part was read with, " +
-				"else 412 stale_version. Answers the part as GET /api/settings/display then answers it. 422 " +
+				"else 412 stale_version. Answers the part as GET " + Prefix + "/settings/display then answers it. 422 " +
 				"settings_invalid lists the refused fields.",
 		},
 		{
@@ -208,7 +211,7 @@ func overrideEntries() []httpwire.Endpoint {
 			Kind: httpwire.Raw, ContentTypes: []string{contentJSON},
 			Summary: "Export the overrides as overrides.json",
 			Description: "Every override in the overrides.json shape, by AniList id and one record per line, as an " +
-				"attachment named overrides.json. POST /api/overrides/import reads it back as the same set.",
+				"attachment named overrides.json. POST " + Prefix + "/overrides/import reads it back as the same set.",
 		},
 		{
 			Name: "overrides.preview", Method: http.MethodPost, Path: "/overrides/{al_id}/preview", Access: read, Owners: []*httpwire.Owner{overrides.Owner, storeOwner},
@@ -261,7 +264,7 @@ func feedEntries() []httpwire.Endpoint {
 			Name: "feed_keys.create", Method: http.MethodPost, Path: "/feed/keys", Access: admin, ShownOnce: true, Owners: []*httpwire.Owner{feedkeys.Owner, storeOwner},
 			Request: name, Response: reflect.TypeFor[wire.FeedKeyCreated](), Status: http.StatusCreated,
 			Summary: "Create a feed key",
-			Description: "Mints a feed key named name, 1 to 64 bytes once trimmed, and answers it as GET /api/feed/keys " +
+			Description: "Mints a feed key named name, 1 to 64 bytes once trimmed, and answers it as GET " + Prefix + "/feed/keys " +
 				"lists it plus key, the key itself, which no later answer carries. 409 feed_key_name_taken when another " +
 				"usable key has the name, ignoring case.",
 		},
@@ -293,10 +296,10 @@ func actions() []httpwire.Endpoint {
 			Status:  http.StatusAccepted,
 			Summary: "Start a pass",
 			Description: "Queues a quick check (tick), full check (reconcile) or re-evaluate and answers 202. position " +
-				"counts the requests ahead of it. Progress arrives as run_progress frames, which GET /api/health's " +
+				"counts the requests ahead of it. Progress arrives as run_progress frames, which GET " + Prefix + "/health's " +
 				"work answers, and the start and the result as runs changes. 409 job_running, with no pass in the " +
 				"body and nothing queued, while a pass of that kind or a full check is queued or running; GET " +
-				"/api/health's work names it. 503 queue_full when the queue holds 16 requests.",
+				Prefix + "/health's work names it. 503 queue_full when the queue holds 16 requests.",
 		},
 		{
 			Name: "passes.cancel", Method: http.MethodDelete, Path: "/passes/{id}", Access: operate, Owners: []*httpwire.Owner{passes.Owner},
@@ -318,7 +321,7 @@ func actions() []httpwire.Endpoint {
 			Description: "Queues a pass of kind entry and answers 202: the entry's SeaDex record and arr items read " +
 				"fresh, and its copies and every other copy naming a re-read item judged again; an item the arr no longer " +
 				"has is deleted with every copy naming it and their dismissals. 409 job_running, with no pass in the " +
-				"body and nothing queued, while a re-check of the same entry or a full check is queued or running; GET /api/health's work names it. " +
+				"body and nothing queued, while a re-check of the same entry or a full check is queued or running; GET " + Prefix + "/health's work names it. " +
 				"404 not_found when nothing the store holds names the id; 503 queue_full when the queue is full.",
 		},
 		{
@@ -472,7 +475,7 @@ func reads() []httpwire.Endpoint {
 		Description: "A text/event-stream sending one changed frame per commit that changes a kind, " +
 			"{store_epoch, rev, kinds}, and {store_epoch, kinds} with no rev naming an in-memory kind: store_health when " +
 			"the store's own health changes, run_progress when the pass queue or the running pass's phase or step " +
-			"changes, gate_state when an upstream's gate changes, after each of which GET /api/health is read again, and grabs when " +
+			"changes, gate_state when an upstream's gate changes, after each of which GET " + Prefix + "/health is read again, and grabs when " +
 			"what an arr says of its downloads changes. A caller holding (E, R) ignores a frame of epoch E with " +
 			"rev <= R and otherwise reads again each view holding a kind the frame names; a frame of another epoch means reading every view again. " +
 			"Holding the stream is not session activity. It ends with its session or key: at a sign-out, revoke or expiry.",
@@ -495,7 +498,7 @@ func reads() []httpwire.Endpoint {
 				"and the notices that stand, such as a store restore of the last 7 days; and the executor's work from its memory: "+
 				"the running pass's id, kind, phase, step and start, and each queued request's id and kind."),
 		byPath(get("health.get", "/health/{component}", read, reflect.TypeFor[wire.HealthDetail](), "One health component",
-			"The component named by an id from GET /api/health, escaped as one path segment, with the facts "+
+			"The component named by an id from GET "+Prefix+"/health, escaped as one path segment, with the facts "+
 				"of its kind. 404 not_found for an id the configuration does not hold."),
 			reflect.TypeFor[wire.ComponentParams]()),
 		get("tags.list", "/tags", read, reflect.TypeFor[wire.Tags](), "SeaDex's tags",

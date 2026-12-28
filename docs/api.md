@@ -4,7 +4,7 @@ The web UI reads and changes everything through seadex-scout's HTTP API, and a s
 
 ## Where it is
 
-The API is on port `9118`, under `/api/`, and answers only on the host names the web UI answers on ([Security](hardening.md#what-the-ports-expose)). The sign-in and account routes are under `/api/auth/`. The OpenAPI document is `GET /api/openapi.json`, which needs no sign-in, and every API answer names it in a `Link` header with `rel="service-desc"`. The ops port, `8119`, serves only `/healthz`, `/readyz` and `/metrics`, and has no API routes and no OpenAPI document.
+The API is on port `9118`, under `/api/`, and answers only on the host names the web UI answers on ([Security](hardening.md#what-the-ports-expose)). The sign-in and account routes are under `/api/auth/`. The API describes itself with no sign-in: `/api/reference` is a page to read, the same as [this one](api-reference.md), and `/api/openapi.json` is the OpenAPI document for a program. Every API answer names both in a `Link` header. The ops port, `8119`, serves only `/healthz`, `/readyz` and `/metrics`, and has no API routes and no OpenAPI document.
 
 Every request that signs in, a browser session or an API key, works only at an HTTPS address. Over plain HTTP it gets `403` with the code `auth_https_required` ([HTTPS only](hardening.md#https-only)).
 
@@ -21,7 +21,7 @@ Each route belongs to one class, which the OpenAPI document names:
 
 | Class | Who may call it | Routes |
 | --- | --- | --- |
-| `public` | anyone, with no credential | the OpenAPI document |
+| `public` | anyone, with no credential | the reference page and the OpenAPI document |
 | `read` | the owner's session, or a key of any scope | every read: the library, an entry, activity, releases, the feed, health, tags, the overrides and their export, an override preview, the live events |
 | `operate` | the owner's session, or an `operate` or `admin` key | starting and cancelling checks, re-checking and verifying an entry, dismissals, the ignore list, the last-seen mark |
 | `admin` | the owner's session, or an `admin` key | reading and saving settings, the log level, saving, removing and importing overrides, the feed keys, the store check |

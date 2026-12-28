@@ -128,7 +128,7 @@ func TestTwoPorts(t *testing.T) {
 			}
 		})
 	}
-	for _, path := range []string{"/", "/openapi.json", "/api/openapi.json", "/nyaa/api?t=caps", "/healthz/x", "/library"} {
+	for _, path := range []string{"/", "/openapi.json", "/api/openapi.json", "/api/reference", "/nyaa/api?t=caps", "/healthz/x", "/library"} {
 		t.Run("another ops path answers 404"+strings.ReplaceAll(path, "/", "_"), func(t *testing.T) {
 			a := overTCP(t, ops, "127.0.0.1:8119", http.MethodGet, path)
 			if env := decodeEnvelope(t, bytes.NewReader(a.body)); a.code != http.StatusNotFound || env.Code != wire.CodeNotFound {

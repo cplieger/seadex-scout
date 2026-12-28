@@ -1556,6 +1556,53 @@ export function metaOpenapi(opts?: ClientOpts): globalThis.Promise<ClientResult<
   return noDetail(clientRequest<globalThis.Blob, MetaOpenapiError, 200>(buildSpec(() => metaOpenapiEndpoint.request()), metaOpenapiEndpoint.decode, opts));
 }
 
+const metaReferenceCodes = ["http11_required", "idempotency_key_unsupported", "host_not_allowed", "internal_error", "internal_not_run", "not_found", "method_not_allowed"] as const;
+
+export type MetaReferenceError = (typeof metaReferenceCodes)[number];
+
+export type MetaReferenceFieldCode = MetaReferenceError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Read the API reference
+ *
+ * Answers the reference page rendered from this API's OpenAPI document.
+ */
+export const metaReferenceEndpoint = {
+  name: "meta.reference",
+  method: "GET",
+  path: "/api/reference",
+  codes: metaReferenceCodes,
+  statuses: [200],
+  request(): EndpointSpec<200, "GET"> {
+    return {
+      method: "GET",
+      path: "/api/reference",
+      operation: "meta.reference",
+      route: "GET /api/reference",
+      wire: WIRE_VERSION,
+      answers: { 200: { body: "bytes", types: ["text/html"] } },
+      codes: metaReferenceCodes,
+      noEffect: ["http11_required", "idempotency_key_unsupported", "host_not_allowed", "internal_not_run", "not_found"],
+      preLookup: ["http11_required", "idempotency_key_unsupported", "internal_not_run"],
+    };
+  },
+  decode: (v: unknown, status: number): globalThis.Blob => {
+    if (status !== 200) {
+      throw new globalThis.TypeError(`$: expected status 200, got ${status}`);
+    }
+    return decodeBlob(v);
+  },
+} as const;
+
+/**
+ * Read the API reference
+ *
+ * Answers the reference page rendered from this API's OpenAPI document.
+ */
+export function metaReference(opts?: ClientOpts): globalThis.Promise<ClientResult<globalThis.Blob, MetaReferenceError, 200>> {
+  return noDetail(clientRequest<globalThis.Blob, MetaReferenceError, 200>(buildSpec(() => metaReferenceEndpoint.request()), metaReferenceEndpoint.decode, opts));
+}
+
 export interface OverridesDeleteArgs {
   readonly al_id: number;
   /** The tag a read of the row answered, sent as If-Match. */
@@ -2446,6 +2493,7 @@ export const ENDPOINTS = {
   "library.export": libraryExportEndpoint,
   "library.get": libraryGetEndpoint,
   "meta.openapi": metaOpenapiEndpoint,
+  "meta.reference": metaReferenceEndpoint,
   "overrides.delete": overridesDeleteEndpoint,
   "overrides.export": overridesExportEndpoint,
   "overrides.import": overridesImportEndpoint,
@@ -2532,4 +2580,4 @@ export const LOGGED_SOURCES = [] as const;
 export const CHANGES = {} as const;
 
 /** The wire version of this client's document, which the transport compares with each answer's Wire-Version. */
-export const WIRE_VERSION = "b8dc02b23b159d07";
+export const WIRE_VERSION = "28b072f53750eaf9";

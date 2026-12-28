@@ -553,8 +553,8 @@ func TestGate401PointsAtTheContract(t *testing.T) {
 	if env := decodeEnvelope(t, w.Body); w.Code != http.StatusUnauthorized || env.Code != wire.CodeAuthRequired {
 		t.Fatalf("= %d %s, want 401 auth_required", w.Code, env.Code)
 	}
-	if got := w.Header().Values("Link"); !slices.Equal(got, []string{serviceDescLink}) {
-		t.Errorf("Link = %q, want only %q", got, serviceDescLink)
+	if got := w.Header().Values("Link"); !slices.Equal(got, []string{descriptionLinks}) {
+		t.Errorf("Link = %q, want only %q", got, descriptionLinks)
 	}
 	if got := w.Header().Get("WWW-Authenticate"); !strings.HasPrefix(got, "Bearer realm=") {
 		t.Errorf("WWW-Authenticate = %q, want a Bearer challenge", got)

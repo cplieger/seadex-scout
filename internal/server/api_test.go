@@ -5,7 +5,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/cplieger/go/errcode"
@@ -79,8 +82,27 @@ func TestOpenAPIServedByteForByte(t *testing.T) {
 	}
 }
 
+// TestReferenceServedByteForByte: the page is the committed one, and a browser
+// runs nothing in it.
+func TestReferenceServedByteForByte(t *testing.T) {
+	s, _ := testServer(t, &Config{})
+	w := serve(s.Handler(), http.MethodGet, "192.0.2.10:9118", wirespec.Prefix+"/reference", nil)
+	committed, err := os.ReadFile(filepath.Join("..", "..", "docs", "api-reference.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), committed) {
+		t.Errorf("GET /api/reference = %d with %d bytes, want 200 with the committed page's %d", w.Code, w.Body.Len(), len(committed))
+	}
+	csp := w.Header().Get("Content-Security-Policy")
+	if !strings.Contains(csp, "default-src 'none'") || strings.Contains(csp, "script-src") {
+		t.Errorf("Content-Security-Policy = %q, want one that admits no script", csp)
+	}
+}
+
 // TestEveryAPIAnswerLinksItsDocument: the bootstrap read, a refusal and a
-// 404 under the prefix all name the document (RFC 8631 service-desc).
+// 404 under the prefix all name the document and the page people read (RFC
+// 8631).
 func TestEveryAPIAnswerLinksItsDocument(t *testing.T) {
 	s, _ := testServer(t, &Config{Auth: mustCredentials(t).tree()})
 	for _, target := range []string{wirespec.Prefix + "/bootstrap", wirespec.Prefix + "/library", wirespec.Prefix + "/no-such-route"} {
@@ -88,11 +110,11 @@ func TestEveryAPIAnswerLinksItsDocument(t *testing.T) {
 		r.Host = "192.0.2.10:9118"
 		w := httptest.NewRecorder()
 		s.Handler().ServeHTTP(w, r)
-		if got := w.Header().Values("Link"); !slices.Equal(got, []string{serviceDescLink}) {
-			t.Errorf("GET %s (%d) Link = %q, want only %q", target, w.Code, got, serviceDescLink)
+		if got := w.Header().Values("Link"); !slices.Equal(got, []string{descriptionLinks}) {
+			t.Errorf("GET %s (%d) Link = %q, want only %q", target, w.Code, got, descriptionLinks)
 		}
 	}
 }
 
-// serviceDescLink is the Link value httpwire writes on every product answer.
-const serviceDescLink = `</api/openapi.json>; rel="service-desc"; type="application/json"`
+// descriptionLinks is the Link value httpwire writes on every product answer.
+const descriptionLinks = `</api/openapi.json>; rel="service-desc"; type="application/json", </api/reference>; rel="service-doc"; type="text/html"`
