@@ -38,6 +38,8 @@ A film or special that TVDB files under a series' specials is compared on its ow
 
 An entry that is part of a regular season is compared on its own episodes too, when the map places it there and Sonarr lists more episodes in that season. One film of a season of seven films is judged on its episode alone, with a Scope cell such as `S01E01`. When the map places the entry on the whole season, or Sonarr's episode list could not be read, the entry is compared on the season.
 
+When only some files of a season are from a best release, the row can be about the other episodes alone, as [Which release you have](#which-release-you-have) describes. The Scope cell then names those that could be better, such as `S01E01-E13`.
+
 An entry can sit in both apps, such as a film Radarr holds and Sonarr holds as a special, an episode or a season of its series. seadex-scout finds the Radarr copy by the entry's TMDB movie ID and the Sonarr copy by its TVDB ID. Beside a Radarr copy, a Sonarr series counts as a copy only when the map places the entry in it, so a film is never judged against the series' other files.
 
 Each copy holding a file for the entry gets its own row, judged as if alone. A Sonarr copy holds one when a file sits where the map places the entry: its special episodes, its episodes, its season or its own seasons of the series. When only one copy holds a file, only that copy gets a row. When neither does, the entry gets one row: the Radarr copy's when it has one. With `filters.exclude_specials` on, a copy in Sonarr's season 0 is left out, and the Radarr copy is judged alone. A Sonarr copy in another episode order, or one Sonarr links to other AniList entries, gets its own `withheld` row, as it would alone.
@@ -119,6 +121,16 @@ One group can have several releases of a show, such as a web release and a later
 - Every file has the size of a file in another listed release: you have an alternative, also when the best release is by the same group. That needs a size for every file of the entry's alternatives and of its best releases, less those that `exclude_tags`, `exclude_remux` or `require_dual_audio` leave out. A best release on AnimeBytes counts here with `animebytes` off too.
 
 In every other case the group's name decides, and an item is aligned when a recommended release group is already on it. That happens when some files are from a best release and some from another one, when a file was changed after the download, when SeaDex lists no sizes, or when Sonarr ties one of the series' files to no episode. For a series compared as a whole, the sizes decide only when they tell the release of every season, and one season with an alternative then makes the series an alternative.
+
+A season can hold files of a best release beside files of another one. seadex-scout then looks at each file, also for an entry compared on its own episodes. A file is at best when its size or its group is that of a best release. When the best releases have every episode of the other files, those episodes could be better. The finding and the report row then name them, such as `S01E01-E13`, and give the group and the verdict of their files alone.
+
+In doubt, the season stays at best. That happens in these cases:
+
+- One of those episodes is in no best release. A release counts only when every episode file has a clear number in its name, no number comes twice, and all are of one season. Specials beside them do not matter.
+- The size or the group of one of the other files is unknown.
+- Sonarr ties one of the series' files to no episode.
+
+A finding needs best releases you can get for all of those episodes. The report row does not.
 
 ### Revisions
 
