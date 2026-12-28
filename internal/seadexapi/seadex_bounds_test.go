@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"unsafe"
@@ -391,5 +392,225 @@ func TestFetchEntriesBoundsDecodeFailureDiagnostic(t *testing.T) {
 	// this pinned to the budget rather than to the exact wording.
 	if len(msg) > 4*maxLoggedDecodeBytes {
 		t.Errorf("the diagnostic is %d bytes, want it bounded by the logged-decode cap", len(msg))
+	}
+}
+
+// TestFetchEntriesDecodeBoundsError pins the decode-layer bounds
+// json.Unmarshal could not provide: hostile array cardinality (more items than
+// perPage, or one item amplifying through its torrents, files or tags) and a
+// file name over its length or depth bound must refuse the page DURING the
+// bounded decode, with an error and a nil slice.
+func TestFetchEntriesDecodeBoundsError(t *testing.T) {
+	tests := []struct {
+		want  error
+		name  string
+		page  string
+		label string
+	}{
+		{
+			name: "many tiny items exceed perPage",
+			page: `{"totalPages":1,"items":[` +
+				repeatJSON(`{"alID":1,"expand":{"trs":[]}}`, perPage+1) + `]}`,
+			label: "page items",
+			want:  jsonx.ErrArrayCap,
+		},
+		{
+			name: "oversized torrents array in one item",
+			page: `{"totalPages":1,"items":[{"alID":1,"expand":{"trs":[` +
+				repeatJSON(`{}`, maxTorrentsPerEntry+1) + `]}}]}`,
+			label: "torrents per entry",
+			want:  jsonx.ErrArrayCap,
+		},
+		{
+			name: "oversized nested files array in one torrent",
+			page: `{"totalPages":1,"items":[{"alID":1,"expand":{"trs":[{"files":[` +
+				repeatJSON(`{}`, maxFilesPerTorrent+1) + `]}]}}]}`,
+			label: "files per torrent",
+			want:  jsonx.ErrArrayCap,
+		},
+		{
+			name: "oversized tags array in one torrent",
+			page: `{"totalPages":1,"items":[{"alID":1,"expand":{"trs":[{"tags":[` +
+				repeatJSON(`""`, maxTagsPerTorrent+1) + `]}]}}]}`,
+			label: "tags per torrent",
+			want:  jsonx.ErrArrayCap,
+		},
+		{
+			name:  "file name over the byte bound",
+			page:  fileNamePage(strings.Repeat("a", maxFileNameBytes+1)),
+			label: "file name",
+			want:  errFileNameBounds,
+		},
+		{
+			name:  "file name deeper than the depth bound",
+			page:  fileNamePage(strings.Repeat("a/", maxFileNameDepth) + "x.mkv"),
+			label: "file name",
+			want:  errFileNameBounds,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			fetchHostilePage(t, tc.page, tc.label, tc.want)
+		})
+	}
+}
+
+// fileNamePage is a one-entry page whose one torrent lists one file, name.
+func fileNamePage(name string) string {
+	return fmt.Sprintf(`{"totalPages":1,"items":[{"alID":1,"expand":{"trs":[{"files":[{"name":%q,"length":1}]}]}}]}`, name)
+}
+
+// TestDecodePageFileNameBounds pins the file-name policy at its edges, in
+// the test's own numbers: 4096 bytes (not runes) and 16 components counted by
+// raw slashes (before any cleaning) decode; one byte or one slash more
+// refuses the page.
+func TestDecodePageFileNameBounds(t *testing.T) {
+	deepest := strings.Repeat("d/", 15) + "x.mkv"
+	longest := strings.Repeat("b", 4096)
+	wide := strings.Repeat("\u00e9", 2048)
+	for _, name := range []string{deepest, longest, wide} {
+		list, _, err := decodePage([]byte(fileNamePage(name)), maxPageElements)
+		if err != nil {
+			t.Fatalf("decodePage(%d bytes, %d slashes) = %v, want it decoded", len(name), strings.Count(name, "/"), err)
+		}
+		if got := list.Items[0].Expand.Trs[0].Files[0].Name; got != name {
+			t.Errorf("decoded name is %d bytes, want the %d-byte name", len(got), len(name))
+		}
+	}
+	doubled := strings.Repeat("d/", 14) + "d//x.mkv"
+	for _, name := range []string{"d/" + deepest, "/" + deepest, doubled, longest + "b", wide + "\u00e9"} {
+		_, _, err := decodePage([]byte(fileNamePage(name)), maxPageElements)
+		if !errors.Is(err, errFileNameBounds) {
+			t.Errorf("decodePage(%d bytes, %d slashes) = %v, want errFileNameBounds", len(name), strings.Count(name, "/"), err)
+		}
+	}
+}
+
+// filesPage is a one-entry page whose one torrent carries the given JSON
+// "files" members, in order, each a list of raw JSON file objects.
+func filesPage(lists ...[]string) string {
+	members := make([]string, len(lists))
+	for i, files := range lists {
+		members[i] = `"files":[` + strings.Join(files, ",") + `]`
+	}
+	return `{"totalPages":1,"items":[{"alID":1,"expand":{"trs":[{` + strings.Join(members, ",") + `}]}}]}`
+}
+
+// named is one JSON file object per name, each of length 1.
+func named(names ...string) []string {
+	files := make([]string, len(names))
+	for i, name := range names {
+		files[i] = fmt.Sprintf(`{"name":%q,"length":1}`, name)
+	}
+	return files
+}
+
+// namesOf is n distinct names of size bytes each, spelled with letter.
+func namesOf(n, size int, letter string) []string {
+	names := make([]string, n)
+	for i := range names {
+		stem := fmt.Sprintf("%06d", i)
+		names[i] = stem + strings.Repeat(letter, size-len(stem))
+	}
+	return names
+}
+
+// TestDecodePageTorrentFileBounds pins the per-torrent bounds at their edges,
+// in the test's own numbers: 2048 files and 131072 decoded name bytes (not
+// runes, not escaped wire bytes) decode; one file or one byte more refuses
+// the page. Each "files" member is checked over the list it leaves.
+func TestDecodePageTorrentFileBounds(t *testing.T) {
+	full := named(namesOf(32, 4096, "n")...)
+	over := append(slices.Clone(full), named("x")...)
+	// 32 names of 2048 escaped e-acutes: 4096 decoded bytes and 12288 wire
+	// bytes each.
+	escaped := slices.Repeat([]string{`{"name":"` + strings.Repeat(`\u00e9`, 2048) + `","length":1}`}, 32)
+	// A later member's objects without a name keep the name decoded into
+	// their slot by the earlier member (json.Unmarshal's semantics).
+	nameless := slices.Repeat([]string{`{"length":2}`}, 32)
+	accepted := []struct {
+		name  string
+		page  string
+		files int
+	}{
+		{"2048 files", filesPage(named(namesOf(2048, 8, "n")...)), 2048},
+		{"131072 name bytes", filesPage(full), 32},
+		{"131072 decoded bytes of escaped two-byte runes", filesPage(escaped), 32},
+		{"a later member shortens the list", filesPage(full, named("x")), 1},
+		{"a later member keeps the earlier names", filesPage(full, nameless), 32},
+	}
+	for _, tc := range accepted {
+		t.Run(tc.name, func(t *testing.T) {
+			list, _, err := decodePage([]byte(tc.page), maxPageElements)
+			if err != nil {
+				t.Fatalf("decodePage = %v, want it decoded", err)
+			}
+			if got := len(list.Items[0].Expand.Trs[0].Files); got != tc.files {
+				t.Errorf("decoded %d files, want %d", got, tc.files)
+			}
+		})
+	}
+	refused := []struct {
+		want error
+		name string
+		page string
+	}{
+		{jsonx.ErrArrayCap, "2049 files", filesPage(named(namesOf(2049, 8, "n")...))},
+		{errTorrentNameBytes, "131073 name bytes", filesPage(over)},
+		{errTorrentNameBytes, "131073 decoded bytes of escaped two-byte runes", filesPage(append(slices.Clone(escaped), named("x")...))},
+		{errTorrentNameBytes, "an earlier member over the bound", filesPage(over, named("x"))},
+		{errTorrentNameBytes, "a later member over the bound", filesPage(named("x"), over)},
+		{errTorrentNameBytes, "a later member adds a name to the kept ones", filesPage(full, append(slices.Clone(nameless), named("x")...))},
+	}
+	for _, tc := range refused {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, _, err := decodePage([]byte(tc.page), maxPageElements); !errors.Is(err, tc.want) {
+				t.Errorf("decodePage = %v, want errors.Is %v", err, tc.want)
+			}
+		})
+	}
+}
+
+// TestFetchEntriesTorrentNameBytesRefusal pins that a torrent over its name
+// byte bound fails the fetch with an error naming the bound and quoting none
+// of its names: two lists of equal counts and lengths but no name in common
+// give the same text.
+func TestFetchEntriesTorrentNameBytesRefusal(t *testing.T) {
+	var texts []string
+	for _, letter := range []string{"p", "Q"} {
+		page := filesPage(named(append(namesOf(32, 4096, letter), letter)...))
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprint(w, page)
+		}))
+		entries, err := NewClient(server.Client(), server.URL).FetchEntries(t.Context(), Options{})
+		server.Close()
+		if entries != nil || !errors.Is(err, errTorrentNameBytes) || !strings.Contains(err.Error(), "file names per torrent exceed 131072 bytes") {
+			t.Fatalf("FetchEntries = %d entries, %v; want nil and errTorrentNameBytes naming the bound", len(entries), err)
+		}
+		texts = append(texts, err.Error())
+	}
+	if texts[0] != texts[1] {
+		t.Errorf("the refusal text depends on the names: %q and %q", texts[0], texts[1])
+	}
+}
+
+// TestFetchEntriesFileNameRefusalQuotesNoName pins that the error an operator
+// sees for a refused file name carries none of it: two different names of
+// one length and depth give the same text.
+func TestFetchEntriesFileNameRefusalQuotesNoName(t *testing.T) {
+	var texts []string
+	for _, name := range []string{strings.Repeat("p/", 16) + "secret-one.mkv", strings.Repeat("q/", 16) + "SECRET-TWO.mkv"} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprint(w, fileNamePage(name))
+		}))
+		entries, err := NewClient(server.Client(), server.URL).FetchEntries(t.Context(), Options{})
+		server.Close()
+		if entries != nil || !errors.Is(err, errFileNameBounds) {
+			t.Fatalf("FetchEntries = %d entries, %v; want nil and errFileNameBounds", len(entries), err)
+		}
+		texts = append(texts, err.Error())
+	}
+	if texts[0] != texts[1] {
+		t.Errorf("the refusal text depends on the name: %q and %q", texts[0], texts[1])
 	}
 }
