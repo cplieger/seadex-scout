@@ -141,27 +141,26 @@ func projectReleases(feed []view.FeedOffering) []wire.CopyRelease {
 	return out
 }
 
-// projectGrab is rec with its derived state and download percentage, the
-// arr's own words through red.
-func projectGrab(red *arrtext.Redactor, rec *grablog.Record, progress *int) wire.GrabRecord {
-	state := grablog.StateOf(rec)
-	episodes, imported := grablog.Counts(rec)
+// projectGrab is g on the wire, the arr's own words through red.
+func projectGrab(red *arrtext.Redactor, g *grablog.Grab) wire.GrabRecord {
 	out := wire.GrabRecord{
-		ID: wire.FromStore[wire.RowID](rec.ID), Seq: wire.FromStore[wire.StoreSeq](rec.Seq), Arr: wire.Arr(rec.Arr), ALID: wire.ALID(rec.Copy.AniListID), Item: wire.SafeInt(rec.ItemID),
-		Source: wire.GrabSource(rec.Source), State: wire.GrabState(state), InProgress: grablog.InProgress(state),
-		Step: wire.GrabStep(rec.Step), Title: text(rec.Title), Indexer: text(rec.Indexer), Tier: rec.Tier,
-		CreatedAt: rec.CreatedAt, StateAt: rec.StateAt, GrabbedAt: timePtr(rec.GrabbedAt), EndedAt: timePtr(rec.EndedAt),
-		EndMessage: red.Text(rec.EndMessage), Baseline: rec.Baseline, Progress: convertPtr[wire.SafeInt](progress),
-		EpisodeCount: wire.Count(episodes), ImportedCount: wire.Count(imported),
+		ID: g.ID, Arr: wire.Arr(g.Copy.Arr), ALID: wire.ALID(g.Copy.AniListID), Item: wire.SafeInt(g.Item),
+		Source: wire.GrabSource(g.Source), State: wire.GrabState(g.State), InProgress: g.InProgress,
+		Title: text(g.Title), Indexer: text(g.Indexer), Tier: g.Tier, Message: red.Text(g.Message),
+		At: timePtr(g.At), GrabbedAt: timePtr(g.GrabbedAt), Progress: convertPtr[wire.SafeInt](g.Percent),
 	}
-	for _, m := range rec.StepMessage {
+	for _, m := range g.Messages {
 		out.StepMessage = append(out.StepMessage, red.Text(m))
 	}
-	for _, m := range rec.Attempt.Rejections {
-		out.Rejections = append(out.Rejections, red.Text(m))
-	}
-	if f, ok := wireFailure(red, &rec.Answer.Failure); ok {
-		out.Failure = &f
+	if a := g.Attempt; a != nil {
+		for _, m := range a.Rejections {
+			out.Rejections = append(out.Rejections, red.Text(m))
+		}
+		if a.Answer != nil {
+			if f, ok := wireFailure(red, &a.Answer.Failure); ok {
+				out.Failure = &f
+			}
+		}
 	}
 	return out
 }

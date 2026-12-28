@@ -7,7 +7,7 @@ import (
 
 	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/accounts"
-	"github.com/cplieger/seadex-scout/internal/store"
+	store "github.com/cplieger/seadex-scout/internal/boltstore"
 )
 
 // markTable is a test table the InitSeen of the tests writes, so a test

@@ -52,6 +52,8 @@ github.com/cplieger/go/slogx v1.2.0-dev.7 h1:w1zRNhg0aFCCrTi/9+YGujxMupS5P2RheXF
 github.com/cplieger/go/slogx v1.2.0-dev.7/go.mod h1:r0VpGqAAjjlX2zGtTlXxeA5LAku/UX0sKonsSUmTlYs=
 github.com/cplieger/go/sqlitestore v1.0.0-dev.1 h1:Gv+G8TzlIgtSqqHTjRkSuYUU3OSej2XTstKsJOxF+gY=
 github.com/cplieger/go/sqlitestore v1.0.0-dev.1/go.mod h1:PND6u/ytEMChWmVsSCu1RU2laQdm6rSgOjm9nWAM830=
+github.com/cplieger/go/sqlitestore v1.0.0-dev.2 h1:ROY3rrOcwKf4AqQ0HIUlseu4O5wOevVhlERBPA9pstk=
+github.com/cplieger/go/sqlitestore v1.0.0-dev.2/go.mod h1:PND6u/ytEMChWmVsSCu1RU2laQdm6rSgOjm9nWAM830=
 github.com/cplieger/go/sse/v2 v2.3.0-dev.28 h1:W7a1NZxvFlvcH5bMKTLjAPhtMIEKTFN71Vku10l/kA0=
 github.com/cplieger/go/sse/v2 v2.3.0-dev.28/go.mod h1:H57FNlz956K3cpn6NqvmQ+I0l9jYm19Izgkg6sieOW0=
 github.com/cplieger/go/sse/v3 v3.0.0-dev.21 h1:5+9yApE4dYARBXY1poYIeqVQ+oGDXsG6Cd1sa/8u9go=

@@ -53,6 +53,9 @@ func Restore(ctx context.Context, dir, backup string, withoutToday bool, o Optio
 // takes over from the file of today what a backup leaves out.
 func restored(o *Options) func(ctx context.Context, today, tx *sqlitestore.Tx) error {
 	return func(ctx context.Context, today, tx *sqlitestore.Tx) error {
+		if _, err := tx.ExecContext(ctx, emptied); err != nil {
+			return err
+		}
 		if rec := o.restoring; rec != nil {
 			if _, err := tx.ExecContext(ctx, "update meta set restored_at = ?, restored_backup = ?, restored_backup_at = ?, restore_told = 0",
 				MillisOf(rec.At), rec.Backup, MillisOrZero(rec.BackupAt)); err != nil {

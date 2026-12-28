@@ -25,8 +25,8 @@ func holdRemedy(class store.Reason) string {
 	switch class {
 	case store.ReasonFormat:
 		return "Start the build of seadex-scout that wrote the file, or restore a backup of this build."
-	case store.ReasonResetFailed:
-		return "Free space on /config and restart; if the store still cannot open, restore a backup or reset the store."
+	case store.ReasonUpdateFailed:
+		return "An update of the stored data did not go through, and nothing was changed. Free space on /config and restart; if the store still cannot open, start the build that wrote it, or restore a backup."
 	default:
 		return "Restore a backup or reset the store."
 	}

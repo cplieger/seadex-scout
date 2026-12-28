@@ -15,15 +15,15 @@ import (
 // SHA-256 over "httpwire tag\x00" and the epoch, the shape bolttable's
 // settingstore answers. Every open draws a new epoch, so a tag read before
 // a restart or a restore never matches after it.
-func rowTag(epoch [16]byte, version uint64) string {
+func rowTag(epoch string, version uint64) string {
 	return openToken(epoch) + "." + strconv.FormatUint(version, 10)
 }
 
 // openToken is the store open's half of a tag and of a list cursor's place.
-func openToken(epoch [16]byte) string {
+func openToken(epoch string) string {
 	h := sha256.New()
 	h.Write([]byte("httpwire tag\x00"))
-	h.Write(epoch[:])
+	h.Write([]byte(epoch))
 	return hex.EncodeToString(h.Sum(nil)[:8])
 }
 

@@ -254,15 +254,19 @@ func (*Tables) Above(r *store.ReadTx, p Place, limit int) ([]Record, error) {
 		store.MillisOf(p.At), int64(min(p.ID, math.MaxInt64)), limit)
 }
 
-// Since counts the runs finished after at that stand above p, and the
-// copies those after at removed.
-func (*Tables) Since(r *store.ReadTx, at time.Time, p Place) (total, above, removed int, err error) {
-	c, _, err := store.One(r, func(scan store.Scan) (c [3]int, err error) {
-		err = scan(&c[0], &c[1], &c[2])
-		return c, err
-	}, `select count(*), count(*) filter (where (finished_at, id) > (?2, ?3)), coalesce(sum(body ->> '$.finish.counts.removed'), 0)
-		from runs where finished_at > ?1`, store.MillisOrZero(at), store.MillisOf(p.At), int64(min(p.ID, math.MaxInt64)))
-	return c[0], c[1], c[2], err
+// Tally counts finished runs: all of them, those above and below a place,
+// and the copies they removed.
+type Tally struct{ Total, Above, Below, Removed int }
+
+// Tally counts the runs finished after since, against p.
+func (*Tables) Tally(r *store.ReadTx, since time.Time, p Place) (Tally, error) {
+	t, _, err := store.One(r, func(scan store.Scan) (t Tally, err error) {
+		err = scan(&t.Total, &t.Above, &t.Below, &t.Removed)
+		return t, err
+	}, `select count(*), count(*) filter (where (finished_at, id) > (?2, ?3)), count(*) filter (where (finished_at, id) < (?2, ?3)),
+		coalesce(sum(body ->> '$.finish.counts.removed'), 0)
+		from runs where finished_at > ?1`, store.MillisOrZero(since), store.MillisOf(p.At), int64(min(p.ID, math.MaxInt64)))
+	return t, err
 }
 
 // CloseInterrupted is the runs' part of the start transaction: it finishes

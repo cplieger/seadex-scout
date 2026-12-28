@@ -17,7 +17,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/seadex-scout/internal/accounts"
 	"github.com/cplieger/seadex-scout/internal/settings"
-	"github.com/cplieger/seadex-scout/internal/store"
+	store "github.com/cplieger/seadex-scout/internal/boltstore"
 )
 
 func defaultSecurity() settings.Security { return settings.DefaultOf[settings.Security]() }

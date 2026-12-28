@@ -1,12 +1,12 @@
 package server
 
 import (
+	"cmp"
 	"context"
 
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/activity"
 	"github.com/cplieger/seadex-scout/internal/arrtext"
-	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/wire"
@@ -19,45 +19,33 @@ func (rd *Reads) activity(ctx context.Context, c httpwire.Call[none, wire.Activi
 	}
 	out := wire.Activity{List: httpwire.List[wire.ActivityRow]{Items: []wire.ActivityRow{}}}
 	var p activity.Page
-	err = rd.read(ctx, &out.Envelope, func(r *store.ReadTx) error {
-		if q.SinceMark {
-			mark, serr := rd.mark(r, userIDOf(ctx))
-			if serr != nil {
-				return serr
+	err = rd.read(ctx, &out.Envelope, func(r *store.ReadTx) (err error) {
+		if c.Query.Since != nil {
+			mark, err := rd.mark(r, userIDOf(ctx))
+			if err != nil {
+				return err
 			}
-			q.Mark = mark.Seq
+			// Before the first mark nothing reads as new.
+			q.Since = new(cmp.Or(mark.At, rd.now()))
 		}
-		var rerr error
-		if p, rerr = rd.Activity.Read(r, &q); rerr != nil {
-			return rerr
-		}
-		out.Offset, out.Total, out.Totals = int64(p.Offset), int64(p.Total), activityTotals(p.Totals)
-		for i := range p.Rows {
-			row, rerr := rd.activityRow(r, &p.Rows[i])
-			if rerr != nil {
-				return rerr
-			}
-			out.Items = append(out.Items, row)
-		}
-		return nil
+		p, err = rd.Activity.Read(r, &q)
+		return err
 	})
 	if err != nil {
 		return out, err
+	}
+	out.Offset, out.Total = int64(p.Offset), int64(p.Total)
+	if p.Totals != nil {
+		out.Totals = &wire.ActivityTotals{Grabs: wire.Count(p.Totals.Grabs), CopiesRemoved: wire.Count(p.Totals.CopiesRemoved)}
+	}
+	for i := range p.Rows {
+		out.Items = append(out.Items, rd.activityRow(&p.Rows[i]))
 	}
 	if out.NextCursor, err = rd.sealPlace(c.SealNext, placeText(p.Next())); err != nil {
 		return out, err
 	}
 	out.PrevCursor, err = rd.sealPlace(c.SealPrev, placeText(p.Prev()))
 	return out, err
-}
-
-func activityTotals(t *activity.Totals) *wire.ActivityTotals {
-	if t == nil {
-		return nil
-	}
-	return &wire.ActivityTotals{
-		Grabs: wire.Count(t.Grabs), ProblemsOpen: wire.Count(t.ProblemsOpen), ProblemsEnded: wire.Count(t.ProblemsEnded), CopiesRemoved: wire.Count(t.CopiesRemoved),
-	}
 }
 
 func placeText(c *activity.Cursor) []byte {
@@ -70,7 +58,7 @@ func placeText(c *activity.Cursor) []byte {
 // activityQueryOf is c's page as the activity log reads it; the binder has
 // already held each field to its type and range.
 func (rd *Reads) activityQueryOf(c *httpwire.Call[none, wire.ActivityQuery, none, none]) (activity.Query, error) {
-	out := activity.Query{Limit: c.Limit, Backward: c.Backward, SinceMark: c.Query.Since != nil}
+	out := activity.Query{Limit: c.Limit, Backward: c.Backward}
 	for _, k := range c.Query.Kind {
 		out.Kinds = append(out.Kinds, activity.Kind(k))
 	}
@@ -86,28 +74,11 @@ func (rd *Reads) activityQueryOf(c *httpwire.Call[none, wire.ActivityQuery, none
 	return out, err
 }
 
-func (rd *Reads) activityRow(r *store.ReadTx, row *activity.Row) (wire.ActivityRow, error) {
-	out := wire.ActivityRow{Seq: wire.FromStore[wire.StoreSeq](row.Seq)}
-	switch row.Source {
-	case activity.SourceRun:
-		out.Kind, out.Run = wire.ActivityPass, projectRun(rd.redactor(), row.Run)
-	case activity.SourceProblem:
-		e := projectEpisode(rd.redactor(), row.Problem)
-		out.Kind, out.Problem = wire.ActivityProblem, &e
-	case activity.SourceGrab:
-		if b := row.Backfill; b != nil {
-			out.Kind, out.Backfill = wire.ActivityGrabBackfill, &wire.GrabBackfill{
-				At: b.At, Oldest: b.Oldest, Arr: wire.Arr(b.Arr), TopID: wire.FromStore[wire.RowID](b.TopID), Count: wire.Count(b.Count),
-			}
-			return out, nil
-		}
-		g, err := rd.grab(r, row.Grab)
-		if err != nil {
-			return out, err
-		}
-		out.Kind, out.Grab = wire.ActivityGrab, &g
+func (rd *Reads) activityRow(row *activity.Row) wire.ActivityRow {
+	if row.Run != nil {
+		return wire.ActivityRow{Kind: wire.ActivityPass, Run: projectRun(rd.redactor(), row.Run)}
 	}
-	return out, nil
+	return wire.ActivityRow{Kind: wire.ActivityGrab, Grab: new(projectGrab(rd.redactor(), row.Grab))}
 }
 
 // passKinds are the wire's names of the stored pass kinds.
@@ -137,12 +108,4 @@ func projectRun(red *arrtext.Redactor, rec *passes.Record) *wire.RunRow {
 		out.Skipped = append(out.Skipped, skip)
 	}
 	return out
-}
-
-func projectEpisode(red *arrtext.Redactor, e *healthstate.Episode) wire.ProblemEpisode {
-	return wire.ProblemEpisode{
-		Started: e.Started, Ended: timePtr(e.Ended), Component: e.Component, Arr: wire.Arr(e.Arr),
-		Reason: e.Reason, Condition: string(e.Condition), Worst: wire.HealthState(e.Worst), ID: wire.FromStore[wire.RowID](e.ID),
-		Failure: failurePtr(red, &e.Failure),
-	}
 }

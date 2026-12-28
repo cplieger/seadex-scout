@@ -2,12 +2,13 @@ package obs
 
 import (
 	"slices"
+	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/store"
 )
 
 // The problem classes, one shipped rule each.
@@ -153,14 +154,20 @@ type Tables struct {
 	Health   *healthstate.Tables
 	Settings *settings.Tables
 	KeysOff  func() []string
+	// Now is the clock a component's state is worked out at; nil is time.Now.
+	Now func() time.Time
 }
 
-// Read is problem_active's inputs but the store's own facts: the stored
-// ones as r holds them, and the keys the gates have turned off.
+// Read is problem_active's inputs but the store's own facts: the
+// stored ones as r holds them, and the keys the gates have turned off.
 func (t *Tables) Read(r *store.ReadTx) (*Inputs, error) {
 	in := &Inputs{}
+	now := time.Now()
+	if t.Now != nil {
+		now = t.Now()
+	}
 	var err error
-	if in.Conditions, err = t.Health.Conditions(r); err != nil {
+	if in.Conditions, err = t.Health.Conditions(r, now); err != nil {
 		return nil, err
 	}
 	if t.KeysOff != nil {

@@ -134,18 +134,18 @@ func (LibraryFilter) Bytes() (lo, hi int) { return 2, 11 }
 type ReleaseStatuses []ReleaseStatus
 
 // Count bounds a ReleaseStatuses for the generated decoder and the binder.
-func (ReleaseStatuses) Count() (lo, hi int) { return 1, 18 }
+func (ReleaseStatuses) Count() (lo, hi int) { return 1, 15 }
 
 // Set makes the filter a set: the binder sorts it and drops repeats, so a
 // page cursor opens under the same statuses in any order.
 func (ReleaseStatuses) Set() bool { return true }
 
-// ReleaseStatus is one status a copy line can show: a grab record state,
-// not_grabbed with no record, or unknown while its arr's history cannot be
+// ReleaseStatus is one status a copy line can show: a grab's state,
+// not_grabbed with no grab, or unknown while its arr's history cannot be
 // read.
 type ReleaseStatus string
 
-// ReleaseStatus values: not_grabbed, each grab record state, then unknown.
+// ReleaseStatus values: not_grabbed, each grab state, then unknown.
 const (
 	ReleaseNotGrabbed     ReleaseStatus = "not_grabbed"
 	ReleaseSending        ReleaseStatus = ReleaseStatus(GrabSending)
@@ -156,12 +156,9 @@ const (
 	ReleaseImportBlocked  ReleaseStatus = ReleaseStatus(GrabImportBlocked)
 	ReleaseDownloadFailed ReleaseStatus = ReleaseStatus(GrabDownloadFailed)
 	ReleaseNotInQueue     ReleaseStatus = ReleaseStatus(GrabNotInQueue)
-	ReleaseNeverQueued    ReleaseStatus = ReleaseStatus(GrabNeverQueued)
-	ReleaseUntracked      ReleaseStatus = ReleaseStatus(GrabUntracked)
 	ReleaseImported       ReleaseStatus = ReleaseStatus(GrabImported)
 	ReleaseFailed         ReleaseStatus = ReleaseStatus(GrabFailed)
 	ReleaseIgnored        ReleaseStatus = ReleaseStatus(GrabIgnored)
-	ReleaseReplaced       ReleaseStatus = ReleaseStatus(GrabReplaced)
 	ReleaseRefused        ReleaseStatus = ReleaseStatus(GrabRefused)
 	ReleaseNotSeen        ReleaseStatus = ReleaseStatus(GrabNotSeen)
 	ReleaseUnknown        ReleaseStatus = "unknown"
@@ -179,12 +176,9 @@ func (ReleaseStatus) Values() []string {
 		string(ReleaseImportBlocked),
 		string(ReleaseDownloadFailed),
 		string(ReleaseNotInQueue),
-		string(ReleaseNeverQueued),
-		string(ReleaseUntracked),
 		string(ReleaseImported),
 		string(ReleaseFailed),
 		string(ReleaseIgnored),
-		string(ReleaseReplaced),
 		string(ReleaseRefused),
 		string(ReleaseNotSeen),
 		string(ReleaseUnknown),

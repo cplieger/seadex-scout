@@ -13,7 +13,7 @@ import (
 	"github.com/cplieger/go/masked"
 	"github.com/cplieger/seadex-scout/internal/accounts"
 	"github.com/cplieger/seadex-scout/internal/settings"
-	"github.com/cplieger/seadex-scout/internal/store"
+	store "github.com/cplieger/seadex-scout/internal/boltstore"
 )
 
 var opAgeSessions = store.Op{Name: "test.age_sessions", Kind: store.KindAction}

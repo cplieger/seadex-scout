@@ -10,7 +10,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/seadex-scout/internal/accounts"
-	"github.com/cplieger/seadex-scout/internal/store"
+	store "github.com/cplieger/seadex-scout/internal/boltstore"
 )
 
 // files maps each store the contract was handed to its open file, so Reopen

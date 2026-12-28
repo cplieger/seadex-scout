@@ -151,35 +151,31 @@ type Dismissal struct {
 	ALID       ALID      `json:"al_id"`
 }
 
-// GrabRecord is one grab record with its derived state. Ends, grabbed and
-// progress fields are absent until they happen; Failure is the classified
-// arr failure an attempt's answer was chosen from. StepMessage, Rejections
-// and EndMessage are the arr's words.
+// GrabRecord is one grab of the last week as its arr's history and queue
+// show it, or an attempt of the web UI the arr shows no grab of. At is when
+// it got into State, absent for an older download the queue still lists.
+// Progress is the downloaded percentage. Failure is the classified arr
+// failure an attempt's answer was chosen from. Message, StepMessage and
+// Rejections are the arr's words: how the download ended, what its queue says
+// now, and why it would have refused the release.
 type GrabRecord struct {
-	CreatedAt     time.Time   `json:"created_at"`
-	StateAt       time.Time   `json:"state_at"`
-	GrabbedAt     *time.Time  `json:"grabbed_at,omitempty"`
-	EndedAt       *time.Time  `json:"ended_at,omitempty"`
-	Failure       *ArrFailure `json:"failure,omitempty"`
-	Progress      *SafeInt    `json:"progress,omitempty"`
-	Arr           Arr         `json:"arr"`
-	Source        GrabSource  `json:"source"`
-	State         GrabState   `json:"state"`
-	Step          GrabStep    `json:"step,omitzero"`
-	Title         string      `json:"title"`
-	Indexer       string      `json:"indexer,omitzero"`
-	Tier          string      `json:"tier,omitzero"`
-	EndMessage    string      `json:"end_message,omitzero"`
-	StepMessage   []string    `json:"step_message,omitempty"`
-	Rejections    []string    `json:"rejections,omitempty"`
-	ID            RowID       `json:"id"`
-	Seq           StoreSeq    `json:"seq"`
-	ALID          ALID        `json:"al_id,omitzero"`
-	Item          SafeInt     `json:"item,omitzero"`
-	EpisodeCount  Count       `json:"episode_count"`
-	ImportedCount Count       `json:"imported_count"`
-	InProgress    bool        `json:"in_progress"`
-	Baseline      bool        `json:"baseline"`
+	At          *time.Time  `json:"at,omitempty"`
+	GrabbedAt   *time.Time  `json:"grabbed_at,omitempty"`
+	Failure     *ArrFailure `json:"failure,omitempty"`
+	Progress    *SafeInt    `json:"progress,omitempty"`
+	ID          string      `json:"id"`
+	Arr         Arr         `json:"arr"`
+	Source      GrabSource  `json:"source"`
+	State       GrabState   `json:"state"`
+	Title       string      `json:"title"`
+	Indexer     string      `json:"indexer,omitzero"`
+	Tier        string      `json:"tier,omitzero"`
+	Message     string      `json:"message,omitzero"`
+	StepMessage []string    `json:"step_message,omitempty"`
+	Rejections  []string    `json:"rejections,omitempty"`
+	ALID        ALID        `json:"al_id,omitzero"`
+	Item        SafeInt     `json:"item,omitzero"`
+	InProgress  bool        `json:"in_progress"`
 }
 
 // CopyGrabs is one copy's grab records, newest first.

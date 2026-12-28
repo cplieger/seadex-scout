@@ -19,7 +19,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/sealed"
-	"github.com/cplieger/seadex-scout/internal/store"
+	store "github.com/cplieger/seadex-scout/internal/boltstore"
 )
 
 // InitSeen writes a new account's seen mark in tx, the mark's own write.

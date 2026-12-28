@@ -4,7 +4,6 @@
 package wire
 
 import (
-	"encoding/hex"
 	"reflect"
 	"time"
 )
@@ -16,7 +15,7 @@ const Version = 1
 // Position is the store state a full GET read from: the store's epoch, its
 // revision and the change sequence's head, all from one read transaction.
 type Position struct {
-	Epoch [16]byte
+	Epoch string
 	Rev   uint64
 	Seq   uint64
 }
@@ -34,12 +33,8 @@ type Envelope struct {
 // NewEnvelope returns the envelope of an answer read at p by the build named
 // build, at this package's [Version].
 func NewEnvelope(p Position, build string) Envelope {
-	return Envelope{StoreEpoch: StoreEpoch(p.Epoch), Rev: FromStore[StoreSeq](p.Rev), Seq: FromStore[StoreSeq](p.Seq), Wire: Version, Build: build}
+	return Envelope{StoreEpoch: p.Epoch, Rev: FromStore[StoreSeq](p.Rev), Seq: FromStore[StoreSeq](p.Seq), Wire: Version, Build: build}
 }
-
-// StoreEpoch is epoch as the wire carries it, lower-case hex, as a changed
-// frame names it.
-func StoreEpoch(epoch [16]byte) string { return hex.EncodeToString(epoch[:]) }
 
 // ArrFailure is one failed arr call's class with the fields that class
 // carries; wirespec declares it a union on Code, so a field of another class

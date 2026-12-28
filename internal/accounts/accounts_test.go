@@ -19,7 +19,7 @@ import (
 	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/sealed"
 	"github.com/cplieger/seadex-scout/internal/accounts"
-	"github.com/cplieger/seadex-scout/internal/store"
+	store "github.com/cplieger/seadex-scout/internal/boltstore"
 )
 
 var t0 = time.Date(2026, 11, 10, 9, 0, 0, 0, time.UTC)

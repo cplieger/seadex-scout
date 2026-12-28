@@ -40,7 +40,13 @@ type Grab struct {
 }
 
 // Grabs are the last week's grabs at one moment, newest first.
-type Grabs struct{ all []Grab }
+type Grabs struct {
+	heard map[string]bool
+	all   []Grab
+}
+
+// Heard reports whether arr answered its last read, so its grabs are known.
+func (g *Grabs) Heard(arr string) bool { return g.heard[arr] }
 
 // clockSlack is how far an arr's clock may lag this one's before a grab
 // reads as older than the attempt that asked for it.
@@ -68,8 +74,9 @@ func (l *Log) Read(r *store.ReadTx) (*Grabs, error) {
 	}
 	l.mu.RLock()
 	defer l.mu.RUnlock()
-	var g Grabs
+	g := Grabs{heard: map[string]bool{}}
 	for arr, ds := range l.arrs {
+		g.heard[arr] = true
 		for i := range ds {
 			g.all = append(g.all, grabOf(arr, &ds[i]))
 		}

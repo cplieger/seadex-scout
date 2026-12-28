@@ -10,7 +10,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/jsonx"
-	"github.com/cplieger/seadex-scout/internal/store"
+	store "github.com/cplieger/seadex-scout/internal/boltstore"
 )
 
 // txView is account.Tx over one transaction: a read for the Store's reads,

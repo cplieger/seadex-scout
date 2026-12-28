@@ -62,13 +62,12 @@ func Prune(statement string, kept time.Duration) RetainFunc {
 // pruneBatch is the most rows one retention write deletes.
 const pruneBatch = 1000
 
-// Check reads the whole file and logs each fault found in it; one makes
-// Damaged true.
-func (st *Store) Check(ctx context.Context) error {
-	faults, err := st.db.Check(ctx)
-	if err != nil {
+// Check reads the whole file and answers each fault found in it, logged
+// too; one makes Damaged true.
+func (st *Store) Check(ctx context.Context) (faults []string, err error) {
+	if faults, err = st.db.Check(ctx); err != nil {
 		st.noteDamage("check", err)
-		return err
+		return nil, err
 	}
 	for _, f := range faults {
 		slog.Error("the store's check found a fault", "fault", f)
@@ -76,5 +75,5 @@ func (st *Store) Check(ctx context.Context) error {
 	if len(faults) > 0 && st.damaged.CompareAndSwap(false, true) {
 		st.factsChanged()
 	}
-	return nil
+	return faults, nil
 }

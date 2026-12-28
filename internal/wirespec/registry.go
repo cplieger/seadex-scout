@@ -42,7 +42,6 @@ func Enums() []reflect.Type {
 		reflect.TypeFor[wire.DismissalOutcome](),
 		reflect.TypeFor[wire.ChangeKind](),
 		reflect.TypeFor[wire.GrabSource](),
-		reflect.TypeFor[wire.GrabStep](),
 		reflect.TypeFor[wire.GrabState](),
 		reflect.TypeFor[wire.OpenCheck](),
 		reflect.TypeFor[wire.OfferVerdict](),

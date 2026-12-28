@@ -5,9 +5,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/mapping"
+	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/view"
 )
 
@@ -30,7 +30,7 @@ func (s *Scout) PreviewOverride(ctx context.Context, st *StoreState, draft *mapp
 		if err != nil || !found {
 			return err
 		}
-		pol, err := st.policy(r, nil, policyHeld)
+		pol, err := st.policy(r)
 		if err != nil {
 			return err
 		}

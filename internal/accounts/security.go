@@ -11,7 +11,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/go/masked"
 	"github.com/cplieger/seadex-scout/internal/settings"
-	"github.com/cplieger/seadex-scout/internal/store"
+	store "github.com/cplieger/seadex-scout/internal/boltstore"
 )
 
 // ErrLastMethod matches a Security save refused because the owner would

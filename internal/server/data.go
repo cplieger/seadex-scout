@@ -50,17 +50,8 @@ func (dr *dataRoutes) verify(ctx context.Context, _ httpwire.Call[none, none, no
 	default:
 		return wire.StoreVerify{}, &httpwire.Error{Code: wire.CodeJobRunning, Message: "a store verify or backup download is running"}
 	}
-	rep, err := dr.rd.Store.Inspect(ctx)
-	if err != nil {
-		return wire.StoreVerify{}, err
-	}
-	out := wire.StoreVerify{Mismatches: []wire.StoreMismatch{}}
-	for _, m := range rep.Mismatches {
-		out.Mismatches = append(out.Mismatches, wire.StoreMismatch{
-			Name: m.Name, Missing: wire.Count(m.Missing), Extra: wire.Count(m.Extra), Undecodable: wire.Count(m.Undecodable),
-		})
-	}
-	return out, nil
+	faults, err := dr.rd.Store.Check(ctx)
+	return wire.StoreVerify{Faults: append([]string{}, faults...)}, err
 }
 
 // backup streams a snapshot of the store taken now as an attachment.

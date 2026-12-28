@@ -8,7 +8,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/seadex-scout/internal/accounts"
-	"github.com/cplieger/seadex-scout/internal/store"
+	store "github.com/cplieger/seadex-scout/internal/boltstore"
 )
 
 // BenchmarkPruneAuthFailuresKeep times the prune's scan over rule 15's bound

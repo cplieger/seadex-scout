@@ -8,7 +8,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/finding"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
@@ -21,7 +20,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
-	"github.com/cplieger/seadex-scout/internal/tagfilter"
 	"github.com/cplieger/seadex-scout/internal/triage"
 	"github.com/cplieger/seadex-scout/internal/view"
 )
@@ -38,12 +36,10 @@ var ErrSaveRefused = errors.New("state save refused: the last state load failed"
 // concurrent use: the executor runs one pass at a time. A save's re-judge
 // may read the policy beside it.
 type StoreState struct {
-	t         StoreTables
-	loadErr   error
-	db        *store.Store
-	filters   heldRead[filtersRead]
-	overrides heldRead[overrideSet]
-	mem       State
+	t       StoreTables
+	loadErr error
+	db      *store.Store
+	mem     State
 }
 
 var _ StateStore = (*StoreState)(nil)
@@ -85,13 +81,7 @@ type AlertScope struct {
 
 // NewStoreState returns the StateStore over db's tables t.
 func NewStoreState(db *store.Store, t StoreTables) *StoreState {
-	return &StoreState{
-		db: db, t: t,
-		filters: newHeldRead("settings: the Filters part is unreadable; the one last read stays applied",
-			func(f *filtersRead) uint64 { return f.version }),
-		overrides: newHeldRead("override records unreadable; the ones last read stay applied",
-			func(o *overrideSet) uint64 { return o.version }),
-	}
+	return &StoreState{db: db, t: t}
 }
 
 // Load reads the stored catalogue, library, mapping cache and memo, and adds
@@ -102,11 +92,10 @@ func NewStoreState(db *store.Store, t StoreTables) *StoreState {
 func (s *StoreState) Load(ctx context.Context) (State, error) {
 	st := s.memory()
 	err := s.db.View(ctx, func(r *store.ReadTx) error {
-		meta, _, err := s.t.Inputs.CatalogueMetaOf(r)
-		if err != nil {
+		var err error
+		if st.StoredCatalogueAt, err = s.t.Inputs.CatalogueFetchedAt(r); err != nil {
 			return err
 		}
-		st.StoredCatalogueAt = meta.FetchedAt
 		if st.StoredCatalogue, err = s.t.Inputs.Catalogue(r); err != nil {
 			return err
 		}
@@ -122,7 +111,7 @@ func (s *StoreState) Load(ctx context.Context) (State, error) {
 		}
 		st.Library.Items = append(st.Library.Items, items...)
 		st.SkippedArrs = off
-		if st.Policy, err = s.policy(r, nil, policyHeld); err != nil {
+		if st.Policy, err = s.policy(r); err != nil {
 			return err
 		}
 		return s.loadStreaks(r, &st)
@@ -137,8 +126,7 @@ func (s *StoreState) Load(ctx context.Context) (State, error) {
 
 // Save writes st in one transaction, the publish: when a settings save
 // committed since Load read st.Policy, only st.Run's finish (st.Overtaken);
-// else, unless st.KeepInputs, st's inputs (the catalogue fetch with the tag
-// census of the catalogue it leaves, each arr's library but
+// else, unless st.KeepInputs, st's inputs (the catalogue fetch, each arr's library but
 // st.SkippedArrs', the mapping cache and memo), the judgement st.Judge makes
 // under the policy the transaction holds, and st.Feed. A retried st decides
 // again (State.attempt); the in-memory fields change only once it committed.
@@ -164,7 +152,7 @@ func (s *StoreState) Save(ctx context.Context, st *State) error {
 
 // publish is Save's transaction over att, one attempt at its state.
 func (s *StoreState) publish(ctx context.Context, tx *store.Tx, att *State) error {
-	pol, err := s.policy(tx.Read(), tx.AfterCommit, policyHeld)
+	pol, err := s.policy(tx.Read())
 	if err != nil {
 		return err
 	}
@@ -269,19 +257,17 @@ func (s *StoreState) dropGone(tx *store.Tx, cw copyWriter, gone []arrwalk.ItemRe
 }
 
 // storedLibrary reads through r the stored library items of each arr the
-// Connections part r holds enables, or of every arr while that part does
-// not decode, and names the arrs it left out. A disabled arr's rows judge
+// Connections part r holds enables and names the arrs it left out. A disabled arr's rows judge
 // no copy.
 func (s *StoreState) storedLibrary(r *store.ReadTx) ([]library.Item, []string, error) {
 	conn, err := s.t.Settings.Connections(r)
-	corrupt := errors.Is(err, bolttable.ErrCorrupt)
-	if err != nil && !corrupt {
+	if err != nil {
 		return nil, nil, err
 	}
 	var items []library.Item
 	var off []string
 	for _, arr := range libraryArrs(nil) {
-		if !corrupt && !conn.Enabled(arr) {
+		if !conn.Enabled(arr) {
 			off = append(off, arr)
 			continue
 		}
@@ -295,7 +281,7 @@ func (s *StoreState) storedLibrary(r *store.ReadTx) ([]library.Item, []string, e
 }
 
 // writeJudgement writes j, keeping a copy from the finish time of the last
-// finished run as runs_latest holds it, and reports what it wrote. Before
+// finished run, and reports what it wrote. Before
 // any stored finish a kept copy is kept from j.Now.
 func (s *StoreState) writeJudgement(tx *store.Tx, cw copyWriter, j *Judgement) (written, error) {
 	l, err := s.t.Runs.Latest(tx.Read())
@@ -381,23 +367,23 @@ func (s *StoreState) observe(tx *store.Tx, st *State) error {
 	o, h := &st.Observed, s.t.Health
 	now := o.At
 	if o.SeaDex != nil {
-		if _, err := h.ObserveSeaDex(tx, *o.SeaDex, now); err != nil {
+		if err := h.ObserveSeaDex(tx, *o.SeaDex, now); err != nil {
 			return err
 		}
 	}
 	if o.AniList != nil {
-		if _, err := h.ObserveAniList(tx, *o.AniList, now); err != nil {
+		if err := h.ObserveAniList(tx, *o.AniList, now); err != nil {
 			return err
 		}
 	}
 	if o.Mapping != nil {
-		if _, err := h.ObserveMapping(tx, o.Mapping, now); err != nil {
+		if err := h.ObserveMapping(tx, *o.Mapping, now); err != nil {
 			return err
 		}
 	}
 	for i := range o.Arrs {
 		a := &o.Arrs[i]
-		if _, err := h.ObserveArr(tx, a.Arr, a.Facts, a.Failure, now); err != nil {
+		if err := h.ObserveArr(tx, a.Arr, &a.Facts, a.Failure, now); err != nil {
 			return err
 		}
 	}
@@ -425,30 +411,16 @@ func (s *StoreState) saveInputs(tx *store.Tx, st *State) error {
 	return s.t.Inputs.ReplaceMemo(tx, &st.Memo)
 }
 
-// saveCatalogue writes c and recounts the tag census over the catalogue as
-// stored after the write: a window rewrites only some entries, so the
-// stored ones it left are counted too.
+// saveCatalogue writes c.
 func (s *StoreState) saveCatalogue(tx *store.Tx, c *CatalogueFetch) error {
 	if c == nil {
 		return nil
 	}
-	entries := c.Entries
 	if c.Window {
-		changed, err := s.t.Inputs.PutEntries(tx, c.Entries)
-		if err != nil || !changed {
-			return err
-		}
-		if entries, err = s.t.Inputs.Catalogue(tx.Read()); err != nil {
-			return err
-		}
-	} else if err := s.t.Inputs.ReplaceCatalogue(tx, c.Entries, 0, c.FetchedAt); err != nil {
+		_, err := s.t.Inputs.PutEntries(tx, c.Entries)
 		return err
 	}
-	f, err := s.filters.read(tx.AfterCommit, policyHeld, func() (filtersRead, error) { return s.readFilters(tx.Read()) })
-	if err != nil {
-		return err
-	}
-	return s.t.Inputs.ApplyCensus(tx, tagCensus(entries), f.filters.NamesTag, c.FetchedAt)
+	return s.t.Inputs.ReplaceCatalogue(tx, c.Entries, c.FetchedAt)
 }
 
 // goneOf is the one gone decision of st, in the identity form each ledger
@@ -479,27 +451,9 @@ func saveFeed(tx *store.Tx, st *State, gone inputs.Gone, full bool) error {
 	return st.Feed.Write(tx, prune)
 }
 
-// tagCensus is entries' tag census as the store keeps it.
-func tagCensus(entries []seadex.Entry) []inputs.TagCount {
-	counts := tagfilter.Census(func(yield func([]string) bool) {
-		for i := range entries {
-			for j := range entries[i].Torrents {
-				if !yield(entries[i].Torrents[j].Tags) {
-					return
-				}
-			}
-		}
-	})
-	out := make([]inputs.TagCount, 0, len(counts))
-	for _, c := range counts {
-		out = append(out, inputs.TagCount{Tag: c.Key, Label: c.Label, Torrents: c.Torrents})
-	}
-	return out
-}
-
 // saveLibrary replaces each arr's stored items with the ones snap holds,
 // and its tag list where the walk read one, but for the skipped arrs. An
-// arr with no item and no stored walk gets no meta row.
+// arr with no item and no stored walk stays unstored.
 func (s *StoreState) saveLibrary(tx *store.Tx, snap *library.Snapshot, skipped []string) error {
 	byArr := map[string][]library.Item{}
 	for i := range snap.Items {
@@ -521,7 +475,7 @@ func (s *StoreState) saveLibrary(tx *store.Tx, snap *library.Snapshot, skipped [
 // nothing.
 func (s *StoreState) saveArrLibrary(tx *store.Tx, arr string, items []library.Item, tags map[string][]string) error {
 	if len(items) == 0 {
-		_, found, err := s.t.Inputs.LibraryMetaOf(tx.Read(), arr)
+		_, found, err := s.t.Inputs.LibraryTags(tx.Read(), arr)
 		if err != nil || !found {
 			return err
 		}

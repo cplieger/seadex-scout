@@ -1,11 +1,9 @@
 package scout
 
 import (
-	"errors"
 	"maps"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/feedscope"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/store"
@@ -29,16 +27,13 @@ func (s *Scout) observeProwlarr(o *Observed) {
 }
 
 // observeProwlarr writes each scope in facts the Indexer part tx holds sets
-// a Torznab URL for; while that part cannot be read it writes none.
+// a Torznab URL for.
 func (s *StoreState) observeProwlarr(tx *store.Tx, facts map[string]healthstate.ProwlarrFacts, now time.Time) error {
 	if len(facts) == 0 {
 		return nil
 	}
 	ix, err := s.t.Settings.Indexer(tx.Read())
-	switch {
-	case errors.Is(err, bolttable.ErrCorrupt):
-		return nil
-	case err != nil:
+	if err != nil {
 		return err
 	}
 	for _, scope := range ix.Trackers() {
@@ -46,7 +41,7 @@ func (s *StoreState) observeProwlarr(tx *store.Tx, facts map[string]healthstate.
 		if !ok {
 			continue
 		}
-		if _, err := s.t.Health.ObserveProwlarr(tx, scope, &f, now); err != nil {
+		if err := s.t.Health.ObserveProwlarr(tx, scope, &f, now); err != nil {
 			return err
 		}
 	}

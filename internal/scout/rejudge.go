@@ -3,7 +3,6 @@ package scout
 import (
 	"context"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
@@ -20,8 +19,7 @@ type Rejudged struct {
 // tx holds, ends the dismissals the judgement makes stale, and rebuilds the
 // feed from the stored catalogue. It fetches nothing, so it is safe beside a
 // running pass, and touches none of the scout's per-pass state; with no
-// stored catalogue it judges nothing. Over a corrupt policy table it answers
-// the ErrCorrupt naming it, so the save is refused.
+// stored catalogue it judges nothing.
 func (s *Scout) Rejudge(tx *store.Tx, st *StoreState) (Rejudged, error) {
 	// A transaction's body runs to its end once begun, so the judging has
 	// nothing to cancel.
@@ -31,7 +29,7 @@ func (s *Scout) Rejudge(tx *store.Tx, st *StoreState) (Rejudged, error) {
 	if err != nil || !found {
 		return Rejudged{}, err
 	}
-	pol, err := st.policy(r, tx.AfterCommit, policyStrict)
+	pol, err := st.policy(r)
 	if err != nil {
 		return Rejudged{}, err
 	}
@@ -81,11 +79,9 @@ func (s *StoreState) storedInputs(r *store.ReadTx) (in storedInputs, found bool,
 		return storedInputs{}, false, err
 	}
 	if sd.CatalogueFailures > 0 {
-		meta, _, err := s.t.Inputs.CatalogueMetaOf(r)
-		if err != nil {
+		if in.staleAt, err = s.t.Inputs.CatalogueFetchedAt(r); err != nil {
 			return storedInputs{}, false, err
 		}
-		in.staleAt = meta.FetchedAt
 	}
 	return in, true, nil
 }

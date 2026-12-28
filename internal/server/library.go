@@ -14,6 +14,7 @@ import (
 	"github.com/cplieger/go/errcode"
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/copyquery"
+	"github.com/cplieger/seadex-scout/internal/grablog"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/triage"
 	"github.com/cplieger/seadex-scout/internal/view"
@@ -59,19 +60,24 @@ func (rd *Reads) readLibrary(ctx context.Context, r *store.ReadTx, f *wire.Libra
 	if out.dismissals, err = rd.Triage.Dismissals(r); err != nil {
 		return out, err
 	}
-	var rerr error
+	altTitles := map[view.Key][]string{}
+	if q.Q != "" {
+		for _, arr := range arrs {
+			items, err := rd.Inputs.Library(r, string(arr))
+			if err != nil {
+				return out, err
+			}
+			for i := range items {
+				altTitles[view.Key{Arr: items[i].Arr, AniListID: items[i].ArrID}] = items[i].AltTitles
+			}
+		}
+	}
 	eachErr := rd.View.Each(r, func(k view.Key, c *view.Copy) bool {
 		out.copies[k] = *c
 		row := rowOf(k, c)
 		_, row.Dismissed = out.dismissals[k]
 		_, row.Ignored = ignored[k.AniListID]
-		if q.Q != "" {
-			it, _, err := rd.Inputs.LibraryItem(r, k.Arr, c.Item)
-			if rerr = err; err != nil {
-				return false
-			}
-			row.AltTitles = it.AltTitles
-		}
+		row.AltTitles = altTitles[view.Key{Arr: k.Arr, AniListID: c.Item}]
 		out.rows = append(out.rows, row)
 		return true
 	})
@@ -229,8 +235,12 @@ func (rd *Reads) libraryPage(ctx context.Context, r *store.ReadTx, c *httpwire.C
 		page, offset, total = copyquery.Page(lib.rows, &lib.q, nil, false, c.Limit)
 	}
 	out.Offset, out.Total = int64(offset), int64(total)
+	grabs, err := rd.Grabs.Read(r)
+	if err != nil {
+		return nil, err
+	}
 	for i := range page {
-		item, err := rd.libraryCopy(r, &lib, &page[i])
+		item, err := rd.libraryCopy(r, grabs, &lib, &page[i])
 		if err != nil {
 			return nil, err
 		}
@@ -239,10 +249,10 @@ func (rd *Reads) libraryPage(ctx context.Context, r *store.ReadTx, c *httpwire.C
 	return page, nil
 }
 
-func (rd *Reads) libraryCopy(r *store.ReadTx, lib *libraryRead, row *copyquery.Row) (wire.LibraryCopy, error) {
+func (rd *Reads) libraryCopy(r *store.ReadTx, grabs *grablog.Grabs, lib *libraryRead, row *copyquery.Row) (wire.LibraryCopy, error) {
 	k := rowKey(row)
 	cp := lib.copies[k]
-	wc, err := rd.copy(r, k, &cp)
+	wc, err := rd.copy(r, grabs, k, &cp)
 	out := wire.LibraryCopy{Copy: wc, New: copyquery.IsNew(row, lib.q.Mark)}
 	if d, ok := lib.dismissals[k]; ok {
 		out.Dismissal = &wire.CopyDismissal{

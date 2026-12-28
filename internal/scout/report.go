@@ -5,9 +5,9 @@ import (
 	"errors"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/passes"
+	"github.com/cplieger/seadex-scout/internal/store"
 )
 
 // SkipReason is why a full check skipped an arr.
@@ -82,7 +82,7 @@ func (s *Scout) Run(ctx context.Context, req passes.Request) Report {
 		rep.Degraded, rep.Reevaluate = passes.ReasonSettingsChanged, true
 	case !rep.Failed:
 		rep.Degraded = s.degraded
-	case errors.Is(s.saveErr, bolttable.ErrCorrupt):
+	case errors.Is(s.saveErr, store.ErrDamaged):
 		rep.Reason = passes.ReasonStoreCorrupt
 	}
 	return rep

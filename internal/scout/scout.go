@@ -17,7 +17,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/textsafe"
 	"github.com/cplieger/seadex-scout/internal/align"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
@@ -899,7 +898,7 @@ func (s *Scout) recordSeaDexFetch(ctx context.Context, st *State, errs cycleOutc
 // pass's catalogue fetch failed, and the quick check's two latches, each
 // escalated once it spans latchTicks.
 func (s *Scout) seadexFacts(st *State, failed bool) *healthstate.SeaDexFacts {
-	f := s.SeaDexLatches(healthstate.SeaDexFacts{CatalogueFailures: st.SeadexFailures, Fetched: true, LastFailed: failed})
+	f := s.SeaDexLatches(healthstate.SeaDexFacts{CatalogueFailures: st.SeadexFailures, LastFailed: failed})
 	return &f
 }
 
@@ -1119,7 +1118,7 @@ func (s *Scout) save(ctx context.Context, st *State) bool {
 // its ERROR already (a write fault, the stop after one, or a corrupt row);
 // the pass's own failure is its pass finished line.
 func (c *core) warnUnlogged(msg string, err error) {
-	if errors.Is(err, bolttable.ErrCommit) || errors.Is(err, store.ErrStopping) || errors.Is(err, bolttable.ErrCorrupt) {
+	if errors.Is(err, store.ErrUnknown) || errors.Is(err, store.ErrStopping) || errors.Is(err, store.ErrDamaged) {
 		return
 	}
 	c.log.Warn(msg, "error", err)

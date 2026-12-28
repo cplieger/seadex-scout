@@ -108,21 +108,10 @@ type LogLevelSet struct {
 	Level LogLevel `json:"level"`
 }
 
-// StoreVerify answers POST /api/v1/store/verify: each table, index or counter
-// whose stored state differs from a rescan of its rows, none on a sound
-// store. The verify repairs nothing.
+// StoreVerify answers POST /api/v1/store/verify: each fault a read of the
+// whole store found, none in a sound one. The check repairs nothing.
 type StoreVerify struct {
-	Mismatches []StoreMismatch `json:"mismatches"`
-}
-
-// StoreMismatch is one mismatch, named namespace.name: Undecodable counts a
-// table's rows that do not decode, Missing and Extra an index's entries, and
-// a counter whose total differs counts one of each.
-type StoreMismatch struct {
-	Name        string `json:"name"`
-	Missing     Count  `json:"missing"`
-	Extra       Count  `json:"extra"`
-	Undecodable Count  `json:"undecodable"`
+	Faults []string `json:"faults"`
 }
 
 // SecretEntry is one stored secret's state and, in a save's answer, what

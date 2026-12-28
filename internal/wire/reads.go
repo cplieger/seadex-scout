@@ -32,34 +32,17 @@ type Activity struct {
 	Envelope
 }
 
-// ActivityRow is one activity row: a finished run, a problem episode, a
-// grab record or an arr's first history read, by Kind.
+// ActivityRow is one activity row: a finished run or a grab of the last
+// week, by Kind.
 type ActivityRow struct {
-	Run      *RunRow         `json:"run,omitempty"`
-	Problem  *ProblemEpisode `json:"problem,omitempty"`
-	Grab     *GrabRecord     `json:"grab,omitempty"`
-	Backfill *GrabBackfill   `json:"backfill,omitempty"`
-	Kind     ActivityKind    `json:"kind"`
-	Seq      StoreSeq        `json:"seq"`
-}
-
-// GrabBackfill is an arr's first history read: the Count grabs it recorded,
-// each listed only under entry=, written At, the earliest grabbed Oldest.
-// TopID is the row's place among its seq's grab records, as the cursor
-// names it.
-type GrabBackfill struct {
-	At     time.Time `json:"at"`
-	Oldest time.Time `json:"oldest"`
-	Arr    Arr       `json:"arr"`
-	TopID  RowID     `json:"top_id"`
-	Count  Count     `json:"count"`
+	Run  *RunRow      `json:"run,omitempty"`
+	Grab *GrabRecord  `json:"grab,omitempty"`
+	Kind ActivityKind `json:"kind"`
 }
 
 // ActivityTotals counts the rows above the owner's mark.
 type ActivityTotals struct {
 	Grabs         Count `json:"grabs"`
-	ProblemsOpen  Count `json:"problems_open"`
-	ProblemsEnded Count `json:"problems_ended"`
 	CopiesRemoved Count `json:"copies_removed"`
 }
 
@@ -106,20 +89,6 @@ type SkippedArr struct {
 	Reason  string      `json:"reason"`
 }
 
-// ProblemEpisode is one problem episode of a health component. Ended is
-// absent while it is open; Failure is set on an arr's.
-type ProblemEpisode struct {
-	Started   time.Time   `json:"started"`
-	Ended     *time.Time  `json:"ended,omitempty"`
-	Failure   *ArrFailure `json:"failure,omitempty"`
-	Component string      `json:"component"`
-	Arr       Arr         `json:"arr,omitzero"`
-	Reason    string      `json:"reason,omitzero"`
-	Condition string      `json:"condition,omitzero"`
-	Worst     HealthState `json:"worst"`
-	ID        RowID       `json:"id"`
-}
-
 // Health is GET /api/v1/health's answer: every component of the current
 // configuration, the notices that stand, and the executor's work.
 type Health struct {
@@ -158,37 +127,25 @@ type QueuedPass struct {
 // component's state. A store_restored notice carries the backup's time and
 // the keys it brought back.
 type Notice struct {
-	At       *time.Time    `json:"at,omitempty"`
-	BackupAt *time.Time    `json:"backup_at,omitempty"`
-	Kind     NoticeKind    `json:"kind"`
-	Keys     []RestoredKey `json:"keys,omitempty"`
-}
-
-// RestoredKey is a key a restored backup holds: its kind (api or feed),
-// name and creation time.
-type RestoredKey struct {
-	CreatedAt time.Time `json:"created_at"`
-	Kind      string    `json:"kind"`
-	Name      string    `json:"name"`
+	At       *time.Time `json:"at,omitempty"`
+	BackupAt *time.Time `json:"backup_at,omitempty"`
+	Kind     NoticeKind `json:"kind"`
 }
 
 // Component is one health component's state. ID is the string a client
-// passes back to GET /api/v1/health/{component}. Episode is its open problem
-// episode; Failure the arr failure behind an arr's state; Gate the state of
-// the upstream gate its calls go through, read when the answer is built;
-// Corrupt the tables holding a corrupt row, on the store component.
+// passes back to GET /api/v1/health/{component}. Failure is the arr
+// failure behind an arr's state, Gate the state of the upstream gate its
+// calls go through, read when the answer is built.
 type Component struct {
-	Since     *time.Time      `json:"since,omitempty"`
-	Episode   *ProblemEpisode `json:"episode,omitempty"`
-	Failure   *ArrFailure     `json:"failure,omitempty"`
-	Gate      *GateState      `json:"gate,omitempty"`
-	ID        string          `json:"id"`
-	Kind      ComponentKind   `json:"kind"`
-	Arr       Arr             `json:"arr,omitzero"`
-	State     HealthState     `json:"state"`
-	Reason    string          `json:"reason,omitzero"`
-	Condition string          `json:"condition,omitzero"`
-	Corrupt   []string        `json:"corrupt,omitempty"`
+	Since     *time.Time    `json:"since,omitempty"`
+	Failure   *ArrFailure   `json:"failure,omitempty"`
+	Gate      *GateState    `json:"gate,omitempty"`
+	ID        string        `json:"id"`
+	Kind      ComponentKind `json:"kind"`
+	Arr       Arr           `json:"arr,omitzero"`
+	State     HealthState   `json:"state"`
+	Reason    string        `json:"reason,omitzero"`
+	Condition string        `json:"condition,omitzero"`
 }
 
 // GateState is an upstream gate's state: its health, why it is not ok, and
@@ -211,17 +168,14 @@ type GatePool struct {
 	Reported  bool       `json:"reported"`
 }
 
-// HealthDetail is GET /api/v1/health/{component}'s answer: the component, its
-// problem episodes of the last 90 days newest first, and its kind's facts:
-// the series an arr's last walk could not read, SeaDex's census facts, a
-// Prowlarr scope's calls, or the credentials.
+// HealthDetail is GET /api/v1/health/{component}'s answer: the component and
+// its kind's facts: the series an arr's last walk could not read, a Prowlarr
+// scope's calls, or the credentials.
 type HealthDetail struct {
 	Walk        *ArrWalkDetail     `json:"walk,omitempty"`
-	SeaDex      *SeaDexDetail      `json:"seadex,omitempty"`
 	Prowlarr    *ProwlarrDetail    `json:"prowlarr,omitempty"`
 	Credentials *CredentialsDetail `json:"credentials,omitempty"`
 	Component   Component          `json:"component"`
-	Episodes    []ProblemEpisode   `json:"episodes"`
 	Envelope
 }
 
@@ -273,13 +227,6 @@ type CredentialSecret struct {
 	State      SecretState `json:"state"`
 	Upstream   string      `json:"upstream,omitzero"`
 	Verdict    KeyVerdict  `json:"verdict,omitzero"`
-}
-
-// SeaDexDetail is the SeaDex component's catalogue facts: TagsDropped
-// counts the least-used tags the stored tag census leaves out past its
-// row limit.
-type SeaDexDetail struct {
-	TagsDropped Count `json:"tags_dropped"`
 }
 
 // ArrWalkDetail is the series an arr's last walk could not fetch episodes
@@ -358,22 +305,20 @@ type FeedKey struct {
 	ID        FeedKeyID  `json:"id"`
 }
 
-// Tags is GET /api/v1/tags's answer: the SeaDex tag census, most used first,
+// Tags is GET /api/v1/tags's answer: how often SeaDex uses each tag now, most used first,
 // with every tag the filters name.
 type Tags struct {
 	Tags []Tag `json:"tags"`
 	Envelope
 }
 
-// Tag is one SeaDex tag. State is in_use, no_longer_used or, for a tag the
-// filters name that SeaDex has not listed, not_seen.
+// Tag is one SeaDex tag. State is in_use, or not_in_seadex for a tag the
+// filters name that no SeaDex release carries now.
 type Tag struct {
-	FirstSeen *time.Time `json:"first_seen,omitempty"`
-	GoneSince *time.Time `json:"gone_since,omitempty"`
-	Tag       string     `json:"tag"`
-	Label     string     `json:"label"`
-	State     TagState   `json:"state"`
-	Count     Count      `json:"count"`
+	Tag   string   `json:"tag"`
+	Label string   `json:"label"`
+	State TagState `json:"state"`
+	Count Count    `json:"count"`
 }
 
 // ArrTags is GET /api/v1/arr-tags's answer: the union of the arrs' tag lists

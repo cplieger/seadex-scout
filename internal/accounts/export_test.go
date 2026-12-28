@@ -13,7 +13,7 @@ import (
 	"github.com/cplieger/access/webauthn"
 	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/sealed"
-	"github.com/cplieger/seadex-scout/internal/store"
+	store "github.com/cplieger/seadex-scout/internal/boltstore"
 )
 
 type armedKey struct{}

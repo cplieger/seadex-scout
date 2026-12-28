@@ -81,6 +81,9 @@ func LineAttrs(ctx context.Context) []any {
 // down, and every later write and read is refused.
 var ErrUnknown = sqlitestore.ErrUnknown
 
+// ErrDamaged is a read or a write that met damage in the file.
+var ErrDamaged = sqlitestore.ErrDamaged
+
 // ErrStopping is every Write's and View's answer after an ErrUnknown.
 var ErrStopping = errors.New("store: stopping after a write whose end nobody knows")
 

@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"slices"
 	"time"
 
 	"github.com/cplieger/go/httpwire"
@@ -27,15 +26,14 @@ import (
 // Reads is what the read endpoints answer from. Every field but Feed,
 // Held, Hosts, Deadline and Now must be set before a read is served.
 type Reads struct {
-	Store     *store.Reader
+	Store     *store.Store
 	Inputs    *inputs.Tables
 	View      *view.Tables
 	Triage    *triage.Tables
-	Grabs     *grablog.Tables
+	Grabs     *grablog.Log
 	Runs      *passes.Tables
 	Settings  *settings.Tables
 	Overrides *overrides.Tables
-	FeedItems *indexer.Tables
 	Health    *healthstate.Tables
 	FeedKeys  *feedkeys.Tables
 	// Requests are what the Torznab feed's requests told since the start.
@@ -43,7 +41,7 @@ type Reads struct {
 	// Feed is the served Torznab snapshot; nil while the indexer is not set
 	// up.
 	Feed *indexer.Feed
-	// Activity is the activity log over the runs, problem and grab tables.
+	// Activity is the activity log over the runs and the grabs.
 	Activity *activity.Log
 	// Held reads the secrets the app holds now; nil holds none.
 	Held func() Held
@@ -103,9 +101,6 @@ func (rd *Reads) now() time.Time {
 	return time.Now()
 }
 
-// entryGrabs is how many of a copy's newest grab records the entry answers.
-const entryGrabs = 20
-
 // read runs fn in one read transaction and fills env from it, so an
 // answer's data and its position are one committed state.
 func (rd *Reads) read(ctx context.Context, env *wire.Envelope, fn func(r *store.ReadTx) error) error {
@@ -114,7 +109,7 @@ func (rd *Reads) read(ctx context.Context, env *wire.Envelope, fn func(r *store.
 		if err != nil {
 			return err
 		}
-		seq, err := rd.Store.SeqHead(r)
+		seq, err := r.SeqHead()
 		if err != nil {
 			return err
 		}
@@ -130,7 +125,7 @@ func (rd *Reads) mark(r *store.ReadTx, user string) (triage.Mark, error) {
 	if err != nil || found {
 		return m, err
 	}
-	m.Seq, err = rd.Store.SeqHead(r)
+	m.Seq, err = r.SeqHead()
 	return m, err
 }
 
@@ -168,28 +163,18 @@ func (rd *Reads) bootstrap(ctx context.Context, _ httpwire.Call[none, none, none
 	return out, err
 }
 
-// copy is c with its arr item's alternative titles and its current grab
-// record, read in r.
-func (rd *Reads) copy(r *store.ReadTx, k view.Key, c *view.Copy) (wire.Copy, error) {
+// copy is c with its arr item's alternative titles and its current grab in
+// grabs, read in r.
+func (rd *Reads) copy(r *store.ReadTx, grabs *grablog.Grabs, k view.Key, c *view.Copy) (wire.Copy, error) {
 	it, _, err := rd.Inputs.LibraryItem(r, k.Arr, c.Item)
 	if err != nil {
 		return wire.Copy{}, err
 	}
-	rec, found, err := rd.Grabs.Current(r, k)
-	if err != nil || !found {
-		return projectCopy(k, c, it.AltTitles, nil), err
+	cur, found := grabs.Current(k)
+	if !found {
+		return projectCopy(k, c, it.AltTitles, nil), nil
 	}
-	g, err := rd.grab(r, &rec)
-	return projectCopy(k, c, it.AltTitles, &g), err
-}
-
-func (rd *Reads) grab(r *store.ReadTx, rec *grablog.Record) (wire.GrabRecord, error) {
-	pct, found, err := rd.Grabs.Progress(r, rec.ID)
-	var progress *int
-	if found {
-		progress = &pct
-	}
-	return projectGrab(rd.redactor(), rec, progress), err
+	return projectCopy(k, c, it.AltTitles, new(projectGrab(rd.redactor(), &cur))), nil
 }
 
 var arrs = []wire.Arr{wire.ArrSonarr, wire.ArrRadarr}
@@ -226,6 +211,10 @@ func (rd *Reads) entry(ctx context.Context, c httpwire.Call[wire.EntryParams, no
 // entryArrs adds id's dismissals and copies to out, arr by arr, and reports
 // whether it found a dismissal.
 func (rd *Reads) entryArrs(r *store.ReadTx, id int, copies map[view.Key]view.Copy, out *wire.Entry) (bool, error) {
+	grabs, err := rd.Grabs.Read(r)
+	if err != nil {
+		return false, err
+	}
 	dismissed := false
 	for _, arr := range arrs {
 		k := view.Key{Arr: string(arr), AniListID: id}
@@ -235,7 +224,7 @@ func (rd *Reads) entryArrs(r *store.ReadTx, id int, copies map[view.Key]view.Cop
 		}
 		dismissed = dismissed || found
 		if cp, ok := copies[k]; ok {
-			if err := rd.entryCopy(r, k, &cp, out); err != nil {
+			if err := rd.entryCopy(r, grabs, k, &cp, out); err != nil {
 				return false, err
 			}
 		}
@@ -253,10 +242,10 @@ func (rd *Reads) entryDismissal(r *store.ReadTx, k view.Key, out *wire.Entry) (b
 	return true, nil
 }
 
-// entryCopy adds copy k to out with its arr item and its newest grab
-// records, and its current one when that is older than them.
-func (rd *Reads) entryCopy(r *store.ReadTx, k view.Key, c *view.Copy, out *wire.Entry) error {
-	wc, err := rd.copy(r, k, c)
+// entryCopy adds copy k to out with its arr item and its grabs, newest
+// first.
+func (rd *Reads) entryCopy(r *store.ReadTx, grabs *grablog.Grabs, k view.Key, c *view.Copy, out *wire.Entry) error {
+	wc, err := rd.copy(r, grabs, k, c)
 	if err != nil {
 		return err
 	}
@@ -269,16 +258,9 @@ func (rd *Reads) entryCopy(r *store.ReadTx, k view.Key, c *view.Copy, out *wire.
 		out.Items = append(out.Items, projectItem(&it))
 	}
 	g := wire.CopyGrabs{Arr: wire.Arr(k.Arr), Records: []wire.GrabRecord{}}
-	err = rd.Grabs.ByCopy(r, k, func(rec *grablog.Record) (bool, error) {
-		w, gerr := rd.grab(r, rec)
-		g.Records = append(g.Records, w)
-		return gerr == nil && len(g.Records) < entryGrabs, gerr
-	})
-	if err != nil {
-		return err
-	}
-	if wc.Grab != nil && !slices.ContainsFunc(g.Records, func(w wire.GrabRecord) bool { return w.ID == wc.Grab.ID }) {
-		g.Records = append(g.Records, *wc.Grab)
+	of := grabs.OfCopy(k)
+	for i := range of {
+		g.Records = append(g.Records, projectGrab(rd.redactor(), &of[i]))
 	}
 	if len(g.Records) > 0 {
 		out.Grabs = append(out.Grabs, g)

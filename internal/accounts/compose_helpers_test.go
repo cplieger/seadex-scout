@@ -20,7 +20,7 @@ import (
 	"github.com/cplieger/go/sealed"
 	"github.com/cplieger/seadex-scout/internal/accounts"
 	"github.com/cplieger/seadex-scout/internal/settings"
-	"github.com/cplieger/seadex-scout/internal/store"
+	store "github.com/cplieger/seadex-scout/internal/boltstore"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
 

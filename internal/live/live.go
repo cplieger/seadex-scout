@@ -13,9 +13,9 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/sse/v2"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
+	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/wire"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
@@ -96,28 +96,25 @@ func New(cfg Config) (*Live, error) {
 
 // SetEpoch names the open store's epoch, which every frame carries; no
 // frame is sent before it.
-func (l *Live) SetEpoch(epoch [16]byte) {
+func (l *Live) SetEpoch(epoch string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.epoch = wire.StoreEpoch(epoch)
+	l.epoch = epoch
 }
 
-// OnCommit sends the changed frame of one committed change; it never blocks.
-// A change naming no kind sends nothing. A change naming security_log
+// OnSaved sends the changed frame of one write; it never blocks. A write
+// that changed no topic sends nothing. One that changed the security log
 // reaches session streams in full and every other stream, at the same rev,
 // with its remaining kinds or not at all.
-func (l *Live) OnCommit(c bolttable.Change) {
-	kinds := kindsOfChange(c.Subjects)
-	if len(kinds) == 0 {
+func (l *Live) OnSaved(c store.Change) {
+	kinds := make([]wire.ChangeKind, 0, len(c.Topics))
+	for _, t := range c.Topics {
+		kinds = append(kinds, wire.ChangeKind(t))
+	}
+	if len(kinds) == 0 || c.Epoch == "" {
 		return
 	}
-	l.mu.Lock()
-	epoch := l.epoch
-	l.mu.Unlock()
-	if epoch == "" {
-		return
-	}
-	ch := wire.Changed{StoreEpoch: epoch, Kinds: kinds, Rev: wire.FromStore[wire.StoreSeq](c.Rev)}
+	ch := wire.Changed{StoreEpoch: c.Epoch, Kinds: kinds, Rev: wire.FromStore[wire.StoreSeq](c.Rev)}
 	if !slices.Contains(kinds, wire.KindSecurityLog) {
 		l.publish("", ch)
 		return
@@ -139,7 +136,7 @@ func (l *Live) StoreHealthChanged() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.facts()
-	if sameFacts(&now, &l.sent) {
+	if now == l.sent {
 		return
 	}
 	l.sent = now
@@ -149,32 +146,17 @@ func (l *Live) StoreHealthChanged() {
 	l.publish("", wire.Changed{StoreEpoch: l.epoch, Kinds: []wire.ChangeKind{wire.KindStoreHealth}})
 }
 
-// RunProgress sends the run_progress frame: the executor's queue or its
-// running pass's phase or step changed, which GET /api/v1/health's work reads.
-func (l *Live) RunProgress() {
+// Notify sends the frame of a kind whose facts live in memory, so no write
+// tells of them: run_progress for the executor's queue and its running
+// pass's step, gate_state for an upstream gate, a hold's end passing
+// included, and grabs for what the arrs said last.
+func (l *Live) Notify(kind wire.ChangeKind) {
 	l.mu.Lock()
 	epoch := l.epoch
 	l.mu.Unlock()
-	if epoch == "" {
-		return
+	if epoch != "" {
+		l.publish("", wire.Changed{StoreEpoch: epoch, Kinds: []wire.ChangeKind{kind}})
 	}
-	l.publish("", wire.Changed{StoreEpoch: epoch, Kinds: []wire.ChangeKind{wire.KindRunProgress}})
-}
-
-// GateState sends the gate_state frame: an upstream gate's state changed, a
-// hold's end passing included, which GET /api/v1/health's gates read.
-func (l *Live) GateState() {
-	l.mu.Lock()
-	epoch := l.epoch
-	l.mu.Unlock()
-	if epoch == "" {
-		return
-	}
-	l.publish("", wire.Changed{StoreEpoch: epoch, Kinds: []wire.ChangeKind{wire.KindGateState}})
-}
-
-func sameFacts(a, b *healthstate.StoreFacts) bool {
-	return a.BackupFailed == b.BackupFailed && slices.Equal(a.Corrupt, b.Corrupt)
 }
 
 // publish sends c on topic; "" reaches every stream.

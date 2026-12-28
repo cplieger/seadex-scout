@@ -11,7 +11,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/measure/v3"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
@@ -145,7 +144,7 @@ func (m *Metrics) collectProblems(ctx context.Context, e *measure.Emitter) error
 	if err != nil {
 		return err
 	}
-	in.Store = healthstate.StoreFactsOf(src.st.Reader())
+	in.Store = healthstate.StoreFactsOf(src.st)
 	known, active := Problems(in)
 	for _, p := range known {
 		v := 0.0

@@ -422,7 +422,6 @@ const (
 	KindGrabBatch   ChangeKind = "grab_batch"
 	KindRuns        ChangeKind = "runs"
 	KindHealth      ChangeKind = "health"
-	KindProblems    ChangeKind = "problems"
 	KindLastSeen    ChangeKind = "last_seen"
 	KindSettings    ChangeKind = "settings"
 	KindOverrides   ChangeKind = "overrides"
@@ -430,12 +429,12 @@ const (
 	KindSecurityLog ChangeKind = "security_log"
 	KindFeed        ChangeKind = "feed"
 	KindUpstream    ChangeKind = "upstream"
-	KindTags        ChangeKind = "tags"
 	KindArrTags     ChangeKind = "arr_tags"
 	// KindStoreHealth, KindRunProgress and KindGateState are the in-memory
 	// kinds, sent with no rev: they follow the store's in-memory health, the
 	// executor's queue and running pass, and the upstream gates' states, not
-	// a commit.
+	// a commit. KindGrabs is sent both ways, for the attempts and for what
+	// the arrs last said.
 	KindStoreHealth ChangeKind = "store_health"
 	KindRunProgress ChangeKind = "run_progress"
 	KindGateState   ChangeKind = "gate_state"
@@ -451,7 +450,6 @@ func (ChangeKind) Values() []string {
 		string(KindGrabBatch),
 		string(KindRuns),
 		string(KindHealth),
-		string(KindProblems),
 		string(KindLastSeen),
 		string(KindSettings),
 		string(KindOverrides),
@@ -459,7 +457,6 @@ func (ChangeKind) Values() []string {
 		string(KindSecurityLog),
 		string(KindFeed),
 		string(KindUpstream),
-		string(KindTags),
 		string(KindArrTags),
 		string(KindStoreHealth),
 		string(KindRunProgress),
@@ -482,28 +479,7 @@ func (GrabSource) Values() []string {
 	return []string{string(SourceUI), string(SourceFeed), string(SourceArr)}
 }
 
-// GrabStep is a grab's download step as the arr reports it.
-type GrabStep string
-
-// GrabStep values.
-const (
-	StepDownloading    GrabStep = "downloading"
-	StepDownloaded     GrabStep = "downloaded"
-	StepImportBlocked  GrabStep = "import_blocked"
-	StepDownloadFailed GrabStep = "download_failed"
-)
-
-// Values lists the GrabStep members in wire order.
-func (GrabStep) Values() []string {
-	return []string{
-		string(StepDownloading),
-		string(StepDownloaded),
-		string(StepImportBlocked),
-		string(StepDownloadFailed),
-	}
-}
-
-// GrabState is a grab record's state; grablog's states cross as these codes.
+// GrabState is a grab's state; grablog's states cross as these codes.
 type GrabState string
 
 // GrabState values.
@@ -516,12 +492,9 @@ const (
 	GrabImportBlocked  GrabState = "import_blocked"
 	GrabDownloadFailed GrabState = "download_failed"
 	GrabNotInQueue     GrabState = "not_in_queue"
-	GrabNeverQueued    GrabState = "never_queued"
-	GrabUntracked      GrabState = "untracked"
 	GrabImported       GrabState = "imported"
 	GrabFailed         GrabState = "failed"
 	GrabIgnored        GrabState = "ignored"
-	GrabReplaced       GrabState = "replaced"
 	GrabRefused        GrabState = "refused"
 	GrabNotSeen        GrabState = "not_seen"
 )
@@ -537,12 +510,9 @@ func (GrabState) Values() []string {
 		string(GrabImportBlocked),
 		string(GrabDownloadFailed),
 		string(GrabNotInQueue),
-		string(GrabNeverQueued),
-		string(GrabUntracked),
 		string(GrabImported),
 		string(GrabFailed),
 		string(GrabIgnored),
-		string(GrabReplaced),
 		string(GrabRefused),
 		string(GrabNotSeen),
 	}
@@ -612,19 +582,15 @@ type ActivityKind string
 
 // ActivityKind values.
 const (
-	ActivityPass         ActivityKind = "pass"
-	ActivityProblem      ActivityKind = "problem"
-	ActivityGrab         ActivityKind = "grab"
-	ActivityGrabBackfill ActivityKind = "grab_backfill"
+	ActivityPass ActivityKind = "pass"
+	ActivityGrab ActivityKind = "grab"
 )
 
 // Values lists the ActivityKind members in wire order.
 func (ActivityKind) Values() []string {
 	return []string{
 		string(ActivityPass),
-		string(ActivityProblem),
 		string(ActivityGrab),
-		string(ActivityGrabBackfill),
 	}
 }
 
@@ -633,14 +599,13 @@ type TagState string
 
 // TagState values.
 const (
-	TagInUse        TagState = "in_use"
-	TagNoLongerUsed TagState = "no_longer_used"
-	TagNotSeen      TagState = "not_seen"
+	TagInUse       TagState = "in_use"
+	TagNotInSeaDex TagState = "not_in_seadex"
 )
 
 // Values lists the TagState members in wire order.
 func (TagState) Values() []string {
-	return []string{string(TagInUse), string(TagNoLongerUsed), string(TagNotSeen)}
+	return []string{string(TagInUse), string(TagNotInSeaDex)}
 }
 
 // NoticeKind is a health notice's kind.

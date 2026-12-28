@@ -17,9 +17,9 @@ type OpenClass string
 
 // The open classes, store.classifyOpen's reasons.
 const (
-	ClassUnreadable  OpenClass = "store_unreadable"
-	ClassFormat      OpenClass = "store_format"
-	ClassResetFailed OpenClass = "store_reset_failed"
+	ClassUnreadable   OpenClass = "store_unreadable"
+	ClassFormat       OpenClass = "store_format"
+	ClassUpdateFailed OpenClass = "store_update_failed"
 )
 
 // LoopID names one work loop; health.loop.stalled logs it as loop_id.
@@ -54,7 +54,7 @@ var (
 		{LoopFeed, "the feed watch loop has stopped"},
 		{LoopStoreCare, "the store care loop has stopped"},
 	}
-	openClasses = []OpenClass{ClassUnreadable, ClassFormat, ClassResetFailed}
+	openClasses = []OpenClass{ClassUnreadable, ClassFormat, ClassUpdateFailed}
 )
 
 // otherSentence is listed while the class is one openClasses does not name.

@@ -8,13 +8,16 @@ import (
 
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/tagfilter"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
+// tags counts how often the stored catalogue's releases carry each tag, and
+// adds every tag the filters name that none carries.
 func (rd *Reads) tags(ctx context.Context, _ httpwire.Call[none, none, none, none]) (wire.Tags, error) {
 	out := wire.Tags{Tags: []wire.Tag{}}
 	err := rd.read(ctx, &out.Envelope, func(r *store.ReadTx) error {
-		stored, err := rd.Inputs.Tags(r)
+		entries, err := rd.Inputs.Catalogue(r)
 		if err != nil {
 			return err
 		}
@@ -22,22 +25,23 @@ func (rd *Reads) tags(ctx context.Context, _ httpwire.Call[none, none, none, non
 		if err != nil {
 			return err
 		}
-		have := make(map[string]bool, len(stored))
-		for i := range stored {
-			t := &stored[i]
-			have[t.Tag] = true
-			state := wire.TagInUse
-			if t.Torrents == 0 {
-				state = wire.TagNoLongerUsed
+		counts := tagfilter.Census(func(yield func([]string) bool) {
+			for i := range entries {
+				for j := range entries[i].Torrents {
+					if !yield(entries[i].Torrents[j].Tags) {
+						return
+					}
+				}
 			}
-			out.Tags = append(out.Tags, wire.Tag{
-				FirstSeen: timePtr(t.FirstSeen), GoneSince: timePtr(t.GoneSince),
-				Tag: text(t.Tag), Label: text(t.Label), State: state, Count: wire.Count(t.Torrents),
-			})
+		})
+		used := make(map[string]bool, len(counts))
+		for _, c := range counts {
+			used[c.Key] = true
+			out.Tags = append(out.Tags, wire.Tag{Tag: text(c.Key), Label: text(c.Label), State: wire.TagInUse, Count: wire.Count(c.Torrents)})
 		}
 		for tag := range f.ExcludeTags {
-			if !have[tag] {
-				out.Tags = append(out.Tags, wire.Tag{Tag: text(tag), Label: text(tag), State: wire.TagNotSeen})
+			if !used[tag] {
+				out.Tags = append(out.Tags, wire.Tag{Tag: text(tag), Label: text(tag), State: wire.TagNotInSeaDex})
 			}
 		}
 		return nil
@@ -60,11 +64,11 @@ func (rd *Reads) arrTags(ctx context.Context, _ httpwire.Call[none, none, none, 
 			if !conn.Enabled(string(arr)) {
 				continue
 			}
-			meta, _, merr := rd.Inputs.LibraryMetaOf(r, string(arr))
+			labels, _, merr := rd.Inputs.LibraryTags(r, string(arr))
 			if merr != nil {
 				return merr
 			}
-			addArrTags(&out, byLabel, arr, meta.Tags)
+			addArrTags(&out, byLabel, arr, labels)
 		}
 		return nil
 	})

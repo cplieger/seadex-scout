@@ -4,10 +4,10 @@ import (
 	"context"
 	"time"
 
-	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/seadexapi"
+	"github.com/cplieger/seadex-scout/internal/store"
 )
 
 // The TICK: one bounded recent-changes pass, the quick check. Run (report.go)

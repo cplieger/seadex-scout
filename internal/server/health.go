@@ -19,8 +19,7 @@ var (
 	credentialsComponent = healthstate.ComponentID(healthstate.KindCredentials, "")
 )
 
-// HealthList answers GET /api/v1/health: every stored component with its open
-// episode, every component nothing stored that its gate's state judges, the
+// HealthList answers GET /api/v1/health: every stored component, every component nothing stored that its gate's state judges, the
 // store's component, the notices and the executor's work.
 func (rd *Reads) HealthList(ctx context.Context, _ httpwire.Call[none, none, none, none]) (wire.Health, error) {
 	out := wire.Health{Components: []wire.Component{}, Notices: []wire.Notice{}, Work: rd.work()}
@@ -38,13 +37,13 @@ func (rd *Reads) HealthList(ctx context.Context, _ httpwire.Call[none, none, non
 // components adds every stored component, then every component g judges
 // that nothing stored and its gate holds in a known state.
 func (rd *Reads) components(r *store.ReadTx, g *healthstate.GateReads, out *wire.Health) error {
-	conds, err := rd.Health.Conditions(r)
+	conds, err := rd.Health.Conditions(r, rd.now())
 	if err != nil {
 		return err
 	}
 	stored := make(map[string]bool, len(conds))
 	for i := range conds {
-		c, err := rd.component(r, &conds[i], g)
+		c, err := rd.component(&conds[i], g)
 		if err != nil {
 			return err
 		}
@@ -112,15 +111,11 @@ func (rd *Reads) judge(id string, v healthstate.Verdict, g *healthstate.GateRead
 // store.NoticeKept.
 func (rd *Reads) storeNotices(r *store.ReadTx, out *wire.Health) error {
 	cutoff := rd.now().Add(-store.NoticeKept)
-	restore, found, err := rd.Store.LastRestore(r)
+	restore, found, err := r.LastRestore()
 	if err != nil || !found || !restore.At.After(cutoff) {
 		return err
 	}
-	n := wire.Notice{Kind: wire.NoticeStoreRestored, At: timePtr(restore.At), BackupAt: timePtr(restore.BackupAt)}
-	for _, k := range restore.Keys {
-		n.Keys = append(n.Keys, wire.RestoredKey{CreatedAt: k.CreatedAt, Kind: k.Kind, Name: text(k.Name)})
-	}
-	out.Notices = append(out.Notices, n)
+	out.Notices = append(out.Notices, wire.Notice{Kind: wire.NoticeStoreRestored, At: timePtr(restore.At), BackupAt: timePtr(restore.BackupAt)})
 	return nil
 }
 
@@ -132,10 +127,9 @@ func (rd *Reads) gateReads(ctx context.Context) *healthstate.GateReads {
 	return rd.Gates(ctx)
 }
 
-// component is c with its open problem episode, read in r, judged by and
-// carrying its gate's state in g. A verdict its gate gave has no stored
+// component is c judged by and carrying its gate's state in g. A verdict its gate gave has no stored
 // since.
-func (rd *Reads) component(r *store.ReadTx, c *healthstate.Condition, g *healthstate.GateReads) (wire.Component, error) {
+func (rd *Reads) component(c *healthstate.Condition, g *healthstate.GateReads) (wire.Component, error) {
 	kind, _, err := healthstate.ParseComponentID(c.ID)
 	if err != nil {
 		return wire.Component{}, err
@@ -144,17 +138,11 @@ func (rd *Reads) component(r *store.ReadTx, c *healthstate.Condition, g *healths
 	if v != c.Verdict {
 		since = nil
 	}
-	out := wire.Component{
+	return wire.Component{
 		Since: since, ID: c.ID, Kind: wire.ComponentKind(kind), Arr: wire.Arr(c.Arr),
 		State: wire.HealthState(v.State), Reason: v.Reason, Condition: string(v.Condition),
 		Failure: failurePtr(rd.redactor(), &c.Failure), Gate: gateState(kind, c.ID, g),
-	}
-	e, found, err := rd.Health.OpenEpisode(r, c.ID)
-	if found {
-		ep := projectEpisode(rd.redactor(), &e)
-		out.Episode = &ep
-	}
-	return out, err
+	}, nil
 }
 
 // gateState is id's gate's state in g, nil for a component no gate serves,
@@ -185,13 +173,12 @@ func (rd *Reads) storeComponent() wire.Component {
 	v := healthstate.Store(f)
 	return wire.Component{
 		ID: storeComponent, Kind: wire.ComponentStore, State: wire.HealthState(v.State), Reason: v.Reason,
-		Corrupt: slices.Clone(f.Corrupt),
 	}
 }
 
 func (rd *Reads) healthDetail(ctx context.Context, c httpwire.Call[wire.ComponentParams, none, none, none]) (wire.HealthDetail, error) {
 	id := string(c.Params.Component)
-	out := wire.HealthDetail{Episodes: []wire.ProblemEpisode{}}
+	var out wire.HealthDetail
 	held := true
 	g := rd.gateReads(ctx)
 	err := rd.read(ctx, &out.Envelope, func(r *store.ReadTx) error {
@@ -201,7 +188,7 @@ func (rd *Reads) healthDetail(ctx context.Context, c httpwire.Call[wire.Componen
 			return err
 		}
 		out.Component = c
-		return rd.detailFacts(r, id, g, &out)
+		return rd.componentFacts(r, g, &out)
 	})
 	if err == nil && !held {
 		return wire.HealthDetail{}, &httpwire.Error{Code: wire.CodeNotFound, Message: "the configuration holds no such health component"}
@@ -217,12 +204,12 @@ func (rd *Reads) detailComponent(r *store.ReadTx, id string, g *healthstate.Gate
 	if id == storeComponent {
 		return rd.storeComponent(), true, nil
 	}
-	cond, found, err := rd.Health.Condition(r, id)
+	cond, found, err := rd.Health.Condition(r, id, rd.now())
 	switch {
 	case err != nil:
 		return wire.Component{}, false, err
 	case found:
-		c, err = rd.component(r, &cond, g)
+		c, err = rd.component(&cond, g)
 		return c, true, err
 	default:
 		return rd.unobserved(r, id, g)
@@ -256,34 +243,8 @@ func (rd *Reads) unobserved(r *store.ReadTx, id string, g *healthstate.GateReads
 	}
 }
 
-// detailFacts adds id's episodes and its kind's facts,
-// the credentials' with their keys' verdicts in g, to out.
-func (rd *Reads) detailFacts(r *store.ReadTx, id string, g *healthstate.GateReads, out *wire.HealthDetail) error {
-	if err := rd.episodes(r, id, out); err != nil {
-		return err
-	}
-	return rd.componentFacts(r, g, out)
-}
-
-// episodes adds id's problem episodes of the kept window to out, newest
-// first: an ended one the retention has not pruned yet is left out.
-func (rd *Reads) episodes(r *store.ReadTx, id string, out *wire.HealthDetail) error {
-	eps, err := rd.Health.Episodes(r, id)
-	if err != nil {
-		return err
-	}
-	cutoff := rd.now().Add(-healthstate.ProblemsKept)
-	for i := range eps {
-		if e := &eps[i]; e.Ended.IsZero() || !e.Ended.Before(cutoff) {
-			out.Episodes = append(out.Episodes, projectEpisode(rd.redactor(), e))
-		}
-	}
-	return nil
-}
-
 // componentFacts adds the facts a component's own kind keeps: an arr's
-// unread series, SeaDex's census
-// tags left out, a Prowlarr scope's calls, the credentials' secrets with
+// unread series, a Prowlarr scope's calls, the credentials' secrets with
 // their verdicts in g and inbound signals.
 func (rd *Reads) componentFacts(r *store.ReadTx, g *healthstate.GateReads, out *wire.HealthDetail) error {
 	switch out.Component.Kind {
@@ -310,13 +271,7 @@ func (rd *Reads) componentFacts(r *store.ReadTx, g *healthstate.GateReads, out *
 			w.Unread = append(w.Unread, wire.UnreadSeries{ArrID: wire.SafeInt(u.ArrID), Failure: failurePtr(rd.redactor(), &u.Failure)})
 		}
 		out.Walk = &w
-	case wire.ComponentSeaDex:
-		meta, _, err := rd.Inputs.CatalogueMetaOf(r)
-		if err != nil {
-			return err
-		}
-		out.SeaDex = &wire.SeaDexDetail{TagsDropped: wire.Count(meta.TagsDropped)}
-	case wire.ComponentScout, wire.ComponentIndexer, wire.ComponentArrWatch, wire.ComponentAniList, wire.ComponentMapping, wire.ComponentStore:
+	case wire.ComponentSeaDex, wire.ComponentScout, wire.ComponentIndexer, wire.ComponentArrWatch, wire.ComponentAniList, wire.ComponentMapping, wire.ComponentStore:
 	}
 	return nil
 }
