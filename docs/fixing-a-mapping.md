@@ -116,8 +116,6 @@ Import takes a file of at most 4 MiB and 50,000 records. When the file names an 
 
 If any record is refused, nothing is imported. Each error names the record's position in the file, its AniList ID when it has one, and its field, with the messages listed above. A file that is not a JSON array of records, or holds more than 50,000, is refused as a whole.
 
-An override that the first v3 start copied from v2's `overrides.json` shows `from overrides.json` in the table until a save or an import changes it.
-
 ## Getting it fixed for everyone
 
 animap keeps its own mapping of each AniList entry to its AniDB episodes, and of each AniDB episode to TVDB and TMDB, and publishes `animap.json` from it. Report a wrong or missing mapping on [animap](https://github.com/cplieger/animap/issues).

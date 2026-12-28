@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
-	"os"
 	"path/filepath"
 	"runtime/debug"
 	"sync/atomic"
@@ -52,7 +51,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/scout"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/seadexapi"
-	"github.com/cplieger/seadex-scout/internal/seedv2"
 	"github.com/cplieger/seadex-scout/internal/server"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
@@ -346,21 +344,14 @@ type composeDeps struct {
 	wrapFeed func(scout.FeedWriter) scout.FeedWriter
 	// wrapPass, when set, wraps the pass the executor runs.
 	wrapPass func(passes.RunFunc) passes.RunFunc
-	// seed, when set, writes to the store after it opens and before the v2
-	// seed, so a part it writes leaves the v2 seed not due: a store that
-	// holds settings never seeds.
+	// seed, when set, writes to the store after it opens.
 	seed func(ctx context.Context, st *store.Store) error
-	// v2 is where the headless upgrade finds v2's files and the arr URL
-	// variables; nil runs no v2 seed.
-	v2 *v2Upgrade
 	// clock is the passes' time.
 	clock passes.Clock
 	// feed is SEADEX_SCOUT_FEED_KEY as read at start.
-	feed feedKeyEnv
-	// secretVars are the stored secrets' seeding variables; nil reads none.
-	secretVars settings.SecretVars
-	schema     storeSchema
-	path       string
+	feed   feedKeyEnv
+	schema storeSchema
+	path   string
 	// keyPath is the key file's path.
 	keyPath string
 	// setupToken is the file the setup token is written to while no
@@ -391,13 +382,11 @@ func daemonDeps(marks *healthmark.Status, clock passes.Clock) (composeDeps, erro
 		marks:      marks,
 		clock:      clock,
 		feed:       readFeedKey(),
-		secretVars: settings.EnvVars{},
 		listen:     readListenEnv(),
 		schema:     s,
 		path:       defaultStorePath,
 		setupToken: defaultSetupTokenPath,
 		open:       store.Options{Build: buildName(), BackupDir: defaultBackupDir},
-		v2:         &v2Upgrade{dir: defaultV2Dir, lookupEnv: os.LookupEnv},
 		upstream: upstreams{
 			seadex:  seadex.DefaultBaseURL,
 			anilist: anilist.DefaultURL,
@@ -668,10 +657,7 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 			return composed{}, nil, err
 		}
 	}
-	if d.v2 != nil {
-		seedV2(ctx, d, &db)
-	}
-	secrets := newHeldSecrets(seedSecrets(ctx, db.db, d.schema.settings, d.secretVars, d.clock.Now), d.feed)
+	secrets := newHeldSecrets(storedSecrets(ctx, db.db, d.schema.settings), d.feed)
 	d.schema.arrText.bind(secrets)
 	parts := readFetchParts(ctx, db.db, d.schema.settings)
 	loops, err := addWorkLoops(d.marks, parts.indexer.Configured())
@@ -781,48 +767,6 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 func watchMetrics(m *obs.Metrics, s *storeSchema, db *store.Store, keysOff func() []string, now func() time.Time) error {
 	m.WatchProblems(db, &obs.Tables{Health: s.health, Settings: s.settings, FeedKeys: s.feedKeys, KeysOff: keysOff})
 	return m.Register(s.alerts.Collector(db, now))
-}
-
-// defaultV2Dir is where v2 kept config.yaml, overrides.json and its state.
-var defaultV2Dir = "/config"
-
-// v2Upgrade is what the headless upgrade reads: v2's directory, and the
-// environment for config.yaml's references and the arr URL variables.
-type v2Upgrade struct {
-	lookupEnv func(string) (string, bool)
-	dir       string
-}
-
-// seedV2 runs the one-time v2 seed, whose failure is an ERROR and leaves the
-// start going with what the store holds, but for a failed commit: the store
-// logged it and OnCommitUnknown ends the start.
-func seedV2(ctx context.Context, d *composeDeps, db *openedStore) {
-	bindSeedHooks(&d.schema, db.health)
-	deps := &seedv2.Deps{
-		Store: db.db, Settings: d.schema.settings, Overrides: d.schema.overrides, FeedKeys: d.schema.feedKeys,
-		LookupEnv: d.v2.lookupEnv, Now: d.clock.Now, Dir: d.v2.dir, EnvFeedKey: d.feed.value,
-	}
-	_, err := seedv2.Run(ctx, deps)
-	switch {
-	case err == nil, errors.Is(err, bolttable.ErrCommit), errors.Is(err, store.ErrStopping):
-	default:
-		slog.Error("v2 seed failed; the start continues and the next start seeds again", "error", err)
-	}
-}
-
-// bindSeedHooks binds the save hooks the seed's writes call, before the
-// scout exists; bindSaves replaces them once it does. A seed-due file holds
-// no settings, so no arr was ever on and no library or copy row exists for a
-// re-judge to change: the first pass judges under the seeded parts.
-func bindSeedHooks(s *storeSchema, h *healthstate.Tables) {
-	s.settings.Bind(settings.Hooks{
-		Rejudge:     func(*store.Tx) (settings.Rejudged, error) { return settings.Rejudged{}, nil },
-		Unconfigure: unconfigure(h),
-		PruneTags:   s.inputs.PruneTags,
-	})
-	s.overrides.Bind(overrides.Hooks{
-		Rejudge: func(*store.Tx) (overrides.Rejudged, error) { return overrides.Rejudged{}, nil },
-	})
 }
 
 // openedStore is the daemon's open store, the scout's state over it and the

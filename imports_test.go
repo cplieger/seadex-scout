@@ -57,7 +57,6 @@ func importRules() []importrules.Rule {
 		importrules.NeverReach("./internal/live", "./internal/scout").Production(),
 		importrules.NeverReach("./internal/obs", "./internal/scout").Production(),
 
-		importrules.OnlyFrom("./internal/seedv2", ".").Because("the seed's removal touches the composition root only"),
 		importrules.OnlyFrom("./internal/gates", ".").Production().
 			Because("the composition root hands each client its gate and each reader a gate's State"),
 		importrules.OnlyFrom("./internal/healthmark", ".").Production().
@@ -69,13 +68,6 @@ func importRules() []importrules.Rule {
 		importrules.NotFrom("github.com/cplieger/bolttable/...", "./internal/server", "./internal/admin").Production(),
 
 		importrules.OnlyImports("./internal/store", "github.com/cplieger/bolttable", "github.com/cplieger/go/slogx").Production(),
-		// Beside the write paths, the seed's private v2 decoders need jsonx,
-		// and it judges overrides and tags by the editor's and the save's rules.
-		// It reads the v2 files through filesafe's bounded in-root read.
-		importrules.OnlyImports("./internal/seedv2", "./internal/store", "./internal/settings", "./internal/overrides",
-			"./internal/feedkeys", "github.com/cplieger/go/yamlenv", "github.com/cplieger/go/jsonx",
-			"github.com/cplieger/go/filesafe",
-			"./internal/mapping", "./internal/tagfilter").Production(),
 		importrules.OnlyImports("./internal/healthmark", "github.com/cplieger/go/health/v2").Production(),
 		importrules.OnlyImports("./internal/arrtext", "github.com/cplieger/go/textsafe").Production(),
 		// A List row's query embeds httpwire.Page and its answer httpwire.List;

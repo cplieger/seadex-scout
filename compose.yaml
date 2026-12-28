@@ -8,13 +8,7 @@ services:
     # or the container restarts in a loop. If you set PUID and PGID in .env, use those numbers.
     user: "${PUID:-1000}:${PGID:-1000}"
     environment:
-      - SONARR_URL  # from .env, the address you open Sonarr at, such as http://192.0.2.10:8989
-      - SONARR_API_KEY  # from .env, found in Sonarr under Settings, General, API Key
-      - RADARR_URL  # optional, set both RADARR_ lines in .env to add Radarr
-      - RADARR_API_KEY
-      - SEADEX_SCOUT_FEED_KEY  # these three are for the optional indexer, see docs/torznab-indexer.md
-      - SEADEX_SCOUT_PROWLARR_KEY
-      - SEADEX_SCOUT_AB_PASSKEY
+      - SEADEX_SCOUT_TRUSTED_PROXIES  # from .env, the address of your HTTPS reverse proxy, such as 192.0.2.10
       - SEADEX_SCOUT_ALLOWED_HOSTS  # optional, extra host names the web UI, the indexer, /healthz, /readyz and /metrics answer on, such as nas.lan
     ports:
       - "9118:9118"  # the web UI and the Torznab feed

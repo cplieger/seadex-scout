@@ -29,6 +29,7 @@ import (
 	"github.com/cplieger/access/totp"
 	"github.com/cplieger/go/errcode"
 	"github.com/cplieger/go/httpwire"
+	"github.com/cplieger/seadex-scout/internal/settings"
 )
 
 const ownerPassword = "functional suite owner passphrase"
@@ -90,7 +91,7 @@ func startAuthSiteOver(t *testing.T, u *upstream, idp *accesstest.IdP, vars ...s
 	dir := t.TempDir()
 	env := u.env(dir, append([]string{
 		"SEADEX_SCOUT_TEST_SECURITY=" + string(security),
-		"SEADEX_SCOUT_OIDC_CLIENT_SECRET=" + idp.ClientSecret(), "SEADEX_SCOUT_TRUSTED_PROXIES=127.0.0.1/32",
+		testSecret(settings.SecretOIDCClientSecret, idp.ClientSecret()), "SEADEX_SCOUT_TRUSTED_PROXIES=127.0.0.1/32",
 	}, vars...)...)
 	return &authSite{d: startDaemonAt(t, env, addr), env: env, public: public, dir: dir}
 }

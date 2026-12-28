@@ -19,12 +19,12 @@ const radarrKey = "radarr-test-key"
 // refuses the key, which names the key and runs no list.
 func TestConnectionTestOverHTTP(t *testing.T) {
 	u := startUpstream(t)
-	site := startAuthSiteOver(t, u, mfaIdP(t), "SONARR_API_KEY="+sonarrKey, "RADARR_API_KEY="+radarrKey)
+	site := startAuthSiteOver(t, u, mfaIdP(t))
 	owner := site.setUp(t)
 	public := strings.TrimPrefix(site.public, "https://")
 	owner.savePart(t, public, "connections", wire.ConnectionsSave{
-		Sonarr: wire.ArrConnectionSave{URL: u.Sonarr.URL(), Enabled: true},
-		Radarr: wire.ArrConnectionSave{URL: u.Radarr.URL(), Enabled: true},
+		Sonarr: wire.ArrConnectionSave{APIKey: new(sonarrKey), URL: u.Sonarr.URL(), Enabled: true},
+		Radarr: wire.ArrConnectionSave{APIKey: new(radarrKey), URL: u.Radarr.URL(), Enabled: true},
 	})
 	test := func(t *testing.T, arr string) wire.ConnectionCheck {
 		t.Helper()

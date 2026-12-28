@@ -5,16 +5,12 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/cplieger/go/errcode"
 	"github.com/cplieger/go/httpwire"
-	"github.com/cplieger/go/slogx/capture"
-	"github.com/cplieger/seadex-scout/internal/mapping"
-	"github.com/cplieger/seadex-scout/internal/seedv2"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -86,73 +82,35 @@ func TestOverrideRoutes(t *testing.T) {
 	})
 }
 
-// asOwner is a pass harness over v's daemon and a session of its owner,
-// whom it sets up through the composed service.
-func (v *v2Daemon) asOwner(t harnessT) (*passHarness, credential) {
-	t.Helper()
-	p := &passHarness{c: v.c}
-	return p, p.ownerSession(t, time.Now())
-}
-
-// The seed reads overrides.json as v2 did and refuses with its own two codes,
-// while an import of the same file answers the editor's strict refusals.
-func TestOverrideImportAndSeedRefusals(t *testing.T) {
+// An import refuses each record it cannot take by its place in the file, a key
+// of the older app's file too.
+func TestOverrideImportRefusals(t *testing.T) {
 	file := `[{"anilist_id": 21, "tvdb_id": 81797, "season_kind": "present", "season_tvdb": 1},
 		{"anilist_id": 7, "imdb_ids": ["tt1"]},
 		{"anilist_id": 9, "type": "tv", "tvdb_id": 76885},
 		{"anilist_id": 0},
 		"not a record"]`
-	dir, up := t.TempDir(), newUpstreamFakes(t)
-	v2Dir(t, dir, up, map[string]string{"config.yaml": v2Config(up.prowlarr.URL), "overrides.json": file})
-	lines := capture.Default(t)
-	v := startV2(t, dir, up, map[string]string{"SONARR_URL": up.sonarr.URL}, harnessOptions{})
-	defer v.close(t)
-
-	refused, _ := lines.AttrValueExact("v2 seed applied", "refused")
-	for _, want := range []string{
-		"overrides[1].imdb_ids:" + seedv2.CodeRetiredKey, "overrides[2].season_kind:" + seedv2.CodeSeasonRequired,
-		"overrides[3].anilist_id:" + mapping.OverrideInvalid, "overrides[4]:" + mapping.OverrideMalformed,
-	} {
-		if !strings.Contains(refused, want) {
-			t.Errorf("the seed's line refused %s, want it to name %s", refused, want)
-		}
-	}
-
 	body, err := json.Marshal(wire.OverridesImport{Overrides: json.RawMessage(file)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, owner := v.asOwner(t)
-	w := p.call(t, owner, http.MethodPost, "/api/v1/overrides/import", body)
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	w := p.call(t, p.ownerSession(t, time.Now()), http.MethodPost, "/api/v1/overrides/import", body)
 	var env httpwire.Envelope
 	if err := json.Unmarshal(w.Body.Bytes(), &env); err != nil || w.Code != http.StatusBadRequest || env.Code != wire.CodeOverridesInvalid {
 		t.Fatalf("import = %d %s, want 400 overrides_invalid", w.Code, w.Body)
 	}
-	var imported []string
+	var refused []string
 	for _, f := range env.Fields {
-		imported = append(imported, f.Path+" "+string(f.Code))
+		refused = append(refused, f.Path+" "+string(f.Code))
 	}
-	slices.Sort(imported)
+	slices.Sort(refused)
 	malformed := string(errcode.FieldMalformed)
-	wantImported := []string{
+	want := []string{
 		"overrides[1].imdb_ids " + malformed, "overrides[2].type " + malformed,
 		"overrides[3].anilist_id " + malformed, "overrides[4] " + malformed,
 	}
-	if !slices.Equal(imported, wantImported) {
-		t.Errorf("the import refused %v, want %v", imported, wantImported)
+	if !slices.Equal(refused, want) {
+		t.Errorf("the import refused %v, want %v", refused, want)
 	}
-
-	t.Run("the seeded override carries no mark of the seed", func(t *testing.T) {
-		w := p.call(t, owner, http.MethodGet, "/api/v1/overrides", nil)
-		var got wire.Overrides
-		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != http.StatusOK {
-			t.Fatalf("GET /api/v1/overrides = %d %s", w.Code, w.Body)
-		}
-		if len(got.Overrides) != 1 || got.Overrides[0].ALID != 21 {
-			t.Errorf("overrides = %+v, want AniList 21's", got.Overrides)
-		}
-		if strings.Contains(w.Body.String(), "from_seed") {
-			t.Errorf("GET /api/v1/overrides = %s, want no from_seed field", w.Body)
-		}
-	})
 }

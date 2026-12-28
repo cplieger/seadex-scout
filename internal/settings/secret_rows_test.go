@@ -2,15 +2,11 @@ package settings_test
 
 import (
 	"errors"
-	"log/slog"
 	"maps"
-	"slices"
 	"strings"
 	"testing"
 
 	"github.com/cplieger/arrapi/v4/sonarr"
-	"github.com/cplieger/bolttable"
-	"github.com/cplieger/go/envx"
 	"github.com/cplieger/go/masked"
 	"github.com/cplieger/go/sealed"
 	"github.com/cplieger/go/slogx/capture"
@@ -133,7 +129,7 @@ func TestSecretSaves(t *testing.T) {
 		}
 	})
 
-	t.Run("a cleared secret reads not set and its path stays written", func(t *testing.T) {
+	t.Run("a cleared secret reads not set", func(t *testing.T) {
 		f := openSettings(t)
 		first := f.mustSave(t, &settings.Save{Part: conn("http://sonarr:8989", ""), Secrets: settings.SecretEdit{Set: set("sonarr.api_key", sonarrKey)}})
 		saved := f.mustSave(t, &settings.Save{
@@ -145,14 +141,6 @@ func TestSecretSaves(t *testing.T) {
 		}
 		if s := f.secrets(t)[settings.SecretSonarrAPIKey]; s.State != settings.SecretNotSet || !s.Value.IsZero() {
 			t.Errorf("sonarr = %v, want not_set", s.State)
-		}
-		rec := capture.Default(t)
-		f.seed(t, map[settings.SecretName]string{settings.SecretSonarrAPIKey: "from-env"})
-		if s := f.secrets(t)[settings.SecretSonarrAPIKey]; s.State != settings.SecretNotSet {
-			t.Errorf("a start seeded a cleared secret: %v", s.State)
-		}
-		if n := count(rec, "a secret's variable is set, but Settings holds the secret and the variable is not read; change the secret in Settings"); n != 1 {
-			t.Errorf("%d WARN lines for the cleared secret's variable, want 1", n)
 		}
 	})
 
@@ -298,223 +286,5 @@ func TestSecretSaves(t *testing.T) {
 		wantSaved(t, rec, map[string]string{
 			"part": "connections", "version": "1", "changed.sonarr.url": logattr.NotShown, "changed.sonarr.enabled": "true",
 		})
-	})
-}
-
-// seed runs SeedSecrets with env as the variables, each from its plain
-// variable.
-func (f *fixture) seed(t *testing.T, env map[settings.SecretName]string) {
-	t.Helper()
-	f.seedFrom(t, func(name settings.SecretName) (string, envx.SecretSource, error) {
-		v, ok := env[name]
-		if !ok {
-			return "", envx.SecretSourceNone, nil
-		}
-		return v, envx.SecretSourceEnv, nil
-	})
-}
-
-// readVars are seeding variables read through a func: a variable is set
-// when it reads a value or fails to read.
-type readVars func(settings.SecretName) (string, envx.SecretSource, error)
-
-func (r readVars) Set(name settings.SecretName) bool {
-	v, _, err := r(name)
-	return v != "" || err != nil
-}
-
-func (r readVars) Read(name settings.SecretName) (string, envx.SecretSource, error) { return r(name) }
-
-// unreadVars are set for each name they hold, whose read fails, as a _FILE
-// variable whose mount is gone does.
-type unreadVars map[settings.SecretName]bool
-
-func (u unreadVars) Set(name settings.SecretName) bool { return u[name] }
-
-func (u unreadVars) Read(name settings.SecretName) (string, envx.SecretSource, error) {
-	if u[name] {
-		return "", envx.SecretSourceFile, errors.New("open /run/secrets/key: no such file or directory")
-	}
-	return "", envx.SecretSourceNone, nil
-}
-
-func (f *fixture) seedFrom(t *testing.T, read readVars) {
-	t.Helper()
-	f.seedVars(t, read)
-}
-
-func (f *fixture) seedVars(t *testing.T, vars settings.SecretVars) {
-	t.Helper()
-	err := f.st.Write(t.Context(), settings.OpSave, func(tx *store.Tx) error {
-		return f.set.SeedSecrets(tx, vars, t0)
-	})
-	if err != nil {
-		t.Fatalf("SeedSecrets: %v", err)
-	}
-}
-
-func count(rec *capture.Recorder, msg string) int {
-	n := 0
-	for _, r := range rec.Records() {
-		if r.Message == msg {
-			n++
-		}
-	}
-	return n
-}
-
-func TestSeedSecrets(t *testing.T) {
-	const seededLine = "secrets seeded into Settings from the environment"
-	const notReadLine = "a secret's variable is set, but Settings holds the secret and the variable is not read; change the secret in Settings"
-
-	t.Run("a first start seeds each set variable once, naming each with its variable", func(t *testing.T) {
-		f := openSettings(t)
-		rec := capture.Default(t)
-		f.seedFrom(t, func(name settings.SecretName) (string, envx.SecretSource, error) {
-			switch name {
-			case settings.SecretSonarrAPIKey:
-				return sonarrKey, envx.SecretSourceEnv, nil
-			case settings.SecretOIDCClientSecret:
-				return "client-secret", envx.SecretSourceFile, nil
-			default:
-			}
-			return "", envx.SecretSourceNone, nil
-		})
-		got := f.secrets(t)
-		if got[settings.SecretSonarrAPIKey].Value.Reveal() != sonarrKey || got[settings.SecretOIDCClientSecret].Value.Reveal() != "client-secret" {
-			t.Errorf("seeded secrets = %v, %v", got[settings.SecretSonarrAPIKey].State, got[settings.SecretOIDCClientSecret].State)
-		}
-		if got[settings.SecretRadarrAPIKey].State != settings.SecretNotSet {
-			t.Errorf("radarr = %v with its variable unset, want not_set", got[settings.SecretRadarrAPIKey].State)
-		}
-		var line map[string]string
-		for _, r := range rec.Records() {
-			if r.Message == seededLine && r.Level == slog.LevelInfo {
-				line = map[string]string{}
-				r.Attrs(func(a slog.Attr) bool {
-					flatten(line, "", a)
-					return true
-				})
-			}
-		}
-		want := map[string]string{
-			"seeded.connections.sonarr.api_key": "SONARR_API_KEY", "seeded.security.oidc.client_secret": "SEADEX_SCOUT_OIDC_CLIENT_SECRET_FILE",
-		}
-		if !maps.Equal(line, want) {
-			t.Errorf("seed line = %v, want %v", line, want)
-		}
-		for _, r := range rec.Records() {
-			var text strings.Builder
-			r.Attrs(func(a slog.Attr) bool { text.WriteString(a.Value.String()); return true })
-			if strings.Contains(text.String(), sonarrKey) || strings.Contains(r.Message, sonarrKey) {
-				t.Errorf("line %q carries the seeded key", r.Message)
-			}
-		}
-	})
-
-	t.Run("a later start keeps the stored secret and warns once per variable still set", func(t *testing.T) {
-		f := openSettings(t)
-		f.seed(t, map[settings.SecretName]string{settings.SecretSonarrAPIKey: sonarrKey})
-		rec := capture.Default(t)
-		f.seed(t, map[settings.SecretName]string{settings.SecretSonarrAPIKey: "other", settings.SecretRadarrAPIKey: radarrKey})
-		got := f.secrets(t)
-		if got[settings.SecretSonarrAPIKey].Value.Reveal() != sonarrKey {
-			t.Error("a second start replaced the stored sonarr key with its variable")
-		}
-		if got[settings.SecretRadarrAPIKey].Value.Reveal() != radarrKey {
-			t.Error("a second start did not seed radarr, whose row was never written")
-		}
-		if n := count(rec, notReadLine); n != 1 {
-			t.Errorf("%d WARN lines, want 1 for SONARR_API_KEY", n)
-		}
-	})
-
-	t.Run("a variable that cannot be read is named and seeds nothing", func(t *testing.T) {
-		f := openSettings(t)
-		rec := capture.Default(t)
-		f.seedFrom(t, func(name settings.SecretName) (string, envx.SecretSource, error) {
-			if name == settings.SecretProwlarrKey {
-				return "", envx.SecretSourceNone, errors.New("SEADEX_SCOUT_PROWLARR_KEY_FILE: permission denied")
-			}
-			return "", envx.SecretSourceNone, nil
-		})
-		if n := count(rec, "a secret's variable could not be read; the secret is not seeded"); n != 1 {
-			t.Errorf("%d ERROR lines, want 1", n)
-		}
-		if n := count(rec, seededLine); n != 0 {
-			t.Errorf("%d seed lines with nothing seeded, want 0", n)
-		}
-		meta := read(t, f, func(s *settings.Tables, r *bolttable.ReadTx) (settings.Meta, error) {
-			return s.Meta(r, settings.PartIndexer)
-		})
-		if meta.Version != 0 {
-			t.Errorf("the Indexer part's version = %d after a seed that wrote nothing, want 0", meta.Version)
-		}
-	})
-
-	t.Run("a written secret's set variable is warned of and never read", func(t *testing.T) {
-		f := openSettings(t)
-		f.seed(t, map[settings.SecretName]string{settings.SecretSonarrAPIKey: sonarrKey})
-		rec := capture.Default(t)
-		f.seedVars(t, unreadVars{settings.SecretSonarrAPIKey: true})
-		if n := count(rec, notReadLine); n != 1 {
-			t.Errorf("%d WARN lines, want 1 for SONARR_API_KEY", n)
-		}
-		if n := count(rec, "a secret's variable could not be read; the secret is not seeded"); n != 0 {
-			t.Errorf("%d ERROR lines for a variable Settings no longer reads, want 0", n)
-		}
-	})
-
-	t.Run("a variable whose value a save would refuse seeds nothing and is named", func(t *testing.T) {
-		f := openSettings(t)
-		rec := capture.Default(t)
-		f.seed(t, map[settings.SecretName]string{settings.SecretSonarrAPIKey: sonarrKey + " "})
-		if s := f.secrets(t)[settings.SecretSonarrAPIKey]; s.State != settings.SecretNotSet {
-			t.Errorf("sonarr = %v, want not seeded", s.State)
-		}
-		if n := count(rec, "a secret's variable holds a value Settings refuses; the secret is not seeded"); n != 1 {
-			t.Errorf("%d ERROR lines, want 1", n)
-		}
-	})
-
-	t.Run("a value set in a _FILE variable by mistake never reaches the log", func(t *testing.T) {
-		const inline = "inline-sonarr-key-7c1e0f"
-		const unread = "a secret's variable could not be read; the secret is not seeded"
-		for _, name := range settings.SecretNames() {
-			t.Setenv(string(name), "")
-			t.Setenv(string(name)+"_FILE", "")
-		}
-		t.Setenv("SONARR_API_KEY_FILE", inline)
-		f := openSettings(t)
-		rec := capture.Default(t)
-		f.seedVars(t, settings.EnvVars{})
-		if n := rec.CountLevel(slog.LevelError, unread); n != 1 {
-			t.Errorf("%d ERROR lines, want 1", n)
-		}
-		if v, _ := rec.AttrValue(unread, "variable"); v != "SONARR_API_KEY" {
-			t.Errorf("the line names variable %q, want SONARR_API_KEY", v)
-		}
-		for _, r := range rec.Records() {
-			var text strings.Builder
-			text.WriteString(r.Message)
-			r.Attrs(func(a slog.Attr) bool { text.WriteString(" " + a.Value.String()); return true })
-			if strings.Contains(text.String(), inline) {
-				t.Errorf("the line %q quotes the _FILE variable's value", text.String())
-			}
-		}
-	})
-
-	t.Run("a seed with no key file writes nothing and says so", func(t *testing.T) {
-		f := openSettings(t)
-		f.keys = nil
-		f.bind()
-		rec := capture.Default(t)
-		f.seed(t, map[settings.SecretName]string{settings.SecretSonarrAPIKey: sonarrKey})
-		if n := count(rec, "a secret's variable could not be sealed into Settings; the secret is not seeded"); n != 1 {
-			t.Errorf("%d ERROR lines, want 1", n)
-		}
-		if got := slices.Collect(maps.Values(f.secrets(t))); slices.ContainsFunc(got, func(s settings.Secret) bool { return s.State != settings.SecretNotSet }) {
-			t.Error("a seed with no key file stored a secret")
-		}
 	})
 }

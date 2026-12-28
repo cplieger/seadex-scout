@@ -4,7 +4,7 @@ This page lists every seadex-scout setting and environment variable, and shows h
 
 ## Where settings live
 
-Settings live in seadex-scout's store, `/config/seadex-scout.db`, in six parts: Connections, Checks, Filters, Display, Indexer and Security. Each part is saved on its own and has its own page under Settings in the web UI. The first start fills Connections from `SONARR_URL` and `RADARR_URL`, and on an upgrade from v2 it also copies the v2 settings, as [Upgrading from v2](#upgrading-from-v2) describes. Otherwise a part reads as the defaults below until it is first saved, so a new install serves no feed.
+Settings live in seadex-scout's store, `/config/seadex-scout.db`, in six parts: Connections, Checks, Filters, Display, Indexer and Security. Each part is saved on its own and has its own page under Settings in the web UI. A part reads as the defaults below until it is first saved, so a new install serves no feed.
 
 A save is checked before anything is stored. A value that fails a check is refused with an error naming the field, and the part keeps its stored value. A save made from a page loaded before another save of the same part is refused as stale, so two tabs never overwrite each other's change unseen.
 
@@ -27,17 +27,13 @@ The addresses of SeaDex, animap and AniList, how often they are asked, and the f
 
 The five secrets, the Sonarr, Radarr and Prowlarr API keys, the AnimeBytes passkey and the OIDC client secret, are write-only fields of their Settings part, sealed in the store with the key file. A read shows each one as set, not set, or unreadable: stored, but its seal does not open, for example because the row was sealed with another key file. A value is 1 to 4096 bytes of valid UTF-8 with no control character and no white space at either end, and an API key or the passkey holds only ASCII letters, digits, `.`, `_` and `-`. A save keeps a secret it leaves out, replaces it with a value, and clears it only when its field is listed in `clear`; an empty value is refused. Changing an address a secret is sent to keeps the secret and seals it for the new address, unless the stored secret is unreadable: then enter it again or clear it first.
 
-Each secret's variable below seeds it at a start while its field was never saved or cleared, read from the variable or from the file that the same name with `_FILE` added points to, such as `SONARR_API_KEY_FILE` for a Docker secret. The `_FILE` form wins when both are set. The start's log names each secret it seeded and the variable it came from. Once the field is written, the variable is not read again: a start that still finds it set logs a warning naming it, and the secret is changed in Settings. seadex-scout never logs a secret. A setting URL that carries a credential, as a `user:password@` or a query parameter such as `apikey=`, is refused with "must not carry a credential; enter it in its own secret field".
+seadex-scout never logs a secret. A setting URL that carries a credential, as a `user:password@` or a query parameter such as `apikey=`, is refused with "must not carry a credential; enter it in its own secret field".
+
+The environment holds only what seadex-scout needs before anyone can sign in, and one optional feed key:
 
 | Variable | Description | Default |
 | --- | --- | --- |
-| `SONARR_URL` | Read for the setting at the first start only: Sonarr's address, which turns Sonarr on in Connections when no v2 `config.yaml` sets a Sonarr URL. After that, Connections holds the address and later starts ignore the variable, so remove it and change the address in Settings → Connections. | _(unset)_ |
-| `RADARR_URL` | The same, for Radarr. | _(unset)_ |
-| `SONARR_API_KEY` | Seeds Sonarr's API key in Settings, Connections. Sonarr is walked only while it is on in Connections, has a URL, and its key is set. | _(unset)_ |
-| `RADARR_API_KEY` | Seeds Radarr's API key the same way. | _(unset)_ |
 | `SEADEX_SCOUT_FEED_KEY` | Optional. A feed key the Torznab feed accepts beside the ones made in Settings, Indexer, for a deployment set up from files. It is held in memory and never stored. | _(unset)_ |
-| `SEADEX_SCOUT_PROWLARR_KEY` | Seeds Prowlarr's API key in Settings, Indexer, sent in a request header to the Torznab URLs. Not set is valid when Prowlarr's authentication is off for local addresses. | _(unset)_ |
-| `SEADEX_SCOUT_AB_PASSKEY` | Seeds the AnimeBytes passkey in Settings, Indexer, for the AnimeBytes RSS download links. Not set turns AnimeBytes RSS off. Nyaa needs none. | _(unset)_ |
 | `SEADEX_SCOUT_ALLOWED_HOSTS` | Optional. Extra host names the web UI, the indexer, `/healthz`, `/readyz` and `/metrics` answer on, separated by commas, such as `nas.lan`. An IP address, `localhost` and the host of the Security part's `public_url` need no entry. A Sonarr, Radarr or Prowlarr that calls the indexer by container name, such as `http://seadex-scout:9118/nyaa`, or by a host name such as `nyaa.example.com`, needs that name here, and so does a scraper or uptime probe that calls the container by name, such as `seadex-scout:8119`. | _(unset)_ |
 | `OPS_LISTEN_ADDR` | The address of `/healthz`, `/readyz` and `/metrics`, as `host:port`, such as `127.0.0.1:9200`. `seadex-scout health`, the image's healthcheck, probes the same address. Spaces at either end are cut, and a blank value uses the default. | `:8119` |
 | `SEADEX_SCOUT_TRUSTED_PROXIES` | Optional. The reverse proxies, as IP addresses separated by commas, whose `X-Forwarded-For` header names the client. Each entry is one address; a range, such as a container network's subnet, is ignored with an error. A listed proxy is the only peer whose `X-Forwarded-Proto: https` counts. Behind an HTTPS proxy that is not listed, every request reads as plain HTTP, so setup, sign-in, Settings and the API are refused. | _(unset)_ |
@@ -45,7 +41,7 @@ Each secret's variable below seeds it at a start while its field was never saved
 | `LOG_LEVEL` | `debug`, `info`, `warn` or `error`, the level at start. A level set in the web UI applies from the next log line and lasts until a restart. No alert rule reads the log. | `info` |
 | `LOG_FORMAT` | `json` or `text`. | `json` |
 
-An unrecognized `LOG_LEVEL` or `LOG_FORMAT` logs a warning naming the variable and uses the default. A secret file that cannot be read logs an error naming the variable, and seeds nothing. An entry of `SEADEX_SCOUT_ALLOWED_HOSTS` that is not a host name is ignored with an error naming the variable and the entry's position, never the entry itself, and the Credentials health component is Degraded with `host_setting_refused` until a restart. An entry of `SEADEX_SCOUT_TRUSTED_PROXIES` that is not one IP address, a range included, is ignored with an error too. None of these stops the start. A change to any variable needs a restart.
+An unrecognized `LOG_LEVEL` or `LOG_FORMAT` logs a warning naming the variable and uses the default. An entry of `SEADEX_SCOUT_ALLOWED_HOSTS` that is not a host name is ignored with an error naming the variable and the entry's position, never the entry itself, and the Credentials health component is Degraded with `host_setting_refused` until a restart. An entry of `SEADEX_SCOUT_TRUSTED_PROXIES` that is not one IP address, a range included, is ignored with an error too. None of these stops the start. A change to any variable needs a restart.
 
 The web UI and the Torznab feed share the fixed port `9118`. It is not a setting. `/healthz`, `/readyz` and `/metrics` answer only on the ops port, `OPS_LISTEN_ADDR`. An `OPS_LISTEN_ADDR` on port `9118`, such as `:9118` or `0.0.0.0:9118`, stops the start with an error naming both settings. No other variable's value stops it, but a port another program holds does, as [Monitoring and alerts](monitoring.md#knowing-the-app-is-alive) describes.
 
@@ -57,7 +53,7 @@ seadex-scout reads one Sonarr and one Radarr. For more instances, run one seadex
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `sonarr.enabled` | off | Turns Sonarr on. It is walked only with a `url` and `SONARR_API_KEY` set. An enabled Sonarr with no key logs an error naming the variable and is left off. |
+| `sonarr.enabled` | off | Turns Sonarr on. It is walked only with a `url` and an API key set. An enabled Sonarr with no key logs an error and is left off. |
 | `sonarr.url` | _(empty)_ | Where seadex-scout reaches Sonarr, an `http` or `https` address with no query. |
 | `sonarr.public_url` | _(empty)_ | The Sonarr address your browser uses, for links. Empty reuses `sonarr.url`. |
 | `radarr.*` | off, empty | The same three settings for Radarr. |
@@ -148,37 +144,6 @@ In this mode each check still runs in the container, so its log lines go to the 
 
 ## Upgrading from v2
 
-v2 kept its settings in `/config/config.yaml` and its match corrections in `/config/overrides.json`. At the first start of v3 on a new store, before the first check, seadex-scout copies them into its settings once. A headless install therefore keeps checking and serving the indexer as before, without anyone opening the web UI. v3 reads nothing else v2 left: the first full check rebuilds the library and the findings, and the indexer's RSS list starts empty and grows from releases SeaDex adds afterwards.
+v3 starts empty: it reads nothing v2 left in `/config`, and never changes, renames or deletes any of it. Enter your addresses, keys and choices once in Settings. A match correction from v2's `overrides.json` can be brought over with [Import](fixing-a-mapping.md#importing-and-exporting-overridesjson), which reads the same form. Delete `state.json`, `feed.json`, `config.yaml`, `overrides.json`, `cycle.lock`, `cycle.queued` and `reports/` once you no longer plan to go back to v2.
 
 v3 also writes a key file that v2 did not have. The first start makes it at `/config/keys/seadex-scout.key`, unless [`SEADEX_SCOUT_KEY_PATH`](#environment-variables) moves it, so the upgrade needs no new volume ([Security](hardening.md#the-key-file)).
-
-The copy runs once per store. A start that finds settings, or a store that already ran it, never runs it again, so editing `config.yaml` afterwards changes nothing. A store made by `seadex-scout store reset`, or put back from a backup, never runs it either.
-
-What it copies:
-
-- `sonarr` and `radarr` into Connections, with `${SONARR_URL}`-style references expanded as v2 did. For an arr whose URL `config.yaml` does not set, or with no `config.yaml` at all, `SONARR_URL` and `RADARR_URL` give the address. An arr with an address is turned on, unless its section says `enabled: false`.
-- `poll_interval` into Checks: `off`, `disabled` or `0` turn on `trigger_only`, and a duration of whole minutes, such as `30m` or `1h`, from 15 minutes to 30 days becomes `quick_interval_minutes`.
-- `filters` into Filters, and the indexer's Torznab URLs into Indexer.
-- Each record of `overrides.json` as an override.
-
-Each value is checked as a save from the web UI is. A value v3 refuses is left at its default, and the start goes on. One example is a `poll_interval` under 15 minutes, which v2 raised to its minimum. An override record v3 refuses is skipped, and the other records are kept.
-
-API keys are never copied from `config.yaml`. The first start seeds each key into Settings from its fixed environment variable, and from then on Settings holds it. A key written as `${SONARR_API_KEY}` needs nothing more. A key written out in `config.yaml`, or through another variable, has to be set in its fixed variable, such as `RADARR_API_KEY`, before the first start, or entered in Settings, Connections afterwards. The `feed_api_key` your Sonarr and Radarr already send keeps working. When it equals `SEADEX_SCOUT_FEED_KEY`, that variable carries it and nothing is stored. Otherwise it is kept as a hash, never as text, and listed in Settings, Indexer as `from config.yaml`, where it can be revoked.
-
-The copy writes every settings part, each at its default where v2 set nothing. The start logs one `v2 seed applied` line, which names no secret value. It is a `WARN` line when v3 refused a value or a key has to be set in its fixed variable, and an `INFO` line otherwise:
-
-| Attribute | Meaning |
-| --- | --- |
-| `files` | Each v2 file read, as `<name>:read` or `<name>:unreadable`. |
-| `parts` | The settings parts written. |
-| `overrides` | The AniList ids of the overrides written. |
-| `refused` | Each value v3 refused and left at its default, by part and field with the reason's code, such as `checks.quick_interval_minutes:out_of_range`. |
-| `feed_key` | `env` when `feed_api_key` is `SEADEX_SCOUT_FEED_KEY`'s value, `stored` when it was kept as a hash, empty when `config.yaml` sets none. |
-| `env_urls` | The URL variables that gave an address. |
-| `secrets_to_set` | The fixed variables to set for keys `config.yaml` did not reference by those names. |
-
-A v2 file that does not parse never stops the start. The log says `v2 file unreadable; nothing from it is seeded` and names the file, and `SONARR_URL` and `RADARR_URL` still fill Connections. If the store cannot be written, the log says `v2 seed failed; the start continues and the next start seeds again`.
-
-seadex-scout never changes, renames or deletes a v2 file, so a v2 image started on the same `/config` finds them as it left them. Delete `state.json`, `feed.json`, `config.yaml`, `overrides.json`, `cycle.lock`, `cycle.queued` and `reports/` once you no longer plan to go back to v2. Remove `SONARR_URL` and `RADARR_URL` after the first start: from then on the app reads the addresses only from Settings → Connections, where you change them.
-
-This copy is temporary. A release one to two months after v3.0.0 removes it, and from then on a v2 install starts with empty settings.

@@ -3,7 +3,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -13,8 +12,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 
+	"github.com/cplieger/go/masked"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
@@ -34,10 +35,13 @@ const (
 	// testAnimapCAEnv a PEM file holding the certificate it presents.
 	testAnimapEnv   = "SEADEX_SCOUT_TEST_ANIMAP_URL"
 	testAnimapCAEnv = "SEADEX_SCOUT_TEST_ANIMAP_CA"
-	// testSecurityEnv is a Security part as JSON, saved at a start whose
-	// store holds none: until the route gate admits a session, no route
-	// can save it.
-	testSecurityEnv = "SEADEX_SCOUT_TEST_SECURITY"
+	// testSecurityEnv and testConnectionsEnv are a part as JSON, and
+	// testSecretsEnv stored secrets as a JSON object by name, saved at a
+	// start whose store holds none of the part: until a first account
+	// exists, no route can save them.
+	testSecurityEnv    = "SEADEX_SCOUT_TEST_SECURITY"
+	testConnectionsEnv = "SEADEX_SCOUT_TEST_CONNECTIONS"
+	testSecretsEnv     = "SEADEX_SCOUT_TEST_SECRETS"
 	// testCommitFaultEnv names a file: while it exists, every store commit
 	// fails with ENOSPC, as on a full disk.
 	testCommitFaultEnv = "SEADEX_SCOUT_TEST_COMMIT_FAULT"
@@ -54,7 +58,7 @@ func applyTestHooks() error {
 	if err != nil {
 		return err
 	}
-	security, err := securityFromEnv(os.Getenv(testSecurityEnv))
+	saves, err := savesFromEnv()
 	if err != nil {
 		return err
 	}
@@ -79,7 +83,7 @@ func applyTestHooks() error {
 		if fault != "" {
 			d.open.CommitFault = commitFault(fault)
 		}
-		d.seed = seedSecurity(d.schema.settings, d.clock, security)
+		d.seed = seedSaves(d.schema.settings, d.clock, saves)
 	}
 	return applyE2EHooks()
 }
@@ -102,7 +106,6 @@ func moveConfigDir(dir string) {
 	defaultAdminSocketPath = filepath.Join(dir, "run", "admin.sock")
 	defaultSetupTokenPath = filepath.Join(dir, "run", "setup-token")
 	defaultKeyPath = filepath.Join(dir, "keys", "seadex-scout.key")
-	defaultV2Dir = dir
 }
 
 // animapFromEnv is the animap origin the environment names and the
@@ -119,39 +122,74 @@ func animapFromEnv() (string, http.RoundTripper, error) {
 	return animap, transport, nil
 }
 
-// securityFromEnv decodes raw as a Security part, nil when raw is "".
-func securityFromEnv(raw string) (*settings.Security, error) {
-	if raw == "" {
-		return nil, nil
+// savesFromEnv is each part the environment names, with its secrets.
+func savesFromEnv() ([]*settings.Save, error) {
+	var secrets map[settings.SecretName]string
+	if err := decodeEnv(testSecretsEnv, &secrets); err != nil {
+		return nil, err
 	}
-	dec := json.NewDecoder(bytes.NewReader([]byte(raw)))
-	dec.DisallowUnknownFields()
-	var sec settings.Security
-	if err := dec.Decode(&sec); err != nil {
-		return nil, fmt.Errorf("%s: %w", testSecurityEnv, err)
+	var saves []*settings.Save
+	for env, p := range map[string]settings.Part{testSecurityEnv: &settings.Security{}, testConnectionsEnv: &settings.Connections{}} {
+		if os.Getenv(env) == "" {
+			continue
+		}
+		if err := decodeEnv(env, p); err != nil {
+			return nil, err
+		}
+		save := &settings.Save{Part: p, Secrets: settings.SecretEdit{Set: map[string]masked.Secret{}}}
+		for name, value := range secrets {
+			if part, field, _ := settings.SecretField(name); part == p.PartName() {
+				save.Secrets.Set[field] = masked.NewSecret(value)
+				delete(secrets, name)
+			}
+		}
+		saves = append(saves, save)
 	}
-	return &sec, nil
+	if len(secrets) > 0 {
+		return nil, fmt.Errorf("%s names a secret of no part the environment gives", testSecretsEnv)
+	}
+	return saves, nil
 }
 
-// seedSecurity saves sec as the Security part's first version, and does
-// nothing once the store holds one; it is nil when sec is.
-func seedSecurity(t *settings.Tables, clock passes.Clock, sec *settings.Security) func(context.Context, *store.Store) error {
-	if sec == nil {
+// decodeEnv decodes env's JSON into v, which stays as it is when env is
+// unset.
+func decodeEnv(env string, v any) error {
+	raw := os.Getenv(env)
+	if raw == "" {
+		return nil
+	}
+	dec := json.NewDecoder(strings.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return fmt.Errorf("%s: %w", env, err)
+	}
+	return nil
+}
+
+// seedSaves saves each of saves as its part's first version, and leaves a
+// part the store holds; it is nil when saves is empty.
+func seedSaves(t *settings.Tables, clock passes.Clock, saves []*settings.Save) func(context.Context, *store.Store) error {
+	if len(saves) == 0 {
 		return nil
 	}
 	return func(ctx context.Context, st *store.Store) error {
-		var version uint64
-		err := st.View(ctx, func(r *store.ReadTx) error {
-			m, merr := t.Meta(r, settings.PartSecurity)
-			version = m.Version
-			return merr
-		})
-		if err != nil || version != 0 {
-			return err
-		}
+		// A new store holds no copy to judge again; the daemon binds its own
+		// hooks once it is composed.
+		t.Bind(settings.Hooks{Rejudge: func(*store.Tx) (settings.Rejudged, error) { return settings.Rejudged{}, nil }})
 		return st.Write(ctx, settings.OpSave, func(tx *store.Tx) error {
-			_, aerr := t.Apply(tx, sec, 0, clock.Now())
-			return aerr
+			for _, save := range saves {
+				m, err := t.Meta(tx.Read(), save.Part.PartName())
+				if err != nil {
+					return err
+				}
+				if m.Version != 0 {
+					continue
+				}
+				if _, err := t.ApplySave(tx, save, clock.Now()); err != nil {
+					return err
+				}
+			}
+			return nil
 		})
 	}
 }

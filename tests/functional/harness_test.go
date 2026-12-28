@@ -160,9 +160,17 @@ func (u *upstream) env(dir string, vars ...string) []string {
 	), vars...)
 }
 
-// sonarrEnv is the env-URL seed of Sonarr's fake, with its key.
+// sonarrEnv gives a new store Sonarr's fake, turned on, with its key.
 func (u *upstream) sonarrEnv() []string {
-	return []string{"SONARR_URL=" + u.Sonarr.URL(), "SONARR_API_KEY=" + sonarrKey}
+	return []string{
+		`SEADEX_SCOUT_TEST_CONNECTIONS={"sonarr": {"enabled": true, "url": "` + u.Sonarr.URL() + `"}}`,
+		testSecret(settings.SecretSonarrAPIKey, sonarrKey),
+	}
+}
+
+// testSecret gives a new store the secret name with value.
+func testSecret(name settings.SecretName, value string) string {
+	return `SEADEX_SCOUT_TEST_SECRETS={"` + string(name) + `": "` + value + `"}`
 }
 
 // logRecord is one JSON log line.

@@ -2,12 +2,10 @@ package main
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"maps"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/envx"
@@ -137,24 +135,11 @@ func (h *heldSecrets) commit(outcomes []settings.SecretOutcome) {
 	}
 }
 
-// seedSecrets runs the start's secrets seed (settings.SeedSecrets) over
-// vars, when set, and reads every stored secret. A failed seed is an ERROR
-// and the start goes on with what the store holds; a store that cannot be
+// storedSecrets reads every stored secret at start. A store that cannot be
 // read holds none.
-func seedSecrets(ctx context.Context, db *store.Store, t *settings.Tables, vars settings.SecretVars, now func() time.Time) map[settings.SecretName]settings.Secret {
-	var err error
-	if vars != nil {
-		err = db.Write(ctx, settings.OpSave, func(tx *store.Tx) error {
-			return t.SeedSecrets(tx, vars, now())
-		})
-	}
-	switch {
-	case err == nil, errors.Is(err, bolttable.ErrCommit), errors.Is(err, store.ErrStopping):
-	default:
-		slog.Error("the secrets seed failed; the start continues and the next start seeds again", "error", err)
-	}
+func storedSecrets(ctx context.Context, db *store.Store, t *settings.Tables) map[settings.SecretName]settings.Secret {
 	var stored map[settings.SecretName]settings.Secret
-	err = db.View(ctx, func(r *bolttable.ReadTx) (rerr error) {
+	err := db.View(ctx, func(r *bolttable.ReadTx) (rerr error) {
 		stored, rerr = t.Secrets(r)
 		return rerr
 	})

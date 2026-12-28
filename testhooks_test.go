@@ -17,7 +17,7 @@ import (
 // moves every daemon path, and the upstream origins and listen address
 // point compose at the fakes.
 func TestTestHooks(t *testing.T) {
-	saved := []*string{&defaultStorePath, &defaultBackupDir, &defaultTriggerSocketPath, &defaultSetupTokenPath, &defaultV2Dir}
+	saved := []*string{&defaultStorePath, &defaultBackupDir, &defaultTriggerSocketPath, &defaultSetupTokenPath}
 	before := make([]string, len(saved))
 	for i, p := range saved {
 		before[i] = *p
@@ -50,7 +50,6 @@ func TestTestHooks(t *testing.T) {
 		filepath.Join(dir, "backups"):             defaultBackupDir,
 		filepath.Join(dir, "run", "trigger.sock"): defaultTriggerSocketPath,
 		filepath.Join(dir, "run", "setup-token"):  defaultSetupTokenPath,
-		dir:                                       defaultV2Dir,
 	} {
 		if got != name {
 			t.Errorf("path = %q, want %q", got, name)
@@ -60,8 +59,8 @@ func TestTestHooks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.path != defaultStorePath || d.open.BackupDir != defaultBackupDir || d.v2.dir != dir || d.setupToken != defaultSetupTokenPath {
-		t.Errorf("daemonDeps paths = %q, %q, %q, %q", d.path, d.open.BackupDir, d.v2.dir, d.setupToken)
+	if d.path != defaultStorePath || d.open.BackupDir != defaultBackupDir || d.setupToken != defaultSetupTokenPath {
+		t.Errorf("daemonDeps paths = %q, %q, %q", d.path, d.open.BackupDir, d.setupToken)
 	}
 	if d.listen.addr != "127.0.0.1:0" {
 		t.Errorf("listen addr = %q", d.listen.addr)

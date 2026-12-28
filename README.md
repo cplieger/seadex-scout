@@ -38,13 +38,7 @@ services:
     # or the container restarts in a loop. If you set PUID and PGID in .env, use those numbers.
     user: "${PUID:-1000}:${PGID:-1000}"
     environment:
-      - SONARR_URL  # from .env, the address you open Sonarr at, such as http://192.0.2.10:8989
-      - SONARR_API_KEY  # from .env, found in Sonarr under Settings, General, API Key
-      - RADARR_URL  # optional, set both RADARR_ lines in .env to add Radarr
-      - RADARR_API_KEY
-      - SEADEX_SCOUT_FEED_KEY  # these three are for the optional indexer, see docs/torznab-indexer.md
-      - SEADEX_SCOUT_PROWLARR_KEY
-      - SEADEX_SCOUT_AB_PASSKEY
+      - SEADEX_SCOUT_TRUSTED_PROXIES  # from .env, the address of your HTTPS reverse proxy, such as 192.0.2.10
       - SEADEX_SCOUT_ALLOWED_HOSTS  # optional, extra host names the web UI, the indexer, /healthz, /readyz and /metrics answer on, such as nas.lan
     ports:
       - "9118:9118"  # the web UI and the Torznab feed
@@ -56,20 +50,19 @@ services:
 ```
 
 1. In the folder that holds `compose.yaml`, create the config folder: `mkdir config && sudo chown 1000:1000 config`. If your `.env` sets `PUID` and `PGID`, use those numbers instead of `1000`. The first start writes the key file `config/keys/seadex-scout.key`, which seals the store's secrets, so a backup of `config` carries the key with them: encrypt it as you would an export ([Security](docs/hardening.md#the-key-file)).
-2. Create a file named `.env` beside `compose.yaml` with these two lines:
+2. Create a file named `.env` beside `compose.yaml` with the address of the reverse proxy that serves seadex-scout over HTTPS. Setup, sign-in, Settings and the API work only over HTTPS ([HTTPS only](docs/hardening.md#https-only)).
 
    ```sh
-   SONARR_URL=http://192.0.2.10:8989
-   SONARR_API_KEY=your-sonarr-api-key
+   SEADEX_SCOUT_TRUSTED_PROXIES=192.0.2.10
    ```
 
-   `SONARR_URL` is the address you open Sonarr at from another device on your network, not `localhost`. The API key is on Sonarr's Settings, General page. Add `RADARR_URL` and `RADARR_API_KEY` the same way to include Radarr.
-3. Run `docker compose up -d`.
-4. To get a message for each new upgrade, publish port `8119` to your monitoring network as the comment in `compose.yaml` shows, scrape `http://<host>:8119/metrics`, load [`alerts/promql.yaml`](alerts/promql.yaml) into your metric store, and add the [release route](docs/monitoring.md#the-release-route) to your Alertmanager. With Loki and no metric store, you get no seadex-scout alerts. This step is optional.
+3. Run `docker compose up -d`, then point your reverse proxy at port `9118` and open its HTTPS address. Your first visit sets up the owner account and asks for the setup token: run `docker exec seadex-scout seadex-scout admin setup-token` on the host and enter the token it prints, or read it with `sudo cat config/run/setup-token` in the folder that holds `compose.yaml` ([The first account](docs/hardening.md#the-first-account-and-the-setup-token)).
+4. In Settings, Connections, turn on Sonarr and enter its address and API key, then save. The address is the one you open Sonarr at from another device on your network, such as `http://192.0.2.10:8989`, not `localhost`. The API key is on Sonarr's Settings, General page. Add Radarr the same way.
+5. To get a message for each new upgrade, publish port `8119` to your monitoring network as the comment in `compose.yaml` shows, scrape `http://<host>:8119/metrics`, load [`alerts/promql.yaml`](alerts/promql.yaml) into your metric store, and add the [release route](docs/monitoring.md#the-release-route) to your Alertmanager. With Loki and no metric store, you get no seadex-scout alerts. This step is optional.
 
-Run `docker logs seadex-scout`. You should see `sonarr reachable`. Findings then appear in the web UI. Setup, sign-in, Settings and the API work only at an HTTPS address, so put a reverse proxy on the same host in front of port 9118 and list its address in `SEADEX_SCOUT_TRUSTED_PROXIES`; signing in directly at `http://<address>:9118` is not available ([HTTPS only](docs/hardening.md#https-only)). If you see `sonarr ping failed at startup`, the address is wrong or Sonarr is down. Your first visit sets up the owner account, and setup asks for the setup token from every address: run `docker exec seadex-scout seadex-scout admin setup-token` on the host and enter the token it prints, or read it with `sudo cat config/run/setup-token` in the folder that holds `compose.yaml` ([The first account](docs/hardening.md#the-first-account-and-the-setup-token)).
+The findings appear in the web UI once the next check finishes. If **Test** in Settings, Connections fails, the address or the key is wrong, or Sonarr is down.
 
-On Unraid, open the **Apps** tab, search for seadex-scout and click **Install**. Enter your Sonarr URL and API key, then start it.
+On Unraid, open the **Apps** tab, search for seadex-scout and click **Install**, then start it and continue with step 3.
 
 The web UI on port 9118 supports the current and the previous release of Chrome, Edge and the other Chromium browsers, Firefox and Safari, on desktop and mobile. Every browser on iOS runs Safari's engine, so on an iPhone or iPad the Safari release is what counts.
 
@@ -77,7 +70,7 @@ The web UI on port 9118 supports the current and the previous release of Chrome,
 
 The web UI's Overview counts the upgrades and the findings to check by hand, and shows how much of your library is at SeaDex's best or alt. The Library lists every upgrade with links to the release and to the show in Sonarr or Radarr. Each row shows the download size and the size change when they are known.
 
-With the rules and the route from step 4, your Alertmanager sends each new upgrade once, to Discord, email or any receiver it supports, with a link to the release. To stop the messages for one show, add its `al_id` to the ignore list in Settings, Filters.
+With the rules and the route from step 5, your Alertmanager sends each new upgrade once, to Discord, email or any receiver it supports, with a link to the release. To stop the messages for one show, add its `al_id` to the ignore list in Settings, Filters.
 
 ## Adding the indexer
 
@@ -91,17 +84,11 @@ Right after setup, the indexer's RSS list is empty. It lists only picks SeaDex a
 
 ## Configuration reference
 
-Settings live in seadex-scout's store, `/config/seadex-scout.db`, and each part has its own page under Settings in the web UI. A save takes effect without a restart, except for the Indexer part. On an upgrade from v2, the first start copies the v2 settings, as [Upgrading from v2](#upgrading-from-v2) describes. The first start also fills each arr's address in Connections from `SONARR_URL` or `RADARR_URL` when no v2 `config.yaml` sets it. Otherwise a part reads as its defaults until it is first saved, so a new install serves no feed. The Sonarr, Radarr and Prowlarr API keys, the AnimeBytes passkey and the OIDC client secret are write-only fields of their Settings part. A field that was never saved is filled at a start from its fixed environment variable, or from the file its `_FILE` form names; once saved or cleared, Settings holds it and the variable is no longer read. `SEADEX_SCOUT_FEED_KEY` is still read at each start from its variable.
+Settings live in seadex-scout's store, `/config/seadex-scout.db`, and each part has its own page under Settings in the web UI. A save takes effect without a restart, except for the Indexer part. A part reads as its defaults until it is first saved, so a new install checks nothing and serves no feed. The Sonarr, Radarr and Prowlarr API keys, the AnimeBytes passkey and the OIDC client secret are write-only fields of their Settings part. The environment holds only what seadex-scout needs before you can sign in, and one optional feed key.
 
 | Variable | Description | Default |
 | --- | --- | --- |
-| `SONARR_URL` | Read at the first start only, and only when no v2 `config.yaml` sets a Sonarr URL: Sonarr's address, which turns Sonarr on in Connections. After that, Connections holds the address and later starts ignore the variable, so remove it and change the address in Settings, Connections. | _(unset)_ |
-| `RADARR_URL` | The same, for Radarr. | _(unset)_ |
-| `SONARR_API_KEY` | Sonarr's API key, needed while Sonarr is on in Settings, Connections. Read at a start only while Settings holds no Sonarr key: it seeds the key there, and later starts ignore it, so change the key in Settings, Connections. | _(unset)_ |
-| `RADARR_API_KEY` | The same, for Radarr. | _(unset)_ |
 | `SEADEX_SCOUT_FEED_KEY` | Optional. One more key the indexer accepts, beside the feed keys made in Settings, Indexer. It is never stored. | _(unset)_ |
-| `SEADEX_SCOUT_PROWLARR_KEY` | Prowlarr's API key, for the indexer's searches. It seeds the key in Settings, Indexer the same way. | _(unset)_ |
-| `SEADEX_SCOUT_AB_PASSKEY` | AnimeBytes passkey, for the AnimeBytes RSS links. It seeds the passkey in Settings, Indexer the same way. | _(unset)_ |
 | `SEADEX_SCOUT_ALLOWED_HOSTS` | Optional. Extra host names the web UI, the indexer, `/healthz`, `/readyz` and `/metrics` answer on, separated by commas, such as `nas.lan`. An IP address, `localhost` and the public URL in Settings, Security need no entry. A Sonarr, Radarr or Prowlarr that calls the indexer by container name, such as `http://seadex-scout:9118/nyaa`, or by a host name such as `nyaa.example.com`, needs that name here, and so does a scraper or uptime probe that calls the container by name, such as `seadex-scout:8119`. An entry that is not a host name is ignored: the start log names its position, and the Credentials health component is Degraded with `host_setting_refused` until a restart with the variable fixed. | _(unset)_ |
 | `OPS_LISTEN_ADDR` | The address of `/healthz`, `/readyz` and `/metrics`, `host:port`. `seadex-scout health` probes it. It must use another port than `9118`, or the start fails. A blank value uses the default. | `:8119` |
 | `SEADEX_SCOUT_TRUSTED_PROXIES` | Optional. The reverse proxies, as IP addresses separated by commas, whose `X-Forwarded-For` names the client. Each entry is one address; a range, such as a container network's subnet, is ignored with an error. A listed proxy is the only peer whose `X-Forwarded-Proto: https` counts. Behind an HTTPS proxy that is not listed, every request reads as plain HTTP, so setup, sign-in, Settings and the API are refused. | _(unset)_ |
@@ -134,15 +121,11 @@ The settings most people change:
 
 ## Upgrading from v2
 
-Upgrade the image and keep your `/config` volume and `.env`. The first start writes the key file `/config/keys/seadex-scout.key`, which v2 did not have. At the first start, seadex-scout copies your v2 `config.yaml` and `overrides.json` into its settings once, so the checks and the indexer run as before without opening the web UI. It never reads them again, and it never changes or deletes them, so going back to a v2 image finds them as they were. Once you no longer plan to go back, delete v2's files from `/config`, as [Configuration](docs/configuration.md#upgrading-from-v2) lists them. It reads nothing from v2's `state.json` or `feed.json`: the first full check rebuilds everything, and the indexer's RSS list starts empty, as on a new install.
+v3 starts empty. It reads nothing v2 left in `/config` and changes none of it, so enter your addresses, keys and choices once in Settings, as on a new install. The feed key your Sonarr and Radarr send has to be made again in Settings, Indexer.
 
-Check the `v2 seed applied` log line after the first start. It names each setting v3 refused and left at its default in `refused`, and in `secrets_to_set` the fixed variable of each credential your `config.yaml` gave another way. A start fills each never-saved key's Settings field from its fixed variable, so check those variables in `.env`, or enter the keys in Settings afterwards. The indexer key your Sonarr and Radarr already send keeps working. [Configuration](docs/configuration.md#upgrading-from-v2) has the details.
+`/healthz` and `/metrics` moved from port `9118` to their own port, `8119`. Move a scrape or uptime probe of `:9118` to `:8119`, and publish `8119` to your monitoring network only, as the comment in the quick start's `compose.yaml` shows. The Docker healthcheck follows by itself. On Unraid, an existing install keeps the ports it saved, so add a port mapping for container port `8119` by hand before you scrape it.
 
-This one-time copy is temporary. A release one to two months after v3.0.0 removes it, so upgrade from v2 before then.
-
-`/healthz` and `/metrics` moved from port `9118` to their own port, `8119`. Move a scrape or uptime probe of `:9118` to `:8119`, and publish `8119` to your monitoring network only, as the comment in the quick start's `compose.yaml` shows. The Docker healthcheck follows by itself.
-
-The indexer now answers only on the host names the web UI answers on. A Torznab URL by IP address keeps working. One that names the container, such as `http://seadex-scout:9118/nyaa`, or a host name such as `nyaa.example.com`, needs that name in `SEADEX_SCOUT_ALLOWED_HOSTS`, then a restart. Until then the indexer answers it with an error that names both remedies, which Sonarr, Radarr and Prowlarr show as the indexer's error. On Unraid, an existing install keeps the ports it saved, so add a port mapping for container port `8119` by hand before you scrape it.
+The indexer now answers only on the host names the web UI answers on. A Torznab URL by IP address keeps working. One that names the container, such as `http://seadex-scout:9118/nyaa`, or a host name such as `nyaa.example.com`, needs that name in `SEADEX_SCOUT_ALLOWED_HOSTS`, then a restart. Until then the indexer answers it with an error that names both remedies, which Sonarr, Radarr and Prowlarr show as the indexer's error.
 
 ## Security
 
@@ -157,7 +140,7 @@ seadex-scout never logs an API key, and sends the Prowlarr key in a request head
 The image has a Docker healthcheck. [Knowing the app is alive](docs/monitoring.md#knowing-the-app-is-alive) says what it proves and who is told. A failed read of your Sonarr or Radarr library, or a SeaDex outage, keeps the container healthy, because a restart cannot fix either. The web UI and the alert rules report them, and your existing findings stay.
 
 - The container restarts in a loop at the first start. The `config` folder does not belong to the container user. Run the `chown` from the quick start.
-- The log says `sonarr is enabled but its API key is not set; sonarr is not walked until one is saved in Settings, Connections`. Save the key in Settings, Connections. At a first start, `SONARR_API_KEY` did not reach the container: check `.env`.
+- The log says `sonarr is enabled but its API key is not set; sonarr is not walked until one is saved in Settings, Connections`. Save the key in Settings, Connections.
 - The log says `sonarr ping failed at startup`. Use Sonarr's network address, not `localhost`, and check that Sonarr is running.
 - The log says `sonarr API unsupported`. Sonarr answered, but seadex-scout cannot read its API. The `reason` attribute names the fix, and [Monitoring and alerts](docs/monitoring.md#logs) lists each one.
 - The indexer finds nothing on searches. Tick **Anime Standard Format Search** on the indexer in Sonarr.

@@ -4,12 +4,7 @@ This page shows how to turn on seadex-scout's optional indexer, a [Torznab feed]
 
 ## 1. Point the feed at Prowlarr
 
-In Prowlarr, add **Nyaa** and **AnimeBytes** as indexers if you have not. Each indexer's page shows its **Torznab Url**, such as `http://192.0.2.10:9696/1/api`. Its host must be an address seadex-scout can reach, such as Prowlarr's LAN address, not `localhost`. Copy both, and copy Prowlarr's API key from Prowlarr, Settings, General. Save the key and your AnimeBytes passkey in Settings, Indexer, or, before the first start, put them in `.env` beside `compose.yaml`, which seeds them there:
-
-```sh
-SEADEX_SCOUT_PROWLARR_KEY=your-prowlarr-key  # secret, never logged
-SEADEX_SCOUT_AB_PASSKEY=your-ab-passkey      # required for the AnimeBytes RSS feed; unset leaves it off
-```
+In Prowlarr, add **Nyaa** and **AnimeBytes** as indexers if you have not. Each indexer's page shows its **Torznab Url**, such as `http://192.0.2.10:9696/1/api`. Its host must be an address seadex-scout can reach, such as Prowlarr's LAN address, not `localhost`. Copy both, and copy Prowlarr's API key from Prowlarr, Settings, General. Save the key and your AnimeBytes passkey in Settings, Indexer. The passkey is needed for the AnimeBytes RSS feed, and leaving it empty keeps that feed off.
 
 Then set the Nyaa and AnimeBytes Torznab URLs in Settings, Indexer, such as `http://192.0.2.10:9696/1/api` and `http://192.0.2.10:9696/2/api`. An empty URL turns that tracker off. Restart the container, because the feed reads the Indexer part, its key and passkey included, at start.
 
@@ -22,7 +17,7 @@ The port is fixed at `9118`, the port of the web UI. It is not a setting. The [`
 
 While you are in Prowlarr, change one setting on the **Nyaa** indexer. Under its advanced settings, set **Sort requested from site** to `seeders` instead of the default created date. Nyaa returns a single page of results and Prowlarr never asks for the pages behind it. Date-sorted results therefore bury older, well-seeded BD and batch releases beyond that first page. Sorting by seeders brings those up, so a search returns more SeaDex picks for older shows.
 
-For searches, the download links are Prowlarr's own proxy links, so no passkey is needed. Prowlarr grabs with the credentials it holds. A search for a special episode also returns SeaDex's own releases for it, which link straight to Nyaa, or to AnimeBytes through your passkey. Without the passkey, an `/ab` special search returns only what Prowlarr finds. The AnimeBytes RSS feed is the one exception. SeaDex never publishes AnimeBytes download links, so the feed builds them from the AnimeBytes passkey in Settings, Indexer, the token in your AnimeBytes RSS or announce URL. A start fills that field from `SEADEX_SCOUT_AB_PASSKEY` while it was never saved, and a passkey saved in Settings applies at the next start, so restart the container before you retry Prowlarr's save test. Leave it empty and the `/ab` feed has nothing to offer, so it returns a clear error and Prowlarr's save test fails until you set it. Nyaa is public and needs nothing.
+For searches, the download links are Prowlarr's own proxy links, so no passkey is needed. Prowlarr grabs with the credentials it holds. A search for a special episode also returns SeaDex's own releases for it, which link straight to Nyaa, or to AnimeBytes through your passkey. Without the passkey, an `/ab` special search returns only what Prowlarr finds. The AnimeBytes RSS feed is the one exception. SeaDex never publishes AnimeBytes download links, so the feed builds them from the AnimeBytes passkey in Settings, Indexer, the token in your AnimeBytes RSS or announce URL. A passkey saved in Settings applies at the next start, so restart the container before you retry Prowlarr's save test. Leave it empty and the `/ab` feed has nothing to offer, so it returns a clear error and Prowlarr's save test fails until you set it. Nyaa is public and needs nothing.
 
 The passkey rides in the AnimeBytes feed's links, so keep the feed on your local network, as [Security](../README.md#security) explains.
 
@@ -34,7 +29,7 @@ Sonarr, Radarr and Prowlarr send a feed key with every request. A missing or wro
 
 A key works from its creation, with no restart. **Revoke** stops it at its next request, which gets the same invalid API key answer, and the expected callers that held it wait for a read again. An API key made on the Account page never reads the feed, and a feed key never opens the web UI.
 
-A deployment set up from files can instead set one key in `.env`, such as `SEADEX_SCOUT_FEED_KEY=a-random-string`, generated with `openssl rand -hex 16`. It reads the feed beside the keys made in Settings, is listed there as set in the environment, and is never stored. A key that v2's `config.yaml` named as `feed_api_key` keeps working after the upgrade, listed as `from config.yaml`.
+A deployment set up from files can instead set one key in `.env`, such as `SEADEX_SCOUT_FEED_KEY=a-random-string`, generated with `openssl rand -hex 16`. It reads the feed beside the keys made in Settings, is listed there as set in the environment, and is never stored.
 
 ## 3. Add the feed to Sonarr and Radarr
 

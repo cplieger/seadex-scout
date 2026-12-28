@@ -274,15 +274,6 @@ func TestChangeLinesFollowCommit(t *testing.T) {
 		lines.wantWritten(t, "pass finished", "grab state", "grab batch finished")
 	})
 
-	t.Run("the seed's lines are written after its commit", func(t *testing.T) {
-		lines := watchChangeLines(hookDefault(t))
-		dir, up := t.TempDir(), newUpstreamFakes(t)
-		v2Dir(t, dir, up, nil)
-		v := startV2(t, dir, up, map[string]string{"SONARR_URL": up.sonarr.URL}, harnessOptions{})
-		v.close(t)
-		lines.wantWritten(t, "v2 seed applied", "settings saved")
-	})
-
 	t.Run("a write whose commit fails writes no change line", func(t *testing.T) {
 		lines := watchChangeLines(hookDefault(t))
 		up := newUpstreamFakes(t)
@@ -324,25 +315,6 @@ func TestChangeLinesFollowCommit(t *testing.T) {
 			t.Errorf("PUT after the fault = %d %s, want 200", w.Code, w.Body)
 		}
 		lines.wantWritten(t, "dismissed")
-	})
-
-	t.Run("a seed whose commit fails writes no change line", func(t *testing.T) {
-		lines := watchChangeLines(hookDefault(t))
-		dir, up := t.TempDir(), newUpstreamFakes(t)
-		v2Dir(t, dir, up, nil)
-		fault := harnessOptions{commitFault: func(ctx context.Context) error {
-			if op, _ := store.OpOf(ctx); op == store.OpSeed.Name {
-				return syscall.ENOSPC
-			}
-			return nil
-		}}
-		v := startV2(t, dir, up, map[string]string{"SONARR_URL": up.sonarr.URL}, fault)
-		v.close(t)
-		for _, line := range lines.take() {
-			if line.msg == "v2 seed applied" || !line.written {
-				t.Errorf("%q (written by the write helper %t) was logged for a seed that did not commit", line.msg, line.written)
-			}
-		}
 	})
 
 	t.Run("a blocked feed published line holds no later commit's callbacks", func(t *testing.T) {

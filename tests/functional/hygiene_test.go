@@ -65,8 +65,8 @@ func TestPublicHygiene(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(files, "tests/fixtures/config.yaml") {
-		t.Fatalf("the walk missed tests/fixtures/config.yaml: %v", files)
+	if !slices.Contains(files, "internal/indexer/testdata/prowlarr-nyaa-search.xml") {
+		t.Fatalf("the walk missed internal/indexer/testdata/prowlarr-nyaa-search.xml: %v", files)
 	}
 	for _, p := range hygieneProblems(fsys, files, publicHosts) {
 		t.Error(p)

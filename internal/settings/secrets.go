@@ -16,8 +16,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/tracker"
 )
 
-// SecretName is one of the fixed secrets, named by the environment variable
-// that seeds it, each also read from its _FILE form.
+// SecretName is one of the fixed secrets.
 type SecretName string
 
 // The fixed secret names. They are permanent: no setting renames them.

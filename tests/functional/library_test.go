@@ -207,10 +207,10 @@ func overviewItems(all, fresh, hiddenOrKept countsRead) []overviewItem {
 func TestLibraryCountsMatchTheirLinks(t *testing.T) {
 	u := startUpstream(t)
 	u.serveOverviewLibrary(t, overviewEntries, time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC))
-	site := startAuthSiteOver(t, u, mfaIdP(t), "SONARR_API_KEY="+sonarrKey)
+	site := startAuthSiteOver(t, u, mfaIdP(t))
 	owner := site.setUp(t)
 	public := strings.TrimPrefix(site.public, "https://")
-	owner.savePart(t, public, "connections", wire.ConnectionsSave{Sonarr: wire.ArrConnectionSave{URL: u.Sonarr.URL(), Enabled: true}})
+	owner.savePart(t, public, "connections", wire.ConnectionsSave{Sonarr: wire.ArrConnectionSave{APIKey: new(sonarrKey), URL: u.Sonarr.URL(), Enabled: true}})
 	site.fullCheck(t)
 
 	mark := owner.library(t, "limit=1").Seq

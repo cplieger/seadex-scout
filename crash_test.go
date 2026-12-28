@@ -30,7 +30,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/scout"
-	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/view"
 	"github.com/cplieger/seadex-scout/internal/wire"
@@ -69,10 +68,6 @@ const (
 	// lone attempt's, or the second copy's of a three-copy batch.
 	pointGrab  = "grab-answer"
 	pointBatch = "batch"
-	// The seed points kill a composed daemon's first start at the commit of
-	// its v2 seed, or between that commit and its lines.
-	pointSeed      = "seed"
-	pointSeedLines = "seed-lines"
 )
 
 var opGrabAnswer = store.Op{Name: "test.grab.answer", Kind: store.KindAction}
@@ -108,8 +103,6 @@ func runCrashChild(point, path string) int {
 		return runPublishCrashChild(point, path)
 	case pointGrab, pointBatch:
 		return runGrabCrashChild(point, path)
-	case pointSeed, pointSeedLines:
-		return runSeedCrashChild(point, path)
 	case pointCommit:
 		o.commitFault = killAtOp(opTestPublish.Name)
 	case pointLines:
@@ -481,7 +474,6 @@ func TestCrashPoints(t *testing.T) {
 
 	testPublishCrashPoints(t)
 	testGrabCrashPoints(t)
-	testSeedCrashPoints(t)
 }
 
 // crashBackup fills the store at path with the crash fixture and a session
@@ -1052,84 +1044,6 @@ func testGrabCrashPoints(t *testing.T) {
 		})
 		if err != nil {
 			t.Errorf("a new Grab selected after the restart = %v, want it accepted", err)
-		}
-	})
-}
-
-// runSeedCrashChild starts the daemon over path, whose directory holds the
-// v2 files, killed at point inside the v2 seed's write.
-func runSeedCrashChild(point, path string) int {
-	var t crashT
-	atSeed := func(ctx context.Context) bool {
-		op, _ := store.OpOf(ctx)
-		return op == store.OpSeed.Name
-	}
-	var o harnessOptions
-	if point == pointSeed {
-		o.commitFault = func(ctx context.Context) error {
-			if atSeed(ctx) {
-				killSelf()
-			}
-			return nil
-		}
-	} else {
-		o.beforeLines = func(ctx context.Context) {
-			if atSeed(ctx) {
-				killSelf()
-			}
-		}
-	}
-	up := newUpstreamFakes(t)
-	startV2(t, filepath.Dir(path), up, map[string]string{"SONARR_URL": up.sonarr.URL}, o)
-	fmt.Fprintln(os.Stderr, "the crash point was never reached")
-	return 1
-}
-
-func testSeedCrashPoints(t *testing.T) {
-	t.Run("a kill inside the seed leaves no settings, and the next start seeds", func(t *testing.T) {
-		dir, up := t.TempDir(), newUpstreamFakes(t)
-		v2Dir(t, dir, up, nil)
-		path := filepath.Join(dir, "seadex-scout.db")
-		cmd, _, stderr := crashChild(t, pointSeed, path)
-		wantKilled(t, cmd, stderr)
-
-		s := storedV2State(t, path)
-		if !s.unwritten() || len(s.overrides) != 0 {
-			t.Errorf("after the killed seed: part versions %v, overrides %+v; want neither", s.versions, s.overrides)
-		}
-		v := startV2(t, dir, up, map[string]string{"SONARR_URL": up.sonarr.URL}, harnessOptions{})
-		defer v.close(t)
-		next := v.state(t)
-		wantSeeded(t, &next, up.sonarr.URL)
-	})
-
-	t.Run("a kill between the seed's commit and its lines keeps the seed, and the next start does not seed again", func(t *testing.T) {
-		dir, up := t.TempDir(), newUpstreamFakes(t)
-		v2Dir(t, dir, up, nil)
-		path := filepath.Join(dir, "seadex-scout.db")
-		cmd, _, stderr := crashChild(t, pointSeedLines, path)
-		wantKilled(t, cmd, stderr)
-		if strings.Contains(stderr.String(), "v2 seed applied") {
-			t.Errorf("the killed child wrote the seed's line:\n%s", stderr)
-		}
-
-		killed := storedV2State(t, path)
-		if !killed.seeded() || len(killed.overrides) != 1 {
-			t.Fatalf("after the kill: part versions %v, %d overrides; want the committed seed", killed.versions, len(killed.overrides))
-		}
-		rec := capture.Default(t)
-		v := startV2(t, dir, up, map[string]string{"SONARR_URL": up.sonarr.URL}, harnessOptions{})
-		defer v.close(t)
-		if rec.Contains("v2 seed") {
-			t.Errorf("the next start seeded again: %q", rec.Messages())
-		}
-		// The killed start never reached the secrets seed, so the next start
-		// writes the parts whose secret variables are set, once each.
-		want := maps.Clone(killed.versions)
-		want[settings.PartConnections]++
-		want[settings.PartIndexer]++
-		if got := v.state(t); !reflect.DeepEqual(got.versions, want) {
-			t.Errorf("after the next start: versions %v, want the killed start's beside the secrets seed's writes, %v", got.versions, want)
 		}
 	})
 }

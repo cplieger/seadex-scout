@@ -31,11 +31,11 @@ import (
 // holding API keys of each scope.
 func TestGatedRoutesOverHTTP(t *testing.T) {
 	u := startUpstream(t)
-	site := startAuthSiteOver(t, u, mfaIdP(t), "SONARR_API_KEY="+sonarrKey, "SEADEX_SCOUT_PROWLARR_KEY="+prowlarrKey)
+	site := startAuthSiteOver(t, u, mfaIdP(t))
 	owner := site.setUp(t)
 	public := strings.TrimPrefix(site.public, "https://")
-	owner.savePart(t, public, "connections", wire.ConnectionsSave{Sonarr: wire.ArrConnectionSave{URL: u.Sonarr.URL(), Enabled: true}})
-	owner.savePart(t, public, "indexer", wire.IndexerSave{NyaaTorznabURL: u.Prowlarr.URL() + "/1/api", ExpectedCallers: []wire.ExpectedCaller{}})
+	owner.savePart(t, public, "connections", wire.ConnectionsSave{Sonarr: wire.ArrConnectionSave{APIKey: new(sonarrKey), URL: u.Sonarr.URL(), Enabled: true}})
+	owner.savePart(t, public, "indexer", wire.IndexerSave{ProwlarrKey: new(prowlarrKey), NyaaTorznabURL: u.Prowlarr.URL() + "/1/api", ExpectedCallers: []wire.ExpectedCaller{}})
 	// The Torznab feed is set up at the start.
 	site.d.stop(t)
 	site.d = startDaemonAt(t, site.env, site.d.addr)
