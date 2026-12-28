@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/seadex-scout/internal/audit"
 	"github.com/cplieger/seadex-scout/internal/view"
 )
 
@@ -149,6 +150,18 @@ func TestATitleTheLibraryLacksAsksForNothing(t *testing.T) {
 	a.set(nil, imported(1, minute(1), "H1", 1))
 	if n := asked(2); n != 0 {
 		t.Errorf("asked %d times, want never", n)
+	}
+}
+
+// TestATitleSeaDexDoesNotListAsksForNothing: a check asks SeaDex for the entry
+// and reads the items of its answer, so it would never read this one.
+func TestATitleSeaDexDoesNotListAsksForNothing(t *testing.T) {
+	f, a := newFixture(t), newArrFake(t, sonarr4Wire)
+	f.putCopy(sonarr1, 100, view.Judged{Verdict: string(audit.VerdictNotOnSeaDex)})
+	f.readAt = map[int]time.Time{100: t0}
+	a.set(nil, imported(1, minute(1), "H1", 1))
+	if f.tick(a, 2); len(f.asked) != 0 {
+		t.Errorf("asked for %v, want nothing", f.asked)
 	}
 }
 

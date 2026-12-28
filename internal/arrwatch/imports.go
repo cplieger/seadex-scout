@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/cplieger/seadex-scout/internal/audit"
 	"github.com/cplieger/seadex-scout/internal/grablog"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
@@ -104,7 +105,7 @@ func (w *Watch) unread(r *store.ReadTx, now time.Time, arr string, newest map[in
 		if err != nil {
 			return nil, nil, err
 		}
-		if len(ids) > 0 && len(ids)+len(entries) > maxEntries {
+		if len(entries) == 0 || len(ids) > 0 && len(ids)+len(entries) > maxEntries {
 			continue
 		}
 		ids, next[item] = append(ids, entries...), a.again(imported, now)
@@ -112,11 +113,21 @@ func (w *Watch) unread(r *store.ReadTx, now time.Time, arr string, newest map[in
 	return ids, next, nil
 }
 
-// entriesOf are the AniList ids of the copies of arr's item.
+// entriesOf are the AniList ids of the copies of arr's item, but for one SeaDex
+// does not list: a check of it reads no item, so the next full check tells.
 func (w *Watch) entriesOf(r *store.ReadTx, arr string, item int) (ids []int, err error) {
 	keys, err := w.src.Copies.ItemKeys(r, arr, uint64(item)) //nolint:gosec // G115: a stored item's id is over 0
-	for _, k := range keys {
-		ids = append(ids, k.AniListID)
+	if err != nil {
+		return nil, err
 	}
-	return ids, err
+	for _, k := range keys {
+		c, _, err := w.src.Copies.Get(r, k)
+		if err != nil {
+			return nil, err
+		}
+		if c.Judged.Verdict != string(audit.VerdictNotOnSeaDex) {
+			ids = append(ids, k.AniListID)
+		}
+	}
+	return ids, nil
 }

@@ -18,7 +18,7 @@ Between two full passes, a quick check runs at the Checks interval, 15 minutes b
 
 While Sonarr or Radarr cannot be read, everything the report knows of it stays as it was, with your dismissals. The same holds while the API key of an app you turned on is missing or cannot be read.
 
-An import does not wait for a full pass. Every minute seadex-scout reads the history of Sonarr and Radarr. When a file of a title was imported or deleted, it reads that title again and compares it with what SeaDex lists now, so a finding goes away within minutes of importing the better release. You set up nothing in Sonarr or Radarr for it. Three changes wait for the next full pass: a title you added, a title you deleted, and a file that Sonarr or Radarr found on disk by itself.
+An import does not wait for a full pass. Every minute seadex-scout reads the history of Sonarr and Radarr. When a file of a title that SeaDex lists was imported or deleted, it reads that title again and compares it with what SeaDex lists now, so a finding goes away within minutes of importing the better release. You set up nothing in Sonarr or Radarr for it. Other changes wait for the next full pass: a title you added or deleted, a new file of a title SeaDex does not list, and a file that Sonarr or Radarr found on disk by itself.
 
 When the indexer is configured, the same pass rebuilds it from the same SeaDex data. A finding and what Sonarr and Radarr can grab from the indexer always come from the same refresh.
 

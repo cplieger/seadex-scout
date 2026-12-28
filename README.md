@@ -167,7 +167,7 @@ To check, restore or empty the store, first stop the container with `docker comp
 | `docker compose run --rm seadex-scout store backup` | Makes a backup now. The newest 7 made this way stay beside the 7 nightly ones. |
 | `docker compose run --rm seadex-scout store backups` | Lists the backups, and the older stores that can come back. |
 | `docker compose run --rm seadex-scout store restore <backup>` | Takes a backup back. Give its name from the list. |
-| `docker compose run --rm seadex-scout store back` | Returns to the store from before the last update, restore or reset, with the API keys it held. The feed keys stay as they are now. |
+| `docker compose run --rm seadex-scout store back` | Returns to the store from before the last update, restore or reset, with the API keys it held. The feed keys you have now stay. |
 | `docker compose run --rm seadex-scout store reset seadex-scout` | Starts a new, empty store. You enter the settings again. |
 
 While seadex-scout runs, `backups` still lists, and every other command answers `seadex-scout is running. Stop it first.` and changes nothing. What `restore`, `back` and `reset` replace stays in `/config/sqlite-live` for 30 days. After a reset, the backups of the old store stay until you delete them. `store help` lists every command and option.
