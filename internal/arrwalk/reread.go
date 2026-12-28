@@ -3,6 +3,7 @@ package arrwalk
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/cplieger/arrapi/v3/radarr"
@@ -10,63 +11,63 @@ import (
 	"github.com/cplieger/seadex-scout/internal/library"
 )
 
-// clockSlack is how far apart the clocks of this host and an arr may be, so a
-// record dated by the arr is not missed at the edge of two reads.
-const clockSlack = 2 * time.Minute
-
-// Reread reads anew every item whose files changed since then: each series and
-// movie an arr's history names an import or a deleted file of. An item the tag
-// filters leave out and one that is gone are left to the next full walk.
-// Without such a change it costs one small call per arr.
-func (w *Walker) Reread(ctx context.Context, since time.Time) ([]library.Item, error) {
-	since = since.Add(-clockSlack)
-	var items []library.Item
-	if w.sonarr != nil {
-		series, err := w.rereadSonarr(ctx, since)
-		if err != nil {
-			return nil, &walkSideError{arr: library.ArrSonarr, err: err}
-		}
-		items = series
-	}
-	if w.radarr != nil {
-		movies, err := w.rereadRadarr(ctx, since)
-		if err != nil {
-			return nil, &walkSideError{arr: library.ArrRadarr, err: err}
-		}
-		items = append(items, movies...)
-	}
-	return items, nil
+// History is how far an arr's history was read: every record up to id Newest,
+// at Read by this host's clock.
+type History struct {
+	Read   time.Time
+	Newest int
 }
 
-func (w *Walker) rereadSonarr(ctx context.Context, since time.Time) ([]library.Item, error) {
+// clockSlack is how far apart the clocks of this host and an arr may be. The
+// records of that hour read before are told by their ids.
+const clockSlack = time.Hour
+
+// Reread reads anew each of arr's items its history names an import or a
+// deleted file of after h, and returns them with how far it read. An item the
+// tag filters leave out and one that is gone are left to the next full walk; a
+// read that fails fails the whole, so the same records are read again.
+func (w *Walker) Reread(ctx context.Context, arr string, h History) ([]library.Item, History, error) {
+	next := History{Read: time.Now(), Newest: h.Newest}
+	read := w.rereadRadarr
+	if arr == library.ArrSonarr {
+		read = w.rereadSonarr
+	}
+	items, err := read(ctx, h, &next)
+	if err != nil {
+		return nil, h, &walkSideError{arr: arr, err: err}
+	}
+	return items, next, nil
+}
+
+func (w *Walker) rereadSonarr(ctx context.Context, h History, next *History) ([]library.Item, error) {
 	pass, err := w.sonarr.Pin(ctx)
 	if err != nil {
 		return nil, err
 	}
-	records, err := pass.HistorySince(ctx, since, sonarr.EventDownloadImported, sonarr.EventFolderImported, sonarr.EventFileDeleted)
-	if err != nil || len(records) == 0 {
+	records, err := pass.HistorySince(ctx, h.Read.Add(-clockSlack), sonarr.EventDownloadImported, sonarr.EventFolderImported, sonarr.EventFileDeleted)
+	if err != nil {
 		return nil, err
 	}
-	ids := make([]int, len(records))
+	var changed changedItems
 	for i := range records {
-		ids[i] = records[i].SeriesID
+		changed.add(h, next, records[i].ID, records[i].SeriesID)
 	}
-	changed, err := readEach(ctx, ids, pass.SeriesByID)
-	if err != nil {
+	series, err := readEach(ctx, changed.ids, pass.SeriesByID)
+	if err != nil || len(series) == 0 {
 		return nil, err
 	}
 	include, exclude, err := w.resolveTags(ctx, pass.Tags)
 	if err != nil {
 		return nil, err
 	}
-	fan := w.fetchEpisodeItems(ctx, pass, filterSeriesByTags(changed, include, exclude))
+	fan := w.fetchEpisodeItems(ctx, pass, filterSeriesByTags(series, include, exclude))
 	switch {
 	case ctx.Err() != nil:
 		return nil, ctx.Err()
 	case fan.changed != nil:
 		return nil, fmt.Errorf("sonarr changed version during the read: %w", fan.changed)
-	case fan.failed > 0:
-		return nil, fmt.Errorf("episode fetches: %d of %d changed series failed", fan.failed, len(fan.results))
+	case fan.readFailed:
+		return nil, fmt.Errorf("the episodes of %d changed series could not all be read", len(fan.results))
 	}
 	items := make([]library.Item, len(fan.results))
 	for i, item := range fan.results {
@@ -75,17 +76,17 @@ func (w *Walker) rereadSonarr(ctx context.Context, since time.Time) ([]library.I
 	return items, nil
 }
 
-func (w *Walker) rereadRadarr(ctx context.Context, since time.Time) ([]library.Item, error) {
-	records, err := w.radarr.HistorySince(ctx, since, radarr.EventDownloadImported, radarr.EventFolderImported, radarr.EventFileDeleted)
-	if err != nil || len(records) == 0 {
+func (w *Walker) rereadRadarr(ctx context.Context, h History, next *History) ([]library.Item, error) {
+	records, err := w.radarr.HistorySince(ctx, h.Read.Add(-clockSlack), radarr.EventDownloadImported, radarr.EventFolderImported, radarr.EventFileDeleted)
+	if err != nil {
 		return nil, err
 	}
-	ids := make([]int, len(records))
+	var changed changedItems
 	for i := range records {
-		ids[i] = records[i].MovieID
+		changed.add(h, next, records[i].ID, records[i].MovieID)
 	}
-	changed, err := readEach(ctx, ids, w.radarr.MovieByID)
-	if err != nil {
+	movies, err := readEach(ctx, changed.ids, w.radarr.MovieByID)
+	if err != nil || len(movies) == 0 {
 		return nil, err
 	}
 	include, exclude, err := w.resolveTags(ctx, w.radarr.Tags)
@@ -93,23 +94,28 @@ func (w *Walker) rereadRadarr(ctx context.Context, since time.Time) ([]library.I
 		return nil, err
 	}
 	var items []library.Item
-	for i := range changed {
-		if item := w.comparableMovie(&changed[i]); keepByTags(changed[i].Tags, include, exclude) && !item.Failed {
-			items = append(items, item)
+	for i := range movies {
+		if keepByTags(movies[i].Tags, include, exclude) {
+			items = append(items, w.comparableMovie(&movies[i]))
 		}
 	}
 	return items, nil
 }
 
-// readEach reads each of ids once, leaving out those the arr no longer has.
+// changedItems is the items named by the records after a History, each once.
+type changedItems struct{ ids []int }
+
+func (s *changedItems) add(h History, next *History, record, item int) {
+	next.Newest = max(next.Newest, record)
+	if record > h.Newest && !slices.Contains(s.ids, item) {
+		s.ids = append(s.ids, item)
+	}
+}
+
+// readEach reads each of ids, leaving out those the arr no longer has.
 func readEach[T any](ctx context.Context, ids []int, read func(context.Context, int) (T, bool, error)) ([]T, error) {
-	seen := make(map[int]bool, len(ids))
 	var out []T
 	for _, id := range ids {
-		if seen[id] {
-			continue
-		}
-		seen[id] = true
 		v, found, err := read(ctx, id)
 		if err != nil {
 			return nil, err

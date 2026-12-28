@@ -178,11 +178,11 @@ type Scout struct {
 	// Torznab feed is configured (the cycle then skips all feed work).
 	feed FeedWriter
 	// cat is the SeaDex catalogue the quick checks fold their windows into and
-	// compare a changed title with, nil
+	// compare imports with, nil
 	// until a full fetch is held (holdCatalogue).
 	cat *catalogue
-	// libraryRead is when the library was last read, whole or what changed.
-	libraryRead time.Time
+	// imports are the titles read anew since the last full read.
+	imports imports
 	// persistedStanding is standing as state.json last held it.
 	persistedStanding []state.StandingCondition
 	// pollInterval is the loop's own interval, which decides how many ticks
@@ -318,6 +318,7 @@ func New(deps *Deps) *Scout {
 		feed:         deps.Feed,
 		pollInterval: deps.PollInterval,
 		retryWalks:   deps.RetryWalks,
+		imports:      newImports(time.Now()),
 	}
 }
 
@@ -357,7 +358,7 @@ func (s *Scout) reconcile(ctx context.Context) bool {
 	var shrunkArrs []string
 	var diff library.Diff
 	if walkErr == nil {
-		s.libraryRead = start
+		s.imports = newImports(start)
 		shrunkArrs, diff = s.acceptWalk(&st, &snap)
 	}
 

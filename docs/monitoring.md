@@ -161,8 +161,7 @@ The messages in this table are the log contract. The rules in [`alerts/logql.yam
 | `cycle complete` | a full pass compared, matched by `SeadexScoutScanStalled` | `duration`, `library_items`, `findings`, `specials_unread` |
 | `cycle degraded` | a full pass ran but could not compare, matched by `SeadexScoutScanStalled` | `reason`, `duration`, `library_items`, `findings`, `specials_unread` |
 | `tick complete` | a quick check compared, matched by `SeadexScoutScanStalled` | |
-| `changed titles read again` | a quick check read titles Sonarr or Radarr had imported or deleted files of, and compared them | `titles`, `seadex_entries`, `findings` |
-| `changed titles could not be read; the next check tries again` | Sonarr or Radarr did not answer a quick check, at `warn` | `error` |
+| `imports could not be read; the next check tries again` | at `warn`, when Sonarr or Radarr did not answer a quick check. Its health and the full pass are not affected | `arr`, `error` |
 | `tick degraded` | a quick check ran but could not compare, matched by `SeadexScoutScanStalled` | `reason` |
 | `reconcile started` | a full pass started, also matched by `SeadexScoutScanStalled` | |
 | `reconcile complete` | a full pass finished, matched by `SeadexScoutReconcileStalled` | |
