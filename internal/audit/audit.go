@@ -123,8 +123,8 @@ type reportRow struct {
 	// SeriesAniListIDs is set only on a row withheld for AniList: the ids
 	// Sonarr links the series to.
 	SeriesAniListIDs []int `json:"series_anilist_ids,omitempty"`
-	// Episodes and MissingEpisodes are set only on an "episodes" row: the
-	// episodes of Season, 0 or positive, the entry is, and those with no file.
+	// Episodes and MissingEpisodes are set only on an "episodes" row: the episodes
+	// of Season, 0 or positive, judged, and the entry's placed ones with no file.
 	Episodes        []int `json:"episodes,omitempty"`
 	MissingEpisodes []int `json:"missing_episodes,omitempty"`
 	// CurrentRevision and BestRevision are set only on a have_older_revision
@@ -379,6 +379,7 @@ func (a *Auditor) assess(m *match.Match) reportRow {
 	listing := align.Listing{
 		Best: best, Alt: alt, BestRevisions: classify.BestRevisions(&m.Entry),
 		BestSizes: classify.FileSizes(bests), Sizes: classify.FileSizes(slices.Concat(bests, alts)),
+		BestEpisodes: classify.EpisodeSpans(bests),
 	}
 	d := align.Decide(m.Item, m.AlignEntry(), &listing)
 	row.Scope = d.Kind
