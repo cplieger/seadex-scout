@@ -47,12 +47,16 @@ func TestSecretsNeverLeave(t *testing.T) {
 		t.Fatalf("read the setup token file: %v", err)
 	}
 	sentinels := maps.Clone(sentinelKeys.byName())
+	sentinels["feed key"] = sentinelKeys.feedKey
 	sentinels["setup token"] = strings.TrimSuffix(string(raw), "\n")
 
 	owner := p.ownerSession(t, time.Now())
 	stream := p.openStream(t, owner)
 	p.up.failSonarrList(http.StatusInternalServerError, quotingSecrets(sentinelKeys.abPasskey))
 	p.runExecuted(t, passes.KindFull)
+	if got := p.feedRead(t, sentinelKeys.feedKey); got != "feed" {
+		t.Fatalf("a feed read with the feed key = %s, want the feed", got)
+	}
 
 	var answers []string
 	keep := func(target string, w *httptest.ResponseRecorder) {

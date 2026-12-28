@@ -69,7 +69,9 @@ func pollDraining(t *testing.T, url string) (code int, body string) {
 		if err == nil {
 			b, rerr := io.ReadAll(resp.Body)
 			_ = resp.Body.Close()
-			if rerr == nil && resp.StatusCode != http.StatusOK {
+			// A request at the very moment the drain begins can name the health
+			// check instead, so it is asked again.
+			if rerr == nil && resp.StatusCode != http.StatusOK && !strings.Contains(string(b), "has stopped updating") {
 				return resp.StatusCode, string(b)
 			}
 		}

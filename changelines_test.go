@@ -89,7 +89,7 @@ var changeMessages = map[string]bool{
 	"dismissed": true, "shown again": true, "dismissals swept": true,
 	"feed key created": true, "feed key revoked": true,
 	"arr command sent": true, "arr command answered": true, "grab batch finished": true,
-	"store restored": true, "v2 seed applied": true,
+	"store restored": true,
 }
 
 // changeLine is one change line as the default logger's handler saw it.

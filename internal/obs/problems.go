@@ -5,7 +5,6 @@ import (
 
 	"github.com/cplieger/bolttable"
 	"github.com/cplieger/seadex-scout/internal/degradation"
-	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/settings"
@@ -153,7 +152,6 @@ func conditionProblem(c *healthstate.Condition) (Problem, bool) {
 type Tables struct {
 	Health   *healthstate.Tables
 	Settings *settings.Tables
-	FeedKeys *feedkeys.Tables
 	KeysOff  func() []string
 }
 

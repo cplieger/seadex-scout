@@ -104,21 +104,20 @@ func (ix *Indexer) clientIP(r *http.Request) string {
 // filtered to SeaDex's curation. Each response policy lives in a helper.
 func (ix *Indexer) serve(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	key, ok := ix.authorizeRequest(w, r, q)
-	if !ok {
+	if !ix.authorizeRequest(w, r, q) {
 		return
 	}
 	scope, ok := ix.requireScope(w, r)
 	if !ok || refuseFunction(w, q) || ix.serveCaps(w, q, scope) || ix.rejectMissingABPasskey(w, q, scope) {
 		return
 	}
-	ix.serveQuery(w, r, q, scope, key)
+	ix.serveQuery(w, r, q, scope)
 }
 
-// authorizeRequest applies serve's authentication policy and returns the
-// presented key's id and whether the request may proceed; on rejection the
-// response has been written.
-func (ix *Indexer) authorizeRequest(w http.ResponseWriter, r *http.Request, q url.Values) (uint64, bool) {
+// authorizeRequest applies serve's authentication policy, notes the key's use and
+// reports whether the request may proceed; on rejection the response has been
+// written.
+func (ix *Indexer) authorizeRequest(w http.ResponseWriter, r *http.Request, q url.Values) bool {
 	key, err := ix.verifyKey(r.Context(), q.Get("apikey"))
 	switch {
 	case errors.Is(err, feedkeys.ErrNoneSet):
@@ -127,23 +126,23 @@ func (ix *Indexer) authorizeRequest(w http.ResponseWriter, r *http.Request, q ur
 		// an arr shows as an invalid API key.
 		ix.log.Error("indexer request rejected", "reason", feedKeyNotSet, "path", logParam(r.URL.Path))
 		WriteDisabled(w, feedKeyNotSet)
-		return 0, false
+		return false
 	case errors.Is(err, feedkeys.ErrRefused):
 		// Volume is bounded upstream: authFailureLimiter 429s over-budget bad-key
 		// requests before the access logger, so this line is capped at its rate.
 		ix.log.Info("indexer request rejected", "reason", "bad apikey", "path", logParam(r.URL.Path), "client_ip", ix.clientIP(r))
 		WriteRefusal(w, http.StatusOK, codeBadCredentials, badCredentials)
 		ix.facts.refuse(ix.now())
-		return 0, false
+		return false
 	case err != nil:
 		// A key the table cannot be read for is neither verified nor refused:
 		// the bad-key answer would tell the arr its key is stale.
 		ix.log.Error("indexer request failed: the feed keys could not be read", "path", logParam(r.URL.Path), "error", err)
 		WriteRefusal(w, http.StatusServiceUnavailable, codeUnknown, "the feed keys could not be read")
-		return 0, false
+		return false
 	}
 	ix.facts.use(key, ix.now())
-	return key, true
+	return true
 }
 
 // requireScope resolves the request's tracker scope and reports whether one
@@ -189,8 +188,8 @@ func (ix *Indexer) rejectMissingABPasskey(w http.ResponseWriter, q url.Values, s
 
 // serveQuery runs the tracker query and renders the feed, translating the two
 // local-fault outcomes (snapshot unavailable, total upstream failure) into Torznab
-// errors, then logs the one DEBUG line per request and notes that key read.
-func (ix *Indexer) serveQuery(w http.ResponseWriter, r *http.Request, q url.Values, scope string, key uint64) {
+// errors, then logs the one DEBUG line per request and notes the read.
+func (ix *Indexer) serveQuery(w http.ResponseWriter, r *http.Request, q url.Values, scope string) {
 	items, stats, fault := ix.query(r.Context(), q, scope)
 	// A request that could not answer with a feed at all arrives as a fault carrying
 	// its own Torznab error text: an empty 200 feed would read as a clean no-match,
@@ -236,7 +235,14 @@ func (ix *Indexer) serveQuery(w http.ResponseWriter, r *http.Request, q url.Valu
 			"rendered_items", rendered,
 			"max_bytes", maxRenderedFeedBytes)
 	}
-	ix.facts.answer(Reader{Class: requesterOf(q).class(), KeyID: key}, ix.now(), rendered < len(items))
+	if rendered < len(items) {
+		ix.facts.cut(ix.now())
+	}
+	// A tracker that is off answers an empty feed, and a request the feed does
+	// not serve an empty list: neither shows that the arr gets releases.
+	if err == nil && stats.answered && ix.enablement.enabled(scope) {
+		ix.facts.read(requesterOf(q).class(), ix.now())
+	}
 	ix.log.Debug("indexer request",
 		"scope", scope,
 		"t", logParam(q.Get("t")),

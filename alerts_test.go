@@ -74,12 +74,13 @@ func TestShippedAlertsLeaveByARecordedDecision(t *testing.T) {
 	}
 }
 
-// exportedFamilies are the family names of the registry compose builds.
+// exportedFamilies are the family names of the registry compose builds with
+// the feed set up.
 // Gather lists a declared family with no samples too, so the release
 // family counts with an empty ledger.
 func exportedFamilies(t *testing.T) map[string]bool {
 	t.Helper()
-	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{feed: true})
 	fams, err := p.c.metrics.Gather(t.Context())
 	if err != nil {
 		t.Fatal(err)

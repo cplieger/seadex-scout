@@ -1,6 +1,7 @@
 package indexer
 
 import (
+	"errors"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -21,26 +22,26 @@ const envKeyID = 7
 // Radarr's categories counts as a read, any request with a known key as its
 // use, and one with no known key as refused.
 func TestFactsOfRequests(t *testing.T) {
-	tv, movies := Reader{Class: ClassTV, KeyID: envKeyID}, Reader{Class: ClassMovies, KeyID: envKeyID}
 	at := time.Date(2026, 12, 28, 4, 0, 0, 0, time.UTC)
 	for name, tc := range map[string]struct {
 		target  string
-		reads   map[Reader]time.Time
+		reads   map[Class]time.Time
 		used    bool
 		refused int
 	}{
-		"Sonarr's rss check":         {"/nyaa?t=tvsearch&cat=5000,5070&apikey=k", map[Reader]time.Time{tv: at}, true, 0},
-		"Radarr's rss check":         {"/nyaa?t=search&cat=2000&apikey=k", map[Reader]time.Time{movies: at}, true, 0},
-		"Sonarr's search":            {"/nyaa?t=tvsearch&q=Frieren&season=1&cat=5070&apikey=k", map[Reader]time.Time{tv: at}, true, 0},
-		"a search of no app":         {"/nyaa?t=search&q=Frieren&apikey=k", map[Reader]time.Time{}, true, 0},
-		"the capabilities":           {"/nyaa?t=caps&cat=5070&apikey=k", map[Reader]time.Time{}, true, 0},
-		"no tracker":                 {"/?t=search&cat=5070&apikey=k", map[Reader]time.Time{}, true, 0},
-		"AnimeBytes with no passkey": {"/ab?t=search&cat=5070&apikey=k", map[Reader]time.Time{}, true, 0},
-		"a wrong key":                {"/nyaa?t=search&cat=5070&apikey=wrong", map[Reader]time.Time{}, false, 1},
+		"Sonarr's rss check":      {"/nyaa?t=tvsearch&cat=5000,5070&apikey=k", map[Class]time.Time{ClassTV: at}, true, 0},
+		"Radarr's rss check":      {"/nyaa?t=search&cat=2000&apikey=k", map[Class]time.Time{ClassMovies: at}, true, 0},
+		"Sonarr's search":         {"/nyaa?t=tvsearch&q=Frieren&season=1&cat=5070&apikey=k", map[Class]time.Time{ClassTV: at}, true, 0},
+		"a search of no app":      {"/nyaa?t=search&q=Frieren&apikey=k", map[Class]time.Time{}, true, 0},
+		"the capabilities":        {"/nyaa?t=caps&cat=5070&apikey=k", map[Class]time.Time{}, true, 0},
+		"a tracker that is off":   {"/ab?t=search&cat=5070&apikey=k", map[Class]time.Time{}, true, 0},
+		"an episode nobody lists": {"/nyaa?t=tvsearch&q=Frieren&season=1&ep=2&cat=5070&apikey=k", map[Class]time.Time{}, true, 0},
+		"no tracker":              {"/?t=search&cat=5070&apikey=k", map[Class]time.Time{}, true, 0},
+		"a wrong key":             {"/nyaa?t=search&cat=5070&apikey=wrong", map[Class]time.Time{}, false, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := NewFacts()
-			ix := freshNyaaIndexer(t, &Config{Facts: f, ABTorznabURL: "http://prowlarr/2/api", Now: func() time.Time { return at }}, nil)
+			ix := freshNyaaIndexer(t, &Config{Facts: f, Now: func() time.Time { return at }}, nil)
 			ix.Handler().ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, tc.target, nil))
 			if got := f.LastReads(); !maps.Equal(got, tc.reads) {
 				t.Errorf("last reads = %v, want %v", got, tc.reads)
@@ -63,6 +64,39 @@ func TestFactsOfRequests(t *testing.T) {
 		}
 	})
 }
+
+// TestFactsKeepTheLatest: requests that end in another order than they began
+// never move a time back.
+func TestFactsKeepTheLatest(t *testing.T) {
+	f, late := NewFacts(), time.Date(2026, 12, 28, 4, 0, 0, 0, time.UTC)
+	for _, at := range []time.Time{late, late.Add(-time.Minute)} {
+		f.use(1, at)
+		f.read(ClassTV, at)
+		f.refuse(at)
+		f.cut(at)
+	}
+	n, refused := f.Refused()
+	if !f.LastUses()[1].Equal(late) || !f.LastReads()[ClassTV].Equal(late) || !refused.Equal(late) || n != 2 || f.CutLately(late.Add(24*time.Hour-time.Second)) != true {
+		t.Errorf("after an earlier request ended last: use %v, read %v, refused %d at %v", f.LastUses()[1], f.LastReads()[ClassTV], n, refused)
+	}
+}
+
+// TestFactsBrokenAnswer: an arr that went away before the feed was written
+// has read nothing.
+func TestFactsBrokenAnswer(t *testing.T) {
+	f := NewFacts()
+	ix := freshNyaaIndexer(t, &Config{Facts: f}, nil)
+	ix.Handler().ServeHTTP(brokenWriter{httptest.NewRecorder()}, httptest.NewRequest(http.MethodGet, "/nyaa?t=tvsearch&cat=5070&apikey=k", nil))
+	if got := f.LastReads(); len(got) != 0 {
+		t.Errorf("last reads = %v, want none", got)
+	}
+}
+
+type brokenWriter struct{ *httptest.ResponseRecorder }
+
+func (brokenWriter) Write([]byte) (int, error) { return 0, errors.New("the client went away") }
+
+func (brokenWriter) WriteString(string) (int, error) { return 0, errors.New("the client went away") }
 
 // TestFactsCutAnswer: an answer that left items out counts for a day.
 func TestFactsCutAnswer(t *testing.T) {

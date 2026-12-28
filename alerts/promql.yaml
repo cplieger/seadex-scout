@@ -156,25 +156,25 @@ groups:
             settings names the cause.
             {{- end }}
 
-      # The app keeps a feed key's last read in memory, so the rule reads it
-      # back over a week: a restart neither resolves nor hides a silence. key
-      # is the feed key's name, never the key itself.
+      # The app keeps the last read in memory, so the rule reads it back over a
+      # week: a restart neither resolves nor hides a silence. After a week of
+      # silence it resolves.
       - alert: SeadexScoutFeedNotRead
         expr: >-
-          time() - max_over_time(seadex_scout_feed_last_read_timestamp_seconds[7d])
-          > 8 * 3600
-          and on (job, instance, key) seadex_scout_feed_key_present
+          (time() - max_over_time(seadex_scout_feed_last_read_timestamp_seconds[7d]) > 8 * 3600)
+          < 7 * 24 * 3600
           and on (job, instance, class) seadex_scout_feed_class_enabled
         for: 5m
         labels:
           severity: warning
         annotations:
-          summary: "{{ $labels.key }} stopped reading seadex-scout's feed"
+          summary: >-
+            {{ if eq $labels.class "tv" }}Sonarr{{ else }}Radarr{{ end }} stopped reading seadex-scout's feed
           description: >-
             {{ if eq $labels.class "tv" }}Sonarr{{ else }}Radarr{{ end }} read
-            the feed with the key {{ $labels.key }} before, but not in the last
-            8 hours, so new releases stop reaching it. Check that RSS is on for
-            its indexer, there and in Prowlarr.
+            the feed before, but not in the last 8 hours, so new releases stop
+            reaching it. Check that RSS is on for the indexer, there and in
+            Prowlarr, and that it sends a feed key still in use.
 
       # The deadline is the pass executor's own, so a wedged check loop
       # whose /metrics still answers fires this rule.

@@ -383,7 +383,7 @@ func TestMonitoringFacts(t *testing.T) {
 		want["movies"] = torznab("/nyaa/api?t=movie&q=Movie&cat=2000&apikey=test-key")
 		got := map[string]float64{}
 		for _, s := range p.scrape(t) {
-			if s.name == "seadex_scout_feed_last_read_timestamp_seconds" && s.labels["key"] == harnessFeedKey {
+			if s.name == "seadex_scout_feed_last_read_timestamp_seconds" {
 				got[s.labels["class"]] = s.value
 			}
 		}
