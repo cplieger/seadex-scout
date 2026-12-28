@@ -22,15 +22,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/view"
 )
 
-// copyState is how a drawn match's item reads to the walk.
-type copyState string
-
-const (
-	stateRead            copyState = "read"
-	stateFailed          copyState = "failed"
-	stateSpecialsUnknown copyState = "specials unknown"
-)
-
 // TestFailedSaveIsNotReady runs a full check whose publish fails: the pass
 // is not ready, so the next quick check runs a full check again.
 func TestFailedSaveIsNotReady(t *testing.T) {

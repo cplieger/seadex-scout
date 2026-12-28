@@ -3,7 +3,6 @@ package indexer
 import (
 	"encoding/xml"
 	"fmt"
-	"io"
 	"maps"
 	"net/http"
 	"net/url"
@@ -25,7 +24,6 @@ const (
 const (
 	searchSeasonPick = "[Group] Michiko and Hatchin S01 [1080p]"
 	searchSeason     = "/nyaa?t=tvsearch&q=Michiko+and+Hatchin&season=1&cat=5070&apikey=k"
-	broadFailedMsg   = "indexer.second_query.failed"
 	// searchPackSynth is the title the feed synthesizes for the pack, the one
 	// a search serves in place of searchPackTitle.
 	searchPackSynth = "Michiko and Hatchin S01 1080p BluRay x264 10bit FLAC Dual Audio [hchcsen]"
@@ -129,11 +127,6 @@ func seasonLegUpstream(season, broad http.HandlerFunc, broadCalls *atomic.Int64)
 
 func packUnder(title, guid string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) { writeSearchPack(w, r, title, guid) }
-}
-
-func emptyFeed(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type", "application/rss+xml")
-	_, _ = io.WriteString(w, emptyUpstreamFeed)
 }
 
 // TestSearchTermsWithoutQueryTextAreNotTheFeed: a request with a non-blank

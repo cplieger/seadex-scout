@@ -43,13 +43,6 @@ import (
 	"pgregory.net/rapid"
 )
 
-func judgedCopy(item int) view.Copy {
-	return view.Copy{
-		Shape: view.ShapeJudged, Item: item, Title: fmt.Sprintf("item %d", item),
-		Judged: view.Judged{Verdict: "have_best", Action: "none"},
-	}
-}
-
 const gib = int64(1) << 30
 
 // judgedTables hold every input, copy, feed and ledger row, which a pass that

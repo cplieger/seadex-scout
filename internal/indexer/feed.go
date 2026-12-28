@@ -16,11 +16,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/tagfilter"
 )
 
-// defaultSeaDexBaseURL is the SeaDex site base the writer builds per-item
-// info links under (entryURL): the constant of internal/seadex, which owns
-// the SeaDex contract.
-const defaultSeaDexBaseURL = seadex.DefaultBaseURL
-
 // EntryInfo is the per-show (per-AniList-id) metadata the compare cycle hands
 // the feed writer for title synthesis: the show's own title as its arr knows it
 // (or the AniList canonical title as fallback; empty when neither is known),
@@ -756,13 +751,8 @@ func representativeFile(files []seadex.File) string {
 	return ""
 }
 
-// entryURL is the SeaDex entry page for an AniList id under the canonical
-// site base (seadex.DefaultBaseURL, the same constant defaultSeaDexBaseURL -
-// and through it the reader's InfoURL allowlist - is derived from), or "" when
-// the id is unknown - the per-item info URL (the feed <comments>), so the
-// operator can see why a release is curated. The URL rule is the shared
-// SeaDex contract in internal/seadex; this is a thin delegate, like
-// validInfoHash.
+// entryURL is the SeaDex entry page of an AniList id, "" for an unknown one: an
+// item's info URL (the feed's <comments>), so a person can see why it is listed.
 func entryURL(alID int) string {
 	return seadex.EntryURL(alID)
 }

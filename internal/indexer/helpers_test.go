@@ -44,13 +44,6 @@ func twinInfo(int) EntryInfo {
 	return EntryInfo{Title: "Some OVA", TvdbID: 79525, TwinEpisodes: []int{4}, TwinEntryEpisodes: 1, SeriesTitle: "Code Geass", SeasonKnown: true}
 }
 
-// twinFilmInfo is twinInfo for a film.
-func twinFilmInfo(id int) EntryInfo {
-	info := twinInfo(id)
-	info.Kind = KindMovie
-	return info
-}
-
 // rebuildWith runs one full pass of w over entries under info at now.
 func rebuildWith(t *testing.T, w *FeedWriter, now time.Time, entries []seadex.Entry, info EntryInfoFunc) {
 	t.Helper()

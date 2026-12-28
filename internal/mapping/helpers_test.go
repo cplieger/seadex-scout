@@ -1,7 +1,6 @@
 package mapping
 
 import (
-	"bytes"
 	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
@@ -55,19 +54,6 @@ func document(anime []mapread.Anime, entries []mapread.Entry) *mapread.Document 
 		Anime:       anime,
 		Entries:     entries,
 	}
-}
-
-func earlierShape(t testing.TB, body []byte) []byte {
-	t.Helper()
-	const sources = `"sources":{"mapping":{"revision":"r"},"anidb":{"titles_dump":"2026-10-17"}}`
-	sha, commit := strings.Repeat("0", 64), strings.Repeat("a", 40)
-	earlier := `"sources":{"anime_offline_database":{"repository":"r","release":"2026-42","asset":"a","sha256":"` + sha + `"},` +
-		`"anime_lists":{"repository":"r","commit":"` + commit + `","file":"f"},"anidb_mirror":{"repository":"r","commit":"` + commit + `"},` +
-		`"overlay":{"sha256":"` + sha + `","entries":1}}`
-	if !bytes.Contains(body, []byte(sources)) {
-		t.Fatalf("body has no %s to rewrite", sources)
-	}
-	return bytes.Replace(body, []byte(sources), []byte(earlier), 1)
 }
 
 func encode(t testing.TB, doc *mapread.Document) []byte {

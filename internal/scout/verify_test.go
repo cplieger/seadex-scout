@@ -141,8 +141,6 @@ var (
 	frierenS2Copy = view.Key{Arr: library.ArrSonarr, AniListID: 182255}
 	// sharedCopy is an entry on its own series 8 that also lists frierenAlt.
 	sharedCopy = view.Key{Arr: library.ArrSonarr, AniListID: 300}
-	// otherShowCopy is otherShow's entry on its own series 9.
-	otherShowCopy = view.Key{Arr: library.ArrSonarr, AniListID: otherShow.AniListID}
 )
 
 // verifyFixture is a scout whose one full check stored Frieren's Sonarr

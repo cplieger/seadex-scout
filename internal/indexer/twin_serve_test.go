@@ -603,19 +603,3 @@ func TestServeOffersSonarrAFilmWithNoAgreedRun(t *testing.T) {
 		t.Errorf("Sonarr RSS over an OVA without a twin = %q, want the OVA", got)
 	}
 }
-
-// sampleFeedItem is sampleFeed's one item, the film by its page and its hash.
-func sampleFeedItem(host string) string {
-	s := strings.ReplaceAll(sampleFeed, "http://prowlarr:9696", host)
-	return s[strings.Index(s, "<item>"):strings.Index(s, "</channel>")]
-}
-
-// hashOnlyFilmItem is the film by its hash alone: Prowlarr's magnet GUID,
-// which the display gate clears, and no page.
-func hashOnlyFilmItem(host string) string {
-	return `<item><title>[PMR] Lelouch of the Resurrection (1080p)</title><guid>magnet:?xt=urn:btih:` + twinFilmHash + `</guid>` +
-		`<pubDate>Mon, 06 Jul 2026 12:00:00 +0000</pubDate><size>100</size>` +
-		`<enclosure url="` + host + `/1/download?link=film" length="100" type="application/x-bittorrent"/>` +
-		`<torznab:attr name="category" value="5070"/><torznab:attr name="seeders" value="42"/>` +
-		`<torznab:attr name="infohash" value="` + twinFilmHash + `"/></item>`
-}

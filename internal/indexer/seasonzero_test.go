@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -171,26 +170,6 @@ func TestAnExtraVideoTheCensusCountsIsNoPartOfTheRun(t *testing.T) {
 	if first, last, ok := twinRun(&tor, &info); ok {
 		t.Errorf("twinRun = (%d, %d, true) over a feature and a making-of, want no run", first, last)
 	}
-}
-
-// specialFeedTargets are the three requests that read a special's season-0
-// decision: Sonarr's RSS (the twin), Sonarr's special search (the
-// catalogue answer and the proxied twin) and a request naming neither arr
-// (the tracker title on the agreed run, passed through).
-var specialFeedTargets = []string{
-	routeSonarrRSS,
-	"/nyaa?t=tvsearch&q=Code+Geass&season=00&ep=4&cat=5070&apikey=k",
-	"/nyaa?t=search&q=Code+Geass&apikey=k",
-}
-
-// specialFeedServer is an upstream that lists the Code Geass film's page
-// under a tracker title on its agreed run, S00E04.
-func specialFeedServer(t *testing.T) (*httptest.Server, string) {
-	t.Helper()
-	const tracker = "[G] Code Geass - S00E04 (1080p)"
-	srv := httptest.NewServer(s0Upstream(s0Item(tracker, twinTorrent().URL, "")))
-	t.Cleanup(srv.Close)
-	return srv, tracker
 }
 
 // TestAFileS00NumberOutsideASpecialIsOnlyItsOwn: an entry whose Sonarr scope
