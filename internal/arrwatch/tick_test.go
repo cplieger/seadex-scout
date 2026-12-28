@@ -43,6 +43,11 @@ type fixture struct {
 	feedItems map[string]string
 	now       time.Time
 	changes   atomic.Int32
+	// asked are the entry checks the watch asked for, none of them taken while
+	// refuse is set; libraryRead is the last full check.
+	asked       [][]int
+	libraryRead time.Time
+	refuse      bool
 	// off is arr turned off in the settings.
 	off bool
 }
@@ -60,8 +65,10 @@ func (f *fixture) restart() {
 	now := func() time.Time { return f.now }
 	f.log = grablog.New(func(s string) string { return s }, now)
 	f.watch = arrwatch.New(f.st, arrwatch.Sources{
-		Enabled: func(*store.ReadTx, string) (bool, error) { return !f.off, nil },
-		Grabs:   f.log, Copies: f.copies, Health: f.health, Changed: func() { f.changes.Add(1) },
+		Enabled:     func(*store.ReadTx, string) (bool, error) { return !f.off, nil },
+		Recheck:     func(ids []int) bool { f.asked = append(f.asked, ids); return !f.refuse },
+		LibraryRead: func() time.Time { return f.libraryRead },
+		Grabs:       f.log, Copies: f.copies, Health: f.health, Changed: func() { f.changes.Add(1) },
 		FeedItem: func(_ *store.ReadTx, _ string, d *grablog.Download) (string, error) { return f.feedItems[d.GUID], nil },
 	}, now)
 }

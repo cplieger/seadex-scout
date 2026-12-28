@@ -608,7 +608,11 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 			conn, rerr := d.schema.settings.Connections(r)
 			return conn.Enabled(arr), rerr
 		},
-		Changed: lh.notify(wire.KindGrabs),
+		Changed: lh.notify(wire.KindGrabs), LibraryRead: ex.LastCompletedFull,
+		Recheck: func(ids []int) bool {
+			_, serr := ex.Submit(passes.Request{Kind: passes.KindEntry, Source: passes.SourceTimer, AniListIDs: ids})
+			return serr == nil
+		},
 	}, d.clock.Now)
 	deadline := func(l *passes.Latest) time.Time { return ex.DeadlineAt(l, cadence) }
 	gr := &gateReader{gates: gs, bound: boundKey(b.fetch, prowlarrKey)}
