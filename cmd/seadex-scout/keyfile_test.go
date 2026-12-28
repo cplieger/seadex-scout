@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -170,7 +171,7 @@ func TestStoreResetKeepsTheOwner(t *testing.T) {
 	owner := p.ownerSession(t, time.Now())
 	before := p.keyPair(t)
 	p.close(t)
-	if code := runStoreCommand([]string{"reset"}, p.deps.dir); code != 0 {
+	if code := runStoreCommand([]string{"reset", "seadex-scout"}, p.deps.dir, io.Discard, t.Output()); code != 0 {
 		t.Fatalf("store reset exit = %d, want 0", code)
 	}
 	p.compose(t, harnessOptions{})

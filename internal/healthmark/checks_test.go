@@ -53,12 +53,12 @@ var openClasses = []healthmark.OpenClass{healthmark.ClassUnreadable, healthmark.
 
 func unavailableSentence(c healthmark.OpenClass) string {
 	return "the store cannot be opened (" + string(c) + "); stop the container and run " +
-		"seadex-scout store restore <backup> or seadex-scout store reset"
+		"seadex-scout store restore <backup> or seadex-scout store reset seadex-scout"
 }
 
 // otherSentence is listed for a class outside openClasses.
 const otherSentence = "the store cannot be opened; stop the container and run " +
-	"seadex-scout store restore <backup> or seadex-scout store reset"
+	"seadex-scout store restore <backup> or seadex-scout store reset seadex-scout"
 
 // loopSentences is each work loop's one fixed plain sentence.
 var loopSentences = map[healthmark.LoopID]string{

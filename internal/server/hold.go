@@ -13,12 +13,15 @@ import (
 const holdRetryAfter = "60"
 
 // holdText is the hold state's one answer for class: the class, its remedy
-// and the two offline commands. It reads nothing from the request or the
+// and the commands for a stopped container. It reads nothing from the request or the
 // file, so it needs no sign-in and holds no store value.
 func holdText(class store.Reason) string {
 	return "seadex-scout's store cannot be opened (" + string(class) + "). " + holdRemedy(class) + "\n\n" +
-		"Stop the container first, then run seadex-scout store restore <backup> or seadex-scout store reset " +
-		"in a one-off container (docker compose run --rm seadex-scout store ...), and start it again.\n"
+		"Stop the container first, then run one of these and start it again:\n\n" +
+		"docker compose run --rm seadex-scout store check\n    says what is wrong and what to do\n" +
+		"docker compose run --rm seadex-scout store backups\n    lists the backups\n" +
+		"docker compose run --rm seadex-scout store restore <backup>\n    takes a backup of the list back\n" +
+		"docker compose run --rm seadex-scout store reset seadex-scout\n    begins with a new, empty store\n"
 }
 
 func holdRemedy(class store.Reason) string {

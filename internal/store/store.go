@@ -88,8 +88,9 @@ type Options struct {
 	Opened func(*sqlitestore.DB)
 	// Now is the clock of the times the store writes. nil is time.Now.
 	Now func() time.Time
-	// restoring is the restore this configuration is for.
-	restoring *RestoreRecord
+	// Restoring names the backup a restore under these options takes back, for
+	// its record.
+	Restoring string
 	// Build names this build.
 	Build string
 	// Known says that the app has run here before, so a missing file is an
@@ -143,6 +144,7 @@ func appPart(o *Options) sqlitestore.Part {
 		NoBackup: noBackup,
 		Secret:   []string{"settings_secrets.sealed"},
 		Restored: restored(o),
+		WentBack: wentBack,
 	}
 }
 

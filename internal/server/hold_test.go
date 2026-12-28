@@ -59,7 +59,7 @@ func TestHoldAnswersEveryPathWithOneText(t *testing.T) {
 				}
 			}
 			for _, want := range []string{
-				"Stop the container", "seadex-scout store restore <backup>", "seadex-scout store reset", string(class),
+				"Stop the container", "seadex-scout store restore <backup>", "seadex-scout store reset seadex-scout", string(class),
 			} {
 				if !strings.Contains(text, want) {
 					t.Errorf("the hold text lacks %q:\n%s", want, text)

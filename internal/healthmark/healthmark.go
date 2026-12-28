@@ -59,11 +59,11 @@ var (
 
 // otherSentence is listed while the class is one openClasses does not name.
 const otherSentence = "the store cannot be opened; stop the container and run " +
-	"seadex-scout store restore <backup> or seadex-scout store reset"
+	"seadex-scout store restore <backup> or seadex-scout store reset seadex-scout"
 
 func unavailableSentence(c OpenClass) string {
 	return "the store cannot be opened (" + string(c) + "); stop the container and run " +
-		"seadex-scout store restore <backup> or seadex-scout store reset"
+		"seadex-scout store restore <backup> or seadex-scout store reset seadex-scout"
 }
 
 // Status is the daemon's one health verdict. It is unhealthy from New until

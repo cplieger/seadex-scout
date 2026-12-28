@@ -1686,8 +1686,8 @@ func holdServer(d *composeDeps, oerr *store.OpenError) (*server.Server, error) {
 func serveHold(ctx context.Context, d *composeDeps, oerr *store.OpenError) {
 	d.marks.Ready()
 	logHold := func() {
-		slog.Error("the store cannot be opened; stop the container, then run `seadex-scout store restore <backup>` "+
-			"or `seadex-scout store reset` in a one-off container and start it again",
+		slog.Error("the store cannot be opened; stop the container, then run `docker compose run --rm seadex-scout store restore <backup>` "+
+			"or `docker compose run --rm seadex-scout store reset seadex-scout` and start it again",
 			"reason", string(oerr.Reason), "error", oerr.Err, "newest_backup", newestBackup(ctx, d))
 	}
 	logHold()

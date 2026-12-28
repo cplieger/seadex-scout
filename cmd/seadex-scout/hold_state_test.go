@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -49,7 +50,7 @@ func backUp(t *testing.T, dir string) string {
 }
 
 // holdCommands are the two offline remedies every hold answer names.
-var holdCommands = []string{"seadex-scout store restore <backup>", "seadex-scout store reset"}
+var holdCommands = []string{"seadex-scout store restore <backup>", "seadex-scout store reset seadex-scout"}
 
 func TestHoldState(t *testing.T) {
 	cases := map[string]struct {
@@ -82,7 +83,7 @@ func TestHoldState(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = held.Release() })
 			sentence := "the store cannot be opened (" + string(tc.class) + "); stop the container and run " +
-				"seadex-scout store restore <backup> or seadex-scout store reset"
+				"seadex-scout store restore <backup> or seadex-scout store reset seadex-scout"
 			if got := failingHealth(marks); !slices.Equal(got, []string{"seadex-scout is starting or stopping", sentence}) {
 				t.Errorf("failing health checks before Ready = %v, want the status's sentence and %q", got, sentence)
 			}
@@ -172,16 +173,12 @@ func TestHoldStateKeepsTheLock(t *testing.T) {
 		t.Fatalf("open = hold %v, error %v; want the hold state", held, err)
 	}
 	t.Cleanup(func() { _ = held.Release() })
-	backup := writeStoreFile(t, t.TempDir())
-	rec := capture.Default(t)
-	if code := runStoreCommand([]string{"restore", backup}, dir); code != 1 {
-		t.Errorf("store restore while the daemon holds = exit %d, want 1", code)
-	}
-	if n := rec.CountLevel(slog.LevelError, "stop the container first"); n != 1 {
-		t.Errorf("store restore while the daemon holds: %v, want one ERROR saying to stop the container first", rec.Messages())
+	var said strings.Builder
+	if code := runStoreCommand([]string{"reset", "seadex-scout"}, dir, io.Discard, &said); code != 1 || !strings.Contains(said.String(), "is running. Stop it first.") {
+		t.Errorf("store reset while the daemon holds = exit %d, %q; want 1 and to stop it first", code, said.String())
 	}
 	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(before, after) {
-		t.Errorf("the refused restore changed the store file (read error %v)", err)
+		t.Errorf("the refused reset changed the store file (read error %v)", err)
 	}
 }
 
