@@ -1436,8 +1436,8 @@ func TestStoreRestore(t *testing.T) {
 		t.Run(name+" is refused and nothing changes", func(t *testing.T) {
 			dir := t.TempDir()
 			filledStore(t, dir)
-			if v := storeCommand(t, dir, 1, "the store command failed", "error", "restore", bad(t)); !strings.Contains(v, store.ErrBackupRefused.Error()) {
-				t.Errorf("error = %q, want the refusal", v)
+			if v := storeCommand(t, dir, 1, "the store command failed", "reason", "restore", bad(t)); v == "" {
+				t.Error("the refusal says no reason in words")
 			}
 			wantStore(t, dir, 2, "Before", "After")
 		})

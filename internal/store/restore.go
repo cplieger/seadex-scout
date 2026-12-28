@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -19,6 +20,33 @@ var ErrBackupRefused = errors.New("store: backup refused")
 
 // ErrToday matches a Restore that cannot read the store of today.
 var ErrToday = sqlitestore.ErrToday
+
+// whys are the reasons a store command can fail for that a person can act on.
+var whys = []struct {
+	err  error
+	text string
+}{
+	{sqlitestore.ErrForeign, "somebody has changed this backup: it has tables or triggers the app has not made"},
+	{sqlitestore.ErrNewer, "a newer version of the app wrote it"},
+	{sqlitestore.ErrEdited, "another version of the app wrote it"},
+	{sqlitestore.ErrDamaged, "the file is damaged or no backup"},
+	{sqlitestore.ErrNoRoom, "there is not enough room on the disk"},
+	{sqlitestore.ErrCopied, "it is a copy of a running app's file, use a backup the app made"},
+	{sqlitestore.ErrLogMissing, "it is a copy of a running app's file, use a backup the app made"},
+	{sqlitestore.ErrNetworkFolder, "the folder is on a network share, move it to a local disk"},
+	{fs.ErrNotExist, "there is no such file"},
+}
+
+// Why is the reason err of Restore or Reset gives in words, "" for none a
+// person can act on.
+func Why(err error) string {
+	for _, w := range whys {
+		if errors.Is(err, w.err) {
+			return w.text
+		}
+	}
+	return ""
+}
 
 // RestoreRecord is the newest restore: the backup, when it was taken and
 // when it took the place of the file.

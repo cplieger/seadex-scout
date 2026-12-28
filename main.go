@@ -569,6 +569,9 @@ func runStoreCommand(args []string, dir string) int {
 	case errors.Is(err, store.ErrToday):
 		slog.Error("the store of today cannot be read, so its feed keys and secrets would be lost; run it again with "+withoutTodayFlag+" to go on without them", append(attrs, "error", err)...)
 	case err != nil:
+		if why := store.Why(err); why != "" {
+			attrs = append(attrs, "reason", why)
+		}
 		slog.Error("the store command failed", append(attrs, "error", err)...)
 	default:
 		slog.Info(name+" done; restart the container", attrs[2:]...)
