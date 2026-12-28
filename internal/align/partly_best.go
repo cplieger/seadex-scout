@@ -19,6 +19,14 @@ type upgrade struct {
 	bySize   bool
 }
 
+// add counts one file's standing into the upgrade's.
+func (up *upgrade) add(standing Standing, bySize bool) {
+	up.bySize = up.bySize && bySize
+	if up.standing != StandingUnlisted && standing != StandingAlt {
+		up.standing = standing
+	}
+}
+
 // upgradable finds the upgrade of a unit its groups put at best. ok is false when
 // every file is from a best release, by its size or its group, when one is in doubt
 // or also holds an episode outside the unit, and when no best release surely has all
@@ -46,10 +54,7 @@ func upgradable(item *library.Item, scoped *scopeResult, season int, listing *Li
 			continue
 		}
 		episodes, files[on.File] = append(episodes, ep), true
-		up.bySize = up.bySize && bySize
-		if up.standing != StandingUnlisted && standing != StandingAlt {
-			up.standing = standing
-		}
+		up.add(standing, bySize)
 	}
 	if !holdOnly(item, files, season, episodes) {
 		return upgrade{}, false
