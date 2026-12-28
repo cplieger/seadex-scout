@@ -98,19 +98,23 @@ func withFieldErrors(name PartName, err error, extra []FieldError) error {
 
 // Secrets reads every stored secret, each opened with the bound key file:
 // not set while its row never held one or it was cleared, unreadable while
-// its value does not open.
+// its value does not open or its part's row cannot be read. The error is
+// each such row's, beside the secrets of the others.
 func (t *Tables) Secrets(r *store.ReadTx) (map[SecretName]Secret, error) {
 	out := make(map[SecretName]Secret, len(secretFields))
+	errs := make([]error, 0, len(secretFields))
 	for _, name := range secretParts() {
 		s, err := t.read(r, name)
-		if err != nil {
-			return nil, err
-		}
+		errs = append(errs, err)
 		for _, f := range partSecrets(name) {
+			if err != nil {
+				out[f.name] = Secret{State: SecretUnreadable}
+				continue
+			}
 			out[f.name] = openSecret(t.keys, &f, s.part, s.sealed[f.field])
 		}
 	}
-	return out, nil
+	return out, errors.Join(errs...)
 }
 
 // secretParts are the parts holding a stored secret, in Parts order.

@@ -113,17 +113,16 @@ func (h *heldSecrets) commit(outcomes []settings.SecretOutcome) {
 	}
 }
 
-// storedSecrets reads every stored secret at start. A store that cannot be
-// read holds none.
+// storedSecrets reads every stored secret at start, none from a store that
+// cannot be read.
 func storedSecrets(ctx context.Context, db *store.Store, t *settings.Tables) map[settings.SecretName]settings.Secret {
-	var stored map[settings.SecretName]settings.Secret
+	stored := map[settings.SecretName]settings.Secret{}
 	err := db.View(ctx, func(r *store.ReadTx) (rerr error) {
 		stored, rerr = t.Secrets(r)
 		return rerr
 	})
 	if err != nil {
-		slog.Error("the stored secrets could not be read; every secret reads as not set until a restart", "error", err)
-		return map[settings.SecretName]settings.Secret{}
+		slog.Error("stored secrets could not be read; seadex-scout runs without them until a restart", "error", err)
 	}
 	return stored
 }

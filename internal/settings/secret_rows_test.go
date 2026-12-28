@@ -315,3 +315,32 @@ func TestSecretSaves(t *testing.T) {
 		})
 	})
 }
+
+// TestSecretsBesideAnUnreadablePart: a part whose row cannot be read costs
+// its own secrets, and the error names it; the others open.
+func TestSecretsBesideAnUnreadablePart(t *testing.T) {
+	f := openSettings(t)
+	f.mustSave(t, &settings.Save{Part: conn("http://sonarr:8989", ""), Secrets: settings.SecretEdit{Set: set("sonarr.api_key", sonarrKey)}})
+	sec := settings.DefaultOf[settings.Security]()
+	f.mustSave(t, &settings.Save{Part: &sec, Secrets: settings.SecretEdit{Set: set("oidc.client_secret", "made-up-client-secret")}})
+	if err := f.st.Write(t.Context(), settings.OpSave, func(tx *store.Tx) error {
+		_, err := tx.Exec("update settings set body = '{' where part = 'security'")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var got map[settings.SecretName]settings.Secret
+	err := f.st.View(t.Context(), func(r *store.ReadTx) (err error) {
+		got, err = f.set.Secrets(r)
+		return err
+	})
+	if err == nil {
+		t.Error("the read answers no error for the unreadable part")
+	}
+	if s := got[settings.SecretSonarrAPIKey]; s.State != settings.SecretSet || s.Value.Reveal() != sonarrKey {
+		t.Errorf("the Sonarr key = %q, want set to its key", s.State)
+	}
+	if s := got[settings.SecretOIDCClientSecret]; s.State != settings.SecretUnreadable || !s.Value.IsZero() {
+		t.Errorf("the client secret = %q, want unreadable", s.State)
+	}
+}
