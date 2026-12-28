@@ -414,7 +414,8 @@ func TestReadTimes(t *testing.T) {
 		t.Errorf("read times %v, want %v", got, want)
 	}
 	f.write(t, func(tx *store.Tx) error { return f.in.ForgetReads(tx, library.ArrSonarr) })
+	f.write(t, func(tx *store.Tx) error { return f.in.MarkRead(tx, library.ArrSonarr, []int{2}, second) })
 	if got := times(); len(got) != 0 {
-		t.Errorf("read times %v after the arr moved, want none", got)
+		t.Errorf("read times %v after the arr moved and before it listed a title, want none", got)
 	}
 }

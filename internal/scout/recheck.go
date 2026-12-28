@@ -64,7 +64,7 @@ func (s *Scout) recheck(ctx context.Context, ids []int) bool {
 	}
 	st.Read = readWhole(reads)
 	lib, gone, failed := refreshItems(&st.Library, reads)
-	if failed != nil && !slices.ContainsFunc(reads, func(rd arrwalk.ItemRead) bool { return rd.Err == nil }) {
+	if lib == nil {
 		return s.recheckDegraded(reasonItemReadFailed, degradedWalkAttrs(failed.Ref.Arr, failed.Err)...)
 	}
 	s.req.Reached(passes.PhaseMatching)
@@ -84,12 +84,7 @@ func (s *Scout) recheck(ctx context.Context, ids []int) bool {
 		f.catalogue = withEntries(st.StoredCatalogue, entries)
 	}
 	stored := st.StoredCatalogue
-	st.Finish = s.finishOf(passes.ResultOK, "")
-	if failed != nil {
-		s.recheckDegraded(reasonItemReadFailed, degradedWalkAttrs(failed.Ref.Arr, failed.Err)...)
-		st.Finish = s.finishOf(passes.ResultDegraded, reasonItemReadFailed)
-	}
-	st.Finish.Compared = true
+	st.Finish = s.recheckFinish(failed)
 	st.Finish.Counts = passes.Counts{Items: len(reads)}
 	var out judged
 	st.Judge = func(ctx context.Context, r *store.ReadTx, pol *Policy, att *State) (err error) {
@@ -124,6 +119,18 @@ func widen(ctx context.Context, m *match.Matcher, f *fetched, extra []seadex.Ent
 	}
 	wide.result = &res
 	return &wide, nil
+}
+
+// recheckFinish is the finish of a re-check that judges what it read, degraded
+// when failed, its first failed read, is not nil.
+func (s *Scout) recheckFinish(failed *arrwalk.ItemRead) *passes.Finish {
+	f := s.finishOf(passes.ResultOK, "")
+	if failed != nil {
+		s.recheckDegraded(reasonItemReadFailed, degradedWalkAttrs(failed.Ref.Arr, failed.Err)...)
+		f = s.finishOf(passes.ResultDegraded, reasonItemReadFailed)
+	}
+	f.Compared = true
+	return f
 }
 
 // recheckDegraded makes the entry re-check degraded by reason.
@@ -169,15 +176,17 @@ func readWhole(reads []arrwalk.ItemRead) []arrwalk.ItemRef {
 // row, and returns the library to judge: lib without the items the arr no
 // longer has or arr_tags excludes. gone are the items the arr answered not
 // found for. failed is the first read that failed, nil for none; the item of a
-// failed read keeps its stored row.
+// failed read keeps its stored row, and when every read failed rest is nil.
 func refreshItems(lib *library.Snapshot, reads []arrwalk.ItemRead) (rest *library.Snapshot, gone []arrwalk.ItemRef, failed *arrwalk.ItemRead) {
 	var dropped []arrwalk.ItemRef
+	answered := len(reads) == 0
 	for i := range reads {
 		rd := &reads[i]
 		if rd.Err != nil {
 			failed = cmp.Or(failed, rd)
 			continue
 		}
+		answered = true
 		if !rd.Kept {
 			dropped = append(dropped, rd.Ref)
 			if !rd.Found {
@@ -189,6 +198,9 @@ func refreshItems(lib *library.Snapshot, reads []arrwalk.ItemRead) (rest *librar
 		if at >= 0 {
 			lib.Items[at] = rd.Item
 		}
+	}
+	if !answered {
+		return nil, nil, failed
 	}
 	out := *lib
 	out.Items = withoutItems(lib.Items, dropped)

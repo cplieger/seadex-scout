@@ -76,12 +76,10 @@ func (*Tables) MarkListed(tx *store.Tx, arr string) error {
 	return err
 }
 
-// MarkRead stores that those of arr's items ids it holds were read whole by a
-// read that began at.
+// MarkRead stores that those of arr's items ids that arr's present address has
+// listed were read whole by a read that began at.
 func (*Tables) MarkRead(tx *store.Tx, arr string, ids []int, at time.Time) error {
-	_, err := tx.Exec(`insert into library_reads (arr, id, read_at)
-		select arr, id, ? from library_items where arr = ? and id in (select value from json_each(?))
-		on conflict (arr, id) do update set read_at = excluded.read_at`, store.MillisOf(at), arr, store.JSON(ids))
+	_, err := tx.Exec("update library_reads set read_at = ? where arr = ? and id in (select value from json_each(?))", store.MillisOf(at), arr, store.JSON(ids))
 	return err
 }
 
@@ -94,8 +92,8 @@ func (*Tables) ForgetReads(tx *store.Tx, arr string) error {
 }
 
 // ReadTimes is when the last whole read of each of arr's stored items ids
-// began, 1970 for one listed and never read whole (MarkListed); one that arr's
-// present address neither listed nor gave whole is left out.
+// began, 1970 for one listed and never read whole; one that arr's present
+// address has not listed (MarkListed) is left out.
 func (*Tables) ReadTimes(r *store.ReadTx, arr string, ids []int) (map[int]time.Time, error) {
 	type readTime struct {
 		id int
