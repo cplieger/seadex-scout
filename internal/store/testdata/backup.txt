@@ -1,0 +1,31 @@
+alerts: al_id, arr, finding, labels, releases, announced_at, resolved_at, gone_at, forfeited
+anilist_memo: no rows
+catalogue: no rows
+catalogue_fetch: no rows
+copies: al_id, arr, item, body
+copy_items: item, al_id, arr
+dismissals: arr, al_id, release_key, action, held_groups, at
+feed_items: item, first_seen_at, place, body
+feed_keys: id, name, prefix, suffix, hash, created_at, revoked_at
+feed_ledger: identity, published_at, forfeited
+feed_offers: item, arr, title, withheld, category
+feed_owners: al_id, body
+feed_state: id, generation, harvest_cursor
+feed_titles: item, title
+gate_disables: gate, fingerprint, reason, at
+grab_attempts: id, arr, al_id, requested_at, answered_at, body, answer
+grab_batches: id, state, started_at, ended_at, body
+health: no rows
+libraries: no rows
+library_items: no rows
+library_reads: no rows
+map_anidb: no rows
+map_entries: no rows
+map_release: no rows
+meta: id, seq, overrides_version, restored_at, restored_backup, restored_backup_at, restore_told
+overrides: al_id, record, version, saved_at
+runs: id, kind, result, started_at, finished_at, body
+seen: user_id, seq, at, prev_seq, prev_at
+settings: part, version, saved_at, body
+settings_secrets: part, field, sealed = NULL
+view_inputs: id, body

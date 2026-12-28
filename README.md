@@ -176,7 +176,7 @@ A restore replaces what was saved since the backup, with these exceptions:
 - The API keys of Sonarr, Radarr and Prowlarr, the AnimeBytes passkey and the OIDC client secret stay when the backup has the same address for them. Enter any other again in Settings.
 - The library and the SeaDex catalogue are empty until the full check that follows the next start.
 
-If the current store is damaged, `restore` says so and changes nothing. Add `--without-today` to go on without it. Then enter every API key and other secret again. Revoke again each feed key you revoked after the backup, because the backup brings it back.
+If the current store is damaged, `restore` says so and changes nothing. Add `--without-today` to go on without it. Then enter every API key and other secret again. Revoke again each feed key you revoked after the backup, because the backup brings it back. The same holds for a restore after a reset.
 
 On a new server, put your saved backups into `/config/backups` before the first start. seadex-scout then waits for a restore instead of starting empty. After the restore, create your account again and enter every API key and other secret. A backup you downloaded goes into the same folder.
 
