@@ -76,7 +76,7 @@ func newVerifyFixtureWith(t *testing.T, v EntryVerifier, ex Passes) *readsFixtur
 	return f
 }
 
-func verifyPath(id int) string { return "/api/v1/entries/" + strconv.Itoa(id) + "/verify" }
+func verifyPath(id int) string { return "/api/entries/" + strconv.Itoa(id) + "/verify" }
 
 // postVerify serves the check of id as f.as on ctx and sends the
 // answer on the returned channel.

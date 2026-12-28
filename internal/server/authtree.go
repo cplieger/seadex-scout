@@ -42,7 +42,7 @@ type AuthTree struct {
 // inside each handler admits it, and a second check would authenticate
 // outside access.Passive. It registers nothing when access serves a route
 // the table does not list or lacks one the table mounts, and its error lists
-// every case. With no tree, every /api/v1/auth/ path answers 503
+// every case. With no tree, every /api/auth/ path answers 503
 // auth_unavailable.
 func mountAuth(mux *http.ServeMux, t *AuthTree) error {
 	if t == nil {

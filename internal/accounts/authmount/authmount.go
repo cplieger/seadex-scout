@@ -11,8 +11,8 @@ import (
 
 // The prefixes access's routes are composed and listed under.
 const (
-	Prefix     = "/api/v1/auth"
-	OIDCPrefix = "/api/v1/auth/oidc"
+	Prefix     = "/api/auth"
+	OIDCPrefix = "/api/auth/oidc"
 )
 
 // State is how the table lists a route name.

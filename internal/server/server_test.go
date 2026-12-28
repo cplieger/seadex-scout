@@ -110,7 +110,7 @@ func TestProductPortSplitsIntoTwoTrees(t *testing.T) {
 		{"192.0.2.10:9118", "/metrics", "ui"},
 		{"192.0.2.10:9118", "/", "ui"},
 		{"192.0.2.10:9118", "/library", "ui"},
-		{"192.0.2.10:9118", "/api/v1/library", "ui"},
+		{"192.0.2.10:9118", "/api/library", "ui"},
 	} {
 		t.Run(tc.host+strings.ReplaceAll(tc.target, "/", "_"), func(t *testing.T) {
 			w := serve(h, http.MethodGet, tc.host, tc.target, nil)
@@ -309,7 +309,7 @@ func TestUIHostCheck(t *testing.T) {
 	h := s.Handler()
 	for _, host := range []string{"192.0.2.10:9118", "[2001:db8::1]:9118", "localhost:9118", "nas.lan", "NAS.lan:9118", "seadex.example.com"} {
 		t.Run("admits "+host, func(t *testing.T) {
-			w := serve(h, http.MethodGet, host, "/api/v1/openapi.json", nil)
+			w := serve(h, http.MethodGet, host, "/api/openapi.json", nil)
 			if w.Code != http.StatusOK {
 				t.Errorf("Host %s = %d %q, want 200", host, w.Code, w.Body.String())
 			}
@@ -318,16 +318,16 @@ func TestUIHostCheck(t *testing.T) {
 	t.Run("nothing listed", func(t *testing.T) {
 		bare, _ := testServer(t, &Config{})
 		for _, host := range []string{"192.0.2.10:9118", "[2001:db8::1]:9118", "localhost:9118"} {
-			if w := serve(bare.Handler(), http.MethodGet, host, "/api/v1/openapi.json", nil); w.Code != http.StatusOK {
+			if w := serve(bare.Handler(), http.MethodGet, host, "/api/openapi.json", nil); w.Code != http.StatusOK {
 				t.Errorf("Host %s with nothing listed = %d %q, want 200", host, w.Code, w.Body.String())
 			}
 		}
-		if w := serve(bare.Handler(), http.MethodGet, "seadex-scout:9118", "/api/v1/openapi.json", nil); w.Code != http.StatusForbidden {
+		if w := serve(bare.Handler(), http.MethodGet, "seadex-scout:9118", "/api/openapi.json", nil); w.Code != http.StatusForbidden {
 			t.Errorf("Host seadex-scout:9118 with nothing listed = %d, want 403", w.Code)
 		}
 	})
 	t.Run("refuses rebind.example", func(t *testing.T) {
-		w := serve(h, http.MethodGet, "rebind.example", "/api/v1/openapi.json", nil)
+		w := serve(h, http.MethodGet, "rebind.example", "/api/openapi.json", nil)
 		env := decodeEnvelope(t, w.Body)
 		if w.Code != http.StatusForbidden || env.Code != wire.CodeHostNotAllowed {
 			t.Errorf("Host rebind.example = %d %s, want 403 host_not_allowed", w.Code, env.Code)
@@ -358,7 +358,7 @@ func TestUIHostCheck(t *testing.T) {
 
 func TestNonCanonicalPathRefused(t *testing.T) {
 	s, _ := testServer(t, &Config{})
-	for _, target := range []string{"//api/v1/library", "/api/v1/%2e%2e/health", "//library"} {
+	for _, target := range []string{"//api/library", "/api/%2e%2e/health", "//library"} {
 		t.Run(target, func(t *testing.T) {
 			w := serve(s.Handler(), http.MethodGet, "192.0.2.10:9118", target, nil)
 			if w.Code != http.StatusBadRequest || w.Header().Get("Location") != "" {
@@ -374,19 +374,19 @@ func TestNonCanonicalPathRefused(t *testing.T) {
 func TestPublicURLAdmittedFromItsSave(t *testing.T) {
 	s, _ := hostsServer(t, &Config{}, HostsConfig{PublicURL: "https://old.example.com"})
 	h := s.Handler()
-	if w := serve(h, http.MethodGet, "new.example.com", "/api/v1/openapi.json", nil); w.Code != http.StatusForbidden {
+	if w := serve(h, http.MethodGet, "new.example.com", "/api/openapi.json", nil); w.Code != http.StatusForbidden {
 		t.Fatalf("before the save: %d, want 403", w.Code)
 	}
 	s.hosts.SetPublicURL("https://new.example.com/", 2)
-	if w := serve(h, http.MethodGet, "new.example.com", "/api/v1/openapi.json", nil); w.Code != http.StatusOK {
+	if w := serve(h, http.MethodGet, "new.example.com", "/api/openapi.json", nil); w.Code != http.StatusOK {
 		t.Errorf("after the save: %d, want 200", w.Code)
 	}
-	if w := serve(h, http.MethodGet, "old.example.com", "/api/v1/openapi.json", nil); w.Code != http.StatusForbidden {
+	if w := serve(h, http.MethodGet, "old.example.com", "/api/openapi.json", nil); w.Code != http.StatusForbidden {
 		t.Errorf("the replaced public URL: %d, want 403", w.Code)
 	}
 	t.Run("an older save committing late changes nothing", func(t *testing.T) {
 		s.hosts.SetPublicURL("https://old.example.com", 1)
-		if w := serve(h, http.MethodGet, "new.example.com", "/api/v1/openapi.json", nil); w.Code != http.StatusOK {
+		if w := serve(h, http.MethodGet, "new.example.com", "/api/openapi.json", nil); w.Code != http.StatusOK {
 			t.Errorf("version 1 after version 2 replaced the public URL: %d", w.Code)
 		}
 	})
@@ -410,7 +410,7 @@ func TestBadAllowedHostsAreDropped(t *testing.T) {
 	if strings.Contains(buf.String(), "bad host") {
 		t.Errorf("the log carries the refused entry's text:\n%s", buf.String())
 	}
-	if w := serve(h, http.MethodGet, "nas.lan", "/api/v1/openapi.json", nil); w.Code != http.StatusOK {
+	if w := serve(h, http.MethodGet, "nas.lan", "/api/openapi.json", nil); w.Code != http.StatusOK {
 		t.Errorf("the good entry: %d, want 200", w.Code)
 	}
 	policy := s.hosts.cur.Load().policy
@@ -429,7 +429,7 @@ func TestBadAllowedHostsAreDropped(t *testing.T) {
 func TestUIChainHeaders(t *testing.T) {
 	plain, _ := testServer(t, &Config{})
 	t.Run("api answer", func(t *testing.T) {
-		w := serve(plain.Handler(), http.MethodGet, "192.0.2.10:9118", "/api/v1/openapi.json", nil)
+		w := serve(plain.Handler(), http.MethodGet, "192.0.2.10:9118", "/api/openapi.json", nil)
 		for k, want := range map[string]string{
 			"Content-Security-Policy": wantCSP,
 			"Referrer-Policy":         "same-origin",
@@ -448,7 +448,7 @@ func TestUIChainHeaders(t *testing.T) {
 		}
 	})
 	t.Run("an error answer carries the request id it names", func(t *testing.T) {
-		w := serve(plain.Handler(), http.MethodGet, "192.0.2.10:9118", "/api/v1/no-such-route", nil)
+		w := serve(plain.Handler(), http.MethodGet, "192.0.2.10:9118", "/api/no-such-route", nil)
 		env := decodeEnvelope(t, w.Body)
 		if env.RequestID == "" || env.RequestID != w.Header().Get("X-Request-Id") {
 			t.Errorf("request_id %q, header %q", env.RequestID, w.Header().Get("X-Request-Id"))
@@ -530,11 +530,11 @@ func TestUIRoutesAnswer503UntilTheGate(t *testing.T) {
 	h := s.Handler()
 	w := serve(h, http.MethodGet, "192.0.2.10:9118", wirespec.Prefix+"/library", nil)
 	if env := decodeEnvelope(t, w.Body); w.Code != http.StatusServiceUnavailable || env.Code != wire.CodeAuthUnavailable {
-		t.Errorf("GET /api/v1/library = %d %s, want 503 auth_unavailable", w.Code, env.Code)
+		t.Errorf("GET /api/library = %d %s, want 503 auth_unavailable", w.Code, env.Code)
 	}
 	t.Run("public rows and the other trees serve", func(t *testing.T) {
 		if w := serve(h, http.MethodGet, "192.0.2.10:9118", wirespec.Prefix+"/openapi.json", nil); w.Code != http.StatusOK {
-			t.Errorf("GET /api/v1/openapi.json = %d", w.Code)
+			t.Errorf("GET /api/openapi.json = %d", w.Code)
 		}
 		if w := serve(h, http.MethodGet, "192.0.2.10:9118", "/nyaa", nil); w.Header().Get(treeHeader) != "torznab" {
 			t.Errorf("GET /nyaa = %d", w.Code)

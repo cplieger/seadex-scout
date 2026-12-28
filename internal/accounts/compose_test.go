@@ -316,7 +316,7 @@ func TestPlainPublicURLOffersNoPasskeys(t *testing.T) {
 		account.SetupPassword{Token: token, Username: "owner", Password: access.NewSecret(ownerPassword)}); !errors.Is(err, access.ErrHTTPSRequired) {
 		t.Errorf("SetupWithPassword over plain HTTP = %v, want access.ErrHTTPSRequired", err)
 	}
-	r := httptest.NewRequest(http.MethodPost, "http://localhost:9118/api/v1/auth/oidc/start", nil)
+	r := httptest.NewRequest(http.MethodPost, "http://localhost:9118/api/auth/oidc/start", nil)
 	if _, err := svc.OIDCStart(plain, httptest.NewRecorder(), r, "/"); !errors.Is(err, access.ErrHTTPSRequired) {
 		t.Errorf("OIDCStart over plain HTTP = %v, want access.ErrHTTPSRequired", err)
 	}

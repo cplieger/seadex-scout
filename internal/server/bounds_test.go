@@ -30,17 +30,17 @@ type boundCase struct {
 }
 
 var boundCases = map[string]boundCase{
-	"entries.get path al_id":      {method: http.MethodGet, target: "/api/v1/entries/%d", top: topALID},
-	"passes.cancel path id":       {method: http.MethodDelete, target: "/api/v1/passes/%d", top: topSafe},
-	"feed_keys.revoke path id":    {method: http.MethodDelete, target: "/api/v1/feed/keys/%d", top: topSafe},
-	"overrides.save path al_id":   {method: http.MethodPut, target: "/api/v1/overrides/%d", body: `{"record":{}}`, ifMatch: `"0"`, top: topALID},
-	"dismissals.set path al_id":   {method: http.MethodPut, target: "/api/v1/triage/dismissals/%d/sonarr", body: `{"release_key":"0123456789abcdef0123456789abcdef"}`, top: topALID},
-	"activity.list query entry":   {method: http.MethodGet, target: "/api/v1/activity?entry=%d", field: "entry", top: topALID},
-	"dismissals.bulk_clear al_id": {method: http.MethodPost, target: "/api/v1/triage/dismissals/restore", body: `{"items":[{"arr":"sonarr","al_id":%d}]}`, field: "items[0].al_id", top: topALID},
-	"last_seen.set body seq":      {method: http.MethodPut, target: "/api/v1/me/last-seen", body: `{"seq":%d}`, field: "seq", top: topSafe},
-	"last_seen.undo body undo_of": {method: http.MethodPost, target: "/api/v1/me/last-seen/undo", body: `{"undo_of":%d}`, field: "undo_of", top: topSafe},
+	"entries.get path al_id":      {method: http.MethodGet, target: "/api/entries/%d", top: topALID},
+	"passes.cancel path id":       {method: http.MethodDelete, target: "/api/passes/%d", top: topSafe},
+	"feed_keys.revoke path id":    {method: http.MethodDelete, target: "/api/feed/keys/%d", top: topSafe},
+	"overrides.save path al_id":   {method: http.MethodPut, target: "/api/overrides/%d", body: `{"record":{}}`, ifMatch: `"0"`, top: topALID},
+	"dismissals.set path al_id":   {method: http.MethodPut, target: "/api/triage/dismissals/%d/sonarr", body: `{"release_key":"0123456789abcdef0123456789abcdef"}`, top: topALID},
+	"activity.list query entry":   {method: http.MethodGet, target: "/api/activity?entry=%d", field: "entry", top: topALID},
+	"dismissals.bulk_clear al_id": {method: http.MethodPost, target: "/api/triage/dismissals/restore", body: `{"items":[{"arr":"sonarr","al_id":%d}]}`, field: "items[0].al_id", top: topALID},
+	"last_seen.set body seq":      {method: http.MethodPut, target: "/api/me/last-seen", body: `{"seq":%d}`, field: "seq", top: topSafe},
+	"last_seen.undo body undo_of": {method: http.MethodPost, target: "/api/me/last-seen/undo", body: `{"undo_of":%d}`, field: "undo_of", top: topSafe},
 	"dismissals.bulk_set body al_id": {
-		method: http.MethodPost, target: "/api/v1/triage/dismissals",
+		method: http.MethodPost, target: "/api/triage/dismissals",
 		body:  `{"items":[{"release_key":"0123456789abcdef0123456789abcdef","arr":"sonarr","al_id":%d}]}`,
 		field: "items[0].al_id", top: topALID,
 	},

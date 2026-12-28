@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// Entry is GET /api/v1/entries/{al_id}'s answer: one AniList entry with its
+// Entry is GET /api/entries/{al_id}'s answer: one AniList entry with its
 // copies (hidden ones included), dismissals, SeaDex record, mapping record,
 // arr items, override, each copy's grabs and each copy's
 // links to animap's report form. OverrideTag is the If-Match a save or
@@ -226,7 +226,7 @@ type ArrItem struct {
 	HasFile   bool     `json:"has_file"`
 }
 
-// EntryChecked is POST /api/v1/entries/{al_id}/verify's answer: one answer per
+// EntryChecked is POST /api/entries/{al_id}/verify's answer: one answer per
 // copy of the entry that names an arr item.
 type EntryChecked struct {
 	Copies []CopyChecked `json:"copies"`

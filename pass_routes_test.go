@@ -43,21 +43,21 @@ func (p *passHarness) runComposedExecutor(t harnessT) {
 
 func startBody(kind wire.StartKind) []byte { return fmt.Appendf(nil, `{"kind":%q}`, kind) }
 
-// postPass is POST /api/v1/passes {kind} as c.
+// postPass is POST /api/passes {kind} as c.
 func (p *passHarness) postPass(t harnessT, c credential, kind wire.StartKind) *httptest.ResponseRecorder {
 	t.Helper()
-	return p.call(t, c, http.MethodPost, "/api/v1/passes", startBody(kind))
+	return p.call(t, c, http.MethodPost, "/api/passes", startBody(kind))
 }
 
-// startPass is POST /api/v1/passes {kind} as c, answered 202.
+// startPass is POST /api/passes {kind} as c, answered 202.
 func (p *passHarness) startPass(t harnessT, c credential, kind wire.StartKind) wire.PassStarted {
 	t.Helper()
-	return decodeStarted(t, "POST /api/v1/passes "+string(kind), p.postPass(t, c, kind), http.StatusAccepted)
+	return decodeStarted(t, "POST /api/passes "+string(kind), p.postPass(t, c, kind), http.StatusAccepted)
 }
 
-func recheckTarget(id int) string { return fmt.Sprintf("/api/v1/entries/%d/recheck", id) }
+func recheckTarget(id int) string { return fmt.Sprintf("/api/entries/%d/recheck", id) }
 
-// recheckEntry is POST /api/v1/entries/{id}/recheck as c, answered 202.
+// recheckEntry is POST /api/entries/{id}/recheck as c, answered 202.
 func (p *passHarness) recheckEntry(t harnessT, c credential, id int) wire.PassStarted {
 	t.Helper()
 	return decodeStarted(t, "POST "+recheckTarget(id), p.call(t, c, http.MethodPost, recheckTarget(id), nil), http.StatusAccepted)
@@ -105,10 +105,10 @@ func wantJobRunning(t *testing.T, what string, w *httptest.ResponseRecorder) {
 	}
 }
 
-// cancelPass is DELETE /api/v1/passes/{id} as c.
+// cancelPass is DELETE /api/passes/{id} as c.
 func (p *passHarness) cancelPass(t harnessT, c credential, id uint64) *httptest.ResponseRecorder {
 	t.Helper()
-	return p.call(t, c, http.MethodDelete, fmt.Sprintf("/api/v1/passes/%d", id), nil)
+	return p.call(t, c, http.MethodDelete, fmt.Sprintf("/api/passes/%d", id), nil)
 }
 
 func wantCancelled(t *testing.T, w *httptest.ResponseRecorder, id uint64, state wire.CancelState) {
@@ -254,7 +254,7 @@ func TestPassStartRoute(t *testing.T) {
 	}
 	wantJobRunning(t, "a re-evaluate while one waits", p.postPass(t, owner, wire.StartReevaluate))
 	wantRouteError(t, "a re-evaluate with an Idempotency-Key while one waits",
-		p.callWithKey(t, owner, http.MethodPost, "/api/v1/passes", startBody(wire.StartReevaluate)), http.StatusBadRequest, codeIdempotencyKeyUnsupported)
+		p.callWithKey(t, owner, http.MethodPost, "/api/passes", startBody(wire.StartReevaluate)), http.StatusBadRequest, codeIdempotencyKeyUnsupported)
 	c := p.startPass(t, owner, wire.StartReconcile)
 	if c.Position != 1 {
 		t.Errorf("a full check queued behind the re-evaluate = %+v, want position 1", c)
@@ -263,13 +263,13 @@ func TestPassStartRoute(t *testing.T) {
 	wantJobRunning(t, "a full check while one waits", p.postPass(t, owner, wire.StartReconcile))
 
 	var h wire.Health
-	p.readAPI(t, owner, "/api/v1/health", &h)
+	p.readAPI(t, owner, "/api/health", &h)
 	if r := h.Work.Running; r == nil || r.ID != a.PassID || r.Kind != wire.PassTick || r.Phase == "" || r.Started.IsZero() {
-		t.Errorf("GET /api/v1/health work.running = %+v, want quick check %d with its phase and start", r, a.PassID)
+		t.Errorf("GET /api/health work.running = %+v, want quick check %d with its phase and start", r, a.PassID)
 	}
 	wantQueued := []wire.QueuedPass{{Kind: wire.PassReevaluate, ID: b.PassID}, {Kind: wire.PassReconcile, ID: c.PassID}}
 	if !slices.Equal(h.Work.Queued, wantQueued) {
-		t.Errorf("GET /api/v1/health work.queued = %+v, want %+v: a refused start queues nothing", h.Work.Queued, wantQueued)
+		t.Errorf("GET /api/health work.queued = %+v, want %+v: a refused start queues nothing", h.Work.Queued, wantQueued)
 	}
 	if rec, found := p.runRow(t, uint64(b.PassID)); found {
 		t.Errorf("the queued re-evaluate has run row %+v, want none until it starts", rec)
@@ -290,8 +290,8 @@ func TestPassStartRoute(t *testing.T) {
 
 	t.Run("an unknown kind is an invalid body", func(t *testing.T) {
 		for _, kind := range []string{"entry", "quick", ""} {
-			w := p.call(t, owner, http.MethodPost, "/api/v1/passes", fmt.Appendf(nil, `{"kind":%q}`, kind))
-			wantRouteError(t, "POST /api/v1/passes "+kind, w, http.StatusBadRequest, codeInvalidBody)
+			w := p.call(t, owner, http.MethodPost, "/api/passes", fmt.Appendf(nil, `{"kind":%q}`, kind))
+			wantRouteError(t, "POST /api/passes "+kind, w, http.StatusBadRequest, codeInvalidBody)
 		}
 	})
 }
@@ -305,9 +305,9 @@ func TestPassStartQueueFull(t *testing.T) {
 		}
 	}
 	rows := len(p.runRows(t))
-	wantRouteError(t, "POST /api/v1/passes on a full queue", p.postPass(t, owner, wire.StartReevaluate),
+	wantRouteError(t, "POST /api/passes on a full queue", p.postPass(t, owner, wire.StartReevaluate),
 		http.StatusServiceUnavailable, wire.CodeQueueFull)
-	wantRouteError(t, "POST /api/v1/entries/1/recheck on a full queue", p.call(t, owner, http.MethodPost, recheckTarget(1), nil),
+	wantRouteError(t, "POST /api/entries/1/recheck on a full queue", p.call(t, owner, http.MethodPost, recheckTarget(1), nil),
 		http.StatusServiceUnavailable, wire.CodeQueueFull)
 	if got := p.runRows(t)[rows:]; len(got) != 0 {
 		t.Errorf("the refused starts left run rows %+v, want none: a refused request never became a pass", got)
@@ -354,8 +354,8 @@ func TestPassCancelRoute(t *testing.T) {
 	})
 
 	t.Run("an id no pass has is not found", func(t *testing.T) {
-		wantRouteError(t, "DELETE /api/v1/passes/99999", p.cancelPass(t, owner, 99999), http.StatusNotFound, wire.CodePassNotFound)
-		wantRouteError(t, "DELETE /api/v1/passes/0", p.cancelPass(t, owner, 0), http.StatusNotFound, codeInvalidPath)
+		wantRouteError(t, "DELETE /api/passes/99999", p.cancelPass(t, owner, 99999), http.StatusNotFound, wire.CodePassNotFound)
+		wantRouteError(t, "DELETE /api/passes/0", p.cancelPass(t, owner, 0), http.StatusNotFound, codeInvalidPath)
 	})
 }
 
@@ -364,7 +364,7 @@ func TestEntryRecheckRoute(t *testing.T) {
 
 	t.Run("an id the store holds nothing for is not found", func(t *testing.T) {
 		w := p.call(t, owner, http.MethodPost, recheckTarget(999999), nil)
-		wantRouteError(t, "POST /api/v1/entries/999999/recheck", w, http.StatusNotFound, wire.CodeNotFound)
+		wantRouteError(t, "POST /api/entries/999999/recheck", w, http.StatusNotFound, wire.CodeNotFound)
 	})
 
 	t.Run("the re-check judges only its entry's copies", func(t *testing.T) {

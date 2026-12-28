@@ -1303,7 +1303,7 @@ func TestPassesAgainstModel(t *testing.T) {
 					c := p.ownerSession(rt, time.Now())
 					owner = &c
 				}
-				w := p.call(rt, *owner, http.MethodPost, fmt.Sprintf("/api/v1/entries/%d/recheck", id), nil)
+				w := p.call(rt, *owner, http.MethodPost, fmt.Sprintf("/api/entries/%d/recheck", id), nil)
 				if !held {
 					if w.Code != http.StatusNotFound {
 						rt.Fatalf("%s: a re-check of %d, which the store holds nothing for, = %d %s; want 404", label, id, w.Code, w.Body)

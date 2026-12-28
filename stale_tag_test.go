@@ -49,7 +49,7 @@ func TestStaleTag(t *testing.T) {
 	}
 	for _, e := range settingsEdits(up) {
 		t.Run(string(e.name), func(t *testing.T) {
-			read := p.gated(t, owner, http.MethodGet, "/api/v1/settings/"+string(e.name), nil, nil)
+			read := p.gated(t, owner, http.MethodGet, "/api/settings/"+string(e.name), nil, nil)
 			before := tagOf(t, "the read", read)
 			part := decodeAnswer[wire.Settings](t, "the read", read, http.StatusOK)
 			body := e.body(t, &part.PartSettings)
@@ -73,7 +73,7 @@ func TestStaleTag(t *testing.T) {
 				{"no If-Match", nil, http.StatusPreconditionRequired, "if_match_required"},
 			} {
 				wantRouteError(t, c.what, save(e, c.tag, body), c.status, c.code)
-				after := tagOf(t, "the read after "+c.what, p.gated(t, owner, http.MethodGet, "/api/v1/settings/"+string(e.name), nil, nil))
+				after := tagOf(t, "the read after "+c.what, p.gated(t, owner, http.MethodGet, "/api/settings/"+string(e.name), nil, nil))
 				if after != saved {
 					t.Errorf("after %s the part is at %+v, want %+v", c.what, after, saved)
 				}

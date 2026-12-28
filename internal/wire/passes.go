@@ -2,7 +2,7 @@ package wire
 
 import "github.com/cplieger/go/jsonx"
 
-// StartKind is a pass kind POST /api/v1/passes starts. An entry re-check has
+// StartKind is a pass kind POST /api/passes starts. An entry re-check has
 // its own route, so entry is not one.
 type StartKind string
 
@@ -18,14 +18,14 @@ func (StartKind) Values() []string {
 	return []string{string(StartTick), string(StartReconcile), string(StartReevaluate)}
 }
 
-// PassStart is POST /api/v1/passes's body.
+// PassStart is POST /api/passes's body.
 type PassStart struct {
 	Kind StartKind `json:"kind"`
 }
 
 // PassStarted answers a pass start or an entry re-check. PassID is the
 // pass's run row id, the id an activity run row carries and
-// DELETE /api/v1/passes/{id} takes. Position counts the requests ahead of it in
+// DELETE /api/passes/{id} takes. Position counts the requests ahead of it in
 // the queue, 0 when it runs next.
 type PassStarted struct {
 	PassID   PassID `json:"pass_id"`
@@ -39,7 +39,7 @@ type PassID int64
 // run row ids start at 1.
 func (PassID) Range() (lo, hi int64) { return 1, jsonx.MaxSafeInteger }
 
-// PassParams is DELETE /api/v1/passes/{id}'s path.
+// PassParams is DELETE /api/passes/{id}'s path.
 type PassParams struct {
 	ID PassID `json:"id"`
 }
@@ -60,7 +60,7 @@ const (
 // Values lists the CancelState members in wire order.
 func (CancelState) Values() []string { return []string{string(CancelDropped), string(CancelStopping)} }
 
-// PassCancelled answers DELETE /api/v1/passes/{id}. A repeat of the cancel
+// PassCancelled answers DELETE /api/passes/{id}. A repeat of the cancel
 // answers the same state.
 type PassCancelled struct {
 	State  CancelState `json:"state"`

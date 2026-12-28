@@ -90,23 +90,23 @@ func refusedAs(t *testing.T, f *readsFixture, target string, code errcode.Code) 
 func TestActivityListPages(t *testing.T) {
 	f := newReadsFixture(t)
 	seedActivity(t, f)
-	first := f.listPage(t, "/api/v1/activity", "limit=1")
+	first := f.listPage(t, "/api/activity", "limit=1")
 	checkPage(t, "the first page", &first, allActivity[:1], 0, 3)
 	if first.NextCursor == "" {
 		return
 	}
 	f.rd.Grabs.Heard("sonarr", []grablog.Download{frierenGrab(4, readsT0), frierenGrab(3, readsT0.Add(-time.Minute))})
-	second := f.listPage(t, "/api/v1/activity", "limit=1&cursor="+url.QueryEscape(first.NextCursor))
+	second := f.listPage(t, "/api/activity", "limit=1&cursor="+url.QueryEscape(first.NextCursor))
 	checkPage(t, "the page after a grab at the head", &second, allActivity[1:2], 2, 4)
-	third := f.listPage(t, "/api/v1/activity", "limit=1&cursor="+url.QueryEscape(second.NextCursor))
+	third := f.listPage(t, "/api/activity", "limit=1&cursor="+url.QueryEscape(second.NextCursor))
 	checkPage(t, "the last page", &third, allActivity[2:], 3, 4)
-	back := f.listPage(t, "/api/v1/activity", "limit=1&cursor="+url.QueryEscape(third.PrevCursor))
+	back := f.listPage(t, "/api/activity", "limit=1&cursor="+url.QueryEscape(third.PrevCursor))
 	checkPage(t, "the page before the last", &back, allActivity[1:2], 2, 4)
 
 	t.Run("a cursor opens only for its own query and caller", func(t *testing.T) {
-		refusedAs(t, f, "/api/v1/activity?limit=1&kind=grab&cursor="+url.QueryEscape(first.NextCursor), "cursor_invalid")
+		refusedAs(t, f, "/api/activity?limit=1&kind=grab&cursor="+url.QueryEscape(first.NextCursor), "cursor_invalid")
 		f.as, _ = f.creds.bearer(t, time.Time{}, "read")
-		refusedAs(t, f, "/api/v1/activity?limit=1&cursor="+url.QueryEscape(first.NextCursor), "cursor_invalid")
+		refusedAs(t, f, "/api/activity?limit=1&cursor="+url.QueryEscape(first.NextCursor), "cursor_invalid")
 	})
 }
 
@@ -122,22 +122,22 @@ func TestActivityListQuery(t *testing.T) {
 		"kind=pass&kind=pass": allActivity[1:],
 	} {
 		t.Run(query, func(t *testing.T) {
-			p := f.listPage(t, "/api/v1/activity", query)
+			p := f.listPage(t, "/api/activity", query)
 			checkPage(t, query, &p, want, 0, int64(len(want)))
 		})
 	}
 	for _, query := range []string{
 		"kind=pass&kind=grab&kind=problem", "kind=grab,pass", "before=3.grab.1", "next=3.grab.1", "limit=201",
 	} {
-		t.Run(query, func(t *testing.T) { refusedAs(t, f, "/api/v1/activity?"+query, "bad_query") })
+		t.Run(query, func(t *testing.T) { refusedAs(t, f, "/api/activity?"+query, "bad_query") })
 	}
 	t.Run("a cursor opens under its kinds in any order", func(t *testing.T) {
-		first := f.listPage(t, "/api/v1/activity", "limit=1&kind=pass&kind=grab")
-		next := f.listPage(t, "/api/v1/activity", "limit=1&kind=grab&kind=pass&kind=grab&cursor="+url.QueryEscape(first.NextCursor))
+		first := f.listPage(t, "/api/activity", "limit=1&kind=pass&kind=grab")
+		next := f.listPage(t, "/api/activity", "limit=1&kind=grab&kind=pass&kind=grab&cursor="+url.QueryEscape(first.NextCursor))
 		checkPage(t, "the next page under the other order", &next, allActivity[1:2], 1, 3)
 	})
 	t.Run("limit reaches 200", func(t *testing.T) {
-		if p := f.listPage(t, "/api/v1/activity", "limit=200"); len(p.Items) != 3 {
+		if p := f.listPage(t, "/api/activity", "limit=200"); len(p.Items) != 3 {
 			t.Errorf("limit=200 = %d rows, want 3", len(p.Items))
 		}
 	})
@@ -149,16 +149,16 @@ func TestActivityListQuery(t *testing.T) {
 func TestReleasesListPages(t *testing.T) {
 	f := newReadsFixture(t)
 	seedReleases(t, f)
-	first := f.listPage(t, "/api/v1/releases", "limit=1")
+	first := f.listPage(t, "/api/releases", "limit=1")
 	checkPage(t, "the first page", &first, []string{"nyaa:4"}, 0, 4)
 	if first.NextCursor == "" {
 		return
 	}
 	newRel := release(6, "Nyaa", "https://nyaa.si/view/6", "[G] Show 6 - 01 (1080p).mkv", true)
 	newFeedPublisher(f).publish(t, readsT0, []seadex.Entry{seedRelease, frierenRel, lookBackRel, abRel, monoRel, newRel})
-	second := f.listPage(t, "/api/v1/releases", "limit=1&cursor="+url.QueryEscape(first.NextCursor))
+	second := f.listPage(t, "/api/releases", "limit=1&cursor="+url.QueryEscape(first.NextCursor))
 	checkPage(t, "the page after a newer item", &second, []string{"ab:3"}, 2, 5)
-	back := f.listPage(t, "/api/v1/releases", "limit=1&cursor="+url.QueryEscape(second.PrevCursor))
+	back := f.listPage(t, "/api/releases", "limit=1&cursor="+url.QueryEscape(second.PrevCursor))
 	checkPage(t, "the page before it", &back, []string{"nyaa:4"}, 1, 5)
 	var keys []string
 	for p, i := second, 0; i < 5; i++ {
@@ -166,16 +166,16 @@ func TestReleasesListPages(t *testing.T) {
 		if p.NextCursor == "" {
 			break
 		}
-		p = f.listPage(t, "/api/v1/releases", "limit=1&cursor="+url.QueryEscape(p.NextCursor))
+		p = f.listPage(t, "/api/releases", "limit=1&cursor="+url.QueryEscape(p.NextCursor))
 	}
 	if want := []string{"ab:3", "nyaa:2", "nyaa:1"}; !slices.Equal(keys, want) {
 		t.Errorf("the pages after the first = %v, want %v", keys, want)
 	}
 
 	t.Run("a cursor opens only for its own query and caller", func(t *testing.T) {
-		refusedAs(t, f, "/api/v1/releases?limit=1&tracker=nyaa&cursor="+url.QueryEscape(first.NextCursor), "cursor_invalid")
+		refusedAs(t, f, "/api/releases?limit=1&tracker=nyaa&cursor="+url.QueryEscape(first.NextCursor), "cursor_invalid")
 		f.as, _ = f.creds.bearer(t, time.Time{}, "read")
-		refusedAs(t, f, "/api/v1/releases?limit=1&cursor="+url.QueryEscape(first.NextCursor), "cursor_invalid")
+		refusedAs(t, f, "/api/releases?limit=1&cursor="+url.QueryEscape(first.NextCursor), "cursor_invalid")
 	})
 	for query, code := range map[string]errcode.Code{
 		"before=" + url.QueryEscape(first.NextCursor): "bad_query",
@@ -183,6 +183,6 @@ func TestReleasesListPages(t *testing.T) {
 		"limit=201":      "bad_query",
 		"cursor=garbage": "cursor_invalid",
 	} {
-		t.Run(query, func(t *testing.T) { refusedAs(t, f, "/api/v1/releases?"+query, code) })
+		t.Run(query, func(t *testing.T) { refusedAs(t, f, "/api/releases?"+query, code) })
 	}
 }

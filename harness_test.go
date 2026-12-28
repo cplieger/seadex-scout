@@ -124,17 +124,17 @@ func (o *harnessOptions) storeOptions(armed *armedFault) store.Options {
 // noCall is the call of a read entry that takes no parameter.
 var noCall = httpwire.Call[httpwire.None, httpwire.None, httpwire.None, httpwire.None]{}
 
-// apiHealth is what rd's handler of GET /api/v1/health answers.
+// apiHealth is what rd's handler of GET /api/health answers.
 func apiHealth(t harnessT, rd *server.Reads) wire.Health {
 	t.Helper()
 	h, err := rd.HealthList(t.Context(), noCall)
 	if err != nil {
-		t.Fatalf("GET /api/v1/health: %v", err)
+		t.Fatalf("GET /api/health: %v", err)
 	}
 	return h
 }
 
-// wantAPIStore fails t unless the store component GET /api/v1/health answers
+// wantAPIStore fails t unless the store component GET /api/health answers
 // from rd is in state for reason.
 func wantAPIStore(t harnessT, rd *server.Reads, what string, state wire.HealthState, reason string) {
 	t.Helper()
@@ -143,11 +143,11 @@ func wantAPIStore(t harnessT, rd *server.Reads, what string, state wire.HealthSt
 			continue
 		}
 		if c.State != state || c.Reason != reason {
-			t.Errorf("%s: GET /api/v1/health's store = %s %q, want %s %q", what, c.State, c.Reason, state, reason)
+			t.Errorf("%s: GET /api/health's store = %s %q, want %s %q", what, c.State, c.Reason, state, reason)
 		}
 		return
 	}
-	t.Errorf("%s: GET /api/v1/health lists no store component", what)
+	t.Errorf("%s: GET /api/health lists no store component", what)
 }
 
 // storeDeps is a composeDeps over the store in dir
@@ -755,7 +755,7 @@ func (p *passHarness) ownerKey(t harnessT, scopes ...string) credential {
 // principal is what access's Authenticator makes of c, as the gate asks it.
 func (p *passHarness) principal(t harnessT, c credential) access.Principal {
 	t.Helper()
-	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://192.0.2.10:9118/api/v1/bootstrap", http.NoBody)
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://192.0.2.10:9118/api/bootstrap", http.NoBody)
 	c.apply(p, r)
 	return p.authenticate(t, r)
 }
@@ -804,7 +804,7 @@ func (p *passHarness) request(t harnessT, c credential, method, target string, b
 // harnessWireVersion is the Wire-Version the shipped client sends.
 var harnessWireVersion = httpwire.WireVersion(wirespec.ProductDocument())
 
-// harnessStream is one GET /api/v1/events served through the daemon's
+// harnessStream is one GET /api/events served through the daemon's
 // product listener, read over a real TLS connection so each frame arrives
 // as the hub flushes it.
 type harnessStream struct {
@@ -830,7 +830,7 @@ func (p *passHarness) openStream(t harnessT, c credential) *harnessStream {
 		cancel()
 		srv.Close()
 	})
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/api/v1/events", http.NoBody)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/api/events", http.NoBody)
 	if err != nil {
 		t.Fatalf("new request: %v", err)
 	}
@@ -838,11 +838,11 @@ func (p *passHarness) openStream(t harnessT, c credential) *harnessStream {
 	c.apply(p, req)
 	resp, err := srv.Client().Do(req)
 	if err != nil {
-		t.Fatalf("GET /api/v1/events: %v", err)
+		t.Fatalf("GET /api/events: %v", err)
 	}
 	t.Cleanup(func() { _ = resp.Body.Close() })
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /api/v1/events = %d", resp.StatusCode)
+		t.Fatalf("GET /api/events = %d", resp.StatusCode)
 	}
 	frames := make(chan ssetest.Frame, 64)
 	go func() {

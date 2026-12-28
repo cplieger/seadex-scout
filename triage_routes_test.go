@@ -36,10 +36,10 @@ func handlerLines(rs []slog.Record) []slog.Record {
 }
 
 func dismissalPath(k view.Key) string {
-	return fmt.Sprintf("/api/v1/triage/dismissals/%d/%s", k.AniListID, k.Arr)
+	return fmt.Sprintf("/api/triage/dismissals/%d/%s", k.AniListID, k.Arr)
 }
 
-// dismiss is PUT /api/v1/triage/dismissals/{al_id}/{arr} {release_key} as c.
+// dismiss is PUT /api/triage/dismissals/{al_id}/{arr} {release_key} as c.
 func (p *passHarness) dismiss(t harnessT, c credential, k view.Key, releaseKey string) *httptest.ResponseRecorder {
 	t.Helper()
 	return p.call(t, c, http.MethodPut, dismissalPath(k), fmt.Appendf(nil, `{"release_key":%q}`, releaseKey))
@@ -149,7 +149,7 @@ func TestDismissalRoutes(t *testing.T) {
 	t.Run("an unknown copy answers not_found", func(t *testing.T) {
 		wantRouteError(t, "unknown copy", p.dismiss(t, owner, view.Key{Arr: "radarr", AniListID: 1}, key), http.StatusNotFound, wire.CodeNotFound)
 	})
-	for _, target := range []string{"/api/v1/triage/dismissals/0/sonarr", "/api/v1/triage/dismissals/2147483648/sonarr", "/api/v1/triage/dismissals/1/lidarr", "/api/v1/triage/dismissals/x/sonarr"} {
+	for _, target := range []string{"/api/triage/dismissals/0/sonarr", "/api/triage/dismissals/2147483648/sonarr", "/api/triage/dismissals/1/lidarr", "/api/triage/dismissals/x/sonarr"} {
 		t.Run("the path "+strings.ReplaceAll(target, "/", " ")+" answers invalid_path", func(t *testing.T) {
 			wantRouteError(t, target, p.call(t, owner, http.MethodPut, target, fmt.Appendf(nil, `{"release_key":%q}`, key)), http.StatusNotFound, codeInvalidPath)
 		})
@@ -202,14 +202,14 @@ func TestDismissalBulkRoutes(t *testing.T) {
 			items[i] = item(view.Key{Arr: "sonarr", AniListID: i + 10}, keys[finding])
 		}
 		items501 := bodyRefusal{code: codeInvalidBody, path: "items", fieldCode: errcode.FieldRange}
-		items501.want(t, "501 items", p.call(t, owner, http.MethodPost, "/api/v1/triage/dismissals", body(items...)))
-		items501.want(t, "no items", p.call(t, owner, http.MethodPost, "/api/v1/triage/dismissals", body()))
+		items501.want(t, "501 items", p.call(t, owner, http.MethodPost, "/api/triage/dismissals", body(items...)))
+		items501.want(t, "no items", p.call(t, owner, http.MethodPost, "/api/triage/dismissals", body()))
 	})
 	t.Run("a copy listed twice answers duplicate_item and writes nothing", func(t *testing.T) {
 		k := keys[finding]
-		wantRouteError(t, "twice", p.call(t, owner, http.MethodPost, "/api/v1/triage/dismissals", body(item(finding, k), item(movie, keys[movie]), item(finding, k))),
+		wantRouteError(t, "twice", p.call(t, owner, http.MethodPost, "/api/triage/dismissals", body(item(finding, k), item(movie, keys[movie]), item(finding, k))),
 			http.StatusBadRequest, wire.CodeDuplicateItem)
-		wantRouteError(t, "restore twice", p.call(t, owner, http.MethodPost, "/api/v1/triage/dismissals/restore",
+		wantRouteError(t, "restore twice", p.call(t, owner, http.MethodPost, "/api/triage/dismissals/restore",
 			[]byte(`{"items":[{"al_id":1,"arr":"sonarr"},{"al_id":1,"arr":"sonarr"}]}`)), http.StatusBadRequest, wire.CodeDuplicateItem)
 		if got := p.dismissals(t); len(got) != 0 {
 			t.Errorf("dismissals after a refused body = %v, want none", got)
@@ -217,7 +217,7 @@ func TestDismissalBulkRoutes(t *testing.T) {
 	})
 	t.Run("a key that is no string answers invalid_body and writes nothing", func(t *testing.T) {
 		refused := bodyRefusal{code: codeInvalidBody, path: "items[1].release_key", fieldCode: wire.CodeBadReleaseKey}
-		refused.want(t, "number key", p.call(t, owner, http.MethodPost, "/api/v1/triage/dismissals",
+		refused.want(t, "number key", p.call(t, owner, http.MethodPost, "/api/triage/dismissals",
 			body(item(finding, keys[finding]), fmt.Sprintf(`{"al_id":%d,"arr":%q,"release_key":7}`, movie.AniListID, movie.Arr))))
 		if got := p.dismissals(t); len(got) != 0 {
 			t.Errorf("dismissals after a refused body = %v, want none", got)
@@ -225,7 +225,7 @@ func TestDismissalBulkRoutes(t *testing.T) {
 	})
 	t.Run("a malformed key answers invalid_body naming it and writes nothing", func(t *testing.T) {
 		refused := bodyRefusal{code: codeInvalidBody, path: "items[1].release_key", fieldCode: wire.CodeBadReleaseKey}
-		refused.want(t, "bad key", p.call(t, owner, http.MethodPost, "/api/v1/triage/dismissals", body(item(finding, keys[finding]), item(movie, "XYZ"))))
+		refused.want(t, "bad key", p.call(t, owner, http.MethodPost, "/api/triage/dismissals", body(item(finding, keys[finding]), item(movie, "XYZ"))))
 		if got := p.dismissals(t); len(got) != 0 {
 			t.Errorf("dismissals after a refused body = %v, want none", got)
 		}
@@ -233,7 +233,7 @@ func TestDismissalBulkRoutes(t *testing.T) {
 	t.Run("a mixed body answers each item's outcome from one transaction", func(t *testing.T) {
 		var before uint64
 		p.readRev(t, &before)
-		res := decodeAnswer[wire.DismissalBulkResult](t, "bulk", p.call(t, owner, http.MethodPost, "/api/v1/triage/dismissals", body(
+		res := decodeAnswer[wire.DismissalBulkResult](t, "bulk", p.call(t, owner, http.MethodPost, "/api/triage/dismissals", body(
 			item(finding, keys[finding]),
 			item(movie, strings.Repeat("0", 32)),
 			item(aligned, strings.Repeat("0", 32)),
@@ -258,7 +258,7 @@ func TestDismissalBulkRoutes(t *testing.T) {
 		}
 	})
 	t.Run("bulk Show again answers restored and not_found", func(t *testing.T) {
-		res := decodeAnswer[wire.DismissalBulkResult](t, "restore", p.call(t, owner, http.MethodPost, "/api/v1/triage/dismissals/restore",
+		res := decodeAnswer[wire.DismissalBulkResult](t, "restore", p.call(t, owner, http.MethodPost, "/api/triage/dismissals/restore",
 			[]byte(`{"items":[{"al_id":1,"arr":"sonarr"},{"al_id":1001,"arr":"radarr"}]}`)), http.StatusOK)
 		want := []wire.DismissalResult{{ALID: 1, Arr: wire.ArrSonarr, Outcome: wire.OutcomeRestored}, {ALID: 1001, Arr: wire.ArrRadarr, Outcome: wire.OutcomeNotFound}}
 		if res.Skipped != 1 || !slices.Equal(res.Items, want) {
@@ -288,7 +288,7 @@ func TestDismissalBulkRoutes(t *testing.T) {
 			return n
 		}
 		post := func(items ...string) wire.DismissalBulkResult {
-			return decodeAnswer[wire.DismissalBulkResult](t, "bulk", p.call(t, owner, http.MethodPost, "/api/v1/triage/dismissals", body(items...)), http.StatusOK)
+			return decodeAnswer[wire.DismissalBulkResult](t, "bulk", p.call(t, owner, http.MethodPost, "/api/triage/dismissals", body(items...)), http.StatusOK)
 		}
 		done := []wire.DismissalResult{{ALID: 1, Arr: wire.ArrSonarr, Outcome: wire.OutcomeDismissed}, {ALID: 1001, Arr: wire.ArrRadarr, Outcome: wire.OutcomeDismissed}}
 		post(item(finding, keys[finding]))
@@ -333,7 +333,7 @@ func (p *passHarness) seqHead(t harnessT) uint64 {
 
 func (p *passHarness) bootstrapMark(t harnessT, c credential) wire.LastSeen {
 	t.Helper()
-	return decodeAnswer[wire.Bootstrap](t, "GET /api/v1/bootstrap", p.call(t, c, http.MethodGet, "/api/v1/bootstrap", nil), http.StatusOK).LastSeen
+	return decodeAnswer[wire.Bootstrap](t, "GET /api/bootstrap", p.call(t, c, http.MethodGet, "/api/bootstrap", nil), http.StatusOK).LastSeen
 }
 
 func TestLastSeenRoutes(t *testing.T) {
@@ -341,11 +341,11 @@ func TestLastSeenRoutes(t *testing.T) {
 	owner := p.ownerSession(t, time.Now())
 	mark := func(t *testing.T, seq string) *httptest.ResponseRecorder {
 		t.Helper()
-		return p.call(t, owner, http.MethodPut, "/api/v1/me/last-seen", []byte(`{"seq":`+seq+`}`))
+		return p.call(t, owner, http.MethodPut, "/api/me/last-seen", []byte(`{"seq":`+seq+`}`))
 	}
 	undo := func(t *testing.T, of uint64) *httptest.ResponseRecorder {
 		t.Helper()
-		return p.call(t, owner, http.MethodPost, "/api/v1/me/last-seen/undo", fmt.Appendf(nil, `{"undo_of":%d}`, of))
+		return p.call(t, owner, http.MethodPost, "/api/me/last-seen/undo", fmt.Appendf(nil, `{"undo_of":%d}`, of))
 	}
 
 	user, found, err := p.c.accounts.UserByID(t.Context(), p.owner(t).ID)
@@ -410,13 +410,13 @@ func TestLastSeenRoutes(t *testing.T) {
 		"an empty body":             {``, wire.CodeBadBody, "", ""},
 	} {
 		t.Run(name+" is refused naming the field", func(t *testing.T) {
-			tc.want(t, name, p.call(t, owner, http.MethodPut, "/api/v1/me/last-seen", []byte(tc.body)))
+			tc.want(t, name, p.call(t, owner, http.MethodPut, "/api/me/last-seen", []byte(tc.body)))
 			undoOf := tc
 			undoOf.body = strings.ReplaceAll(tc.body, `"seq"`, `"undo_of"`)
 			if undoOf.path == "seq" {
 				undoOf.path = "undo_of"
 			}
-			undoOf.want(t, name+" on undo", p.call(t, owner, http.MethodPost, "/api/v1/me/last-seen/undo", []byte(undoOf.body)))
+			undoOf.want(t, name+" on undo", p.call(t, owner, http.MethodPost, "/api/me/last-seen/undo", []byte(undoOf.body)))
 			if got := p.bootstrapMark(t, owner); got.Seq != set.Seq {
 				t.Errorf("mark after a refused body = %+v, want %+v", got, set)
 			}
@@ -470,9 +470,9 @@ func equalAt(a, b *time.Time) bool {
 
 func (p *passHarness) filters(t harnessT, c credential) wire.Settings {
 	t.Helper()
-	s := decodeAnswer[wire.Settings](t, "GET /api/v1/settings/filters", p.call(t, c, http.MethodGet, "/api/v1/settings/filters", nil), http.StatusOK)
+	s := decodeAnswer[wire.Settings](t, "GET /api/settings/filters", p.call(t, c, http.MethodGet, "/api/settings/filters", nil), http.StatusOK)
 	if s.Filters == nil {
-		t.Fatalf("GET /api/v1/settings/filters answered no filters: %+v", s)
+		t.Fatalf("GET /api/settings/filters answered no filters: %+v", s)
 	}
 	return s
 }
@@ -481,7 +481,7 @@ func TestIgnoreRoutes(t *testing.T) {
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	finding, _, _, _ := triageFixture(t, p)
 	owner := p.ownerSession(t, time.Now())
-	target := fmt.Sprintf("/api/v1/settings/filters/ignore/%d", finding.AniListID)
+	target := fmt.Sprintf("/api/settings/filters/ignore/%d", finding.AniListID)
 	start := p.filters(t, owner)
 
 	var saved wire.IgnoreSaved
@@ -515,7 +515,7 @@ func TestIgnoreRoutes(t *testing.T) {
 		}
 	})
 	t.Run("an id outside AniList's range answers invalid_path", func(t *testing.T) {
-		wantRouteError(t, "id 0", p.call(t, owner, http.MethodPut, "/api/v1/settings/filters/ignore/0", nil), http.StatusNotFound, codeInvalidPath)
+		wantRouteError(t, "id 0", p.call(t, owner, http.MethodPut, "/api/settings/filters/ignore/0", nil), http.StatusNotFound, codeInvalidPath)
 	})
 	t.Run("a 513th id answers settings_invalid and writes nothing", func(t *testing.T) {
 		full := make([]int, 512)

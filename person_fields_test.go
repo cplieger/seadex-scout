@@ -14,10 +14,10 @@ import (
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
-// gatedPart is GET /api/v1/settings/{name} as c through the listener.
+// gatedPart is GET /api/settings/{name} as c through the listener.
 func (p *passHarness) gatedPart(t *testing.T, c credential, name settings.PartName) wire.Settings {
 	t.Helper()
-	w := p.gated(t, c, http.MethodGet, "/api/v1/settings/"+string(name), nil, nil)
+	w := p.gated(t, c, http.MethodGet, "/api/settings/"+string(name), nil, nil)
 	return decodeAnswer[wire.Settings](t, "GET "+string(name), w, http.StatusOK)
 }
 
@@ -77,7 +77,7 @@ func TestPersonOnlyFields(t *testing.T) {
 	}
 	for _, g := range guarded {
 		e := g.edit
-		target := "/api/v1/settings/" + string(e.name)
+		target := "/api/settings/" + string(e.name)
 		t.Run("an admin key's "+string(e.name)+" save is refused", func(t *testing.T) {
 			before := p.gatedPart(t, owner, e.name)
 			from := rec.Len()
@@ -113,7 +113,7 @@ func TestPersonOnlyFields(t *testing.T) {
 		before := p.gatedPart(t, owner, settings.PartConnections)
 		c := connectionsSave(before.Connections)
 		c.Radarr.Enabled = !c.Radarr.Enabled
-		w := p.gatedSave(t, key, "/api/v1/settings/connections", before.Version, partBody(t, settings.PartConnections, c))
+		w := p.gatedSave(t, key, "/api/settings/connections", before.Version, partBody(t, settings.PartConnections, c))
 		if saved := decodeAnswer[wire.SettingsSaved](t, "the key's save", w, http.StatusOK); saved.Version != before.Version+1 {
 			t.Errorf("the key's save answered version %d, want %d", saved.Version, before.Version+1)
 		}
@@ -122,7 +122,7 @@ func TestPersonOnlyFields(t *testing.T) {
 		before := p.gatedPart(t, owner, settings.PartFilters)
 		f := *before.Filters
 		f.ArrTagsExclude = []string{"4k"}
-		w := p.gatedSave(t, stale, "/api/v1/settings/filters", before.Version, partBody(t, settings.PartFilters, f))
+		w := p.gatedSave(t, stale, "/api/settings/filters", before.Version, partBody(t, settings.PartFilters, f))
 		var saved wire.SettingsSaved
 		if err := json.Unmarshal(w.Body.Bytes(), &saved); err != nil || w.Code != http.StatusOK {
 			t.Errorf("= %d %s, want 200", w.Code, w.Body)

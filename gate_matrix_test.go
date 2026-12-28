@@ -240,7 +240,7 @@ func (p *passHarness) gated(t harnessT, c credential, method, target string, bod
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
-	if strings.HasPrefix(target, "/api/v1/events") {
+	if strings.HasPrefix(target, "/api/events") {
 		ctx, cancel = context.WithTimeout(ctx, streamWindow)
 		defer cancel()
 	}
@@ -258,7 +258,7 @@ func (p *passHarness) accountHint(t harnessT, c credential) string {
 	if hint, ok := p.hints[c.session.Reveal()]; ok {
 		return hint
 	}
-	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://192.0.2.10:9118/api/v1/bootstrap", http.NoBody)
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://192.0.2.10:9118/api/bootstrap", http.NoBody)
 	c.apply(p, r)
 	hint := p.serveDaemon(r).Header().Get("Account-Hint")
 	if hint != "" {
@@ -423,7 +423,7 @@ func TestGatePlainRequest(t *testing.T) {
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	owner := p.ownerSession(t, time.Now())
 	before := rec.Len()
-	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://192.0.2.10:9118/api/v1/library", http.NoBody)
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://192.0.2.10:9118/api/library", http.NoBody)
 	r.RemoteAddr = "198.51.100.8:1234"
 	owner.apply(p, r)
 	w := p.serveDaemon(r)
@@ -454,7 +454,7 @@ func TestGateMixedCredentials(t *testing.T) {
 		r.Header.Set("Authorization", "Bearer "+key.key.Reveal())
 	}
 	t.Run("the pair on a read row", func(t *testing.T) {
-		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://192.0.2.10:9118/api/v1/library", http.NoBody)
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://192.0.2.10:9118/api/library", http.NoBody)
 		pair(r)
 		w := p.serveDaemon(r)
 		env := gateEnvelopeOf(w)
@@ -466,7 +466,7 @@ func TestGateMixedCredentials(t *testing.T) {
 		}
 	})
 	t.Run("a key with the device cookie is served as the key", func(t *testing.T) {
-		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://192.0.2.10:9118/api/v1/library", http.NoBody)
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://192.0.2.10:9118/api/library", http.NoBody)
 		device := cookie.Derive("device", http.SameSiteLaxMode)
 		r.AddCookie(&http.Cookie{Name: device.CookieName(), Value: "device"})
 		r.Header.Set("Authorization", "Bearer "+key.key.Reveal())
@@ -502,7 +502,7 @@ func TestGateAccountExpect(t *testing.T) {
 	if hint := p.accountHint(t, owner); hint == "" {
 		t.Fatal("a session's read answered no Account-Hint")
 	}
-	r := httptest.NewRequestWithContext(t.Context(), http.MethodPut, "https://192.0.2.10:9118/api/v1/log-level", strings.NewReader(`{"level":"debug"}`))
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPut, "https://192.0.2.10:9118/api/log-level", strings.NewReader(`{"level":"debug"}`))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Sec-Fetch-Site", "same-origin")
 	owner.apply(p, r)
@@ -511,7 +511,7 @@ func TestGateAccountExpect(t *testing.T) {
 		t.Fatalf("a session write with no Account-Expect = %d %s, want 409 account_mismatch", w.Code, w.Body)
 	}
 	key, _ := p.mintKey(t, "admin")
-	if w := p.gated(t, key, http.MethodPut, "/api/v1/log-level", []byte(`{"level":"debug"}`), nil); w.Code/100 != 2 {
+	if w := p.gated(t, key, http.MethodPut, "/api/log-level", []byte(`{"level":"debug"}`), nil); w.Code/100 != 2 {
 		t.Errorf("a key's write with no Account-Expect = %d %s, want it served", w.Code, w.Body)
 	}
 }
@@ -524,35 +524,35 @@ func TestGateCrossOriginLogLine(t *testing.T) {
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	owner := p.ownerSession(t, time.Now())
 	before := rec.Len()
-	w := p.gated(t, owner, http.MethodPut, "/api/v1/log-level", []byte(`{"level":"debug"}`), http.Header{"Sec-Fetch-Site": {"cross-site"}})
+	w := p.gated(t, owner, http.MethodPut, "/api/log-level", []byte(`{"level":"debug"}`), http.Header{"Sec-Fetch-Site": {"cross-site"}})
 	if env := gateEnvelopeOf(w); w.Code != http.StatusForbidden || env.Code != "cross_origin_refused" {
 		t.Fatalf("a cross-site write = %d %s, want 403 cross_origin_refused", w.Code, w.Body)
 	}
 	if a := gateAudits(rec.Records()[before:]); len(a) != 0 {
 		t.Errorf("the refusal wrote gate audit lines %v", a)
 	}
-	checkAccessLine(t, "a cross-site write", rec.Records()[before:], http.MethodPut, "/api/v1/log-level", w)
+	checkAccessLine(t, "a cross-site write", rec.Records()[before:], http.MethodPut, "/api/log-level", w)
 
 	before = rec.Len()
-	w = p.gated(t, owner, http.MethodPut, "/api/v1/log-level", []byte(`{"level":`), nil)
+	w = p.gated(t, owner, http.MethodPut, "/api/log-level", []byte(`{"level":`), nil)
 	if env := gateEnvelopeOf(w); w.Code != http.StatusBadRequest || env.Code != "bad_body" {
 		t.Fatalf("a malformed body = %d %s, want 400 bad_body", w.Code, w.Body)
 	}
-	checkAccessLine(t, "a malformed body", rec.Records()[before:], http.MethodPut, "/api/v1/log-level", w)
+	checkAccessLine(t, "a malformed body", rec.Records()[before:], http.MethodPut, "/api/log-level", w)
 
 	before = rec.Len()
-	w = p.gated(t, credential{}, http.MethodGet, "/api/v1/library", nil, nil)
+	w = p.gated(t, credential{}, http.MethodGet, "/api/library", nil, nil)
 	if env := gateEnvelopeOf(w); w.Code != http.StatusUnauthorized || env.Code != "auth_required" {
 		t.Fatalf("a read with no credential = %d %s, want 401 auth_required", w.Code, w.Body)
 	}
-	checkAccessLine(t, "a read with no credential", rec.Records()[before:], http.MethodGet, "/api/v1/library", w)
+	checkAccessLine(t, "a read with no credential", rec.Records()[before:], http.MethodGet, "/api/library", w)
 
 	before = rec.Len()
-	w = p.gated(t, owner, http.MethodGet, "//api/v1/library", nil, nil)
+	w = p.gated(t, owner, http.MethodGet, "//api/library", nil, nil)
 	if env := gateEnvelopeOf(w); w.Code != http.StatusBadRequest || env.Code != "non_canonical_path" {
 		t.Fatalf("a non-canonical path = %d %s, want 400 non_canonical_path", w.Code, w.Body)
 	}
-	checkAccessLine(t, "a non-canonical path", rec.Records()[before:], http.MethodGet, "//api/v1/library", w)
+	checkAccessLine(t, "a non-canonical path", rec.Records()[before:], http.MethodGet, "//api/library", w)
 }
 
 // checkAccessLine checks recs hold one access-log line for method and path,
@@ -603,14 +603,14 @@ func TestGatePassiveStream(t *testing.T) {
 		}
 		return s.LastActivity
 	}
-	if w := p.gated(t, owner, http.MethodGet, "/api/v1/events", nil, nil); w.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/events = %d %s, want 200", w.Code, w.Body)
+	if w := p.gated(t, owner, http.MethodGet, "/api/events", nil, nil); w.Code != http.StatusOK {
+		t.Fatalf("GET /api/events = %d %s, want 200", w.Code, w.Body)
 	}
 	if got := activity(); !got.Equal(idle) {
 		t.Errorf("after the stream, last activity = %v, want %v", got, idle)
 	}
-	if w := p.gated(t, owner, http.MethodGet, "/api/v1/library", nil, nil); w.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/library = %d %s, want 200", w.Code, w.Body)
+	if w := p.gated(t, owner, http.MethodGet, "/api/library", nil, nil); w.Code != http.StatusOK {
+		t.Fatalf("GET /api/library = %d %s, want 200", w.Code, w.Body)
 	}
 	if got := activity(); !got.After(idle) {
 		t.Errorf("after a read, last activity = %v, want it moved past %v", got, idle)
@@ -622,18 +622,18 @@ func TestGatePassiveStream(t *testing.T) {
 func TestGateFeedKeyOnAppRoute(t *testing.T) {
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{feed: true})
 	owner := p.ownerSession(t, time.Now())
-	w := p.gated(t, owner, http.MethodPost, "/api/v1/feed/keys", []byte(`{"name":"Sonarr"}`), nil)
+	w := p.gated(t, owner, http.MethodPost, "/api/feed/keys", []byte(`{"name":"Sonarr"}`), nil)
 	var created struct {
 		Key string `json:"key"`
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil || w.Code != http.StatusCreated || created.Key == "" {
 		t.Fatalf("creating a feed key = %d %s, want 201 with the key", w.Code, w.Body)
 	}
-	bearer := p.gated(t, credential{key: access.NewSecret(created.Key)}, http.MethodGet, "/api/v1/library", nil, nil)
+	bearer := p.gated(t, credential{key: access.NewSecret(created.Key)}, http.MethodGet, "/api/library", nil, nil)
 	if env := gateEnvelopeOf(bearer); bearer.Code != http.StatusUnauthorized || env.Code != "auth_key_invalid" {
 		t.Errorf("the feed key as a Bearer line = %d %s, want 401 auth_key_invalid", bearer.Code, bearer.Body)
 	}
-	query := p.gated(t, credential{}, http.MethodGet, "/api/v1/library?apikey="+created.Key, nil, nil)
+	query := p.gated(t, credential{}, http.MethodGet, "/api/library?apikey="+created.Key, nil, nil)
 	if env := gateEnvelopeOf(query); query.Code != http.StatusUnauthorized || env.Code != "auth_required" {
 		t.Errorf("the feed key as the Torznab query = %d %s, want 401 auth_required", query.Code, query.Body)
 	}
@@ -645,7 +645,7 @@ func TestGateIdempotencyKeyRefused(t *testing.T) {
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	p.runComposedExecutor(t)
 	owner := p.ownerSession(t, time.Now())
-	w := p.gated(t, owner, http.MethodPost, "/api/v1/passes", startBody(wire.StartTick), http.Header{"Idempotency-Key": {"aGFybmVzcy1jbGljay1rZXktMDAx"}})
+	w := p.gated(t, owner, http.MethodPost, "/api/passes", startBody(wire.StartTick), http.Header{"Idempotency-Key": {"aGFybmVzcy1jbGljay1rZXktMDAx"}})
 	if env := gateEnvelopeOf(w); w.Code != http.StatusBadRequest || env.Code != "idempotency_key_unsupported" {
 		t.Fatalf("a start naming an Idempotency-Key = %d %s, want 400 idempotency_key_unsupported", w.Code, w.Body)
 	}
@@ -679,7 +679,7 @@ func documentPaths(t *testing.T, body []byte) []string {
 }
 
 // TestListenersServeTheirOwnTable: the product listener serves its table
-// and document under /api/v1, and the ops listener only its probes.
+// and document under /api, and the ops listener only its probes.
 func TestListenersServeTheirOwnTable(t *testing.T) {
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	ops := func(target string) *httptest.ResponseRecorder {
@@ -687,13 +687,13 @@ func TestListenersServeTheirOwnTable(t *testing.T) {
 		p.c.server.OpsHandler().ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://192.0.2.10:8119"+target, http.NoBody))
 		return w
 	}
-	product := p.gated(t, credential{}, http.MethodGet, "/api/v1/openapi.json", nil, nil)
+	product := p.gated(t, credential{}, http.MethodGet, "/api/openapi.json", nil, nil)
 	if product.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/openapi.json = %d %s", product.Code, product.Body)
+		t.Fatalf("GET /api/openapi.json = %d %s", product.Code, product.Body)
 	}
 	for _, path := range documentPaths(t, product.Body.Bytes()) {
-		if !strings.HasPrefix(path, "/api/v1/") {
-			t.Errorf("the product document serves %s, outside /api/v1/", path)
+		if !strings.HasPrefix(path, "/api/") {
+			t.Errorf("the product document serves %s, outside /api/", path)
 		}
 	}
 	for _, target := range []string{"/healthz", "/metrics"} {
@@ -701,7 +701,7 @@ func TestListenersServeTheirOwnTable(t *testing.T) {
 			t.Errorf("the product listener's GET %s = %d, want 404", target, w.Code)
 		}
 	}
-	for _, target := range []string{"/openapi.json", "/api/v1/bootstrap", "/api/v1/openapi.json"} {
+	for _, target := range []string{"/openapi.json", "/api/bootstrap", "/api/openapi.json"} {
 		if w := ops(target); w.Code != http.StatusNotFound {
 			t.Errorf("the ops listener's GET %s = %d, want 404", target, w.Code)
 		}

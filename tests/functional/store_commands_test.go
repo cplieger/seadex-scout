@@ -47,7 +47,7 @@ func TestStoreCommands(t *testing.T) {
 	if r := d.logs.all(func(r logRecord) bool { return r.level() == "WARN" && strings.Contains(r.msg(), "restored") }); len(r) != 1 {
 		t.Errorf("WARN lines of the restore = %v, want one naming %s", r, filepath.Base(backup))
 	}
-	if code, _ := d.get(t, "/api/v1/bootstrap"); code == 503 {
+	if code, _ := d.get(t, "/api/bootstrap"); code == 503 {
 		t.Error("the daemon does not serve the restored store")
 	}
 	d.stop(t)

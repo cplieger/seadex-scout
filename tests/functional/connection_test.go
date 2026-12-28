@@ -28,7 +28,7 @@ func TestConnectionTestOverHTTP(t *testing.T) {
 	})
 	test := func(t *testing.T, arr string) wire.ConnectionCheck {
 		t.Helper()
-		resp, body := owner.product(t, http.MethodPost, "/api/v1/settings/connections/"+arr+"/test", []byte(`{}`))
+		resp, body := owner.product(t, http.MethodPost, "/api/settings/connections/"+arr+"/test", []byte(`{}`))
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("POST the %s test = %d %s, want 200", arr, resp.StatusCode, body)
 		}

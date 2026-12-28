@@ -13,7 +13,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
-// releaseFilter is GET /api/v1/releases's filters. An item matches when its
+// releaseFilter is GET /api/releases's filters. An item matches when its
 // own filters hold and, with a line filter set, one of its copy lines
 // meets every line filter.
 type releaseFilter struct {

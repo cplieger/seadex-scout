@@ -48,10 +48,10 @@ func (p *passHarness) tagAt(version uint64) string {
 	return hex.EncodeToString(sum[:8]) + "." + strconv.FormatUint(version, 10)
 }
 
-// getPart is GET /api/v1/settings/{name} as c.
+// getPart is GET /api/settings/{name} as c.
 func (p *passHarness) getPart(t harnessT, c credential, name settings.PartName) wire.Settings {
 	t.Helper()
-	return decodeAnswer[wire.Settings](t, "GET "+string(name), p.call(t, c, http.MethodGet, "/api/v1/settings/"+string(name), nil), http.StatusOK)
+	return decodeAnswer[wire.Settings](t, "GET "+string(name), p.call(t, c, http.MethodGet, "/api/settings/"+string(name), nil), http.StatusOK)
 }
 
 // partBody is a settings save's body carrying v as the part named name.
@@ -107,30 +107,30 @@ type settingsEdit struct {
 // Indexer and Security edits change a field an API key may not write.
 func settingsEdits(up *upstreamFakes) []settingsEdit {
 	return []settingsEdit{
-		{settings.PartConnections, "/api/v1/settings/connections", func(t harnessT, got *wire.PartSettings) string {
+		{settings.PartConnections, "/api/settings/connections", func(t harnessT, got *wire.PartSettings) string {
 			c := connectionsSave(got.Connections)
 			c.Sonarr.URL = up.radarr.URL
 			return partBody(t, settings.PartConnections, c)
 		}},
-		{settings.PartChecks, "/api/v1/settings/checks", func(t harnessT, _ *wire.PartSettings) string {
+		{settings.PartChecks, "/api/settings/checks", func(t harnessT, _ *wire.PartSettings) string {
 			return partBody(t, settings.PartChecks, wire.ChecksSettings{QuickIntervalMinutes: 60})
 		}},
-		{settings.PartFilters, "/api/v1/settings/filters", func(t harnessT, got *wire.PartSettings) string {
+		{settings.PartFilters, "/api/settings/filters", func(t harnessT, got *wire.PartSettings) string {
 			f := *got.Filters
 			f.ArrTagsExclude = []string{"4k"}
 			return partBody(t, settings.PartFilters, f)
 		}},
-		{settings.PartIndexer, "/api/v1/settings/indexer", func(t harnessT, got *wire.PartSettings) string {
+		{settings.PartIndexer, "/api/settings/indexer", func(t harnessT, got *wire.PartSettings) string {
 			x := indexerSave(got.Indexer)
 			x.NyaaTorznabURL = up.prowlarr.URL + "/2/api"
 			return partBody(t, settings.PartIndexer, x)
 		}},
-		{settings.PartSecurity, "/api/v1/settings/security", func(t harnessT, got *wire.PartSettings) string {
+		{settings.PartSecurity, "/api/settings/security", func(t harnessT, got *wire.PartSettings) string {
 			s := securitySave(got.Security)
 			s.SessionIdleMinutes = 30
 			return partBody(t, settings.PartSecurity, s)
 		}},
-		{settings.PartDisplay, "/api/v1/me/display", func(t harnessT, got *wire.PartSettings) string {
+		{settings.PartDisplay, "/api/me/display", func(t harnessT, got *wire.PartSettings) string {
 			d := *got.Display
 			d.Columns = []string{"title", "verdict"}
 			return asJSON(t, d)
@@ -180,7 +180,7 @@ func TestSettingsSaveRejudgeAnswer(t *testing.T) {
 	got := p.getPart(t, owner, settings.PartFilters)
 	f := *got.Filters
 	f.RequireDualAudio = true
-	saved := decodeAnswer[wire.SettingsSaved](t, "the Filters save", p.putVersioned(t, owner, "/api/v1/settings/filters", uint64(got.Version), partBody(t, settings.PartFilters, f)), http.StatusOK)
+	saved := decodeAnswer[wire.SettingsSaved](t, "the Filters save", p.putVersioned(t, owner, "/api/settings/filters", uint64(got.Version), partBody(t, settings.PartFilters, f)), http.StatusOK)
 	if saved.Changed == nil || saved.Seq == nil || *saved.Changed == 0 {
 		t.Fatalf("the save answered changed %v and seq %v, want the copies require_dual_audio re-judged", saved.Changed, saved.Seq)
 	}
@@ -229,13 +229,13 @@ func TestSettingsRoutesKeyGuards(t *testing.T) {
 		})
 	}
 	unguarded := []settingsEdit{
-		{settings.PartConnections, "/api/v1/settings/connections", func(t harnessT, got *wire.PartSettings) string {
+		{settings.PartConnections, "/api/settings/connections", func(t harnessT, got *wire.PartSettings) string {
 			c := connectionsSave(got.Connections)
 			c.Radarr.Enabled = !c.Radarr.Enabled
 			c.Sonarr.PublicURL = "https://sonarr.example.com"
 			return partBody(t, settings.PartConnections, c)
 		}},
-		{settings.PartIndexer, "/api/v1/settings/indexer", func(t harnessT, got *wire.PartSettings) string {
+		{settings.PartIndexer, "/api/settings/indexer", func(t harnessT, got *wire.PartSettings) string {
 			return partBody(t, settings.PartIndexer, indexerSave(got.Indexer))
 		}},
 	}
@@ -273,7 +273,7 @@ func TestSettingsRoutesRefusals(t *testing.T) {
 	}
 	t.Run("an invalid part answers settings_invalid naming the field", func(t *testing.T) {
 		before := p.getPart(t, owner, settings.PartChecks)
-		w := p.putVersioned(t, owner, "/api/v1/settings/checks", uint64(before.Version), partBody(t, settings.PartChecks, wire.ChecksSettings{QuickIntervalMinutes: 10}))
+		w := p.putVersioned(t, owner, "/api/settings/checks", uint64(before.Version), partBody(t, settings.PartChecks, wire.ChecksSettings{QuickIntervalMinutes: 10}))
 		env := decodeAnswer[httpwire.Envelope](t, "the invalid save", w, http.StatusUnprocessableEntity)
 		if env.Code != wire.CodeSettingsInvalid || len(env.Fields) != 1 || env.Fields[0].Path != "quick_interval_minutes" {
 			t.Errorf("the invalid save answered %s, want settings_invalid naming quick_interval_minutes", w.Body)
@@ -282,7 +282,7 @@ func TestSettingsRoutesRefusals(t *testing.T) {
 			t.Errorf("the invalid save left version %d, want %d", after.Version, before.Version)
 		}
 	})
-	for _, target := range []string{"/api/v1/settings/alerting", "/api/v1/settings/display"} {
+	for _, target := range []string{"/api/settings/alerting", "/api/settings/display"} {
 		t.Run("PUT "+strings.ReplaceAll(target, "/", " ")+" answers not_found", func(t *testing.T) {
 			wantRouteError(t, target, p.putVersioned(t, owner, target, 0, `{}`), http.StatusNotFound, wire.CodeNotFound)
 		})
@@ -318,7 +318,7 @@ func TestSettingsSecretsCrossAsStates(t *testing.T) {
 
 	c := connectionsSave(before.Connections)
 	c.Sonarr.APIKey = new(rotated)
-	w := p.putVersioned(t, owner, "/api/v1/settings/connections", uint64(before.Version), partBody(t, settings.PartConnections, c))
+	w := p.putVersioned(t, owner, "/api/settings/connections", uint64(before.Version), partBody(t, settings.PartConnections, c))
 	if strings.Contains(w.Body.String(), rotated) || strings.Contains(w.Body.String(), harnessKeys.sonarrKey) {
 		t.Errorf("the save answered a key's value: %s", w.Body)
 	}
@@ -362,7 +362,7 @@ func TestAKeySavedAgainKeepsItsRecord(t *testing.T) {
 	got := p.getPart(t, owner, settings.PartConnections)
 	c := connectionsSave(got.Connections)
 	c.Sonarr.APIKey = new(harnessKeys.sonarrKey)
-	w := p.putVersioned(t, owner, "/api/v1/settings/connections", uint64(got.Version), partBody(t, settings.PartConnections, c))
+	w := p.putVersioned(t, owner, "/api/settings/connections", uint64(got.Version), partBody(t, settings.PartConnections, c))
 	decodeAnswer[wire.SettingsSaved](t, "the Connections save", w, http.StatusOK)
 	p.c.fetch.forgets.Wait()
 	at, err := p.c.gates.DisabledAt(t.Context(), gates.Sonarr, harnessKeys.arrKeys().sonarr)
@@ -384,7 +384,7 @@ func TestAClearedIndexerKeyKeepsItsVerdict(t *testing.T) {
 	got := p.getPart(t, owner, settings.PartIndexer)
 	x := indexerSave(got.Indexer)
 	x.Clear = []string{"prowlarr_key"}
-	w := p.putVersioned(t, owner, "/api/v1/settings/indexer", uint64(got.Version), partBody(t, settings.PartIndexer, x))
+	w := p.putVersioned(t, owner, "/api/settings/indexer", uint64(got.Version), partBody(t, settings.PartIndexer, x))
 	saved := decodeAnswer[wire.SettingsSaved](t, "the Indexer save", w, http.StatusOK)
 	if e := saved.Secrets["prowlarr_key"]; e.Change != wire.SecretCleared {
 		t.Fatalf("the save answered the Prowlarr key as %+v, want cleared", e)
@@ -408,7 +408,7 @@ func TestLogLevelSaveTakesEffectOnTheNextLine(t *testing.T) {
 	owner := p.ownerSession(t, time.Now())
 	set := func(level string) {
 		t.Helper()
-		if w := p.call(t, owner, http.MethodPut, "/api/v1/log-level", []byte(`{"level":"`+level+`"}`)); w.Code != http.StatusNoContent {
+		if w := p.call(t, owner, http.MethodPut, "/api/log-level", []byte(`{"level":"`+level+`"}`)); w.Code != http.StatusNoContent {
 			t.Fatalf("PUT log-level %s = %d %s, want 204", level, w.Code, w.Body)
 		}
 	}
@@ -435,11 +435,11 @@ func TestStoreRoutes(t *testing.T) {
 	p := newPassHarness(t, up, harnessOptions{})
 	owner := p.ownerSession(t, time.Now())
 	checks := p.getPart(t, owner, settings.PartChecks)
-	p.putVersioned(t, owner, "/api/v1/settings/checks", uint64(checks.Version), partBody(t, settings.PartChecks, wire.ChecksSettings{QuickIntervalMinutes: 60}))
+	p.putVersioned(t, owner, "/api/settings/checks", uint64(checks.Version), partBody(t, settings.PartChecks, wire.ChecksSettings{QuickIntervalMinutes: 60}))
 
 	t.Run("verify answers no fault on a sound store", func(t *testing.T) {
 		for name, c := range map[string]credential{"the session": owner, "an admin key": p.ownerKey(t, wirespec.ScopeAdmin)} {
-			got := decodeAnswer[wire.StoreVerify](t, "verify as "+name, p.call(t, c, http.MethodPost, "/api/v1/store/verify", nil), http.StatusOK)
+			got := decodeAnswer[wire.StoreVerify](t, "verify as "+name, p.call(t, c, http.MethodPost, "/api/store/verify", nil), http.StatusOK)
 			if len(got.Faults) != 0 {
 				t.Errorf("verify as %s = %+v, want no fault", name, got.Faults)
 			}
@@ -459,7 +459,7 @@ func TestStoreRoutes(t *testing.T) {
 			return names
 		}
 		keptBefore, healthBefore := kept(), p.c.db.db.BackupHealth()
-		w := p.call(t, owner, http.MethodGet, "/api/v1/store/backup", nil)
+		w := p.call(t, owner, http.MethodGet, "/api/store/backup", nil)
 		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "application/octet-stream" {
 			t.Fatalf("the backup download = %d %q, want 200 application/octet-stream", w.Code, w.Header().Get("Content-Type"))
 		}
@@ -511,7 +511,7 @@ func TestRejudgingWriteNamesOneOp(t *testing.T) {
 		f := *filters.Filters
 		f.RequireDualAudio = true
 		storetest.LoseTrack(t, p.armed.db, storetest.Lost)
-		wantRouteError(t, "the re-judging save", p.putVersioned(t, owner, "/api/v1/settings/filters", uint64(filters.Version), partBody(t, settings.PartFilters, f)),
+		wantRouteError(t, "the re-judging save", p.putVersioned(t, owner, "/api/settings/filters", uint64(filters.Version), partBody(t, settings.PartFilters, f)),
 			http.StatusBadGateway, wire.CodeOutcomeUnknown)
 		wantOneWriteFailed(t, rec, settings.OpSave)
 	})

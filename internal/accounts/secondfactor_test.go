@@ -198,7 +198,7 @@ func TestOutsideSignInReported(t *testing.T) {
 		deps: func(d *accounts.Deps) { d.OutsideSignIn = rec.report },
 	})
 	_, audit := accounts.HooksOf(c.auth)
-	r := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login/password", nil)
+	r := httptest.NewRequest(http.MethodPost, "/api/auth/login/password", nil)
 	for _, ip := range []string{"192.168.1.5", "::1", "203.0.113.5", "100.64.1.5", "::ffff:10.0.0.2"} {
 		audit(r, access.AuditEvent{Kind: "login.success", Success: true, Username: "u-" + ip, IP: ip, Method: access.MethodPassword})
 	}

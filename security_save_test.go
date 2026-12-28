@@ -271,7 +271,7 @@ func (p *passHarness) published(t *testing.T) published {
 func (p *passHarness) hostAnswer(t *testing.T, host string) int {
 	t.Helper()
 	w := httptest.NewRecorder()
-	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://"+host+"/api/v1/library", http.NoBody)
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://"+host+"/api/library", http.NoBody)
 	p.c.server.Handler().ServeHTTP(w, r)
 	return w.Code
 }
@@ -368,7 +368,7 @@ func TestSecuritySaveEachField(t *testing.T) {
 
 func idleRequest(t *testing.T, p *passHarness, c credential) *http.Request {
 	t.Helper()
-	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://192.0.2.10:9118/api/v1/library", http.NoBody)
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://192.0.2.10:9118/api/library", http.NoBody)
 	c.apply(p, r)
 	return r
 }
@@ -396,7 +396,7 @@ func TestPublicURLSaveKeepsTheSetupToken(t *testing.T) {
 }
 
 // TestPasswordFormStaysWithOIDC pins that the sign-in page's password form,
-// which follows GET /api/v1/auth/state's password_login, stays on when the
+// which follows GET /api/auth/state's password_login, stays on when the
 // owner signs in by an OIDC link too.
 func TestPasswordFormStaysWithOIDC(t *testing.T) {
 	p, sec := securityHarness(t, localURL, harnessOptions{})
@@ -407,14 +407,14 @@ func TestPasswordFormStaysWithOIDC(t *testing.T) {
 	}
 	p.registerPasskey(t, localURL)
 	w := httptest.NewRecorder()
-	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://localhost:9118/api/v1/auth/state", http.NoBody)
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://localhost:9118/api/auth/state", http.NoBody)
 	r.RemoteAddr = "192.0.2.10:50000"
 	p.c.server.Handler().ServeHTTP(w, r)
 	var st struct {
 		PasswordLogin *bool `json:"password_login"`
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &st); err != nil || st.PasswordLogin == nil {
-		t.Fatalf("GET /api/v1/auth/state = %d %s", w.Code, w.Body)
+		t.Fatalf("GET /api/auth/state = %d %s", w.Code, w.Body)
 	}
 	if !*st.PasswordLogin {
 		t.Error("password_login = false with OIDC on and a linked identity")

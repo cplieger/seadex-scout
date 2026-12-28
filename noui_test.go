@@ -29,8 +29,8 @@ func TestNoUIDaemonServesNoPage(t *testing.T) {
 			t.Errorf("GET %s = %d %q, want 404 not_found in the envelope", target, w.Code, w.Body)
 		}
 	}
-	if w := get("/api/v1/openapi.json"); w.Code != http.StatusOK {
-		t.Errorf("GET /api/v1/openapi.json = %d, want 200", w.Code)
+	if w := get("/api/openapi.json"); w.Code != http.StatusOK {
+		t.Errorf("GET /api/openapi.json = %d, want 200", w.Code)
 	}
 	p.scrape(t)
 	if code, body := getHealthz(t, p.c.server); code != http.StatusOK && code != http.StatusServiceUnavailable {

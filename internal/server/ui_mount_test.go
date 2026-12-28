@@ -35,12 +35,12 @@ func TestUIHandlerAnswersOnlyOffTheAPI(t *testing.T) {
 			t.Errorf("GET %s = %d, want the UI handler's answer", target, w.Code)
 		}
 	}
-	if w := serve(s.Handler(), http.MethodGet, "127.0.0.1:9118", "/api/v1/openapi.json", nil); w.Code != http.StatusOK {
-		t.Errorf("GET /api/v1/openapi.json = %d, want the API's 200", w.Code)
+	if w := serve(s.Handler(), http.MethodGet, "127.0.0.1:9118", "/api/openapi.json", nil); w.Code != http.StatusOK {
+		t.Errorf("GET /api/openapi.json = %d, want the API's 200", w.Code)
 	}
-	w := serve(s.Handler(), http.MethodGet, "127.0.0.1:9118", "/api/v1/no-such-route", nil)
+	w := serve(s.Handler(), http.MethodGet, "127.0.0.1:9118", "/api/no-such-route", nil)
 	if env := decodeEnvelope(t, w.Body); w.Code != http.StatusNotFound || env.Code != wire.CodeNotFound || w.Header().Get("X-Test-Ui") != "" {
-		t.Errorf("GET /api/v1/no-such-route = %d %s, want the API's 404 not_found, not the UI", w.Code, env.Code)
+		t.Errorf("GET /api/no-such-route = %d %s, want the API's 404 not_found, not the UI", w.Code, env.Code)
 	}
 }
 
@@ -58,14 +58,14 @@ func TestCrossSiteWritesMeetTheGuardOnlyOnTheAPI(t *testing.T) {
 	if w := serve(s.Handler(), http.MethodPost, "127.0.0.1:9118", "/library", cross); w.Code != http.StatusTeapot || w.Header().Get("X-Test-Ui") != "served" {
 		t.Errorf("cross-site POST /library = %d %q, want the UI handler's answer", w.Code, w.Body)
 	}
-	for _, target := range []string{"/api", "/api/v1/no-such-route", "/api/v1/auth/logout", "/api/v1/store/verify"} {
+	for _, target := range []string{"/api", "/api/no-such-route", "/api/auth/logout", "/api/store/verify"} {
 		w := serve(s.Handler(), http.MethodPost, "127.0.0.1:9118", target, cross)
 		if w.Header().Get("X-Test-Ui") != "" {
 			t.Errorf("cross-site POST %s = %d %q, want an answer of the app tree, not the UI's", target, w.Code, w.Body)
 		}
 	}
 	t.Run("a row's write with the session cookie", func(t *testing.T) {
-		r := httptest.NewRequest(http.MethodPost, "https://127.0.0.1:9118/api/v1/store/verify", nil)
+		r := httptest.NewRequest(http.MethodPost, "https://127.0.0.1:9118/api/store/verify", nil)
 		r.Header.Set("Sec-Fetch-Site", "cross-site")
 		creds.ownerCaller(t)(r)
 		w := httptest.NewRecorder()

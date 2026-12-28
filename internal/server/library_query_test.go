@@ -81,10 +81,10 @@ func (p *libPage) ids() []string {
 
 func (f *readsFixture) libPage(t *testing.T, query string) libPage {
 	t.Helper()
-	w := f.get(t, "/api/v1/library?"+query, nil)
+	w := f.get(t, "/api/library?"+query, nil)
 	var p libPage
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &p) != nil || p.Offset == nil || p.Total == nil {
-		t.Fatalf("GET /api/v1/library?%s = %d %s, want a 200 page with offset and total", query, w.Code, w.Body)
+		t.Fatalf("GET /api/library?%s = %d %s, want a 200 page with offset and total", query, w.Code, w.Body)
 	}
 	return p
 }
@@ -120,18 +120,18 @@ func TestLibraryGetRefusals(t *testing.T) {
 		"batch=1", "page=2", "limit=0", "limit=201", "monitored=1", "need=upgrade,manual",
 		"format=csv", "with_hidden=1", "need=any&need=upgrade", "seen=new&seen=resolved", "seen=new&seen=changed",
 	} {
-		t.Run("library.get "+query, func(t *testing.T) { refusedAs(t, f, "/api/v1/library?"+query, "bad_query") })
+		t.Run("library.get "+query, func(t *testing.T) { refusedAs(t, f, "/api/library?"+query, "bad_query") })
 	}
 	for _, query := range []string{
 		"", "format=xml", "format=csv&limit=10", "format=csv&cursor=abc", "with_hidden=1", "format=csv&with_hidden=2",
 		"format=csv&foo=1", "format=csv&need=nope",
 	} {
-		t.Run("library.export "+query, func(t *testing.T) { refusedAs(t, f, "/api/v1/library/export?"+query, "bad_query") })
+		t.Run("library.export "+query, func(t *testing.T) { refusedAs(t, f, "/api/library/export?"+query, "bad_query") })
 	}
 	for _, query := range []string{"foo=1", "limit=10", "cursor=abc", "sort=title", "format=csv", "need=nope"} {
-		t.Run("library.counts "+query, func(t *testing.T) { refusedAs(t, f, "/api/v1/library/counts?"+query, "bad_query") })
+		t.Run("library.counts "+query, func(t *testing.T) { refusedAs(t, f, "/api/library/counts?"+query, "bad_query") })
 	}
-	refusedAs(t, f, "/api/v1/library?cursor=garbage", "cursor_invalid")
+	refusedAs(t, f, "/api/library?cursor=garbage", "cursor_invalid")
 }
 
 // TestLibraryGetPages: library.get is one page whose offset counts the
@@ -162,9 +162,9 @@ func TestLibraryGetPages(t *testing.T) {
 	}
 
 	t.Run("a cursor opens only for its own query and caller", func(t *testing.T) {
-		refusedAs(t, f, "/api/v1/library?limit=2&need=upgrade&cursor="+url.QueryEscape(first.NextCursor), "cursor_invalid")
+		refusedAs(t, f, "/api/library?limit=2&need=upgrade&cursor="+url.QueryEscape(first.NextCursor), "cursor_invalid")
 		f.as, _ = f.creds.bearer(t, time.Time{}, "read")
-		refusedAs(t, f, "/api/v1/library?limit=2&cursor="+url.QueryEscape(first.NextCursor), "cursor_invalid")
+		refusedAs(t, f, "/api/library?limit=2&cursor="+url.QueryEscape(first.NextCursor), "cursor_invalid")
 	})
 }
 
@@ -221,10 +221,10 @@ type libCounts struct {
 
 func (f *readsFixture) libCounts(t *testing.T, query string) libCounts {
 	t.Helper()
-	w := f.get(t, "/api/v1/library/counts?"+query, nil)
+	w := f.get(t, "/api/library/counts?"+query, nil)
 	var c libCounts
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &c) != nil || c.Total == nil || c.Matched == nil {
-		t.Fatalf("GET /api/v1/library/counts?%s = %d %s, want 200 counts", query, w.Code, w.Body)
+		t.Fatalf("GET /api/library/counts?%s = %d %s, want 200 counts", query, w.Code, w.Body)
 	}
 	return c
 }
@@ -284,9 +284,9 @@ func exportFixture(t *testing.T, f *readsFixture) (matched, hiddenCopies []libCo
 
 func (f *readsFixture) export(t *testing.T, query string) (body []byte, contentType string) {
 	t.Helper()
-	w := f.get(t, "/api/v1/library/export?"+query, nil)
+	w := f.get(t, "/api/library/export?"+query, nil)
 	if w.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/library/export?%s = %d %s", query, w.Code, w.Body)
+		t.Fatalf("GET /api/library/export?%s = %d %s", query, w.Code, w.Body)
 	}
 	if cd := w.Header().Get("Content-Disposition"); !strings.HasPrefix(cd, "attachment") {
 		t.Errorf("Content-Disposition = %q, want an attachment", cd)
@@ -514,8 +514,8 @@ func TestAbsentMarkReadsAsTheHead(t *testing.T) {
 			}
 		}
 		var page wire.Library
-		if w := f.get(t, "/api/v1/library", &page); w.Code != http.StatusOK || len(page.Items) != 2 {
-			t.Fatalf("GET /api/v1/library = %d, %d items", w.Code, len(page.Items))
+		if w := f.get(t, "/api/library", &page); w.Code != http.StatusOK || len(page.Items) != 2 {
+			t.Fatalf("GET /api/library = %d, %d items", w.Code, len(page.Items))
 		}
 		for _, it := range page.Items {
 			if it.New {
@@ -525,7 +525,7 @@ func TestAbsentMarkReadsAsTheHead(t *testing.T) {
 	})
 	t.Run("bootstrap", func(t *testing.T) {
 		var got wire.Bootstrap
-		if w := f.get(t, "/api/v1/bootstrap", &got); w.Code != http.StatusOK || uint64(got.LastSeen.Seq) != head {
+		if w := f.get(t, "/api/bootstrap", &got); w.Code != http.StatusOK || uint64(got.LastSeen.Seq) != head {
 			t.Errorf("last_seen.seq = %d (%d), want the head %d", got.LastSeen.Seq, w.Code, head)
 		}
 	})

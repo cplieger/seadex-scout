@@ -74,7 +74,7 @@ func TestAdminTemporaryPassword(t *testing.T) {
 	if err := p.passwordSignIn(t); err == nil {
 		t.Error("the old password still signs in")
 	}
-	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://192.0.2.10:9118/api/v1/bootstrap", http.NoBody)
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://192.0.2.10:9118/api/bootstrap", http.NoBody)
 	session.apply(p, r)
 	if _, err := p.c.auth.Authenticator().Authenticate(r); err == nil {
 		t.Error("a session from before the issue still authenticates")

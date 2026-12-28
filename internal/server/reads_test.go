@@ -134,9 +134,9 @@ func TestBootstrapRead(t *testing.T) {
 	f.rd.Deadline = func(l *passes.Latest) time.Time { return l.Finished.Add(2 * time.Hour) }
 
 	var got wire.Bootstrap
-	w := f.get(t, "/api/v1/bootstrap", &got)
+	w := f.get(t, "/api/bootstrap", &got)
 	if w.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/bootstrap = %d %s", w.Code, w.Body)
+		t.Fatalf("GET /api/bootstrap = %d %s", w.Code, w.Body)
 	}
 	t.Run("it links the OpenAPI document", func(t *testing.T) {
 		if l := w.Header().Values("Link"); !slices.Equal(l, []string{serviceDescLink}) {
@@ -178,7 +178,7 @@ func TestBootstrapRead(t *testing.T) {
 	t.Run("no deadline source leaves deadline_at out", func(t *testing.T) {
 		f.rd.Deadline = nil
 		var bare wire.Bootstrap
-		f.get(t, "/api/v1/bootstrap", &bare)
+		f.get(t, "/api/bootstrap", &bare)
 		if bare.DeadlineAt != nil {
 			t.Errorf("deadline_at = %v, want absent", bare.DeadlineAt)
 		}
@@ -190,11 +190,11 @@ func TestLibraryRead(t *testing.T) {
 	seedLibrary(t, f)
 	page := func(query string) []wire.LibraryCopy {
 		var got wire.Library
-		if w := f.get(t, "/api/v1/library"+query, &got); w.Code != http.StatusOK {
-			t.Fatalf("GET /api/v1/library%s = %d %s", query, w.Code, w.Body)
+		if w := f.get(t, "/api/library"+query, &got); w.Code != http.StatusOK {
+			t.Fatalf("GET /api/library%s = %d %s", query, w.Code, w.Body)
 		}
 		if len(got.Items) != 1 {
-			t.Fatalf("GET /api/v1/library%s: %d copies, want 1", query, len(got.Items))
+			t.Fatalf("GET /api/library%s: %d copies, want 1", query, len(got.Items))
 		}
 		return got.Items
 	}
@@ -273,9 +273,9 @@ func TestEntryRead(t *testing.T) {
 	seedLibrary(t, f)
 
 	t.Run("an id the store holds nothing for is not_found", func(t *testing.T) {
-		w := f.get(t, "/api/v1/entries/99", nil)
+		w := f.get(t, "/api/entries/99", nil)
 		if w.Code != http.StatusNotFound {
-			t.Fatalf("GET /api/v1/entries/99 = %d %s", w.Code, w.Body)
+			t.Fatalf("GET /api/entries/99 = %d %s", w.Code, w.Body)
 		}
 		if env := decodeEnvelope(t, w.Body); env.Code != wire.CodeNotFound {
 			t.Errorf("code = %s, want not_found", env.Code)
@@ -283,8 +283,8 @@ func TestEntryRead(t *testing.T) {
 	})
 	t.Run("an id only SeaDex lists is an entry with no copies", func(t *testing.T) {
 		var e wire.Entry
-		if w := f.get(t, "/api/v1/entries/7", &e); w.Code != http.StatusOK {
-			t.Fatalf("GET /api/v1/entries/7 = %d %s", w.Code, w.Body)
+		if w := f.get(t, "/api/entries/7", &e); w.Code != http.StatusOK {
+			t.Fatalf("GET /api/entries/7 = %d %s", w.Code, w.Body)
 		}
 		if e.SeaDex == nil || e.SeaDex.Notes != "only on SeaDex" || len(e.Copies) != 0 || e.Copies == nil {
 			t.Errorf("entry 7 = %+v", e)
@@ -292,8 +292,8 @@ func TestEntryRead(t *testing.T) {
 	})
 
 	var e wire.Entry
-	if w := f.get(t, "/api/v1/entries/154587", &e); w.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/entries/154587 = %d %s", w.Code, w.Body)
+	if w := f.get(t, "/api/entries/154587", &e); w.Code != http.StatusOK {
+		t.Fatalf("GET /api/entries/154587 = %d %s", w.Code, w.Body)
 	}
 	t.Run("its copies, dismissals and arr items", func(t *testing.T) {
 		if len(e.Copies) != 1 || e.Copies[0].ID != "154587:sonarr" || len(e.Dismissals) != 1 {
@@ -346,10 +346,10 @@ func TestEntryRead(t *testing.T) {
 func TestNoChangesRoute(t *testing.T) {
 	f := newReadsFixture(t)
 	var pos wire.Activity
-	f.get(t, "/api/v1/activity", &pos)
+	f.get(t, "/api/activity", &pos)
 	q := url.Values{"epoch": {pos.StoreEpoch}, "since": {strconv.FormatUint(uint64(pos.Rev), 10)}}
-	if w := f.get(t, "/api/v1/changes?"+q.Encode(), nil); w.Code != http.StatusNotFound {
-		t.Errorf("GET /api/v1/changes = %d %s, want 404", w.Code, w.Body)
+	if w := f.get(t, "/api/changes?"+q.Encode(), nil); w.Code != http.StatusNotFound {
+		t.Errorf("GET /api/changes = %d %s, want 404", w.Code, w.Body)
 	}
 }
 
@@ -360,7 +360,7 @@ func TestFeedRead(t *testing.T) {
 		return err
 	})
 	var got wire.Feed
-	f.get(t, "/api/v1/feed", &got)
+	f.get(t, "/api/feed", &got)
 	want := []wire.FeedScope{{Scope: "nyaa", Configured: true}, {Scope: "ab"}}
 	if got.Generation != 0 || !slices.Equal(got.Scopes, want) {
 		t.Errorf("feed = gen %d %+v, want gen 0 %+v (no snapshot serves before the indexer is set up)", got.Generation, got.Scopes, want)
@@ -446,8 +446,8 @@ func TestEntryReports(t *testing.T) {
 		return err
 	})
 	var e wire.Entry
-	if w := f.get(t, "/api/v1/entries/154587", &e); w.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/entries/154587 = %d %s", w.Code, w.Body)
+	if w := f.get(t, "/api/entries/154587", &e); w.Code != http.StatusOK {
+		t.Fatalf("GET /api/entries/154587 = %d %s", w.Code, w.Body)
 	}
 	if len(e.Reports) != 2 || e.Reports[0].Arr != wire.ArrSonarr || e.Reports[1].Arr != wire.ArrRadarr {
 		t.Fatalf("reports = %+v, want one per copy, Sonarr then Radarr", e.Reports)
@@ -523,7 +523,7 @@ func TestEntryReports(t *testing.T) {
 				return err
 			})
 			var got wire.Entry
-			path := "/api/v1/entries/" + strconv.Itoa(tc.id)
+			path := "/api/entries/" + strconv.Itoa(tc.id)
 			if w := f.get(t, path, &got); w.Code != http.StatusOK {
 				t.Fatalf("GET %s = %d %s", path, w.Code, w.Body)
 			}

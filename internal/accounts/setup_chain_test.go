@@ -57,7 +57,7 @@ func newChain(t *testing.T) *chain {
 	return ch
 }
 
-// setup is POST /api/v1/auth/setup/password over TLS from remote naming host,
+// setup is POST /api/auth/setup/password over TLS from remote naming host,
 // its enrolment finished once it answers one,
 // with token when it is not empty and each header as "Name: value".
 func (ch *chain) setup(t *testing.T, remote, host, token string, header ...string) (int, string) {
@@ -69,7 +69,7 @@ func (ch *chain) setup(t *testing.T, remote, host, token string, header ...strin
 // post is the setup request, over TLS when secure.
 func (ch *chain) post(t *testing.T, secure bool, remote, host, token string, header ...string) *httptest.ResponseRecorder {
 	t.Helper()
-	return ch.send(t, secure, "/api/v1/auth/setup/password", map[string]string{"token": token, "username": "owner", "password": ownerPassword}, remote, host, header...)
+	return ch.send(t, secure, "/api/auth/setup/password", map[string]string{"token": token, "username": "owner", "password": ownerPassword}, remote, host, header...)
 }
 
 // enrol finishes the pending enrolment setup answered by binding an
@@ -85,7 +85,7 @@ func (ch *chain) enrol(t *testing.T, setup *httptest.ResponseRecorder, secure bo
 	if setup.Code != http.StatusOK || json.Unmarshal(setup.Body.Bytes(), &out) != nil || out.Pending == nil {
 		return setup
 	}
-	begin := ch.send(t, secure, "/api/v1/auth/pending/totp/begin", map[string]string{"ticket": out.Pending.Ticket}, remote, host, header...)
+	begin := ch.send(t, secure, "/api/auth/pending/totp/begin", map[string]string{"ticket": out.Pending.Ticket}, remote, host, header...)
 	var key struct {
 		Text string `json:"text"`
 	}
@@ -93,7 +93,7 @@ func (ch *chain) enrol(t *testing.T, setup *httptest.ResponseRecorder, secure bo
 		t.Fatalf("pending TOTP begin: %d %s", begin.Code, begin.Body)
 	}
 	code := totpCode(t, access.NewSecret(key.Text), totp.Step(time.Now()))
-	return ch.send(t, secure, "/api/v1/auth/pending/totp/finish", map[string]string{"ticket": out.Pending.Ticket, "code": code}, remote, host, header...)
+	return ch.send(t, secure, "/api/auth/pending/totp/finish", map[string]string{"ticket": out.Pending.Ticket, "code": code}, remote, host, header...)
 }
 
 // send posts body as JSON to path from remote naming host, over TLS when
@@ -129,11 +129,11 @@ func errorCode(w *httptest.ResponseRecorder) string {
 	return env.Code
 }
 
-// setupRequired is GET /api/v1/auth/state's setup_required, asked from
+// setupRequired is GET /api/auth/state's setup_required, asked from
 // loopback.
 func (ch *chain) setupRequired(t *testing.T) bool {
 	t.Helper()
-	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/auth/state", nil)
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/auth/state", nil)
 	r.RemoteAddr, r.Host = "127.0.0.1:50000", "127.0.0.1:9118"
 	w := httptest.NewRecorder()
 	ch.srv.Handler().ServeHTTP(w, r)
@@ -141,7 +141,7 @@ func (ch *chain) setupRequired(t *testing.T) bool {
 		SetupRequired *bool `json:"setup_required"`
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &st); err != nil || st.SetupRequired == nil {
-		t.Fatalf("GET /api/v1/auth/state = %d %s", w.Code, w.Body)
+		t.Fatalf("GET /api/auth/state = %d %s", w.Code, w.Body)
 	}
 	return *st.SetupRequired
 }

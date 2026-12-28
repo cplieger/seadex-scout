@@ -199,7 +199,7 @@ func codes[T ~string](in []T) []string {
 
 var errLibraryCursor = &httpwire.Error{Code: wire.CodeCursorInvalid, Message: "the cursor names no place in the Library"}
 
-// LibraryGet answers GET /api/v1/library: one page of the query's match.
+// LibraryGet answers GET /api/library: one page of the query's match.
 func (rd *Reads) LibraryGet(ctx context.Context, c httpwire.Call[none, wire.LibraryQuery, none, none]) (wire.Library, error) {
 	var at *copyquery.Row
 	place, err := rd.placeOf(c.Position)
@@ -273,7 +273,7 @@ func (rd *Reads) libraryCopy(r *store.ReadTx, grabs *grablog.Grabs, lib *library
 	return out, err
 }
 
-// libraryCounts answers GET /api/v1/library/counts.
+// libraryCounts answers GET /api/library/counts.
 func (rd *Reads) libraryCounts(ctx context.Context, c httpwire.Call[none, wire.LibraryCountsQuery, none, none]) (wire.LibraryCounts, error) {
 	var out wire.LibraryCounts
 	err := rd.read(ctx, &out.Envelope, func(r *store.ReadTx) error {
@@ -321,7 +321,7 @@ type exportRow struct {
 	Special      bool    `json:"special"`
 }
 
-// libraryExport answers GET /api/v1/library/export. The rows are read out
+// libraryExport answers GET /api/library/export. The rows are read out
 // of the transaction before the first byte goes out.
 func (rd *Reads) libraryExport(w http.ResponseWriter, req *http.Request) error {
 	q, err := exportQueryOf(req.URL.Query())

@@ -44,14 +44,14 @@ func (d *discoveries) RoundTrip(r *http.Request) (*http.Response, error) {
 	return d.rt.RoundTrip(r)
 }
 
-// oidcProvider is GET /api/v1/auth/state's oidc_provider: the built provider's
+// oidcProvider is GET /api/auth/state's oidc_provider: the built provider's
 // name, "" while none is built.
 func (p *passHarness) oidcProvider(t *testing.T) string {
 	t.Helper()
-	w := p.serveDaemon(httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://localhost:9118/api/v1/auth/state", nil))
+	w := p.serveDaemon(httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://localhost:9118/api/auth/state", nil))
 	var st accesshttp.StateResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &st); err != nil || w.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/auth/state = %d %s", w.Code, w.Body)
+		t.Fatalf("GET /api/auth/state = %d %s", w.Code, w.Body)
 	}
 	return st.OIDCProvider
 }
@@ -66,7 +66,7 @@ func (p *passHarness) waitOIDCProvider(t *testing.T, want string) {
 // the browser to the IdP with, through the daemon's listener.
 func (p *passHarness) signInRedirectURI(t *testing.T) string {
 	t.Helper()
-	w := p.serveDaemon(httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://localhost:9118/api/v1/auth/oidc/start/signin", nil))
+	w := p.serveDaemon(httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://localhost:9118/api/auth/oidc/start/signin", nil))
 	if w.Code != http.StatusFound {
 		t.Fatalf("the OIDC start answered %d: %s", w.Code, w.Body)
 	}
@@ -90,7 +90,7 @@ func TestSecuritySaveOIDCProvider(t *testing.T) {
 	p.saveSettings(t, sec)
 	p.owner(t)
 	p.waitOIDCProvider(t, "IdP")
-	if got, want := p.signInRedirectURI(t), localURL+"/api/v1/auth/oidc/callback"; got != want {
+	if got, want := p.signInRedirectURI(t), localURL+"/api/auth/oidc/callback"; got != want {
 		t.Errorf("redirect_uri = %q, want %q", got, want)
 	}
 
@@ -104,18 +104,18 @@ func TestSecuritySaveOIDCProvider(t *testing.T) {
 	p.saveSettings(t, with(sec, func(s *settings.Security) { s.PublicURL = domainURL }))
 	waitFor(t, "a provider rebuild", func() bool { return disc.n.Load() > builds })
 	p.waitOIDCProvider(t, "IdP")
-	if got, want := p.signInRedirectURI(t), domainURL+"/api/v1/auth/oidc/callback"; got != want {
+	if got, want := p.signInRedirectURI(t), domainURL+"/api/auth/oidc/callback"; got != want {
 		t.Errorf("after a public-URL-only save, redirect_uri = %q, want %q", got, want)
 	}
 }
 
-// securityRead is GET /api/v1/settings/security as the owner's session sees
+// securityRead is GET /api/settings/security as the owner's session sees
 // it, below the gate.
 func (p *passHarness) securityRead(t *testing.T) *wire.SecuritySettings {
 	t.Helper()
-	w := p.call(t, p.ownerSession(t, time.Now()), http.MethodGet, "/api/v1/settings/security", nil)
+	w := p.call(t, p.ownerSession(t, time.Now()), http.MethodGet, "/api/settings/security", nil)
 	if w.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/settings/security = %d: %s", w.Code, w.Body)
+		t.Fatalf("GET /api/settings/security = %d: %s", w.Code, w.Body)
 	}
 	var got wire.Settings
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got.Security == nil {

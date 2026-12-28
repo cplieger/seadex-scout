@@ -23,12 +23,12 @@ func TestShutdownAnswersUnknownCommit(t *testing.T) {
 	site := startAuthSiteOver(t, startUpstream(t), mfaIdP(t))
 	owner := site.setUp(t)
 
-	resp, body := owner.send(t, http.MethodGet, "/api/v1/settings/filters", nil, nil)
+	resp, body := owner.send(t, http.MethodGet, "/api/settings/filters", nil, nil)
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /api/v1/settings/filters = %d %s", resp.StatusCode, body)
+		t.Fatalf("GET /api/settings/filters = %d %s", resp.StatusCode, body)
 	}
 	tag := decodeAs[wire.Settings](t, "the filters part", body).Tag
-	boot, _ := owner.send(t, http.MethodGet, "/api/v1/bootstrap", nil, nil)
+	boot, _ := owner.send(t, http.MethodGet, "/api/bootstrap", nil, nil)
 	save := mustJSON(t, map[string]any{"filters": wire.FiltersSettings{
 		ExcludeTags: map[string][]string{}, ArrTagsInclude: []string{}, ArrTagsExclude: []string{},
 		Ignore: []wire.SafeInt{entryID}, ExcludeSpecials: true,
@@ -39,15 +39,15 @@ func TestShutdownAnswersUnknownCommit(t *testing.T) {
 		t.Fatalf("prlimit: %v %s", err, out)
 	}
 
-	resp, body = owner.send(t, http.MethodPut, "/api/v1/settings/filters", save, http.Header{
+	resp, body = owner.send(t, http.MethodPut, "/api/settings/filters", save, http.Header{
 		"If-Match": {strconv.Quote(tag)}, "Account-Expect": {boot.Header.Get("Account-Hint")},
 	})
 	var env map[string]json.RawMessage
 	if err := json.Unmarshal(body, &env); err != nil {
-		t.Fatalf("PUT /api/v1/settings/filters body %s: %v", body, err)
+		t.Fatalf("PUT /api/settings/filters body %s: %v", body, err)
 	}
 	if resp.StatusCode != http.StatusBadGateway || string(env["code"]) != `"outcome_unknown"` {
-		t.Errorf("PUT /api/v1/settings/filters with the commit failing = %d %s, want 502 outcome_unknown", resp.StatusCode, body)
+		t.Errorf("PUT /api/settings/filters with the commit failing = %d %s, want 502 outcome_unknown", resp.StatusCode, body)
 	}
 	if _, ok := env["detail"]; ok {
 		t.Errorf("the outcome_unknown envelope carries a detail: %s", body)

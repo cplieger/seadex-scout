@@ -4,7 +4,7 @@ The web UI reads and changes everything through seadex-scout's HTTP API, and a s
 
 ## Where it is
 
-The API is on port `9118`, under `/api/v1/`, and answers only on the host names the web UI answers on ([Security](hardening.md#what-the-ports-expose)). The sign-in and account routes are under `/api/v1/auth/`. The OpenAPI document is `GET /api/v1/openapi.json`, which needs no sign-in, and every API answer names it in a `Link` header with `rel="service-desc"`. The ops port, `8119`, serves only `/healthz`, `/readyz` and `/metrics`, and has no API routes and no OpenAPI document.
+The API is on port `9118`, under `/api/`, and answers only on the host names the web UI answers on ([Security](hardening.md#what-the-ports-expose)). The sign-in and account routes are under `/api/auth/`. The OpenAPI document is `GET /api/openapi.json`, which needs no sign-in, and every API answer names it in a `Link` header with `rel="service-desc"`. The ops port, `8119`, serves only `/healthz`, `/readyz` and `/metrics`, and has no API routes and no OpenAPI document.
 
 Every request that signs in, a browser session or an API key, works only at an HTTPS address. Over plain HTTP it gets `403` with the code `auth_https_required` ([HTTPS only](hardening.md#https-only)).
 
@@ -13,7 +13,7 @@ Every request that signs in, a browser session or an API key, works only at an H
 A request carries one of two credentials:
 
 - **A browser session**, the `__Host-ssc_session` cookie that signing in to the web UI sets.
-- **An API key**, sent as `Authorization: Bearer <key>`. Make one in Settings, Account, with the scope `read`, `operate` or `admin`. An API key never reaches the sign-in and account routes under `/api/v1/auth/`, and a feed key is not an API key.
+- **An API key**, sent as `Authorization: Bearer <key>`. Make one in Settings, Account, with the scope `read`, `operate` or `admin`. An API key never reaches the sign-in and account routes under `/api/auth/`, and a feed key is not an API key.
 
 ## The classes
 
@@ -37,7 +37,7 @@ Some changes go through an `admin` route but only a person may make them, becaus
 - sets or clears a secret: `sonarr.api_key`, `radarr.api_key`, `prowlarr_key` or `ab_passkey`;
 - changes anything in the Security part.
 
-A connection test (`POST /api/v1/settings/connections/{arr}/test`) that names a `url` other than the arr's saved one is person-only for the same reason, since it sends the arr's API key to that address.
+A connection test (`POST /api/settings/connections/{arr}/test`) that names a `url` other than the arr's saved one is person-only for the same reason, since it sends the arr's API key to that address.
 
 An API key's save that makes one gets `403` `person_required`, with `reason` `secret_retarget` and `fields` naming each address or secret, or `reason` `security_part`, and saves nothing. The same save with those addresses and secrets unchanged goes through. From a session, the change needs a sign-in within the last 10 minutes; a confirmation by an authenticator code alone is not enough, and the save answers `403` `auth_recent_auth_required` with `reason` `full_sign_in`.
 
@@ -66,7 +66,7 @@ Every error answer is JSON in one shape: `code`, `message`, `remediation` and `r
 
 ## Lists
 
-The activity log (`GET /api/v1/activity`) and the releases list (`GET /api/v1/releases`) answer one page at a time, newest first. `limit` sets the page size, 1 to 200, and is 50 when absent. A page answers:
+The activity log (`GET /api/activity`) and the releases list (`GET /api/releases`) answer one page at a time, newest first. `limit` sets the page size, 1 to 200, and is 50 when absent. A page answers:
 
 - `items`, the page's rows;
 - `offset`, the number of rows before the page's first, and `total`, the number matching the query, both counted in the same read as the page;
@@ -78,7 +78,7 @@ The activity log's `kind` takes `pass` or `grab`, one `kind=` per kind, in any o
 
 ## The library
 
-`GET /api/v1/library` answers the copies a query matches, one page at a time, in the same page shape as the lists above. Each row is a copy with its judgement, its offers, its grab record, its dismissal while one is in force, and `new`, whether it changed since your last-visit mark. The query takes these parameters, each optional; a list-valued one takes one parameter per value, in any order:
+`GET /api/library` answers the copies a query matches, one page at a time, in the same page shape as the lists above. Each row is a copy with its judgement, its offers, its grab record, its dismissal while one is in force, and `new`, whether it changed since your last-visit mark. The query takes these parameters, each optional; a list-valued one takes one parameter per value, in any order:
 
 | Parameter | Values | Absent means |
 | --- | --- | --- |
@@ -93,13 +93,13 @@ The activity log's `kind` takes `pass` or `grab`, one `kind=` per kind, in any o
 | `changes` | a `seq` a settings or override save answered: the copies that save changed and no later write changed again | no such filter |
 | `sort` | `title`, `arr`, `verdict`, `action`, `size`, `change` or `special`, with a `-` prefix for descending | the most actionable first: by verdict then title, or with `need` set, new copies first, then newer revisions, then the larger size change. With `q` set: an equal AniList id first, then titles starting with the text |
 
-`GET /api/v1/library/counts` takes the same query without `sort`, `limit` or `cursor`, and answers `total`, the copies the matcher does not hide, `matched`, the copies the query matches, and `facets`: for each filter group, the count each of its values would match with that group's own filter replaced by the value and every other filter kept. A page's `total` at a facet value's query equals that facet's count in the same read.
+`GET /api/library/counts` takes the same query without `sort`, `limit` or `cursor`, and answers `total`, the copies the matcher does not hide, `matched`, the copies the query matches, and `facets`: for each filter group, the count each of its values would match with that group's own filter replaced by the value and every other filter kept. A page's `total` at a facet value's query equals that facet's count in the same read.
 
-`GET /api/v1/library/export` answers every copy the query matches, in its order, as one file download. It takes the query with `sort` but no `limit` or `cursor`, and `format`, required: `csv` (codes), `md` (a Markdown table in the on-screen words) or `json` (`{"copies": [...], "schema_version": 1}`). `with_hidden=1` adds, after them, the copies `hidden=1` lists under the same query, each with its `hidden_reason`.
+`GET /api/library/export` answers every copy the query matches, in its order, as one file download. It takes the query with `sort` but no `limit` or `cursor`, and `format`, required: `csv` (codes), `md` (a Markdown table in the on-screen words) or `json` (`{"copies": [...], "schema_version": 1}`). `with_hidden=1` adds, after them, the copies `hidden=1` lists under the same query, each with its `hidden_reason`.
 
 ## Saves and tags
 
-A settings part, the display settings and each override are saved against the copy you read, so a save never overwrites a change made since. The read answers a `tag`: each settings part (`GET /api/v1/settings/{part}`), each row of `GET /api/v1/overrides`, and an entry's `override_tag` (`GET /api/v1/entries/{al_id}`), which a new override's first save sends. Each save answers the new tag. Send the tag back quoted in `If-Match`, such as `If-Match: "9f86d081884c7d65.2"`, on `PUT /api/v1/settings/{part}`, `PUT /api/v1/me/display`, `PUT /api/v1/overrides/{al_id}` and `DELETE /api/v1/overrides/{al_id}`. A tag is opaque text: compare it whole and never build one.
+A settings part, the display settings and each override are saved against the copy you read, so a save never overwrites a change made since. The read answers a `tag`: each settings part (`GET /api/settings/{part}`), each row of `GET /api/overrides`, and an entry's `override_tag` (`GET /api/entries/{al_id}`), which a new override's first save sends. Each save answers the new tag. Send the tag back quoted in `If-Match`, such as `If-Match: "9f86d081884c7d65.2"`, on `PUT /api/settings/{part}`, `PUT /api/me/display`, `PUT /api/overrides/{al_id}` and `DELETE /api/overrides/{al_id}`. A tag is opaque text: compare it whole and never build one.
 
 | Status | Code | When |
 | --- | --- | --- |
@@ -115,6 +115,6 @@ A key sends no `Account-Expect` header. The web UI sends one with each write, na
 
 A write may name the API version it was built against in `Wire-Version`. A write naming another version than the server's gets `409` `wire_mismatch` and runs nothing; a write naming none runs.
 
-Verifying an entry (`POST /api/v1/entries/{al_id}/verify`) only reads. It asks the arrs for each of the entry's items and stores nothing. When an item changed or is gone, it queues the entry's re-check, and that pass stores the change. If that re-check or a full check is already waiting or running, nothing new is queued and the answer is still `200`; open the entry again once a running check ends.
+Verifying an entry (`POST /api/entries/{al_id}/verify`) only reads. It asks the arrs for each of the entry's items and stores nothing. When an item changed or is gone, it queues the entry's re-check, and that pass stores the change. If that re-check or a full check is already waiting or running, nothing new is queued and the answer is still `200`; open the entry again once a running check ends.
 
-Testing a connection (`POST /api/v1/settings/connections/{arr}/test`) changes no setting. Send `{}` to test the saved URL, or `{"url": "..."}` to test another address before you save it. The detection and the list stop at a deadline 25 seconds after the check starts; the wait for the arr's connection slot, and the attempt to clear the key's records after a pass, stop 27 seconds after it. A test that is let through writes one log line before anything is sent, whatever the log level. It names the arr and, as scheme, host and port, the address, unless its host is not a plain name or IP address or the text holds a secret seadex-scout holds; when the line cannot be written, nothing is sent. A test answers `404` `not_found` when the arr has no saved URL and none is sent, or when its API key is not set. The answer's `outcome` is `connected`, with the arr's `version`, its API generation and the size of its library in `items` (or `list_failure` when the list call failed), or `failed`, with the `failure` and, when the arr's check named one, the `reason` that says what to fix: `key`, `base_path`, `url`, `wrong_app`, `unsupported`, `not_arr_api` or `server`. A passing test of the saved URL also clears a key seadex-scout had stopped sending after the arr refused it, unless the list call still has the key refused. A second test of the same arr within 10 seconds gets `429` `cooldown_active`.
+Testing a connection (`POST /api/settings/connections/{arr}/test`) changes no setting. Send `{}` to test the saved URL, or `{"url": "..."}` to test another address before you save it. The detection and the list stop at a deadline 25 seconds after the check starts; the wait for the arr's connection slot, and the attempt to clear the key's records after a pass, stop 27 seconds after it. A test that is let through writes one log line before anything is sent, whatever the log level. It names the arr and, as scheme, host and port, the address, unless its host is not a plain name or IP address or the text holds a secret seadex-scout holds; when the line cannot be written, nothing is sent. A test answers `404` `not_found` when the arr has no saved URL and none is sent, or when its API key is not set. The answer's `outcome` is `connected`, with the arr's `version`, its API generation and the size of its library in `items` (or `list_failure` when the list call failed), or `failed`, with the `failure` and, when the arr's check named one, the `reason` that says what to fix: `key`, `base_path`, `url`, `wrong_app`, `unsupported`, `not_arr_api` or `server`. A passing test of the saved URL also clears a key seadex-scout had stopped sending after the arr refused it, unless the list call still has the key refused. A second test of the same arr within 10 seconds gets `429` `cooldown_active`.

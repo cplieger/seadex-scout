@@ -60,8 +60,8 @@ func TestHealthRead(t *testing.T) {
 	f := newReadsFixture(t)
 	seedHealth(t, f)
 	var got wire.Health
-	if w := f.get(t, "/api/v1/health", &got); w.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/health = %d %s", w.Code, w.Body)
+	if w := f.get(t, "/api/health", &got); w.Code != http.StatusOK {
+		t.Fatalf("GET /api/health = %d %s", w.Code, w.Body)
 	}
 	t.Run("every observed component and the store", func(t *testing.T) {
 		for _, id := range []string{"arr:sonarr", "arr:radarr", "indexer", "store"} {
@@ -96,7 +96,7 @@ func TestHealthRead(t *testing.T) {
 		}
 	})
 	t.Run("no passkey crosses", func(t *testing.T) {
-		if w := f.get(t, "/api/v1/health", nil); strings.Contains(w.Body.String(), passkeySentinel) {
+		if w := f.get(t, "/api/health", nil); strings.Contains(w.Body.String(), passkeySentinel) {
 			t.Errorf("the answer carries the passkey: %s", w.Body)
 		}
 	})
@@ -105,8 +105,8 @@ func TestHealthRead(t *testing.T) {
 func (f *readsFixture) detail(t *testing.T, id string) wire.HealthDetail {
 	t.Helper()
 	var d wire.HealthDetail
-	if w := f.get(t, "/api/v1/health/"+url.PathEscape(id), &d); w.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/health/%s = %d %s", id, w.Code, w.Body)
+	if w := f.get(t, "/api/health/"+url.PathEscape(id), &d); w.Code != http.StatusOK {
+		t.Fatalf("GET /api/health/%s = %d %s", id, w.Code, w.Body)
 	}
 	return d
 }
@@ -143,9 +143,9 @@ func TestHealthDetailRead(t *testing.T) {
 
 func assertHealthNotFound(t *testing.T, f *readsFixture, id string) {
 	t.Helper()
-	w := f.get(t, "/api/v1/health/"+url.PathEscape(id), nil)
+	w := f.get(t, "/api/health/"+url.PathEscape(id), nil)
 	if w.Code != http.StatusNotFound {
-		t.Fatalf("GET /api/v1/health/%s = %d %s, want 404", id, w.Code, w.Body)
+		t.Fatalf("GET /api/health/%s = %d %s, want 404", id, w.Code, w.Body)
 	}
 	if env := decodeEnvelope(t, w.Body); env.Code != wire.CodeNotFound {
 		t.Errorf("code = %s", env.Code)
@@ -322,8 +322,8 @@ func TestHealthGates(t *testing.T) {
 		"mapping": {Health: callgate.HealthOK},
 	}})
 	var h wire.Health
-	if w := f.get(t, "/api/v1/health", &h); w.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/health = %d %s", w.Code, w.Body)
+	if w := f.get(t, "/api/health", &h); w.Code != http.StatusOK {
+		t.Fatalf("GET /api/health = %d %s", w.Code, w.Body)
 	}
 
 	son := componentByID(h.Components, "arr:sonarr")
@@ -374,8 +374,8 @@ func TestHealthGates(t *testing.T) {
 			Keys:  map[string]healthstate.KeyRead{string(settings.SecretSonarrAPIKey): {Code: callgate.StateCredentialDisabled, Upstream: "arr:sonarr"}},
 		})
 		var h wire.Health
-		if w := g.get(t, "/api/v1/health", &h); w.Code != http.StatusOK {
-			t.Fatalf("GET /api/v1/health = %d %s", w.Code, w.Body)
+		if w := g.get(t, "/api/health", &h); w.Code != http.StatusOK {
+			t.Fatalf("GET /api/health = %d %s", w.Code, w.Body)
 		}
 		var ids []string
 		for i := range h.Components {
@@ -445,8 +445,8 @@ func TestHealthWork(t *testing.T) {
 	work := func(t *testing.T, f *readsFixture) wire.Work {
 		t.Helper()
 		var got wire.Health
-		if w := f.get(t, "/api/v1/health", &got); w.Code != http.StatusOK {
-			t.Fatalf("GET /api/v1/health = %d %s", w.Code, w.Body)
+		if w := f.get(t, "/api/health", &got); w.Code != http.StatusOK {
+			t.Fatalf("GET /api/health = %d %s", w.Code, w.Body)
 		}
 		return got.Work
 	}
@@ -492,9 +492,9 @@ func TestHealthHostSettingRefused(t *testing.T) {
 	list := func(t *testing.T, f *readsFixture) (wire.Health, string) {
 		t.Helper()
 		var got wire.Health
-		w := f.get(t, "/api/v1/health", &got)
+		w := f.get(t, "/api/health", &got)
 		if w.Code != http.StatusOK {
-			t.Fatalf("GET /api/v1/health = %d %s", w.Code, w.Body)
+			t.Fatalf("GET /api/health = %d %s", w.Code, w.Body)
 		}
 		return got, w.Body.String()
 	}
@@ -519,9 +519,9 @@ func TestHealthHostSettingRefused(t *testing.T) {
 		}
 	})
 	t.Run("the detail lists each refused position from 1", func(t *testing.T) {
-		w := fixture(t, bad, &healthstate.GateReads{}).get(t, "/api/v1/health/credentials", nil)
+		w := fixture(t, bad, &healthstate.GateReads{}).get(t, "/api/health/credentials", nil)
 		if w.Code != http.StatusOK {
-			t.Fatalf("GET /api/v1/health/credentials = %d %s", w.Code, w.Body)
+			t.Fatalf("GET /api/health/credentials = %d %s", w.Code, w.Body)
 		}
 		var got struct {
 			Component   wire.Component `json:"component"`

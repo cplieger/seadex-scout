@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -195,12 +196,12 @@ func TestKeyTable(t *testing.T) {
 		}
 	})
 	t.Run("a key alternative with no scope fails", func(t *testing.T) {
-		doc := `{"paths":{"/api/v1/library":{"get":{"security":[{"session":["read"]},{"api_key":[]}]}}}}`
+		doc := `{"paths":{"/api/library":{"get":{"security":[{"session":["read"]},{"api_key":[]}]}}}}`
 		diff, err := securityDiff(rows, []byte(doc))
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := `GET /api/v1/library: security [{"session":["read"]},{"api_key":[]}], line read wants [{"session":["read"]},{"api_key":["read"]}]`
+		want := `GET /api/library: security [{"session":["read"]},{"api_key":[]}], line read wants [{"session":["read"]},{"api_key":["read"]}]`
 		if !slices.Contains(diff, want) {
 			t.Errorf("diff = %v; want %s", diff, want)
 		}
@@ -375,7 +376,7 @@ func TestCatalogCoversAccess(t *testing.T) {
 }
 
 // A refused start names no job: the client reads the work from
-// GET /api/v1/health instead.
+// GET /api/health instead.
 func TestJobRunningIsBare(t *testing.T) {
 	spec, ok := wirespec.Catalog.Lookup(wire.CodeJobRunning)
 	if !ok || spec.Status != http.StatusConflict || !spec.NoEffect {
@@ -450,4 +451,40 @@ func TestOpenCheckAnswerNamesNoWrite(t *testing.T) {
 	if _, ok := doc.Components.Schemas["NotStoredReason"]; ok {
 		t.Error("the document still defines NotStoredReason")
 	}
+}
+
+var namedCall = regexp.MustCompile(`\b(GET|PUT|POST|PATCH|DELETE) (/api/[a-z0-9_/{}.-]*[a-z0-9_}])`)
+
+// TestEachCallATextNamesExists: a description or a remediation that sends its
+// reader to another call names one the document has.
+func TestEachCallATextNamesExists(t *testing.T) {
+	doc := wirespec.ProductDocument()
+	var paths struct {
+		Paths map[string]map[string]json.RawMessage `json:"paths"`
+	}
+	if err := json.Unmarshal(doc, &paths); err != nil {
+		t.Fatal(err)
+	}
+	named := namedCall.FindAllSubmatch(doc, -1)
+	if len(named) < 5 {
+		t.Fatalf("the document's texts name %d calls, want the several they do", len(named))
+	}
+	for _, m := range named {
+		method, path := strings.ToLower(string(m[1])), string(m[2])
+		found := false
+		for template, ops := range paths.Paths {
+			_, has := ops[method]
+			found = found || has && fits(template, path)
+		}
+		if !found {
+			t.Errorf("a text names %s, which the document does not have", m[0])
+		}
+	}
+}
+
+// fits reports whether path is template, or template with its parameters set.
+func fits(template, path string) bool {
+	return slices.EqualFunc(strings.Split(template, "/"), strings.Split(path, "/"), func(t, p string) bool {
+		return t == p || strings.HasPrefix(t, "{") && p != ""
+	})
 }

@@ -116,7 +116,7 @@ func TestMissingKeyFileIsAnOutage(t *testing.T) {
 	if v, _ := rec.AttrValue("key file missing", "path"); v != p.deps.keyPath {
 		t.Errorf("the ERROR line's path = %q, want %q", v, p.deps.keyPath)
 	}
-	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://192.0.2.10:9118/api/v1/auth/login/password",
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://192.0.2.10:9118/api/auth/login/password",
 		strings.NewReader(`{"username":"owner","password":"correct horse battery staple"}`))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Sec-Fetch-Site", "same-origin")
@@ -177,7 +177,7 @@ func TestStoreResetKeepsTheOwner(t *testing.T) {
 	if after := p.keyPair(t); !bytes.Equal(after.DeviceKey, before.DeviceKey) || !bytes.Equal(after.FailureKey, before.FailureKey) {
 		t.Error("the first start after a reset drew new account keys")
 	}
-	if w := p.call(t, owner, http.MethodGet, "/api/v1/library", nil); w.Code != http.StatusOK {
+	if w := p.call(t, owner, http.MethodGet, "/api/library", nil); w.Code != http.StatusOK {
 		t.Errorf("the owner's session after a reset = %d %s, want 200", w.Code, w.Body)
 	}
 }
@@ -217,7 +217,7 @@ func TestKeyPath(t *testing.T) {
 }
 
 // keysMount matches a path rooted at /keys, a key mount apart from /config;
-// /config/keys and /api/v1/feed/keys do not match.
+// /config/keys and /api/feed/keys do not match.
 var keysMount = regexp.MustCompile(`(^|[^\w/.-])/keys\b`)
 
 // TestNoKeysMount: the README, compose file, image and docs name no /keys

@@ -80,7 +80,7 @@ func TestSecretsNeverLeave(t *testing.T) {
 		owner.apply(p, r)
 		keep(d.Path, p.serveDaemon(r))
 	}
-	keep("/api/v1/openapi.json", p.serveDaemon(httptest.NewRequest(http.MethodGet, "http://192.0.2.10:9118/api/v1/openapi.json", nil)))
+	keep("/api/openapi.json", p.serveDaemon(httptest.NewRequest(http.MethodGet, "http://192.0.2.10:9118/api/openapi.json", nil)))
 	for _, target := range []string{"/healthz", "/metrics"} {
 		w := httptest.NewRecorder()
 		p.c.server.OpsHandler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://192.0.2.10:8119"+target, nil))
@@ -151,7 +151,7 @@ func TestARotatedQuotedSecretStaysRedacted(t *testing.T) {
 	got := p.getPart(t, owner, settings.PartIndexer)
 	x := indexerSave(got.Indexer)
 	x.ABPasskey = new(rotated)
-	if w := p.putVersioned(t, owner, "/api/v1/settings/indexer", uint64(got.Version), partBody(t, settings.PartIndexer, x)); w.Code != http.StatusOK {
+	if w := p.putVersioned(t, owner, "/api/settings/indexer", uint64(got.Version), partBody(t, settings.PartIndexer, x)); w.Code != http.StatusOK {
 		t.Fatalf("the passkey save = %d %s, want 200", w.Code, w.Body)
 	}
 	p.up.failSonarrList(http.StatusInternalServerError, "After the save: "+quotingSecrets(rotated))
@@ -214,7 +214,7 @@ func streamAnswer(t *testing.T, s *harnessStream) string {
 	_, first := s.nextChanged(t, 5*time.Second)
 	s.cancel()
 	var b strings.Builder
-	b.WriteString("/api/v1/events\n")
+	b.WriteString("/api/events\n")
 	for k, vs := range s.resp.Header {
 		b.WriteString(k + ": " + strings.Join(vs, ", ") + "\n")
 	}
@@ -230,8 +230,8 @@ func streamAnswer(t *testing.T, s *harnessStream) string {
 func sentinelReadTargets(t *testing.T, p *passHarness, owner credential) []string {
 	t.Helper()
 	var health wire.Health
-	if w := p.call(t, owner, http.MethodGet, "/api/v1/health", nil); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &health) != nil {
-		t.Fatalf("GET /api/v1/health = %d %s", w.Code, w.Body)
+	if w := p.call(t, owner, http.MethodGet, "/api/health", nil); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &health) != nil {
+		t.Fatalf("GET /api/health = %d %s", w.Code, w.Body)
 	}
 	fill := map[string][]string{"{al_id}": {"1"}}
 	for _, c := range health.Components {

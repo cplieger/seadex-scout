@@ -51,13 +51,13 @@ func TestAuthCensus(t *testing.T) {
 			t.Errorf("mounted %d, not mounted %d; want 47 and 26", m, n)
 		}
 	})
-	t.Run("the security log is a session route at GET /api/v1/auth/security-log", func(t *testing.T) {
+	t.Run("the security log is a session route at GET /api/auth/security-log", func(t *testing.T) {
 		i := slices.IndexFunc(mounted, func(d accesshttp.Descriptor) bool { return d.Name == "authAdminSecurityLog" })
 		if i < 0 {
 			t.Fatal("no authAdminSecurityLog route")
 		}
-		if d := mounted[i]; d.Class == accesshttp.ClassPublic || d.Method != http.MethodGet || d.Path != "/api/v1/auth/security-log" {
-			t.Errorf("authAdminSecurityLog = %s %s %s; want a session route at GET /api/v1/auth/security-log", d.Method, d.Path, d.Class)
+		if d := mounted[i]; d.Class == accesshttp.ClassPublic || d.Method != http.MethodGet || d.Path != "/api/auth/security-log" {
+			t.Errorf("authAdminSecurityLog = %s %s %s; want a session route at GET /api/auth/security-log", d.Method, d.Path, d.Class)
 		}
 	})
 	t.Run("the mounted routes", func(t *testing.T) {

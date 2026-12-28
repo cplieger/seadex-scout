@@ -273,7 +273,7 @@ func (c *composition) proof(t *testing.T) account.SecondFactorProof {
 // principal authenticates a request carrying the session token.
 func (c *composition) principal(t *testing.T, token access.Secret) access.Principal {
 	t.Helper()
-	r := httptest.NewRequest(http.MethodGet, "https://seadex.example.com/api/v1/auth/me", nil)
+	r := httptest.NewRequest(http.MethodGet, "https://seadex.example.com/api/auth/me", nil)
 	r.AddCookie(&http.Cookie{Name: "__Host-ssc_session", Value: token.Reveal()})
 	p, err := c.auth.Authenticator().Authenticate(r)
 	if err != nil {

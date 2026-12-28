@@ -18,7 +18,7 @@ type SettingsPart string
 // Bytes bounds a SettingsPart for the generated decoder and the binder.
 func (SettingsPart) Bytes() (lo, hi int) { return 1, 16 }
 
-// ComponentID is a health component's id in a path, as GET /api/v1/health
+// ComponentID is a health component's id in a path, as GET /api/health
 // answers it; which ids exist is the configuration's.
 type ComponentID string
 
@@ -30,17 +30,17 @@ type EntryParams struct {
 	ALID ALID `json:"al_id"`
 }
 
-// ComponentParams is GET /api/v1/health/{component}'s path.
+// ComponentParams is GET /api/health/{component}'s path.
 type ComponentParams struct {
 	Component ComponentID `json:"component"`
 }
 
-// SettingsParams is GET /api/v1/settings/{part}'s path.
+// SettingsParams is GET /api/settings/{part}'s path.
 type SettingsParams struct {
 	Part SettingsPart `json:"part"`
 }
 
-// ActivityKinds is GET /api/v1/activity's kind filter, one kind= per kind.
+// ActivityKinds is GET /api/activity's kind filter, one kind= per kind.
 type ActivityKinds []ActivityFilter
 
 // Count bounds an ActivityKinds for the generated decoder and the binder.
@@ -79,7 +79,7 @@ func (SinceMark) Values() []string { return []string{string(SinceMarkMark)} }
 // Bytes bounds a SinceMark for the generated decoder and the binder.
 func (SinceMark) Bytes() (lo, hi int) { return 4, 4 }
 
-// ActivityQuery is GET /api/v1/activity's query, one page of the log. Kind
+// ActivityQuery is GET /api/activity's query, one page of the log. Kind
 // narrows the rows to the kinds it lists; Entry keeps only that AniList
 // id's grabs; Since mark keeps the rows after the time of the owner's mark
 // and adds the totals.
@@ -202,7 +202,7 @@ func (SeaDexFilter) Values() []string { return []string{string(SeaDexBest), stri
 // Bytes bounds a SeaDexFilter for the generated decoder and the binder.
 func (SeaDexFilter) Bytes() (lo, hi int) { return 3, 4 }
 
-// ReleasesQuery is GET /api/v1/releases's query, one page of the table.
+// ReleasesQuery is GET /api/releases's query, one page of the table.
 type ReleasesQuery struct {
 	Q       *SearchText     `json:"q,omitempty"`
 	Tracker *TrackerFilter  `json:"tracker,omitempty"`

@@ -35,10 +35,10 @@ func newVerifyHarness(t *testing.T) *verifyHarness {
 	return &verifyHarness{passHarness: p, owner: p.ownerSession(t, time.Now()), f: f}
 }
 
-// verify is POST /api/v1/entries/{id}/verify as the owner.
+// verify is POST /api/entries/{id}/verify as the owner.
 func (h *verifyHarness) verify(t *testing.T, id int) *httptest.ResponseRecorder {
 	t.Helper()
-	return h.call(t, h.owner, http.MethodPost, fmt.Sprintf("/api/v1/entries/%d/verify", id), nil)
+	return h.call(t, h.owner, http.MethodPost, fmt.Sprintf("/api/entries/%d/verify", id), nil)
 }
 
 // checked is the one answer of id's check, which must answer 200.
@@ -121,7 +121,7 @@ func TestEntryVerifyRoute(t *testing.T) {
 		if got := h.checked(t, 1001); got.Answer != wire.CheckGone || got.Arr != wire.ArrRadarr {
 			t.Errorf("answer %+v, want radarr gone", got)
 		}
-		entry := decodeAnswer[wire.Entry](t, "entry", h.call(t, h.owner, http.MethodGet, "/api/v1/entries/1001", nil), http.StatusOK)
+		entry := decodeAnswer[wire.Entry](t, "entry", h.call(t, h.owner, http.MethodGet, "/api/entries/1001", nil), http.StatusOK)
 		if len(entry.Copies) != 1 || len(entry.Dismissals) != 1 {
 			t.Errorf("entry after the open check holds copies %+v and dismissals %+v, want both kept", entry.Copies, entry.Dismissals)
 		}
@@ -129,7 +129,7 @@ func TestEntryVerifyRoute(t *testing.T) {
 		release()
 		h.awaitFinished(t, q.ID)
 		h.awaitReleased(t)
-		entry = decodeAnswer[wire.Entry](t, "entry", h.call(t, h.owner, http.MethodGet, "/api/v1/entries/1001", nil), http.StatusOK)
+		entry = decodeAnswer[wire.Entry](t, "entry", h.call(t, h.owner, http.MethodGet, "/api/entries/1001", nil), http.StatusOK)
 		if len(entry.Copies) != 0 || len(entry.Dismissals) != 0 {
 			t.Errorf("entry after the re-check holds copies %+v and dismissals %+v, want none", entry.Copies, entry.Dismissals)
 		}

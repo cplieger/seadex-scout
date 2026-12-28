@@ -41,9 +41,9 @@ func TestPassJudgesTheProwlarrKey(t *testing.T) {
 	prowlarrKey := func(t *testing.T) wire.CredentialSecret {
 		t.Helper()
 		var d wire.HealthDetail
-		p.readAPI(t, owner, "/api/v1/health/credentials", &d)
+		p.readAPI(t, owner, "/api/health/credentials", &d)
 		if d.Credentials == nil {
-			t.Fatalf("GET /api/v1/health/credentials carries no credentials detail: %+v", d)
+			t.Fatalf("GET /api/health/credentials carries no credentials detail: %+v", d)
 		}
 		for i := range d.Credentials.Secrets {
 			if s := d.Credentials.Secrets[i]; isSecret(&s, settings.SecretName(keyName)) {
@@ -85,12 +85,12 @@ func TestPassJudgesTheProwlarrKey(t *testing.T) {
 
 	t.Run("the key's value is in no answer or log line", func(t *testing.T) {
 		var d wire.HealthDetail
-		p.readAPI(t, owner, "/api/v1/health/prowlarr:nyaa", &d)
+		p.readAPI(t, owner, "/api/health/prowlarr:nyaa", &d)
 		if d.Prowlarr == nil || d.Prowlarr.LastError == "" {
 			t.Fatalf("prowlarr:nyaa's detail = %+v, want the refused call's error", d.Prowlarr)
 		}
 		var answers []string
-		for _, target := range []string{"/api/v1/health", "/api/v1/health/prowlarr:nyaa", "/api/v1/health/credentials", "/api/v1/settings/indexer"} {
+		for _, target := range []string{"/api/health", "/api/health/prowlarr:nyaa", "/api/health/credentials", "/api/settings/indexer"} {
 			answers = append(answers, target+"\n"+p.call(t, owner, http.MethodGet, target, nil).Body.String())
 		}
 		r := httptest.NewRecorder()
@@ -108,7 +108,7 @@ func TestPassJudgesTheProwlarrKey(t *testing.T) {
 
 	t.Run("an unset AnimeBytes passkey is Not configured", func(t *testing.T) {
 		var h wire.Health
-		p.readAPI(t, owner, "/api/v1/health", &h)
+		p.readAPI(t, owner, "/api/health", &h)
 		if c, ok := component(&h, "prowlarr:ab"); !ok || c.State != wire.HealthNotConfigured {
 			t.Errorf("prowlarr:ab = %+v (found %t), want not_configured", c, ok)
 		}

@@ -30,7 +30,7 @@ func passwordLogin(c *composition, t *testing.T, password string) (account.Login
 // authenticates reports whether a request carrying the session token is a
 // principal.
 func authenticates(c *composition, token access.Secret) bool {
-	r := httptest.NewRequest(http.MethodGet, "https://seadex.example.com/api/v1/auth/me", nil)
+	r := httptest.NewRequest(http.MethodGet, "https://seadex.example.com/api/auth/me", nil)
 	r.AddCookie(&http.Cookie{Name: "__Host-ssc_session", Value: token.Reveal()})
 	_, err := c.auth.Authenticator().Authenticate(r)
 	return err == nil

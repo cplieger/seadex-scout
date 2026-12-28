@@ -31,12 +31,12 @@ func serveAuthError(t *testing.T, pattern, target string, e access.Error) (*http
 }
 
 func TestAuthErrorWriter(t *testing.T) {
-	const login = "POST /api/v1/auth/login/password"
+	const login = "POST /api/auth/login/password"
 	t.Run("the refusal's line names the request path", func(t *testing.T) {
-		_, logs := serveAuthError(t, login, "/api/v1/auth/login/password", access.Error{
+		_, logs := serveAuthError(t, login, "/api/auth/login/password", access.Error{
 			Status: http.StatusServiceUnavailable, Code: access.CodeUnavailable, Err: errors.New("store closed"),
 		})
-		if !strings.Contains(logs, "path=/api/v1/auth/login/password") {
+		if !strings.Contains(logs, "path=/api/auth/login/password") {
 			t.Errorf("the refusal's line = %q, want the request path", logs)
 		}
 	})
@@ -45,7 +45,7 @@ func TestAuthErrorWriter(t *testing.T) {
 			Status: http.StatusForbidden, Code: access.CodeRecentAuthRequired, Detail: "Confirm it is you to continue.",
 			Reason: "full_sign_in", Err: errors.New("store said sk_live_secret"),
 		}
-		w, _ := serveAuthError(t, "POST /api/v1/auth/apikeys", "/api/v1/auth/apikeys", e)
+		w, _ := serveAuthError(t, "POST /api/auth/apikeys", "/api/auth/apikeys", e)
 		if w.Code != http.StatusForbidden {
 			t.Errorf("status = %d, want access's 403", w.Code)
 		}
@@ -73,7 +73,7 @@ func TestAuthErrorWriter(t *testing.T) {
 		}
 	})
 	t.Run("an empty reason is omitted", func(t *testing.T) {
-		w, _ := serveAuthError(t, login, "/api/v1/auth/login/password", access.Error{
+		w, _ := serveAuthError(t, login, "/api/auth/login/password", access.Error{
 			Status: http.StatusUnauthorized, Code: access.CodeInvalidCredentials, Detail: "The credentials are not valid.",
 		})
 		body := w.Body.String()
@@ -85,7 +85,7 @@ func TestAuthErrorWriter(t *testing.T) {
 		}
 	})
 	t.Run("retry after", func(t *testing.T) {
-		w, _ := serveAuthError(t, login, "/api/v1/auth/login/password", access.Error{
+		w, _ := serveAuthError(t, login, "/api/auth/login/password", access.Error{
 			Status: http.StatusTooManyRequests, Code: access.CodeRateLimited, Detail: "Too many attempts. Try again later.",
 			RetryAfter: 90 * time.Second,
 		})
@@ -94,7 +94,7 @@ func TestAuthErrorWriter(t *testing.T) {
 		}
 	})
 	t.Run("the sign-in start redirects", func(t *testing.T) {
-		w, _ := serveAuthError(t, "GET /api/v1/auth/oidc/start/signin", "/api/v1/auth/oidc/start/signin?redirect=/library", access.Error{
+		w, _ := serveAuthError(t, "GET /api/auth/oidc/start/signin", "/api/auth/oidc/start/signin?redirect=/library", access.Error{
 			Status: http.StatusBadRequest, Code: access.CodeOIDCUnavailable, Detail: "Single sign-on is not available.",
 		})
 		if w.Code != http.StatusSeeOther {
@@ -108,7 +108,7 @@ func TestAuthErrorWriter(t *testing.T) {
 		}
 	})
 	t.Run("a code with no row", func(t *testing.T) {
-		w, logs := serveAuthError(t, login, "/api/v1/auth/login/password", access.Error{
+		w, logs := serveAuthError(t, login, "/api/auth/login/password", access.Error{
 			Status: http.StatusConflict, Code: "auth_new_in_access", Detail: "Something new.",
 		})
 		env := decodeEnvelope(t, w.Body)
@@ -120,7 +120,7 @@ func TestAuthErrorWriter(t *testing.T) {
 		}
 	})
 	t.Run("a row whose status access no longer answers", func(t *testing.T) {
-		w, logs := serveAuthError(t, login, "/api/v1/auth/login/password", access.Error{
+		w, logs := serveAuthError(t, login, "/api/auth/login/password", access.Error{
 			Status: http.StatusTeapot, Code: access.CodeInvalidCredentials, Detail: "The credentials are not valid.",
 		})
 		if w.Code != http.StatusUnauthorized {
@@ -131,14 +131,14 @@ func TestAuthErrorWriter(t *testing.T) {
 		}
 	})
 	t.Run("the cause is logged by the status", func(t *testing.T) {
-		_, logs := serveAuthError(t, login, "/api/v1/auth/login/password", access.Error{
+		_, logs := serveAuthError(t, login, "/api/auth/login/password", access.Error{
 			Status: http.StatusServiceUnavailable, Code: access.CodeUnavailable, Detail: "The service is unavailable. Try again shortly.",
 			RetryAfter: 5 * time.Second, Err: errors.New("bolt: disk full"),
 		})
 		if !strings.Contains(logs, "level=WARN") || !strings.Contains(logs, "bolt: disk full") {
 			t.Errorf("a 503 cause not at WARN:\n%s", logs)
 		}
-		_, logs = serveAuthError(t, login, "/api/v1/auth/login/password", access.Error{
+		_, logs = serveAuthError(t, login, "/api/auth/login/password", access.Error{
 			Status: http.StatusUnauthorized, Code: access.CodeInvalidCredentials, Detail: "The credentials are not valid.",
 			Err: errors.New("wrong password"),
 		})

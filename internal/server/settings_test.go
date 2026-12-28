@@ -23,9 +23,9 @@ const keySentinel = "test-key-sentinel"
 func (f *readsFixture) part(t *testing.T, name string) (wire.Settings, *http.Header) {
 	t.Helper()
 	var s wire.Settings
-	w := f.get(t, "/api/v1/settings/"+name, &s)
+	w := f.get(t, "/api/settings/"+name, &s)
 	if w.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/settings/%s = %d %s", name, w.Code, w.Body)
+		t.Fatalf("GET /api/settings/%s = %d %s", name, w.Code, w.Body)
 	}
 	if strings.Contains(w.Body.String(), keySentinel) {
 		t.Errorf("part %s carries a secret's value: %s", name, w.Body)
@@ -122,7 +122,7 @@ func TestSettingsRead(t *testing.T) {
 		}
 	})
 	t.Run("no part by that name", func(t *testing.T) {
-		w := f.get(t, "/api/v1/settings/accounts", nil)
+		w := f.get(t, "/api/settings/accounts", nil)
 		if w.Code != http.StatusNotFound || decodeEnvelope(t, w.Body).Code != wire.CodeNotFound {
 			t.Errorf("= %d %s, want 404 not_found", w.Code, w.Body)
 		}

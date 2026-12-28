@@ -19,7 +19,7 @@ func TestOverrideRoutes(t *testing.T) {
 	p := newPassHarness(t, up, harnessOptions{})
 	_, movie, _, _ := triageFixture(t, p)
 	owner := p.ownerSession(t, time.Now())
-	target := "/api/v1/overrides/" + strconv.Itoa(movie.AniListID)
+	target := "/api/overrides/" + strconv.Itoa(movie.AniListID)
 	body := `{"record":` + movieOverride(movie.AniListID, movedTMDB(movie.AniListID)) + `}`
 	copyID := strconv.Itoa(movie.AniListID) + ":" + movie.Arr
 	listed := func(t *testing.T) bool {
@@ -55,7 +55,7 @@ func TestOverrideRoutes(t *testing.T) {
 		codes := make([]int, 2)
 		var wg sync.WaitGroup
 		for i := range codes {
-			r := p.request(t, owner, http.MethodPut, "/api/v1/overrides/"+strconv.Itoa(id), []byte(next))
+			r := p.request(t, owner, http.MethodPut, "/api/overrides/"+strconv.Itoa(id), []byte(next))
 			r.Header.Set("If-Match", strconv.Quote(p.tagAt(0)))
 			wg.Go(func() { codes[i] = p.serveDaemon(r).Code })
 		}
@@ -74,8 +74,8 @@ func TestOverrideRoutes(t *testing.T) {
 			t.Errorf("removed = %+v, want the movie's copy judged again", removed)
 		}
 		file := `[` + movieOverride(movie.AniListID, movedTMDB(movie.AniListID)) + `]`
-		w := p.call(t, owner, http.MethodPost, "/api/v1/overrides/import", []byte(`{"overrides":`+file+`,"replace":false,"dry_run":false}`))
-		got := decodeAnswer[wire.OverridesImported](t, "POST /api/v1/overrides/import", w, http.StatusOK)
+		w := p.call(t, owner, http.MethodPost, "/api/overrides/import", []byte(`{"overrides":`+file+`,"replace":false,"dry_run":false}`))
+		got := decodeAnswer[wire.OverridesImported](t, "POST /api/overrides/import", w, http.StatusOK)
 		if got.Added != 1 || got.Seq == 0 || listed(t) {
 			t.Errorf("imported = %+v, want one added and the movie's copy routed away", got)
 		}
@@ -95,7 +95,7 @@ func TestOverrideImportRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
-	w := p.call(t, p.ownerSession(t, time.Now()), http.MethodPost, "/api/v1/overrides/import", body)
+	w := p.call(t, p.ownerSession(t, time.Now()), http.MethodPost, "/api/overrides/import", body)
 	var env httpwire.Envelope
 	if err := json.Unmarshal(w.Body.Bytes(), &env); err != nil || w.Code != http.StatusBadRequest || env.Code != wire.CodeOverridesInvalid {
 		t.Fatalf("import = %d %s, want 400 overrides_invalid", w.Code, w.Body)

@@ -116,7 +116,7 @@ const checksBody = `{"checks":{"quick_interval_minutes":60,"trigger_only":false}
 func TestSettingsSaveAnswersThePartAsAReadDoes(t *testing.T) {
 	f := newSavesFixture(t)
 	t.Run("a checks save", func(t *testing.T) {
-		saved := decodeSaved(t, f.send(t, http.MethodPut, "/api/v1/settings/checks", f.tag(0), checksBody))
+		saved := decodeSaved(t, f.send(t, http.MethodPut, "/api/settings/checks", f.tag(0), checksBody))
 		read, _ := f.part(t, "checks")
 		if !jsonEqual(t, saved.PartSettings, read.PartSettings) {
 			t.Errorf("save answered %+v, a following GET %+v", saved.PartSettings, read.PartSettings)
@@ -129,13 +129,13 @@ func TestSettingsSaveAnswersThePartAsAReadDoes(t *testing.T) {
 		}
 	})
 	t.Run("a resave against the answered version", func(t *testing.T) {
-		saved := decodeSaved(t, f.send(t, http.MethodPut, "/api/v1/settings/checks", f.tag(1), checksBody))
+		saved := decodeSaved(t, f.send(t, http.MethodPut, "/api/settings/checks", f.tag(1), checksBody))
 		if saved.Version != 2 {
 			t.Errorf("version = %d, want 2", saved.Version)
 		}
 	})
 	t.Run("a display save", func(t *testing.T) {
-		saved := decodeSaved(t, f.send(t, http.MethodPut, "/api/v1/me/display", f.tag(0),
+		saved := decodeSaved(t, f.send(t, http.MethodPut, "/api/me/display", f.tag(0),
 			`{"columns":["verdict"],"include_alt_upgrades":true,"shortcuts_off":false}`))
 		read, _ := f.part(t, "display")
 		if !jsonEqual(t, saved.PartSettings, read.PartSettings) {
@@ -153,7 +153,7 @@ func TestSettingsSaveCarriesTheRejudge(t *testing.T) {
 		Rejudge:     func(*store.Tx) (settings.Rejudged, error) { return settings.Rejudged{Changed: 3, Seq: 77}, nil },
 		Unconfigure: func(*store.Tx, settings.Removed, time.Time) error { return nil },
 	})
-	saved := decodeSaved(t, f.send(t, http.MethodPut, "/api/v1/settings/filters", f.tag(0),
+	saved := decodeSaved(t, f.send(t, http.MethodPut, "/api/settings/filters", f.tag(0),
 		`{"filters":{"exclude_tags":{},"arr_tags_include":[],"arr_tags_exclude":[],"ignore":[],`+
 			`"exclude_remux":false,"require_dual_audio":true,"exclude_specials":false,"animebytes":false}}`))
 	if saved.Changed == nil || *saved.Changed != 3 || saved.Seq == nil || *saved.Seq != 77 {
@@ -186,29 +186,29 @@ func TestSettingsSaveRefusals(t *testing.T) {
 		code                                errcode.Code
 		fields                              []string
 	}{
-		{"no If-Match", http.MethodPut, "/api/v1/settings/checks", "", checksBody, 428, wire.CodeIfMatchRequired, nil},
-		{"a weak If-Match", http.MethodPut, "/api/v1/settings/checks", `W/"0"`, checksBody, 400, codeIfMatchInvalid, nil},
-		{"If-Match any", http.MethodPut, "/api/v1/settings/checks", "*", checksBody, 400, codeIfMatchInvalid, nil},
-		{"a padded version", http.MethodPut, "/api/v1/settings/checks", strings.Replace(f.tag(0), ".0", ".00", 1), checksBody, 412, wire.CodeStaleVersion, nil},
-		{"a stale version", http.MethodPut, "/api/v1/settings/checks", f.tag(4), checksBody, 412, wire.CodeStaleVersion, nil},
-		{"a bare version", http.MethodPut, "/api/v1/settings/checks", `"0"`, checksBody, 412, wire.CodeStaleVersion, nil},
-		{"another open's tag", http.MethodPut, "/api/v1/settings/checks", `"0000000000000000.0"`, checksBody, 412, wire.CodeStaleVersion, nil},
-		{"the body misses the named part", http.MethodPut, "/api/v1/settings/connections", f.tag(0), checksBody, 422, wire.CodeSettingsInvalid, []string{"connections", "checks"}},
+		{"no If-Match", http.MethodPut, "/api/settings/checks", "", checksBody, 428, wire.CodeIfMatchRequired, nil},
+		{"a weak If-Match", http.MethodPut, "/api/settings/checks", `W/"0"`, checksBody, 400, codeIfMatchInvalid, nil},
+		{"If-Match any", http.MethodPut, "/api/settings/checks", "*", checksBody, 400, codeIfMatchInvalid, nil},
+		{"a padded version", http.MethodPut, "/api/settings/checks", strings.Replace(f.tag(0), ".0", ".00", 1), checksBody, 412, wire.CodeStaleVersion, nil},
+		{"a stale version", http.MethodPut, "/api/settings/checks", f.tag(4), checksBody, 412, wire.CodeStaleVersion, nil},
+		{"a bare version", http.MethodPut, "/api/settings/checks", `"0"`, checksBody, 412, wire.CodeStaleVersion, nil},
+		{"another open's tag", http.MethodPut, "/api/settings/checks", `"0000000000000000.0"`, checksBody, 412, wire.CodeStaleVersion, nil},
+		{"the body misses the named part", http.MethodPut, "/api/settings/connections", f.tag(0), checksBody, 422, wire.CodeSettingsInvalid, []string{"connections", "checks"}},
 		{
-			"an invalid part", http.MethodPut, "/api/v1/settings/checks", f.tag(0),
+			"an invalid part", http.MethodPut, "/api/settings/checks", f.tag(0),
 			`{"checks":{"quick_interval_minutes":100000,"trigger_only":false}}`, 422, wire.CodeSettingsInvalid,
 			[]string{"quick_interval_minutes"},
 		},
 		{
-			"a password sign-in setting", http.MethodPut, "/api/v1/settings/security", f.tag(0),
+			"a password sign-in setting", http.MethodPut, "/api/settings/security", f.tag(0),
 			`{"security":{"public_url":"https://scout.example.com","oidc":{"issuer":"https://id.example.com","client_id":"seadex-scout",` +
 				`"label":"","multi_factor_claim":"","multi_factor_values":[],"enabled":true},"session_idle_minutes":0,"session_absolute_minutes":0,"require_second_factor":true,"password_sign_in_off":true}}`,
 			400, codeInvalidBody,
 			[]string{"security.password_sign_in_off"},
 		},
-		{"display through the settings route", http.MethodPut, "/api/v1/settings/display", f.tag(0), `{}`, 404, wire.CodeNotFound, nil},
-		{"the retired alerting part", http.MethodPut, "/api/v1/settings/alerting", f.tag(0), `{}`, 404, wire.CodeNotFound, nil},
-		{"display without If-Match", http.MethodPut, "/api/v1/me/display", "", `{"columns":[],"include_alt_upgrades":false,"shortcuts_off":false}`, 428, wire.CodeIfMatchRequired, nil},
+		{"display through the settings route", http.MethodPut, "/api/settings/display", f.tag(0), `{}`, 404, wire.CodeNotFound, nil},
+		{"the retired alerting part", http.MethodPut, "/api/settings/alerting", f.tag(0), `{}`, 404, wire.CodeNotFound, nil},
+		{"display without If-Match", http.MethodPut, "/api/me/display", "", `{"columns":[],"include_alt_upgrades":false,"shortcuts_off":false}`, 428, wire.CodeIfMatchRequired, nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -237,7 +237,7 @@ func TestSettingsSaveRunsTheKeyGuardForKeysOnly(t *testing.T) {
 	t.Run("an admin key", func(t *testing.T) {
 		f := newSavesFixture(t)
 		f.as, _ = f.creds.bearer(t, time.Time{}, "admin")
-		w := f.send(t, http.MethodPut, "/api/v1/settings/security", f.tag(0), securityBody)
+		w := f.send(t, http.MethodPut, "/api/settings/security", f.tag(0), securityBody)
 		env := decodeEnvelope(t, w.Body)
 		if w.Code != http.StatusForbidden || env.Code != wire.CodePersonRequired || env.Reason != wirespec.PersonSecurityPart {
 			t.Fatalf("security save as a key = %d %s %s, want 403 person_required security_part", w.Code, env.Code, env.Reason)
@@ -245,13 +245,13 @@ func TestSettingsSaveRunsTheKeyGuardForKeysOnly(t *testing.T) {
 		if s, _ := f.part(t, "security"); s.Version != 0 {
 			t.Errorf("security version = %d after the refusal, want 0", s.Version)
 		}
-		if w := f.send(t, http.MethodPut, "/api/v1/settings/checks", f.tag(0), checksBody); w.Code != http.StatusOK {
+		if w := f.send(t, http.MethodPut, "/api/settings/checks", f.tag(0), checksBody); w.Code != http.StatusOK {
 			t.Errorf("checks save as a key = %d %s, want 200", w.Code, w.Body)
 		}
 	})
 	t.Run("the owner's session", func(t *testing.T) {
 		f := newSavesFixture(t)
-		saved := decodeSaved(t, f.send(t, http.MethodPut, "/api/v1/settings/security", f.tag(0), securityBody))
+		saved := decodeSaved(t, f.send(t, http.MethodPut, "/api/settings/security", f.tag(0), securityBody))
 		if saved.Security == nil || saved.Security.PublicURL != "https://scout.example.com" {
 			t.Errorf("saved = %+v", saved.Security)
 		}
@@ -269,7 +269,7 @@ func TestSettingsSaveSecrets(t *testing.T) {
 	}
 	t.Run("the owner's session sets a key and reads it back as a state", func(t *testing.T) {
 		f := newSavesFixture(t)
-		w := f.send(t, http.MethodPut, "/api/v1/settings/connections", f.tag(0), body(`,"api_key":"`+keySentinel+`"`, ""))
+		w := f.send(t, http.MethodPut, "/api/settings/connections", f.tag(0), body(`,"api_key":"`+keySentinel+`"`, ""))
 		if strings.Contains(w.Body.String(), keySentinel) {
 			t.Fatalf("the save answer carries the key: %s", w.Body)
 		}
@@ -280,7 +280,7 @@ func TestSettingsSaveSecrets(t *testing.T) {
 		if !maps.Equal(saved.Secrets, want) {
 			t.Errorf("secrets = %v, want %v", saved.Secrets, want)
 		}
-		cleared := decodeSaved(t, f.send(t, http.MethodPut, "/api/v1/settings/connections", f.tag(1), body("", `,"clear":["sonarr.api_key"]`)))
+		cleared := decodeSaved(t, f.send(t, http.MethodPut, "/api/settings/connections", f.tag(1), body("", `,"clear":["sonarr.api_key"]`)))
 		if got := cleared.Secrets["sonarr.api_key"]; got != (wire.SecretEntry{State: wire.SecretNotSet, Change: wire.SecretCleared}) {
 			t.Errorf("cleared = %+v", got)
 		}
@@ -292,9 +292,9 @@ func TestSettingsSaveSecrets(t *testing.T) {
 		} {
 			t.Run(name, func(t *testing.T) {
 				f := newSavesFixture(t)
-				decodeSaved(t, f.send(t, http.MethodPut, "/api/v1/settings/connections", f.tag(0), body("", "")))
+				decodeSaved(t, f.send(t, http.MethodPut, "/api/settings/connections", f.tag(0), body("", "")))
 				f.as, _ = f.creds.bearer(t, time.Time{}, "admin")
-				w := f.send(t, http.MethodPut, "/api/v1/settings/connections", f.tag(1), b)
+				w := f.send(t, http.MethodPut, "/api/settings/connections", f.tag(1), b)
 				env := decodeEnvelope(t, w.Body)
 				if w.Code != http.StatusForbidden || env.Code != wire.CodePersonRequired || env.Reason != wirespec.PersonSecretRetarget {
 					t.Fatalf("= %d %s %s, want 403 person_required secret_retarget", w.Code, env.Code, env.Reason)
@@ -311,7 +311,7 @@ func TestSettingsSaveSecrets(t *testing.T) {
 	t.Run("an admin key's save that leaves every secret alone commits", func(t *testing.T) {
 		f := newSavesFixture(t)
 		f.as, _ = f.creds.bearer(t, time.Time{}, "admin")
-		if w := f.send(t, http.MethodPut, "/api/v1/settings/connections", f.tag(0), `{"connections":{"sonarr":{"url":"","public_url":"https://sonarr.example","enabled":false},"radarr":{"url":"","public_url":"","enabled":false}}}`); w.Code != http.StatusOK {
+		if w := f.send(t, http.MethodPut, "/api/settings/connections", f.tag(0), `{"connections":{"sonarr":{"url":"","public_url":"https://sonarr.example","enabled":false},"radarr":{"url":"","public_url":"","enabled":false}}}`); w.Code != http.StatusOK {
 			t.Errorf("= %d %s, want 200", w.Code, w.Body)
 		}
 	})
@@ -328,7 +328,7 @@ func TestSettingsSaveSecrets(t *testing.T) {
 			"unknown clear": {body("", `,"clear":["sonarr.url"]`), "clear[0]", "enum", http.StatusUnprocessableEntity},
 		} {
 			t.Run(name, func(t *testing.T) {
-				w := f.send(t, http.MethodPut, "/api/v1/settings/connections", f.tag(0), c.body)
+				w := f.send(t, http.MethodPut, "/api/settings/connections", f.tag(0), c.body)
 				env := decodeEnvelope(t, w.Body)
 				if w.Code != c.status || !slices.ContainsFunc(env.Fields, func(fe httpwire.EnvelopeField) bool { return fe.Path == c.path && string(fe.Code) == c.code }) {
 					t.Errorf("= %d %+v, want %d with %s %s", w.Code, env.Fields, c.status, c.path, c.code)
@@ -344,10 +344,10 @@ func TestSettingsSaveSecrets(t *testing.T) {
 func TestSettingsSaveEchoesNoClearText(t *testing.T) {
 	const entry = "sonarr.api_key.probe7f3a"
 	f := newSavesFixture(t)
-	decodeSaved(t, f.send(t, http.MethodPut, "/api/v1/settings/connections", f.tag(0),
+	decodeSaved(t, f.send(t, http.MethodPut, "/api/settings/connections", f.tag(0),
 		`{"connections":{"sonarr":{"url":"","public_url":"","enabled":false},"radarr":{"url":"","public_url":"","enabled":false}}}`))
 	f.as, _ = f.creds.bearer(t, time.Time{}, "admin")
-	w := f.send(t, http.MethodPut, "/api/v1/settings/connections", f.tag(1),
+	w := f.send(t, http.MethodPut, "/api/settings/connections", f.tag(1),
 		`{"connections":{"sonarr":{"url":"","public_url":"","enabled":false},"radarr":{"url":"","public_url":"","enabled":false},"clear":["`+entry+`"]}}`)
 	env := decodeEnvelope(t, w.Body)
 	if w.Code != http.StatusUnprocessableEntity || len(env.Fields) != 1 || env.Fields[0].Path != "clear[0]" || strings.Contains(w.Body.String(), entry) {
@@ -357,13 +357,13 @@ func TestSettingsSaveEchoesNoClearText(t *testing.T) {
 
 func TestLogLevelSetsTheProcessLevel(t *testing.T) {
 	f := newSavesFixture(t)
-	if w := f.send(t, http.MethodPut, "/api/v1/log-level", "", `{"level":"debug"}`); w.Code != http.StatusNoContent {
+	if w := f.send(t, http.MethodPut, "/api/log-level", "", `{"level":"debug"}`); w.Code != http.StatusNoContent {
 		t.Fatalf("log level = %d %s, want 204", w.Code, w.Body)
 	}
 	if got := f.level.Level(); got != slog.LevelDebug {
 		t.Errorf("level = %v, want debug", got)
 	}
-	w := f.send(t, http.MethodPut, "/api/v1/log-level", "", `{"level":"loud"}`)
+	w := f.send(t, http.MethodPut, "/api/log-level", "", `{"level":"loud"}`)
 	if env := decodeEnvelope(t, w.Body); w.Code != http.StatusBadRequest || env.Code != codeInvalidBody {
 		t.Errorf("an unknown level = %d %s, want 400 invalid_body", w.Code, env.Code)
 	}
@@ -377,9 +377,9 @@ func TestWrongMethodBesideAWildcard(t *testing.T) {
 	cases := []struct {
 		method, target, allow string
 	}{
-		{http.MethodPost, "/api/v1/log-level", "PUT"},
-		{http.MethodDelete, "/api/v1/settings/checks", "GET, HEAD, PUT"},
-		{http.MethodPost, "/api/v1/store/backup", "GET, HEAD"},
+		{http.MethodPost, "/api/log-level", "PUT"},
+		{http.MethodDelete, "/api/settings/checks", "GET, HEAD, PUT"},
+		{http.MethodPost, "/api/store/backup", "GET, HEAD"},
 	}
 	for _, c := range cases {
 		t.Run(c.method+" "+c.target, func(t *testing.T) {
@@ -394,7 +394,7 @@ func TestWrongMethodBesideAWildcard(t *testing.T) {
 
 func TestStoreVerifyRepairsNothing(t *testing.T) {
 	f := newSavesFixture(t)
-	w := f.send(t, http.MethodPost, "/api/v1/store/verify", "", "")
+	w := f.send(t, http.MethodPost, "/api/store/verify", "", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("verify = %d %s", w.Code, w.Body)
 	}
@@ -431,7 +431,7 @@ func (w *blockedWriter) WriteString(s string) (int, error) { return w.Write([]by
 func TestStoreVerifyRefusesWhileTheSlotIsTaken(t *testing.T) {
 	f := newSavesFixture(t)
 	f.as, _ = f.creds.newSession(t, time.Now(), time.Time{})
-	r := httptest.NewRequest(http.MethodGet, "/api/v1/store/backup", nil)
+	r := httptest.NewRequest(http.MethodGet, "/api/store/backup", nil)
 	r.Host = "192.0.2.10:9118"
 	f.prepare(r)
 	w := &blockedWriter{ResponseRecorder: httptest.NewRecorder(), started: make(chan struct{}), release: make(chan struct{})}
@@ -450,7 +450,7 @@ func TestStoreVerifyRefusesWhileTheSlotIsTaken(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	vr := unsafeRequest(http.MethodPost, "/api/v1/store/verify", "", "").WithContext(ctx)
+	vr := unsafeRequest(http.MethodPost, "/api/store/verify", "", "").WithContext(ctx)
 	f.prepare(vr)
 	answered := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
@@ -478,14 +478,14 @@ func TestStoreVerifyRefusesWhileTheSlotIsTaken(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Errorf("the download = %d, want it to complete", w.Code)
 	}
-	if again := f.send(t, http.MethodPost, "/api/v1/store/verify", "", ""); again.Code != http.StatusOK {
+	if again := f.send(t, http.MethodPost, "/api/store/verify", "", ""); again.Code != http.StatusOK {
 		t.Errorf("a verify once the slot is free = %d %s, want its report", again.Code, again.Body)
 	}
 }
 
 func TestStoreBackupDownload(t *testing.T) {
 	f := newSavesFixture(t)
-	if w := f.send(t, http.MethodPut, "/api/v1/settings/checks", f.tag(0), checksBody); w.Code != http.StatusOK {
+	if w := f.send(t, http.MethodPut, "/api/settings/checks", f.tag(0), checksBody); w.Code != http.StatusOK {
 		t.Fatalf("checks save = %d %s", w.Code, w.Body)
 	}
 	f.write(t, func(tx *store.Tx) error {
@@ -497,7 +497,7 @@ func TestStoreBackupDownload(t *testing.T) {
 	})
 	var sessionID string
 	f.as, sessionID = f.creds.newSession(t, time.Now(), time.Time{})
-	r := httptest.NewRequest(http.MethodGet, "/api/v1/store/backup", nil)
+	r := httptest.NewRequest(http.MethodGet, "/api/store/backup", nil)
 	r.Host = "192.0.2.10:9118"
 	w := f.serve(t, r)
 	if w.Code != http.StatusOK {

@@ -4,7 +4,7 @@ import { settingsGet } from "../api/client.gen.js";
 import type { ChangeKind, Settings } from "../api/types.gen.js";
 import { atOf, coalesced, latest, type At, type SyncedStore } from "./synced.js";
 
-/** One settings part as `GET /api/v1/settings/{part}` answers it. */
+/** One settings part as `GET /api/settings/{part}` answers it. */
 export interface SettingsStore extends SyncedStore {
   readonly part: string;
   readonly value: ReadonlySignal<Settings | null>;

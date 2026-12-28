@@ -6,7 +6,7 @@ import (
 	"github.com/cplieger/go/httpwire"
 )
 
-// Bootstrap is GET /api/v1/bootstrap's answer: what every page needs before
+// Bootstrap is GET /api/bootstrap's answer: what every page needs before
 // its first read. DeadlineAt is when a missing pass turns the scan stalled;
 // PublicOrigin is the saved public URL's origin, empty while none is set.
 type Bootstrap struct {
@@ -24,7 +24,7 @@ type LastSeen struct {
 	Seq StoreSeq   `json:"seq"`
 }
 
-// Activity is one page of GET /api/v1/activity, newest first. Totals is set
+// Activity is one page of GET /api/activity, newest first. Totals is set
 // only for since=mark.
 type Activity struct {
 	Totals *ActivityTotals `json:"totals,omitempty"`
@@ -89,7 +89,7 @@ type SkippedArr struct {
 	Reason  string      `json:"reason"`
 }
 
-// Health is GET /api/v1/health's answer: every component of the current
+// Health is GET /api/health's answer: every component of the current
 // configuration, the notices that stand, and the executor's work.
 type Health struct {
 	Components []Component `json:"components"`
@@ -132,7 +132,7 @@ type Notice struct {
 }
 
 // Component is one health component's state. ID is the string a client
-// passes back to GET /api/v1/health/{component}. Failure is the arr
+// passes back to GET /api/health/{component}. Failure is the arr
 // failure behind an arr's state, Gate the state of the upstream gate its
 // calls go through, read when the answer is built.
 type Component struct {
@@ -167,7 +167,7 @@ type GatePool struct {
 	Reported  bool       `json:"reported"`
 }
 
-// HealthDetail is GET /api/v1/health/{component}'s answer: the component and
+// HealthDetail is GET /api/health/{component}'s answer: the component and
 // its kind's facts: the series an arr's last walk could not read, a Prowlarr
 // scope's calls, or the credentials.
 type HealthDetail struct {
@@ -241,7 +241,7 @@ type UnreadSeries struct {
 	ArrID   SafeInt     `json:"arr_id"`
 }
 
-// Releases is one page of GET /api/v1/releases, newest first. Total counts
+// Releases is one page of GET /api/releases, newest first. Total counts
 // the matching items the feed serves.
 type Releases struct {
 	httpwire.List[ReleaseItem]
@@ -270,7 +270,7 @@ type ReleaseCopy struct {
 	Monitored bool        `json:"monitored"`
 }
 
-// Feed is GET /api/v1/feed's answer: what the Torznab feed serves now, per
+// Feed is GET /api/feed's answer: what the Torznab feed serves now, per
 // scope. Generation is the publish that built it, 0 before the first.
 type Feed struct {
 	Scopes []FeedScope `json:"scopes"`
@@ -286,7 +286,7 @@ type FeedScope struct {
 	Configured bool   `json:"configured"`
 }
 
-// FeedKeys is GET /api/v1/feed/keys's answer. A key itself never crosses.
+// FeedKeys is GET /api/feed/keys's answer. A key itself never crosses.
 type FeedKeys struct {
 	Keys []FeedKey `json:"keys"`
 	Envelope
@@ -304,7 +304,7 @@ type FeedKey struct {
 	ID        FeedKeyID  `json:"id"`
 }
 
-// Tags is GET /api/v1/tags's answer: how often SeaDex uses each tag now, most
+// Tags is GET /api/tags's answer: how often SeaDex uses each tag now, most
 // used first, with every tag the filters name.
 type Tags struct {
 	Tags []Tag `json:"tags"`
@@ -320,7 +320,7 @@ type Tag struct {
 	Count Count    `json:"count"`
 }
 
-// ArrTags is GET /api/v1/arr-tags's answer: the union of the arrs' tag lists
+// ArrTags is GET /api/arr-tags's answer: the union of the arrs' tag lists
 // by label, as each arr's last walk returned them, sorted by label.
 type ArrTags struct {
 	Tags []ArrTag `json:"tags"`

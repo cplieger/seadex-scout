@@ -124,7 +124,7 @@ func (f *feed) setFacts(s healthstate.StoreFacts) {
 	*f.facts = s
 }
 
-// stream is one open GET /api/v1/events served by a feed.
+// stream is one open GET /api/events served by a feed.
 type stream struct {
 	rec  *ssetest.Recorder
 	done chan struct{}
@@ -188,7 +188,7 @@ func (f *feed) open(p access.Principal) *stream {
 // openWith is open with the request carrying header.
 func (f *feed) openWith(p access.Principal, header http.Header) *stream {
 	s := &stream{rec: ssetest.NewRecorder(), done: make(chan struct{})}
-	r := httptest.NewRequest(http.MethodGet, "/api/v1/events", nil)
+	r := httptest.NewRequest(http.MethodGet, "/api/events", nil)
 	maps.Copy(r.Header, header)
 	go func() {
 		defer close(s.done)
@@ -536,7 +536,7 @@ func (o *owner) session(t *testing.T) access.Principal {
 	if err := o.store.CreateSession(t.Context(), &s); err != nil {
 		t.Fatal(err)
 	}
-	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://scout.example/api/v1/events", http.NoBody)
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://scout.example/api/events", http.NoBody)
 	cookie := o.auth.Cookie()
 	r.AddCookie(&http.Cookie{Name: cookie.CookieName(), Value: token.Reveal()})
 	p := o.authenticate(t, r)
@@ -560,7 +560,7 @@ func (o *owner) key(t *testing.T, scope string) access.Principal {
 	if err := o.store.CreateAPIKey(t.Context(), &k); err != nil {
 		t.Fatal(err)
 	}
-	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://scout.example/api/v1/events", http.NoBody)
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://scout.example/api/events", http.NoBody)
 	r.Header.Set("Authorization", "Bearer "+g.Plaintext.Reveal())
 	p := o.authenticate(t, r)
 	if !p.IsAPIKey() {

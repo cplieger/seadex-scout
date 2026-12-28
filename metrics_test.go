@@ -290,7 +290,7 @@ func TestHealthReadsTheGates(t *testing.T) {
 
 	for _, id := range []string{"arr:sonarr", "arr_watch:sonarr"} {
 		var d wire.HealthDetail
-		p.readAPI(t, owner, "/api/v1/health/"+id, &d)
+		p.readAPI(t, owner, "/api/health/"+id, &d)
 		c := d.Component
 		if c.Gate == nil || c.Gate.Health != wire.GateDegraded || c.Gate.Code != wire.GateSlowed || c.Gate.Until == nil {
 			t.Fatalf("%s = %+v, want its gate slowed with an end", id, c)
@@ -300,7 +300,7 @@ func TestHealthReadsTheGates(t *testing.T) {
 		}
 	}
 	var al wire.HealthDetail
-	p.readAPI(t, owner, "/api/v1/health/anilist", &al)
+	p.readAPI(t, owner, "/api/health/anilist", &al)
 	if g := al.Component.Gate; g == nil || g.Pool == nil || g.Pool.Reported {
 		t.Errorf("anilist's gate = %+v, want a pool not reported yet", g)
 	}
@@ -407,30 +407,30 @@ const (
 func TestHTTPTrafficMetrics(t *testing.T) {
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	owner := p.ownerSession(t, time.Now())
-	if w := p.gated(t, owner, http.MethodGet, "/api/v1/library", nil, nil); w.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/library = %d %s, want 200", w.Code, w.Body)
+	if w := p.gated(t, owner, http.MethodGet, "/api/library", nil, nil); w.Code != http.StatusOK {
+		t.Fatalf("GET /api/library = %d %s, want 200", w.Code, w.Body)
 	}
-	served := map[string]string{"method": "GET", "route": "/api/v1/library", "code": "200", "refusal": ""}
+	served := map[string]string{"method": "GET", "route": "/api/library", "code": "200", "refusal": ""}
 	p.scrape(t).want(t, "a served read", seriesHTTPRequests, served, 1)
-	if w := p.gated(t, owner, http.MethodGet, "/api/v1/auth/state", nil, nil); w.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/auth/state = %d %s, want 200", w.Code, w.Body)
+	if w := p.gated(t, owner, http.MethodGet, "/api/auth/state", nil, nil); w.Code != http.StatusOK {
+		t.Fatalf("GET /api/auth/state = %d %s, want 200", w.Code, w.Body)
 	}
-	authRoute := map[string]string{"method": "GET", "route": "/api/v1/auth/state", "code": "200", "refusal": ""}
+	authRoute := map[string]string{"method": "GET", "route": "/api/auth/state", "code": "200", "refusal": ""}
 	p.scrape(t).want(t, "an access route under its own template", seriesHTTPRequests, authRoute, 1)
-	if w := p.gated(t, owner, http.MethodPut, "/api/v1/log-level", []byte(`{"level":"debug"}`), http.Header{"Sec-Fetch-Site": {"cross-site"}}); w.Code != http.StatusForbidden {
+	if w := p.gated(t, owner, http.MethodPut, "/api/log-level", []byte(`{"level":"debug"}`), http.Header{"Sec-Fetch-Site": {"cross-site"}}); w.Code != http.StatusForbidden {
 		t.Fatalf("a cross-site write = %d %s, want 403", w.Code, w.Body)
 	}
 	pg := p.scrape(t)
-	refused := map[string]string{"method": "PUT", "route": "/api/v1/log-level", "code": "403", "refusal": ""}
+	refused := map[string]string{"method": "PUT", "route": "/api/log-level", "code": "403", "refusal": ""}
 	pg.want(t, "a refused cross-site write", seriesHTTPRequests, refused, 1)
-	if w := p.gated(t, owner, http.MethodGet, "/api/v1/no-such-row", nil, nil); w.Code != http.StatusNotFound {
-		t.Fatalf("GET /api/v1/no-such-row = %d %s, want 404", w.Code, w.Body)
+	if w := p.gated(t, owner, http.MethodGet, "/api/no-such-row", nil, nil); w.Code != http.StatusNotFound {
+		t.Fatalf("GET /api/no-such-row = %d %s, want 404", w.Code, w.Body)
 	}
 	pg = p.scrape(t)
 	unmatched := map[string]string{"method": "GET", "route": "unmatched", "code": "404", "refusal": ""}
 	pg.want(t, "a path no row matches", seriesHTTPRequests, unmatched, 1)
-	if w := p.gated(t, owner, http.MethodGet, "//api/v1/library", nil, nil); w.Code != http.StatusBadRequest {
-		t.Fatalf("GET //api/v1/library = %d %s, want 400", w.Code, w.Body)
+	if w := p.gated(t, owner, http.MethodGet, "//api/library", nil, nil); w.Code != http.StatusBadRequest {
+		t.Fatalf("GET //api/library = %d %s, want 400", w.Code, w.Body)
 	}
 	pg = p.scrape(t)
 	nonCanonical := map[string]string{"method": "GET", "route": "unmatched", "code": "400", "refusal": "non_canonical_path"}

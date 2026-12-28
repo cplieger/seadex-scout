@@ -136,18 +136,18 @@ type countsRead struct {
 
 func (b *browser) library(t *testing.T, query string) libraryRead {
 	t.Helper()
-	resp, body := b.send(t, http.MethodGet, "/api/v1/library?"+query, nil, nil)
+	resp, body := b.send(t, http.MethodGet, "/api/library?"+query, nil, nil)
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /api/v1/library?%s = %d %s", query, resp.StatusCode, body)
+		t.Fatalf("GET /api/library?%s = %d %s", query, resp.StatusCode, body)
 	}
 	return decodeAs[libraryRead](t, "library.get", body)
 }
 
 func (b *browser) counts(t *testing.T, query string) countsRead {
 	t.Helper()
-	resp, body := b.send(t, http.MethodGet, "/api/v1/library/counts?"+query, nil, nil)
+	resp, body := b.send(t, http.MethodGet, "/api/library/counts?"+query, nil, nil)
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /api/v1/library/counts?%s = %d %s", query, resp.StatusCode, body)
+		t.Fatalf("GET /api/library/counts?%s = %d %s", query, resp.StatusCode, body)
 	}
 	return decodeAs[countsRead](t, "library.counts", body)
 }
@@ -214,8 +214,8 @@ func TestLibraryCountsMatchTheirLinks(t *testing.T) {
 	site.fullCheck(t)
 
 	mark := owner.library(t, "limit=1").Seq
-	if resp, body := owner.product(t, http.MethodPut, "/api/v1/me/last-seen", mustJSON(t, wire.LastSeenSet{Seq: wire.StoreSeq(mark)})); resp.StatusCode != http.StatusOK {
-		t.Fatalf("PUT /api/v1/me/last-seen = %d %s", resp.StatusCode, body)
+	if resp, body := owner.product(t, http.MethodPut, "/api/me/last-seen", mustJSON(t, wire.LastSeenSet{Seq: wire.StoreSeq(mark)})); resp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT /api/me/last-seen = %d %s", resp.StatusCode, body)
 	}
 
 	// After the mark: 101 now holds the best, 102 gets a newer best, 108
@@ -240,7 +240,7 @@ func TestLibraryCountsMatchTheirLinks(t *testing.T) {
 	if dismissed == nil {
 		t.Fatalf("entry %d's copy is not an upgrade to dismiss", dismissedEntry)
 	}
-	path := fmt.Sprintf("/api/v1/triage/dismissals/%d/%s", dismissed.ALID, dismissed.Arr)
+	path := fmt.Sprintf("/api/triage/dismissals/%d/%s", dismissed.ALID, dismissed.Arr)
 	if resp, body := owner.product(t, http.MethodPut, path, mustJSON(t, wire.DismissalSet{ReleaseKey: wire.ReleaseKey(dismissed.ReleaseKey)})); resp.StatusCode != http.StatusOK {
 		t.Fatalf("PUT %s = %d %s", path, resp.StatusCode, body)
 	}
@@ -294,9 +294,9 @@ func TestLibraryCountsMatchTheirLinks(t *testing.T) {
 		key, _ := owner.mintScoped(t, "reader", "read")
 		script := site.browser(t)
 		for _, q := range []string{"", "need=upgrade&seen=new", "seen=added"} {
-			resp, body := script.send(t, http.MethodGet, "/api/v1/library/counts?"+q, nil, bearer(key))
+			resp, body := script.send(t, http.MethodGet, "/api/library/counts?"+q, nil, bearer(key))
 			if resp.StatusCode != http.StatusOK {
-				t.Fatalf("GET /api/v1/library/counts?%s with the read key = %d %s", q, resp.StatusCode, body)
+				t.Fatalf("GET /api/library/counts?%s with the read key = %d %s", q, resp.StatusCode, body)
 			}
 			if got, want := decodeAs[countsRead](t, "library.counts", body), owner.counts(t, q); !countsEqual(got, want) {
 				t.Errorf("?%s: the read key's counts %+v, the session's %+v", q, got, want)

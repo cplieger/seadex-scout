@@ -20,7 +20,7 @@ func TestHostRefusalLogsOneWarn(t *testing.T) {
 		server               func(*slog.Logger) *Server
 	}{
 		{"a UI route", "/library", hostNotAllowedMessage, plain},
-		{"an API route", "/api/v1/openapi.json", hostNotAllowedMessage, plain},
+		{"an API route", "/api/openapi.json", hostNotAllowedMessage, plain},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			log, rec := capture.New()
@@ -79,7 +79,7 @@ func TestHostRefusalLogsOneWarn(t *testing.T) {
 		log, rec := capture.New()
 		h := plain(log).Handler()
 		for _, host := range []string{"192.0.2.10:9118", "localhost:9118", "seadex.example.com"} {
-			serve(h, http.MethodGet, host, "/api/v1/openapi.json", nil)
+			serve(h, http.MethodGet, host, "/api/openapi.json", nil)
 		}
 		if n := rec.CountExact(hostRefusalLine); n != 0 {
 			t.Errorf("admitted requests logged %d refusals", n)

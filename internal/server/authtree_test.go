@@ -72,7 +72,7 @@ func TestMountAuth(t *testing.T) {
 			}
 		}
 	})
-	for _, path := range []string{"/invite", "/recover", "/api/v1/auth/users"} {
+	for _, path := range []string{"/invite", "/recover", "/api/auth/users"} {
 		t.Run(strings.ReplaceAll(path, "/", "_")+" answers 404", func(t *testing.T) {
 			w := serve(s.Handler(), http.MethodGet, "192.0.2.10:9118", path, nil)
 			if env := decodeEnvelope(t, w.Body); w.Code != http.StatusNotFound || env.Code != wire.CodeNotFound {
@@ -86,7 +86,7 @@ func TestMountAuthRefusesEveryCase(t *testing.T) {
 	tree := fixtureAuthTree(AuthErrorWriter(slog.New(slog.DiscardHandler)))
 	tree.Routes = slices.DeleteFunc(tree.Routes, func(r accesshttp.Route) bool { return r.Name == "authMe" })
 	tree.Routes = append(tree.Routes, accesshttp.Route{
-		Name: "authLater", Method: http.MethodGet, Path: "/api/v1/auth/later", Handler: http.NotFoundHandler(),
+		Name: "authLater", Method: http.MethodGet, Path: "/api/auth/later", Handler: http.NotFoundHandler(),
 	})
 	var buf bytes.Buffer
 	_, err := New(&Config{Log: slog.New(slog.NewTextHandler(&buf, nil)), Auth: tree, Deps: Deps{}})
@@ -105,7 +105,7 @@ func TestMountAuthRefusesEveryCase(t *testing.T) {
 
 func TestNoAuthTreeAnswersUnavailable(t *testing.T) {
 	s, _ := testServer(t, &Config{})
-	for _, target := range []string{"/api/v1/auth/me", "/api/v1/auth/state"} {
+	for _, target := range []string{"/api/auth/me", "/api/auth/state"} {
 		w := serve(s.Handler(), http.MethodGet, "192.0.2.10:9118", target, nil)
 		env := decodeEnvelope(t, w.Body)
 		if w.Code != http.StatusServiceUnavailable || env.Code != wire.CodeAuthUnavailable || w.Header().Get("Retry-After") == "" {

@@ -92,7 +92,7 @@ func (c *credentials) session(ctx context.Context) (access.Principal, error) {
 	if err := c.store.CreateSession(ctx, &s); err != nil {
 		return access.Principal{}, err
 	}
-	r := httptest.NewRequestWithContext(ctx, http.MethodGet, "https://scout.example/api/v1/bootstrap", http.NoBody)
+	r := httptest.NewRequestWithContext(ctx, http.MethodGet, "https://scout.example/api/bootstrap", http.NoBody)
 	cookie := c.auth.Cookie()
 	r.AddCookie(&http.Cookie{Name: cookie.CookieName(), Value: token.Reveal()})
 	return c.auth.Authenticate(r)
@@ -116,7 +116,7 @@ func (c *credentials) labelledKey(ctx context.Context, label string, scopes ...s
 	if err := c.store.CreateAPIKey(ctx, &k); err != nil {
 		return access.Principal{}, err
 	}
-	r := httptest.NewRequestWithContext(ctx, http.MethodGet, "https://scout.example/api/v1/bootstrap", http.NoBody)
+	r := httptest.NewRequestWithContext(ctx, http.MethodGet, "https://scout.example/api/bootstrap", http.NoBody)
 	r.Header.Set("Authorization", "Bearer "+g.Plaintext.Reveal())
 	return c.auth.Authenticate(r)
 }

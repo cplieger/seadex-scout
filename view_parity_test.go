@@ -317,9 +317,9 @@ func TestViewMatchesV2Report(t *testing.T) {
 			w, ok := answered[view.Key{Arr: c.Arr, AniListID: c.AniListID}]
 			switch {
 			case !ok:
-				t.Errorf("GET /api/v1/library: %s (%s %d) not answered, want verdict %s action %s", c.Title, c.Arr, c.AniListID, c.Verdict, want)
+				t.Errorf("GET /api/library: %s (%s %d) not answered, want verdict %s action %s", c.Title, c.Arr, c.AniListID, c.Verdict, want)
 			case string(w.Verdict) != c.Verdict || string(w.Action) != want:
-				t.Errorf("GET /api/v1/library: %s (%s %d) = verdict %s action %s, want v2's %s %s", c.Title, c.Arr, c.AniListID, w.Verdict, w.Action, c.Verdict, want)
+				t.Errorf("GET /api/library: %s (%s %d) = verdict %s action %s, want v2's %s %s", c.Title, c.Arr, c.AniListID, w.Verdict, w.Action, c.Verdict, want)
 			}
 		}
 	})

@@ -67,8 +67,8 @@ func frierenGrab(id int, at time.Time) grablog.Download {
 func (f *readsFixture) activityPage(t *testing.T, query string) wire.Activity {
 	t.Helper()
 	var p wire.Activity
-	if w := f.get(t, "/api/v1/activity?"+query, &p); w.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/activity?%s = %d %s", query, w.Code, w.Body)
+	if w := f.get(t, "/api/activity?"+query, &p); w.Code != http.StatusOK {
+		t.Fatalf("GET /api/activity?%s = %d %s", query, w.Code, w.Body)
 	}
 	return p
 }
@@ -127,7 +127,7 @@ func TestActivityRead(t *testing.T) {
 		}
 	})
 	t.Run("no passkey crosses", func(t *testing.T) {
-		w := f.get(t, "/api/v1/activity", nil)
+		w := f.get(t, "/api/activity", nil)
 		if strings.Contains(w.Body.String(), passkeySentinel) {
 			t.Errorf("the answer carries the passkey: %s", w.Body)
 		}
@@ -212,7 +212,7 @@ func TestActivityRefusals(t *testing.T) {
 		"page=2":         wire.CodeBadQuery,
 	} {
 		t.Run(query, func(t *testing.T) {
-			w := f.get(t, "/api/v1/activity?"+query, nil)
+			w := f.get(t, "/api/activity?"+query, nil)
 			if w.Code != http.StatusBadRequest {
 				t.Fatalf("= %d %s, want 400", w.Code, w.Body)
 			}

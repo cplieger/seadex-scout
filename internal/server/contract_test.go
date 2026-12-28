@@ -188,105 +188,105 @@ func productCases(t *testing.T, f *readsFixture, dropped uint64) []productCase {
 		add(row, want, as, http.MethodGet, target, "", "")
 	}
 
-	get("meta.openapi", "", nil, "/api/v1/openapi.json")
-	keyed := httptest.NewRequest(http.MethodGet, "/api/v1/openapi.json", nil)
+	get("meta.openapi", "", nil, "/api/openapi.json")
+	keyed := httptest.NewRequest(http.MethodGet, "/api/openapi.json", nil)
 	keyed.Header.Set("Idempotency-Key", "contract-1")
 	out = append(out, productCase{row: "meta.openapi", want: codeKeyUnsupported, req: keyed})
 
 	for _, read := range []struct{ row, target string }{
-		{"bootstrap.get", "/api/v1/bootstrap"},
-		{"library.get", "/api/v1/library"},
-		{"feed.get", "/api/v1/feed"},
-		{"health.list", "/api/v1/health"},
-		{"tags.list", "/api/v1/tags"},
-		{"arr_tags.list", "/api/v1/arr-tags"},
-		{"overrides.list", "/api/v1/overrides"},
-		{"overrides.export", "/api/v1/overrides/export"},
+		{"bootstrap.get", "/api/bootstrap"},
+		{"library.get", "/api/library"},
+		{"feed.get", "/api/feed"},
+		{"health.list", "/api/health"},
+		{"tags.list", "/api/tags"},
+		{"arr_tags.list", "/api/arr-tags"},
+		{"overrides.list", "/api/overrides"},
+		{"overrides.export", "/api/overrides/export"},
 	} {
 		get(read.row, "", readKey, read.target)
 		get(read.row, wire.CodeAuthRequired, nil, read.target)
 	}
-	get("entries.get", "", owner, "/api/v1/entries/"+al)
-	get("entries.get", wire.CodeNotFound, owner, "/api/v1/entries/9")
-	get("activity.list", "", owner, "/api/v1/activity")
-	get("activity.list", wire.CodeBadQuery, owner, "/api/v1/activity?kind=nope")
-	get("library.counts", "", readKey, "/api/v1/library/counts")
-	get("library.counts", wire.CodeBadQuery, owner, "/api/v1/library/counts?need=nope")
-	get("library.export", "", readKey, "/api/v1/library/export?format=csv")
-	get("library.export", wire.CodeBadQuery, owner, "/api/v1/library/export")
-	get("releases.list", "", owner, "/api/v1/releases")
-	get("releases.list", wire.CodeBadQuery, owner, "/api/v1/releases?status=nope")
-	get("health.get", "", owner, "/api/v1/health/store")
-	get("health.get", wire.CodeNotFound, owner, "/api/v1/health/arr:nope")
-	get("settings.get", "", owner, "/api/v1/settings/checks")
-	get("settings.get", wire.CodeNotFound, owner, "/api/v1/settings/nope")
-	get("feed_keys.list", "", adminKey, "/api/v1/feed/keys")
-	get("feed_keys.list", wire.CodeAuthScopeRequired, readKey, "/api/v1/feed/keys")
+	get("entries.get", "", owner, "/api/entries/"+al)
+	get("entries.get", wire.CodeNotFound, owner, "/api/entries/9")
+	get("activity.list", "", owner, "/api/activity")
+	get("activity.list", wire.CodeBadQuery, owner, "/api/activity?kind=nope")
+	get("library.counts", "", readKey, "/api/library/counts")
+	get("library.counts", wire.CodeBadQuery, owner, "/api/library/counts?need=nope")
+	get("library.export", "", readKey, "/api/library/export?format=csv")
+	get("library.export", wire.CodeBadQuery, owner, "/api/library/export")
+	get("releases.list", "", owner, "/api/releases")
+	get("releases.list", wire.CodeBadQuery, owner, "/api/releases?status=nope")
+	get("health.get", "", owner, "/api/health/store")
+	get("health.get", wire.CodeNotFound, owner, "/api/health/arr:nope")
+	get("settings.get", "", owner, "/api/settings/checks")
+	get("settings.get", wire.CodeNotFound, owner, "/api/settings/nope")
+	get("feed_keys.list", "", adminKey, "/api/feed/keys")
+	get("feed_keys.list", wire.CodeAuthScopeRequired, readKey, "/api/feed/keys")
 
-	add("feed_keys.create", "", owner, http.MethodPost, "/api/v1/feed/keys", "", `{"name":"laptop"}`)
-	add("feed_keys.create", wire.CodeFeedKeyNameTaken, owner, http.MethodPost, "/api/v1/feed/keys", "", `{"name":"Laptop"}`)
-	add("feed_keys.rename", "", owner, http.MethodPatch, "/api/v1/feed/keys/1", "", `{"name":"desk"}`)
-	add("feed_keys.rename", wire.CodeNotFound, owner, http.MethodPatch, "/api/v1/feed/keys/9", "", `{"name":"desk"}`)
-	add("feed_keys.revoke", "", owner, http.MethodDelete, "/api/v1/feed/keys/1", "", "")
-	add("feed_keys.revoke", wire.CodeNotFound, owner, http.MethodDelete, "/api/v1/feed/keys/9", "", "")
+	add("feed_keys.create", "", owner, http.MethodPost, "/api/feed/keys", "", `{"name":"laptop"}`)
+	add("feed_keys.create", wire.CodeFeedKeyNameTaken, owner, http.MethodPost, "/api/feed/keys", "", `{"name":"Laptop"}`)
+	add("feed_keys.rename", "", owner, http.MethodPatch, "/api/feed/keys/1", "", `{"name":"desk"}`)
+	add("feed_keys.rename", wire.CodeNotFound, owner, http.MethodPatch, "/api/feed/keys/9", "", `{"name":"desk"}`)
+	add("feed_keys.revoke", "", owner, http.MethodDelete, "/api/feed/keys/1", "", "")
+	add("feed_keys.revoke", wire.CodeNotFound, owner, http.MethodDelete, "/api/feed/keys/9", "", "")
 
-	add("passes.start", "", owner, http.MethodPost, "/api/v1/passes", "", `{"kind":"tick"}`)
-	add("passes.start", wire.CodeJobRunning, owner, http.MethodPost, "/api/v1/passes", "", `{"kind":"tick"}`)
-	add("passes.cancel", "", owner, http.MethodDelete, "/api/v1/passes/"+strconv.FormatUint(dropped, 10), "", "")
-	add("passes.cancel", wire.CodePassNotFound, owner, http.MethodDelete, "/api/v1/passes/999", "", "")
-	add("entries.recheck", "", owner, http.MethodPost, "/api/v1/entries/"+al+"/recheck", "", "")
-	add("entries.recheck", wire.CodeNotFound, owner, http.MethodPost, "/api/v1/entries/9/recheck", "", "")
-	add("entries.verify", "", owner, http.MethodPost, "/api/v1/entries/"+al+"/verify", "", "")
-	add("entries.verify", wire.CodeNotFound, owner, http.MethodPost, "/api/v1/entries/9/verify", "", "")
+	add("passes.start", "", owner, http.MethodPost, "/api/passes", "", `{"kind":"tick"}`)
+	add("passes.start", wire.CodeJobRunning, owner, http.MethodPost, "/api/passes", "", `{"kind":"tick"}`)
+	add("passes.cancel", "", owner, http.MethodDelete, "/api/passes/"+strconv.FormatUint(dropped, 10), "", "")
+	add("passes.cancel", wire.CodePassNotFound, owner, http.MethodDelete, "/api/passes/999", "", "")
+	add("entries.recheck", "", owner, http.MethodPost, "/api/entries/"+al+"/recheck", "", "")
+	add("entries.recheck", wire.CodeNotFound, owner, http.MethodPost, "/api/entries/9/recheck", "", "")
+	add("entries.verify", "", owner, http.MethodPost, "/api/entries/"+al+"/verify", "", "")
+	add("entries.verify", wire.CodeNotFound, owner, http.MethodPost, "/api/entries/9/verify", "", "")
 
-	dismissal := "/api/v1/triage/dismissals/" + al + "/radarr"
+	dismissal := "/api/triage/dismissals/" + al + "/radarr"
 	key := `{"release_key":"` + radarrKey + `"}`
 	item := `{"release_key":"` + radarrKey + `","arr":"radarr","al_id":` + al + `}`
 	restore := `{"arr":"radarr","al_id":` + al + `}`
 	add("dismissals.set", "", owner, http.MethodPut, dismissal, "", key)
-	add("dismissals.set", wire.CodeNotFound, owner, http.MethodPut, "/api/v1/triage/dismissals/9/radarr", "", key)
+	add("dismissals.set", wire.CodeNotFound, owner, http.MethodPut, "/api/triage/dismissals/9/radarr", "", key)
 	add("dismissals.clear", "", owner, http.MethodDelete, dismissal, "", "")
 	add("dismissals.clear", wire.CodeAuthScopeRequired, readKey, http.MethodDelete, dismissal, "", "")
-	add("dismissals.bulk_set", "", owner, http.MethodPost, "/api/v1/triage/dismissals", "", `{"items":[`+item+`]}`)
-	add("dismissals.bulk_set", wire.CodeDuplicateItem, owner, http.MethodPost, "/api/v1/triage/dismissals", "", `{"items":[`+item+`,`+item+`]}`)
-	add("dismissals.bulk_clear", "", owner, http.MethodPost, "/api/v1/triage/dismissals/restore", "", `{"items":[`+restore+`]}`)
-	add("dismissals.bulk_clear", wire.CodeDuplicateItem, owner, http.MethodPost, "/api/v1/triage/dismissals/restore", "", `{"items":[`+restore+`,`+restore+`]}`)
-	ignore := "/api/v1/settings/filters/ignore/" + al
+	add("dismissals.bulk_set", "", owner, http.MethodPost, "/api/triage/dismissals", "", `{"items":[`+item+`]}`)
+	add("dismissals.bulk_set", wire.CodeDuplicateItem, owner, http.MethodPost, "/api/triage/dismissals", "", `{"items":[`+item+`,`+item+`]}`)
+	add("dismissals.bulk_clear", "", owner, http.MethodPost, "/api/triage/dismissals/restore", "", `{"items":[`+restore+`]}`)
+	add("dismissals.bulk_clear", wire.CodeDuplicateItem, owner, http.MethodPost, "/api/triage/dismissals/restore", "", `{"items":[`+restore+`,`+restore+`]}`)
+	ignore := "/api/settings/filters/ignore/" + al
 	add("ignore.set", "", owner, http.MethodPut, ignore, "", "")
 	add("ignore.set", wire.CodeAuthScopeRequired, readKey, http.MethodPut, ignore, "", "")
 	add("ignore.clear", "", owner, http.MethodDelete, ignore, "", "")
 	add("ignore.clear", wire.CodeAuthScopeRequired, readKey, http.MethodDelete, ignore, "", "")
-	add("last_seen.set", "", owner, http.MethodPut, "/api/v1/me/last-seen", "", `{"seq":1}`)
-	add("last_seen.set", codeInvalidBody, owner, http.MethodPut, "/api/v1/me/last-seen", "", `{"seq":"1"}`)
-	add("last_seen.set", "", owner, http.MethodPut, "/api/v1/me/last-seen", "", `{"seq":2}`)
-	add("last_seen.undo", wire.CodeStaleVersion, owner, http.MethodPost, "/api/v1/me/last-seen/undo", "", `{"undo_of":999}`)
-	add("last_seen.undo", "", owner, http.MethodPost, "/api/v1/me/last-seen/undo", "", `{"undo_of":2}`)
+	add("last_seen.set", "", owner, http.MethodPut, "/api/me/last-seen", "", `{"seq":1}`)
+	add("last_seen.set", codeInvalidBody, owner, http.MethodPut, "/api/me/last-seen", "", `{"seq":"1"}`)
+	add("last_seen.set", "", owner, http.MethodPut, "/api/me/last-seen", "", `{"seq":2}`)
+	add("last_seen.undo", wire.CodeStaleVersion, owner, http.MethodPost, "/api/me/last-seen/undo", "", `{"undo_of":999}`)
+	add("last_seen.undo", "", owner, http.MethodPost, "/api/me/last-seen/undo", "", `{"undo_of":2}`)
 
-	add("settings.save", "", owner, http.MethodPut, "/api/v1/settings/checks", f.tag(0), checksBody)
-	add("settings.save", wire.CodeStaleVersion, owner, http.MethodPut, "/api/v1/settings/checks", f.tag(0), checksBody)
-	add("settings.test_connection", "", adminKey, http.MethodPost, "/api/v1/settings/connections/sonarr/test", "", `{}`)
-	add("settings.test_connection", wire.CodePersonRequired, adminKey, http.MethodPost, "/api/v1/settings/connections/radarr/test", "", `{"url":"http://other.test"}`)
-	add("settings.log_level", "", owner, http.MethodPut, "/api/v1/log-level", "", `{"level":"debug"}`)
-	add("settings.log_level", codeInvalidBody, owner, http.MethodPut, "/api/v1/log-level", "", `{"level":"loud"}`)
+	add("settings.save", "", owner, http.MethodPut, "/api/settings/checks", f.tag(0), checksBody)
+	add("settings.save", wire.CodeStaleVersion, owner, http.MethodPut, "/api/settings/checks", f.tag(0), checksBody)
+	add("settings.test_connection", "", adminKey, http.MethodPost, "/api/settings/connections/sonarr/test", "", `{}`)
+	add("settings.test_connection", wire.CodePersonRequired, adminKey, http.MethodPost, "/api/settings/connections/radarr/test", "", `{"url":"http://other.test"}`)
+	add("settings.log_level", "", owner, http.MethodPut, "/api/log-level", "", `{"level":"debug"}`)
+	add("settings.log_level", codeInvalidBody, owner, http.MethodPut, "/api/log-level", "", `{"level":"loud"}`)
 	display := `{"columns":[],"include_alt_upgrades":false,"shortcuts_off":false}`
-	add("display.save", "", owner, http.MethodPut, "/api/v1/me/display", f.tag(0), display)
-	add("display.save", wire.CodeIfMatchRequired, owner, http.MethodPut, "/api/v1/me/display", "", display)
-	add("store.verify", "", owner, http.MethodPost, "/api/v1/store/verify", "", "")
-	add("store.verify", wire.CodeAuthScopeRequired, operateKey, http.MethodPost, "/api/v1/store/verify", "", "")
-	add("store.verify", "", adminKey, http.MethodPost, "/api/v1/store/verify", "", "")
-	get("store.backup", "", owner, "/api/v1/store/backup")
-	get("store.backup", wire.CodePersonRequired, adminKey, "/api/v1/store/backup")
+	add("display.save", "", owner, http.MethodPut, "/api/me/display", f.tag(0), display)
+	add("display.save", wire.CodeIfMatchRequired, owner, http.MethodPut, "/api/me/display", "", display)
+	add("store.verify", "", owner, http.MethodPost, "/api/store/verify", "", "")
+	add("store.verify", wire.CodeAuthScopeRequired, operateKey, http.MethodPost, "/api/store/verify", "", "")
+	add("store.verify", "", adminKey, http.MethodPost, "/api/store/verify", "", "")
+	get("store.backup", "", owner, "/api/store/backup")
+	get("store.backup", wire.CodePersonRequired, adminKey, "/api/store/backup")
 
-	override := "/api/v1/overrides/" + al
+	override := "/api/overrides/" + al
 	record := `{"record":{"anilist_id":` + al + `,"tvdb_id":424536,"season_tvdb":1}}`
 	add("overrides.preview", "", owner, http.MethodPost, override+"/preview", "", record)
 	add("overrides.preview", wire.CodeOverridesInvalid, owner, http.MethodPost, override+"/preview", "", `{"record":{"anilist_id":1}}`)
 	add("overrides.save", "", owner, http.MethodPut, override, f.tag(1), record)
 	add("overrides.save", wire.CodeStaleVersion, owner, http.MethodPut, override, f.tag(1), record)
-	add("overrides.delete", wire.CodeNotFound, owner, http.MethodDelete, "/api/v1/overrides/9", f.tag(1), "")
+	add("overrides.delete", wire.CodeNotFound, owner, http.MethodDelete, "/api/overrides/9", f.tag(1), "")
 	add("overrides.delete", "", owner, http.MethodDelete, override, f.tag(2), "")
-	add("overrides.import", "", owner, http.MethodPost, "/api/v1/overrides/import", "", importJSON(`[`+akiraRecord+`]`, false, false))
-	add("overrides.import", wire.CodeOverridesInvalid, owner, http.MethodPost, "/api/v1/overrides/import", "", importJSON(`{"anilist_id":1}`, false, false))
+	add("overrides.import", "", owner, http.MethodPost, "/api/overrides/import", "", importJSON(`[`+akiraRecord+`]`, false, false))
+	add("overrides.import", wire.CodeOverridesInvalid, owner, http.MethodPost, "/api/overrides/import", "", importJSON(`{"anilist_id":1}`, false, false))
 	return out
 }
 

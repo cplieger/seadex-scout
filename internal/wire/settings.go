@@ -22,14 +22,14 @@ type PartSettings struct {
 	Version     RowVersion             `json:"version"`
 }
 
-// Settings is GET /api/v1/settings/{part}'s answer.
+// Settings is GET /api/settings/{part}'s answer.
 type Settings struct {
 	PartSettings
 	Envelope
 }
 
 // SettingsSaved answers a settings save: the part as GET
-// /api/v1/settings/{part} then answers it, and on a save that re-judged, how
+// /api/settings/{part} then answers it, and on a save that re-judged, how
 // many copies changed and the seq those copies carry as their state_seq.
 type SettingsSaved struct {
 	Changed *Count    `json:"changed,omitempty"`
@@ -37,7 +37,7 @@ type SettingsSaved struct {
 	PartSettings
 }
 
-// SettingsSave is PUT /api/v1/settings/{part}'s body: the whole part the path
+// SettingsSave is PUT /api/settings/{part}'s body: the whole part the path
 // names, in the field of that name, and no other field.
 type SettingsSave struct {
 	Connections *ConnectionsSave `json:"connections,omitempty"`
@@ -103,12 +103,12 @@ type OIDCSave struct {
 	Enabled           bool     `json:"enabled"`
 }
 
-// LogLevelSet is PUT /api/v1/log-level's body.
+// LogLevelSet is PUT /api/log-level's body.
 type LogLevelSet struct {
 	Level LogLevel `json:"level"`
 }
 
-// StoreVerify answers POST /api/v1/store/verify: each fault a read of the
+// StoreVerify answers POST /api/store/verify: each fault a read of the
 // whole store found, none in a sound one. The check repairs nothing.
 type StoreVerify struct {
 	Faults []string `json:"faults"`

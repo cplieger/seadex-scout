@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// Overrides is GET /api/v1/overrides' answer: every override, by AniList id.
+// Overrides is GET /api/overrides' answer: every override, by AniList id.
 type Overrides struct {
 	Overrides []OverrideRow `json:"overrides"`
 	Envelope
@@ -25,7 +25,7 @@ type OverrideBody struct {
 	Record json.RawMessage `json:"record"`
 }
 
-// OverrideSaved is PUT /api/v1/overrides/{al_id}'s answer: the override's new
+// OverrideSaved is PUT /api/overrides/{al_id}'s answer: the override's new
 // version, tag and saved-at time, the copies its re-judge changed, and seq,
 // the state_seq they carry (0 when it judged nothing).
 type OverrideSaved struct {
@@ -36,14 +36,14 @@ type OverrideSaved struct {
 	Seq     StoreSeq   `json:"seq"`
 }
 
-// OverrideRemoved is DELETE /api/v1/overrides/{al_id}'s answer: the copies the
+// OverrideRemoved is DELETE /api/overrides/{al_id}'s answer: the copies the
 // removal's re-judge changed and the state_seq they carry.
 type OverrideRemoved struct {
 	Changed Count    `json:"changed"`
 	Seq     StoreSeq `json:"seq"`
 }
 
-// OverridePreview is POST /api/v1/overrides/{al_id}/preview's answer: each of
+// OverridePreview is POST /api/overrides/{al_id}/preview's answer: each of
 // the entry's copies whose judgement the draft changes, by arr; none when
 // the draft changes nothing.
 type OverridePreview struct {
@@ -74,7 +74,7 @@ type CopyJudgement struct {
 	Item         SafeInt      `json:"item"`
 }
 
-// OverridesImport is POST /api/v1/overrides/import's body: an overrides.json
+// OverridesImport is POST /api/overrides/import's body: an overrides.json
 // file, whether it replaces every override rather than merging by AniList
 // id, and whether to answer its counts without writing.
 type OverridesImport struct {

@@ -16,7 +16,7 @@ import (
 // Sec-Fetch-Site, as a browser without Fetch Metadata sends it.
 func (p *passHarness) originWrite(t *testing.T, origin string) *httptest.ResponseRecorder {
 	t.Helper()
-	r := p.request(t, p.ownerSession(t, time.Now()), http.MethodPut, "/api/v1/log-level", []byte(`{"level":"debug"}`))
+	r := p.request(t, p.ownerSession(t, time.Now()), http.MethodPut, "/api/log-level", []byte(`{"level":"debug"}`))
 	r.Header.Del("Sec-Fetch-Site")
 	r.Header.Set("Origin", origin)
 	return p.serveDaemon(r)
@@ -47,7 +47,7 @@ func TestPublicURLOriginFollowsTheSecuritySave(t *testing.T) {
 func TestPasswordSignInNamesItsOrigin(t *testing.T) {
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
 	p.owner(t)
-	r := httptest.NewRequest(http.MethodPost, "https://192.0.2.10:9118/api/v1/auth/login/password",
+	r := httptest.NewRequest(http.MethodPost, "https://192.0.2.10:9118/api/auth/login/password",
 		strings.NewReader(`{"username":"owner","password":"`+harnessOwnerPassword+`"}`))
 	r.Header.Set("Content-Type", "application/json")
 	w := p.serveDaemon(r)

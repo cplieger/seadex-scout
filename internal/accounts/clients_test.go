@@ -22,7 +22,7 @@ func testClients() *clients {
 
 func request(t *testing.T, remote string, header ...string) *http.Request {
 	t.Helper()
-	r, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://localhost:9118/api/v1/auth/setup", http.NoBody)
+	r, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://localhost:9118/api/auth/setup", http.NoBody)
 	if err != nil {
 		t.Fatal(err)
 	}

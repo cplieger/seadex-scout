@@ -33,7 +33,7 @@ func (k *ReleaseKey) UnmarshalText(text []byte) error {
 // Refusal is the field code the binder answers for a ReleaseKey it refuses.
 func (ReleaseKey) Refusal() string { return string(CodeBadReleaseKey) }
 
-// DismissalSet is PUT /api/v1/triage/dismissals/{al_id}/{arr}'s body: the copy's
+// DismissalSet is PUT /api/triage/dismissals/{al_id}/{arr}'s body: the copy's
 // release_key as the screen showed it.
 type DismissalSet struct {
 	ReleaseKey ReleaseKey `json:"release_key"`
@@ -52,7 +52,7 @@ type DismissalItems []DismissalItem
 // Count bounds a bulk dismiss for the generated decoder and the binder.
 func (DismissalItems) Count() (lo, hi int) { return 1, 500 }
 
-// DismissalBulkSet is POST /api/v1/triage/dismissals's body, each copy listed
+// DismissalBulkSet is POST /api/triage/dismissals's body, each copy listed
 // once.
 type DismissalBulkSet struct {
 	Items DismissalItems `json:"items"`
@@ -70,7 +70,7 @@ type RestoreItems []RestoreItem
 // Count bounds a bulk Show again for the generated decoder and the binder.
 func (RestoreItems) Count() (lo, hi int) { return 1, 500 }
 
-// DismissalBulkClear is POST /api/v1/triage/dismissals/restore's body, each
+// DismissalBulkClear is POST /api/triage/dismissals/restore's body, each
 // copy listed once.
 type DismissalBulkClear struct {
 	Items RestoreItems `json:"items"`
@@ -121,12 +121,12 @@ type StoreSeq int64
 // Range bounds a StoreSeq for the generated decoder and the server's binder.
 func (StoreSeq) Range() (lo, hi int64) { return 0, jsonx.MaxSafeInteger }
 
-// LastSeenSet is PUT /api/v1/me/last-seen's body: the tab's view cursor.
+// LastSeenSet is PUT /api/me/last-seen's body: the tab's view cursor.
 type LastSeenSet struct {
 	Seq StoreSeq `json:"seq"`
 }
 
-// LastSeenUndo is POST /api/v1/me/last-seen/undo's body: the seq this tab's
+// LastSeenUndo is POST /api/me/last-seen/undo's body: the seq this tab's
 // mark set.
 type LastSeenUndo struct {
 	UndoOf StoreSeq `json:"undo_of"`

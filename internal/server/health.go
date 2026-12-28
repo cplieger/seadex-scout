@@ -19,7 +19,7 @@ var (
 	credentialsComponent = healthstate.ComponentID(healthstate.KindCredentials, "")
 )
 
-// HealthList answers GET /api/v1/health: every stored component, every component nothing stored that its gate's state judges, the
+// HealthList answers GET /api/health: every stored component, every component nothing stored that its gate's state judges, the
 // store's component, the notices and the executor's work.
 func (rd *Reads) HealthList(ctx context.Context, _ httpwire.Call[none, none, none, none]) (wire.Health, error) {
 	out := wire.Health{Components: []wire.Component{}, Notices: []wire.Notice{}, Work: rd.work()}

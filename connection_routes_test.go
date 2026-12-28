@@ -13,7 +13,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
-func connectionTestPath(arr string) string { return "/api/v1/settings/connections/" + arr + "/test" }
+func connectionTestPath(arr string) string { return "/api/settings/connections/" + arr + "/test" }
 
 // testConnection is a connection test of arr as c with body.
 func (p *passHarness) testConnection(t *testing.T, c credential, arr, body string) (int, wire.ConnectionCheck, gateEnvelope) {
@@ -25,11 +25,11 @@ func (p *passHarness) testConnection(t *testing.T, c credential, arr, body strin
 	return w.Code, decodeAnswer[wire.ConnectionCheck](t, "the connection test", w, http.StatusOK), gateEnvelope{}
 }
 
-// keyVerdict is the named secret's line in GET /api/v1/health/credentials.
+// keyVerdict is the named secret's line in GET /api/health/credentials.
 func (p *passHarness) keyVerdict(t *testing.T, c credential, name settings.SecretName) wire.CredentialSecret {
 	t.Helper()
 	var d wire.HealthDetail
-	p.readAPI(t, c, "/api/v1/health/credentials", &d)
+	p.readAPI(t, c, "/api/health/credentials", &d)
 	if d.Credentials != nil {
 		for i := range d.Credentials.Secrets {
 			if s := d.Credentials.Secrets[i]; isSecret(&s, name) {
@@ -220,7 +220,7 @@ func TestConnectionTestSendsTheKeySavedWithItsURL(t *testing.T) {
 	got := p.getPart(t, owner, settings.PartConnections)
 	c := connectionsSave(got.Connections)
 	c.Sonarr.URL, c.Sonarr.APIKey = moved.sonarr.URL, new(rotated)
-	if w := p.putVersioned(t, owner, "/api/v1/settings/connections", uint64(got.Version), partBody(t, settings.PartConnections, c)); w.Code != http.StatusOK {
+	if w := p.putVersioned(t, owner, "/api/settings/connections", uint64(got.Version), partBody(t, settings.PartConnections, c)); w.Code != http.StatusOK {
 		t.Fatalf("the save = %d %s, want 200", w.Code, w.Body)
 	}
 	conn, err := p.c.fetch.TestConnection(t.Context(), read, read.URL, 5*time.Second)

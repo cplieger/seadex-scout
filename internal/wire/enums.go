@@ -653,7 +653,7 @@ func (SecretChange) Values() []string {
 	return []string{string(SecretKept), string(SecretReplaced), string(SecretCleared)}
 }
 
-// LogLevel is the log's level, as PUT /api/v1/log-level sets it until
+// LogLevel is the log's level, as PUT /api/log-level sets it until
 // the next restart.
 type LogLevel string
 

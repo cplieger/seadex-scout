@@ -30,7 +30,7 @@ func TestWatchShowsArrTextThroughTheRule(t *testing.T) {
 	grab := func() *wire.GrabRecord {
 		t.Helper()
 		var log wire.Activity
-		p.readAPI(t, owner, "/api/v1/activity?kind=grab", &log)
+		p.readAPI(t, owner, "/api/activity?kind=grab", &log)
 		if len(log.Items) != 1 || log.Items[0].Grab == nil {
 			t.Fatalf("the activity log's grabs = %+v, want the one of dl-1", log.Items)
 		}

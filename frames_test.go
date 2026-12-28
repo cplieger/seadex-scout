@@ -195,10 +195,10 @@ func TestFramesNameEveryChange(t *testing.T) {
 		}},
 		{name: "Show again", do: func() { call(http.MethodDelete, dismissalPath(dismissed), "", http.StatusNoContent) }},
 		{name: "Mark all seen", do: func() {
-			call(http.MethodPut, "/api/v1/me/last-seen", fmt.Sprintf(`{"seq":%d}`, p.seqHead(t)), http.StatusOK)
+			call(http.MethodPut, "/api/me/last-seen", fmt.Sprintf(`{"seq":%d}`, p.seqHead(t)), http.StatusOK)
 		}},
-		{name: "an ignored entry", do: func() { call(http.MethodPut, "/api/v1/settings/filters/ignore/3", "", http.StatusOK) }},
-		{name: "an entry no longer ignored", do: func() { call(http.MethodDelete, "/api/v1/settings/filters/ignore/3", "", http.StatusOK) }},
+		{name: "an ignored entry", do: func() { call(http.MethodPut, "/api/settings/filters/ignore/3", "", http.StatusOK) }},
+		{name: "an entry no longer ignored", do: func() { call(http.MethodDelete, "/api/settings/filters/ignore/3", "", http.StatusOK) }},
 		{name: "a Filters save", do: func() { p.saveSettings(t, &settings.Filters{RequireDualAudio: true}) }},
 		{name: "a new Sonarr key", do: func() {
 			var conn settings.Connections
@@ -212,7 +212,7 @@ func TestFramesNameEveryChange(t *testing.T) {
 		{name: "an override", do: func() { p.saveOverride(t, 1001, movieOverride(1001, movedTMDB(1001))) }},
 		{name: "its removal", do: func() { p.removeOverride(t, 1001) }},
 		{name: "a new feed key", do: func() {
-			if err := json.Unmarshal(call(http.MethodPost, "/api/v1/feed/keys", string(nameBody("Sonarr")), http.StatusCreated), &key); err != nil {
+			if err := json.Unmarshal(call(http.MethodPost, "/api/feed/keys", string(nameBody("Sonarr")), http.StatusCreated), &key); err != nil {
 				t.Fatal(err)
 			}
 		}},
@@ -374,7 +374,7 @@ func TestFullGetPosition(t *testing.T) {
 		t.Helper()
 		for _, target := range targets {
 			var e wire.Envelope
-			p.readAPI(t, owner, "/api/v1"+target, &e)
+			p.readAPI(t, owner, "/api"+target, &e)
 			if p.wantPosition(t, target, &e); e.Seq == 0 || e.Wire != wire.Version || e.Build == "" {
 				t.Errorf("GET %s envelope = %+v, want a seq, wire %d and the build", target, e, wire.Version)
 			}
@@ -385,7 +385,7 @@ func TestFullGetPosition(t *testing.T) {
 	// library is the library with the dismissed copies, and whether k is one.
 	library := func(t *testing.T) (lib wire.Library, dismissed bool) {
 		t.Helper()
-		p.readAPI(t, owner, "/api/v1/library?dismissed=1&limit=200", &lib)
+		p.readAPI(t, owner, "/api/library?dismissed=1&limit=200", &lib)
 		id := fmt.Sprintf("%d:%s", k.AniListID, k.Arr)
 		return lib, slices.ContainsFunc(lib.Items, func(c wire.LibraryCopy) bool { return c.ID == id && c.Dismissal != nil })
 	}

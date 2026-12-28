@@ -64,7 +64,7 @@ func (sr *settingsRoutes) save(ctx context.Context, c httpwire.Call[wire.Setting
 	case !ok:
 		return wire.SettingsSaved{}, &httpwire.Error{Code: wire.CodeNotFound, Message: "no settings part has this name"}
 	case name == settings.PartDisplay:
-		return wire.SettingsSaved{}, &httpwire.Error{Code: wire.CodeNotFound, Message: "the Display part saves through PUT /api/v1/me/display"}
+		return wire.SettingsSaved{}, &httpwire.Error{Code: wire.CodeNotFound, Message: "the Display part saves through PUT /api/me/display"}
 	case name == settings.PartSecurity:
 		if err := sr.person(ctx, wirespec.PersonSecurityPart); err != nil {
 			return wire.SettingsSaved{}, err

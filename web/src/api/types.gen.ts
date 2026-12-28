@@ -279,7 +279,7 @@ export type CopyChecked =
     };
 
 /**
- * Activity is one page of GET /api/v1/activity, newest first. Totals is set
+ * Activity is one page of GET /api/activity, newest first. Totals is set
  * only for since=mark.
  */
 export interface Activity {
@@ -299,7 +299,7 @@ export interface Activity {
 }
 
 /**
- * ActivityQuery is GET /api/v1/activity's query, one page of the log. Kind
+ * ActivityQuery is GET /api/activity's query, one page of the log. Kind
  * narrows the rows to the kinds it lists; Entry keeps only that AniList
  * id's grabs; Since mark keeps the rows after the time of the owner's mark
  * and adds the totals.
@@ -375,7 +375,7 @@ export interface ArrTag {
 }
 
 /**
- * ArrTags is GET /api/v1/arr-tags's answer: the union of the arrs' tag lists
+ * ArrTags is GET /api/arr-tags's answer: the union of the arrs' tag lists
  * by label, as each arr's last walk returned them, sorted by label.
  */
 export interface ArrTags {
@@ -397,7 +397,7 @@ export interface ArrWalkDetail {
 }
 
 /**
- * Bootstrap is GET /api/v1/bootstrap's answer: what every page needs before
+ * Bootstrap is GET /api/bootstrap's answer: what every page needs before
  * its first read. DeadlineAt is when a missing pass turns the scan stalled;
  * PublicOrigin is the saved public URL's origin, empty while none is set.
  */
@@ -432,7 +432,7 @@ export interface ChecksSettings {
 
 /**
  * Component is one health component's state. ID is the string a client
- * passes back to GET /api/v1/health/{component}. Failure is the arr
+ * passes back to GET /api/health/{component}. Failure is the arr
  * failure behind an arr's state, Gate the state of the upstream gate its
  * calls go through, read when the answer is built.
  */
@@ -448,12 +448,12 @@ export interface Component {
   condition?: string;
 }
 
-/** ComponentParams is GET /api/v1/health/{component}'s path. */
+/** ComponentParams is GET /api/health/{component}'s path. */
 export interface ComponentParams {
   component: string;
 }
 
-/** ConnectionParams is POST /api/v1/settings/connections/{arr}/test's path. */
+/** ConnectionParams is POST /api/settings/connections/{arr}/test's path. */
 export interface ConnectionParams {
   arr: Arr;
 }
@@ -661,7 +661,7 @@ export interface Dismissal {
 }
 
 /**
- * DismissalBulkClear is POST /api/v1/triage/dismissals/restore's body, each
+ * DismissalBulkClear is POST /api/triage/dismissals/restore's body, each
  * copy listed once.
  */
 export interface DismissalBulkClear {
@@ -679,7 +679,7 @@ export interface DismissalBulkResult {
 }
 
 /**
- * DismissalBulkSet is POST /api/v1/triage/dismissals's body, each copy listed
+ * DismissalBulkSet is POST /api/triage/dismissals's body, each copy listed
  * once.
  */
 export interface DismissalBulkSet {
@@ -707,7 +707,7 @@ export interface DismissalResult {
 }
 
 /**
- * DismissalSet is PUT /api/v1/triage/dismissals/{al_id}/{arr}'s body: the copy's
+ * DismissalSet is PUT /api/triage/dismissals/{al_id}/{arr}'s body: the copy's
  * release_key as the screen showed it.
  */
 export interface DismissalSet {
@@ -729,7 +729,7 @@ export interface DisplaySettingsInput {
 }
 
 /**
- * Entry is GET /api/v1/entries/{al_id}'s answer: one AniList entry with its
+ * Entry is GET /api/entries/{al_id}'s answer: one AniList entry with its
  * copies (hidden ones included), dismissals, SeaDex record, mapping record,
  * arr items, override, each copy's grabs and each copy's
  * links to animap's report form. OverrideTag is the If-Match a save or
@@ -754,7 +754,7 @@ export interface Entry {
 }
 
 /**
- * EntryChecked is POST /api/v1/entries/{al_id}/verify's answer: one answer per
+ * EntryChecked is POST /api/entries/{al_id}/verify's answer: one answer per
  * copy of the entry that names an arr item.
  */
 export interface EntryChecked {
@@ -810,7 +810,7 @@ export interface EpisodeRef {
 }
 
 /**
- * Feed is GET /api/v1/feed's answer: what the Torznab feed serves now, per
+ * Feed is GET /api/feed's answer: what the Torznab feed serves now, per
  * scope. Generation is the publish that built it, 0 before the first.
  */
 export interface Feed {
@@ -838,7 +838,7 @@ export interface FeedKey {
 }
 
 /**
- * FeedKeyCreated answers POST /api/v1/feed/keys: the stored key and the key
+ * FeedKeyCreated answers POST /api/feed/keys: the stored key and the key
  * itself, which no later answer carries.
  */
 export interface FeedKeyCreated {
@@ -853,19 +853,19 @@ export interface FeedKeyCreated {
 }
 
 /**
- * FeedKeyName is POST /api/v1/feed/keys's and PATCH /api/v1/feed/keys/{id}'s
+ * FeedKeyName is POST /api/feed/keys's and PATCH /api/feed/keys/{id}'s
  * body: the name the owner gives the key.
  */
 export interface FeedKeyName {
   name: string;
 }
 
-/** FeedKeyParams is PATCH and DELETE /api/v1/feed/keys/{id}'s path. */
+/** FeedKeyParams is PATCH and DELETE /api/feed/keys/{id}'s path. */
 export interface FeedKeyParams {
   id: number;
 }
 
-/** FeedKeys is GET /api/v1/feed/keys's answer. A key itself never crosses. */
+/** FeedKeys is GET /api/feed/keys's answer. A key itself never crosses. */
 export interface FeedKeys {
   keys: FeedKey[];
   store_epoch: string;
@@ -969,7 +969,7 @@ export interface GrabRecord {
 }
 
 /**
- * Health is GET /api/v1/health's answer: every component of the current
+ * Health is GET /api/health's answer: every component of the current
  * configuration, the notices that stand, and the executor's work.
  */
 export interface Health {
@@ -984,7 +984,7 @@ export interface Health {
 }
 
 /**
- * HealthDetail is GET /api/v1/health/{component}'s answer: the component and
+ * HealthDetail is GET /api/health/{component}'s answer: the component and
  * its kind's facts: the series an arr's last walk could not read, a Prowlarr
  * scope's calls, or the credentials.
  */
@@ -1051,13 +1051,13 @@ export interface LastSeen {
   seq: number;
 }
 
-/** LastSeenSet is PUT /api/v1/me/last-seen's body: the tab's view cursor. */
+/** LastSeenSet is PUT /api/me/last-seen's body: the tab's view cursor. */
 export interface LastSeenSet {
   seq: number;
 }
 
 /**
- * LastSeenUndo is POST /api/v1/me/last-seen/undo's body: the seq this tab's
+ * LastSeenUndo is POST /api/me/last-seen/undo's body: the seq this tab's
  * mark set.
  */
 export interface LastSeenUndo {
@@ -1065,7 +1065,7 @@ export interface LastSeenUndo {
 }
 
 /**
- * Library is one page of GET /api/v1/library: the copies the query
+ * Library is one page of GET /api/library: the copies the query
  * matches, in its order.
  */
 export interface Library {
@@ -1128,7 +1128,7 @@ export interface LibraryCopy {
 }
 
 /**
- * LibraryCounts is GET /api/v1/library/counts's answer. Total counts every
+ * LibraryCounts is GET /api/library/counts's answer. Total counts every
  * copy the matcher does not hide, Matched the copies the query matches, and
  * each facet value the copies matching the query with that facet's own
  * filter set to that value.
@@ -1144,7 +1144,7 @@ export interface LibraryCounts {
   matched: number;
 }
 
-/** LibraryCountsQuery is GET /api/v1/library/counts's query. */
+/** LibraryCountsQuery is GET /api/library/counts's query. */
 export interface LibraryCountsQuery {
   q?: string;
   alt?: Flag;
@@ -1161,7 +1161,7 @@ export interface LibraryCountsQuery {
 }
 
 /**
- * LibraryExportQuery is GET /api/v1/library/export's query: the filters,
+ * LibraryExportQuery is GET /api/library/export's query: the filters,
  * the sort, the format, and with_hidden adding the hidden copies.
  */
 export interface LibraryExportQuery {
@@ -1199,7 +1199,7 @@ export interface LibraryFacets {
 }
 
 /**
- * LibraryQuery is GET /api/v1/library's query: the filters, the sort and
+ * LibraryQuery is GET /api/library's query: the filters, the sort and
  * one page.
  */
 export interface LibraryQuery {
@@ -1220,7 +1220,7 @@ export interface LibraryQuery {
   limit?: number;
 }
 
-/** LogLevelSet is PUT /api/v1/log-level's body. */
+/** LogLevelSet is PUT /api/log-level's body. */
 export interface LogLevelSet {
   level: LogLevel;
 }
@@ -1295,7 +1295,7 @@ export interface OverrideBody {
 }
 
 /**
- * OverridePreview is POST /api/v1/overrides/{al_id}/preview's answer: each of
+ * OverridePreview is POST /api/overrides/{al_id}/preview's answer: each of
  * the entry's copies whose judgement the draft changes, by arr; none when
  * the draft changes nothing.
  */
@@ -1304,7 +1304,7 @@ export interface OverridePreview {
 }
 
 /**
- * OverrideRemoved is DELETE /api/v1/overrides/{al_id}'s answer: the copies the
+ * OverrideRemoved is DELETE /api/overrides/{al_id}'s answer: the copies the
  * removal's re-judge changed and the state_seq they carry.
  */
 export interface OverrideRemoved {
@@ -1323,7 +1323,7 @@ export interface OverrideRow {
 }
 
 /**
- * OverrideSaved is PUT /api/v1/overrides/{al_id}'s answer: the override's new
+ * OverrideSaved is PUT /api/overrides/{al_id}'s answer: the override's new
  * version, tag and saved-at time, the copies its re-judge changed, and seq,
  * the state_seq they carry (0 when it judged nothing).
  */
@@ -1335,7 +1335,7 @@ export interface OverrideSaved {
   seq: number;
 }
 
-/** Overrides is GET /api/v1/overrides' answer: every override, by AniList id. */
+/** Overrides is GET /api/overrides' answer: every override, by AniList id. */
 export interface Overrides {
   overrides: OverrideRow[];
   store_epoch: string;
@@ -1346,7 +1346,7 @@ export interface Overrides {
 }
 
 /**
- * OverridesImport is POST /api/v1/overrides/import's body: an overrides.json
+ * OverridesImport is POST /api/overrides/import's body: an overrides.json
  * file, whether it replaces every override rather than merging by AniList
  * id, and whether to answer its counts without writing.
  */
@@ -1371,7 +1371,7 @@ export interface OverridesImported {
 }
 
 /**
- * PassCancelled answers DELETE /api/v1/passes/{id}. A repeat of the cancel
+ * PassCancelled answers DELETE /api/passes/{id}. A repeat of the cancel
  * answers the same state.
  */
 export interface PassCancelled {
@@ -1379,12 +1379,12 @@ export interface PassCancelled {
   pass_id: number;
 }
 
-/** PassParams is DELETE /api/v1/passes/{id}'s path. */
+/** PassParams is DELETE /api/passes/{id}'s path. */
 export interface PassParams {
   id: number;
 }
 
-/** PassStart is POST /api/v1/passes's body. */
+/** PassStart is POST /api/passes's body. */
 export interface PassStart {
   kind: StartKind;
 }
@@ -1392,7 +1392,7 @@ export interface PassStart {
 /**
  * PassStarted answers a pass start or an entry re-check. PassID is the
  * pass's run row id, the id an activity run row carries and
- * DELETE /api/v1/passes/{id} takes. Position counts the requests ahead of it in
+ * DELETE /api/passes/{id} takes. Position counts the requests ahead of it in
  * the queue, 0 when it runs next.
  */
 export interface PassStarted {
@@ -1463,7 +1463,7 @@ export interface ReleaseItem {
 }
 
 /**
- * Releases is one page of GET /api/v1/releases, newest first. Total counts
+ * Releases is one page of GET /api/releases, newest first. Total counts
  * the matching items the feed serves.
  */
 export interface Releases {
@@ -1481,7 +1481,7 @@ export interface Releases {
   wire: number;
 }
 
-/** ReleasesQuery is GET /api/v1/releases's query, one page of the table. */
+/** ReleasesQuery is GET /api/releases's query, one page of the table. */
 export interface ReleasesQuery {
   q?: string;
   tracker?: TrackerFilter;
@@ -1625,7 +1625,7 @@ export interface SecuritySettings {
   require_second_factor: boolean;
 }
 
-/** Settings is GET /api/v1/settings/{part}'s answer. */
+/** Settings is GET /api/settings/{part}'s answer. */
 export interface Settings {
   saved_at?: string;
   secrets?: { [key: string]: SecretEntry };
@@ -1645,13 +1645,13 @@ export interface Settings {
   wire: number;
 }
 
-/** SettingsParams is GET /api/v1/settings/{part}'s path. */
+/** SettingsParams is GET /api/settings/{part}'s path. */
 export interface SettingsParams {
   part: string;
 }
 
 /**
- * SettingsSave is PUT /api/v1/settings/{part}'s body: the whole part the path
+ * SettingsSave is PUT /api/settings/{part}'s body: the whole part the path
  * names, in the field of that name, and no other field.
  */
 export interface SettingsSave {
@@ -1664,7 +1664,7 @@ export interface SettingsSave {
 
 /**
  * SettingsSaved answers a settings save: the part as GET
- * /api/v1/settings/{part} then answers it, and on a save that re-judged, how
+ * /api/settings/{part} then answers it, and on a save that re-judged, how
  * many copies changed and the seq those copies carry as their state_seq.
  */
 export interface SettingsSaved {
@@ -1694,7 +1694,7 @@ export interface SkippedArr {
 }
 
 /**
- * StoreVerify answers POST /api/v1/store/verify: each fault a read of the
+ * StoreVerify answers POST /api/store/verify: each fault a read of the
  * whole store found, none in a sound one. The check repairs nothing.
  */
 export interface StoreVerify {
@@ -1713,7 +1713,7 @@ export interface Tag {
 }
 
 /**
- * Tags is GET /api/v1/tags's answer: how often SeaDex uses each tag now, most
+ * Tags is GET /api/tags's answer: how often SeaDex uses each tag now, most
  * used first, with every tag the filters name.
  */
 export interface Tags {

@@ -55,7 +55,7 @@ func (d *daemon) adminLines(command string) []logRecord {
 func (s *authSite) setUp(t *testing.T) *browser {
 	t.Helper()
 	b := s.browser(t)
-	resp, body := b.send(t, http.MethodPost, "/api/v1/auth/setup/password",
+	resp, body := b.send(t, http.MethodPost, "/api/auth/setup/password",
 		mustJSON(t, accesshttp.SetupPasswordRequest{Token: s.setupToken(t), Username: "owner", Password: ownerPassword}), nil)
 	resp, body = b.complete(t, resp, body)
 	if resp.StatusCode != http.StatusOK || b.sessionCookie(t) == "" {
@@ -67,26 +67,26 @@ func (s *authSite) setUp(t *testing.T) *browser {
 // mintKey creates a read key through b's session and returns its plaintext.
 func (b *browser) mintKey(t *testing.T, label string) string {
 	t.Helper()
-	resp, body := b.send(t, http.MethodPost, "/api/v1/auth/apikeys",
+	resp, body := b.send(t, http.MethodPost, "/api/auth/apikeys",
 		mustJSON(t, accesshttp.NewKeyRequest{Label: label, Scopes: []string{"read"}}), nil)
 	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("POST /api/v1/auth/apikeys = %d %s", resp.StatusCode, body)
+		t.Fatalf("POST /api/auth/apikeys = %d %s", resp.StatusCode, body)
 	}
 	return decodeAs[accesshttp.KeyCreatedResponse](t, "key created", body).Key
 }
 
-// keyOnAuthKeys is what GET /api/v1/auth/apikeys answers key alone: 403
+// keyOnAuthKeys is what GET /api/auth/apikeys answers key alone: 403
 // person_required for a live key, since no key reaches an auth
 // route, and 401 auth_key_invalid for one access no longer holds.
 func (s *authSite) keyOnAuthKeys(t *testing.T, key string) (int, errcode.Code) {
 	t.Helper()
-	resp, body := s.browser(t).send(t, http.MethodGet, "/api/v1/auth/apikeys", nil, http.Header{"Authorization": {"Bearer " + key}})
+	resp, body := s.browser(t).send(t, http.MethodGet, "/api/auth/apikeys", nil, http.Header{"Authorization": {"Bearer " + key}})
 	return resp.StatusCode, decodeAs[httpwire.Envelope](t, "authKeys with a key", body).Code
 }
 
 func (b *browser) me(t *testing.T) int {
 	t.Helper()
-	resp, _ := b.send(t, http.MethodGet, "/api/v1/auth/me", nil, nil)
+	resp, _ := b.send(t, http.MethodGet, "/api/auth/me", nil, nil)
 	return resp.StatusCode
 }
 
@@ -96,13 +96,13 @@ func (b *browser) me(t *testing.T) int {
 // chosen.
 func (b *browser) temporarySignIn(t *testing.T, temp, chosen string) {
 	t.Helper()
-	resp, body := b.send(t, http.MethodPost, "/api/v1/auth/login/password",
+	resp, body := b.send(t, http.MethodPost, "/api/auth/login/password",
 		mustJSON(t, accesshttp.LoginRequest{Username: "owner", Password: temp}), nil)
 	out := decodeAs[accesshttp.SignInOutcome](t, "temporary sign-in", body)
 	if resp.StatusCode != http.StatusOK || out.Pending == nil || out.Pending.Next != account.NextSetCredential || b.sessionCookie(t) != "" {
 		t.Fatalf("sign-in with the temporary password = %d %s, session cookie %q; want a set_credential step", resp.StatusCode, body, b.sessionCookie(t))
 	}
-	resp, body = b.send(t, http.MethodPost, "/api/v1/auth/login/set-password",
+	resp, body = b.send(t, http.MethodPost, "/api/auth/login/set-password",
 		mustJSON(t, accesshttp.SetPasswordRequest{Ticket: out.Pending.Ticket, Password: chosen}), nil)
 	resp, body = b.complete(t, resp, body)
 	if set := decodeAs[accesshttp.SignInOutcome](t, "setting the chosen password", body); resp.StatusCode != http.StatusOK ||
@@ -138,7 +138,7 @@ func TestAdminTemporaryPassword(t *testing.T) {
 			t.Errorf("stderr %q, want it saying the keys were kept", message)
 		}
 		if got := owner.me(t); got != http.StatusUnauthorized {
-			t.Errorf("the old session's /api/v1/auth/me = %d, want 401", got)
+			t.Errorf("the old session's /api/auth/me = %d, want 401", got)
 		}
 		if status, code := site.keyOnAuthKeys(t, first); status != http.StatusForbidden || code != wire.CodePersonRequired {
 			t.Errorf("the kept key on authKeys = %d %s, want 403 person_required", status, code)
@@ -156,7 +156,7 @@ func TestAdminTemporaryPassword(t *testing.T) {
 			t.Errorf("stderr %q, want it saying the keys were deleted", message)
 		}
 		if got := again.me(t); got != http.StatusUnauthorized {
-			t.Errorf("the old session's /api/v1/auth/me = %d, want 401", got)
+			t.Errorf("the old session's /api/auth/me = %d, want 401", got)
 		}
 		for name, key := range map[string]string{"the kept key": first, "the newer key": second} {
 			if status, code := site.keyOnAuthKeys(t, key); status != http.StatusUnauthorized || code != wire.CodeAuthKeyInvalid {
@@ -165,7 +165,7 @@ func TestAdminTemporaryPassword(t *testing.T) {
 		}
 		site.browser(t).temporarySignIn(t, temp, cleared)
 		site.browser(t).signInWith(t, cleared)
-		resp, body := site.browser(t).send(t, http.MethodPost, "/api/v1/auth/login/password",
+		resp, body := site.browser(t).send(t, http.MethodPost, "/api/auth/login/password",
 			mustJSON(t, accesshttp.LoginRequest{Username: "owner", Password: temp}), nil)
 		if resp.StatusCode != http.StatusUnauthorized {
 			t.Errorf("the spent temporary password signs in again: %d %s", resp.StatusCode, body)
@@ -211,7 +211,7 @@ func TestAdminSetupToken(t *testing.T) {
 
 	t.Run("the old token is refused", func(t *testing.T) {
 		b := site.browser(t)
-		resp, body := b.send(t, http.MethodPost, "/api/v1/auth/setup/password",
+		resp, body := b.send(t, http.MethodPost, "/api/auth/setup/password",
 			mustJSON(t, accesshttp.SetupPasswordRequest{Token: old, Username: "owner", Password: ownerPassword}), nil)
 		if env := decodeAs[httpwire.Envelope](t, "setup with the old token", body); env.Code != errcode.Code(access.CodeTokenInvalid) || b.sessionCookie(t) != "" {
 			t.Errorf("setup with the old token = %d %s, want auth_token_invalid and no session", resp.StatusCode, body)
@@ -219,7 +219,7 @@ func TestAdminSetupToken(t *testing.T) {
 	})
 	t.Run("the new token sets up the owner", func(t *testing.T) {
 		b := site.browser(t)
-		resp, body := b.send(t, http.MethodPost, "/api/v1/auth/setup/password",
+		resp, body := b.send(t, http.MethodPost, "/api/auth/setup/password",
 			mustJSON(t, accesshttp.SetupPasswordRequest{Token: token, Username: "owner", Password: ownerPassword}), nil)
 		resp, body = b.complete(t, resp, body)
 		if resp.StatusCode != http.StatusOK || b.sessionCookie(t) == "" {

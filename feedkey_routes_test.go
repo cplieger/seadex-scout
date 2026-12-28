@@ -37,7 +37,7 @@ func (p *passHarness) feedRead(t harnessT, key string) string {
 
 var torznabErrorCode = regexp.MustCompile(`<error code="(\d+)"`)
 
-func feedKeyPath(id uint64) string { return fmt.Sprintf("/api/v1/feed/keys/%d", id) }
+func feedKeyPath(id uint64) string { return fmt.Sprintf("/api/feed/keys/%d", id) }
 
 func nameBody(name string) []byte { return fmt.Appendf(nil, `{"name":%q}`, name) }
 
@@ -58,12 +58,12 @@ func TestFeedKeyRoutes(t *testing.T) {
 	owner := p.ownerSession(t, time.Now())
 	create := func(t *testing.T, name string) *httptest.ResponseRecorder {
 		t.Helper()
-		return p.call(t, owner, http.MethodPost, "/api/v1/feed/keys", nameBody(name))
+		return p.call(t, owner, http.MethodPost, "/api/feed/keys", nameBody(name))
 	}
 	list := func(t *testing.T) (wire.FeedKeys, string) {
 		t.Helper()
-		w := p.call(t, owner, http.MethodGet, "/api/v1/feed/keys", nil)
-		return decodeAnswer[wire.FeedKeys](t, "GET /api/v1/feed/keys", w, http.StatusOK), w.Body.String()
+		w := p.call(t, owner, http.MethodGet, "/api/feed/keys", nil)
+		return decodeAnswer[wire.FeedKeys](t, "GET /api/feed/keys", w, http.StatusOK), w.Body.String()
 	}
 	wantCode := func(t *testing.T, what string, w *httptest.ResponseRecorder, status int, code errcode.Code) {
 		t.Helper()
@@ -88,7 +88,7 @@ func TestFeedKeyRoutes(t *testing.T) {
 		}
 		l, body := list(t)
 		if strings.Contains(body, sonarr.Key) || strings.Contains(body, radarr.Key) {
-			t.Error("GET /api/v1/feed/keys carries a key")
+			t.Error("GET /api/feed/keys carries a key")
 		}
 		got, ok := feedKeyByID(&l, uint64(sonarr.ID))
 		if !ok || got.Name != "Sonarr" || got.Prefix != sonarr.Prefix || got.Suffix != sonarr.Suffix {
@@ -170,8 +170,8 @@ func TestFeedKeyRoutes(t *testing.T) {
 // arrs' own indexer Test reads the feed as it is served.
 func TestNoFeedSelfCheckRoute(t *testing.T) {
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{feed: true})
-	w := p.call(t, p.ownerSession(t, time.Now()), http.MethodPost, "/api/v1/feed/self-check", nil)
+	w := p.call(t, p.ownerSession(t, time.Now()), http.MethodPost, "/api/feed/self-check", nil)
 	if w.Code != http.StatusNotFound {
-		t.Errorf("POST /api/v1/feed/self-check as the owner = %d, want 404", w.Code)
+		t.Errorf("POST /api/feed/self-check as the owner = %d, want 404", w.Code)
 	}
 }

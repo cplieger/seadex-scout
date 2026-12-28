@@ -103,7 +103,7 @@ func (p *passHarness) requireSecondFactorAs(t *testing.T, c credential, sec *set
 		},
 	}
 	version := p.settingsMeta(t, settings.PartSecurity).Version
-	return p.putVersioned(t, c, "/api/v1/settings/security", version,
+	return p.putVersioned(t, c, "/api/settings/security", version,
 		partBody(t, settings.PartSecurity, body))
 }
 
@@ -167,7 +167,7 @@ func TestSecondFactorOffDegradesCredentials(t *testing.T) {
 	owner := p.ownerSession(t, time.Now())
 	credentials := func() (wire.Component, bool) {
 		var h wire.Health
-		p.readAPI(t, owner, "/api/v1/health", &h)
+		p.readAPI(t, owner, "/api/health", &h)
 		for _, c := range h.Components {
 			if c.Kind == wire.ComponentCredentials {
 				return c, true
@@ -192,9 +192,9 @@ func TestSecondFactorOffDegradesCredentials(t *testing.T) {
 
 func TestPasswordRemoveNotMounted(t *testing.T) {
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
-	w := p.serveDaemon(httptest.NewRequest(http.MethodDelete, "https://192.0.2.10:9118/api/v1/auth/password", nil))
+	w := p.serveDaemon(httptest.NewRequest(http.MethodDelete, "https://192.0.2.10:9118/api/auth/password", nil))
 	if env := envelopeOf(w); w.Code != http.StatusNotFound || env.Code != wire.CodeNotFound {
-		t.Errorf("DELETE /api/v1/auth/password = %d %s, want 404 not_found", w.Code, w.Body)
+		t.Errorf("DELETE /api/auth/password = %d %s, want 404 not_found", w.Code, w.Body)
 	}
 }
 
@@ -203,7 +203,7 @@ func TestPasswordRemoveNotMounted(t *testing.T) {
 // 5 s.
 func (p *passHarness) signInFromOutside(t *testing.T) wire.HealthDetail {
 	t.Helper()
-	r := httptest.NewRequest(http.MethodPost, "https://192.0.2.10:9118/api/v1/auth/login/password",
+	r := httptest.NewRequest(http.MethodPost, "https://192.0.2.10:9118/api/auth/login/password",
 		strings.NewReader(`{"username":"owner","password":"`+harnessOwnerPassword+`"}`))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Sec-Fetch-Site", "same-origin")
@@ -223,7 +223,7 @@ func (p *passHarness) signInFromOutside(t *testing.T) wire.HealthDetail {
 func (p *passHarness) credentialsDetail(t *testing.T) wire.HealthDetail {
 	t.Helper()
 	var d wire.HealthDetail
-	p.readAPI(t, p.ownerSession(t, time.Now()), "/api/v1/health/credentials", &d)
+	p.readAPI(t, p.ownerSession(t, time.Now()), "/api/health/credentials", &d)
 	return d
 }
 
@@ -285,7 +285,7 @@ func (p *passHarness) sessionOf(t harnessT, edit func(*access.Session)) credenti
 	return credential{session: token, hash: hash}
 }
 
-// passkeysAs is GET /api/v1/auth/passkeys as c through the daemon's listener.
+// passkeysAs is GET /api/auth/passkeys as c through the daemon's listener.
 func (p *passHarness) passkeysAs(t *testing.T, c credential) *httptest.ResponseRecorder {
 	t.Helper()
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://192.0.2.10:9118"+authmount.Prefix+"/passkeys", http.NoBody)
@@ -352,7 +352,7 @@ func TestOIDCMultiFactorSetting(t *testing.T) {
 		owner := p.ownerSession(t, time.Now())
 		sec := settings.DefaultOf[settings.Security]()
 		version := p.settingsMeta(t, settings.PartSecurity).Version
-		w := p.putVersioned(t, owner, "/api/v1/settings/security", version, securityBody(t, &sec, "groups", []string{"mfa"}))
+		w := p.putVersioned(t, owner, "/api/settings/security", version, securityBody(t, &sec, "groups", []string{"mfa"}))
 		env := envelopeOf(w)
 		if w.Code != http.StatusUnprocessableEntity || env.Code != wire.CodeSettingsInvalid ||
 			len(env.Fields) != 1 || env.Fields[0].Path != "oidc.multi_factor_claim" || env.Fields[0].Code != errcode.FieldMalformed {
@@ -365,7 +365,7 @@ func TestOIDCMultiFactorSetting(t *testing.T) {
 		sec := settings.DefaultOf[settings.Security]()
 		sec.SecondFactorOff = true
 		version := p.settingsMeta(t, settings.PartSecurity).Version
-		w := p.putVersioned(t, owner, "/api/v1/settings/security", version, securityBody(t, &sec, "", []string{"mfa"}))
+		w := p.putVersioned(t, owner, "/api/settings/security", version, securityBody(t, &sec, "", []string{"mfa"}))
 		env := envelopeOf(w)
 		if w.Code != http.StatusUnprocessableEntity || env.Code != wire.CodeSettingsInvalid || len(env.Fields) != 1 ||
 			env.Fields[0].Path != "oidc.multi_factor_claim" || env.Fields[0].Code != errcode.FieldRequired {
@@ -377,7 +377,7 @@ func TestOIDCMultiFactorSetting(t *testing.T) {
 		owner := p.ownerSession(t, time.Now())
 		sec := settings.DefaultOf[settings.Security]()
 		version := p.settingsMeta(t, settings.PartSecurity).Version
-		w := p.putVersioned(t, owner, "/api/v1/settings/security", version, securityBody(t, &sec, "amr", nil))
+		w := p.putVersioned(t, owner, "/api/settings/security", version, securityBody(t, &sec, "amr", nil))
 		env := envelopeOf(w)
 		if w.Code != http.StatusUnprocessableEntity || env.Code != wire.CodeSettingsInvalid ||
 			len(env.Fields) != 1 || env.Fields[0].Path != "oidc.multi_factor_values" || env.Fields[0].Code != "required" {
@@ -388,12 +388,12 @@ func TestOIDCMultiFactorSetting(t *testing.T) {
 		idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
 		p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{oidc: idp.Client().Transport})
 		p.saveSettings(t, with(idpPart(idp, localURL), func(s *settings.Security) { s.OIDC.MultiFactorClaim, s.OIDC.MultiFactorValues = "", nil }))
-		w := p.call(t, p.ownerSession(t, time.Now()), http.MethodGet, "/api/v1/settings/security", nil)
+		w := p.call(t, p.ownerSession(t, time.Now()), http.MethodGet, "/api/settings/security", nil)
 		var got struct {
 			Security map[string]json.RawMessage `json:"security"`
 		}
 		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != http.StatusOK {
-			t.Fatalf("GET /api/v1/settings/security = %d %s", w.Code, w.Body)
+			t.Fatalf("GET /api/settings/security = %d %s", w.Code, w.Body)
 		}
 		if held := string(got.Security["oidc_held"]); held != `"oidc_multi_factor_unset"` {
 			t.Errorf("oidc_held = %s, want \"oidc_multi_factor_unset\"", held)
@@ -422,7 +422,7 @@ func TestOIDCHeldIsAccessHold(t *testing.T) {
 			p.saveSettings(t, with(idpPart(idp, localURL), func(s *settings.Security) {
 				s.SecondFactorOff, s.OIDC.MultiFactorClaim, s.OIDC.MultiFactorValues = c.off, c.claim, c.values
 			}))
-			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, localURL+"/api/v1/auth/oidc/start/signin", nil)
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, localURL+"/api/auth/oidc/start/signin", nil)
 			_, err := p.c.auth.Service().OIDCStart(lanClient, httptest.NewRecorder(), r, "/")
 			accessHolds := errors.Is(err, account.ErrOIDCMultiFactorUnset)
 			if held := p.securityRead(t).OIDCHeld; (held != "") != accessHolds {
@@ -434,8 +434,8 @@ func TestOIDCHeldIsAccessHold(t *testing.T) {
 
 func TestMethodReenableNotMounted(t *testing.T) {
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
-	w := p.serveDaemon(httptest.NewRequest(http.MethodPost, "https://192.0.2.10:9118/api/v1/auth/me/methods/password/reenable", nil))
+	w := p.serveDaemon(httptest.NewRequest(http.MethodPost, "https://192.0.2.10:9118/api/auth/me/methods/password/reenable", nil))
 	if env := envelopeOf(w); w.Code != http.StatusNotFound || env.Code != wire.CodeNotFound {
-		t.Errorf("POST /api/v1/auth/me/methods/password/reenable = %d %s, want 404 not_found", w.Code, w.Body)
+		t.Errorf("POST /api/auth/me/methods/password/reenable = %d %s, want 404 not_found", w.Code, w.Body)
 	}
 }

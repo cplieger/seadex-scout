@@ -111,10 +111,10 @@ func TestStartListener(t *testing.T) {
 		if resp.StatusCode != http.StatusOK {
 			t.Errorf("GET /healthz on the ops listener = %d, want 200", resp.StatusCode)
 		}
-		resp = waitServing(t, "http://"+product+"/api/v1/openapi.json")
+		resp = waitServing(t, "http://"+product+"/api/openapi.json")
 		_ = resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
-			t.Errorf("GET /api/v1/openapi.json on the product port = %d, want 200", resp.StatusCode)
+			t.Errorf("GET /api/openapi.json on the product port = %d, want 200", resp.StatusCode)
 		}
 		stop()
 		for _, addr := range []string{product, ops} {
@@ -269,7 +269,7 @@ func TestPublicURLAdmittedByTheHostCheck(t *testing.T) {
 	get := func(t *testing.T) int {
 		t.Helper()
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodGet, "/api/v1/openapi.json", nil)
+		r := httptest.NewRequest(http.MethodGet, "/api/openapi.json", nil)
 		r.Host = "seadex.example.com"
 		p.c.server.Handler().ServeHTTP(w, r)
 		return w.Code

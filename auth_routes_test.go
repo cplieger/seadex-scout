@@ -82,9 +82,9 @@ func TestAuthRoutesThroughTheDaemon(t *testing.T) {
 		})
 	}
 	t.Run("the user list answers 404", func(t *testing.T) {
-		w := p.serveDaemon(httptest.NewRequest(http.MethodGet, "http://192.0.2.10:9118/api/v1/auth/users", nil))
+		w := p.serveDaemon(httptest.NewRequest(http.MethodGet, "http://192.0.2.10:9118/api/auth/users", nil))
 		if env := envelopeOf(w); w.Code != http.StatusNotFound || env.Code != wire.CodeNotFound {
-			t.Errorf("GET /api/v1/auth/users = %d %s, want 404 not_found", w.Code, w.Body)
+			t.Errorf("GET /api/auth/users = %d %s, want 404 not_found", w.Code, w.Body)
 		}
 	})
 }
@@ -133,7 +133,7 @@ func TestPassiveAuthRoutes(t *testing.T) {
 	t.Run("a route that is not passive moves it", func(t *testing.T) {
 		send(t, http.MethodGet, authmount.Prefix+"/passkeys")
 		if got := activity(t); !got.After(at) {
-			t.Errorf("LastActivity = %v after GET /api/v1/auth/passkeys, want after %v", got, at)
+			t.Errorf("LastActivity = %v after GET /api/auth/passkeys, want after %v", got, at)
 		}
 	})
 }
@@ -143,7 +143,7 @@ func TestPassiveAuthRoutes(t *testing.T) {
 // saying http, a listed proxy saying nothing, an unlisted peer saying https
 // and plain HTTP. Only the first two sign in, with the __Host- cookie once
 // the owner's authenticator code completes the step; the rest answer 403
-// auth_https_required and set no cookie, while GET /api/v1/auth/state answers
+// auth_https_required and set no cookie, while GET /api/auth/state answers
 // every one of them.
 func TestSignInNeedsHTTPS(t *testing.T) {
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{trustedProxies: []netip.Prefix{netip.MustParsePrefix("192.0.2.1/32")}})
@@ -171,10 +171,10 @@ func TestSignInNeedsHTTPS(t *testing.T) {
 		{name: "over plain HTTP", prepare: func(r *http.Request) { r.RemoteAddr = "198.51.100.8:1234" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			state := httptest.NewRequest(http.MethodGet, "http://192.0.2.10:9118/api/v1/auth/state", http.NoBody)
+			state := httptest.NewRequest(http.MethodGet, "http://192.0.2.10:9118/api/auth/state", http.NoBody)
 			tc.prepare(state)
 			if w := p.serveDaemon(state); w.Code != http.StatusOK {
-				t.Errorf("GET /api/v1/auth/state = %d %s", w.Code, w.Body)
+				t.Errorf("GET /api/auth/state = %d %s", w.Code, w.Body)
 			}
 			post := func(path, body string) *httptest.ResponseRecorder {
 				r := httptest.NewRequest(http.MethodPost, "http://192.0.2.10:9118"+path, strings.NewReader(body))
@@ -183,14 +183,14 @@ func TestSignInNeedsHTTPS(t *testing.T) {
 				tc.prepare(r)
 				return p.serveDaemon(r)
 			}
-			w := post("/api/v1/auth/login/password", body)
+			w := post("/api/auth/login/password", body)
 			var step struct {
 				Pending *struct {
 					Ticket string `json:"ticket"`
 				} `json:"pending"`
 			}
 			if w.Code == http.StatusOK && json.Unmarshal(w.Body.Bytes(), &step) == nil && step.Pending != nil {
-				w = post("/api/v1/auth/login/code", `{"ticket":"`+step.Pending.Ticket+`","code":"`+p.nextCode(t)+`"}`)
+				w = post("/api/auth/login/code", `{"ticket":"`+step.Pending.Ticket+`","code":"`+p.nextCode(t)+`"}`)
 			}
 			var got *http.Cookie
 			for _, c := range w.Result().Cookies() {

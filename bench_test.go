@@ -173,7 +173,7 @@ const (
 	benchGrabsADay = 100
 )
 
-// BenchmarkActivity pages the read GET /api/v1/activity serves, from the head
+// BenchmarkActivity pages the read GET /api/activity serves, from the head
 // to the end at the default limit, over the history above (tracked, never
 // asserted).
 func BenchmarkActivity(b *testing.B) {

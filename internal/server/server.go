@@ -1,7 +1,7 @@
 // Package server owns the two listeners. The product port (:9118) splits
 // each request at the top into the Torznab tree (a request naming a feed
-// scope) and the UI tree, which serves the product API under /api/v1/,
-// access's routes under /api/v1/auth/ and the web UI behind the host check.
+// scope) and the UI tree, which serves the product API under /api/,
+// access's routes under /api/auth/ and the web UI behind the host check.
 // The ops listener (OPS_LISTEN_ADDR) serves /healthz, /readyz and /metrics
 // alone.
 package server
@@ -44,7 +44,7 @@ type Config struct {
 	Addr string
 	// OpsAddr is OPS_LISTEN_ADDR's raw value, read through [OpsAddr].
 	OpsAddr string
-	// Auth is the account side; nil answers every path under /api/v1/auth/
+	// Auth is the account side; nil answers every path under /api/auth/
 	// and every product row that is not public 503 auth_unavailable.
 	Auth *AuthTree
 	Deps Deps
@@ -116,8 +116,7 @@ func New(cfg *Config) (*Server, error) {
 }
 
 // routes is the UI tree's mux: the product API under its prefix, access's
-// routes under theirs, a 404 for any other /api/ path, and the web UI. The
-// hold state answers every path with its fixed text instead.
+// routes under theirs, and the web UI. The hold state answers every path with its fixed text instead.
 func (s *Server) routes(cfg *Config) (http.Handler, error) {
 	if s.hold {
 		return holdHandler(cfg.Hold), nil
@@ -133,9 +132,6 @@ func (s *Server) routes(cfg *Config) (http.Handler, error) {
 		s.log.Error("access's routes do not match the mount table", "err", err)
 		return nil, err
 	}
-	mux.Handle("/api/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, r, &httpwire.Error{Code: wire.CodeNotFound, Message: "no such route"})
-	}))
 	mux.Handle("/", pages(cfg.UI))
 	return mux, nil
 }

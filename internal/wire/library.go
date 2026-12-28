@@ -181,7 +181,7 @@ type LibraryFilters struct {
 	Action    ActionFilters  `json:"action,omitempty"`
 }
 
-// LibraryQuery is GET /api/v1/library's query: the filters, the sort and
+// LibraryQuery is GET /api/library's query: the filters, the sort and
 // one page.
 type LibraryQuery struct {
 	Sort *LibrarySort `json:"sort,omitempty"`
@@ -189,7 +189,7 @@ type LibraryQuery struct {
 	httpwire.Page
 }
 
-// LibraryCountsQuery is GET /api/v1/library/counts's query.
+// LibraryCountsQuery is GET /api/library/counts's query.
 type LibraryCountsQuery struct {
 	LibraryFilters
 }
@@ -212,7 +212,7 @@ func (ExportFormat) Values() []string {
 // Bytes bounds an ExportFormat for the generated decoder and the binder.
 func (ExportFormat) Bytes() (lo, hi int) { return 2, 4 }
 
-// LibraryExportQuery is GET /api/v1/library/export's query: the filters,
+// LibraryExportQuery is GET /api/library/export's query: the filters,
 // the sort, the format, and with_hidden adding the hidden copies.
 type LibraryExportQuery struct {
 	Sort       *LibrarySort `json:"sort,omitempty"`
@@ -221,7 +221,7 @@ type LibraryExportQuery struct {
 	LibraryFilters
 }
 
-// Library is one page of GET /api/v1/library: the copies the query
+// Library is one page of GET /api/library: the copies the query
 // matches, in its order.
 type Library struct {
 	httpwire.List[LibraryCopy]
@@ -244,7 +244,7 @@ type CopyDismissal struct {
 	HeldGroups []string  `json:"held_groups"`
 }
 
-// LibraryCounts is GET /api/v1/library/counts's answer. Total counts every
+// LibraryCounts is GET /api/library/counts's answer. Total counts every
 // copy the matcher does not hide, Matched the copies the query matches, and
 // each facet value the copies matching the query with that facet's own
 // filter set to that value.

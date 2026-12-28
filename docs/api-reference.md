@@ -1,6 +1,6 @@
 # seadex-scout 0
 
-Wire version\: `b59ac541bd340372`
+Wire version\: `b8dc02b23b159d07`
 
 - [Overview](#overview)
 - [Shared concepts](#shared-concepts)
@@ -15,68 +15,68 @@ Wire version\: `b59ac541bd340372`
   - [Caching, waits and HTTP versions](#caching-waits-and-http-versions)
   - [How the TypeScript client reads an answer](#how-the-typescript-client-reads-an-answer)
 - [Area `activity`](#area-activity)
-  - [`GET /api/v1/activity` activity.list](#get-apiv1activity-activitylist)
+  - [`GET /api/activity` activity.list](#get-apiactivity-activitylist)
 - [Area `arr_tags`](#area-arr_tags)
-  - [`GET /api/v1/arr-tags` arr\_tags.list](#get-apiv1arr-tags-arr_tagslist)
+  - [`GET /api/arr-tags` arr\_tags.list](#get-apiarr-tags-arr_tagslist)
 - [Area `bootstrap`](#area-bootstrap)
-  - [`GET /api/v1/bootstrap` bootstrap.get](#get-apiv1bootstrap-bootstrapget)
+  - [`GET /api/bootstrap` bootstrap.get](#get-apibootstrap-bootstrapget)
 - [Area `dismissals`](#area-dismissals)
-  - [`POST /api/v1/triage/dismissals/restore` dismissals.bulk\_clear](#post-apiv1triagedismissalsrestore-dismissalsbulk_clear)
-  - [`POST /api/v1/triage/dismissals` dismissals.bulk\_set](#post-apiv1triagedismissals-dismissalsbulk_set)
-  - [`DELETE /api/v1/triage/dismissals/{al_id}/{arr}` dismissals.clear](#delete-apiv1triagedismissalsal_idarr-dismissalsclear)
-  - [`PUT /api/v1/triage/dismissals/{al_id}/{arr}` dismissals.set](#put-apiv1triagedismissalsal_idarr-dismissalsset)
+  - [`POST /api/triage/dismissals/restore` dismissals.bulk\_clear](#post-apitriagedismissalsrestore-dismissalsbulk_clear)
+  - [`POST /api/triage/dismissals` dismissals.bulk\_set](#post-apitriagedismissals-dismissalsbulk_set)
+  - [`DELETE /api/triage/dismissals/{al_id}/{arr}` dismissals.clear](#delete-apitriagedismissalsal_idarr-dismissalsclear)
+  - [`PUT /api/triage/dismissals/{al_id}/{arr}` dismissals.set](#put-apitriagedismissalsal_idarr-dismissalsset)
 - [Area `display`](#area-display)
-  - [`PUT /api/v1/me/display` display.save](#put-apiv1medisplay-displaysave)
+  - [`PUT /api/me/display` display.save](#put-apimedisplay-displaysave)
 - [Area `entries`](#area-entries)
-  - [`GET /api/v1/entries/{al_id}` entries.get](#get-apiv1entriesal_id-entriesget)
-  - [`POST /api/v1/entries/{al_id}/recheck` entries.recheck](#post-apiv1entriesal_idrecheck-entriesrecheck)
-  - [`POST /api/v1/entries/{al_id}/verify` entries.verify](#post-apiv1entriesal_idverify-entriesverify)
+  - [`GET /api/entries/{al_id}` entries.get](#get-apientriesal_id-entriesget)
+  - [`POST /api/entries/{al_id}/recheck` entries.recheck](#post-apientriesal_idrecheck-entriesrecheck)
+  - [`POST /api/entries/{al_id}/verify` entries.verify](#post-apientriesal_idverify-entriesverify)
 - [Area `events`](#area-events)
-  - [`GET /api/v1/events` events.stream](#get-apiv1events-eventsstream)
+  - [`GET /api/events` events.stream](#get-apievents-eventsstream)
 - [Area `feed`](#area-feed)
-  - [`GET /api/v1/feed` feed.get](#get-apiv1feed-feedget)
+  - [`GET /api/feed` feed.get](#get-apifeed-feedget)
 - [Area `feed_keys`](#area-feed_keys)
-  - [`POST /api/v1/feed/keys` feed\_keys.create](#post-apiv1feedkeys-feed_keyscreate)
-  - [`GET /api/v1/feed/keys` feed\_keys.list](#get-apiv1feedkeys-feed_keyslist)
-  - [`PATCH /api/v1/feed/keys/{id}` feed\_keys.rename](#patch-apiv1feedkeysid-feed_keysrename)
-  - [`DELETE /api/v1/feed/keys/{id}` feed\_keys.revoke](#delete-apiv1feedkeysid-feed_keysrevoke)
+  - [`POST /api/feed/keys` feed\_keys.create](#post-apifeedkeys-feed_keyscreate)
+  - [`GET /api/feed/keys` feed\_keys.list](#get-apifeedkeys-feed_keyslist)
+  - [`PATCH /api/feed/keys/{id}` feed\_keys.rename](#patch-apifeedkeysid-feed_keysrename)
+  - [`DELETE /api/feed/keys/{id}` feed\_keys.revoke](#delete-apifeedkeysid-feed_keysrevoke)
 - [Area `health`](#area-health)
-  - [`GET /api/v1/health/{component}` health.get](#get-apiv1healthcomponent-healthget)
-  - [`GET /api/v1/health` health.list](#get-apiv1health-healthlist)
+  - [`GET /api/health/{component}` health.get](#get-apihealthcomponent-healthget)
+  - [`GET /api/health` health.list](#get-apihealth-healthlist)
 - [Area `ignore`](#area-ignore)
-  - [`DELETE /api/v1/settings/filters/ignore/{al_id}` ignore.clear](#delete-apiv1settingsfiltersignoreal_id-ignoreclear)
-  - [`PUT /api/v1/settings/filters/ignore/{al_id}` ignore.set](#put-apiv1settingsfiltersignoreal_id-ignoreset)
+  - [`DELETE /api/settings/filters/ignore/{al_id}` ignore.clear](#delete-apisettingsfiltersignoreal_id-ignoreclear)
+  - [`PUT /api/settings/filters/ignore/{al_id}` ignore.set](#put-apisettingsfiltersignoreal_id-ignoreset)
 - [Area `last_seen`](#area-last_seen)
-  - [`PUT /api/v1/me/last-seen` last\_seen.set](#put-apiv1melast-seen-last_seenset)
-  - [`POST /api/v1/me/last-seen/undo` last\_seen.undo](#post-apiv1melast-seenundo-last_seenundo)
+  - [`PUT /api/me/last-seen` last\_seen.set](#put-apimelast-seen-last_seenset)
+  - [`POST /api/me/last-seen/undo` last\_seen.undo](#post-apimelast-seenundo-last_seenundo)
 - [Area `library`](#area-library)
-  - [`GET /api/v1/library/counts` library.counts](#get-apiv1librarycounts-librarycounts)
-  - [`GET /api/v1/library/export` library.export](#get-apiv1libraryexport-libraryexport)
-  - [`GET /api/v1/library` library.get](#get-apiv1library-libraryget)
+  - [`GET /api/library/counts` library.counts](#get-apilibrarycounts-librarycounts)
+  - [`GET /api/library/export` library.export](#get-apilibraryexport-libraryexport)
+  - [`GET /api/library` library.get](#get-apilibrary-libraryget)
 - [Area `meta`](#area-meta)
-  - [`GET /api/v1/openapi.json` meta.openapi](#get-apiv1openapijson-metaopenapi)
+  - [`GET /api/openapi.json` meta.openapi](#get-apiopenapijson-metaopenapi)
 - [Area `overrides`](#area-overrides)
-  - [`DELETE /api/v1/overrides/{al_id}` overrides.delete](#delete-apiv1overridesal_id-overridesdelete)
-  - [`GET /api/v1/overrides/export` overrides.export](#get-apiv1overridesexport-overridesexport)
-  - [`POST /api/v1/overrides/import` overrides.import](#post-apiv1overridesimport-overridesimport)
-  - [`GET /api/v1/overrides` overrides.list](#get-apiv1overrides-overrideslist)
-  - [`POST /api/v1/overrides/{al_id}/preview` overrides.preview](#post-apiv1overridesal_idpreview-overridespreview)
-  - [`PUT /api/v1/overrides/{al_id}` overrides.save](#put-apiv1overridesal_id-overridessave)
+  - [`DELETE /api/overrides/{al_id}` overrides.delete](#delete-apioverridesal_id-overridesdelete)
+  - [`GET /api/overrides/export` overrides.export](#get-apioverridesexport-overridesexport)
+  - [`POST /api/overrides/import` overrides.import](#post-apioverridesimport-overridesimport)
+  - [`GET /api/overrides` overrides.list](#get-apioverrides-overrideslist)
+  - [`POST /api/overrides/{al_id}/preview` overrides.preview](#post-apioverridesal_idpreview-overridespreview)
+  - [`PUT /api/overrides/{al_id}` overrides.save](#put-apioverridesal_id-overridessave)
 - [Area `passes`](#area-passes)
-  - [`DELETE /api/v1/passes/{id}` passes.cancel](#delete-apiv1passesid-passescancel)
-  - [`POST /api/v1/passes` passes.start](#post-apiv1passes-passesstart)
+  - [`DELETE /api/passes/{id}` passes.cancel](#delete-apipassesid-passescancel)
+  - [`POST /api/passes` passes.start](#post-apipasses-passesstart)
 - [Area `releases`](#area-releases)
-  - [`GET /api/v1/releases` releases.list](#get-apiv1releases-releaseslist)
+  - [`GET /api/releases` releases.list](#get-apireleases-releaseslist)
 - [Area `settings`](#area-settings)
-  - [`GET /api/v1/settings/{part}` settings.get](#get-apiv1settingspart-settingsget)
-  - [`PUT /api/v1/log-level` settings.log\_level](#put-apiv1log-level-settingslog_level)
-  - [`PUT /api/v1/settings/{part}` settings.save](#put-apiv1settingspart-settingssave)
-  - [`POST /api/v1/settings/connections/{arr}/test` settings.test\_connection](#post-apiv1settingsconnectionsarrtest-settingstest_connection)
+  - [`GET /api/settings/{part}` settings.get](#get-apisettingspart-settingsget)
+  - [`PUT /api/log-level` settings.log\_level](#put-apilog-level-settingslog_level)
+  - [`PUT /api/settings/{part}` settings.save](#put-apisettingspart-settingssave)
+  - [`POST /api/settings/connections/{arr}/test` settings.test\_connection](#post-apisettingsconnectionsarrtest-settingstest_connection)
 - [Area `store`](#area-store)
-  - [`GET /api/v1/store/backup` store.backup](#get-apiv1storebackup-storebackup)
-  - [`POST /api/v1/store/verify` store.verify](#post-apiv1storeverify-storeverify)
+  - [`GET /api/store/backup` store.backup](#get-apistorebackup-storebackup)
+  - [`POST /api/store/verify` store.verify](#post-apistoreverify-storeverify)
 - [Area `tags`](#area-tags)
-  - [`GET /api/v1/tags` tags.list](#get-apiv1tags-tagslist)
+  - [`GET /api/tags` tags.list](#get-apitags-tagslist)
 - [Shapes](#shapes)
   - [Shape `Action`](#shape-action)
   - [Shape `Activity`](#shape-activity)
@@ -396,7 +396,7 @@ A body read that fails after the headers, under rule 6 or 7, is `truncated`, or 
 
 The activity log\: passes and the grabs of the last week, newest first, one page at a time.
 
-### `GET /api/v1/activity` activity.list
+### `GET /api/activity` activity.list
 
 The activity log
 
@@ -453,7 +453,7 @@ Errors of activity.list
 
 The tag labels the arrs' last walks returned.
 
-### `GET /api/v1/arr-tags` arr\_tags.list
+### `GET /api/arr-tags` arr\_tags.list
 
 The arrs' tags
 
@@ -497,7 +497,7 @@ Errors of arr\_tags.list
 
 What every web UI page reads first\: the owner's display settings, last-visit mark, the scan deadline and the public origin.
 
-### `GET /api/v1/bootstrap` bootstrap.get
+### `GET /api/bootstrap` bootstrap.get
 
 What every page reads first
 
@@ -541,7 +541,7 @@ Errors of bootstrap.get
 
 Dismissing a copy's finding until SeaDex changes it, one copy or many, and showing a dismissed copy again.
 
-### `POST /api/v1/triage/dismissals/restore` dismissals.bulk\_clear
+### `POST /api/triage/dismissals/restore` dismissals.bulk\_clear
 
 Show many copies again
 
@@ -597,7 +597,7 @@ Errors of dismissals.bulk\_clear
 | 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
-### `POST /api/v1/triage/dismissals` dismissals.bulk\_set
+### `POST /api/triage/dismissals` dismissals.bulk\_set
 
 Dismiss many copies
 
@@ -654,7 +654,7 @@ Errors of dismissals.bulk\_set
 | 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
-### `DELETE /api/v1/triage/dismissals/{al_id}/{arr}` dismissals.clear
+### `DELETE /api/triage/dismissals/{al_id}/{arr}` dismissals.clear
 
 Show a dismissed copy again
 
@@ -706,7 +706,7 @@ Errors of dismissals.clear
 | 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
-### `PUT /api/v1/triage/dismissals/{al_id}/{arr}` dismissals.set
+### `PUT /api/triage/dismissals/{al_id}/{arr}` dismissals.set
 
 Dismiss a copy's finding until SeaDex changes
 
@@ -772,11 +772,11 @@ Errors of dismissals.set
 
 Saving the owner's display settings.
 
-### `PUT /api/v1/me/display` display.save
+### `PUT /api/me/display` display.save
 
 Save the display settings
 
-Saves the Display part with its version raised; If-Match names the tag the part was read with, else 412 stale\_version. Answers the part as GET /api/v1/settings/display then answers it. 422 settings\_invalid lists the refused fields.
+Saves the Display part with its version raised; If-Match names the tag the part was read with, else 412 stale\_version. Answers the part as GET /api/settings/display then answers it. 422 settings\_invalid lists the refused fields.
 
 Access\: an API key with scope `admin`
 
@@ -836,7 +836,7 @@ Errors of display.save
 
 One AniList entry with its copies, a re-check of that entry, and a read-only check of its copies against their arrs.
 
-### `GET /api/v1/entries/{al_id}` entries.get
+### `GET /api/entries/{al_id}` entries.get
 
 One AniList entry
 
@@ -883,11 +883,11 @@ Errors of entries.get
 | 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
-### `POST /api/v1/entries/{al_id}/recheck` entries.recheck
+### `POST /api/entries/{al_id}/recheck` entries.recheck
 
 Re-check one entry
 
-Queues a pass of kind entry and answers 202\: the entry's SeaDex record and arr items read fresh, and its copies and every other copy naming a re-read item judged again; an item the arr no longer has is deleted with every copy naming it and their dismissals. 409 job\_running, with no pass in the body and nothing queued, while a re-check of the same entry or a full check is queued or running; GET /api/v1/health's work names it. 404 not\_found when nothing the store holds names the id; 503 queue\_full when the queue is full.
+Queues a pass of kind entry and answers 202\: the entry's SeaDex record and arr items read fresh, and its copies and every other copy naming a re-read item judged again; an item the arr no longer has is deleted with every copy naming it and their dismissals. 409 job\_running, with no pass in the body and nothing queued, while a re-check of the same entry or a full check is queued or running; GET /api/health's work names it. 404 not\_found when nothing the store holds names the id; 503 queue\_full when the queue is full.
 
 Access\: an API key with scope `operate`
 
@@ -923,11 +923,11 @@ Errors of entries.recheck
 | 403 | `host_not_allowed` | yes | no | | [the error envelope](#the-error-envelope) | Add this request's host name to SEADEX\_SCOUT\_ALLOWED\_HOSTS or the public URL in Settings, or use a host name they list. |
 | 404 | `invalid_path` | yes | no | | [the error envelope](#the-error-envelope) | Check the path's values; nothing is served at them. |
 | 404 | `not_found` | yes | no | | [the error envelope](#the-error-envelope) | Check the path; nothing is served at it. |
-| 404 | `pass_not_found` | yes | no | | [the error envelope](#the-error-envelope) | The pass has ended or never existed; read GET /api/v1/activity. |
+| 404 | `pass_not_found` | yes | no | | [the error envelope](#the-error-envelope) | The pass has ended or never existed; read GET /api/activity. |
 | 405 | `method_not_allowed` | no | no | | [the error envelope](#the-error-envelope) | Resend with a method the Allow header lists. |
 | 409 | `account_mismatch` | yes | yes | | [the error envelope](#the-error-envelope) | Another account is signed in on this server now; reload, then act again as that account or sign in again. |
 | 409 | `job_running` | yes | no | | [the error envelope](#the-error-envelope) | Retry once the conflicting job finishes. |
-| 409 | `pass_publishing` | yes | no | | [the error envelope](#the-error-envelope) | The pass is publishing, which a cancel does not stop; read GET /api/v1/activity for its result. |
+| 409 | `pass_publishing` | yes | no | | [the error envelope](#the-error-envelope) | The pass is publishing, which a cancel does not stop; read GET /api/activity for its result. |
 | 409 | `wire_mismatch` | yes | yes | | [the error envelope](#the-error-envelope) | Reload the client\: the server's API changed since it loaded. |
 | 429 | `rate_limited` | yes | yes | | [the error envelope](#the-error-envelope) | Wait for the Retry-After delay, then retry. |
 | 500 | `internal_error` | no | no | | [the error envelope](#the-error-envelope) | The request may have run\: check its result before sending it again; if it fails again, report its request id. |
@@ -938,7 +938,7 @@ Errors of entries.recheck
 | 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
-### `POST /api/v1/entries/{al_id}/verify` entries.verify
+### `POST /api/entries/{al_id}/verify` entries.verify
 
 Check an entry's copies against their arrs
 
@@ -978,11 +978,11 @@ Errors of entries.verify
 | 403 | `host_not_allowed` | yes | no | | [the error envelope](#the-error-envelope) | Add this request's host name to SEADEX\_SCOUT\_ALLOWED\_HOSTS or the public URL in Settings, or use a host name they list. |
 | 404 | `invalid_path` | yes | no | | [the error envelope](#the-error-envelope) | Check the path's values; nothing is served at them. |
 | 404 | `not_found` | yes | no | | [the error envelope](#the-error-envelope) | Check the path; nothing is served at it. |
-| 404 | `pass_not_found` | yes | no | | [the error envelope](#the-error-envelope) | The pass has ended or never existed; read GET /api/v1/activity. |
+| 404 | `pass_not_found` | yes | no | | [the error envelope](#the-error-envelope) | The pass has ended or never existed; read GET /api/activity. |
 | 405 | `method_not_allowed` | no | no | | [the error envelope](#the-error-envelope) | Resend with a method the Allow header lists. |
 | 409 | `account_mismatch` | yes | yes | | [the error envelope](#the-error-envelope) | Another account is signed in on this server now; reload, then act again as that account or sign in again. |
 | 409 | `job_running` | yes | no | | [the error envelope](#the-error-envelope) | Retry once the conflicting job finishes. |
-| 409 | `pass_publishing` | yes | no | | [the error envelope](#the-error-envelope) | The pass is publishing, which a cancel does not stop; read GET /api/v1/activity for its result. |
+| 409 | `pass_publishing` | yes | no | | [the error envelope](#the-error-envelope) | The pass is publishing, which a cancel does not stop; read GET /api/activity for its result. |
 | 409 | `wire_mismatch` | yes | yes | | [the error envelope](#the-error-envelope) | Reload the client\: the server's API changed since it loaded. |
 | 429 | `rate_limited` | yes | yes | | [the error envelope](#the-error-envelope) | Wait for the Retry-After delay, then retry. |
 | 500 | `internal_error` | no | no | | [the error envelope](#the-error-envelope) | The request may have run\: check its result before sending it again; if it fails again, report its request id. |
@@ -997,11 +997,11 @@ Errors of entries.verify
 
 The live stream of change events that tell the web UI which views to read again.
 
-### `GET /api/v1/events` events.stream
+### `GET /api/events` events.stream
 
 Live change events
 
-A text/event-stream sending one changed frame per commit that changes a kind, {store\_epoch, rev, kinds}, and {store\_epoch, kinds} with no rev naming an in-memory kind\: store\_health when the store's own health changes, run\_progress when the pass queue or the running pass's phase or step changes, gate\_state when an upstream's gate changes, after each of which GET /api/v1/health is read again, and grabs when what an arr says of its downloads changes. A caller holding (E, R) ignores a frame of epoch E with rev \<= R and otherwise reads again each view holding a kind the frame names; a frame of another epoch means reading every view again. Holding the stream is not session activity. It ends with its session or key\: at a sign-out, revoke or expiry.
+A text/event-stream sending one changed frame per commit that changes a kind, {store\_epoch, rev, kinds}, and {store\_epoch, kinds} with no rev naming an in-memory kind\: store\_health when the store's own health changes, run\_progress when the pass queue or the running pass's phase or step changes, gate\_state when an upstream's gate changes, after each of which GET /api/health is read again, and grabs when what an arr says of its downloads changes. A caller holding (E, R) ignores a frame of epoch E with rev \<= R and otherwise reads again each view holding a kind the frame names; a frame of another epoch means reading every view again. Holding the stream is not session activity. It ends with its session or key\: at a sign-out, revoke or expiry.
 
 Access\: an API key with scope `read`, not counted as session activity
 
@@ -1045,7 +1045,7 @@ Errors of events.stream
 
 The Torznab feed's current snapshot.
 
-### `GET /api/v1/feed` feed.get
+### `GET /api/feed` feed.get
 
 The feed snapshot
 
@@ -1089,11 +1089,11 @@ Errors of feed.get
 
 The keys the arrs read the Torznab feed with\: listing, creating, renaming and revoking them. A feed key is not an API key.
 
-### `POST /api/v1/feed/keys` feed\_keys.create
+### `POST /api/feed/keys` feed\_keys.create
 
 Create a feed key
 
-Mints a feed key named name, 1 to 64 bytes once trimmed, and answers it as GET /api/v1/feed/keys lists it plus key, the key itself, which no later answer carries. 409 feed\_key\_name\_taken when another usable key has the name, ignoring case.
+Mints a feed key named name, 1 to 64 bytes once trimmed, and answers it as GET /api/feed/keys lists it plus key, the key itself, which no later answer carries. 409 feed\_key\_name\_taken when another usable key has the name, ignoring case.
 
 Access\: an API key with scope `admin`
 
@@ -1148,7 +1148,7 @@ Errors of feed\_keys.create
 | 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
-### `GET /api/v1/feed/keys` feed\_keys.list
+### `GET /api/feed/keys` feed\_keys.list
 
 The feed keys
 
@@ -1188,7 +1188,7 @@ Errors of feed\_keys.list
 | 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
-### `PATCH /api/v1/feed/keys/{id}` feed\_keys.rename
+### `PATCH /api/feed/keys/{id}` feed\_keys.rename
 
 Rename a feed key
 
@@ -1247,7 +1247,7 @@ Errors of feed\_keys.rename
 | 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
-### `DELETE /api/v1/feed/keys/{id}` feed\_keys.revoke
+### `DELETE /api/feed/keys/{id}` feed\_keys.revoke
 
 Revoke a feed key
 
@@ -1304,11 +1304,11 @@ Errors of feed\_keys.revoke
 
 Each health component's state, the notices that stand, and the pass queue.
 
-### `GET /api/v1/health/{component}` health.get
+### `GET /api/health/{component}` health.get
 
 One health component
 
-The component named by an id from GET /api/v1/health, escaped as one path segment, with the facts of its kind. 404 not\_found for an id the configuration does not hold.
+The component named by an id from GET /api/health, escaped as one path segment, with the facts of its kind. 404 not\_found for an id the configuration does not hold.
 
 Access\: an API key with scope `read`
 
@@ -1351,7 +1351,7 @@ Errors of health.get
 | 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
-### `GET /api/v1/health` health.list
+### `GET /api/health` health.list
 
 Every health component
 
@@ -1395,7 +1395,7 @@ Errors of health.list
 
 Adding an AniList entry to the ignore list, which leaves its copies out of the Library and stops its alerts, and removing it again.
 
-### `DELETE /api/v1/settings/filters/ignore/{al_id}` ignore.clear
+### `DELETE /api/settings/filters/ignore/{al_id}` ignore.clear
 
 Unignore an entry
 
@@ -1446,7 +1446,7 @@ Errors of ignore.clear
 | 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
-### `PUT /api/v1/settings/filters/ignore/{al_id}` ignore.set
+### `PUT /api/settings/filters/ignore/{al_id}` ignore.set
 
 Ignore an entry
 
@@ -1503,7 +1503,7 @@ Errors of ignore.set
 
 The last-visit mark the library's new and changed filters count from, and undoing the last Mark all seen.
 
-### `PUT /api/v1/me/last-seen` last\_seen.set
+### `PUT /api/me/last-seen` last\_seen.set
 
 Mark everything seen up to a cursor
 
@@ -1558,7 +1558,7 @@ Errors of last\_seen.set
 | 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
-### `POST /api/v1/me/last-seen/undo` last\_seen.undo
+### `POST /api/me/last-seen/undo` last\_seen.undo
 
 Undo a Mark all seen
 
@@ -1620,7 +1620,7 @@ Errors of last\_seen.undo
 
 The copies seadex-scout judged against SeaDex, filtered and paged, their counts, and the same query exported as one file.
 
-### `GET /api/v1/library/counts` library.counts
+### `GET /api/library/counts` library.counts
 
 The Library's counts
 
@@ -1678,7 +1678,7 @@ Errors of library.counts
 | 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
-### `GET /api/v1/library/export` library.export
+### `GET /api/library/export` library.export
 
 Export the Library's query as one file
 
@@ -1740,7 +1740,7 @@ Errors of library.export
 | 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
-### `GET /api/v1/library` library.get
+### `GET /api/library` library.get
 
 The library
 
@@ -1807,7 +1807,7 @@ Errors of library.get
 
 The API's own description, readable with no credential.
 
-### `GET /api/v1/openapi.json` meta.openapi
+### `GET /api/openapi.json` meta.openapi
 
 Read the API document
 
@@ -1837,7 +1837,7 @@ Errors of meta.openapi
 
 The mapping overrides\: listing, previewing, saving and removing one, and exporting or importing them as overrides.json.
 
-### `DELETE /api/v1/overrides/{al_id}` overrides.delete
+### `DELETE /api/overrides/{al_id}` overrides.delete
 
 Remove an override
 
@@ -1894,11 +1894,11 @@ Errors of overrides.delete
 | 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
-### `GET /api/v1/overrides/export` overrides.export
+### `GET /api/overrides/export` overrides.export
 
 Export the overrides as overrides.json
 
-Every override in the overrides.json shape, by AniList id and one record per line, as an attachment named overrides.json. POST /api/v1/overrides/import reads it back as the same set.
+Every override in the overrides.json shape, by AniList id and one record per line, as an attachment named overrides.json. POST /api/overrides/import reads it back as the same set.
 
 Access\: an API key with scope `read`
 
@@ -1935,7 +1935,7 @@ Errors of overrides.export
 | 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
-### `POST /api/v1/overrides/import` overrides.import
+### `POST /api/overrides/import` overrides.import
 
 Import an overrides.json file
 
@@ -1993,7 +1993,7 @@ Errors of overrides.import
 | 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
-### `GET /api/v1/overrides` overrides.list
+### `GET /api/overrides` overrides.list
 
 The mapping overrides
 
@@ -2033,7 +2033,7 @@ Errors of overrides.list
 | 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
-### `POST /api/v1/overrides/{al_id}/preview` overrides.preview
+### `POST /api/overrides/{al_id}/preview` overrides.preview
 
 Preview an override
 
@@ -2093,7 +2093,7 @@ Errors of overrides.preview
 | 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
-### `PUT /api/v1/overrides/{al_id}` overrides.save
+### `PUT /api/overrides/{al_id}` overrides.save
 
 Save an override
 
@@ -2160,7 +2160,7 @@ Errors of overrides.save
 
 Starting and cancelling a check pass.
 
-### `DELETE /api/v1/passes/{id}` passes.cancel
+### `DELETE /api/passes/{id}` passes.cancel
 
 Cancel a pass
 
@@ -2200,11 +2200,11 @@ Errors of passes.cancel
 | 403 | `host_not_allowed` | yes | no | | [the error envelope](#the-error-envelope) | Add this request's host name to SEADEX\_SCOUT\_ALLOWED\_HOSTS or the public URL in Settings, or use a host name they list. |
 | 404 | `invalid_path` | yes | no | | [the error envelope](#the-error-envelope) | Check the path's values; nothing is served at them. |
 | 404 | `not_found` | yes | no | | [the error envelope](#the-error-envelope) | Check the path; nothing is served at it. |
-| 404 | `pass_not_found` | yes | no | | [the error envelope](#the-error-envelope) | The pass has ended or never existed; read GET /api/v1/activity. |
+| 404 | `pass_not_found` | yes | no | | [the error envelope](#the-error-envelope) | The pass has ended or never existed; read GET /api/activity. |
 | 405 | `method_not_allowed` | no | no | | [the error envelope](#the-error-envelope) | Resend with a method the Allow header lists. |
 | 409 | `account_mismatch` | yes | yes | | [the error envelope](#the-error-envelope) | Another account is signed in on this server now; reload, then act again as that account or sign in again. |
 | 409 | `job_running` | yes | no | | [the error envelope](#the-error-envelope) | Retry once the conflicting job finishes. |
-| 409 | `pass_publishing` | yes | no | | [the error envelope](#the-error-envelope) | The pass is publishing, which a cancel does not stop; read GET /api/v1/activity for its result. |
+| 409 | `pass_publishing` | yes | no | | [the error envelope](#the-error-envelope) | The pass is publishing, which a cancel does not stop; read GET /api/activity for its result. |
 | 409 | `wire_mismatch` | yes | yes | | [the error envelope](#the-error-envelope) | Reload the client\: the server's API changed since it loaded. |
 | 429 | `rate_limited` | yes | yes | | [the error envelope](#the-error-envelope) | Wait for the Retry-After delay, then retry. |
 | 500 | `internal_error` | no | no | | [the error envelope](#the-error-envelope) | The request may have run\: check its result before sending it again; if it fails again, report its request id. |
@@ -2212,11 +2212,11 @@ Errors of passes.cancel
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
 | 503 | `queue_full` | yes | no | | [the error envelope](#the-error-envelope) | Retry after the running passes finish. |
 
-### `POST /api/v1/passes` passes.start
+### `POST /api/passes` passes.start
 
 Start a pass
 
-Queues a quick check (tick), full check (reconcile) or re-evaluate and answers 202. position counts the requests ahead of it. Progress arrives as run\_progress frames, which GET /api/v1/health's work answers, and the start and the result as runs changes. 409 job\_running, with no pass in the body and nothing queued, while a pass of that kind or a full check is queued or running; GET /api/v1/health's work names it. 503 queue\_full when the queue holds 16 requests.
+Queues a quick check (tick), full check (reconcile) or re-evaluate and answers 202. position counts the requests ahead of it. Progress arrives as run\_progress frames, which GET /api/health's work answers, and the start and the result as runs changes. 409 job\_running, with no pass in the body and nothing queued, while a pass of that kind or a full check is queued or running; GET /api/health's work names it. 503 queue\_full when the queue holds 16 requests.
 
 Access\: an API key with scope `operate`
 
@@ -2254,11 +2254,11 @@ Errors of passes.start
 | 403 | `cross_origin_refused` | yes | yes | | [the error envelope](#the-error-envelope) | Send the request from a page served by this server's own origin. |
 | 403 | `host_not_allowed` | yes | no | | [the error envelope](#the-error-envelope) | Add this request's host name to SEADEX\_SCOUT\_ALLOWED\_HOSTS or the public URL in Settings, or use a host name they list. |
 | 404 | `not_found` | yes | no | | [the error envelope](#the-error-envelope) | Check the path; nothing is served at it. |
-| 404 | `pass_not_found` | yes | no | | [the error envelope](#the-error-envelope) | The pass has ended or never existed; read GET /api/v1/activity. |
+| 404 | `pass_not_found` | yes | no | | [the error envelope](#the-error-envelope) | The pass has ended or never existed; read GET /api/activity. |
 | 405 | `method_not_allowed` | no | no | | [the error envelope](#the-error-envelope) | Resend with a method the Allow header lists. |
 | 409 | `account_mismatch` | yes | yes | | [the error envelope](#the-error-envelope) | Another account is signed in on this server now; reload, then act again as that account or sign in again. |
 | 409 | `job_running` | yes | no | | [the error envelope](#the-error-envelope) | Retry once the conflicting job finishes. |
-| 409 | `pass_publishing` | yes | no | | [the error envelope](#the-error-envelope) | The pass is publishing, which a cancel does not stop; read GET /api/v1/activity for its result. |
+| 409 | `pass_publishing` | yes | no | | [the error envelope](#the-error-envelope) | The pass is publishing, which a cancel does not stop; read GET /api/activity for its result. |
 | 409 | `wire_mismatch` | yes | yes | | [the error envelope](#the-error-envelope) | Reload the client\: the server's API changed since it loaded. |
 | 413 | `body_too_large` | yes | yes | | [the error envelope](#the-error-envelope) | Send a smaller request body. |
 | 415 | `unsupported_media_type` | yes | yes | | [the error envelope](#the-error-envelope) | Send the body as JSON, with Content-Type\: application/json. |
@@ -2275,7 +2275,7 @@ Errors of passes.start
 
 The releases the feed served, with each one's grab state, newest first, one page at a time.
 
-### `GET /api/v1/releases` releases.list
+### `GET /api/releases` releases.list
 
 The releases the feed served
 
@@ -2335,7 +2335,7 @@ Errors of releases.list
 
 Reading and saving the settings parts, and the log level until the next restart.
 
-### `GET /api/v1/settings/{part}` settings.get
+### `GET /api/settings/{part}` settings.get
 
 One settings part
 
@@ -2382,7 +2382,7 @@ Errors of settings.get
 | 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
-### `PUT /api/v1/log-level` settings.log\_level
+### `PUT /api/log-level` settings.log\_level
 
 Set the log level until restart
 
@@ -2434,11 +2434,11 @@ Errors of settings.log\_level
 | 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
 
-### `PUT /api/v1/settings/{part}` settings.save
+### `PUT /api/settings/{part}` settings.save
 
 Save a settings part
 
-Validates the whole part, sent in the body's field named by the path, and saves it with its version raised; If-Match names the tag the part was read with, else 412 stale\_version. Answers the part as GET /api/v1/settings/{part} then answers it; a Filters save that changed the judgement, and a Connections save that turned an arr on or off, adds changed, the copies its re-judge changed, and seq, the state\_seq they carry. 422 settings\_invalid lists the refused fields. An API key's Connections or Indexer save that sets or clears a stored secret, or changes a URL one is sent to, answers 403 person\_required, reason secret\_retarget, fields naming each such secret or URL by its path in the part; any Security save by a key, reason security\_part. A Security save that would leave no working sign-in method answers 409 last\_method; one that would end the owner's passkeys answers 409 rp\_id\_moves unless confirm\_rp\_id\_move is true. Turning require\_second\_factor on answers 403 auth\_second\_factor\_required, reason enable\_without\_second\_factor, while the saving account holds no second factor; 409 auth\_last\_method, reason owner\_needs\_break\_glass, while the owner would hold no password with an authenticator app or a recovery code; and 403 auth\_recent\_auth\_required, reason full\_sign\_in, from a session whose last proof is a code step-up. 422 settings\_invalid on oidc.multi\_factor\_claim answers a claim other than amr or acr, values with no claim, and a save that newly requires a second factor with no claim named; on oidc.multi\_factor\_values, a claim with no values. 404 not\_found for display, whose route is PUT /api/v1/me/display, and for a name that is no part.
+Validates the whole part, sent in the body's field named by the path, and saves it with its version raised; If-Match names the tag the part was read with, else 412 stale\_version. Answers the part as GET /api/settings/{part} then answers it; a Filters save that changed the judgement, and a Connections save that turned an arr on or off, adds changed, the copies its re-judge changed, and seq, the state\_seq they carry. 422 settings\_invalid lists the refused fields. An API key's Connections or Indexer save that sets or clears a stored secret, or changes a URL one is sent to, answers 403 person\_required, reason secret\_retarget, fields naming each such secret or URL by its path in the part; any Security save by a key, reason security\_part. A Security save that would leave no working sign-in method answers 409 last\_method; one that would end the owner's passkeys answers 409 rp\_id\_moves unless confirm\_rp\_id\_move is true. Turning require\_second\_factor on answers 403 auth\_second\_factor\_required, reason enable\_without\_second\_factor, while the saving account holds no second factor; 409 auth\_last\_method, reason owner\_needs\_break\_glass, while the owner would hold no password with an authenticator app or a recovery code; and 403 auth\_recent\_auth\_required, reason full\_sign\_in, from a session whose last proof is a code step-up. 422 settings\_invalid on oidc.multi\_factor\_claim answers a claim other than amr or acr, values with no claim, and a save that newly requires a second factor with no claim named; on oidc.multi\_factor\_values, a claim with no values. 404 not\_found for display, whose route is PUT /api/me/display, and for a name that is no part.
 
 Access\: an API key with scope `admin`
 
@@ -2504,7 +2504,7 @@ Errors of settings.save
 | 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
 | 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
 
-### `POST /api/v1/settings/connections/{arr}/test` settings.test\_connection
+### `POST /api/settings/connections/{arr}/test` settings.test\_connection
 
 Test an arr's connection
 
@@ -2568,7 +2568,7 @@ Errors of settings.test\_connection
 
 A read-only check of the store, and a backup download, which needs a recent sign-in.
 
-### `GET /api/v1/store/backup` store.backup
+### `GET /api/store/backup` store.backup
 
 Download a backup of the store
 
@@ -2608,7 +2608,7 @@ Errors of store.backup
 | 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
 | 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
 
-### `POST /api/v1/store/verify` store.verify
+### `POST /api/store/verify` store.verify
 
 Verify the store
 
@@ -2662,7 +2662,7 @@ Errors of store.verify
 
 Every SeaDex tag with its torrent count and state.
 
-### `GET /api/v1/tags` tags.list
+### `GET /api/tags` tags.list
 
 SeaDex's tags
 
@@ -4688,4 +4688,4 @@ Members of Work
 | `queued` | array of [`QueuedPass`](#shape-queuedpass) or null | yes | |
 | `running` | [`RunningPass`](#shape-runningpass) | no | |
 
-Generated by wiregen from the OpenAPI document; wire version `b59ac541bd340372`.
+Generated by wiregen from the OpenAPI document; wire version `b8dc02b23b159d07`.

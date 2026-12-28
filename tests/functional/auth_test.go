@@ -296,7 +296,7 @@ func (b *browser) signIn(t *testing.T) { b.signInWith(t, ownerPassword) }
 // authenticator code.
 func (b *browser) signInWith(t *testing.T, password string) {
 	t.Helper()
-	resp, body := b.send(t, http.MethodPost, "/api/v1/auth/login/password",
+	resp, body := b.send(t, http.MethodPost, "/api/auth/login/password",
 		mustJSON(t, accesshttp.LoginRequest{Username: "owner", Password: password}), nil)
 	resp, body = b.complete(t, resp, body)
 	if resp.StatusCode != http.StatusOK || b.sessionCookie(t) == "" {
@@ -317,16 +317,16 @@ func (b *browser) complete(t *testing.T, resp answer, body []byte) (answer, []by
 	ticket := out.Pending.Ticket
 	switch out.Pending.Next {
 	case account.NextSecondFactor:
-		return b.send(t, http.MethodPost, "/api/v1/auth/login/code",
+		return b.send(t, http.MethodPost, "/api/auth/login/code",
 			mustJSON(t, accesshttp.CodeRequest{Ticket: ticket, Code: b.site.nextCode(t)}), nil)
 	case account.NextEnrol:
-		resp, begun := b.send(t, http.MethodPost, "/api/v1/auth/pending/totp/begin", mustJSON(t, accesshttp.TicketRequest{Ticket: ticket}), nil)
+		resp, begun := b.send(t, http.MethodPost, "/api/auth/pending/totp/begin", mustJSON(t, accesshttp.TicketRequest{Ticket: ticket}), nil)
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("pending TOTP begin = %d %s", resp.StatusCode, begun)
 		}
 		s := b.site
 		s.totpKey, s.totpStep = decodeAs[accesshttp.PendingTOTPBeginResponse](t, "pending TOTP begin", begun).Text, totp.Step(time.Now())-totp.Skew
-		return b.send(t, http.MethodPost, "/api/v1/auth/pending/totp/finish",
+		return b.send(t, http.MethodPost, "/api/auth/pending/totp/finish",
 			mustJSON(t, accesshttp.CodeRequest{Ticket: ticket, Code: s.code(t, s.totpStep)}), nil)
 	default:
 	}
@@ -369,7 +369,7 @@ func (b *browser) throughIdP(t *testing.T, authURL string) *url.URL {
 		if err != nil {
 			t.Fatalf("GET %s: %v", target, err)
 		}
-		if loc.Host == strings.TrimPrefix(b.site.public, "https://") && loc.Path != "/api/v1/auth/oidc/callback" {
+		if loc.Host == strings.TrimPrefix(b.site.public, "https://") && loc.Path != "/api/auth/oidc/callback" {
 			return loc
 		}
 		target = loc.String()
@@ -381,7 +381,7 @@ func (b *browser) throughIdP(t *testing.T, authURL string) *url.URL {
 // oidcSignIn starts an OIDC sign-in and returns the page it lands on.
 func (b *browser) oidcSignIn(t *testing.T) *url.URL {
 	t.Helper()
-	resp, body := b.send(t, http.MethodGet, "/api/v1/auth/oidc/start/signin", nil, nil)
+	resp, body := b.send(t, http.MethodGet, "/api/auth/oidc/start/signin", nil, nil)
 	if resp.StatusCode != http.StatusFound {
 		t.Fatalf("OIDC sign-in start = %d %s, want 302", resp.StatusCode, body)
 	}
@@ -429,11 +429,11 @@ func TestAuthFlows(t *testing.T) {
 	token := site.setupToken(t)
 
 	t.Run("setup with the file's token", func(t *testing.T) {
-		resp, body := owner.send(t, http.MethodGet, "/api/v1/auth/state", nil, nil)
+		resp, body := owner.send(t, http.MethodGet, "/api/auth/state", nil, nil)
 		if st := decodeAs[accesshttp.StateResponse](t, "state", body); resp.StatusCode != http.StatusOK || !st.SetupRequired || st.OIDCProvider == "" {
-			t.Fatalf("GET /api/v1/auth/state = %d %s, want setup required with OIDC", resp.StatusCode, body)
+			t.Fatalf("GET /api/auth/state = %d %s, want setup required with OIDC", resp.StatusCode, body)
 		}
-		resp, body = owner.send(t, http.MethodPost, "/api/v1/auth/setup/password",
+		resp, body = owner.send(t, http.MethodPost, "/api/auth/setup/password",
 			mustJSON(t, accesshttp.SetupPasswordRequest{Username: "owner", Password: ownerPassword}), nil)
 		if env := decodeAs[httpwire.Envelope](t, "token-free setup", body); resp.StatusCode != http.StatusUnauthorized ||
 			env.Code != errcode.Code(access.CodeSetupTokenRequired) || owner.sessionCookie(t) != "" {
@@ -445,13 +445,13 @@ func TestAuthFlows(t *testing.T) {
 			unclaimed[0].str("setup_token_file") != filepath.Join(site.dir, "run", "setup-token") {
 			t.Errorf("unclaimed lines = %v, want one INFO naming the docker exec command and the file", unclaimed)
 		}
-		resp, body = owner.send(t, http.MethodPost, "/api/v1/auth/setup/password",
+		resp, body = owner.send(t, http.MethodPost, "/api/auth/setup/password",
 			mustJSON(t, accesshttp.SetupPasswordRequest{Token: token, Username: "owner", Password: ownerPassword}), nil)
 		resp, body = owner.complete(t, resp, body)
 		if resp.StatusCode != http.StatusOK || owner.sessionCookie(t) == "" {
 			t.Fatalf("setup = %d %s, session cookie %q", resp.StatusCode, body, owner.sessionCookie(t))
 		}
-		resp, body = site.browser(t).send(t, http.MethodPost, "/api/v1/auth/setup/password",
+		resp, body = site.browser(t).send(t, http.MethodPost, "/api/auth/setup/password",
 			mustJSON(t, accesshttp.SetupPasswordRequest{Token: token, Username: "second", Password: ownerPassword}), nil)
 		if env := decodeAs[httpwire.Envelope](t, "second setup", body); env.Code != errcode.Code(access.CodeSetupComplete) {
 			t.Errorf("a second setup = %d %s, want auth_setup_complete", resp.StatusCode, body)
@@ -467,47 +467,47 @@ func TestAuthFlows(t *testing.T) {
 	})
 
 	t.Run("link, linked sign-in and step-up", func(t *testing.T) {
-		wantMarker(t, owner.oidcSessionFlow(t, "/api/v1/auth/oidc/start/link"), "/settings/account", "oidc", "linked")
+		wantMarker(t, owner.oidcSessionFlow(t, "/api/auth/oidc/start/link"), "/settings/account", "oidc", "linked")
 		b := site.browser(t)
 		page := b.oidcSignIn(t)
 		if page.Query().Has("auth_error") || page.Query().Has("oidc") || b.sessionCookie(t) == "" {
 			t.Fatalf("linked sign-in landed on %s with session cookie %q", page, b.sessionCookie(t))
 		}
-		resp, body := b.send(t, http.MethodGet, "/api/v1/auth/me", nil, nil)
+		resp, body := b.send(t, http.MethodGet, "/api/auth/me", nil, nil)
 		me := decodeAs[accesshttp.MeResponse](t, "me", body)
 		if resp.StatusCode != http.StatusOK || me.User.Username != "owner" || me.Session.Method != access.MethodOIDC {
-			t.Errorf("GET /api/v1/auth/me = %d %s, want the owner signed in by OIDC", resp.StatusCode, body)
+			t.Errorf("GET /api/auth/me = %d %s, want the owner signed in by OIDC", resp.StatusCode, body)
 		}
 		if left := time.Until(me.Session.AbsoluteDeadline); left > 24*time.Hour || left < 23*time.Hour {
 			t.Errorf("a single sign-on session ends in %v, want 24 hours", left)
 		}
-		_, body = owner.send(t, http.MethodGet, "/api/v1/auth/me", nil, nil)
+		_, body = owner.send(t, http.MethodGet, "/api/auth/me", nil, nil)
 		if left := time.Until(decodeAs[accesshttp.MeResponse](t, "me", body).Session.AbsoluteDeadline); left < 25*time.Hour {
 			t.Errorf("the owner's password session ends in %v, want the Security part's longer limit", left)
 		}
-		wantMarker(t, b.oidcSessionFlow(t, "/api/v1/auth/oidc/start/stepup"), "/settings/account", "oidc", "stepped_up")
+		wantMarker(t, b.oidcSessionFlow(t, "/api/auth/oidc/start/stepup"), "/settings/account", "oidc", "stepped_up")
 	})
 
 	device := accesstest.NewPasskeyDevice(t)
 	device.Origin = site.public
 	t.Run("passkey registration, sign-in and step-up", func(t *testing.T) {
 		proof := mustJSON(t, accesshttp.SecondFactorProof{Code: site.nextCode(t)})
-		status, body := owner.ceremony(t, "/api/v1/auth/passkeys/begin", "/api/v1/auth/passkeys/finish", proof, device.Register)
+		status, body := owner.ceremony(t, "/api/auth/passkeys/begin", "/api/auth/passkeys/finish", proof, device.Register)
 		if status != http.StatusCreated {
 			t.Fatalf("passkey registration = %d %s", status, body)
 		}
 		b := site.browser(t)
-		status, body = b.ceremony(t, "/api/v1/auth/login/passkey/begin", "/api/v1/auth/login/passkey/finish", nil, device.Assert)
+		status, body = b.ceremony(t, "/api/auth/login/passkey/begin", "/api/auth/login/passkey/finish", nil, device.Assert)
 		if signed := decodeAs[accesshttp.SignedInResponse](t, "passkey sign-in", body); status != http.StatusOK || signed.User.Username != "owner" || b.sessionCookie(t) == "" {
 			t.Fatalf("passkey sign-in = %d %s", status, body)
 		}
-		if status, body = b.ceremony(t, "/api/v1/auth/stepup/passkey/begin", "/api/v1/auth/stepup/passkey/finish", nil, device.Assert); status != http.StatusNoContent {
+		if status, body = b.ceremony(t, "/api/auth/stepup/passkey/begin", "/api/auth/stepup/passkey/finish", nil, device.Assert); status != http.StatusNoContent {
 			t.Errorf("passkey step-up = %d %s", status, body)
 		}
 	})
 
 	t.Run("a wrong password is refused in the app's envelope", func(t *testing.T) {
-		resp, body := site.browser(t).send(t, http.MethodPost, "/api/v1/auth/login/password",
+		resp, body := site.browser(t).send(t, http.MethodPost, "/api/auth/login/password",
 			mustJSON(t, accesshttp.LoginRequest{Username: "owner", Password: "not the owner's passphrase"}), nil)
 		if resp.StatusCode != http.StatusUnauthorized {
 			t.Errorf("a wrong password = %d %s, want 401", resp.StatusCode, body)

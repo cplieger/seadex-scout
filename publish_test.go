@@ -483,7 +483,7 @@ func searchOnlyOVA(t *testing.T) (*passHarness, credential) {
 	p.runFull(t, "the full check past the journal age")
 	owner := p.ownerSession(t, time.Now())
 	var served wire.Releases
-	p.readAPI(t, owner, "/api/v1/releases", &served)
+	p.readAPI(t, owner, "/api/releases", &served)
 	if len(served.Items) != 0 {
 		t.Fatalf("the feed past the journal age serves %+v, want no item", served.Items)
 	}
@@ -495,10 +495,10 @@ func searchOnlyOVA(t *testing.T) (*passHarness, credential) {
 	return p, owner
 }
 
-// entryCopy is k's copy in GET /api/v1/entries/{al_id} as owner.
+// entryCopy is k's copy in GET /api/entries/{al_id} as owner.
 func entryCopy(t *testing.T, p *passHarness, owner credential, k view.Key) wire.Copy {
 	t.Helper()
-	target := fmt.Sprintf("/api/v1/entries/%d", k.AniListID)
+	target := fmt.Sprintf("/api/entries/%d", k.AniListID)
 	e := decodeAnswer[wire.Entry](t, "GET "+target, p.call(t, owner, http.MethodGet, target, nil), http.StatusOK)
 	for _, c := range e.Copies {
 		if string(c.Arr) == k.Arr {

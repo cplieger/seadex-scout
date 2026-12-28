@@ -54,7 +54,7 @@ func TestUnknownWriteExits(t *testing.T) {
 
 			f := *filters.Filters
 			f.RequireDualAudio = true
-			wantRouteError(t, "a save after it", p.putVersioned(t, owner, "/api/v1/settings/filters", uint64(filters.Version), partBody(t, settings.PartFilters, f)),
+			wantRouteError(t, "a save after it", p.putVersioned(t, owner, "/api/settings/filters", uint64(filters.Version), partBody(t, settings.PartFilters, f)),
 				http.StatusServiceUnavailable, wire.CodeStoreUnavailable)
 			ran := false
 			if err := p.c.db.db.Write(t.Context(), settings.OpSave, func(*store.Tx) error { ran = true; return nil }); !errors.Is(err, store.ErrStopping) || ran {

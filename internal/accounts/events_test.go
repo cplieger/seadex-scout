@@ -212,7 +212,7 @@ func passwordRoute(t *testing.T, c *composition) http.Handler {
 // crossSite is set.
 func signIn(h http.Handler, password string, crossSite bool) *httptest.ResponseRecorder {
 	body := fmt.Sprintf(`{"username":"owner","password":%q}`, password)
-	r := httptest.NewRequest(http.MethodPost, "https://seadex.example.com/api/v1/auth/login/password", strings.NewReader(body))
+	r := httptest.NewRequest(http.MethodPost, "https://seadex.example.com/api/auth/login/password", strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	r.TLS = &tls.ConnectionState{}
 	r.Header.Set("Sec-Fetch-Site", "same-origin")
@@ -367,7 +367,7 @@ func TestAuthHooksWriteInline(t *testing.T) {
 			handler: func(h slog.Handler) slog.Handler { return warnCounter{Handler: h, n: &warns} },
 		})
 		_, audit := accounts.HooksOf(c.auth)
-		r := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login/password", nil)
+		r := httptest.NewRequest(http.MethodPost, "/api/auth/login/password", nil)
 		const burst = 4097
 		for i := range burst {
 			audit(r, access.AuditEvent{Kind: "login.failure", Username: fmt.Sprintf("u%d", i), IP: "203.0.113.7", Reason: "invalid_credentials"})
@@ -395,7 +395,7 @@ func TestAuthEventLines(t *testing.T) {
 	for _, kind := range kinds {
 		onEvent(account.Event{Kind: kind, SessionIDs: []string{"k-" + string(kind)}, KeyID: 7, UserID: 42})
 	}
-	r := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login/password", nil)
+	r := httptest.NewRequest(http.MethodPost, "/api/auth/login/password", nil)
 	audit(r, access.AuditEvent{Kind: "login.failure", Username: "own\u202eer\nlevel=ERROR forged", IP: "192.0.2.7", Method: access.MethodPassword, Reason: "invalid_credentials"})
 	audit(r, access.AuditEvent{Kind: "login.success", Success: true, Username: "owner", IP: "192.0.2.7", Method: access.MethodPassword})
 	logs := c.logs.String()

@@ -29,8 +29,8 @@ func TestTagsRead(t *testing.T) {
 		}, readsT0)
 	})
 	var got wire.Tags
-	if w := f.get(t, "/api/v1/tags", &got); w.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/tags = %d %s", w.Code, w.Body)
+	if w := f.get(t, "/api/tags", &got); w.Code != http.StatusOK {
+		t.Fatalf("GET /api/tags = %d %s", w.Code, w.Body)
 	}
 	var order []string
 	for _, tg := range got.Tags {
@@ -79,8 +79,8 @@ func TestTagsRead(t *testing.T) {
 			return err
 		})
 		var again wire.Tags
-		if w := f.get(t, "/api/v1/tags", &again); w.Code != http.StatusOK {
-			t.Fatalf("GET /api/v1/tags = %d %s", w.Code, w.Body)
+		if w := f.get(t, "/api/tags", &again); w.Code != http.StatusOK {
+			t.Fatalf("GET /api/tags = %d %s", w.Code, w.Body)
 		}
 		for _, tg := range again.Tags {
 			if strings.HasPrefix(tg.Tag, "deband") && tg.State != wire.TagInUse {
@@ -113,8 +113,8 @@ func TestArrTagsRead(t *testing.T) {
 	read := func(t *testing.T) []wire.ArrTag {
 		t.Helper()
 		var got wire.ArrTags
-		if w := f.get(t, "/api/v1/arr-tags", &got); w.Code != http.StatusOK {
-			t.Fatalf("GET /api/v1/arr-tags = %d %s", w.Code, w.Body)
+		if w := f.get(t, "/api/arr-tags", &got); w.Code != http.StatusOK {
+			t.Fatalf("GET /api/arr-tags = %d %s", w.Code, w.Body)
 		}
 		return got.Tags
 	}
@@ -168,8 +168,8 @@ func TestArrTagsReadSanitizesLabels(t *testing.T) {
 		return nil
 	})
 	var got wire.ArrTags
-	if w := f.get(t, "/api/v1/arr-tags", &got); w.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/arr-tags = %d %s", w.Code, w.Body)
+	if w := f.get(t, "/api/arr-tags", &got); w.Code != http.StatusOK {
+		t.Fatalf("GET /api/arr-tags = %d %s", w.Code, w.Body)
 	}
 	want := []wire.ArrTag{{Label: "hdr", Arrs: []wire.Arr{wire.ArrSonarr, wire.ArrRadarr}}}
 	if !slices.EqualFunc(got.Tags, want, func(a, b wire.ArrTag) bool { return a.Label == b.Label && slices.Equal(a.Arrs, b.Arrs) }) {
@@ -196,9 +196,9 @@ func TestFeedKeysRead(t *testing.T) {
 	})
 	f.rd.Requests = feedRequests{uses: map[uint64]time.Time{used: t2, revoked: t1.Add(time.Minute)}}
 	var got wire.FeedKeys
-	w := f.get(t, "/api/v1/feed/keys", &got)
+	w := f.get(t, "/api/feed/keys", &got)
 	if w.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/feed/keys = %d %s", w.Code, w.Body)
+		t.Fatalf("GET /api/feed/keys = %d %s", w.Code, w.Body)
 	}
 	if len(got.Keys) != 3 {
 		t.Fatalf("keys = %+v, want 3", got.Keys)

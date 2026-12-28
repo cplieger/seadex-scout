@@ -32,8 +32,8 @@ func TestHoldAnswersEveryPathWithOneText(t *testing.T) {
 			for _, tc := range []struct{ method, host, target string }{
 				{http.MethodGet, "192.0.2.10:9118", "/"},
 				{http.MethodGet, "192.0.2.10:9118", "/library"},
-				{http.MethodGet, "192.0.2.10:9118", "/api/v1/library"},
-				{http.MethodPost, "192.0.2.10:9118", "/api/v1/passes"},
+				{http.MethodGet, "192.0.2.10:9118", "/api/library"},
+				{http.MethodPost, "192.0.2.10:9118", "/api/passes"},
 				{http.MethodGet, "192.0.2.10:9118", "/api?t=caps"},
 				{http.MethodGet, "nas.lan", "/library"},
 				{http.MethodGet, "192.0.2.10:9118", "/nyaa/api?t=caps&apikey=k"},
@@ -103,7 +103,7 @@ func TestHoldKeepsTheFeedHostCheck(t *testing.T) {
 
 func TestHoldKeepsTheUIHostCheck(t *testing.T) {
 	s := holdServer(t, store.ReasonUnreadable, "nas.lan")
-	for _, target := range []string{"/", "/library", "/api/v1/library"} {
+	for _, target := range []string{"/", "/library", "/api/library"} {
 		w := serve(s.Handler(), http.MethodGet, "rebind.example", target, nil)
 		env := decodeEnvelope(t, w.Body)
 		if w.Code != http.StatusForbidden || env.Code != wire.CodeHostNotAllowed || env.Message != holdHostNotAllowedMessage {

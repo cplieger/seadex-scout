@@ -89,7 +89,7 @@ export type ActivityListFieldCode = ActivityListError | "malformed" | "required"
 export const activityListEndpoint = {
   name: "activity.list",
   method: "GET",
-  path: "/api/v1/activity",
+  path: "/api/activity",
   codes: activityListCodes,
   statuses: [200],
   request(args: ActivityListArgs): EndpointSpec<200, "GET"> | undefined {
@@ -99,9 +99,9 @@ export const activityListEndpoint = {
     }
     return {
       method: "GET",
-      path: "/api/v1/activity" + qs([["entry", globalThis.Object.hasOwn(args, "entry") ? args.entry : undefined], ["since", globalThis.Object.hasOwn(args, "since") ? args.since : undefined], ["kind", qry2], ["cursor", globalThis.Object.hasOwn(args, "cursor") ? args.cursor : undefined], ["limit", globalThis.Object.hasOwn(args, "limit") ? args.limit : undefined]]),
+      path: "/api/activity" + qs([["entry", globalThis.Object.hasOwn(args, "entry") ? args.entry : undefined], ["since", globalThis.Object.hasOwn(args, "since") ? args.since : undefined], ["kind", qry2], ["cursor", globalThis.Object.hasOwn(args, "cursor") ? args.cursor : undefined], ["limit", globalThis.Object.hasOwn(args, "limit") ? args.limit : undefined]]),
       operation: "activity.list",
-      route: "GET /api/v1/activity",
+      route: "GET /api/activity",
       wire: WIRE_VERSION,
       answers: { 200: { body: "json" } },
       codes: activityListCodes,
@@ -140,15 +140,15 @@ export type ArrTagsListFieldCode = ArrTagsListError | "malformed" | "required" |
 export const arrTagsListEndpoint = {
   name: "arr_tags.list",
   method: "GET",
-  path: "/api/v1/arr-tags",
+  path: "/api/arr-tags",
   codes: arrTagsListCodes,
   statuses: [200],
   request(): EndpointSpec<200, "GET"> {
     return {
       method: "GET",
-      path: "/api/v1/arr-tags",
+      path: "/api/arr-tags",
       operation: "arr_tags.list",
-      route: "GET /api/v1/arr-tags",
+      route: "GET /api/arr-tags",
       wire: WIRE_VERSION,
       answers: { 200: { body: "json" } },
       codes: arrTagsListCodes,
@@ -187,15 +187,15 @@ export type BootstrapGetFieldCode = BootstrapGetError | "malformed" | "required"
 export const bootstrapGetEndpoint = {
   name: "bootstrap.get",
   method: "GET",
-  path: "/api/v1/bootstrap",
+  path: "/api/bootstrap",
   codes: bootstrapGetCodes,
   statuses: [200],
   request(): EndpointSpec<200, "GET"> {
     return {
       method: "GET",
-      path: "/api/v1/bootstrap",
+      path: "/api/bootstrap",
       operation: "bootstrap.get",
-      route: "GET /api/v1/bootstrap",
+      route: "GET /api/bootstrap",
       wire: WIRE_VERSION,
       answers: { 200: { body: "json" } },
       codes: bootstrapGetCodes,
@@ -238,15 +238,15 @@ export type DismissalsBulkClearFieldCode = DismissalsBulkClearError | "malformed
 export const dismissalsBulkClearEndpoint = {
   name: "dismissals.bulk_clear",
   method: "POST",
-  path: "/api/v1/triage/dismissals/restore",
+  path: "/api/triage/dismissals/restore",
   codes: dismissalsBulkClearCodes,
   statuses: [200],
   request(args: DismissalsBulkClearArgs): EndpointSpec<200, "POST"> {
     return {
       method: "POST",
-      path: "/api/v1/triage/dismissals/restore",
+      path: "/api/triage/dismissals/restore",
       operation: "dismissals.bulk_clear",
-      route: "POST /api/v1/triage/dismissals/restore",
+      route: "POST /api/triage/dismissals/restore",
       wire: WIRE_VERSION,
       body: { kind: "json", value: args.body },
       answers: { 200: { body: "json" } },
@@ -290,15 +290,15 @@ export type DismissalsBulkSetFieldCode = DismissalsBulkSetError | "malformed" | 
 export const dismissalsBulkSetEndpoint = {
   name: "dismissals.bulk_set",
   method: "POST",
-  path: "/api/v1/triage/dismissals",
+  path: "/api/triage/dismissals",
   codes: dismissalsBulkSetCodes,
   statuses: [200],
   request(args: DismissalsBulkSetArgs): EndpointSpec<200, "POST"> {
     return {
       method: "POST",
-      path: "/api/v1/triage/dismissals",
+      path: "/api/triage/dismissals",
       operation: "dismissals.bulk_set",
-      route: "POST /api/v1/triage/dismissals",
+      route: "POST /api/triage/dismissals",
       wire: WIRE_VERSION,
       body: { kind: "json", value: args.body },
       answers: { 200: { body: "json" } },
@@ -343,7 +343,7 @@ export type DismissalsClearFieldCode = DismissalsClearError | "malformed" | "req
 export const dismissalsClearEndpoint = {
   name: "dismissals.clear",
   method: "DELETE",
-  path: "/api/v1/triage/dismissals/{al_id}/{arr}",
+  path: "/api/triage/dismissals/{al_id}/{arr}",
   codes: dismissalsClearCodes,
   statuses: [204],
   request(args: DismissalsClearArgs): EndpointSpec<204, "DELETE"> | undefined {
@@ -354,9 +354,9 @@ export const dismissalsClearEndpoint = {
     const seg1 = args.al_id;
     return {
       method: "DELETE",
-      path: `/api/v1/triage/dismissals/${globalThis.encodeURIComponent(globalThis.String(seg1))}/${globalThis.encodeURIComponent(globalThis.String(seg0))}`,
+      path: `/api/triage/dismissals/${globalThis.encodeURIComponent(globalThis.String(seg1))}/${globalThis.encodeURIComponent(globalThis.String(seg0))}`,
       operation: "dismissals.clear",
-      route: "DELETE /api/v1/triage/dismissals/{al_id}/{arr}",
+      route: "DELETE /api/triage/dismissals/{al_id}/{arr}",
       wire: WIRE_VERSION,
       answers: { 204: { body: "none" } },
       codes: dismissalsClearCodes,
@@ -401,7 +401,7 @@ export type DismissalsSetFieldCode = DismissalsSetError | "malformed" | "require
 export const dismissalsSetEndpoint = {
   name: "dismissals.set",
   method: "PUT",
-  path: "/api/v1/triage/dismissals/{al_id}/{arr}",
+  path: "/api/triage/dismissals/{al_id}/{arr}",
   codes: dismissalsSetCodes,
   statuses: [200],
   request(args: DismissalsSetArgs): EndpointSpec<200, "PUT"> | undefined {
@@ -412,9 +412,9 @@ export const dismissalsSetEndpoint = {
     const seg1 = args.al_id;
     return {
       method: "PUT",
-      path: `/api/v1/triage/dismissals/${globalThis.encodeURIComponent(globalThis.String(seg1))}/${globalThis.encodeURIComponent(globalThis.String(seg0))}`,
+      path: `/api/triage/dismissals/${globalThis.encodeURIComponent(globalThis.String(seg1))}/${globalThis.encodeURIComponent(globalThis.String(seg0))}`,
       operation: "dismissals.set",
-      route: "PUT /api/v1/triage/dismissals/{al_id}/{arr}",
+      route: "PUT /api/triage/dismissals/{al_id}/{arr}",
       wire: WIRE_VERSION,
       body: { kind: "json", value: args.body },
       answers: { 200: { body: "json" } },
@@ -455,12 +455,12 @@ export type DisplaySaveFieldCode = DisplaySaveError | "malformed" | "required" |
 /**
  * Save the display settings
  *
- * Saves the Display part with its version raised; If-Match names the tag the part was read with, else 412 stale_version. Answers the part as GET /api/v1/settings/display then answers it. 422 settings_invalid lists the refused fields.
+ * Saves the Display part with its version raised; If-Match names the tag the part was read with, else 412 stale_version. Answers the part as GET /api/settings/display then answers it. 422 settings_invalid lists the refused fields.
  */
 export const displaySaveEndpoint = {
   name: "display.save",
   method: "PUT",
-  path: "/api/v1/me/display",
+  path: "/api/me/display",
   codes: displaySaveCodes,
   statuses: [200],
   request(args: DisplaySaveArgs): EndpointSpec<200, "PUT"> | undefined {
@@ -472,9 +472,9 @@ export const displaySaveEndpoint = {
     headers["If-Match"] = ifMatch;
     return {
       method: "PUT",
-      path: "/api/v1/me/display",
+      path: "/api/me/display",
       operation: "display.save",
-      route: "PUT /api/v1/me/display",
+      route: "PUT /api/me/display",
       wire: WIRE_VERSION,
       headers,
       body: { kind: "json", value: args.body },
@@ -495,7 +495,7 @@ export const displaySaveEndpoint = {
 /**
  * Save the display settings
  *
- * Saves the Display part with its version raised; If-Match names the tag the part was read with, else 412 stale_version. Answers the part as GET /api/v1/settings/display then answers it. 422 settings_invalid lists the refused fields.
+ * Saves the Display part with its version raised; If-Match names the tag the part was read with, else 412 stale_version. Answers the part as GET /api/settings/display then answers it. 422 settings_invalid lists the refused fields.
  */
 export function displaySave(args: DisplaySaveArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<SettingsSaved, DisplaySaveError, 200>> {
   return noDetail(clientRequest<SettingsSaved, DisplaySaveError, 200>(buildSpec(() => displaySaveEndpoint.request(args)), displaySaveEndpoint.decode, opts));
@@ -519,16 +519,16 @@ export type EntriesGetFieldCode = EntriesGetError | "malformed" | "required" | "
 export const entriesGetEndpoint = {
   name: "entries.get",
   method: "GET",
-  path: "/api/v1/entries/{al_id}",
+  path: "/api/entries/{al_id}",
   codes: entriesGetCodes,
   statuses: [200],
   request(args: EntriesGetArgs): EndpointSpec<200, "GET"> {
     const seg0 = args.al_id;
     return {
       method: "GET",
-      path: `/api/v1/entries/${globalThis.encodeURIComponent(globalThis.String(seg0))}`,
+      path: `/api/entries/${globalThis.encodeURIComponent(globalThis.String(seg0))}`,
       operation: "entries.get",
-      route: "GET /api/v1/entries/{al_id}",
+      route: "GET /api/entries/{al_id}",
       wire: WIRE_VERSION,
       answers: { 200: { body: "json" } },
       codes: entriesGetCodes,
@@ -566,21 +566,21 @@ export type EntriesRecheckFieldCode = EntriesRecheckError | "malformed" | "requi
 /**
  * Re-check one entry
  *
- * Queues a pass of kind entry and answers 202: the entry's SeaDex record and arr items read fresh, and its copies and every other copy naming a re-read item judged again; an item the arr no longer has is deleted with every copy naming it and their dismissals. 409 job_running, with no pass in the body and nothing queued, while a re-check of the same entry or a full check is queued or running; GET /api/v1/health's work names it. 404 not_found when nothing the store holds names the id; 503 queue_full when the queue is full.
+ * Queues a pass of kind entry and answers 202: the entry's SeaDex record and arr items read fresh, and its copies and every other copy naming a re-read item judged again; an item the arr no longer has is deleted with every copy naming it and their dismissals. 409 job_running, with no pass in the body and nothing queued, while a re-check of the same entry or a full check is queued or running; GET /api/health's work names it. 404 not_found when nothing the store holds names the id; 503 queue_full when the queue is full.
  */
 export const entriesRecheckEndpoint = {
   name: "entries.recheck",
   method: "POST",
-  path: "/api/v1/entries/{al_id}/recheck",
+  path: "/api/entries/{al_id}/recheck",
   codes: entriesRecheckCodes,
   statuses: [202],
   request(args: EntriesRecheckArgs): EndpointSpec<202, "POST"> {
     const seg0 = args.al_id;
     return {
       method: "POST",
-      path: `/api/v1/entries/${globalThis.encodeURIComponent(globalThis.String(seg0))}/recheck`,
+      path: `/api/entries/${globalThis.encodeURIComponent(globalThis.String(seg0))}/recheck`,
       operation: "entries.recheck",
-      route: "POST /api/v1/entries/{al_id}/recheck",
+      route: "POST /api/entries/{al_id}/recheck",
       wire: WIRE_VERSION,
       answers: { 202: { body: "json" } },
       codes: entriesRecheckCodes,
@@ -599,7 +599,7 @@ export const entriesRecheckEndpoint = {
 /**
  * Re-check one entry
  *
- * Queues a pass of kind entry and answers 202: the entry's SeaDex record and arr items read fresh, and its copies and every other copy naming a re-read item judged again; an item the arr no longer has is deleted with every copy naming it and their dismissals. 409 job_running, with no pass in the body and nothing queued, while a re-check of the same entry or a full check is queued or running; GET /api/v1/health's work names it. 404 not_found when nothing the store holds names the id; 503 queue_full when the queue is full.
+ * Queues a pass of kind entry and answers 202: the entry's SeaDex record and arr items read fresh, and its copies and every other copy naming a re-read item judged again; an item the arr no longer has is deleted with every copy naming it and their dismissals. 409 job_running, with no pass in the body and nothing queued, while a re-check of the same entry or a full check is queued or running; GET /api/health's work names it. 404 not_found when nothing the store holds names the id; 503 queue_full when the queue is full.
  */
 export function entriesRecheck(args: EntriesRecheckArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<PassStarted, EntriesRecheckError, 202>> {
   return noDetail(clientRequest<PassStarted, EntriesRecheckError, 202>(buildSpec(() => entriesRecheckEndpoint.request(args)), entriesRecheckEndpoint.decode, opts));
@@ -623,16 +623,16 @@ export type EntriesVerifyFieldCode = EntriesVerifyError | "malformed" | "require
 export const entriesVerifyEndpoint = {
   name: "entries.verify",
   method: "POST",
-  path: "/api/v1/entries/{al_id}/verify",
+  path: "/api/entries/{al_id}/verify",
   codes: entriesVerifyCodes,
   statuses: [200],
   request(args: EntriesVerifyArgs): EndpointSpec<200, "POST"> {
     const seg0 = args.al_id;
     return {
       method: "POST",
-      path: `/api/v1/entries/${globalThis.encodeURIComponent(globalThis.String(seg0))}/verify`,
+      path: `/api/entries/${globalThis.encodeURIComponent(globalThis.String(seg0))}/verify`,
       operation: "entries.verify",
-      route: "POST /api/v1/entries/{al_id}/verify",
+      route: "POST /api/entries/{al_id}/verify",
       wire: WIRE_VERSION,
       answers: { 200: { body: "json" } },
       codes: entriesVerifyCodes,
@@ -666,20 +666,20 @@ export type EventsStreamFieldCode = EventsStreamError | "malformed" | "required"
 /**
  * Live change events
  *
- * A text/event-stream sending one changed frame per commit that changes a kind, {store_epoch, rev, kinds}, and {store_epoch, kinds} with no rev naming an in-memory kind: store_health when the store's own health changes, run_progress when the pass queue or the running pass's phase or step changes, gate_state when an upstream's gate changes, after each of which GET /api/v1/health is read again, and grabs when what an arr says of its downloads changes. A caller holding (E, R) ignores a frame of epoch E with rev <= R and otherwise reads again each view holding a kind the frame names; a frame of another epoch means reading every view again. Holding the stream is not session activity. It ends with its session or key: at a sign-out, revoke or expiry.
+ * A text/event-stream sending one changed frame per commit that changes a kind, {store_epoch, rev, kinds}, and {store_epoch, kinds} with no rev naming an in-memory kind: store_health when the store's own health changes, run_progress when the pass queue or the running pass's phase or step changes, gate_state when an upstream's gate changes, after each of which GET /api/health is read again, and grabs when what an arr says of its downloads changes. A caller holding (E, R) ignores a frame of epoch E with rev <= R and otherwise reads again each view holding a kind the frame names; a frame of another epoch means reading every view again. Holding the stream is not session activity. It ends with its session or key: at a sign-out, revoke or expiry.
  */
 export const eventsStreamEndpoint = {
   name: "events.stream",
   method: "GET",
-  path: "/api/v1/events",
+  path: "/api/events",
   codes: eventsStreamCodes,
   statuses: [200],
   request(): EndpointSpec<200, "GET"> {
     return {
       method: "GET",
-      path: "/api/v1/events",
+      path: "/api/events",
       operation: "events.stream",
-      route: "GET /api/v1/events",
+      route: "GET /api/events",
       wire: WIRE_VERSION,
       answers: { 200: { body: "bytes", types: ["text/event-stream"] } },
       codes: eventsStreamCodes,
@@ -709,15 +709,15 @@ export type FeedGetFieldCode = FeedGetError | "malformed" | "required" | "unknow
 export const feedGetEndpoint = {
   name: "feed.get",
   method: "GET",
-  path: "/api/v1/feed",
+  path: "/api/feed",
   codes: feedGetCodes,
   statuses: [200],
   request(): EndpointSpec<200, "GET"> {
     return {
       method: "GET",
-      path: "/api/v1/feed",
+      path: "/api/feed",
       operation: "feed.get",
-      route: "GET /api/v1/feed",
+      route: "GET /api/feed",
       wire: WIRE_VERSION,
       answers: { 200: { body: "json" } },
       codes: feedGetCodes,
@@ -755,20 +755,20 @@ export type FeedKeysCreateFieldCode = FeedKeysCreateError | "malformed" | "requi
 /**
  * Create a feed key
  *
- * Mints a feed key named name, 1 to 64 bytes once trimmed, and answers it as GET /api/v1/feed/keys lists it plus key, the key itself, which no later answer carries. 409 feed_key_name_taken when another usable key has the name, ignoring case.
+ * Mints a feed key named name, 1 to 64 bytes once trimmed, and answers it as GET /api/feed/keys lists it plus key, the key itself, which no later answer carries. 409 feed_key_name_taken when another usable key has the name, ignoring case.
  */
 export const feedKeysCreateEndpoint = {
   name: "feed_keys.create",
   method: "POST",
-  path: "/api/v1/feed/keys",
+  path: "/api/feed/keys",
   codes: feedKeysCreateCodes,
   statuses: [201],
   request(args: FeedKeysCreateArgs): EndpointSpec<201, "POST"> {
     return {
       method: "POST",
-      path: "/api/v1/feed/keys",
+      path: "/api/feed/keys",
       operation: "feed_keys.create",
-      route: "POST /api/v1/feed/keys",
+      route: "POST /api/feed/keys",
       wire: WIRE_VERSION,
       body: { kind: "json", value: args.body },
       answers: { 201: { body: "json" } },
@@ -788,7 +788,7 @@ export const feedKeysCreateEndpoint = {
 /**
  * Create a feed key
  *
- * Mints a feed key named name, 1 to 64 bytes once trimmed, and answers it as GET /api/v1/feed/keys lists it plus key, the key itself, which no later answer carries. 409 feed_key_name_taken when another usable key has the name, ignoring case.
+ * Mints a feed key named name, 1 to 64 bytes once trimmed, and answers it as GET /api/feed/keys lists it plus key, the key itself, which no later answer carries. 409 feed_key_name_taken when another usable key has the name, ignoring case.
  */
 export function feedKeysCreate(args: FeedKeysCreateArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<FeedKeyCreated, FeedKeysCreateError, 201>> {
   return noDetail(clientRequest<FeedKeyCreated, FeedKeysCreateError, 201>(buildSpec(() => feedKeysCreateEndpoint.request(args)), feedKeysCreateEndpoint.decode, opts));
@@ -808,15 +808,15 @@ export type FeedKeysListFieldCode = FeedKeysListError | "malformed" | "required"
 export const feedKeysListEndpoint = {
   name: "feed_keys.list",
   method: "GET",
-  path: "/api/v1/feed/keys",
+  path: "/api/feed/keys",
   codes: feedKeysListCodes,
   statuses: [200],
   request(): EndpointSpec<200, "GET"> {
     return {
       method: "GET",
-      path: "/api/v1/feed/keys",
+      path: "/api/feed/keys",
       operation: "feed_keys.list",
-      route: "GET /api/v1/feed/keys",
+      route: "GET /api/feed/keys",
       wire: WIRE_VERSION,
       answers: { 200: { body: "json" } },
       codes: feedKeysListCodes,
@@ -860,16 +860,16 @@ export type FeedKeysRenameFieldCode = FeedKeysRenameError | "malformed" | "requi
 export const feedKeysRenameEndpoint = {
   name: "feed_keys.rename",
   method: "PATCH",
-  path: "/api/v1/feed/keys/{id}",
+  path: "/api/feed/keys/{id}",
   codes: feedKeysRenameCodes,
   statuses: [200],
   request(args: FeedKeysRenameArgs): EndpointSpec<200, "PATCH"> {
     const seg0 = args.id;
     return {
       method: "PATCH",
-      path: `/api/v1/feed/keys/${globalThis.encodeURIComponent(globalThis.String(seg0))}`,
+      path: `/api/feed/keys/${globalThis.encodeURIComponent(globalThis.String(seg0))}`,
       operation: "feed_keys.rename",
-      route: "PATCH /api/v1/feed/keys/{id}",
+      route: "PATCH /api/feed/keys/{id}",
       wire: WIRE_VERSION,
       body: { kind: "json", value: args.body },
       answers: { 200: { body: "json" } },
@@ -913,16 +913,16 @@ export type FeedKeysRevokeFieldCode = FeedKeysRevokeError | "malformed" | "requi
 export const feedKeysRevokeEndpoint = {
   name: "feed_keys.revoke",
   method: "DELETE",
-  path: "/api/v1/feed/keys/{id}",
+  path: "/api/feed/keys/{id}",
   codes: feedKeysRevokeCodes,
   statuses: [200],
   request(args: FeedKeysRevokeArgs): EndpointSpec<200, "DELETE"> {
     const seg0 = args.id;
     return {
       method: "DELETE",
-      path: `/api/v1/feed/keys/${globalThis.encodeURIComponent(globalThis.String(seg0))}`,
+      path: `/api/feed/keys/${globalThis.encodeURIComponent(globalThis.String(seg0))}`,
       operation: "feed_keys.revoke",
-      route: "DELETE /api/v1/feed/keys/{id}",
+      route: "DELETE /api/feed/keys/{id}",
       wire: WIRE_VERSION,
       answers: { 200: { body: "json" } },
       codes: feedKeysRevokeCodes,
@@ -960,12 +960,12 @@ export type HealthGetFieldCode = HealthGetError | "malformed" | "required" | "un
 /**
  * One health component
  *
- * The component named by an id from GET /api/v1/health, escaped as one path segment, with the facts of its kind. 404 not_found for an id the configuration does not hold.
+ * The component named by an id from GET /api/health, escaped as one path segment, with the facts of its kind. 404 not_found for an id the configuration does not hold.
  */
 export const healthGetEndpoint = {
   name: "health.get",
   method: "GET",
-  path: "/api/v1/health/{component}",
+  path: "/api/health/{component}",
   codes: healthGetCodes,
   statuses: [200],
   request(args: HealthGetArgs): EndpointSpec<200, "GET"> | undefined {
@@ -975,9 +975,9 @@ export const healthGetEndpoint = {
     }
     return {
       method: "GET",
-      path: `/api/v1/health/${globalThis.encodeURIComponent(globalThis.String(seg0))}`,
+      path: `/api/health/${globalThis.encodeURIComponent(globalThis.String(seg0))}`,
       operation: "health.get",
-      route: "GET /api/v1/health/{component}",
+      route: "GET /api/health/{component}",
       wire: WIRE_VERSION,
       answers: { 200: { body: "json" } },
       codes: healthGetCodes,
@@ -996,7 +996,7 @@ export const healthGetEndpoint = {
 /**
  * One health component
  *
- * The component named by an id from GET /api/v1/health, escaped as one path segment, with the facts of its kind. 404 not_found for an id the configuration does not hold.
+ * The component named by an id from GET /api/health, escaped as one path segment, with the facts of its kind. 404 not_found for an id the configuration does not hold.
  */
 export function healthGet(args: HealthGetArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<HealthDetail, HealthGetError, 200>> {
   return noDetail(clientRequest<HealthDetail, HealthGetError, 200>(buildSpec(() => healthGetEndpoint.request(args)), healthGetEndpoint.decode, opts));
@@ -1016,15 +1016,15 @@ export type HealthListFieldCode = HealthListError | "malformed" | "required" | "
 export const healthListEndpoint = {
   name: "health.list",
   method: "GET",
-  path: "/api/v1/health",
+  path: "/api/health",
   codes: healthListCodes,
   statuses: [200],
   request(): EndpointSpec<200, "GET"> {
     return {
       method: "GET",
-      path: "/api/v1/health",
+      path: "/api/health",
       operation: "health.list",
-      route: "GET /api/v1/health",
+      route: "GET /api/health",
       wire: WIRE_VERSION,
       answers: { 200: { body: "json" } },
       codes: healthListCodes,
@@ -1067,16 +1067,16 @@ export type IgnoreClearFieldCode = IgnoreClearError | "malformed" | "required" |
 export const ignoreClearEndpoint = {
   name: "ignore.clear",
   method: "DELETE",
-  path: "/api/v1/settings/filters/ignore/{al_id}",
+  path: "/api/settings/filters/ignore/{al_id}",
   codes: ignoreClearCodes,
   statuses: [200],
   request(args: IgnoreClearArgs): EndpointSpec<200, "DELETE"> {
     const seg0 = args.al_id;
     return {
       method: "DELETE",
-      path: `/api/v1/settings/filters/ignore/${globalThis.encodeURIComponent(globalThis.String(seg0))}`,
+      path: `/api/settings/filters/ignore/${globalThis.encodeURIComponent(globalThis.String(seg0))}`,
       operation: "ignore.clear",
-      route: "DELETE /api/v1/settings/filters/ignore/{al_id}",
+      route: "DELETE /api/settings/filters/ignore/{al_id}",
       wire: WIRE_VERSION,
       answers: { 200: { body: "json" } },
       codes: ignoreClearCodes,
@@ -1119,16 +1119,16 @@ export type IgnoreSetFieldCode = IgnoreSetError | "malformed" | "required" | "un
 export const ignoreSetEndpoint = {
   name: "ignore.set",
   method: "PUT",
-  path: "/api/v1/settings/filters/ignore/{al_id}",
+  path: "/api/settings/filters/ignore/{al_id}",
   codes: ignoreSetCodes,
   statuses: [200],
   request(args: IgnoreSetArgs): EndpointSpec<200, "PUT"> {
     const seg0 = args.al_id;
     return {
       method: "PUT",
-      path: `/api/v1/settings/filters/ignore/${globalThis.encodeURIComponent(globalThis.String(seg0))}`,
+      path: `/api/settings/filters/ignore/${globalThis.encodeURIComponent(globalThis.String(seg0))}`,
       operation: "ignore.set",
-      route: "PUT /api/v1/settings/filters/ignore/{al_id}",
+      route: "PUT /api/settings/filters/ignore/{al_id}",
       wire: WIRE_VERSION,
       answers: { 200: { body: "json" } },
       codes: ignoreSetCodes,
@@ -1171,15 +1171,15 @@ export type LastSeenSetFieldCode = LastSeenSetError | "malformed" | "required" |
 export const lastSeenSetEndpoint = {
   name: "last_seen.set",
   method: "PUT",
-  path: "/api/v1/me/last-seen",
+  path: "/api/me/last-seen",
   codes: lastSeenSetCodes,
   statuses: [200],
   request(args: LastSeenSetArgs): EndpointSpec<200, "PUT"> {
     return {
       method: "PUT",
-      path: "/api/v1/me/last-seen",
+      path: "/api/me/last-seen",
       operation: "last_seen.set",
-      route: "PUT /api/v1/me/last-seen",
+      route: "PUT /api/me/last-seen",
       wire: WIRE_VERSION,
       body: { kind: "json", value: args.body },
       answers: { 200: { body: "json" } },
@@ -1223,15 +1223,15 @@ export type LastSeenUndoFieldCode = LastSeenUndoError | "malformed" | "required"
 export const lastSeenUndoEndpoint = {
   name: "last_seen.undo",
   method: "POST",
-  path: "/api/v1/me/last-seen/undo",
+  path: "/api/me/last-seen/undo",
   codes: lastSeenUndoCodes,
   statuses: [200],
   request(args: LastSeenUndoArgs): EndpointSpec<200, "POST"> {
     return {
       method: "POST",
-      path: "/api/v1/me/last-seen/undo",
+      path: "/api/me/last-seen/undo",
       operation: "last_seen.undo",
-      route: "POST /api/v1/me/last-seen/undo",
+      route: "POST /api/me/last-seen/undo",
       wire: WIRE_VERSION,
       body: { kind: "json", value: args.body },
       answers: { 200: { body: "json" } },
@@ -1286,7 +1286,7 @@ export type LibraryCountsFieldCode = LibraryCountsError | "malformed" | "require
 export const libraryCountsEndpoint = {
   name: "library.counts",
   method: "GET",
-  path: "/api/v1/library/counts",
+  path: "/api/library/counts",
   codes: libraryCountsCodes,
   statuses: [200],
   request(args: LibraryCountsArgs): EndpointSpec<200, "GET"> | undefined {
@@ -1312,9 +1312,9 @@ export const libraryCountsEndpoint = {
     }
     return {
       method: "GET",
-      path: "/api/v1/library/counts" + qs([["q", globalThis.Object.hasOwn(args, "q") ? args.q : undefined], ["alt", globalThis.Object.hasOwn(args, "alt") ? args.alt : undefined], ["special", globalThis.Object.hasOwn(args, "special") ? args.special : undefined], ["ignored", globalThis.Object.hasOwn(args, "ignored") ? args.ignored : undefined], ["dismissed", globalThis.Object.hasOwn(args, "dismissed") ? args.dismissed : undefined], ["hidden", globalThis.Object.hasOwn(args, "hidden") ? args.hidden : undefined], ["changes", globalThis.Object.hasOwn(args, "changes") ? args.changes : undefined], ["need", qry7], ["seen", qry8], ["arr", qry9], ["verdict", qry10], ["action", qry11]]),
+      path: "/api/library/counts" + qs([["q", globalThis.Object.hasOwn(args, "q") ? args.q : undefined], ["alt", globalThis.Object.hasOwn(args, "alt") ? args.alt : undefined], ["special", globalThis.Object.hasOwn(args, "special") ? args.special : undefined], ["ignored", globalThis.Object.hasOwn(args, "ignored") ? args.ignored : undefined], ["dismissed", globalThis.Object.hasOwn(args, "dismissed") ? args.dismissed : undefined], ["hidden", globalThis.Object.hasOwn(args, "hidden") ? args.hidden : undefined], ["changes", globalThis.Object.hasOwn(args, "changes") ? args.changes : undefined], ["need", qry7], ["seen", qry8], ["arr", qry9], ["verdict", qry10], ["action", qry11]]),
       operation: "library.counts",
-      route: "GET /api/v1/library/counts",
+      route: "GET /api/library/counts",
       wire: WIRE_VERSION,
       answers: { 200: { body: "json" } },
       codes: libraryCountsCodes,
@@ -1371,7 +1371,7 @@ export type LibraryExportFieldCode = LibraryExportError | "malformed" | "require
 export const libraryExportEndpoint = {
   name: "library.export",
   method: "GET",
-  path: "/api/v1/library/export",
+  path: "/api/library/export",
   codes: libraryExportCodes,
   statuses: [200],
   request(args: LibraryExportArgs): EndpointSpec<200, "GET"> | undefined {
@@ -1397,9 +1397,9 @@ export const libraryExportEndpoint = {
     }
     return {
       method: "GET",
-      path: "/api/v1/library/export" + qs([["sort", globalThis.Object.hasOwn(args, "sort") ? args.sort : undefined], ["with_hidden", globalThis.Object.hasOwn(args, "with_hidden") ? args.with_hidden : undefined], ["format", args.format], ["q", globalThis.Object.hasOwn(args, "q") ? args.q : undefined], ["alt", globalThis.Object.hasOwn(args, "alt") ? args.alt : undefined], ["special", globalThis.Object.hasOwn(args, "special") ? args.special : undefined], ["ignored", globalThis.Object.hasOwn(args, "ignored") ? args.ignored : undefined], ["dismissed", globalThis.Object.hasOwn(args, "dismissed") ? args.dismissed : undefined], ["hidden", globalThis.Object.hasOwn(args, "hidden") ? args.hidden : undefined], ["changes", globalThis.Object.hasOwn(args, "changes") ? args.changes : undefined], ["need", qry10], ["seen", qry11], ["arr", qry12], ["verdict", qry13], ["action", qry14]]),
+      path: "/api/library/export" + qs([["sort", globalThis.Object.hasOwn(args, "sort") ? args.sort : undefined], ["with_hidden", globalThis.Object.hasOwn(args, "with_hidden") ? args.with_hidden : undefined], ["format", args.format], ["q", globalThis.Object.hasOwn(args, "q") ? args.q : undefined], ["alt", globalThis.Object.hasOwn(args, "alt") ? args.alt : undefined], ["special", globalThis.Object.hasOwn(args, "special") ? args.special : undefined], ["ignored", globalThis.Object.hasOwn(args, "ignored") ? args.ignored : undefined], ["dismissed", globalThis.Object.hasOwn(args, "dismissed") ? args.dismissed : undefined], ["hidden", globalThis.Object.hasOwn(args, "hidden") ? args.hidden : undefined], ["changes", globalThis.Object.hasOwn(args, "changes") ? args.changes : undefined], ["need", qry10], ["seen", qry11], ["arr", qry12], ["verdict", qry13], ["action", qry14]]),
       operation: "library.export",
-      route: "GET /api/v1/library/export",
+      route: "GET /api/library/export",
       wire: WIRE_VERSION,
       answers: { 200: { body: "bytes", types: ["text/markdown", "text/csv", "application/json"] } },
       codes: libraryExportCodes,
@@ -1456,7 +1456,7 @@ export type LibraryGetFieldCode = LibraryGetError | "malformed" | "required" | "
 export const libraryGetEndpoint = {
   name: "library.get",
   method: "GET",
-  path: "/api/v1/library",
+  path: "/api/library",
   codes: libraryGetCodes,
   statuses: [200],
   request(args: LibraryGetArgs): EndpointSpec<200, "GET"> | undefined {
@@ -1482,9 +1482,9 @@ export const libraryGetEndpoint = {
     }
     return {
       method: "GET",
-      path: "/api/v1/library" + qs([["sort", globalThis.Object.hasOwn(args, "sort") ? args.sort : undefined], ["q", globalThis.Object.hasOwn(args, "q") ? args.q : undefined], ["alt", globalThis.Object.hasOwn(args, "alt") ? args.alt : undefined], ["special", globalThis.Object.hasOwn(args, "special") ? args.special : undefined], ["ignored", globalThis.Object.hasOwn(args, "ignored") ? args.ignored : undefined], ["dismissed", globalThis.Object.hasOwn(args, "dismissed") ? args.dismissed : undefined], ["hidden", globalThis.Object.hasOwn(args, "hidden") ? args.hidden : undefined], ["changes", globalThis.Object.hasOwn(args, "changes") ? args.changes : undefined], ["need", qry8], ["seen", qry9], ["arr", qry10], ["verdict", qry11], ["action", qry12], ["cursor", globalThis.Object.hasOwn(args, "cursor") ? args.cursor : undefined], ["limit", globalThis.Object.hasOwn(args, "limit") ? args.limit : undefined]]),
+      path: "/api/library" + qs([["sort", globalThis.Object.hasOwn(args, "sort") ? args.sort : undefined], ["q", globalThis.Object.hasOwn(args, "q") ? args.q : undefined], ["alt", globalThis.Object.hasOwn(args, "alt") ? args.alt : undefined], ["special", globalThis.Object.hasOwn(args, "special") ? args.special : undefined], ["ignored", globalThis.Object.hasOwn(args, "ignored") ? args.ignored : undefined], ["dismissed", globalThis.Object.hasOwn(args, "dismissed") ? args.dismissed : undefined], ["hidden", globalThis.Object.hasOwn(args, "hidden") ? args.hidden : undefined], ["changes", globalThis.Object.hasOwn(args, "changes") ? args.changes : undefined], ["need", qry8], ["seen", qry9], ["arr", qry10], ["verdict", qry11], ["action", qry12], ["cursor", globalThis.Object.hasOwn(args, "cursor") ? args.cursor : undefined], ["limit", globalThis.Object.hasOwn(args, "limit") ? args.limit : undefined]]),
       operation: "library.get",
-      route: "GET /api/v1/library",
+      route: "GET /api/library",
       wire: WIRE_VERSION,
       answers: { 200: { body: "json" } },
       codes: libraryGetCodes,
@@ -1523,15 +1523,15 @@ export type MetaOpenapiFieldCode = MetaOpenapiError | "malformed" | "required" |
 export const metaOpenapiEndpoint = {
   name: "meta.openapi",
   method: "GET",
-  path: "/api/v1/openapi.json",
+  path: "/api/openapi.json",
   codes: metaOpenapiCodes,
   statuses: [200],
   request(): EndpointSpec<200, "GET"> {
     return {
       method: "GET",
-      path: "/api/v1/openapi.json",
+      path: "/api/openapi.json",
       operation: "meta.openapi",
-      route: "GET /api/v1/openapi.json",
+      route: "GET /api/openapi.json",
       wire: WIRE_VERSION,
       answers: { 200: { body: "bytes", types: ["application/json"] } },
       codes: metaOpenapiCodes,
@@ -1576,7 +1576,7 @@ export type OverridesDeleteFieldCode = OverridesDeleteError | "malformed" | "req
 export const overridesDeleteEndpoint = {
   name: "overrides.delete",
   method: "DELETE",
-  path: "/api/v1/overrides/{al_id}",
+  path: "/api/overrides/{al_id}",
   codes: overridesDeleteCodes,
   statuses: [200],
   request(args: OverridesDeleteArgs): EndpointSpec<200, "DELETE"> | undefined {
@@ -1589,9 +1589,9 @@ export const overridesDeleteEndpoint = {
     headers["If-Match"] = ifMatch;
     return {
       method: "DELETE",
-      path: `/api/v1/overrides/${globalThis.encodeURIComponent(globalThis.String(seg0))}`,
+      path: `/api/overrides/${globalThis.encodeURIComponent(globalThis.String(seg0))}`,
       operation: "overrides.delete",
-      route: "DELETE /api/v1/overrides/{al_id}",
+      route: "DELETE /api/overrides/{al_id}",
       wire: WIRE_VERSION,
       headers,
       answers: { 200: { body: "json" } },
@@ -1626,20 +1626,20 @@ export type OverridesExportFieldCode = OverridesExportError | "malformed" | "req
 /**
  * Export the overrides as overrides.json
  *
- * Every override in the overrides.json shape, by AniList id and one record per line, as an attachment named overrides.json. POST /api/v1/overrides/import reads it back as the same set.
+ * Every override in the overrides.json shape, by AniList id and one record per line, as an attachment named overrides.json. POST /api/overrides/import reads it back as the same set.
  */
 export const overridesExportEndpoint = {
   name: "overrides.export",
   method: "GET",
-  path: "/api/v1/overrides/export",
+  path: "/api/overrides/export",
   codes: overridesExportCodes,
   statuses: [200],
   request(): EndpointSpec<200, "GET"> {
     return {
       method: "GET",
-      path: "/api/v1/overrides/export",
+      path: "/api/overrides/export",
       operation: "overrides.export",
-      route: "GET /api/v1/overrides/export",
+      route: "GET /api/overrides/export",
       wire: WIRE_VERSION,
       answers: { 200: { body: "bytes", types: ["application/json"] } },
       codes: overridesExportCodes,
@@ -1658,7 +1658,7 @@ export const overridesExportEndpoint = {
 /**
  * Export the overrides as overrides.json
  *
- * Every override in the overrides.json shape, by AniList id and one record per line, as an attachment named overrides.json. POST /api/v1/overrides/import reads it back as the same set.
+ * Every override in the overrides.json shape, by AniList id and one record per line, as an attachment named overrides.json. POST /api/overrides/import reads it back as the same set.
  */
 export function overridesExport(opts?: ClientOpts): globalThis.Promise<ClientResult<globalThis.Blob, OverridesExportError, 200>> {
   return noDetail(clientRequest<globalThis.Blob, OverridesExportError, 200>(buildSpec(() => overridesExportEndpoint.request()), overridesExportEndpoint.decode, opts));
@@ -1682,15 +1682,15 @@ export type OverridesImportFieldCode = OverridesImportError | "malformed" | "req
 export const overridesImportEndpoint = {
   name: "overrides.import",
   method: "POST",
-  path: "/api/v1/overrides/import",
+  path: "/api/overrides/import",
   codes: overridesImportCodes,
   statuses: [200],
   request(args: OverridesImportArgs): EndpointSpec<200, "POST"> {
     return {
       method: "POST",
-      path: "/api/v1/overrides/import",
+      path: "/api/overrides/import",
       operation: "overrides.import",
-      route: "POST /api/v1/overrides/import",
+      route: "POST /api/overrides/import",
       wire: WIRE_VERSION,
       body: { kind: "json", value: args.body },
       answers: { 200: { body: "json" } },
@@ -1730,15 +1730,15 @@ export type OverridesListFieldCode = OverridesListError | "malformed" | "require
 export const overridesListEndpoint = {
   name: "overrides.list",
   method: "GET",
-  path: "/api/v1/overrides",
+  path: "/api/overrides",
   codes: overridesListCodes,
   statuses: [200],
   request(): EndpointSpec<200, "GET"> {
     return {
       method: "GET",
-      path: "/api/v1/overrides",
+      path: "/api/overrides",
       operation: "overrides.list",
-      route: "GET /api/v1/overrides",
+      route: "GET /api/overrides",
       wire: WIRE_VERSION,
       answers: { 200: { body: "json" } },
       codes: overridesListCodes,
@@ -1782,16 +1782,16 @@ export type OverridesPreviewFieldCode = OverridesPreviewError | "malformed" | "r
 export const overridesPreviewEndpoint = {
   name: "overrides.preview",
   method: "POST",
-  path: "/api/v1/overrides/{al_id}/preview",
+  path: "/api/overrides/{al_id}/preview",
   codes: overridesPreviewCodes,
   statuses: [200],
   request(args: OverridesPreviewArgs): EndpointSpec<200, "POST"> {
     const seg0 = args.al_id;
     return {
       method: "POST",
-      path: `/api/v1/overrides/${globalThis.encodeURIComponent(globalThis.String(seg0))}/preview`,
+      path: `/api/overrides/${globalThis.encodeURIComponent(globalThis.String(seg0))}/preview`,
       operation: "overrides.preview",
-      route: "POST /api/v1/overrides/{al_id}/preview",
+      route: "POST /api/overrides/{al_id}/preview",
       wire: WIRE_VERSION,
       body: { kind: "json", value: args.body },
       answers: { 200: { body: "json" } },
@@ -1838,7 +1838,7 @@ export type OverridesSaveFieldCode = OverridesSaveError | "malformed" | "require
 export const overridesSaveEndpoint = {
   name: "overrides.save",
   method: "PUT",
-  path: "/api/v1/overrides/{al_id}",
+  path: "/api/overrides/{al_id}",
   codes: overridesSaveCodes,
   statuses: [200],
   request(args: OverridesSaveArgs): EndpointSpec<200, "PUT"> | undefined {
@@ -1851,9 +1851,9 @@ export const overridesSaveEndpoint = {
     headers["If-Match"] = ifMatch;
     return {
       method: "PUT",
-      path: `/api/v1/overrides/${globalThis.encodeURIComponent(globalThis.String(seg0))}`,
+      path: `/api/overrides/${globalThis.encodeURIComponent(globalThis.String(seg0))}`,
       operation: "overrides.save",
-      route: "PUT /api/v1/overrides/{al_id}",
+      route: "PUT /api/overrides/{al_id}",
       wire: WIRE_VERSION,
       headers,
       body: { kind: "json", value: args.body },
@@ -1898,16 +1898,16 @@ export type PassesCancelFieldCode = PassesCancelError | "malformed" | "required"
 export const passesCancelEndpoint = {
   name: "passes.cancel",
   method: "DELETE",
-  path: "/api/v1/passes/{id}",
+  path: "/api/passes/{id}",
   codes: passesCancelCodes,
   statuses: [202],
   request(args: PassesCancelArgs): EndpointSpec<202, "DELETE"> {
     const seg0 = args.id;
     return {
       method: "DELETE",
-      path: `/api/v1/passes/${globalThis.encodeURIComponent(globalThis.String(seg0))}`,
+      path: `/api/passes/${globalThis.encodeURIComponent(globalThis.String(seg0))}`,
       operation: "passes.cancel",
-      route: "DELETE /api/v1/passes/{id}",
+      route: "DELETE /api/passes/{id}",
       wire: WIRE_VERSION,
       answers: { 202: { body: "json" } },
       codes: passesCancelCodes,
@@ -1945,20 +1945,20 @@ export type PassesStartFieldCode = PassesStartError | "malformed" | "required" |
 /**
  * Start a pass
  *
- * Queues a quick check (tick), full check (reconcile) or re-evaluate and answers 202. position counts the requests ahead of it. Progress arrives as run_progress frames, which GET /api/v1/health's work answers, and the start and the result as runs changes. 409 job_running, with no pass in the body and nothing queued, while a pass of that kind or a full check is queued or running; GET /api/v1/health's work names it. 503 queue_full when the queue holds 16 requests.
+ * Queues a quick check (tick), full check (reconcile) or re-evaluate and answers 202. position counts the requests ahead of it. Progress arrives as run_progress frames, which GET /api/health's work answers, and the start and the result as runs changes. 409 job_running, with no pass in the body and nothing queued, while a pass of that kind or a full check is queued or running; GET /api/health's work names it. 503 queue_full when the queue holds 16 requests.
  */
 export const passesStartEndpoint = {
   name: "passes.start",
   method: "POST",
-  path: "/api/v1/passes",
+  path: "/api/passes",
   codes: passesStartCodes,
   statuses: [202],
   request(args: PassesStartArgs): EndpointSpec<202, "POST"> {
     return {
       method: "POST",
-      path: "/api/v1/passes",
+      path: "/api/passes",
       operation: "passes.start",
-      route: "POST /api/v1/passes",
+      route: "POST /api/passes",
       wire: WIRE_VERSION,
       body: { kind: "json", value: args.body },
       answers: { 202: { body: "json" } },
@@ -1978,7 +1978,7 @@ export const passesStartEndpoint = {
 /**
  * Start a pass
  *
- * Queues a quick check (tick), full check (reconcile) or re-evaluate and answers 202. position counts the requests ahead of it. Progress arrives as run_progress frames, which GET /api/v1/health's work answers, and the start and the result as runs changes. 409 job_running, with no pass in the body and nothing queued, while a pass of that kind or a full check is queued or running; GET /api/v1/health's work names it. 503 queue_full when the queue holds 16 requests.
+ * Queues a quick check (tick), full check (reconcile) or re-evaluate and answers 202. position counts the requests ahead of it. Progress arrives as run_progress frames, which GET /api/health's work answers, and the start and the result as runs changes. 409 job_running, with no pass in the body and nothing queued, while a pass of that kind or a full check is queued or running; GET /api/health's work names it. 503 queue_full when the queue holds 16 requests.
  */
 export function passesStart(args: PassesStartArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<PassStarted, PassesStartError, 202>> {
   return noDetail(clientRequest<PassStarted, PassesStartError, 202>(buildSpec(() => passesStartEndpoint.request(args)), passesStartEndpoint.decode, opts));
@@ -2009,7 +2009,7 @@ export type ReleasesListFieldCode = ReleasesListError | "malformed" | "required"
 export const releasesListEndpoint = {
   name: "releases.list",
   method: "GET",
-  path: "/api/v1/releases",
+  path: "/api/releases",
   codes: releasesListCodes,
   statuses: [200],
   request(args: ReleasesListArgs): EndpointSpec<200, "GET"> | undefined {
@@ -2019,9 +2019,9 @@ export const releasesListEndpoint = {
     }
     return {
       method: "GET",
-      path: "/api/v1/releases" + qs([["q", globalThis.Object.hasOwn(args, "q") ? args.q : undefined], ["tracker", globalThis.Object.hasOwn(args, "tracker") ? args.tracker : undefined], ["library", globalThis.Object.hasOwn(args, "library") ? args.library : undefined], ["status", qry3], ["arr", globalThis.Object.hasOwn(args, "arr") ? args.arr : undefined], ["seadex", globalThis.Object.hasOwn(args, "seadex") ? args.seadex : undefined], ["cursor", globalThis.Object.hasOwn(args, "cursor") ? args.cursor : undefined], ["limit", globalThis.Object.hasOwn(args, "limit") ? args.limit : undefined]]),
+      path: "/api/releases" + qs([["q", globalThis.Object.hasOwn(args, "q") ? args.q : undefined], ["tracker", globalThis.Object.hasOwn(args, "tracker") ? args.tracker : undefined], ["library", globalThis.Object.hasOwn(args, "library") ? args.library : undefined], ["status", qry3], ["arr", globalThis.Object.hasOwn(args, "arr") ? args.arr : undefined], ["seadex", globalThis.Object.hasOwn(args, "seadex") ? args.seadex : undefined], ["cursor", globalThis.Object.hasOwn(args, "cursor") ? args.cursor : undefined], ["limit", globalThis.Object.hasOwn(args, "limit") ? args.limit : undefined]]),
       operation: "releases.list",
-      route: "GET /api/v1/releases",
+      route: "GET /api/releases",
       wire: WIRE_VERSION,
       answers: { 200: { body: "json" } },
       codes: releasesListCodes,
@@ -2064,7 +2064,7 @@ export type SettingsGetFieldCode = SettingsGetError | "malformed" | "required" |
 export const settingsGetEndpoint = {
   name: "settings.get",
   method: "GET",
-  path: "/api/v1/settings/{part}",
+  path: "/api/settings/{part}",
   codes: settingsGetCodes,
   statuses: [200],
   request(args: SettingsGetArgs): EndpointSpec<200, "GET"> | undefined {
@@ -2074,9 +2074,9 @@ export const settingsGetEndpoint = {
     }
     return {
       method: "GET",
-      path: `/api/v1/settings/${globalThis.encodeURIComponent(globalThis.String(seg0))}`,
+      path: `/api/settings/${globalThis.encodeURIComponent(globalThis.String(seg0))}`,
       operation: "settings.get",
-      route: "GET /api/v1/settings/{part}",
+      route: "GET /api/settings/{part}",
       wire: WIRE_VERSION,
       answers: { 200: { body: "json" } },
       codes: settingsGetCodes,
@@ -2119,15 +2119,15 @@ export type SettingsLogLevelFieldCode = SettingsLogLevelError | "malformed" | "r
 export const settingsLogLevelEndpoint = {
   name: "settings.log_level",
   method: "PUT",
-  path: "/api/v1/log-level",
+  path: "/api/log-level",
   codes: settingsLogLevelCodes,
   statuses: [204],
   request(args: SettingsLogLevelArgs): EndpointSpec<204, "PUT"> {
     return {
       method: "PUT",
-      path: "/api/v1/log-level",
+      path: "/api/log-level",
       operation: "settings.log_level",
-      route: "PUT /api/v1/log-level",
+      route: "PUT /api/log-level",
       wire: WIRE_VERSION,
       body: { kind: "json", value: args.body },
       answers: { 204: { body: "none" } },
@@ -2169,12 +2169,12 @@ export type SettingsSaveFieldCode = SettingsSaveError | "malformed" | "required"
 /**
  * Save a settings part
  *
- * Validates the whole part, sent in the body's field named by the path, and saves it with its version raised; If-Match names the tag the part was read with, else 412 stale_version. Answers the part as GET /api/v1/settings/{part} then answers it; a Filters save that changed the judgement, and a Connections save that turned an arr on or off, adds changed, the copies its re-judge changed, and seq, the state_seq they carry. 422 settings_invalid lists the refused fields. An API key's Connections or Indexer save that sets or clears a stored secret, or changes a URL one is sent to, answers 403 person_required, reason secret_retarget, fields naming each such secret or URL by its path in the part; any Security save by a key, reason security_part. A Security save that would leave no working sign-in method answers 409 last_method; one that would end the owner's passkeys answers 409 rp_id_moves unless confirm_rp_id_move is true. Turning require_second_factor on answers 403 auth_second_factor_required, reason enable_without_second_factor, while the saving account holds no second factor; 409 auth_last_method, reason owner_needs_break_glass, while the owner would hold no password with an authenticator app or a recovery code; and 403 auth_recent_auth_required, reason full_sign_in, from a session whose last proof is a code step-up. 422 settings_invalid on oidc.multi_factor_claim answers a claim other than amr or acr, values with no claim, and a save that newly requires a second factor with no claim named; on oidc.multi_factor_values, a claim with no values. 404 not_found for display, whose route is PUT /api/v1/me/display, and for a name that is no part.
+ * Validates the whole part, sent in the body's field named by the path, and saves it with its version raised; If-Match names the tag the part was read with, else 412 stale_version. Answers the part as GET /api/settings/{part} then answers it; a Filters save that changed the judgement, and a Connections save that turned an arr on or off, adds changed, the copies its re-judge changed, and seq, the state_seq they carry. 422 settings_invalid lists the refused fields. An API key's Connections or Indexer save that sets or clears a stored secret, or changes a URL one is sent to, answers 403 person_required, reason secret_retarget, fields naming each such secret or URL by its path in the part; any Security save by a key, reason security_part. A Security save that would leave no working sign-in method answers 409 last_method; one that would end the owner's passkeys answers 409 rp_id_moves unless confirm_rp_id_move is true. Turning require_second_factor on answers 403 auth_second_factor_required, reason enable_without_second_factor, while the saving account holds no second factor; 409 auth_last_method, reason owner_needs_break_glass, while the owner would hold no password with an authenticator app or a recovery code; and 403 auth_recent_auth_required, reason full_sign_in, from a session whose last proof is a code step-up. 422 settings_invalid on oidc.multi_factor_claim answers a claim other than amr or acr, values with no claim, and a save that newly requires a second factor with no claim named; on oidc.multi_factor_values, a claim with no values. 404 not_found for display, whose route is PUT /api/me/display, and for a name that is no part.
  */
 export const settingsSaveEndpoint = {
   name: "settings.save",
   method: "PUT",
-  path: "/api/v1/settings/{part}",
+  path: "/api/settings/{part}",
   codes: settingsSaveCodes,
   statuses: [200],
   request(args: SettingsSaveArgs): EndpointSpec<200, "PUT"> | undefined {
@@ -2190,9 +2190,9 @@ export const settingsSaveEndpoint = {
     headers["If-Match"] = ifMatch;
     return {
       method: "PUT",
-      path: `/api/v1/settings/${globalThis.encodeURIComponent(globalThis.String(seg0))}`,
+      path: `/api/settings/${globalThis.encodeURIComponent(globalThis.String(seg0))}`,
       operation: "settings.save",
-      route: "PUT /api/v1/settings/{part}",
+      route: "PUT /api/settings/{part}",
       wire: WIRE_VERSION,
       headers,
       body: { kind: "json", value: args.body },
@@ -2213,7 +2213,7 @@ export const settingsSaveEndpoint = {
 /**
  * Save a settings part
  *
- * Validates the whole part, sent in the body's field named by the path, and saves it with its version raised; If-Match names the tag the part was read with, else 412 stale_version. Answers the part as GET /api/v1/settings/{part} then answers it; a Filters save that changed the judgement, and a Connections save that turned an arr on or off, adds changed, the copies its re-judge changed, and seq, the state_seq they carry. 422 settings_invalid lists the refused fields. An API key's Connections or Indexer save that sets or clears a stored secret, or changes a URL one is sent to, answers 403 person_required, reason secret_retarget, fields naming each such secret or URL by its path in the part; any Security save by a key, reason security_part. A Security save that would leave no working sign-in method answers 409 last_method; one that would end the owner's passkeys answers 409 rp_id_moves unless confirm_rp_id_move is true. Turning require_second_factor on answers 403 auth_second_factor_required, reason enable_without_second_factor, while the saving account holds no second factor; 409 auth_last_method, reason owner_needs_break_glass, while the owner would hold no password with an authenticator app or a recovery code; and 403 auth_recent_auth_required, reason full_sign_in, from a session whose last proof is a code step-up. 422 settings_invalid on oidc.multi_factor_claim answers a claim other than amr or acr, values with no claim, and a save that newly requires a second factor with no claim named; on oidc.multi_factor_values, a claim with no values. 404 not_found for display, whose route is PUT /api/v1/me/display, and for a name that is no part.
+ * Validates the whole part, sent in the body's field named by the path, and saves it with its version raised; If-Match names the tag the part was read with, else 412 stale_version. Answers the part as GET /api/settings/{part} then answers it; a Filters save that changed the judgement, and a Connections save that turned an arr on or off, adds changed, the copies its re-judge changed, and seq, the state_seq they carry. 422 settings_invalid lists the refused fields. An API key's Connections or Indexer save that sets or clears a stored secret, or changes a URL one is sent to, answers 403 person_required, reason secret_retarget, fields naming each such secret or URL by its path in the part; any Security save by a key, reason security_part. A Security save that would leave no working sign-in method answers 409 last_method; one that would end the owner's passkeys answers 409 rp_id_moves unless confirm_rp_id_move is true. Turning require_second_factor on answers 403 auth_second_factor_required, reason enable_without_second_factor, while the saving account holds no second factor; 409 auth_last_method, reason owner_needs_break_glass, while the owner would hold no password with an authenticator app or a recovery code; and 403 auth_recent_auth_required, reason full_sign_in, from a session whose last proof is a code step-up. 422 settings_invalid on oidc.multi_factor_claim answers a claim other than amr or acr, values with no claim, and a save that newly requires a second factor with no claim named; on oidc.multi_factor_values, a claim with no values. 404 not_found for display, whose route is PUT /api/me/display, and for a name that is no part.
  */
 export function settingsSave(args: SettingsSaveArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<SettingsSaved, SettingsSaveError, 200>> {
   return noDetail(clientRequest<SettingsSaved, SettingsSaveError, 200>(buildSpec(() => settingsSaveEndpoint.request(args)), settingsSaveEndpoint.decode, opts));
@@ -2238,7 +2238,7 @@ export type SettingsTestConnectionFieldCode = SettingsTestConnectionError | "mal
 export const settingsTestConnectionEndpoint = {
   name: "settings.test_connection",
   method: "POST",
-  path: "/api/v1/settings/connections/{arr}/test",
+  path: "/api/settings/connections/{arr}/test",
   codes: settingsTestConnectionCodes,
   statuses: [200],
   request(args: SettingsTestConnectionArgs): EndpointSpec<200, "POST"> | undefined {
@@ -2248,9 +2248,9 @@ export const settingsTestConnectionEndpoint = {
     }
     return {
       method: "POST",
-      path: `/api/v1/settings/connections/${globalThis.encodeURIComponent(globalThis.String(seg0))}/test`,
+      path: `/api/settings/connections/${globalThis.encodeURIComponent(globalThis.String(seg0))}/test`,
       operation: "settings.test_connection",
-      route: "POST /api/v1/settings/connections/{arr}/test",
+      route: "POST /api/settings/connections/{arr}/test",
       wire: WIRE_VERSION,
       body: { kind: "json", value: args.body },
       answers: { 200: { body: "json" } },
@@ -2290,15 +2290,15 @@ export type StoreBackupFieldCode = StoreBackupError | "malformed" | "required" |
 export const storeBackupEndpoint = {
   name: "store.backup",
   method: "GET",
-  path: "/api/v1/store/backup",
+  path: "/api/store/backup",
   codes: storeBackupCodes,
   statuses: [200],
   request(): EndpointSpec<200, "GET"> {
     return {
       method: "GET",
-      path: "/api/v1/store/backup",
+      path: "/api/store/backup",
       operation: "store.backup",
-      route: "GET /api/v1/store/backup",
+      route: "GET /api/store/backup",
       wire: WIRE_VERSION,
       answers: { 200: { body: "bytes", types: ["application/octet-stream"] } },
       codes: storeBackupCodes,
@@ -2337,15 +2337,15 @@ export type StoreVerifyFieldCode = StoreVerifyError | "malformed" | "required" |
 export const storeVerifyEndpoint = {
   name: "store.verify",
   method: "POST",
-  path: "/api/v1/store/verify",
+  path: "/api/store/verify",
   codes: storeVerifyCodes,
   statuses: [200],
   request(): EndpointSpec<200, "POST"> {
     return {
       method: "POST",
-      path: "/api/v1/store/verify",
+      path: "/api/store/verify",
       operation: "store.verify",
-      route: "POST /api/v1/store/verify",
+      route: "POST /api/store/verify",
       wire: WIRE_VERSION,
       answers: { 200: { body: "json" } },
       codes: storeVerifyCodes,
@@ -2384,15 +2384,15 @@ export type TagsListFieldCode = TagsListError | "malformed" | "required" | "unkn
 export const tagsListEndpoint = {
   name: "tags.list",
   method: "GET",
-  path: "/api/v1/tags",
+  path: "/api/tags",
   codes: tagsListCodes,
   statuses: [200],
   request(): EndpointSpec<200, "GET"> {
     return {
       method: "GET",
-      path: "/api/v1/tags",
+      path: "/api/tags",
       operation: "tags.list",
-      route: "GET /api/v1/tags",
+      route: "GET /api/tags",
       wire: WIRE_VERSION,
       answers: { 200: { body: "json" } },
       codes: tagsListCodes,
@@ -2505,8 +2505,8 @@ export const ERROR_CODES = {
   "if_match_invalid": { status: 400, remediation: "Send If-Match as the quoted tag a read of the row returned.", noEffect: true, preLookup: true },
   "queue_full": { status: 503, remediation: "Retry after the running passes finish.", noEffect: true, preLookup: false },
   "job_running": { status: 409, remediation: "Retry once the conflicting job finishes.", noEffect: true, preLookup: false },
-  "pass_not_found": { status: 404, remediation: "The pass has ended or never existed; read GET /api/v1/activity.", noEffect: true, preLookup: false },
-  "pass_publishing": { status: 409, remediation: "The pass is publishing, which a cancel does not stop; read GET /api/v1/activity for its result.", noEffect: true, preLookup: false },
+  "pass_not_found": { status: 404, remediation: "The pass has ended or never existed; read GET /api/activity.", noEffect: true, preLookup: false },
+  "pass_publishing": { status: 409, remediation: "The pass is publishing, which a cancel does not stop; read GET /api/activity for its result.", noEffect: true, preLookup: false },
   "held_limit": { status: 429, remediation: "Wait for an open request or stream to end, then retry.", noEffect: true, preLookup: true },
   "feed_key_invalid": { status: 400, remediation: "Name the key with 1 to 64 bytes once trimmed.", noEffect: true, preLookup: false },
   "feed_key_name_taken": { status: 409, remediation: "Pick a name no other usable feed key has, ignoring case.", noEffect: true, preLookup: false },
@@ -2532,4 +2532,4 @@ export const LOGGED_SOURCES = [] as const;
 export const CHANGES = {} as const;
 
 /** The wire version of this client's document, which the transport compares with each answer's Wire-Version. */
-export const WIRE_VERSION = "b59ac541bd340372";
+export const WIRE_VERSION = "b8dc02b23b159d07";

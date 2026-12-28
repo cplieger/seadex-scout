@@ -4776,7 +4776,7 @@
   },
   "openapi": "3.1.0",
   "paths": {
-    "/api/v1/activity": {
+    "/api/activity": {
       "get": {
         "description": "Finished runs and the grabs of the last week, newest first, one page at a time. kind, given once per kind, keeps pass or grab rows; entry keeps one AniList id's grabs; since=mark keeps the rows after the time of the owner's mark and adds totals.",
         "operationId": "activity.list",
@@ -5579,7 +5579,7 @@
         }
       }
     },
-    "/api/v1/arr-tags": {
+    "/api/arr-tags": {
       "get": {
         "description": "The union of the arrs' tag labels as each arr's last walk returned them, each label with the arrs that have it.",
         "operationId": "arr_tags.list",
@@ -6306,7 +6306,7 @@
         }
       }
     },
-    "/api/v1/bootstrap": {
+    "/api/bootstrap": {
       "get": {
         "description": "The owner's display settings, last-visit mark, the scan deadline and the public origin. The answer's Link header names this API's OpenAPI document (rel=\"service-desc\").",
         "operationId": "bootstrap.get",
@@ -7033,7 +7033,7 @@
         }
       }
     },
-    "/api/v1/entries/{al_id}": {
+    "/api/entries/{al_id}": {
       "get": {
         "description": "The entry's copies (hidden ones included), dismissals, SeaDex record, mapping, arr items, override and each copy's grabs of the last week. 404 not_found when nothing the store holds names the id.",
         "operationId": "entries.get",
@@ -7778,9 +7778,9 @@
         }
       }
     },
-    "/api/v1/entries/{al_id}/recheck": {
+    "/api/entries/{al_id}/recheck": {
       "post": {
-        "description": "Queues a pass of kind entry and answers 202: the entry's SeaDex record and arr items read fresh, and its copies and every other copy naming a re-read item judged again; an item the arr no longer has is deleted with every copy naming it and their dismissals. 409 job_running, with no pass in the body and nothing queued, while a re-check of the same entry or a full check is queued or running; GET /api/v1/health's work names it. 404 not_found when nothing the store holds names the id; 503 queue_full when the queue is full.",
+        "description": "Queues a pass of kind entry and answers 202: the entry's SeaDex record and arr items read fresh, and its copies and every other copy naming a re-read item judged again; an item the arr no longer has is deleted with every copy naming it and their dismissals. 409 job_running, with no pass in the body and nothing queued, while a re-check of the same entry or a full check is queued or running; GET /api/health's work names it. 404 not_found when nothing the store holds names the id; 503 queue_full when the queue is full.",
         "operationId": "entries.recheck",
         "parameters": [
           {
@@ -8142,7 +8142,7 @@
               },
               "pass_not_found": {
                 "no_effect": true,
-                "remediation": "The pass has ended or never existed; read GET /api/v1/activity.",
+                "remediation": "The pass has ended or never existed; read GET /api/activity.",
                 "status": 404
               }
             }
@@ -8278,7 +8278,7 @@
               },
               "pass_publishing": {
                 "no_effect": true,
-                "remediation": "The pass is publishing, which a cancel does not stop; read GET /api/v1/activity for its result.",
+                "remediation": "The pass is publishing, which a cancel does not stop; read GET /api/activity for its result.",
                 "status": 409
               },
               "wire_mismatch": {
@@ -8583,7 +8583,7 @@
         }
       }
     },
-    "/api/v1/entries/{al_id}/verify": {
+    "/api/entries/{al_id}/verify": {
       "post": {
         "description": "Reads each copy's arr item by id with its files, and a Sonarr series' episode list, one copy at a time with 10 seconds each, and answers per copy: same, updated with what the arr returned, gone when the arr no longer has the item, or error with the arr failure. It writes nothing and sends the arrs only reads; every call reads the arrs again. When any copy answers updated or gone it queues the entry's re-check, which writes what changed; while a re-check of the entry or a full check is queued or running nothing new is queued; a queued one reads the arrs after this check, and opening the entry again once a running one ends queues the re-check. 404 not_found when nothing the store holds names the id; 503 queue_full when the re-check cannot be queued.",
         "operationId": "entries.verify",
@@ -8947,7 +8947,7 @@
               },
               "pass_not_found": {
                 "no_effect": true,
-                "remediation": "The pass has ended or never existed; read GET /api/v1/activity.",
+                "remediation": "The pass has ended or never existed; read GET /api/activity.",
                 "status": 404
               }
             }
@@ -9083,7 +9083,7 @@
               },
               "pass_publishing": {
                 "no_effect": true,
-                "remediation": "The pass is publishing, which a cancel does not stop; read GET /api/v1/activity for its result.",
+                "remediation": "The pass is publishing, which a cancel does not stop; read GET /api/activity for its result.",
                 "status": 409
               },
               "wire_mismatch": {
@@ -9388,9 +9388,9 @@
         }
       }
     },
-    "/api/v1/events": {
+    "/api/events": {
       "get": {
-        "description": "A text/event-stream sending one changed frame per commit that changes a kind, {store_epoch, rev, kinds}, and {store_epoch, kinds} with no rev naming an in-memory kind: store_health when the store's own health changes, run_progress when the pass queue or the running pass's phase or step changes, gate_state when an upstream's gate changes, after each of which GET /api/v1/health is read again, and grabs when what an arr says of its downloads changes. A caller holding (E, R) ignores a frame of epoch E with rev <= R and otherwise reads again each view holding a kind the frame names; a frame of another epoch means reading every view again. Holding the stream is not session activity. It ends with its session or key: at a sign-out, revoke or expiry.",
+        "description": "A text/event-stream sending one changed frame per commit that changes a kind, {store_epoch, rev, kinds}, and {store_epoch, kinds} with no rev naming an in-memory kind: store_health when the store's own health changes, run_progress when the pass queue or the running pass's phase or step changes, gate_state when an upstream's gate changes, after each of which GET /api/health is read again, and grabs when what an arr says of its downloads changes. A caller holding (E, R) ignores a frame of epoch E with rev <= R and otherwise reads again each view holding a kind the frame names; a frame of another epoch means reading every view again. Holding the stream is not session activity. It ends with its session or key: at a sign-out, revoke or expiry.",
         "operationId": "events.stream",
         "responses": {
           "200": {
@@ -10042,7 +10042,7 @@
         }
       }
     },
-    "/api/v1/feed": {
+    "/api/feed": {
       "get": {
         "description": "What the Torznab feed serves now: each scope's setup and served item count, and the publish that built it.",
         "operationId": "feed.get",
@@ -10769,7 +10769,7 @@
         }
       }
     },
-    "/api/v1/feed/keys": {
+    "/api/feed/keys": {
       "get": {
         "description": "Each feed key's name, display prefix and suffix, and when it was created, last used and revoked. A key never crosses.",
         "operationId": "feed_keys.list",
@@ -11496,7 +11496,7 @@
         }
       },
       "post": {
-        "description": "Mints a feed key named name, 1 to 64 bytes once trimmed, and answers it as GET /api/v1/feed/keys lists it plus key, the key itself, which no later answer carries. 409 feed_key_name_taken when another usable key has the name, ignoring case.",
+        "description": "Mints a feed key named name, 1 to 64 bytes once trimmed, and answers it as GET /api/feed/keys lists it plus key, the key itself, which no later answer carries. 409 feed_key_name_taken when another usable key has the name, ignoring case.",
         "operationId": "feed_keys.create",
         "parameters": [
           {
@@ -12419,7 +12419,7 @@
         "x-shown-once": true
       }
     },
-    "/api/v1/feed/keys/{id}": {
+    "/api/feed/keys/{id}": {
       "delete": {
         "description": "Revokes the key and answers it with revoked_at; the feed refuses it from its next request. A repeat answers the first revocation. 404 not_found for an unknown id.",
         "operationId": "feed_keys.revoke",
@@ -14150,7 +14150,7 @@
         }
       }
     },
-    "/api/v1/health": {
+    "/api/health": {
       "get": {
         "description": "Each component's state, reason and since, with its arr failure where it has one, and the notices that stand, such as a store restore of the last 7 days; and the executor's work from its memory: the running pass's id, kind, phase, step and start, and each queued request's id and kind.",
         "operationId": "health.list",
@@ -14877,9 +14877,9 @@
         }
       }
     },
-    "/api/v1/health/{component}": {
+    "/api/health/{component}": {
       "get": {
-        "description": "The component named by an id from GET /api/v1/health, escaped as one path segment, with the facts of its kind. 404 not_found for an id the configuration does not hold.",
+        "description": "The component named by an id from GET /api/health, escaped as one path segment, with the facts of its kind. 404 not_found for an id the configuration does not hold.",
         "operationId": "health.get",
         "parameters": [
           {
@@ -15623,7 +15623,7 @@
         }
       }
     },
-    "/api/v1/library": {
+    "/api/library": {
       "get": {
         "description": "One page of the copies the query matches, in its order, each with its judgement, offers, current grab, its dismissal while one is in force and whether it is new since the owner's mark. need, seen, arr, verdict and action are given once per value; alt absent reads the owner's Display setting. With q and no sort the rows come by rank: an equal AniList id, then a title prefix, then other matches.",
         "operationId": "library.get",
@@ -16540,7 +16540,7 @@
         }
       }
     },
-    "/api/v1/library/counts": {
+    "/api/library/counts": {
       "get": {
         "description": "library.get's filters counted: total, every copy the matcher does not hide; matched, the copies the query matches; and one count per value of each filter group, with that group's own filter set to the value.",
         "operationId": "library.counts",
@@ -17415,7 +17415,7 @@
         }
       }
     },
-    "/api/v1/library/export": {
+    "/api/library/export": {
       "get": {
         "description": "Every copy library.get's filters and sort match, in its order, as one Markdown, CSV or JSON attachment by format; the JSON carries schema_version. with_hidden=1 adds the copies the matcher hides after them, each with its hidden_reason.",
         "operationId": "library.export",
@@ -18361,7 +18361,7 @@
         }
       }
     },
-    "/api/v1/log-level": {
+    "/api/log-level": {
       "put": {
         "description": "Sets the level of every line logged from the next one on, until the process restarts and reads LOG_LEVEL again.",
         "operationId": "settings.log_level",
@@ -19193,9 +19193,9 @@
         }
       }
     },
-    "/api/v1/me/display": {
+    "/api/me/display": {
       "put": {
-        "description": "Saves the Display part with its version raised; If-Match names the tag the part was read with, else 412 stale_version. Answers the part as GET /api/v1/settings/display then answers it. 422 settings_invalid lists the refused fields.",
+        "description": "Saves the Display part with its version raised; If-Match names the tag the part was read with, else 412 stale_version. Answers the part as GET /api/settings/display then answers it. 422 settings_invalid lists the refused fields.",
         "operationId": "display.save",
         "parameters": [
           {
@@ -20304,7 +20304,7 @@
         }
       }
     },
-    "/api/v1/me/last-seen": {
+    "/api/me/last-seen": {
       "put": {
         "description": "seq is the tab's view cursor, the smallest seq among the full reads it shows. Stores min(seq, head) when that is above the stored mark and answers the stored mark; a cursor at or below it changes nothing. seq must be an integer from 0 to 2^53-1, else 400 invalid_body.",
         "operationId": "last_seen.set",
@@ -21216,7 +21216,7 @@
         }
       }
     },
-    "/api/v1/me/last-seen/undo": {
+    "/api/me/last-seen/undo": {
       "post": {
         "description": "Puts back the mark the last Mark all seen replaced while the stored mark's seq is undo_of, the seq that mark answered, and answers the restored mark. 412 stale_version once it ran or another tab marked since.",
         "operationId": "last_seen.undo",
@@ -22201,7 +22201,7 @@
         }
       }
     },
-    "/api/v1/openapi.json": {
+    "/api/openapi.json": {
       "get": {
         "description": "Answers the OpenAPI document this API checks its requests and answers against.",
         "operationId": "meta.openapi",
@@ -22598,7 +22598,7 @@
         }
       }
     },
-    "/api/v1/overrides": {
+    "/api/overrides": {
       "get": {
         "description": "Every override by AniList id, with its mapping, version, tag and saved-at time.",
         "operationId": "overrides.list",
@@ -23325,9 +23325,9 @@
         }
       }
     },
-    "/api/v1/overrides/export": {
+    "/api/overrides/export": {
       "get": {
-        "description": "Every override in the overrides.json shape, by AniList id and one record per line, as an attachment named overrides.json. POST /api/v1/overrides/import reads it back as the same set.",
+        "description": "Every override in the overrides.json shape, by AniList id and one record per line, as an attachment named overrides.json. POST /api/overrides/import reads it back as the same set.",
         "operationId": "overrides.export",
         "responses": {
           "200": {
@@ -24097,7 +24097,7 @@
         }
       }
     },
-    "/api/v1/overrides/import": {
+    "/api/overrides/import": {
       "post": {
         "description": "Judges every record of overrides, an overrides.json file of at most 4 MiB and 50000 records, then saves all of them or none, merging by AniList id, or with replace removing every override the file does not name. A record equal to the stored one keeps its version. Every copy is judged again in the same transaction. 400 overrides_invalid lists each refused record as `overrides[i]`, its message naming the AniList id when the record names one; 413 overrides_too_large over 4 MiB. dry_run answers the counts and writes nothing.",
         "operationId": "overrides.import",
@@ -25082,7 +25082,7 @@
         }
       }
     },
-    "/api/v1/overrides/{al_id}": {
+    "/api/overrides/{al_id}": {
       "delete": {
         "description": "Removes the override at the tag If-Match names, else 412 stale_version, and judges every copy again in the same transaction; changed counts the copies that changed. 404 not_found when the id has no override.",
         "operationId": "overrides.delete",
@@ -27144,7 +27144,7 @@
         }
       }
     },
-    "/api/v1/overrides/{al_id}/preview": {
+    "/api/overrides/{al_id}/preview": {
       "post": {
         "description": "Judges the entry's copies from the stored inputs twice, under the stored overrides and with record, a draft in the overrides.json shape naming the path's AniList id, in place of the entry's own, and answers each copy whose judgement the draft changes, before and after. It writes nothing. 400 overrides_invalid lists each refused key under record, as a save does.",
         "operationId": "overrides.preview",
@@ -28145,9 +28145,9 @@
         }
       }
     },
-    "/api/v1/passes": {
+    "/api/passes": {
       "post": {
-        "description": "Queues a quick check (tick), full check (reconcile) or re-evaluate and answers 202. position counts the requests ahead of it. Progress arrives as run_progress frames, which GET /api/v1/health's work answers, and the start and the result as runs changes. 409 job_running, with no pass in the body and nothing queued, while a pass of that kind or a full check is queued or running; GET /api/v1/health's work names it. 503 queue_full when the queue holds 16 requests.",
+        "description": "Queues a quick check (tick), full check (reconcile) or re-evaluate and answers 202. position counts the requests ahead of it. Progress arrives as run_progress frames, which GET /api/health's work answers, and the start and the result as runs changes. 409 job_running, with no pass in the body and nothing queued, while a pass of that kind or a full check is queued or running; GET /api/health's work names it. 503 queue_full when the queue holds 16 requests.",
         "operationId": "passes.start",
         "parameters": [
           {
@@ -28516,7 +28516,7 @@
               },
               "pass_not_found": {
                 "no_effect": true,
-                "remediation": "The pass has ended or never existed; read GET /api/v1/activity.",
+                "remediation": "The pass has ended or never existed; read GET /api/activity.",
                 "status": 404
               }
             }
@@ -28652,7 +28652,7 @@
               },
               "pass_publishing": {
                 "no_effect": true,
-                "remediation": "The pass is publishing, which a cancel does not stop; read GET /api/v1/activity for its result.",
+                "remediation": "The pass is publishing, which a cancel does not stop; read GET /api/activity for its result.",
                 "status": 409
               },
               "wire_mismatch": {
@@ -29081,7 +29081,7 @@
         }
       }
     },
-    "/api/v1/passes/{id}": {
+    "/api/passes/{id}": {
       "delete": {
         "description": "A queued pass is taken off the queue and finishes cancelled without running (state dropped). A running pass stops at its next cancellation check, publishes nothing and finishes cancelled at the phase and step it reached (state stopping); a repeat before it finishes answers stopping again. The run row records who cancelled. No cancel waits on a write. 409 pass_publishing while the pass publishes; 404 pass_not_found for a finished or unknown id, a dropped one included.",
         "operationId": "passes.cancel",
@@ -29445,7 +29445,7 @@
               },
               "pass_not_found": {
                 "no_effect": true,
-                "remediation": "The pass has ended or never existed; read GET /api/v1/activity.",
+                "remediation": "The pass has ended or never existed; read GET /api/activity.",
                 "status": 404
               }
             }
@@ -29581,7 +29581,7 @@
               },
               "pass_publishing": {
                 "no_effect": true,
-                "remediation": "The pass is publishing, which a cancel does not stop; read GET /api/v1/activity for its result.",
+                "remediation": "The pass is publishing, which a cancel does not stop; read GET /api/activity for its result.",
                 "status": 409
               },
               "wire_mismatch": {
@@ -29813,7 +29813,7 @@
         }
       }
     },
-    "/api/v1/releases": {
+    "/api/releases": {
       "get": {
         "description": "Feed items of the last 14 days with each copy they are for and that arr's current grab, newest first, one page at a time; total and offset are counted over the same filters. A copy is unknown while its arr has not answered. A status naming no grab state, not_grabbed or unknown answers 400 bad_query.",
         "operationId": "releases.list",
@@ -30640,7 +30640,7 @@
         }
       }
     },
-    "/api/v1/settings/connections/{arr}/test": {
+    "/api/settings/connections/{arr}/test": {
       "post": {
         "description": "Tests the arr with its saved API key: the arr's connection check reads its version and API generation, then, once that passed, its series or movie list for the count, all under a deadline 25 seconds after the check starts, the step it cuts failing as arr_timeout; the wait for the arr's slot and the gate's attempt to clear the key's records after a pass stop 27 seconds after it. A test that passes the checks below and the cooldown logs one line naming the arr and, when its host is a plain name or IP address and the text holds no secret the process holds, the tested address as scheme, host and port, before it sends anything; a line it cannot write sends nothing. url, when set, is an address to test in place of the saved URL; one a Connections save would refuse answers 422 settings_invalid on url. An API key's test of an address other than the saved one answers 403 person_required, reason secret_retarget, its field url, and sends nothing; from a session it needs a full sign-in within the last 10 minutes, else 403 auth_recent_auth_required, reason full_sign_in. A test of the saved URL runs through the arr's upstream gate, so a pass turns a refused key back on, unless the list still has the key refused, and a failure counts nothing against it. outcome connected carries the version, the API generation and, for Sonarr, anime_ids, then items or list_failure; outcome failed carries failure and, when the arr's check named what to fix, reason: key, base_path, url, wrong_app, unsupported, not_arr_api or server (none for a gate refusal or a check the budget cut). It changes no setting. 404 not_found when no URL is saved and none is sent, or when the arr's API key is not set, before anything is logged or counted; 429 cooldown_active for a second test of the same arr within 10 seconds.",
         "operationId": "settings.test_connection",
@@ -31580,7 +31580,7 @@
         }
       }
     },
-    "/api/v1/settings/filters/ignore/{al_id}": {
+    "/api/settings/filters/ignore/{al_id}": {
       "delete": {
         "description": "Removes the AniList id from the Filters part's ignore list and raises the part's version, with the Filters save's re-judge in the same transaction; changed counts the copies that re-judge changed. The Library and Overview show the entry's copies again when they read the list, and its alerts return from the next pass. A repeat changes nothing and answers the stored version.",
         "operationId": "ignore.clear",
@@ -33262,7 +33262,7 @@
         }
       }
     },
-    "/api/v1/settings/{part}": {
+    "/api/settings/{part}": {
       "get": {
         "description": "The part with its version, tag and saved-at time; secrets cross as states, never as values. 404 not_found for a name that is no part.",
         "operationId": "settings.get",
@@ -34008,7 +34008,7 @@
         }
       },
       "put": {
-        "description": "Validates the whole part, sent in the body's field named by the path, and saves it with its version raised; If-Match names the tag the part was read with, else 412 stale_version. Answers the part as GET /api/v1/settings/{part} then answers it; a Filters save that changed the judgement, and a Connections save that turned an arr on or off, adds changed, the copies its re-judge changed, and seq, the state_seq they carry. 422 settings_invalid lists the refused fields. An API key's Connections or Indexer save that sets or clears a stored secret, or changes a URL one is sent to, answers 403 person_required, reason secret_retarget, fields naming each such secret or URL by its path in the part; any Security save by a key, reason security_part. A Security save that would leave no working sign-in method answers 409 last_method; one that would end the owner's passkeys answers 409 rp_id_moves unless confirm_rp_id_move is true. Turning require_second_factor on answers 403 auth_second_factor_required, reason enable_without_second_factor, while the saving account holds no second factor; 409 auth_last_method, reason owner_needs_break_glass, while the owner would hold no password with an authenticator app or a recovery code; and 403 auth_recent_auth_required, reason full_sign_in, from a session whose last proof is a code step-up. 422 settings_invalid on oidc.multi_factor_claim answers a claim other than amr or acr, values with no claim, and a save that newly requires a second factor with no claim named; on oidc.multi_factor_values, a claim with no values. 404 not_found for display, whose route is PUT /api/v1/me/display, and for a name that is no part.",
+        "description": "Validates the whole part, sent in the body's field named by the path, and saves it with its version raised; If-Match names the tag the part was read with, else 412 stale_version. Answers the part as GET /api/settings/{part} then answers it; a Filters save that changed the judgement, and a Connections save that turned an arr on or off, adds changed, the copies its re-judge changed, and seq, the state_seq they carry. 422 settings_invalid lists the refused fields. An API key's Connections or Indexer save that sets or clears a stored secret, or changes a URL one is sent to, answers 403 person_required, reason secret_retarget, fields naming each such secret or URL by its path in the part; any Security save by a key, reason security_part. A Security save that would leave no working sign-in method answers 409 last_method; one that would end the owner's passkeys answers 409 rp_id_moves unless confirm_rp_id_move is true. Turning require_second_factor on answers 403 auth_second_factor_required, reason enable_without_second_factor, while the saving account holds no second factor; 409 auth_last_method, reason owner_needs_break_glass, while the owner would hold no password with an authenticator app or a recovery code; and 403 auth_recent_auth_required, reason full_sign_in, from a session whose last proof is a code step-up. 422 settings_invalid on oidc.multi_factor_claim answers a claim other than amr or acr, values with no claim, and a save that newly requires a second factor with no claim named; on oidc.multi_factor_values, a claim with no values. 404 not_found for display, whose route is PUT /api/me/display, and for a name that is no part.",
         "operationId": "settings.save",
         "parameters": [
           {
@@ -35179,7 +35179,7 @@
         }
       }
     },
-    "/api/v1/store/backup": {
+    "/api/store/backup": {
       "get": {
         "description": "A consistent copy of the store, taken now, as an attachment named `seadex-scout-<UTC>.db`: the settings, the overrides, the dismissals, the feed and the history, and each feed key's name, hash and first and last characters. It holds no account and no sign-in, which lie in a file of their own, no stored secret, and nothing the next full check reads again. Only the owner's session, signed in or confirmed within the last 10 minutes, may download it. One verify or backup download runs at a time; a download waits for the running one.",
         "operationId": "store.backup",
@@ -35821,7 +35821,7 @@
         }
       }
     },
-    "/api/v1/store/verify": {
+    "/api/store/verify": {
       "post": {
         "description": "Reads the whole store and lists each fault it finds, none in a sound one, repairing nothing. One verify or backup download runs at a time: a verify sent while one runs answers 409 job_running at once and changes nothing.",
         "operationId": "store.verify",
@@ -36592,7 +36592,7 @@
         }
       }
     },
-    "/api/v1/tags": {
+    "/api/tags": {
       "get": {
         "description": "Every SeaDex tag with its torrent count and state, most used first, and each tag the filters name.",
         "operationId": "tags.list",
@@ -37319,7 +37319,7 @@
         }
       }
     },
-    "/api/v1/triage/dismissals": {
+    "/api/triage/dismissals": {
       "post": {
         "description": "Dismisses 1 to 500 copies in one transaction and answers each item's outcome in body order: dismissed, changed (its release_key moved), nothing_to_dismiss or not_found; skipped counts the items not dismissed. 400 duplicate_item when a copy is listed twice; 400 invalid_body when the body lists no item or more than 500, or a key that is not 32 lowercase hexadecimal characters (field code bad_release_key); each writes nothing.",
         "operationId": "dismissals.bulk_set",
@@ -38243,7 +38243,7 @@
         }
       }
     },
-    "/api/v1/triage/dismissals/restore": {
+    "/api/triage/dismissals/restore": {
       "post": {
         "description": "Deletes the dismissals of 1 to 500 copies in one transaction and answers each item's outcome in body order: restored, or not_found when the copy had none; skipped counts the not_found items. 400 duplicate_item when a copy is listed twice, which writes nothing.",
         "operationId": "dismissals.bulk_clear",
@@ -39161,7 +39161,7 @@
         }
       }
     },
-    "/api/v1/triage/dismissals/{al_id}/{arr}": {
+    "/api/triage/dismissals/{al_id}/{arr}": {
       "delete": {
         "description": "Deletes the copy's dismissal. 204 whether or not it had one.",
         "operationId": "dismissals.clear",

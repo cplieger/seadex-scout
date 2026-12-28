@@ -80,11 +80,11 @@ func (p *passHarness) readAPI(t *testing.T, c credential, target string, v any) 
 	}
 }
 
-// passRows are the pass rows of GET /api/v1/activity, every page, newest first.
+// passRows are the pass rows of GET /api/activity, every page, newest first.
 func (p *passHarness) passRows(t *testing.T, c credential) []wire.RunRow {
 	t.Helper()
 	var rows []wire.RunRow
-	for target := "/api/v1/activity"; target != ""; {
+	for target := "/api/activity"; target != ""; {
 		var page wire.Activity
 		p.readAPI(t, c, target, &page)
 		for _, r := range page.Items {
@@ -94,24 +94,24 @@ func (p *passHarness) passRows(t *testing.T, c credential) []wire.RunRow {
 		}
 		target = ""
 		if page.NextCursor != "" {
-			target = "/api/v1/activity?cursor=" + url.QueryEscape(page.NextCursor)
+			target = "/api/activity?cursor=" + url.QueryEscape(page.NextCursor)
 		}
 	}
 	return rows
 }
 
-// libraryCopies are every copy GET /api/v1/library answers, hidden ones
+// libraryCopies are every copy GET /api/library answers, hidden ones
 // included, every page.
 func (p *passHarness) libraryCopies(t harnessT, c credential) []wire.LibraryCopy {
 	t.Helper()
 	var out []wire.LibraryCopy
 	for _, query := range []string{"limit=200", "limit=200&hidden=1"} {
-		for target := "/api/v1/library?" + query; target != ""; {
+		for target := "/api/library?" + query; target != ""; {
 			page := decodeAnswer[wire.Library](t, "GET "+target, p.call(t, c, http.MethodGet, target, nil), http.StatusOK)
 			out = append(out, page.Items...)
 			target = ""
 			if page.NextCursor != "" {
-				target = "/api/v1/library?" + query + "&cursor=" + url.QueryEscape(page.NextCursor)
+				target = "/api/library?" + query + "&cursor=" + url.QueryEscape(page.NextCursor)
 			}
 		}
 	}
@@ -169,7 +169,7 @@ func TestMonitoringFacts(t *testing.T) {
 
 	t.Run("the last check and the deadline it sets", func(t *testing.T) {
 		var b wire.Bootstrap
-		p.readAPI(t, owner, "/api/v1/bootstrap", &b)
+		p.readAPI(t, owner, "/api/bootstrap", &b)
 		if b.DeadlineAt == nil || b.DeadlineAt.Before(first.At.Add(3*time.Hour)) {
 			t.Errorf("deadline_at = %v, want at least 3 hours after the check that finished at %v", b.DeadlineAt, first.At)
 		}
@@ -242,13 +242,13 @@ func TestMonitoringFacts(t *testing.T) {
 		run := full()
 		up.failSonarrList(0, "")
 		var h wire.Health
-		p.readAPI(t, owner, "/api/v1/health", &h)
+		p.readAPI(t, owner, "/api/health", &h)
 		c, ok := component(&h, "arr:sonarr")
 		if !ok || c.State != wire.HealthFailing || c.Reason != "walk_failed" || c.Since == nil || c.Failure == nil {
 			t.Fatalf("sonarr's component = %+v (found %v), want failing walk_failed with its start and failure", c, ok)
 		}
 		var d wire.HealthDetail
-		p.readAPI(t, owner, "/api/v1/health/arr:sonarr", &d)
+		p.readAPI(t, owner, "/api/health/arr:sonarr", &d)
 		if d.Component.State != c.State || d.Component.Since == nil || !d.Component.Since.Equal(*c.Since) {
 			t.Errorf("sonarr's detail = %+v, want the list's %+v", d.Component, c)
 		}
@@ -265,12 +265,12 @@ func TestMonitoringFacts(t *testing.T) {
 		defer up.failLists(0, 0, 0)
 		var h wire.Health
 		full()
-		p.readAPI(t, owner, "/api/v1/health", &h)
+		p.readAPI(t, owner, "/api/health", &h)
 		if c, _ := component(&h, "seadex"); c.State != wire.HealthDegraded {
 			t.Errorf("after one failed catalogue fetch, seadex = %+v, want degraded", c)
 		}
 		full()
-		p.readAPI(t, owner, "/api/v1/health", &h)
+		p.readAPI(t, owner, "/api/health", &h)
 		if c, _ := component(&h, "seadex"); c.State != wire.HealthFailing || c.Condition != "seadex-catalogue-fetch-failing" || c.Since == nil {
 			t.Errorf("after two failed catalogue fetches, seadex = %+v, want failing seadex-catalogue-fetch-failing with its start", c)
 		}
@@ -329,19 +329,19 @@ func TestMonitoringFacts(t *testing.T) {
 
 	t.Run("the releases the feed serves and its generation", func(t *testing.T) {
 		var before wire.Feed
-		p.readAPI(t, owner, "/api/v1/feed", &before)
+		p.readAPI(t, owner, "/api/feed", &before)
 		serveFactsLibrary(t, up, p.clock.now().Add(time.Hour), true)
 		full()
 		var f wire.Feed
-		p.readAPI(t, owner, "/api/v1/feed", &f)
+		p.readAPI(t, owner, "/api/feed", &f)
 		var r wire.Releases
-		p.readAPI(t, owner, "/api/v1/releases", &r)
+		p.readAPI(t, owner, "/api/releases", &r)
 		var served wire.Count
 		for _, s := range f.Scopes {
 			served += s.Served
 		}
 		if f.Generation <= before.Generation || served == 0 || r.Total != int64(served) {
-			t.Errorf("feed generation %d (was %d), %d served; releases total %d; want a newer generation serving what /api/v1/releases lists", f.Generation, before.Generation, served, r.Total)
+			t.Errorf("feed generation %d (was %d), %d served; releases total %d; want a newer generation serving what /api/releases lists", f.Generation, before.Generation, served, r.Total)
 		}
 		if !slices.ContainsFunc(r.Items, func(i wire.ReleaseItem) bool { return i.ALID == factsNewEntry }) {
 			t.Errorf("releases %+v, want the new entry %d's release", r.Items, factsNewEntry)
@@ -350,7 +350,7 @@ func TestMonitoringFacts(t *testing.T) {
 
 	t.Run("AnimeBytes not set up", func(t *testing.T) {
 		var f wire.Feed
-		p.readAPI(t, owner, "/api/v1/feed", &f)
+		p.readAPI(t, owner, "/api/feed", &f)
 		want := []wire.FeedScope{{Scope: "nyaa", Configured: true}, {Scope: "ab"}}
 		for _, w := range want {
 			i := slices.IndexFunc(f.Scopes, func(s wire.FeedScope) bool { return s.Scope == w.Scope })

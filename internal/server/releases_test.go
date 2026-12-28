@@ -128,8 +128,8 @@ func releaseKeys(items []wire.ReleaseItem) []string {
 func (f *readsFixture) releasesPage(t *testing.T, query string) wire.Releases {
 	t.Helper()
 	var out wire.Releases
-	if w := f.get(t, "/api/v1/releases?"+query, &out); w.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/releases?%s = %d %s", query, w.Code, w.Body)
+	if w := f.get(t, "/api/releases?"+query, &out); w.Code != http.StatusOK {
+		t.Fatalf("GET /api/releases?%s = %d %s", query, w.Code, w.Body)
 	}
 	return out
 }
@@ -323,7 +323,7 @@ func TestReleasesRefusals(t *testing.T) {
 		"tracker=tosho":               wire.CodeBadQuery,
 	} {
 		t.Run(query, func(t *testing.T) {
-			w := f.get(t, "/api/v1/releases?"+query, nil)
+			w := f.get(t, "/api/releases?"+query, nil)
 			if w.Code != http.StatusBadRequest {
 				t.Fatalf("= %d %s, want 400", w.Code, w.Body)
 			}

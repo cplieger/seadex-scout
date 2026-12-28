@@ -30,7 +30,7 @@ func (p *passHarness) failingSeries(t *testing.T, owner credential, c *wire.Comp
 		return nil
 	case c.Kind == wire.ComponentCredentials:
 		var d wire.HealthDetail
-		p.readAPI(t, owner, "/api/v1/health/credentials", &d)
+		p.readAPI(t, owner, "/api/health/credentials", &d)
 		var out []problemLabels
 		for i := range d.Credentials.Secrets {
 			if s := &d.Credentials.Secrets[i]; s.Verdict == wire.KeyCredentialDisabled {
@@ -65,7 +65,7 @@ func (pg metricsPage) activeProblems() []problemLabels {
 func (p *passHarness) wantAgreement(t *testing.T, owner credential, what string) {
 	t.Helper()
 	var h wire.Health
-	p.readAPI(t, owner, "/api/v1/health", &h)
+	p.readAPI(t, owner, "/api/health", &h)
 	lib := p.libraryCopies(t, owner)
 	ignored := p.filters(t, owner).Filters.Ignore
 	pg := p.scrape(t)
@@ -120,11 +120,11 @@ func (p *passHarness) failingIn(t *testing.T, owner credential, id, reason strin
 	p.stateIn(t, owner, id, wire.HealthFailing, reason)
 }
 
-// stateIn fails t unless /api/v1/health shows id in state with reason.
+// stateIn fails t unless /api/health shows id in state with reason.
 func (p *passHarness) stateIn(t *testing.T, owner credential, id string, state wire.HealthState, reason string) {
 	t.Helper()
 	var h wire.Health
-	p.readAPI(t, owner, "/api/v1/health", &h)
+	p.readAPI(t, owner, "/api/health", &h)
 	if c, ok := component(&h, id); !ok || c.State != state || c.Reason != reason {
 		t.Fatalf("%s = %+v (found %t), want %s %s", id, c, ok, state, reason)
 	}
@@ -163,7 +163,7 @@ func TestUIAndAlertsAgree(t *testing.T) {
 		curate(2, "Newer")
 		full(t)
 		p.wantAgreement(t, owner, "after SeaDex curated new bests")
-		decodeAnswer[wire.IgnoreSaved](t, "PUT ignore", p.call(t, owner, http.MethodPut, "/api/v1/settings/filters/ignore/1", nil), http.StatusOK)
+		decodeAnswer[wire.IgnoreSaved](t, "PUT ignore", p.call(t, owner, http.MethodPut, "/api/settings/filters/ignore/1", nil), http.StatusOK)
 		p.wantAgreement(t, owner, "after series 1 was ignored")
 	})
 	t.Run("SeaDex down", func(t *testing.T) {
@@ -210,7 +210,7 @@ func TestUIAndAlertsAgree(t *testing.T) {
 			p.run(t.Context(), passes.KindQuick)
 			p.wantAgreement(t, owner, fmt.Sprintf("after %d refused releases", i+1))
 			var h wire.Health
-			p.readAPI(t, owner, "/api/v1/health", &h)
+			p.readAPI(t, owner, "/api/health", &h)
 			if c, _ := component(&h, "mapping"); c.State == wire.HealthFailing {
 				break
 			}
@@ -236,7 +236,7 @@ func TestUIAndAlertsAgree(t *testing.T) {
 		p.wantAgreement(t, owner, "after Prowlarr would accept the key again")
 	})
 	t.Run("a feed whose only key is revoked", func(t *testing.T) {
-		keys := decodeAnswer[wire.FeedKeys](t, "GET feed keys", p.call(t, owner, http.MethodGet, "/api/v1/feed/keys", nil), http.StatusOK).Keys
+		keys := decodeAnswer[wire.FeedKeys](t, "GET feed keys", p.call(t, owner, http.MethodGet, "/api/feed/keys", nil), http.StatusOK).Keys
 		for i := range keys {
 			decodeAnswer[wire.FeedKey](t, "revoke", p.call(t, owner, http.MethodDelete, feedKeyPath(uint64(keys[i].ID)), nil), http.StatusOK)
 		}

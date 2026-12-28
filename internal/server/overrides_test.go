@@ -85,20 +85,20 @@ func (p fixturePreview) PreviewOverride(_ context.Context, draft *mapping.Record
 func (f *overridesFixture) put(t *testing.T, id int, version uint64, record string) *httptest.ResponseRecorder {
 	t.Helper()
 	f.now = f.now.Add(time.Minute)
-	return f.send(t, http.MethodPut, "/api/v1/overrides/"+strconv.Itoa(id), f.tag(version), `{"record":`+record+`}`)
+	return f.send(t, http.MethodPut, "/api/overrides/"+strconv.Itoa(id), f.tag(version), `{"record":`+record+`}`)
 }
 
 func (f *overridesFixture) importBody(t *testing.T, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	f.now = f.now.Add(time.Minute)
-	return f.send(t, http.MethodPost, "/api/v1/overrides/import", "", body)
+	return f.send(t, http.MethodPost, "/api/overrides/import", "", body)
 }
 
 func (f *overridesFixture) list(t *testing.T) []wire.OverrideRow {
 	t.Helper()
 	var got wire.Overrides
-	if w := f.get(t, "/api/v1/overrides", &got); w.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/overrides = %d %s", w.Code, w.Body)
+	if w := f.get(t, "/api/overrides", &got); w.Code != http.StatusOK {
+		t.Fatalf("GET /api/overrides = %d %s", w.Code, w.Body)
 	}
 	return got.Overrides
 }
@@ -165,9 +165,9 @@ func TestOverrideList(t *testing.T) {
 	t.Run("an override carries no mark of where it came from", func(t *testing.T) {
 		f := newOverridesFixture(t)
 		decodeAs[wire.OverrideSaved](t, f.put(t, 1, 0, bebopRecord))
-		w := f.get(t, "/api/v1/overrides", nil)
+		w := f.get(t, "/api/overrides", nil)
 		if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "from_seed") {
-			t.Errorf("GET /api/v1/overrides = %d %s, want 200 with no from_seed field", w.Code, w.Body)
+			t.Errorf("GET /api/overrides = %d %s, want 200 with no from_seed field", w.Code, w.Body)
 		}
 	})
 }
@@ -220,7 +220,7 @@ func TestOverrideSave(t *testing.T) {
 
 	t.Run("a save with no If-Match is refused", func(t *testing.T) {
 		f := newOverridesFixture(t)
-		w := f.send(t, http.MethodPut, "/api/v1/overrides/1", "", `{"record":`+bebopRecord+`}`)
+		w := f.send(t, http.MethodPut, "/api/overrides/1", "", `{"record":`+bebopRecord+`}`)
 		if _, code, _ := refusal(t, w); code != wire.CodeIfMatchRequired {
 			t.Errorf("save = %s, want if_match_required", code)
 		}
@@ -230,7 +230,7 @@ func TestOverrideSave(t *testing.T) {
 func TestOverrideDelete(t *testing.T) {
 	f := newOverridesFixture(t)
 	del := func(id int, version string) *httptest.ResponseRecorder {
-		return f.send(t, http.MethodDelete, "/api/v1/overrides/"+strconv.Itoa(id), version, "")
+		return f.send(t, http.MethodDelete, "/api/overrides/"+strconv.Itoa(id), version, "")
 	}
 	t.Run("an id with no override answers 404 not_found", func(t *testing.T) {
 		if status, code, _ := refusal(t, del(1, f.tag(0))); status != http.StatusNotFound || code != wire.CodeNotFound {
@@ -263,10 +263,10 @@ func TestOverrideTags(t *testing.T) {
 		t.Errorf("the list = %+v, want one row tagged %q", got, saved.Tag)
 	}
 	var e wire.Entry
-	if w := f.get(t, "/api/v1/entries/1", &e); w.Code != http.StatusOK || e.OverrideTag != saved.Tag {
+	if w := f.get(t, "/api/entries/1", &e); w.Code != http.StatusOK || e.OverrideTag != saved.Tag {
 		t.Errorf("the entry read = %d, override_tag %q; want 200 and %q", w.Code, e.OverrideTag, saved.Tag)
 	}
-	decodeAs[wire.OverrideRemoved](t, f.send(t, http.MethodDelete, "/api/v1/overrides/1", strconv.Quote(saved.Tag), ""))
+	decodeAs[wire.OverrideRemoved](t, f.send(t, http.MethodDelete, "/api/overrides/1", strconv.Quote(saved.Tag), ""))
 	if got := f.list(t); len(got) != 0 {
 		t.Errorf("after the removal at the answered tag: %+v, want none", got)
 	}
@@ -383,7 +383,7 @@ func TestOverrideExport(t *testing.T) {
 	f := newOverridesFixture(t)
 	decodeAs[wire.OverrideSaved](t, f.put(t, 47, 0, `{"anilist_id":47,"tmdb_movies":[149,30],"anidb_id":9}`))
 	decodeAs[wire.OverrideSaved](t, f.put(t, 1, 0, bebopRecord))
-	w := f.get(t, "/api/v1/overrides/export", nil)
+	w := f.get(t, "/api/overrides/export", nil)
 	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "application/json" ||
 		w.Header().Get("Content-Disposition") != `attachment; filename="overrides.json"` {
 		t.Fatalf("export = %d %v, want 200 as an overrides.json attachment", w.Code, w.Header())
@@ -414,7 +414,7 @@ func TestOverrideExport(t *testing.T) {
 		if have, want := mappings(g.list(t)), mappings(f.list(t)); !slices.Equal(have, want) {
 			t.Errorf("imported %v, want %v", have, want)
 		}
-		if again := g.get(t, "/api/v1/overrides/export", nil).Body.String(); again != exported {
+		if again := g.get(t, "/api/overrides/export", nil).Body.String(); again != exported {
 			t.Errorf("re-export =\n%s\nwant\n%s", again, exported)
 		}
 	})
@@ -436,7 +436,7 @@ func TestOverrideRefusalCodes(t *testing.T) {
 
 func (f *overridesFixture) previewDraft(t *testing.T, id int, record string) *httptest.ResponseRecorder {
 	t.Helper()
-	return f.send(t, http.MethodPost, "/api/v1/overrides/"+strconv.Itoa(id)+"/preview", "", `{"record":`+record+`}`)
+	return f.send(t, http.MethodPost, "/api/overrides/"+strconv.Itoa(id)+"/preview", "", `{"record":`+record+`}`)
 }
 
 func TestOverridePreview(t *testing.T) {

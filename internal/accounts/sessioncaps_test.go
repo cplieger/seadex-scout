@@ -51,7 +51,7 @@ func ssoSignIn(t *testing.T, c *composition, idp *accesstest.IdP, p access.Princ
 	t.Helper()
 	svc := c.auth.Service()
 	w := httptest.NewRecorder()
-	start := httptest.NewRequest(http.MethodPost, "https://seadex.example.com/api/v1/auth/oidc/start/link", nil)
+	start := httptest.NewRequest(http.MethodPost, "https://seadex.example.com/api/auth/oidc/start/link", nil)
 	authURL, err := svc.OIDCStartLink(secure, p, w, start, "/settings/account")
 	if err != nil {
 		t.Fatalf("OIDCStartLink: %v", err)
@@ -61,7 +61,7 @@ func ssoSignIn(t *testing.T, c *composition, idp *accesstest.IdP, p access.Princ
 		t.Fatalf("the link's callback = %+v, %v; want linked", out, err)
 	}
 	w = httptest.NewRecorder()
-	start = httptest.NewRequest(http.MethodGet, "https://seadex.example.com/api/v1/auth/oidc/start/signin", nil)
+	start = httptest.NewRequest(http.MethodGet, "https://seadex.example.com/api/auth/oidc/start/signin", nil)
 	if authURL, err = svc.OIDCStart(secure, w, start, "/"); err != nil {
 		t.Fatalf("OIDCStart: %v", err)
 	}
@@ -155,7 +155,7 @@ func ssoComposition(t *testing.T, idp *accesstest.IdP, sec settings.Security) (*
 func ssoSignInFinish(t *testing.T, c *composition, idp *accesstest.IdP) (account.OIDCOutcome, error) {
 	t.Helper()
 	w := httptest.NewRecorder()
-	start := httptest.NewRequest(http.MethodGet, "https://seadex.example.com/api/v1/auth/oidc/start/signin", nil)
+	start := httptest.NewRequest(http.MethodGet, "https://seadex.example.com/api/auth/oidc/start/signin", nil)
 	authURL, err := c.auth.Service().OIDCStart(secure, w, start, "/")
 	if err != nil {
 		t.Fatalf("OIDCStart: %v", err)
@@ -198,7 +198,7 @@ func TestOIDCMultiFactorEvidence(t *testing.T) {
 	t.Run("with no claim named the link start is held off", func(t *testing.T) {
 		idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
 		c, owner := ssoComposition(t, idp, withIdP(idp, "https://seadex.example.com"))
-		start := httptest.NewRequest(http.MethodPost, "https://seadex.example.com/api/v1/auth/oidc/start/link", nil)
+		start := httptest.NewRequest(http.MethodPost, "https://seadex.example.com/api/auth/oidc/start/link", nil)
 		if _, err := c.auth.Service().OIDCStartLink(secure, owner, httptest.NewRecorder(), start, "/settings/account"); !errors.Is(err, account.ErrOIDCMultiFactorUnset) {
 			t.Errorf("OIDCStartLink = %v, want account.ErrOIDCMultiFactorUnset", err)
 		}

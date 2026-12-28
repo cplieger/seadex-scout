@@ -74,7 +74,7 @@ func (w *feedKeyWrites) stored(t *testing.T, id uint64) feedkeys.Key {
 func TestFeedKeyWritesKeepTheirCommit(t *testing.T) {
 	t.Run("a request that ends at the commit gets the committed key", func(t *testing.T) {
 		w := newFeedKeyWrites(t)
-		created := decodeAnswer[wire.FeedKeyCreated](t, "create", w.call(t, http.MethodPost, "/api/v1/feed/keys", nameBody("Sonarr"), true), http.StatusCreated)
+		created := decodeAnswer[wire.FeedKeyCreated](t, "create", w.call(t, http.MethodPost, "/api/feed/keys", nameBody("Sonarr"), true), http.StatusCreated)
 		if !strings.HasPrefix(created.Key, "ssf_") || created.Name != "Sonarr" || created.LastUsed != nil {
 			t.Errorf("created %q as %+v, want an ssf_ key named Sonarr, never used", created.Key, created.FeedKey)
 		}
@@ -93,7 +93,7 @@ func TestFeedKeyWritesKeepTheirCommit(t *testing.T) {
 
 	t.Run("rename and revoke answer the key's last use", func(t *testing.T) {
 		w := newFeedKeyWrites(t)
-		k := decodeAnswer[wire.FeedKeyCreated](t, "create", w.call(t, http.MethodPost, "/api/v1/feed/keys", nameBody("Sonarr"), false), http.StatusCreated)
+		k := decodeAnswer[wire.FeedKeyCreated](t, "create", w.call(t, http.MethodPost, "/api/feed/keys", nameBody("Sonarr"), false), http.StatusCreated)
 		used := w.p.clock.now()
 		if code := w.p.feedRead(t, k.Key); code != "feed" {
 			t.Fatalf("a feed read with the created key = %s, want the feed", code)

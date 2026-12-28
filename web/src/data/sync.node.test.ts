@@ -60,7 +60,7 @@ async function loaded(): Promise<{
 
 // Whether a request is a library.get page read, which these tests hold back; the counts pass.
 function isPage(input: RequestInfo | URL, init?: RequestInit): boolean {
-  return new URL(new Request(input, init).url).pathname === "/api/v1/library";
+  return new URL(new Request(input, init).url).pathname === "/api/library";
 }
 
 async function refetchAll(stores: readonly SyncedStore[]): Promise<void> {

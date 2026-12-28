@@ -183,7 +183,7 @@ func TestAlertGating(t *testing.T) {
 		}
 	})
 
-	ignore := fmt.Sprintf("/api/v1/settings/filters/ignore/%d", m1.AniListID)
+	ignore := fmt.Sprintf("/api/settings/filters/ignore/%d", m1.AniListID)
 	var ignoredAt time.Time
 	t.Run("an ignore resolves the entry's finding and an unignore exports none", func(t *testing.T) {
 		curate(m1.AniListID, "Newer", 9101)

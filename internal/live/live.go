@@ -70,7 +70,7 @@ type Live struct {
 	closed   bool
 }
 
-// stream is one open GET /api/v1/events.
+// stream is one open GET /api/events.
 type stream struct {
 	cancel context.CancelFunc
 }

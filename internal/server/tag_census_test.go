@@ -59,8 +59,8 @@ func TestTagsFollowTheStoredCatalogue(t *testing.T) {
 	} {
 		f.write(t, step.write)
 		var answer wire.Tags
-		if w := f.get(t, "/api/v1/tags", &answer); w.Code != http.StatusOK {
-			t.Fatalf("GET /api/v1/tags = %d %s", w.Code, w.Body)
+		if w := f.get(t, "/api/tags", &answer); w.Code != http.StatusOK {
+			t.Fatalf("GET /api/tags = %d %s", w.Code, w.Body)
 		}
 		got := map[string]int{}
 		for _, tag := range answer.Tags {

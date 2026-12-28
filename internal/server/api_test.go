@@ -41,7 +41,7 @@ func decodeEnvelope(t *testing.T, body io.Reader) httpwire.Envelope {
 
 func TestUnknownAndWrongMethod(t *testing.T) {
 	s, _ := testServer(t, &Config{})
-	for _, target := range []string{wirespec.Prefix + "/no-such-route", "/api/no-such-route", "/api/v2/library"} {
+	for _, target := range []string{wirespec.Prefix + "/no-such-route", wirespec.Prefix + "/v1/library"} {
 		t.Run("unknown path "+target, func(t *testing.T) {
 			w := serve(s.Handler(), http.MethodGet, "192.0.2.10:9118", target, nil)
 			env := decodeEnvelope(t, w.Body)
@@ -54,7 +54,7 @@ func TestUnknownAndWrongMethod(t *testing.T) {
 		w := serve(s.Handler(), http.MethodDelete, "192.0.2.10:9118", wirespec.Prefix+"/openapi.json", nil)
 		env := decodeEnvelope(t, w.Body)
 		if w.Code != http.StatusMethodNotAllowed || env.Code != wire.CodeMethodNotAllowed {
-			t.Errorf("DELETE /api/v1/openapi.json = %d %s, want 405 method_not_allowed", w.Code, env.Code)
+			t.Errorf("DELETE /api/openapi.json = %d %s, want 405 method_not_allowed", w.Code, env.Code)
 		}
 		if got := w.Header().Get("Allow"); got != "GET, HEAD" {
 			t.Errorf("Allow = %q, want GET, HEAD", got)
@@ -66,7 +66,7 @@ func TestOpenAPIServedByteForByte(t *testing.T) {
 	s, _ := testServer(t, &Config{})
 	w := serve(s.Handler(), http.MethodGet, "192.0.2.10:9118", wirespec.Prefix+"/openapi.json", nil)
 	if w.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/openapi.json = %d", w.Code)
+		t.Fatalf("GET /api/openapi.json = %d", w.Code)
 	}
 	if !bytes.Equal(w.Body.Bytes(), wirespec.ProductDocument()) {
 		t.Error("the served document differs from the committed one")
@@ -95,4 +95,4 @@ func TestEveryAPIAnswerLinksItsDocument(t *testing.T) {
 }
 
 // serviceDescLink is the Link value httpwire writes on every product answer.
-const serviceDescLink = `</api/v1/openapi.json>; rel="service-desc"; type="application/json"`
+const serviceDescLink = `</api/openapi.json>; rel="service-desc"; type="application/json"`

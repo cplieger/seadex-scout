@@ -170,7 +170,7 @@ func pollFull(t *testing.T, dir string) {
 
 // TestMonitoringFacts holds one case per monitoring fact read from /metrics,
 // /healthz or the log, named after the fact. The facts read
-// over the gated /api/v1/ routes are the root package's TestMonitoringFacts.
+// over the gated /api/ routes are the root package's TestMonitoringFacts.
 func TestMonitoringFacts(t *testing.T) {
 	u := startUpstream(t)
 	dir := t.TempDir()

@@ -414,7 +414,7 @@ func reportOf(c *wire.Copy) wire.CopyReport {
 // written is e's body as the catalog writes it, indented as the goldens are.
 func written(t *testing.T, e *httpwire.Error) []byte {
 	t.Helper()
-	r := httptest.NewRequest(http.MethodGet, "/api/v1/entries/154587", nil)
+	r := httptest.NewRequest(http.MethodGet, "/api/entries/154587", nil)
 	r = r.WithContext(httpserver.WithRequestID(r.Context(), "req-01"))
 	w := httptest.NewRecorder()
 	wirespec.Catalog.WriteError(w, r, e)

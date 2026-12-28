@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// TestSnapshotServed pins the served count GET /api/v1/feed reports: an item
+// TestSnapshotServed pins the served count GET /api/feed reports: an item
 // first seen inside the 14-day window, per scope.
 func TestSnapshotServed(t *testing.T) {
 	now := time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)

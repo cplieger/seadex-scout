@@ -2,7 +2,7 @@ package wire
 
 import "reflect"
 
-// ConnectionParams is POST /api/v1/settings/connections/{arr}/test's path.
+// ConnectionParams is POST /api/settings/connections/{arr}/test's path.
 type ConnectionParams struct {
 	Arr Arr `json:"arr"`
 }

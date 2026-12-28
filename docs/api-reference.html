@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="wire-version" content="b59ac541bd340372">
+<meta name="wire-version" content="b8dc02b23b159d07">
 <meta name="generator" content="wiregen">
 <title>seadex-scout 0</title>
 <!-- [html-validate-disable-next no-style-tag] -->
@@ -61,7 +61,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <h1>seadex-scout 0</h1>
 <dl>
 <dt>Wire version</dt>
-<dd><code>b59ac541bd340372</code></dd>
+<dd><code>b8dc02b23b159d07</code></dd>
 </dl>
 </header>
 <nav aria-label="Contents">
@@ -83,125 +83,125 @@ footer { margin-top: 3rem; color: var(--muted); }
 </li>
 <li><a href="#areaActivity">Area <code>activity</code></a>
 <ul>
-<li><a href="#opActivityList"><code>GET /api/v1/activity</code> activity.list</a></li>
+<li><a href="#opActivityList"><code>GET /api/activity</code> activity.list</a></li>
 </ul>
 </li>
 <li><a href="#areaArrTags">Area <code>arr_tags</code></a>
 <ul>
-<li><a href="#opArrTagsList"><code>GET /api/v1/arr-tags</code> arr_tags.list</a></li>
+<li><a href="#opArrTagsList"><code>GET /api/arr-tags</code> arr_tags.list</a></li>
 </ul>
 </li>
 <li><a href="#areaBootstrap">Area <code>bootstrap</code></a>
 <ul>
-<li><a href="#opBootstrapGet"><code>GET /api/v1/bootstrap</code> bootstrap.get</a></li>
+<li><a href="#opBootstrapGet"><code>GET /api/bootstrap</code> bootstrap.get</a></li>
 </ul>
 </li>
 <li><a href="#areaDismissals">Area <code>dismissals</code></a>
 <ul>
-<li><a href="#opDismissalsBulkClear"><code>POST /api/v1/triage/dismissals/restore</code> dismissals.bulk_clear</a></li>
-<li><a href="#opDismissalsBulkSet"><code>POST /api/v1/triage/dismissals</code> dismissals.bulk_set</a></li>
-<li><a href="#opDismissalsClear"><code>DELETE /api/v1/triage/dismissals/{al_id}/{arr}</code> dismissals.clear</a></li>
-<li><a href="#opDismissalsSet"><code>PUT /api/v1/triage/dismissals/{al_id}/{arr}</code> dismissals.set</a></li>
+<li><a href="#opDismissalsBulkClear"><code>POST /api/triage/dismissals/restore</code> dismissals.bulk_clear</a></li>
+<li><a href="#opDismissalsBulkSet"><code>POST /api/triage/dismissals</code> dismissals.bulk_set</a></li>
+<li><a href="#opDismissalsClear"><code>DELETE /api/triage/dismissals/{al_id}/{arr}</code> dismissals.clear</a></li>
+<li><a href="#opDismissalsSet"><code>PUT /api/triage/dismissals/{al_id}/{arr}</code> dismissals.set</a></li>
 </ul>
 </li>
 <li><a href="#areaDisplay">Area <code>display</code></a>
 <ul>
-<li><a href="#opDisplaySave"><code>PUT /api/v1/me/display</code> display.save</a></li>
+<li><a href="#opDisplaySave"><code>PUT /api/me/display</code> display.save</a></li>
 </ul>
 </li>
 <li><a href="#areaEntries">Area <code>entries</code></a>
 <ul>
-<li><a href="#opEntriesGet"><code>GET /api/v1/entries/{al_id}</code> entries.get</a></li>
-<li><a href="#opEntriesRecheck"><code>POST /api/v1/entries/{al_id}/recheck</code> entries.recheck</a></li>
-<li><a href="#opEntriesVerify"><code>POST /api/v1/entries/{al_id}/verify</code> entries.verify</a></li>
+<li><a href="#opEntriesGet"><code>GET /api/entries/{al_id}</code> entries.get</a></li>
+<li><a href="#opEntriesRecheck"><code>POST /api/entries/{al_id}/recheck</code> entries.recheck</a></li>
+<li><a href="#opEntriesVerify"><code>POST /api/entries/{al_id}/verify</code> entries.verify</a></li>
 </ul>
 </li>
 <li><a href="#areaEvents">Area <code>events</code></a>
 <ul>
-<li><a href="#opEventsStream"><code>GET /api/v1/events</code> events.stream</a></li>
+<li><a href="#opEventsStream"><code>GET /api/events</code> events.stream</a></li>
 </ul>
 </li>
 <li><a href="#areaFeed">Area <code>feed</code></a>
 <ul>
-<li><a href="#opFeedGet"><code>GET /api/v1/feed</code> feed.get</a></li>
+<li><a href="#opFeedGet"><code>GET /api/feed</code> feed.get</a></li>
 </ul>
 </li>
 <li><a href="#areaFeedKeys">Area <code>feed_keys</code></a>
 <ul>
-<li><a href="#opFeedKeysCreate"><code>POST /api/v1/feed/keys</code> feed_keys.create</a></li>
-<li><a href="#opFeedKeysList"><code>GET /api/v1/feed/keys</code> feed_keys.list</a></li>
-<li><a href="#opFeedKeysRename"><code>PATCH /api/v1/feed/keys/{id}</code> feed_keys.rename</a></li>
-<li><a href="#opFeedKeysRevoke"><code>DELETE /api/v1/feed/keys/{id}</code> feed_keys.revoke</a></li>
+<li><a href="#opFeedKeysCreate"><code>POST /api/feed/keys</code> feed_keys.create</a></li>
+<li><a href="#opFeedKeysList"><code>GET /api/feed/keys</code> feed_keys.list</a></li>
+<li><a href="#opFeedKeysRename"><code>PATCH /api/feed/keys/{id}</code> feed_keys.rename</a></li>
+<li><a href="#opFeedKeysRevoke"><code>DELETE /api/feed/keys/{id}</code> feed_keys.revoke</a></li>
 </ul>
 </li>
 <li><a href="#areaHealth">Area <code>health</code></a>
 <ul>
-<li><a href="#opHealthGet"><code>GET /api/v1/health/{component}</code> health.get</a></li>
-<li><a href="#opHealthList"><code>GET /api/v1/health</code> health.list</a></li>
+<li><a href="#opHealthGet"><code>GET /api/health/{component}</code> health.get</a></li>
+<li><a href="#opHealthList"><code>GET /api/health</code> health.list</a></li>
 </ul>
 </li>
 <li><a href="#areaIgnore">Area <code>ignore</code></a>
 <ul>
-<li><a href="#opIgnoreClear"><code>DELETE /api/v1/settings/filters/ignore/{al_id}</code> ignore.clear</a></li>
-<li><a href="#opIgnoreSet"><code>PUT /api/v1/settings/filters/ignore/{al_id}</code> ignore.set</a></li>
+<li><a href="#opIgnoreClear"><code>DELETE /api/settings/filters/ignore/{al_id}</code> ignore.clear</a></li>
+<li><a href="#opIgnoreSet"><code>PUT /api/settings/filters/ignore/{al_id}</code> ignore.set</a></li>
 </ul>
 </li>
 <li><a href="#areaLastSeen">Area <code>last_seen</code></a>
 <ul>
-<li><a href="#opLastSeenSet"><code>PUT /api/v1/me/last-seen</code> last_seen.set</a></li>
-<li><a href="#opLastSeenUndo"><code>POST /api/v1/me/last-seen/undo</code> last_seen.undo</a></li>
+<li><a href="#opLastSeenSet"><code>PUT /api/me/last-seen</code> last_seen.set</a></li>
+<li><a href="#opLastSeenUndo"><code>POST /api/me/last-seen/undo</code> last_seen.undo</a></li>
 </ul>
 </li>
 <li><a href="#areaLibrary">Area <code>library</code></a>
 <ul>
-<li><a href="#opLibraryCounts"><code>GET /api/v1/library/counts</code> library.counts</a></li>
-<li><a href="#opLibraryExport"><code>GET /api/v1/library/export</code> library.export</a></li>
-<li><a href="#opLibraryGet"><code>GET /api/v1/library</code> library.get</a></li>
+<li><a href="#opLibraryCounts"><code>GET /api/library/counts</code> library.counts</a></li>
+<li><a href="#opLibraryExport"><code>GET /api/library/export</code> library.export</a></li>
+<li><a href="#opLibraryGet"><code>GET /api/library</code> library.get</a></li>
 </ul>
 </li>
 <li><a href="#areaMeta">Area <code>meta</code></a>
 <ul>
-<li><a href="#opMetaOpenapi"><code>GET /api/v1/openapi.json</code> meta.openapi</a></li>
+<li><a href="#opMetaOpenapi"><code>GET /api/openapi.json</code> meta.openapi</a></li>
 </ul>
 </li>
 <li><a href="#areaOverrides">Area <code>overrides</code></a>
 <ul>
-<li><a href="#opOverridesDelete"><code>DELETE /api/v1/overrides/{al_id}</code> overrides.delete</a></li>
-<li><a href="#opOverridesExport"><code>GET /api/v1/overrides/export</code> overrides.export</a></li>
-<li><a href="#opOverridesImport"><code>POST /api/v1/overrides/import</code> overrides.import</a></li>
-<li><a href="#opOverridesList"><code>GET /api/v1/overrides</code> overrides.list</a></li>
-<li><a href="#opOverridesPreview"><code>POST /api/v1/overrides/{al_id}/preview</code> overrides.preview</a></li>
-<li><a href="#opOverridesSave"><code>PUT /api/v1/overrides/{al_id}</code> overrides.save</a></li>
+<li><a href="#opOverridesDelete"><code>DELETE /api/overrides/{al_id}</code> overrides.delete</a></li>
+<li><a href="#opOverridesExport"><code>GET /api/overrides/export</code> overrides.export</a></li>
+<li><a href="#opOverridesImport"><code>POST /api/overrides/import</code> overrides.import</a></li>
+<li><a href="#opOverridesList"><code>GET /api/overrides</code> overrides.list</a></li>
+<li><a href="#opOverridesPreview"><code>POST /api/overrides/{al_id}/preview</code> overrides.preview</a></li>
+<li><a href="#opOverridesSave"><code>PUT /api/overrides/{al_id}</code> overrides.save</a></li>
 </ul>
 </li>
 <li><a href="#areaPasses">Area <code>passes</code></a>
 <ul>
-<li><a href="#opPassesCancel"><code>DELETE /api/v1/passes/{id}</code> passes.cancel</a></li>
-<li><a href="#opPassesStart"><code>POST /api/v1/passes</code> passes.start</a></li>
+<li><a href="#opPassesCancel"><code>DELETE /api/passes/{id}</code> passes.cancel</a></li>
+<li><a href="#opPassesStart"><code>POST /api/passes</code> passes.start</a></li>
 </ul>
 </li>
 <li><a href="#areaReleases">Area <code>releases</code></a>
 <ul>
-<li><a href="#opReleasesList"><code>GET /api/v1/releases</code> releases.list</a></li>
+<li><a href="#opReleasesList"><code>GET /api/releases</code> releases.list</a></li>
 </ul>
 </li>
 <li><a href="#areaSettings">Area <code>settings</code></a>
 <ul>
-<li><a href="#opSettingsGet"><code>GET /api/v1/settings/{part}</code> settings.get</a></li>
-<li><a href="#opSettingsLogLevel"><code>PUT /api/v1/log-level</code> settings.log_level</a></li>
-<li><a href="#opSettingsSave"><code>PUT /api/v1/settings/{part}</code> settings.save</a></li>
-<li><a href="#opSettingsTestConnection"><code>POST /api/v1/settings/connections/{arr}/test</code> settings.test_connection</a></li>
+<li><a href="#opSettingsGet"><code>GET /api/settings/{part}</code> settings.get</a></li>
+<li><a href="#opSettingsLogLevel"><code>PUT /api/log-level</code> settings.log_level</a></li>
+<li><a href="#opSettingsSave"><code>PUT /api/settings/{part}</code> settings.save</a></li>
+<li><a href="#opSettingsTestConnection"><code>POST /api/settings/connections/{arr}/test</code> settings.test_connection</a></li>
 </ul>
 </li>
 <li><a href="#areaStore">Area <code>store</code></a>
 <ul>
-<li><a href="#opStoreBackup"><code>GET /api/v1/store/backup</code> store.backup</a></li>
-<li><a href="#opStoreVerify"><code>POST /api/v1/store/verify</code> store.verify</a></li>
+<li><a href="#opStoreBackup"><code>GET /api/store/backup</code> store.backup</a></li>
+<li><a href="#opStoreVerify"><code>POST /api/store/verify</code> store.verify</a></li>
 </ul>
 </li>
 <li><a href="#areaTags">Area <code>tags</code></a>
 <ul>
-<li><a href="#opTagsList"><code>GET /api/v1/tags</code> tags.list</a></li>
+<li><a href="#opTagsList"><code>GET /api/tags</code> tags.list</a></li>
 </ul>
 </li>
 <li><a href="#shapes">Shapes</a>
@@ -472,7 +472,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <section aria-labelledby="areaActivity">
 <h2 id="areaActivity">Area <code>activity</code></h2>
 <p>The activity log: passes and the grabs of the last week, newest first, one page at a time.</p>
-<h3 id="opActivityList"><code>GET /api/v1/activity</code> activity.list</h3>
+<h3 id="opActivityList"><code>GET /api/activity</code> activity.list</h3>
 <p>The activity log</p>
 <p>Finished runs and the grabs of the last week, newest first, one page at a time. kind, given once per kind, keeps pass or grab rows; entry keeps one AniList id&#39;s grabs; since=mark keeps the rows after the time of the owner&#39;s mark and adds totals.</p>
 <dl>
@@ -537,7 +537,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <section aria-labelledby="areaArrTags">
 <h2 id="areaArrTags">Area <code>arr_tags</code></h2>
 <p>The tag labels the arrs&#39; last walks returned.</p>
-<h3 id="opArrTagsList"><code>GET /api/v1/arr-tags</code> arr_tags.list</h3>
+<h3 id="opArrTagsList"><code>GET /api/arr-tags</code> arr_tags.list</h3>
 <p>The arrs&#39; tags</p>
 <p>The union of the arrs&#39; tag labels as each arr&#39;s last walk returned them, each label with the arrs that have it.</p>
 <dl>
@@ -586,7 +586,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <section aria-labelledby="areaBootstrap">
 <h2 id="areaBootstrap">Area <code>bootstrap</code></h2>
 <p>What every web UI page reads first: the owner&#39;s display settings, last-visit mark, the scan deadline and the public origin.</p>
-<h3 id="opBootstrapGet"><code>GET /api/v1/bootstrap</code> bootstrap.get</h3>
+<h3 id="opBootstrapGet"><code>GET /api/bootstrap</code> bootstrap.get</h3>
 <p>What every page reads first</p>
 <p>The owner&#39;s display settings, last-visit mark, the scan deadline and the public origin. The answer&#39;s Link header names this API&#39;s OpenAPI document (rel=&#34;service-desc&#34;).</p>
 <dl>
@@ -635,7 +635,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <section aria-labelledby="areaDismissals">
 <h2 id="areaDismissals">Area <code>dismissals</code></h2>
 <p>Dismissing a copy&#39;s finding until SeaDex changes it, one copy or many, and showing a dismissed copy again.</p>
-<h3 id="opDismissalsBulkClear"><code>POST /api/v1/triage/dismissals/restore</code> dismissals.bulk_clear</h3>
+<h3 id="opDismissalsBulkClear"><code>POST /api/triage/dismissals/restore</code> dismissals.bulk_clear</h3>
 <p>Show many copies again</p>
 <p>Deletes the dismissals of 1 to 500 copies in one transaction and answers each item&#39;s outcome in body order: restored, or not_found when the copy had none; skipped counts the not_found items. 400 duplicate_item when a copy is listed twice, which writes nothing.</p>
 <dl>
@@ -699,7 +699,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
-<h3 id="opDismissalsBulkSet"><code>POST /api/v1/triage/dismissals</code> dismissals.bulk_set</h3>
+<h3 id="opDismissalsBulkSet"><code>POST /api/triage/dismissals</code> dismissals.bulk_set</h3>
 <p>Dismiss many copies</p>
 <p>Dismisses 1 to 500 copies in one transaction and answers each item&#39;s outcome in body order: dismissed, changed (its release_key moved), nothing_to_dismiss or not_found; skipped counts the items not dismissed. 400 duplicate_item when a copy is listed twice; 400 invalid_body when the body lists no item or more than 500, or a key that is not 32 lowercase hexadecimal characters (field code bad_release_key); each writes nothing.</p>
 <dl>
@@ -764,7 +764,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
-<h3 id="opDismissalsClear"><code>DELETE /api/v1/triage/dismissals/{al_id}/{arr}</code> dismissals.clear</h3>
+<h3 id="opDismissalsClear"><code>DELETE /api/triage/dismissals/{al_id}/{arr}</code> dismissals.clear</h3>
 <p>Show a dismissed copy again</p>
 <p>Deletes the copy&#39;s dismissal. 204 whether or not it had one.</p>
 <dl>
@@ -824,7 +824,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
-<h3 id="opDismissalsSet"><code>PUT /api/v1/triage/dismissals/{al_id}/{arr}</code> dismissals.set</h3>
+<h3 id="opDismissalsSet"><code>PUT /api/triage/dismissals/{al_id}/{arr}</code> dismissals.set</h3>
 <p>Dismiss a copy&#39;s finding until SeaDex changes</p>
 <p>Hides the copy&#39;s current finding until SeaDex&#39;s recommendation for it changes. release_key is the copy&#39;s release_key as read, 32 lowercase hexadecimal characters, else 400 invalid_body with field code bad_release_key. A repeat with the stored key answers the stored dismissal and keeps its first at. 404 not_found when no copy has the id and arr; 409 nothing_to_dismiss when the copy holds no finding; 409 finding_changed when its release_key is no longer the one sent. Alerts for the copy still fire.</p>
 <dl>
@@ -898,9 +898,9 @@ footer { margin-top: 3rem; color: var(--muted); }
 <section aria-labelledby="areaDisplay">
 <h2 id="areaDisplay">Area <code>display</code></h2>
 <p>Saving the owner&#39;s display settings.</p>
-<h3 id="opDisplaySave"><code>PUT /api/v1/me/display</code> display.save</h3>
+<h3 id="opDisplaySave"><code>PUT /api/me/display</code> display.save</h3>
 <p>Save the display settings</p>
-<p>Saves the Display part with its version raised; If-Match names the tag the part was read with, else 412 stale_version. Answers the part as GET /api/v1/settings/display then answers it. 422 settings_invalid lists the refused fields.</p>
+<p>Saves the Display part with its version raised; If-Match names the tag the part was read with, else 412 stale_version. Answers the part as GET /api/settings/display then answers it. 422 settings_invalid lists the refused fields.</p>
 <dl>
 <dt>Access</dt>
 <dd>an API key with scope <code>admin</code></dd>
@@ -970,7 +970,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <section aria-labelledby="areaEntries">
 <h2 id="areaEntries">Area <code>entries</code></h2>
 <p>One AniList entry with its copies, a re-check of that entry, and a read-only check of its copies against their arrs.</p>
-<h3 id="opEntriesGet"><code>GET /api/v1/entries/{al_id}</code> entries.get</h3>
+<h3 id="opEntriesGet"><code>GET /api/entries/{al_id}</code> entries.get</h3>
 <p>One AniList entry</p>
 <p>The entry&#39;s copies (hidden ones included), dismissals, SeaDex record, mapping, arr items, override and each copy&#39;s grabs of the last week. 404 not_found when nothing the store holds names the id.</p>
 <dl>
@@ -1025,9 +1025,9 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
-<h3 id="opEntriesRecheck"><code>POST /api/v1/entries/{al_id}/recheck</code> entries.recheck</h3>
+<h3 id="opEntriesRecheck"><code>POST /api/entries/{al_id}/recheck</code> entries.recheck</h3>
 <p>Re-check one entry</p>
-<p>Queues a pass of kind entry and answers 202: the entry&#39;s SeaDex record and arr items read fresh, and its copies and every other copy naming a re-read item judged again; an item the arr no longer has is deleted with every copy naming it and their dismissals. 409 job_running, with no pass in the body and nothing queued, while a re-check of the same entry or a full check is queued or running; GET /api/v1/health&#39;s work names it. 404 not_found when nothing the store holds names the id; 503 queue_full when the queue is full.</p>
+<p>Queues a pass of kind entry and answers 202: the entry&#39;s SeaDex record and arr items read fresh, and its copies and every other copy naming a re-read item judged again; an item the arr no longer has is deleted with every copy naming it and their dismissals. 409 job_running, with no pass in the body and nothing queued, while a re-check of the same entry or a full check is queued or running; GET /api/health&#39;s work names it. 404 not_found when nothing the store holds names the id; 503 queue_full when the queue is full.</p>
 <dl>
 <dt>Access</dt>
 <dd>an API key with scope <code>operate</code></dd>
@@ -1072,11 +1072,11 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>403</td><td><code>host_not_allowed</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Add this request&#39;s host name to SEADEX_SCOUT_ALLOWED_HOSTS or the public URL in Settings, or use a host name they list.</td></tr>
 <tr><td>404</td><td><code>invalid_path</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Check the path&#39;s values; nothing is served at them.</td></tr>
 <tr><td>404</td><td><code>not_found</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Check the path; nothing is served at it.</td></tr>
-<tr><td>404</td><td><code>pass_not_found</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The pass has ended or never existed; read GET /api/v1/activity.</td></tr>
+<tr><td>404</td><td><code>pass_not_found</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The pass has ended or never existed; read GET /api/activity.</td></tr>
 <tr><td>405</td><td><code>method_not_allowed</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Resend with a method the Allow header lists.</td></tr>
 <tr><td>409</td><td><code>account_mismatch</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Another account is signed in on this server now; reload, then act again as that account or sign in again.</td></tr>
 <tr><td>409</td><td><code>job_running</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry once the conflicting job finishes.</td></tr>
-<tr><td>409</td><td><code>pass_publishing</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The pass is publishing, which a cancel does not stop; read GET /api/v1/activity for its result.</td></tr>
+<tr><td>409</td><td><code>pass_publishing</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The pass is publishing, which a cancel does not stop; read GET /api/activity for its result.</td></tr>
 <tr><td>409</td><td><code>wire_mismatch</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Reload the client: the server&#39;s API changed since it loaded.</td></tr>
 <tr><td>429</td><td><code>rate_limited</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the Retry-After delay, then retry.</td></tr>
 <tr><td>500</td><td><code>internal_error</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The request may have run: check its result before sending it again; if it fails again, report its request id.</td></tr>
@@ -1088,7 +1088,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
-<h3 id="opEntriesVerify"><code>POST /api/v1/entries/{al_id}/verify</code> entries.verify</h3>
+<h3 id="opEntriesVerify"><code>POST /api/entries/{al_id}/verify</code> entries.verify</h3>
 <p>Check an entry&#39;s copies against their arrs</p>
 <p>Reads each copy&#39;s arr item by id with its files, and a Sonarr series&#39; episode list, one copy at a time with 10 seconds each, and answers per copy: same, updated with what the arr returned, gone when the arr no longer has the item, or error with the arr failure. It writes nothing and sends the arrs only reads; every call reads the arrs again. When any copy answers updated or gone it queues the entry&#39;s re-check, which writes what changed; while a re-check of the entry or a full check is queued or running nothing new is queued; a queued one reads the arrs after this check, and opening the entry again once a running one ends queues the re-check. 404 not_found when nothing the store holds names the id; 503 queue_full when the re-check cannot be queued.</p>
 <dl>
@@ -1135,11 +1135,11 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>403</td><td><code>host_not_allowed</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Add this request&#39;s host name to SEADEX_SCOUT_ALLOWED_HOSTS or the public URL in Settings, or use a host name they list.</td></tr>
 <tr><td>404</td><td><code>invalid_path</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Check the path&#39;s values; nothing is served at them.</td></tr>
 <tr><td>404</td><td><code>not_found</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Check the path; nothing is served at it.</td></tr>
-<tr><td>404</td><td><code>pass_not_found</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The pass has ended or never existed; read GET /api/v1/activity.</td></tr>
+<tr><td>404</td><td><code>pass_not_found</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The pass has ended or never existed; read GET /api/activity.</td></tr>
 <tr><td>405</td><td><code>method_not_allowed</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Resend with a method the Allow header lists.</td></tr>
 <tr><td>409</td><td><code>account_mismatch</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Another account is signed in on this server now; reload, then act again as that account or sign in again.</td></tr>
 <tr><td>409</td><td><code>job_running</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry once the conflicting job finishes.</td></tr>
-<tr><td>409</td><td><code>pass_publishing</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The pass is publishing, which a cancel does not stop; read GET /api/v1/activity for its result.</td></tr>
+<tr><td>409</td><td><code>pass_publishing</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The pass is publishing, which a cancel does not stop; read GET /api/activity for its result.</td></tr>
 <tr><td>409</td><td><code>wire_mismatch</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Reload the client: the server&#39;s API changed since it loaded.</td></tr>
 <tr><td>429</td><td><code>rate_limited</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the Retry-After delay, then retry.</td></tr>
 <tr><td>500</td><td><code>internal_error</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The request may have run: check its result before sending it again; if it fails again, report its request id.</td></tr>
@@ -1155,9 +1155,9 @@ footer { margin-top: 3rem; color: var(--muted); }
 <section aria-labelledby="areaEvents">
 <h2 id="areaEvents">Area <code>events</code></h2>
 <p>The live stream of change events that tell the web UI which views to read again.</p>
-<h3 id="opEventsStream"><code>GET /api/v1/events</code> events.stream</h3>
+<h3 id="opEventsStream"><code>GET /api/events</code> events.stream</h3>
 <p>Live change events</p>
-<p>A text/event-stream sending one changed frame per commit that changes a kind, {store_epoch, rev, kinds}, and {store_epoch, kinds} with no rev naming an in-memory kind: store_health when the store&#39;s own health changes, run_progress when the pass queue or the running pass&#39;s phase or step changes, gate_state when an upstream&#39;s gate changes, after each of which GET /api/v1/health is read again, and grabs when what an arr says of its downloads changes. A caller holding (E, R) ignores a frame of epoch E with rev &lt;= R and otherwise reads again each view holding a kind the frame names; a frame of another epoch means reading every view again. Holding the stream is not session activity. It ends with its session or key: at a sign-out, revoke or expiry.</p>
+<p>A text/event-stream sending one changed frame per commit that changes a kind, {store_epoch, rev, kinds}, and {store_epoch, kinds} with no rev naming an in-memory kind: store_health when the store&#39;s own health changes, run_progress when the pass queue or the running pass&#39;s phase or step changes, gate_state when an upstream&#39;s gate changes, after each of which GET /api/health is read again, and grabs when what an arr says of its downloads changes. A caller holding (E, R) ignores a frame of epoch E with rev &lt;= R and otherwise reads again each view holding a kind the frame names; a frame of another epoch means reading every view again. Holding the stream is not session activity. It ends with its session or key: at a sign-out, revoke or expiry.</p>
 <dl>
 <dt>Access</dt>
 <dd>an API key with scope <code>read</code>, not counted as session activity</dd>
@@ -1211,7 +1211,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <section aria-labelledby="areaFeed">
 <h2 id="areaFeed">Area <code>feed</code></h2>
 <p>The Torznab feed&#39;s current snapshot.</p>
-<h3 id="opFeedGet"><code>GET /api/v1/feed</code> feed.get</h3>
+<h3 id="opFeedGet"><code>GET /api/feed</code> feed.get</h3>
 <p>The feed snapshot</p>
 <p>What the Torznab feed serves now: each scope&#39;s setup and served item count, and the publish that built it.</p>
 <dl>
@@ -1260,9 +1260,9 @@ footer { margin-top: 3rem; color: var(--muted); }
 <section aria-labelledby="areaFeedKeys">
 <h2 id="areaFeedKeys">Area <code>feed_keys</code></h2>
 <p>The keys the arrs read the Torznab feed with: listing, creating, renaming and revoking them. A feed key is not an API key.</p>
-<h3 id="opFeedKeysCreate"><code>POST /api/v1/feed/keys</code> feed_keys.create</h3>
+<h3 id="opFeedKeysCreate"><code>POST /api/feed/keys</code> feed_keys.create</h3>
 <p>Create a feed key</p>
-<p>Mints a feed key named name, 1 to 64 bytes once trimmed, and answers it as GET /api/v1/feed/keys lists it plus key, the key itself, which no later answer carries. 409 feed_key_name_taken when another usable key has the name, ignoring case.</p>
+<p>Mints a feed key named name, 1 to 64 bytes once trimmed, and answers it as GET /api/feed/keys lists it plus key, the key itself, which no later answer carries. 409 feed_key_name_taken when another usable key has the name, ignoring case.</p>
 <dl>
 <dt>Access</dt>
 <dd>an API key with scope <code>admin</code></dd>
@@ -1327,7 +1327,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
-<h3 id="opFeedKeysList"><code>GET /api/v1/feed/keys</code> feed_keys.list</h3>
+<h3 id="opFeedKeysList"><code>GET /api/feed/keys</code> feed_keys.list</h3>
 <p>The feed keys</p>
 <p>Each feed key&#39;s name, display prefix and suffix, and when it was created, last used and revoked. A key never crosses.</p>
 <dl>
@@ -1372,7 +1372,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
-<h3 id="opFeedKeysRename"><code>PATCH /api/v1/feed/keys/{id}</code> feed_keys.rename</h3>
+<h3 id="opFeedKeysRename"><code>PATCH /api/feed/keys/{id}</code> feed_keys.rename</h3>
 <p>Rename a feed key</p>
 <p>Sets the key&#39;s name, 1 to 64 bytes once trimmed, and answers the key. The key itself is unchanged. 409 feed_key_name_taken when another usable key has the name, ignoring case; 404 not_found for an unknown id.</p>
 <dl>
@@ -1439,7 +1439,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
-<h3 id="opFeedKeysRevoke"><code>DELETE /api/v1/feed/keys/{id}</code> feed_keys.revoke</h3>
+<h3 id="opFeedKeysRevoke"><code>DELETE /api/feed/keys/{id}</code> feed_keys.revoke</h3>
 <p>Revoke a feed key</p>
 <p>Revokes the key and answers it with revoked_at; the feed refuses it from its next request. A repeat answers the first revocation. 404 not_found for an unknown id.</p>
 <dl>
@@ -1504,9 +1504,9 @@ footer { margin-top: 3rem; color: var(--muted); }
 <section aria-labelledby="areaHealth">
 <h2 id="areaHealth">Area <code>health</code></h2>
 <p>Each health component&#39;s state, the notices that stand, and the pass queue.</p>
-<h3 id="opHealthGet"><code>GET /api/v1/health/{component}</code> health.get</h3>
+<h3 id="opHealthGet"><code>GET /api/health/{component}</code> health.get</h3>
 <p>One health component</p>
-<p>The component named by an id from GET /api/v1/health, escaped as one path segment, with the facts of its kind. 404 not_found for an id the configuration does not hold.</p>
+<p>The component named by an id from GET /api/health, escaped as one path segment, with the facts of its kind. 404 not_found for an id the configuration does not hold.</p>
 <dl>
 <dt>Access</dt>
 <dd>an API key with scope <code>read</code></dd>
@@ -1559,7 +1559,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
-<h3 id="opHealthList"><code>GET /api/v1/health</code> health.list</h3>
+<h3 id="opHealthList"><code>GET /api/health</code> health.list</h3>
 <p>Every health component</p>
 <p>Each component&#39;s state, reason and since, with its arr failure where it has one, and the notices that stand, such as a store restore of the last 7 days; and the executor&#39;s work from its memory: the running pass&#39;s id, kind, phase, step and start, and each queued request&#39;s id and kind.</p>
 <dl>
@@ -1608,7 +1608,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <section aria-labelledby="areaIgnore">
 <h2 id="areaIgnore">Area <code>ignore</code></h2>
 <p>Adding an AniList entry to the ignore list, which leaves its copies out of the Library and stops its alerts, and removing it again.</p>
-<h3 id="opIgnoreClear"><code>DELETE /api/v1/settings/filters/ignore/{al_id}</code> ignore.clear</h3>
+<h3 id="opIgnoreClear"><code>DELETE /api/settings/filters/ignore/{al_id}</code> ignore.clear</h3>
 <p>Unignore an entry</p>
 <p>Removes the AniList id from the Filters part&#39;s ignore list and raises the part&#39;s version, with the Filters save&#39;s re-judge in the same transaction; changed counts the copies that re-judge changed. The Library and Overview show the entry&#39;s copies again when they read the list, and its alerts return from the next pass. A repeat changes nothing and answers the stored version.</p>
 <dl>
@@ -1667,7 +1667,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
-<h3 id="opIgnoreSet"><code>PUT /api/v1/settings/filters/ignore/{al_id}</code> ignore.set</h3>
+<h3 id="opIgnoreSet"><code>PUT /api/settings/filters/ignore/{al_id}</code> ignore.set</h3>
 <p>Ignore an entry</p>
 <p>Adds the AniList id to the Filters part&#39;s ignore list and raises the part&#39;s version, with the Filters save&#39;s re-judge in the same transaction; changed counts the copies that re-judge changed. The Library and Overview leave the entry&#39;s copies out when they read the list, and its alerts stop from the next pass. A repeat changes nothing and answers the stored version. 422 settings_invalid when the list already holds 512 ids.</p>
 <dl>
@@ -1732,7 +1732,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <section aria-labelledby="areaLastSeen">
 <h2 id="areaLastSeen">Area <code>last_seen</code></h2>
 <p>The last-visit mark the library&#39;s new and changed filters count from, and undoing the last Mark all seen.</p>
-<h3 id="opLastSeenSet"><code>PUT /api/v1/me/last-seen</code> last_seen.set</h3>
+<h3 id="opLastSeenSet"><code>PUT /api/me/last-seen</code> last_seen.set</h3>
 <p>Mark everything seen up to a cursor</p>
 <p>seq is the tab&#39;s view cursor, the smallest seq among the full reads it shows. Stores min(seq, head) when that is above the stored mark and answers the stored mark; a cursor at or below it changes nothing. seq must be an integer from 0 to 2^53-1, else 400 invalid_body.</p>
 <dl>
@@ -1795,7 +1795,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
-<h3 id="opLastSeenUndo"><code>POST /api/v1/me/last-seen/undo</code> last_seen.undo</h3>
+<h3 id="opLastSeenUndo"><code>POST /api/me/last-seen/undo</code> last_seen.undo</h3>
 <p>Undo a Mark all seen</p>
 <p>Puts back the mark the last Mark all seen replaced while the stored mark&#39;s seq is undo_of, the seq that mark answered, and answers the restored mark. 412 stale_version once it ran or another tab marked since.</p>
 <dl>
@@ -1865,7 +1865,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <section aria-labelledby="areaLibrary">
 <h2 id="areaLibrary">Area <code>library</code></h2>
 <p>The copies seadex-scout judged against SeaDex, filtered and paged, their counts, and the same query exported as one file.</p>
-<h3 id="opLibraryCounts"><code>GET /api/v1/library/counts</code> library.counts</h3>
+<h3 id="opLibraryCounts"><code>GET /api/library/counts</code> library.counts</h3>
 <p>The Library&#39;s counts</p>
 <p>library.get&#39;s filters counted: total, every copy the matcher does not hide; matched, the copies the query matches; and one count per value of each filter group, with that group&#39;s own filter set to the value.</p>
 <dl>
@@ -1931,7 +1931,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
-<h3 id="opLibraryExport"><code>GET /api/v1/library/export</code> library.export</h3>
+<h3 id="opLibraryExport"><code>GET /api/library/export</code> library.export</h3>
 <p>Export the Library&#39;s query as one file</p>
 <p>Every copy library.get&#39;s filters and sort match, in its order, as one Markdown, CSV or JSON attachment by format; the JSON carries schema_version. with_hidden=1 adds the copies the matcher hides after them, each with its hidden_reason.</p>
 <dl>
@@ -2001,7 +2001,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
-<h3 id="opLibraryGet"><code>GET /api/v1/library</code> library.get</h3>
+<h3 id="opLibraryGet"><code>GET /api/library</code> library.get</h3>
 <p>The library</p>
 <p>One page of the copies the query matches, in its order, each with its judgement, offers, current grab, its dismissal while one is in force and whether it is new since the owner&#39;s mark. need, seen, arr, verdict and action are given once per value; alt absent reads the owner&#39;s Display setting. With q and no sort the rows come by rank: an equal AniList id, then a title prefix, then other matches.</p>
 <dl>
@@ -2076,7 +2076,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <section aria-labelledby="areaMeta">
 <h2 id="areaMeta">Area <code>meta</code></h2>
 <p>The API&#39;s own description, readable with no credential.</p>
-<h3 id="opMetaOpenapi"><code>GET /api/v1/openapi.json</code> meta.openapi</h3>
+<h3 id="opMetaOpenapi"><code>GET /api/openapi.json</code> meta.openapi</h3>
 <p>Read the API document</p>
 <p>Answers the OpenAPI document this API checks its requests and answers against.</p>
 <dl>
@@ -2111,7 +2111,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <section aria-labelledby="areaOverrides">
 <h2 id="areaOverrides">Area <code>overrides</code></h2>
 <p>The mapping overrides: listing, previewing, saving and removing one, and exporting or importing them as overrides.json.</p>
-<h3 id="opOverridesDelete"><code>DELETE /api/v1/overrides/{al_id}</code> overrides.delete</h3>
+<h3 id="opOverridesDelete"><code>DELETE /api/overrides/{al_id}</code> overrides.delete</h3>
 <p>Remove an override</p>
 <p>Removes the override at the tag If-Match names, else 412 stale_version, and judges every copy again in the same transaction; changed counts the copies that changed. 404 not_found when the id has no override.</p>
 <dl>
@@ -2176,9 +2176,9 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
-<h3 id="opOverridesExport"><code>GET /api/v1/overrides/export</code> overrides.export</h3>
+<h3 id="opOverridesExport"><code>GET /api/overrides/export</code> overrides.export</h3>
 <p>Export the overrides as overrides.json</p>
-<p>Every override in the overrides.json shape, by AniList id and one record per line, as an attachment named overrides.json. POST /api/v1/overrides/import reads it back as the same set.</p>
+<p>Every override in the overrides.json shape, by AniList id and one record per line, as an attachment named overrides.json. POST /api/overrides/import reads it back as the same set.</p>
 <dl>
 <dt>Access</dt>
 <dd>an API key with scope <code>read</code></dd>
@@ -2222,7 +2222,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
-<h3 id="opOverridesImport"><code>POST /api/v1/overrides/import</code> overrides.import</h3>
+<h3 id="opOverridesImport"><code>POST /api/overrides/import</code> overrides.import</h3>
 <p>Import an overrides.json file</p>
 <p>Judges every record of overrides, an overrides.json file of at most 4 MiB and 50000 records, then saves all of them or none, merging by AniList id, or with replace removing every override the file does not name. A record equal to the stored one keeps its version. Every copy is judged again in the same transaction. 400 overrides_invalid lists each refused record as <code>overrides[i]</code>, its message naming the AniList id when the record names one; 413 overrides_too_large over 4 MiB. dry_run answers the counts and writes nothing.</p>
 <dl>
@@ -2288,7 +2288,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
-<h3 id="opOverridesList"><code>GET /api/v1/overrides</code> overrides.list</h3>
+<h3 id="opOverridesList"><code>GET /api/overrides</code> overrides.list</h3>
 <p>The mapping overrides</p>
 <p>Every override by AniList id, with its mapping, version, tag and saved-at time.</p>
 <dl>
@@ -2333,7 +2333,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
-<h3 id="opOverridesPreview"><code>POST /api/v1/overrides/{al_id}/preview</code> overrides.preview</h3>
+<h3 id="opOverridesPreview"><code>POST /api/overrides/{al_id}/preview</code> overrides.preview</h3>
 <p>Preview an override</p>
 <p>Judges the entry&#39;s copies from the stored inputs twice, under the stored overrides and with record, a draft in the overrides.json shape naming the path&#39;s AniList id, in place of the entry&#39;s own, and answers each copy whose judgement the draft changes, before and after. It writes nothing. 400 overrides_invalid lists each refused key under record, as a save does.</p>
 <dl>
@@ -2401,7 +2401,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
-<h3 id="opOverridesSave"><code>PUT /api/v1/overrides/{al_id}</code> overrides.save</h3>
+<h3 id="opOverridesSave"><code>PUT /api/overrides/{al_id}</code> overrides.save</h3>
 <p>Save an override</p>
 <p>Judges record, one override in the overrides.json shape naming the path&#39;s AniList id, by the mapping rules, and saves it with its version raised; If-Match names the tag it was read with, the entry&#39;s override_tag for a new override, else 412 stale_version. Every copy is judged again in the same transaction; changed counts the copies that changed. 400 overrides_invalid lists each refused key under record.</p>
 <dl>
@@ -2476,7 +2476,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <section aria-labelledby="areaPasses">
 <h2 id="areaPasses">Area <code>passes</code></h2>
 <p>Starting and cancelling a check pass.</p>
-<h3 id="opPassesCancel"><code>DELETE /api/v1/passes/{id}</code> passes.cancel</h3>
+<h3 id="opPassesCancel"><code>DELETE /api/passes/{id}</code> passes.cancel</h3>
 <p>Cancel a pass</p>
 <p>A queued pass is taken off the queue and finishes cancelled without running (state dropped). A running pass stops at its next cancellation check, publishes nothing and finishes cancelled at the phase and step it reached (state stopping); a repeat before it finishes answers stopping again. The run row records who cancelled. No cancel waits on a write. 409 pass_publishing while the pass publishes; 404 pass_not_found for a finished or unknown id, a dropped one included.</p>
 <dl>
@@ -2523,11 +2523,11 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>403</td><td><code>host_not_allowed</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Add this request&#39;s host name to SEADEX_SCOUT_ALLOWED_HOSTS or the public URL in Settings, or use a host name they list.</td></tr>
 <tr><td>404</td><td><code>invalid_path</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Check the path&#39;s values; nothing is served at them.</td></tr>
 <tr><td>404</td><td><code>not_found</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Check the path; nothing is served at it.</td></tr>
-<tr><td>404</td><td><code>pass_not_found</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The pass has ended or never existed; read GET /api/v1/activity.</td></tr>
+<tr><td>404</td><td><code>pass_not_found</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The pass has ended or never existed; read GET /api/activity.</td></tr>
 <tr><td>405</td><td><code>method_not_allowed</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Resend with a method the Allow header lists.</td></tr>
 <tr><td>409</td><td><code>account_mismatch</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Another account is signed in on this server now; reload, then act again as that account or sign in again.</td></tr>
 <tr><td>409</td><td><code>job_running</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry once the conflicting job finishes.</td></tr>
-<tr><td>409</td><td><code>pass_publishing</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The pass is publishing, which a cancel does not stop; read GET /api/v1/activity for its result.</td></tr>
+<tr><td>409</td><td><code>pass_publishing</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The pass is publishing, which a cancel does not stop; read GET /api/activity for its result.</td></tr>
 <tr><td>409</td><td><code>wire_mismatch</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Reload the client: the server&#39;s API changed since it loaded.</td></tr>
 <tr><td>429</td><td><code>rate_limited</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the Retry-After delay, then retry.</td></tr>
 <tr><td>500</td><td><code>internal_error</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The request may have run: check its result before sending it again; if it fails again, report its request id.</td></tr>
@@ -2536,9 +2536,9 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>503</td><td><code>queue_full</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the running passes finish.</td></tr>
 </tbody>
 </table>
-<h3 id="opPassesStart"><code>POST /api/v1/passes</code> passes.start</h3>
+<h3 id="opPassesStart"><code>POST /api/passes</code> passes.start</h3>
 <p>Start a pass</p>
-<p>Queues a quick check (tick), full check (reconcile) or re-evaluate and answers 202. position counts the requests ahead of it. Progress arrives as run_progress frames, which GET /api/v1/health&#39;s work answers, and the start and the result as runs changes. 409 job_running, with no pass in the body and nothing queued, while a pass of that kind or a full check is queued or running; GET /api/v1/health&#39;s work names it. 503 queue_full when the queue holds 16 requests.</p>
+<p>Queues a quick check (tick), full check (reconcile) or re-evaluate and answers 202. position counts the requests ahead of it. Progress arrives as run_progress frames, which GET /api/health&#39;s work answers, and the start and the result as runs changes. 409 job_running, with no pass in the body and nothing queued, while a pass of that kind or a full check is queued or running; GET /api/health&#39;s work names it. 503 queue_full when the queue holds 16 requests.</p>
 <dl>
 <dt>Access</dt>
 <dd>an API key with scope <code>operate</code></dd>
@@ -2585,11 +2585,11 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>403</td><td><code>cross_origin_refused</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Send the request from a page served by this server&#39;s own origin.</td></tr>
 <tr><td>403</td><td><code>host_not_allowed</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Add this request&#39;s host name to SEADEX_SCOUT_ALLOWED_HOSTS or the public URL in Settings, or use a host name they list.</td></tr>
 <tr><td>404</td><td><code>not_found</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Check the path; nothing is served at it.</td></tr>
-<tr><td>404</td><td><code>pass_not_found</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The pass has ended or never existed; read GET /api/v1/activity.</td></tr>
+<tr><td>404</td><td><code>pass_not_found</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The pass has ended or never existed; read GET /api/activity.</td></tr>
 <tr><td>405</td><td><code>method_not_allowed</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Resend with a method the Allow header lists.</td></tr>
 <tr><td>409</td><td><code>account_mismatch</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Another account is signed in on this server now; reload, then act again as that account or sign in again.</td></tr>
 <tr><td>409</td><td><code>job_running</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry once the conflicting job finishes.</td></tr>
-<tr><td>409</td><td><code>pass_publishing</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The pass is publishing, which a cancel does not stop; read GET /api/v1/activity for its result.</td></tr>
+<tr><td>409</td><td><code>pass_publishing</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The pass is publishing, which a cancel does not stop; read GET /api/activity for its result.</td></tr>
 <tr><td>409</td><td><code>wire_mismatch</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Reload the client: the server&#39;s API changed since it loaded.</td></tr>
 <tr><td>413</td><td><code>body_too_large</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Send a smaller request body.</td></tr>
 <tr><td>415</td><td><code>unsupported_media_type</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Send the body as JSON, with Content-Type: application/json.</td></tr>
@@ -2607,7 +2607,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <section aria-labelledby="areaReleases">
 <h2 id="areaReleases">Area <code>releases</code></h2>
 <p>The releases the feed served, with each one&#39;s grab state, newest first, one page at a time.</p>
-<h3 id="opReleasesList"><code>GET /api/v1/releases</code> releases.list</h3>
+<h3 id="opReleasesList"><code>GET /api/releases</code> releases.list</h3>
 <p>The releases the feed served</p>
 <p>Feed items of the last 14 days with each copy they are for and that arr&#39;s current grab, newest first, one page at a time; total and offset are counted over the same filters. A copy is unknown while its arr has not answered. A status naming no grab state, not_grabbed or unknown answers 400 bad_query.</p>
 <dl>
@@ -2675,7 +2675,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <section aria-labelledby="areaSettings">
 <h2 id="areaSettings">Area <code>settings</code></h2>
 <p>Reading and saving the settings parts, and the log level until the next restart.</p>
-<h3 id="opSettingsGet"><code>GET /api/v1/settings/{part}</code> settings.get</h3>
+<h3 id="opSettingsGet"><code>GET /api/settings/{part}</code> settings.get</h3>
 <p>One settings part</p>
 <p>The part with its version, tag and saved-at time; secrets cross as states, never as values. 404 not_found for a name that is no part.</p>
 <dl>
@@ -2730,7 +2730,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
-<h3 id="opSettingsLogLevel"><code>PUT /api/v1/log-level</code> settings.log_level</h3>
+<h3 id="opSettingsLogLevel"><code>PUT /api/log-level</code> settings.log_level</h3>
 <p>Set the log level until restart</p>
 <p>Sets the level of every line logged from the next one on, until the process restarts and reads LOG_LEVEL again.</p>
 <dl>
@@ -2790,9 +2790,9 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
 </tbody>
 </table>
-<h3 id="opSettingsSave"><code>PUT /api/v1/settings/{part}</code> settings.save</h3>
+<h3 id="opSettingsSave"><code>PUT /api/settings/{part}</code> settings.save</h3>
 <p>Save a settings part</p>
-<p>Validates the whole part, sent in the body&#39;s field named by the path, and saves it with its version raised; If-Match names the tag the part was read with, else 412 stale_version. Answers the part as GET /api/v1/settings/{part} then answers it; a Filters save that changed the judgement, and a Connections save that turned an arr on or off, adds changed, the copies its re-judge changed, and seq, the state_seq they carry. 422 settings_invalid lists the refused fields. An API key&#39;s Connections or Indexer save that sets or clears a stored secret, or changes a URL one is sent to, answers 403 person_required, reason secret_retarget, fields naming each such secret or URL by its path in the part; any Security save by a key, reason security_part. A Security save that would leave no working sign-in method answers 409 last_method; one that would end the owner&#39;s passkeys answers 409 rp_id_moves unless confirm_rp_id_move is true. Turning require_second_factor on answers 403 auth_second_factor_required, reason enable_without_second_factor, while the saving account holds no second factor; 409 auth_last_method, reason owner_needs_break_glass, while the owner would hold no password with an authenticator app or a recovery code; and 403 auth_recent_auth_required, reason full_sign_in, from a session whose last proof is a code step-up. 422 settings_invalid on oidc.multi_factor_claim answers a claim other than amr or acr, values with no claim, and a save that newly requires a second factor with no claim named; on oidc.multi_factor_values, a claim with no values. 404 not_found for display, whose route is PUT /api/v1/me/display, and for a name that is no part.</p>
+<p>Validates the whole part, sent in the body&#39;s field named by the path, and saves it with its version raised; If-Match names the tag the part was read with, else 412 stale_version. Answers the part as GET /api/settings/{part} then answers it; a Filters save that changed the judgement, and a Connections save that turned an arr on or off, adds changed, the copies its re-judge changed, and seq, the state_seq they carry. 422 settings_invalid lists the refused fields. An API key&#39;s Connections or Indexer save that sets or clears a stored secret, or changes a URL one is sent to, answers 403 person_required, reason secret_retarget, fields naming each such secret or URL by its path in the part; any Security save by a key, reason security_part. A Security save that would leave no working sign-in method answers 409 last_method; one that would end the owner&#39;s passkeys answers 409 rp_id_moves unless confirm_rp_id_move is true. Turning require_second_factor on answers 403 auth_second_factor_required, reason enable_without_second_factor, while the saving account holds no second factor; 409 auth_last_method, reason owner_needs_break_glass, while the owner would hold no password with an authenticator app or a recovery code; and 403 auth_recent_auth_required, reason full_sign_in, from a session whose last proof is a code step-up. 422 settings_invalid on oidc.multi_factor_claim answers a claim other than amr or acr, values with no claim, and a save that newly requires a second factor with no claim named; on oidc.multi_factor_values, a claim with no values. 404 not_found for display, whose route is PUT /api/me/display, and for a name that is no part.</p>
 <dl>
 <dt>Access</dt>
 <dd>an API key with scope <code>admin</code></dd>
@@ -2868,7 +2868,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
 </tbody>
 </table>
-<h3 id="opSettingsTestConnection"><code>POST /api/v1/settings/connections/{arr}/test</code> settings.test_connection</h3>
+<h3 id="opSettingsTestConnection"><code>POST /api/settings/connections/{arr}/test</code> settings.test_connection</h3>
 <p>Test an arr&#39;s connection</p>
 <p>Tests the arr with its saved API key: the arr&#39;s connection check reads its version and API generation, then, once that passed, its series or movie list for the count, all under a deadline 25 seconds after the check starts, the step it cuts failing as arr_timeout; the wait for the arr&#39;s slot and the gate&#39;s attempt to clear the key&#39;s records after a pass stop 27 seconds after it. A test that passes the checks below and the cooldown logs one line naming the arr and, when its host is a plain name or IP address and the text holds no secret the process holds, the tested address as scheme, host and port, before it sends anything; a line it cannot write sends nothing. url, when set, is an address to test in place of the saved URL; one a Connections save would refuse answers 422 settings_invalid on url. An API key&#39;s test of an address other than the saved one answers 403 person_required, reason secret_retarget, its field url, and sends nothing; from a session it needs a full sign-in within the last 10 minutes, else 403 auth_recent_auth_required, reason full_sign_in. A test of the saved URL runs through the arr&#39;s upstream gate, so a pass turns a refused key back on, unless the list still has the key refused, and a failure counts nothing against it. outcome connected carries the version, the API generation and, for Sonarr, anime_ids, then items or list_failure; outcome failed carries failure and, when the arr&#39;s check named what to fix, reason: key, base_path, url, wrong_app, unsupported, not_arr_api or server (none for a gate refusal or a check the budget cut). It changes no setting. 404 not_found when no URL is saved and none is sent, or when the arr&#39;s API key is not set, before anything is logged or counted; 429 cooldown_active for a second test of the same arr within 10 seconds.</p>
 <dl>
@@ -2940,7 +2940,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <section aria-labelledby="areaStore">
 <h2 id="areaStore">Area <code>store</code></h2>
 <p>A read-only check of the store, and a backup download, which needs a recent sign-in.</p>
-<h3 id="opStoreBackup"><code>GET /api/v1/store/backup</code> store.backup</h3>
+<h3 id="opStoreBackup"><code>GET /api/store/backup</code> store.backup</h3>
 <p>Download a backup of the store</p>
 <p>A consistent copy of the store, taken now, as an attachment named <code>seadex-scout-&lt;UTC&gt;.db</code>: the settings, the overrides, the dismissals, the feed and the history, and each feed key&#39;s name, hash and first and last characters. It holds no account and no sign-in, which lie in a file of their own, no stored secret, and nothing the next full check reads again. Only the owner&#39;s session, signed in or confirmed within the last 10 minutes, may download it. One verify or backup download runs at a time; a download waits for the running one.</p>
 <dl>
@@ -2985,7 +2985,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
 </tbody>
 </table>
-<h3 id="opStoreVerify"><code>POST /api/v1/store/verify</code> store.verify</h3>
+<h3 id="opStoreVerify"><code>POST /api/store/verify</code> store.verify</h3>
 <p>Verify the store</p>
 <p>Reads the whole store and lists each fault it finds, none in a sound one, repairing nothing. One verify or backup download runs at a time: a verify sent while one runs answers 409 job_running at once and changes nothing.</p>
 <dl>
@@ -3047,7 +3047,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <section aria-labelledby="areaTags">
 <h2 id="areaTags">Area <code>tags</code></h2>
 <p>Every SeaDex tag with its torrent count and state.</p>
-<h3 id="opTagsList"><code>GET /api/v1/tags</code> tags.list</h3>
+<h3 id="opTagsList"><code>GET /api/tags</code> tags.list</h3>
 <p>SeaDex&#39;s tags</p>
 <p>Every SeaDex tag with its torrent count and state, most used first, and each tag the filters name.</p>
 <dl>
@@ -5084,7 +5084,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 </section>
 </main>
 <footer>
-<p>Generated by wiregen from the OpenAPI document; wire version <code>b59ac541bd340372</code>.</p>
+<p>Generated by wiregen from the OpenAPI document; wire version <code>b8dc02b23b159d07</code>.</p>
 </footer>
 </body>
 </html>

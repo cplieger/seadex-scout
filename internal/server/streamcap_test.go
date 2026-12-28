@@ -55,7 +55,7 @@ func newCapRig(t *testing.T) *capRig {
 	return &capRig{feed: l, srv: srv, creds: creds}
 }
 
-// capStream is one connect to GET /api/v1/events.
+// capStream is one connect to GET /api/events.
 type capStream struct {
 	resp   *http.Response
 	frames <-chan ssetest.Frame
