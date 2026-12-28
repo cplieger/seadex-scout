@@ -8,6 +8,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/match"
 	"github.com/cplieger/seadex-scout/internal/release"
 	"github.com/cplieger/seadex-scout/internal/seadex"
+	"github.com/cplieger/seadex-scout/internal/tagfilter"
 )
 
 // TestTheSameGroupsOtherReleaseIsAnUpgrade: files with the exact sizes of the
@@ -55,5 +56,53 @@ func TestTheSameGroupsOtherReleaseIsAnUpgrade(t *testing.T) {
 				t.Errorf("tier = %q, want %q", findings[0].Tier, TierAlt)
 			}
 		})
+	}
+}
+
+// TestABestTheFiltersLeaveOutIsNoAlternative: a held best release that the tag
+// policy drops is told by its group, as its sizes are no alt's.
+func TestABestTheFiltersLeaveOutIsNoAlternative(t *testing.T) {
+	film := func(id string, best bool, tag string, size int64) seadex.Torrent {
+		return seadex.Torrent{
+			Tracker: "Nyaa", URL: "https://nyaa.si/view/" + id, ReleaseGroup: "G", IsBest: best, Tags: []string{tag},
+			Files: []seadex.File{{Name: "Film (1080p) [G].mkv", Length: size}},
+		}
+	}
+	m := match.Match{
+		Entry:  seadex.Entry{AniListID: 7, Torrents: []seadex.Torrent{film("1", true, "", 1000), film("2", true, "Broken", 900), film("3", false, "", 500)}},
+		Item:   &library.Item{Arr: library.ArrRadarr, Title: "Film", HasFile: true, Groups: []string{"g"}, FileBytes: map[int]int64{1: 900}},
+		Arr:    library.ArrRadarr,
+		Record: mapping.Record{AniListID: 7},
+	}
+	c := New(Config{TagFilter: tagfilter.New(map[string][]tagfilter.Surface{"broken": {tagfilter.SurfaceFindings}})})
+	if got := c.Compare([]match.Match{m}); len(got) != 0 {
+		t.Errorf("findings = %+v, want none", got)
+	}
+}
+
+// TestAnOlderFileBesideAWholeBestReleaseIsReported: SeaDex can list the best in
+// one torrent an episode, so all of one of them says nothing about the others.
+func TestAnOlderFileBesideAWholeBestReleaseIsReported(t *testing.T) {
+	single := func(id string, best bool, name string, size int64) seadex.Torrent {
+		return seadex.Torrent{
+			Tracker: "Nyaa", URL: "https://nyaa.si/view/" + id, ReleaseGroup: "G", IsBest: best,
+			Files: []seadex.File{{Name: name, Length: size}},
+		}
+	}
+	m := match.Match{
+		Entry: seadex.Entry{AniListID: 7, Torrents: []seadex.Torrent{
+			single("1", true, "Show - S01E01 (1080p) [G].mkv", 1000), single("2", true, "Show - S01E02v2 (1080p) [G].mkv", 1100),
+			single("3", false, "Show - S01E02 (1080p) [G].mkv", 1050),
+		}},
+		Item: &library.Item{
+			Arr: library.ArrSonarr, Title: "Show", HasFile: true, Groups: []string{"g"}, SeasonGroups: map[int][]string{1: {"g"}},
+			SeasonRevisions: map[int]map[string]release.Revision{1: {"g": revOriginal}},
+			SeasonEpisodes:  map[int]map[int]library.Episode{1: {1: {File: 1}, 2: {File: 2}}}, FileBytes: map[int]int64{1: 1000, 2: 1050},
+		},
+		Arr:    library.ArrSonarr,
+		Record: mapping.Record{AniListID: 7, SeasonTvdb: 1, SeasonKind: mapping.SeasonPresent},
+	}
+	if got := New(Config{}).Compare([]match.Match{m}); len(got) != 1 || got[0].Status != StatusNewerRevision || got[0].MatchedBy != "group" {
+		t.Errorf("findings = %+v, want one newer revision told by the group", got)
 	}
 }

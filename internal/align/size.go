@@ -10,13 +10,11 @@ import (
 // none. A group's name does not say which of its releases a file is; its exact
 // size does. A unit whose every file has the size of a file of a best release is
 // at best, whatever releases they come from; one whose every file has the size of
-// another listed release's holds an alt. Files of both are at best when they hold
-// all of a best release, which then has none for the others, and else, as with a
-// file of another size or of an unknown one, the groups decide.
+// another listed release's holds an alt. A mix of both, or a file of another size
+// or of an unknown one, leaves the unit to the groups.
 func sizeStanding(sizes []int64, listing *Listing) (standing Standing, ok bool) {
-	held, bests := make(map[int64]bool, len(sizes)), 0
+	bests := 0
 	for _, size := range sizes {
-		held[size] = true
 		switch {
 		case listing.BestSizes[size]:
 			bests++
@@ -29,13 +27,9 @@ func sizeStanding(sizes []int64, listing *Listing) (standing Standing, ok bool) 
 		return StandingNoFile, false
 	case bests == len(sizes):
 		return StandingBest, true
-	case bests == 0:
-		// A listed file of no size could be any of these.
-		return StandingAlt, !listing.Sizes[0]
 	}
-	return StandingBest, slices.ContainsFunc(listing.BestEpisodes, func(episodes []int64) bool {
-		return len(episodes) > 0 && !slices.ContainsFunc(episodes, func(size int64) bool { return !held[size] })
-	})
+	// A listed file of no size could be any of these.
+	return StandingAlt, bests == 0 && !listing.Sizes[0]
 }
 
 // unitBySize is sizeStanding of a single unit, season its season: a movie's

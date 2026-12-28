@@ -37,7 +37,7 @@ func TestFileSizesTellTheHeldRelease(t *testing.T) {
 	listing := func() *Listing {
 		return &Listing{
 			Best: []string{"g"}, Alt: []string{"x"}, BestRevisions: map[string]release.Revision{"g": {Version: 2}},
-			BestSizes: sizeSet(100, 200, 9), BestEpisodes: [][]int64{nil, {100, 200}}, Sizes: sizeSet(100, 200, 9, 110, 210, 300),
+			BestSizes: sizeSet(100, 200, 9), Sizes: sizeSet(100, 200, 9, 110, 210, 300),
 		}
 	}
 	for name, tc := range map[string]struct {
@@ -51,7 +51,7 @@ func TestFileSizesTellTheHeldRelease(t *testing.T) {
 		"the best release under no group":         {groups: []string{release.NoGroup}, sizes: []int64{100, 200}, want: StandingBest, outcome: OutcomeAligned, bySize: true},
 		"the same group's other release":          {groups: []string{"g"}, sizes: []int64{110, 210}, want: StandingAlt, outcome: OutcomeDiverged, bySize: true},
 		"two alts of two groups":                  {groups: []string{"g", "x"}, sizes: []int64{110, 300}, want: StandingAlt, outcome: OutcomeDiverged, bySize: true},
-		"all of the best and what it has not":     {groups: []string{"g", "x"}, sizes: []int64{100, 200, 300}, want: StandingBest, outcome: OutcomeAligned, bySize: true},
+		"all of the best beside another's":        {groups: []string{"g", "x"}, sizes: []int64{100, 200, 300}, want: StandingBest, outcome: OutcomeAligned},
 		"a part of the best beside an alt":        {groups: []string{"g", "x"}, sizes: []int64{100, 210}, want: StandingBest, outcome: OutcomeAligned},
 		"a file of another size":                  {groups: []string{"g"}, sizes: []int64{100, 201}, want: StandingBest, outcome: OutcomeAligned},
 		"a file of an unknown size":               {groups: []string{"x"}, sizes: []int64{100, 0}, want: StandingAlt, outcome: OutcomeDiverged},
@@ -73,7 +73,7 @@ func TestFileSizesTellTheHeldRelease(t *testing.T) {
 
 // TestAFilmIsToldByItsSize: a movie's one file decides as a season's do.
 func TestAFilmIsToldByItsSize(t *testing.T) {
-	listing := &Listing{Best: []string{"g"}, BestSizes: sizeSet(100), BestEpisodes: [][]int64{{100}}, Sizes: sizeSet(100, 110)}
+	listing := &Listing{Best: []string{"g"}, BestSizes: sizeSet(100), Sizes: sizeSet(100, 110)}
 	for size, want := range map[int64]Standing{100: StandingBest, 110: StandingAlt} {
 		item := &library.Item{Arr: library.ArrRadarr, HasFile: true, Groups: []string{"g"}, FileBytes: map[int]int64{7: size}}
 		if d := Decide(item, &Entry{Record: &mapping.Record{}}, listing); d.Standing != want || !d.BySize {

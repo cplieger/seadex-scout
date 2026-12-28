@@ -378,7 +378,7 @@ func (a *Auditor) assess(m *match.Match) reportRow {
 	}
 	listing := align.Listing{
 		Best: best, Alt: alt, BestRevisions: classify.BestRevisions(&m.Entry),
-		BestSizes: classify.FileSizes(bests), BestEpisodes: classify.EpisodeSizes(bests), Sizes: classify.FileSizes(slices.Concat(bests, alts)),
+		BestSizes: classify.FileSizes(bests), Sizes: classify.FileSizes(slices.Concat(bests, alts)),
 	}
 	d := align.Decide(m.Item, m.AlignEntry(), &listing)
 	row.Scope = d.Kind

@@ -27,8 +27,8 @@ const (
 	// be determined", not "nothing is known") and a placeholder whose file
 	// state could not be read at all (library.Item.Comparable false).
 	StandingUnverified
-	// StandingBest means a known best group is proven present on the scoped
-	// unit at a revision at least as new as the one SeaDex lists, or with
+	// StandingBest means a known best group, or by its files' sizes a best release,
+	// is proven present on the scoped unit, a group at a revision at least as new as the one SeaDex lists, or with
 	// revision evidence missing on either side.
 	StandingBest
 	// StandingBestSuperseded means a known best group is proven present, but
@@ -36,8 +36,8 @@ const (
 	// older than the newest one SeaDex lists for it (release.RevisionBehind): an
 	// upgrade within the same group.
 	StandingBestSuperseded
-	// StandingAlt means a known alt group is proven present on the scoped
-	// unit, the best comparison having proven divergent (all evidence known,
+	// StandingAlt means a known alt group, or by its files' sizes an alt, is proven
+	// present on the scoped unit, the best comparison having proven divergent (all evidence known,
 	// no best group on disk).
 	StandingAlt
 	// StandingUnlisted means every group on both sides is known evidence and
@@ -123,15 +123,13 @@ type Listing struct {
 	// best group (classify.BestRevisions). A group missing from it reads as an
 	// unknown revision, which never claims an upgrade.
 	BestRevisions map[string]release.Revision
-	// BestSizes holds the size of every file of the best releases, Sizes that of
-	// every release the unit may be told as (classify.FileSizes) and BestEpisodes, for
-	// each best release, those of its episodes (classify.EpisodeSizes). They
-	// decide ahead of the groups (sizeStanding).
-	BestSizes    map[int64]bool
-	Sizes        map[int64]bool
-	BestEpisodes [][]int64
-	Best         []string
-	Alt          []string
+	// BestSizes holds the size of every file of the best releases, and Sizes that
+	// of every release the unit may be told as (classify.FileSizes). They decide
+	// ahead of the groups (sizeStanding).
+	BestSizes map[int64]bool
+	Sizes     map[int64]bool
+	Best      []string
+	Alt       []string
 }
 
 // Decision is the shared comparison decision for one matched (item, record):

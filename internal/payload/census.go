@@ -537,27 +537,6 @@ func TotalSize(files []seadex.File) int64 {
 	return n
 }
 
-// EpisodeSizes is the size of each content video of a torrent, a short one too,
-// which the census leaves out (Population): all that must be held to hold the
-// release. It is nil when a file of the torrent has no size, or two videos have
-// the same one.
-func EpisodeSizes(files []seadex.File) []int64 {
-	if slices.ContainsFunc(files, func(f seadex.File) bool { return f.Length <= 0 }) {
-		return nil
-	}
-	var sizes []int64
-	for _, f := range eligiblePool(files) {
-		if contentMediaFile(f.Name) {
-			sizes = append(sizes, f.Length)
-		}
-	}
-	slices.Sort(sizes)
-	if len(slices.Compact(slices.Clone(sizes))) < len(sizes) {
-		return nil
-	}
-	return sizes
-}
-
 // EpisodeSpan is the run of episodes one file's token names: an SxxExx token's
 // season and episode range, or Season AbsoluteSeason for an absolute "- NN"
 // number. First and Last are inclusive and equal for one episode.

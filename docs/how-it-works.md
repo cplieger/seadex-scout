@@ -115,9 +115,8 @@ One group can have several releases of a show, such as a web release and a later
 
 - Every file has the size of a file in a release SeaDex marks best: you are at best. The files can come from several releases.
 - Every file has the size of a file in another listed release: you have an alternative, also when the best release is by the same group. That needs a size for every file SeaDex lists for the entry.
-- Some files are from the best release and some from another one: you are at best when you have every episode of a best release, because that release has none for the others.
 
-In every other case the group's name decides, and an item is aligned when a recommended release group is already on it. That happens when a file was changed after the download, when SeaDex lists no sizes, or when Sonarr ties one of the series' files to no episode. For a series compared as a whole, the sizes decide only when they tell the release of every season, and one season with an alternative then makes the series an alternative.
+In every other case the group's name decides, and an item is aligned when a recommended release group is already on it. That happens when some files are from a best release and some from another one, when a file was changed after the download, when SeaDex lists no sizes, or when Sonarr ties one of the series' files to no episode. For a series compared as a whole, the sizes decide only when they tell the release of every season, and one season with an alternative then makes the series an alternative.
 
 ### Revisions
 

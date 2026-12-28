@@ -137,15 +137,6 @@ func FileSizes(torrents []seadex.Torrent) map[int64]bool {
 	return sizes
 }
 
-// EpisodeSizes is payload.EpisodeSizes of each of torrents.
-func EpisodeSizes(torrents []seadex.Torrent) [][]int64 {
-	out := make([][]int64, len(torrents))
-	for i := range torrents {
-		out[i] = payload.EpisodeSizes(torrents[i].Files)
-	}
-	return out
-}
-
 // Quality is what a torrent's own file names state about its quality; a
 // zero field is a fact the names do not state.
 type Quality struct {
