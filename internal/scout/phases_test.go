@@ -21,6 +21,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/seadexapi"
+	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
 
@@ -174,6 +175,7 @@ func newPhaseFixture(t *testing.T) *phaseFixture {
 	// check's memo does not answer.
 	f.sd.entries = append(f.sd.entries, seadex.Entry{AniListID: 900001})
 	f.sd.windowEntries = append(seadexFrierenEntry(), seadex.Entry{AniListID: 900002})
+	saveIndexer(t, st, &settings.Indexer{NyaaTorznabURL: feedOn().NyaaTorznabURL})
 	feed := indexer.NewFeedWriter(&indexer.FeedWriterConfig{
 		Store: st.db, Tables: &indexer.Tables{}, Feed: &indexer.Feed{}, Live: feedOn,
 	}, logger, nil)
@@ -186,7 +188,6 @@ func newPhaseFixture(t *testing.T) *phaseFixture {
 		SeaDex:             f.sd,
 		Matcher:            match.New(match.Config{AniList: timedAniList{}, Logger: logger}),
 		Feed:               timedFeed{feed},
-		Indexer:            feedOn,
 	})
 	f.ex = passes.NewExecutor(func(ctx context.Context, req passes.Request) passes.Outcome {
 		rep := sc.Run(ctx, req)

@@ -25,10 +25,10 @@ func downloadURLForScope(scope, sourceURL, abPasskey string) (string, bool) {
 	case upstreamNyaa:
 		return base + "/download/" + id + ".torrent", true
 	case upstreamAB:
-		// UnusableABPasskey is this package's one home for "can this passkey build a
+		// unusableABPasskey is this package's one home for "can this passkey build a
 		// grabbable AnimeBytes link" - minting a non-credential would report the
 		// release as resolved while every arr grab failed at the tracker.
-		if UnusableABPasskey(abPasskey) {
+		if unusableABPasskey(abPasskey) {
 			return "", false
 		}
 		return base + "/torrent/" + id + "/download/" + url.PathEscape(abPasskey), true

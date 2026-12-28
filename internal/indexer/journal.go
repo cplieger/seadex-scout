@@ -56,9 +56,7 @@ func (it *journalItem) servedAt(now time.Time) bool {
 // pass holds, the loaded publication log, this pass's own publications, the entry-info lookup, the
 // transition counters, and the pass clock.
 type journalPass struct {
-	w *FeedWriter
-	// cfg is the configuration the pass captured.
-	cfg       *UpstreamConfig
+	w         *FeedWriter
 	ev        *curationEvidence
 	published map[string]bool
 	publish   map[string]bool
@@ -71,6 +69,8 @@ type journalPass struct {
 	// identities, and a second item under one key would serve a GUID twice.
 	carried map[string]bool
 	now     time.Time
+	// on are the pass's FeedInfo.Switches.
+	on Switches
 }
 
 // journalKey returns a torrent's journal identity - its tracker key
@@ -247,7 +247,7 @@ func journalIdentityMatches(it *journalItem) bool {
 // occurrences: synthesis from the first RENDERABLE occurrence in ascending AniList-ID
 // order, then best-wins on the marker and category union across all of them (a torrent
 // attached to several entries must not render conflicting duplicates).
-func (w *FeedWriter) renderJournalItem(key string, refs []curatedRef, hashRefs hashLookup, infoFor EntryInfoFunc, passkey string) (rendered renderedItem, ok bool) {
+func (w *FeedWriter) renderJournalItem(key string, refs []curatedRef, hashRefs hashLookup, infoFor EntryInfoFunc, passkey bool) (rendered renderedItem, ok bool) {
 	ordered := slices.Clone(refs)
 	// The order must be total: two occurrences of one key can share an AniList id
 	// (a duplicated trs relation row on one record), and a stable sort would then
@@ -266,7 +266,7 @@ func (w *FeedWriter) renderJournalItem(key string, refs []curatedRef, hashRefs h
 		)
 	})
 	for _, occ := range ordered {
-		dl, resolved, linkless := journalLink(occ.torrent, passkey)
+		resolved, linkless := journalLink(occ.torrent, passkey)
 		if linkless {
 			// Reported for the operator nudge; nothing is published, so the
 			// release journals as new once the passkey arrives.
@@ -280,7 +280,6 @@ func (w *FeedWriter) renderJournalItem(key string, refs []curatedRef, hashRefs h
 			Title:                synthesizeTitle(occ.torrent, info),
 			GUID:                 classify.PublishURL(occ.torrent),
 			InfoURL:              entryURL(occ.entry.AniListID),
-			DownloadURL:          dl,
 			InfoHash:             validInfoHash(occ.torrent.InfoHash),
 			DownloadVolumeFactor: dvfAlt,
 			Size:                 payload.TotalSize(occ.torrent.Files),
@@ -311,20 +310,16 @@ func (w *FeedWriter) renderJournalItem(key string, refs []curatedRef, hashRefs h
 	return rendered, false
 }
 
-// journalLink resolves the download link for one journal render under the
-// pass's passkey, splitting the AnimeBytes-passkey case out of plain
-// unresolvability.
-func journalLink(t *seadex.Torrent, passkey string) (dl string, ok, linkless bool) {
-	// UnusableABPasskey owns the passkey test; downloadURLForScope applies it for
-	// the first arm.
+// journalLink reports whether t can be given a download link (ok), and
+// whether an AnimeBytes release lacks only the passkey for it (linkless). The
+// link itself is built where the item is served.
+func journalLink(t *seadex.Torrent, passkey bool) (ok, linkless bool) {
 	scope := trackerScope(t.Tracker)
-	if dl, resolved := downloadURLForScope(scope, t.URL, passkey); resolved {
-		return dl, true, false
+	if !resolvableForScope(scope, t.URL) {
+		return false, false
 	}
-	if scope == upstreamAB && UnusableABPasskey(passkey) && resolvableForScope(scope, t.URL) {
-		return "", false, true
-	}
-	return "", false, false
+	linkless = scope == upstreamAB && !passkey
+	return !linkless, linkless
 }
 
 // hashLookup returns the curated occurrences that carry one bare info hash. It is
@@ -531,7 +526,7 @@ func (p *journalPass) refreshCarriedItem(it *journalItem, refs []curatedRef) (jo
 // key, keeping its FirstSeen and, while it still proves its key, its GUID;
 // false when no occurrence renders.
 func (p *journalPass) rerender(it *journalItem, refs []curatedRef) (journalItem, bool) {
-	rendered, ok := p.w.renderJournalItem(it.Key, refs, p.ev.hashRefs, p.infoFor, p.cfg.ABPasskey)
+	rendered, ok := p.w.renderJournalItem(it.Key, refs, p.ev.hashRefs, p.infoFor, p.on.Passkey)
 	if !ok {
 		if !rendered.noPasskey {
 			// The fresh render failed for an upstream DATA reason on every occurrence
@@ -632,7 +627,7 @@ func (p *journalPass) journalIfNew(t *seadex.Torrent) (it journalItem, scope str
 		// DATA defect on a supported tracker (a URL that fails the
 		// tracker-ownership gate, or no stable identity at all - a configured
 		// AnimeBytes record whose hash SeaDex redacts lands exactly here).
-		if p.cfg.Enabled(scope) {
+		if p.on.On(scope) {
 			p.js.unresolvable++
 		}
 		return journalItem{}, "", false
@@ -646,7 +641,7 @@ func (p *journalPass) journalIfNew(t *seadex.Torrent) (it journalItem, scope str
 		p.record(ids)
 		return journalItem{}, "", false
 	}
-	if !p.cfg.Enabled(scope) {
+	if !p.on.On(scope) {
 		// BASELINING a disabled scope, not recording a refusal - see
 		// growJournal's doc for why this write is the one that keeps
 		// re-enabling a tracker from re-broadcasting its whole catalogue. The
@@ -683,7 +678,7 @@ func (p *journalPass) journalIfNew(t *seadex.Torrent) (it journalItem, scope str
 // torrent with no parseable title counts as unresolvable so an upstream data
 // change surfaces on the pass log line instead of silently shrinking the feed.
 func (p *journalPass) newJournalItem(key string) (journalItem, bool) {
-	rendered, ok := p.w.renderJournalItem(key, p.ev.refs(key), p.ev.hashRefs, p.infoFor, p.cfg.ABPasskey)
+	rendered, ok := p.w.renderJournalItem(key, p.ev.refs(key), p.ev.hashRefs, p.infoFor, p.on.Passkey)
 	if rendered.noPasskey {
 		p.js.abSkippedNoPasskey++
 	}
@@ -908,7 +903,7 @@ func (p *journalPass) offerings() map[string]Offering {
 			}
 			seen[key] = true
 			var o Offering
-			if _, _, linkless := journalLink(t, p.cfg.ABPasskey); linkless {
+			if _, linkless := journalLink(t, p.on.Passkey); linkless {
 				o.Feed = WithheldUnobtainable
 			} else {
 				o.Sonarr = p.sonarrWithheld(key, validInfoHash(t.InfoHash))

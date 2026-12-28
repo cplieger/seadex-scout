@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -451,6 +453,75 @@ func TestASavedTargetStartsTheScopesVerdictAnew(t *testing.T) {
 			p.torznab(t, nyaaSearch, keys.feedKey)
 			if d := afterAPass(t); d.Component.State != wire.HealthOK || d.Prowlarr.Successes != 1 {
 				t.Errorf("prowlarr:nyaa after a good search = %+v %+v, want ok", d.Component, d.Prowlarr)
+			}
+		})
+	}
+}
+
+// TestAnIndexerSaveDuringAFullCheckIsWhatItPublishes: the Indexer part is
+// saved while a full check harvests titles. The check stores all it fetched,
+// and its feed is the one the saved part serves: a release new since the last
+// check is journaled while its tracker is on, given up for good while it is
+// off, and left for later while its passkey is not set.
+func TestAnIndexerSaveDuringAFullCheckIsWhatItPublishes(t *testing.T) {
+	const nyaa, ab = "nyaa:9001", "ab:70"
+	for _, tc := range []struct {
+		name            string
+		nyaaOff         bool
+		edit            func(up *upstreamFakes, x *wire.IndexerSave)
+		journaled, lost []string
+	}{
+		{
+			name: "Nyaa turned off", journaled: []string{ab}, lost: []string{nyaa},
+			edit: func(_ *upstreamFakes, x *wire.IndexerSave) { x.NyaaTorznabURL = "" },
+		},
+		{
+			name: "Nyaa turned on", nyaaOff: true, journaled: []string{ab, nyaa},
+			edit: func(up *upstreamFakes, x *wire.IndexerSave) { x.NyaaTorznabURL = up.prowlarr.URL + "/1/api" },
+		},
+		{
+			name: "the passkey cleared", journaled: []string{nyaa},
+			edit: func(_ *upstreamFakes, x *wire.IndexerSave) { x.Clear = []string{"ab_passkey"} },
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			keys := liveKeys
+			up := newUpstreamFakes(t)
+			p := newPassHarness(t, up, harnessOptions{feed: !tc.nyaaOff, abFeed: true, keys: &keys})
+			owner := p.ownerSession(t, time.Now())
+			serveFactsLibrary(t, up, p.clock.now(), false)
+			p.runFull(t, "the first full check")
+			up.editEntry(1, p.clock.now(), func(e *seadex.Entry) {
+				e.Torrents[0].URL, e.Torrents[0].ReleaseGroup = "https://nyaa.si/view/9001", "Newer"
+				other := e.Torrents[0]
+				other.Tracker, other.URL, other.InfoHash = "AnimeBytes", "https://animebytes.tv/torrents.php?id=7&torrentid=70", ""
+				e.Torrents = append(e.Torrents, other)
+			})
+
+			release, done := p.runHeld(t, t.Context(), fakeProwlarr)
+			p.saveIndexer(t, owner, func(x *wire.IndexerSave) { tc.edit(up, x) })
+			release()
+			if rep := <-done; rep.Failed || rep.Degraded != "" || rep.Reevaluate {
+				t.Fatalf("the full check over the save = %+v, want a clean one that published", rep)
+			}
+			var journaled, lost []string
+			for _, item := range []string{ab, nyaa} {
+				if storetest.Count(t, p.c.db.db, "feed_items", "item = ?", item) == 1 {
+					journaled = append(journaled, item)
+				}
+				if storetest.Count(t, p.c.db.db, "feed_ledger", "identity = ? and forfeited", item) == 1 {
+					lost = append(lost, item)
+				}
+			}
+			if !slices.Equal(journaled, tc.journaled) || !slices.Equal(lost, tc.lost) {
+				t.Errorf("the check journaled %q and gave up %q, want %q and %q", journaled, lost, tc.journaled, tc.lost)
+			}
+			offered := storetest.Count(t, p.c.db.db, "feed_offers", "item = ?", nyaa) > 0
+			if want := slices.Contains(tc.journaled, nyaa); offered != want {
+				t.Errorf("the check stored an offering of %s: %t, want %t", nyaa, offered, want)
+			}
+			if storetest.Count(t, p.c.db.db, "catalogue", "body like '%/view/9001%'") != 1 {
+				t.Error("the check lost the entry it fetched")
 			}
 		})
 	}

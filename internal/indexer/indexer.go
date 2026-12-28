@@ -34,16 +34,13 @@ const (
 	upstreamAB   = feedscope.AB
 )
 
-// UpstreamConfig is one Indexer configuration as a save applies it: both
-// Prowlarr Torznab URLs, the Prowlarr key, the AnimeBytes passkey and each
-// scope's gate with the key's binding there. It is never changed once
-// published: a request or a pass captures one (Upstreams.Live) and runs on
-// it to its end. ProwlarrAPIKey and ABPasskey are secrets;
-// TestSearchLogsNoSecretOrRejectedValue holds that a search logs neither. An
-// empty Torznab URL turns its scope off. ABPasskey builds the AnimeBytes RSS
-// download links (search links go through Prowlarr); while it is empty a
-// configured /ab feed answers a Torznab <error> naming the missing passkey,
-// so Prowlarr's save-test fails with a reason.
+// UpstreamConfig is one Indexer configuration as a save applies it. It is
+// never changed once published: a request or a harvest captures one
+// (Upstreams.Live) and runs on it to its end. ProwlarrAPIKey and ABPasskey are
+// secrets; TestSearchLogsNoSecretOrRejectedValue holds that a search logs
+// neither. An empty Torznab URL turns its scope off. ABPasskey builds the
+// AnimeBytes RSS download links (search links go through Prowlarr); what an
+// empty one does: rejectMissingABPasskey.
 type UpstreamConfig struct {
 	// Gates is each scope's gate and the key's binding on it, which every
 	// query of that scope goes through; a scope with none sends ungated.
@@ -88,10 +85,27 @@ func (c *UpstreamConfig) Configured() bool {
 	return slices.ContainsFunc(feedscope.Names(), c.Enabled)
 }
 
+// Switches is what of the Indexer settings decides what a pass writes: which
+// scopes are on, and whether the AnimeBytes passkey is usable.
+type Switches struct{ Nyaa, AB, Passkey bool }
+
+// Switches are c's.
+func (c *UpstreamConfig) Switches() Switches {
+	return Switches{Nyaa: c.Enabled(upstreamNyaa), AB: c.Enabled(upstreamAB), Passkey: !unusableABPasskey(c.ABPasskey)}
+}
+
+// On reports whether scope is on; an unknown one never is.
+func (s Switches) On(scope string) bool {
+	return scope == upstreamNyaa && s.Nyaa || scope == upstreamAB && s.AB
+}
+
+// Configured reports whether any scope is on, so a feed is served.
+func (s Switches) Configured() bool { return s.Nyaa || s.AB }
+
 // Upstreams is how the feed server and the feed writer reach Prowlarr.
 type Upstreams struct {
-	// Live is the Indexer configuration now, which each request and each pass
-	// captures once.
+	// Live is the Indexer configuration now, which each request and each
+	// harvest captures once.
 	Live func() *UpstreamConfig
 	// Calls takes every Prowlarr call's outcome; nil records none.
 	Calls *ScopeCalls

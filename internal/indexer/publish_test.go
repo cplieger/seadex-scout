@@ -46,11 +46,14 @@ func (fs *feedStore) writer(up UpstreamConfig, now time.Time) *FeedWriter {
 // passBuilder is a writer as the publish helpers drive it.
 type passBuilder interface {
 	Catalogue(ctx context.Context, entries []seadex.Entry, info FeedInfo) (*Publication, error)
+	liveConfig() *UpstreamConfig
 }
 
-// publish builds one pass and writes it in its own publish transaction.
+// publish builds one pass under w's live switches and writes it in its own
+// publish transaction.
 func (fs *feedStore) publish(t testing.TB, w passBuilder, entries []seadex.Entry, info FeedInfo, gone Pruner) *Publication {
 	t.Helper()
+	info.Switches = w.liveConfig().Switches()
 	p, err := w.Catalogue(t.Context(), entries, info)
 	if err != nil {
 		t.Fatalf("build the pass: %v", err)
@@ -150,7 +153,7 @@ func TestPublishSwapsAfterCommit(t *testing.T) {
 	fs := newFeedStore(t)
 	fs.seedLedger(t, "nyaa:seed")
 	w := fs.writer(nyaaOnly, now)
-	p, err := w.Catalogue(t.Context(), []seadex.Entry{curatedNyaa(1, "https://nyaa.si/view/1", "")}, FeedInfo{})
+	p, err := w.Catalogue(t.Context(), []seadex.Entry{curatedNyaa(1, "https://nyaa.si/view/1", "")}, FeedInfo{Switches: nyaaOnly.Switches()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +294,8 @@ func TestPublicationRedoOverANewerFeed(t *testing.T) {
 	w := fs.writer(nyaaOnly, now)
 	one := curatedNyaa(1, "https://nyaa.si/view/1", "")
 	two := curatedNyaa(2, "https://nyaa.si/view/2", "")
-	stale, err := w.Catalogue(t.Context(), []seadex.Entry{one, two}, FeedInfo{})
+	info := FeedInfo{Switches: nyaaOnly.Switches()}
+	stale, err := w.Catalogue(t.Context(), []seadex.Entry{one, two}, info)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,18 +304,18 @@ func TestPublicationRedoOverANewerFeed(t *testing.T) {
 
 	err = fs.st.Write(t.Context(), opTestPublish, func(tx *store.Tx) error {
 		r := tx.Read()
-		fresh, err := stale.Fresh(r)
+		fresh, err := stale.Fresh(r, info.Switches)
 		if err != nil {
 			return err
 		}
 		if fresh {
 			t.Error("Fresh = true over a feed a later write replaced")
 		}
-		redone, err := stale.Redo(t.Context(), r, FeedInfo{})
+		redone, err := stale.Redo(t.Context(), r, info)
 		if err != nil {
 			return err
 		}
-		if fresh, err := redone.Fresh(r); err != nil || !fresh {
+		if fresh, err := redone.Fresh(r, info.Switches); err != nil || !fresh {
 			t.Errorf("the redone pass: Fresh = %v, %v; want true over the feed it was built from", fresh, err)
 		}
 		return redone.Write(tx, nil)
@@ -328,6 +332,53 @@ func TestPublicationRedoOverANewerFeed(t *testing.T) {
 	}
 	if _, ok := byKey["nyaa:2"]; !ok {
 		t.Error("the redo lost nyaa:2, which its own entries list")
+	}
+}
+
+// TestRedoUnderOtherSwitchesKeepsTheHarvest: a pass is not Fresh under other
+// switches than its own. Its Redo journals under those, asks Prowlarr nothing
+// and keeps the title and the rotation position the pass harvested.
+func TestRedoUnderOtherSwitchesKeepsTheHarvest(t *testing.T) {
+	mock, srv := newHarvestMock(func(int) string {
+		return torznabBody(torznabItem("Show S01E01 1080p BluRay [G]", "https://nyaa.si/view/1"))
+	})
+	defer srv.Close()
+	fs := newFeedStore(t)
+	fs.seedLedger(t, "nyaa:seed")
+	up := UpstreamConfig{NyaaTorznabURL: srv.URL}
+	w := NewFeedWriter(&FeedWriterConfig{Store: fs.st, Tables: fs.tables, Feed: fs.feed, Upstreams: on(up)}, nil, srv.Client())
+	other := curatedNyaa(2, "https://animebytes.tv/torrents.php?id=7&torrentid=70", "")
+	other.Torrents[0].Tracker = "AB"
+	info := FeedInfo{Switches: up.Switches(), Entry: func(int) EntryInfo { return EntryInfo{Title: "Show", Season: 1, SeasonKnown: true} }}
+	built, err := w.Catalogue(t.Context(), []seadex.Entry{curatedNyaa(1, "https://nyaa.si/view/1", ""), other}, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	title, cursor := built.snap.Titles["nyaa:1"], built.snap.HarvestCursor
+	if title == "" || cursor == "" || len(built.snap.ABFeed) != 0 {
+		t.Fatalf("the pass harvested %q up to %q and journaled %d AnimeBytes items, want a title, a position and none", title, cursor, len(built.snap.ABFeed))
+	}
+
+	saved := info
+	saved.Switches.AB, saved.Switches.Passkey = true, true
+	storetest.Read(t, fs.st, func(r *store.ReadTx) error {
+		for on, want := range map[Switches]bool{info.Switches: true, saved.Switches: false} {
+			if fresh, err := built.Fresh(r, on); err != nil || fresh != want {
+				t.Errorf("Fresh under %+v = %v, %v; want %v", on, fresh, err, want)
+			}
+		}
+		redone, err := built.Redo(t.Context(), r, saved)
+		if err != nil {
+			return err
+		}
+		if got := redone.snap; got.Titles["nyaa:1"] != title || got.HarvestCursor != cursor || len(got.ABFeed) != 1 {
+			t.Errorf("the redone pass holds the title %q, the position %q and %d AnimeBytes items, want %q, %q and 1",
+				got.Titles["nyaa:1"], got.HarvestCursor, len(got.ABFeed), title, cursor)
+		}
+		return nil
+	})
+	if n := mock.calls(); n != 1 {
+		t.Errorf("Prowlarr was asked %d times, want the pass's one query", n)
 	}
 }
 

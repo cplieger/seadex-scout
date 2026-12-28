@@ -193,7 +193,7 @@ func (s *StoreState) publishUnder(ctx context.Context, tx *store.Tx, pol *Policy
 	if err != nil {
 		return err
 	}
-	if err := s.observe(tx, att); err != nil {
+	if err := s.observe(tx, pol, att); err != nil {
 		return err
 	}
 	if att.Finish == nil {
@@ -220,7 +220,7 @@ func overtaken(tx *store.Tx, att *State) error {
 }
 
 // judge runs att.Judge, when set, under pol, the policy tx holds, unless
-// judgeAhead did so over the feed tx still holds.
+// judgeAhead did so and its feed still stands over tx (Publication.Fresh).
 func (s *StoreState) judge(ctx context.Context, tx *store.Tx, pol *Policy, att *State) error {
 	if att.Judge == nil {
 		return nil
@@ -229,7 +229,7 @@ func (s *StoreState) judge(ctx context.Context, tx *store.Tx, pol *Policy, att *
 		fresh := att.Feed == nil
 		if !fresh {
 			var err error
-			if fresh, err = att.Feed.Fresh(tx.Read()); err != nil {
+			if fresh, err = att.Feed.Fresh(tx.Read(), pol.Switches); err != nil {
 				return err
 			}
 		}
@@ -392,7 +392,7 @@ func (s *StoreState) loadStreaks(r *store.ReadTx, st *State) error {
 }
 
 // observe writes the components st.Observed holds, at the publish's time.
-func (s *StoreState) observe(tx *store.Tx, st *State) error {
+func (s *StoreState) observe(tx *store.Tx, pol *Policy, st *State) error {
 	o, h := &st.Observed, s.t.Health
 	now := o.At
 	if o.SeaDex != nil {
@@ -416,7 +416,7 @@ func (s *StoreState) observe(tx *store.Tx, st *State) error {
 			return err
 		}
 	}
-	return s.observeProwlarr(tx, o.Prowlarr, now)
+	return s.observeProwlarr(tx, pol.Switches, o.Prowlarr, now)
 }
 
 // cmpTime is t, or fallback when t is zero.

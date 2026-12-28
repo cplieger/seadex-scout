@@ -30,6 +30,7 @@ func publishFeed(t *testing.T, st *store.Store, ss storeSchema, entries []seadex
 		Feed:   &indexer.Feed{},
 		Live:   nyaaOn,
 	}, nil, nil)
+	info.Switches = nyaaOn().Switches()
 	p, err := w.Catalogue(t.Context(), entries, info)
 	if err != nil {
 		t.Fatalf("build the feed pass: %v", err)
@@ -222,7 +223,7 @@ func TestStateSavePrunesTheFeedLedgerByTheFullCheck(t *testing.T) {
 					// A quick check folds its window into the stored catalogue.
 					build, folded = w.Rebuild, stored
 				}
-				p, err := build(t.Context(), folded, indexer.FeedInfo{})
+				p, err := build(t.Context(), folded, indexer.FeedInfo{Switches: nyaaOn().Switches()})
 				if err != nil {
 					t.Fatal(err)
 				}

@@ -97,7 +97,6 @@ func tickDeps(logger *slog.Logger, sea *fakeSeaDex, feed FeedWriter, every int) 
 		SeaDex:       sea,
 		Matcher:      match.New(match.Config{AniList: notFoundAniList{}, Logger: scoutTestLogger()}),
 		Feed:         feed,
-		Indexer:      feedOn,
 		PollInterval: pollIntervalForEvery(every),
 	}, store
 }

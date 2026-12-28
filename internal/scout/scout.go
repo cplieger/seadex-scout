@@ -100,10 +100,6 @@ type Deps struct {
 	Now func() time.Time
 	// Calls reports the Prowlarr scopes' calls each publish stores.
 	Calls ScopeCallSource
-	// Indexer is the Indexer configuration now, which decides whether the
-	// feed is configured and the ab scope's passkey is usable
-	// (indexer.UnusableABPasskey).
-	Indexer func() *indexer.UpstreamConfig
 	// Build is the judgement build the view records.
 	Build string
 	// PollInterval is the quick-check interval, which sizes the tick streaks'
@@ -169,9 +165,8 @@ type Scout struct {
 	// writes only when the pass stored no finish of its own.
 	degraded string
 	// next is the fetch configuration the next pass reads at its start.
-	next    atomic.Pointer[Fetch]
-	calls   ScopeCallSource
-	indexer func() *indexer.UpstreamConfig
+	next  atomic.Pointer[Fetch]
+	calls ScopeCallSource
 	// skipped are the arrs the running full check skipped, which Run reports.
 	skipped []SkippedArr
 	// pollInterval is the running pass's quick-check interval.
@@ -234,15 +229,10 @@ func New(deps *Deps) *Scout {
 		feed:         deps.Feed,
 		pollInterval: deps.PollInterval,
 		calls:        deps.Calls,
-		indexer:      deps.Indexer,
 	}
 	s.next.Store(&Fetch{Library: deps.Library, PollInterval: deps.PollInterval, ConnectionsVersion: deps.ConnectionsVersion})
 	return s
 }
-
-// feedConfigured reports whether the Indexer configuration turns a scope on
-// now, so a pass's feed work serves something.
-func (s *Scout) feedConfigured() bool { return s.indexer().Configured() }
 
 // Fetch is the configuration a pass fetches under: the arr walk, the
 // version of the Connections part it was built from, and the quick-check
@@ -875,7 +865,7 @@ func (s *Scout) recordSeaDexFetch(ctx context.Context, st *State, errs cycleOutc
 		effect = "copies re-judged against the stored catalogue (stale_inputs)"
 	}
 	s.log.Warn("seadex fetch failed; "+effect,
-		attrError, logSafeUpstreamError(seaErr), "consecutive_seadex_failures", st.SeadexFailures, "feed_kept", s.feedConfigured())
+		attrError, logSafeUpstreamError(seaErr), "consecutive_seadex_failures", st.SeadexFailures, "feed_kept", st.Policy.Switches.Configured())
 }
 
 // seadexFacts is SeaDex's facts: st's catalogue streak, whether this
@@ -972,7 +962,7 @@ func (s *Scout) handleUpstreamGate(ctx context.Context, st *State, mapCache *map
 		// Same feed_kept signal the other arms attach: an unusable map skips the feed
 		// rebuild too, so a configured feed is serving its previous snapshot.
 		s.log.Warn("mapping unusable; skipping comparison, copies kept as stored",
-			"error", errs.mapping, "feed_kept", s.feedConfigured())
+			"error", errs.mapping, "feed_kept", st.Policy.Switches.Configured())
 		s.degrade("mapping-unusable")
 	case gateSeaDexFailed:
 		// The failure was already recorded and logged once by recordSeaDexFetch, so
@@ -985,7 +975,7 @@ func (s *Scout) handleUpstreamGate(ctx context.Context, st *State, mapCache *map
 		// Same feed_kept signal: a zero-entries response skips the rebuild too, so a
 		// configured feed is serving its previous snapshot.
 		s.log.Warn("seadex returned zero entries; skipping comparison, copies kept as stored",
-			"feed_kept", s.feedConfigured())
+			"feed_kept", st.Policy.Switches.Configured())
 		// A shutdown that landed after a nil-error zero-entry fetch did not
 		// complete, so it sets no reason; the shutdown arm pre-empts only an
 		// errored fetch.
@@ -1073,7 +1063,7 @@ func (s *Scout) save(ctx context.Context, st *State) bool {
 		st.Observed.At = s.now()
 	}
 	if st.Observed.Prowlarr == nil {
-		s.observeProwlarr(&st.Observed)
+		st.Observed.Prowlarr = s.calls.Snapshot()
 	}
 	err := s.store.Save(ctx, st)
 	if err != nil {
