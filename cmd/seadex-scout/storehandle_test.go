@@ -29,7 +29,7 @@ func TestServerAndAdminHoldNoStore(t *testing.T) {
 	if !ok {
 		t.Fatal("internal/store declares no Store type")
 	}
-	for _, dir := range []string{"internal/server", "internal/admin"} {
+	for _, dir := range []string{filepath.Join(repoRoot, "internal", "server"), filepath.Join(repoRoot, "internal", "admin")} {
 		t.Run(filepath.Base(dir), func(t *testing.T) {
 			for _, at := range storeHandles(t, fset, imp, dir, handle.Type()) {
 				t.Errorf("%s holds a *store.Store; take a *store.Reader or the owner package's writer", at)

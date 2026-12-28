@@ -19,10 +19,10 @@ import (
 // The v2 report recording: the fixture library's upstream answers and the
 // verdict and action v2's in-memory report gave each copy over them.
 const (
-	v2RecordingPath = "internal/view/testdata/v2-report.json"
+	v2RecordingPath = repoRoot + "/internal/view/testdata/v2-report.json"
 	// v2MappingPath is the animap release the recording was made over, with
 	// the sha256 it was recorded at.
-	v2MappingPath   = "internal/scout/testdata/route_by_mapping.animap.json"
+	v2MappingPath   = repoRoot + "/internal/scout/testdata/route_by_mapping.animap.json"
 	v2MappingSHA256 = "5d87748ceda697d75c760e5b690e21b029fdac084d3a7306c0b2c98e6ee9db52"
 )
 
