@@ -57,13 +57,13 @@ func importRules() []importrules.Rule {
 		importrules.NeverReach("./internal/live", "./internal/scout").Production(),
 		importrules.NeverReach("./internal/obs", "./internal/scout").Production(),
 
-		importrules.OnlyFrom("./internal/gates", ".").Production().
+		importrules.OnlyFrom("./internal/gates", "./cmd/seadex-scout").Production().
 			Because("the composition root hands each client its gate and each reader a gate's State"),
-		importrules.OnlyFrom("./internal/healthmark", ".").Production().
+		importrules.OnlyFrom("./internal/healthmark", "./cmd/seadex-scout").Production().
 			Because("only the composition root builds, runs and drains the health owner"),
-		importrules.OnlyFrom("./internal/arrtext", "./internal/server", ".").Production().
+		importrules.OnlyFrom("./internal/arrtext", "./internal/server", "./cmd/seadex-scout").Production().
 			Because("the root builds the one Redactor and hands its Text to the tables as an arrwalk.Redact; the server applies Text on the way out"),
-		importrules.OnlyFrom("./internal/webui", ".", "./internal/webui/bundle").Production().
+		importrules.OnlyFrom("./internal/webui", "./cmd/seadex-scout", "./internal/webui/bundle").Production().
 			Because("the API packages know nothing of the UI"),
 		importrules.NotFrom("github.com/cplieger/go/sqlitestore/...", "./internal/server", "./internal/admin").Production(),
 

@@ -42,7 +42,7 @@ RUN mkdir -p web/node_modules/@cplieger/httpwire && \
       -C web/node_modules/@cplieger/httpwire && \
     rm /tmp/cplieger-httpwire.tgz
 
-COPY *.go ./
+COPY cmd/ cmd/
 COPY internal/ internal/
 COPY web/ web/
 # The release workflow passes the tag. A -X naming no variable is discarded
@@ -57,11 +57,11 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     CGO_ENABLED=0 SEADEX_SCOUT_REQUIRE_BUNDLE=1 go test -count=1 \
       -tags seadex_scout_e2e -run '^TestE2EEmptyPageOverTheEmbeddedBundle$' \
       ./internal/webui/ && \
-    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.buildVersion=${BUILD_VERSION}" -o /seadex-scout .
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.buildVersion=${BUILD_VERSION}" -o /seadex-scout ./cmd/seadex-scout
 COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md ./
 COPY scripts/collect-licenses.sh scripts/
 RUN --mount=type=cache,target=/go/pkg/mod \
-    sh scripts/collect-licenses.sh --name seadex-scout .
+    sh scripts/collect-licenses.sh --name seadex-scout ./cmd/seadex-scout
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:25ac8f0c3b2334a9eb05452266bd4697864a8c8ef0ef71e5e6480d7f92868329
 

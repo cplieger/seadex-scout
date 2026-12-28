@@ -10,7 +10,18 @@ import (
 	"testing"
 )
 
-var clientSrc = "web"
+// repoRoot is the repository's top folder, seen from this package.
+const repoRoot = "../.."
+
+var clientSrc = filepath.Join(repoRoot, "web")
+
+// TestTheStartLiesUnderCmd: the repository's top folder holds no Go file, so
+// the program is built from one place.
+func TestTheStartLiesUnderCmd(t *testing.T) {
+	if found, err := filepath.Glob(filepath.Join(repoRoot, "*.go")); err != nil || len(found) > 0 {
+		t.Errorf("Go files at the top: %v, %v; want none", found, err)
+	}
+}
 
 // namedColours is CSS Color 4's named colours and transparent.
 const namedColours = `aliceblue|antiquewhite|aqua|aquamarine|azure|beige|bisque|black|blanchedalmond|blue|blueviolet|brown|burlywood|cadetblue|chartreuse|chocolate|coral|cornflowerblue|cornsilk|crimson|cyan|darkblue|darkcyan|darkgoldenrod|darkgray|darkgreen|darkgrey|darkkhaki|darkmagenta|darkolivegreen|darkorange|darkorchid|darkred|darksalmon|darkseagreen|darkslateblue|darkslategray|darkslategrey|darkturquoise|darkviolet|deeppink|deepskyblue|dimgray|dimgrey|dodgerblue|firebrick|floralwhite|forestgreen|fuchsia|gainsboro|ghostwhite|gold|goldenrod|gray|green|greenyellow|grey|honeydew|hotpink|indianred|indigo|ivory|khaki|lavender|lavenderblush|lawngreen|lemonchiffon|lightblue|lightcoral|lightcyan|lightgoldenrodyellow|lightgray|lightgreen|lightgrey|lightpink|lightsalmon|lightseagreen|lightskyblue|lightslategray|lightslategrey|lightsteelblue|lightyellow|lime|limegreen|linen|magenta|maroon|mediumaquamarine|mediumblue|mediumorchid|mediumpurple|mediumseagreen|mediumslateblue|mediumspringgreen|mediumturquoise|mediumvioletred|midnightblue|mintcream|mistyrose|moccasin|navajowhite|navy|oldlace|olive|olivedrab|orange|orangered|orchid|palegoldenrod|palegreen|paleturquoise|palevioletred|papayawhip|peachpuff|peru|pink|plum|powderblue|purple|rebeccapurple|red|rosybrown|royalblue|saddlebrown|salmon|sandybrown|seagreen|seashell|sienna|silver|skyblue|slateblue|slategray|slategrey|snow|springgreen|steelblue|tan|teal|thistle|tomato|transparent|turquoise|violet|wheat|white|whitesmoke|yellow|yellowgreen`
@@ -212,7 +223,7 @@ func safeIntegerLiterals(t *testing.T, dir string) []string {
 
 func TestNoSafeIntegerLiteral(t *testing.T) {
 	t.Run("the module's Go files hold none", func(t *testing.T) {
-		for _, at := range safeIntegerLiterals(t, ".") {
+		for _, at := range safeIntegerLiterals(t, repoRoot) {
 			t.Errorf("%s spells the JSON safe-integer bound; use jsonx.MaxSafeInteger", at)
 		}
 	})

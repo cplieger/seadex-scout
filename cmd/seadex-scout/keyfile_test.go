@@ -223,6 +223,7 @@ var keysMount = regexp.MustCompile(`(^|[^\w/.-])/keys\b`)
 // TestNoKeysMount: the README, compose file, image and docs name no /keys
 // mount and no step that creates a key folder beside ./config.
 func TestNoKeysMount(t *testing.T) {
+	t.Chdir(repoRoot)
 	files := []string{"README.md", "compose.yaml", "Dockerfile", "tests/image-smoke.conf"}
 	docs, err := filepath.Glob("docs/*")
 	if err != nil {

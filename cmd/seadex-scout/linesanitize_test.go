@@ -90,7 +90,7 @@ func wantSafeText(t *testing.T, rec *capture.Recorder) {
 // bidi override and group names over the cap, and checks that every line
 // carrying them is sanitized and cut at the cap. The golden pins the
 // sanitizing, not the wording: regenerate it with UPDATE_GOLDEN=1 go test
-// -run '^TestLineSanitize$' . after a reword.
+// -run '^TestLineSanitize$' ./cmd/seadex-scout after a reword.
 func TestLineSanitize(t *testing.T) {
 	rec := capture.Default(t)
 	up := newUpstreamFakes(t)
@@ -168,9 +168,9 @@ func TestLineSanitize(t *testing.T) {
 	}
 	want, err := os.ReadFile(golden)
 	if err != nil {
-		t.Fatalf("read %s: %v; regenerate with UPDATE_GOLDEN=1 go test -run '^TestLineSanitize$' .", golden, err)
+		t.Fatalf("read %s: %v; regenerate with UPDATE_GOLDEN=1 go test -run '^TestLineSanitize$' ./cmd/seadex-scout", golden, err)
 	}
 	if !bytes.Equal(got, want) {
-		t.Errorf("the sanitized lines differ from %s; regenerate with UPDATE_GOLDEN=1 go test -run '^TestLineSanitize$' . if the change is a reword\n%s", golden, lineDiff(string(want), string(got)))
+		t.Errorf("the sanitized lines differ from %s; regenerate with UPDATE_GOLDEN=1 go test -run '^TestLineSanitize$' ./cmd/seadex-scout if the change is a reword\n%s", golden, lineDiff(string(want), string(got)))
 	}
 }

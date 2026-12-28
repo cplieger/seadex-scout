@@ -19,7 +19,7 @@ function cleanup(): void {
 
 try {
   execFileSync("go", ["generate", "./internal/webui/..."], { cwd: repo, stdio: "inherit" });
-  execFileSync("go", ["build", "-tags", "seadex_scout_e2e", "-o", binary, "."], {
+  execFileSync("go", ["build", "-tags", "seadex_scout_e2e", "-o", binary, "./cmd/seadex-scout"], {
     cwd: repo,
     stdio: "inherit",
   });

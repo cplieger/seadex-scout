@@ -15,10 +15,11 @@ import (
 var e2eOnlyFiles = []string{
 	"internal/fakeup/control.go",
 	"internal/webui/e2epage.go",
-	"testhooks_e2e.go",
+	"cmd/seadex-scout/testhooks_e2e.go",
 }
 
 func TestE2EOnlyFilesBuildOnlyUnderTheE2ETag(t *testing.T) {
+	t.Chdir(repoRoot)
 	for _, tags := range [][]string{nil, {"functional"}, {"seadex_scout_e2e"}, {"functional", "seadex_scout_e2e"}} {
 		ctx := build.Default
 		ctx.BuildTags = tags
@@ -36,6 +37,7 @@ func TestE2EOnlyFilesBuildOnlyUnderTheE2ETag(t *testing.T) {
 }
 
 func TestE2EPathsNamedOnlyInE2EFiles(t *testing.T) {
+	t.Chdir(repoRoot)
 	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err

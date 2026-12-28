@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -62,7 +63,7 @@ func TestEventsStreamBelowTheGate(t *testing.T) {
 // client's events.gen.ts decoder test decodes.
 func goldenKeys(t *testing.T) []string {
 	t.Helper()
-	raw, err := os.ReadFile("internal/wire/testdata/changed.json")
+	raw, err := os.ReadFile(filepath.Join(repoRoot, "internal", "wire", "testdata", "changed.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -116,7 +116,7 @@ func TestUIPinMismatchOnFixtures(t *testing.T) {
 
 func TestUIPinMatchesAcrossDockerfileAndLockfile(t *testing.T) {
 	f := readFiles(t,
-		"Dockerfile",
+		filepath.Join(repoRoot, "Dockerfile"),
 		filepath.Join(clientSrc, "package-lock.json"),
 		filepath.Join(clientSrc, "package.json"),
 	)
@@ -130,7 +130,7 @@ func TestUIPinMatchesAcrossDockerfileAndLockfile(t *testing.T) {
 const measureFloor = "v3.0.0-dev.3"
 
 func TestMeasurePin(t *testing.T) {
-	mod := readFiles(t, "go.mod")[0]
+	mod := readFiles(t, filepath.Join(repoRoot, "go.mod"))[0]
 	m := regexp.MustCompile(`(?m)^\s*github\.com/cplieger/go/measure/v3 (\S+)`).FindSubmatch(mod)
 	if m == nil {
 		t.Fatal("go.mod requires no github.com/cplieger/go/measure/v3")
@@ -158,7 +158,7 @@ func TestBuildNamePrefersTheStampedTag(t *testing.T) {
 // discards a -X naming no variable without a word, so only this read
 // catches a renamed one.
 func TestDockerfileStampsTheBuildVersion(t *testing.T) {
-	df := string(readFiles(t, "Dockerfile")[0])
+	df := string(readFiles(t, filepath.Join(repoRoot, "Dockerfile"))[0])
 	if !regexp.MustCompile(`(?m)^ARG BUILD_VERSION=`).MatchString(df) {
 		t.Error("the Dockerfile declares no ARG BUILD_VERSION")
 	}

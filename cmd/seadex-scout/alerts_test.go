@@ -3,6 +3,7 @@ package main
 import (
 	"maps"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -95,7 +96,7 @@ func exportedFamilies(t *testing.T) map[string]bool {
 // readPromRules returns alerts/promql.yaml's expressions by alert name.
 func readPromRules(t *testing.T) map[string]string {
 	t.Helper()
-	raw, err := os.ReadFile("alerts/promql.yaml")
+	raw, err := os.ReadFile(filepath.Join(repoRoot, "alerts", "promql.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

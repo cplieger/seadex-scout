@@ -441,7 +441,7 @@ func TestHTTPTrafficMetrics(t *testing.T) {
 			t.Errorf("%s has no sample for %v", seriesHTTPDuration, labels)
 		}
 	}
-	doc, err := os.ReadFile(filepath.Join("docs", "monitoring.md"))
+	doc, err := os.ReadFile(filepath.Join(repoRoot, "docs", "monitoring.md"))
 	if err != nil {
 		t.Fatal(err)
 	}

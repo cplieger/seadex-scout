@@ -100,10 +100,11 @@ type clockReader struct {
 func (c clockReader) key() string { return c.file + ":" + c.fn }
 
 // wallClockReaders lists every reference to time.Now, time.Since and
-// time.Until in the module's non-test Go files, except the root package's
-// (the composition root) and internal/clock's.
+// time.Until in the module's non-test Go files, except the composition
+// root's and internal/clock's.
 func wallClockReaders(t *testing.T) []clockReader {
 	t.Helper()
+	t.Chdir(repoRoot)
 	var out []clockReader
 	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -116,7 +117,7 @@ func wallClockReaders(t *testing.T) []clockReader {
 			}
 			return nil
 		}
-		if !strings.HasSuffix(rel, ".go") || strings.HasSuffix(rel, "_test.go") || !strings.Contains(rel, "/") {
+		if !strings.HasSuffix(rel, ".go") || strings.HasSuffix(rel, "_test.go") || strings.HasPrefix(rel, "cmd/") {
 			return nil
 		}
 		out = append(out, fileClockReaders(t, path, rel)...)

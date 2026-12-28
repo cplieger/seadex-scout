@@ -26,9 +26,9 @@ type publicHost struct {
 // publicHosts are the real hosts a committed fixture may name, each with the
 // fixtures that carry it. A host matches itself and its subdomains.
 var publicHosts = []publicHost{
-	// SeaDex and AniList, in the recorded animap answer, the v2 feed, the wire
-	// goldens and the durable store's frozen alert labels.
-	{"seadex.moe", []string{"internal/indexer/testdata/v2-rss/*.xml", "internal/wire/testdata/entry.json", "testdata/store-durable.db"}},
+	// SeaDex and AniList, in the recorded animap answer, the v2 feed and the
+	// wire goldens.
+	{"seadex.moe", []string{"internal/indexer/testdata/v2-rss/*.xml", "internal/wire/testdata/entry.json"}},
 	{"anilist.co", []string{"internal/scout/testdata/route_by_mapping.animap.json"}},
 	// The recorded animap answers name their sources and licence, and the
 	// entry golden carries the Report to animap links to animap's issue form.
@@ -45,9 +45,8 @@ var publicHosts = []publicHost{
 		"internal/view/testdata/v2-report.json",
 		"internal/wire/testdata/entry.json",
 		"internal/wire/testdata/library.json",
-		"testdata/store-durable.db",
 	}},
-	{"animebytes.tv", []string{"internal/compare/testdata/v2-compare.json", "internal/indexer/testdata/v2-rss/ab-*.xml", "testdata/store-durable.db"}},
+	{"animebytes.tv", []string{"internal/compare/testdata/v2-compare.json", "internal/indexer/testdata/v2-rss/ab-*.xml"}},
 	{"animetosho.org", []string{"internal/compare/testdata/v2-compare.json"}},
 	// The announce trackers in the recorded Nyaa answer's magnet links.
 	{"nyaa.tracker.wf", []string{"internal/indexer/testdata/prowlarr-nyaa-search.xml"}},

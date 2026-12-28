@@ -38,7 +38,7 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	binary = filepath.Join(dir, "seadex-scout")
-	build := exec.Command("go", "build", "-tags", "functional", "-o", binary, ".")
+	build := exec.Command("go", "build", "-tags", "functional", "-o", binary, "./cmd/seadex-scout")
 	build.Dir = filepath.Join("..", "..")
 	if out, err := build.CombinedOutput(); err != nil {
 		fmt.Fprintf(os.Stderr, "go build -tags functional: %v\n%s", err, out)

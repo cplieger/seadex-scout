@@ -38,7 +38,7 @@ type keyTableRow struct {
 
 func readGateKeyTable(t *testing.T) []keyTableRow {
 	t.Helper()
-	f, err := os.Open(filepath.Join("internal", "wirespec", "testdata", "keytable.txt"))
+	f, err := os.Open(filepath.Join(repoRoot, "internal", "wirespec", "testdata", "keytable.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
