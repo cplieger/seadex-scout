@@ -303,4 +303,15 @@ func TestSecretSaves(t *testing.T) {
 			"part": "connections", "version": "1", "changed.sonarr.url": logattr.NotShown, "changed.sonarr.enabled": "true",
 		})
 	})
+
+	t.Run("the saved line leaves out a text that holds a held secret", func(t *testing.T) {
+		const held = "sentinel-0123456789abcdef"
+		f := openSettings(t)
+		f.holds = func(s string) bool { return strings.Contains(s, held) }
+		rec := capture.Default(t)
+		f.mustApply(t, &settings.Filters{ArrTagsInclude: []string{strings.Repeat("a", 500), held}, ArrTagsExclude: []string{"kids"}}, 0, t0)
+		wantSaved(t, rec, map[string]string{
+			"part": "filters", "version": "1", "changed.arr_tags_include": logattr.NotShown, "changed.arr_tags_exclude": `["kids"]`,
+		})
+	})
 }

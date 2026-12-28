@@ -53,31 +53,33 @@ func diffFields(out *[]any, prefix string, prev, next reflect.Value, holds func(
 }
 
 // lineValue renders a changed field's new value by its declared kind: a URL
-// by its origin (logattr.URL), unless that holds a held secret, text as
-// text, numbers and switches as they are, and lists and maps as their JSON
-// under every line's bound. A string-holding field that declares no kind is
-// not shown.
+// by its origin (logattr.URL), text as text, numbers and switches as they
+// are, and lists and maps as their JSON under every line's bound. A rendering
+// that holds a held secret, and a string-holding field that declares no kind,
+// are not shown.
 func lineValue(f *reflect.StructField, v reflect.Value, holds func(string) bool) any {
-	kind := f.Tag.Get("settings")
-	switch {
-	case !holdsString(f.Type) || kind == kindText:
-	case kind == kindURL && v.Kind() == reflect.String:
-		if shown := logattr.URL(v.String()); !holds(shown) {
-			return shown
-		}
-		return logattr.NotShown
-	default:
-		return logattr.NotShown
-	}
+	var text string
 	switch v.Kind() {
-	case reflect.String:
-		return logattr.Text(v.String())
 	case reflect.Bool, reflect.Int, reflect.Int64, reflect.Uint64:
 		return v.Interface()
+	case reflect.String:
+		text = v.String()
 	default:
 		b, _ := json.Marshal(v.Interface()) // a part's lists and maps always marshal
-		return logattr.Text(string(b))
+		text = string(b)
 	}
+	kind := f.Tag.Get("settings")
+	switch {
+	case kind == kindURL && v.Kind() == reflect.String:
+		text = logattr.URL(text)
+	case kind != kindText && holdsString(f.Type):
+		return logattr.NotShown
+	}
+	// Asked before Text cuts it, which could leave a part of a secret.
+	if holds(text) {
+		return logattr.NotShown
+	}
+	return logattr.Text(text)
 }
 
 // holdsString reports whether a value of t can hold text: a string, or a
