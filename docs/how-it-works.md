@@ -11,7 +11,14 @@ seadex-scout runs one full pass when it starts and every 24 hours after that. A 
 3. It filters SeaDex's recommended releases by your settings for remuxes, AnimeBytes and dual audio.
 4. It compares the recommendation that is left with what you have, and reports a finding when SeaDex has something better.
 
-Between two full passes, a quick check runs at the Checks interval, 15 minutes by default. It asks SeaDex what changed in the last 48 hours and compares only those entries against the library the last full pass read. The load on SeaDex therefore follows how often SeaDex changes, not how often you check. Quick checks keep the findings and the indexer fresh within minutes. The full pass catches what a 48-hour window cannot see, such as a release SeaDex removed. The 24-hour cadence is fixed and is not a setting. The one exception is a full pass that could not read Sonarr or Radarr. One more full pass then runs within about 15 minutes after that app answers again, or up to 30 minutes after a long outage.
+Between two full passes, a quick check runs at the Checks interval, 15 minutes by default. It asks SeaDex what changed in the last 48 hours and compares only those entries against the library the last full pass read. The load on SeaDex therefore follows how often SeaDex changes, not how often you check. Quick checks keep the findings and the indexer fresh within minutes. The full pass catches what a 48-hour window cannot see, such as a release SeaDex removed. The 24-hour cadence is fixed and is not a setting. A full pass runs early in two cases:
+
+- You saved your connections in Settings. The next check is then a full pass.
+- The last full pass could not read Sonarr or Radarr. One more full pass runs within about 15 minutes after that app answers again, or up to 30 minutes after a long outage.
+
+While Sonarr or Radarr cannot be read, everything the report knows of it stays as it was, with your dismissals. The same holds while the API key of an app you turned on is missing or cannot be read.
+
+An import does not wait for a full pass. Every minute seadex-scout reads the history of Sonarr and Radarr. When a file of a title was imported or deleted, it reads that title again and compares it with what SeaDex lists now, so a finding goes away within minutes of importing the better release. You set up nothing in Sonarr or Radarr for it. Three changes wait for the next full pass: a title you added, a title you deleted, and a file that Sonarr or Radarr found on disk by itself.
 
 When the indexer is configured, the same pass rebuilds it from the same SeaDex data. A finding and what Sonarr and Radarr can grab from the indexer always come from the same refresh.
 
