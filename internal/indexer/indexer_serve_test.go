@@ -1088,8 +1088,8 @@ func TestLogParamBoundsAndCleansRequestValues(t *testing.T) {
 	if got, want := logParam("a\nb"), "a b"; got != want {
 		t.Errorf("logParam(control char) = %q, want %q", got, want)
 	}
-	if got, want := logParam(strings.Repeat("x", 300)), strings.Repeat("x", 256)+"..."; got != want {
-		t.Errorf("logParam(300 bytes) = %d bytes %q..., want 256 bytes plus the truncation marker", len(got), got[:16])
+	if got, want := logParam(strings.Repeat("x", 300)), strings.Repeat("x", 253)+"..."; got != want {
+		t.Errorf("logParam(300 bytes) = %d bytes %q..., want 256 bytes, the truncation marker among them", len(got), got[:16])
 	}
 	if got := logParam(strings.Repeat("x", 256)); got != strings.Repeat("x", 256) {
 		t.Errorf("logParam(exactly 256 bytes) = %d bytes, want the input unchanged", len(got))
@@ -1101,8 +1101,8 @@ func TestLogParamBoundsAndCleansRequestValues(t *testing.T) {
 // split into invalid UTF-8), which a raw byte-slice cap would violate while
 // the ASCII-only cases above still passed.
 func TestLogParamCapsAtRuneBoundary(t *testing.T) {
-	input := strings.Repeat("x", 255) + "é"
-	want := strings.Repeat("x", 255) + "..."
+	input := strings.Repeat("x", 252) + "éxxx"
+	want := strings.Repeat("x", 252) + "..."
 	if got := logParam(input); got != want {
 		t.Errorf("logParam(multibyte boundary) = %q, want %q", got, want)
 	}
@@ -1260,8 +1260,8 @@ func TestServeAppliesLogParamToRequestControlledValues(t *testing.T) {
 	if !ok {
 		t.Fatalf("bad-key rejection logged no path attr; records: %v", rec.Messages())
 	}
-	if want := 256 + len("..."); len(got) != want {
-		t.Errorf("logged path = %d bytes, want %d (the 256-byte cap plus the truncation marker)", len(got), want)
+	if len(got) != 256 {
+		t.Errorf("logged path = %d bytes, want 256, the truncation marker among them", len(got))
 	}
 
 	hostLog, hostRec := capture.New()
