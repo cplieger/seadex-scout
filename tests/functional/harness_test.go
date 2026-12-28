@@ -114,7 +114,7 @@ func (u *upstream) serveLibrary(t *testing.T) {
 		u.Sonarr.Set(fakeup.SonarrState{
 			APIKey: sonarrKey,
 			Series: []fakeup.Series{{ID: seriesID, Title: "Show", TVDBID: seriesTVDB, Year: 2020, Files: []fakeup.ArrFile{
-				{Path: "Show/Show - 01 [Other].mkv", Group: otherGroup, Season: 1, Episodes: []int{1}, Size: gib},
+				{Path: "Show/Show - 01 [Other].mkv", Group: otherGroup, Season: 1, Episodes: []int{1}, Size: gib + 1},
 			}}},
 		}),
 	)

@@ -596,9 +596,9 @@ func TestPublishRecordsWhatACopyHolds(t *testing.T) {
 		key  view.Key
 	}{
 		{key: ovaKey, want: view.Holds{
-			Revision: "v2", Groups: []string{"best"}, Bytes: gib, BytesKnown: true, Episodes: 1, EpisodesKnown: true, Specials: 1, SpecialsKnown: true,
+			Revision: "v2", Groups: []string{"best"}, Bytes: gib + 1, BytesKnown: true, Episodes: 1, EpisodesKnown: true, Specials: 1, SpecialsKnown: true,
 		}},
-		{key: filmKey, want: view.Holds{Revision: "v1", Groups: []string{"best"}, Bytes: gib, BytesKnown: true}},
+		{key: filmKey, want: view.Holds{Revision: "v1", Groups: []string{"best"}, Bytes: gib + 1, BytesKnown: true}},
 	} {
 		h := got[tc.key].Judged.Holds
 		if !reflect.DeepEqual(h, tc.want) {

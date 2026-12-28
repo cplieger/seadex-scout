@@ -78,9 +78,9 @@ func (u *upstream) serveOverviewLibrary(t *testing.T, entries []libraryEntry, up
 	}
 	for _, e := range entries {
 		media = append(media, fakeup.AniListMedia{ID: e.id, Romaji: showTitle(e.id), Format: "TV", Year: 2020})
-		files := []fakeup.ArrFile{{Path: showTitle(e.id) + "/" + episodeFile(e.id, e.group), Group: e.group, Season: 1, Episodes: []int{1}, Size: gib}}
+		files := []fakeup.ArrFile{{Path: showTitle(e.id) + "/" + episodeFile(e.id, e.group), Group: e.group, Season: 1, Episodes: []int{1}, Size: gib + 1}}
 		if e.id == 102 {
-			files = append(files, fakeup.ArrFile{Path: showTitle(e.id) + "/" + showTitle(e.id) + " - S00E01 [Best].mkv", Group: bestGroup, Episodes: []int{1}, Size: gib})
+			files = append(files, fakeup.ArrFile{Path: showTitle(e.id) + "/" + showTitle(e.id) + " - S00E01 [Best].mkv", Group: bestGroup, Episodes: []int{1}, Size: gib + 1})
 		}
 		series = append(series, fakeup.Series{ID: e.id - 100, Title: showTitle(e.id), TVDBID: e.id * 100, Year: 2020, Files: files})
 		doc.Anime = append(doc.Anime, mapread.Anime{

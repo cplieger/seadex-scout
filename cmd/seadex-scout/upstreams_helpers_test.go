@@ -810,8 +810,11 @@ func (f *fakeFile) id(owner, i int) int {
 	return fileID(owner, i)
 }
 
+// wire is f as an arr answers it, a byte larger than its Size: tests give
+// SeaDex's files the same sizes, and a copy is then told by its group and
+// not by its size.
 func (f *fakeFile) wire(id int) arrFile {
-	out := arrFile{RelativePath: f.Path, Path: "/media/" + f.Path, ReleaseGroup: f.Group, ID: id, SeasonNumber: f.Season, Size: f.Size}
+	out := arrFile{RelativePath: f.Path, Path: "/media/" + f.Path, ReleaseGroup: f.Group, ID: id, SeasonNumber: f.Season, Size: f.Size + 1}
 	switch {
 	case f.Revision == 0:
 		out.Quality.Revision = &arrRevision{Version: 1}
