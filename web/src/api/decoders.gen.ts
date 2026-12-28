@@ -267,6 +267,7 @@ export const decodeCopy: Decoder<Copy> = (v) => {
     offers: decodeCopyOffers(reqRaw(o, "offers", "$.copy")),
     monitored: reqBool(o, "monitored", "$.copy"),
     baseline: reqBool(o, "baseline", "$.copy"),
+    by_size: reqBool(o, "by_size", "$.copy"),
   };
   {
     const $v = own(o, "kept_from");
@@ -992,6 +993,7 @@ export const decodeLibraryCopy: Decoder<LibraryCopy> = (v) => {
     offers: decodeCopyOffers(reqRaw(o, "offers", "$.library_copy")),
     monitored: reqBool(o, "monitored", "$.library_copy"),
     baseline: reqBool(o, "baseline", "$.library_copy"),
+    by_size: reqBool(o, "by_size", "$.library_copy"),
     new: reqBool(o, "new", "$.library_copy"),
   };
   {

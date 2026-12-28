@@ -936,12 +936,15 @@ func TestListedSets(t *testing.T) {
 		{ReleaseGroup: "Tagged", IsBest: true, Tracker: "Nyaa", URL: "https://nyaa.si/view/4", Tags: []string{"Broken"}},
 	}}
 	a := New(Config{TagFilter: tagfilter.New(map[string][]tagfilter.Surface{"broken": {tagfilter.SurfaceReport}})})
-	best, alt := a.listedSets(entry)
+	best, alt, bests, alts := a.listedSets(entry)
 	if !reflect.DeepEqual(best, []string{"subsplease", "linklessbest", "pmr", "hush"}) {
 		t.Errorf("best = %v, want [subsplease linklessbest pmr hush]", best)
 	}
 	if !reflect.DeepEqual(alt, []string{"erai", "linklessalt", "commie"}) {
 		t.Errorf("alt = %v, want [erai linklessalt commie]", alt)
+	}
+	if len(bests) != 5 || len(alts) != 3 {
+		t.Errorf("%d best and %d alt torrents, want all 5 and 3 but the tagged one", len(bests), len(alts))
 	}
 }
 

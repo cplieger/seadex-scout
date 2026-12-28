@@ -489,8 +489,9 @@ const arbModel = fc.letrec<{
       offers: tie("CopyOffers"),
       monitored: fc.boolean(),
       baseline: fc.boolean(),
+      by_size: fc.boolean(),
     },
-    { requiredKeys: ["state_since", "title", "shape", "last_change", "id", "arr", "holds", "alt_titles", "seadex", "releases", "scope", "state_seq", "al_id", "version", "item", "offers", "monitored", "baseline"] },
+    { requiredKeys: ["state_since", "title", "shape", "last_change", "id", "arr", "holds", "alt_titles", "seadex", "releases", "scope", "state_seq", "al_id", "version", "item", "offers", "monitored", "baseline", "by_size"] },
   ),
   CopyChecked: fc.oneof(
     fc.record(
@@ -1002,9 +1003,10 @@ const arbModel = fc.letrec<{
       offers: tie("CopyOffers"),
       monitored: fc.boolean(),
       baseline: fc.boolean(),
+      by_size: fc.boolean(),
       new: fc.boolean(),
     },
-    { requiredKeys: ["state_since", "title", "shape", "last_change", "id", "arr", "holds", "alt_titles", "seadex", "releases", "scope", "state_seq", "al_id", "version", "item", "offers", "monitored", "baseline", "new"] },
+    { requiredKeys: ["state_since", "title", "shape", "last_change", "id", "arr", "holds", "alt_titles", "seadex", "releases", "scope", "state_seq", "al_id", "version", "item", "offers", "monitored", "baseline", "by_size", "new"] },
   ),
   LibraryCounts: fc.record(
     {

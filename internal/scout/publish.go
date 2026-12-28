@@ -206,7 +206,7 @@ func judgedCopy(cv *audit.CopyVerdict, o *compare.Outcome) view.Copy {
 		Verdict: string(cv.Verdict), Qualifier: string(cv.Qualifier), Withheld: cv.Withheld.String(),
 		Action: string(wire.ActionNoneNotJudged), MatchedBy: matchedBy(m),
 		Holds: holds(cv),
-		Scope: scopeOf(cv),
+		Scope: scopeOf(cv), BySize: cv.BySize,
 	}
 	if cv.Verdict == audit.VerdictUnattributed {
 		j.PlaceCause = string(wire.PlaceNotPlaced)

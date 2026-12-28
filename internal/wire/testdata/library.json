@@ -86,6 +86,7 @@
       },
       "monitored": true,
       "baseline": false,
+      "by_size": false,
       "new": true
     },
     {
@@ -113,6 +114,7 @@
       },
       "monitored": false,
       "baseline": false,
+      "by_size": false,
       "new": false
     }
   ],

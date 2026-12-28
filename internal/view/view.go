@@ -152,7 +152,9 @@ type Judged struct {
 	Scope       Scope          `json:"scope,omitzero"`
 	Holds       Holds          `json:"holds,omitzero"`
 	StaleInputs store.Millis   `json:"stale_inputs,omitempty"`
-	Monitored   bool           `json:"monitored,omitempty"`
+	// BySize marks a verdict the exact file sizes gave, not the groups' names.
+	BySize    bool `json:"by_size,omitempty"`
+	Monitored bool `json:"monitored,omitempty"`
 }
 
 // Copy is one copy as the view holds it. Put sets StateSince, StateSeq,
@@ -224,6 +226,9 @@ func stateLine(tx *store.Tx, k Key, r *copyRow) {
 	}
 	args = append(args, "title", logattr.Text(r.Title), "action", j.Action,
 		"recommended_group", logattr.Text(j.RecommendedGroup()), "held_group", logattr.Texts(slices.Sorted(slices.Values(j.Holds.Groups))))
+	if j.BySize {
+		args = append(args, "by_size", true)
+	}
 	tx.Line(level, "copy state changed", args...)
 }
 

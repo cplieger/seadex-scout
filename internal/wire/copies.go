@@ -29,7 +29,8 @@ type Entry struct {
 // carries HiddenReason and no judgement; a judged or kept copy carries its
 // Verdict and Action. KeptFrom is set on a kept copy, StaleInputs when the
 // judgement read a stored SeaDex catalogue older than the pass. Grab is the
-// copy's current grab.
+// copy's current grab. BySize says that the exact sizes of the files told which
+// release the copy holds, so its group can be the one SeaDex recommends.
 type Copy struct {
 	StateSince   time.Time       `json:"state_since"`
 	KeptFrom     *time.Time      `json:"kept_from,omitempty"`
@@ -66,6 +67,7 @@ type Copy struct {
 	Offers       CopyOffers      `json:"offers"`
 	Monitored    bool            `json:"monitored"`
 	Baseline     bool            `json:"baseline"`
+	BySize       bool            `json:"by_size"`
 }
 
 // CopyOffers says which arr actions a copy offers now.

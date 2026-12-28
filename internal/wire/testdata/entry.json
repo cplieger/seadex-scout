@@ -97,7 +97,8 @@
         "search": false
       },
       "monitored": true,
-      "baseline": false
+      "baseline": false,
+      "by_size": false
     }
   ],
   "dismissals": [],

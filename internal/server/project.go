@@ -87,7 +87,7 @@ func projectCopy(k view.Key, c *view.Copy, alt []string, grab *wire.GrabRecord) 
 		Verdict: wire.Verdict(j.Verdict), Action: wire.Action(j.Action), ActionReason: j.ActionReason,
 		Tier: j.Tier, Filter: j.Filter, Withheld: j.Withheld, PlaceCause: wire.PlaceCause(j.PlaceCause),
 		Numbering: wire.Numbering(j.Numbering), OrderName: text(j.OrderName), MatchedBy: wire.MatchedBy(j.MatchedBy),
-		ReleaseKey: c.ReleaseKey(), Monitored: j.Monitored, AltTitles: lines(alt),
+		ReleaseKey: c.ReleaseKey(), Monitored: j.Monitored, BySize: j.BySize, AltTitles: lines(alt),
 		Scope: projectScope(&j.Scope), Holds: projectHolds(&j.Holds),
 		SeaDex: projectOffers(j.Offers), Releases: projectReleases(j.Feed),
 		Offers: offers(c), Grab: grab,

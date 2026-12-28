@@ -113,7 +113,11 @@ func (c *Comparer) silentOutcome(m *match.Match, heldAtBest bool) (NoAction, Fil
 	}
 	// Judged against every best, whatever keeps one out of recommended, so a copy
 	// on a best gets none_at_best rather than a code saying a better release exists.
-	every := align.Listing{Best: slices.Sorted(maps.Keys(revisions)), BestRevisions: revisions}
+	bests := slices.DeleteFunc(slices.Clone(m.Entry.Torrents), func(t seadex.Torrent) bool { return !t.IsBest })
+	every := align.Listing{
+		Best: slices.Sorted(maps.Keys(revisions)), BestRevisions: revisions,
+		BestSizes: classify.FileSizes(bests), Sizes: classify.FileSizes(m.Entry.Torrents),
+	}
 	ed := align.Decide(m.Item, m.AlignEntry(), &every)
 	if ed.Outcome == align.OutcomeAligned {
 		return NoneAtBest, ""

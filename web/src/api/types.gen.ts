@@ -486,7 +486,8 @@ export interface ConnectionsSettings {
  * carries HiddenReason and no judgement; a judged or kept copy carries its
  * Verdict and Action. KeptFrom is set on a kept copy, StaleInputs when the
  * judgement read a stored SeaDex catalogue older than the pass. Grab is the
- * copy's current grab.
+ * copy's current grab. BySize says that the exact sizes of the files told which
+ * release the copy holds, so its group can be the one SeaDex recommends.
  */
 export interface Copy {
   state_since: string;
@@ -524,6 +525,7 @@ export interface Copy {
   offers: CopyOffers;
   monitored: boolean;
   baseline: boolean;
+  by_size: boolean;
 }
 
 /** CopyDismissal is a dismissal in force on the copy it rides on. */
@@ -1110,6 +1112,7 @@ export interface LibraryCopy {
   offers: CopyOffers;
   monitored: boolean;
   baseline: boolean;
+  by_size: boolean;
   new: boolean;
 }
 

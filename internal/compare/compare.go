@@ -13,6 +13,7 @@ package compare
 import (
 	"cmp"
 	"log/slog"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,6 +22,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/align"
 	"github.com/cplieger/seadex-scout/internal/classify"
 	"github.com/cplieger/seadex-scout/internal/filter"
+	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/logattr"
 	"github.com/cplieger/seadex-scout/internal/match"
 	"github.com/cplieger/seadex-scout/internal/release"
@@ -190,12 +192,23 @@ type candidate struct {
 // compareOne compares one matched, in-library entry.
 func (c *Comparer) compareOne(m *match.Match) Outcome {
 	entry := &m.Entry
-	recommended := c.recommended(entry)
-	recGroups := groupSet(recommended)
-	// The daemon only distinguishes best-vs-not, so alt is nil: an on-disk
-	// unit lacking a recommended group reads as unlisted (not aligned).
-	listing := align.Listing{Best: recGroups, BestRevisions: bestRevisions(recommended)}
-	d := align.Decide(m.Item, m.AlignEntry(), &listing)
+	recommended, holdable := c.recommended(entry), c.holdable(entry)
+	// The daemon only distinguishes best-vs-not, so alt is nil: an on-disk unit
+	// told by its groups and lacking a recommended one reads as unlisted (not
+	// aligned).
+	listing := align.Listing{
+		Best: groupSet(recommended), BestRevisions: bestRevisions(recommended),
+		// A held best counts whatever its tracker, so the sizes are every holdable
+		// best's, here as in held.
+		BestSizes: classify.FileSizes(torrentsOf(holdable)), Sizes: listedSizes(entry, holdable),
+		BestEpisodes: classify.EpisodeSpans(torrentsOf(recommended)),
+	}
+	holding := listing
+	holding.Best, holding.BestRevisions = groupSet(holdable), bestRevisions(holdable)
+	d, held := align.Decide(m.Item, m.AlignEntry(), &listing), align.Decide(m.Item, m.AlignEntry(), &holding)
+	if held.PartlyBest {
+		d, listing, recommended = held, holding, withEpisodes(m.Item, &held, recommended)
+	}
 	o := Outcome{Arr: m.Arr, AniListID: entry.AniListID, Approx: d.Approx}
 	// The gate must stay ahead of the outcome switch: an offered kind linearizes
 	// to OutcomeUnverifiable, or to OutcomeNoBest on an empty best set, and that
@@ -224,16 +237,16 @@ func (c *Comparer) compareOne(m *match.Match) Outcome {
 	o.Options = c.options(m, &d, true)
 	heldAtBest := d.Outcome == align.OutcomeAligned
 	if !heldAtBest {
-		judged, held := c.judgedOutcome(m, &d)
-		heldAtBest = held
+		var judged align.Outcome
+		judged, heldAtBest = judgedOutcome(&d, &held)
 		switch judged {
 		case align.OutcomeAligned:
 		case d.Outcome:
-			o.Finding = c.finding(m, &d, recommended, recGroups, listing.BestRevisions)
+			o.Finding = c.finding(m, &d, &listing, recommended)
 		default:
 			doubt := d
 			doubt.Outcome = judged
-			o.Finding = c.finding(m, &doubt, recommended, recGroups, listing.BestRevisions)
+			o.Finding = c.finding(m, &doubt, &listing, recommended)
 		}
 	}
 	if o.Finding == nil {
@@ -244,8 +257,8 @@ func (c *Comparer) compareOne(m *match.Match) Outcome {
 
 // finding returns the judged copy's finding, or nil when there is nothing to
 // report.
-func (c *Comparer) finding(m *match.Match, d *align.Decision, recommended []candidate, recGroups []string, bestRevisions map[string]release.Revision) *Finding {
-	entry := &m.Entry
+func (c *Comparer) finding(m *match.Match, d *align.Decision, listing *align.Listing, recommended []candidate) *Finding {
+	entry, recGroups := &m.Entry, groupSet(recommended)
 	base := baseFinding(m, d)
 	listed, alt := c.listedGroups(entry)
 	base.AltGroups = alt
@@ -253,7 +266,7 @@ func (c *Comparer) finding(m *match.Match, d *align.Decision, recommended []cand
 	case align.OutcomeNoBest:
 		return emptyResult(entry, &base)
 	case align.OutcomeSuperseded:
-		pool := supersededPool(d, recommended, bestRevisions)
+		pool := supersededPool(d, recommended, listing.BestRevisions)
 		return sized(m, d, pool, supersededResult(entry, &base, pool))
 	case align.OutcomeUnverifiable:
 		fillBest(&base, recommended, recGroups)
@@ -264,7 +277,7 @@ func (c *Comparer) finding(m *match.Match, d *align.Decision, recommended []cand
 	case align.OutcomeDiverged:
 		f := betterResult(entry, &base, recommended, recGroups)
 		if f.Status == StatusBetter {
-			f.Tier = tierOf(m, recGroups, listed)
+			f.Tier = tierOf(m, listing, listed)
 		}
 		return sized(m, d, recommended, f)
 	default:
@@ -301,10 +314,8 @@ func (c *Comparer) recommended(entry *seadex.Entry) []candidate {
 // revision of a best counts only when no best can be announced, since a best
 // the copy does not hold is then still a better release. heldAtBest reports
 // that the copy holds one of those bests at its listed revision.
-func (c *Comparer) judgedOutcome(m *match.Match, d *align.Decision) (outcome align.Outcome, heldAtBest bool) {
-	holdable := c.holdable(&m.Entry)
-	listing := align.Listing{Best: groupSet(holdable), BestRevisions: bestRevisions(holdable)}
-	switch align.Decide(m.Item, m.AlignEntry(), &listing).Outcome {
+func judgedOutcome(d, held *align.Decision) (outcome align.Outcome, heldAtBest bool) {
+	switch held.Outcome {
 	case align.OutcomeAligned:
 		return align.OutcomeAligned, true
 	case align.OutcomeUnverifiable:
@@ -342,11 +353,37 @@ func (c *Comparer) holdable(entry *seadex.Entry) []candidate {
 // listing's revisions come from the same bests as its groups: the caller's
 // candidate set is the listing, and a torrent it did not pass cannot supersede.
 func bestRevisions(cands []candidate) map[string]release.Revision {
-	torrents := make([]seadex.Torrent, len(cands))
-	for i := range cands {
-		torrents[i] = cands[i].torrent
+	return classify.BestRevisions(torrentsOf(cands))
+}
+
+func torrentsOf(pool []candidate) []seadex.Torrent {
+	torrents := make([]seadex.Torrent, len(pool))
+	for i := range pool {
+		torrents[i] = pool[i].torrent
 	}
-	return classify.BestRevisions(torrents)
+	return torrents
+}
+
+// withEpisodes is the candidates of pool that surely have one of d's episodes: of a
+// season partly at best, another best release may be the one already held.
+func withEpisodes(item *library.Item, d *align.Decision, pool []candidate) []candidate {
+	var out []candidate
+	for i := range pool {
+		of := align.Listing{BestEpisodes: classify.EpisodeSpans(torrentsOf(pool[i : i+1]))}
+		if slices.ContainsFunc(d.Pairs, func(p align.Pair) bool { return of.HasEpisode(item, p) }) {
+			out = append(out, pool[i])
+		}
+	}
+	return out
+}
+
+// listedSizes is the size of every file of the entry's alts and of holdable. A
+// best the filters leave out is neither, so a copy of it is told by its group.
+func listedSizes(entry *seadex.Entry, holdable []candidate) map[int64]bool {
+	alts := slices.DeleteFunc(slices.Clone(entry.Torrents), func(t seadex.Torrent) bool { return t.IsBest })
+	sizes := classify.FileSizes(alts)
+	maps.Copy(sizes, classify.FileSizes(torrentsOf(holdable)))
+	return sizes
 }
 
 // tierOf decides Finding.Tier by judging the unit a second time, with every
@@ -355,8 +392,8 @@ func bestRevisions(cands []candidate) map[string]release.Revision {
 // because the alt rung can change the first one: an untagged (NOGRP) alt turns a
 // proven divergence into an unverifiable comparison, which would change the
 // emission.
-func tierOf(m *match.Match, recGroups, listed []string) findingTier {
-	listing := align.Listing{Best: recGroups, Alt: listed}
+func tierOf(m *match.Match, best *align.Listing, listed []string) findingTier {
+	listing := align.Listing{Best: best.Best, Alt: listed, BestSizes: best.BestSizes, Sizes: best.Sizes, BestEpisodes: best.BestEpisodes}
 	switch align.Decide(m.Item, m.AlignEntry(), &listing).Standing {
 	case align.StandingAlt:
 		return TierAlt

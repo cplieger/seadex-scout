@@ -185,12 +185,12 @@ func replacedBytes(m *match.Match, d *align.Decision, set []candidate) (int64, b
 		return 0, false
 	}
 	var files []int
-	switch d.Kind {
-	case align.ScopeMovie:
+	switch {
+	case d.Kind == align.ScopeMovie:
 		for id := range item.FileBytes {
 			files = append(files, id)
 		}
-	case align.ScopeSeason:
+	case d.Kind == align.ScopeSeason, d.PartlyBest && d.Season > 0:
 		if slices.Contains(m.SiblingSeasons, d.Season) {
 			return 0, false
 		}
@@ -275,7 +275,7 @@ func (c *seasonCover) add(s payload.EpisodeSpan) bool {
 		e := n
 		if s.Season == payload.AbsoluteSeason {
 			var ok bool
-			if e, ok = absoluteEpisode(c.item, c.season, n); !ok {
+			if e, ok = c.item.AbsoluteEpisode(c.season, n); !ok {
 				return false
 			}
 		}
@@ -287,26 +287,6 @@ func (c *seasonCover) add(s payload.EpisodeSpan) bool {
 		c.touched[ep.File] = true
 	}
 	return true
-}
-
-// absoluteEpisode is the season-relative number of the one episode of the
-// series whose absolute number is n. ok is false when none or several carry
-// n, or the one that does sits outside season: Sonarr numbers episodes per
-// season, so n itself is never a key into season's episodes.
-func absoluteEpisode(item *library.Item, season, n int) (int, bool) {
-	found, ok := 0, false
-	for s, eps := range item.SeasonEpisodes {
-		for e, ep := range eps {
-			if ep.Absolute != n {
-				continue
-			}
-			if ok || s != season {
-				return 0, false
-			}
-			found, ok = e, true
-		}
-	}
-	return found, ok
 }
 
 // fileCovered reports whether every episode file holds is in covered, so

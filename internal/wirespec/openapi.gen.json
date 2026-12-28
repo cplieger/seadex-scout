@@ -957,6 +957,9 @@
           "baseline": {
             "type": "boolean"
           },
+          "by_size": {
+            "type": "boolean"
+          },
           "filter": {
             "type": "string"
           },
@@ -1086,7 +1089,8 @@
           "item",
           "offers",
           "monitored",
-          "baseline"
+          "baseline",
+          "by_size"
         ],
         "type": "object"
       },
@@ -2796,6 +2800,9 @@
           "baseline": {
             "type": "boolean"
           },
+          "by_size": {
+            "type": "boolean"
+          },
           "dismissal": {
             "$ref": "#/components/schemas/CopyDismissal"
           },
@@ -2932,6 +2939,7 @@
           "offers",
           "monitored",
           "baseline",
+          "by_size",
           "new"
         ],
         "type": "object"

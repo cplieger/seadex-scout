@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/cplieger/seadex-scout/internal/library"
+	"github.com/cplieger/seadex-scout/internal/payload"
 	"github.com/cplieger/seadex-scout/internal/release"
 )
 
@@ -26,7 +27,8 @@ const (
 	// be determined", not "nothing is known") and a placeholder whose file
 	// state could not be read at all (library.Item.Comparable false).
 	StandingUnverified
-	// StandingBest means a known best group is proven present on the scoped
+	// StandingBest means a known best group, or by its files' sizes a best release,
+	// is proven present on the scoped
 	// unit at a revision at least as new as the one SeaDex lists, or with
 	// revision evidence missing on either side.
 	StandingBest
@@ -121,8 +123,16 @@ type Listing struct {
 	// best group (classify.BestRevisions). A group missing from it reads as an
 	// unknown revision, which never claims an upgrade.
 	BestRevisions map[string]release.Revision
-	Best          []string
-	Alt           []string
+	// BestSizes holds the size of every file of the best releases, and Sizes that
+	// of every release the unit may be told as (classify.FileSizes). They decide
+	// ahead of the groups (sizeStanding).
+	BestSizes map[int64]bool
+	Sizes     map[int64]bool
+	// BestEpisodes is the episodes the best releases surely have a file for
+	// (classify.EpisodeSpans).
+	BestEpisodes []payload.EpisodeSpan
+	Best         []string
+	Alt          []string
 }
 
 // Decision is the shared comparison decision for one matched (item, record):
@@ -143,8 +153,8 @@ type Decision struct {
 	// aggregates.
 	SupersededGroups []string
 	SupersededHeld   map[string]release.Revision
-	// Pairs and MissingPairs are set only for ScopeEpisodes: the placed
-	// episodes judged, sorted, and those of them with no file. Episodes and
+	// Pairs and MissingPairs are set only for ScopeEpisodes: the episodes
+	// judged, sorted, and the entry's placed ones with no file. Episodes and
 	// MissingEpisodes are their episode numbers when every pair is in Season.
 	Pairs           []Pair
 	MissingPairs    []Pair
@@ -168,6 +178,11 @@ type Decision struct {
 	Withheld WithholdReason
 	Approx   bool
 	NoBest   bool
+	// BySize reports that file sizes decided the Standing, not the groups' names.
+	BySize bool
+	// PartlyBest reports that the unit's other files are from a best release: the
+	// decision is about the rest, on ScopeEpisodes with their Pairs and Groups.
+	PartlyBest bool
 }
 
 // Decide resolves the one comparison decision the daemon's compare pass and the
@@ -221,23 +236,55 @@ func Decide(item *library.Item, e *Entry, listing *Listing) Decision {
 		// conservatively: best only when every filed season provenly carries a best group.
 		s := summarizeWholeSeries(item, listing, e.SiblingSeasons, e.Seasons)
 		d.Groups, d.Approx, d.Held = s.Groups, s.Approx, seasonsHeld(item, s.seasons)
+		if d.Standing, d.BySize = seriesBySize(item, s.seasons, listing); d.BySize {
+			break
+		}
 		d.Standing = wholeSeriesStanding(&s)
 		if d.Standing == StandingBestSuperseded {
 			d.setSuperseded(s.superseded, s.held, listing)
 		}
 	default:
-		// Cloned at the edge: scope() takes the single-unit groups verbatim from
-		// the library snapshot a concurrent daemon cycle owns and rebuilds, so
-		// the exported Decision must not be a window into it.
-		d.Groups, d.Approx, d.Held = slices.Clone(scoped.Groups), scoped.Approx, scoped.Held.clone()
-		var behind []string
-		d.Standing, behind = unitStanding(&scoped, listing)
-		if d.Standing == StandingBestSuperseded {
-			d.setSuperseded(behind, scoped.Revisions, listing)
-		}
+		d.judgeUnit(item, &scoped, listing)
 	}
-	d.Outcome = outcomeOf(d.Standing, len(d.Groups), d.NoBest)
+	groups := len(d.Groups)
+	if d.BySize || d.PartlyBest {
+		// Each file is told by itself, however many groups made them.
+		groups = 1
+	}
+	d.Outcome = outcomeOf(d.Standing, groups, d.NoBest)
 	return d
+}
+
+// judgeUnit judges a single unit whole, then again on its other files when it is
+// partly at best (upgradable). A series in another episode order stays whole: the
+// numbers in a release's names are not its own.
+func (d *Decision) judgeUnit(item *library.Item, scoped *scopeResult, listing *Listing) {
+	d.judgeFiles(item, scoped, listing)
+	if d.Standing != StandingBest || d.BySize || d.Translated != nil {
+		return
+	}
+	if rest, ok := upgradable(item, scoped, listing); ok {
+		missing := d.MissingPairs
+		d.PartlyBest, d.Kind = true, rest.Kind
+		d.setPairs(rest.Pairs, missing)
+		d.judgeFiles(item, &rest, listing)
+	}
+}
+
+// judgeFiles sets what the files of a unit say: their sizes, else their groups.
+func (d *Decision) judgeFiles(item *library.Item, scoped *scopeResult, listing *Listing) {
+	// Cloned at the edge: scope() takes the single-unit groups verbatim from
+	// the library snapshot a concurrent daemon cycle owns and rebuilds, so
+	// the exported Decision must not be a window into it.
+	d.Groups, d.Approx, d.Held = slices.Clone(scoped.Groups), scoped.Approx, scoped.Held.clone()
+	if d.Standing, d.BySize = unitBySize(item, &scoped.Held, listing); d.BySize {
+		return
+	}
+	var behind []string
+	d.Standing, behind = unitStanding(scoped, listing)
+	if d.Standing == StandingBestSuperseded {
+		d.setSuperseded(behind, scoped.Revisions, listing)
+	}
 }
 
 // Withholding names why Decide withholds e's comparison on item, WithheldNone

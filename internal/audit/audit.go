@@ -12,6 +12,7 @@ import (
 	"github.com/cplieger/seadex-scout/internal/release"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/tagfilter"
+	"slices"
 )
 
 // Verdict is the SeaDex-alignment classification of a library item's release.
@@ -112,6 +113,8 @@ type CopyVerdict struct {
 	Withheld align.WithholdReason
 	Scope    align.ScopeKind
 	Season   int
+	// BySize marks a verdict the exact file sizes gave, not the groups' names.
+	BySize bool
 }
 
 // Verdicts is the verdict per copy: one per in-library match, then one per
@@ -172,8 +175,12 @@ func uncoveredItems(snap *library.Snapshot, idx *mapping.Index, covered map[stri
 // (align.Decide) over the entry's listed groups, and render it as verdict and
 // qualifier.
 func (a *Auditor) assess(m *match.Match) CopyVerdict {
-	best, alt := a.listedSets(&m.Entry)
-	listing := align.Listing{Best: best, Alt: alt, BestRevisions: classify.BestRevisions(m.Entry.Torrents)}
+	best, alt, bests, alts := a.listedSets(&m.Entry)
+	listing := align.Listing{
+		Best: best, Alt: alt, BestRevisions: classify.BestRevisions(m.Entry.Torrents),
+		BestSizes: classify.FileSizes(bests), Sizes: classify.FileSizes(slices.Concat(bests, alts)),
+		BestEpisodes: classify.EpisodeSpans(bests),
+	}
 	d := align.Decide(m.Item, m.AlignEntry(), &listing)
 	// align.Decision.Groups is caller-owned, so the verdict takes it without cloning.
 	return CopyVerdict{
@@ -181,7 +188,7 @@ func (a *Auditor) assess(m *match.Match) CopyVerdict {
 		Verdict:   verdictFor(&d, !m.Item.Comparable()),
 		Qualifier: rowQualifier(&m.Entry, &d, a.announceableBest(&m.Entry)),
 		Groups:    d.Groups, Pairs: d.Pairs,
-		Held: d.Held, Withheld: d.Withheld, Scope: d.Kind, Season: d.Season,
+		Held: d.Held, Withheld: d.Withheld, Scope: d.Kind, Season: d.Season, BySize: d.BySize,
 	}
 }
 
@@ -265,10 +272,10 @@ func holdsOrMayHold(d *align.Decision) bool {
 }
 
 // listedSets returns the distinct normalized groups of the entry's best and alt
-// torrents, the verdict's two rungs, whatever their tracker, link or the
-// AnimeBytes toggle: trackers decide what is announced, never what a copy
-// holds. Only a best the report tag policy excludes leaves the best rung.
-func (a *Auditor) listedSets(entry *seadex.Entry) (best, alt []string) {
+// torrents, the verdict's two rungs, and those torrents, whatever their tracker,
+// link or the AnimeBytes toggle: trackers decide what is announced, never what
+// a copy holds. Only a best the report tag policy excludes leaves the best rung.
+func (a *Auditor) listedSets(entry *seadex.Entry) (best, alt []string, bests, alts []seadex.Torrent) {
 	bestSeen, altSeen := map[string]struct{}{}, map[string]struct{}{}
 	for i := range entry.Torrents {
 		t := &entry.Torrents[i]
@@ -276,11 +283,13 @@ func (a *Auditor) listedSets(entry *seadex.Entry) (best, alt []string) {
 		switch {
 		case !t.IsBest:
 			addUnique(altSeen, &alt, g)
+			alts = append(alts, *t)
 		case !a.tags.Excludes(t.Tags, tagfilter.SurfaceReport):
 			addUnique(bestSeen, &best, g)
+			bests = append(bests, *t)
 		}
 	}
-	return best, alt
+	return best, alt, bests, alts
 }
 
 // announceableBest reports whether any listed best can be announced: kept by
