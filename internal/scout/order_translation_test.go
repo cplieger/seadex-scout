@@ -378,6 +378,17 @@ func TestJudgeExcludesATranslatedSpecial(t *testing.T) {
 	}
 }
 
+// TestAnUnreadOrderKeepsTheLastAnswer: with the episode list of a series in another
+// order unread nothing is placed in it, so its copy stays as it was, also when
+// Sonarr's AniList ids name another entry.
+func TestAnUnreadOrderKeepsTheLastAnswer(t *testing.T) {
+	item := library.Item{Arr: library.ArrSonarr, ArrID: 7, HasFile: true, Order: &library.Order{Type: "dvd"}, AniListIDs: []int{999}, SeasonGroups: map[int][]string{1: {"mtbb"}}}
+	m := match.Match{Item: &item, Arr: item.Arr, Entry: seadex.Entry{AniListID: 5}, Record: mapping.Record{AniListID: 5, SeasonKind: mapping.SeasonPresent, SeasonTvdb: 1}}
+	if !partial(&m) {
+		t.Error("the copy is judged, want it kept as last judged")
+	}
+}
+
 // TestPublishLogsACopyNotPlacedInSeriesOrder pins the order diagnostic: each
 // publish write of a copy its order does not place logs one DEBUG line after
 // the commit, and a placed copy logs none.

@@ -60,6 +60,8 @@ func bookSeries(sonarrHasIDs bool) library.Item {
 // regular season is no special, and a copy that does not translate falls back
 // to animap's aired placement, the only one known.
 func TestMatchSpecialsOffReadsTheTranslatedPairs(t *testing.T) {
+	unread := bookSeries(true)
+	unread.EpisodeTVDB, unread.Listed = nil, nil
 	for _, tc := range []struct {
 		name       string
 		item       library.Item
@@ -67,6 +69,7 @@ func TestMatchSpecialsOffReadsTheTranslatedPairs(t *testing.T) {
 	}{
 		{name: "translated to Book S4", item: bookSeries(true), wantHidden: false},
 		{name: "not translated, Sonarr lacking the ids", item: bookSeries(false), wantHidden: true},
+		{name: "its episode list not read", item: unread, wantHidden: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			snap := &library.Snapshot{Items: []library.Item{tc.item}}
@@ -76,6 +79,27 @@ func TestMatchSpecialsOffReadsTheTranslatedPairs(t *testing.T) {
 				t.Errorf("hidden = %v (%q), want hidden for specials off: %v", hidden, reason, tc.wantHidden)
 			}
 		})
+	}
+}
+
+// TestAFilmIsJudgedInTheSeriesThatHoldsItInAnotherOrder: animap places the film on a
+// season-0 episode by its TVDB id alone, and Book order has it in season 4. Both
+// copies are judged, the film in Radarr too.
+func TestAFilmIsJudgedInTheSeriesThatHoldsItInAnotherOrder(t *testing.T) {
+	rec := monogatariSpecial
+	rec.TmdbMovies = []int{600}
+	idx := mapping.NewIndex(mapping.Source{
+		Records: []mapping.Record{rec},
+		Mappings: map[int]mapping.Mapping{rec.AniDBID: {
+			Placements: monogatariPlacements[:1], PlacementsTvdb: monogatariTvdb,
+		}},
+	})
+	snap := &library.Snapshot{Items: []library.Item{
+		bookSeries(true), {Arr: library.ArrRadarr, ArrID: 6, TmdbID: 600, HasFile: true, Groups: []string{"mtbb"}},
+	}}
+	res := New(Config{AniList: &countingAniList{}}).Match(t.Context(), []seadex.Entry{{AniListID: rec.AniListID}}, snap, idx, Memo{})
+	if len(res.Matches) != 2 || len(res.Hidden) != 0 {
+		t.Errorf("matches %+v, hidden %+v, want both copies", res.Matches, res.Hidden)
 	}
 }
 

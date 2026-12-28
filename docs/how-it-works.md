@@ -125,17 +125,18 @@ One group can have several releases of a show, such as a web release and a later
 - Every file has the size of a file in a release SeaDex marks best: you are at best. The files can come from several releases.
 - Every file has the size of a file in another listed release: you have an alternative, also when the best release is by the same group. That needs a size for every file of the entry's alternatives and of its best releases, less those your filters leave out. A best release on AnimeBytes counts here with AnimeBytes off too.
 
-In every other case the group's name decides, and an item is aligned when a recommended release group is already on it. That happens when some files are from a best release and some from another one, when a file was changed after the download, when SeaDex lists no sizes, or when Sonarr ties one of the series' files to no episode. For a series compared as a whole, the sizes decide only when they tell the release of every season, and one season with an alternative then makes the series an alternative.
+In every other case the group's name decides, and an item is aligned when a recommended release group is already on it, unless some episodes of its season could be better, as described below. That happens when some files are from a best release and some from another one, when a file was changed after the download, when SeaDex lists no sizes, or when Sonarr ties one of the series' files to no episode. For a series compared as a whole, the sizes decide only when they tell the release of every season, and one season with an alternative then makes the series an alternative.
 
-A season can hold files of a best release beside files of another one. seadex-scout then looks at each file, also for an entry compared on its own episodes. A file is at best when its size or its group is that of a best release. When the best releases have every episode of the other files, those episodes could be better. The finding and the report row then name them, such as `S01E01-E13`, and give the group and the verdict of their files alone.
+A season can hold files of a best release beside files of another one. seadex-scout then looks at each file, also for an entry compared on its own episodes. The size decides first, as above, and then the group, so a file is at best when it has the size of one in a best release, or a size SeaDex does not list and the group of a best release. When one best release you can get has every episode of the other files, those episodes could be better. The finding and the report row then name them, such as `S01E01-E13`, with the group and the verdict of their files alone, and the finding links only the best releases that have all of them. One file from a release SeaDex does not list makes that verdict unlisted, and one that may be from an alternative without a group name makes it unverified.
 
 In doubt, the season stays at best. That happens in these cases:
 
-- One of those episodes is in no best release. A release counts only when every episode file has a clear number in its name, no number comes twice, and all are of one season. Specials beside them do not matter.
-- The size or the group of one of the other files is unknown.
+- No best release you can get has all of those episodes. A release counts only when every episode file has a clear number in its name, all numbers are of one kind, such as `S01E05` or `- 05`, and no two different files share one. A release SeaDex marks broken or incomplete does not count.
+- The best release counts its episodes without a season, such as `- 14`, and that number can mean another episode of the season or the entry.
+- The size or the group of one of the other files is unknown, or the file also holds an episode that is not part of the entry.
 - Sonarr ties one of the series' files to no episode.
-
-A finding needs best releases you can get for all of those episodes. The report row does not.
+- Sonarr numbers the series in another episode order than the aired one.
+- The entry is compared on its whole season, and the map places another entry on that season too.
 
 A best release counts as on an item whatever tracker carries it, and whether or not seadex-scout can link it: the tracker decides only what you are told about.
 

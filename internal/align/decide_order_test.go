@@ -208,6 +208,57 @@ func TestDecideLeavesAnUntranslatedOrderUnplaced(t *testing.T) {
 	}
 }
 
+// TestAnotherOrderIsAtBestOnlyWhereEverySeasonIs: an entry over two seasons of the
+// series' own order, the second held from another group.
+func TestAnotherOrderIsAtBestOnlyWhereEverySeasonIs(t *testing.T) {
+	listed := []align.SeriesEpisode{{Season: 1, Episode: 1, TVDBID: 11}, {Season: 1, Episode: 2, TVDBID: 12}, {Season: 2, Episode: 1, TVDBID: 21}, {Season: 2, Episode: 2, TVDBID: 22}}
+	entry := &align.Entry{Record: &mapping.Record{AniListID: 7, TvdbID: 1, SeasonKind: mapping.SeasonAbsent}, AniListID: 7, Placements: []mapping.Placement{
+		{Season: 1, Episode: 1, TVDBID: 11}, {Season: 1, Episode: 2, TVDBID: 21},
+	}}
+	for name, tc := range map[string]struct {
+		second string
+		want   align.Outcome
+	}{"both from the best group": {"best", align.OutcomeAligned}, "the second from another": {"other", align.OutcomeMixed}} {
+		t.Run(name, func(t *testing.T) {
+			item := orderSeries(listed, bookOrder, "best", align.Pair{Season: 1, Episode: 1}, align.Pair{Season: 2, Episode: 1})
+			item.Listed[2][1], item.SeasonGroups[2] = library.ListedEpisode{Group: tc.second, HasFile: true}, []string{tc.second}
+			if d := align.Decide(&item, entry, &align.Listing{Best: []string{"best"}}); d.Outcome != tc.want {
+				t.Errorf("outcome %v, standing %v, groups %v, want outcome %v", d.Outcome, d.Standing, d.Groups, tc.want)
+			}
+		})
+	}
+}
+
+// TestASeasonWithAnUnreadFileIsNotEmpty: Sonarr lists a file on the season without
+// sending it, so the walk leaves the season out of the listing.
+func TestASeasonWithAnUnreadFileIsNotEmpty(t *testing.T) {
+	f := loadOrders(t)
+	item := orderSeries(f.listing(t, "monogatari-book"), bookOrder, "best", run(2, 1, 3)...)
+	delete(item.Listed, 3)
+	d := align.Decide(&item, orderEntry(f, t, "11597", seasonRecord(11597, 2)), &align.Listing{Best: []string{"best"}})
+	if d.Outcome != align.OutcomeUnverifiable {
+		t.Errorf("outcome %v, want unverifiable, not a season without files", d.Outcome)
+	}
+}
+
+// TestAnotherEntrysSeriesIsWithheldBeforeItIsPlaced: Sonarr links the series to
+// another AniList entry, so an entry its order cannot place is not asked about, as
+// long as its episode list was read.
+func TestAnotherEntrysSeriesIsWithheldBeforeItIsPlaced(t *testing.T) {
+	f := loadOrders(t)
+	item := orderSeries(f.listing(t, "monogatari-book"), bookOrder, "best", run(1, 1, 12)...)
+	item.AniListIDs = []int{5081}
+	entry := &align.Entry{Record: &mapping.Record{AniListID: 9, TvdbID: 102261, SeasonKind: mapping.SeasonAbsent}, AniListID: 9}
+	d := align.Decide(&item, entry, &align.Listing{Best: []string{"best"}})
+	if d.Outcome != align.OutcomeWithheld || d.Withheld != align.WithheldAniList || d.Kind != align.ScopeWholeSeries || d.Translated != nil {
+		t.Errorf("outcome %v, withheld %v, %v, translated %+v, want the whole series withheld for its AniList ids", d.Outcome, d.Withheld, d.Kind, d.Translated)
+	}
+	item.EpisodeTVDB = nil
+	if d := align.Decide(&item, entry, &align.Listing{Best: []string{"best"}}); d.Outcome != align.OutcomeUnverifiable {
+		t.Errorf("with the episode list unread: outcome %v, want unverifiable", d.Outcome)
+	}
+}
+
 // TestDecideJudgesAnUnreadOrderAsAPlaceholder pins that a series in another
 // order whose episode list is unread cannot translate: it is unverified,
 // with no translation, as an aired-order placeholder is.

@@ -128,11 +128,11 @@ type Listing struct {
 	// ahead of the groups (sizeStanding).
 	BestSizes map[int64]bool
 	Sizes     map[int64]bool
-	// BestEpisodes is the episodes the best releases surely have a file for
-	// (classify.EpisodeSpans).
-	BestEpisodes []payload.EpisodeSpan
-	Best         []string
-	Alt          []string
+	// Downloads holds, for each release that could be recommended, the episodes it
+	// surely has a file for (classify.EpisodeSpans); its order is the caller's.
+	Downloads [][]payload.EpisodeSpan
+	Best      []string
+	Alt       []string
 }
 
 // Decision is the shared comparison decision for one matched (item, record):
@@ -145,6 +145,9 @@ type Decision struct {
 	// the whole-series union - and is always owned by the caller: Decide never
 	// returns a slice aliasing the library snapshot, whichever branch fired.
 	Groups []string
+	// From is set only with PartlyBest: the places in Listing.Downloads of the
+	// releases that have every one of Pairs.
+	From []int
 	// SupersededGroups, SupersededHeld, HeldRevision and ListedRevision are set
 	// only for StandingBestSuperseded: the sorted normalized best groups held at
 	// an older revision, each one's held revision as Decide compared it, the
@@ -196,16 +199,16 @@ type Decision struct {
 func Decide(item *library.Item, e *Entry, listing *Listing) Decision {
 	noBest := len(listing.Best) == 0
 	t := Translate(item, e)
-	if t != nil && t.Cause != Placed {
-		return Decision{Kind: ScopeEpisodes, Standing: StandingUnverified, Outcome: OutcomeNotPlaced, Translated: t, NoBest: noBest}
-	}
 	if reason := withholding(item, e, t); reason != WithheldNone {
-		d := Decision{Outcome: OutcomeWithheld, Withheld: reason, NoBest: noBest, Translated: t}
+		d := Decision{Outcome: OutcomeWithheld, Withheld: reason, NoBest: noBest}
 		d.Kind, d.Season = RecordSeason(e.Record)
-		if t != nil {
-			d.Kind, d.Season = t.Kind, t.Season
+		if t != nil && t.Cause == Placed {
+			d.Kind, d.Season, d.Translated = t.Kind, t.Season, t
 		}
 		return d
+	}
+	if t != nil && t.Cause != Placed {
+		return Decision{Kind: ScopeEpisodes, Standing: StandingUnverified, Outcome: OutcomeNotPlaced, Translated: t, NoBest: noBest}
 	}
 	scoped, known := scope(item, e.Record, e.Specials, e.Episodes), !OrderUnread(item)
 	if t != nil {
@@ -233,7 +236,7 @@ func Decide(item *library.Item, e *Entry, listing *Listing) Decision {
 	case scoped.Kind == ScopeWholeSeries:
 		d.judgeSeries(item, e, listing)
 	default:
-		d.judgeUnit(item, &scoped, listing)
+		d.judgeUnit(item, e, &scoped, listing)
 	}
 	groups := len(d.Groups)
 	if d.BySize || d.PartlyBest {
@@ -260,24 +263,11 @@ func (d *Decision) judgeSeries(item *library.Item, e *Entry, listing *Listing) {
 	}
 }
 
-// judgeUnit judges a single unit whole, then again on its other files when it is
-// partly at best (upgradable). A series in another episode order stays whole: the
-// numbers in a release's names are not its own.
-func (d *Decision) judgeUnit(item *library.Item, scoped *scopeResult, listing *Listing) {
-	d.judgeFiles(item, scoped, listing)
-	if d.Standing != StandingBest || d.BySize || d.Translated != nil {
-		return
-	}
-	if rest, ok := upgradable(item, scoped, listing); ok {
-		missing := d.MissingPairs
-		d.PartlyBest, d.Kind = true, rest.Kind
-		d.setPairs(rest.Pairs, missing)
-		d.judgeFiles(item, &rest, listing)
-	}
-}
-
-// judgeFiles sets what the files of a unit say: their sizes, else their groups.
-func (d *Decision) judgeFiles(item *library.Item, scoped *scopeResult, listing *Listing) {
+// judgeUnit judges a single unit by its files' sizes, else by their groups. One its
+// groups put at best is judged on its other files when they are upgradable; not a
+// season another entry also maps, since they can be that entry's, and not a series in
+// another order, whose numbers are not those in a release's names.
+func (d *Decision) judgeUnit(item *library.Item, e *Entry, scoped *scopeResult, listing *Listing) {
 	// Cloned at the edge: scope() takes the single-unit groups verbatim from
 	// the library snapshot a concurrent daemon cycle owns and rebuilds, so
 	// the exported Decision must not be a window into it.
@@ -287,9 +277,38 @@ func (d *Decision) judgeFiles(item *library.Item, scoped *scopeResult, listing *
 	}
 	var behind []string
 	d.Standing, behind = unitStanding(scoped, listing)
-	if d.Standing == StandingBestSuperseded {
+	switch {
+	case d.Standing == StandingBestSuperseded:
 		d.setSuperseded(behind, scoped.Revisions, listing)
+		return
+	case d.Standing != StandingBest, d.Kind == ScopeSeason && slices.Contains(e.SiblingSeasons, d.Season):
+		return
+	case d.Translated != nil:
+		d.Standing = seasonsStanding(item, scoped.Held.Episodes, listing)
+		return
 	}
+	if up, ok := upgradable(item, scoped, listing); ok {
+		missing := d.MissingPairs
+		d.PartlyBest, d.From, d.Standing, d.BySize = true, up.from, up.standing, up.bySize
+		d.Kind, d.Groups, d.Held = up.scoped.Kind, up.scoped.Groups, up.scoped.Held.clone()
+		d.setPairs(up.scoped.Pairs, missing)
+	}
+}
+
+// seasonsStanding is the standing of an entry its groups put at best whose placed
+// episodes can lie in several seasons: that of the first season holding no best group,
+// since one season at best says nothing of the others.
+func seasonsStanding(item *library.Item, held []Pair, listing *Listing) Standing {
+	for len(held) > 0 {
+		season := held[0].Season
+		of := slices.DeleteFunc(slices.Clone(held), func(p Pair) bool { return p.Season != season })
+		held = slices.DeleteFunc(slices.Clone(held), func(p Pair) bool { return p.Season == season })
+		part, _ := episodesScope(item, of)
+		if standing, _ := unitStanding(&part, listing); standing != StandingBest && standing != StandingBestSuperseded {
+			return standing
+		}
+	}
+	return StandingBest
 }
 
 // Withholding names why Decide withholds e's comparison on item, WithheldNone
@@ -298,7 +317,8 @@ func (d *Decision) judgeFiles(item *library.Item, scoped *scopeResult, listing *
 // series metadata a failed placeholder keeps, so they hold there too, except
 // that an entry placed on episodes of its season is not withheld on a
 // placeholder: the listing it lacks could place it on part of the season,
-// which is exempt. A copy its series' order does not place is never withheld.
+// which is exempt. A copy its series' order does not place is withheld as its aired
+// placement would be, and one whose order is unread is not.
 func Withholding(item *library.Item, e *Entry) WithholdReason {
 	return withholding(item, e, Translate(item, e))
 }
@@ -306,11 +326,11 @@ func Withholding(item *library.Item, e *Entry) WithholdReason {
 // withholding is Withholding over t, item's Translate.
 func withholding(item *library.Item, e *Entry, t *Translation) WithholdReason {
 	switch {
-	case !aniListExcludes(item, e.AniListID):
+	case !aniListExcludes(item, e.AniListID), OrderUnread(item):
 		return WithheldNone
 	case t != nil && t.Cause == Placed && t.Kind == ScopeSeason:
 		return WithheldAniList
-	case t != nil:
+	case t != nil && t.Cause == Placed:
 		return WithheldNone
 	}
 	switch scope(item, e.Record, e.Specials, e.Episodes).Kind {

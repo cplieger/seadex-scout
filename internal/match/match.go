@@ -79,16 +79,20 @@ func (m *Match) InLibrary() bool { return m.Item != nil }
 // Special reports whether the copy is a special: a Sonarr copy that lands
 // only on season 0, read on its translated pairs for a series in another
 // order that places it (align.Translation.Special), else on its record
-// (mapping.Record.SonarrSpecial). A Radarr copy and a title-fallback match
-// never are.
+// (mapping.Record.SonarrSpecial). A Radarr copy, a title-fallback match and a
+// series whose other order could not be read (align.OrderUnread) never are.
 func (m *Match) Special() bool {
 	if m.Arr != library.ArrSonarr {
 		return false
 	}
-	if t := m.translation(); t != nil && t.Cause == align.Placed {
-		return t.Special()
+	switch {
+	case m.translates():
+		return m.translation().Special()
+	case m.InLibrary() && align.OrderUnread(m.Item):
+		return false
+	default:
+		return m.Record.SonarrSpecial()
 	}
-	return m.Record.SonarrSpecial()
 }
 
 // SpecialsUnknown reports whether the entry is placed on season-0 episodes of
@@ -103,6 +107,12 @@ func (m *Match) SpecialsUnknown() bool {
 		return slices.ContainsFunc(t.Pairs, func(p align.Pair) bool { return p.Season == 0 })
 	}
 	return len(m.Specials) > 0
+}
+
+// translates reports whether the copy is placed by its translation.
+func (m *Match) translates() bool {
+	t := m.translation()
+	return t != nil && t.Cause == align.Placed
 }
 
 // translation is the copy's align.Translate, nil out of the library.
@@ -456,7 +466,7 @@ func (r *matchRun) keptSonarr(radarr, sonarr *Match) *Match {
 		return nil
 	// A film's series is a copy only where the map places the film on some
 	// unit of it: otherwise the series' other files would be judged as its own.
-	case radarr != nil && !align.PlacedInSeries(sonarr.AlignEntry()):
+	case radarr != nil && !align.PlacedInSeries(sonarr.AlignEntry()) && !sonarr.translates():
 		r.hide(sonarr, HiddenNotPlacedInSeries)
 		return nil
 	default:

@@ -177,13 +177,15 @@ func downloadID(t *seadex.Torrent) string {
 // file all of whose episodes the set covers. ok is false for every other
 // scope, a season another entry also maps, an episode the set covers that
 // has no file or no clear number, an unknown file size, or nothing replaced,
-// and for a translated season numbered unlike its aired placement: the set's
-// files name episodes in aired numbering.
+// and for a translated season numbered unlike its aired placement, or with episodes
+// that swapped numbers unless the set covers all of it: the set's files name episodes
+// in aired numbering.
 func replacedBytes(m *match.Match, d *align.Decision, set []candidate) (int64, bool) {
 	item := m.Item
 	if item == nil || d.Translated != nil && d.Translated.Numbering != align.NumberingSame {
 		return 0, false
 	}
+	moved := d.Translated != nil && d.Translated.Moved
 	var files []int
 	switch {
 	case d.Kind == align.ScopeMovie:
@@ -195,7 +197,7 @@ func replacedBytes(m *match.Match, d *align.Decision, set []candidate) (int64, b
 			return 0, false
 		}
 		covered, ok := coveredFiles(item, d.Season, set)
-		if !ok {
+		if !ok || moved && len(covered) < filesOn(item, d.Season) {
 			return 0, false
 		}
 		files = covered
@@ -203,6 +205,14 @@ func replacedBytes(m *match.Match, d *align.Decision, set []candidate) (int64, b
 		return 0, false
 	}
 	return filesBytes(item, files)
+}
+
+func filesOn(item *library.Item, season int) int {
+	files := make(map[int]bool)
+	for _, ep := range item.SeasonEpisodes[season] {
+		files[ep.File] = true
+	}
+	return len(files)
 }
 
 // filesBytes is the checked total of item's files; ok is false for no file,

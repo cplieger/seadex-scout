@@ -473,3 +473,31 @@ func TestSizeOfAFilmOrSpecialInSeasonZero(t *testing.T) {
 		}
 	}
 }
+
+// TestSwappedEpisodesAreSizedOnlyAsAWhole: Sonarr's order gives two episodes each
+// other's number, so a release's "S01E01" is not the file on Sonarr's episode 1. The
+// files a pack of the whole season replaces are known all the same.
+func TestSwappedEpisodesAreSizedOnlyAsAWhole(t *testing.T) {
+	for name, tc := range map[string]struct {
+		last int
+		want []int
+	}{"the whole season": {last: 12, want: files(1, 12)}, "a part of it": {last: 6}} {
+		t.Run(name, func(t *testing.T) {
+			item := distinctSizes(sizedSeries())
+			item.Order = &library.Order{Type: "dvd"}
+			item.EpisodeTVDB, item.Listed = map[int]map[int]int{1: {}}, map[int]map[int]library.ListedEpisode{1: {}}
+			var placed []mapping.Placement
+			for e := 1; e <= 12; e++ {
+				item.EpisodeTVDB[1][e], item.Listed[1][e] = 900+e, library.ListedEpisode{Group: "erai-raws", HasFile: true}
+				placed = append(placed, mapping.Placement{Season: 1, Episode: e, TVDBID: 900 + e})
+			}
+			placed[0].TVDBID, placed[1].TVDBID = 902, 901
+			matches := seasonMatch(item, pack(1, tc.last, 1))
+			matches[0].Placements = placed
+			got := Findings(New(Config{}).Compare(matches))
+			if len(got) != 1 || got[0].CurrentBytes != bytesOf(item, tc.want...) {
+				t.Errorf("findings %+v, want one replacing %d bytes", got, bytesOf(item, tc.want...))
+			}
+		})
+	}
+}

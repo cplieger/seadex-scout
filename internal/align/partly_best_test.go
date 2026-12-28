@@ -56,7 +56,7 @@ func seriesOf(season int, files ...heldFile) *library.Item {
 func bestOfFour() *Listing {
 	return &Listing{
 		Best: []string{"g"}, Alt: []string{"x"}, BestSizes: sizeSet(100, 101, 102, 103),
-		Sizes: sizeSet(100, 101, 102, 103, 303, 304), BestEpisodes: []payload.EpisodeSpan{{Season: 1, First: 1, Last: 4}},
+		Sizes: sizeSet(100, 101, 102, 103, 303, 304), Downloads: [][]payload.EpisodeSpan{{{Season: 1, First: 1, Last: 4}}},
 	}
 }
 
@@ -72,7 +72,7 @@ func other(group string, size int64, ep int) heldFile {
 func TestASeasonPartlyAtBestIsJudgedOnItsOtherFiles(t *testing.T) {
 	absolute := func(spans ...payload.EpisodeSpan) *Listing {
 		l := bestOfFour()
-		l.BestEpisodes = spans
+		l.Downloads = [][]payload.EpisodeSpan{spans}
 		return l
 	}
 	for name, tc := range map[string]struct {
@@ -88,9 +88,21 @@ func TestASeasonPartlyAtBestIsJudgedOnItsOtherFiles(t *testing.T) {
 			item: seriesOf(1, best(1), best(2), other("x", 303, 3), other("x", 304, 4)), entry: Entry{Record: &seasonOne}, listing: bestOfFour(),
 			episodes: []int{3, 4}, groups: []string{"x"}, standing: StandingAlt, bySize: true,
 		},
+		"an alt by the best release's own group": {
+			item: seriesOf(1, best(1), best(2), other("g", 303, 3), other("g", 304, 4)), entry: Entry{Record: &seasonOne}, listing: bestOfFour(),
+			episodes: []int{3, 4}, groups: []string{"g"}, standing: StandingAlt, bySize: true,
+		},
+		"an alt told by its size under no group": {
+			item: seriesOf(1, best(1), other(release.NoGroup, 303, 2)), entry: Entry{Record: &seasonOne}, listing: bestOfFour(),
+			episodes: []int{2}, groups: []string{release.NoGroup}, standing: StandingAlt, bySize: true,
+		},
 		"an alt told by its group": {
 			item: seriesOf(1, best(1), other("x", 777, 2)), entry: Entry{Record: &seasonOne}, listing: bestOfFour(),
 			episodes: []int{2}, groups: []string{"x"}, standing: StandingAlt,
+		},
+		"an alt beside a group SeaDex does not list": {
+			item: seriesOf(1, best(1), other("x", 303, 2), other("z", 778, 3)), entry: Entry{Record: &seasonOne}, listing: bestOfFour(),
+			episodes: []int{2, 3}, groups: []string{"x", "z"}, standing: StandingUnlisted,
 		},
 		"files of two groups SeaDex does not list": {
 			item: seriesOf(1, best(1), other("z", 777, 2), other("y", 778, 3)), entry: Entry{Record: &seasonOne}, listing: bestOfFour(),
@@ -104,7 +116,7 @@ func TestASeasonPartlyAtBestIsJudgedOnItsOtherFiles(t *testing.T) {
 			item: seriesOf(1, best(1), heldFile{group: "x", size: 303, first: 2, last: 3}), entry: Entry{Record: &seasonOne}, listing: bestOfFour(),
 			episodes: []int{2, 3}, groups: []string{"x"}, standing: StandingAlt, bySize: true,
 		},
-		"two best releases numbered through the series": {
+		"a best release numbered through the series": {
 			item:     seriesOf(2, heldFile{group: "g", size: 100, first: 1, last: 1, absolute: 14}, heldFile{group: "x", size: 303, first: 2, last: 2, absolute: 15}),
 			entry:    Entry{Record: &seasonTwo},
 			listing:  absolute(payload.EpisodeSpan{Season: payload.AbsoluteSeason, First: 14, Last: 14}, payload.EpisodeSpan{Season: payload.AbsoluteSeason, First: 15, Last: 15}),
@@ -149,20 +161,29 @@ func TestASeasonInDoubtStaysAtBest(t *testing.T) {
 		return item, listing
 	}
 	for name, change := range map[string]func(*library.Item, *Listing){
-		"the best release lacks the last episode": func(_ *library.Item, l *Listing) { l.BestEpisodes[0].Last = 3 },
-		"the best release starts later":           func(_ *library.Item, l *Listing) { l.BestEpisodes[0].First = 4 },
-		"no best release states its episodes":     func(_ *library.Item, l *Listing) { l.BestEpisodes = nil },
-		"the best release names another season":   func(_ *library.Item, l *Listing) { l.BestEpisodes[0].Season = 2 },
-		"a file of the best group, another size": func(it *library.Item, _ *Listing) {
+		"the best release lacks the last episode": func(_ *library.Item, l *Listing) { l.Downloads[0][0].Last = 3 },
+		"the best release starts later":           func(_ *library.Item, l *Listing) { l.Downloads[0][0].First = 4 },
+		"no best release states its episodes":     func(_ *library.Item, l *Listing) { l.Downloads[0] = nil },
+		"the best release names another season":   func(_ *library.Item, l *Listing) { l.Downloads[0][0].Season = 2 },
+		"no one best release has all of them": func(_ *library.Item, l *Listing) {
+			l.Downloads = [][]payload.EpisodeSpan{{{Season: 1, First: 1, Last: 3}}, {{Season: 1, First: 4, Last: 4}}}
+		},
+		"a file that also holds a special": func(it *library.Item, _ *Listing) {
+			it.SeasonEpisodes[0] = map[int]library.Episode{1: {File: 4}}
+		},
+		"files of the best group in sizes SeaDex does not list": func(it *library.Item, _ *Listing) {
 			it.Listed[1][3], it.Listed[1][4] = library.ListedEpisode{Group: "g", HasFile: true}, library.ListedEpisode{Group: "g", HasFile: true}
+			it.FileBytes[3], it.FileBytes[4] = 777, 778
 		},
 		"a file of unknown size": func(it *library.Item, _ *Listing) { it.FileBytes[4] = 0 },
 		"a file of unknown group": func(it *library.Item, _ *Listing) {
-			it.Listed[1][4] = library.ListedEpisode{Group: release.NoGroup, HasFile: true}
+			it.Listed[1][4], it.FileBytes[4] = library.ListedEpisode{Group: release.NoGroup, HasFile: true}, 777
 		},
-		"a best release of unknown group": func(_ *library.Item, l *Listing) { l.Best = append(l.Best, release.NoGroup) },
-		"Sonarr's listing is unknown":     func(it *library.Item, _ *Listing) { it.Listed = nil },
-		"an episode in two files":         func(it *library.Item, _ *Listing) { it.FileBytes[9] = 102 },
+		"a best release of unknown group": func(it *library.Item, l *Listing) {
+			l.Best, it.FileBytes[4] = append(l.Best, release.NoGroup), 777
+		},
+		"Sonarr's listing is unknown": func(it *library.Item, _ *Listing) { it.Listed = nil },
+		"an episode in two files":     func(it *library.Item, _ *Listing) { it.FileBytes[9] = 102 },
 	} {
 		t.Run(name, func(t *testing.T) {
 			item, listing := with(change)
@@ -188,11 +209,86 @@ func TestAnAbsoluteNumberInDoubtPlacesNothing(t *testing.T) {
 			item := seriesOf(2, heldFile{group: "g", size: 100, first: 1, last: 1, absolute: 14}, heldFile{group: "x", size: 303, first: 2, last: 2, absolute: 15})
 			change(item)
 			listing := bestOfFour()
-			listing.BestEpisodes = []payload.EpisodeSpan{{Season: payload.AbsoluteSeason, First: 14, Last: 15}}
+			listing.Downloads = [][]payload.EpisodeSpan{{{Season: payload.AbsoluteSeason, First: 14, Last: 15}}}
 			if d := Decide(item, &Entry{Record: &seasonTwo}, listing); d.Standing != StandingBest || d.PartlyBest {
 				t.Errorf("standing %v, partly best %v, want the season at best", d.Standing, d.PartlyBest)
 			}
 		})
+	}
+}
+
+// TestAPartOfASeasonIsJudgedByItsOwnEpisodesAlone: an entry on episodes 3 and 4 of a
+// season another entry has the rest of, one of them at best. A number without a season can be the entry's own count, and a
+// file that reaches into another entry's episodes is no upgrade of this one.
+func TestAPartOfASeasonIsJudgedByItsOwnEpisodesAlone(t *testing.T) {
+	const through = payload.AbsoluteSeason
+	for name, tc := range map[string]struct {
+		spans  payload.EpisodeSpan
+		last   heldFile
+		partly bool
+	}{
+		"numbered with their season":   {spans: payload.EpisodeSpan{Season: 1, First: 3, Last: 4}, last: other("x", 304, 4), partly: true},
+		"numbered without a season":    {spans: payload.EpisodeSpan{Season: through, First: 3, Last: 4}, last: other("x", 304, 4)},
+		"a file reaching past its end": {spans: payload.EpisodeSpan{Season: 1, First: 3, Last: 5}, last: heldFile{group: "x", size: 304, first: 4, last: 5, absolute: 4}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tc.last.absolute = 4
+			item := seriesOf(1, best(1), best(2), heldFile{group: "g", size: 102, first: 3, last: 3, absolute: 3}, tc.last)
+			item.Listed[1][5] = library.ListedEpisode{Group: "x", HasFile: true}
+			listing := bestOfFour()
+			listing.Downloads = [][]payload.EpisodeSpan{{tc.spans}}
+			d := Decide(item, &Entry{Record: &seasonOne, Episodes: []int{3, 4}, SiblingSeasons: []int{1}}, listing)
+			if d.PartlyBest != tc.partly || (d.Standing == StandingBest) == tc.partly {
+				t.Errorf("partly best %v, standing %v, want partly best %v", d.PartlyBest, d.Standing, tc.partly)
+			}
+		})
+	}
+}
+
+// TestASpecialIsPlacedByItsSeasonAlone: a number without a season names no special,
+// also where one carries that number through the series.
+func TestASpecialIsPlacedByItsSeasonAlone(t *testing.T) {
+	item, listing := seriesOf(0, best(1), heldFile{group: "x", size: 303, first: 2, last: 2, absolute: 2}), bestOfFour()
+	listing.Downloads[0][0].Season = payload.AbsoluteSeason
+	if d := Decide(item, &Entry{Record: &specialsRec, Specials: []int{1, 2}}, listing); d.PartlyBest {
+		t.Errorf("partly best on episodes %v, want the specials at best", d.Episodes)
+	}
+}
+
+// TestASeasonSharedByTwoEntriesStaysAtBest: the files from none of this entry's best
+// releases can be the other entry's best.
+func TestASeasonSharedByTwoEntriesStaysAtBest(t *testing.T) {
+	item := seriesOf(1, best(1), other("x", 303, 2))
+	for name, tc := range map[string]struct {
+		siblings []int
+		partly   bool
+	}{"shared": {siblings: []int{1}}, "another season shared": {siblings: []int{2}, partly: true}} {
+		t.Run(name, func(t *testing.T) {
+			if d := Decide(item, &Entry{Record: &seasonOne, SiblingSeasons: tc.siblings}, bestOfFour()); d.PartlyBest != tc.partly {
+				t.Errorf("partly best %v, standing %v, want partly best %v", d.PartlyBest, d.Standing, tc.partly)
+			}
+		})
+	}
+}
+
+// TestAnAltWithoutAGroupLeavesTheOtherFileUnverified: the file is surely from no best
+// release, and it may be that alt.
+func TestAnAltWithoutAGroupLeavesTheOtherFileUnverified(t *testing.T) {
+	listing := bestOfFour()
+	listing.Alt = []string{release.NoGroup}
+	d := Decide(seriesOf(1, best(1), other("z", 777, 2)), &Entry{Record: &seasonOne}, listing)
+	if !d.PartlyBest || d.Standing != StandingUnverified || !slices.Equal(d.Episodes, []int{2}) {
+		t.Errorf("partly best %v, standing %v, episodes %v, want episode 2 unverified", d.PartlyBest, d.Standing, d.Episodes)
+	}
+}
+
+// TestTheUpgradeNamesTheReleasesThatHaveIt: among three releases, the places of the
+// two that have the episode to upgrade.
+func TestTheUpgradeNamesTheReleasesThatHaveIt(t *testing.T) {
+	listing := bestOfFour()
+	listing.Downloads = [][]payload.EpisodeSpan{{{Season: 1, First: 2, Last: 2}}, {{Season: 1, First: 1, Last: 1}}, {{Season: 1, First: 1, Last: 4}}}
+	if d := Decide(seriesOf(1, best(1), other("x", 303, 2)), &Entry{Record: &seasonOne}, listing); !slices.Equal(d.From, []int{0, 2}) {
+		t.Errorf("from %v, want 0 and 2", d.From)
 	}
 }
 
@@ -231,7 +327,7 @@ func TestADecisionOwnsItsGroups(t *testing.T) {
 // those that could be better.
 func TestAMissingPartIsStillNamed(t *testing.T) {
 	item, listing := seriesOf(0, best(1), other("x", 303, 2)), bestOfFour()
-	item.Specials[3], listing.BestEpisodes[0].Season = library.ListedEpisode{}, 0
+	item.Specials[3], listing.Downloads[0][0].Season = library.ListedEpisode{}, 0
 	d := Decide(item, &Entry{Record: &specialsRec, Specials: []int{1, 2, 3}}, listing)
 	if !d.PartlyBest || !slices.Equal(d.Episodes, []int{2}) || !slices.Equal(d.MissingEpisodes, []int{3}) {
 		t.Errorf("partly best %v, episodes %v, missing %v, want episode 2 and 3 missing", d.PartlyBest, d.Episodes, d.MissingEpisodes)

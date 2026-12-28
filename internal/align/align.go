@@ -174,7 +174,9 @@ func seasonScope(item *library.Item, season int) scopeResult {
 // no file reads missing; false when a pair's file state is unknown.
 func translatedScope(item *library.Item, t *Translation) (scopeResult, bool) {
 	if t.Kind == ScopeSeason {
-		return seasonScope(item, t.Season), true
+		// The listing leaves out a season with a file whose release is unread.
+		_, known := item.Listed[t.Season]
+		return seasonScope(item, t.Season), known
 	}
 	scoped, known := pairsScope(t.Pairs, func(p Pair) (library.ListedEpisode, bool) {
 		if p.Season == specialSeason {
@@ -354,9 +356,12 @@ type Translation struct {
 	Kind      ScopeKind
 	Season    int
 	Numbering Numbering
-	Cause     PlaceCause
-	Found     int
-	Total     int
+	// Moved reports that an episode's number is not its aired one, also where
+	// the numbers are the same as a set.
+	Moved bool
+	Cause PlaceCause
+	Found int
+	Total int
 }
 
 // TranslateOrder places an entry on a Sonarr series by TVDB episode id,
@@ -371,7 +376,7 @@ func TranslateOrder(listed []SeriesEpisode, placed []mapping.Placement) Translat
 	byID, sonarrLacksID := listingIDs(listed)
 	seen := make(map[Pair]struct{}, len(placed))
 	var aired, pairs []Pair
-	mappingLacksID := false
+	mappingLacksID, moved := false, false
 	for _, p := range placed {
 		at := Pair{Season: p.Season, Episode: p.Episode}
 		if _, dup := seen[at]; dup {
@@ -383,6 +388,7 @@ func TranslateOrder(listed []SeriesEpisode, placed []mapping.Placement) Translat
 			mappingLacksID = true
 		} else if to, ok := byID[p.TVDBID]; ok {
 			pairs = append(pairs, to)
+			moved = moved || to != at
 		}
 	}
 	t := Translation{Found: len(pairs), Total: len(aired)}
@@ -403,7 +409,7 @@ func TranslateOrder(listed []SeriesEpisode, placed []mapping.Placement) Translat
 	// Sonarr episode twice in the set.
 	slices.SortFunc(pairs, comparePairs)
 	t.Pairs = slices.Compact(pairs)
-	t.Kind = ScopeEpisodes
+	t.Kind, t.Moved = ScopeEpisodes, moved
 	if season, ok := wholeSeason(listed, t.Pairs); ok {
 		t.Kind, t.Season = ScopeSeason, season
 	}

@@ -13,7 +13,7 @@ import (
 
 // TestASeasonPartlyAtBestIsARowOfItsOtherEpisodes: a season with one file of the best
 // release and two of the alternative is a have_alt row naming those two, and
-// have_best while the best release does not surely have both.
+// have_best while no best release that can be had surely has both.
 func TestASeasonPartlyAtBestIsARowOfItsOtherEpisodes(t *testing.T) {
 	torrent := func(group string, best bool, size int64, names ...string) seadex.Torrent {
 		tor := seadex.Torrent{Tracker: "Nyaa", URL: "https://nyaa.si/view/" + group, ReleaseGroup: group, IsBest: best}
@@ -24,25 +24,32 @@ func TestASeasonPartlyAtBestIsARowOfItsOtherEpisodes(t *testing.T) {
 	}
 	x := library.ListedEpisode{Group: "x", HasFile: true}
 	alt := torrent("X", false, 500, "Show - S01E01 [X].mkv", "Show - S01E02 [X].mkv", "Show - S01E03 [X].mkv")
+	all := torrent("G", true, 1000, "Show - S01E01 [G].mkv", "Show - S01E02 [G].mkv", "Show - S01E03 [G].mkv")
+	hidden := all
+	hidden.Tracker, hidden.URL = "AB", "/torrents.php?id=1&torrentid=2"
 	for name, tc := range map[string]struct {
-		best   seadex.Torrent
+		best   []seadex.Torrent
 		want   Verdict
 		pairs  []align.Pair
 		groups []string
 		bySize bool
 	}{
 		"the best release has them": {
-			best: torrent("G", true, 1000, "Show - S01E01 [G].mkv", "Show - S01E02 [G].mkv", "Show - S01E03 [G].mkv"),
+			best: []seadex.Torrent{all},
 			want: verdictAlt, bySize: true, pairs: []align.Pair{{Season: 1, Episode: 2}, {Season: 1, Episode: 3}}, groups: []string{"x"},
 		},
 		"it lacks the last one": {
-			best: torrent("G", true, 1000, "Show - S01E01 [G].mkv", "Show - S01E02 [G].mkv"),
+			best: []seadex.Torrent{torrent("G", true, 1000, "Show - S01E01 [G].mkv", "Show - S01E02 [G].mkv")},
+			want: VerdictBest, groups: []string{"g", "x"},
+		},
+		"the one that has them is on AnimeBytes, which is off": {
+			best: []seadex.Torrent{torrent("H", true, 2000, "Show - S01E01 [H].mkv"), hidden},
 			want: VerdictBest, groups: []string{"g", "x"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			row := New(Config{}).assess(&match.Match{
-				Entry: seadex.Entry{AniListID: 7, Torrents: []seadex.Torrent{tc.best, alt}},
+				Entry: seadex.Entry{AniListID: 7, Torrents: append(tc.best, alt)},
 				Item: &library.Item{
 					Arr: library.ArrSonarr, Title: "Show", HasFile: true, SeasonGroups: map[int][]string{1: {"g", "x"}},
 					SeasonEpisodes: map[int]map[int]library.Episode{1: {1: {File: 1}, 2: {File: 2}, 3: {File: 3}}},
