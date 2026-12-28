@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -133,6 +134,20 @@ func TestMissingKeyFileIsAnOutage(t *testing.T) {
 	p.run(t.Context(), passes.KindFull)
 	if got := p.up.fakeCalls(fakeSonarr); got != calls {
 		t.Errorf("Sonarr got %d calls from a check with its key unreadable, want none", got-calls)
+	}
+}
+
+// TestMissingKeyFileBesideOnlyAKey: a stored key alone, with no accounts
+// file, keeps a start from making a new key file.
+func TestMissingKeyFileBesideOnlyAKey(t *testing.T) {
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	p.close(t)
+	if err := errors.Join(os.Remove(p.deps.keyPath), os.Remove(filepath.Join(p.deps.dir, accountsFile))); err != nil {
+		t.Fatal(err)
+	}
+	p.compose(t, harnessOptions{noSeed: true})
+	if _, err := os.Stat(p.deps.keyPath); !os.IsNotExist(err) {
+		t.Errorf("after the start the key path reads %v, want nothing there", err)
 	}
 }
 
