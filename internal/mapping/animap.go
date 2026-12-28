@@ -154,12 +154,14 @@ func (m *Mapping) seasonEpisodes(into map[tvdbSeason]map[int]struct{}) {
 func (p *projection) markParts() {
 	all := make(map[tvdbSeason]map[int]struct{})
 	for _, facts := range []map[int]Mapping{p.mappings, p.aniListMappings} {
-		for _, m := range facts {
+		for id := range facts {
+			m := facts[id]
 			m.seasonEpisodes(all)
 		}
 	}
 	for _, facts := range []map[int]Mapping{p.mappings, p.aniListMappings} {
-		for _, m := range facts {
+		for id := range facts {
+			m := facts[id]
 			own := make(map[tvdbSeason]map[int]struct{})
 			m.seasonEpisodes(own)
 			for i := range m.Seasons {

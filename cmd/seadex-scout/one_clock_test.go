@@ -206,6 +206,8 @@ var wallClockAllowed = map[string]string{
 	"internal/scout/scout.go:(*Scout).reconcile":              "the cycle's duration, a latency",
 	"internal/scout/scout.go:(*Scout).finishInterruptedMatch": "the interrupted cycle's duration, a latency",
 	"internal/indexer/prowlarr.go:(*upstream).search":         "a Prowlarr search's latency",
+	"internal/indexer/query.go:(*Indexer).broadResults":       "how much of the reply budget the first query took",
+	"internal/indexer/query.go:(*Indexer).fetchRaw":           "the start of the reply budget; it stamps no app row",
 	"internal/anilist/anilist.go:(*throttle).wait":            "the rate limiter's slot wait, held in memory",
 	"internal/anilist/anilist.go:(*throttle).reserveSlot":     "the rate limiter's next slot, held in memory",
 	"internal/anilist/anilist.go:(*throttle).penalize":        "the rate limiter's 429 back-off, held in memory",
