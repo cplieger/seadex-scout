@@ -17,7 +17,8 @@ import (
 type FailureCode string
 
 // The failure classes. FailureOutcomeUnknown comes only from ClassifyCommand,
-// and FailureNotSent is a call the arr's gate refused, which sent nothing.
+// and FailureNotSent is a call that sent nothing: the arr's gate refused it, or
+// the arr has no usable API key.
 const (
 	FailureChanged        FailureCode = "arr_changed"
 	FailureUnsupported    FailureCode = "arr_unsupported"
@@ -159,6 +160,9 @@ var notSentReasons = []struct {
 	{callgate.ErrDestinationRefused, string(callgate.CodeDestinationRefused)},
 }
 
+// reasonKeyMissing is why nothing was sent to an arr without a usable API key.
+const reasonKeyMissing = "key_missing"
+
 // notSentReason is refused's reason by the sentinel it matches.
 func notSentReason(refused *callgate.RefusedError) (string, bool) {
 	for _, r := range notSentReasons {
@@ -174,6 +178,9 @@ func notSentReason(refused *callgate.RefusedError) (string, bool) {
 func Classify(err error) (f ArrFailure, ok bool) {
 	if err == nil || errors.Is(err, context.Canceled) {
 		return ArrFailure{}, false
+	}
+	if errors.Is(err, ErrNoKey) {
+		return ArrFailure{Code: FailureNotSent, Reason: reasonKeyMissing}, true
 	}
 	if e, ok := errors.AsType[*EpisodeBudgetError](err); ok {
 		return ArrFailure{Code: FailureEpisodesFailed, Failed: e.Failed, Kept: e.Kept}, true

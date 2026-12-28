@@ -43,6 +43,7 @@ func TestWireFailure(t *testing.T) {
 		{name: "a timeout past the caller's deadline", in: arrwalk.ArrFailure{Code: arrwalk.FailureTimeout, DeadlineMS: 10000}, want: wire.ArrFailure{Code: wire.ArrTimeout, DeadlineMS: 10000}, ok: true},
 		{name: "a walk's episode budget", in: arrwalk.ArrFailure{Code: arrwalk.FailureEpisodesFailed, Failed: 5, Kept: 40}, want: wire.ArrFailure{Code: wire.ArrEpisodesFailed, Failed: 5, Kept: 40}, ok: true},
 		{name: "a call the arr's gate held", in: arrwalk.ArrFailure{Code: arrwalk.FailureNotSent, Reason: "upstream_held", Until: until}, want: wire.ArrFailure{Code: wire.ArrNotSent, Reason: wire.ReasonHeld, Until: until}, ok: true},
+		{name: "an arr without a usable key", in: arrwalk.ArrFailure{Code: arrwalk.FailureNotSent, Reason: "key_missing"}, want: wire.ArrFailure{Code: wire.ArrNotSent, Reason: wire.ReasonKeyMissing}, ok: true},
 		{name: "a call outside the arr's URL", in: arrwalk.ArrFailure{Code: arrwalk.FailureNotSent, Reason: "destination_refused"}, want: wire.ArrFailure{Code: wire.ArrNotSent, Reason: wire.ReasonDestinationRefused}, ok: true},
 
 		// The bit, and any field another class carries, cross on no other class.

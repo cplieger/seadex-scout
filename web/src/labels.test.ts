@@ -330,6 +330,9 @@ describe("arrFailureText", () => {
     expect(sonarr({ code: "arr_not_sent", reason: "upstream_credential_disabled" })).toBe(
       "Sonarr's API key was refused, so the scout stopped sending it: run Test connection or save a new key in Settings → Connections",
     );
+    expect(sonarr({ code: "arr_not_sent", reason: "key_missing" })).toBe(
+      "seadex-scout has no API key it can use for Sonarr, so nothing was sent to it: save the key in Settings → Connections",
+    );
     expect(sonarr({ code: "arr_not_sent", reason: "destination_refused" })).toBe(
       "the request would have gone outside the Sonarr URL saved in Settings, so it was not sent",
     );

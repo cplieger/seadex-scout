@@ -95,7 +95,7 @@ var wantEnums = map[string][]string{
 	"ArrFailureReason": {
 		"v5_unreachable", "unsupported_version", "unknown_generation", "wrong_app", "not_api",
 		"no_version_header", "unknown", "upstream_held", "upstream_cooling", "upstream_credential_wait",
-		"upstream_credential_disabled", "destination_refused",
+		"upstream_credential_disabled", "destination_refused", "key_missing",
 	},
 	"GateHealth":     {"ok", "degraded", "disabled"},
 	"GateCode":       {"held", "slowed", "unreachable", "credential_wait", "credential_disabled", "paced"},

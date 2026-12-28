@@ -12,7 +12,7 @@ export type ArrAPI = "v3" | "v5";
 
 export type ArrFailureCode = "arr_changed" | "arr_unsupported" | "arr_unauthorized" | "arr_status" | "arr_bad_answer" | "arr_timeout" | "arr_unreachable" | "arr_episodes_failed" | "arr_not_sent";
 
-export type ArrFailureReason = "v5_unreachable" | "unsupported_version" | "unknown_generation" | "wrong_app" | "not_api" | "no_version_header" | "unknown" | "upstream_held" | "upstream_cooling" | "upstream_credential_wait" | "upstream_credential_disabled" | "destination_refused";
+export type ArrFailureReason = "v5_unreachable" | "unsupported_version" | "unknown_generation" | "wrong_app" | "not_api" | "no_version_header" | "unknown" | "upstream_held" | "upstream_cooling" | "upstream_credential_wait" | "upstream_credential_disabled" | "destination_refused" | "key_missing";
 
 export type CancelState = "dropped" | "stopping";
 
@@ -121,7 +121,7 @@ export const ENUM_VALUES = {
   Arr: ["sonarr", "radarr"],
   ArrAPI: ["v3", "v5"],
   ArrFailureCode: ["arr_changed", "arr_unsupported", "arr_unauthorized", "arr_status", "arr_bad_answer", "arr_timeout", "arr_unreachable", "arr_episodes_failed", "arr_not_sent"],
-  ArrFailureReason: ["v5_unreachable", "unsupported_version", "unknown_generation", "wrong_app", "not_api", "no_version_header", "unknown", "upstream_held", "upstream_cooling", "upstream_credential_wait", "upstream_credential_disabled", "destination_refused"],
+  ArrFailureReason: ["v5_unreachable", "unsupported_version", "unknown_generation", "wrong_app", "not_api", "no_version_header", "unknown", "upstream_held", "upstream_cooling", "upstream_credential_wait", "upstream_credential_disabled", "destination_refused", "key_missing"],
   CancelState: ["dropped", "stopping"],
   ChangeKind: ["copy", "entry", "dismissal", "grabs", "grab_batch", "runs", "health", "last_seen", "settings", "overrides", "feed_keys", "security_log", "feed", "upstream", "arr_tags", "store_health", "run_progress", "gate_state"],
   ComponentKind: ["scout", "arr", "arr_watch", "seadex", "anilist", "mapping", "indexer", "prowlarr", "store", "credentials"],

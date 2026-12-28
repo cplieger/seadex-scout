@@ -395,6 +395,7 @@ function unsupportedClause(arr: Arr, f: Unsupported): string {
     case "upstream_credential_wait":
     case "upstream_credential_disabled":
     case "destination_refused":
+    case "key_missing":
     case "unknown":
       return "its API answered in a way seadex-scout does not recognise";
   }
@@ -412,6 +413,8 @@ function notSentText(arr: Arr, f: NotSent): string {
       return `${name}'s API key was refused (401), so the scout waits until ${at ?? "later"} before sending it again`;
     case "upstream_credential_disabled":
       return `${name}'s API key was refused, so the scout stopped sending it: run Test connection or save a new key in Settings → Connections`;
+    case "key_missing":
+      return `seadex-scout has no API key it can use for ${name}, so nothing was sent to it: save the key in Settings → Connections`;
     case "destination_refused":
       return `the request would have gone outside the ${name} URL saved in Settings, so it was not sent`;
     default:

@@ -85,6 +85,21 @@ type storedInputs struct {
 	cache     *mapping.Cache
 	memo      match.Memo
 	catalogue []seadex.Entry
+	// off are the arrs Connections turns off, whose items library leaves out.
+	off []string
+}
+
+// unread are the arrs turned on of which no item is stored: a restored store
+// holds none until a full check has read the arr, so their copies stand.
+func (in *storedInputs) unread() map[string]bool {
+	unread := standSet(libraryArrs(nil))
+	for _, arr := range in.off {
+		delete(unread, arr)
+	}
+	for i := range in.library.Items {
+		delete(unread, in.library.Items[i].Arr)
+	}
+	return unread
 }
 
 // judgeStored judges every copy from in under pol, fetching nothing, with
@@ -110,7 +125,7 @@ func (s *Scout) judgeStored(ctx context.Context, r *store.ReadTx, pol *Policy, i
 		Result: &result, Library: in.library, Index: idx, Listed: listedIDs(in.catalogue), Outcomes: outcomes,
 		Now: s.now(), StaleAt: in.staleAt,
 	})
-	j.Prune = true
+	j.Prune, j.Stand = true, in.unread()
 	return judged{j: j, feed: feed, result: &result, idx: idx, policy: *pol, findings: compare.Findings(outcomes)}, nil
 }
 

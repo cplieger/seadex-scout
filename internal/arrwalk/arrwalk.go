@@ -121,6 +121,7 @@ type Walker struct {
 	sonarrURL   string
 	radarrURL   string
 	now         func() time.Time
+	keyless     []string
 	includeTags []string
 	excludeTags []string
 }
@@ -135,9 +136,13 @@ type Config struct {
 	Radarr RadarrClient
 	Logger *slog.Logger
 	// Now stamps each snapshot's TakenAt; nil is time.Now.
-	Now         func() time.Time
-	SonarrURL   string
-	RadarrURL   string
+	Now       func() time.Time
+	SonarrURL string
+	RadarrURL string
+	// Keyless names the arrs that are turned on and have no client, since their
+	// API key is missing, unreadable or refused. The walk of such an arr fails
+	// with ErrNoKey, so what is known of it stands.
+	Keyless     []string
 	IncludeTags []string
 	ExcludeTags []string
 }
@@ -159,6 +164,7 @@ func NewWalker(cfg *Config) *Walker {
 		log:         log,
 		sonarrURL:   cfg.SonarrURL,
 		radarrURL:   cfg.RadarrURL,
+		keyless:     cfg.Keyless,
 		includeTags: cfg.IncludeTags,
 		excludeTags: cfg.ExcludeTags,
 	}
@@ -215,15 +221,17 @@ type SideFailure struct {
 }
 
 // WalkSides walks each enabled arr on its own: the snapshot holds the items
-// of every side that walked, and failures names each side that did not, in
-// EnabledArrs order. Its error is only the context's, with the zero
-// Snapshot and the failures so far. starting, when not nil, is called with
-// each enabled side's arr as that side's walk begins.
+// of every side that walked, and failures names each side that did not. Its
+// error is only the context's, with the zero Snapshot and the failures so far.
+// starting, when not nil, is called with each side's arr as its walk begins.
 func (w *Walker) WalkSides(ctx context.Context, starting func(arr string)) (snap library.Snapshot, failures []SideFailure, err error) {
 	if starting == nil {
 		starting = func(string) {}
 	}
 	var totals walkTotals
+	for _, arr := range w.keyless {
+		failures = append(failures, SideFailure{Arr: arr, Err: ErrNoKey})
+	}
 	if w.sonarr != nil {
 		starting(library.ArrSonarr)
 		var side sideResult
@@ -273,17 +281,14 @@ func (w *Walker) WalkSides(ctx context.Context, starting func(arr string)) (snap
 	}, failures, nil
 }
 
-// EnabledArrs reports the arr sides this walker ingests, in a stable order
-// (Sonarr then Radarr). A side is enabled exactly when its client is wired,
-// which is the same fact WalkSides branches on - so the walker stays the ONE home
-// of "which arrs does this deployment have", and a consumer never re-derives
-// it from a config pair the walker was built from.
+// EnabledArrs reports the arrs a walk covers, Sonarr then Radarr: each with a
+// client, and each that is turned on without one (Config.Keyless).
 func (w *Walker) EnabledArrs() []string {
 	arrs := make([]string, 0, 2)
-	if w.sonarr != nil {
+	if w.sonarr != nil || slices.Contains(w.keyless, library.ArrSonarr) {
 		arrs = append(arrs, library.ArrSonarr)
 	}
-	if w.radarr != nil {
+	if w.radarr != nil || slices.Contains(w.keyless, library.ArrRadarr) {
 		arrs = append(arrs, library.ArrRadarr)
 	}
 	return arrs

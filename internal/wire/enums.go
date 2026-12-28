@@ -781,7 +781,8 @@ func (UnreachableCause) Values() []string {
 
 // ArrFailureReason is the reason an arr_unsupported or an arr_not_sent
 // failure carries. For arr_unsupported it is why the arr's API cannot be
-// read; for arr_not_sent it is the code the arr's gate refused the call with.
+// read; for arr_not_sent it is the code the arr's gate refused the call with,
+// or key_missing while the arr is turned on without a usable API key.
 // ReasonUnknown stands for a reason arrapi adds later or a refusal no arr
 // gate gives.
 type ArrFailureReason string
@@ -800,6 +801,7 @@ const (
 	ReasonCredentialWait     ArrFailureReason = "upstream_credential_wait"     //nolint:gosec // G101: a refusal code, not a credential
 	ReasonCredentialDisabled ArrFailureReason = "upstream_credential_disabled" //nolint:gosec // G101: a refusal code, not a credential
 	ReasonDestinationRefused ArrFailureReason = "destination_refused"
+	ReasonKeyMissing         ArrFailureReason = "key_missing"
 )
 
 // Values lists the ArrFailureReason members in wire order.
@@ -817,6 +819,7 @@ func (ArrFailureReason) Values() []string {
 		string(ReasonCredentialWait),
 		string(ReasonCredentialDisabled),
 		string(ReasonDestinationRefused),
+		string(ReasonKeyMissing),
 	}
 }
 

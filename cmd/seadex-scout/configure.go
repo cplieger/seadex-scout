@@ -252,8 +252,8 @@ func (k *outboundKeys) of(name settings.SecretName) *masked.Secret {
 
 // newArrSet builds the clients of every arr conn enables, each sending once
 // through its gate in gs, its key bound there under ctx. An enabled arr with
-// no API key, or one its client refuses, is logged and left off, so a bad
-// connection never fails boot.
+// no API key, or one its client refuses, is logged and gets no client, so a bad
+// connection never fails boot; its walks fail (arrwalk.Config.Keyless).
 func newArrSet(ctx context.Context, conn *settings.Connections, tags arrTags, keys outboundKeys, gs *gates.Gates, now func() time.Time) arrSet {
 	a := arrSet{conn: *conn, tags: tags, keys: keys}
 	if key, ok := arrKey(library.ArrSonarr, &conn.Sonarr, keys.sonarr); ok {
@@ -283,10 +283,22 @@ func newArrSet(ctx context.Context, conn *settings.Connections, tags arrTags, ke
 		Now:         now,
 		SonarrURL:   webBase(&conn.Sonarr),
 		RadarrURL:   webBase(&conn.Radarr),
+		Keyless:     a.keyless(),
 		IncludeTags: tags.include,
 		ExcludeTags: tags.exclude,
 	})
 	return a
+}
+
+// keyless are the arrs turned on that have no client.
+func (a *arrSet) keyless() (arrs []string) {
+	if a.conn.Sonarr.Enabled && a.sonarr == nil {
+		arrs = append(arrs, library.ArrSonarr)
+	}
+	if a.conn.Radarr.Enabled && a.radarr == nil {
+		arrs = append(arrs, library.ArrRadarr)
+	}
+	return arrs
 }
 
 // arrHTTP is an arr's client: a pool sized for one server, as arrapi's own

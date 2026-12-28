@@ -5525,6 +5525,16 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "ReasonKeyMissing"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "ArrFailureReason"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "ReasonNoVersionHeader"
       },
       "ts": {

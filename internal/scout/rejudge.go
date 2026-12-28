@@ -69,11 +69,11 @@ func (s *StoreState) storedInputs(r *store.ReadTx) (in storedInputs, found bool,
 		return storedInputs{}, false, err
 	}
 	in.cache = &cache
-	items, _, err := s.storedLibrary(r)
+	items, off, err := s.storedLibrary(r)
 	if err != nil {
 		return storedInputs{}, false, err
 	}
-	in.library = &library.Snapshot{Items: items}
+	in.library, in.off = &library.Snapshot{Items: items}, off
 	sd, err := s.t.Health.SeaDexFacts(r)
 	if err != nil {
 		return storedInputs{}, false, err

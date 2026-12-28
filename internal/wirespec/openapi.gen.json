@@ -429,7 +429,8 @@
           "upstream_cooling",
           "upstream_credential_wait",
           "upstream_credential_disabled",
-          "destination_refused"
+          "destination_refused",
+          "key_missing"
         ],
         "type": "string"
       },

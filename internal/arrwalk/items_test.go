@@ -329,6 +329,26 @@ func TestReadItemWithoutAReaderForTheArr(t *testing.T) {
 	}
 }
 
+// TestAnArrWithoutAKeyFailsItsWalk: it is turned on, so it counts among the
+// arrs a walk covers and its walk fails, beside one that is read.
+func TestAnArrWithoutAKeyFailsItsWalk(t *testing.T) {
+	w := NewWalker(&Config{Radarr: &fakeRadarr{movies: []radarr.Movie{{ID: 1, Title: "Film"}}}, Keyless: []string{library.ArrSonarr}})
+	if got := w.EnabledArrs(); !slices.Equal(got, []string{library.ArrSonarr, library.ArrRadarr}) {
+		t.Errorf("EnabledArrs = %v, want both", got)
+	}
+	snap, failures, err := w.WalkSides(t.Context(), nil)
+	if err != nil || len(snap.Items) != 1 || len(failures) != 1 || failures[0].Arr != library.ArrSonarr {
+		t.Fatalf("WalkSides = %d items, failures %+v, %v, want the film and Sonarr failed", len(snap.Items), failures, err)
+	}
+	ref := ItemRef{Arr: library.ArrSonarr, ID: 1}
+	_, _, readErr := w.ReadItem(t.Context(), ref, readDeadline)
+	for what, err := range map[string]error{"the walk": failures[0].Err, "ReadItem": readErr, "WalkItems": w.WalkItems(t.Context(), []ItemRef{ref})[0].Err} {
+		if got, ok := Classify(err); !ok || got != (ArrFailure{Code: FailureNotSent, Reason: "key_missing"}) {
+			t.Errorf("%s fails with %+v (%t), want arr_not_sent key_missing", what, got, ok)
+		}
+	}
+}
+
 // itemsFakes serve both arrs' full lists and by-id reads, so a single-item walk
 // can be compared with the full walk over the same answers.
 func itemsFakes() (son, rad *arrFake) {

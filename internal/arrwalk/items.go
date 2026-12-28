@@ -3,6 +3,7 @@ package arrwalk
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/cplieger/arrapi/v4"
@@ -16,6 +17,17 @@ import (
 // has no by-id reader for: not configured, or its client serves no by-id
 // reads (Config).
 var ErrNoItemReader = errors.New("arrwalk: no by-id reader for this arr")
+
+// ErrNoKey is a read's answer for an arr that is turned on and has no usable
+// API key (Config.Keyless): nothing was sent.
+var ErrNoKey = errors.New("arrwalk: this arr has no usable API key")
+
+func (w *Walker) noReader(arr string) error {
+	if slices.Contains(w.keyless, arr) {
+		return ErrNoKey
+	}
+	return ErrNoItemReader
+}
 
 // SonarrItemPass is the pinned Sonarr surface of the by-id reads.
 type SonarrItemPass interface {
@@ -82,7 +94,7 @@ func (w *Walker) ReadItem(ctx context.Context, ref ItemRef, deadline time.Durati
 			return w.movieItem(&m), true, nil
 		})
 	default:
-		return library.Item{}, false, ErrNoItemReader
+		return library.Item{}, false, w.noReader(ref.Arr)
 	}
 }
 
@@ -108,8 +120,7 @@ func (w *Walker) readSeries(ctx context.Context, id int) (library.Item, bool, er
 	return item, true, nil
 }
 
-// WalkItems is the single-item walk of the entry re-check and the arr watch's
-// new items: it reads each ref by id and builds its item as the full walk
+// WalkItems is the single-item walk of the entry re-check: it reads each ref by id and builds its item as the full walk
 // does, arr_tags applied, and returns one ItemRead per ref in ref order. Each
 // arr's refs are read in one background call on its binding, and its pass and
 // tag list once for the call; a failure in either, or the gate's refusal of
@@ -126,7 +137,7 @@ func (w *Walker) WalkItems(ctx context.Context, refs []ItemRef) []ItemRead {
 		case ref.Arr == library.ArrRadarr && w.radarrItems != nil:
 			rad = append(rad, i)
 		default:
-			out[i].Err = ErrNoItemReader
+			out[i].Err = w.noReader(ref.Arr)
 		}
 	}
 	if len(son) > 0 {

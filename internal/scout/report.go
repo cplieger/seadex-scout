@@ -104,7 +104,7 @@ func (s *Scout) reevaluate(ctx context.Context) bool {
 		s.degraded = reasonNoStoredCatalogue
 		return true
 	}
-	in := &storedInputs{catalogue: st.StoredCatalogue, library: &st.Library, memo: st.Memo, cache: &st.Mapping}
+	in := &storedInputs{catalogue: st.StoredCatalogue, library: &st.Library, memo: st.Memo, cache: &st.Mapping, off: st.SkippedArrs}
 	if st.SeadexFailures > 0 {
 		in.staleAt = st.StoredCatalogueAt
 	}
