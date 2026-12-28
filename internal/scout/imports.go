@@ -5,104 +5,56 @@ import (
 	"slices"
 	"time"
 
-	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/library"
-	"github.com/cplieger/seadex-scout/internal/mapping"
-	"github.com/cplieger/seadex-scout/internal/seadex"
-	"github.com/cplieger/seadex-scout/internal/state"
+	"github.com/cplieger/seadex-scout/internal/match"
 )
 
-// imports are the titles read anew since the library was last read whole,
-// because Sonarr or Radarr imported or deleted a file of theirs. They are held
-// in memory alone: a new process begins with a full pass.
-type imports struct {
-	items   map[string]library.Item
-	history map[string]arrwalk.History
-	// waiting are the keys of items no pass has compared yet.
-	waiting map[string]bool
+// earlyReconcileAfter is how old the last full pass must be before an import
+// brings the next one forward. A full pass loads SeaDex's whole catalogue from
+// a community-run server, so one evening's imports share a few.
+const earlyReconcileAfter = time.Hour
+
+// importWatch is what a full pass leaves for the quick checks after it, so
+// that one of them sees when a file it compared has changed. The zero value
+// watches nothing: a full pass that did not end clean leaves it, because the
+// degradation streaks count daily passes.
+type importWatch struct {
+	start time.Time
+	// listed are the keys of the library items SeaDex lists.
+	listed map[string]bool
 }
 
-// newImports starts over from a library read whole at read.
-func newImports(read time.Time) imports {
-	return imports{
-		items: map[string]library.Item{}, waiting: map[string]bool{},
-		history: map[string]arrwalk.History{library.ArrSonarr: {Read: read}, library.ArrRadarr: {Read: read}},
+func newImportWatch(start time.Time, matches []match.Match) importWatch {
+	w := importWatch{start: start, listed: make(map[string]bool, len(matches))}
+	for i := range matches {
+		if it := matches[i].Item; it != nil {
+			w.listed[it.Key()] = true
+		}
 	}
+	return w
 }
 
-// readImports reads what each arr changed since the tick before. One that
-// does not answer is asked for the same again by the next tick.
-func (s *Scout) readImports(ctx context.Context) {
+// importedSince reports whether an arr imported or deleted a file of a listed
+// title since the last full pass began, once that pass is old enough. A full
+// pass compares it: no other pass reads the library, or a torrent SeaDex
+// edited without dating the entry.
+func (s *Scout) importedSince(ctx context.Context) bool {
+	if len(s.watch.listed) == 0 || time.Since(s.watch.start) < earlyReconcileAfter {
+		return false
+	}
 	for _, arr := range s.library.EnabledArrs() {
-		items, history, err := s.library.Reread(ctx, arr, s.imports.history[arr])
-		if err != nil {
-			if ctx.Err() == nil {
-				s.log.Warn("imports could not be read; the next check tries again", "arr", arr, "error", logSafeUpstreamError(err))
-			}
-			continue
+		ids, err := s.library.ChangedSince(ctx, arr, s.watch.start)
+		if err != nil && ctx.Err() == nil {
+			s.log.Warn("import history could not be read; the next check tries again", "arr", arr, "error", logSafeUpstreamError(err))
 		}
-		s.imports.history[arr] = history
-		for i := range items {
-			key := items[i].Key()
-			s.imports.items[key], s.imports.waiting[key] = items[i], true
+		i := slices.IndexFunc(ids, func(id int) bool {
+			item := library.Item{Arr: arr, ArrID: id}
+			return s.watch.listed[item.Key()]
+		})
+		if i >= 0 {
+			s.log.Info("the files of a listed title changed; running the full pass early", "arr", arr, "id", ids[i])
+			return true
 		}
 	}
+	return false
 }
-
-// loadTickState is the stored state with the imports in its library.
-func (s *Scout) loadTickState(ctx context.Context) state.State {
-	st := s.loadState(ctx)
-	if len(s.imports.items) == 0 {
-		return st
-	}
-	items := slices.Clone(st.Library.Items)
-	placed := make(map[string]bool, len(s.imports.items))
-	for i := range items {
-		if it, ok := s.imports.items[items[i].Key()]; ok {
-			items[i], placed[it.Key()] = it, true
-		}
-	}
-	for key, it := range s.imports.items {
-		if !placed[key] {
-			items = append(items, it)
-		}
-	}
-	st.Library.Items = items
-	return st
-}
-
-// importedEntries are the entries of the imports no pass has compared yet, as
-// the held catalogue has them; the caller made sure that it is current. ok is
-// false when it cannot be read, and the imports wait on.
-func (s *Scout) importedEntries(ctx context.Context, st *state.State, idx *mapping.Index) (found []seadex.Entry, ok bool) {
-	if len(s.imports.waiting) == 0 {
-		return nil, true
-	}
-	entries, err := s.cat.entries()
-	if err != nil {
-		s.log.Warn("held seadex catalogue could not be read; imports wait for the next full pass", "error", err)
-		return nil, false
-	}
-	var only library.Snapshot
-	for key := range s.imports.waiting {
-		only.Items = append(only.Items, s.imports.items[key])
-	}
-	res := s.matcher.Match(ctx, entries, &only, idx, st.Memo)
-	st.Memo = res.Memo
-	ids := evaluatedIDs(&res)
-	return slices.DeleteFunc(entries, func(e seadex.Entry) bool { _, in := ids[e.AniListID]; return !in }), true
-}
-
-// withEntries is window with each of more it does not hold itself.
-func withEntries(window, more []seadex.Entry) []seadex.Entry {
-	for i := range more {
-		if !slices.ContainsFunc(window, func(e seadex.Entry) bool { return e.AniListID == more[i].AniListID }) {
-			window = append(window, more[i])
-		}
-	}
-	return window
-}
-
-// catalogueCurrent reports whether the held catalogue has every change of
-// SeaDex up to a window that starts at since and was read whole.
-func (s *Scout) catalogueCurrent(since time.Time) bool { return s.cat != nil && s.cat.covers(since) }

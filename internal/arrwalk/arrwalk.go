@@ -44,7 +44,6 @@ type SonarrPass interface {
 	EpisodeFiles(ctx context.Context, seriesID int) ([]sonarr.EpisodeFile, error)
 	Episodes(ctx context.Context, seriesID int) ([]sonarr.Episode, error)
 	Tags(ctx context.Context) ([]arrapi.Tag, error)
-	SeriesByID(ctx context.Context, id int) (sonarr.Series, bool, error)
 	HistorySince(ctx context.Context, since time.Time, types ...sonarr.EventType) ([]sonarr.HistoryRecord, error)
 }
 
@@ -76,7 +75,6 @@ const specialsSeason = 0
 type RadarrClient interface {
 	Movies(ctx context.Context) ([]radarr.Movie, error)
 	Tags(ctx context.Context) ([]arrapi.Tag, error)
-	MovieByID(ctx context.Context, id int) (radarr.Movie, bool, error)
 	HistorySince(ctx context.Context, since time.Time, types ...radarr.EventType) ([]radarr.HistoryRecord, error)
 }
 
@@ -818,8 +816,12 @@ func (w *Walker) walkRadarr(ctx context.Context) (sideResult, error) {
 		if !keepByTags(movies[i].Tags, includeIDs, excludeIDs) {
 			continue
 		}
-		item := w.comparableMovie(&movies[i])
-		if item.Failed {
+		item := w.movieItem(&movies[i])
+		if movies[i].HasFile && movies[i].File == nil {
+			// Radarr says the movie has a file but sent no file payload, so the
+			// item carries no comparable file state (movieItem's HasFile AND is
+			// false and it has no groups).
+			item.Failed = true
 			noPayload++
 			w.log.Debug("radarr movie reports a file but carries no file payload",
 				"movie", logattr.Cap(movies[i].Title), "id", movies[i].ID)
@@ -835,14 +837,6 @@ func (w *Walker) walkRadarr(ctx context.Context) (sideResult, error) {
 		return sideResult{}, err
 	}
 	return sideResult{items: items, filteredEmpty: filteredEmpty}, nil
-}
-
-// comparableMovie is m's item, Failed when Radarr says m has a file but sent
-// no file payload: the item then carries no comparable file state.
-func (w *Walker) comparableMovie(m *radarr.Movie) library.Item {
-	item := w.movieItem(m)
-	item.Failed = m.HasFile && m.File == nil
-	return item
 }
 
 // --- Tag resolution and filtering ---

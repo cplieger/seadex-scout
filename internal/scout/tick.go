@@ -7,7 +7,6 @@ import (
 	"github.com/cplieger/seadex-scout/internal/degradation"
 	"github.com/cplieger/seadex-scout/internal/mapping"
 	"github.com/cplieger/seadex-scout/internal/match"
-	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/seadexapi"
 	"github.com/cplieger/seadex-scout/internal/state"
 )
@@ -55,8 +54,8 @@ func (s *Scout) latchTicks() int {
 // Every exit that RAN emits one completion line the loop deadman counts and
 // re-states the finding set; a tick a SHUTDOWN cancelled emits NEITHER, because
 // publishing its truncated match set would resolve entries it never evaluated.
-// It costs one ~88-byte probe plus one small window fetch, and of the arrs it
-// reads only what they imported (readImports); its feed pass folds the held catalogue with the window merged in (quickPass).
+// It costs one ~88-byte probe plus one small window fetch and walks no arr; its
+// feed pass folds the held catalogue with the window merged in (quickPass).
 func (s *Scout) tick(ctx context.Context) bool {
 	if !s.ready {
 		// No complete pass has established the finding set yet, so this tick's
@@ -67,7 +66,6 @@ func (s *Scout) tick(ctx context.Context) bool {
 		s.logTickDegraded("awaiting-first-reconcile", "reconcile_attempts", s.reconcileRetries)
 		return true
 	}
-	s.readImports(ctx)
 	since := time.Now().Add(-changeWindow)
 	count, err := s.seadex.CountWindow(ctx, since)
 	if err != nil {
@@ -239,12 +237,12 @@ func (s *Scout) warnOversizeWindow(count int) {
 // tickChanged runs the tick's work once the probe has said there is something to
 // do and that it fits: fetch the window, run the feed's quick pass with it when
 // one response delivered it whole (seadexapi.Window.Whole), and report the
-// findings its entries produce. It compares against the stored library, which
-// with what the arrs imported since in it, and the entries of new imports with
-// the window's.
+// findings its entries produce. It compares against the CACHED library snapshot
+// rather than walking the arrs: an upgrade the operator performs is noticed
+// only by the next reconcile.
 func (s *Scout) tickChanged(ctx context.Context, since time.Time, count int) bool {
 	cat := s.quickCatalogue(since)
-	st := s.loadTickState(ctx)
+	st := s.loadState(ctx)
 	mapCache, idx, mapErr := s.loadMapping(ctx, &st)
 	window, err := s.seadex.FetchWindow(ctx, since)
 	if err != nil {
@@ -267,9 +265,6 @@ func (s *Scout) tickChanged(ctx context.Context, since time.Time, count int) boo
 		// tickMappingUnusable for the rule and for all three of its effects.
 		return s.tickMappingUnusable(ctx, mapErr, &st, &mapCache)
 	}
-	if cat == nil && s.cat != nil && window.Whole {
-		s.cat.accept(window.Entries)
-	}
 	if cat != nil {
 		if window.Whole {
 			s.quickPass(ctx, cat, window.Entries, idx, &st)
@@ -278,65 +273,45 @@ func (s *Scout) tickChanged(ctx context.Context, since time.Time, count int) boo
 				"entries", len(window.Entries))
 		}
 	}
+	// The scoped comparison takes any window: it never treats an absent entry as
+	// evidence.
 	entries := window.Entries
-	imported, ok := []seadex.Entry(nil), false
-	if window.Whole && s.catalogueCurrent(since) {
-		imported, ok = s.importedEntries(ctx, &st, idx)
-	}
-	return s.compareEntries(ctx, withEntries(entries, imported), ok, &st, &mapCache, idx)
-}
-
-// compareEntries compares entries against the library and closes the tick.
-// It takes any part of the catalogue: it never treats an absent entry as
-// evidence. imported says that the entries of every waiting import are in it.
-func (s *Scout) compareEntries(ctx context.Context, entries []seadex.Entry, imported bool, st *state.State, mapCache *mapping.Cache, idx *mapping.Index) bool {
 	result := s.matcher.Match(ctx, entries, &st.Library, idx, st.Memo)
-	st.Memo = result.Memo
 	if ctx.Err() != nil {
 		// Match returns early on a cancellation, so the match set is truncated and
 		// publishing it would resolve entries this tick never finished evaluating.
 		// The memo still holds the lookups that DID resolve.
-		return s.tickInterrupted(ctx, "before comparison", st, mapCache)
+		st.Memo = result.Memo
+		return s.tickInterrupted(ctx, "before comparison", &st, &mapCache)
 	}
 	cleanMatches, failedItems := splitFailedMatches(result.Matches)
 	findings := s.comparer.Compare(cleanMatches)
-	// The report REPLACES only the rows of the entries this tick EVALUATED and
+	// The report REPLACES only the rows of the entries this window EVALUATED and
 	// preserves every row whose entry had incomplete evidence, which is what makes
 	// a partial pass safe here at all.
 	s.notifier.ReportScoped(findings, evaluatedIDs(&result),
 		preserved(failedItems, &result))
-	if imported {
-		clear(s.imports.waiting)
-	}
-	return s.tickComplete(ctx, len(entries), len(findings), st, mapCache)
+	st.Memo = result.Memo
+	return s.tickComplete(ctx, len(entries), len(findings), &st, &mapCache)
 }
 
 // tickQuiet closes a tick whose probe answered that nothing changed. Nothing
 // was compared, so the standing set is re-stated rather than replaced, once, at
-// the exit the tick takes, unless an import waits, whose entries are compared.
-// With a held catalogue the feed pass still runs, so a
+// the exit the tick takes. With a held catalogue the feed pass still runs, so a
 // quiet SeaDex stretch ages items out and applies a mapping or order change; it
 // needs the state and a usable mapping as a changed tick does.
 func (s *Scout) tickQuiet(ctx context.Context, since time.Time) bool {
 	cat := s.quickCatalogue(since)
-	imported := len(s.imports.waiting) > 0 && s.catalogueCurrent(since)
-	if cat == nil && !imported {
+	if cat == nil {
 		s.notifier.Reemit()
 		return s.tickComplete(ctx, 0, 0, nil, nil)
 	}
-	st := s.loadTickState(ctx)
+	st := s.loadState(ctx)
 	mapCache, idx, mapErr := s.loadMapping(ctx, &st)
 	if !mapUsable(mapErr) {
 		return s.tickMappingUnusable(ctx, mapErr, &st, &mapCache)
 	}
-	if cat != nil {
-		s.quickPass(ctx, cat, nil, idx, &st)
-	}
-	if imported {
-		if entries, ok := s.importedEntries(ctx, &st, idx); ok {
-			return s.compareEntries(ctx, entries, true, &st, &mapCache, idx)
-		}
-	}
+	s.quickPass(ctx, cat, nil, idx, &st)
 	s.notifier.Reemit()
 	return s.tickComplete(ctx, 0, 0, &st, &mapCache)
 }

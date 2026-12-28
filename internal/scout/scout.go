@@ -177,12 +177,11 @@ type Scout struct {
 	// feed rebuilds and persists the indexer's Torznab feed. Nil when no
 	// Torznab feed is configured (the cycle then skips all feed work).
 	feed FeedWriter
-	// cat is the SeaDex catalogue the quick checks fold their windows into and
-	// compare imports with, nil
+	// cat is the SeaDex catalogue the quick checks fold their windows into, nil
 	// until a full fetch is held (holdCatalogue).
 	cat *catalogue
-	// imports are the titles read anew since the last full read.
-	imports imports
+	// watch tells a quick check when to run a full pass early (importedSince).
+	watch importWatch
 	// persistedStanding is standing as state.json last held it.
 	persistedStanding []state.StandingCondition
 	// pollInterval is the loop's own interval, which decides how many ticks
@@ -252,11 +251,12 @@ func (s *Scout) reconcileCadenceAttr() string {
 // catalogue, arr walk, compare, feed and curation-index rebuild), because the
 // notifier's set and the tick's cached library both need a complete pass; every
 // other iteration is a TICK over a bounded recent-changes window. A reconcile
-// that established no set is retried next pass. A pass a shutdown did not cut
+// that established no set is retried next pass, and one runs early when the
+// files of a listed title changed (importedSince). A pass a shutdown did not cut
 // short then re-states the standing conditions it did not observe itself, so
 // the alert rules' lookback spans one pass.
 func (s *Scout) Cycle(ctx context.Context) bool {
-	due := s.iterations%s.reconcileEvery() == 0 || s.reconcileRetryDue()
+	due := s.iterations%s.reconcileEvery() == 0 || s.reconcileRetryDue() || s.importedSince(ctx)
 	s.iterations++
 	var healthy bool
 	if due {
@@ -318,7 +318,6 @@ func New(deps *Deps) *Scout {
 		feed:         deps.Feed,
 		pollInterval: deps.PollInterval,
 		retryWalks:   deps.RetryWalks,
-		imports:      newImports(time.Now()),
 	}
 }
 
@@ -339,6 +338,7 @@ func (s *Scout) reconcile(ctx context.Context) bool {
 		s.restoreStanding(st.Standing)
 	}
 
+	s.watch = importWatch{}
 	snap, orders, walkErr := s.walk(ctx)
 	if ctx.Err() != nil {
 		// A shutdown cancelled the cycle during or right after the walk: not an arr
@@ -358,7 +358,6 @@ func (s *Scout) reconcile(ctx context.Context) bool {
 	var shrunkArrs []string
 	var diff library.Diff
 	if walkErr == nil {
-		s.imports = newImports(start)
 		shrunkArrs, diff = s.acceptWalk(&st, &snap)
 	}
 
@@ -656,6 +655,10 @@ func (s *Scout) finishCompletedCycle(ctx context.Context, p *completedPass) bool
 	// "the backstop still runs". Emitted for every reconcile that ran end to end.
 	s.log.Info("reconcile complete", "interval", s.reconcileCadenceAttr())
 
+	if !snap.Partial && !result.Degraded && p.mapErr == nil && len(p.shrunkArrs) == 0 {
+		s.watch = newImportWatch(p.start, result.Matches)
+	}
+
 	st.Memo = result.Memo
 	s.save(ctx, st)
 	return true
@@ -870,10 +873,10 @@ func (s *Scout) rebuildFeed(ctx context.Context, entries []seadex.Entry, idx *ma
 // holdCatalogue makes a full fetch that started at start the catalogue the
 // quick checks fold their windows into. It is held whatever the rest of the
 // pass does with the fetch, and the previous one is kept when the new one
-// cannot be encoded. A scout that runs no quick check, because every pass is a
-// reconcile (reconcileEvery), holds none.
+// cannot be encoded. A scout with no feed, or one that runs no quick check
+// because every pass is a reconcile (reconcileEvery), holds none.
 func (s *Scout) holdCatalogue(entries []seadex.Entry, start time.Time) {
-	if s.reconcileEvery() == 1 {
+	if s.feed == nil || s.reconcileEvery() == 1 {
 		return
 	}
 	c, err := newCatalogue(entries, start)

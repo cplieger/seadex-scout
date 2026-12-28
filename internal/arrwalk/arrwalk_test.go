@@ -50,9 +50,8 @@ type fakeSonarr struct {
 	episodesCalls map[int]int
 	series        []sonarr.Series
 	tags          []arrapi.Tag
-	seriesCalls   int
 	history       []sonarr.HistoryRecord
-	historySince  []time.Time
+	seriesCalls   int
 	mu            sync.Mutex
 	rawOrders     bool
 }
@@ -72,17 +71,7 @@ func (f *fakeSonarr) Series(context.Context) ([]sonarr.Series, error) {
 	return airedByDefault(f.series), f.listErr
 }
 
-func (f *fakeSonarr) SeriesByID(_ context.Context, id int) (sonarr.Series, bool, error) {
-	for _, s := range airedByDefault(f.series) {
-		if s.ID == id {
-			return s, true, f.listErr
-		}
-	}
-	return sonarr.Series{}, false, f.listErr
-}
-
 func (f *fakeSonarr) HistorySince(_ context.Context, since time.Time, types ...sonarr.EventType) ([]sonarr.HistoryRecord, error) {
-	f.historySince = append(f.historySince, since)
 	var out []sonarr.HistoryRecord
 	for _, r := range f.history {
 		if !r.Date.Before(since) && slices.Contains(types, r.EventType) {
@@ -562,15 +551,6 @@ type fakeRadarr struct {
 	movies  []radarr.Movie
 	tags    []arrapi.Tag
 	history []radarr.HistoryRecord
-}
-
-func (f *fakeRadarr) MovieByID(_ context.Context, id int) (radarr.Movie, bool, error) {
-	for i := range f.movies {
-		if f.movies[i].ID == id {
-			return f.movies[i], true, f.listErr
-		}
-	}
-	return radarr.Movie{}, false, f.listErr
 }
 
 func (f *fakeRadarr) HistorySince(_ context.Context, since time.Time, types ...radarr.EventType) ([]radarr.HistoryRecord, error) {
