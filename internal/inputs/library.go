@@ -27,7 +27,8 @@ func (*Tables) LibraryTags(r *store.ReadTx, arr string) (labels []string, found 
 }
 
 // ReplaceLibrary stores arr's whole list as returned: its items absent from
-// items are deleted. Every item's Arr must be arr.
+// items are deleted, and one it lists for the first time counts as read long
+// ago (ReadTimes). Every item's Arr must be arr.
 func (t *Tables) ReplaceLibrary(tx *store.Tx, arr string, items []library.Item) error {
 	ids := make([]int, len(items))
 	for i := range items {
@@ -41,6 +42,9 @@ func (t *Tables) ReplaceLibrary(tx *store.Tx, arr string, items []library.Item) 
 	}
 	if _, err := deleteAbsent(tx, itemTopics,
 		"delete from library_items where arr = ? and id not in (select value from json_each(?))", ids, arr); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("insert into library_reads (arr, id, read_at) select arr, id, 0 from library_items where arr = ? on conflict do nothing", arr); err != nil {
 		return err
 	}
 	_, err := tx.ExecFor(libraryTopics, "insert into libraries (arr) values (?) on conflict do nothing", arr)
@@ -87,7 +91,8 @@ func (*Tables) ForgetReads(tx *store.Tx, arr string) error {
 }
 
 // ReadTimes is when the last whole read of each of arr's stored items ids
-// began; one never read whole from arr's present address is left out.
+// began, 1970 for one arr has listed and no read has had whole; one that arr's
+// present address has not listed is left out.
 func (*Tables) ReadTimes(r *store.ReadTx, arr string, ids []int) (map[int]time.Time, error) {
 	type readTime struct {
 		id int

@@ -347,9 +347,9 @@ func TestTheLiveIndexerConfiguration(t *testing.T) {
 	}
 }
 
-// TestNewArrSet pins which arrs a configuration walks: an arr is walked only
-// while it is enabled with a URL and its API key is set; an enabled arr with
-// no key is logged by its variable's name and left off, never failing boot.
+// TestNewArrSet pins which arrs a configuration walks: each that is enabled. One
+// with no API key is logged by its variable's name and gets no client, never
+// failing boot; its walks fail (TestCheckWithoutKeysKeepsWhatIsKnown).
 // Serial (capture swaps slog.Default).
 func TestNewArrSet(t *testing.T) {
 	both := &settings.Connections{
@@ -365,7 +365,7 @@ func TestNewArrSet(t *testing.T) {
 		"nothing enabled walks nothing":  {conn: &settings.Connections{}, keys: harnessKeys},
 		"a URL alone is not enabled":     {conn: &settings.Connections{Sonarr: settings.Arr{URL: "http://sonarr:8989"}}, keys: harnessKeys},
 		"both enabled with keys":         {conn: both, keys: harnessKeys, want: []string{"sonarr", "radarr"}},
-		"an enabled arr with no API key": {conn: both, keys: testSecrets{radarrKey: "test-key"}, want: []string{"radarr"}, wantLog: "sonarr.api_key"},
+		"an enabled arr with no API key": {conn: both, keys: testSecrets{radarrKey: "test-key"}, want: []string{"sonarr", "radarr"}, wantLog: "sonarr.api_key"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			rec := capture.Default(t)
@@ -448,10 +448,9 @@ func TestArrClientHelpersPassThrough(t *testing.T) {
 }
 
 // TestBuildScout pins the composition wiring hermetically: with no arr
-// configured the scout builds over a store opened by openStore without any
-// network I/O (reportArrs is a no-op on nil clients) and cleanup is callable,
-// and an enabled arr whose API key is not set is left off rather than failing
-// the build.
+// configured, or with one whose API key is not set, the scout builds over a store
+// opened by openStore without any network I/O (reportArrs is a no-op on nil
+// clients) and cleanup is callable.
 func TestBuildScout(t *testing.T) {
 	d := storeDeps(t, t.TempDir(), nil)
 	db, err := openStore(t.Context(), &d.schema, d.dir, d.open)
@@ -463,27 +462,24 @@ func TestBuildScout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newGates = %v", err)
 	}
-	build := func(t *testing.T, parts *fetchParts) (built, *fetchConfig) {
+	build := func(t *testing.T, parts *fetchParts) built {
 		t.Helper()
 		client := newProwlarrClient(nil)
 		fetch := newFetchConfig(t.Context(), parts, outboundKeys{}, time.Now, gs, client, nil)
-		return buildScout(t.Context(), &d, db, &indexer.Feed{}, parts, gs, &aniListBudget{}, fetch, &indexer.Upstreams{Live: fetch.upstream}, client), fetch
+		return buildScout(t.Context(), &d, db, &indexer.Feed{}, parts, gs, &aniListBudget{}, fetch, &indexer.Upstreams{Live: fetch.upstream}, client)
 	}
-	t.Run("no arr builds hermetically", func(t *testing.T) {
-		b, _ := build(t, &fetchParts{})
-		if b.scout == nil {
-			t.Fatal("scout = nil, want a wired scout")
-		}
-		b.cleanup()
-	})
-	t.Run("an enabled arr with no API key is left off", func(t *testing.T) {
-		parts := &fetchParts{connections: settings.Connections{Sonarr: settings.Arr{Enabled: true, URL: "http://sonarr:8989"}}}
-		b, fetch := build(t, parts)
-		defer b.cleanup()
-		if got := fetch.arrs.walker.EnabledArrs(); len(got) != 0 {
-			t.Errorf("walked arrs = %v, want none while its API key is not set", got)
-		}
-	})
+	for name, parts := range map[string]*fetchParts{
+		"no arr":                         {},
+		"an enabled arr with no API key": {connections: settings.Connections{Sonarr: settings.Arr{Enabled: true, URL: "http://sonarr:8989"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := build(t, parts)
+			if b.scout == nil {
+				t.Fatal("scout = nil, want a wired scout")
+			}
+			b.cleanup()
+		})
+	}
 }
 
 // arrRoute is one canned answer of a fake arr: the status, the

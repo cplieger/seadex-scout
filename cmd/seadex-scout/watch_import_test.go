@@ -9,6 +9,7 @@ import (
 
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
+	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
@@ -128,6 +129,29 @@ func TestAnotherRadarrErasesNothingBeforeAFullCheck(t *testing.T) {
 	}
 	if _, ok := h.dismissals(t)[h.film]; !ok {
 		t.Error("the entry check erased the film's dismissal")
+	}
+}
+
+// TestATitleNeverReadWholeGoesWithItsArrsWord: Sonarr listed the series and never
+// gave its episodes. Once it is deleted there, an entry check drops it.
+func TestATitleNeverReadWholeGoesWithItsArrsWord(t *testing.T) {
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	f := skipFixture()
+	f.serve(t, p.up, p.clock.now())
+	p.up.failEpisodes(http.StatusInternalServerError, 2)
+	p.runComposedExecutor(t)
+	submit(t, p.c.ex, passes.KindFull)
+	if _, ok := p.libraryItems(t, library.ArrSonarr)[2]; !ok {
+		t.Fatal("the series whose episodes failed is not stored")
+	}
+	f.copies = slices.Delete(f.copies, 1, 2)
+	f.serve(t, p.up, p.clock.now())
+	submitAny(t, p.c.ex, passes.Request{Kind: passes.KindEntry, Source: passes.SourceTimer, AniListIDs: []int{2}})
+	if last := p.lastRun(t); last.Kind != passes.KindEntry || last.Result != passes.ResultOK {
+		t.Errorf("the entry check ended %s %q %v, want an entry check that is ok", last.Kind, last.Result, last.Reasons)
+	}
+	if _, ok := p.libraryItems(t, library.ArrSonarr)[2]; ok {
+		t.Error("the deleted series is still stored")
 	}
 }
 

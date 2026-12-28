@@ -381,7 +381,8 @@ func TestMemo(t *testing.T) {
 }
 
 // TestReadTimes: a title's read time moves when its read is stored, not when
-// its row is written, and a row's write leaves it alone.
+// its row is written, and a row's write leaves it alone. A title its arr has
+// listed and no read has had whole counts as read before every import.
 func TestReadTimes(t *testing.T) {
 	f := openStore(t)
 	first, second := time.UnixMilli(1000).UTC(), time.UnixMilli(2000).UTC()
@@ -402,7 +403,7 @@ func TestReadTimes(t *testing.T) {
 		return out
 	}
 	put(first, sonarrItem().ArrID)
-	if got, want := times(), map[int]time.Time{sonarrItem().ArrID: first}; !maps.Equal(got, want) {
+	if got, want := times(), map[int]time.Time{sonarrItem().ArrID: first, 2: time.UnixMilli(0).UTC()}; !maps.Equal(got, want) {
 		t.Errorf("read times %v, want %v", got, want)
 	}
 	put(second, 2)
