@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/seadex-scout/internal/logattr"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
@@ -679,36 +680,6 @@ func TestServeTreatsAnUnflushableWriterAsDelivered(t *testing.T) {
 	}
 }
 
-// TestLogParamBoundsAndCleansRequestValues pins the emit-boundary policy on
-// request-controlled log values (URL path, Host, Torznab query params):
-// control characters are flattened to spaces (a newline cannot spoof a log
-// line) and output past 256 bytes is capped on a rune boundary with a "..."
-// marker, so a caller holding the feed key cannot flood a Loki record with a
-// near-megabyte query value; a value at exactly the cap is untouched.
-func TestLogParamBoundsAndCleansRequestValues(t *testing.T) {
-	if got, want := logParam("a\nb"), "a b"; got != want {
-		t.Errorf("logParam(control char) = %q, want %q", got, want)
-	}
-	if got, want := logParam(strings.Repeat("x", 300)), strings.Repeat("x", 256)+"..."; got != want {
-		t.Errorf("logParam(300 bytes) = %d bytes %q..., want 256 bytes plus the truncation marker", len(got), got[:16])
-	}
-	if got := logParam(strings.Repeat("x", 256)); got != strings.Repeat("x", 256) {
-		t.Errorf("logParam(exactly 256 bytes) = %d bytes, want the input unchanged", len(got))
-	}
-}
-
-// TestLogParamCapsAtRuneBoundary pins the rune-boundary guarantee of the
-// 256-byte cap: a multibyte rune straddling the cap is dropped whole (never
-// split into invalid UTF-8), which a raw byte-slice cap would violate while
-// the ASCII-only cases above still passed.
-func TestLogParamCapsAtRuneBoundary(t *testing.T) {
-	input := strings.Repeat("x", 255) + "é"
-	want := strings.Repeat("x", 255) + "..."
-	if got := logParam(input); got != want {
-		t.Errorf("logParam(multibyte boundary) = %q, want %q", got, want)
-	}
-}
-
 // TestServeQueryWarnsOnRenderTruncation pins serveQuery's render-budget
 // degradation contract end to end: a feed whose rendered document blows
 // maxRenderedFeedBytes still answers 200 with a truncated-but-parseable
@@ -755,9 +726,7 @@ func TestServeQueryWarnsOnRenderTruncation(t *testing.T) {
 	}
 }
 
-// TestServeNeverLogsTheFeedAPIKey pins the log-hygiene contract server.go states in
-// three places (logParam's doc, and chain's notes on the access logger and on serve's own
-// domain line): the feed key arrives as a QUERY parameter, so a line that logged the
+// TestServeNeverLogsTheFeedAPIKey: the feed key arrives as a QUERY parameter, so a line that logged the
 // query string - or a future domain attr carrying it - would persist the operator's feed
 // secret into Loki, durable and readable by anyone with log access. Every request kind
 // that logs is exercised (authorized caps, authorized RSS, unscoped, bad key)
@@ -783,37 +752,33 @@ func TestServeNeverLogsTheFeedAPIKey(t *testing.T) {
 	}
 }
 
-// TestServeAppliesLogParamToRequestControlledValues pins that the
-// emit-boundary policy is APPLIED at serve's rejection lines, not merely
-// implemented: TestLogParamBoundsAndCleansRequestValues exercises logParam in
-// isolation, so dropping either call site would leave every unit test green
-// while an unauthenticated caller pushed an unbounded path (NewServer permits
-// up to 1 MiB of request head) or a control-character-laced Host into a Loki
-// record.
-func TestServeAppliesLogParamToRequestControlledValues(t *testing.T) {
+// TestServeLogsNoTextOfTheCaller: the feed's own lines name the tracker, the
+// function and the numbers a request asks for, and none of its text.
+func TestServeLogsNoTextOfTheCaller(t *testing.T) {
+	const text = "sentinel"
 	log, rec := capture.New()
-	ix := New(&Config{Keys: envKey("k"), Upstreams: on(nyaaOnly)}, log, nil)
-	long := "/nyaa" + strings.Repeat("y", 4096)
-	ix.answer(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, long+"?t=caps&apikey=wrong", nil))
-	got, ok := rec.AttrValue("indexer request rejected", "path")
-	if !ok {
-		t.Fatalf("bad-key rejection logged no path attr; records: %v", rec.Messages())
+	ix := New(&Config{Feed: servedEmpty(), Keys: envKey("k"), Upstreams: on(nyaaOnly)}, log, nil)
+	for _, target := range []string{
+		"/nyaa/" + text + "?t=caps&apikey=wrong",
+		"/" + text + "?t=caps&apikey=k",
+		"/nyaa?t=search&apikey=k&limit=" + text + "&offset=" + text,
+		"/nyaa?t=search&apikey=k&cat=" + text,
+		"/ab?t=tvsearch&apikey=k&season=2&q=" + text + "&ep=" + text + "&cat=5070," + text,
+	} {
+		r := httptest.NewRequest(http.MethodGet, target, nil)
+		r.Host = text + ".example"
+		ix.answer(httptest.NewRecorder(), r)
 	}
-	if want := 256 + len("..."); len(got) != want {
-		t.Errorf("logged path = %d bytes, want %d (the 256-byte cap plus the truncation marker)", len(got), want)
+	if rec.Contains(text) || rec.AttrContains("", "", text) {
+		t.Errorf("a line holds the caller's text: %v", rec.Records())
 	}
-
-	hostLog, hostRec := capture.New()
-	hostIx := New(&Config{Keys: envKey("k"), Upstreams: on(nyaaOnly)}, hostLog, nil)
-	req := httptest.NewRequest(http.MethodGet, "/nope?t=caps&apikey=k", nil)
-	req.Host = "host\nwith.control"
-	hostIx.answer(httptest.NewRecorder(), req)
-	host, ok := hostRec.AttrValue("indexer request rejected", "host")
-	if !ok {
-		t.Fatalf("unscoped rejection logged no host attr; records: %v", hostRec.Messages())
+	for key, want := range map[capture.AttrName]string{"season": "2", "has_q": "true", "ep": logattr.NotShown} {
+		if !rec.HasAttr("indexer request", key, want) {
+			t.Errorf("no request line has %s = %s: %v", key, want, rec.Records())
+		}
 	}
-	if strings.ContainsAny(host, "\n\r") {
-		t.Errorf("logged host = %q, want control characters flattened", host)
+	if !rec.HasAttr("indexer request rejected", "scope", "nyaa") {
+		t.Errorf("the refused key's line does not name the tracker: %v", rec.Records())
 	}
 }
 

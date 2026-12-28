@@ -474,19 +474,18 @@ func applyPaging(log *slog.Logger, items []item, q url.Values) []item {
 		items = items[off:]
 	case rawOffset != "" && (offErr != nil || off < 0):
 		// An empty or numeric-zero offset IS the first page, so only a
-		// present-but-unusable value is named here: the window it asked for was
+		// present-but-unusable value has a line: the window it asked for was
 		// discarded and the response comes from the newest page instead.
 		log.Debug("unusable Torznab offset param; using the first page",
-			"offset", logParam(rawOffset), "default", 0)
+			"default", 0)
 	}
 	limit := pageLimit(q)
 	if limit == 0 {
 		limit = defaultCapsLimit
-		if raw := strings.TrimSpace(q.Get("limit")); raw != "" {
+		if strings.TrimSpace(q.Get("limit")) != "" {
 			// A present-but-unusable limit silently becomes the advertised
-			// default; name it so a misconfigured client is diagnosable.
-			log.Debug("unusable Torznab limit param; using the advertised default",
-				"limit", logParam(raw), "default", defaultCapsLimit)
+			// default; a line says so, so a misconfigured client is diagnosable.
+			log.Debug("unusable Torznab limit param; using the advertised default", "default", defaultCapsLimit)
 		}
 	}
 	if limit < len(items) {

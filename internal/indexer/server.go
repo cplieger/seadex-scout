@@ -7,12 +7,15 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/cplieger/go/errcode"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/seadex-scout/internal/feedkeys"
 	"github.com/cplieger/seadex-scout/internal/feedscope"
+	"github.com/cplieger/seadex-scout/internal/logattr"
 )
 
 // WriteTimeout is the Torznab tree's write deadline, which bounds a stalled
@@ -39,13 +42,14 @@ func unusableABPasskey(passkey string) bool { return passkey == "" }
 // read as a request limit.
 const limitReached = "Request limit reached"
 
-// logParam bounds and cleans a request-controlled string (URL path, Host, Torznab
-// query params) before it reaches a log line - the same emit-boundary policy
-// sanitizeUpstreamText applies: single-line rune safety, then a 256-byte cap on a
-// rune boundary. The listener's header limit already refuses the megabyte shape,
-// so this is the SECOND bound: it cuts a param that is legal at 16 KiB down to a
-// legible field.
-func logParam(s string) string { return capLogText(s, 256) }
+// shownNumber is a request's s for a log line, which names the tracker, the
+// function and the numbers a caller asks for and none of its text.
+func shownNumber(s string) string {
+	if _, err := strconv.Atoi(s); err != nil && s != "" {
+		return logattr.NotShown
+	}
+	return s
+}
 
 // mux builds the HTTP mux (a single Torznab endpoint).
 func (ix *Indexer) mux() http.Handler {
@@ -160,20 +164,20 @@ func (ix *Indexer) authorizeRequest(w http.ResponseWriter, r *http.Request, a *a
 		// Fail closed: the passkey-bearing feed is never served behind an absent
 		// gate, and "API Disabled" stays distinct from the wrong-key answer, which
 		// an arr shows as an invalid API key.
-		ix.log.Error("indexer request rejected", "reason", feedKeyNotSet, "path", logParam(r.URL.Path))
+		ix.log.Error("indexer request rejected", "reason", feedKeyNotSet, "scope", feedscope.For(r.Host, r.URL.Path))
 		WriteDisabled(w, feedKeyNotSet)
 		return false
 	case errors.Is(err, feedkeys.ErrRefused):
 		// Volume is bounded upstream: authFailureLimiter 429s over-budget bad-key
 		// requests before the access logger, so this line is capped at its rate.
-		ix.log.Info("indexer request rejected", "reason", "bad apikey", "path", logParam(r.URL.Path), "client_ip", ix.clientIP(r))
+		ix.log.Info("indexer request rejected", "reason", "bad apikey", "scope", feedscope.For(r.Host, r.URL.Path), "client_ip", ix.clientIP(r))
 		WriteRefusal(w, http.StatusOK, codeBadCredentials, badCredentials)
 		ix.facts.refuse(ix.now())
 		return false
 	case err != nil:
 		// A key the table cannot be read for is neither verified nor refused:
 		// the bad-key answer would tell the arr its key is stale.
-		ix.log.Error("indexer request failed: the feed keys could not be read", "path", logParam(r.URL.Path), "error", err)
+		ix.log.Error("indexer request failed: the feed keys could not be read", "scope", feedscope.For(r.Host, r.URL.Path), "error", err)
 		WriteRefusal(w, http.StatusServiceUnavailable, codeUnknown, "the feed keys could not be read")
 		return false
 	}
@@ -188,7 +192,7 @@ func (ix *Indexer) authorizeRequest(w http.ResponseWriter, r *http.Request, a *a
 func (ix *Indexer) requireScope(w http.ResponseWriter, r *http.Request) (string, bool) {
 	scope := feedscope.For(r.Host, r.URL.Path)
 	if scope == "" {
-		ix.log.Info("indexer request rejected", "reason", "no tracker scope", "path", logParam(r.URL.Path), "host", logParam(r.Host), "client_ip", ix.clientIP(r))
+		ix.log.Info("indexer request rejected", "reason", "no tracker scope", "client_ip", ix.clientIP(r))
 		WriteRefusal(w, http.StatusOK, codeNoSuchItem, "No such item: address a tracker feed at /nyaa or /ab")
 		return "", false
 	}
@@ -281,11 +285,11 @@ func (ix *Indexer) serveQuery(w http.ResponseWriter, r *http.Request, q url.Valu
 	}
 	ix.log.Debug("indexer request",
 		"scope", scope,
-		"t", logParam(q.Get("t")),
-		"q", logParam(q.Get("q")),
-		"season", logParam(q.Get("season")),
-		"ep", logParam(q.Get("ep")),
-		"cat", logParam(q.Get("cat")),
+		"t", tFunction(q),
+		"has_q", strings.TrimSpace(q.Get("q")) != "",
+		"season", shownNumber(q.Get("season")),
+		"ep", shownNumber(q.Get("ep")),
+		"class", string(requesterOf(q).class()),
 		"answered", stats.answered,
 		"feed", stats.feed,
 		"upstream_fetched", stats.upstreamFetched,

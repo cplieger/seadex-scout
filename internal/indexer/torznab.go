@@ -741,18 +741,11 @@ func (e *upstreamDocError) Error() string {
 		sanitizeUpstreamText(e.code), sanitizeUpstreamText(e.description))
 }
 
-// capLogText bounds and cleans an untrusted string before it reaches a log line,
-// delegating to textsafe.SanitizeSingleLineBounded. It is the shared emit-boundary
-// policy behind sanitizeUpstreamText and logParam.
-func capLogText(s string, maxLen int) string {
-	return textsafe.SanitizeSingleLineBounded(s, maxLen)
-}
-
 // sanitizeUpstreamText bounds and cleans an untrusted Torznab <error>
 // code/description before it is carried into an error that reaches slog: single-line
 // rune safety, then a 200-byte cap on a rune boundary, so a multi-MB or
 // control-laden <error> body can never spoof or flood a log line.
-func sanitizeUpstreamText(s string) string { return capLogText(s, 200) }
+func sanitizeUpstreamText(s string) string { return textsafe.SanitizeSingleLineBounded(s, 200) }
 
 // parseTorznab decodes a Prowlarr Torznab response into feed items. The lexical
 // preflight runs over the raw bytes BEFORE either xml.Unmarshal, so an
@@ -801,7 +794,7 @@ func (x *itemXML) toItem() item {
 	return item{
 		// Raw() by design: a harvested title is persisted in the feed's titles,
 		// and textsafe's machine-read persistence rule stores raw bytes in plain fields. The emit
-		// boundaries own the policy: escTo for the render, capLogText for logs.
+		// boundaries own the policy: escTo for the render, sanitizeUpstreamText for logs.
 		Title:       strings.TrimSpace(x.Title.Raw()),
 		GUID:        strings.TrimSpace(x.GUID),
 		InfoURL:     strings.TrimSpace(x.Comments),

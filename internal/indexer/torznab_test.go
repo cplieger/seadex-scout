@@ -531,7 +531,7 @@ func TestRenderFeedTruncatesOversizedDocument(t *testing.T) {
 // an fmt.Errorf) is sanitized automatically, while toItem unwraps via Raw()
 // into the plain persisted/compute form — textsafe's machine-read
 // persistence rule (feed_items must round-trip raw bytes; the XML render's
-// escTo belt and capLogText own the emit-side policy there).
+// escTo belt and sanitizeUpstreamText own the emit-side policy there).
 func TestItemXMLTitleProvenance(t *testing.T) {
 	t.Parallel()
 	// The hostile runes are XML-legal on purpose: a raw C0 control (ESC)
