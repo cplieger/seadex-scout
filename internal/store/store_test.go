@@ -74,6 +74,13 @@ func TestOpen(t *testing.T) {
 			t.Errorf("Open = %v, want ErrMissing", oerr)
 		}
 	})
+	t.Run("a store that is gone from an app that ran here is no first start", func(t *testing.T) {
+		oerr := held(t, t.TempDir(), store.Options{Known: true}, store.ReasonUnreadable)
+		defer func() { _ = oerr.Release() }()
+		if !errors.Is(oerr, sqlitestore.ErrMissing) {
+			t.Errorf("Open = %v, want ErrMissing", oerr)
+		}
+	})
 	t.Run("a damaged file is left as it is", func(t *testing.T) {
 		dir := t.TempDir()
 		if err := open(t, dir, store.Options{}).Close(); err != nil {
@@ -196,6 +203,29 @@ func TestWrite(t *testing.T) {
 		storetest.Write(t, st, func(tx *store.Tx) (err error) { c, err = tx.Seq(); return err })
 		if a == 0 || a != b || c != a+1 {
 			t.Errorf("numbers %d, %d, then %d", a, b, c)
+		}
+	})
+	t.Run("what follows a write runs before the next write begins", func(t *testing.T) {
+		st := storetest.Open(t)
+		first, release := make(chan struct{}), make(chan struct{})
+		var order []string
+		done := make(chan error, 1)
+		go func() {
+			done <- st.Write(t.Context(), store.Op{Name: "first"}, func(tx *store.Tx) error {
+				tx.AfterCommit(func() { close(first); <-release; order = append(order, "after the first") })
+				return nil
+			})
+		}()
+		<-first
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := st.Write(ctx, store.Op{Name: "impatient"}, func(*store.Tx) error { t.Error("a write ran beside another"); return nil }); !errors.Is(err, context.Canceled) {
+			t.Errorf("a write whose caller left while it waited = %v, want canceled", err)
+		}
+		go close(release)
+		storetest.Write(t, st, func(*store.Tx) error { order = append(order, "the second"); return nil })
+		if err := <-done; err != nil || !slices.Equal(order, []string{"after the first", "the second"}) {
+			t.Errorf("order %q, %v", order, err)
 		}
 	})
 	t.Run("a full disk refuses and the store goes on", func(t *testing.T) {

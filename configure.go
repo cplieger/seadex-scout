@@ -647,6 +647,9 @@ func (c *composed) saveSettings(ctx context.Context, p settings.Part, edit setti
 	if err != nil {
 		return settings.Saved{}, err
 	}
+	if _, ok := saved.Part.(*settings.Checks); ok {
+		c.observeSchedule()
+	}
 	return saved, nil
 }
 
@@ -769,11 +772,8 @@ func (c *composed) applySave(ctx context.Context, tx *store.Tx, s *partSave) (se
 		// fetch configuration can send it.
 		c.secrets.commit(saved.Secrets)
 		c.fetch.committed(saved.Part, saved.Version, saved.Secrets)
-		switch p := saved.Part.(type) {
-		case *settings.Security:
+		if p, ok := saved.Part.(*settings.Security); ok {
 			c.publishSecurity(p, saved.Version, cand)
-		case *settings.Checks:
-			c.observeSchedule()
 		}
 	})
 	return saved, nil

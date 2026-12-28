@@ -163,19 +163,22 @@ func TestHeldKeyFileIsAnOutage(t *testing.T) {
 	}
 }
 
-// TestStoreResetDrawsNewKeys: the first start after a store reset, with the
-// key file kept, draws a new failure key and device generation.
-func TestStoreResetDrawsNewKeys(t *testing.T) {
+// TestStoreResetKeepsTheOwner: the first start after a store reset still
+// knows the accounts, with the keys they were made under.
+func TestStoreResetKeepsTheOwner(t *testing.T) {
 	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	owner := p.ownerSession(t, time.Now())
 	before := p.keyPair(t)
 	p.close(t)
 	if code := runStoreCommand([]string{"reset"}, p.deps.dir); code != 0 {
 		t.Fatalf("store reset exit = %d, want 0", code)
 	}
 	p.compose(t, harnessOptions{})
-	after := p.keyPair(t)
-	if bytes.Equal(after.DeviceKey, before.DeviceKey) || bytes.Equal(after.FailureKey, before.FailureKey) {
-		t.Error("the first start after a reset kept the device key or the failure key")
+	if after := p.keyPair(t); !bytes.Equal(after.DeviceKey, before.DeviceKey) || !bytes.Equal(after.FailureKey, before.FailureKey) {
+		t.Error("the first start after a reset drew new account keys")
+	}
+	if w := p.call(t, owner, http.MethodGet, "/api/v1/library", nil); w.Code != http.StatusOK {
+		t.Errorf("the owner's session after a reset = %d %s, want 200", w.Code, w.Body)
 	}
 }
 

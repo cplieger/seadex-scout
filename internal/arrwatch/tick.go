@@ -20,11 +20,13 @@ var OpTick = store.Op{Name: "arrwatch.tick"}
 // Interval is the watch's tick.
 const Interval = 60 * time.Second
 
-// FailedTicks is how many failed ticks in a row turn an arr watch component
-// Degraded: one slow answer or an arr's own restart never does.
+// FailedTicks is for how many ticks' time an arr has to go without an answer
+// before its watch component turns Degraded: one slow answer or an arr's own
+// restart never does.
 const FailedTicks = 8
 
-// Sources are what a tick reads and writes through. FeedItem is the feed's
+// Sources are what a tick reads and writes through. Enabled reports whether
+// the settings still have arr turned on. FeedItem is the feed's
 // key of the release a download of arr is when the arr took it from the
 // scout's own feed, "" otherwise. Changed is called after a tick that heard
 // something new; nil is no one to tell.
@@ -32,6 +34,7 @@ type Sources struct {
 	Grabs    *grablog.Log
 	Copies   *view.Tables
 	Health   *healthstate.Tables
+	Enabled  func(r *store.ReadTx, arr string) (bool, error)
 	FeedItem func(r *store.ReadTx, arr string, d *grablog.Download) (string, error)
 	Changed  func()
 }
@@ -153,6 +156,10 @@ func (w *Watch) observe(ctx context.Context, arr string, start time.Time, err er
 		line = func(tx *store.Tx) { tx.Line(slog.LevelInfo, "arr status reads answer again", "arr", arr) }
 	}
 	return w.st.Write(ctx, OpTick, func(tx *store.Tx) error {
+		// A save that turned arr off while the tick read it deleted its health.
+		if on, err := w.src.Enabled(tx.Read(), arr); err != nil || !on {
+			return err
+		}
 		if line != nil {
 			line(tx)
 		}

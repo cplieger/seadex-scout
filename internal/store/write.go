@@ -91,13 +91,34 @@ const revKind = "rev"
 // Write runs fn in one transaction for op and returns nil once it is on the
 // disk. An error of fn is returned unchanged and nothing is saved. The first
 // write whose end nobody knows (ErrUnknown) logs one ERROR and calls
-// Options.OnUnknown. A write inside another, or a View inside one, is
-// refused.
+// Options.OnUnknown. Neither fn nor what it leaves for AfterCommit may write:
+// that write would wait for this one.
 func (st *Store) Write(ctx context.Context, op Op, fn func(*Tx) error) error {
 	if st.stopping.Load() {
 		return ErrStopping
 	}
 	ctx = context.WithValue(ctx, opKey{}, op)
+	tx, err := st.save(ctx, op, fn)
+	if err != nil {
+		st.classify(ctx, op, err)
+		return err
+	}
+	if st.opts.BeforeLines != nil {
+		st.opts.BeforeLines(ctx)
+	}
+	tx.writeLines(ctx)
+	return nil
+}
+
+// save runs fn in its transaction and then what it left for AfterCommit, one
+// write at a time, so these run in the order of the writes.
+func (st *Store) save(ctx context.Context, op Op, fn func(*Tx) error) (*Tx, error) {
+	select {
+	case st.turn <- struct{}{}:
+		defer func() { <-st.turn }()
+	case <-ctx.Done():
+		return nil, context.Cause(ctx)
+	}
 	var tx *Tx
 	err := st.db.Save(ctx, func(ctx context.Context, sq *sqlitestore.Tx) error {
 		tx = &Tx{r: ReadTx{ctx: ctx, tx: sq}, op: op}
@@ -112,17 +133,12 @@ func (st *Store) Write(ctx context.Context, op Op, fn func(*Tx) error) error {
 		return tx.number(ctx)
 	})
 	if err != nil {
-		st.classify(ctx, op, err)
-		return err
+		return nil, err
 	}
 	for _, fn := range tx.after {
 		fn()
 	}
-	if st.opts.BeforeLines != nil {
-		st.opts.BeforeLines(ctx)
-	}
-	tx.writeLines(ctx)
-	return nil
+	return tx, nil
 }
 
 // number raises the number of each topic the write changed, and Rev with

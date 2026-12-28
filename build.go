@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"runtime/debug"
 	"sync/atomic"
@@ -603,6 +604,10 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 	c.observeSchedule()
 	c.watch = arrwatch.New(db.db, arrwatch.Sources{
 		Grabs: d.schema.grabs, Copies: d.schema.view, Health: d.schema.health, FeedItem: grabItem(d.schema.feed),
+		Enabled: func(r *store.ReadTx, arr string) (bool, error) {
+			conn, rerr := d.schema.settings.Connections(r)
+			return conn.Enabled(arr), rerr
+		},
 		Changed: lh.notify(wire.KindGrabs),
 	}, d.clock.Now)
 	deadline := func(l *passes.Latest) time.Time { return ex.DeadlineAt(l, cadence) }
@@ -686,6 +691,10 @@ func (o *openedStore) Close() error { return errors.Join(o.db.Close(), o.account
 // transaction, whose failure is logged and does not stop the daemon. The
 // caller closes what it answers.
 func openStore(ctx context.Context, s *storeSchema, dir string, opts store.Options) (openedStore, error) { //nolint:gocritic // hugeParam: store.Options by value, like store.Open
+	// The accounts are made at the first start, so a store that is gone beside
+	// them was there before.
+	_, aerr := os.Stat(filepath.Join(dir, accountsFile))
+	opts.Known = aerr == nil
 	db, err := store.Open(ctx, dir, opts)
 	if err != nil {
 		return openedStore{}, err

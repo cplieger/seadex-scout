@@ -146,7 +146,7 @@ func projectGrab(red *arrtext.Redactor, g *grablog.Grab) wire.GrabRecord {
 	out := wire.GrabRecord{
 		ID: g.ID, Arr: wire.Arr(g.Copy.Arr), ALID: wire.ALID(g.Copy.AniListID), Item: wire.SafeInt(g.Item),
 		Source: wire.GrabSource(g.Source), State: wire.GrabState(g.State), InProgress: g.InProgress,
-		Title: text(g.Title), Indexer: text(g.Indexer), Tier: g.Tier, Message: red.Text(g.Message),
+		Title: red.Text(g.Title), Indexer: red.Text(g.Indexer), Tier: g.Tier, Message: red.Text(g.Message),
 		At: timePtr(g.At), GrabbedAt: timePtr(g.GrabbedAt), Progress: convertPtr[wire.SafeInt](g.Percent),
 	}
 	for _, m := range g.Messages {

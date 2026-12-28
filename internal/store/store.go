@@ -94,6 +94,9 @@ type Options struct {
 	Build string
 	// BackupDir is where Backup writes; "" when the store keeps no backups.
 	BackupDir string
+	// Known says that the app has run here before, so a missing file is an
+	// outage and no first start.
+	Known bool
 }
 
 func (o *Options) now() time.Time {
@@ -112,11 +115,13 @@ type Change struct {
 
 // Store is the open file.
 type Store struct {
-	set      *sqlitestore.Set
-	db       *sqlitestore.DB
+	set *sqlitestore.Set
+	db  *sqlitestore.DB
+	// turn is held by the write that runs, until what follows it has run.
+	turn     chan struct{}
 	epoch    string
-	opts     Options
 	backups  backupHealth
+	opts     Options
 	care     []retention
 	stopping atomic.Bool
 	damaged  atomic.Bool
@@ -142,8 +147,8 @@ func appPart(o *Options) sqlitestore.Part {
 	}
 }
 
-// Open opens the store in dir and, when dir holds no store and no backup,
-// makes it. Its error matches ErrLocked when another process has the store
+// Open opens the store in dir and, when dir holds no store and no backup and
+// the app is not Known there, makes it. Its error matches ErrLocked when another process has the store
 // open and is an *OpenError for every other failure.
 func Open(ctx context.Context, dir string, o Options) (*Store, error) { //nolint:gocritic // hugeParam: the store keeps a copy
 	c := config(dir, &o)
@@ -154,7 +159,7 @@ func Open(ctx context.Context, dir string, o Options) (*Store, error) { //nolint
 		removeSnapshots(o.BackupDir)
 	}
 	set, err := sqlitestore.Open(ctx, c)
-	if errors.Is(err, sqlitestore.ErrMissing) && !errors.Is(err, sqlitestore.ErrLogAlone) && firstStart(o.BackupDir) {
+	if errors.Is(err, sqlitestore.ErrMissing) && !errors.Is(err, sqlitestore.ErrLogAlone) && !o.Known && firstStart(o.BackupDir) {
 		set, err = sqlitestore.Create(ctx, c)
 	}
 	if err != nil {
@@ -164,7 +169,7 @@ func Open(ctx context.Context, dir string, o Options) (*Store, error) { //nolint
 	if err != nil {
 		return nil, classifyOpen(err, set)
 	}
-	st := &Store{set: set, db: db, opts: o}
+	st := &Store{set: set, db: db, opts: o, turn: make(chan struct{}, 1)}
 	if err := db.Read(ctx, func(ctx context.Context, tx *sqlitestore.Tx) (err error) {
 		st.epoch, _, err = tx.Numbers(ctx)
 		return err

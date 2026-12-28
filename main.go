@@ -13,12 +13,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"net"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"slices"
 	"sync"
 	"syscall"
@@ -544,16 +542,6 @@ func parseStoreArgs(args []string) (storeArgs, error) {
 	return storeArgs{}, fmt.Errorf("unknown store arguments %q", args)
 }
 
-// moveAccounts moves the accounts' file of dir into aside, where the store
-// it belongs to lies now.
-func moveAccounts(dir, aside string) error {
-	err := os.Rename(filepath.Join(dir, accountsFile), filepath.Join(aside, accountsFile))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	return err
-}
-
 // runStoreCommand runs `store restore <backup>` or `store reset` on the
 // store in dir and returns the exit code: 0 with one INFO line, or 1 with one
 // ERROR line.
@@ -572,9 +560,6 @@ func runStoreCommand(args []string, dir string) int {
 		var aside string
 		aside, err = store.Reset(ctx, dir, opts)
 		attrs = append(attrs, "aside", aside)
-		if err == nil && aside != "" {
-			err = moveAccounts(dir, aside)
-		}
 	} else {
 		err = store.Restore(ctx, dir, a.backup, a.withoutToday, opts)
 	}

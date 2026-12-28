@@ -43,6 +43,8 @@ type fixture struct {
 	feedItems map[string]string
 	now       time.Time
 	changes   atomic.Int32
+	// off is arr turned off in the settings.
+	off bool
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -58,7 +60,8 @@ func (f *fixture) restart() {
 	now := func() time.Time { return f.now }
 	f.log = grablog.New(func(s string) string { return s }, now)
 	f.watch = arrwatch.New(f.st, arrwatch.Sources{
-		Grabs: f.log, Copies: f.copies, Health: f.health, Changed: func() { f.changes.Add(1) },
+		Enabled: func(*store.ReadTx, string) (bool, error) { return !f.off, nil },
+		Grabs:   f.log, Copies: f.copies, Health: f.health, Changed: func() { f.changes.Add(1) },
 		FeedItem: func(_ *store.ReadTx, _ string, d *grablog.Download) (string, error) { return f.feedItems[d.GUID], nil },
 	}, now)
 }
@@ -294,6 +297,16 @@ func TestFailedTicks(t *testing.T) {
 		}
 		f.tick(newArrFake(t, sonarr4Wire), 9)
 		f.wantOK("sonarr")
+	})
+
+	t.Run("an arr turned off while a tick read it gets no health back", func(t *testing.T) {
+		f, a := newFixture(t), newArrFake(t, sonarr4Wire)
+		a.srv.Close()
+		f.off = true
+		f.tick(a, 0)
+		if n := storetest.Count(t, f.st, "health", ""); n != 0 {
+			t.Errorf("%d components were written, want none", n)
+		}
 	})
 
 	t.Run("a good tick starts the count again", func(t *testing.T) {

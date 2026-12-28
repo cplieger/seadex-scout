@@ -207,8 +207,8 @@ func (tx *Tx) Seq() (uint64, error) {
 // stamps nothing.
 func (tx *Tx) Head() (uint64, error) { return tx.r.SeqHead() }
 
-// AfterCommit runs fn once this transaction is on the disk, before its
-// lines are written.
+// AfterCommit runs fn once this transaction is on the disk, before the next
+// write begins and before its lines are written.
 func (tx *Tx) AfterCommit(fn func()) { tx.after = append(tx.after, fn) }
 
 // Line queues a diagnostics line, written only once this transaction is on
