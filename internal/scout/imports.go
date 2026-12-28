@@ -22,13 +22,18 @@ type importWatch struct {
 	start time.Time
 	// listed are the keys of the library items SeaDex lists.
 	listed map[string]bool
+	// unread are the arrs whose history could not be read since they last
+	// answered.
+	unread map[string]bool
 }
 
 func newImportWatch(start time.Time, matches []match.Match) importWatch {
-	w := importWatch{start: start, listed: make(map[string]bool, len(matches))}
+	w := importWatch{start: start, listed: make(map[string]bool, len(matches)), unread: map[string]bool{}}
 	for i := range matches {
-		if it := matches[i].Item; it != nil {
-			w.listed[it.Key()] = true
+		for _, it := range []*library.Item{matches[i].Item, matches[i].Uncompared} {
+			if it != nil {
+				w.listed[it.Key()] = true
+			}
 		}
 	}
 	return w
@@ -44,9 +49,10 @@ func (s *Scout) importedSince(ctx context.Context) bool {
 	}
 	for _, arr := range s.library.EnabledArrs() {
 		ids, err := s.library.ChangedSince(ctx, arr, s.watch.start)
-		if err != nil && ctx.Err() == nil {
-			s.log.Warn("import history could not be read; the next check tries again", "arr", arr, "error", logSafeUpstreamError(err))
+		if err != nil && ctx.Err() == nil && !s.watch.unread[arr] {
+			s.log.Warn("import history could not be read; each check tries again", "arr", arr, "error", logSafeUpstreamError(err))
 		}
+		s.watch.unread[arr] = err != nil
 		i := slices.IndexFunc(ids, func(id int) bool {
 			item := library.Item{Arr: arr, ArrID: id}
 			return s.watch.listed[item.Key()]

@@ -191,6 +191,10 @@ type Scout struct {
 	// reconcileEvery-th one reconciles. Held here rather than in the loop's timer
 	// closure, which also runs on a tick the cross-process lock skipped.
 	iterations int
+	// earlyAt is the iteration an import brought a reconcile forward to, 0 for
+	// none. The next ones count from it, so two of them that count towards a
+	// degradation streak always lie a day apart.
+	earlyAt int
 	// oversizeRun and unreachableRun count consecutive ticks that were too large
 	// to fetch or could not read the upstream at all - diagnostics for a wedged
 	// fast path; a productive tick resets both.
@@ -256,7 +260,10 @@ func (s *Scout) reconcileCadenceAttr() string {
 // short then re-states the standing conditions it did not observe itself, so
 // the alert rules' lookback spans one pass.
 func (s *Scout) Cycle(ctx context.Context) bool {
-	due := s.iterations%s.reconcileEvery() == 0 || s.reconcileRetryDue() || s.importedSince(ctx)
+	due := (s.iterations-s.earlyAt)%s.reconcileEvery() == 0 || s.reconcileRetryDue()
+	if !due && s.importedSince(ctx) {
+		due, s.earlyAt = true, s.iterations
+	}
 	s.iterations++
 	var healthy bool
 	if due {

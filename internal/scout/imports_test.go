@@ -10,6 +10,8 @@ import (
 	"github.com/cplieger/arrapi/v3/sonarr"
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
+	"github.com/cplieger/seadex-scout/internal/library"
+	"github.com/cplieger/seadex-scout/internal/match"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
@@ -128,18 +130,16 @@ func TestAnImportThatNoFindingCanNameWaitsForTheDay(t *testing.T) {
 	})
 }
 
-// TestOneArrAwayHidesNoImportOfTheOther: the history of Radarr cannot be read
-// and is asked for again, while Sonarr's import counts.
-func TestOneArrAwayHidesNoImportOfTheOther(t *testing.T) {
+func TestAnImportDuringAnOutageCountsOnceTheArrIsBack(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newImportFixture(t)
 		f.fs.historyErr = errors.New("sonarr is restarting")
 		f.importBest()
-		if full, findings := f.quickChecks(t, 4); full != 0 || findings != 1 {
+		if full, findings := f.quickChecks(t, 8); full != 0 || findings != 1 {
 			t.Fatalf("with no history: %d full passes and %d findings, want 0 and 1", full, findings)
 		}
-		if n := f.rec.Count("import history could not be read; the next check tries again"); n != 1 {
-			t.Errorf("%d warnings, want one for the check that asked", n)
+		if n := f.rec.Count("import history could not be read; each check tries again"); n != 1 {
+			t.Errorf("%d warnings, want one for the whole outage", n)
 		}
 		f.fs.historyErr = nil
 		if full, findings := f.quickChecks(t, 1); full != 1 || findings != 0 {
@@ -163,11 +163,49 @@ func TestNoFullPassIsBroughtForwardAfterADegradedOne(t *testing.T) {
 		if full, _ := f.quickChecks(t, 8); full != 0 {
 			t.Errorf("%d full passes were brought forward after a degraded one, want none", full)
 		}
-		if full, findings := f.quickChecks(t, 96-14); full != 0 || findings != 1 {
-			t.Errorf("before the day is over: %d full passes and %d findings, want 0 and 1", full, findings)
+		if full, findings := f.quickChecks(t, 95-8); full != 0 || findings != 1 {
+			t.Errorf("before the day after it is over: %d full passes and %d findings, want 0 and 1", full, findings)
 		}
 		if full, findings := f.quickChecks(t, 1); full != 1 || findings != 0 {
 			t.Errorf("the daily pass: %d full passes and %d findings, want 1 and 0", full, findings)
+		}
+	})
+}
+
+// TestOneArrAwayHidesNoImportOfTheOther: Sonarr is asked first and does not
+// answer, and the import of the film's copy in Radarr still counts, though
+// only Sonarr had a file of it to compare.
+func TestOneArrAwayHidesNoImportOfTheOther(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newImportFixture(t)
+		f.s.watch = newImportWatch(f.s.watch.start, []match.Match{{
+			Item:       &library.Item{Arr: library.ArrSonarr, ArrID: 7},
+			Uncompared: &library.Item{Arr: library.ArrRadarr, ArrID: 3},
+		}})
+		f.fs.historyErr = errors.New("sonarr is restarting")
+		f.quickChecks(t, 5)
+		f.fr.history = []radarr.HistoryRecord{{ID: 1, MovieID: 3, Date: time.Now(), EventType: radarr.EventDownloadImported}}
+		if full, _ := f.quickChecks(t, 1); full != 1 {
+			t.Errorf("Radarr's import while Sonarr is away ran %d full passes, want 1", full)
+		}
+	})
+}
+
+// TestTheDayCountsFromAnEarlyFullPass: a degradation streak alerts after two
+// full passes, so none may follow an early one before a day is over.
+func TestTheDayCountsFromAnEarlyFullPass(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newImportFixture(t)
+		f.quickChecks(t, 93)
+		f.importBest()
+		if full, _ := f.quickChecks(t, 1); full != 1 {
+			t.Fatalf("the check after the import ran %d full passes, want 1", full)
+		}
+		if full, _ := f.quickChecks(t, 95); full != 0 {
+			t.Errorf("%d full passes within a day of the early one, want none", full)
+		}
+		if full, _ := f.quickChecks(t, 1); full != 1 {
+			t.Errorf("a day after the early full pass %d ran, want 1", full)
 		}
 	})
 }
