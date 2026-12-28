@@ -16,11 +16,13 @@ import (
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/settings"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
 // TestTurningAnArrOffAndOnKeepsItsKeyOff: a key Sonarr's gate turned off
 // stays off when Connections saves turn Sonarr off and on again, since
-// neither replaces the key: the next tick sends Sonarr nothing.
+// neither replaces the key: the next tick sends Sonarr nothing. While Sonarr is
+// off its key is nobody's problem.
 func TestTurningAnArrOffAndOnKeepsItsKeyOff(t *testing.T) {
 	up := newUpstreamFakes(t)
 	p := newPassHarness(t, up, harnessOptions{})
@@ -41,9 +43,23 @@ func TestTurningAnArrOffAndOnKeepsItsKeyOff(t *testing.T) {
 		t.Fatalf("sonarr's gate after an attributed 401 = %+v, want credential_disabled", got)
 	}
 
+	owner := p.ownerSession(t, time.Now())
+	wantKey := func(when string, inUse bool) {
+		t.Helper()
+		if s := p.keyVerdict(t, owner, settings.SecretSonarrAPIKey); s.Verdict != wire.KeyCredentialDisabled || s.NotInUse == inUse {
+			t.Errorf("%s: Sonarr's key = %+v, want it turned off, in use %t", when, s, inUse)
+		}
+		var d wire.HealthDetail
+		p.readAPI(t, owner, "/api/health/credentials", &d)
+		if failing := d.Component.State == wire.HealthFailing; failing != inUse {
+			t.Errorf("%s: credentials = %s %s, want a problem %t", when, d.Component.State, d.Component.Reason, inUse)
+		}
+	}
+	wantKey("with Sonarr on", true)
 	off := conn
 	off.Sonarr.Enabled = false
 	p.saveSettings(t, &off)
+	wantKey("with Sonarr off", false)
 	up.rotateSonarrKey("")
 	p.saveSettings(t, &conn)
 	before := up.fakeCalls(fakeSonarr)
@@ -51,6 +67,7 @@ func TestTurningAnArrOffAndOnKeepsItsKeyOff(t *testing.T) {
 	if got := p.c.gates.State(gates.Sonarr); got.Code != callgate.StateCredentialDisabled {
 		t.Errorf("sonarr's gate after Sonarr was turned off and on = %+v, want credential_disabled", got)
 	}
+	wantKey("with Sonarr on again", true)
 	if got := up.fakeCalls(fakeSonarr) - before; got != 0 {
 		t.Errorf("the tick after Sonarr was turned back on sent Sonarr %d requests, want none", got)
 	}

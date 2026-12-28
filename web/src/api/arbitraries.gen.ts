@@ -598,6 +598,7 @@ const arbModel = fc.letrec<{
       state: arbSecretState,
       upstream: fc.string(),
       verdict: arbKeyVerdict,
+      not_in_use: fc.boolean(),
     },
     { requiredKeys: ["part", "path", "state"] },
   ),

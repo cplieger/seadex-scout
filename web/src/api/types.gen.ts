@@ -606,7 +606,8 @@ export interface CopyScope {
  * field path that set it, with its state and its gate's verdict, absent on a
  * secret that is not set or that no gate binds. DisabledAt is when a key
  * turned off was turned off; Until is when a waiting key is sent again;
- * Upstream is the component whose gate gives the verdict.
+ * Upstream is the component whose gate gives the verdict. NotInUse marks a key of a
+ * Sonarr or Radarr that is turned off: its verdict stands and raises no problem.
  */
 export interface CredentialSecret {
   until?: string;
@@ -616,6 +617,7 @@ export interface CredentialSecret {
   state: SecretState;
   upstream?: string;
   verdict?: KeyVerdict;
+  not_in_use?: boolean;
 }
 
 /**

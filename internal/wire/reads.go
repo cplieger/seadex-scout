@@ -218,7 +218,8 @@ type CredentialsDetail struct {
 // field path that set it, with its state and its gate's verdict, absent on a
 // secret that is not set or that no gate binds. DisabledAt is when a key
 // turned off was turned off; Until is when a waiting key is sent again;
-// Upstream is the component whose gate gives the verdict.
+// Upstream is the component whose gate gives the verdict. NotInUse marks a key of a
+// Sonarr or Radarr that is turned off: its verdict stands and raises no problem.
 type CredentialSecret struct {
 	Until      *time.Time  `json:"until,omitempty"`
 	DisabledAt *time.Time  `json:"disabled_at,omitempty"`
@@ -227,6 +228,7 @@ type CredentialSecret struct {
 	State      SecretState `json:"state"`
 	Upstream   string      `json:"upstream,omitzero"`
 	Verdict    KeyVerdict  `json:"verdict,omitzero"`
+	NotInUse   bool        `json:"not_in_use,omitempty"`
 }
 
 // ArrWalkDetail is the series an arr's last walk could not fetch episodes

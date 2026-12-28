@@ -572,6 +572,14 @@ func (f *fetchConfig) key(name settings.SecretName) masked.Secret {
 	return masked.Secret{}
 }
 
+// idle reports whether name is the key of an arr that is turned off, so nothing
+// sends it.
+func (f *fetchConfig) idle(name settings.SecretName) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return name == settings.SecretSonarrAPIKey && f.arrs.sonarr == nil || name == settings.SecretRadarrAPIKey && f.arrs.radarr == nil
+}
+
 // close releases the arr clients.
 func (f *fetchConfig) close() {
 	f.mu.Lock()

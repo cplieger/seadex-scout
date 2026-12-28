@@ -1384,6 +1384,9 @@
             "format": "date-time",
             "type": "string"
           },
+          "not_in_use": {
+            "type": "boolean"
+          },
           "part": {
             "type": "string"
           },

@@ -2580,4 +2580,4 @@ export const LOGGED_SOURCES = [] as const;
 export const CHANGES = {} as const;
 
 /** The wire version of this client's document, which the transport compares with each answer's Wire-Version. */
-export const WIRE_VERSION = "b76d7f74056f7f1c";
+export const WIRE_VERSION = "ca90066654516430";

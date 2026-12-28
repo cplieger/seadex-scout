@@ -365,12 +365,14 @@ type GateReads struct {
 // callgate.StateCredentialDisabled for a key turned off, with At when its
 // stored record says, callgate.StateCredentialWait for one waiting until
 // Until after a refusal, and "" for an accepted key. Upstream is the id of
-// the component whose gate gives the verdict.
+// the component whose gate gives the verdict. Idle marks a key of an arr that is
+// turned off: its verdict stands, and is nobody's problem.
 type KeyRead struct {
 	At       time.Time
 	Until    time.Time
 	Upstream string
 	Code     callgate.StateCode
+	Idle     bool
 }
 
 // Judge is v, id's stored verdict, with its gate's state at this read: a
@@ -433,11 +435,14 @@ func gateReason(c callgate.StateCode) string {
 	return string(c)
 }
 
-// keysVerdict is v with the worst key verdict: a key turned off outranks
-// every stored reason, a waiting one every Degraded one.
+// keysVerdict is v with the worst verdict of a key in use: a key turned off
+// outranks every stored reason, a waiting one every Degraded one.
 func (g *GateReads) keysVerdict(v Verdict) Verdict {
 	waiting := false
 	for _, k := range g.Keys {
+		if k.Idle {
+			continue
+		}
 		switch k.Code {
 		case callgate.StateCredentialDisabled:
 			return Verdict{State: Failing, Reason: string(k.Code)}
@@ -465,15 +470,15 @@ func (g *GateReads) Judged() []string {
 	return slices.Compact(ids)
 }
 
-// KeysOff names the outbound keys a gate has turned off, by setting name in
-// name order.
+// KeysOff names the outbound keys in use that a gate has turned off, by setting
+// name in name order.
 func (g *GateReads) KeysOff() []string {
 	if g == nil {
 		return nil
 	}
 	var out []string
 	for name, k := range g.Keys {
-		if k.Code == callgate.StateCredentialDisabled {
+		if k.Code == callgate.StateCredentialDisabled && !k.Idle {
 			out = append(out, name)
 		}
 	}

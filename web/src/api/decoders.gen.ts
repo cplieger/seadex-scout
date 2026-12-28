@@ -492,6 +492,10 @@ export const decodeCredentialSecret: Decoder<CredentialSecret> = (v) => {
     const $v = own(o, "verdict");
     if ($v !== undefined && $v !== null) out.verdict = reqOneOf(o, "verdict", KEY_VERDICTS, "$.credential_secret");
   }
+  {
+    const $v = own(o, "not_in_use");
+    if ($v !== undefined && $v !== null) out.not_in_use = reqBool(o, "not_in_use", "$.credential_secret");
+  }
   return out;
 };
 

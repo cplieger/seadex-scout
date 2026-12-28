@@ -315,7 +315,7 @@ func TestARefusedURLFailsItsConnection(t *testing.T) {
 		Sonarr: settings.Arr{Enabled: true, URL: "http://user:secret@sonarr.test/"},
 		Radarr: settings.Arr{Enabled: true, URL: "http://radarr.test/"},
 	})
-	reads := (&gateReader{gates: gs, bound: func(settings.SecretName) masked.Secret { return masked.Secret{} }, live: func() *indexer.UpstreamConfig { return &indexer.UpstreamConfig{} }}).states()
+	reads := (&gateReader{gates: gs, bound: func(settings.SecretName) masked.Secret { return masked.Secret{} }, idle: func(settings.SecretName) bool { return false }, live: func() *indexer.UpstreamConfig { return &indexer.UpstreamConfig{} }}).states()
 	ok := healthstate.Verdict{State: healthstate.OK}
 	for id, want := range map[string]healthstate.Verdict{
 		"arr:sonarr":       {State: healthstate.Failing, Reason: "destination_refused"},

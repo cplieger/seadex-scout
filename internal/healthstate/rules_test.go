@@ -257,33 +257,34 @@ func TestGateReadsJudge(t *testing.T) {
 		in    healthstate.Verdict
 		want  healthstate.Verdict
 	}{
-		"no reads leave the verdict":                {nil, "prowlarr:nyaa", ok, ok},
-		"a held scope is degraded":                  {reads("prowlarr:nyaa", held), "prowlarr:nyaa", ok, v(healthstate.Degraded, "held")},
-		"a cooling scope is degraded":               {reads("prowlarr:nyaa", cooling), "prowlarr:nyaa", ok, v(healthstate.Degraded, "cooling")},
-		"a scope whose key waits is degraded":       {reads("prowlarr:ab", waiting), "prowlarr:ab", ok, v(healthstate.Degraded, "credential_wait")},
-		"a scope whose key is off is failing":       {reads("prowlarr:nyaa", off), "prowlarr:nyaa", v(healthstate.Degraded, "request_failed"), v(healthstate.Failing, "credential_disabled")},
-		"an unobserved scope whose key is off":      {reads("prowlarr:nyaa", off), "prowlarr:nyaa", v(healthstate.Unknown, ""), v(healthstate.Failing, "credential_disabled")},
-		"a hold outranks a scope's own degraded":    {reads("prowlarr:nyaa", held), "prowlarr:nyaa", v(healthstate.Degraded, "harvest_latched"), v(healthstate.Degraded, "held")},
-		"a scope not configured stays":              {reads("prowlarr:nyaa", off), "prowlarr:nyaa", v(healthstate.NotConfigured, ""), v(healthstate.NotConfigured, "")},
-		"another scope's gate leaves it":            {reads("prowlarr:ab", off), "prowlarr:nyaa", ok, ok},
-		"a pool's hold reads held":                  {reads("anilist", poolHeld), "anilist", ok, v(healthstate.Degraded, "held")},
-		"a held SeaDex is degraded":                 {reads("seadex", held), "seadex", ok, v(healthstate.Degraded, "held")},
-		"a cooling AniList is degraded":             {reads("anilist", cooling), "anilist", ok, v(healthstate.Degraded, "cooling")},
-		"a failing SeaDex stays failing":            {reads("seadex", held), "seadex", vc(healthstate.Failing, "", degradation.SeaDexUnreachable), vc(healthstate.Failing, "", degradation.SeaDexUnreachable)},
-		"a held arr keeps its walk's verdict":       {reads("arr:sonarr", held), "arr:sonarr", ok, ok},
-		"a held arr watch keeps its ticks' verdict": {reads("arr_watch:sonarr", held), "arr_watch:sonarr", ok, ok},
-		"a held mapping keeps its own verdict":      {reads("mapping", held), "mapping", ok, ok},
-		"a key turned off fails credentials":        {keys(healthstate.KeyRead{Code: callgate.StateCredentialDisabled}), "credentials", v(healthstate.Degraded, "second_factor_off"), v(healthstate.Failing, "credential_disabled")},
-		"a waiting key degrades credentials":        {keys(healthstate.KeyRead{Code: callgate.StateCredentialWait, Until: until}), "credentials", ok, v(healthstate.Degraded, "credential_wait")},
-		"a key off outranks a waiting one":          {keys(healthstate.KeyRead{Code: callgate.StateCredentialWait}, healthstate.KeyRead{Code: callgate.StateCredentialDisabled}), "credentials", ok, v(healthstate.Failing, "credential_disabled")},
-		"a waiting key outranks the stored reasons": {keys(healthstate.KeyRead{Code: callgate.StateCredentialWait}), "credentials", v(healthstate.Degraded, "feed_key_rejected"), v(healthstate.Degraded, "credential_wait")},
-		"accepted keys leave credentials":           {keys(healthstate.KeyRead{}), "credentials", v(healthstate.Degraded, "feed_key_rejected"), v(healthstate.Degraded, "feed_key_rejected")},
-		"a refused URL fails its arr":               {refused("arr:sonarr"), "arr:sonarr", ok, v(healthstate.Failing, "destination_refused")},
-		"a refused URL outranks the walk's failure": {refused("arr:sonarr"), "arr:sonarr", v(healthstate.Failing, "walk_failed"), v(healthstate.Failing, "destination_refused")},
-		"a refused URL fails an unobserved scope":   {refused("prowlarr:ab"), "prowlarr:ab", v(healthstate.Unknown, ""), v(healthstate.Failing, "destination_refused")},
-		"a refused URL leaves another connection":   {refused("arr:sonarr"), "arr:radarr", ok, ok},
-		"a scope with no URL stays not configured":  {refused("prowlarr:ab"), "prowlarr:ab", v(healthstate.NotConfigured, ""), v(healthstate.NotConfigured, "")},
-		"keys turn unobserved credentials":          {keys(healthstate.KeyRead{Code: callgate.StateCredentialDisabled}), "credentials", v(healthstate.Unknown, ""), v(healthstate.Failing, "credential_disabled")},
+		"no reads leave the verdict":                 {nil, "prowlarr:nyaa", ok, ok},
+		"the key of an arr turned off is no problem": {keys(healthstate.KeyRead{Code: callgate.StateCredentialDisabled, Idle: true}), "credentials", ok, ok},
+		"a held scope is degraded":                   {reads("prowlarr:nyaa", held), "prowlarr:nyaa", ok, v(healthstate.Degraded, "held")},
+		"a cooling scope is degraded":                {reads("prowlarr:nyaa", cooling), "prowlarr:nyaa", ok, v(healthstate.Degraded, "cooling")},
+		"a scope whose key waits is degraded":        {reads("prowlarr:ab", waiting), "prowlarr:ab", ok, v(healthstate.Degraded, "credential_wait")},
+		"a scope whose key is off is failing":        {reads("prowlarr:nyaa", off), "prowlarr:nyaa", v(healthstate.Degraded, "request_failed"), v(healthstate.Failing, "credential_disabled")},
+		"an unobserved scope whose key is off":       {reads("prowlarr:nyaa", off), "prowlarr:nyaa", v(healthstate.Unknown, ""), v(healthstate.Failing, "credential_disabled")},
+		"a hold outranks a scope's own degraded":     {reads("prowlarr:nyaa", held), "prowlarr:nyaa", v(healthstate.Degraded, "harvest_latched"), v(healthstate.Degraded, "held")},
+		"a scope not configured stays":               {reads("prowlarr:nyaa", off), "prowlarr:nyaa", v(healthstate.NotConfigured, ""), v(healthstate.NotConfigured, "")},
+		"another scope's gate leaves it":             {reads("prowlarr:ab", off), "prowlarr:nyaa", ok, ok},
+		"a pool's hold reads held":                   {reads("anilist", poolHeld), "anilist", ok, v(healthstate.Degraded, "held")},
+		"a held SeaDex is degraded":                  {reads("seadex", held), "seadex", ok, v(healthstate.Degraded, "held")},
+		"a cooling AniList is degraded":              {reads("anilist", cooling), "anilist", ok, v(healthstate.Degraded, "cooling")},
+		"a failing SeaDex stays failing":             {reads("seadex", held), "seadex", vc(healthstate.Failing, "", degradation.SeaDexUnreachable), vc(healthstate.Failing, "", degradation.SeaDexUnreachable)},
+		"a held arr keeps its walk's verdict":        {reads("arr:sonarr", held), "arr:sonarr", ok, ok},
+		"a held arr watch keeps its ticks' verdict":  {reads("arr_watch:sonarr", held), "arr_watch:sonarr", ok, ok},
+		"a held mapping keeps its own verdict":       {reads("mapping", held), "mapping", ok, ok},
+		"a key turned off fails credentials":         {keys(healthstate.KeyRead{Code: callgate.StateCredentialDisabled}), "credentials", v(healthstate.Degraded, "second_factor_off"), v(healthstate.Failing, "credential_disabled")},
+		"a waiting key degrades credentials":         {keys(healthstate.KeyRead{Code: callgate.StateCredentialWait, Until: until}), "credentials", ok, v(healthstate.Degraded, "credential_wait")},
+		"a key off outranks a waiting one":           {keys(healthstate.KeyRead{Code: callgate.StateCredentialWait}, healthstate.KeyRead{Code: callgate.StateCredentialDisabled}), "credentials", ok, v(healthstate.Failing, "credential_disabled")},
+		"a waiting key outranks the stored reasons":  {keys(healthstate.KeyRead{Code: callgate.StateCredentialWait}), "credentials", v(healthstate.Degraded, "feed_key_rejected"), v(healthstate.Degraded, "credential_wait")},
+		"accepted keys leave credentials":            {keys(healthstate.KeyRead{}), "credentials", v(healthstate.Degraded, "feed_key_rejected"), v(healthstate.Degraded, "feed_key_rejected")},
+		"a refused URL fails its arr":                {refused("arr:sonarr"), "arr:sonarr", ok, v(healthstate.Failing, "destination_refused")},
+		"a refused URL outranks the walk's failure":  {refused("arr:sonarr"), "arr:sonarr", v(healthstate.Failing, "walk_failed"), v(healthstate.Failing, "destination_refused")},
+		"a refused URL fails an unobserved scope":    {refused("prowlarr:ab"), "prowlarr:ab", v(healthstate.Unknown, ""), v(healthstate.Failing, "destination_refused")},
+		"a refused URL leaves another connection":    {refused("arr:sonarr"), "arr:radarr", ok, ok},
+		"a scope with no URL stays not configured":   {refused("prowlarr:ab"), "prowlarr:ab", v(healthstate.NotConfigured, ""), v(healthstate.NotConfigured, "")},
+		"keys turn unobserved credentials":           {keys(healthstate.KeyRead{Code: callgate.StateCredentialDisabled}), "credentials", v(healthstate.Unknown, ""), v(healthstate.Failing, "credential_disabled")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := tc.reads.Judge(tc.id, tc.in); got != tc.want {
@@ -296,10 +297,10 @@ func TestGateReadsJudge(t *testing.T) {
 func TestGateReadsKeysOff(t *testing.T) {
 	g := &healthstate.GateReads{Keys: map[string]healthstate.KeyRead{
 		"SONARR_API_KEY": {Code: callgate.StateCredentialDisabled}, "RADARR_API_KEY": {Code: callgate.StateCredentialWait},
-		"SEADEX_SCOUT_PROWLARR_KEY": {Code: callgate.StateCredentialDisabled},
+		"SEADEX_SCOUT_PROWLARR_KEY": {Code: callgate.StateCredentialDisabled}, "idle": {Code: callgate.StateCredentialDisabled, Idle: true},
 	}}
 	if got, want := g.KeysOff(), []string{"SEADEX_SCOUT_PROWLARR_KEY", "SONARR_API_KEY"}; !slices.Equal(got, want) {
-		t.Errorf("KeysOff = %v, want %v: the keys turned off, by name, and no waiting one", got, want)
+		t.Errorf("KeysOff = %v, want %v: the keys in use turned off, by name, and no waiting one", got, want)
 	}
 	if got := (*healthstate.GateReads)(nil).KeysOff(); got != nil {
 		t.Errorf("nil reads' KeysOff = %v, want none", got)

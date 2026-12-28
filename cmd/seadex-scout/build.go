@@ -612,7 +612,7 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 		},
 	}, d.clock.Now)
 	deadline := func(l *passes.Latest) time.Time { return ex.DeadlineAt(l, cadence) }
-	gr := &gateReader{gates: gs, bound: fetch.key, live: fetch.upstream}
+	gr := &gateReader{gates: gs, bound: fetch.key, idle: fetch.idle, live: fetch.upstream}
 	reads := newReads(&d.schema, db.db, &readSources{
 		feed: bi.feed, requests: bi.facts, held: secrets, deadline: deadline, work: ex.Work, gates: gr.read, now: d.clock.Now, build: d.open.Build,
 	})
@@ -1505,6 +1505,8 @@ type gateReader struct {
 	gates *gates.Gates
 	// bound is the key each arr's gate sends now (fetchConfig.key).
 	bound func(settings.SecretName) masked.Secret
+	// idle reports a key of an arr that is turned off (fetchConfig.idle).
+	idle func(settings.SecretName) bool
 	// live is the Indexer configuration now (fetchConfig.upstream).
 	live func() *indexer.UpstreamConfig
 }
@@ -1554,7 +1556,9 @@ func (gr *gateReader) statesOf(keys map[settings.SecretName]masked.Secret, cfg *
 		out.Gates[id] = gr.gates.State(name)
 	}
 	for name := range keys {
-		out.Keys[string(name)] = keyRead(on(name, cfg), out.Gates)
+		k := keyRead(on(name, cfg), out.Gates)
+		k.Idle = gr.idle(name)
+		out.Keys[string(name)] = k
 	}
 	for _, refused := range gr.gates.Refused() {
 		out.Refused = append(out.Refused, refusedComponents(refused)...)

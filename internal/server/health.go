@@ -305,7 +305,7 @@ func (rd *Reads) projectCredentials(outside string, g *healthstate.GateReads) *w
 		part, path, _ := settings.SecretField(name)
 		s := wire.CredentialSecret{Part: string(part), Path: path, State: secretState(held[name].State)}
 		if k, ok := keyRead(g, name); ok {
-			s.Upstream, s.Verdict = k.Upstream, keyVerdicts[k.Code]
+			s.Upstream, s.Verdict, s.NotInUse = k.Upstream, keyVerdicts[k.Code], k.Idle
 			switch k.Code {
 			case callgate.StateCredentialWait:
 				s.Until = timePtr(k.Until)
