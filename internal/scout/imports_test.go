@@ -1,6 +1,7 @@
 package scout
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"testing/synctest"
@@ -172,21 +173,69 @@ func TestNoFullPassIsBroughtForwardAfterADegradedOne(t *testing.T) {
 	})
 }
 
-// TestOneArrAwayHidesNoImportOfTheOther: Sonarr is asked first and does not
-// answer, and the import of the film's copy in Radarr still counts, though
-// only Sonarr had a file of it to compare.
-func TestOneArrAwayHidesNoImportOfTheOther(t *testing.T) {
+// TestAnImportWaitsUntilAFullPassCanWork: a full pass reads both arrs and
+// SeaDex, so one brought forward while either is away would fail, mark the
+// container unhealthy and put the next one off by a day.
+func TestAnImportWaitsUntilAFullPassCanWork(t *testing.T) {
+	down := errors.New("down")
+	for name, set := range map[string]func(*importFixture, error){
+		"Sonarr": func(f *importFixture, err error) { f.fs.listErr, f.fs.historyErr = err, err },
+		"Radarr": func(f *importFixture, err error) { f.fr.listErr = err },
+		"SeaDex": func(f *importFixture, err error) {
+			f.sea.err = err
+			f.sea.countFn = func(context.Context, time.Time) (int, error) { return 0, err }
+		},
+	} {
+		t.Run(name+" is away", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newImportFixture(t)
+				f.s.watch.listed["radarr:3"] = true
+				f.quickChecks(t, 3)
+				set(f, down)
+				f.quickChecks(t, 1)
+				f.importBest()
+				f.fr.history = []radarr.HistoryRecord{{ID: 1, MovieID: 3, Date: time.Now(), EventType: radarr.EventDownloadImported}}
+				if full, findings := f.quickChecks(t, 6); full != 0 || findings != 1 {
+					t.Fatalf("while it is away: %d full passes and %d findings, want 0 and 1", full, findings)
+				}
+				set(f, nil)
+				if full, findings := f.quickChecks(t, 2); full != 1 || findings != 0 {
+					t.Errorf("once it is back: %d full passes and %d findings, want 1 and 0", full, findings)
+				}
+			})
+		})
+	}
+}
+
+// TestAFilmsCopyWithNoFileIsWatched: only one arr had a file of the film to
+// compare, and the first import of the other's copy counts.
+func TestAFilmsCopyWithNoFileIsWatched(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newImportFixture(t)
 		f.s.watch = newImportWatch(f.s.watch.start, []match.Match{{
 			Item:       &library.Item{Arr: library.ArrSonarr, ArrID: 7},
 			Uncompared: &library.Item{Arr: library.ArrRadarr, ArrID: 3},
 		}})
-		f.fs.historyErr = errors.New("sonarr is restarting")
-		f.quickChecks(t, 5)
+		f.quickChecks(t, 4)
 		f.fr.history = []radarr.HistoryRecord{{ID: 1, MovieID: 3, Date: time.Now(), EventType: radarr.EventDownloadImported}}
 		if full, _ := f.quickChecks(t, 1); full != 1 {
-			t.Errorf("Radarr's import while Sonarr is away ran %d full passes, want 1", full)
+			t.Errorf("Radarr's import ran %d full passes, want 1", full)
+		}
+	})
+}
+
+// TestATitleListedSinceTheFullPassIsWatched: SeaDex lists the title in a
+// window, the feed offers it, and its import counts like any other.
+func TestATitleListedSinceTheFullPassIsWatched(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newImportFixture(t)
+		clear(f.s.watch.listed)
+		f.s.watch.listed["sonarr:99"] = true
+		f.sea.windowEntries = seadexFrierenEntry()
+		f.quickChecks(t, 4)
+		f.importBest()
+		if full, findings := f.quickChecks(t, 1); full != 1 || findings != 0 {
+			t.Errorf("the check after the import: %d full passes and %d findings, want 1 and 0", full, findings)
 		}
 	})
 }

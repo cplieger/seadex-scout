@@ -29,6 +29,15 @@ type importWatch struct {
 
 func newImportWatch(start time.Time, matches []match.Match) importWatch {
 	w := importWatch{start: start, listed: make(map[string]bool, len(matches)), unread: map[string]bool{}}
+	w.add(matches)
+	return w
+}
+
+// add watches the library items of matches, unless w is the zero value.
+func (w *importWatch) add(matches []match.Match) {
+	if w.listed == nil {
+		return
+	}
 	for i := range matches {
 		for _, it := range []*library.Item{matches[i].Item, matches[i].Uncompared} {
 			if it != nil {
@@ -36,31 +45,37 @@ func newImportWatch(start time.Time, matches []match.Match) importWatch {
 			}
 		}
 	}
-	return w
 }
 
 // importedSince reports whether an arr imported or deleted a file of a listed
 // title since the last full pass began, once that pass is old enough. A full
 // pass compares it: no other pass reads the library, or a torrent SeaDex
-// edited without dating the entry.
+// edited without dating the entry. It needs both arrs and SeaDex, so while one
+// of them does not answer the import waits.
 func (s *Scout) importedSince(ctx context.Context) bool {
-	if len(s.watch.listed) == 0 || time.Since(s.watch.start) < earlyReconcileAfter {
+	if len(s.watch.listed) == 0 || time.Since(s.watch.start) < earlyReconcileAfter || s.unreachableRun > 0 {
 		return false
 	}
+	var changed []any
 	for _, arr := range s.library.EnabledArrs() {
 		ids, err := s.library.ChangedSince(ctx, arr, s.watch.start)
 		if err != nil && ctx.Err() == nil && !s.watch.unread[arr] {
 			s.log.Warn("import history could not be read; each check tries again", "arr", arr, "error", logSafeUpstreamError(err))
 		}
-		s.watch.unread[arr] = err != nil
+		if s.watch.unread[arr] = err != nil; err != nil {
+			return false
+		}
 		i := slices.IndexFunc(ids, func(id int) bool {
 			item := library.Item{Arr: arr, ArrID: id}
 			return s.watch.listed[item.Key()]
 		})
 		if i >= 0 {
-			s.log.Info("the files of a listed title changed; running the full pass early", "arr", arr, "id", ids[i])
-			return true
+			changed = []any{"arr", arr, "id", ids[i]}
 		}
 	}
-	return false
+	if changed == nil {
+		return false
+	}
+	s.log.Info("the files of a listed title changed; running the full pass early", changed...)
+	return true
 }
