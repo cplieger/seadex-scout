@@ -377,7 +377,9 @@ func newFetchConfig(ctx context.Context, p *fetchParts, keys outboundKeys, now f
 		now:     now, root: ctx, gates: gs, prowlarr: prowlarr, saved: c, applied: c,
 		arrs: newArrSet(ctx, &p.connections, arrTagsOf(&p.filters), keys, gs, now),
 	}
-	f.live.Store(c.upstream(f.bindProwlarr(keys.prowlarr)))
+	live := c.upstream()
+	f.bindProwlarr(live, &indexer.UpstreamConfig{})
+	f.live.Store(live)
 	return f
 }
 
@@ -429,8 +431,7 @@ func (f *fetchConfig) apply() (offers bool) {
 	next, old, arrs := f.saved, f.applied, f.arrs
 	f.mu.Unlock()
 
-	moved := next.urls() != old.urls()
-	if moved {
+	if next.urls() != old.urls() {
 		// It fails only on a gate configuration the code built wrong, so the
 		// save stands and the line names the fault.
 		if err := f.gates.Reconfigure(next.urls()); err != nil {
@@ -444,17 +445,13 @@ func (f *fetchConfig) apply() (offers bool) {
 		// read the refusal as the arr's.
 		defer oldArrs.close()
 	}
-	live := f.live.Load()
-	bound := live.Gates
-	if moved || !next.keys.prowlarr.Equal(old.keys.prowlarr) {
-		bound = f.bindProwlarr(next.keys.prowlarr)
-		defer f.retireProwlarr(live)
-	}
+	live, fresh := f.live.Load(), next.upstream()
+	replaced := f.bindProwlarr(fresh, live)
+	defer f.retireProwlarr(replaced)
 
 	f.mu.Lock()
 	f.applied, f.arrs = next, arrs
 	f.mu.Unlock()
-	fresh := next.upstream(bound)
 	f.live.Store(fresh)
 	f.cadence.Store(cadenceOf(&next.checks), next.checks.ChangedAt())
 	f.reconfigureScout()
@@ -471,33 +468,46 @@ func gateURLs(conn *settings.Connections, ix *settings.Indexer) gates.URLs {
 	}
 }
 
-// bindProwlarr binds key on every Prowlarr scope's gate.
-func (f *fetchConfig) bindProwlarr(key masked.Secret) map[string]indexer.ScopeGate {
-	out := make(map[string]indexer.ScopeGate, len(feedscope.Names()))
+// bindProwlarr gives each scope of next its gate and binding: live's own while
+// the scope's Torznab URL and key stand, so the work on it goes on, else a new
+// one. It returns the bindings of live that next replaces.
+func (f *fetchConfig) bindProwlarr(next, live *indexer.UpstreamConfig) (replaced []*callgate.Binding) {
+	next.Gates = make(map[string]indexer.ScopeGate, len(feedscope.Names()))
 	for _, scope := range feedscope.Names() {
+		sg, bound := live.Gates[scope]
+		if bound && next.SameTarget(live, scope) {
+			next.Gates[scope] = sg
+			continue
+		}
+		if bound {
+			replaced = append(replaced, sg.Binding)
+		}
 		g := f.gates.Gate(gates.Prowlarr(scope))
-		out[scope] = indexer.ScopeGate{Gate: g, Binding: g.Bind(f.root, key)}
+		next.Gates[scope] = indexer.ScopeGate{Gate: g, Binding: g.Bind(f.root, masked.NewSecret(next.ProwlarrAPIKey))}
 	}
-	return out
+	return replaced
 }
 
-// upstream is c's Indexer configuration, sent through bound.
-func (c *configured) upstream(bound map[string]indexer.ScopeGate) *indexer.UpstreamConfig {
+// upstream is c's Indexer configuration, its scopes not yet bound
+// (bindProwlarr).
+func (c *configured) upstream() *indexer.UpstreamConfig {
 	return &indexer.UpstreamConfig{
 		NyaaTorznabURL: c.indexer.NyaaTorznabURL, ABTorznabURL: c.indexer.ABTorznabURL,
-		ProwlarrAPIKey: c.keys.prowlarr.Reveal(), ABPasskey: c.keys.passkey.Reveal(), Gates: bound,
+		ProwlarrAPIKey: c.keys.prowlarr.Reveal(), ABPasskey: c.keys.passkey.Reveal(),
 	}
 }
 
-// retireProwlarr releases the bindings old's operations hold, so one still
-// running ends refused at its next call and a late refusal of the old key
-// turns nothing off (callgate Binding.Release), and closes the idle
-// connections to the old destinations.
-func (f *fetchConfig) retireProwlarr(old *indexer.UpstreamConfig) {
-	for _, sg := range old.Gates {
-		sg.Binding.Release()
+// retireProwlarr releases replaced, so an operation still on one ends refused
+// at its next call and a late refusal of the old key turns nothing off
+// (callgate Binding.Release), and closes the idle connections to the old
+// destinations.
+func (f *fetchConfig) retireProwlarr(replaced []*callgate.Binding) {
+	for _, b := range replaced {
+		b.Release()
 	}
-	f.prowlarr.CloseIdleConnections()
+	if len(replaced) > 0 {
+		f.prowlarr.CloseIdleConnections()
+	}
 }
 
 // forget forgets each key of old that now no longer holds, on every gate it

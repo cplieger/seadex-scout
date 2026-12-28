@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -10,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/go/masked"
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/feedscope"
@@ -24,7 +27,7 @@ import (
 // arr keys, and an own Prowlarr key, passkey and feed key each test can
 // tell apart from a saved one.
 var liveKeys = testSecrets{
-	sonarrKey: "test-key", radarrKey: "test-key", prowlarrKey: "live-prowlarr-key-1",
+	sonarrKey: "test-key", radarrKey: "test-key", prowlarrKey: "live-prowlarr-sentinel-1",
 	abPasskey: "live-ab-passkey-1", feedKey: "live-feed-key-1",
 }
 
@@ -109,11 +112,11 @@ func TestIndexerSavesApplyAtOnce(t *testing.T) {
 		wantSent(t, "/3/api", keys.prowlarrKey)
 	})
 	t.Run("another Prowlarr key is the next search's", func(t *testing.T) {
-		p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.ProwlarrKey = new("live-prowlarr-key-2") })
+		p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.ProwlarrKey = new("live-prowlarr-sentinel-2") })
 		if got := p.torznab(t, nyaaSearch, keys.feedKey); got != "feed" {
 			t.Errorf("the search after the key save = %s, want a feed", got)
 		}
-		wantSent(t, "/3/api", "live-prowlarr-key-2")
+		wantSent(t, "/3/api", "live-prowlarr-sentinel-2")
 	})
 	t.Run("clearing every URL answers API Disabled", func(t *testing.T) {
 		p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.NyaaTorznabURL, x.ABTorznabURL = "", "" })
@@ -129,7 +132,7 @@ func TestIndexerSavesApplyAtOnce(t *testing.T) {
 		if got := p.torznab(t, nyaaSearch, keys.feedKey); got != "feed" {
 			t.Errorf("the search after the URL came back = %s, want a feed", got)
 		}
-		wantSent(t, "/1/api", "live-prowlarr-key-2")
+		wantSent(t, "/1/api", "live-prowlarr-sentinel-2")
 	})
 }
 
@@ -256,14 +259,14 @@ func TestAKeySaveOverAWaitingProwlarrKey(t *testing.T) {
 	}
 	up.failProwlarr(0)
 	up.prowlarrRequests()
-	p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.ProwlarrKey = new("live-prowlarr-key-2") })
+	p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.ProwlarrKey = new("live-prowlarr-sentinel-2") })
 	if v := p.keyVerdict(t, owner, settings.SecretProwlarrKey); v.Verdict != wire.KeyAccepted {
 		t.Errorf("the saved Prowlarr key = %+v, want accepted", v)
 	}
 	if got := p.torznab(t, nyaaSearch, keys.feedKey); got != "feed" {
 		t.Errorf("the search after the save = %s, want a feed", got)
 	}
-	if seen := up.prowlarrRequests(); len(seen) != 1 || seen[0].key != "live-prowlarr-key-2" {
+	if seen := up.prowlarrRequests(); len(seen) != 1 || seen[0].key != "live-prowlarr-sentinel-2" {
 		t.Errorf("Prowlarr answered %+v, want one search with the saved key", seen)
 	}
 	for _, scope := range feedscope.Names() {
@@ -333,7 +336,7 @@ func TestALateRefusalOfARetiredKeyTurnsNothingOff(t *testing.T) {
 	done := make(chan string, 1)
 	go func() { done <- p.torznab(t, nyaaSearch, keys.feedKey) }()
 	<-reached
-	p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.ProwlarrKey = new("live-prowlarr-key-2") })
+	p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.ProwlarrKey = new("live-prowlarr-sentinel-2") })
 	up.failProwlarr(http.StatusUnauthorized)
 	release()
 	<-done
@@ -350,7 +353,7 @@ func TestALateRefusalOfARetiredKeyTurnsNothingOff(t *testing.T) {
 	if got := p.torznab(t, nyaaSearch, keys.feedKey); got != "feed" {
 		t.Errorf("the search with the saved key = %s, want a feed", got)
 	}
-	if seen := up.prowlarrRequests(); len(seen) != 1 || seen[0].key != "live-prowlarr-key-2" {
+	if seen := up.prowlarrRequests(); len(seen) != 1 || seen[0].key != "live-prowlarr-sentinel-2" {
 		t.Errorf("Prowlarr answered %+v, want one search with the saved key", seen)
 	}
 	p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.ProwlarrKey = new(keys.prowlarrKey) })
@@ -362,5 +365,40 @@ func TestALateRefusalOfARetiredKeyTurnsNothingOff(t *testing.T) {
 	}
 	if seen := up.prowlarrRequests(); len(seen) != 1 || seen[0].key != keys.prowlarrKey {
 		t.Errorf("Prowlarr answered %+v, want one search with the first key", seen)
+	}
+}
+
+// TestASaveCutsOffOnlyTheScopeItMoves: work that holds the configuration from
+// before a save goes on at each Prowlarr scope whose Torznab URL and key the
+// save left alone, and is refused at one it moved.
+func TestASaveCutsOffOnlyTheScopeItMoves(t *testing.T) {
+	up := newUpstreamFakes(t)
+	p := newPassHarness(t, up, harnessOptions{feed: true, abFeed: true})
+	owner := p.ownerSession(t, time.Now())
+	for _, tc := range []struct {
+		name    string
+		save    func()
+		refused map[string]bool
+	}{
+		{"Sonarr's address", func() {
+			p.saveSettings(t, &settings.Connections{Sonarr: settings.Arr{Enabled: true, URL: up.sonarr.URL + "/sonarr"}})
+		}, nil},
+		{"the AnimeBytes URL", func() {
+			p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.ABTorznabURL = up.prowlarr.URL + "/3/api" })
+		}, map[string]bool{feedscope.AB: true}},
+		{"the Prowlarr key", func() {
+			p.saveIndexer(t, owner, func(x *wire.IndexerSave) { x.ProwlarrKey = new("live-prowlarr-sentinel-2") })
+		}, map[string]bool{feedscope.AB: true, feedscope.Nyaa: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := p.c.fetch.upstream()
+			tc.save()
+			for _, scope := range feedscope.Names() {
+				err := before.Gates[scope].Binding.Call(t.Context(), callgate.Person, func(context.Context) error { return nil })
+				if refused := errors.Is(err, callgate.ErrReleased); refused != tc.refused[scope] || (err != nil && !refused) {
+					t.Errorf("a %s call after the save = %v, want it refused: %t", scope, err, tc.refused[scope])
+				}
+			}
+		})
 	}
 }

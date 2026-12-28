@@ -76,6 +76,12 @@ func (c *UpstreamConfig) Enabled(scope string) bool {
 	return c.torznabURL(scope) != ""
 }
 
+// SameTarget reports whether c and o send scope's calls to one Torznab URL
+// with one Prowlarr key.
+func (c *UpstreamConfig) SameTarget(o *UpstreamConfig, scope string) bool {
+	return c.torznabURL(scope) == o.torznabURL(scope) && c.ProwlarrAPIKey == o.ProwlarrAPIKey
+}
+
 // Configured reports whether any scope is on: with none, the Torznab tree
 // answers API Disabled.
 func (c *UpstreamConfig) Configured() bool {
