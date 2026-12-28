@@ -1179,7 +1179,7 @@ func configState(t *testing.T) map[string]fileState {
 	t.Helper()
 	out := map[string]fileState{}
 	for _, path := range []string{
-		store.LiveDir(defaultDataDir), defaultBackupDir,
+		store.LiveDir(defaultDataDir), store.BackupsDir(defaultDataDir),
 		filepath.Dir(defaultAdminSocketPath), defaultAdminSocketPath, defaultTriggerSocketPath, defaultSetupTokenPath,
 	} {
 		fi, err := os.Lstat(path)
@@ -1233,7 +1233,7 @@ func failingHealth(marks *healthmark.Status) []string {
 // the store the override of entry 2 and both keys. It returns the backup.
 func filledStore(t *testing.T, dir string) (backup string) {
 	t.Helper()
-	st, err := store.Open(t.Context(), dir, store.Options{Build: "test", BackupDir: t.TempDir()})
+	st, err := store.Open(t.Context(), dir, store.Options{Build: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1246,9 +1246,7 @@ func filledStore(t *testing.T, dir string) (backup string) {
 		})
 	}
 	change(1, "Before")
-	if backup, err = st.Backup(t.Context(), time.Date(2026, 11, 6, 3, 0, 0, 0, time.UTC)); err != nil {
-		t.Fatal(err)
-	}
+	backup = filepath.Join(store.BackupsDir(dir), storetest.Backup(t, st))
 	change(2, "After")
 	if err := st.Close(); err != nil {
 		t.Fatal(err)

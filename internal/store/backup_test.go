@@ -4,10 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
-	"slices"
 	"testing"
 	"time"
 
@@ -17,104 +17,6 @@ import (
 )
 
 var backupT0 = time.Date(2026, 11, 6, 3, 0, 0, 0, time.UTC)
-
-func backupPaths(t *testing.T, dir string) []string {
-	t.Helper()
-	files, err := store.Backups(dir)
-	if err != nil {
-		t.Fatalf("Backups: %v", err)
-	}
-	out := make([]string, 0, len(files))
-	for _, f := range files {
-		out = append(out, f.Path)
-	}
-	return out
-}
-
-func into(dir string) func(*store.Options) { return func(o *store.Options) { o.BackupDir = dir } }
-
-func TestBackup(t *testing.T) {
-	path := func(dir string, at time.Time) string { return filepath.Join(dir, store.BackupName(at)) }
-	t.Run("one a day, the newest seven stay", func(t *testing.T) {
-		rec, dir := capture.Default(t), t.TempDir()
-		other := filepath.Join(dir, "notes.txt")
-		if err := os.WriteFile(other, nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		st := storetest.Open(t, into(dir))
-		var want []string
-		for i := range 9 {
-			at := backupT0.Add(time.Duration(i) * 24 * time.Hour)
-			got, err := st.Backup(t.Context(), at)
-			if err != nil || got != path(dir, at) {
-				t.Fatalf("Backup %d = %s, %v", i, got, err)
-			}
-			want = append([]string{got}, want...)
-		}
-		if got := backupPaths(t, dir); !slices.Equal(got, want[:7]) {
-			t.Errorf("Backups = %v, want %v", got, want[:7])
-		}
-		if _, err := os.Stat(other); err != nil {
-			t.Errorf("a file of somebody else: %v", err)
-		}
-		if n := rec.CountLevel(slog.LevelInfo, "store backup written"); n != 9 {
-			t.Errorf("%d lines, want 9", n)
-		}
-	})
-	t.Run("one stamped by a clock that went back stays too", func(t *testing.T) {
-		dir := t.TempDir()
-		st := storetest.Open(t, into(dir))
-		for i := range 8 {
-			if _, err := st.Backup(t.Context(), backupT0.Add(-time.Duration(i)*time.Hour)); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if last := path(dir, backupT0.Add(-7*time.Hour)); !slices.Contains(backupPaths(t, dir), last) {
-			t.Errorf("the backup just written is gone: %v", backupPaths(t, dir))
-		}
-	})
-	t.Run("one that fails removes nothing and is known until the next succeeds", func(t *testing.T) {
-		dir, told := t.TempDir(), 0
-		st := storetest.Open(t, into(dir), func(o *store.Options) { o.OnFactsChanged = func() { told++ } })
-		if h := st.BackupHealth(); h != (store.BackupHealth{}) {
-			t.Errorf("before any backup %+v", h)
-		}
-		for i := range 7 {
-			if _, err := st.Backup(t.Context(), backupT0.Add(time.Duration(i)*time.Hour)); err != nil {
-				t.Fatal(err)
-			}
-		}
-		before, taken := backupPaths(t, dir), backupT0.Add(24*time.Hour)
-		if err := os.Mkdir(path(dir, taken), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		_, failed := st.Backup(t.Context(), taken)
-		if failed == nil || !slices.Equal(backupPaths(t, dir), before) {
-			t.Errorf("Backup over a folder = %v, left %v", failed, backupPaths(t, dir))
-		}
-		if h := st.BackupHealth(); !errors.Is(h.Err, failed) || !h.LastFailedAt.Equal(taken) {
-			t.Errorf("after the failure %+v", h)
-		}
-		good := taken.Add(time.Hour)
-		if _, err := st.Backup(t.Context(), good); err != nil {
-			t.Fatal(err)
-		}
-		if h := st.BackupHealth(); h.Err != nil || !h.LastOKAt.Equal(good) || !h.LastFailedAt.Equal(taken) || told != 9 {
-			t.Errorf("after a success %+v, told %d times", h, told)
-		}
-	})
-	t.Run("only files of our names are backups", func(t *testing.T) {
-		dir := t.TempDir()
-		for _, name := range []string{"seadex-scout-20261106T030000.000Z.db", ".seadex-scout-20261107T030000.000Z.db", "seadex-scout-latest.db", "other-20261106T030000.000Z.db"} {
-			if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if got := backupPaths(t, dir); !slices.Equal(got, []string{path(dir, backupT0)}) {
-			t.Errorf("Backups = %v", got)
-		}
-	})
-}
 
 const (
 	sealedKey = "sealed-sonarr-key"
@@ -146,31 +48,32 @@ func fill(t *testing.T, st *store.Store) {
 // TestBackupHoldsNoSecret: neither a backup nor a download carries a sealed
 // key or what a check finds again.
 func TestBackupHoldsNoSecret(t *testing.T) {
-	st := storetest.Open(t, into(t.TempDir()))
+	st := storetest.Open(t)
 	fill(t, st)
-	kept, err := st.Backup(t.Context(), backupT0)
+	name := storetest.Backup(t, st)
+	folder, err := st.Backups().List(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	download, remove, err := st.Snapshot(t.Context())
+	kept, err := os.Open(filepath.Join(folder.Dir, name))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{kept, download} {
-		data, err := os.ReadFile(path)
-		if err != nil {
+	download, err := st.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for what, f := range map[string]*os.File{"the backup": kept, "the download": download} {
+		data, err := io.ReadAll(f)
+		if err := errors.Join(err, f.Close()); err != nil {
 			t.Fatal(err)
 		}
 		if bytes.Contains(data, []byte(sealedKey)) || !bytes.Contains(data, []byte(plainURL)) {
-			t.Errorf("%s: a secret %t, the settings %t", filepath.Base(path), bytes.Contains(data, []byte(sealedKey)), bytes.Contains(data, []byte(plainURL)))
+			t.Errorf("%s: a secret %t, the settings %t", what, bytes.Contains(data, []byte(sealedKey)), bytes.Contains(data, []byte(plainURL)))
 		}
 	}
-	if len(backupPaths(t, filepath.Dir(kept))) != 1 {
-		t.Error("the download is listed as a backup")
-	}
-	remove()
-	if _, err := os.Stat(filepath.Dir(download)); !os.IsNotExist(err) {
-		t.Errorf("the download's copy after it: %v", err)
+	if left, err := os.ReadDir(folder.Dir); err != nil || len(left) != 1 {
+		t.Errorf("the folder holds %v after a backup and a download, %v; want the backup alone", left, err)
 	}
 }
 
@@ -179,15 +82,13 @@ func TestRestore(t *testing.T) {
 	// after the backup.
 	prepare := func(t *testing.T) (dir, backup string, o store.Options) {
 		t.Helper()
-		dir, o = t.TempDir(), store.Options{BackupDir: t.TempDir(), Now: func() time.Time { return backupT0.Add(48 * time.Hour) }}
+		dir, o = t.TempDir(), store.Options{Now: func() time.Time { return backupT0 }}
 		st, err := store.Open(t.Context(), dir, o)
 		if err != nil {
 			t.Fatal(err)
 		}
 		fill(t, st)
-		if backup, err = st.Backup(t.Context(), backupT0); err != nil {
-			t.Fatal(err)
-		}
+		backup = filepath.Join(store.BackupsDir(dir), storetest.Backup(t, st))
 		storetest.Write(t, st, func(tx *store.Tx) error {
 			_, err := tx.Exec("delete from overrides")
 			return errors.Join(err, saveKey("after")(tx))
@@ -225,8 +126,8 @@ func TestRestore(t *testing.T) {
 		}
 		var got store.RestoreRecord
 		storetest.Read(t, st, func(r *store.ReadTx) (err error) { got, _, err = r.LastRestore(); return err })
-		if want := (store.RestoreRecord{At: o.Now(), BackupAt: backupT0, Backup: filepath.Base(backup)}); got != want {
-			t.Errorf("the record %+v, want %+v", got, want)
+		if got.At != backupT0 || got.Backup != filepath.Base(backup) || time.Since(got.BackupAt) > time.Hour {
+			t.Errorf("the record %+v, want a restore at %v of %s", got, backupT0, backup)
 		}
 		for range 2 {
 			if err := st.Start(t.Context()); err != nil {
@@ -295,14 +196,13 @@ func TestRestore(t *testing.T) {
 func TestReset(t *testing.T) {
 	for name, damage := range map[string]bool{"a store": false, "a damaged store": true} {
 		t.Run(name+" is moved aside and a new one stands there", func(t *testing.T) {
-			dir, o := t.TempDir(), store.Options{BackupDir: t.TempDir(), Now: func() time.Time { return backupT0 }}
+			dir, o := t.TempDir(), store.Options{Now: func() time.Time { return backupT0 }}
 			st, err := store.Open(t.Context(), dir, o)
 			if err != nil {
 				t.Fatal(err)
 			}
 			fill(t, st)
-			_, berr := st.Backup(t.Context(), backupT0)
-			if err := errors.Join(berr, st.Close()); err != nil {
+			if err := st.Close(); err != nil {
 				t.Fatal(err)
 			}
 			if damage {

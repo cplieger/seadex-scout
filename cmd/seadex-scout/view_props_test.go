@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -1493,10 +1494,7 @@ func TestARestoreTellsNothingAgain(t *testing.T) {
 	if items == "" {
 		t.Fatal("the fixture serves no feed item, so the restore has none to keep")
 	}
-	backup, err := p.c.db.db.Backup(t.Context(), p.clock.now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	backup := filepath.Join(store.BackupsDir(p.dir), storetest.Backup(t, p.c.db.db))
 
 	f.copies[2].Group = otherGroup
 	f.serve(t, up, p.clock.now())

@@ -188,9 +188,9 @@ func TestProblemsFromStoreFacts(t *testing.T) {
 		facts healthstate.StoreFacts
 		want  []obs.Problem
 	}{
-		"healthy":                     {},
-		"damaged":                     {facts: healthstate.StoreFacts{Damaged: true}, want: []obs.Problem{fault("store_corrupt")}},
-		"a failed backup is Degraded": {facts: healthstate.StoreFacts{BackupFailed: true}},
+		"healthy":       {},
+		"damaged":       {facts: healthstate.StoreFacts{Damaged: true}, want: []obs.Problem{fault("store_corrupt")}},
+		"a late backup": {facts: healthstate.StoreFacts{Backup: "backup_late"}, want: []obs.Problem{fault("backup_late")}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, active := obs.Problems(&obs.Inputs{Store: tc.facts}); !slices.Equal(active, tc.want) {

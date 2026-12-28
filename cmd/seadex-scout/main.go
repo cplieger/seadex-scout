@@ -328,6 +328,7 @@ func run() error {
 		}, first)
 	})
 	loops.Go(func() { runCare(ctx, &c) })
+	loops.Go(func() { c.db.db.Backups().Nights(ctx, backupHour) })
 	loops.Go(func() { runWatch(ctx, &c) })
 	loops.Go(func() { runFeedWatch(ctx, &c) })
 
@@ -410,7 +411,7 @@ func runHold(ctx context.Context, deps *composeDeps, held *store.OpenError, sock
 	}
 	adminDone := serveAdmin(ctx, sockets.admin, admin.Hold(string(held.Reason)))
 	stopListener := startListener(ctx, listeners)
-	serveHold(ctx, held, deps.open.BackupDir, deps.marks)
+	serveHold(ctx, deps, held)
 	stopListener()
 	<-adminDone
 	return nil
@@ -550,7 +551,7 @@ func runStoreCommand(args []string, dir string) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	opts := store.Options{Build: buildName(), BackupDir: defaultBackupDir}
+	opts := store.Options{Build: buildName()}
 	name := modeStore + " " + a.cmd
 	attrs := []any{"command", name}
 	if a.cmd == storeReset {

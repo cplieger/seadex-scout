@@ -67,7 +67,8 @@ func importRules() []importrules.Rule {
 			Because("the API packages know nothing of the UI"),
 		importrules.NotFrom("github.com/cplieger/go/sqlitestore/...", "./internal/server", "./internal/admin").Production(),
 
-		importrules.OnlyImports("./internal/store", "github.com/cplieger/go/sqlitestore", "github.com/cplieger/go/slogx").Production(),
+		importrules.OnlyImports("./internal/store", "github.com/cplieger/go/sqlitestore", "github.com/cplieger/go/sqlitestore/backup",
+			"github.com/cplieger/go/slogx").Production(),
 		importrules.OnlyImports("./internal/healthmark", "github.com/cplieger/go/health/v2").Production(),
 		importrules.OnlyImports("./internal/arrtext", "github.com/cplieger/go/textsafe").Production(),
 		// A List row's query embeds httpwire.Page and its answer httpwire.List;

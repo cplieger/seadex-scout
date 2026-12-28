@@ -7,9 +7,22 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cplieger/seadex-scout/internal/passes"
 )
+
+// waitBackup is the first backup of the daemon over dir, made at its start.
+func waitBackup(t *testing.T, dir string) string {
+	t.Helper()
+	for deadline := time.Now().Add(waitTimeout); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if made, _ := filepath.Glob(filepath.Join(dir, "backups", "seadex-scout-*.db")); len(made) > 0 {
+			return made[0]
+		}
+	}
+	t.Fatalf("no backup within %s", waitTimeout)
+	return ""
+}
 
 // TestStoreCommands: each store command refuses a running daemon's store and
 // works on a stopped one's. A restore brings the backup's runs back and the
@@ -19,7 +32,7 @@ func TestStoreCommands(t *testing.T) {
 	u := startUpstream(t)
 	dir := t.TempDir()
 	d := startDaemon(t, u.env(dir, u.sonarrEnv()...))
-	backup := d.logs.wait(t, "the first full check's backup", 1, withMsg("store backup written")).str("path")
+	backup := waitBackup(t, dir)
 	if code, out := run(t, binary, cliEnv(dir), nil, "poll"); code != 0 {
 		t.Fatalf("poll: exit %d; output:\n%s", code, out)
 	}

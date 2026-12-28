@@ -1,11 +1,13 @@
 package main
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 	"github.com/cplieger/seadex-scout/internal/wire"
 )
 
@@ -21,10 +23,7 @@ func TestRestoreNotice(t *testing.T) {
 	f.serve(t, p.up, p.clock.now())
 	p.runExecuted(t, passes.KindFull)
 	p.clock.advance(time.Minute)
-	backup, err := p.c.db.db.Backup(t.Context(), p.clock.now())
-	if err != nil {
-		t.Fatalf("Backup: %v", err)
-	}
+	backup := filepath.Join(store.BackupsDir(p.dir), storetest.Backup(t, p.c.db.db))
 	p.close(t)
 	if code := runStoreCommand([]string{"restore", backup}, p.deps.dir); code != 0 {
 		t.Fatalf("store restore exit = %d, want 0", code)

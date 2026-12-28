@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -503,8 +504,8 @@ func TestStoreBackupDownload(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("backup = %d %s", w.Code, w.Body)
 	}
-	if got, want := w.Header().Get("Content-Disposition"), `attachment; filename="`+store.BackupName(readsT0)+`"`; got != want {
-		t.Errorf("Content-Disposition = %q, want %q", got, want)
+	if got, want := w.Header().Get("Content-Disposition"), regexp.MustCompile(`^attachment; filename="seadex-scout-\d{8}T\d{6}Z\.db"$`); !want.MatchString(got) {
+		t.Errorf("Content-Disposition = %q, want a match of %s", got, want)
 	}
 	if w.Body.Len() == 0 || w.Header().Get("Content-Length") != strconv.Itoa(w.Body.Len()) {
 		t.Errorf("body %d bytes, Content-Length %q", w.Body.Len(), w.Header().Get("Content-Length"))
@@ -540,15 +541,16 @@ func TestStoreBackupDownload(t *testing.T) {
 		}
 	})
 	t.Run("it leaves no file and no backup outcome", func(t *testing.T) {
-		left, err := os.ReadDir(f.backupDir)
-		if err != nil && !os.IsNotExist(err) {
+		b := f.st.Backups()
+		kept, err := b.List(t.Context())
+		if err != nil {
 			t.Fatal(err)
 		}
-		if len(left) != 0 {
-			t.Errorf("the backup directory holds %v after the download", left)
+		if left, err := os.ReadDir(kept.Dir); err != nil || len(left) != 0 {
+			t.Errorf("the backups' folder holds %v after the download, %v", left, err)
 		}
-		if h := f.rd.Store.BackupHealth(); !h.LastOKAt.IsZero() || h.Err != nil {
-			t.Errorf("BackupHealth = %+v, want no backup recorded", h)
+		if s := b.State(time.Now()); len(s.Files) != 0 || len(s.Conditions) != 0 {
+			t.Errorf("the backups stand at %+v, want none made", s)
 		}
 	})
 }

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"os"
 	"time"
 
 	"github.com/cplieger/go/httpwire"
@@ -29,9 +30,9 @@ type Store interface {
 	View(ctx context.Context, fn func(*store.ReadTx) error) error
 	Epoch() string
 	Damaged() bool
-	BackupHealth() store.BackupHealth
+	BackupFault() string
 	Check(ctx context.Context) (faults []string, err error)
-	Snapshot(ctx context.Context) (path string, remove func(), err error)
+	Snapshot(ctx context.Context) (*os.File, error)
 }
 
 // Reads is what the read endpoints answer from. Every field but Feed,

@@ -12,7 +12,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -21,6 +20,7 @@ import (
 	"github.com/cplieger/go/httpwire"
 	"github.com/cplieger/go/slogx"
 	"github.com/cplieger/go/slogx/capture"
+	"github.com/cplieger/go/sqlitestore/backup"
 	"github.com/cplieger/go/sqlitestore/storetest"
 	"github.com/cplieger/seadex-scout/internal/gates"
 	"github.com/cplieger/seadex-scout/internal/overrides"
@@ -443,33 +443,23 @@ func TestStoreRoutes(t *testing.T) {
 			}
 		}
 	})
-	t.Run("the backup download is the store, and keeps nothing", func(t *testing.T) {
-		backups := filepath.Join(p.dir, "backups")
-		kept := func() []string {
-			ents, err := os.ReadDir(backups)
-			if err != nil && !os.IsNotExist(err) {
-				t.Fatal(err)
-			}
-			var names []string
-			for _, e := range ents {
-				names = append(names, e.Name())
-			}
-			return names
-		}
-		keptBefore, healthBefore := kept(), p.c.db.db.BackupHealth()
+	t.Run("the backup download is a backup of the store", func(t *testing.T) {
 		w := p.call(t, owner, http.MethodGet, "/api/store/backup", nil)
 		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "application/octet-stream" {
 			t.Fatalf("the backup download = %d %q, want 200 application/octet-stream", w.Code, w.Header().Get("Content-Type"))
 		}
-		if got, want := w.Header().Get("Content-Disposition"), `attachment; filename="`+store.BackupName(p.clock.now())+`"`; got != want {
-			t.Errorf("Content-Disposition = %q, want %q", got, want)
-		}
-		path := filepath.Join(t.TempDir(), "download.db")
-		if err := os.WriteFile(path, w.Body.Bytes(), 0o600); err != nil {
+		s, dir := newStoreSchema(time.Now), t.TempDir()
+		backups, err := backup.New(store.BackupConfig(dir, &store.Options{Build: "test"}))
+		if err != nil {
 			t.Fatal(err)
 		}
-		s, dir := newStoreSchema(time.Now), t.TempDir()
-		if err := store.Restore(t.Context(), dir, path, false, store.Options{Build: "test"}); err != nil {
+		if err := os.Mkdir(store.BackupsDir(dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(store.BackupsDir(dir), "download.db"), w.Body.Bytes(), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := backups.Restore(t.Context(), backup.Choice{Names: []string{"download.db"}}); err != nil {
 			t.Fatalf("the download does not restore: %v", err)
 		}
 		dl, err := store.Open(t.Context(), dir, store.Options{Build: "test"})
@@ -486,12 +476,6 @@ func TestStoreRoutes(t *testing.T) {
 		}
 		if c.QuickIntervalMinutes != 60 {
 			t.Errorf("the download's Checks part = %+v, want the saved 60 minutes", c)
-		}
-		if got := kept(); !slices.Equal(got, keptBefore) {
-			t.Errorf("the backups kept after the download = %v, want %v", got, keptBefore)
-		}
-		if got := p.c.db.db.BackupHealth(); got != healthBefore {
-			t.Errorf("BackupHealth after the download = %+v, want %+v", got, healthBefore)
 		}
 	})
 }

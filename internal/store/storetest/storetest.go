@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/go/sqlitestore"
+	"github.com/cplieger/go/sqlitestore/backup"
 	"github.com/cplieger/seadex-scout/internal/store"
 )
 
@@ -31,6 +32,16 @@ func Open(t testing.TB, with ...func(*store.Options)) *store.Store {
 // File hands db the open file, for the faults of sqlitestore's storetest.
 func File(db **sqlitestore.DB) func(*store.Options) {
 	return func(o *store.Options) { o.Opened = func(f *sqlitestore.DB) { *db = f } }
+}
+
+// Backup makes a backup of st by hand and answers its name.
+func Backup(t testing.TB, st *store.Store) string {
+	t.Helper()
+	made, err := st.Backups().Run(t.Context(), backup.ByHand, "")
+	if err != nil {
+		t.Fatalf("back up the store: %v", err)
+	}
+	return made[0].Name
 }
 
 // Write runs fn in one write of st and fails t on its error.

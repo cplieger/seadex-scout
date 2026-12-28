@@ -43,7 +43,6 @@ import (
 // e2e builds' applyTestHooks can move them.
 var (
 	defaultDataDir           = "/config"
-	defaultBackupDir         = "/config/backups"
 	defaultTriggerSocketPath = "/config/run/trigger.sock"
 	defaultAdminSocketPath   = "/config/run/admin.sock"
 	defaultSetupTokenPath    = "/config/run/setup-token" //nolint:gosec // G101: the file's path, not a credential

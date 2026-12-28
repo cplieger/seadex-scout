@@ -19,6 +19,7 @@ import (
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/healthmark"
 	"github.com/cplieger/seadex-scout/internal/store"
+	"github.com/cplieger/seadex-scout/internal/store/storetest"
 )
 
 // truncatedStore writes a store file and cuts it to three pages, so the
@@ -30,6 +31,21 @@ func truncatedStore(t *testing.T, dir string) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+// backUp leaves a backup of another store in dir and answers its name.
+func backUp(t *testing.T, dir string) string {
+	t.Helper()
+	st := storetest.Open(t)
+	name := storetest.Backup(t, st)
+	f, err := st.Backups().List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(f.Dir, store.BackupsDir(dir)); err != nil {
+		t.Fatal(err)
+	}
+	return name
 }
 
 // holdCommands are the two offline remedies every hold answer names.
@@ -55,15 +71,10 @@ func TestHoldState(t *testing.T) {
 			marks := healthmark.New()
 			defer marks.Close()
 			d := storeDeps(t, dir, marks)
-			d.open.BackupDir = filepath.Join(dir, "backups")
-			const older, newest = "seadex-scout-20261107T120000.000Z.db", "seadex-scout-20261108T120000.000Z.db"
-			if err := os.MkdirAll(d.open.BackupDir, 0o700); err != nil {
+			newest := backUp(t, dir)
+			damaged := filepath.Join(store.BackupsDir(dir), "seadex-scout-20991231T000000Z.db")
+			if err := os.WriteFile(damaged, nil, 0o600); err != nil {
 				t.Fatal(err)
-			}
-			for _, b := range []string{older, newest} {
-				if err := os.WriteFile(filepath.Join(d.open.BackupDir, b), nil, 0o600); err != nil {
-					t.Fatal(err)
-				}
 			}
 			_, held, err := openOrHold(t.Context(), &d)
 			if err != nil || held == nil || held.Reason != tc.class {
@@ -100,7 +111,7 @@ func TestHoldState(t *testing.T) {
 				ownHealth(ctx, marks)
 				go func() {
 					defer close(done)
-					serveHold(ctx, held, d.open.BackupDir, marks)
+					serveHold(ctx, &d, held)
 				}()
 				synctest.Wait()
 				code, body := getHealthz(t, srv)

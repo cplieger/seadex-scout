@@ -142,7 +142,7 @@ func keepSecrets(ctx context.Context, today, tx *sqlitestore.Tx) error {
 // backupTaken is when backup was taken: the time in a backup's name, or the
 // file's modification time for a file named otherwise.
 func backupTaken(backup string) time.Time {
-	if at, ok := backupTime(filepath.Base(backup)); ok {
+	if at, err := time.Parse(fileName+"-20060102T150405Z.db", filepath.Base(backup)); err == nil {
 		return at
 	}
 	if fi, err := os.Stat(backup); err == nil {

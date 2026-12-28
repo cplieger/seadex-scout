@@ -47,8 +47,6 @@ var opHarness = store.Op{Name: "test.write"}
 // harnessOptions shapes one harness store.
 type harnessOptions struct {
 	beforeLines func(ctx context.Context)
-	// backupDir is Options.BackupDir; "" keeps no backups.
-	backupDir string
 	// trustedProxies are the listener's trusted proxies.
 	trustedProxies []netip.Prefix
 	// feed configures the Torznab feed over the Prowlarr fake.
@@ -123,7 +121,7 @@ func (a *armedFault) refuse(op string) error {
 func (o *harnessOptions) storeOptions(armed *armedFault) store.Options {
 	return store.Options{
 		Build: cmp.Or(o.build, "harness"), Refuse: armed.refuse, OnUnknown: func() { armed.unknown.Add(1) },
-		Opened: func(db *sqlitestore.DB) { armed.db = db }, BeforeLines: o.beforeLines, BackupDir: o.backupDir,
+		Opened: func(db *sqlitestore.DB) { armed.db = db }, BeforeLines: o.beforeLines,
 	}
 }
 
@@ -532,9 +530,6 @@ func (p *passHarness) compose(t harnessT, o harnessOptions) {
 		parts, up = o.parts(p.up), p.up.upstreams()
 	}
 	s := newStoreSchema(now)
-	if o.backupDir == "" {
-		o.backupDir = filepath.Join(p.dir, "backups")
-	}
 	seed := seedParts(s.settings, now, parts)
 	if o.noSeed {
 		seed = nil

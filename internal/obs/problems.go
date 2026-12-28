@@ -4,6 +4,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/cplieger/go/sqlitestore/backup"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/library"
@@ -51,7 +52,8 @@ type Inputs struct {
 
 // Problems is the problem_active family over in: every known combination,
 // and the active ones, each also in known. A Failing component yields its
-// series; a Degraded one yields none.
+// series; a Degraded one yields none, but for the store, whose backups fail
+// where nobody looks.
 func Problems(in *Inputs) (known, active []Problem) {
 	known = fixedProblems(knownArrs(in))
 	add := func(p Problem) {
@@ -70,7 +72,7 @@ func Problems(in *Inputs) (known, active []Problem) {
 	for _, name := range in.KeysOff {
 		add(Problem{Class: classFault, Condition: reasonSecretRejected, Secret: name})
 	}
-	if v := healthstate.Store(in.Store); v.State == healthstate.Failing {
+	if v := healthstate.Store(in.Store); v.State.Problem() {
 		add(Problem{Class: classFault, Condition: v.Reason})
 	}
 	return known, active
@@ -92,7 +94,7 @@ func knownArrs(in *Inputs) []string {
 // fixedProblems are the combinations known whatever the stored state holds,
 // with the per-arr ones for arrs.
 func fixedProblems(arrs []string) []Problem {
-	singles := []string{reasonPassFailed, reasonNoFeedKey, reasonStoreCorrupt}
+	singles := append([]string{reasonPassFailed, reasonNoFeedKey, reasonStoreCorrupt}, backup.Conditions()...)
 	secrets := settings.SecretNames()
 	out := make([]Problem, 0, len(singles)+len(secrets)+len(upstreamConditions)+len(arrs)*(1+len(libraryConditions)))
 	for _, r := range singles {

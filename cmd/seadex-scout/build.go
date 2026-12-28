@@ -25,6 +25,7 @@ import (
 	"github.com/cplieger/go/keylock"
 	"github.com/cplieger/go/masked"
 	"github.com/cplieger/go/sealed"
+	"github.com/cplieger/go/sqlitestore/backup"
 	"github.com/cplieger/seadex-scout/internal/accounts"
 	"github.com/cplieger/seadex-scout/internal/activity"
 	"github.com/cplieger/seadex-scout/internal/admin"
@@ -283,7 +284,7 @@ func daemonDeps(marks *healthmark.Status, clock passes.Clock) (composeDeps, erro
 		schema:     newStoreSchema(clock.Now),
 		dir:        defaultDataDir,
 		setupToken: defaultSetupTokenPath,
-		open:       store.Options{Build: buildName(), BackupDir: defaultBackupDir},
+		open:       store.Options{Build: buildName()},
 		upstream: upstreams{
 			seadex:  seadex.DefaultBaseURL,
 			anilist: anilist.DefaultURL,
@@ -568,7 +569,7 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 	bi := buildIndexer(&db, &d.schema, &ups, prowlarr, d.clock.Now, d.listen.proxies)
 	b := buildScout(ctx, d, db, bi.feed, &parts, gs, al, fetch, &ups, prowlarr)
 	cadence := fetch.cadence
-	report := reportPass(b.scout, func(ctx context.Context) { dailyCare(ctx, db.db, d.clock.Now) })
+	report := reportPass(b.scout, func(ctx context.Context) { checkStore(ctx, db.db) })
 	c := composed{
 		started:  d.clock.Now(),
 		clock:    d.clock,
@@ -1370,12 +1371,8 @@ func radarrClient(r *radarr.Client, b *callgate.Binding) arrwalk.RadarrClient {
 	return arrwalk.FromRadarr(r, b)
 }
 
-// dailyCare is the care after a full check: the backup, then a read of the
-// whole file. A failure is logged and the other still runs.
-func dailyCare(ctx context.Context, db *store.Store, now func() time.Time) {
-	if _, err := db.Backup(ctx, now()); err != nil && ctx.Err() == nil {
-		slog.Error("store backup failed", "error", err)
-	}
+// checkStore reads the whole file after a full check.
+func checkStore(ctx context.Context, db *store.Store) {
 	if _, err := db.Check(ctx); err != nil && ctx.Err() == nil {
 		slog.Error("store check failed", "error", err)
 	}
@@ -1384,6 +1381,9 @@ func dailyCare(ctx context.Context, db *store.Store, now func() time.Time) {
 // writeAllowance is the longest one write takes, its wait for the one
 // before it included.
 const writeAllowance = 30 * time.Second
+
+// backupHour is the hour of the nightly backup by the container's clock.
+func backupHour() int { return 3 }
 
 // careLease is the hourly care loop's health lease: an hour, then the
 // longest gap between two beats in one hour's care, a write.
@@ -1412,13 +1412,15 @@ var opObserveFeed = store.Op{Name: "feed.observe"}
 
 // runFeedWatch judges the feed at once and then on each tick of c's feed
 // loop until ctx ends, so a state that ends with time alone ends within a
-// minute.
+// minute. The backups run outside any write, so their state is looked at here
+// too.
 func runFeedWatch(ctx context.Context, c *composed) {
 	lp := c.loops.feed
 	for {
 		if err := observeFeed(ctx, &c.schema, c.db.db, c.indexer.facts, c.clock.Now()); err != nil && ctx.Err() == nil {
 			slog.Warn("the feed's health could not be stored; the next minute tries again", "error", err)
 		}
+		c.live.StoreHealthChanged()
 		lp.Beat()
 		select {
 		case <-ctx.Done():
@@ -1680,13 +1682,13 @@ func holdServer(d *composeDeps, oerr *store.OpenError) (*server.Server, error) {
 
 // serveHold holds the daemon until ctx ends: no passes and no store
 // writes, the health reason standing, and one ERROR line at start and every
-// holdLogInterval naming the newest backup in backupDir.
-func serveHold(ctx context.Context, oerr *store.OpenError, backupDir string, marks *healthmark.Status) {
-	marks.Ready()
+// holdLogInterval naming the newest backup this build can take back.
+func serveHold(ctx context.Context, d *composeDeps, oerr *store.OpenError) {
+	d.marks.Ready()
 	logHold := func() {
 		slog.Error("the store cannot be opened; stop the container, then run `seadex-scout store restore <backup>` "+
 			"or `seadex-scout store reset` in a one-off container and start it again",
-			"reason", string(oerr.Reason), "error", oerr.Err, "newest_backup", newestBackup(backupDir))
+			"reason", string(oerr.Reason), "error", oerr.Err, "newest_backup", newestBackup(ctx, d))
 	}
 	logHold()
 	t := time.NewTicker(holdLogInterval)
@@ -1701,16 +1703,22 @@ func serveHold(ctx context.Context, oerr *store.OpenError, backupDir string, mar
 	}
 }
 
-// newestBackup is the name of the newest backup in dir, "none" when it holds
-// none and "unreadable" when it cannot be listed.
-func newestBackup(dir string) string {
-	backups, err := store.Backups(dir)
-	switch {
-	case err != nil:
-		slog.Error("the backups cannot be listed", "dir", dir, "error", err)
-		return "unreadable"
-	case len(backups) == 0:
-		return "none"
+// newestBackup is the name of the newest backup this build can take back,
+// "none" for none and "unreadable" when the backups cannot be listed.
+func newestBackup(ctx context.Context, d *composeDeps) string {
+	b, err := backup.New(store.BackupConfig(d.dir, &d.open))
+	var f backup.Folder
+	if err == nil {
+		f, err = b.List(ctx)
 	}
-	return filepath.Base(backups[0].Path)
+	if err != nil {
+		slog.Error("the backups cannot be listed", "dir", f.Dir, "error", err)
+		return "unreadable"
+	}
+	for i := range f.Backups {
+		if f.Backups[i].Fits == "" {
+			return f.Backups[i].Name
+		}
+	}
+	return "none"
 }
