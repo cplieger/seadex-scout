@@ -6,7 +6,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/cplieger/go/keyenc"
-	"github.com/cplieger/go/textsafe"
+	"github.com/cplieger/go/textsafe/v2"
 )
 
 // TestMaxBytesMirrorsKeyencBudget is what keeps a change to keyenc from silently

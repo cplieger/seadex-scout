@@ -28,7 +28,7 @@ import (
 
 	"github.com/cplieger/go/httpclient"
 	"github.com/cplieger/go/jsonx"
-	"github.com/cplieger/go/textsafe"
+	"github.com/cplieger/go/textsafe/v2"
 	"github.com/cplieger/seadex-scout/internal/appinfo"
 	"github.com/cplieger/seadex-scout/internal/mediatype"
 	"github.com/cplieger/seadex-scout/internal/titlekey"

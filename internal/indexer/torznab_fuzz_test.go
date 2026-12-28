@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/textsafe"
+	"github.com/cplieger/go/textsafe/v2"
 )
 
 // FuzzParseTorznab exercises the Prowlarr Torznab XML parser on arbitrary bytes.
