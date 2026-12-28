@@ -142,6 +142,8 @@ const annotationLegend = "Scope annotations: `approx` - the comparison used a co
 	"season-0 bucket to one entry; " +
 	"a scope such as `S00E09-E10` means the film or special was compared on exactly those season-0 episodes, " +
 	"and `missing S00E10` names the ones with no file; " +
+	"one such as `S01E01-E13` means the row is about those episodes of the season alone, which are the entry's own " +
+	"or the ones that could be better while its other files are at best; " +
 	"`by file size` - the exact file sizes show an alternative, which can be by the same group as the SeaDex best; " +
 	"`mixed` - the scoped groups span more than one group and none of them is a SeaDex best (a manual review); " +
 	"`theoretical` - SeaDex names only a theoretical best, so there is nothing concrete to compare against; " +

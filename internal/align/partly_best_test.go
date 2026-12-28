@@ -88,6 +88,14 @@ func TestASeasonPartlyAtBestIsJudgedOnItsOtherFiles(t *testing.T) {
 			item: seriesOf(1, best(1), best(2), other("x", 303, 3), other("x", 304, 4)), entry: Entry{Record: &seasonOne}, listing: bestOfFour(),
 			episodes: []int{3, 4}, groups: []string{"x"}, standing: StandingAlt, bySize: true,
 		},
+		"an alt by the best release's own group": {
+			item: seriesOf(1, best(1), best(2), other("g", 303, 3), other("g", 304, 4)), entry: Entry{Record: &seasonOne}, listing: bestOfFour(),
+			episodes: []int{3, 4}, groups: []string{"g"}, standing: StandingAlt, bySize: true,
+		},
+		"an alt told by its size under no group": {
+			item: seriesOf(1, best(1), other(release.NoGroup, 303, 2)), entry: Entry{Record: &seasonOne}, listing: bestOfFour(),
+			episodes: []int{2}, groups: []string{release.NoGroup}, standing: StandingAlt, bySize: true,
+		},
 		"an alt told by its group": {
 			item: seriesOf(1, best(1), other("x", 777, 2)), entry: Entry{Record: &seasonOne}, listing: bestOfFour(),
 			episodes: []int{2}, groups: []string{"x"}, standing: StandingAlt,
@@ -163,16 +171,19 @@ func TestASeasonInDoubtStaysAtBest(t *testing.T) {
 		"a file that also holds a special": func(it *library.Item, _ *Listing) {
 			it.SeasonEpisodes[0] = map[int]library.Episode{1: {File: 4}}
 		},
-		"a file of the best group, another size": func(it *library.Item, _ *Listing) {
+		"files of the best group in sizes SeaDex does not list": func(it *library.Item, _ *Listing) {
 			it.Listed[1][3], it.Listed[1][4] = library.ListedEpisode{Group: "g", HasFile: true}, library.ListedEpisode{Group: "g", HasFile: true}
+			it.FileBytes[3], it.FileBytes[4] = 777, 778
 		},
 		"a file of unknown size": func(it *library.Item, _ *Listing) { it.FileBytes[4] = 0 },
 		"a file of unknown group": func(it *library.Item, _ *Listing) {
-			it.Listed[1][4] = library.ListedEpisode{Group: release.NoGroup, HasFile: true}
+			it.Listed[1][4], it.FileBytes[4] = library.ListedEpisode{Group: release.NoGroup, HasFile: true}, 777
 		},
-		"a best release of unknown group": func(_ *library.Item, l *Listing) { l.Best = append(l.Best, release.NoGroup) },
-		"Sonarr's listing is unknown":     func(it *library.Item, _ *Listing) { it.Listed = nil },
-		"an episode in two files":         func(it *library.Item, _ *Listing) { it.FileBytes[9] = 102 },
+		"a best release of unknown group": func(it *library.Item, l *Listing) {
+			l.Best, it.FileBytes[4] = append(l.Best, release.NoGroup), 777
+		},
+		"Sonarr's listing is unknown": func(it *library.Item, _ *Listing) { it.Listed = nil },
+		"an episode in two files":     func(it *library.Item, _ *Listing) { it.FileBytes[9] = 102 },
 	} {
 		t.Run(name, func(t *testing.T) {
 			item, listing := with(change)
@@ -206,8 +217,8 @@ func TestAnAbsoluteNumberInDoubtPlacesNothing(t *testing.T) {
 	}
 }
 
-// TestAPartOfASeasonIsJudgedByItsOwnEpisodesAlone: an entry on episodes 3 and 4,
-// one of them at best. A number without a season can be the entry's own count, and a
+// TestAPartOfASeasonIsJudgedByItsOwnEpisodesAlone: an entry on episodes 3 and 4 of a
+// season another entry has the rest of, one of them at best. A number without a season can be the entry's own count, and a
 // file that reaches into another entry's episodes is no upgrade of this one.
 func TestAPartOfASeasonIsJudgedByItsOwnEpisodesAlone(t *testing.T) {
 	const through = payload.AbsoluteSeason
@@ -226,7 +237,7 @@ func TestAPartOfASeasonIsJudgedByItsOwnEpisodesAlone(t *testing.T) {
 			item.Listed[1][5] = library.ListedEpisode{Group: "x", HasFile: true}
 			listing := bestOfFour()
 			listing.Downloads = [][]payload.EpisodeSpan{{tc.spans}}
-			d := Decide(item, &Entry{Record: &seasonOne, Episodes: []int{3, 4}}, listing)
+			d := Decide(item, &Entry{Record: &seasonOne, Episodes: []int{3, 4}, SiblingSeasons: []int{1}}, listing)
 			if d.PartlyBest != tc.partly || (d.Standing == StandingBest) == tc.partly {
 				t.Errorf("partly best %v, standing %v, want partly best %v", d.PartlyBest, d.Standing, tc.partly)
 			}
@@ -257,6 +268,17 @@ func TestASeasonSharedByTwoEntriesStaysAtBest(t *testing.T) {
 				t.Errorf("partly best %v, standing %v, want partly best %v", d.PartlyBest, d.Standing, tc.partly)
 			}
 		})
+	}
+}
+
+// TestAnAltWithoutAGroupLeavesTheOtherFileUnverified: the file is surely from no best
+// release, and it may be that alt.
+func TestAnAltWithoutAGroupLeavesTheOtherFileUnverified(t *testing.T) {
+	listing := bestOfFour()
+	listing.Alt = []string{release.NoGroup}
+	d := Decide(seriesOf(1, best(1), other("z", 777, 2)), &Entry{Record: &seasonOne}, listing)
+	if !d.PartlyBest || d.Standing != StandingUnverified || !slices.Equal(d.Episodes, []int{2}) {
+		t.Errorf("partly best %v, standing %v, episodes %v, want episode 2 unverified", d.PartlyBest, d.Standing, d.Episodes)
 	}
 }
 

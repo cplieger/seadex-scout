@@ -173,8 +173,8 @@ func downloadID(t *seadex.Torrent) string {
 }
 
 // replacedBytes is the checked total of the library files the download set
-// replaces whole. A movie replaces its one file. A season replaces each
-// file all of whose episodes the set covers. ok is false for every other
+// replaces whole. A movie replaces its one file. A season, and one partly at best,
+// replaces each file all of whose episodes the set covers. ok is false for every other
 // scope, a season another entry also maps, an episode the set covers that
 // has no file or no clear number, an unknown file size, or nothing replaced.
 func replacedBytes(m *match.Match, d *align.Decision, set []candidate) (int64, bool) {

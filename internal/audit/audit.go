@@ -501,7 +501,7 @@ func (a *Auditor) classifyReleases(entry *seadex.Entry) (out []rowRelease, downl
 			Best:           t.IsBest,
 			URLError:       refusal == trackerlink.RefusalUnvouchableURL,
 			UnknownTracker: refusal == trackerlink.RefusalUnknownTracker,
-			Warnings:       curationWarnings(t.Tags),
+			Warnings:       classify.CurationWarnings(t.Tags),
 			Filtered:       a.tags.Excludes(t.Tags, tagfilter.SurfaceReport),
 			Unobtainable:   !classify.Obtainable(&rel, t, a.includeAnimeBytes),
 		})

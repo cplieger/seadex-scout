@@ -125,7 +125,7 @@
         "spec": {
           "id": 20,
           "title": "Upgrades available",
-          "description": "Up to 200 upgrades SeaDex recommends for your library, newer versions of a group you have first, then by size change, from most added to most freed. The title opens Sonarr or Radarr, and the Upgrades tile above counts every upgrade. Size is the download and Size change what your library gains, or frees when negative, with - for an unknown size. First seen is when seadex-scout first saw the upgrade since it started, and No upgrades available means SeaDex lists nothing better than what you have.",
+          "description": "Up to 200 upgrades SeaDex recommends for your library, newer versions of a group you have first, then by size change, from most added to most freed. Season names the episodes when an upgrade is about some of a season. The title opens Sonarr or Radarr, and the Upgrades tile above counts every upgrade. Size is the download and Size change what your library gains, or frees when negative, with - for an unknown size. First seen is when seadex-scout first saw the upgrade since it started, and No upgrades available means SeaDex lists nothing better than what you have.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -162,7 +162,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "{container=\"$container\"} |= `better release available` | json msg=\"msg\", pass_id=\"pass_id\", rank_alt=\"rank_alt\", rank_none=\"rank_none\", title=\"title\", al_id=\"al_id\", arr=\"arr\", arr_url=\"arr_url\", season=\"season\", status=\"status\", current_tier=\"current_tier\", current_group=\"current_group\", current_revision=\"current_revision\", recommended_group=\"recommended_group\", recommended_revision=\"recommended_revision\", alt_groups=\"alt_groups\", nyaa_url=\"nyaa_url\", ab_url=\"ab_url\", public_url=\"public_url\", first_seen=\"first_seen\", recommended_bytes=\"recommended_bytes\", size_change_bytes=\"size_change_bytes\" | msg=`better release available` | current_tier != \"$optional\" | rank_$optional > 0 | rank_$optional <= 200 | label_format why=`{{ if eq .status \"newer_revision\" }}{{ .recommended_revision }} available{{ else if eq .current_tier \"alt\" }}SeaDex alt{{ else if eq .current_tier \"unlisted\" }}Neither best nor alt{{ else }}Better release{{ end }}`, current_group=`{{ .current_group | replace \",\" \", \" }}{{ if .current_revision }} {{ .current_revision }}{{ end }}`, best=`{{ .recommended_group }}{{ if .recommended_revision }} {{ .recommended_revision }}{{ end }}`, alt=`{{ if .alt_groups }}{{ .alt_groups | replace \",\" \", \" }}{{ else }}-{{ end }}`, rank=`{{ .rank_$optional }}` | drop nyaa_url=\"\", ab_url=\"\", public_url=\"\", current_revision=\"\", recommended_revision=\"\", alt_groups=\"\"",
+                        "expr": "{container=\"$container\"} |= `better release available` | json msg=\"msg\", pass_id=\"pass_id\", rank_alt=\"rank_alt\", rank_none=\"rank_none\", title=\"title\", al_id=\"al_id\", arr=\"arr\", arr_url=\"arr_url\", season=\"season\", episodes=\"episodes\", status=\"status\", current_tier=\"current_tier\", current_group=\"current_group\", current_revision=\"current_revision\", recommended_group=\"recommended_group\", recommended_revision=\"recommended_revision\", alt_groups=\"alt_groups\", nyaa_url=\"nyaa_url\", ab_url=\"ab_url\", public_url=\"public_url\", first_seen=\"first_seen\", recommended_bytes=\"recommended_bytes\", size_change_bytes=\"size_change_bytes\" | msg=`better release available` | current_tier != \"$optional\" | rank_$optional > 0 | rank_$optional <= 200 | label_format season=`{{ if .episodes }}{{ .episodes }}{{ else }}{{ .season }}{{ end }}`, why=`{{ if eq .status \"newer_revision\" }}{{ .recommended_revision }} available{{ else if eq .current_tier \"alt\" }}SeaDex alt{{ else if eq .current_tier \"unlisted\" }}Neither best nor alt{{ else }}Better release{{ end }}`, current_group=`{{ .current_group | replace \",\" \", \" }}{{ if .current_revision }} {{ .current_revision }}{{ end }}`, best=`{{ .recommended_group }}{{ if .recommended_revision }} {{ .recommended_revision }}{{ end }}`, alt=`{{ if .alt_groups }}{{ .alt_groups | replace \",\" \", \" }}{{ else }}-{{ end }}`, rank=`{{ .rank_$optional }}` | drop nyaa_url=\"\", ab_url=\"\", public_url=\"\", current_revision=\"\", recommended_revision=\"\", alt_groups=\"\"",
                         "queryType": "range",
                         "maxLines": 401
                       }
@@ -368,7 +368,7 @@
                       },
                       {
                         "id": "custom.width",
-                        "value": 104
+                        "value": 130
                       }
                     ]
                   },
@@ -709,7 +709,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "{container=\"$container\"} |= `manual review` | json msg=\"msg\", pass_id=\"pass_id\", rank_check=\"rank_check\", title=\"title\", al_id=\"al_id\", arr=\"arr\", arr_url=\"arr_url\", season=\"season\", current_group=\"current_group\", recommended_group=\"recommended_group\" | msg=~`series spans multiple release groups, manual review|release group unverifiable, manual review` | rank_check > 0 | rank_check <= 100 | label_format current_group=`{{ replace \",\" \", \" .current_group }}`",
+                        "expr": "{container=\"$container\"} |= `manual review` | json msg=\"msg\", pass_id=\"pass_id\", rank_check=\"rank_check\", title=\"title\", al_id=\"al_id\", arr=\"arr\", arr_url=\"arr_url\", season=\"season\", episodes=\"episodes\", current_group=\"current_group\", recommended_group=\"recommended_group\" | msg=~`series spans multiple release groups, manual review|release group unverifiable, manual review` | rank_check > 0 | rank_check <= 100 | label_format season=`{{ if .episodes }}{{ .episodes }}{{ else }}{{ .season }}{{ end }}`, current_group=`{{ replace \",\" \", \" .current_group }}`",
                         "queryType": "range",
                         "maxLines": 201
                       }
@@ -891,7 +891,7 @@
                       },
                       {
                         "id": "custom.width",
-                        "value": 104
+                        "value": 130
                       }
                     ]
                   },

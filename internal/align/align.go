@@ -5,7 +5,8 @@
 // SeaDex lists, which is superseded rather than aligned), unverifiable evidence
 // (release.OverlapUnknown: a NoGroup member that could hide the membership
 // being tested) before the mixed and diverged claims, mixed only for a
-// not-aligned multi-group unit, and the conservative whole-series aggregation
+// not-aligned multi-group unit, a single unit partly at best on its other files
+// (Decision.PartlyBest), and the conservative whole-series aggregation
 // in which a proven divergence outranks unverifiability and any unverifiable
 // season blocks the best claim.
 package align

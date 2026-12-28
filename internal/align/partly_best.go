@@ -74,17 +74,18 @@ func upgradable(item *library.Item, scoped *scopeResult, season int, listing *Li
 // fileStanding is the standing of one file by its size, else by its group. sure is
 // false when it may be from a best release.
 func fileStanding(group string, size int64, listing *Listing) (standing Standing, bySize, sure bool) {
-	best := release.GroupsOverlap([]string{group}, listing.Best)
-	switch {
-	case best == release.OverlapKnown, size > 0 && listing.BestSizes[size]:
+	if size > 0 {
+		if standing, bySize = sizeStanding([]int64{size}, listing); bySize {
+			return standing, true, true
+		}
+	}
+	switch release.GroupsOverlap([]string{group}, listing.Best) {
+	case release.OverlapKnown:
 		return StandingBest, false, true
-	case best == release.OverlapUnknown, size <= 0:
+	case release.OverlapUnknown:
 		return StandingUnverified, false, false
 	}
-	if standing, bySize = sizeStanding([]int64{size}, listing); bySize {
-		return standing, true, true
-	}
-	return groupLadder([]string{group}, listing), false, true
+	return groupLadder([]string{group}, listing), false, size > 0
 }
 
 // holdOnly reports whether files hold no episode but episodes of season.

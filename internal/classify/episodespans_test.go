@@ -32,7 +32,9 @@ func TestEpisodeSpans(t *testing.T) {
 		"one name without a number":   {torrent("Show - S01E01 [G].mkv", "Show Finale [G].mkv"), nil},
 		"numbers that restart":        {torrent("One/Show - 01 [G].mkv", "One/Show - 02 [G].mkv", "Two/Show - 01 [G].mkv"), nil},
 		"an episode in two cuts":      {torrent("Show - S01E01 [G].mkv", "Show - S01E01 (Extended) [G].mkv"), nil},
-		"several seasons":             {torrent("Show - S01E01 [G].mkv", "Show - S02E01 [G].mkv"), nil},
+		"several seasons":             {torrent("Show - S01E01 [G].mkv", "Show - S02E01 [G].mkv"), []payload.EpisodeSpan{span(1, 1), span(2, 1)}},
+		"seasons in folders":          {torrent("Season 1/Show - 01 [G].mkv", "Season 2/Show - 01 [G].mkv"), nil},
+		"marked broken":               {seadex.Torrent{Tags: []string{"Broken"}, Files: torrent("Show - S01E01 [G].mkv").Files}, nil},
 		"no files":                    {seadex.Torrent{}, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
