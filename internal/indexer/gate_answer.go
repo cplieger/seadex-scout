@@ -7,8 +7,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/callgate"
-	"github.com/cplieger/go/httpclient"
-	httpclientv2 "github.com/cplieger/go/httpclient/v2"
+	"github.com/cplieger/go/httpclient/v2"
 )
 
 // GateAnswer is a Prowlarr scope gate's switch (its Config.Classify): a 401,
@@ -35,7 +34,7 @@ func GateAnswer(err error) callgate.Answer {
 	case a.Status == 0 && (tooLarge || errors.Is(err, context.Canceled)):
 		a.Kind = callgate.OK
 	case a.Status == 0:
-		a.Kind, a.Cause = callgate.Transient, httpclientv2.CauseOf(err)
+		a.Kind, a.Cause = callgate.Transient, httpclient.CauseOf(err)
 	case a.Status == http.StatusUnauthorized:
 		a.Kind = callgate.Refused
 	case a.Status == http.StatusTooManyRequests, a.Status == http.StatusServiceUnavailable && retryAfter > 0:
@@ -48,14 +47,11 @@ func GateAnswer(err error) callgate.Answer {
 	return a
 }
 
-// statusOf is err's HTTP status and Retry-After from either httpclient
-// major's StatusError, 0 for an error that carries no status.
+// statusOf is err's HTTP status and Retry-After, 0 for an error that carries no
+// status.
 func statusOf(err error) (int, time.Duration) {
-	if he, ok := errors.AsType[*httpclientv2.StatusError](err); ok {
-		return he.Code, he.RetryAfter()
-	}
 	if he, ok := errors.AsType[*httpclient.StatusError](err); ok {
-		return he.Code, he.RetryAfter
+		return he.Code, he.RetryAfter()
 	}
 	return 0, 0
 }

@@ -13,8 +13,7 @@ import (
 
 	"github.com/cplieger/animap/mapread"
 	"github.com/cplieger/go/callgate"
-	"github.com/cplieger/go/httpclient"
-	httpclientv2 "github.com/cplieger/go/httpclient/v2"
+	"github.com/cplieger/go/httpclient/v2"
 )
 
 // TestHTTPAnswer is the switch SeaDex, AniList and the animap release read
@@ -27,7 +26,7 @@ func TestHTTPAnswer(t *testing.T) {
 		want callgate.Answer
 	}{
 		{
-			name: "a 429 is Limited with its wait", err: &httpclient.StatusError{Code: 429, RetryAfter: 40 * time.Second},
+			name: "a 429 is Limited with its wait", err: httpclient.NewStatusError(429, 40*time.Second),
 			want: callgate.Answer{Kind: callgate.Limited, Status: 429, RetryAfter: 40 * time.Second},
 		},
 		{
@@ -35,7 +34,7 @@ func TestHTTPAnswer(t *testing.T) {
 			want: callgate.Answer{Kind: callgate.Limited, Status: 429},
 		},
 		{
-			name: "a 503 with a Retry-After is Limited", err: fmt.Errorf("page 2: %w", &httpclient.StatusError{Code: 503, RetryAfter: time.Minute}),
+			name: "a 503 with a Retry-After is Limited", err: fmt.Errorf("page 2: %w", httpclient.NewStatusError(503, time.Minute)),
 			want: callgate.Answer{Kind: callgate.Limited, Status: 503, RetryAfter: time.Minute},
 		},
 		{
@@ -51,11 +50,11 @@ func TestHTTPAnswer(t *testing.T) {
 			want: callgate.Answer{Kind: callgate.Transient, Status: 504},
 		},
 		{
-			name: "a 429 at headers is Limited", err: httpclientv2.NewStatusError(429, 90*time.Second),
+			name: "a 429 at headers is Limited", err: httpclient.NewStatusError(429, 90*time.Second),
 			want: callgate.Answer{Kind: callgate.Limited, Status: 429, RetryAfter: 90 * time.Second},
 		},
 		{
-			name: "a 503 at headers with no wait is Transient", err: httpclientv2.NewStatusError(503, 0),
+			name: "a 503 at headers with no wait is Transient", err: httpclient.NewStatusError(503, 0),
 			want: callgate.Answer{Kind: callgate.Transient, Status: 503},
 		},
 		{
@@ -68,7 +67,7 @@ func TestHTTPAnswer(t *testing.T) {
 		},
 		{
 			name: "mapread's 403 rate limit is Limited", err: mapreadRateLimit(t),
-			want: callgate.Answer{Kind: callgate.Limited, Status: 403, RetryAfter: httpclientv2.RetryAfterCap},
+			want: callgate.Answer{Kind: callgate.Limited, Status: 403, RetryAfter: httpclient.RetryAfterCap},
 		},
 		{
 			name: "a 401 is OK", err: &httpclient.StatusError{Code: 401},
@@ -84,14 +83,14 @@ func TestHTTPAnswer(t *testing.T) {
 		},
 		{
 			name: "a transport error is Transient with its cause", err: fmt.Errorf("fetch: %w", reset),
-			want: callgate.Answer{Kind: callgate.Transient, Cause: httpclientv2.CauseReset},
+			want: callgate.Answer{Kind: callgate.Transient, Cause: httpclient.CauseReset},
 		},
 		{
 			name: "an attempt timeout is Transient", err: httpclient.AttemptTimeout(context.DeadlineExceeded),
-			want: callgate.Answer{Kind: callgate.Transient, Cause: httpclientv2.CauseTimeout},
+			want: callgate.Answer{Kind: callgate.Transient, Cause: httpclient.CauseTimeout},
 		},
 		{
-			name: "a body over its cap is OK", err: &httpclient.ResponseTooLargeError{Limit: 1},
+			name: "a body over its cap is OK", err: httpclient.NewResponseTooLargeError(1),
 			want: callgate.Answer{Kind: callgate.OK},
 		},
 		{
@@ -144,7 +143,7 @@ func TestAniListAnswer(t *testing.T) {
 			pools: []callgate.Pool{{Remaining: 0, Limit: 90, Reset: at}}, wantReset: at,
 		},
 		{
-			name: "a Retry-After wins over the reset", err: &httpclient.StatusError{Code: 429, RetryAfter: 30 * time.Second},
+			name: "a Retry-After wins over the reset", err: httpclient.NewStatusError(429, 30*time.Second),
 			pools: []callgate.Pool{{Remaining: 0, Limit: 90, Reset: at}}, wantWait: 30 * time.Second,
 		},
 		{

@@ -8,8 +8,7 @@ import (
 
 	"github.com/cplieger/animap/mapread"
 	"github.com/cplieger/go/callgate"
-	"github.com/cplieger/go/httpclient"
-	httpclientv2 "github.com/cplieger/go/httpclient/v2"
+	"github.com/cplieger/go/httpclient/v2"
 )
 
 // httpAnswer is the switch of SeaDex, AniList and the animap release read:
@@ -17,22 +16,19 @@ import (
 // (GitHub's 403 with X-RateLimit-Remaining 0 or a Retry-After) is Limited
 // with that wait; a 502, 503 or 504 and an error with a transport cause are
 // Transient; anything else, an undecodable or oversized body included, is
-// OK. A status arrives as httpclient v1's error from a client, v2's from
-// Wrap at headers, or mapread's from a refresh.
+// OK. A status arrives as httpclient's error, or as mapread's from a refresh.
 func httpAnswer(err error) callgate.Answer {
 	var a callgate.Answer
 	var retryAfter time.Duration
 	var rateLimited bool
-	if he, ok := errors.AsType[*httpclientv2.StatusError](err); ok {
+	if he, ok := errors.AsType[*httpclient.StatusError](err); ok {
 		a.Status, retryAfter = he.Code, he.RetryAfter()
-	} else if he, ok := errors.AsType[*httpclient.StatusError](err); ok {
-		a.Status, retryAfter = he.Code, he.RetryAfter
 	} else if me, ok := errors.AsType[*mapread.StatusError](err); ok {
 		a.Status, retryAfter, rateLimited = me.Code, me.RetryAfterHint(), me.RateLimited()
 	}
 	_, tooLarge := errors.AsType[*httpclient.ResponseTooLargeError](err)
-	switch cause := httpclientv2.CauseOf(err); {
-	case a.Status == 0 && (tooLarge || errors.Is(err, context.Canceled) || cause == httpclientv2.CauseUnknown):
+	switch cause := httpclient.CauseOf(err); {
+	case a.Status == 0 && (tooLarge || errors.Is(err, context.Canceled) || cause == httpclient.CauseUnknown):
 		a.Kind = callgate.OK
 	case a.Status == 0:
 		a.Kind, a.Cause = callgate.Transient, cause

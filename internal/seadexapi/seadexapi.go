@@ -23,7 +23,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/callgate"
-	"github.com/cplieger/go/httpclient"
+	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/jsonx"
 	"github.com/cplieger/go/textsafe"
 	"github.com/cplieger/seadex-scout/internal/appinfo"
@@ -880,7 +880,7 @@ func (c *Client) fetchPage(ctx context.Context, cur cursor, wireLimit int64, ele
 		httpclient.WithExhaustedLevel(slog.LevelDebug),
 	)
 	if err != nil {
-		if tooLarge, ok := errors.AsType[*httpclient.ResponseTooLargeError](err); ok && tooLarge.Limit < maxPageBytes {
+		if tooLarge, ok := errors.AsType[*httpclient.ResponseTooLargeError](err); ok && tooLarge.Limit() < maxPageBytes {
 			return pbList{}, 0, 0, errCumulativeBytes
 		}
 		return pbList{}, 0, 0, err

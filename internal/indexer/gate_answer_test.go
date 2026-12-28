@@ -10,8 +10,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/callgate"
-	"github.com/cplieger/go/httpclient"
-	httpclientv2 "github.com/cplieger/go/httpclient/v2"
+	"github.com/cplieger/go/httpclient/v2"
 )
 
 func TestGateAnswer(t *testing.T) {
@@ -50,7 +49,7 @@ func TestGateAnswer(t *testing.T) {
 			want: callgate.Answer{Kind: callgate.OK},
 		},
 		{
-			name: "a body over its cap is OK", err: &httpclient.ResponseTooLargeError{Limit: upstreamMaxBytes},
+			name: "a body over its cap is OK", err: httpclient.NewResponseTooLargeError(upstreamMaxBytes),
 			want: callgate.Answer{Kind: callgate.OK},
 		},
 		{
@@ -62,11 +61,11 @@ func TestGateAnswer(t *testing.T) {
 			want: callgate.Answer{Kind: callgate.OK, Status: 404},
 		},
 		{
-			name: "a 429 is Limited with its wait", err: &httpclient.StatusError{Code: 429, RetryAfter: 30 * time.Second},
+			name: "a 429 is Limited with its wait", err: httpclient.NewStatusError(429, 30*time.Second),
 			want: callgate.Answer{Kind: callgate.Limited, Status: 429, RetryAfter: 30 * time.Second},
 		},
 		{
-			name: "a 503 with a Retry-After is Limited", err: &transientUpstreamError{err: &httpclient.StatusError{Code: 503, RetryAfter: time.Minute}},
+			name: "a 503 with a Retry-After is Limited", err: &transientUpstreamError{err: httpclient.NewStatusError(503, time.Minute)},
 			want: callgate.Answer{Kind: callgate.Limited, Status: 503, RetryAfter: time.Minute},
 		},
 		{
@@ -86,16 +85,16 @@ func TestGateAnswer(t *testing.T) {
 			want: callgate.Answer{Kind: callgate.OK, Status: 500},
 		},
 		{
-			name: "a 429 at headers is Limited", err: httpclientv2.NewStatusError(429, 2*time.Minute),
+			name: "a 429 at headers is Limited", err: httpclient.NewStatusError(429, 2*time.Minute),
 			want: callgate.Answer{Kind: callgate.Limited, Status: 429, RetryAfter: 2 * time.Minute},
 		},
 		{
-			name: "a 401 at headers refuses the key", err: httpclientv2.NewStatusError(401, 0),
+			name: "a 401 at headers refuses the key", err: httpclient.NewStatusError(401, 0),
 			want: callgate.Answer{Kind: callgate.Refused, Status: 401},
 		},
 		{
 			name: "a transport error is Transient with its cause", err: fmt.Errorf("search: %w", refused),
-			want: callgate.Answer{Kind: callgate.Transient, Cause: httpclientv2.CauseRefused},
+			want: callgate.Answer{Kind: callgate.Transient, Cause: httpclient.CauseRefused},
 		},
 		{
 			name: "a cancelled call is OK", err: context.Canceled,

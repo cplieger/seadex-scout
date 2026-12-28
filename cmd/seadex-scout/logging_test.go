@@ -22,8 +22,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/go/filesafe"
-	"github.com/cplieger/go/httpclient"
-	httpclientv2 "github.com/cplieger/go/httpclient/v2"
+	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/slogx"
 	"github.com/cplieger/go/slogx/capture"
@@ -65,14 +64,11 @@ func TestErrorAttrIsKind(t *testing.T) {
 		}, "error_kind", "settings.ErrInvalid"},
 		{"a canceled context", func(l *slog.Logger) { l.Info("probe", "error", fmt.Errorf("SECRET: %w", context.Canceled)) }, "error_kind", "canceled"},
 		{"an httpclient status", func(l *slog.Logger) { l.Warn("probe", "error", &httpclient.StatusError{Code: 503}) }, "error_kind", "upstream_status_503"},
-		{"an httpclient/v2 status", func(l *slog.Logger) {
-			l.Warn("probe", "error", fmt.Errorf("SECRET: %w", httpclientv2.NewStatusError(401, 0)))
+		{"a wrapped httpclient status", func(l *slog.Logger) {
+			l.Warn("probe", "error", fmt.Errorf("SECRET: %w", httpclient.NewStatusError(401, 0)))
 		}, "error_kind", "upstream_status_401"},
 		{"an httpclient cause", func(l *slog.Logger) {
-			l.Warn("probe", "error", fmt.Errorf("SECRET: %w", &httpclient.ResponseTooLargeError{Limit: 1}))
-		}, "error_kind", "upstream_too_large"},
-		{"an httpclient/v2 cause", func(l *slog.Logger) {
-			l.Warn("probe", "error", fmt.Errorf("SECRET: %w", httpclientv2.NewResponseTooLargeError(1)))
+			l.Warn("probe", "error", fmt.Errorf("SECRET: %w", httpclient.NewResponseTooLargeError(1)))
 		}, "error_kind", "upstream_too_large"},
 		{"a filesafe owner refusal comes before its permission error", func(l *slog.Logger) {
 			l.Error("probe", "error", refusal(filesafe.ErrNotOwned, pathErr))

@@ -19,8 +19,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/callgate"
-	"github.com/cplieger/go/httpclient"
-	httpclientv2 "github.com/cplieger/go/httpclient/v2"
+	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/slogx/capture"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
@@ -707,7 +706,7 @@ func TestFetchAndParseRateLimitCarriesRetryAfterHint(t *testing.T) {
 		t.Errorf("429 error is transient (err = %v), want it left to the rate-limit option", err)
 	}
 	statusErr, ok := errors.AsType[*httpclient.StatusError](err)
-	if !ok || statusErr.Code != http.StatusTooManyRequests || statusErr.RetryAfter != 7*time.Second {
+	if !ok || statusErr.Code != http.StatusTooManyRequests || statusErr.RetryAfter() != 7*time.Second {
 		t.Fatalf("429 error = %v, want a 429 *httpclient.StatusError with RetryAfter 7s", err)
 	}
 }
@@ -817,8 +816,8 @@ func TestUpstreamSearchRejectsOversizedResponse(t *testing.T) {
 	if !errors.As(err, &tooLarge) {
 		t.Fatalf("error = %v, want *httpclient.ResponseTooLargeError", err)
 	}
-	if tooLarge.Limit != upstreamMaxBytes {
-		t.Errorf("ResponseTooLargeError.Limit = %d, want %d", tooLarge.Limit, int64(upstreamMaxBytes))
+	if tooLarge.Limit() != upstreamMaxBytes {
+		t.Errorf("ResponseTooLargeError.Limit = %d, want %d", tooLarge.Limit(), int64(upstreamMaxBytes))
 	}
 	// GetBytes checks status BEFORE reading the body, so an over-cap read is by
 	// construction the read failure of a SUCCESSFUL (2xx) response: the harvest
@@ -1246,7 +1245,7 @@ func assertAttemptTimedOut(t *testing.T, u *upstream, calls func() int) {
 	if err == nil {
 		t.Fatal("search on a stalled upstream = nil error")
 	}
-	if a := GateAnswer(err); a.Kind != callgate.Transient || a.Cause != httpclientv2.CauseTimeout {
+	if a := GateAnswer(err); a.Kind != callgate.Transient || a.Cause != httpclient.CauseTimeout {
 		t.Errorf("GateAnswer = %+v (error %v), want Transient with the timeout cause", a, err)
 	}
 	if got := calls(); got != 1 {

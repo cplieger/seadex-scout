@@ -22,7 +22,7 @@ import (
 	"github.com/cplieger/bolttable"
 	"github.com/cplieger/go/callgate"
 	"github.com/cplieger/go/health/v2"
-	"github.com/cplieger/go/httpclient"
+	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/keylock"
 	"github.com/cplieger/go/masked"
 	"github.com/cplieger/go/sealed"

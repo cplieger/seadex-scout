@@ -15,8 +15,7 @@ import (
 
 	"github.com/cplieger/go/envx"
 	"github.com/cplieger/go/filesafe"
-	"github.com/cplieger/go/httpclient"
-	httpclientv2 "github.com/cplieger/go/httpclient/v2"
+	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/slogx"
 	"github.com/cplieger/seadex-scout/internal/wirespec"
 )
@@ -193,13 +192,7 @@ func errorKind(err error) string {
 	if c := httpclient.CauseOf(err); c != httpclient.CauseUnknown {
 		return "upstream_" + c.String()
 	}
-	if c := httpclientv2.CauseOf(err); c != httpclientv2.CauseUnknown {
-		return "upstream_" + c.String()
-	}
 	if se, ok := errors.AsType[*httpclient.StatusError](err); ok {
-		return "upstream_status_" + strconv.Itoa(se.Code)
-	}
-	if se, ok := errors.AsType[*httpclientv2.StatusError](err); ok {
 		return "upstream_status_" + strconv.Itoa(se.Code)
 	}
 	if pe, ok := errors.AsType[*fs.PathError](err); ok {

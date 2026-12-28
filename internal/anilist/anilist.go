@@ -27,7 +27,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/cplieger/go/callgate"
-	"github.com/cplieger/go/httpclient"
+	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/jsonx"
 	"github.com/cplieger/go/textsafe"
 	"github.com/cplieger/seadex-scout/internal/appinfo"
@@ -554,7 +554,7 @@ func (c *Client) rateLimitError(resp *http.Response) error {
 	c.log.Warn("anilist rate limited (429); backing off",
 		"retry_after", wait.Round(time.Second),
 		"upstream_retry_after", upstream.Round(time.Second))
-	return fmt.Errorf("anilist: rate limited: %w", &httpclient.StatusError{Code: http.StatusTooManyRequests, RetryAfter: wait})
+	return fmt.Errorf("anilist: rate limited: %w", httpclient.NewStatusError(http.StatusTooManyRequests, wait))
 }
 
 // backOff caps an upstream-supplied wait at the POLITENESS ceiling

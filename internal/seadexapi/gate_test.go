@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/callgate"
-	"github.com/cplieger/go/httpclient"
+	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/masked"
 )
 
@@ -24,7 +24,7 @@ func testGate(t *testing.T, spacing time.Duration) *callgate.Binding {
 		Service: "seadex", Spacing: spacing, Disables: noDisables{}, Logger: slog.New(slog.DiscardHandler),
 		Classify: func(err error) callgate.Answer {
 			if he, ok := errors.AsType[*httpclient.StatusError](err); ok && he.Code == http.StatusTooManyRequests {
-				return callgate.Answer{Kind: callgate.Limited, Status: he.Code, RetryAfter: he.RetryAfter}
+				return callgate.Answer{Kind: callgate.Limited, Status: he.Code, RetryAfter: he.RetryAfter()}
 			}
 			return callgate.Answer{Kind: callgate.OK}
 		},
