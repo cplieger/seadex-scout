@@ -68,6 +68,38 @@ tests:
               summary: "An upstream rejected seadex-scout's sonarr_api_key"
               description: "The last use of the sonarr_api_key setting was rejected, so the calls that need it fail. Replace its value. The Credentials status block in the web UI's Security settings names the upstream."
 
+  - name: SeadexScoutFault says what is wrong with the store and its backups
+    interval: 1m
+    input_series:
+      - series: 'seadex_scout_problem_active{instance="a:8119",class="fault",condition="store_corrupt"}'
+        values: "1x5"
+      - series: 'seadex_scout_problem_active{instance="b:8119",class="fault",condition="backup_failed"}'
+        values: "1x5"
+      - series: 'seadex_scout_problem_active{instance="c:8119",class="fault",condition="backup_late"}'
+        values: "1x5"
+      - series: 'seadex_scout_problem_active{instance="d:8119",class="fault",condition="backup_folder_gone"}'
+        values: "1x5"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: SeadexScoutFault
+        exp_alerts:
+          - exp_labels: {severity: warning, instance: "a:8119", class: fault, condition: store_corrupt}
+            exp_annotations:
+              summary: "seadex-scout's store is damaged"
+              description: "A read met damage in the store. Stop the container and take a backup back with `docker compose run --rm seadex-scout store restore <backup>`. The same command with `store backups` lists them."
+          - exp_labels: {severity: warning, instance: "b:8119", class: fault, condition: backup_failed}
+            exp_annotations:
+              summary: "seadex-scout could not back up its store"
+              description: "The last backup failed, most often because /config is full or cannot be written. seadex-scout tries again every hour, and the alert resolves with the next good backup."
+          - exp_labels: {severity: warning, instance: "c:8119", class: fault, condition: backup_late}
+            exp_annotations:
+              summary: "seadex-scout's nightly backup is over 2 hours late"
+              description: "No backup was made since the hour of the last nightly one. Restart the container, because seadex-scout makes a missed backup right after a start."
+          - exp_labels: {severity: warning, instance: "d:8119", class: fault, condition: backup_folder_gone}
+            exp_annotations:
+              summary: "seadex-scout cannot find the folder for its backups"
+              description: "The folder chosen for the backups was not there at the last try, so nothing was written. Check that its share is mounted. seadex-scout tries again every hour."
+
   - name: SeadexScoutFault resolves when the component recovers
     interval: 1m
     input_series:
@@ -294,7 +326,7 @@ tests:
           - exp_labels: {severity: warning, job: seadex-scout, instance: "a:8119"}
             exp_annotations:
               summary: "seadex-scout cannot open its store and runs no checks"
-              description: "seadex-scout could not open its store, so it holds: no check runs, nothing is written, and the web UI and the Torznab feed answer 503. Stop the container, then run seadex-scout store restore <backup> or seadex-scout store reset in a one-off container. The log's ERROR line names the reason and the newest backup."
+              description: "seadex-scout runs no check and writes nothing, and the web UI and the Torznab feed answer 503. Stop the container, then run `docker compose run --rm seadex-scout store check`, which says what is wrong and what to do."
 
   - name: SeadexScoutRestarting fires on the third restart within an hour
     interval: 1m
