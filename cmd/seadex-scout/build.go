@@ -1637,6 +1637,34 @@ func keyRank(c callgate.StateCode) int {
 	}
 }
 
+// fullDue reports whether the timer's next pass is a full check: a day has
+// passed since the last one, the connections were saved after it, or an arr it
+// failed to read answers again.
+func (c *composed) fullDue(ctx context.Context, now time.Time) bool {
+	last := c.ex.LastFullFinished()
+	return passes.FullCheckDue(last, now) || c.fetch.fullCheckOwed(last) || c.arrBack(ctx)
+}
+
+// arrBack reports whether an arr whose library read failed in the last full
+// check answers the arr watch now. A read that failed in the check before it
+// too waits for the daily one, so a library that cannot be read while its arr
+// answers is not walked at every wake.
+func (c *composed) arrBack(ctx context.Context) (back bool) {
+	err := c.db.db.View(ctx, func(r *store.ReadTx) error {
+		arrs, err := c.schema.runs.NewlySkipped(r, string(scout.SkipWalkFailed))
+		for _, arr := range arrs {
+			f, known, ferr := c.schema.health.ArrWatchFacts(r, arr)
+			back = back || known && f.Failure == nil
+			err = cmp.Or(err, ferr)
+		}
+		return err
+	})
+	if err != nil && ctx.Err() == nil {
+		slog.Warn("could not tell whether a full check is due early", "error", err)
+	}
+	return err == nil && back
+}
+
 // runWatch runs c's arr watch on its loop's 60-second beat tick over the
 // arrs the fetch configuration holds until ctx ends.
 func runWatch(ctx context.Context, c *composed) {

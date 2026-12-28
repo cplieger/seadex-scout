@@ -6,8 +6,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/seadex-scout/internal/arrwalk"
+	"github.com/cplieger/seadex-scout/internal/healthstate"
 	"github.com/cplieger/seadex-scout/internal/passes"
 	"github.com/cplieger/seadex-scout/internal/settings"
+	"github.com/cplieger/seadex-scout/internal/store"
 	"github.com/cplieger/seadex-scout/internal/view"
 )
 
@@ -125,6 +128,42 @@ func TestAnotherRadarrErasesNothingBeforeAFullCheck(t *testing.T) {
 	if _, ok := h.dismissals(t)[h.film]; !ok {
 		t.Error("the entry check erased the film's dismissal")
 	}
+}
+
+// TestAnArrThatAnswersAgainGetsOneFullCheckEarly: Radarr was down at the full
+// check. The next one comes once the watch hears Radarr again, not a day later,
+// and when that one cannot read it either the daily one is the next.
+func TestAnArrThatAnswersAgainGetsOneFullCheckEarly(t *testing.T) {
+	h := newImportHarness(t)
+	want := func(when string, want bool) {
+		t.Helper()
+		if got := h.c.fullDue(t.Context(), h.clock.now()); got != want {
+			t.Errorf("%s: a full check is due = %t, want %t", when, got, want)
+		}
+	}
+	h.watchRound(t)
+	want("after a full check that read Radarr", false)
+
+	h.clock.advance(time.Minute)
+	h.up.failLists(0, 0, http.StatusServiceUnavailable)
+	submit(t, h.c.ex, passes.KindFull)
+	h.write(t, func(tx *store.Tx) error {
+		return h.c.schema.health.ObserveArrWatch(tx, "radarr", healthstate.ArrWatchFacts{
+			Failure: &arrwalk.ArrFailure{Code: arrwalk.FailureUnreachable}, FailingSince: h.clock.now(),
+		}, h.clock.now())
+	})
+	want("while Radarr is down", false)
+
+	h.clock.advance(time.Minute)
+	h.watchRound(t)
+	want("once Radarr answers", true)
+
+	submit(t, h.c.ex, passes.KindFull)
+	want("after a second full check that could not read it", false)
+
+	h.up.failLists(0, 0, 0)
+	submit(t, h.c.ex, passes.KindFull)
+	want("after a full check that read it again", false)
 }
 
 // submitAny runs req to its end, whatever it is.

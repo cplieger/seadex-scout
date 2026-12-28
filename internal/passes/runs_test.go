@@ -330,6 +330,45 @@ func TestLatest(t *testing.T) {
 
 // TestRunPlaces: the activity log walks the finished runs from any place, by
 // their finish and then their id, whatever order they started in.
+// TestNewlySkipped: a read that failed in two full checks running, one another
+// kind of pass skipped and one of a check cut short are not newly failed.
+func TestNewlySkipped(t *testing.T) {
+	const failed = "walk-failed"
+	f := openRuns(t)
+	at := t0
+	full := func(kind passes.Kind, res passes.Result, skips ...passes.Skip) {
+		at = at.Add(time.Hour)
+		id := f.open(t, kind, at.Add(-2*time.Minute), at.Add(-time.Minute))
+		f.finish(t, id, &passes.Finish{At: at, Result: res, Skipped: skips})
+	}
+	want := func(when string, want ...string) {
+		t.Helper()
+		storetest.Read(t, f.st, func(r *store.ReadTx) error {
+			got, err := f.runs.NewlySkipped(r, failed)
+			if !slices.Equal(got, want) {
+				t.Errorf("%s: newly skipped %q, want %q", when, got, want)
+			}
+			return err
+		})
+	}
+	sonarr, radarr := passes.Skip{Arr: "sonarr", Reason: failed}, passes.Skip{Arr: "radarr", Reason: failed}
+	want("before any full check")
+	full(passes.KindFull, passes.ResultDegraded, sonarr)
+	want("after a first full check without sonarr", "sonarr")
+	full(passes.KindQuick, passes.ResultOK)
+	full(passes.KindFull, passes.ResultInterrupted)
+	full(passes.KindFull, passes.ResultSkipped)
+	want("after a quick check and two full checks that did not run through", "sonarr")
+	full(passes.KindFull, passes.ResultDegraded, sonarr, radarr)
+	want("after a second one without sonarr", "radarr")
+	full(passes.KindFull, passes.ResultOK)
+	want("after a full check that read both")
+	full(passes.KindFull, passes.ResultDegraded, passes.Skip{Arr: "sonarr", Reason: "another-reason"})
+	want("after a skip for another reason")
+	full(passes.KindFull, passes.ResultDegraded, sonarr)
+	want("after that arr's read failed", "sonarr")
+}
+
 func TestRunPlaces(t *testing.T) {
 	f := openRuns(t)
 	late := f.ran(t, passes.KindFull, passes.ResultOK, t0.Add(2*time.Hour))

@@ -321,10 +321,7 @@ func run() error {
 	}()
 	var loops sync.WaitGroup
 	loops.Go(func() {
-		passes.RunTimer(ctx, cadence, ex, func(now time.Time) bool {
-			last := ex.LastFullFinished()
-			return passes.FullCheckDue(last, now) || c.fetch.fullCheckOwed(last)
-		}, first)
+		passes.RunTimer(ctx, cadence, ex, func(now time.Time) bool { return c.fullDue(ctx, now) }, first)
 	})
 	loops.Go(func() { runCare(ctx, &c) })
 	loops.Go(func() { c.db.db.Backups().Nights(ctx, backupHour) })

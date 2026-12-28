@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -230,6 +231,21 @@ func (*Tables) Latest(r *store.ReadTx) (Latest, error) {
 	at, err := store.Value[store.Millis](r, "select finished_at from runs "+lastOfKind+completed+newest, string(KindFull))
 	l.CompletedFull = at.TimeOrZero()
 	return l, err
+}
+
+// NewlySkipped are the arrs the last full check that ran skipped for reason and
+// the one before it did not.
+func (*Tables) NewlySkipped(r *store.ReadTx, reason string) ([]string, error) {
+	fulls, err := store.All(r, scanRun, selectRuns+lastOfKind+ended+"and result <> 'skipped' order by finished_at desc, id desc limit 2", string(KindFull))
+	var skipped [2]map[string]bool
+	for i := range fulls {
+		skipped[i] = map[string]bool{}
+		for _, s := range fulls[i].Skipped {
+			skipped[i][s.Arr] = s.Reason == reason
+		}
+	}
+	maps.DeleteFunc(skipped[0], func(arr string, failed bool) bool { return !failed || skipped[1][arr] })
+	return slices.Sorted(maps.Keys(skipped[0])), err
 }
 
 // Run reads run id.
