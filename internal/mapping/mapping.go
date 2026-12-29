@@ -10,8 +10,12 @@ package mapping
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"maps"
@@ -19,12 +23,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/cplieger/animap/mapread"
 	"github.com/cplieger/go/filesafe"
-	"github.com/cplieger/go/jsonx"
 	"github.com/cplieger/go/textsafe/v2"
 	"github.com/cplieger/seadex-scout/internal/appinfo"
 	"github.com/cplieger/seadex-scout/internal/degradation"
@@ -87,10 +89,8 @@ const (
 // Record is the resolved mapping for one AniList entry: its routes, which
 // decide the arr, and its season on its TVDB series.
 //
-// The json tags below are read by TWO decoders: the persisted Cache decodes
-// through encoding/json, while overrides.json is walked key-by-key by
-// decodeOverrideRecord, whose switch restates these six names as literals.
-// Adding, renaming or removing a field here REQUIRES the matching edit there.
+// The json tags below name both the persisted Cache's members and the keys a
+// person writes in overrides.json (overrideRow).
 type Record struct {
 	SeasonKind SeasonKind `json:"season_kind,omitempty"`
 	// TmdbMovies is the TMDB movies of the work the entry is wholly, its
@@ -1251,51 +1251,29 @@ func (e *unstatedScopeError) Error() string {
 	return fmt.Sprintf("mapping: override names type and a tvdb_id but no usable season_kind (anilist_id %d)", e.aniListID)
 }
 
-// decodeOverrideRecord walks one override object off the token stream in a
-// single bounded pass: the six canonical keys decode directly into the Record
-// and an unknown key is counted and skipped. The literals restate Record's json
-// tags, which is the edit Record's own doc requires. typeNamed reports a type
-// key, which is counted as unknown.
-func decodeOverrideRecord(dec *jsonx.Decoder, set *overrideSet) (record Record, typeNamed bool, err error) {
-	err = dec.Object(func(key string) error {
-		switch {
-		case strings.EqualFold(key, "anilist_id"):
-			return dec.Decode(&record.AniListID)
-		case strings.EqualFold(key, "type"):
-			typeNamed = true
-			set.unknown++
-			return dec.Skip()
-		case strings.EqualFold(key, "tvdb_id"):
-			return dec.Decode(&record.TvdbID)
-		case strings.EqualFold(key, "anidb_id"):
-			return dec.Decode(&record.AniDBID)
-		case strings.EqualFold(key, "season_tvdb"):
-			return dec.Decode(&record.SeasonTvdb)
-		case strings.EqualFold(key, "season_kind"):
-			// A value that is neither named spelling reads unknown through
-			// canonicalize, so it is a recognized KEY carrying an unusable value
-			// rather than an unknown key.
-			return dec.Decode(&record.SeasonKind)
-		case strings.EqualFold(key, "tmdb_movies"):
-			return dec.Decode(&record.TmdbMovies)
-		case strings.EqualFold(key, "imdb_ids"):
-			return fmt.Errorf("%w: imdb_ids", errRetiredOverrideKey)
-		default:
-			set.unknown++
-			return dec.Skip()
-		}
-	})
-	return record, typeNamed, err
+// overrideRow is one object of overrides.json. Type is an ignored key that is
+// only counted, ImdbIDs a retired one that refuses the file, and Unknown every
+// key nothing reads.
+type overrideRow struct {
+	Unknown map[string]jsontext.Value `json:",embed"`
+	Type    jsontext.Value            `json:"type"`
+	ImdbIDs jsontext.Value            `json:"imdb_ids"`
+	Record
 }
 
-// applyRecord decodes the next override record from the token stream and folds
-// it into the set, canonicalized: a zero-AniList-ID record counts as skipped,
-// and a duplicate ID replaces its earlier record.
-func (set *overrideSet) applyRecord(dec *jsonx.Decoder, position map[int]int) error {
-	record, typeNamed, err := decodeOverrideRecord(dec, set)
-	if err != nil {
-		return err
+// applyRow folds one override row into the set, canonicalized: a
+// zero-AniList-ID record counts as skipped, and a duplicate ID replaces its
+// earlier record.
+func (set *overrideSet) applyRow(row *overrideRow, position map[int]int) error {
+	if row.ImdbIDs != nil {
+		return fmt.Errorf("%w: imdb_ids", errRetiredOverrideKey)
 	}
+	set.unknown += len(row.Unknown)
+	typeNamed := row.Type != nil
+	if typeNamed {
+		set.unknown++
+	}
+	record := row.Record
 	record.canonicalize()
 	if record.AniListID <= 0 {
 		// Zero (missing) and negative alike: an indexed negative key matches no
@@ -1341,29 +1319,33 @@ func positiveInts(in []int) []int {
 // maxOverrideBytes bounds the wire size, but a compact array of semantically
 // empty records or a single near-cap record fits under it while whole-value
 // materialization would multiply it past the container's memory budget. The
-// top-level value must be a JSON array with no trailing data: encoding/json
-// would otherwise accept a literal null as a valid empty overlay.
+// top-level value must be a JSON array with no trailing data. A person writes
+// this file, so it is read by encoding/json's v1 rules, which take a key in any
+// case.
 func parseOverrides(data []byte) (overrideSet, error) {
-	trimmedData := bytes.TrimSpace(data)
-	if len(trimmedData) == 0 || trimmedData[0] != '[' {
+	dec := jsontext.NewDecoder(bytes.NewReader(data), json.DefaultOptionsV1())
+	if dec.PeekKind() != '[' {
 		return overrideSet{}, errors.New("mapping: overrides must be a JSON array")
 	}
-	dec := jsonx.NewDecoder(bytes.NewReader(trimmedData), 0)
-	if _, err := dec.Open('['); err != nil { // the '['-first-byte guard above rules out null
+	if _, err := dec.ReadToken(); err != nil {
 		return overrideSet{}, err
 	}
 	var set overrideSet
 	position := make(map[int]int) // AniList ID -> index in set.records
-	for dec.More() {
-		if err := set.applyRecord(dec, position); err != nil {
+	for dec.PeekKind() != ']' {
+		var row overrideRow
+		if err := jsonv2.UnmarshalDecode(dec, &row); err != nil {
+			return overrideSet{}, err
+		}
+		if err := set.applyRow(&row, position); err != nil {
 			return overrideSet{}, err
 		}
 	}
-	if err := dec.Close(); err != nil { // the closing ']'
+	if _, err := dec.ReadToken(); err != nil { // the closing ']'
 		return overrideSet{}, err
 	}
-	if err := dec.End(); err != nil {
-		return overrideSet{}, fmt.Errorf("mapping: overrides carry data after the JSON array: %w", err)
+	if _, err := dec.ReadToken(); !errors.Is(err, io.EOF) {
+		return overrideSet{}, errors.New("mapping: overrides carry data after the JSON array")
 	}
 	return set, nil
 }

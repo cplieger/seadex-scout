@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -18,12 +19,11 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/cplieger/go/filesafe"
-	"github.com/cplieger/go/jsonx"
+	"github.com/cplieger/go/jsonx/v2"
 	"github.com/cplieger/seadex-scout/internal/degradation"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/mapping"
@@ -139,44 +139,34 @@ func NewReadOnlyStore(path string, logger *slog.Logger) *Store {
 // pass), so an hour cannot race a concurrent writer in another process.
 const staleTempMaxAge = time.Hour
 
-// schemaVersion independently decodes the persisted envelope's schema version
-// discriminator straight from the wire bytes, reporting the effective (last)
-// decoded version - zero when the key is absent, which the envelope's
-// contract treats as the legacy pre-version shape (see currentSchemaVersion) -
-// and any wire-level failure.
-func schemaVersion(data []byte) (version int, err error) {
-	dec := jsonx.NewDecoder(bytes.NewReader(data), 0)
-	err = dec.Object(func(key string) error {
-		if !strings.EqualFold(key, "version") {
-			return dec.Skip()
-		}
-		var raw json.RawMessage
-		if decodeErr := dec.Decode(&raw); decodeErr != nil {
-			return decodeErr
-		}
-		var decoded *int
-		if unmarshalErr := json.Unmarshal(raw, &decoded); unmarshalErr != nil {
-			return unmarshalErr
-		}
-		if decoded == nil {
-			return errors.New("schema version must be an integer")
-		}
-		if *decoded < 0 {
-			// The documented legacy envelope's version is absent or zero, and
-			// Save only ever stamps currentSchemaVersion - a negative occurrence can
-			// only be corruption or tampering.
-			return fmt.Errorf("invalid negative schema version %d", *decoded)
-		}
-		version = *decoded
-		return nil
-	})
-	if err != nil {
+// schemaVersion reads the envelope's schema version from the wire bytes, zero
+// when the key is absent, which is the legacy pre-version shape (see
+// currentSchemaVersion).
+func schemaVersion(data []byte) (int, error) {
+	var envelope struct {
+		Version jsontext.Value `json:"version"`
+	}
+	// An element takes two bytes at least, so only the size bounds the file.
+	lim := jsonx.Limits{MaxBytes: maxStateBytes, MaxElements: maxStateBytes / 2}
+	if err := jsonx.Unmarshal(data, &envelope, lim); err != nil {
 		return 0, err
 	}
-	if endErr := dec.End(); endErr != nil {
-		return 0, endErr
+	if envelope.Version == nil {
+		return 0, nil
 	}
-	return version, nil
+	var version *int
+	if err := jsonx.Unmarshal(envelope.Version, &version, jsonx.Limits{}); err != nil {
+		return 0, err
+	}
+	if version == nil {
+		return 0, errors.New("schema version must be an integer")
+	}
+	if *version < 0 {
+		// Save only ever stamps currentSchemaVersion, so a negative version is
+		// corruption or tampering.
+		return 0, fmt.Errorf("invalid negative schema version %d", *version)
+	}
+	return *version, nil
 }
 
 // Load reads and decodes the state file. A missing file returns a zero State

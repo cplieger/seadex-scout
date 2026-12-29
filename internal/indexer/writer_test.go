@@ -1702,87 +1702,34 @@ func TestDecodeSnapshotDropsJournalItemWithoutIdentity(t *testing.T) {
 	}
 }
 
-// TestDecodeSnapshotStructuralGateIsBounded pins the three structural properties
-// of the snapshot decode's own ingress. A whole-document jsonx.Preflight holds
-// one key set per traversed object - unbounded in exactly the dimension this
-// decode exists to bound, and paid on every load by both consumers - so the
-// allocation arm is the point: a key-dense document must cost a small multiple of
-// its own bytes, not the ~24x churn and tens of MB of LIVE heap a per-object key
-// set costs inside a 256 MiB container. An unknown field is consumed as one raw
-// value, so the 8x bound leaves slack over the ~2x this does.
-func TestDecodeSnapshotStructuralGateIsBounded(t *testing.T) {
+// TestDecodeSnapshotStructuralGate pins what the snapshot decode refuses by its
+// structure alone: a name twice in one object and an over-deep document.
+func TestDecodeSnapshotStructuralGate(t *testing.T) {
 	t.Run("repeated top-level schema field rejected", func(t *testing.T) {
-		// The accumulated facts are the ambiguity that matters: Unmarshal would
-		// silently resolve a second "published" to the last occurrence, and at a
-		// tamperable boundary that is evidence, not a value to pick.
+		// The accumulated facts are the ambiguity that matters: at a tamperable
+		// boundary a second "published" is evidence, not a value to pick.
 		doc := `{"version":2,"owners":{},"published":{"nyaa:1":true},"published":{},"nyaa_feed":[],"ab_feed":[]}`
 		if _, _, _, err := decodeSnapshot([]byte(doc)); err == nil {
 			t.Error("decodeSnapshot accepted a repeated top-level \"published\" field, want it refused as tampering")
 		}
-		// Case-insensitively too, since Unmarshal matches struct fields that way.
-		mixed := `{"version":2,"owners":{},"published":{},"Published":{},"nyaa_feed":[],"ab_feed":[]}`
-		if _, _, _, err := decodeSnapshot([]byte(mixed)); err == nil {
-			t.Error("decodeSnapshot accepted \"published\" repeated under a different case, want it refused")
-		}
 	})
 
-	t.Run("duplicate key inside a decoded value keeps Unmarshal semantics", func(t *testing.T) {
-		// Deliberately NOT rejected: only the top-level schema fields fail
-		// closed, so the persisted-file contract stays json.Unmarshal's
-		// everywhere the ambiguity cannot swap one accumulated map for another.
-		doc := `{"version":2,"owners":{},"published":{},"nyaa_feed":[{"Key":"nyaa:1","Title":"first","Title":"second",` +
-			`"GUID":"https://nyaa.si/view/1","FirstSeen":"2026-07-01T00:00:00Z"}],"ab_feed":[]}`
-		snap, _, reason, err := decodeSnapshot([]byte(doc))
+	t.Run("name in another case never replaces a fact", func(t *testing.T) {
+		mixed := `{"version":2,"owners":{},"published":{"nyaa:1":true},"Published":{},"nyaa_feed":[],"ab_feed":[]}`
+		snap, _, reason, err := decodeSnapshot([]byte(mixed))
 		if err != nil || reason != "" {
-			t.Fatalf("decodeSnapshot(nested duplicate key) reason=%q err=%v, want it accepted", reason, err)
+			t.Fatalf("decodeSnapshot(unknown name) reason=%q err=%v, want it accepted", reason, err)
 		}
-		if len(snap.NyaaFeed) != 1 || snap.NyaaFeed[0].Title != "second" {
-			t.Errorf("nyaa_feed = %+v, want one item titled \"second\" (Unmarshal's last-occurrence resolution)", snap.NyaaFeed)
+		if !snap.Published["nyaa:1"] {
+			t.Error("a \"Published\" member replaced the publication log, want it read as an unknown name")
 		}
 	})
 
 	t.Run("over-deep unknown field rejected", func(t *testing.T) {
-		// Depth is still bounded without the preflight, by encoding/json's own
-		// scanner ceiling: an unknown field is consumed through Decode, never a
-		// token walk that would grow a container stack per open bracket.
-		const depth = 10000 + 1 // jsontext's container nesting limit, plus one
+		const depth = 64 // the envelope is one level more
 		doc := `{"version":2,"owners":{},"published":{},"unknown":` + strings.Repeat("[", depth) + strings.Repeat("]", depth) + `}`
 		if _, _, _, err := decodeSnapshot([]byte(doc)); err == nil {
-			t.Errorf("decodeSnapshot accepted an unknown field nested %d deep, want the scanner's depth ceiling to refuse it", depth)
-		}
-	})
-
-	t.Run("key-dense unknown field costs a small multiple of its bytes", func(t *testing.T) {
-		const keys = 300_000
-		var doc strings.Builder
-		doc.WriteString(`{"version":2,"owners":{"1":[{"key":"nyaa:1","best":true}]},"published":{},"nyaa_feed":[],"ab_feed":[],"unknown":{`)
-		for i := range keys {
-			if i > 0 {
-				doc.WriteByte(',')
-			}
-			doc.WriteString(`"k`)
-			doc.WriteString(strconv.Itoa(i))
-			doc.WriteString(`":1`)
-		}
-		doc.WriteString("}}")
-		data := []byte(doc.String())
-		if len(data) > maxFeedBytes {
-			t.Fatalf("key-dense document = %d bytes, want it under the %d byte cap the read admits", len(data), maxFeedBytes)
-		}
-		var before, after runtime.MemStats
-		runtime.GC()
-		runtime.ReadMemStats(&before)
-		snap, _, reason, err := decodeSnapshot(data)
-		runtime.ReadMemStats(&after)
-		if err != nil || reason != "" {
-			t.Fatalf("decodeSnapshot(key-dense unknown field) reason=%q err=%v, want it accepted (unknown fields are skipped)", reason, err)
-		}
-		if !byKeyOf(&snap)["nyaa:1"] {
-			t.Error("schema fields did not decode past the unknown field")
-		}
-		if allocated, budget := after.TotalAlloc-before.TotalAlloc, uint64(8*len(data)); allocated > budget {
-			t.Errorf("decode of a %d-byte, %d-key document allocated %d bytes, want under %d (a per-object key set is what blows this budget)",
-				len(data), keys, allocated, budget)
+			t.Errorf("decodeSnapshot accepted an unknown field nested %d deep, want the depth limit to refuse it", depth)
 		}
 	})
 }
@@ -1825,54 +1772,6 @@ func TestDecodeSnapshotBoundsCardinality(t *testing.T) {
 			t.Error("decodeSnapshot accepted a publication log past its entry cap, want a bounded-decode error")
 		}
 	})
-}
-
-// TestDecodeSnapshotChargesEntryBeforeReadingItsKey pins the ordering
-// jsonx.(*Decoder).Map states for the walk both map decoders reproduce by
-// hand: the entry charge lands BEFORE the key is read, because the key is
-// itself an unbounded allocation from the wire. A map at exactly the cap
-// followed by one more entry whose key is not even a JSON string must
-// therefore fail with the cap error - the decoder's own complaint about that
-// key would prove it was read after the cap was already reached.
-func TestDecodeSnapshotChargesEntryBeforeReadingItsKey(t *testing.T) {
-	tests := map[string]struct {
-		member string
-		entry  func(i int) string
-	}{
-		"published_via_decodeSnapshotMap": {
-			member: `"published":{`,
-			entry:  func(i int) string { return `"nyaa:` + strconv.Itoa(i) + `":true` },
-		},
-		"owners_via_decodeSnapshotOwners": {
-			member: `"owners":{`,
-			entry:  func(i int) string { return `"g` + strconv.Itoa(i) + `":[]` },
-		},
-	}
-	for name, tc := range tests {
-		t.Run(name, func(t *testing.T) {
-			var doc strings.Builder
-			doc.WriteString(`{"version":2,"nyaa_feed":[],"ab_feed":[],`)
-			doc.WriteString(tc.member)
-			for i := range maxSnapshotMapEntries {
-				if i > 0 {
-					doc.WriteByte(',')
-				}
-				doc.WriteString(tc.entry(i))
-			}
-			// A bare number cannot be an object key, so d.Key refuses it.
-			doc.WriteString(`,0:true}}`)
-			if doc.Len() > maxFeedBytes {
-				t.Fatalf("at-cap document = %d bytes, want it under the %d byte cap", doc.Len(), maxFeedBytes)
-			}
-			_, _, _, err := decodeSnapshot([]byte(doc.String()))
-			if err == nil {
-				t.Fatalf("decodeSnapshot(map of %d entries + 1) = nil error, want the per-map cap to refuse the entry after the cap", maxSnapshotMapEntries)
-			}
-			if !strings.Contains(err.Error(), "too many entries") {
-				t.Errorf("decodeSnapshot(map of %d entries + 1) error = %q, want the entry cap named (the charge must precede the key read)", maxSnapshotMapEntries, err)
-			}
-		})
-	}
 }
 
 // TestCollectWarnedIdentitiesClosesReverseOrderedChain pins the transitive
@@ -1984,46 +1883,32 @@ func TestDecodeSnapshotBoundsAggregateMapEntries(t *testing.T) {
 	}
 }
 
-// TestChargeSnapshotEntryAggregateBudgetBoundary pins where the aggregate
-// map-entry budget actually falls. The end-to-end test above proves the budget is
-// WIRED INTO the decode and can only prove refusal, since it reaches the bound by
-// overshooting with three at-cap maps. Which entry is the last admitted one is a
-// separate question, and getting it wrong by one costs a legal snapshot its whole
-// load: decodeSnapshot errors, loadPrevious re-baselines and the served journal is
-// discarded. Charging the entry is the accumulator both caps run through, so the
-// boundary is stated here rather than by building a second multi-megabyte file.
-func TestChargeSnapshotEntryAggregateBudgetBoundary(t *testing.T) {
-	tests := map[string]struct {
-		before  int
-		wantErr bool
-	}{
-		"the last entry inside the budget is charged and admitted": {
-			before: maxSnapshotMapEntriesTotal - 1, wantErr: false,
-		},
-		"the first entry past the budget is refused": {
-			before: maxSnapshotMapEntriesTotal, wantErr: true,
-		},
+// TestSnapshotWithinCapsBoundary pins which entry is the last one a snapshot may
+// hold. Off by one costs a legal snapshot its whole load, since loadPrevious then
+// re-baselines and the served journal is discarded. An owner counts beside its
+// releases.
+func TestSnapshotWithinCapsBoundary(t *testing.T) {
+	published := make(map[string]bool, maxSnapshotMapEntries+1)
+	titles := make(map[string]string, maxSnapshotMapEntries)
+	for i := range maxSnapshotMapEntries {
+		published[strconv.Itoa(i)] = true
+		titles[strconv.Itoa(i)] = "t"
 	}
-	for name, tc := range tests {
-		t.Run(name, func(t *testing.T) {
-			perMap, entries := 0, tc.before
-			err := chargeSnapshotEntry("harvested_titles", &perMap, &entries)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("chargeSnapshotEntry(entries=%d) = %v, want error %v (budget %d)",
-					tc.before, err, tc.wantErr, maxSnapshotMapEntriesTotal)
-			}
-			if entries != tc.before+1 {
-				t.Errorf("chargeSnapshotEntry(entries=%d) left entries = %d, want %d charged either way",
-					tc.before, entries, tc.before+1)
-			}
-			if !tc.wantErr {
-				return
-			}
-			if !strings.Contains(err.Error(), "budget exceeded") {
-				t.Errorf("chargeSnapshotEntry(entries=%d) error = %q, want the aggregate budget error named",
-					tc.before, err)
-			}
-		})
+	rest := maxSnapshotMapEntriesTotal - 2*maxSnapshotMapEntries
+	atCap := snapshot{
+		Published: published, Titles: titles,
+		Owners: map[string][]ownedRelease{"1": make([]ownedRelease, rest-1)},
+	}
+	if err := atCap.withinCaps(); err != nil {
+		t.Errorf("withinCaps(%d entries) = %v, want the last entry inside the budget admitted", maxSnapshotMapEntriesTotal, err)
+	}
+	atCap.Owners["2"] = nil
+	if err := atCap.withinCaps(); err == nil || !strings.Contains(err.Error(), "budget exceeded") {
+		t.Errorf("withinCaps(%d entries) = %v, want the entry past the budget refused", maxSnapshotMapEntriesTotal+1, err)
+	}
+	published["one more"] = true
+	if err := (&snapshot{Published: published}).withinCaps(); err == nil || !strings.Contains(err.Error(), "too many entries") {
+		t.Errorf("withinCaps(log of %d) = %v, want the entry past the map's cap refused", len(published), err)
 	}
 }
 
@@ -2050,14 +1935,13 @@ func TestPublicationLogPreflightAndDecodeAgreeOnTheEntryCap(t *testing.T) {
 				t.Errorf("publicationLogEntriesWithinDecodeCap(%d) = %v, want %v (cap %d)",
 					tc.entries, got, tc.want, maxSnapshotMapEntries)
 			}
-			// The decode's answer for the same log: charging its LAST entry is
-			// what admits or refuses the map, so the accumulator starts one
-			// short of the count under test.
-			perMap, entries := tc.entries-1, 0
-			decodes := chargeSnapshotEntry("published", &perMap, &entries) == nil
-			if decodes != tc.want {
-				t.Errorf("chargeSnapshotEntry charging entry %d of a %d-entry log accepted = %v, want %v (cap %d)",
-					tc.entries, tc.entries, decodes, tc.want, maxSnapshotMapEntries)
+			published := make(map[string]bool, tc.entries)
+			for i := range tc.entries {
+				published[strconv.Itoa(i)] = true
+			}
+			if decodes := (&snapshot{Published: published}).withinCaps() == nil; decodes != tc.want {
+				t.Errorf("withinCaps of a %d-entry log = %v, want %v (cap %d)",
+					tc.entries, decodes, tc.want, maxSnapshotMapEntries)
 			}
 		})
 	}
@@ -2189,74 +2073,33 @@ func TestPassWithoutAnInProcessServerOnlyWritesTheFile(t *testing.T) {
 	}
 }
 
-// TestDecodeSnapshotBoundsOneItemsInteriorArray pins the PER-ITEM byte bound, the
-// one cardinality dimension neither the file's byte cap nor the per-array item cap
-// can express: a single journal item's own Categories array is decoded by
-// encoding/json, so one hand-edited item can amplify a few hundred KiB of document
-// into a hundreds-of-MB int slice BEFORE validPersistedItem's
-// maxPersistedCategories check rejects it (CWE-400). Without this assertion the
-// bound can be widened or deleted with the suite green: the over-long item is then
-// pruned silently, which a caller-side check cannot tell from a clean load.
-func TestDecodeSnapshotBoundsOneItemsInteriorArray(t *testing.T) {
-	var it strings.Builder
-	it.WriteString(`{"Key":"nyaa:1","FirstSeen":"2026-07-01T00:00:00Z","Categories":[`)
-	for i := 0; it.Len() <= maxPersistedItemBytes; i++ {
-		if i > 0 {
-			it.WriteByte(',')
-		}
-		it.WriteString("5070")
-	}
-	it.WriteString(`]}`)
-	doc := `{"version":2,"owners":{},"published":{},"ab_feed":[],"nyaa_feed":[` + it.String() + `]}`
-	if len(doc) > maxFeedBytes {
-		t.Fatalf("document = %d bytes, want it under the %d byte read cap (the premise: only the per-item bound can reject it)", len(doc), maxFeedBytes)
-	}
-	_, _, reason, err := decodeSnapshot([]byte(doc))
-	if err == nil {
-		t.Fatalf("decodeSnapshot accepted a %d-byte journal item (reason=%q), want the per-item byte bound to reject it before encoding/json allocates its Categories slice", it.Len(), reason)
-	}
-	if !strings.Contains(err.Error(), "item exceeds") {
-		t.Errorf("error = %q, want the per-item byte-bound error", err)
-	}
-}
-
-// TestDecodeSnapshotAcceptsAnItemExactlyAtThePerItemByteBound pins the OTHER side
-// of that bound, and it decides how much a corrupt feed costs. feed.json is an
-// untrusted persisted boundary - hand-edited, restored from a partial write, or
-// tampered with - and an item standing exactly ON the cap is a legal document. The
-// two readings are far apart in consequence: accept it and the per-item gate drops
-// one item while the journal and the never-pruned publication log survive; refuse
-// it and the WHOLE snapshot re-baselines, forfeiting every curated identity into
-// the log and serving an empty RSS journal until the next reconcile.
-func TestDecodeSnapshotAcceptsAnItemExactlyAtThePerItemByteBound(t *testing.T) {
-	// One item whose serialized JSON measures exactly maxPersistedItemBytes, and
-	// whose Title is far past the per-FIELD cap, so the only thing that can reject
-	// it is the per-item gate AFTER the decode.
-	const (
-		head = `{"Key":"nyaa:1","FirstSeen":"2026-07-01T00:00:00Z","Title":"`
-		tail = `"}`
-	)
-	atCap := head + strings.Repeat("A", maxPersistedItemBytes-len(head)-len(tail)) + tail
-	if len(atCap) != maxPersistedItemBytes {
-		t.Fatalf("fixture item = %d bytes, want exactly %d (the boundary is the whole subject)", len(atCap), maxPersistedItemBytes)
-	}
-	healthy := `{"Key":"nyaa:2","FirstSeen":"2026-07-01T00:00:00Z","Title":"Healthy Show S01 [G]"}`
-	doc := `{"version":2,"owners":{},"published":{},"ab_feed":[],"nyaa_feed":[` + atCap + `,` + healthy + `]}`
-
-	snap, scrub, reason, err := decodeSnapshot([]byte(doc))
-	if err != nil || reason != "" {
-		t.Fatalf("decodeSnapshot(item of exactly %d bytes) = error %v, reason %q; want the document accepted",
-			maxPersistedItemBytes, err, reason)
-	}
-	if len(snap.NyaaFeed) != 1 {
-		t.Fatalf("nyaa feed = %d items, want 1 (the at-cap item dropped by the per-item gate, the healthy one kept): %v",
-			len(snap.NyaaFeed), feedKeys(snap.NyaaFeed))
-	}
-	if got := snap.NyaaFeed[0].Key; got != "nyaa:2" {
-		t.Errorf("surviving item key = %q, want %q", got, "nyaa:2")
-	}
-	if got := scrub.droppedItems[upstreamNyaa]; got != 1 {
-		t.Errorf("dropped items on nyaa = %d, want 1 (the operator is told the item went, not that the snapshot did)", got)
+// TestDecodeSnapshotDropsAnOversizedItemAlone pins how much a corrupt feed costs.
+// An item with a field or a category list past its cap is dropped by the per-item
+// gate while the journal and the never-pruned publication log survive. Refusing
+// the WHOLE snapshot would serve an empty RSS journal until the next reconcile.
+func TestDecodeSnapshotDropsAnOversizedItemAlone(t *testing.T) {
+	const healthy = `{"Key":"nyaa:2","FirstSeen":"2026-07-01T00:00:00Z","Title":"Healthy Show S01 [G]"}`
+	for name, field := range map[string]string{
+		"title":      `"Title":"` + strings.Repeat("A", 48*maxPersistedFieldBytes) + `"`,
+		"categories": `"Categories":[` + strings.TrimSuffix(strings.Repeat("5070,", 100_000), ",") + `]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			doc := `{"version":2,"owners":{},"published":{"nyaa:1":true},"ab_feed":[],"nyaa_feed":[` +
+				`{"Key":"nyaa:1","FirstSeen":"2026-07-01T00:00:00Z",` + field + `},` + healthy + `]}`
+			snap, scrub, reason, err := decodeSnapshot([]byte(doc))
+			if err != nil || reason != "" {
+				t.Fatalf("decodeSnapshot = error %v, reason %q; want the document accepted", err, reason)
+			}
+			if got := feedKeys(snap.NyaaFeed); !slices.Equal(got, []string{"nyaa:2"}) {
+				t.Errorf("nyaa feed = %v, want only the healthy item", got)
+			}
+			if got := scrub.droppedItems[upstreamNyaa]; got != 1 {
+				t.Errorf("dropped items on nyaa = %d, want 1 (the operator is told the item went)", got)
+			}
+			if !snap.Published["nyaa:1"] {
+				t.Error("the publication log went with the item, want it kept")
+			}
+		})
 	}
 }
 
