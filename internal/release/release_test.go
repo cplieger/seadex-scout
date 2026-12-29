@@ -469,3 +469,22 @@ func TestClassifyEarlierNameEvidenceRetained(t *testing.T) {
 		t.Errorf("Codec = %q, want x265 retained from the first Names element", got.Codec)
 	}
 }
+
+func TestNamesGroup(t *testing.T) {
+	for _, tc := range []struct {
+		text, group string
+		want        bool
+	}{
+		{"-ZR- ", "-ZR-", true},
+		{"[FFF] and MTBB ", "FFF", true},
+		{"FFF-Remux ", "FFF", false},
+		{"FFF-Remux ", "FFF-Remux", true},
+		{"Not-CBT ", "CBT", false},
+		{"Baws (4k HDR)+hydes ", "hydes", true},
+		{"The samurai's cut ", "sam", false},
+	} {
+		if got := NamesGroup(tc.text, tc.group); got != tc.want {
+			t.Errorf("NamesGroup(%q, %q) = %t, want %t", tc.text, tc.group, got, tc.want)
+		}
+	}
+}

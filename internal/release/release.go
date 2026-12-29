@@ -113,14 +113,15 @@ func NormalizeGroup(group string) string {
 	return g
 }
 
-// NamesGroup reports whether text names group (NormalizeGroup) as a word of its own.
+// NamesGroup reports whether text names group (NormalizeGroup) as a word of its own,
+// a hyphen inside a word included: "FFF-Remux" does not name FFF.
 func NamesGroup(text, group string) bool {
 	inWord := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) }
 	name := NormalizeGroup(group)
 	before, rest, found := strings.Cut(strings.ToLower(text), name)
 	for found {
-		last, _ := utf8.DecodeLastRuneInString(before)
-		next, _ := utf8.DecodeRuneInString(rest)
+		last, _ := utf8.DecodeLastRuneInString(strings.TrimSuffix(before, "-"))
+		next, _ := utf8.DecodeRuneInString(strings.TrimPrefix(rest, "-"))
 		if !inWord(last) && !inWord(next) {
 			return true
 		}
