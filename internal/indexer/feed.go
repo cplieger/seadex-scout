@@ -242,9 +242,27 @@ func packSeasonNumber(e *payload.Episodes, meta *EntryInfo) (int, bool) {
 	case namesSeasons(e), e.Regular() < 2, e.Restarts():
 		return 0, false
 	case meta.SeasonKnown:
-		return meta.Season, true
+		return meta.Season, !outgrows(e, meta)
 	}
 	return packFilesSeason(e, meta.Seasons)
+}
+
+// outgrows reports whether a pack that does not name the entry's season holds more
+// than it: its bare numbers stand beside another season's, or it has over half as
+// many episodes again as an entry that has its season to itself.
+func outgrows(e *payload.Episodes, meta *EntryInfo) bool {
+	one, _, named := e.StatedSeason()
+	if named && one == meta.Season {
+		return false
+	}
+	bare := slices.ContainsFunc(e.Files(), func(f payload.FileEpisode) bool { return f.Absolute && f.SpanOK && !f.Contexted })
+	last := 0
+	for _, r := range meta.Seasons {
+		if r.Season == meta.Season {
+			last = max(last, r.Last)
+		}
+	}
+	return one > 0 && bare || last > 0 && 2*e.Regular() > 3*last && !sharesSeason(meta, meta.Season)
 }
 
 // wholeEntry reports whether an unnumbered pack holds the entry: its videos,

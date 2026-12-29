@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -1461,6 +1462,59 @@ func TestAFileNameKeepsOnlyAPlaceItCanStand(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := synthesizeTitle(&tc.tor, &tc.meta, !tc.disputed); got != tc.want {
+				t.Errorf("RSS title = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestAPackOfSeveralSeasonsHasNoLabel: no season of a pack that holds two or more,
+// however its files count them; a pack with extras of its one season keeps it.
+func TestAPackOfSeveralSeasonsHasNoLabel(t *testing.T) {
+	pack := func(format string, first, last int) (files []seadex.File) {
+		for n := first; n <= last; n++ {
+			files = append(files, seadex.File{Name: fmt.Sprintf(format, n), Length: 1000})
+		}
+		return files
+	}
+	entry := func(season int, ranges ...SeasonRange) EntryInfo {
+		return EntryInfo{TvdbID: routedTvdbID, Title: "Show", Season: season, SeasonKnown: true, Seasons: ranges}
+	}
+	alone := func(season, first, last int) EntryInfo {
+		return entry(season, SeasonRange{Season: season, First: first, Last: last, Episode: first})
+	}
+	for name, tc := range map[string]struct {
+		files []seadex.File
+		meta  EntryInfo
+		want  string
+	}{
+		"three seasons counted through": {files: pack("Kuroko's Basketball - Episode %02d [SEV].mkv", 1, 75), meta: alone(3, 1, 25), want: "Show"},
+		"two seasons counted through":   {files: pack("[Chihiro-Amaterasu] Rewrite %02d.mkv", 1, 24), meta: alone(1, 1, 13), want: "Show"},
+		"bare numbers beside season 2": {
+			files: slices.Concat(pack("[KH] Forest of Piano - %02d.mkv", 1, 12), pack("[KH] Forest of Piano S2 - %02d.mkv", 1, 12)),
+			meta:  alone(1, 1, 12), want: "Show",
+		},
+		"season 2 counted on in brackets": {
+			files: slices.Concat(pack("[neko-kBaraka] Boku no Hero Academia - %02d.mkv", 1, 13), pack("[neko-kBaraka] Boku no Hero Academia (S2) - %02d.mkv", 14, 38)),
+			meta:  alone(1, 1, 13), want: "Show",
+		},
+		"two seasons under the later one's name": {files: pack("Gundam.Build.Divers.S02E%02d.mkv", 1, 26), meta: alone(1, 1, 13), want: "Show"},
+
+		"a few extras counted on":         {files: pack("[Judgment] Kamichu! - %02d.mkv", 1, 16), meta: alone(1, 1, 12), want: "Show S01"},
+		"half episodes the map joins":     {files: pack("Panty.and.Stocking.S02E%02d.mkv", 1, 28), meta: alone(2, 1, 13), want: "Show S02"},
+		"a map that knows only the end":   {files: pack("[Jumonji-Giri]_Rabuge_Ep%02d.mkv", 1, 13), meta: alone(1, 12, 13), want: "Show S01"},
+		"a season under the entry's name": {files: pack("Tekkaman.Blade.II.S01E%02d.mkv", 1, 6), meta: alone(2, 1, 6), want: "Show S02"},
+		"shorts beside the entry's season": {
+			files: slices.Concat(pack("[SG] Show 2nd Season - %02d.mkv", 1, 12), pack("[SG] Shorts! Second - %02d.mkv", 1, 12)),
+			meta:  alone(2, 1, 12), want: "Show S02",
+		},
+		"both halves of a shared season": {
+			files: pack("[MTBB] Space Dandy - %02d.mkv", 1, 26),
+			meta:  entry(1, SeasonRange{Season: 1, First: 1, Last: 13, Episode: 1, Part: true}), want: "Show S01",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := synthesizeTitle(&seadex.Torrent{Files: tc.files}, &tc.meta, true); got != tc.want {
 				t.Errorf("RSS title = %q, want %q", got, tc.want)
 			}
 		})
