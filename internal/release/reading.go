@@ -173,35 +173,35 @@ func (r *Reader) path(name string) reading {
 // Revision is the revision the file at path states in its own name.
 func (r *Reader) Revision(path string) Revision { return r.path(path).revision }
 
-// stated is what names state together: the resolution most of them state, the
-// first codec and encoder's mark, a remux where any states one, and the source
-// and words the names that state one agree on.
+// stated is what names state together: the resolution, source and words of most of
+// them, a remux where more state one than an encode, and else an encode where any
+// has a codec or an encoder's mark.
 func stated(names []reading) Release {
 	var r Release
-	heights := map[string]int{}
-	for i := range names {
-		if res := names[i].resolution; res != "" {
-			heights[res]++
-		}
-	}
-	encoder, remux := "", false
+	mark, remuxes, encodes := "", 0, 0
 	for i := range names {
 		n := &names[i]
-		if heights[n.resolution] > heights[r.Resolution] {
-			r.Resolution = n.resolution
-		}
 		r.Codec = cmp.Or(r.Codec, n.words.Video)
-		encoder, remux = cmp.Or(encoder, n.encoder), remux || n.remux
+		own := cmp.Or(n.words.Video, n.encoder)
+		mark = cmp.Or(mark, own)
+		switch {
+		case n.remux:
+			remuxes++
+		case own != "":
+			encodes++
+		}
 	}
-	r.Source = agreed(names, func(n *reading) Source { return n.source })
+	r.Resolution = most(names, func(n *reading) string { return n.resolution })
+	r.Source = most(names, func(n *reading) Source { return n.source })
 	r.Words = Words{
-		Service: agreed(names, func(n *reading) string { return n.words.Service }),
-		Video:   agreed(names, func(n *reading) string { return n.words.Video }),
-		Depth:   agreed(names, func(n *reading) string { return n.words.Depth }),
-		Audio:   agreed(names, func(n *reading) string { return n.words.Audio }),
+		Service: most(names, func(n *reading) string { return n.words.Service }),
+		Video:   most(names, func(n *reading) string { return n.words.Video }),
+		Depth:   most(names, func(n *reading) string { return n.words.Depth }),
+		Audio:   most(names, func(n *reading) string { return n.words.Audio }),
 	}
-	switch mark := cmp.Or(r.Codec, encoder); {
-	case remux:
+	r.Codec = cmp.Or(r.Words.Video, r.Codec)
+	switch {
+	case remuxes > encodes:
 		r.Kind, r.Reason = KindRemux, "name/notes marker: remux"
 	case mark != "":
 		r.Kind, r.Reason = KindEncode, "encoder marker: "+mark
@@ -211,16 +211,20 @@ func stated(names []reading) Release {
 	return r
 }
 
-// agreed is the one value the names that state one agree on.
-func agreed[T ~string](names []reading, of func(*reading) T) T {
-	var one T
+// most is the one value at least half of names state, "" with none or two.
+func most[T ~string](names []reading, of func(*reading) T) T {
+	counts := map[T]int{}
 	for i := range names {
-		switch v := of(&names[i]); {
-		case v == "" || v == one:
-		case one == "":
-			one = v
-		default:
+		counts[of(&names[i])]++
+	}
+	var one T
+	for v, n := range counts {
+		switch {
+		case v == "" || 2*n < len(names):
+		case one != "":
 			return ""
+		default:
+			one = v
 		}
 	}
 	return one

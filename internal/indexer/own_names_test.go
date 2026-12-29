@@ -354,6 +354,7 @@ func TestCompleted(t *testing.T) {
 		"a name with dots":                   {"Show.S01E15.1080p", "Show.S01E03.1080p.BluRay-G", "Show.S01E15 BluRay.1080p"},
 		"a film":                             {"Film (2014) [G]", "[G] Film (2014) (BD Remux 1080p)", "Film (2014) 1080p BluRay Remux [G]"},
 		"a film with no group":               {"Film (2014)", "Film 1080p BluRay-G", "Film (2014) 1080p BluRay"},
+		"beside the files' own Remux":        {"Redline (2009) Remux Dual Audio [hydes]", "[hydes] Redline (BD 1080p) [Dual Audio]", "Redline (2009) Remux Dual Audio 1080p BluRay [hydes]"},
 		"a source with no resolution":        {"Show S01 [G]", "[G] Show (BD)", "Show S01 [G]"},
 		"another resolution":                 {"Show S01 1080p [G]", "[G] Show (BD 720p)", "Show S01 1080p [G]"},
 		"nothing the tracker's title states": {"Show S01 1080p [G]", "[G] Show - 01~12", "Show S01 1080p [G]"},

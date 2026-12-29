@@ -1,8 +1,8 @@
 // Package payload owns ONE rule: which of a SeaDex torrent's files are
 // evidence about the release, and for which question. It is a pure leaf over
 // the SeaDex file model - the type gate (a video container that is neither a
-// creditless extra nor a sample clip), the primary-payload size rule the
-// quality classification votes on (Names), the episode-census size rule a
+// creditless extra nor a sample clip), the names a release's quality is read
+// from (EpisodeNames, else Names), the episode-census size rule a
 // file COUNT runs over (Population), and the episode census itself
 // (EpisodesOf) with the one reading of a name it keys on (ReadName).
 package payload
@@ -16,8 +16,8 @@ import (
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
-// Names returns the file names eligible as classification evidence for a
-// torrent's release: the ONE layered eligibility rule shared by the
+// Names returns the file names eligible as classification evidence for a torrent
+// of fewer than two episodes (EpisodeNames): the ONE rule shared by the
 // compare/audit classification (classify.Torrent) and the indexer's
 // synthesized feed title (classify.Files), so a daemon finding and the RSS
 // title can never disagree about which files vote.
@@ -26,6 +26,23 @@ func Names(files []seadex.File) []string {
 	names := make([]string, 0, len(primary))
 	for i := range primary {
 		names = append(names, primary[i].Name)
+	}
+	return names
+}
+
+// EpisodeNames is the names of the files that have an episode of their own, where
+// they are two episodes or more (Episodes.Owned), else nil: one numbered file
+// beside others may be a film's extra.
+func EpisodeNames(files []seadex.File) []string {
+	episodes := EpisodesOf(files)
+	if episodes.Owned() < 2 {
+		return nil
+	}
+	var names []string
+	for i := range episodes.files {
+		if f := &episodes.files[i]; f.Owned {
+			names = append(names, f.Name)
+		}
 	}
 	return names
 }

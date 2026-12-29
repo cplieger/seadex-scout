@@ -3,7 +3,7 @@ package release
 import "testing"
 
 // TestClassifyWords: each family is read in the spellings SeaDex's file names use,
-// as one word, and only where the names agree.
+// as one word, and only where most of the names state it.
 func TestClassifyWords(t *testing.T) {
 	for name, tc := range map[string]struct {
 		names []string
@@ -32,6 +32,7 @@ func TestClassifyWords(t *testing.T) {
 		"DTS-HD MA":                   {names: []string{"Show - 01 [BD Remux DTS-HD MA].mkv"}, want: Words{Audio: "DTS"}},
 		"AC3 is not EAC3":             {names: []string{"Show - 01 (DVD AC3).mkv", "Show - 02 (DVD AC-3).mkv"}, want: Words{Audio: "AC3"}},
 		"a name without one abstains": {names: []string{"Show - 01 (x264).mkv", "Show - 02.mkv"}, want: Words{Video: "x264"}},
+		"what most names state":       {names: []string{"Show - 01 (x265 FLAC).mkv", "Show - 02 (x265 AAC).mkv", "Show - 03 (x264).mkv"}, want: Words{Video: "x265"}},
 		"names that disagree":         {names: []string{"Show - 01 (x264 FLAC).mkv", "Show - 02 (x265 AAC).mkv"}, want: Words{}},
 		"words inside other words":    {names: []string{"Scream Conflict AAAV1 Mdts - 01.mkv", "Show S01E10 Bits 110 bits [Shima10Project].mkv"}, want: Words{}},
 	} {
@@ -85,17 +86,18 @@ func TestClassifyReadsAHeight(t *testing.T) {
 	}
 }
 
-// TestClassifyTakesTheResolutionOfMostNames: a few files of another height, a
-// menu or some DVD extras, do not name the release's.
+// TestClassifyTakesTheResolutionOfMostNames: a few files of another height, or the
+// few that state one at all, do not name the release's.
 func TestClassifyTakesTheResolutionOfMostNames(t *testing.T) {
 	const sd, hd, silent = "[G] Show - 01 [DVD 576p].mkv", "[G] Show - 02 [BD 1080p].mkv", "[G] Show - 03.mkv"
 	for name, tc := range map[string]struct {
 		names []string
 		want  string
 	}{
-		"most of them":           {names: []string{sd, hd, hd}, want: "1080p"},
-		"the first of a tie":     {names: []string{sd, hd}, want: "576p"},
-		"silent names never win": {names: []string{silent, silent, hd}, want: "1080p"},
+		"most of them":         {names: []string{sd, hd, hd}, want: "1080p"},
+		"one half and another": {names: []string{sd, hd}},
+		"beside a silent name": {names: []string{silent, hd}, want: "1080p"},
+		"one that states any":  {names: []string{silent, silent, hd}},
 	} {
 		if got := classify(&Input{Names: tc.names}).Resolution; got != tc.want {
 			t.Errorf("%s: resolution = %q, want %q", name, got, tc.want)
@@ -137,5 +139,23 @@ func TestAFilmIsReadAsRadarrReadsIt(t *testing.T) {
 	}
 	if got := ParseRevision(name, true); got.Explicit() {
 		t.Errorf("ParseRevision(%q) for Radarr = %+v, want no token", name, got)
+	}
+}
+
+// TestClassifyTakesTheKindOfMostNames: a single disc menu makes no remux of the
+// encodes beside it.
+func TestClassifyTakesTheKindOfMostNames(t *testing.T) {
+	const encode, remux = "[G] Show [01][BDRip][Hi10P FLAC][1920x1080].mkv", "[G] Show [Menu][BDRemux][H264 FLAC][1920x1080].mkv"
+	for name, tc := range map[string]struct {
+		names []string
+		want  Kind
+	}{
+		"a remux among encodes":       {names: []string{remux, encode, encode}, want: KindEncode},
+		"an encode among remuxes":     {names: []string{encode, remux, remux}, want: KindRemux},
+		"a remux beside silent names": {names: []string{"Show - 01.mkv", "Show - 02.mkv", remux}, want: KindRemux},
+	} {
+		if got := classify(&Input{Names: tc.names}).Kind; got != tc.want {
+			t.Errorf("%s: kind = %q, want %q", name, got, tc.want)
+		}
 	}
 }

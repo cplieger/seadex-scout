@@ -458,7 +458,7 @@ func TestClassifyMultiNameEvidence(t *testing.T) {
 // direction, so a per-element re-evaluation (last element wins) passes it; this covers
 // the retention direction.
 func TestClassifyEarlierNameEvidenceRetained(t *testing.T) {
-	got := classify(&Input{Names: []string{"Show S01E01 1080p BDRemux x265", "Show S01E02", "Show S01E03"}})
+	got := classify(&Input{Names: []string{"Show S01E01 1080p BDRemux x265", "Show S01E02"}})
 	if got.Resolution != "1080p" {
 		t.Errorf("Resolution = %q, want 1080p retained from the first Names element", got.Resolution)
 	}

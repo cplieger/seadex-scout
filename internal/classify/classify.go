@@ -8,6 +8,7 @@
 package classify
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 
@@ -61,23 +62,60 @@ func ABEvidence(t *seadex.Torrent) tracker.ABEvidence {
 // compare and audit classify the same release identically. film says that
 // Radarr holds the copy or that the entry is a film.
 func Torrent(entry *seadex.Entry, t *seadex.Torrent, film bool) release.Release {
-	return classified(t, entry.Notes, film)
+	return classified(t, notesOn(entry, t), film)
 }
 
 // Files is [Torrent] by the torrent's own file names alone: the entry's notes
 // routinely describe sibling releases.
 func Files(t *seadex.Torrent, film bool) release.Release { return classified(t, "", film) }
 
+// notesOn is the lines of the entry's notes on t's group, and all of them where none
+// is on a group the entry lists: beside a line on one group, a line without a name
+// tells nothing of another.
+func notesOn(entry *seadex.Entry, t *seadex.Torrent) string {
+	var own strings.Builder
+	named := false
+	for line := range strings.Lines(entry.Notes) {
+		// "A is a remux+B" is on A, whose subtitles are B's.
+		subject := line
+		if at := verb.FindStringIndex(line); at != nil {
+			subject = line[:at[0]]
+		}
+		if release.NamesGroup(subject, t.ReleaseGroup) {
+			own.WriteString(line)
+		}
+		named = named || slices.ContainsFunc(entry.Torrents, func(o seadex.Torrent) bool { return release.NamesGroup(subject, o.ReleaseGroup) })
+	}
+	if !named {
+		return entry.Notes
+	}
+	return own.String()
+}
+
+// verb ends what a line of notes is on.
+var verb = regexp.MustCompile(`\s(?:is|are)\s`)
+
+// classified reads quality and revision from the names of a pack's episodes
+// (payload.EpisodeNames), so no bonus beside them votes, however large. Any other
+// torrent is what its largest files are, in the newest revision of its videos.
 func classified(t *seadex.Torrent, notes string, film bool) release.Release {
-	names := release.NewReader(film)
-	rel := names.Classify(&release.Input{
-		Names:     payload.Names(t.Files),
+	reader := release.NewReader(film)
+	names := payload.EpisodeNames(t.Files)
+	dated := names
+	if names == nil {
+		names = payload.Names(t.Files)
+		for _, f := range payload.Population(t.Files) {
+			dated = append(dated, f.Name)
+		}
+	}
+	rel := reader.Classify(&release.Input{
+		Names:     names,
 		Notes:     notes,
 		Group:     t.ReleaseGroup,
 		Tracker:   t.Tracker,
 		DualAudio: t.DualAudio,
 	})
-	rel.Revision = payloadRevision(names, t.Files)
+	rel.Revision = newestOf(reader, dated)
 	return rel
 }
 
@@ -85,27 +123,13 @@ func classified(t *seadex.Torrent, notes string, film bool) release.Release {
 // tracker, for the many places that ask for no more.
 func Labels(t *seadex.Torrent) release.Release { return release.Labelled(t.ReleaseGroup, t.Tracker) }
 
-// payloadRevision is the NEWEST revision among a torrent's episode files, or
-// unknown when it lists none or any of them reads unknown. When the census
-// files own two or more episodes (payload.Episodes.Owned), the episode files
-// are the ones that own a token, so an unnumbered bonus beside a pack never
-// votes; otherwise every census-population file votes (payload.Population),
-// since one numbered file beside an unnumbered one may be a film's extra.
-// Newest, because a group reissuing one fixed episode re-posts the whole pack
-// with only that file renamed vN.
-func payloadRevision(names *release.Reader, files []seadex.File) release.Revision {
-	episodes := payload.EpisodesOf(files)
-	var revs []release.Revision
-	if episodes.Owned() >= 2 {
-		for _, f := range episodes.Files() {
-			if f.Owned {
-				revs = append(revs, names.Revision(f.Name))
-			}
-		}
-		return release.NewestRevision(revs...)
-	}
-	for _, f := range payload.Population(files) {
-		revs = append(revs, names.Revision(f.Name))
+// newestOf is the newest revision among names, unknown when any of them reads
+// unknown. Newest, because a group reissuing one fixed episode re-posts the whole
+// pack with only that file renamed vN.
+func newestOf(reader *release.Reader, names []string) release.Revision {
+	revs := make([]release.Revision, len(names))
+	for i, name := range names {
+		revs[i] = reader.Revision(name)
 	}
 	return release.NewestRevision(revs...)
 }

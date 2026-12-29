@@ -354,9 +354,11 @@ func releaseFlags(rel *release.Release, t *seadex.Torrent) []string {
 		// The flags follow the title head because Sonarr keeps the LAST source
 		// match (L114-L115), and a show name can hold a source word.
 		flags = append(flags, string(rel.Source))
-		if remux {
-			flags = append(flags, "Remux")
-		}
+	}
+	// Without a resolution Sonarr and Radarr read no quality from it alone, and it
+	// stands where the tracker's title brings the rest (completed).
+	if remux {
+		flags = append(flags, "Remux")
 	}
 	// A remux keeps the disc's own video, which these words, an encoder's, do
 	// not name.

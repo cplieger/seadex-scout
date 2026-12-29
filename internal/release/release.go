@@ -113,6 +113,22 @@ func NormalizeGroup(group string) string {
 	return g
 }
 
+// NamesGroup reports whether text names group (NormalizeGroup) as a word of its own.
+func NamesGroup(text, group string) bool {
+	inWord := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) }
+	name := NormalizeGroup(group)
+	before, rest, found := strings.Cut(strings.ToLower(text), name)
+	for found {
+		last, _ := utf8.DecodeLastRuneInString(before)
+		next, _ := utf8.DecodeRuneInString(rest)
+		if !inWord(last) && !inWord(next) {
+			return true
+		}
+		before, rest, found = strings.Cut(rest, name)
+	}
+	return false
+}
+
 // isGroupDelimiter reports whether r belongs to the release-name delimiter
 // alphabet (whitespace, '.', '_', '-'): at a label's edge such a rune is
 // decoration, and every other rune is part of the name.

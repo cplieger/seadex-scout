@@ -65,6 +65,37 @@ func TestTorrentNotesFillGapWhenFilesCarryNoMarker(t *testing.T) {
 	}
 }
 
+// TestTheNotesTellOnlyOfTheGroupTheyAreOn: a line of the notes is on the groups it
+// begins with; one that names none tells of all, unless another line names one.
+func TestTheNotesTellOnlyOfTheGroupTheyAreOn(t *testing.T) {
+	onePiece := "Best: All of A&C -> -ZR-\n\nEpisodes 1-206:\nA&C is R2J DVD with modified subs\n\nEpisodes 579-628:\n-ZR- is JPN BD Remux+CR\nJPN BD has terrible chroma\n"
+	fate := "TTGA is JPN BD Remux+Cyan and PGS\nYURASUKA is JPN BD Encode+TTGA\nThe remux needs MPV deband"
+	for name, tc := range map[string]struct {
+		notes, group string
+		others       []string
+		want         release.Kind
+	}{
+		"another group's remux":            {notes: onePiece, group: "A&C", others: []string{"-ZR-"}, want: release.KindUnknown},
+		"the group's own remux":            {notes: onePiece, group: "-ZR-", others: []string{"A&C"}, want: release.KindRemux},
+		"a group whose subtitles are used": {notes: fate, group: "TTGA", others: []string{"YURASUKA"}, want: release.KindRemux},
+		"an encode of the remux":           {notes: fate, group: "YURASUKA", others: []string{"TTGA"}, want: release.KindEncode},
+		"two groups in one line":           {notes: "NOGRP and KEKKU are USA BD Remux+PGS", group: "NOGRP", others: []string{"KEKKU"}, want: release.KindRemux},
+		"a name inside a word":             {notes: "KHz of the remux are odd", group: "KH", want: release.KindRemux},
+		"a name inside a word and alone":   {notes: "At 48 KHz KH is a remux", group: "KH", others: []string{"PMR"}, want: release.KindRemux},
+		"no group at all":                  {notes: "JPN BD Remux+CR", group: "PMR", others: []string{"-ZR-"}, want: release.KindRemux},
+	} {
+		t.Run(name, func(t *testing.T) {
+			entry := &seadex.Entry{Notes: tc.notes, Torrents: []seadex.Torrent{{ReleaseGroup: tc.group, Files: []seadex.File{{Name: "Show - 01.mkv"}}}}}
+			for _, g := range tc.others {
+				entry.Torrents = append(entry.Torrents, seadex.Torrent{ReleaseGroup: g})
+			}
+			if got := Torrent(entry, &entry.Torrents[0], false).Kind; got != tc.want {
+				t.Errorf("kind of %s by the notes %q = %q, want %q", tc.group, tc.notes, got, tc.want)
+			}
+		})
+	}
+}
+
 // TestTorrentDualAudioStructuredFieldOnly pins the dual-audio sourcing at the
 // adapter: the structured per-torrent SeaDex field is the only evidence — a
 // flagged torrent classifies dual-audio whatever the text says, and an

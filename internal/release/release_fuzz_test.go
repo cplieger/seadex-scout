@@ -76,3 +76,20 @@ func FuzzClassify(f *testing.F) {
 		}
 	})
 }
+
+// FuzzNamesGroup_ownLabel: a line that begins with a group's label names the group,
+// in every spelling but those of no group at all, and never a longer word.
+func FuzzNamesGroup_ownLabel(f *testing.F) {
+	for _, g := range []string{"-ZR-", "A&C", "Baws (4k HDR)", "SubsPlus+", "-__-'", "KH", "NOGRP", "no group", ""} {
+		f.Add(g)
+	}
+	f.Fuzz(func(t *testing.T, group string) {
+		name := NormalizeGroup(group)
+		if name != noGroupNormalized && !NamesGroup(group+" is a remux", group) {
+			t.Errorf("NamesGroup does not find %q (%q) in its own line", group, name)
+		}
+		if NamesGroup("x"+name+"x", group) && !strings.Contains(name, "x") {
+			t.Errorf("NamesGroup finds %q inside a longer word", name)
+		}
+	})
+}

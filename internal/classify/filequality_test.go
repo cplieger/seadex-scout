@@ -11,8 +11,8 @@ import (
 // indexer's RSS title synthesis consumes: every field comes from the file
 // names alone over the payload.Names eligibility rule (a small sidecar-sized
 // extra or a creditless clip does not vote), an empty or nameless file list
-// yields nothing rather than a fabricated value, and the source is read only
-// when the names stating one agree.
+// yields nothing rather than a fabricated value, and the source is the one most
+// names state.
 func TestFilesQuality(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -24,10 +24,7 @@ func TestFilesQuality(t *testing.T) {
 		{"resolution from the primary payload", []seadex.File{
 			{Name: "Show - 01 [1080p][HEVC].mkv", Length: 1_400_000_000},
 		}, release.Release{Resolution: "1080p", Words: release.Words{Video: "x265"}}},
-		// The excluded file is listed FIRST in every eligibility case:
-		// the first of two resolutions named as often stands and a disagreeing
-		// family drops the source, so a regression that lets every raw name vote
-		// would classify from the excluded file and fail the case.
+		// One excluded name of two would leave neither a resolution nor a source.
 		{"small extra does not vote", []seadex.File{
 			{Name: "Special - 01 [WEB 480p].mkv", Length: 200_000_000},
 			{Name: "Show - 01 [BD 1080p].mkv", Length: 1_400_000_000},
@@ -49,6 +46,17 @@ func TestFilesQuality(t *testing.T) {
 			{Name: "Show - 01 (1080p).mkv", Length: 1000},
 			{Name: "Show - 02 (BD 1080p).mkv", Length: 1000},
 		}, release.Release{Resolution: "1080p", Source: release.SourceBluray}},
+		{"stage events larger than the episodes", []seadex.File{
+			{Name: "Horimiya - The Missing Pieces - Episode 01 - Class Trip 1080p BDRip x265 FLAC 2.0 Kira [SEV].mkv", Length: 3_300_000_000},
+			{Name: "Horimiya - The Missing Pieces - Episode 02 - School Tour 1080p BDRip x265 FLAC 2.0 Kira [SEV].mkv", Length: 3_300_000_000},
+			{Name: "[Special Event  - Halloween Party - Evening Performance] Horimiya - The Missing Pieces.mkv", Length: 10_600_000_000},
+			{Name: "[Special Event  - Halloween Party - Afternoon Performance] Horimiya - The Missing Pieces.mkv", Length: 10_600_000_000},
+		}, release.Release{Resolution: "1080p", Source: release.SourceBluray, Words: release.Words{Video: "x265", Audio: "FLAC"}}},
+		{"a live event of another height", []seadex.File{
+			{Name: "[Commie] Yowamushi Pedal - 01 [BD 720p AAC] [AE9A33C9].mkv", Length: 797_000_000},
+			{Name: "[Commie] Yowamushi Pedal - 38 [BD 720p AAC] [5BC05535].mkv", Length: 797_000_000},
+			{Name: "[CommieRaws] Yowamushi Pedal - Pre-air Live Event [BD 1080p AAC] [642FA55A].mkv", Length: 2_241_000_000},
+		}, release.Release{Resolution: "720p", Source: release.SourceBluray, Words: release.Words{Audio: "AAC"}}},
 		{"disagreeing names leave the source unset", []seadex.File{
 			{Name: "Show - 01 (BD 1080p).mkv", Length: 1000},
 			{Name: "Show - 02 (WEB 1080p).mkv", Length: 1000},

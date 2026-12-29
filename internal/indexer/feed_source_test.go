@@ -207,19 +207,19 @@ func TestSynthesizedTitlesCarrySource(t *testing.T) {
 		},
 		{
 			// Sonarr would pick a resolution for a bare source (L163-L172), so
-			// the source is left out.
+			// the source is left out; from Remux alone it reads no quality.
 			name: "saberlion Remux with no resolution", fixture: "saberlion-bishounen-tanteidan", group: "saberlion",
 			title: "Bishounen Tanteidan", season: 1,
-			want:           "Bishounen Tanteidan S01 FLAC [saberlion]",
-			wantTwin:       "Bishounen Tanteidan S00E01-E12 FLAC [saberlion]",
-			wantSeasonTwin: "Bishounen Tanteidan S01E01-E12 FLAC [saberlion]",
+			want:           "Bishounen Tanteidan S01 Remux FLAC [saberlion]",
+			wantTwin:       "Bishounen Tanteidan S00E01-E12 Remux FLAC [saberlion]",
+			wantSeasonTwin: "Bishounen Tanteidan S01E01-E12 Remux FLAC [saberlion]",
 			reads:          "Unknown",
 		},
 		{
 			name: "MTBB BD pack with a WEB OVA", fixture: "mtbb-kaguya-s2", group: "MTBB",
 			title: "Kaguya-sama: Love Is War", season: 2,
-			want:  "Kaguya-sama: Love Is War S02 1080p [MTBB]",
-			reads: "HDTV-1080p",
+			want:  "Kaguya-sama: Love Is War S02 1080p BluRay [MTBB]",
+			reads: "Bluray-1080p",
 		},
 	}
 	for _, tt := range tests {

@@ -164,7 +164,8 @@ func TestCompareOptionSizes(t *testing.T) {
 // TestCompareMatchesTheV2Corpus checks the v2 equivalence over the recorded
 // corpus: the outcomes that carry a finding are, in full, the findings the base
 // commit's Compare returned, and every other compared copy carries a no-action
-// code.
+// code. Where a pack's files state several qualities, the findings are today's:
+// version 2 read the largest file and the first resolution.
 func TestCompareMatchesTheV2Corpus(t *testing.T) {
 	raw, err := os.ReadFile("testdata/v2-compare.json")
 	if err != nil {
