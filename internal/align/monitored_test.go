@@ -37,7 +37,7 @@ func TestMonitoredReadsWhatTheCopyCovers(t *testing.T) {
 	}
 	reordered := series(&library.Monitored{Title: true, Seasons: []int{1}})
 	reordered.Order, reordered.EpisodeTVDB = &library.Order{Type: "dvd"}, map[int]map[int]int{1: {1: 10}}
-	withheld := series(&library.Monitored{Title: true, Seasons: []int{1}})
+	withheld := series(&library.Monitored{Title: true, Seasons: []int{1}, Episodes: map[int][]int{}})
 	withheld.AniListIDs = []int{99}
 	excluded := season(2)
 	excluded.AniListID = 7
@@ -58,13 +58,15 @@ func TestMonitoredReadsWhatTheCopyCovers(t *testing.T) {
 		{"a season that is off with one episode on", series(&library.Monitored{Title: true, Episodes: map[int][]int{2: {2}}}), season(2), "true"},
 		{"a season that is on in a series that is off", series(&library.Monitored{Seasons: []int{1}, Episodes: map[int][]int{1: {1}}}), season(1), "false"},
 		{"a season whose episode list was not read", series(&library.Monitored{Title: true, Seasons: []int{1}}), season(1), "true"},
+		{"a season that is off, its episode list not read", series(&library.Monitored{Title: true, Seasons: []int{1}}), season(2), unread},
+		{"a special the map names and nobody holds, beside another that is on", series(&library.Monitored{Title: true, Episodes: map[int][]int{0: {20}}}), specials(30), "false"},
 		{"a part of a season whose own episode is off", series(&library.Monitored{Title: true, Seasons: []int{2}, Episodes: map[int][]int{2: {2}}}), part, "false"},
 		{"specials of which one is on", series(oneSpecial), specials(9, 10), "true"},
 		{"specials of which none is on", series(oneSpecial), specials(10, 11), "false"},
 		{"a special on no known episode, with one special on", series(oneSpecial), specials(), "true"},
 		{"a special on no known episode, with every special off", series(firstOnly), specials(), "false"},
 		{"a whole series with one season on", series(firstOnly), whole, "true"},
-		{"a whole series with only its specials on", series(&library.Monitored{Title: true, Seasons: []int{0}}), whole, "false"},
+		{"a whole series with only its specials on", series(&library.Monitored{Title: true, Seasons: []int{0}, Episodes: map[int][]int{}}), whole, "false"},
 		{"a whole series whose only season on has its own entry", series(firstOnly), siblings, "false"},
 		{"a series entry whose own seasons are off", series(firstOnly), ranged, "false"},
 		{"a series whose switches were not read", series(nil), whole, unread},

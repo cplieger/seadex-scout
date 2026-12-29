@@ -94,10 +94,10 @@ type Order struct {
 }
 
 // Monitored is what an arr watches of a title: the title itself, and the
-// seasons and episodes of a series switched on, ascending. Episodes is empty
-// too when the episode list was not read.
+// seasons and episodes of a series switched on, ascending. Episodes is nil when
+// the episode list was not read.
 type Monitored struct {
-	Episodes map[int][]int `json:"episodes,omitempty"`
+	Episodes map[int][]int `json:"episodes,omitzero"`
 	Seasons  []int         `json:"seasons,omitempty"`
 	Title    bool          `json:"title"`
 }
