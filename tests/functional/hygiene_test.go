@@ -28,7 +28,7 @@ type publicHost struct {
 var publicHosts = []publicHost{
 	// SeaDex and AniList, in the recorded animap answer, the v2 feed and the
 	// wire goldens.
-	{"seadex.moe", []string{"internal/indexer/testdata/v2-rss/*.xml", "internal/wire/testdata/entry.json"}},
+	{"seadex.moe", []string{"internal/indexer/testdata/v2-rss/*.xml", "internal/wire/testdata/entry.json", "internal/wire/testdata/finding.json"}},
 	{"anilist.co", []string{"internal/scout/testdata/route_by_mapping.animap.json", "internal/wire/testdata/entry.json"}},
 	// The recorded animap answers name their sources and licence, and the
 	// entry golden carries the Report to animap links to animap's issue form.
@@ -44,6 +44,7 @@ var publicHosts = []publicHost{
 		"internal/indexer/testdata/v2-rss/*",
 		"internal/view/testdata/v2-report.json",
 		"internal/wire/testdata/entry.json",
+		"internal/wire/testdata/finding.json",
 		"internal/wire/testdata/library.json",
 	}},
 	{"animebytes.tv", []string{"internal/compare/testdata/v2-compare.json", "internal/indexer/testdata/v2-rss/ab-*.xml"}},
