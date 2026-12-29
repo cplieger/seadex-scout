@@ -189,6 +189,11 @@ func TestSizeLeavesTheCurrentSideUnknown(t *testing.T) {
 	twoAbsolute := seasonTwoSeries(1, 13)
 	twoAbsolute.SeasonEpisodes[2][13] = library.Episode{File: 213, Absolute: 13}
 	twoAbsolute.FileBytes[213] = heldBytes
+	either := seasonTwoSeries(1, 13)
+	either.Listed = map[int]map[int]library.ListedEpisode{2: {}}
+	for e := 1; e <= 13; e++ {
+		either.Listed[2][e] = library.ListedEpisode{}
+	}
 	absolute := func(e int) seadex.Torrent {
 		tr := single(e, "x264")
 		tr.Files[0].Name = fmt.Sprintf("[SubsPlease] Show - %02d (1080p x264).mkv", e)
@@ -211,6 +216,7 @@ func TestSizeLeavesTheCurrentSideUnknown(t *testing.T) {
 		{name: "a token naming another season", item: twoSeasons, torrents: []seadex.Torrent{pack(1, 6, 1)}, record: mapping.Record{SeasonTvdb: 2}},
 		{name: "an absolute number another episode holds", item: relative, torrents: []seadex.Torrent{absolute(1)}, record: mapping.Record{SeasonTvdb: 2}},
 		{name: "absolute numbers no episode carries, equal to this season's relative ones", item: seasonTwoSeries(13, 25), torrents: []seadex.Torrent{absolutePack(13, 24, 1)}, record: mapping.Record{SeasonTvdb: 2}},
+		{name: "a number that is one episode's in the series and another's in the season", item: either, torrents: []seadex.Torrent{absolute(13)}, record: mapping.Record{SeasonTvdb: 2}},
 		{name: "an absolute number two episodes carry", item: twoAbsolute, torrents: []seadex.Torrent{absolutePack(13, 24, 1)}, record: mapping.Record{SeasonTvdb: 2}},
 	}
 	for _, tc := range tests {

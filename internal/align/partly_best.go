@@ -106,8 +106,7 @@ func hasEpisodes(item *library.Item, scoped *scopeResult, pairs []Pair, spans []
 	for _, p := range pairs {
 		absolute := item.SeasonEpisodes[p.Season][p.Episode].Absolute
 		_, alone := item.AbsoluteEpisode(p.Season, absolute)
-		_, own := item.Listed[p.Season][absolute]
-		counted := p.Season != specialSeason && fromStart && alone && (absolute == p.Episode || !own)
+		counted := p.Season != specialSeason && fromStart && alone
 		if !slices.ContainsFunc(spans, func(s payload.EpisodeSpan) bool {
 			if s.Season == payload.AbsoluteSeason {
 				return counted && s.First <= absolute && absolute <= s.Last

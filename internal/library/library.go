@@ -134,9 +134,9 @@ func (it *Item) SpecialsUnknown() bool {
 }
 
 // AbsoluteEpisode is the season-relative number of the one episode with a file
-// whose absolute number is n. ok is false when none or several carry n, or the
-// one that does sits outside season: Sonarr numbers episodes per season, so n
-// itself is never a key into season's episodes.
+// whose absolute number is n. ok is false when none or several carry n, when the
+// one that does sits outside season, and when season lists another episode n,
+// since a file's number can then mean either.
 func (it *Item) AbsoluteEpisode(season, n int) (episode int, ok bool) {
 	for s, eps := range it.SeasonEpisodes {
 		for e, ep := range eps {
@@ -148,6 +148,9 @@ func (it *Item) AbsoluteEpisode(season, n int) (episode int, ok bool) {
 			}
 			episode, ok = e, true
 		}
+	}
+	if _, own := it.Listed[season][n]; own && episode != n {
+		return 0, false
 	}
 	return episode, ok
 }
