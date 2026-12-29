@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -840,8 +839,8 @@ func TestServeThrottlesFailedAuth(t *testing.T) {
 		if wrong.Code != http.StatusTooManyRequests || right.Code != http.StatusTooManyRequests {
 			t.Errorf("throttled address: wrong key status = %d, right key status = %d, want %d for both", wrong.Code, right.Code, http.StatusTooManyRequests)
 		}
-		if wrong.Body.String() != right.Body.String() || !maps.EqualFunc(wrong.Header(), right.Header(), slices.Equal) {
-			t.Errorf("throttled answers differ:\nwrong key: %v %q\nright key: %v %q", wrong.Header(), wrong.Body, right.Header(), right.Body)
+		if a, b := answerWithoutID(wrong), answerWithoutID(right); a != b {
+			t.Errorf("throttled answers differ:\nwrong key: %s\nright key: %s", a, b)
 		}
 		if got := wrong.Header().Get("Retry-After"); got != "360" {
 			t.Errorf("Retry-After = %q, want %q", got, "360")
@@ -920,6 +919,13 @@ func TestServeCountsPrivateIPv6Alone(t *testing.T) {
 			}
 		})
 	}
+}
+
+// answerWithoutID is an answer's headers and body without its request id, which is
+// a new random one each time.
+func answerWithoutID(w *httptest.ResponseRecorder) string {
+	id := w.Header().Get("X-Request-ID")
+	return strings.ReplaceAll(fmt.Sprint(w.Header(), w.Body.String()), id, "")
 }
 
 // getCaps asks h for the Nyaa feed's capabilities as the peer addr.
