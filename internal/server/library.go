@@ -112,7 +112,7 @@ func rowOf(k view.Key, c *view.Copy) copyquery.Row {
 		row.Verdict, row.Action = j.Verdict, j.Action
 	}
 	if j.Monitored != nil {
-		row.Monitored = copyquery.TriOf(strconv.FormatBool(*j.Monitored))
+		row.Monitored = copyquery.TriOf(*j.Monitored)
 	}
 	row.SizeDelta, row.SizeKnown = sizeChange(j)
 	return row
@@ -150,10 +150,10 @@ func queryOf(f *wire.LibraryFilters, sort *wire.LibrarySort) (copyquery.Query, e
 		q.Alt = *f.Alt == wire.FlagOn
 	}
 	if f.Special != nil {
-		q.Special = copyquery.TriOf(string(*f.Special))
+		q.Special = copyquery.TriOf(*f.Special == wire.FlagOn)
 	}
 	if f.Monitored != nil {
-		q.Monitored = copyquery.TriOf(string(*f.Monitored))
+		q.Monitored = copyquery.TriOf(*f.Monitored == wire.FlagOn)
 	}
 	if f.Changes != nil {
 		q.Changes, q.HasChanges = wire.ToStore(*f.Changes), true
@@ -290,7 +290,7 @@ func (rd *Reads) libraryCounts(ctx context.Context, c httpwire.Call[none, wire.L
 			Need: facet[wire.NeedFilter](n, copyquery.FacetNeed), Verdict: facet[wire.Verdict](n, copyquery.FacetVerdict),
 			Action: facet[wire.Action](n, copyquery.FacetAction), Arr: facet[wire.Arr](n, copyquery.FacetArr),
 			Seen: facet[wire.SeenFilter](n, copyquery.FacetSeen), Special: facet[wire.Flag](n, copyquery.FacetSpecial),
-			Monitored: facet[wire.Switch](n, copyquery.FacetMonitored),
+			Monitored: facet[wire.Flag](n, copyquery.FacetMonitored),
 			Ignored:   facet[wire.Only](n, copyquery.FacetIgnored), Dismissed: facet[wire.Only](n, copyquery.FacetDismissed),
 			Hidden: facet[wire.Only](n, copyquery.FacetHidden),
 		}
@@ -393,7 +393,7 @@ func exportQueryOf(v url.Values) (wire.LibraryExportQuery, error) {
 	}
 	f := &q.LibraryFilters
 	f.Q, f.Alt, f.Special = typed[wire.SearchText](one("q")), typed[wire.Flag](one("alt")), typed[wire.Flag](one("special"))
-	f.Monitored = typed[wire.Switch](one("monitored"))
+	f.Monitored = typed[wire.Flag](one("monitored"))
 	f.Ignored, f.Dismissed, f.Hidden = typed[wire.Only](one("ignored")), typed[wire.Only](one("dismissed")), typed[wire.Only](one("hidden"))
 	if s := one("changes"); s != nil {
 		n, err := strconv.ParseInt(*s, 10, 64)

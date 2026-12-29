@@ -103,7 +103,7 @@ type Row struct {
 	Ignored    bool
 }
 
-// Tri is a two-valued filter that absent leaves open.
+// Tri is a 1-or-0 filter that absent leaves open.
 type Tri int8
 
 // The Tri values.
@@ -251,9 +251,9 @@ type facet struct {
 	values []string
 }
 
-// TriOf is the filter value v, 1 or 0 or true or false, as a Tri.
-func TriOf(v string) Tri {
-	if v == "1" || v == "true" {
+// TriOf is on as a Tri.
+func TriOf(on bool) Tri {
+	if on {
 		return Yes
 	}
 	return No
@@ -270,8 +270,8 @@ var facets = []facet{
 			q.Seen, q.SeenGroups = SeenGroups, []string{v}
 		}
 	}},
-	{group: FacetSpecial, values: []string{"1", "0"}, set: func(q *Query, v string) { q.Special = TriOf(v) }},
-	{group: FacetMonitored, values: []string{"true", "false"}, set: func(q *Query, v string) { q.Monitored = TriOf(v) }},
+	{group: FacetSpecial, values: []string{"1", "0"}, set: func(q *Query, v string) { q.Special = TriOf(v == "1") }},
+	{group: FacetMonitored, values: []string{"1", "0"}, set: func(q *Query, v string) { q.Monitored = TriOf(v == "1") }},
 	{group: FacetIgnored, values: []string{"1"}, set: func(q *Query, _ string) { q.Ignored = true }},
 	{group: FacetDismissed, values: []string{"1"}, set: func(q *Query, _ string) { q.Dismissed = true }},
 	{group: FacetHidden, values: []string{"1"}, set: func(q *Query, _ string) { q.Hidden = true }},

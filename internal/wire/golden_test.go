@@ -140,7 +140,7 @@ var goldens = map[string]any{
 			Arr:       map[wire.Arr]wire.Count{"sonarr": 30, "radarr": 11},
 			Seen:      map[wire.SeenFilter]wire.Count{"new": 4, "changed": 6},
 			Special:   map[wire.Flag]wire.Count{"1": 2, "0": 39},
-			Monitored: map[wire.Switch]wire.Count{wire.SwitchOn: 1, wire.SwitchOff: 0},
+			Monitored: map[wire.Flag]wire.Count{wire.FlagOn: 1, wire.FlagOff: 0},
 			Ignored:   map[wire.Only]wire.Count{"1": 0},
 			Dismissed: map[wire.Only]wire.Count{"1": 1},
 			Hidden:    map[wire.Only]wire.Count{"1": 14},

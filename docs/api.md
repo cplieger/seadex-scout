@@ -88,7 +88,7 @@ The activity log's `kind` takes `pass` or `grab`, one `kind=` per kind, in any o
 | `q` | text matched against titles, alt titles and release groups, or an exact AniList id | no text filter |
 | `arr`, `verdict`, `action` | one code per parameter | any |
 | `special` | `1` or `0` | any |
-| `monitored` | `true` or `false`; neither lists a copy whose `monitored` is absent | any |
+| `monitored` | `1` or `0`; neither lists a copy whose `monitored` is absent | any |
 | `ignored`, `dismissed` | `1`: only the copies of ignored entries, or only the copies with a dismissal in force | listed, and left out of every `need` group and of `seen=new` |
 | `hidden` | `1`: only the copies the matcher hides | left out |
 | `changes` | a `seq` a settings or override save answered: the copies that save changed and no later write changed again | no such filter |

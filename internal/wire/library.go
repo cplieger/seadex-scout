@@ -118,21 +118,6 @@ func (Flag) Values() []string { return []string{string(FlagOn), string(FlagOff)}
 // Bytes bounds a Flag for the generated decoder and the binder.
 func (Flag) Bytes() (lo, hi int) { return 1, 1 }
 
-// Switch is a true-or-false filter on what an arr has a switch for.
-type Switch string
-
-// Switch values.
-const (
-	SwitchOn  Switch = "true"
-	SwitchOff Switch = "false"
-)
-
-// Values lists the Switch members in wire order.
-func (Switch) Values() []string { return []string{string(SwitchOn), string(SwitchOff)} }
-
-// Bytes bounds a Switch for the generated decoder and the binder.
-func (Switch) Bytes() (lo, hi int) { return 4, 5 }
-
 // Only is a filter whose one value, 1, lists only the copies it names.
 type Only string
 
@@ -185,7 +170,7 @@ type LibraryFilters struct {
 	Q         *SearchText    `json:"q,omitempty"`
 	Alt       *Flag          `json:"alt,omitempty"`
 	Special   *Flag          `json:"special,omitempty"`
-	Monitored *Switch        `json:"monitored,omitempty"`
+	Monitored *Flag          `json:"monitored,omitempty"`
 	Ignored   *Only          `json:"ignored,omitempty"`
 	Dismissed *Only          `json:"dismissed,omitempty"`
 	Hidden    *Only          `json:"hidden,omitempty"`
@@ -280,7 +265,7 @@ type LibraryFacets struct {
 	Arr       map[Arr]Count        `json:"arr"`
 	Seen      map[SeenFilter]Count `json:"seen"`
 	Special   map[Flag]Count       `json:"special"`
-	Monitored map[Switch]Count     `json:"monitored"`
+	Monitored map[Flag]Count       `json:"monitored"`
 	Ignored   map[Only]Count       `json:"ignored"`
 	Dismissed map[Only]Count       `json:"dismissed"`
 	Hidden    map[Only]Count       `json:"hidden"`

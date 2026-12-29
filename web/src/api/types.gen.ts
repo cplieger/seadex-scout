@@ -106,8 +106,6 @@ export type SinceMark = "mark";
 
 export type StartKind = "tick" | "reconcile" | "reevaluate";
 
-export type Switch = "true" | "false";
-
 export type TagState = "in_use" | "not_in_seadex";
 
 export type TrackerFilter = "nyaa" | "ab";
@@ -170,7 +168,6 @@ export const ENUM_VALUES = {
   SeenFilter: ["new", "changed", "resolved", "verdict", "cleared", "added", "hidden", "kept"],
   SinceMark: ["mark"],
   StartKind: ["tick", "reconcile", "reevaluate"],
-  Switch: ["true", "false"],
   TagState: ["in_use", "not_in_seadex"],
   TrackerFilter: ["nyaa", "ab"],
   UnreachableCause: ["dns", "refused", "reset", "tls", "unknown"],
@@ -1145,7 +1142,7 @@ export interface LibraryCountsQuery {
   q?: string;
   alt?: Flag;
   special?: Flag;
-  monitored?: Switch;
+  monitored?: Flag;
   ignored?: Only;
   dismissed?: Only;
   hidden?: Only;
@@ -1168,7 +1165,7 @@ export interface LibraryExportQuery {
   q?: string;
   alt?: Flag;
   special?: Flag;
-  monitored?: Switch;
+  monitored?: Flag;
   ignored?: Only;
   dismissed?: Only;
   hidden?: Only;
@@ -1206,7 +1203,7 @@ export interface LibraryQuery {
   q?: string;
   alt?: Flag;
   special?: Flag;
-  monitored?: Switch;
+  monitored?: Flag;
   ignored?: Only;
   dismissed?: Only;
   hidden?: Only;

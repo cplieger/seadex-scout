@@ -4548,13 +4548,6 @@
         ],
         "type": "object"
       },
-      "Switch": {
-        "enum": [
-          "true",
-          "false"
-        ],
-        "type": "string"
-      },
       "Tag": {
         "additionalProperties": true,
         "properties": {
@@ -15633,7 +15626,7 @@
             "name": "monitored",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/Switch"
+              "$ref": "#/components/schemas/Flag"
             }
           },
           {
@@ -16550,7 +16543,7 @@
             "name": "monitored",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/Switch"
+              "$ref": "#/components/schemas/Flag"
             }
           },
           {
@@ -17457,7 +17450,7 @@
             "name": "monitored",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/Switch"
+              "$ref": "#/components/schemas/Flag"
             }
           },
           {

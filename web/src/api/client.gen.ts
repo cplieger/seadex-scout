@@ -5,7 +5,7 @@ import type { ClientResult, EndpointSpec } from "@cplieger/reactive/fetch";
 import { ifMatchHeader } from "@cplieger/httpwire";
 import { checkCount, checkUnique } from "./validators.gen.js";
 import { decodeActivity, decodeArrTags, decodeBootstrap, decodeConnectionCheck, decodeDismissal, decodeDismissalBulkResult, decodeEntry, decodeEntryChecked, decodeFeed, decodeFeedKey, decodeFeedKeyCreated, decodeFeedKeys, decodeHealth, decodeHealthDetail, decodeIgnoreSaved, decodeLastSeen, decodeLibrary, decodeLibraryCounts, decodeOverridePreview, decodeOverrideRemoved, decodeOverrideSaved, decodeOverrides, decodeOverridesImported, decodePassCancelled, decodePassStarted, decodeReleases, decodeSettings, decodeSettingsSaved, decodeStoreVerify, decodeTags } from "./decoders.gen.js";
-import type { Action, Activity, ActivityFilter, Arr, ArrTags, Bootstrap, ConnectionCheck, ConnectionTest, Dismissal, DismissalBulkClear, DismissalBulkResult, DismissalBulkSet, DismissalSet, DisplaySettingsInput, Entry, EntryChecked, ExportFormat, Feed, FeedKey, FeedKeyCreated, FeedKeyName, FeedKeys, Flag, Health, HealthDetail, IgnoreSaved, LastSeen, LastSeenSet, LastSeenUndo, Library, LibraryCounts, LibraryFilter, LibrarySort, LogLevelSet, NeedFilter, Only, OverrideBody, OverridePreview, OverrideRemoved, OverrideSaved, Overrides, OverridesImport, OverridesImported, PassCancelled, PassStart, PassStarted, ReleaseStatus, Releases, SeaDexFilter, SeenFilter, Settings, SettingsSave, SettingsSaved, SinceMark, StoreVerify, Switch, Tags, TrackerFilter, Verdict } from "./types.gen.js";
+import type { Action, Activity, ActivityFilter, Arr, ArrTags, Bootstrap, ConnectionCheck, ConnectionTest, Dismissal, DismissalBulkClear, DismissalBulkResult, DismissalBulkSet, DismissalSet, DisplaySettingsInput, Entry, EntryChecked, ExportFormat, Feed, FeedKey, FeedKeyCreated, FeedKeyName, FeedKeys, Flag, Health, HealthDetail, IgnoreSaved, LastSeen, LastSeenSet, LastSeenUndo, Library, LibraryCounts, LibraryFilter, LibrarySort, LogLevelSet, NeedFilter, Only, OverrideBody, OverridePreview, OverrideRemoved, OverrideSaved, Overrides, OverridesImport, OverridesImported, PassCancelled, PassStart, PassStarted, ReleaseStatus, Releases, SeaDexFilter, SeenFilter, Settings, SettingsSave, SettingsSaved, SinceMark, StoreVerify, Tags, TrackerFilter, Verdict } from "./types.gen.js";
 
 /** Options of every generated client function, which it hands the transport unchanged: key is a Keyed row's Idempotency-Key, expect the Account-Expect value. */
 export interface ClientOpts {
@@ -1261,7 +1261,7 @@ export interface LibraryCountsArgs {
   readonly q?: string;
   readonly alt?: Flag;
   readonly special?: Flag;
-  readonly monitored?: Switch;
+  readonly monitored?: Flag;
   readonly ignored?: Only;
   readonly dismissed?: Only;
   readonly hidden?: Only;
@@ -1347,7 +1347,7 @@ export interface LibraryExportArgs {
   readonly q?: string;
   readonly alt?: Flag;
   readonly special?: Flag;
-  readonly monitored?: Switch;
+  readonly monitored?: Flag;
   readonly ignored?: Only;
   readonly dismissed?: Only;
   readonly hidden?: Only;
@@ -1431,7 +1431,7 @@ export interface LibraryGetArgs {
   readonly q?: string;
   readonly alt?: Flag;
   readonly special?: Flag;
-  readonly monitored?: Switch;
+  readonly monitored?: Flag;
   readonly ignored?: Only;
   readonly dismissed?: Only;
   readonly hidden?: Only;
@@ -2583,4 +2583,4 @@ export const LOGGED_SOURCES = [] as const;
 export const CHANGES = {} as const;
 
 /** The wire version of this client's document, which the transport compares with each answer's Wire-Version. */
-export const WIRE_VERSION = "2117b3059a883ba3";
+export const WIRE_VERSION = "0680fc890431e260";

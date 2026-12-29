@@ -117,18 +117,18 @@ func TestLibraryGetRefusals(t *testing.T) {
 	seedCopies(t, f, []libCopy{upgrade(1, "Alpha")})
 	for _, query := range []string{
 		"foo=1", "need=nope", "verdict=bogus", "arr=lidarr", "seen=later", "sort=size:sideways", "special=2",
-		"batch=1", "page=2", "limit=0", "limit=201", "monitored=1", "monitored=yes", "monitored=true&monitored=false", "need=upgrade,manual",
+		"batch=1", "page=2", "limit=0", "limit=201", "monitored=true", "monitored=yes", "monitored=1&monitored=0", "need=upgrade,manual",
 		"format=csv", "with_hidden=1", "need=any&need=upgrade", "seen=new&seen=resolved", "seen=new&seen=changed",
 	} {
 		t.Run("library.get "+query, func(t *testing.T) { refusedAs(t, f, "/api/library?"+query, "bad_query") })
 	}
 	for _, query := range []string{
 		"", "format=xml", "format=csv&limit=10", "format=csv&cursor=abc", "with_hidden=1", "format=csv&with_hidden=2",
-		"format=csv&foo=1", "format=csv&need=nope", "format=csv&monitored=1",
+		"format=csv&foo=1", "format=csv&need=nope", "format=csv&monitored=true",
 	} {
 		t.Run("library.export "+query, func(t *testing.T) { refusedAs(t, f, "/api/library/export?"+query, "bad_query") })
 	}
-	for _, query := range []string{"foo=1", "limit=10", "cursor=abc", "sort=title", "format=csv", "need=nope", "monitored=1"} {
+	for _, query := range []string{"foo=1", "limit=10", "cursor=abc", "sort=title", "format=csv", "need=nope", "monitored=true"} {
 		t.Run("library.counts "+query, func(t *testing.T) { refusedAs(t, f, "/api/library/counts?"+query, "bad_query") })
 	}
 	refusedAs(t, f, "/api/library?cursor=garbage", "cursor_invalid")
@@ -461,7 +461,7 @@ func TestLibraryExport(t *testing.T) {
 // in a URL, reaches the query exportQueryOf answers.
 func TestExportQueryOfReadsEveryField(t *testing.T) {
 	values := map[string]string{
-		"q": "show", "alt": "1", "special": "0", "monitored": "false", "ignored": "1", "dismissed": "1", "hidden": "1",
+		"q": "show", "alt": "1", "special": "0", "monitored": "0", "ignored": "1", "dismissed": "1", "hidden": "1",
 		"changes": "7", "need": "upgrade", "seen": "resolved", "arr": "radarr", "verdict": "have_alt",
 		"action": "better_release", "sort": "-title", "with_hidden": "1", "format": "csv",
 	}

@@ -188,12 +188,12 @@ func TestHeldCopiesLeaveEveryNeedGroup(t *testing.T) {
 var facetValues = map[string][]string{
 	FacetNeed: NeedGroups, FacetVerdict: verdicts, FacetAction: actions, FacetArr: arrCodes,
 	FacetSeen:    append([]string{SeenNew, SeenChanged}, SinceGroups...),
-	FacetSpecial: {"1", "0"}, FacetMonitored: {"true", "false"},
+	FacetSpecial: {"1", "0"}, FacetMonitored: {"1", "0"},
 	FacetIgnored: {"1"}, FacetDismissed: {"1"}, FacetHidden: {"1"},
 }
 
 func tri(v string) Tri {
-	if v == "1" || v == "true" {
+	if v == "1" {
 		return Yes
 	}
 	return No
