@@ -3,7 +3,6 @@ package cycle
 import (
 	"context"
 	"log/slog"
-	"strings"
 
 	"github.com/cplieger/go/health/v2"
 )
@@ -29,10 +28,18 @@ func OutsideDaemon(path string) func(healthy bool) {
 
 // markerFaults raises health's WARN about a failed marker write to ERROR, the
 // level the shipped cycle-error alert reads: the fault does not clear by itself.
+// That line carries `effect`. A marker that could not be written from the start
+// carries `hint` beside it and stays a WARN, since the healthcheck then passes.
 type markerFaults struct{ slog.Handler }
 
 func (h markerFaults) Handle(ctx context.Context, r slog.Record) error {
-	if strings.HasPrefix(r.Message, "failed to ") {
+	effect, hint := false, false
+	r.Attrs(func(a slog.Attr) bool {
+		effect = effect || a.Key == "effect"
+		hint = hint || a.Key == "hint"
+		return true
+	})
+	if r.Level == slog.LevelWarn && effect && !hint {
 		r.Level = slog.LevelError
 	}
 	return h.Handler.Handle(ctx, r)

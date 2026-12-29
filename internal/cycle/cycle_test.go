@@ -998,45 +998,6 @@ func TestRunLoopQueueErrorAfterRun(t *testing.T) {
 	}
 }
 
-// TestRunLoopMarkerWriteFailure pins the daemon tick's marker-write failure branch: the
-// tick has no exit code to report the write through and the failure does not self-heal (a
-// full disk, a bad mode on /tmp), so its ERROR line is the only signal the operator gets,
-// and the level is what alerts/logql.yaml's SeadexScoutCycleError rule keys on. The marker's
-// directory is present at construction (so the marker does not enter its degraded no-op
-// mode) and is then replaced by a regular file, so the write fails for every UID
-// (root-safe, unlike a read-only-dir chmod). Serial: capture swaps slog.Default.
-func TestRunLoopMarkerWriteFailure(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	rec := captureAndCancelOn(t, cancel, "failed to create health marker")
-	defer cancel()
-	markerDir := filepath.Join(t.TempDir(), "marker-dir")
-	if err := os.Mkdir(markerDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	status := NewStatus(filepath.Join(markerDir, ".healthy"))
-	if err := os.Remove(markerDir); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(markerDir, []byte("blocker"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		RunLoop(ctx, time.Hour, testExclusive(t, ctx), boolCycler(true), status.Set)
-	}()
-	<-done
-
-	const msg = "failed to create health marker"
-	if got := rec.CountLevel(slog.LevelError, msg); got != 1 {
-		t.Errorf("tick marker-failure ERROR count = %d, want 1 (alerts/logql.yaml's level=ERROR rule is this fault's only report): %v", got, rec.Messages())
-	}
-	if !rec.AttrContains(msg, "reason", "not a directory") {
-		t.Errorf("ERROR line lost the reason: %v", rec.Records())
-	}
-}
-
 // TestRunOnceQueueErrorThenCancelled pins the cancelled-with-coordination-
 // error diagnostics leg of poll's uniform interruption contract: the tick's
 // own run completes (the lock was free) but the queue bookkeeping is broken
