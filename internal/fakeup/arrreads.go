@@ -3,10 +3,12 @@
 package fakeup
 
 import (
+	"cmp"
 	"encoding/json"
 	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"time"
 )
 
@@ -102,7 +104,7 @@ const (
 	radarrReads
 )
 
-// serve answers the arr watch's three reads; false leaves r to the caller.
+// serve answers the arr watch's reads and an item's history; false leaves r to the caller.
 func (a *ArrReads) serve(w http.ResponseWriter, r *http.Request, version string, wire readsWire) bool {
 	switch r.URL.Path {
 	case arrAPI + "queue/details":
@@ -117,6 +119,14 @@ func (a *ArrReads) serve(w http.ResponseWriter, r *http.Request, version string,
 		case !a.HistoryFailure.answer(w, version):
 			writeJSON(w, version, wire.history(a.History, since))
 		}
+	case arrAPI + "history/series", arrAPI + "history/movie":
+		item, err := strconv.Atoi(cmp.Or(r.URL.Query().Get("seriesId"), r.URL.Query().Get("movieId")))
+		switch {
+		case err != nil:
+			arrError(w, version, http.StatusBadRequest, "the item is not a number")
+		case !a.HistoryFailure.answer(w, version):
+			writeJSON(w, version, wire.history(a.ofItem(item), time.Time{}))
+		}
 	case arrAPI + "command":
 		if r.Method != http.MethodGet {
 			return false
@@ -128,6 +138,11 @@ func (a *ArrReads) serve(w http.ResponseWriter, r *http.Request, version string,
 		return false
 	}
 	return true
+}
+
+// ofItem is the history of one series or movie.
+func (a *ArrReads) ofItem(item int) []HistoryRecord {
+	return slices.DeleteFunc(slices.Clone(a.History), func(h HistoryRecord) bool { return h.SeriesID != item && h.MovieID != item })
 }
 
 // answer writes the failure when there is one; false means f is nil.

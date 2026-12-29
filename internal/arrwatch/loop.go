@@ -61,7 +61,7 @@ func (w *Watch) round(ctx context.Context, l *Loop) {
 	targets := l.Targets()
 	for _, arr := range []string{library.ArrSonarr, library.ArrRadarr} {
 		if !slices.ContainsFunc(targets, func(t Target) bool { return t.Name == arr }) {
-			w.heard(arr, nil)
+			w.heard(arr, heardQueue{}, nil)
 		}
 	}
 	var wg sync.WaitGroup

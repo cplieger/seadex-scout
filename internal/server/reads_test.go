@@ -1,6 +1,8 @@
 package server
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -340,6 +342,54 @@ func TestEntryRead(t *testing.T) {
 			t.Errorf("the copy's current grab = %+v, want sonarr-1 in progress", cur)
 		}
 	})
+}
+
+// TestEntryHistory: an entry lists what its arr's history knows, and its copy's
+// current grab stays the week's, as the Library shows it. An arr that does not
+// answer leaves the week's, or no record at all, and the list says so.
+func TestEntryHistory(t *testing.T) {
+	old := frierenGrab(9, readsT0.Add(-720*time.Hour))
+	old.State = grablog.Imported
+	for name, tc := range map[string]struct {
+		history     []grablog.Download
+		err         error
+		empty       bool
+		want        []string
+		unavailable bool
+	}{
+		"the whole history":                  {history: []grablog.Download{old, frierenGrab(3, readsT0)}, want: []string{"sonarr-3", "sonarr-9"}},
+		"an arr that does not answer":        {err: errors.New("no answer"), want: []string{"sonarr-3", "sonarr-2", "sonarr-1"}, unavailable: true},
+		"none that answers, and no record":   {err: errors.New("no answer"), empty: true, unavailable: true},
+		"an arr the watch lost in the while": {history: []grablog.Download{old}, empty: true, unavailable: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newReadsFixture(t)
+			seedLibrary(t, f)
+			if tc.empty {
+				f.rd.Grabs.Heard("sonarr", nil)
+			}
+			f.rd.History = func(_ context.Context, arr string, item int) ([]grablog.Download, error) {
+				if arr != "sonarr" || item != 501 {
+					t.Errorf("asked for %s's item %d, want sonarr's 501", arr, item)
+				}
+				return tc.history, tc.err
+			}
+			var e wire.Entry
+			if w := f.get(t, "/api/entries/154587", &e); w.Code != http.StatusOK || len(e.Grabs) != 1 {
+				t.Fatalf("the entry = %d, grabs %+v; want sonarr's list", w.Code, e.Grabs)
+			}
+			var ids []string
+			for _, g := range e.Grabs[0].Records {
+				ids = append(ids, g.ID)
+			}
+			if !slices.Equal(ids, tc.want) || e.Grabs[0].HistoryUnavailable != tc.unavailable {
+				t.Errorf("records %v, history unavailable %t; want %v and %t", ids, e.Grabs[0].HistoryUnavailable, tc.want, tc.unavailable)
+			}
+			if cur := e.Copies[0].Grab; !tc.empty && (cur == nil || cur.ID != "sonarr-1") {
+				t.Errorf("the copy's current grab = %+v, want the week's sonarr-1", cur)
+			}
+		})
+	}
 }
 
 // TestNoChangesRoute: every change kind is a signal whose view reads its own

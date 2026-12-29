@@ -410,3 +410,30 @@ func TestLapsed(t *testing.T) {
 		})
 	}
 }
+
+// A whole history takes the place of its item's week, leaves every other
+// item's, and an attempt still becomes one row with its download.
+func TestReadWithAWholeHistory(t *testing.T) {
+	f := newFixture(t)
+	f.answer(f.request(sonarr1, "asked"), accepted)
+	download := func(record, item int, guid string, at time.Time) grablog.Download {
+		return grablog.Download{RecordID: record, Item: item, GUID: guid, DownloadID: guid, Copy: sonarr1, State: grablog.Imported, At: at, GrabbedAt: at}
+	}
+	asked := download(3, 7, "asked", t0.Add(time.Minute))
+	f.log.Heard("sonarr", []grablog.Download{asked, download(2, 7, "week", t0), download(9, 8, "other", t0.Add(-time.Hour))})
+	whole := map[string]grablog.ItemHistory{"sonarr": {Item: 7, Downloads: []grablog.Download{asked, download(2, 7, "week", t0), download(1, 7, "old", t0.Add(-720*time.Hour))}}}
+	storetest.Read(t, f.st, func(r *store.ReadTx) error {
+		g, err := f.log.ReadWith(r, whole)
+		if err != nil {
+			return err
+		}
+		var got []string
+		for _, x := range g.OfCopy(sonarr1) {
+			got = append(got, x.ID+" "+string(x.Source))
+		}
+		if want := []string{"sonarr-3 ui", "sonarr-2 arr", "sonarr-9 arr", "sonarr-1 arr"}; !slices.Equal(got, want) {
+			t.Errorf("the grabs = %q, want %q", got, want)
+		}
+		return nil
+	})
+}

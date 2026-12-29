@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"log/slog"
 	"net/url"
 	"os"
 	"strconv"
@@ -41,11 +42,14 @@ type Store interface {
 // Reads is what the read endpoints answer from. Every field but Feed,
 // Held, Hosts, Deadline and Now must be set before a read is served.
 type Reads struct {
-	Store     Store
-	Inputs    *inputs.Tables
-	View      *view.Tables
-	Triage    *triage.Tables
-	Grabs     *grablog.Log
+	Store  Store
+	Inputs *inputs.Tables
+	View   *view.Tables
+	Triage *triage.Tables
+	Grabs  *grablog.Log
+	// History asks an arr for every download it knows of its item; nil asks
+	// nobody, as while no arr answers.
+	History   func(ctx context.Context, arr string, item int) ([]grablog.Download, error)
 	Runs      *passes.Tables
 	Settings  *settings.Tables
 	Overrides *overrides.Tables
@@ -197,6 +201,46 @@ var arrs = []wire.Arr{wire.ArrSonarr, wire.ArrRadarr}
 
 func (rd *Reads) entry(ctx context.Context, c httpwire.Call[wire.EntryParams, none, none, none]) (wire.Entry, error) {
 	id := int(c.Params.ALID)
+	whole, err := rd.histories(ctx, id)
+	if err != nil {
+		return wire.Entry{}, err
+	}
+	return rd.storedEntry(ctx, id, whole)
+}
+
+// histories asks the arr of each of id's copies, one after the other, for the
+// history of its item. An arr that does not answer has none.
+func (rd *Reads) histories(ctx context.Context, id int) (map[string]grablog.ItemHistory, error) {
+	var copies map[view.Key]view.Copy
+	err := rd.Store.View(ctx, func(r *store.ReadTx) (err error) {
+		copies, err = rd.View.Entry(r, id)
+		return err
+	})
+	out := map[string]grablog.ItemHistory{}
+	if err != nil || rd.History == nil {
+		return out, err
+	}
+	for k := range copies {
+		item := copies[k].Item
+		if item < 1 {
+			continue
+		}
+		ds, err := rd.History(ctx, k.Arr, item)
+		switch {
+		case ctx.Err() != nil:
+			return nil, ctx.Err()
+		case err != nil:
+			slog.Warn("an arr's history of an entry could not be read", "al_id", id, "arr", k.Arr, "error", err)
+		default:
+			out[k.Arr] = grablog.ItemHistory{Item: item, Downloads: ds}
+		}
+	}
+	return out, nil
+}
+
+// storedEntry is id as the store and the app's memory hold it, its copies'
+// grabs with whole's.
+func (rd *Reads) storedEntry(ctx context.Context, id int, whole map[string]grablog.ItemHistory) (wire.Entry, error) {
 	out := wire.Entry{
 		ALID: wire.ALID(id), Copies: []wire.Copy{}, Dismissals: []wire.Dismissal{}, Items: []wire.ArrItem{},
 		Grabs: []wire.CopyGrabs{}, ReportURL: reportURL(id),
@@ -208,6 +252,9 @@ func (rd *Reads) entry(ctx context.Context, c httpwire.Call[wire.EntryParams, no
 			return err
 		}
 		dismissed, err := rd.entryArrs(r, id, copies, &out)
+		if err == nil {
+			err = rd.entryGrabs(r, id, copies, whole, &out)
+		}
 		if err != nil {
 			return err
 		}
@@ -255,8 +302,36 @@ func (rd *Reads) entryDismissal(r *store.ReadTx, k view.Key, out *wire.Entry) (b
 	return true, nil
 }
 
-// entryCopy adds copy k to out with its arr item and its grabs, newest
-// first.
+// entryGrabs adds the grabs of each of id's copies to out, whole's among them.
+func (rd *Reads) entryGrabs(r *store.ReadTx, id int, copies map[view.Key]view.Copy, whole map[string]grablog.ItemHistory, out *wire.Entry) error {
+	grabs, err := rd.Grabs.ReadWith(r, whole)
+	if err != nil {
+		return err
+	}
+	red := rd.redactor()
+	for _, arr := range arrs {
+		k := view.Key{Arr: string(arr), AniListID: id}
+		c, held := copies[k]
+		if !held {
+			continue
+		}
+		_, answered := whole[k.Arr]
+		g := wire.CopyGrabs{Arr: arr, Records: []wire.GrabRecord{}}
+		// A copy of no arr item has no history to miss.
+		g.HistoryUnavailable = c.Item > 0 && (!answered || !grabs.Heard(k.Arr))
+		of := grabs.OfCopy(k)
+		for i := range of {
+			g.Records = append(g.Records, projectGrab(red, &of[i]))
+		}
+		if len(of) > 0 || g.HistoryUnavailable {
+			out.Grabs = append(out.Grabs, g)
+		}
+	}
+	return nil
+}
+
+// entryCopy adds copy k to out with its current grab in grabs and its arr
+// item.
 func (rd *Reads) entryCopy(r *store.ReadTx, grabs *grablog.Grabs, k view.Key, c *view.Copy, out *wire.Entry) error {
 	wc, err := rd.copy(r, grabs, k, c)
 	if err != nil {
@@ -269,14 +344,6 @@ func (rd *Reads) entryCopy(r *store.ReadTx, grabs *grablog.Grabs, k view.Key, c 
 	}
 	if found {
 		out.Items = append(out.Items, projectItem(&it))
-	}
-	g := wire.CopyGrabs{Arr: wire.Arr(k.Arr), Records: []wire.GrabRecord{}}
-	of := grabs.OfCopy(k)
-	for i := range of {
-		g.Records = append(g.Records, projectGrab(rd.redactor(), &of[i]))
-	}
-	if len(g.Records) > 0 {
-		out.Grabs = append(out.Grabs, g)
 	}
 	return nil
 }

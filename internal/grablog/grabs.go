@@ -68,8 +68,27 @@ func (l *Log) Heard(arr string, ds []Download) (changed bool) {
 	return !read || !reflect.DeepEqual(old, ds)
 }
 
+// ItemHistory is every download an arr's history knows of its one item.
+type ItemHistory struct {
+	Downloads []Download
+	Item      int
+}
+
+// over is ds with h's downloads in place of its item's; the zero h leaves ds.
+func (h ItemHistory) over(ds []Download) []Download {
+	if h.Item == 0 {
+		return ds
+	}
+	kept := slices.DeleteFunc(slices.Clone(ds), func(d Download) bool { return d.Item == h.Item })
+	return append(kept, h.Downloads...)
+}
+
 // Read is the grabs as r and the arrs' last answers hold them.
-func (l *Log) Read(r *store.ReadTx) (*Grabs, error) {
+func (l *Log) Read(r *store.ReadTx) (*Grabs, error) { return l.ReadWith(r, nil) }
+
+// ReadWith is Read with whole, by arr, in place of the last week's grabs of
+// each one's item.
+func (l *Log) ReadWith(r *store.ReadTx, whole map[string]ItemHistory) (*Grabs, error) {
 	attempts, err := store.All(r, scanAttempt, selectAttempts+"order by id desc")
 	if err != nil {
 		return nil, err
@@ -79,6 +98,7 @@ func (l *Log) Read(r *store.ReadTx) (*Grabs, error) {
 	g := Grabs{heard: map[string]bool{}}
 	for arr, ds := range l.arrs {
 		g.heard[arr] = true
+		ds = whole[arr].over(ds)
 		for i := range ds {
 			g.all = append(g.all, grabOf(arr, &ds[i]))
 		}

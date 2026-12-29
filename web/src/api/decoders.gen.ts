@@ -362,6 +362,7 @@ export const decodeCopyGrabs: Decoder<CopyGrabs> = (v) => {
   const out: CopyGrabs = {
     arr: reqOneOf(o, "arr", ARRS, "$.copy_grabs"),
     records: own(o, "records") === null ? [] : decodeArray(own(o, "records"), decodeGrabRecord, "$.copy_grabs.records"),
+    history_unavailable: reqBool(o, "history_unavailable", "$.copy_grabs"),
   };
   return out;
 };

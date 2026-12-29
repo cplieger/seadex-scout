@@ -622,6 +622,9 @@ func compose(ctx context.Context, d *composeDeps) (composed, *store.OpenError, e
 	reads := newReads(&d.schema, db.db, &readSources{
 		feed: bi.feed, requests: bi.facts, held: secrets, deadline: deadline, work: ex.Work, gates: gr.read, now: d.clock.Now, build: d.open.Build,
 	})
+	reads.History = func(ctx context.Context, arr string, item int) ([]grablog.Download, error) {
+		return c.watch.ItemHistory(ctx, fetch.watched(), arr, item)
+	}
 	if err = watchMetrics(metrics, &d.schema, db.db, bi.facts, gr.keysOff, d.clock.Now); err != nil {
 		b.cleanup()
 		bi.cleanup()

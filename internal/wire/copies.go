@@ -139,9 +139,9 @@ type Dismissal struct {
 	ALID       ALID      `json:"al_id"`
 }
 
-// GrabRecord is one grab of the last week as its arr's history and queue
-// show it, or an attempt of the web UI the arr shows no grab of. At is when
-// it got into State, absent for an older download the queue still lists.
+// GrabRecord is one grab as its arr's history and queue show it, or an attempt
+// of the web UI the arr shows no grab of. At is when it got into State, absent
+// for a download older than a week that only the queue was asked for.
 // Progress is the downloaded percentage. Failure is the classified arr
 // failure an attempt's answer was chosen from. Message, StepMessage and
 // Rejections are the arr's words: how the download ended, what its queue says
@@ -166,10 +166,13 @@ type GrabRecord struct {
 	InProgress  bool        `json:"in_progress"`
 }
 
-// CopyGrabs is one copy's grabs, newest first.
+// CopyGrabs is one copy's grabs, newest first: every one its arr's history
+// knows, with the web UI's own of the last week. HistoryUnavailable says that
+// the arr did not answer, so the records are only what the app knows itself.
 type CopyGrabs struct {
-	Arr     Arr          `json:"arr"`
-	Records []GrabRecord `json:"records"`
+	Arr                Arr          `json:"arr"`
+	Records            []GrabRecord `json:"records"`
+	HistoryUnavailable bool         `json:"history_unavailable"`
 }
 
 // SeaDexRecord is SeaDex's own record of an entry: its notes, its

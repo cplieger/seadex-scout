@@ -538,10 +538,15 @@ export interface CopyDismissal {
   held_groups: string[];
 }
 
-/** CopyGrabs is one copy's grabs, newest first. */
+/**
+ * CopyGrabs is one copy's grabs, newest first: every one its arr's history
+ * knows, with the web UI's own of the last week. HistoryUnavailable says that
+ * the arr did not answer, so the records are only what the app knows itself.
+ */
 export interface CopyGrabs {
   arr: Arr;
   records: GrabRecord[];
+  history_unavailable: boolean;
 }
 
 /**
@@ -976,9 +981,9 @@ export interface GateState {
 }
 
 /**
- * GrabRecord is one grab of the last week as its arr's history and queue
- * show it, or an attempt of the web UI the arr shows no grab of. At is when
- * it got into State, absent for an older download the queue still lists.
+ * GrabRecord is one grab as its arr's history and queue show it, or an attempt
+ * of the web UI the arr shows no grab of. At is when it got into State, absent
+ * for a download older than a week that only the queue was asked for.
  * Progress is the downloaded percentage. Failure is the classified arr
  * failure an attempt's answer was chosen from. Message, StepMessage and
  * Rejections are the arr's words: how the download ended, what its queue says

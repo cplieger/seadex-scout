@@ -43,6 +43,8 @@ const (
 const (
 	queueRead    = "/queue/details"
 	historyRead  = "/history/since"
+	seriesRead   = "/history/series"
+	movieRead    = "/history/movie"
 	episodesRead = "/episode"
 )
 
@@ -171,6 +173,8 @@ func (a *arrFake) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		body = a.queueBody()
 	case episodesRead:
 		body = a.episodesBody()
+	case seriesRead, movieRead:
+		body = a.historyBody(time.Time{})
 	case historyRead:
 		since, err := time.Parse(time.RFC3339, r.URL.Query().Get("date"))
 		if err != nil {

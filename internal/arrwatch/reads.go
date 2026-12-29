@@ -21,6 +21,8 @@ import (
 type Arr interface {
 	Queue(ctx context.Context) ([]grablog.QueueItem, error)
 	History(ctx context.Context, since time.Time) ([]grablog.HistoryRecord, error)
+	// ItemHistory is the whole history of one series or movie.
+	ItemHistory(ctx context.Context, item int) ([]grablog.HistoryRecord, error)
 }
 
 // episodeReader is the extra read a Sonarr gives: its episode ids' season
@@ -68,6 +70,15 @@ func gated[T any](ctx context.Context, b *callgate.Binding, fn func(context.Cont
 	return v, err
 }
 
+// asked is fn as one call on b that a person waits for, bounded by itemTimeout.
+func asked[T any](ctx context.Context, b *callgate.Binding, fn func(context.Context) (T, error)) (T, error) {
+	v, _, err := callgate.ReadSource(ctx, itemTimeout, b, func(ctx context.Context) (T, bool, error) {
+		v, err := fn(ctx)
+		return v, err == nil, err
+	})
+	return v, err
+}
+
 // Sonarr is the watch's reads of c, either Sonarr wire, each a call on b,
 // the binding of c's key on the arr's gate.
 func Sonarr(c *sonarr.Client, b *callgate.Binding) Arr { return sonarrReads{c: c, b: b} }
@@ -102,9 +113,17 @@ func (s sonarrReads) History(ctx context.Context, since time.Time) ([]grablog.Hi
 	recs, err := gated(ctx, s.b, func(ctx context.Context) ([]sonarr.HistoryRecord, error) {
 		return s.c.HistorySince(ctx, since, slices.Collect(maps.Keys(sonarrEvents))...)
 	})
-	if err != nil {
-		return nil, err
-	}
+	return sonarrRecords(recs), err
+}
+
+func (s sonarrReads) ItemHistory(ctx context.Context, series int) ([]grablog.HistoryRecord, error) {
+	recs, err := asked(ctx, s.b, func(ctx context.Context) ([]sonarr.HistoryRecord, error) {
+		return s.c.HistoryForSeries(ctx, series, slices.Collect(maps.Keys(sonarrEvents))...)
+	})
+	return sonarrRecords(recs), err
+}
+
+func sonarrRecords(recs []sonarr.HistoryRecord) []grablog.HistoryRecord {
 	out := make([]grablog.HistoryRecord, 0, len(recs))
 	for i := range recs {
 		h := &recs[i]
@@ -113,7 +132,7 @@ func (s sonarrReads) History(ctx context.Context, since time.Time) ([]grablog.Hi
 			Message: h.Message, Event: sonarrEvents[h.EventType], ID: h.ID, Item: h.SeriesID, Episode: h.EpisodeID,
 		})
 	}
-	return out, nil
+	return out
 }
 
 func (s sonarrReads) Episodes(ctx context.Context, series int) (map[int]view.Episode, error) {
@@ -159,9 +178,17 @@ func (r radarrReads) History(ctx context.Context, since time.Time) ([]grablog.Hi
 	recs, err := gated(ctx, r.b, func(ctx context.Context) ([]radarr.HistoryRecord, error) {
 		return r.c.HistorySince(ctx, since, slices.Collect(maps.Keys(radarrEvents))...)
 	})
-	if err != nil {
-		return nil, err
-	}
+	return radarrRecords(recs), err
+}
+
+func (r radarrReads) ItemHistory(ctx context.Context, movie int) ([]grablog.HistoryRecord, error) {
+	recs, err := asked(ctx, r.b, func(ctx context.Context) ([]radarr.HistoryRecord, error) {
+		return r.c.HistoryForMovie(ctx, movie, slices.Collect(maps.Keys(radarrEvents))...)
+	})
+	return radarrRecords(recs), err
+}
+
+func radarrRecords(recs []radarr.HistoryRecord) []grablog.HistoryRecord {
 	out := make([]grablog.HistoryRecord, 0, len(recs))
 	for i := range recs {
 		h := &recs[i]
@@ -170,5 +197,5 @@ func (r radarrReads) History(ctx context.Context, since time.Time) ([]grablog.Hi
 			Message: h.Message, Event: radarrEvents[h.EventType], ID: h.ID, Item: h.MovieID,
 		})
 	}
-	return out, nil
+	return out
 }

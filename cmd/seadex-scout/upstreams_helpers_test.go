@@ -161,6 +161,8 @@ type fakeMovie struct {
 type arrReads struct {
 	queue   []fakeDownload
 	history []fakeHistory
+	// itemStatus, when set, answers the history of one item with that status.
+	itemStatus int
 }
 
 // fakeDownload is one download an arr's queue lists, of Item (a series or a
@@ -521,6 +523,23 @@ func (u *upstreamFakes) setReads(arr string, queue []fakeDownload, history ...fa
 		u.reads = map[string]*arrReads{}
 	}
 	u.reads[arr] = &arrReads{queue: slices.Clone(queue), history: slices.Clone(history)}
+}
+
+// failItemHistory makes the named arr fake answer the history of one item with
+// status; 0 answers it again.
+func (u *upstreamFakes) failItemHistory(arr string, status int) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.reads[arr].itemStatus = status
+}
+
+func (u *upstreamFakes) historyFailure(arr string) int {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.reads[arr] == nil {
+		return 0
+	}
+	return u.reads[arr].itemStatus
 }
 
 // addHistory appends history to the named arr fake's history.
@@ -1072,7 +1091,19 @@ func (u *upstreamFakes) serveReads(w http.ResponseWriter, r *http.Request, arr, 
 			http.Error(w, "date is not a date", http.StatusBadRequest)
 			return true
 		}
-		body = u.historyBody(arr, since)
+		body = u.historyBody(arr, since, 0)
+	case prefix + "/history/series", prefix + "/history/movie":
+		item, err := strconv.Atoi(cmp.Or(r.URL.Query().Get("seriesId"), r.URL.Query().Get("movieId")))
+		if err != nil {
+			http.Error(w, "the item is not a number", http.StatusBadRequest)
+			return true
+		}
+		if code := u.historyFailure(arr); code != 0 {
+			w.Header().Set("X-Application-Version", version)
+			http.Error(w, "{}", code)
+			return true
+		}
+		body = u.historyBody(arr, time.Time{}, item)
 	case prefix + "/command":
 		if r.Method != http.MethodGet {
 			return false
@@ -1142,8 +1173,9 @@ func (u *upstreamFakes) queueBody(arr string) []map[string]any {
 
 // historyBody is the named arr's records dated at or after since, in date
 // order, keeping the fixture's order between records of one date, as the
-// arrs' history/since answers.
-func (u *upstreamFakes) historyBody(arr string, since time.Time) []map[string]any {
+// arrs' history/since answers, and with item those of it alone, as their
+// history of a series or a movie does.
+func (u *upstreamFakes) historyBody(arr string, since time.Time, item int) []map[string]any {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	out := []map[string]any{}
@@ -1151,7 +1183,7 @@ func (u *upstreamFakes) historyBody(arr string, since time.Time) []map[string]an
 	if reads == nil {
 		return out
 	}
-	kept := slices.DeleteFunc(slices.Clone(reads.history), func(h fakeHistory) bool { return h.Date.Before(since) })
+	kept := slices.DeleteFunc(slices.Clone(reads.history), func(h fakeHistory) bool { return h.Date.Before(since) || item != 0 && h.Item != item })
 	slices.SortStableFunc(kept, func(a, b fakeHistory) int { return a.Date.Compare(b.Date) })
 	for _, h := range kept {
 		data := map[string]string{}

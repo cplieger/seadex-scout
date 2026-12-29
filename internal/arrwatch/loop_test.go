@@ -28,6 +28,10 @@ func (a slowArr) wait(ctx context.Context) error {
 
 func (a slowArr) Queue(ctx context.Context) ([]grablog.QueueItem, error) { return nil, a.wait(ctx) }
 
+func (a slowArr) ItemHistory(ctx context.Context, _ int) ([]grablog.HistoryRecord, error) {
+	return nil, a.wait(ctx)
+}
+
 func (a slowArr) History(ctx context.Context, _ time.Time) ([]grablog.HistoryRecord, error) {
 	return nil, a.wait(ctx)
 }
@@ -216,6 +220,10 @@ type countingArr struct{ rounds int }
 
 func (a *countingArr) Queue(context.Context) ([]grablog.QueueItem, error) {
 	a.rounds++
+	return nil, nil
+}
+
+func (*countingArr) ItemHistory(context.Context, int) ([]grablog.HistoryRecord, error) {
 	return nil, nil
 }
 

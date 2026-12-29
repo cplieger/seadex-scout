@@ -27,10 +27,10 @@ type verifyRoute struct {
 }
 
 func (vr *verifyRoute) verify(ctx context.Context, c httpwire.Call[wire.EntryParams, none, none, none]) (wire.EntryChecked, error) {
-	if _, err := vr.rd.entry(ctx, c); err != nil {
+	id := int(c.Params.ALID)
+	if _, err := vr.rd.storedEntry(ctx, id, nil); err != nil {
 		return wire.EntryChecked{}, err
 	}
-	id := int(c.Params.ALID)
 	checks, err := vr.check.VerifyEntry(ctx, id)
 	if err != nil {
 		return wire.EntryChecked{}, err

@@ -75,6 +75,9 @@ func TestArrReadsServeTheRealClients(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(gotQueue, wantQueue) {
 			t.Errorf("Queue = %+v, %v\nwant %+v", gotQueue, err, wantQueue)
 		}
+		if got, err := c.HistoryForSeries(t.Context(), 7); err != nil || len(got) != 3 || got[0].ID != 9 {
+			t.Errorf("HistoryForSeries = %+v, %v; want series 7's three records", got, err)
+		}
 		gotHistory, err := c.HistorySince(t.Context(), watchAt)
 		wantHistory := []sonarr.HistoryRecord{
 			{
@@ -114,6 +117,9 @@ func TestArrReadsServeTheRealClients(t *testing.T) {
 		}
 		if err != nil || !reflect.DeepEqual(gotQueue, wantQueue) {
 			t.Errorf("Queue = %+v, %v\nwant %+v", gotQueue, err, wantQueue)
+		}
+		if got, err := c.HistoryForMovie(t.Context(), 9); err != nil || len(got) != 3 || got[0].ID != 9 {
+			t.Errorf("HistoryForMovie = %+v, %v; want movie 9's three records", got, err)
 		}
 		gotHistory, err := c.HistorySince(t.Context(), watchAt)
 		wantHistory := []radarr.HistoryRecord{

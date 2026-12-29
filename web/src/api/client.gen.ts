@@ -514,7 +514,7 @@ export type EntriesGetFieldCode = EntriesGetError | "malformed" | "required" | "
 /**
  * One AniList entry
  *
- * The entry's copies (hidden ones included), dismissals, SeaDex record, mapping, arr items, override and each copy's grabs of the last week. 404 not_found when nothing the store holds names the id.
+ * The entry's copies (hidden ones included), dismissals, SeaDex record, mapping, arr items, override and each copy's grabs, newest first: every one its arr's history knows of the title, asked for on each read with 10 seconds per arr, and the web UI's own of the last week. history_unavailable says that the arr did not answer, so the list holds what the app knows itself. 404 not_found when nothing the store holds names the id.
  */
 export const entriesGetEndpoint = {
   name: "entries.get",
@@ -547,7 +547,7 @@ export const entriesGetEndpoint = {
 /**
  * One AniList entry
  *
- * The entry's copies (hidden ones included), dismissals, SeaDex record, mapping, arr items, override and each copy's grabs of the last week. 404 not_found when nothing the store holds names the id.
+ * The entry's copies (hidden ones included), dismissals, SeaDex record, mapping, arr items, override and each copy's grabs, newest first: every one its arr's history knows of the title, asked for on each read with 10 seconds per arr, and the web UI's own of the last week. history_unavailable says that the arr did not answer, so the list holds what the app knows itself. 404 not_found when nothing the store holds names the id.
  */
 export function entriesGet(args: EntriesGetArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<Entry, EntriesGetError, 200>> {
   return noDetail(clientRequest<Entry, EntriesGetError, 200>(buildSpec(() => entriesGetEndpoint.request(args)), entriesGetEndpoint.decode, opts));
@@ -2639,4 +2639,4 @@ export const LOGGED_SOURCES = [] as const;
 export const CHANGES = {} as const;
 
 /** The wire version of this client's document, which the transport compares with each answer's Wire-Version. */
-export const WIRE_VERSION = "3db6694fc8f1836c";
+export const WIRE_VERSION = "4c59fa9c04b1d243";

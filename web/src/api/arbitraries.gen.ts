@@ -541,8 +541,9 @@ const arbModel = fc.letrec<{
     {
       arr: arbArr,
       records: fc.array(tie("GrabRecord"), { maxLength: 2, size: "small", depthIdentifier: "wiregen" }),
+      history_unavailable: fc.boolean(),
     },
-    { requiredKeys: ["arr", "records"] },
+    { requiredKeys: ["arr", "records", "history_unavailable"] },
   ),
   CopyJudgement: fc.record(
     {

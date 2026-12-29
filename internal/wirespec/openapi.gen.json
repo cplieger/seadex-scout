@@ -1226,6 +1226,9 @@
           "arr": {
             "$ref": "#/components/schemas/Arr"
           },
+          "history_unavailable": {
+            "type": "boolean"
+          },
           "records": {
             "items": {
               "$ref": "#/components/schemas/GrabRecord"
@@ -1238,7 +1241,8 @@
         },
         "required": [
           "arr",
-          "records"
+          "records",
+          "history_unavailable"
         ],
         "type": "object"
       },
@@ -7130,7 +7134,7 @@
     },
     "/api/entries/{al_id}": {
       "get": {
-        "description": "The entry's copies (hidden ones included), dismissals, SeaDex record, mapping, arr items, override and each copy's grabs of the last week. 404 not_found when nothing the store holds names the id.",
+        "description": "The entry's copies (hidden ones included), dismissals, SeaDex record, mapping, arr items, override and each copy's grabs, newest first: every one its arr's history knows of the title, asked for on each read with 10 seconds per arr, and the web UI's own of the last week. history_unavailable says that the arr did not answer, so the list holds what the app knows itself. 404 not_found when nothing the store holds names the id.",
         "operationId": "entries.get",
         "parameters": [
           {
