@@ -24,6 +24,7 @@ import (
 	"unicode"
 
 	"github.com/cplieger/go/filesafe"
+	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/scheduler/v3"
 	"github.com/cplieger/go/slogx"
 	"github.com/cplieger/go/urlform"
@@ -949,7 +950,7 @@ func (c *Config) warnTorznabURLCredentials() {
 const arrKeyAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-"
 
 // validateArrPair rejects a half-configured enabled arr (a URL with no key, or a URL
-// that is not an absolute http(s) URL with a host), and gates the arr's API key on its
+// the arr client cannot join its paths to), and gates the arr's API key on its
 // FORMAT: the shared wellFormedCredential rule via checkAPIKeyShape, then
 // arrKeyAlphabet, then a warn-only note when the value is not the 32-hex shape the arrs
 // generate. Every key it accepts is one the arr client accepts.
@@ -971,30 +972,28 @@ func validateArrPair(name, rawURL, key string) error {
 			"a key you set yourself must use only those characters", name)
 	}
 	warnUnexpectedAPIKeyShape(name+".api_key", key)
-	if err := validateHTTPURL(name+".url", rawURL); err != nil {
+	// The arr client reads its address by the same call, so what passes here
+	// cannot fail there, where nothing would name the field.
+	_, err := httpclient.ParseBaseURL(rawURL, httpclient.AllowPlaintext(true))
+	refused, ok := errors.AsType[*httpclient.BaseURLError](err)
+	switch {
+	case !ok:
 		return err
+	case refused.Reason == httpclient.BaseURLUserInfo:
+		return fmt.Errorf("%s.url must not contain a user name or password. Write it without the part "+
+			"before the @, such as http://%s:%s. The API key in %s.api_key is all the arr needs", name, name, arrPort[name], name)
 	}
-	// arrapi's constructor refuses a base URL holding '?', a bare trailing one
-	// included; rejecting it here names the field and the rule.
-	// validateHTTPURL parsed this same string above.
-	u, _ := url.Parse(rawURL)
-	if u.RawQuery != "" || u.ForceQuery {
-		return fmt.Errorf("%s.url must not contain a query", name)
-	}
-	// arrapi's constructor also refuses a base URL with a user name or
-	// password; the arr API authenticates by the API key alone.
-	if u.User != nil {
-		return fmt.Errorf("%s.url must not contain a user name or password; "+
-			"the API key in %s.api_key is all the arr needs", name, name)
-	}
-	return nil
+	return fmt.Errorf("%s.url is not a usable address: %s", name, refused.Advice())
 }
+
+// arrPort is each arr's default port, for the example an error gives.
+var arrPort = map[string]string{"sonarr": "8989", "radarr": "7878"}
 
 // --- URL helpers ---
 
 // validateHTTPURL rejects a non-empty rawURL that is not an absolute http(s) URL with
 // a host; an empty rawURL passes (the caller decides whether the field is required).
-// Shared by the arr-pair and indexer Torznab-URL validators.
+// Shared by the public_url and indexer Torznab-URL validators.
 func validateHTTPURL(name, rawURL string) error {
 	if rawURL == "" {
 		return nil

@@ -12,9 +12,10 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/cplieger/arrapi/v3"
-	"github.com/cplieger/arrapi/v3/radarr"
-	"github.com/cplieger/arrapi/v3/sonarr"
+	"github.com/cplieger/arrapi/v4"
+	"github.com/cplieger/arrapi/v4/radarr"
+	"github.com/cplieger/arrapi/v4/sonarr"
+	"github.com/cplieger/go/masked"
 	"github.com/cplieger/go/slogx/capture"
 )
 
@@ -24,7 +25,7 @@ const retryMsg = "library walk failed; retrying"
 // attempt, so a failure carries the chain production classifies.
 func pinError(t *testing.T, url string) error {
 	t.Helper()
-	c, err := sonarr.New(url, "test-key", sonarr.WithMaxAttempts(1))
+	c, err := sonarr.New(url, masked.NewSecret("test-key"), sonarr.WithMaxAttempts(1))
 	if err != nil {
 		t.Fatalf("sonarr.New: %v", err)
 	}

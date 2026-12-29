@@ -10,16 +10,17 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/cplieger/arrapi/v3"
-	"github.com/cplieger/arrapi/v3/radarr"
-	"github.com/cplieger/arrapi/v3/sonarr"
-	"github.com/cplieger/go/httpclient"
+	"github.com/cplieger/arrapi/v4"
+	"github.com/cplieger/arrapi/v4/radarr"
+	"github.com/cplieger/arrapi/v4/sonarr"
+	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/seadex-scout/internal/library"
 	"github.com/cplieger/seadex-scout/internal/logattr"
 	"github.com/cplieger/seadex-scout/internal/release"
@@ -303,7 +304,7 @@ func (r *retrier) read(ctx context.Context, arr string, read func() (sideResult,
 		}
 		wait := r.waits[0]
 		r.waits = r.waits[1:]
-		r.log.Warn("library walk failed; retrying", "error", httpclient.LogSafeError(err), "arr", arr, "retry_in", wait.String())
+		r.log.Warn("library walk failed; retrying", "error", LogError(err), "arr", arr, "retry_in", wait.String())
 		timer := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
@@ -352,8 +353,26 @@ type walkSideError struct {
 func (e *walkSideError) Error() string { return "walking " + e.arr + ": " + e.err.Error() }
 
 // Unwrap exposes the underlying cause so the chain stays visible to
-// errors.Is/As (context-cancellation checks, LogSafeError's *url.Error search).
+// errors.Is/As (context-cancellation checks).
 func (e *walkSideError) Unwrap() error { return e.err }
+
+// LogError is a Walk's or an arr client's error as a log line shows it. arrapi's
+// own text names no address, no key and nothing the server chose, so the two
+// facts a person needs beside it are added here: which versions answered, and
+// which server a refused redirect leads to. A *url.Error, which arrapi does not
+// return, is reduced, because its text is the whole address.
+func LogError(err error) error {
+	if _, ok := errors.AsType[*url.Error](err); ok {
+		return httpclient.LogSafeError(err)
+	}
+	if changed, ok := errors.AsType[*arrapi.ServerChangedError](err); ok && changed.To != "" {
+		return fmt.Errorf("%w (%s, then %s)", err, logattr.Cap(changed.From), logattr.Cap(changed.To))
+	}
+	if refused, ok := errors.AsType[*arrapi.RedirectRefusedError](err); ok && refused.Reason == arrapi.RedirectOtherOrigin {
+		return fmt.Errorf("%w (to %s)", err, logattr.Cap(refused.Origin))
+	}
+	return err
+}
 
 // WalkErrArr returns the arr identity (ArrSonarr or ArrRadarr) a Walk error
 // carries for its failed side, or "" for an error that names no side (Walk's
@@ -604,9 +623,7 @@ func (w *Walker) fetchSeriesItem(ctx context.Context, pass SonarrPass, s *sonarr
 		if ctx.Err() != nil {
 			return nil, nil
 		}
-		// arrapi's errors carry no request URL; LogSafeError is defence in depth,
-		// as at the walk-level boundary.
-		w.log.Warn("sonarr episode fetch failed; series kept as failed placeholder", "series", logattr.Cap(s.Title), "id", s.ID, "error", httpclient.LogSafeError(err))
+		w.log.Warn("sonarr episode fetch failed; series kept as failed placeholder", "series", logattr.Cap(s.Title), "id", s.ID, "error", LogError(err))
 		// seriesItem with no files yields the identity fields and no file
 		// data - exactly the Failed placeholder shape.
 		placeholder := w.seriesItem(s, nil)
@@ -641,11 +658,11 @@ func (w *Walker) addEpisodes(ctx context.Context, pass SonarrPass, s *sonarr.Ser
 		return
 	case err != nil && holdsSpecials:
 		w.log.Warn("sonarr episode list read failed; this series' upgrade sizes and episode listing are unknown and its films and specials stay uncompared",
-			"series", logattr.Cap(s.Title), "id", s.ID, "error", httpclient.LogSafeError(err))
+			"series", logattr.Cap(s.Title), "id", s.ID, "error", LogError(err))
 		return
 	case err != nil:
 		w.log.Warn("sonarr episode list read failed; this series' upgrade sizes and episode listing are unknown",
-			"series", logattr.Cap(s.Title), "id", s.ID, "error", httpclient.LogSafeError(err))
+			"series", logattr.Cap(s.Title), "id", s.ID, "error", LogError(err))
 		return
 	}
 	byID := filesByID(files)

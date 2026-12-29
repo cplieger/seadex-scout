@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/cplieger/go/httpclient"
 	"github.com/cplieger/seadex-scout/internal/arrwalk"
 	"github.com/cplieger/seadex-scout/internal/audit"
 	"github.com/cplieger/seadex-scout/internal/degradation"
@@ -43,13 +42,10 @@ func (r *Reporter) reportSnapshot(ctx context.Context) (library.Snapshot, error)
 	// The report reads no order set: Item.Order withholds its comparisons.
 	snap, _, err := r.library.Walk(ctx)
 	if err != nil {
-		// LogSafeError is defence in depth (arrapi's errors carry no request URL).
-		// When it fires, the reduction drops arrwalk.Walk's wrapper, so name the
-		// failed side from the typed walk-side error.
 		if arr := arrwalk.WalkErrArr(err); arr != "" {
-			return library.Snapshot{}, fmt.Errorf("library walk (%s): %w", arr, httpclient.LogSafeError(err))
+			return library.Snapshot{}, fmt.Errorf("library walk (%s): %w", arr, arrwalk.LogError(err))
 		}
-		return library.Snapshot{}, fmt.Errorf("library walk: %w", httpclient.LogSafeError(err))
+		return library.Snapshot{}, fmt.Errorf("library walk: %w", arrwalk.LogError(err))
 	}
 	if snap.Partial {
 		// The walk skipped series after episode-fetch failures - fail instead,

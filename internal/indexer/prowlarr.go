@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/cplieger/go/httpclient"
+	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/urlform"
 	"github.com/cplieger/seadex-scout/internal/appinfo"
 	"github.com/cplieger/seadex-scout/internal/displaylink"
@@ -160,9 +160,8 @@ func (u *upstream) fetchAndParse(ctx context.Context, reqURL string) ([]item, er
 		httpclient.WithMaxAttempts(1),
 		httpclient.WithHeaders(u.setHeaders),
 		httpclient.WithMaxBodyBytes(upstreamMaxBytes),
-		// Its lines print the request URL with the query's parameter names, and a
-		// credential can ride the configured feed URL as one. The slow-response
-		// line below and the callers' failure lines take their place.
+		// Its lines name the server's address, which says nothing about the tracker:
+		// the slow-response line below and the callers' failure lines take their place.
 		httpclient.WithLogger(discardLogger))
 	if err != nil {
 		return nil, attemptError(err)
@@ -182,24 +181,20 @@ func (u *upstream) fetchAndParse(ctx context.Context, reqURL string) ([]item, er
 	return items, nil
 }
 
-// discardLogger is given to a library call whose own log lines could carry a
-// credential.
+// discardLogger is given to a library call whose own log lines the app replaces.
 var discardLogger = slog.New(slog.DiscardHandler)
 
 // attemptError is the HTTP boundary: a GetBytes failure becomes an
 // upstreamError here, with the library's retry verdict and Retry-After hint.
 // GetBytes runs with WithMaxAttempts(1), so the enclosing Do decides from them
 // whether the search spends another of its upstreamMaxAttempts, and a 429 is
-// left to search's rate-limit option. Of the failure itself the cause keeps only
-// what the retry loop and the callers match: the status rebuilt from its code and
-// Retry-After (the library's renders the request URL), the size error, or the
-// context error. A transport error's own text can quote the response, so it is
-// dropped.
+// left to search's rate-limit option. The cause keeps only what the retry loop and
+// the callers match: the status, the size error, or the context error.
 func attemptError(err error) error {
 	f := &upstreamError{transient: httpclient.IsTransient(err), retryAfter: retryAfterHint(err)}
 	if statusErr, ok := errors.AsType[*httpclient.StatusError](err); ok {
 		f.reason = statusReason(statusErr.Code, f.transient)
-		f.cause = &httpclient.StatusError{Code: statusErr.Code, RetryAfter: statusErr.RetryAfter}
+		f.cause = statusErr
 		return f
 	}
 	tooLarge, isTooLarge := errors.AsType[*httpclient.ResponseTooLargeError](err)
@@ -212,9 +207,7 @@ func attemptError(err error) error {
 	case errors.Is(err, context.Canceled):
 		f.reason, f.cause = failureOther, context.Canceled
 	case errors.Is(err, context.DeadlineExceeded):
-		// The enclosing Do marks the expiry of its own per-attempt bound by this
-		// match, and stops on the caller's own deadline itself.
-		f.reason, f.cause = failureTimeout, deadlineError{}
+		f.reason, f.deadline = failureTimeout, true
 	case httpclient.CauseOf(err) == httpclient.CauseTimeout:
 		f.reason = failureTimeout
 	case f.transient:
@@ -224,14 +217,6 @@ func attemptError(err error) error {
 	}
 	return f
 }
-
-// deadlineError is the cause of an attempt a deadline ended. It matches
-// context.DeadlineExceeded without being it, as net/http's own timeouts do, so the
-// retry loop reads it as no caller's deadline and the boundary's verdict decides.
-type deadlineError struct{}
-
-func (deadlineError) Error() string        { return "deadline exceeded" }
-func (deadlineError) Is(target error) bool { return target == context.DeadlineExceeded }
 
 // statusReason names an upstream HTTP status. 401 and 403 are a Prowlarr key or
 // tracker account the operator must fix; 400, 414 and 422 refuse one query, not
@@ -289,16 +274,22 @@ func parseFailure(err error) error {
 // numbers included: an error document, a body, a status line or a transport
 // error can echo the search or a credential. The retry loop reads transient and
 // retryAfter (IsTransient, RetryAfterHint); cause is what errors.Is and errors.As
-// match (attemptError names it).
+// match (attemptError names it). deadline is an attempt that a deadline ended: the
+// enclosing Do retries it by the Is answer when the bound was its own, and stops by
+// itself when it was the caller's.
 type upstreamError struct {
 	cause      error
 	reason     string
 	retryAfter time.Duration
 	transient  bool
+	deadline   bool
 }
 
-func (e *upstreamError) Error() string                 { return "upstream: " + e.reason }
-func (e *upstreamError) Unwrap() error                 { return e.cause }
+func (e *upstreamError) Error() string { return "upstream: " + e.reason }
+func (e *upstreamError) Unwrap() error { return e.cause }
+func (e *upstreamError) Is(target error) bool {
+	return e.deadline && target == context.DeadlineExceeded
+}
 func (e *upstreamError) IsTransient() bool             { return e.transient }
 func (e *upstreamError) RetryAfterHint() time.Duration { return e.retryAfter }
 

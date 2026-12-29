@@ -332,6 +332,9 @@ func TestValidateRejectsMalformedURLs(t *testing.T) {
 		{func(c *Config) { c.SonarrURL = "http://sonarr:0" }, "port-zero sonarr url (parses but is never dialable)"},
 		{func(c *Config) { c.SonarrURL = "http://sonarr:8989#" }, "bare trailing fragment sonarr url"},
 		{func(c *Config) { c.SonarrURL = "http://sonarr:8989?" }, "bare trailing query sonarr url"},
+		{func(c *Config) { c.SonarrURL = "http://sonarr:" }, "sonarr url with an empty port"},
+		{func(c *Config) { c.SonarrURL = "http://nas//sonarr" }, "sonarr url with a double slash in its path"},
+		{func(c *Config) { c.SonarrURL = "http://nas/a/../sonarr" }, "sonarr url with a dot segment"},
 		{func(c *Config) {
 			c.IndexerAPIKey = "fk"
 			c.IndexerNyaaTorznabURL = "http://prowlarr:0/22/api"
@@ -1836,7 +1839,7 @@ func TestValidateArrURLCredentialPosture(t *testing.T) {
 		if err == nil {
 			t.Fatal("Validate() = nil, want the no-query rejection")
 		}
-		if !strings.Contains(err.Error(), "sonarr.url must not contain a query") {
+		if !strings.Contains(err.Error(), "sonarr.url is not a usable address: it must not hold a ?") {
 			t.Errorf("Validate() error = %q, want the field-name-only no-query rejection", err)
 		}
 		if strings.Contains(err.Error(), cred) {
@@ -1858,6 +1861,9 @@ func TestValidateArrURLCredentialPosture(t *testing.T) {
 		if !strings.Contains(err.Error(), "radarr.url must not contain a user name or password") {
 			t.Errorf("Validate() error = %q, want the field-name-only no-userinfo rejection", err)
 		}
+		if !strings.Contains(err.Error(), "such as http://radarr:7878") {
+			t.Errorf("Validate() error = %q, want what to write instead", err)
+		}
 		if strings.Contains(err.Error(), cred) || strings.Contains(err.Error(), "user:") {
 			t.Errorf("Validate() error leaks the credential value: %v", err)
 		}
@@ -1866,6 +1872,20 @@ func TestValidateArrURLCredentialPosture(t *testing.T) {
 			t.Errorf("Validate() log leaks the userinfo credential value: %v", rec.Messages())
 		}
 	})
+}
+
+// TestValidateAcceptsTheAddressesPeopleWrite pins that the arr client's reading of
+// an address takes each form a home uses.
+func TestValidateAcceptsTheAddressesPeopleWrite(t *testing.T) {
+	for _, address := range []string{
+		"http://sonarr:8989", "http://my_sonarr:8989/", "https://nas.example/sonarr", "https://nas.example/sonarr/",
+		"http://192.0.2.10:8989", "http://[2001:db8::10]:8989", "HTTP://NAS:8989", "https://nas.example:443",
+	} {
+		c := Config{RunMode: RunModeDaemon, SonarrURL: address, SonarrAPIKey: "k"}
+		if err := c.Validate(); err != nil {
+			t.Errorf("Validate(sonarr.url %s) = %v, want it accepted", address, err)
+		}
+	}
 }
 
 // TestLoadEmptyOrCommentOnlyConfig pins Load's contract for a config file that exists but
