@@ -403,7 +403,8 @@ func TestTorrentCarriesFileRevisionNeverNotes(t *testing.T) {
 func TestTwoNumberedExtrasDecideNoFilm(t *testing.T) {
 	tr := &seadex.Torrent{Files: []seadex.File{
 		{Name: "Film [1080p BD Remux].mkv", Length: 8 << 30},
-		{Name: "Interview S00E01 [720p x264].mkv", Length: 600 << 20}, {Name: "Interview S00E02 [720p x264].mkv", Length: 600 << 20},
+		{Name: "Interview S00E01 [720p x264].mkv", Length: 600 << 20},
+		{Name: "Interview S00E02 [720p x264].mkv", Length: 600 << 20},
 	}}
 	if got := Files(tr, true); got.Kind != release.KindRemux || got.Resolution != "1080p" {
 		t.Errorf("the film = %+v, want a 1080p remux", got)
