@@ -74,7 +74,7 @@ func Files(t *seadex.Torrent, film bool) release.Release { return classified(t, 
 // tells nothing of another.
 func notesOn(entry *seadex.Entry, t *seadex.Torrent) string {
 	var own strings.Builder
-	named := false
+	others := false
 	for line := range strings.Lines(entry.Notes) {
 		// "A is a remux+B" is on A, whose subtitles are B's.
 		subject := line
@@ -83,10 +83,11 @@ func notesOn(entry *seadex.Entry, t *seadex.Torrent) string {
 		}
 		if release.NamesGroup(subject, t.ReleaseGroup) {
 			own.WriteString(line)
+			continue
 		}
-		named = named || slices.ContainsFunc(entry.Torrents, func(o seadex.Torrent) bool { return release.NamesGroup(subject, o.ReleaseGroup) })
+		others = others || slices.ContainsFunc(entry.Torrents, func(o seadex.Torrent) bool { return release.NamesGroup(subject, o.ReleaseGroup) })
 	}
-	if !named {
+	if own.Len() == 0 && !others {
 		return entry.Notes
 	}
 	return own.String()
@@ -96,11 +97,14 @@ func notesOn(entry *seadex.Entry, t *seadex.Torrent) string {
 var verb = regexp.MustCompile(`\s(?:is|are)\s`)
 
 // classified reads quality and revision from the names of a pack's episodes
-// (payload.EpisodeNames), so no bonus beside them votes, however large. Any other
-// torrent is what its largest files are, in the newest revision of its videos.
+// (payload.EpisodeNames), so no bonus beside them votes, however large. A film and any
+// other torrent is what its largest files are, in the newest revision of its videos.
 func classified(t *seadex.Torrent, notes string, film bool) release.Release {
 	reader := release.NewReader(film)
-	names := payload.EpisodeNames(t.Files)
+	var names []string
+	if !film {
+		names = payload.EpisodeNames(t.Files)
+	}
 	dated := names
 	if names == nil {
 		names = payload.Names(t.Files)
