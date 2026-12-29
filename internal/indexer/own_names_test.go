@@ -18,7 +18,7 @@ func TestASeasonByTheEntrysCount(t *testing.T) {
 	files := func(n int) seadex.Torrent {
 		var names []string
 		for i := range n {
-			names = append(names, fmt.Sprintf("Show EP%02d.mkv", i+1))
+			names = append(names, fmt.Sprintf("Show Title %c.mkv", 'A'+i))
 		}
 		return filesTorrent(names...)
 	}
@@ -414,6 +414,7 @@ func TestTakeTracker(t *testing.T) {
 		"a series with a place":    {row: journalItem{item: item{Title: "Show S03 [G]"}, NonFilm: true}, want: journalItem{item: item{Title: "Show S03 1080p BluRay [G]"}, NonFilm: true}},
 		"a place before a bracket": {row: journalItem{item: item{Title: "[G] Show S01E05[1080p]"}, NonFilm: true}, want: journalItem{item: item{Title: "[G] Show S01E05 BluRay[1080p]"}, NonFilm: true}},
 		"a place in the group":     {row: journalItem{item: item{Title: "Show [G S02]"}, NonFilm: true}, want: journalItem{item: item{Title: raw}, NonFilm: true}},
+		"a place in brackets":      {row: journalItem{item: item{Title: "Show (S01) [G]"}, NonFilm: true}, want: journalItem{item: item{Title: "Show (S01 1080p BluRay) [G]"}, NonFilm: true}},
 		"a series with none":       {row: journalItem{item: item{Title: "Show [G]"}, NonFilm: true}, want: journalItem{item: item{Title: raw}, NonFilm: true}},
 		"a film with Sonarr's own": {row: journalItem{item: item{Title: "Film (2014) [G]", GUID: "g", SonarrTitle: "Show S00E05 [G]", SonarrGUID: "g#sonarr"}}, want: journalItem{item: item{Title: "Film (2014) 1080p BluRay [G]", GUID: "g", SonarrTitle: "Show S00E05 1080p BluRay [G]", SonarrGUID: "g#sonarr"}}},
 	} {

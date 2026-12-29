@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cplieger/seadex-scout/internal/payload"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
 
@@ -32,7 +31,7 @@ func FuzzDerivedTitle_boundedAndTrimmed(f *testing.F) {
 			Files:        []seadex.File{{Name: name1}, {Name: name2}},
 		}
 		got := derivedTitle(tor, &EntryInfo{}, true)
-		if base, named := fileNameBase(tor); named && hasNonTokenText(base) && payload.HasEpisodeEvidence(got) {
+		if base, _, named := fileNameBase(tor); named && hasText(unmarkedName(base)) && stated(got) {
 			t.Errorf("derivedTitle(%q, %q, group %q) = %q, which keeps an unproven number", name1, name2, group, got)
 		}
 		if got != strings.TrimSpace(got) {
@@ -48,7 +47,8 @@ func FuzzDerivedTitle_boundedAndTrimmed(f *testing.F) {
 // FuzzDerivedTitle_singleVideoPreservesName pins the single-video oracle the
 // bounded/trimmed target above cannot: for a torrent holding exactly one recognized
 // video file, the synthesized title is a trimmed COMPONENT of that file's own path -
-// specifically the trimmed base name whenever the base carries episode evidence - so a
+// specifically the trimmed base name whenever the base carries episode evidence, its
+// episode possibly spelled anew - so a
 // degenerate implementation that always returns "" (or one that invents text) cannot
 // pass. The component form rather than always the base name is titleBase's headline
 // rule: a base carrying no episode evidence yields to the nearest ancestor directory
@@ -66,14 +66,17 @@ func FuzzDerivedTitle_singleVideoPreservesName(f *testing.F) {
 		if slices.ContainsFunc(components, func(c string) bool {
 			// A number that proves no place is taken out or respelled, also one
 			// only the trimmed name shows.
-			trimmed := payload.HasEpisodeEvidence(strings.TrimSpace(c))
-			return !placed && trimmed || trimmed != payload.HasEpisodeEvidence(c)
+			trimmed := stated(strings.TrimSpace(c))
+			if !trimmed && unmarkedName(c) != c {
+				return true // a season on its own
+			}
+			return !placed && trimmed || trimmed != stated(c)
 		}) {
 			return
 		}
 		own := components[len(components)-1]
-		if payload.HasEpisodeEvidence(own) {
-			if want := strings.TrimSpace(own); got != want {
+		if stated(own) {
+			if want := strings.TrimSpace(own); got != want && !strings.Contains(got, tokenFor(tor, meta)) {
 				t.Errorf("derivedTitle(single video %q) = %q, want %q (a base name carrying episode evidence headlines)", base, got, want)
 			}
 			return

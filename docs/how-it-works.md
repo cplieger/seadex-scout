@@ -205,11 +205,15 @@ A series Sonarr numbers in another episode order gets no second item for its fil
 
 Sonarr and Radarr each get only their own item, told apart by the categories they ask for. A request for Anime or TV only gets the second item in place of the film's or special's own. A request for Movies only gets the film under its own title. A request that names neither, such as Prowlarr's save test, gets both. A film with no second item reaches Radarr alone. In a search, such a film keeps the tracker's title for Sonarr, unless every entry holding it is a film the map names no episode for: then Sonarr gets nothing.
 
-seadex-scout reads a file's episode number from a token such as `S01E05` or from a number after a dash, such as `Show - 05`. An opening bracket or parenthesis can follow the number directly, as in `Show - 05[1080p]` or `Show - 05(BD)`. A number with a decimal part, such as a recap's `- 21.5`, names no episode.
+seadex-scout reads a file's episode from a token with its season, such as `S01E05`, `s01e05`, `S01.E05`, `S0105`, `1x05` or `Show S2 - 05`. Without a season it reads `Show - 05`, `Ep05`, `E05` or `Episode 5`. When a name holds several, the one with a season counts, and of two with a season the last. A number with a decimal part, such as a recap's `- 21.5`, names no episode, and neither does an extra's own number, such as `OVA2` or `SP01`.
+
+A number between spaces, such as `Show 05`, can also belong to the title, such as `Mob Psycho 100`. It counts as an episode when at least two files in the same folder carry such a number, no two of them carry the same one, and no other file there names its episode in a surer way.
+
+In a title made from a file name, the new season or episode takes the place of the one the file named. Any other season or episode in that name is left out, so `Show - 001 - S01E01` becomes `Show - S01` for a pack.
 
 The next paragraphs say when a title takes its season or episode from the ID map. Where they give a release no label, its RSS title takes the numbers its files state themselves, because Sonarr imports by them: one episode such as `S01E05`, a pack of one season such as `S01`, or a run of specials such as `S00E01-E04`. Every episode file has to carry such a number, all of one season, and of the map's season when the map gives one. Files that name different but overlapping episodes give none.
 
-A season pack whose files name two real seasons gets no season label, and neither does a pack whose video files carry fewer than two episode numbers. A numbered special, such as `S00E02` beside `S01E05`, is no second episode of the season. A file's token counts once, so a range such as `S01E01-E12` is one number. An episode 0, or a range that runs backwards, such as `S01E09-E03`, or over 2,000 episodes, counts as none. A bare number such as `- 05` beside the `S01E05` it repeats is one number with it.
+A season pack whose files name two real seasons gets no season label, and neither does a pack whose video files carry fewer than two episode numbers. A numbered special, such as `S00E02` beside `S01E05`, is no second episode of the season. A file's token counts once, so a range such as `S01E01-E12` is one number. An episode 0, or a range that runs backwards, such as `S01E09-E03`, or over 2,000 episodes, counts as none. A number with no season, such as `- 05`, beside the `S01E05` it repeats is one number with it.
 
 A pack gets no label either when two files carry the same number under names that differ by more than a revision such as `v2` or the file extension. Nor does one whose files name different but overlapping episodes, such as `S01E01-E02` beside `S01E02`. That can be extras numbered like episodes, a second season numbered from 1 again, or one episode split in two, and no count of the files tells them apart.
 
@@ -219,7 +223,7 @@ Otherwise a pack gets the season the mapping resolves for its entry, when the ma
 
 A file inside a folder that names a season, such as `Show S02E01-E12`, lands in that season when it names no episode number itself or its number is one of the folder's episodes. It lands nowhere when the mapping places that number in another season or in two. Any other file that names only an episode number lands in the one TVDB season the mapping places that number in. A file in season 0, by its own name or its folder's, does not count against the others, and a pack whose files all land there gets no label.
 
-A pack whose file names carry no number seadex-scout reads, such as `Show EP01`, gets the season when the entry has two or more episodes in the ID map, and the pack holds at least as many videos and fewer than twice as many. The videos above that count are taken for extras.
+A pack whose file names carry no episode number, such as `Show Part A`, gets the season when the entry has two or more episodes in the ID map, and the pack holds at least as many videos and fewer than twice as many. The videos above that count are taken for extras.
 
 Without a resolved season, a pack that mixes seasons, or holds a full-size video file no rule places, gets no label.
 

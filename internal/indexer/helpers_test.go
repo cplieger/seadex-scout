@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/seadex-scout/internal/payload"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 	"github.com/cplieger/seadex-scout/internal/tagfilter"
 )
@@ -90,3 +91,20 @@ func titlesOf(items []item) []string {
 
 // evOf is a pass's evidence over entries, with no tag filter.
 func evOf(entries []seadex.Entry) *curationEvidence { return newEvidence(entries, tagfilter.New(nil)) }
+
+// stated reports whether name states an episode.
+func stated(name string) bool {
+	n := payload.ReadName(name, false)
+	return n.Stated()
+}
+
+func censusOf(files []seadex.File) *payload.Episodes {
+	e := payload.EpisodesOf(files)
+	return &e
+}
+
+// unmarkedName is name without its seasons and episodes.
+func unmarkedName(name string) string {
+	n := payload.ReadName(name, false)
+	return unmarked(name, n.Marks, 0)
+}

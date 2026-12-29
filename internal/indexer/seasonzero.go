@@ -195,7 +195,7 @@ func holdsVideos(t *seadex.Torrent, first, last int) bool {
 	}) {
 		return false
 	}
-	return len(e.Files()) == n && (numbered == 0 || numbered == n) && e.Owned() == numbered && !e.Restarts() && !namesSeasons(t.Files)
+	return len(e.Files()) == n && (numbered == 0 || numbered == n) && e.Owned() == numbered && !e.Restarts() && !namesSeasons(&e)
 }
 
 // canonicalTwin is the one Sonarr title of an agreed special: the series,

@@ -5,49 +5,11 @@ import (
 	"fmt"
 	"math"
 	"path"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
-	"github.com/cplieger/seadex-scout/internal/nametoken"
 	"github.com/cplieger/seadex-scout/internal/seadex"
 )
-
-// EpisodeToken matches a season+episode token (S01E01, S1E1, S01E01-E13, S01E15v2),
-// captured in group 1 with its season half in group 2. The three patterns are
-// shared read-only; nothing reassigns them.
-var EpisodeToken = regexp.MustCompile(
-	`((` + nametoken.Literal("S") + `\d{1,2})` + nametoken.Literal("E") + `\d{1,4}` +
-		`(?:-` + nametoken.Literal("E") + `?\d{1,4})?(?:` + nametoken.Literal("v") + `\d+)?)` +
-		`(?:` + nametoken.NonWordEdge + `|$)`,
-)
-
-// AbsoluteEpisode matches an absolute episode number in the fansub "- 07" form
-// (optional version suffix), captured in group 1. Spaces and underscores both
-// delimit it ("_Show_-_01_"). A match takes the delimiter after the number, so
-// after "Show - 07" the " - 3" of "Show - 07 - 3 ways" cannot match. An opening
-// bracket glued to the number ("- 01[BD]", "- 13(BD)") ends it too, captured
-// in group 2, which FileToken leaves after the token. A decimal ("- 21.5", a
-// recap) is no token, by design: it is not one of the season's episodes.
-var AbsoluteEpisode = regexp.MustCompile(`[\s_]-[\s_](\d{1,4}(?:` + nametoken.Literal("v") + `\d+)?)(?:[\s_]|$|([\[(]))`)
-
-// episodeVersion strips a trailing vN revision from an episode token so a v2
-// replacement of the same episode never counts as a second episode. The v is
-// the shared case class (nametoken.Literal), which for a letter with no
-// non-ASCII fold is exactly what (?i)v was - it reads from the one home rather
-// than restating the rule.
-var episodeVersion = regexp.MustCompile(nametoken.Literal("v") + `\d+$`)
-
-// lastSubmatchIndex returns the submatch index pairs of the LAST non-overlapping match
-// of re in s, or nil when there is none.
-func lastSubmatchIndex(re *regexp.Regexp, s string) []int {
-	all := re.FindAllStringSubmatchIndex(s, -1)
-	if len(all) == 0 {
-		return nil
-	}
-	return all[len(all)-1]
-}
 
 // StripExt drops a trailing known video extension from a file name, leaving any
 // other trailing dotted token (a release name is not a path) intact.
@@ -58,25 +20,15 @@ func StripExt(name string) string {
 	return name[:len(name)-len(path.Ext(name))]
 }
 
-// HasEpisodeEvidence reports whether a path fragment carries an episode
-// identity - an SxxExx token or an absolute "- NN" number. It is the ONE
-// predicate every episode-evidence reader shares, so they cannot disagree about
-// which fragment names the episode.
-func HasEpisodeEvidence(s string) bool {
-	return EpisodeToken.MatchString(s) || AbsoluteEpisode.MatchString(s)
-}
-
-// censusOf narrows a file list to the population the episode census
-// counts over: the episode pool, then content media files only.
+// censusOf narrows a file list to the population the episode census counts
+// over: the episode pool, when it holds content media files. Population mixes
+// none with others.
 func censusOf(files []seadex.File) []seadex.File {
 	files = Population(files)
-	kept := make([]seadex.File, 0, len(files))
-	for i := range files {
-		if contentMediaFile(files[i].Name) {
-			kept = append(kept, files[i])
-		}
+	if len(files) == 0 || !contentMediaFile(files[0].Name) {
+		return nil
 	}
-	return kept
+	return files
 }
 
 // Episodes is a census population's one episode reading (EpisodesOf): every
@@ -113,7 +65,7 @@ type vote struct {
 type voteForm uint8
 
 const (
-	// voteSeason is an SxxExx token, placed in its season.
+	// voteSeason is a token with a season, placed in it.
 	voteSeason voteForm = iota
 	// voteLocal is an absolute number placed in its context season.
 	voteLocal
@@ -132,20 +84,22 @@ type FileEpisode struct {
 	key, alike string
 	// Span is the span of the token the file owns, when SpanOK.
 	Span EpisodeSpan
-	// Season is its owned SxxExx token's season, when Seasoned. Context is
-	// the season of the deepest SxxExx token on a folder above its token, when
-	// Contexted: for an owned absolute number only when that token's episodes
-	// hold the number (a cour-local number); anywhere in its path when it owns
-	// no token. ContextSpanOK is whether the token Context is read from states
-	// a valid span, which an S02E00 folder does not.
+	// Season is its owned token's season, when Seasoned. Context is the season
+	// of the deepest folder above its token that states an episode of one, when
+	// Contexted: for an owned absolute number only when that folder's episodes
+	// hold the number (a cour-local number). ContextSpanOK is whether that
+	// folder states a valid span, which an S02E00 folder does not.
 	Season, Context int
 	// Owned: the file has a token of its own, in its base name or on a folder
 	// no other census file sits under. Shared: it has none, but a folder it
 	// shares with other census files carries one.
 	Owned, Shared bool
-	// Absolute: the owned token is an absolute "- NN" number, not SxxExx.
+	// Absolute: the owned token is a number with no season.
 	// InName: it sits in the base name.
-	Absolute, InName                           bool
+	Absolute, InName bool
+	// Counted: that number could be the title's own, and is believed because the
+	// files of its folder count up in it (countedFolders).
+	Counted                                    bool
 	SpanOK, Seasoned, Contexted, ContextSpanOK bool
 }
 
@@ -169,27 +123,35 @@ func (f *FileEpisode) SeasonUnproven() bool {
 
 // EpisodesOf reads the census population of files (censusOf) once. A file's
 // token is its own when it is in its base name or on a folder no other census
-// file sits under, judged per directory before the token precedence (the last
-// SxxExx token, else the last absolute number). Files owning one identity are
+// file sits under, judged per folder before the token precedence (the deepest
+// one with a season, else the deepest number). Files owning one identity are
 // one episode only when their names differ by that token's revision alone;
 // each other name widens Bound. Such a name, or two owned spans that overlap,
 // sets Restarts: a split cannot be told from restarted numbering.
 func EpisodesOf(files []seadex.File) Episodes {
 	census := censusOf(files)
-	under := make(map[string]int)
+	names, readings := make([]string, len(census)), make([]NameReading, len(census))
+	in := folders{}
 	for i := range census {
-		for dir := path.Dir(path.Clean(census[i].Name)); dir != "." && dir != "/"; dir = path.Dir(dir) {
-			under[dir]++
+		names[i] = path.Clean(census[i].Name)
+		readings[i] = readName(StripExt(path.Base(names[i])))
+		for d := in.of(path.Dir(names[i])); d != nil; d = d.up {
+			d.files++
 		}
 	}
+	counted := countedFolders(names, readings)
 	e := Episodes{files: make([]FileEpisode, 0, len(census))}
 	index := make(map[string]int)
 	// named holds each identity's owning names (FileEpisode.alike), as a set:
 	// a file list can name one identity thousands of times.
 	named := make(map[alikeName]struct{})
 	votes := make(map[vote]struct{})
-	for i := range census {
-		f := readFile(path.Clean(census[i].Name), under)
+	for i, name := range names {
+		dir, n := path.Dir(name), &readings[i]
+		bare := n.bare
+		n.believe(counted[dir])
+		f := readFile(name, n, in.of(dir))
+		f.Counted = bare && f.InName
 		e.files = append(e.files, f)
 		e.count(&f, index, named, votes)
 	}
@@ -197,6 +159,82 @@ func EpisodesOf(files []seadex.File) Episodes {
 	season, one, _ := e.StatedSeason()
 	e.tally(votes, one && season == 1)
 	return e
+}
+
+// countedFolders is the folders whose files count up in a bare number: at least
+// two of them hold one, no two the same, and none states its episode in a surer
+// way. It is the title's own otherwise.
+func countedFolders(names []string, readings []NameReading) map[string]bool {
+	numbers, surer := make(map[string][]int), make(map[string]bool)
+	for i := range readings {
+		switch n := &readings[i]; {
+		case n.bare:
+			dir := path.Dir(names[i])
+			numbers[dir] = append(numbers[dir], n.Span.First)
+		case n.Stated():
+			surer[path.Dir(names[i])] = true
+		}
+	}
+	counted := make(map[string]bool, len(numbers))
+	for dir, ns := range numbers {
+		slices.Sort(ns)
+		all := len(ns)
+		counted[dir] = !surer[dir] && all > 1 && len(slices.Compact(ns)) == all
+	}
+	return counted
+}
+
+// folder is one folder of a census: its name's reading, that name's offset in
+// the path, and how many census files sit under it.
+type folder struct {
+	up *folder
+	NameReading
+	at, files int
+}
+
+// seasoned is d or the nearest folder above it that states an episode of a
+// season, nil with none.
+func (d *folder) seasoned() *folder {
+	for d != nil && (!d.Stated() || d.Absolute()) {
+		d = d.up
+	}
+	return d
+}
+
+// owned is the folder whose episode is that of the one file under it: the
+// nearest that states a season's, else the nearest that states a number.
+func (d *folder) owned() *folder {
+	var own *folder
+	for ; d != nil && d.files == 1; d = d.up {
+		if d.Stated() && (own == nil || own.Absolute() && !d.Absolute()) {
+			own = d
+		}
+	}
+	return own
+}
+
+// stated reports whether d or a folder above it states an episode.
+func (d *folder) stated() bool {
+	for d != nil && !d.Stated() {
+		d = d.up
+	}
+	return d != nil
+}
+
+type folders map[string]*folder
+
+// of is the folder dir, nil for the root.
+func (in folders) of(dir string) *folder {
+	if dir == "." || dir == "/" {
+		return nil
+	}
+	d := in[dir]
+	if d == nil {
+		name := path.Base(dir)
+		d = &folder{NameReading: ReadName(name, false), up: in.of(path.Dir(dir)), at: len(dir) - len(name)}
+		in[dir] = d
+	}
+	return d
 }
 
 func (e *Episodes) count(f *FileEpisode, index map[string]int, named map[alikeName]struct{}, votes map[vote]struct{}) {
@@ -324,37 +362,34 @@ func hasName(named map[alikeName]struct{}, n alikeName) bool {
 	return ok
 }
 
-// readFile is one cleaned census name's reading; under counts the census
-// files each directory holds.
-func readFile(name string, under map[string]int) FileEpisode {
-	f := FileEpisode{Name: name}
+// readFile is the reading of the cleaned census name whose base name reads n,
+// in the folder in.
+func readFile(name string, n *NameReading, in *folder) FileEpisode {
+	f := FileEpisode{Name: name, InName: n.Stated()}
 	full := StripExt(name)
-	inName := len(full) - len(StripExt(path.Base(name)))
-	start := inName
-	if !HasEpisodeEvidence(full[start:]) {
-		for dir := path.Dir(name); dir != "." && dir != "/" && under[dir] == 1; dir = path.Dir(dir) {
-			start = len(dir) - len(path.Base(dir))
-		}
+	at, above := len(full)-len(StripExt(path.Base(name))), in
+	if own := in.owned(); !f.InName && own != nil {
+		n, at, above = &own.NameReading, own.at, own.up
 	}
-	l, sxx := FileToken(full[start:])
-	if l == nil {
-		f.Context, f.Contexted = lastSeason(full)
-		_, f.ContextSpanOK = lastSpan(full)
-		f.Shared = sharedToken(full)
+	context := above.seasoned()
+	if !n.Stated() {
+		if context != nil {
+			f.Context, f.Contexted, f.ContextSpanOK = context.Season, true, context.SpanOK
+		}
+		f.Shared = in.stated()
 		return f
 	}
-	at, end := start+l[2], start+l[3]
-	component := strings.LastIndexByte(full[:at], '/') + 1
-	token := episodeVersion.ReplaceAllString(full[at:end], "")
-	f.Owned, f.Absolute, f.InName = true, !sxx, at >= inName
-	f.Frame = full[:at] + "\x00" + full[end:strings.IndexByte(full[end:]+"/", '/')+end]
-	f.Span, f.SpanOK = spanOf(token, sxx)
-	f.key = identityKey(token, sxx, f.Span, f.SpanOK)
-	f.alike = full[:at] + token + full[end:]
-	if sxx {
-		f.Season, f.Seasoned = lastSeason(token)
-	} else if folder, ok := lastSpan(full[:component]); ok && f.SpanOK && folder.First <= f.Span.First && f.Span.First <= folder.Last {
-		f.Context, f.Contexted, f.ContextSpanOK = folder.Season, true, true
+	from, number, end := at+n.Marks[n.At].From, at+n.number, at+n.Marks[n.At].To
+	f.Owned, f.Absolute = true, n.Absolute()
+	f.Frame = full[:from] + "\x00" + full[end:strings.IndexByte(full[end:]+"/", '/')+end]
+	f.Span, f.SpanOK = n.Span, n.SpanOK
+	f.key = identityKey(full[from:number], &f)
+	f.alike = full[:number] + full[end:]
+	switch {
+	case !f.Absolute:
+		f.Season, f.Seasoned = n.Season, true
+	case context != nil && context.SpanOK && f.SpanOK && context.Span.First <= f.Span.First && f.Span.First <= context.Span.Last:
+		f.Context, f.Contexted, f.ContextSpanOK = context.Season, true, true
 	}
 	return f
 }
@@ -371,76 +406,22 @@ func (f *FileEpisode) regularVote() (vote, bool) {
 	return vote{voteBare, f.Span}, true
 }
 
-// sharedToken reports whether a folder of full carries a token, by FileToken
-// over the path from that folder on.
-func sharedToken(full string) bool {
-	for end := strings.LastIndexByte(full, '/'); end >= 0; end = strings.LastIndexByte(full[:end], '/') {
-		start := strings.LastIndexByte(full[:end], '/') + 1
-		if l, _ := FileToken(full[start:]); l != nil {
-			return true
-		}
-	}
-	return false
-}
-
 func (f *FileEpisode) statesSeasonZero() bool {
 	s, ok := f.Stated()
 	return ok && s == 0
 }
 
-// identityKey is an owned token's identity: its parsed span when valid, so
-// two spellings of one episode are one, else its form and upper-cased text.
-func identityKey(token string, sxx bool, span EpisodeSpan, ok bool) string {
+// identityKey is the identity of f's owned token: its span when valid, so two
+// spellings of one episode are one, else its form and upper-cased text.
+func identityKey(token string, f *FileEpisode) string {
 	switch {
-	case ok:
-		return fmt.Sprintf("%d:%d-%d", span.Season, span.First, span.Last)
-	case sxx:
-		return "e" + strings.ToUpper(token)
-	default:
+	case f.SpanOK:
+		return fmt.Sprintf("%d:%d-%d", f.Span.Season, f.Span.First, f.Span.Last)
+	case f.Absolute:
 		return "a" + token
+	default:
+		return "e" + strings.ToUpper(token)
 	}
-}
-
-// FileToken is the episode token a census identity reads in s, as the
-// submatch pairs of its last SxxExx token (EpisodeToken, sxx true), else of
-// its last absolute number (AbsoluteEpisode), whose match ends before an
-// opening bracket glued to the number; nil with neither.
-func FileToken(s string) (l []int, sxx bool) {
-	if l := lastSubmatchIndex(EpisodeToken, s); l != nil {
-		return l, true
-	}
-	abs := lastSubmatchIndex(AbsoluteEpisode, s)
-	if abs == nil {
-		return nil, false
-	}
-	if abs[4] >= 0 {
-		abs[1] = abs[4]
-	}
-	return abs[:4], false
-}
-
-// lastSeason is the season of s's last SxxExx token, false with none.
-func lastSeason(s string) (int, bool) {
-	l := lastSubmatchIndex(EpisodeToken, s)
-	if l == nil {
-		return 0, false
-	}
-	m := seasonEpisodeToken.FindStringSubmatch(episodeVersion.ReplaceAllString(strings.ToUpper(s[l[2]:l[3]]), ""))
-	if m == nil {
-		return 0, false
-	}
-	season, err := strconv.Atoi(m[1])
-	return season, err == nil
-}
-
-// lastSpan is the span of s's last SxxExx token, false with none or an
-// invalid one.
-func lastSpan(s string) (EpisodeSpan, bool) {
-	l := lastSubmatchIndex(EpisodeToken, s)
-	if l == nil {
-		return EpisodeSpan{}, false
-	}
-	return spanOf(episodeVersion.ReplaceAllString(s[l[2]:l[3]], ""), true)
 }
 
 // Files is each census file's reading, in census order.
@@ -535,52 +516,4 @@ func TotalSize(files []seadex.File) int64 {
 		n += length
 	}
 	return n
-}
-
-// EpisodeSpan is the run of episodes one file's token names: an SxxExx token's
-// season and episode range, or Season AbsoluteSeason for an absolute "- NN"
-// number. First and Last are inclusive and equal for one episode.
-type EpisodeSpan struct {
-	Season, First, Last int
-}
-
-// AbsoluteSeason is the Season of a span read from an absolute "- NN" number.
-const AbsoluteSeason = -1
-
-// maxSpanEpisodes bounds one token's range: the regex admits four-digit
-// numbers, and a consumer iterates every episode of a span.
-const maxSpanEpisodes = 2000
-
-// seasonEpisodeToken splits an upper-cased, version-stripped EpisodeToken match.
-var seasonEpisodeToken = regexp.MustCompile(`^S(\d{1,2})E(\d{1,4})(?:-E?(\d{1,4}))?$`)
-
-// spanOf is the span of one version-stripped episode token, SxxExx (sxx) or
-// an absolute number, and false when its range runs backwards or past
-// maxSpanEpisodes or names episode 0.
-func spanOf(token string, sxx bool) (EpisodeSpan, bool) {
-	if !sxx {
-		n, err := strconv.Atoi(token)
-		if err != nil {
-			return EpisodeSpan{}, false
-		}
-		return checkedSpan(AbsoluteSeason, n, n)
-	}
-	m := seasonEpisodeToken.FindStringSubmatch(strings.ToUpper(token))
-	if m == nil {
-		return EpisodeSpan{}, false
-	}
-	season, _ := strconv.Atoi(m[1])
-	first, _ := strconv.Atoi(m[2])
-	last := first
-	if m[3] != "" {
-		last, _ = strconv.Atoi(m[3])
-	}
-	return checkedSpan(season, first, last)
-}
-
-func checkedSpan(season, first, last int) (EpisodeSpan, bool) {
-	if first <= 0 || last < first || last-first >= maxSpanEpisodes {
-		return EpisodeSpan{}, false
-	}
-	return EpisodeSpan{Season: season, First: first, Last: last}, true
 }

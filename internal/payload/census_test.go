@@ -93,7 +93,7 @@ func TestEpisodeCounts(t *testing.T) {
 		"numbered files":             {[]string{"Show S01E01.mkv", "Show S01E02.mkv"}, 2, 2, false},
 		"per-episode directories":    {[]string{"Show S01E01/video.mkv", "Show S01E02/video.mkv"}, 2, 2, false},
 		"a split episode's folder":   {[]string{"Show - S01E05 (1080p)/Part A.mkv", "Show - S01E05 (1080p)/Part B.mkv"}, 0, 2, false},
-		"a year beside a batch file": {[]string{"Film S01E01-E02/Film - 2001.mkv", "Film S01E01-E02/Bonus.mkv"}, 1, 2, false},
+		"a year beside a batch file": {[]string{"Film S01E01-E02/Film - 2001.mkv", "Film S01E01-E02/Bonus.mkv"}, 0, 2, false},
 		"numbered folders under a batch folder": {
 			[]string{"Show S01E01-E12/Show - 01 (1080p)/video.mkv", "Show S01E01-E12/Show - 02 (1080p)/video.mkv"}, 2, 2, false,
 		},
@@ -218,9 +218,6 @@ func TestRegularCountsWhatTheFilesProve(t *testing.T) {
 		},
 		"one episode beside a shared absolute folder inside an episode zero folder": {
 			[]string{"Show S01E06.mkv", "Show S01E00/Show - 05 (BD)/A.mkv", "Show S01E00/Show - 05 (BD)/B.mkv"}, want{1, 1, 3, false, false, nil},
-		},
-		"one episode beside a folder number no delimiter ends": {
-			[]string{"Show S01E06.mkv", "Show - 05/A.mkv", "Show - 05/B.mkv"}, want{1, 1, 1, false, false, nil},
 		},
 		"one episode in two numbering forms": {
 			[]string{"Show - S01E05.mkv", "Show S01E01-E12/Show - 05.mkv", "Show S01E01-E12/Show - 05v2.mkv"}, want{2, 1, 2, false, false, nil},
@@ -559,104 +556,6 @@ func TestTotalSize(t *testing.T) {
 			}
 		})
 	}
-}
-
-// TestLastSubmatchIndexFindsAMarkerAdjacentToThePrevious commits an absolute
-// marker that begins exactly where the previous match ended, which happens
-// whenever two delimiters sit between two markers, and none after a single
-// delimiter, which the previous match took. A scan resuming one byte past
-// the previous match still finds every well-separated marker, so only this shape
-// tells it apart. The randomized sibling reaches it only when its draw places two
-// markers adjacently, so the input is pinned here.
-func TestLastSubmatchIndexFindsAMarkerAdjacentToThePrevious(t *testing.T) {
-	tests := map[string]struct {
-		name string
-		want []int
-	}{
-		// "Show - 07  - 1085 ": the first marker ends at 10 having consumed one
-		// space, and the second starts there on the other one.
-		"double-space separated markers": {"Show - 07  - 1085 ", []int{10, 18, 13, 17, -1, -1}},
-		// The underscore-named form of the same shape ("_Show_-_02__-_03_").
-		"double-underscore separated markers":         {"Show_-_02__-_03_", []int{10, 16, 13, 15, -1, -1}},
-		"a title number chained by one separator":     {"Mugen no Juunin - 07 - 3 ways [WIP]", []int{15, 21, 18, 20, -1, -1}},
-		"a capital revision chained by one separator": {"Show - 07V2 - 01", []int{4, 12, 7, 11, -1, -1}},
-		// Group 2 is the opener glued to the number, which FileToken leaves after the token.
-		"a number glued to a bracket": {"Show - 01[BD]", []int{4, 10, 7, 9, 9, 10}},
-	}
-	for name, tc := range tests {
-		t.Run(name, func(t *testing.T) {
-			got := lastSubmatchIndex(AbsoluteEpisode, tc.name)
-			if len(got) != len(tc.want) {
-				t.Fatalf("lastSubmatchIndex(AbsoluteEpisode, %q) = %v, want %v", tc.name, got, tc.want)
-			}
-			for i := range tc.want {
-				if got[i] != tc.want[i] {
-					t.Fatalf("lastSubmatchIndex(AbsoluteEpisode, %q) = %v, want %v (index %d differs)", tc.name, got, tc.want, i)
-				}
-			}
-		})
-	}
-}
-
-func TestFileTokenEndsBeforeAGluedBracket(t *testing.T) {
-	for name, after := range map[string]string{
-		"Show - 01[BD][1080p]":          "[BD][1080p]",
-		"Show - 13(BD 1080p)[ABCD]":     "(BD 1080p)[ABCD]",
-		"Show - 07v2[BD]":               "[BD]",
-		"Show - 07 [BD]":                "[BD]",
-		"Show_-_07_(1080p)":             "(1080p)",
-		"Show - 07":                     "",
-		"Show - 01[BD] - 02[BD]":        "[BD]",
-		"Show_-_01[BD]":                 "[BD]",
-		"Show - 07 - 3[BD]":             "- 3[BD]",
-		"Mugen no Juunin - 07 - 3 ways": "- 3 ways",
-	} {
-		l, sxx := FileToken(name)
-		if l == nil || sxx {
-			t.Errorf("FileToken(%q) = %v, %t, want an absolute token", name, l, sxx)
-			continue
-		}
-		if got := name[l[1]:]; got != after {
-			t.Errorf("FileToken(%q): text after the token %q, want %q", name, got, after)
-		}
-	}
-	const mixed = "Show S01E05 - 01[BD]"
-	if l, sxx := FileToken(mixed); l == nil || !sxx || mixed[l[2]:l[3]] != "S01E05" {
-		t.Errorf("FileToken(%q) = %v, %t, want the SxxExx token S01E05", mixed, l, sxx)
-	}
-}
-
-// TestLastSubmatchIndex_isFindAllsLastMatchProperty pins that, for the two episode
-// patterns, lastSubmatchIndex returns exactly FindAllStringSubmatchIndex's LAST
-// element, and nil when there is no match. Every season and episode reading takes its
-// span offsets from that return. A name assembled from repeated marker-shaped pieces
-// is what makes the property discriminating: with one match any scan agrees.
-func TestLastSubmatchIndex_isFindAllsLastMatchProperty(t *testing.T) {
-	piece := rapid.SampledFrom([]string{
-		"Show", " - ", "_", ".", "-", " ", "1080p", "v2", "NCED",
-		"S01E01", "S1E7", "S02E05-E07", "S01E15v2", " - 07", "_-_02_", " - 1085 ",
-	})
-	rapid.Check(t, func(t *rapid.T) {
-		re := EpisodeToken
-		if rapid.Bool().Draw(t, "absolute_form") {
-			re = AbsoluteEpisode
-		}
-		name := strings.Join(rapid.SliceOfN(piece, 0, 8).Draw(t, "pieces"), "")
-		all := re.FindAllStringSubmatchIndex(name, -1)
-		var want []int
-		if len(all) > 0 {
-			want = all[len(all)-1]
-		}
-		got := lastSubmatchIndex(re, name)
-		if len(got) != len(want) {
-			t.Fatalf("lastSubmatchIndex(%v, %q) = %v, want %v (the last of %d matches)", re, name, got, want, len(all))
-		}
-		for i := range want {
-			if got[i] != want[i] {
-				t.Fatalf("lastSubmatchIndex(%v, %q) = %v, want %v (index %d differs)", re, name, got, want, i)
-			}
-		}
-	})
 }
 
 // TestSpans: one span per owned episode, read from base names or a folder a

@@ -63,17 +63,17 @@ func wantedPlacement(t *seadex.Torrent, meta *EntryInfo) (wanted, bool) {
 // the one episode the files are.
 func regularPlacement(t *seadex.Torrent, meta *EntryInfo) (wanted, bool) {
 	e := payload.EpisodesOf(t.Files)
-	if wholeEntry(t, meta) {
+	if wholeEntry(&e, meta) {
 		return packPlacement(meta, meta.Season, &e)
 	}
-	if isPack(t) {
-		season, ok := packSeasonNumber(t, meta)
+	if e.Bound() > 1 {
+		season, ok := packSeasonNumber(&e, meta)
 		if !ok {
 			return wanted{}, false
 		}
 		return packPlacement(meta, season, &e)
 	}
-	span, ok := episodeSpan(t.Files)
+	span, ok := e.Single()
 	if !ok {
 		return wanted{}, false
 	}

@@ -370,7 +370,8 @@ func filmForSonarr(holders []curatedRef, infoFor EntryInfoFunc, mayPlace bool) s
 		if info.Kind == KindMovie {
 			film = title
 			if strings.TrimSpace(info.Title) == "" {
-				film = unplacedName(title, ref.torrent.ReleaseGroup)
+				n := payload.ReadName(title, false)
+				film = unplacedName(title, ref.torrent.ReleaseGroup, &n)
 			}
 		}
 	}

@@ -78,14 +78,11 @@ func listingTwin(t *seadex.Torrent, info *EntryInfo) string {
 // when the entry's episodes are not one consecutive run Sonarr can parse or t
 // does not hold exactly that entry: a token claims the whole torrent is those
 // episodes, so a season pack carrying the special, one file of a
-// multi-episode special, or files naming two real seasons (packSeason) must
+// multi-episode special, or files naming two real seasons (namesSeasons) must
 // not get it.
 func twinRun(t *seadex.Torrent, info *EntryInfo) (first, last int, ok bool) {
 	run := info.TwinEpisodes
 	if len(run) == 0 || run[0] < 1 || run[len(run)-1] > maxTwinEpisode {
-		return 0, 0, false
-	}
-	if namesSeasons(t.Files) {
 		return 0, 0, false
 	}
 	for i := 1; i < len(run); i++ {
@@ -93,13 +90,13 @@ func twinRun(t *seadex.Torrent, info *EntryInfo) (first, last int, ok bool) {
 			return 0, 0, false
 		}
 	}
-	if !holdsOnlyTheEntry(t, info, len(run)) {
+	if e := payload.EpisodesOf(t.Files); namesSeasons(&e) || !holdsOnlyTheEntry(&e, info, len(run)) {
 		return 0, 0, false
 	}
 	return run[0], run[len(run)-1], true
 }
 
-// holdsOnlyTheEntry reports whether t's files are the entry's whole content,
+// holdsOnlyTheEntry reports whether files of census e are the entry's whole content,
 // for a run of runLen TVDB episodes answering entry episodes (0: unknown),
 // counting the census's videos, unnumbered extras included, which must own
 // every episode they bound. A run of one stands for a known entry of several
@@ -107,9 +104,8 @@ func twinRun(t *seadex.Torrent, info *EntryInfo) (first, last int, ok bool) {
 // a run of one the episodes, else the files, must number entry or runLen.
 // With the count unknown only a film proves one file is the whole entry: a
 // row may name one episode of a several-episode OVA.
-func holdsOnlyTheEntry(t *seadex.Torrent, info *EntryInfo, runLen int) bool {
+func holdsOnlyTheEntry(e *payload.Episodes, info *EntryInfo, runLen int) bool {
 	entry := info.TwinEntryEpisodes
-	e := payload.EpisodesOf(t.Files)
 	files, episodes := len(e.Files()), e.Bound()
 	switch {
 	case files < 1 || files > max(entry, runLen, 1) || episodes > max(entry, runLen) || e.Owned() != episodes || e.Restarts():

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/cplieger/releasename/episode"
 	"github.com/cplieger/seadex-scout/internal/classify"
 	"github.com/cplieger/seadex-scout/internal/payload"
 	"github.com/cplieger/seadex-scout/internal/release"
@@ -230,26 +231,26 @@ func withRevision(title string, at int, rev release.Revision) string {
 // packSeasonNumber resolves the season a PACK is labeled with, in the one
 // precedence both title paths share: none when its files name several real
 // seasons (namesSeasons), number fewer than two episodes outside season 0 or
-// restart their numbering (ownedPack), else the entry's resolved season
+// restart their numbering, else the entry's resolved season
 // (fansub numbering is cour-local), else the one season its files are placed
 // in (packFilesSeason). ok is false when no source pins a season; each caller
 // then supplies its own fallback (no token on the assembled path, the file's
 // own season half on the derived one).
-func packSeasonNumber(t *seadex.Torrent, meta *EntryInfo) (int, bool) {
+func packSeasonNumber(e *payload.Episodes, meta *EntryInfo) (int, bool) {
 	switch {
-	case namesSeasons(t.Files), !ownedPack(t):
+	case namesSeasons(e), e.Regular() < 2, e.Restarts():
 		return 0, false
 	case meta.SeasonKnown:
 		return meta.Season, true
 	}
-	return packFilesSeason(t.Files, meta.Seasons)
+	return packFilesSeason(e, meta.Seasons)
 }
 
 // wholeEntry reports whether an unnumbered pack holds the entry: its videos,
 // whose names this app reads no number in, are at least as many as the episodes
 // the map puts on the entry's one season, extras counted, and not twice as many,
 // which can be another season.
-func wholeEntry(t *seadex.Torrent, meta *EntryInfo) bool {
+func wholeEntry(e *payload.Episodes, meta *EntryInfo) bool {
 	if !meta.SeasonKnown || meta.Season < 1 {
 		return false
 	}
@@ -259,7 +260,6 @@ func wholeEntry(t *seadex.Torrent, meta *EntryInfo) bool {
 			episodes += r.Last - r.First + 1
 		}
 	}
-	e := payload.EpisodesOf(t.Files)
 	n := len(e.Files())
 	return episodes > 1 && e.Bound() == 0 && n >= episodes && n < 2*episodes
 }
@@ -272,9 +272,9 @@ func wholeEntry(t *seadex.Torrent, meta *EntryInfo) bool {
 // give no season: the app writes no whole S00 label. A real season only
 // tokens stating no episode name, on a file or on a folder
 // (payload.FileEpisode.SeasonUnproven), places nothing and refuses any other.
-func packFilesSeason(files []seadex.File, ranges []SeasonRange) (season int, ok bool) {
+func packFilesSeason(e *payload.Episodes, ranges []SeasonRange) (season int, ok bool) {
 	unproven := 0
-	census := payload.EpisodesOf(files).Files()
+	census := e.Files()
 	for i := range census {
 		f := &census[i]
 		s, placed := filePlacement(f, ranges)
@@ -373,7 +373,7 @@ func releaseFlags(t *seadex.Torrent) []string {
 }
 
 // placeToken is a placement in a title this app writes (renderToken), capture 1.
-var placeToken = regexp.MustCompile(`[\s._](S\d{2,}(?:E\d{2,}(?:-E\d{2,})?)?|- \d{2,3})(?:[\s._(\[]|$)`)
+var placeToken = regexp.MustCompile(`[\s._(](S\d{2,}(?:E\d{2,}(?:-E\d{2,})?)?|- \d{2,3})(?:[\s._()\[]|$)`)
 
 // completeTitle reports whether a title states a quality Sonarr and Radarr read
 // as it is: a resolution and a source, or a DVD.
@@ -490,114 +490,100 @@ func sharesSeason(meta *EntryInfo, season int) bool {
 
 // derivedTitle is the title of an entry with no show title, from its file
 // name, with the placement synthesizeTitle gives a show in place of the name's
-// last token, else with every token taken out (unplacedName), as for an entry
-// that is not placeable. A single keeps its own token, under the entry's season
-// when that is known.
+// own episode, else with every season and episode taken out (unplacedName), as
+// for an entry that is not placeable. A single keeps its own episode, under the
+// entry's season when that is known.
 func derivedTitle(t *seadex.Torrent, meta *EntryInfo, mayPlace bool) string {
-	base, named := fileNameBase(t)
-	l, sxx := payload.FileToken(base)
+	base, counted, named := fileNameBase(t)
+	n := payload.ReadName(base, counted)
 	switch {
 	case !named:
 		return base
-	case l == nil || !placeable(meta):
-		return unplacedName(base, t.ReleaseGroup)
+	case !n.Stated() || !placeable(meta):
+		return unplacedName(base, t.ReleaseGroup, &n)
 	}
 	w, proven := wantedPlacement(t, meta)
 	if proven && mayPlace {
 		if w.kind == wantAbsolute {
 			return base
 		}
-		return relabel(base, l, sxx, renderToken(w), t)
+		return relabel(base, &n, renderToken(w), t)
 	}
 	if own, ok := ownPlacement(t, meta); ok {
-		return relabel(base, l, sxx, renderToken(own), t)
+		return relabel(base, &n, renderToken(own), t)
 	}
-	return unplacedName(base, t.ReleaseGroup)
+	return unplacedName(base, t.ReleaseGroup, &n)
 }
 
-// seasonMark is a season on its own in a file name (Show S2 - 05), which without
-// its number would claim the whole season; emptyBrackets and danglingDash are what
-// a removed token leaves.
+// emptyBrackets and danglingDash are what a removed mark leaves.
 var (
-	seasonMark    = regexp.MustCompile(`(?i)([\s._\-\[(])(?:S|Season[\s._])\d{1,2}(?:-(?:S|Season[\s._])?\d{1,2})*([\s._\-\[\]()]|$)`)
 	emptyBrackets = regexp.MustCompile(`\[\s*\]|\(\s*\)`)
 	danglingDash  = regexp.MustCompile(`\s-\s*([\[(]|$)`)
 )
 
-// unplacedName is base with every episode token and season mark taken out; for a
-// name that is nothing else, group, else base.
-func unplacedName(base, group string) string {
-	if !hasNonTokenText(base) {
+// unplacedName is base with every mark of its reading n taken out, and then what
+// reads as one without them ("S01E05 E07"), since a season without its number
+// would claim the whole season; for a name that is nothing else, group, else base.
+func unplacedName(base, group string, n *payload.NameReading) string {
+	name, marks := base, n.Marks
+	for len(marks) > 0 {
+		name = danglingDash.ReplaceAllString(unmarked(name, marks, 0), " $1")
+		name = strings.TrimSpace(multiSpace.ReplaceAllString(name, " "))
+		marks = payload.ReadName(name, false).Marks
+	}
+	if !hasText(name) {
 		return cmp.Or(strings.TrimSpace(group), base)
 	}
-	name := base
-	for l, sxx := payload.FileToken(name); l != nil; l, sxx = payload.FileToken(name) {
-		start, end := l[0], l[1]
-		if sxx {
-			start, end = l[2], l[3]
-		}
-		name = strings.TrimRightFunc(name[:start], partSeparator) + " " + strings.TrimLeft(name[end:], " ._")
-	}
-	for seasonMark.MatchString(name) {
-		name = seasonMark.ReplaceAllString(name, "$1$2")
-	}
-	name = emptyBrackets.ReplaceAllString(name, " ")
-	name = strings.TrimSpace(multiSpace.ReplaceAllString(danglingDash.ReplaceAllString(name, " $1"), " "))
-	return cmp.Or(name, strings.TrimSpace(group), base)
+	return name
 }
 
-// relabel is base with its last episode token, at FileToken's submatches l,
-// replaced by label, and the payload's revision token after it when the
-// label dropped it (withRevision).
-func relabel(base string, l []int, sxx bool, label string, t *seadex.Torrent) string {
-	title, end := base[:l[2]]+label+base[l[3]:], l[2]+len(label)
-	if !sxx {
-		head, tail := absoluteSides(base, l)
-		title = strings.TrimSpace(head + " " + label + " " + tail)
-		end = strings.Index(title, label) + len(label)
-		if head != "" {
-			end = len(head) + 1 + len(label)
-		}
+// unmarked is s, which begins at offset at of the name marks were read in,
+// without them, the separators around them and the brackets they leave empty.
+func unmarked(s string, marks []episode.Mark, at int) string {
+	for _, m := range slices.Backward(marks) {
+		s = strings.TrimRightFunc(s[:m.From-at], partSeparator) + " " + strings.TrimLeft(s[m.To-at:], " ._")
 	}
-	return withRevision(title, end, classify.PayloadRevision(t.Files))
+	if len(marks) == 0 {
+		return s
+	}
+	return emptyBrackets.ReplaceAllString(s, " ")
 }
 
-// absoluteSides is base around its last absolute token, at FileToken's
-// submatches l. Only that token goes, as with an SxxExx token: a
-// " - NN"-shaped title segment is kept. The head keeps its bytes, so the
-// series a reader finds in the file name sits at the same offsets in the
-// title.
-func absoluteSides(base string, l []int) (head, tail string) {
-	head = strings.TrimRightFunc(base[:l[0]], unicode.IsSpace)
-	return head, strings.TrimSpace(multiSpace.ReplaceAllString(base[l[1]:], " "))
+// relabel is base with the episode of its reading n replaced by label, its
+// other marks taken out, and the payload's revision token after the label,
+// which dropped it (withRevision).
+func relabel(base string, n *payload.NameReading, label string, t *seadex.Torrent) string {
+	m := n.Marks[n.At]
+	head, tail := unmarked(base[:m.From], n.Marks[:n.At], 0), unmarked(base[m.To:], n.Marks[n.At+1:], m.To)
+	// A number on its own takes the dash before it along: "Show - 05".
+	if !strings.ContainsAny(base[m.From:m.To], "sSxX") {
+		if head = strings.TrimRightFunc(head, partSeparator); head != "" {
+			head += " "
+		}
+		tail = " " + strings.TrimLeft(multiSpace.ReplaceAllString(tail, " "), " _")
+	}
+	title := strings.TrimRightFunc(head+label+tail, unicode.IsSpace)
+	return withRevision(title, len(head)+len(label), classify.PayloadRevision(t.Files))
 }
 
 // filmFileTitle is the title of a film with no title: its representative
 // file's own base name, never a folder or a series derivation (derivedTitle). A
-// film in parts (filmParts) drops the base name's last part number, an SxxExx
-// token or an absolute "- NN", and takes the payload's revision token where it
-// was, or before the name's first bracket when the number led it
-// (withRevision); with no file, the release group.
+// film in parts (filmParts) drops the base name's part number, and takes the
+// payload's revision token where it was, or before the name's first bracket when
+// the number led it (withRevision); with no file, the release group.
 func filmFileTitle(t *seadex.Torrent) string {
-	name := representativeFile(t.Files)
-	if name == "" {
+	f := representativeFile(t.Files)
+	if f.Name == "" {
 		return strings.TrimSpace(t.ReleaseGroup)
 	}
-	base := strings.TrimSpace(payload.StripExt(path.Base(name)))
-	if !filmParts(t, name) {
+	base := strings.TrimSpace(payload.StripExt(path.Base(f.Name)))
+	n := payload.ReadName(base, f.Counted)
+	if !n.Stated() || !filmParts(t, &f) {
 		return base
 	}
-	var head, tail string
-	switch l, sxx := payload.FileToken(base); {
-	case l == nil:
-		return base
-	case sxx:
-		head, tail = base[:l[2]], base[l[3]:]
-	default:
-		head, tail = base[:l[0]], base[l[1]:]
-	}
-	head = strings.TrimRightFunc(head, partSeparator)
-	tail = strings.TrimLeftFunc(multiSpace.ReplaceAllString(tail, " "), partSeparator)
+	m := n.Marks[n.At]
+	head := strings.TrimRightFunc(base[:m.From], partSeparator)
+	tail := strings.TrimLeftFunc(multiSpace.ReplaceAllString(base[m.To:], " "), partSeparator)
 	title, at := tail, strings.IndexAny(tail, "([")-1
 	if head != "" {
 		title, at = strings.TrimRightFunc(head+" "+tail, unicode.IsSpace), len(head)
@@ -614,14 +600,9 @@ func filmFileTitle(t *seadex.Torrent) string {
 // must name a title, so a bonus, another folder or another title never
 // corroborates a part; an absolute number counts only in a file name, since a
 // folder's "- NN" may be a year such as "- 2002".
-func filmParts(t *seadex.Torrent, name string) bool {
+func filmParts(t *seadex.Torrent, rep *payload.FileEpisode) bool {
 	files := payload.EpisodesOf(t.Files).Files()
-	at := slices.IndexFunc(files, func(f payload.FileEpisode) bool { return f.Name == name })
-	if at < 0 || !files[at].Owned {
-		return false
-	}
-	rep := &files[at]
-	if !strings.ContainsFunc(rep.Frame[strings.LastIndexByte(rep.Frame, '/')+1:], unicode.IsLetter) {
+	if !rep.Owned || !strings.ContainsFunc(rep.Frame[strings.LastIndexByte(rep.Frame, '/')+1:], unicode.IsLetter) {
 		return false
 	}
 	parts := make(map[payload.EpisodeSpan]bool)
@@ -637,32 +618,21 @@ func filmParts(t *seadex.Torrent, name string) bool {
 // a dot, an underscore or the dash of an absolute "- NN".
 func partSeparator(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune("._-", r) }
 
-// fileNameBase is the representative file's title base (titleBase), and
-// named true; with no such file, the release group and false.
-func fileNameBase(t *seadex.Torrent) (base string, named bool) {
-	name := representativeFile(t.Files)
-	if name == "" {
-		return strings.TrimSpace(t.ReleaseGroup), false
+// fileNameBase is the representative file's title base (titleBase), whether a
+// bare number of it counts (payload.ReadName), and named true; with no such
+// file, the release group and false.
+func fileNameBase(t *seadex.Torrent) (base string, counted, named bool) {
+	f := representativeFile(t.Files)
+	if f.Name == "" {
+		return strings.TrimSpace(t.ReleaseGroup), false, false
 	}
-	return strings.TrimSpace(titleBase(name)), true
-}
-
-// packSeason is the season a multi-episode pack's FULL file list names: its
-// one REAL (non-zero) season, so a pack bundling S00 specials with an S01
-// season labels S01, never the specials bucket its first file happens to sit
-// in, and 0 for a pack whose files are all S00 (a specials pack). Each census
-// file votes the season its path states (payload.FileEpisode.Stated), a
-// folder's included, so any season stated refuses another. named is false
-// when none states one; ok is false too when the files name several real
-// seasons, since a multi-season pack has no token (renderToken).
-func packSeason(files []seadex.File) (season int, ok, named bool) {
-	return payload.EpisodesOf(files).StatedSeason()
+	return strings.TrimSpace(titleBase(&f)), f.Counted, true
 }
 
 // namesSeasons reports whether the files name two or more real seasons
-// (packSeason): no one-season label or claim fits them.
-func namesSeasons(files []seadex.File) bool {
-	_, ok, named := packSeason(files)
+// (payload.Episodes.StatedSeason): no one-season label or claim fits them.
+func namesSeasons(e *payload.Episodes) bool {
+	_, ok, named := e.StatedSeason()
 	return named && !ok
 }
 
@@ -670,43 +640,25 @@ func namesSeasons(files []seadex.File) bool {
 // own base name, or the nearest ancestor directory component when the base
 // carries no episode evidence and that directory carries both episode evidence
 // AND text of its own.
-func titleBase(name string) string {
-	base := payload.StripExt(path.Base(name))
-	if payload.HasEpisodeEvidence(base) {
+func titleBase(f *payload.FileEpisode) string {
+	base := payload.StripExt(path.Base(f.Name))
+	if f.InName {
 		return base
 	}
 	// Walk the ancestors nearest-first over ONE cleaned split, so a component is
 	// never re-derived and path.Dir is never called per step.
-	for _, component := range slices.Backward(strings.Split(path.Dir(name), "/")) {
-		if component == "" {
-			continue
-		}
-		if payload.HasEpisodeEvidence(component) && hasNonTokenText(component) {
+	for _, component := range slices.Backward(strings.Split(path.Dir(f.Name), "/")) {
+		if n := payload.ReadName(component, false); n.Stated() && hasText(unmarked(component, n.Marks, 0)) {
 			return component
 		}
 	}
 	return base
 }
 
-// hasNonTokenText reports whether a path fragment carries letters or digits
-// beyond its episode tokens - i.e. whether it could name a show at all. A
-// fragment that is nothing but its token ("S01E01") is not a release name.
-func hasNonTokenText(s string) bool {
-	stripped := payload.AbsoluteEpisode.ReplaceAllString(payload.EpisodeToken.ReplaceAllString(s, " "), " ")
-	for _, r := range stripped {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			return true
-		}
-	}
-	return false
-}
-
-// ownedPack reports whether t's files number two or more episodes outside
-// season 0 and their numbering never restarts (payload.Episodes.Regular):
-// only then may a pack's label rest on its files, where isPack only refuses.
-func ownedPack(t *seadex.Torrent) bool {
-	e := payload.EpisodesOf(t.Files)
-	return e.Regular() > 1 && !e.Restarts()
+// hasText reports whether s holds a letter or a digit, so that it could name a
+// show at all.
+func hasText(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) })
 }
 
 // isPack reports whether a torrent may bundle more than one episode rather
@@ -717,38 +669,32 @@ func isPack(t *seadex.Torrent) bool {
 	return payload.EpisodesOf(t.Files).Bound() > 1
 }
 
-// episodeSpan is the span of the one episode a census holds
-// (payload.Episodes.Single).
-func episodeSpan(files []seadex.File) (payload.EpisodeSpan, bool) {
-	return payload.EpisodesOf(files).Single()
-}
-
 // representativeFile picks the file name a title is derived from, from the
 // episode population, so a first-listed sample or featurette never headlines
-// it while a shorter first episode still can: the first census file owning an
-// SxxExx token, then one owning an absolute number (a batch folder's token
+// it while a shorter first episode still can: the first census file owning a
+// token with a season, then one owning an absolute number (a batch folder's token
 // speaks for no file), each first among tokens that state a valid span, so an
 // episode 0 headlines only a list with no numbered episode; else the first
 // census file (a film), else the first file of the population (a sidecar-only
-// list). A census name is cleaned.
-func representativeFile(files []seadex.File) string {
+// list), else the zero value. A census name is cleaned.
+func representativeFile(files []seadex.File) payload.FileEpisode {
 	census := payload.EpisodesOf(files).Files()
 	for _, spanned := range [...]bool{true, false} {
 		for _, absolute := range [...]bool{false, true} {
 			if i := slices.IndexFunc(census, func(f payload.FileEpisode) bool {
 				return f.Owned && f.Absolute == absolute && (f.SpanOK || !spanned)
 			}); i >= 0 {
-				return census[i].Name
+				return census[i]
 			}
 		}
 	}
 	if len(census) > 0 {
-		return census[0].Name
+		return census[0]
 	}
 	if pool := payload.Population(files); len(pool) > 0 {
-		return pool[0].Name
+		return payload.FileEpisode{Name: pool[0].Name}
 	}
-	return ""
+	return payload.FileEpisode{}
 }
 
 // entryURL is the SeaDex entry page of an AniList id, "" for an unknown one: an

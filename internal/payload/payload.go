@@ -4,7 +4,7 @@
 // creditless extra nor a sample clip), the primary-payload size rule the
 // quality classification votes on (Names), the episode-census size rule a
 // file COUNT runs over (Population), and the episode census itself
-// (EpisodesOf) with the token patterns it keys on.
+// (EpisodesOf) with the one reading of a name it keys on (ReadName).
 package payload
 
 import (
@@ -155,7 +155,7 @@ var creditlessExtra = regexp.MustCompile(
 
 // isSampleExtra reports whether name marks a sample clip, which nothing but
 // its name tells from a real episode: a folder or a file named sample, or the
-// word anywhere after the file name's episode token (FileToken). Before the
+// word anywhere after the file name's episode (ReadName). Before the
 // token it is a title's ("Shomin Sample - 01.mkv").
 func isSampleExtra(name string) bool {
 	if !nametoken.Mentions(name, "sample") {
@@ -169,10 +169,8 @@ func isSampleExtra(name string) bool {
 	if sampleName.MatchString(stem) {
 		return true
 	}
-	if l, _ := FileToken(stem); l != nil {
-		return sampleWord.MatchString(stem[l[3]:])
-	}
-	return false
+	n := ReadName(stem, false)
+	return n.Stated() && sampleWord.MatchString(stem[n.Marks[n.At].To:])
 }
 
 var (

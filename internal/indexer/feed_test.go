@@ -100,7 +100,7 @@ func TestRepresentativeFileSkipsCreditlessForAbsolute(t *testing.T) {
 		{Name: "[Grp] Show - 07 (1080p).mkv"},
 		{Name: "[Grp] Show - 08 (1080p).mkv"},
 	}
-	if got := representativeFile(files); got != "[Grp] Show - 07 (1080p).mkv" {
+	if got := representativeFile(files).Name; got != "[Grp] Show - 07 (1080p).mkv" {
 		t.Errorf("representativeFile = %q, want the first absolute-numbered episode", got)
 	}
 	if got := derivedTitle(&seadex.Torrent{Files: files}, &EntryInfo{TvdbID: routedTvdbID}, true); got != "[Grp] Show (1080p)" {
@@ -121,7 +121,7 @@ func TestFeedSynthesisIgnoresSubHalfSizeSample(t *testing.T) {
 		{Name: "Show S01E00 Sample [480p].mkv", Length: 200 << 20},
 		{Name: "Show S01E01 [1080p].mkv", Length: gib},
 	}
-	if got := representativeFile(files); got != files[1].Name {
+	if got := representativeFile(files).Name; got != files[1].Name {
 		t.Errorf("representativeFile = %q, want the real payload file %q", got, files[1].Name)
 	}
 	if got := coveredEpisodes(files); got != 1 {
@@ -247,7 +247,7 @@ func TestRepresentativeFileSkipsEpisodeNamedSidecar(t *testing.T) {
 		{Name: "Show - S01E01 (1080p) [Grp].ass"},
 		{Name: "Show - S01E01 (1080p) [Grp].mkv"},
 	}
-	if got := representativeFile(files); got != files[1].Name {
+	if got := representativeFile(files).Name; got != files[1].Name {
 		t.Errorf("representativeFile = %q, want media file %q", got, files[1].Name)
 	}
 	if got := derivedTitle(&seadex.Torrent{Files: files}, &EntryInfo{TvdbID: routedTvdbID}, true); got != "Show - S01E01 (1080p) [Grp]" {
@@ -313,9 +313,9 @@ func TestPackSeason(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, ok, named := packSeason(tc.files)
+			got, ok, named := censusOf(tc.files).StatedSeason()
 			if got != tc.want || ok != tc.wantOK || named != tc.wantNamed {
-				t.Errorf("packSeason = (%d, %v, %v), want (%d, %v, %v)", got, ok, named, tc.want, tc.wantOK, tc.wantNamed)
+				t.Errorf("StatedSeason = (%d, %v, %v), want (%d, %v, %v)", got, ok, named, tc.want, tc.wantOK, tc.wantNamed)
 			}
 		})
 	}
@@ -538,9 +538,9 @@ func TestPackSeasonIgnoresEpisodeNamedSidecars(t *testing.T) {
 		{Name: "Show - S02E02 (1080p).ass"},
 		{Name: "Show - S02E03 (1080p).ass"},
 	}
-	season, ok, _ := packSeason(files)
+	season, ok, _ := censusOf(files).StatedSeason()
 	if season != 1 || !ok {
-		t.Errorf("packSeason = (%d, %v), want (1, true) (sidecar tokens must not name a second season)", season, ok)
+		t.Errorf("StatedSeason = (%d, %v), want (1, true) (sidecar tokens must not name a second season)", season, ok)
 	}
 }
 
@@ -590,12 +590,9 @@ func TestDerivedTitleAbsolutePackUnderSharedEpisodeTokenDirectory(t *testing.T) 
 	}
 }
 
-// TestDerivedTitleCollapsesOnlyLastEpisodeToken pins the LAST-token contract of
-// the SxxExx collapse arm shared by derivedTitle and coveredEpisodes: a file name
-// whose TITLE segment is itself SxxExx-shaped ("Show S02E00 Cut - S01E01")
-// must key/collapse on the real trailing marker, preserving the title segment
-// verbatim - a first-token regression reads the pack as one episode and
-// mangles the served title.
+// TestDerivedTitleCollapsesOnlyLastEpisodeToken: a file whose title holds an
+// SxxExx mark of its own ("Show S02E00 Cut - S01E01") is the episode of the last
+// one, and its new title states that season alone.
 func TestDerivedTitleCollapsesOnlyLastEpisodeToken(t *testing.T) {
 	files := []seadex.File{
 		{Name: "Show S02E00 Cut - S01E01 (1080p).mkv"},
@@ -604,31 +601,13 @@ func TestDerivedTitleCollapsesOnlyLastEpisodeToken(t *testing.T) {
 	if got := coveredEpisodes(files); got != 2 {
 		t.Errorf("coveredEpisodes = %d, want 2 (episodes keyed on the LAST token; the title's SxxExx-shaped substring must not shadow the real marker)", got)
 	}
-	if got, want := derivedTitle(&seadex.Torrent{Files: files}, &EntryInfo{TvdbID: routedTvdbID}, true), "Show S02E00 Cut - S01 (1080p)"; got != want {
-		t.Errorf("derivedTitle = %q, want %q (only the LAST episode token collapses; the title's own SxxExx-shaped substring is preserved verbatim)", got, want)
-	}
-}
-
-// TestDerivedTitleCollapsesOnlyLastAbsoluteEpisodeToken pins the LAST-token
-// contract of the absolute-episode collapse arm: a title segment that is
-// itself " - NN"-shaped ("Show - 07 (WEB) - 01") must be preserved and only
-// the real trailing episode number collapsed/keyed - the exact case the arm's
-// own comment names, previously untested.
-func TestDerivedTitleCollapsesOnlyLastAbsoluteEpisodeToken(t *testing.T) {
-	files := []seadex.File{
-		{Name: "Show - 07 (WEB) - 01.mkv"},
-		{Name: "Show - 07 (WEB) - 02.mkv"},
-	}
-	if got := coveredEpisodes(files); got != 2 {
-		t.Errorf("coveredEpisodes = %d, want 2 (absolute episodes keyed on the LAST token)", got)
-	}
-	if got, want := derivedTitle(&seadex.Torrent{Files: files}, &EntryInfo{TvdbID: routedTvdbID, Season: 1, SeasonKnown: true}, true), "Show - 07 (WEB) S01"; got != want {
-		t.Errorf("derivedTitle = %q, want %q (only the LAST absolute token collapses; the ' - NN'-shaped title segment is preserved)", got, want)
+	if got, want := derivedTitle(&seadex.Torrent{Files: files}, &EntryInfo{TvdbID: routedTvdbID}, true), "Show Cut - S01 (1080p)"; got != want {
+		t.Errorf("derivedTitle = %q, want %q", got, want)
 	}
 }
 
 // TestPackSeasonKeysOnLastToken pins the LAST-token rule inside the season
-// tally (packSeason): each file votes with its trailing SxxExx token, so a
+// tally (payload.Episodes.StatedSeason): each file votes with its trailing SxxExx token, so a
 // pack whose title segment carries an S02-shaped substring still labels by
 // the real S01 markers - a first-token regression mislabels the whole pack.
 func TestPackSeasonKeysOnLastToken(t *testing.T) {
@@ -636,9 +615,9 @@ func TestPackSeasonKeysOnLastToken(t *testing.T) {
 		{Name: "Show S02E00 Cut - S01E01.mkv"},
 		{Name: "Show S02E00 Cut - S01E02.mkv"},
 	}
-	season, ok, _ := packSeason(files)
+	season, ok, _ := censusOf(files).StatedSeason()
 	if season != 1 || !ok {
-		t.Errorf("packSeason = (%d, %v), want (1, true) (the season tally keys each file on its LAST token, not the title's S02-shaped substring)", season, ok)
+		t.Errorf("StatedSeason = (%d, %v), want (1, true) (the season tally keys each file on its LAST token, not the title's S02-shaped substring)", season, ok)
 	}
 }
 
@@ -738,7 +717,7 @@ func TestTitleBasePromotesReleaseNameDirectory(t *testing.T) {
 	if got, want := derivedTitle(single, &EntryInfo{TvdbID: routedTvdbID}, true), "Show S02E05 [Grp]"; got != want {
 		t.Errorf("derivedTitle(directory-named single) = %q, want %q", got, want)
 	}
-	if got, want := titleBase("Show S02E05 [Grp]/extras/video.mkv"), "Show S02E05 [Grp]"; got != want {
+	if got, want := titleBase(&payload.FileEpisode{Name: "Show S02E05 [Grp]/extras/video.mkv"}), "Show S02E05 [Grp]"; got != want {
 		t.Errorf("titleBase = %q, want %q (the NEAREST ancestor carrying episode evidence, skipping evidence-free components)", got, want)
 	}
 }
@@ -806,7 +785,7 @@ func TestRepresentativeFileFallsBackToFirstFileWhenNoMediaFileSurvives(t *testin
 		{Name: "Show - S01E01 (1080p) [Grp].ass"},
 		{Name: "fonts/Some Font.ttf"},
 	}
-	if got := representativeFile(sidecars); got != sidecars[0].Name {
+	if got := representativeFile(sidecars).Name; got != sidecars[0].Name {
 		t.Errorf("representativeFile(sidecar-only) = %q, want the first file %q", got, sidecars[0].Name)
 	}
 	got := synthesizeTitle(&seadex.Torrent{Files: sidecars, ReleaseGroup: "Grp"}, &EntryInfo{TvdbID: routedTvdbID, Title: "Show", Season: 1, SeasonKnown: true}, true)
@@ -817,7 +796,7 @@ func TestRepresentativeFileFallsBackToFirstFileWhenNoMediaFileSurvives(t *testin
 		{Name: "[Grp] Show NCED 01 (1080p).mkv"},
 		{Name: "[Grp] Show NCOP 01 (1080p).mkv"},
 	}
-	if got := representativeFile(creditless); got != creditless[0].Name {
+	if got := representativeFile(creditless).Name; got != creditless[0].Name {
 		t.Errorf("representativeFile(creditless-only) = %q, want the first file %q", got, creditless[0].Name)
 	}
 	if got, want := derivedTitle(&seadex.Torrent{Files: creditless}, &EntryInfo{TvdbID: routedTvdbID}, true), "[Grp] Show NCED 01 (1080p)"; got != want {
@@ -825,21 +804,16 @@ func TestRepresentativeFileFallsBackToFirstFileWhenNoMediaFileSurvives(t *testin
 	}
 }
 
-// TestRepresentativeFileFindsAbsoluteEpisodeAbuttingTheExtension pins the
-// asymmetric input representativeFile's ABSOLUTE arm needs (the case its own
-// "do not unify them onto one input" comment names): payload.AbsoluteEpisode ends in
-// (?:[\s_]|$), so an episode number abutting the extension ("Show - 07.mkv")
-// only matches against the extension-stripped name. Fed the raw name the arm
-// finds nothing and the pick falls through to the first media file - here a
-// token-less extras file, which then headlines the served RSS title with no
-// episode marker the arr can parse.
+// TestRepresentativeFileFindsAbsoluteEpisodeAbuttingTheExtension: a number right
+// before the extension ("Show - 07.mkv") is the file's episode, so that file and
+// not a first-listed extra headlines the title.
 func TestRepresentativeFileFindsAbsoluteEpisodeAbuttingTheExtension(t *testing.T) {
 	files := []seadex.File{
 		{Name: "Show Extras Menu.mkv"},
 		{Name: "Show - 07.mkv"},
 	}
-	if got, want := representativeFile(files), files[1].Name; got != want {
-		t.Errorf("representativeFile = %q, want the absolute-numbered episode %q (the absolute arm matches against the extension-stripped name)", got, want)
+	if got, want := representativeFile(files).Name, files[1].Name; got != want {
+		t.Errorf("representativeFile = %q, want the absolute-numbered episode %q", got, want)
 	}
 	if got, want := derivedTitle(&seadex.Torrent{Files: files}, &EntryInfo{TvdbID: routedTvdbID}, true), "Show"; got != want {
 		t.Errorf("derivedTitle = %q, want %q (the title must derive from the episode, not the extras file)", got, want)
@@ -870,14 +844,8 @@ func TestCoveredEpisodesTreatsAbsoluteVersionRevisionAsOneEpisode(t *testing.T) 
 	}
 }
 
-// TestEpisodeTokenBoundary pins where the season/episode tokenizer decides a token
-// ENDS, with the boundary being the shared release-name word alphabet
-// (nametoken.NonWordEdge) rather than a case-folded [^0-9a-z] class. Dot and hyphen are
-// the rows that matter: both are ordinary token boundaries here (a dot-delimited scene
-// name and a dash-joined resolution must both yield the bare SxxExx), while the ABSOLUTE
-// form's own delimiters deliberately stay narrower than the shared edge - "Show.-.07" is
-// not an absolute episode, which is why representativeFile strips the extension before
-// running that pattern. A table so the two rules are read side by side.
+// TestEpisodeTokenBoundary: where a mark ends, and which dash opens a number: one
+// with a space or an underscore on both sides.
 func TestEpisodeTokenBoundary(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -890,7 +858,7 @@ func TestEpisodeTokenBoundary(t *testing.T) {
 		{"underscore ends the token", "_Show_S02E05_1080p_.mkv", "S02E05"},
 		{"end of name ends the token", "Show S01E01.mkv", "S01E01"},
 		{"bracket ends the token", "Show [S01E01][1080p].mkv", "S01E01"},
-		{"a letter does not end the token", "Show S01E01p.mkv", ""},
+		{"a letter ends the token", "Show S01E01p.mkv", "S01E01"},
 		{"a digit does not end the token", "Show - S01E01-13 [G].mkv", "S01E01-E13"},
 		// The absolute "- NN" form: a space or an underscore on both sides of
 		// the dash, by policy; an opening bracket may follow the number.
@@ -909,14 +877,10 @@ func TestEpisodeTokenBoundary(t *testing.T) {
 	}
 }
 
-// TestHomographVocabularyAgreesWithTheReleaseClassifier is the convergence pin: the
-// season/episode tokenizer here and the marker engine in internal/release read ONE name
-// vocabulary (internal/nametoken), so a name carrying U+017F (ſ) or U+0130 (İ) means the
-// same thing to both. Folding case with a global (?i) on one side and strings.ToLower on
-// the other made "ſ01E01" a season-1 token here (ToUpper even served a confident
-// "S01E01") and no marker at all there. Each row states the shared rule and both
-// readings of the SAME name; row 4 records the half only the classifier can observe (its
-// markers contain i and k, the episode tokens do not), so silence is not disagreement.
+// TestHomographVocabularyAgreesWithTheReleaseClassifier: what a letter outside
+// ASCII that folds onto one inside (U+017F, U+0130) means to the reading of an
+// episode and to the marker engine in internal/release. U+017F is a letter to
+// neither, so "\u017f01E01" is no season 1.
 func TestHomographVocabularyAgreesWithTheReleaseClassifier(t *testing.T) {
 	for _, tc := range []struct {
 		rule       string
@@ -937,9 +901,9 @@ func TestHomographVocabularyAgreesWithTheReleaseClassifier(t *testing.T) {
 			wantKind:   release.KindRemux,
 		},
 		{
-			rule:       "U+0130 continues a word on both sides: neither token can end there",
+			rule:       "U+0130 continues a word for the classifier alone, since an episode ends at any rune that is no ASCII digit",
 			file:       "Show - S01E01\u0130 Remux\u0130 [G].mkv",
-			wantMarker: "",
+			wantMarker: "S01E01",
 			wantKind:   release.KindUnknown,
 		},
 		{
@@ -1021,7 +985,7 @@ func TestRepresentativeFileSkipsABatchDirectorysToken(t *testing.T) {
 		{Name: "Show S01E01-E12/Show - 01 (1080p).mkv", Length: 1 << 30},
 		{Name: "Show S01E01-E12/Show - 02 (1080p).mkv", Length: 1 << 30},
 	}
-	if got := representativeFile(files); got != files[1].Name {
+	if got := representativeFile(files).Name; got != files[1].Name {
 		t.Errorf("representativeFile = %q, want %q", got, files[1].Name)
 	}
 }
@@ -1240,7 +1204,7 @@ func TestPackSeasonNumberRangeBranch(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			s, ok := packSeasonNumber(tc.t, &tc.meta)
+			s, ok := packSeasonNumber(censusOf(tc.t.Files), &tc.meta)
 			got := ""
 			if ok {
 				got = renderToken(wanted{kind: wantSeason, season: s})
@@ -1300,18 +1264,6 @@ func TestWantedPlacementRelabelsCourLocalSeason(t *testing.T) {
 				t.Errorf("the token for %q, season %d known %v, = %q, want %q", tc.file, tc.meta.Season, tc.meta.SeasonKnown, got, tc.want)
 			}
 		})
-	}
-}
-
-// TestWantedPlacementAbsoluteArmUsesLastToken pins the LAST-token pick of
-// the file span's ABSOLUTE arm (the SxxExx arm has its own last-token test):
-// a single file whose title segment is itself " - NN"-shaped ("Show - 07
-// (WEB) - 01") must place episode 1, never the title's 7 - a limit
-// regression in the FindAll call serves the wrong episode identity to the arr.
-func TestWantedPlacementAbsoluteArmUsesLastToken(t *testing.T) {
-	files := []seadex.File{{Name: "Show - 07 (WEB) - 01.mkv"}}
-	if got, want := tokenFor(&seadex.Torrent{Files: files}, &EntryInfo{TvdbID: routedTvdbID}), "- 01"; got != want {
-		t.Errorf("token = %q, want %q (the placement is the LAST absolute token, not the title's ' - NN'-shaped segment)", got, want)
 	}
 }
 
@@ -1409,7 +1361,7 @@ func TestPackFilesSeasonTakesNoSeasonFromEpisodeZeroAlone(t *testing.T) {
 			for _, n := range tc.files {
 				files = append(files, seadex.File{Name: n, Length: 1 << 30})
 			}
-			if s, ok := packFilesSeason(files, nil); s != tc.season || ok != tc.ok {
+			if s, ok := packFilesSeason(censusOf(files), nil); s != tc.season || ok != tc.ok {
 				t.Errorf("packFilesSeason = %d, %v, want %d, %v", s, ok, tc.season, tc.ok)
 			}
 		})
@@ -1435,7 +1387,7 @@ func TestRepresentativeFilePrefersANumberedEpisode(t *testing.T) {
 			for _, n := range tc.files {
 				files = append(files, seadex.File{Name: n, Length: 1 << 30})
 			}
-			if got := representativeFile(files); got != tc.want {
+			if got := representativeFile(files).Name; got != tc.want {
 				t.Errorf("representativeFile = %q, want %q", got, tc.want)
 			}
 		})
