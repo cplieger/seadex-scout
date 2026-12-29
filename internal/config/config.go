@@ -24,7 +24,7 @@ import (
 	"unicode"
 
 	"github.com/cplieger/go/filesafe"
-	"github.com/cplieger/go/scheduler"
+	"github.com/cplieger/go/scheduler/v3"
 	"github.com/cplieger/go/slogx"
 	"github.com/cplieger/go/urlform"
 	"github.com/cplieger/go/yamlenv"
@@ -495,7 +495,6 @@ func parseInterval(raw string) (time.Duration, bool) {
 	s := scheduler.ParseInterval(raw, DefaultPollInterval,
 		scheduler.WithBounds(minPollInterval, maxPollInterval),
 		scheduler.WithName("poll_interval"),
-		scheduler.WithRedactedValue(true),
 		scheduler.WithIntervalLogger(slog.Default()))
 	if s.Mode == scheduler.ModeExternal {
 		return 0, true

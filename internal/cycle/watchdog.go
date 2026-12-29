@@ -3,9 +3,10 @@ package cycle
 import (
 	"context"
 	"log/slog"
+	"os"
 	"time"
 
-	"github.com/cplieger/go/health"
+	"github.com/cplieger/go/health/v2"
 )
 
 // healthLeaseFactor is how many poll intervals of silence the health marker
@@ -39,7 +40,7 @@ const watchdogPollDivisor = 6
 // StartWedgeWatchdog marks the container unhealthy when no pass has completed
 // within lease. It returns a func that stops the watchdog and waits for its
 // goroutine to exit; calling it more than once is safe.
-func StartWedgeWatchdog(ctx context.Context, marker *health.Marker, path string, lease time.Duration) func() {
+func StartWedgeWatchdog(ctx context.Context, status *health.Status, path string, lease time.Duration) func() {
 	if lease <= 0 {
 		return func() {}
 	}
@@ -50,7 +51,7 @@ func StartWedgeWatchdog(ctx context.Context, marker *health.Marker, path string,
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		watchMarker(watchCtx, marker, path, lease)
+		watchMarker(watchCtx, status, path, lease)
 	}()
 	return func() {
 		stop()
@@ -60,7 +61,7 @@ func StartWedgeWatchdog(ctx context.Context, marker *health.Marker, path string,
 
 // watchMarker is StartWedgeWatchdog's loop body: it re-checks the marker's age
 // every lease/watchdogPollDivisor and marks unhealthy once the lease is past.
-func watchMarker(ctx context.Context, marker *health.Marker, path string, lease time.Duration) {
+func watchMarker(ctx context.Context, status *health.Status, path string, lease time.Duration) {
 	tick := time.NewTicker(lease / watchdogPollDivisor)
 	defer tick.Stop()
 	warned := false
@@ -69,7 +70,7 @@ func watchMarker(ctx context.Context, marker *health.Marker, path string, lease 
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			warned = checkMarkerAge(marker, path, lease, warned)
+			warned = checkMarkerAge(status, path, lease, warned)
 		}
 	}
 }
@@ -77,21 +78,22 @@ func watchMarker(ctx context.Context, marker *health.Marker, path string, lease 
 // checkMarkerAge marks the container unhealthy when the marker is older than
 // lease, returning the new warned state so the diagnostic is emitted once per
 // wedge rather than once per tick (a wedged loop stays wedged, and this line
-// exists to name the cause, not to count it).
-func checkMarkerAge(marker *health.Marker, path string, lease time.Duration, warned bool) bool {
-	f := health.Inspect(path, health.WithMaxAge(lease))
-	switch f.State {
-	case health.MarkerFresh:
-		return false
-	case health.MarkerStale:
-		if !warned {
-			slog.Error("no cycle has completed within the health lease; marking unhealthy",
-				"age", f.Age.Round(time.Second), "lease", f.MaxAge)
-		}
-		marker.Set(false)
-		return true
-	case health.MarkerAbsent, health.MarkerUnreadable, health.MarkerDirUnavailable, health.MarkerUnknown:
+// exists to name the cause, not to count it). It reads the file's age, not
+// status.Fresh, because a `poll` process refreshes the file too. A marker it
+// cannot read already probes unhealthy.
+func checkMarkerAge(status *health.Status, path string, lease time.Duration, warned bool) bool {
+	info, err := os.Stat(path)
+	if err != nil {
 		return warned
 	}
-	return warned
+	age := time.Since(info.ModTime())
+	if age <= lease {
+		return false
+	}
+	if !warned {
+		slog.Error("no cycle has completed within the health lease; marking unhealthy",
+			"age", age.Round(time.Second), "lease", lease)
+	}
+	status.Set(false)
+	return true
 }

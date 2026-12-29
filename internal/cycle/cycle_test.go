@@ -12,8 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/go/health"
-	"github.com/cplieger/go/scheduler"
+	"github.com/cplieger/go/scheduler/v3"
 	"github.com/cplieger/go/slogx/capture"
 )
 
@@ -158,9 +157,21 @@ func assertMarkerUntouched(t *testing.T, path string) {
 	}
 }
 
+// testMarker is a marker file written as a `poll` process writes it.
+type testMarker struct{ path string }
+
+func newTestMarker(path string) testMarker { return testMarker{path: path} }
+
+func (m testMarker) Set(healthy bool) { OutsideDaemon(m.path)(healthy) }
+
+func (m testMarker) Healthy() bool {
+	_, err := os.Stat(m.path)
+	return err == nil
+}
+
 // assertMarkerPublished fails the test unless the marker reflects a completed
 // cycle's verdict rather than the seeded sentinel: healthy replaces the file
-// with health's own empty marker, unhealthy removes it (health.applyState).
+// with health's own empty marker, unhealthy removes it.
 func assertMarkerPublished(t *testing.T, path string, healthy bool) {
 	t.Helper()
 	got, err := os.ReadFile(path)
@@ -207,7 +218,7 @@ func TestRunOnceUniformInterruption(t *testing.T) {
 			// its content must survive the interrupted poll byte-for-byte.
 			path := seedSentinelMarker(t)
 
-			err := RunOnce(ctx, ex, tt.cycler(t, cancel), health.NewMarker(path))
+			err := RunOnce(ctx, ex, tt.cycler(t, cancel), OutsideDaemon(path))
 
 			if err == nil {
 				t.Fatal("RunOnce = nil, want the interruption error (exit 1)")
@@ -236,7 +247,7 @@ func TestRunOnceBusyLockPreCancelled(t *testing.T) {
 	holdCycleLock(t, dir)
 	path := seedSentinelMarker(t)
 
-	err := RunOnce(ctx, ex, mustNotRunCycler{t: t}, health.NewMarker(path))
+	err := RunOnce(ctx, ex, mustNotRunCycler{t: t}, OutsideDaemon(path))
 
 	if err == nil {
 		t.Fatal("RunOnce = nil, want the interruption error (exit 1)")
@@ -252,21 +263,20 @@ func TestRunOnceBusyLockPreCancelled(t *testing.T) {
 
 // TestRunOnceGatedRun pins the OutcomeGated leg of poll's uniform interruption contract:
 // shutdown lands in the race window between RunOnce's pre-Run check and the Exclusive's
-// gate evaluation, simulated deterministically by a gate that cancels the shared context
-// exactly when it is consulted (mirroring NewExclusive's ctx.Err()==nil gate). The run is
+// gate evaluation, simulated deterministically by a gate that is closed already and a
+// context that ends when Exclusive says so. The run is
 // refused, RunOnce reports the interruption (wrapping context.Canceled so main classifies
 // it WARN and exits non-zero), and the health marker keeps the daemon's last real state.
 func TestRunOnceGatedRun(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	ex := scheduler.NewExclusive(t.TempDir(), scheduler.WithLogger(slog.Default()),
-		scheduler.WithGate(func() bool {
-			cancel() // shutdown arrives exactly as the gate is consulted
-			return ctx.Err() == nil
-		}))
+	captureAndCancelOn(t, cancel, "cycle gate closed; skipping run")
+	gate := make(chan struct{})
+	close(gate)
+	ex := scheduler.NewExclusive(t.TempDir(), scheduler.WithLogger(slog.Default()), scheduler.WithGate(gate))
 	path := seedSentinelMarker(t)
 
-	err := RunOnce(ctx, ex, mustNotRunCycler{t: t}, health.NewMarker(path))
+	err := RunOnce(ctx, ex, mustNotRunCycler{t: t}, OutsideDaemon(path))
 
 	if err == nil {
 		t.Fatal("RunOnce(gated run) = nil, want the interruption error (exit 1)")
@@ -285,8 +295,8 @@ func TestRunOnceGatedRun(t *testing.T) {
 // returns the ingest error (exit 1) without reading as an interruption.
 func TestRunOnceUninterrupted(t *testing.T) {
 	t.Run("healthy cycle sets the marker", func(t *testing.T) {
-		marker := health.NewMarker(filepath.Join(t.TempDir(), ".healthy"))
-		if err := RunOnce(t.Context(), testExclusive(t, t.Context()), boolCycler(true), marker); err != nil {
+		marker := newTestMarker(filepath.Join(t.TempDir(), ".healthy"))
+		if err := RunOnce(t.Context(), testExclusive(t, t.Context()), boolCycler(true), marker.Set); err != nil {
 			t.Fatalf("RunOnce(healthy) = %v, want nil", err)
 		}
 		if !marker.Healthy() {
@@ -294,8 +304,8 @@ func TestRunOnceUninterrupted(t *testing.T) {
 		}
 	})
 	t.Run("unhealthy cycle sets the marker and errors", func(t *testing.T) {
-		marker := health.NewMarker(filepath.Join(t.TempDir(), ".healthy"))
-		err := RunOnce(t.Context(), testExclusive(t, t.Context()), boolCycler(false), marker)
+		marker := newTestMarker(filepath.Join(t.TempDir(), ".healthy"))
+		err := RunOnce(t.Context(), testExclusive(t, t.Context()), boolCycler(false), marker.Set)
 		if err == nil {
 			t.Fatal("RunOnce(unhealthy) = nil, want the ingest error")
 		}
@@ -334,8 +344,8 @@ func (c queueThenCancelCycler) Cycle(context.Context) bool {
 		// c.t.Context() would tie the simulated requester to this test's
 		// lifecycle, and this body runs as a Cycle callback, not as the test.
 		exB := testExclusiveIn(c.t, context.Background(), c.dir)
-		marker := health.NewMarker(filepath.Join(c.t.TempDir(), ".healthy"))
-		*c.queuedErr = RunOnce(context.Background(), exB, mustNotRunCycler{t: c.t}, marker)
+		marker := newTestMarker(filepath.Join(c.t.TempDir(), ".healthy"))
+		*c.queuedErr = RunOnce(context.Background(), exB, mustNotRunCycler{t: c.t}, marker.Set)
 		return !c.ownUnhealthy
 	}
 	c.cancel() // shutdown lands during the queued rerun
@@ -362,8 +372,8 @@ func (c queuedRerunMarkerCycler) Cycle(context.Context) bool {
 		// c.t.Context() would tie the simulated requester to this test's
 		// lifecycle, and this body runs as a Cycle callback, not as the test.
 		exB := testExclusiveIn(c.t, context.Background(), c.dir)
-		marker := health.NewMarker(filepath.Join(c.t.TempDir(), ".healthy"))
-		if err := RunOnce(context.Background(), exB, mustNotRunCycler{t: c.t}, marker); err != nil {
+		marker := newTestMarker(filepath.Join(c.t.TempDir(), ".healthy"))
+		if err := RunOnce(context.Background(), exB, mustNotRunCycler{t: c.t}, marker.Set); err != nil {
 			c.t.Errorf("queued requester RunOnce = %v, want nil", err)
 		}
 		return true
@@ -399,7 +409,7 @@ func TestHealthPublishedInsideCycleLock(t *testing.T) {
 	)
 	cy := queuedRerunMarkerCycler{t: t, dir: dir, markerPath: path, calls: &calls, seenAtRerun: &seenAtRerun}
 
-	if err := RunOnce(ctx, ex, cy, health.NewMarker(path)); err != nil {
+	if err := RunOnce(ctx, ex, cy, OutsideDaemon(path)); err != nil {
 		t.Fatalf("RunOnce = %v, want nil (a healthy own run)", err)
 	}
 	if calls != 2 {
@@ -430,7 +440,7 @@ func TestRunOnceRanQueuedThenCancelled(t *testing.T) {
 	cy := queueThenCancelCycler{t: t, cancel: cancel, dir: dir, calls: &calls, queuedErr: &queuedErr}
 	path := seedSentinelMarker(t)
 
-	err := RunOnce(ctx, ex, cy, health.NewMarker(path))
+	err := RunOnce(ctx, ex, cy, OutsideDaemon(path))
 
 	if calls != 2 {
 		t.Errorf("cycle calls = %d, want 2 (the own run plus the queued rerun)", calls)
@@ -466,7 +476,7 @@ func TestRunOnceLogsOwnErrorBeforeShutdown(t *testing.T) {
 	var queuedErr error
 	cy := queueThenCancelCycler{t: t, cancel: cancel, dir: dir, calls: &calls, queuedErr: &queuedErr, ownUnhealthy: true}
 
-	err := RunOnce(ctx, ex, cy, health.NewMarker(path))
+	err := RunOnce(ctx, ex, cy, OutsideDaemon(path))
 
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("RunOnce = %v, want the shutdown interruption", err)
@@ -491,9 +501,9 @@ func TestRunLoopShutdownMidCycle(t *testing.T) {
 	t.Run("interrupted unhealthy cycle leaves the marker", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		marker := health.NewMarker(filepath.Join(t.TempDir(), ".healthy"))
+		marker := newTestMarker(filepath.Join(t.TempDir(), ".healthy"))
 		marker.Set(true)
-		RunLoop(ctx, time.Hour, testExclusive(t, ctx), cancelCycler{cancel: cancel}, marker)
+		RunLoop(ctx, time.Hour, testExclusive(t, ctx), cancelCycler{cancel: cancel}, marker.Set)
 		if !marker.Healthy() {
 			t.Error("marker unhealthy after a shutdown-interrupted cycle")
 		}
@@ -501,9 +511,9 @@ func TestRunLoopShutdownMidCycle(t *testing.T) {
 	t.Run("healthy cycle finished during shutdown still records", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		marker := health.NewMarker(filepath.Join(t.TempDir(), ".healthy"))
+		marker := newTestMarker(filepath.Join(t.TempDir(), ".healthy"))
 		marker.Set(false)
-		RunLoop(ctx, time.Hour, testExclusive(t, ctx), cancelCycler{cancel: cancel, healthy: true}, marker)
+		RunLoop(ctx, time.Hour, testExclusive(t, ctx), cancelCycler{cancel: cancel, healthy: true}, marker.Set)
 		if !marker.Healthy() {
 			t.Error("marker not healthy after a healthy cycle")
 		}
@@ -550,7 +560,7 @@ func TestRunLoopSkipsBusyTick(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		RunLoop(ctx, time.Hour, ex, mustNotRunCycler{t: t}, health.NewMarker(markerPath))
+		RunLoop(ctx, time.Hour, ex, mustNotRunCycler{t: t}, OutsideDaemon(markerPath))
 	}()
 	<-done
 
@@ -611,7 +621,7 @@ func TestRunOnceQueuedWhenBusy(t *testing.T) {
 
 	markerPath := seedSentinelMarker(t)
 
-	if err := RunOnce(ctx, ex, mustNotRunCycler{t: t}, health.NewMarker(markerPath)); err != nil {
+	if err := RunOnce(ctx, ex, mustNotRunCycler{t: t}, OutsideDaemon(markerPath)); err != nil {
 		t.Fatalf("RunOnce(busy) = %v, want nil (queued is success, exit 0)", err)
 	}
 
@@ -644,7 +654,7 @@ func TestRunOnceQueuedThenCancelled(t *testing.T) {
 	holdCycleLock(t, dir)
 	path := seedSentinelMarker(t)
 
-	err := RunOnce(ctx, ex, mustNotRunCycler{t: t}, health.NewMarker(path))
+	err := RunOnce(ctx, ex, mustNotRunCycler{t: t}, OutsideDaemon(path))
 
 	if err == nil {
 		t.Fatal("RunOnce(queued, then cancelled) = nil, want the interruption error (exit 1)")
@@ -671,12 +681,12 @@ func TestRunOnceDiscardedWhenQueueFull(t *testing.T) {
 	dir := t.TempDir()
 	ex := testExclusiveIn(t, ctx, dir)
 	holdCycleLock(t, dir)
-	marker := health.NewMarker(filepath.Join(t.TempDir(), ".healthy"))
+	marker := newTestMarker(filepath.Join(t.TempDir(), ".healthy"))
 
-	if err := RunOnce(ctx, ex, mustNotRunCycler{t: t}, marker); err != nil {
+	if err := RunOnce(ctx, ex, mustNotRunCycler{t: t}, marker.Set); err != nil {
 		t.Fatalf("first busy RunOnce = %v, want nil (queued)", err)
 	}
-	if err := RunOnce(ctx, ex, mustNotRunCycler{t: t}, marker); err != nil {
+	if err := RunOnce(ctx, ex, mustNotRunCycler{t: t}, marker.Set); err != nil {
 		t.Fatalf("second busy RunOnce = %v, want nil (discarded)", err)
 	}
 
@@ -715,7 +725,7 @@ func TestRunOnceExecutesQueuedRerun(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()
 	ex := testExclusiveIn(t, ctx, dir)
-	marker := health.NewMarker(filepath.Join(t.TempDir(), ".healthy"))
+	marker := newTestMarker(filepath.Join(t.TempDir(), ".healthy"))
 
 	sc := &signalCycler{
 		started: make(chan struct{}),
@@ -723,11 +733,11 @@ func TestRunOnceExecutesQueuedRerun(t *testing.T) {
 		runs:    &atomic.Int32{},
 	}
 	holderErr := make(chan error, 1)
-	go func() { holderErr <- RunOnce(ctx, ex, sc, marker) }()
+	go func() { holderErr <- RunOnce(ctx, ex, sc, marker.Set) }()
 	<-sc.started // the holder is mid-cycle
 
 	// The overlapping poll queues its demand and returns without running.
-	if err := RunOnce(ctx, ex, mustNotRunCycler{t: t}, marker); err != nil {
+	if err := RunOnce(ctx, ex, mustNotRunCycler{t: t}, marker.Set); err != nil {
 		t.Fatalf("overlapping RunOnce = %v, want nil (queued)", err)
 	}
 
@@ -776,13 +786,13 @@ func TestRunOnceLogsQueuedRerunFailure(t *testing.T) {
 	rec := capture.Default(t)
 	ctx := t.Context()
 	ex := testExclusive(t, ctx)
-	marker := health.NewMarker(filepath.Join(t.TempDir(), ".healthy"))
+	marker := newTestMarker(filepath.Join(t.TempDir(), ".healthy"))
 	sc := &queuedFailureCycler{started: make(chan struct{}), release: make(chan struct{})}
 	holderErr := make(chan error, 1)
-	go func() { holderErr <- RunOnce(ctx, ex, sc, marker) }()
+	go func() { holderErr <- RunOnce(ctx, ex, sc, marker.Set) }()
 	<-sc.started
 
-	if err := RunOnce(ctx, ex, mustNotRunCycler{t: t}, marker); err != nil {
+	if err := RunOnce(ctx, ex, mustNotRunCycler{t: t}, marker.Set); err != nil {
 		t.Fatalf("overlapping RunOnce = %v, want nil (queued)", err)
 	}
 	close(sc.release)
@@ -812,9 +822,9 @@ func TestRunOnceCoordinationFailure(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, scheduler.ExclusiveLockName), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	marker := health.NewMarker(filepath.Join(t.TempDir(), ".healthy"))
+	marker := newTestMarker(filepath.Join(t.TempDir(), ".healthy"))
 
-	err := RunOnce(ctx, ex, mustNotRunCycler{t: t}, marker)
+	err := RunOnce(ctx, ex, mustNotRunCycler{t: t}, marker.Set)
 
 	if err == nil {
 		t.Fatal("RunOnce(unusable lock) = nil, want the coordination error (exit 1)")
@@ -859,7 +869,7 @@ func TestRecordRunHealthWithholdsAfterLateCancellation(t *testing.T) {
 	cancel()
 	path := seedSentinelMarker(t)
 
-	err := recordRunHealth(ctx, health.NewMarker(path), true, 1, nil)
+	err := recordRunHealth(ctx, OutsideDaemon(path), true, nil)
 
 	if err == nil {
 		t.Fatal("recordRunHealth(cancelled ctx, healthy, nil) = nil, want the interruption error")
@@ -914,7 +924,7 @@ func TestRunLoopCoordinationFailure(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		RunLoop(ctx, time.Hour, ex, mustNotRunCycler{t: t}, health.NewMarker(markerPath))
+		RunLoop(ctx, time.Hour, ex, mustNotRunCycler{t: t}, OutsideDaemon(markerPath))
 	}()
 	<-done
 
@@ -938,9 +948,9 @@ func TestRunOnceQueueErrorAfterRun(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, scheduler.ExclusiveQueueName), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	marker := health.NewMarker(filepath.Join(t.TempDir(), ".healthy"))
+	marker := newTestMarker(filepath.Join(t.TempDir(), ".healthy"))
 
-	if err := RunOnce(ctx, ex, boolCycler(true), marker); err != nil {
+	if err := RunOnce(ctx, ex, boolCycler(true), marker.Set); err != nil {
 		t.Fatalf("RunOnce(healthy run, broken queue file) = %v, want nil (the paid-for cycle succeeded)", err)
 	}
 	if !marker.Healthy() {
@@ -966,12 +976,12 @@ func TestRunLoopQueueErrorAfterRun(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, scheduler.ExclusiveQueueName), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	marker := health.NewMarker(filepath.Join(t.TempDir(), ".healthy"))
+	marker := newTestMarker(filepath.Join(t.TempDir(), ".healthy"))
 
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		RunLoop(ctx, time.Hour, ex, boolCycler(true), marker)
+		RunLoop(ctx, time.Hour, ex, boolCycler(true), marker.Set)
 	}()
 	<-done
 
@@ -993,17 +1003,17 @@ func TestRunLoopQueueErrorAfterRun(t *testing.T) {
 // full disk, a bad mode on /tmp), so its ERROR line is the only signal the operator gets,
 // and the level is what alerts/logql.yaml's SeadexScoutCycleError rule keys on. The marker's
 // directory is present at construction (so the marker does not enter its degraded no-op
-// mode) and is then replaced by a regular file, so SetChecked fails for every UID
+// mode) and is then replaced by a regular file, so the write fails for every UID
 // (root-safe, unlike a read-only-dir chmod). Serial: capture swaps slog.Default.
 func TestRunLoopMarkerWriteFailure(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
-	rec := captureAndCancelOn(t, cancel, "tick could not record cycle health")
+	rec := captureAndCancelOn(t, cancel, "failed to create health marker")
 	defer cancel()
 	markerDir := filepath.Join(t.TempDir(), "marker-dir")
 	if err := os.Mkdir(markerDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	marker := health.NewMarker(filepath.Join(markerDir, ".healthy"))
+	status := NewStatus(filepath.Join(markerDir, ".healthy"))
 	if err := os.Remove(markerDir); err != nil {
 		t.Fatal(err)
 	}
@@ -1014,48 +1024,16 @@ func TestRunLoopMarkerWriteFailure(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		RunLoop(ctx, time.Hour, testExclusive(t, ctx), boolCycler(true), marker)
+		RunLoop(ctx, time.Hour, testExclusive(t, ctx), boolCycler(true), status.Set)
 	}()
 	<-done
 
-	const msg = "tick could not record cycle health"
+	const msg = "failed to create health marker"
 	if got := rec.CountLevel(slog.LevelError, msg); got != 1 {
 		t.Errorf("tick marker-failure ERROR count = %d, want 1 (alerts/logql.yaml's level=ERROR rule is this fault's only report): %v", got, rec.Messages())
 	}
-	if !rec.AttrContains(msg, "error", ".healthy") {
-		t.Errorf("ERROR line lost the failing marker path: %v", rec.Records())
-	}
-}
-
-// TestRunOnceMarkerWriteFailure pins recordRunHealth's marker-write failure
-// branch - the write RunOnce commits from inside the locked job body: the marker
-// directory is present at construction (so the marker
-// does not enter its degraded no-op mode) and is then replaced by a regular
-// file, so SetChecked reaches its transient-error return for every UID
-// (root-safe, unlike a read-only-dir chmod) and a healthy cycle still exits
-// non-zero with the record-poll-health error - the external scheduler must
-// see the fail rather than trusting an unrecorded outcome.
-func TestRunOnceMarkerWriteFailure(t *testing.T) {
-	ctx := t.Context()
-	dir := filepath.Join(t.TempDir(), "marker-dir")
-	if err := os.Mkdir(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	marker := health.NewMarker(filepath.Join(dir, ".healthy"))
-	if err := os.Remove(dir); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(dir, []byte("blocker"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	err := RunOnce(ctx, testExclusive(t, ctx), boolCycler(true), marker)
-
-	if err == nil {
-		t.Fatal("RunOnce(blocked marker path) = nil, want the record-poll-health error (exit 1)")
-	}
-	if !strings.Contains(err.Error(), "record poll health") {
-		t.Errorf("err = %q, want it wrapped as record poll health", err)
+	if !rec.AttrContains(msg, "reason", "not a directory") {
+		t.Errorf("ERROR line lost the reason: %v", rec.Records())
 	}
 }
 
@@ -1078,7 +1056,7 @@ func TestRunOnceQueueErrorThenCancelled(t *testing.T) {
 	}
 	path := seedSentinelMarker(t)
 
-	err := RunOnce(ctx, ex, cancelCycler{cancel: cancel, healthy: true}, health.NewMarker(path))
+	err := RunOnce(ctx, ex, cancelCycler{cancel: cancel, healthy: true}, OutsideDaemon(path))
 
 	if err == nil {
 		t.Fatal("RunOnce(cancelled run, broken queue bookkeeping) = nil, want the interruption error (exit 1)")
@@ -1109,8 +1087,6 @@ func TestWarnCoordinationError(t *testing.T) {
 		outcome scheduler.Outcome
 		wantMsg string
 	}{
-		{"queued demand stands", scheduler.OutcomeQueued, "cycle coordination error after queueing; demand stands"},
-		{"discarded demand stands", scheduler.OutcomeDiscarded, "cycle coordination error after queueing; demand stands"},
 		{"ran is after-run", scheduler.OutcomeRan, "cycle coordination error after run"},
 		{"ran-plus-queued is after-run", scheduler.OutcomeRanQueued, "cycle coordination error after run"},
 		{"skipped is after-run", scheduler.OutcomeSkipped, "cycle coordination error after run"},
@@ -1138,27 +1114,23 @@ func TestWarnCoordinationError(t *testing.T) {
 }
 
 // TestNonRunResult pins the non-run outcome mapping of poll's exit
-// contract at the helper seam: Queued/Discarded are success (exit 0) even
-// when the coordination bookkeeping errored (the error is demoted to the
-// demand-stands WARN, and each outcome logs its own coalescing Info line);
+// contract at the helper seam: Queued/Discarded are success (exit 0), and
+// each outcome logs its own coalescing Info line;
 // Gated applies the uniform interruption contract (an error wrapping
 // context.Canceled, so main classifies it WARN and exits non-zero); and every
 // run-shaped outcome falls through unhandled to RunOnce's ran/own
 // accounting. Serial (capture swaps slog.Default).
 func TestNonRunResult(t *testing.T) {
-	t.Run("queued with a coordination error is still success and logs demand-stands", func(t *testing.T) {
+	t.Run("queued is success and says so", func(t *testing.T) {
 		rec := capture.Default(t)
 
-		handled, err := nonRunResult(t.Context(), scheduler.OutcomeQueued, errors.New("queue bookkeeping broken"))
+		handled, err := nonRunResult(t.Context(), scheduler.OutcomeQueued)
 
 		if !handled {
 			t.Fatal("handled = false, want true (queued ends the poll)")
 		}
 		if err != nil {
 			t.Fatalf("err = %v, want nil (recorded demand is success, exit 0)", err)
-		}
-		if got := rec.CountLevel(slog.LevelWarn, "cycle coordination error after queueing; demand stands"); got != 1 {
-			t.Errorf("demand-stands WARN count = %d, want 1: %v", got, rec.Messages())
 		}
 		if !rec.Contains("compare cycle already in flight; demand queued for the active runner") {
 			t.Errorf("missing the queued coalescing line: %v", rec.Messages())
@@ -1167,7 +1139,7 @@ func TestNonRunResult(t *testing.T) {
 	t.Run("discarded logs the already-covered message", func(t *testing.T) {
 		rec := capture.Default(t)
 
-		handled, err := nonRunResult(t.Context(), scheduler.OutcomeDiscarded, nil)
+		handled, err := nonRunResult(t.Context(), scheduler.OutcomeDiscarded)
 
 		if !handled || err != nil {
 			t.Fatalf("nonRunResult(discarded) = (handled=%v, err=%v), want (true, nil)", handled, err)
@@ -1180,7 +1152,7 @@ func TestNonRunResult(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 
-		handled, err := nonRunResult(ctx, scheduler.OutcomeGated, nil)
+		handled, err := nonRunResult(ctx, scheduler.OutcomeGated)
 
 		if !handled {
 			t.Fatal("handled = false, want true (a gated run ends the poll)")
@@ -1191,163 +1163,9 @@ func TestNonRunResult(t *testing.T) {
 	})
 	t.Run("run-shaped outcomes fall through unhandled", func(t *testing.T) {
 		for _, outcome := range []scheduler.Outcome{scheduler.OutcomeNone, scheduler.OutcomeRan, scheduler.OutcomeRanQueued, scheduler.OutcomeSkipped} {
-			if handled, err := nonRunResult(t.Context(), outcome, nil); handled || err != nil {
+			if handled, err := nonRunResult(t.Context(), outcome); handled || err != nil {
 				t.Errorf("nonRunResult(%v) = (handled=%v, err=%v), want (false, nil): must fall through to the ran/own accounting", outcome, handled, err)
 			}
 		}
 	})
-}
-
-// markerBreakingCycler queues demand from another process on its first run (so
-// Exclusive services a rerun) and then breaks the shared marker's parent
-// directory just before the RERUN's health write, exercising the queued-rerun
-// leg of recordRunHealth's write-failure branch.
-type markerBreakingCycler struct {
-	t         *testing.T
-	dir       string
-	markerDir string
-	calls     *int
-}
-
-func (c markerBreakingCycler) Cycle(context.Context) bool {
-	*c.calls++
-	if *c.calls == 1 {
-		// A separate process's poll: these stay on context.Background() because
-		// c.t.Context() would tie the simulated requester to this test's
-		// lifecycle, and this body runs as a Cycle callback, not as the test.
-		exB := testExclusiveIn(c.t, context.Background(), c.dir)
-		marker := health.NewMarker(filepath.Join(c.t.TempDir(), ".healthy"))
-		if err := RunOnce(context.Background(), exB, mustNotRunCycler{t: c.t}, marker); err != nil {
-			c.t.Errorf("queued requester RunOnce = %v, want nil", err)
-		}
-		return true
-	}
-	// Replace the marker's directory with a regular file so SetChecked fails
-	// for every UID (root-safe, unlike a read-only-dir chmod).
-	if err := os.RemoveAll(c.markerDir); err != nil {
-		c.t.Errorf("clear marker dir: %v", err)
-	}
-	if err := os.WriteFile(c.markerDir, []byte("blocker"), 0o600); err != nil {
-		c.t.Errorf("block marker dir: %v", err)
-	}
-	return true
-}
-
-// TestRunOnceQueuedRerunMarkerWriteFailure pins the queued-rerun leg of recordRunHealth's
-// marker-write failure, the one fault whose ONLY report is its log line: the verdict came
-// from another process's queued demand, so there is no exit code to surface through, and the
-// write does not self-heal (a full disk or a bad mode on /tmp keeps failing until the
-// operator acts). So it must log at ERROR, the level alerts/logql.yaml's
-// SeadexScoutCycleError rule keys on and names by this exact message, while this
-// invocation's own healthy run still exits 0. Serial: capture swaps slog.Default.
-func TestRunOnceQueuedRerunMarkerWriteFailure(t *testing.T) {
-	rec := capture.Default(t)
-	ctx := t.Context()
-	dir := t.TempDir()
-	ex := testExclusiveIn(t, ctx, dir)
-	markerDir := filepath.Join(t.TempDir(), "marker-dir")
-	if err := os.Mkdir(markerDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	marker := health.NewMarker(filepath.Join(markerDir, ".healthy"))
-	var calls int
-
-	err := RunOnce(ctx, ex, markerBreakingCycler{t: t, dir: dir, markerDir: markerDir, calls: &calls}, marker)
-	if err != nil {
-		t.Fatalf("RunOnce = %v, want nil: a queued rerun's marker-write failure has no exit code to report through and must not fail this invocation's own healthy run", err)
-	}
-	if calls != 2 {
-		t.Errorf("cycle calls = %d, want 2 (the own run plus the queued rerun)", calls)
-	}
-	const msg = "queued rerun could not record poll health"
-	if got := rec.CountLevel(slog.LevelError, msg); got != 1 {
-		t.Errorf("queued-rerun marker-failure ERROR count = %d, want 1 (alerts/logql.yaml names this message as an operator-actionable fault): %v", got, rec.Messages())
-	}
-	if !rec.AttrContains(msg, "error", "record poll health") {
-		t.Errorf("ERROR line lost the wrapped record-poll-health cause: %v", rec.Records())
-	}
-	// The write failure is reported once, by its own ERROR: returning it as the
-	// rerun's cycle error instead would re-report it as a cycle fault, which is
-	// a different class (a cycle fault logs its own ERROR inside Cycle).
-	if got := rec.CountExact("queued rerun cycle reported an error"); got != 0 {
-		t.Errorf("queued-rerun cycle-error WARN count = %d, want 0: a marker-write failure is not a cycle fault: %v", got, rec.Messages())
-	}
-}
-
-// ownMarkerBreakingCycler is markerBreakingCycler's own-run twin: it breaks the
-// shared marker's parent directory during THIS invocation's own run (so its
-// health write fails while the context is still alive) and queues demand from
-// another process, then cancels during the rerun Exclusive services - so the
-// shutdown lands after recordRunHealth and before Run returns.
-type ownMarkerBreakingCycler struct {
-	t         *testing.T
-	dir       string
-	markerDir string
-	calls     *int
-	cancel    context.CancelFunc
-}
-
-func (c ownMarkerBreakingCycler) Cycle(context.Context) bool {
-	*c.calls++
-	if *c.calls == 1 {
-		// Replace the marker's directory with a regular file so SetChecked
-		// fails for every UID (root-safe, unlike a read-only-dir chmod).
-		if err := os.RemoveAll(c.markerDir); err != nil {
-			c.t.Errorf("clear marker dir: %v", err)
-		}
-		if err := os.WriteFile(c.markerDir, []byte("blocker"), 0o600); err != nil {
-			c.t.Errorf("block marker dir: %v", err)
-		}
-		// A separate process's poll: these stay on context.Background() because
-		// c.t.Context() would tie the simulated requester to this test's
-		// lifecycle, and this body runs as a Cycle callback, not as the test.
-		exB := testExclusiveIn(c.t, context.Background(), c.dir)
-		marker := health.NewMarker(filepath.Join(c.t.TempDir(), ".healthy"))
-		if err := RunOnce(context.Background(), exB, mustNotRunCycler{t: c.t}, marker); err != nil {
-			c.t.Errorf("queued requester RunOnce = %v, want nil", err)
-		}
-		return true
-	}
-	c.cancel() // shutdown lands during the queued rerun
-	return true
-}
-
-// TestRunOnceOwnMarkerWriteFailureBeforeShutdown pins the own-run leg of the
-// shutdown-wins branch's marker-failure ERROR: when this invocation's OWN run
-// fails the marker write and shutdown then lands while Exclusive services a
-// queued rerun, the interruption REPLACES the own result, so this ERROR is the
-// permanent (non-self-healing) marker fault's only report - the level
-// alerts/logql.yaml keys on. Without it the fault would degrade to a routine-shutdown
-// WARN. Serial (capture swaps slog.Default).
-func TestRunOnceOwnMarkerWriteFailureBeforeShutdown(t *testing.T) {
-	rec := capture.Default(t)
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	dir := t.TempDir()
-	ex := testExclusiveIn(t, ctx, dir)
-	markerDir := filepath.Join(t.TempDir(), "marker-dir")
-	if err := os.Mkdir(markerDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	marker := health.NewMarker(filepath.Join(markerDir, ".healthy"))
-	var calls int
-
-	err := RunOnce(ctx, ex, ownMarkerBreakingCycler{t: t, dir: dir, markerDir: markerDir, calls: &calls, cancel: cancel}, marker)
-
-	if !errors.Is(err, context.Canceled) {
-		t.Errorf("err = %v, want the uniform interruption (the shutdown displaces the own result)", err)
-	}
-	if calls != 2 {
-		t.Errorf("cycle calls = %d, want 2 (the own run plus the queued rerun)", calls)
-	}
-	const msg = "own cycle could not record poll health before shutdown"
-	if got := rec.CountLevel(slog.LevelError, msg); got != 1 {
-		t.Errorf("displaced marker-failure ERROR count = %d, want 1 (this is the fault's only report): %v", got, rec.Messages())
-	}
-	if !rec.AttrContains(msg, "error", "record poll health") {
-		t.Errorf("ERROR line lost the wrapped record-poll-health cause: %v", rec.Records())
-	}
-	if got := rec.CountLevel(slog.LevelWarn, "own cycle reported an error before shutdown"); got != 1 {
-		t.Errorf("the pre-existing displaced-result WARN must survive beside the ERROR: %v", rec.Messages())
-	}
 }
