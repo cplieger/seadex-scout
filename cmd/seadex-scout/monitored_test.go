@@ -89,9 +89,9 @@ func TestLibrarySaysWhatTheArrsWatch(t *testing.T) {
 			t.Errorf("%s: monitored = %v, want %v", what, got, want)
 		}
 		counts := decodeAnswer[wire.LibraryCounts](t, "counts", p.call(t, key, http.MethodGet, "/api/library/counts", nil), http.StatusOK)
-		for _, v := range []wire.Flag{wire.FlagOn, wire.FlagOff} {
+		for v, says := range map[wire.Flag]string{wire.FlagOn: "true", wire.FlagOff: "false"} {
 			kept := maps.Clone(want)
-			maps.DeleteFunc(kept, func(_, m string) bool { return m != string(v) })
+			maps.DeleteFunc(kept, func(_, m string) bool { return m != says })
 			if got := p.watched(t, key, "monitored="+string(v)); !maps.Equal(got, kept) || int(counts.Facets.Monitored[v]) != len(kept) {
 				t.Errorf("%s: monitored=%s keeps %v and counts %d, want %v", what, v, got, counts.Facets.Monitored[v], kept)
 			}
