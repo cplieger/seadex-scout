@@ -1,6 +1,6 @@
 # seadex-scout 0
 
-Wire version\: `4c59fa9c04b1d243`
+Wire version\: `cf9367709a5a8bff`
 
 - [Overview](#overview)
 - [Shared concepts](#shared-concepts)
@@ -29,6 +29,7 @@ Wire version\: `4c59fa9c04b1d243`
   - [`PUT /api/me/display` display.save](#put-apimedisplay-displaysave)
 - [Area `entries`](#area-entries)
   - [`GET /api/entries/{al_id}` entries.get](#get-apientriesal_id-entriesget)
+  - [`GET /api/entries/{al_id}/grabs` entries.grabs](#get-apientriesal_idgrabs-entriesgrabs)
   - [`POST /api/entries/{al_id}/recheck` entries.recheck](#post-apientriesal_idrecheck-entriesrecheck)
   - [`POST /api/entries/{al_id}/verify` entries.verify](#post-apientriesal_idverify-entriesverify)
 - [Area `events`](#area-events)
@@ -131,6 +132,7 @@ Wire version\: `4c59fa9c04b1d243`
   - [Shape `CopyChecked.updated`](#shape-copycheckedupdated)
   - [Shape `CopyDismissal`](#shape-copydismissal)
   - [Shape `CopyGrabs`](#shape-copygrabs)
+  - [Shape `CopyHistory`](#shape-copyhistory)
   - [Shape `CopyJudgement`](#shape-copyjudgement)
   - [Shape `CopyOffers`](#shape-copyoffers)
   - [Shape `CopyPreview`](#shape-copypreview)
@@ -151,6 +153,7 @@ Wire version\: `4c59fa9c04b1d243`
   - [Shape `DisplaySettingsInput`](#shape-displaysettingsinput)
   - [Shape `Entry`](#shape-entry)
   - [Shape `EntryChecked`](#shape-entrychecked)
+  - [Shape `EntryGrabs`](#shape-entrygrabs)
   - [Shape `EnvelopeField`](#shape-envelopefield)
   - [Shape `EnvelopeRange`](#shape-enveloperange)
   - [Shape `EpisodeRef`](#shape-episoderef)
@@ -836,13 +839,13 @@ Errors of display.save
 
 ## Area `entries`
 
-One AniList entry with its copies, a re-check of that entry, and a read-only check of its copies against their arrs.
+One AniList entry with its copies, their whole history of grabs, a re-check of that entry, and a read-only check of its copies against their arrs.
 
 ### `GET /api/entries/{al_id}` entries.get
 
 One AniList entry
 
-The entry's copies (hidden ones included), dismissals, SeaDex record, mapping, arr items, override and each copy's grabs, newest first\: every one its arr's history knows of the title, asked for on each read with 10 seconds per arr, and the web UI's own of the last week. history\_unavailable says that the arr did not answer, so the list holds what the app knows itself. 404 not\_found when nothing the store holds names the id.
+The entry's copies (hidden ones included), dismissals, SeaDex record, mapping, arr items, override and each copy's grabs of the last week. It asks no arr. 404 not\_found when nothing the store holds names the id.
 
 Access\: an API key with scope `read`
 
@@ -861,6 +864,53 @@ Answers of entries.get
 | 200 OK | JSON [`Entry`](#shape-entry) |
 
 Errors of entries.get
+
+| Status | Code | No effect | Before lookup | Adapter | Body | Remediation |
+| --- | --- | --- | --- | --- | --- | --- |
+| 400 | `auth_bad_request` | yes | yes | | [the error envelope](#the-error-envelope) | Fix the request part reason names and resend. |
+| 400 | `idempotency_key_unsupported` | yes | yes | | [the error envelope](#the-error-envelope) | Resend without the Idempotency-Key header; this endpoint does not take one. |
+| 401 | `auth_invalid_credentials` | yes | yes | | [the error envelope](#the-error-envelope) | Check the username and password, or the passkey, and try again. |
+| 401 | `auth_key_invalid` | yes | yes | | [the error envelope](#the-error-envelope) | Mint a new API key\: this one is unknown, revoked or expired. |
+| 401 | `auth_required` | yes | yes | | [the error envelope](#the-error-envelope) | Sign in, or send Authorization\: Bearer \<key\>. |
+| 401 | `auth_session_expired` | yes | yes | | [the error envelope](#the-error-envelope) | Sign in again. |
+| 403 | `auth_https_required` | yes | yes | | [the error envelope](#the-error-envelope) | Open the app at its HTTPS address\: setup, sign-in, step-up and every credential change need it. |
+| 403 | `auth_scope_required` | yes | yes | | [the error envelope](#the-error-envelope) | Use a key with the scope this endpoint lists. |
+| 403 | `host_not_allowed` | yes | no | | [the error envelope](#the-error-envelope) | Add this request's host name to SEADEX\_SCOUT\_ALLOWED\_HOSTS or the public URL in Settings, or use a host name they list. |
+| 404 | `invalid_path` | yes | no | | [the error envelope](#the-error-envelope) | Check the path's values; nothing is served at them. |
+| 404 | `not_found` | yes | no | | [the error envelope](#the-error-envelope) | Check the path; nothing is served at it. |
+| 405 | `method_not_allowed` | no | no | | [the error envelope](#the-error-envelope) | Resend with a method the Allow header lists. |
+| 409 | `account_mismatch` | yes | yes | | [the error envelope](#the-error-envelope) | Another account is signed in on this server now; reload, then act again as that account or sign in again. |
+| 429 | `rate_limited` | yes | yes | | [the error envelope](#the-error-envelope) | Wait for the Retry-After delay, then retry. |
+| 500 | `internal_error` | no | no | | [the error envelope](#the-error-envelope) | The request may have run\: check its result before sending it again; if it fails again, report its request id. |
+| 500 | `internal_not_run` | yes | yes | | [the error envelope](#the-error-envelope) | The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id. |
+| 502 | `outcome_unknown` | no | no | | [the error envelope](#the-error-envelope) | The write may have been saved\: check its result once seadex-scout is back before you send it again. |
+| 503 | `auth_unavailable` | yes | yes | | [the error envelope](#the-error-envelope) | Retry after the Retry-After delay; the account store did not answer. |
+| 503 | `store_corrupt` | yes | no | | [the error envelope](#the-error-envelope) | Stop the container and restore a backup of the store. |
+| 503 | `store_unavailable` | yes | no | | [the error envelope](#the-error-envelope) | Wait for the server's data store to open, then retry. |
+
+### `GET /api/entries/{al_id}/grabs` entries.grabs
+
+Every grab of one entry
+
+Each copy's grabs, newest first\: every one its arr's history knows of the title, and the web UI's own of the last week. Each read asks the entry's arrs, both at once and for at most 10 seconds. history\_unavailable says that the arr did not answer, so the list holds what the app knows itself. 404 not\_found when nothing the store holds names the id.
+
+Access\: an API key with scope `read`
+
+Credentials\: `session` (cookie `__Host-ssc_session`) with scope `read` or `api_key` (HTTP bearer) with scope `read`
+
+Parameters of entries.grabs
+
+| Name | In | Required | Type | Constraints | Description |
+| --- | --- | --- | --- | --- | --- |
+| `al_id` | path | yes | integer | `1` to `2147483647` | |
+
+Answers of entries.grabs
+
+| Status | Answer |
+| --- | --- |
+| 200 OK | JSON [`EntryGrabs`](#shape-entrygrabs) |
+
+Errors of entries.grabs
 
 | Status | Code | No effect | Before lookup | Adapter | Body | Remediation |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -3321,6 +3371,17 @@ Members of CopyGrabs
 | Member | Type | Required | Constraints |
 | --- | --- | --- | --- |
 | `arr` | [`Arr`](#shape-arr) | yes | |
+| `records` | array of [`GrabRecord`](#shape-grabrecord) or null | yes | |
+
+### Shape `CopyHistory`
+
+An answer may carry members not listed here; a client ignores them.
+
+Members of CopyHistory
+
+| Member | Type | Required | Constraints |
+| --- | --- | --- | --- |
+| `arr` | [`Arr`](#shape-arr) | yes | |
 | `history_unavailable` | boolean | yes | |
 | `records` | array of [`GrabRecord`](#shape-grabrecord) or null | yes | |
 
@@ -3569,6 +3630,22 @@ Members of EntryChecked
 | Member | Type | Required | Constraints |
 | --- | --- | --- | --- |
 | `copies` | array of [`CopyChecked`](#shape-copychecked) or null | yes | |
+
+### Shape `EntryGrabs`
+
+An answer may carry members not listed here; a client ignores them.
+
+Members of EntryGrabs
+
+| Member | Type | Required | Constraints |
+| --- | --- | --- | --- |
+| `al_id` | integer | yes | `1` to `2147483647` |
+| `build` | string | yes | |
+| `grabs` | array of [`CopyHistory`](#shape-copyhistory) or null | yes | |
+| `rev` | integer | yes | `0` to `9007199254740991` |
+| `seq` | integer | yes | `0` to `9007199254740991` |
+| `store_epoch` | string | yes | |
+| `wire` | integer | yes | `-9007199254740991` to `9007199254740991` |
 
 ### Shape `EnvelopeField`
 
@@ -4789,4 +4866,4 @@ Members of Work
 | `queued` | array of [`QueuedPass`](#shape-queuedpass) or null | yes | |
 | `running` | [`RunningPass`](#shape-runningpass) | no | |
 
-Generated by wiregen from the OpenAPI document; wire version `4c59fa9c04b1d243`.
+Generated by wiregen from the OpenAPI document; wire version `cf9367709a5a8bff`.

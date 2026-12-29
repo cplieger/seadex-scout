@@ -166,10 +166,24 @@ type GrabRecord struct {
 	InProgress  bool        `json:"in_progress"`
 }
 
-// CopyGrabs is one copy's grabs, newest first: every one its arr's history
+// CopyGrabs is one copy's grabs of the last week, newest first.
+type CopyGrabs struct {
+	Arr     Arr          `json:"arr"`
+	Records []GrabRecord `json:"records"`
+}
+
+// EntryGrabs is GET /api/entries/{al_id}/grabs's answer: the whole history of
+// grabs of each of the entry's copies that has one.
+type EntryGrabs struct {
+	Grabs []CopyHistory `json:"grabs"`
+	Envelope
+	ALID ALID `json:"al_id"`
+}
+
+// CopyHistory is one copy's grabs, newest first: every one its arr's history
 // knows, with the web UI's own of the last week. HistoryUnavailable says that
 // the arr did not answer, so the records are only what the app knows itself.
-type CopyGrabs struct {
+type CopyHistory struct {
 	Arr                Arr          `json:"arr"`
 	Records            []GrabRecord `json:"records"`
 	HistoryUnavailable bool         `json:"history_unavailable"`

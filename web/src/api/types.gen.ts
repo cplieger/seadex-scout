@@ -538,12 +538,18 @@ export interface CopyDismissal {
   held_groups: string[];
 }
 
+/** CopyGrabs is one copy's grabs of the last week, newest first. */
+export interface CopyGrabs {
+  arr: Arr;
+  records: GrabRecord[];
+}
+
 /**
- * CopyGrabs is one copy's grabs, newest first: every one its arr's history
+ * CopyHistory is one copy's grabs, newest first: every one its arr's history
  * knows, with the web UI's own of the last week. HistoryUnavailable says that
  * the arr did not answer, so the records are only what the app knows itself.
  */
-export interface CopyGrabs {
+export interface CopyHistory {
   arr: Arr;
   records: GrabRecord[];
   history_unavailable: boolean;
@@ -756,6 +762,20 @@ export interface Entry {
  */
 export interface EntryChecked {
   copies: CopyChecked[];
+}
+
+/**
+ * EntryGrabs is GET /api/entries/{al_id}/grabs's answer: the whole history of
+ * grabs of each of the entry's copies that has one.
+ */
+export interface EntryGrabs {
+  grabs: CopyHistory[];
+  store_epoch: string;
+  build: string;
+  rev: number;
+  seq: number;
+  wire: number;
+  al_id: number;
 }
 
 /** EntryParams is an entry route's path. */

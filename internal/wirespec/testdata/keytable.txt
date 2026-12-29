@@ -9,6 +9,7 @@ library.get GET /api/library read
 library.counts GET /api/library/counts read
 library.export GET /api/library/export read
 entries.get GET /api/entries/{al_id} read
+entries.grabs GET /api/entries/{al_id}/grabs read
 findings.get GET /api/findings/{finding} read
 activity.list GET /api/activity read
 feed.get GET /api/feed read

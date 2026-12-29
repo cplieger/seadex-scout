@@ -368,7 +368,7 @@ func TestFullGetPosition(t *testing.T) {
 	release := judged.ReleaseKey()
 
 	targets := []string{
-		"/bootstrap", "/library", "/library/counts", "/entries/1", "/health", "/health/arr:sonarr", "/activity", "/releases", "/feed",
+		"/bootstrap", "/library", "/library/counts", "/entries/1", "/entries/1/grabs", "/health", "/health/arr:sonarr", "/activity", "/releases", "/feed",
 		"/tags", "/arr-tags", "/feed/keys", "/settings/filters", "/overrides",
 	}
 	everyGet := func(t *testing.T) {

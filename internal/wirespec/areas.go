@@ -9,7 +9,7 @@ func areas() []httpwire.Area {
 		{Name: "meta", Description: "The API's own description, for a program and for a person, readable with no credential."},
 		{Name: "bootstrap", Description: "What every web UI page reads first: the owner's display settings, last-visit mark, the scan deadline and the public origin."},
 		{Name: "library", Description: "The copies seadex-scout judged against SeaDex, filtered and paged, their counts, and the same query exported as one file."},
-		{Name: "entries", Description: "One AniList entry with its copies, a re-check of that entry, and a read-only check of its copies against their arrs."},
+		{Name: "entries", Description: "One AniList entry with its copies, their whole history of grabs, a re-check of that entry, and a read-only check of its copies against their arrs."},
 		{Name: "findings", Description: "One finding an alert told of, by the id the alert carries."},
 		{Name: "activity", Description: "The activity log: passes and the grabs of the last week, newest first, one page at a time."},
 		{Name: "feed", Description: "The Torznab feed's current snapshot."},

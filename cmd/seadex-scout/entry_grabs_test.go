@@ -15,8 +15,35 @@ type grabLine struct {
 	State wire.GrabState
 }
 
-// TestEntryGrabsFromTheArrsHistory: an entry read over the API lists every grab
-// its arr knows of, however old, newest first, on Sonarr and on Radarr. While
+// TestAnEntryReadAsksNoArr: the entry lists the last week's grabs as the app
+// knows them, and only the call for its grabs sends its arr a request.
+func TestAnEntryReadAsksNoArr(t *testing.T) {
+	p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
+	f := skipFixture()
+	firstFullCheck(t, p, &f)
+	owner := p.ownerSession(t, time.Now())
+	p.up.setReads(fakeSonarr, nil, fakeHistory{Date: p.clock.now(), Event: "grabbed", DownloadID: "NEW", Title: "Release NEW", ID: 1, Item: 1, Episode: 1001})
+	p.up.setReads(fakeRadarr, nil)
+	p.watchRound(t)
+	calls := func() int { return p.up.fakeCalls(fakeSonarr) + p.up.fakeCalls(fakeRadarr) }
+	before := calls()
+	var e wire.Entry
+	p.readAPI(t, owner, "/api/entries/1", &e)
+	if sent := calls() - before; sent != 0 {
+		t.Errorf("reading the entry sent the arrs %d requests, want none", sent)
+	}
+	if len(e.Grabs) != 1 || len(e.Grabs[0].Records) != 1 || e.Grabs[0].Records[0].Title != "Release NEW" {
+		t.Errorf("the entry's grabs = %+v, want the week's one", e.Grabs)
+	}
+	var g wire.EntryGrabs
+	p.readAPI(t, owner, "/api/entries/1/grabs", &g)
+	if calls() == before {
+		t.Error("reading the entry's grabs asked no arr")
+	}
+}
+
+// TestEntryGrabsFromTheArrsHistory: an entry's grabs read over the API are every
+// one its arr knows of, however old, newest first, on Sonarr and on Radarr. While
 // the arr does not answer, the list holds the last week's and says so.
 func TestEntryGrabsFromTheArrsHistory(t *testing.T) {
 	const day = 24 * time.Hour
@@ -24,8 +51,8 @@ func TestEntryGrabsFromTheArrsHistory(t *testing.T) {
 		arr, target string
 		item        int
 	}{
-		{arr: fakeSonarr, target: "/api/entries/1", item: 1},
-		{arr: fakeRadarr, target: "/api/entries/1001", item: 1001},
+		{arr: fakeSonarr, target: "/api/entries/1/grabs", item: 1},
+		{arr: fakeRadarr, target: "/api/entries/1001/grabs", item: 1001},
 	} {
 		t.Run(tc.arr, func(t *testing.T) {
 			p := newPassHarness(t, newUpstreamFakes(t), harnessOptions{})
@@ -50,7 +77,7 @@ func TestEntryGrabsFromTheArrsHistory(t *testing.T) {
 			p.watchRound(t)
 			read := func(t *testing.T) (lines []grabLine, unavailable bool) {
 				t.Helper()
-				var e wire.Entry
+				var e wire.EntryGrabs
 				p.readAPI(t, owner, tc.target, &e)
 				if len(e.Grabs) != 1 || e.Grabs[0].Arr != wire.Arr(tc.arr) {
 					t.Fatalf("grabs = %+v, want one list, %s's", e.Grabs, tc.arr)

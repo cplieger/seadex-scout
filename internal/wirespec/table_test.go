@@ -119,7 +119,7 @@ func TestKeyTable(t *testing.T) {
 		for _, r := range rows {
 			counts[r.access]++
 		}
-		want := map[string]int{"public": 2, "read": 20, "operate": 18, "admin": 13, "person": 1}
+		want := map[string]int{"public": 2, "read": 21, "operate": 18, "admin": 13, "person": 1}
 		if !maps.Equal(counts, want) {
 			t.Errorf("rows per access %v; want %v", counts, want)
 		}

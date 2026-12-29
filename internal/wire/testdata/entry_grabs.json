@@ -1,0 +1,50 @@
+{
+  "grabs": [
+    {
+      "arr": "sonarr",
+      "records": [
+        {
+          "at": "2026-11-09T14:30:00Z",
+          "grabbed_at": "2026-11-09T12:00:00Z",
+          "progress": 42,
+          "id": "sonarr-7",
+          "arr": "sonarr",
+          "source": "feed",
+          "state": "downloading",
+          "title": "[Best] Frieren S01",
+          "indexer": "seadex-scout (Nyaa)",
+          "step_message": [
+            "Downloading"
+          ],
+          "al_id": 154587,
+          "item": 501,
+          "in_progress": true
+        },
+        {
+          "at": "2026-11-09T12:00:00Z",
+          "grabbed_at": "2026-11-09T12:00:00Z",
+          "id": "sonarr-3",
+          "arr": "sonarr",
+          "source": "arr",
+          "state": "imported",
+          "title": "[Old] Frieren S01",
+          "al_id": 154587,
+          "item": 501,
+          "in_progress": false
+        }
+      ],
+      "history_unavailable": false
+    },
+    {
+      "arr": "radarr",
+      "records": [],
+      "history_unavailable": true
+    }
+  ],
+  "store_epoch": "0123456789abcdeffedcba9876543210",
+  "build": "v3.0.0-dev.3",
+  "rev": 4812,
+  "seq": 90311,
+  "wire": 1,
+  "al_id": 154587
+}

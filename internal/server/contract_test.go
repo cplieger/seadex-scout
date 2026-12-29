@@ -226,6 +226,8 @@ func productCases(t *testing.T, f *readsFixture, dropped uint64) []productCase {
 	}
 	get("entries.get", "", owner, "/api/entries/"+al)
 	get("entries.get", wire.CodeNotFound, owner, "/api/entries/9")
+	get("entries.grabs", "", readKey, "/api/entries/"+al+"/grabs")
+	get("entries.grabs", wire.CodeNotFound, owner, "/api/entries/9/grabs")
 	get("findings.get", "", readKey, "/api/findings/"+findingOf(t, f))
 	get("findings.get", wire.CodeAuthRequired, nil, "/api/findings/"+findingOf(t, f))
 	get("findings.get", wire.CodeNotFound, owner, "/api/findings/000000000000")

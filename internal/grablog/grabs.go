@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strconv"
@@ -74,11 +75,8 @@ type ItemHistory struct {
 	Item      int
 }
 
-// over is ds with h's downloads in place of its item's; the zero h leaves ds.
+// over is ds with h's downloads in place of its item's.
 func (h ItemHistory) over(ds []Download) []Download {
-	if h.Item == 0 {
-		return ds
-	}
 	kept := slices.DeleteFunc(slices.Clone(ds), func(d Download) bool { return d.Item == h.Item })
 	return append(kept, h.Downloads...)
 }
@@ -87,7 +85,8 @@ func (h ItemHistory) over(ds []Download) []Download {
 func (l *Log) Read(r *store.ReadTx) (*Grabs, error) { return l.ReadWith(r, nil) }
 
 // ReadWith is Read with whole, by arr, in place of the last week's grabs of
-// each one's item.
+// each one's item. An answer in whole counts also when the arr's last tick
+// failed.
 func (l *Log) ReadWith(r *store.ReadTx, whole map[string]ItemHistory) (*Grabs, error) {
 	attempts, err := store.All(r, scanAttempt, selectAttempts+"order by id desc")
 	if err != nil {
@@ -95,10 +94,13 @@ func (l *Log) ReadWith(r *store.ReadTx, whole map[string]ItemHistory) (*Grabs, e
 	}
 	l.mu.RLock()
 	defer l.mu.RUnlock()
+	arrs := maps.Clone(l.arrs)
+	for arr, h := range whole {
+		arrs[arr] = h.over(arrs[arr])
+	}
 	g := Grabs{heard: map[string]bool{}}
-	for arr, ds := range l.arrs {
+	for arr, ds := range arrs {
 		g.heard[arr] = true
-		ds = whole[arr].over(ds)
 		for i := range ds {
 			g.all = append(g.all, grabOf(arr, &ds[i]))
 		}
@@ -106,7 +108,7 @@ func (l *Log) ReadWith(r *store.ReadTx, whole map[string]ItemHistory) (*Grabs, e
 	now := l.now()
 	for i := range attempts {
 		a := &attempts[i]
-		_, read := l.arrs[a.Copy.Arr]
+		_, read := arrs[a.Copy.Arr]
 		s, inProgress := a.state(now, read)
 		if s == Refused || !g.join(a) {
 			row := a.grab(s, inProgress)

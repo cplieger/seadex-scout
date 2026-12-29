@@ -487,9 +487,13 @@ func reads() []httpwire.Endpoint {
 		library, libraryCounts, libraryExport,
 		byPath(get("entries.get", "/entries/{al_id}", read, reflect.TypeFor[wire.Entry](), "One AniList entry",
 			"The entry's copies (hidden ones included), dismissals, SeaDex record, mapping, arr items, override "+
-				"and each copy's grabs, newest first: every one its arr's history knows of the title, asked for on each read with "+
-				"10 seconds per arr, and the web UI's own of the last week. history_unavailable says that the arr did not answer, so "+
-				"the list holds what the app knows itself. 404 not_found when nothing the store holds names the id."),
+				"and each copy's grabs of the last week. It asks no arr. 404 not_found when nothing the store holds names the id."),
+			reflect.TypeFor[wire.EntryParams]()),
+		byPath(get("entries.grabs", "/entries/{al_id}/grabs", read, reflect.TypeFor[wire.EntryGrabs](), "Every grab of one entry",
+			"Each copy's grabs, newest first: every one its arr's history knows of the title, and the web UI's own of the last "+
+				"week. Each read asks the entry's arrs, both at once and for at most 10 seconds. history_unavailable says that "+
+				"the arr did not answer, so the list holds what the app knows itself. 404 not_found when nothing the store holds "+
+				"names the id."),
 			reflect.TypeFor[wire.EntryParams]()),
 		byPath(get("findings.get", "/findings/{finding}", read, reflect.TypeFor[wire.Finding](), "One finding an alert told of",
 			"The finding whose id the alert and its series carry as the label finding: what SeaDex recommends, why, "+

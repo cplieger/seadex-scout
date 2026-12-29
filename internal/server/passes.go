@@ -43,7 +43,7 @@ func (pr *passRoutes) start(_ context.Context, c httpwire.Call[none, none, wire.
 // recheck queues an entry pass under the AniList id's lock, which that id's
 // override save also takes; the pass runs later, outside it.
 func (pr *passRoutes) recheck(ctx context.Context, c httpwire.Call[wire.EntryParams, none, none, none]) (wire.PassStarted, error) {
-	if _, err := pr.rd.storedEntry(ctx, int(c.Params.ALID), nil); err != nil {
+	if _, err := pr.rd.entry(ctx, c); err != nil {
 		return wire.PassStarted{}, err
 	}
 	return pr.queueRecheck(ctx, int(c.Params.ALID))

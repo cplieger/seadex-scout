@@ -4,8 +4,8 @@ import { clientRequest } from "@cplieger/reactive/fetch";
 import type { ClientResult, EndpointSpec } from "@cplieger/reactive/fetch";
 import { ifMatchHeader } from "@cplieger/httpwire";
 import { checkCount, checkUnique } from "./validators.gen.js";
-import { decodeActivity, decodeArrTags, decodeBootstrap, decodeConnectionCheck, decodeDismissal, decodeDismissalBulkResult, decodeEntry, decodeEntryChecked, decodeFeed, decodeFeedKey, decodeFeedKeyCreated, decodeFeedKeys, decodeFinding, decodeHealth, decodeHealthDetail, decodeIgnoreSaved, decodeLastSeen, decodeLibrary, decodeLibraryCounts, decodeOverridePreview, decodeOverrideRemoved, decodeOverrideSaved, decodeOverrides, decodeOverridesImported, decodePassCancelled, decodePassStarted, decodeReleases, decodeSettings, decodeSettingsSaved, decodeStoreVerify, decodeTags } from "./decoders.gen.js";
-import type { Action, Activity, ActivityFilter, Arr, ArrTags, Bootstrap, ConnectionCheck, ConnectionTest, Dismissal, DismissalBulkClear, DismissalBulkResult, DismissalBulkSet, DismissalSet, DisplaySettingsInput, Entry, EntryChecked, ExportFormat, Feed, FeedKey, FeedKeyCreated, FeedKeyName, FeedKeys, Finding, Flag, Health, HealthDetail, IgnoreSaved, LastSeen, LastSeenSet, LastSeenUndo, Library, LibraryCounts, LibraryFilter, LibrarySort, LogLevelSet, NeedFilter, Only, OverrideBody, OverridePreview, OverrideRemoved, OverrideSaved, Overrides, OverridesImport, OverridesImported, PassCancelled, PassStart, PassStarted, ReleaseStatus, Releases, SeaDexFilter, SeenFilter, Settings, SettingsSave, SettingsSaved, SinceMark, StoreVerify, Tags, TrackerFilter, Verdict } from "./types.gen.js";
+import { decodeActivity, decodeArrTags, decodeBootstrap, decodeConnectionCheck, decodeDismissal, decodeDismissalBulkResult, decodeEntry, decodeEntryChecked, decodeEntryGrabs, decodeFeed, decodeFeedKey, decodeFeedKeyCreated, decodeFeedKeys, decodeFinding, decodeHealth, decodeHealthDetail, decodeIgnoreSaved, decodeLastSeen, decodeLibrary, decodeLibraryCounts, decodeOverridePreview, decodeOverrideRemoved, decodeOverrideSaved, decodeOverrides, decodeOverridesImported, decodePassCancelled, decodePassStarted, decodeReleases, decodeSettings, decodeSettingsSaved, decodeStoreVerify, decodeTags } from "./decoders.gen.js";
+import type { Action, Activity, ActivityFilter, Arr, ArrTags, Bootstrap, ConnectionCheck, ConnectionTest, Dismissal, DismissalBulkClear, DismissalBulkResult, DismissalBulkSet, DismissalSet, DisplaySettingsInput, Entry, EntryChecked, EntryGrabs, ExportFormat, Feed, FeedKey, FeedKeyCreated, FeedKeyName, FeedKeys, Finding, Flag, Health, HealthDetail, IgnoreSaved, LastSeen, LastSeenSet, LastSeenUndo, Library, LibraryCounts, LibraryFilter, LibrarySort, LogLevelSet, NeedFilter, Only, OverrideBody, OverridePreview, OverrideRemoved, OverrideSaved, Overrides, OverridesImport, OverridesImported, PassCancelled, PassStart, PassStarted, ReleaseStatus, Releases, SeaDexFilter, SeenFilter, Settings, SettingsSave, SettingsSaved, SinceMark, StoreVerify, Tags, TrackerFilter, Verdict } from "./types.gen.js";
 
 /** Options of every generated client function, which it hands the transport unchanged: key is a Keyed row's Idempotency-Key, expect the Account-Expect value. */
 export interface ClientOpts {
@@ -514,7 +514,7 @@ export type EntriesGetFieldCode = EntriesGetError | "malformed" | "required" | "
 /**
  * One AniList entry
  *
- * The entry's copies (hidden ones included), dismissals, SeaDex record, mapping, arr items, override and each copy's grabs, newest first: every one its arr's history knows of the title, asked for on each read with 10 seconds per arr, and the web UI's own of the last week. history_unavailable says that the arr did not answer, so the list holds what the app knows itself. 404 not_found when nothing the store holds names the id.
+ * The entry's copies (hidden ones included), dismissals, SeaDex record, mapping, arr items, override and each copy's grabs of the last week. It asks no arr. 404 not_found when nothing the store holds names the id.
  */
 export const entriesGetEndpoint = {
   name: "entries.get",
@@ -547,10 +547,62 @@ export const entriesGetEndpoint = {
 /**
  * One AniList entry
  *
- * The entry's copies (hidden ones included), dismissals, SeaDex record, mapping, arr items, override and each copy's grabs, newest first: every one its arr's history knows of the title, asked for on each read with 10 seconds per arr, and the web UI's own of the last week. history_unavailable says that the arr did not answer, so the list holds what the app knows itself. 404 not_found when nothing the store holds names the id.
+ * The entry's copies (hidden ones included), dismissals, SeaDex record, mapping, arr items, override and each copy's grabs of the last week. It asks no arr. 404 not_found when nothing the store holds names the id.
  */
 export function entriesGet(args: EntriesGetArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<Entry, EntriesGetError, 200>> {
   return noDetail(clientRequest<Entry, EntriesGetError, 200>(buildSpec(() => entriesGetEndpoint.request(args)), entriesGetEndpoint.decode, opts));
+}
+
+export interface EntriesGrabsArgs {
+  readonly al_id: number;
+}
+
+const entriesGrabsCodes = ["not_found", "outcome_unknown", "store_unavailable", "store_corrupt", "invalid_path", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_bad_request", "auth_https_required", "auth_unavailable", "auth_scope_required", "host_not_allowed", "internal_error", "internal_not_run", "method_not_allowed", "account_mismatch"] as const;
+
+export type EntriesGrabsError = (typeof entriesGrabsCodes)[number];
+
+export type EntriesGrabsFieldCode = EntriesGrabsError | "malformed" | "required" | "unknown" | "enum" | "union" | "range" | "pattern" | "duplicate";
+
+/**
+ * Every grab of one entry
+ *
+ * Each copy's grabs, newest first: every one its arr's history knows of the title, and the web UI's own of the last week. Each read asks the entry's arrs, both at once and for at most 10 seconds. history_unavailable says that the arr did not answer, so the list holds what the app knows itself. 404 not_found when nothing the store holds names the id.
+ */
+export const entriesGrabsEndpoint = {
+  name: "entries.grabs",
+  method: "GET",
+  path: "/api/entries/{al_id}/grabs",
+  codes: entriesGrabsCodes,
+  statuses: [200],
+  request(args: EntriesGrabsArgs): EndpointSpec<200, "GET"> {
+    const seg0 = args.al_id;
+    return {
+      method: "GET",
+      path: `/api/entries/${globalThis.encodeURIComponent(globalThis.String(seg0))}/grabs`,
+      operation: "entries.grabs",
+      route: "GET /api/entries/{al_id}/grabs",
+      wire: WIRE_VERSION,
+      answers: { 200: { body: "json" } },
+      codes: entriesGrabsCodes,
+      noEffect: ["not_found", "store_unavailable", "store_corrupt", "invalid_path", "idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_bad_request", "auth_https_required", "auth_unavailable", "auth_scope_required", "host_not_allowed", "internal_not_run", "account_mismatch"],
+      preLookup: ["idempotency_key_unsupported", "rate_limited", "auth_required", "auth_session_expired", "auth_invalid_credentials", "auth_key_invalid", "auth_bad_request", "auth_https_required", "auth_unavailable", "auth_scope_required", "internal_not_run", "account_mismatch"],
+    };
+  },
+  decode: (v: unknown, status: number): EntryGrabs => {
+    if (status !== 200) {
+      throw new globalThis.TypeError(`$: expected status 200, got ${status}`);
+    }
+    return decodeEntryGrabs(v);
+  },
+} as const;
+
+/**
+ * Every grab of one entry
+ *
+ * Each copy's grabs, newest first: every one its arr's history knows of the title, and the web UI's own of the last week. Each read asks the entry's arrs, both at once and for at most 10 seconds. history_unavailable says that the arr did not answer, so the list holds what the app knows itself. 404 not_found when nothing the store holds names the id.
+ */
+export function entriesGrabs(args: EntriesGrabsArgs, opts?: ClientOpts): globalThis.Promise<ClientResult<EntryGrabs, EntriesGrabsError, 200>> {
+  return noDetail(clientRequest<EntryGrabs, EntriesGrabsError, 200>(buildSpec(() => entriesGrabsEndpoint.request(args)), entriesGrabsEndpoint.decode, opts));
 }
 
 export interface EntriesRecheckArgs {
@@ -2533,6 +2585,7 @@ export const ENDPOINTS = {
   "dismissals.set": dismissalsSetEndpoint,
   "display.save": displaySaveEndpoint,
   "entries.get": entriesGetEndpoint,
+  "entries.grabs": entriesGrabsEndpoint,
   "entries.recheck": entriesRecheckEndpoint,
   "entries.verify": entriesVerifyEndpoint,
   "events.stream": eventsStreamEndpoint,
@@ -2639,4 +2692,4 @@ export const LOGGED_SOURCES = [] as const;
 export const CHANGES = {} as const;
 
 /** The wire version of this client's document, which the transport compares with each answer's Wire-Version. */
-export const WIRE_VERSION = "4c59fa9c04b1d243";
+export const WIRE_VERSION = "cf9367709a5a8bff";

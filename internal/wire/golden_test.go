@@ -162,6 +162,14 @@ var goldens = map[string]any{
 		Grabs:     []wire.CopyGrabs{{Arr: wire.ArrSonarr, Records: []wire.GrabRecord{downloading, imported}}},
 		ReportURL: "https://github.com/cplieger/animap/issues/new?anime=https%3A%2F%2Fanilist.co%2Fanime%2F154587&template=mapping.yml",
 	},
+	"entry_grabs": wire.EntryGrabs{
+		Envelope: wire.NewEnvelope(wire.Position{Epoch: epoch, Rev: 4812, Seq: 90311}, "v3.0.0-dev.3"),
+		ALID:     154587,
+		Grabs: []wire.CopyHistory{
+			{Arr: wire.ArrSonarr, Records: []wire.GrabRecord{downloading, imported}},
+			{Arr: wire.ArrRadarr, Records: []wire.GrabRecord{}, HistoryUnavailable: true},
+		},
+	},
 	"finding": wire.Finding{
 		Envelope:    wire.NewEnvelope(wire.Position{Epoch: epoch, Rev: 4812, Seq: 90311}, "v3.0.0-dev.3"),
 		AnnouncedAt: at1, ResolvedAt: &at2, Finding: "0123456789ab", ALID: 21519, Arr: wire.ArrRadarr, Title: "Your Name",

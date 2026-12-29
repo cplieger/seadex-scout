@@ -437,3 +437,25 @@ func TestReadWithAWholeHistory(t *testing.T) {
 		return nil
 	})
 }
+
+// An answer stands though the arr's tick failed since: it is merged for itself
+// and changes nothing the log keeps.
+func TestReadWithAnAnswerOfAnArrLostSince(t *testing.T) {
+	f := newFixture(t)
+	f.log.Heard("sonarr", nil)
+	old := grablog.Download{RecordID: 1, Item: 7, DownloadID: "old", Copy: sonarr1, State: grablog.Imported, At: t0, GrabbedAt: t0}
+	storetest.Read(t, f.st, func(r *store.ReadTx) error {
+		g, err := f.log.ReadWith(r, map[string]grablog.ItemHistory{"sonarr": {Item: 7, Downloads: []grablog.Download{old}}})
+		if err != nil {
+			return err
+		}
+		if got := g.OfCopy(sonarr1); len(got) != 1 || got[0].ID != "sonarr-1" {
+			t.Errorf("the grabs = %+v, want the answered one", got)
+		}
+		week, err := f.log.Read(r)
+		if err == nil && (week.Heard("sonarr") || len(week.OfCopy(sonarr1)) != 0) {
+			t.Error("the week's grabs took over the answer of one item")
+		}
+		return err
+	})
+}

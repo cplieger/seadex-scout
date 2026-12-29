@@ -1705,6 +1705,36 @@
     {
       "go": {
         "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "CopyHistory"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbCopyHistory"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "CopyHistory"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeCopyHistory"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "CopyHistory"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "CopyHistory"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
         "name": "CopyJudgement"
       },
       "ts": {
@@ -2250,6 +2280,36 @@
       "ts": {
         "file": "types.gen.ts",
         "export": "EntryChecked"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "EntryGrabs"
+      },
+      "ts": {
+        "file": "arbitraries.gen.ts",
+        "export": "arbEntryGrabs"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "EntryGrabs"
+      },
+      "ts": {
+        "file": "decoders.gen.ts",
+        "export": "decodeEntryGrabs"
+      }
+    },
+    {
+      "go": {
+        "package": "github.com/cplieger/seadex-scout/internal/wire",
+        "name": "EntryGrabs"
+      },
+      "ts": {
+        "file": "types.gen.ts",
+        "export": "EntryGrabs"
       }
     },
     {

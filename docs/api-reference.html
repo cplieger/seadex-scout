@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="wire-version" content="4c59fa9c04b1d243">
+<meta name="wire-version" content="cf9367709a5a8bff">
 <meta name="generator" content="wiregen">
 <title>seadex-scout 0</title>
 <!-- [html-validate-disable-next no-style-tag] -->
@@ -61,7 +61,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <h1>seadex-scout 0</h1>
 <dl>
 <dt>Wire version</dt>
-<dd><code>4c59fa9c04b1d243</code></dd>
+<dd><code>cf9367709a5a8bff</code></dd>
 </dl>
 </header>
 <nav aria-label="Contents">
@@ -112,6 +112,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#areaEntries">Area <code>entries</code></a>
 <ul>
 <li><a href="#opEntriesGet"><code>GET /api/entries/{al_id}</code> entries.get</a></li>
+<li><a href="#opEntriesGrabs"><code>GET /api/entries/{al_id}/grabs</code> entries.grabs</a></li>
 <li><a href="#opEntriesRecheck"><code>POST /api/entries/{al_id}/recheck</code> entries.recheck</a></li>
 <li><a href="#opEntriesVerify"><code>POST /api/entries/{al_id}/verify</code> entries.verify</a></li>
 </ul>
@@ -262,6 +263,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeCopyCheckedUpdated">Shape <code>CopyChecked.updated</code></a></li>
 <li><a href="#shapeCopyDismissal">Shape <code>CopyDismissal</code></a></li>
 <li><a href="#shapeCopyGrabs">Shape <code>CopyGrabs</code></a></li>
+<li><a href="#shapeCopyHistory">Shape <code>CopyHistory</code></a></li>
 <li><a href="#shapeCopyJudgement">Shape <code>CopyJudgement</code></a></li>
 <li><a href="#shapeCopyOffers">Shape <code>CopyOffers</code></a></li>
 <li><a href="#shapeCopyPreview">Shape <code>CopyPreview</code></a></li>
@@ -282,6 +284,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 <li><a href="#shapeDisplaySettingsInput">Shape <code>DisplaySettingsInput</code></a></li>
 <li><a href="#shapeEntry">Shape <code>Entry</code></a></li>
 <li><a href="#shapeEntryChecked">Shape <code>EntryChecked</code></a></li>
+<li><a href="#shapeEntryGrabs">Shape <code>EntryGrabs</code></a></li>
 <li><a href="#shapeEnvelopeField">Shape <code>EnvelopeField</code></a></li>
 <li><a href="#shapeEnvelopeRange">Shape <code>EnvelopeRange</code></a></li>
 <li><a href="#shapeEpisodeRef">Shape <code>EpisodeRef</code></a></li>
@@ -974,10 +977,10 @@ footer { margin-top: 3rem; color: var(--muted); }
 </section>
 <section aria-labelledby="areaEntries">
 <h2 id="areaEntries">Area <code>entries</code></h2>
-<p>One AniList entry with its copies, a re-check of that entry, and a read-only check of its copies against their arrs.</p>
+<p>One AniList entry with its copies, their whole history of grabs, a re-check of that entry, and a read-only check of its copies against their arrs.</p>
 <h3 id="opEntriesGet"><code>GET /api/entries/{al_id}</code> entries.get</h3>
 <p>One AniList entry</p>
-<p>The entry&#39;s copies (hidden ones included), dismissals, SeaDex record, mapping, arr items, override and each copy&#39;s grabs, newest first: every one its arr&#39;s history knows of the title, asked for on each read with 10 seconds per arr, and the web UI&#39;s own of the last week. history_unavailable says that the arr did not answer, so the list holds what the app knows itself. 404 not_found when nothing the store holds names the id.</p>
+<p>The entry&#39;s copies (hidden ones included), dismissals, SeaDex record, mapping, arr items, override and each copy&#39;s grabs of the last week. It asks no arr. 404 not_found when nothing the store holds names the id.</p>
 <dl>
 <dt>Access</dt>
 <dd>an API key with scope <code>read</code></dd>
@@ -1004,6 +1007,61 @@ footer { margin-top: 3rem; color: var(--muted); }
 </table>
 <table>
 <caption>Errors of entries.get</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Code</th><th scope="col">No effect</th><th scope="col">Before lookup</th><th scope="col">Adapter</th><th scope="col">Body</th><th scope="col">Remediation</th></tr>
+</thead>
+<tbody>
+<tr><td>400</td><td><code>auth_bad_request</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Fix the request part reason names and resend.</td></tr>
+<tr><td>400</td><td><code>idempotency_key_unsupported</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Resend without the Idempotency-Key header; this endpoint does not take one.</td></tr>
+<tr><td>401</td><td><code>auth_invalid_credentials</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Check the username and password, or the passkey, and try again.</td></tr>
+<tr><td>401</td><td><code>auth_key_invalid</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Mint a new API key: this one is unknown, revoked or expired.</td></tr>
+<tr><td>401</td><td><code>auth_required</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Sign in, or send Authorization: Bearer &lt;key&gt;.</td></tr>
+<tr><td>401</td><td><code>auth_session_expired</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Sign in again.</td></tr>
+<tr><td>403</td><td><code>auth_https_required</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Open the app at its HTTPS address: setup, sign-in, step-up and every credential change need it.</td></tr>
+<tr><td>403</td><td><code>auth_scope_required</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Use a key with the scope this endpoint lists.</td></tr>
+<tr><td>403</td><td><code>host_not_allowed</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Add this request&#39;s host name to SEADEX_SCOUT_ALLOWED_HOSTS or the public URL in Settings, or use a host name they list.</td></tr>
+<tr><td>404</td><td><code>invalid_path</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Check the path&#39;s values; nothing is served at them.</td></tr>
+<tr><td>404</td><td><code>not_found</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Check the path; nothing is served at it.</td></tr>
+<tr><td>405</td><td><code>method_not_allowed</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Resend with a method the Allow header lists.</td></tr>
+<tr><td>409</td><td><code>account_mismatch</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Another account is signed in on this server now; reload, then act again as that account or sign in again.</td></tr>
+<tr><td>429</td><td><code>rate_limited</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the Retry-After delay, then retry.</td></tr>
+<tr><td>500</td><td><code>internal_error</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The request may have run: check its result before sending it again; if it fails again, report its request id.</td></tr>
+<tr><td>500</td><td><code>internal_not_run</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The server failed before running the request, and nothing ran. Retry it; if it fails again, report its request id.</td></tr>
+<tr><td>502</td><td><code>outcome_unknown</code></td><td>no</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>The write may have been saved: check its result once seadex-scout is back before you send it again.</td></tr>
+<tr><td>503</td><td><code>auth_unavailable</code></td><td>yes</td><td>yes</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Retry after the Retry-After delay; the account store did not answer.</td></tr>
+<tr><td>503</td><td><code>store_corrupt</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Stop the container and restore a backup of the store.</td></tr>
+<tr><td>503</td><td><code>store_unavailable</code></td><td>yes</td><td>no</td><td></td><td><a href="#conceptEnvelope">the error envelope</a></td><td>Wait for the server&#39;s data store to open, then retry.</td></tr>
+</tbody>
+</table>
+<h3 id="opEntriesGrabs"><code>GET /api/entries/{al_id}/grabs</code> entries.grabs</h3>
+<p>Every grab of one entry</p>
+<p>Each copy&#39;s grabs, newest first: every one its arr&#39;s history knows of the title, and the web UI&#39;s own of the last week. Each read asks the entry&#39;s arrs, both at once and for at most 10 seconds. history_unavailable says that the arr did not answer, so the list holds what the app knows itself. 404 not_found when nothing the store holds names the id.</p>
+<dl>
+<dt>Access</dt>
+<dd>an API key with scope <code>read</code></dd>
+<dt>Credentials</dt>
+<dd><code>session</code> (cookie <code>__Host-ssc_session</code>) with scope <code>read</code> or <code>api_key</code> (HTTP bearer) with scope <code>read</code></dd>
+</dl>
+<table>
+<caption>Parameters of entries.grabs</caption>
+<thead>
+<tr><th scope="col">Name</th><th scope="col">In</th><th scope="col">Required</th><th scope="col">Type</th><th scope="col">Constraints</th><th scope="col">Description</th></tr>
+</thead>
+<tbody>
+<tr><td><code>al_id</code></td><td>path</td><td>yes</td><td>integer</td><td><code>1</code> to <code>2147483647</code></td><td></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Answers of entries.grabs</caption>
+<thead>
+<tr><th scope="col">Status</th><th scope="col">Answer</th></tr>
+</thead>
+<tbody>
+<tr><td>200 OK</td><td>JSON <a href="#shapeEntryGrabs"><code>EntryGrabs</code></a></td></tr>
+</tbody>
+</table>
+<table>
+<caption>Errors of entries.grabs</caption>
 <thead>
 <tr><th scope="col">Status</th><th scope="col">Code</th><th scope="col">No effect</th><th scope="col">Before lookup</th><th scope="col">Adapter</th><th scope="col">Body</th><th scope="col">Remediation</th></tr>
 </thead>
@@ -3732,6 +3790,18 @@ footer { margin-top: 3rem; color: var(--muted); }
 </thead>
 <tbody>
 <tr><td><code>arr</code></td><td><a href="#shapeArr"><code>Arr</code></a></td><td>yes</td><td></td></tr>
+<tr><td><code>records</code></td><td>array of <a href="#shapeGrabRecord"><code>GrabRecord</code></a> or null</td><td>yes</td><td></td></tr>
+</tbody>
+</table>
+<h3 id="shapeCopyHistory">Shape <code>CopyHistory</code></h3>
+<p>An answer may carry members not listed here; a client ignores them.</p>
+<table>
+<caption>Members of CopyHistory</caption>
+<thead>
+<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
+</thead>
+<tbody>
+<tr><td><code>arr</code></td><td><a href="#shapeArr"><code>Arr</code></a></td><td>yes</td><td></td></tr>
 <tr><td><code>history_unavailable</code></td><td>boolean</td><td>yes</td><td></td></tr>
 <tr><td><code>records</code></td><td>array of <a href="#shapeGrabRecord"><code>GrabRecord</code></a> or null</td><td>yes</td><td></td></tr>
 </tbody>
@@ -3994,6 +4064,23 @@ footer { margin-top: 3rem; color: var(--muted); }
 </thead>
 <tbody>
 <tr><td><code>copies</code></td><td>array of <a href="#shapeCopyChecked"><code>CopyChecked</code></a> or null</td><td>yes</td><td></td></tr>
+</tbody>
+</table>
+<h3 id="shapeEntryGrabs">Shape <code>EntryGrabs</code></h3>
+<p>An answer may carry members not listed here; a client ignores them.</p>
+<table>
+<caption>Members of EntryGrabs</caption>
+<thead>
+<tr><th scope="col">Member</th><th scope="col">Type</th><th scope="col">Required</th><th scope="col">Constraints</th></tr>
+</thead>
+<tbody>
+<tr><td><code>al_id</code></td><td>integer</td><td>yes</td><td><code>1</code> to <code>2147483647</code></td></tr>
+<tr><td><code>build</code></td><td>string</td><td>yes</td><td></td></tr>
+<tr><td><code>grabs</code></td><td>array of <a href="#shapeCopyHistory"><code>CopyHistory</code></a> or null</td><td>yes</td><td></td></tr>
+<tr><td><code>rev</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
+<tr><td><code>seq</code></td><td>integer</td><td>yes</td><td><code>0</code> to <code>9007199254740991</code></td></tr>
+<tr><td><code>store_epoch</code></td><td>string</td><td>yes</td><td></td></tr>
+<tr><td><code>wire</code></td><td>integer</td><td>yes</td><td><code>-9007199254740991</code> to <code>9007199254740991</code></td></tr>
 </tbody>
 </table>
 <h3 id="shapeEnvelopeField">Shape <code>EnvelopeField</code></h3>
@@ -5203,7 +5290,7 @@ footer { margin-top: 3rem; color: var(--muted); }
 </section>
 </main>
 <footer>
-<p>Generated by wiregen from the OpenAPI document; wire version <code>4c59fa9c04b1d243</code>.</p>
+<p>Generated by wiregen from the OpenAPI document; wire version <code>cf9367709a5a8bff</code>.</p>
 </footer>
 </body>
 </html>
